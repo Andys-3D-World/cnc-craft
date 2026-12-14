@@ -60,13 +60,15 @@ pub struct Tc {
     pub cancelled: bool,
     /// der Ablauf wartet auf einen Klick
     pub pending: bool,
-    answer: Option<String>,
+    pub(crate) answer: Option<String>,
     pub manual_start: Option<Start>,
     pub no_top_logged: bool,
     /// ein Faden läuft
     pub running: bool,
     /// Abbruch-Wunsch des Fadens (Grund, Job beenden) – das Fenster führt ihn aus (tcAbort)
     pub abort_req: Option<(String, bool)>,
+    /// Magazin: der nächste Schritt in Worten (stepText)
+    pub step_text: String,
 }
 
 impl Default for Tc {
@@ -91,6 +93,7 @@ impl Default for Tc {
             no_top_logged: false,
             running: false,
             abort_req: None,
+            step_text: String::new(),
         }
     }
 }
@@ -166,6 +169,8 @@ pub struct Flow {
     pub spin: Setting,
     /// Fenster neu zeichnen
     pub wake: Box<dyn Fn() + Send>,
+    /// Werkzeugmagazin (Reihe) – nur wenn der Ablauf es braucht (tcmag.rs)
+    pub mag: Option<Arc<crate::tcmag::MagIo>>,
 }
 
 /// Wort im Programm-Zustand ($G), wie /\bM8\b/
@@ -194,7 +199,7 @@ fn i32_of(x: f64) -> i32 {
     }
 }
 
-fn f3(v: f64) -> String {
+pub(crate) fn f3(v: f64) -> String {
     to_fixed(v, 3)
 }
 
@@ -244,19 +249,19 @@ pub fn tool_label(t: &Tool) -> String {
 }
 
 impl Flow {
-    fn t(&self, k: &str) -> String {
+    pub(crate) fn t(&self, k: &str) -> String {
         self.io.tx.t(k)
     }
-    fn tv(&self, k: &str, v: &[(&str, String)]) -> String {
+    pub(crate) fn tv(&self, k: &str, v: &[(&str, String)]) -> String {
         self.io.tx.tv(k, v)
     }
-    fn log(&self, s: String) {
+    pub(crate) fn log(&self, s: String) {
         self.io.log(s);
     }
     fn sn(&self, k: &str) -> f64 {
         self.s.get(k)
     }
-    fn set_state(&self, st: &str, msg: &str) {
+    pub(crate) fn set_state(&self, st: &str, msg: &str) {
         self.sh.set_state(st, msg);
         (self.wake)();
     }
@@ -267,14 +272,14 @@ impl Flow {
         !self.io.w.guard().tripped.is_empty()
     }
     /// abgebrochen, gestoppt (Stopp-Zähler) oder Wächter ausgelöst → nichts mehr senden
-    fn bail(&self) -> R<()> {
+    pub(crate) fn bail(&self) -> R<()> {
         if self.cancelled() || self.tripped() || self.io.stopped() {
             Err(E::Cancel)
         } else {
             Ok(())
         }
     }
-    fn must(&self, ok: bool, why: &str) -> R<()> {
+    pub(crate) fn must(&self, ok: bool, why: &str) -> R<()> {
         self.bail()?;
         if ok {
             Ok(())
@@ -282,19 +287,19 @@ impl Flow {
             Err(E::Fail(why.to_string()))
         }
     }
-    fn mpos(&self, i: usize) -> f64 {
+    pub(crate) fn mpos(&self, i: usize) -> f64 {
         self.io.snap().mpos[i]
     }
-    fn wpos(&self, i: usize) -> f64 {
+    pub(crate) fn wpos(&self, i: usize) -> f64 {
         self.io.snap().wpos[i]
     }
     fn contact(&self) -> bool {
         self.io.snap().pins.contains('P')
     }
-    fn step(&self, line: &str) -> bool {
+    pub(crate) fn step(&self, line: &str) -> bool {
         self.io.step(line, 10000.0)
     }
-    fn settled(&self) -> bool {
+    pub(crate) fn settled(&self) -> bool {
         self.io.settled(60000.0)
     }
     /// `Math.max(100, Math.min(10000, s.tcFeed || 1500))`
@@ -438,7 +443,7 @@ impl Flow {
     }
 
     /// Umrichter am Kühlmittel-Ausgang: vor M5 auch M9
-    fn spindle_stop(&self) -> R<()> {
+    pub(crate) fn spindle_stop(&self) -> R<()> {
         if self.spin.m8 {
             self.must(self.step("M9"), "M9")?;
         }
@@ -485,8 +490,9 @@ impl Flow {
         Ok(())
     }
 
-    /// Werkzeugwechsel mit festem Sensor ("sensor") oder Tastplatte ("plate") – run() in tcflow.rs
-    pub fn run(&self, mode: &str, from: Option<Start>) -> R<()> {
+    /// Werkzeugwechsel mit festem Sensor ("sensor") oder Tastplatte ("plate") – run() in tcflow.rs; mit `slot` legt die
+    /// Reihe das alte Werkzeug ab und holt das neue (tcmag.rs), statt auf den Nutzer zu warten
+    pub fn run(&self, mode: &str, from: Option<Start>, slot: Option<crate::magazine::Slot>) -> R<()> {
         let mut onward = false;
         let start = match from {
             Some(s) => s,
@@ -522,8 +528,18 @@ impl Flow {
                 self.must(z.is_some(), &self.t("tc.err.ref"))?;
                 self.sh.lock().ref_z = z;
             }
-            swap_pos()?;
-            let mut a = self.wait_user("waitSwap", "");
+            let mut a = match &slot {
+                Some(slot) => {
+                    onward = crate::magazine::runs_on(&self.mag_io()?.get(), slot);
+                    self.atc_swap(Some(slot))?;
+                    self.set_state("probing", "");
+                    "go".to_string()
+                }
+                None => {
+                    swap_pos()?;
+                    self.wait_user("waitSwap", "")
+                }
+            };
             loop {
                 if a == "cancel" {
                     return Err(E::Cancel);
@@ -600,6 +616,10 @@ impl Flow {
         }
 
         self.set_state("returning", "");
+        if slot.is_some() {
+            let ok = self.up_to(self.mag_io()?.get().z_clear)?;
+            self.must(ok, "up")?; // nicht auf Sensor-Höhe quer über die Werkzeugreihe
+        }
         self.return_to(&start)?;
         self.io.stop_guard();
 
@@ -918,7 +938,7 @@ mod tests {
         for (k, v) in set {
             s.set(k, *v);
         }
-        (Flow { io, sh: Arc::new(Shared::default()), s, spin: Setting::default(), wake: Box::new(|| {}) }, out)
+        (Flow { io, sh: Arc::new(Shared::default()), s, spin: Setting::default(), wake: Box::new(|| {}), mag: None }, out)
     }
 
     /// warten, bis der Ablauf auf einen Klick in diesem Schritt wartet
@@ -992,7 +1012,7 @@ mod tests {
         assert_eq!((note.as_str(), tool, m6), ("", Some(2), true));
         let (f, out) = flow(&link, &[("tcMode", 2.0), ("tcLift", 0.0)]);
         let sh = f.sh.clone();
-        let h = spawn(f, |f| f.run("plate", None));
+        let h = spawn(f, |f| f.run("plate", None, None));
         wait_for(&sh, "waitPlate", &h);
         assert_eq!(b.lines(), v(&["G21", "$G", "M5", "$$", "$J=G53 G21 Z-2.000 F1500"]));
         sh.answer("go");
@@ -1031,7 +1051,7 @@ mod tests {
         run_to_change(&mut link, &["G21", "M3 S12000", "M6 T2", "G1 X5 F600"]);
         let (f, _) = flow(&link, &[("tcMode", 2.0), ("tcLift", 0.0)]);
         let sh = f.sh.clone();
-        let h = spawn(f, |f| f.run("plate", None));
+        let h = spawn(f, |f| f.run("plate", None, None));
         wait_for(&sh, "waitPlate", &h);
         assert_eq!(sh.lock().spindle, "M3 S12000");
         sh.answer("skip");
@@ -1051,7 +1071,7 @@ mod tests {
         run_to_change(&mut link, &["G21", "M6 T2", "G1 X5 F600"]);
         let (f, _) = flow(&link, &[("tcMode", 2.0), ("tcLift", 0.0)]);
         let sh = f.sh.clone();
-        let h = spawn(f, |f| f.run("plate", None));
+        let h = spawn(f, |f| f.run("plate", None, None));
         wait_for(&sh, "waitPlate", &h);
         let n = b.lines().len();
         link.stop().unwrap();
@@ -1080,7 +1100,7 @@ mod tests {
         run_to_change(&mut link, &["G21", "M6 T2", "G1 X5 F600"]);
         let (f, _) = flow(&link, &[("tcMode", 2.0), ("tcLift", 0.0), ("tcTravel", 60.0)]);
         let sh = f.sh.clone();
-        let h = spawn(f, |f| f.run("plate", None));
+        let h = spawn(f, |f| f.run("plate", None, None));
         wait_for(&sh, "waitPlate", &h);
         sh.answer("go");
         let t0 = Instant::now();
@@ -1152,7 +1172,7 @@ mod tests {
         let set = [("tcMode", 1.0), ("tcLift", 0.0), ("sensorSet", 1.0), ("sx", 10.0), ("sy", 20.0), ("tcSz", -20.0), ("tcPos", 1.0), ("tcX", 0.0), ("tcY", -50.0)];
         let (f, out) = flow(&link, &set);
         let sh = f.sh.clone();
-        let h = spawn(f, |f| f.run("sensor", None));
+        let h = spawn(f, |f| f.run("sensor", None, None));
         wait_for(&sh, "waitSwap", &h);
         let r = sh.lock().ref_z.unwrap();
         assert!((r - (-30.0)).abs() < 0.2, "{r}");

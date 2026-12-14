@@ -705,6 +705,13 @@ mod probetab;
 mod hmap;
 // Werkzeugwechsel während eines Jobs (tcio.rs Ablauf, tctab.rs Fenster und Einstellungen)
 mod tcio;
+mod tcmag;
+mod magwin;
+mod boardinfo;
+mod sphal;
+#[path = "../../src-tauri/src/halinfo.rs"]
+#[allow(dead_code)]
+mod halinfo;
 mod tctab;
 // Paket B4: feste Spannplätze (places.rs der App, placeswin.rs)
 #[path = "../../src-tauri/src/places.rs"]
@@ -747,6 +754,8 @@ mod macros;
 mod macrotab;
 mod spindle;
 mod jogkeys;
+mod ovpanel;
+mod holdjog;
 mod jobtab;
 mod lathewin;
 mod plotwin;
@@ -833,7 +842,7 @@ pub const KEYS: &[&str] = &[
     "nat.saved", "nat.errOpen", "nat.errSave", "nat.lang", "nat.notYet", "nat.machUntested", "nat.pr.limits", "nat.camz.noPicture", "nat.camz.unsafe",
     "nat.gc.refuse", "nat.gc.settings", "nat.gc.noSettings",
     "nat.gc.badSettings",
-    "nat.run.reload", "nat.run.grblOnly", "nat.run.notIdle", "nat.run.toolChange", "nat.run.limitsApp", "nat.tc.rackOff", "nat.tc.noMagazine",
+    "nat.run.reload", "nat.run.grblOnly", "nat.run.notIdle", "nat.run.toolChange", "nat.run.limitsApp", "nat.tc.rackOff", "nat.tc.noMagazine", "nat.mag.sureFirst",
     "nat.lib.note", "nat.lib.reset", "nat.lib.resetTip", "nat.lib.saveErr", "nat.setup.hwTip", "nat.setup.note",
     "nat.img.tooBig", "nat.img.broken",
     "nat.rlf.preview", "nat.c3d.sim", "nat.c3d.simTip",
@@ -1286,7 +1295,10 @@ impl eframe::App for App {
         self.probe_poll(&ctx);
         self.tc_poll(&ctx);
         self.spindle_poll(&ctx);
+        self.ov_poll(&ctx);
+        self.board_info_poll();
         self.keyjog_poll(&ctx);
+        self.holdjog_poll(&ctx);
         self.macro_poll(&ctx);
         self.sp_poll(&ctx);
         self.fl_poll(&ctx);

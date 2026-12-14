@@ -1,7 +1,7 @@
 //! SCHEIN-GRBL FÜR DIE TESTS DER ABLÄUFE (probeio.rs): fährt wirklich (in der Zeit, schneller als echt), meldet den
 //! Taster (Pn:P) nach einer Form, kennt Jog ($J=), G0/G53/G90/G91, G10 L20 P0, G54–G59, $G, $H, $X, Halt, Jog-Abbruch und
-//! Reset (Alarm bei Reset während einer Fahrt). Jede Zeile und jedes Echtzeit-Byte außer „?“ steht in `log`
-//! ("<!>", "<~>", "<0x85>", "<0x18>"). Keine echte Maschine.
+//! Reset (Alarm bei Reset während einer Fahrt), Overrides 0x90–0x9D (Ov: im Status nach dem ersten). Jede Zeile und jedes
+//! Echtzeit-Byte außer „?“ steht in `log` ("<!>", "<~>", "<0x85>", "<0x18>", "<0x91>"). Keine echte Maschine.
 use std::collections::VecDeque;
 use std::io::{Read, Write};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
@@ -72,6 +72,11 @@ pub struct Sim {
     out: Vec<String>,
     /// Programm-Zustand für $G: Spindel ("M5", "M3", "M4"), Drehzahl, Kühlung an (M8)
     spin: (&'static str, f64, bool),
+    /// Overrides Vorschub, Eilgang, Spindel (%); im Status erst nach dem ersten Override-Byte (Ov:…)
+    pub ov: [i32; 3],
+    ov_seen: bool,
+    /// feste Antworten auf ganze Befehle (z. B. grblHAL `$ES`), vor allem anderen geprüft
+    pub canned: Vec<(String, String)>,
 }
 
 impl Sim {
@@ -85,7 +90,8 @@ impl Sim {
         let st = if self.state == "Hold" { "Hold:0" } else { self.state };
         let f = |a: [f64; 3]| format!("{:.3},{:.3},{:.3}", a[0], a[1], a[2]);
         let pn = if (self.contact)(self.pos) { "|Pn:P" } else { "" };
-        format!("<{st}|MPos:{}|FS:0,0{pn}|WCO:{}>\r\n", f(self.pos), f(self.wco[self.wcs]))
+        let ov = if self.ov_seen { format!("|Ov:{},{},{}", self.ov[0], self.ov[1], self.ov[2]) } else { String::new() };
+        format!("<{st}|MPos:{}|FS:0,0{pn}|WCO:{}{ov}>\r\n", f(self.pos), f(self.wco[self.wcs]))
     }
     /// Bewegung weiterrechnen
     fn advance(&mut self) {
@@ -136,6 +142,9 @@ impl Sim {
     }
     fn line(&mut self, l: &str) -> String {
         let up = l.to_uppercase();
+        if let Some((_, r)) = self.canned.iter().find(|(k, _)| k.eq_ignore_ascii_case(l.trim())) {
+            return r.clone();
+        }
         if self.state == "Alarm" && !up.starts_with('$') {
             return "error:9\r\n".into();
         }
@@ -177,6 +186,7 @@ impl Sim {
         }
         match up.as_str() {
             "$$" => return format!("{}ok\r\n", self.settings),
+            "$I" => return "[VER:1.1h.20190825:]\r\n[OPT:VNMZL,15,128]\r\nok\r\n".into(),
             "$G" => {
                 let d = if self.abs { "G90" } else { "G91" };
                 let (m, sp, cool) = self.spin;
@@ -303,6 +313,9 @@ impl Board {
             homing: None,
             out: vec![],
             spin: ("M5", 0.0, false),
+            ov: [100; 3],
+            ov_seen: false,
+            canned: vec![],
         }));
         let (lg, sm) = (log.clone(), sim.clone());
         std::thread::spawn(move || {
@@ -376,6 +389,28 @@ impl Board {
                             lg.lock().unwrap().push(l.clone());
                             let a = s.line(&l);
                             out.push_str(&a);
+                        }
+                        // Overrides (0x90–0x9D): wie GRBL 1.1 – 100 %, ±10, ±1, Eilgang 100/50/25, Grenzen 10 … 200
+                        Ok(b @ 0x90..=0x9D) => {
+                            lg.lock().unwrap().push(format!("<0x{b:x}>"));
+                            s.ov_seen = true;
+                            let lim = |v: i32| v.clamp(10, 200);
+                            match b {
+                                0x90 => s.ov[0] = 100,
+                                0x91 => s.ov[0] = lim(s.ov[0] + 10),
+                                0x92 => s.ov[0] = lim(s.ov[0] - 10),
+                                0x93 => s.ov[0] = lim(s.ov[0] + 1),
+                                0x94 => s.ov[0] = lim(s.ov[0] - 1),
+                                0x95 => s.ov[1] = 100,
+                                0x96 => s.ov[1] = 50,
+                                0x97 => s.ov[1] = 25,
+                                0x99 => s.ov[2] = 100,
+                                0x9a => s.ov[2] = lim(s.ov[2] + 10),
+                                0x9b => s.ov[2] = lim(s.ov[2] - 10),
+                                0x9c => s.ov[2] = lim(s.ov[2] + 1),
+                                0x9d => s.ov[2] = lim(s.ov[2] - 1),
+                                _ => {}
+                            }
                         }
                         Ok(b) if b >= 0x80 => {}
                         Ok(b) => line.push(b),

@@ -1,7 +1,7 @@
 //! SPINDEL / LASER-TESTSCHUSS / BRENNER-TEST IM PROBESTÜCK (Reiter „Maschine → Werkzeug“) – wie src-ui/spindlew.rs mit
 //! src/ui/spindlePanel.ts der App: Drehzahl, Richtung (mit „Drehrichtung umkehren“, rules.rs), Umrichter über M8 und
 //! Wartezeit nach dem Spindelstart (spindlestart.rs), Spindel im pausierten Job über die Echtzeit-Bytes, Laser-Testschuss
-//! (S-Wert und Zeilen aus src-wasm/laserfire.rs), Brenner-Test und Pilotzündung. Nicht eingebaut: Override-Regler, THC.
+//! (S-Wert und Zeilen aus src-wasm/laserfire.rs), Brenner-Test und Pilotzündung. Override-Regler und THC: ovpanel.rs.
 //!
 //! SICHERHEIT (.claude/skills/machine-safety) – nicht an einer echten Maschine ausprobiert:
 //!  - Feuern nur, solange die Maus auf dem Knopf gedrückt bleibt: aus beim Loslassen, beim Verlassen des Knopfs, wenn das
@@ -560,6 +560,7 @@ impl App {
             "plotter" => {}
             _ => self.spindle_block(ui, conn, &mode, w),
         }
+        self.override_section(ui);
         self.torch_dialog(ui.ctx());
     }
 
@@ -684,6 +685,7 @@ impl App {
     }
 
     fn torch_block(&mut self, ui: &mut egui::Ui, conn: bool) {
+        self.thc_block(ui);
         let w = ui.available_width();
         let mut p = std::mem::take(&mut self.b3.sp.pilot);
         let (l, t) = (self.tx.t("pl.pilotTime"), self.tx.t("pl.pilotTimeTip"));

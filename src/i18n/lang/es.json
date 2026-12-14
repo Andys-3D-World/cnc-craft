@@ -8786,5 +8786,6 @@
   "nat.camz.unsafe": "Cero de cámara: no se ha movido – el plan habría bajado Z o movido Z de lado.",
   "nat.tc.rackOff": "[Trabajo] No iniciado: el almacén de herramientas está activado en la aplicación y el programa cambia de herramienta en la línea {n} ({line}). La versión de prueba no maneja almacenes: inicie este trabajo en la aplicación normal o desactive allí el almacén.",
   "nat.tc.noMagazine": "Almacén de herramientas (M64/M65): solo en la aplicación normal. La versión de prueba guía el cambio manual, con sensor fijo y con placa de palpado.",
-  "nat.sp.halNo": "grblHAL detectado: solo la aplicación normal carga las descripciones de la placa ($ES). Aquí los valores de grblHAL aparecen en «Otros ajustes»; cámbialos solo si sabes lo que hacen."
+  "nat.sp.halNo": "grblHAL detectado: solo la aplicación normal carga las descripciones de la placa ($ES). Aquí los valores de grblHAL aparecen en «Otros ajustes»; cámbialos solo si sabes lo que hacen.",
+  "nat.mag.sureFirst": "Confirma en la ventana «Almacén de herramientas» qué hay en el husillo («Sí, es correcto») y vuelve a iniciar."
 }

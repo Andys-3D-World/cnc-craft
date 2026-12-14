@@ -168,12 +168,20 @@ pub struct Link {
     pub tool_change: Option<(String, Option<u32>, bool)>,
     /// Achsen A–C aus dem letzten Statusbericht ({"names","mpos","wpos"} oder null)
     pub ext: Value,
+    /// Overrides Vorschub, Eilgang, Spindel in % (machine.status.ov; beim Verbinden 100/100/100)
+    pub ov: [f64; 3],
     /// so oft hat sich die Steuerung gemeldet (Willkommen nach Start oder Reset)
     pub welcomes: u64,
     /// so oft ist ein Job wirklich fertig geworden (nicht abgebrochen, kein Prüflauf) – für Makros nach dem Job
     pub finished: u64,
     /// einzeln gefragte Einstellungen (`$32` an der Konsole): Antwort zeigen, 10 s lang, einmal (echoSettingReply)
     asked: std::cell::RefCell<HashMap<String, Instant>>,
+    /// Board-Infos aus $I (machine.info); `info_new` = seit dem letzten Speichern etwas erkannt (boardinfo.rs)
+    pub info: crate::boardinfo::BoardInfo,
+    pub info_new: bool,
+    /// wann `$I` still gefragt wird (requestInfo: 150 ms nach der Startmeldung, 2,5 s nach dem Verbinden); einmal je Verbindung
+    info_due: Option<Instant>,
+    info_asked: bool,
 }
 
 impl Default for Link {
@@ -207,9 +215,14 @@ impl Default for Link {
             last_aborted: false,
             tool_change: None,
             ext: Value::Null,
+            ov: [100.0; 3],
             welcomes: 0,
             finished: 0,
             asked: Default::default(),
+            info: Default::default(),
+            info_new: false,
+            info_due: None,
+            info_asked: false,
         }
     }
 }
@@ -312,10 +325,12 @@ impl Link {
         self.watch = Arc::new(Watch::default());
         (self.mpos, self.wpos, self.feed, self.spindle, self.firmware, self.alarm, self.last_status) = (None, None, None, None, None, None, None);
         (self.read, self.last_done, self.ext) = (None, None, Value::Null);
+        self.ov = [100.0; 3];
         self.settings.clear();
         self.home.set(Home::Unknown);
         self.ext_job.set(false);
         self.opts = None;
+        (self.info, self.info_new, self.info_due, self.info_asked) = (Default::default(), false, None, false);
         self.emitter(repaint)
     }
 
@@ -358,6 +373,8 @@ impl Link {
         self.watch.attach(m.clone());
         self.conn = Some(Conn::Grbl(m));
         self.target = target.to_string();
+        // manche Boards melden sich nicht von selbst (oder liefen schon) -> nachfragen
+        self.info_due = Some(Instant::now() + std::time::Duration::from_millis(crate::boardinfo::ASK_AFTER_MS as u64));
         Ok(())
     }
 
@@ -515,6 +532,9 @@ impl Link {
                     self.spindle = v["spindle"].as_f64();
                     self.last_status = Some(Instant::now());
                     self.ext = v["ext"].clone();
+                    if let Some(o) = v["ov"].as_array().filter(|a| a.len() == 3) {
+                        self.ov = [0, 1, 2].map(|i| o[i].as_f64().unwrap_or(100.0));
+                    }
                     if !self.state.starts_with("Alarm") {
                         self.alarm = None;
                     }
@@ -524,6 +544,11 @@ impl Link {
                 "machine-welcome" => {
                     self.welcomes += 1;
                     self.firmware = v["firmware"].as_str().map(|f| format!("{f} {}", v["version"].as_str().unwrap_or("")).trim().to_string());
+                    // resetInfo + requestInfo nach 150 ms (nicht Marlin, K40, Ruida)
+                    if !matches!(v["firmware"].as_str(), Some("Marlin" | "K40" | "Ruida")) {
+                        (self.info, self.info_asked) = (Default::default(), false);
+                        self.info_due = Some(Instant::now() + std::time::Duration::from_millis(150));
+                    }
                     out.push(v["raw"].as_str().unwrap_or("").to_string());
                 }
                 "machine-line" => {
@@ -549,6 +574,10 @@ impl Link {
                             // Antwort auf das stille `$G` des Koordinatensystem-Abgleichs (muteNextParserReply)
                             if !(text.starts_with("[GC:") && self.watch.take_gc_mute()) {
                                 out.push(mask_secrets(text));
+                            }
+                            // parseInfoLine: Board-Name, Version, Optionen …
+                            if self.info.parse(text) {
+                                self.info_new = true;
                             }
                         }
                         Some("error") => out.push(tx.tv("m.error", &[("code", num(&v["code"])), ("text", err_text(&v["code"]))])),
@@ -635,6 +664,23 @@ impl Link {
 
     /// eine Zeile senden (Konsole, Knöpfe). Während eines Jobs nicht – dort gehen nur Pause und Stopp. Marlin, Ruida
     /// und K40 übersetzen die GRBL-Zeile selbst (wie machine_send in der App)
+    /// requestInfo: ist es Zeit, still `$I` zu fragen? (nur GRBL-Familie, verbunden, ohne Job, einmal je Verbindung)
+    pub fn info_poll(&mut self) -> bool {
+        let due = self.info_due.is_some_and(|t| Instant::now() >= t);
+        if !due || self.info_asked || !self.connected() || !self.is_grbl() || self.has_job() {
+            return false;
+        }
+        self.info_due = None;
+        self.info_asked = true;
+        match self.c().and_then(|c| c.ctl().send_line("$I")) {
+            Ok(_) => true,
+            Err(_) => {
+                self.info_asked = false;
+                false
+            }
+        }
+    }
+
     pub fn send(&self, line: &str) -> Result<(), String> {
         let c = self.c()?;
         if self.has_job() {
@@ -784,6 +830,11 @@ impl Link {
             return Err("job".into());
         }
         c.ctl().realtime(RT_JOG_CANCEL)
+    }
+
+    /// Override-Byte (0x90–0x9D) – GRBL-Familie roh, Marlin nur Vorschub (marlin.rs macht M220 daraus), sonst nichts
+    pub fn override_byte(&self, b: u8) -> Result<(), String> {
+        crate::ovpanel::send_override(self.c()?, b)
     }
 
     /// Reset (Strg-X): stoppt alles sofort, Spindel/Laser aus (Marlin/Ruida/K40 übersetzen 0x18 in ihren Stopp)

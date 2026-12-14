@@ -1,9 +1,11 @@
 //! FAHREN MIT DER TASTATUR UND ACHSEN A–C IM PROBESTÜCK (Maschine → Fahren) – wie src-ui/keyjog.rs und src-ui/extax.rs.
 //!
 //! Tastatur: Pfeile = X/Y, Bild auf/ab = Z. Eine Taste macht dasselbe wie der Pfeil-Knopf (ein Schritt, gleiche Prüfungen
-//! und Bettgrenzen, machtab.rs). Ab jedem Start aus, aus beim Trennen. Tasten zählen nur, solange die Pfeile zu sehen
-//! sind, das Fenster den Fokus hat, kein Dialog offen ist und kein Eingabefeld die Tasten will; Tasten-Wiederholung und
-//! Tasten mit Umschalt/Strg/Alt/Befehl fahren nie. (Fahren beim Halten gibt es im Probestück nicht.)
+//! und Bettgrenzen, machtab.rs) – oder mit „Fahren, solange gedrückt“ fährt sie, bis sie losgelassen wird (holdjog.rs).
+//! Ab jedem Start aus, aus beim Trennen. Tasten zählen nur, solange die Pfeile zu sehen sind, das Fenster den Fokus hat,
+//! kein Dialog offen ist und kein Eingabefeld die Tasten will; sonst wird sofort angehalten. Tasten-Wiederholung und
+//! Tasten mit Umschalt/Strg/Alt/Befehl fahren nie; jede zweite Taste, während eine gehalten wird, hält an, und die
+//! erste fährt erst nach neuem Drücken wieder (wie key_down in src-ui/keyjog.rs).
 //! Achsen A–C: meldet die Steuerung mehr als drei Achsen, stehen sie unter den Pfeilen – Lage, ein Schritt zurück, vor,
 //! auf 0 setzen. Wie weit eine Achse drehen darf, entscheidet die Steuerung (wie in der App).
 //! Nicht an einer echten Maschine ausprobiert.
@@ -55,36 +57,63 @@ impl App {
             self.b3.keys.on = false;
         }
         self.b3.keys.was_connected = conn;
-        if !self.b3.keys.on {
-            return;
-        }
         let pass = ctx.cumulative_pass_nr();
         let visible = self.b3.keys.pad_pass + 1 >= pass;
         let focused = ctx.input(|i| i.viewport().focused) != Some(false) && ctx.input(|i| i.viewport().minimized) != Some(true);
         // offener Dialog (Modal im letzten Bild, eigenes Fenster) oder ein Textfeld will die Tasten
         let dialog = ctx.memory(|m| m.top_modal_layer().is_some()) || ctx.text_edit_focused() || self.b3.mac.dialog_open();
-        if !(visible && conn && focused && !dialog) {
+        if !(self.b3.keys.on && visible && conn && focused && !dialog) {
+            // Fokus weg, Dialog, Textfeld, Reiter gewechselt, Haken aus: eine gehaltene Taste hält sofort an
+            if self.b3.hold.key.take().is_some() {
+                self.hold_release(ctx);
+            }
             return;
         }
         // Tasten herausnehmen, damit sie nicht zusätzlich die Zeichnung verschieben
-        let mut press: Vec<[f64; 3]> = vec![];
+        let held = self.b3.hold.key;
+        let (mut press, mut up, mut other) = (None::<(Key, [f64; 3])>, false, false);
         ctx.input_mut(|i| {
             i.events.retain(|e| match e {
-                egui::Event::Key { key, pressed, repeat, modifiers, .. } => match key_dir(*key) {
-                    Some(d) if modifiers.is_none() => {
-                        if *pressed && !*repeat {
-                            press.push(d);
-                        }
-                        false
+                egui::Event::Key { key, pressed, repeat, modifiers, .. } => {
+                    if *pressed && held.is_some_and(|h| h != *key) {
+                        other = true; // eine zweite Taste
                     }
-                    _ => true,
-                },
+                    if !*pressed && held == Some(*key) {
+                        up = true;
+                    }
+                    match key_dir(*key) {
+                        Some(d) if modifiers.is_none() => {
+                            if *pressed && !*repeat && press.is_none() {
+                                press = Some((*key, d));
+                            }
+                            false
+                        }
+                        _ => true,
+                    }
+                }
                 _ => true,
             });
         });
-        // nur der erste Druck in einem Bild zählt
-        if let Some(d) = press.first() {
-            self.jog(*d);
+        if up {
+            self.b3.hold.key = None;
+            self.hold_release(ctx);
+            return;
+        }
+        if other {
+            // anhalten; die erste Taste bleibt „gehalten“, bis sie losgelassen und neu gedrückt wird
+            self.hold_release(ctx);
+            return;
+        }
+        if held.is_some() {
+            return;
+        }
+        if let Some((k, d)) = press {
+            self.b3.hold.key = Some(k);
+            if self.mui.hold {
+                self.hold_press(d, ctx);
+            } else {
+                self.jog(d);
+            }
         }
     }
 

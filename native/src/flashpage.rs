@@ -8,8 +8,8 @@
 //!   - Während des Flashens geht kein zweiter Start; geflasht wird genau die geprüfte Datei für das geprüfte Board.
 //!   - Vorher werden die $$-Werte gesichert (Haken, nur verbunden) und die Verbindung getrennt.
 //!
-//! Anders als die App: kein Board-/Versionsvergleich (das Probestück liest $I nicht), kein „zuletzt gesehenes Board“;
-//! Flashen nur ohne laufenden Job; „Einstellungen zurückspielen“ nur mit bestehender Verbindung (die App verbindet selbst).
+//! Board-/Versionsvergleich und „zuletzt gesehenes Board“ aus $I: boardinfo.rs. Anders als die App: Flashen nur ohne
+//! laufenden Job; „Einstellungen zurückspielen“ nur mit bestehender Verbindung (die App verbindet selbst).
 use crate::flash::{self, FlashPort};
 use crate::lathewin::parse_float;
 use crate::probeio::Pio;
@@ -1014,7 +1014,9 @@ impl App {
             self.fl.started = true;
             let st = Settings::load();
             let saved = st.get(BOARD_KEY);
-            self.fl.board = guess_board(saved.as_deref(), self.link.firmware.as_deref().unwrap_or(""));
+            // verbundenes Board ($I), sonst das zuletzt gesehene (guess_board in flashpw.rs)
+            let seen = if self.link.connected() { self.link.info.name.clone() } else { crate::boardinfo::last_seen(&st).and_then(|v| v["name"].as_str().map(String::from)).unwrap_or_default() };
+            self.fl.board = guess_board(saved.as_deref(), &format!("{} {seen}", self.link.firmware.as_deref().unwrap_or("")));
             self.fl_scan();
         }
         let tx = Texts::new(&self.tx.lang);
@@ -1086,6 +1088,21 @@ impl App {
                                 url = Some(link("fl.link.webuiFile"));
                             }
                         });
+                    }
+                    // Was ist auf dem Board (verbunden: $I, sonst zuletzt gesehen) – und passt die Datei dazu?
+                    let now = self.link.connected().then_some(&self.link.info);
+                    let last = crate::boardinfo::last_seen(&Settings::load());
+                    if let Some((line, items)) = crate::boardinfo::board_compare(&tx, now, last.as_ref(), f.as_ref().map(|f| (f.version.as_str(), f.name.as_str()))) {
+                        ui.add_space(4.0);
+                        ui.add(egui::Label::new(RichText::new(line).color(TEXT)).wrap());
+                        for (text, kind) in items {
+                            let col = match kind {
+                                "newer" => SUCCESS,
+                                "older" | "warn" => WARNING,
+                                _ => MUTED,
+                            };
+                            ui.add(egui::Label::new(RichText::new(text).color(col)).wrap());
+                        }
                     }
                 });
                 // 2. Datei
