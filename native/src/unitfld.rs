@@ -239,7 +239,7 @@ pub fn text_field(ui: &mut egui::Ui, id: egui::Id, buf: &mut String, kind: Optio
 /// Zahlenfeld zum Ziehen für eine Länge in mm (zeigt bei Zoll Zoll mit „ in“); true = geändert
 pub fn drag_len(ui: &mut egui::Ui, v: &mut f64, min: f64, max: f64, speed_mm: f64, decimals: usize, kind: Kind, suffix: bool) -> egui::Response {
     if !inch() {
-        let mut d = egui::DragValue::new(v).range(min..=max).speed(speed_mm).max_decimals(decimals);
+        let mut d = crate::calcnum::dv(egui::DragValue::new(v)).range(min..=max).speed(speed_mm).max_decimals(decimals);
         if suffix {
             d = d.suffix(format!(" {}", kind.name(false)));
         }
@@ -251,7 +251,8 @@ pub fn drag_len(ui: &mut egui::Ui, v: &mut f64, min: f64, max: f64, speed_mm: f6
     let mut d = egui::DragValue::new(&mut shown).range(min / k..=max / k).speed(step).max_decimals(units::inch_decimals(decimals as f64) as usize).min_decimals(0);
     d = d.custom_parser(|t| {
         let mm = units::parse_len(&json!(t), true);
-        mm.is_finite().then_some(mm / k)
+        // sonst eine Rechnung in der gezeigten Einheit (Zoll), wie calcfld.rs
+        if mm.is_finite() { Some(mm / k) } else { crate::calcnum::eval(t) }
     });
     if suffix {
         d = d.suffix(format!(" {}", kind.name(true)));

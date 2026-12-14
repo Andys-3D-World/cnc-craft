@@ -336,15 +336,18 @@ fn wiz_ui(ctx: &egui::Context, tx: &crate::texts::Texts, w: &mut Wiz) -> Option<
         let f = &mut w.f;
         ui.horizontal(|ui| {
             label_w(ui, &tx.t("mw.area"), lw);
-            ui.add(egui::TextEdit::singleline(&mut f.w).desired_width(70.0));
+            let r = ui.add(egui::TextEdit::singleline(&mut f.w).desired_width(70.0));
+            crate::calcnum::leave(&mut f.w, &r);
             ui.label("×");
-            ui.add(egui::TextEdit::singleline(&mut f.h).desired_width(70.0));
+            let r = ui.add(egui::TextEdit::singleline(&mut f.h).desired_width(70.0));
+            crate::calcnum::leave(&mut f.h, &r);
             ui.label("mm");
         });
         if !laser {
             ui.horizontal(|ui| {
                 label_w(ui, &tx.t("mw.zTravel"), lw);
-                ui.add(egui::TextEdit::singleline(&mut f.z).desired_width(70.0));
+                let r = ui.add(egui::TextEdit::singleline(&mut f.z).desired_width(70.0));
+                crate::calcnum::leave(&mut f.z, &r);
                 ui.label("mm");
             });
         }
@@ -360,7 +363,8 @@ fn wiz_ui(ctx: &egui::Context, tx: &crate::texts::Texts, w: &mut Wiz) -> Option<
         if laser {
             ui.horizontal(|ui| {
                 label_w(ui, &tx.t("mw.sMax"), lw);
-                ui.add(egui::TextEdit::singleline(&mut f.s_max).desired_width(70.0)).on_hover_text(tx.t("laser.sMaxTip"));
+                let r = ui.add(egui::TextEdit::singleline(&mut f.s_max).desired_width(70.0)).on_hover_text(tx.t("laser.sMaxTip"));
+                crate::calcnum::leave(&mut f.s_max, &r);
             });
             ui.horizontal(|ui| {
                 label_w(ui, &tx.t("mw.dynamic"), lw);

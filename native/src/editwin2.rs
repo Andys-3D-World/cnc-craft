@@ -553,7 +553,8 @@ fn keep_out_ui(ctx: &egui::Context, tx: &Texts, k: &mut KoWin) -> (Option<KoAct>
             for (key, v) in [("ko.height", &mut k.h), ("ko.margin", &mut k.m)] {
                 ui.label(tx.t(key));
                 ui.horizontal(|ui| {
-                    ui.add(egui::TextEdit::singleline(v).desired_width(80.0));
+                    let r = ui.add(egui::TextEdit::singleline(v).desired_width(80.0));
+                    crate::calcnum::leave(v, &r);
                     ui.label("mm");
                 });
                 ui.end_row();

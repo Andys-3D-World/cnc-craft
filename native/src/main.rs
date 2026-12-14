@@ -601,6 +601,21 @@ mod import;
 mod picture;
 mod engwin;
 mod extras;
+// Extras → Grat, Profilleiste und Schriften
+mod decowin;
+mod fonttest;
+// Extras → Knoten-Editor: Knoten-Tabelle, Regeln und Knoten aus der App
+#[path = "../../src-wasm/nodedefs.rs"]
+#[allow(dead_code)]
+mod nodedefs;
+#[path = "../../src-wasm/noderules.rs"]
+#[allow(dead_code)]
+mod noderules;
+#[path = "../../src-tauri/src/nodegraph.rs"]
+#[allow(dead_code)]
+mod nodegraph;
+mod ngcalc;
+mod ngwin;
 // Extras → Verbindungsstege: Stege und Zusammenschieben aus der App (joinstrips.rs braucht nest.rs)
 #[path = "../../src-tauri/src/joinstrips.rs"]
 #[allow(dead_code)]

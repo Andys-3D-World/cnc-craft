@@ -360,7 +360,8 @@ impl Presets {
                     }
                     ui.add_space(12.0);
                     ui.label(tx.t("llib.pre.watt")).on_hover_text(plain(&tx.t("llib.pre.wattTip")));
-                    ui.add(egui::TextEdit::singleline(&mut self.watt).desired_width(60.0));
+                    let r = ui.add(egui::TextEdit::singleline(&mut self.watt).desired_width(60.0));
+                    crate::calcnum::leave(&mut self.watt, &r);
                     ui.label("W");
                 });
                 let (kind, watt) = read_kw(&self.kind, &self.watt);

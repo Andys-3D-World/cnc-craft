@@ -742,7 +742,8 @@ fn fields(ui: &mut egui::Ui, tx: &Texts, w: &mut CostWin, cur: &str) {
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.label(RichText::new(unit).color(crate::theme::MUTED));
-                ui.add(egui::TextEdit::singleline(v).desired_width(70.0));
+                let r = ui.add(egui::TextEdit::singleline(v).desired_width(70.0));
+                crate::calcnum::leave(v, &r);
             });
         });
     };
@@ -819,9 +820,11 @@ fn fields(ui: &mut egui::Ui, tx: &Texts, w: &mut CostWin, cur: &str) {
         for i in 0..3 {
             ui.horizontal(|ui| {
                 ui.label(tx.t("cost.tierFrom"));
-                ui.add(egui::TextEdit::singleline(&mut w.f.tq[i]).desired_width(50.0));
+                let r = ui.add(egui::TextEdit::singleline(&mut w.f.tq[i]).desired_width(50.0));
+                crate::calcnum::leave(&mut w.f.tq[i], &r);
                 ui.label(RichText::new(tx.t("cost.pcs")).color(crate::theme::MUTED));
-                ui.add(egui::TextEdit::singleline(&mut w.f.tm[i]).desired_width(44.0));
+                let r = ui.add(egui::TextEdit::singleline(&mut w.f.tm[i]).desired_width(44.0));
+                crate::calcnum::leave(&mut w.f.tm[i], &r);
                 ui.label(RichText::new("%").color(crate::theme::MUTED));
             });
         }

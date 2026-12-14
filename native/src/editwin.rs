@@ -120,7 +120,7 @@ impl EdWin {
     }
 }
 
-/// Fenster im Stil der App: Inhalt, unten „✔ …“ und „Abbrechen“. Antwort: (ausführen, schließen)
+/// Fenster im Stil der App: Inhalt, unten „✓ …“ und „Abbrechen“. Antwort: (ausführen, schließen)
 fn window(ctx: &egui::Context, tx: &Texts, title: &str, run_key: &str, can_run: bool, body: impl FnOnce(&mut egui::Ui)) -> (bool, bool) {
     let (mut open, mut run, mut close) = (true, false, false);
     egui::Window::new(title).id(egui::Id::unique(("edwin", run_key))).open(&mut open).default_width(400.0).resizable(false).collapsible(false).show(ctx, |ui| {
@@ -320,7 +320,7 @@ impl App {
         }
     }
 
-    /// „✔“ im Fenster
+    /// „✓“ im Fenster
     fn edit_apply(&mut self, name: &str) {
         let w = &self.edw;
         match name {

@@ -147,7 +147,7 @@ impl App {
             }
             opts_changed = true;
         }
-        let mark = theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(wd, 24.0)), None, &format!("✔ {}", tx.t("stock.mark")), true)
+        let mark = theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(wd, 24.0)), None, &format!("✓ {}", tx.t("stock.mark")), true)
             .on_hover_text(tx.t("stock.markTip"))
             .clicked();
         let mut undo = false;

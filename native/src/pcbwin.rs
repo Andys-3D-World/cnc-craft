@@ -291,7 +291,8 @@ fn form_and_preview(ui: &mut egui::Ui, tx: &Texts, w: &mut PcbWin, bed: [f64; 2]
                     if !tip.is_empty() {
                         l.on_hover_text(tx.t(tip));
                     }
-                    if ui.add_sized([80.0, 20.0], egui::TextEdit::singleline(&mut w.texts[i])).changed() {
+                    let r = ui.add_sized([80.0, 20.0], egui::TextEdit::singleline(&mut w.texts[i]));
+                    if crate::calcnum::live(&mut w.texts[i], &r).is_some() {
                         let v = crate::jobtext::js_number(Some(&json!(w.texts[i].trim().replace(',', "."))));
                         match w.core.set_num(k, v) {
                             Some(true) => later = true,

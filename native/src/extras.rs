@@ -5,7 +5,7 @@ use crate::{facewin, nameswin, pcwin, serialwin, shapelibwin, stripswin, App};
 use eframe::egui;
 
 /// Einträge der Extras-Tafel, die hier (nicht über `gens`) bedienbar sind
-pub const WORKS: &[&str] = &["shapeLib", "surface", "strips", "dimNames", "serial", "printCut", "nest", "texture"];
+pub const WORKS: &[&str] = &["shapeLib", "surface", "strips", "dimNames", "serial", "printCut", "nest", "texture", "ridge", "moulding", "fontTest", "nodeGraph"];
 
 /// Zustand der Fenster
 #[derive(Default)]
@@ -18,6 +18,9 @@ pub struct ExWin {
     pc: Option<pcwin::PcWin>,
     pc_look: Option<pcwin::Look>,
     tex: Option<crate::texwin::TexWin>,
+    pub(crate) deco: crate::decowin::DecoWin,
+    font: Option<crate::fonttest::FontTest>,
+    pub(crate) ng: Option<crate::ngwin::NgWin>,
 }
 
 impl App {
@@ -63,6 +66,17 @@ impl App {
                 }
             }
             "nest" => self.nest_open(),
+            // erhabene Schrift mit Grat / Profilleiste (open_ridge / open_moulding in decoh.rs)
+            "ridge" | "moulding" => self.deco_open(name),
+            // Knoten-Editor (ng_open in ngw.rs)
+            "nodeGraph" => self.ng_open(),
+            // Schriften (font_tester_open in fonth.rs)
+            "fontTest" => {
+                let st = Settings::load();
+                let tools = crate::gcode::Job { project: &self.project, settings: &st, tx: &self.tx, grbl: None }.tools_now();
+                let o = crate::fonttest::load_opts(st.get(crate::fonttest::KEY).as_deref(), &tools, &self.tx.t("ft.sample"));
+                self.ex.font = Some(crate::fonttest::FontTest::new(o, crate::fonttest::favs(st.get(crate::fonttest::FAV_KEY).as_deref())));
+            }
             // Flächenmuster (open_texture in decoh.rs): die ausgewählten geschlossenen Formen füllen
             "texture" => {
                 let sel: Vec<usize> = crate::edit::Editor::with_groups(&self.project, &self.ed.sel).into_iter().collect();
@@ -98,6 +112,18 @@ impl App {
     pub(crate) fn extras_windows(&mut self, ctx: &egui::Context) {
         self.nest_window(ctx);
         self.tex_window(ctx);
+        self.deco_windows(ctx);
+        self.ng_window(ctx);
+        if let Some(mut w) = self.ex.font.take() {
+            match w.ui(ctx, &self.tx) {
+                crate::fonttest::Act::None => self.ex.font = Some(w),
+                crate::fonttest::Act::Close => {}
+                crate::fonttest::Act::Pick(f) => {
+                    self.text.set_next_font(&f);
+                    self.log(self.tx.tv("ft.picked", &[("font", f)]));
+                }
+            }
+        }
         self.serial_window(ctx);
         self.pc_window(ctx);
         self.face_window(ctx);

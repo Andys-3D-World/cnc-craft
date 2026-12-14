@@ -352,8 +352,8 @@ impl FaceWin {
                         l.on_hover_text(tx.t(tip));
                     }
                     ui.horizontal(|ui| {
-                        if ui.add(egui::TextEdit::singleline(&mut me.texts[i]).desired_width(90.0)).changed() {
-                            let raw = me.texts[i].clone();
+                        let r = ui.add(egui::TextEdit::singleline(&mut me.texts[i]).desired_width(90.0));
+                        if let Some(raw) = crate::calcnum::live(&mut me.texts[i], &r) {
                             me.f.input(id, &raw);
                             // Zustellung folgt dem Abtrag: Feld nachziehen
                             if id == "face-depth" && me.f.auto {
