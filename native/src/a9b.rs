@@ -33,18 +33,20 @@ impl App {
     /// einmal je Bild
     pub(crate) fn a9b_windows(&mut self, ctx: &egui::Context) {
         self.reimport_windows(ctx);
+        // „Größe von der Steuerung lesen“: Antwort auf $$ (rpjob.rs)
+        self.rp_sync_poll();
         // Meldungen der verknüpften Kopien aus dem letzten Rückgängig-Schritt
         if !self.ed.notes.is_empty() {
             let n = std::mem::take(&mut self.ed.notes);
             self.edit_log(n);
         }
-    }
-
         // Schritt über mehrere Betten: dort seitdem geändert, nicht mitgenommen (move_tagged in src-ui/bedst.rs)
         if !self.ed.stuck.is_empty() {
             let beds: Vec<String> = std::mem::take(&mut self.ed.stuck).into_iter().map(|i| self.bed_label(i)).collect();
             self.log(self.tx.tv("reimp.undoStuck", &[("beds", beds.join(", "))]));
         }
+    }
+
     /// Tasten (Entwurfs-Seite, vor a2_keys, sonst nähme Strg+D das Alt+Strg+D): Alt+Strg/⌘+D = verknüpft duplizieren
     pub(crate) fn a9b_keys(&mut self, ctx: &egui::Context) {
         if self.a2.search.open || self.a2.dup.open || self.a2.start.open || ctx.memory(|m| m.focused().is_some()) {
