@@ -21,6 +21,11 @@ use eframe::egui::{self, vec2, Align, Layout, RichText};
 use serde_json::{json, Map, Value};
 use std::cell::RefCell;
 
+thread_local! {
+    /// „Größe von der Steuerung lesen“ wartet auf die Antwort auf `$$`: (Nummer der Zeile, seit)
+    static SYNC: std::cell::Cell<Option<(u64, std::time::Instant)>> = const { std::cell::Cell::new(None) };
+}
+
 /// Felder der Seite (Text, wie getippt), je Name
 #[derive(Default)]
 struct Page {
@@ -314,7 +319,9 @@ impl App {
         }
         let wd = ui.available_width();
         let t = tx.t("rp.syncBed");
-        theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(wd, 24.0)), Some("refresh"), &t, false).on_disabled_hover_text(self.tx.t("nat.notYet"));
+        if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(wd, 24.0)), Some("refresh"), &t, true).clicked() {
+            self.rp_sync_bed();
+        }
         if let Some((nw, nh)) = set.filter(|(a, b)| a.is_finite() && b.is_finite() && *a > 0.0 && *b > 0.0) {
             if [nw, nh] != self.project.bed {
                 self.project.bed = [nw, nh];
@@ -322,6 +329,62 @@ impl App {
                 self.refresh(true);
                 self.mw_bed_changed();
             }
+        }
+    }
+
+    /// „Größe von der Steuerung lesen“ (sync_bed in src-ui/connw.rs): $130/$131, fehlen sie, erst `$$` (höchstens 5 s)
+    fn rp_sync_bed(&mut self) {
+        if !self.link.connected() {
+            self.log(self.tx.t("conn.connectFirst"));
+            return;
+        }
+        // Ruida: die Bettgröße meldet die Steuerung im Probestück nicht
+        if self.link.protocol() == "ruida" {
+            self.log(self.tx.t("conn.ruidaNoBed"));
+            return;
+        }
+        self.log(self.tx.t("conn.readingLimits"));
+        if self.link.settings.contains_key("$130") {
+            self.rp_sync_apply();
+            return;
+        }
+        match self.link.read_settings() {
+            Ok(id) => SYNC.with(|s| s.set(Some((id, std::time::Instant::now())))),
+            Err(_) => self.rp_sync_apply(),
+        }
+    }
+
+    /// Antwort auf `$$` abwarten (jedes Bild), dann übernehmen
+    pub(crate) fn rp_sync_poll(&mut self) {
+        let Some((id, t0)) = SYNC.with(|s| s.get()) else { return };
+        let done = self.link.settings_answered(id);
+        if !done && t0.elapsed() < std::time::Duration::from_secs(5) && self.link.connected() {
+            return;
+        }
+        SYNC.with(|s| s.set(None));
+        self.link.end_read();
+        self.rp_sync_apply();
+    }
+
+    fn rp_sync_apply(&mut self) {
+        let pf = |k: &str| parse_float(self.link.settings.get(k).map(String::as_str).unwrap_or(""));
+        let (x, y) = (pf("$130"), pf("$131"));
+        let mut bed = self.project.bed;
+        if x > 0.0 {
+            let v = jsmath::to_fixed(x, 0);
+            bed[0] = parse_float(&v);
+            self.log(self.tx.tv("conn.syncedX", &[("v", v)]));
+        }
+        if y > 0.0 {
+            let v = jsmath::to_fixed(y, 0);
+            bed[1] = parse_float(&v);
+            self.log(self.tx.tv("conn.syncedY", &[("v", v)]));
+        }
+        if bed != self.project.bed && bed.iter().all(|v| v.is_finite() && *v > 0.0) {
+            self.project.bed = bed;
+            self.project.data.insert("bed".into(), json!({ "w": jn(bed[0]), "h": jn(bed[1]) }));
+            self.refresh(true);
+            self.mw_bed_changed();
         }
     }
 

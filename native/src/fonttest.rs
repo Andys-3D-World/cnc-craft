@@ -2,7 +2,7 @@
 //! der eigene Text in jeder Schrift, Filter (Favoriten, Art, Herkunft, polnische Buchstaben), Favoriten, Spalten, Größe,
 //! gefüllt/Umriss und „Passt der Fräser?“ (größter Fräser über calcops.rs wie die App, gemessen an den Umrissen der
 //! Schrift statt an einem Browser-Bild). Ein Klick nimmt die Schrift für den nächsten neuen Text. Nichts geht an die Maschine.
-//! Eigene Schriftdateien kennt das Probestück noch nicht (die App legt sie im Browser-Speicher ab).
+//! Eigene Schriftdateien („Eigene Schriften“, Löschen an der Kachel) über userfonts.rs im Ordner des Probestücks.
 use crate::fontlib::{self, SysList};
 use crate::textshape::{TextParams, Traced, SINGLE_LINE_FONT};
 use crate::texts::Texts;
@@ -90,9 +90,14 @@ pub struct Entry {
     pub no_pl: bool,
 }
 
-/// alle Schriften: mitgelieferte, System (jede nur einmal)
-pub fn entries(sys: &[String]) -> Vec<Entry> {
+/// alle Schriften: eigene, mitgelieferte, System (jede nur einmal)
+pub fn entries(custom: &[String], sys: &[String]) -> Vec<Entry> {
     let mut out: Vec<Entry> = vec![];
+    for f in custom {
+        if !out.iter().any(|x| &x.family == f) {
+            out.push(Entry { family: f.clone(), source: "custom", cat: None, no_pl: false });
+        }
+    }
     let table = crate::fonttable::bundled().unwrap_or_default();
     for b in table.as_array().into_iter().flatten() {
         let Some(f) = b["family"].as_str() else { continue };
@@ -200,12 +205,15 @@ pub struct FontTest {
     traced: HashMap<(String, String), Option<Traced>>,
     /// Messung je (Schrift, Muster)
     fit: HashMap<(String, String), Option<(f64, f64)>>,
+    /// Frage „eigene Schrift löschen?“
+    ask_remove: Option<String>,
 }
 
 pub enum Act {
     None,
     Close,
     Pick(String),
+    Log(String),
 }
 
 fn fmt_num(v: f64) -> String {
@@ -215,7 +223,7 @@ fn fmt_num(v: f64) -> String {
 impl FontTest {
     pub fn new(o: Opts, favs: Vec<String>) -> FontTest {
         let saved = stored(&o);
-        FontTest { o, search: String::new(), favs, saved, traced: HashMap::new(), fit: HashMap::new() }
+        FontTest { o, search: String::new(), favs, saved, traced: HashMap::new(), fit: HashMap::new(), ask_remove: None }
     }
 
     fn sys() -> Option<Vec<String>> {
@@ -300,11 +308,39 @@ impl FontTest {
         }
     }
 
+    /// eigene Schriftdateien wählen und aufnehmen (add_fonts in src-ui/fonth.rs); Meldung fürs Protokoll
+    fn add_fonts(&mut self, tx: &Texts) -> Option<String> {
+        let files = rfd::FileDialog::new().set_title(tx.t("ft.add")).add_filter(tx.t("text.fontFileFilter"), &["ttf", "otf", "woff", "woff2", "zip", "TTF", "OTF", "WOFF", "WOFF2", "ZIP"]).pick_files()?;
+        let mut read: Vec<(String, Vec<u8>)> = vec![];
+        let mut unreadable = 0;
+        for p in files {
+            let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            match std::fs::metadata(&p).ok().filter(|m| m.len() as usize <= crate::user_fonts::MAX_BYTES * 10).and_then(|_| std::fs::read(&p).ok()) {
+                Some(d) => read.push((name, d)),
+                None => unreadable += 1,
+            }
+        }
+        let (names, bad) = crate::userfonts::add_files(read);
+        let bad = bad + unreadable;
+        if !names.is_empty() {
+            self.o.src = "custom".into();
+            self.o.cat = String::new();
+            self.o.show = "all".into();
+            self.search.clear();
+        }
+        let mut m = tx.tv("ft.added", &[("n", names.len().to_string())]);
+        if bad > 0 {
+            m += &format!(" {}", tx.tv("ft.addedBad", &[("n", bad.to_string())]));
+        }
+        Some(m)
+    }
+
     pub fn ui(&mut self, ctx: &egui::Context, tx: &Texts) -> Act {
         let mut act = Act::None;
         let mut open = true;
         let sys = Self::sys();
-        let list = entries(sys.as_deref().unwrap_or(&[]));
+        let custom = crate::userfonts::names();
+        let list = entries(&custom, sys.as_deref().unwrap_or(&[]));
         let q = self.search.trim().to_lowercase();
         let mut budget = 4usize;
         egui::Window::new(tx.t("ft.title")).id(egui::Id::unique("native-font-test")).open(&mut open).collapsible(false).resizable(true).default_size([820.0, 640.0]).show(ctx, |ui| {
@@ -321,7 +357,28 @@ impl FontTest {
             ui.horizontal(|ui| {
                 ui.add(egui::TextEdit::singleline(&mut self.search).hint_text(tx.t("text.fontSearch")).desired_width(200.0));
                 ui.checkbox(&mut self.o.pl, tx.t("ft.polish"));
+                if ui.button(format!("+ {}", tx.t("ft.add"))).on_hover_text(tx.t("ft.addTip")).clicked() {
+                    if let Some(m) = self.add_fonts(tx) {
+                        act = Act::Log(m);
+                    }
+                }
             });
+            if let Some(f) = self.ask_remove.clone() {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(tx.tv("ft.confirmRemove", &[("font", f.clone())])).color(WARNING));
+                    if ui.button(tx.t("lathe.remove")).clicked() {
+                        self.ask_remove = None;
+                        if let Err(e) = crate::userfonts::remove(&f) {
+                            act = Act::Log(format!("{} {e}", tx.t("log.error")));
+                        }
+                        self.traced.retain(|k, _| k.0 != f);
+                        self.fit.retain(|k, _| k.0 != f);
+                    }
+                    if ui.button(tx.t("dlg.cancel")).clicked() {
+                        self.ask_remove = None;
+                    }
+                });
+            }
             // Filterknöpfe mit Anzahl (leere fallen weg, außer „alle“, Favoriten und der gewählte)
             let base = |skip: &str, o: &Opts, favs: &[String]| -> Vec<Entry> { list.iter().filter(|e| matches(o, &q, e, favs, skip)).cloned().collect() };
             let (s0, c0, r0) = (base("show", &self.o, &self.favs), base("cat", &self.o, &self.favs), base("src", &self.o, &self.favs));
@@ -348,6 +405,7 @@ impl FontTest {
             let srcs = vec![
                 (String::new(), tx.t("ft.all"), r0.len()),
                 ("bundled".into(), tx.t("text.fontBundled"), r0.iter().filter(|e| e.source == "bundled").count()),
+                ("custom".into(), tx.t("text.fontCustom"), r0.iter().filter(|e| e.source == "custom").count()),
                 ("system".into(), tx.t("text.fontSystem"), r0.iter().filter(|e| e.source == "system").count()),
             ];
             row(ui, tx.t("ft.source"), &mut self.o.src, srcs);
@@ -427,9 +485,13 @@ impl FontTest {
                                         if ui.add(egui::Label::new(RichText::new(name).strong().color(TEXT)).sense(Sense::click())).on_hover_text(tx.t("ft.desc")).clicked() {
                                             act = Act::Pick(e.family.clone());
                                         }
+                                        if e.source == "custom" && crate::userfonts::find(&e.family).is_some() && ui.small_button("×").on_hover_text(tx.t("lathe.remove")).clicked() {
+                                            self.ask_remove = Some(e.family.clone());
+                                        }
                                     });
                                     let sub = match e.source {
                                         "bundled" => tx.t(&format!("text.cat.{}", e.cat.clone().unwrap_or_default())),
+                                        "custom" => tx.t("text.fontCustom"),
                                         _ => tx.t("text.fontSystem"),
                                     };
                                     ui.label(RichText::new(sub).small().color(MUTED));

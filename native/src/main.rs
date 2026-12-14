@@ -625,6 +625,11 @@ mod fonts;
 mod fonttable;
 
 mod fontlib;
+// eigene Schriften: Aufbewahren wie die App, im Ordner des Probestücks (userfonts.rs)
+#[path = "../../src-tauri/src/user_fonts.rs"]
+#[allow(dead_code)]
+mod user_fonts;
+mod userfonts;
 mod gearwin;
 mod gens;
 mod gpu;
@@ -1100,6 +1105,19 @@ impl App {
         let bytes = match std::fs::read(&p) {
             Ok(b) => b,
             Err(e) => return err(self, e.to_string()),
+        };
+        // dieselbe Zeichnung ist schon im Projekt: neu einlesen oder noch einmal einfügen? (reimpwin.rs)
+        if self.reimport_ask(&name, &bytes) {
+            return;
+        }
+        self.import_bytes(name, bytes);
+    }
+
+    /// Inhalt einer Datei einfügen (nach der Frage „schon im Projekt“)
+    pub(crate) fn import_bytes(&mut self, name: String, bytes: Vec<u8>) {
+        let err = |me: &mut App, e: String| {
+            let m = format!("{} {name}: {e}", me.tx.t("imp.error"));
+            me.log(m);
         };
         // Platinen-Dateien (Gerber, Bohrdatei, ZIP) ins Platinen-Fenster (pcbwin.rs)
         if self.pcb_import(&name, &bytes) {

@@ -3,7 +3,8 @@
 //!    ihrer Lizenz daneben). Sie werden zur Laufzeit aus dem Ordner des Programms gelesen (nicht ins Programm eingebaut,
 //!    16 MB): gesucht wird von der Programmdatei und vom aktuellen Ordner aus nach oben,
 //! 2. Systemschriften über src-tauri/src/fonts.rs – nur Dateien, die es selbst beim Durchsuchen gefunden hat,
-//! 3. „Relief SingleLine“ steckt in singleline.rs.
+//! 3. „Relief SingleLine“ steckt in singleline.rs,
+//! 4. eigene Schriftdateien (userfonts.rs) – vor den Systemschriften.
 //! Fehlt die gewünschte Schrift, kommt die Ersatzschrift (Open Sans) und `missing` ist gesetzt.
 //! Gelesene Dateien bleiben im Speicher (je Datei einmal); die Systemliste sucht ein eigener Faden, damit das Fenster
 //! nicht hängt.
@@ -204,6 +205,9 @@ pub fn resolve(family: &str, bold: bool, italic: bool, wait: bool) -> Result<Got
             Err(Fail::NoFonts) => return Err(Fail::NoFonts),
             Err(_) => {} // kaputt: Ersatzschrift
         }
+    } else if let Some(b) = crate::userfonts::bytes_of(f) {
+        // eigene Schrift (userfonts.rs), vor den Systemschriften wie resolveFont
+        return Ok(Got { src: Src::Bytes(b), missing: false });
     } else if !f.is_empty() {
         let list = if wait {
             system_wait()

@@ -118,6 +118,8 @@ pub struct ImgPlace {
     pub w: f64,
     pub x: f64,
     pub y: f64,
+    /// Maske: nur innerhalb dieses Rings gravieren (mm im Teil wie die Linien; Puzzle-Umriss, pz_insert der App)
+    pub mask: Option<Vec<XY>>,
 }
 
 /// was der Generator von der Umgebung wissen darf
@@ -489,6 +491,12 @@ pub fn place_all_by<'p>(out: &Out, imgs: &[ImgPlace], bed: XY, lay: Lay, fill: O
             let Ok((mut s, src)) = crate::picture::create_shape(&im.name, &im.pic, im.w, im.x + d[0], im.y + d[1], seed) else { continue };
             if let Some(f) = fill {
                 s["laserLayerId"] = f.into();
+            }
+            if let Some(ring) = &im.mask {
+                let q: Vec<crate::shapes::Pt> = ring.iter().map(|p| crate::shapes::Pt { x: (p[0] + d[0]) * MM_TO_PX, y: (p[1] + d[1]) * MM_TO_PX }).collect();
+                if let Some(uv) = crate::imgtools::uvs(&s, &q) {
+                    s["img"]["mask"] = json!([uv]);
+                }
             }
             s["groupId"] = gid.clone().into();
             s["source"] = source.clone().into();

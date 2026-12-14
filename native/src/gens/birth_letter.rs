@@ -406,7 +406,7 @@ pub fn image_places(b: &Built, pics: &[Pic]) -> Vec<ImgPlace> {
         .map(|(p, bx)| {
             let iw = mn(bx.w, bx.h / p.ratio);
             let ih = iw * p.ratio;
-            ImgPlace { part: 0, name: p.name.clone(), pic: p.pic.clone(), w: iw, x: bx.x + (bx.w - iw) / 2.0, y: bx.y + (bx.h - ih) / 2.0 }
+            ImgPlace { part: 0, name: p.name.clone(), pic: p.pic.clone(), w: iw, x: bx.x + (bx.w - iw) / 2.0, y: bx.y + (bx.h - ih) / 2.0, mask: None }
         })
         .collect()
 }

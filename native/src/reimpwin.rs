@@ -4,7 +4,7 @@
 //! beide unverändert eingebunden; hier nur Auswahl der Zeichnung, Fenster, Häkchen, Farben auf der Zeichenfläche.
 //!
 //! Unterschiede zur App: das Probestück liest nur Vektor-Dateien (3D-Modelle noch nicht); Vorder- und Rückseite eines
-//! Bettes sind eine Liste; ändert das Aktualisieren mehrere Betten, ist es je Bett ein Rückgängig-Schritt.
+//! Bettes sind eine Liste; ändert das Aktualisieren mehrere Betten, ist es ein Rückgängig-Schritt über alle (record_beds).
 //! Datei- und Ebenennamen sind fremder Text: nur als Text gezeigt. Hier geht nichts an die Maschine.
 use crate::editcmd::Sel;
 use crate::linked::Holder;
@@ -249,6 +249,27 @@ pub struct Reimp {
     /// Auswahl der Zeichnung (mehrere im Projekt)
     pub choose: Option<Vec<Known>>,
     pub win: Option<Win>,
+    /// Frage beim Import: Datei ist schon im Projekt (Name, Inhalt)
+    pub ask: Option<(String, Vec<u8>)>,
+}
+
+/// Import einer Datei, deren Name schon als Zeichnung im Projekt steht: fragen (import_bytes in src-ui/impmgr.rs).
+/// Nur Vektor-Dateien – 3D-Modelle kann das Probestück noch nicht neu einlesen.
+pub fn ask_on_import(p: &Project, name: &str) -> bool {
+    let e = ext_of(name);
+    REIMPORT_EXTENSIONS.contains(&e.as_str()) && crate::import::VECTOR.contains(&e.as_str()) && known_sources(p).iter().any(|k| k.name == name)
+}
+
+/// Namen der geteilten Betten (Stücke gemacht), deren Zeichnung sich durch den Plan ändert (bedSplit/pieceBeds)
+pub fn split_beds(p: &Project, beds: impl IntoIterator<Item = usize>) -> Vec<usize> {
+    let mut out: Vec<usize> = vec![];
+    for b in beds {
+        let split = crate::seamcore::bed_split(p, b).and_then(|s| s.get("id").and_then(Value::as_str).map(String::from));
+        if split.is_some_and(|id| !crate::seamcore::piece_beds(p, &id).is_empty()) && !out.contains(&b) {
+            out.push(b);
+        }
+    }
+    out
 }
 
 fn sig_of(p: &Project) -> u64 {
@@ -514,7 +535,44 @@ impl App {
     }
 
     /// Auswahl der Zeichnung und das Fenster, einmal je Bild
+    /// true = Frage gestellt, der Import wartet auf die Antwort
+    pub(crate) fn reimport_ask(&mut self, name: &str, bytes: &[u8]) -> bool {
+        if !ask_on_import(&self.project, name) {
+            return false;
+        }
+        self.a9b.re.ask = Some((name.to_string(), bytes.to_vec()));
+        true
+    }
+
     pub(crate) fn reimport_windows(&mut self, ctx: &egui::Context) {
+        if let Some((name, bytes)) = self.a9b.re.ask.take() {
+            let mut answer: Option<&str> = None;
+            let mut open = true;
+            egui::Window::new(self.tx.t("reimp.askTitle")).id(egui::Id::unique("reimport-ask")).open(&mut open).collapsible(false).resizable(false).default_width(440.0).anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(ctx, |ui| {
+                ui.label(self.tx.tv("reimp.askText", &[("name", name.clone())]));
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if ui.button(self.tx.t("dlg.cancel")).clicked() {
+                        answer = Some("cancel");
+                    }
+                    if ui.button(self.tx.t("reimp.askAgain")).clicked() {
+                        answer = Some("again");
+                    }
+                    if theme::text_button(ui, &mut self.icons, Btn::Primary, Slot::Flow(vec2(150.0, 26.0)), None, &self.tx.t("reimp.askUpdate"), true).clicked() {
+                        answer = Some("update");
+                    }
+                });
+            });
+            if !open || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+                answer = Some("cancel");
+            }
+            match answer {
+                None => self.a9b.re.ask = Some((name, bytes)),
+                Some("again") => self.import_bytes(name, bytes),
+                Some("update") => self.reimport_bytes(&name, &name, &bytes),
+                _ => {}
+            }
+        }
         if let Some(list) = self.a9b.re.choose.clone() {
             let mut pick: Option<String> = None;
             let mut close = false;
@@ -869,6 +927,12 @@ impl App {
         if items.iter().any(|i| i_of(i, "cluster") < 0) {
             warn(ui, tx.t("reimp.lost"));
         }
+        // geteiltes Bett (Stücke gemacht): die Stücke passen danach nicht mehr
+        let splits = split_beds(&self.project, clusters.iter().map(|x| i_of(x, "list").max(0) as usize));
+        if !splits.is_empty() && nk("changed") + nk("new") + nk("gone") != 0.0 {
+            let names: Vec<String> = splits.iter().map(|b| self.bed_label(*b)).collect();
+            warn(ui, tx.tv("reimp.pieces", &[("beds", names.join(", "))]));
+        }
         let ids: BTreeSet<&str> = clusters.iter().flat_map(|c| c["ids"].as_array().into_iter().flatten().filter_map(Value::as_str)).collect();
         if self.project.beds.iter().flatten().any(|s| is_linked(s) && s["link"]["of"].as_str().is_some_and(|o| ids.contains(o))) {
             ui.label(RichText::new(tx.t("reimp.links")).color(MUTED));
@@ -922,23 +986,21 @@ impl App {
             self.log(self.tx.t("reimp.doneNone"));
             return true;
         }
+        let any_done = { let d = &r["done"]; n_of(d, "changed") + n_of(d, "added") + n_of(d, "removed") > 0.0 };
+        let split = if any_done { split_beds(&self.project, (0..changed.len()).filter(|k| changed[*k])) } else { vec![] };
         let lists: Vec<Vec<Value>> = r["lists"].as_array().map(|a| a.iter().map(|l| l.as_array().cloned().unwrap_or_default()).collect()).unwrap_or_default();
         if lists.len() != self.project.beds.len() {
             self.log(self.tx.t("reimp.doneNone"));
             return true;
         }
-        // je geändertem Bett ein Rückgängig-Schritt (das Probestück kennt keine Schritte über mehrere Betten)
-        let active = self.project.active;
+        // ein Rückgängig-Schritt über alle geänderten Betten (replaceSheets in src-ui/bedst.rs)
+        let before = self.project.beds.clone();
         for (k, l) in lists.into_iter().enumerate() {
-            if !changed.get(k).copied().unwrap_or(false) {
-                continue;
+            if changed.get(k).copied().unwrap_or(false) {
+                self.project.beds[k] = l;
             }
-            self.project.set_active(k);
-            let before = self.project.shapes().to_vec();
-            *self.project.shapes_mut() = l;
-            self.ed.record_since(&mut self.project, before);
         }
-        self.project.set_active(active);
+        self.ed.record_beds(&mut self.project, before);
         let touched: BTreeSet<&str> = r["touched"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
         self.ed.sel = self.project.shapes().iter().enumerate().filter(|(_, s)| s.get("id").and_then(Value::as_str).is_some_and(|id| touched.contains(id))).map(|(i, _)| i).collect();
         self.refresh(false);
@@ -947,6 +1009,10 @@ impl App {
         let any = n_of(d, "changed") + n_of(d, "added") + n_of(d, "removed") > 0.0;
         let text = if any { self.tx.tv("reimp.done", &[("name", w.name.clone()), ("c", n("changed")), ("a", n("added")), ("g", n("removed"))]) } else { self.tx.t("reimp.doneNone") };
         self.log(text);
+        if !split.is_empty() {
+            let names: Vec<String> = split.iter().map(|b| self.bed_label(*b)).collect();
+            self.log(self.tx.tv("reimp.pieces", &[("beds", names.join(", "))]));
+        }
         true
     }
 
@@ -1129,6 +1195,24 @@ mod tests {
         let mut p = Project::empty();
         p.shapes_mut().push(s);
         assert_eq!(known_sources(&p), vec![Known { name: "teil.dxf".into(), n: 1, beds: vec![0] }]);
+    }
+
+    /// Frage beim Import nur für Vektor-Dateien, die schon im Projekt stehen; geteilte Betten mit Stücken werden erkannt
+    #[test]
+    fn ask_and_split_beds() {
+        let mut p = Project::empty();
+        p.shapes_mut().push(json!({ "id": "a", "type": "rect", "x": 0, "y": 0, "w": 10, "h": 10, "source": "teil.dxf" }));
+        assert!(ask_on_import(&p, "teil.dxf"));
+        assert!(!ask_on_import(&p, "anderes.dxf"));
+        assert!(!ask_on_import(&p, "teil.png"));
+        p.shapes_mut()[0]["source"] = json!("teil.stl");
+        assert!(!ask_on_import(&p, "teil.stl"), "3D models cannot be re-imported here yet");
+        assert!(split_beds(&p, [0]).is_empty());
+        let k = p.add_bed();
+        p.set_bed_field(0, "split", Some(json!({ "id": "s1", "seams": [] })));
+        assert!(split_beds(&p, [0]).is_empty(), "no pieces made yet");
+        p.set_bed_field(k, "piece", Some(json!({ "of": "s1", "name": "A1" })));
+        assert_eq!(split_beds(&p, [0, 0, k]), vec![0]);
     }
 
     /// Neu einlesen von Anfang an: Rechteck importieren, in der Datei breiter machen → „geändert“, nach dem Ausführen

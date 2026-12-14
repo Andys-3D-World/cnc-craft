@@ -41,11 +41,46 @@ fn now_ms() -> f64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64() * 1000.0).unwrap_or(0.0)
 }
 
+/// loses Ende einer Leitung: vom Ausgang (`out`) oder von einem freien Eingang gezogen (Wire in ngw.rs)
+#[derive(Clone)]
+struct Wire {
+    node: String,
+    port: String,
+    kind: String,
+    out: bool,
+}
+
 enum Drag {
     None,
     Node { id: String, grab: egui::Vec2 },
-    Wire { from: String, out: String, kind: String },
+    Wire(Wire),
     Pan,
+}
+
+/// Schnell-Liste auf der Fläche (Doppelklick/Rechtsklick ins Leere oder Leitung ins Leere gezogen; open_quick in ngw.rs)
+struct Quick {
+    /// Stelle auf dem Bildschirm und in der Welt
+    at: Pos2,
+    world: (f64, f64),
+    wire: Option<Wire>,
+    text: String,
+    active: usize,
+    focus: bool,
+}
+
+/// Suchwörter: alle müssen in Name + Beschreibung des Knotens stehen (matches in ngw.rs)
+fn matches(tx: &Texts, d: &NodeDef, text: &str) -> bool {
+    let st = format!("{} {}", tx.t(&format!("ng.n.{}", d.kind)), tx.t(&format!("ng.d.{}", d.kind))).to_lowercase();
+    text.trim().to_lowercase().split_whitespace().all(|w| st.contains(w))
+}
+
+/// passt der Knoten an diese Leitung (fits in open_quick)
+fn fits(d: &NodeDef, w: Option<&Wire>) -> bool {
+    match w {
+        None => true,
+        Some(w) if w.out => d.all_inputs().iter().any(|p| p.1 == w.kind),
+        Some(w) => d.outputs.iter().any(|p| p.kind == w.kind),
+    }
 }
 
 /// Frage vor einer Änderung, die viel ersetzt
@@ -75,6 +110,10 @@ pub struct NgWin {
     saved: String,
     /// Mitte der sichtbaren Fläche (Welt), für neue Knoten
     center_world: (f64, f64),
+    quick: Option<Quick>,
+    /// Maus über dem Fenster: Tasten (Strg+Z/D/F …) gehören dem Knoten-Editor, nicht der Zeichnung
+    pub hovered: bool,
+    focus_search: bool,
 }
 
 pub enum Act {
@@ -108,6 +147,9 @@ impl NgWin {
             fit_next: true,
             saved,
             center_world: (200.0, 100.0),
+            quick: None,
+            hovered: false,
+            focus_search: false,
         }
     }
 
@@ -245,6 +287,174 @@ impl NgWin {
         self.changed();
     }
 
+    /// Knoten verdoppeln: gleiche Einstellungen, 30 weiter rechts unten, auf freien Platz (duplicate_node / cloneNode)
+    fn duplicate_node(&mut self, id: &str) {
+        let Some(mut c) = self.g.node(id).cloned() else { return };
+        self.mark("");
+        c.id = ngcalc::new_node_id(&mut self.seed);
+        c.x += 30.0;
+        c.y += 30.0;
+        let nid = c.id.clone();
+        self.g.nodes.push(c);
+        self.free_spot(&nid);
+        self.sel = Some(nid);
+        self.changed();
+    }
+
+    /// Leitung vom losen Ende an den Knoten `id`: erster passender Ein- bzw. Ausgang (wire_to)
+    fn wire_to(&mut self, w: &Wire, id: &str) -> bool {
+        if w.out {
+            return match ngcalc::fitting_input(&self.g, &w.node, &w.port, id) {
+                Some(inp) => ngcalc::connect(&mut self.g, &w.node, &w.port, id, &inp),
+                None => false,
+            };
+        }
+        let out = self.g.node(id).and_then(|n| ngcalc::def(&n.kind)).and_then(|d| d.outputs.iter().find(|p| p.kind == w.kind)).map(|p| p.name.clone());
+        match out {
+            Some(o) => ngcalc::connect(&mut self.g, id, &o, &w.node, &w.port),
+            None => false,
+        }
+    }
+
+    /// Verbinden als eigener Rückgängig-Schritt (nur wenn es geklappt hat)
+    fn connect_step(&mut self, f: impl FnOnce(&mut Self) -> bool) {
+        let before = self.g.clone();
+        if f(self) {
+            let after = std::mem::replace(&mut self.g, before);
+            self.mark("");
+            self.g = after;
+            self.changed();
+        }
+    }
+
+    /// Knoten aus der Schnell-Liste genau an der Stelle, an einer Leitung verbunden (add_node mit at)
+    fn add_node_at(&mut self, kind: &str, at: (f64, f64), wire: Option<&Wire>) {
+        let Some(mut n) = ngcalc::create_node(kind, 0.0, 0.0, &mut self.seed) else { return };
+        self.mark("");
+        n.x = at.0.round();
+        n.y = at.1.round();
+        let id = n.id.clone();
+        self.g.nodes.push(n);
+        if let Some(w) = wire {
+            self.wire_to(w, &id);
+        }
+        self.sel = Some(id);
+        self.changed();
+    }
+
+    fn undo_redo(&mut self, redo: bool) {
+        let ok = if redo { self.hist.redo(&mut self.g) } else { self.hist.undo(&mut self.g) };
+        if !ok {
+            return;
+        }
+        if self.sel.as_ref().is_some_and(|s| self.g.node(s).is_none()) {
+            self.sel = None;
+        }
+        self.changed();
+    }
+
+    /// Tasten im Knoten-Editor (wie keydown in ngw.rs): Esc, Entf, Strg+Z/Y, Strg+Umschalt+Z, Strg+D, Strg+F
+    fn keys(&mut self, ctx: &egui::Context) {
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.quick = None;
+        }
+        if !self.hovered || ctx.egui_wants_keyboard_input() {
+            return;
+        }
+        let cmd = egui::Modifiers::COMMAND;
+        let (redo, undo, dup, find, del) = ctx.input_mut(|i| {
+            let redo = i.consume_key(cmd | egui::Modifiers::SHIFT, egui::Key::Z) || i.consume_key(cmd, egui::Key::Y);
+            let undo = i.consume_key(cmd, egui::Key::Z);
+            let dup = i.consume_key(cmd, egui::Key::D);
+            let find = i.consume_key(cmd, egui::Key::F);
+            let del = i.consume_key(egui::Modifiers::NONE, egui::Key::Delete) || i.consume_key(egui::Modifiers::NONE, egui::Key::Backspace);
+            (redo, undo, dup, find, del)
+        });
+        if redo {
+            self.undo_redo(true);
+        } else if undo {
+            self.undo_redo(false);
+        }
+        if let Some(id) = self.sel.clone() {
+            if dup {
+                self.duplicate_node(&id);
+            } else if del {
+                self.delete_node(&id);
+            }
+        }
+        if find {
+            self.focus_search = true;
+        }
+    }
+
+    /// Schnell-Liste zeigen; Wahl legt den Knoten an die Stelle (und an die Leitung)
+    fn quick_ui(&mut self, ctx: &egui::Context, view: Rect, tx: &Texts) {
+        let Some(q) = self.quick.as_mut() else { return };
+        let hits: Vec<&'static NodeDef> = ngcalc::CATS.iter().flat_map(|c| ngcalc::defs().iter().filter(move |d| d.cat == *c)).filter(|d| fits(d, q.wire.as_ref()) && matches(tx, d, &q.text)).collect();
+        q.active = q.active.min(hits.len().saturating_sub(1));
+        let pos = pos2(q.at.x.min(view.max.x - 264.0).max(view.min.x + 4.0), q.at.y.min(view.max.y - 330.0).max(view.min.y + 4.0));
+        let mut choose: Option<&'static NodeDef> = None;
+        let mut close = false;
+        let area = egui::Area::new(egui::Id::unique("ng-quick")).order(egui::Order::Foreground).fixed_pos(pos).show(ctx, |ui| {
+            egui::Frame::popup(ui.style()).show(ui, |ui| {
+                ui.set_width(250.0);
+                let r = ui.add(egui::TextEdit::singleline(&mut q.text).hint_text(tx.t("ng.ui.search")).desired_width(240.0));
+                if q.focus {
+                    r.request_focus();
+                    q.focus = false;
+                }
+                if r.changed() {
+                    q.active = 0;
+                }
+                let (down, up, enter) = ui.input_mut(|i| (i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown), i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp), i.key_pressed(egui::Key::Enter)));
+                let n = hits.len();
+                if n > 0 && down {
+                    q.active = (q.active + 1) % n;
+                }
+                if n > 0 && up {
+                    q.active = (q.active + n - 1) % n;
+                }
+                if enter && r.lost_focus() {
+                    choose = hits.get(q.active).copied();
+                    close = choose.is_none();
+                }
+                if let Some(w) = &q.wire {
+                    ui.label(RichText::new(tx.tv("ng.ui.quickFor", &[("type", tx.t(&format!("ng.ui.type.{}", w.kind)))])).small().color(MUTED));
+                }
+                egui::ScrollArea::vertical().id_salt("ng-quick-list").max_height(280.0).show(ui, |ui| {
+                    if hits.is_empty() {
+                        ui.label(RichText::new(tx.t("ng.ui.noHit")).small().color(MUTED));
+                    }
+                    for (i, d) in hits.iter().enumerate() {
+                        let b = ui.add(egui::Button::selectable(i == q.active, tx.t(&format!("ng.n.{}", d.kind))).min_size(vec2(236.0, 0.0))).on_hover_text(tx.t(&format!("ng.d.{}", d.kind)));
+                        if i == q.active && (down || up) {
+                            b.scroll_to_me(None);
+                        }
+                        if b.clicked() {
+                            choose = Some(d);
+                        }
+                    }
+                });
+            });
+        });
+        // Klick daneben schließt die Liste
+        if ctx.input(|i| i.pointer.any_pressed()) && !area.response.contains_pointer() && !area.response.hovered() {
+            let inside = ctx.input(|i| i.pointer.interact_pos()).is_some_and(|p| area.response.rect.contains(p));
+            if !inside {
+                close = true;
+            }
+        }
+        if let Some(d) = choose {
+            if let Some(q) = self.quick.take() {
+                // an einer Leitung zum Eingang: der neue Knoten liegt links vom losen Ende
+                let left = if q.wire.as_ref().is_some_and(|w| !w.out) { 200.0 } else { 0.0 };
+                self.add_node_at(&d.kind, (q.world.0 - left, q.world.1 - 40.0), q.wire.as_ref());
+            }
+        } else if close {
+            self.quick = None;
+        }
+    }
+
     /// Vorlage laden; übernommene Formen bleiben (load_template)
     fn load(&mut self, ng: Graph, name: &str, tx: &Texts) -> String {
         let count = |n: &GNode| n.params.get("shapes").and_then(|v| v.as_array()).map_or(0, |a| a.len());
@@ -374,7 +584,8 @@ impl NgWin {
     pub fn ui(&mut self, ctx: &egui::Context, tx: &Texts, layers: &[(String, String)], bed_sel: usize) -> Act {
         let mut act = Act::None;
         let mut open = true;
-        egui::Window::new(tx.t("ng.title"))
+        self.keys(ctx);
+        let win = egui::Window::new(tx.t("ng.title"))
             .id(egui::Id::unique("native-node-graph"))
             .open(&mut open)
             .collapsible(false)
@@ -382,11 +593,11 @@ impl NgWin {
             .default_size([1180.0, 720.0])
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    if ui.add_enabled(self.hist.can_undo(), egui::Button::new("←")).on_hover_text(tx.t("ng.ui.undo")).clicked() && self.hist.undo(&mut self.g) {
-                        self.changed();
+                    if ui.add_enabled(self.hist.can_undo(), egui::Button::new("←")).on_hover_text(tx.t("ng.ui.undo")).clicked() {
+                        self.undo_redo(false);
                     }
-                    if ui.add_enabled(self.hist.can_redo(), egui::Button::new("→")).on_hover_text(tx.t("ng.ui.redo")).clicked() && self.hist.redo(&mut self.g) {
-                        self.changed();
+                    if ui.add_enabled(self.hist.can_redo(), egui::Button::new("→")).on_hover_text(tx.t("ng.ui.redo")).clicked() {
+                        self.undo_redo(true);
                     }
                     if ui.button(tx.t("ng.fit")).clicked() {
                         self.fit_next = true;
@@ -456,6 +667,7 @@ impl NgWin {
                     });
                 });
             });
+        self.hovered = win.is_some_and(|w| w.response.contains_pointer()) || self.quick.is_some();
         let _ = bed_sel;
         if !open {
             act = Act::Close;
@@ -549,9 +761,12 @@ impl NgWin {
 
     fn palette(&mut self, ui: &mut egui::Ui, tx: &Texts, h: f32) {
         ui.set_width(180.0);
-        ui.add(egui::TextEdit::singleline(&mut self.search).hint_text(tx.t("ng.ui.search")).desired_width(176.0));
+        let r = ui.add(egui::TextEdit::singleline(&mut self.search).hint_text(tx.t("ng.ui.search")).desired_width(176.0));
+        if std::mem::take(&mut self.focus_search) {
+            r.request_focus();
+        }
         ui.label(RichText::new(tx.t("ng.ui.palTip")).small().color(MUTED));
-        let q = self.search.trim().to_lowercase();
+        let q = self.search.clone();
         let mut add = None;
         egui::ScrollArea::vertical().id_salt("ng-pal").max_height(h - 60.0).show(ui, |ui| {
             let mut hits = 0;
@@ -559,7 +774,7 @@ impl NgWin {
                 let list: Vec<&NodeDef> = ngcalc::defs()
                     .iter()
                     .filter(|d| d.cat == c)
-                    .filter(|d| q.is_empty() || tx.t(&format!("ng.n.{}", d.kind)).to_lowercase().contains(&q) || tx.t(&format!("ng.d.{}", d.kind)).to_lowercase().contains(&q))
+                    .filter(|d| matches(tx, d, &q))
                     .collect();
                 if list.is_empty() {
                     continue;
@@ -705,8 +920,8 @@ impl NgWin {
         // ziehen
         if resp.drag_started() {
             self.drag = match (&hover_pin, &hover_node) {
-                (Some((id, true, name, kind)), _) => Drag::Wire { from: id.clone(), out: name.clone(), kind: kind.clone() },
-                (Some((id, false, name, _)), _) => {
+                (Some((id, true, name, kind)), _) => Drag::Wire(Wire { node: id.clone(), port: name.clone(), kind: kind.clone(), out: true }),
+                (Some((id, false, name, pkind)), _) => {
                     // Leitung am Eingang abziehen und vom alten Ausgang weiterziehen
                     match self.g.links.iter().position(|l| l.to == *id && l.inp == *name) {
                         Some(k) => {
@@ -714,9 +929,10 @@ impl NgWin {
                             let l = self.g.links.remove(k);
                             let kind = self.g.node(&l.from).and_then(|a| ngcalc::def(&a.kind)).and_then(|d| d.outputs.iter().find(|o| o.name == l.out)).map(|o| o.kind.clone()).unwrap_or_default();
                             self.changed();
-                            Drag::Wire { from: l.from, out: l.out, kind }
+                            Drag::Wire(Wire { node: l.from, port: l.out, kind, out: true })
                         }
-                        None => Drag::None,
+                        // freier Eingang: Leitung rückwärts ziehen
+                        None => Drag::Wire(Wire { node: id.clone(), port: name.clone(), kind: pkind.clone(), out: false }),
                     }
                 }
                 (None, Some(id)) => {
@@ -741,32 +957,36 @@ impl NgWin {
             Drag::Pan if resp.dragged() => {
                 self.pan += resp.drag_delta() / self.zoom;
             }
-            Drag::Wire { from, out, kind } => {
-                if let (Some(q), Some(a)) = (pointer, self.g.node(from)) {
-                    let oi = ngcalc::def(&a.kind).and_then(|d| d.outputs.iter().position(|o| o.name == *out)).unwrap_or(0);
-                    let s = self.pin(origin, a, true, oi);
-                    let dx = ((q.x - s.x).abs() * 0.5).max(40.0 * z);
-                    p.add(egui::epaint::CubicBezierShape::from_points_stroke([s, s + vec2(dx, 0.0), q - vec2(dx, 0.0), q], false, Color32::TRANSPARENT, Stroke::new(2.0, port_color(kind))));
+            Drag::Wire(w) => {
+                if let (Some(q), Some(a)) = (pointer, self.g.node(&w.node)) {
+                    let pin = ngcalc::def(&a.kind).and_then(|d| if w.out { d.outputs.iter().position(|o| o.name == w.port) } else { d.all_inputs().iter().position(|i| i.0 == w.port) }).unwrap_or(0);
+                    let at = self.pin(origin, a, w.out, pin);
+                    let (s, e) = if w.out { (at, q) } else { (q, at) };
+                    let dx = ((e.x - s.x).abs() * 0.5).max(40.0 * z);
+                    p.add(egui::epaint::CubicBezierShape::from_points_stroke([s, s + vec2(dx, 0.0), e - vec2(dx, 0.0), e], false, Color32::TRANSPARENT, Stroke::new(2.0, port_color(&w.kind))));
                 }
             }
             _ => {}
         }
         if resp.drag_stopped() {
-            if let Drag::Wire { from, out, .. } = std::mem::replace(&mut self.drag, Drag::None) {
-                let target = match (&hover_pin, &hover_node) {
-                    (Some((id, false, name, _)), _) => Some((id.clone(), Some(name.clone()))),
-                    (None, Some(id)) => Some((id.clone(), None)),
-                    _ => None,
-                };
-                if let Some((to, inp)) = target.filter(|(to, _)| *to != from) {
-                    let inp = inp.or_else(|| ngcalc::fitting_input(&self.g, &from, &out, &to));
-                    if let Some(inp) = inp {
-                        let before = self.g.clone();
-                        if ngcalc::connect(&mut self.g, &from, &out, &to, &inp) {
-                            let after = std::mem::replace(&mut self.g, before);
-                            self.mark("");
-                            self.g = after;
-                            self.changed();
+            if let Drag::Wire(w) = std::mem::replace(&mut self.drag, Drag::None) {
+                match (&hover_pin, &hover_node) {
+                    // auf einem Anschluss der anderen Richtung losgelassen
+                    (Some((id, is_out, name, _)), _) if *is_out != w.out && *id != w.node => {
+                        let (id, name) = (id.clone(), name.clone());
+                        self.connect_step(|s| if w.out { ngcalc::connect(&mut s.g, &w.node, &w.port, &id, &name) } else { ngcalc::connect(&mut s.g, &id, &name, &w.node, &w.port) });
+                    }
+                    (Some(_), _) => {}
+                    // auf dem Knoten losgelassen: erster passender Anschluss
+                    (None, Some(id)) if *id != w.node => {
+                        let id = id.clone();
+                        self.connect_step(|s| s.wire_to(&w, &id));
+                    }
+                    (None, Some(_)) => {}
+                    // im Leeren losgelassen: Knoten vorschlagen, die an diese Leitung passen
+                    (None, None) => {
+                        if let Some(q) = pointer.filter(|q| view.contains(*q)) {
+                            self.quick = Some(Quick { at: q, world: self.to_world(origin, q), wire: Some(w), text: String::new(), active: 0, focus: true });
                         }
                     }
                 }
@@ -784,6 +1004,12 @@ impl NgWin {
                 self.sel = hover_node.clone();
             }
         }
+        // Doppelklick oder Rechtsklick ins Leere: Schnell-Liste mit allen Knoten
+        if (resp.double_clicked() || resp.secondary_clicked()) && hover_node.is_none() && hover_pin.is_none() {
+            if let Some(q) = pointer {
+                self.quick = Some(Quick { at: q, world: self.to_world(origin, q), wire: None, text: String::new(), active: 0, focus: true });
+            }
+        }
         // Mausrad: Zoom um den Zeiger
         if resp.hovered() {
             let scroll = ui.input(|i| i.smooth_scroll_delta.y);
@@ -795,12 +1021,6 @@ impl NgWin {
                     self.pan += vec2((after.0 - before.0) as f32, (after.1 - before.1) as f32);
                 }
             }
-            let del = ui.input(|i| i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace));
-            if del && !ui.ctx().egui_wants_keyboard_input() {
-                if let Some(id) = self.sel.clone() {
-                    self.delete_node(&id);
-                }
-            }
         }
         // Legende
         let mut x = view.min.x + 8.0;
@@ -809,6 +1029,7 @@ impl NgWin {
             let r = p.text(pos2(x + 14.0, view.max.y - 12.0), egui::Align2::LEFT_CENTER, tx.t(&format!("ng.ui.type.{k}")), egui::FontId::proportional(11.0), MUTED);
             x = r.max.x + 14.0;
         }
+        self.quick_ui(ui.ctx(), view, tx);
     }
 
     /// Einstellungen des gewählten Knotens, große Vorschau
@@ -1027,7 +1248,8 @@ impl crate::App {
         let mut seed = *w.seed();
         let ready = ngcalc::place_outputs(&w.g, &w.res, &mut seed);
         *w.seed() = seed;
-        let before = self.project.shapes().to_vec();
+        // ein Rückgängig-Schritt über alle Betten (Kacheln landen auf anderen Betten, alte Ergebnisse gehen dort weg)
+        let before = self.project.beds.clone();
         let here = self.project.active;
         let mut placed = 0usize;
         for (oid, add, beds) in ready {
@@ -1084,7 +1306,7 @@ impl crate::App {
         }
         self.project.set_active(here);
         self.ed.sel = self.project.shapes().iter().enumerate().filter(|(_, s)| s.get("ngOut").and_then(|v| v.as_str()).is_some_and(|o| outs.iter().any(|x| x == o))).map(|(i, _)| i).collect();
-        self.ed.record_since(&mut self.project, before);
+        self.ed.record_beds(&mut self.project, before);
         let msg = if placed > 0 { self.tx.tv("ng.applied", &[("n", placed.to_string())]) } else { self.tx.t("ng.nothing") };
         self.log(msg);
         self.refresh(false);
