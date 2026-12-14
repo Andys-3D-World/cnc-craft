@@ -690,6 +690,8 @@ mod probeio;
 mod probetab;
 // Werkzeugwechsel während eines Jobs (tcio.rs Ablauf, tctab.rs Fenster und Einstellungen)
 mod tcio;
+mod tcmag;
+mod magwin;
 mod tctab;
 // Paket B4: feste Spannplätze (places.rs der App, placeswin.rs)
 #[path = "../../src-tauri/src/places.rs"]
@@ -820,7 +822,7 @@ pub const KEYS: &[&str] = &[
     "nat.saved", "nat.errOpen", "nat.errSave", "nat.lang", "nat.notYet", "nat.machUntested", "nat.pr.limits", "nat.pr.mapApp", "nat.camz.noPicture", "nat.camz.unsafe",
     "nat.gc.refuse", "nat.gc.settings", "nat.gc.noSettings",
     "nat.gc.badSettings",
-    "nat.run.reload", "nat.run.grblOnly", "nat.run.notIdle", "nat.run.toolChange", "nat.run.limitsApp", "nat.tc.rackOff", "nat.tc.noMagazine",
+    "nat.run.reload", "nat.run.grblOnly", "nat.run.notIdle", "nat.run.toolChange", "nat.run.limitsApp", "nat.tc.rackOff", "nat.tc.noMagazine", "nat.mag.sureFirst",
     "nat.lib.note", "nat.lib.reset", "nat.lib.resetTip", "nat.lib.saveErr", "nat.setup.hwTip", "nat.setup.note",
     "nat.img.tooBig", "nat.img.broken",
     "nat.rlf.preview", "nat.c3d.sim", "nat.c3d.simTip",

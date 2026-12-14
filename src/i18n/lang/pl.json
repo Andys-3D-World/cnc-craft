@@ -8788,5 +8788,6 @@
   "nat.two.noBack": "Wersja próbna zawsze pokazuje przód. Tył leży blado i w lustrzanym odbiciu pod spodem; kształty trafiają tam przez „Kopiuj” lub „Przenieś”.",
   "nat.tc.rackOff": "[Zadanie] Nie uruchomiono: w aplikacji włączony jest magazyn narzędzi, a program zmienia narzędzie w wierszu {n} ({line}). Wersja próbna nie obsługuje magazynu – uruchom to zadanie w zwykłej aplikacji albo wyłącz tam magazyn.",
   "nat.tc.noMagazine": "Magazyn narzędzi (M64/M65): tylko w zwykłej aplikacji. Wersja próbna prowadzi przez ręczną zmianę, z czujnikiem stałym i z płytką pomiarową.",
-  "nat.sp.halNo": "Wykryto grblHAL: opisy z płytki ($ES) wczytuje tylko zwykła aplikacja. Tutaj wartości grblHAL są w „Pozostałe ustawienia” – zmieniaj je tylko, jeśli wiesz, co robią."
+  "nat.sp.halNo": "Wykryto grblHAL: opisy z płytki ($ES) wczytuje tylko zwykła aplikacja. Tutaj wartości grblHAL są w „Pozostałe ustawienia” – zmieniaj je tylko, jeśli wiesz, co robią.",
+  "nat.mag.sureFirst": "Potwierdź w oknie „Magazyn narzędzi”, co jest we wrzecionie („Tak, zgadza się”), a potem uruchom ponownie."
 }

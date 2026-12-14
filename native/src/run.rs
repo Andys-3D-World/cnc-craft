@@ -25,13 +25,15 @@
 //!  8. Laser-Modus ($32=1) an Fräse/Drehbank mit M3/M4 → stream.laserModeMill
 //!  9. A-Achse an einer Steuerung ohne A (Ruida/K40/Marlin; bei GRBL nie) → rot.aBlocked
 //! 10. Werkzeugwechsel (M6, M0/M1): der Job hält dort an, tcio.rs/tctab.rs führen durch den Wechsel (wie die App).
-//!     Nur ein Magazin (in der App eingeschaltet, M6 im Job) fährt das Probestück nicht → nat.tc.rackOff
+//!     Werkzeugmagazin (Reihe, M6 im Job): jedes Werkzeug braucht einen Platz und die Reihe muss fahren dürfen
+//!     (grblHAL/FluidNC, referenziert, mm, Sensor, Spindel-Inhalt bekannt) → mag.missing / mag.why.* (tcmag.rs)
 //! 11. Maschinengrenzen (softlimits.rs, Eingaben wie src-ui/startchkw.rs): drüber → ⛔ lim.blocked, kein „Trotzdem
 //!     starten“; nicht prüfbar → ⚠-Hinweise, Start erlaubt
 //! 12. Start-Checkliste (wie src-ui/startlist.rs; Einstellung cnc_craft_start_checklist = "0" → aus)
 //! 13. kurz vor dem Senden alles noch einmal, dazu: kein Stopp seit dem Klick, derselbe Job → `Link::start_job`
 //! Nichts davon ist an einer echten Maschine ausprobiert.
 use crate::gcodelint;
+#[cfg(test)]
 use crate::grbl;
 use crate::importdxf::parse_float;
 use crate::jsmath::to_fixed;
@@ -578,8 +580,8 @@ pub struct Runner {
     sent_origin: Option<Vec<usize>>,
     /// Fenster „Job fortsetzen“ (offen = Some)
     pub resume: Option<ResumeDlg>,
-    /// Werkzeugmagazin der App eingeschaltet (rackOn): Jobs mit M6 startet das Probestück dann nicht
-    pub rack_on: bool,
+    /// Werkzeugmagazin eingeschaltet (rackOn): Stand beim Klick für die Start-Prüfung (None = aus)
+    pub rack_on: Option<crate::tcmag::RackGate>,
     /// Ruida/K40: Bett, Nullpunkt, S-Max – gehen unmittelbar vor dem Senden an die Verbindung (syncRuidaOptions)
     pub conn_opts: Option<crate::protos::ConnOpts>,
     /// Schreiben auf die SD-Karte läuft (Meldung des Fadens, sdcard.rs)
@@ -596,12 +598,12 @@ fn wcs_of(link: &Link) -> String {
 }
 
 /// Erste Zeile mit M6 (Werkzeugwechsel fürs Magazin), wenn ein Magazin an ist und der Job eine Fräse ist
-pub fn rack_refused(job: &Loaded, rack_on: bool, tx: &Texts) -> Option<String> {
-    if !rack_on || job.mode != "mill" {
+pub fn rack_refused(job: &Loaded, rack: Option<&crate::tcmag::RackGate>, tx: &Texts) -> Option<String> {
+    let g = rack?;
+    if job.mode != "mill" {
         return None;
     }
-    let (i, l) = job.send.iter().enumerate().find(|(_, l)| grbl::clean_line(l).is_some_and(|c| grbl::is_m6(&c)))?;
-    Some(tx.tv("nat.tc.rackOff", &[("n", (i + 1).to_string()), ("line", l.chars().take(80).collect())]))
+    crate::tcmag::start_refusal(g, &job.send, tx)
 }
 
 // ------------------------------------------------------------------ Fenster „Job fortsetzen“ (src-ui/resh.rs)
@@ -812,7 +814,7 @@ impl Runner {
         if let Verdict::Refuse(l) = before_limits(&Facts::of(link, self.job.as_ref(), stale, None), tx) {
             return l;
         }
-        if let Some(m) = self.job.as_ref().and_then(|j| rack_refused(j, self.rack_on && link.is_grbl(), tx)) {
+        if let Some(m) = self.job.as_ref().and_then(|j| rack_refused(j, self.rack_on.as_ref().filter(|_| link.is_grbl()), tx)) {
             return vec![m];
         }
         let Some((job, lathe)) = self.job.as_ref().map(|j| (j.id, j.mode == "lathe")) else { return vec![] };
@@ -992,7 +994,7 @@ impl Runner {
         if let Verdict::Refuse(l) = before_limits(&Facts::of(link, Some(job), stale, Some(&link.settings)), tx) {
             return l;
         }
-        if let Some(m) = rack_refused(job, self.rack_on && link.is_grbl(), tx) {
+        if let Some(m) = rack_refused(job, self.rack_on.as_ref().filter(|_| link.is_grbl()), tx) {
             return vec![m];
         }
         let r = match resumed(job, from, &wcs_of(link), tx) {
@@ -1202,10 +1204,12 @@ mod tests {
         let s = settings(&[]);
         let j = job("mill", "G21\nG0 Z5 (M6 T2 later)\n; M6\nG1 X1\nM6 T2\nG1 X2");
         assert_eq!(before_limits(&facts(&j, Some(&s)), &tx), Verdict::Go);
-        assert_eq!(rack_refused(&j, false, &tx), None);
-        assert_eq!(rack_refused(&j, true, &tx), Some(tx.tv("nat.tc.rackOff", &[("n", "4".into()), ("line", "M6 T2".into())])));
-        assert_eq!(rack_refused(&job("mill", "G1 X1\nM0 (TOOL CHANGE 2: 3 mm)"), true, &tx), None);
-        assert_eq!(rack_refused(&job("laser", "M6 T2"), true, &tx), None);
+        assert_eq!(rack_refused(&j, None, &tx), None);
+        // Magazin an: T2 hat keinen Platz → mag.missing (wie magazine_allows der App, dort mit „von Hand“)
+        let g = crate::tcmag::RackGate { m: crate::magazine::clean_magazine(&serde_json::json!({ "kind": "rack" })), blocked: crate::magazine::Why { why: String::new(), n: 0.0 }, ids: vec![], sure: true };
+        assert_eq!(rack_refused(&j, Some(&g), &tx), Some(tx.tv("mag.missing", &[("list", "T2".into())])));
+        assert_eq!(rack_refused(&job("mill", "G1 X1\nM0 (TOOL CHANGE 2: 3 mm)"), Some(&g), &tx), None);
+        assert_eq!(rack_refused(&job("laser", "M6 T2"), Some(&g), &tx), None);
         assert_eq!(tool_change_at(&lines("G0 X1 (M6)\nG1 X2 ; M0")), None);
         assert_eq!(tool_change_at(&lines("G1 X1\nm06 t3")), Some((1, "m06 t3")));
         // M0 mit Werkzeugwechsel-Kommentar (so schreibt die App einen Wechsel) und M1: machine.rs hielte dort an

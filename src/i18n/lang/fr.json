@@ -8788,5 +8788,6 @@
   "nat.two.noBack": "L’application d’essai montre toujours la face avant. La face arrière apparaît en pâle et en miroir dessous ; les formes y vont avec « Copier » ou « Déplacer ».",
   "nat.tc.rackOff": "[Job] Non démarré : le magasin d'outils est activé dans l'application et le programme change d'outil à la ligne {n} ({line}). La version d'essai ne pilote pas de magasin – lancez ce job dans l'application normale ou désactivez-y le magasin.",
   "nat.tc.noMagazine": "Magasin d'outils (M64/M65) : uniquement dans l'application normale. La version d'essai guide le changement manuel, avec capteur fixe et avec plaque de palpage.",
-  "nat.sp.halNo": "grblHAL détecté : seule l'application normale charge les descriptions de la carte ($ES). Ici, les valeurs grblHAL figurent sous « Autres réglages » – ne les modifiez que si vous savez ce qu'elles font."
+  "nat.sp.halNo": "grblHAL détecté : seule l'application normale charge les descriptions de la carte ($ES). Ici, les valeurs grblHAL figurent sous « Autres réglages » – ne les modifiez que si vous savez ce qu'elles font.",
+  "nat.mag.sureFirst": "Confirmez dans la fenêtre « Magasin d’outils » ce qui se trouve dans la broche (« Oui, c'est correct »), puis relancez."
 }

@@ -8788,5 +8788,6 @@
   "nat.two.noBack": "L’app di prova mostra sempre il lato anteriore. Il retro appare sbiadito e specchiato sotto; le forme ci arrivano con «Copia» o «Sposta».",
   "nat.tc.rackOff": "[Lavoro] Non avviato: nell'app è attivo il magazzino utensili e il programma cambia utensile alla riga {n} ({line}). La versione di prova non gestisce il magazzino – avvia questo lavoro nell'app normale oppure disattiva lì il magazzino.",
   "nat.tc.noMagazine": "Magazzino utensili (M64/M65): solo nell'app normale. La versione di prova guida il cambio manuale, con sensore fisso e con piastra di tastatura.",
-  "nat.sp.halNo": "grblHAL rilevato: solo l'app normale carica le descrizioni dalla scheda ($ES). Qui i valori grblHAL sono elencati in «Altre impostazioni» – modificali solo se sai cosa fanno."
+  "nat.sp.halNo": "grblHAL rilevato: solo l'app normale carica le descrizioni dalla scheda ($ES). Qui i valori grblHAL sono elencati in «Altre impostazioni» – modificali solo se sai cosa fanno.",
+  "nat.mag.sureFirst": "Conferma nella finestra «Magazzino utensili» cosa c’è nel mandrino («Sì, è corretto»), poi avvia di nuovo."
 }

@@ -8788,5 +8788,6 @@
   "nat.two.noBack": "Das Probestück zeigt immer die Vorderseite. Die Rückseite liegt blass und gespiegelt darunter; Formen kommen mit „Kopieren“ oder „Verschieben“ dorthin.",
   "nat.tc.rackOff": "[Job] Nicht gestartet: In der App ist das Werkzeugmagazin eingeschaltet, und das Programm wechselt in Zeile {n} das Werkzeug ({line}). Das Probestück fährt kein Magazin – bitte den Job in der normalen App starten oder das Magazin dort ausschalten.",
   "nat.tc.noMagazine": "Werkzeugmagazin (M64/M65): nur in der normalen App. Das Probestück führt durch den Wechsel von Hand, mit festem Sensor und mit Tastplatte.",
-  "nat.sp.halNo": "grblHAL erkannt: Die Beschreibungen vom Board ($ES) lädt nur die normale App. Hier stehen die grblHAL-Werte unter „Weitere Einstellungen“ – nur ändern, wenn du weißt, was sie tun."
+  "nat.sp.halNo": "grblHAL erkannt: Die Beschreibungen vom Board ($ES) lädt nur die normale App. Hier stehen die grblHAL-Werte unter „Weitere Einstellungen“ – nur ändern, wenn du weißt, was sie tun.",
+  "nat.mag.sureFirst": "Bestätige im Fenster „Werkzeugmagazin“, was in der Spindel steckt („Ja, stimmt“), dann noch einmal starten."
 }

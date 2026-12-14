@@ -1218,22 +1218,26 @@ impl Job<'_> {
     /// Gespeichertes Magazin der gewählten Maschine (magazine() in magazineStore.ts, machineKey in placesStore.ts)
     pub(crate) fn magazine_raw(&self) -> Value {
         let st = self.settings;
-        let mode = "mill";
-        let raw = st.get(&format!("cnc_craft_machine_profile_{mode}")).filter(|r| !r.is_empty()).or_else(|| {
-            let old = st.get("cnc_craft_machine_profile").filter(|r| !r.is_empty())?;
-            let d: Value = serde_json::from_str(&old).ok()?;
-            (d.get("kind").and_then(Value::as_str) == Some(mode)).then_some(old)
-        });
-        let key = raw
-            .and_then(|r| serde_json::from_str::<Value>(&r).ok())
-            .filter(|d| jobtext::js_number(d.get("w")) > 0.0 && jobtext::js_number(d.get("h")) > 0.0)
-            .map(|d| {
-                let s = |k: &str| d.get(k).filter(|v| truthy(Some(v))).map(jobtext::js_string).unwrap_or_default();
-                format!("{}|{}", s("id"), s("name"))
-            })
-            .unwrap_or_default();
+        let key = magazine_key(st);
         stored(st, "cnc_craft_magazine").filter(Value::is_object).and_then(|all| all.get(&key).cloned()).unwrap_or(Value::Null)
     }
+}
+
+/// Schlüssel der gespeicherten Fräs-Maschine für das Magazin (machineKey in placesStore.ts): „id|name“, sonst ""
+pub fn magazine_key(st: &Settings) -> String {
+    let mode = "mill";
+    let raw = st.get(&format!("cnc_craft_machine_profile_{mode}")).filter(|r| !r.is_empty()).or_else(|| {
+        let old = st.get("cnc_craft_machine_profile").filter(|r| !r.is_empty())?;
+        let d: Value = serde_json::from_str(&old).ok()?;
+        (d.get("kind").and_then(Value::as_str) == Some(mode)).then_some(old)
+    });
+    raw.and_then(|r| serde_json::from_str::<Value>(&r).ok())
+        .filter(|d| jobtext::js_number(d.get("w")) > 0.0 && jobtext::js_number(d.get("h")) > 0.0)
+        .map(|d| {
+            let s = |k: &str| d.get(k).filter(|v| truthy(Some(v))).map(jobtext::js_string).unwrap_or_default();
+            format!("{}|{}", s("id"), s("name"))
+        })
+        .unwrap_or_default()
 }
 
 /// laserSettings.sMax der App – für die Prüfung des fertigen G-Codes (Laser-Leistung über dem Höchstwert).

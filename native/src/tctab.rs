@@ -2,7 +2,7 @@
 //! Den Ablauf selbst fährt tcio.rs im eigenen Faden; hier: das schwebende Fenster mit den Knöpfen je Schritt, die
 //! Rückfragen, der sofortige Abbruch (tcAbort) bei Stopp, Alarm, Reset, Trennen und Job-Ende, und der Abschnitt
 //! „Werkzeugwechsel (M6 / M0)“ unter Maschine → Werkzeug.
-//! Ein Magazin (M64/M65) fährt das Probestück nicht: ist es in der App eingeschaltet, lehnt Start Jobs mit M6 ab (run.rs).
+//! Werkzeugmagazin mit fester Reihe (M64/M65, nur grblHAL/FluidNC): bei M6 legt tcmag.rs ab und holt, sonst von Hand.
 //! Nicht an einer echten Maschine ausprobiert.
 use crate::jsmath::{js_num, to_fixed};
 use crate::probeio::Pio;
@@ -28,7 +28,7 @@ enum Ask {
 
 pub struct TcUi {
     pub sh: Arc<Shared>,
-    h: Option<JoinHandle<()>>,
+    pub(crate) h: Option<JoinHandle<()>>,
     tx: Sender<String>,
     rx: Receiver<String>,
     ask: Option<Ask>,
@@ -37,12 +37,23 @@ pub struct TcUi {
     /// „Referenz messen“ hat das Antast-Kennzeichen gesetzt (Stopp = Halt, Jog-Abbruch, Reset)
     probing: bool,
     bufs: std::collections::HashMap<String, String>,
+    /// Werkzeugmagazin (Stand + Speichern), neu gelesen, solange kein Ablauf läuft
+    pub mag: Option<Arc<crate::tcmag::MagIo>>,
+    /// Fenster „Werkzeugmagazin“ offen
+    pub mag_open: bool,
+    pub mag_bufs: std::collections::HashMap<String, String>,
+    /// bestätigter Spindel-Inhalt „Verbindung|Platz“ (spindleKnown)
+    pub mag_sure: Option<String>,
+    /// offene Frage vor Holen/Ablegen
+    pub mag_ask: Option<crate::magwin::SureAsk>,
+    /// Holen/Ablegen aus dem Fenster läuft: danach gilt der Inhalt als bestätigt
+    pub mag_after_known: bool,
 }
 
 impl Default for TcUi {
     fn default() -> Self {
         let (tx, rx) = channel();
-        TcUi { sh: Arc::new(Shared::default()), h: None, tx, rx, ask: None, seen: (None, false, false, 0), probing: false, bufs: Default::default() }
+        TcUi { sh: Arc::new(Shared::default()), h: None, tx, rx, ask: None, seen: (None, false, false, 0), probing: false, bufs: Default::default(), mag: None, mag_open: false, mag_bufs: Default::default(), mag_sure: None, mag_ask: None, mag_after_known: false }
     }
 }
 
@@ -59,7 +70,7 @@ fn small(ui: &mut egui::Ui, text: String, color: egui::Color32) {
 
 impl App {
     /// Ablauf für einen neuen Faden: Verbindung, Antast-Einstellungen, Umrichter-Einstellung
-    fn tc_flow(&mut self, ctx: &egui::Context) -> Option<Flow> {
+    pub(crate) fn tc_flow(&mut self, ctx: &egui::Context) -> Option<Flow> {
         let m = self.link.handle()?;
         self.probe.load();
         let (tx, c) = (self.tc.tx.clone(), ctx.clone());
@@ -69,7 +80,34 @@ impl App {
         }));
         let c = ctx.clone();
         let spin = crate::spindlestart::stored(Settings::load().get(crate::spindlestart::KEY).as_deref());
-        Some(Flow { io, sh: self.tc.sh.clone(), s: self.probe.set.clone(), spin, wake: Box::new(move || c.request_repaint()) })
+        let mag = Some(self.mag_now());
+        Some(Flow { io, sh: self.tc.sh.clone(), s: self.probe.set.clone(), spin, wake: Box::new(move || c.request_repaint()), mag })
+    }
+
+    /// Magazin für Fenster und Ablauf; ohne laufenden Ablauf frisch aus dem Speicher (Firmware von jetzt)
+    pub fn mag_now(&mut self) -> Arc<crate::tcmag::MagIo> {
+        let running = self.tc.h.as_ref().is_some_and(|h| !h.is_finished());
+        if let (true, Some(m)) = (running, self.tc.mag.as_ref()) {
+            return m.clone();
+        }
+        let fw = self.link.firmware.as_deref().and_then(|f| f.split_whitespace().next()).unwrap_or("").to_string();
+        let ok = self.link.is_grbl() && (fw == "grblHAL" || fw == "FluidNC");
+        let m = crate::tcmag::load(&Settings::load());
+        let io = Arc::new(crate::tcmag::MagIo::new(m, ok, Box::new(|m| {
+            let _ = crate::tcmag::save(m);
+        })));
+        self.tc.mag = Some(io.clone());
+        io
+    }
+
+    /// atcEnv der App: verbunden mit GRBL-Familie, Firmware, referenziert, mm, fester Sensor
+    pub fn rack_env(&mut self) -> crate::magazine::RackEnv {
+        self.probe.load();
+        let fw = self.link.firmware.as_deref().and_then(|f| f.split_whitespace().next()).unwrap_or("").to_string();
+        let homed = crate::placeswin::homed(&self.link.settings, self.link.home_state());
+        let inches = self.link.settings.get("$13").is_some_and(|s| !s.trim().is_empty() && crate::importdxf::parse_float(s.trim()) == 1.0);
+        let s = &self.probe.set;
+        crate::tcmag::rack_env(self.link.connected() && self.link.is_grbl(), &fw, homed, inches, s.get("tcMode"), s.get("sensorSet"))
     }
 
     fn grbl_now(&self) -> bool {
@@ -82,8 +120,13 @@ impl App {
 
     /// Sofort abbrechen (tcAbort): Fahrt stoppen, kein Fortsetzen; stop_job = den angehaltenen Job auch beenden
     pub fn tc_abort(&mut self, reason: &str, stop_job: bool) {
+        let atc = matches!(self.tc.sh.lock().state.as_str(), "atc" | "atcStep");
         if !self.tc.sh.abort(reason) {
             return;
+        }
+        // mitten im Magazin-Wechsel: Spannzange evtl. offen, Spindel-Inhalt unbekannt
+        if atc {
+            self.log(self.tx.t("mag.log.check"));
         }
         self.tc.ask = None;
         // abortProbe: Jog-Abbruch (im Job erledigt das der Stopp)
@@ -178,6 +221,7 @@ impl App {
             self.tc_job_toolchange(&note, tool, m6, ctx);
         }
         self.tc_window(ctx);
+        self.mag_window(ctx);
     }
 
     fn tc_forget_refs(&mut self) {
@@ -218,6 +262,39 @@ impl App {
             self.tc.sh.set_state("manual", "");
             return;
         }
+        // automatisches Magazin: nur wenn alles stimmt, sonst wie bisher von Hand (mit dem Grund im Protokoll)
+        let mag = self.mag_now();
+        let m = mag.get();
+        let rack = m.kind == "rack";
+        if rack && m6 {
+            let id = tool.and_then(|n| (n as usize).checked_sub(1)).and_then(|i| tools.get(i)).and_then(|t| t["id"].as_str()).unwrap_or("").to_string();
+            let slot = crate::magazine::slot_for_tool(&m, &id).cloned();
+            if let Some(sl) = slot.as_ref().filter(|sl| sl.n == m.in_spindle) {
+                self.log(self.tx.tv("mag.log.same", &[("n", js_num(sl.n))]));
+                if let Err(e) = self.link.resume() {
+                    self.log(format!("{} {e}", self.tx.t("log.error")));
+                }
+                return;
+            }
+            let env = self.rack_env();
+            let b = crate::magazine::rack_blocked(&m, &env);
+            if let (Some(sl), true) = (slot.clone(), b.why.is_empty()) {
+                if let Some(f) = self.tc_flow(ctx) {
+                    self.tc.h = Some(tcio::spawn(f, move |f| f.run("sensor", None, Some(sl))));
+                    return;
+                }
+            }
+            let reason = if !b.why.is_empty() {
+                crate::tcmag::why_text(&self.tx, &b)
+            } else {
+                let label = tcio::tool_label(&self.tc.sh.lock().tool);
+                self.tx.tv("mag.noSlotFor", &[("tool", label)])
+            };
+            self.log(self.tx.tv("mag.log.byHand", &[("why", reason)]));
+            mag.set_in_spindle(-1.0); // von Hand gewechselt: danach sagt der Nutzer, was drin ist
+        } else if rack {
+            mag.set_in_spindle(-1.0);
+        }
         self.probe.load();
         let mode = self.probe.set.get("tcMode");
         let grbl = self.grbl_now();
@@ -234,7 +311,7 @@ impl App {
         }
         let mode = if mode == 1.0 { "sensor" } else { "plate" };
         if let Some(f) = self.tc_flow(ctx) {
-            self.tc.h = Some(tcio::spawn(f, move |f| f.run(mode, None)));
+            self.tc.h = Some(tcio::spawn(f, move |f| f.run(mode, None, None)));
         }
     }
 
@@ -370,7 +447,7 @@ impl App {
         }
         let st = self.tc.sh.lock().manual_start.take();
         if let Some(f) = self.tc_flow(ctx) {
-            self.tc.h = Some(tcio::spawn(f, move |f| f.run("plate", st)));
+            self.tc.h = Some(tcio::spawn(f, move |f| f.run("plate", st, None)));
         }
     }
 
@@ -418,6 +495,10 @@ impl App {
                 .show(ctx, |ui| {
                     ui.label(RichText::new(tool_line).strong());
                     ui.label(plain(&step));
+                    if state == "atcStep" {
+                        ui.label(RichText::new(self.tc.sh.lock().step_text.clone()).strong());
+                        small(ui, tx.t("mag.stepHint"), MUTED);
+                    }
                     if !msg.is_empty() {
                         ui.label(RichText::new(format!("⚠ {msg}")).color(WARNING));
                     }
@@ -463,6 +544,7 @@ impl App {
                             }
                             "waitRemove" => b(ui, format!("✓ {}", tx.t("tc.b.removed")), "go", pending),
                             "waitResume" => b(ui, format!("✓ {}", tx.t("tc.b.resume")), "go", pending),
+                            "atcStep" => b(ui, format!("→ {}", tx.t("mag.b.step")), "go", pending),
                             _ => {}
                         }
                         if state == "aborted" {
@@ -533,11 +615,18 @@ impl App {
         }
     }
 
-    /// Werkzeugmagazin der App an (rackOn: Art „rack“)?
-    pub fn rack_on_now(&self) -> bool {
+    /// Werkzeugmagazin an (rackOn: Art „rack“)? Dann der Stand für die Start-Prüfung (run.rs rack_refused)
+    pub fn rack_on_now(&mut self) -> Option<crate::tcmag::RackGate> {
+        let m = self.mag_now().get();
+        if m.kind != "rack" {
+            return None;
+        }
+        let env = self.rack_env();
         let st = Settings::load();
-        let raw = crate::gcode::Job { project: &self.project, settings: &st, tx: &self.tx, grbl: None }.magazine_raw();
-        crate::magazine::clean_magazine(&raw).kind == "rack"
+        let tools = crate::gcode::Job { project: &self.project, settings: &st, tx: &self.tx, grbl: None }.tools_now();
+        let ids = tools.iter().map(|t| (t["id"].as_str().unwrap_or("").to_string(), t["name"].as_str().unwrap_or("").to_string())).collect();
+        let sure = self.mag_sure();
+        Some(crate::tcmag::RackGate { blocked: crate::magazine::rack_blocked(&m, &env), m, ids, sure })
     }
 
     // ------------------------------------------------------------------ Einstellungen (tcSettings)
@@ -661,7 +750,10 @@ impl App {
             };
             small(ui, how, MUTED);
         }
-        small(ui, self.tx.t("nat.tc.noMagazine"), MUTED);
+        ui.add_space(4.0);
+        if ui.button(self.tx.t("mag.openDlg")).on_hover_text(self.tx.t("mag.tip")).clicked() {
+            self.mag_open();
+        }
     }
 
     /// „Aktuelle Position als Wechselposition“

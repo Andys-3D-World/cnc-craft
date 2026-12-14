@@ -56,6 +56,11 @@ impl Texts {
         Texts { lang: lang.into(), map: parse(lang), en: if lang == "en" { Map::new() } else { parse("en") } }
     }
 
+    /// ohne Texte (kurz ausgeliehen, z. B. während ein Fenster `self` braucht)
+    pub fn empty() -> Self {
+        Texts { lang: String::new(), map: Map::new(), en: Map::new() }
+    }
+
     /// gibt es den Schlüssel (in der Sprache oder auf Englisch)?
     pub fn has_key(&self, key: &str) -> bool {
         self.map.contains_key(key) || self.en.contains_key(key)
