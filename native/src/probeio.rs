@@ -91,6 +91,8 @@ struct Inner {
     gcs: u64,
     /// Einstellungen ($n=…), wie gemeldet – der Werkzeugwechsel liest $22/$23/$27 im eigenen Faden
     settings: HashMap<String, String>,
+    /// Text-Antworten mitschreiben (WLAN-Seite fragt $I/[ESP…] still, wie `ask` in src-ui/wifih.rs); None = aus
+    tap: Option<Vec<String>>,
     guard: Guard,
     /// für den Wächter: Halt und Reset schicken
     m: Option<Machine>,
@@ -147,6 +149,16 @@ impl Watch {
     pub fn take_ack(&self, id: u64) -> Option<Ack> {
         self.inner.lock().ok().and_then(|mut i| i.acks.remove(&id))
     }
+
+    /// Text-Antworten ab jetzt mitschreiben (true) bzw. abholen und aufhören (false)
+    pub fn tap(&self, on: bool) -> Vec<String> {
+        let Ok(mut i) = self.inner.lock() else { return vec![] };
+        let got = i.tap.take().unwrap_or_default();
+        if on {
+            i.tap = Some(vec![]);
+        }
+        got
+    }
     /// so oft hat die Steuerung neu gestartet (Willkommensmeldung)
     pub fn flushes(&self) -> u64 {
         self.inner.lock().map(|i| i.flushes).unwrap_or(0)
@@ -200,6 +212,9 @@ impl Watch {
                     (Some("timeout"), Some(id)) => remember(&mut i.acks, id, Ack { ok: false, code: -3 }),
                     (Some("setting"), _) => {
                         if let (Some(k), Some(val)) = (v["key"].as_str(), v["value"].as_str()) {
+                            if let Some(t) = i.tap.as_mut().filter(|t| t.len() < 200) {
+                                t.push(format!("{k}={val}"));
+                            }
                             if i.settings.len() < 1000 || i.settings.contains_key(k) {
                                 i.settings.insert(k.chars().take(16).collect(), val.chars().take(200).collect());
                             }
@@ -207,6 +222,9 @@ impl Watch {
                     }
                     (Some("msg" | "text"), _) => {
                         let text = v["text"].as_str().unwrap_or("");
+                        if let Some(t) = i.tap.as_mut().filter(|t| t.len() < 200) {
+                            t.push(text.trim().chars().take(400).collect());
+                        }
                         if let Some(g) = text.strip_prefix("[GC:").and_then(|t| t.strip_suffix(']')) {
                             i.gc = g.chars().take(200).collect();
                             i.gcs += 1;

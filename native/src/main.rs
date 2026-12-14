@@ -79,6 +79,9 @@ mod flash;
 #[path = "../../src-tauri/src/elfimg.rs"]
 #[allow(dead_code)]
 mod elfimg;
+#[path = "../../src-tauri/src/fwzip.rs"]
+#[allow(dead_code)]
+mod fwzip;
 #[path = "../../src-tauri/src/generators.rs"]
 #[allow(dead_code)]
 mod generators;
@@ -741,6 +744,12 @@ mod nodeedit;
 mod seamcore;
 mod seamwin;
 mod setuptab;
+// Paket B6: Einstellungen ($$), Board flashen, WLAN (setpage.rs, flashpage.rs, wifipage.rs)
+mod setpage;
+// Seite „Board flashen“ (flashpw.rs/flashw.rs/flinsp.rs + Befehle flash_firmware/flash_zip aus lib.rs)
+mod flashpage;
+// Fenster „WLAN einrichten“ (wifih.rs + wifiplan.rs)
+mod wifipage;
 mod wiredraw;
 mod natstore;
 mod project;
@@ -816,6 +825,7 @@ pub const KEYS: &[&str] = &[
     "nat.exp.title", "nat.sheet.printTip", "nat.sheet.twoSided", "nat.sheet.browserErr",
     "nat.prog.tab", "nat.prog.app", "nat.prog.machine", "nat.prog.hist", "nat.prog.grid", "nat.prog.gridStep", "nat.prog.note",
     "nat.m3d.noStep", "nat.two.noBack",
+    "nat.sp.halNo",
 ];
 
 fn main() -> eframe::Result {
@@ -917,6 +927,10 @@ struct App {
     watch: watchwin::WatchUi,
     /// Handy-Ansicht (phonewin.rs), nach jedem Start aus
     phone: phonewin::PhoneUi,
+    /// Paket B6: Seite „Einstellungen ($$)“ (setpage.rs)
+    sp: setpage::SetPage,
+    fl: flashpage::FlashPage,
+    wf: wifipage::WifiPage,
 }
 
 impl App {
@@ -982,6 +996,9 @@ impl App {
             gp: gpadwin::GpadUi::default(),
             watch: watchwin::WatchUi::default(),
             phone: phonewin::PhoneUi::default(),
+            sp: Default::default(),
+            fl: Default::default(),
+            wf: Default::default(),
         };
         app.dt_init();
         app.prog_load();
@@ -1243,6 +1260,10 @@ impl eframe::App for App {
         self.spindle_poll(&ctx);
         self.keyjog_poll(&ctx);
         self.macro_poll(&ctx);
+        self.sp_poll(&ctx);
+        self.fl_poll(&ctx);
+        self.wf_poll(&ctx);
+        self.wifi_window(&ctx);
         if let Some(c) = frame.info().cpu_usage {
             self.frame_ms = self.frame_ms * 0.8 + c * 1000.0 * 0.2;
         }

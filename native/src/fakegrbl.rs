@@ -48,6 +48,9 @@ struct Mv {
     jog: bool,
 }
 
+/// Einstellungen des Schein-Boards nach dem Start ($$)
+pub const DEFAULT_SETTINGS: &str = "$22=1\r\n$23=0\r\n$27=1.000\r\n$32=0\r\n$130=300.000\r\n$131=200.000\r\n$132=80.000\r\n";
+
 pub type Contact = Box<dyn Fn([f64; 3]) -> bool + Send>;
 
 pub struct Sim {
@@ -138,6 +141,39 @@ impl Sim {
         }
         if self.homing.is_some() {
             return "error:9\r\n".into();
+        }
+        // Einstellung schreiben ($n=v): nur bekannte Nummern (sonst error:3 wie GRBL); $RST=… setzt auf die Startwerte
+        if let Some((k, v)) = l.split_once('=') {
+            let k = k.trim().to_uppercase();
+            let k = k.as_str();
+            if k == "$RST" {
+                if v == "$" || v == "*" {
+                    self.settings = DEFAULT_SETTINGS.into();
+                }
+                return "ok\r\n".into();
+            }
+            if k.len() > 1 && k.starts_with('$') && k[1..].bytes().all(|b| b.is_ascii_digit()) {
+                let head = format!("{k}=");
+                let mut found = false;
+                let lines: Vec<String> = self
+                    .settings
+                    .split("\r\n")
+                    .filter(|l| !l.is_empty())
+                    .map(|l| {
+                        if l.starts_with(&head) {
+                            found = true;
+                            format!("{head}{}", v.trim())
+                        } else {
+                            l.to_string()
+                        }
+                    })
+                    .collect();
+                if !found {
+                    return "error:3\r\n".into();
+                }
+                self.settings = lines.iter().map(|l| format!("{l}\r\n")).collect();
+                return "ok\r\n".into();
+            }
         }
         match up.as_str() {
             "$$" => return format!("{}ok\r\n", self.settings),
@@ -263,7 +299,7 @@ impl Board {
             speed: 10.0,
             contact,
             invert_z: false,
-            settings: "$22=1\r\n$23=0\r\n$27=1.000\r\n$32=0\r\n$130=300.000\r\n$131=200.000\r\n$132=80.000\r\n".into(),
+            settings: DEFAULT_SETTINGS.into(),
             homing: None,
             out: vec![],
             spin: ("M5", 0.0, false),

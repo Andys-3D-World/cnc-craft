@@ -3,8 +3,10 @@
 //! Fenster: Reiter je Art, Suche, Marken, Modelle, Einzelheiten (Arbeitsfläche, Z-Hub, Baudrate, S-Max, M4, Nullpunkt,
 //! K40-Board), Übernehmen. Übernehmen merkt die Maschine je Art (`cnc_craft_machine_profile_<art>`), stellt die Art des
 //! aktiven Betts, die Bettgröße, die Baudrate und beim Laser S-Max/M4 ein – gespeichert nur in der Datei des
-//! Probestücks (natstore.rs). Was in die Steuerung schreibt ($32/$30 schreiben, GRBL aufspielen), bleibt grau
-//! (nat.setup.hwTip): das macht die normale App. Ebenso das Anpassen der Material-Platte (newPlate).
+//! Probestücks (natstore.rs). „$$-Werte mitschreiben“ ($32/$30) geht wie in der App nur verbunden und erst nach
+//! „Übernehmen“ (setpage.rs, run_wizard; FluidNC: nichts schicken, nur sagen). „GRBL aufspielen“ übernimmt und öffnet
+//! die Seite „Board flashen“ mit der mitgelieferten GRBL (flashpage.rs) – geflasht wird erst dort nach Rückfrage.
+//! Das Anpassen der Material-Platte (newPlate) bleibt grau.
 //!
 //! Art wechseln (Umschalter rechts oben, Bett-Wechsel): wie setMachineMode + switch_to_mode – die zur Art gemerkte
 //! Maschine wird eingestellt (Bett, Baudrate, Laser-Werte). Es wird nie etwas an die Maschine geschickt.
@@ -31,6 +33,8 @@ pub struct MachSet {
     /// zuletzt gespeicherte Werte der Seite „Programm“ (progset.rs): Rasterfang, Verlaufsleiste
     pub(crate) grid: Option<(bool, f64)>,
     pub(crate) hist: Option<bool>,
+    /// Haken „$$-Werte mitschreiben“ (mw-write, ab Werk aus)
+    pub write_grbl: bool,
 }
 
 fn s<'a>(v: &'a Value, k: &str) -> &'a str {
@@ -54,6 +58,8 @@ enum Act {
     Model(String),
     Search(String),
     Apply,
+    /// übernehmen und zur Seite „Board flashen“ mit der mitgelieferten GRBL (wiz_flash)
+    Flash,
     Close,
 }
 
@@ -198,6 +204,9 @@ impl App {
             self.mui.ip = net;
         }
         let kind = s(&m, "kind").to_string();
+        // $32/$30 schreiben: nur mit Haken, nur verbunden, nur bei GRBL-Profilen (wiz_apply: checked && connected)
+        let write = self.mset.write_grbl && self.link.connected() && w.current().is_some_and(|p| crate::gcode::truthy(p.get("grbl")));
+        self.mset.write_grbl = false;
         // die Art (switch_to_mode tut danach nichts mehr: die Maschine passt schon)
         self.set_machine_mode(&kind);
         self.set_bed_size(num(&m, "w"), num(&m, "h"));
@@ -207,6 +216,9 @@ impl App {
         }
         let line = self.tx.tv("mw.applied", &[("name", s(&m, "name").to_string()), ("w", crate::jobtext::js_string(&m["w"])), ("h", crate::jobtext::js_string(&m["h"]))]);
         self.log(line);
+        if write {
+            self.sp_wizard_write(kind.clone(), crate::jobtext::js_string(&m["sMax"]));
+        }
         if w.welcome {
             // erster Start: als Nächstes kommt das Verbinden
             self.st.rp_tab = 2;
@@ -237,10 +249,17 @@ impl App {
         }
         self.prog_frame(ctx);
         let Some(mut w) = self.mset.wiz.take() else { return };
-        let act = wiz_ui(ctx, &self.tx, &mut w);
+        let connected = self.link.connected();
+        let act = wiz_ui(ctx, &self.tx, &mut w, connected, &mut self.mset.write_grbl);
         match act {
             Some(Act::Close) => {}
             Some(Act::Apply) => self.mw_apply(&w),
+            Some(Act::Flash) => {
+                let nano = w.current == "estlcam-nano" || w.current == "nano-shield-v4";
+                self.mw_apply(&w);
+                self.show_flash_page();
+                self.fl_bundled(Some(if nano { "arduino-nano" } else { "arduino-uno" }));
+            }
             Some(a) => {
                 let st = Settings::load();
                 match a {
@@ -265,7 +284,7 @@ fn label_w(ui: &mut egui::Ui, text: &str, w: f32) {
 }
 
 /// Das Fenster (mwz.rs); gibt die Aktion des Nutzers zurück
-fn wiz_ui(ctx: &egui::Context, tx: &crate::texts::Texts, w: &mut Wiz) -> Option<Act> {
+fn wiz_ui(ctx: &egui::Context, tx: &crate::texts::Texts, w: &mut Wiz, connected: bool, write: &mut bool) -> Option<Act> {
     let mut act = None;
     let mut open = true;
     let title = tx.t(if w.welcome { "mw.welcomeTitle" } else { "mw.title" });
@@ -390,13 +409,15 @@ fn wiz_ui(ctx: &egui::Context, tx: &crate::texts::Texts, w: &mut Wiz) -> Option<
                 });
             });
         }
-        // in die Steuerung schreiben: nur die normale App
-        if s(p, "action") == "flash-grbl" {
-            ui.add_enabled(false, egui::Button::new(tx.t("mw.flashGrbl"))).on_disabled_hover_text(tx.t("nat.setup.hwTip"));
+        // GRBL aufspielen: übernehmen, dann Seite „Board flashen“ mit der mitgelieferten GRBL (geflasht wird erst dort)
+        if s(p, "action") == "flash-grbl" && ui.button(tx.t("mw.flashGrbl")).clicked() {
+            act = Some(Act::Flash);
         }
         if crate::gcode::truthy(p.get("grbl")) {
-            let mut off = false;
-            ui.add_enabled(false, egui::Checkbox::new(&mut off, tx.t("mw.writeGrbl"))).on_disabled_hover_text(tx.t("nat.setup.hwTip"));
+            if !connected {
+                *write = false;
+            }
+            ui.add_enabled(connected, egui::Checkbox::new(write, tx.t("mw.writeGrbl"))).on_disabled_hover_text(tx.t("mw.writeOffline"));
             ui.label(RichText::new(machprof::write_hint(tx, s(p, "kind"), &f.s_max)).color(MUTED).font(theme::font(9.4, W::Regular)));
         }
         ui.add_space(4.0);
@@ -435,7 +456,7 @@ mod tests {
             for k in [
                 "mw.title", "mw.welcomeTitle", "mw.intro", "mw.search", "mw.nothing", "mw.apply", "mw.cancel", "mw.area", "mw.zTravel", "mw.baud", "mw.sMax",
                 "mw.dynamic", "mw.origin", "mw.source", "mw.current", "mw.none", "mw.applied", "mw.verify", "mw.noSend", "mw.writeGrbl", "mw.writeLaser",
-                "mw.writeMill", "mw.switched", "mw.reconnect", "mw.k40board", "mw.flashGrbl", "bed.modeSet", "rp.syncBed", "laser.sMaxTip", "laser.dynamicTip",
+                "mw.writeMill", "mw.writeOffline", "mw.switched", "mw.reconnect", "mw.k40board", "mw.flashGrbl", "bed.modeSet", "rp.syncBed", "laser.sMaxTip", "laser.dynamicTip",
                 "nat.setup.hwTip",
             ] {
                 assert!(tx.has(k), "{l}: {k}");
@@ -463,7 +484,7 @@ mod tests {
         for k in KINDS {
             let mut w = Wiz::start(&st, k, None, true).unwrap();
             let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
-                assert!(wiz_ui(ui.ctx(), &tx, &mut w).is_none());
+                assert!(wiz_ui(ui.ctx(), &tx, &mut w, false, &mut false).is_none());
             });
         }
     }
