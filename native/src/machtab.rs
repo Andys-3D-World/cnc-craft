@@ -299,7 +299,6 @@ impl App {
         }
         ui.add_space(8.0);
         self.note_untested(ui);
-        self.workshop_section(ui);
         self.gpad_section(ui);
     }
 

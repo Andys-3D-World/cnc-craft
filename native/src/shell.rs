@@ -1357,6 +1357,7 @@ impl App {
                     (2, 0) => self.machine_connect_tab(ui),
                     (2, 1) => self.machine_move_tab(ui),
                     (2, 2) => self.machine_tool_tab(ui),
+                    (2, 3) => self.machine_extra_tab(ui),
                     (1, 0) => self.job_tab(ui),
             (1, 1) => self.rp_job_material(ui),
             (1, 2) => self.rp_job_settings(ui),

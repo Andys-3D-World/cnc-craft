@@ -654,6 +654,11 @@ mod gamepad;
 mod jogrules;
 mod gpadio;
 mod gpadwin;
+// Paket B4: überwachter Ordner (watchdir.rs der App, watchwin.rs) und Reiter Maschine → Extras
+#[path = "../../src-tauri/src/watchdir.rs"]
+#[allow(dead_code)]
+mod watchdir;
+mod watchwin;
 #[path = "../../src-wasm/toolnote.rs"]
 #[allow(dead_code)]
 mod toolnote;
@@ -830,6 +835,8 @@ struct App {
     places: placeswin::PlacesUi,
     /// Gamepad-Fahren (gpadwin.rs / gpadio.rs)
     gp: gpadwin::GpadUi,
+    /// überwachter Ordner (watchwin.rs)
+    watch: watchwin::WatchUi,
 }
 
 impl App {
@@ -892,6 +899,7 @@ impl App {
             nest_win: None,
             places: placeswin::PlacesUi::default(),
             gp: gpadwin::GpadUi::default(),
+            watch: watchwin::WatchUi::default(),
         };
         app.dt_init();
         app.prog_load();
