@@ -6,8 +6,8 @@
 //! Nullpunkt und gewählte Maschine (rechte Seite, `cnc_craft_machine_profile_<art>`) stehen dort verstreut. Hier stehen
 //! sie zusammen, mit denselben Schlüsseln und Werten; gespeichert wird nur in der Datei des Probestücks (natstore.rs)
 //! und beim Start über Settings::load wieder gelesen. Einheit (unitfld.rs), hell/dunkel (lighttheme.rs) und die
-//! Startseite (startpage.rs) gehen; was das Probestück noch nicht kann (Updates, automatisches Bett-Lesen/Referenzfahren
-//! nach dem Verbinden), steht grau mit nat.notYet da.
+//! Startseite (startpage.rs) gehen, ebenso Bett lesen / Referenzfahrt beim Verbinden (connauto.rs). Updates bleiben
+//! absichtlich grau (nat.prog.noUpdates): das Probestück installiert nie etwas.
 //! Die $$-Werte der Steuerung gehören nicht hierher (Firmware der Maschine).
 use crate::machprof::{self, ORIGINS};
 use crate::rpanel::{jn, store_keys};
@@ -98,6 +98,8 @@ impl App {
         let mut light = self.a2.light;
         let mut at_start = Settings::load().get(crate::startpage::START_KEY).as_deref() != Some("0");
         let start_was = at_start;
+        let mut auto = crate::connauto::load(&Settings::load());
+        let auto_was = auto;
         ui.scope_builder(UiBuilder::new().max_rect(inner), |ui| {
             egui::ScrollArea::vertical().id_salt("prog-page").auto_shrink([false, false]).show(ui, |ui| {
                 ui.set_max_width(inner.width().min(720.0));
@@ -146,10 +148,16 @@ impl App {
                 row(ui, &tx.t("start.atStart"), "", lw, |ui| {
                     ui.checkbox(&mut at_start, "");
                 });
+                // Updates: absichtlich grau – das Probestück installiert nie etwas (nur die App aktualisiert sich)
                 greyed(ui, tx, &tx.t("upd.auto"), lw);
                 greyed(ui, tx, &tx.t("upd.betas"), lw);
-                greyed(ui, tx, &tx.t("conn.autoBed"), lw);
-                greyed(ui, tx, &tx.t("conn.autoHome"), lw);
+                // beim Verbinden (connauto.rs): Bett lesen, Referenzfahrt nur nach Rückfrage
+                row(ui, &tx.t("conn.autoBed"), &tx.t("conn.autoBedTip"), lw, |ui| {
+                    ui.checkbox(&mut auto.0, "").on_hover_text(tx.t("conn.autoBedTip"));
+                });
+                row(ui, &tx.t("conn.autoHome"), &tx.t("conn.autoHomeTip"), lw, |ui| {
+                    ui.checkbox(&mut auto.1, "").on_hover_text(tx.t("conn.autoHomeTip"));
+                });
 
                 ui.add_space(14.0);
                 h3(ui, &tx.t("nat.prog.machine"));
@@ -191,6 +199,9 @@ impl App {
         if at_start != start_was {
             store_keys(self, &[(crate::startpage::START_KEY, if at_start { "1" } else { "0" }.into())]);
         }
+        if auto != auto_was {
+            store_keys(self, &[(crate::connauto::AUTO_KEY, crate::connauto::stored(auto.0, auto.1))]);
+        }
         if let Some(o) = origin {
             self.mw_set_origin(o);
         }
@@ -216,7 +227,7 @@ fn row(ui: &mut egui::Ui, text: &str, tip: &str, w: f32, add: impl FnOnce(&mut e
 fn greyed(ui: &mut egui::Ui, tx: &Texts, text: &str, w: f32) {
     row(ui, text, "", w, |ui| {
         let mut off = false;
-        ui.add_enabled(false, egui::Checkbox::new(&mut off, "")).on_disabled_hover_text(tx.t("nat.notYet"));
+        ui.add_enabled(false, egui::Checkbox::new(&mut off, "")).on_disabled_hover_text(tx.t("nat.prog.noUpdates"));
     });
 }
 
@@ -244,7 +255,7 @@ mod tests {
     fn page_texts_exist_in_every_language() {
         for (l, _) in LANGS {
             let tx = Texts::new(l);
-            for k in ["nat.lang", "unit.select", "unit.selectTip", "unit.mm", "theme.tip", "hist.bar", "tip.snapGrid", "start.atStart", "upd.auto", "upd.betas", "conn.autoBed", "conn.autoHome", "rp.origin", "mw.open", "mw.openTip"] {
+            for k in ["nat.lang", "unit.select", "unit.selectTip", "unit.mm", "theme.tip", "hist.bar", "tip.snapGrid", "start.atStart", "upd.auto", "upd.betas", "conn.autoBed", "conn.autoHome", "nat.prog.noUpdates", "rp.origin", "mw.open", "mw.openTip"] {
                 assert!(tx.has(k), "{l}: {k}");
             }
         }

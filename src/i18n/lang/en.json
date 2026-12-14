@@ -8787,5 +8787,6 @@
   "nat.tc.rackOff": "[Job] Not started: the tool magazine is switched on in the app and the program changes tools in line {n} ({line}). The trial app does not drive a magazine – start this job in the normal app, or switch the magazine off there.",
   "nat.tc.noMagazine": "Tool magazine (M64/M65): only in the normal app. The trial app guides through manual changes, the fixed sensor and the touch plate.",
   "nat.sp.halNo": "grblHAL detected: only the normal app loads the descriptions from the board ($ES). Here the grblHAL values are listed under “Other settings” – only change them if you know what they do.",
-  "nat.mag.sureFirst": "Confirm in the “Tool magazine” window what is in the spindle (“Yes, that is right”), then start again."
+  "nat.mag.sureFirst": "Confirm in the “Tool magazine” window what is in the spindle (“Yes, that is right”), then start again.",
+  "nat.prog.noUpdates": "Off on purpose: the trial app never installs anything. Only the normal app gets updates."
 }

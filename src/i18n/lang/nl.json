@@ -8787,5 +8787,6 @@
   "nat.tc.rackOff": "[Job] Niet gestart: in de app is het gereedschapsmagazijn ingeschakeld en het programma wisselt in regel {n} van gereedschap ({line}). De proefversie bestuurt geen magazijn – start deze job in de normale app of schakel het magazijn daar uit.",
   "nat.tc.noMagazine": "Gereedschapsmagazijn (M64/M65): alleen in de normale app. De proefversie begeleidt het wisselen met de hand, met vaste sensor en met tastplaat.",
   "nat.sp.halNo": "grblHAL herkend: alleen de normale app laadt de beschrijvingen van het board ($ES). Hier staan de grblHAL-waarden onder „Overige instellingen” – wijzig ze alleen als je weet wat ze doen.",
-  "nat.mag.sureFirst": "Bevestig in het venster ‘Gereedschapsmagazijn’ wat er in de spindel zit (‘Ja, dat klopt’) en start dan opnieuw."
+  "nat.mag.sureFirst": "Bevestig in het venster ‘Gereedschapsmagazijn’ wat er in de spindel zit (‘Ja, dat klopt’) en start dan opnieuw.",
+  "nat.prog.noUpdates": "Bewust uit: de proefversie installeert nooit iets. Alleen de normale app krijgt updates."
 }
