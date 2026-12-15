@@ -28,7 +28,7 @@ use unicode_normalization::UnicodeNormalization;
 pub enum Refusal {
     /// Maschinen-Art ohne G-Code hier; Drehbank und Plotter nur als Datei (file), nicht für „Zur Maschine“ (make)
     Mode(String),
-    /// Bildgravur mit einem Bild, das nur der Browser genau so liest (JPEG, durchsichtig, Farbprofil, Maske)
+    /// Bildgravur mit einem Bild, das sich nicht lesen lässt
     Images,
 }
 
@@ -1499,7 +1499,7 @@ mod tests {
         // andere Steuerungen und Zoll: nur die Datei (Zwillinge mill-post-*)
         assert_eq!(run(&proj("mill", ""), &[("cnc_craft_post", r#"{"id":"linuxcnc"}"#)]), None);
         let image = r#",{"type":"image","x":0,"y":0,"w":20,"h":20,"img":{}}"#;
-        // Bildgravur: nur PNG-Bilder wie aus der App (Zwillinge laser-image-*); ohne Bild, JPEG oder Maske weiter abgelehnt
+        // Bildgravur: PNG genau wie die App (Zwillinge laser-image-*), JPEG nah (gcodeimage::near); kaputte Bilder abgelehnt
         assert_eq!(run(&proj("laser", image), &[]), Some(Refusal::Images));
         let jpeg = image.replace(r#""img":{}"#, r#""img":{"src":"data:image/jpeg;base64,/9j/","raster":{"method":"jarvis"}}"#);
         assert_eq!(run(&proj("laser", &jpeg), &[]), Some(Refusal::Images));

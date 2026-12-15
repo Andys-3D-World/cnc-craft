@@ -6,8 +6,8 @@
 //! - Quellbild: nur PNG mit 8 Bit, ganz deckend und ohne Farbprofil (iCCP, gAMA/cHRM ohne sRGB) und ohne Drehung in
 //!   eXIf – dann liefert jeder richtige PNG-Leser dieselben Punkte wie `drawImage` + `getImageData` im Fenster. So
 //!   speichert die App Bilder bis 1 Million Punkte. JPEG (größere Bilder) entschlüsselt jeder Browser etwas anders,
-//!   durchsichtige Punkte mischt die Zeichenfläche mit eigener Rundung auf Weiß – beides bleibt abgelehnt.
-//! - Bildmaske: füllt in der App die Zeichenfläche mit Kantenglättung (burnImage.ts) – abgelehnt.
+//!   durchsichtige Punkte mischt die Zeichenfläche mit eigener Rundung auf Weiß – diese liest `near` so nah wie möglich.
+//! - Bildmaske: füllt in der App die Zeichenfläche mit Kantenglättung (burnImage.ts) – hier zählt die Punkt-Mitte.
 use crate::{imgextra, imgraster, jobtext};
 use base64::Engine;
 use serde_json::{json, Map, Value};
@@ -32,7 +32,6 @@ pub enum Why {
     ColorProfile,
     Turned,
     SeeThrough,
-    Mask,
 }
 
 const PNG_HEAD: &[u8] = b"\x89PNG\r\n\x1a\n";
@@ -74,8 +73,83 @@ fn exif_turns(e: &[u8]) -> bool {
     })
 }
 
-/// Quellbild aus der Daten-URL lesen – nur, wenn das Ergebnis dem des Fensters genau gleicht (siehe oben)
+/// Quellbild aus der Daten-URL lesen: genau wie das Fenster, wo das feststeht (exact), sonst so nah wie möglich (near)
 pub fn decode(src: &str) -> Result<Source, Why> {
+    match exact(src) {
+        Err(Why::NotPng | Why::Depth | Why::ColorProfile | Why::Turned | Why::SeeThrough) => near(src),
+        r => r,
+    }
+}
+
+/// LOOSE (Andreas 15.12.2026: Bildgravur soll auch mit JPEG gehen): Bilder, die nur der Browser genau so liest – JPEG,
+/// 16 Bit, Farbprofil, gedreht, durchsichtig. Wie sourceGray: Drehung aus EXIF anwenden, auf Weiß legen, Graustufen.
+/// JPEG-Leser runden einzelne Punkte etwas anders als der Browser, ein Farbprofil wird nicht umgerechnet
+fn near(src: &str) -> Result<Source, Why> {
+    use image::ImageDecoder;
+    let (head, data) = src.split_once(',').ok_or(Why::Broken)?;
+    if !head.starts_with("data:image/") || !head.ends_with(";base64") {
+        return Err(Why::Broken);
+    }
+    let bytes = base64::engine::general_purpose::STANDARD.decode(data.trim()).map_err(|_| Why::Broken)?;
+    let mut dec = image::ImageReader::new(std::io::Cursor::new(&bytes)).with_guessed_format().map_err(|_| Why::Broken)?.into_decoder().map_err(|_| Why::Broken)?;
+    let turn = dec.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
+    let mut img = image::DynamicImage::from_decoder(dec).map_err(|_| Why::Broken)?;
+    img.apply_orientation(turn);
+    let mut px = img.to_rgba8();
+    for p in px.pixels_mut() {
+        let a = p.0[3] as f32 / 255.0;
+        for c in 0..3 {
+            p.0[c] = (p.0[c] as f32 * a + 255.0 * (1.0 - a)).round() as u8;
+        }
+        p.0[3] = 255;
+    }
+    let (w, h) = (px.width() as usize, px.height() as usize);
+    if w == 0 || h == 0 {
+        return Err(Why::Broken);
+    }
+    Ok(Source { gray: imgextra::to_gray(px.as_raw()), w, h })
+}
+
+/// Bildmaske wie maskBurn (burnImage.ts): Punkte außerhalb der Konturen (Gerade/Ungerade) löschen. Die Zeichenfläche
+/// des Browsers glättet die Kante und löscht unter 50 % Deckung – hier zählt die Mitte des Punkts (LOOSE an der Kante)
+fn mask_burn(burn: &mut [f32], gw: usize, gh: usize, rings: &[Vec<(f64, f64)>]) {
+    for y in 0..gh {
+        let py = y as f64 + 0.5;
+        for x in 0..gw {
+            let px = x as f64 + 0.5;
+            let mut inside = false;
+            for r in rings {
+                let n = r.len();
+                for i in 0..n {
+                    let (ax, ay) = (r[i].0 * gw as f64, (1.0 - r[i].1) * gh as f64);
+                    let j = (i + n - 1) % n;
+                    let (bx, by) = (r[j].0 * gw as f64, (1.0 - r[j].1) * gh as f64);
+                    if (ay > py) != (by > py) && px < (bx - ax) * (py - ay) / (by - ay) + ax {
+                        inside = !inside;
+                    }
+                }
+            }
+            if !inside {
+                burn[y * gw + x] = 0.0;
+            }
+        }
+    }
+}
+
+fn rings_of(m: &Value) -> Vec<Vec<(f64, f64)>> {
+    m.as_array()
+        .map(|l| {
+            l.iter()
+                .filter_map(|r| r.as_array())
+                .map(|r| r.iter().filter_map(|q| Some((q.get("u")?.as_f64()?, q.get("v")?.as_f64()?))).collect::<Vec<_>>())
+                .filter(|r| r.len() >= 3)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Quellbild aus der Daten-URL lesen – nur, wenn das Ergebnis dem des Fensters genau gleicht (siehe oben)
+fn exact(src: &str) -> Result<Source, Why> {
     let data = src.strip_prefix("data:image/png;base64,").ok_or(Why::NotPng)?;
     let bytes = base64::engine::general_purpose::STANDARD.decode(data.trim()).map_err(|_| Why::Broken)?;
     let list = chunks(&bytes).ok_or(Why::Broken)?;
@@ -102,9 +176,6 @@ pub fn decode(src: &str) -> Result<Source, Why> {
 /// Kann das Probestück diese Bild-Form genau wie die App gravieren? Liest dabei das Quellbild (einmal je `src`)
 pub fn check(s: &Value, sources: &mut Sources) -> Result<(), Why> {
     let img = s.get("img").ok_or(Why::Broken)?;
-    if img.get("mask").and_then(Value::as_array).is_some_and(|m| !m.is_empty()) {
-        return Err(Why::Mask);
-    }
     if !img.get("raster").is_some_and(Value::is_object) {
         return Err(Why::Broken);
     }
@@ -184,6 +255,10 @@ pub fn prepare(s: &Value, sources: &Sources) -> Result<Option<(Value, Vec<u8>)>,
     // wie JSON im Fenster: ganze Zahlen ohne „.0“ (imgraster liest die Größen als ganze Zahlen)
     let burn = imgraster::parts(&crate::gcode::js_roundtrip(json!({ "op": "run", "job": job })), &src.gray)
         .map_err(|_| "job failed: Error: image engraving: no answer from Rust (WebAssembly)".to_string())?;
+    let mut burn = burn;
+    if let Some(m) = img.get("mask").filter(|m| m.as_array().is_some_and(|l| !l.is_empty())) {
+        mask_burn(&mut burn, gw as usize, gh as usize, &rings_of(m));
+    }
     let gray = img["raster"].get("method").and_then(Value::as_str) == Some("gray");
     // Graustufen: die Helligkeit je Punkt als 32-Bit-Zahl; sonst ein Byte je Punkt (Laser an = 1)
     let blob: Vec<u8> = if gray { burn.iter().flat_map(|v| v.to_le_bytes()).collect() } else { burn.iter().map(|&v| u8::from(v >= 0.5)).collect() };
@@ -254,15 +329,40 @@ mod tests {
         assert_eq!((s.w, s.h), (2, 2));
         assert_eq!(s.gray[0], 0.0);
         assert_eq!(s.gray[1], 1.0);
-        assert_eq!(decode("data:image/jpeg;base64,AAAA").err(), Some(Why::NotPng));
-        assert_eq!(decode(&png(2, 2, 2, &[(b"gAMA", &[0, 0, 0xb1, 0x8f])], &rgb)).err(), Some(Why::ColorProfile));
+        assert_eq!(exact("data:image/jpeg;base64,AAAA").err(), Some(Why::NotPng));
+        assert_eq!(decode("data:image/jpeg;base64,AAAA").err(), Some(Why::Broken));
+        assert_eq!(exact(&png(2, 2, 2, &[(b"gAMA", &[0, 0, 0xb1, 0x8f])], &rgb)).err(), Some(Why::ColorProfile));
         assert!(decode(&png(2, 2, 2, &[(b"gAMA", &[0, 0, 0xb1, 0x8f]), (b"sRGB", &[0])], &rgb)).is_ok());
         let rgba = [0u8, 0, 0, 255, 9, 9, 9, 254];
-        assert_eq!(decode(&png(2, 1, 6, &[], &rgba)).err(), Some(Why::SeeThrough));
+        assert_eq!(exact(&png(2, 1, 6, &[], &rgba)).err(), Some(Why::SeeThrough));
+        // nah: durchsichtig auf Weiß gelegt (254 von 255 deckend → fast unverändert)
+        let n = decode(&png(2, 1, 6, &[], &rgba)).unwrap();
+        assert_eq!(n.gray[0], 0.0);
         // eXIf: Orientation 6 (gedreht) gegen 1
         let exif = |o: u8| vec![b'M', b'M', 0, 42, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, o, 0, 0, 0, 0, 0, 0];
-        assert_eq!(decode(&png(2, 2, 2, &[(b"eXIf", &exif(6))], &rgb)).err(), Some(Why::Turned));
+        assert_eq!(exact(&png(2, 2, 2, &[(b"eXIf", &exif(6))], &rgb)).err(), Some(Why::Turned));
         assert!(decode(&png(2, 2, 2, &[(b"eXIf", &exif(1))], &rgb)).is_ok());
+    }
+
+    #[test]
+    fn jpeg_and_mask_work_close_to_the_app() {
+        // JPEG 4×2, links schwarz, rechts weiß
+        let mut im = image::RgbImage::new(4, 2);
+        for (x, _, p) in im.enumerate_pixels_mut() {
+            *p = image::Rgb(if x < 2 { [0, 0, 0] } else { [255, 255, 255] });
+        }
+        let mut b = vec![];
+        image::DynamicImage::ImageRgb8(im).write_to(&mut std::io::Cursor::new(&mut b), image::ImageFormat::Jpeg).unwrap();
+        let src = format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(b));
+        let s = decode(&src).unwrap();
+        assert_eq!((s.w, s.h), (4, 2));
+        assert!(s.gray[0] < 0.1 && s.gray[3] > 0.9, "{:?}", s.gray);
+        // Maske: Dreieck unten links (u nach rechts, v nach oben) auf 4×4
+        let mut burn = vec![1.0f32; 16];
+        let ring = vec![(0.0, 0.0), (0.9, 0.0), (0.0, 0.9)];
+        mask_burn(&mut burn, 4, 4, &[ring]);
+        assert_eq!(burn, vec![0., 0., 0., 0., 1., 0., 0., 0., 1., 1., 0., 0., 1., 1., 1., 0.]);
+        assert_eq!(rings_of(&json!([[{"u":0,"v":0},{"u":1,"v":0},{"u":0,"v":1}],[{"u":0,"v":0}]])).len(), 1);
     }
 
     #[test]
