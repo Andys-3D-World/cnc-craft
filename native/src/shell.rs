@@ -292,7 +292,7 @@ impl App {
 
     /// Breite des Stopp-Knopfs der Kopfleiste (None = nicht da)
     fn header_stop_w(&self, ui: &egui::Ui) -> Option<f32> {
-        (self.st.page != Page::Design && (self.link.connected() || self.plot.sending())).then(|| 30.0 + text_w(ui, &self.tx.t("rp.stop"), theme::font(10.0, W::Semi)))
+        (self.st.page != Page::Design && (self.link.connected() || self.plot.sending() || self.sg.demo.is_some())).then(|| 30.0 + text_w(ui, &self.tx.t("rp.stop"), theme::font(10.0, W::Semi)))
     }
 
     /// freier Platz in der Kopfleiste zwischen den Seiten-Reitern und Stopp bzw. Herz
@@ -401,10 +401,7 @@ impl App {
             let t = self.tx.t("rp.stop");
             let sr = Rect::from_min_size(pos2(r.max.x - 447.0 - 10.0 - w, r.min.y + 10.0), vec2(w, 26.0));
             if theme::text_button(ui, &mut self.icons, Btn::Danger, Slot::At(sr), Some("stop"), &t, true).on_hover_text(self.tx.t("rp.stopTip")).clicked() {
-                self.plot_stop();
-                if self.link.connected() {
-                    self.machine_stop();
-                }
+                self.stop_click(&ctx);
             }
         }
         // neue Version gefunden: Knopf links daneben (updwin.rs)
@@ -1209,7 +1206,7 @@ impl App {
                 _ => None,
             };
             let live = match icon {
-                "pause" => self.link.connected(),
+                "pause" => self.link.connected() || self.sg.demo.is_some(),
                 // Stopp ist nie gesperrt (stop_click in machtab.rs)
                 "stop" => true,
                 "plotsend" => blocked.is_none(),

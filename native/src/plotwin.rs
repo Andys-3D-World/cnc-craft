@@ -298,7 +298,7 @@ impl App {
         };
         let plt = out.ext == "plt";
         let exts: &[&str] = if plt { &["plt", "hpgl"] } else { &["gcode", "nc"] };
-        let mut d = rfd::FileDialog::new()
+        let mut d = crate::filedlg::FileDialog::new()
             .set_title(self.tx.t("plt.saveTitle"))
             .add_filter(self.tx.t(if plt { "plt.filterHpgl" } else { "plt.filterGcode" }), exts)
             .set_file_name(format!("cnc-craft.{}", out.ext));

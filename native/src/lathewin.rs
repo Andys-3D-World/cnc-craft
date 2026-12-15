@@ -1236,7 +1236,7 @@ impl App {
 
     fn lathe_save(&mut self) {
         let Some(text) = self.lathe_gcode() else { return };
-        let mut d = rfd::FileDialog::new().set_title(self.tx.t("rp.saveGcode")).add_filter(self.tx.t("stream.dlgFilter"), &["gcode", "nc", "ngc", "tap"]).set_file_name("turning.gcode");
+        let mut d = crate::filedlg::FileDialog::new().set_title(self.tx.t("rp.saveGcode")).add_filter(self.tx.t("stream.dlgFilter"), &["gcode", "nc", "ngc", "tap"]).set_file_name("turning.gcode");
         if let Some(dir) = self.path.as_ref().and_then(|p| p.parent()) {
             d = d.set_directory(dir);
         }
@@ -1341,7 +1341,7 @@ impl App {
         let out = if cancel || !open {
             self.runner.cancel(&mut self.link, &self.tx)
         } else if ok {
-            let print = crate::run::fingerprint(&self.project);
+            let print = self.print_now();
             self.runner.lathe_ok(&mut self.link, &print, Instant::now(), &self.tx)
         } else {
             return;

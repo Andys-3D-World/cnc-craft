@@ -480,7 +480,7 @@ impl App {
         }
         if export {
             let list = collect_rows(&ed.rows, &ed.before);
-            if let Some(p) = rfd::FileDialog::new().add_filter("JSON", &["json"]).set_file_name("cnc-craft-macros.json").save_file() {
+            if let Some(p) = crate::filedlg::FileDialog::new().add_filter("JSON", &["json"]).set_file_name("cnc-craft-macros.json").save_file() {
                 match std::fs::write(&p, macros::build_file(&list, "CNC Craft")) {
                     Ok(()) => self.log(self.tx.tv("macro.exported", &[("n", list.len().to_string())])),
                     Err(e) => ed.error = e.to_string(),
@@ -488,7 +488,7 @@ impl App {
             }
         }
         if import {
-            if let Some(p) = rfd::FileDialog::new().add_filter("JSON", &["json"]).pick_file() {
+            if let Some(p) = crate::filedlg::FileDialog::new().add_filter("JSON", &["json"]).pick_file() {
                 let text = std::fs::read_to_string(&p).unwrap_or_default();
                 match macros::parse_file(&text, &mut macros::new_id) {
                     Ok(add) => {

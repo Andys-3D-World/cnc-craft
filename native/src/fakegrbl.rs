@@ -58,7 +58,7 @@ pub struct Sim {
     pub wco: [[f64; 3]; 6],
     pub wcs: usize,
     pub abs: bool,
-    /// "Idle", "Jog", "Run", "Hold", "Alarm", "Home"
+    /// "Idle", "Jog", "Run", "Hold", "Alarm", "Home", "Check"
     pub state: &'static str,
     queue: VecDeque<Mv>,
     cur: Option<(Mv, [f64; 3], Instant)>,
@@ -150,6 +150,22 @@ impl Sim {
         }
         if self.homing.is_some() {
             return "error:9\r\n".into();
+        }
+        // Prüfmodus ($C): Zeilen nur beantworten, nichts fährt; „G999“ steht hier für eine Zeile, die GRBL ablehnt. Das zweite
+        // $C startet die Steuerung neu
+        if up == "$C" {
+            if self.state == "Check" {
+                (self.state, self.wcs, self.abs) = ("Idle", 0, true);
+                return "[MSG:Disabled]\r\nok\r\n\r\nGrbl 1.1h ['$' for help]\r\n".into();
+            }
+            if self.state != "Idle" {
+                return "error:8\r\n".into();
+            }
+            self.state = "Check";
+            return "[MSG:Enabled]\r\nok\r\n".into();
+        }
+        if self.state == "Check" {
+            return if up.contains("G999") { "error:20\r\n" } else { "ok\r\n" }.into();
         }
         // Einstellung schreiben ($n=v): nur bekannte Nummern (sonst error:3 wie GRBL); $RST=… setzt auf die Startwerte
         if let Some((k, v)) = l.split_once('=') {

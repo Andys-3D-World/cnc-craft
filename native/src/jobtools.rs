@@ -301,6 +301,11 @@ impl App {
         self.project.bed_mode(self.project.active).to_string()
     }
     /// canCommand der App (ohne „pausiert“: im Probestück gehen Handzeilen während eines Jobs nicht)
+    /// Rahmen abfahren oder „Auftrag hier starten“ ist unterwegs
+    pub(crate) fn jt_running(&self) -> bool {
+        self.jt.rx.is_some()
+    }
+
     fn jt_can(&self) -> bool {
         self.link.connected() && !self.link.has_job()
     }

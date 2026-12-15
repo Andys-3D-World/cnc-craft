@@ -159,6 +159,13 @@ impl Settings {
         self.data.get(key).cloned()
     }
 
+    /// Alle Einträge als ein Text, sortiert – ändert sich einer, ist er ein anderer (jobstale.rs)
+    pub fn fingerprint(&self, skip: &[&str]) -> String {
+        let mut l: Vec<String> = self.data.iter().filter(|(k, _)| !skip.contains(&k.as_str())).map(|(k, v)| format!("{k}={v}")).collect();
+        l.sort_unstable();
+        l.join("\n")
+    }
+
     /// JSON.parse(localStorage.getItem(key)) – None, wenn der Schlüssel fehlt oder kein JSON ist
     pub fn json(&self, key: &str) -> Option<Value> {
         self.data.get(key).and_then(|s| serde_json::from_str(s).ok())

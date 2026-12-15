@@ -504,7 +504,7 @@ pub fn travel_box(env: &Value) -> Vec<Option<(f64, f64)>> {
 }
 
 /// clampAxis: gegen einen Bereich kürzen; steht der Wert schon draußen, nur zurück
-fn clamp_axis(p: f64, d: f64, lo: f64, hi: f64) -> f64 {
+pub fn clamp_axis(p: f64, d: f64, lo: f64, hi: f64) -> f64 {
     let target = p + d;
     if d > 0.0 && target > hi {
         return r3(mx(p, hi) - p);

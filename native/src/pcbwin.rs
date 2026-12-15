@@ -142,7 +142,7 @@ impl App {
         match act {
             Some(Act::Close) => return,
             Some(Act::More) => {
-                let files = rfd::FileDialog::new().add_filter(self.tx.t("pcb.filter"), &crate::import::dialog_exts(&pc::EXTS).iter().map(String::as_str).collect::<Vec<_>>()).pick_files();
+                let files = crate::filedlg::FileDialog::new().add_filter(self.tx.t("pcb.filter"), &crate::import::dialog_exts(&pc::EXTS).iter().map(String::as_str).collect::<Vec<_>>()).pick_files();
                 self.a9.pcb = Some(w);
                 for p in files.unwrap_or_default() {
                     let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();

@@ -631,7 +631,7 @@ impl App {
         if w.tris.is_empty() {
             return;
         }
-        let Some(p) = rfd::FileDialog::new().set_title(self.tx.t("body.saveTitle")).add_filter("STL", &["stl"]).set_file_name("cnc-craft-body.stl").save_file() else { return };
+        let Some(p) = crate::filedlg::FileDialog::new().set_title(self.tx.t("body.saveTitle")).add_filter("STL", &["stl"]).set_file_name("cnc-craft-body.stl").save_file() else { return };
         // wie stl() in bodyh.rs: der Körper wird für die Datei noch einmal gerechnet
         let data = shellout::stl(&shells(&active_feats(self.project.shapes())), "CNC Craft STL");
         match std::fs::write(&p, &data) {

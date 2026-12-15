@@ -251,6 +251,13 @@ impl App {
     pub fn machine_poll(&mut self, ctx: &egui::Context) {
         self.net_poll(ctx);
         self.usb_poll(ctx);
+        self.machine_tick(ctx);
+        // beim Verbinden: Bett lesen, Referenzfahrt nur nach Rückfrage (connauto.rs)
+        self.auto_conn_frame(ctx);
+    }
+
+    /// Was von der Maschine kam, ohne Fenster – läuft auch mit verdecktem Fenster weiter (hidden.rs)
+    pub(crate) fn machine_tick(&mut self, ctx: &egui::Context) {
         let had_done = self.link.last_done.is_some();
         for l in self.link.poll(&self.tx) {
             if !l.is_empty() {
@@ -261,14 +268,12 @@ impl App {
         }
         self.pin_poll(ctx);
         self.vfd_poll(ctx);
-        // beim Verbinden: Bett lesen, Referenzfahrt nur nach Rückfrage (connauto.rs)
-        self.auto_conn_frame(ctx);
         // Job zu Ende: Plasma-Einstiche zählen (a11b.rs)
         if let (false, Some((acked, total))) = (had_done, self.link.last_done) {
             self.pierces_after_job(acked, total);
         }
-        if self.link.job.is_none() || !self.link.connected() {
-            // nach dem Job (oder ohne Verbindung) gibt es keinen offenen Jog-Schritt mehr
+        if self.link.job.as_ref().is_none_or(|j| j.paused) || !self.link.connected() {
+            // nach dem Job, in seiner Pause (oder ohne Verbindung) gibt es keinen offenen Jog-Schritt mehr
             if !self.link.state.starts_with("Jog") {
                 self.mui.jog_end = None;
             }
@@ -277,6 +282,9 @@ impl App {
 
     /// Text des Zustands-Schilds
     pub fn state_text(&self) -> String {
+        if self.sg.demo.is_some() {
+            return self.tx.t("nat.demo.badge");
+        }
         if !self.link.connected() {
             return self.tx.t("m.state.Offline");
         }
@@ -296,6 +304,11 @@ impl App {
         let text = match e.as_str() {
             "not connected" => self.tx.t("conn.connectFirst"),
             "job" => self.tx.t("sp.jobRunning"),
+            // Job-Pause, aber die Steuerung steht noch nicht (oder im Vorschub-Halt): hand_ok in mach.rs
+            "hold" | "wait" => {
+                let s = self.state_text();
+                self.tx.tv("m.jogNotIdle", &[("s", s)])
+            }
             _ => format!("{} {e}", self.tx.t("log.error")),
         };
         self.log(text);
@@ -303,6 +316,10 @@ impl App {
 
     /// Stopp (Job-Leiste): tut immer etwas, was zum Zustand passt
     pub fn machine_stop(&mut self) {
+        // Vorführung ohne Maschine: nur sie beenden, gesendet wurde nie etwas
+        if self.demo_stop() && !self.link.connected() {
+            return;
+        }
         self.tc_on_stop();
         let job = self.link.has_job();
         match self.link.stop() {
@@ -328,7 +345,7 @@ impl App {
 
     /// Pause / Weiter (Job-Leiste)
     pub fn machine_pause(&mut self) {
-        if self.tc_blocks_pause() {
+        if self.demo_pause() || self.tc_blocks_pause() {
             return;
         }
         let paused = self.link.job.as_ref().is_some_and(|j| j.paused) || (self.link.job.is_none() && head(&self.link.state) == "Hold");
@@ -431,8 +448,11 @@ impl App {
                 None => self.tx.tv("m.infoWaiting", &[("port", port)]),
             });
             if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(w, 26.0)), Some("eject"), &self.tx.t("m.disconnect"), true).clicked() {
-                self.link.close();
-                self.log(self.tx.t("m.disconnected"));
+                self.disconnect_click();
+            }
+            let lines = crate::connhelp::board_lines(&self.link.info, self.link.firmware.as_deref().unwrap_or(""), &self.tx);
+            if !lines.is_empty() {
+                info = info.map(|i| format!("{i}\n{}", lines.join("\n")));
             }
         } else {
             if !self.mui.scanned || self.mui.list_for != proto {
@@ -461,7 +481,11 @@ impl App {
                 "k40" => Some(self.tx.t("m.k40Hint")),
                 "ruida" => Some(format!("{}\n{}", self.tx.t(if self.mui.port == NET { "m.ruidaNetHint" } else { "m.ruidaUsbHint" }), self.tx.t("m.ruidaOther"))),
                 _ if self.mui.port == NET => Some(self.tx.t("m.netHint")),
-                _ => None,
+                // was an diesem USB-Chip meistens hängt
+                _ => self.mui.ports.iter().find(|p| p.name == self.mui.port && !p.chip.is_empty()).map(|p| {
+                    let hint = crate::connhelp::chip_hint(&p.chip).map(|k| self.tx.t(k)).unwrap_or_default();
+                    self.tx.tv("m.infoChip", &[("chip", p.chip.to_string()), ("hint", hint)])
+                }),
             };
         } else if self.wifi_possible() {
             let t = self.tx.t("wifi.title");
@@ -724,6 +748,9 @@ impl App {
                 }
             });
         });
+        if crate::connhelp::look_alike(&devs) {
+            rpsect::hint(ui, &self.tx.t("net.dupHint"), WARNING);
+        }
         if devs.is_empty() {
             ui.label(egui::RichText::new(self.tx.t("net.none")).font(theme::font(9.2, W::Regular)).color(MUTED));
         }
@@ -1042,6 +1069,19 @@ impl App {
             let t = self.tx.tv("m.mpos", &[("x", fmt_mm(m[0])), ("y", fmt_mm(m[1])), ("z", fmt_mm(m[2]))]);
             ui.label(egui::RichText::new(t).font(theme::mono(9.1)).color(MUTED));
         }
+        // Vorschub und Spindel, solange sie fährt
+        if let Some(t) = crate::connhelp::feed_line(&self.link.state, self.link.feed, self.link.spindle, crate::unitfld::inch()) {
+            ui.label(egui::RichText::new(t).font(theme::mono(9.1)).color(MUTED));
+        }
+        // Alarm: Ursache und was zu tun ist
+        if self.link.connected() && (self.link.alarm.is_some() || self.link.state.starts_with("Alarm")) {
+            let (cause, help, extra) = crate::connhelp::alarm_box(self.link.alarm, self.link.firmware.as_deref().unwrap_or(""), &self.tx);
+            rpsect::hint(ui, &format!("⚠ {cause}"), DANGER);
+            rpsect::hint(ui, &crate::texts::plain(&help), TEXT);
+            if let Some(x) = extra {
+                rpsect::hint(ui, &crate::texts::plain(&x), MUTED);
+            }
+        }
         // Eingänge, Endschalter testen / M119 (pintab.rs)
         self.pin_section(ui);
         let proto = self.proto_now();
@@ -1085,6 +1125,18 @@ impl App {
 
     /// Knöpfe unter „Status & Position“ (wie src-ui/connw.rs)
     fn machine_button(&mut self, id: &str) {
+        // neben Antasten, Werkzeugwechsel, Makro … fährt kein Knopf; Nullpunkt und „0,0“ nur im Stillstand (cmdgate.rs)
+        if crate::cmdgate::button_moves(id) && self.link.connected() {
+            if let Some(t) = self.busy_text() {
+                self.log(t);
+                return;
+            }
+            if self.link.is_grbl() && !crate::cmdgate::button_state_ok(id, &self.link.state) {
+                let s = self.state_text();
+                self.log(self.tx.tv("m.jogNotIdle", &[("s", s)]));
+                return;
+            }
+        }
         let r = match id {
             "unlock" => self.link.unlock().map(|_| self.log(self.tx.t("rel.start"))),
             "home" => self.link.send("$H").map(|_| self.log(self.tx.t("conn.homingStarted"))),
@@ -1094,8 +1146,8 @@ impl App {
             // erst Z hoch (falls Z unter 5 mm steht), dann XY auf 0 – Z fährt nie von selbst nach unten
             "gotoZero" => {
                 let low = self.link.wpos.is_none_or(|p| p[2] < 5.0);
-                let up = if low { self.link.send("G21 G90 G0 Z5") } else { Ok(()) };
-                up.and_then(|_| self.link.send("G21 G90 G0 X0 Y0"))
+                let lines = crate::cmdgate::goto_zero_lines(low, self.link.is_grbl() && self.link.has_job(), self.mui.feed());
+                lines.iter().try_for_each(|l| self.link.send(l))
             }
             _ => Ok(()),
         };
@@ -1107,15 +1159,17 @@ impl App {
     /// ein Pfeil-Schritt: nur im Stand (oder beim Joggen), X/Y höchstens bis zum Bettrand
     pub(crate) fn jog(&mut self, dir: [f64; 3]) {
         if !self.link.connected() {
-            self.log(self.tx.t("conn.connectFirst"));
+            self.log(self.tx.t("m.demoJog"));
             return;
         }
-        if self.link.has_job() {
-            self.log(self.tx.t("sp.jobRunning"));
+        // Antasten, Werkzeugwechsel, Makro …: kein Pfeil dazwischen
+        if let Some(t) = self.busy_text() {
+            self.log(t);
             return;
         }
-        if self.b3.mac.running() {
-            self.log(self.tx.t("macro.block.busy"));
+        // während eines Jobs nur in seiner Pause, wenn die Steuerung steht (mach.rs)
+        if let Err(e) = self.link.hand_ok() {
+            self.err_line(e);
             return;
         }
         let st = head(&self.link.state).to_string();
@@ -1131,14 +1185,18 @@ impl App {
             self.log(self.tx.t("m.infoWaiting").replace("{port}", &self.link.target));
             return;
         };
-        let [bw, bh] = self.project.bed;
-        let (bw, bh) = mach::jog_bed(bw, bh, self.link.mpos, self.link.wpos);
-        let (delta, clamped) = mach::clamp_jog(from, want, bw, bh);
-        for i in clamped {
-            let key = if delta[i] != 0.0 { "jog.toEdge" } else { "jog.atEdge" };
-            let b = if i == 1 { bh } else { bw };
-            let axis = ["X", "Y", "Z"][i].to_string();
-            self.log(self.tx.tv(key, &[("axis", axis), ("b", crate::jsmath::js_num(b))]));
+        // Bett, und referenziert auch die Verfahrwege $130–$132 samt Z (steplimit.rs)
+        let env = crate::steplimit::Env {
+            settings: &self.link.settings,
+            mpos: self.link.mpos,
+            wpos: self.link.wpos,
+            bed: self.project.bed,
+            home_lost: self.link.home_lost(),
+            unsure: self.link.firmware.as_deref().is_some_and(|f| f.starts_with("FluidNC")) && self.link.home_state() != mach::Home::Homed,
+        };
+        let crate::steplimit::Step { delta, notes } = crate::steplimit::limit(from, want, &env);
+        for (k, v) in notes {
+            self.log(self.tx.tv(k, &v));
         }
         let Some(line) = mach::jog_line(delta, self.mui.feed()) else { return };
         match self.link.send(&line) {
@@ -1195,11 +1253,18 @@ impl App {
 
     /// Fortschritt des Jobs für die Job-Leiste (0 … 1)
     pub fn job_progress(&self) -> Option<f32> {
+        if let Some(d) = &self.sg.demo {
+            return Some(d.cur as f32 / d.total().max(1) as f32);
+        }
         run::progress_share(self.runner.numbers(&self.link))
     }
 
     /// Zeile neben dem Schild in der Job-Leiste: geladener, laufender oder zuletzt beendeter Job
     pub fn job_line(&self) -> String {
+        // Vorführung ohne Maschine: deutlich als solche
+        if let Some(d) = &self.sg.demo {
+            return format!("{} – {}", self.tx.t("nat.demo.badge"), run::progress_text(Some((d.cur, d.total(), d.paused)), &self.tx));
+        }
         run::progress_text(self.runner.numbers(&self.link), &self.tx)
     }
 }

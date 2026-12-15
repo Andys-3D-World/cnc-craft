@@ -657,7 +657,7 @@ impl App {
         });
         let file_name = |p: &std::path::Path| p.display().to_string();
         if save {
-            let dlg = rfd::FileDialog::new().set_title(self.tx.t("sheet.save")).add_filter("HTML", &["html"]).set_file_name("setup-sheet.html");
+            let dlg = crate::filedlg::FileDialog::new().set_title(self.tx.t("sheet.save")).add_filter("HTML", &["html"]).set_file_name("setup-sheet.html");
             if let Some(p) = dlg.save_file() {
                 let m = match std::fs::write(&p, w.doc.as_bytes()) {
                     Ok(()) => self.tx.tv("sheet.saved", &[("p", file_name(&p))]),

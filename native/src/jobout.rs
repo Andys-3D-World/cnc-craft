@@ -254,7 +254,7 @@ impl App {
             }
         };
         let Some(o) = self.conn_opts_now() else { return out };
-        let Some(path) = rfd::FileDialog::new().set_title(self.tx.t("rd.save")).add_filter("Ruida (.rd)", &["rd"]).set_file_name("cnc-craft.rd").save_file() else { return out };
+        let Some(path) = crate::filedlg::FileDialog::new().set_title(self.tx.t("rd.save")).add_filter("Ruida (.rd)", &["rd"]).set_file_name("cnc-craft.rd").save_file() else { return out };
         let r = (|| -> Result<crate::ruida::RdJob, String> {
             let opt = crate::protos::rd_options(&o);
             let segs = crate::ruida::parse_gcode(&lines, opt.s_max);

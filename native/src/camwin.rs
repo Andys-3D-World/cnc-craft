@@ -261,7 +261,7 @@ impl App {
             Ok(x) => x,
             Err(e) => return self.log(format!("{} {e}", self.tx.t("log.error"))),
         };
-        let pick = rfd::FileDialog::new().set_title(self.tx.t("cam.video")).add_filter("AVI (MJPEG)", &["avi"]).set_file_name(crate::camrec::file_name()).save_file();
+        let pick = crate::filedlg::FileDialog::new().set_title(self.tx.t("cam.video")).add_filter("AVI (MJPEG)", &["avi"]).set_file_name(crate::camrec::file_name()).save_file();
         let Some(p) = pick else {
             let _ = std::fs::remove_file(&tmp);
             return;
@@ -566,7 +566,7 @@ impl App {
         // IP-Kamera: das JPEG wie geliefert; USB-Kamera: PNG wie angezeigt (gedreht/gespiegelt), wie take_photo in camtech.rs
         let ext = if f.jpeg.is_empty() { "png" } else { "jpg" };
         let name = format!("cnc-craft-foto-{stamp}.{ext}");
-        let Some(p) = rfd::FileDialog::new().set_title(self.tx.t("cam.photo")).set_file_name(&name).add_filter(ext.to_uppercase(), &[ext]).save_file() else { return };
+        let Some(p) = crate::filedlg::FileDialog::new().set_title(self.tx.t("cam.photo")).set_file_name(&name).add_filter(ext.to_uppercase(), &[ext]).save_file() else { return };
         let bytes = if f.jpeg.is_empty() { png_as_shown(&f, truthy(&self.probe.cam, "rot180"), truthy(&self.probe.cam, "mirror")) } else { Ok(f.jpeg.clone()) };
         match bytes.and_then(|b| std::fs::write(&p, b).map_err(|e| e.to_string())) {
             Ok(()) => self.log(self.tx.tv("cam.saved", &[("p", p.display().to_string())])),

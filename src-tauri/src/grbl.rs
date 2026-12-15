@@ -322,6 +322,12 @@ impl CharCounter {
         self.used = 0;
     }
     pub fn is_empty(&self) -> bool { self.pending.is_empty() }
+    /// Wartet noch eine Job-Zeile auf ihre Antwort? (Handzeilen in der Job-Pause, machine.rs `hand_ready`)
+    #[allow(dead_code)]
+    pub fn has_job_lines(&self) -> bool { self.pending.iter().any(|(_, who, _)| matches!(who, Sender::Job(_))) }
+    /// Wartet noch eine Handzeile auf ihre Antwort?
+    #[allow(dead_code)]
+    pub fn has_manual_lines(&self) -> bool { self.pending.iter().any(|(_, who, _)| matches!(who, Sender::Manual(_))) }
     pub fn used(&self) -> usize { self.used }
     #[cfg(test)]
     pub fn pending_count(&self) -> usize { self.pending.len() }

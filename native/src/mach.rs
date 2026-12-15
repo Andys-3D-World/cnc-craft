@@ -128,6 +128,8 @@ pub struct JobState {
     pub stopping: bool,
     /// Job läuft von der SD-Karte des Boards (nichts mehr änderbar)
     pub card: bool,
+    /// … und lief schon, als wir verbunden haben (nicht von hier gestartet)
+    pub found: bool,
 }
 
 /// die Verbindung und was zuletzt von ihr kam
@@ -188,6 +190,15 @@ pub struct Link {
     /// wann `$I` still gefragt wird (requestInfo: 150 ms nach der Startmeldung, 2,5 s nach dem Verbinden); einmal je Verbindung
     info_due: Option<Instant>,
     info_asked: bool,
+    /// Steuerung meldet Zoll ($13=1): Warnung schon gesagt (warnInchReports), bleibt über ein neues `$$` hinweg
+    inches: bool,
+    /// ein Prüf-Lauf ($C, chkrun.rs) ist unterwegs: kein Job – zählt nicht als gestartet oder fertig
+    pub checking: bool,
+    /// Ende eines Prüf-Laufs (machine-job-done mit "check"); chkrun.rs holt es
+    pub check_done: Option<Value>,
+    /// zuletzt Pause gedrückt / zuletzt eine Handzeile in der Job-Pause geschickt (Handzeilen und Weiter in der Pause)
+    pause_at: Cell<Option<Instant>>,
+    hand_at: Cell<Option<Instant>>,
 }
 
 impl Default for Link {
@@ -229,6 +240,11 @@ impl Default for Link {
             info_new: false,
             info_due: None,
             info_asked: false,
+            inches: false,
+            checking: false,
+            check_done: None,
+            pause_at: Cell::new(None),
+            hand_at: Cell::new(None),
         }
     }
 }
@@ -259,7 +275,8 @@ impl Link {
 
     pub fn has_job(&self) -> bool {
         match self.conn.as_ref() {
-            Some(c) => c.own_job().unwrap_or_else(|| self.ext_job.get() || self.job.is_some()),
+            // Prüf-Lauf: auch solange die Steuerung erst in den Prüfmodus schaltet
+            Some(c) => self.checking || c.own_job().unwrap_or_else(|| self.ext_job.get() || self.job.is_some()),
             None => false,
         }
     }
@@ -337,6 +354,8 @@ impl Link {
         self.ext_job.set(false);
         self.opts = None;
         (self.info, self.info_new, self.info_due, self.info_asked) = (Default::default(), false, None, false);
+        (self.inches, self.checking, self.check_done) = (false, false, None);
+        (self.pause_at, self.hand_at) = (Cell::new(None), Cell::new(None));
         self.emitter(repaint)
     }
 
@@ -556,6 +575,10 @@ impl Link {
                         self.info_due = Some(Instant::now() + std::time::Duration::from_millis(150));
                     }
                     out.push(v["raw"].as_str().unwrap_or("").to_string());
+                    // über die GRBL-Verbindung meldet sich eine andere Firmware (m.notGrbl)
+                    if let Some(fw) = v["firmware"].as_str().filter(|f| self.is_grbl() && matches!(*f, "Marlin" | "Smoothieware")) {
+                        out.push(tx.tv("m.notGrbl", &[("fw", fw.to_string())]));
+                    }
                 }
                 "machine-line" => {
                     // Antwort auf das `$$` des Start-Ablaufs: alle Einstellungen davor sind schon da
@@ -567,6 +590,14 @@ impl Link {
                     match v["kind"].as_str() {
                         Some("setting") => {
                             if let (Some(k), Some(val)) = (v["key"].as_str(), v["value"].as_str()) {
+                                // $13=1: Positionen in Zoll – die Anzeige und alle Grenzen stimmten nicht (warnInchReports)
+                                if k == "$13" {
+                                    let inch = crate::importdxf::parse_float(val.trim()) == 1.0;
+                                    if inch && !self.inches {
+                                        out.push(tx.t("unit.board13"));
+                                    }
+                                    self.inches = inch;
+                                }
                                 self.settings.insert(k.chars().take(16).collect(), val.chars().take(200).collect());
                                 // wie die App: Einstellungszeilen nur als Antwort auf ein einzeln gefragtes `$n` in die
                                 // Konsole (takeSettingEcho), Passwörter verdeckt – nie die ganze $$-Liste
@@ -592,13 +623,18 @@ impl Link {
                 }
                 "machine-alarm" => {
                     self.alarm = v["code"].as_i64();
-                    let k = format!("grbl.alarm.{}", num(&v["code"]));
-                    let text = if tx.has_key(&k) { tx.t(&k) } else { tx.t("grbl.alarmUnknown") };
+                    let text = crate::connhelp::alarm_text(v["code"].as_i64(), self.firmware.as_deref().unwrap_or(""), tx);
                     out.push(format!("[ALARM:{}] {text}", num(&v["code"])));
                 }
                 "machine-job-progress" => {
                     let n = |k: &str| v[k].as_u64().unwrap_or(0) as usize;
+                    // Job von der SD-Karte, der schon lief: einmal sagen (card.found)
+                    let found = v["card"].as_str() == Some("found");
+                    if found && !self.job.as_ref().is_some_and(|j| j.found) {
+                        out.push(tx.t("card.found"));
+                    }
                     self.job = Some(JobState {
+                        found,
                         acked: n("acked"),
                         total: n("total"),
                         paused: v["paused"].as_bool() == Some(true),
@@ -621,14 +657,25 @@ impl Link {
                     let tool = v["tool"].as_u64().map(|t| t.min(9999) as u32);
                     self.tool_change = Some((note, tool, v["m6"].as_bool() == Some(true)));
                 }
+                // Prüf-Lauf zu Ende: kein gefahrener Job (keine Makros, kein Fortsetzen, keine Einstiche) – chkrun.rs zeigt ihn
+                "machine-job-done" if !v["check"].is_null() => {
+                    self.job = None;
+                    self.tool_change = None;
+                    self.checking = false;
+                    self.check_done = Some(v.clone());
+                }
                 "machine-job-done" => {
                     self.ext_job.set(false);
+                    // nach einem Job, der schon lief: jetzt erst nach den Board-Infos fragen (vorher verboten)
+                    if self.job.as_ref().is_some_and(|j| j.found) {
+                        self.info_due = Some(Instant::now() + Duration::from_millis(150));
+                    }
                     self.job = None;
                     self.tool_change = None;
                     let n = |k: &str| v[k].as_u64().unwrap_or(0) as usize;
                     self.last_done = Some((n("acked"), n("total")));
                     self.last_aborted = v["aborted"].as_bool() == Some(true);
-                    if v["aborted"].as_bool() != Some(true) && v["check"].as_bool() != Some(true) {
+                    if v["aborted"].as_bool() != Some(true) {
                         self.finished += 1;
                     }
                     if v["aborted"].as_bool() == Some(true) {
@@ -645,11 +692,17 @@ impl Link {
                     self.ext_job.set(false);
                     self.read = None;
                     self.conn = None;
-                    self.job = None;
+                    let card = self.job.take().is_some_and(|j| j.card);
                     self.state.clear();
                     out.push(tx.tv("m.lost", &[("e", self.target.clone())]));
-                    if in_job {
+                    // die Karte steckt im Board: es arbeitet ohne uns weiter
+                    if card {
+                        out.push(tx.t("card.lost"));
+                    } else if in_job {
                         out.push(tx.t("nat.lostInJob"));
+                    }
+                    if std::mem::take(&mut self.checking) {
+                        out.push(tx.t("chk.lost"));
                     }
                 }
                 _ => {}
@@ -698,10 +751,37 @@ impl Link {
         }
     }
 
+    /// Handzeilen während eines Jobs (canCommand der App): nur in seiner Pause, nie bei einem Job von der SD-Karte, nie bei
+    /// Ruida/K40 – und bei GRBL nur, wenn die Steuerung wirklich steht (machine.rs `hand_ready`). Ohne Job immer Ok.
+    /// Err: "job", "hold" (Vorschub-Halt: die Zeile liefe erst nach „Weiter“), "wait" (steht noch nicht sicher)
+    pub fn hand_ok(&self) -> Result<(), String> {
+        let c = self.c()?;
+        if !self.has_job() {
+            return Ok(());
+        }
+        match c {
+            Conn::Grbl(m) => {
+                m.hand_ready()?;
+                // Pause eben erst gedrückt: das letzte „Leerlauf“ ist vielleicht von davor
+                let old = self.pause_at.get().is_some_and(|p| self.last_status.is_none_or(|s| s < p + Duration::from_millis(100)));
+                if old { Err("wait".into()) } else { Ok(()) }
+            }
+            Conn::Marlin(_) if self.job.as_ref().is_some_and(|j| j.paused && !j.stopping) => Ok(()),
+            _ => Err("job".into()),
+        }
+    }
+
+    /// In der Job-Pause von Hand gefahren und noch nicht fertig? Dann geht „Weiter“ noch nicht
+    pub fn hand_moving(&self) -> bool {
+        let Some(Conn::Grbl(m)) = self.conn.as_ref() else { return false };
+        m.has_job() && (m.hand_busy() || self.hand_at.get().is_some_and(|h| self.last_status.is_none_or(|s| s < h + Duration::from_millis(50))))
+    }
+
     pub fn send(&self, line: &str) -> Result<(), String> {
         let c = self.c()?;
+        self.hand_ok()?;
         if self.has_job() {
-            return Err("job".into());
+            self.hand_at.set(Some(Instant::now()));
         }
         let l: String = line.chars().filter(|c| !c.is_control()).take(250).collect();
         c.ctl().send_line(l.trim())?;
@@ -760,6 +840,10 @@ impl Link {
         if m.has_job() {
             return m.stop_job();
         }
+        // Prüfmodus wird gerade eingeschaltet: abbrechen und zurücksetzen (der Reset verlässt ihn)
+        if self.checking && m.stop_job().is_ok() {
+            return Ok(());
+        }
         let state = self.shared_state.lock().map(|s| s.clone()).unwrap_or_default();
         if self.probing.load(Ordering::SeqCst) {
             // Antasten: anhalten (Halt, Jog-Abbruch), erst wenn sie steht zurücksetzen – der Ablauf selbst schickt nach dem
@@ -808,6 +892,7 @@ impl Link {
     pub fn pause(&self) -> Result<(), String> {
         let c = self.c()?;
         if self.has_job() {
+            self.pause_at.set(Some(Instant::now()));
             c.ctl().pause_job()
         } else if let Conn::Grbl(m) = c {
             m.realtime(RT_HOLD)
@@ -819,6 +904,9 @@ impl Link {
     pub fn resume(&self) -> Result<(), String> {
         let c = self.c()?;
         if self.has_job() {
+            if self.hand_moving() {
+                return Err("wait".into());
+            }
             c.ctl().resume_job()
         } else if let Conn::Grbl(m) = c {
             m.realtime(RT_RESUME)
@@ -832,6 +920,7 @@ impl Link {
         let c = self.c()?;
         let ext = c.own_job().is_none();
         let n = c.ctl().start_job(lines)?;
+        (self.pause_at, self.hand_at) = (Cell::new(None), Cell::new(None));
         if ext {
             self.ext_job.set(true);
         }
@@ -839,11 +928,29 @@ impl Link {
         Ok(n)
     }
 
+    /// Prüf-Lauf starten (`$C`, machine.rs check_job) – NUR aus dem Start-Ablauf (run.rs). Das Einschalten wartet bis zu
+    /// 2 s auf die Bestätigung, darum im eigenen Faden; die Antwort kommt über den Kanal
+    pub fn start_check(&mut self, lines: Vec<String>) -> Result<std::sync::mpsc::Receiver<Result<usize, String>>, String> {
+        let m = self.m().map_err(|_| "not-grbl".to_string())?.clone();
+        if self.has_job() || self.job.is_some() {
+            return Err("busy".into());
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.checking = true;
+        self.check_done = None;
+        std::thread::spawn(move || {
+            let _ = tx.send(m.check_job(lines));
+        });
+        Ok(rx)
+    }
+
     /// Joggen sofort abbrechen (0x85 bei GRBL; Marlin: M410 + M5, Ruida/K40: nichts – wie realtime(jogCancel) der App);
     /// im Job nichts (dort gilt Stopp)
     pub fn jog_cancel(&self) -> Result<(), String> {
         let c = self.c()?;
-        if self.has_job() {
+        // in der Job-Pause nur eine Fahrt von Hand an GRBL (0x85 löscht dort nur Jog-Schritte, nie Job-Zeilen)
+        let hand = matches!(c, Conn::Grbl(_)) && self.job.as_ref().is_some_and(|j| j.paused && !j.card);
+        if self.has_job() && !hand {
             return Err("job".into());
         }
         c.ctl().realtime(RT_JOG_CANCEL)
@@ -892,7 +999,7 @@ impl Drop for Link {
 }
 
 /// jogBed (src-tauri/src/jogrules.rs): das Bett begrenzt X/Y nur ohne eigenen Nullpunkt (Maschinen- = Werkstück-Lage);
-/// mit eigenem Nullpunkt 0 = keine Grenze. Verfahrwege ($130–$132) nutzt das Probestück noch nicht.
+/// mit eigenem Nullpunkt 0 = keine Grenze. Verfahrwege ($130–$132) kommen in steplimit.rs dazu.
 pub fn jog_bed(w: f64, h: f64, mpos: Option<[f64; 3]>, wpos: Option<[f64; 3]>) -> (f64, f64) {
     let own = |i: usize| {
         let off = mpos.map_or(0.0, |m| m[i]) - wpos.map_or(0.0, |p| p[i]);

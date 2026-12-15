@@ -188,7 +188,7 @@ impl App {
             _ => Ok(()),
         };
         if let Err(e) = r {
-            self.log(format!("{} {e}", self.tx.t("log.error")));
+            self.err_line(e);
         }
     }
 

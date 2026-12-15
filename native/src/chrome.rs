@@ -648,6 +648,11 @@ impl App {
                 return;
             }
         }
+        // ein Werkzeugwechsel fährt gerade: nichts dazwischen (auch kein „~“) – nur über sein Fenster
+        if self.link.connected() && cmd != "?" && cmd != "!" && self.tc.busy() {
+            self.log(self.tx.t("tc.useDialog"));
+            return;
+        }
         self.st.cmd.clear();
         if !self.link.connected() {
             self.log(format!("> {cmd}"));

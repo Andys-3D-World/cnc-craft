@@ -40,7 +40,7 @@ impl App {
     }
 
     /// spindleText
-    fn mag_spindle_text(&self, m: &Magazine) -> String {
+    pub(crate) fn mag_spindle_text(&self, m: &Magazine) -> String {
         let n = m.in_spindle;
         if n < 0.0 {
             return self.tx.t("mag.spUnknown");

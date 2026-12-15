@@ -81,6 +81,14 @@ impl App {
         if mode == "mill" {
             rpsect::card(ui, |ui| self.post_rows(ui));
         }
+        // den geladenen Job in der Steuerung prüfen (`$C`, chkrun.rs) – nur mit GRBL, es fährt nichts
+        if self.link.connected() && self.link.is_grbl() {
+            let t = self.tx.t("nat.chk.btn");
+            let live = self.runner.job.is_some() && !self.runner.busy() && !self.link.has_job();
+            if row(ui, &mut self.icons, "check", &t, live).on_hover_text(crate::texts::plain(&self.tx.t("chk.btnTip"))).clicked() && live {
+                self.go_from(crate::startgate::Go::Card(crate::sdcard::To::Check), false);
+            }
+        }
         let t = self.tx.t("glines.btn");
         if row(ui, &mut self.icons, "puzzle", &t, true).on_hover_text(self.tx.t("glines.tip")).clicked() {
             self.glines_open();
@@ -205,7 +213,7 @@ impl App {
         }
         let Some(text) = out.text else { return shown };
         let exts: Vec<&str> = out.exts.iter().map(String::as_str).collect();
-        let mut d = rfd::FileDialog::new().set_title(self.tx.t("rp.saveGcode")).add_filter(self.tx.t("stream.dlgFilter"), &exts).set_file_name(&out.name);
+        let mut d = crate::filedlg::FileDialog::new().set_title(self.tx.t("rp.saveGcode")).add_filter(self.tx.t("stream.dlgFilter"), &exts).set_file_name(&out.name);
         if let Some(dir) = self.path.as_ref().and_then(|p| p.parent()) {
             d = d.set_directory(dir);
         }
@@ -226,7 +234,7 @@ impl App {
             return;
         }
         let n = parts.len().to_string();
-        let mut d = rfd::FileDialog::new().set_title(self.tx.tv("post.split.pick", &[("n", n.clone())]));
+        let mut d = crate::filedlg::FileDialog::new().set_title(self.tx.tv("post.split.pick", &[("n", n.clone())]));
         if let Some(dir) = self.path.as_ref().and_then(|p| p.parent()) {
             d = d.set_directory(dir);
         }

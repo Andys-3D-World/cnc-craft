@@ -374,7 +374,7 @@ impl SerialWin {
     }
 
     fn load_csv(&mut self, tx: &Texts) {
-        let Some(path) = rfd::FileDialog::new().set_title(tx.t("ser.csvLoad")).add_filter("CSV", &["csv", "txt", "tsv"]).pick_file() else { return };
+        let Some(path) = crate::filedlg::FileDialog::new().set_title(tx.t("ser.csvLoad")).add_filter("CSV", &["csv", "txt", "tsv"]).pick_file() else { return };
         match std::fs::read(&path) {
             Ok(b) => {
                 let c = parse_csv(&String::from_utf8_lossy(&b));

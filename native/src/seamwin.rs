@@ -418,7 +418,7 @@ fn short1(v: f64) -> String {
 fn len_u(v: f64, d: usize) -> String {
     format!("{} mm", jsmath::to_fixed(v, d))
 }
-fn bed_name(p: &Project, tx: &Texts, i: usize) -> String {
+pub(crate) fn bed_name(p: &Project, tx: &Texts, i: usize) -> String {
     let b = &p.infos()[i];
     if b.name.is_empty() {
         tx.tv("bed.name", &[("n", (i + 1).to_string())])

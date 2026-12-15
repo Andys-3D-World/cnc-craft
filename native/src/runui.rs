@@ -23,7 +23,8 @@ impl App {
     /// „Zur Maschine“: G-Code des aktiven Betts machen und als Job laden (build_job in src-ui/jobflow.rs)
     pub fn to_machine(&mut self) {
         // Zweiseitig, Rückseite: erst fragen, ob das Rohteil gewendet ist (ohne Ja kein Job)
-        if self.two_ask_first() {
+        // geteiltes Teil: vorher fragen, ob es das richtige Bett ist (splitask.rs)
+        if self.split_ask_first() || self.two_ask_first() {
             return;
         }
         let st = Settings::load();
@@ -54,10 +55,13 @@ impl App {
         let mode = self.project.bed_mode(self.project.active).to_string();
         let spin = if mode == "mill" { spindlestart::stored(st.get(spindlestart::KEY).as_deref()) } else { spindlestart::Setting::default() };
         let name = self.two_design_label();
-        let inp = LoadIn { text: &text, name: &name, mode: &mode, print: run::fingerprint(&self.project), s_max: gcode::laser_s_max(&st, &self.tx), spin, rotary: crate::gcodesteps::Rotary::load(&st).on };
+        let print = crate::jobstale::print_of(&self.project, &st);
+        let first = made.section_tools.first().and_then(|t| t.as_ref()).map(|t| t.0);
+        let inp = LoadIn { text: &text, name: &name, mode: &mode, print: print.clone(), s_max: gcode::laser_s_max(&st, &self.tx), spin, rotary: crate::gcodesteps::Rotary::load(&st).on };
         let (out, loaded) = self.runner.load(&mut self.link, inp, &self.tx);
         self.log_all(out);
         if let Some(t) = loaded {
+            self.built_now(print, text.clone(), first);
             self.two_job_loaded();
             self.on_job_loaded(&name, &t);
         }
@@ -71,22 +75,19 @@ impl App {
 
     /// Warum Start gerade grau ist (Text für den Hinweis), None = Start geht
     pub fn start_blocked(&self) -> Option<String> {
-        self.runner.start_blocked(&self.link).map(|k| self.tx.t(k))
+        if self.sg.demo.is_some() {
+            return Some(self.tx.t("stream.alreadyRunning"));
+        }
+        // ohne Maschine: Start zeigt die Vorführung (startgate.rs), sie sendet nichts
+        if !self.link.connected() && !self.link.connecting() && self.runner.job.is_some() {
+            return None;
+        }
+        self.runner.start_blocked(&self.link).map(|k| self.tx.t(k)).or_else(|| self.busy_text())
     }
 
     /// Klick auf „Start“: prüfen, `$$` lesen – weiter geht es in `run_frame`
     pub fn start_click(&mut self) {
-        // ein Makro fährt gerade (jobrun.rs der App)
-        if self.b3.mac.running() {
-            self.log(self.tx.t("macro.block.busy"));
-            return;
-        }
-        let print = run::fingerprint(&self.project);
-        let checklist = Settings::load().get(run::CHECKLIST_KEY);
-        self.runner.rack_on = self.rack_on_now();
-        self.runner.conn_opts = self.conn_opts_now();
-        let out = self.runner.click(&mut self.link, &print, checklist, Instant::now(), &self.tx);
-        self.log_all(out);
+        self.go_from(crate::startgate::Go::Start, false);
     }
 
     /// Jedes Bild: einen vorbereiteten Start weiterbringen und die Checkliste zeigen
@@ -94,8 +95,11 @@ impl App {
         if !self.runner.busy() {
             return;
         }
-        let project = &self.project;
-        let out = self.runner.tick(&mut self.link, &|| run::fingerprint(project), Instant::now(), &self.tx);
+        // erst rechnen, wenn es wirklich weitergeht; die Werte der Steuerung sind die von jetzt
+        let grbl = self.link.connected().then(|| self.link.settings.clone());
+        let now = crate::jobstale::Now { project: &self.project, tx: &self.tx, grbl: grbl.as_ref() };
+        let (built, id) = (self.sg.built.as_ref(), self.runner.job.as_ref().map(|j| j.id));
+        let out = self.runner.tick(&mut self.link, &|| now.print(built, id), Instant::now(), &self.tx);
         self.log_all(out);
         if let Some(Pending { phase: Phase::Reading { until, .. }, .. }) = &self.runner.pending {
             // die Antwort weckt das Fenster selbst; für die Frist einmal nachsehen
@@ -103,6 +107,44 @@ impl App {
         }
         self.checklist(ctx);
         self.lathe_ask(ctx);
+        self.limit_ask(ctx);
+    }
+
+    /// „Job verlässt die Maschinengrenzen“ (limits_allow in startchkw.rs): „Nicht starten“ ist die Vorgabe
+    fn limit_ask(&mut self, ctx: &egui::Context) {
+        let tx = &self.tx;
+        let Some(Pending { phase: Phase::LimitAsk { list }, .. }) = self.runner.pending.as_ref() else { return };
+        let id = egui::Id::unique("nat-limit-ask");
+        let shown = ctx.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
+        let (mut open, mut force, mut cancel) = (true, false, false);
+        egui::Window::new(tx.t("lim.title")).id(id).open(&mut open).collapsible(false).resizable(false).default_width(440.0).anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO).show(ctx, |ui| {
+            for l in list {
+                ui.colored_label(crate::theme::DANGER, format!("• {l}"));
+            }
+            ui.add_space(6.0);
+            ui.label(plain(&tx.t("lim.hint")));
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                let c = ui.add(egui::Button::new(egui::RichText::new(tx.t("lim.cancel")).strong()).fill(crate::theme::ACCENT));
+                if !shown {
+                    c.request_focus();
+                }
+                cancel = c.clicked();
+                force = ui.button(tx.t("lim.force")).clicked();
+            });
+        });
+        cancel |= !open || ctx.input(|i| i.key_pressed(egui::Key::Escape));
+        ctx.data_mut(|d| d.insert_temp(id, !(cancel || force)));
+        let out = if cancel {
+            self.runner.cancel(&mut self.link, &self.tx)
+        } else if force {
+            let print = self.print_now();
+            self.runner.conn_opts = self.conn_opts_now();
+            self.runner.limit_force(&mut self.link, &print, &self.tx)
+        } else {
+            return;
+        };
+        self.log_all(out);
     }
 
     /// Start-Checkliste (src-ui/startlist.rs): jeder Punkt ein Haken, „Starten“ erst mit allen; Abbrechen, Escape oder
@@ -153,7 +195,7 @@ impl App {
             if off {
                 self.checklist_store(false);
             }
-            let print = run::fingerprint(&self.project);
+            let print = self.print_now();
             self.runner.conn_opts = self.conn_opts_now();
             self.runner.confirm(&mut self.link, &print, &self.tx)
         } else {
