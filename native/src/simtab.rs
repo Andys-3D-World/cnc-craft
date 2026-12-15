@@ -797,6 +797,12 @@ impl App {
         self.sim_tick(&ctx);
         self.sim_carve_tick();
         self.sim.view.set_bed(self.project.bed);
+        // nur zum Vergleichen beim Entwickeln: dieses Beispiel einmal laden (zeigt nur, startet nichts)
+        if self.sim.data.is_none() && self.sim.pending.is_none() {
+            if let Ok(id) = std::env::var("CNC_CRAFT_NATIVE_SIM_EXAMPLE") {
+                self.sim_example(&id);
+            }
+        }
         let p = ui.painter().clone();
         p.rect_filled(r, 0.0, BG_PANEL);
         // rechte Spalte wie .sim-layout: clamp(320px, 28vw, 440px)
@@ -1556,6 +1562,16 @@ impl App {
 
 // ------------------------------------------------------------------ Material (rebuild_carve / update_carve_ui in simw.rs)
 
+/// Rohteil für die Simulation aus der gespeicherten Platte: hat der Nutzer die Maße nicht selbst eingetragen
+/// (`own` aus), ist die Platte so groß wie der Arbeitsraum – eine alte Platte von einem früher größeren Tisch
+/// ragte sonst über das Bett (Portal mitten im Holz). Nur Anzeige; Lage 0/0, Dicke bleibt
+fn plate_for_sim(p: [f64; 5], own: bool, bed: [f64; 2]) -> [f64; 5] {
+    if own || !(bed[0] > 0.0 && bed[1] > 0.0) {
+        return p;
+    }
+    [0.0, 0.0, bed[0], bed[1], p[4]]
+}
+
 impl App {
     /// Materialabtrag für das aktuelle Programm neu aufsetzen (Fräse, Laser, Plasma – auch um die Drehachse)
     pub(crate) fn sim_rebuild_carve(&mut self) {
@@ -1575,7 +1591,7 @@ impl App {
         let plate = match raw_plate.map(|r| crate::stockgrid::plate_read(&r, 20)) {
             Some(v) if v.get("w").and_then(Value::as_f64).is_some() => {
                 let n = |k: &str| v.get(k).and_then(Value::as_f64).unwrap_or(0.0);
-                [n("x"), n("y"), n("w"), n("h"), n("thick")]
+                plate_for_sim([n("x"), n("y"), n("w"), n("h"), n("thick")], v.get("own") == Some(&Value::Bool(true)), self.project.bed)
             }
             _ => [0.0, 0.0, self.project.bed[0], self.project.bed[1], 0.0],
         };
@@ -1731,6 +1747,16 @@ mod tests {
     }
 
     const SQUARE: &str = "G21 G90\nG0 X0 Y0 Z5\nM3 S10000\nG1 Z-1 F300\nG1 X10 F600\nG1 Y10\n\n(Kommentar)\nG1 X0\nG1 Y0\nG0 Z5\nM5\n";
+
+    #[test]
+    fn old_plate_follows_the_bed_unless_own() {
+        // alte Platte 300 × 300 (Tisch war früher größer), jetzt 205 × 280: ohne eigene Maße gilt der Tisch
+        assert_eq!(super::plate_for_sim([0.0, 0.0, 300.0, 300.0, 0.0], false, [205.0, 280.0]), [0.0, 0.0, 205.0, 280.0, 0.0]);
+        // eigene Maße und Lage bleiben
+        assert_eq!(super::plate_for_sim([10.0, 5.0, 300.0, 300.0, 6.0], true, [205.0, 280.0]), [10.0, 5.0, 300.0, 300.0, 6.0]);
+        // Dicke bleibt auch ohne eigene Maße
+        assert_eq!(super::plate_for_sim([3.0, 4.0, 100.0, 100.0, 8.0], false, [205.0, 280.0]), [0.0, 0.0, 205.0, 280.0, 8.0]);
+    }
 
     #[test]
     fn time_to_move_and_position() {
