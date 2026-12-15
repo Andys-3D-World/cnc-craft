@@ -801,7 +801,14 @@ mod resumeui;
 mod settings;
 mod shell;
 mod sim3d;
+mod simextra;
 mod simmatview;
+mod simrig;
+mod stockmesh;
+// Maschine in der Material-Ansicht der Simulation (Bett, Pratzen, Portal, Laserkopf, Brenner)
+#[path = "../../src-ui/machmesh.rs"]
+#[allow(dead_code)]
+mod machmesh;
 // 3D-Netze mit Material auf der Grafikkarte (Tiefenpuffer, Maserung): mesh3d.rs, Rechnungen matlook.rs
 mod matlook;
 mod mesh3d;
@@ -1056,7 +1063,13 @@ impl App {
         if let Some(n) = std::env::var("CNC_NATIVE_BENCH").ok().and_then(|v| v.parse::<usize>().ok()) {
             app.bench_fill(n);
         } else if let Some(f) = file {
-            app.open_path(f);
+            if App::sim_is_gcode(&f) {
+                // G-Code-Datei beim Start: gleich in die Simulation (nur ansehen)
+                app.sim_open_path(f);
+                app.st.page = shell::Page::Sim;
+            } else {
+                app.open_path(f);
+            }
         } else {
             app.refresh(true);
         }

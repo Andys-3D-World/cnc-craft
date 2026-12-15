@@ -508,7 +508,7 @@ impl Plate {
 }
 
 /// Sperrzonen aus den Formen (zonesFromShapes in keepOutShapes.ts): erster Pfad der Form in mm, Höhe und Luft abgesichert
-fn keep_zones(view: &[Value]) -> Vec<Value> {
+pub fn keep_zones(view: &[Value]) -> Vec<Value> {
     view.iter()
         .filter(|s| truthy(s.get("keepOut")))
         .map(|s| {

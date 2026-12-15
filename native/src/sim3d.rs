@@ -459,6 +459,8 @@ pub struct Scene {
     pub material: Option<Arc<crate::simmatview::Mesh>>,
     /// Drehachse mit Material: das Teil dreht sich mit (Spin)
     pub spin: Option<Spin>,
+    /// Maschine und Werkzeug in der Material-Ansicht (simrig.rs; nur auf der Grafikkarte)
+    pub rig: Vec<(Arc<crate::mesh3d::GpuMesh>, Vec<crate::mesh3d::Style>)>,
 }
 
 /// Drehachse in der Materialansicht (simmat.rs): Bezugsradius, Lage und beim eckigen Teil der Winkel der Bewegung
@@ -515,6 +517,8 @@ pub enum Click {
     /// daneben (keine Bahn in der Nähe)
     Miss,
     Move(usize),
+    /// Messen: Klick an dieser Stelle (Punkte in der Fläche, 0,0 = oben links)
+    At(Pos2),
 }
 
 pub struct View3d {
@@ -529,6 +533,14 @@ pub struct View3d {
     bed: [f32; 2],
     /// Nummer der Ansicht für das Material auf der Grafikkarte (mesh3d.rs)
     gid: u64,
+    /// Rohteil (x0 y0 z0 x1 y1 z1): wird beim Einpassen mit eingerechnet (fit in simView.ts)
+    stock: Option<[f64; 6]>,
+    /// Messen: Klick gibt die Stelle zurück statt eine Bahn zu wählen
+    pub measuring: bool,
+    /// Mauszeiger über der Fläche (Punkte in der Fläche) im letzten Bild
+    pub hover: Option<Pos2>,
+    /// Größe der Fläche im letzten Bild
+    pub size: Vec2,
 }
 
 impl Drop for View3d {
@@ -543,7 +555,20 @@ fn rgba(c: Color32) -> [f32; 4] {
 
 impl View3d {
     pub fn new(preset: Preset, show_rapids: bool) -> Self {
-        View3d { cam: Cam::new(preset), preset, show_rapids, fit_pending: true, prog: None, version: 0, bed: [300.0, 300.0], gid: crate::mesh3d::new_id() }
+        View3d {
+            cam: Cam::new(preset),
+            preset,
+            show_rapids,
+            fit_pending: true,
+            prog: None,
+            version: 0,
+            bed: [300.0, 300.0],
+            gid: crate::mesh3d::new_id(),
+            stock: None,
+            measuring: false,
+            hover: None,
+            size: Vec2::ZERO,
+        }
     }
 
     /// neues Programm (oder keins): einmal hochladen, Ansicht einpassen
@@ -551,6 +576,15 @@ impl View3d {
         self.prog = p;
         self.version += 1;
         self.fit_pending = true;
+        self.stock = None;
+    }
+
+    /// Rohteil des Programms; beim ersten Mal (neues Programm) wird neu eingepasst
+    pub fn set_stock(&mut self, b: Option<[f64; 6]>) {
+        if self.stock.is_none() && b.is_some() {
+            self.fit_pending = true;
+        }
+        self.stock = b;
     }
 
     pub fn set_bed(&mut self, bed_mm: [f64; 2]) {
@@ -568,7 +602,11 @@ impl View3d {
     }
 
     fn bounds(&self) -> Option<[f64; 6]> {
-        self.prog.as_ref().filter(|p| !p.x0.is_empty()).map(|p| p.bounds)
+        let b = self.prog.as_ref().filter(|p| !p.x0.is_empty()).map(|p| p.bounds);
+        match (b, self.stock) {
+            (Some(b), Some(s)) => Some(std::array::from_fn(|k| if k < 3 { b[k].min(s[k]) } else { b[k].max(s[k]) })),
+            (b, s) => b.or(s),
+        }
     }
 
     /// Fläche mit Maus-Bedienung und Bild; gibt einen Klick auf eine Bahn zurück
@@ -610,7 +648,14 @@ impl View3d {
         }
         let pr = self.cam.proj(size);
         let mut click = Click::None;
-        if resp.clicked() {
+        self.size = size;
+        self.hover = resp.hover_pos().map(|p| (p - r.min).to_pos2());
+        if self.measuring && resp.hovered() && !resp.dragged() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
+        }
+        if resp.clicked() && self.measuring {
+            click = resp.interact_pointer_pos().map_or(Click::None, |pos| Click::At((pos - r.min).to_pos2()));
+        } else if resp.clicked() {
             if let (Some(pos), Some(p)) = (resp.interact_pointer_pos(), self.prog.as_deref()) {
                 click = match pick(p, &pr, (pos - r.min).to_pos2(), self.show_rapids) {
                     Some(i) => Click::Move(i),
@@ -700,10 +745,17 @@ impl View3d {
             let view = spin.map_or(view, |(s2, a)| s2.back(a, view));
             match m.gpu() {
                 // Grafikkarte: Tiefenpuffer, Farbe × Maserung des Materials, das Teil dreht sich über die Matrix mit
-                Some((g, lk, b)) => {
+                Some((g, st, b)) => {
                     let model = crate::matlook::affine(xf);
-                    let f = crate::mesh3d::Frame { cam: &self.cam, bounds: Some(*b), model, eye: view };
-                    crate::mesh3d::paint(&p, r, self.gid, g, &[crate::mesh3d::Style::Tinted(*lk)], &f);
+                    // Tiefenbereich: Material und Maschine (Portal, Spindel)
+                    let mut bb = *b;
+                    if !sc.rig.is_empty() {
+                        bb = [bb[0].min(0.0), bb[1].min(0.0), bb[2] - 30.0, bb[3].max(self.bed[0] as f64), bb[4].max(self.bed[1] as f64), bb[5] + 200.0];
+                    }
+                    let f = crate::mesh3d::Frame { cam: &self.cam, bounds: Some(bb), model, eye: view };
+                    let mut items = vec![(g.clone(), st.to_vec())];
+                    items.extend(sc.rig.iter().cloned());
+                    crate::mesh3d::paint_many(&p, r, self.gid, &items, &f);
                 }
                 None => m.paint(&p, &at_m, view, &depth, r),
             }
@@ -727,7 +779,8 @@ impl View3d {
                 p.circle_filled(at_m([prog.x0[lo], prog.y0[lo], prog.z0[lo]]), 3.5, HILITE_COLOR);
             }
         }
-        if sc.cur.is_some() {
+        let rig_drawn = !sc.rig.is_empty() && sc.material.as_ref().is_some_and(|m| m.gpu().is_some());
+        if sc.cur.is_some() && !rig_drawn {
             let [tx, ty, tz] = xf(sc.tool);
             let len = 8f32.max(25.0 / self.cam.scale.max(0.2));
             let s = at([tx, ty, tz]);

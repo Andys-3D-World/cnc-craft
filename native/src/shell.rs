@@ -229,8 +229,8 @@ impl App {
                 }
                 self.canvas(ui, canvas);
             }
-            // Simulation: alles links vom rechten Feld (das bleibt, mit dem Stopp-Knopf)
-            Page::Sim => self.sim_page(ui, Rect::from_min_max(pos2(o.x, top), pos2(x1, full.max.y))),
+            // Simulation: ganze Breite wie in der App; Start/Pause/Stopp hat die Seite selbst (Kasten „Job“, simtab.rs)
+            Page::Sim => self.sim_page(ui, Rect::from_min_max(pos2(o.x, top), full.max)),
             // Bibliothek: ebenso links vom rechten Feld (libtab.rs)
             Page::Library => self.lib_page(ui, Rect::from_min_max(pos2(o.x, top), pos2(x1, full.max.y))),
             // Einrichten: nur „Anschlüsse“ (setuptab.rs)
@@ -245,7 +245,9 @@ impl App {
                 self.hist_bar(ui, hist);
             }
         }
-        self.right_panel(ui, right);
+        if page != Page::Sim {
+            self.right_panel(ui, right);
+        }
     }
 
     // ------------------------------------------------------------------ Kopfleiste

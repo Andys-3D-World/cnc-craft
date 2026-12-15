@@ -10,9 +10,10 @@ use crate::gcodesim::{self, Program};
 use crate::sim3d::{self, Click, Preset, Scene, View3d};
 use crate::theme::{self, W};
 use crate::theme::{ACCENT, BG_INPUT, BG_PANEL, BG_PANEL2, BORDER, BORDER_SUBTLE, DIM, MUTED, TEXT, WARNING};
-use crate::{import, simmatview, App};
+use crate::theme::{Btn, Slot};
+use crate::{import, simextra, simmatview, App};
 use eframe::egui::text::{LayoutJob, TextFormat};
-use eframe::egui::{self, pos2, vec2, Align, Align2, Color32, Key, Layout, Modifiers, Rect, Response, RichText, Sense, Stroke, StrokeKind, UiBuilder};
+use eframe::egui::{self, pos2, vec2, Align, Align2, Color32, Key, Layout, Modifiers, Pos2, Rect, Response, RichText, Sense, Stroke, StrokeKind, UiBuilder};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::{mpsc, Arc};
@@ -42,8 +43,10 @@ const HI_TEXT: Color32 = Color32::from_rgb(0xff, 0xe5, 0x8a);
 pub enum Source {
     /// G-Code-Datei, hier geöffnet
     File,
-    /// aus der Zeichnung erzeugt und übergeben (sim_load_text)
-    Design,
+    /// der geladene Job (sim_load_text nach jedem Laden)
+    Job,
+    /// Beispiel (simextra.rs): nur zum Ansehen, wird nie zum Job
+    Example,
 }
 
 /// Fertig gelesenes Programm: Text, Anfang jeder Zeile, Bewegungen (Drehachse: gewickelt)
@@ -107,6 +110,26 @@ pub struct SimTab {
     /// Drehbank-Programm: Drehteil in 3D statt Material (rebuild_lathe in simw.rs) und das Programm, zu dem es gehört
     lathe: Option<crate::lathe3d::LatheView>,
     lathe_prog: Option<Arc<Program>>,
+    /// Einzelsatz, Halt bei M0/M1 (ab Werk an), Vorschub in % (nur Anzeige der Zeit und Tempo der Simulation)
+    single: bool,
+    halt: bool,
+    feed: f64,
+    /// zuletzt angehalten (Text unten neben dem Vorschub)
+    stop: Option<simextra::Stop>,
+    /// Zeilen mit M0/M1, eigene Haltepunkte (Zeilennummer angeklickt)
+    halts: Vec<f64>,
+    breaks: Vec<f64>,
+    /// Programm für rules.rs (Anhalten, Zeit mit anderem Vorschub)
+    rprog: Option<crate::rules::Prog>,
+    /// Fräser je Zeile (tool_sections)
+    sect: Vec<i32>,
+    /// Messen: gesetzte Punkte
+    mpts: Vec<simextra::MPoint>,
+    /// Maschine in der Material-Ansicht zeigen (cnc_craft_sim_machine in der App), wird gespeichert
+    pub show_machine: bool,
+    rig: crate::simrig::Rig,
+    spin_a: f32,
+    spin_at: f64,
 }
 
 /// so viele Bewegungen zeigt das Drehteil in 3D höchstens (LATHE_MAX in simw.rs)
@@ -395,6 +418,7 @@ impl SimTab {
         let rapids = v["rapids"].as_bool().unwrap_or(true);
         let speed = v["speed"].as_f64().filter(|s| SPEEDS.contains(s)).unwrap_or(DEFAULT_SPEED);
         let show_material = v["material"].as_bool().unwrap_or(true);
+        let show_machine = v["machine"].as_bool().unwrap_or(true);
         SimTab {
             view: View3d::new(preset, rapids),
             speed,
@@ -414,11 +438,24 @@ impl SimTab {
             mat: Mat::default(),
             lathe: None,
             lathe_prog: None,
+            single: false,
+            halt: true,
+            feed: 100.0,
+            stop: None,
+            halts: Vec::new(),
+            breaks: Vec::new(),
+            rprog: None,
+            sect: Vec::new(),
+            mpts: Vec::new(),
+            show_machine,
+            rig: crate::simrig::Rig::default(),
+            spin_a: 0.0,
+            spin_at: 0.0,
         }
     }
 
     pub fn prefs_json(&self) -> String {
-        json!({ "view": self.view.preset.key(), "rapids": self.view.show_rapids, "speed": self.speed, "material": self.show_material }).to_string()
+        json!({ "view": self.view.preset.key(), "rapids": self.view.show_rapids, "speed": self.speed, "material": self.show_material, "machine": self.show_machine }).to_string()
     }
 
     fn prog(&self) -> Option<&Program> {
@@ -447,6 +484,7 @@ impl SimTab {
         self.playing = !self.playing;
         self.started = true;
         self.last_t = None;
+        self.stop = None;
     }
 
     /// Zeile wählen und die Simulation an das Ende ihrer ersten Bewegung setzen
@@ -516,20 +554,6 @@ fn sim_btn(ui: &mut egui::Ui, icons: &mut crate::icons::Icons, face: Face, on: b
     resp
 }
 
-/// Tempo-Knopf (.btn-step wie im Maschinen-Reiter)
-fn chip(ui: &mut egui::Ui, text: &str, on: bool) -> Response {
-    let f = theme::font(9.4, W::Semi);
-    let w = ui.painter().layout_no_wrap(text.to_string(), f.clone(), TEXT).size().x + 14.0;
-    let (r, resp) = ui.allocate_exact_size(vec2(w.max(30.0), 22.0), Sense::click());
-    let p = ui.painter();
-    p.rect_filled(r, 6, if on { ACCENT } else if resp.hovered() { Color32::from_rgb(0x2e, 0x2e, 0x39) } else { BG_INPUT });
-    if !on {
-        p.rect_stroke(r, 6, Stroke::new(1.0, BORDER), StrokeKind::Inside);
-    }
-    p.text(r.center(), Align2::CENTER_CENTER, text, f, if on { Color32::WHITE } else { MUTED });
-    resp
-}
-
 /// Kasten der rechten Spalte (.sim-box) mit Überschrift und Wert rechts daneben
 fn sim_box<R>(ui: &mut egui::Ui, title: &str, right: &str, title_col: Color32, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     egui::Frame::new()
@@ -583,7 +607,7 @@ impl App {
             self.sim_too_big(name);
             return;
         }
-        self.sim_start_load(name, text, Source::Design);
+        self.sim_start_load(name, text, Source::Job);
     }
 
     fn sim_too_big(&mut self, name: &str) {
@@ -597,7 +621,7 @@ impl App {
         let ctx = self.sim.ctx.clone();
         let mode = self.project.bed_mode(self.project.active).to_string();
         let rot = crate::rpjob::rotary_load(&crate::settings::Settings::load());
-        let plan = simmatview::rot_plan(&rot, &mode, source == Source::Design);
+        let plan = simmatview::rot_plan(&rot, &mode, source == Source::Job);
         let spawned = std::thread::Builder::new().name("sim-parse".into()).spawn(move || {
             let _ = tx.send(build(text, plan.as_ref()));
             if let Some(c) = ctx {
@@ -659,9 +683,18 @@ impl App {
         let notes = l.prog.notes.len();
         self.sim.view.set_program(Some(l.prog.clone()));
         let s = &mut self.sim;
+        s.rprog = Some(simextra::rules_prog(&l.prog, l.starts.len()));
+        s.halts = simextra::halts_of(&l.text);
+        s.sect = crate::simcarve::tool_sections(l.text.split('\n').map(|x| x.strip_suffix('\r').unwrap_or(x)));
+        (s.breaks, s.stop, s.mpts) = (Vec::new(), None, Vec::new());
         s.data = Some(Data { name: pd.name.clone(), source: pd.source, text: l.text, starts: l.starts, prog: l.prog, rot: l.rot });
         (s.time, s.playing, s.started, s.hi_line, s.followed, s.scroll_to) = (0.0, false, false, None, None, Some(0));
         s.thick_text.clear();
+        // nur für Bildschirmfotos beim Entwickeln: an diese Stelle (Anteil 0…1) springen; zeigt nur, startet nichts
+        if let Some(f) = std::env::var("CNC_CRAFT_NATIVE_SIM_SEEK").ok().and_then(|v| v.parse::<f64>().ok()).filter(|f| (0.0..=1.0).contains(f)) {
+            let t = s.total() * f;
+            s.seek(t);
+        }
         self.sim_rebuild_carve();
         if pd.source == Source::File {
             self.log(self.tx.tv("nat.opened", &[("name", pd.name)]));
@@ -716,7 +749,25 @@ impl App {
         if s.playing {
             let total = s.total();
             let dt = s.last_t.map_or(0.0, |l| (now - l).clamp(0.0, 0.1));
-            s.time = (s.time + dt * s.speed).min(total);
+            // Vorschub gilt nicht für Eilgänge (tick in simw.rs)
+            let f = match s.prog().and_then(|p| move_at_time(p, s.time).map(|i| p.kind[i])) {
+                Some(k) if k != gcodesim::MOVE_RAPID => s.feed / 100.0,
+                _ => 1.0,
+            };
+            let to = s.time + dt * s.speed * f;
+            let use_halts = s.halt && !s.halts.is_empty();
+            let stop = match &s.rprog {
+                Some(rp) if s.single || !s.breaks.is_empty() || use_halts => simextra::next_stop(rp, s.time, to, s.single, &s.breaks, if s.halt { &s.halts } else { &[] }),
+                _ => None,
+            };
+            s.time = stop.map_or(to, |st| st.time).min(total);
+            if let Some(st) = stop {
+                s.playing = false;
+                s.stop = Some(st);
+                if st.why != "single" {
+                    s.scroll_to = Some(st.line as usize);
+                }
+            }
             if s.time >= total {
                 s.playing = false;
             }
@@ -737,7 +788,7 @@ impl App {
         }
     }
 
-    /// die ganze Seite (alles unter der Kopfleiste links vom rechten Feld)
+    /// die ganze Seite (alles unter der Kopfleiste, volle Breite: das rechte Feld der Zeichnung fehlt hier wie in der App)
     pub fn sim_page(&mut self, ui: &mut egui::Ui, r: Rect) {
         let ctx = ui.ctx().clone();
         self.sim.ctx = Some(ctx.clone());
@@ -748,7 +799,8 @@ impl App {
         self.sim.view.set_bed(self.project.bed);
         let p = ui.painter().clone();
         p.rect_filled(r, 0.0, BG_PANEL);
-        let side_w = (r.width() * 0.3).clamp(250.0, 340.0);
+        // rechte Spalte wie .sim-layout: clamp(320px, 28vw, 440px)
+        let side_w = (r.width() * 0.28).clamp(320.0, 440.0);
         let side = Rect::from_min_max(pos2(r.max.x - side_w, r.min.y), r.max);
         let main = Rect::from_min_max(r.min, pos2(side.min.x - 1.0, r.max.y));
         p.line_segment([pos2(side.min.x - 0.5, r.min.y), pos2(side.min.x - 0.5, r.max.y)], Stroke::new(1.0, BORDER_SUBTLE));
@@ -761,51 +813,75 @@ impl App {
         self.sim_side(ui, side);
     }
 
+    /// Beispiel zeigen (nur Simulation, wird nie zum Job)
+    fn sim_example(&mut self, id: &str) {
+        let Some(lines) = simextra::example(id) else { return };
+        let name = self.tx.t(&format!("sim.ex.{id}"));
+        self.sim_start_load(&name, lines.join("\n"), Source::Example);
+        let m = self.tx.tv("sim.exLoaded", &[("name", name)]);
+        self.log(m);
+    }
+
     fn sim_toolbar(&mut self, ui: &mut egui::Ui, r: Rect) {
         let p = ui.painter();
         p.rect_filled(r, 0.0, BG_PANEL);
         p.line_segment([r.left_bottom(), r.right_bottom()], Stroke::new(1.0, BORDER));
         let src = match &self.sim.data {
             Some(d) => {
-                let k = if d.source == Source::File { "sim.code" } else { "sim.sourceDesign" };
+                let k = match d.source {
+                    Source::File => "sim.code",
+                    Source::Job => "sim.sourceJob",
+                    Source::Example => "sim.sourceExample",
+                };
                 format!("{}: {}", self.tx.t(k), d.name)
             }
             None => self.tx.t("sim.noProgram"),
         };
-        let (mut open, mut preset, mut fit) = (false, None, false);
+        let (mut preset, mut fit, mut example, mut measure, mut open) = (None, false, None, false, false);
         let mut rapids = self.sim.view.show_rapids;
+        let mut machine = self.sim.show_machine;
         let now = self.sim.view.preset;
         let has_mat = self.sim.mat.carver.is_some();
         let show_mat = self.sim.show_material;
+        let measuring = self.sim.view.measuring;
         let cyl_mill = self.sim.data.as_ref().is_some_and(|d| d.rot.is_some()) && self.sim.mat.setup.as_ref().is_some_and(|s| s.kind == "mill");
         let auto_s = self.sim.mat.setup.as_ref().map_or(String::new(), |s| crate::jsmath::js_num(s.auto));
         let mut thick = self.sim.thick_text.clone();
         let (mut thick_done, mut set_mat) = (false, None);
         let tx = &self.tx;
         let icons = &mut self.icons;
+        let small = theme::font(9.6, W::Regular);
         ui.scope_builder(UiBuilder::new().max_rect(r.shrink2(vec2(10.0, 6.0))).layout(Layout::right_to_left(Align::Center)), |ui| {
             ui.spacing_mut().item_spacing.x = 3.0;
             if has_mat {
                 if show_mat && !cyl_mill {
-                    ui.label(RichText::new("mm").font(theme::font(9.8, W::Regular)).color(MUTED));
-                    let r = ui.add(egui::TextEdit::singleline(&mut thick).hint_text(auto_s.clone()).desired_width(46.0).font(theme::font(10.0, W::Regular)).margin(vec2(5.0, 3.0)));
+                    ui.label(RichText::new("mm").font(small.clone()).color(MUTED));
+                    let r = ui.add(egui::TextEdit::singleline(&mut thick).hint_text(auto_s.clone()).desired_width(40.0).font(theme::font(10.0, W::Regular)).margin(vec2(5.0, 3.0)));
                     if r.lost_focus() {
                         thick = crate::calcnum::resolve(&thick);
                         thick_done = true;
                     }
-                    ui.label(RichText::new(tx.t("sim.thick")).font(theme::font(9.8, W::Regular)).color(MUTED)).on_hover_text(tx.t("sim.thickTip"));
-                    ui.add_space(8.0);
+                    ui.label(RichText::new(tx.t("sim.thick")).font(small.clone()).color(MUTED)).on_hover_text(tx.t("sim.thickTip"));
+                    ui.add_space(4.0);
                 }
-                if sim_btn(ui, icons, Face::Text(&format!("〰 {}", tx.t("sim.pathsOnly"))), !show_mat, false, true).on_hover_text(tx.t("sim.pathsOnlyTip")).clicked() {
+                if show_mat {
+                    ui.checkbox(&mut machine, RichText::new(tx.t("sim.machine")).font(small.clone()).color(MUTED)).on_hover_text(tx.t("sim.machineTip"));
+                    ui.add_space(4.0);
+                }
+                if sim_btn(ui, icons, Face::IconText("wave", &tx.t("sim.pathsOnly")), !show_mat, false, true).on_hover_text(tx.t("sim.pathsOnlyTip")).clicked() {
                     set_mat = Some(false);
                 }
-                if sim_btn(ui, icons, Face::Text(&format!("🪵 {}", tx.t("sim.material"))), show_mat, false, true).on_hover_text(tx.t("sim.materialTip")).clicked() {
+                if sim_btn(ui, icons, Face::IconText("wood", &tx.t("sim.material")), show_mat, false, true).on_hover_text(tx.t("sim.materialTip")).clicked() {
                     set_mat = Some(true);
                 }
-                ui.add_space(10.0);
+                ui.add_space(6.0);
             }
-            ui.checkbox(&mut rapids, RichText::new(tx.t("sim.showRapids")).font(theme::font(9.8, W::Regular)).color(MUTED));
-            ui.add_space(10.0);
+            ui.checkbox(&mut rapids, RichText::new(tx.t("sim.showRapids")).font(small.clone()).color(MUTED));
+            ui.add_space(6.0);
+            if sim_btn(ui, icons, Face::IconText("measure", &tx.t("sim.measure")), measuring, false, true).on_hover_text(tx.t("sim.measureTip")).clicked() {
+                measure = true;
+            }
+            ui.add_space(6.0);
             if sim_btn(ui, icons, Face::Icon("fullscreen"), false, false, true).on_hover_text(tx.t("sim.fitTip")).clicked() {
                 fit = true;
             }
@@ -814,16 +890,32 @@ impl App {
                     preset = Some(pr);
                 }
             }
-            ui.add_space(10.0);
-            if sim_btn(ui, icons, Face::IconText("open", &tx.t("stream.dlgTitle")), false, false, true).on_hover_text(tx.t("nat.simOpenTip")).clicked() {
-                open = true;
-            }
-            ui.add_space(10.0);
+            ui.add_space(6.0);
+            // Beispiele (nur zum Ansehen)
+            egui::ComboBox::from_id_salt("sim-example")
+                .selected_text(RichText::new(tx.t("sim.exTitle")).font(theme::font(9.8, W::Regular)).color(TEXT))
+                .width(130.0)
+                .show_ui(ui, |ui| {
+                    // G-Code-Datei öffnen (die App lädt Dateien über den Job; hier geht es auch direkt)
+                    if ui.selectable_label(false, tx.t("stream.dlgTitle")).on_hover_text(tx.t("nat.simOpenTip")).clicked() {
+                        open = true;
+                    }
+                    ui.separator();
+                    for id in simextra::EXAMPLES {
+                        if ui.selectable_label(false, tx.t(&format!("sim.ex.{id}"))).clicked() {
+                            example = Some(id);
+                        }
+                    }
+                })
+                .response
+                .on_hover_text(tx.t("sim.exTip"));
+            ui.add_space(8.0);
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 ui.add(egui::Label::new(RichText::new(src).font(theme::font(10.4, W::Bold)).color(TEXT)).truncate());
             });
         });
         self.sim.view.show_rapids = rapids;
+        self.sim.show_machine = machine;
         self.sim.thick_text = thick;
         if thick_done {
             let want = parse_thick(&self.sim.thick_text);
@@ -840,6 +932,13 @@ impl App {
         }
         if fit {
             self.sim.view.fit();
+        }
+        if measure {
+            self.sim.view.measuring = !measuring;
+            self.sim.mpts.clear();
+        }
+        if let Some(id) = example {
+            self.sim_example(id);
         }
         if open {
             self.sim_open_dialog();
@@ -901,8 +1000,10 @@ impl App {
             let theta = ri.theta.as_ref().filter(|t| !t.is_empty()).map(|t| t[i.min(t.len() - 1)]);
             sim3d::Spin { r: ri.r as f32, along_y: ri.along_y, theta }
         });
-        let sc = Scene { cur: now.map(|x| x.0), tool: now.map_or([0.0; 3], |x| x.1), hi_line: self.sim.hi_line, material, spin };
+        let rig = if has_mat && spin.is_none() { self.sim_rig(now) } else { Vec::new() };
+        let sc = Scene { cur: now.map(|x| x.0), tool: now.map_or([0.0; 3], |x| x.1), hi_line: self.sim.hi_line, material, spin, rig };
         let view = &mut self.sim.view;
+        view.measuring &= self.sim.data.as_ref().is_some_and(|d| d.rot.is_none());
         let click = ui.scope_builder(UiBuilder::new().max_rect(r), |ui| view.ui(ui, &sc)).inner;
         match click {
             Click::Move(i) => {
@@ -915,8 +1016,20 @@ impl App {
                     s.scroll_to = Some(line as usize);
                 }
             }
+            Click::At(pos) => {
+                if let Some(q) = self.sim_point_at(pos) {
+                    let m = &mut self.sim.mpts;
+                    if m.len() >= 2 {
+                        m.clear();
+                    }
+                    m.push(q);
+                }
+            }
             Click::Miss => self.sim.hi_line = None,
             Click::None => {}
+        }
+        if self.sim.view.measuring {
+            self.sim_measure_overlay(ui, r);
         }
         if has_mat {
             self.sim_mat_legend(ui, r);
@@ -930,6 +1043,148 @@ impl App {
         }
     }
 
+    /// Maschine und Werkzeug für die Material-Ansicht (render in simmat.rs): Netze nur bei Änderung neu, je Bild verschoben
+    fn sim_rig(&mut self, now: Option<(usize, [f32; 3])>) -> Vec<(Arc<crate::mesh3d::GpuMesh>, Vec<crate::mesh3d::Style>)> {
+        if !crate::mesh3d::ready() {
+            return Vec::new();
+        }
+        let Some(setup) = self.sim.mat.setup.as_ref() else { return Vec::new() };
+        let Some(sn) = self.sim.mat.snap.clone() else { return Vec::new() };
+        let kind = setup.kind;
+        let Some(d) = self.sim.data.as_ref() else { return Vec::new() };
+        let p = &*d.prog;
+        // Fräser der Stelle (toolOf in simCarve.ts)
+        let tool = if kind == "mill" {
+            let m = now.map_or(0, |x| x.0).min(p.line.len().saturating_sub(1));
+            let line = p.line.get(m).copied().unwrap_or(0) as usize;
+            let k = self.sim.sect.get(line).copied().unwrap_or(0).max(0) as usize;
+            setup.tools.get(k.min(setup.tools.len().saturating_sub(1))).cloned().flatten()
+        } else {
+            None
+        };
+        self.sim.rig.set_tool(kind, tool.as_ref());
+        if self.sim.show_machine {
+            let zones = if kind == "mill" { crate::gcode::keep_zones(self.project.shapes()) } else { Vec::new() };
+            self.sim.rig.set_env(kind, self.project.bed, sn.t, &zones);
+        }
+        // Fräser dreht sich beim Abspielen (gut 1 Umdrehung je Sekunde, nur fürs Auge)
+        let t = self.sim.ctx.as_ref().map_or(0.0, |c| c.input(|i| i.time));
+        let cutting = now.is_some_and(|(i, _)| p.kind.get(i).copied() == Some(gcodesim::MOVE_CUT));
+        let moving = now.is_some_and(|(i, _)| p.kind.get(i).copied() != Some(gcodesim::MOVE_TRAVEL));
+        if self.sim.playing && moving && kind == "mill" {
+            let dt = (t - self.sim.spin_at).clamp(0.0, 0.1);
+            self.sim.spin_a = ((self.sim.spin_a as f64 - dt * std::f64::consts::TAU * 1.2) % std::f64::consts::TAU) as f32;
+        }
+        self.sim.spin_at = t;
+        let at = now.map(|(_, tool)| crate::simrig::At { tool, on: cutting, spin: self.sim.spin_a });
+        self.sim.rig.items(self.sim.show_machine, at.as_ref(), kind == "laser")
+    }
+
+    /// Kamera der Ansicht wie camera() in simView.ts (für das Messen)
+    fn sim_camera(&self) -> simextra::Camera {
+        let c = &self.sim.view.cam;
+        let size = self.sim.view.size;
+        simextra::Camera {
+            yaw: c.yaw as f64,
+            pitch: c.pitch as f64,
+            scale: c.scale as f64,
+            ox: (size.x / 2.0 + c.pan.x) as f64,
+            oy: (size.y / 2.0 + c.pan.y) as f64,
+            cx: c.center[0] as f64,
+            cy: c.center[1] as f64,
+            cz: c.center[2] as f64,
+        }
+    }
+
+    /// Punkt zum Messen an dieser Stelle (pointAt in simView.ts): Material der Fräse = Oberfläche, Laser/Plasma = Ebene,
+    /// sonst die nächste Bahn mit Fang an ihren Enden
+    fn sim_point_at(&self, at: Pos2) -> Option<simextra::MPoint> {
+        let d = self.sim.data.as_ref().filter(|d| d.rot.is_none())?;
+        let p = &*d.prog;
+        let cam = self.sim_camera();
+        let (sx, sy) = (at.x as f64, at.y as f64);
+        if self.sim.show_material {
+            if let Some(sn) = self.sim.mat.snap.as_ref().filter(|s| s.cyl.is_none()) {
+                if sn.kind == 0 {
+                    let g = simextra::HeightGrid { nx: sn.nx, ny: sn.ny, x0: sn.x0, y0: sn.y0, cell: sn.cell, t: sn.t, h: &sn.v };
+                    return simextra::surface_hit(sx, sy, &cam, &g);
+                }
+                let (x, y) = simextra::ray_at(sx, sy, 0.0, &cam)?;
+                return Some(simextra::MPoint { x, y, z: 0.0, kind: "flat" });
+            }
+        }
+        let pr = self.sim.view.cam.proj(self.sim.view.size);
+        let i = sim3d::pick(p, &pr, at, self.sim.view.show_rapids)?;
+        let a = pr.at([p.x0[i], p.y0[i], p.z0[i]]);
+        let b = pr.at([p.x1[i], p.y1[i], p.z1[i]]);
+        if a.distance(at) < 8.0 {
+            return Some(simextra::MPoint { x: p.x0[i] as f64, y: p.y0[i] as f64, z: p.z0[i] as f64, kind: "end" });
+        }
+        if b.distance(at) < 8.0 {
+            return Some(simextra::MPoint { x: p.x1[i] as f64, y: p.y1[i] as f64, z: p.z1[i] as f64, kind: "end" });
+        }
+        let (dx, dy) = ((b.x - a.x) as f64, (b.y - a.y) as f64);
+        let l2 = dx * dx + dy * dy;
+        let u = if l2 > 1e-9 { (((sx - a.x as f64) * dx + (sy - a.y as f64) * dy) / l2).clamp(0.0, 1.0) } else { 0.0 };
+        let lerp = |p0: f32, p1: f32| p0 as f64 + (p1 as f64 - p0 as f64) * u;
+        Some(simextra::MPoint { x: lerp(p.x0[i], p.x1[i]), y: lerp(p.y0[i], p.y1[i]), z: lerp(p.z0[i], p.z1[i]), kind: "path" })
+    }
+
+    /// Messen: Linie, Punkte und Kasten mit den Werten (sim_scene_measure und show_measure in simw.rs)
+    fn sim_measure_overlay(&self, ui: &egui::Ui, r: Rect) {
+        let p = ui.painter_at(r);
+        let pr = self.sim.view.cam.proj(r.size());
+        let at = |q: &simextra::MPoint| pr.at([q.x as f32, q.y as f32, q.z as f32]) + r.min.to_vec2();
+        let pts = &self.sim.mpts;
+        let fx = |v: f64| crate::jsmath::to_fixed(v, 2);
+        if pts.len() == 2 {
+            let (a, b) = (at(&pts[0]), at(&pts[1]));
+            p.line_segment([a, b], Stroke::new(2.0, sim3d::HILITE_COLOR));
+            let m = simextra::measured(&pts[0], &pts[1]);
+            let mid = pos2((a.x + b.x) / 2.0, (a.y + b.y) / 2.0 - 10.0);
+            let g = p.layout_no_wrap(format!("{} mm", fx(m.d3)), theme::font(10.4, W::Bold), sim3d::HILITE_COLOR);
+            let br = Rect::from_center_size(mid, g.size() + vec2(10.0, 6.0));
+            p.rect_filled(br, 4.0, Color32::from_rgba_unmultiplied(14, 14, 18, 215));
+            p.galley(br.min + vec2(5.0, 3.0), g, sim3d::HILITE_COLOR);
+        }
+        for q in pts {
+            let s = at(q);
+            p.circle_filled(s, 4.0, sim3d::HILITE_COLOR);
+            p.circle_stroke(s, 4.0, Stroke::new(1.5, Color32::from_rgb(0x14, 0x14, 0x18)));
+        }
+        // Kasten oben links
+        let tx = &self.tx;
+        let mut lines: Vec<String> = Vec::new();
+        if pts.len() == 2 {
+            let m = simextra::measured(&pts[0], &pts[1]);
+            lines.push(format!("{} {} mm", tx.t("sim.mDist"), fx(m.d3)));
+            lines.push(format!("ΔX {}  ΔY {}  ΔZ {}", fx(m.dx), fx(m.dy), fx(m.dz)));
+            lines.push(format!("{} {} mm · {}°", tx.t("sim.mFlat"), fx(m.xy), fx(m.angle)));
+        } else {
+            let rot = self.sim.data.as_ref().is_some_and(|d| d.rot.is_some());
+            lines.push(tx.t(if !pts.is_empty() {
+                "sim.mSecond"
+            } else if rot {
+                "sim.mRotary"
+            } else {
+                "sim.mFirst"
+            }));
+        }
+        if let Some(h) = self.sim.view.hover.and_then(|h| self.sim_point_at(h)) {
+            lines.push(format!("X {}  Y {}  Z {}", fx(h.x), fx(h.y), fx(h.z)));
+        }
+        if self.sim.show_material && pts.iter().any(|q| q.kind == "surface") {
+            if let Some(sn) = &self.sim.mat.snap {
+                lines.push(tx.tv("sim.mAcc", &[("c", fx(sn.cell))]));
+            }
+        }
+        let g = p.layout(lines.join("\n"), theme::mono(9.8), TEXT, 360.0);
+        let br = Rect::from_min_size(r.min + vec2(10.0, 10.0), g.size() + vec2(16.0, 12.0));
+        p.rect_filled(br, 6.0, Color32::from_rgba_unmultiplied(14, 14, 18, 215));
+        p.rect_stroke(br, 6.0, Stroke::new(1.0, BORDER), StrokeKind::Inside);
+        p.galley(br.min + vec2(8.0, 6.0), g, TEXT);
+    }
+
     fn sim_controls(&mut self, ui: &mut egui::Ui, r: Rect) {
         let p = ui.painter();
         p.rect_filled(r, 0.0, BG_PANEL);
@@ -937,7 +1192,10 @@ impl App {
         let has = self.sim.prog().is_some();
         let total = self.sim.total();
         let time_s = format!("{} / {}", fmt_time(self.sim.time), fmt_time(total));
-        let (playing, speed) = (self.sim.playing, self.sim.speed);
+        let (playing, mut speed) = (self.sim.playing, self.sim.speed);
+        let (mut single, mut halt, mut feed) = (self.sim.single, self.sim.halt, self.sim.feed);
+        let feed_s = simextra::feed_label(feed, self.sim.rprog.as_ref());
+        let stop_s = self.sim.stop.filter(|s| s.why != "single").map(|s| self.tx.tv(&format!("sim.stop.{}", s.why), &[("n", crate::jsmath::js_num(s.line + 1.0))]));
         let mut t = self.sim.time;
         let tx = &self.tx;
         let icons = &mut self.icons;
@@ -948,9 +1206,9 @@ impl App {
             End,
             Seek(f64),
             Line(i32),
-            Speed(f64),
         }
         let mut act = None;
+        let small = theme::font(9.6, W::Regular);
         let row1 = Rect::from_min_size(r.min + vec2(10.0, 6.0), vec2(r.width() - 20.0, 30.0));
         ui.scope_builder(UiBuilder::new().max_rect(row1).layout(Layout::left_to_right(Align::Center)), |ui| {
             ui.spacing_mut().item_spacing.x = 5.0;
@@ -964,6 +1222,17 @@ impl App {
             if sim_btn(ui, icons, Face::Icon("next"), false, false, has).on_hover_text(tx.t("sim.toEndTip")).clicked() {
                 act = Some(Act::End);
             }
+            // Abspiel-Tempo (Auswahl wie die App)
+            egui::ComboBox::from_id_salt("sim-speed")
+                .selected_text(RichText::new(format!("{speed}×")).font(theme::mono(10.0)).color(TEXT))
+                .width(58.0)
+                .show_ui(ui, |ui| {
+                    for s in SPEEDS {
+                        ui.selectable_value(&mut speed, s, format!("{s}×"));
+                    }
+                })
+                .response
+                .on_hover_text(tx.t("sim.speedTip"));
             ui.add_space(6.0);
             let tw = ui.painter().layout_no_wrap(time_s.clone(), theme::mono(10.4), TEXT).size().x;
             ui.spacing_mut().slider_width = (ui.available_width() - tw - 16.0).max(40.0);
@@ -981,15 +1250,25 @@ impl App {
                     act = Some(Act::Line(dir));
                 }
             }
-            ui.add_space(10.0);
-            ui.spacing_mut().item_spacing.x = 3.0;
-            for s in SPEEDS {
-                if chip(ui, &format!("{s}×"), speed == s).on_hover_text(tx.t("sim.speedTip")).clicked() {
-                    act = Some(Act::Speed(s));
-                }
+            ui.add_space(8.0);
+            ui.checkbox(&mut single, RichText::new(tx.t("sim.single")).font(small.clone()).color(MUTED)).on_hover_text(tx.t("sim.singleTip"));
+            ui.add_space(4.0);
+            ui.checkbox(&mut halt, RichText::new(tx.t("sim.halt")).font(small.clone()).color(MUTED)).on_hover_text(tx.t("sim.haltTip"));
+            ui.add_space(4.0);
+            ui.label(RichText::new(tx.t("sim.feed")).font(small.clone()).color(MUTED)).on_hover_text(tx.t("sim.feedTip"));
+            ui.spacing_mut().slider_width = 100.0;
+            ui.add(egui::Slider::new(&mut feed, 10.0..=200.0).step_by(5.0).show_value(false)).on_hover_text(tx.t("sim.feedTip"));
+            ui.label(RichText::new(feed_s).font(theme::mono(9.8)).color(TEXT));
+            if let Some(m) = stop_s {
+                ui.add_space(8.0);
+                ui.add(egui::Label::new(RichText::new(m).font(theme::font(9.6, W::Semi)).color(WARNING)).truncate());
             }
         });
         let s = &mut self.sim;
+        (s.speed, s.single, s.halt, s.feed) = (speed, single, halt, feed);
+        if act.is_some() {
+            s.stop = None;
+        }
         match act {
             Some(Act::Start) => s.seek(0.0),
             Some(Act::Toggle) => s.toggle_play(),
@@ -1004,7 +1283,6 @@ impl App {
                     s.seek(t);
                 }
             }
-            Some(Act::Speed(v)) => s.speed = v,
             None => {}
         }
     }
@@ -1015,8 +1293,104 @@ impl App {
             self.sim_info_box(ui);
             self.sim_notes_box(ui);
             self.sim_warn_box(ui);
+            self.sim_job_box(ui);
             self.sim_code_box(ui);
         });
+    }
+
+    /// Kasten „Job“ (wie .sim-job in simw.rs): übernehmen, Start/Pause/Stopp wie die Job-Leiste, Fortsetzen ab hier
+    fn sim_job_box(&mut self, ui: &mut egui::Ui) {
+        let running = self.link.job.is_some() || self.link.has_job();
+        let example = self.sim.data.as_ref().is_some_and(|d| d.source == Source::Example);
+        let to_job = self.sim.data.is_none() && self.sim.pending.is_none();
+        let numbers = self.runner.numbers(&self.link);
+        let mut state = if running {
+            let (cur, total, paused) = numbers.unwrap_or((0, 0, false));
+            format!("{} – {cur}/{total}", self.tx.t(if paused { "sim.jobPaused" } else { "sim.jobRunning" }))
+        } else if let Some(j) = &self.runner.job {
+            self.tx.tv("sim.jobReady", &[("n", j.lines.len().to_string())])
+        } else {
+            self.tx.t("sim.jobNone")
+        };
+        if example && !running {
+            state = self.tx.t("sim.exOnly");
+        }
+        // dieselben Bedingungen wie die Knöpfe der Job-Leiste (shell.rs); ein Beispiel startet nichts
+        let start_block = self.start_blocked();
+        let start_live = start_block.is_none() && !example;
+        let pause_live = self.link.connected();
+        let stop_live = self.link.connected() || self.plot.sending();
+        // wie die App: grau nur beim Beispiel; was nicht geht, sagt der Klick (res.needJob, stream.alreadyRunning)
+        let resume_live = !(example && !running);
+        let tx = &self.tx;
+        let icons = &mut self.icons;
+        let mut click = None;
+        sim_box(ui, &tx.t("sim.job"), "", DIM, |ui| {
+            let w = ui.available_width();
+            ui.spacing_mut().item_spacing = vec2(4.0, 6.0);
+            if to_job && theme::text_button(ui, icons, Btn::Secondary, Slot::Flow(vec2(w, 26.0)), Some("import"), &tx.t("sim.toJob"), true).on_hover_text(tx.t("sim.toJobTip")).clicked() {
+                click = Some("rocket");
+            }
+            ui.horizontal(|ui| {
+                let bw = (w - 8.0) / 3.0;
+                let r = theme::text_button(ui, icons, Btn::Primary, Slot::Flow(vec2(bw, 26.0)), Some("play"), &tx.t("rp.start"), start_live);
+                if start_live {
+                    if r.on_hover_text(tx.t("rp.start")).clicked() {
+                        click = Some("play");
+                    }
+                } else if let Some(why) = &start_block {
+                    r.on_hover_text(why);
+                }
+                let r = theme::text_button(ui, icons, Btn::Secondary, Slot::Flow(vec2(bw, 26.0)), Some("pause"), &tx.t("rp.pause"), pause_live);
+                if pause_live && r.on_hover_text(tx.t("m.pauseTip")).clicked() {
+                    click = Some("pause");
+                }
+                let r = theme::text_button(ui, icons, Btn::Danger, Slot::Flow(vec2(bw, 26.0)), Some("stop"), &tx.t("rp.stop"), stop_live);
+                if stop_live && r.on_hover_text(tx.t("rp.stopTip")).clicked() {
+                    click = Some("stop");
+                }
+            });
+            let r = theme::text_button(ui, icons, Btn::Secondary, Slot::Flow(vec2(w, 26.0)), Some("next"), &tx.t("res.simBtn"), resume_live);
+            if resume_live && r.on_hover_text(tx.t("res.simTip")).clicked() {
+                click = Some("next");
+            }
+            ui.label(RichText::new(state).font(theme::mono(9.4)).color(MUTED));
+        });
+        match click {
+            Some("rocket") => self.to_machine(),
+            Some("play") => self.start_click(),
+            Some("pause") => self.machine_pause(),
+            Some("stop") => {
+                // wie die Job-Leiste: erst das Senden an den Plotter, dann die Maschine
+                self.plot_stop();
+                if self.link.connected() {
+                    self.machine_stop();
+                }
+            }
+            Some("next") => self.sim_resume_here(),
+            _ => {}
+        }
+    }
+
+    /// „Ab hier fortsetzen“: Fenster „Job fortsetzen“ an der gewählten Zeile bzw. an der Stelle der Simulation
+    /// (nur wenn die Simulation den geladenen Job zeigt; sonst wie üblich beim Abbruch)
+    fn sim_resume_here(&mut self) {
+        let running = self.link.job.is_some() || self.link.has_job();
+        let is_job = self.sim.data.as_ref().is_some_and(|d| d.source == Source::Job);
+        if running || !is_job {
+            self.log(self.tx.t(if running { "stream.alreadyRunning" } else { "res.needJob" }));
+            return;
+        }
+        self.resume_click();
+        let Some(d) = self.sim.data.as_ref() else { return };
+        let line = self.sim.hi_line.or_else(|| self.sim.cur_line());
+        let (Some(line), Some(dlg), Some(job)) = (line, self.runner.resume.as_mut(), self.runner.job.as_ref()) else { return };
+        // Zeilen des Jobs sind nur die mit Befehl (run::job_lines): Zeile der Simulation → Zeile des Jobs
+        let idx = (0..line as usize).filter(|&i| crate::run::has_command(line_of(&d.text, &d.starts, i).trim())).count();
+        let idx = idx.min(job.lines.len().saturating_sub(1));
+        dlg.line = idx;
+        dlg.buf = (idx + 1).to_string();
+        dlg.preview = None;
     }
 
     fn sim_info_box(&mut self, ui: &mut egui::Ui) {
@@ -1103,6 +1477,8 @@ impl App {
         let hi = s.hi_line.map(|l| l as usize);
         let scroll_to = s.scroll_to.take();
         let mut clicked = None;
+        let mut toggle_break = None;
+        let breaks = s.breaks.clone();
         let mut visible = s.visible;
         let data = s.data.as_ref();
         sim_box(ui, &tx.t("sim.code"), &info, DIM, |ui| {
@@ -1134,7 +1510,12 @@ impl App {
                     if is_hi {
                         p.rect_filled(Rect::from_min_size(rect.min, vec2(3.0, ROW_H)), 0.0, sim3d::HILITE_COLOR);
                     }
-                    p.text(pos2(rect.min.x + 46.0, rect.center().y), Align2::RIGHT_CENTER, (i + 1).to_string(), theme::mono(9.6), DIM);
+                    // Haltepunkt: roter Punkt vor der Nummer (Nummer anklicken schaltet ihn)
+                    let bp = breaks.contains(&(i as f64));
+                    if bp {
+                        p.circle_filled(pos2(rect.min.x + 9.0, rect.center().y), 3.5, Color32::from_rgb(0xff, 0x4d, 0x4d));
+                    }
+                    p.text(pos2(rect.min.x + 46.0, rect.center().y), Align2::RIGHT_CENTER, (i + 1).to_string(), theme::mono(9.6), if bp { Color32::from_rgb(0xff, 0x4d, 0x4d) } else { DIM });
                     let base = if is_cur {
                         Color32::WHITE
                     } else if is_hi {
@@ -1148,12 +1529,25 @@ impl App {
                     let g = p.layout_job(row_job(&text, base, done && !is_cur));
                     p.with_clip_rect(rect.intersect(p.clip_rect())).galley(pos2(rect.min.x + 54.0, rect.center().y - g.size().y / 2.0), g, base);
                     if resp.clicked() {
-                        clicked = Some(i);
+                        if resp.interact_pointer_pos().is_some_and(|q| q.x < rect.min.x + 50.0) {
+                            toggle_break = Some(i as f64);
+                        } else {
+                            clicked = Some(i);
+                        }
                     }
                 }
             });
         });
         self.sim.visible = visible;
+        if let Some(b) = toggle_break {
+            let br = &mut self.sim.breaks;
+            match br.iter().position(|x| *x == b) {
+                Some(k) => {
+                    br.remove(k);
+                }
+                None => br.push(b),
+            }
+        }
         if let Some(i) = clicked {
             self.sim.jump_to_line(i as u32, false);
         }
@@ -1245,8 +1639,14 @@ impl App {
         if let Some(sn) = c.snap() {
             if m.mesh.as_ref().is_none_or(|x| x.version() != sn.version) {
                 let lk = m.setup.as_ref().map(|s| s.look.clone()).unwrap_or_else(|| simmatview::look(None, false));
-                m.mesh = Some(Arc::new(simmatview::Mesh::build(&sn, &lk)));
+                let mesh = simmatview::Mesh::build(&sn, &lk);
+                let b = mesh.bounds();
+                m.mesh = Some(Arc::new(mesh));
                 m.snap = Some(sn);
+                // Rohteil mit einpassen (fit in simView.ts), beim ersten Stand eines Programms
+                if b.iter().all(|v| v.is_finite()) {
+                    self.sim.view.set_stock(Some(b));
+                }
             }
         }
         if c.busy().0 {

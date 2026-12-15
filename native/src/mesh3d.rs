@@ -64,6 +64,16 @@ pub enum Style {
     Look(Look),
     /// Farbe der Ecke × Maserung des Materials, Licht und Glanz wie das Rohteil der Simulation (STOCK_FS)
     Tinted(Look),
+    /// Maschine und Werkzeug (MESH_VS/MESH_FS in simmat.rs): Farbe und Deckkraft (uv.x) je Ecke; Deckkraft über 1 =
+    /// blankes Metall, Farbe über 1 = leuchtet. `at` = Lage, `spin` = Drehung um die eigene Achse (rad), `zmap` = z ↦
+    /// zmap.0 + z·zmap.1 (Strahl auf Länge ziehen), `ghost` = durchscheinend (ohne Tiefe schreiben, nach den festen Teilen)
+    Machine { at: [f32; 3], spin: f32, zmap: [f32; 2], ghost: bool },
+}
+
+impl Style {
+    fn ghost(&self) -> bool {
+        matches!(self, Style::Machine { ghost: true, .. })
+    }
 }
 
 /// Netz für die Grafikkarte: Ecken (je 3 ein Dreieck) und Teile (Anfang, Anzahl Ecken)
@@ -124,13 +134,20 @@ struct PU {
     lk: [f32; 4],
     /// Radius Drehachse
     lk2: [f32; 4],
-    _pad: [[f32; 4]; 11],
+    /// Maschine: Lage, Drehung
+    mv: [f32; 4],
+    /// Maschine: z-Abbildung
+    mz: [f32; 4],
+    _pad: [[f32; 4]; 9],
 }
 
 fn part_u(s: &Style) -> PU {
     let z = [0.0f32; 4];
     let (mode, l) = match s {
-        Style::Plain => return PU { base: z, core: z, layers: z, lk: z, lk2: z, _pad: [z; 11] },
+        Style::Plain => return PU { base: z, core: z, layers: z, lk: z, lk2: z, mv: z, mz: z, _pad: [z; 9] },
+        Style::Machine { at, spin, zmap, .. } => {
+            return PU { base: [0.0, 0.0, 0.0, 3.0], core: z, layers: z, lk: z, lk2: z, mv: [at[0], at[1], at[2], *spin], mz: [zmap[0], zmap[1], 0.0, 0.0], _pad: [z; 9] }
+        }
         Style::Look(l) => (1.0, l),
         Style::Tinted(l) => (2.0, l),
     };
@@ -140,14 +157,16 @@ fn part_u(s: &Style) -> PU {
         layers: [l.layers[0], l.layers[1], l.layers[2], l.darken],
         lk: [l.gloss, l.top, l.deep, l.kind],
         lk2: [l.cyl, 0.0, 0.0, 0.0],
-        _pad: [z; 11],
+        mv: z,
+        mz: z,
+        _pad: [z; 9],
     }
 }
 
 const SHADER: &str = r#"
 struct G { size: vec2<f32>, origin: vec2<f32>, center: vec4<f32>, rot: vec4<f32>, eye: vec4<f32>,
   m0: vec4<f32>, m1: vec4<f32>, m2: vec4<f32> };
-struct P { base: vec4<f32>, core: vec4<f32>, layers: vec4<f32>, lk: vec4<f32>, lk2: vec4<f32> };
+struct P { base: vec4<f32>, core: vec4<f32>, layers: vec4<f32>, lk: vec4<f32>, lk2: vec4<f32>, mv: vec4<f32>, mz: vec4<f32> };
 @group(0) @binding(0) var<uniform> g: G;
 @group(1) @binding(0) var<uniform> pt: P;
 @group(2) @binding(0) var tile: texture_2d<f32>;
@@ -162,7 +181,14 @@ struct VOut {
 @vertex
 fn vs(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) c: vec3<f32>, @location(3) uv: vec2<f32>) -> VOut {
   let pp = vec4<f32>(p, 1.0);
-  let w = vec3<f32>(dot(g.m0, pp), dot(g.m1, pp), dot(g.m2, pp));
+  var w = vec3<f32>(dot(g.m0, pp), dot(g.m1, pp), dot(g.m2, pp));
+  var nn = n;
+  if (pt.base.w > 2.5) {
+    // Maschine: um die eigene Achse drehen, z abbilden, an die Stelle legen (ohne Lage des Teils)
+    let cs = cos(pt.mv.w); let sn = sin(pt.mv.w);
+    w = vec3<f32>(cs * p.x - sn * p.y, sn * p.x + cs * p.y, pt.mz.x + p.z * pt.mz.y) + pt.mv.xyz;
+    nn = vec3<f32>(cs * n.x - sn * n.y, sn * n.x + cs * n.y, n.z);
+  }
   let d = w - g.center.xyz;
   let cy = g.rot.x; let sy = g.rot.y; let cp = g.rot.z; let sp = g.rot.w;
   let x = d.x * cy - d.y * sy;
@@ -173,7 +199,7 @@ fn vs(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) c: vec3
   var o: VOut;
   o.pos = vec4<f32>(sx / g.size.x * 2.0 - 1.0, 1.0 - sv / g.size.y * 2.0, clamp(0.5 - e / (2.0 * g.center.w), 0.0, 1.0), 1.0);
   o.p = p;
-  o.n = n;
+  o.n = nn;
   o.c = c;
   o.uv = uv;
   return o;
@@ -190,6 +216,31 @@ fn look_light(c0: vec3<f32>, n0: vec3<f32>, gloss: f32) -> vec3<f32> {
   let c = c0 * mix(1.0, 0.75 + 0.45 * sky, gloss * 0.6);
   return c * l + spec * mix(vec3<f32>(1.0), c, 0.3);
 }
+fn machine(rgb: vec3<f32>, al: f32, n0: vec3<f32>) -> vec4<f32> {
+  // MESH_FS der App
+  let LIGHT = normalize(vec3<f32>(-0.45, -0.6, 0.75));
+  let KEY = normalize(vec3<f32>(-0.55, -0.75, 0.2));
+  let RIM = normalize(vec3<f32>(0.85, 0.35, 0.1));
+  var n = n0;
+  if (rgb.r > 1.0) { return vec4<f32>((rgb - vec3<f32>(1.0)) * al, al); }
+  if (al > 1.0) {
+    let a = al - 1.0;
+    let v = normalize(g.eye.xyz);
+    if (dot(n, v) < 0.0) { n = -n; }
+    let r = reflect(-v, n);
+    let rh = normalize(vec3<f32>(r.xy, r.z * 0.4));
+    let key = pow(max(dot(rh, KEY), 0.0), 3.0);
+    let rim = pow(max(dot(rh, RIM), 0.0), 14.0);
+    let sky = smoothstep(-0.95, 0.7, r.z);
+    let diff = 0.5 + 0.5 * max(dot(n, LIGHT), 0.0);
+    let fres = pow(1.0 - max(dot(n, v), 0.0), 3.0);
+    let c = rgb * (0.22 + 0.34 * diff + 0.4 * sky + 0.75 * key) + vec3<f32>(pow(key, 3.0) * 0.5 + rim * 0.45 + fres * 0.15);
+    return vec4<f32>(clamp(c * a, vec3<f32>(0.0), vec3<f32>(1.0)), a);
+  }
+  let l = 0.45 + 0.55 * abs(dot(n, LIGHT));
+  let spec = pow(max(dot(reflect(-LIGHT, n), vec3<f32>(0.0, 0.0, 1.0)), 0.0), 18.0) * 0.35;
+  return vec4<f32>(clamp((rgb * l + vec3<f32>(spec)) * al, vec3<f32>(0.0), vec3<f32>(1.0)), al);
+}
 @fragment
 fn fs(i: VOut) -> @location(0) vec4<f32> {
   // Kachel = 200 mm; in 3D feiner (80 mm) und ruhiger, wie die App
@@ -198,6 +249,7 @@ fn fs(i: VOut) -> @location(0) vec4<f32> {
   var n = i.n;
   let ln = length(n);
   if (ln > 1e-8) { n = n / ln; } else { n = vec3<f32>(0.0, 0.0, 1.0); }
+  if (mode > 2.5) { return machine(i.c, i.uv.x, n); }
   if (mode < 0.5) {
     let k = 0.42 + 0.62 * abs(dot(n, normalize(vec3<f32>(-0.35, -0.45, 0.82))));
     return vec4<f32>(clamp(i.c * k, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
@@ -251,8 +303,8 @@ fn fs(i: VOut) -> @location(0) vec4<f32> {
 "#;
 
 struct ViewRes {
-    mesh_key: u64,
-    vbuf: Option<wgpu::Buffer>,
+    /// Ecken je Netz (Schlüssel des Netzes)
+    bufs: HashMap<u64, wgpu::Buffer>,
     gbuf: wgpu::Buffer,
     gbind: wgpu::BindGroup,
     pbuf: wgpu::Buffer,
@@ -268,6 +320,8 @@ struct ViewRes {
 
 struct Gpu {
     mesh_pipe: wgpu::RenderPipeline,
+    /// durchscheinend: vorgemischt überblenden, Tiefe nur prüfen
+    ghost_pipe: wgpu::RenderPipeline,
     blit_pipe: wgpu::RenderPipeline,
     g_bgl: wgpu::BindGroupLayout,
     p_bgl: wgpu::BindGroupLayout,
@@ -328,8 +382,8 @@ fn build(device: &wgpu::Device, target: wgpu::TextureFormat) -> Gpu {
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("mesh3d"), source: wgpu::ShaderSource::Wgsl(SHADER.into()) });
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("mesh3d"), bind_group_layouts: &[Some(&g_bgl), Some(&p_bgl), Some(&t_bgl)], immediate_size: 0 });
     let attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Float32x2];
-    let mesh_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("mesh3d"),
+    let pipe = |ghost: bool| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(if ghost { "mesh3d ghost" } else { "mesh3d" }),
         layout: Some(&layout),
         vertex: wgpu::VertexState {
             module: &shader,
@@ -341,7 +395,7 @@ fn build(device: &wgpu::Device, target: wgpu::TextureFormat) -> Gpu {
         primitive: wgpu::PrimitiveState::default(),
         depth_stencil: Some(wgpu::DepthStencilState {
             format: DEPTH,
-            depth_write_enabled: Some(true),
+            depth_write_enabled: Some(!ghost),
             depth_compare: Some(wgpu::CompareFunction::LessEqual),
             stencil: Default::default(),
             bias: Default::default(),
@@ -351,11 +405,17 @@ fn build(device: &wgpu::Device, target: wgpu::TextureFormat) -> Gpu {
             module: &shader,
             entry_point: Some("fs"),
             compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState { format: COLOR, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+            targets: &[Some(wgpu::ColorTargetState {
+                format: COLOR,
+                blend: ghost.then_some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
         }),
         multiview_mask: None,
         cache: None,
     });
+    let mesh_pipe = pipe(false);
+    let ghost_pipe = pipe(true);
     let blit = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("mesh3d blit"), source: wgpu::ShaderSource::Wgsl(BLIT.into()) });
     let blayout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("mesh3d blit"), bind_group_layouts: &[Some(&b_bgl)], immediate_size: 0 });
     let blit_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -385,7 +445,7 @@ fn build(device: &wgpu::Device, target: wgpu::TextureFormat) -> Gpu {
         ..Default::default()
     });
     let blit_samp = device.create_sampler(&wgpu::SamplerDescriptor { label: Some("mesh3d blit"), ..Default::default() });
-    Gpu { mesh_pipe, blit_pipe, g_bgl, p_bgl, t_bgl, b_bgl, tile_samp, blit_samp, tiles: HashMap::new(), views: HashMap::new() }
+    Gpu { mesh_pipe, ghost_pipe, blit_pipe, g_bgl, p_bgl, t_bgl, b_bgl, tile_samp, blit_samp, tiles: HashMap::new(), views: HashMap::new() }
 }
 
 impl Gpu {
@@ -449,7 +509,7 @@ impl Gpu {
             let pbuf = ubuf(device, "mesh3d parts", PART_STRIDE * pcap as u64);
             let pbind = self.part_bind(device, &pbuf);
             let bbuf = ubuf(device, "mesh3d blit", 16);
-            self.views.insert(id, ViewRes { mesh_key: u64::MAX, vbuf: None, gbuf, gbind, pbuf, pbind, pcap, size: [0, 0], ms: None, depth: None, resolve: None, bbuf, bbind: None });
+            self.views.insert(id, ViewRes { bufs: HashMap::new(), gbuf, gbind, pbuf, pbind, pcap, size: [0, 0], ms: None, depth: None, resolve: None, bbuf, bbind: None });
         }
         self.views.get_mut(&id).unwrap()
     }
@@ -477,7 +537,9 @@ fn target(device: &wgpu::Device, label: &str, size: [u32; 2], format: wgpu::Text
 /// Ein Bild einer Ansicht
 struct Paint {
     view: u64,
-    mesh: Arc<GpuMesh>,
+    meshes: Vec<Arc<GpuMesh>>,
+    /// je Teil (über alle Netze der Reihe nach): durchscheinend?
+    ghosts: Vec<bool>,
     g: GU,
     parts: Vec<PU>,
     /// Kachel je Teil (usize::MAX = keine)
@@ -538,18 +600,20 @@ impl egui_wgpu::CallbackTrait for Paint {
             }));
             v.resolve = Some(rv);
         }
-        if v.mesh_key != self.mesh.key {
-            v.vbuf = (!self.mesh.verts.is_empty()).then(|| {
-                let b = device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("mesh3d verts"),
-                    size: (self.mesh.verts.len() * std::mem::size_of::<Vtx>()) as u64,
-                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
-                queue.write_buffer(&b, 0, bytemuck::cast_slice(&self.mesh.verts));
-                b
+        // Netze hochladen (nur neue); nicht mehr gezeigte freigeben
+        v.bufs.retain(|k, _| self.meshes.iter().any(|m| m.key == *k));
+        for m in &self.meshes {
+            if m.verts.is_empty() || v.bufs.contains_key(&m.key) {
+                continue;
+            }
+            let b = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("mesh3d verts"),
+                size: (m.verts.len() * std::mem::size_of::<Vtx>()) as u64,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
             });
-            v.mesh_key = self.mesh.key;
+            queue.write_buffer(&b, 0, bytemuck::cast_slice(&m.verts));
+            v.bufs.insert(m.key, b);
         }
         queue.write_buffer(&v.gbuf, 0, bytemuck::bytes_of(&self.g));
         // Lage des Bilds auf dem ganzen Bildschirm (−1..1)
@@ -582,18 +646,28 @@ impl egui_wgpu::CallbackTrait for Paint {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            if let Some(vb) = &v.vbuf {
-                pass.set_pipeline(&gpu.mesh_pipe);
-                pass.set_bind_group(0, &v.gbind, &[]);
-                pass.set_vertex_buffer(0, vb.slice(..));
-                for (k, &(start, count)) in self.mesh.parts.iter().enumerate() {
-                    if count == 0 || k >= self.parts.len() {
+            pass.set_bind_group(0, &v.gbind, &[]);
+            // erst die festen Teile, dann die durchscheinenden (in der Reihenfolge der Liste)
+            for ghost in [false, true] {
+                pass.set_pipeline(if ghost { &gpu.ghost_pipe } else { &gpu.mesh_pipe });
+                let mut k = 0usize;
+                for m in &self.meshes {
+                    let Some(vb) = v.bufs.get(&m.key) else {
+                        k += m.parts.len();
                         continue;
+                    };
+                    pass.set_vertex_buffer(0, vb.slice(..));
+                    for &(start, count) in &m.parts {
+                        let kk = k;
+                        k += 1;
+                        if count == 0 || kk >= self.parts.len() || self.ghosts[kk] != ghost {
+                            continue;
+                        }
+                        let Some(tb) = gpu.tiles.get(&self.tiles[kk]).or_else(|| gpu.tiles.get(&usize::MAX)) else { continue };
+                        pass.set_bind_group(1, &v.pbind, &[(kk as u64 * PART_STRIDE) as u32]);
+                        pass.set_bind_group(2, tb, &[]);
+                        pass.draw(start..start + count, 0..1);
                     }
-                    let Some(tb) = gpu.tiles.get(&self.tiles[k]).or_else(|| gpu.tiles.get(&usize::MAX)) else { continue };
-                    pass.set_bind_group(1, &v.pbind, &[(k as u64 * PART_STRIDE) as u32]);
-                    pass.set_bind_group(2, tb, &[]);
-                    pass.draw(start..start + count, 0..1);
                 }
             }
         }
@@ -629,6 +703,11 @@ pub struct Frame<'a> {
 
 /// Netz in die Fläche `r` zeichnen (auf der Grafikkarte). `styles` je Teil des Netzes
 pub fn paint(p: &egui::Painter, r: Rect, view: u64, mesh: &Arc<GpuMesh>, styles: &[Style], f: &Frame) {
+    paint_many(p, r, view, &[(mesh.clone(), styles.to_vec())], f);
+}
+
+/// mehrere Netze in einem Bild (gemeinsamer Tiefenpuffer); je Netz die Aussehen seiner Teile
+pub fn paint_many(p: &egui::Painter, r: Rect, view: u64, items: &[(Arc<GpuMesh>, Vec<Style>)], f: &Frame) {
     let cam = f.cam;
     let size = r.size();
     // Rand nach der Lage des Teils (gedrehte Ecken), damit nichts aus dem Tiefenbereich fällt
@@ -653,15 +732,24 @@ pub fn paint(p: &egui::Painter, r: Rect, view: u64, mesh: &Arc<GpuMesh>, styles:
         eye: [f.eye[0], f.eye[1], f.eye[2], cam.scale],
         m: f.model,
     };
+    // je Teil ein Aussehen (fehlt eins, gilt Plain)
+    let mut styles: Vec<Style> = Vec::new();
+    for (m, st) in items {
+        for k in 0..m.parts.len() {
+            styles.push(st.get(k).copied().unwrap_or(Style::Plain));
+        }
+    }
     let parts: Vec<PU> = styles.iter().map(part_u).collect();
+    let ghosts = styles.iter().map(Style::ghost).collect();
     let tiles = styles
         .iter()
         .map(|s| match s {
-            Style::Plain => usize::MAX,
+            Style::Plain | Style::Machine { .. } => usize::MAX,
             Style::Look(l) | Style::Tinted(l) => l.mat,
         })
         .collect();
-    p.add(egui_wgpu::Callback::new_paint_callback(r, Paint { view, mesh: mesh.clone(), g, parts, tiles, rect: r }));
+    let meshes = items.iter().map(|i| i.0.clone()).collect();
+    p.add(egui_wgpu::Callback::new_paint_callback(r, Paint { view, meshes, ghosts, g, parts, tiles, rect: r }));
 }
 
 #[cfg(test)]
@@ -670,7 +758,7 @@ mod tests {
 
     #[test]
     fn uniforms_fit_the_gpu_layout() {
-        // WGSL: G = 7 × vec4, P = 5 × vec4 (Puffer-Abstand 256)
+        // WGSL: G = 7 × vec4, P = 7 × vec4 (Puffer-Abstand 256)
         assert_eq!(std::mem::size_of::<GU>(), 7 * 16);
         assert_eq!(std::mem::size_of::<PU>() as u64, PART_STRIDE);
         assert_eq!(std::mem::size_of::<Vtx>(), 11 * 4);
@@ -701,5 +789,8 @@ mod tests {
         assert_eq!(pu.lk[3], 2.0);
         assert_eq!(part_u(&Style::Plain).base[3], 0.0);
         assert_eq!(part_u(&Style::Tinted(lk)).base[3], 2.0);
+        let m = part_u(&Style::Machine { at: [1.0, 2.0, 3.0], spin: 0.5, zmap: [0.0, 1.0], ghost: true });
+        assert_eq!((m.base[3], m.mv, m.mz[1]), (3.0, [1.0, 2.0, 3.0, 0.5], 1.0));
+        assert!(Style::Machine { at: [0.0; 3], spin: 0.0, zmap: [0.0, 1.0], ghost: true }.ghost());
     }
 }
