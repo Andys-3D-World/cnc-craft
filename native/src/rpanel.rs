@@ -7,7 +7,7 @@
 //! - Unter-Reiter „Haltestege“: Anzahl/Länge/Höhe, automatisch oder selbst gesetzt, Zwiebelhaut (propin.rs).
 //! Werte an den Formen: dieselben Felder, Grenzen und Ersatzwerte wie die App (Reihenfolge wie dort), jede Änderung ist
 //! genau ein Rückgängig-Schritt. Das Standard-Werkzeug / die Standard-Ebene geht in die Datei des Probestücks (natstore.rs).
-//! Weitere Bearbeitungen und „Werkzeuge zuweisen“: opspanel.rs. Fehlt noch (grau mit Hinweis): Fräs-Profile.
+//! Weitere Bearbeitungen und „Werkzeuge zuweisen“: opspanel.rs. Material/Fräs-Profil anwenden: mprof.rs.
 //! ✎/＋ an den Listen öffnen die Seite „Bibliothek“ (in der App ein eigenes Fenster). Nichts hier geht an die Maschine.
 use crate::edit::Editor;
 use crate::gcode::Job;
@@ -1001,6 +1001,11 @@ impl App {
 
     fn rp_mill_params(&mut self, ui: &mut egui::Ui, p: &mut Panel, has_sel: bool) {
         theme::section(ui, &self.tx.t("rp.millParams"));
+        if has_sel {
+            if let Some(c) = &p.cache {
+                self.mprof_picker(ui, &c.tools, c.tool, &c.settings);
+            }
+        }
         {
             let sel = self.rp_selected();
             let foc = |n: &str| focused(ui, n);

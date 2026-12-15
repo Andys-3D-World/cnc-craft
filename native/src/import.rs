@@ -4,12 +4,15 @@
 //! - Linien zu Konturen verbinden (importjoin.rs, Toleranz 0,01 mm), Außen/Innen nach Verschachtelung (G-Code: „auf der Linie“),
 //!   jedes Teil eine Gruppe (editmath.rs, Teile erkennen), liegt etwas außerhalb des Betts: alles nach X10/Y10
 //! - Bilder liest picture.rs, 3D-Modelle stlwin.rs (auch beim Neu-Einlesen), Platinen pcbwin.rs – der Aufrufer leitet
-//!   sie vorher um; hier kommen sie an, gibt es `nat.notYet`. Schrift (DXF-Texte) fehlt noch: Hinweis `nat.notYet`
+//!   sie vorher um; hier kommen sie an, gibt es `nat.notYet`.
+//! - DXF-Texte (TEXT/MTEXT/ATTRIB, Formatierung entfernt in importdxf.rs) werden wie in der App mit der Schrift Arial in
+//!   Konturen umgewandelt (fontlib.rs/textshape.rs statt Browser-Bild), je Text eine Gruppe „text-…“, Herkunft mit Handle#n
 //! Fremde Dateien: kein unwrap auf Leser-Ergebnissen, Punkte ohne Zahl fallen weg; Dateinamen stehen nur im Feld `source`
 //! und in Meldungen, nie in etwas Ausführbarem.
 use crate::edit::{circle, new_id, polyline};
 use crate::importjoin::{self, ImpPath, Origin};
 use crate::texts::Texts;
+use crate::textshape::{TextParams, Traced};
 use crate::{editmath, importdxf, importpdf, importplt, shapes, svgdoc};
 use serde_json::{json, Value};
 
@@ -34,9 +37,11 @@ pub struct Out {
 
 /// Was ein Leser findet (mm, Y nach oben), noch ohne Formen
 struct Res {
-    paths: Vec<(Vec<[f64; 2]>, bool)>,
-    circles: Vec<[f64; 3]>,
-    texts: usize,
+    /// Linien mit ihrer Herkunft in der Datei (DXF-Handle bzw. SVG-id, Ebene) für „Zeichnung neu einlesen“
+    paths: Vec<(Vec<[f64; 2]>, bool, Origin)>,
+    circles: Vec<([f64; 3], Origin)>,
+    /// Texte (nur DXF): werden mit der Schrift Arial in Konturen umgewandelt
+    texts: Vec<importdxf::Text>,
     warnings: Vec<String>,
     info: String,
 }
@@ -48,7 +53,8 @@ pub fn is_image(name: &str) -> bool {
 
 /// Nachgezeichnete Linien (mm, Y nach oben) wie ein Vektor-Import einfügen: verbinden, Außen/Innen, aufs Bett
 pub fn from_trace(tx: &Texts, paths: Vec<(Vec<[f64; 2]>, bool)>, info: String, name: &str, bed: [f64; 2], seed: &mut u64) -> Out {
-    build(tx, Res { paths, circles: Vec::new(), texts: 0, warnings: Vec::new(), info }, name, true, bed, seed)
+    let paths = paths.into_iter().map(|(p, c)| (p, c, Origin::default())).collect();
+    build(tx, Res { paths, circles: Vec::new(), texts: Vec::new(), warnings: Vec::new(), info }, name, true, bed, seed)
 }
 
 /// Endung klein, ohne Punkt (`name.split(".").pop().toLowerCase()`)
@@ -86,6 +92,15 @@ fn fixed1(x: f64) -> String {
 
 fn to_pts(list: &[importplt::Pt]) -> Vec<[f64; 2]> {
     list.iter().map(|p| [p.x, p.y]).collect()
+}
+
+/// Herkunft aus dem DXF-Leser (Handles, Ebene)
+fn dxf_origin(o: &importdxf::Origin) -> Origin {
+    Origin { keys: o.keys.clone(), layer: o.layer.clone() }
+}
+/// Herkunft aus dem SVG-Leser wie `origin(key, layer)` in svgImport.ts
+fn svg_origin(key: &Option<String>, layer: &Option<String>) -> Origin {
+    Origin { keys: key.clone().map(|k| vec![k]), layer: layer.clone() }
 }
 
 // =====================================================================
@@ -126,9 +141,9 @@ fn read_dxf(tx: &Texts, text: &str) -> Result<Res, String> {
         warnings.push(tx.t("dxf.noUnits"));
     }
     Ok(Res {
-        paths: p.paths.iter().map(|q| (to_pts(&q.pts), q.closed)).collect(),
-        circles: p.circles.iter().map(|c| [c.cx, c.cy, c.r]).collect(),
-        texts: p.texts.len(),
+        paths: p.paths.iter().map(|q| (to_pts(&q.pts), q.closed, dxf_origin(&q.origin))).collect(),
+        circles: p.circles.iter().map(|c| ([c.cx, c.cy, c.r], dxf_origin(&c.origin))).collect(),
+        texts: p.texts,
         warnings,
         info: format!("DXF ({}): {}", unit(p.units), list(&p.counts, true)),
     })
@@ -151,9 +166,9 @@ fn read_svg(tx: &Texts, text: &str) -> Result<Res, String> {
         None => info.push_str(&format!(", {}", tx.t("svg.px"))),
     }
     Ok(Res {
-        paths: d.paths.iter().map(|s| (s.pts.iter().map(|&(x, y)| [x, y]).collect(), s.closed)).collect(),
-        circles: d.circles.iter().map(|c| c.c).collect(),
-        texts: 0,
+        paths: d.paths.iter().map(|s| (s.pts.iter().map(|&(x, y)| [x, y]).collect(), s.closed, svg_origin(&s.key, &s.layer))).collect(),
+        circles: d.circles.iter().map(|c| (c.c, svg_origin(&c.key, &c.layer))).collect(),
+        texts: Vec::new(),
         warnings,
         info,
     })
@@ -181,9 +196,9 @@ fn read_pdf(tx: &Texts, bytes: &[u8]) -> Result<Res, String> {
     }
     Ok(Res {
         info: tx.tv("pdf.info", &[("n", p.paths.len().to_string())]),
-        paths: p.paths.iter().map(|q| (to_pts(&q.pts), q.closed)).collect(),
+        paths: p.paths.iter().map(|q| (to_pts(&q.pts), q.closed, Origin::default())).collect(),
         circles: vec![],
-        texts: 0,
+        texts: Vec::new(),
         warnings,
     })
 }
@@ -200,9 +215,9 @@ fn read_plot(tx: &Texts, text: &str, gcode: bool) -> Res {
         tx.tv("hpgl.info", &[("paths", p.paths.len().to_string()), ("circles", p.circles.len().to_string()), ("n", p.n.to_string())])
     };
     Res {
-        paths: p.paths.iter().map(|q| (to_pts(&q.pts), q.closed)).collect(),
-        circles: p.circles.iter().map(|c| [c.cx, c.cy, c.r]).collect(),
-        texts: 0,
+        paths: p.paths.iter().map(|q| (to_pts(&q.pts), q.closed, Origin::default())).collect(),
+        circles: p.circles.iter().map(|c| ([c.cx, c.cy, c.r], Origin::default())).collect(),
+        texts: Vec::new(),
         warnings,
         info,
     }
@@ -302,12 +317,59 @@ pub(crate) fn assign_parts(list: &mut [Value], seed: &mut u64) -> usize {
 }
 
 fn build(tx: &Texts, res: Res, name: &str, auto_modes: bool, bed: [f64; 2], seed: &mut u64) -> Out {
-    build_in(tx, res, name, auto_modes, bed, seed, None)
+    build_in(tx, res, name, auto_modes, bed, seed, None, &trace_text)
 }
 
-/// re = Some(Name der Formen): neu einlesen (reimpwin.rs) – Formen bleiben, wie die Datei sie hat (kein Verschieben)
+/// Schrift der DXF-Texte (die App nimmt immer Arial, fehlt sie: die Ersatzschrift)
+pub const DXF_FONT: &str = "Arial";
+
+/// Einstellungen für einen DXF-Text, wie `build_shapes` sie an traceText gibt (Höhe ungeprüft wie dort)
+pub fn dxf_text_params(text: &str, height: f64) -> TextParams {
+    TextParams {
+        text: text.to_string(),
+        font: DXF_FONT.into(),
+        height_mm: height,
+        bold: false,
+        italic: false,
+        align: "left".into(),
+        line_spacing: 170.0,
+        letter_spacing: 0.0,
+        width_mm: 0.0,
+    }
+}
+
+/// Text in Konturen (mm, linke untere Ecke 0/0) mit der Schrift wie das Text-Werkzeug (fontlib.rs); None = nicht möglich.
+/// Die App zeichnet den Text im Browser in ein Bild und fährt die Kanten nach – hier kommen die Umrisse direkt aus der
+/// Schrift (textshape.rs), Maße und Lage sind gleich gemeint
+fn trace_text(p: &TextParams) -> Option<Traced> {
+    crate::fontlib::trace(p, true).ok().map(|(t, _)| t)
+}
+
+/// Linie eines umgewandelten Textes (mm, Datei-Lage)
+struct TextPath {
+    idx: usize,
+    keys: Option<Vec<String>>,
+    layer: Option<String>,
+    pts: Vec<[f64; 2]>,
+}
+
+/// Herkunft als Notiz für stampImport: {f, k, l} (fehlende weg wie `undefined`)
+fn origin_meta(run: &str, keys: &Option<Vec<String>>, layer: &Option<String>) -> Value {
+    let mut m = serde_json::Map::new();
+    m.insert("f".into(), run.into());
+    if let Some(k) = keys {
+        m.insert("k".into(), json!(k));
+    }
+    if let Some(l) = layer {
+        m.insert("l".into(), json!(l));
+    }
+    Value::Object(m)
+}
+
+/// re = Some(Name der Formen): neu einlesen (reimpwin.rs) – Formen bleiben, wie die Datei sie hat (kein Verschieben).
+/// trace: Text → Konturen (DXF-Texte), wie traceText der App
 #[allow(clippy::too_many_arguments)]
-fn build_in(tx: &Texts, res: Res, name: &str, auto_modes: bool, bed: [f64; 2], seed: &mut u64, re: Option<&str>) -> Out {
+fn build_in(tx: &Texts, res: Res, name: &str, auto_modes: bool, bed: [f64; 2], seed: &mut u64, re: Option<&str>, trace: &dyn Fn(&TextParams) -> Option<Traced>) -> Out {
     // Herkunfts-Notiz (reimport.rs) nur für Formate, die sich neu einlesen lassen – wie `run` in src-ui/impmgr.rs
     let run = VECTOR.contains(&ext_of(name).as_str()).then(|| new_id(seed));
     let mut lines = Vec::new();
@@ -316,14 +378,34 @@ fn build_in(tx: &Texts, res: Res, name: &str, auto_modes: bool, bed: [f64; 2], s
             lines.push(format!("{} {w}", tx.t("log.note")));
         }
     };
+    // Text in Konturen umwandeln (DXF-Texte). Jeder Text bleibt als Ganzes zusammen; gleiche Texte nur einmal nachzeichnen
+    let mut text_paths: Vec<TextPath> = Vec::new();
+    let mut traced: std::collections::HashMap<String, Option<Traced>> = std::collections::HashMap::new();
+    for (text_idx, t) in res.texts.iter().enumerate() {
+        let key = format!("{DXF_FONT}\u{0}{}\u{0}{}", crate::jsmath::js_num(t.height), t.text);
+        let tr = traced.entry(key).or_insert_with(|| trace(&dxf_text_params(&t.text, t.height)));
+        let Some(tr) = tr else { continue };
+        let rad = t.rotation * std::f64::consts::PI / 180.0;
+        let (c, s) = (crate::jsmath::cos(rad), crate::jsmath::sin(rad));
+        for (k, lp) in tr.loops.iter().enumerate() {
+            text_paths.push(TextPath {
+                idx: text_idx,
+                keys: t.origin.keys.as_ref().map(|ks| ks.iter().map(|x| format!("{x}#{k}")).collect()),
+                layer: t.origin.layer.clone(),
+                pts: lp.iter().map(|q| [t.x + q[0] * c - q[1] * s, t.y + q[0] * s + q[1] * c]).collect(),
+            });
+        }
+    }
     // verbinden (Punkte ohne Zahl fallen dabei weg), Kreise ohne Zahl lassen wir gleich weg
-    let raw: Vec<ImpPath> = res.paths.iter().map(|(pts, closed)| ImpPath { pts: pts.clone(), closed: *closed, origin: Origin::default() }).collect();
+    let raw: Vec<ImpPath> = res.paths.iter().map(|(pts, closed, o)| ImpPath { pts: pts.clone(), closed: *closed, origin: o.clone() }).collect();
     let joined = importjoin::join(&raw, JOIN_TOL);
+    let origins: Vec<Origin> = joined.iter().map(|p| p.origin.clone()).collect();
     let paths: Vec<(Vec<[f64; 2]>, bool)> = joined.into_iter().map(|p| (p.pts, p.closed)).collect();
-    let circles: Vec<[f64; 3]> = res.circles.iter().copied().filter(|c| c.iter().all(|v| v.is_finite()) && c[2] > 0.0).collect();
+    let (circles, circle_from): (Vec<[f64; 3]>, Vec<Origin>) =
+        res.circles.iter().filter(|(c, _)| c.iter().all(|v| v.is_finite()) && c[2] > 0.0).map(|(c, o)| (*c, o.clone())).unzip();
 
     let (mut min_x, mut min_y, mut max_x, mut max_y) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
-    for p in paths.iter().flat_map(|(pts, _)| pts) {
+    for p in paths.iter().flat_map(|(pts, _)| pts).chain(text_paths.iter().flat_map(|t| &t.pts)) {
         min_x = min_x.min(p[0]);
         max_x = max_x.max(p[0]);
         min_y = min_y.min(p[1]);
@@ -352,12 +434,12 @@ fn build_in(tx: &Texts, res: Res, name: &str, auto_modes: bool, bed: [f64; 2], s
         if depth.get(&(circle, idx)).copied().unwrap_or(0.0) % 2.0 == 0.0 { "outside" } else { "inside" }
     };
     let source: String = re.unwrap_or(name).chars().take(120).collect();
+    let px = |pts: &[[f64; 2]]| -> Vec<shapes::Pt> { pts.iter().map(|p| shapes::Pt { x: (p[0] + dx) * MM_TO_PX, y: (p[1] + dy) * MM_TO_PX }).collect() };
     // wo die Form in der Datei liegt (Bett → Datei nur verschoben)
     let to_file: Option<[f64; 6]> = (dx != 0.0 || dy != 0.0).then_some([1.0, 0.0, 0.0, 1.0, -dx * MM_TO_PX, -dy * MM_TO_PX]);
-    let meta = json!({ "f": run.clone().unwrap_or_default() });
-    let stamp = |s: &mut Value| {
-        if run.is_some() {
-            crate::reimport::stamp_import(s, to_file.as_ref(), &meta);
+    let stamp = |s: &mut Value, keys: &Option<Vec<String>>, layer: &Option<String>| {
+        if let Some(r) = &run {
+            crate::reimport::stamp_import(s, to_file.as_ref(), &origin_meta(r, keys, layer));
         }
     };
     let mut made: Vec<Value> = Vec::new();
@@ -365,27 +447,44 @@ fn build_in(tx: &Texts, res: Res, name: &str, auto_modes: bool, bed: [f64; 2], s
         if pts.len() < 2 {
             continue;
         }
-        let px: Vec<shapes::Pt> = pts.iter().map(|p| shapes::Pt { x: (p[0] + dx) * MM_TO_PX, y: (p[1] + dy) * MM_TO_PX }).collect();
         let mode = if *closed { mode_for(false, idx) } else { "on-line" };
-        let mut s = polyline(seed, &px, *closed, mode);
+        let mut s = polyline(seed, &px(pts), *closed, mode);
         s["source"] = source.clone().into();
-        stamp(&mut s);
+        stamp(&mut s, &origins[idx].keys, &origins[idx].layer);
         made.push(s);
     }
     for (idx, c) in circles.iter().enumerate() {
         let mut s = circle(seed, (c[0] + dx) * MM_TO_PX, (c[1] + dy) * MM_TO_PX, c[2] * MM_TO_PX);
         s["millingMode"] = mode_for(true, idx).into();
         s["source"] = source.clone().into();
-        stamp(&mut s);
+        stamp(&mut s, &circle_from[idx].keys, &circle_from[idx].layer);
         made.push(s);
     }
     let parts = assign_parts(&mut made, seed);
+    // Texte: je Text eine Gruppe „text-…“, Konturen „auf der Linie“ (wie das Text-Werkzeug)
+    let mut groups: std::collections::HashMap<usize, String> = std::collections::HashMap::new();
+    for p in &text_paths {
+        let gid = match groups.get(&p.idx) {
+            Some(g) => g.clone(),
+            None => {
+                let g = format!("text-{}", new_id(seed));
+                groups.insert(p.idx, g.clone());
+                g
+            }
+        };
+        let mut s = polyline(seed, &px(&p.pts), true, "on-line");
+        s["groupId"] = gid.into();
+        s["isText"] = true.into();
+        s["source"] = source.clone().into();
+        stamp(&mut s, &p.keys, &p.layer);
+        made.push(s);
+    }
 
     let open = paths.iter().filter(|(_, c)| !*c).count();
     lines.push(format!("[Import] {name}: {}", res.info));
     let mut msg = tx.tv(
         "imp.inserted",
-        &[("parts", parts.to_string()), ("n", made.len().to_string()), ("w", fixed1(max_x - min_x)), ("h", fixed1(max_y - min_y))],
+        &[("parts", (parts + groups.len()).to_string()), ("n", made.len().to_string()), ("w", fixed1(max_x - min_x)), ("h", fixed1(max_y - min_y))],
     );
     if open > 0 {
         msg.push_str(", ");
@@ -396,9 +495,8 @@ fn build_in(tx: &Texts, res: Res, name: &str, auto_modes: bool, bed: [f64; 2], s
         msg.push_str(&tx.t("imp.moved"));
     }
     lines.push(msg);
-    if res.texts > 0 {
-        // Schrift (Texte in DXF) gibt es im Probestück noch nicht
-        lines.push(format!("{} {}", tx.t("log.note"), tx.t("nat.notYet")));
+    if !res.texts.is_empty() {
+        lines.push(tx.tv("imp.texts", &[("n", res.texts.len().to_string())]));
     }
     if max_x - min_x > bed[0] || max_y - min_y > bed[1] {
         lines.push(tx.t("imp.tooLarge"));
@@ -423,13 +521,18 @@ pub fn read_for_reimport(tx: &Texts, source: &str, name: &str, bytes: &[u8], see
         _ => read_plot(tx, &decode_text(bytes), false),
     };
     let warnings = res.warnings.clone();
-    let out = build_in(tx, res, name, true, [f64::INFINITY, f64::INFINITY], seed, Some(source));
+    let out = build_in(tx, res, name, true, [f64::INFINITY, f64::INFINITY], seed, Some(source), &trace_text);
     Ok((out.shapes, warnings))
 }
 
 /// Eine Datei einlesen und als Formen für das Bett (Größe in mm) liefern. Fehler: fertiger Text (ohne Dateinamen).
 /// `.cncc` (Projekt) macht der Aufrufer selbst.
 pub fn import(tx: &Texts, name: &str, bytes: &[u8], bed: [f64; 2], seed: &mut u64) -> Result<Out, String> {
+    import_traced(tx, name, bytes, bed, seed, &trace_text)
+}
+
+/// Wie `import`, Texte über `trace` in Konturen (Tests setzen einen festen Ersatz ein)
+fn import_traced(tx: &Texts, name: &str, bytes: &[u8], bed: [f64; 2], seed: &mut u64, trace: &dyn Fn(&TextParams) -> Option<Traced>) -> Result<Out, String> {
     let ext = ext_of(name);
     let e = ext.as_str();
     let res = if VECTOR.contains(&e) {
@@ -451,7 +554,7 @@ pub fn import(tx: &Texts, name: &str, bytes: &[u8], bed: [f64; 2], seed: &mut u6
         return Err(tx.tv("imp.errType", &[("ext", ext.clone())]));
     };
     // Vektoren: Außen/Innen nach Verschachtelung; G-Code-Bahnen bleiben „auf der Linie“
-    Ok(build(tx, res, name, !GCODE.contains(&e), bed, seed))
+    Ok(build_in(tx, res, name, !GCODE.contains(&e), bed, seed, None, trace))
 }
 
 #[cfg(test)]
@@ -568,6 +671,123 @@ mod tests {
         assert_eq!(import(&tx, "a.stl", b"x", BED, &mut seed).err(), Some(tx.t("nat.notYet")));
         assert_eq!(import(&tx, "a.dwg", b"x", BED, &mut seed).err(), Some(tx.t("imp.errDwg")));
         assert!(import(&tx, "a.xyz", b"x", BED, &mut seed).is_err());
+    }
+
+    /// Ersatz für traceText im Zwilling (wie STUB in dxf-text-fixtures.ts): je Zeile ein Kasten n·0,6·h breit, h hoch,
+    /// Zeilen 1,7·h auseinander, linke untere Ecke 0/0
+    fn stub(p: &TextParams) -> Option<Traced> {
+        let h = p.height_mm;
+        let mut loops: Vec<Vec<[f64; 2]>> = Vec::new();
+        for (i, line) in p.text.replace('\r', "").split('\n').enumerate() {
+            let n = line.chars().count();
+            if n == 0 {
+                continue;
+            }
+            let (w, y0) = (n as f64 * 0.6 * h, -(i as f64) * h * 1.7);
+            let y1 = y0 + h;
+            loops.push(vec![[0.0, y0], [w, y0], [w, y1], [0.0, y1]]);
+        }
+        let min_y = loops.iter().flatten().fold(f64::INFINITY, |m, q| m.min(q[1]));
+        let loops: Vec<Vec<[f64; 2]>> = loops.into_iter().map(|l| l.into_iter().map(|q| [q[0], q[1] - min_y]).collect()).collect();
+        Some(Traced { holes: vec![false; loops.len()], closed: vec![true; loops.len()], loops, width: 0.0, height: 0.0 })
+    }
+
+    /// Zahlen wie nach JSON.parse (ganze Kommazahlen als ganze Zahlen), Kennungen in Reihenfolge nummeriert
+    fn normalized(list: &[Value]) -> Vec<Value> {
+        let mut ids: Vec<String> = vec![];
+        let mut gids: Vec<String> = vec![];
+        list.iter()
+            .map(|s| {
+                let mut s = crate::libdata::js_json(s.clone());
+                let id = s["id"].as_str().unwrap_or("").to_string();
+                ids.push(id);
+                s["id"] = json!(format!("#{}", ids.len()));
+                if let Some(g) = s.get("groupId").and_then(Value::as_str).map(String::from) {
+                    let k = gids.iter().position(|x| *x == g).unwrap_or_else(|| {
+                        gids.push(g.clone());
+                        gids.len() - 1
+                    });
+                    s["groupId"] = json!(format!("g#{}", k + 1));
+                }
+                if s.get("imp").is_some() {
+                    s["imp"]["f"] = json!("RUN");
+                }
+                s
+            })
+            .collect()
+    }
+
+    /// Zwilling: DXF mit TEXT/MTEXT/ATTRIB wie build_shapes/insert_result der App (dxf-text-fixtures.ts), Schrift durch
+    /// denselben festen Ersatz auf beiden Seiten – Lesen, Formatierung, Lage, Drehung, Gruppen, Herkunft und Meldungen exakt
+    #[test]
+    fn dxf_text_like_the_app() {
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/dxf-text-twins.json")).expect("dxf-text-twins.json – node native/tests/dxf-text-fixtures.ts");
+        let cases: Vec<Value> = serde_json::from_str(&text).unwrap();
+        assert!(cases.len() >= 6, "{} cases", cases.len());
+        let mut bad = vec![];
+        let mut texts = 0;
+        for c in &cases {
+            let name = c["name"].as_str().unwrap();
+            let tx = Texts::new(c["lang"].as_str().unwrap());
+            let bed = [c["bed"][0].as_f64().unwrap(), c["bed"][1].as_f64().unwrap()];
+            let mut seed = 99u64;
+            let o = match import_traced(&tx, c["file"].as_str().unwrap(), c["dxf"].as_str().unwrap().as_bytes(), bed, &mut seed, &stub) {
+                Ok(o) => o,
+                Err(e) => {
+                    bad.push(format!("{name}: error {e}"));
+                    continue;
+                }
+            };
+            texts += c["texts"].as_array().map_or(0, Vec::len);
+            let want_log: Vec<String> = c["log"].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect();
+            if o.lines != want_log {
+                bad.push(format!("{name}: messages {:?} / app {want_log:?}", o.lines));
+            }
+            let got = normalized(&o.shapes);
+            let want: Vec<Value> = c["shapes"].as_array().unwrap().iter().map(|s| crate::libdata::js_json(s.clone())).collect();
+            if got != want {
+                let at = got.iter().zip(&want).position(|(a, b)| a != b);
+                bad.push(format!("{name}: {} / {} shapes, first difference {at:?}: native {:?} / app {:?}", got.len(), want.len(), at.map(|i| &got[i]), at.map(|i| &want[i])));
+            }
+        }
+        assert!(texts >= 10, "{texts} texts");
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+
+    /// LOOSE (gemessen, nicht exakt): die echten Umrisse. Die App zeichnet die Schrift im Browser in ein Bild und fährt die
+    /// Kanten nach, das Probestück nimmt die Umrisse aus der Schrift (textshape.rs). Gleich gemeint sind Höhe (Oberkante „H“
+    /// = Texthöhe der DXF), Lage (linke untere Ecke am Einfügepunkt) und Drehung – das wird hier mit der Ersatzschrift geprüft.
+    #[test]
+    fn dxf_text_real_outlines_height_and_turn() {
+        let tx = Texts::new("en");
+        let dxf = "0\nSECTION\n2\nENTITIES\n0\nTEXT\n5\nA1\n8\n0\n10\n20\n20\n30\n40\n10\n1\nHEH\n\
+                   0\nTEXT\n5\nA2\n8\n0\n10\n100\n20\n30\n40\n10\n50\n90\n1\nHEH\n0\nENDSEC\n0\nEOF\n";
+        let font = |p: &TextParams| crate::fontlib::trace(&TextParams { font: crate::textshape::FALLBACK_FONT.into(), ..p.clone() }, true).ok().map(|(t, _)| t);
+        let mut seed = 5;
+        let o = import_traced(&tx, "t.dxf", dxf.as_bytes(), BED, &mut seed, &font).unwrap();
+        let groups: std::collections::BTreeSet<&str> = o.shapes.iter().filter_map(|s| s["groupId"].as_str()).collect();
+        assert_eq!(groups.len(), 2, "{:?}", o.lines);
+        assert!(o.shapes.iter().all(|s| s["isText"] == true && s["millingMode"] == "on-line" && s["closed"] == true));
+        let bx = |k: usize| {
+            let g = o.shapes.iter().filter_map(|s| s["groupId"].as_str()).collect::<std::collections::BTreeSet<_>>().into_iter().nth(k).unwrap().to_string();
+            let mut b = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
+            for s in o.shapes.iter().filter(|s| s["groupId"] == g.as_str()) {
+                for (x, y) in pts(s) {
+                    b = [b[0].min(x / 2.0), b[1].min(y / 2.0), b[2].max(x / 2.0), b[3].max(y / 2.0)];
+                }
+            }
+            b
+        };
+        let (mut flat, mut turned) = (bx(0), bx(1));
+        if flat[0] > turned[0] {
+            std::mem::swap(&mut flat, &mut turned);
+        }
+        // waagrecht: unten links am Einfügepunkt, Höhe der Großbuchstaben = 10 mm (gemessen: < 0,05 mm Abweichung)
+        assert!((flat[0] - 20.0).abs() < 0.05 && (flat[1] - 30.0).abs() < 0.05, "{flat:?}");
+        assert!((flat[3] - flat[1] - 10.0).abs() < 0.05, "{flat:?}");
+        // um 90° gedreht: Breite wird Höhe, die Grundlinie liegt bei x = 100
+        assert!((turned[2] - 100.0).abs() < 0.05 && (turned[2] - turned[0] - 10.0).abs() < 0.05, "{turned:?}");
+        assert!(((turned[3] - turned[1]) - (flat[2] - flat[0])).abs() < 0.05, "{turned:?} {flat:?}");
     }
 
     #[test]
