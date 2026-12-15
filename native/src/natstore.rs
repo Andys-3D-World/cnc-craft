@@ -14,6 +14,13 @@ const FORMAT: &str = "cnc-craft-native-overrides";
 const FILE: &str = "trial-settings.json";
 /// wie settings.rs: größer wird die Datei nie
 const MAX_BYTES: u64 = 32 * 1024 * 1024;
+/// zählt jedes Schreiben (projlib.rs liest die Bibliothek danach neu)
+static REV: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+/// Nummer des letzten Schreibens in diesem Programmlauf
+pub fn rev() -> u64 {
+    REV.load(std::sync::atomic::Ordering::Relaxed)
+}
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Store {
@@ -93,9 +100,10 @@ impl Store {
         }
         let tmp = p.with_extension("json.tmp");
         std::fs::write(&tmp, self.to_text()).map_err(|e| e.to_string())?;
-        let r = std::fs::rename(&tmp, &p).map_err(|e| e.to_string());
+        std::fs::rename(&tmp, &p).map_err(|e| e.to_string())?;
+        REV.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         crate::settings::changed();
-        r
+        Ok(())
     }
 
     #[cfg(test)]

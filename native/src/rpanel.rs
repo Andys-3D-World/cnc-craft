@@ -763,6 +763,14 @@ impl App {
         give(p);
         t
     }
+    /// Laser-Ebenen und die gewählte (für das Rechtsklick-Menü)
+    pub(crate) fn rp_layers(&self) -> (Vec<Value>, Option<usize>) {
+        let mut p = take();
+        self.rp_cache(&mut p);
+        let l = p.cache.as_ref().map(|c| (c.layers.clone(), c.layer)).unwrap_or_default();
+        give(p);
+        l
+    }
     /// Werkzeug einer Form: eigenes, sonst das Standard-Werkzeug (toolForShape)
     pub(crate) fn rp_tool_for(&self, s: &Value, tools: &[Value]) -> Option<usize> {
         let own = s.get("toolId").and_then(Value::as_str).and_then(|id| tools.iter().position(|t| libdata::id_of(t) == id));
@@ -970,13 +978,18 @@ impl App {
             return;
         }
         if let Some(m) = set_mode {
-            let mut log = vec![];
-            let tx = &self.tx;
-            Editor::change(&mut self.ed, &mut self.project, |shapes, sel, seed| log = path_mode(shapes, sel, seed, &m, tx));
-            self.refresh(false);
-            for l in log {
-                self.log(l);
-            }
+            self.rp_set_path_mode(&m);
+        }
+    }
+
+    /// Bahn-Korrektur der Auswahl (Knopf im Feld oder Rechtsklick-Menü)
+    pub(crate) fn rp_set_path_mode(&mut self, m: &str) {
+        let mut log = vec![];
+        let tx = &self.tx;
+        Editor::change(&mut self.ed, &mut self.project, |shapes, sel, seed| log = path_mode(shapes, sel, seed, m, tx));
+        self.refresh(false);
+        for l in log {
+            self.log(l);
         }
     }
 

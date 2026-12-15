@@ -31,6 +31,7 @@ pub mod material_test;
 pub mod orn;
 pub mod presets;
 pub mod name_gen;
+pub mod oldapp;
 pub mod own;
 pub mod puzzle;
 pub mod qr;

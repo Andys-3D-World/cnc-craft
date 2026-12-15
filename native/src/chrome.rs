@@ -89,14 +89,6 @@ fn js_num(v: f64) -> String {
     crate::jsmath::js_num(v)
 }
 
-/// Fenstertitel wie die App (projsafe.rs update_title): „name – CNC Craft x.y.z Beta“, ohne Projekt nur der Grundtitel
-pub fn window_title(base: &str, name: Option<&str>) -> String {
-    match name {
-        Some(n) if !n.is_empty() => format!("{n} – {base}"),
-        _ => base.to_string(),
-    }
-}
-
 /// Grundtitel der App (tauri.conf.json → app.windows[0].title)
 pub fn base_title() -> String {
     let conf: serde_json::Value = serde_json::from_str(include_str!("../../src-tauri/tauri.conf.json")).unwrap_or_default();
@@ -218,8 +210,7 @@ impl App {
 
     /// Fenstertitel nachführen (nur wenn er sich ändert)
     pub(crate) fn chrome_title(&mut self, ctx: &egui::Context) {
-        let name = self.path.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().to_string());
-        let t = window_title(&self.st.base_title, name.as_deref());
+        let t = self.safe_title();
         if t != self.st.title_now {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(t.clone()));
             self.st.title_now = t;
@@ -298,8 +289,9 @@ impl App {
         let mut clear = false;
         egui::Popup::menu(&resp).align(RectAlign::BOTTOM_START).gap(4.0).frame(fly_frame()).show(|ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
-            for (name, icon) in [("importFile", "import"), ("reimport", "reimport"), ("openProject", "open"), ("recentProjects", "recent"), ("saveProject", "save"), ("exportVector", "export")] {
-                if self.fly_item(ui, icon, &format!("tip.cmd.{name}"), ACCENT, self.works(name), 250.0).clicked() {
+            for (name, icon) in [("importFile", "import"), ("reimport", "reimport"), ("openProject", "open"), ("recentProjects", "recent"), ("saveProject", "save"), ("saveProjectAs", "save"), ("exportVector", "export")] {
+                let key = if name == "saveProjectAs" { "nat.saveAs".to_string() } else { format!("tip.cmd.{name}") };
+                if self.fly_item(ui, icon, &key, ACCENT, self.works(name), 250.0).clicked() {
                     self.command(name);
                 }
             }
@@ -746,8 +738,6 @@ mod tests {
 
     #[test]
     fn title_like_the_app() {
-        assert_eq!(window_title("CNC Craft 0.5.2 Beta", Some("a.cncc")), "a.cncc – CNC Craft 0.5.2 Beta");
-        assert_eq!(window_title("CNC Craft 0.5.2 Beta", None), "CNC Craft 0.5.2 Beta");
         assert!(base_title().starts_with("CNC Craft"));
     }
 }

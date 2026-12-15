@@ -8742,6 +8742,7 @@
   "nat.boxes": "{n} formas (imágenes, texto …) solo como marco",
   "nat.opened": "{name} abierto",
   "nat.saved": "{name} guardado",
+  "nat.saveAs": "Guardar proyecto como … (Ctrl+Mayús+S) – nuevo nombre o carpeta",
   "nat.errOpen": "No se puede leer el archivo: {e}",
   "nat.errSave": "Error al guardar: {e}",
   "nat.lang": "Idioma",

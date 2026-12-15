@@ -302,7 +302,7 @@ impl App {
 
     /// Zu einem anderen Bett wechseln (Reiter oder Klick); die Ansicht schiebt grid_frame mit
     pub(crate) fn bed_switch(&mut self, i: usize) {
-        if i == self.project.active || i >= self.project.beds.len() {
+        if i == self.project.active || i >= self.project.beds.len() || self.bed_blocked(i) {
             return;
         }
         let before = self.cur_mode();
@@ -310,6 +310,7 @@ impl App {
         if self.cur_mode() != before {
             self.mode_taken();
         }
+        self.bed_fit_note();
         self.ed.sel.clear();
         self.ed.line.clear();
         self.refresh(false);

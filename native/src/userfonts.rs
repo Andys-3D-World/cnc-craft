@@ -25,7 +25,7 @@ pub fn list() -> Vec<UserFont> {
     s.clone().unwrap_or_default()
 }
 
-fn reload() {
+pub(crate) fn reload() {
     if let Ok(mut s) = state().lock() {
         *s = None;
     }

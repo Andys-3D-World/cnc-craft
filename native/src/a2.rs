@@ -139,11 +139,11 @@ impl App {
 
     /// Tasten des Pakets (nur auf der Entwurfs-Seite): Strg/⌘+K Suche, Strg/⌘+D Duplizieren, Enter Befehlszeile
     pub(crate) fn a2_keys(&mut self, ctx: &egui::Context) {
-        if self.a2.search.open || self.a2.dup.open || self.a2.start.open {
+        if self.a2.search.open || self.a2.dup.open || self.a2.start.open || self.safe_asking() {
             return;
         }
         let typing = ctx.memory(|m| m.focused().is_some());
-        let (k, d) = ctx.input_mut(|i| (i.consume_key(Modifiers::COMMAND, Key::K), !typing && i.consume_key(Modifiers::COMMAND, Key::D)));
+        let (k, d) = ctx.input_mut(|i| (crate::basecmd::take_key(i, Modifiers::COMMAND, Key::K), !typing && crate::basecmd::take_key(i, Modifiers::COMMAND, Key::D)));
         if k {
             self.search_open();
         }
@@ -158,7 +158,8 @@ impl App {
 
     /// Fenster des Pakets, am Ende jedes Bildes
     pub(crate) fn a2_windows(&mut self, ctx: &egui::Context) {
-        if !self.a2.launched {
+        // erst die Frage nach der Wiederherstellung, dann die Startseite
+        if !self.a2.launched && !self.safe_asking() {
             self.a2.launched = true;
             self.start_at_launch();
         }

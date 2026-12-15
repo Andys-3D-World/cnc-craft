@@ -562,32 +562,24 @@ impl App {
     /// Befehl aus einer Leiste oder Liste
     /// Befehl im Probestück schon bedienbar?
     pub(crate) fn works(&self, name: &str) -> bool {
-        WORKING.contains(&name) || self.gens.has(name) || crate::editwin::WORKS.contains(&name) || crate::extras::WORKS.contains(&name) || crate::a9::works(name) || crate::a9b::works(name) || crate::a6b::works(name)
+        WORKING.contains(&name) || crate::basecmd::works(name) || self.gens.has(name) || crate::editwin::WORKS.contains(&name) || crate::extras::WORKS.contains(&name) || crate::a9::works(name) || crate::a9b::works(name) || crate::a6b::works(name)
     }
 
     pub(crate) fn command(&mut self, name: &str) {
         if self.gens.has(name) {
             self.gens_around(true);
         }
-        if self.a2_own(name) || self.gens.open(name) || self.edit_command(name) || self.extras_command(name) || self.a9_command(name) || self.a9b_command(name) || self.a6b_command(name) {
+        if self.base_command(name) || self.a2_own(name) || self.gens.open(name) || self.edit_command(name) || self.extras_command(name) || self.a9_command(name) || self.a9b_command(name) || self.a6b_command(name) {
             return;
         }
         match name {
             "importFile" => self.import_dialog(),
             "openProject" => self.open_dialog(),
-            "saveProject" => self.save_as(),
+            "saveProject" => {
+                self.save_project(false);
+            }
             "exportVector" => self.jw.export = true,
             "gear" => self.gear.open = true,
-            "undo" => {
-                if self.ed.undo(&mut self.project) {
-                    self.refresh(false);
-                }
-            }
-            "redo" => {
-                if self.ed.redo(&mut self.project) {
-                    self.refresh(false);
-                }
-            }
             "copy" => {
                 self.ed.copy(&self.project);
             }
@@ -649,7 +641,11 @@ impl App {
         let mv_t = self.tx.t("bed.move");
         let mv_w = (text_w(ui, &mv_t, theme::mono(9.88)) + 26.0).min(170.0);
         let left_w: f32 = tabs.iter().map(|t| 8.0 + 12.0 + 5.0 + t.2 + 6.0 + t.3 + 6.0 + 6.0).sum::<f32>() + 30.0;
-        let need = 8.0 + left_w + 12.0 + 56.0 + 4.0 + mv_w + 8.0;
+        // „Platte frei machen“ nur mit verbrauchter Fläche, Papierkorb nur bei mehreren Betten
+        let plate_t = self.bed_plate_used().then(|| self.tx.t("bed.plate"));
+        let plate_w = plate_t.as_ref().map_or(0.0, |t| text_w(ui, t, tf.clone()) + 18.0 + 4.0);
+        let del_w = if infos.len() > 1 { 24.0 + 4.0 } else { 0.0 };
+        let need = 8.0 + left_w + 12.0 + plate_w + 56.0 + 4.0 + del_w + mv_w + 8.0;
         let sid = egui::Id::unique("nat-bed-bar-scroll");
         let over = (need - r.width()).max(0.0);
         let mut scroll: f32 = ctx.data(|d| d.get_temp(sid)).unwrap_or(0.0);
@@ -665,6 +661,11 @@ impl App {
             let (text, badge, tw, bw) = tabs[i].clone();
             let w = 8.0 + 12.0 + 5.0 + tw + 6.0 + bw + 6.0;
             let tr = Rect::from_min_size(pos2(x, cy - 10.0), vec2(w, 20.0));
+            if self.bed_renaming(i) {
+                self.bed_rename_field(ui, tr.expand2(vec2(0.0, 1.0)));
+                x += w + 6.0;
+                continue;
+            }
             let resp = ui.allocate_rect(tr.intersect(r), Sense::click());
             let on = i == self.project.active;
             let col = if on || resp.hovered() { TEXT } else { MUTED };
@@ -681,6 +682,9 @@ impl App {
                 p.text(pos2(tr.max.x - 2.0, tr.min.y - 1.0), Align2::RIGHT_TOP, "✓", theme::font(9.0, W::Bold), SUCCESS);
             }
             let tip = if on { self.tx.t("bed.tabTipActive") } else { self.tx.t("bed.tabTip") };
+            if on && resp.double_clicked() {
+                self.bed_rename_start(i);
+            }
             if resp.on_hover_text(tip).clicked() && !on {
                 switch_to = Some(i);
             }
@@ -695,7 +699,7 @@ impl App {
             switch_to = Some(i);
         }
         // rechts: Bett fertig, Auswahl verschieben (bei zu langer Leiste gleich hinter „+“, alles rollt mit)
-        let mv_x = if over > 0.0 { x + 30.0 + 12.0 + 56.0 + 4.0 } else { r.max.x - 8.0 - mv_w };
+        let mv_x = if over > 0.0 { x + 30.0 + 12.0 + plate_w + 56.0 + 4.0 + del_w } else { r.max.x - 8.0 - mv_w };
         let mv = Rect::from_min_size(pos2(mv_x, cy - 11.0), vec2(mv_w, 22.0));
         let has_sel = !self.ed.sel.is_empty();
         let resp = ui.allocate_rect(mv.intersect(r), if has_sel { Sense::click() } else { Sense::hover() });
@@ -722,7 +726,27 @@ impl App {
                 }
             });
         }
-        let done = Rect::from_min_size(pos2(mv.min.x - 4.0 - 56.0, cy - 10.5), vec2(56.0, 21.0));
+        if del_w > 0.0 {
+            let del = Rect::from_min_size(pos2(mv.min.x - del_w, cy - 10.5), vec2(24.0, 21.0));
+            let resp = ui.allocate_rect(del.intersect(r), Sense::click());
+            let col = if resp.hovered() { theme::DANGER } else { MUTED };
+            p.rect_stroke(del, 6, Stroke::new(1.0, if resp.hovered() { theme::DANGER } else { BORDER }), StrokeKind::Inside);
+            self.icons.paint(&ctx, &p, "clear", Rect::from_center_size(del.center(), Vec2::splat(12.0)), col);
+            if resp.on_hover_text(self.tx.t("bed.delTip")).clicked() {
+                self.bed_delete();
+            }
+        }
+        let done = Rect::from_min_size(pos2(mv.min.x - del_w - 4.0 - 56.0, cy - 10.5), vec2(56.0, 21.0));
+        if let Some(t) = plate_t {
+            let pr = Rect::from_min_size(pos2(done.min.x - plate_w, cy - 10.5), vec2(plate_w - 4.0, 21.0));
+            let resp = ui.allocate_rect(pr.intersect(r), Sense::click());
+            let hot = resp.hovered();
+            p.rect_stroke(pr, 6, Stroke::new(1.0, if hot { ACCENT } else { BORDER }), StrokeKind::Inside);
+            p.text(pr.center(), Align2::CENTER_CENTER, t, tf.clone(), if hot { TEXT } else { MUTED });
+            if resp.on_hover_text(self.tx.t("bed.plateTip")).clicked() {
+                self.bed_plate_ask();
+            }
+        }
         let resp = ui.allocate_rect(done.intersect(r), Sense::click());
         let on = infos.get(self.project.active).is_some_and(|b| b.done);
         if on {
@@ -1067,8 +1091,7 @@ impl App {
             self.st.hist_shown = false;
         }
         if let Some(i) = jump {
-            self.ed.jump(&mut self.project, i);
-            self.refresh(false);
+            self.history_to(i);
         }
     }
 
@@ -1361,10 +1384,9 @@ impl App {
 
     fn keys(&mut self, ctx: &egui::Context) {
         // Textfeld hat den Fokus, eine Ausklapp-Liste ist offen (die schließt selbst mit Escape) oder das Text-Fenster
-        if ctx.egui_wants_keyboard_input() || egui::Popup::is_any_open(ctx) || self.text.is_open() || self.dt.typed.is_some() {
+        if ctx.egui_wants_keyboard_input() || egui::Popup::is_any_open(ctx) || self.text.is_open() || self.dt.typed.is_some() || self.safe_asking() {
             return;
         }
-        let cmd = Modifiers::COMMAND;
         let mut todo: Vec<&str> = Vec::new();
         let (copy, cut, paste) = ctx.input(|i| {
             let mut c = (false, false, false);
@@ -1379,27 +1401,8 @@ impl App {
             c
         });
         ctx.input_mut(|i| {
-            if i.consume_key(cmd | Modifiers::SHIFT, Key::Z) || i.consume_key(cmd, Key::Y) {
-                todo.push("redo");
-            }
-            if i.consume_key(cmd, Key::Z) {
-                todo.push("undo");
-            }
-            if i.consume_key(cmd, Key::A) {
-                todo.push("selectAll");
-            }
-            if i.consume_key(cmd, Key::O) {
-                todo.push("openProject");
-            }
-            if i.consume_key(cmd, Key::S) {
-                todo.push("saveProject");
-            }
-            if i.consume_key(cmd, Key::G) {
-                todo.push("group");
-            }
-            if i.consume_key(cmd, Key::U) {
-                todo.push("ungroup");
-            }
+            // Strg/⌘ mit genau den Zusatztasten (basecmd.rs)
+            todo.extend(crate::basecmd::shortcuts(i));
             if i.consume_key(Modifiers::NONE, Key::Delete) || i.consume_key(Modifiers::NONE, Key::Backspace) {
                 todo.push("delete");
             }
@@ -1428,7 +1431,7 @@ impl App {
                 (Key::D, "tool:dim"),
                 (Key::F, "zoomFit"),
             ] {
-                if i.consume_key(Modifiers::NONE, k) {
+                if !i.modifiers.alt && i.consume_key(Modifiers::NONE, k) {
                     todo.push(t);
                 }
             }
@@ -1452,9 +1455,6 @@ impl App {
                 }
             } else if t == "enter" {
                 // Enter beim Linienzeichnen: das macht line_input selbst
-            } else if t == "ortho" {
-                self.dt.opts.ortho = !self.dt.opts.ortho;
-                self.dt_save();
             } else if t == "escape" {
                 if self.dt_escape() {
                 } else if !self.ed.line.is_empty() {

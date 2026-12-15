@@ -8742,6 +8742,7 @@
   "nat.boxes": "{n} Formen (Bilder, Text …) nur als Rahmen",
   "nat.opened": "{name} geöffnet",
   "nat.saved": "{name} gespeichert",
+  "nat.saveAs": "Projekt speichern unter … (Strg+Umschalt+S) – neuer Name oder Ordner",
   "nat.errOpen": "Datei lässt sich nicht lesen: {e}",
   "nat.errSave": "Speichern fehlgeschlagen: {e}",
   "nat.lang": "Sprache",

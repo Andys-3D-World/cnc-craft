@@ -807,22 +807,67 @@ impl Libs {
 
     /// Fehlende Einträge übernehmen (mergeProjectTools / mergeProjectLayers / mergeProjectCuts ohne Formen)
     fn merge(&mut self, k: Kind, incoming: Vec<Value>) -> usize {
+        self.merge_ids(k, incoming).0
+    }
+    /// wie `merge`, dazu die Kennungen, die sich dabei geändert haben (alt, neu) – die Formen werden damit umgehängt
+    fn merge_ids(&mut self, k: Kind, incoming: Vec<Value>) -> (usize, Vec<(String, String)>) {
         let at = arr(layer_cuts(json!({ "op": "same", "kind": k.id(), "own": self.lib(k).items, "inc": incoming })));
-        let mut added = 0;
+        let (mut added, mut moved) = (0, vec![]);
         for (i, e) in incoming.into_iter().enumerate() {
-            let same = at.get(i).and_then(Value::as_i64).filter(|&x| x >= 0).and_then(|x| self.lib(k).items.get(x as usize));
-            if same.is_some() {
-                continue;
-            }
             let old = id_of(&e).to_string();
-            let id = if self.lib(k).get(&old).is_some() { self.new_id(k) } else { old };
-            let mut e = e;
-            e["id"] = json!(id);
-            let e = self.stamp(e);
-            self.lib_mut(k).items.push(e);
-            added += 1;
+            let same = at.get(i).and_then(Value::as_i64).filter(|&x| x >= 0).and_then(|x| self.lib(k).items.get(x as usize)).map(|s| id_of(s).to_string());
+            let id = match same {
+                Some(id) => id,
+                None => {
+                    let id = if self.lib(k).get(&old).is_some() { self.new_id(k) } else { old.clone() };
+                    let mut e = e;
+                    e["id"] = json!(id);
+                    let e = self.stamp(e);
+                    self.lib_mut(k).items.push(e);
+                    added += 1;
+                    id
+                }
+            };
+            if id != old {
+                moved.push((old, id));
+            }
         }
-        added
+        (added, moved)
+    }
+    /// Projekt öffnen: Liste der Datei prüfen und übernehmen. Gibt die Zahl der neuen Einträge und die geänderten Kennungen
+    pub fn merge_project(&mut self, k: Kind, raw: Option<&Value>) -> (usize, Vec<(String, String)>) {
+        match raw {
+            Some(v @ Value::Array(_)) => self.merge_ids(k, Self::sanitize_list(k, v)),
+            _ => (0, vec![]),
+        }
+    }
+    /// Ebenen, die im Projekt geändert oder angelegt wurden (Generatoren, 3D-Modelle), in die Bibliothek: `now` war vorher
+    /// `last` = ganze Bibliothek. Gelöscht wird hier nie etwas: was im Projekt fehlt, bleibt in der Bibliothek
+    pub fn take_layers(&mut self, now: &[Value], last: &[Value]) {
+        let has = |l: &[Value], id: &str| l.iter().any(|x| id_of(x) == id);
+        let mut items = Vec::new();
+        for e in now {
+            items.push(if last.contains(e) { self.laser.get(id_of(e)).cloned().unwrap_or_else(|| e.clone()) } else { self.stamp(e.clone()) });
+        }
+        items.extend(self.laser.items.iter().filter(|x| !has(now, id_of(x))).cloned());
+        self.laser.items = Self::sanitize_list(Kind::Laser, &Value::Array(items));
+    }
+    /// Einträge, die von den Formen benutzt werden (toolsUsedBy / layersUsedBy / cutsUsedBy): eigene Kennung, sonst Standard
+    pub fn used_by(&self, k: Kind, shapes: &[Value]) -> Vec<Value> {
+        let key = match k {
+            Kind::Tools => "toolId",
+            Kind::Laser => "laserLayerId",
+            Kind::Plasma => "plasmaCutId",
+            Kind::Lathe => return vec![],
+        };
+        let l = self.lib(k);
+        let std = l.active_id();
+        let ids: std::collections::HashSet<&str> = shapes
+            .iter()
+            .filter_map(|s| s.get(key).and_then(Value::as_str).and_then(|id| l.get(id)).or_else(|| std.as_deref().and_then(|id| l.get(id))).or_else(|| l.items.first()))
+            .map(id_of)
+            .collect();
+        l.items.iter().filter(|x| ids.contains(id_of(x))).cloned().collect()
     }
 
     /// importLatheLibrary (latheset.rs import)

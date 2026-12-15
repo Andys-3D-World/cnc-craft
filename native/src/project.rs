@@ -66,6 +66,8 @@ impl Project {
         let all = data["shapes"].as_array().cloned().unwrap_or_default();
         let (beds, active, split) = split_beds(&data, all);
         let mut data = data;
+        data.shift_remove(LISTS_TAKEN);
+        data.shift_remove(RECOVERY_PATH);
         // geöffnet wird immer mit Blick auf die Vorderseite (load_beds)
         if let Some(Value::Array(list)) = data.get_mut("beds") {
             for b in list.iter_mut().filter_map(Value::as_object_mut) {
@@ -282,10 +284,15 @@ pub fn ensure_layer_in(list: &mut Vec<Value>, name: &str, data: &Map<String, Val
 }
 
 impl Project {
-
-    /// Text zum Speichern
+    /// Text zum Speichern mit den Feldern, wie sie im Speicher stehen
+    #[cfg(test)]
     pub fn to_text(&self) -> String {
-        let mut d = self.data.clone();
+        self.to_text_with(self.data.clone())
+    }
+
+    /// wie `to_text`, mit anderen Feldern neben den Formen und Betten (projlib.rs)
+    pub fn to_text_with(&self, mut d: Map<String, Value>) -> String {
+        d.shift_remove(LISTS_TAKEN);
         // Zweiseitig: ein Bett, das gerade die Rückseite zeigt, wird wie in der App gespeichert (Rückseite = side "back")
         let all: Vec<Value> = (0..self.beds.len()).flat_map(|i| self.file_order(i)).collect();
         d.insert("shapes".into(), Value::Array(all));
@@ -311,6 +318,32 @@ impl Project {
     /// Linienstücke aller gezeigten Formen; zweiter Wert = Formen ohne Linien (Bilder, Text …), als Rahmen gezeigt
     pub fn segments(&self) -> (Vec<Seg>, usize) {
         to_segments(self.shapes())
+    }
+}
+
+/// Merker (nur im Speicher, nie in der Datei): Werkzeuge, Ebenen und Schnitte der Datei stehen schon in der Bibliothek,
+/// `laserLayers`/`plasmaCuts` sind deren Spiegel (projlib.rs) und werden beim Rechnen nicht noch einmal übernommen
+const LISTS_TAKEN: &str = "__nativeListsTaken";
+/// Pfad des Projekts in der automatischen Sicherung (recoveryPath in src-ui/impmgr.rs) – gehört nicht ins Projekt
+pub const RECOVERY_PATH: &str = "recoveryPath";
+
+impl Project {
+    pub fn lists_taken(&self) -> bool {
+        self.data.get(LISTS_TAKEN) == Some(&Value::Bool(true))
+    }
+    pub fn set_lists_taken(&mut self, on: bool) {
+        if on {
+            self.data.insert(LISTS_TAKEN.into(), true.into());
+        } else {
+            self.data.shift_remove(LISTS_TAKEN);
+        }
+    }
+    /// Liste der Datei (tools, laserLayers, plasmaCuts), die beim Rechnen noch übernommen werden muss
+    pub fn file_list(&self, key: &str) -> Option<&Value> {
+        if self.lists_taken() {
+            return None;
+        }
+        self.data.get(key)
     }
 }
 

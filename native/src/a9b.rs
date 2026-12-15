@@ -49,10 +49,10 @@ impl App {
 
     /// Tasten (Entwurfs-Seite, vor a2_keys, sonst nähme Strg+D das Alt+Strg+D): Alt+Strg/⌘+D = verknüpft duplizieren
     pub(crate) fn a9b_keys(&mut self, ctx: &egui::Context) {
-        if self.a2.search.open || self.a2.dup.open || self.a2.start.open || ctx.memory(|m| m.focused().is_some()) {
+        if self.a2.search.open || self.a2.dup.open || self.a2.start.open || self.safe_asking() || ctx.memory(|m| m.focused().is_some()) {
             return;
         }
-        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::ALT, egui::Key::D)) {
+        if ctx.input_mut(|i| crate::basecmd::take_key(i, egui::Modifiers::COMMAND | egui::Modifiers::ALT, egui::Key::D)) {
             self.a9b_command("duplicateLinked");
         }
     }

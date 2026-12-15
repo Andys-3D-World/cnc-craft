@@ -363,7 +363,7 @@ impl Lib {
         let at = all.len();
         // die gemerkten Kennungen ziehen wie Formen mit um
         all.extend(crate::toolorder::load(p).into_iter().map(|id| json!({ "toolId": id })));
-        self.merge(tool_incoming(p.data.get("tools")), "tools", "t", all, &["toolId", "cutData.toolId"]);
+        self.merge(tool_incoming(p.file_list("tools")), "tools", "t", all, &["toolId", "cutData.toolId"]);
         all.drain(at..)
             .filter_map(|s| match str_of(&s, "toolId") {
                 Some("") | None => Some(Value::Null),
@@ -696,8 +696,8 @@ impl Job<'_> {
         let mut layers = laser_lib(st, self.tx);
         let mut cuts = plasma_lib(st, self.tx);
         let tool_order = tools.merge_project(p, &mut all);
-        layers.merge(layer_incoming(p.data.get("laserLayers"), "laser"), "laser", "L", &mut all, &["laserLayerId"]);
-        cuts.merge(layer_incoming(p.data.get("plasmaCuts"), "plasma"), "plasma", "P", &mut all, &["plasmaCutId"]);
+        layers.merge(layer_incoming(p.file_list("laserLayers"), "laser"), "laser", "L", &mut all, &["laserLayerId"]);
+        cuts.merge(layer_incoming(p.file_list("plasmaCuts"), "plasma"), "plasma", "P", &mut all, &["plasmaCutId"]);
         let start: usize = p.beds[..p.active].iter().map(Vec::len).sum();
         let bed = all[start..start + p.beds[p.active].len()].to_vec();
         let mut laser = json!({ "sMax": 1000, "dynamic": true, "avoidCut": false, "optimizeOrder": true, "shareCuts": false, "cornerPower": false,
@@ -783,8 +783,8 @@ impl Job<'_> {
         let mut layers = laser_lib(st, self.tx);
         let mut cuts = plasma_lib(st, self.tx);
         let tool_order = tools.merge_project(p, &mut all);
-        layers.merge(layer_incoming(p.data.get("laserLayers"), "laser"), "laser", "L", &mut all, &["laserLayerId"]);
-        cuts.merge(layer_incoming(p.data.get("plasmaCuts"), "plasma"), "plasma", "P", &mut all, &["plasmaCutId"]);
+        layers.merge(layer_incoming(p.file_list("laserLayers"), "laser"), "laser", "L", &mut all, &["laserLayerId"]);
+        cuts.merge(layer_incoming(p.file_list("plasmaCuts"), "plasma"), "plasma", "P", &mut all, &["plasmaCutId"]);
         let start: usize = p.beds[..p.active].iter().map(Vec::len).sum();
         let bed_all = &all[start..start + p.beds[p.active].len()];
         let view: Vec<Value> = bed_all.iter().filter(|s| !is_back(s)).cloned().collect();
@@ -1259,7 +1259,7 @@ impl Job<'_> {
     pub fn tools_now(&self) -> Vec<Value> {
         let mut all: Vec<Value> = self.project.beds.iter().flatten().cloned().collect();
         let mut tools = tool_lib(self.settings, self.tx);
-        tools.merge(tool_incoming(self.project.data.get("tools")), "tools", "t", &mut all, &["toolId", "cutData.toolId"]);
+        tools.merge(tool_incoming(self.project.file_list("tools")), "tools", "t", &mut all, &["toolId", "cutData.toolId"]);
         tools.items
     }
 

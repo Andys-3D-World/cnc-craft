@@ -222,6 +222,27 @@ impl Editor {
         self.pos < self.steps.len()
     }
 
+    /// Betten, die der Verlauf auf dem Weg zu diesem Stand zeigt
+    pub fn beds_on_way(&self, to: usize) -> Vec<usize> {
+        let to = to.min(self.steps.len());
+        self.steps[self.pos.min(to)..self.pos.max(to)].iter().map(|s| s.bed).collect()
+    }
+    /// Bett i wurde gelöscht: seine Schritte fallen weg, die Betten dahinter rücken nach vorn
+    pub fn bed_removed(&mut self, i: usize) {
+        let gone = self.steps[..self.pos].iter().filter(|s| s.bed == i).count();
+        self.steps.retain(|s| s.bed != i);
+        self.pos -= gone;
+        let fix = |b: &mut usize| *b -= usize::from(*b > i);
+        for s in &mut self.steps {
+            fix(&mut s.bed);
+            s.others.retain(|o| o.0 != i);
+            s.others.iter_mut().for_each(|o| fix(&mut o.0));
+        }
+        self.sel.clear();
+        self.line.clear();
+        self.moving = None;
+    }
+
     pub fn undo(&mut self, p: &mut Project) -> bool {
         if self.pos == 0 {
             return false;
@@ -892,6 +913,31 @@ mod tests {
         let l = line_shape(&mut seed, &[[0.0, 0.0], [10.0, 0.0]], false).unwrap();
         assert_eq!((l["closed"].as_bool(), l["millingMode"].as_str()), (Some(false), Some("on-line")));
         assert!(line_shape(&mut seed, &[[0.0, 0.0], [10.0, 0.0]], true).is_none());
+    }
+
+    #[test]
+    fn removed_bed_takes_its_steps_along() {
+        let mut p = Project::empty();
+        let mut e = Editor::new(3);
+        let add = |e: &mut Editor, p: &mut Project, bed: usize, x: f64| {
+            p.set_active(bed);
+            let c = circle(&mut e.seed, x, 0.0, 2.0);
+            e.add(p, vec![c]);
+        };
+        p.add_bed();
+        p.add_bed();
+        for (b, x) in [(0, 1.0), (1, 2.0), (2, 3.0), (1, 4.0), (2, 5.0)] {
+            add(&mut e, &mut p, b, x);
+        }
+        e.undo(&mut p);
+        assert_eq!(e.beds_on_way(0), [0, 1, 2, 1]);
+        p.remove_bed(1);
+        e.bed_removed(1);
+        assert_eq!((e.pos, e.steps().len()), (2, 3));
+        assert_eq!(e.steps().iter().map(|s| s.bed).collect::<Vec<_>>(), [0, 1, 1]);
+        assert!(e.redo(&mut p) && p.active == 1 && p.beds[1].len() == 2);
+        e.jump(&mut p, 0);
+        assert_eq!(p.beds.iter().map(Vec::len).collect::<Vec<_>>(), [0, 0]);
     }
 
     #[test]
