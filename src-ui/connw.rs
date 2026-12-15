@@ -21,6 +21,8 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::JsFuture;
 
 const KEY_LAST: &str = "cnc_craft_last_port";
+/// Adresse eines Ruida-Funds in der Suche (ruida::UDP_PORT)
+const RUIDA_PORT: &str = ":50200";
 const KEY_RUIDA_IP: &str = "cnc_craft_ruida_ip";
 const KEY_LAST_RUIDA: &str = "cnc_craft_last_port_ruida";
 const KEY_NET_GRBL: &str = "cnc_craft_net_addr"; // GRBL über Netzwerk: "host:port"
@@ -298,13 +300,13 @@ fn sync_ip_field() {
     }
     let show = net_capable() && gs(&e.ps, "value") == NET;
     display(&e.ip, if show { "" } else { "none" });
-    // Netzwerk-Suche gibt es für GRBL über Netzwerk (Ruida spricht UDP mit eigenem Protokoll).
+    // Netzwerk-Suche: findet GRBL-Boards und Ruida-Steuerungen (netscan.rs).
     // Immer sichtbar, auch wenn ein USB-Port gewählt ist – ein Klick schaltet auf „Netzwerk“ um
     let find_btn = byid("net-find-btn");
     if find_btn.is_truthy() {
-        display(&find_btn, if net_capable() && !hb("isRuidaMachine") { "" } else { "none" });
+        display(&find_btn, if net_capable() { "" } else { "none" });
     }
-    if !(show && !hb("isRuidaMachine")) {
+    if !show {
         hide_find();
     }
     if !hb("isRuidaMachine") && !hb("isK40Machine") {
@@ -326,10 +328,39 @@ fn pick(addr: &str) {
     if !e.ip.is_truthy() {
         return;
     }
-    sv(&e.ip, "value", addr);
-    lset(KEY_NET_GRBL, addr);
+    let ruida_dev = addr.ends_with(RUIDA_PORT);
+    let addr = addr.strip_suffix(RUIDA_PORT).unwrap_or(addr); // Ruida: immer derselbe Port, nur die IP eintragen
     hide_find();
-    log(&tv("net.picked", &[("addr", addr.into())]));
+    lset(if ruida_dev { KEY_RUIDA_IP } else { KEY_NET_GRBL }, addr);
+    if ruida_dev == hb("isRuidaMachine") {
+        sv(&e.ip, "value", addr);
+        log(&tv("net.picked", &[("addr", addr.into())]));
+        return;
+    }
+    // andere Steuerung als die gewählte Maschine: Adresse merken und die Maschine wählen lassen – nie mit dem falschen
+    // Protokoll verbinden und nie von selbst umstellen (Arbeitsraum, Nullpunkt und S-Wert hängen daran)
+    lset(if ruida_dev { KEY_LAST_RUIDA } else { KEY_LAST }, NET);
+    log(&tv(if ruida_dev { "net.isRuida" } else { "net.isGrbl" }, &[("addr", addr.into())]));
+    if let Some(b) = qsa(&get(&win(), "document"), ".mw-open").first() {
+        mcall(b, "click", &[]);
+    }
+}
+/// Ruida am USB-Kabel: nur die Anschlüsse auflisten (FTDI zuerst) – an eine Ruida wird kein „?“ geschickt
+async fn ruida_usb() -> Result<(), JsValue> {
+    if connected() {
+        return Ok(());
+    }
+    scan().await?;
+    let ports = arr(&st(|s| s.ports.clone()));
+    let Some(p) = ports.iter().find(|p| get(p, "chip") == "FTDI").or(ports.first()) else {
+        log(&t("usb.ruidaNone"));
+        return Ok(());
+    };
+    let e = els();
+    sv(&e.ps, "value", get(p, "name"));
+    dispatch(&e.ps, new_event("Event", "change"));
+    log(&tv("usb.ruidaFound", &[("port", get(p, "name"))]));
+    Ok(())
 }
 /// zuletzt gefundene Maschinen (Adresse, Firmware, Name)
 fn known_devices() -> Vec<JsValue> {
@@ -424,7 +455,13 @@ async fn find_devices() {
         let grbl = grbl_of(&devs);
         log(&tv("net.log", &[("n", get(&devs, "length")), ("g", (grbl.len() as f64).into())]));
         // genau eine Maschine gefunden: gleich eintragen (Liste bleibt zum Nachsehen offen)
-        if grbl.len() == 1 && e.ip.is_truthy() {
+        if hb("isRuidaMachine") {
+            let ru: Vec<JsValue> = arr(&devs).into_iter().filter(|d| get(d, "kind") == "ruida").collect();
+            if ru.len() == 1 && e.ip.is_truthy() {
+                sv(&e.ip, "value", get(&ru[0], "ip"));
+                lset(KEY_RUIDA_IP, &gs(&ru[0], "ip"));
+            }
+        } else if grbl.len() == 1 && e.ip.is_truthy() {
             sv(&e.ip, "value", addr_of(&grbl[0]));
             lset(KEY_NET_GRBL, &gs(&e.ip, "value"));
         }
@@ -584,7 +621,8 @@ fn show_info() {
     } else if hb("isK40Machine") {
         sv(&info, "textContent", t("m.k40Hint"));
     } else if hb("isRuidaMachine") {
-        sv(&info, "textContent", t(if gs(&e.ps, "value") == NET { "m.ruidaNetHint" } else { "m.ruidaUsbHint" }));
+        let h = t(if gs(&e.ps, "value") == NET { "m.ruidaNetHint" } else { "m.ruidaUsbHint" });
+        sv(&info, "textContent", format!("{h}\n{}", t("m.ruidaOther")));
     } else if gs(&e.ps, "value") == NET {
         sv(&info, "textContent", t("m.netHint"));
     } else {
@@ -1644,6 +1682,12 @@ pub fn conn_init(host_v: JsValue) {
     listen(&byid("usb-find-btn"), "click", |_| {
         if hb("isMarlinMachine") {
             log(&t("usb.grblOnly"));
+            return;
+        }
+        if hb("isRuidaMachine") {
+            run_now(async {
+                let _ = ruida_usb().await;
+            });
             return;
         }
         if arr(&hc("machineSlots", &[])).iter().any(|s| get(&get(s, "job"), "active").is_truthy()) {

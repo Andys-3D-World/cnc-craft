@@ -304,7 +304,7 @@ const TPL: &str = r#"
                 <option value="" data-i18n="rp.scanPorts">Ports scannen...</option>
               </select>
               <button id="scan-btn" class="btn-secondary btn-icon" {tip:m.scanTip}>🔍</button>
-              <button id="usb-find-btn" class="btn-secondary btn-icon not-ruida not-k40" {tip:usb.findTip}>🧭</button>
+              <button id="usb-find-btn" class="btn-secondary btn-icon not-k40" {tip:usb.findTip}>🧭</button>
             </div>
             <div style="display: flex; gap: 4px;">
               <input type="text" id="ruida-ip" style="flex: 1; min-width: 0; font-size: 0.78rem; padding: 4px; display: none;" placeholder="192.168.1.100" {tip:m.ruidaIpTip}>

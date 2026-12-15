@@ -158,6 +158,7 @@ pub fn net_find(a: &Value) -> Result<Value, String> {
                 tx,
                 match d.kind {
                     "grbl" => "net.grblUnknown",
+                    "ruida" => "net.ruida",
                     "connected" => "net.connectedShort",
                     _ => "net.openPort",
                 },
@@ -190,7 +191,7 @@ pub fn net_find(a: &Value) -> Result<Value, String> {
             <span class="net-find-txt">{txt}<small>{}{}</small></span>
             <span class="net-find-use">{}</span>
           </button>"#,
-            if d.kind == "grbl" { " grbl" } else { "" },
+            if d.kind == "grbl" || d.kind == "ruida" { " grbl" } else { "" },
             if busy { " busy" } else { "" },
             esc_attr(&format!("{}:{port}", d.ip)),
             if busy { " disabled" } else { "" },

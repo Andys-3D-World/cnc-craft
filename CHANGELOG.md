@@ -97,6 +97,7 @@
 - **Cutting plotter: "Send to plotter" has a fixed place** right above Stop, whichever tab is open, with the progress below. It asks before sending as before. While a file is being sent, Stop now also shows at the top of the window in the other sections (Library, Setup).
 
 **Fixed**
+- **Network and USB search for lasers with a Ruida controller.** Both search buttons were hidden as soon as a Ruida machine was selected, leaving only the IP field. The network search now finds Ruida controllers as well as GRBL boards (it only sends a short "are you there?"), the USB button lists the cable ports. If you pick a board that does not match the selected machine, CNC Craft keeps the address and asks you to choose the right machine. Not tried on a real Ruida.
 - **Sheet list label.** The list of saved remnant sheets (Job → Material) was labelled "Phone" since the phone view came in; it says "Saved remnants" again.
 - **Trial app without a web view: the remaining differences to the app, found by comparing every tab side by side.**
   - All beds of a project are shown on the drawing area: click another bed to switch, drop parts onto it to move them. The bed tab row counts parts and scrolls when it is too long.

@@ -35,7 +35,7 @@ const MDNS_NAMES: [&str; 5] = ["fluidnc.local", "grblesp.local", "grblhal.local"
 pub struct Found {
     pub ip: String,
     pub port: u16,
-    /// "grbl" = Antwort sieht nach GRBL aus, "open" = Port offen, Antwort unklar
+    /// "grbl" = Antwort sieht nach GRBL aus, "ruida" = Ruida-Steuerung (UDP), "open" = Port offen, Antwort unklar
     pub kind: String,
     /// erkannte Firmware, z. B. "Grbl 1.1h", "FluidNC v3.9.1", leer wenn unbekannt
     pub firmware: String,
@@ -264,6 +264,47 @@ fn run_round(targets: Vec<SocketAddr>, connect_timeout: Duration, read_time: Dur
     (f, s)
 }
 
+/// Ist das die kurze Antwort (ACK/NAK/ENQ) einer Ruida – mit irgendeinem der bekannten Schlüssel?
+pub fn is_ruida_reply(reply: &[u8]) -> bool {
+    use crate::ruida::{unswizzle_byte, ACK, ENQ, MAGICS, NAK};
+    reply.len() == 1 && MAGICS.iter().any(|&m| [ACK, NAK, ENQ].contains(&unswizzle_byte(reply[0], m)))
+}
+
+/// Suchpaket für Ruida: NUR das Zeichen ENQ („bist du da?“) mit Prüfsumme. Bewusst keine Lese-Abfrage: mit falschem
+/// Schlüssel käme die als anderer Befehl an (z. B. 0xEB), ENQ dagegen mit keinem der Schlüssel als bekannter Befehl.
+pub fn ruida_hello(magic: u8) -> [u8; 3] {
+    let b = crate::ruida::swizzle_byte(crate::ruida::ENQ, magic);
+    [0, b, b]
+}
+
+/// Ruida-Steuerungen suchen (UDP, eigenes Protokoll). `listen` = Port, an den sie antworten (40200); ist er belegt
+/// (gerade eine Ruida verbunden), wird nicht gesucht.
+fn ruida_round(targets: &[SocketAddr], listen: u16, pass: Duration) -> Vec<Found> {
+    let Ok(sock) = UdpSocket::bind(("0.0.0.0", listen)) else { return Vec::new() };
+    let _ = sock.set_read_timeout(Some(Duration::from_millis(40)));
+    let mut out: Vec<Found> = Vec::new();
+    let mut buf = [0u8; 256];
+    // ein Schlüssel je Durchgang; der erste noch einmal, weil das erste Paket oft nur die Adresse auflöst (ARP)
+    let m = crate::ruida::MAGICS;
+    for magic in m.into_iter().chain([m[0]]) {
+        let hello = ruida_hello(magic);
+        for a in targets {
+            if !out.iter().any(|f| f.ip == a.ip().to_string()) {
+                let _ = sock.send_to(&hello, a);
+            }
+        }
+        let end = Instant::now() + pass;
+        while Instant::now() < end {
+            let Ok((n, from)) = sock.recv_from(&mut buf) else { continue };
+            let ip = from.ip().to_string();
+            if targets.contains(&from) && is_ruida_reply(&buf[..n]) && !out.iter().any(|f| f.ip == ip) {
+                out.push(Found { ip, port: from.port(), kind: "ruida".into(), firmware: String::new(), name: String::new(), host: String::new() });
+            }
+        }
+    }
+    out
+}
+
 /// Titel der Weboberfläche (Port 80) – z. B. "FluidNC", "MKS DLC32", "ESP3D"
 pub fn web_title(ip: Ipv4Addr, timeout: Duration) -> String {
     let addr = SocketAddr::new(IpAddr::V4(ip), 80);
@@ -336,6 +377,9 @@ fn merge(mut v: Vec<Found>) -> Vec<Found> {
 fn add_titles(v: &mut [Found]) {
     let mut cache: Vec<(String, String, String)> = Vec::new();
     for f in v.iter_mut() {
+        if f.kind == "ruida" {
+            continue; // hat keine Weboberfläche
+        }
         if let Some((_, n, h)) = cache.iter().find(|(ip, _, _)| ip == &f.ip) {
             f.name = n.clone();
             f.host = h.clone();
@@ -383,6 +427,17 @@ pub fn scan_network(hints: &[String], busy: &[SocketAddr]) -> (Option<Ipv4Addr>,
     for a in busy { done.insert(*a); }
     let slow = Duration::from_millis(1800);
 
+    // ---- nebenher: Ruida-Steuerungen (UDP) im eigenen Netz und unter den zuletzt benutzten Adressen ----
+    let mut ru: Vec<SocketAddr> = subnet(own).into_iter().map(|ip| SocketAddr::new(IpAddr::V4(ip), crate::ruida::UDP_PORT)).collect();
+    for a in hints.iter().flat_map(|h| parse_hint(h)) {
+        let a = SocketAddr::new(a.ip(), crate::ruida::UDP_PORT);
+        if !ru.contains(&a) && matches!(a.ip(), IpAddr::V4(v) if v.is_private()) {
+            ru.push(a);
+        }
+    }
+    ru.retain(|a| !busy_ips.contains(&a.ip()));
+    let ruida = thread::spawn(move || ruida_round(&ru, crate::ruida::UDP_LISTEN, Duration::from_millis(450)));
+
     // ---- Runde 1: bekannte Adressen gründlich ----
     let mut first: Vec<SocketAddr> = Vec::new();
     let push = |a: SocketAddr, list: &mut Vec<SocketAddr>| { if !list.contains(&a) { list.push(a); } };
@@ -427,6 +482,8 @@ pub fn scan_network(hints: &[String], busy: &[SocketAddr]) -> (Option<Ipv4Addr>,
         let (f3, _) = run_round(again, slow, Duration::from_millis(900), 48);
         all.extend(f3);
     }
+
+    all.extend(ruida.join().unwrap_or_default());
 
     // schon verbundene Maschinen: nicht angeklopft, aber in der Liste (Titel der Weboberfläche stört nicht)
     for a in busy {
@@ -542,6 +599,43 @@ mod tests {
         assert_eq!(f[0].kind, "grbl");
         assert_eq!(f[0].firmware, "Grbl 1.1f");
         assert!(silent.is_empty(), "geschlossener Port zählt als 'abgelehnt', nicht als 'still'");
+    }
+
+    /// Schein-Ruida mit jedem der drei Schlüssel wird gefunden; fremde Geräte auf dem Port nicht; gesendet wird nur ENQ
+    #[test]
+    fn finds_ruida_with_enq_only() {
+        use crate::ruida::{swizzle_byte, unswizzle_byte, ACK, ENQ, MAGICS, NAK};
+        let seen: Arc<Mutex<Vec<Vec<u8>>>> = Arc::new(Mutex::new(Vec::new()));
+        // in der Reihenfolge der Schlüssel; None = irgendein anderes Gerät
+        for magic in MAGICS.into_iter().map(Some).chain([None]) {
+            let s = UdpSocket::bind("127.0.0.1:0").unwrap();
+            let addr = s.local_addr().unwrap();
+            let log = Arc::clone(&seen);
+            thread::spawn(move || {
+                let mut b = [0u8; 64];
+                while let Ok((n, from)) = s.recv_from(&mut b) {
+                    log.lock().unwrap().push(b[..n].to_vec());
+                    let ans = match magic {
+                        Some(m) => vec![swizzle_byte(if unswizzle_byte(b[2], m) == ENQ { ACK } else { NAK }, m)],
+                        None => b"hello".to_vec(),
+                    };
+                    let _ = s.send_to(&ans, from);
+                }
+            });
+            let f = ruida_round(&[addr], 0, Duration::from_millis(120));
+            assert_eq!(f.len(), usize::from(magic.is_some()), "{magic:?}");
+            if let Some(x) = f.first() {
+                assert_eq!((x.kind.as_str(), x.port), ("ruida", addr.port()));
+            }
+        }
+        for p in seen.lock().unwrap().iter() {
+            assert!(MAGICS.iter().any(|&m| p[..] == ruida_hello(m)), "{p:?}");
+            // Prüfsumme wie Session::packet; mit keinem Schlüssel ein bekannter Befehl
+            assert_eq!((p[0], p[1]), (0, p[2]));
+            for m in MAGICS {
+                assert!([0xCE, 0x57, 0x66, 0xFF].contains(&unswizzle_byte(p[2], m)));
+            }
+        }
     }
 
     #[test]

@@ -44,7 +44,7 @@ export interface NetDev { ip: string; port: number; kind: string; host?: string;
 /** own: eigene Adresse ("" = unbekannt); slots: Maschinen-Plätze (wer ist schon verbunden, an welchem Port) */
 export interface NetFindIn { own: string; devs: NetDev[]; slots: { connected: boolean; port: string }[] }
 const NET_KEYS = ["net.foundIn", "net.found", "upd.close", "net.none", "net.dupHint", "net.grblUnknown", "net.connectedShort", "net.openPort",
-  "net.connectedAs", "net.use"];
+  "net.connectedAs", "net.use", "net.ruida"];
 
 export function netFindHtml(t: Tr, d: NetFindIn): string {
   const x: NetFindIn = {
