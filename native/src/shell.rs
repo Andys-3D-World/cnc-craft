@@ -747,8 +747,17 @@ impl App {
         self.view.images = self.imgs.frame(ui.ctx(), self.project.shapes());
         // Kamerabild unter der Zeichnung (camunder.rs)
         self.view.camera = self.cam_under(ui.ctx());
+        // Entwurf in 3D (design3d.rs): Szene auf Stand bringen; danach Leiste/Tiefen-Griff, und solange gedreht,
+        // verschoben oder die Tiefe gezogen wird, bekommt der Editor die Maus nicht (rechts drücken = drehen, nicht abbrechen)
+        self.d3_frame();
         let resp = ui.scope_builder(UiBuilder::new().max_rect(r), |ui| self.view.ui(ui, pan)).inner;
         let vr = self.view.rect;
+        let d3_busy = self.d3_overlay(ui, vr) || (self.d3_on() && ui.input(|i| i.pointer.secondary_down() || i.pointer.middle_down()));
+        let pan = pan || d3_busy;
+        if self.d3_on() && resp.secondary_clicked() && self.ed.tool.draws() {
+            // Rechtsklick ohne Ziehen: Zeichnen abbrechen wie in 2D (dort beim Drücken)
+            self.dt_cancel();
+        }
         let mods = ui.input(|i| i.modifiers);
         let middle = ui.input(|i| i.pointer.middle_down());
         let origin = ui.input(|i| i.pointer.press_origin());
@@ -933,7 +942,11 @@ impl App {
                     draw_segs(&segs, Color32::from_rgb(0xff, 0xff, 0xff), 1.6);
                 }
             }
-            if let Some(b) = self.ed.bounds(&self.project) {
+            if let (Some(b), true) = (self.ed.bounds(&self.project), self.d3_on()) {
+                // schräg (3D): Rahmen als Viereck auf der Oberseite
+                let q = [scr([b.min_x as f32, b.min_y as f32]), scr([b.max_x as f32, b.min_y as f32]), scr([b.max_x as f32, b.max_y as f32]), scr([b.min_x as f32, b.max_y as f32]), scr([b.min_x as f32, b.min_y as f32])];
+                p.extend(egui::Shape::dashed_line(&q, Stroke::new(1.0, ACCENT_GLOW.lerp_to_gamma(ACCENT, 0.8)), 5.0, 4.0));
+            } else if let Some(b) = self.ed.bounds(&self.project) {
                 let a = scr([b.min_x as f32, b.max_y as f32]);
                 let c = scr([b.max_x as f32, b.min_y as f32]);
                 let rr = Rect::from_two_pos(a, c).expand(4.0);
@@ -955,6 +968,13 @@ impl App {
         self.cv_overlay(&p, vr);
         self.dt_overlay(&p, vr, ui.input(|i| i.pointer.hover_pos()));
         match self.st.drag {
+            Drag::Band(a, b) if self.d3_on() => {
+                // schräg (3D): Auswahl-Rahmen als Viereck auf der Oberseite (Auswahl wie in 2D: Welt-Rechteck a–b)
+                let q = [scr([a[0] as f32, a[1] as f32]), scr([b[0] as f32, a[1] as f32]), scr([b[0] as f32, b[1] as f32]), scr([a[0] as f32, b[1] as f32])];
+                let col = if b[0] >= a[0] { ACCENT } else { SUCCESS };
+                p.add(egui::Shape::convex_polygon(q.to_vec(), col.gamma_multiply(0.10), Stroke::NONE));
+                p.add(egui::Shape::closed_line(q.to_vec(), Stroke::new(1.0, col)));
+            }
             Drag::Band(a, b) => {
                 let rr = Rect::from_two_pos(scr([a[0] as f32, a[1] as f32]), scr([b[0] as f32, b[1] as f32]));
                 if b[0] >= a[0] {

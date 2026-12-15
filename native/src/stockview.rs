@@ -70,20 +70,28 @@ impl App {
             let Some(pl) = &sh.plate else { return };
             let k = crate::project::MM_TO_PX as f32;
             let scr = |x: f64, y: f64| self.view.to_screen(vr, x as f32 * k, y as f32 * k);
+            // vier Ecken über to_screen: im Entwurf in 3D (design3d.rs) liegt die Platte schräg
+            let quad = |x0: f64, y0: f64, x1: f64, y1: f64| [scr(x0, y0), scr(x1, y0), scr(x1, y1), scr(x0, y1)];
             if let Some(t) = &sh.tex {
-                let r = Rect::from_two_pos(scr(pl.x, pl.y), scr(pl.x + pl.cols as f64 * pl.cell, pl.y + pl.rows as f64 * pl.cell));
+                let q = quad(pl.x, pl.y, pl.x + pl.cols as f64 * pl.cell, pl.y + pl.rows as f64 * pl.cell);
                 // Zeile 0 des Bilds = unten
-                p.image(t.id(), r, Rect::from_min_max(pos2(0.0, 1.0), pos2(1.0, 0.0)), Color32::WHITE);
+                let uv = [pos2(0.0, 1.0), pos2(1.0, 1.0), pos2(1.0, 0.0), pos2(0.0, 0.0)];
+                let mut m = egui::Mesh::with_texture(t.id());
+                for (c, u) in q.iter().zip(uv) {
+                    m.vertices.push(egui::epaint::Vertex { pos: *c, uv: u, color: Color32::WHITE });
+                }
+                m.indices.extend([0, 1, 2, 0, 2, 3]);
+                p.add(egui::Shape::mesh(m));
             }
             let outline = pl.x != 0.0 || pl.y != 0.0 || (pl.w - bed_mm[0]).abs() > 0.01 || (pl.h - bed_mm[1]).abs() > 0.01;
             if outline {
-                let r = Rect::from_two_pos(scr(pl.x, pl.y), scr(pl.x + pl.w, pl.y + pl.h));
+                let q = quad(pl.x, pl.y, pl.x + pl.w, pl.y + pl.h);
                 if pl.own {
-                    p.rect_filled(r, 0.0, Color32::from_rgba_unmultiplied(255, 176, 32, 18));
+                    p.add(egui::Shape::convex_polygon(q.to_vec(), Color32::from_rgba_unmultiplied(255, 176, 32, 18), Stroke::NONE));
                 }
                 let st = Stroke::new(1.2, OUTLINE);
-                for (a, b) in [(r.left_top(), r.right_top()), (r.right_top(), r.right_bottom()), (r.right_bottom(), r.left_bottom()), (r.left_bottom(), r.left_top())] {
-                    p.extend(egui::Shape::dashed_line(&[a, b], st, 6.0, 4.0));
+                for i in 0..4 {
+                    p.extend(egui::Shape::dashed_line(&[q[i], q[(i + 1) % 4]], st, 6.0, 4.0));
                 }
             }
         });

@@ -395,10 +395,21 @@ impl App {
         if btn(self, ui, &mut x, y, "zoomFit", "tip.cmd.zoomFit", true, false).clicked() {
             self.command("zoomFit");
         }
+        // „3D“: Entwurf in 3D (design3d.rs) – Knopf wie die Nachbarn, an = hervorgehoben (.active)
         let r3 = Rect::from_min_size(pos2(x, y), vec2(28.0, 30.0));
         x += 30.0;
-        ui.allocate_rect(r3, Sense::hover()).on_hover_text(self.not_yet("d3.tip"));
-        p.text(r3.center(), Align2::CENTER_CENTER, "3D", theme::font(10.4, W::Bold), TEXT.gamma_multiply(0.35));
+        let on3 = self.d3_on();
+        let resp = ui.allocate_rect(r3, Sense::click());
+        let fill = if on3 { theme::ACCENT_GLOW } else if resp.hovered() { theme::BG_PANEL2 } else { Color32::TRANSPARENT };
+        let rr = if resp.is_pointer_button_down_on() { r3.shrink(r3.width() * 0.025) } else { r3 };
+        p.rect_filled(rr, 5, fill);
+        if on3 || resp.hovered() {
+            p.rect_stroke(rr, 5, Stroke::new(1.0, if on3 { ACCENT } else { BORDER }), StrokeKind::Inside);
+        }
+        p.text(rr.center(), Align2::CENTER_CENTER, "3D", theme::font(10.4, W::Bold), TEXT);
+        if resp.on_hover_text(self.tx.t("d3.tip")).clicked() {
+            self.d3_toggle();
+        }
         if btn(self, ui, &mut x, y, "extrude3d", "tip.cmd.extrude", has_sel, false).clicked() {
             self.command("extrude");
         }
