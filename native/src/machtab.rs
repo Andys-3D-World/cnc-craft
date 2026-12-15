@@ -459,7 +459,7 @@ impl App {
             // Hinweis wie show_info der App
             info = match proto {
                 "k40" => Some(self.tx.t("m.k40Hint")),
-                "ruida" => Some(self.tx.t(if self.mui.port == NET { "m.ruidaNetHint" } else { "m.ruidaUsbHint" })),
+                "ruida" => Some(format!("{}\n{}", self.tx.t(if self.mui.port == NET { "m.ruidaNetHint" } else { "m.ruidaUsbHint" }), self.tx.t("m.ruidaOther"))),
                 _ if self.mui.port == NET => Some(self.tx.t("m.netHint")),
                 _ => None,
             };
@@ -491,7 +491,7 @@ impl App {
             self.mui.ports.iter().find(|p| p.name == self.mui.port).map(port_label).unwrap_or_else(|| self.mui.port.clone())
         };
         let (mut rescan, mut find, mut usb, mut connect) = (false, false, false, false);
-        let usb_btn = proto != "ruida" && proto != "k40";
+        let usb_btn = proto != "k40";
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             let cw = ui.available_width() - (SQ + 4.0) * if usb_btn { 2.0 } else { 1.0 };
@@ -521,8 +521,8 @@ impl App {
         });
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
-            // 📡 bei GRBL immer, auch wenn ein USB-Port gewählt ist: ein Klick schaltet auf Netzwerk um (net_find)
-            let ant = proto == "grbl";
+            // 📡 bei GRBL und Ruida immer, auch wenn ein USB-Port gewählt ist: ein Klick schaltet auf Netzwerk um (net_find)
+            let ant = net_ok;
             let field = net || !matches!(proto, "ruida" | "k40");
             let full = ui.available_width() - if ant { SQ + 4.0 } else { 0.0 };
             let half = if field { (full - 4.0) / 2.0 } else { full };
@@ -690,7 +690,11 @@ impl App {
             None => {
                 self.log(self.tx.tv("net.log", &[("n", devs.len().to_string()), ("g", grbl.len().to_string())]));
                 // genau eine Maschine gefunden: gleich eintragen (Liste bleibt zum Nachsehen offen)
-                if grbl.len() == 1 {
+                if self.saved_proto() == "ruida" {
+                    if let [d] = connfind::ruida_of(&devs)[..] {
+                        self.mui.ruida_ip = d.ip.clone();
+                    }
+                } else if grbl.len() == 1 {
                     self.mui.ip = grbl[0].addr();
                 }
                 self.mui.net_list = Some((own, devs));
@@ -711,7 +715,7 @@ impl App {
         let n = devs.len().to_string();
         let head = if own.is_empty() { self.tx.tv("net.found", &[("n", n)]) } else { self.tx.tv("net.foundIn", &[("net", connfind::own_net(&own)), ("n", n)]) };
         let mut close = false;
-        let mut pick: Option<String> = None;
+        let mut pick: Option<connfind::NetDev> = None;
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new(head).font(theme::font(9.8, W::Semi)).color(TEXT));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -735,20 +739,29 @@ impl App {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 ui.vertical(|ui| {
                     ui.set_width(w - 90.0);
-                    ui.label(egui::RichText::new(addr).font(theme::font(9.8, W::Bold)).color(if d.kind == "grbl" { SUCCESS } else { TEXT }));
+                    ui.label(egui::RichText::new(addr).font(theme::font(9.8, W::Bold)).color(if d.kind == "grbl" || d.kind == "ruida" { SUCCESS } else { TEXT }));
                     ui.label(egui::RichText::new(sub).font(theme::font(8.8, W::Regular)).color(MUTED));
                 });
                 let t = self.tx.t(if busy { "net.connectedShort" } else { "net.use" });
                 if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(80.0, 22.0)), None, &t, !busy).clicked() {
-                    pick = Some(d.addr());
+                    pick = Some(d.clone());
                 }
             });
         }
-        if let Some(a) = pick {
+        if let Some(d) = pick {
             self.mui.port = NET.to_string();
-            self.mui.ip = a.clone();
             self.mui.net_list = None;
-            self.log(self.tx.tv("net.picked", &[("addr", a)]));
+            let ruida = d.kind == "ruida";
+            let addr = if ruida { d.ip.clone() } else { d.addr() };
+            *(if ruida { &mut self.mui.ruida_ip } else { &mut self.mui.ip }) = addr.clone();
+            if connfind::fits(&d, self.saved_proto()) {
+                self.log(self.tx.tv("net.picked", &[("addr", addr)]));
+            } else {
+                // andere Steuerung als die gewählte Maschine: nie mit dem falschen Protokoll verbinden und nie von
+                // selbst umstellen (Arbeitsraum, Nullpunkt, S-Wert) – Maschine wählen lassen
+                self.log(self.tx.tv(if ruida { "net.isRuida" } else { "net.isGrbl" }, &[("addr", addr)]));
+                self.mw_open(false);
+            }
         }
         if close {
             self.mui.net_list = None;
@@ -764,6 +777,18 @@ impl App {
         }
         if self.link.has_job() || self.link.job.is_some() {
             self.log(self.tx.t("usb.jobRunning"));
+            return;
+        }
+        if self.saved_proto() == "ruida" {
+            // Ruida am USB-Kabel: nur Anschlüsse auflisten (FTDI zuerst) – an eine Ruida wird kein „?“ geschickt
+            self.scan_ports();
+            match self.mui.ports.iter().find(|p| p.chip == "FTDI").or(self.mui.ports.first()).map(|p| p.name.clone()) {
+                Some(p) => {
+                    self.mui.port = p.clone();
+                    self.log(self.tx.tv("usb.ruidaFound", &[("port", p)]));
+                }
+                None => self.log(self.tx.t("usb.ruidaNone")),
+            }
             return;
         }
         self.mui.usb_open = true;

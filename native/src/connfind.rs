@@ -83,6 +83,16 @@ pub fn grbl_of(devs: &[NetDev]) -> Vec<NetDev> {
     devs.iter().filter(|d| d.kind == "grbl").cloned().collect()
 }
 
+/// Ruida-Steuerungen unter den Funden
+pub fn ruida_of(devs: &[NetDev]) -> Vec<&NetDev> {
+    devs.iter().filter(|d| d.kind == "ruida").collect()
+}
+
+/// Spricht der Fund das Protokoll der gewählten Maschine?
+pub fn fits(d: &NetDev, proto: &str) -> bool {
+    (d.kind == "ruida") == (proto == "ruida")
+}
+
 /// Neue GRBL-Funde vorne, alte (diesmal nicht da) dahinter, höchstens 8 (remember_found in connw.rs). None = nichts
 /// Neues (die Liste bleibt, wie sie ist)
 pub fn remember_found(devs: &[NetDev], known: &[NetDev]) -> Option<Vec<NetDev>> {
@@ -140,6 +150,7 @@ pub fn dev_label(d: &NetDev) -> Result<String, &'static str> {
     if parts.is_empty() {
         Err(match d.kind.as_str() {
             "grbl" => "net.grblUnknown",
+            "ruida" => "net.ruida",
             "connected" => "net.connectedShort",
             _ => "net.openPort",
         })
@@ -283,6 +294,25 @@ mod tests {
         assert_eq!(dev_label(&dev("1.2.3.4", 23, "grbl", "", "", "")), Err("net.grblUnknown"));
         assert_eq!(dev_label(&dev("1.2.3.4", 23, "grbl", "Grbl 1.1h", "MKS DLC32", "mks_grbl")).unwrap(), "Grbl 1.1h · MKS DLC32 · mks_grbl");
         assert_eq!(dev_label(&dev("1.2.3.4", 23, "grbl", "FluidNC", "", "garage")).unwrap(), "FluidNC");
+    }
+
+    #[test]
+    fn ruida_finds_are_kept_apart_from_grbl() {
+        let devs = vec![dev("192.168.1.5", 23, "grbl", "", "", ""), dev("192.168.1.100", 50200, "ruida", "", "", "")];
+        assert_eq!(ruida_of(&devs).iter().map(|d| d.ip.as_str()).collect::<Vec<_>>(), ["192.168.1.100"]);
+        assert_eq!(grbl_of(&devs).len(), 1);
+        // eine Ruida wird nie als GRBL-Adresse gemerkt oder von der Neu-Suche genommen
+        assert_eq!(remember_found(&devs[1..], &[]), None);
+        assert_eq!(auto_pick(&devs[1..], "192.168.1.9:23", &[]), Err("net.autoNone"));
+        assert!(fits(&devs[0], "grbl") && fits(&devs[1], "ruida"));
+        assert!(!fits(&devs[0], "ruida") && !fits(&devs[1], "grbl"));
+        assert_eq!(dev_label(&devs[1]), Err("net.ruida"));
+        for (l, _) in crate::texts::LANGS {
+            let tx = crate::texts::Texts::new(l);
+            for k in ["net.ruida", "net.isGrbl", "net.isRuida", "usb.ruidaFound", "usb.ruidaNone", "m.ruidaOther"] {
+                assert!(tx.has(k), "{l}: {k}");
+            }
+        }
     }
 
     /// Schein-Ports: was wo antwortet und was gefragt wurde
