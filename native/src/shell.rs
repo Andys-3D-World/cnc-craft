@@ -1222,9 +1222,10 @@ impl App {
         // Unter-Reiter
         let subs: [&[&str]; 3] = [&["rp.sub.edit", "rp.sub.tabs"], &["rp.sub.output", "rp.sub.material", "rp.sub.settings"], &["rp.sub.connect", "rp.sub.move", "rp.sub.tool", "rp.sub.extra"]];
         let tab = self.st.rp_tab;
-        // wie rpsub.rs: ein Unter-Reiter ohne Inhalt wird versteckt, bleibt nur einer, fehlt die Leiste („solo“) –
-        // „Stege & mehr“ hat erst mit einer Auswahl etwas
-        let solo = tab == 0 && self.ed.sel.is_empty();
+        // wie rpsub.rs: ein Unter-Reiter ohne Inhalt wird versteckt, bleibt nur einer, fehlt die Leiste („solo“).
+        // „Stege & mehr“ gibt es bei Drehbank und Plotter nicht; ohne Auswahl bleibt er sichtbar (zeigt dann den Hinweis)
+        let mode = self.project.bed_mode(self.project.active);
+        let solo = tab == 0 && (mode == "lathe" || mode == "plotter");
         if solo {
             self.st.rp_sub[0] = 0;
         }
