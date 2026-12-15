@@ -623,17 +623,40 @@ impl App {
         let counts = self.bed_parts(&ctx);
         let tf = theme::font(10.14, W::Regular);
         let bf = theme::font(9.1, W::Semi);
-        let mut x = r.min.x + 8.0;
         let cy = r.center().y;
         let mut switch_to = None;
+        // Reiter vorher ausmessen: passt die Leiste nicht, rollt sie wie in der App (.bed-tabs overflow-x: auto) seitwärts
+        let tabs: Vec<(String, String, f32, f32)> = infos
+            .iter()
+            .enumerate()
+            .map(|(i, b)| {
+                let name = if b.name.is_empty() { self.tx.tv("bed.name", &[("n", (i + 1).to_string())]) } else { b.name.clone() };
+                let text = format!("{name} · {}", self.tx.t(&format!("mode.{}", b.mode)));
+                let badge = counts.get(i).copied().unwrap_or(b.n).to_string();
+                let (tw, bw) = (text_w(ui, &text, tf.clone()), text_w(ui, &badge, bf.clone()) + 10.0);
+                (text, badge, tw, bw)
+            })
+            .collect();
+        let mv_t = self.tx.t("bed.move");
+        let mv_w = (text_w(ui, &mv_t, theme::mono(9.88)) + 26.0).min(170.0);
+        let left_w: f32 = tabs.iter().map(|t| 8.0 + 12.0 + 5.0 + t.2 + 6.0 + t.3 + 6.0 + 6.0).sum::<f32>() + 30.0;
+        let need = 8.0 + left_w + 12.0 + 56.0 + 4.0 + mv_w + 8.0;
+        let sid = egui::Id::unique("nat-bed-bar-scroll");
+        let over = (need - r.width()).max(0.0);
+        let mut scroll: f32 = ctx.data(|d| d.get_temp(sid)).unwrap_or(0.0);
+        if over > 0.0 && ui.rect_contains_pointer(r) {
+            let d = ctx.input(|i| i.smooth_scroll_delta);
+            scroll -= if d.x != 0.0 { d.x } else { d.y };
+        }
+        scroll = scroll.clamp(0.0, over);
+        ctx.data_mut(|d| d.insert_temp(sid, scroll));
+        let p = p.with_clip_rect(r);
+        let mut x = r.min.x + 8.0 - scroll;
         for (i, b) in infos.iter().enumerate() {
-            let name = if b.name.is_empty() { self.tx.tv("bed.name", &[("n", (i + 1).to_string())]) } else { b.name.clone() };
-            let text = format!("{name} · {}", self.tx.t(&format!("mode.{}", b.mode)));
-            let badge = counts.get(i).copied().unwrap_or(b.n).to_string();
-            let (tw, bw) = (text_w(ui, &text, tf.clone()), text_w(ui, &badge, bf.clone()) + 10.0);
+            let (text, badge, tw, bw) = tabs[i].clone();
             let w = 8.0 + 12.0 + 5.0 + tw + 6.0 + bw + 6.0;
             let tr = Rect::from_min_size(pos2(x, cy - 10.0), vec2(w, 20.0));
-            let resp = ui.allocate_rect(tr, Sense::click());
+            let resp = ui.allocate_rect(tr.intersect(r), Sense::click());
             let on = i == self.project.active;
             let col = if on || resp.hovered() { TEXT } else { MUTED };
             if on {
@@ -655,19 +678,18 @@ impl App {
             x += w + 6.0;
         }
         let plus = Rect::from_min_size(pos2(x, cy - 11.0), vec2(30.0, 22.0));
-        let resp = ui.allocate_rect(plus, Sense::click());
+        let resp = ui.allocate_rect(plus.intersect(r), Sense::click());
         p.rect_stroke(plus, 6, Stroke::new(1.0, if resp.hovered() { ACCENT } else { BORDER }), StrokeKind::Inside);
         p.text(plus.center(), Align2::CENTER_CENTER, "+", theme::font(13.0, W::Regular), if resp.hovered() { TEXT } else { MUTED });
         if resp.on_hover_text(self.tx.t("bed.addTip")).clicked() {
             let i = self.project.add_bed();
             switch_to = Some(i);
         }
-        // rechts: Bett fertig, Auswahl verschieben
-        let mv_t = self.tx.t("bed.move");
-        let mv_w = (text_w(ui, &mv_t, theme::mono(9.88)) + 26.0).min(170.0);
-        let mv = Rect::from_min_size(pos2(r.max.x - 8.0 - mv_w, cy - 11.0), vec2(mv_w, 22.0));
+        // rechts: Bett fertig, Auswahl verschieben (bei zu langer Leiste gleich hinter „+“, alles rollt mit)
+        let mv_x = if over > 0.0 { x + 30.0 + 12.0 + 56.0 + 4.0 } else { r.max.x - 8.0 - mv_w };
+        let mv = Rect::from_min_size(pos2(mv_x, cy - 11.0), vec2(mv_w, 22.0));
         let has_sel = !self.ed.sel.is_empty();
-        let resp = ui.allocate_rect(mv, if has_sel { Sense::click() } else { Sense::hover() });
+        let resp = ui.allocate_rect(mv.intersect(r), if has_sel { Sense::click() } else { Sense::hover() });
         crate::chrome::select_box(ui, mv, &mv_t, 9.88, resp.hovered(), has_sel);
         let resp = resp.on_hover_text(self.tx.t("bed.moveTip"));
         let mut move_to = None;
@@ -692,7 +714,7 @@ impl App {
             });
         }
         let done = Rect::from_min_size(pos2(mv.min.x - 4.0 - 56.0, cy - 10.5), vec2(56.0, 21.0));
-        let resp = ui.allocate_rect(done, Sense::click());
+        let resp = ui.allocate_rect(done.intersect(r), Sense::click());
         let on = infos.get(self.project.active).is_some_and(|b| b.done);
         if on {
             p.rect_filled(done, 6, SUCCESS.gamma_multiply(0.15));
