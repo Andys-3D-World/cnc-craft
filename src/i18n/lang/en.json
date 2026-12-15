@@ -5049,6 +5049,7 @@
   "gcw.vNeedsVbit": "Shape {n}: V-carve/inlay needs a V-bit with an angle – choose one in the tool picker (skipped).",
   "gcw.vEmpty": "Shape {n}: no V-carve paths – are the contours closed?",
   "gcw.vFlat": "Shape {n}: V-carve reaches the depth limit ({d} mm) – the wide parts get a flat bottom carved with the V-bit (slow; for large areas clear with an end mill first).",
+  "gcw.vNested": "Shape {n}: lies inside another V-carve shape, but is deeper or has a different tool – it is carved on its own and does not stay as an island. For an island: same tool and same depth, or depth 0.",
   "inlay.selectFirst": "Inlay: select closed shapes first (e.g. text or a heart).",
   "inlay.title": "V-carve inlay",
   "inlay.desc": "The selection becomes the pocket. A mirrored copy is placed next to it as the plug – mill it from a second wood with the same V-bit.",

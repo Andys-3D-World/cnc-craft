@@ -5049,6 +5049,7 @@
   "gcw.vNeedsVbit": "Form {n}: V-Carve/Inlay braucht einen V-Stichel mit Winkel – im Werkzeug-Feld auswählen (übersprungen).",
   "gcw.vEmpty": "Form {n}: keine V-Carve-Bahnen – sind die Konturen geschlossen?",
   "gcw.vFlat": "Form {n}: V-Carve erreicht die Tiefengrenze ({d} mm) – breite Stellen bekommen einen flachen Boden, mit dem V-Stichel gefräst (dauert; große Flächen vorher mit Schaftfräser ausräumen).",
+  "gcw.vNested": "Form {n}: liegt in einer anderen V-Carve-Form, ist aber tiefer oder hat ein anderes Werkzeug – sie wird für sich gefräst und bleibt nicht als Insel stehen. Für eine Insel: gleiches Werkzeug und gleiche Tiefe, oder Tiefe 0.",
   "inlay.selectFirst": "Inlay: zuerst geschlossene Formen auswählen (z. B. Text oder ein Herz).",
   "inlay.title": "V-Carve-Inlay",
   "inlay.desc": "Die Auswahl wird zur Tasche. Eine gespiegelte Kopie kommt als Stecker daneben – aus einem zweiten Holz mit demselben V-Stichel fräsen.",

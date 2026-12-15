@@ -4873,6 +4873,7 @@
   "gcw.vNeedsVbit": "Forma {n}: V-Carve/incrustación necesita una broca en V con ángulo – elígela en la herramienta (omitida).",
   "gcw.vEmpty": "Forma {n}: sin trayectorias V-Carve – ¿están cerrados los contornos?",
   "gcw.vFlat": "Forma {n}: el V-Carve llega al límite de profundidad ({d} mm) – las zonas anchas tienen fondo plano hecho con la broca en V (lento; vacía áreas grandes antes con fresa plana).",
+  "gcw.vNested": "Forma {n}: está dentro de otra forma V-Carve, pero es más profunda o tiene otra herramienta – se talla por separado y no queda como isla. Para una isla: misma herramienta y misma profundidad, o profundidad 0.",
   "inlay.selectFirst": "Incrustación: selecciona primero formas cerradas (p. ej. texto o un corazón).",
   "inlay.title": "Incrustación V-Carve",
   "inlay.desc": "La selección se convierte en la cajera. Una copia reflejada se coloca al lado como tapón: fresarla en otra madera con la misma broca en V.",

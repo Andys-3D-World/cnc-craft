@@ -4873,6 +4873,7 @@
   "gcw.vNeedsVbit": "Kształt {n}: V-Carve/intarsja wymaga frezu V z kątem – wybierz go w narzędziu (pominięto).",
   "gcw.vEmpty": "Kształt {n}: brak ścieżek V-Carve – czy kontury są zamknięte?",
   "gcw.vFlat": "Kształt {n}: V-Carve osiąga limit głębokości ({d} mm) – szerokie miejsca mają płaskie dno frezowane frezem V (wolno; duże obszary najpierw wybierz frezem walcowym).",
+  "gcw.vNested": "Kształt {n}: leży wewnątrz innego kształtu V-Carve, ale jest głębszy lub ma inne narzędzie – jest frezowany osobno i nie zostaje jako wyspa. Dla wyspy: to samo narzędzie i ta sama głębokość albo głębokość 0.",
   "inlay.selectFirst": "Intarsja: najpierw zaznacz zamknięte kształty (np. tekst lub serce).",
   "inlay.title": "Intarsja V-Carve",
   "inlay.desc": "Zaznaczenie staje się kieszenią. Odbita kopia trafia obok jako czop – frezuj ją z drugiego drewna tym samym frezem V.",
