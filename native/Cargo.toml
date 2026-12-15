@@ -46,6 +46,10 @@ gilrs = "0.11"
 getrandom = "0.3"
 # Frequenzumrichter per Modbus (modbus.rs, vfd.rs der App): dieselben tokio-Teile wie src-tauri
 tokio = { version = "1", features = ["net", "time", "io-util", "rt", "sync"] }
+# STEP-Dateien: führt public/occt/occt-import-js.wasm (OpenCascade) aus (stepocct.rs, wasmeh.rs); nur das Nötigste.
+# „gc“ gehört zu den Ausnahmen (exnref). sha2: Prüfsumme des gemerkten Codes
+wasmtime = { version = "51", default-features = false, features = ["std", "runtime", "cranelift", "gc", "gc-copying", "parallel-compilation", "reexport-wasmparser"] }
+sha2 = "0.11"
 
 # USB-Kameras (Webcam, usbcam.rs). Mac: AVFoundation direkt über objc2 (gleiche Familie wie winit; nokhwa zieht am Mac das
 # alte Paket `block` mit einer künftig verbotenen Stelle). Windows/Linux: nokhwa ohne „decoding“ (mozjpeg, C) –

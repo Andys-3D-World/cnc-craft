@@ -159,6 +159,11 @@ pub fn settle(old: &[T], new: Vec<T>, with_msg: bool) -> Option<Vec<T>> {
 /// zweites Modell aus einer Datei: Dreiecke, repariert wenn nötig, Mitte unten auf 0/0/0 (pick in mesheditw.rs)
 pub fn load_second(tx: &Texts, name: &str, bytes: &[u8]) -> Result<Vec<T>, String> {
     let (m, _) = crate::modelcore::read(tx, name, bytes)?;
+    second_of(tx, &m)
+}
+
+/// dasselbe mit einem schon gelesenen Modell (STEP kommt aus dem Hintergrund, stepjob.rs)
+pub fn second_of(tx: &Texts, m: &crate::modelcore::Model) -> Result<Vec<T>, String> {
     let mut t = mf::tris_of(&m.positions);
     if t.is_empty() {
         return Err(tx.t("stl.errNoTriangles"));
@@ -220,6 +225,18 @@ pub struct MeshEd {
 }
 
 impl MeshEd {
+    /// zweites Modell übernehmen, sonst den Grund zeigen
+    pub fn take_second(&mut self, name: String, t: Result<Vec<T>, String>) {
+        match t {
+            Ok(t) => {
+                self.file2 = Some(t);
+                self.f.name2 = name;
+                self.f.ghost = true;
+            }
+            Err(e) => self.note = e,
+        }
+    }
+
     pub fn new(tx: &Texts, name: &str, pos: &[f32]) -> Self {
         let cur = mf::tris_of(pos);
         let f = Form::new(&cur);
@@ -380,13 +397,9 @@ impl App {
             Act::Pick => {
                 if let Some(p) = crate::filedlg::FileDialog::new().set_title(self.tx.t("stl.dlgTitle")).add_filter(self.tx.t("stl.dlgFilter"), &crate::modelcore::EXTS).pick_file() {
                     let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-                    match std::fs::read(&p).map_err(|e| e.to_string()).and_then(|b| load_second(&self.tx, &name, &b)) {
-                        Ok(t) => {
-                            w.file2 = Some(t);
-                            w.f.name2 = name;
-                            w.f.ghost = true;
-                        }
-                        Err(e) => w.note = e,
+                    match std::fs::read(&p) {
+                        Ok(b) if crate::stepjob::is_step(&name) => self.step_open(name, b, crate::stepjob::Goal::Second),
+                        b => w.take_second(name.clone(), b.map_err(|e| e.to_string()).and_then(|b| load_second(&self.tx, &name, &b))),
                     }
                 }
                 self.st.models.mesh = Some(w);

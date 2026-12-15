@@ -222,8 +222,8 @@ impl App {
     /// 3D-Modell (Datei schon gelesen): einlesen und das Fenster öffnen; Fehler in die Konsole
     pub(crate) fn import_model(&mut self, name: String, bytes: Vec<u8>) {
         self.log(self.tx.tv("stl.reading", &[("name", name.clone())]));
-        if crate::import::ext_of(&name) == "step" || crate::import::ext_of(&name) == "stp" {
-            self.log(self.tx.t("m3d.stepWait"));
+        if crate::stepjob::is_step(&name) {
+            return self.step_open(name, bytes, crate::stepjob::Goal::Import);
         }
         match mc::read(&self.tx, &name, &bytes) {
             Ok((m, lines)) => {
@@ -238,6 +238,7 @@ impl App {
 
     /// Fenster rund um 3D-Modelle
     pub(crate) fn model_windows(&mut self, ctx: &egui::Context) {
+        self.step_frame(ctx);
         self.stl_window(ctx);
         self.model_more_windows(ctx);
     }
@@ -447,6 +448,8 @@ impl App {
 /// Zustand aller 3D-Modell-Fenster (eine Zeile in shell::UiState)
 #[derive(Default)]
 pub struct ModelWins {
+    /// STEP-Dateien, die gerade im Hintergrund gerechnet werden
+    pub step: crate::stepjob::Steps,
     pub stl: Option<StlWin>,
     pub cam: Option<crate::modelwin::ModelCamWin>,
     pub stlx: Option<crate::stlexport::StlWin>,

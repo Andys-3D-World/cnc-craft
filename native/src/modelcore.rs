@@ -2,8 +2,7 @@
 //! Schritt wie in der App (src-ui/stlins.rs + src-ui/stlw.rs):
 //! - Lesen: STL (stlslice.rs), 3MF und OBJ (meshimport.rs) – unverändert aus der App; Fehler als übersetzter Text wie
 //!   parseStl (stlLoader.ts) und meshErrorText (meshRust.ts)
-//! - STEP: die App rechnet STEP mit OpenCascade als WebAssembly in einem Web-Worker (public/occt, C++) – das gibt es ohne
-//!   Web-Ansicht nicht; das Probestück sagt das (`nat.m3d.noStep`) statt still nichts zu tun
+//! - STEP: OpenCascade als WebAssembly wie in der App (public/occt, stepocct.rs), gerechnet im Hintergrund (stepjob.rs)
 //! - Ansicht, Schnitthöhe, „Automatisch“ (größter Umriss), „Automatisch zerlegen“ (Taschen mit Tiefe) und das Einfügen:
 //!   Teil 10 mm vom Nullpunkt, Maßstab, Löcher an/aus, jedes Teil eine Gruppe, dieselben Meldungen
 //! Herkunfts-Stempel für „Zeichnung neu einlesen“ wie die App (`imp` mit Schnitt-Einstellungen `m`, reimport.rs);
@@ -15,6 +14,7 @@ use crate::stlslice::{self, Slab, Slice, View, Welded};
 use crate::texts::Texts;
 use serde_json::Value;
 use std::collections::HashMap;
+use std::sync::{atomic::AtomicBool, Arc};
 
 /// Welt-Pixel je Millimeter (MM_TO_PIXEL)
 const MM: f64 = 2.0;
@@ -82,10 +82,19 @@ fn mesh_error(tx: &Texts, kind: &str, e: &str) -> String {
 /// Datei lesen und zusammenfügen. Ok: Modell und die Meldungen danach (Einheit bei OBJ, Größe). Err: fertiger Text
 /// für `stl.loadError`. Die Zeile „Lese …“ schreibt der Aufrufer vorher.
 pub fn read(tx: &Texts, name: &str, bytes: &[u8]) -> Result<(Model, Vec<String>), String> {
+    read_step(tx, name, bytes, &Default::default())
+}
+
+/// wie `read`, eine STEP-Datei kann dabei abgebrochen werden (dauert lange: nur im Hintergrund rufen)
+pub fn read_step(tx: &Texts, name: &str, bytes: &[u8], cancel: &Arc<AtomicBool>) -> Result<(Model, Vec<String>), String> {
     let e = ext(name);
     let mut lines = Vec::new();
     let (positions, min, max, fmt) = match e.as_str() {
-        "step" | "stp" => return Err(tx.t("nat.m3d.noStep")),
+        "step" | "stp" => {
+            let s = crate::stepocct::read(bytes.to_vec(), cancel).map_err(|f| crate::stepjob::fail_text(tx, &f))?;
+            let m = crate::meshimport::summary(&s.positions);
+            (s.positions, m.min, m.max, "STEP".into())
+        }
         "3mf" | "obj" => {
             let p = if e == "3mf" { crate::meshimport::parse_3mf(bytes) } else { crate::meshimport::parse_obj(bytes) };
             let p = p.map_err(|er| mesh_error(tx, &e, &er))?;
@@ -467,7 +476,7 @@ pub(crate) mod tests {
     fn errors_are_texts() {
         let tx = Texts::new("en");
         assert_eq!(read(&tx, "a.stl", b"x").err(), Some(tx.t("stl.errSmall")));
-        assert_eq!(read(&tx, "a.step", b"x").err(), Some(tx.t("nat.m3d.noStep")));
+        assert_eq!(read(&tx, "a.step", b"x").err(), Some(tx.t("m3d.errStep")));
         assert_eq!(mesh_error(&tx, "obj", "badIndex line 3"), tx.tv("m3d.errObj.badIndex", &[("line", "3".into()), ("n", "5,000,000".into())]));
         assert_eq!(mesh_error(&tx, "3mf", "zip: method 9"), tx.tv("m3d.errZipMethod", &[("m", "9".into())]));
         assert_eq!(mesh_error(&tx, "3mf", "zip broken"), tx.t("m3d.errZip"));
