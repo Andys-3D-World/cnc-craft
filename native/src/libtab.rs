@@ -126,7 +126,7 @@ pub fn switch_type(d: &mut Value, ty: &str, is_new: bool) {
             d[k] = v.clone();
         }
     }
-    for k in ["pitch", "neckDia", "threadSingle"] {
+    for k in ["pitch", "neckDia", "threadSingle", "knifeOff", "knifeLift"] {
         if let Some(v) = t.get(k).filter(|v| !v.is_null()) {
             d[k] = v.clone();
         }
@@ -137,6 +137,11 @@ pub fn switch_type(d: &mut Value, ty: &str, is_new: bool) {
         }
     }
     d["fluteLen"] = t["fluteLen"].clone();
+    // beim Schleppmesser gibt es kein Feld für den Ø (nur die Dicke der Klinge fürs Bild)
+    if ty == "dragknife" {
+        d["diameter"] = t["diameter"].clone();
+        d["wearOffset"] = json!(0);
+    }
 }
 
 /// Prüfung beim Speichern (bad_field in toolh.rs): welches Feld ist falsch, None = alles gut
@@ -166,6 +171,12 @@ pub fn bad_tool_field(d: &Value) -> Option<&'static str> {
     if ty == "threadmill" && !(0.2..=10.0).contains(&num(d, "pitch")) {
         return Some("pitch");
     }
+    if ty == "dragknife" && !(0.0..=30.0).contains(&num(d, "knifeOff")) {
+        return Some("knifeOff");
+    }
+    if ty == "dragknife" && !(0.0..=5.0).contains(&num(d, "knifeLift")) {
+        return Some("knifeLift");
+    }
     None
 }
 fn bad_label(f: &str) -> &'static str {
@@ -177,6 +188,8 @@ fn bad_label(f: &str) -> &'static str {
         "tip" => "tl.g.tip",
         "angle" => "tl.g.angle",
         "speed" => "laser.speed",
+        "knifeOff" => "nat.knife.offset",
+        "knifeLift" => "nat.knife.lift",
         _ => "tl.g.pitch",
     }
 }
@@ -2001,6 +2014,9 @@ fn tool_preview(ui: &mut egui::Ui, t: &Value, tx: &Texts) {
             let (r, _) = ui.allocate_exact_size(vec2(250.0, 300.0), Sense::hover());
             let side = crate::toolpic::side(t, 250.0, 300.0, true, &tx.t("tl.g.shankShort"));
             crate::toolpic::paint_side(ui.painter(), r.min, &side, None, TEXT, MUTED);
+            if libdata::is_knife(t) {
+                return;
+            }
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 let n = ui.painter().layout_no_wrap(tx.tv("tl.flutesN", &[("n", vtext(&t["flutes"]))]), theme::font(10.0, W::Regular), MUTED).size().x;
@@ -2048,6 +2064,8 @@ fn tool_form(ui: &mut egui::Ui, d: &mut Value, is_new: bool, last_auto: &mut Opt
     }
     ui.add_space(10.0 - 5.0);
     let cone = libdata::CONE_TYPES.contains(&ty.as_str());
+    // Schleppmesser: nur was es wirklich braucht
+    let knife = ty == "dragknife";
     let single = ty == "threadmill" && d.get("threadSingle") == Some(&Value::Bool(true));
     // Bild links neben den Feldern (te-preview), bei schmalem Fenster darüber
     let mut snap = d.clone();
@@ -2055,7 +2073,9 @@ fn tool_form(ui: &mut egui::Ui, d: &mut Value, is_new: bool, last_auto: &mut Opt
     let mut fields = |ui: &mut egui::Ui| {
         fieldset(ui, &tx.t("tl.geometry"), |ui| {
             let before = num(d, "diameter");
-            num_row(ui, &tx.t("tool.dia"), &tx.t("tl.diaTip"), d, "diameter", "mm", 0.1);
+            if !knife {
+                num_row(ui, &tx.t("tool.dia"), &tx.t("tl.diaTip"), d, "diameter", "mm", 0.1);
+            }
             // Schaft-Ø zieht mit, solange er gleich groß war
             let after = num(d, "diameter");
             if after != before && after > 0.0 && !matches!(ty.as_str(), "vbit" | "chamfer" | "countersink" | "facemill" | "taper") && (num(d, "shankDia") - before).abs() < 1e-6 {
@@ -2069,7 +2089,12 @@ fn tool_form(ui: &mut egui::Ui, d: &mut Value, is_new: bool, last_auto: &mut Opt
                     d["wearOffset"] = libdata::js_json(json!(fix4(after - real)));
                 }
             }
-            if !(cone || ty == "taper") {
+            if knife {
+                num_row(ui, &tx.t("nat.knife.offset"), &tx.t("nat.knife.offsetTip"), d, "knifeOff", "mm", 0.05);
+                num_row(ui, &tx.t("nat.knife.lift"), &tx.t("nat.knife.liftTip"), d, "knifeLift", "mm", 0.05);
+                small_note(ui, &tx.t("nat.knife.hint"), theme::WARNING);
+            }
+            if !(cone || ty == "taper" || knife) {
                 te_row(ui, &tx.t("tl.g.realDia"), &tx.t("tl.realDiaTip"), NUM_W, |ui| {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 5.0;
@@ -2115,6 +2140,9 @@ fn tool_form(ui: &mut egui::Ui, d: &mut Value, is_new: bool, last_auto: &mut Opt
             if ty == "bullnose" {
                 num_row(ui, &tx.t("tl.g.corner"), "", d, "cornerR", "mm", 0.1);
             }
+            if knife {
+                return;
+            }
             // Schneiden: Knöpfe 1/2/3/4/6 und ein Zahlfeld (te-flutes in tooled.rs)
             te_row(ui, &tx.t("tl.g.flutes"), "", FLUTE_CHOICES.len() as f32 * 29.0 + 46.0, |ui| {
                 ui.spacing_mut().item_spacing.x = 3.0;
@@ -2147,9 +2175,11 @@ fn tool_form(ui: &mut egui::Ui, d: &mut Value, is_new: bool, last_auto: &mut Opt
             combo_row(ui, "lib-coat", &tx.t("tl.g.coating"), &tx.t("tl.coatTip"), d, "coating", coats);
         });
         fieldset(ui, &tx.t("tl.cutting"), |ui| {
-            num_row(ui, &tx.t("tool.rpm"), "", d, "rpm", &tx.t("unit.rpm"), 500.0);
+            if !knife {
+                num_row(ui, &tx.t("tool.rpm"), "", d, "rpm", &tx.t("unit.rpm"), 500.0);
+            }
             // Wählrad der Oberfräse zur Drehzahl
-            if let Some(l) = libs {
+            if let Some(l) = libs.filter(|_| !knife) {
                 let st = &l.tools.settings;
                 let dial = crate::inputs::dial_table(text(st, "router"), text(st, "dial")).map(|t| crate::inputs::dial_for(num(d, "rpm"), &t)).unwrap_or(Value::Null);
                 if dial.is_object() {
@@ -2162,10 +2192,12 @@ fn tool_form(ui: &mut egui::Ui, d: &mut Value, is_new: bool, last_auto: &mut Opt
             }
             num_row(ui, &tx.t("tool.feed"), "", d, "feedrate", "mm/min", 50.0);
             num_row(ui, &tx.t("tool.plunge"), "", d, "plungeFeed", "mm/min", 50.0);
-            num_row(ui, &tx.t("tool.ramp"), &tx.t("tool.rampTip"), d, "rampAngle", "°", 0.5);
+            if !knife {
+                num_row(ui, &tx.t("tool.ramp"), &tx.t("tool.rampTip"), d, "rampAngle", "°", 0.5);
+            }
             num_row(ui, &tx.t("tool.stepz"), "", d, "stepZ", "mm", 0.1);
             // Rechner (.te-calc: Material-Auswahl über die Breite, daneben der Knopf)
-            if let Some(l) = libs {
+            if let Some(l) = libs.filter(|_| !knife) {
                 let mats: Vec<(String, String)> = l.materials.iter().map(|m| (text(m, "id").to_string(), l.material_name(text(m, "id"), tx))).collect();
                 let mut m = text(&l.tools.settings, "material").to_string();
                 if let Some(Value::String(x)) = d.get("_mat") {

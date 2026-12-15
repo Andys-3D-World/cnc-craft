@@ -641,12 +641,16 @@ impl Link {
                 }
                 "machine-disconnected" => {
                     self.note_stop();
+                    let in_job = self.job.is_some() || self.ext_job.get();
                     self.ext_job.set(false);
                     self.read = None;
                     self.conn = None;
                     self.job = None;
                     self.state.clear();
                     out.push(tx.tv("m.lost", &[("e", self.target.clone())]));
+                    if in_job {
+                        out.push(tx.t("nat.lostInJob"));
+                    }
                 }
                 _ => {}
             }
@@ -1010,6 +1014,26 @@ mod tests {
         emit("machine-disconnected", "{}".into());
         let _ = l.poll(&Texts::new("en"));
         assert_eq!(l.stops(), n + 5);
+    }
+
+    /// Verbindung weg mitten im Job (Issue 17): zusätzlicher Hinweis; danach ist alles frei und es läuft nichts von selbst
+    #[test]
+    fn lost_in_a_job_says_what_to_do() {
+        let tx = Texts::new("en");
+        let lost = |job: bool| {
+            let mut l = Link::default();
+            let emit = l.emitter(Arc::new(|| {}));
+            if job {
+                emit("machine-job-progress", r#"{"acked":5,"total":10,"paused":false}"#.into());
+            }
+            emit("machine-disconnected", "{}".into());
+            let out = l.poll(&tx);
+            assert!(l.job.is_none() && !l.has_job() && !l.connected() && l.state.is_empty());
+            out
+        };
+        assert_eq!(lost(false).len(), 1);
+        let out = lost(true);
+        assert_eq!((out.len(), out[1].clone()), (2, tx.t("nat.lostInJob")));
     }
 
     #[test]

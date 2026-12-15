@@ -29,6 +29,8 @@ const OP_KINDS: [&str; 10] = [
 /// Werkzeugarten, die nicht für Konturen mit Fräser-Versatz und Taschen taugen (Hinweis gcw.toolType in cam.ts)
 const NO_CONTOUR: [&str; 7] = ["vbit", "drill", "spotdrill", "reamer", "countersink", "threadmill", "taper"];
 /// CONE_TYPES (toolLibrary.ts)
+/// Schleppmesser (dragknife.rs)
+pub(crate) const KNIFE: &str = "dragknife";
 pub(crate) const CONE_TYPES: [&str; 5] = ["vbit", "chamfer", "countersink", "drill", "spotdrill"];
 const DEFAULT_PLUNGE: f64 = 300.0;
 const LEAD_DEFAULT_LEN: f64 = 3.0;
@@ -352,6 +354,45 @@ pub(crate) fn expand_ops(shapes_in: &[Value]) -> (Vec<Value>, Vec<Option<usize>>
     (all, bases)
 }
 
+/// EIGENE ZUSTELLUNG einer Form (`stepCut` = { d, ty, z?, over? }): (Zustellung in mm, Bahnabstand als Anteil vom Ø).
+/// Sie gilt nur für einen Fräser gleicher Art und Dicke wie beim Eintippen – ein anderer (dünnerer) könnte daran brechen.
+/// Nie tiefer als die Schneide lang ist; Bahnabstand höchstens so groß, dass nichts stehen bleibt.
+pub(crate) fn step_cut(s: &Value, tool: Option<&Value>, mode: &str) -> (Option<f64>, Option<f64>) {
+    let Some(c) = get(s, "stepCut").filter(|c| c.is_object()) else { return (None, None) };
+    let d = tool.map_or(3.0, |t| jn(get(t, "diameter")));
+    let ty = tool.map_or("", type_of);
+    if !((jn(get(c, "d")) - d).abs() < 1e-3) || s_of(c, "ty").unwrap_or("") != ty {
+        return (None, None);
+    }
+    let pos = |k: &str| numv(get(c, k)).filter(|v| v.is_finite() && *v > 0.0);
+    let down = pos("z").map(|z| {
+        let fl = tool.map_or(0.0, |t| numv(get(t, "fluteLen")).unwrap_or(0.0));
+        let z = js_max(0.05, js_min(100.0, z));
+        if fl > 0.0 && !CONE_TYPES.contains(&ty) { js_min(z, fl) } else { z }
+    });
+    let over = match mode {
+        "pocket" => pos("over").map(|p| js_max(5.0, js_min(STEP_OVER_POCKET, p)) / 100.0),
+        "face" => pos("over").map(|p| js_max(5.0, js_min(STEP_OVER_FACE, p)) / 100.0),
+        _ => None,
+    };
+    (down, over)
+}
+/// größter Bahnabstand in % vom Ø: darüber bleiben in den Ecken einer Tasche Stege stehen (Ecke 90°: 2r ≥ √2·Abstand)
+pub(crate) const STEP_OVER_POCKET: f64 = 70.0;
+pub(crate) const STEP_OVER_FACE: f64 = 90.0;
+
+/// „Hin und her“ geht nur an offenen Linien auf der Linie
+pub(crate) fn both_ways_fits(s: &Value) -> bool {
+    if !is(s, "millingMode", "on-line") {
+        return false;
+    }
+    match s_of(s, "type") {
+        Some("line" | "arc") => true,
+        Some("polyline") => !tr(get(s, "closed")) && get(s, "points").and_then(|p| p.as_array()).is_some_and(|p| p.len() >= 2),
+        _ => false,
+    }
+}
+
 /// Nur was die Zwiebelhaut-Regeln ansehen (slim in onionSkin.ts) – wie über JSON aus dem Fenster
 pub(crate) fn slim(s: &Value, op_of: Option<&Value>) -> Value {
     let Some(o) = s.as_object() else { return json_clone(s) };
@@ -448,7 +489,9 @@ impl Lib<'_> {
         let (r, own) = (self.get(get(s, "restToolId"))?, self.for_shape(s)?);
         let (rt, ot) = (self.t(r), self.t(own));
         let smaller = matches!((numv(get(rt, "diameter")), numv(get(ot, "diameter"))), (Some(a), Some(b)) if a < b);
-        (get(rt, "id") != get(ot, "id") && smaller).then_some(r)
+        // ein Schleppmesser räumt nichts aus
+        let knife = type_of(rt) == KNIFE || type_of(ot) == KNIFE;
+        (get(rt, "id") != get(ot, "id") && smaller && !knife).then_some(r)
     }
 }
 pub(crate) fn type_of(t: &Value) -> &str {
@@ -863,6 +906,17 @@ pub fn run(a: &Value) -> Result<Value, String> {
                 }
             }
         }
+        // eigene Zustellung und eigener Bahnabstand, hin und her: nur dazuschreiben, wenn die Form sie hat
+        let (down, over) = step_cut(s, tool.map(|t| lib.t(t)), mode);
+        if let Some(v) = down {
+            o.insert("stepDown".into(), n(v, &mut ok));
+        }
+        if let Some(v) = over {
+            o.insert("stepOver".into(), n(v, &mut ok));
+        }
+        if tr(get(s, "cutBoth")) && both_ways_fits(s) && !cut_set && o["flute"].is_null() {
+            o.insert("bothWays".into(), json!(true));
+        }
         o.insert("base".into(), bases[i].map_or(Value::Null, |b| json!(b)));
         let cbore = if tr(get(s, "cbore")) {
             let d = jn(get(s, "cboreD"));
@@ -991,6 +1045,11 @@ pub fn run(a: &Value) -> Result<Value, String> {
         );
         m.insert("dialRpm".into(), if dial.is_null() { json!(0) } else { raw(&dial["rpm"], &mut ok) });
         m.insert("spot".into(), json!(ty == "spotdrill"));
+        // Schleppmesser: Abstand der Klinge, Tiefe beim Drehen – die Spindel bleibt damit aus
+        if ty == KNIFE {
+            let v = |k: &str, d: f64, hi: f64| get(t, k).and_then(Value::as_f64).filter(|v| v.is_finite() && *v >= 0.0).unwrap_or(d).min(hi);
+            m.insert("knife".into(), json!({ "off": v("knifeOff", 1.0, 30.0), "lift": v("knifeLift", 0.3, 5.0) }));
+        }
         m.insert(
             "typeText".into(),
             if NO_CONTOUR.contains(&ty) {
@@ -1054,7 +1113,7 @@ pub fn run(a: &Value) -> Result<Value, String> {
     } else {
         Value::Null
     };
-    let job = json!({
+    let mut job = json!({
         "version": JOB_VERSION,
         "images": n(images, &mut ok),
         "toolTable": tr(get(a, "toolTable")),
@@ -1073,6 +1132,17 @@ pub fn run(a: &Value) -> Result<Value, String> {
     });
     if !ok {
         return Ok(json!({ "no": "a value is not a number" }));
+    }
+    // Reihenfolge der Werkzeuge von Hand (Nummern in lib, null = „Standard“): Nummern im Auftrag
+    if let Some(list) = get(a, "toolOrder").and_then(Value::as_array).filter(|l| !l.is_empty()) {
+        let order: Vec<Value> = list
+            .iter()
+            .filter_map(|v| match v.as_u64() {
+                Some(t) => tools.iter().position(|x| *x == t as usize).map(|p| json!(p)),
+                None => Some(Value::Null),
+            })
+            .collect();
+        job["toolOrder"] = json!(order);
     }
     Ok(json!({ "job": job, "toolIdx": tools }))
 }
@@ -1120,6 +1190,209 @@ mod tests {
         assert_eq!(job["tools"].as_array().unwrap().len(), 2);
         assert_eq!(job["tools"][1]["typeText"], "V-Fräser");
         assert_eq!(r["toolIdx"], json!([0, 1]));
+    }
+
+    /// G-Code eines Auftrags (leere Texte: nur die Befehle zählen)
+    fn gcode(a: Value) -> String {
+        generated(&run(&a).unwrap()).gcode
+    }
+    fn generated(r: &Value) -> crate::millgcode::Output {
+        // ganze Zahlen ohne Komma, wie über JSON aus dem Fenster
+        fn ints(v: &mut Value) {
+            match v {
+                Value::Array(l) => l.iter_mut().for_each(ints),
+                Value::Object(o) => o.values_mut().for_each(ints),
+                Value::Number(n) => {
+                    if let Some(f) = n.as_f64().filter(|f| n.is_f64() && f.fract() == 0.0) {
+                        *v = json!(f as i64);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut job = r["job"].clone();
+        ints(&mut job);
+        let job: crate::millgcode::Job = serde_json::from_value(job).unwrap();
+        crate::millgcode::generate_full(&job).unwrap()
+    }
+    /// Wege: (Eilgang?, von, nach) – und dabei: im Eilgang nie seitlich unter der sicheren Höhe
+    fn moves(g: &str) -> Vec<(bool, [f64; 3], [f64; 3])> {
+        let (mut at, mut rapid, mut out) = ([0.0, 0.0, 5.0f64], true, vec![]);
+        for l in g.lines() {
+            let l = l.split('(').next().unwrap();
+            let mut to = at;
+            for w in l.split_whitespace() {
+                let v = w[1..].parse::<f64>().unwrap_or(0.0);
+                match &w[..1] {
+                    "G" if v <= 3.0 => rapid = v == 0.0,
+                    "X" => to[0] = v,
+                    "Y" => to[1] = v,
+                    "Z" => to[2] = v,
+                    _ => {}
+                }
+            }
+            if to != at {
+                assert!(!rapid || to[0] == at[0] && to[1] == at[1] || at[2] >= 5.0 && to[2] >= 5.0, "rapid in the material: {l}");
+                out.push((rapid, at, to));
+                at = to;
+            }
+        }
+        out
+    }
+    /// fünf waagrechte Linien untereinander, 100 mm lang, alle 10 mm
+    fn grid(extra: Value) -> Value {
+        json!((0..5)
+            .map(|i| {
+                let mut s = json!({ "id": format!("l{i}"), "type": "line", "x": 0, "y": i * 20, "w": 200, "h": 0, "millingMode": "on-line", "millingDepth": -3 });
+                for (k, v) in extra.as_object().unwrap() {
+                    s[k] = v.clone();
+                }
+                s
+            })
+            .collect::<Vec<_>>())
+    }
+    /// Leerfahrten in mm, ohne das Parken am Ende
+    fn rapid_mm(m: &[(bool, [f64; 3], [f64; 3])]) -> f64 {
+        m[..m.len() - 1].iter().filter(|x| x.0).map(|x| (x.2[0] - x.1[0]).hypot(x.2[1] - x.1[1])).sum()
+    }
+
+    #[test]
+    fn open_lines_back_and_forth() {
+        let one_way = moves(&gcode(args(grid(json!({})))));
+        let both = moves(&gcode(args(grid(json!({ "cutBoth": true })))));
+        // three passes of 1 mm per line: back to the same side each time, or straight back at the next depth
+        assert!(rapid_mm(&one_way) > 1000.0, "{}", rapid_mm(&one_way));
+        assert!(rapid_mm(&both) < 60.0, "{}", rapid_mm(&both));
+        // the same lines at the same final depth, both directions
+        for (list, dirs) in [(&one_way, 1), (&both, 2)] {
+            let mut seen = std::collections::BTreeSet::new();
+            let mut signs = std::collections::BTreeSet::new();
+            for (_, a, b) in list.iter().filter(|m| !m.0 && m.1[2] == -3.0 && m.2[2] == -3.0 && (m.2[0] - m.1[0]).abs() > 99.0) {
+                seen.insert(a[1] as i64);
+                signs.insert(b[0] > a[0]);
+            }
+            assert_eq!(seen.into_iter().collect::<Vec<_>>(), [0, 10, 20, 30, 40]);
+            assert_eq!(signs.len(), dirs);
+        }
+        // never down more than one pass at a time
+        assert!(both.iter().filter(|m| !m.0).all(|m| m.1[2] - m.2[2] <= 1.0 + 1e-9 || m.1[2] >= 0.0));
+        // an even number of passes ends where the line began: the next line starts on that side
+        let two = moves(&gcode(args(grid(json!({ "cutBoth": true, "millingDepth": -2 })))));
+        assert!(rapid_mm(&two) < 60.0, "{}", rapid_mm(&two));
+    }
+
+    #[test]
+    fn back_and_forth_for_arcs_and_polylines_only_where_it_fits() {
+        let arc = |both: bool| json!([{ "id": "a", "type": "arc", "x": 0, "y": 0, "w": 100, "h": 0, "midX": 50, "midY": 50, "millingMode": "on-line", "millingDepth": -3, "cutBoth": both }]);
+        let g = gcode(args(arc(true)));
+        let cmds: Vec<&str> = g.lines().filter(|l| l.starts_with("G2 ") || l.starts_with("G3 ")).collect();
+        assert_eq!(cmds.len(), 3);
+        assert!(cmds[0][..2] != cmds[1][..2] && cmds[0] == cmds[2], "{cmds:?}");
+        moves(&g);
+        let poly = |extra: Value| {
+            let mut s = json!({ "id": "p", "type": "polyline", "x": 0, "y": 0, "w": 100, "h": 100, "closed": false, "points": [{"x":0,"y":0},{"x":100,"y":0},{"x":100,"y":100}], "millingMode": "on-line", "millingDepth": -3 });
+            for (k, v) in extra.as_object().unwrap() {
+                s[k] = v.clone();
+            }
+            gcode(args(json!([s])))
+        };
+        let plain = poly(json!({}));
+        assert!(rapid_mm(&moves(&poly(json!({ "cutBoth": true })))) < 1.0);
+        // closed, with a side, or with a direction set by hand: exactly as without the option
+        for e in [json!({ "closed": true }), json!({ "millingMode": "outside" }), json!({ "cutDir": "reverse" })] {
+            let mut with = e.clone();
+            with["cutBoth"] = json!(true);
+            assert_eq!(poly(e), poly(with));
+        }
+        assert_eq!(plain, poly(json!({ "cutBoth": false })));
+    }
+
+    /// Schleppmesser: die Spindel geht in seinem Abschnitt nie an, auch nicht mit Material-Profil oder Drehzahl
+    #[test]
+    fn drag_knife_never_turns_the_spindle_on() {
+        let shapes = json!([
+            { "id": "a", "type": "polyline", "x": 0, "y": 0, "w": 80, "h": 80, "closed": true, "points": [{"x":0,"y":0},{"x":80,"y":0},{"x":80,"y":80},{"x":0,"y":80}], "toolId": "k", "millingMode": "outside", "millingDepth": -2 },
+            { "id": "b", "type": "circle", "x": 200, "y": 60, "w": 40, "h": 40, "toolId": "k", "millingMode": "on-line", "millingDepth": -2, "cutData": { "toolId": "k", "toolType": "dragknife", "toolDia": 0.6, "feedrate": 500, "rpm": 9000, "stepZ": 1, "plungeFeed": 100 } },
+            { "id": "c", "type": "circle", "x": 300, "y": 60, "w": 20, "h": 20, "toolId": "k", "millingMode": "pocket", "millingDepth": -2 },
+            { "id": "d", "type": "arc", "x": 400, "y": 0, "w": 100, "h": 0, "midX": 450, "midY": 50, "toolId": "k", "millingMode": "on-line", "millingDepth": -1 },
+            { "id": "e", "type": "circle", "x": 60, "y": 260, "w": 40, "h": 40, "toolId": "t1", "millingMode": "pocket", "millingDepth": -2, "restToolId": "k" }]);
+        let with = |order: Value| {
+            let mut a = args(shapes.clone());
+            a["lib"].as_array_mut().unwrap().push(json!({ "id": "k", "name": "Messer", "type": "dragknife", "diameter": 0.6, "knifeOff": 2, "knifeLift": 0.3, "stepZ": 1, "feedrate": 800, "rpm": 18000, "plungeFeed": 200 }));
+            a["libLen"] = json!(3);
+            a["changes"] = json!(["M0 ", "M0 ", "M0 ", "M0 "]);
+            a["toolOrder"] = order;
+            a
+        };
+        for order in [json!([2, 0]), json!([0, 2])] {
+            let r = run(&with(order.clone())).unwrap();
+            let o = generated(&r);
+            assert_eq!(o.section_tools.len(), 2);
+            let g = &o.gcode;
+            moves(g);
+            let cut = g.find("M0 ").unwrap();
+            let (knife, mill) = if order[0] == 2 { (&g[..cut], &g[cut..]) } else { (&g[cut..], &g[..cut]) };
+            let on = |s: &str| s.lines().filter(|l| ["M3", "M4", "M03", "M04"].iter().any(|m| l.split('(').next().unwrap().split_whitespace().any(|w| w == *m))).count();
+            assert_eq!((on(knife), on(mill)), (0, 1), "{g}");
+            assert!(knife.contains("M5 "));
+            // only contours: the pocket is left out and reported; no clearing of rest material
+            assert!(o.warnings.iter().any(|w| w.text.contains("gcw.knifeMode")) && o.warnings.iter().any(|w| w.text.contains("gcw.knife")));
+            assert!(!g.contains("gc.rest"));
+            // the square: corners turned 0.3 mm deep, two passes, the axis leads by 2 mm
+            let m = moves(knife);
+            assert!(m.iter().any(|x| !x.0 && x.2 == [42.0, 0.0, -2.0]) && m.iter().any(|x| !x.0 && x.1[2] == -2.0 && x.2[2] == -0.3));
+            assert!(m.iter().any(|x| !x.0 && x.2[2] == -1.0) && m.iter().all(|x| x.2[2] >= -2.0));
+        }
+    }
+
+    #[test]
+    fn own_step_down_and_stepover() {
+        let rect = |extra: Value| {
+            let mut s = json!({ "id": "r", "type": "polyline", "x": 0, "y": 0, "w": 80, "h": 80, "closed": true, "points": [{"x":0,"y":0},{"x":80,"y":0},{"x":80,"y":80},{"x":0,"y":80}], "millingMode": "pocket", "millingDepth": -3 });
+            for (k, v) in extra.as_object().unwrap() {
+                s[k] = v.clone();
+            }
+            gcode(args(json!([s])))
+        };
+        let depths = |g: &str| moves(g).iter().filter(|m| !m.0 && m.2[2] < 0.0).map(|m| (m.2[2] * 1000.0) as i64).filter(|z| z % 500 == 0).collect::<std::collections::BTreeSet<_>>();
+        let mm = |g: &str| moves(g).iter().filter(|m| !m.0).map(|m| (m.2[0] - m.1[0]).hypot(m.2[1] - m.1[1])).sum::<f64>();
+        let plain = rect(json!({}));
+        let own = |z: f64, over: f64| json!({ "stepCut": { "d": 3, "ty": "endmill", "z": z, "over": over } });
+        assert!(depths(&rect(own(0.5, 0.0))).contains(&-500) && !depths(&rect(own(3.0, 0.0))).contains(&-1000));
+        // half the stepover: about twice the way; more than 70 % is cut to 70 %
+        assert!(mm(&rect(own(1.0, 20.0))) > 1.6 * mm(&plain));
+        assert_eq!(rect(own(1.0, 70.0)), rect(own(1.0, 95.0)));
+        assert_eq!(rect(own(1.0, 40.0)), plain);
+        // typed in for another tool: the tool's own values
+        for c in [json!({ "d": 6, "ty": "endmill", "z": 3 }), json!({ "d": 3, "ty": "vbit", "z": 3 }), json!({ "d": 3, "ty": "endmill", "z": -1 }), json!(7)] {
+            assert_eq!(rect(json!({ "stepCut": c })), plain);
+        }
+        // never deeper than the cutting edge is long
+        let t = json!({ "type": "endmill", "diameter": 3, "fluteLen": 2 });
+        assert_eq!(step_cut(&json!({ "stepCut": { "d": 3, "ty": "endmill", "z": 5 } }), Some(&t), "outside"), (Some(2.0), None));
+        // facing takes its stepover too
+        let face = |c: Value| rect(json!({ "millingMode": "face", "millingDepth": -1, "stepCut": c }));
+        assert!(mm(&face(json!({ "d": 3, "ty": "endmill", "over": 30 }))) > 1.6 * mm(&face(Value::Null)));
+    }
+
+    #[test]
+    fn tool_order_by_hand_in_the_program() {
+        let a = |order: Value| {
+            let mut a = args(json!([
+                { "id": "o", "type": "circle", "x": 60, "y": 60, "w": 40, "h": 40, "millingMode": "outside", "toolId": "t1" },
+                { "id": "v", "type": "line", "x": 0, "y": 0, "w": 50, "h": 0, "millingMode": "on-line", "toolId": "t2" }]));
+            a["toolOrder"] = order;
+            a
+        };
+        let tools = |a: Value| {
+            let r = run(&a).unwrap();
+            generated(&r).section_tools.iter().map(|t| r["toolIdx"][t.unwrap()].as_u64().unwrap()).collect::<Vec<_>>()
+        };
+        assert_eq!(tools(a(json!([]))), [1, 0]);
+        assert_eq!(tools(a(json!([0, 1]))), [0, 1]);
+        assert_eq!(tools(a(json!([0]))), [0, 1]);
+        assert_eq!(tools(a(json!([9, 1]))), [1, 0]);
+        assert_eq!(gcode(a(json!([]))), gcode(a(json!([1, 0]))));
     }
 
     #[test]

@@ -765,7 +765,7 @@ impl crate::App {
     }
     fn deco_tools(&self) -> Vec<Value> {
         let st = crate::settings::Settings::load();
-        crate::gcode::Job { project: &self.project, settings: &st, tx: &self.tx, grbl: None }.tools_now()
+        crate::gcode::Job { project: &self.project, settings: &st, tx: &self.tx, grbl: None }.tools_mill()
     }
     /// „ridge“ / „moulding“ aus der Extras-Tafel oder dem Kontextmenü
     pub(crate) fn deco_open(&mut self, name: &str) {
@@ -894,7 +894,7 @@ mod twins {
             let st = Settings::from_map(c["settings"].as_object().unwrap().iter().map(|(k, v)| (k.clone(), v.as_str().unwrap().to_string())).collect());
             let tx = Texts::new(c["lang"].as_str().unwrap());
             let project = Project::empty();
-            let tools = Job { project: &project, settings: &st, tx: &tx, grbl: None }.tools_now();
+            let tools = Job { project: &project, settings: &st, tx: &tx, grbl: None }.tools_mill();
             if rt(json!(tools)) != rt(c["tools"].clone()) {
                 bad.push(format!("{name}: tools differ"));
                 continue;

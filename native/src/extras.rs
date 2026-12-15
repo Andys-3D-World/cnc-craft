@@ -73,7 +73,7 @@ impl App {
             // Schriften (font_tester_open in fonth.rs)
             "fontTest" => {
                 let st = Settings::load();
-                let tools = crate::gcode::Job { project: &self.project, settings: &st, tx: &self.tx, grbl: None }.tools_now();
+                let tools = crate::gcode::Job { project: &self.project, settings: &st, tx: &self.tx, grbl: None }.tools_mill();
                 let o = crate::fonttest::load_opts(st.get(crate::fonttest::KEY).as_deref(), &tools, &self.tx.t("ft.sample"));
                 self.ex.font = Some(crate::fonttest::FontTest::new(o, crate::fonttest::favs(st.get(crate::fonttest::FAV_KEY).as_deref())));
             }

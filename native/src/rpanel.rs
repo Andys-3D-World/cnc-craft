@@ -625,6 +625,8 @@ struct Cache {
 #[derive(Default)]
 struct Panel {
     f: Fields,
+    /// Felder „Zustellung“ (stepcut.rs)
+    step: crate::stepcut::Bufs,
     cache: Option<Cache>,
     /// Kennung des Projekt-Stands, für den die Listen gelten
     project_sig: usize,
@@ -680,6 +682,9 @@ pub(crate) fn tool_color(i: usize) -> egui::Color32 {
 /// toolInfo der App: „Art · n Schneiden[ · Winkel] · Ø d mm · z mm/Durchgang · F · S“
 fn tool_info(t: &Value, tx: &Texts) -> String {
     let ty = libdata::text(t, "type");
+    if libdata::is_knife(t) {
+        return format!("{} · {}", libdata::tool_info(t, tx), tx.t("nat.knife.off"));
+    }
     let f = |k: &str| libdata::fmt(libdata::num(t, k));
     let mut s = format!("{} · {}", tx.t(&format!("tl.type.{ty}")), tx.tv("tl.flutesN", &[("n", js(libdata::num(t, "flutes")))]));
     if ["vbit", "chamfer", "countersink", "spotdrill", "taper"].contains(&ty) {
@@ -1017,6 +1022,12 @@ impl App {
             });
         });
         settings::set_session(DEPTH_FIELD, f.depth.clone());
+        // Zustellung und Bahnabstand gleich neben der Tiefe, „hin und her“ (stepcut.rs)
+        let mut steps = vec![];
+        if let Some(c) = p.cache.as_ref().filter(|_| has_sel) {
+            let lib = crate::milljob::Lib { list: &c.tools, len: c.tools.len(), active: c.tool };
+            steps = crate::stepcut::rows(ui, tx, &mut p.step, &self.rp_selected(), &lib);
+        }
         let start_opts = vec![(String::new(), tx.t("rp.startH.top")), ("pocket".to_string(), tx.t("rp.startH.pocket")), ("own".to_string(), tx.t("rp.startH.own"))];
         if let Some(v) = row(ui, &tx.t("rp.startH"), &tx.t("rp.startHTip"), |ui| combo(ui, "start", &f.start_kind, &start_opts, 110.0, true)) {
             f.start_kind = v;
@@ -1029,6 +1040,12 @@ impl App {
             rpsect::more(ui, "rp-adv-mill", &tx.t("rp.advanced"), |ui| {
                 Self::rp_advanced(ui, tx, f, &mut todo, &self.rp_selected());
             });
+        }
+        if let Some(c) = p.cache.as_ref() {
+            let lib = crate::milljob::Lib { list: &c.tools, len: c.tools.len(), active: c.tool };
+            for e in steps {
+                self.rp_change(|shapes, sel, _| crate::stepcut::apply(shapes, sel, &lib, &e));
+            }
         }
         for e in todo {
             let f = p.f.clone();

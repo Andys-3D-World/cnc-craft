@@ -82,6 +82,9 @@ pub struct Tool {
     /// Anfang der Werkzeugwechsel-Zeile: "M0 " oder "M6 T3 " (toolChangeGcode in toolChange.ts)
     #[serde(default)]
     pub change: String,
+    /// Schleppmesser (dragknife.rs): Spindel bleibt aus, nur Linien
+    #[serde(default)]
+    pub knife: Option<crate::dragknife::Knife>,
     /// Reibahle: in einem Zug auf Tiefe und mit Vorschub wieder heraus
     #[serde(default)]
     pub reamer: bool,
@@ -719,8 +722,34 @@ pub struct Shape {
     /// Starthöhe: am Boden der Tasche darunter
     #[serde(default)]
     pub start_auto: bool,
+    /// eigene Zustellung der Form in mm (None = Material-Profil oder Werkzeug)
+    #[serde(default)]
+    pub step_down: Option<f64>,
+    /// Bahnabstand der Form als Anteil vom Fräser-Ø (Tasche, Planfräsen); None = wie immer
+    #[serde(default)]
+    pub step_over: Option<f64>,
+    /// offene Linie hin und her fräsen: jede Zustellung in der anderen Richtung, ohne abzuheben
+    #[serde(default)]
+    pub both_ways: bool,
 }
 impl Shape {
+    /// Anfang und Ende in Zeichnungs-Pixeln (offene Linie, Bogen, offener Linienzug)
+    fn open_ends(&self) -> Option<[P; 2]> {
+        match self.kind.as_str() {
+            "line" | "arc" => Some([[self.x, self.y], [self.x + self.w, self.y + self.h]]),
+            "polyline" if !self.closed && self.points.len() >= 2 => Some([self.points[0], self.points[self.points.len() - 1]]),
+            _ => None,
+        }
+    }
+    /// dieselbe offene Linie, vom anderen Ende aus
+    fn turned(&self) -> Shape {
+        let mut s = self.clone();
+        s.points.reverse();
+        if self.kind != "polyline" {
+            (s.x, s.y, s.w, s.h) = (self.x + self.w, self.y + self.h, -self.w, -self.h);
+        }
+        s
+    }
     fn start_of(&self) -> Start {
         if matches!(self.mode.as_str(), "face" | "vplug") || self.pin_mark.is_some() {
             return Start::Top;
@@ -777,6 +806,9 @@ pub struct Job {
     /// Formen ohne Werkzeug („Standard“): Anfang der Werkzeugwechsel-Zeile und Stufe am Wählrad der Oberfräse
     #[serde(default)]
     pub no_tool: Option<NoTool>,
+    /// Reihenfolge der Werkzeuge von Hand (Nummern in `tools`, null = „Standard“); leer = wie immer
+    #[serde(default)]
+    pub tool_order: Vec<Option<usize>>,
 }
 
 /// Was für „Standard“ (kein Werkzeug in der Bibliothek, 12000 U/min) gilt – sonst steht es beim Werkzeug
@@ -875,6 +907,10 @@ struct Gen<'a> {
     n: usize,
     /// Formen, deren Zwiebelhaut nicht wirkt
     skin_ignored: usize,
+    /// die laufende offene Linie wird hin und her gefräst (Shape::both_ways)
+    both_ways: bool,
+    /// Schleppmesser: wohin die Schneide gerade zeigt
+    blade: P,
 }
 
 fn to_machine(x: f64, y: f64) -> P {
@@ -1227,15 +1263,66 @@ impl Gen<'_> {
         if let Some((out, name, min)) = dial_out {
             self.w_once(&format!("gcw.dial.{out}"), &[("name", name), ("rpm", js_num(self.rpm)), ("min", js_num(min))]);
         }
-        let line = format!("{} S{} {}\n", job.spindle, js_num(self.rpm), self.c("gc.spindleOn", &[("rpm", js_num(self.rpm))]));
-        self.push(&line);
-        if change {
+        if tool.is_some_and(|t| t.knife.is_some()) {
+            // Schleppmesser: die Spindel darf sich nie drehen – auch nicht, wenn sie vorher von Hand lief
+            let line = format!("M5 {}\n{}\n", self.c("gc.spindleOff", &[]), self.c("gc.knife", &[]));
+            self.push(&line);
+            self.blade = crate::dragknife::START;
+            self.w_once("gcw.knife", &[("name", tool.map_or(String::new(), |t| t.raw_name.clone()))]);
+        } else {
+            let line = format!("{} S{} {}\n", job.spindle, js_num(self.rpm), self.c("gc.spindleOn", &[("rpm", js_num(self.rpm))]));
+            self.push(&line);
+        }
+        if change && tool.is_none_or(|t| t.knife.is_none()) {
             let line = format!("G4 P2 {}\n", self.c("gc.spinUp", &[]));
             self.push(&line);
         }
         let line = format!("F{} {}\n", js_num(self.feed_xy), self.c("gc.feed", &[("f", js_num(self.feed_xy))]));
         self.push(&line);
         self.sections.push(t);
+    }
+
+    /// andere Drehzahl: nur über dem Material, dann kurz hochlaufen lassen. Mit dem Schleppmesser bleibt die Spindel aus
+    fn respin(&mut self, rpm: f64) {
+        if rpm == self.rpm {
+            return;
+        }
+        self.rpm = rpm;
+        if self.tool.is_some_and(|t| t.knife.is_some()) {
+            return;
+        }
+        let line = format!("G0 Z{}\n{} S{} {}\nG4 P2 {}\n", f2(SAFE_Z), self.job.spindle, js_num(rpm), self.c("gc.spindleOn", &[("rpm", js_num(rpm))]), self.c("gc.spinUp", &[]));
+        self.push(&line);
+    }
+
+    /// Form mit dem Schleppmesser schneiden: immer auf der Linie, je Zustellung einmal herum (dragknife.rs)
+    fn cut_knife(&mut self, shape: &Shape, knife: &crate::dragknife::Knife) {
+        let closed = closed_mm(shape);
+        let line: Vec<P> = match (&closed, shape.kind.as_str()) {
+            (Some(pts), _) => pts.clone(),
+            (None, "line") => vec![to_machine(shape.x, shape.y), to_machine(shape.x + shape.w, shape.y + shape.h)],
+            (None, "arc") => arc_points(shape),
+            (None, _) => shape.points.iter().map(|p| to_machine(p[0], p[1])).collect(),
+        };
+        use crate::dragknife::Move;
+        for z in self.passes.clone() {
+            // beim Drehen nur so tief wie eingestellt
+            let z_turn = mx(z, -mx(0.0, knife.lift));
+            for m in crate::dragknife::path(&line, closed.is_some(), knife.off, &mut self.blade) {
+                match m {
+                    Move::Start(p) => {
+                        self.safe();
+                        self.g0(p);
+                        self.plunge_straight(z_turn);
+                    }
+                    Move::To(p) => self.g1(p),
+                    Move::Up if z_turn != z => self.plunge_straight(z_turn),
+                    Move::Down if z_turn != z => self.plunge_straight(z),
+                    Move::Up | Move::Down => {}
+                }
+            }
+        }
+        self.safe();
     }
 
     /// EINTAUCHEN von z_top auf z am Anfang der Bahn pts – mit Eintauchwinkel als Rampe entlang der Bahn
@@ -1373,11 +1460,15 @@ impl Gen<'_> {
         self.safe();
         self.g0(start);
         let passes = self.passes.clone();
+        // hin und her: die nächste Tiefe beginnt dort, wo der Fräser steht
+        let both = self.both_ways && !closed;
+        let back: Vec<P> = if both { pts.iter().rev().copied().collect() } else { vec![] };
         for (i, &z) in passes.iter().enumerate() {
-            if !closed && i > 0 {
+            if !closed && i > 0 && !both {
                 self.safe();
                 self.g0(start);
             }
+            let pts = if both && i % 2 == 1 { &back[..] } else { pts };
             self.plunge_to(pts, closed, if i > 0 { passes[i - 1] } else { self.pass_top }, z, f64::INFINITY);
             for p in &pts[1..] {
                 self.g1(*p);
@@ -1525,6 +1616,9 @@ impl Gen<'_> {
         let s0 = to_machine(shape.x, shape.y);
         self.g0(s0);
         let e0 = to_machine(shape.x + shape.w, shape.y + shape.h);
+        if self.both_ways {
+            return self.mill_path(&[s0, e0], false);
+        }
         let passes = self.passes.clone();
         let last = passes[passes.len() - 1];
         for (pi, &z) in passes.iter().enumerate() {
@@ -2129,7 +2223,7 @@ impl Gen<'_> {
         // Zahl wie String(+v.toFixed(3)): höchstens drei Stellen, ohne Nullen am Ende
         let n3 = |v: f64| js_num(to_fixed(v, 3).parse::<f64>().unwrap_or(v));
         let r = tool_d / 2.0;
-        let step = tool_d * mn(0.9, mx(0.1, 0.6));
+        let step = tool_d * mn(0.9, mx(0.1, shape.step_over.unwrap_or(0.6)));
         let (a0, a1) = (x0 - r - 1.0, x0 + w + r + 1.0);
         let (c0, c1) = (y0, y0 + h);
         if !(a1 > a0 && c1 >= c0) {
@@ -2168,7 +2262,7 @@ impl Gen<'_> {
         let job = self.job;
         let shape = &job.shapes[k];
         let islands = islands_of(job, k, outer);
-        let step = mx(0.05, self.tool_radius * 2.0 * 0.4);
+        let step = mx(0.05, self.tool_radius * 2.0 * shape.step_over.unwrap_or(0.4));
         let strategy = if job.pocket_strategy == "spiral" || job.pocket_strategy == "adaptive" { job.pocket_strategy.as_str() } else { "linear" };
         let dir = shape.mill_dir.as_str();
         let mut allow = shape.finish_allow;
@@ -2294,14 +2388,20 @@ impl Gen<'_> {
             std::mem::swap(&mut start, &mut end);
             clockwise = !clockwise;
         }
-        let (i_val, j_val) = (center[0] - start[0], center[1] - start[1]);
-        let cmd = if clockwise { "G2" } else { "G3" };
         for (i, z) in self.passes.clone().into_iter().enumerate() {
             // zurück zum Anfang erst oben: gerade zurück liefe die Sehne quer durch ungefrästes Material (wie mill_path)
-            if i > 0 {
-                self.safe();
+            if i > 0 && self.both_ways {
+                // hin und her: am Ende des Bogens tiefer und denselben Bogen zurück
+                std::mem::swap(&mut start, &mut end);
+                clockwise = !clockwise;
+            } else {
+                if i > 0 {
+                    self.safe();
+                }
+                self.g0(start);
             }
-            self.g0(start);
+            let (i_val, j_val) = (center[0] - start[0], center[1] - start[1]);
+            let cmd = if clockwise { "G2" } else { "G3" };
             let line = format!("G1 Z{} F{}\nF{}\n{cmd} X{} Y{} I{} J{}\n", f2(z), js_num(self.plunge), js_num(self.feed_xy), f3(end[0]), f3(end[1]), f3(i_val), f3(j_val));
             self.push(&line);
         }
@@ -2619,6 +2719,27 @@ fn thread_path(p: &ThreadParams) -> Result<(Vec<String>, f64, f64, ThreadInfo), 
     Ok((l, d, pitch, info))
 }
 
+fn arc_points(s: &Shape) -> Vec<P> {
+    let (a, m, b) = (to_machine(s.x, s.y), to_machine(s.mid_x, s.mid_y), to_machine(s.x + s.w, s.y + s.h));
+    let d = 2.0 * (a[0] * (b[1] - m[1]) + b[0] * (m[1] - a[1]) + m[0] * (a[1] - b[1]));
+    let sq = |p: P| p[0] * p[0] + p[1] * p[1];
+    let c = [(sq(a) * (b[1] - m[1]) + sq(b) * (m[1] - a[1]) + sq(m) * (a[1] - b[1])) / d, (sq(a) * (m[0] - b[0]) + sq(b) * (a[0] - m[0]) + sq(m) * (b[0] - a[0])) / d];
+    let r = hypot2(a[0] - c[0], a[1] - c[1]);
+    // (fast) eine Gerade
+    if !r.is_finite() || r > 1e5 {
+        return vec![a, m, b];
+    }
+    let ang = |p: P| jsmath::atan2(p[1] - c[1], p[0] - c[0]);
+    let pi2 = std::f64::consts::PI * 2.0;
+    let (a0, to_m, to_b) = (ang(a), (ang(m) - ang(a)).rem_euclid(pi2), (ang(b) - ang(a)).rem_euclid(pi2));
+    let sweep = if to_m <= to_b { to_b } else { to_b - pi2 };
+    let n = (sweep.abs() / mn(0.08, 2.0 * jsmath::acos(mx(-1.0, 1.0 - ARC_TOL / r)))).ceil().max(1.0) as usize;
+    let mut pts: Vec<P> = (0..n).map(|i| a0 + sweep * i as f64 / n as f64).map(|w| [c[0] + r * jsmath::cos(w), c[1] + r * jsmath::sin(w)]).collect();
+    pts.push(b);
+    pts
+}
+
+/// geschlossene Form als Punkte in mm
 fn closed_mm(s: &Shape) -> Option<Vec<P>> {
     if s.kind == "circle" {
         return Some(ellipse_points(s.x, s.y, s.w.abs(), s.w.abs()).iter().map(|p| to_machine(p[0], p[1])).collect());
@@ -2720,7 +2841,11 @@ impl std::ops::Index<usize> for Entries<'_> {
 /// Reihenfolge der Formen eines Werkzeugs: innen vor außen, und innerhalb einer Art kurze Leerfahrten (cutOrder).
 /// `idx` = Nummern der Formen dieses Werkzeugs, `from` = wo der Fräser vorher steht (wird weitergetragen)
 /// Einträge ab shapes.len() sind die Restbearbeitung der Form (Eintrag − shapes.len()): Lage und Art der Original-Form
-fn order(all: &[Shape], mut idx: Vec<usize>, from: &mut P) -> Vec<usize> {
+///
+/// `turned` sammelt die offenen Linien mit „hin und her“, die vom anderen Ende aus beginnen: so schlängelt sich der
+/// Fräser durch ein Gitter, statt jedes Mal zur selben Seite zurückzufahren.
+fn order(job: &Job, mut idx: Vec<usize>, from: &mut P, turned: &mut HashSet<usize>) -> Vec<usize> {
+    let all = &job.shapes;
     let shapes = Entries(all);
     let priority = |mode: &str| match mode {
         "face" => -2.0,
@@ -2745,6 +2870,12 @@ fn order(all: &[Shape], mut idx: Vec<usize>, from: &mut P) -> Vec<usize> {
             .iter()
             .map(|&k| {
                 let sh = &shapes[k];
+                if let Some([a, b]) = sh.open_ends().filter(|_| sh.both_ways && k < all.len()) {
+                    let (a, b) = (to_machine(a[0], a[1]), to_machine(b[0], b[1]));
+                    // gerade Anzahl Zustellungen: der Fräser steht danach wieder am Anfang
+                    let even = depth_passes(sh.depth, step_down_of(job, sh)).len() % 2 == 0;
+                    return cutorder::Item { entry: a, exit: if even { a } else { b }, pts: vec![a, b], closed: false, free_start: even, reversible: !even };
+                }
                 // Rahmen der Form (shapeBounds); beim Bogen liefert ihn der Auftrag
                 let (min_x, max_x, min_y, max_y) = match (sh.kind.as_str(), sh.bounds) {
                     (_, Some(b)) => (b[0], b[2], b[1], b[3]),
@@ -2769,14 +2900,29 @@ fn order(all: &[Shape], mut idx: Vec<usize>, from: &mut P) -> Vec<usize> {
         if run.len() > 1 {
             for st in cutorder::optimize(&items, *from, cutorder::DEFAULT_TIME_MS) {
                 out.push(run[st.index]);
+                if st.reversed || st.start == 1 && items[st.index].free_start {
+                    turned.insert(run[st.index]);
+                }
             }
         } else {
             out.extend_from_slice(run);
+            // eine einzelne Linie: am näheren Ende anfangen
+            if let Some(it) = items.first().filter(|it| it.reversible || it.free_start) {
+                let d = |p: P| hypot2(p[0] - from[0], p[1] - from[1]);
+                if d(it.pts[1]) < d(it.pts[0]) {
+                    turned.insert(run[0]);
+                }
+            }
         }
         if out.len() > before {
             let last = out[out.len() - 1];
             if let Some(pos) = run.iter().position(|&k| k == last) {
-                *from = items[pos].exit;
+                let it = &items[pos];
+                *from = match (turned.contains(&last), it.free_start) {
+                    (false, _) => it.exit,
+                    (true, true) => it.pts[1],
+                    (true, false) => it.entry,
+                };
             }
         }
         i = j;
@@ -2801,6 +2947,14 @@ fn tool_groups(job: &Job, starts: &[Found]) -> Vec<(Option<usize>, Vec<Vec<usize
     }
     out
 }
+/// Zustellung einer Form: eigene, sonst Material-Profil, sonst Werkzeug (ohne Werkzeug 1,5 mm wie „Standard“)
+fn step_down_of(job: &Job, sh: &Shape) -> f64 {
+    sh.step_down.or(sh.cut.as_ref().map(|c| c.step_z)).unwrap_or_else(|| sh.tool.map_or(1.5, |t| mx(0.05, job.tools[t].step_z.abs())))
+}
+/// Platz des Werkzeugs in der Reihenfolge von Hand; nicht genannte kommen danach
+fn rank_of(order: &[Option<usize>], tool: Option<usize>) -> f64 {
+    order.iter().position(|t| *t == tool).unwrap_or(order.len()) as f64
+}
 fn stage_groups(job: &Job, list: &[usize]) -> Vec<(Option<usize>, Vec<usize>)> {
     let mut groups: Vec<(Option<usize>, Vec<usize>)> = Vec::new();
     for &k in list {
@@ -2815,8 +2969,10 @@ fn stage_groups(job: &Job, list: &[usize]) -> Vec<(Option<usize>, Vec<usize>)> {
     let cuts_out = |g: &(Option<usize>, Vec<usize>)| g.1.iter().any(|&k| job.shapes[k].mode == "outside") as i32 as f64;
     let dia = |g: &(Option<usize>, Vec<usize>)| g.0.map_or(0.0, |t| job.tools[t].raw_diameter);
     let lib = |g: &(Option<usize>, Vec<usize>)| g.0.map_or(-1.0, |t| job.tools[t].lib_index);
+    // Reihenfolge von Hand: gewinnt über alles außer „Gewinde zum Schluss“
+    let rank = |g: &(Option<usize>, Vec<usize>)| rank_of(&job.tool_order, g.0);
     groups.sort_by(|a, b| {
-        for d in [threads(a) - threads(b), cuts_out(a) - cuts_out(b), dia(a) - dia(b), lib(a) - lib(b)] {
+        for d in [threads(a) - threads(b), rank(a) - rank(b), cuts_out(a) - cuts_out(b), dia(a) - dia(b), lib(a) - lib(b)] {
             if d < 0.0 {
                 return std::cmp::Ordering::Less;
             }
@@ -2924,7 +3080,7 @@ pub fn generate_full(job: &Job) -> Result<Output, String> {
             return Err("shape names a tool that is not in the job".into());
         }
     }
-    let mut g = Gen { job, out: String::new(), tool_radius: 1.5, step_z: 1.5, feed_xy: 800.0, rpm: 12000.0, plunge: 300.0, ramp_tan: 0.0, passes: vec![], cur_lead: None, cur_shape: 0, reamer: false, tool: None, converted: false, pass_top: 0.0, skin_depth: None, warns: vec![], threads: vec![], sections: vec![], n: 0, skin_ignored: 0 };
+    let mut g = Gen { job, out: String::new(), tool_radius: 1.5, step_z: 1.5, feed_xy: 800.0, rpm: 12000.0, plunge: 300.0, ramp_tan: 0.0, passes: vec![], cur_lead: None, cur_shape: 0, reamer: false, tool: None, converted: false, pass_top: 0.0, skin_depth: None, warns: vec![], threads: vec![], sections: vec![], n: 0, skin_ignored: 0, both_ways: false, blade: crate::dragknife::START };
 
     // ---- Kopf ----
     let head = format!("G21 {}\nG90 {}\nG0 Z{} {}\n", g.c("gc.unitMm", &[]), g.c("gc.absolute", &[]), f2(SAFE_Z), g.c("gc.safeZ", &[]));
@@ -2950,7 +3106,8 @@ pub fn generate_full(job: &Job) -> Result<Output, String> {
     let mut chained: HashSet<String> = HashSet::new();
     let mut order_from: P = [0.0, 0.0];
     // Reihenfolge der Formen je Werkzeug zuerst für alle Werkzeuge (der Startpunkt wird von Werkzeug zu Werkzeug weitergetragen)
-    let ordered: Vec<Vec<usize>> = groups.iter().map(|grp| grp.1.iter().flat_map(|list| order(&job.shapes, list.clone(), &mut order_from)).collect()).collect();
+    let mut turned: HashSet<usize> = HashSet::new();
+    let ordered: Vec<Vec<usize>> = groups.iter().map(|grp| grp.1.iter().flat_map(|list| order(job, list.clone(), &mut order_from, &mut turned)).collect()).collect();
 
     for (gi, grp) in groups.iter().enumerate() {
         g.start_tool(grp.0, gi, gi > 0);
@@ -2973,7 +3130,7 @@ pub fn generate_full(job: &Job) -> Result<Output, String> {
             }
             let mark = g.out.len();
             let feed_before = g.feed_xy;
-            let adapts = job.feed_adapt.is_some() && !g.tool.is_some_and(|t| t.no_tro) && (k >= job.shapes.len() || {
+            let adapts = job.feed_adapt.is_some() && !g.tool.is_some_and(|t| t.no_tro || t.knife.is_some()) && (k >= job.shapes.len() || {
                 let sh = &job.shapes[k];
                 sh.tro.is_none() && sh.flute.is_none() && !matches!(sh.mode.as_str(), "drill" | "vcarve" | "vplug" | "chamfer" | "face") && !(sh.mode == "pocket" && job.pocket_strategy == "adaptive")
             });
@@ -2992,14 +3149,14 @@ pub fn generate_full(job: &Job) -> Result<Output, String> {
             // ---- Restmaterial einer Form: Werte des Werkzeugs (kein Material-Profil), dann nur die Stellen, die fehlen ----
             if k >= job.shapes.len() {
                 let k = k - job.shapes.len();
+                // ein Messer räumt kein Restmaterial aus
+                if g.tool.is_some_and(|t| t.knife.is_some()) {
+                    break 'shape;
+                }
                 g.step_z = tool_step;
                 g.plunge = tool_plunge;
                 last_cut_key = String::new();
-                if tool_rpm != g.rpm {
-                    let line = format!("G0 Z{}\n{} S{} {}\nG4 P2 {}\n", f2(SAFE_Z), job.spindle, js_num(tool_rpm), g.c("gc.spindleOn", &[("rpm", js_num(tool_rpm))]), g.c("gc.spinUp", &[]));
-                    g.push(&line);
-                    g.rpm = tool_rpm;
-                }
+                g.respin(tool_rpm);
                 if tool_feed != g.feed_xy {
                     let line = format!("F{} {}\n", js_num(tool_feed), g.c("gc.feed", &[("f", js_num(tool_feed))]));
                     g.push(&line);
@@ -3060,8 +3217,13 @@ pub fn generate_full(job: &Job) -> Result<Output, String> {
                     derived = Shape { kind: "polyline".into(), points: cp.pts.iter().map(|p| [p[0], p[1]]).collect(), closed: cp.closed, converted: true, ..job.shapes[k].clone() };
                     &derived
                 }
+                None if turned.contains(&k) => {
+                    derived = job.shapes[k].turned();
+                    &derived
+                }
                 None => &job.shapes[k],
             };
+            g.both_ways = shape.both_ways && shape.open_ends().is_some();
             g.converted = shape.converted;
             if let Some(id) = shape.parent_chain_id.as_ref().filter(|id| !id.is_empty()) {
                 if !chained.insert(id.clone()) {
@@ -3076,7 +3238,7 @@ pub fn generate_full(job: &Job) -> Result<Output, String> {
             let r = shape.cut.as_ref();
             let f = r.map_or(tool_feed, |r| r.feedrate);
             let s = r.map_or(tool_rpm, |r| r.rpm);
-            g.step_z = r.map_or(tool_step, |r| r.step_z);
+            g.step_z = shape.step_down.unwrap_or(r.map_or(tool_step, |r| r.step_z));
             g.plunge = r.map_or(tool_plunge, |r| r.plunge_feed);
             let key = r.map_or(String::new(), |r| format!("{}|{}|{}|{}", js_num(r.feedrate), js_num(r.rpm), js_num(r.step_z), js_num(r.plunge_feed)));
             if let Some(r) = r {
@@ -3086,12 +3248,7 @@ pub fn generate_full(job: &Job) -> Result<Output, String> {
                 }
             }
             last_cut_key = key;
-            if s != g.rpm {
-                // Drehzahl nur über dem Material ändern, dann kurz hochlaufen lassen
-                let line = format!("G0 Z{}\n{} S{} {}\nG4 P2 {}\n", f2(SAFE_Z), job.spindle, js_num(s), g.c("gc.spindleOn", &[("rpm", js_num(s))]), g.c("gc.spinUp", &[]));
-                g.push(&line);
-                g.rpm = s;
-            }
+            g.respin(s);
             if f != g.feed_xy {
                 let line = format!("F{} {}\n", js_num(f), g.c("gc.feed", &[("f", js_num(f))]));
                 g.push(&line);
@@ -3102,6 +3259,20 @@ pub fn generate_full(job: &Job) -> Result<Output, String> {
             g.n = form_counter;
             g.passes = depth_passes(shape.depth, g.step_z);
             let mode = shape.mode.as_str();
+            // Schleppmesser: jede Kontur genau auf der Linie, alles andere (Tasche, Bohren, V-Carve …) geht damit nicht
+            if let Some(knife) = g.tool.and_then(|t| t.knife) {
+                if !matches!(mode, "outside" | "inside" | "on-line") || shape.pin_mark.is_some() || shape.cbore.is_some() {
+                    g.wn("gcw.knifeMode");
+                    break 'shape;
+                }
+                if shape.skin.is_some() || shape.tab.is_some() || shape.flute.is_some() {
+                    g.wn("gcw.knifePlain");
+                }
+                let line = format!("\n{}\n", g.c("gc.shape", &[("n", form_counter.to_string()), ("type", shape.kind.to_uppercase()), ("mode", "on-line".to_string())]));
+                g.push(&line);
+                g.cut_knife(shape, &knife);
+                break 'shape;
+            }
             if shape.skin_ignored {
                 g.skin_ignored += 1;
             }
@@ -3160,7 +3331,7 @@ pub fn generate_full(job: &Job) -> Result<Output, String> {
                     .filter(|&o| o < job.shapes.len())
                     .filter(|&o| {
                         let sh = &job.shapes[o];
-                        sh.mode == mode && sh.depth == shape.depth && starts[o].start == starts[k].start && starts[o].stage == starts[k].stage && cut_key(sh) == cut_key(shape) && (mode != "vplug" || sh.v_start == shape.v_start)
+                        sh.mode == mode && sh.depth == shape.depth && starts[o].start == starts[k].start && starts[o].stage == starts[k].stage && cut_key(sh) == cut_key(shape) && sh.step_down == shape.step_down && (mode != "vplug" || sh.v_start == shape.v_start)
                     })
                     .collect();
                 v_done.extend(same.iter().copied());
@@ -3299,11 +3470,7 @@ pub fn generate_full(job: &Job) -> Result<Output, String> {
             g.tool_radius = j.dia / 2.0;
             g.step_z = j.step_z;
             g.ramp_tan = j.ramp_tan;
-            if j.rpm != g.rpm {
-                let line = format!("G0 Z{}\n{} S{} {}\nG4 P2 {}\n", f2(SAFE_Z), job.spindle, js_num(j.rpm), g.c("gc.spindleOn", &[("rpm", js_num(j.rpm))]), g.c("gc.spinUp", &[]));
-                g.push(&line);
-                g.rpm = j.rpm;
-            }
+            g.respin(j.rpm);
             let f = skin_feed(&j.set, j.feed);
             g.feed_xy = f;
             g.plunge = mn(j.plunge, f);
@@ -3479,7 +3646,7 @@ mod tests {
         }
     }
     fn job(shapes: Vec<Shape>) -> Job {
-        Job { version: JOB_VERSION, tools: vec![tool()], spindle: "M3".into(), texts: texts(), shapes, pocket_strategy: String::new(), feed_adapt: None, drift: None, helix_tan: 0.0, lead_others: vec![], warn_texts: HashMap::new(), rest_ignored: 0, images: 0, tool_table: false, no_tool: None }
+        Job { version: JOB_VERSION, tools: vec![tool()], spindle: "M3".into(), texts: texts(), shapes, pocket_strategy: String::new(), feed_adapt: None, drift: None, helix_tan: 0.0, lead_others: vec![], warn_texts: HashMap::new(), rest_ignored: 0, images: 0, tool_table: false, no_tool: None, tool_order: vec![] }
     }
 
     /// „Standard“ (kein Werkzeug in der Bibliothek) kann die Vorschau nicht erzeugen – die Bibliothek behält immer ein

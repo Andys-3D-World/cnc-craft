@@ -32,6 +32,9 @@ pub struct SumRow {
     pub tool: Option<usize>,
     pub name: String,
     pub count: String,
+    /// schneidet Teile aus (Kontur außen)
+    pub cuts: bool,
+    pub thread: bool,
 }
 
 /// Werkzeuge im Auftrag: Zeilen, sonst `none`; `hint` = Werkzeugwechsel (leer = keiner)
@@ -64,15 +67,21 @@ pub(crate) fn forget() {
 }
 
 /// Werkzeug-Gruppen (orderToolGroups → tool_groups) als Zeilen wie render_summary in toolpkw.rs
-pub fn summary(tools: &[Value], active: Option<usize>, bed: &[Value], tx: &Texts) -> Summary {
-    let r = crate::toolgroups::run(&json!({ "shapes": bed, "lib": tools, "libLen": tools.len(), "active": active })).unwrap_or(Value::Null);
+pub fn summary(tools: &[Value], active: Option<usize>, bed: &[Value], order: &[Value], tx: &Texts) -> Summary {
+    let r = crate::toolgroups::run(&json!({ "shapes": bed, "lib": tools, "libLen": tools.len(), "active": active, "toolOrder": order })).unwrap_or(Value::Null);
     let groups = r.as_array().cloned().unwrap_or_default();
     let rows = groups
         .iter()
         .map(|g| {
             let tool = g["tool"].as_u64().map(|i| i as usize).filter(|&i| i < tools.len());
             let n = g["shapes"].as_array().map_or(0, Vec::len);
-            SumRow { tool, name: tool.map_or("–".into(), |i| crate::rpanel::tool_label(tools, i)), count: tx.tv("tool.shapeCount", &[("n", n.to_string())]) }
+            let mode = |m: &str| {
+                g["shapes"].as_array().into_iter().flatten().any(|s| {
+                    let f = s["at"].as_u64().and_then(|i| bed.get(i as usize)).unwrap_or(&s["shape"]);
+                    f.is_object() && f["millingMode"].as_str().filter(|x| !x.is_empty()).unwrap_or("outside") == m
+                })
+            };
+            SumRow { cuts: mode("outside"), thread: mode("thread"), tool, name: tool.map_or("–".into(), |i| crate::rpanel::tool_label(tools, i)), count: tx.tv("tool.shapeCount", &[("n", n.to_string())]) }
         })
         .collect();
     let hint = if groups.len() > 1 { tx.tv("tool.changesHint", &[("n", (groups.len() - 1).to_string())]) } else { String::new() };
@@ -150,8 +159,8 @@ impl App {
             let mut c = c.borrow_mut();
             if !c.as_ref().is_some_and(|x| x.sig == sig && x.at.elapsed() < RELOAD) {
                 let st = Settings::load();
-                let (tools, active, bed) = Job { project: &self.project, settings: &st, tx: &self.tx, grbl: None }.tool_library();
-                let summary = summary(&tools, active, &bed, &self.tx);
+                let (tools, active, bed, order) = Job { project: &self.project, settings: &st, tx: &self.tx, grbl: None }.tool_library_order();
+                let summary = summary(&tools, active, &bed, &order, &self.tx);
                 let checklist = crate::run::checklist("mill", st.get(crate::run::CHECKLIST_KEY).as_deref()).is_some();
                 *c = Some(Cache { at: Instant::now(), sig, post: PostSetting::load(&st), checklist, summary, tools, active, bed });
             }
@@ -320,14 +329,34 @@ impl App {
         }
         let w = ui.available_width();
         let mut pick = None;
+        // Reihenfolge von Hand: Zeile anfassen und ziehen (toolorder.rs)
+        let can_drag = s.rows.len() > 1;
+        let mut rects: Vec<Rect> = vec![];
+        let mut drag: Option<(usize, bool)> = None;
         for (i, r) in s.rows.iter().enumerate() {
-            let (rect, resp) = ui.allocate_exact_size(vec2(w, 26.0), if r.tool.is_some() { Sense::click() } else { Sense::hover() });
+            let sense = if can_drag { Sense::click_and_drag() } else if r.tool.is_some() { Sense::click() } else { Sense::hover() };
+            let (rect, _) = ui.allocate_exact_size(vec2(w, 26.0), Sense::hover());
+            let resp = ui.interact(rect, egui::Id::unique(("job-tool-row", i)), sense);
+            rects.push(rect);
+            if resp.dragged() || resp.drag_stopped() {
+                drag = Some((i, resp.drag_stopped()));
+            }
+            if can_drag && resp.hovered() {
+                ui.ctx().set_cursor_icon(if resp.dragged() { egui::CursorIcon::Grabbing } else { egui::CursorIcon::Grab });
+            }
             let p = ui.painter();
             p.rect_filled(rect, 7, BG_INPUT);
             if resp.hovered() && r.tool.is_some() {
                 p.rect_stroke(rect, 7, Stroke::new(1.0, theme::ACCENT), StrokeKind::Inside);
             }
-            let c = rect.left_center() + vec2(7.0 + 9.0, 0.0);
+            let grip = if can_drag { 10.0 } else { 0.0 };
+            if can_drag {
+                for k in 0..6 {
+                    let at = rect.left_center() + vec2(7.0 + (k % 2) as f32 * 4.0, (k / 2) as f32 * 4.0 - 4.0);
+                    p.circle_filled(at, 1.0, MUTED);
+                }
+            }
+            let c = rect.left_center() + vec2(7.0 + 9.0 + grip, 0.0);
             p.circle_filled(c, 9.0, r.tool.map_or(theme::ACCENT, crate::rpanel::tool_color));
             p.text(c, Align2::CENTER_CENTER, (i + 1).to_string(), theme::font(8.8, W::Bold), Color32::WHITE);
             let count = p.layout_no_wrap(r.count.clone(), theme::font(9.6, W::Regular), MUTED);
@@ -339,11 +368,47 @@ impl App {
             p.with_clip_rect(clip).galley(pos2(name_x, rect.center().y - name.size().y / 2.0), name, TEXT);
             p.galley(pos2(cx, rect.center().y - count.size().y / 2.0), count, MUTED);
             if let Some(t) = r.tool {
-                if resp.on_hover_text(self.tx.t("tool.selectByTool")).clicked() {
+                let tip = self.tx.t("tool.selectByTool");
+                let tip = if can_drag { format!("{tip}\n{}", self.tx.t("nat.order.tip")) } else { tip };
+                if resp.on_hover_text(tip).clicked() {
                     pick = Some(t);
                 }
             }
             ui.add_space(4.0 - ui.spacing().item_spacing.y);
+        }
+        let mut order = None;
+        if let (Some((from, done)), Some(y)) = (drag, ui.input(|i| i.pointer.latest_pos().map(|p| p.y))) {
+            let to = rects.iter().position(|r| y < r.center().y).unwrap_or(rects.len());
+            let line = if to < rects.len() { rects[to].min.y - 2.0 } else { rects[rects.len() - 1].max.y + 2.0 };
+            if !done {
+                ui.painter().hline(rects[0].x_range(), line, Stroke::new(2.0, theme::ACCENT));
+                ui.painter().rect_stroke(rects[from], 7, Stroke::new(1.0, theme::ACCENT), StrokeKind::Inside);
+            } else {
+                let tools: Vec<Option<usize>> = s.rows.iter().map(|r| r.tool).collect();
+                let new = crate::toolorder::moved(&tools, from, to);
+                if new != crate::toolorder::moved(&tools, 0, 0) {
+                    order = Some(new);
+                }
+            }
+        }
+        let by_hand = !crate::toolorder::load(&self.project).is_empty();
+        let mut reset = false;
+        if by_hand {
+            reset = ui.link(RichText::new(self.tx.t("nat.order.reset")).font(theme::font(9.2, W::Regular))).on_hover_text(self.tx.t("nat.order.resetTip")).clicked();
+            if s.rows.iter().any(|r| r.thread) {
+                ui.add(egui::Label::new(RichText::new(self.tx.t("nat.order.threads")).font(theme::font(9.2, W::Regular)).color(MUTED)).wrap());
+            }
+            let cuts: Vec<bool> = s.rows.iter().filter(|r| !r.thread).map(|r| r.cuts).collect();
+            if crate::toolorder::loose_parts(&cuts) {
+                ui.add(egui::Label::new(RichText::new(self.tx.t("nat.order.loose")).font(theme::font(9.2, W::Regular)).color(theme::WARNING)).wrap());
+            }
+        }
+        if reset || order.is_some() {
+            let known = Job { project: &self.project, settings: &Settings::load(), tx: &self.tx, grbl: None }.file_tool_ids();
+            let ids: Vec<String> = order.into_iter().flatten().map(|t| t.and_then(|t| known.get(t)).cloned().unwrap_or_default()).collect();
+            crate::toolorder::store(&mut self.project, &ids);
+            forget();
+            self.refresh(false);
         }
         if !s.hint.is_empty() {
             ui.add(egui::Label::new(RichText::new(format!("⏸ {}", s.hint)).font(theme::font(9.2, W::Regular)).color(MUTED)).wrap());
@@ -443,12 +508,12 @@ mod tests {
             json!({ "id": "b", "toolId": "small", "millingMode": "pocket" }),
             json!({ "id": "c", "toolId": "small", "millingMode": "inside" }),
         ];
-        let s = summary(&tools, Some(0), &bed, &t);
+        let s = summary(&tools, Some(0), &bed, &[], &t);
         assert_eq!(s.rows.len(), 2);
-        assert_eq!(s.rows[0], SumRow { tool: Some(1), name: crate::rpanel::tool_label(&tools, 1), count: t.tv("tool.shapeCount", &[("n", "2".into())]) });
+        assert_eq!(s.rows[0], SumRow { cuts: s.rows[0].cuts, thread: false, tool: Some(1), name: crate::rpanel::tool_label(&tools, 1), count: t.tv("tool.shapeCount", &[("n", "2".into())]) });
         assert_eq!(s.rows[1].tool, Some(0));
         assert_eq!(s.hint, t.tv("tool.changesHint", &[("n", "1".into())]));
-        let empty = summary(&tools, Some(0), &[], &t);
+        let empty = summary(&tools, Some(0), &[], &[], &t);
         assert!(empty.rows.is_empty() && empty.hint.is_empty());
         assert_eq!(empty.none, t.t("tool.noShapes"));
     }

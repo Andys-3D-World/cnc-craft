@@ -153,7 +153,7 @@ impl App {
     /// aus dem Fenster „3D-Modell“: Dreiecke in Blickrichtung
     pub(crate) fn open_model_cam(&mut self, name: String, pos: Vec<f32>) {
         let st = Settings::load();
-        let tools = gcode::Job { project: &self.project, settings: &st, tx: &self.tx, grbl: None }.tools_now();
+        let tools = gcode::Job { project: &self.project, settings: &st, tx: &self.tx, grbl: None }.tools_mill();
         let stored = st.json(rc::CAM_KEY);
         let mut m = mc::defaults(&pos, &tools, stored.as_ref());
         let rs = RotSet::load(&st, &self.tx);

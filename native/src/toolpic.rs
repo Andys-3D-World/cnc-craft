@@ -166,8 +166,43 @@ pub struct SideGeo {
     pub photo: Option<Photo>,
 }
 
+/// Schleppmesser von der Seite: Schaft und Halter, unten die schräge Klinge – die Spitze sitzt neben der Drehachse
+fn knife_side(v: &Value, w: f64, h: f64, with_dims: bool) -> SideGeo {
+    let num = |k: &str, d: f64| v.get(k).and_then(Value::as_f64).filter(|x| x.is_finite() && *x >= 0.0).unwrap_or(d);
+    let off = num("knifeOff", 1.0);
+    let r = mx(0.5, num("shankDia", 6.0) / 2.0);
+    let long = mx(1.0, num("fluteLen", 5.0));
+    let total = mx(num("length", 45.0), long * 2.0);
+    // die Klinge in der Zeichnung nie schmaler als zu erkennen
+    let show = mx(off, long * 0.25);
+    let holder = mx(r * 1.5, show * 1.6);
+    let max_r = mx(holder, r);
+    let (pad_x, pad_top, pad_bot) = if with_dims { (64.0, 14.0, 34.0) } else { (4.0, 3.0, 3.0) };
+    let s = mn((w - 2.0 * pad_x) / (2.0 * max_r), (h - pad_top - pad_bot) / total);
+    let by = h - pad_bot - mx(0.0, (h - pad_top - pad_bot - total * s) / 2.0);
+    let at = |x: f64, y: f64| -> P { [w / 2.0 + x * s, by - y * s] };
+    let pair = |l: f64, r: f64, y: f64| (at(l, y), at(r, y));
+    let head = long + (total - long) * 0.4;
+    let body_half = vec![pair(-show, show, long), pair(-holder, holder, long + holder * 0.5), pair(-holder, holder, head), pair(-r, r, head), pair(-r, r, total)];
+    let cut_half = vec![pair(-show, -show, 0.0), pair(-show, show, long)];
+    let around = |half: &[(P, P)]| half.iter().map(|x| x.1).chain(half.iter().rev().map(|x| x.0)).collect::<Vec<P>>();
+    let mut dims = vec![];
+    if with_dims {
+        let fmt = |v: f64| crate::jsmath::js_num(js_round(v * 1000.0) / 1000.0);
+        let y = by + 18.0;
+        dims.push(Dim::Ext(at(-show, 0.0), [at(-show, 0.0)[0], y + 4.0]));
+        dims.push(Dim::Ext([w / 2.0, by - long * s], [w / 2.0, y + 4.0]));
+        dims.push(Dim::Arrow([at(-show, 0.0)[0], y], [w / 2.0, y]));
+        dims.push(Dim::Text { at: [w / 2.0, y + 13.0], anchor: Anchor::Middle, text: format!("{} mm", fmt(off)), angle: false });
+    }
+    SideGeo { body: around(&body_half), cut: around(&cut_half), body_half, cut_half, stripes: vec![], stripe_w: 0.9, dims, photo: None }
+}
+
 /// Seitenansicht wie `side` in toolsvg.rs. Spitze unten, Schaft oben; `shank` = Wort für „Schaft“
 pub fn side(v: &Value, w: f64, h: f64, with_dims: bool, shank: &str) -> SideGeo {
+    if crate::libdata::is_knife(v) {
+        return knife_side(v, w, h, with_dims);
+    }
     let t = Tool::new(v);
     let (g, top, total) = (&t.g, t.top, t.total);
     let max_r = mx(g.diameter, g.shank_dia) / 2.0;
@@ -637,7 +672,8 @@ mod tests {
     fn cases() -> Vec<Value> {
         let defs = crate::libdata::Libs::type_defaults();
         let mut out = vec![];
-        for ty in crate::libdata::TOOL_TYPES {
+        // das Schleppmesser hat nur hier ein eigenes Bild (knife_side)
+        for ty in crate::libdata::TOOL_TYPES.into_iter().filter(|t| *t != "dragknife") {
             let mut t = defs[ty].clone();
             t["type"] = json!(ty);
             out.push(t.clone());
@@ -662,6 +698,22 @@ mod tests {
     }
     fn num(v: &Value, k: &str) -> f64 {
         v[k].as_f64().unwrap_or(0.0)
+    }
+
+    #[test]
+    fn drag_knife_has_its_own_picture() {
+        let mut t = crate::libdata::Libs::type_defaults()["dragknife"].clone();
+        t["type"] = json!("dragknife");
+        for v in [json!(2), json!(0), json!(30), Value::Null] {
+            t["knifeOff"] = v;
+            for (w, h, dims) in [(250.0, 300.0, true), (30.0, 46.0, false), (10.0, 20.0, false)] {
+                let g = side(&t, w, h, dims, "");
+                assert!(g.photo.is_none() && g.dims.is_empty() != dims);
+                assert!(g.body.iter().chain(&g.cut).all(|p| p[0] >= 0.0 && p[0] <= w && p[1] >= 0.0 && p[1] <= h), "{t} {:?}", g.body);
+                // the tip sits beside the axis
+                assert!(g.cut_half[0].0[0] < w / 2.0);
+            }
+        }
     }
 
     #[test]
