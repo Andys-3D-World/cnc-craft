@@ -3,7 +3,7 @@
 //! den gewählten Formen eine KOPIE der Werte (shape.cutData), das Werkzeug bleibt unverändert. Profil für einen anderen
 //! Fräser-Ø: erst nachfragen. Die Werte rechnet cutdata.rs (dieselbe Datei wie in der App: calc, make, cleanCut).
 //! Profile und Materialien liest settings.rs (gespeichert von der App bzw. der Bibliothek des Probestücks, natstore.rs);
-//! hier wird nichts gespeichert. Profile verwalten (Bücher-Knopf, Material-Datenbank der App) gibt es im Probestück noch nicht.
+//! hier wird nichts gespeichert. Der Bücher-Knopf öffnet die Material-Datenbank (matdbwin.rs), die Profile und Materialien ändert.
 //! Nichts hier geht an die Maschine; beim G-Code wendet cam die Grenzen der Maschine erneut an.
 use crate::libdata::{self, js_json, Libs};
 use crate::settings::Settings;
@@ -332,6 +332,11 @@ thread_local! {
     static STATE: RefCell<State> = RefCell::new(State::default());
 }
 
+/// Profile und Materialien beim nächsten Bild neu lesen (die Material-Datenbank hat sie geändert)
+pub fn reload() {
+    STATE.with(|s| s.borrow_mut().libs = None);
+}
+
 impl App {
     /// Liste „Material oder Profil anwenden“ über der Frästiefe (nur mit Auswahl, wie needs-sel in der App).
     /// tools/def: Werkzeuge wie nach dem Öffnen und das Standard-Werkzeug (rpanel.rs), settings: dort gelesen
@@ -368,9 +373,11 @@ impl App {
             })
             .response
             .on_hover_text(&tip);
-            // Profile verwalten (Material-Datenbank der App): im Probestück noch nicht
-            let b = theme::icon_button(ui, &mut self.icons, theme::Look::Strip, theme::Slot::Flow(egui::Vec2::splat(24.0)), "books", 12.0, false, false, None);
-            b.on_hover_text(format!("{}\n\n{}", self.tx.t("mprof.manageTip"), self.tx.t("nat.notYet")));
+            // Profile verwalten: Fenster „Material-Datenbank“ (matdbwin.rs)
+            let b = theme::icon_button(ui, &mut self.icons, theme::Look::Strip, theme::Slot::Flow(egui::Vec2::splat(24.0)), "books", 12.0, false, true, None);
+            if b.on_hover_text(self.tx.t("mprof.manageTip")).clicked() {
+                crate::matdbwin::open();
+            }
         });
         if !status_text.is_empty() {
             ui.add(egui::Label::new(RichText::new(&status_text).font(theme::font(9.2, W::Regular)).color(MUTED)).wrap());

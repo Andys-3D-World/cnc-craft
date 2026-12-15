@@ -456,6 +456,8 @@ mod reliefwin;
 mod rpanel;
 // Material/Fräs-Profil auf die Auswahl anwenden (Reiter „Objekt“, wie src-ui/mprofw.rs)
 mod mprof;
+// Material-Datenbank und eigene Fräs-Profile (matdb.rs der App)
+mod matdbwin;
 // 3D-Modelle: STL/3MF/OBJ lesen, schneiden, erkennen (modelcore.rs, stlwin.rs) – Rechnungen der App unverändert
 #[path = "../../src-tauri/src/stlslice.rs"]
 #[allow(dead_code)]
@@ -1411,6 +1413,7 @@ impl eframe::App for App {
         self.a9b_windows(&ctx);
         self.a11b_windows(&ctx);
         self.places_windows(&ctx);
+        self.matdb_window(&ctx);
         self.gpad_frame(&ctx);
         self.card_frame(&ctx);
         self.phone_frame();
