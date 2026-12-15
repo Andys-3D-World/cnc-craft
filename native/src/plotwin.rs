@@ -10,6 +10,7 @@
 //! Senden nach dem laufenden kleinen Stück, dann geht nur noch `PU;` (Messer hoch) hinaus – was der Plotter schon im
 //! eigenen Speicher hat, schneidet er noch (Pause-Taste am Plotter). Ein Anschluss, an dem die Maschine hängt, wird
 //! abgelehnt. Beim Schließen des Programms wird ein laufendes Senden gestoppt.
+use crate::rpsect;
 use crate::jobtext::js_string;
 use crate::jsmath::{js_round, to_fixed};
 use crate::lathewin::parse_float;
@@ -490,55 +491,57 @@ impl App {
         match self.project.bed_mode(self.project.active) {
             "lathe" => self.lathe_panel(ui),
             "plotter" if !self.ed.sel.is_empty() && self.plot.settings()["kind"] == "pen" => {
-                theme::section(ui, &self.tx.t("plt.penTitle"));
-                let first = self.ed.selected(&self.project).first().map(|s| plotset::pen_of(s)).unwrap_or(1);
-                let mut pick = None;
-                ui.horizontal(|ui| {
-                    ui.label(self.tx.t("plt.pen")).on_hover_text(self.tx.t("plt.penTip"));
-                    egui::ComboBox::from_id_salt("plt-pen").selected_text(first.to_string()).width(80.0).show_ui(ui, |ui| {
-                        for n in 1..=8u32 {
-                            if ui.selectable_label(n == first, n.to_string()).clicked() {
-                                pick = Some(n);
-                            }
-                        }
-                    });
-                });
-                if let Some(n) = pick {
-                    // wie die App: nur die Eigenschaft setzen (kein Schritt im Verlauf), Vorschau weg
-                    let sel: Vec<usize> = self.ed.sel.iter().copied().collect();
-                    for i in sel {
-                        if let Some(s) = self.project.shapes_mut().get_mut(i) {
-                            s["plotPen"] = json!(js_round(n as f64) as i64);
-                        }
-                    }
-                    self.plot.shown = None;
-                }
-                ui.add_space(6.0);
+                let t = self.tx.t("plt.penTitle");
+                rpsect::show(ui, "plt.penTitle", &t, true, |ui| self.pen_body(ui));
             }
             _ => {}
         }
     }
 
+    /// Stift der Auswahl (plt-pen-sec)
+    fn pen_body(&mut self, ui: &mut egui::Ui) {
+        let first = self.ed.selected(&self.project).first().map(|s| plotset::pen_of(s)).unwrap_or(1);
+        let mut pick = None;
+        rpsect::plain_row(ui, &self.tx.t("plt.pen"), &self.tx.t("plt.penTip"), |ui| {
+            rpsect::combo("plt-pen").selected_text(rpsect::combo_text(first.to_string())).width(80.0).show_ui(ui, |ui| {
+                for n in 1..=8u32 {
+                    if ui.selectable_label(n == first, n.to_string()).clicked() {
+                        pick = Some(n);
+                    }
+                }
+            });
+        });
+        if let Some(n) = pick {
+            // wie die App: nur die Eigenschaft setzen (kein Schritt im Verlauf), Vorschau weg
+            let sel: Vec<usize> = self.ed.sel.iter().copied().collect();
+            for i in sel {
+                if let Some(s) = self.project.shapes_mut().get_mut(i) {
+                    s["plotPen"] = json!(js_round(n as f64) as i64);
+                }
+            }
+            self.plot.shown = None;
+        }
+    }
+
     /// Plotter-Bereich im Reiter „Auftrag“ (plotterSettings)
     pub fn plot_section(&mut self, ui: &mut egui::Ui) {
+        let t = self.tx.t("plt.title");
+        rpsect::show(ui, "plt.title", &t, true, |ui| self.plot_body(ui));
+    }
+
+    fn plot_body(&mut self, ui: &mut egui::Ui) {
         let s = self.plot.settings();
         let tx = &self.tx;
-        theme::section(ui, &tx.t("plt.title"));
         let mut sets: Vec<(&'static str, Value)> = vec![];
         let is = |k: &str, v: &str| s[k] == v;
         let row = |ui: &mut egui::Ui, label: &str, tip: &str, add: &mut dyn FnMut(&mut egui::Ui)| {
-            ui.horizontal(|ui| {
-                let r = ui.label(tx.t(label));
-                if !tip.is_empty() {
-                    r.on_hover_text(tx.t(tip));
-                }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| add(ui));
-            });
+            let t = if tip.is_empty() { String::new() } else { tx.t(tip) };
+            rpsect::plain_row(ui, &tx.t(label), &t, |ui| add(ui));
         };
         let combo = |ui: &mut egui::Ui, id: &str, cur: &str, opts: &[(&str, String)]| -> Option<String> {
             let shown = opts.iter().find(|o| o.0 == cur).map(|o| o.1.clone()).unwrap_or_default();
             let mut out = None;
-            egui::ComboBox::from_id_salt(("plt", id)).selected_text(shown).width(150.0).show_ui(ui, |ui| {
+            rpsect::combo(("plt", id)).selected_text(rpsect::combo_text(shown)).width(130.0).show_ui(ui, |ui| {
                 for (v, l) in opts {
                     if ui.selectable_label(*v == cur, l).clicked() && *v != cur {
                         out = Some(v.to_string());
@@ -556,7 +559,7 @@ impl App {
                 if !focused {
                     *b = js_string(&s[key]);
                 }
-                let r = ui.add(egui::TextEdit::singleline(b).id(eid).desired_width(80.0));
+                let r = ui.add(rpsect::field(b).id(eid));
                 crate::calcnum::leave(b, &r);
                 if r.lost_focus() && *b != js_string(&s[key]) {
                     sets.push((key, field_num(b)));
@@ -582,7 +585,7 @@ impl App {
         }
         let flag = |ui: &mut egui::Ui, key: &'static str, label: &str, tip: &str, sets: &mut Vec<(&'static str, Value)>| {
             let mut on = s[key] == true;
-            if ui.checkbox(&mut on, tx.t(label)).on_hover_text(tx.t(tip)).changed() {
+            if rpsect::check(ui, &tx.t(label), &mut on, true).on_hover_text(tx.t(tip)).changed() {
                 sets.push((key, json!(on)));
             }
         };
@@ -596,7 +599,7 @@ impl App {
         flag(ui, "swapXy", "plt.swap", "plt.swapTip", &mut sets);
         flag(ui, "toOrigin", "plt.origin", "plt.originTip", &mut sets);
         let mut only = self.plot.only_sel.unwrap_or(false);
-        let only_changed = ui.checkbox(&mut only, tx.t("plt.onlySel")).on_hover_text(tx.t("plt.onlySelTip")).changed();
+        let only_changed = rpsect::check(ui, &tx.t("plt.onlySel"), &mut only, true).on_hover_text(tx.t("plt.onlySelTip")).changed();
         if is("format", "gcode") {
             num(ui, bufs, "travelSpeed", "plt.travel", "plt.travelTip", &mut sets);
             row(ui, "plt.penMode", "plt.penModeTip", &mut |ui| {
@@ -657,7 +660,7 @@ impl App {
                         refresh = ui.button("↻").on_hover_text(self.tx.t("plt.send.refreshTip")).clicked();
                         let list = self.plot.ports.clone().unwrap_or_default();
                         let shown = list.iter().find(|(v, _)| *v == port).map(|(_, l)| l.clone()).unwrap_or_else(|| port.clone());
-                        egui::ComboBox::from_id_salt("plt-port").selected_text(shown).width(150.0).show_ui(ui, |ui| {
+                        rpsect::combo("plt-port").selected_text(shown).width(150.0).show_ui(ui, |ui| {
                             for (v, l) in &list {
                                 if ui.selectable_label(*v == port, l).clicked() && *v != port {
                                     new_port = Some(v.clone());
@@ -673,7 +676,7 @@ impl App {
                     ui.horizontal(|ui| {
                         ui.label(self.tx.t("plt.send.baud")).on_hover_text(self.tx.t("plt.send.baudTip"));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            egui::ComboBox::from_id_salt("plt-baud").selected_text(baud.to_string()).width(150.0).show_ui(ui, |ui| {
+                            rpsect::combo("plt-baud").selected_text(baud.to_string()).width(150.0).show_ui(ui, |ui| {
                                 for b in BAUDS {
                                     if ui.selectable_label(b == baud, b.to_string()).clicked() && b != baud {
                                         nb = Some(b);
@@ -688,7 +691,7 @@ impl App {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             let opts = [("software", self.tx.t("plt.send.flow.software")), ("hardware", self.tx.t("plt.send.flow.hardware")), ("none", self.tx.t("plt.send.flow.none"))];
                             let shown = opts.iter().find(|o| o.0 == flow).map(|o| o.1.clone()).unwrap_or_default();
-                            egui::ComboBox::from_id_salt("plt-flow").selected_text(shown).width(150.0).show_ui(ui, |ui| {
+                            rpsect::combo("plt-flow").selected_text(shown).width(150.0).show_ui(ui, |ui| {
                                 for (v, l) in &opts {
                                     if ui.selectable_label(*v == flow, l).clicked() && *v != flow {
                                         nf = Some(v.to_string());

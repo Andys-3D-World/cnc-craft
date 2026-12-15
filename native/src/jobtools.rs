@@ -543,7 +543,11 @@ impl App {
             return;
         }
         let proto = if self.link.connected() { self.link.protocol() } else { self.saved_proto() };
-        theme::section(ui, &self.tx.t("rp.positionJob"));
+        let t = self.tx.t("rp.positionJob");
+        crate::rpsect::show(ui, "rp.positionJob", &t, true, |ui| self.position_job_body(ui, &mode, proto));
+    }
+
+    fn position_job_body(&mut self, ui: &mut egui::Ui, mode: &str, proto: &str) {
         let w = ui.available_width();
         let ctx = ui.ctx().clone();
         if mode == "laser" {
@@ -551,20 +555,17 @@ impl App {
             if r.on_hover_text(self.tx.t("frame.tip")).clicked() {
                 self.job_frame(&ctx);
             }
-            ui.add_space(4.0);
         }
         if proto != "ruida" && proto != "k40" {
             let r = theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(w, 26.0)), Some("jobHere"), &self.tx.t("jobhere.title"), self.jt.rx.is_none());
             if r.on_hover_text(self.tx.t("jobhere.tip")).clicked() {
                 self.job_here();
             }
-            ui.add_space(4.0);
         }
         let r = theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(w, 26.0)), Some("clipboard"), &self.tx.t("sheet.btn"), true);
         if r.on_hover_text(self.tx.t("sheet.tip")).clicked() {
             self.sheet_open();
         }
-        ui.add_space(4.0);
     }
 }
 

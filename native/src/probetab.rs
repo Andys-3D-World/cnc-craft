@@ -6,6 +6,7 @@
 //! Einstellungen der Steuerung frisch ($$, still) und prüft den Weg gegen die Maschinengrenzen, bevor etwas fährt.
 //! Ein Stopp in der Zeit beendet ihn. Stopp in der Job-Leiste wirkt immer (beim Antasten: Halt, Jog-Abbruch, Reset).
 //! Nichts davon ist an einer echten Maschine ausprobiert.
+use crate::rpsect;
 use crate::jsmath::{js_num, to_fixed};
 use crate::probeio::{self, CamIn, LimitHere, Pio, ProbeSet, Sides, XySet, LIFT_MAX, PROBE_KEY, XY_KEY};
 use crate::texts::Texts;
@@ -156,7 +157,7 @@ fn store(key: &str, v: String) -> Result<(), String> {
 }
 
 fn small(ui: &mut egui::Ui, text: String, color: Color32) {
-    ui.add(egui::Label::new(RichText::new(text).font(theme::font(9.6, W::Regular)).color(color)).wrap());
+    ui.add(egui::Label::new(RichText::new(text).font(theme::font(9.1, W::Regular)).color(color)).wrap());
 }
 
 impl App {
@@ -442,33 +443,40 @@ impl App {
         self.probe.load();
         let ctx = ui.ctx().clone();
         self.probe_dialogs(&ctx);
-        theme::section(ui, &self.tx.t("pr.title"));
-        self.probe_live(ui);
-        small(ui, self.tx.t("pr.hint"), MUTED);
-        ui.add_space(4.0);
+        // only-mill not-ruida not-k40 not-marlin; läuft gerade etwas, bleibt der Bereich stehen
+        let here = self.project.bed_mode(self.project.active) == "mill" && !matches!(self.proto_now(), "ruida" | "k40" | "marlin");
+        if !here && !self.probe.busy() {
+            return;
+        }
+        let t = self.tx.t("pr.title");
+        rpsect::show(ui, "pr.title", &t, true, |ui| self.probe_body(ui));
+    }
+
+    fn probe_body(&mut self, ui: &mut egui::Ui) {
         // Tasterplatte
-        ui.label(RichText::new(self.tx.t("pr.plateTitle")).font(theme::font(10.2, W::Semi)).color(TEXT));
+        rpsect::sub(ui, &self.tx.t("pr.plateTitle"));
+        self.probe_live(ui);
         self.probe_field(ui, "plate", "pr.plate", "pr.plateTip");
         let w = ui.available_width();
         let can = self.link.connected() && !self.probe.busy() && !self.link.has_job();
-        let r = theme::text_button(ui, &mut self.icons, Btn::Primary, Slot::Flow(vec2(w, 26.0)), Some("triangleDown"), &self.tx.t("pr.plateGo"), can);
+        let r = theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(w, 26.0)), Some("triangleDown"), &self.tx.t("pr.plateGo"), can);
         if r.on_hover_text(self.tx.t("pr.plateGoTip")).clicked() && self.probe_ready(true) {
             let d = js_num(self.probe.set.get("plate"));
             self.probe.confirm = Some((self.tx.tv("pr.plateConfirm", &[("d", d)]), Act::Plate));
         }
-        ui.add_space(8.0);
+        self.xy_section(ui);
         // Werkzeuglängensensor
-        ui.label(RichText::new(self.tx.t("pr.sensorTitle")).font(theme::font(10.2, W::Semi)).color(TEXT));
+        rpsect::sub(ui, &self.tx.t("pr.sensorTitle"));
         self.probe_field(ui, "sx", "pr.sx", "pr.sxTip");
         self.probe_field(ui, "sy", "pr.sy", "pr.syTip");
-        if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(w, 24.0)), Some("pin"), &self.tx.t("pr.here"), true).on_hover_text(self.tx.t("pr.hereTip")).clicked() {
+        if rpsect::wide(ui, &mut self.icons, Some("pin"), &self.tx.t("pr.here"), true).on_hover_text(self.tx.t("pr.hereTip")).clicked() {
             self.probe_here();
         }
         self.probe_field(ui, "sensorH", "pr.sensorH", "pr.sensorHTip");
         self.probe_field(ui, "material", "pr.material", "pr.materialTip");
         let z = self.probe.set.get("sensorH") - self.probe.set.get("material");
         small(ui, self.tx.tv("pr.result", &[("z", to_fixed(z, 2))]), MUTED);
-        let r = theme::text_button(ui, &mut self.icons, Btn::Primary, Slot::Flow(vec2(w, 26.0)), Some("target"), &self.tx.t("pr.sensorGo"), can);
+        let r = theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(w, 26.0)), Some("target"), &self.tx.t("pr.sensorGo"), can);
         if r.on_hover_text(self.tx.t("pr.sensorGoTip")).clicked() && self.probe_ready(true) {
             if self.probe.set.get("sensorSet") == 0.0 || self.probe.set.get("sensorSet").is_nan() {
                 self.log(self.tx.t("pr.sensorNotSet"));
@@ -478,24 +486,17 @@ impl App {
                 self.probe.confirm = Some((q, Act::Sensor(z)));
             }
         }
-        ui.add_space(8.0);
-        // mehr Einstellungen
-        ui.label(RichText::new(self.tx.t("pr.more")).font(theme::font(10.2, W::Semi)).color(TEXT));
-        for (k, l, t) in [("travel", "pr.travel", "pr.travelTip"), ("fast", "pr.fast", "pr.fastTip"), ("slow", "pr.slow", "pr.slowTip"), ("lift", "pr.lift", "pr.liftTip")] {
-            self.probe_field(ui, k, l, t);
-        }
-        ui.add_space(8.0);
         self.hmap_section(ui);
-        ui.add_space(8.0);
-        self.xy_section(ui);
-        ui.add_space(8.0);
+        // mehr Einstellungen
+        let t = self.tx.t("pr.more");
+        rpsect::more(ui, "pr-more", &t, |ui| {
+            for (k, l, t) in [("travel", "pr.travel", "pr.travelTip"), ("fast", "pr.fast", "pr.fastTip"), ("slow", "pr.slow", "pr.slowTip"), ("lift", "pr.lift", "pr.liftTip")] {
+                self.probe_field(ui, k, l, t);
+            }
+        });
         self.tc_section(ui);
-        ui.add_space(6.0);
-        let w = ui.available_width();
-        let g = ui.painter().layout(self.tx.t("nat.machUntested"), theme::font(9.8, W::Regular), WARNING, w - 20.0);
-        let (r, _) = ui.allocate_exact_size(vec2(w, g.size().y + 16.0), Sense::hover());
-        ui.painter().rect_filled(r, 7, WARNING.gamma_multiply(0.08));
-        ui.painter().galley(r.min + vec2(10.0, 8.0), g, WARNING);
+        small(ui, self.tx.t("pr.hint"), MUTED);
+        small(ui, self.tx.t("nat.machUntested"), WARNING);
     }
 
     /// Taster live: offen / Kontakt (Pn:P)
@@ -517,7 +518,6 @@ impl App {
         p.circle_filled(r.left_center() + vec2(12.0, 0.0), 4.5, col);
         p.text(r.left_center() + vec2(24.0, 0.0), Align2::LEFT_CENTER, text, theme::font(9.8, W::Semi), col);
         resp.on_hover_text(self.tx.t("pr.liveTip"));
-        ui.add_space(4.0);
     }
 
     /// ein Zahlenfeld der Antast-Einstellungen (übernommen bei Enter/Verlassen, wie „change“ in probew.rs)
@@ -525,19 +525,16 @@ impl App {
         let cur = js_num(self.probe.set.get(k));
         let id = egui::Id::unique(("pr-field", k));
         let mut commit = None;
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(self.tx.t(label)).font(theme::font(9.6, W::Regular)).color(MUTED)).on_hover_text(self.tx.t(tip));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let focused = ui.memory(|m| m.has_focus(id));
-                let b = self.probe.bufs.entry(k.to_string()).or_default();
-                if !focused {
-                    *b = cur.clone();
-                }
-                let r = ui.add(egui::TextEdit::singleline(b).id(id).desired_width(80.0));
-                if r.lost_focus() {
-                    commit = Some(b.clone());
-                }
-            });
+        rpsect::plain_row(ui, &self.tx.t(label), &self.tx.t(tip), |ui| {
+            let focused = ui.memory(|m| m.has_focus(id));
+            let b = self.probe.bufs.entry(k.to_string()).or_default();
+            if !focused {
+                *b = cur.clone();
+            }
+            let r = ui.add(rpsect::field(b).id(id));
+            if r.lost_focus() {
+                commit = Some(b.clone());
+            }
         });
         if let Some(raw) = commit {
             let v = crate::lathewin::parse_float(&raw);
@@ -579,12 +576,12 @@ impl App {
     // ------------------------------------------------------------------ Höhenkarte (probew.rs: pr-map-*)
 
     fn hmap_section(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new(self.tx.t("hm.title")).font(theme::font(10.2, W::Semi)).color(TEXT));
+        rpsect::sub(ui, &self.tx.t("hm.title"));
         for (k, l, t) in [("mx", "hm.mx", "hm.mxTip"), ("my", "hm.my", "hm.myTip"), ("mnx", "hm.mnx", "hm.mnxTip"), ("mny", "hm.mny", "hm.mnyTip"), ("hop", "hm.hop", "hm.hopTip")] {
             self.probe_field(ui, k, l, t);
         }
         let mut mz = self.probe.set.get("mzero") != 0.0;
-        if ui.checkbox(&mut mz, self.tx.t("hm.mzero")).on_hover_text(self.tx.t("hm.mzeroTip")).changed() {
+        if rpsect::check(ui, &self.tx.t("hm.mzero"), &mut mz, true).on_hover_text(self.tx.t("hm.mzeroTip")).changed() {
             self.probe.set.set("mzero", if mz { 1.0 } else { 0.0 });
             self.probe_save();
         }
@@ -593,7 +590,7 @@ impl App {
         // während des Abtastens = „Abtasten stoppen“ (endet vor dem nächsten Punkt; Stopp in der Job-Leiste hält sofort an)
         let can = running || (self.link.connected() && !self.probe.busy() && !self.link.has_job());
         let label = if running { self.tx.t("hm.stop") } else { self.tx.t("hm.go") };
-        let r = theme::text_button(ui, &mut self.icons, if running { Btn::Secondary } else { Btn::Primary }, Slot::Flow(vec2(w, 26.0)), Some(if running { "stop" } else { "surface" }), &label, can);
+        let r = theme::text_button(ui, &mut self.icons, if running { Btn::Danger } else { Btn::Secondary }, Slot::Flow(vec2(w, 26.0)), Some(if running { "stop" } else { "surface" }), &label, can);
         if r.on_hover_text(self.tx.t("hm.goTip")).clicked() {
             self.hmap_go(running);
         }
@@ -617,11 +614,11 @@ impl App {
             }
         }
         let mut use_it = on;
-        let r = ui.add_enabled(map.is_some(), egui::Checkbox::new(&mut use_it, self.tx.t("hm.use"))).on_hover_text(self.tx.t("hm.useTip"));
+        let r = rpsect::check(ui, &self.tx.t("hm.use"), &mut use_it, map.is_some()).on_hover_text(self.tx.t("hm.useTip"));
         if r.changed() {
             self.hmap_store(map.as_ref(), use_it);
         }
-        if ui.add_enabled(map.is_some() && !running, egui::Button::new(self.tx.t("hm.clear"))).clicked() {
+        if rpsect::wide(ui, &mut self.icons, Some("delete"), &self.tx.t("hm.clear"), map.is_some() && !running).clicked() {
             self.probe.confirm = Some((self.tx.t("hm.clearConfirm"), Act::MapClear));
         }
     }
@@ -661,7 +658,7 @@ impl App {
     // ------------------------------------------------------------------ X/Y antasten
 
     fn xy_section(&mut self, ui: &mut egui::Ui) {
-        theme::section(ui, &self.tx.t("xyp.title"));
+        rpsect::sub(ui, &self.tx.t("xyp.title"));
         let running = self.probe.running.as_ref().is_some_and(|r| r.act == Act::Xy);
         let w = ui.available_width();
         // Art
@@ -726,13 +723,13 @@ impl App {
         for (k, l, t) in rows {
             self.xy_field(ui, k, l, t, running);
         }
-        if kind == "part" && self.probe.sides.count() > 0 && !running && ui.button(self.tx.t("xyp.reset")).clicked() {
+        if kind == "part" && self.probe.sides.count() > 0 && !running && rpsect::wide(ui, &mut self.icons, None, &self.tx.t("xyp.reset"), true).clicked() {
             self.probe.sides = Sides::default();
             self.probe.xy_result.clear();
         }
         let label = if running { self.tx.t("xyp.stop") } else { self.tx.t("xyp.go") };
         let can = running || (self.link.connected() && !self.probe.busy() && !self.link.has_job());
-        let r = theme::text_button(ui, &mut self.icons, if running { Btn::Secondary } else { Btn::Primary }, Slot::Flow(vec2(w, 26.0)), Some(if running { "stop" } else { "target" }), &label, can);
+        let r = theme::text_button(ui, &mut self.icons, if running { Btn::Danger } else { Btn::Secondary }, Slot::Flow(vec2(w, 26.0)), Some(if running { "stop" } else { "target" }), &label, can);
         if r.on_hover_text(self.tx.t("xyp.goTip")).clicked() {
             self.xy_go(running);
         }
@@ -753,19 +750,16 @@ impl App {
         });
         let id = egui::Id::unique(("xyp-field", k));
         let mut commit = None;
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(self.tx.t(label)).font(theme::font(9.6, W::Regular)).color(MUTED)).on_hover_text(self.tx.t(tip));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let focused = ui.memory(|m| m.has_focus(id));
-                let b = self.probe.bufs.entry(format!("xy-{k}")).or_default();
-                if !focused {
-                    *b = cur.clone();
-                }
-                let r = ui.add_enabled(!running, egui::TextEdit::singleline(b).id(id).desired_width(80.0));
-                if r.lost_focus() {
-                    commit = Some(b.clone());
-                }
-            });
+        rpsect::plain_row(ui, &self.tx.t(label), &self.tx.t(tip), |ui| {
+            let focused = ui.memory(|m| m.has_focus(id));
+            let b = self.probe.bufs.entry(format!("xy-{k}")).or_default();
+            if !focused {
+                *b = cur.clone();
+            }
+            let r = ui.add_enabled(!running, rpsect::field(b).id(id));
+            if r.lost_focus() {
+                commit = Some(b.clone());
+            }
         });
         if let Some(raw) = commit {
             self.probe.xy.set_field(k, crate::lathewin::parse_float(&raw));
@@ -825,23 +819,27 @@ impl App {
         self.probe.load();
         let ctx = ui.ctx().clone();
         self.probe_dialogs(&ctx);
-        let w = ui.available_width();
-        let lathe = self.project.bed_mode(self.project.active) == "lathe";
-        // Nullfahrt
-        if !lathe {
-            let can = self.link.connected() && !self.probe.busy();
-            let r = theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(w, 26.0)), Some("home"), &self.tx.t("m.zeroHome"), can);
-            if r.on_hover_text(self.tx.t("m.zeroHomeTip")).clicked() {
-                self.zero_home_click(&ctx);
-            }
-            ui.add_space(4.0);
-        }
-        self.wcs_row(ui, &ctx);
-        if lathe {
+        if self.project.bed_mode(self.project.active) == "lathe" {
             self.lathe_zero(ui, &ctx);
         } else {
             self.cam_section(ui);
         }
+    }
+
+    /// „Nullfahrt“ unter den Knöpfen, über die ganze Breite (m-zero-home)
+    pub fn zero_home_button(&mut self, ui: &mut egui::Ui) {
+        let can = self.link.connected() && !self.probe.busy();
+        let w = ui.available_width();
+        let r = theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(w, 24.0)), Some("home"), &self.tx.t("m.zeroHome"), can);
+        if r.on_hover_text(self.tx.t("m.zeroHomeTip")).clicked() {
+            self.zero_home_click(&ui.ctx().clone());
+        }
+    }
+
+    /// Zeile „Koordinatensystem“ (wcsRow)
+    pub fn wcs_line(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        self.wcs_row(ui, &ctx);
     }
 
     fn zero_home_click(&mut self, ctx: &egui::Context) {
@@ -873,10 +871,10 @@ impl App {
         let mut zero = false;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
-            ui.label(RichText::new(self.tx.t("wcs.label")).font(theme::font(9.6, W::Regular)).color(MUTED)).on_hover_text(self.tx.t("wcs.tip"));
+            ui.label(RichText::new(self.tx.t("wcs.label")).font(theme::font(9.75, W::Regular)).color(MUTED)).on_hover_text(self.tx.t("wcs.tip"));
             ui.add_enabled_ui(!locked, |ui| {
-                egui::ComboBox::from_id_salt("m-wcs")
-                    .selected_text(if shown.is_empty() { "—".to_string() } else { shown.clone() })
+                rpsect::combo("m-wcs")
+                    .selected_text(rpsect::combo_text(if shown.is_empty() { "—".to_string() } else { shown.clone() }))
                     .width(70.0)
                     .show_ui(ui, |ui| {
                         for w in ["G54", "G55", "G56", "G57", "G58", "G59"] {
@@ -885,7 +883,8 @@ impl App {
                             }
                         }
                     });
-                if ui.button(self.tx.t("wcs.zero")).on_hover_text(self.tx.t("wcs.zeroTip")).clicked() {
+                let t = self.tx.t("wcs.zero");
+                if rpsect::wide(ui, &mut self.icons, None, &t, !locked).on_hover_text(self.tx.t("wcs.zeroTip")).clicked() {
                     zero = true;
                 }
             });
@@ -900,24 +899,24 @@ impl App {
                 self.log(format!("{} {e}", self.tx.t("log.error")));
             }
         }
-        ui.add_space(4.0);
     }
 
     /// Drehbank: Nullpunkt setzen, es fährt nichts (latheZero in lathePanel.ts)
     fn lathe_zero(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        theme::section(ui, &self.tx.t("lathe.zero"));
+        let t = self.tx.t("lathe.zero");
+        rpsect::show(ui, "lathe.zero", &t, true, |ui| self.lathe_zero_body(ui, ctx));
+    }
+
+    fn lathe_zero_body(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         small(ui, self.tx.t("lathe.zeroHint"), MUTED);
         let mut go: Option<char> = None;
         for (axis, label, tip) in [('X', "lathe.zeroX", "lathe.zeroXTip"), ('Z', "lathe.zeroZ", "lathe.zeroZTip")] {
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(self.tx.t(label)).font(theme::font(9.6, W::Regular)).color(MUTED)).on_hover_text(self.tx.t(tip));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button(axis.to_string()).clicked() {
-                        go = Some(axis);
-                    }
-                    let b = if axis == 'X' { &mut self.probe.lathe_x } else { &mut self.probe.lathe_z };
-                    ui.add(egui::TextEdit::singleline(b).desired_width(80.0));
-                });
+            rpsect::plain_row(ui, &self.tx.t(label), &self.tx.t(tip), |ui| {
+                if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(28.0, rpsect::FIELD_H)), None, &axis.to_string(), true).clicked() {
+                    go = Some(axis);
+                }
+                let b = if axis == 'X' { &mut self.probe.lathe_x } else { &mut self.probe.lathe_z };
+                ui.add(rpsect::field(b));
             });
         }
         let Some(axis) = go else { return };
@@ -951,8 +950,16 @@ impl App {
     // ------------------------------------------------------------------ Kamera-Nullpunkt (Bild: camwin.rs)
 
     fn cam_section(&mut self, ui: &mut egui::Ui) {
-        theme::section(ui, &self.tx.t("camz.set"));
+        let t = self.tx.t("camz.set");
+        rpsect::show(ui, "camz.set", &t, true, |ui| self.cam_body(ui));
+    }
+
+    fn cam_body(&mut self, ui: &mut egui::Ui) {
         self.cam_picture(ui);
+        // Abstand und Fahrt: not-ruida not-k40 not-marlin (camzerow.rs). Läuft gerade eine Fahrt, bleibt ihr Stopp-Knopf da
+        if matches!(self.proto_now(), "ruida" | "k40" | "marlin") && !self.probe.busy() {
+            return;
+        }
         let mut changed = false;
         ui.horizontal(|ui| {
             ui.label(RichText::new(self.tx.t("camz.offset")).font(theme::font(9.6, W::Regular)).color(MUTED)).on_hover_text(self.tx.t("camz.offTip"));
@@ -965,7 +972,7 @@ impl App {
                     *b = cur;
                 }
                 ui.label(*a);
-                let r = ui.add(egui::TextEdit::singleline(b).id(id).desired_width(60.0));
+                let r = ui.add(rpsect::field_w(b, 52.0).id(id));
                 if r.lost_focus() {
                     let v = crate::cameraoffset::parse_offset_value(Some(&Value::String(b.clone())));
                     if i == 0 {

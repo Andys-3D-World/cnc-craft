@@ -6,6 +6,7 @@
 //! Gespeichert wird unter `cnc_craft_workshop_devices` nur in trial-settings.json (natstore.rs). Adressen, Schlüssel
 //! und Passwörter stehen nur in den Feldern, nie in einer Meldung.
 //! Nichts hier bewegt die Maschine: geschaltet werden nur die eigenen Geräte im Heimnetz.
+use crate::rpsect;
 use crate::texts::Texts;
 use crate::theme::MUTED;
 use crate::workshop::{self, Device};
@@ -182,7 +183,7 @@ impl App {
     pub(crate) fn workshop_section(&mut self, ui: &mut egui::Ui) {
         let Some(ws) = self.a9.ws.as_mut() else { return };
         let mut log = vec![];
-        egui::CollapsingHeader::new(self.tx.t("ws.title")).id_salt("nat-ws").default_open(false).show(ui, |ui| {
+        rpsect::show(ui, "ws.title", &self.tx.t("ws.title"), true, |ui| {
             workshop_ui(ui, &self.tx, ws, &mut log, &mut self.ed.seed);
         });
         for m in log {
@@ -192,7 +193,7 @@ impl App {
 }
 
 fn workshop_ui(ui: &mut egui::Ui, tx: &Texts, ws: &mut Ws, log: &mut Vec<String>, seed: &mut u64) {
-    ui.label(RichText::new(tx.t("ws.intro")).color(MUTED).small());
+    rpsect::hint(ui, &tx.t("ws.intro"), MUTED);
     let mut changed = false;
     let mut del = None;
     let mut test = None;
@@ -210,12 +211,12 @@ fn workshop_ui(ui: &mut egui::Ui, tx: &Texts, ws: &mut Ws, log: &mut Vec<String>
                 changed = true;
             }
             let mut name = d.get("name").and_then(Value::as_str).unwrap_or("").to_string();
-            if ui.add(egui::TextEdit::singleline(&mut name).hint_text(tx.t("ws.namePh")).desired_width(150.0)).changed() {
+            if ui.add(rpsect::text_w(&mut name, (ui.available_width() - 128.0).max(60.0)).hint_text(tx.t("ws.namePh"))).changed() {
                 d.insert("name".into(), json!(name));
                 changed = true;
             }
             let mut kind = d.get("kind").and_then(Value::as_str).unwrap_or("http").to_string();
-            egui::ComboBox::from_id_salt(("ws-kind", i)).selected_text(kind.to_uppercase()).width(70.0).show_ui(ui, |ui| {
+            rpsect::combo(("ws-kind", i)).selected_text(rpsect::combo_text(kind.to_uppercase())).width(70.0).show_ui(ui, |ui| {
                 ui.selectable_value(&mut kind, "http".into(), "HTTP");
                 ui.selectable_value(&mut kind, "mqtt".into(), "MQTT");
             });
@@ -229,14 +230,13 @@ fn workshop_ui(ui: &mut egui::Ui, tx: &Texts, ws: &mut Ws, log: &mut Vec<String>
         });
         let field = |ui: &mut egui::Ui, d: &mut Map<String, Value>, k: &str, key: &str, secret: bool, hint: &str| -> bool {
             let mut changed = false;
-            ui.horizontal(|ui| {
-                ui.add_sized([130.0, 18.0], egui::Label::new(tx.t(key)).truncate()).on_hover_text(tx.t(&format!("{key}Tip")));
+            rpsect::plain_row(ui, &tx.t(key), &tx.t(&format!("{key}Tip")), |ui| {
                 let mut v = match d.get(k) {
                     None | Some(Value::Null) => String::new(),
                     Some(Value::String(s)) => s.clone(),
                     Some(x) => crate::jobtext::js_string(x),
                 };
-                let te = egui::TextEdit::singleline(&mut v).password(secret).hint_text(hint).desired_width(180.0);
+                let te = rpsect::text_w(&mut v, 140.0).password(secret).hint_text(hint);
                 if ui.add(te).changed() {
                     let val = match k {
                         "port" => {
@@ -264,10 +264,9 @@ fn workshop_ui(ui: &mut egui::Ui, tx: &Texts, ws: &mut Ws, log: &mut Vec<String>
             changed |= field(ui, d, "onPayload", "ws.onPayload", false, "");
             changed |= field(ui, d, "offPayload", "ws.offPayload", false, "");
         } else {
-            ui.horizontal(|ui| {
-                ui.add_sized([130.0, 18.0], egui::Label::new(tx.t("ws.method")));
+            rpsect::plain_row(ui, &tx.t("ws.method"), "", |ui| {
                 let mut m = d.get("method").and_then(Value::as_str).unwrap_or("GET").to_string();
-                egui::ComboBox::from_id_salt(("ws-method", i)).selected_text(m.clone()).width(80.0).show_ui(ui, |ui| {
+                rpsect::combo(("ws-method", i)).selected_text(rpsect::combo_text(m.clone())).width(80.0).show_ui(ui, |ui| {
                     for x in ["GET", "POST", "PUT"] {
                         ui.selectable_value(&mut m, x.to_string(), x);
                     }
@@ -312,7 +311,7 @@ fn workshop_ui(ui: &mut egui::Ui, tx: &Texts, ws: &mut Ws, log: &mut Vec<String>
     }
     ui.separator();
     ui.horizontal(|ui| {
-        egui::ComboBox::from_id_salt("ws-preset").selected_text(tx.t(&format!("ws.preset.{}", ws.preset))).width(170.0).show_ui(ui, |ui| {
+        rpsect::combo("ws-preset").selected_text(rpsect::combo_text(tx.t(&format!("ws.preset.{}", ws.preset)))).width(170.0).show_ui(ui, |ui| {
             for p in PRESETS {
                 ui.selectable_value(&mut ws.preset, p.to_string(), tx.t(&format!("ws.preset.{p}")));
             }

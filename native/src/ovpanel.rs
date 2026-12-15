@@ -11,7 +11,7 @@
 use crate::jsmath::js_num;
 use crate::protos::Conn;
 use crate::theme::{self, Btn, Slot, W};
-use crate::theme::{MUTED, SUCCESS, TEXT};
+use crate::theme::MUTED;
 use crate::App;
 use eframe::egui::{self, vec2, RichText};
 use serde_json::Value;
@@ -127,6 +127,14 @@ pub struct OvUi {
     was_connected: bool,
 }
 
+/// Name links in einer Override-Zeile (.m-ov-row)
+fn ov_label(ui: &mut egui::Ui, width: f32, text: &str) {
+    ui.allocate_ui_with_layout(vec2(width, 22.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+        ui.set_width(width);
+        ui.add(egui::Label::new(RichText::new(text).font(theme::font(9.75, W::Regular)).color(MUTED)).truncate());
+    });
+}
+
 impl App {
     /// ein Override-Byte senden (Klick auf −/100 %/+ oder Eilgang)
     fn ov_byte(&mut self, b: u8) -> bool {
@@ -203,12 +211,12 @@ impl App {
         let mut click = None;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
-            ui.add_sized(vec2(w - 3.0 * 4.0 - 26.0 * 2.0 - 64.0, 22.0), egui::Label::new(RichText::new(label).font(theme::font(9.6, W::Regular)).color(TEXT)));
+            ov_label(ui, w - 3.0 * 4.0 - 26.0 * 2.0 - 54.0, label);
             let shown = format!("{}%", js_num(self.b3.ov.sliders[if idx == 0 { 0 } else { 1 }].value));
             if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(26.0, 22.0)), None, "−", true).clicked() {
                 click = Some(bytes[0]);
             }
-            if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(64.0, 22.0)), None, &shown, true).on_hover_text(self.tx.t("m.ovResetTip")).clicked() {
+            if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(54.0, 22.0)), None, &shown, true).on_hover_text(self.tx.t("m.ovResetTip")).clicked() {
                 click = Some(bytes[1]);
             }
             if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(26.0, 22.0)), None, "+", true).clicked() {
@@ -228,9 +236,13 @@ impl App {
             s.value = self.link.ov[idx];
         }
         let w = ui.available_width();
-        ui.spacing_mut().slider_width = (w - 8.0).max(60.0);
         let mut v = s.value;
-        let r = ui.add_enabled(conn, egui::Slider::new(&mut v, OV_MIN..=OV_MAX).step_by(1.0).show_value(false));
+        let r = ui
+            .scope(|ui| {
+                crate::rpsect::slider_look(ui, w);
+                ui.add_enabled(conn, egui::Slider::new(&mut v, OV_MIN..=OV_MAX).step_by(1.0).show_value(false).trailing_fill(true))
+            })
+            .inner;
         let s = &mut self.b3.ov.sliders[i];
         s.busy = r.dragged();
         if r.double_clicked() {
@@ -255,8 +267,7 @@ impl App {
         }
         let mode = self.project.bed_mode(self.project.active).to_string();
         let marlin = self.link.protocol() == "marlin";
-        ui.add_space(4.0);
-        ui.label(RichText::new(self.tx.t("m.overrides")).font(theme::font(10.0, W::Bold)).color(MUTED));
+        crate::rpsect::ov_title(ui, &self.tx.t("m.overrides"));
         let feed = self.tx.t("m.ovFeed");
         self.ov_row(ui, &feed, [FEED[2], FEED[0], FEED[1]], 0);
         self.ov_slider(ui, 0, 0);
@@ -271,7 +282,7 @@ impl App {
             let mut click = None;
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
-                ui.add_sized(vec2(w - 3.0 * 48.0 - 12.0, 22.0), egui::Label::new(RichText::new(self.tx.t("m.ovRapid")).font(theme::font(9.6, W::Regular)).color(TEXT)));
+                ov_label(ui, w - 3.0 * 48.0 - 12.0, &self.tx.t("m.ovRapid"));
                 for (b, l) in [(RAPID25, "25%"), (RAPID50, "50%"), (RAPID100, "100%")] {
                     let kind = if l == rapid { Btn::Primary } else { Btn::Secondary };
                     if theme::text_button(ui, &mut self.icons, kind, Slot::Flow(vec2(48.0, 22.0)), None, l, true).clicked() {
@@ -284,7 +295,6 @@ impl App {
             }
         }
         ui.add(egui::Label::new(RichText::new(self.tx.t("sp.ovHint")).font(theme::font(9.4, W::Regular)).color(MUTED)).wrap());
-        ui.add_space(4.0);
     }
 
     /// Plasma-Einstellungen der Höhenregelung (thc, thcOut)
@@ -332,7 +342,7 @@ impl App {
                 None => self.tx.t("thc.stateUnknown"),
             }
         };
-        ui.label(RichText::new(text).font(theme::font(10.0, W::Bold)).color(if act == Some(true) { SUCCESS } else { MUTED }));
+        crate::rpsect::badge(ui, &text, act == Some(true));
         let can = conn && thc != "none" && !self.link.has_job() && !self.probe.busy() && !self.runner.busy() && !self.b3.mac.running();
         let w = ui.available_width();
         let mut click = None;
@@ -351,7 +361,6 @@ impl App {
         }
         let hint = self.tx.tv(&format!("thc.manual.{thc}"), &[("out", out)]);
         ui.add(egui::Label::new(RichText::new(hint).font(theme::font(9.4, W::Regular)).color(MUTED)).wrap());
-        ui.add_space(4.0);
     }
 }
 

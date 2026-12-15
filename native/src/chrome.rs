@@ -104,7 +104,7 @@ pub fn base_title() -> String {
 }
 
 /// Kästchen wie in der App (macOS, dunkel): an = Haken auf dunklem Feld, aus = Rahmen
-fn checkbox(p: &egui::Painter, b: Rect, on: bool, hover: bool, a: f32) {
+pub(crate) fn checkbox(p: &egui::Painter, b: Rect, on: bool, hover: bool, a: f32) {
     if on {
         p.rect_filled(b, 3.5, Color32::from_white_alpha(10));
         let s = Stroke::new(1.7, TEXT.gamma_multiply(a));

@@ -63,6 +63,16 @@ enum Act {
     Close,
 }
 
+/// Text der Maschinen-Zeile: Name aus dem Profil (sonst der gemerkte), Maße in der gewählten Einheit
+pub fn machine_line_text(tx: &crate::texts::Texts, sv: &Value) -> String {
+    let name = match machprof::profile_by_id(s(sv, "id")) {
+        Some(p) => machprof::profile_name(tx, p),
+        None => s(sv, "name").to_string(),
+    };
+    let len = |k: &str| crate::units::fmt_len_short(num(sv, k), 1.0, crate::unitfld::inch());
+    format!("{} · {} × {} {}", tx.tv("mw.current", &[("name", name)]), len("w"), len("h"), crate::unitfld::unit())
+}
+
 impl App {
     pub(crate) fn cur_mode(&self) -> String {
         self.project.bed_mode(self.project.active).to_string()
@@ -176,12 +186,37 @@ impl App {
         self.store_saved();
     }
 
-    /// Nullpunkt gewählt (Seite „Programm“): nur in der gemerkten Maschine
+    /// Nullpunkt gewählt (Seite „Programm“, Auftrag → Einstellungen): nur in der gemerkten Maschine
     pub fn mw_set_origin(&mut self, o: &str) {
         let Some(sv) = self.mset.saved.as_mut() else { return };
         if s(sv, "origin") != o {
             sv["origin"] = json!(o);
             self.store_saved();
+        }
+    }
+
+    /// Zeile „Maschine: … · 600 × 400 mm“ mit dem Knopf „Maschine wählen“ (machineLineHtml, refresh_line in mwflow.rs)
+    pub(crate) fn machine_line(&mut self, ui: &mut egui::Ui) {
+        let line = self.mset.saved.as_ref().map(|sv| machine_line_text(&self.tx, sv));
+        let (text, col) = match line {
+            Some(t) => (t, TEXT),
+            None => (self.tx.t("mw.none"), crate::theme::WARNING),
+        };
+        let t = self.tx.t("mw.open");
+        let bw = ui.painter().layout_no_wrap(t.clone(), theme::font(9.9, W::Regular), TEXT).size().x + 33.0;
+        let mut open = false;
+        ui.horizontal(|ui| {
+            let w = (ui.available_width() - bw - 6.0).max(40.0);
+            // Name und Maße: zu lang = mit „…“ abgeschnitten, ganz im Hinweis. Reiner Text, nichts wird ausgewertet
+            ui.allocate_ui_with_layout(egui::vec2(w, 24.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                ui.set_width(w);
+                ui.add(egui::Label::new(RichText::new(&text).font(theme::font(9.62, W::Regular)).color(col)).truncate()).on_hover_text(&text);
+            });
+            let r = theme::text_button(ui, &mut self.icons, theme::Btn::Secondary, theme::Slot::Flow(egui::vec2(bw, 24.0)), Some("compass"), &t, true);
+            open = r.on_hover_text(self.tx.t("mw.openTip")).clicked();
+        });
+        if open {
+            self.mw_open(false);
         }
     }
 
@@ -448,6 +483,25 @@ fn wiz_ui(ctx: &egui::Context, tx: &crate::texts::Texts, w: &mut Wiz, connected:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Zeile unter „Verbinden“ und „Arbeitsfläche“ wie refresh_line in mwflow.rs: Name aus dem Profil, sonst der gemerkte
+    #[test]
+    fn machine_line_like_the_app() {
+        let tx = crate::texts::Texts::new("de");
+        let name = |n: &str| tx.tv("mw.current", &[("name", n.to_string())]);
+        // fremder Name bleibt reiner Text
+        let own = json!({ "id": "gibt-es-nicht", "name": "Meine <b>Fräse</b>", "w": 600, "h": 400.5 });
+        assert_eq!(machine_line_text(&tx, &own), format!("{} · 600 × 400.5 mm", name("Meine <b>Fräse</b>")));
+        let p = &machprof::profiles()[0];
+        let known = json!({ "id": s(p, "id"), "name": "alt", "w": 300, "h": 200 });
+        assert_eq!(machine_line_text(&tx, &known), format!("{} · 300 × 200 mm", name(&machprof::profile_name(&tx, p))));
+        for (l, _) in crate::texts::LANGS {
+            let tx = crate::texts::Texts::new(l);
+            for k in ["mw.open", "mw.openTip", "rp.origin", "rp.workArea", "unit.select", "unit.selectTip", "unit.mm", "unit.in"] {
+                assert!(tx.has(k), "{l}: {k}");
+            }
+        }
+    }
 
     #[test]
     fn wizard_texts_exist_in_every_language() {

@@ -16,8 +16,8 @@ use crate::settings::{self, Settings};
 use crate::texts::{plain, Texts};
 use crate::theme::{self, Btn, Slot, W};
 use crate::theme::{MUTED, WARNING};
-use crate::{jsmath, rotarystock, App};
-use eframe::egui::{self, vec2, Align, Layout, RichText};
+use crate::{jsmath, rotarystock, rpsect, App};
+use eframe::egui::{self, vec2, RichText};
 use serde_json::{json, Map, Value};
 use std::cell::RefCell;
 
@@ -36,6 +36,8 @@ thread_local! {
 struct Page {
     text: std::collections::HashMap<String, String>,
     pocket: Option<String>,
+    /// Nullpunkt ohne gewählte Maschine (nur das Feld der Seite)
+    origin: Option<String>,
 }
 thread_local! {
     static PAGE: RefCell<Page> = RefCell::new(Page::default());
@@ -129,34 +131,23 @@ pub(crate) fn num_in(ui: &mut egui::Ui, name: &str, shown: String, enabled: bool
         if !focused {
             *buf = if kind.is_some() { crate::unitfld::to_field(&shown) } else { shown.clone() };
         }
-        let r = ui.add_enabled(enabled, egui::TextEdit::singleline(buf).id(id).desired_width(70.0).font(theme::font(10.0, W::Regular)).margin(vec2(5.0, 3.0)));
+        let r = ui.add_enabled(enabled, rpsect::field(buf).id(id));
         (r.lost_focus() && !ui.input(|i| i.key_pressed(egui::Key::Escape))).then(|| { let v = crate::calcnum::resolve(buf); if kind.is_some() { crate::unitfld::from_field(&v, &shown) } else { v } })
     })
 }
 pub(crate) fn row<R>(ui: &mut egui::Ui, text: &str, tip: &str, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
-    let shown = crate::unitfld::row_begin(text);
-    let out = ui
-        .horizontal(|ui| {
-            let r = ui.label(RichText::new(shown).font(theme::font(9.8, W::Regular)).color(MUTED));
-            if !tip.is_empty() {
-                r.on_hover_text(plain(tip));
-            }
-            ui.with_layout(Layout::right_to_left(Align::Center), add).inner
-        })
-        .inner;
-    crate::unitfld::row_end();
-    out
+    rpsect::row(ui, text, tip, add)
 }
 pub(crate) fn check(ui: &mut egui::Ui, tx: &Texts, key: &str, tip: &str, on: bool, enabled: bool) -> Option<bool> {
     let mut v = on;
-    let r = ui.add_enabled(enabled, egui::Checkbox::new(&mut v, tx.t(key)));
+    let r = rpsect::check(ui, &tx.t(key), &mut v, enabled);
     let r = if tip.is_empty() { r } else { r.on_hover_text(plain(&tx.t(tip))) };
     r.changed().then_some(v)
 }
 fn combo(ui: &mut egui::Ui, name: &str, cur: &str, opts: &[(&str, String)]) -> Option<String> {
     let shown = opts.iter().find(|o| o.0 == cur).map(|o| o.1.clone()).unwrap_or_else(|| cur.to_string());
     let mut v = cur.to_string();
-    egui::ComboBox::from_id_salt(("rp-job-combo", name)).width(130.0).selected_text(shown).show_ui(ui, |ui| {
+    rpsect::combo(("rp-job-combo", name)).width(130.0).selected_text(rpsect::combo_text(shown)).show_ui(ui, |ui| {
         for (val, text) in opts {
             ui.selectable_value(&mut v, val.to_string(), text);
         }
@@ -204,7 +195,7 @@ impl App {
             let mut patch = Map::new();
             let mut pierce = crate::rpstock::PierceOut::default();
             if laser {
-                theme::section(ui, &tx.t("laser.settings"));
+                rpsect::show(ui, "laser.settings", &tx.t("laser.settings"), true, |ui| {
                 if let Some(v) = row(ui, &tx.t("laser.sMax"), &tx.t("laser.sMaxTip"), |ui| num_in(ui, "laser-smax", js(&s["sMax"]), true)) {
                     patch.insert("sMax".into(), jn(parse_float(&v)));
                 }
@@ -214,8 +205,8 @@ impl App {
                     }
                 }
                 hint(ui, &tx.t("laser.grblHint"));
+                });
             } else {
-                theme::section(ui, &tx.t("plasma.settings"));
                 let z = s["useZ"] == json!(true);
                 let probe = s["probe"] == json!(true);
                 let num = |ui: &mut egui::Ui, key: &str, label: &str, tip: &str, enabled: bool, patch: &mut Map<String, Value>| {
@@ -224,6 +215,7 @@ impl App {
                         patch.insert(key.into(), jn(parse_float(&v)));
                     }
                 };
+                rpsect::show(ui, "plasma.settings", &tx.t("plasma.settings"), true, |ui| {
                 if let Some(v) = check(ui, tx, "plasma.useZ", "plasma.useZTip", z, true) {
                     patch.insert("useZ".into(), json!(v));
                 }
@@ -245,7 +237,8 @@ impl App {
                 // Einstich-Zähler (rpstock.rs); gezählt wird nach Plasma-Aufträgen an der Maschine (noch nicht im Probestück)
                 pierce = crate::rpstock::pierces_ui(ui, tx);
                 hint(ui, &tx.t("plasma.hint"));
-                theme::section(ui, &tx.t("thc.title"));
+                });
+                rpsect::show(ui, "thc.title", &tx.t("thc.title"), true, |ui| {
                 let thc = s["thc"].as_str().unwrap_or("none").to_string();
                 let opts = [("none", tx.t("thc.none")), ("external", tx.t("thc.external")), ("grblhal", tx.t("thc.grblhal"))];
                 if let Some(v) = row(ui, &tx.t("thc.mode"), &tx.t("thc.modeTip"), |ui| combo(ui, "thc", &thc, &opts)) {
@@ -264,6 +257,7 @@ impl App {
                 num(ui, "smallHole", "thc.smallHole", "thc.smallHoleTip", true, &mut patch);
                 num(ui, "holeSpeed", "thc.holeSpeed", "thc.holeSpeedTip", true, &mut patch);
                 hint(ui, &tx.tv(&format!("thc.hint.{thc}"), &[("out", js(&s["thcOut"]))]));
+                });
             }
             if !patch.is_empty() {
                 self.rp_set_settings(k, Value::Object(patch));
@@ -271,14 +265,20 @@ impl App {
             self.rp_pierces_apply(ui, pierce);
         }
         if mode == "mill" {
-            self.rp_mill_adv(ui, &st);
+            let t = self.tx.t("rp.gcodeAdv");
+            rpsect::show(ui, "rp.gcodeAdv", &t, true, |ui| self.rp_mill_adv(ui, &st));
         }
-        self.rp_work_area(ui);
+        // Nullpunkt (not-cut: beim Schneideplotter gibt es keinen)
+        if !self.plot_cut() {
+            let t = self.tx.t("rp.origin");
+            rpsect::show(ui, "rp.origin", &t, true, |ui| self.rp_origin(ui));
+        }
+        let t = self.tx.t("rp.workArea");
+        rpsect::show(ui, "rp.workArea", &t, true, |ui| self.rp_work_area(ui));
     }
 
     fn rp_mill_adv(&mut self, ui: &mut egui::Ui, st: &Settings) {
         let tx = &self.tx;
-        theme::section(ui, &tx.t("rp.gcodeAdv"));
         let cur = PAGE.with(|p| p.borrow().pocket.clone()).unwrap_or_else(|| "linear".into());
         let opts = [("linear", tx.t("rp.pocketParallel")), ("spiral", tx.t("rp.pocketContour")), ("adaptive", tx.t("rp.pocketAdaptive"))];
         if let Some(v) = row(ui, &tx.t("rp.pocketStrategy"), &tx.t("rp.pocketStrategyTip"), |ui| combo(ui, "pocket", &cur, &opts)) {
@@ -310,10 +310,38 @@ impl App {
         }
     }
 
-    /// Arbeitsfläche: Größe des Betts (in der App die Felder bed-w / bed-h, gespeichert mit dem Projekt)
+    /// Nullpunkt der Maschine (vier Ecken). Wie in der App gehört er zur gewählten Maschine und zählt nur für die
+    /// Umrechnung auf Ruida und K40 (ruidaOptions: `origin`, gelesen beim Verbinden, beim Start und bei „.rd speichern“) –
+    /// der G-Code selbst ist für jede Ecke gleich. Ohne gewählte Maschine merkt ihn auch die App nur auf der Seite
+    fn rp_origin(&mut self, ui: &mut egui::Ui) {
+        let saved = self.mset.saved.as_ref().map(|m| m.get("origin").and_then(Value::as_str).unwrap_or("bottom-left").to_string());
+        let has = saved.is_some();
+        let cur = saved.or_else(|| PAGE.with(|p| p.borrow().origin.clone())).unwrap_or_else(|| "bottom-left".into());
+        let mut pick = None;
+        let w = (ui.available_width() - 6.0) / 2.0;
+        for pair in [["top-left", "top-right"], ["bottom-left", "bottom-right"]] {
+            ui.horizontal(|ui| {
+                for o in pair {
+                    if rpsect::radio(ui, w, &self.tx.t(crate::machprof::origin_key(o)), cur == o).clicked() && cur != o {
+                        pick = Some(o);
+                    }
+                }
+            });
+        }
+        if let Some(o) = pick {
+            if has {
+                self.mw_set_origin(o);
+            } else {
+                PAGE.with(|p| p.borrow_mut().origin = Some(o.to_string()));
+            }
+        }
+    }
+
+    /// Arbeitsfläche: gewählte Maschine, Größe des Betts (in der App die Felder bed-w / bed-h, gespeichert mit dem
+    /// Projekt), Einheit der Anzeige
     fn rp_work_area(&mut self, ui: &mut egui::Ui) {
+        self.machine_line(ui);
         let tx = &self.tx;
-        theme::section(ui, &tx.t("rp.workArea"));
         let [w, h] = self.project.bed;
         let mut set = None;
         if let Some(t) = row(ui, &tx.t("rp.bedW"), "", |ui| num_in(ui, "bed-w", jsmath::js_num(w), true)) {
@@ -322,10 +350,16 @@ impl App {
         if let Some(t) = row(ui, &tx.t("rp.bedH"), "", |ui| num_in(ui, "bed-h", jsmath::js_num(h), true)) {
             set = Some((w, parse_float(&t)));
         }
+        let inch = crate::unitfld::inch();
+        let opts = [("mm", tx.t("unit.mm")), ("in", tx.t("unit.in"))];
+        let unit = rpsect::plain_row(ui, &tx.t("unit.select"), &tx.t("unit.selectTip"), |ui| combo(ui, "unit", if inch { "in" } else { "mm" }, &opts));
         let wd = ui.available_width();
         let t = tx.t("rp.syncBed");
-        if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(wd, 24.0)), Some("refresh"), &t, true).clicked() {
+        if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(wd, 24.0)), Some("robot"), &t, true).clicked() {
             self.rp_sync_bed();
+        }
+        if let Some(u) = unit {
+            self.unit_choose(u == "in");
         }
         if let Some((nw, nh)) = set.filter(|(a, b)| a.is_finite() && b.is_finite() && *a > 0.0 && *b > 0.0) {
             if [nw, nh] != self.project.bed {
@@ -406,12 +440,16 @@ impl App {
         if mode == "plasma" || mode == "lathe" || mode == "plotter" {
             return;
         }
+        let t = self.tx.t("rot.title");
+        rpsect::show(ui, "rot.title", &t, true, |ui| self.rp_rotary(ui, mode == "laser"));
+    }
+
+    /// Drehachse (src-ui/rotaryw.rs)
+    fn rp_rotary(&mut self, ui: &mut egui::Ui, laser: bool) {
         let st = Settings::load();
         let tx = &self.tx;
-        let laser = mode == "laser";
         let mut r = rotary_load(&st);
         let mut open3d = false;
-        theme::section(ui, &format!("⟳ {}", tx.t("rot.title")));
         let mut patch = Map::new();
         let on = r["on"] == json!(true);
         if let Some(v) = check(ui, tx, "rot.on", "rot.onTip", on, true) {

@@ -513,6 +513,7 @@ mod bodywin;
 mod twowin;
 mod a6b;
 mod rpjob;
+mod rpsect;
 
 // Lange Platte: fertiges Fräsprogramm in Abschnitte mit Passstiften teilen (longwin.rs)
 #[path = "../../src-tauri/src/longboard.rs"]

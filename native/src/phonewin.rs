@@ -6,6 +6,7 @@
 //! im Faden des Servers (wie remote_halt: Job beenden, sonst Halt und danach Reset, Jog-Abbruch), danach drückt die
 //! Oberfläche selbst „Stopp“ (Stopp-Zähler: Antasten, Werkzeugwechsel, Gamepad … hören auf). Kein Not-Aus.
 //! NICHT an einer echten Maschine ausprobiert.
+use crate::rpsect;
 use crate::machine::Machine;
 use crate::remote::{self, Act};
 use crate::theme::MUTED;
@@ -130,10 +131,10 @@ impl App {
     pub(crate) fn phone_section(&mut self, ui: &mut egui::Ui) {
         let tx = &self.tx;
         let mut toggle = None;
-        egui::CollapsingHeader::new(tx.t("rem.title")).id_salt("nat-phone").default_open(false).show(ui, |ui| {
-            ui.label(RichText::new(tx.t("rem.intro")).color(MUTED).small());
+        rpsect::show(ui, "rem.title", &tx.t("rem.title"), true, |ui| {
+            rpsect::hint(ui, &tx.t("rem.intro"), MUTED);
             let mut on = self.phone.info.is_some();
-            if ui.checkbox(&mut on, tx.t("rem.on")).on_hover_text(tx.t("rem.onTip")).changed() {
+            if rpsect::check(ui, &tx.t("rem.on"), &mut on, true).on_hover_text(tx.t("rem.onTip")).changed() {
                 toggle = Some(on);
             }
             if let Some(i) = &self.phone.info {
@@ -143,7 +144,7 @@ impl App {
                     ui.label(tx.t("rem.code"));
                     ui.label(RichText::new(&i.code).monospace().strong());
                 });
-                ui.add(egui::Label::new(RichText::new(tx.t("rem.hint")).color(MUTED).small()).wrap());
+                rpsect::hint(ui, &tx.t("rem.hint"), MUTED);
             }
         });
         match toggle {

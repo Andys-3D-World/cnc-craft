@@ -325,7 +325,18 @@ impl App {
     /// Maschine → Extras
     pub fn machine_extra_tab(&mut self, ui: &mut egui::Ui) {
         self.b3.mac.load();
-        theme::section(ui, &self.tx.t("macro.section"));
+        // not-ruida not-k40
+        if !matches!(self.proto_now(), "ruida" | "k40") || self.b3.mac.running() {
+            let t = self.tx.t("macro.section");
+            crate::rpsect::show(ui, "macro.section", &t, true, |ui| self.macro_body(ui));
+        }
+        // darunter Werkstatt-Geräte und überwachter Ordner (watchwin.rs)
+        self.machine_extra_rest(ui);
+        ui.add_space(8.0);
+        ui.add(egui::Label::new(RichText::new(self.tx.t("nat.machUntested")).font(theme::font(9.1, W::Regular)).color(WARNING)).wrap());
+    }
+
+    fn macro_body(&mut self, ui: &mut egui::Ui) {
         let w = ui.available_width();
         let running = self.b3.mac.running.as_ref().map(|r| r.id.clone());
         let blocked = !self.macro_blocked().is_empty();
@@ -347,11 +358,9 @@ impl App {
                     }
                 }
             });
-            ui.add_space(4.0);
         }
         if list.is_empty() {
             ui.add(egui::Label::new(RichText::new(self.tx.t("macro.empty")).font(theme::font(9.6, W::Regular)).color(MUTED)).wrap());
-            ui.add_space(4.0);
         }
         let label = self.tx.t("macro.edit");
         if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(w, 24.0)), Some("pencil"), &label, running.is_none()).on_hover_text(self.tx.t("macro.editTip")).clicked() {
@@ -364,17 +373,15 @@ impl App {
         }
         // Makro nach einem Ereignis
         if !list.is_empty() {
-            ui.add_space(6.0);
-            ui.label(RichText::new(self.tx.t("macro.ev.title")).font(theme::font(9.6, W::Semi)).color(MUTED)).on_hover_text(self.tx.t("macro.ev.tip"));
+            crate::rpsect::sub(ui, &self.tx.t("macro.ev.title"));
             let mut changed = false;
             for (ev, key) in macros::EVENTS {
                 let cur = macros::chosen(Some(&self.b3.mac.ev), ev);
                 let cur = if self.b3.mac.find(&cur).is_some() { cur } else { String::new() };
                 let mut sel = cur.clone();
                 let shown = self.b3.mac.find(&cur).map(|m| m.name.clone()).unwrap_or_else(|| self.tx.t("macro.ev.none"));
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(self.tx.t(key)).font(theme::font(9.6, W::Regular)).color(TEXT)).on_hover_text(self.tx.t("macro.ev.tip"));
-                    egui::ComboBox::from_id_salt(("macro-ev", ev)).selected_text(shown).width(ui.available_width() - 4.0).show_ui(ui, |ui| {
+                crate::rpsect::plain_row(ui, &self.tx.t(key), &self.tx.t("macro.ev.tip"), |ui| {
+                    crate::rpsect::combo(("macro-ev", ev)).selected_text(crate::rpsect::combo_text(shown)).width(120.0).show_ui(ui, |ui| {
                         ui.selectable_value(&mut sel, String::new(), self.tx.t("macro.ev.none"));
                         for m in &list {
                             ui.selectable_value(&mut sel, m.id.clone(), m.name.clone());
@@ -392,10 +399,6 @@ impl App {
                 }
             }
         }
-        // darunter Werkstatt-Geräte und überwachter Ordner (watchwin.rs)
-        self.machine_extra_rest(ui);
-        ui.add_space(6.0);
-        ui.add(egui::Label::new(RichText::new(self.tx.t("nat.machUntested")).font(theme::font(9.8, W::Regular)).color(WARNING)).wrap());
     }
 
     /// Fenster „Makros bearbeiten“ (macrow.rs der App)

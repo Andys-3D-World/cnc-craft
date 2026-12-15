@@ -8,7 +8,7 @@ use crate::settings::{Settings, Source};
 use crate::texts::plain;
 use crate::theme::{self, Btn, Slot, W};
 use crate::theme::{MUTED, WARNING};
-use crate::App;
+use crate::{rpsect, App};
 use eframe::egui::{self, vec2, Sense};
 
 /// Was der Reiter vom letzten Lauf zeigt (in egui gemerkt, damit App unverändert bleibt)
@@ -30,7 +30,6 @@ fn source_line(app: &App, s: &Source) -> String {
 
 impl App {
     pub fn job_tab(&mut self, ui: &mut egui::Ui) {
-        let id = egui::Id::unique("nat-job-tab");
         let mode = self.project.bed_mode(self.project.active).to_string();
         // Plotter: eigener Bereich (plotwin.rs); mit HPGL (Schneideplotter) fehlt der G-Code-Bereich wie in der App (not-cut)
         if mode == "plotter" {
@@ -39,7 +38,22 @@ impl App {
                 return;
             }
         }
-        theme::section(ui, &self.tx.t("rp.gcode"));
+        let t = self.tx.t("rp.gcode");
+        rpsect::show(ui, "rp.gcode", &t, false, |ui| self.gcode_section(ui, &mode));
+        // SD-Karte des Boards (sdcard.rs): nur mit einer Maschine im WLAN
+        self.card_section(ui);
+        // Vor dem Start (not-cut not-lathe) und Werkzeuge im Auftrag (only-mill) – jobout.rs
+        if mode != "lathe" {
+            self.checklist_section(ui);
+        }
+        if mode == "mill" {
+            self.job_tools_section(ui);
+        }
+    }
+
+    /// „G-Code“: die Knöpfe untereinander und die Hinweise des letzten Laufs
+    fn gcode_section(&mut self, ui: &mut egui::Ui, mode: &str) {
+        let id = egui::Id::unique("nat-job-tab");
         let mut shown: Shown = ui.ctx().data(|d| d.get_temp(id)).unwrap_or_default();
         if shown.source.is_empty() {
             shown.source = source_line(self, &Settings::load().source);
@@ -55,27 +69,22 @@ impl App {
         if row(ui, &mut self.icons, "play", &t, true).on_hover_text(self.tx.t("rp.simulateTip")).clicked() {
             shown = self.simulate_gcode();
         }
-        ui.add_space(6.0);
         let t = self.tx.t("cost.button");
         if row(ui, &mut self.icons, "cost", &t, true).on_hover_text(self.tx.t("cost.tip")).clicked() {
             self.cost_open();
         }
-        ui.add_space(6.0);
         let t = self.tx.t("rp.saveGcode");
         if row(ui, &mut self.icons, "save", &t, true).on_hover_text(self.tx.t("rp.saveGcodeTip")).clicked() {
             shown = self.save_gcode();
         }
-        ui.add_space(6.0);
         // Datei für Steuerung (nur Fräse, jobout.rs)
         if mode == "mill" {
-            self.post_rows(ui);
-            ui.add_space(6.0);
+            rpsect::card(ui, |ui| self.post_rows(ui));
         }
         let t = self.tx.t("glines.btn");
         if row(ui, &mut self.icons, "puzzle", &t, true).on_hover_text(self.tx.t("glines.tip")).clicked() {
             self.glines_open();
         }
-        ui.add_space(6.0);
         // .rd-Datei: nur mit einer Ruida als gewählter Maschine (only-ruida)
         if self.rd_shown() {
             let t = self.tx.t("rd.save");
@@ -86,7 +95,6 @@ impl App {
                 }
                 shown.lines = out;
             }
-            ui.add_space(6.0);
         }
         // „G-Code für Maschine laden“ und daneben 🎬 (den geladenen Job in der Simulation zeigen)
         {
@@ -100,30 +108,16 @@ impl App {
                 self.sim_loaded_job();
             }
         }
-        ui.add_space(6.0);
         // Einrichteblatt steht wie in der App unter Maschine → Fahren („Position & Job“, jobtools.rs)
 
         // Hinweise des letzten Laufs
         if !shown.lines.is_empty() {
-            ui.add_space(4.0);
             for (warn, l) in &shown.lines {
                 ui.label(egui::RichText::new(l).font(theme::font(9.6, W::Regular)).color(if *warn { WARNING } else { MUTED }));
             }
         }
-        ui.add_space(6.0);
         ui.label(egui::RichText::new(&shown.source).font(theme::font(9.1, W::Regular)).color(MUTED));
         ui.ctx().data_mut(|d| d.insert_temp(id, shown));
-        // SD-Karte des Boards (sdcard.rs): nur mit einer Maschine im WLAN
-        self.card_section(ui);
-        // Vor dem Start (not-cut not-lathe) und Werkzeuge im Auftrag (only-mill) – jobout.rs
-        if mode != "lathe" {
-            ui.add_space(8.0);
-            self.checklist_section(ui);
-        }
-        if mode == "mill" {
-            ui.add_space(8.0);
-            self.job_tools_section(ui);
-        }
     }
 
     /// Knopf der linken Leiste: „G-Code speichern“ bzw. „Simulation“ wie im Reiter, Hinweise erscheinen dort

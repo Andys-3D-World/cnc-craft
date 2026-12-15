@@ -448,17 +448,21 @@ impl App {
         if !matches!(mode.as_str(), "mill" | "laser" | "plasma") {
             return;
         }
+        let t = self.tx.t("place.title");
+        crate::rpsect::show(ui, "place.title", &t, true, |ui| self.places_body(ui, &st, mode));
+    }
+
+    fn places_body(&mut self, ui: &mut egui::Ui, st: &Settings, mode: String) {
         let tx = &self.tx;
-        theme::section(ui, &tx.t("place.title"));
         crate::rpjob::hint(ui, &tx.t("place.hint"));
-        let key = machine_key(&st, &mode);
-        let items = list(&all(&st), &mode, &key);
-        let a = active(&st, &mode);
+        let key = machine_key(st, &mode);
+        let items = list(&all(st), &mode, &key);
+        let a = active(st, &mode);
         let cur_id = a.as_ref().and_then(|p| p["id"].as_str()).unwrap_or("").to_string();
         let mut pick = cur_id.clone();
         let none = tx.t(if items.is_empty() { "place.empty" } else { "place.none" });
         let shown = a.as_ref().and_then(|p| p["name"].as_str()).map(str::to_string).unwrap_or_else(|| none.clone());
-        egui::ComboBox::from_id_salt("place-list").width(ui.available_width() - 8.0).selected_text(shown).show_ui(ui, |ui| {
+        crate::rpsect::combo("place-list").width(ui.available_width()).selected_text(crate::rpsect::combo_text(shown)).show_ui(ui, |ui| {
             ui.selectable_value(&mut pick, String::new(), none.clone());
             for p in &items {
                 let id = p["id"].as_str().unwrap_or("").to_string();
@@ -466,8 +470,8 @@ impl App {
             }
         });
         // Info-Zeilen
-        let stock = stock_rect(&st, &mode, self.project.active, self.project.bed);
-        let block = self.places_block(&st);
+        let stock = stock_rect(st, &mode, self.project.active, self.project.bed);
+        let block = self.places_block(st);
         let why = places::zero_blocked(&block);
         if let Some(p) = &a {
             if let Some(pl) = place_of(p) {
@@ -499,7 +503,6 @@ impl App {
         let zero_on = a.is_some() && (why.is_empty() || why == "home") && self.places.reading.is_none() && self.places.ask.is_none();
         let r = theme::text_button(ui, &mut self.icons, Btn::Primary, Slot::Flow(vec2(w, 26.0)), Some("target"), &tx.t("place.zero"), zero_on);
         let zero = r.on_hover_text(tx.t("place.zeroTip")).clicked() && zero_on && !self.places.busy() && mode != "lathe";
-        ui.add_space(4.0);
         let hw = (w - 4.0) / 2.0;
         let (mut new, mut edit, mut jaws, mut del) = (false, false, false, false);
         ui.horizontal(|ui| {
@@ -507,7 +510,6 @@ impl App {
             new = theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(hw, 24.0)), Some("plus"), &tx.t("place.new"), true).clicked();
             edit = theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(hw, 24.0)), Some("pencil"), &tx.t("place.edit"), a.is_some()).clicked();
         });
-        ui.add_space(4.0);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             if mode == "mill" {

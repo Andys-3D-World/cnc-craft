@@ -256,17 +256,18 @@ pub fn text_button(ui: &mut egui::Ui, icons: &mut Icons, kind: Btn, slot: Slot, 
     let (rect, resp) = alloc(ui, slot, enabled);
     let hover = enabled && resp.hovered();
     let p = ui.painter();
-    let (fill, stroke, mut fg) = match kind {
+    let (mut fill, mut stroke, mut fg) = match kind {
         Btn::Primary => (if hover { ACCENT_HOVER } else { ACCENT }, Color32::TRANSPARENT, Color32::WHITE),
         Btn::Secondary => (if hover { Color32::from_rgb(0x2e, 0x2e, 0x39) } else { BG_PANEL2 }, BORDER, TEXT),
         Btn::Danger => (BG_PANEL2, DANGER, DANGER),
     };
+    if !enabled {
+        // button:disabled { opacity: 0.4 } – der ganze Knopf verblasst, auch Fläche und Rand
+        (fill, stroke, fg) = (fill.gamma_multiply(0.45), stroke.gamma_multiply(0.45), fg.gamma_multiply(0.45));
+    }
     p.rect_filled(rect, 8, fill);
     if stroke != Color32::TRANSPARENT {
         p.rect_stroke(rect, 8, Stroke::new(1.0, stroke), StrokeKind::Inside);
-    }
-    if !enabled {
-        fg = fg.gamma_multiply(0.45);
     }
     let f = font(9.9, if kind == Btn::Primary { W::Semi } else { W::Regular });
     let galley = p.layout_no_wrap(text.to_string(), f, fg);

@@ -67,9 +67,13 @@ impl App {
         let (bed, bed_mm) = (self.project.active, self.project.bed);
         let key = stockplate::key(mode, bed);
         let Some(plate) = Plate::load(&st, mode, bed, bed_mm) else { return };
-        let mut opts = Options::load(&st);
+        let t = self.tx.t("stock.title");
+        crate::rpsect::show(ui, "stock.title", &t, true, |ui| self.rp_stock_body(ui, mode, &st, key, plate));
+    }
+
+    fn rp_stock_body(&mut self, ui: &mut egui::Ui, mode: &str, st: &Settings, key: String, plate: Plate) {
+        let mut opts = Options::load(st);
         let tx = &self.tx;
-        theme::section(ui, &tx.t("stock.title"));
 
         // Stand
         let status = if plate.has_used() {
@@ -152,7 +156,7 @@ impl App {
             .clicked();
         let mut undo = false;
         ui.horizontal(|ui| {
-            undo = theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(half), None, &format!("↶ {}", tx.t("stock.undo")), plate.undo.is_some() || plate.has_used())
+            undo = theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(half), Some("undo"), &tx.t("stock.undo"), plate.undo.is_some() || plate.has_used())
                 .on_hover_text(tx.t("stock.undoTip"))
                 .clicked();
             if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(half), None, &tx.t("stock.new"), true).on_hover_text(tx.t("stock.newTip")).clicked() {
@@ -162,7 +166,7 @@ impl App {
         hint(ui, &tx.t("stock.hint"));
 
         // Reststücke
-        let all = remnants(&st);
+        let all = remnants(st);
         let mine: Vec<Remnant> = all.iter().filter(|r| r.mode == mode).cloned().collect();
         let (mut pick, mut name) = PAGE.with(|p| {
             let p = p.borrow();
@@ -180,7 +184,7 @@ impl App {
         };
         row(ui, &tx.t("rem.list"), &tx.t("rem.tip"), |ui| {
             let shown = mine.iter().find(|r| r.name == pick).map(&item).unwrap_or_else(|| tx.t("rem.none"));
-            egui::ComboBox::from_id_salt("rem-list").width(150.0).selected_text(shown).show_ui(ui, |ui| {
+            crate::rpsect::combo("rem-list").width(150.0).selected_text(crate::rpsect::combo_text(shown)).show_ui(ui, |ui| {
                 for r in &mine {
                     ui.selectable_value(&mut pick, r.name.clone(), item(r));
                 }

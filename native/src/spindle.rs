@@ -13,8 +13,8 @@ use crate::jsmath::js_num;
 use crate::laserfire;
 use crate::spindlestart::{self, Setting};
 use crate::theme::{self, Btn, Slot, W};
-use crate::theme::{DANGER, MUTED, SUCCESS, TEXT, WARNING};
-use crate::App;
+use crate::theme::{DANGER, MUTED, WARNING};
+use crate::{rpsect, App};
 use eframe::egui::{self, vec2, RichText};
 use serde_json::Value;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -545,38 +545,36 @@ impl App {
     /// Spindel / Laser / Brenner oben im Reiter „Werkzeug“
     pub fn spindle_section(&mut self, ui: &mut egui::Ui) {
         self.sp_load();
+        // not-ruida not-k40
+        if matches!(self.proto_now(), "ruida" | "k40") {
+            return;
+        }
         let mode = self.mode();
         let title = match mode.as_str() {
             "laser" => "sp.titleLaser",
             "plasma" => "sp.titlePlasma",
             _ => "sp.titleMill",
         };
-        theme::section(ui, &self.tx.t(title));
-        let conn = self.link.connected();
-        let w = ui.available_width();
-        match mode.as_str() {
-            "laser" => self.laser_block(ui, conn),
-            "plasma" => self.torch_block(ui, conn),
-            "plotter" => {}
-            _ => self.spindle_block(ui, conn, &mode, w),
-        }
-        self.override_section(ui);
+        let t = self.tx.t(title);
+        rpsect::show(ui, title, &t, true, |ui| {
+            let conn = self.link.connected();
+            match mode.as_str() {
+                "laser" => self.laser_block(ui, conn),
+                "plasma" => self.torch_block(ui, conn),
+                "plotter" => {}
+                _ => self.spindle_block(ui, conn, &mode),
+            }
+            self.override_section(ui);
+        });
         self.torch_dialog(ui.ctx());
     }
 
     fn row_field(&mut self, ui: &mut egui::Ui, label: &str, tip: &str, buf: &mut String) -> bool {
-        let mut done = false;
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(label).font(theme::font(9.6, W::Regular)).color(TEXT)).on_hover_text(tip);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let r = ui.add(egui::TextEdit::singleline(buf).desired_width(80.0)).on_hover_text(tip);
-                done = r.lost_focus();
-            });
-        });
-        done
+        rpsect::plain_row(ui, label, tip, |ui| ui.add(rpsect::field(buf)).on_hover_text(tip).lost_focus())
     }
 
-    fn spindle_block(&mut self, ui: &mut egui::Ui, conn: bool, mode: &str, w: f32) {
+    fn spindle_block(&mut self, ui: &mut egui::Ui, conn: bool, mode: &str) {
+        let w = ui.available_width();
         let max = self.max_spindle();
         let run = conn && self.spindle_running();
         let acc = self.acc();
@@ -588,9 +586,9 @@ impl App {
         let shown = if s_now != 0.0 && !s_now.is_nan() { js_num(s_now) } else { self.b3.sp.rpm.clone() };
         let text = if run { self.tx.tv(if ccw { "sp.runCcw" } else { "sp.runCw" }, &[("s", shown)]) } else { self.tx.t("sp.off") };
         ui.horizontal(|ui| {
-            ui.label(RichText::new(text).font(theme::font(10.0, W::Bold)).color(if run { SUCCESS } else { MUTED }));
+            rpsect::badge(ui, &text, run);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(RichText::new(self.tx.tv("sp.max", &[("max", js_num(max))])).font(theme::font(9.4, W::Regular)).color(MUTED));
+                ui.label(RichText::new(self.tx.tv("sp.max", &[("max", js_num(max))])).font(theme::mono(8.84)).color(MUTED));
             });
         });
         let mut rpm = std::mem::take(&mut self.b3.sp.rpm);
@@ -601,22 +599,27 @@ impl App {
         self.b3.sp.rpm = rpm;
         ui.horizontal(|ui| {
             let before = self.b3.sp.dir;
-            ui.radio_value(&mut self.b3.sp.dir, "M3", format!("↻ {}", self.tx.t("sp.cw"))).on_hover_text(self.tx.t("sp.cwTip"));
-            ui.radio_value(&mut self.b3.sp.dir, "M4", format!("↺ {}", self.tx.t("sp.ccw"))).on_hover_text(self.tx.t("sp.ccwTip"));
+            let half = (w - 6.0) / 2.0;
+            for (v, sign, key, tip) in [("M3", "↻", "sp.cw", "sp.cwTip"), ("M4", "↺", "sp.ccw", "sp.ccwTip")] {
+                let t = format!("{sign} {}", self.tx.t(key));
+                if rpsect::radio(ui, half, &t, self.b3.sp.dir == v).on_hover_text(self.tx.t(tip)).clicked() {
+                    self.b3.sp.dir = v;
+                }
+            }
             if self.b3.sp.dir != before {
                 let d = self.b3.sp.dir.to_string();
                 self.sp_save(KEY_DIR, d);
             }
         });
         let mut inv = self.b3.sp.invert;
-        if ui.checkbox(&mut inv, self.tx.t("sp.invert")).on_hover_text(self.tx.t("sp.invertTip")).changed() {
+        if rpsect::check(ui, &self.tx.t("sp.invert"), &mut inv, true).on_hover_text(self.tx.t("sp.invertTip")).changed() {
             self.b3.sp.invert = inv;
             self.sp_save(KEY_INVERT, if inv { "1".into() } else { "0".into() });
             self.log(self.tx.t(if inv { "sp.invertOn" } else { "sp.invertOff" }));
         }
         if mode == "mill" {
             let mut m8 = self.b3.sp.mill.m8;
-            if ui.checkbox(&mut m8, self.tx.t("sp.m8")).on_hover_text(self.tx.t("sp.m8Tip")).changed() {
+            if rpsect::check(ui, &self.tx.t("sp.m8"), &mut m8, true).on_hover_text(self.tx.t("sp.m8Tip")).changed() {
                 self.b3.sp.mill.m8 = m8;
                 let v = serde_json::to_string(&self.b3.sp.mill).unwrap_or_default();
                 self.sp_save(spindlestart::KEY, v);
@@ -642,7 +645,7 @@ impl App {
             let bw = (w - 4.0) / 2.0;
             let (a, b) = (self.tx.t("sp.on"), self.tx.t("sp.offBtn"));
             on = theme::text_button(ui, &mut self.icons, Btn::Primary, Slot::Flow(vec2(bw, 26.0)), Some("play"), &a, can_now).on_hover_text(self.tx.t("sp.onTip")).clicked();
-            off = theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(bw, 26.0)), Some("stop"), &b, can_now).on_hover_text(self.tx.t("sp.offTip")).clicked();
+            off = rpsect::stop_button(ui, &mut self.icons, vec2(bw, 26.0), &b, can_now).on_hover_text(self.tx.t("sp.offTip")).clicked();
         });
         if on {
             self.sp_on_click();
@@ -650,7 +653,7 @@ impl App {
         if off {
             self.sp_off_click();
         }
-        ui.add_space(4.0);
+        rpsect::rule(ui);
     }
 
     fn laser_block(&mut self, ui: &mut egui::Ui, conn: bool) {
@@ -681,7 +684,7 @@ impl App {
             self.start_fire(Fire::Laser, lines, max_ms, None);
         }
         ui.add(egui::Label::new(RichText::new(self.tx.t("lf.safety")).font(theme::font(9.4, W::Regular)).color(WARNING)).wrap());
-        ui.add_space(4.0);
+        rpsect::rule(ui);
     }
 
     fn torch_block(&mut self, ui: &mut egui::Ui, conn: bool) {
@@ -709,7 +712,6 @@ impl App {
                 self.b3.sp.torch_ask = Some(("pl.pilotConfirm", true));
             }
         }
-        ui.add_space(4.0);
         let (label, tip) = (self.tx.t("pl.fire"), self.tx.t("pl.fireTip"));
         if self.hold_button(ui, Fire::Torch, "bolt", &label, &tip, enabled || self.b3.sp.firing.is_some()) {
             if self.b3.sp.torch_confirmed {
@@ -719,7 +721,7 @@ impl App {
                 self.b3.sp.torch_ask = Some(("pl.fireConfirm", false));
             }
         }
-        ui.add_space(4.0);
+        rpsect::rule(ui);
     }
 
     fn pilot_go(&mut self) {

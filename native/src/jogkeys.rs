@@ -121,7 +121,7 @@ impl App {
     pub fn keyjog_toggle(&mut self, ui: &mut egui::Ui) {
         self.b3.keys.pad_pass = ui.ctx().cumulative_pass_nr();
         let mut on = self.b3.keys.on;
-        let r = ui.checkbox(&mut on, RichText::new(self.tx.t("hj.keys")).font(theme::font(9.6, W::Regular)).color(TEXT)).on_hover_text(self.tx.t("hj.keysTip"));
+        let r = crate::rpsect::check(ui, &self.tx.t("hj.keys"), &mut on, true).on_hover_text(self.tx.t("hj.keysTip"));
         if r.changed() {
             self.b3.keys.on = on;
             // der Haken behält keine Tasten
@@ -159,7 +159,6 @@ impl App {
                 }
             });
         }
-        ui.add_space(4.0);
         if let Some((c, sign)) = act {
             self.ext_jog(c, sign);
         }
@@ -194,7 +193,7 @@ impl App {
             self.log(self.tx.tv("m.jogNotIdle", &[("s", state)]));
             return;
         }
-        let Some(line) = ext_jog_line(c, self.mui.step, sign, self.mui.feed()) else { return };
+        let Some(line) = ext_jog_line(c, self.mui.step_now(), sign, self.mui.feed()) else { return };
         if let Err(e) = self.link.send(&line) {
             self.log(format!("{} {e}", self.tx.t("log.error")));
         }

@@ -598,8 +598,12 @@ impl App {
     /// Eingestellt wird wie in der App im Fenster „Bildgravur“ (engwin.rs, auch per Doppelklick auf das Bild)
     pub(crate) fn image_section(&mut self, ui: &mut egui::Ui) {
         let Some(i) = self.selected_image() else { return };
+        let t = no_icons(&self.tx.t("eng.title"));
+        crate::rpsect::show(ui, "eng.title", &t, true, |ui| self.image_body(ui, i));
+    }
+
+    fn image_body(&mut self, ui: &mut egui::Ui, i: usize) {
         let (shape, img) = lite_of(&self.project.shapes()[i]);
-        theme::section(ui, &no_icons(&self.tx.t("eng.title")));
         let tx = &self.tx;
         let preset = img.get("preset").and_then(Value::as_str).unwrap_or("");
         let method = img.get("raster").and_then(|r| r.get("method")).and_then(Value::as_str).unwrap_or("");
@@ -610,7 +614,6 @@ impl App {
         if let Some(s) = info_text(tx, &shape, &img, layer.as_ref(), self.imgs.shown_burn(id).as_deref()) {
             ui.label(egui::RichText::new(s).color(MUTED).size(10.0));
         }
-        ui.add_space(4.0);
         if ui.add(egui::Button::new(format!("{}…", no_icons(&tx.t("eng.title")))).min_size(vec2(ui.available_width(), 26.0))).clicked() {
             let ctx = ui.ctx().clone();
             self.open_engrave(&ctx, i);

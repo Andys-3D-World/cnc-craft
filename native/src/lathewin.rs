@@ -1250,12 +1250,16 @@ impl App {
 
     /// Drehbank-Bereich im Reiter „Objekt“ (lathePanel): Hinweis, Fenster öffnen, Auswahl übernehmen, Übersicht
     pub fn lathe_panel(&mut self, ui: &mut egui::Ui) {
-        theme::section(ui, &self.tx.t("lathe.title"));
-        ui.label(RichText::new(self.tx.t("lathe.drawHint")).color(theme::MUTED).small());
-        if ui.add(egui::Button::new(RichText::new(self.tx.t("lathe.open")).strong()).fill(theme::ACCENT)).on_hover_text(self.tx.t("lathe.openTip")).clicked() {
+        let t = self.tx.t("lathe.title");
+        crate::rpsect::show(ui, "lathe.title", &t, true, |ui| self.lathe_panel_body(ui));
+    }
+
+    fn lathe_panel_body(&mut self, ui: &mut egui::Ui) {
+        crate::rpsect::hint(ui, &self.tx.t("lathe.drawHint"), theme::MUTED);
+        if crate::rpsect::wide_primary(ui, &mut self.icons, None, &self.tx.t("lathe.open"), true).on_hover_text(self.tx.t("lathe.openTip")).clicked() {
             self.lathe_open();
         }
-        if ui.button(self.tx.t("lathe.take")).on_hover_text(self.tx.t("lathe.takeTip")).clicked() {
+        if crate::rpsect::wide(ui, &mut self.icons, None, &self.tx.t("lathe.take"), true).on_hover_text(self.tx.t("lathe.takeTip")).clicked() {
             self.lathe_take();
         }
         let shapes = self.lathe_shapes();
@@ -1264,7 +1268,6 @@ impl App {
             None => Lt::open(&Settings::load(), &self.tx).info(&shapes, &self.tx),
         };
         ui.label(RichText::new(info).color(theme::MUTED).small());
-        ui.add_space(6.0);
     }
 
     fn lathe_take(&mut self) {
