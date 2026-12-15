@@ -429,7 +429,7 @@ impl App {
             ONCE.call_once(|| {
                 ctx.request_screenshot(move |im| {
                     let px: Vec<u8> = im.pixels().iter().flat_map(|c| c.to_array()).collect();
-                    if let Err(e) = image::save_buffer(path, &px, im.size()[0] as u32, im.size()[1] as u32, image::ColorType::Rgba8) {
+                    if let Err(e) = image::save_buffer(path, &px, im.resolution()[0] as u32, im.resolution()[1] as u32, image::ColorType::Rgba8) {
                         eprintln!("{e}");
                     }
                     std::process::exit(0);

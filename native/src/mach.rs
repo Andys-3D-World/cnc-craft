@@ -1048,16 +1048,6 @@ impl Drop for Link {
     }
 }
 
-/// jogBed (src-tauri/src/jogrules.rs): das Bett begrenzt X/Y nur ohne eigenen Nullpunkt (Maschinen- = Werkstück-Lage);
-/// mit eigenem Nullpunkt 0 = keine Grenze. Verfahrwege ($130–$132) kommen in steplimit.rs dazu.
-pub fn jog_bed(w: f64, h: f64, mpos: Option<[f64; 3]>, wpos: Option<[f64; 3]>) -> (f64, f64) {
-    let own = |i: usize| {
-        let off = mpos.map_or(0.0, |m| m[i]) - wpos.map_or(0.0, |p| p[i]);
-        !off.is_finite() || off.abs() > 0.001
-    };
-    (if own(0) { 0.0 } else { w }, if own(1) { 0.0 } else { h })
-}
-
 /// clampJog (src-tauri/src/cameraoffset.rs): X/Y-Schritt so kürzen, dass die Lage im Bett bleibt; steht sie schon
 /// draußen, geht es nur zurück. Gibt den Schritt und die gekürzten Achsen.
 pub fn clamp_jog(pos: [f64; 3], delta: [f64; 3], bed_w: f64, bed_h: f64) -> ([f64; 3], Vec<usize>) {
@@ -1125,14 +1115,10 @@ mod tests {
         assert_eq!(jog_line([0.0, 0.0, 0.0], 1000.0), None);
     }
 
-    /// Fälle wie die Tests von jogrules.rs (jog_bed_only_without_own_zero) und cameraoffset.rs (clampJog)
+    /// Fälle wie die Tests von cameraoffset.rs (clampJog); jog_bed prüft jogrules.rs selbst
     #[test]
     fn bed_limits_like_the_app() {
         let (w, h) = (300.0, 200.0);
-        assert_eq!(jog_bed(w, h, Some([-300.0, -200.0, -5.0]), Some([-300.0, -200.0, -5.0])), (300.0, 200.0));
-        assert_eq!(jog_bed(w, h, Some([-300.0, -200.0, -5.0]), Some([-290.0, -200.0, 0.0])), (0.0, 200.0));
-        assert_eq!(jog_bed(w, h, Some([1.0, 2.0005, 0.0]), Some([1.0, 2.0, 0.0])), (300.0, 200.0));
-        assert_eq!(jog_bed(w, h, None, None), (300.0, 200.0));
         // bis zum Rand gekürzt, am Rand nichts mehr, von draußen nur zurück
         assert_eq!(clamp_jog([295.0, 10.0, 0.0], [10.0, -20.0, 5.0], w, h), ([5.0, -10.0, 5.0], vec![0, 1]));
         assert_eq!(clamp_jog([300.0, 0.0, 0.0], [1.0, -1.0, 0.0], w, h), ([0.0, 0.0, 0.0], vec![0, 1]));
