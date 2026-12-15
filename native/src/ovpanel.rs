@@ -156,6 +156,17 @@ impl App {
             return;
         }
         let target = self.b3.ov.sliders[i].value;
+        self.ov_set(kind, target);
+    }
+
+    /// Override auf `target` % bringen (setOverride der App; auch die Knöpfe beim Bearbeiten in der Simulation).
+    /// Nur verbunden, nur passende Bytes; Fehler in die Konsole
+    pub(crate) fn ov_set(&mut self, kind: &str, target: f64) {
+        let idx = if kind == "feed" { 0 } else { 2 };
+        if !self.link.connected() {
+            self.log(self.tx.t("conn.connectFirst"));
+            return;
+        }
         for b in override_bytes(kind, self.link.ov[idx], target) {
             if !override_allowed(self.link.protocol(), b) {
                 return;

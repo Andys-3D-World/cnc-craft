@@ -8741,6 +8741,7 @@
   "nat.fontsMissing": "Mitgelieferte Schriften nicht gefunden (Ordner public/fonts). Das Probestück aus dem CNC-Craft-Ordner starten – Systemschriften gehen trotzdem.",
   "nat.simOpenTip": "G-Code-Datei laden und hier abspielen. Sie wird nur angezeigt und nie an eine Maschine geschickt.",
   "nat.simTooBig": "{name} ist größer als {mb} MB – zu groß für die Simulation.",
+  "nat.simEdCycle": "Bohrzyklen (G81–G89) lassen sich nicht in einen laufenden Job einsetzen. Job anhalten bzw. stoppen, dann übernehmen.",
   "nat.notYet": "Noch nicht im Probestück – in der normalen App vorhanden.",
   "nat.run.reload": "Nicht gestartet – bitte noch einmal „Zur Maschine“ drücken, dann ist die aktuelle Zeichnung geladen.",
   "nat.run.grblOnly": "[Job] Nicht gestartet: Das Probestück startet Jobs nur an GRBL-, grblHAL- und FluidNC-Steuerungen (diese: {fw}). Bitte die normale App nehmen.",

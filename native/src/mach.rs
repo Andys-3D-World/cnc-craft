@@ -122,6 +122,12 @@ pub struct JobState {
     pub acked: usize,
     pub total: usize,
     pub paused: bool,
+    /// so viele Zeilen sind schon gesendet (Grenze für das Ändern eines laufenden Jobs, simedit.rs)
+    pub sent: usize,
+    /// der Job wird gerade angehalten
+    pub stopping: bool,
+    /// Job läuft von der SD-Karte des Boards (nichts mehr änderbar)
+    pub card: bool,
 }
 
 /// die Verbindung und was zuletzt von ihr kam
@@ -592,7 +598,14 @@ impl Link {
                 }
                 "machine-job-progress" => {
                     let n = |k: &str| v[k].as_u64().unwrap_or(0) as usize;
-                    self.job = Some(JobState { acked: n("acked"), total: n("total"), paused: v["paused"].as_bool() == Some(true) });
+                    self.job = Some(JobState {
+                        acked: n("acked"),
+                        total: n("total"),
+                        paused: v["paused"].as_bool() == Some(true),
+                        sent: n("sent"),
+                        stopping: v["stopping"].as_bool() == Some(true),
+                        card: v["card"].is_string(),
+                    });
                 }
                 "machine-job-error" => {
                     let line: String = v["line"].as_str().unwrap_or("").chars().take(80).collect();
@@ -1012,7 +1025,7 @@ mod tests {
         assert_eq!(*l.shared_state.lock().unwrap(), "Hold:0");
         assert_eq!((l.mpos, l.wpos), (Some([1.0, 2.0, 3.0]), Some([0.5, 1.0, 2.0])));
         assert_eq!(l.alarm, Some(2));
-        assert_eq!(l.job, Some(JobState { acked: 5, total: 10, paused: true }));
+        assert_eq!(l.job, Some(JobState { acked: 5, total: 10, paused: true, ..Default::default() }));
         assert_eq!(notes.len(), 1);
         assert!(notes[0].starts_with("[ALARM:2] Software-Endschalter"), "{}", notes[0]);
         // ohne Verbindung geht nichts raus

@@ -12,6 +12,10 @@ use crate::theme::{self, W};
 use crate::theme::{ACCENT, BG_INPUT, BG_PANEL, BG_PANEL2, BORDER, BORDER_SUBTLE, DIM, MUTED, TEXT, WARNING};
 use crate::theme::{Btn, Slot};
 use crate::{import, simextra, simmatview, App};
+
+// Bearbeiten und Nachschlagen im G-Code-Kasten (✏️, 📚): Oberfläche in edui.rs, Rechnung in simedit.rs / grefwin.rs
+#[path = "simedui.rs"]
+mod edui;
 use eframe::egui::text::{LayoutJob, TextFormat};
 use eframe::egui::{self, pos2, vec2, Align, Align2, Color32, Key, Layout, Modifiers, Pos2, Rect, Response, RichText, Sense, Stroke, StrokeKind, UiBuilder};
 use serde_json::{json, Value};
@@ -81,6 +85,8 @@ struct Pending {
     rx: mpsc::Receiver<Loaded>,
     name: String,
     source: Source,
+    /// neu gelesen nach dem Bearbeiten: Stelle, Auswahl und Ansicht bleiben (set_draft / cnc-job-patched)
+    keep: bool,
 }
 
 /// Zustand der Seite (nur Ansicht, Tempo und Eilgänge werden gespeichert)
@@ -130,6 +136,14 @@ pub struct SimTab {
     rig: crate::simrig::Rig,
     spin_a: f32,
     spin_at: f64,
+    /// Bearbeiten (✏️): Entwurf, offenes Eingabefeld (Zeile, Text, Fokus noch setzen), Meldung, Rückfrage vor dem
+    /// Ändern des laufenden Jobs (erste geänderte Zeile) – edui.rs
+    ed: Option<crate::simedit::Editor>,
+    ed_input: Option<(usize, String, bool)>,
+    ed_msg: String,
+    ed_confirm: Option<usize>,
+    /// Fenster „G-Code nachschlagen“ (📚)
+    gref: Option<crate::grefwin::GrefWin>,
 }
 
 /// so viele Bewegungen zeigt das Drehteil in 3D höchstens (LATHE_MAX in simw.rs)
@@ -451,6 +465,11 @@ impl SimTab {
             rig: crate::simrig::Rig::default(),
             spin_a: 0.0,
             spin_at: 0.0,
+            ed: None,
+            ed_input: None,
+            ed_msg: String::new(),
+            ed_confirm: None,
+            gref: None,
         }
     }
 
@@ -617,6 +636,13 @@ impl App {
 
     /// Lesen im eigenen Faden; das Ergebnis holt sim_poll ab
     fn sim_start_load(&mut self, name: &str, text: String, source: Source) {
+        // neues Programm: offene Bearbeitung gehört zum alten Text (cnc-job-loaded)
+        self.sim_ed_close();
+        self.sim_start_parse(name, text, source, false);
+    }
+
+    /// Lesen im eigenen Faden; `keep` = nach dem Bearbeiten (Stelle bleibt)
+    fn sim_start_parse(&mut self, name: &str, text: String, source: Source, keep: bool) {
         let (tx, rx) = mpsc::channel();
         let ctx = self.sim.ctx.clone();
         let mode = self.project.bed_mode(self.project.active).to_string();
@@ -630,7 +656,7 @@ impl App {
         });
         match spawned {
             Ok(_) => {
-                self.sim.pending = Some(Pending { rx, name: clean_line(name), source });
+                self.sim.pending = Some(Pending { rx, name: if keep { name.to_string() } else { clean_line(name) }, source, keep });
                 self.sim.playing = false;
             }
             Err(e) => self.log(self.tx.tv("nat.errOpen", &[("e", e.to_string())])),
@@ -654,6 +680,11 @@ impl App {
 
     /// G-Code-Datei in die Simulation (Dialog oder ins Fenster gezogen, während die Seite offen ist)
     pub fn sim_open_path(&mut self, p: PathBuf) {
+        // offene Änderungen nicht stillschweigend verwerfen (wie beim Beispiel)
+        if self.sim.ed.is_some() {
+            self.sim_ed_say(self.tx.t("sim.exEdit"));
+            return;
+        }
         let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
         if std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0) > MAX_TEXT {
             self.sim_too_big(&name);
@@ -679,24 +710,32 @@ impl App {
             self.log(m);
             return;
         };
-        let first_note = l.prog.notes.first().map(|n| (n.line, self.note_text(n)));
+        let first_note = l.prog.notes.first().filter(|_| !pd.keep).map(|n| (n.line, self.note_text(n)));
         let notes = l.prog.notes.len();
         self.sim.view.set_program(Some(l.prog.clone()));
         let s = &mut self.sim;
         s.rprog = Some(simextra::rules_prog(&l.prog, l.starts.len()));
         s.halts = simextra::halts_of(&l.text);
         s.sect = crate::simcarve::tool_sections(l.text.split('\n').map(|x| x.strip_suffix('\r').unwrap_or(x)));
-        (s.breaks, s.stop, s.mpts) = (Vec::new(), None, Vec::new());
+        s.breaks = Vec::new(); // Zeilen verschieben sich beim Bearbeiten
+        let total = l.prog.total_time;
         s.data = Some(Data { name: pd.name.clone(), source: pd.source, text: l.text, starts: l.starts, prog: l.prog, rot: l.rot });
-        (s.time, s.playing, s.started, s.hi_line, s.followed, s.scroll_to) = (0.0, false, false, None, None, Some(0));
-        s.thick_text.clear();
+        if pd.keep {
+            // nach dem Bearbeiten: Stelle, Auswahl, Messpunkte und Dicke bleiben
+            s.time = s.time.min(total);
+            s.followed = None;
+        } else {
+            (s.stop, s.mpts) = (None, Vec::new());
+            (s.time, s.playing, s.started, s.hi_line, s.followed, s.scroll_to) = (0.0, false, false, None, None, Some(0));
+            s.thick_text.clear();
+        }
         // nur für Bildschirmfotos beim Entwickeln: an diese Stelle (Anteil 0…1) springen; zeigt nur, startet nichts
-        if let Some(f) = std::env::var("CNC_CRAFT_NATIVE_SIM_SEEK").ok().and_then(|v| v.parse::<f64>().ok()).filter(|f| (0.0..=1.0).contains(f)) {
+        if let Some(f) = std::env::var("CNC_CRAFT_NATIVE_SIM_SEEK").ok().and_then(|v| v.parse::<f64>().ok()).filter(|f| (0.0..=1.0).contains(f) && !pd.keep) {
             let t = s.total() * f;
             s.seek(t);
         }
         self.sim_rebuild_carve();
-        if pd.source == Source::File {
+        if pd.source == Source::File && !pd.keep {
             self.log(self.tx.tv("nat.opened", &[("name", pd.name)]));
         }
         if let Some((line, text)) = first_note {
@@ -715,7 +754,10 @@ impl App {
     }
 
     fn sim_keys(&mut self, ctx: &egui::Context) {
-        if ctx.egui_wants_keyboard_input() || egui::Popup::is_any_open(ctx) {
+        if ctx.egui_wants_keyboard_input() || egui::Popup::is_any_open(ctx) || self.sim.gref.is_some() || self.sim.ed_confirm.is_some() {
+            return;
+        }
+        if self.sim_ed_keys(ctx) {
             return;
         }
         let k = ctx.input_mut(|i| [Key::Space, Key::Home, Key::End, Key::ArrowLeft, Key::ArrowRight].map(|k| i.consume_key(Modifiers::NONE, k)));
@@ -817,10 +859,26 @@ impl App {
         self.sim_view(ui, view_r);
         self.sim_controls(ui, ctl);
         self.sim_side(ui, side);
+        self.sim_ed_watch();
+        self.sim_ed_confirm_window(&ctx);
+        if let Some(mut w) = self.sim.gref.take() {
+            if crate::grefwin::show(&ctx, &self.tx, &mut w) {
+                self.sim.gref = Some(w);
+            }
+        }
     }
 
     /// Beispiel zeigen (nur Simulation, wird nie zum Job)
     fn sim_example(&mut self, id: &str) {
+        // läuft ein Job, bleibt seine Anzeige stehen; offene Änderungen nicht stillschweigend verwerfen
+        if self.link.job.is_some() || self.link.has_job() {
+            self.log(self.tx.t("stream.alreadyRunning"));
+            return;
+        }
+        if self.sim.ed.is_some() {
+            self.sim_ed_say(self.tx.t("sim.exEdit"));
+            return;
+        }
         let Some(lines) = simextra::example(id) else { return };
         let name = self.tx.t(&format!("sim.ex.{id}"));
         self.sim_start_load(&name, lines.join("\n"), Source::Example);
@@ -1017,6 +1075,9 @@ impl App {
                     let t = self.sim.prog().map_or(0.0, |p| move_end(p, i));
                     let s = &mut self.sim;
                     s.hi_line = Some(line);
+                    if let Some(ed) = s.ed.as_mut() {
+                        ed.sel = Some(line as usize);
+                    }
                     s.playing = false;
                     s.seek(t);
                     s.scroll_to = Some(line as usize);
@@ -1469,95 +1530,6 @@ impl App {
         }
     }
 
-    fn sim_code_box(&mut self, ui: &mut egui::Ui) {
-        let tx = &self.tx;
-        let s = &mut self.sim;
-        let cur_line = s.cur_line().map(|l| l as usize);
-        let started = s.started;
-        let nlines = s.data.as_ref().filter(|_| s.prog().is_some()).map_or(0, |d| d.starts.len());
-        let info = match cur_line {
-            Some(l) if nlines > 0 => tx.tv("sim.lineOf", &[("n", (l + 1).to_string()), ("total", nlines.to_string())]),
-            _ if nlines > 0 => tx.tv("sim.lines", &[("n", nlines.to_string())]),
-            _ => String::new(),
-        };
-        let hi = s.hi_line.map(|l| l as usize);
-        let scroll_to = s.scroll_to.take();
-        let mut clicked = None;
-        let mut toggle_break = None;
-        let breaks = s.breaks.clone();
-        let mut visible = s.visible;
-        let data = s.data.as_ref();
-        sim_box(ui, &tx.t("sim.code"), &info, DIM, |ui| {
-            let h = ui.available_height().max(60.0);
-            let Some(d) = data.filter(|_| nlines > 0) else {
-                ui.allocate_space(vec2(ui.available_width(), h));
-                return;
-            };
-            let mut sa = egui::ScrollArea::vertical().id_salt("sim-code").auto_shrink([false, false]).max_height(h);
-            if let Some(l) = scroll_to {
-                let rows = (h / ROW_H).floor();
-                sa = sa.vertical_scroll_offset((l as f32 - rows / 2.0).max(0.0) * ROW_H);
-            }
-            ui.spacing_mut().item_spacing.y = 0.0;
-            sa.show_rows(ui, ROW_H, nlines, |ui, range| {
-                visible = (range.start, range.end);
-                let w = ui.available_width();
-                for i in range {
-                    let (rect, resp) = ui.allocate_exact_size(vec2(w, ROW_H), Sense::click());
-                    let p = ui.painter();
-                    let is_cur = started && cur_line == Some(i);
-                    let done = started && cur_line.is_some_and(|c| i < c);
-                    let is_hi = hi == Some(i);
-                    if is_cur {
-                        p.rect_filled(rect, 0.0, CUR_BG);
-                    } else if resp.hovered() {
-                        p.rect_filled(rect, 0.0, Color32::from_white_alpha(10));
-                    }
-                    if is_hi {
-                        p.rect_filled(Rect::from_min_size(rect.min, vec2(3.0, ROW_H)), 0.0, sim3d::HILITE_COLOR);
-                    }
-                    // Haltepunkt: roter Punkt vor der Nummer (Nummer anklicken schaltet ihn)
-                    let bp = breaks.contains(&(i as f64));
-                    if bp {
-                        p.circle_filled(pos2(rect.min.x + 9.0, rect.center().y), 3.5, Color32::from_rgb(0xff, 0x4d, 0x4d));
-                    }
-                    p.text(pos2(rect.min.x + 46.0, rect.center().y), Align2::RIGHT_CENTER, (i + 1).to_string(), theme::mono(9.6), if bp { Color32::from_rgb(0xff, 0x4d, 0x4d) } else { DIM });
-                    let base = if is_cur {
-                        Color32::WHITE
-                    } else if is_hi {
-                        HI_TEXT
-                    } else if done {
-                        DONE_TEXT
-                    } else {
-                        MUTED
-                    };
-                    let text = clean_line(line_of(&d.text, &d.starts, i));
-                    let g = p.layout_job(row_job(&text, base, done && !is_cur));
-                    p.with_clip_rect(rect.intersect(p.clip_rect())).galley(pos2(rect.min.x + 54.0, rect.center().y - g.size().y / 2.0), g, base);
-                    if resp.clicked() {
-                        if resp.interact_pointer_pos().is_some_and(|q| q.x < rect.min.x + 50.0) {
-                            toggle_break = Some(i as f64);
-                        } else {
-                            clicked = Some(i);
-                        }
-                    }
-                }
-            });
-        });
-        self.sim.visible = visible;
-        if let Some(b) = toggle_break {
-            let br = &mut self.sim.breaks;
-            match br.iter().position(|x| *x == b) {
-                Some(k) => {
-                    br.remove(k);
-                }
-                None => br.push(b),
-            }
-        }
-        if let Some(i) = clicked {
-            self.sim.jump_to_line(i as u32, false);
-        }
-    }
 }
 
 // ------------------------------------------------------------------ Material (rebuild_carve / update_carve_ui in simw.rs)

@@ -8741,6 +8741,7 @@
   "nat.fontsMissing": "Nie znaleziono dołączonych czcionek (folder public/fonts). Uruchom wersję próbną z folderu CNC Craft – czcionki systemowe nadal działają.",
   "nat.simOpenTip": "Wczytaj plik G-code i odtwórz go tutaj. Jest tylko wyświetlany i nigdy nie jest wysyłany do maszyny.",
   "nat.simTooBig": "{name} jest większy niż {mb} MB – za duży dla symulacji.",
+  "nat.simEdCycle": "Cykli wiercenia (G81–G89) nie można wstawić do trwającego zadania. Najpierw zatrzymaj zadanie, potem zastosuj zmianę.",
   "nat.notYet": "Jeszcze nie w wersji próbnej – dostępne w zwykłej aplikacji.",
   "nat.run.reload": "Nie uruchomiono – naciśnij jeszcze raz „Do maszyny”, aby wczytać aktualny rysunek.",
   "nat.run.grblOnly": "[Zadanie] Nie uruchomiono: wersja próbna uruchamia zadania tylko na sterownikach GRBL, grblHAL i FluidNC (ten: {fw}). Użyj zwykłej aplikacji.",

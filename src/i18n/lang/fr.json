@@ -8741,6 +8741,7 @@
   "nat.fontsMissing": "Polices fournies introuvables (dossier public/fonts). Lancez la version d’essai depuis le dossier CNC Craft – les polices du système fonctionnent quand même.",
   "nat.simOpenTip": "Charger un fichier G-code et le lire ici. Il est seulement affiché et jamais envoyé à une machine.",
   "nat.simTooBig": "{name} dépasse {mb} Mo – trop volumineux pour la simulation.",
+  "nat.simEdCycle": "Les cycles de perçage (G81–G89) ne peuvent pas être insérés dans une tâche en cours. Arrêtez d'abord la tâche, puis appliquez la modification.",
   "nat.notYet": "Pas encore dans la version d’essai – disponible dans l’application normale.",
   "nat.run.reload": "Non démarré – appuyez à nouveau sur « Vers la machine » pour charger le dessin actuel.",
   "nat.run.grblOnly": "[Travail] Non démarré : la version d’essai ne démarre des travaux que sur les contrôleurs GRBL, grblHAL et FluidNC (celui-ci : {fw}). Veuillez utiliser l’application normale.",
