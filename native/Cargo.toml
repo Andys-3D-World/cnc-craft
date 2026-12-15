@@ -41,6 +41,21 @@ gilrs = "0.11"
 # Handy-Ansicht: Code und Sitzung (remote.rs der App, gleiche Version wie src-tauri)
 getrandom = "0.3"
 
+# USB-Kameras (Webcam, usbcam.rs). Mac: AVFoundation direkt über objc2 (gleiche Familie wie winit; nokhwa zieht am Mac das
+# alte Paket `block` mit einer künftig verbotenen Stelle). Windows/Linux: nokhwa ohne „decoding“ (mozjpeg, C) –
+# MJPEG entpackt das image-Paket, YUYV/NV12 rechnet usbcam.rs
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = "0.3"
+objc2-av-foundation = { version = "0.3.2", features = ["objc2-core-media"] }
+objc2-core-media = { version = "0.3.2", features = ["objc2-core-video"] }
+objc2-core-video = "0.3.2"
+block2 = "0.6"
+dispatch2 = "0.3"
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+nokhwa = { version = "0.10.11", default-features = false, features = ["input-msmf", "input-v4l"] }
+
 [profile.release]
 opt-level = 3
 

@@ -5,9 +5,11 @@
 //! - Assistent „Offset messen“ (camzerow.rs): Marke merken, Fadenkreuz auf die Marke fahren, Offset rechnen – fährt nichts,
 //! - Fenster „Kamera ausrichten“ wie src-ui/camalign.rs: Linse (k1), 4 Punkte (Laser-Kreuze oder eigene), Prüfen mit
 //!   entzerrtem Bett, Speichern in cnc_craft_camera (über natstore.rs). Entzerrt wird auf dem Prozessor (camcore.rs).
-//! Anders als in der App: nur IP-Kameras (USB: Hinweis cam.err.unsupported); „Kreuze lasern“ legt den G-Code nur als Job
-//! bereit – gestartet wird mit Start (die App startet nach der Rückfrage sofort); kein Bild unter der Zeichnung, keine
-//! Videoaufnahme, keine Material-Erkennung. Nicht mit einer echten Kamera oder Maschine ausprobiert.
+//! - Quelle: IP-Kamera (Adresse) oder USB-Kamera (usbcam.rs, Liste wie die Auswahl der App), Bild unter der Zeichnung
+//!   „▦ Auf Arbeitsfläche“ mit Deckkraft (camunder.rs).
+//! Anders als in der App: „Kreuze lasern“ legt den G-Code nur als Job bereit – gestartet wird mit Start (die App startet
+//! nach der Rückfrage sofort); keine Videoaufnahme, keine Material-Erkennung. Nicht mit einer echten Kamera oder Maschine
+//! ausprobiert.
 use crate::camcore::{self, Feed, Frame, Start, Warp, P};
 use crate::cameramath as cm;
 use crate::cameraoffset as co;
@@ -66,6 +68,37 @@ pub struct CamUi {
     status: Option<(String, bool)>,
     meas: Option<Meas>,
     align: Option<Align>,
+    /// Bild unter der Zeichnung (camunder.rs)
+    pub under: crate::camunder::Under,
+    /// gefundene USB-Kameras (None = noch nicht gesucht; Err = Fehler-Schlüssel wie usbcam::err_key)
+    usb_list: Option<Result<Vec<crate::usbcam::CamInfo>, String>>,
+    /// wann der Abschnitt mit dem Kamerabild zuletzt zu sehen war (USB-Kamera aus, wenn nicht mehr und kein Bild auf dem Bett)
+    shown: Option<std::time::Instant>,
+}
+
+impl CamUi {
+    /// Meldung unter dem Bild
+    pub(crate) fn set_status(&mut self, text: String, warn: bool) {
+        self.status = Some((text, warn));
+    }
+}
+
+fn small_text(ui: &mut egui::Ui, t: String, c: Color32) {
+    ui.add(egui::Label::new(RichText::new(t).font(theme::font(9.6, W::Regular)).color(c)).wrap());
+}
+
+/// Bild als PNG, wie angezeigt: 180° = in X und Y gespiegelt, dazu ggf. noch in X (take_photo in camtech.rs)
+fn png_as_shown(f: &Frame, rot: bool, mir: bool) -> Result<Vec<u8>, String> {
+    let mut img = image::RgbaImage::from_raw(f.w as u32, f.h as u32, f.rgba.clone()).ok_or("size")?;
+    if rot != mir {
+        image::imageops::flip_horizontal_in_place(&mut img);
+    }
+    if rot {
+        image::imageops::flip_vertical_in_place(&mut img);
+    }
+    let mut out = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgba8(img).write_to(&mut out, image::ImageFormat::Png).map_err(|e| e.to_string())?;
+    Ok(out.into_inner())
 }
 
 fn truthy(cam: &Value, k: &str) -> bool {
@@ -90,7 +123,36 @@ impl App {
     fn cam_is_ip(&self) -> bool {
         self.probe.cam.get("source").and_then(Value::as_str) == Some("ip") && !self.cam_url().is_empty()
     }
-    fn camv_save(&mut self) {
+    /// gewählte USB-Kamera (Kennung aus usbcam::list), nur bei Quelle „device“
+    fn cam_usb_id(&self) -> Option<String> {
+        if self.probe.cam.get("source").and_then(Value::as_str) != Some("device") {
+            return None;
+        }
+        self.probe.cam.get("natUsb").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string)
+    }
+    /// Quelle weiterlaufen lassen: IP-Kamera live/Standbild, USB-Kamera öffnen, falls noch zu
+    pub(crate) fn cam_keep_feed(&mut self, live: bool) {
+        if let Some(id) = self.cam_usb_id() {
+            let c = &mut self.probe.camv;
+            if !c.feed.is_usb() && c.feed.err.is_none() {
+                c.feed.start_usb(&id);
+            }
+            c.feed.tick("", live);
+        } else if self.cam_is_ip() {
+            let url = self.cam_url();
+            self.probe.camv.feed.tick(&url, live);
+        }
+    }
+    /// Fehler einer USB-Kamera als Text (cam_error in camtech.rs; ohne Recht der Hinweis fürs Probestück)
+    fn cam_usb_err_text(&self, e: &str) -> String {
+        match e {
+            "denied" => self.tx.t("nat.cam.denied"),
+            "busy" => self.tx.t("cam.err.busy"),
+            "notFound" => self.tx.t("cam.err.notFound"),
+            _ => self.tx.tv("cam.err.other", &[("e", e.strip_prefix("other:").unwrap_or(e).to_string())]),
+        }
+    }
+    pub(crate) fn camv_save(&mut self) {
         let mut own = crate::natstore::Store::load();
         own.set(CAM_KEY, self.probe.cam.to_string());
         if let Err(e) = own.save() {
@@ -119,9 +181,19 @@ impl App {
 
     /// jedes Bild: Antworten der Kamera abholen und das Fenster „Ausrichten“ zeigen
     pub(crate) fn cam_poll(&mut self, ctx: &egui::Context) {
+        let overlay = truthy(&self.probe.cam, "overlay") && truthy(&self.probe.cam, "calib");
         let c = &mut self.probe.camv;
+        // USB-Kamera aus, wenn ihr Bild nirgends mehr gebraucht wird (Abschnitt zu, kein Bild auf dem Bett, kein Assistent)
+        if c.feed.is_usb() && !overlay && c.align.is_none() && c.shown.is_none_or(|t| t.elapsed() > Duration::from_secs(2)) {
+            c.feed.stop_usb();
+            c.feed.reset();
+            c.tex = None;
+        }
         if c.feed.poll() {
             ctx.request_repaint();
+        }
+        if c.feed.is_usb() {
+            ctx.request_repaint_after(Duration::from_millis(40));
         }
         if c.feed.busy() {
             ctx.request_repaint_after(Duration::from_millis(60));
@@ -167,7 +239,16 @@ impl App {
         let small = |ui: &mut egui::Ui, t: String, c: Color32| {
             ui.add(egui::Label::new(RichText::new(t).font(theme::font(9.6, W::Regular)).color(c)).wrap());
         };
-        // Adresse der IP-Kamera (USB gibt es im Probestück nicht)
+        self.probe.camv.shown = Some(std::time::Instant::now());
+        self.cam_source_choice(ui);
+        if let Some(id) = self.cam_usb_id() {
+            return self.cam_picture_body(ui, Some(id));
+        }
+        if self.probe.cam.get("source").and_then(Value::as_str) == Some("device") {
+            small(ui, self.tx.t("cam.pickSource"), MUTED);
+            return;
+        }
+        // Adresse der IP-Kamera
         let url_now = self.probe.cam.get("url").and_then(Value::as_str).unwrap_or("").to_string();
         let buf = self.probe.camv.url.get_or_insert_with(|| url_now.clone());
         let mut apply = false;
@@ -187,22 +268,104 @@ impl App {
             let s = if v.is_empty() { self.tx.t("cam.ipHint") } else { self.cam_calib_text() };
             self.probe.camv.status = Some((s, false));
         }
-        small(ui, self.tx.t("cam.err.unsupported"), MUTED);
         if !self.cam_is_ip() {
             small(ui, self.tx.t("cam.ipHint"), MUTED);
             return;
         }
+        self.cam_picture_body(ui, None);
+    }
+
+    /// Auswahl der Quelle (fill_sources in camtech.rs): USB-Kameras der Liste, dann „IP-Kamera (Adresse) …“
+    fn cam_source_choice(&mut self, ui: &mut egui::Ui) {
+        if self.probe.camv.usb_list.is_none() {
+            self.probe.camv.usb_list = Some(crate::usbcam::list());
+        }
+        let list = match &self.probe.camv.usb_list {
+            Some(Ok(l)) => l.clone(),
+            _ => Vec::new(),
+        };
+        let src = self.probe.cam.get("source").and_then(Value::as_str).unwrap_or("").to_string();
+        let cur_id = self.cam_usb_id().unwrap_or_default();
+        let name_of = |i: usize, c: &crate::usbcam::CamInfo, tx: &crate::texts::Texts| {
+            if c.name.trim().is_empty() {
+                tx.tv("cam.cameraN", &[("n", (i + 1).to_string())])
+            } else {
+                c.name.clone()
+            }
+        };
+        let shown = if src == "ip" {
+            self.tx.t("cam.ipCam")
+        } else if let Some((i, c)) = list.iter().enumerate().find(|(_, c)| src == "device" && c.id == cur_id) {
+            name_of(i, c, &self.tx)
+        } else if src == "device" && !cur_id.is_empty() {
+            self.probe.cam.get("natUsbName").and_then(Value::as_str).unwrap_or(&cur_id).to_string()
+        } else {
+            self.tx.t("cam.choose")
+        };
+        let mut pick: Option<Option<(String, String)>> = None;
+        let mut rescan = false;
+        ui.horizontal(|ui| {
+            let r = egui::ComboBox::from_id_salt("nat-cam-src").selected_text(shown).width(ui.available_width() - 40.0).show_ui(ui, |ui| {
+                for (i, c) in list.iter().enumerate() {
+                    if ui.selectable_label(src == "device" && c.id == cur_id, name_of(i, c, &self.tx)).clicked() {
+                        pick = Some(Some((c.id.clone(), c.name.clone())));
+                    }
+                }
+                if ui.selectable_label(src == "ip", self.tx.t("cam.ipCam")).clicked() {
+                    pick = Some(None);
+                }
+            });
+            r.response.on_hover_text(self.tx.t("cam.srcTip"));
+            rescan = ui.button("↻").on_hover_text(self.tx.t("cam.choose")).clicked();
+        });
+        if rescan {
+            self.probe.camv.usb_list = Some(crate::usbcam::list());
+        }
+        match &self.probe.camv.usb_list {
+            Some(Err(e)) => {
+                let t = self.cam_usb_err_text(e);
+                small_text(ui, t, WARNING);
+            }
+            Some(Ok(l)) if l.is_empty() && src == "device" => small_text(ui, self.tx.t("cam.err.notFound"), WARNING),
+            _ => {}
+        }
+        let Some(pick) = pick else { return };
+        let c = &mut self.probe.camv;
+        c.feed.stop_usb();
+        c.feed.reset();
+        c.tex = None;
+        c.under = Default::default();
+        c.status = None;
+        match pick {
+            Some((id, name)) => {
+                self.probe.cam["source"] = json!("device");
+                self.probe.cam["natUsb"] = json!(id);
+                self.probe.cam["natUsbName"] = json!(name);
+                c.feed.start_usb(&id);
+            }
+            None => self.probe.cam["source"] = json!("ip"),
+        }
+        self.camv_save();
+    }
+
+    /// Knöpfe, Bild, Fadenkreuz (IP-Kamera: `usb` = None)
+    fn cam_picture_body(&mut self, ui: &mut egui::Ui, usb: Option<String>) {
+        let small = |ui: &mut egui::Ui, t: String, c: Color32| small_text(ui, t, c);
         let vw = crate::camcalc::view(&self.probe.cam);
         let url = self.cam_url();
-        // live alle 900 ms, sonst ein Standbild (↻ holt ein neues)
-        self.probe.camv.feed.tick(&url, vw.live);
-        if vw.live {
-            ui.ctx().request_repaint_after(Duration::from_millis(camcore::LIVE_MS));
+        // live alle 900 ms, sonst ein Standbild (↻ holt ein neues); USB: läuft, bis eine andere Quelle gewählt wird
+        if usb.is_some() {
+            self.cam_keep_feed(vw.live);
+        } else {
+            self.probe.camv.feed.tick(&url, vw.live);
+            if vw.live {
+                ui.ctx().request_repaint_after(Duration::from_millis(camcore::LIVE_MS));
+            }
         }
         // Knopfleiste
         let mut act = "";
         let busy = self.probe.camv.feed.busy();
-        let can_photo = !vw.photo_disabled && self.probe.camv.feed.frame.is_some();
+        let can_photo = (usb.is_some() || !vw.photo_disabled) && self.probe.camv.feed.frame.is_some();
         let (tx, icons) = (&self.tx, &mut self.icons);
         ui.horizontal_wrapped(|ui| {
             let mut ib = |ui: &mut egui::Ui, icon: &str, on: bool, enabled: bool, tip: String| {
@@ -250,6 +413,7 @@ impl App {
             "align" => self.cam_align_open(),
             _ => {}
         }
+        self.cam_under_controls(ui);
         // Bild
         let w = ui.available_width();
         let tex = self.cam_texture(ui.ctx());
@@ -291,7 +455,8 @@ impl App {
             }
         }
         if let Some(e) = self.probe.camv.feed.err.clone() {
-            small(ui, self.cam_err_text(&e), WARNING);
+            let t = if usb.is_some() { self.cam_usb_err_text(&e) } else { self.cam_err_text(&e) };
+            small(ui, t, WARNING);
         } else if let Some((s, warn)) = self.probe.camv.status.clone() {
             small(ui, s, if warn { WARNING } else { MUTED });
         } else {
@@ -331,9 +496,12 @@ impl App {
         let Some(f) = self.probe.camv.feed.frame.clone() else { return self.probe.camv.status = Some((self.tx.t("cam.noImage"), true)) };
         let iso = crate::project::now_iso();
         let stamp = format!("{}-{}", &iso[..10], iso[11..19].replace(':', ""));
-        let name = format!("cnc-craft-foto-{stamp}.jpg");
-        let Some(p) = rfd::FileDialog::new().set_title(self.tx.t("cam.photo")).set_file_name(&name).add_filter("JPG", &["jpg"]).save_file() else { return };
-        match std::fs::write(&p, &f.jpeg) {
+        // IP-Kamera: das JPEG wie geliefert; USB-Kamera: PNG wie angezeigt (gedreht/gespiegelt), wie take_photo in camtech.rs
+        let ext = if f.jpeg.is_empty() { "png" } else { "jpg" };
+        let name = format!("cnc-craft-foto-{stamp}.{ext}");
+        let Some(p) = rfd::FileDialog::new().set_title(self.tx.t("cam.photo")).set_file_name(&name).add_filter(ext.to_uppercase(), &[ext]).save_file() else { return };
+        let bytes = if f.jpeg.is_empty() { png_as_shown(&f, truthy(&self.probe.cam, "rot180"), truthy(&self.probe.cam, "mirror")) } else { Ok(f.jpeg.clone()) };
+        match bytes.and_then(|b| std::fs::write(&p, b).map_err(|e| e.to_string())) {
             Ok(()) => self.log(self.tx.tv("cam.saved", &[("p", p.display().to_string())])),
             Err(e) => self.log(format!("{} {e}", self.tx.t("log.error"))),
         }
@@ -406,7 +574,7 @@ impl App {
 
     // ------------------------------------------------------------------ Ausrichten (camalign.rs)
 
-    fn cam_align_open(&mut self) {
+    pub(crate) fn cam_align_open(&mut self) {
         let bed = (self.project.bed[0], self.project.bed[1]);
         let st = crate::settings::Settings::load();
         let marks = st.json(KEY_MARK);
@@ -869,7 +1037,9 @@ mod tests {
             "camw.manualText", "camw.size", "camw.burn", "camw.burnConfirm", "camw.jobName", "camw.needLaserMode", "camw.needConnect", "camw.jobRunning",
             "camw.corner.0", "camw.corner.1", "camw.corner.2", "camw.corner.3", "camw.clickNext", "camw.allSet", "camw.resetPts", "camw.s3Text",
             "camw.s3Hint", "camw.badPoints", "camw.saved", "camw.noRust", "laser.power", "laser.speed", "dlg.cancel", "log.error",
-            "nat.camw.burnLoad", "nat.camw.burnLoaded",
+            "nat.camw.burnLoad", "nat.camw.burnLoaded", "nat.cam.denied", "cam.ovl", "cam.ovlTip", "cam.opacity", "cam.needAlign",
+            "cam.formatChanged", "cam.srcTip", "cam.choose", "cam.cameraN", "cam.ipCam", "cam.pickSource", "cam.err.busy", "cam.err.notFound",
+            "cam.err.other",
         ];
         for (lang, _) in LANGS {
             let t = Texts::new(lang);

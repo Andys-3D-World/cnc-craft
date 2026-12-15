@@ -8790,5 +8790,6 @@
   "nat.mag.sureFirst": "Bevestig in het venster ‘Gereedschapsmagazijn’ wat er in de spindel zit (‘Ja, dat klopt’) en start dan opnieuw.",
   "nat.camw.burnLoad": "Na ‘Kruisjes branden’ staat de G-code klaar als taak – hij start pas met Start in het tabblad ‘Machine’.",
   "nat.camw.burnLoaded": "[Camera] Kruisjes als taak geladen – druk op Start om ze te branden, daarna ‘Nieuwe afbeelding’ in de assistent.",
-  "nat.prog.noUpdates": "Bewust uit: de proefversie installeert nooit iets. Alleen de normale app krijgt updates."
+  "nat.prog.noUpdates": "Bewust uit: de proefversie installeert nooit iets. Alleen de normale app krijgt updates.",
+  "nat.cam.denied": "Geen toegang tot de camera. De proefversie vraagt toestemming via het programma dat haar heeft gestart (bijv. Terminal): sta de camera voor dat programma toe in Systeeminstellingen → Privacy en beveiliging → Camera en start de proefversie opnieuw. Gebruik anders een IP-camera."
 }

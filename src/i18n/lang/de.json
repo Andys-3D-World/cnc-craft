@@ -8790,5 +8790,6 @@
   "nat.mag.sureFirst": "Bestätige im Fenster „Werkzeugmagazin“, was in der Spindel steckt („Ja, stimmt“), dann noch einmal starten.",
   "nat.camw.burnLoad": "Nach „Kreuze lasern“ liegt der G-Code als Job bereit – gestartet wird erst mit Start im Reiter „Maschine“.",
   "nat.camw.burnLoaded": "[Kamera] Kreuze als Job geladen – mit Start lasern, danach im Assistenten „Neues Bild“.",
-  "nat.prog.noUpdates": "Absichtlich aus: Das Probestück installiert nie etwas. Updates bekommt nur die normale App."
+  "nat.prog.noUpdates": "Absichtlich aus: Das Probestück installiert nie etwas. Updates bekommt nur die normale App.",
+  "nat.cam.denied": "Kein Zugriff auf die Kamera. Das Probestück fragt über das Programm, das es gestartet hat (z. B. Terminal): dort unter Systemeinstellungen → Datenschutz & Sicherheit → Kamera erlauben und das Probestück neu starten. Sonst eine IP-Kamera nehmen."
 }

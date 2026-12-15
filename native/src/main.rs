@@ -704,6 +704,9 @@ mod cameraoffset;
 mod cameramath;
 mod camcore;
 mod camwin;
+// USB-Kamera (nokhwa) und Kamerabild unter der Zeichnung
+mod camunder;
+mod usbcam;
 #[path = "../../src-wasm/tcread.rs"]
 #[allow(dead_code)]
 mod tcread;
@@ -853,7 +856,7 @@ pub const KEYS: &[&str] = &[
     "nat.rp.libPage", "nat.title", "nat.trial", "nat.open", "nat.saveAs", "nat.fit", "nat.gpu", "nat.gpuNow", "nat.gpuList", "nat.gpuAuto",
     "nat.gpuSaved", "nat.gpuMac", "nat.gpuRestart", "nat.type.discrete", "nat.type.integrated", "nat.type.virtual",
     "nat.type.cpu", "nat.type.other", "nat.status", "nat.frame", "nat.cursor", "nat.empty", "nat.boxes", "nat.opened",
-    "nat.saved", "nat.errOpen", "nat.errSave", "nat.lang", "nat.notYet", "nat.machUntested", "nat.pr.limits", "nat.camz.noPicture", "nat.camz.unsafe", "nat.camw.burnLoad", "nat.camw.burnLoaded",
+    "nat.saved", "nat.errOpen", "nat.errSave", "nat.lang", "nat.notYet", "nat.machUntested", "nat.pr.limits", "nat.camz.noPicture", "nat.camz.unsafe", "nat.camw.burnLoad", "nat.camw.burnLoaded", "nat.cam.denied",
     "nat.gc.refuse", "nat.gc.settings", "nat.gc.noSettings",
     "nat.gc.badSettings",
     "nat.run.reload", "nat.run.grblOnly", "nat.run.notIdle", "nat.run.toolChange", "nat.run.limitsApp", "nat.tc.rackOff", "nat.tc.noMagazine", "nat.mag.sureFirst",
@@ -1403,6 +1406,8 @@ impl eframe::App for App {
     fn on_exit(&mut self) {
         // ein laufendes Senden an den Plotter anhalten (danach `PU;`), wie beim Schließen der App
         plotsend::stop_and_wait(std::time::Duration::from_secs(3));
+        // USB-Kamera anhalten (Faden hält den Strom selbst an)
+        self.probe.camv.feed.stop_usb();
         self.link.close_blocking();
     }
 }

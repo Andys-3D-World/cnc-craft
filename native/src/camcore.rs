@@ -5,8 +5,10 @@
 //!   und Spiegeln beim Lesen, lineare Abtastung, außerhalb durchsichtig),
 //! - der Ausrichte-Assistent ohne Fenster wie src-ui/camalign.rs (Treffer, nächster Punkt, Rückprobe, Ausgabegröße,
 //!   gespeicherte Ausrichtung). Homographie, Kreuze und ihr G-Code kommen unverändert aus cameramath.rs der App.
-//! USB-Kameras gibt es im Probestück nicht (kein Kamera-Baustein, der ohne Warnungen baut; ohne Kamera-Recht).
+//! USB-Kameras kommen über usbcam.rs (nokhwa) in denselben Feed. Bild unter der Zeichnung: overlay_warp/overlay_size
+//! wie render_overlay in src-ui/camtech.rs, entzerrt mit warp_image (camunder.rs zeigt es auf dem Bett).
 use crate::cameramath as cm;
+use crate::jobtext::js_number;
 use serde_json::{json, Value};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
@@ -48,14 +50,38 @@ pub struct Feed {
     pub gen: u64,
     /// letzter Fehler (Schlüssel wie camfetch.rs), None = letztes Bild kam
     pub err: Option<String>,
+    /// USB-Kamera statt IP-Kamera (Bilder aus dem eigenen Faden, usbcam.rs)
+    usb: Option<crate::usbcam::Grabber>,
+    /// USB: neue Bilder laufend übernehmen (live) bzw. nur das nächste (↻, Assistent)
+    usb_live: bool,
+    want_one: bool,
 }
 
 impl Feed {
     pub fn busy(&self) -> bool {
-        self.rx.is_some()
+        self.rx.is_some() || self.usb.is_some() && (self.want_one || self.frame.is_none()) && self.err.is_none()
     }
-    /// neues Bild anfragen (nichts, wenn schon eins unterwegs ist)
+    /// läuft eine USB-Kamera?
+    pub fn is_usb(&self) -> bool {
+        self.usb.is_some()
+    }
+    /// USB-Kamera `id` (usbcam::list) öffnen; altes Bild und alte Kamera weg
+    pub fn start_usb(&mut self, id: &str) {
+        *self = Feed::default();
+        self.usb = Some(crate::usbcam::Grabber::start(id));
+    }
+    /// Kamera anhalten (Fenster zu, Programmende) – wartet kurz auf den Faden
+    pub fn stop_usb(&mut self) {
+        if let Some(mut g) = self.usb.take() {
+            g.stop(Duration::from_secs(1));
+        }
+    }
+    /// neues Bild anfragen (nichts, wenn schon eins unterwegs ist); USB: das nächste Bild übernehmen
     pub fn request(&mut self, url: &str) {
+        if self.usb.is_some() {
+            self.want_one = true;
+            return;
+        }
         if self.busy() || url.trim().is_empty() {
             return;
         }
@@ -69,6 +95,21 @@ impl Feed {
     }
     /// Antwort abholen; true = etwas hat sich geändert (Bild oder Fehler)
     pub fn poll(&mut self) -> bool {
+        if let Some(g) = &self.usb {
+            let (f, e) = g.take();
+            let mut changed = false;
+            if let Some(f) = f.filter(|_| self.usb_live || self.want_one || self.frame.is_none()) {
+                self.frame = Some(Arc::new(f));
+                self.gen += 1;
+                self.want_one = false;
+                self.err = None;
+                changed = true;
+            } else if e.is_some() && e != self.err {
+                self.err = e;
+                changed = true;
+            }
+            return changed;
+        }
         let Some(rx) = &self.rx else { return false };
         match rx.try_recv() {
             Ok(r) => {
@@ -93,6 +134,11 @@ impl Feed {
     }
     /// live: nächstes Bild, wenn das letzte da ist und 900 ms seit der letzten Anfrage vergangen sind
     pub fn tick(&mut self, url: &str, live: bool) {
+        if self.usb.is_some() {
+            self.usb_live = live;
+            self.poll();
+            return;
+        }
         self.poll();
         let due = self.asked.is_none_or(|t| t.elapsed() >= Duration::from_millis(LIVE_MS));
         if (live || self.frame.is_none() && self.err.is_none()) && due {
@@ -185,6 +231,67 @@ pub fn warp_image(f: &Frame, o: &Warp) -> Vec<u8> {
         }
     });
     out
+}
+
+// ------------------------------------------------------------------ Bild unter der Zeichnung (render_overlay in src-ui/camtech.rs)
+
+/// Größe des Bilds auf dem Bett: lange Seite 1400, kurze mindestens 64 (render_overlay)
+pub fn overlay_size(bw: f64, bh: f64) -> (usize, usize) {
+    let long = 1400.0;
+    let r = crate::jsmath::js_round;
+    if bw >= bh {
+        (long as usize, 64f64.max(r(long * bh / bw)) as usize)
+    } else {
+        (64f64.max(r(long * bw / bh)) as usize, long as usize)
+    }
+}
+
+/// Deckkraft des Bilds: gespeicherte Zahl (Standard 0,85 wie cam in camera.ts), beim Zeichnen 0,05 … 1 (draw_camera)
+pub fn overlay_opacity(cam: &Value) -> f32 {
+    let v = match cam.get("opacity") {
+        None => 0.85,
+        o => js_number(o),
+    };
+    if v.is_nan() {
+        // clamp(NaN) bleibt NaN → WebGL zeichnet dann nichts Sichtbares
+        return 0.0;
+    }
+    v.clamp(0.05, 1.0) as f32
+}
+
+/// Entzerrung für das Bild unter der Zeichnung aus der gespeicherten Ausrichtung (`cam.calib`), Bett in mm und Bildgröße.
+/// Err("cam.needAlign") ohne Ausrichtung, Err("cam.formatChanged") bei anderem Seitenverhältnis als beim Ausrichten
+pub fn overlay_warp(cam: &Value, bed: (f64, f64), fw: usize, fh: usize) -> Result<Warp, &'static str> {
+    let Some(c) = cam.get("calib").filter(|c| crate::camcalc::truthy(Some(c))) else { return Err("cam.needAlign") };
+    let (sw, sh) = (js_number(c.get("srcW")), js_number(c.get("srcH")));
+    if (fw as f64 / fh as f64 - sw / sh).abs() > 0.02 {
+        return Err("cam.formatChanged");
+    }
+    let (out_w, out_h) = overlay_size(bed.0, bed.1);
+    let mut h = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+    if let Some(hv) = c.get("H").filter(|v| crate::camcalc::truthy(Some(v))) {
+        for (i, x) in h.iter_mut().enumerate() {
+            *x = js_number(hv.get(i));
+        }
+    }
+    Ok(Warp {
+        bed: true,
+        k1: js_number(c.get("k1")),
+        rot180: crate::camcalc::truthy(cam.get("rot180")),
+        mirror: crate::camcalc::truthy(cam.get("mirror")),
+        h,
+        bed_w: bed.0,
+        bed_h: bed.1,
+        out_w,
+        out_h,
+    })
+}
+
+/// Bett-Punkt (mm, Nullpunkt links unten) → Stelle im Kamerabild (0…1, oben = 0); None = außerhalb des Bilds.
+/// Dieselbe Rechnung wie ein Bildpunkt des Bilds unter der Zeichnung (warp_uv mit f = mm / Bett)
+#[cfg(test)]
+pub fn bed_to_cam(x: f64, y: f64, o: &Warp, ar: f64) -> Option<P> {
+    warp_uv(x / o.bed_w, y / o.bed_h, o, ar)
 }
 
 // ------------------------------------------------------------------ Assistent (Rechnung aus src-ui/camalign.rs)

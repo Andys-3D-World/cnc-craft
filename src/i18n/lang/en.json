@@ -8790,5 +8790,6 @@
   "nat.mag.sureFirst": "Confirm in the “Tool magazine” window what is in the spindle (“Yes, that is right”), then start again.",
   "nat.camw.burnLoad": "After “Burn crosses” the G-code is loaded as a job – it only starts when you press Start in the “Machine” tab.",
   "nat.camw.burnLoaded": "[Camera] Crosses loaded as a job – press Start to burn them, then “New image” in the wizard.",
-  "nat.prog.noUpdates": "Off on purpose: the trial app never installs anything. Only the normal app gets updates."
+  "nat.prog.noUpdates": "Off on purpose: the trial app never installs anything. Only the normal app gets updates.",
+  "nat.cam.denied": "No access to the camera. The trial app asks through the program that started it (e.g. Terminal): allow the camera for that program in System Settings → Privacy & Security → Camera and restart the trial app. Otherwise use an IP camera."
 }
