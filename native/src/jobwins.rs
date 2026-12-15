@@ -310,11 +310,14 @@ mod twins {
             // 5. Januar 2026, 08:04:09 UTC (die feste Uhr des Skripts)
             let date = sheetwin::date_text(1767600249, &tx.lang);
             assert_eq!(date, format!("{} UTC", app["date"].as_str().unwrap()), "{name}: date");
-            let mut data = sheetwin::sheet_data(&p, &st, &tx, loaded, &sheetwin::Machine::default(), &date).unwrap();
+            // Hinweise beim Teilen: der Text kommt im Skript aus einem Platzhalter (issueText braucht dort das Fenster)
+            let issue = |i: &Value, kind: &str| format!("issue {} {kind}", i["code"].as_str().unwrap_or(""));
+            let mut data = sheetwin::sheet_data_with(&p, &st, &tx, loaded, &sheetwin::Machine::default(), &date, &issue).unwrap();
             data["date"] = app["date"].clone();
             same(&data, app, &format!("{name}: sheet"));
             n += 1;
         }
-        assert_eq!(n, 7);
+        // 7 einfache, 3 zweiseitig, 3 geteilt (Zusammenbau)
+        assert_eq!(n, 13);
     }
 }

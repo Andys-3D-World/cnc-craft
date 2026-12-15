@@ -26,6 +26,8 @@ interface XCase extends Case {
   file?: { label: string; text: string };
   /** selected shapes (indices) for the export */
   sel?: number[];
+  /** big part split into pieces (assembly page): "stale" keeps the stored fingerprint, "fresh" stores the right one */
+  split?: "stale" | "fresh";
 }
 
 const P = 2;
@@ -95,10 +97,44 @@ const CASES: XCase[] = [
   { name: "file-nl", lang: "nl", settings: {}, project: project("mill", millShapes.slice(0, 2)), file: { label: "part.nc", text: fileText } },
 ];
 
+// two-sided milling (one sheet for both sides) and the assembly page of a split part
+const twoTools = JSON.stringify([...JSON.parse(tools), { id: "pin3", name: "Pin 3 mm", type: "endmill", diameter: 3, shankDia: 3, flutes: 2, stepZ: 1, feedrate: 500, rpm: 18000, plungeFeed: 150 }]);
+const twoBeds = (n: number, two: Record<string, unknown>) => ({ beds: [{ name: "", done: false, n, mode: "mill", twoSided: two }], activeBed: 0 });
+const seam = { axis: "x", pos: 200, joint: "puzzle", size: 20, depth: 12, count: 2, spacing: 100, clearance: 0.15, alternate: false };
+const longPart = [
+  poly("L1", rectPts(10, 20, 390, 150), true, "outside", { millingDepth: -6 }),
+  circle("L2", 100, 85, 15, "pocket", { millingDepth: -3 }),
+  circle("L3", 300, 85, 3, "drill", { millingDepth: -6 }),
+];
+CASES.push(
+  { name: "two-sided-pins-en", lang: "en", settings: { cnc_craft_tool_library: twoTools, cnc_craft_active_tool_id: "a1" }, project: project("mill", [
+    poly("f1", rectPts(40, 40, 120, 100), true, "pocket", { millingDepth: -10 }), circle("f2", 160, 70, 15, "outside", { millingDepth: -12, skinH: 0.6 }),
+    poly("f3", rectPts(0, 0, 12, 10), true, "outside", { keepOut: { height: 20, margin: 3 } }),
+    poly("b1", rectPts(40, 40, 120, 100), true, "pocket", { millingDepth: -10, side: "back", toolId: "a2" }), circle("b2", 160, 70, 15, "outside", { millingDepth: -12, side: "back" })],
+    twoBeds(5, { on: true, flip: "lr", stock: { x: 20, y: 20, w: 200, h: 120 }, thickness: 18, pinsOn: true, pinDia: 6, pinDepth: 4, pins: [{ x: 120, y: 25 }, { x: 120.25, y: 135 }], pinsAuto: false, pinToolId: "pin3" })) },
+  { name: "two-sided-top-de", lang: "de", settings: { cnc_craft_tool_library: twoTools, cnc_craft_active_tool_id: "a2" }, project: project("mill", [
+    circle("f4", 100, 80, 20, "outside", { millingDepth: -6 }), circle("b4", 100, 80, 10, "pocket", { millingDepth: -15, side: "back" })],
+    twoBeds(2, { on: true, flip: "fb", zRef: "top", stock: { x: 50, y: 30, w: 100, h: 100 }, thickness: 20.5, pinsOn: false })) },
+  { name: "two-sided-empty-back-it", lang: "it", settings: { cnc_craft_tool_library: twoTools, cnc_craft_active_tool_id: "a1" }, project: project("mill", [
+    poly("f5", rectPts(30, 30, 90, 70), true, "outside", { millingDepth: -5 })],
+    twoBeds(1, { on: true, flip: "lr", stock: { x: 10, y: 10, w: 120, h: 90 }, thickness: 12, pinsOn: true, pinDia: 8, pinDepth: 5, pins: [{ x: 70, y: 15 }], pinsAuto: false })) },
+  { name: "split-stale-en", lang: "en", settings: { cnc_craft_tool_library: tools, cnc_craft_active_tool_id: "a1" }, split: "stale",
+    project: project("mill", longPart, { beds: [{ name: "Long", done: false, n: 3, mode: "mill", split: { id: "sp1", seams: [seam], made: "old" } }], activeBed: 0 }) },
+  { name: "split-fresh-pl", lang: "pl", settings: { cnc_craft_tool_library: tools, cnc_craft_active_tool_id: "a1" }, split: "fresh",
+    project: project("mill", longPart, { beds: [{ name: "Long", done: false, n: 3, mode: "mill", split: { id: "sp1", seams: [seam, { ...seam, axis: "y", pos: 90, joint: "finger" }], made: "x" } }], activeBed: 0 }) },
+  { name: "split-piece-fr", lang: "fr", settings: { cnc_craft_tool_library: tools, cnc_craft_active_tool_id: "a1" }, split: "stale",
+    project: project("mill", [...longPart, poly("A1", rectPts(5, 5, 200, 140), true, "outside", { millingDepth: -6 })], { beds: [
+      { name: "Long", done: false, n: 3, mode: "mill", split: { id: "sp1", seams: [seam], made: "old" } },
+      { name: "Long A1", done: false, n: 1, mode: "mill", piece: { of: "sp1", name: "A1" } }], activeBed: 1 }) },
+);
+
 const NOW = Date.UTC(2026, 0, 5, 8, 4, 9);
 
+/** the project as the case ran it (the right fingerprint stored for "fresh") */
+const data0 = (c: XCase) => JSON.parse(JSON.stringify(c.project));
+
 async function runCase(c: XCase) {
-  const { shapes, mode, i18n, cam } = await setupCase(c);
+  const { shapes, mode, i18n, cam, TL } = await setupCase(c);
   const ui: any = await import("../../src/uiGen/cnc_ui.js");
   ui.initSync({ module: readFileSync(new URL("../../src/uiGen/cnc_ui_bg.wasm", import.meta.url)) });
   // web_sys::window() checks `instanceof Window`: the global object is the window here (the stored settings are read
@@ -189,6 +225,46 @@ async function runCase(c: XCase) {
     const { computeSplit, splitOfBed } = await import("../../src/splitJob.ts");
     const { fmtLenU } = await import("../../src/units.ts");
     const state = { shapes };
+    // big part split into pieces: splitOfBed / bedPiece as src-ui/splitjob.rs and bedst.rs give them (the beds window does
+    // not run here), computeSplit as splitDrawing with the options of src-ui/splitjob.rs (like seam-fixtures.ts)
+    const S = await import("../../src/seamSplit.ts");
+    const { bedSizeMm } = await import("../../src/editor/editorState.ts");
+    const proj: any = c.project;
+    const beds: any[] | null = Array.isArray(proj.beds) ? proj.beds : null;
+    const act = proj.activeBed ?? 0;
+    const radiusOf = (v: any) => {
+      const tl: any = TL.getTool(v.toolId) || TL.activeTool || TL.getTools()[0];
+      if (!tl) return 1.5;
+      const r = TL.cutDiameter(tl) / 2;
+      const angle = Number(tl.angle);
+      if (v.mode === "on-line" && TL.CONE_TYPES.includes(tl.type) && angle > 0 && angle < 180)
+        return Math.min(r, (tl.tipDia ? Number(tl.tipDia) : 0) / 2 + Math.abs(Number(v.depth)) * Math.tan(angle / 2 * Math.PI / 180));
+      return r;
+    };
+    const splitOpts = () => ({ bed: bedSizeMm(), radiusOf, fallbackDepth: -2 });
+    const toolInfo = () => TL.getTools().map((t: any) => `${t.id}:${TL.cutDiameter(t)}`).join(",") + "|" + (TL.activeTool?.id ?? "");
+    const bedList = (i: number) => {
+      const start = beds!.slice(0, i).reduce((n: number, b: any) => n + b.n, 0);
+      return i === act ? shapes : JSON.parse(JSON.stringify(proj.shapes.slice(start, start + beds![i].n)));
+    };
+    const fp = (list: any[], setup: any) => S.splitFingerprint(list, setup, toolInfo());
+    if (c.split === "fresh" && beds) {
+      const i = beds.findIndex(b => b.split);
+      beds[i].split.made = fp(bedList(i), S.cleanSplit(beds[i].split));
+    }
+    const splitOfBedFix = () => {
+      if (!c.split || !beds) return null;
+      const own = beds[act].split ? S.cleanSplit(beds[act].split) : null;
+      if (own && own.seams.length) return { setup: own, shapes, piece: null, stale: own.made ? own.made !== fp(shapes, own) : false };
+      const pc = beds[act].piece;
+      const src = pc ? beds.findIndex(b => b.split && b.split.id === pc.of) : -1;
+      if (src < 0) return null;
+      const setup = S.cleanSplit(beds[src].split);
+      const list = bedList(src);
+      return { setup, shapes: list, piece: pc.name, stale: setup.made !== fp(list, setup) };
+    };
+    const splitHost = c.split ? { splitOfBed: splitOfBedFix, computeSplit: (list: any[], setup: any) => S.splitDrawing(list, setup, splitOpts() as any),
+      issueText: (i: any, kind: string) => `issue ${i.code} ${kind}`, bedPiece: () => beds?.[act]?.piece ?? null } : {};
     const streamState = c.file ? { loadedLines: c.file.text.split("\n"), label: c.file.label } : { loadedLines: [], label: "" };
     const host = {
       t: i18n.t, currentLanguage: i18n.currentLanguage, keysWithPrefix: i18n.keysWithPrefix, state, streamState, generateGcodeFull: cam.generateGcodeFull,
@@ -198,6 +274,7 @@ async function runCase(c: XCase) {
       zonesFromShapes, limitReport: () => [], summarizeJob, zeroPosition, activeSetup: TS.activeSetup, depthWarnings: TS.depthWarnings, pinTool: TS.pinTool,
       pinWarnings: TS.pinWarnings, skinInfo, sideShapes: B.sideShapes, bedPiece: B.bedPiece, flipLine, mirrorPoint, computeSplit, splitOfBed,
       issueText: () => "", fmtLenU, readInRust: async (_c: string, _a: any, ts: () => any) => ts(), save: async () => null, writeFile: async () => {},
+      ...splitHost,
     };
     // no window for the sheet (it would mount the page into the fake document): data only
     delete (globalThis as any).Window;
@@ -212,6 +289,7 @@ async function runCase(c: XCase) {
     try { await ui.setup_sheet_open(host, (m: string) => logs.push(m)); } catch { /* no window in node */ }
     JSON.stringify = stringify;
     out.sheet = { data, log: logs };
+    if (c.split === "fresh") out.project = data0(c);
     void g;
   }
   return out;

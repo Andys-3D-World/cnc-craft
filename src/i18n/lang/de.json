@@ -8769,7 +8769,6 @@
   "nat.c3d.simTip": "Zeigt den G-Code in der Simulation. Es geht nichts an die Maschine.",
   "nat.exp.title": "Zeichnung exportieren",
   "nat.sheet.printTip": "Öffnet das Blatt in deinem Webbrowser – dort drucken.",
-  "nat.sheet.twoSided": "Das Einrichteblatt für zweiseitiges Fräsen gibt es im Probestück noch nicht – bitte in CNC Craft öffnen.",
   "nat.sheet.browserErr": "Der Browser ließ sich nicht öffnen: {e}",
   "nat.rp.libPage": "Bearbeiten und Neu öffnen im Probestück die Seite „Bibliothek“.",
   "nat.prog.tab": "Programm",

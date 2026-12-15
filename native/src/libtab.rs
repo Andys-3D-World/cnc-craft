@@ -49,6 +49,10 @@ pub struct LibTab {
     st: Option<Settings>,
     /// Material-Vorlagen (Laser/Plasma)
     presets: crate::libpresets::Presets,
+    /// Werkstatt-Sync: Kennungen je Bibliothek beim letzten Speichern (Gelöschtes → Grabstein, neue Reihenfolge) und
+    /// Zeit der letzten Änderung hier (kurz danach gleicht natsync.rs ab)
+    seen_ids: [Option<Vec<String>>; 3],
+    pub(crate) changed_at: Option<std::time::Instant>,
 }
 
 /// Farbe aus "#rrggbb"
@@ -182,7 +186,7 @@ fn lathe_calc(x: &Value, st: &Settings, tx: &Texts) -> String {
 }
 
 /// Heute und jetzt (UTC) für Dateinamen und „created“: ("2026-12-12", "2026-12-12T10:00:00.000Z")
-fn today() -> (String, String) {
+pub(crate) fn today() -> (String, String) {
     let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
     let days = ms.div_euclid(86_400_000);
     let rest = ms.rem_euclid(86_400_000);
@@ -208,12 +212,36 @@ impl LibTab {
         self.own = None;
         self.st = None;
     }
+    /// Bibliotheken und eigene Datei (zum Abgleichen); lädt sie beim ersten Mal
+    pub(crate) fn parts(&mut self, tx: &Texts) -> Option<(&mut Libs, &mut Store)> {
+        self.ensure(tx);
+        match (&mut self.libs, &mut self.own) {
+            (Some(l), Some(o)) => Some((l, o)),
+            _ => None,
+        }
+    }
+    /// Abgleich hat Bibliothek k geändert: speichern (ohne Grabsteine – der Stand kommt ja vom Ordner)
+    pub(crate) fn keep_synced(&mut self, k: Kind, tx: &Texts) {
+        if let Some(i) = crate::natsync::sync_index(k) {
+            self.seen_ids[i] = self.libs.as_ref().map(|l| l.lib(k).items.iter().map(|x| libdata::id_of(x).to_string()).collect());
+        }
+        let (Some(l), Some(own)) = (&self.libs, &mut self.own) else { return };
+        l.store(k, own);
+        if let Err(e) = own.save() {
+            self.msg = Some((tx.tv("nat.lib.saveErr", &[("e", e)]), true));
+        }
+    }
+
     fn ensure(&mut self, tx: &Texts) {
         if self.libs.is_none() {
             let own = Store::load();
             let mut st = Settings::load_app();
             st.overlay(&own);
-            self.libs = Some(Libs::load(&st, tx));
+            let libs = Libs::load(&st, tx);
+            for (i, k) in crate::natsync::SYNC_KINDS.iter().enumerate() {
+                self.seen_ids[i] = Some(libs.lib(*k).items.iter().map(|x| libdata::id_of(x).to_string()).collect());
+            }
+            self.libs = Some(libs);
             self.own = Some(own);
             self.st = Some(st);
             if self.filter.is_empty() {
@@ -224,6 +252,15 @@ impl LibTab {
     /// Änderung der Bibliothek k in die Datei des Probestücks
     fn keep(&mut self, k: Kind, tx: &Texts) {
         let (Some(l), Some(own)) = (&self.libs, &mut self.own) else { return };
+        // Werkstatt-Sync: hier Gelöschtes als Grabstein, geänderte Reihenfolge merken (noteRemoved/noteOrder der App)
+        if let Some(i) = crate::natsync::sync_index(k) {
+            let now: Vec<String> = l.lib(k).items.iter().map(|x| libdata::id_of(x).to_string()).collect();
+            if let Some(before) = &self.seen_ids[i] {
+                crate::natsync::note_changes(own, k, before, &now);
+            }
+            self.seen_ids[i] = Some(now);
+            self.changed_at = Some(std::time::Instant::now());
+        }
         l.store(k, own);
         if let Err(e) = own.save() {
             self.msg = Some((tx.tv("nat.lib.saveErr", &[("e", e)]), true));
@@ -388,14 +425,16 @@ impl App {
 
     /// Sicherungs-Leiste: Export/Import der gezeigten Bibliothek, Komplett-Sicherung, Sicherung laden, Werte der App
     fn lib_bar(&mut self, ui: &mut egui::Ui, r: Rect, view: Kind) {
+        let (sync_state, _) = self.sync_status();
         let tx = &self.tx;
         let k = view.id();
-        let items: [(String, String, &str, u8); 5] = [
+        let items: [(String, String, &str, u8); 6] = [
             (tx.t(&format!("lib.io.export.{k}")), tx.t(&format!("lib.io.exportTip.{k}")), "export", 0),
             (tx.t(&format!("lib.io.import.{k}")), tx.t(&format!("lib.io.importTip.{k}")), "import", 1),
             (tx.t("lib.io.backup"), tx.t("lib.io.backupTip"), "save", 2),
             (tx.t("lib.io.restore"), tx.t("lib.io.restoreTip"), "open", 3),
             (tx.t("nat.lib.reset"), tx.t("nat.lib.resetTip"), "refresh", 4),
+            (tx.t("sync.btn"), format!("{} · {sync_state}", tx.t("sync.btnTip")), "globe", 5),
         ];
         let mut act = None;
         let changed = self.lib.changed_here(view);
@@ -415,6 +454,7 @@ impl App {
             Some(1) => self.lib_import(vec![view]),
             Some(2) => self.lib_export(&KINDS),
             Some(3) => self.lib_import(KINDS.to_vec()),
+            Some(5) => self.sync_open(),
             Some(4) => {
                 if let Some(own) = &mut self.lib.own {
                     Libs::forget(view, own);

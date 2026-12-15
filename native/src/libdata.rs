@@ -558,6 +558,28 @@ impl Libs {
         }
     }
 
+    /// Werkstatt-Sync: Stand aus dem Ordner übernehmen (applySyncedTools/Layers/Cuts): prüfen wie jede Liste, nach der
+    /// gemeinsamen Reihenfolge sortieren. false = nichts Brauchbares (dann bleibt alles); (true, false) = schon gleich
+    pub fn apply_synced(&mut self, k: Kind, entries: &[Value], order: &[Value]) -> (bool, bool) {
+        if k == Kind::Lathe {
+            return (false, false);
+        }
+        let clean = Self::sanitize_list(k, &Value::Array(entries.to_vec()));
+        let list = crate::rules::sort_by_order(&clean, order);
+        if list.is_empty() {
+            return (false, false);
+        }
+        let l = self.lib_mut(k);
+        if js_json(Value::Array(list.clone())) == js_json(Value::Array(l.items.clone())) {
+            return (true, false);
+        }
+        l.items = list;
+        if l.active.as_deref().is_none_or(|a| l.get(a).is_none()) {
+            l.active = l.items.first().map(|x| id_of(x).to_string());
+        }
+        (true, true)
+    }
+
     // -------------------------------------------------------------- Speichern (nur im Probestück)
 
     /// Liste, Standard und Einstellungen einer Bibliothek in die Datei des Probestücks

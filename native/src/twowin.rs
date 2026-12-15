@@ -116,11 +116,15 @@ impl Ask {
     }
     fn of(app: &App) -> Self {
         let st = crate::settings::Settings::load();
-        let (lib, active, bed_all) = crate::gcode::Job { project: &app.project, settings: &st, tx: &app.tx, grbl: None }.tool_library();
+        Self::for_project(&app.project, &st, &app.tx)
+    }
+    /// beide Seiten des aktiven Bettes (echte Vorder- und Rückseite, egal welche gezeigt wird) – auch fürs Einrichteblatt
+    pub fn for_project(p: &crate::project::Project, st: &crate::settings::Settings, tx: &Texts) -> Self {
+        let (lib, active, bed_all) = crate::gcode::Job { project: p, settings: st, tx, grbl: None }.tool_library();
         let shown: Vec<Value> = bed_all.iter().filter(|s| !is_back(s)).cloned().collect();
         let hidden = crate::gcodesteps::back_shapes(&bed_all);
-        let mut a = if app.project.back_shown(app.project.active) { Ask::new(hidden, shown, app.project.bed, lib, active) } else { Ask::new(shown, hidden, app.project.bed, lib, active) };
-        a.side = view_side(&app.project);
+        let mut a = if p.back_shown(p.active) { Ask::new(hidden, shown, p.bed, lib, active) } else { Ask::new(shown, hidden, p.bed, lib, active) };
+        a.side = view_side(p);
         a
     }
     fn run(&self, op: &str, s: &Setup, extra: Value) -> Value {

@@ -74,6 +74,8 @@ pub struct CamUi {
     usb_list: Option<Result<Vec<crate::usbcam::CamInfo>, String>>,
     /// wann der Abschnitt mit dem Kamerabild zuletzt zu sehen war (USB-Kamera aus, wenn nicht mehr und kein Bild auf dem Bett)
     shown: Option<std::time::Instant>,
+    /// laufende Videoaufnahme (camrec.rs)
+    pub(crate) rec: Option<crate::camrec::Recorder>,
 }
 
 impl CamUi {
@@ -182,9 +184,10 @@ impl App {
     /// jedes Bild: Antworten der Kamera abholen und das Fenster „Ausrichten“ zeigen
     pub(crate) fn cam_poll(&mut self, ctx: &egui::Context) {
         let overlay = truthy(&self.probe.cam, "overlay") && truthy(&self.probe.cam, "calib");
+        let need = self.probe.matw.open || self.probe.camv.rec.is_some();
         let c = &mut self.probe.camv;
         // USB-Kamera aus, wenn ihr Bild nirgends mehr gebraucht wird (Abschnitt zu, kein Bild auf dem Bett, kein Assistent)
-        if c.feed.is_usb() && !overlay && c.align.is_none() && c.shown.is_none_or(|t| t.elapsed() > Duration::from_secs(2)) {
+        if c.feed.is_usb() && !overlay && !need && c.align.is_none() && c.shown.is_none_or(|t| t.elapsed() > Duration::from_secs(2)) {
             c.feed.stop_usb();
             c.feed.reset();
             c.tex = None;
@@ -192,6 +195,19 @@ impl App {
         if c.feed.poll() {
             ctx.request_repaint();
         }
+        // Videoaufnahme: jedes neue Bild in den Faden; Kamera weg oder Datei voll → anhalten und speichern
+        let mut rec_end = false;
+        if let Some(r) = c.rec.as_mut() {
+            ctx.request_repaint_after(Duration::from_millis(500));
+            match c.feed.frame.clone() {
+                Some(f) if c.feed.is_usb() => rec_end = !r.push(f, c.feed.gen),
+                _ => rec_end = !c.feed.is_usb(),
+            }
+        }
+        if rec_end {
+            self.cam_rec_stop();
+        }
+        let c = &mut self.probe.camv;
         if c.feed.is_usb() {
             ctx.request_repaint_after(Duration::from_millis(40));
         }
@@ -221,6 +237,41 @@ impl App {
             }
         }
         self.cam_align_window(ctx);
+        self.mat_poll(ctx);
+        self.mat_window(ctx);
+    }
+
+    /// ⏺ / ⏹ (start_recording / stop_recording in camtech.rs)
+    fn cam_rec_toggle(&mut self) {
+        if self.probe.camv.rec.is_some() {
+            return self.cam_rec_stop();
+        }
+        match crate::camrec::Recorder::start(self.probe.camv.feed.gen.saturating_sub(1)) {
+            Ok(r) => {
+                self.probe.camv.rec = Some(r);
+                self.log(self.tx.t("cam.recStarted"));
+            }
+            Err(e) => self.log(self.tx.tv("cam.recFailed", &[("e", e)])),
+        }
+    }
+    /// Aufnahme beenden, Datei speichern lassen (Pfad aus dem Dialog unverändert)
+    fn cam_rec_stop(&mut self) {
+        let Some(r) = self.probe.camv.rec.take() else { return };
+        let (tmp, _) = match r.stop() {
+            Ok(x) => x,
+            Err(e) => return self.log(format!("{} {e}", self.tx.t("log.error"))),
+        };
+        let pick = rfd::FileDialog::new().set_title(self.tx.t("cam.video")).add_filter("AVI (MJPEG)", &["avi"]).set_file_name(crate::camrec::file_name()).save_file();
+        let Some(p) = pick else {
+            let _ = std::fs::remove_file(&tmp);
+            return;
+        };
+        let res = std::fs::rename(&tmp, &p).or_else(|_| std::fs::copy(&tmp, &p).map(|_| ()));
+        let _ = std::fs::remove_file(&tmp);
+        match res {
+            Ok(()) => self.log(self.tx.tv("cam.saved", &[("p", p.display().to_string())])),
+            Err(e) => self.log(format!("{} {e}", self.tx.t("log.error"))),
+        }
     }
 
     /// Textur zum neuesten Bild des Feeds
@@ -354,8 +405,9 @@ impl App {
         let vw = crate::camcalc::view(&self.probe.cam);
         let url = self.cam_url();
         // live alle 900 ms, sonst ein Standbild (↻ holt ein neues); USB: läuft, bis eine andere Quelle gewählt wird
+        let recording = self.probe.camv.rec.is_some();
         if usb.is_some() {
-            self.cam_keep_feed(vw.live);
+            self.cam_keep_feed(vw.live || recording);
         } else {
             self.probe.camv.feed.tick(&url, vw.live);
             if vw.live {
@@ -383,6 +435,10 @@ impl App {
             if ib(ui, "camera", false, can_photo, format!("{} – {}", tx.t("cam.photo"), tx.t("cam.photoTip"))) {
                 act = "photo";
             }
+            let rec_tip = if recording { tx.t("cam.recStop") } else { format!("{} – {}", tx.t("cam.rec"), tx.t("cam.recTip")) };
+            if ib(ui, if recording { "stop" } else { "record" }, recording, recording || (usb.is_some() && can_photo), rec_tip) {
+                act = "rec";
+            }
             if ib(ui, "target", vw.xh, true, format!("{} – {}", tx.t("camz.xh"), tx.t("camz.xhTip"))) {
                 act = "xh";
             }
@@ -391,6 +447,9 @@ impl App {
             }
             if ui.button(format!("{} …", tx.t("cam.align"))).on_hover_text(tx.t("cam.alignTip")).clicked() {
                 act = "align";
+            }
+            if ui.button(format!("🧱 {}", tx.t("mat.btn"))).on_hover_text(tx.t("mat.btnTip")).clicked() {
+                act = "mat";
             }
         });
         match act {
@@ -411,6 +470,8 @@ impl App {
             "refresh" => self.probe.camv.feed.request(&url),
             "photo" => self.cam_photo(),
             "align" => self.cam_align_open(),
+            "rec" => self.cam_rec_toggle(),
+            "mat" => self.mat_open(),
             _ => {}
         }
         self.cam_under_controls(ui);
@@ -453,6 +514,12 @@ impl App {
                 let t = if self.probe.camv.feed.busy() { self.tx.t("cam.starting") } else { self.tx.t("cam.noImage") };
                 p.text(rect.center(), Align2::CENTER_CENTER, t, theme::font(10.0, W::Regular), MUTED);
             }
+        }
+        if let Some(r) = &self.probe.camv.rec {
+            let at = rect.min + vec2(10.0, 10.0);
+            let g = p.layout_no_wrap(crate::camrec::clock(r.secs()), theme::font(10.5, W::Semi), Color32::WHITE);
+            p.rect_filled(egui::Rect::from_min_size(at - vec2(4.0, 2.0), g.size() + vec2(8.0, 4.0)), 4, Color32::from_rgb(200, 40, 40));
+            p.galley(at, g, Color32::WHITE);
         }
         if let Some(e) = self.probe.camv.feed.err.clone() {
             let t = if usb.is_some() { self.cam_usb_err_text(&e) } else { self.cam_err_text(&e) };

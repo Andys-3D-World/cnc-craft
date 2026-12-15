@@ -708,6 +708,12 @@ mod cameraoffset;
 mod cameramath;
 mod camcore;
 mod camwin;
+// Video aufnehmen (MJPEG-AVI in reinem Rust) und Material erkennen (materialdetect.rs der App)
+mod camrec;
+#[path = "../../src-tauri/src/materialdetect.rs"]
+#[allow(dead_code)]
+mod materialdetect;
+mod matwin;
 // USB-Kamera (nokhwa) und Kamerabild unter der Zeichnung
 mod camunder;
 mod usbcam;
@@ -798,6 +804,14 @@ mod flashpage;
 mod wifipage;
 mod wiredraw;
 mod natstore;
+// Werkstatt-Sync (sync.rs/synch.rs/lsync.rs der App): Abgleich libsync.rs, Sicherung über store.rs
+#[path = "../../src-tauri/src/store.rs"]
+#[allow(dead_code)]
+mod store;
+#[path = "../../src-tauri/src/libsync.rs"]
+#[allow(dead_code)]
+mod libsync;
+mod natsync;
 mod project;
 mod run;
 mod runui;
@@ -883,7 +897,7 @@ pub const KEYS: &[&str] = &[
     "nat.lib.note", "nat.lib.reset", "nat.lib.resetTip", "nat.lib.saveErr", "nat.setup.hwTip", "nat.setup.note",
     "nat.img.tooBig", "nat.img.broken",
     "nat.rlf.preview", "nat.c3d.sim", "nat.c3d.simTip",
-    "nat.exp.title", "nat.sheet.printTip", "nat.sheet.twoSided", "nat.sheet.browserErr",
+    "nat.exp.title", "nat.sheet.printTip", "nat.sheet.browserErr",
     "nat.prog.tab", "nat.prog.app", "nat.prog.machine", "nat.prog.hist", "nat.prog.grid", "nat.prog.gridStep", "nat.prog.note",
     "nat.m3d.noStep",
     "nat.sp.halNo",
@@ -952,6 +966,7 @@ struct App {
     tc: tctab::TcUi,
     /// Seite „Bibliothek“ (libtab.rs)
     lib: libtab::LibTab,
+    sync: natsync::SyncState,
     /// Seite „Einrichten“ (setuptab.rs)
     setup: setuptab::SetupTab,
     /// Bilder: Fenster (imgwin.rs) und gerasterte Bilder für die Zeichenfläche (imgview.rs)
@@ -1040,6 +1055,7 @@ impl App {
             probe: probetab::ProbeUi::default(),
             tc: tctab::TcUi::default(),
             lib: libtab::LibTab::default(),
+            sync: natsync::SyncState::default(),
             setup: setuptab::SetupTab::default(),
             iw: imgwin::ImgWin::default(),
             imgs: imgview::ImgCache::default(),
@@ -1361,6 +1377,8 @@ impl eframe::App for App {
         self.fl_poll(&ctx);
         self.wf_poll(&ctx);
         self.wifi_window(&ctx);
+        self.sync_poll(&ctx);
+        self.sync_window(&ctx);
         if let Some(c) = frame.info().cpu_usage {
             self.frame_ms = self.frame_ms * 0.8 + c * 1000.0 * 0.2;
         }

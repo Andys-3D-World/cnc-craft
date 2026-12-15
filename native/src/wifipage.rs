@@ -361,6 +361,10 @@ pub fn run_send(io: &Pio, plan: &Plan, f: &Form, web: Web, ask: &dyn Fn(&str) ->
 
 enum Work {
     Info(JoinHandle<Vec<String>>),
+    /// WLAN-Zustand des Boards für die Anleitung (read_board_wifi)
+    State(JoinHandle<BoardWifi>),
+    /// eigenes WLAN des Boards einschalten (ap_on_click)
+    ApOn(JoinHandle<()>, Receiver<String>),
     Send(JoinHandle<Outcome>, Receiver<String>),
     Restart(JoinHandle<()>),
 }
@@ -377,6 +381,98 @@ pub struct WifiPage {
     result: Option<(bool, String)>,
     restart: Option<(String, String, String)>,
     ask_restart: bool,
+    /// Anleitung „Erst-Einrichtung“ (wifi.g.*): WLAN-Zustand des Boards (None = wird gelesen), sein WLAN-Name, schon gefragt
+    board: Option<BoardWifi>,
+    ap_name: String,
+    state_asked: bool,
+    ap_confirm: bool,
+    /// Ergebnis von 🔎: (Art 0 = läuft, 1 = antwortet, 2 = antwortet nicht, Text); läuft gerade: Faden und ob still
+    ping: Option<(u8, String)>,
+    ping_job: Option<(JoinHandle<bool>, String, bool)>,
+    last_watch: Option<std::time::Instant>,
+}
+
+/// `/(?:ESP110|Radio\/Mode|WiFi\/Mode)\s*=\s*(\S+)/i` → Gruppe 1 (pick_mode in src-ui/wifih.rs)
+pub fn pick_mode(lines: &[String]) -> String {
+    let skip_ws = |s: &[char], mut j: usize| {
+        while j < s.len() && s[j].is_whitespace() {
+            j += 1;
+        }
+        j
+    };
+    for l in lines {
+        let s: Vec<char> = l.chars().collect();
+        for i in 0..s.len() {
+            for alt in ["ESP110", "Radio/Mode", "WiFi/Mode"] {
+                if !ci_at(&s, i, alt) {
+                    continue;
+                }
+                let mut j = skip_ws(&s, i + alt.chars().count());
+                if j < s.len() && s[j] == '=' {
+                    j = skip_ws(&s, j + 1);
+                    let v: String = s[j..].iter().take_while(|c| !c.is_whitespace()).collect();
+                    if !v.is_empty() {
+                        return v.trim().to_string();
+                    }
+                }
+            }
+        }
+    }
+    String::new()
+}
+
+/// `/^(?:IP:?\s*)?(\d{1,3}(?:\.\d{1,3}){3})$/` → Gruppe 1 (pick_ip in src-ui/wifih.rs)
+pub fn pick_ip(lines: &[String]) -> String {
+    for l in lines {
+        let s: Vec<char> = l.chars().collect();
+        let mut starts = vec![];
+        if cs_at(&s, 0, "IP") {
+            let mut j = 2;
+            if j < s.len() && s[j] == ':' {
+                j += 1;
+            }
+            while j < s.len() && s[j].is_whitespace() {
+                j += 1;
+            }
+            starts.push(j);
+        }
+        starts.push(0);
+        for st in starts {
+            if let Some(e) = ip_at(&s, st) {
+                if e == s.len() {
+                    return s[st..e].iter().collect();
+                }
+            }
+        }
+    }
+    String::new()
+}
+
+/// Befehle „eigenes WLAN des Boards einschalten“ je Firmware (ap_on_click)
+pub fn ap_on_lines(fw: &str, mks: bool) -> &'static [&'static str] {
+    if fw == "fluidnc" {
+        &["$WiFi/Mode=AP", "$Bye"]
+    } else if fw == "grblhal" {
+        &["$73=2"]
+    } else if mks {
+        &["[ESP110]AP", "$50=1", "[ESP444]RESTART"]
+    } else {
+        &["[ESP110]AP", "[ESP444]RESTART"]
+    }
+}
+
+/// Zeile „so steht es gerade“ der Anleitung (show_guide): (Art 0 = neutral, 1 = gut, 2 = Achtung, Text) und ob die
+/// ganze Anleitung (Titel + Schritte) gezeigt wird. name = WLAN-Name des Boards
+pub fn guide_now(tx: &Texts, state: Option<&BoardWifi>, name: &str) -> (u8, String, bool) {
+    let in_home = state.is_some_and(|s| !s.ip.is_empty() && s.ip != BOARD_AP_IP && s.mode != "AP");
+    let ap_on = state.is_some_and(|s| s.mode == "AP" || s.ip == BOARD_AP_IP);
+    let (k, t) = match state {
+        None => (0, tx.t("wifi.g.reading")),
+        Some(s) if in_home => (2, tx.tv("wifi.g.nowHome", &[("ip", s.ip.clone())])),
+        Some(_) if ap_on => (1, tx.tv("wifi.g.nowAp", &[("ap", name.to_string())])),
+        Some(_) => (0, tx.t("wifi.g.nowUnknown")),
+    };
+    (k, t, !in_home)
 }
 
 impl App {
@@ -429,15 +525,34 @@ impl App {
                 self.wf.work = Some(Work::Info(h));
             }
         }
+        // 🔎: Antwort des Boards
+        if self.wf.ping_job.as_ref().is_some_and(|j| j.0.is_finished()) {
+            if let Some((h, host, quiet)) = self.wf.ping_job.take() {
+                let ok = h.join().unwrap_or(false);
+                let tx = &self.tx;
+                if ok {
+                    self.wf.ping = Some((1, format!("✓ {}", tx.tv("wifi.pingOk", &[("ip", host)]))));
+                } else if !quiet || self.wf.ping.as_ref().is_none_or(|p| p.0 != 1) {
+                    let k = if host == BOARD_AP_IP { "wifi.pingFailAp" } else { "wifi.pingFail" };
+                    let ap = if self.wf.ap_name.is_empty() { "MKS_DLC".to_string() } else { self.wf.ap_name.clone() };
+                    self.wf.ping = Some((2, format!("✗ {}", tx.tv(k, &[("ip", host), ("ap", ap)]))));
+                }
+            }
+        }
+        if self.wf.ping_job.is_some() {
+            ctx.request_repaint_after(Duration::from_millis(200));
+        }
         let Some(w) = &self.wf.work else { return };
         ctx.request_repaint_after(Duration::from_millis(100));
         let done = match w {
             Work::Info(h) => h.is_finished(),
+            Work::State(h) => h.is_finished(),
+            Work::ApOn(h, _) => h.is_finished(),
             Work::Restart(h) => h.is_finished(),
             Work::Send(h, _) => h.is_finished(),
         };
         let lines: Vec<String> = match w {
-            Work::Send(_, rx) => rx.try_iter().collect(),
+            Work::Send(_, rx) | Work::ApOn(_, rx) => rx.try_iter().collect(),
             _ => vec![],
         };
         for l in lines {
@@ -448,6 +563,30 @@ impl App {
         }
         match self.wf.work.take() {
             Some(Work::Info(h)) => self.wf.info = h.join().unwrap_or_default(),
+            Some(Work::State(h)) => {
+                let st = h.join().unwrap_or_default();
+                if !st.ap_name.is_empty() {
+                    self.wf.ap_name = st.ap_name.clone();
+                }
+                // Board ist schon in einem Netz: dessen IP vorschlagen (geht, wenn der Rechner im selben Netz ist)
+                if !st.ip.is_empty() {
+                    self.wf.form.host = st.ip.clone();
+                }
+                self.wf.board = Some(st);
+            }
+            Some(Work::ApOn(h, rx)) => {
+                let _ = h.join();
+                for l in rx.try_iter().collect::<Vec<_>>() {
+                    self.log(l);
+                }
+                let (fw, _, _) = self.wf_board_info();
+                let k = if fw == "grblhal" { "wifi.g.apOnHal" } else { "wifi.g.apOnDone" };
+                self.log(self.tx.t(k));
+                self.wf.ping = Some((0, self.tx.t(k)));
+                // ab jetzt gilt die feste Adresse im WLAN des Boards
+                self.wf.board = Some(BoardWifi { mode: "AP".into(), ip: BOARD_AP_IP.into(), ap_name: self.wf.ap_name.clone() });
+                self.wf.form.host = BOARD_AP_IP.into();
+            }
             Some(Work::Restart(h)) => {
                 let _ = h.join();
                 self.log(self.tx.t("wifi.restarted"));
@@ -525,6 +664,61 @@ impl App {
         }
     }
 
+    /// WLAN-Zustand des Boards einmal lesen (read_board_wifi): ESP32 über $I, sonst [ESP110] und [ESP111]
+    fn wf_read_state(&mut self, fw: &str) {
+        let fw = fw.to_string();
+        let w = self.link.watch.clone();
+        if let Some((h, _)) = self.wf_spawn(move |io| {
+            let ask = |c: &str| {
+                w.tap(true);
+                if io.send_and_wait(c, 3000.0, true).ok {
+                    io.sleep(150.0);
+                }
+                w.tap(false)
+            };
+            if fw == "esp32" {
+                if let Some(r) = parse_wifi_info(&ask("$I")) {
+                    return r;
+                }
+            }
+            let mode = pick_mode(&ask("[ESP110]"));
+            let ip = pick_ip(&ask("[ESP111]"));
+            BoardWifi { mode: mode.to_uppercase(), ip: if ip == "0.0.0.0" { String::new() } else { ip }, ap_name: String::new() }
+        }) {
+            self.wf.work = Some(Work::State(h));
+        }
+    }
+
+    /// eigenes WLAN des Boards einschalten und neu starten (nach der Rückfrage)
+    fn wf_ap_on(&mut self, fw: &str, mks: bool) {
+        let lines = ap_on_lines(fw, mks);
+        if let Some((h, rx)) = self.wf_spawn(move |io| {
+            for c in lines {
+                if io.send_and_wait(c, 3000.0, true).ok {
+                    io.log(io.tx.tv("wifi.logSent", &[("line", (*c).to_string()), ("via", "GRBL".into())]));
+                }
+            }
+        }) {
+            self.wf.work = Some(Work::ApOn(h, rx));
+        } else if self.link.has_job() {
+            self.log(self.tx.t("m.why.job running"));
+        }
+    }
+
+    /// 🔎: antwortet das Board unter dieser Adresse? ([ESP800] über die Weboberfläche); quiet = Prüfung im Hintergrund
+    fn wf_ping(&mut self, quiet: bool) {
+        let host = self.wf.form.host.trim().to_string();
+        if host.is_empty() || self.wf.ping_job.is_some() {
+            return;
+        }
+        if !quiet {
+            self.wf.ping = Some((0, self.tx.tv("wifi.pinging", &[("ip", host.clone())])));
+        }
+        let h2 = host.clone();
+        let h = std::thread::spawn(move || crate::camfetch::web_command(&h2, "[ESP800]", Duration::from_secs(4)).is_ok());
+        self.wf.ping_job = Some((h, host, quiet));
+    }
+
     fn wf_restart(&mut self) {
         let Some((route, cmd, host)) = self.wf.restart.clone() else { return };
         // Board startet neu – Verbindung bricht ab: Fehler sind hier normal
@@ -549,6 +743,23 @@ impl App {
         let (fw, mks, detected) = self.wf_board_info();
         let (plan, name_only, slug) = make_plan(&fw, mks, &self.wf.form, &self.link.settings, "");
         let busy = self.wf.work.is_some();
+        let guide = plan.route == "web" && plan.error.is_empty() && tcp_host(&self.link.target).is_empty();
+        if guide && !self.wf.state_asked && self.link.connected() && fw != "grblhal" && !busy && self.sp_free() {
+            self.wf.state_asked = true;
+            self.wf_read_state(&fw);
+        }
+        if !guide {
+            self.wf.board = None;
+            self.wf.state_asked = false;
+        }
+        // Adresse alle 4 s prüfen, solange das Board noch nicht antwortet und nicht gesendet wird (start_watch)
+        if plan.route == "web" && plan.error.is_empty() && guide && !busy && self.wf.ping.as_ref().is_none_or(|p| p.0 != 1) {
+            if self.wf.last_watch.is_none_or(|t| t.elapsed() >= Duration::from_secs(4)) {
+                self.wf.last_watch = Some(std::time::Instant::now());
+                self.wf_ping(true);
+            }
+            ctx.request_repaint_after(Duration::from_secs(1));
+        }
         let mut open = true;
         let mut act: Option<&str> = None;
         let mut new_choice: Option<String> = None;
@@ -587,12 +798,57 @@ impl App {
                 ui.label(tx.t("wifi.name"));
                 ui.add(egui::TextEdit::singleline(&mut self.wf.form.name).hint_text(tx.t("wifi.namePh")).desired_width(260.0).char_limit(64)).on_hover_text(tx.t("wifi.nameTip"));
                 ui.end_row();
-                if plan.route == "web" && plan.error.is_empty() {
-                    ui.label(tx.t("wifi.host"));
-                    ui.add(egui::TextEdit::singleline(&mut self.wf.form.host).desired_width(160.0).char_limit(64));
-                    ui.end_row();
-                }
             });
+            // Erst-Einrichtung über das eigene WLAN des Boards (show_guide): nur über USB, wenn über die Weboberfläche gesendet wird
+            if guide {
+                let name = if !self.wf.ap_name.is_empty() {
+                    self.wf.ap_name.clone()
+                } else if fw == "grblhal" {
+                    String::new()
+                } else {
+                    "MKS_DLC".into()
+                };
+                let (kind, now, full) = guide_now(&tx, self.wf.board.as_ref(), &name);
+                egui::Frame::new().fill(crate::theme::BG_INPUT).stroke(egui::Stroke::new(1.0, crate::theme::BORDER)).corner_radius(6).inner_margin(egui::Margin::symmetric(10, 8)).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    if full {
+                        ui.label(RichText::new(tx.t("wifi.g.title")).strong());
+                    }
+                    let col = match kind {
+                        1 => crate::theme::SUCCESS,
+                        2 => crate::theme::WARNING,
+                        _ => crate::theme::TEXT,
+                    };
+                    ui.add(egui::Label::new(RichText::new(now).color(col)).wrap());
+                    if full {
+                        let ap = if name.is_empty() { "?".to_string() } else { name.clone() };
+                        let steps = [tx.tv("wifi.g.s1", &[("ap", ap)]), tx.tv("wifi.g.s2", &[("ip", BOARD_AP_IP.into())]), tx.t("wifi.g.s3")];
+                        for (i, st) in steps.iter().enumerate() {
+                            ui.add(egui::Label::new(format!("{}. {st}", i + 1)).wrap());
+                        }
+                    }
+                    if ui.add_enabled(!busy && self.link.connected(), egui::Button::new(format!("📡 {}", tx.t("wifi.g.apOn")))).on_hover_text(tx.t("wifi.g.apOnTip")).clicked() {
+                        self.wf.ap_confirm = true;
+                    }
+                });
+            }
+            if plan.route == "web" && plan.error.is_empty() {
+                ui.horizontal(|ui| {
+                    ui.label(tx.t("wifi.host"));
+                    ui.add(egui::TextEdit::singleline(&mut self.wf.form.host).hint_text(BOARD_AP_IP).desired_width(160.0).char_limit(64));
+                    if ui.add_enabled(self.wf.ping_job.is_none(), egui::Button::new("🔎")).on_hover_text(tx.t("wifi.pingTip")).clicked() {
+                        act = Some("ping");
+                    }
+                });
+                if let Some((k, t)) = &self.wf.ping {
+                    let col = match k {
+                        1 => crate::theme::SUCCESS,
+                        2 => crate::theme::DANGER,
+                        _ => crate::theme::MUTED,
+                    };
+                    ui.add(egui::Label::new(RichText::new(t).color(col)).wrap());
+                }
+            }
             if !slug.is_empty() {
                 let pre = if slug != self.wf.form.name.trim() { format!("{} ", tx.tv("wifi.nameAs", &[("h", slug.clone())])) } else { String::new() };
                 ui.label(RichText::new(format!("{pre}{}", tx.tv("wifi.nameLocal", &[("h", slug.clone())]))).color(crate::theme::MUTED));
@@ -661,6 +917,27 @@ impl App {
             crate::rpanel::store_keys(self, &[(KEY_BOARD, c.clone())]);
             self.wf.choice = c;
         }
+        if self.wf.ap_confirm {
+            let mut answer = None;
+            egui::Modal::new(egui::Id::unique("wifi-ap-on")).show(ctx, |ui| {
+                ui.set_max_width(420.0);
+                ui.add(egui::Label::new(tx.t("wifi.g.apOnConfirm")).wrap());
+                ui.horizontal(|ui| {
+                    if ui.button(RichText::new(tx.t("dlg.cancel")).strong()).clicked() {
+                        answer = Some(false);
+                    }
+                    if ui.button(format!("📡 {}", tx.t("wifi.g.apOn"))).clicked() {
+                        answer = Some(true);
+                    }
+                });
+            });
+            if let Some(a) = answer {
+                self.wf.ap_confirm = false;
+                if a {
+                    self.wf_ap_on(&fw, mks);
+                }
+            }
+        }
         if self.wf.ask_restart {
             let mut answer = None;
             egui::Modal::new(egui::Id::unique("wifi-restart")).show(ctx, |ui| {
@@ -684,6 +961,7 @@ impl App {
         match act {
             Some("close") => open = false,
             Some("send") => self.wf_send(plan),
+            Some("ping") => self.wf_ping(false),
             _ => {}
         }
         if !open {
@@ -716,6 +994,39 @@ mod tests {
 
     fn board<'a>(fw: &'a str, s: &'a HashMap<String, String>, info: &'a [String], target: &'a str) -> Board<'a> {
         Board { connected: true, firmware: fw, settings: s, info, target }
+    }
+
+    #[test]
+    fn guide_reads_the_board_like_the_app() {
+        let l = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(pick_mode(&l(&["ok", "[ESP110] esp110 = sta  "])), "sta");
+        assert_eq!(pick_mode(&l(&["$WiFi/Mode=AP"])), "AP");
+        assert_eq!(pick_mode(&l(&["Radio/Mode =", "nothing"])), "");
+        assert_eq!(pick_ip(&l(&["IP: 192.168.1.40"])), "192.168.1.40");
+        assert_eq!(pick_ip(&l(&["IP:192.168.4.1"])), "192.168.4.1");
+        assert_eq!(pick_ip(&l(&["10.0.0.7"])), "10.0.0.7");
+        assert_eq!(pick_ip(&l(&["ip 10.0.0.7", "The IP 1.2.3.4", "1.2.3.4x"])), "");
+        assert_eq!(ap_on_lines("fluidnc", false), &["$WiFi/Mode=AP", "$Bye"]);
+        assert_eq!(ap_on_lines("grblhal", true), &["$73=2"]);
+        assert_eq!(ap_on_lines("esp32", true), &["[ESP110]AP", "$50=1", "[ESP444]RESTART"]);
+        assert_eq!(ap_on_lines("esp32", false), &["[ESP110]AP", "[ESP444]RESTART"]);
+        let tx = Texts::new("en");
+        let home = BoardWifi { mode: "STA".into(), ip: "192.168.1.40".into(), ap_name: String::new() };
+        let (k, t, full) = guide_now(&tx, Some(&home), "MKS_DLC");
+        assert_eq!((k, full), (2, false));
+        assert!(t.contains("192.168.1.40"));
+        let ap = BoardWifi { mode: "AP".into(), ip: BOARD_AP_IP.into(), ap_name: String::new() };
+        let (k, t, full) = guide_now(&tx, Some(&ap), "MKS_DLC32");
+        assert_eq!((k, full), (1, true));
+        assert!(t.contains("MKS_DLC32"));
+        assert_eq!(guide_now(&tx, None, "x").1, tx.t("wifi.g.reading"));
+        assert_eq!(guide_now(&tx, Some(&BoardWifi::default()), "x").1, tx.t("wifi.g.nowUnknown"));
+        for k in ["wifi.g.title", "wifi.g.s1", "wifi.g.s2", "wifi.g.s3", "wifi.g.apOn", "wifi.g.apOnTip", "wifi.g.apOnConfirm", "wifi.g.apOnDone", "wifi.g.apOnHal",
+            "wifi.pingTip", "wifi.pinging", "wifi.pingOk", "wifi.pingFail", "wifi.pingFailAp"] {
+            for (lang, _) in crate::texts::LANGS {
+                assert!(Texts::new(lang).has_key(k), "{lang}: {k}");
+            }
+        }
     }
 
     #[test]
