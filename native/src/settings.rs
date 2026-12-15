@@ -38,6 +38,10 @@ static SESSION: std::sync::Mutex<std::collections::BTreeMap<String, String>> = s
 /// Wert eines Felds der Seite für diese Sitzung merken (nie gespeichert)
 pub fn set_session(key: &str, value: String) {
     if let Ok(mut m) = SESSION.lock() {
+        // gleicher Wert (das Feld meldet sich bei jedem Bild): nichts geändert, das Gemerkte gilt weiter
+        if m.get(key) == Some(&value) {
+            return;
+        }
         m.insert(key.to_string(), value);
     }
     changed();
@@ -187,6 +191,22 @@ mod tests {
         let p = dir.join(FILE);
         std::fs::write(&p, text).unwrap();
         p
+    }
+
+    #[test]
+    fn the_same_session_value_again_keeps_what_is_remembered() {
+        // andere Tests dürfen zwischendurch ändern: es reicht, wenn es einmal ungestört gleich bleibt
+        set_session("nat_test_session", "1".into());
+        let quiet = (0..1000).any(|_| {
+            let g = GEN.load(Ordering::SeqCst);
+            set_session("nat_test_session", "1".into());
+            g == GEN.load(Ordering::SeqCst)
+        });
+        assert!(quiet);
+        let g = GEN.load(Ordering::SeqCst);
+        set_session("nat_test_session", "2".into());
+        assert!(GEN.load(Ordering::SeqCst) > g);
+        assert_eq!(Settings::load().get("nat_test_session").as_deref(), Some("2"));
     }
 
     #[test]

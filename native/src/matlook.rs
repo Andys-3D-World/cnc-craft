@@ -348,19 +348,19 @@ pub fn affine(f: impl Fn([f32; 3]) -> [f32; 3]) -> [[f32; 4]; 3] {
 pub const IDENTITY: [[f32; 4]; 3] = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]];
 
 /// Fingerabdruck von Netzen (alle Zahlen): ändert sich ein Punkt oder die Anzahl, ändert er sich auch
-pub fn hash_tris(mut h: u64, tris: &[T]) -> u64 {
-    let mut mix = |v: u64| {
-        h = (h ^ v).wrapping_mul(0x0100_0000_01b3).rotate_left(5);
-    };
-    mix(tris.len() as u64);
+/// Läuft bei jedem Bild über das ganze Netz: je Zahl eines Dreiecks eine eigene Spur, die der Prozessor nebeneinander rechnet
+pub fn hash_tris(h: u64, tris: &[T]) -> u64 {
+    const M: u64 = 0x0100_0000_01b3;
+    let mix = |h: u64, v: u64| (h ^ v).wrapping_mul(M).rotate_left(5);
+    let mut lane: [u64; 9] = std::array::from_fn(|k| mix(h, 0x9e37_79b9_7f4a_7c15u64.wrapping_mul(k as u64 + 1)));
     for t in tris {
-        for p in t {
-            mix(p[0].to_bits());
-            mix(p[1].to_bits() ^ 0x9e37_79b9_7f4a_7c15);
-            mix(p[2].to_bits().rotate_left(17));
+        for (k, p) in t.iter().enumerate() {
+            for (c, v) in p.iter().enumerate() {
+                lane[k * 3 + c] = mix(lane[k * 3 + c], v.to_bits());
+            }
         }
     }
-    h
+    lane.iter().fold(mix(h, tris.len() as u64), |h, v| mix(h, *v))
 }
 
 #[cfg(test)]

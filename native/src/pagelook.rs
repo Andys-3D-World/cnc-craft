@@ -453,6 +453,20 @@ impl App {
 
     /// `CNC_NATIVE_SHOT=bild.png`: nach einer Sekunde das eigene Fenster als Bild schreiben und enden (zum Ansehen ohne Maus)
     pub fn look_shot(&mut self, ctx: &egui::Context) {
+        // `CNC_NATIVE_WHY`: jede Sekunde melden, wie oft gezeichnet wurde und wer es wollte (Leerlauf suchen)
+        static WHY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if *WHY.get_or_init(|| std::env::var_os("CNC_NATIVE_WHY").is_some()) {
+            type Causes = std::collections::BTreeMap<String, u32>;
+            static N: std::sync::Mutex<(f64, Causes)> = std::sync::Mutex::new((0.0, Causes::new()));
+            let (t, mut n) = (ctx.input(|i| i.time), N.lock().unwrap());
+            for c in ctx.repaint_causes() {
+                *n.1.entry(c.to_string()).or_default() += 1;
+            }
+            if t - n.0 > 1.0 {
+                eprintln!("{t:.1} s: {:?}", n.1);
+                *n = (t, Causes::new());
+            }
+        }
         static PATH: std::sync::OnceLock<Option<std::ffi::OsString>> = std::sync::OnceLock::new();
         let Some(path) = PATH.get_or_init(|| std::env::var_os("CNC_NATIVE_SHOT")) else { return };
         ctx.request_repaint();

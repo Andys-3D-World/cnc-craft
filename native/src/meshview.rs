@@ -31,11 +31,21 @@ pub struct MeshView {
     /// Nummer der Ansicht auf der Grafikkarte und das zuletzt hochgeladene Netz (Fingerabdruck)
     gid: u64,
     gpu: Option<Arc<mesh3d::GpuMesh>>,
+    /// Rand der Netze zu diesem Fingerabdruck: nur bei einer Änderung neu messen
+    rim: Option<(u64, Option<[f64; 6]>)>,
+}
+
+/// Fingerabdruck aller Punkte und der Maserung
+fn key_of(items: &[Item]) -> u64 {
+    items.iter().fold(0xcbf2_9ce4_8422_2325u64, |key, it| {
+        let key = matlook::hash_tris(key, it.tris);
+        matlook::hash_tris(key, &[[[it.look.map_or(0.0, |l| l.round as f64), 0.0, 0.0]; 3]])
+    })
 }
 
 impl Default for MeshView {
     fn default() -> Self {
-        MeshView { cam: Cam::new(Preset::Iso), fit: true, gid: mesh3d::new_id(), gpu: None }
+        MeshView { cam: Cam::new(Preset::Iso), fit: true, gid: mesh3d::new_id(), gpu: None, rim: None }
     }
 }
 
@@ -97,7 +107,12 @@ impl MeshView {
         } else {
             None
         };
-        let b = bounds_of(items);
+        let key = key_of(items);
+        let b = match self.rim {
+            Some((k, b)) if k == key => b,
+            _ => bounds_of(items),
+        };
+        self.rim = Some((key, b));
         if resp.double_clicked() {
             self.fit = true;
         }
@@ -133,7 +148,7 @@ impl MeshView {
         let p = ui.painter_at(r);
         p.rect_filled(r, 10.0, crate::theme::BG_INPUT);
         if mesh3d::ready() {
-            self.paint_gpu(&p, r, items, b);
+            self.paint_gpu(&p, r, items, b, key);
             self.paint_lines(&p, r, lines);
         } else {
             self.paint(&p, r, items, lines);
@@ -165,12 +180,7 @@ impl MeshView {
     }
 
     /// auf der Grafikkarte: Netz nur bei einer Änderung neu aufbauen (Fingerabdruck aller Punkte)
-    fn paint_gpu(&mut self, p: &egui::Painter, r: Rect, items: &[Item], b: Option<[f64; 6]>) {
-        let mut key = 0xcbf2_9ce4_8422_2325u64;
-        for it in items {
-            key = matlook::hash_tris(key, it.tris);
-            key = matlook::hash_tris(key, &[[[it.look.map_or(0.0, |l| l.round as f64), 0.0, 0.0]; 3]]);
-        }
+    fn paint_gpu(&mut self, p: &egui::Painter, r: Rect, items: &[Item], b: Option<[f64; 6]>, key: u64) {
         if self.gpu.as_ref().is_none_or(|g| g.key != key) {
             let list: Vec<(&[T], [f32; 3], Option<&Look>)> = items.iter().map(|i| (i.tris, i.color, i.look.as_ref())).collect();
             self.gpu = Some(Arc::new(mesh3d::GpuMesh::from_items(key, &list)));
@@ -231,6 +241,21 @@ impl MeshView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Zeit je Bild für ein großes Netz (nur von Hand: cargo test --release frame_cost -- --ignored --nocapture)
+    #[test]
+    #[ignore]
+    fn frame_cost() {
+        let t: Vec<T> = (0..1_000_000).map(|i| [[i as f64, 0.5, 1.0], [2.0, i as f64, 3.0], [1.0, 2.0, 3.0]]).collect();
+        let it = [Item { tris: &t, color: [1.0; 3], look: None }];
+        for _ in 0..3 {
+            let a = std::time::Instant::now();
+            let b = std::hint::black_box(bounds_of(&it));
+            let m = a.elapsed();
+            let h = std::hint::black_box(matlook::hash_tris(1, &t));
+            println!("bounds {m:?}, hash {:?} {b:?} {h}", a.elapsed() - m);
+        }
+    }
 
     #[test]
     fn bounds_and_shade() {

@@ -139,7 +139,8 @@ impl App {
             *s = Some(c.clone());
         }
         // der Takt braucht einen frischen Stand (sonst gilt das Fenster als „nicht vorn“ und die Fahrt hält an)
-        if enabled || c.wanted {
+        // ohne verbundene Maschine fährt nichts: dann keine Bilder nur dafür (der Faden weckt das Fenster selbst)
+        if c.wanted || (enabled && self.link.connected()) {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
         let outs: Vec<Out> = self.gp.rx.as_ref().map(|r| r.try_iter().collect()).unwrap_or_default();

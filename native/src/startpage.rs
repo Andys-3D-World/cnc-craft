@@ -113,6 +113,27 @@ pub struct StartPage {
     pub open: bool,
     at_start: bool,
     cards: Vec<Card>,
+    /// liest die Dateien im Hintergrund: gibt es sie noch, und ihre Linien
+    rx: Option<std::sync::mpsc::Receiver<Found>>,
+}
+
+type Found = (PathBuf, bool, Vec<Seg>);
+
+/// Dateien nacheinander in einem eigenen Faden ansehen. Nie im Faden des Fensters: fragt macOS nach dem Zugriff auf einen
+/// Ordner, holt iCloud die Datei erst oder schläft das Netzlaufwerk, stünde sonst das ganze Programm
+fn look_up(paths: Vec<PathBuf>, wake: impl Fn() + Send + 'static) -> std::sync::mpsc::Receiver<Found> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for p in paths {
+            let exists = p.is_file();
+            let lines = if exists { preview(&p) } else { Vec::new() };
+            if tx.send((p, exists, lines)).is_err() {
+                return; // Startseite ist schon zu
+            }
+            wake();
+        }
+    });
+    rx
 }
 
 fn load_list() -> Vec<Recent> {
@@ -145,22 +166,21 @@ impl App {
 
     pub(crate) fn start_open(&mut self, at_start: bool) {
         let tx = &self.tx;
-        let cards = load_list()
+        let cards: Vec<Card> = load_list()
             .into_iter()
             .map(|r| {
                 let path = PathBuf::from(&r.path);
-                let exists = path.is_file();
                 Card {
                     name: path.file_stem().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
                     folder: path.parent().map(|d| d.to_string_lossy().to_string()).unwrap_or_default(),
-                    sub: if exists { local_date(&tx.lang, r.used) } else { tx.t("start.gone") },
-                    lines: if exists { preview(&path) } else { Vec::new() },
-                    exists,
+                    sub: local_date(&tx.lang, r.used),
+                    lines: Vec::new(),
+                    exists: true,
                     path,
                 }
             })
             .collect();
-        self.a2.start = StartPage { open: true, at_start, cards };
+        self.a2.start = StartPage { open: true, at_start, cards, rx: None };
     }
 
     /// beim Programmstart: nur mit Projekten, leerer Zeichnung und eingeschalteter Startseite
@@ -174,6 +194,21 @@ impl App {
     pub(crate) fn start_window(&mut self, ctx: &egui::Context) {
         if !self.a2.start.open {
             return;
+        }
+        let gone = self.tx.t("start.gone");
+        let sp = &mut self.a2.start;
+        let cards = &mut sp.cards;
+        let rx = sp.rx.get_or_insert_with(|| {
+            let cx = ctx.clone();
+            look_up(cards.iter().map(|c| c.path.clone()).collect(), move || cx.request_repaint())
+        });
+        for (path, exists, lines) in rx.try_iter() {
+            if let Some(c) = cards.iter_mut().find(|c| c.path == path) {
+                (c.exists, c.lines) = (exists, lines);
+                if !exists {
+                    c.sub = gone.clone();
+                }
+            }
         }
         let mut open = true;
         let mut go: Option<PathBuf> = None;
@@ -353,6 +388,19 @@ fn draw_preview(p: &egui::Painter, r: Rect, lines: &[Seg]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn files_are_looked_up_in_the_background() {
+        let d = std::env::temp_dir().join(format!("cnc-start-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let (a, b) = (d.join("a.cncc"), d.join("gone.cncc"));
+        let text = r#"{"format":"cnc-craft-project","version":1,"bed":{"w":300,"h":200},"shapes":[{"id":"a","type":"rect","x":0,"y":0,"w":10,"h":10}]}"#;
+        std::fs::write(&a, text).unwrap();
+        let got: Vec<Found> = look_up(vec![a.clone(), b.clone()], || {}).iter().collect();
+        assert_eq!((got[0].0.clone(), got[0].1, got[0].2.is_empty()), (a, true, false));
+        assert_eq!((got[1].0.clone(), got[1].1, got[1].2.is_empty()), (b, false, true));
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     #[test]
     fn list_like_the_app() {

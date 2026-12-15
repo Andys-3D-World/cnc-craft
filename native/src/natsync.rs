@@ -258,6 +258,8 @@ pub struct SyncState {
     started: Option<Instant>,
     focused: bool,
     seen_change: Option<Instant>,
+    /// zuletzt gelesen: nicht eingerichtet oder aus – dann keine Bilder nur zum Nachsehen
+    off: bool,
     #[allow(dead_code)]
     rx: Option<Receiver<()>>,
 }
@@ -274,6 +276,7 @@ impl App {
         self.lib.parts(tx).map(|(_, own)| Config::load(own)).unwrap_or_default()
     }
     fn sync_set(&mut self, f: impl FnOnce(&mut Config)) {
+        self.sync.off = false;
         let tx = &self.tx;
         if let Some((_, own)) = self.lib.parts(tx) {
             let mut c = Config::load(own);
@@ -459,7 +462,9 @@ impl App {
             || (gained && since(self.sync.last_try, Duration::from_secs(10)))
             || change.is_some_and(|t| t.elapsed() >= AFTER_CHANGE);
         if !due {
-            ctx.request_repaint_after(Duration::from_secs(1));
+            if !self.sync.off {
+                ctx.request_repaint_after(Duration::from_secs(1));
+            }
             return;
         }
         // nur wenn eingerichtet und an (die Einstellung liest die eigene Datei – das kostet: nur wenn fällig)
@@ -471,6 +476,7 @@ impl App {
             self.sync_now(false);
         } else {
             self.sync.last_try = Some(Instant::now());
+            self.sync.off = true;
         }
     }
 
