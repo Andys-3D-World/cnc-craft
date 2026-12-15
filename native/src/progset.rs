@@ -14,9 +14,9 @@ use crate::rpanel::{jn, store_keys};
 use crate::settings::Settings;
 use crate::texts::{Texts, LANGS};
 use crate::theme::{self, W};
-use crate::theme::{BG_PANEL2, BORDER_SUBTLE, MUTED, TEXT, WARNING};
+use crate::theme::{MUTED, TEXT};
 use crate::App;
-use eframe::egui::{self, vec2, Rect, RichText, Stroke, StrokeKind, UiBuilder};
+use eframe::egui::{self, vec2, Rect, RichText, UiBuilder};
 use serde_json::{json, Map, Value};
 
 pub const KEY_LANG: &str = "cnc_craft_language";
@@ -88,9 +88,8 @@ impl App {
 
     /// Die Seite
     pub fn prog_page(&mut self, ui: &mut egui::Ui, r: Rect) {
-        ui.painter().rect_filled(r, 10, BG_PANEL2);
-        ui.painter().rect_stroke(r, 10, Stroke::new(1.0, BORDER_SUBTLE), StrokeKind::Inside);
-        let inner = r.shrink(14.0);
+        // liegt auf der Karte der Seite (pagelook::page_card in setuptab.rs) – kein eigener Kasten mehr
+        let inner = r;
         let mut open_wiz = false;
         let mut origin = None;
         let mut lang = None;
@@ -104,8 +103,10 @@ impl App {
             egui::ScrollArea::vertical().id_salt("prog-page").auto_shrink([false, false]).show(ui, |ui| {
                 ui.set_max_width(inner.width().min(720.0));
                 let tx = &self.tx;
-                ui.label(RichText::new(tx.t("nat.prog.note")).color(WARNING).font(theme::font(9.6, W::Regular)));
+                crate::pagelook::h2(ui, &mut self.icons, Some("sliders"), &tx.t("nat.prog.tab"));
                 ui.add_space(8.0);
+                crate::pagelook::box_note(ui, crate::pagelook::Note::Warn, &tx.t("nat.prog.note"));
+                ui.add_space(10.0);
                 h3(ui, &tx.t("nat.prog.app"));
                 let lw = 230.0;
                 // Sprache
@@ -211,13 +212,23 @@ impl App {
     }
 }
 
+/// Abschnitt wie .sp-card h3 (0,92 rem fett) mit Linie darüber
 fn h3(ui: &mut egui::Ui, s: &str) {
-    ui.label(RichText::new(s).font(theme::font(14.0, W::Bold)).color(TEXT));
+    ui.add_space(6.0);
+    ui.separator();
     ui.add_space(4.0);
+    ui.label(RichText::new(s).font(theme::font(12.0, W::Bold)).color(TEXT));
+    ui.add_space(6.0);
 }
+/// Zeile wie .te-row der App: Text links (0,82 rem), Feld dahinter
 fn row(ui: &mut egui::Ui, text: &str, tip: &str, w: f32, add: impl FnOnce(&mut egui::Ui)) {
     ui.horizontal(|ui| {
-        let r = ui.add_sized(vec2(w, 22.0), egui::Label::new(RichText::new(text).color(MUTED)).truncate());
+        let r = ui
+            .allocate_ui_with_layout(vec2(w, 24.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                ui.set_min_size(vec2(w, 24.0));
+                ui.add(egui::Label::new(RichText::new(text).color(TEXT).font(theme::font(10.66, W::Regular))).truncate())
+            })
+            .inner;
         if !tip.is_empty() {
             r.on_hover_text(tip);
         }

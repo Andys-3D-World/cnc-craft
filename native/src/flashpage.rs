@@ -17,9 +17,9 @@ use crate::serial::PortEntry;
 use crate::settings::Settings;
 use crate::texts::Texts;
 use crate::theme::{self, W};
-use crate::theme::{ACCENT, BG_PANEL2, BORDER_SUBTLE, DANGER, DIM, MUTED, SUCCESS, TEXT, WARNING};
+use crate::theme::{DANGER, DIM, MUTED, SUCCESS, TEXT, WARNING};
 use crate::App;
-use eframe::egui::{self, vec2, Color32, Rect, RichText, Stroke, UiBuilder};
+use eframe::egui::{self, vec2, Rect, RichText, UiBuilder};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -1032,9 +1032,11 @@ impl App {
         ui.scope_builder(UiBuilder::new().max_rect(r), |ui| {
             egui::ScrollArea::vertical().id_salt("fl-scroll").auto_shrink([false, false]).show(ui, |ui| {
                 ui.set_max_width(r.width() - 16.0);
-                ui.label(RichText::new(tx.t("fl.title")).font(theme::font(15.0, W::Bold)).color(TEXT));
-                ui.label(RichText::new(tx.t("fl.desc")).color(MUTED).font(theme::font(9.6, W::Regular)));
-                ui.add_space(6.0);
+                // h2 „⚡ Board flashen“ + .panel-desc wie die App
+                crate::pagelook::h2(ui, &mut self.icons, Some("bolt"), &tx.t("fl.title"));
+                ui.add_space(4.0);
+                crate::pagelook::desc(ui, &tx.t("fl.desc"));
+                ui.add_space(12.0);
                 // 1. Board
                 step(ui, "1", &tx.t("fl.step.board"), |ui| {
                     let shown = b.map(|b| format!("{} – {}", board_name(&tx, b), b.chip)).unwrap_or_else(|| tx.t("fl.board.choose"));
@@ -1108,13 +1110,14 @@ impl App {
                 // 2. Datei
                 step(ui, "2", &tx.t("fl.step.file"), |ui| {
                     ui.horizontal_wrapped(|ui| {
-                        if ui.add_enabled(!busy && b.is_some_and(|b| b.kind != "manual"), egui::Button::new(tx.t("fl.pick"))).clicked() {
+                        if crate::pagelook::button(ui, &tx.t("fl.pick"), false, false, !busy && b.is_some_and(|b| b.kind != "manual")).clicked() {
                             act = Some("pick");
                         }
-                        if b.is_none_or(|b| b.kind == "avr") && ui.add_enabled(!busy, egui::Button::new(tx.t("fl.bundled"))).on_hover_text(tx.t("fl.bundledTip")).clicked() {
+                        if b.is_none_or(|b| b.kind == "avr") && crate::pagelook::button(ui, &tx.t("fl.bundled"), false, false, !busy).on_hover_text(tx.t("fl.bundledTip")).clicked() {
                             act = Some("bundled");
                         }
-                        ui.label(RichText::new(f.as_ref().map(|f| f.name.clone()).unwrap_or_else(|| tx.t("fl.noFile"))).color(MUTED));
+                        // .fl-file: Mono, gedämpft
+                        ui.label(RichText::new(f.as_ref().map(|f| f.name.clone()).unwrap_or_else(|| tx.t("fl.noFile"))).color(MUTED).font(theme::mono(10.4)));
                     });
                     if let Some(f) = &f {
                         let kind_text = match f.kind.as_str() {
@@ -1149,8 +1152,10 @@ impl App {
                                 ui.end_row();
                             }
                         });
+                        // .fl-block: roter Kasten
                         for bl in &blocks {
-                            ui.label(RichText::new(format!("× {bl}")).color(DANGER));
+                            ui.add_space(6.0);
+                            crate::pagelook::box_note(ui, crate::pagelook::Note::Danger, bl);
                         }
                         let mut all = f.warnings.clone();
                         all.extend(warns.iter().cloned());
@@ -1249,8 +1254,7 @@ impl App {
                     }
                     ui.label(RichText::new(tx.t("fl.riskHw")).color(DIM).font(theme::font(9.4, W::Regular)));
                     ui.horizontal(|ui| {
-                        let go = egui::Button::new(RichText::new(tx.t("fl.go")).color(Color32::WHITE)).fill(ACCENT);
-                        if ui.add_enabled(can_flash, go).clicked() {
+                        if crate::pagelook::button(ui, &tx.t("fl.go"), true, false, can_flash).clicked() {
                             act = Some("go");
                         }
                         if busy && matches!(self.fl.work, Some(Work::Flash(..))) && ui.button(tx.t("dlg.cancel")).clicked() {
@@ -1261,7 +1265,10 @@ impl App {
                         ui.add(egui::ProgressBar::new((self.fl.pct / 100.0) as f32).desired_width(360.0).text(self.fl.stage.clone()));
                     }
                     if let Some((ok, head, after)) = &self.fl.result {
-                        ui.label(RichText::new(head).color(if *ok { SUCCESS } else { DANGER }));
+                        // .fl-ok / .fl-err
+                        ui.add_space(8.0);
+                        let kind = if *ok { crate::pagelook::Note::Ok } else { crate::pagelook::Note::Danger };
+                        crate::pagelook::box_note(ui, kind, &format!("{} {head}", if *ok { "✓" } else { "×" }));
                         if !after.is_empty() {
                             ui.label(RichText::new(after).color(MUTED));
                         }
@@ -1366,14 +1373,9 @@ impl App {
     }
 }
 
+/// Schritt als .sp-card mit „1 · Titel“ wie die App (pagelook.rs)
 fn step(ui: &mut egui::Ui, n: &str, title: &str, body: impl FnOnce(&mut egui::Ui)) {
-    egui::Frame::NONE.fill(BG_PANEL2).stroke(Stroke::new(1.0, BORDER_SUBTLE)).corner_radius(10).inner_margin(10.0).show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.label(RichText::new(format!("{n}. {title}")).font(theme::font(12.0, W::Bold)).color(TEXT));
-        ui.add_space(4.0);
-        body(ui);
-    });
-    ui.add_space(8.0);
+    crate::pagelook::card(ui, &format!("{n} · {title}"), body);
 }
 
 #[cfg(test)]

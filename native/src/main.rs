@@ -786,6 +786,8 @@ mod nodeedit;
 mod seamcore;
 mod seamwin;
 mod setuptab;
+// Aussehen der Seiten Bibliothek/Einrichten wie die App (Karte, Knöpfe, Hinweise)
+mod pagelook;
 // Paket B6: Einstellungen ($$), Board flashen, WLAN (setpage.rs, flashpage.rs, wifipage.rs)
 mod setpage;
 // Seite „Board flashen“ (flashpw.rs/flashw.rs/flinsp.rs + Befehle flash_firmware/flash_zip aus lib.rs)
@@ -1053,6 +1055,7 @@ impl App {
         app.dt_init();
         app.prog_load();
         app.mw_restore();
+        app.look_show();
         if let Some(n) = std::env::var("CNC_NATIVE_BENCH").ok().and_then(|v| v.parse::<usize>().ok()) {
             app.bench_fill(n);
         } else if let Some(f) = file {

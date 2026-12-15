@@ -14,11 +14,11 @@
 //! nur ohne Job (die App erlaubt es auch bei pausiertem Job).
 use crate::lathewin::parse_float;
 use crate::probeio::Pio;
-use crate::texts::Texts;
+use crate::texts::{plain, Texts};
 use crate::theme::{self, W};
-use crate::theme::{ACCENT, BG_PANEL2, BORDER_SUBTLE, DANGER, DIM, MUTED, TEXT, WARNING};
+use crate::theme::{ACCENT, DANGER, DIM, MUTED, TEXT, WARNING};
 use crate::App;
-use eframe::egui::{self, vec2, Color32, Rect, RichText, Stroke, StrokeKind, UiBuilder};
+use eframe::egui::{self, pos2, vec2, Color32, Rect, RichText, Stroke, UiBuilder};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver};
@@ -701,39 +701,45 @@ impl App {
         ui.scope_builder(UiBuilder::new().max_rect(r), |ui| {
             egui::ScrollArea::vertical().id_salt("sp-scroll").auto_shrink([false, false]).show(ui, |ui| {
                 ui.set_max_width(r.width() - 16.0);
-                ui.horizontal(|ui| {
+                // .sp-head: links Überschrift + Beschreibung, rechts die Knöpfe (.sp-actions)
+                let head_w = ui.available_width();
+                ui.horizontal_top(|ui| {
+                    let left_w = (head_w - 520.0).max(260.0);
                     ui.vertical(|ui| {
-                        ui.label(RichText::new(tx.t("sp.title")).font(theme::font(15.0, W::Bold)).color(TEXT));
-                        ui.label(RichText::new(tx.t("sp.desc")).color(MUTED).font(theme::font(9.6, W::Regular)));
+                        ui.set_max_width(left_w);
+                        crate::pagelook::h2(ui, &mut self.icons, Some("sliders"), &tx.t("sp.title"));
+                        ui.add_space(4.0);
+                        crate::pagelook::desc(ui, &tx.t("sp.desc"));
+                    });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Min).with_main_wrap(true), |ui| {
+                        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                        use crate::pagelook::button as b;
+                        // von rechts nach links: WLAN, Werkseinstellung, Laden, Sichern, Verwerfen, Schreiben, Lesen
+                        if b(ui, &tx.t("wifi.title"), false, false, connected && !busy).on_hover_text(tx.t("wifi.btnTip")).clicked() {
+                            act = Some("wifi");
+                        }
+                        if b(ui, &tx.t("sp.rst.btn"), false, true, connected && !busy).on_hover_text(tx.t("sp.rst.tip")).clicked() {
+                            act = Some("factory");
+                        }
+                        if b(ui, &format!("↑ {}", tx.t("sp.restore")), false, false, have).on_hover_text(tx.t("sp.restoreTip")).clicked() {
+                            act = Some("restore");
+                        }
+                        if b(ui, &format!("↓ {}", tx.t("sp.backup")), false, false, have).on_hover_text(tx.t("sp.backupTip")).clicked() {
+                            act = Some("backup");
+                        }
+                        if b(ui, &format!("× {}", tx.t("sp.discard")), false, false, n_edits > 0 && !busy).clicked() {
+                            act = Some("discard");
+                        }
+                        if b(ui, &tx.tv("sp.write", &[("n", n_edits.to_string())]), true, false, connected && n_edits > 0 && !busy).on_hover_text(tx.t("sp.writeTip")).clicked() {
+                            act = Some("write");
+                        }
+                        let read = if busy { format!("↻ {}", tx.t("sp.reading")) } else { format!("↻ {}", tx.t("sp.read")) };
+                        if b(ui, &read, false, false, connected && !busy).on_hover_text(tx.t("sp.readTip")).clicked() {
+                            act = Some("read");
+                        }
                     });
                 });
-                ui.add_space(4.0);
-                ui.horizontal_wrapped(|ui| {
-                    let read = if busy { format!("↻ {}", tx.t("sp.reading")) } else { format!("↻ {}", tx.t("sp.read")) };
-                    if ui.add_enabled(connected && !busy, egui::Button::new(read)).on_hover_text(tx.t("sp.readTip")).clicked() {
-                        act = Some("read");
-                    }
-                    let w = egui::Button::new(RichText::new(tx.tv("sp.write", &[("n", n_edits.to_string())])).color(Color32::WHITE)).fill(ACCENT);
-                    if ui.add_enabled(connected && n_edits > 0 && !busy, w).on_hover_text(tx.t("sp.writeTip")).clicked() {
-                        act = Some("write");
-                    }
-                    if ui.add_enabled(n_edits > 0 && !busy, egui::Button::new(format!("× {}", tx.t("sp.discard")))).clicked() {
-                        act = Some("discard");
-                    }
-                    if ui.add_enabled(have, egui::Button::new(format!("↓ {}", tx.t("sp.backup")))).on_hover_text(tx.t("sp.backupTip")).clicked() {
-                        act = Some("backup");
-                    }
-                    if ui.add_enabled(have, egui::Button::new(format!("↑ {}", tx.t("sp.restore")))).on_hover_text(tx.t("sp.restoreTip")).clicked() {
-                        act = Some("restore");
-                    }
-                    if ui.add_enabled(connected && !busy, egui::Button::new(RichText::new(tx.t("sp.rst.btn")).color(DANGER))).on_hover_text(tx.t("sp.rst.tip")).clicked() {
-                        act = Some("factory");
-                    }
-                    // WLAN einrichten (in der App: 📶 im Verbinden-Bereich, connw.rs sync_wifi_btn)
-                    if ui.add_enabled(connected && !busy, egui::Button::new(tx.t("wifi.title"))).on_hover_text(tx.t("wifi.btnTip")).clicked() {
-                        act = Some("wifi");
-                    }
-                });
+                ui.add_space(6.0);
                 let fw_ver = format!("{fw} {ver}").trim().to_string();
                 let status = if connected {
                     if have {
@@ -744,9 +750,12 @@ impl App {
                 } else {
                     tx.t("sp.statusOffline")
                 };
-                ui.label(RichText::new(status).color(MUTED));
+                // .sp-status: 0,78 rem gedämpft; .sp-warn: gelber Kasten
+                ui.label(RichText::new(plain(&status)).color(MUTED).font(theme::font(10.14, W::Regular)));
+                ui.add_space(6.0);
                 if fw == "FluidNC" {
-                    ui.label(RichText::new(tx.t("sp.fluidnc")).color(WARNING));
+                    crate::pagelook::box_note(ui, crate::pagelook::Note::Warn, &tx.t("sp.fluidnc"));
+                    ui.add_space(6.0);
                 }
                 let v = View { settings: &self.link.settings, edits: &self.sp.edits, fw: &fw };
                 if v.is_hal() && have {
@@ -758,7 +767,7 @@ impl App {
                 }
                 ui.add_space(6.0);
                 if !have {
-                    ui.label(RichText::new(tx.t(if connected { "sp.emptyConnected" } else { "sp.emptyOffline" })).color(MUTED));
+                    crate::pagelook::empty_box(ui, &tx.t(if connected { "sp.emptyConnected" } else { "sp.emptyOffline" }));
                     return;
                 }
                 // Achsen
@@ -991,34 +1000,40 @@ impl App {
     }
 }
 
+/// Kasten wie .sp-card der App (pagelook.rs): bg-input, Rand, Rundung 8
 pub(crate) fn card(ui: &mut egui::Ui, title: &str, body: impl FnOnce(&mut egui::Ui)) {
-    egui::Frame::NONE.fill(BG_PANEL2).stroke(Stroke::new(1.0, BORDER_SUBTLE)).corner_radius(10).inner_margin(10.0).show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.label(RichText::new(title).font(theme::font(12.0, W::Bold)).color(TEXT));
-        ui.add_space(4.0);
-        body(ui);
-    });
-    ui.add_space(8.0);
-    let _ = StrokeKind::Inside;
+    crate::pagelook::card(ui, title, body);
 }
 
 /// eine Einstellung: Kennung, Name, Erklärung, Feld, Einheit
 fn row(ui: &mut egui::Ui, tx: &Texts, v: &View, bufs: &mut HashMap<String, String>, key: &str, d: &Def) -> Option<Change> {
+    // .sp-row: Kennung (Mono, Akzent) | Name halbfett + Erklärung gedämpft | Feld rechts mit Einheit; Linie darüber;
+    // geändert: gelblich hinterlegt (.sp-row-changed)
     let mut out = None;
-    ui.horizontal(|ui| {
-        let col = if v.edited(key) { ACCENT } else { MUTED };
-        ui.add_sized(vec2(46.0, 18.0), egui::Label::new(RichText::new(key).monospace().color(col)));
+    let top = ui.cursor().min.y;
+    let full = ui.available_width();
+    let line = ui.painter().add(egui::Shape::Noop);
+    let resp = ui.horizontal_top(|ui| {
+        ui.add_space(4.0);
+        ui.add_sized(vec2(46.0, 18.0), egui::Label::new(RichText::new(key).font(theme::mono(9.6)).color(ACCENT)));
         ui.vertical(|ui| {
-            ui.set_max_width((ui.available_width() - 260.0).max(160.0));
-            ui.label(RichText::new(tx.t(&format!("set.{}.n", d.n))).color(TEXT));
-            ui.label(RichText::new(tx.t(&format!("set.{}.d", d.n))).color(DIM).font(theme::font(9.2, W::Regular)));
+            ui.set_width((full - 46.0 - 190.0 - 30.0).max(140.0));
+            ui.add(egui::Label::new(RichText::new(tx.t(&format!("set.{}.n", d.n))).font(theme::font(10.9, W::Semi)).color(TEXT)).wrap());
+            ui.add(egui::Label::new(RichText::new(tx.t(&format!("set.{}.d", d.n))).color(MUTED).font(theme::font(9.6, W::Regular))).wrap());
         });
-        out = field(ui, tx, v, bufs, key, d.kind, Some(d), false);
-        if let Some(u) = d.unit {
-            ui.label(RichText::new(u).color(MUTED));
-        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.add_sized(vec2(44.0, 18.0), egui::Label::new(RichText::new(d.unit.unwrap_or("")).color(MUTED).font(theme::font(9.1, W::Regular))));
+            out = field(ui, tx, v, bufs, key, d.kind, Some(d), false);
+        });
     });
-    ui.add_space(2.0);
+    let r = Rect::from_min_max(pos2(resp.response.rect.min.x, top - 4.0), pos2(resp.response.rect.min.x + full, resp.response.rect.max.y + 4.0));
+    let shape = if v.edited(key) {
+        egui::Shape::rect_filled(r, 6, Color32::from_rgba_unmultiplied(255, 176, 32, 18))
+    } else {
+        egui::Shape::line_segment([r.left_top(), r.right_top()], Stroke::new(1.0, crate::theme::BORDER))
+    };
+    ui.painter().set(line, shape);
+    ui.add_space(9.0);
     out
 }
 
@@ -1033,7 +1048,8 @@ pub(crate) fn field(ui: &mut egui::Ui, tx: &Texts, v: &View, bufs: &mut HashMap<
     let changed = v.edited(key);
     let mut text_field = |ui: &mut egui::Ui, kind: &str, secret: bool, width: f32| -> Option<Change> {
         let mut s = bufs.get(key).cloned().unwrap_or_else(|| cur.clone());
-        let mut te = egui::TextEdit::singleline(&mut s).password(secret).desired_width(width).id(egui::Id::unique(("sp-f", key)));
+        // .sp-input: Mono, rechtsbündig
+        let mut te = egui::TextEdit::singleline(&mut s).password(secret).desired_width(width).font(theme::mono(10.14)).align(egui::Align2::RIGHT_CENTER).id(egui::Id::unique(("sp-f", key)));
         if changed {
             te = te.text_color(ACCENT);
         }

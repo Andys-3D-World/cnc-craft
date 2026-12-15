@@ -10,7 +10,7 @@ use crate::natstore::Store;
 use crate::settings::Settings;
 use crate::texts::{plain, Texts};
 use crate::theme::{self, Btn, Slot, W};
-use crate::theme::{ACCENT, BG_INPUT, BG_PANEL, BG_PANEL2, BORDER, BORDER_SUBTLE, DANGER, DIM, MUTED, SUCCESS, TEXT, WARNING};
+use crate::theme::{ACCENT, BG_INPUT, BG_PANEL, BORDER, DANGER, DIM, MUTED, SUCCESS, TEXT, WARNING};
 use crate::App;
 use eframe::egui::{self, pos2, vec2, Align, Color32, Layout, Rect, RichText, Sense, Stroke, StrokeKind, UiBuilder};
 use serde_json::{json, Value};
@@ -239,16 +239,16 @@ impl App {
     pub fn lib_page(&mut self, ui: &mut egui::Ui, r: Rect) {
         self.lib.ensure(&self.tx);
         let p = ui.painter().clone();
-        p.rect_filled(r, 0.0, BG_PANEL);
         let mode = self.project.bed_mode(self.project.active).to_string();
         let active = Kind::of_mode(&mode);
         let view = self.lib.view.unwrap_or(active);
-        let inner = r.shrink2(vec2(22.0, 14.0));
+        // Karte wie .workshop-panel.tool-page-panel (höchstens 1180 breit, Innenabstand 20)
+        let inner = crate::pagelook::page_card(ui, r, 1180.0, 16.0, 20.0);
         let mut y = inner.min.y;
-        // Umschalter
-        let sw = Rect::from_min_size(pos2(inner.min.x, y), vec2(inner.width(), 34.0));
+        // Umschalter (.lib-switch, darunter 14 Abstand)
+        let sw = Rect::from_min_size(pos2(inner.min.x, y), vec2(inner.width(), 36.0));
         self.lib_switch(ui, sw, view, active, &mode);
-        y += 44.0;
+        y += 50.0;
         // Titel + Sicherungs-Leiste
         let (title, desc) = match view {
             Kind::Tools => ("lib.title", "lib.desc"),
@@ -256,13 +256,21 @@ impl App {
             Kind::Plasma => ("plib.title", "plib.desc"),
             Kind::Lathe => ("latlib.title", "latlib.desc"),
         };
-        p.text(pos2(inner.min.x, y + 12.0), egui::Align2::LEFT_CENTER, self.tx.t(title), theme::font(16.0, W::Bold), TEXT);
-        self.lib_bar(ui, Rect::from_min_max(pos2(inner.min.x + 260.0, y), pos2(inner.max.x, y + 26.0)), view);
-        y += 32.0;
+        // Überschrift wie h2 der App: Symbol + 1,15 rem fett
+        let icon = match view {
+            Kind::Tools => "endmill",
+            Kind::Laser => "laser",
+            Kind::Plasma => "flame",
+            Kind::Lathe => "screw",
+        };
+        self.icons.paint(ui.ctx(), &p, icon, Rect::from_center_size(pos2(inner.min.x + 8.0, y + 13.0), egui::Vec2::splat(15.0)), TEXT);
+        p.text(pos2(inner.min.x + 22.0, y + 13.0), egui::Align2::LEFT_CENTER, self.tx.t(title), theme::font(15.0, W::Bold), TEXT);
+        self.lib_bar(ui, Rect::from_min_max(pos2(inner.min.x + 260.0, y), pos2(inner.max.x, y + 27.0)), view);
+        y += 34.0;
         let dr = Rect::from_min_max(pos2(inner.min.x, y), pos2(inner.max.x, y + 60.0));
         let used = ui
             .scope_builder(UiBuilder::new().max_rect(dr), |ui| {
-                ui.add(egui::Label::new(RichText::new(plain(&self.tx.t(desc))).font(theme::font(10.4, W::Regular)).color(MUTED)).wrap());
+                crate::pagelook::desc(ui, &self.tx.t(desc));
                 // Hinweis: Änderungen bleiben im Probestück
                 ui.add(egui::Label::new(RichText::new(self.tx.t("nat.lib.note")).font(theme::font(9.8, W::Regular)).color(WARNING)).wrap());
                 if view != active {
@@ -277,16 +285,16 @@ impl App {
             .rect;
         y = used.max.y + 10.0;
         let body = Rect::from_min_max(pos2(inner.min.x, y), inner.max);
-        let left_w = (body.width() * 0.36).clamp(260.0, 380.0);
+        // .tlp: links 300 breit ohne eigene Fläche, rechts Kasten .tlp-right (Rand, Rundung 8, Innenabstand 14), 16 Abstand
+        let left_w = 300.0f32.min(body.width() * 0.45);
         let left = Rect::from_min_max(body.min, pos2(body.min.x + left_w, body.max.y));
-        let right = Rect::from_min_max(pos2(left.max.x + 14.0, body.min.y), body.max);
-        p.rect_filled(left, 10, BG_PANEL2);
-        p.rect_stroke(left, 10, Stroke::new(1.0, BORDER_SUBTLE), StrokeKind::Inside);
+        let right = Rect::from_min_max(pos2(left.max.x + 16.0, body.min.y), body.max);
+        p.rect_stroke(right, 8, Stroke::new(1.0, BORDER), StrokeKind::Inside);
         match view {
-            Kind::Tools => self.tool_list(ui, left.shrink(8.0)),
-            _ => self.plain_list(ui, left.shrink(8.0), view),
+            Kind::Tools => self.tool_list(ui, left),
+            _ => self.plain_list(ui, left, view),
         }
-        self.lib_editor(ui, right, view);
+        self.lib_editor(ui, right.shrink2(vec2(14.0, 12.0)), view);
         self.lib_dialogs(ui.ctx(), view);
         self.lib_presets(ui.ctx());
     }
@@ -317,6 +325,13 @@ impl App {
     fn lib_switch(&mut self, ui: &mut egui::Ui, r: Rect, view: Kind, active: Kind, mode: &str) {
         let p = ui.painter().clone();
         let ctx = ui.ctx().clone();
+        // .lib-switch: Rahmen (bg-input, Rand, Rundung 10, Innenabstand 4), Knöpfe ohne Rand, gewählt Akzent
+        let widths: Vec<f32> = KINDS.iter().map(|k| 46.0 + ui.painter().layout_no_wrap(self.tx.t(&format!("mode.{}", k.mode())), theme::font(11.05, W::Semi), TEXT).size().x + 14.0).collect();
+        let total: f32 = widths.iter().sum::<f32>() + 4.0 * (KINDS.len() as f32 - 1.0) + 8.0;
+        let frame = Rect::from_min_size(r.min, vec2(total, r.height()));
+        p.rect_filled(frame, 10, BG_INPUT);
+        p.rect_stroke(frame, 10, Stroke::new(1.0, BORDER), StrokeKind::Inside);
+        let r = frame.shrink(4.0);
         let mut x = r.min.x;
         for k in KINDS {
             let label = self.tx.t(&format!("mode.{}", k.mode()));
@@ -326,19 +341,19 @@ impl App {
                 Kind::Plasma => "flame",
                 Kind::Lathe => "screw",
             };
-            let w = 46.0 + ui.painter().layout_no_wrap(label.clone(), theme::font(10.4, W::Semi), TEXT).size().x + 14.0;
+            let w = 46.0 + ui.painter().layout_no_wrap(label.clone(), theme::font(11.05, W::Semi), TEXT).size().x + 14.0;
             let br = Rect::from_min_size(pos2(x, r.min.y), vec2(w, r.height()));
             let resp = ui.allocate_rect(br, Sense::click());
             let on = k == view;
-            let (fill, fg) = if on { (ACCENT, Color32::WHITE) } else { (BG_INPUT, if resp.hovered() { TEXT } else { MUTED }) };
-            p.rect_filled(br, 8, fill);
-            if !on {
-                p.rect_stroke(br, 8, Stroke::new(1.0, BORDER), StrokeKind::Inside);
+            let fg = if on { Color32::WHITE } else if resp.hovered() { TEXT } else { MUTED };
+            if on {
+                p.rect_filled(br, 7, ACCENT);
             }
             self.icons.paint(&ctx, &p, icon, Rect::from_center_size(pos2(br.min.x + 20.0, br.center().y), egui::Vec2::splat(13.0)), fg);
-            p.text(pos2(br.min.x + 34.0, br.center().y), egui::Align2::LEFT_CENTER, label, theme::font(10.4, W::Semi), fg);
+            let lw = p.text(pos2(br.min.x + 34.0, br.center().y), egui::Align2::LEFT_CENTER, label, theme::font(11.05, W::Semi), fg).max.x;
+            // .lib-sw-dot: grüner Punkt hinter dem Namen = Bibliothek des aktiven Modus
             if k == active {
-                p.circle_filled(pos2(br.max.x - 9.0, br.min.y + 9.0), 3.5, SUCCESS);
+                p.circle_filled(pos2(lw + 9.0, br.center().y - 1.0), 3.0, SUCCESS);
             }
             let tip = if k == active { format!("{}\n{}", self.tx.t(&format!("lib.sw.tip.{}", k.id())), self.tx.t("lib.sw.activeMode")) } else { self.tx.t(&format!("lib.sw.tip.{}", k.id())) };
             if resp.on_hover_text(tip).clicked() {
@@ -348,8 +363,9 @@ impl App {
                 self.lib.calc_res.clear();
                 self.lib.scan_text = None;
             }
-            x += w + 6.0;
+            x += w + 4.0;
         }
+        let x = frame.max.x;
         // „Maschine umschalten“ wie die App (sync_note in src-ui/topw.rs → setMode): derselbe Weg wie der Umschalter oben
         // rechts (set_machine_mode: Art des aktiven Betts, gemerkt nur in trial-settings.json über natstore)
         if view != active {
@@ -1223,25 +1239,27 @@ enum Row {
 #[allow(clippy::too_many_arguments)]
 fn entry_row(ui: &mut egui::Ui, icons: &mut crate::icons::Icons, on: bool, star: Option<bool>, color: Color32, badge: &str, name: &str, info: &str, star_tip: Option<&str>) -> Row {
     let w = ui.available_width();
-    let (r, resp) = ui.allocate_exact_size(vec2(w, 44.0), Sense::click());
+    // .tlp-item: Rand, Rundung 8, Fläche bg-panel, gewählt Akzent-Rand doppelt; 4 Abstand
+    let (r, resp) = ui.allocate_exact_size(vec2(w, 38.0), Sense::click());
     let p = ui.painter();
-    let fill = if on { Color32::from_rgba_unmultiplied(109, 74, 255, 40) } else if resp.hovered() { BG_INPUT } else { Color32::TRANSPARENT };
-    p.rect_filled(r, 8, fill);
-    if on {
-        p.rect_stroke(r, 8, Stroke::new(1.0, ACCENT), StrokeKind::Inside);
+    p.rect_filled(r, 8, BG_PANEL);
+    let (edge, ew) = if on { (ACCENT, 2.0) } else if resp.hovered() { (MUTED, 1.0) } else { (BORDER, 1.0) };
+    p.rect_stroke(r, 8, Stroke::new(ew, edge), StrokeKind::Inside);
+    // .llp-swatch: 20 × 20, Rundung 5, volle Farbe, Zeichen dunkel
+    let br = Rect::from_min_size(pos2(r.min.x + 9.0, r.center().y - 10.0), vec2(20.0, 20.0));
+    if badge.is_empty() {
+        p.rect_filled(br, 5, color);
+    } else {
+        p.rect_filled(br.expand2(vec2(4.0, 0.0)), 5, color.gamma_multiply(0.3));
+        p.rect_stroke(br.expand2(vec2(4.0, 0.0)), 5, Stroke::new(1.0, color), StrokeKind::Inside);
+        p.text(br.center(), egui::Align2::CENTER_CENTER, badge, theme::mono(9.0), TEXT);
     }
-    let br = Rect::from_min_size(pos2(r.min.x + 6.0, r.center().y - 13.0), vec2(30.0, 26.0));
-    p.rect_filled(br, 6, color.gamma_multiply(0.25));
-    p.rect_stroke(br, 6, Stroke::new(1.0, color), StrokeKind::Inside);
-    if !badge.is_empty() {
-        p.text(br.center(), egui::Align2::CENTER_CENTER, badge, theme::font(9.4, W::Bold), TEXT);
-    }
-    let x0 = br.max.x + 8.0;
+    let x0 = br.max.x + 12.0;
     let tw = (r.max.x - x0 - 30.0).max(20.0);
     // eine Zeile je Text: lange Namen gekürzt (…), ganzer Name als Hinweis – umgebrochen lag er über der Infozeile
-    let nf = theme::font(10.4, W::Semi);
-    p.text(pos2(x0, r.min.y + 14.0), egui::Align2::LEFT_CENTER, clip(name, tw, ui, &nf), nf.clone(), TEXT);
-    p.text(pos2(x0, r.min.y + 31.0), egui::Align2::LEFT_CENTER, clip(info, tw, ui, &theme::font(9.0, W::Regular)), theme::font(9.0, W::Regular), MUTED);
+    let nf = theme::font(10.66, W::Regular);
+    p.text(pos2(x0, r.min.y + 12.5), egui::Align2::LEFT_CENTER, clip(name, tw, ui, &nf), nf.clone(), TEXT);
+    p.text(pos2(x0, r.min.y + 26.5), egui::Align2::LEFT_CENTER, clip(info, tw, ui, &theme::font(9.1, W::Regular)), theme::font(9.1, W::Regular), MUTED);
     let resp = resp.on_hover_text(name);
     let mut out = if resp.clicked() { Row::Clicked } else { Row::None };
     if let Some(is_def) = star {
