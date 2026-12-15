@@ -589,9 +589,9 @@ impl App {
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
                     let chip = |ui: &mut egui::Ui, f: &str, label: String, n: usize| {
-                        let on = filter == f;
-                        let b = egui::Button::new(RichText::new(format!("{label} {n}")).font(theme::font(9.4, W::Regular)).color(if on { Color32::WHITE } else { MUTED })).fill(if on { ACCENT } else { BG_INPUT }).corner_radius(10);
-                        ui.add(b).clicked()
+                        let resp = type_chip(ui, filter == f, (f != "all").then_some(f), &label, n);
+                        let resp = if f == "all" { resp } else { resp.on_hover_text(tx.t("tl.filterTip")) };
+                        resp.clicked()
                     };
                     if chip(ui, "all", tx.t("tl.filterAll"), tools.len()) {
                         act = Some(("filter", "all".into()));
@@ -620,8 +620,7 @@ impl App {
                         last_type = ty;
                         let open = searching || !self.lib.closed.contains(ty);
                         let n = vis.iter().filter(|x| text(x, "type") == ty).count();
-                        let head = format!("{} {}  {n}", if open { "▾" } else { "▸" }, tx.t(&format!("tl.type.{ty}")));
-                        if ui.add(egui::Label::new(RichText::new(head).font(theme::font(9.8, W::Bold)).color(MUTED)).sense(Sense::click())).on_hover_text(tx.t("tl.groupTip")).clicked() {
+                        if group_head(ui, open, ty, n, tx).on_hover_text(tx.t("tl.groupTip")).clicked() {
                             act = Some(("group", ty.to_string()));
                         }
                     }
@@ -634,7 +633,7 @@ impl App {
                     let is_def = def.as_deref() == Some(id.as_str());
                     let star_tip = tx.t(if is_def { "tl.isDefault" } else { "tl.makeDefault" });
                     let on = !is_new && sel.as_deref() == Some(id.as_str());
-                    match entry_row(ui, &mut self.icons, on, Some(is_def), color, &format!("T{n}"), text(tl, "name"), &libdata::tool_info(tl, tx), Some(&star_tip)) {
+                    match tool_row(ui, &mut self.icons, on, is_def, color, n, tl, &libdata::tool_info(tl, tx), &star_tip) {
                         Row::Clicked => act = Some(("sel", id)),
                         Row::Star => act = Some(("def", id)),
                         Row::None => {}
@@ -1326,6 +1325,87 @@ fn entry_row(ui: &mut egui::Ui, icons: &mut crate::icons::Icons, on: bool, star:
     }
     out
 }
+/// Kleines Foto einer Art (icon10 in toolh.rs: 10 × 20, typische Maße der Art)
+fn type_icon(p: &egui::Painter, at: egui::Pos2, ty: &str) {
+    let geo = crate::toolpic::side(&type_geom(ty, &Libs::type_defaults()), 10.0, 20.0, false, "");
+    crate::toolpic::paint_side(p, at, &geo, None, TEXT, MUTED);
+}
+
+/// Filter-Knopf (.tlp-chip): Rundung ganz, Innenabstand 3 × 8, Foto der Art, Name, Zahl (75 % deckend); an = Akzent-Fläche
+fn type_chip(ui: &mut egui::Ui, on: bool, ty: Option<&str>, label: &str, n: usize) -> egui::Response {
+    let f = theme::font(9.36, W::Regular);
+    let lg = ui.painter().layout_no_wrap(label.to_string(), f.clone(), TEXT);
+    let ng = ui.painter().layout_no_wrap(n.to_string(), f, TEXT);
+    let iw = if ty.is_some() { 10.0 + 4.0 } else { 0.0 };
+    let h = if ty.is_some() { 20.0 } else { lg.size().y }.max(lg.size().y) + 6.0 + 2.0;
+    let (r, resp) = ui.allocate_exact_size(vec2(8.0 + iw + lg.size().x + 4.0 + ng.size().x + 8.0 + 2.0, h), Sense::click());
+    let p = ui.painter();
+    let col = if on { Color32::WHITE } else if resp.hovered() { TEXT } else { MUTED };
+    p.rect_filled(r, r.height() / 2.0, if on { ACCENT } else { BG_PANEL });
+    p.rect_stroke(r, r.height() / 2.0, Stroke::new(1.0, if on { ACCENT } else if resp.hovered() { MUTED } else { BORDER }), StrokeKind::Inside);
+    let mut x = r.min.x + 9.0;
+    if let Some(t) = ty {
+        type_icon(p, pos2(x, r.center().y - 10.0), t);
+        x += iw;
+    }
+    let lw = lg.size().x;
+    p.galley_with_override_text_color(pos2(x, r.center().y - lg.size().y / 2.0), lg, col);
+    p.galley_with_override_text_color(pos2(x + lw + 4.0, r.center().y - ng.size().y / 2.0), ng, col.gamma_multiply(0.75));
+    resp
+}
+
+/// Kopf einer Gruppe (.tlp-group): ▾/▸, Foto der Art, Name, Zahl; 0,74 rem halbfett, gedämpft (darüber hell)
+fn group_head(ui: &mut egui::Ui, open: bool, ty: &str, n: usize, tx: &Texts) -> egui::Response {
+    let w = ui.available_width();
+    let (r, resp) = ui.allocate_exact_size(vec2(w, 26.0), Sense::click());
+    let p = ui.painter();
+    let col = if resp.hovered() { TEXT } else { MUTED };
+    let f = theme::font(9.62, W::Semi);
+    let y = r.min.y + 4.0 + 10.0;
+    p.text(pos2(r.min.x + 4.0, y), egui::Align2::LEFT_CENTER, if open { "▾" } else { "▸" }, f.clone(), col);
+    type_icon(p, pos2(r.min.x + 20.0, y - 10.0), ty);
+    let lg = p.layout_no_wrap(tx.t(&format!("tl.type.{ty}")), f.clone(), col);
+    let lw = lg.size().x;
+    p.galley(pos2(r.min.x + 36.0, y - lg.size().y / 2.0), lg, col);
+    p.text(pos2(r.min.x + 42.0 + lw, y), egui::Align2::LEFT_CENTER, n.to_string(), f, col.gamma_multiply(0.75));
+    resp
+}
+
+/// Zeile eines Fräsers (.tlp-item): Foto 22 × 44 mit Farbring in der Farbe des Werkzeugs, „T1“ fett in dieser Farbe +
+/// Name, darunter die Info, rechts der Stern für das Standard-Werkzeug
+#[allow(clippy::too_many_arguments)]
+fn tool_row(ui: &mut egui::Ui, icons: &mut crate::icons::Icons, on: bool, is_def: bool, color: Color32, n: usize, tl: &Value, info: &str, star_tip: &str) -> Row {
+    let w = ui.available_width();
+    let name = text(tl, "name");
+    let (r, resp) = ui.allocate_exact_size(vec2(w, 44.0 + 12.0 + 2.0), Sense::click());
+    let p = ui.painter();
+    p.rect_filled(r, 8, BG_PANEL);
+    let (edge, ew) = if on { (ACCENT, 2.0) } else if resp.hovered() { (MUTED, 1.0) } else { (BORDER, 1.0) };
+    p.rect_stroke(r, 8, Stroke::new(ew, edge), StrokeKind::Inside);
+    let geo = crate::toolpic::side(tl, 22.0, 44.0, false, "");
+    crate::toolpic::paint_side(p, pos2(r.min.x + 9.0, r.center().y - 22.0), &geo, Some(color), TEXT, MUTED);
+    let x0 = r.min.x + 9.0 + 22.0 + 8.0;
+    let tw = (r.max.x - x0 - 30.0).max(20.0);
+    let nf = theme::font(10.66, W::Regular);
+    let no = format!("T{n}");
+    let bf = theme::font(10.66, W::Bold);
+    let nw = p.layout_no_wrap(no.clone(), bf.clone(), color).size().x;
+    p.text(pos2(x0, r.center().y - 7.0), egui::Align2::LEFT_CENTER, &no, bf, color);
+    p.text(pos2(x0 + nw, r.center().y - 7.0), egui::Align2::LEFT_CENTER, clip(&format!(" {name}"), tw - nw, ui, &nf), nf, TEXT);
+    let inf = theme::font(9.1, W::Regular);
+    p.text(pos2(x0, r.center().y + 8.0), egui::Align2::LEFT_CENTER, clip(info, tw, ui, &inf), inf, MUTED);
+    let resp = resp.on_hover_text(name);
+    let mut out = if resp.clicked() { Row::Clicked } else { Row::None };
+    let sr = Rect::from_min_size(pos2(r.max.x - 26.0, r.center().y - 11.0), vec2(22.0, 22.0));
+    let sresp = ui.interact(sr, ui.scope_id().with(("star", id_of(tl))), Sense::click());
+    let col = if is_def { WARNING } else if sresp.hovered() { TEXT } else { DIM };
+    icons.paint(ui.ctx(), ui.painter(), "star", sr.shrink(3.0), col);
+    if sresp.on_hover_text(star_tip).clicked() {
+        out = Row::Star;
+    }
+    out
+}
+
 /// Text auf eine Breite kürzen (…)
 fn clip(s: &str, w: f32, ui: &egui::Ui, f: &egui::FontId) -> String {
     if ui.painter().layout_no_wrap(s.to_string(), f.clone(), TEXT).size().x <= w {
@@ -1468,24 +1548,62 @@ fn color_row(ui: &mut egui::Ui, label: &str, d: &mut Value) {
     ui.end_row();
 }
 
-/// Knopf einer Werkzeug-Art: kleines Bild mit den typischen Maßen der Art, darunter der Name
-fn type_button(ui: &mut egui::Ui, ty: &str, on: bool, defs: &Value, tx: &Texts) -> egui::Response {
-    let label = tx.t(&format!("tl.type.{ty}"));
-    let font = theme::font(8.8, W::Regular);
-    let lw = ui.painter().layout_no_wrap(label.clone(), font.clone(), TEXT).size().x;
-    let (r, resp) = ui.allocate_exact_size(vec2((lw + 10.0).max(50.0), 70.0), Sense::click());
-    let p = ui.painter();
-    let fill = if on { Color32::from_rgba_unmultiplied(124, 92, 255, 30) } else { BG_INPUT };
-    p.rect_filled(r, 8, fill);
-    p.rect_stroke(r, 8, Stroke::new(1.0, if on { ACCENT } else if resp.hovered() { MUTED } else { BORDER }), StrokeKind::Inside);
+/// Bild eines Werkzeugs der Art mit ihren typischen Maßen (typeGeom in toolLibrary.ts)
+fn type_geom(ty: &str, defs: &Value) -> Value {
     let mut g = defs.get(ty).cloned().unwrap_or(Value::Null);
     if g.is_object() {
         g["type"] = json!(ty);
     }
-    let geo = crate::toolpic::side(&g, 30.0, 46.0, false, "");
-    crate::toolpic::paint_side(p, pos2(r.center().x - 15.0, r.min.y + 5.0), &geo, crate::toolpic::ACCENT, TEXT, MUTED);
-    p.text(pos2(r.center().x, r.max.y - 9.0), egui::Align2::CENTER_CENTER, label, font, if on || resp.hovered() { TEXT } else { MUTED });
-    resp
+    g
+}
+
+/// Knöpfe der Werkzeug-Arten (.te-types): Raster mit 8 gleich breiten Spalten (schmal 4), 5 Abstand. Jeder Knopf
+/// (.te-type): Foto 30 × 46 der Art mit ihren typischen Maßen, darunter der Name (0,66 rem, umbrochen, mittig);
+/// alle Knöpfe einer Reihe gleich hoch. Gibt die angeklickte Art zurück
+fn type_grid(ui: &mut egui::Ui, current: &str, defs: &Value, tx: &Texts) -> Option<&'static str> {
+    let gap = 5.0;
+    let cols = if ui.available_width() < 480.0 { 4 } else { 8 };
+    let cw = ((ui.available_width() - gap * (cols as f32 - 1.0)) / cols as f32).floor().max(30.0);
+    let font = theme::font(8.58, W::Regular);
+    let mut out = None;
+    for row in libdata::TOOL_TYPES.chunks(cols) {
+        // Namen umbrechen (Zeilenhöhe 1,1), Höhe der Reihe = höchster Knopf
+        let labels: Vec<std::sync::Arc<egui::Galley>> = row
+            .iter()
+            .map(|t| {
+                let mut job = egui::text::LayoutJob::simple(tx.t(&format!("tl.type.{t}")), font.clone(), TEXT, cw - 4.0);
+                job.halign = Align::Center;
+                job.sections.iter_mut().for_each(|s| s.format.line_height = Some(8.58 * 1.1));
+                ui.painter().layout_job(job)
+            })
+            .collect();
+        let lh = labels.iter().map(|g| g.size().y).fold(0.0, f32::max);
+        let h = 6.0 + 46.0 + 3.0 + lh + 5.0;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            for (t, label) in row.iter().zip(labels) {
+                let on = *t == current;
+                let (r, resp) = ui.allocate_exact_size(vec2(cw, h), Sense::click());
+                let resp = resp.on_hover_text(tx.t(&format!("tl.typeTip.{t}")));
+                let p = ui.painter();
+                if on {
+                    p.rect_filled(r, 8, Color32::from_rgba_unmultiplied(124, 92, 255, 31));
+                }
+                // aktiv: Akzent-Rand doppelt (Rand + Schatten innen)
+                let (edge, ew) = if on { (ACCENT, 2.0) } else if resp.hovered() { (MUTED, 1.0) } else { (BORDER, 1.0) };
+                p.rect_stroke(r, 8, Stroke::new(ew, edge), StrokeKind::Inside);
+                let geo = crate::toolpic::side(&type_geom(t, defs), 30.0, 46.0, false, "");
+                crate::toolpic::paint_side(p, pos2((r.center().x - 15.0).round(), r.min.y + 6.0), &geo, None, TEXT, MUTED);
+                let col = if on || resp.hovered() { TEXT } else { MUTED };
+                p.galley_with_override_text_color(pos2(r.center().x - label.size().x / 2.0, r.min.y + 55.0), label, col);
+                if resp.clicked() && !on {
+                    out = Some(*t);
+                }
+            }
+        });
+        ui.add_space(gap - ui.spacing().item_spacing.y);
+    }
+    out
 }
 
 /// Bild des Werkzeugs (te-preview in tooled.rs): Seitenansicht 250 × 300 mit Maßen, darunter die Ansicht von unten (84)
@@ -1496,7 +1614,7 @@ fn tool_preview(ui: &mut egui::Ui, t: &Value, tx: &Texts) {
             ui.set_width(250.0);
             let (r, _) = ui.allocate_exact_size(vec2(250.0, 300.0), Sense::hover());
             let side = crate::toolpic::side(t, 250.0, 300.0, true, &tx.t("tl.g.shankShort"));
-            crate::toolpic::paint_side(ui.painter(), r.min, &side, crate::toolpic::ACCENT, TEXT, MUTED);
+            crate::toolpic::paint_side(ui.painter(), r.min, &side, None, TEXT, MUTED);
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 let n = ui.painter().layout_no_wrap(tx.tv("tl.flutesN", &[("n", vtext(&t["flutes"]))]), theme::font(10.0, W::Regular), MUTED).size().x;
@@ -1516,9 +1634,20 @@ const FLUTE_CHOICES: [u32; 5] = [1, 2, 3, 4, 6];
 #[allow(clippy::too_many_arguments)]
 fn tool_form(ui: &mut egui::Ui, d: &mut Value, is_new: bool, last_auto: &mut Option<String>, calc_res: &mut String, libs: Option<&Libs>, tx: &Texts, _act: &mut Option<&str>) {
     let ty = text(d, "type").to_string();
-    let head = if is_new { tx.t("tool.newTitle") } else { text(d, "name").to_string() };
-    ui.label(RichText::new(head).font(theme::font(14.0, W::Bold)).color(TEXT));
-    ui.add_space(6.0);
+    // Kopf wie .tlp-edit-head h3 (1 rem fett): Nummer in der Farbe des Werkzeugs, dann der gespeicherte Name
+    let saved = (!is_new).then(|| libs.and_then(|l| l.tools.items.iter().position(|x| id_of(x) == id_of(d)).map(|i| (i + 1, text(&l.tools.items[i], "name").to_string())))).flatten();
+    let hf = theme::font(13.0, W::Bold);
+    let mut job = egui::text::LayoutJob::default();
+    match saved {
+        Some((n, name)) => {
+            let color = hex(libdata::TOOL_COLORS[(n.max(1) - 1) % libdata::TOOL_COLORS.len()]);
+            job.append(&format!("T{n}"), 0.0, egui::TextFormat::simple(hf.clone(), color));
+            job.append(&format!(" {name}"), 0.0, egui::TextFormat::simple(hf, TEXT));
+        }
+        None => job.append(&tx.t("tool.newTitle"), 0.0, egui::TextFormat::simple(hf, TEXT)),
+    }
+    ui.label(job);
+    ui.add_space(10.0);
     // Bezeichnung über die ganze Breite, darunter die Arten (te-name, te-types in tooled.rs)
     name_row(ui, &tx.t("tool.name"), d, "name", &tx.t("lib.namePh"));
     ui.add_space(6.0);
@@ -1528,16 +1657,10 @@ fn tool_form(ui: &mut egui::Ui, d: &mut Value, is_new: bool, last_auto: &mut Opt
     }
     // Art: Knöpfe mit kleinem Bild (toolIconSvg 30 × 46 wie type_button_html in toolh.rs)
     let defs = Libs::type_defaults();
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(5.0, 5.0);
-        for t in libdata::TOOL_TYPES {
-            let on = t == ty;
-            if type_button(ui, t, on, &defs, tx).on_hover_text(tx.t(&format!("tl.typeTip.{t}"))).clicked() && !on {
-                switch_type(d, t, is_new);
-            }
-        }
-    });
-    ui.add_space(8.0);
+    if let Some(t) = type_grid(ui, &ty, &defs, tx) {
+        switch_type(d, t, is_new);
+    }
+    ui.add_space(10.0 - 5.0);
     let cone = libdata::CONE_TYPES.contains(&ty.as_str());
     let single = ty == "threadmill" && d.get("threadSingle") == Some(&Value::Bool(true));
     // Bild links neben den Feldern (te-preview), bei schmalem Fenster darüber
@@ -1721,10 +1844,11 @@ fn tool_form(ui: &mut egui::Ui, d: &mut Value, is_new: bool, last_auto: &mut Opt
         text_row(ui, &tx.t("tl.notes"), d, "notes", &tx.t("tl.notesPh"), true);
     });
     };
-    if ui.available_width() >= 660.0 {
+    // wie .te-main: Bild links, Felder rechts daneben; erst sehr schmal untereinander (@media max-width 900px)
+    if ui.available_width() >= 540.0 {
         ui.horizontal_top(|ui| {
             tool_preview(ui, &snap, tx);
-            ui.add_space(10.0);
+            ui.add_space(14.0);
             ui.vertical(|ui| fields(ui));
         });
     } else {
@@ -1822,7 +1946,7 @@ fn plasma_form(ui: &mut egui::Ui, d: &mut Value, tx: &Texts) {
     if ui.available_width() >= 600.0 {
         ui.horizontal_top(|ui| {
             plasma_preview(ui, &snap, tx);
-            ui.add_space(10.0);
+            ui.add_space(14.0);
             ui.vertical(|ui| fields(ui));
         });
     } else {

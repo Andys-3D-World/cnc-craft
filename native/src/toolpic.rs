@@ -2,8 +2,9 @@
 //! Seitenansicht maßstäblich (Schaft, Schneiden mit Spiral-Richtung, Spitze je Art, Bemaßung Ø / Schneidenlänge /
 //! Gesamtlänge / Schaft / Winkel) und Ansicht von unten (Kreis mit N Schneiden). Erst rechnen (`side`, `end`: dieselben
 //! Punkte wie im SVG der App, im Test Zahl für Zahl verglichen), dann mit dem egui-Maler zeichnen (`paint_side`, `paint_end`).
-//! Das „Foto“ der App (toolRender.ts, gerechnetes Bild mit blankem Metall) zeigt das Probestück nicht – es zeigt die
-//! Linien-Zeichnung, die die App ohne Zeichenfläche zeigt.
+//! Wie die App legt das Probestück darüber das „Foto“ (toolRender.ts): derselbe 3D-Körper mit Spannuten, Drall, blankem
+//! Metall und Beschichtungs-Farbe, auf dem Prozessor gerechnet (toolmesh.rs `picture`), als Bild an genau die Stelle des
+//! Umrisses. Nur wenn kein Bild entsteht, bleibt die Linien-Zeichnung.
 //! Dazu die Belastungs-Anzeige (calcops.rs `cutLoad`, Texte wie load_html in src-ui/toolh.rs).
 
 use crate::gcodesim::{mn, mx};
@@ -49,6 +50,77 @@ impl Tool {
     fn conical(&self) -> bool {
         matches!(self.g.kind.as_str(), "vbit" | "chamfer" | "countersink")
     }
+    /// Was das Foto zeigt (`picture` in toolsvg.rs): Schneiden bis oben an die Nuten, dann der Rest bis zum Schaftende
+    fn photo(&self, v: &Value, view: &'static str, frame: [f64; 4], at: [f64; 4]) -> Option<Photo> {
+        if !(at[2] > 0.0 && at[3] > 0.0) {
+            return None;
+        }
+        let mut cut = self.cut.clone();
+        let last = cut[cut.len() - 1];
+        if (last[1] - self.top).abs() > 1e-9 {
+            cut.push([last[0], self.top]);
+        }
+        let mut rest = vec![cut[cut.len() - 1]];
+        rest.extend_from_slice(&self.all[self.cut.len()..]);
+        Some(Photo { tool: photo_tool(v), cut, rest, view, frame, at })
+    }
+}
+
+/// Bild wie ein Foto (toolRender.ts): was toolmesh.rs `picture` rechnet und wo es im Bild liegt
+#[derive(Clone, Debug)]
+pub struct Photo {
+    pub tool: crate::toolmesh::Tool,
+    pub cut: Vec<P>,
+    pub rest: Vec<P>,
+    /// "side" = von vorn, "end" = von unten
+    pub view: &'static str,
+    /// Ausschnitt in mm: x0, x1, y0, y1
+    pub frame: [f64; 4],
+    /// Lage im Bild: x, y, Breite, Höhe (Bildpunkte)
+    pub at: [f64; 4],
+}
+
+/// Nur die Angaben, die das Bild braucht (`toolJob` in toolRust.ts: Zahlen, die keine sind, werden 0)
+fn photo_tool(v: &Value) -> crate::toolmesh::Tool {
+    let num = |k: &str| v.get(k).and_then(Value::as_f64).filter(|x| x.is_finite()).unwrap_or(0.0);
+    let txt = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_string);
+    crate::toolmesh::Tool { kind: txt("type").unwrap_or_default(), diameter: num("diameter"), flutes: num("flutes"), helix: txt("helix"), coating: txt("coating") }
+}
+
+/// Größe, in der gerechnet wird (toolImageTag in toolRender.ts: feiner als auf dem Bildschirm, damit die Kanten glatt sind)
+pub fn photo_px(w: f64, h: f64) -> (usize, usize) {
+    let k = (900.0 / w.max(h)).min(3.0).max(1.0);
+    ((js_round(w * k)).max(2.0) as usize, (js_round(h * k)).max(2.0) as usize)
+}
+
+/// Gerechnetes Bild als Bild für egui; gemerkt (gleiche Maße + gleiche Größe = gleiches Bild). None = kein Bild
+pub fn photo_texture(ctx: &egui::Context, ph: &Photo, ring: Option<Color32>) -> Option<egui::TextureHandle> {
+    let (w, h) = photo_px(ph.at[2], ph.at[3]);
+    let ring = ring.map(|c| [f64::from(c.r()) / 255.0, f64::from(c.g()) / 255.0, f64::from(c.b()) / 255.0]);
+    let key = format!("{}|{w}|{h}|{:?}|{:?}|{:?}|{:?}|{ring:?}", ph.view, ph.frame, ph.tool, ph.cut, ph.rest);
+    let id = egui::Id::unique("toolpic-photos");
+    if let Some(hit) = ctx.data_mut(|d| d.get_temp_mut_or_default::<std::collections::HashMap<String, Option<egui::TextureHandle>>>(id).get(&key).cloned()) {
+        return hit;
+    }
+    let job = crate::toolmesh::PictureJob { tool: ph.tool.clone(), cut: ph.cut.clone(), rest: ph.rest.clone(), ring, view: ph.view.into(), frame: ph.frame, w: w as u32, h: h as u32 };
+    let tex = crate::toolmesh::picture(&job).ok().filter(|px| px.len() == w * h * 4).map(|px| ctx.load_texture("toolpic", egui::ColorImage::from_rgba_unmultiplied([w, h], &px), egui::TextureOptions::LINEAR));
+    ctx.data_mut(|d| {
+        let m = d.get_temp_mut_or_default::<std::collections::HashMap<String, Option<egui::TextureHandle>>>(id);
+        if m.len() > 300 {
+            m.clear();
+        }
+        m.insert(key, tex.clone());
+    });
+    tex
+}
+
+/// Foto zeichnen; false = kein Bild (dann zeichnet der Aufrufer Linien)
+fn paint_photo(p: &egui::Painter, o: Pos2, ph: Option<&Photo>, ring: Option<Color32>) -> bool {
+    let Some(ph) = ph else { return false };
+    let Some(tex) = photo_texture(p.ctx(), ph, ring) else { return false };
+    let r = egui::Rect::from_min_size(to(o, [ph.at[0], ph.at[1]]), egui::vec2(ph.at[2] as f32, ph.at[3] as f32));
+    p.image(tex.id(), r, egui::Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+    true
 }
 
 /// rechte Hälfte → ganzer Umriss (mirror in toolsvg.rs)
@@ -90,6 +162,8 @@ pub struct SideGeo {
     pub stripes: Vec<[P; 2]>,
     pub stripe_w: f64,
     pub dims: Vec<Dim>,
+    /// Bild wie ein Foto (genau der Bereich −max_r…max_r × 0…Gesamtlänge)
+    pub photo: Option<Photo>,
 }
 
 /// Seitenansicht wie `side` in toolsvg.rs. Spitze unten, Schaft oben; `shank` = Wort für „Schaft“
@@ -180,6 +254,7 @@ pub fn side(v: &Value, w: f64, h: f64, with_dims: bool, shank: &str) -> SideGeo 
         }
     }
 
+    let photo = t.photo(v, "side", [-max_r, max_r, 0.0, total], [x(-max_r), y(total), 2.0 * max_r * s, total * s]);
     let mut cut = t.cut.clone();
     cut.push([cut[cut.len() - 1][0], top]);
     let halves = |pts: &[P]| pts.iter().map(|p| ([x(-p[0]), y(p[1])], [x(p[0]), y(p[1])])).collect::<Vec<_>>();
@@ -191,6 +266,7 @@ pub fn side(v: &Value, w: f64, h: f64, with_dims: bool, shank: &str) -> SideGeo 
         stripes,
         stripe_w: if with_dims { 1.6 } else { 0.9 },
         dims,
+        photo,
     }
 }
 
@@ -213,6 +289,8 @@ pub struct EndGeo {
     pub r: f64,
     pub flutes: Vec<EndFlute>,
     pub hub: f64,
+    /// Blick von unten auf die Spitze, der größte Ø füllt den Kreis
+    pub photo: Option<Photo>,
 }
 
 pub fn end(v: &Value, size: f64) -> EndGeo {
@@ -235,7 +313,10 @@ pub fn end(v: &Value, size: f64) -> EndGeo {
         });
         i += 1.0;
     }
-    EndGeo { c, r, flutes, hub: r * 0.12 }
+    let rm = mx(t.g.diameter, 0.1) / 2.0;
+    // NaN (leeres Feld): dann die Linien-Zeichnung
+    let photo = if rm.is_nan() { None } else { t.photo(v, "end", [-rm, rm, -rm, rm], [c - r, c - r, 2.0 * r, 2.0 * r]) };
+    EndGeo { c, r, flutes, hub: r * 0.12, photo }
 }
 
 // ------------------------------------------------------------------ Rechnen fürs Zeichnen
@@ -363,8 +444,16 @@ fn arrow_head(p: &egui::Painter, o: Pos2, a: P, b: P, col: Color32) {
     p.add(Shape::convex_polygon(vec![at(2.0, 0.0), at(-2.5, 2.0), at(-2.5, -2.0)], col, Stroke::NONE));
 }
 
-/// Seitenansicht zeichnen; o = linke obere Ecke des Bilds (w × h)
-pub fn paint_side(p: &egui::Painter, o: Pos2, g: &SideGeo, accent: Color32, text: Color32, muted: Color32) {
+/// Seitenansicht zeichnen; o = linke obere Ecke des Bilds (w × h). ring = Farbring am Schaft (Farbe des Werkzeugs)
+pub fn paint_side(p: &egui::Painter, o: Pos2, g: &SideGeo, ring: Option<Color32>, text: Color32, muted: Color32) {
+    if !paint_photo(p, o, g.photo.as_ref(), ring) {
+        paint_lines(p, o, g, ring.unwrap_or(ACCENT));
+    }
+    paint_dims(p, o, g, text, muted);
+}
+
+/// Linien-Zeichnung (ohne Foto)
+fn paint_lines(p: &egui::Painter, o: Pos2, g: &SideGeo, accent: Color32) {
     fill_strips(p, o, &g.body_half, STEEL);
     outline(p, o, &g.body, Stroke::new(0.8, EDGE));
     let gold = [Color32::from_rgb(0x7d, 0x6a, 0x45), accent, Color32::from_rgb(0x6e, 0x5a, 0x33)];
@@ -376,6 +465,10 @@ pub fn paint_side(p: &egui::Painter, o: Pos2, g: &SideGeo, accent: Color32, text
             p.line_segment([to(o, piece[0]), to(o, piece[1])], st);
         }
     }
+}
+
+/// Bemaßung (.tg-dims): Hilfslinien gestrichelt, Pfeile, Texte
+fn paint_dims(p: &egui::Painter, o: Pos2, g: &SideGeo, text: Color32, muted: Color32) {
     let ext = Stroke::new(1.0, muted.gamma_multiply(0.6));
     for d in &g.dims {
         match d {
@@ -404,6 +497,9 @@ pub fn paint_side(p: &egui::Painter, o: Pos2, g: &SideGeo, accent: Color32, text
 
 /// Ansicht von unten zeichnen; o = linke obere Ecke (size × size)
 pub fn paint_end(p: &egui::Painter, o: Pos2, g: &EndGeo, accent: Color32) {
+    if paint_photo(p, o, g.photo.as_ref(), None) {
+        return;
+    }
     let c = to(o, [g.c, g.c]);
     p.circle(c, g.r as f32, Color32::from_rgb(0x9a, 0xa3, 0xad), Stroke::new(1.0, EDGE));
     for f in &g.flutes {
@@ -632,6 +728,88 @@ mod tests {
         }
     }
 
+    /// Lage-Text des Fotos wie attrs in toolsvg.rs
+    fn attrs(ph: &Photo) -> String {
+        let a = ph.at;
+        if ph.view == "end" {
+            format!("x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\"", n(a[0]), n(a[1]), n(a[2]), n(a[3]))
+        } else {
+            format!("x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" preserveAspectRatio=\"none\"", n(a[0]), n(a[1]), n(a[2]), n(a[3]))
+        }
+    }
+
+    #[test]
+    fn photo_job_matches_the_app_number_for_number() {
+        let mut count = 0;
+        for t in cases() {
+            for (w, h, dims) in [(250.0, 300.0, true), (30.0, 46.0, false), (22.0, 44.0, false), (10.0, 20.0, false)] {
+                let app = crate::toolsvg::run(&json!({ "view": "side", "g": t, "w": w, "h": h, "dims": dims, "id": "tg1", "shank": "Shank" }));
+                let me = side(&t, w, h, dims, "Shank").photo;
+                check(&app["pic"], me.as_ref(), &t);
+                count += 1;
+            }
+            for size in [84.0, 70.0] {
+                let app = crate::toolsvg::run(&json!({ "view": "end", "g": t, "size": size }));
+                check(&app["pic"], end(&t, size).photo.as_ref(), &t);
+            }
+        }
+        assert!(count >= 200, "{count}");
+        fn check(pic: &Value, me: Option<&Photo>, t: &Value) {
+            let Some(me) = me else {
+                assert!(pic.is_null(), "{t} {pic}");
+                return;
+            };
+            assert_eq!(pic["view"], json!(me.view), "{t}");
+            assert_eq!(pic["cut"], json!(me.cut), "{t}");
+            assert_eq!(pic["rest"], json!(me.rest), "{t}");
+            assert_eq!(pic["frame"], json!(me.frame), "{t}");
+            assert_eq!(pic["w"], json!(me.at[2]), "{t}");
+            assert_eq!(pic["h"], json!(me.at[3]), "{t}");
+            assert_eq!(pic["attrs"], json!(attrs(me)), "{t}");
+            // Werkzeug wie toolJob in toolRust.ts
+            let num = |k: &str| t[k].as_f64().filter(|v| v.is_finite()).unwrap_or(0.0);
+            assert_eq!((me.tool.kind.as_str(), me.tool.diameter, me.tool.flutes), (t["type"].as_str().unwrap(), num("diameter"), num("flutes")));
+            assert_eq!(me.tool.helix.as_deref(), t["helix"].as_str());
+        }
+    }
+
+    #[test]
+    fn photo_size_like_tool_render() {
+        // höchstens dreimal feiner, große Bilder nicht über 900 Bildpunkte
+        assert_eq!(photo_px(30.0, 46.0), (90, 138));
+        assert_eq!(photo_px(250.0, 300.0), (750, 900));
+        assert_eq!(photo_px(600.0, 1200.0), (600, 1200));
+        assert_eq!(photo_px(0.4, 0.4), (2, 2));
+    }
+
+    #[test]
+    fn photo_is_shaded_metal_and_shows_the_coating_and_ring() {
+        let ctx = egui::Context::default();
+        let t = json!({ "type": "endmill", "diameter": 6, "shankDia": 6, "fluteLen": 20, "length": 50, "flutes": 2, "helix": "up", "angle": 0, "tipDia": 0, "cornerR": 0 });
+        let ph = side(&t, 22.0, 44.0, false, "").photo.unwrap();
+        let (w, h) = photo_px(ph.at[2], ph.at[3]);
+        let job = |ph: &Photo, ring: Option<[f64; 3]>| crate::toolmesh::PictureJob { tool: ph.tool.clone(), cut: ph.cut.clone(), rest: ph.rest.clone(), ring, view: ph.view.into(), frame: ph.frame, w: w as u32, h: h as u32 };
+        let plain = crate::toolmesh::picture(&job(&ph, None)).unwrap();
+        // schattiert: viele verschiedene Helligkeiten, fast alles bedeckt (der Umriss füllt den Ausschnitt)
+        let grey: std::collections::BTreeSet<u8> = plain.chunks_exact(4).filter(|p| p[3] == 255).map(|p| p[1]).collect();
+        assert!(grey.len() > 40, "{}", grey.len());
+        assert!(plain.chunks_exact(4).filter(|p| p[3] == 255).count() > w * h * 8 / 10);
+        // Farbring am Schaft und goldene Beschichtung ändern das Bild
+        assert_ne!(plain, crate::toolmesh::picture(&job(&ph, Some([1.0, 0.0, 0.0]))).unwrap());
+        let mut tin = t.clone();
+        tin["coating"] = json!("tin");
+        let ph2 = side(&tin, 22.0, 44.0, false, "").photo.unwrap();
+        assert_ne!(plain, crate::toolmesh::picture(&job(&ph2, None)).unwrap());
+        // als Bild für egui, gemerkt
+        let _ = ctx.run_ui(egui::RawInput::default(), |_| {
+            let a = photo_texture(&ctx, &ph, None).unwrap();
+            let b = photo_texture(&ctx, &ph, None).unwrap();
+            assert_eq!(a.id(), b.id());
+            assert_eq!(a.resolution(), [w, h]);
+            assert_ne!(photo_texture(&ctx, &ph, Some(Color32::RED)).unwrap().id(), a.id());
+        });
+    }
+
     #[test]
     fn segments_are_clipped_to_the_outline() {
         let sq = [[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]];
@@ -689,7 +867,8 @@ mod tests {
         let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
             for t in cases() {
                 let s = side(&t, 250.0, 300.0, true, "Shank");
-                paint_side(ui.painter(), pos2(0.0, 0.0), &s, ACCENT, Color32::WHITE, Color32::GRAY);
+                paint_side(ui.painter(), pos2(0.0, 0.0), &s, None, Color32::WHITE, Color32::GRAY);
+                paint_side(ui.painter(), pos2(0.0, 0.0), &side(&t, 22.0, 44.0, false, ""), Some(Color32::RED), Color32::WHITE, Color32::GRAY);
                 paint_end(ui.painter(), pos2(0.0, 0.0), &end(&t, 84.0), ACCENT);
             }
         });
