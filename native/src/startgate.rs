@@ -615,7 +615,8 @@ mod tests {
         let tx = en();
         let (mut link, b) = setup();
         let mut r = Runner::default();
-        let long = format!("G21 G90\n{}M30", "G1 X1 F300\n".repeat(4000));
+        // lang genug, dass die simulierte Steuerung vor dem Stopp nie fertig ist (im Prüfmodus fährt sie nichts)
+        let long = format!("G21 G90\n{}M30", "G1 X1 F300\n".repeat(400_000));
         load(&mut r, &mut link, &long);
         assert!(r.card_click(&mut link, "p", None, To::Check, Instant::now(), &tx).is_empty());
         frames(&mut r, &mut link, |r, _| !r.busy());
@@ -624,7 +625,7 @@ mod tests {
         until(&mut link, |l| l.check_done.is_some() && !l.has_job());
         assert_eq!(link.check_done.as_ref().unwrap()["aborted"], true);
         assert!(b.lines().contains(&"<0x18>".to_string()));
-        assert!(b.lines().len() < 4000);
+        assert!(b.lines().len() < 400_000);
         link.close_blocking();
     }
 
