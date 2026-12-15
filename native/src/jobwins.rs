@@ -87,7 +87,7 @@ impl App {
     pub(crate) fn load_gcode_file(&mut self) {
         let exts = crate::import::dialog_exts(&GCODE_EXTS);
         let list: Vec<&str> = exts.iter().map(String::as_str).collect();
-        let Some(p) = rfd::FileDialog::new().set_title(self.tx.t("stream.dlgTitle")).add_filter(self.tx.t("stream.dlgFilter"), &list).pick_file() else { return };
+        let Some(p) = crate::filedlg::FileDialog::new().set_title(self.tx.t("stream.dlgTitle")).add_filter(self.tx.t("stream.dlgFilter"), &list).pick_file() else { return };
         self.log(self.tx.t("stream.reading"));
         let bytes = match std::fs::read(&p) {
             Ok(b) => b,

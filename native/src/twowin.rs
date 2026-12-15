@@ -175,7 +175,7 @@ pub fn first_setup(front: &[Value], bed: [f64; 2], ask: &Ask) -> Setup {
     s
 }
 
-fn turn_name(tx: &Texts, s: &Setup) -> String {
+pub(crate) fn turn_name(tx: &Texts, s: &Setup) -> String {
     tx.t(if s.flip == "lr" { "two.turnLr" } else { "two.turnFb" })
 }
 
@@ -448,6 +448,11 @@ impl App {
         true
     }
 
+    /// Frage zum Wenden offen oder eben mit Ja beantwortet?
+    pub(crate) fn two_asking(&self) -> bool {
+        self.st.models.twoj.ask.is_some() || self.st.models.twoj.ok
+    }
+
     /// Nach dem Laden eines Jobs aus der Zeichnung: Seite merken und sagen, was als Nächstes kommt (two.builtFront/Back)
     pub(crate) fn two_job_loaded(&mut self) {
         let Some(s) = self.two_active() else {
@@ -518,7 +523,7 @@ impl App {
     }
 
     /// Setup nur, wenn Zweiseitig gilt (activeSetup: Fräse, keine Drehachse)
-    fn two_active(&self) -> Option<Setup> {
+    pub(crate) fn two_active(&self) -> Option<Setup> {
         let mill = self.project.bed_mode(self.project.active) == "mill";
         let rot = crate::gcodesteps::Rotary::load(&crate::settings::Settings::load()).on;
         bed_setup(&self.project).filter(|s| s.on && mill && !rot)

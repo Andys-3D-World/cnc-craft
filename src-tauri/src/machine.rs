@@ -883,6 +883,30 @@ impl Machine {
         }
     }
 
+    /// Darf jetzt eine Handzeile hinaus (Joggen, Nullpunkt, Konsole)? Für das native Programm, strenger als `send_line`:
+    /// in der Pause eines Jobs nur, wenn die Steuerung wirklich steht und jede Job-Zeile beantwortet ist. Im Vorschub-Halt
+    /// (Hold) liest GRBL keine Zeilen – sie liefen erst nach „Weiter“, also an einer anderen Stelle als erwartet.
+    /// Err: "job" = Job läuft (auch SD-Karte, Prüf-Lauf), "hold" = Halt, "wait" = steht noch nicht sicher.
+    #[allow(dead_code)]
+    pub fn hand_ready(&self) -> Result<(), &'static str> {
+        let inner = self.sh.inner.lock().unwrap();
+        if inner.card.is_some() || inner.uploading || inner.check_enter.is_some() { return Err("job"); }
+        let Some(job) = inner.job.as_ref() else { return Ok(()) };
+        if !job.paused || job.stopping || job.check.is_some() { return Err("job"); }
+        if matches!(inner.state.as_str(), "Hold" | "Door") { return Err("hold"); }
+        let stands = inner.state == "Jog" || (inner.state == "Idle" && (job.tc_announced || inner.status_after_ack));
+        if !stands || inner.counter.has_job_lines() || inner.last_status.elapsed() > STATUS_FRESH { return Err("wait"); }
+        Ok(())
+    }
+
+    /// Fährt noch etwas von Hand (Jog, Referenzfahrt) oder wartet eine Handzeile auf Antwort? Dann den Job nicht fortsetzen:
+    /// während „Jog“ lehnt GRBL jede G-Code-Zeile ab (error:9)
+    #[allow(dead_code)]
+    pub fn hand_busy(&self) -> bool {
+        let inner = self.sh.inner.lock().unwrap();
+        matches!(inner.state.as_str(), "Jog" | "Home") || inner.counter.has_manual_lines()
+    }
+
     /// Echtzeit-Befehl (ein Byte, wird sofort ausgeführt, ohne "ok")
     pub fn realtime(&self, byte: u8) -> Result<(), String> {
         if byte == RT_JOG_CANCEL {
@@ -1142,6 +1166,7 @@ mod tests {
         assert!(!received.lock().unwrap().iter().any(|l| l == "M3 S12000"), "must wait at tool change");
         assert!(wait_for(&ev, "machine-job-done", 1).is_none());
         // während der Pause darf man joggen / nullen
+        assert_eq!(m.hand_ready(), Ok(()));
         m.send_line("G10 L20 P1 Z0").unwrap();
         m.resume_job().unwrap();
         let done = wait_for(&ev, "machine-job-done", 5).expect("done");
@@ -1185,6 +1210,7 @@ mod tests {
         let m = Machine::start(r, w, emit);
         wait_for(&ev, "machine-status", 2).unwrap();
         m.start_job(job(50)).unwrap();
+        assert_eq!(m.hand_ready(), Err("job"));
         let err = wait_for(&ev, "machine-job-error", 5).expect("error event");
         assert!(err.contains("\"code\":20"), "{}", err);
         assert!(err.contains("X3.123"));

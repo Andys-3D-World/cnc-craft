@@ -659,7 +659,7 @@ impl App {
     fn sp_backup(&mut self) -> bool {
         let (fw, ver) = self.sp_fw();
         let fwl = if fw.is_empty() { "grbl".to_string() } else { fw.clone() }.to_lowercase();
-        let Some(p) = rfd::FileDialog::new().set_title(self.tx.t("sp.backup")).add_filter("Text", &["txt", "nc"]).set_file_name(format!("grbl-settings-{fwl}.txt")).save_file() else {
+        let Some(p) = crate::filedlg::FileDialog::new().set_title(self.tx.t("sp.backup")).add_filter("Text", &["txt", "nc"]).set_file_name(format!("grbl-settings-{fwl}.txt")).save_file() else {
             return false;
         };
         let text = backup_text(&self.link.settings, &fw, &ver, &crate::stockplate::now_iso());
@@ -676,7 +676,7 @@ impl App {
     }
 
     fn sp_restore(&mut self) {
-        let Some(p) = rfd::FileDialog::new().set_title(self.tx.t("sp.restore")).add_filter("Text", &["txt", "nc", "gcode"]).pick_file() else { return };
+        let Some(p) = crate::filedlg::FileDialog::new().set_title(self.tx.t("sp.restore")).add_filter("Text", &["txt", "nc", "gcode"]).pick_file() else { return };
         let text = match std::fs::read(&p) {
             Ok(b) => String::from_utf8_lossy(&b).to_string(),
             Err(e) => {

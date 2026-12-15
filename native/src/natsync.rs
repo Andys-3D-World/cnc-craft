@@ -521,7 +521,7 @@ impl App {
         });
         if choose {
             // Pfad genau so behalten, wie der Dialog ihn liefert
-            if let Some(p) = rfd::FileDialog::new().set_title(self.tx.t("sync.chooseTitle")).pick_folder() {
+            if let Some(p) = crate::filedlg::FileDialog::new().set_title(self.tx.t("sync.chooseTitle")).pick_folder() {
                 let f = p.to_string_lossy().to_string();
                 self.sync_set(|c| c.folder = f);
                 self.sync.last_error.clear();

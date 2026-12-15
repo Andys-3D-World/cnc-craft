@@ -726,7 +726,7 @@ impl NgWin {
                 }
                 if ui.button(tx.t("ng.tpl.export")).clicked() {
                     let file = if name.is_empty() { "graph".to_string() } else { name.clone() };
-                    let d = rfd::FileDialog::new().set_title(tx.t("ng.tpl.export")).add_filter(tx.t("ng.tpl.fileType"), &["cncgraph"]).set_file_name(format!("{file}.cncgraph"));
+                    let d = crate::filedlg::FileDialog::new().set_title(tx.t("ng.tpl.export")).add_filter(tx.t("ng.tpl.fileType"), &["cncgraph"]).set_file_name(format!("{file}.cncgraph"));
                     if let Some(p) = d.save_file() {
                         act = Some(Act::Log(match std::fs::write(&p, ngcalc::recipe_file_text(&name, &self.g)) {
                             Ok(()) => tx.tv("ng.tpl.exported", &[("p", p.display().to_string())]),
@@ -735,7 +735,7 @@ impl NgWin {
                     }
                 }
                 if ui.button(tx.t("ng.tpl.import")).clicked() {
-                    let d = rfd::FileDialog::new().set_title(tx.t("ng.tpl.import")).add_filter(tx.t("ng.tpl.fileType"), &["cncgraph"]);
+                    let d = crate::filedlg::FileDialog::new().set_title(tx.t("ng.tpl.import")).add_filter(tx.t("ng.tpl.fileType"), &["cncgraph"]);
                     if let Some(p) = d.pick_file() {
                         act = Some(Act::Log(match std::fs::read_to_string(&p) {
                             Ok(text) => match ngcalc::parse_recipe_file(&text) {

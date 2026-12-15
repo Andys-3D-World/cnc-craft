@@ -448,6 +448,11 @@ impl App {
         self.hold_run(ctx, Some(None));
     }
 
+    /// Wird gerade gehalten gefahren (Knopf oder Taste)?
+    pub(crate) fn hold_active(&self) -> bool {
+        self.b3.hold.btn.is_some() || self.b3.hold.core.active(self.hold_now())
+    }
+
     /// jedes Bild (nach den Tasten): Knopf nicht mehr zu sehen → anhalten; Takt
     pub fn holdjog_poll(&mut self, ctx: &egui::Context) {
         if self.b3.hold.btn.is_some() && self.b3.hold.btn_pass + 1 < ctx.cumulative_pass_nr() {

@@ -343,7 +343,7 @@ impl App {
         let mut s = crate::natstore::Store::load();
         s.set(KEY, stored_text(old.as_ref(), &w.groups));
         let _ = s.save();
-        let Some(p) = rfd::FileDialog::new().set_title(self.tx.t("stl.saveTitle")).add_filter("STL", &["stl"]).set_file_name("cnc-craft.stl").save_file() else { return false };
+        let Some(p) = crate::filedlg::FileDialog::new().set_title(self.tx.t("stl.saveTitle")).add_filter("STL", &["stl"]).set_file_name("cnc-craft.stl").save_file() else { return false };
         let data = stl_bytes(&w.shells);
         match std::fs::write(&p, &data) {
             Ok(()) => {

@@ -504,7 +504,7 @@ impl App {
         let list: Vec<&str> = if model { vec!["stl", "3mf", "obj", "step", "stp"] } else { crate::import::VECTOR.to_vec() };
         let exts = crate::import::dialog_exts(&list);
         let exts: Vec<&str> = exts.iter().map(String::as_str).collect();
-        let Some(path) = rfd::FileDialog::new().set_title(self.tx.tv("reimp.dlgTitle", &[("name", source.to_string())])).add_filter(self.tx.t(if model { "imp.fModel" } else { "imp.fVector" }), &exts).pick_file() else {
+        let Some(path) = crate::filedlg::FileDialog::new().set_title(self.tx.tv("reimp.dlgTitle", &[("name", source.to_string())])).add_filter(self.tx.t(if model { "imp.fModel" } else { "imp.fVector" }), &exts).pick_file() else {
             return;
         };
         let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| source.to_string());

@@ -368,6 +368,11 @@ impl App {
         self.link.job.as_ref().is_some_and(|j| j.paused) && self.grbl()
     }
 
+    /// Test-Schuss, Brenner- oder Pilot-Test läuft
+    pub(crate) fn sp_firing(&self) -> bool {
+        self.b3.sp.firing.is_some()
+    }
+
     /// Hand-Befehle gerade erlaubt? (canCommand: kein Job, kein anderer Ablauf)
     fn can_command(&self) -> bool {
         !self.link.has_job() && !self.probe.busy() && !self.runner.busy() && !self.b3.mac.running()

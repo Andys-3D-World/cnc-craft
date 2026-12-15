@@ -147,6 +147,10 @@ impl ProbeUi {
     pub fn busy(&self) -> bool {
         self.running.is_some() || self.reading.is_some()
     }
+    /// wie `busy`, aber ohne den stillen Abgleich des Koordinatensystems (er fährt nichts; der Start wartet selbst darauf)
+    pub fn moving(&self) -> bool {
+        self.running.as_ref().is_some_and(|r| r.act != Act::WcsSync) || self.reading.is_some()
+    }
 }
 
 /// Eigene Werte nur in trial-settings.json (natstore.rs)

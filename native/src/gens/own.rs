@@ -266,7 +266,7 @@ impl Generator for Own {
                 self.edit = true;
             }
             if ui.button(tx.t("tpl.fileOpen")).clicked() {
-                if let Some(p) = rfd::FileDialog::new().add_filter("CNC Craft", &["ccpart", "txt"]).pick_file() {
+                if let Some(p) = crate::filedlg::FileDialog::new().add_filter("CNC Craft", &["ccpart", "txt"]).pick_file() {
                     self.from_file(tx, &p);
                 }
             }
@@ -284,7 +284,7 @@ impl Generator for Own {
                     self.save_own(tx);
                 }
                 if ui.button(tx.t("tpl.fileSave")).clicked() {
-                    if let Some(p) = rfd::FileDialog::new().add_filter("CNC Craft", &["ccpart", "txt"]).set_file_name(self.file_suggestion(tx)).save_file() {
+                    if let Some(p) = crate::filedlg::FileDialog::new().add_filter("CNC Craft", &["ccpart", "txt"]).set_file_name(self.file_suggestion(tx)).save_file() {
                         self.to_file(tx, &p);
                     }
                 }

@@ -378,7 +378,7 @@ impl App {
                 self.st.models.mesh = Some(w);
             }
             Act::Pick => {
-                if let Some(p) = rfd::FileDialog::new().set_title(self.tx.t("stl.dlgTitle")).add_filter(self.tx.t("stl.dlgFilter"), &crate::modelcore::EXTS).pick_file() {
+                if let Some(p) = crate::filedlg::FileDialog::new().set_title(self.tx.t("stl.dlgTitle")).add_filter(self.tx.t("stl.dlgFilter"), &crate::modelcore::EXTS).pick_file() {
                     let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
                     match std::fs::read(&p).map_err(|e| e.to_string()).and_then(|b| load_second(&self.tx, &name, &b)) {
                         Ok(t) => {
@@ -396,7 +396,7 @@ impl App {
     }
 
     fn mesh_save(&mut self, w: &mut MeshEd) {
-        let Some(p) = rfd::FileDialog::new().set_title(self.tx.t("stl.saveTitle")).add_filter("STL", &["stl"]).set_file_name("cnc-craft.stl").save_file() else { return };
+        let Some(p) = crate::filedlg::FileDialog::new().set_title(self.tx.t("stl.saveTitle")).add_filter("STL", &["stl"]).set_file_name("cnc-craft.stl").save_file() else { return };
         let data = mf::stl(&w.cur);
         w.note = match std::fs::write(&p, &data) {
             Ok(()) => self.tx.tv("stl.saved", &[("n", ((data.len() - 84) / 50).to_string()), ("p", p.display().to_string())]),

@@ -824,7 +824,7 @@ impl App {
         };
         let ext: &[&str] = if b.kind == "avr" { &["hex"] } else { &["bin", "elf", "zip"] };
         let fname = format!("Firmware ({})", ext.iter().map(|e| format!(".{e}")).collect::<Vec<_>>().join(", "));
-        let Some(p) = rfd::FileDialog::new().set_title(self.tx.t("fl.pick")).add_filter(fname, ext).pick_file() else { return };
+        let Some(p) = crate::filedlg::FileDialog::new().set_title(self.tx.t("fl.pick")).add_filter(fname, ext).pick_file() else { return };
         let path = p.display().to_string();
         let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| path.clone());
         let low = name.to_ascii_lowercase();

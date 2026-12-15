@@ -695,7 +695,7 @@ impl App {
         if csv {
             if let Some(out) = &w.out {
                 let text = csv_text(&self.tx, &out.csv);
-                let d = rfd::FileDialog::new().set_title(self.tx.t("cost.csv")).add_filter("CSV", &["csv"]).set_file_name(self.tx.t("cost.csvFile"));
+                let d = crate::filedlg::FileDialog::new().set_title(self.tx.t("cost.csv")).add_filter("CSV", &["csv"]).set_file_name(self.tx.t("cost.csvFile"));
                 if let Some(p) = d.save_file() {
                     let m = match std::fs::write(&p, text.as_bytes()) {
                         Ok(()) => self.tx.tv("cost.csvSaved", &[("p", p.display().to_string())]),

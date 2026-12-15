@@ -111,7 +111,7 @@ impl App {
             }
         });
         if choose {
-            if let Some(p) = rfd::FileDialog::new().set_title(self.tx.t("watch.choose")).pick_folder() {
+            if let Some(p) = crate::filedlg::FileDialog::new().set_title(self.tx.t("watch.choose")).pick_folder() {
                 self.watch_set(Some(p));
             }
         }

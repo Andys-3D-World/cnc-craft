@@ -723,7 +723,17 @@ mod vfdtab;
 // Eingänge (Lämpchen), Endschalter testen, M119 (wie src-ui/pinh.rs)
 mod pintab;
 // Position & Job: Rahmen abfahren, Auftrag hier starten (wie src-ui/jobtoolw.rs)
+mod chkrun;
+mod cmdgate;
+mod connhelp;
+mod demojob;
+mod filedlg;
+mod hidden;
+mod jobstale;
 mod jobtools;
+mod splitask;
+mod startgate;
+mod steplimit;
 // Antasten, X/Y antasten, Koordinatensysteme, Kamera-Nullpunkt, Nullfahrt (probeio.rs, probetab.rs) – Rechnungen der App
 #[path = "../../src-tauri/src/xyprobe.rs"]
 mod xyprobe;
@@ -934,7 +944,7 @@ pub const KEYS: &[&str] = &[
     "nat.saved", "nat.errOpen", "nat.errSave", "nat.lang", "nat.notYet", "nat.machUntested", "nat.pr.limits", "nat.camz.noPicture", "nat.camz.unsafe", "nat.camw.burnLoad", "nat.camw.burnLoaded", "nat.cam.denied",
     "nat.gc.refuse", "nat.gc.settings", "nat.gc.noSettings",
     "nat.gc.badSettings",
-    "nat.run.reload", "nat.run.grblOnly", "nat.run.notIdle", "nat.run.toolChange", "nat.run.limitsApp", "nat.tc.rackOff", "nat.tc.noMagazine", "nat.mag.sureFirst",
+    "nat.run.reload", "nat.run.grblOnly", "nat.run.notIdle", "nat.run.toolChange", "nat.busy.settings", "nat.dlg.motion", "nat.disc.ask", "nat.demo.badge", "nat.chk.btn", "nat.tc.rackOff", "nat.tc.noMagazine", "nat.mag.sureFirst",
     "nat.lib.note", "nat.lib.reset", "nat.lib.resetTip", "nat.lib.saveErr", "nat.setup.hwTip", "nat.setup.note",
     "nat.img.tooBig", "nat.img.broken",
     "nat.rlf.preview", "nat.c3d.sim", "nat.c3d.simTip",
@@ -1009,6 +1019,8 @@ struct App {
     pins: pintab::PinUi,
     /// Rahmen abfahren, Auftrag hier starten (jobtools.rs)
     jt: jobtools::JobToolsUi,
+    /// Fragen vor dem Start, Vorführung, Prüf-Lauf (startgate.rs)
+    sg: startgate::StartUi,
     /// Werkzeugwechsel (tctab.rs)
     tc: tctab::TcUi,
     /// Seite „Bibliothek“ (libtab.rs)
@@ -1106,6 +1118,7 @@ impl App {
             vfd: vfdtab::VfdUi::default(),
             pins: pintab::PinUi::default(),
             jt: jobtools::JobToolsUi::default(),
+            sg: startgate::StartUi::default(),
             tc: tctab::TcUi::default(),
             lib: libtab::LibTab::default(),
             sync: natsync::SyncState::default(),
@@ -1195,7 +1208,7 @@ impl App {
     }
 
     fn open_dialog(&mut self) {
-        if let Some(p) = rfd::FileDialog::new().add_filter("CNC Craft", &["cncc"]).pick_file() {
+        if let Some(p) = crate::filedlg::FileDialog::new().add_filter("CNC Craft", &["cncc"]).pick_file() {
             self.open_path(p);
         }
     }
@@ -1210,7 +1223,7 @@ impl App {
         fn list(v: &[String]) -> Vec<&str> {
             v.iter().map(String::as_str).collect()
         }
-        let files = rfd::FileDialog::new()
+        let files = crate::filedlg::FileDialog::new()
             .set_title(self.tx.t("imp.dlgTitle"))
             .add_filter(self.tx.t("imp.fAll"), &list(&all))
             .add_filter(self.tx.t("imp.fVector"), &list(&vector))
@@ -1284,7 +1297,7 @@ impl App {
 
     fn save_as(&mut self) {
         let name = self.path.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "cnc-craft.cncc".into());
-        let mut d = rfd::FileDialog::new().add_filter("CNC Craft", &["cncc"]).set_file_name(&name);
+        let mut d = crate::filedlg::FileDialog::new().add_filter("CNC Craft", &["cncc"]).set_file_name(&name);
         if let Some(dir) = self.path.as_ref().and_then(|p| p.parent()) {
             d = d.set_directory(dir);
         }
@@ -1417,6 +1430,13 @@ impl App {
 }
 
 impl eframe::App for App {
+    /// läuft auch, wenn das Fenster verdeckt oder klein gemacht ist – dann ruht `ui` (hidden.rs)
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if ctx.input(|i| i.viewport().visible()) == Some(false) {
+            self.hidden_poll(ctx);
+        }
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.machine_poll(&ctx);
@@ -1424,6 +1444,8 @@ impl eframe::App for App {
         self.tc_poll(&ctx);
         self.spindle_poll(&ctx);
         self.ov_poll(&ctx);
+        self.sg_tick(&ctx);
+        self.sg_frame(&ctx);
         self.board_info_poll();
         self.keyjog_poll(&ctx);
         self.holdjog_poll(&ctx);

@@ -154,7 +154,7 @@ impl App {
         let raw = items(&list, &mode, &lib.layers, lib.layer);
         let Some((data, skipped)) = write(&raw, format) else { return self.log(self.tx.t("exp.empty")) };
         let name = format_name(format);
-        let d = rfd::FileDialog::new().set_title(self.tx.tv("exp.saveTitle", &[("fmt", name.into())])).add_filter(name, &[format]).set_file_name(format!("cnc-craft.{format}"));
+        let d = crate::filedlg::FileDialog::new().set_title(self.tx.tv("exp.saveTitle", &[("fmt", name.into())])).add_filter(name, &[format]).set_file_name(format!("cnc-craft.{format}"));
         let Some(p) = d.save_file() else { return };
         match std::fs::write(&p, data.as_bytes()) {
             Ok(()) => {

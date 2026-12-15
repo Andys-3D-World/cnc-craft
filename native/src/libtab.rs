@@ -515,7 +515,7 @@ impl App {
             Some(s) => tx.t(&format!("lib.io.exportTitle.{s}")),
             None => tx.t("lib.io.backupTitle"),
         };
-        let Some(p) = rfd::FileDialog::new().set_title(title).add_filter(tx.t("lib.io.filter"), &["json"]).set_file_name(format!("cnc-craft-{part}-{date}.json")).save_file() else { return };
+        let Some(p) = crate::filedlg::FileDialog::new().set_title(title).add_filter(tx.t("lib.io.filter"), &["json"]).set_file_name(format!("cnc-craft-{part}-{date}.json")).save_file() else { return };
         let f = l.build_file(kinds, "CNC Craft Native", &created);
         self.lib.msg = Some(match std::fs::write(&p, Libs::file_text(&f)) {
             Ok(()) => (tx.tv("lib.io.saved", &[("what", Libs::counts_text(&Libs::counts(&f), kinds, tx)), ("p", p.display().to_string())]), false),
@@ -526,7 +526,7 @@ impl App {
     fn lib_import(&mut self, kinds: Vec<Kind>) {
         let tx = &self.tx;
         let title = if kinds.len() == 1 { tx.t(&format!("lib.io.importTitle.{}", kinds[0].id())) } else { tx.t("lib.io.restoreTitle") };
-        let mut d = rfd::FileDialog::new().set_title(title);
+        let mut d = crate::filedlg::FileDialog::new().set_title(title);
         d = if kinds.contains(&Kind::Tools) { d.add_filter(tx.t("lib.io.filterFusion"), &["json", "tools"]) } else { d.add_filter(tx.t("lib.io.filter"), &["json"]) };
         let Some(p) = d.pick_file() else { return };
         let Some(l) = &self.lib.libs else { return };

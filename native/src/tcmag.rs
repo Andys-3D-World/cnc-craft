@@ -130,6 +130,37 @@ pub fn start_refusal(g: &RackGate, lines: &[String], tx: &crate::texts::Texts) -
     None
 }
 
+/// Was vor dem Start zum Werkzeugmagazin zu klären ist (magazine_allows in startchkw.rs)
+#[derive(Clone, Debug, PartialEq)]
+pub enum RackAsk {
+    Fine,
+    /// Werkzeug fehlt im Magazin oder das Magazin darf gerade nicht fahren: abbrechen oder starten und von Hand wechseln
+    Hand(String),
+    /// erst bestätigen, was in der Spindel steckt (Fenster „Werkzeugmagazin“)
+    Sure(String),
+    /// das erste Werkzeug des Jobs steckt nicht in der Spindel, sondern in diesem Platz
+    First(f64),
+}
+
+/// `first` = Kennung des ersten Werkzeugs (None: unbekannt, oder Fortsetzen – dann wird nicht danach gefragt)
+pub fn start_question(g: &RackGate, lines: &[String], first: Option<&str>, tx: &crate::texts::Texts) -> RackAsk {
+    let slot = first.and_then(|id| magazine::slot_for_tool(&g.m, id)).map(|s| s.n).filter(|n| *n != g.m.in_spindle);
+    if let Some(text) = start_refusal(g, lines, tx) {
+        return if text == tx.t("nat.mag.sureFirst") { RackAsk::Sure(text) } else { RackAsk::Hand(text) };
+    }
+    let Some(n) = slot else { return RackAsk::Fine };
+    if magazine::tool_numbers_in(lines).is_empty() {
+        // kein Wechsel im Programm: die Prüfungen oben galten noch nicht
+        if !g.blocked.why.is_empty() {
+            return RackAsk::Hand(why_text(tx, &g.blocked));
+        }
+        if !g.sure {
+            return RackAsk::Sure(tx.t("nat.mag.sureFirst"));
+        }
+    }
+    RackAsk::First(n)
+}
+
 /// Stand beim Start-Klick: Magazin, Sperre (rack_blocked) und die Werkzeug-Liste (Kennung, Name)
 #[derive(Clone, Debug)]
 pub struct RackGate {
@@ -638,6 +669,23 @@ mod tests {
         assert_eq!(start_refusal(&g, &lines("M6 T2"), &tx), Some(tx.t("nat.mag.sureFirst")));
         // ohne Werkzeugwechsel ist nichts zu bestätigen
         assert_eq!(start_refusal(&g, &lines("G1 X1"), &tx), None);
+        // das erste Werkzeug des Jobs (Start-Frage, mag.firstAsk)
+        let g = RackGate { sure: true, blocked: Why { why: String::new(), n: 0.0 }, ..g };
+        let ids: Vec<String> = g.ids.iter().map(|i| i.0.clone()).collect();
+        let in_rack = ids.iter().find(|id| magazine::slot_for_tool(&g.m, id).is_some()).unwrap().clone();
+        let n = magazine::slot_for_tool(&g.m, &in_rack).unwrap().n;
+        let with = |spindle: f64, sure: bool| {
+            let mut m = g.m.clone();
+            m.in_spindle = spindle;
+            RackGate { m, sure, ..g.clone() }
+        };
+        let g1 = lines("G1 X1");
+        assert_eq!(start_question(&with(n, true), &g1, Some(&in_rack), &tx), RackAsk::Fine);
+        assert_eq!(start_question(&with(0.0, true), &g1, Some(&in_rack), &tx), RackAsk::First(n));
+        assert_eq!(start_question(&with(0.0, true), &g1, None, &tx), RackAsk::Fine);
+        assert_eq!(start_question(&with(0.0, true), &g1, Some("not there"), &tx), RackAsk::Fine);
+        assert_eq!(start_question(&with(0.0, false), &g1, Some(&in_rack), &tx), RackAsk::Sure(tx.t("nat.mag.sureFirst")));
+        assert!(matches!(start_question(&with(n, true), &lines("M6"), Some(&in_rack), &tx), RackAsk::Hand(_)));
     }
 
     #[test]

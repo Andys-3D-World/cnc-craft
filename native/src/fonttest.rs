@@ -310,7 +310,7 @@ impl FontTest {
 
     /// eigene Schriftdateien wählen und aufnehmen (add_fonts in src-ui/fonth.rs); Meldung fürs Protokoll
     fn add_fonts(&mut self, tx: &Texts) -> Option<String> {
-        let files = rfd::FileDialog::new().set_title(tx.t("ft.add")).add_filter(tx.t("text.fontFileFilter"), &["ttf", "otf", "woff", "woff2", "zip", "TTF", "OTF", "WOFF", "WOFF2", "ZIP"]).pick_files()?;
+        let files = crate::filedlg::FileDialog::new().set_title(tx.t("ft.add")).add_filter(tx.t("text.fontFileFilter"), &["ttf", "otf", "woff", "woff2", "zip", "TTF", "OTF", "WOFF", "WOFF2", "ZIP"]).pick_files()?;
         let mut read: Vec<(String, Vec<u8>)> = vec![];
         let mut unreadable = 0;
         for p in files {

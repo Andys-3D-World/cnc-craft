@@ -8,7 +8,6 @@ use crate::texts::plain;
 use crate::theme;
 use crate::App;
 use eframe::egui::{self, RichText};
-use std::time::Instant;
 
 impl App {
     /// Knopf „Fortsetzen ab …“ in der Job-Leiste
@@ -146,13 +145,7 @@ impl App {
         if yes {
             let from = d.line;
             self.runner.resume = None;
-            let print = run::fingerprint(&self.project);
-            self.runner.rack_on = self.rack_on_now();
-            self.runner.conn_opts = self.conn_opts_now();
-            let out = self.runner.resume_click(&mut self.link, &print, from, Instant::now(), &self.tx);
-            for l in out {
-                self.log(l);
-            }
+            self.go_from(crate::startgate::Go::Resume(from), false);
         }
     }
 }

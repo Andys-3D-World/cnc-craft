@@ -25,6 +25,8 @@ pub enum To {
     CardWrite,
     /// die vorher geschriebene Datei starten
     CardRun,
+    /// nichts fährt: die Steuerung prüft das Programm in ihrem Prüfmodus `$C` (chkrun.rs)
+    Check,
 }
 
 /// Was zuletzt auf die Karte kam: Verbindung, Prüfsumme, Zeilen (CARD_FILE in lib.rs)
@@ -76,7 +78,7 @@ impl Runner {
             Err(e) => return failed(&e),
         };
         match to {
-            To::Machine => vec![],
+            To::Machine | To::Check => vec![],
             To::CardWrite => {
                 if let Ok(mut f) = CARD_FILE.lock() {
                     *f = None;
@@ -167,13 +169,7 @@ impl App {
             self.log(self.tx.t(k));
             return;
         }
-        let print = crate::run::fingerprint(&self.project);
-        let checklist = crate::settings::Settings::load().get(crate::run::CHECKLIST_KEY);
-        self.runner.rack_on = self.rack_on_now();
-        let out = self.runner.card_click(&mut self.link, &print, checklist, to, std::time::Instant::now(), &self.tx);
-        for l in out {
-            self.log(l);
-        }
+        self.go_from(crate::startgate::Go::Card(to), false);
     }
 
     /// jedes Bild: Ergebnis des Schreibens

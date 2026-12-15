@@ -166,6 +166,13 @@ impl App {
 
     /// Jedes Bild (nach machine_poll): Meldungen, Werkzeugwechsel des Jobs, Abbrüche, Fenster
     pub fn tc_poll(&mut self, ctx: &egui::Context) {
+        self.tc_tick(ctx);
+        self.tc_window(ctx);
+        self.mag_window(ctx);
+    }
+
+    /// Der Ablauf allein, ohne Fenster – läuft auch mit verdecktem Fenster weiter (hidden.rs)
+    pub(crate) fn tc_tick(&mut self, ctx: &egui::Context) {
         let lines: Vec<String> = self.tc.rx.try_iter().collect();
         for l in lines {
             self.log(l);
@@ -221,8 +228,6 @@ impl App {
         if let Some((note, tool, m6)) = self.link.tool_change.take() {
             self.tc_job_toolchange(&note, tool, m6, ctx);
         }
-        self.tc_window(ctx);
-        self.mag_window(ctx);
     }
 
     fn tc_forget_refs(&mut self) {
@@ -425,7 +430,7 @@ impl App {
 
     /// Von Hand: Weiter (tcf_manual_resume)
     fn tc_manual_resume(&mut self, ctx: &egui::Context) {
-        if self.tc.sh.lock().state != "manual" {
+        if self.tc.sh.lock().state != "manual" || self.tc_hand_moving() {
             return;
         }
         let st = self.tc.sh.lock().manual_start.take();
@@ -441,9 +446,19 @@ impl App {
         }
     }
 
+    /// In der Pause von Hand gefahren und noch nicht angekommen: erst dann weiter (sagt es in der Konsole)
+    fn tc_hand_moving(&mut self) -> bool {
+        let moving = self.link.hand_moving();
+        if moving {
+            let s = self.state_text();
+            self.log(self.tx.tv("m.jogNotIdle", &[("s", s)]));
+        }
+        moving
+    }
+
     /// Von Hand: doch mit der Tastplatte messen (tcf_manual_plate)
     fn tc_manual_plate(&mut self, ctx: &egui::Context) {
-        if self.tc.sh.lock().state != "manual" || !self.grbl_now() || self.job_is_lathe() || self.tc.h.is_some() {
+        if self.tc.sh.lock().state != "manual" || !self.grbl_now() || self.job_is_lathe() || self.tc.h.is_some() || self.tc_hand_moving() {
             return;
         }
         let st = self.tc.sh.lock().manual_start.take();

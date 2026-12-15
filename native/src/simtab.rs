@@ -95,6 +95,8 @@ pub struct SimTab {
     pub speed: f64,
     data: Option<Data>,
     pending: Option<Pending>,
+    /// nach dem Lesen an diese Zeile (0-basiert) springen
+    seek_line: Option<u32>,
     /// Zeit in der Simulation (s)
     time: f64,
     playing: bool,
@@ -438,6 +440,7 @@ impl SimTab {
             speed,
             data: None,
             pending: None,
+            seek_line: None,
             time: 0.0,
             playing: false,
             started: false,
@@ -672,7 +675,7 @@ impl App {
     fn sim_open_dialog(&mut self) {
         let exts = import::dialog_exts(&EXTS);
         let list: Vec<&str> = exts.iter().map(String::as_str).collect();
-        let picked = rfd::FileDialog::new().set_title(self.tx.t("stream.dlgTitle")).add_filter(self.tx.t("sim.code"), &list).pick_file();
+        let picked = crate::filedlg::FileDialog::new().set_title(self.tx.t("stream.dlgTitle")).add_filter(self.tx.t("sim.code"), &list).pick_file();
         if let Some(p) = picked {
             self.sim_open_path(p);
         }
@@ -694,6 +697,11 @@ impl App {
             Ok(b) => self.sim_start_load(&name, import::decode_text(&b), Source::File),
             Err(e) => self.log(self.tx.tv("nat.errOpen", &[("e", e.to_string())])),
         }
+    }
+
+    /// Sobald das eben geladene Programm gelesen ist, diese Zeile zeigen (bewegt nur die Simulation)
+    pub(crate) fn sim_line_soon(&mut self, line: u32) {
+        self.sim.seek_line = Some(line);
     }
 
     /// fertig gelesenes Programm übernehmen
@@ -733,6 +741,10 @@ impl App {
         if let Some(f) = std::env::var("CNC_CRAFT_NATIVE_SIM_SEEK").ok().and_then(|v| v.parse::<f64>().ok()).filter(|f| (0.0..=1.0).contains(f) && !pd.keep) {
             let t = s.total() * f;
             s.seek(t);
+        }
+        // Zeile aus dem Ergebnis des Prüf-Laufs (chkrun.rs)
+        if let Some(l) = self.sim.seek_line.take().filter(|_| pd.source == Source::Job) {
+            self.sim.jump_to_line(l, true);
         }
         self.sim_rebuild_carve();
         if pd.source == Source::File && !pd.keep {
@@ -1385,8 +1397,9 @@ impl App {
         // dieselben Bedingungen wie die Knöpfe der Job-Leiste (shell.rs); ein Beispiel startet nichts
         let start_block = self.start_blocked();
         let start_live = start_block.is_none() && !example;
-        let pause_live = self.link.connected();
-        let stop_live = self.link.connected() || self.plot.sending();
+        let pause_live = self.link.connected() || self.sg.demo.is_some();
+        // Stopp ist nie gesperrt (wie in der Job-Leiste)
+        let stop_live = true;
         // wie die App: grau nur beim Beispiel; was nicht geht, sagt der Klick (res.needJob, stream.alreadyRunning)
         let resume_live = !(example && !running);
         let tx = &self.tx;
@@ -1427,13 +1440,7 @@ impl App {
             Some("rocket") => self.to_machine(),
             Some("play") => self.start_click(),
             Some("pause") => self.machine_pause(),
-            Some("stop") => {
-                // wie die Job-Leiste: erst das Senden an den Plotter, dann die Maschine
-                self.plot_stop();
-                if self.link.connected() {
-                    self.machine_stop();
-                }
-            }
+            Some("stop") => self.stop_click(&ui.ctx().clone()),
             Some("next") => self.sim_resume_here(),
             _ => {}
         }
