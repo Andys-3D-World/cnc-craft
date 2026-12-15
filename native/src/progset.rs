@@ -16,7 +16,7 @@ use crate::texts::{Texts, LANGS};
 use crate::theme::{self, W};
 use crate::theme::{MUTED, TEXT};
 use crate::App;
-use eframe::egui::{self, vec2, Rect, RichText, UiBuilder};
+use eframe::egui::{self, vec2, RichText};
 use serde_json::{json, Map, Value};
 
 pub const KEY_LANG: &str = "cnc_craft_language";
@@ -87,9 +87,8 @@ impl App {
     }
 
     /// Die Seite
-    pub fn prog_page(&mut self, ui: &mut egui::Ui, r: Rect) {
-        // liegt auf der Karte der Seite (pagelook::page_card in setuptab.rs) – kein eigener Kasten mehr
-        let inner = r;
+    pub fn prog_page(&mut self, ui: &mut egui::Ui) {
+        // liegt auf der Karte der Seite (pagelook::scroll_card in setuptab.rs) – kein eigener Kasten mehr
         let mut open_wiz = false;
         let mut origin = None;
         let mut lang = None;
@@ -99,9 +98,9 @@ impl App {
         let start_was = at_start;
         let mut auto = crate::connauto::load(&Settings::load());
         let auto_was = auto;
-        ui.scope_builder(UiBuilder::new().max_rect(inner), |ui| {
-            egui::ScrollArea::vertical().id_salt("prog-page").auto_shrink([false, false]).show(ui, |ui| {
-                ui.set_max_width(inner.width().min(720.0));
+        ui.scope(|ui| {
+            {
+                ui.set_max_width(ui.available_width().min(720.0));
                 let tx = &self.tx;
                 crate::pagelook::h2(ui, &mut self.icons, Some("sliders"), &tx.t("nat.prog.tab"));
                 ui.add_space(8.0);
@@ -185,7 +184,7 @@ impl App {
                 });
                 ui.add_space(8.0);
                 ui.label(RichText::new(tx.t("nat.setup.hwTip")).color(MUTED).font(theme::font(9.4, W::Regular)));
-            });
+            }
         });
         if let Some(l) = lang {
             self.tx = Texts::new(&l);

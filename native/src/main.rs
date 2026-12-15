@@ -194,6 +194,11 @@ mod smallparts;
 #[path = "../../src-wasm/icons.rs"]
 #[allow(dead_code)]
 mod appicons;
+#[path = "../../src-wasm/emojimap.rs"]
+#[allow(dead_code)]
+mod emojimap;
+// Texte mit den Symbolen der App statt Emojis
+mod emotext;
 #[path = "../../src-ui/histkind.rs"]
 #[allow(dead_code)]
 mod histkind;

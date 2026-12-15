@@ -10,9 +10,9 @@ use crate::boards;
 use crate::wiredraw;
 use crate::natstore::Store;
 use crate::settings::Settings;
-use crate::texts::{plain, Texts};
+use crate::texts::Texts;
 use crate::theme::{self, W};
-use crate::theme::{ACCENT, BG_INPUT, BG_PANEL, DANGER, DIM, MUTED, TEXT, WARNING};
+use crate::theme::{ACCENT, BG_PANEL, DANGER, DIM, MUTED, TEXT};
 use crate::App;
 use eframe::egui::{self, pos2, vec2, Color32, Rect, RichText, Sense, Stroke, StrokeKind, UiBuilder, Layout, Align};
 use serde::Deserialize;
@@ -50,6 +50,35 @@ pub fn comp_color(c: &str) -> &'static str {
         "atc" => "#4cc38a",
         "atcDiy" => "#86d8ae",
         _ => "#888888",
+    }
+}
+
+/// Symbol je Bauteil (comp_icon in wiringpw.rs) – als Emoji, gemalt wird das Symbol der App (emotext.rs)
+pub fn comp_icon(c: &str) -> &'static str {
+    match c {
+        "overview" => "🗺️",
+        "psu" => "🔌",
+        "motors" => "⚙️",
+        "extdrv" => "🎛️",
+        "limits" => "🛑",
+        "probe" => "📍",
+        "laser" => "🔦",
+        "rotary" => "🔄",
+        "spindle" => "🌀",
+        "vevorSp" => "〰️",
+        "modbus" => "🔗",
+        "plasma" => "⚡",
+        "air" => "💨",
+        "estop" => "🚨",
+        "door" => "🚪",
+        "display" => "🖥️",
+        "io" => "🔘",
+        "latheAxes" => "⚙️",
+        "lathe" => "🔩",
+        "latheHand" => "✋",
+        "atc" => "🔧",
+        "atcDiy" => "🛠️",
+        _ => "",
     }
 }
 
@@ -540,18 +569,28 @@ pub struct SetupTab {
     zoom: wiredraw::Zoom,
 }
 
-/// Fläche unter den Bauteil-Knöpfen teilen: Zeichnung links (flex 62 %), Text rechts (flex 38 %, mind. 280),
-/// 14 Abstand; unter 640 Breite übereinander (Zeichnung oben, höchstens die Hälfte)
-pub fn split_body(r: Rect) -> (Rect, Rect) {
-    let gap = 14.0;
-    if r.width() >= 640.0 {
-        let side = ((r.width() - gap) * 0.38).max(280.0);
-        let dw = r.width() - gap - side;
-        (Rect::from_min_size(r.min, vec2(dw, r.height())), Rect::from_min_max(pos2(r.min.x + dw + gap, r.min.y), r.max))
-    } else {
-        let dh = (r.height() * 0.5).max(0.0);
-        (Rect::from_min_size(r.min, vec2(r.width(), dh)), Rect::from_min_max(pos2(r.min.x, (r.min.y + dh + gap).min(r.max.y)), r.max))
+/// Breite von Zeichnung und Text unter den Bauteil-Knöpfen: 62 % und 38 % (mind. 280), 14 Abstand (.wr-body);
+/// bis 1000 Punkte Fensterbreite steht der Text unter der Zeichnung (dann `None`)
+pub fn split_body(w: f32, win_w: f32) -> (f32, Option<f32>) {
+    if win_w <= 1000.0 {
+        return (w, None);
     }
+    let side = ((w - 14.0) * 0.38).max(280.0);
+    (w - 14.0 - side, Some(side))
+}
+
+/// Unterreiter der Seite, in der Reihenfolge der App („Programm“ gibt es nur hier)
+pub const SUBS: [(Sub, &str); 4] = [(Sub::Calibrate, "nav.calibrate"), (Sub::Flash, "nav.flash"), (Sub::Wiring, "nav.wiring"), (Sub::Program, "nat.prog.tab")];
+/// Abstand der Unterreiter (.setup-nav gap) und Platz davor (Trennlinie)
+const SUB_GAP: f32 = 3.0;
+const SUB_LEAD: f32 = 21.0;
+
+/// Passen die Unterreiter in die Kopfleiste? `free` = Platz zwischen den Seiten-Reitern und den Knöpfen rechts,
+/// `texts` = Breite ihrer Schriften. Ergebnis: Innenabstand je Reiter (9 wie in der App, eng 5); None = eigene Zeile
+pub fn nav_pad(free: f32, texts: &[f32]) -> Option<f32> {
+    let n = texts.len() as f32;
+    let base = SUB_LEAD + texts.iter().sum::<f32>() + SUB_GAP * (n - 1.0).max(0.0);
+    [9.0, 5.0].into_iter().find(|pad| base + 2.0 * pad * n <= free)
 }
 
 pub fn hex(c: &str) -> Color32 {
@@ -573,59 +612,88 @@ impl App {
             self.setup.w = Some(Wiring::load(&st));
             self.setup.own = Some(own);
         }
-        let p = ui.painter().clone();
-        // Unterreiter wie .setup-nav der App (dort in der Kopfleiste neben „Einrichten“): eine schmale Leiste oben
-        let bar = Rect::from_min_size(r.min, vec2(r.width(), 36.0));
-        p.rect_filled(bar, 0.0, BG_PANEL);
-        p.line_segment([bar.left_bottom(), bar.right_bottom()], Stroke::new(1.0, crate::theme::BORDER));
-        let mut x = bar.min.x + 14.0;
-        for (sub, key) in [(Sub::Calibrate, "nav.calibrate"), (Sub::Flash, "nav.flash"), (Sub::Wiring, "nav.wiring"), (Sub::Program, "nat.prog.tab")] {
-            let (resp, w) = crate::pagelook::setup_tab(ui, pos2(x, bar.center().y - 12.0), &self.tx.t(key), self.setup.sub == sub);
+        // Unterreiter stehen wie in der App in der Kopfleiste (shell.rs header); ist dort kein Platz: eine schmale Leiste oben
+        let area = if self.setup_pad(ui, r).is_some() {
+            r
+        } else {
+            let p = ui.painter().clone();
+            let bar = Rect::from_min_size(r.min, vec2(r.width(), 36.0));
+            p.rect_filled(bar, 0.0, BG_PANEL);
+            p.line_segment([bar.left_bottom(), bar.right_bottom()], Stroke::new(1.0, crate::theme::BORDER));
+            self.setup_nav(ui, pos2(bar.min.x + 14.0, bar.center().y), 9.0);
+            Rect::from_min_max(pos2(r.min.x, bar.max.y + 1.0), r.max)
+        };
+        // Karte wie .workshop-panel: $$ und Flashen .settings-panel (980, Abstand 16), Anschlussplan .wiring-panel (1400,
+        // Innenabstand 20). Gerollt wird die ganze Seite, jede Unterseite für sich
+        let (id, max_w, pad) = match self.setup.sub {
+            Sub::Calibrate => ("setup-cal", 980.0, 24.0),
+            Sub::Flash => ("setup-flash", 980.0, 24.0),
+            Sub::Program => ("setup-prog", 980.0, 24.0),
+            Sub::Wiring => ("setup-wiring", 1400.0, 20.0),
+        };
+        crate::pagelook::scroll_card(ui, area, id, max_w, 16.0, pad, |ui| match self.setup.sub {
+            Sub::Program => self.prog_page(ui),
+            Sub::Flash => self.flash_page(ui),
+            Sub::Calibrate => self.settings_page(ui),
+            Sub::Wiring => self.wiring_view(ui),
+        });
+    }
+
+    /// Innenabstand der Unterreiter in der Kopfleiste (None = sie passen nicht hinein). `r` = Fläche über die ganze Breite
+    pub(crate) fn setup_pad(&self, ui: &egui::Ui, r: Rect) -> Option<f32> {
+        let free = self.header_free(ui, r);
+        let ws: Vec<f32> = SUBS.iter().map(|(_, k)| crate::shell::text_w(ui, &self.tx.t(k), crate::pagelook::setup_tab_font())).collect();
+        nav_pad(free, &ws)
+    }
+
+    /// Unterreiter ab `at` (linker Rand, Mitte der Höhe)
+    fn setup_nav(&mut self, ui: &egui::Ui, at: egui::Pos2, pad: f32) {
+        let mut x = at.x;
+        for (sub, key) in SUBS {
+            let (resp, w) = crate::pagelook::setup_tab(ui, pos2(x, at.y - 11.0), &self.tx.t(key), self.setup.sub == sub, pad);
             if resp.clicked() {
                 self.setup.sub = sub;
             }
-            x += w + 4.0;
-        }
-        let area = Rect::from_min_max(pos2(r.min.x, bar.max.y + 1.0), r.max);
-        // Karte wie .workshop-panel: $$ und Flashen .settings-panel (980, Abstand 16), Anschlussplan .wiring-panel (1400, Innenabstand 20)
-        match self.setup.sub {
-            Sub::Program => {
-                let body = crate::pagelook::page_card(ui, area, 980.0, 16.0, 24.0);
-                self.prog_page(ui, body);
-            }
-            Sub::Flash => {
-                let body = crate::pagelook::page_card(ui, area, 980.0, 16.0, 24.0);
-                self.flash_page(ui, body);
-            }
-            Sub::Calibrate => {
-                let body = crate::pagelook::page_card(ui, area, 980.0, 16.0, 24.0);
-                self.settings_page(ui, body);
-            }
-            Sub::Wiring => {
-                let body = crate::pagelook::page_card(ui, area, 1400.0, 16.0, 20.0);
-                self.wiring_view(ui, body);
-            }
+            x += w + SUB_GAP;
         }
     }
 
-    fn wiring_view(&mut self, ui: &mut egui::Ui, r: Rect) {
+    /// Unterreiter in der Kopfleiste nach den Seiten-Reitern (Ende bei `x`), mit Trennlinie davor (.setup-nav)
+    pub(crate) fn header_setup_nav(&mut self, ui: &egui::Ui, x: f32, cy: f32, pad: f32) {
+        let lx = x + SUB_LEAD - 10.0;
+        ui.painter().line_segment([pos2(lx, cy - 13.0), pos2(lx, cy + 13.0)], Stroke::new(1.0, crate::theme::BORDER));
+        self.setup_nav(ui, pos2(x + SUB_LEAD, cy), pad);
+    }
+
+    fn wiring_view(&mut self, ui: &mut egui::Ui) {
         let tx = &self.tx;
         let Some(w) = self.setup.w.clone() else { return };
         let pg = page(&w, tx);
         let mut nw = w.clone();
-        let icons = &mut self.icons;
-        ui.scope_builder(UiBuilder::new().max_rect(r), |ui| {
-            ui.set_clip_rect(r.expand(2.0));
-            // Überschrift und Beschreibung wie die App (h2 „🔌 Anschlussplan“, .panel-desc)
-            crate::pagelook::h2(ui, icons, Some("plug"), &tx.t("wr.title"));
-            ui.add_space(4.0);
-            crate::pagelook::desc(ui, &tx.t("wr.desc"));
-            ui.add_space(14.0);
-            // Board, Eckdaten, Einsteiger/Profi (.wr-top)
-            ui.horizontal(|ui| {
+        let win = ui.ctx().content_rect().size();
+        ui.spacing_mut().item_spacing.y = 0.0;
+        // Überschrift und Beschreibung wie die App (h2 „🔌 Anschlussplan“, .panel-desc)
+        crate::pagelook::h2(ui, &mut self.icons, Some("plug"), &tx.t("wr.title"));
+        ui.add_space(6.0);
+        crate::pagelook::desc(ui, &tx.t("wr.desc"));
+        ui.add_space(14.0);
+        // Board und Eckdaten links, Einsteiger/Profi rechts (.wr-top)
+        ui.allocate_ui_with_layout(vec2(ui.available_width(), 32.0), Layout::right_to_left(Align::Center), |ui| {
+            // .wr-level: ein Rahmen, gewählter Teil Akzent
+            let lv = [("beginner", "🙂", "wr.level.beginner"), ("pro", "🛠️", "wr.level.pro")];
+            let items: Vec<(String, bool)> = lv.iter().map(|(v, e, k)| (format!("{e} {}", tx.t(k)), (w.level == "pro") == (*v == "pro"))).collect();
+            if let Some(i) = crate::pagelook::segmented(ui, &items) {
+                nw.level = lv[i].0.into();
+            }
+            ui.add_space(12.0);
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 10.0;
                 ui.label(RichText::new(tx.t("wr.board")).font(theme::font(11.2, W::Semi)).color(TEXT));
                 let shown = pg.makers.iter().flat_map(|m| m.1.iter()).find(|x| x.0 == w.board).map(|x| x.1.clone()).unwrap_or_default();
-                egui::ComboBox::from_id_salt("wr-board").selected_text(RichText::new(shown).font(theme::mono(10.4))).width(300.0).height(520.0).show_ui(ui, |ui| {
+                // Auswahl 280 bis 460 breit, die Eckdaten direkt dahinter; reicht der Platz nicht, werden sie gekürzt (…)
+                let facts = crate::shell::text_w(ui, &pg.facts, theme::font(9.9, W::Regular));
+                let cw = (ui.available_width() - facts - 12.0).clamp(280.0, 460.0);
+                egui::ComboBox::from_id_salt("wr-board").selected_text(RichText::new(shown).font(theme::mono(11.2))).width(cw - 16.0).height(520.0).show_ui(ui, |ui| {
                     for (mk, items) in &pg.makers {
                         ui.label(RichText::new(mk).font(theme::font(9.4, W::Bold)).color(DIM));
                         for (id, label) in items {
@@ -633,57 +701,52 @@ impl App {
                         }
                     }
                 });
-                // Einsteiger/Profi rechts, die Eckdaten dazwischen gekürzt (…) – zu breit schob die Zeile die ganze Seite unter die rechte Leiste
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    // .wr-level: ein Rahmen, gewählter Teil Akzent
-                    let lv = [("beginner", "wr.level.beginner"), ("pro", "wr.level.pro")];
-                    let items: Vec<(String, bool)> = lv.iter().map(|(v, k)| (tx.t(k), w.level == *v || (*v == "beginner" && w.level != "pro"))).collect();
-                    if let Some(i) = crate::pagelook::segmented(ui, &items) {
-                        nw.level = lv[i].0.into();
-                    }
-                    ui.add_space(12.0);
-                    ui.add(egui::Label::new(RichText::new(&pg.facts).color(MUTED).font(theme::font(9.9, W::Regular))).truncate()).on_hover_text(&pg.facts);
-                });
-            });
-            ui.add_space(12.0);
-            // Bauteile (.wr-chips: Rundung 16, Rand und Fläche in der Farbe des Bauteils, wenn gewählt)
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-                for c in &pg.chips {
-                    let on = c.comp == pg.comp;
-                    let cc = if c.comp == "overview" { ACCENT } else { hex(comp_color(&c.comp)) };
-                    let dot = (c.comp != "overview").then_some(cc);
-                    if crate::pagelook::chip(ui, &c.text, cc, dot, on, c.na).clicked() {
-                        nw.comp = c.comp.clone();
-                    }
-                }
-            });
-            ui.add_space(4.0);
-            ui.label(RichText::new(tx.t("nat.setup.note")).color(WARNING).font(theme::font(9.4, W::Regular)));
-            if let Some(e) = &self.setup.err {
-                ui.label(RichText::new(e).color(DANGER));
-            }
-            ui.add_space(10.0);
-            let rest = ui.available_rect_before_wrap();
-            // Zeichnung links (wr-draw, 62 %), Text rechts (wr-side, mind. 280); schmal: Zeichnung oben, Text darunter
-            let (draw_r, side_r) = split_body(rest);
-            let sc = wiredraw::scene(&w, tx);
-            if let Some(c) = wiredraw::draw_ui(ui, draw_r, &sc, &mut self.setup.zoom, tx) {
-                nw.comp = c;
-            }
-            // .wr-side: ohne eigenen Kasten, Text direkt auf der Karte
-            let rest = side_r;
-            let side_w = rest.width();
-            ui.scope_builder(UiBuilder::new().max_rect(rest), |ui| {
-                egui::ScrollArea::vertical().id_salt("wr-side").auto_shrink([false, false]).max_width(side_w).show(ui, |ui| {
-                    // feste Breite: sonst wächst der Inhalt über die rechte Leiste und lange Zeilen (auch Warnungen) werden abgeschnitten
-                    ui.set_max_width(side_w - 14.0);
-                    side_ui(ui, tx, &pg, &w, &mut nw);
-                    ui.add_space(10.0);
-                    ui.label(RichText::new(format!("ⓘ {}", pg.foot)).color(MUTED).font(theme::font(9.1, W::Regular)));
-                });
+                ui.add(egui::Label::new(RichText::new(&pg.facts).color(MUTED).font(theme::font(9.9, W::Regular))).truncate()).on_hover_text(&pg.facts);
             });
         });
+        ui.add_space(12.0);
+        // Bauteile (.wr-chips: Symbol und Name, Rand und Fläche in der Farbe des Bauteils, wenn gewählt; nicht verfügbar = blass)
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+            for c in &pg.chips {
+                let cc = if c.comp == "overview" { ACCENT } else { hex(comp_color(&c.comp)) };
+                if crate::pagelook::chip(ui, &format!("{} {}", comp_icon(&c.comp), c.text), cc, c.comp == pg.comp, c.na).clicked() {
+                    nw.comp = c.comp.clone();
+                }
+            }
+        });
+        if let Some(e) = &self.setup.err {
+            ui.add_space(6.0);
+            ui.label(RichText::new(e).color(DANGER));
+        }
+        ui.add_space(12.0);
+        // Zeichnung links (wr-draw, 62 %), Text rechts (wr-side, mind. 280); schmales Fenster: Text darunter
+        let (dw, side) = split_body(ui.available_width(), win.x);
+        let at = ui.cursor().min;
+        let sc = wiredraw::scene(&w, tx);
+        let dh = wiredraw::draw_height(ui, dw, sc.vb, win.y, tx);
+        let draw_r = Rect::from_min_size(at, vec2(dw, dh));
+        if let Some(c) = wiredraw::draw_ui(ui, draw_r, &sc, &mut self.setup.zoom, tx) {
+            nw.comp = c;
+        }
+        // .wr-side: ohne eigenen Kasten, Text direkt auf der Karte
+        let (side_at, side_w) = match side {
+            Some(sw) => (pos2(at.x + dw + 14.0, at.y), sw),
+            None => (pos2(at.x, at.y + dh + 14.0), dw),
+        };
+        let max = Rect::from_min_size(side_at, vec2(side_w, f32::INFINITY));
+        let out = ui.scope_builder(UiBuilder::new().max_rect(max).layout(Layout::top_down(Align::Min)), |ui| {
+            // feste Breite: sonst wächst der Inhalt über die Karte und lange Zeilen (auch Warnungen) werden abgeschnitten
+            ui.set_max_width(side_w);
+            ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
+            side_ui(ui, tx, &pg, &w, &mut nw);
+        });
+        ui.allocate_rect(Rect::from_min_max(at, pos2(at.x + ui.available_width(), out.response.rect.max.y.max(draw_r.max.y))), Sense::hover());
+        // .wr-foot: Quelle der Pinbelegung, dazu der Hinweis des Probestücks
+        ui.add_space(12.0);
+        crate::emotext::label_lh(ui, &format!("ℹ️ {}", pg.foot), theme::font(9.6, W::Regular), MUTED, 1.4);
+        ui.add_space(4.0);
+        crate::emotext::label_lh(ui, &tx.t("nat.setup.note"), theme::font(9.6, W::Regular), MUTED, 1.4);
         if nw != w {
             if let Some(own) = &mut self.setup.own {
                 nw.store(own);
@@ -694,207 +757,331 @@ impl App {
     }
 }
 
+/// Abstand der Blöcke in der rechten Spalte (.wr-side gap)
+const GAP: f32 = 8.0;
+
 /// .wr-side h3: 1,05 rem fett
 fn h3(ui: &mut egui::Ui, s: &str) {
-    ui.label(RichText::new(s).font(theme::font(13.65, W::Bold)).color(TEXT));
-    ui.add_space(6.0);
+    crate::emotext::label(ui, s, theme::font(13.65, W::Bold), TEXT);
+    ui.add_space(GAP);
 }
 /// .wr-side h4: 0,8 rem, Großbuchstaben, gedämpft
 fn h4(ui: &mut egui::Ui, s: &str) {
-    ui.add_space(10.0);
-    ui.label(RichText::new(s.to_uppercase()).font(theme::font(10.4, W::Semi)).color(MUTED));
-    ui.add_space(4.0);
+    ui.add_space(6.0);
+    h4_in(ui, s);
+}
+fn h4_in(ui: &mut egui::Ui, s: &str) {
+    crate::emotext::label(ui, &s.to_uppercase(), theme::font(10.4, W::Bold), MUTED);
+    ui.add_space(GAP);
 }
 /// Absatz der Seite (.wr-side: 0,86 rem, Zeilenhöhe 1,45)
 fn para(ui: &mut egui::Ui, s: &str, col: Color32) {
-    ui.add(egui::Label::new(RichText::new(plain(s)).color(col).font(theme::font(11.2, W::Regular))).wrap());
+    para_w(ui, s, col, W::Regular);
+}
+fn para_w(ui: &mut egui::Ui, s: &str, col: Color32, w: W) {
+    crate::emotext::label_lh(ui, s, theme::font(11.2, w), col, 1.45);
+    ui.add_space(GAP);
+}
+
+/// Kasten .wr-ms (Sensor-Art, Mikroschritte): Rand, Rundung 10, leicht bläulich
+fn ms_box(ui: &mut egui::Ui, title: &str, body: impl FnOnce(&mut egui::Ui)) {
+    egui::Frame::new()
+        .fill(Color32::from_rgba_unmultiplied(62, 123, 250, 15))
+        .stroke(Stroke::new(1.0, crate::theme::BORDER))
+        .corner_radius(10)
+        .inner_margin(egui::Margin { left: 10, right: 10, top: 8, bottom: 2 })
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            h4_in(ui, title);
+            body(ui);
+        });
+    ui.add_space(GAP);
+}
+
+/// Auswahlliste mit Beschriftung darüber (.wr-ms-row label): Breite `w`
+fn ms_select(ui: &mut egui::Ui, id: &str, label: &str, shown: String, w: f32, list: impl FnOnce(&mut egui::Ui)) {
+    ui.vertical(|ui| {
+        ui.set_width(w);
+        ui.add(egui::Label::new(RichText::new(label).font(theme::font(9.6, W::Regular)).color(MUTED)).truncate());
+        ui.add_space(2.0);
+        egui::ComboBox::from_id_salt(id).selected_text(RichText::new(shown).font(theme::mono(10.66))).width(w - 16.0).truncate().show_ui(ui, list);
+    });
 }
 
 fn sen_ui(ui: &mut egui::Ui, tx: &Texts, s: &Sen, w: &Wiring, nw: &mut Wiring) {
-    h4(ui, &tx.t("wr.sen.title"));
-    ui.horizontal(|ui| {
-        for (v, label) in [("mech", s.mech_label.clone()), ("npn", tx.t("wr.sen.npn")), ("pnp", tx.t("wr.sen.pnp"))] {
-            let on = w.sen_type == v;
-            let b = egui::Button::new(RichText::new(label).color(if on { Color32::WHITE } else { MUTED })).fill(if on { ACCENT } else { BG_INPUT }).corner_radius(6);
-            if ui.add(b).clicked() {
-                nw.sen_type = v.into();
+    ms_box(ui, &tx.t("wr.sen.title"), |ui| {
+        let list = [("mech", s.mech_label.clone()), ("npn", tx.t("wr.sen.npn")), ("pnp", tx.t("wr.sen.pnp"))];
+        let items: Vec<(String, bool)> = list.iter().map(|(v, l)| (l.clone(), w.sen_type == *v)).collect();
+        // .wr-sen bricht um, wenn die drei Knöpfe nicht nebeneinander passen
+        let need: f32 = items.iter().map(|(l, _)| crate::shell::text_w(ui, l, theme::font(10.4, W::Semi)) + 20.0).sum();
+        let hit = if need <= ui.available_width() {
+            crate::pagelook::segmented_pad(ui, &items, 10.0, 28.0)
+        } else {
+            let mut hit = None;
+            for (i, it) in items.iter().enumerate() {
+                if crate::pagelook::segmented_pad(ui, std::slice::from_ref(it), 10.0, 28.0).is_some() {
+                    hit = Some(i);
+                }
             }
+            hit
+        };
+        if let Some(i) = hit {
+            nw.sen_type = list[i].0.into();
         }
-    });
-    if w.sen_type != "mech" {
-        ui.horizontal(|ui| {
-            ui.label(tx.t("wr.sen.volt"));
-            egui::ComboBox::from_id_salt("wr-sen-volt").selected_text(format!("{} V", fs(w.sen_volt))).show_ui(ui, |ui| {
+        ui.add_space(6.0);
+        if w.sen_type != "mech" {
+            let fw = ui.available_width();
+            ms_select(ui, "wr-sen-volt", &tx.t("wr.sen.volt"), format!("{} V", fs(w.sen_volt)), fw, |ui| {
                 for v in [5.0, 12.0, 24.0] {
                     ui.selectable_value(&mut nw.sen_volt, v, format!("{} V", fs(v)));
                 }
             });
-        });
-    }
-    para(ui, &s.inputs, MUTED);
+            ui.add_space(6.0);
+        }
+        para(ui, &format!("🔎 {}", s.inputs), MUTED);
+    });
 }
 
 fn ms_ui(ui: &mut egui::Ui, tx: &Texts, m: &Ms, w: &Wiring, nw: &mut Wiring) {
-    h4(ui, &tx.t("wr.ms.title"));
-    let drv = boards::driver(&w.drv);
-    let (st_div, _) = drv.ms(w.div);
-    ui.horizontal_wrapped(|ui| {
-        ui.label(tx.t("wr.ms.driver"));
-        let mut d = drv.id.to_string();
-        egui::ComboBox::from_id_salt("wr-drv").selected_text(drv.name).show_ui(ui, |ui| {
-            for x in boards::DRIVERS.iter() {
-                ui.selectable_value(&mut d, x.id.to_string(), x.name);
-            }
-        });
-        if d != drv.id {
-            nw.set_driver(&d);
-        }
-        ui.label(tx.t("wr.ms.div"));
-        let name = |d: f64| if d == 1.0 { tx.t("wr.ms.full") } else { format!("1/{}", fs(d)) };
-        egui::ComboBox::from_id_salt("wr-div").selected_text(name(f64::from(st_div))).show_ui(ui, |ui| {
-            for d in &m.divs {
-                if ui.selectable_label(*d == f64::from(st_div), name(*d)).clicked() {
-                    nw.div = *d;
-                }
-            }
-        });
-        if m.is_shield {
-            ui.label(tx.t("wr.ms.clone"));
-            let label = |a: &str| if a.is_empty() { tx.t("wr.ms.cloneOff") } else { tx.tv("wr.ms.cloneAxis", &[("axis", a.to_string())]) };
-            egui::ComboBox::from_id_salt("wr-clone").selected_text(label(&w.clone)).show_ui(ui, |ui| {
-                for a in ["", "X", "Y", "Z"] {
-                    ui.selectable_value(&mut nw.clone, a.to_string(), label(a));
+    ms_box(ui, &tx.t("wr.ms.title"), |ui| {
+        let drv = boards::driver(&w.drv);
+        let (st_div, _) = drv.ms(w.div);
+        // so viele Felder nebeneinander, wie mit mind. 110 Breite passen
+        let n = if m.is_shield { 3.0f32 } else { 2.0 };
+        let avail = ui.available_width();
+        let per = ((avail + 8.0) / 118.0).floor().clamp(1.0, n);
+        let fw = ((avail - 8.0 * (per - 1.0)) / per - 0.5).max(60.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
+            let mut d = drv.id.to_string();
+            ms_select(ui, "wr-drv", &tx.t("wr.ms.driver"), drv.name.to_string(), fw, |ui| {
+                for x in boards::DRIVERS.iter() {
+                    ui.selectable_value(&mut d, x.id.to_string(), x.name);
                 }
             });
+            if d != drv.id {
+                nw.set_driver(&d);
+            }
+            let name = |d: f64| if d == 1.0 { tx.t("wr.ms.full") } else { format!("1/{}", fs(d)) };
+            ms_select(ui, "wr-div", &tx.t("wr.ms.div"), name(f64::from(st_div)), fw, |ui| {
+                for d in &m.divs {
+                    if ui.selectable_label(*d == f64::from(st_div), name(*d)).clicked() {
+                        nw.div = *d;
+                    }
+                }
+            });
+            if m.is_shield {
+                let label = |a: &str| if a.is_empty() { tx.t("wr.ms.cloneOff") } else { tx.tv("wr.ms.cloneAxis", &[("axis", a.to_string())]) };
+                ms_select(ui, "wr-clone", &tx.t("wr.ms.clone"), label(&w.clone), fw, |ui| {
+                    for a in ["", "X", "Y", "Z"] {
+                        ui.selectable_value(&mut nw.clone, a.to_string(), label(a));
+                    }
+                });
+            }
+        });
+        ui.add_space(6.0);
+        para_w(ui, &format!("🔧 {}", m.res), TEXT, W::Semi);
+        if let Some(t) = &m.tmc {
+            para(ui, t, MUTED);
         }
+        if let Some(t) = &m.clone_on {
+            para_w(ui, &format!("🔀 {t}"), TEXT, W::Semi);
+        }
+        para(ui, &m.steps, MUTED);
     });
-    para(ui, &m.res, TEXT);
-    if let Some(t) = &m.tmc {
-        para(ui, t, MUTED);
-    }
-    if let Some(t) = &m.clone_on {
-        para(ui, t, TEXT);
-    }
-    para(ui, &m.steps, MUTED);
 }
 
+/// Liste (.wr-steps mit Zahlen, .wr-pro mit Punkten): Einzug 20, Abstand 6
 fn list(ui: &mut egui::Ui, items: &[String], numbered: bool) {
     for (i, s) in items.iter().enumerate() {
+        let f = theme::font(11.2, W::Regular);
+        let at = ui.cursor().min;
+        let mark = if numbered { format!("{}.", i + 1) } else { "•".into() };
+        let g = crate::emotext::layout(ui.painter(), &mark, &f, TEXT, f32::INFINITY, Some(11.2 * 1.45));
+        g.paint(ui.ctx(), ui.painter(), pos2(at.x + 15.0 - g.size().x, at.y), TEXT);
         ui.horizontal_top(|ui| {
-            ui.label(RichText::new(if numbered { format!("{}.", i + 1) } else { "•".into() }).color(MUTED).font(theme::font(11.2, W::Regular)));
-            ui.add(egui::Label::new(RichText::new(plain(s)).font(theme::font(11.2, W::Regular))).wrap());
+            ui.add_space(20.0); // add_space setzt keinen Abstand dahinter
+            ui.vertical(|ui| crate::emotext::label_lh(ui, s, f, TEXT, 1.45));
         });
+        ui.add_space(6.0);
     }
+    ui.add_space(GAP - 6.0);
+}
+
+/// Einträge auf Zeilen verteilen (flex-wrap): Breiten → Anzahl je Zeile
+fn flow(ws: &[f32], avail: f32, gap: f32) -> Vec<usize> {
+    let mut rows = vec![];
+    let (mut n, mut x) = (0, 0.0f32);
+    for w in ws {
+        let add = if n == 0 { *w } else { gap + w };
+        if n > 0 && x + add > avail {
+            rows.push(n);
+            (n, x) = (1, *w);
+        } else {
+            n += 1;
+            x += add;
+        }
+    }
+    if n > 0 {
+        rows.push(n);
+    }
+    rows
+}
+
+/// .wr-settings: Einstellungen als Plaketten in Mono, nebeneinander; eine zu lange bricht in ihrer Plakette um
+fn codes(ui: &mut egui::Ui, items: &[String]) {
+    let f = theme::mono(10.14);
+    let avail = ui.available_width();
+    let ws: Vec<f32> = items.iter().map(|s| (crate::shell::text_w(ui, s, f.clone()) + 17.0).min(avail)).collect();
+    let mut i = 0;
+    for n in flow(&ws, avail, 5.0) {
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 5.0;
+            for k in i..i + n {
+                egui::Frame::new().fill(Color32::from_white_alpha(15)).stroke(Stroke::new(1.0, crate::theme::BORDER)).corner_radius(5).inner_margin(egui::Margin::symmetric(7, 2)).show(ui, |ui| {
+                    ui.set_max_width(ws[k] - 16.0);
+                    ui.add(egui::Label::new(RichText::new(&items[k]).font(f.clone())).wrap());
+                });
+            }
+        });
+        ui.add_space(5.0);
+        i += n;
+    }
+    ui.add_space(GAP - 5.0);
+}
+
+/// .wr-table: Kopf gedämpft, Zellen in Mono mit feiner Linie darunter; Spalten brechen um, wenn es eng wird
+fn pin_table(ui: &mut egui::Ui, tx: &Texts, rows: &[Row]) {
+    let heads: Vec<String> = ["wr.col.part", "wr.col.board", "wr.col.mcu", "wr.col.fn"].iter().map(|k| tx.t(k)).collect();
+    let (hf, cf) = (theme::font(9.9, W::Semi), theme::mono(9.9));
+    let own: Vec<[String; 4]> = rows.iter().map(|r| [&r.part, &r.board, &r.mcu, &r.func].map(|s| crate::emotext::stand_ins(ui.painter(), &cf, s.clone()))).collect();
+    let cells: Vec<[&str; 4]> = own.iter().map(|r| [r[0].as_str(), r[1].as_str(), r[2].as_str(), r[3].as_str()]).collect();
+    // Wunschbreite je Spalte, dann alle im gleichen Verhältnis kürzen
+    let mut ws = [0.0f32; 4];
+    for (c, w) in ws.iter_mut().enumerate() {
+        let lead = if c == 0 { 16.0 } else { 0.0 };
+        let widest = cells.iter().map(|r| crate::shell::text_w(ui, r[c], cf.clone())).fold(0.0, f32::max);
+        *w = (widest + lead).max(crate::shell::text_w(ui, &heads[c], hf.clone())) + 13.0;
+    }
+    let avail = ui.available_width();
+    let sum: f32 = ws.iter().sum();
+    let k = avail / sum.max(1.0);
+    ws.iter_mut().for_each(|w| *w *= k);
+    let line = |ui: &egui::Ui, r: Rect, c: Color32| {
+        ui.painter().line_segment([r.left_bottom(), r.right_bottom()], Stroke::new(1.0, c));
+    };
+    let put = |ui: &mut egui::Ui, txt: [&str; 4], f: &egui::FontId, col: Color32, dot: Option<Color32>, edge: Color32| {
+        let gs: Vec<_> = (0..4)
+            .map(|c| {
+                let lead = if c == 0 && dot.is_some() { 16.0 } else { 0.0 };
+                ui.painter().layout(txt[c].to_string(), f.clone(), col, (ws[c] - 12.0 - lead).max(20.0))
+            })
+            .collect();
+        let h = gs.iter().map(|g| g.size().y).fold(0.0, f32::max) + 8.0;
+        let (r, _) = ui.allocate_exact_size(vec2(avail, h), Sense::hover());
+        let mut x = r.min.x;
+        for (c, g) in gs.into_iter().enumerate() {
+            let mut gx = x + 6.0;
+            if let (0, Some(d)) = (c, dot) {
+                ui.painter().rect_filled(Rect::from_min_size(pos2(gx, r.min.y + 5.0), vec2(10.0, 10.0)), 2, d);
+                gx += 16.0;
+            }
+            ui.painter().galley(pos2(gx, r.min.y + 4.0), g, col);
+            x += ws[c];
+        }
+        line(ui, r, edge);
+    };
+    put(ui, [&heads[0], &heads[1], &heads[2], &heads[3]], &hf, MUTED, None, crate::theme::BORDER);
+    for (r, c) in rows.iter().zip(&cells) {
+        put(ui, *c, &cf, TEXT, Some(hex(&r.color)), Color32::from_white_alpha(13));
+    }
+    ui.add_space(GAP);
 }
 
 fn side_ui(ui: &mut egui::Ui, tx: &Texts, pg: &Page, w: &Wiring, nw: &mut Wiring) {
+    use crate::pagelook::{bar_note, Note};
+    let with_icon = |t: &str| format!("{} {t}", comp_icon(&pg.comp));
     match &pg.side {
         Side::Overview { legend, facts } => {
-            h3(ui, &tx.t("wr.overview"));
+            h3(ui, &with_icon(&tx.t("wr.overview")));
             para(ui, &tx.t("wr.overviewText"), MUTED);
-            ui.add_space(6.0);
             // .wr-legend: Kästchen mit Rand in der Bauteil-Farbe, 0,78 rem
             ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = vec2(4.0, 6.0);
+                ui.spacing_mut().item_spacing = vec2(12.0, 6.0);
+                ui.spacing_mut().interact_size.y = 14.0;
+                ui.set_row_height(14.0);
                 for (c, l) in legend {
-                    let (rr, _) = ui.allocate_exact_size(vec2(10.0, 10.0), Sense::hover());
-                    ui.painter().rect_stroke(rr, 2, Stroke::new(1.5, hex(c)), StrokeKind::Inside);
-                    ui.label(RichText::new(l).font(theme::font(10.14, W::Regular)));
-                    ui.add_space(8.0);
+                    let g = ui.painter().layout_no_wrap(l.clone(), theme::font(10.14, W::Regular), TEXT);
+                    let (r, _) = ui.allocate_exact_size(vec2(17.0 + g.size().x, g.size().y.max(14.0)), Sense::hover());
+                    ui.painter().rect_stroke(Rect::from_min_size(pos2(r.min.x, r.center().y - 6.0), vec2(12.0, 12.0)), 3, Stroke::new(2.0, hex(c)), StrokeKind::Inside);
+                    ui.painter().galley(pos2(r.min.x + 17.0, r.center().y - g.size().y / 2.0), g, TEXT);
                 }
             });
-            ui.add_space(6.0);
+            ui.add_space(GAP);
             for (l, v) in facts {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 4.0;
-                    ui.label(RichText::new(l).font(theme::font(10.14, W::Bold)));
-                    ui.label(RichText::new(v).font(theme::font(10.14, W::Regular)));
-                });
+                crate::emotext::label_lh(ui, &format!("<b>{l}</b> {v}"), theme::font(10.4, W::Regular), TEXT, 1.45);
+                ui.add_space(3.0);
             }
-            ui.add_space(6.0);
-            crate::pagelook::bar_note(ui, crate::pagelook::Note::Danger, &tx.t("wr.safety"));
+            ui.add_space(GAP - 3.0);
+            bar_note(ui, Note::Danger, &format!("⚡ {}", tx.t("wr.safety")));
         }
         Side::Na { head, sen, note } => {
-            h3(ui, head);
+            h3(ui, &with_icon(head));
             if let Some(s) = sen {
                 sen_ui(ui, tx, s, w, nw);
             }
-            para(ui, note, MUTED);
+            bar_note(ui, Note::Warn, note);
         }
         Side::Full { head, sen, notes, ms, steps, rows, pro, settings, buy, test } => {
-            h3(ui, head);
+            h3(ui, &with_icon(head));
             if let Some(s) = sen {
                 sen_ui(ui, tx, s, w, nw);
             }
             for n in notes {
-                crate::pagelook::bar_note(ui, crate::pagelook::Note::Warn, n);
-                ui.add_space(4.0);
+                bar_note(ui, Note::Warn, &format!("⚠ {n}"));
+                ui.add_space(GAP);
             }
             if let Some(m) = ms {
                 ms_ui(ui, tx, m, w, nw);
             }
-            let beginner = w.level != "pro";
-            if beginner {
+            if w.level != "pro" {
                 h4(ui, &tx.t("wr.steps"));
                 list(ui, steps, true);
             } else {
                 // Profi: Pin-Tabelle, Profi-Hinweise, Schritte zum Aufklappen (Einsteiger sehen nur die Schritte, wie die App)
                 h4(ui, &tx.t("wr.pinTable"));
-                // .wr-table: Kopf gedämpft halbfett, Zellen Mono 0,76 rem, feine Linien
-                let mono = theme::mono(9.9);
-                egui::Grid::new("wr-pins").num_columns(4).spacing([12.0, 6.0]).show(ui, |ui| {
-                    for c in ["wr.col.part", "wr.col.board", "wr.col.mcu", "wr.col.fn"] {
-                        ui.label(RichText::new(tx.t(c)).color(MUTED).font(theme::font(9.9, W::Semi)));
-                    }
-                    ui.end_row();
-                    for r in rows {
-                        ui.horizontal(|ui| {
-                            let (rr, _) = ui.allocate_exact_size(vec2(10.0, 10.0), Sense::hover());
-                            ui.painter().rect_filled(rr, 2, hex(&r.color));
-                            ui.label(RichText::new(&r.part).font(mono.clone()));
-                        });
-                        ui.label(RichText::new(&r.board).font(mono.clone()));
-                        ui.label(RichText::new(&r.mcu).font(mono.clone()));
-                        ui.label(RichText::new(&r.func).font(mono.clone()));
-                        ui.end_row();
-                    }
-                });
+                pin_table(ui, tx, rows);
                 if !pro.is_empty() {
                     h4(ui, &tx.t("wr.proNotes"));
                     list(ui, pro, false);
                 }
-                egui::CollapsingHeader::new(tx.t("wr.steps")).id_salt("wr-steps").show(ui, |ui| list(ui, steps, true));
+                egui::CollapsingHeader::new(RichText::new(tx.t("wr.steps")).font(theme::font(10.4, W::Regular)).color(MUTED)).id_salt("wr-steps").show(ui, |ui| list(ui, steps, true));
+                ui.add_space(GAP);
             }
             if !settings.is_empty() {
                 h4(ui, &tx.t("wr.settings"));
-                // .wr-settings code: Mono, Rand, Rundung 5 – je Eintrag eine Zeile, lange Einträge brechen in ihrem Kasten um
-                // (nebeneinander gesetzt machten lange FluidNC-Pfade die Spalte breiter als das Fenster)
-                for s in settings {
-                    egui::Frame::new().fill(Color32::from_white_alpha(15)).stroke(Stroke::new(1.0, crate::theme::BORDER)).corner_radius(5).inner_margin(egui::Margin::symmetric(7, 2)).show(ui, |ui| {
-                        ui.add(egui::Label::new(RichText::new(s).font(theme::mono(10.14))).wrap());
-                    });
-                    ui.add_space(4.0);
-                }
+                codes(ui, settings);
             }
             if !buy.is_empty() {
-                h4(ui, &tx.t("wr.buy"));
+                h4(ui, &format!("🛒 {}", tx.t("wr.buy")));
                 para(ui, &tx.t("wr.buy.intro"), MUTED);
                 // .wr-buy li: Rand, Rundung 7, 0,8 rem; Beispiele in Akzentfarbe
                 for b in buy {
-                    ui.add_space(8.0);
                     egui::Frame::new().stroke(Stroke::new(1.0, crate::theme::BORDER)).corner_radius(7).inner_margin(egui::Margin::symmetric(9, 7)).show(ui, |ui| {
                         ui.set_width(ui.available_width());
-                        ui.label(RichText::new(format!("{} × {}", b.n, b.name)).font(theme::font(10.4, W::Bold)));
-                        ui.add(egui::Label::new(RichText::new(plain(&b.text)).font(theme::font(10.4, W::Regular))).wrap());
+                        crate::emotext::label_lh(ui, &format!("{} × {}", b.n, b.name), theme::font(10.4, W::Bold), TEXT, 1.4);
+                        ui.add_space(2.0);
+                        crate::emotext::label_lh(ui, &b.text, theme::font(10.4, W::Regular), TEXT, 1.4);
                         for e in &b.eg {
-                            ui.add(egui::Label::new(RichText::new(plain(e)).font(theme::font(9.9, W::Regular)).color(ACCENT)).wrap());
+                            ui.add_space(4.0);
+                            crate::emotext::label_lh(ui, e, theme::font(9.9, W::Regular), ACCENT, 1.4);
                         }
                     });
+                    ui.add_space(GAP);
                 }
             }
             if let Some(t) = test {
-                ui.add_space(8.0);
-                crate::pagelook::bar_note(ui, crate::pagelook::Note::Ok, t);
+                bar_note(ui, Note::Ok, &format!("✅ {t}"));
             }
         }
     }
@@ -998,6 +1185,7 @@ mod tests {
     fn every_plan_draws_without_a_screen() {
         let tx = Texts::new("pl");
         let ctx = egui::Context::default();
+        crate::theme::apply(&ctx);
         let base = Wiring::load(&st(&[]));
         for bv in boards::boards() {
             let id = bv["id"].as_str().unwrap_or("").to_string();
@@ -1010,6 +1198,40 @@ mod tests {
                     assert_eq!(nw, w, "drawing alone changes nothing");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn sub_tabs_go_into_the_header_when_they_fit() {
+        let ws = [90.0, 80.0, 70.0, 60.0];
+        // 21 davor + 300 Schrift + 3 × 3 Abstand = 330; je Reiter 2 × 9 bzw. 2 × 5 innen
+        assert_eq!(nav_pad(402.0, &ws), Some(9.0));
+        assert_eq!(nav_pad(401.0, &ws), Some(5.0));
+        assert_eq!(nav_pad(370.0, &ws), Some(5.0));
+        assert_eq!(nav_pad(369.0, &ws), None);
+        assert_eq!(nav_pad(-50.0, &ws), None);
+    }
+
+    #[test]
+    fn drawing_and_text_share_the_width() {
+        let (d, s) = split_body(1360.0, 1700.0);
+        assert!((d + 14.0 + s.unwrap() - 1360.0).abs() < 1e-3 && (s.unwrap() - 1346.0 * 0.38).abs() < 1e-3);
+        // rechts nie unter 280, schmales Fenster: untereinander
+        assert_eq!(split_body(700.0, 1001.0), (406.0, Some(280.0)));
+        assert_eq!(split_body(930.0, 1000.0), (930.0, None));
+    }
+
+    #[test]
+    fn codes_wrap_like_flex() {
+        assert_eq!(flow(&[40.0, 40.0, 40.0], 90.0, 5.0), vec![2, 1]);
+        assert_eq!(flow(&[100.0, 10.0], 90.0, 5.0), vec![1, 1]);
+        assert!(flow(&[], 90.0, 5.0).is_empty());
+    }
+
+    #[test]
+    fn every_part_has_the_icon_of_the_app() {
+        for c in std::iter::once("overview").chain(boards::COMPS) {
+            assert!(crate::emotext::icon_of(comp_icon(c)).is_some(), "{c}");
         }
     }
 

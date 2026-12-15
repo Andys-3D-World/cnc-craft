@@ -14,9 +14,9 @@
 //! nur ohne Job (die App erlaubt es auch bei pausiertem Job).
 use crate::lathewin::parse_float;
 use crate::probeio::Pio;
-use crate::texts::{plain, Texts};
+use crate::texts::Texts;
 use crate::theme::{self, W};
-use crate::theme::{ACCENT, DANGER, DIM, MUTED, TEXT, WARNING};
+use crate::theme::{ACCENT, MUTED, SUCCESS, TEXT, WARNING};
 use crate::App;
 use eframe::egui::{self, pos2, vec2, Color32, Rect, RichText, Stroke, UiBuilder};
 use std::collections::{BTreeMap, HashMap};
@@ -702,31 +702,32 @@ impl App {
         ["fluidnc", "esp32", "mks", "dlc32"].iter().any(|w| s.contains(w)) || self.link.target.starts_with("tcp://")
     }
 
-    /// Seite zeichnen
-    pub fn settings_page(&mut self, ui: &mut egui::Ui, r: Rect) {
+    /// Seite zeichnen (auf der Karte der Seite, gerollt wird außen: pagelook::scroll_card)
+    pub fn settings_page(&mut self, ui: &mut egui::Ui) {
+        use crate::emotext;
+        use crate::pagelook::{self as look, button_tone as b, Tone};
         let tx = Texts::new(&self.tx.lang);
         let connected = self.link.connected();
+        ui.spacing_mut().item_spacing.y = 0.0;
         // K40, Marlin, Ruida: keine $$-Werte – nur Erklärung, bei Marlin dazu „M503 zeigen“ (model/mount_settings_page der App)
         if let Some((p, text)) = protocol_card(&tx, connected, self.link.protocol(), &self.sp_fw().1) {
             let mut m503 = false;
-            ui.scope_builder(UiBuilder::new().max_rect(r), |ui| {
-                egui::ScrollArea::vertical().id_salt("sp-scroll").auto_shrink([false, false]).show(ui, |ui| {
-                    ui.set_max_width(r.width() - 16.0);
-                    crate::pagelook::card(ui, "", |ui| {
-                        let icon = if p == "sp.marlin" { "printer" } else { "flame" };
-                        crate::pagelook::h2(ui, &mut self.icons, Some(icon), &plain(&tx.t(&format!("{p}.title"))));
-                        ui.add_space(6.0);
-                        ui.add(egui::Label::new(RichText::new(plain(&text)).color(TEXT)).wrap());
-                        ui.add_space(4.0);
-                        for i in 1..=3 {
-                            ui.add(egui::Label::new(RichText::new(format!("•  {}", plain(&tx.t(&format!("{p}.li{i}"))))).color(TEXT)).wrap());
-                        }
-                        if p == "sp.marlin" {
-                            ui.add_space(8.0);
-                            m503 = crate::pagelook::button(ui, &tx.t("sp.marlin.show"), false, false, true).clicked();
-                        }
+            let icon = if p == "sp.marlin" { "🖨️" } else { "🔥" };
+            look::card(ui, &format!("{icon} {}", tx.t(&format!("{p}.title"))), |ui| {
+                let f = theme::font(11.05, W::Regular);
+                emotext::label_lh(ui, &text, f.clone(), TEXT, 1.5);
+                ui.add_space(6.0);
+                for i in 1..=3 {
+                    ui.horizontal_top(|ui| {
+                        ui.add_space(8.0);
+                        emotext::line(ui, "•", f.clone(), TEXT);
+                        emotext::label_lh(ui, &tx.raw(&format!("{p}.li{i}")), f.clone(), TEXT, 1.5);
                     });
-                });
+                }
+                if p == "sp.marlin" {
+                    ui.add_space(8.0);
+                    m503 = look::button(ui, &format!("📋 {}", tx.t("sp.marlin.show")), false, false, true).clicked();
+                }
             });
             if m503 {
                 self.log("> M503".into());
@@ -743,169 +744,133 @@ impl App {
         let mut act: Option<&'static str> = None;
         let mut changes: Vec<(String, Change)> = vec![];
         let mut calc_apply: Option<(String, String)> = None;
-        ui.scope_builder(UiBuilder::new().max_rect(r), |ui| {
-            egui::ScrollArea::vertical().id_salt("sp-scroll").auto_shrink([false, false]).show(ui, |ui| {
-                ui.set_max_width(r.width() - 16.0);
-                // .sp-head: links Überschrift + Beschreibung, rechts die Knöpfe (.sp-actions)
-                let head_w = ui.available_width();
-                ui.horizontal_top(|ui| {
-                    let left_w = (head_w - 520.0).max(260.0);
-                    ui.vertical(|ui| {
-                        ui.set_max_width(left_w);
-                        crate::pagelook::h2(ui, &mut self.icons, Some("sliders"), &tx.t("sp.title"));
-                        ui.add_space(4.0);
-                        crate::pagelook::desc(ui, &tx.t("sp.desc"));
-                    });
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Min).with_main_wrap(true), |ui| {
-                        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-                        use crate::pagelook::button as b;
-                        // von rechts nach links: WLAN, Werkseinstellung, Laden, Sichern, Verwerfen, Schreiben, Lesen
-                        if b(ui, &tx.t("wifi.title"), false, false, connected && !busy).on_hover_text(tx.t("wifi.btnTip")).clicked() {
-                            act = Some("wifi");
-                        }
-                        if b(ui, &tx.t("sp.rst.btn"), false, true, connected && !busy).on_hover_text(tx.t("sp.rst.tip")).clicked() {
-                            act = Some("factory");
-                        }
-                        if b(ui, &format!("↑ {}", tx.t("sp.restore")), false, false, have).on_hover_text(tx.t("sp.restoreTip")).clicked() {
-                            act = Some("restore");
-                        }
-                        if b(ui, &format!("↓ {}", tx.t("sp.backup")), false, false, have).on_hover_text(tx.t("sp.backupTip")).clicked() {
-                            act = Some("backup");
-                        }
-                        if b(ui, &format!("× {}", tx.t("sp.discard")), false, false, n_edits > 0 && !busy).clicked() {
-                            act = Some("discard");
-                        }
-                        if b(ui, &tx.tv("sp.write", &[("n", n_edits.to_string())]), true, false, connected && n_edits > 0 && !busy).on_hover_text(tx.t("sp.writeTip")).clicked() {
-                            act = Some("write");
-                        }
-                        let read = if busy { format!("↻ {}", tx.t("sp.reading")) } else { format!("↻ {}", tx.t("sp.read")) };
-                        if b(ui, &read, false, false, connected && !busy).on_hover_text(tx.t("sp.readTip")).clicked() {
-                            act = Some("read");
-                        }
-                    });
-                });
-                ui.add_space(6.0);
-                let fw_ver = format!("{fw} {ver}").trim().to_string();
-                let status = if connected {
-                    if have {
-                        tx.tv("sp.statusData", &[("fw", if fw_ver.is_empty() { "GRBL".into() } else { fw_ver.clone() }), ("n", self.link.settings.len().to_string())])
-                    } else {
-                        tx.t("sp.statusNoData")
-                    }
-                } else {
-                    tx.t("sp.statusOffline")
-                };
-                // .sp-status: 0,78 rem gedämpft; .sp-warn: gelber Kasten
-                ui.label(RichText::new(plain(&status)).color(MUTED).font(theme::font(10.14, W::Regular)));
-                ui.add_space(6.0);
-                if fw == "FluidNC" {
-                    crate::pagelook::box_note(ui, crate::pagelook::Note::Warn, &tx.t("sp.fluidnc"));
-                    ui.add_space(6.0);
+        // .sp-head: Überschrift und Beschreibung, die Knöpfe (.sp-actions) darunter – nebeneinander passen sie bei 980 nie
+        look::h2(ui, &mut self.icons, Some("gear"), &tx.t("sp.title"));
+        ui.add_space(6.0);
+        look::desc(ui, &tx.t("sp.desc"));
+        ui.add_space(12.0);
+        let read = format!("⟳ {}", tx.t(if busy { "sp.reading" } else { "sp.read" }));
+        let buttons: [(&'static str, String, &str, Tone, bool); 7] = [
+            ("read", read, "sp.readTip", Tone::Plain, connected && !busy),
+            ("write", format!("💾 {}", tx.tv("sp.write", &[("n", n_edits.to_string())])), "sp.writeTip", Tone::Primary, connected && n_edits > 0 && !busy),
+            ("discard", format!("✕ {}", tx.t("sp.discard")), "", Tone::Plain, n_edits > 0 && !busy),
+            ("backup", format!("⬇ {}", tx.t("sp.backup")), "sp.backupTip", Tone::Plain, have),
+            ("restore", format!("⬆ {}", tx.t("sp.restore")), "sp.restoreTip", Tone::Plain, have),
+            ("factory", format!("🏭 {}", tx.t("sp.rst.btn")), "sp.rst.tip", Tone::Amber, connected && !busy),
+            // nur hier: die App hat diesen Knopf im Feld „Verbindung“
+            ("wifi", format!("📶 {}", tx.t("wifi.title")), "wifi.btnTip", Tone::Plain, connected && !busy),
+        ];
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+            ui.set_row_height(look::BTN_H); // alles auf einer Mittellinie
+            for (id, text, tip, tone, on) in &buttons {
+                let mut r = b(ui, text, *tone, *on);
+                if !tip.is_empty() {
+                    r = r.on_hover_text(tx.t(tip));
                 }
-                let v = View { settings: &self.link.settings, edits: &self.sp.edits, fw: &fw };
-                if v.is_hal() && have {
-                    let loaded = self.sp.hal.as_ref().is_some_and(|h| h.loaded());
-                    ui.label(RichText::new(tx.t(if loaded { "sp.hal.note" } else { "sp.hal.notLoaded" })).color(if loaded { MUTED } else { WARNING }));
+                if r.clicked() {
+                    act = Some(id);
                 }
-                if connected {
-                    crate::sphal::board_card(ui, &tx, &self.link.info, &fw_ver);
-                }
-                ui.add_space(6.0);
-                if !have {
-                    crate::pagelook::empty_box(ui, &tx.t(if connected { "sp.emptyConnected" } else { "sp.emptyOffline" }));
-                    return;
-                }
-                // Achsen
-                card(ui, &tx.t("sp.group.axes"), |ui| {
-                    egui::Grid::new("sp-axes").striped(true).spacing(vec2(10.0, 4.0)).show(ui, |ui| {
-                        ui.label("");
-                        for (b, u) in AXIS_BASE.iter().zip(AXIS_UNITS) {
-                            ui.label(RichText::new(format!("{} ({u})", tx.t(&format!("sp.axis.{b}")))).color(MUTED)).on_hover_text(tx.t(&format!("sp.axisHelp.{b}")));
-                        }
-                        ui.end_row();
-                        for (ai, a) in AXES[..v.axis_count()].iter().enumerate() {
-                            ui.label(RichText::new(*a).strong());
-                            for b in AXIS_BASE {
-                                let key = format!("${}", b + ai as u32);
-                                if let Some(c) = field(ui, &tx, &v, &mut self.sp.bufs, &key, "float", None, true) {
-                                    changes.push((key, c));
-                                }
-                            }
-                            ui.end_row();
-                        }
-                    });
-                    for b in AXIS_BASE {
-                        ui.label(RichText::new(format!("{} (${b}…): {}", tx.t(&format!("sp.axis.{b}")), tx.t(&format!("sp.axisHelp.{b}")))).color(DIM).font(theme::font(9.4, W::Regular)));
-                    }
-                });
-                // Schritte/mm-Rechner
-                card(ui, &tx.t("sp.calc.title"), |ui| {
-                    ui.label(RichText::new(tx.t("sp.calc.desc")).color(MUTED).font(theme::font(9.6, W::Regular)));
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(tx.t("sp.calc.axis"));
-                        egui::ComboBox::from_id_salt("sp-calc-axis").selected_text(self.sp.calc_axis.clone()).width(50.0).show_ui(ui, |ui| {
-                            for a in ["X", "Y", "Z"] {
-                                ui.selectable_value(&mut self.sp.calc_axis, a.to_string(), a);
-                            }
-                        });
-                        ui.label(tx.t("sp.calc.target"));
-                        ui.add(egui::TextEdit::singleline(&mut self.sp.calc_target).desired_width(60.0));
-                        ui.label("mm");
-                        if ui.add_enabled(connected, egui::Button::new(format!("→ {}", tx.t("sp.calc.move")))).on_hover_text(tx.t("sp.calc.moveTip")).clicked() {
-                            act = Some("move");
-                        }
-                        ui.label(tx.t("sp.calc.measured"));
-                        ui.add(egui::TextEdit::singleline(&mut self.sp.calc_measured).desired_width(60.0).hint_text("mm"));
-                        ui.label("mm");
-                    });
-                    let ai = AXES.iter().position(|x| *x == self.sp.calc_axis).map(|i| i as i64).unwrap_or(-1);
-                    let key = format!("${}", 100 + ai);
-                    // wie in der App: Wert der Achse aus „steps“ (aktueller Wert samt Änderung)
-                    let old = parse_float(&v.cur(&key));
-                    let res = calc_steps(old, parse_float(&self.sp.calc_target), parse_float(&self.sp.calc_measured));
-                    ui.horizontal(|ui| {
-                        if let Some(nv) = res {
-                            ui.label(RichText::new(tx.tv("sp.calc.result", &[("key", key.clone()), ("old", crate::jsmath::to_fixed(old, 3)), ("v", crate::jsmath::to_fixed(nv, 3))])).color(TEXT));
-                        }
-                        if ui.add_enabled(res.is_some(), egui::Button::new(format!("✓ {}", tx.t("sp.calc.apply")))).clicked() {
-                            if let Some(nv) = res.filter(|x| *x > 0.0) {
-                                calc_apply = Some((key.clone(), crate::jsmath::js_num(nv)));
-                            }
-                        }
-                    });
-                });
-                let v = View { settings: &self.link.settings, edits: &self.sp.edits, fw: &fw };
-                for g in v.groups() {
-                    card(ui, &tx.t(&format!("sp.group.{g}")), |ui| {
-                        for d in DEFS.iter().filter(|d| d.group == g) {
-                            let key = format!("${}", d.n);
-                            if let Some(c) = row(ui, &tx, &v, &mut self.sp.bufs, &key, d) {
-                                changes.push((key, c));
-                            }
-                        }
-                    });
-                }
-                let others = v.others();
-                if let Some(h) = self.sp.hal.as_ref().filter(|h| v.is_hal() && h.loaded()) {
-                    changes.extend(crate::sphal::hal_sections(ui, &tx, &v, &mut self.sp.bufs, h, &others));
-                } else if !others.is_empty() {
-                    let title = format!("{} ({})", tx.t("sp.group.other"), others.len());
-                    card(ui, &title, |ui| {
-                        ui.label(RichText::new(tx.tv("sp.otherDesc", &[("fw", if fw.is_empty() { "?".into() } else { fw.clone() })])).color(MUTED).font(theme::font(9.6, W::Regular)));
-                        ui.horizontal_wrapped(|ui| {
-                            for k in &others {
-                                let col = if v.edited(k) { ACCENT } else { MUTED };
-                                ui.label(RichText::new(k).color(col).monospace());
-                                if let Some(c) = field(ui, &tx, &v, &mut self.sp.bufs, k, v.other_kind(k), None, false) {
-                                    changes.push((k.clone(), c));
-                                }
-                                ui.add_space(8.0);
-                            }
-                        });
-                    });
-                }
-            });
+            }
         });
+        ui.add_space(6.0);
+        let fw_ver = format!("{fw} {ver}").trim().to_string();
+        let status = if connected {
+            if have {
+                tx.tv("sp.statusData", &[("fw", if fw_ver.is_empty() { "GRBL".into() } else { fw_ver.clone() }), ("n", self.link.settings.len().to_string())])
+            } else {
+                tx.t("sp.statusNoData")
+            }
+        } else {
+            tx.t("sp.statusOffline")
+        };
+        // .sp-status: 0,78 rem gedämpft; dann Board-Info, FluidNC-Warnung (.sp-warn), grblHAL-Hinweis (.sp-hal-note)
+        emotext::label(ui, &status, theme::font(10.14, W::Regular), MUTED);
+        ui.add_space(10.0);
+        if connected {
+            crate::sphal::board_card(ui, &tx, &self.link.info, &fw_ver);
+        }
+        if fw == "FluidNC" {
+            look::box_note(ui, look::Note::Warn, &tx.raw("sp.fluidnc"));
+            ui.add_space(10.0);
+        }
+        let v = View { settings: &self.link.settings, edits: &self.sp.edits, fw: &fw };
+        if v.is_hal() && have {
+            let loaded = self.sp.hal.as_ref().is_some_and(|h| h.loaded());
+            look::bar_note(ui, look::Note::Info, &tx.raw(if loaded { "sp.hal.note" } else { "sp.hal.notLoaded" }));
+            ui.add_space(10.0);
+        }
+        if !have {
+            look::empty_box(ui, &tx.t(if connected { "sp.emptyConnected" } else { "sp.emptyOffline" }));
+        } else {
+            card(ui, &tx.t("sp.group.axes"), |ui| changes.extend(axes_table(ui, &tx, &v, &mut self.sp.bufs)));
+            // Schritte/mm-Rechner
+            card(ui, &format!("📏 {}", tx.t("sp.calc.title")), |ui| {
+                emotext::label_lh(ui, &tx.raw("sp.calc.desc"), theme::font(9.6, W::Regular), MUTED, 1.4);
+                ui.add_space(8.0);
+                let ai = AXES.iter().position(|x| *x == self.sp.calc_axis).map(|i| i as i64).unwrap_or(-1);
+                let key = format!("${}", 100 + ai);
+                // wie in der App: Wert der Achse aus „steps“ (aktueller Wert samt Änderung)
+                let old = parse_float(&v.cur(&key));
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(5.0, 8.0);
+                    ui.set_row_height(look::BTN_H);
+                    let f = theme::font(10.4, W::Regular);
+                    let num = |ui: &mut egui::Ui, s: &mut String, hint: &str| {
+                        ui.add(egui::TextEdit::singleline(s).desired_width(72.0).font(theme::mono(10.4)).align(egui::Align2::RIGHT_CENTER).hint_text(hint));
+                        emotext::line(ui, "mm", theme::font(10.4, W::Regular), TEXT);
+                        ui.add_space(7.0);
+                    };
+                    emotext::line(ui, &tx.t("sp.calc.axis"), f.clone(), TEXT);
+                    egui::ComboBox::from_id_salt("sp-calc-axis").selected_text(self.sp.calc_axis.clone()).width(50.0).show_ui(ui, |ui| {
+                        for a in ["X", "Y", "Z"] {
+                            ui.selectable_value(&mut self.sp.calc_axis, a.to_string(), a);
+                        }
+                    });
+                    ui.add_space(7.0);
+                    emotext::line(ui, &tx.t("sp.calc.target"), f.clone(), TEXT);
+                    num(ui, &mut self.sp.calc_target, "");
+                    if look::button(ui, &format!("➜ {}", tx.t("sp.calc.move")), false, false, connected).on_hover_text(tx.t("sp.calc.moveTip")).clicked() {
+                        act = Some("move");
+                    }
+                    ui.add_space(7.0);
+                    emotext::line(ui, &tx.t("sp.calc.measured"), f.clone(), TEXT);
+                    num(ui, &mut self.sp.calc_measured, "mm");
+                    let res = calc_steps(old, parse_float(&self.sp.calc_target), parse_float(&self.sp.calc_measured));
+                    if let Some(nv) = res {
+                        let t = tx.tv("sp.calc.result", &[("key", key.clone()), ("old", crate::jsmath::to_fixed(old, 3)), ("v", crate::jsmath::to_fixed(nv, 3))]);
+                        emotext::line(ui, &t, theme::mono(10.14), SUCCESS);
+                        ui.add_space(7.0);
+                    }
+                    if look::button(ui, &format!("✔ {}", tx.t("sp.calc.apply")), true, false, res.is_some()).clicked() {
+                        if let Some(nv) = res.filter(|x| *x > 0.0) {
+                            calc_apply = Some((key.clone(), crate::jsmath::js_num(nv)));
+                        }
+                    }
+                });
+            });
+            for g in v.groups() {
+                card(ui, &tx.t(&format!("sp.group.{g}")), |ui| {
+                    for (i, d) in DEFS.iter().filter(|d| d.group == g).enumerate() {
+                        let key = format!("${}", d.n);
+                        let texts = [(tx.raw(&format!("set.{}.d", d.n)), Sub::Plain)];
+                        if let Some(c) = row(ui, &key, v.edited(&key), i == 0, &tx.raw(&format!("set.{}.n", d.n)), &texts, d.unit.unwrap_or(""), |ui| field(ui, &tx, &v, &mut self.sp.bufs, &key, d.kind, Some(d), FIELD_W)) {
+                            changes.push((key, c));
+                        }
+                    }
+                });
+            }
+            let others = v.others();
+            if let Some(h) = self.sp.hal.as_ref().filter(|h| v.is_hal() && h.loaded()) {
+                changes.extend(crate::sphal::hal_sections(ui, &tx, &v, &mut self.sp.bufs, h, &others));
+            } else if !others.is_empty() {
+                card_n(ui, &tx.t("sp.group.other"), others.len(), |ui| {
+                    emotext::label_lh(ui, &tx.tv("sp.otherDesc", &[("fw", if fw.is_empty() { "?".into() } else { fw.clone() })]), theme::font(9.6, W::Regular), MUTED, 1.4);
+                    ui.add_space(8.0);
+                    changes.extend(other_grid(ui, &tx, &v, &mut self.sp.bufs, &others));
+                });
+            }
+        }
         for (k, c) in changes {
             self.sp_change(&k, c);
         }
@@ -959,53 +924,63 @@ impl App {
         let tx = Texts::new(&self.tx.lang);
         let mut answer: Option<bool> = None;
         let mut next = ask.clone();
-        egui::Modal::new(egui::Id::unique("sp-ask")).show(ctx, |ui| {
-            ui.set_max_width(460.0);
+        let width = if matches!(ask, Ask::Reset(..)) { 440.0 } else { 400.0 };
+        crate::pagelook::modal(ctx, "sp-ask", width, |ui| {
+            use crate::emotext::label;
+            use crate::pagelook as look;
+            ui.spacing_mut().item_spacing = vec2(8.0, 9.0);
+            let text = theme::font(11.4, W::Regular);
+            let hint = theme::font(9.4, W::Regular);
             match &ask {
                 Ask::Write => {
-                    ui.label(tx.tv("sp.confirmWrite", &[("n", self.sp.edits.len().to_string())]));
+                    label(ui, &tx.tv("sp.confirmWrite", &[("n", self.sp.edits.len().to_string())]), text, TEXT);
                 }
                 Ask::Move(a, d) => {
-                    ui.label(tx.tv("sp.calc.confirmMove", &[("a", a.clone()), ("d", crate::jsmath::js_num(*d))]));
+                    label(ui, &tx.tv("sp.calc.confirmMove", &[("a", a.clone()), ("d", crate::jsmath::js_num(*d))]), text, TEXT);
                 }
                 Ask::ResetSure(k, _) => {
                     let o = match *k { "$" => "1", "#" => "2", _ => "3" };
-                    ui.label(tx.tv("sp.rst.confirm", &[("what", tx.t(&format!("sp.rst.o{o}")))]));
+                    label(ui, &tx.tv("sp.rst.confirm", &[("what", tx.t(&format!("sp.rst.o{o}")))]), text, TEXT);
                 }
                 Ask::Reset(k, b) => {
                     let (mut k, mut b) = (*k, *b);
                     let esp = self.sp_is_esp32();
                     let have = !self.link.settings.is_empty();
-                    ui.label(RichText::new(tx.t("sp.rst.title")).font(theme::font(12.0, W::Bold)).color(TEXT));
-                    ui.label(RichText::new(tx.t("sp.rst.intro")).color(MUTED));
+                    label(ui, &format!("🏭 {}", tx.t("sp.rst.title")), theme::font(13.0, W::Bold), TEXT);
+                    label(ui, &tx.t("sp.rst.intro"), hint.clone(), MUTED);
                     for (kk, n) in [("$", "1"), ("#", "2"), ("*", "3")] {
                         let wifi = if kk == "*" && esp { format!(" {}", tx.t("sp.rst.wifi")) } else { String::new() };
-                        ui.radio_value(&mut k, kk, format!("{} $RST={kk}", tx.t(&format!("sp.rst.o{n}"))));
-                        ui.label(RichText::new(format!("{}{wifi}", tx.t(&format!("sp.rst.d{n}")))).color(DIM).font(theme::font(9.4, W::Regular)));
+                        if look::option_box(ui, k == kk, true, true, &tx.t(&format!("sp.rst.o{n}")), &format!("$RST={kk}"), &format!("{}{wifi}", tx.t(&format!("sp.rst.d{n}")))) {
+                            k = kk;
+                        }
                     }
                     if self.sp_fw().0 == "FluidNC" {
-                        ui.label(RichText::new(tx.t("sp.rst.fluid")).color(WARNING));
+                        look::box_note(ui, look::Note::Warn, &tx.t("sp.rst.fluid"));
                     }
                     if k == "*" && esp && self.link.target.starts_with("tcp://") {
-                        ui.label(RichText::new(tx.t("sp.rst.viaWifi")).color(WARNING));
+                        look::box_note(ui, look::Note::Warn, &tx.t("sp.rst.viaWifi"));
                     }
-                    ui.add_enabled(have, egui::Checkbox::new(&mut b, tx.t("sp.rst.backup")));
-                    ui.label(RichText::new(tx.t("sp.rst.after")).color(MUTED));
+                    if look::option_box(ui, b, have, false, &tx.t("sp.rst.backup"), "", "") {
+                        b = !b;
+                    }
+                    label(ui, &tx.t("sp.rst.after"), hint, MUTED);
                     next = Ask::Reset(k, b);
                 }
             }
-            ui.add_space(8.0);
+            ui.add_space(2.0);
+            // Abbrechen links: Enter startet nie etwas
+            let cancel = if matches!(ask, Ask::Reset(..)) { tx.t("sp.rst.cancel") } else { tx.t("dlg.cancel") };
+            let (ok, tone) = match ask {
+                Ask::Reset(..) => (format!("🏭 {}", tx.t("sp.rst.go")), look::Tone::DangerFill),
+                Ask::ResetSure(..) => (tx.t("nat.yes"), look::Tone::DangerFill),
+                _ => (tx.t("nat.yes"), look::Tone::Primary),
+            };
+            let half = (ui.available_width() - 8.0) / 2.0;
             ui.horizontal(|ui| {
-                // Abbrechen zuerst: Enter startet nie etwas
-                let cancel = if matches!(ask, Ask::Reset(..)) { tx.t("sp.rst.cancel") } else { tx.t("dlg.cancel") };
-                if ui.button(RichText::new(cancel).strong()).clicked() {
+                if look::button_w(ui, &cancel, look::Tone::Plain, true, half).clicked() {
                     answer = Some(false);
                 }
-                let ok = match ask {
-                    Ask::Reset(..) => tx.t("sp.rst.go"),
-                    _ => tx.t("nat.yes"),
-                };
-                if ui.button(RichText::new(ok).color(if matches!(ask, Ask::Write | Ask::Move(..)) { TEXT } else { DANGER })).clicked() {
+                if look::button_w(ui, &ok, tone, true, half).clicked() {
                     answer = Some(true);
                 }
             });
@@ -1050,55 +1025,199 @@ pub(crate) fn card(ui: &mut egui::Ui, title: &str, body: impl FnOnce(&mut egui::
     crate::pagelook::card(ui, title, body);
 }
 
-/// eine Einstellung: Kennung, Name, Erklärung, Feld, Einheit
-fn row(ui: &mut egui::Ui, tx: &Texts, v: &View, bufs: &mut HashMap<String, String>, key: &str, d: &Def) -> Option<Change> {
-    // .sp-row: Kennung (Mono, Akzent) | Name halbfett + Erklärung gedämpft | Feld rechts mit Einheit; Linie darüber;
-    // geändert: gelblich hinterlegt (.sp-row-changed)
-    let mut out = None;
-    let top = ui.cursor().min.y;
-    let full = ui.available_width();
-    let line = ui.painter().add(egui::Shape::Noop);
-    let resp = ui.horizontal_top(|ui| {
-        ui.add_space(4.0);
-        ui.add_sized(vec2(46.0, 18.0), egui::Label::new(RichText::new(key).font(theme::mono(9.6)).color(ACCENT)));
-        ui.vertical(|ui| {
-            ui.set_width((full - 46.0 - 190.0 - 30.0).max(140.0));
-            ui.add(egui::Label::new(RichText::new(tx.t(&format!("set.{}.n", d.n))).font(theme::font(10.9, W::Semi)).color(TEXT)).wrap());
-            ui.add(egui::Label::new(RichText::new(tx.t(&format!("set.{}.d", d.n))).color(MUTED).font(theme::font(9.6, W::Regular))).wrap());
+/// Kasten mit Anzahl hinter dem Titel (h3 small)
+pub(crate) fn card_n(ui: &mut egui::Ui, title: &str, n: usize, body: impl FnOnce(&mut egui::Ui)) {
+    crate::pagelook::card(ui, "", |ui| {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            crate::emotext::line(ui, title, theme::font(12.0, W::Bold), TEXT);
+            crate::emotext::line(ui, &format!("({n})"), theme::font(10.0, W::Regular), MUTED);
         });
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.add_sized(vec2(44.0, 18.0), egui::Label::new(RichText::new(d.unit.unwrap_or("")).color(MUTED).font(theme::font(9.1, W::Regular))));
-            out = field(ui, tx, v, bufs, key, d.kind, Some(d), false);
-        });
+        ui.add_space(8.0);
+        body(ui);
     });
-    let r = Rect::from_min_max(pos2(resp.response.rect.min.x, top - 4.0), pos2(resp.response.rect.min.x + full, resp.response.rect.max.y + 4.0));
-    let shape = if v.edited(key) {
-        egui::Shape::rect_filled(r, 6, Color32::from_rgba_unmultiplied(255, 176, 32, 18))
+}
+
+/// Breite der Felder: in einer Zeile (.sp-input 100, Auswahl und Texte bis zur Spalte), in der Achsen-Tabelle 96, klein 80
+pub(crate) const FIELD_W: f32 = 100.0;
+/// Spalte der Felder (.sp-row: 46 | Rest | 190)
+const VAL_W: f32 = 190.0;
+
+/// Achsen-Tabelle (.sp-axes): Köpfe mittig mit Einheit klein darunter, je Feld die Kennung klein darunter; dann die
+/// Erklärungen in zwei Spalten (.sp-axis-help)
+fn axes_table(ui: &mut egui::Ui, tx: &Texts, v: &View, bufs: &mut HashMap<String, String>) -> Vec<(String, Change)> {
+    use crate::emotext;
+    let mut changes = vec![];
+    let (w, x0) = (ui.available_width(), ui.cursor().min.x);
+    let cw = (w - 30.0) / AXIS_BASE.len() as f32;
+    let cx = |i: usize| x0 + 30.0 + cw * (i as f32 + 0.5);
+    let (head, _) = ui.allocate_exact_size(vec2(w, 32.0), egui::Sense::hover());
+    for (i, (b, u)) in AXIS_BASE.iter().zip(AXIS_UNITS).enumerate() {
+        let cell = Rect::from_min_size(pos2(x0 + 30.0 + cw * i as f32, head.min.y), vec2(cw, 32.0));
+        ui.painter().with_clip_rect(cell).text(pos2(cx(i), head.min.y + 10.0), egui::Align2::CENTER_CENTER, tx.t(&format!("sp.axis.{b}")), theme::font(9.9, W::Semi), TEXT);
+        ui.painter().text(pos2(cx(i), head.min.y + 23.0), egui::Align2::CENTER_CENTER, u, theme::font(8.6, W::Regular), MUTED);
+        ui.interact(cell, egui::Id::unique(("sp-ax-h", i)), egui::Sense::hover()).on_hover_text(tx.t(&format!("sp.axisHelp.{b}")));
+    }
+    for (ai, a) in AXES[..v.axis_count()].iter().enumerate() {
+        let (r, _) = ui.allocate_exact_size(vec2(w, 44.0), egui::Sense::hover());
+        ui.painter().text(pos2(x0 + 15.0, r.center().y), egui::Align2::CENTER_CENTER, *a, theme::font(11.7, W::Semi), ACCENT);
+        for (i, b) in AXIS_BASE.iter().enumerate() {
+            let key = format!("${}", b + ai as u32);
+            let (c, _) = crate::pagelook::placed(ui, egui::Id::unique(("sp-ax", &key)), vec2(96.0, 24.0), 110.0, |s| pos2(cx(i) - s.x / 2.0, r.min.y + 3.0), |ui| field(ui, tx, v, bufs, &key, "float", None, 96.0));
+            ui.painter().text(pos2(cx(i), r.max.y - 8.0), egui::Align2::CENTER_CENTER, &key, theme::mono(8.06), MUTED);
+            if let Some(c) = c {
+                changes.push((key, c));
+            }
+        }
+    }
+    ui.add_space(8.0);
+    let cols = if w < 560.0 { 1 } else { 2 };
+    let hw = (w - 16.0 * (cols as f32 - 1.0)) / cols as f32;
+    for pair in AXIS_BASE.chunks(cols) {
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 16.0;
+            for b in pair {
+                ui.vertical(|ui| {
+                    ui.set_width(hw - 0.5);
+                    emotext::label_lh(ui, &format!("<b>{}</b> (${b}…): {}", tx.t(&format!("sp.axis.{b}")), tx.raw(&format!("sp.axisHelp.{b}"))), theme::font(9.4, W::Regular), MUTED, 1.4);
+                });
+            }
+        });
+        ui.add_space(4.0);
+    }
+    changes
+}
+
+/// übrige Werte als kleine Kästen (.sp-other): Spalten ab 170, Kennung links, Feld rechts
+fn other_grid(ui: &mut egui::Ui, tx: &Texts, v: &View, bufs: &mut HashMap<String, String>, keys: &[String]) -> Vec<(String, Change)> {
+    let mut changes = vec![];
+    let w = ui.available_width();
+    let cols = crate::pagelook::columns(w, 170.0, 6.0);
+    let cw = (w - 6.0 * (cols as f32 - 1.0)) / cols as f32;
+    for line in keys.chunks(cols) {
+        let (r, _) = ui.allocate_exact_size(vec2(w, 32.0), egui::Sense::hover());
+        for (i, k) in line.iter().enumerate() {
+            let c = Rect::from_min_size(pos2(r.min.x + i as f32 * (cw + 6.0), r.min.y), vec2(cw, r.height()));
+            if v.edited(k) {
+                ui.painter().rect_filled(c, 6, CHANGED_FILL);
+            }
+            ui.painter().rect_stroke(c, 6, Stroke::new(1.0, crate::theme::BORDER), egui::StrokeKind::Inside);
+            ui.painter().text(pos2(c.min.x + 6.0, c.center().y), egui::Align2::LEFT_CENTER, k, theme::mono(9.6), ACCENT);
+            let room = cw - 14.0 - crate::shell::text_w(ui, k, theme::mono(9.6)) - 6.0;
+            let (ch, _) = crate::pagelook::placed(ui, egui::Id::unique(("sp-oth", k)), vec2(80.0, 24.0), room.max(40.0), |s| pos2(c.max.x - 6.0 - s.x, c.center().y - s.y / 2.0), |ui| {
+                field(ui, tx, v, bufs, k, v.other_kind(k), None, 80.0)
+            });
+            if let Some(ch) = ch {
+                changes.push((k.clone(), ch));
+            }
+        }
+        ui.add_space(6.0);
+    }
+    changes
+}
+
+const CHANGED_FILL: Color32 = Color32::from_rgba_premultiplied(18, 12, 2, 18);
+
+/// Art einer Zeile unter dem Namen
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Sub {
+    /// .sp-desc
+    Plain,
+    /// Text vom Board (.sp-en, englisch)
+    Board,
+    /// .sp-range
+    Small,
+    /// .sp-reboot
+    Reboot,
+}
+
+/// eine Einstellung (.sp-row): Kennung (Mono, Akzent) | Name halbfett und Erklärungen | Feld rechts mit Einheit, senkrecht
+/// mittig; Linie darüber (nicht bei der ersten), geändert: gelblich hinterlegt (.sp-row-changed)
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn row<R>(ui: &mut egui::Ui, key: &str, changed: bool, first: bool, name: &str, subs: &[(String, Sub)], unit: &str, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    use crate::emotext;
+    let at = ui.cursor().min;
+    let w = ui.available_width();
+    let bg = ui.painter().add(egui::Shape::Noop);
+    // schmal (unter 560): das Feld steht unter dem Text, wie in der App bei kleinen Fenstern
+    let narrow = w < 560.0;
+    let mw = (w - 8.0 - 56.0 - if narrow { 0.0 } else { VAL_W + 10.0 }).max(120.0);
+    let x1 = at.x + 4.0 + 56.0;
+    let main = ui
+        .scope_builder(UiBuilder::new().max_rect(Rect::from_min_size(pos2(x1, at.y + 7.0), vec2(mw, f32::INFINITY))).layout(egui::Layout::top_down(egui::Align::Min)), |ui| {
+            ui.set_max_width(mw);
+            ui.spacing_mut().item_spacing.y = 2.0;
+            emotext::label(ui, name, theme::font(10.9, W::Semi), TEXT);
+            for (t, k) in subs.iter().filter(|s| !s.0.is_empty()) {
+                let (size, col) = match k {
+                    Sub::Plain => (9.6, MUTED),
+                    Sub::Board => (9.6, MUTED.gamma_multiply(0.85)),
+                    Sub::Small => (9.1, MUTED),
+                    Sub::Reboot => (9.1, WARNING),
+                };
+                emotext::label_lh(ui, t, theme::font(size, W::Regular), col, 1.4);
+            }
+        })
+        .response
+        .rect;
+    let id = egui::Id::unique(("sp-row", key));
+    let (out, val) = crate::pagelook::placed(ui, id, vec2(FIELD_W, 24.0), VAL_W, |s| if narrow { pos2(x1, main.max.y + 6.0) } else { pos2(at.x + w - 4.0 - s.x, main.center().y.max(at.y + 7.0 + s.y / 2.0) - s.y / 2.0) }, |ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        let r = add(ui);
+        if !unit.is_empty() {
+            let g = ui.painter().layout_no_wrap(unit.to_string(), theme::font(9.1, W::Regular), MUTED);
+            let (u, _) = ui.allocate_exact_size(vec2(g.size().x.max(44.0), g.size().y), egui::Sense::hover());
+            ui.painter().galley(u.min, g, MUTED);
+        }
+        r
+    });
+    let bottom = main.max.y.max(val.max.y) + 7.0;
+    let r = Rect::from_min_max(at, pos2(at.x + w, bottom));
+    ui.painter().text(pos2(at.x + 4.0, if narrow { main.min.y + 7.0 } else { r.center().y }), egui::Align2::LEFT_CENTER, key, theme::mono(9.6), ACCENT);
+    let shape = if changed {
+        egui::Shape::rect_filled(r, 6, CHANGED_FILL)
+    } else if first {
+        egui::Shape::Noop
     } else {
         egui::Shape::line_segment([r.left_top(), r.right_top()], Stroke::new(1.0, crate::theme::BORDER))
     };
-    ui.painter().set(line, shape);
-    ui.add_space(9.0);
+    ui.painter().set(bg, shape);
+    ui.allocate_rect(r, egui::Sense::hover());
     out
 }
 
-/// Eingabefeld (field_model + settingsw.rs field); meldet eine Änderung erst beim Verlassen des Feldes
+/// Eingabefeld (field_model + settingsw.rs field); meldet eine Änderung erst beim Verlassen des Feldes. Geändert: Rahmen in
+/// Bernstein (.sp-changed). `width` = Breite der Zahlenfelder
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn field(ui: &mut egui::Ui, tx: &Texts, v: &View, bufs: &mut HashMap<String, String>, key: &str, kind: &str, def: Option<&Def>, narrow: bool) -> Option<Change> {
-    let cur = v.cur(key);
+pub(crate) fn field(ui: &mut egui::Ui, tx: &Texts, v: &View, bufs: &mut HashMap<String, String>, key: &str, kind: &str, def: Option<&Def>, width: f32) -> Option<Change> {
     if !v.settings.contains_key(key) && !v.edited(key) {
-        ui.label(RichText::new("–").color(DIM));
+        ui.label(RichText::new("–").color(MUTED));
         return None;
     }
-    let changed = v.edited(key);
-    let mut text_field = |ui: &mut egui::Ui, kind: &str, secret: bool, width: f32| -> Option<Change> {
+    outlined(ui, v.edited(key), |ui| field_inner(ui, tx, v, bufs, key, kind, def, width))
+}
+
+/// .sp-changed: 2 Punkte Rahmen in Bernstein um das Feld
+pub(crate) fn outlined<R>(ui: &mut egui::Ui, on: bool, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let o = ui.scope(add);
+    if on {
+        ui.painter().rect_stroke(o.response.rect, 4, Stroke::new(2.0, crate::pagelook::CHANGED), egui::StrokeKind::Outside);
+    }
+    o.inner
+}
+
+#[allow(clippy::too_many_arguments)]
+fn field_inner(ui: &mut egui::Ui, tx: &Texts, v: &View, bufs: &mut HashMap<String, String>, key: &str, kind: &str, def: Option<&Def>, width: f32) -> Option<Change> {
+    let cur = v.cur(key);
+    let mut text_field = |ui: &mut egui::Ui, kind: &str, secret: bool, width: f32, left: bool, tip: &str| -> Option<Change> {
         let mut s = bufs.get(key).cloned().unwrap_or_else(|| cur.clone());
-        // .sp-input: Mono, rechtsbündig
-        let mut te = egui::TextEdit::singleline(&mut s).password(secret).desired_width(width).font(theme::mono(10.14)).align(egui::Align2::RIGHT_CENTER).id(egui::Id::unique(("sp-f", key)));
-        if changed {
-            te = te.text_color(ACCENT);
+        // .sp-input: Mono, rechtsbündig (Texte links)
+        let w = width.min(ui.available_width()) - 8.0;
+        let al = if left { egui::Align2::LEFT_CENTER } else { egui::Align2::RIGHT_CENTER };
+        let mut r = ui.add(egui::TextEdit::singleline(&mut s).password(secret).desired_width(w).font(theme::mono(10.4)).align(al).id(egui::Id::unique(("sp-f", key))));
+        if !tip.is_empty() {
+            r = r.on_hover_text(tx.t(tip));
         }
-        let r = ui.add(te);
         if r.changed() {
             bufs.insert(key.to_string(), s.clone());
         }
@@ -1129,7 +1248,8 @@ pub(crate) fn field(ui: &mut egui::Ui, tx: &Texts, v: &View, bufs: &mut HashMap<
                     out = Some(Change("mask".into(), String::new(), c, i as u32));
                 }
             }
-            if let Some(c) = text_field(ui, "int", false, 44.0) {
+            // .sp-raw: Gesamtwert als Zahl
+            if let Some(c) = text_field(ui, "int", false, 58.0, false, "sp.rawTip") {
                 out = Some(c);
             }
             out
@@ -1140,7 +1260,7 @@ pub(crate) fn field(ui: &mut egui::Ui, tx: &Texts, v: &View, bufs: &mut HashMap<
             let label = |o: u32| format!("{o} – {}", tx.t(&format!("set.{}.o{o}", d.n)));
             let shown = d.opts.iter().find(|o| **o as f64 == n).map(|o| label(*o)).unwrap_or_else(|| cur.clone());
             let mut pick: Option<String> = None;
-            egui::ComboBox::from_id_salt(("sp-enum", key)).selected_text(shown).width(200.0).show_ui(ui, |ui| {
+            select(ui, ("sp-enum", key), shown).show_ui(ui, |ui| {
                 for o in d.opts {
                     if ui.selectable_label(*o as f64 == n, label(*o)).clicked() {
                         pick = Some(o.to_string());
@@ -1149,10 +1269,16 @@ pub(crate) fn field(ui: &mut egui::Ui, tx: &Texts, v: &View, bufs: &mut HashMap<
             });
             pick.map(|p| Change("enum".into(), p, false, 0))
         }
-        "text" => text_field(ui, "text", v.is_secret(key), 200.0),
-        "password" => text_field(ui, "text", true, 200.0),
-        k => text_field(ui, k, false, if narrow { 80.0 } else { 100.0 }),
+        // .sp-text 160 breit
+        "text" => text_field(ui, "text", v.is_secret(key), 160.0, true, ""),
+        "password" => text_field(ui, "text", true, 160.0, true, ""),
+        k => text_field(ui, k, false, width, false, ""),
     }
+}
+
+/// Auswahlliste in der Feld-Spalte (.sp-select: 230, höchstens so breit wie die Spalte)
+pub(crate) fn select(ui: &egui::Ui, id: impl std::hash::Hash + std::fmt::Debug, shown: String) -> egui::ComboBox<'static> {
+    egui::ComboBox::from_id_salt(id).selected_text(shown).width(230.0f32.min(ui.available_width())).truncate()
 }
 
 #[cfg(test)]

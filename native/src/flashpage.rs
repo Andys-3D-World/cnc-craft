@@ -17,9 +17,9 @@ use crate::serial::PortEntry;
 use crate::settings::Settings;
 use crate::texts::Texts;
 use crate::theme::{self, W};
-use crate::theme::{DANGER, DIM, MUTED, SUCCESS, TEXT, WARNING};
+use crate::theme::{MUTED, SUCCESS, TEXT, WARNING};
 use crate::App;
-use eframe::egui::{self, vec2, Rect, RichText, UiBuilder};
+use eframe::egui::{self, vec2, Color32, RichText};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -1009,7 +1009,7 @@ impl App {
     }
 
     /// Seite zeichnen
-    pub fn flash_page(&mut self, ui: &mut egui::Ui, r: Rect) {
+    pub fn flash_page(&mut self, ui: &mut egui::Ui) {
         if !self.fl.started {
             self.fl.started = true;
             let st = Settings::load();
@@ -1027,261 +1027,288 @@ impl App {
         let can_flash = b.is_some() && f.is_some() && !busy && blocks.is_empty() && self.fl.risk_ok;
         let backup = load_backup();
         let mut act: Option<&'static str> = None;
-        let mut new_board: Option<usize> = None;
+        let mut new_board: Option<Option<usize>> = None;
         let mut url: Option<&'static str> = None;
-        ui.scope_builder(UiBuilder::new().max_rect(r), |ui| {
-            egui::ScrollArea::vertical().id_salt("fl-scroll").auto_shrink([false, false]).show(ui, |ui| {
-                ui.set_max_width(r.width() - 16.0);
-                // h2 „⚡ Board flashen“ + .panel-desc wie die App
-                crate::pagelook::h2(ui, &mut self.icons, Some("bolt"), &tx.t("fl.title"));
-                ui.add_space(4.0);
-                crate::pagelook::desc(ui, &tx.t("fl.desc"));
-                ui.add_space(12.0);
-                // 1. Board
-                step(ui, "1", &tx.t("fl.step.board"), |ui| {
-                    let shown = b.map(|b| format!("{} – {}", board_name(&tx, b), b.chip)).unwrap_or_else(|| tx.t("fl.board.choose"));
-                    ui.add_enabled_ui(!busy, |ui| {
-                        egui::ComboBox::from_id_salt("fl-board").selected_text(shown).width(420.0).height(480.0).show_ui(ui, |ui| {
-                            for (i, x) in BOARDS.iter().enumerate() {
-                                if ui.selectable_label(self.fl.board == Some(i), format!("{} – {}", board_name(&tx, x), x.chip)).clicked() {
-                                    new_board = Some(i);
-                                }
-                            }
-                        });
-                    });
-                    match b {
-                        Some(bb) if bb.manual_guide.is_some() => {
-                            ui.label(RichText::new(tx.tv("fl.chk.manual", &[("board", board_name(&tx, bb))])).color(WARNING));
-                            ui.label(RichText::new(tx.t(bb.manual_title.unwrap_or("fl.manual.title"))).strong());
-                            ui.label(tx.t(bb.manual_guide.unwrap_or_default()));
-                        }
-                        Some(bb) => {
-                            let accept = if bb.kind == "avr" { ".hex" } else { ".bin / .elf / .zip" };
-                            ui.label(RichText::new(tx.tv("fl.board.accepts", &[("files", accept.into()), ("chip", bb.chip.into())])).color(MUTED));
-                        }
-                        None => {
-                            ui.label(RichText::new(tx.t("fl.chk.noBoard")).color(MUTED));
+        use crate::emotext::{label, label_lh};
+        use crate::pagelook::{self as look, Note};
+        ui.spacing_mut().item_spacing.y = 0.0;
+        // .tool-scope: 0,7 rem gedämpft
+        let scope = |ui: &mut egui::Ui, t: &str| {
+            ui.add_space(4.0);
+            label_lh(ui, t, theme::font(9.1, W::Regular), MUTED, 1.3);
+        };
+        // h2 „⚡ Board flashen“ + .panel-desc wie die App
+        look::h2(ui, &mut self.icons, Some("bolt"), &tx.t("fl.title"));
+        ui.add_space(6.0);
+        look::desc(ui, &tx.t("fl.desc"));
+        ui.add_space(12.0);
+        // 1. Board
+        step(ui, "1", &tx.t("fl.step.board"), |ui| {
+            let shown = b.map(|b| format!("{} – {}", board_name(&tx, b), b.chip)).unwrap_or_else(|| tx.t("fl.board.choose"));
+            let w = ui.available_width().min(460.0);
+            ui.add_enabled_ui(!busy, |ui| {
+                egui::ComboBox::from_id_salt("fl-board").selected_text(RichText::new(shown).font(theme::mono(10.4))).width(w).truncate().height(480.0).show_ui(ui, |ui| {
+                    if ui.selectable_label(self.fl.board.is_none(), tx.t("fl.board.choose")).clicked() {
+                        new_board = Some(None);
+                    }
+                    for (i, x) in BOARDS.iter().enumerate() {
+                        if ui.selectable_label(self.fl.board == Some(i), format!("{} – {}", board_name(&tx, x), x.chip)).clicked() {
+                            new_board = Some(Some(i));
                         }
                     }
-                    // Anleitungen je Board (eingeklappt wie in der App)
-                    if let Some((bb, g)) = b.and_then(|bb| bb.orig_guide.map(|g| (bb, g))) {
-                        egui::CollapsingHeader::new(tx.t(bb.orig_title.unwrap_or("fl.orig.title"))).id_salt("fl-orig").default_open(false).show(ui, |ui| {
-                            ui.label(tx.t(&format!("fl.orig.{g}.howto")));
-                            if let Some(l) = bb.links.first() {
-                                if ui.link(tx.t(bb.orig_open.unwrap_or("fl.orig.open"))).clicked() {
-                                    url = Some(link(l));
-                                }
-                            }
-                            ui.label(RichText::new(tx.t("fl.hal.afterTitle")).strong());
-                            ui.label(tx.t(&format!("fl.orig.{g}.after")));
-                        });
-                    }
-                    if let Some(g) = b.and_then(|bb| bb.hal_guide) {
-                        egui::CollapsingHeader::new(tx.t("fl.hal.title")).id_salt("fl-hal").default_open(false).show(ui, |ui| {
-                            ui.label(tx.t(&format!("fl.hal.{g}.howto")));
-                            if ui.link(tx.t("fl.hal.open")).clicked() {
-                                url = Some(link("fl.link.grblhal"));
-                            }
-                            ui.label(RichText::new(tx.t("fl.hal.afterTitle")).strong());
-                            ui.label(tx.t(&format!("fl.hal.{g}.after")));
-                            ui.label(RichText::new(tx.t("fl.hal.webTitle")).strong());
-                            ui.label(tx.t(&format!("fl.hal.{g}.web")));
-                            if ui.link(tx.t("fl.hal.webuiFile")).clicked() {
-                                url = Some(link("fl.link.webuiFile"));
-                            }
-                        });
-                    }
-                    // Was ist auf dem Board (verbunden: $I, sonst zuletzt gesehen) – und passt die Datei dazu?
-                    let now = self.link.connected().then_some(&self.link.info);
-                    let last = crate::boardinfo::last_seen(&Settings::load());
-                    if let Some((line, items)) = crate::boardinfo::board_compare(&tx, now, last.as_ref(), f.as_ref().map(|f| (f.version.as_str(), f.name.as_str()))) {
-                        ui.add_space(4.0);
-                        ui.add(egui::Label::new(RichText::new(line).color(TEXT)).wrap());
-                        for (text, kind) in items {
-                            let col = match kind {
-                                "newer" => SUCCESS,
-                                "older" | "warn" => WARNING,
-                                _ => MUTED,
-                            };
-                            ui.add(egui::Label::new(RichText::new(text).color(col)).wrap());
-                        }
-                    }
-                });
-                // 2. Datei
-                step(ui, "2", &tx.t("fl.step.file"), |ui| {
-                    ui.horizontal_wrapped(|ui| {
-                        if crate::pagelook::button(ui, &tx.t("fl.pick"), false, false, !busy && b.is_some_and(|b| b.kind != "manual")).clicked() {
-                            act = Some("pick");
-                        }
-                        if b.is_none_or(|b| b.kind == "avr") && crate::pagelook::button(ui, &tx.t("fl.bundled"), false, false, !busy).on_hover_text(tx.t("fl.bundledTip")).clicked() {
-                            act = Some("bundled");
-                        }
-                        // .fl-file: Mono, gedämpft
-                        ui.label(RichText::new(f.as_ref().map(|f| f.name.clone()).unwrap_or_else(|| tx.t("fl.noFile"))).color(MUTED).font(theme::mono(10.4)));
-                    });
-                    if let Some(f) = &f {
-                        let kind_text = match f.kind.as_str() {
-                            "avr" => tx.t("fl.type.hex"),
-                            "elf" => tx.t("fl.type.elf"),
-                            "zip" => tx.t("fl.type.zip"),
-                            _ if f.merged => tx.t("fl.type.merged"),
-                            _ => tx.t("fl.type.app"),
-                        };
-                        egui::Grid::new("fl-info").spacing(vec2(12.0, 2.0)).show(ui, |ui| {
-                            for (k, v) in [("fl.info.chip", f.chip.clone()), ("fl.info.type", kind_text), ("fl.info.size", mb(f.size)), ("fl.info.flash", mb(f.flash_size))] {
-                                ui.label(RichText::new(tx.t(k)).color(MUTED));
-                                ui.label(v);
-                                ui.end_row();
-                            }
-                            if f.kind == "zip" {
-                                ui.label(RichText::new(tx.t("fl.info.parts")).color(MUTED));
-                                ui.label(f.parts.iter().map(|(n, o)| format!("{n} → {}", hex(*o))).collect::<Vec<_>>().join(" · "));
-                                ui.end_row();
-                            }
-                            if f.kind != "avr" && f.kind != "zip" {
-                                ui.label(RichText::new(tx.t("fl.info.offset")).color(MUTED));
-                                let r = ui.add_enabled(!busy, egui::TextEdit::singleline(&mut self.fl.offset_buf).desired_width(90.0)).on_hover_text(tx.t("fl.offsetTip"));
-                                if r.lost_focus() {
-                                    act = Some("offset");
-                                }
-                                ui.end_row();
-                            }
-                            if !f.version.is_empty() {
-                                ui.label(RichText::new(tx.t("fl.info.version")).color(MUTED));
-                                ui.label(&f.version);
-                                ui.end_row();
-                            }
-                        });
-                        // .fl-block: roter Kasten
-                        for bl in &blocks {
-                            ui.add_space(6.0);
-                            crate::pagelook::box_note(ui, crate::pagelook::Note::Danger, bl);
-                        }
-                        let mut all = f.warnings.clone();
-                        all.extend(warns.iter().cloned());
-                        if f.kind == "esp" && f.merged {
-                            all.push(tx.t("fl.warn.mergedResets"));
-                        }
-                        for w in all {
-                            ui.label(RichText::new(format!("⚠ {w}")).color(WARNING));
-                        }
-                    }
-                    let links: Vec<&str> = match b {
-                        Some(b) => b.links.to_vec(),
-                        None => LINKS.iter().map(|(k, _)| *k).filter(|k| *k != "fl.link.webuiFile").collect(),
-                    };
-                    if !links.is_empty() {
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label(RichText::new(tx.t("fl.where")).color(MUTED));
-                            for k in links {
-                                if ui.link(tx.t(k)).clicked() {
-                                    url = Some(link(k));
-                                }
-                            }
-                        });
-                    }
-                });
-                // 3. Anschluss
-                step(ui, "3", &tx.t("fl.step.port"), |ui| {
-                    ui.horizontal_wrapped(|ui| {
-                        let label = |p: &PortEntry| {
-                            let mut s = p.name.clone();
-                            if !p.chip.is_empty() {
-                                s.push_str(&format!(" – {}", p.chip));
-                            }
-                            if !p.product.is_empty() {
-                                s.push_str(&format!(" · {}", p.product));
-                            }
-                            s
-                        };
-                        let shown = self.fl.ports.iter().find(|p| p.name == self.fl.port).map(label).unwrap_or_else(|| tx.t("m.noPorts"));
-                        ui.add_enabled_ui(!busy, |ui| {
-                            egui::ComboBox::from_id_salt("fl-port").selected_text(shown).width(320.0).show_ui(ui, |ui| {
-                                for p in self.fl.ports.iter().map(|p| (p.name.clone(), label(p))).collect::<Vec<_>>() {
-                                    ui.selectable_value(&mut self.fl.port, p.0, p.1);
-                                }
-                            });
-                        });
-                        if ui.add_enabled(!busy, egui::Button::new("↻")).on_hover_text(tx.t("m.scanTip")).clicked() {
-                            act = Some("scan");
-                        }
-                        if f.as_ref().is_none_or(|f| f.kind != "avr") {
-                            ui.add_enabled_ui(!busy, |ui| {
-                                egui::ComboBox::from_id_salt("fl-baud").selected_text(self.fl.baud.clone()).width(90.0).show_ui(ui, |ui| {
-                                    for x in ["921600", "460800", "230400", "115200"] {
-                                        ui.selectable_value(&mut self.fl.baud, x.to_string(), x);
-                                    }
-                                });
-                            })
-                            .response
-                            .on_hover_text(tx.t("fl.baudTip"));
-                        }
-                    });
-                    if self.fl.ports.iter().find(|p| p.name == self.fl.port).is_some_and(|p| p.chip.starts_with("ESP32-S3/C3")) {
-                        ui.label(RichText::new(tx.t("fl.usbJtag")).color(MUTED));
-                    }
-                    if self.link.connected() {
-                        ui.label(RichText::new(tx.t("fl.willDisconnect")).color(WARNING));
-                    }
-                });
-                // 4. Sichern
-                step(ui, "4", &tx.t("fl.step.backup"), |ui| {
-                    ui.add_enabled(!busy, egui::Checkbox::new(&mut self.fl.backup, tx.t("fl.backupBefore")));
-                    let text = match &backup {
-                        Some(bk) => tx.tv(
-                            "fl.backupHave",
-                            &[
-                                ("n", bk["settings"].as_object().map(|o| o.len()).unwrap_or(0).to_string()),
-                                ("date", bk["date"].as_str().unwrap_or("").to_string()),
-                                ("fw", bk["firmware"].as_str().unwrap_or("").to_string()),
-                            ],
-                        ),
-                        None => tx.t("fl.backupNone"),
-                    };
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new(text).color(MUTED));
-                        if backup.is_some() && ui.add_enabled(!busy, egui::Button::new(tx.t("fl.restore"))).on_hover_text(tx.t("fl.restoreTip")).clicked() {
-                            act = Some("restore");
-                        }
-                    });
-                });
-                // 5. Flashen
-                step(ui, "5", &tx.t("fl.step.flash"), |ui| {
-                    let risk_dis = busy || f.is_none() || !blocks.is_empty();
-                    let mut risk = self.fl.risk_ok;
-                    if ui.add_enabled(!risk_dis, egui::Checkbox::new(&mut risk, tx.t("fl.risk"))).changed() {
-                        self.fl.risk_ok = risk;
-                    }
-                    ui.label(RichText::new(tx.t("fl.riskHw")).color(DIM).font(theme::font(9.4, W::Regular)));
-                    ui.horizontal(|ui| {
-                        if crate::pagelook::button(ui, &tx.t("fl.go"), true, false, can_flash).clicked() {
-                            act = Some("go");
-                        }
-                        if busy && matches!(self.fl.work, Some(Work::Flash(..))) && ui.button(tx.t("dlg.cancel")).clicked() {
-                            act = Some("cancel");
-                        }
-                    });
-                    if busy || !self.fl.stage.is_empty() {
-                        ui.add(egui::ProgressBar::new((self.fl.pct / 100.0) as f32).desired_width(360.0).text(self.fl.stage.clone()));
-                    }
-                    if let Some((ok, head, after)) = &self.fl.result {
-                        // .fl-ok / .fl-err
-                        ui.add_space(8.0);
-                        let kind = if *ok { crate::pagelook::Note::Ok } else { crate::pagelook::Note::Danger };
-                        crate::pagelook::box_note(ui, kind, &format!("{} {head}", if *ok { "✓" } else { "×" }));
-                        if !after.is_empty() {
-                            ui.label(RichText::new(after).color(MUTED));
-                        }
-                    }
-                    egui::CollapsingHeader::new(tx.t("fl.helpTitle")).id_salt("fl-help").default_open(false).show(ui, |ui| {
-                        ui.label(tx.t("fl.help"));
-                    });
                 });
             });
+            match b {
+                Some(bb) if bb.manual_guide.is_some() => {
+                    ui.add_space(8.0);
+                    look::box_note(ui, Note::Warn, &format!("⚠ {}", tx.tv("fl.chk.manual", &[("board", board_name(&tx, bb))])));
+                    details(ui, "fl-manual", &format!("🛠️ {}", tx.t(bb.manual_title.unwrap_or("fl.manual.title"))), true, |ui| help_text(ui, &tx.raw(bb.manual_guide.unwrap_or_default())));
+                }
+                Some(bb) => {
+                    let accept = if bb.kind == "avr" { ".hex" } else { ".bin / .elf / .zip" };
+                    scope(ui, &tx.tv("fl.board.accepts", &[("files", accept.into()), ("chip", bb.chip.into())]));
+                }
+                None => {
+                    ui.add_space(8.0);
+                    look::box_note(ui, Note::Warn, &format!("⚠ {}", tx.t("fl.chk.noBoard")));
+                }
+            }
+            // Was ist auf dem Board (verbunden: $I, sonst zuletzt gesehen) – und passt die Datei dazu?
+            let now = self.link.connected().then_some(&self.link.info);
+            let last = crate::boardinfo::last_seen(&Settings::load());
+            if let Some((line, items)) = crate::boardinfo::board_compare(&tx, now, last.as_ref(), f.as_ref().map(|f| (f.version.as_str(), f.name.as_str()))) {
+                ui.add_space(8.0);
+                label(ui, &line, theme::font(10.4, W::Regular), MUTED);
+                for (text, kind) in items {
+                    let col = match kind {
+                        "newer" => SUCCESS,
+                        "older" => look::CHANGED,
+                        "warn" => WARNING,
+                        _ => TEXT,
+                    };
+                    ui.add_space(4.0);
+                    label(ui, &text, theme::font(10.4, W::Regular), col);
+                }
+            }
+        });
+        // 2. Datei
+        step(ui, "2", &tx.t("fl.step.file"), |ui| {
+            ui.horizontal(|ui| {
+                if look::button(ui, &format!("📂 {}", tx.t("fl.pick")), false, false, !busy && b.is_some_and(|b| b.kind != "manual")).clicked() {
+                    act = Some("pick");
+                }
+                // .fl-file: Mono, gedämpft
+                ui.add(egui::Label::new(RichText::new(f.as_ref().map(|f| f.name.clone()).unwrap_or_else(|| tx.t("fl.noFile"))).color(MUTED).font(theme::mono(10.4))).wrap());
+            });
+            if b.is_none_or(|b| b.kind == "avr") {
+                ui.add_space(6.0);
+                if look::button(ui, &format!("📦 {}", tx.t("fl.bundled")), false, false, !busy).on_hover_text(tx.t("fl.bundledTip")).clicked() {
+                    act = Some("bundled");
+                }
+            }
+            if let Some(f) = &f {
+                let kind_text = match f.kind.as_str() {
+                    "avr" => tx.t("fl.type.hex"),
+                    "elf" => tx.t("fl.type.elf"),
+                    "zip" => tx.t("fl.type.zip"),
+                    _ if f.merged => tx.t("fl.type.merged"),
+                    _ => tx.t("fl.type.app"),
+                };
+                ui.add_space(10.0);
+                let mut rows = vec![(tx.t("fl.info.chip"), f.chip.clone(), false), (tx.t("fl.info.type"), kind_text, false), (tx.t("fl.info.size"), mb(f.size), false), (tx.t("fl.info.flash"), mb(f.flash_size), false)];
+                if f.kind == "zip" {
+                    rows.push((tx.t("fl.info.parts"), f.parts.iter().map(|(n, o)| format!("{n} → {}", hex(*o))).collect::<Vec<_>>().join(" · "), true));
+                }
+                if !f.version.is_empty() {
+                    rows.push((tx.t("fl.info.version"), f.version.clone(), true));
+                }
+                look::info_grid(ui, &rows);
+                if f.kind != "avr" && f.kind != "zip" {
+                    ui.add_space(6.0);
+                    label(ui, &tx.t("fl.info.offset"), theme::font(9.1, W::Regular), MUTED);
+                    ui.add_space(2.0);
+                    let r = ui.add_enabled(!busy, egui::TextEdit::singleline(&mut self.fl.offset_buf).desired_width(102.0).font(theme::mono(10.4))).on_hover_text(tx.t("fl.offsetTip"));
+                    if r.lost_focus() {
+                        act = Some("offset");
+                    }
+                }
+                ui.add_space(4.0);
+                // .fl-block: roter Kasten, .sp-warn: gelber Kasten
+                for bl in &blocks {
+                    ui.add_space(6.0);
+                    look::box_note(ui, Note::Danger, &format!("⛔ {bl}"));
+                }
+                let mut all = f.warnings.clone();
+                all.extend(warns.iter().cloned());
+                if f.kind == "esp" && f.merged {
+                    all.push(tx.t("fl.warn.mergedResets"));
+                }
+                for w in all {
+                    ui.add_space(6.0);
+                    look::box_note(ui, Note::Warn, &format!("⚠ {w}"));
+                }
+            }
+            // Anleitungen je Board (eingeklappt wie in der App)
+            if let Some((bb, g)) = b.and_then(|bb| bb.orig_guide.map(|g| (bb, g))) {
+                details(ui, "fl-orig", &format!("🏭 {}", tx.t(bb.orig_title.unwrap_or("fl.orig.title"))), false, |ui| {
+                    help_text(ui, &tx.raw(&format!("fl.orig.{g}.howto")));
+                    if let Some(l) = bb.links.first() {
+                        ui.add_space(6.0);
+                        if look::button(ui, &format!("🌐 {}", tx.t(bb.orig_open.unwrap_or("fl.orig.open"))), false, false, true).clicked() {
+                            url = Some(link(l));
+                        }
+                    }
+                    help_head(ui, &tx.t("fl.hal.afterTitle"));
+                    help_text(ui, &tx.raw(&format!("fl.orig.{g}.after")));
+                });
+            }
+            if let Some(g) = b.and_then(|bb| bb.hal_guide) {
+                details(ui, "fl-hal", &format!("🧩 {}", tx.t("fl.hal.title")), false, |ui| {
+                    help_text(ui, &tx.raw(&format!("fl.hal.{g}.howto")));
+                    ui.add_space(6.0);
+                    if look::button(ui, &format!("🌐 {}", tx.t("fl.hal.open")), false, false, true).clicked() {
+                        url = Some(link("fl.link.grblhal"));
+                    }
+                    help_head(ui, &tx.t("fl.hal.afterTitle"));
+                    help_text(ui, &tx.raw(&format!("fl.hal.{g}.after")));
+                    help_head(ui, &tx.t("fl.hal.webTitle"));
+                    help_text(ui, &tx.raw(&format!("fl.hal.{g}.web")));
+                    ui.add_space(6.0);
+                    if look::button(ui, &format!("⬇ {}", tx.t("fl.hal.webuiFile")), false, false, true).clicked() {
+                        url = Some(link("fl.link.webuiFile"));
+                    }
+                });
+            }
+            let links: Vec<&str> = match b {
+                Some(b) => b.links.to_vec(),
+                None => LINKS.iter().map(|(k, _)| *k).filter(|k| *k != "fl.link.webuiFile").collect(),
+            };
+            if !links.is_empty() {
+                // .fl-links: 0,74 rem, mit „ · “ getrennt
+                ui.add_space(8.0);
+                let n = links.len();
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+                    ui.spacing_mut().interact_size.y = 13.0;
+                    ui.set_row_height(13.0);
+                    let lf = theme::font(9.6, W::Regular);
+                    ui.label(RichText::new(tx.t("fl.where")).color(MUTED).font(lf.clone()));
+                    for (i, k) in links.into_iter().enumerate() {
+                        if ui.link(RichText::new(tx.t(k)).font(lf.clone())).clicked() {
+                            url = Some(link(k));
+                        }
+                        if i + 1 < n {
+                            ui.label(RichText::new("·").color(MUTED).font(lf.clone()));
+                        }
+                    }
+                });
+            }
+        });
+        // 3. Anschluss
+        step(ui, "3", &tx.t("fl.step.port"), |ui| {
+            ui.horizontal(|ui| {
+                let label = |p: &PortEntry| {
+                    let mut s = p.name.clone();
+                    if !p.chip.is_empty() {
+                        s.push_str(&format!(" – {}", p.chip));
+                    }
+                    if !p.product.is_empty() {
+                        s.push_str(&format!(" · {}", p.product));
+                    }
+                    s
+                };
+                let shown = self.fl.ports.iter().find(|p| p.name == self.fl.port).map(label).unwrap_or_else(|| tx.t("m.noPorts"));
+                let w = (ui.available_width() - 160.0).clamp(160.0, 460.0);
+                ui.add_enabled_ui(!busy, |ui| {
+                    egui::ComboBox::from_id_salt("fl-port").selected_text(RichText::new(shown).font(theme::mono(10.4))).width(w).truncate().show_ui(ui, |ui| {
+                        for p in self.fl.ports.iter().map(|p| (p.name.clone(), label(p))).collect::<Vec<_>>() {
+                            ui.selectable_value(&mut self.fl.port, p.0, p.1);
+                        }
+                    });
+                });
+                if look::button(ui, "🔍", false, false, !busy).on_hover_text(tx.t("m.scanTip")).clicked() {
+                    act = Some("scan");
+                }
+                if f.as_ref().is_none_or(|f| f.kind != "avr") {
+                    ui.add_enabled_ui(!busy, |ui| {
+                        egui::ComboBox::from_id_salt("fl-baud").selected_text(RichText::new(&self.fl.baud).font(theme::mono(10.4))).width(90.0).show_ui(ui, |ui| {
+                            for x in ["921600", "460800", "230400", "115200"] {
+                                ui.selectable_value(&mut self.fl.baud, x.to_string(), x);
+                            }
+                        });
+                    })
+                    .response
+                    .on_hover_text(tx.t("fl.baudTip"));
+                }
+            });
+            if self.fl.ports.iter().find(|p| p.name == self.fl.port).is_some_and(|p| p.chip.starts_with("ESP32-S3/C3")) {
+                scope(ui, &tx.t("fl.usbJtag"));
+            }
+            if self.link.connected() {
+                scope(ui, &tx.t("fl.willDisconnect"));
+            }
+        });
+        // 4. Sichern
+        step(ui, "4", &tx.t("fl.step.backup"), |ui| {
+            ui.add_enabled(!busy, egui::Checkbox::new(&mut self.fl.backup, RichText::new(tx.t("fl.backupBefore")).font(theme::font(10.9, W::Regular))));
+            scope(ui, &match &backup {
+                Some(bk) => tx.tv(
+                    "fl.backupHave",
+                    &[
+                        ("n", bk["settings"].as_object().map(|o| o.len()).unwrap_or(0).to_string()),
+                        ("date", date_shown(&self.tx.lang, bk["date"].as_str().unwrap_or(""))),
+                        ("fw", bk["firmware"].as_str().unwrap_or("").to_string()),
+                    ],
+                ),
+                None => tx.t("fl.backupNone"),
+            });
+            if backup.is_some() {
+                ui.add_space(6.0);
+                if look::button(ui, &format!("↩ {}", tx.t("fl.restore")), false, false, !busy).on_hover_text(tx.t("fl.restoreTip")).clicked() {
+                    act = Some("restore");
+                }
+            }
+        });
+        // 5. Flashen
+        step(ui, "5", &tx.t("fl.step.flash"), |ui| {
+            let risk_dis = busy || f.is_none() || !blocks.is_empty();
+            let mut risk = self.fl.risk_ok;
+            // .fl-risk: gelber Kasten mit dem Haken „auf eigene Gefahr“
+            let amber = Color32::from_rgb(0xe0, 0xa0, 0x30);
+            egui::Frame::new().fill(amber.gamma_multiply(0.08)).stroke(egui::Stroke::new(1.0, WARNING)).corner_radius(8).inner_margin(egui::Margin::symmetric(10, 8)).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                if ui.add_enabled(!risk_dis, egui::Checkbox::new(&mut risk, RichText::new(tx.t("fl.risk")).font(theme::font(10.66, W::Regular)))).changed() {
+                    self.fl.risk_ok = risk;
+                }
+                scope(ui, &tx.t("fl.riskHw"));
+            });
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if look::button(ui, &format!("⚡ {}", tx.t("fl.go")), true, false, can_flash).clicked() {
+                    act = Some("go");
+                }
+                if busy && matches!(self.fl.work, Some(Work::Flash(..))) && look::button(ui, &format!("✕ {}", tx.t("dlg.cancel")), false, false, true).clicked() {
+                    act = Some("cancel");
+                }
+            });
+            ui.add_space(10.0);
+            progress(ui, (self.fl.pct / 100.0) as f32);
+            ui.add_space(4.0);
+            // .fl-stage: eigene Zeile, auch leer (die Seite springt nicht)
+            label(ui, if self.fl.stage.is_empty() { " " } else { &self.fl.stage }, theme::font(10.4, W::Regular), MUTED);
+            if let Some((ok, head, after)) = &self.fl.result {
+                // .fl-ok / .fl-err
+                ui.add_space(8.0);
+                look::box_note(ui, if *ok { Note::Ok } else { Note::Danger }, &format!("{} {head}", if *ok { "✔" } else { "✕" }));
+                if !after.is_empty() {
+                    scope(ui, after);
+                }
+            }
+            details(ui, "fl-help", &tx.t("fl.helpTitle"), false, |ui| help_text(ui, &tx.raw("fl.help")));
         });
         if let Some(i) = new_board {
-            if self.fl.board != Some(i) {
-                self.fl_set_board(Some(i));
+            if self.fl.board != i {
+                self.fl_set_board(i);
             }
         }
         if let Some(u) = url {
@@ -1333,20 +1360,22 @@ impl App {
             Ask::NoBackup => tx.t("fl.confirmNoBackup"),
             Ask::Restore => {
                 let bk = load_backup().unwrap_or(Value::Null);
-                tx.tv("fl.confirmRestore", &[("n", bk["settings"].as_object().map(|o| o.len()).unwrap_or(0).to_string()), ("date", bk["date"].as_str().unwrap_or("").to_string())])
+                tx.tv("fl.confirmRestore", &[("n", bk["settings"].as_object().map(|o| o.len()).unwrap_or(0).to_string()), ("date", date_shown(&self.tx.lang, bk["date"].as_str().unwrap_or("")))])
             }
         };
         let mut answer = None;
-        egui::Modal::new(egui::Id::unique("fl-ask")).show(ctx, |ui| {
-            ui.set_max_width(460.0);
-            ui.label(text);
-            ui.add_space(8.0);
+        crate::pagelook::modal(ctx, "fl-ask", 400.0, |ui| {
+            use crate::pagelook::{button_w, Tone};
+            crate::emotext::label_lh(ui, &text, theme::font(11.4, W::Regular), TEXT, 1.4);
+            ui.add_space(10.0);
+            let half = (ui.available_width() - 8.0) / 2.0;
             ui.horizontal(|ui| {
-                if ui.button(RichText::new(tx.t("dlg.cancel")).strong()).clicked() {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                if button_w(ui, &tx.t("dlg.cancel"), Tone::Plain, true, half).clicked() {
                     answer = Some(false);
                 }
-                let ok = if ask == Ask::Restore { tx.t("fl.restore") } else { tx.t("fl.go") };
-                if ui.button(RichText::new(ok).color(if ask == Ask::Restore { TEXT } else { DANGER })).clicked() {
+                let (ok, tone) = if ask == Ask::Restore { (tx.t("fl.restore"), Tone::Primary) } else { (format!("⚡ {}", tx.t("fl.go")), Tone::DangerFill) };
+                if button_w(ui, &ok, tone, true, half).clicked() {
                     answer = Some(true);
                 }
             });
@@ -1376,6 +1405,82 @@ impl App {
 /// Schritt als .sp-card mit „1 · Titel“ wie die App (pagelook.rs)
 fn step(ui: &mut egui::Ui, n: &str, title: &str, body: impl FnOnce(&mut egui::Ui)) {
     crate::pagelook::card(ui, &format!("{n} · {title}"), body);
+}
+
+/// Aufklapp-Text (.fl-help): Titel 0,78 rem, Inhalt gedämpft
+fn details(ui: &mut egui::Ui, id: &str, title: &str, open: bool, body: impl FnOnce(&mut egui::Ui)) {
+    ui.add_space(10.0);
+    let f = theme::font(10.14, W::Regular);
+    let eid = ui.make_persistent_id(id);
+    let mut st = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), eid, open);
+    let g = crate::emotext::layout(ui.painter(), title, &f, TEXT, (ui.available_width() - 14.0).max(60.0), None);
+    let (r, resp) = ui.allocate_exact_size(vec2(14.0 + g.size().x, g.size().y.max(14.0)), egui::Sense::click());
+    if resp.clicked() {
+        st.toggle(ui);
+    }
+    // Dreieck wie bei <summary>: zu = nach rechts, offen = nach unten
+    let c = egui::pos2(r.min.x + 5.0, r.min.y + 7.0);
+    let q = if st.is_open() { [vec2(-4.0, -2.5), vec2(4.0, -2.5), vec2(0.0, 3.5)] } else { [vec2(-2.5, -4.0), vec2(3.5, 0.0), vec2(-2.5, 4.0)] };
+    ui.painter().add(egui::Shape::convex_polygon(q.iter().map(|d| c + *d).collect(), TEXT, egui::Stroke::NONE));
+    g.paint(ui.ctx(), ui.painter(), egui::pos2(r.min.x + 14.0, r.min.y), TEXT);
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    st.show_body_unindented(ui, |ui| {
+        ui.add_space(6.0);
+        body(ui);
+    });
+}
+fn help_text(ui: &mut egui::Ui, t: &str) {
+    crate::emotext::label_lh(ui, t, theme::font(10.14, W::Regular), MUTED, 1.5);
+}
+/// .fl-hal-h: 0,85 rem fett
+fn help_head(ui: &mut egui::Ui, t: &str) {
+    ui.add_space(12.0);
+    crate::emotext::label(ui, t, theme::font(11.05, W::Bold), TEXT);
+    ui.add_space(4.0);
+}
+
+/// Fortschritt (.fl-progress): 10 hoch, Verlauf von der Akzentfarbe nach Grün, immer zu sehen
+fn progress(ui: &mut egui::Ui, part: f32) {
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 10.0), egui::Sense::hover());
+    let p = ui.painter();
+    p.rect_filled(r, 5, crate::theme::BG_PANEL);
+    let w = r.width() * part.clamp(0.0, 1.0);
+    if w > 0.5 {
+        let f = egui::Rect::from_min_size(r.min, vec2(w, r.height()));
+        let (a, b) = (crate::theme::ACCENT, SUCCESS);
+        let mut m = egui::Mesh::default();
+        for (pt, c) in [(f.left_top(), a), (f.right_top(), b), (f.right_bottom(), b), (f.left_bottom(), a)] {
+            m.colored_vertex(pt, c);
+        }
+        m.add_triangle(0, 1, 2);
+        m.add_triangle(0, 2, 3);
+        p.add(egui::Shape::mesh(m));
+    }
+    p.rect_stroke(r, 5, egui::Stroke::new(1.0, crate::theme::BORDER), egui::StrokeKind::Inside);
+}
+
+/// „JJJJ-MM-TTTHH:MM:SS…Z“ (UTC) → Sekunden seit 1970
+fn iso_secs(iso: &str) -> Option<u64> {
+    let n = |a: usize, b: usize| iso.get(a..b).filter(|x| x.bytes().all(|c| c.is_ascii_digit())).and_then(|x| x.parse::<i64>().ok());
+    let (y, m, d) = (n(0, 4)?, n(5, 7)?, n(8, 10)?);
+    let (hh, mm, ss) = (n(11, 13)?, n(14, 16)?, n(17, 19)?);
+    if !(1..=12).contains(&m) || !(1..=31).contains(&d) {
+        return None;
+    }
+    // Kalenderdatum → Tage seit 1970 (Howard Hinnant, days_from_civil)
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + d - 1;
+    let days = era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468;
+    u64::try_from(days * 86400 + hh * 3600 + mm * 60 + ss).ok()
+}
+
+/// Zeitpunkt der Sicherung wie `toLocaleString` (in der Datei steht ISO, UTC); unlesbar = wie gespeichert
+fn date_shown(lang: &str, iso: &str) -> String {
+    iso_secs(iso).map(|s| crate::startpage::local_date(lang, s)).unwrap_or_else(|| iso.to_string())
 }
 
 #[cfg(test)]
@@ -1429,6 +1534,17 @@ mod tests {
         let mut big = grbl.clone();
         big.size = 31_000.0;
         assert!(!check_file(&tx, Some(by("arduino-nano")), Some(&big)).0.is_empty());
+    }
+
+    #[test]
+    fn backup_date_is_shown_like_the_app() {
+        assert_eq!(iso_secs("1970-01-02T00:00:01.000Z"), Some(86_401));
+        assert_eq!(iso_secs("2026-12-15T10:20:30Z"), Some(1_797_330_030));
+        assert_eq!(crate::startpage::date_text(iso_secs("2024-02-29T23:59:00Z").unwrap()), "2024-02-29 23:59");
+        // kaputt oder ohne Uhrzeit: wie gespeichert, nie ein Absturz
+        for x in ["", "gestern", "2026-13-01T00:00:00Z", "2026-12-15", "äöüäöüäöüäöüäöü"] {
+            assert_eq!(date_shown("de", x), x);
+        }
     }
 
     #[test]
