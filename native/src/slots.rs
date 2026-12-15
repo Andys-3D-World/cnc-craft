@@ -135,6 +135,14 @@ impl Default for Slots {
 }
 
 impl Slots {
+    /// die Frage nach den laufenden Maschinen steht offen (projsafe.rs fragt erst danach)
+    pub fn asking_to_quit(&self) -> bool {
+        self.quit_ask.is_some()
+    }
+    /// doch nicht beendet (Speichern-Frage abgebrochen): beim nächsten Schließen wird wieder gefragt
+    pub fn quit_cancelled(&mut self) {
+        (self.quit_ask, self.quit_ok) = (None, false);
+    }
     pub fn any_connected(&self) -> bool {
         self.bg.iter().any(|m| m.link.connected())
     }
@@ -1031,6 +1039,9 @@ mod tests {
         assert_eq!(t.app.working_names(), vec!["Machine 1", "Machine 2"]);
         t.app.slots.quit_ok = true;
         assert!(!close(&mut t), "confirmed");
+        // Speichern-Frage danach abgebrochen: das Ja gilt nicht weiter
+        t.app.slots.quit_cancelled();
+        assert!(close(&mut t) && t.app.slots.asking_to_quit());
         let t0 = Instant::now();
         t.app.close_all_blocking();
         assert!(t0.elapsed() < Duration::from_millis(4200), "{:?}", t0.elapsed());

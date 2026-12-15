@@ -339,7 +339,8 @@ impl App {
             self.safe.recover = Self::safe_dir().and_then(|d| store::read_recovery(&d));
             quit_item_closes_the_window();
         }
-        if ctx.input(|i| i.viewport().close_requested()) && !self.safe.close_ok {
+        // arbeitet noch eine Maschine, kommt zuerst deren Frage (quit_check in slots.rs); danach wird erneut geschlossen
+        if ctx.input(|i| i.viewport().close_requested()) && !self.safe.close_ok && !self.slots.asking_to_quit() {
             if self.dirty_now() {
                 ctx.send_viewport_cmd(ViewportCommand::CancelClose);
                 self.safe.ask = Some(Next::Close);
@@ -448,7 +449,11 @@ impl App {
                 self.safe.close_ok = true;
                 ctx.send_viewport_cmd(ViewportCommand::Close);
             }
-            Next::Close => self.upd.close_cancelled(),
+            Next::Close => {
+                self.upd.close_cancelled();
+                // das Ja zu den laufenden Maschinen galt nur für dieses Schließen
+                self.slots.quit_cancelled();
+            }
             Next::Open(p) if go => {
                 if let Some(pr) = self.read_project(&p) {
                     self.take_project(pr, p);
