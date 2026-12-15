@@ -79,6 +79,7 @@ impl App {
         self.cost_window(ctx);
         self.glines_window(ctx);
         self.sheet_window(ctx);
+        self.job_here_window(ctx);
         self.export_window(ctx);
     }
 

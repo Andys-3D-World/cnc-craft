@@ -696,6 +696,26 @@ mod imgview;
 mod imgwin;
 mod mach;
 mod machtab;
+// Frequenzumrichter (Modbus RTU/TCP) im Reiter Maschine → Werkzeug: Verbindung und Register aus der App (vfd.rs, modbus.rs),
+// Felder/Anzeige aus src-wasm/vfdui.rs (braucht rightpanel.rs für die Vorlage), Ablauf vfdlink.rs, Abschnitt vfdtab.rs
+#[path = "../../src-tauri/src/modbus.rs"]
+#[allow(dead_code)]
+mod modbus;
+#[path = "../../src-tauri/src/vfd.rs"]
+#[allow(dead_code)]
+mod vfd;
+#[path = "../../src-wasm/rightpanel.rs"]
+#[allow(dead_code)]
+mod rightpanel;
+#[path = "../../src-wasm/vfdui.rs"]
+#[allow(dead_code)]
+mod vfdui;
+mod vfdlink;
+mod vfdtab;
+// Eingänge (Lämpchen), Endschalter testen, M119 (wie src-ui/pinh.rs)
+mod pintab;
+// Position & Job: Rahmen abfahren, Auftrag hier starten (wie src-ui/jobtoolw.rs)
+mod jobtools;
 // Antasten, X/Y antasten, Koordinatensysteme, Kamera-Nullpunkt, Nullfahrt (probeio.rs, probetab.rs) – Rechnungen der App
 #[path = "../../src-tauri/src/xyprobe.rs"]
 mod xyprobe;
@@ -948,6 +968,12 @@ struct App {
     runner: run::Runner,
     /// Antasten, X/Y antasten, Nullpunkte (probetab.rs)
     probe: probetab::ProbeUi,
+    /// Frequenzumrichter per Modbus (vfdtab.rs)
+    vfd: vfdtab::VfdUi,
+    /// Eingänge, Endschalter testen, M119 (pintab.rs)
+    pins: pintab::PinUi,
+    /// Rahmen abfahren, Auftrag hier starten (jobtools.rs)
+    jt: jobtools::JobToolsUi,
     /// Werkzeugwechsel (tctab.rs)
     tc: tctab::TcUi,
     /// Seite „Bibliothek“ (libtab.rs)
@@ -1038,6 +1064,9 @@ impl App {
             text: textwin::TextWin::default(),
             runner: run::Runner::default(),
             probe: probetab::ProbeUi::default(),
+            vfd: vfdtab::VfdUi::default(),
+            pins: pintab::PinUi::default(),
+            jt: jobtools::JobToolsUi::default(),
             tc: tctab::TcUi::default(),
             lib: libtab::LibTab::default(),
             setup: setuptab::SetupTab::default(),
@@ -1447,5 +1476,7 @@ impl eframe::App for App {
         // USB-Kamera anhalten (Faden hält den Strom selbst an)
         self.probe.camv.feed.stop_usb();
         self.link.close_blocking();
+        // Spindel am Umrichter (Modbus) ebenfalls anhalten, wie vfd::stop_blocking der App
+        self.vfd_on_exit();
     }
 }

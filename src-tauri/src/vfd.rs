@@ -207,7 +207,8 @@ impl Vfd {
 }
 
 // ---------------------------------------------------------------------
-// Tauri-Befehle – ein Umrichter, unabhängig von der Maschinen-Verbindung
+// Ein Umrichter, unabhängig von der Maschinen-Verbindung. Die Tauri-Befehle (vfdcmd.rs) und das Probestück
+// (native/src/vfdlink.rs) rufen genau diese Funktionen – hier steht nichts von Tauri.
 // ---------------------------------------------------------------------
 
 fn state() -> &'static Mutex<Option<Vfd>> {
@@ -215,13 +216,10 @@ fn state() -> &'static Mutex<Option<Vfd>> {
     VFD.get_or_init(|| Mutex::new(None))
 }
 
-#[tauri::command]
-pub async fn vfd_profiles() -> Vec<VfdProfile> { builtin_profiles() }
-
 /// target = "tcp://host[:port]" (Modbus TCP, Standard-Port 502) oder serieller Port (RTU).
 /// profile = Kennung eines eingebauten Profils; custom = eigenes Profil (hat Vorrang)
-#[tauri::command]
-pub async fn vfd_connect(
+#[allow(clippy::too_many_arguments)]
+pub async fn connect(
     target: String, baud: u32, parity: String, unit: u8, profile: String, custom: Option<VfdProfile>,
     max_rpm: f64, max_hz: f64,
 ) -> Result<VfdStatus, String> {
@@ -232,7 +230,7 @@ pub async fn vfd_connect(
         None => builtin_profiles().into_iter().find(|p| p.id == profile).ok_or("vfd-profile")?,
     };
     // alte Verbindung: Spindel vorher anhalten
-    vfd_disconnect().await?;
+    disconnect().await?;
     let t = target.trim();
     let client = if let Some(hp) = t.strip_prefix("tcp://") {
         let hp = if hp.contains(':') { hp.to_string() } else { format!("{}:502", hp) };
@@ -240,7 +238,8 @@ pub async fn vfd_connect(
     } else {
         let (name, p) = (t.to_string(), parity.clone());
         let baud = if baud > 0 { baud } else { 9600 };
-        let rtu = tauri::async_runtime::spawn_blocking(move || RtuTransport::open(&name, baud, &p))
+        // Tauri-Befehle laufen auf tokio (tauri::async_runtime) – dasselbe spawn_blocking wie vorher
+        let rtu = tokio::task::spawn_blocking(move || RtuTransport::open(&name, baud, &p))
             .await
             .map_err(|e| e.to_string())??;
         Client::new(Box::new(rtu), unit)
@@ -253,42 +252,36 @@ pub async fn vfd_connect(
 }
 
 /// Trennen – vorher Stopp senden (Fehler dabei ignorieren, die Leitung kann schon weg sein)
-#[tauri::command]
-pub async fn vfd_disconnect() -> Result<(), String> {
+pub async fn disconnect() -> Result<(), String> {
     let mut g = state().lock().await;
     if let Some(v) = g.as_mut() { let _ = v.set_direction(Direction::Stop).await; }
     *g = None;
     Ok(())
 }
 
-#[tauri::command]
-pub async fn vfd_set_speed(rpm: f64) -> Result<(), String> {
+pub async fn set_speed(rpm: f64) -> Result<(), String> {
     let mut g = state().lock().await;
     let v = g.as_mut().ok_or("not connected")?;
     v.set_rpm(rpm).await.map_err(|e| e.to_string())
 }
 
 /// direction = "fwd", "rev" oder "stop"
-#[tauri::command]
-pub async fn vfd_set_direction(direction: String) -> Result<(), String> {
-    let d = Direction::parse(&direction).ok_or("vfd-direction")?;
+pub async fn set_direction(direction: &str) -> Result<(), String> {
+    let d = Direction::parse(direction).ok_or("vfd-direction")?;
     let mut g = state().lock().await;
     let v = g.as_mut().ok_or("not connected")?;
     v.set_direction(d).await.map_err(|e| e.to_string())
 }
 
-#[tauri::command]
-pub async fn vfd_status() -> Result<VfdStatus, String> {
+pub async fn status() -> Result<VfdStatus, String> {
     let mut g = state().lock().await;
     let v = g.as_mut().ok_or("not connected")?;
     v.status().await.map_err(|e| e.to_string())
 }
 
-/// Programm wird geschlossen: Spindel anhalten (höchstens ~2 s warten)
-pub fn stop_blocking() {
-    tauri::async_runtime::block_on(async {
-        let _ = tokio::time::timeout(Duration::from_secs(2), vfd_disconnect()).await;
-    });
+/// Programm wird geschlossen: Spindel anhalten, höchstens `limit` lang warten
+pub async fn stop_within(limit: Duration) {
+    let _ = tokio::time::timeout(limit, disconnect()).await;
 }
 
 #[cfg(test)]
@@ -299,7 +292,9 @@ mod tests {
 
     const SPINDLE: SpindleRange = SpindleRange { max_rpm: 24000.0, max_hz: 400.0 };
 
-    fn block<F: std::future::Future>(f: F) -> F::Output { tauri::async_runtime::block_on(f) }
+    fn block<F: std::future::Future>(f: F) -> F::Output {
+        tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(f)
+    }
 
     fn profile(id: &str) -> VfdProfile { builtin_profiles().into_iter().find(|p| p.id == id).unwrap() }
 
