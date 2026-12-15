@@ -33,12 +33,12 @@ const HIST_ICONS: [(&str, &str); 9] = [
     ("other", r#"<circle cx="5.5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18.5" cy="12" r="1.6"/>"#),
 ];
 /// Zeichen der zweiten Befehlszeile (src-wasm/panels.rs)
-const ICO_SHOW_TOOLS: &str = r#"<path d="M9 3h6v6H9z"/><path d="M9.5 9l-.5 9 3 3 3-3-.5-9"/><path d="M9.3 12.5l5.4-2M9.2 16l5.6-2.2"/>"#;
-const ICO_SNAP_OBJ: &str = r#"<path d="M6 4v8a6 6 0 0012 0V4h-4v8a2 2 0 01-4 0V4z"/><path d="M6 7.5h4M14 7.5h4"/>"#;
-const ICO_SNAP_GRID: &str = r#"<rect x="4" y="4" width="16" height="16"/><path d="M4 9.3h16M4 14.6h16M9.3 4v16M14.6 4v16"/>"#;
+pub(crate) const ICO_SHOW_TOOLS: &str = r#"<path d="M9 3h6v6H9z"/><path d="M9.5 9l-.5 9 3 3 3-3-.5-9"/><path d="M9.3 12.5l5.4-2M9.2 16l5.6-2.2"/>"#;
+pub(crate) const ICO_SNAP_OBJ: &str = r#"<path d="M6 4v8a6 6 0 0012 0V4h-4v8a2 2 0 01-4 0V4z"/><path d="M6 7.5h4M14 7.5h4"/>"#;
+pub(crate) const ICO_SNAP_GRID: &str = r#"<rect x="4" y="4" width="16" height="16"/><path d="M4 9.3h16M4 14.6h16M9.3 4v16M14.6 4v16"/>"#;
 
 /// Spalten der großen Aufklapp-Tafeln: Überschrift, Farbe, Einträge
-type Board = &'static [(&'static str, Color32, &'static [&'static str])];
+pub(crate) type Board = &'static [(&'static str, Color32, &'static [&'static str])];
 const ORANGE: Color32 = theme::FLY_ORANGE;
 const PINK: Color32 = theme::FLY_PINK;
 const TEAL: Color32 = theme::FLY_TEAL;
@@ -52,7 +52,7 @@ const EXTRAS: Board = &[
     ("ornate", ACCENT, &["texture", "ridge", "moulding"]),
     ("check", PINK, &["materialTest", "testCard", "view3d", "stlExport"]),
 ];
-const EDIT: Board = &[
+pub(crate) const EDIT: Board = &[
     ("outline", ORANGE, &["offset", "fillet", "heal", "thickness", "dogbone", "centerFix"]),
     ("parts", PINK, &["array", "copiesOnPath", "patternFill", "tiles", "seamSplit", "longBoard", "splitParts", "relief", "keepOut"]),
     ("paths", ACCENT, &["joinLines", "explode", "textOnPath", "simplify", "perforate", "stencilBridge", "dedupe", "cutStart", "reverseDir"]),
@@ -114,6 +114,21 @@ pub struct UiState {
     fields: [String; 6],
     /// Fenster rund um 3D-Modelle (stlwin.rs)
     pub models: crate::stlwin::ModelWins,
+    /// gezogene Breite des rechten Felds und Höhe der Konsole (0 = wie in der App ab Werk; chrome.rs)
+    pub panel_w: f32,
+    pub console_h: f32,
+    /// Zeilen der Befehlsleiste im letzten Bild (sie bricht um wie in der App)
+    pub bar_rows: usize,
+    /// letzte Lage der Maus über der Zeichenfläche (mm) für die Statuszeile
+    pub last_mm: Option<[f32; 2]>,
+    /// Eingabezeile der Konsole, Rasterfeld der Leiste
+    pub cmd: String,
+    pub grid_text: String,
+    /// „Alles löschen?“ offen
+    pub confirm_clear: bool,
+    /// Fenstertitel: Grundtitel der App und der gerade gesetzte
+    pub base_title: String,
+    pub title_now: String,
 }
 
 impl UiState {
@@ -134,6 +149,15 @@ impl UiState {
             drag: Drag::None,
             fields: Default::default(),
             models: Default::default(),
+            panel_w: 0.0,
+            console_h: 0.0,
+            bar_rows: 2,
+            last_mm: None,
+            cmd: String::new(),
+            grid_text: String::new(),
+            confirm_clear: false,
+            base_title: crate::chrome::base_title(),
+            title_now: String::new(),
         }
     }
 }
@@ -151,7 +175,7 @@ pub fn parse_num(s: &str) -> Option<f64> {
     crate::calcnum::eval(s)
 }
 
-fn text_w(ui: &egui::Ui, s: &str, f: egui::FontId) -> f32 {
+pub(crate) fn text_w(ui: &egui::Ui, s: &str, f: egui::FontId) -> f32 {
     ui.painter().layout_no_wrap(s.to_string(), f, TEXT).size().x
 }
 
@@ -180,7 +204,7 @@ fn mode_icon(mode: &str) -> &'static str {
     }
 }
 
-fn fly_frame() -> egui::Frame {
+pub(crate) fn fly_frame() -> egui::Frame {
     egui::Frame::new()
         .fill(BG_PANEL)
         .stroke(Stroke::new(1.0, BORDER))
@@ -191,7 +215,7 @@ fn fly_frame() -> egui::Frame {
 
 impl App {
     /// Hinweis eines Knopfs, der noch nicht geht
-    fn not_yet(&self, tip_key: &str) -> String {
+    pub(crate) fn not_yet(&self, tip_key: &str) -> String {
         let tip = self.tx.t(tip_key);
         format!("{tip}\n\n{}", self.tx.t("nat.notYet"))
     }
@@ -208,16 +232,19 @@ impl App {
         let full = ui.max_rect();
         let o = full.min;
         ui.painter().rect_filled(full, 0.0, BG_APP);
-        let rp_w = 389.0f32.min((full.width() * 0.42).max(260.0));
+        // rechtes Feld so breit wie in der App (gemerkte Breite cnc_craft_panel_w_cam, sonst clamp(320px, 27vw, 430px))
+        let rp_w = crate::chrome::panel_width(full.width(), self.st.panel_w);
         let top = o.y + 46.0;
         let right = Rect::from_min_max(pos2(full.max.x - rp_w, top), full.max);
         let nav = Rect::from_min_max(pos2(o.x, top), pos2(o.x + 52.0, full.max.y));
         let (x0, x1) = (o.x + 53.0, right.min.x - 1.0);
-        let bar = Rect::from_min_max(pos2(x0, top), pos2(x1, o.y + 115.0));
-        let beds = Rect::from_min_max(pos2(x0, o.y + 115.0), pos2(x1, o.y + 146.0));
+        // Befehlsleiste bricht um wie in der App: Höhe aus den Zeilen des letzten Bilds
+        let bar_y1 = top + crate::chrome::bar_height(self.st.bar_rows);
+        let bar = Rect::from_min_max(pos2(x0, top), pos2(x1, bar_y1));
+        let beds = Rect::from_min_max(pos2(x0, bar_y1), pos2(x1, bar_y1 + 31.0));
         let hist_h = if self.st.hist_shown { 28.0 } else { 0.0 };
         let hist = Rect::from_min_max(pos2(x0, full.max.y - hist_h), pos2(x1, full.max.y));
-        let canvas = Rect::from_min_max(pos2(x0, o.y + 146.0), pos2(x1, hist.min.y));
+        let canvas = Rect::from_min_max(pos2(x0, beds.max.y), pos2(x1, hist.min.y));
         let page = self.st.page;
         match page {
             Page::Design => {
@@ -246,6 +273,9 @@ impl App {
             }
         }
         self.right_panel(ui, right);
+        self.panel_grip(ui, right, full);
+        self.chrome_title(ui.ctx());
+        self.clear_confirm(ui.ctx());
     }
 
     // ------------------------------------------------------------------ Kopfleiste
@@ -440,7 +470,13 @@ impl App {
     }
 
     /// Eintrag einer Aufklapp-Liste: farbiges Kästchen mit Zeichen, Name, Taste
-    fn fly_item(&mut self, ui: &mut egui::Ui, icon: &str, tip_key: &str, col: Color32, enabled: bool, w: f32) -> Response {
+    pub(crate) fn fly_item(&mut self, ui: &mut egui::Ui, icon: &str, tip_key: &str, col: Color32, enabled: bool, w: f32) -> Response {
+        self.fly_item_col(ui, icon, tip_key, col, enabled, w, false)
+    }
+
+    /// wie fly_item; `danger` = Name in Rot (.fly-danger, „Alles löschen“)
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn fly_item_col(&mut self, ui: &mut egui::Ui, icon: &str, tip_key: &str, col: Color32, enabled: bool, w: f32, danger: bool) -> Response {
         let tip = self.tx.t(tip_key);
         let (label, kbd) = split_tip(&tip);
         let (rect, resp) = ui.allocate_exact_size(vec2(w, 36.0), if enabled { Sense::click() } else { Sense::hover() });
@@ -457,7 +493,7 @@ impl App {
         self.icons.paint(ui.ctx(), p, icon, Rect::from_center_size(chip.center(), Vec2::splat(14.0)), ic);
         let mut right = rect.max.x - 8.0;
         if let Some(k) = kbd {
-            let g = p.layout_no_wrap(k, theme::font(8.6, W::Semi), MUTED.gamma_multiply(a));
+            let g = p.layout_no_wrap(k, theme::mono(8.84), MUTED.gamma_multiply(a));
             let kr = Rect::from_min_size(pos2(right - g.size().x - 10.0, rect.center().y - 8.0), vec2(g.size().x + 10.0, 16.0));
             p.rect_filled(kr, 4, Color32::from_white_alpha(12));
             p.rect_stroke(kr, 4, Stroke::new(1.0, BORDER.gamma_multiply(a)), StrokeKind::Inside);
@@ -465,8 +501,9 @@ impl App {
             right = kr.min.x - 6.0;
         }
         let lx = chip.max.x + 10.0;
-        let g = p.layout(label, theme::font(10.4, W::Regular), TEXT.gamma_multiply(a), (right - lx).max(20.0));
-        p.galley(pos2(lx, rect.center().y - g.size().y / 2.0), g, TEXT);
+        let lc = if danger { DANGER } else { TEXT };
+        let g = p.layout(label, theme::font(10.4, W::Regular), lc.gamma_multiply(a), (right - lx).max(20.0));
+        p.galley(pos2(lx, rect.center().y - g.size().y / 2.0), g, lc);
         if enabled {
             resp.on_hover_text(tip)
         } else {
@@ -475,7 +512,7 @@ impl App {
     }
 
     /// große Aufklapp-Tafel mit drei Spalten (Generatoren, Extras, Bearbeiten)
-    fn board(&mut self, ui: &mut egui::Ui, cols: Board) {
+    pub(crate) fn board(&mut self, ui: &mut egui::Ui, cols: Board) {
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
             for (grp, col, items) in cols {
@@ -553,204 +590,7 @@ impl App {
 
     // ------------------------------------------------------------------ Befehlsleiste oben
 
-    fn toolbar(&mut self, ui: &mut egui::Ui, r: Rect) {
-        let p = ui.painter().clone();
-        p.rect_filled(r, 0.0, BG_PANEL);
-        p.line_segment([r.left_bottom(), r.right_bottom()], Stroke::new(1.0, BORDER_SUBTLE));
-        let clip = ui.clip_rect();
-        ui.set_clip_rect(r.intersect(clip));
-        let y = r.min.y + 5.0;
-        let mut x = r.min.x + 7.0;
-        let ctx = ui.ctx().clone();
-        // Datei
-        let fr = Rect::from_min_size(pos2(x, y), vec2(68.0, 30.0));
-        let resp = ui.allocate_rect(fr, Sense::click());
-        if resp.hovered() {
-            p.rect_filled(fr, 5, BG_PANEL2);
-            p.rect_stroke(fr, 5, Stroke::new(1.0, BORDER), StrokeKind::Inside);
-        }
-        self.icons.paint(&ctx, &p, "open", Rect::from_min_size(pos2(fr.min.x + 8.0, fr.center().y - 8.0), Vec2::splat(16.0)), TEXT);
-        p.text(pos2(fr.min.x + 29.0, fr.center().y), Align2::LEFT_CENTER, self.tx.t("fly.fileLabel"), theme::font(10.14, W::Semi), TEXT);
-        theme::fly_tri(ui, fr);
-        let resp = resp.on_hover_text(self.tx.t("fly.file"));
-        egui::Popup::menu(&resp).align(RectAlign::BOTTOM_START).gap(4.0).frame(fly_frame()).show(|ui| {
-            for name in ["importFile", "reimport", "openProject", "recentProjects", "saveProject", "exportVector"] {
-                if self.fly_item(ui, name, &format!("tip.cmd.{name}"), ACCENT, self.works(name), 250.0).clicked() {
-                    self.command(name);
-                }
-            }
-        });
-        x = fr.max.x + 2.0;
-        let btn = |me: &mut App, ui: &mut egui::Ui, x: &mut f32, icon: &str, tip: &str, enabled: bool, on: bool| -> Response {
-            let rect = Rect::from_min_size(pos2(*x, y), vec2(28.0, 30.0));
-            *x += 30.0;
-            let resp = theme::icon_button(ui, &mut me.icons, Look::Cmd, Slot::At(rect), icon, 16.0, on, enabled, None);
-            if enabled {
-                resp.on_hover_text(me.tx.t(tip))
-            } else {
-                resp.on_hover_text(me.not_yet(tip))
-            }
-        };
-        let sep = |p: &egui::Painter, x: &mut f32| {
-            *x += 5.0;
-            p.line_segment([pos2(*x, y + 5.0), pos2(*x, y + 25.0)], Stroke::new(1.0, BORDER));
-            *x += 7.0;
-        };
-        if btn(self, ui, &mut x, "search", "tip.cmdSearch", true, self.a2.search.open).clicked() {
-            self.command("cmdSearch");
-        }
-        if btn(self, ui, &mut x, "console", "tip.cmd.cmdLine", true, self.a2.cl.open).clicked() {
-            self.command("cmdLine");
-        }
-        sep(&p, &mut x);
-        let (can_undo, can_redo, has_sel) = (self.ed.can_undo(), self.ed.can_redo(), !self.ed.sel.is_empty());
-        if btn(self, ui, &mut x, "undo", "tip.cmd.undo", can_undo, false).clicked() {
-            self.command("undo");
-        }
-        if btn(self, ui, &mut x, "redo", "tip.cmd.redo", can_redo, false).clicked() {
-            self.command("redo");
-        }
-        sep(&p, &mut x);
-        if btn(self, ui, &mut x, "copy", "tip.cmd.copy", has_sel, false).clicked() {
-            self.command("copy");
-        }
-        if btn(self, ui, &mut x, "paste", "tip.cmd.paste", true, false).clicked() {
-            self.command("paste");
-        }
-        if btn(self, ui, &mut x, "duplicate", "tip.cmd.duplicateDialog", has_sel, false).clicked() {
-            self.command("duplicateDialog");
-        }
-        if btn(self, ui, &mut x, "xmark", "tip.cmd.delete", has_sel, false).clicked() {
-            self.command("delete");
-        }
-        if btn(self, ui, &mut x, "selectAll", "tip.cmd.selectAll", true, false).clicked() {
-            self.command("selectAll");
-        }
-        let resp = btn(self, ui, &mut x, "selectSim", "fly.selectSim", true, false);
-        theme::fly_tri(ui, resp.rect);
-        egui::Popup::menu(&resp).align(RectAlign::BOTTOM_START).gap(4.0).frame(fly_frame()).show(|ui| {
-            for name in ["selectOpen", "selectSameLayer", "selectSameSize"] {
-                if self.fly_item(ui, name, &format!("tip.cmd.{name}"), ACCENT, self.works(name), 250.0).clicked() {
-                    self.command(name);
-                }
-            }
-        });
-        sep(&p, &mut x);
-        if btn(self, ui, &mut x, "group", "tip.cmd.group", self.ed.sel.len() > 1, false).clicked() {
-            self.command("group");
-        }
-        if btn(self, ui, &mut x, "ungroup", "tip.cmd.ungroup", has_sel, false).clicked() {
-            self.command("ungroup");
-        }
-        sep(&p, &mut x);
-        let lists: [(&str, &str, &[&str]); 4] = [
-            ("boolUnion", "fly.combine", &["boolUnion", "boolSubtract", "boolIntersect", "splitByLine", "weldScore"]),
-            ("imageMask", "fly.image", &["imageMask", "imageSplit", "toImage"]),
-            ("rotateLeft", "fly.transform", &["rotateLeft", "rotateRight", "mirrorH", "mirrorV", "shear", "scaleRef", "stretch"]),
-            ("alignCenterH", "fly.align", &["alignLeft", "alignCenterH", "alignRight", "alignTop", "alignCenterV", "alignBottom", "distributeH", "distributeV"]),
-        ];
-        for (i, (icon, fly, items)) in lists.into_iter().enumerate() {
-            if i == 1 {
-                // „Bearbeiten“ steht zwischen Verbinden und Bild
-                let resp = btn(self, ui, &mut x, "offset", "fly.edit", true, false);
-                theme::fly_tri(ui, resp.rect);
-                egui::Popup::menu(&resp).align(RectAlign::BOTTOM_START).gap(4.0).frame(fly_frame()).show(|ui| self.board(ui, EDIT));
-            }
-            let resp = btn(self, ui, &mut x, icon, fly, true, false);
-            theme::fly_tri(ui, resp.rect);
-            egui::Popup::menu(&resp).align(RectAlign::BOTTOM_START).gap(4.0).frame(fly_frame()).show(|ui| {
-                for name in items {
-                    let ok = self.works(name) && has_sel;
-                    if self.fly_item(ui, name, &format!("tip.cmd.{name}"), ACCENT, ok, 250.0).clicked() {
-                        self.command(name);
-                    }
-                }
-            });
-        }
-        sep(&p, &mut x);
-        if btn(self, ui, &mut x, "zoomFit", "tip.cmd.zoomFit", true, false).clicked() {
-            self.command("zoomFit");
-        }
-        let r3 = Rect::from_min_size(pos2(x, y), vec2(28.0, 30.0));
-        x += 30.0;
-        ui.allocate_rect(r3, Sense::hover()).on_hover_text(self.not_yet("d3.tip"));
-        p.text(r3.center(), Align2::CENTER_CENTER, "3D", theme::font(10.14, W::Bold), TEXT.gamma_multiply(0.35));
-        if btn(self, ui, &mut x, "extrude3d", "tip.cmd.extrude", has_sel, false).clicked() {
-            self.command("extrude");
-        }
-        if btn(self, ui, &mut x, "placeFree", "stock.placeTip", has_sel, false).clicked() {
-            self.command("placeFree");
-        }
-
-        // zweite Zeile: Ansicht und Fang
-        let y2 = r.min.y + 39.0;
-        let mr = Rect::from_min_size(pos2(r.min.x + 9.0, y2), vec2(130.0, 24.0));
-        ui.allocate_rect(mr, Sense::hover()).on_hover_text(self.not_yet("tip.material"));
-        p.rect_filled(mr, 5, BG_INPUT);
-        p.rect_stroke(mr, 5, Stroke::new(1.0, BORDER), StrokeKind::Inside);
-        p.text(pos2(mr.min.x + 8.0, mr.center().y), Align2::LEFT_CENTER, self.tx.t("mat3d.off"), theme::font(9.75, W::Regular), MUTED);
-        p.text(pos2(mr.max.x - 9.0, mr.center().y), Align2::CENTER_CENTER, "▾", theme::font(9.0, W::Regular), MUTED);
-        let mut x = mr.max.x + 12.0;
-        let check = |me: &mut App, ui: &mut egui::Ui, x: &mut f32, on: bool, what: Result<(&'static str, &'static str), &str>, tip: &str, enabled: bool| -> bool {
-            let w = match what {
-                Ok(_) => 13.0 + 5.0 + 16.0,
-                Err(t) => 13.0 + 5.0 + text_w(ui, t, theme::font(9.75, W::Semi)),
-            };
-            let rect = Rect::from_min_size(pos2(*x, y2), vec2(w + 4.0, 24.0));
-            *x += w + 14.0;
-            let resp = ui.allocate_rect(rect, if enabled { Sense::click() } else { Sense::hover() });
-            let a = if enabled { 1.0 } else { 0.38 };
-            let p = ui.painter();
-            let b = Rect::from_min_size(pos2(rect.min.x, rect.center().y - 6.5), Vec2::splat(13.0));
-            if on {
-                p.rect_filled(b, 3, ACCENT.gamma_multiply(a));
-                p.line_segment([b.min + vec2(3.0, 6.5), b.min + vec2(5.5, 9.0)], Stroke::new(1.6, Color32::WHITE));
-                p.line_segment([b.min + vec2(5.5, 9.0), b.min + vec2(10.0, 4.0)], Stroke::new(1.6, Color32::WHITE));
-            } else {
-                p.rect_filled(b, 3, BG_INPUT);
-                p.rect_stroke(b, 3, Stroke::new(1.0, if resp.hovered() && enabled { MUTED } else { BORDER }), StrokeKind::Inside);
-            }
-            match what {
-                Ok((name, body)) => me.icons.paint_own(ui.ctx(), p, name, body, 1.7, Rect::from_min_size(pos2(b.max.x + 5.0, rect.center().y - 8.0), Vec2::splat(16.0)), MUTED.gamma_multiply(a)),
-                Err(t) => {
-                    p.text(pos2(b.max.x + 5.0, rect.center().y), Align2::LEFT_CENTER, t, theme::font(9.75, W::Semi), MUTED.gamma_multiply(a));
-                }
-            }
-            let tip_text = if enabled { me.tx.t(tip) } else { me.not_yet(tip) };
-            resp.on_hover_text(tip_text).clicked()
-        };
-        if check(self, ui, &mut x, self.a2.show_tools, Ok(("showTools", ICO_SHOW_TOOLS)), "tip.showTools", true) {
-            self.toggle_show_tools();
-        }
-        let on = self.dt.opts.snap_objects;
-        if check(self, ui, &mut x, on, Ok(("snapObj", ICO_SNAP_OBJ)), "tip.snapObjects", true) {
-            self.dt.opts.snap_objects = !on;
-            self.dt_save();
-        }
-        let on = self.dt.opts.ortho;
-        if check(self, ui, &mut x, on, Err("90°"), "tip.ortho", true) {
-            self.dt.opts.ortho = !on;
-            self.dt_save();
-        }
-        let on = self.st.snap_grid;
-        if check(self, ui, &mut x, on, Ok(("snapGrid", ICO_SNAP_GRID)), "tip.snapGrid", true) {
-            self.st.snap_grid = !on;
-            self.dt_save();
-        }
-        let nr = Rect::from_min_size(pos2(x - 8.0, y2), vec2(52.0, 24.0));
-        let grid_changed = ui
-            .scope_builder(UiBuilder::new().max_rect(nr), |ui| {
-                ui.spacing_mut().interact_size.y = 24.0;
-                ui.add(crate::calcnum::dv(egui::DragValue::new(&mut self.st.grid_step)).range(0.1..=500.0).speed(0.1).max_decimals(2)).on_hover_text(self.tx.t("tip.snapGrid"))
-            })
-            .inner
-            .drag_stopped();
-        if grid_changed {
-            self.dt_save();
-        }
-        self.dt_options_row(ui, nr.max.x + 14.0, y2);
-        ui.set_clip_rect(clip);
-    }
+    // Befehlsleiste: chrome.rs (umbrechende Gruppen wie .editor-toolbar)
 
     // ------------------------------------------------------------------ Betten
 
@@ -802,12 +642,12 @@ impl App {
             switch_to = Some(i);
         }
         // rechts: Bett fertig, Auswahl verschieben
-        let mv = Rect::from_min_size(pos2(r.max.x - 8.0 - 155.0, cy - 10.0), vec2(155.0, 20.0));
+        let mv_t = self.tx.t("bed.move");
+        let mv_w = (text_w(ui, &mv_t, theme::mono(9.88)) + 26.0).min(170.0);
+        let mv = Rect::from_min_size(pos2(r.max.x - 8.0 - mv_w, cy - 11.0), vec2(mv_w, 22.0));
         let has_sel = !self.ed.sel.is_empty();
         let resp = ui.allocate_rect(mv, if has_sel { Sense::click() } else { Sense::hover() });
-        p.rect_filled(mv, 5, BG_INPUT);
-        p.rect_stroke(mv, 5, Stroke::new(1.0, if has_sel && resp.hovered() { ACCENT } else { BORDER }), StrokeKind::Inside);
-        p.text(pos2(mv.min.x + 8.0, cy), Align2::LEFT_CENTER, self.tx.t("bed.move"), theme::font(9.75, W::Regular), if has_sel { TEXT } else { MUTED.gamma_multiply(0.6) });
+        crate::chrome::select_box(ui, mv, &mv_t, 9.88, resp.hovered(), has_sel);
         let resp = resp.on_hover_text(self.tx.t("bed.moveTip"));
         let mut move_to = None;
         if has_sel {
@@ -830,14 +670,14 @@ impl App {
                 }
             });
         }
-        let done = Rect::from_min_size(pos2(mv.min.x - 8.0 - 56.0, cy - 10.5), vec2(56.0, 21.0));
+        let done = Rect::from_min_size(pos2(mv.min.x - 4.0 - 56.0, cy - 10.5), vec2(56.0, 21.0));
         let resp = ui.allocate_rect(done, Sense::click());
         let on = infos.get(self.project.active).is_some_and(|b| b.done);
         if on {
             p.rect_filled(done, 6, SUCCESS.gamma_multiply(0.15));
         }
         p.rect_stroke(done, 6, Stroke::new(1.0, if on { SUCCESS } else if resp.hovered() { ACCENT } else { BORDER }), StrokeKind::Inside);
-        p.text(done.center(), Align2::CENTER_CENTER, format!("✓ {}", self.tx.t("bed.done")), theme::font(9.75, W::Regular), if on { SUCCESS } else { TEXT });
+        p.text(done.center(), Align2::CENTER_CENTER, format!("✓ {}", self.tx.t("bed.done")), theme::font(10.14, W::Regular), if on { SUCCESS } else { MUTED });
         if resp.on_hover_text(self.tx.t("bed.doneTip")).clicked() {
             self.project.toggle_done();
         }
@@ -1110,20 +950,11 @@ impl App {
             }
             p.circle_stroke(pts[0], 4.0, Stroke::new(1.2, ACCENT));
         }
-        // Statuszeile unten links: Mauszeiger in mm und Hinweis zum Werkzeug
+        // Statuszeile unten wie in der App (chrome.rs): Mauszeiger in mm und Hinweis zum Werkzeug
         let hint = if self.ed.tool == Tool::Constrain { self.con_hint() } else { self.tx.t(&format!("hint.{}", self.ed.tool.name())) };
-        let pos = match self.view.cursor_mm {
-            Some(c) => format!("X {}  Y {} {}", crate::unitfld::fmt_len(c[0] as f64, 2.0), crate::unitfld::fmt_len(c[1] as f64, 2.0), crate::unitfld::unit()),
-            None => String::new(),
-        };
-        let y = vr.max.y - 12.0;
-        let g = p.layout_no_wrap(pos, theme::mono(10.0), TEXT);
-        let gw = if g.size().x > 0.0 { g.size().x + 14.0 } else { 0.0 };
-        let hint_g = p.layout_no_wrap(hint, theme::font(9.6, W::Regular), MUTED);
-        p.galley(pos2(vr.min.x + 12.0, y - g.size().y / 2.0), g, TEXT);
-        p.with_clip_rect(Rect::from_min_max(pos2(vr.min.x, y - 10.0), pos2(vr.max.x - 40.0, y + 10.0))).galley(pos2(vr.min.x + 12.0 + gw, y - hint_g.size().y / 2.0), hint_g, MUTED);
+        self.status_bar(&p, vr, hint);
         if !self.st.hist_shown {
-            let br = Rect::from_min_size(pos2(vr.max.x - 30.0, vr.max.y - 30.0), Vec2::splat(22.0));
+            let br = Rect::from_min_size(pos2(vr.max.x - 30.0, vr.max.y - crate::chrome::STATUS_H - 28.0), Vec2::splat(22.0));
             let resp = ui.interact(br, egui::Id::unique("hist-show"), Sense::click());
             p.rect_filled(br, 5, if resp.hovered() { BG_PANEL2 } else { BG_PANEL });
             p.rect_stroke(br, 5, Stroke::new(1.0, BORDER), StrokeKind::Inside);
@@ -1216,12 +1047,13 @@ impl App {
         let ctx = ui.ctx().clone();
         p.rect_filled(r, 0.0, BG_PANEL);
         p.line_segment([pos2(r.min.x - 0.5, r.min.y), pos2(r.min.x - 0.5, r.max.y)], Stroke::new(1.0, BORDER));
-        let inner = Rect::from_min_max(pos2(r.min.x + 10.0, r.min.y), pos2(r.max.x - 10.0, r.max.y));
+        // .machine-switch / .job-bar: 8 Rand links und rechts
+        let inner = Rect::from_min_max(pos2(r.min.x + 8.0, r.min.y), pos2(r.max.x - 8.0, r.max.y));
         // Maschinen-Umschalter (Art des aktiven Betts; wechseln stellt die dazu gemerkte Maschine ein – mwizwin.rs)
         let mode = self.project.bed_mode(self.project.active).to_string();
         let bw = (inner.width() - 16.0) / 5.0;
         for (i, m) in MODES.iter().enumerate() {
-            let br = Rect::from_min_size(pos2(inner.min.x + i as f32 * (bw + 4.0), r.min.y + 10.0), vec2(bw, 37.0));
+            let br = Rect::from_min_size(pos2(inner.min.x + i as f32 * (bw + 4.0), r.min.y + 6.0), vec2(bw, 36.0));
             let resp = ui.allocate_rect(br, Sense::click());
             let on = *m == mode;
             let (fill, fg) = if on { (ACCENT, Color32::WHITE) } else { (BG_INPUT, MUTED) };
@@ -1238,7 +1070,8 @@ impl App {
             }
         }
         // Job-Leiste: Zustand der Maschine, Fortschritt; Pause und Stopp gehen, sobald verbunden (Stopp immer sichtbar)
-        let y = r.min.y + 57.0;
+        // .job-bar: 7 Rand oben, Abstand 5 zwischen Zustand, Fortschritt und Knöpfen
+        let y = r.min.y + 49.0;
         let pill_t = self.state_text();
         let pr = if self.link.connected() {
             machtab::pill(ui, pos2(inner.min.x, y), &pill_t, machtab::state_color(&self.link.state))
@@ -1250,8 +1083,8 @@ impl App {
             p.text(pr.center(), Align2::CENTER_CENTER, pill_t, pf, MUTED);
             pr
         };
-        p.text(pos2(pr.max.x + 8.0, pr.center().y), Align2::LEFT_CENTER, self.job_line(), theme::font(9.1, W::Regular), MUTED);
-        let track = Rect::from_min_size(pos2(inner.min.x, y + 26.0), vec2(inner.width(), 5.0));
+        p.text(pos2(pr.max.x + 8.0, pr.center().y), Align2::LEFT_CENTER, self.job_line(), theme::mono(9.1), MUTED);
+        let track = Rect::from_min_size(pos2(inner.min.x, y + 24.0), vec2(inner.width(), 5.0));
         p.rect_filled(track, 3, BG_INPUT);
         if let Some(f) = self.job_progress() {
             p.rect_filled(Rect::from_min_size(track.min, vec2(track.width() * f, track.height())), 3, ACCENT);
@@ -1274,7 +1107,7 @@ impl App {
         let sending = self.plot.sending();
         for (i, (kind, icon, text, tip)) in jobs.into_iter().enumerate() {
             let w = widths[i] * k;
-            let br = Rect::from_min_size(pos2(x, y + 39.0), vec2(w, 24.0));
+            let br = Rect::from_min_size(pos2(x, y + 34.0), vec2(w, 24.0));
             x += w + 4.0;
             let t = if text.is_empty() { String::new() } else { self.tx.t(text) };
             // Pause und Stopp: mit Verbindung. „Zur Maschine“ lädt nur (schickt nichts); Start prüft erst und zeigt die
@@ -1321,11 +1154,12 @@ impl App {
             }
         }
         // Reiter
-        let ty = y + 73.0;
+        p.line_segment([pos2(r.min.x, y + 65.5), pos2(r.max.x, y + 65.5)], Stroke::new(1.0, BORDER));
+        let ty = y + 66.0;
         let tw = r.width() / 3.0;
-        p.line_segment([pos2(r.min.x, ty + 32.0), pos2(r.max.x, ty + 32.0)], Stroke::new(1.0, BORDER_SUBTLE));
+        p.line_segment([pos2(r.min.x, ty + 31.5), pos2(r.max.x, ty + 31.5)], Stroke::new(1.0, BORDER));
         for (i, key) in ["rp.tabObject", "rp.tabJob", "rp.tabMachine"].into_iter().enumerate() {
-            let tr = Rect::from_min_size(pos2(r.min.x + i as f32 * tw, ty), vec2(tw, 32.0));
+            let tr = Rect::from_min_size(pos2(r.min.x + i as f32 * tw, ty), vec2(tw, 31.0));
             let resp = ui.allocate_rect(tr, Sense::click());
             let on = self.st.rp_tab == i;
             p.text(tr.center(), Align2::CENTER_CENTER, self.tx.t(key), theme::font(10.4, W::Bold), if on || resp.hovered() { TEXT } else { MUTED });
@@ -1339,12 +1173,23 @@ impl App {
         // Unter-Reiter
         let subs: [&[&str]; 3] = [&["rp.sub.edit", "rp.sub.tabs"], &["rp.sub.output", "rp.sub.material", "rp.sub.settings"], &["rp.sub.connect", "rp.sub.move", "rp.sub.tool", "rp.sub.extra"]];
         let tab = self.st.rp_tab;
-        let sr = Rect::from_min_size(pos2(inner.min.x - 2.0, ty + 40.0), vec2(inner.width() + 4.0, 25.0));
-        p.rect_filled(sr, 8, BG_INPUT);
+        // wie rpsub.rs: ein Unter-Reiter ohne Inhalt wird versteckt, bleibt nur einer, fehlt die Leiste („solo“) –
+        // „Stege & mehr“ hat erst mit einer Auswahl etwas
+        let solo = tab == 0 && self.ed.sel.is_empty();
+        if solo {
+            self.st.rp_sub[0] = 0;
+        }
+        let sr = if solo { Rect::from_min_size(pos2(inner.min.x, ty + 31.0), vec2(inner.width(), 0.0)) } else { Rect::from_min_size(pos2(inner.min.x, ty + 39.0), vec2(inner.width(), 27.0)) };
+        if !solo {
+            p.rect_filled(sr, 8, BG_INPUT);
+        }
         let n = subs[tab].len() as f32;
         let sw = (sr.width() - 4.0) / n;
         for (i, key) in subs[tab].iter().enumerate() {
-            let br = Rect::from_min_size(pos2(sr.min.x + 2.0 + i as f32 * sw, sr.min.y + 2.0), vec2(sw, 21.0));
+            if solo {
+                break;
+            }
+            let br = Rect::from_min_size(pos2(sr.min.x + 2.0 + i as f32 * sw, sr.min.y + 2.0), vec2(sw, 23.0));
             let resp = ui.allocate_rect(br, Sense::click());
             let on = self.st.rp_sub[tab] == i;
             if on {
@@ -1356,9 +1201,9 @@ impl App {
             }
         }
         // Konsole unten
-        let ch = if self.st.console_open { 170.0 } else { 28.0 };
+        let ch = if self.st.console_open { crate::chrome::console_height(ui.ctx().content_rect().height(), r.height(), self.st.console_h) } else { crate::chrome::CON_HEAD };
         let cr = Rect::from_min_max(pos2(r.min.x, r.max.y - ch), r.max);
-        let body = Rect::from_min_max(pos2(inner.min.x, sr.max.y + 10.0), pos2(inner.max.x, cr.min.y - 4.0));
+        let body = Rect::from_min_max(pos2(inner.min.x, sr.max.y + 8.0), pos2(inner.max.x, cr.min.y - 4.0));
         ui.scope_builder(UiBuilder::new().max_rect(body), |ui| {
             egui::ScrollArea::vertical().id_salt("rp-body").auto_shrink([false, false]).show(ui, |ui| {
                 ui.set_width(body.width() - 8.0);
@@ -1379,7 +1224,7 @@ impl App {
                 }
             });
         });
-        self.console(ui, cr);
+        self.console(ui, cr, r);
     }
 
     pub(crate) fn note_box(&self, ui: &mut egui::Ui, text: &str) {
@@ -1403,7 +1248,7 @@ impl App {
         if !focused {
             self.st.fields[k] = if len { crate::unitfld::to_field(&mm_text) } else { mm_text.clone() };
         }
-        let mut te = egui::TextEdit::singleline(&mut self.st.fields[k]).id(id).desired_width(width).font(theme::font(10.2, W::Regular)).margin(vec2(6.0, 4.0));
+        let mut te = egui::TextEdit::singleline(&mut self.st.fields[k]).id(id).desired_width(width).font(theme::mono(10.4)).align(egui::Align2::RIGHT_CENTER).margin(vec2(8.0, 4.0));
         if warn {
             te = te.text_color(WARNING);
         }
@@ -1476,44 +1321,6 @@ impl App {
         }
         // Werkzeug, Bahn-Korrektur und Fräs-Werte bzw. Plasma-Knöpfe (rpanel.rs)
         self.rp_object_cam(ui);
-    }
-
-    fn console(&mut self, ui: &mut egui::Ui, r: Rect) {
-        let p = ui.painter().clone();
-        let ctx = ui.ctx().clone();
-        p.rect_filled(r, 0.0, BG_PANEL);
-        p.line_segment([r.left_top(), r.right_top()], Stroke::new(1.0, BORDER));
-        let head = Rect::from_min_size(r.min, vec2(r.width(), 28.0));
-        let resp = ui.allocate_rect(head, Sense::click());
-        let cy = head.center().y;
-        self.icons.paint(&ctx, &p, "console", Rect::from_min_size(pos2(r.min.x + 10.0, cy - 7.5), Vec2::splat(15.0)), DIM);
-        let title = self.tx.t("rp.console").to_uppercase();
-        let tf = theme::font(9.36, W::Bold);
-        let tw = text_w(ui, &title, tf.clone());
-        p.text(pos2(r.min.x + 31.0, cy), Align2::LEFT_CENTER, title, tf, DIM);
-        if !self.st.console_open {
-            let last = self.st.log.last().cloned().unwrap_or_else(|| self.tx.t("rp.ready"));
-            let g = p.layout(last, theme::font(9.1, W::Regular), MUTED, f32::INFINITY);
-            let room = r.max.x - 30.0 - (r.min.x + 31.0 + tw + 10.0);
-            let clip = p.with_clip_rect(Rect::from_min_size(pos2(r.min.x + 31.0 + tw + 10.0, head.min.y), vec2(room.max(0.0), 28.0)));
-            clip.galley(pos2(r.min.x + 31.0 + tw + 10.0, cy - g.size().y / 2.0), g, MUTED);
-        }
-        p.text(pos2(r.max.x - 16.0, cy), Align2::CENTER_CENTER, if self.st.console_open { "▴" } else { "▾" }, theme::font(10.0, W::Regular), MUTED);
-        if resp.on_hover_text(self.tx.t("rp.consoleTip")).clicked() {
-            self.st.console_open = !self.st.console_open;
-        }
-        if self.st.console_open {
-            let body = Rect::from_min_max(pos2(r.min.x + 10.0, head.max.y), pos2(r.max.x - 6.0, r.max.y - 6.0));
-            p.rect_filled(body, 5, BG_INPUT);
-            ui.scope_builder(UiBuilder::new().max_rect(body.shrink(6.0)), |ui| {
-                egui::ScrollArea::vertical().id_salt("console").stick_to_bottom(true).auto_shrink([false, false]).show(ui, |ui| {
-                    ui.label(egui::RichText::new(self.tx.t("rp.ready")).font(theme::mono(9.5)).color(DIM));
-                    for l in &self.st.log {
-                        ui.label(egui::RichText::new(l).font(theme::mono(9.5)).color(MUTED));
-                    }
-                });
-            });
-        }
     }
 
     // ------------------------------------------------------------------ Tastatur

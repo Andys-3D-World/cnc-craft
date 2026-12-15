@@ -1140,60 +1140,103 @@ impl App {
             (false, true) => "plasma.rowTipAssign",
             (false, false) => "plasma.rowTipDefault",
         });
-        let w = ui.available_width();
+        // wie .menu-body.rp-box (bg-input, Rand 8) mit .ll-row-Zeilen (mount_layer_rows in src-ui/jobw.rs)
         let mut act: Option<(&str, usize)> = None;
-        for (i, it) in items.iter().enumerate() {
-            let (r, resp) = ui.allocate_exact_size(vec2(w, 36.0), Sense::click());
-            let on = sel_used.contains(&Some(i));
-            let pnt = ui.painter();
-            pnt.rect_filled(r, 6, if on { ACCENT_GLOW } else if resp.hovered() { BG_PANEL2 } else { BG_INPUT });
-            pnt.rect_stroke(r, 6, Stroke::new(1.0, if on { ACCENT } else { BORDER }), StrokeKind::Inside);
-            pnt.circle_filled(pos2(r.min.x + 12.0, r.center().y), 5.0, crate::libtab::hex(libdata::text(it, "color")));
-            let mut name = libdata::text(it, "name").to_string();
-            if active == Some(i) {
-                name = format!("{name} · {}", self.tx.t("laser.default"));
-            }
-            pnt.text(pos2(r.min.x + 24.0, r.min.y + 11.0), Align2::LEFT_CENTER, name, theme::font(10.0, W::Semi), TEXT);
-            let info = if laser { libdata::layer_info(it, &self.tx) } else { libdata::cut_info(it, &self.tx) };
-            pnt.text(pos2(r.min.x + 24.0, r.min.y + 26.0), Align2::LEFT_CENTER, info, theme::font(8.8, W::Regular), MUTED);
-            if counts[i] > 0 {
-                pnt.text(pos2(r.max.x - 76.0, r.center().y), Align2::RIGHT_CENTER, counts[i].to_string(), theme::font(9.4, W::Bold), MUTED);
-            }
-            // ▲ ▼ ✎ rechts in der Zeile
-            let mut over_btn = false;
-            for (j, (icon, a, t)) in [("arrowUp", "up", "laser.upTip"), ("arrowDown", "down", "laser.downTip"), ("pencil", "edit", if laser { "laser.editTip" } else { "plasma.editTip" })].into_iter().enumerate() {
-                let br = Rect::from_center_size(pos2(r.max.x - 58.0 + j as f32 * 22.0, r.center().y), Vec2::splat(20.0));
-                let b = ui.interact(br, ui.scope_id().with(("rp-row-btn", k.id(), i, a)), Sense::click());
-                if b.hovered() {
-                    over_btn = true;
-                    ui.painter().rect_filled(br, 4, BG_PANEL2);
+        egui::Frame::new().fill(BG_INPUT).corner_radius(8).inner_margin(8).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 3.0;
+            let w = ui.available_width();
+            let n = items.len();
+            for (i, it) in items.iter().enumerate() {
+                let (r, resp) = ui.allocate_exact_size(vec2(w, 36.0), Sense::click());
+                let on = sel_used.contains(&Some(i));
+                let pnt = ui.painter().clone();
+                let green = egui::Color32::from_rgb(0x34, 0xd1, 0x7b);
+                pnt.rect_filled(r, 8, theme::BG_PANEL);
+                if on {
+                    pnt.rect_filled(r, 8, green.gamma_multiply(0.08));
                 }
-                self.icons.paint(ui.ctx(), ui.painter(), icon, br.shrink(4.0), if b.hovered() { TEXT } else { MUTED });
-                if b.on_hover_text(self.tx.t(t)).clicked() {
-                    act = Some((a, i));
+                let row_hover = ui.rect_contains_pointer(r);
+                if on || row_hover {
+                    pnt.rect_stroke(r, 8, Stroke::new(1.0, if on { green } else { BORDER }), StrokeKind::Inside);
                 }
-            }
-            if !over_btn {
-                let resp = resp.on_hover_text(&tip);
-                if resp.double_clicked() {
-                    act = Some(("edit", i));
-                } else if resp.clicked() && act.is_none() {
-                    act = Some(("pick", i));
+                // Farbfeld 18 × 18, „▦“ bei Füll-Ebenen
+                let sw = Rect::from_min_size(pos2(r.min.x + 7.0, r.center().y - 9.0), Vec2::splat(18.0));
+                pnt.rect_filled(sw, 4, crate::libtab::hex(libdata::text(it, "color")));
+                if laser && libdata::text(it, "mode") != "line" {
+                    // „▦“ in rgba(0,0,0,0.65) bei 0.7rem: wirkt als kleines dunkles Feld in der Mitte
+                    pnt.rect_filled(Rect::from_center_size(sw.center(), Vec2::splat(7.0)), 1, egui::Color32::from_black_alpha(110));
+                }
+                let tx0 = sw.max.x + 7.0;
+                // rechts: ▲ ▼ ✎ (blass, beim Überfahren der Zeile voll), davor die Zahl der Formen
+                let bx = [r.max.x - 49.0, r.max.x - 35.0, r.max.x - 21.0];
+                let right = bx[0] - 7.0;
+                let mut count_w = 0.0;
+                if counts[i] > 0 {
+                    let g = pnt.layout_no_wrap(counts[i].to_string(), theme::font(9.1, W::Regular), MUTED);
+                    count_w = g.size().x.max(12.0) + 7.0;
+                    pnt.galley(pos2(right - g.size().x, r.center().y - g.size().y / 2.0), g, MUTED);
+                }
+                let text_clip = pnt.with_clip_rect(Rect::from_min_max(pos2(tx0, r.min.y), pos2(right - count_w, r.max.y)));
+                let name = libdata::text(it, "name").to_string();
+                let ng = pnt.layout_no_wrap(name, theme::font(10.14, W::Regular), TEXT);
+                let nw = ng.size().x;
+                text_clip.galley(pos2(tx0, r.min.y + 11.0 - ng.size().y / 2.0), ng, TEXT);
+                if active == Some(i) {
+                    // .ll-def: kleines Schild mit Rand
+                    let dg = pnt.layout_no_wrap(self.tx.t("laser.default"), theme::font(8.06, W::Regular), MUTED);
+                    let dr = Rect::from_min_size(pos2(tx0 + nw + 6.0, r.min.y + 11.0 - dg.size().y / 2.0 - 1.0), vec2(dg.size().x + 6.0, dg.size().y + 2.0));
+                    text_clip.rect_stroke(dr, 3, Stroke::new(1.0, BORDER), StrokeKind::Inside);
+                    text_clip.galley(pos2(dr.min.x + 3.0, dr.min.y + 1.0), dg, MUTED);
+                }
+                let info = if laser { libdata::layer_info(it, &self.tx) } else { libdata::cut_info(it, &self.tx) };
+                text_clip.text(pos2(tx0, r.min.y + 25.5), Align2::LEFT_CENTER, info, theme::font(8.84, W::Regular), MUTED);
+                let mut over_btn = false;
+                for (j, (a, t)) in [("up", "laser.upTip"), ("down", "laser.downTip"), ("edit", if laser { "laser.editTip" } else { "plasma.editTip" })].into_iter().enumerate() {
+                    let br = Rect::from_center_size(pos2(bx[j] + 7.0, r.center().y), vec2(14.0, 18.0));
+                    let disabled = (a == "up" && i == 0) || (a == "down" && i + 1 == n);
+                    let b = ui.interact(br, ui.scope_id().with(("rp-row-btn", k.id(), i, a)), if disabled { Sense::hover() } else { Sense::click() });
+                    if b.hovered() {
+                        over_btn = true;
+                    }
+                    let alpha = if disabled { 0.25 * if row_hover { 1.0 } else { 0.35 } } else if row_hover { 1.0 } else { 0.35 };
+                    let col = TEXT.gamma_multiply(alpha);
+                    let c = br.center();
+                    match a {
+                        "up" => {
+                            pnt.add(egui::Shape::convex_polygon(vec![c + vec2(0.0, -3.5), c + vec2(3.5, 2.5), c + vec2(-3.5, 2.5)], col, Stroke::NONE));
+                        }
+                        "down" => {
+                            pnt.add(egui::Shape::convex_polygon(vec![c + vec2(-3.5, -2.5), c + vec2(3.5, -2.5), c + vec2(0.0, 3.5)], col, Stroke::NONE));
+                        }
+                        _ => self.icons.paint(ui.ctx(), &pnt, "pencil", Rect::from_center_size(c, Vec2::splat(11.0)), col),
+                    }
+                    if !disabled && b.on_hover_text(self.tx.t(t)).clicked() {
+                        act = Some((a, i));
+                    }
+                }
+                if !over_btn {
+                    let resp = resp.on_hover_text(&tip);
+                    if resp.double_clicked() {
+                        act = Some(("edit", i));
+                    } else if resp.clicked() && act.is_none() {
+                        act = Some(("pick", i));
+                    }
                 }
             }
             ui.add_space(3.0);
-        }
-        let t = self.tx.t(if laser { "laser.newLayer" } else { "plasma.newCut" });
-        let tipn = self.tx.t(if laser { "laser.newTip" } else { "plasma.newTip" });
-        if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(w, 24.0)), Some("plus"), &t, true).on_hover_text(format!("{tipn}\n\n{}", self.tx.t("nat.rp.libPage"))).clicked() {
-            act = Some(("edit", usize::MAX));
-        }
-        let scope = if n_sel > 0 {
-            self.tx.tv(if laser { "laser.scopeSelection" } else { "plasma.scopeSelection" }, &[("n", n_sel.to_string())])
-        } else {
-            self.tx.t(if laser { "laser.scopeDefault" } else { "plasma.scopeDefault" })
-        };
-        ui.add(egui::Label::new(RichText::new(scope).font(theme::font(9.2, W::Regular)).color(MUTED)).wrap());
+            let t = self.tx.t(if laser { "laser.newLayer" } else { "plasma.newCut" });
+            let tipn = self.tx.t(if laser { "laser.newTip" } else { "plasma.newTip" });
+            if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(w, 26.0)), Some("plus"), &t, true).on_hover_text(format!("{tipn}\n\n{}", self.tx.t("nat.rp.libPage"))).clicked() {
+                act = Some(("edit", usize::MAX));
+            }
+            ui.add_space(3.0);
+            let scope = if n_sel > 0 {
+                self.tx.tv(if laser { "laser.scopeSelection" } else { "plasma.scopeSelection" }, &[("n", n_sel.to_string())])
+            } else {
+                self.tx.t(if laser { "laser.scopeDefault" } else { "plasma.scopeDefault" })
+            };
+            ui.add(egui::Label::new(RichText::new(scope).font(theme::font(9.1, W::Regular)).color(MUTED)).wrap());
+        });
         let Some((a, i)) = act else { return };
         match a {
             // bearbeiten / neu: die Seite „Bibliothek“ (in der App ein Fenster)

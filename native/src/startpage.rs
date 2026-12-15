@@ -6,9 +6,9 @@
 use crate::natstore::Store;
 use crate::project::{Project, Seg};
 use crate::settings::Settings;
-use crate::theme::{self, Btn, Slot, BG_INPUT, BORDER, DANGER, MUTED, TEXT, W};
+use crate::theme::{self, Btn, Slot, BORDER, DANGER, MUTED, TEXT, W};
 use crate::App;
-use eframe::egui::{self, pos2, vec2, Align2, Color32, Rect, Sense, Stroke, StrokeKind};
+use eframe::egui::{self, pos2, vec2, Align2, Color32, Rect, Sense, Stroke, StrokeKind, Vec2};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
@@ -35,8 +35,21 @@ pub fn parse(text: Option<&str>) -> Vec<Recent> {
     list.iter()
         .filter_map(|r| Some(Recent { path: r.get("path")?.as_str()?.to_string(), used: r.get("used").and_then(Value::as_u64).unwrap_or(0) }))
         .filter(|r| valid_path(&r.path))
+        .fold(Vec::<Recent>::new(), |mut out, r| {
+            if !out.iter().any(|o| same_path(&o.path, &r.path)) {
+                out.push(r);
+            }
+            out
+        })
+        .into_iter()
         .take(KEEP)
         .collect()
+}
+
+/// gleicher Pfad, auch wenn Umlaute einmal zerlegt (NFD) und einmal zusammengesetzt (NFC) gespeichert sind
+fn same_path(a: &str, b: &str) -> bool {
+    use unicode_normalization::UnicodeNormalization;
+    a == b || a.nfc().eq(b.nfc())
 }
 
 pub fn to_text(list: &[Recent]) -> String {
@@ -48,7 +61,8 @@ pub fn add(list: &mut Vec<Recent>, path: &str, used: u64) -> bool {
     if !valid_path(path) {
         return false;
     }
-    list.retain(|r| r.path != path);
+    // macOS liefert Pfade je nach Weg zerlegt (NFD, Datei-Dialog) oder zusammengesetzt (NFC): beides ist dieselbe Datei
+    list.retain(|r| !same_path(&r.path, path));
     list.insert(0, Recent { path: path.to_string(), used });
     list.truncate(KEEP);
     true
@@ -73,6 +87,15 @@ pub fn date_text(secs: u64) -> String {
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let y = yoe + era * 400 + if m <= 2 { 1 } else { 0 };
     format!("{y:04}-{m:02}-{d:02} {:02}:{:02}", rest / 3600, rest % 3600 / 60)
+}
+
+/// Datum wie die App (Ortszeit, `toLocaleString(Sprache, {dateStyle: "medium", timeStyle: "short"})`)
+pub fn local_date(lang: &str, secs: u64) -> String {
+    let local = secs as i64 + crate::chrome::local_offset(secs as i64);
+    let t = date_text(local.max(0) as u64);
+    // „JJJJ-MM-TT HH:MM“ zerlegen
+    let n = |a: usize, b: usize| t.get(a..b).and_then(|x| x.parse::<u32>().ok()).unwrap_or(0);
+    crate::chrome::medium_date(lang, n(0, 4) as i64, n(5, 7), n(8, 10), n(11, 13), n(14, 16))
 }
 
 /// eine Karte: Name, Ordner, Datum, Linien fürs Bild
@@ -130,7 +153,7 @@ impl App {
                 Card {
                     name: path.file_stem().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
                     folder: path.parent().map(|d| d.to_string_lossy().to_string()).unwrap_or_default(),
-                    sub: if exists { date_text(r.used) } else { tx.t("start.gone") },
+                    sub: if exists { local_date(&tx.lang, r.used) } else { tx.t("start.gone") },
                     lines: if exists { preview(&path) } else { Vec::new() },
                     exists,
                     path,
@@ -162,57 +185,119 @@ impl App {
         let tx = &self.tx;
         let icons = &mut self.icons;
         let sp = &self.a2.start;
-        egui::Window::new(tx.t("start.title")).open(&mut open).collapsible(false).resizable(false).default_width(640.0).anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(ctx, |ui| {
-            if sp.cards.is_empty() {
-                ui.label(egui::RichText::new(tx.t("start.empty")).color(MUTED));
-            }
-            egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = vec2(10.0, 10.0);
-                    for (i, c) in sp.cards.iter().enumerate() {
-                        let (r, resp) = ui.allocate_exact_size(vec2(196.0, 178.0), if c.exists { Sense::click() } else { Sense::hover() });
-                        let p = ui.painter();
-                        let hov = c.exists && resp.hovered();
-                        p.rect_filled(r, 8, if hov { theme::BG_PANEL2 } else { BG_INPUT });
-                        p.rect_stroke(r, 8, Stroke::new(1.0, if hov { theme::ACCENT } else { BORDER }), StrokeKind::Inside);
-                        let img = Rect::from_min_size(r.min + vec2(8.0, 8.0), vec2(r.width() - 16.0, 110.0));
-                        p.rect_filled(img, 5, theme::CANVAS_BED);
-                        draw_preview(p, img.shrink(6.0), &c.lines);
-                        let a = if c.exists { 1.0 } else { 0.5 };
-                        let name = p.layout(c.name.clone(), theme::font(10.6, W::Semi), TEXT.gamma_multiply(a), r.width() - 16.0);
-                        p.with_clip_rect(r).galley(pos2(r.min.x + 8.0, img.max.y + 6.0), name, TEXT);
-                        p.text(pos2(r.min.x + 8.0, r.max.y - 26.0), Align2::LEFT_TOP, &c.sub, theme::font(9.0, W::Regular), if c.exists { MUTED } else { DANGER });
-                        p.with_clip_rect(r.shrink(6.0)).text(pos2(r.min.x + 8.0, r.max.y - 13.0), Align2::LEFT_TOP, &c.folder, theme::font(8.4, W::Regular), theme::DIM);
-                        // entfernen (die Datei bleibt)
-                        let x = Rect::from_min_size(pos2(r.max.x - 26.0, r.min.y + 4.0), vec2(22.0, 22.0));
-                        let xr = ui.interact(x, egui::Id::unique(("start-rm", i)), Sense::click());
-                        if hov || xr.hovered() || !c.exists {
-                            ui.painter().text(x.center(), Align2::CENTER_CENTER, "×", theme::font(14.0, W::Regular), if xr.hovered() { DANGER } else { MUTED });
-                        }
-                        if xr.on_hover_text(tx.t("start.remove")).clicked() {
-                            remove = Some(i);
-                        } else if resp.clicked() {
-                            go = Some(c.path.clone());
-                        }
-                        if c.exists {
-                            resp.on_hover_text(c.path.to_string_lossy());
-                        }
-                    }
-                });
-            });
-            ui.add_space(8.0);
+        // wie mount_start_page (menuw.rs): .dlg-box min(820px, 100vw − 32px), Titel mit Ordner, Karten-Raster
+        // (auto-fill, mindestens 180 breit, Abstand 10), Knöpfe links, „Beim Start zeigen“ rechts; dunkler Hintergrund
+        let scr = ctx.content_rect();
+        let w = 820.0f32.min(scr.width() - 32.0);
+        let frame = egui::Frame::new().fill(theme::BG_PANEL).stroke(Stroke::new(1.0, BORDER)).corner_radius(12).inner_margin(18);
+        let modal = egui::Modal::new(egui::Id::unique("start-page")).frame(frame).backdrop_color(Color32::from_black_alpha(153)).show(ctx, |ui| {
+            let inner_w = w - 36.0;
+            ui.set_width(inner_w);
+            ui.spacing_mut().item_spacing = vec2(9.0, 9.0);
             ui.horizontal(|ui| {
-                ui.checkbox(&mut on, tx.t("start.atStart"));
+                let (ir, _) = ui.allocate_exact_size(vec2(16.0, 18.0), Sense::hover());
+                icons.paint(ui.ctx(), ui.painter(), "open", Rect::from_center_size(ir.center() + vec2(0.0, 1.0), vec2(16.0, 16.0)), theme::ACCENT);
+                ui.add_space(-3.0);
+                ui.label(egui::RichText::new(tx.t("start.title")).font(theme::font(13.0, W::Bold)).color(TEXT));
+            });
+            let cols = (((inner_w + 10.0) / 190.0).floor() as usize).max(1);
+            let cw = (inner_w - 10.0 * (cols - 1) as f32) / cols as f32;
+            let img_h = (cw - 16.0) * 5.0 / 8.0;
+            let ch = 8.0 + img_h + 4.0 + 17.0 + 2.0 + 13.0 + 2.0 + 13.0 + 8.0;
+            let max_h = (scr.height() * 0.58).min(520.0);
+            egui::ScrollArea::vertical().max_height(max_h).auto_shrink([false, true]).show(ui, |ui| {
+                ui.spacing_mut().item_spacing = vec2(10.0, 10.0);
+                for row in sp.cards.chunks(cols).enumerate() {
+                    ui.horizontal(|ui| {
+                        for (j, c) in row.1.iter().enumerate() {
+                            let i = row.0 * cols + j;
+                            let (r, resp) = ui.allocate_exact_size(vec2(cw, ch), if c.exists { Sense::click() } else { Sense::hover() });
+                            let p = ui.painter();
+                            let hov = c.exists && resp.hovered();
+                            let a = if c.exists { 1.0 } else { 0.55 };
+                            p.rect_filled(r, 5, theme::BG_PANEL2.gamma_multiply(a));
+                            p.rect_stroke(r, 5, Stroke::new(1.0, if hov { theme::ACCENT } else { BORDER }), StrokeKind::Inside);
+                            let img = Rect::from_min_size(r.min + vec2(8.0, 8.0), vec2(cw - 16.0, img_h));
+                            p.rect_filled(img, 4, Color32::from_rgb(0x16, 0x16, 0x1c));
+                            // wie recent_thumb (recentw.rs): grüne Linien, 8 von 240 Rand
+                            draw_preview(p, img.shrink(img.width() * 8.0 / 240.0), &c.lines);
+                            let clip = p.with_clip_rect(Rect::from_min_max(r.min, pos2(r.max.x - 8.0, r.max.y)));
+                            let mut y = img.max.y + 4.0;
+                            for (text, f, col) in [
+                                (c.name.clone(), theme::font(13.0, W::Bold), TEXT),
+                                (c.sub.clone(), theme::font(9.36, W::Regular), MUTED),
+                                (c.folder.clone(), theme::font(9.36, W::Regular), MUTED),
+                            ] {
+                                let g = p.layout_no_wrap(text, f, col.gamma_multiply(a));
+                                let gh = g.size().y;
+                                let room = r.max.x - 8.0 - (r.min.x + 8.0);
+                                if g.size().x > room {
+                                    // text-overflow: ellipsis
+                                    let mut t: String = g.job.text.clone();
+                                    while !t.is_empty() && p.layout_no_wrap(format!("{t}…"), g.job.sections[0].format.font_id.clone(), col).size().x > room {
+                                        t.pop();
+                                    }
+                                    clip.text(pos2(r.min.x + 8.0, y), Align2::LEFT_TOP, format!("{t}…"), g.job.sections[0].format.font_id.clone(), col.gamma_multiply(a));
+                                } else {
+                                    clip.galley(pos2(r.min.x + 8.0, y), g, col);
+                                }
+                                y += gh + 2.0;
+                            }
+                            // entfernen (die Datei bleibt): runder Knopf oben rechts beim Überfahren
+                            let x = Rect::from_min_size(pos2(r.max.x - 28.0, r.min.y + 4.0), vec2(24.0, 24.0));
+                            let xr = ui.interact(x, egui::Id::unique(("start-rm", i)), Sense::click());
+                            if resp.hovered() || xr.hovered() || !c.exists {
+                                ui.painter().circle_filled(x.center(), 12.0, Color32::from_rgba_unmultiplied(14, 14, 18, 179));
+                                ui.painter().text(x.center(), Align2::CENTER_CENTER, "×", theme::font(14.0, W::Regular), if xr.hovered() { DANGER } else { Color32::WHITE });
+                            }
+                            if xr.on_hover_text(tx.t("start.remove")).clicked() {
+                                remove = Some(i);
+                            } else if resp.clicked() {
+                                go = Some(c.path.clone());
+                            }
+                            if c.exists {
+                                resp.on_hover_text(c.path.to_string_lossy());
+                            }
+                        }
+                    });
+                }
+            });
+            if sp.cards.is_empty() {
+                ui.label(egui::RichText::new(tx.t("start.empty")).font(theme::font(9.36, W::Regular)).color(MUTED));
+            }
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                let nt = tx.t(if sp.at_start { "start.new" } else { "dlg.close" });
+                let ot = tx.t("start.open");
+                let (nw, ow) = (crate::shell::text_w(ui, &nt, theme::font(10.14, W::Semi)) + 26.0, crate::shell::text_w(ui, &ot, theme::font(10.14, W::Semi)) + 26.0);
+                if theme::text_button(ui, icons, Btn::Primary, Slot::Flow(vec2(nw, 30.0)), None, &nt, true).clicked() {
+                    close = true;
+                }
+                if theme::text_button(ui, icons, Btn::Secondary, Slot::Flow(vec2(ow, 30.0)), None, &ot, true).clicked() {
+                    dialog = true;
+                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if theme::text_button(ui, icons, Btn::Primary, Slot::Flow(vec2(150.0, 30.0)), Some("folder"), &tx.t("start.open"), true).clicked() {
-                        dialog = true;
+                    ui.label(egui::RichText::new(tx.t("start.atStart")).font(theme::font(10.14, W::Regular)).color(TEXT));
+                    let (b, r) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::click());
+                    if r.clicked() {
+                        on = !on;
                     }
-                    if theme::text_button(ui, icons, Btn::Secondary, Slot::Flow(vec2(130.0, 30.0)), None, &tx.t(if sp.at_start { "start.new" } else { "dlg.close" }), true).clicked() {
-                        close = true;
+                    let p = ui.painter();
+                    let bx = Rect::from_center_size(b.center(), Vec2::splat(13.0));
+                    if on {
+                        let s = Stroke::new(1.7, TEXT);
+                        p.line_segment([bx.min + vec2(3.2, 6.8), bx.min + vec2(5.6, 9.3)], s);
+                        p.line_segment([bx.min + vec2(5.6, 9.3), bx.min + vec2(10.0, 3.8)], s);
+                    } else {
+                        p.rect_stroke(bx, 3.5, Stroke::new(1.3, Color32::from_rgb(0x80, 0x80, 0x8a)), StrokeKind::Inside);
                     }
                 });
             });
         });
+        if modal.should_close() {
+            open = false;
+        }
         if on != was {
             let mut st = Store::load();
             st.set(START_KEY, if on { "1".into() } else { "0".into() });
@@ -260,8 +345,8 @@ fn draw_preview(p: &egui::Painter, r: Rect, lines: &[Seg]) {
     let oy = r.center().y + (y0 + y1) / 2.0 * k;
     let step = (lines.len() / 4000).max(1);
     for s in lines.iter().step_by(step) {
-        let c = Color32::from_rgba_unmultiplied(s.rgba[0], s.rgba[1], s.rgba[2], s.rgba[3].max(160));
-        p.line_segment([pos2(ox + s.a[0] * k, oy - s.a[1] * k), pos2(ox + s.b[0] * k, oy - s.b[1] * k)], Stroke::new(1.0, c));
+        // wie recent_thumb (recentw.rs): alle Linien #34d17b, 1.2 breit
+        p.line_segment([pos2(ox + s.a[0] * k, oy - s.a[1] * k), pos2(ox + s.b[0] * k, oy - s.b[1] * k)], Stroke::new(1.0, theme::SUCCESS));
     }
 }
 
@@ -289,5 +374,12 @@ mod tests {
         assert_eq!(date_text(0), "1970-01-01 00:00");
         assert_eq!(date_text(1_765_627_200), "2025-12-13 12:00");
         assert_eq!(date_text(951_782_400), "2000-02-29 00:00");
+        // „ä“ zusammengesetzt und zerlegt: ein Eintrag
+        let mut l = Vec::new();
+        add(&mut l, &format!("{abs}cnc-fr\u{e4}se.cncc"), 1);
+        add(&mut l, &format!("{abs}cnc-fra\u{308}se.cncc"), 2);
+        assert_eq!(l.len(), 1);
+        let twice = format!(r#"[{{"path":"{0}a\u00e4.cncc","used":2}},{{"path":"{0}aa\u0308.cncc","used":1}}]"#, abs.replace('\\', "\\\\"));
+        assert_eq!(parse(Some(&twice)).len(), 1);
     }
 }
