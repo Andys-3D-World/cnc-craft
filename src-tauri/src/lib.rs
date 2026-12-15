@@ -48,6 +48,7 @@ mod spindlestart;
 #[allow(dead_code)]
 mod gcodelines;
 mod milllead;
+mod dragknife;
 mod millgcode;
 mod startheight;
 mod sdjob;

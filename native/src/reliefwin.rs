@@ -277,7 +277,7 @@ impl App {
 
     fn open_cam(&mut self, name: String, p: Preset) {
         let st = Settings::load();
-        let tools = gcode::Job { project: &self.project, settings: &st, tx: &self.tx, grbl: None }.tools_now();
+        let tools = gcode::Job { project: &self.project, settings: &st, tx: &self.tx, grbl: None }.tools_mill();
         let stored = st.json(rc::CAM_KEY);
         let c = rc::cam_defaults(&p.pos, &tools, stored.as_ref(), &p);
         self.iw.cam = Some(CamWin { name, p, tools, stored, c, loss: None, run: None, paths: None, gcode: String::new(), info: String::new(), warn: vec![] });

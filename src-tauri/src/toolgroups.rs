@@ -5,6 +5,7 @@
 //!  1. Gewinde zum Schluss (Kern-Loch bzw. Bolzen muss vorher fertig sein)
 //!  2. Werkzeuge, die Teile ausschneiden (außen), zuletzt – sonst liegt das Teil schon lose
 //!  3. sonst kleineres Werkzeug zuerst, dann Reihenfolge in der Bibliothek
+//!  Eine Reihenfolge von Hand (toolOrder) kommt vor 2. und 3.; Gewinde bleiben auch dann am Schluss
 //!  4. Restmaterial: nach dem eigenen Werkzeug ein zweiter Durchgang mit dem kleineren (größeres zuerst); schneidet die
 //!     Gruppe auch aus, wird sie geteilt: erst innen, dann Restmaterial, dann ausschneiden
 
@@ -44,8 +45,8 @@ fn lib_index(lib: &Lib, t: Option<usize>) -> f64 {
     t.filter(|i| *i < lib.len).map_or(-1.0, |i| i as f64)
 }
 
-/// Gruppen: (Werkzeug, Einträge)
-fn order(lib: &Lib, all: &[Value]) -> Vec<(Option<usize>, Vec<Item>)> {
+/// Gruppen: (Werkzeug, Einträge); `by_hand` = Reihenfolge der Werkzeuge von Hand, nicht genannte danach
+fn order_by(lib: &Lib, all: &[Value], by_hand: &[Option<usize>]) -> Vec<(Option<usize>, Vec<Item>)> {
     let mut groups: Vec<(Option<usize>, Vec<usize>)> = vec![];
     for (k, s) in all.iter().enumerate() {
         let tool = lib.for_shape(s);
@@ -55,10 +56,12 @@ fn order(lib: &Lib, all: &[Value]) -> Vec<(Option<usize>, Vec<Item>)> {
         }
     }
     let has = |g: &(Option<usize>, Vec<usize>), m: &str| g.1.iter().any(|&k| mode_of(&all[k]).as_str() == Some(m)) as i32 as f64;
+    let rank = |t: Option<usize>| by_hand.iter().position(|x| *x == t).unwrap_or(by_hand.len()) as f64;
     let outside = |k: usize| matches!(mode_of(&all[k]).as_str(), Some("outside"));
     groups.sort_by(|a, b| {
         [
             has(a, "thread") - has(b, "thread"),
+            rank(a.0) - rank(b.0),
             outside_any(a, &outside) - outside_any(b, &outside),
             dia(lib, a.0) - dia(lib, b.0),
             lib_index(lib, a.0) - lib_index(lib, b.0),
@@ -165,6 +168,9 @@ pub fn run(a: &Value) -> Result<Value, String> {
             .map(|i| i as usize)
             .filter(|i| *i < lib_list.len()),
     };
+    // Reihenfolge von Hand: Nummern in lib, null = „Standard“ (wie toolOrder in milljob.rs)
+    let by_hand: Vec<Option<usize>> =
+        get(a, "toolOrder").and_then(|v| v.as_array()).map(|l| l.iter().map(|v| v.as_u64().map(|t| t as usize)).collect()).unwrap_or_default();
     let (all, bases) = expand_ops(input);
     // Nummer der Form in shapes (die Formen selbst stehen in der erweiterten Liste in derselben Reihenfolge)
     let mut at: Vec<Option<usize>> = vec![];
@@ -185,7 +191,7 @@ pub fn run(a: &Value) -> Result<Value, String> {
     let mut ordered: Vec<(Option<usize>, Vec<Item>)> = vec![];
     for stage in stages(&all, &bases) {
         let part: Vec<Value> = stage.iter().map(|&k| all[k].clone()).collect();
-        for (tool, list) in order(&lib, &part) {
+        for (tool, list) in order_by(&lib, &part, &by_hand) {
             let list = list.into_iter().map(|it| match it {
                 Item::Shape(k) => Item::Shape(stage[k]),
                 Item::Rest(k) => Item::Rest(stage[k]),
@@ -238,6 +244,24 @@ mod tests {
                 { "tool": 0, "shapes": [{ "at": 0 }] },
             ])
         );
+    }
+
+    #[test]
+    fn order_by_hand_wins_but_rest_and_threads_keep_their_place() {
+        let shapes = json!([
+            { "id": "a", "toolId": "big", "millingMode": "outside" },
+            { "id": "b", "toolId": "big", "millingMode": "pocket", "restToolId": "small" },
+            { "id": "c", "toolId": "v", "millingMode": "vcarve" },
+            { "id": "t", "toolId": "small", "millingMode": "thread" },
+        ]);
+        let tools = |order: Value| -> Vec<u64> {
+            let r = run(&json!({ "shapes": shapes, "lib": lib(), "libLen": 3, "active": 0, "toolOrder": order })).unwrap();
+            r.as_array().unwrap().iter().map(|g| g["tool"].as_u64().unwrap()).collect()
+        };
+        assert_eq!(tools(json!([])), [2, 0, 1, 0, 1]);
+        assert_eq!(tools(json!([0, 2])), [0, 1, 0, 2, 1]);
+        // the thread stays last even when its tool is named first; a tool that is not named comes after the named ones
+        assert_eq!(tools(json!([1, 0])), [0, 1, 0, 2, 1]);
     }
 
     #[test]

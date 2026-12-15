@@ -87,7 +87,11 @@ pub const KEY_MATERIALS: &str = "cnc_craft_materials";
 pub const LAYER_COLORS: [&str; 12] = ["#ff4040", "#3d8bff", "#2ecc71", "#ffb020", "#c06bff", "#00d0e0", "#ff6ec7", "#a0d911", "#ff8a3d", "#8a8fff", "#e0e0e0", "#b08960"];
 /// Farben der Werkzeuge nach Nummer (TOOL_COLORS in toolLibrary.ts)
 pub const TOOL_COLORS: [&str; 8] = ["#ff9f43", "#c084fc", "#f472b6", "#a3e635", "#e2b882", "#94a3b8", "#818cf8", "#fda4af"];
-pub const TOOL_TYPES: [&str; 12] = ["endmill", "ball", "bullnose", "vbit", "chamfer", "countersink", "drill", "spotdrill", "reamer", "facemill", "threadmill", "taper"];
+pub const TOOL_TYPES: [&str; 13] = ["endmill", "ball", "bullnose", "vbit", "chamfer", "countersink", "drill", "spotdrill", "reamer", "facemill", "threadmill", "taper", "dragknife"];
+/// Schleppmesser: wird gezogen, die Spindel bleibt aus
+pub fn is_knife(t: &Value) -> bool {
+    text(t, "type") == "dragknife"
+}
 pub const CONE_TYPES: [&str; 5] = ["vbit", "chamfer", "countersink", "drill", "spotdrill"];
 pub const COATINGS: [&str; 8] = ["none", "tin", "tialn", "altin", "alcrn", "crn", "zrn", "dlc"];
 pub const RIGIDITIES: [&str; 4] = ["weak", "light", "normal", "stiff"];
@@ -551,7 +555,8 @@ impl Libs {
     pub fn recalc_all(&mut self, material: &str) {
         let ids: Vec<String> = self.tools.items.iter().map(|x| id_of(x).to_string()).collect();
         for id in ids {
-            let Some(tl) = self.tools.get(&id).cloned() else { continue };
+            // ein Schleppmesser fräst nicht: seine Werte bleiben
+            let Some(tl) = self.tools.get(&id).cloned().filter(|t| !is_knife(t)) else { continue };
             let r = self.calc_cut(&tl, material);
             let d = json!({ "rpm": r["rpm"], "feedrate": r["feedrate"], "plungeFeed": r["plungeFeed"], "stepZ": r["stepZ"] });
             self.update(Kind::Tools, &id, &d);
@@ -868,6 +873,9 @@ pub fn unzip_json(bytes: &[u8]) -> Option<String> {
 pub fn tool_info(tl: &Value, tx: &Texts) -> String {
     let ty = text(tl, "type");
     let cone = CONE_TYPES.contains(&ty);
+    if is_knife(tl) {
+        return format!("{} · {} · F{}", tx.t("tl.type.dragknife"), tx.tv("nat.knife.info", &[("d", fmt(num(tl, "knifeOff")))]), crate::jsmath::js_num(num(tl, "feedrate")));
+    }
     let mut s = format!("{} · Ø {} mm", tx.t(&format!("tl.type.{ty}")), fmt(num(tl, "diameter")));
     let wear = num(tl, "wearOffset");
     if wear != 0.0 && !cone && ty != "taper" {
@@ -912,6 +920,9 @@ pub fn auto_name(x: &Value, tx: &Texts) -> String {
     let d = fmt(num(x, "diameter"));
     if ["vbit", "chamfer", "countersink", "spotdrill"].contains(&ty) {
         return tx.tv("tl.autoNameAngle", &[("type", typ), ("a", fmt(num(x, "angle"))), ("d", d)]);
+    }
+    if ty == "dragknife" {
+        return format!("{typ} {} mm", fmt(num(x, "knifeOff")));
     }
     if ty == "threadmill" {
         if x.get("threadSingle") == Some(&Value::Bool(true)) {

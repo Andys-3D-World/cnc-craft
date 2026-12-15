@@ -108,6 +108,8 @@ pub(crate) struct Libraries {
     /// laserSettings / plasmaSettings (Felder ab Werk und gespeicherte)
     pub laser: Value,
     pub plasma: Value,
+    /// Reihenfolge der Werkzeuge von Hand (Stellen in `tools`, null = ohne Werkzeug)
+    pub tool_order: Vec<Value>,
 }
 
 /// Einstellung „Datei für Steuerung“ (loadPostSetting in post/postSetting.ts): gilt nur für die gespeicherte Datei
@@ -355,6 +357,21 @@ impl Lib {
     }
     /// Projekt öffnen (mergeProjectTools / mergeProjectLayers / mergeProjectCuts): fehlende Einträge übernehmen; gleiche
     /// Kennung mit anderen Werten → neue Kennung, die Formen werden umgehängt
+    /// Werkzeuge der Projektdatei dazu (die Formen werden umgehängt); gibt die Reihenfolge von Hand (toolorder.rs) als
+    /// Nummern in der Liste, null = Formen ohne Werkzeug
+    fn merge_project(&mut self, p: &Project, all: &mut Vec<Value>) -> Vec<Value> {
+        let at = all.len();
+        // die gemerkten Kennungen ziehen wie Formen mit um
+        all.extend(crate::toolorder::load(p).into_iter().map(|id| json!({ "toolId": id })));
+        self.merge(tool_incoming(p.data.get("tools")), "tools", "t", all, &["toolId", "cutData.toolId"]);
+        all.drain(at..)
+            .filter_map(|s| match str_of(&s, "toolId") {
+                Some("") | None => Some(Value::Null),
+                Some(id) => self.items.iter().position(|t| id_of(t) == Some(id)).map(|i| json!(i)),
+            })
+            .collect()
+    }
+
     fn merge(&mut self, incoming: Vec<Value>, kind: &str, prefix: &str, shapes: &mut [Value], fields: &[&str]) {
         if incoming.is_empty() {
             return;
@@ -605,6 +622,8 @@ fn warn_texts(ws: Option<&Value>, tx: &Texts) -> Vec<String> {
 
 /// Was der Fräs-Auftrag außer den Formen noch weiß (postCtx, MillExtra in camJob.ts)
 struct Extra {
+    /// Reihenfolge der Werkzeuge von Hand (toolorder.rs)
+    tool_order: Vec<Value>,
     foreign: bool,
     table: bool,
     /// zweiseitig: Material unter der Oberseite je Form-Kennung (Zwiebelhaut), sonst null
@@ -649,6 +668,22 @@ impl Job<'_> {
         let l = self.libraries();
         (l.tools, l.tool, l.bed)
     }
+    /// Kennung jedes Werkzeugs (Stelle wie in `tool_library`), wie sie in der Projektdatei steht: beim Zusammenlegen mit der
+    /// Bibliothek kann ein Werkzeug der Datei hier eine neue bekommen – gespeichert wird immer die der Datei
+    pub(crate) fn file_tool_ids(&self) -> Vec<String> {
+        let mut tools = tool_lib(self.settings, self.tx);
+        let inc = tool_incoming(self.project.data.get("tools"));
+        let old: Vec<String> = inc.iter().map(|t| id_of(t).unwrap_or("").to_string()).collect();
+        let mut probe: Vec<Value> = old.iter().map(|id| json!({ "toolId": id })).collect();
+        tools.merge(inc, "tools", "t", &mut probe, &["toolId"]);
+        let was = |id: &str| probe.iter().position(|p| str_of(p, "toolId") == Some(id)).map(|i| old[i].clone());
+        tools.items.iter().map(|t| id_of(t).unwrap_or("")).map(|id| was(id).unwrap_or_else(|| id.to_string())).collect()
+    }
+    /// dazu die Reihenfolge der Werkzeuge von Hand (Stellen in der Liste, null = ohne Werkzeug)
+    pub(crate) fn tool_library_order(&self) -> (Vec<Value>, Option<usize>, Vec<Value>, Vec<Value>) {
+        let l = self.libraries();
+        (l.tools, l.tool, l.bed, l.tool_order)
+    }
 
     /// Werkzeuge, Laser-Ebenen und Plasma-Schnitte wie nach dem Öffnen (mit denen der Projektdatei), die gewählten,
     /// die Formen des aktiven Bettes mit umgehängten Kennungen und die Laser-/Plasma-Einstellungen (laserSettings,
@@ -660,7 +695,7 @@ impl Job<'_> {
         let mut tools = tool_lib(st, self.tx);
         let mut layers = laser_lib(st, self.tx);
         let mut cuts = plasma_lib(st, self.tx);
-        tools.merge(tool_incoming(p.data.get("tools")), "tools", "t", &mut all, &["toolId", "cutData.toolId"]);
+        let tool_order = tools.merge_project(p, &mut all);
         layers.merge(layer_incoming(p.data.get("laserLayers"), "laser"), "laser", "L", &mut all, &["laserLayerId"]);
         cuts.merge(layer_incoming(p.data.get("plasmaCuts"), "plasma"), "plasma", "P", &mut all, &["plasmaCutId"]);
         let start: usize = p.beds[..p.active].iter().map(Vec::len).sum();
@@ -674,7 +709,7 @@ impl Job<'_> {
         if let Some(s) = stored(st, "cnc_craft_plasma_settings").filter(|_| !cuts.reset) {
             plasma = assign(plasma, layer_cuts(json!({ "op": "plasmaSet", "s": s })));
         }
-        Libraries { tools: tools.items, tool: tools.active, layers: layers.items, layer: layers.active, cuts: cuts.items, cut: cuts.active, bed, laser, plasma }
+        Libraries { tools: tools.items, tool: tools.active, layers: layers.items, layer: layers.active, cuts: cuts.items, cut: cuts.active, bed, laser, plasma, tool_order }
     }
 
     /// toolChangeGcode (toolChange.ts): Datei mit Werkzeug-Tabelle immer „M6 T<n>“, sonst nur mit Wechsler (Einstellung
@@ -747,7 +782,7 @@ impl Job<'_> {
         let mut tools = tool_lib(st, self.tx);
         let mut layers = laser_lib(st, self.tx);
         let mut cuts = plasma_lib(st, self.tx);
-        tools.merge(tool_incoming(p.data.get("tools")), "tools", "t", &mut all, &["toolId", "cutData.toolId"]);
+        let tool_order = tools.merge_project(p, &mut all);
         layers.merge(layer_incoming(p.data.get("laserLayers"), "laser"), "laser", "L", &mut all, &["laserLayerId"]);
         cuts.merge(layer_incoming(p.data.get("plasmaCuts"), "plasma"), "plasma", "P", &mut all, &["plasmaCutId"]);
         let start: usize = p.beds[..p.active].iter().map(Vec::len).sum();
@@ -852,7 +887,7 @@ impl Job<'_> {
             Some(t) if !t.pins.is_empty() => used.iter().chain(&t.pins).cloned().collect(),
             _ => used.clone(),
         };
-        let extra = Extra { foreign, table, stock_under: two.as_ref().map_or(Value::Null, |t| t.stock_under.clone()), sources };
+        let extra = Extra { tool_order, foreign, table, stock_under: two.as_ref().map_or(Value::Null, |t| t.stock_under.clone()), sources };
         let inner = self.inner(&mode, &for_inner, &tools, &layers, &cuts, own.as_ref().and_then(|o| o.as_ref().ok()), &extra);
         let mut made = Made::default();
         let (mut g, sections) = match inner {
@@ -1125,10 +1160,10 @@ impl Job<'_> {
         let (foreign, table) = (extra.foreign, extra.table);
         let st = self.settings;
         let tx = self.tx;
-        const TEXTS: [&str; 37] = ["gc.unitMm", "gc.absolute", "gc.safeZ", "gc.tool", "gc.spindleOn", "gc.spinUp", "gc.feed", "gc.shape", "gc.tab", "gc.ramp",
+        const TEXTS: [&str; 38] = ["gc.unitMm", "gc.absolute", "gc.safeZ", "gc.tool", "gc.spindleOn", "gc.spinUp", "gc.feed", "gc.shape", "gc.tab", "gc.ramp",
             "gc.cutData", "gc.circleTooSmall", "gc.toolTooBig", "gc.spindleOff", "gc.park", "gc.end", "gc.toolList", "gc.toolListItem", "gc.toolChange", "gc.helix",
             "gc.finish", "gc.face", "gc.drill", "gc.peck", "gc.chamfer", "gc.thread", "gc.vcarve", "gc.vplug", "gc.skin", "gc.skinCutAll", "gc.skinCut", "gc.flute",
-            "gc.trochoid", "gc.rest", "gc.restNone", "gc.toolLoad", "gc.start"];
+            "gc.trochoid", "gc.rest", "gc.restNone", "gc.toolLoad", "gc.start", "gc.knife"];
         const TEXTS_UI: [&str; 4] = ["gc.threadIn", "gc.threadOut", "gc.threadLeft", "gc.threadRight"];
         const NO_CONTOUR: [&str; 7] = ["vbit", "drill", "spotdrill", "reamer", "countersink", "threadmill", "taper"];
         // Einstellungen des Werkzeug-Rechners (toolSettings): Werte ab Werk, darüber das Gespeicherte
@@ -1172,6 +1207,7 @@ impl Job<'_> {
             "texts": texts,
             "warnTexts": Value::Object(warn_keys.iter().map(|k| (k.to_string(), json!(tx.raw(k)))).collect()),
             "feedAdapt": { "on": fa_on, "minPct": fa_min },
+            "toolOrder": extra.tool_order,
             "probe": { "drOn": dr_on, "drMin": dr_min, "tcMode": tc_mode, "tcPos": tc_pos != 0.0 && !tc_pos.is_nan() },
             "dialText": tx.raw("gc.dial"), "pinText": tx.raw("two.gc.pin"), "remeasure": tx.raw("gc.remeasure"),
         });
@@ -1225,6 +1261,12 @@ impl Job<'_> {
         let mut tools = tool_lib(self.settings, self.tx);
         tools.merge(tool_incoming(self.project.data.get("tools")), "tools", "t", &mut all, &["toolId", "cutData.toolId"]);
         tools.items
+    }
+
+    /// nur Werkzeuge, die sich drehen: für alle Fenster, die die Spindel selbst einschalten (3D, Planfräsen, Muster …).
+    /// Ein Schleppmesser darf dort nicht wählbar sein
+    pub fn tools_mill(&self) -> Vec<Value> {
+        self.tools_now().into_iter().filter(|t| !crate::libdata::is_knife(t)).collect()
     }
 
     /// Gespeichertes Magazin der gewählten Maschine (magazine() in magazineStore.ts, machineKey in placesStore.ts)
@@ -1519,5 +1561,32 @@ mod tests {
         let split = [("cnc_craft_tool_library", tools), ("cnc_craft_post", r#"{"id":"grbl","split":true}"#)];
         // eine Datei je Werkzeug (Zwillinge mill-split-*)
         assert_eq!(run(&both, &split), None);
+    }
+
+    /// Reihenfolge der Werkzeuge von Hand (toolorder.rs) im G-Code – auch wenn die Datei ihre Werkzeuge mitbringt und eine
+    /// Kennung in der Bibliothek schon vergeben ist
+    #[test]
+    fn tool_order_by_hand_reaches_the_program() {
+        let tx = Texts::new("en");
+        let lib = r#"[{"id":"a","name":"A","type":"endmill","diameter":3,"stepZ":1},{"id":"b","name":"B","type":"endmill","diameter":2,"stepZ":1}]"#;
+        let rect = |tool: &str| format!(r#"{{"type":"polyline","points":[{{"x":0,"y":0}},{{"x":60,"y":0}},{{"x":60,"y":60}}],"closed":true,"x":0,"y":0,"w":60,"h":60,"toolId":"{tool}","millingMode":"pocket","millingDepth":-1}}"#);
+        let names = |tools: &str, order: &[&str]| -> Vec<String> {
+            let text = format!(r#"{{"format":"cnc-craft-project","machineMode":"mill","tools":{tools},"shapes":[{},{}]}}"#, rect("a"), rect("b"));
+            let mut p = Project::parse(&text).ok().unwrap();
+            crate::toolorder::store(&mut p, &order.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+            let st = Settings::from_map([("cnc_craft_tool_library".to_string(), lib.to_string())].into_iter().collect());
+            let made = Job { project: &p, settings: &st, tx: &tx, grbl: None }.make().ok().unwrap();
+            made.section_tools.into_iter().map(|t| t.unwrap().1).collect()
+        };
+        assert_eq!(names("[]", &[]), ["B", "A"]);
+        assert_eq!(names("[]", &["a", "b"]), ["A", "B"]);
+        // the file's own "a" is another cutter: it gets a new id, the order follows it
+        let own = r#"[{"id":"a","name":"Own","type":"endmill","diameter":5,"stepZ":1}]"#;
+        assert_eq!(names(own, &[]), ["B", "Own"]);
+        assert_eq!(names(own, &["a", "b"]), ["Own", "B"]);
+        // dragging stores the ids of the file, not the new ones
+        let p = Project::parse(&format!(r#"{{"format":"cnc-craft-project","machineMode":"mill","tools":{own},"shapes":[{}]}}"#, rect("a"))).ok().unwrap();
+        let st = Settings::from_map([("cnc_craft_tool_library".to_string(), lib.to_string())].into_iter().collect());
+        assert_eq!(Job { project: &p, settings: &st, tx: &tx, grbl: None }.file_tool_ids(), ["a", "b", "a"]);
     }
 }

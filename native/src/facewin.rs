@@ -314,7 +314,7 @@ pub fn open_spoil(project: &crate::project::Project, st: &crate::settings::Setti
 
 /// Fenster mit dieser Fläche öffnen (setup() in facingh.rs); ohne Werkzeug eine Meldung
 pub fn open(start: Start, project: &crate::project::Project, st: &crate::settings::Settings, tx: &Texts) -> Result<Face, String> {
-    let tools = crate::gcode::Job { project, settings: st, tx, grbl: None }.tools_now();
+    let tools = crate::gcode::Job { project, settings: st, tx, grbl: None }.tools_mill();
     Face::new(start, tools, st.json(KEY).as_ref()).ok_or_else(|| tx.t("face.noTool"))
 }
 

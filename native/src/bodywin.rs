@@ -596,7 +596,7 @@ impl App {
         }
         if do_mill {
             let before = self.project.shapes().to_vec();
-            let tools = crate::gcode::Job { project: &self.project, settings: &crate::settings::Settings::load(), tx: &self.tx, grbl: None }.tools_now();
+            let tools = crate::gcode::Job { project: &self.project, settings: &crate::settings::Settings::load(), tx: &self.tx, grbl: None }.tools_mill();
             let thick = self.body_stock_thick();
             let mut sel = self.ed.sel.clone();
             let mut seed = self.ed.seed;
