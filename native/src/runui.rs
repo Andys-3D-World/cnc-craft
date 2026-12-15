@@ -106,11 +106,14 @@ impl App {
     }
 
     /// Start-Checkliste (src-ui/startlist.rs): jeder Punkt ein Haken, „Starten“ erst mit allen; Abbrechen, Escape oder
-    /// Schließen senden nichts. Ohne „nicht mehr zeigen“: das Probestück schreibt keine Einstellungen der App.
+    /// Schließen senden nichts. „Nicht mehr zeigen“ gilt erst mit „Starten“ und landet in der Datei des Probestücks
+    /// (`cnc_craft_start_checklist` = "0"; wieder an unter Auftrag → Ausgabe → Vor dem Start, jobout.rs).
     fn checklist(&mut self, ctx: &egui::Context) {
         let tx = &self.tx;
         let Some(Pending { phase: Phase::Checklist { kind, ticks }, .. }) = self.runner.pending.as_mut() else { return };
         let items = run::checklist_items(kind);
+        let off_id = egui::Id::unique("nat-start-checklist-off");
+        let mut off: bool = ctx.data(|d| d.get_temp(off_id)).unwrap_or(false);
         let (mut open, mut go, mut cancel) = (true, false, false);
         egui::Window::new(tx.t(&format!("scl.title.{kind}")))
             .id(egui::Id::unique("nat-start-checklist"))
@@ -127,6 +130,8 @@ impl App {
                         ui.checkbox(t, plain(&tx.t(&format!("scl.{kind}.{item}"))));
                     }
                 }
+                ui.add_space(4.0);
+                ui.checkbox(&mut off, egui::RichText::new(plain(&tx.t("scl.off"))).size(11.0).color(crate::theme::MUTED));
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     let all = ticks.iter().all(|t| *t);
@@ -137,9 +142,17 @@ impl App {
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             cancel = true;
         }
+        if cancel || !open || go {
+            ctx.data_mut(|d| d.remove::<bool>(off_id));
+        } else {
+            ctx.data_mut(|d| d.insert_temp(off_id, off));
+        }
         let out = if cancel || !open {
             self.runner.cancel(&mut self.link, &self.tx)
         } else if go {
+            if off {
+                self.checklist_store(false);
+            }
             let print = run::fingerprint(&self.project);
             self.runner.conn_opts = self.conn_opts_now();
             self.runner.confirm(&mut self.link, &print, &self.tx)

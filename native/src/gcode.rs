@@ -142,6 +142,11 @@ impl PostSetting {
 /// generateGcodeFull die Werte für seinen Lauf fest (cam.ts, withRunSettings). Das Probestück macht dieselbe Datei (Zwillinge).
 const POST_CTX_REACHES_JOB: bool = true;
 
+/// Alle Steuerungen (POSTS, src-wasm/posts.rs) in der Reihenfolge der Auswahl
+pub fn post_list() -> Vec<Value> {
+    posts::posts().ok().and_then(|v| v.as_array().cloned()).unwrap_or_default()
+}
+
 /// Eintrag der Steuerung (postById): unbekannt = die erste (GRBL)
 fn post_by_id(id: &str) -> Value {
     let all = posts::posts().ok().and_then(|v| v.as_array().cloned()).unwrap_or_default();
