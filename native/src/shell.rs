@@ -1284,7 +1284,8 @@ impl App {
                     (2, 1) => self.machine_move_tab(ui),
                     (2, 2) => {
                         self.spindle_section(ui);
-                        self.machine_tool_tab(ui)
+                        self.machine_tool_tab(ui);
+                        self.vfd_section(ui)
                     }
                     (2, 3) => self.machine_extra_tab(ui),
                     (1, 0) => self.job_tab(ui),

@@ -17,7 +17,7 @@
 //!   modbus.rs  – Modbus TCP/RTU (async, Zeitlimit + Wiederholen) – Rahmen/CRC mit Tests
 //!   remote.rs  – Handy-Ansicht im Heimnetz (Stand, Pause, Stopp)
 //!   watchdir.rs – überwachter Ordner (G-Code-Dateien anderer Programme)
-//!   vfd.rs     – Frequenzumrichter (Spindel) per Modbus: Drehzahl, Richtung, Störung – Profile
+//!   vfd.rs     – Frequenzumrichter (Spindel) per Modbus: Drehzahl, Richtung, Störung – Profile (Befehle: vfdcmd.rs)
 //!
 //! Die Oberfläche ruft die Befehle unten per invoke(...) auf und bekommt Ereignisse:
 //!   machine-welcome, machine-status, machine-line, machine-alarm, machine-disconnected,
@@ -220,6 +220,7 @@ mod testcard;
 mod update;
 mod usb_k40;
 mod vfd;
+mod vfdcmd;
 mod workshop;
 mod remote;
 mod watchdir;
@@ -2922,12 +2923,12 @@ pub fn run() {
             watch_clear,
             watch_read,
             gcode_expand_cycles,
-            vfd::vfd_profiles,
-            vfd::vfd_connect,
-            vfd::vfd_disconnect,
-            vfd::vfd_set_speed,
-            vfd::vfd_set_direction,
-            vfd::vfd_status,
+            vfdcmd::vfd_profiles,
+            vfdcmd::vfd_connect,
+            vfdcmd::vfd_disconnect,
+            vfdcmd::vfd_set_speed,
+            vfdcmd::vfd_set_direction,
+            vfdcmd::vfd_status,
             update::update_install,
             update::update_restart
         ])
@@ -2936,7 +2937,7 @@ pub fn run() {
         .on_window_event(|_window, event| {
             if let tauri::WindowEvent::Destroyed = event {
                 close_all();
-                vfd::stop_blocking(); // Spindel am Umrichter (Modbus) ebenfalls anhalten
+                vfdcmd::stop_blocking(); // Spindel am Umrichter (Modbus) ebenfalls anhalten
             }
         })
         .build(tauri::generate_context!())
@@ -2945,7 +2946,7 @@ pub fn run() {
         .run(|_app, event| {
             if let tauri::RunEvent::Exit = event {
                 close_all();
-                vfd::stop_blocking();
+                vfdcmd::stop_blocking();
             }
         });
 }

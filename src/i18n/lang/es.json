@@ -8738,6 +8738,8 @@
   "nat.errSave": "Error al guardar: {e}",
   "nat.lang": "Idioma",
   "nat.machUntested": "Versión de prueba: el control de la máquina aún no se ha probado en una máquina real. Prueba primero sin pieza, con la mano en la parada de emergencia. El software no es una parada de emergencia.",
+  "nat.frameGrblOnly": "Versión de prueba: recorrer el marco solo funciona aquí con GRBL, grblHAL o FluidNC. Para Marlin, Ruida y K40 usa la aplicación.",
+  "nat.ok": "Aceptar",
   "nat.fontsMissing": "No se encontraron las fuentes incluidas (carpeta public/fonts). Inicia la versión de prueba desde la carpeta de CNC Craft – las fuentes del sistema siguen funcionando.",
   "nat.simOpenTip": "Cargar un archivo de G-code y reproducirlo aquí. Solo se muestra y nunca se envía a una máquina.",
   "nat.simTooBig": "{name} supera {mb} MB: demasiado grande para la simulación.",

@@ -8738,6 +8738,8 @@
   "nat.errSave": "Speichern fehlgeschlagen: {e}",
   "nat.lang": "Sprache",
   "nat.machUntested": "Probestück: Die Maschinensteuerung hier ist noch an keiner echten Maschine ausprobiert. Erst ohne Werkstück testen, die Hand am Not-Aus. Die Software ist kein Not-Aus.",
+  "nat.frameGrblOnly": "Probestück: Rahmen abfahren geht hier nur mit GRBL, grblHAL oder FluidNC. Für Marlin, Ruida und K40 bitte die App nehmen.",
+  "nat.ok": "OK",
   "nat.fontsMissing": "Mitgelieferte Schriften nicht gefunden (Ordner public/fonts). Das Probestück aus dem CNC-Craft-Ordner starten – Systemschriften gehen trotzdem.",
   "nat.simOpenTip": "G-Code-Datei laden und hier abspielen. Sie wird nur angezeigt und nie an eine Maschine geschickt.",
   "nat.simTooBig": "{name} ist größer als {mb} MB – zu groß für die Simulation.",

@@ -40,6 +40,8 @@ rayon = "1"
 gilrs = "0.11"
 # Handy-Ansicht: Code und Sitzung (remote.rs der App, gleiche Version wie src-tauri)
 getrandom = "0.3"
+# Frequenzumrichter per Modbus (modbus.rs, vfd.rs der App): dieselben tokio-Teile wie src-tauri
+tokio = { version = "1", features = ["net", "time", "io-util", "rt", "sync"] }
 
 # USB-Kameras (Webcam, usbcam.rs). Mac: AVFoundation direkt über objc2 (gleiche Familie wie winit; nokhwa zieht am Mac das
 # alte Paket `block` mit einer künftig verbotenen Stelle). Windows/Linux: nokhwa ohne „decoding“ (mozjpeg, C) –

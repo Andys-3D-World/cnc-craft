@@ -458,7 +458,9 @@ mod tests {
     use std::collections::VecDeque;
     use std::sync::{Arc, Mutex};
 
-    fn block<F: Future>(f: F) -> F::Output { tauri::async_runtime::block_on(f) }
+    fn block<F: Future>(f: F) -> F::Output {
+        tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(f)
+    }
 
     #[test]
     fn crc16_known_values() {

@@ -211,9 +211,13 @@ impl App {
         let had_done = self.link.last_done.is_some();
         for l in self.link.poll(&self.tx) {
             if !l.is_empty() {
+                // Antwort auf M119 (Marlin) für die Lämpchen (pintab.rs)
+                self.pin_marlin_line(&l);
                 self.log(l);
             }
         }
+        self.pin_poll(ctx);
+        self.vfd_poll(ctx);
         // beim Verbinden: Bett lesen, Referenzfahrt nur nach Rückfrage (connauto.rs)
         self.auto_conn_frame(ctx);
         // Job zu Ende: Plasma-Einstiche zählen (a11b.rs)
@@ -899,6 +903,8 @@ impl App {
         if let Some(m) = self.link.mpos {
             ui.label(egui::RichText::new(self.tx.tv("m.mpos", &[("x", fmt_mm(m[0])), ("y", fmt_mm(m[1])), ("z", fmt_mm(m[2]))])).font(theme::mono(9.4)).color(MUTED));
         }
+        // Eingänge, Endschalter testen / M119 (pintab.rs)
+        self.pin_section(ui);
         let gw = (w - 8.0) / 3.0;
         let mut clicked: Option<&str> = None;
         // (Kennung, Symbol, Text, Hinweis) – Symbole aus src-wasm/icons.rs statt der Emojis der App (die Schrift hat keine)
@@ -923,6 +929,8 @@ impl App {
         }
         ui.add_space(4.0);
         self.machine_zero_parts(ui);
+        // Rahmen abfahren, Auftrag hier starten, Einrichteblatt (jobtools.rs)
+        self.position_job_section(ui);
         self.note_untested(ui);
     }
 
