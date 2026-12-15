@@ -8741,6 +8741,7 @@
   "nat.boxes": "{n} vormen (afbeeldingen, tekst …) alleen als kader",
   "nat.opened": "{name} geopend",
   "nat.saved": "{name} opgeslagen",
+  "nat.saveAs": "Project opslaan als … (Ctrl+Shift+S) – nieuwe naam of map",
   "nat.errOpen": "Bestand kan niet worden gelezen: {e}",
   "nat.errSave": "Opslaan mislukt: {e}",
   "nat.lang": "Taal",

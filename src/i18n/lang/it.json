@@ -8741,6 +8741,7 @@
   "nat.boxes": "{n} forme (immagini, testo …) solo come riquadro",
   "nat.opened": "{name} aperto",
   "nat.saved": "{name} salvato",
+  "nat.saveAs": "Salva progetto con nome … (Ctrl+Maiusc+S) – nuovo nome o cartella",
   "nat.errOpen": "Impossibile leggere il file: {e}",
   "nat.errSave": "Salvataggio non riuscito: {e}",
   "nat.lang": "Lingua",

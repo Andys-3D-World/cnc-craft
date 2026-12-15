@@ -8741,6 +8741,7 @@
   "nat.boxes": "{n} shapes (images, text …) shown as frames only",
   "nat.opened": "{name} opened",
   "nat.saved": "{name} saved",
+  "nat.saveAs": "Save project as … (Ctrl+Shift+S) – new name or folder",
   "nat.errOpen": "Cannot read the file: {e}",
   "nat.errSave": "Saving failed: {e}",
   "nat.lang": "Language",

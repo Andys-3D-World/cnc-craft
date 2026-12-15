@@ -5,10 +5,13 @@
 use crate::App;
 use eframe::egui::{self, Response};
 use serde_json::Value;
+use std::borrow::Cow;
 
 /// Ein Eintrag: Text, Befehl, Taste, gesperrt
 pub enum Entry {
-    Item(String, &'static str, Option<String>, bool),
+    Item(String, Cow<'static, str>, Option<String>, bool),
+    /// Text, Befehl, Farbe (Laser-Ebene mit Farbfeld)
+    Color(String, String, String),
     Sub(String, Vec<Entry>, bool),
     Sep,
 }
@@ -27,7 +30,7 @@ fn ty(s: &Value) -> &str {
 
 impl App {
     fn it(&self, key: &str, cmd: &'static str, kbd: Option<String>, off: bool) -> Entry {
-        Entry::Item(self.tx.t(key), cmd, kbd, off)
+        Entry::Item(self.tx.t(key), cmd.into(), kbd, off)
     }
 
     /// Menü für die Auswahl (shape_menu)
@@ -80,7 +83,7 @@ impl App {
         }
         // neu einlesen nur, wenn eine gewählte Form aus einer Datei stammt (canReimport)
         if !sel.iter().any(|s| crate::reimpwin::can_reimport(s)) {
-            out.retain(|e| !matches!(e, Entry::Item(_, "reimport", ..)));
+            out.retain(|e| !matches!(e, Entry::Item(_, c, ..) if c == "reimport"));
         }
         if kind == "mill" {
             out.push(self.it("cm.relief", "relief", None, false));
@@ -142,9 +145,10 @@ impl App {
             self.it("cm.dedupe", "dedupe", None, false),
             self.it("cm.cutStart", "cutStart", None, false),
             self.it("cm.reverseDir", "reverseDir", None, false),
-            Entry::Sep,
-            Entry::Item(self.tx.tv("cm.exportSel", &[("n", n.to_string())]), "exportSel", None, false),
         ]);
+        out.extend(self.layer_entries(&sel));
+        out.push(Entry::Sep);
+        out.push(self.export_entries(false, self.tx.tv("cm.exportSel", &[("n", n.to_string())]), false));
         out
     }
 
@@ -159,7 +163,7 @@ impl App {
             self.it("cm.selectAll", "selectAll", Some(ctrl("A")), !any),
             self.it("cm.dedupe", "dedupe", None, !any),
             self.it("cm.selectOpen", "selectOpen", None, !any),
-            self.it("cm.exportAll", "exportAll", None, !any),
+            self.export_entries(true, self.tx.t("cm.exportAll"), !any),
             Entry::Sep,
             self.it("cm.zoomFit", "zoomFit", Some("F".into()), false),
         ]
@@ -178,7 +182,7 @@ impl App {
             self.a2.ctx_entries = Some(if self.a2.ctx_on_sel { self.shape_menu() } else { self.canvas_menu() });
         }
         let Some(entries) = self.a2.ctx_entries.take() else { return };
-        let mut run: Option<&'static str> = None;
+        let mut run: Option<String> = None;
         let shown = resp.context_menu(|ui| {
             ui.set_min_width(220.0);
             self.menu_entries(ui, &entries, &mut run);
@@ -187,11 +191,11 @@ impl App {
             self.a2.ctx_entries = Some(entries);
         }
         if let Some(c) = run {
-            self.command(c);
+            self.command(&c);
         }
     }
 
-    fn menu_entries(&self, ui: &mut egui::Ui, list: &[Entry], run: &mut Option<&'static str>) {
+    fn menu_entries(&self, ui: &mut egui::Ui, list: &[Entry], run: &mut Option<String>) {
         for e in list {
             match e {
                 Entry::Sep => {
@@ -206,7 +210,17 @@ impl App {
                     let r = ui.add_enabled(ok, b);
                     let r = if !off && !ok { r.on_disabled_hover_text(self.tx.t("nat.notYet")) } else { r };
                     if r.clicked() {
-                        *run = Some(cmd);
+                        *run = Some(cmd.to_string());
+                        ui.close();
+                    }
+                }
+                Entry::Color(label, cmd, color) => {
+                    // Farbfeld vor dem Namen: Platz im Text freihalten
+                    let r = ui.add(egui::Button::new(format!("      {label}")));
+                    let sw = egui::Rect::from_center_size(egui::pos2(r.rect.min.x + 13.0, r.rect.center().y), egui::Vec2::splat(11.0));
+                    ui.painter().rect_filled(sw, 3, crate::libtab::hex(color));
+                    if r.clicked() {
+                        *run = Some(cmd.clone());
                         ui.close();
                     }
                 }

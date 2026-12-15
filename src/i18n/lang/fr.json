@@ -8741,6 +8741,7 @@
   "nat.boxes": "{n} formes (images, texte …) affichées en cadre seulement",
   "nat.opened": "{name} ouvert",
   "nat.saved": "{name} enregistré",
+  "nat.saveAs": "Enregistrer le projet sous … (Ctrl+Maj+S) – nouveau nom ou dossier",
   "nat.errOpen": "Impossible de lire le fichier : {e}",
   "nat.errSave": "Échec de l'enregistrement : {e}",
   "nat.lang": "Langue",

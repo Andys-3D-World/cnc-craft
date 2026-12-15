@@ -834,6 +834,11 @@ mod flashpage;
 mod wifipage;
 mod wiredraw;
 mod natstore;
+mod basecmd;
+mod takeover;
+mod bedtools;
+mod projlib;
+mod projsafe;
 // Werkstatt-Sync (sync.rs/synch.rs/lsync.rs der App): Abgleich libsync.rs, Sicherung über store.rs
 #[path = "../../src-tauri/src/store.rs"]
 #[allow(dead_code)]
@@ -921,7 +926,7 @@ mod design3d;
 
 use eframe::egui::{self, RichText};
 use eframe::egui_wgpu::{self, wgpu};
-use project::{LoadError, Project, Seg};
+use project::{Project, Seg};
 use std::path::PathBuf;
 use texts::Texts;
 
@@ -931,7 +936,7 @@ pub const KEYS: &[&str] = &[
     "nat.rp.libPage", "nat.title", "nat.trial", "nat.open", "nat.saveAs", "nat.fit", "nat.gpu", "nat.gpuNow", "nat.gpuList", "nat.gpuAuto",
     "nat.gpuSaved", "nat.gpuMac", "nat.gpuRestart", "nat.type.discrete", "nat.type.integrated", "nat.type.virtual",
     "nat.type.cpu", "nat.type.other", "nat.status", "nat.frame", "nat.cursor", "nat.empty", "nat.boxes", "nat.opened",
-    "nat.saved", "nat.errOpen", "nat.errSave", "nat.lang", "nat.notYet", "nat.machUntested", "nat.pr.limits", "nat.camz.noPicture", "nat.camz.unsafe", "nat.camw.burnLoad", "nat.camw.burnLoaded", "nat.cam.denied",
+    "nat.saved", "nat.saveAs", "nat.errOpen", "nat.errSave", "nat.lang", "nat.notYet", "nat.machUntested", "nat.pr.limits", "nat.camz.noPicture", "nat.camz.unsafe", "nat.camw.burnLoad", "nat.camw.burnLoaded", "nat.cam.denied",
     "nat.gc.refuse", "nat.gc.settings", "nat.gc.noSettings",
     "nat.gc.badSettings",
     "nat.run.reload", "nat.run.grblOnly", "nat.run.notIdle", "nat.run.toolChange", "nat.run.limitsApp", "nat.tc.rackOff", "nat.tc.noMagazine", "nat.mag.sureFirst",
@@ -1059,6 +1064,10 @@ struct App {
     /// Updates (updater.rs)
     upd: updater::Upd,
     about: updwin::AboutUi,
+    /// ungespeicherte Änderungen, automatische Sicherung (projsafe.rs); Bibliothek und Projekt (projlib.rs)
+    safe: projsafe::Safe,
+    mirror: projlib::Mirror,
+    beds: bedtools::BedTools,
 }
 
 impl App {
@@ -1135,7 +1144,11 @@ impl App {
             wf: Default::default(),
             upd: Default::default(),
             about: Default::default(),
+            safe: Default::default(),
+            mirror: Default::default(),
+            beds: Default::default(),
         };
+        app.take_over(get(gens::oldapp::MARK).is_some());
         app.dt_init();
         app.chrome_load();
         app.prog_load();
@@ -1171,33 +1184,6 @@ impl App {
         self.view.mat_fills.clear();
         self.view.set(&segs, self.project.bed, fit);
         self.view.zones = project::keep_zones(self.project.shapes());
-    }
-
-    fn open_path(&mut self, p: PathBuf) {
-        let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-        match std::fs::read_to_string(&p) {
-            Ok(text) => match Project::parse(&text) {
-                Ok(pr) => {
-                    self.project = pr;
-                    linked::clean_project(&mut self.project);
-                    self.recent_note(&p);
-                    self.path = Some(p);
-                    self.ed.reset();
-                    self.refresh(true);
-                    let m = self.tx.tv("nat.opened", &[("name", name)]);
-                    self.log(m);
-                }
-                Err(LoadError::Broken) => self.log(self.tx.t("proj.errBroken")),
-                Err(LoadError::Invalid) => self.log(self.tx.t("proj.errInvalid")),
-            },
-            Err(e) => self.log(self.tx.tv("nat.errOpen", &[("e", e.to_string())])),
-        }
-    }
-
-    fn open_dialog(&mut self) {
-        if let Some(p) = rfd::FileDialog::new().add_filter("CNC Craft", &["cncc"]).pick_file() {
-            self.open_path(p);
-        }
     }
 
     /// Import: Dateien wählen (alle Formate, die das Probestück kann) und einlesen
@@ -1279,24 +1265,6 @@ impl App {
                 }
             }
             Err(e) => err(self, e),
-        }
-    }
-
-    fn save_as(&mut self) {
-        let name = self.path.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "cnc-craft.cncc".into());
-        let mut d = rfd::FileDialog::new().add_filter("CNC Craft", &["cncc"]).set_file_name(&name);
-        if let Some(dir) = self.path.as_ref().and_then(|p| p.parent()) {
-            d = d.set_directory(dir);
-        }
-        let Some(p) = d.save_file() else { return };
-        match std::fs::write(&p, self.project.to_text()) {
-            Ok(()) => {
-                let m = self.tx.tv("nat.saved", &[("name", p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default())]);
-                self.log(m);
-                self.recent_note(&p);
-                self.path = Some(p);
-            }
-            Err(e) => self.log(self.tx.tv("nat.errSave", &[("e", e.to_string())])),
         }
     }
 
@@ -1419,6 +1387,8 @@ impl App {
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        self.lib_sync();
+        self.safe_frame(&ctx);
         self.machine_poll(&ctx);
         self.probe_poll(&ctx);
         self.tc_poll(&ctx);
@@ -1497,6 +1467,8 @@ impl eframe::App for App {
         // Start in Vorbereitung: Antwort auf $$ abwarten, Checkliste zeigen (run.rs, runui.rs)
         self.run_frame(&ctx);
         self.resume_frame(&ctx);
+        self.bed_frame(&ctx);
+        self.safe_windows(&ctx);
         // zuletzt: helles Thema färbt alles Gemalte um (a2.rs, lighttheme.rs)
         self.a2_windows(&ctx);
         self.bench_step(&ctx, frame);
@@ -1523,6 +1495,8 @@ impl eframe::App for App {
         self.link.close_blocking();
         // Spindel am Umrichter (Modbus) ebenfalls anhalten, wie vfd::stop_blocking der App
         self.vfd_on_exit();
+        // erst wenn die Maschine steht: nicht gespeicherte Änderungen sichern
+        self.safe_on_exit();
         // ganz zuletzt: neue Version starten (updater.rs) – erst wenn alle Maschinen angehalten sind
         if let Some(a) = self.upd.at_exit.take() {
             updater::finish(&a);
