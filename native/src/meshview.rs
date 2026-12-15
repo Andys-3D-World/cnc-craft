@@ -1,10 +1,14 @@
 //! KLEINER 3D-BETRACHTER für Dreiecksnetze im Probestück (wie Viewer3D / viewer3d.rs der App, nur Anzeige):
 //! Netze in eigener Farbe, beidseitig beleuchtet wie der Shader der App (0.42 + 0.62·|n·Licht|), dazu Linien (z. B. die
 //! Schnittebene). Kamera aus sim3d.rs (drehen um die Mitte, neigen, Zoom um den Mauszeiger, Verschieben mit rechts
-//! oder Umschalt), Doppelklick = wieder einpassen. Gezeichnet mit egui, von hinten nach vorn sortiert.
+//! oder Umschalt), Doppelklick = wieder einpassen. Gezeichnet auf der Grafikkarte mit Tiefenpuffer und dem Aussehen des
+//! Materials (mesh3d.rs, Netze mit `look`); geht die Grafikkarte nicht, mit egui von hinten nach vorn sortiert.
+use crate::matlook::{self, Look};
+use crate::mesh3d;
 use crate::sim3d::{Cam, Preset};
 use eframe::egui::{self, Color32, Rect, Sense, Stroke, Vec2};
 use std::f32::consts::PI;
+use std::sync::Arc;
 
 pub type V = [f64; 3];
 pub type T = [V; 3];
@@ -14,20 +18,30 @@ const LIGHT: [f64; 3] = [-0.35, -0.45, 0.82];
 /// so viele Dreiecke werden höchstens beidseitig gezeichnet (darüber nur die Vorderseiten)
 const BOTH_MAX: usize = 120_000;
 
-/// ein Netz: Dreiecke und Grundfarbe
+/// ein Netz: Dreiecke, Grundfarbe und (wenn es Material ist) sein Aussehen
 pub struct Item<'a> {
     pub tris: &'a [T],
     pub color: [f32; 3],
+    pub look: Option<Look>,
 }
 
 pub struct MeshView {
     pub cam: Cam,
     fit: bool,
+    /// Nummer der Ansicht auf der Grafikkarte und das zuletzt hochgeladene Netz (Fingerabdruck)
+    gid: u64,
+    gpu: Option<Arc<mesh3d::GpuMesh>>,
 }
 
 impl Default for MeshView {
     fn default() -> Self {
-        MeshView { cam: Cam::new(Preset::Iso), fit: true }
+        MeshView { cam: Cam::new(Preset::Iso), fit: true, gid: mesh3d::new_id(), gpu: None }
+    }
+}
+
+impl Drop for MeshView {
+    fn drop(&mut self) {
+        mesh3d::forget(self.gid);
     }
 }
 
@@ -117,7 +131,12 @@ impl MeshView {
         }
         let p = ui.painter_at(r);
         p.rect_filled(r, 10.0, crate::theme::BG_INPUT);
-        self.paint(&p, r, items, lines);
+        if mesh3d::ready() {
+            self.paint_gpu(&p, r, items, b);
+            self.paint_lines(&p, r, lines);
+        } else {
+            self.paint(&p, r, items, lines);
+        }
         ray
     }
 
@@ -136,6 +155,37 @@ impl MeshView {
         let far = 1e4;
         let o = std::array::from_fn(|k| c[k] + x * ex[k] + y * ey[k] + eye[k] * far);
         (o, eye.map(|v| -v))
+    }
+
+    /// Richtung zum Betrachter (Welt)
+    fn eye(&self) -> [f32; 3] {
+        let (cy, sy, cp, sp) = (self.cam.yaw.cos(), self.cam.yaw.sin(), self.cam.pitch.cos(), self.cam.pitch.sin());
+        [-sp * sy, -sp * cy, cp]
+    }
+
+    /// auf der Grafikkarte: Netz nur bei einer Änderung neu aufbauen (Fingerabdruck aller Punkte)
+    fn paint_gpu(&mut self, p: &egui::Painter, r: Rect, items: &[Item], b: Option<[f64; 6]>) {
+        let mut key = 0xcbf2_9ce4_8422_2325u64;
+        for it in items {
+            key = matlook::hash_tris(key, it.tris);
+            key = matlook::hash_tris(key, &[[[it.look.map_or(0.0, |l| l.round as f64), 0.0, 0.0]; 3]]);
+        }
+        if self.gpu.as_ref().is_none_or(|g| g.key != key) {
+            let list: Vec<(&[T], [f32; 3], Option<&Look>)> = items.iter().map(|i| (i.tris, i.color, i.look.as_ref())).collect();
+            self.gpu = Some(Arc::new(mesh3d::GpuMesh::from_items(key, &list)));
+        }
+        let Some(mesh) = &self.gpu else { return };
+        let styles: Vec<mesh3d::Style> = items.iter().map(|i| i.look.map_or(mesh3d::Style::Plain, mesh3d::Style::Look)).collect();
+        let f = mesh3d::Frame { cam: &self.cam, bounds: b, model: matlook::IDENTITY, eye: self.eye() };
+        mesh3d::paint(p, r, self.gid, mesh, &styles, &f);
+    }
+
+    fn paint_lines(&self, p: &egui::Painter, r: Rect, lines: &[(V, V, Color32)]) {
+        let pr = self.cam.proj(r.size());
+        let at = |q: V| pr.at([q[0] as f32, q[1] as f32, q[2] as f32]) + r.min.to_vec2();
+        for (a, b, c) in lines {
+            p.line_segment([at(*a), at(*b)], Stroke::new(1.5, *c));
+        }
     }
 
     fn paint(&self, p: &egui::Painter, r: Rect, items: &[Item], lines: &[(V, V, Color32)]) {
@@ -173,9 +223,7 @@ impl MeshView {
         if !mesh.is_empty() {
             p.add(egui::Shape::mesh(mesh));
         }
-        for (a, b, c) in lines {
-            p.line_segment([at(*a), at(*b)], Stroke::new(1.5, *c));
-        }
+        self.paint_lines(p, r, lines);
     }
 }
 
@@ -186,7 +234,7 @@ mod tests {
     #[test]
     fn bounds_and_shade() {
         let t: Vec<T> = vec![[[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [0.0, 5.0, 2.0]]];
-        assert_eq!(bounds_of(&[Item { tris: &t, color: [1.0; 3] }]), Some([0.0, 0.0, 0.0, 10.0, 5.0, 2.0]));
+        assert_eq!(bounds_of(&[Item { tris: &t, color: [1.0; 3], look: None }]), Some([0.0, 0.0, 0.0, 10.0, 5.0, 2.0]));
         assert_eq!(bounds_of(&[]), None);
         // gleiche Farbe von beiden Seiten
         assert_eq!(shade([0.5, 0.5, 0.5], [0.0, 0.0, 1.0]), shade([0.5, 0.5, 0.5], [0.0, 0.0, -1.0]));

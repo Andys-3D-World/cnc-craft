@@ -8,12 +8,13 @@
 //! Welche Ansichten es gibt, gemerkte Einstellungen (cnc_craft_view3d, hier in der Datei des Probestücks), Dicke und die
 //! Info-Zeilen wie v3dh.rs. Geöffnet über den Befehl „view3d“ und den Knopf „3D-Vorschau“ der Drehachse (rpjob.rs).
 //!
-//! Anders als in der App: gezeichnet mit dem kleinen 3D-Betrachter (meshview.rs) statt WebGL – Farben des Materials statt
-//! Material-Bild, die Gravur als Linien auf der Oberfläche statt als Bild; Gewindegänge (threadMesh.ts) wie die App; das
+//! Anders als in der App: gezeichnet mit dem kleinen 3D-Betrachter (meshview.rs, auf der Grafikkarte mit dem Aussehen des
+//! Materials wie look.ts, sonst Farben) statt WebGL, die Gravur als Linien auf der Oberfläche statt als Bild; Gewindegänge (threadMesh.ts) wie die App; das
 //! Fräsergebnis rechnet mit höchstens MAX_CELLS Zellen (App 5 Mio.), damit der Betrachter flüssig bleibt. Nur Anzeige.
 use crate::carvescene::{self, Carve};
 use crate::carvesim::{self, CarveResult};
 use crate::jsmath::{js_num, to_fixed};
+use crate::matlook::{self, Look};
 use crate::meshview::{Item, MeshView, T, V};
 use crate::project::MM_TO_PX;
 use crate::settings::Settings;
@@ -159,8 +160,24 @@ impl Input {
 #[derive(Default)]
 pub struct Built {
     pub meshes: Vec<(Vec<T>, Rgb)>,
+    /// Aussehen je Netz (gleiche Reihenfolge wie `meshes`; fehlt = nur Farbe) wie MeshLook der App (look.ts)
+    pub looks: Vec<Option<Look>>,
     pub lines: Vec<(V, V, Color32)>,
     pub info: String,
+}
+
+impl Built {
+    /// Netz mit Farbe und Aussehen anhängen
+    pub fn add(&mut self, tris: Vec<T>, color: Rgb, look: Option<Look>) {
+        self.looks.resize(self.meshes.len(), None);
+        self.meshes.push((tris, color));
+        self.looks.push(look);
+    }
+
+    /// für den Betrachter
+    pub fn items(&self) -> Vec<Item<'_>> {
+        self.meshes.iter().enumerate().map(|(k, (t, c))| Item { tris: t, color: *c, look: self.looks.get(k).copied().flatten() }).collect()
+    }
 }
 
 fn rgb32(c: Rgb) -> Color32 {
@@ -202,9 +219,13 @@ pub fn parts_scene(inp: &Input, mat_id: &str, thickness: f64, sheet: bool, lift:
     for (k, body) in bodies.iter().enumerate() {
         let off = [0.0, 0.0, if k == 0 && n > 0 && sheet { lift } else { 0.0 }];
         let side = if n == 0 { col(m.core, 0.78) } else { edge };
-        out.meshes.push((tri_list(&body.top, off), top));
-        out.meshes.push((tri_list(&body.bottom, off), bottom));
-        out.meshes.push((tri_list(&body.side, off), side));
+        // Aussehen wie bodyShell in scenes.ts: Deckel nach Höhe, Boden = Oberfläche, Seite = Schnittfläche
+        // (Laser-Brandkante bleibt Farbe wie sideLook = false)
+        let zt = t + off[2];
+        out.add(tri_list(&body.top, off), top, matlook::look(mat_id, 0, zt, zt, 0.0, 0.0));
+        out.add(tri_list(&body.bottom, off), bottom, matlook::look(mat_id, 2, 0.0, 1.0, 0.0, 0.0));
+        let side_look = if laser_burn && n > 0 { None } else { matlook::look(mat_id, 1, zt, 1.0, 0.0, 0.0) };
+        out.add(tri_list(&body.side, off), side, side_look);
     }
     // Gravur: Linien knapp über der Oberfläche (in der App ein Bild auf dem Deckel)
     let burn = rgb32(col(m.burn, 1.0));
@@ -239,8 +260,8 @@ pub fn cylinder_scene(inp: &Input, mat_id: &str) -> Built {
     let shift = yc / circ * PI * 2.0;
     let [pos, _, _, caps] = partsmesh::cylinder(len, r, shift);
     let mut out = Built::default();
-    out.meshes.push((tri_list(&pos, [0.0; 3]), col(m.base, 0.9)));
-    out.meshes.push((tri_list(&caps, [0.0; 3]), col(m.core, 0.88)));
+    out.add(tri_list(&pos, [0.0; 3]), col(m.base, 0.9), matlook::look(mat_id, 2, 0.0, 1.0, 0.0, r));
+    out.add(tri_list(&caps, [0.0; 3]), col(m.core, 0.88), matlook::look(mat_id, 1, 0.0, 1.0, 0.0, 0.0));
     // Zeichnung als Linien auf dem Mantel (in der App ein Bild): entlang = x − x0, rundherum = Winkel 2π·y/Umfang
     let burn = rgb32(col(m.burn, 1.0));
     let rr = r * 1.004;
@@ -286,15 +307,16 @@ pub fn carve_scene(r: &CarveResult, mat_id: &str, t: f64, round: Option<(f64, bo
             };
             let c = Carve { h: &h, nx, ny, x0, y0, cell: r.cell };
             let sc = carvescene::cylinder(&c, d);
-            out.meshes.push((tri_indexed(&sc.surf.data, &sc.surf.index), col(m.base, 0.9)));
-            out.meshes.push((tri_list(&sc.a, [0.0; 3]), col(m.core, 0.88)));
+            let rr = d / 2.0;
+            out.add(tri_indexed(&sc.surf.data, &sc.surf.index), col(m.base, 0.9), matlook::look(mat_id, 0, 0.0, rr, rr, rr));
+            out.add(tri_list(&sc.a, [0.0; 3]), col(m.core, 0.88), matlook::look(mat_id, 1, 0.0, 1.0, 0.0, 0.0));
         }
         None => {
             let c = Carve { h: &r.h, nx: r.nx, ny: r.ny, x0: r.x0, y0: r.y0, cell: r.cell };
             let sc = carvescene::flat(&c, t);
-            out.meshes.push((tri_indexed(&sc.surf.data, &sc.surf.index), col(m.base, 0.9)));
-            out.meshes.push((tri_list(&sc.a, [0.0; 3]), col(m.base, 0.75)));
-            out.meshes.push((tri_list(&sc.b, [0.0; 3]), col(m.core, 0.8)));
+            out.add(tri_indexed(&sc.surf.data, &sc.surf.index), col(m.base, 0.9), matlook::look(mat_id, 0, t, t, 0.0, 0.0));
+            out.add(tri_list(&sc.a, [0.0; 3]), col(m.base, 0.75), matlook::look(mat_id, 2, 0.0, 1.0, 0.0, 0.0));
+            out.add(tri_list(&sc.b, [0.0; 3]), col(m.core, 0.8), matlook::look(mat_id, 1, t, 1.0, 0.0, 0.0));
         }
     }
     out
@@ -591,7 +613,7 @@ impl App {
             }
             let h = (ui.ctx().content_rect().height() - 260.0).clamp(220.0, 520.0);
             let size = vec2(ui.available_width().max(400.0), h);
-            let items: Vec<Item> = w.built.meshes.iter().map(|(t, c)| Item { tris: t, color: *c }).collect();
+            let items = w.built.items();
             w.view.ui(ui, size, &items, &w.built.lines);
             ui.horizontal_wrapped(|ui| {
                 if w.modes.len() > 1 {

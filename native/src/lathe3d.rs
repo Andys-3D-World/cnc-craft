@@ -5,7 +5,7 @@
 //!
 //! Gerechnet wird mit den Dateien der App: lathesim.rs (Materialstand, Netze des Drehteils, Bahnen, Fahrten aus dem Plan)
 //! und lathemesh.rs (Futter, Reitstock, Meißel). Gezeichnet mit dem kleinen 3D-Betrachter des Probestücks (meshview.rs)
-//! statt WebGL: ohne Material-Bild (Holz/Metall-Muster) und ohne Durchsichtigkeit. Nur Anzeige – nichts geht an die Maschine.
+//! (auf der Grafikkarte mit dem Aussehen des Materials wie die App, mesh3d.rs), ohne Durchsichtigkeit. Nur Anzeige – nichts geht an die Maschine.
 use crate::gcodesim::{Program, MOVE_RAPID};
 use crate::lathe::Tool;
 use crate::lathesim::{self, Move, Replay, Stock};
@@ -52,6 +52,8 @@ pub struct Scene {
     /// Drehrichtung des Futters (M3 = 1, M4 = −1)
     pub dir: f64,
     pub color: [f32; 3],
+    /// Material der 3D-Ansichten (LOOK_MAT in latheView.ts): gedrehte Stellen zeigen Kernfarbe und Glanz
+    pub look: Option<crate::matlook::Look>,
 }
 
 impl Scene {
@@ -65,6 +67,10 @@ impl Scene {
             side: if s(set, "post") == "rear" { 1.0 } else { -1.0 },
             dir: if s(&set["out"], "dir") == "M4" { -1.0 } else { 1.0 },
             color: color_of(s(set, "material")),
+            look: {
+                let r = n(j, "stockD") / 2.0;
+                crate::matlook::look(crate::matlook::lathe_mat(s(set, "material")), 0, 0.0, r, r, 0.0)
+            },
         }
     }
 }
@@ -294,14 +300,14 @@ impl LatheView {
         let empty: [Vec<T>; 3] = Default::default();
         let p = self.part.as_ref().map(|(_, p)| p).unwrap_or(&empty);
         let items = [
-            Item { tris: &p[0], color: shade(0.62) },
-            Item { tris: &p[1], color: sc.color },
-            Item { tris: &p[2], color: [0.86, 0.42, 0.3] },
-            Item { tris: &self.chuck, color: [0.34, 0.35, 0.4] },
-            Item { tris: &jaws, color: [0.5, 0.51, 0.56] },
-            Item { tris: &tool[0], color: [1.0, 0.82, 0.24] },
-            Item { tris: &tool[1], color: [0.22, 0.24, 0.3] },
-            Item { tris: &self.tail, color: [0.55, 0.57, 0.62] },
+            Item { tris: &p[0], color: shade(0.62), look: sc.look },
+            Item { tris: &p[1], color: sc.color, look: sc.look },
+            Item { tris: &p[2], color: [0.86, 0.42, 0.3], look: None },
+            Item { tris: &self.chuck, color: [0.34, 0.35, 0.4], look: None },
+            Item { tris: &jaws, color: [0.5, 0.51, 0.56], look: None },
+            Item { tris: &tool[0], color: [1.0, 0.82, 0.24], look: None },
+            Item { tris: &tool[1], color: [0.22, 0.24, 0.3], look: None },
+            Item { tris: &self.tail, color: [0.55, 0.57, 0.62], look: None },
         ];
         let col = |c: [f32; 3]| Color32::from_rgb((c[0] * 255.0) as u8, (c[1] * 255.0) as u8, (c[2] * 255.0) as u8);
         let mut lines: Vec<(V, V, Color32)> = vec![];

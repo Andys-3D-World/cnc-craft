@@ -802,6 +802,9 @@ mod settings;
 mod shell;
 mod sim3d;
 mod simmatview;
+// 3D-Netze mit Material auf der Grafikkarte (Tiefenpuffer, Maserung): mesh3d.rs, Rechnungen matlook.rs
+mod matlook;
+mod mesh3d;
 mod stockplate;
 mod rpstock;
 // Paket A11b: weitere Bearbeitungen, Werkzeuge zuweisen, Inlay, Stege mit der Maus, Generatoren nochmal bearbeiten
@@ -986,6 +989,7 @@ impl App {
         if let Some(rs) = &cc.wgpu_render_state {
             view2d::init(rs);
             sim3d::init(rs);
+            mesh3d::init(rs);
             gpu_now = Some(rs.adapter.get_info());
             instance = Some(rs.instance.clone());
         }

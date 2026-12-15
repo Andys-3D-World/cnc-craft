@@ -543,7 +543,7 @@ impl App {
                     ui.label(egui::RichText::new(tx.t("body.hint")).color(MUTED).small());
                 });
                 ui.vertical(|ui| {
-                    let items = [Item { tris: &w.mesh, color: BODY }];
+                    let items = [Item { tris: &w.mesh, color: BODY, look: None }];
                     w.view.ui(ui, vec2(480.0, 400.0), &items, &[]);
                     ui.label(egui::RichText::new(&w.info).color(MUTED));
                 });

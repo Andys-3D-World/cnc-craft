@@ -328,9 +328,9 @@ impl App {
                 ui.vertical(|ui| {
                     let mut items = vec![];
                     let ghost = if w.f.ghost { second(&w.cur, &w.f, w.file2.as_ref()) } else { vec![] };
-                    items.push(Item { tris: &w.cur, color: BLUE });
+                    items.push(Item { tris: &w.cur, color: BLUE, look: None });
                     if !ghost.is_empty() {
-                        items.push(Item { tris: &ghost, color: if w.f.op == "cut" { ORANGE } else { YELLOW } });
+                        items.push(Item { tris: &ghost, color: if w.f.op == "cut" { ORANGE } else { YELLOW }, look: None });
                     }
                     let red = Color32::from_rgb(255, 89, 89);
                     let lines: Vec<(V, V, Color32)> = if w.f.plane { plane_lines(&w.cur, w.f.axis, w.f.at).into_iter().map(|(a, b)| (a, b, red)).collect() } else { vec![] };
