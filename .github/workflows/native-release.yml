@@ -1,0 +1,206 @@
+# Release des NATIVEN Programms (native/, ohne Tauri im Programm) für macOS, Windows und Linux – als Entwurf,
+# mit denselben Dateinamen, derselben Kennung und derselben latest.json wie release.yml. Bestehende Installationen
+# bekommen es dadurch als normales Update. Der alte Weg (release.yml, Tauri-App) bleibt daneben bestehen.
+#
+# NOCH NICHT BENUTZT: erst starten, wenn Andreas den Umstieg entschieden hat.
+# Starten: GitHub → Actions → "Release bauen (nativ)" → "Run workflow". Version: package.json / tauri.conf.json.
+# Fremde Aktionen sind auf einen festen Commit festgenagelt (Begründung in release.yml).
+name: Release bauen (nativ)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  create-release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      release_id: ${{ steps.draft.outputs.id }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - name: Entwurf anlegen (oder vorhandenen Entwurf wiederverwenden)
+        id: draft
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          V=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          TAG="v$V-beta"
+          # schon veröffentlicht? Dann erst die Version erhöhen – nie über ein fertiges Release bauen
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --silent 2>/dev/null; then
+            echo "::error::$TAG is already published. Raise the version first."; exit 1
+          fi
+          ID=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq ".[] | select(.draft and .tag_name == \"$TAG\") | .id" | head -n 1)
+          if [ -z "$ID" ]; then
+            cat > body.md <<'BODY'
+          Beta von CNC Craft – bitte testen und Fehler melden. Was neu ist: siehe CHANGELOG.md im Repository.
+          Schon Version 0.2.6 oder neuer installiert? Einfach in CNC Craft oben rechts ⓘ → „Jetzt aktualisieren“ – kein Download nötig.
+          Kostenlos & Open Source (GPL-3.0). Die Windows-Dateien sind noch nicht signiert (bei der SignPath Foundation beantragt).
+          Code Signing Policy: https://github.com/Andys-3D-World/cnc-craft#code-signing-policy · Privacy: https://github.com/Andys-3D-World/cnc-craft/blob/main/PRIVACY.md
+
+          macOS: .dmg öffnen und CNC Craft in „Programme“ ziehen. Beim ersten Start meldet macOS „nicht verifiziert“:
+          Systemeinstellungen → Datenschutz & Sicherheit → „Trotzdem öffnen“.
+          Windows: …-setup.exe ausführen (SmartScreen: „Weitere Informationen“ → „Trotzdem ausführen“).
+          Linux: .AppImage ausführbar machen und starten, oder .deb installieren. Anleitung (ins Menü eintragen, serielle Ports): README → „Installieren“. Serielle Ports: Gruppe „dialout“ (Arch/CachyOS: „uucp“).
+          BODY
+            ID=$(gh api --method POST "repos/$GITHUB_REPOSITORY/releases" -f tag_name="$TAG" -f target_commitish="$GITHUB_SHA" \
+              -f name="CNC Craft v$V Beta" -F body=@body.md -F draft=true -F prerelease=true --jq .id)
+            echo "Created draft $ID for $TAG"
+          else
+            echo "Reusing draft $ID for $TAG"
+          fi
+          echo "id=$ID" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: create-release
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: macos-15-intel, target: aarch64-apple-darwin, arch: aarch64 }
+          - { platform: macos-15-intel, target: x86_64-apple-darwin, arch: x64 }
+          - { platform: ubuntu-22.04, target: "", arch: "" }
+          - { platform: windows-latest, target: "", arch: "" }
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
+        with:
+          node-version: lts/*
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8  # master, 16.10.2026
+        with:
+          toolchain: stable
+          targets: ${{ matrix.target }}
+      - name: Linux-Pakete (nur Ubuntu)
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libudev-dev pkg-config libxkbcommon-dev libwayland-dev libclang-dev libgtk-3-dev librsvg2-dev patchelf xdg-utils
+      - run: npm ci
+      - name: Lizenztexte erzeugen
+        shell: bash
+        run: python3 tools/licenses/generate.py || python tools/licenses/generate.py
+      - name: Pakete bauen und Updates unterschreiben
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          TARGET: ${{ matrix.target }}
+        run: npm run native:pack -- ${TARGET:+--target "$TARGET"}
+      - name: In den Entwurf laden
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ID: ${{ needs.create-release.outputs.release_id }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          V=$(node -p "require('./package.json').version")
+          mkdir out
+          # Namen wie bisher: Leerzeichen → Punkt; das Mac-Update bekommt Version und Prozessor in den Namen
+          find native/target -path '*release/bundle/*' -type f | while IFS= read -r f; do
+            n=$(basename "$f" | tr ' ' '.')
+            case "$n" in
+              CNC.Craft.app.tar.gz|CNC.Craft.app.tar.gz.sig) n="CNC.Craft_${V}_${ARCH}.app.tar.gz${n#CNC.Craft.app.tar.gz}" ;;
+              CNC.Craft*.dmg|*.AppImage|*.AppImage.sig|*.deb|*.deb.sig|*.rpm|*.rpm.sig|*-setup.exe|*-setup.exe.sig|*.msi|*.msi.sig) ;;
+              *) continue ;;
+            esac
+            cp "$f" "out/$n"
+          done
+          ls -la out
+          for f in out/*; do
+            n=$(basename "$f")
+            # zweiter Anlauf desselben Laufs: alte Datei gleichen Namens zuerst weg (nur in diesem Entwurf)
+            OLD=$(gh api "repos/$GITHUB_REPOSITORY/releases/$ID" --jq ".assets[] | select(.name == \"$n\") | .id")
+            if [ -n "$OLD" ]; then gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$OLD"; fi
+            curl -sSf --retry 3 -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: application/octet-stream" \
+              --data-binary "@$f" "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$ID/assets?name=$n" > /dev/null
+            echo "uploaded $n"
+          done
+
+  # latest.json aus den Unterschriften zusammenstellen (Aufbau wie von tauri-action: daraus liest jede Version das Update)
+  manifest:
+    needs: [create-release, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: latest.json
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ID: ${{ needs.create-release.outputs.release_id }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases/$ID" > release.json
+          mkdir sig
+          jq -r '.assets[] | select(.name | endswith(".sig")) | "\(.id) \(.name)"' release.json | while read -r id name; do
+            gh api "repos/$GITHUB_REPOSITORY/releases/assets/$id" -H "Accept: application/octet-stream" > "sig/$name"
+          done
+          python3 - <<'PY'
+          import datetime, json, os
+          rel = json.load(open("release.json")); ids = {a["name"]: a["id"] for a in rel["assets"]}
+          repo = os.environ["GITHUB_REPOSITORY"]
+          ends = {"darwin-aarch64": ("_aarch64.app.tar.gz", "app"), "darwin-x86_64": ("_x64.app.tar.gz", "app"),
+                  "linux-x86_64": (".AppImage", "appimage"), "windows-x86_64": ("-setup.exe", "nsis")}
+          more = {"linux-x86_64-deb": ".deb", "linux-x86_64-rpm": ".rpm", "windows-x86_64-msi": ".msi"}
+          def entry(end):
+              n = [x for x in ids if x.endswith(end)]
+              assert len(n) == 1, f"{end}: {n}"
+              return {"signature": open(f"sig/{n[0]}.sig").read().strip(), "url": f"https://api.github.com/repos/{repo}/releases/assets/{ids[n[0]]}"}
+          p = {}
+          for k, (end, kind) in ends.items():
+              p[k] = p[f"{k}-{kind}"] = entry(end)
+          for k, end in more.items():
+              p[k] = entry(end)
+          v = rel["tag_name"].removeprefix("v").removesuffix("-beta")
+          now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+          json.dump({"version": v, "notes": "", "pub_date": now, "platforms": p}, open("latest.json", "w"), indent=2)
+          PY
+          OLD=$(jq -r '.assets[] | select(.name == "latest.json") | .id' release.json)
+          if [ -n "$OLD" ]; then gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$OLD"; fi
+          curl -sSf -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: application/json" \
+            --data-binary @latest.json "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$ID/assets?name=latest.json" > /dev/null
+
+  # Prüft am Ende, ob der Entwurf vollständig ist: alle Dateien da, latest.json mit jedem System,
+  # jede Adresse in latest.json zeigt auf eine Datei in genau diesem Entwurf. Sonst wird der Lauf rot.
+  check-release:
+    needs: [create-release, manifest]
+    runs-on: ubuntu-latest
+    permissions:
+      # Entwürfe sieht GitHub nur mit Schreibrecht (mit „read“: 403, so bei 0.4.5). Geschrieben wird hier nichts
+      contents: write
+    steps:
+      - name: Entwurf prüfen
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ID: ${{ needs.create-release.outputs.release_id }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases/$ID" > release.json
+          LJ=$(jq -r '.assets[] | select(.name == "latest.json") | .id' release.json)
+          [ -n "$LJ" ] || { echo "::error::latest.json is missing"; exit 1; }
+          gh api "repos/$GITHUB_REPOSITORY/releases/assets/$LJ" -H "Accept: application/octet-stream" > latest.json
+          python3 - <<'PY'
+          import json, sys
+          rel = json.load(open("release.json")); lj = json.load(open("latest.json"))
+          ids = {str(a["id"]): a["name"] for a in rel["assets"]}
+          names = set(ids.values())
+          bad = []
+          want = ["darwin-aarch64", "darwin-x86_64", "linux-x86_64", "windows-x86_64"]
+          bad += [f"latest.json has no {p}" for p in want if p not in lj.get("platforms", {})]
+          for p, v in lj.get("platforms", {}).items():
+              aid = v["url"].rstrip("/").rsplit("/", 1)[-1]
+              name = ids.get(aid) or (aid if aid in names else None)  # asset id or file name in the address
+              if not name: bad.append(f"{p}: {v['url']} is not a file of this draft")
+              elif name + ".sig" not in names: bad.append(f"{p}: {name} has no .sig")
+          for ext in (".dmg", ".AppImage", ".deb", ".rpm", "-setup.exe", ".msi"):
+              if not any(n.endswith(ext) for n in names): bad.append(f"no {ext} file")
+          if sum(n.endswith(".dmg") for n in names) < 2: bad.append("expected two .dmg files (Apple chip + Intel)")
+          for b in bad: print("::error::" + b)
+          print(f"{len(names)} files, platforms: {sorted(lj.get('platforms', {}))}")
+          sys.exit(1 if bad else 0)
+          PY

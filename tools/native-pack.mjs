@@ -6,7 +6,7 @@
 //   npm run native:pack -- --target x86_64-apple-darwin
 // Ohne Update-Schlüssel (TAURI_SIGNING_PRIVATE_KEY) entstehen keine Update-Dateien.
 import { spawnSync } from "node:child_process";
-import { copyFileSync } from "node:fs";
+import { copyFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -25,10 +25,12 @@ const run = (cmd, a) => {
   }
 };
 
-run("cargo", ["build", "--release", "--locked", ...(target ? ["--target", target] : [])]);
+run("cargo", ["build", "--profile", "dist", "--locked", ...(target ? ["--target", target] : [])]);
 // das Programm heißt im Paket wie bisher „cnc-craft“ (Verknüpfungen und Updates zeigen darauf)
-const out = join(dir, "target", ...(target ? [target] : []), "release");
+const base = join(dir, "target", ...(target ? [target] : []));
+const out = join(base, "release"); // hier sucht das Pack-Werkzeug
 const exe = win ? ".exe" : "";
-copyFileSync(join(out, `cnc-craft-native${exe}`), join(out, `cnc-craft${exe}`));
+mkdirSync(out, { recursive: true });
+copyFileSync(join(base, "dist", `cnc-craft-native${exe}`), join(out, `cnc-craft${exe}`));
 const extra = process.env.TAURI_SIGNING_PRIVATE_KEY ? [] : ["--config", JSON.stringify({ bundle: { createUpdaterArtifacts: false } })];
 run(process.execPath, [join(root, "node_modules", "@tauri-apps", "cli", "tauri.js"), "bundle", ...extra, ...args]);

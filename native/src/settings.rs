@@ -9,7 +9,10 @@
 //! gelten über den Werten der App (`load`); `load_app` liest nur die App.
 use serde_json::Value;
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::SystemTime;
 
 /// Kennung der App (tauri.conf.json → identifier): Name des Datenordners
 const APP_ID: &str = "com.andys3dworld.cnc-craft";
@@ -37,11 +40,29 @@ pub fn set_session(key: &str, value: String) {
     if let Ok(mut m) = SESSION.lock() {
         m.insert(key.to_string(), value);
     }
+    changed();
 }
+
+// Die Dateien werden nur neu gelesen und ausgewertet, wenn sich etwas geändert hat: viele Fenster fragen die
+// Einstellungen bei jedem Bild ab. Kennzeichen einer Datei: Pfad, Zeitpunkt und Größe (kostet nur eine kurze Nachfrage
+// beim System) und ein Zähler für eigene Änderungen (dann gilt auch eine Änderung in derselben Zeiteinheit).
+pub type Stamp = (Option<PathBuf>, Option<(SystemTime, u64)>, u64);
+static GEN: AtomicU64 = AtomicU64::new(0);
+/// Eigene Änderung an einer Einstellungsdatei: alles Gemerkte gilt nicht mehr
+pub fn changed() {
+    GEN.fetch_add(1, Ordering::SeqCst);
+}
+pub fn stamp(p: Option<&Path>) -> Stamp {
+    let gen = GEN.load(Ordering::SeqCst); // vor dem Nachsehen: eine Änderung dazwischen führt nur zu einmal mehr Lesen
+    let m = p.and_then(|p| std::fs::metadata(p).ok()).and_then(|m| Some((m.modified().ok()?, m.len())));
+    (p.map(Path::to_path_buf), m, gen)
+}
+type Merged = Option<((Stamp, Stamp), Settings)>;
+static MERGED: Mutex<Merged> = Mutex::new(None);
 
 #[derive(Clone)]
 pub struct Settings {
-    data: HashMap<String, String>,
+    data: Arc<HashMap<String, String>>,
     pub source: Source,
 }
 
@@ -59,13 +80,27 @@ pub fn app_dir() -> Option<PathBuf> {
     base.map(|b| b.join(APP_ID))
 }
 
+/// Datei der App (oder CNC_CRAFT_SETTINGS)
+fn app_file() -> Option<PathBuf> {
+    std::env::var_os("CNC_CRAFT_SETTINGS").map(PathBuf::from).or_else(|| app_dir().map(|d| d.join(FILE)))
+}
+
 impl Settings {
     /// Werte der App mit den Änderungen des Probestücks darüber (natstore.rs)
     pub fn load() -> Self {
+        let key = (stamp(app_file().as_deref()), stamp(crate::natstore::path().as_deref()));
+        if let Some((k, s)) = MERGED.lock().ok().as_deref().and_then(Option::as_ref) {
+            if *k == key {
+                return s.clone();
+            }
+        }
         let mut s = Self::load_app();
         s.overlay(&crate::natstore::Store::load());
         for (k, v) in SESSION.lock().map(|m| m.clone()).unwrap_or_default() {
-            s.data.insert(k, v);
+            s.set(&k, v);
+        }
+        if let Ok(mut m) = MERGED.lock() {
+            *m = Some((key, s.clone()));
         }
         s
     }
@@ -73,28 +108,27 @@ impl Settings {
     /// Eigene Werte des Probestücks über die der App legen (gleiche Schlüssel)
     pub fn overlay(&mut self, own: &crate::natstore::Store) {
         for (k, v) in own.entries() {
-            self.data.insert(k.clone(), v.clone());
+            Arc::make_mut(&mut self.data).insert(k.clone(), v.clone());
         }
     }
 
     /// Nur die Datei der App (oder CNC_CRAFT_SETTINGS); ohne Datei: Werte ab Werk
     pub fn load_app() -> Self {
-        let path = std::env::var_os("CNC_CRAFT_SETTINGS").map(PathBuf::from).or_else(|| app_dir().map(|d| d.join(FILE)));
-        match path {
+        match app_file() {
             Some(p) => Self::read(p),
-            None => Settings { data: HashMap::new(), source: Source::Missing(None) },
+            None => Settings { data: Arc::default(), source: Source::Missing(None) },
         }
     }
 
     pub fn read(path: PathBuf) -> Self {
-        let empty = |source| Settings { data: HashMap::new(), source };
+        let empty = |source| Settings { data: Arc::default(), source };
         match std::fs::metadata(&path) {
             Err(_) => return empty(Source::Missing(Some(path))),
             Ok(m) if m.len() > MAX_BYTES => return empty(Source::Broken(path, "too large".into())),
             Ok(_) => {}
         }
         match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|t| Self::parse(&t)) {
-            Ok(data) => Settings { data, source: Source::Read(path) },
+            Ok(data) => Settings { data: Arc::new(data), source: Source::Read(path) },
             Err(e) => empty(Source::Broken(path, e)),
         }
     }
@@ -112,12 +146,12 @@ impl Settings {
     /// Feste Werte (Tests, Zwillings-Vergleich)
     #[cfg(test)]
     pub fn from_map(data: HashMap<String, String>) -> Self {
-        Settings { data, source: Source::Missing(None) }
+        Settings { data: Arc::new(data), source: Source::Missing(None) }
     }
 
     /// localStorage.setItem(key, value) – nur für diese Rechnung (wird nicht gespeichert)
     pub fn set(&mut self, key: &str, value: String) {
-        self.data.insert(key.to_string(), value);
+        Arc::make_mut(&mut self.data).insert(key.to_string(), value);
     }
 
     /// localStorage.getItem(key)
@@ -174,6 +208,19 @@ mod tests {
         assert_eq!((s.get("a").as_deref(), s.get("b").as_deref(), s.get("c").as_deref()), (Some("app"), Some("own"), Some("own")));
         // die Datei der App bleibt, wie sie war
         assert!(std::fs::read_to_string(&p).unwrap().contains(r#""b":"app""#));
+    }
+
+    #[test]
+    fn a_stamp_tells_every_change() {
+        let p = tmp("stamp", "a");
+        let a = stamp(Some(&p));
+        std::fs::write(&p, "ab").unwrap();
+        let b = stamp(Some(&p));
+        assert_ne!(a, b);
+        changed();
+        assert_ne!(b, stamp(Some(&p)));
+        std::fs::remove_file(&p).unwrap();
+        assert_eq!(stamp(Some(&p)).1, None);
     }
 
     #[test]

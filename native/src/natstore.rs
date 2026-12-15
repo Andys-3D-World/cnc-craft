@@ -28,10 +28,20 @@ pub fn path() -> Option<PathBuf> {
 
 impl Store {
     pub fn load() -> Self {
-        match path() {
-            Some(p) => Self::read(p),
-            None => Store::default(),
+        static LAST: std::sync::Mutex<Option<(crate::settings::Stamp, Store)>> = std::sync::Mutex::new(None);
+        let Some(p) = path() else { return Store::default() };
+        // unverändert seit dem letzten Mal: nicht noch einmal auswerten (settings.rs)
+        let key = crate::settings::stamp(Some(&p));
+        if let Some((k, s)) = LAST.lock().ok().as_deref().and_then(Option::as_ref) {
+            if *k == key {
+                return s.clone();
+            }
         }
+        let s = Self::read(p);
+        if let Ok(mut m) = LAST.lock() {
+            *m = Some((key, s.clone()));
+        }
+        s
     }
 
     /// Fehlt die Datei oder ist sie kaputt: leer (dann gelten die Werte der App)
@@ -83,7 +93,9 @@ impl Store {
         }
         let tmp = p.with_extension("json.tmp");
         std::fs::write(&tmp, self.to_text()).map_err(|e| e.to_string())?;
-        std::fs::rename(&tmp, &p).map_err(|e| e.to_string())
+        let r = std::fs::rename(&tmp, &p).map_err(|e| e.to_string());
+        crate::settings::changed();
+        r
     }
 
     #[cfg(test)]
