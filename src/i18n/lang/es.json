@@ -8741,6 +8741,7 @@
   "nat.fontsMissing": "No se encontraron las fuentes incluidas (carpeta public/fonts). Inicia la versión de prueba desde la carpeta de CNC Craft – las fuentes del sistema siguen funcionando.",
   "nat.simOpenTip": "Cargar un archivo de G-code y reproducirlo aquí. Solo se muestra y nunca se envía a una máquina.",
   "nat.simTooBig": "{name} supera {mb} MB: demasiado grande para la simulación.",
+  "nat.simEdCycle": "Los ciclos de taladrado (G81–G89) no se pueden insertar en un trabajo en marcha. Detén primero el trabajo y luego aplica el cambio.",
   "nat.notYet": "Aún no está en la versión de prueba – disponible en la aplicación normal.",
   "nat.run.reload": "No iniciado: pulsa de nuevo «A la máquina» para cargar el dibujo actual.",
   "nat.run.grblOnly": "[Trabajo] No iniciado: la versión de prueba solo inicia trabajos en controladores GRBL, grblHAL y FluidNC (este: {fw}). Usa la aplicación normal.",

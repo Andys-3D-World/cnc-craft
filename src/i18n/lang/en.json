@@ -8741,6 +8741,7 @@
   "nat.fontsMissing": "Bundled fonts not found (folder public/fonts). Start the trial app from the CNC Craft folder – system fonts still work.",
   "nat.simOpenTip": "Load a G-code file and play it here. It is only shown and never sent to a machine.",
   "nat.simTooBig": "{name} is larger than {mb} MB – too big for the simulation.",
+  "nat.simEdCycle": "Drilling cycles (G81–G89) cannot be put into a running job. Stop the job first, then apply the change.",
   "nat.notYet": "Not in the trial version yet – available in the normal app.",
   "nat.run.reload": "Not started – press “To machine” again to load the current drawing.",
   "nat.run.grblOnly": "[Job] Not started: the trial version only starts jobs on GRBL, grblHAL and FluidNC controllers (this one: {fw}). Please use the normal app.",

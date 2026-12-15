@@ -98,7 +98,12 @@ impl App {
 
     /// G-Code-Text einer Datei als Job bereitlegen (auch aus dem überwachten Ordner, watchwin.rs); true = geladen. Startet nichts
     pub(crate) fn load_gcode_bytes(&mut self, name: &str, bytes: &[u8]) -> bool {
-        let text = crate::import::decode_text(bytes);
+        self.load_gcode_text(name, crate::import::decode_text(bytes), true)
+    }
+
+    /// G-Code-Text als Job bereitlegen (Datei, überwachter Ordner, „Übernehmen“ in der Simulation – loadGcode der App).
+    /// `check` = fremder G-Code: Prüfung der Datei-Regeln (check_file_lines). Startet nichts
+    pub(crate) fn load_gcode_text(&mut self, name: &str, text: String, check: bool) -> bool {
         let name = name.to_string();
         let st = Settings::load();
         let mode = self.project.bed_mode(self.project.active).to_string();
@@ -112,7 +117,7 @@ impl App {
             self.log(l);
         }
         let Some(t) = loaded else { return false };
-        if let Some(job) = &self.runner.job {
+        if let Some(job) = self.runner.job.as_ref().filter(|_| check) {
             let issues = check_file_lines(&job.lines, &mode, s_max);
             if let Some(w) = file_warning(&issues, &self.tx) {
                 self.log(w);

@@ -856,6 +856,11 @@ mod carvemesh;
 mod carvescene;
 mod view3dwin;
 mod simtab;
+// Simulation: G-Code bearbeiten (simw.rs/jobrun.rs der App) und G-Code nachschlagen (Liste aus src-wasm/gcoderef.rs)
+mod simedit;
+#[path = "../../src-wasm/gcoderef.rs"]
+mod gcoderef;
+mod grefwin;
 mod connauto;
 mod texts;
 mod textshape;

@@ -578,6 +578,8 @@ pub struct Runner {
     wcs: Option<WcsRun>,
     /// zum laufenden/letzten Job: Original-Zeile jeder gesendeten Zeile (Fortsetzen, Bohrzyklen), sonst None
     sent_origin: Option<Vec<usize>>,
+    /// der laufende/letzte Job ging mit Höhenkarte umgerechnet hinaus (dann kein Ändern während des Laufs)
+    sent_comp: bool,
     /// Fenster „Job fortsetzen“ (offen = Some)
     pub resume: Option<ResumeDlg>,
     /// Werkzeugmagazin eingeschaltet (rackOn): Stand beim Klick für die Start-Prüfung (None = aus)
@@ -1037,10 +1039,61 @@ impl Runner {
             Ok(n) => {
                 self.started = Some(job_id);
                 self.sent_origin = origin;
+                self.sent_comp = compensated;
                 vec![tx.tv("m.jobStarted", &[("n", n.to_string())])]
             }
             Err(e) => vec![tx.tv("m.jobStartFailed", &[("e", why(&e, tx))])],
         }
+    }
+
+    /// Ändern während des Laufs (Simulation → Bearbeiten; jr_floor in src-ui/jobrun.rs): erste Zeile des Jobs, die noch
+    /// geändert werden darf. Some(0) = kein Job läuft (alles frei), None = geht hier nicht: SD-Karte, Höhenkarte, keine
+    /// GRBL-Familie, Job hält gerade an, nicht unser Job – und (strenger als die App) Bohrzyklen, die beim Laden
+    /// umgewandelt wurden: gesendet wird dort etwas anderes als die Zeilen des Jobs
+    pub fn live_floor(&self, link: &Link) -> Option<usize> {
+        if link.job.is_none() && !link.has_job() {
+            return Some(0);
+        }
+        let job = self.job.as_ref().filter(|j| self.started == Some(j.id))?;
+        let js = link.job.as_ref()?;
+        if js.card || js.stopping || !link.is_grbl() || link.handle().is_none() || job.origin.is_some() || self.sent_comp {
+            return None;
+        }
+        crate::simedit::floor_of(job.lines.len(), js.sent, self.sent_origin.as_deref())
+    }
+
+    /// Laufenden Job auf neue Zeilen umstellen (jr_patch): nur ein zusammenhängendes Stück ab `live_floor`; die
+    /// Maschine (machine.rs `patch_job`) prüft die Grenze beim Einsetzen noch einmal. Ok(None) = nichts geändert,
+    /// Ok(Some(a)) = ab Zeile a des Jobs geändert, Err = Fehler-Kennung wie die App („locked“, „changed“, …; dazu
+    /// „cycle“: Bohrzyklen lassen sich nicht in einen laufenden Job setzen)
+    pub fn live_patch(&mut self, link: &Link, next: Vec<String>) -> Result<Option<usize>, String> {
+        if link.job.is_none() && !link.has_job() {
+            return Err("notRunning".into());
+        }
+        let floor = self.live_floor(link).ok_or("unsupported")?;
+        let Some(job) = self.job.as_mut() else { return Err("unsupported".into()) };
+        let Some((a, del, ins)) = crate::simedit::patch_plan(&job.lines, &next) else { return Ok(None) };
+        if a < floor {
+            return Err("locked".into());
+        }
+        if cycles::expand(&ins).map_or(true, |e| e.changed) {
+            return Err("cycle".into());
+        }
+        let m = link.handle().ok_or("unsupported")?;
+        let (off, expect) = match &self.sent_origin {
+            Some(o) => (o.len() as i64 - job.lines.len() as i64, o.len()),
+            None => (0, job.lines.len()),
+        };
+        let from = usize::try_from(a as i64 + off).map_err(|_| "locked".to_string())?;
+        let n_ins = ins.len();
+        m.patch_job(from, del, ins, expect)?;
+        if let Some(o) = self.sent_origin.as_mut() {
+            *o = crate::simedit::patched_origin(o, from, a, next.len());
+        }
+        job.marks = crate::simedit::shift_marks(&job.marks, a, del, n_ins, next.len());
+        job.send = next.clone();
+        job.lines = next;
+        Ok(Some(a))
     }
 
     /// Fortschritt für die Job-Leiste: (fertig, alle, pausiert). Geladen und noch nicht gestartet: 0 von den geladenen
