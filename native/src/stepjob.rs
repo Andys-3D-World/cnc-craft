@@ -162,7 +162,7 @@ mod tests {
         let j = start("en", "platte.STP".into(), text, Goal::Import);
         let (m, lines) = j.rx.recv_timeout(Duration::from_secs(300)).unwrap().unwrap();
         assert_eq!(m.size, ["40.0", "25.0", "6.0"]);
-        assert_eq!(lines, ["[STL] 520 triangles read (STEP), size 40.0 × 25.0 × 6.0 mm."]);
+        assert_eq!(lines, ["[3D] 520 triangles (STEP), size X 40.0 × Y 25.0 × Z 6.0 mm"]);
         assert!(is_step("A.Stp") && is_step("b.step") && !is_step("step.stl"));
     }
 
