@@ -772,7 +772,8 @@ mod tests {
             self.app.link.attach(rd, wr);
             self.app.link.target = name.into();
             self.until("connect", |a| a.link.state == "Idle" && a.link.firmware.is_some() && a.link.wpos.is_some());
-            self.run_for(900); // Startfragen ($$, $I, $G …) sind durch
+            self.run_for(900); // Startfragen ($$, $I, $G …) sind durch …
+            self.until("start questions", |a| a.hold_now_slots().why().is_none()); // … auch auf einem langsamen Rechner
             b
         }
         /// zwei verbundene Maschinen; ausgewählt ist Nummer 2

@@ -53,3 +53,44 @@ for (const f of process.platform === "linux" && existsSync(debs) ? readdirSync(d
   if (process.env.TAURI_SIGNING_PRIVATE_KEY) tauri(["signer", "sign", join(debs, f)]);
   rmSync(tmp, { recursive: true, force: true });
 }
+
+// Dasselbe beim .rpm. Nötig sind hier die Dateien der Bibliotheken: die heißen bei Fedora und openSUSE gleich, die Pakete nicht.
+// Ein .rpm lässt sich nicht nachträglich ändern: auspacken und mit denselben Angaben neu packen.
+const rpms = join(out, "bundle", "rpm");
+const REQUIRES = ["libudev.so.1", "libxkbcommon.so.0", "libxkbcommon-x11.so.0", "libwayland-client.so.0", "libEGL.so.1"];
+const ask = (cmd, a) => {
+  const r = spawnSync(cmd, a, { encoding: "utf8" });
+  if (r.status !== 0) throw new Error(`${cmd}: ${r.error ?? r.stderr}`);
+  return r.stdout;
+};
+for (const f of process.platform === "linux" && existsSync(rpms) ? readdirSync(rpms).filter((n) => n.endsWith(".rpm")) : []) {
+  const file = join(rpms, f);
+  if (!/webkit|gtk/i.test(ask("rpm", ["-qp", "--requires", file]))) continue;
+  const tmp = mkdtempSync(join(tmpdir(), "cnc-craft-rpm-"));
+  const tree = join(tmp, "tree");
+  mkdirSync(tree);
+  run("sh", ["-c", 'cd "$1" && rpm2cpio "$2" | cpio -idm --quiet', "sh", tree, file]);
+  const tag = (t) => ask("rpm", ["-qp", "--qf", `%{${t}}`, file]).trim();
+  // nur die eigenen Dateien und Ordner (/usr/bin und so weiter gehören dem System)
+  const list = ask("find", [tree, "-type", "f", "-printf", '"/%P"\\n']) + ask("find", [tree, "-mindepth", "1", "-type", "d", "-path", "*/usr/lib/CNC Craft*", "-printf", '%%dir "/%P"\\n']);
+  const spec = [
+    ...["Name", "Version", "Release", "Summary", "License"].map((t) => `${t}: ${tag(t.toUpperCase())}`),
+    "AutoReqProv: no",
+    ...REQUIRES.map((l) => `Requires: ${l}()(64bit)`),
+    "Recommends: libvulkan.so.1()(64bit)",
+    "%description",
+    tag("DESCRIPTION"),
+    "%install",
+    `cp -a "${tree}/." "%{buildroot}/"`,
+    "%files",
+    "%defattr(-,root,root,-)",
+    list,
+  ].join("\n");
+  writeFileSync(join(tmp, "app.spec"), spec);
+  run("rpmbuild", ["-bb", "--target", "x86_64", "--define", `_topdir ${join(tmp, "top")}`, "--define", "_build_id_links none", "--define", "__os_install_post %{nil}", "--define", "debug_package %{nil}", join(tmp, "app.spec")]);
+  const made = join(tmp, "top", "RPMS", "x86_64");
+  copyFileSync(join(made, readdirSync(made)[0]), file);
+  if (/webkit|gtk/i.test(ask("rpm", ["-qp", "--requires", file]))) throw new Error("the .rpm still asks for WebKit");
+  if (process.env.TAURI_SIGNING_PRIVATE_KEY) tauri(["signer", "sign", file]);
+  rmSync(tmp, { recursive: true, force: true });
+}
