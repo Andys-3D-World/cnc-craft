@@ -21,8 +21,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// so viele Zellen hat das gezeigte Raster höchstens je Seite
-const SHOW_MAX: usize = 240;
+/// so viele Zellen hat das gezeigte Raster höchstens je Seite: bis gut 300 mm das volle Raster (0,5 mm) wie die App –
+/// gröber (früher 240) wurden Löcher zu Beulen und Haltestege zu grauen Flecken. Netz bauen dauert so ~30 ms (205 × 280 mm)
+const SHOW_MAX: usize = 640;
 /// Schwelle „durchgeschnitten“ beim Plasma (PLASMA_CUT × 0,99 in simCarveGlRust.ts)
 const PLASMA_CUT: f64 = 100.0 * 0.99;
 
