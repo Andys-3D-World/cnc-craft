@@ -126,6 +126,7 @@
   - Network and USB search also for Ruida lasers.
   - Beds can be renamed and deleted, the right-click menu and shortcuts have the app's remaining commands, and pictures are split into tiles too.
   - Generators: letters and own shapes for the shape box, own ornament shapes, puzzle over the selection, divider sizes from the last box, separate score and perforation layers for the folding box, and codes that stay editable.
+  - Reliefs are milled in the same window as 3D models: 3D preview with material, rotary axis and rest machining. Measuring texts and labels while drawing follow mm or inch.
   - The program only reads its settings again when they changed, instead of many times per second.
   - None of this was tried on a real machine, inverter or Ruida.
 - **Trial app without a web view: design in 3D.** The "3D" button in the drawing toolbar tilts the drawing like the app: same camera (rotate with the right mouse button, move with the middle one, zoom with the wheel), stock as a box, see-through walls down to each shape's milling depth, keep-out zones as red walls, a depth handle for the selected shapes, and drawing, selecting and moving keep working in 3D. Not shown here yet: the milled result and vice/tool rack (the 3D view window has them).
