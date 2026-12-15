@@ -223,7 +223,7 @@ impl App {
 
     /// „Sprachpaket laden…“
     fn lang_load(&mut self) {
-        let Some(p) = rfd::FileDialog::new().set_title(self.tx.t("lang.load")).add_filter("JSON", &["json"]).pick_file() else { return };
+        let Some(p) = crate::filedlg::FileDialog::new().set_title(self.tx.t("lang.load")).add_filter("JSON", &["json"]).pick_file() else { return };
         if std::fs::metadata(&p).is_ok_and(|m| m.len() > MAX_FILE) {
             return self.lang_err(self.tx.t("lang.errInvalidJson"));
         }
@@ -251,7 +251,7 @@ impl App {
     /// „Übersetzungs-Vorlage speichern…“
     fn lang_template(&mut self) {
         let file = format!("cnc-craft-{}.json", self.tx.lang);
-        let Some(p) = rfd::FileDialog::new().set_title(self.tx.t("lang.template")).set_file_name(file).add_filter("JSON", &["json"]).save_file() else { return };
+        let Some(p) = crate::filedlg::FileDialog::new().set_title(self.tx.t("lang.template")).set_file_name(file).add_filter("JSON", &["json"]).save_file() else { return };
         let name = list().into_iter().find(|l| l.code == self.tx.lang).map_or_else(|| self.tx.lang.clone(), |l| l.name);
         match std::fs::write(&p, template(&self.tx, &name)) {
             Ok(()) => self.log(self.tx.tv("lang.templateSaved", &[("p", p.display().to_string())])),
