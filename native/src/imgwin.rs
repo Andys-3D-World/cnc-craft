@@ -275,9 +275,8 @@ pub struct ImgWin {
     trace: Option<TraceWin>,
     /// Fenster „Bildgravur“ (engwin.rs)
     eng: Option<crate::engwin::EngWin>,
-    /// Relief, 3D-Fräsen für das Relief, Foto mit dem V-Stichel (reliefwin.rs, photowin.rs)
+    /// Relief, Foto mit dem V-Stichel (reliefwin.rs, photowin.rs); das Relief öffnet danach modelwin.rs
     pub(crate) relief: Option<crate::reliefwin::ReliefWin>,
-    pub(crate) cam: Option<crate::reliefwin::CamWin>,
     pub(crate) photo: Option<crate::photowin::PhotoWin>,
 }
 

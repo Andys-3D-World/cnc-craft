@@ -5,11 +5,14 @@
 //! Der G-Code kommt wie beim Relief aus `src-wasm/gcode3d.rs` (reliefcam::gcode).
 //! Dazu wie in der App: nur gewählte Flächen (Dreiecks-Nummern aus dem 3D-Bild, facepick.rs), Gravieren der gewählten
 //! Formen der Zeichnung auf die geschlichtete Fläche (cam3dmore.rs) und die Drehachse (rundum / mehrere Seiten: modelrot.rs).
-//! Zwillings-Test: `tests/fixtures/model-cam-twins.json` (native/tests/model-cam-fixtures.ts).
+//! Ein Relief (reliefwin.rs) öffnet dasselbe Fenster (`relief_defaults`): eigene Lage und Materialdicke, nur im Rechteck,
+//! eigene Warnungen, kein Fräsen von beiden Seiten.
+//! Zwillings-Tests: `tests/fixtures/model-cam-twins.json` (native/tests/model-cam-fixtures.ts), fürs Relief in reliefcam.rs.
 use crate::gcode::{js_roundtrip, truthy};
 use crate::gcodesim::mx;
 use crate::jobtext::{js_number, js_string};
 use crate::jsmath::to_fixed;
+use crate::relief::HeightField;
 use crate::reliefcam::{self as rc, Cam};
 use crate::texts::Texts;
 use crate::twoside3d::{self, Two};
@@ -18,10 +21,10 @@ use serde_json::{json, Map, Value};
 
 /// Zahlenfelder des Fensters: Schlüssel, Text, Schritt, Einheit (wie in cam3dw.rs)
 pub const NUMS: [(&str, &str, f64, &str); 28] = [
-    ("x0", "c3d.posX", 0.5, "mm"),
-    ("y0", "c3d.posY", 0.5, "mm"),
-    ("sizeX", "c3d.sizeX", 0.5, "mm"),
-    ("sizeY", "c3d.sizeY", 0.5, "mm"),
+    ("x0", "c3d.posX", 0.1, "mm"),
+    ("y0", "c3d.posY", 0.1, "mm"),
+    ("sizeX", "c3d.sizeX", 0.1, "mm"),
+    ("sizeY", "c3d.sizeY", 0.1, "mm"),
     ("height", "c3d.height", 0.1, "mm"),
     ("thick", "c3d.thick", 0.1, "mm"),
     ("roughDown", "c3d.stepDown", 0.1, "mm"),
@@ -35,7 +38,7 @@ pub const NUMS: [(&str, &str, f64, &str); 28] = [
     ("part", "c3d.twoPart", 0.1, "mm"),
     ("tabW", "c3d.twoTabW", 0.5, "mm"),
     ("tabH", "c3d.twoTabH", 0.5, "mm"),
-    ("pinDia", "c3d.twoPin", 0.5, "mm"),
+    ("pinDia", "c3d.twoPin", 0.1, "mm"),
     ("pinDepth", "c3d.twoPinDepth", 0.5, "mm"),
     ("slopeMin", "c3d.slopeMin", 5.0, "°"),
     ("slopeMax", "c3d.slopeMax", 5.0, "°"),
@@ -56,8 +59,21 @@ fn jv(v: f64) -> Value {
     crate::picture::jn(v)
 }
 
+/// Was ein Relief mitbringt (`relief` in cam3d_open)
+#[derive(Clone, Debug)]
+pub struct Relief {
+    /// volles Höhenfeld für die Detail-Warnung
+    field: HeightField,
+    /// kleine Dreiecke fürs Bild (mit Seitenwänden und Boden)
+    pub preview: Vec<f32>,
+    /// Lage, Außenkante und Art, wie sie gespeichert waren – die gehören zum nächsten STL (keep_saved)
+    saved: Map<String, Value>,
+    /// letzte Rechnung der Detail-Warnung
+    loss: Option<(String, f64, f64)>,
+}
+
 /// Werte des Fensters wie das Objekt `o` der App (Reihenfolge wie in cam3d_open)
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct MCam {
     pub o: Map<String, Value>,
     /// Dreiecke des Modells (in Blickrichtung), Ausdehnung
@@ -69,6 +85,8 @@ pub struct MCam {
     pub uc: Option<Vec<u32>>,
     /// Drehachse eingeschaltet (cnc_craft_rotary „on“): nur dann zählt `rmode`
     pub rot_on: bool,
+    /// Some = das Fenster gehört zu einem Relief
+    pub relief: Option<Relief>,
 }
 
 impl MCam {
@@ -100,7 +118,11 @@ impl MCam {
     }
     /// gemerkt wird das ganze Objekt (save_ in c3dh.rs)
     pub fn stored_text(&self) -> String {
-        js_roundtrip(Value::Object(self.o.clone())).to_string()
+        let mut o = self.o.clone();
+        if let Some(r) = &self.relief {
+            o.extend(r.saved.clone());
+        }
+        js_roundtrip(Value::Object(o)).to_string()
     }
     fn tool<'a>(&self, tools: &'a [Value], k: &str) -> Option<&'a Value> {
         let id = self.v(k);
@@ -235,10 +257,27 @@ pub fn defaults(pos: &[f32], tools: &[Value], stored: Option<&Value>) -> MCam {
             }
         }
     }
-    let mut m = MCam { o, pos: pos.iter().map(|v| *v as f64).collect(), lo, hi, span, uc: None, rot_on: false };
+    let mut m = MCam { o, pos: pos.iter().map(|v| *v as f64).collect(), lo, hi, span, uc: None, rot_on: false, relief: None };
     m.tool_defaults(tools, true);
     m.tool_defaults(tools, false);
     m.two_defaults();
+    m
+}
+
+/// Startwerte für ein Relief: wie beim Modell, dazu eigene Lage (nur bei Konturen) und Dicke, nur im Rechteck fräsen
+pub fn relief_defaults(p: rc::Preset, preview: Vec<f32>, tools: &[Value], stored: Option<&Value>) -> MCam {
+    let mut m = defaults(&p.pos, tools, stored);
+    let saved = ["x0", "y0", "margin", "rmode"].iter().map(|k| (k.to_string(), m.v(k))).collect();
+    m.set("thick", jv(p.thick));
+    m.set("margin", json!(false));
+    m.set("rmode", json!("flat"));
+    for (k, v) in [("x0", p.x0), ("y0", p.y0)] {
+        if let Some(v) = v {
+            m.set(k, jv(v));
+        }
+    }
+    m.two_defaults();
+    m.relief = Some(Relief { field: p.field, preview, saved, loss: None });
     m
 }
 
@@ -276,7 +315,7 @@ pub fn input(m: &mut MCam, k: &str, v: f64) -> bool {
 
 /// von beiden Seiten eingestellt (flach, kein Relief)?
 pub fn two(m: &MCam, tools: &[Value]) -> Option<Two> {
-    if !m.b("two") || !m.flat() {
+    if !m.b("two") || !m.flat() || m.relief.is_some() {
         return None;
     }
     let mut reach: f64 = 0.0;
@@ -346,7 +385,7 @@ pub fn side(m: &MCam, tools: &[Value]) -> Option<twoside3d::Side> {
     twoside3d::side(&m.pos, m.at(), &t).ok()
 }
 
-/// Warnungen (warnings in c3dh.rs, ohne Relief); mit Drehachse die aus modelrot.rs (`rot` = Einstellung und Modell auf der Achse)
+/// Warnungen (warnings in c3dh.rs); mit Drehachse die aus modelrot.rs (`rot` = Einstellung und Modell auf der Achse)
 pub fn warnings(m: &mut MCam, tools: &[Value], tx: &Texts, rot: Option<(&crate::modelrot::RotSet, f64)>) -> Vec<String> {
     if !m.flat() {
         return match rot {
@@ -377,7 +416,14 @@ pub fn warnings(m: &mut MCam, tools: &[Value], tx: &Texts, rot: Option<(&crate::
             }
         }
     }
-    if two(m, tools).is_none() {
+    if m.relief.is_some() {
+        // ein Höhenfeld hat keinen Hinterschnitt, dafür Stufen und verlorene Details
+        let ft = m.tool(tools, "finishTool").filter(|_| m.b("finish")).cloned();
+        let size = ["sizeX", "sizeY", "height"].map(|k| m.n(k));
+        if let Some(r) = m.relief.as_mut() {
+            w.extend(rc::relief_warnings(ft.as_ref(), size, &r.field, &mut r.loss, tx));
+        }
+    } else if two(m, tools).is_none() {
         // Hinterschnitt: von oben nicht erreichbar, bleibt stehen
         let k = crate::undercut::scale_of(&m.pos, [m.n("sizeX"), m.n("sizeY"), m.n("height")]);
         if m.uc.is_none() {
@@ -612,31 +658,13 @@ pub fn finish_paths(m: &MCam, tools: &[Value], side: Option<&twoside3d::Side>, p
 /// Werte für den G-Code (reliefcam::gcode rechnet mit `Cam`)
 pub fn as_cam(m: &MCam) -> Cam {
     Cam {
-        x0: m.n("x0"),
-        y0: m.n("y0"),
-        size_x: m.n("sizeX"),
-        size_y: m.n("sizeY"),
-        height: m.n("height"),
-        thick: m.n("thick"),
-        keep: m.b("keep"),
-        margin: m.b("margin"),
         rough: m.b("rough"),
         rough_tool: m.v("roughTool"),
         rough_down: m.n("roughDown"),
-        rough_over: m.n("roughOver"),
         allow: m.n("allow"),
         finish: m.b("finish"),
         finish_tool: m.v("finishTool"),
-        finish_over: m.n("finishOver"),
-        dir: m.s("dir"),
-        tol: m.n("tol"),
         finish_down: m.n("finishDown"),
-        angle: m.n("angle"),
-        curved: m.b("curved"),
-        flats: m.b("flats"),
-        adaptive: m.b("adaptive"),
-        slope_min: m.n("slopeMin"),
-        slope_max: m.n("slopeMax"),
     }
 }
 
@@ -728,7 +756,7 @@ mod twins {
             let job = Job { project: &project, settings: &st, tx: &tx, grbl: None };
             let tools = job.tools_now();
             assert_eq!(js_roundtrip(json!(tools)), c["tools"], "{name}: tools");
-            let m = MCam { o: c["o"].as_object().unwrap().clone(), pos: vec![], lo: [0.0; 3], hi: [0.0; 3], span: [0.0; 3], uc: None, rot_on: false };
+            let m = MCam { o: c["o"].as_object().unwrap().clone(), pos: vec![], lo: [0.0; 3], hi: [0.0; 3], span: [0.0; 3], uc: None, rot_on: false, relief: None };
             let side = c.get("side").map(|s| {
                 let n = |v: &Value| v.as_f64().unwrap();
                 let a: Vec<f64> = s["place"].as_array().unwrap().iter().map(n).collect();

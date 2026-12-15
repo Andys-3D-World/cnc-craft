@@ -202,7 +202,17 @@ pub fn add_size(s: &mut Value, axis: &str, pos: f64) {
 
 /// Maßzahl in mm: 2 Stellen ohne Nullen am Ende, Komma (fmt in dimtool.rs)
 pub fn fmt(px: f64) -> String {
-    crate::jsmath::js_num(crate::jsmath::to_fixed(px / MM_TO_PX, 2).parse::<f64>().unwrap_or(f64::NAN)).replacen('.', ",", 1)
+    crate::units::fmt_len_short(px / MM_TO_PX, 2.0, crate::unitfld::inch()).replacen('.', ",", 1)
+}
+
+/// Getippte Maßzahl → mm. `prev` = bisheriger Wert in mm: unverändert gelassen ändert sich auch bei Zoll nichts
+fn typed_mm(text: &str, prev: Option<f64>) -> f64 {
+    let v = crate::calcnum::eval(text).unwrap_or(f64::NAN);
+    if !crate::unitfld::inch() || !v.is_finite() {
+        return v;
+    }
+    let old = prev.map(crate::jsmath::js_num).unwrap_or_default();
+    crate::unitfld::from_field(&crate::jsmath::js_num(v), &old).trim().parse().unwrap_or(f64::NAN)
 }
 
 fn points_ok(s: &Value, d: &Value) -> bool {
@@ -540,7 +550,8 @@ impl App {
     fn ms_open_edit(&mut self, rf: DimRef) {
         let Some(v) = dim_value(self.project.shapes(), &rf) else { return };
         let text = crate::jsmath::js_num(crate::jsmath::to_fixed(v, 3).parse::<f64>().unwrap_or(v));
-        self.ms.edit = Some((rf, text, false));
+        // bei Zoll wird in Zoll getippt (data-unit="mm" in dimtool.rs)
+        self.ms.edit = Some((rf, crate::unitfld::to_field(&text), false));
     }
 
     /// kleines Eingabefeld über der Maßzahl; true = es ist offen
@@ -567,7 +578,7 @@ impl App {
             }
             Some(ok) => {
                 // Rechnungen und Maßnamen wie in jedem Zahlenfeld der App (calcnum.rs)
-                let val: f64 = if ok { crate::calcnum::eval(&text).unwrap_or(f64::NAN) } else { f64::NAN };
+                let val: f64 = if ok { typed_mm(&text, dim_value(self.project.shapes(), &rf)) } else { f64::NAN };
                 if ok && val.is_finite() {
                     let mut crossed = false;
                     self.ms_change(|list| crossed = set_dim_value(list, &rf, val).1);
@@ -701,7 +712,7 @@ impl App {
                     let k = if x { 0 } else { 1 };
                     let (pa, pb) = (pt(a.pt[k], pos), pt(b.pt[k], pos));
                     p.extend(egui::Shape::dashed_line(&[pa, pb], Stroke::new(1.0, BLUE), 4.0, 3.0));
-                    let text = format!("{} mm", fmt((b.pt[k] - a.pt[k]).abs()));
+                    let text = format!("{} {}", fmt((b.pt[k] - a.pt[k]).abs()), crate::unitfld::unit());
                     p.text(pa + (pb - pa) / 2.0 - vec2(0.0, 8.0), egui::Align2::CENTER_BOTTOM, text, FontId::proportional(11.0), BLUE);
                 }
             }
@@ -781,6 +792,13 @@ mod tests {
         assert!(delete_dim(&mut list, &rf));
         assert!(arr(&list[1], "cons").is_empty());
         assert_eq!(fmt(34.5), "17,25");
+        // Zoll: Anzeige und Eingabe, unverändert bleibt der mm-Wert genau
+        crate::unitfld::set(true);
+        assert_eq!(fmt(25.4), "0,5");
+        assert!((typed_mm("1/2", Some(30.0)) - 12.7).abs() < 1e-9);
+        assert_eq!(typed_mm(&crate::unitfld::to_field("17.25"), Some(17.25)), 17.25);
+        crate::unitfld::set(false);
+        assert_eq!(typed_mm("5+1", Some(3.0)), 6.0);
     }
 
     #[test]

@@ -1,13 +1,11 @@
 //! RELIEF FÜR DIE FRÄSE UND 3D-FRÄSEN – die Rechnung der beiden Fenster ohne Oberfläche, Schritt für Schritt wie in der App:
 //! - Relief (src-ui/rlfh.rs): Werte, Vorgaben und Merken, kleines Raster für die Vorschau, volles Raster für „Weiter“.
 //!   Das Höhenfeld rechnet `relief.rs` der App (unverändert eingebunden)
-//! - 3D-Fräsen (src-ui/c3dh.rs, nur was ein Relief braucht: flach, im Rechteck, ohne Flächenwahl, zwei Seiten, Drehachse,
-//!   Gravieren und Restbearbeitung): Startwerte, Warnungen, der Auftrag an `cam3d.rs` (wie computePaths3d in src/cam3d.ts)
-//!   und das Programm aus `src-wasm/gcode3d.rs` (wie gcode3d / packGcode3d in cam3d.ts) samt eigenen Zeilen und Umrichter
-//!   über M8 (withOwnLines, gcodefinish.rs)
+//! - 3D-Fräsen: Werkzeug-Hilfen, die Warnungen fürs Relief (relief_warnings in c3dh.rs) und das Programm aus
+//!   `src-wasm/gcode3d.rs` (wie gcode3d / packGcode3d in cam3d.ts) samt eigenen Zeilen und Umrichter über M8 (withOwnLines,
+//!   gcodefinish.rs). Werte und Auftrag rechnet modelcam.rs – für Modell und Relief derselbe Weg
 //! Zwillings-Test gegen die App: `tests/fixtures/relief-photo-twins.json` (native/tests/relief-photo-fixtures.ts).
 use crate::gcode::js_roundtrip;
-use crate::gcodesim::mx;
 use crate::jobtext::{self, js_number, js_string};
 use crate::jsmath::{js_num, js_round, to_fixed};
 use crate::relief::{self, HeightField, VPt};
@@ -110,19 +108,19 @@ pub const IMAGE_FIELDS: [Field; 9] = [
     ("w", "rlf.width", "", 1.0, 5000.0, 0.1, "mm"),
     ("h", "rlf.height", "", 1.0, 5000.0, 0.1, "mm"),
     ("depth", "rlf.depth", "", 0.01, 200.0, 0.1, "mm"),
-    ("base", "rlf.base", "rlf.baseTip", 0.0, 500.0, 0.1, "mm"),
+    ("base", "rlf.base", "rlf.baseTip", 0.0, 500.0, 0.5, "mm"),
     ("smooth", "rlf.smooth", "rlf.smoothTip", 0.0, 50.0, 0.1, "mm"),
     ("contrast", "rlf.contrast", "", 0.2, 5.0, 0.1, ""),
     ("gamma", "rlf.gamma", "rlf.gammaTip", 0.2, 5.0, 0.1, ""),
-    ("border", "rlf.border", "rlf.borderTip", 0.0, 500.0, 0.1, "mm"),
-    ("fade", "rlf.fade", "rlf.fadeTip", 0.0, 500.0, 0.1, "mm"),
+    ("border", "rlf.border", "rlf.borderTip", 0.0, 500.0, 0.5, "mm"),
+    ("fade", "rlf.fade", "rlf.fadeTip", 0.0, 500.0, 0.5, "mm"),
 ];
 pub const VECTOR_FIELDS: [Field; 5] = [
     ("vHeight", "rlf.vHeight", "", 0.01, 200.0, 0.1, "mm"),
-    ("base", "rlf.base", "rlf.baseTip", 0.0, 500.0, 0.1, "mm"),
+    ("base", "rlf.base", "rlf.baseTip", 0.0, 500.0, 0.5, "mm"),
     ("vWidth", "rlf.vWidth", "rlf.vWidthTip", 0.0, 500.0, 0.1, "mm"),
     ("vSmooth", "rlf.smooth", "rlf.vSmoothTip", 0.0, 50.0, 0.1, "mm"),
-    ("vPad", "rlf.vPad", "rlf.vPadTip", 0.0, 500.0, 0.1, "mm"),
+    ("vPad", "rlf.vPad", "rlf.vPadTip", 0.0, 500.0, 0.5, "mm"),
 ];
 
 /// Werte des Relief-Fensters wie das Objekt `o` der App (Reihenfolge und Arten wie dort)
@@ -348,6 +346,12 @@ pub fn preset(o: &ReliefOpts, src: &Src) -> Option<Preset> {
     })
 }
 
+/// Kleine Dreiecke fürs 3D-Fenster (preview in next() von rlfh.rs): Vorschau-Raster mit Seitenwänden bis zur Unterkante
+/// des Materials (`thick`) und Boden
+pub fn preview_mesh(o: &ReliefOpts, src: &Src, thick: f64) -> Vec<f32> {
+    build(o, src, PREVIEW_CELLS, true).map(|b| relief::preview_tris(&b.field, -thick)).unwrap_or_default()
+}
+
 /// Konturen der gewählten geschlossenen Formen in mm (relief_from_selection); dazu die Zahl offener Pfade
 pub fn selection_loops(shapes: &[&Value]) -> (Vec<Vec<VPt>>, usize) {
     let mut loops = vec![];
@@ -373,7 +377,7 @@ pub fn loop_bounds(loops: &[Vec<VPt>]) -> [f64; 4] {
 }
 
 // =====================================================================
-// 3D-FRÄSEN (c3dh.rs) – flach, für ein Relief
+// 3D-FRÄSEN (c3dh.rs) – was Modell und Relief gemeinsam haben
 // =====================================================================
 
 pub const CAM_KEY: &str = "cnc_craft_cam3d";
@@ -392,77 +396,16 @@ pub const DIRS: [(&str, &str); 9] = [
     ("pencil", "c3d.dirPencil"),
 ];
 
-/// Werte des 3D-Fensters
+/// Werte des 3D-Fensters, die das Programm und die Längen brauchen (modelcam::as_cam)
 #[derive(Clone, Debug, PartialEq)]
 pub struct Cam {
-    pub x0: f64,
-    pub y0: f64,
-    pub size_x: f64,
-    pub size_y: f64,
-    pub height: f64,
-    pub thick: f64,
-    pub keep: bool,
-    pub margin: bool,
     pub rough: bool,
     pub rough_tool: Value,
     pub rough_down: f64,
-    pub rough_over: f64,
     pub allow: f64,
     pub finish: bool,
     pub finish_tool: Value,
-    pub finish_over: f64,
-    pub dir: String,
-    pub tol: f64,
     pub finish_down: f64,
-    pub angle: f64,
-    pub curved: bool,
-    pub flats: bool,
-    pub adaptive: bool,
-    pub slope_min: f64,
-    pub slope_max: f64,
-}
-
-impl Cam {
-    pub fn val(&self, k: &str) -> f64 {
-        match k {
-            "x0" => self.x0,
-            "y0" => self.y0,
-            "sizeX" => self.size_x,
-            "sizeY" => self.size_y,
-            "height" => self.height,
-            "thick" => self.thick,
-            "roughDown" => self.rough_down,
-            "roughOver" => self.rough_over,
-            "allow" => self.allow,
-            "finishOver" => self.finish_over,
-            "tol" => self.tol,
-            "finishDown" => self.finish_down,
-            "angle" => self.angle,
-            "slopeMin" => self.slope_min,
-            "slopeMax" => self.slope_max,
-            _ => f64::NAN,
-        }
-    }
-    fn put(&mut self, k: &str, v: f64) {
-        match k {
-            "x0" => self.x0 = v,
-            "y0" => self.y0 = v,
-            "sizeX" => self.size_x = v,
-            "sizeY" => self.size_y = v,
-            "height" => self.height = v,
-            "thick" => self.thick = v,
-            "roughDown" => self.rough_down = v,
-            "roughOver" => self.rough_over = v,
-            "allow" => self.allow = v,
-            "finishOver" => self.finish_over = v,
-            "tol" => self.tol = v,
-            "finishDown" => self.finish_down = v,
-            "angle" => self.angle = v,
-            "slopeMin" => self.slope_min = v,
-            "slopeMax" => self.slope_max = v,
-            _ => {}
-        }
-    }
 }
 
 pub fn tool<'a>(tools: &'a [Value], id: &Value) -> Option<&'a Value> {
@@ -482,183 +425,11 @@ pub fn extent(pos: &[f32]) -> ([f64; 3], [f64; 3]) {
     (lo, hi)
 }
 
-/// Startwerte (cam3d_open): Maße vom Modell, Werkzeuge, gemerkte Werte, dann das Relief und die Werte der Werkzeuge
-pub fn cam_defaults(pos: &[f32], tools: &[Value], stored: Option<&Value>, p: &Preset) -> Cam {
-    let (lo, hi) = extent(pos);
-    let span = [0, 1, 2].map(|a| mx(0.01, hi[a] - lo[a]));
-    let pick = |types: &[&str]| -> Value {
-        let id = tools.iter().find(|x| types.contains(&ty(x))).and_then(|x| x.get("id").cloned()).unwrap_or(Value::Null);
-        if crate::gcode::truthy(Some(&id)) {
-            return id;
-        }
-        let id0 = tools.first().and_then(|x| x.get("id").cloned()).unwrap_or(Value::Null);
-        if crate::gcode::truthy(Some(&id0)) {
-            id0
-        } else {
-            json!("")
-        }
-    };
-    let mut c = Cam {
-        x0: 10.0,
-        y0: 10.0,
-        size_x: fix2(span[0]),
-        size_y: fix2(span[1]),
-        height: fix2(span[2]),
-        thick: (span[2] + 2.0).ceil(),
-        keep: true,
-        margin: true,
-        rough: true,
-        rough_tool: pick(&["endmill", "bullnose", "facemill"]),
-        rough_down: 0.0,
-        rough_over: 0.0,
-        allow: 0.5,
-        finish: true,
-        finish_tool: pick(&["ball", "taper"]),
-        finish_over: 0.0,
-        dir: "x".into(),
-        tol: 0.02,
-        finish_down: 0.0,
-        angle: 45.0,
-        curved: false,
-        flats: false,
-        adaptive: false,
-        slope_min: 0.0,
-        slope_max: 90.0,
-    };
-    if let Some(Value::Object(sv)) = stored {
-        let truth = |v: &Value| crate::gcode::truthy(Some(v));
-        for (k, v) in sv {
-            match k.as_str() {
-                "x0" | "y0" | "allow" | "tol" | "angle" | "slopeMin" | "slopeMax" => c.put(k, js_number(Some(v))),
-                "keep" => c.keep = truth(v),
-                "margin" => c.margin = truth(v),
-                "rough" => c.rough = truth(v),
-                "finish" => c.finish = truth(v),
-                "curved" => c.curved = truth(v),
-                "flats" => c.flats = truth(v),
-                "adaptive" => c.adaptive = truth(v),
-                "dir" => c.dir = js_string(v),
-                _ => {}
-            }
-        }
-        for k in ["roughTool", "finishTool"] {
-            if let Some(v) = sv.get(k).filter(|v| tool(tools, v).is_some()) {
-                if k == "roughTool" {
-                    c.rough_tool = v.clone();
-                } else {
-                    c.finish_tool = v.clone();
-                }
-            }
-        }
-    }
-    // Relief: eigene Lage und Dicke, nur im Rechteck fräsen
-    c.thick = p.thick;
-    c.margin = false;
-    if let Some(x) = p.x0 {
-        c.x0 = x;
-    }
-    if let Some(y) = p.y0 {
-        c.y0 = y;
-    }
-    tool_defaults(&mut c, tools, true);
-    tool_defaults(&mut c, tools, false);
-    c
-}
-
-/// Werte vom Werkzeug (tool_defaults)
-pub fn tool_defaults(c: &mut Cam, tools: &[Value], rough: bool) {
-    if rough {
-        if let Some(r) = tool(tools, &c.rough_tool) {
-            c.rough_down = fix2(or(num(r, "stepZ"), 1.0));
-            c.rough_over = fix2(step_dia(r) * 0.4);
-        }
-    } else if let Some(f) = tool(tools, &c.finish_tool) {
-        let k = if is_ball_tip(f) { 0.1 } else { 0.4 };
-        c.finish_over = fix2(step_dia(f) * k);
-        c.finish_down = fix2(or(num(f, "stepZ"), 1.0));
-    }
-}
-
-/// Eingabe in ein Zahlenfeld (num in c3dh.rs): Some(Wert) = so übernommen; None = verworfen (das Feld zeigt den alten Wert)
-pub fn cam_input(c: &mut Cam, k: &str, v: f64) -> bool {
-    let min = match k {
-        "x0" | "y0" => -1e6,
-        "angle" => -360.0,
-        "allow" | "slopeMin" | "slopeMax" => 0.0,
-        _ => 0.001,
-    };
-    if !v.is_finite() || v < min || ((k == "slopeMin" || k == "slopeMax") && v > 90.0) {
-        return false;
-    }
-    let old = c.val(k);
-    c.put(k, v);
-    // Seitenverhältnis halten
-    if c.keep && (k == "sizeX" || k == "sizeY") {
-        let f = v / old;
-        if k == "sizeX" {
-            c.size_y = fix2(c.size_y * f);
-        } else {
-            c.size_x = fix2(c.size_x * f);
-        }
-    }
-    true
-}
-
-/// Gemerkte Werte für das nächste Mal: was die App beim nächsten Öffnen liest. Lage, Außenkante und Art bleiben wie
-/// gespeichert (ein Relief ändert sie nicht, keep_saved in c3dh.rs)
-pub fn cam_stored_text(c: &Cam, stored: Option<&Value>) -> String {
-    let mut m = match stored {
-        Some(Value::Object(m)) => m.clone(),
-        _ => Map::new(),
-    };
-    for (k, v) in [
-        ("keep", json!(c.keep)),
-        ("rough", json!(c.rough)),
-        ("roughTool", c.rough_tool.clone()),
-        ("roughDown", jv(c.rough_down)),
-        ("roughOver", jv(c.rough_over)),
-        ("allow", jv(c.allow)),
-        ("finish", json!(c.finish)),
-        ("finishTool", c.finish_tool.clone()),
-        ("finishOver", jv(c.finish_over)),
-        ("dir", json!(c.dir)),
-        ("tol", jv(c.tol)),
-        ("finishDown", jv(c.finish_down)),
-        ("angle", jv(c.angle)),
-        ("curved", json!(c.curved)),
-        ("flats", json!(c.flats)),
-        ("adaptive", json!(c.adaptive)),
-        ("slopeMin", jv(c.slope_min)),
-        ("slopeMax", jv(c.slope_max)),
-    ] {
-        m.insert(k.into(), v);
-    }
-    js_roundtrip(Value::Object(m)).to_string()
-}
-
-/// Warnungen (warnings + relief_warnings in c3dh.rs, flach). `loss` merkt die letzte Rechnung der Detail-Warnung
-pub fn warnings(c: &Cam, tools: &[Value], field: &HeightField, loss: &mut Option<(String, f64, f64)>, tx: &Texts) -> Vec<String> {
+/// Warnungen fürs Relief (relief_warnings in c3dh.rs). `ft` = Fräser zum Schlichten (None = es wird nicht geschlichtet),
+/// `size` = Breite, Höhe, Modellhöhe; `loss` merkt die letzte Rechnung der Detail-Warnung
+pub fn relief_warnings(ft: Option<&Value>, size: [f64; 3], field: &HeightField, loss: &mut Option<(String, f64, f64)>, tx: &Texts) -> Vec<String> {
     let mut w = vec![];
-    if c.height > c.thick + 1e-6 {
-        w.push(tx.t("c3d.warnThick"));
-    }
-    let mut used: Vec<&Value> = vec![];
-    for (on, id) in [(c.rough, &c.rough_tool), (c.finish, &c.finish_tool)] {
-        if on && crate::gcode::truthy(Some(id)) && !used.contains(&id) {
-            used.push(id);
-        }
-    }
-    for id in used {
-        if let Some(t) = tool(tools, id) {
-            let fl = num(t, "fluteLen");
-            if fl > 0.0 && fl < c.height {
-                let s = |k: &str| t.get(k).map(js_string).unwrap_or_else(|| "undefined".into());
-                w.push(tx.tv("c3d.warnFlute", &[("name", s("name")), ("l", s("fluteLen")), ("h", js_num(c.height))]));
-            }
-        }
-    }
     // Relief: ohne Schlichten Stufen, ohne Kugelfräser Stufen, zu grober Kugelfräser
-    let ft = if c.finish { tool(tools, &c.finish_tool) } else { None };
     let Some(ft) = ft else {
         w.push(tx.t("rlf.warnNoFinish"));
         return w;
@@ -669,9 +440,9 @@ pub fn warnings(c: &Cam, tools: &[Value], field: &HeightField, loss: &mut Option
         return w;
     }
     let d_tip = if ty(ft) == "taper" { step_dia(ft) } else { cut_diameter(ft) };
-    let key = [d_tip, c.size_x, c.size_y, c.height].map(js_num).join("|");
+    let key = [d_tip, size[0], size[1], size[2]].map(js_num).join("|");
     if loss.as_ref().map(|l| &l.0) != Some(&key) {
-        let r = relief::detail_loss(field, c.size_x, c.size_y, c.height, d_tip / 2.0);
+        let r = relief::detail_loss(field, size[0], size[1], size[2], d_tip / 2.0);
         *loss = Some((key, r.share, r.worst));
     }
     let (share, worst) = loss.as_ref().map_or((0.0, 0.0), |l| (l.1, l.2));
@@ -679,62 +450,6 @@ pub fn warnings(c: &Cam, tools: &[Value], field: &HeightField, loss: &mut Option
         w.push(tx.tv("rlf.warnCoarse", &[("name", name), ("d", js_num(d_tip)), ("p", js_num(js_round(share * 100.0))), ("w", to_fixed(worst, 1))]));
     }
     w
-}
-
-/// Prüfung vor dem Rechnen (compute in c3dh.rs, flach): Some(Text) = nicht rechnen
-pub fn refuse(c: &Cam, tools: &[Value], tx: &Texts) -> Option<String> {
-    if tools.is_empty() {
-        return Some(tx.t("c3d.noTools"));
-    }
-    let on = |o: bool, id: &Value| o && tool(tools, id).is_some();
-    let (rough, finish) = (on(c.rough, &c.rough_tool), on(c.finish, &c.finish_tool));
-    if !rough && !finish {
-        return Some(tx.t("c3d.noOp"));
-    }
-    if finish && c.dir == "z" && !rough {
-        return Some(tx.t("c3d.zRough"));
-    }
-    if finish && (c.slope_min > 0.0 || c.slope_max < 90.0) && c.slope_min >= c.slope_max {
-        return Some(tx.t("c3d.slopeBad"));
-    }
-    None
-}
-
-/// Der Auftrag an den Rechenkern, wie computePaths3d ihn schickt (job() in c3dh.rs, op() in cam3d.ts)
-pub fn cam_job(c: &Cam, tools: &[Value]) -> Value {
-    let op = |rough: bool| -> Value {
-        let (on, id, down, over, allow) =
-            if rough { (c.rough, &c.rough_tool, c.rough_down, c.rough_over, 0f64.max(c.allow)) } else { (c.finish, &c.finish_tool, c.finish_down, c.finish_over, 0.0) };
-        let Some(t) = tool(tools, id).filter(|_| on) else { return Value::Null };
-        let mut m = cutter_shape(t);
-        m.insert("stepDown".into(), jv(down));
-        m.insert("stepOver".into(), jv(over));
-        m.insert("allowance".into(), jv(allow));
-        m.insert("dir".into(), json!(c.dir));
-        m.insert("tolerance".into(), jv(c.tol));
-        if rough {
-            if c.flats {
-                m.insert("flats".into(), json!(true));
-            }
-            if c.adaptive {
-                m.insert("adaptive".into(), json!(true));
-            }
-        } else {
-            if c.slope_min > 0.0 || c.slope_max < 90.0 {
-                m.insert("slopeMin".into(), jv(c.slope_min));
-                m.insert("slopeMax".into(), jv(c.slope_max));
-            }
-            if c.curved {
-                m.insert("curved".into(), json!(true));
-            }
-            if c.dir == "angle" {
-                m.insert("angle".into(), jv(c.angle));
-            }
-        }
-        Value::Object(m)
-    };
-    let place = json!({ "x0": jv(c.x0), "y0": jv(c.y0), "sizeX": jv(c.size_x), "sizeY": jv(c.size_y), "height": jv(c.height) });
-    js_roundtrip(json!({ "place": place, "margin": c.margin, "rough": op(true), "finish": op(false), "stockTop": 0, "floor": null, "bounds": null }))
 }
 
 /// Das Netz wie über die Brücke (meshToStl → parse_stl)
@@ -840,12 +555,8 @@ fn gc_job(c: &Cam, tools: &[Value], name: &str, g: &GcCtx, tx: &Texts, ex: &Extr
     })
 }
 
-/// Das Programm (gcode3d in cam3d.ts): G-Code aus Rust, dann eigene Zeilen und Umrichter über M8. Err = keine Antwort
-pub fn gcode(paths: &[gcode3d::Path], c: &Cam, tools: &[Value], name: &str, g: &GcCtx, tx: &Texts) -> Result<String, String> {
-    gcode_ex(paths, c, tools, name, g, tx, &Extra::default())
-}
-
-/// wie `gcode`, mit Gravieren und Drehachse (gcode3d(paths, job, { rotary }))
+/// Das Programm (gcode3d in cam3d.ts): G-Code aus Rust, mit Gravieren und Drehachse, dann eigene Zeilen und Umrichter
+/// über M8. Err = keine Antwort
 pub fn gcode_ex(paths: &[gcode3d::Path], c: &Cam, tools: &[Value], name: &str, g: &GcCtx, tx: &Texts, ex: &Extra) -> Result<String, String> {
     let job = gc_job(c, tools, name, g, tx, ex).map_err(|_| "cam3d_gcode: no answer from Rust (WebAssembly)".to_string())?;
     let text = gcode3d::gcode(paths, &job);
@@ -870,9 +581,6 @@ pub fn gcode_ex(paths: &[gcode3d::Path], c: &Cam, tools: &[Value], name: &str, g
 }
 
 /// Länge je Art und grobe Laufzeit (stats3d); ohne brauchbare Werte alles 0
-pub fn stats(paths: &[gcode3d::Path], c: &Cam, tools: &[Value]) -> [f64; 3] {
-    stats_ex(paths, c, tools, &Extra::default())
-}
 pub fn stats_ex(paths: &[gcode3d::Path], c: &Cam, tools: &[Value], ex: &Extra) -> [f64; 3] {
     let none = |_: usize, _: bool, _: bool| String::new();
     let g = GcCtx { table: false, foreign: false, spindle: "M3", own: None, mill_spindle: None, change: &none };
@@ -893,6 +601,7 @@ pub fn result_text(n: usize, s: [f64; 3], tx: &Texts) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::modelcam as mc;
 
     fn tools() -> Vec<Value> {
         vec![
@@ -924,16 +633,46 @@ mod tests {
         let p = preset(&o, &src).unwrap();
         assert_eq!((p.x0, p.thick), (None, 7.99));
         let ts = tools();
-        let c = cam_defaults(&p.pos, &ts, None, &p);
-        assert_eq!((c.size_x, c.size_y, c.height, c.thick, c.margin), (60.0, 40.0, 4.99, 7.99, false));
-        assert_eq!((c.rough_tool.clone(), c.rough_down, c.rough_over, c.finish_tool.clone(), c.finish_over, c.finish_down), (json!("e6"), 2.0, 2.4, json!("b3"), 0.3, 1.0));
-        let job = cam_job(&c, &ts);
+        let pv = preview_mesh(&o, &src, p.thick);
+        // Boden der Vorschau an der Unterkante des Materials
+        assert!((extent(&pv).0[2] + 7.99).abs() < 1e-5);
+        let stored = json!({ "x0": 33, "y0": 44, "margin": true, "rmode": "wrap", "allow": 0.7, "finishRest": "e6" });
+        let mut c = mc::relief_defaults(p, pv, &ts, Some(&stored));
+        c.rot_on = true;
+        assert_eq!(["sizeX", "sizeY", "height", "thick", "x0"].map(|k| c.n(k)), [60.0, 40.0, 4.99, 7.99, 33.0]);
+        assert!(!c.b("margin") && c.flat());
+        assert_eq!((c.v("roughTool"), c.v("finishTool"), c.v("finishRest")), (json!("e6"), json!("b3"), json!("e6")));
+        assert_eq!(["roughDown", "roughOver", "finishOver", "finishDown", "allow"].map(|k| c.n(k)), [2.0, 2.4, 0.3, 1.0, 0.7]);
+        // Lage, Außenkante und Art fürs nächste STL bleiben, wie sie gespeichert waren (keep_saved)
+        c.set("x0", json!(5));
+        c.set("tol", json!(0.05));
+        let kept: Value = serde_json::from_str(&c.stored_text()).unwrap();
+        assert_eq!((&kept["x0"], &kept["y0"], &kept["margin"], &kept["rmode"], &kept["tol"]), (&json!(33), &json!(44), &json!(true), &json!("wrap"), &json!(0.05)));
+        c.set("allow", json!(0.5));
+        c.set("tol", json!(0.02));
+        // zwei Seiten gibt es für ein Relief nicht (wie in der App)
+        c.set("two", json!(true));
+        assert!(mc::two(&c, &ts).is_none());
+        let job = mc::cam_job(&c, &ts, None);
+        assert_eq!(job["margin"], json!(false));
+        // Restbearbeitung: der Auftrag nennt den Fräser davor
+        assert_eq!(job["finish"]["rest"]["diameter"], json!(6));
         assert_eq!(job["rough"], json!({ "ball": false, "diameter": 6, "taperAngle": 0, "tipDia": 0, "stepDown": 2, "stepOver": 2.4, "allowance": 0.5, "dir": "x", "tolerance": 0.02 }));
         let tx = Texts::new("en");
-        let mut loss = None;
-        let w = warnings(&c, &ts, &p.field, &mut loss, &tx);
+        let w = mc::warnings(&mut c, &ts, &tx, None);
         assert_eq!(w, vec![tx.tv("c3d.warnFlute", &[("name", "Ball 3".into()), ("l", "2".into()), ("h", "4.99".into())])]);
-        assert!(refuse(&c, &ts, &tx).is_none());
+        assert!(mc::refuse(&c, &ts, &tx).is_none());
+        // ohne Schlichten bleiben Stufen
+        c.set("finish", json!(false));
+        assert_eq!(mc::warnings(&mut c, &ts, &tx, None), vec![tx.t("rlf.warnNoFinish")]);
+        // das Bild: Vorschau-Dreiecke mit Seitenwänden, keine zusätzliche Platte darunter
+        let b = crate::modelview::model_scene(&c, &ts, "birch", &[], None);
+        assert_eq!(b.meshes.len(), 1);
+        let low = b.meshes[0].0.iter().flatten().map(|v| v[2]).fold(f64::INFINITY, f64::min);
+        assert!(low.abs() < 0.02, "{low}");
+        // rundum: mit Drehachse derselbe Weg wie beim Modell
+        c.set("rmode", json!("wrap"));
+        assert!(!c.flat() && !crate::modelrot::mesh(&c).0.is_empty());
     }
 
     #[test]
@@ -950,31 +689,32 @@ mod tests {
         o.set("detail", json!("low"));
         let p = preset(&o, &src).unwrap();
         let ts = tools();
-        let mut c = cam_defaults(&p.pos, &ts, None, &p);
-        c.rough_down = 1.0;
-        c.finish_over = 1.0;
-        let job: cam3d::Job = serde_json::from_value(cam_job(&c, &ts)).unwrap();
-        let tris = model(&p.pos).unwrap();
+        let mut m = mc::relief_defaults(p, vec![], &ts, None);
+        m.set("roughDown", json!(1));
+        m.set("finishOver", json!(1));
+        let (pos, job, _) = mc::compute_input(&m, &ts).unwrap();
+        let tris = model(&pos).unwrap();
         let paths = cam3d::compute(&tris, &job, &std::sync::atomic::AtomicBool::new(false), &|_, _| {}).unwrap();
         assert!(paths.iter().any(|q| q.kind == 0) && paths.iter().any(|q| q.kind == 1));
-        let gp = to_gcode_paths(&paths);
+        let gp = mc::finish_paths(&m, &ts, None, &paths);
+        let (c, ex) = (mc::as_cam(&m), Extra::default());
         let tx = Texts::new("en");
         let ch = |n: usize, table: bool, _: bool| if table { format!("M6 T{n} ") } else { "M0 ".into() };
         let g = GcCtx { table: false, foreign: false, spindle: "M3", own: None, mill_spindle: None, change: &ch };
-        let text = gcode(&gp, &c, &ts, "Bild.png", &g, &tx).unwrap();
+        let text = gcode_ex(&gp, &c, &ts, "Bild.png", &g, &tx, &ex).unwrap();
         assert!(text.starts_with("(3D milling: Bild.png)\nG21"), "{}", &text[..60]);
         assert!(text.contains("\nM0 "), "tool change between roughing and finishing");
         // Z nie unter der Modell-Unterkante
         for l in text.lines() {
             if let Some(z) = l.split_whitespace().find_map(|w| w.strip_prefix('Z')).and_then(|z| z.parse::<f64>().ok()) {
-                assert!(z >= -c.height - 1e-6, "{l}");
+                assert!(z >= -m.n("height") - 1e-6, "{l}");
             }
         }
-        let s = stats(&gp, &c, &ts);
+        let s = stats_ex(&gp, &c, &ts, &ex);
         assert!(s[0] > 0.0 && s[1] > 0.0 && s[2] > 0.0);
         let own = r#"{"mill":{"start":"M7","end":"M9"}}"#;
         let g2 = GcCtx { own: Some(own), ..g };
-        let t2 = gcode(&gp, &c, &ts, "Bild.png", &g2, &tx).unwrap();
+        let t2 = gcode_ex(&gp, &c, &ts, "Bild.png", &g2, &tx, &ex).unwrap();
         assert!(t2.contains("\nM7\n") && t2.contains("\nM9\n"), "own lines");
     }
 }
@@ -985,6 +725,7 @@ mod tests {
 mod twins {
     use super::*;
     use crate::gcode::{posted_text, ActivePost, Job};
+    use crate::modelcam as mc;
     use crate::photocalc as pc;
     use crate::project::Project;
     use crate::settings::Settings;
@@ -1006,36 +747,13 @@ mod twins {
         let at = a.lines().zip(b.lines()).position(|(x, y)| x != y).unwrap_or(a.lines().count().min(b.lines().count()));
         format!("line {} (native {:?}, app {:?}; {} / {} lines)", at + 1, a.lines().nth(at), b.lines().nth(at), a.lines().count(), b.lines().count())
     }
-    fn cam_of(v: &Value) -> Cam {
-        let n = |k: &str| v[k].as_f64().unwrap();
-        let b = |k: &str| v[k].as_bool().unwrap();
-        Cam {
-            x0: n("x0"),
-            y0: n("y0"),
-            size_x: n("sizeX"),
-            size_y: n("sizeY"),
-            height: n("height"),
-            thick: n("thick"),
-            keep: b("keep"),
-            margin: b("margin"),
-            rough: b("rough"),
-            rough_tool: v["roughTool"].clone(),
-            rough_down: n("roughDown"),
-            rough_over: n("roughOver"),
-            allow: n("allow"),
-            finish: b("finish"),
-            finish_tool: v["finishTool"].clone(),
-            finish_over: n("finishOver"),
-            dir: v["dir"].as_str().unwrap().into(),
-            tol: n("tol"),
-            finish_down: n("finishDown"),
-            angle: n("angle"),
-            curved: b("curved"),
-            flats: b("flats"),
-            adaptive: b("adaptive"),
-            slope_min: n("slopeMin"),
-            slope_max: n("slopeMax"),
+    /// Werte des Fensters, wie es ein Relief öffnet, mit den Werten des Falls
+    fn cam_of(p: Preset, tools: &[Value], v: &Value) -> mc::MCam {
+        let mut m = mc::relief_defaults(p, vec![], tools, None);
+        for (k, x) in v.as_object().unwrap() {
+            m.set(k, x.clone());
         }
+        m
     }
     fn summary(f: &HeightField, x0: f64, y0: f64, flat: bool) -> Value {
         let mut s = serde_json::to_value(relief::summary(f, x0, y0, flat)).unwrap();
@@ -1144,11 +862,13 @@ mod twins {
                 bad.push(format!("{name}: thickness/position {} {:?} {:?} / app {} {} {}", p.thick, p.x0, p.y0, c["thick"], c["x0"], c["y0"]));
             }
             // ---- 3D: Auftrag an den Rechenkern, Programm, Längen, Datei
-            let cam = cam_of(&c["cam"]);
-            if cam_job(&cam, &tools) != c["camJob"] {
-                bad.push(format!("{name}: job for cam3d differs: {} / app {}", cam_job(&cam, &tools), c["camJob"]));
+            let m = cam_of(p, &tools, &c["cam"]);
+            let cj = mc::cam_job(&m, &tools, None);
+            let (cam, ex) = (mc::as_cam(&m), mc::extra(&m, &tools, ""));
+            if cj != c["camJob"] {
+                bad.push(format!("{name}: job for cam3d differs: {cj} / app {}", c["camJob"]));
             }
-            if serde_json::from_value::<cam3d::Job>(cam_job(&cam, &tools)).is_err() {
+            if serde_json::from_value::<cam3d::Job>(cj).is_err() {
                 bad.push(format!("{name}: cam3d does not read the job"));
             }
             let paths: Vec<gcode3d::Path> = c["paths"]
@@ -1169,18 +889,18 @@ mod twins {
             let change = |n: usize, t: bool, f: bool| job.tool_change(n, t, f);
             let text_of = |table: bool, foreign: bool| {
                 let g = GcCtx { table, foreign, spindle, own: own.as_deref(), mill_spindle: mill.as_deref(), change: &change };
-                gcode(&paths, &cam, &tools, file_name, &g, &tx).unwrap()
+                gcode_ex(&paths, &cam, &tools, file_name, &g, &tx, &ex).unwrap()
             };
             let text = text_of(false, false);
             if text != c["gcode"].as_str().unwrap() {
                 bad.push(format!("{name}: G-code differs at {}", first_diff(&text, c["gcode"].as_str().unwrap())));
             }
-            let s = stats(&paths, &cam, &tools);
+            let s = stats_ex(&paths, &cam, &tools, &ex);
             if js_roundtrip(json!(s)) != json!([c["stats"]["rough"], c["stats"]["finish"], c["stats"]["minutes"]]) {
                 bad.push(format!("{name}: stats {s:?} / app {}", c["stats"]));
             }
             let (file, log, exts, post) = file_of(&st, &tx, text_of);
-            if (file.as_deref(), &log, &exts, post.file_name(&format!("{}-3d.gcode", crate::reliefwin::strip_ext(file_name))))
+            if (file.as_deref(), &log, &exts, post.file_name(&mc::file_name(&m, &tools, file_name)))
                 != (c["file"].as_str(), &strings(&c["fileLog"]), &strings(&c["exts"]), c["fileName"].as_str().unwrap().to_string())
             {
                 bad.push(format!("{name}: file differs at {}, log {log:?} / app {}", first_diff(file.as_deref().unwrap_or(""), c["file"].as_str().unwrap_or("")), c["fileLog"]));

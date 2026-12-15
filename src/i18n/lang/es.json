@@ -8779,7 +8779,6 @@
   "nat.setup.note": "Tu elección aquí se queda en la versión de prueba.",
   "nat.img.tooBig": "La imagen es demasiado grande ({w} × {h} px). La versión de prueba lee imágenes de hasta {max} megapíxeles.",
   "nat.img.broken": "El archivo no es una imagen legible (PNG, JPG, BMP, GIF o WebP).",
-  "nat.rlf.preview": "Vista previa desde arriba: claro = alto.",
   "nat.c3d.sim": "Simulación",
   "nat.c3d.simTip": "Muestra el código G en la simulación. No se envía nada a la máquina.",
   "nat.exp.title": "Exportar dibujo",

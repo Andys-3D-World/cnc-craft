@@ -246,9 +246,9 @@ pub fn apply_extend(s: &mut Value, at_end: bool, to: snapgeom::Pt) {
     shapes::update_polyline_bounds(s);
 }
 
-/// "12.70 mm" (fmtLenU in units.ts; das Probestück rechnet in mm)
+/// "12.70 mm" / "0.5000 in" (fmtLenU in units.ts)
 pub fn fmt_len_u(mm: f64) -> String {
-    format!("{} mm", jsmath::to_fixed(mm, 2))
+    crate::unitfld::fmt_len_u(mm, 2.0)
 }
 
 impl App {
@@ -566,5 +566,8 @@ mod tests {
         assert_eq!(s["w"].as_f64(), Some(100.0));
         assert!(matches!(pick_end(&list, 2, [5.0, 0.0]), End::Not("closed")));
         assert_eq!(fmt_len_u(30.0), "30.00 mm");
+        crate::unitfld::set(true);
+        assert_eq!(fmt_len_u(12.7), "0.5000 in");
+        crate::unitfld::set(false);
     }
 }

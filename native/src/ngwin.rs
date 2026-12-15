@@ -1082,10 +1082,18 @@ impl NgWin {
                     if q.more == "layers" {
                         opts.extend(layers.iter().cloned());
                     }
-                    if q.more == "fonts" {
-                        opts.extend(crate::fontlib::bundled().iter().map(|b| (b.family.clone(), b.family.clone())));
-                    }
                     let cur = v.as_str().map(String::from).unwrap_or_else(|| crate::jobtext::js_string(&v));
+                    if q.more == "fonts" {
+                        // dieselbe Schriftwahl wie bei den anderen Generatoren: auch eigene Dateien und Systemschriften
+                        let mut font = cur;
+                        ui.horizontal(|ui| {
+                            ui.label(label);
+                            if crate::textwin::font_combo(ui, tx, &format!("ng-{}-{}", n.id, q.key), &mut font) {
+                                set = Some((q.key.clone(), json!(font), false));
+                            }
+                        });
+                        continue;
+                    }
                     let shown_cur = opts.iter().find(|o| o.0 == cur).map(|o| o.1.clone()).unwrap_or(cur.clone());
                     ui.horizontal(|ui| {
                         ui.label(label);
@@ -1191,13 +1199,17 @@ impl crate::App {
         let margin = st.json("cnc_craft_stock_options").and_then(|v| v.get("margin").and_then(Value::as_f64)).filter(|m| m.is_finite() && *m >= 0.0).unwrap_or(2.0);
         let clear = |mem: &[&Value]| 2.0 * mem.iter().map(|s| crate::dupwin::tool_radius(&st, &mode, s)).fold(0.0, f64::max) + margin;
         let nest = crate::nestwin::Env { bed: self.project.bed, plate: crate::nestwin::plate(&st, &mode, self.project.active), clearance: &clear };
-        let env = EvalEnv { layers: self.ng_layers().into_iter().map(|l| l.0).collect(), bed: self.project.shapes(), nest: &nest };
+        let env = EvalEnv { layers: self.ng_layers().into_iter().map(|l| l.0).collect(), bed: self.project.shapes(), nest: &nest, wait: force };
         w.evaluate(&env, force);
     }
 
     pub(crate) fn ng_window(&mut self, ctx: &egui::Context) {
         let Some(mut w) = self.ex.ng.take() else { return };
         self.ng_eval(&mut w, false);
+        if w.needs_eval() {
+            // wartet noch (kurze Pause nach der Eingabe oder Liste der Systemschriften)
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
+        }
         let layers = self.ng_layers();
         let act = w.ui(ctx, &self.tx, &layers, self.project.active);
         match act {

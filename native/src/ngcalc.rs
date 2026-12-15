@@ -303,6 +303,8 @@ pub struct EvalEnv<'a> {
     pub bed: &'a [Value],
     /// Verschachteln: Bett, Platte, Abstand je Form
     pub nest: &'a crate::nestwin::Env<'a>,
+    /// auf die Liste der Systemschriften warten (Tests, „Aufs Bett“); sonst rechnet der Text-Knoten, sobald sie da ist
+    pub wait: bool,
 }
 
 /// Kurzer Schlüssel aus einem langen Text (FNV-1a, zwei Varianten wie hash in graph.ts)
@@ -502,7 +504,7 @@ fn run_in_rust(d: &NodeDef, node_id: &str, inp: &Map<String, Value>, p: &Map<Str
 }
 
 /// Text in Umriss-Schriften (das Fenster in der App); Einzellinie rechnet Rust
-fn run_text(d: &NodeDef, node_id: &str, inp: &Map<String, Value>, p: &Map<String, Value>, layers: &[String], seed: &mut u64) -> Result<Out, ()> {
+fn run_text(d: &NodeDef, node_id: &str, inp: &Map<String, Value>, p: &Map<String, Value>, layers: &[String], wait: bool, seed: &mut u64) -> Result<Out, ()> {
     let text = match p.get("text") {
         Some(Value::String(s)) => s.clone(),
         None | Some(Value::Null) => String::new(),
@@ -515,10 +517,11 @@ fn run_text(d: &NodeDef, node_id: &str, inp: &Map<String, Value>, p: &Map<String
     if font == crate::textshape::SINGLE_LINE_FONT {
         return Ok(run_in_rust(d, node_id, inp, p, layers, seed));
     }
-    let font = if crate::fontlib::bundled().iter().any(|b| b.family == font) { font.to_string() } else { crate::textshape::FALLBACK_FONT.to_string() };
+    // mitgelieferte, eigene und Systemschriften (fontlib::resolve); unbekannt = Ersatzschrift mit Hinweis
+    let font = if font.trim().is_empty() { crate::textshape::FALLBACK_FONT.to_string() } else { font.to_string() };
     let num = |k: &str, def: f64| finite(p.get(k)).or_else(|| p.get(k).and_then(|v| v.as_str()).and_then(|s| s.trim().parse::<f64>().ok())).unwrap_or(def);
     let params = crate::textshape::TextParams { text, font, height_mm: num("size", 20.0).max(0.5), bold: truthy(p.get("bold")), letter_spacing: num("spacing", 0.0), ..Default::default() };
-    match crate::fontlib::trace(&params, true) {
+    match crate::fontlib::trace(&params, wait) {
         Ok((t, missing)) => {
             let shapes = to_origin(crate::textshape::text_shapes(&params, &t, 0.0, 0.0, None, seed));
             Ok(Ok((Map::from_iter([("shapes".to_string(), json!(shapes))]), missing.then(|| ("text.fontMissingShort".to_string(), Value::Null)))))
@@ -594,7 +597,7 @@ pub fn evaluate(g: &Graph, cache: &mut HashMap<String, NodeResult>, env: &EvalEn
         let r: Out = match n.kind.as_str() {
             "output" => Ok((Map::from_iter([("shapes".to_string(), inp.get("shapes").cloned().unwrap_or(Value::Null)), ("image".to_string(), inp.get("image").cloned().unwrap_or(Value::Null))]), None)),
             "nest" => run_nest(&inp, &params, env.nest, seed),
-            "text" => match run_text(d, &n.id, &inp, &params, &env.layers, seed) {
+            "text" => match run_text(d, &n.id, &inp, &params, &env.layers, env.wait, seed) {
                 Ok(r) => r,
                 Err(()) => {
                     pending = true;
@@ -708,7 +711,7 @@ mod tests {
     fn env_eval(g: &Graph) -> HashMap<String, NodeResult> {
         let clear = |_: &[&Value]| 0.0;
         let nest = crate::nestwin::Env { bed: [400.0, 300.0], plate: None, clearance: &clear };
-        let env = EvalEnv { layers: vec![], bed: &[], nest: &nest };
+        let env = EvalEnv { layers: vec![], bed: &[], nest: &nest, wait: true };
         let mut seed = 7;
         evaluate(g, &mut HashMap::new(), &env, &mut seed).0
     }
@@ -752,6 +755,29 @@ mod tests {
         let placed = place_outputs(&g, &res, &mut seed);
         assert_eq!(placed[0].1.len(), 6);
         assert!(placed[0].1.iter().all(|s| s["ngOut"] == json!(out.id)));
+    }
+
+    /// Text-Knoten: auch Systemschriften (und eigene Dateien, derselbe Weg in fontlib::resolve); fehlt eine, steht es da
+    #[test]
+    fn text_node_takes_other_fonts() {
+        let mut seed = 9;
+        let mut run = |font: &str| {
+            let mut n = create_node("text", 0.0, 0.0, &mut seed).unwrap();
+            n.params.insert("font".into(), json!(font));
+            let id = n.id.clone();
+            // beim Speichern und Laden bleibt der Name stehen
+            let g = sanitize(&json!({ "nodes": [n], "links": [] }));
+            assert_eq!(g.nodes[0].params["font"], json!(font));
+            env_eval(&g).remove(&id).unwrap()
+        };
+        let plain = run("Open Sans");
+        assert!(plain.warn.is_none() && !plain.out["shapes"].as_array().unwrap().is_empty());
+        assert_eq!(run("No Such Font 123").warn.unwrap().0, "text.fontMissingShort");
+        // eine Schrift vom System, wenn es eine lesbare gibt
+        let sys = crate::fontlib::system_wait();
+        if let Some(f) = sys.families.iter().take(40).find(|f| crate::fontlib::resolve(f, false, false, true).is_ok_and(|g| !g.missing)) {
+            assert!(run(f).warn.is_none(), "{f}");
+        }
     }
 
     /// Kennungen (id, groupId) der Reihe nach nummerieren, Zahlen als f64 (Schlüssel sortiert gelesen)
@@ -798,7 +824,7 @@ mod tests {
             let clear = |_: &[&Value]| 0.0;
             let nest = crate::nestwin::Env { bed: [400.0, 300.0], plate: None, clearance: &clear };
             let layers: Vec<String> = c["layers"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect();
-            let env = EvalEnv { layers, bed: &bed, nest: &nest };
+            let env = EvalEnv { layers, bed: &bed, nest: &nest, wait: true };
             let mut seed = 11;
             let (res, _) = evaluate(&g, &mut HashMap::new(), &env, &mut seed);
             let mut mine = Map::new();

@@ -535,13 +535,22 @@ pub fn ortho_point(from: [f64; 2], p: [f64; 2]) -> [f64; 2] {
     }
 }
 
-/// Text des Messens (measure_text in drawtools.rs): Länge, Winkel, ΔX, ΔY in mm
+/// Länge (Welt-Pixel) für den Text an der Maus: mm wie bisher ohne Nullen am Ende, Zoll mit vier Stellen (fmtLen)
+fn label_len(px: f64) -> String {
+    if crate::unitfld::inch() {
+        crate::unitfld::fmt_len(px / MM_TO_PX, 2.0)
+    } else {
+        fix(px / MM_TO_PX, 2)
+    }
+}
+
+/// Text des Messens (measure_text in drawtools.rs): Länge, Winkel, ΔX, ΔY in der gewählten Einheit
 pub fn measure_text(a: [f64; 2], b: [f64; 2]) -> String {
     let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
     let l = hypot2(dx, dy);
     let ang = crate::jsmath::atan2(dy, dx) * 180.0 / PI;
-    let mm = |v: f64| format!("{:.2}", v / MM_TO_PX);
-    format!("{} mm · {}° · ΔX {} · ΔY {}", mm(l), format!("{ang:.1}"), mm(dx), mm(dy))
+    let len = |v: f64| crate::unitfld::fmt_len(v / MM_TO_PX, 2.0);
+    format!("{} {} · {}° · ΔX {} · ΔY {}", len(l), crate::unitfld::unit(), format!("{ang:.1}"), len(dx), len(dy))
 }
 
 // ------------------------------------------------------------------ Bedienung im Fenster
@@ -770,11 +779,11 @@ impl App {
         }
     }
 
-    /// Text neben der Maus beim Zeichnen (update_label)
+    /// Text neben der Maus beim Zeichnen (update_label), in mm oder Zoll wie eingestellt
     fn dt_label(&self) -> Option<String> {
         let tool = self.ed.tool;
         let w = self.dt.world;
-        let mm = |v: f64| fix(v / MM_TO_PX, 2);
+        let (mm, un) = (|v: f64| label_len(v), crate::unitfld::unit());
         if tool == Tool::Select {
             return self.dt.grip.label.clone();
         }
@@ -782,24 +791,24 @@ impl App {
             let last = self.ed.line.last()?;
             let l = hypot2(w[0] - last[0], w[1] - last[1]);
             let ang = crate::jsmath::atan2(w[1] - last[1], w[0] - last[0]) * 180.0 / PI;
-            return Some(format!("{} mm  {:.1}°", mm(l), ang));
+            return Some(format!("{} {un}  {:.1}°", mm(l), ang));
         }
         if let Some(ds) = self.dt.drag_start {
             let rad = hypot2(w[0] - ds[0], w[1] - ds[1]);
             let r = drag_rect(ds, w, self.dt.shift, from_center(tool, self.dt.ctrl_alt));
             let o = &self.dt.opts;
             return Some(match tool {
-                Tool::Circle => format!("Ø {} mm", mm(rad * 2.0)),
-                Tool::Rect | Tool::Ellipse | Tool::Slot => format!("{} × {} mm", mm((r[2] - r[0]).abs()), mm((r[3] - r[1]).abs())),
-                Tool::Polygon => format!("Ø {} mm · {}", mm(rad * 2.0), self.tx.tv("label.corners", &[("n", fix(o.polygon_sides, 0))])),
-                Tool::Star => format!("Ø {} mm · {}", mm(rad * 2.0), self.tx.tv("label.tips", &[("n", fix(o.star_tips, 0))])),
+                Tool::Circle => format!("Ø {} {un}", mm(rad * 2.0)),
+                Tool::Rect | Tool::Ellipse | Tool::Slot => format!("{} × {} {un}", mm((r[2] - r[0]).abs()), mm((r[3] - r[1]).abs())),
+                Tool::Polygon => format!("Ø {} {un} · {}", mm(rad * 2.0), self.tx.tv("label.corners", &[("n", fix(o.polygon_sides, 0))])),
+                Tool::Star => format!("Ø {} {un} · {}", mm(rad * 2.0), self.tx.tv("label.tips", &[("n", fix(o.star_tips, 0))])),
                 Tool::Ring => {
                     let wall = o.ring_wall * MM_TO_PX;
                     let inner = match crate::inputs::ring_inner(rad, wall) {
                         None => self.tx.t("ring.wallTooThick"),
-                        Some(_) => format!("Ø {} mm", mm((rad - wall) * 2.0)),
+                        Some(_) => format!("Ø {} {un}", mm((rad - wall) * 2.0)),
                     };
-                    format!("Ø {} mm · {inner}", mm(rad * 2.0))
+                    format!("Ø {} {un} · {inner}", mm(rad * 2.0))
                 }
                 Tool::Measure => measure_text(ds, w),
                 _ => return None,
@@ -807,11 +816,11 @@ impl App {
         }
         if tool == Tool::ArcCenter && self.dt.pts.len() == 1 {
             let p0 = self.dt.pts[0];
-            return Some(format!("R {} mm", mm(hypot2(w[0] - p0[0], w[1] - p0[1]))));
+            return Some(format!("R {} {un}", mm(hypot2(w[0] - p0[0], w[1] - p0[1]))));
         }
         if tool == Tool::ArcCenter && self.dt.pts.len() == 2 {
             let (_, _, _, r, sw) = center_arc(self.dt.pts[0], self.dt.pts[1], w, self.dt.ctrl_alt, self.dt.shift)?;
-            return Some(format!("R {} mm · {}°", mm(r), fix((sw * 180.0 / PI).abs(), 1)));
+            return Some(format!("R {} {un} · {}°", mm(r), fix((sw * 180.0 / PI).abs(), 1)));
         }
         None
     }
@@ -1126,6 +1135,17 @@ mod tests {
         assert_eq!(ortho_point([0.0, 0.0], [2.0, -3.0]), [0.0, -3.0]);
         let q = snap_angle([0.0, 0.0], [10.0, 1.0], 15.0);
         assert!((q[1]).abs() < 1e-12 && (q[0] - 101f64.sqrt()).abs() < 1e-9);
+    }
+
+    #[test]
+    fn mouse_label_follows_the_unit() {
+        // 25,4 mm nach rechts (2 Pixel je mm)
+        let (a, b) = ([0.0, 0.0], [50.8, 0.0]);
+        assert_eq!((measure_text(a, b), label_len(50.8)), ("25.40 mm · 0.0° · ΔX 25.40 · ΔY 0.00".to_string(), "25.4".to_string()));
+        crate::unitfld::set(true);
+        let got = (measure_text(a, b), label_len(50.8));
+        crate::unitfld::set(false);
+        assert_eq!(got, ("1.0000 in · 0.0° · ΔX 1.0000 · ΔY 0.0000".to_string(), "1.0000".to_string()));
     }
 
     #[test]

@@ -8779,7 +8779,6 @@
   "nat.setup.note": "Your choice here stays in the trial version.",
   "nat.img.tooBig": "The image is too large ({w} × {h} px). The trial version reads images up to {max} megapixels.",
   "nat.img.broken": "The file is not a readable image (PNG, JPG, BMP, GIF or WebP).",
-  "nat.rlf.preview": "Preview from above: light = high.",
   "nat.c3d.sim": "Simulation",
   "nat.c3d.simTip": "Shows the G-code in the simulation. Nothing is sent to the machine.",
   "nat.exp.title": "Export drawing",

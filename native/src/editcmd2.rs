@@ -97,8 +97,7 @@ pub fn heal(shapes: &mut Vec<Value>, sel: &mut Sel, seed: &mut u64, ids: &[Value
     for (k, l) in left.iter().enumerate() {
         left_ids.extend(pick(l).iter().map(|s| s["id"].clone()));
         if k < 8 {
-            // fmtLenU(gap / mm, 2) – das Probestück rechnet nur in mm
-            gaps.push(format!("{} mm", jsmath::to_fixed(l["gap"].as_f64().unwrap_or(f64::NAN) / mm(), 2)));
+            gaps.push(crate::unitfld::fmt_len_u(l["gap"].as_f64().unwrap_or(f64::NAN) / mm(), 2.0));
         }
     }
     let mut out = vec![Msg::nums("heal.done", &[("k", made.len() as f64), ("n", from as f64)])];
