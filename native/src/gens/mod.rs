@@ -12,6 +12,7 @@
 //! eigene Gruppe, auf Laser-Betten mit der stärksten Linien-Ebene, danach ausgewählt.
 pub mod birdhouse;
 pub mod birth_letter;
+pub mod box3d;
 pub mod boxgen;
 pub mod boxkit;
 pub mod candy_holder;
@@ -169,6 +170,23 @@ pub trait Generator {
     /// Bilder der letzten Rechnung (Geburtsbuchstabe); sie kommen vor den Linien ihres Teils aufs Bett
     fn images(&self) -> Vec<ImgPlace> {
         Vec::new()
+    }
+    /// eigenes Vorschau-Bild statt der flachen Teile (Pralinen-Halter: Schichten bzw. Streifen und Zelt); nach `build`
+    fn sketch(&self, _c: &Ctx) -> Option<look::Scene> {
+        None
+    }
+    /// 3D-Ansicht der fertigen Kiste (Kisten, Vogelhaus, Formbox): Platten ohne Schnittspalt (JSON wie boxgen.rs) und
+    /// Dicke; `None` = der Generator hat keine 3D-Ansicht, leere Liste = gerade nichts zu zeigen
+    fn panels3d(&self, _c: &Ctx) -> Option<(Value, f64)> {
+        None
+    }
+    /// hat der Generator eine 3D-Ansicht (Knöpfe „Platten“ / „3D-Ansicht“)?
+    fn has3d(&self) -> bool {
+        false
+    }
+    /// Text unter der 3D-Ansicht und als Tipp
+    fn hint3d(&self) -> &'static str {
+        "box.view.hint"
     }
     /// Farben der Vorschau wie im Fenster der App (Standard: Holz)
     fn look(&self, _c: &Ctx, _out: &Out) -> look::Look {
@@ -586,7 +604,17 @@ pub struct GenWin {
     presets: presets::Presets,
     /// offen zum Bearbeiten eines Laufs: die Werte von vorher (Abbrechen stellt sie wieder her)
     editing: Option<String>,
+    /// Vorschau der Kisten: 3D statt Platten (gemerkt unter `VIEW_KEY` wie in der App)
+    view3d: bool,
+    /// „Auseinander“ 0 … 1 und Blick der 3D-Ansicht (bei jedem Öffnen zurück wie in der App)
+    explode: f64,
+    cam: box3d::Cam,
+    /// fertige 3D-Flächen zu (Generator, Werte, Auseinander)
+    s3: Option<(usize, String, u64, box3d::Scene3)>,
 }
+
+/// Schlüssel der gemerkten Kisten-Vorschau (VIEW_KEY in src-ui/gglue.rs): "2d" oder "3d"
+pub const VIEW_KEY: &str = "cnc_craft_box_view";
 
 impl GenWin {
     /// `saved`: gespeicherter Text zu einem Schlüssel
@@ -598,7 +626,24 @@ impl GenWin {
             }
         }
         let presets = presets::Presets::load(saved(presets::STORE_KEY));
-        GenWin { gens, open: None, cache: None, scene: None, stored: Vec::new(), no_z: false, fill: None, layers: Layers::default(), pic_tex: Vec::new(), presets, editing: None }
+        let view3d = saved(VIEW_KEY).as_deref() == Some("3d");
+        GenWin {
+            gens,
+            open: None,
+            cache: None,
+            scene: None,
+            stored: Vec::new(),
+            no_z: false,
+            fill: None,
+            layers: Layers::default(),
+            pic_tex: Vec::new(),
+            presets,
+            editing: None,
+            view3d,
+            explode: 0.0,
+            cam: box3d::Cam::default(),
+            s3: None,
+        }
     }
 
     /// Maschine ohne Z-Strecke? (main.rs vor jedem Bild, aus `$132` der Verbindung)
@@ -639,6 +684,7 @@ impl GenWin {
     pub fn open(&mut self, key: &str) -> bool {
         self.close_edit();
         self.open = self.gens.iter().position(|g| g.key() == key);
+        self.fresh_view();
         if let Some(i) = self.open {
             self.gens[i].edit_images(&[]);
         }
@@ -654,7 +700,40 @@ impl GenWin {
         self.gens[i].edit_images(pics);
         self.editing = Some(prev);
         self.open = Some(i);
+        self.fresh_view();
         true
+    }
+    /// neues Fenster: 3D-Ansicht wieder von vorne (Blick und „Auseinander“ wie beim Öffnen in der App)
+    fn fresh_view(&mut self) {
+        self.explode = 0.0;
+        self.cam = box3d::Cam::default();
+        self.s3 = None;
+    }
+    /// 3D-Flächen zu den aktuellen Werten (nur neu, wenn sich Werte oder „Auseinander“ geändert haben)
+    fn scene3(&mut self, i: usize, c: &Ctx) -> Option<&box3d::Scene3> {
+        let (now, ex) = (self.gens[i].cache_key(), self.explode.to_bits());
+        let fits = matches!(&self.s3, Some((k, s, e, _)) if *k == i && *s == now && *e == ex);
+        if !fits {
+            let (ps, t) = self.gens[i].panels3d(c)?;
+            self.s3 = Some((i, now, ex, box3d::Scene3::new(&ps, t, self.explode)));
+        }
+        self.s3.as_ref().map(|x| &x.3)
+    }
+    /// Knöpfe „Platten“ / „🧊 3D-Ansicht“ (box-view der App)
+    fn view_buttons(&mut self, ui: &mut egui::Ui, tx: &Texts) {
+        ui.horizontal(|ui| {
+            let w = ((ui.available_width() - 6.0) / 2.0).max(60.0);
+            for (three, label) in [(false, tx.t("box.view.flat")), (true, format!("🧊 {}", tx.t("box.view.3d")))] {
+                let on = self.view3d == three;
+                let text = egui::RichText::new(label).size(11.5).color(if on { look::BOX_EDGE } else { theme::TEXT });
+                let b = egui::Button::new(text).stroke(egui::Stroke::new(1.0, if on { look::BOX_EDGE } else { theme::BORDER }));
+                if ui.add_sized([w, 22.0], b).clicked() && !on {
+                    self.view3d = three;
+                    self.stored.retain(|(k, _)| *k != VIEW_KEY);
+                    self.stored.push((VIEW_KEY, if three { "3d" } else { "2d" }.to_string()));
+                }
+            }
+        });
     }
     /// Bearbeiten ohne OK zu Ende: die zuletzt benutzten Werte wieder herstellen (wie loadSettings der App)
     fn close_edit(&mut self) {
@@ -683,7 +762,7 @@ impl GenWin {
                 return sc.clone();
             }
         }
-        let sc = look::Scene::of(&out.parts, &self.gens[i].look(c, out));
+        let sc = self.gens[i].sketch(c).unwrap_or_else(|| look::Scene::of(&out.parts, &self.gens[i].look(c, out)));
         self.scene = Some((i, now, sc.clone()));
         sc
     }
@@ -719,8 +798,37 @@ impl GenWin {
                 let imgs = self.gens[i].images();
                 let tex = self.pic_textures(ctx, &imgs);
                 ui.vertical(|ui| {
-                    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width().max(240.0), 300.0), egui::Sense::hover());
-                    preview(&ui.painter_at(rect), rect, &scene, &imgs, &tex);
+                    let has3d = self.gens[i].has3d();
+                    if has3d {
+                        self.view_buttons(ui, tx);
+                    }
+                    if has3d && self.view3d {
+                        // fertige Kiste: ziehen = drehen, Rad = zoomen, Doppelklick = zurück
+                        let hint = tx.t(self.gens[i].hint3d());
+                        let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width().max(240.0), 260.0), egui::Sense::click_and_drag());
+                        let mut cam = self.cam;
+                        cam.input(&resp, ui);
+                        self.cam = cam;
+                        let p = ui.painter_at(rect);
+                        p.rect_filled(rect, 6, theme::BG_INPUT);
+                        if let Some(sc) = self.scene3(i, c) {
+                            box3d::paint(&p, rect, sc, cam);
+                        }
+                        let resp = if resp.dragged() { resp.on_hover_cursor(egui::CursorIcon::Grabbing) } else { resp.on_hover_cursor(egui::CursorIcon::Grab) };
+                        resp.on_hover_text(&hint);
+                        ui.horizontal(|ui| {
+                            ui.label(tx.t("box.view.explode"));
+                            let mut ex = self.explode;
+                            ui.spacing_mut().slider_width = 110.0;
+                            if ui.add(egui::Slider::new(&mut ex, 0.0..=1.0).step_by(0.05).show_value(false)).changed() {
+                                self.explode = ex;
+                            }
+                        });
+                        ui.label(egui::RichText::new(hint).color(theme::MUTED));
+                    } else {
+                        let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width().max(240.0), 300.0), egui::Sense::hover());
+                        preview(&ui.painter_at(rect), rect, &scene, &imgs, &tex);
+                    }
                     for s in &out.info {
                         ui.label(egui::RichText::new(s).color(theme::MUTED));
                     }

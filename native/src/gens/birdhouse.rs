@@ -194,6 +194,19 @@ impl Generator for Birdhouse {
     fn key(&self) -> &'static str {
         "birdhouse"
     }
+    fn has3d(&self) -> bool {
+        true
+    }
+    fn hint3d(&self) -> &'static str {
+        "bh.view.hint"
+    }
+    /// fertiges Vogelhaus ohne Schnittspalt, nur ohne Problem – wie bh.rs
+    fn panels3d(&self, _c: &Ctx) -> Option<(Value, f64)> {
+        let o = self.cur().norm();
+        let ok = |o: &Opts| o.calc().filter(|b| bird_problem(b).is_empty());
+        let flat = ok(&o).and_then(|_| ok(&Opts { kerf: 0.0, ..o.clone() })).and_then(|b| birdhouse_panels(&b).ok());
+        Some((flat.map(|ps| serde_json::to_value(ps).unwrap_or(json!([]))).unwrap_or(json!([])), o.t))
+    }
     fn store_key(&self) -> &'static str {
         "cnc_craft_birdhouse"
     }

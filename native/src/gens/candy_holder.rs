@@ -2,11 +2,15 @@
 //! Rechnung `candy_holder()`, `candy_settings()`, `suggest_size()` aus src-tauri/src/candyholder.rs, Themen aus src-ui/themes.rs.
 //! Text (Name, zweite Zeile) wie trace_orn der App: 10 mm, mittig, Zeilenabstand 140 %, Schrift über fontlib.rs/textshape.rs
 //! (die App zeichnet ihn im Browser nach – die Linien weichen leicht ab); Gravur als Fläche (Tasche, -0,5 mm), Linien als
-//! Ritzlinien. Ohne die zwei Vorschauen (Streifen/Zelt, Schichten): die Teile werden flach gezeigt.
+//! Ritzlinien. Vorschau wie das Fenster der App: Schichten (Front, Mitte × Anzahl, Rückwand, gestrichelt die Füllung) bzw.
+//! der flache Streifen neben dem gefalteten Zelt von der Seite (preview_layers / preview_flex in ch.rs).
 use super::boxkit::{area_lines, hint, msg, rows};
 use super::{check, num, pick, text, Ctx, Generator, Layout, Line, Out, Part};
 use crate::candyholder::{candy_holder, candy_settings, suggest_size, CandyOptions};
+use super::look::{self, even_odd, Item, Scene};
 use crate::fontlib::{self, Fail};
+use crate::nameconnect::{bounds, ScoreLine};
+use crate::theme;
 use crate::jsmath::{js_num, to_fixed};
 use crate::ornament::OrnamentText;
 use crate::polyclip::Multi;
@@ -59,6 +63,8 @@ pub struct CandyHolder {
     t: TextOpts,
     /// noch nichts gespeichert: beim ersten Zeigen kommt der Vorgabe-Text der Sprache (ch.textDefault, wie ch_load)
     fresh: bool,
+    /// Ergebnis der letzten Rechnung (für die Vorschau-Bilder), None = nichts zu zeigen
+    last: std::cell::RefCell<Option<Value>>,
 }
 
 fn from_settings(v: &Value) -> Opts {
@@ -118,7 +124,7 @@ fn defaults() -> (Opts, TextOpts) {
 impl Default for CandyHolder {
     fn default() -> Self {
         let (o, t) = defaults();
-        CandyHolder { o, t, fresh: true }
+        CandyHolder { o, t, fresh: true, last: Default::default() }
     }
 }
 
@@ -145,6 +151,140 @@ impl CandyHolder {
     }
 }
 
+// ------------------------------------------------------------------ Vorschau-Bilder (ch.rs der App)
+
+const SWEET: egui::Color32 = egui::Color32::from_rgb(0x7f, 0xb4, 0xff);
+
+fn multi_of(v: &Value) -> Multi {
+    serde_json::from_value(v.clone()).unwrap_or_default()
+}
+fn score_lines(v: &Value) -> Vec<ScoreLine> {
+    serde_json::from_value(v.clone()).unwrap_or_default()
+}
+fn fnum(v: &Value) -> f64 {
+    v.as_f64().unwrap_or(f64::NAN)
+}
+
+/// Bild in SVG-Koordinaten (Y nach unten, viewBox 0 0 w h) – wird für `Scene` (Y nach oben) gespiegelt
+struct Svg {
+    items: Vec<Item>,
+}
+impl Svg {
+    fn up(q: [f64; 2]) -> [f64; 2] {
+        [q[0], -q[1]]
+    }
+    fn rings(m: &Multi, xy: &dyn Fn(f64, f64) -> [f64; 2]) -> Vec<Vec<[f64; 2]>> {
+        m.iter().flatten().map(|rg| rg.iter().map(|q| Svg::up(xy(q[0], q[1]))).collect()).collect()
+    }
+    /// `<path d=… fill=… fill-rule="evenodd" stroke=…>`
+    fn area(&mut self, m: &Multi, xy: &dyn Fn(f64, f64) -> [f64; 2], fill: Option<egui::Color32>, stroke: Option<egui::Color32>, dash: bool) {
+        let rs = Svg::rings(m, xy);
+        if let Some(c) = fill {
+            let refs: Vec<&[[f64; 2]]> = rs.iter().map(|r| r.as_slice()).collect();
+            self.items.push(Item::Fill(even_odd(&refs), c));
+        }
+        if let Some(c) = stroke {
+            for r in rs {
+                self.items.push(Item::Stroke { pts: r, closed: true, color: c, width: 1.0, dash });
+            }
+        }
+    }
+    fn lines(&mut self, ls: &[ScoreLine], xy: &dyn Fn(f64, f64) -> [f64; 2], color: egui::Color32) {
+        for l in ls.iter().filter(|l| l.pts.len() > 1) {
+            self.items.push(Item::Stroke { pts: l.pts.iter().map(|q| Svg::up(xy(q[0], q[1]))).collect(), closed: l.closed, color, width: 1.0, dash: false });
+        }
+    }
+    /// `<text text-anchor="middle">` an der Grundlinie y
+    fn text(&mut self, x: f64, y: f64, size: f64, s: String) {
+        self.items.push(Item::Label { at: Svg::up([x, y - size * 0.35]), size, text: s, color: theme::TEXT });
+    }
+    fn done(self, w: f64, h: f64) -> Scene {
+        Scene { items: self.items, bounds: Some([0.0, -h, w, 0.0]) }
+    }
+}
+
+/// Schichten wie previewSvg(): Front, eine Mittelschicht (× Anzahl), Rückwand; gestrichelt die Füllung
+fn preview_layers(r: &Value, t: &dyn Fn(&str) -> String) -> Scene {
+    let b = bounds(&multi_of(&r["outline"]));
+    if !b.x0.is_finite() {
+        return Scene::default();
+    }
+    let (w, h) = (b.x1 - b.x0, b.y1 - b.y0);
+    let gap = 4f64.max(w * 0.08);
+    let head = 6f64.max(h * 0.09);
+    let parts: Vec<&Value> = r["parts"].as_array().map(|a| a.iter().collect()).unwrap_or_default();
+    let (Some(front), Some(back)) = (parts.first(), parts.last()) else { return Scene::default() };
+    let mid = parts.iter().find(|p| p["kind"] == "middle");
+    let mut tiles: Vec<(&Value, String, bool)> = vec![(front, t("ch.prev.front"), true)];
+    if let Some(m) = mid {
+        tiles.push((m, format!("{} × {}", t("ch.prev.middle"), js_num(fnum(&r["middle"]))), true));
+    }
+    tiles.push((back, t("ch.prev.back"), false));
+    let size = 3f64.max(h * 0.055);
+    let sweets = multi_of(&r["sweets"]);
+    let mut svg = Svg { items: Vec::new() };
+    for (i, (p, label, ghost)) in tiles.iter().enumerate() {
+        let ox = i as f64 * (w + gap);
+        let xy = |x: f64, y: f64| [x - b.x0 + ox, b.y1 - y + head];
+        svg.text(ox + w / 2.0, head * 0.6, size, label.clone());
+        svg.area(&multi_of(&p["cut"]), &xy, Some(look::WOOD), Some(look::BURN), false);
+        svg.area(&multi_of(&p["engrave"]), &xy, Some(look::BURN), None, false);
+        svg.lines(&score_lines(&p["lines"]), &xy, look::SCORE);
+        if *ghost {
+            svg.area(&sweets, &xy, None, Some(SWEET), true);
+        }
+    }
+    let n = tiles.len() as f64;
+    svg.done(n * w + (n - 1.0) * gap, h + head + 1.0)
+}
+
+/// Faltstreifen wie previewFlexSvg(): der flache Streifen und daneben das gefaltete Zelt von der Seite
+fn preview_flex(r: &Value, t: &dyn Fn(&str) -> String) -> Scene {
+    let fx = &r["flex"];
+    let parts: Vec<&Value> = r["parts"].as_array().map(|a| a.iter().collect()).unwrap_or_default();
+    let (false, Some(strip)) = (fx.is_null(), parts.first()) else { return Scene::default() };
+    let scut = multi_of(&strip["cut"]);
+    let sb = bounds(&scut);
+    let (w, h) = (sb.x1 - sb.x0, sb.y1 - sb.y0);
+    let profile: Vec<[f64; 2]> = serde_json::from_value(fx["profile"].clone()).unwrap_or_default();
+    let floor = fnum(&fx["floor"]);
+    let tent_w = profile.iter().map(|p| p[0]).fold(floor / 2.0, |a, b| a.max(b)) * 2.0 + 6.0;
+    let gap = 10f64.max(w * 0.25);
+    let head = 8f64.max(h * 0.07);
+    let bars: Vec<&&Value> = parts.iter().filter(|p| p["kind"] == "sideBar").collect();
+    let bar_w = if bars.is_empty() { 0.0 } else { floor };
+    let total_w = w + gap + tent_w.max(bar_w);
+    let size = 4f64.max(h * 0.042);
+    let sxy = |x: f64, y: f64| [x - sb.x0, sb.y1 - y + head];
+    // Zelt: Boden unten, gleicher Maßstab
+    let tx = w + gap + tent_w.max(bar_w) / 2.0;
+    let ty = head + (h - 2.0).min(fnum(&fx["height"]) + 4.0);
+    let tp = |x: f64, y: f64| [tx + x, ty - y];
+    let mut full: Vec<[f64; 2]> = profile.iter().rev().map(|q| [-q[0], q[1]]).collect();
+    full.extend(profile.iter().skip(1).copied());
+    let sweet: Vec<[f64; 2]> = serde_json::from_value(fx["sweet"].clone()).unwrap_or_default();
+    let total = fnum(&r["total"]);
+    let mut svg = Svg { items: Vec::new() };
+    svg.text(w / 2.0, head * 0.65, size, t("ch.prev.strip"));
+    svg.text(tx, head * 0.65, size, t("ch.prev.tent"));
+    svg.area(&scut, &sxy, Some(look::WOOD), Some(look::BURN), false);
+    svg.area(&multi_of(&strip["engrave"]), &sxy, Some(look::BURN), None, false);
+    svg.lines(&score_lines(&strip["lines"]), &sxy, look::SCORE);
+    svg.lines(&score_lines(&strip["slits"]), &sxy, look::BURN);
+    if !full.is_empty() {
+        svg.items.push(Item::Band { pts: full.iter().map(|q| Svg::up(tp(q[0], q[1]))).collect(), width: total, color: look::WOOD });
+        if sweet.len() > 1 {
+            svg.items.push(Item::Stroke { pts: sweet.iter().map(|q| Svg::up(tp(q[0], q[1]))).collect(), closed: true, color: SWEET, width: 1.0, dash: true });
+        }
+    }
+    // Seitensteg im Zelt von der Seite: steht auf dem Boden (Holz halb durchsichtig)
+    if let Some(b0) = bars.first() {
+        let bt = |x: f64, y: f64| tp(x - floor / 2.0, y + total / 2.0);
+        svg.area(&multi_of(&b0["cut"]), &bt, Some(egui::Color32::from_rgba_unmultiplied(0xc9, 0x8a, 0x4b, 140)), Some(look::BURN), false);
+    }
+    svg.done(total_w, h + head + 1.0)
+}
+
 /// Liste mit „keine“ vorn (Aufsätze, Verzierungen)
 fn with_none(theme: &str, k: Key) -> Vec<&'static str> {
     let mut l = vec!["none"];
@@ -157,6 +297,12 @@ impl Generator for CandyHolder {
         // wie ch.rs der App: Holz mit dunkler Kante, Rillen grün
         use super::look::*;
         Look::of(Paint::wood().fill(WOOD, BURN))
+    }
+    fn sketch(&self, c: &Ctx) -> Option<super::look::Scene> {
+        let r = self.last.borrow();
+        let r = r.as_ref()?;
+        let t = |k: &str| c.tx.t(k);
+        Some(if self.o.build == "flex" { preview_flex(r, &t) } else { preview_layers(r, &t) })
     }
     fn mark_rule(&self) -> super::MarkRule {
         super::MarkRule::Last
@@ -268,6 +414,7 @@ impl Generator for CandyHolder {
     fn build(&self, c: &Ctx) -> Out {
         let tx = c.tx;
         // Grenzen von candySettings(), dann die Rechnung (Fräse: Innenecken brauchen den Fräser-Radius)
+        *self.last.borrow_mut() = None;
         let settled = candy_settings(&self.merged());
         let mut j = settled.clone();
         j["router"] = json!(c.mode == "mill");
@@ -296,6 +443,7 @@ impl Generator for CandyHolder {
             }
         };
         let Ok(r) = candy_holder(&co, &txt) else { return Out::default() };
+        *self.last.borrow_mut() = (r["ok"].as_bool() == Some(true)).then(|| r.clone());
         let msgs: Vec<Value> = r["msgs"].as_array().cloned().unwrap_or_default();
         let ok = r["ok"].as_bool() == Some(true);
         let mut warn: Vec<String> = msgs.iter().filter(|m| m["level"] == "error").map(|m| msg(tx, m)).collect();
@@ -382,6 +530,33 @@ mod tests {
 
     fn ctx(tx: &Texts) -> Ctx<'_> {
         Ctx { tx, bed: [600.0, 600.0], mode: "laser", tool_d: None }
+    }
+
+    /// Vorschau wie ch.rs: Streifen + Zelt bzw. Front, Mitte × n, Rückwand mit Namen; ohne Ergebnis kein Bild
+    #[test]
+    fn previews_show_strip_and_tent_or_the_layers() {
+        let tx = Texts::new("de");
+        let c = ctx(&tx);
+        let labels = |sc: &Scene| sc.items.iter().filter_map(|i| if let Item::Label { text, .. } = i { Some(text.clone()) } else { None }).collect::<Vec<_>>();
+        let mut g = CandyHolder::default();
+        assert!(g.sketch(&c).is_none());
+        g.build(&c);
+        let f = g.sketch(&c).unwrap();
+        assert_eq!(labels(&f), vec![tx.t("ch.prev.strip"), tx.t("ch.prev.tent")]);
+        assert!(f.items.iter().any(|i| matches!(i, Item::Band { .. })));
+        g.o.build = "layers".into();
+        g.build(&c);
+        let l = g.sketch(&c).unwrap();
+        let ls = labels(&l);
+        assert_eq!(ls.first(), Some(&tx.t("ch.prev.front")));
+        assert_eq!(ls.last(), Some(&tx.t("ch.prev.back")));
+        assert!(ls.len() == 3 && ls[1].starts_with(&tx.t("ch.prev.middle")), "{ls:?}");
+        // gestrichelte Füllung nur auf Front und Mitte
+        assert!(l.items.iter().any(|i| matches!(i, Item::Stroke { dash: true, .. })));
+        g.o.size = 1.0;
+        g.o.thickness = 50.0;
+        g.build(&c);
+        assert!(g.sketch(&c).is_none());
     }
 
     #[test]

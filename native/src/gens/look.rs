@@ -224,6 +224,8 @@ pub enum Item {
     Label { at: XY, size: f64, text: String, color: Color32 },
     /// Rechteck (mm: x0, y0, x1, y1)
     Rect([f64; 4], Color32),
+    /// breite Linie, Breite in mm (gefaltetes Zelt des Pralinen-Halters von der Seite: so dick wie das Holz)
+    Band { pts: Vec<XY>, width: f64, color: Color32 },
 }
 
 /// fertig gerechnete Vorschau in mm
@@ -338,6 +340,14 @@ impl Scene {
                         p.add(egui::Shape::closed_line(v, stroke));
                     } else {
                         p.add(egui::Shape::line(v, stroke));
+                    }
+                }
+                Item::Band { pts, width, color } if pts.len() > 1 => {
+                    let px = (*width * s).max(1.0) as f32;
+                    p.add(egui::Shape::line(pts.iter().map(|q| to(*q)).collect(), Stroke::new(px, *color)));
+                    // runde Ecken (stroke-linejoin="round")
+                    for q in pts {
+                        p.circle_filled(to(*q), px / 2.0, *color);
                     }
                 }
                 Item::Label { at, size, text, color } => {
