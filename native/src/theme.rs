@@ -108,6 +108,15 @@ fn system_fonts() -> (Vec<(String, FontData)>, Vec<String>, Vec<String>, Vec<Str
         data.push(("mono".to_string(), FontData::from_owned(b)));
         mono.push("mono".to_string());
     }
+    // Zeichen wie ✓ ③ ◀, die Segoe UI (Windows) und Noto Sans (Linux) nicht haben: als letzte Reserve eine Symbolschrift.
+    // reg steht auch hinter der halbfetten und fetten Schrift (apply)
+    if cfg!(not(target_os = "macos")) {
+        if let Some(b) = read(&["C:\\Windows\\Fonts\\seguisym.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/TTF/DejaVuSans.ttf", "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf"]) {
+            data.push(("symbols".to_string(), FontData::from_owned(b)));
+            reg.push("symbols".to_string());
+            mono.push("symbols".to_string());
+        }
+    }
     (data, reg, semi, bold, mono)
 }
 

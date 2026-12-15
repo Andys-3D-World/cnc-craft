@@ -143,7 +143,7 @@ pub fn clean(x: Option<&Value>) -> Option<Value> {
     Some(cut(json!({ "op": "cleanCut", "x": x }))).filter(|v| !v.is_null())
 }
 /// Gilt das cutData für dieses Werkzeug? (gleiche Kennung und gleicher Ø) – cutDataFits
-fn fits(cd: &Value, tool: Option<&Value>) -> bool {
+pub(crate) fn fits(cd: &Value, tool: Option<&Value>) -> bool {
     tool.is_some_and(|t| cd.get("toolId") == t.get("id") && (num(cd.get("d")) - num(t.get("diameter"))).abs() < 1e-3)
 }
 /// profileFitsDiameter

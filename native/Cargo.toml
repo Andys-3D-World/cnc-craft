@@ -69,6 +69,14 @@ nokhwa = { version = "0.10.11", default-features = false, features = ["input-msm
 [profile.release]
 opt-level = 3
 
+# Für die Installationspakete (tools/native-pack.mjs): über alle Bausteine hinweg optimiert und ohne Debug-Namen.
+# Dauert beim Bauen deutlich länger, darum nicht bei `npm run native`
+[profile.dist]
+inherits = "release"
+lto = "thin"
+codegen-units = 1
+strip = true
+
 # im Entwicklungs-Build die Grafik-Bausteine trotzdem schnell
 [profile.dev.package."*"]
 opt-level = 2

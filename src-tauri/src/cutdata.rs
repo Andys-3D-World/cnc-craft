@@ -13,7 +13,7 @@ use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use std::f64::consts::PI;
 
-const TOOL_TYPES: [&str; 12] = ["endmill", "ball", "bullnose", "vbit", "chamfer", "countersink", "drill", "spotdrill", "reamer", "facemill", "threadmill", "taper"];
+const TOOL_TYPES: [&str; 13] = ["endmill", "ball", "bullnose", "vbit", "chamfer", "countersink", "drill", "spotdrill", "reamer", "facemill", "threadmill", "taper", "dragknife"];
 const HELIX: [&str; 4] = ["up", "down", "compression", "straight"];
 const COATINGS: [&str; 8] = ["none", "tin", "tialn", "altin", "alcrn", "crn", "zrn", "dlc"];
 const DEFAULT_PLUNGE: f64 = 300.0;
@@ -49,6 +49,8 @@ fn type_default(t: &str) -> Def {
         "facemill" => def(25.0, 8.0, 3.0, 45.0, 2.0, "straight", 0.0, 0.0, 0.0),
         "threadmill" => Def { pitch: Some(1.25), neck: Some(4.7), ..def(6.5, 8.0, 24.0, 60.0, 3.0, "straight", 60.0, 0.0, 0.0) },
         "taper" => def(3.175, 3.175, 0.0, 38.0, 2.0, "up", 8.0, 1.0, 0.0),
+        // Schleppmesser: „Ø“ ist nur die Dicke der Klinge (Bild und Simulation)
+        "dragknife" => def(1.0, 6.0, 5.0, 45.0, 1.0, "straight", 45.0, 0.0, 0.0),
         _ => def(3.0, 3.175, 12.0, 38.0, 2.0, "up", 0.0, 0.0, 0.0),
     }
 }
@@ -63,6 +65,10 @@ fn type_defaults() -> Value {
             m["pitch"] = json!(p);
             m["threadSingle"] = json!(true);
             m["neckDia"] = json!(n);
+        }
+        if *t == "dragknife" {
+            m["knifeOff"] = json!(1);
+            m["knifeLift"] = json!(0.3);
         }
         (t.to_string(), m)
     });
@@ -169,6 +175,10 @@ pub fn sanitize_tool(x: &Value) -> Value {
         let single = if g("type").and_then(|v| v.as_str()) == Some("threadmill") { g("threadSingle") == Some(&Value::Bool(true)) } else { true };
         t.insert("threadSingle".into(), json!(single));
         t.insert("neckDia".into(), json!(mn(diameter, num(g("neckDia"), mn(diameter, d.neck.unwrap_or(diameter * 0.7))))));
+    }
+    if ty == "dragknife" {
+        t.insert("knifeOff".into(), json!(mn(30.0, num0(g("knifeOff"), 1.0))));
+        t.insert("knifeLift".into(), json!(mn(5.0, num0(g("knifeLift"), 0.3))));
     }
     t.insert("stepZ".into(), json!(num(g("stepZ"), 1.5).abs()));
     t.insert("feedrate".into(), json!(num(g("feedrate"), 1000.0)));

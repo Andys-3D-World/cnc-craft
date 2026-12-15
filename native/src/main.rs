@@ -20,6 +20,9 @@
 // boards.rs (Anschlusspläne) baut große json!-Werte – wie in src-ui/lib.rs
 #![recursion_limit = "512"]
 
+// Rechner und Bildschirm wach halten, solange ein Job läuft (wakejob.rs)
+#[path = "../../src-tauri/src/awake.rs"]
+mod awake;
 // Flächen in Dreiecke (Sperrzonen in view2d.rs, Shield-Umriss in wiredraw.rs)
 #[path = "../../src-tauri/src/earcut.rs"]
 #[allow(dead_code)]
@@ -271,6 +274,8 @@ mod layercuts;
 #[path = "../../src-tauri/src/magazine.rs"]
 #[allow(dead_code)]
 mod magazine;
+#[path = "../../src-tauri/src/dragknife.rs"]
+mod dragknife;
 #[path = "../../src-tauri/src/millgcode.rs"]
 #[allow(dead_code)]
 mod millgcode;
@@ -852,6 +857,9 @@ mod project;
 mod run;
 mod runui;
 mod resumeui;
+mod wakejob;
+mod stepcut;
+mod toolorder;
 mod settings;
 mod shell;
 mod bedgrid;
@@ -1031,6 +1039,8 @@ struct App {
     lathe: lathewin::LatheWin,
     /// Plotter-Bereich, Vorschau und Senden (plotwin.rs)
     plot: plotwin::PlotWin,
+    /// hält den Rechner wach, solange die Maschine arbeitet (wakejob.rs)
+    wake: wakejob::Wake,
     /// Zeichen-Werkzeuge (drawtools.rs), Kurven (curvetools.rs), Bemaßung und Bedingungen (measure.rs)
     dt: drawtools::DrawState,
     cv: curvetools::CurveState,
@@ -1121,6 +1131,7 @@ impl App {
             jw: jobwins::JobWins::default(),
             lathe: lathewin::LatheWin::default(),
             plot: plotwin::PlotWin::default(),
+            wake: Default::default(),
             dt: drawtools::DrawState::default(),
             cv: curvetools::CurveState::default(),
             ms: measure::MeasureState::default(),
@@ -1426,6 +1437,7 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.machine_poll(&ctx);
+        self.awake_frame();
         self.probe_poll(&ctx);
         self.tc_poll(&ctx);
         self.spindle_poll(&ctx);

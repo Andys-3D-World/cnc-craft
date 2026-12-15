@@ -1,0 +1,2 @@
+# Testvorlagen Zeichen für Zeichen gleich, auch beim Auschecken unter Windows
+*.gcode text eol=lf
