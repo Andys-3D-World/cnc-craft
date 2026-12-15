@@ -256,12 +256,11 @@ impl App {
                 }
                 self.canvas(ui, canvas);
             }
-            // Simulation: alles links vom rechten Feld (das bleibt, mit dem Stopp-Knopf)
-            Page::Sim => self.sim_page(ui, Rect::from_min_max(pos2(o.x, top), pos2(x1, full.max.y))),
-            // Bibliothek: ebenso links vom rechten Feld (libtab.rs)
-            Page::Library => self.lib_page(ui, Rect::from_min_max(pos2(o.x, top), pos2(x1, full.max.y))),
-            // Einrichten: nur „Anschlüsse“ (setuptab.rs)
-            Page::Setup => self.setup_page(ui, Rect::from_min_max(pos2(o.x, top), pos2(x1, full.max.y))),
+            // Simulation: ganze Breite wie in der App; Start/Pause/Stopp hat die Seite selbst (Kasten „Job“, simtab.rs)
+            Page::Sim => self.sim_page(ui, Rect::from_min_max(pos2(o.x, top), full.max)),
+            // Bibliothek und Einrichten: ganze Breite wie in der App (libtab.rs, setuptab.rs)
+            Page::Library => self.lib_page(ui, Rect::from_min_max(pos2(o.x, top), full.max)),
+            Page::Setup => self.setup_page(ui, Rect::from_min_max(pos2(o.x, top), full.max)),
         }
         self.header(ui, Rect::from_min_max(o, pos2(full.max.x, top)));
         if page == Page::Design {
@@ -272,8 +271,11 @@ impl App {
                 self.hist_bar(ui, hist);
             }
         }
-        self.right_panel(ui, right);
-        self.panel_grip(ui, right, full);
+        // rechtes Feld nur im Entwurf, wie in der App; auf den anderen Seiten Stopp oben in der Kopfleiste (header_stop)
+        if page == Page::Design {
+            self.right_panel(ui, right);
+            self.panel_grip(ui, right, full);
+        }
         self.chrome_title(ui.ctx());
         self.clear_confirm(ui.ctx());
     }
@@ -371,9 +373,25 @@ impl App {
                 self.store_lang();
             }
         });
-        // Verbindung: das Probestück verbindet sich nie
-        p.circle_filled(pos2(r.max.x - 61.0, r.min.y + 23.0), 4.0, DIM);
-        p.text(pos2(r.max.x - 49.0, r.min.y + 23.0), Align2::LEFT_CENTER, self.tx.t("nav.offline"), theme::font(10.14, W::Semi), MUTED);
+        // Stopp oben (#header-stop der App): auf den Seiten ohne rechtes Feld, solange eine Maschine verbunden ist oder
+        // an den Plotter gesendet wird – tut dasselbe wie Stopp in der Job-Leiste (machine-safety: Stopp immer erreichbar)
+        if self.st.page != Page::Design && (self.link.connected() || self.plot.sending()) {
+            let t = self.tx.t("rp.stop");
+            let w = 30.0 + text_w(ui, &t, theme::font(10.0, W::Semi));
+            let sr = Rect::from_min_size(pos2(r.max.x - 447.0 - 10.0 - w, r.min.y + 10.0), vec2(w, 26.0));
+            if theme::text_button(ui, &mut self.icons, Btn::Danger, Slot::At(sr), Some("stop"), &t, true).on_hover_text(self.tx.t("rp.stopTip")).clicked() {
+                self.plot_stop();
+                if self.link.connected() {
+                    self.machine_stop();
+                }
+            }
+        }
+        // Verbindung: Punkt und Text rechts bündig (der Text ist je nach Zustand und Sprache verschieden lang)
+        let on = self.link.connected();
+        let g = p.layout_no_wrap(self.tx.t(if on { "nav.online" } else { "nav.offline" }), theme::font(10.14, W::Semi), MUTED);
+        let tx0 = (r.max.x - 12.0 - g.size().x).min(r.max.x - 49.0);
+        p.circle_filled(pos2(tx0 - 12.0, r.min.y + 23.0), 4.0, if on { SUCCESS } else { DIM });
+        p.galley(pos2(tx0, r.min.y + 23.0 - g.size().y / 2.0), g, MUTED);
     }
 
     // ------------------------------------------------------------------ linke Leiste

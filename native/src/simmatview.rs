@@ -7,15 +7,15 @@
 //!   zweiseitig, Zwiebelhaut, Laser-Ebene / Plasma-Schnitt,
 //! - Drehachse: die Bahnen werden mit `rotarysim.rs` der App um das Teil gewickelt (finishSim in simulation.ts),
 //! - Aussehen: Birke (Laser/Fräse) bzw. Stahlblech (Plasma) oder die gewählte Material-Ansicht (src-wasm/mattable.rs).
-//! Gezeichnet wird anders als in der App (dort WebGL mit geglätteten Rändern): hier Säulen je Zelle eines verkleinerten
-//! Rasters – auf der Grafikkarte mit Tiefenpuffer und Maserung des Materials (mesh3d.rs), sonst von hinten nach vorn gemalt. Die Zahlen (Raster, Warnungen) sind die der App.
+//! Gezeichnet wird ein verkleinertes Raster mit geglätteten Rändern wie die App (stockmesh.rs) – auf der Grafikkarte mit
+//! Tiefenpuffer und Maserung des Materials (mesh3d.rs), sonst von hinten nach vorn gemalt. Die Zahlen (Raster, Warnungen) sind die der App.
 //! Nur Anzeige – nichts geht an die Maschine.
 use crate::gcodesim::{hypot2, Program, MOVE_CUT};
 use crate::rotarystock::{self, RotaryStock};
 use crate::rotarysim;
 use crate::simcarve::{self, Live, Opts, PlateStock, ToolGeom};
 use crate::{carvetools, jobtext, jsmath};
-use eframe::egui::{self, epaint::Vertex, Color32, Pos2, Rect};
+use eframe::egui;
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
@@ -25,7 +25,6 @@ use std::time::{Duration, Instant};
 const SHOW_MAX: usize = 240;
 /// Schwelle „durchgeschnitten“ beim Plasma (PLASMA_CUT × 0,99 in simCarveGlRust.ts)
 const PLASMA_CUT: f64 = 100.0 * 0.99;
-const LIGHT: [f32; 3] = [-0.45 / 1.0782, -0.6 / 1.0782, 0.75 / 1.0782];
 
 // ------------------------------------------------------------------ Drehachse (finishSim in simulation.ts)
 
@@ -538,228 +537,8 @@ impl Carver {
 
 // ------------------------------------------------------------------ Zeichnen
 
-/// eine Fläche (vier Ecken in der Welt, Farbe mit Licht)
-#[derive(Clone, Copy)]
-struct Quad {
-    p: [[f32; 3]; 4],
-    n: [f32; 3],
-    c: Color32,
-    /// Farbe ohne Licht (für die Grafikkarte) und Lage im Raster (mm, für die Maserung)
-    raw: [f32; 3],
-    uv: [[f32; 2]; 4],
-}
-
-/// Netz eines Stands (einmal je Stand gebaut, je Bild nur sortiert und abgebildet)
-pub struct Mesh {
-    version: u64,
-    quads: Vec<Quad>,
-    /// dasselbe für die Grafikkarte (nur wenn sie läuft) mit dem Material zum Einfärben und dem Rand
-    gpu: Option<(Arc<crate::mesh3d::GpuMesh>, crate::matlook::Look, [f64; 6])>,
-}
-
-fn lit(c: [f32; 3], n: [f32; 3], k: f32) -> (Color32, [f32; 3]) {
-    let l = 0.4 + 0.62 * (n[0] * LIGHT[0] + n[1] * LIGHT[1] + n[2] * LIGHT[2]).max(0.0);
-    let f = |x: f32| ((x * k * l).clamp(0.0, 1.0) * 255.0) as u8;
-    (Color32::from_rgb(f(c[0]), f(c[1]), f(c[2])), c.map(|x| x * k))
-}
-fn mix(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
-    [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
-}
-fn norm(v: [f32; 3]) -> [f32; 3] {
-    let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
-    if l > 1e-12 {
-        [v[0] / l, v[1] / l, v[2] / l]
-    } else {
-        [0.0, 0.0, 1.0]
-    }
-}
-fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
-    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
-}
-
-/// Rasterpunkt (Kante fi, fj) mit Höhe z → Welt; Drehachse: um den Zylinder wie P() in simmat.rs (ohne Drehen des Teils)
-fn world(s: &Snap, fi: f64, fj: f64, z: f64) -> [f32; 3] {
-    let u = s.x0 + fi * s.cell;
-    let v = s.y0 + fj * s.cell;
-    let Some(c) = &s.cyl else { return [u as f32, v as f32, z as f32] };
-    let (qx, qy) = if c.body == 2 {
-        let w = v.rem_euclid(c.per);
-        let mut f = c.faces[0];
-        for k in &c.faces {
-            f = *k;
-            if w < k[1] {
-                break;
-            }
-        }
-        let t = w - (f[0] + f[1]) * 0.5;
-        let rr = (f[2] + z).max(0.0);
-        let (cs, sn) = (f[3].cos(), f[3].sin());
-        ((t * cs + rr * sn) * if c.along_y { -1.0 } else { 1.0 }, -t * sn + rr * cs)
-    } else {
-        let r = c.rev[0] + (c.rev[1] - c.rev[0]) * (u / c.rev[2]).clamp(0.0, 1.0);
-        let a = v / c.rev[3];
-        let rr = (r + z).max(0.0);
-        (rr * a.sin(), rr * a.cos())
-    };
-    let pz = qy - c.r;
-    if c.along_y {
-        [-qx as f32, u as f32, pz as f32]
-    } else {
-        [u as f32, qx as f32, pz as f32]
-    }
-}
-
-/// Vierecke → Dreiecke für die Grafikkarte (ein Teil, Farbe ohne Licht je Ecke, Maserung aus dem Raster)
-fn gpu_mesh(version: u64, quads: &[Quad]) -> crate::mesh3d::GpuMesh {
-    let mut verts = Vec::with_capacity(quads.len() * 6);
-    for q in quads {
-        for k in [0, 1, 2, 0, 2, 3] {
-            verts.push(crate::mesh3d::Vtx { p: q.p[k], n: q.n, c: q.raw, uv: q.uv[k] });
-        }
-    }
-    let n = verts.len() as u32;
-    crate::mesh3d::GpuMesh { key: version ^ 0x5eed_0000_0000_0000, verts, parts: vec![(0, n)] }
-}
-
-/// Rand aller Vierecke: x0 y0 z0 x1 y1 z1
-fn bounds(quads: &[Quad]) -> [f64; 6] {
-    let mut b = [f64::INFINITY, f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
-    for p in quads.iter().flat_map(|q| q.p) {
-        for k in 0..3 {
-            b[k] = b[k].min(p[k] as f64);
-            b[k + 3] = b[k + 3].max(p[k] as f64);
-        }
-    }
-    b
-}
-
-impl Mesh {
-    pub fn build(s: &Snap, lk: &Look) -> Mesh {
-        let (nx, ny) = (s.nx, s.ny);
-        let cyl = s.cyl.is_some();
-        let bottom = if cyl { -1e6 } else { -s.t };
-        // Höhe je Zelle; None = durch (fehlt)
-        let top = |i: usize, j: usize| -> Option<f64> {
-            let v = s.v[j * nx + i] as f64;
-            if s.kind == 0 {
-                (cyl || v > -s.t + 0.01).then_some(v.max(-s.t))
-            } else {
-                (v < s.cut * 0.5).then_some(0.0)
-            }
-        };
-        let get = |i: i64, j: i64| -> Option<f64> {
-            if i < 0 || i >= nx as i64 {
-                return None;
-            }
-            let j = if cyl { j.rem_euclid(ny as i64) } else if j < 0 || j >= ny as i64 { return None } else { j };
-            top(i as usize, j as usize)
-        };
-        let mut quads = Vec::with_capacity(nx * ny + nx * 4);
-        let w = |fi: f64, fj: f64, z: f64| world(s, fi, fj, z);
-        let pl = [0.36f32, 0.27, 0.42];
-        for j in 0..ny {
-            for i in 0..nx {
-                let Some(z) = top(i, j) else { continue };
-                let (fi, fj) = (i as f64, j as f64);
-                let p = [w(fi, fj, z), w(fi + 1.0, fj, z), w(fi + 1.0, fj + 1.0, z), w(fi, fj + 1.0, z)];
-                // Licht aus den Nachbarn (Hänge, V-Fräser)
-                let zz = |a: i64, b: i64| get(a, b).unwrap_or(z);
-                let (ii, jj) = (i as i64, j as i64);
-                let gx = (zz(ii + 1, jj) - zz(ii - 1, jj)) / (2.0 * s.cell);
-                let gy = (zz(ii, jj + 1) - zz(ii, jj - 1)) / (2.0 * s.cell);
-                let n = if cyl { norm(cross(sub(p[1], p[0]), sub(p[3], p[0]))) } else { norm([-gx as f32, -gy as f32, 1.0]) };
-                let d = s.v[j * nx + i];
-                let (col, raw) = if s.kind == 0 {
-                    let cut = z < -0.004;
-                    let depth = (-z / s.t).clamp(0.0, 1.0) as f32;
-                    if cut {
-                        lit(lk.core, n, 1.0 - lk.darken * (0.1 + 0.2 * depth))
-                    } else {
-                        lit(lk.base, n, 1.0)
-                    }
-                } else if s.kind == 2 {
-                    lit(mix(lk.base, pl, (d / 0.6).clamp(0.0, 1.0) * 0.75), n, 1.0)
-                } else {
-                    lit(mix(lk.base, lk.burn, 1.0 - (-6.0 * d).exp()), n, 1.0)
-                };
-                let uv = [(fi, fj), (fi + 1.0, fj), (fi + 1.0, fj + 1.0), (fi, fj + 1.0)].map(|(a, b)| [(s.x0 + a * s.cell) as f32, (s.y0 + b * s.cell) as f32]);
-                quads.push(Quad { p, n, c: col, raw, uv });
-                // Wände zu tieferen Nachbarn und am Rand
-                for (di, dj, e0, e1) in [(1i64, 0i64, (1.0, 0.0), (1.0, 1.0)), (-1, 0, (0.0, 1.0), (0.0, 0.0)), (0, 1, (1.0, 1.0), (0.0, 1.0)), (0, -1, (0.0, 0.0), (1.0, 0.0))] {
-                    let nb = get(ii + di, jj + dj);
-                    let low = match nb {
-                        Some(h) if h < z - 1e-4 => h,
-                        Some(_) => continue,
-                        None => bottom,
-                    };
-                    let a = (fi + e0.0, fj + e0.1);
-                    let b = (fi + e1.0, fj + e1.1);
-                    let q = [w(a.0, a.1, z), w(b.0, b.1, z), w(b.0, b.1, low), w(a.0, a.1, low)];
-                    let wn = if cyl { norm(cross(sub(q[1], q[0]), sub(q[3], q[0]))) } else { [di as f32, dj as f32, 0.0] };
-                    // auf der Drehachse dreht die Reihenfolge der Ecken die Normale: nach außen (weg von der Mitte der Zelle)
-                    let wn = if cyl {
-                        let mid = w(fi + 0.5, fj + 0.5, z);
-                        let c = [(q[0][0] + q[2][0]) / 2.0, (q[0][1] + q[2][1]) / 2.0, (q[0][2] + q[2][2]) / 2.0];
-                        let o = sub(c, mid);
-                        if o[0] * wn[0] + o[1] * wn[1] + o[2] * wn[2] < 0.0 { [-wn[0], -wn[1], -wn[2]] } else { wn }
-                    } else {
-                        wn
-                    };
-                    let (c, raw) = lit(lk.core, wn, 0.92);
-                    let uv = [a, b, b, a].map(|e| [(s.x0 + e.0 * s.cell) as f32, (s.y0 + e.1 * s.cell) as f32]);
-                    quads.push(Quad { p: q, n: wn, c, raw, uv });
-                }
-            }
-        }
-        let gpu = lk.mat.filter(|_| crate::mesh3d::ready()).map(|m| (Arc::new(gpu_mesh(s.version, &quads)), m, bounds(&quads)));
-        Mesh { version: s.version, quads, gpu }
-    }
-
-    pub fn version(&self) -> u64 {
-        self.version
-    }
-
-    /// für die Grafikkarte: Netz, Material (Farbe × Maserung) und Rand
-    pub fn gpu(&self) -> Option<&(Arc<crate::mesh3d::GpuMesh>, crate::matlook::Look, [f64; 6])> {
-        self.gpu.as_ref()
-    }
-
-    /// Flächen von hinten nach vorn malen. `at` = Welt → Fläche, `view` = Richtung zum Betrachter, `depth` = Tiefe
-    pub fn paint(&self, p: &egui::Painter, at: &dyn Fn([f32; 3]) -> Pos2, view: [f32; 3], depth: &dyn Fn([f32; 3]) -> f32, clip: Rect) {
-        let mut order: Vec<(f32, u32)> = Vec::with_capacity(self.quads.len());
-        for (k, q) in self.quads.iter().enumerate() {
-            if q.n[0] * view[0] + q.n[1] * view[1] + q.n[2] * view[2] <= 1e-4 {
-                continue;
-            }
-            let c = [(q.p[0][0] + q.p[2][0]) / 2.0, (q.p[0][1] + q.p[2][1]) / 2.0, (q.p[0][2] + q.p[2][2]) / 2.0];
-            order.push((depth(c), k as u32));
-        }
-        order.sort_by(|a, b| a.0.total_cmp(&b.0));
-        // in Teilen (egui: höchstens 2^16 Ecken je Netz ist sicher)
-        for chunk in order.chunks(16000) {
-            let mut m = egui::Mesh::default();
-            for &(_, k) in chunk {
-                let q = &self.quads[k as usize];
-                let base = m.vertices.len() as u32;
-                let mut any = false;
-                for c in q.p {
-                    let s = at(c);
-                    any |= clip.expand(50.0).contains(s);
-                    m.vertices.push(Vertex { pos: s, uv: egui::epaint::WHITE_UV, color: q.c });
-                }
-                if !any {
-                    m.vertices.truncate(base as usize);
-                    continue;
-                }
-                m.indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
-            }
-            p.add(egui::Shape::mesh(m));
-        }
-    }
-}
+/// Netz eines Stands: stockmesh.rs (Ecken je Rasterpunkt, geglättete Ränder wie die App)
+pub use crate::stockmesh::Mesh;
 
 /// Legende (update_carve_ui): Rohteil-Größe bzw. Rundteil / Körper
 pub fn legend(s: &Snap, tx: &crate::texts::Texts) -> String {
@@ -862,7 +641,7 @@ mod tests {
                     let low = sn.v.iter().cloned().fold(f32::INFINITY, f32::min);
                     assert!(low <= -2.9);
                     let m = Mesh::build(&sn, &look(None, false));
-                    assert!(!m.quads.is_empty());
+                    assert!(m.counts().0 > 0);
                     break;
                 }
             }

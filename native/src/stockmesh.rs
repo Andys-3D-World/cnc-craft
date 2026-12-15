@@ -1,0 +1,604 @@
+//! NETZ DES MATERIALS IN DER SIMULATION – wie STOCK_VS/EDGE_FS/EDGE2_FS/STOCK_FS in src-ui/simmat.rs der App, hier auf
+//! dem Prozessor gerechnet (im Rechen-Faden von simmatview.rs) und mit mesh3d.rs gezeichnet:
+//! - Ecke = Rasterpunkt (Mitte einer Zelle) mit seiner Höhe; Licht aus den geglätteten Höhen (3 × 3) wie HS() der App,
+//! - Ränder glätten (Fräse, flach): Punkte an einer Stufe rücken auf die geglättete Kante (Schritt 1: Kante der eigenen
+//!   Höhe, Schritt 2: Parabel durch die Kantenpunkte der Nachbarn) – so stehen Wände senkrecht und glatt statt als Treppe,
+//!   Licht an der Wand waagrecht vom Material weg,
+//! - durchgefräst (Fräse) bzw. durchgeschnitten (Laser/Plasma): Dreiecke an der Schwelle abgeschnitten,
+//! - Seitenwände des Rohteils bis zur Unterseite, bei der Drehachse Deckel an den Enden,
+//! - große flache Stücke (8 × 8 Zellen gleicher Höhe) als ein Viereck (wie carveChunks.ts).
+//! Farbe: Fräse flach nach Höhe im Shader (Look wie STOCK_FS: Kernfarbe, dunkler nach Tiefe, Sperrholz-Lagen), sonst je
+//! Ecke (Brandspur, Anlauffarbe). Abweichung von der App: die Schwelle „Stufe“ ist höchstens 0,5 mm (die App rechnet auf
+//! dem vollen Raster, hier ist es verkleinert). Nur Anzeige – nichts geht an die Maschine.
+use crate::simmatview::{Look, Snap};
+use eframe::egui::{self, epaint::Vertex, Color32, Pos2, Rect};
+use std::f64::consts::TAU;
+use std::sync::Arc;
+
+const LIGHT: [f32; 3] = [-0.45 / 1.0782, -0.6 / 1.0782, 0.75 / 1.0782];
+/// so viele Zellen fasst ein flaches Stück
+const BLOCK: usize = 8;
+
+type P3 = [f32; 3];
+
+fn sub(a: P3, b: P3) -> P3 {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+fn cross(a: P3, b: P3) -> P3 {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+fn norm(v: P3) -> P3 {
+    let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    if l > 1e-12 {
+        [v[0] / l, v[1] / l, v[2] / l]
+    } else {
+        [0.0, 0.0, 1.0]
+    }
+}
+fn mix(a: P3, b: P3, t: f32) -> P3 {
+    [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
+}
+
+/// Rasterpunkt (fi, fj = Mitte der Zelle ohne +0,5) mit Höhe z → Welt; Drehachse: um den Zylinder wie P() in simmat.rs
+pub fn world(s: &Snap, fi: f64, fj: f64, z: f64) -> P3 {
+    let u = s.x0 + (fi + 0.5) * s.cell;
+    let v = s.y0 + (fj + 0.5) * s.cell;
+    let Some(c) = &s.cyl else { return [u as f32, v as f32, z as f32] };
+    let (qx, qy) = if z <= -1e5 {
+        (0.0, 0.0)
+    } else if c.body == 2 {
+        let w = v.rem_euclid(c.per);
+        let mut f = c.faces[0];
+        for k in &c.faces {
+            f = *k;
+            if w < k[1] {
+                break;
+            }
+        }
+        let t = w - (f[0] + f[1]) * 0.5;
+        let rr = (f[2] + z).max(0.0);
+        let (cs, sn) = (f[3].cos(), f[3].sin());
+        ((t * cs + rr * sn) * if c.along_y { -1.0 } else { 1.0 }, -t * sn + rr * cs)
+    } else {
+        let r = c.rev[0] + (c.rev[1] - c.rev[0]) * (u / c.rev[2]).clamp(0.0, 1.0);
+        let a = v / c.rev[3];
+        let rr = (r + z).max(0.0);
+        (rr * a.sin(), rr * a.cos())
+    };
+    let pz = qy - c.r;
+    if c.along_y {
+        [-qx as f32, u as f32, pz as f32]
+    } else {
+        [u as f32, qx as f32, pz as f32]
+    }
+}
+
+// ------------------------------------------------------------------ Ränder glätten (EDGE_FS, EDGE2_FS)
+
+/// Ergebnis von Schritt 1 je Punkt: Verschiebung zum Kantenpunkt (Zellen, ±1), Richtung bergauf (0…1 = eine Umdrehung),
+/// Art: 0 keine Stufe, 0,25 Stufe am Hang, 0,5 Stufe ohne sicheren Kantenpunkt, 1 mit
+#[derive(Clone, Copy, Default)]
+struct E1 {
+    sh: [f64; 2],
+    ang: f64,
+    a: f64,
+}
+
+/// Punkt nach dem Glätten: Verschiebung (Zellen) und Richtung bergauf (0…1)
+#[derive(Clone, Copy)]
+pub struct Edge {
+    pub sh: [f64; 2],
+    pub ang: f64,
+}
+
+fn smoothstep(a: f64, b: f64, x: f64) -> f64 {
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Beide Schritte für das ganze Raster; h = Höhen (schon ≥ −T), step = Schwelle „Stufe“ (mm)
+pub fn edges(h: &[f32], nx: usize, ny: usize, cell: f64, step: f64) -> Vec<Option<Edge>> {
+    let at = |i: i64, j: i64| -> f64 { h[(j.clamp(0, ny as i64 - 1) as usize) * nx + i.clamp(0, nx as i64 - 1) as usize] as f64 };
+    let tol_s = 0.35 * cell;
+    const W: [f64; 9] = [1.0, 8.0, 28.0, 56.0, 70.0, 56.0, 28.0, 8.0, 1.0];
+    const D: [f64; 9] = [-1.0, -6.0, -14.0, -14.0, 0.0, 14.0, 14.0, 6.0, 1.0];
+    let mut e1 = vec![E1::default(); nx * ny];
+    for j in 0..ny as i64 {
+        for i in 0..nx as i64 {
+            let z0 = at(i, j);
+            let (mut is_step, mut slope, mut nd) = (false, false, 0.0f64);
+            for b in -1..=1 {
+                for a in -1..=1 {
+                    let dd = at(i + a, j + b) - z0;
+                    let d = dd.abs();
+                    if d > step {
+                        is_step = true;
+                        if d > nd.abs() {
+                            nd = dd;
+                        }
+                    } else if d > tol_s {
+                        slope = true;
+                    }
+                }
+            }
+            if !is_step {
+                continue;
+            }
+            let k = j as usize * nx + i as usize;
+            if slope {
+                e1[k].a = 0.25;
+                continue;
+            }
+            let (mut s, mut g) = (0.0, [0.0, 0.0]);
+            for b in 0..9 {
+                for a in 0..9 {
+                    let x = if (at(i + a as i64 - 4, j + b as i64 - 4) - z0).abs() <= tol_s { 1.0 } else { 0.0 };
+                    s += W[a] * W[b] * x;
+                    g[0] += D[a] * W[b] * x;
+                    g[1] += W[a] * D[b] * x;
+                }
+            }
+            s /= 65536.0;
+            g = [g[0] / 32768.0, g[1] / 32768.0];
+            let g2 = g[0] * g[0] + g[1] * g[1];
+            if g2 < 1e-12 {
+                continue;
+            }
+            let sh = [-(s - 0.5) / g2 * g[0], -(s - 0.5) / g2 * g[1]];
+            let l = sh[0].hypot(sh[1]);
+            let ang = (g[1].atan2(g[0] + 1e-12) / TAU + if nd > 0.0 { 1.0 } else { 0.5 }).rem_euclid(1.0);
+            e1[k] = E1 { sh: [sh[0].clamp(-1.0, 1.0), sh[1].clamp(-1.0, 1.0)], ang, a: if l < 0.95 { 1.0 } else { 0.5 } };
+        }
+    }
+    let get = |i: i64, j: i64| -> E1 {
+        if i < 0 || j < 0 || i >= nx as i64 || j >= ny as i64 {
+            E1::default()
+        } else {
+            e1[j as usize * nx + i as usize]
+        }
+    };
+    let mut out = vec![None; nx * ny];
+    for j in 0..ny as i64 {
+        for i in 0..nx as i64 {
+            let e = get(i, j);
+            if e.a < 0.375 {
+                continue;
+            }
+            let a0 = (e.ang - 0.5) * TAU;
+            let nn = [a0.cos(), a0.sin()];
+            let tt = [-nn[1], nn[0]];
+            let (mut s0, mut s1, mut s2, mut s3, mut s4, mut u0, mut u1, mut u2, mut dj) = (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 99.0f64);
+            for b in -8i64..=8 {
+                for a in -8i64..=8 {
+                    let q = get(i + a, j + b);
+                    if q.a > 0.1 && q.a < 0.375 {
+                        dj = dj.min((a as f64).hypot(b as f64));
+                    }
+                    if q.a < 0.75 || ((q.ang - 0.5) * TAU - a0).cos() < 0.8 {
+                        continue;
+                    }
+                    let c = [a as f64 + q.sh[0], b as f64 + q.sh[1]];
+                    let s = c[0] * tt[0] + c[1] * tt[1];
+                    let u = c[0] * nn[0] + c[1] * nn[1];
+                    if u.abs() > 2.5 {
+                        continue;
+                    }
+                    let w = (-s * s / 40.0).exp();
+                    let ws = w * s;
+                    let ws2 = ws * s;
+                    s0 += w;
+                    s1 += ws;
+                    s2 += ws2;
+                    s3 += ws2 * s;
+                    s4 += ws2 * s * s;
+                    u0 += w * u;
+                    u1 += ws * u;
+                    u2 += ws2 * u;
+                }
+            }
+            let own = e.sh[0] * nn[0] + e.sh[1] * nn[1];
+            let mut aa;
+            if s0 < 1.5 {
+                if e.a < 0.75 {
+                    continue;
+                }
+                aa = own;
+            } else {
+                let m = (s1 / s0).abs();
+                let det = s0 * (s2 * s4 - s3 * s3) - s1 * (s1 * s4 - s3 * s2) + s2 * (s1 * s3 - s2 * s2);
+                let d2 = s0 * s2 - s1 * s1;
+                aa = if m < 1.5 && det > 1e-3 * s0 * s2 * s4 {
+                    (u0 * (s2 * s4 - s3 * s3) - s1 * (u1 * s4 - s3 * u2) + s2 * (u1 * s3 - s2 * u2)) / det
+                } else if m < 3.0 && d2 > 1e-3 * s0 * s2 {
+                    (u0 * s2 - s1 * u1) / d2
+                } else {
+                    u0 / s0
+                };
+                if e.a > 0.75 {
+                    aa = aa.clamp(own - 0.5, own + 0.5);
+                }
+            }
+            aa *= smoothstep(2.0, 7.0, dj);
+            let mut sh = [aa * nn[0], aa * nn[1]];
+            let l = sh[0].hypot(sh[1]);
+            if l > 1.0 {
+                sh = [sh[0] / l, sh[1] / l];
+            }
+            out[j as usize * nx + i as usize] = Some(Edge { sh, ang: e.ang });
+        }
+    }
+    out
+}
+
+// ------------------------------------------------------------------ Netz
+
+/// eine Ecke vor dem Abschneiden: Lage, Normale, Farbe ohne Licht, Maserung (mm), Wert für die Schwelle (≥ 0 bleibt)
+#[derive(Clone, Copy)]
+struct V {
+    p: P3,
+    n: P3,
+    c: P3,
+    uv: [f32; 2],
+    f: f32,
+}
+
+fn lerp_v(a: &V, b: &V, t: f32) -> V {
+    V {
+        p: mix(a.p, b.p, t),
+        n: norm(mix(a.n, b.n, t)),
+        c: mix(a.c, b.c, t),
+        uv: [a.uv[0] + (b.uv[0] - a.uv[0]) * t, a.uv[1] + (b.uv[1] - a.uv[1]) * t],
+        f: a.f + (b.f - a.f) * t,
+    }
+}
+
+/// Dreieck an f = 0 abschneiden (Teil mit f ≥ 0 bleibt), als Fächer in `out`
+fn clip_tri(t: [V; 3], out: &mut Vec<[V; 3]>) {
+    if t.iter().all(|v| v.f >= 0.0) {
+        out.push(t);
+        return;
+    }
+    if t.iter().all(|v| v.f < 0.0) {
+        return;
+    }
+    let mut poly: Vec<V> = Vec::with_capacity(4);
+    for k in 0..3 {
+        let (a, b) = (&t[k], &t[(k + 1) % 3]);
+        if a.f >= 0.0 {
+            poly.push(*a);
+        }
+        if (a.f >= 0.0) != (b.f >= 0.0) {
+            poly.push(lerp_v(a, b, a.f / (a.f - b.f)));
+        }
+    }
+    for k in 1..poly.len().saturating_sub(1) {
+        out.push([poly[0], poly[k], poly[k + 1]]);
+    }
+}
+
+/// fertiges Netz eines Stands: Oberfläche und Seiten (für die Grafikkarte und zum Malen ohne sie)
+pub struct Mesh {
+    version: u64,
+    top: Vec<[V; 3]>,
+    side: Vec<[V; 3]>,
+    /// Netz, Aussehen je Teil (Oberfläche, Seiten), Rand
+    gpu: Option<(Arc<crate::mesh3d::GpuMesh>, [crate::mesh3d::Style; 2], [f64; 6])>,
+    bounds: [f64; 6],
+}
+
+impl Mesh {
+    pub fn build(s: &Snap, lk: &Look) -> Mesh {
+        let (nx, ny) = (s.nx, s.ny);
+        let cyl = s.cyl.is_some();
+        let mill = s.kind == 0;
+        let t = s.t;
+        let hgt: Vec<f32> = if mill { s.v.iter().map(|v| v.max(-t as f32)).collect() } else { vec![0.0; nx * ny] };
+        let wrap = |j: i64| if cyl { j.rem_euclid(ny as i64) } else { j.clamp(0, ny as i64 - 1) };
+        let hat = |i: i64, j: i64| hgt[wrap(j) as usize * nx + i.clamp(0, nx as i64 - 1) as usize] as f64;
+        // Schwelle „Stufe“: 3 Zellen wie die App, höchstens 0,5 mm (verkleinertes Raster)
+        let step = (3.0 * s.cell).min(0.5).max(0.7 * s.cell);
+        let ed: Vec<Option<Edge>> = if mill && !cyl { edges(&hgt, nx, ny, s.cell, step) } else { vec![None; nx * ny] };
+        let edge_on = mill && !cyl;
+        let eat = |i: i64, j: i64| -> Option<Edge> { ed[wrap(j) as usize * nx + i.clamp(0, nx as i64 - 1) as usize] };
+        // geglättete Höhe nur fürs Licht (HN/HS)
+        let hn = |i: i64, j: i64, z0: f64, fe: bool| -> f64 {
+            let v = hat(i, j);
+            if edge_on && (v - z0).abs() > step && (fe || eat(i, j).is_some()) {
+                return z0;
+            }
+            v
+        };
+        let hs = |i: i64, j: i64, z0: f64, fe: bool| -> f64 {
+            (4.0 * hn(i, j, z0, fe) + 2.0 * (hn(i + 1, j, z0, fe) + hn(i - 1, j, z0, fe) + hn(i, j + 1, z0, fe) + hn(i, j - 1, z0, fe))
+                + hn(i + 1, j + 1, z0, fe)
+                + hn(i - 1, j + 1, z0, fe)
+                + hn(i + 1, j - 1, z0, fe)
+                + hn(i - 1, j - 1, z0, fe))
+                / 16.0
+        };
+        let pl = [0.36f32, 0.27, 0.42];
+        let color = |z: f64, d: f32| -> P3 {
+            match s.kind {
+                0 => {
+                    if z < -0.004 {
+                        let depth = (-z / t).clamp(0.0, 1.0) as f32;
+                        lk.core.map(|c| c * (1.0 - lk.darken * (0.1 + 0.2 * depth)))
+                    } else {
+                        lk.base
+                    }
+                }
+                2 => mix(lk.base, pl, (d / 0.6).clamp(0.0, 1.0) * 0.75),
+                _ => mix(lk.base, lk.burn, 1.0 - (-6.0 * d).exp()),
+            }
+        };
+        let floor = -t + 0.01;
+        let cut_at = (s.cut * 0.5) as f32;
+        // alle Ecken der Oberfläche
+        let mut verts: Vec<V> = Vec::with_capacity(nx * ny);
+        let mut is_edge = vec![false; nx * ny];
+        let mut wall: Vec<Option<P3>> = vec![None; nx * ny];
+        for j in 0..ny {
+            for i in 0..nx {
+                let k = j * nx + i;
+                let (ii, jj) = (i as i64, j as i64);
+                let z = hgt[k] as f64;
+                let e = ed[k];
+                let sh = e.map_or([0.0, 0.0], |e| e.sh);
+                let fe = e.is_some();
+                is_edge[k] = fe;
+                if let Some(e) = e {
+                    let wa = (e.ang - 0.5) * TAU;
+                    wall[k] = Some([-wa.cos() as f32, -wa.sin() as f32, 0.0]);
+                }
+                let p = world(s, i as f64 + sh[0], j as f64 + sh[1], z);
+                let ps = |a: i64, b: i64| world(s, a as f64, b as f64, hs(a, b, z, fe));
+                let mut n = norm(cross(sub(ps(ii + 1, jj), ps(ii - 1, jj)), sub(ps(ii, jj + 1), ps(ii, jj - 1))));
+                if let Some(c) = &s.cyl {
+                    if c.body == 2 && c.along_y {
+                        n = n.map(|x| -x);
+                    }
+                }
+                let d = s.v[k];
+                let f = if mill { if cyl { 1.0 } else { (z - floor) as f32 } } else { cut_at - d };
+                let uv = [(s.x0 + i as f64 * s.cell) as f32, (s.y0 + j as f64 * s.cell) as f32];
+                verts.push(V { p, n, c: color(z, d), uv, f });
+            }
+        }
+        // Dreiecke der Oberfläche; flache Stücke als ein Viereck
+        let mut top: Vec<[V; 3]> = Vec::new();
+        let cols = if cyl { nx - 1 } else { nx - 1 };
+        let rows = if cyl { ny } else { ny - 1 };
+        let vid = |i: usize, j: usize| (j % ny) * nx + i;
+        let quad = |top: &mut Vec<[V; 3]>, a: usize, b: usize, c: usize, d: usize| {
+            let q = [a, b, c, d];
+            let vs = q.map(|k| verts[k]);
+            let any_edge = q.iter().any(|&k| is_edge[k]);
+            for tri in [[0usize, 1, 2], [0, 2, 3]] {
+                let mut tv = [vs[tri[0]], vs[tri[1]], vs[tri[2]]];
+                let zs = tv.map(|v| v.p[2]);
+                if !cyl && (zs[0] - zs[1]).abs() < 1e-6 && (zs[0] - zs[2]).abs() < 1e-6 {
+                    for v in tv.iter_mut() {
+                        v.n = [0.0, 0.0, 1.0];
+                    }
+                } else if any_edge && tri.iter().any(|&x| is_edge[q[x]]) {
+                    let fnv = norm(cross(sub(tv[1].p, tv[0].p), sub(tv[2].p, tv[0].p)));
+                    let all = tri.iter().all(|&x| is_edge[q[x]]);
+                    for (m, v) in tv.iter_mut().enumerate() {
+                        if all || fnv[2].abs() < 0.7 {
+                            v.n = fnv;
+                        }
+                        if v.n[2].abs() < 0.7 {
+                            if let Some(w) = wall[q[tri[m]]] {
+                                v.n = w;
+                            }
+                        }
+                    }
+                }
+                clip_tri(tv, top);
+            }
+        };
+        let flat_block = |bi: usize, bj: usize, bw: usize, bh: usize| -> bool {
+            let k0 = vid(bi, bj);
+            let (z0, d0) = (hgt[k0], s.v[k0]);
+            for j in bj..=bj + bh {
+                for i in bi..=bi + bw {
+                    let k = vid(i, j);
+                    if hgt[k] != z0 || is_edge[k] || (!mill && s.v[k] != d0) {
+                        return false;
+                    }
+                }
+            }
+            true
+        };
+        let mut bj = 0;
+        while bj < rows {
+            let bh = BLOCK.min(rows - bj);
+            let mut bi = 0;
+            while bi < cols {
+                let bw = BLOCK.min(cols - bi);
+                if !cyl && bw == BLOCK && bh == BLOCK && flat_block(bi, bj, bw, bh) {
+                    quad(&mut top, vid(bi, bj), vid(bi + bw, bj), vid(bi + bw, bj + bh), vid(bi, bj + bh));
+                } else {
+                    for j in bj..bj + bh {
+                        for i in bi..bi + bw {
+                            quad(&mut top, vid(i, j), vid(i + 1, j), vid(i + 1, j + 1), vid(i, j + 1));
+                        }
+                    }
+                }
+                bi += bw;
+            }
+            bj += bh;
+        }
+        // Seiten: flach alle vier bis zur Unterseite; Drehachse Deckel an beiden Enden
+        let mut side: Vec<[V; 3]> = Vec::new();
+        let side_c = lk.core.map(|c| c * 0.92);
+        let sv = |p: P3, n: P3, uv: [f32; 2]| V { p, n, c: side_c, uv, f: 1.0 };
+        if let Some(c) = &s.cyl {
+            let ax = if c.along_y { [0.0, 1.0, 0.0] } else { [1.0, 0.0, 0.0] };
+            for (i, sign) in [(0usize, -1.0f32), (nx - 1, 1.0)] {
+                let n = ax.map(|x| x * sign);
+                for j in 0..ny {
+                    let a = world(s, i as f64, j as f64, hgt[vid(i, j)] as f64);
+                    let b = world(s, i as f64, (j + 1) as f64, hgt[vid(i, j + 1)] as f64);
+                    let o = world(s, i as f64, j as f64, -1e6);
+                    let uv = [0.0, 0.0];
+                    side.push([sv(o, n, uv), sv(a, n, uv), sv(b, n, uv)]);
+                }
+            }
+        } else {
+            let bottom = -t;
+            let mut edge_q = |i0: usize, j0: usize, i1: usize, j1: usize, n: P3| {
+                let (za, zb) = (hgt[vid(i0, j0)] as f64, hgt[vid(i1, j1)] as f64);
+                if mill && za <= floor && zb <= floor {
+                    return;
+                }
+                let a = world(s, i0 as f64, j0 as f64, za);
+                let b = world(s, i1 as f64, j1 as f64, zb);
+                let a0 = world(s, i0 as f64, j0 as f64, bottom);
+                let b0 = world(s, i1 as f64, j1 as f64, bottom);
+                let uva = [a[0], a[1]];
+                let uvb = [b[0], b[1]];
+                side.push([sv(a0, n, uva), sv(b0, n, uvb), sv(b, n, uvb)]);
+                side.push([sv(a0, n, uva), sv(b, n, uvb), sv(a, n, uva)]);
+            };
+            for i in 0..nx - 1 {
+                edge_q(i, 0, i + 1, 0, [0.0, -1.0, 0.0]);
+                edge_q(i, ny - 1, i + 1, ny - 1, [0.0, 1.0, 0.0]);
+            }
+            for j in 0..ny - 1 {
+                edge_q(0, j, 0, j + 1, [-1.0, 0.0, 0.0]);
+                edge_q(nx - 1, j, nx - 1, j + 1, [1.0, 0.0, 0.0]);
+            }
+        }
+        let mut bounds = [f64::INFINITY, f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
+        for v in top.iter().chain(&side).flatten() {
+            for k in 0..3 {
+                bounds[k] = bounds[k].min(v.p[k] as f64);
+                bounds[k + 3] = bounds[k + 3].max(v.p[k] as f64);
+            }
+        }
+        let gpu = lk.mat.filter(|_| crate::mesh3d::ready()).map(|m| {
+            let mut verts = Vec::with_capacity((top.len() + side.len()) * 3);
+            for tr in top.iter().chain(&side) {
+                for v in tr {
+                    verts.push(crate::mesh3d::Vtx { p: v.p, n: v.n, c: v.c, uv: v.uv });
+                }
+            }
+            let nt = top.len() as u32 * 3;
+            let ns = side.len() as u32 * 3;
+            let styles = if mill && !cyl {
+                let mut a = m;
+                a.top = 0.0;
+                a.deep = t as f32;
+                a.kind = 0.0;
+                let mut b = a;
+                b.kind = 1.0;
+                [crate::mesh3d::Style::Look(a), crate::mesh3d::Style::Look(b)]
+            } else {
+                [crate::mesh3d::Style::Tinted(m), crate::mesh3d::Style::Tinted(m)]
+            };
+            let g = crate::mesh3d::GpuMesh { key: s.version ^ 0x5eed_0000_0000_0000 ^ ((nx as u64) << 40), verts, parts: vec![(0, nt), (nt, ns)] };
+            (Arc::new(g), styles, bounds)
+        });
+        Mesh { version: s.version, top, side, gpu, bounds }
+    }
+
+    pub fn version(&self) -> u64 {
+        self.version
+    }
+
+    /// Rand (x0 y0 z0 x1 y1 z1)
+    pub fn bounds(&self) -> [f64; 6] {
+        self.bounds
+    }
+
+    /// Anzahl der Dreiecke (Oberfläche, Seiten)
+    #[allow(dead_code)]
+    pub fn counts(&self) -> (usize, usize) {
+        (self.top.len(), self.side.len())
+    }
+
+    /// für die Grafikkarte: Netz, Aussehen je Teil und Rand
+    pub fn gpu(&self) -> Option<&(Arc<crate::mesh3d::GpuMesh>, [crate::mesh3d::Style; 2], [f64; 6])> {
+        self.gpu.as_ref()
+    }
+
+    /// ohne Grafikkarte: Dreiecke von hinten nach vorn malen. `at` = Welt → Fläche, `depth` = Tiefe
+    pub fn paint(&self, p: &egui::Painter, at: &dyn Fn([f32; 3]) -> Pos2, view: [f32; 3], depth: &dyn Fn([f32; 3]) -> f32, clip: Rect) {
+        let all: Vec<&[V; 3]> = self.top.iter().chain(&self.side).collect();
+        let mut order: Vec<(f32, u32)> = Vec::with_capacity(all.len());
+        for (k, t) in all.iter().enumerate() {
+            let c = [(t[0].p[0] + t[1].p[0] + t[2].p[0]) / 3.0, (t[0].p[1] + t[1].p[1] + t[2].p[1]) / 3.0, (t[0].p[2] + t[1].p[2] + t[2].p[2]) / 3.0];
+            order.push((depth(c), k as u32));
+        }
+        order.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for chunk in order.chunks(20000) {
+            let mut m = egui::Mesh::default();
+            for &(_, k) in chunk {
+                let t = all[k as usize];
+                let base = m.vertices.len() as u32;
+                let mut any = false;
+                for v in t {
+                    let mut n = v.n;
+                    if n[0] * view[0] + n[1] * view[1] + n[2] * view[2] < 0.0 {
+                        n = n.map(|x| -x);
+                    }
+                    let l = 0.4 + 0.62 * (n[0] * LIGHT[0] + n[1] * LIGHT[1] + n[2] * LIGHT[2]).max(0.0);
+                    let f = |x: f32| ((x * l).clamp(0.0, 1.0) * 255.0) as u8;
+                    let s = at(v.p);
+                    any |= clip.expand(50.0).contains(s);
+                    m.vertices.push(Vertex { pos: s, uv: egui::epaint::WHITE_UV, color: Color32::from_rgb(f(v.c[0]), f(v.c[1]), f(v.c[2])) });
+                }
+                if !any {
+                    m.vertices.truncate(base as usize);
+                    continue;
+                }
+                m.indices.extend_from_slice(&[base, base + 1, base + 2]);
+            }
+            p.add(egui::Shape::mesh(m));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn snap(nx: usize, ny: usize, v: Vec<f32>, kind: u8) -> Snap {
+        Snap { kind, nx, ny, x0: 0.0, y0: 0.0, cell: 0.25, t: 3.0, cut: 1.5, v, full: (nx, ny, 0.25), warnings: vec![], cyl: None, version: 1 }
+    }
+
+    /// Tasche mit gerader Wand: geglättet steht die Wand senkrecht (oben und unten dieselbe Lage quer zur Wand)
+    #[test]
+    fn step_walls_become_vertical() {
+        let (nx, ny) = (40, 40);
+        let v: Vec<f32> = (0..nx * ny).map(|k| if k % nx >= 20 { -2.0 } else { 0.0 }).collect();
+        let e = edges(&v, nx, ny, 0.25, 0.5);
+        let (a, b) = (e[20 * nx + 19].expect("oben"), e[20 * nx + 20].expect("unten"));
+        let xa = 19.0 + a.sh[0];
+        let xb = 20.0 + b.sh[0];
+        assert!((xa - xb).abs() < 0.05, "{xa} {xb}");
+        assert!(a.sh[1].abs() < 1e-6 && b.sh[1].abs() < 1e-6);
+        // weit weg: nichts
+        assert!(e[20 * nx + 5].is_none());
+    }
+
+    #[test]
+    fn flat_stock_is_a_few_quads_and_holes_are_cut_out() {
+        let lk = crate::simmatview::look(None, false);
+        let (nx, ny) = (33, 33);
+        let m = Mesh::build(&snap(nx, ny, vec![0.0; nx * ny], 0), &lk);
+        // 4 × 4 Stücke mit je zwei Dreiecken
+        assert_eq!(m.counts().0, 32);
+        assert_eq!(m.counts().1, 4 * 32 * 2);
+        // durchgefräst in der Mitte: keine Oberfläche unter der Schwelle
+        let v: Vec<f32> = (0..nx * ny).map(|k| if (10..20).contains(&(k % nx)) && (10..20).contains(&(k / nx)) { -3.0 } else { 0.0 }).collect();
+        let m = Mesh::build(&snap(nx, ny, v, 0), &lk);
+        assert!(m.top.iter().flatten().all(|v| v.p[2] >= -3.0 + 0.0099));
+        // Laser: Ecken über der Schwelle fallen weg
+        let v: Vec<f32> = (0..nx * ny).map(|k| if k % nx == 16 { 5.0 } else { 0.0 }).collect();
+        let m = Mesh::build(&snap(nx, ny, v, 1), &lk);
+        let x16 = 16.5 * 0.25;
+        assert!(m.top.iter().flatten().all(|v| (v.p[0] - x16 as f32).abs() > 0.05));
+    }
+}

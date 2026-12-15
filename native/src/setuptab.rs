@@ -867,15 +867,14 @@ fn side_ui(ui: &mut egui::Ui, tx: &Texts, pg: &Page, w: &Wiring, nw: &mut Wiring
             }
             if !settings.is_empty() {
                 h4(ui, &tx.t("wr.settings"));
-                ui.horizontal_wrapped(|ui| {
-                    // .wr-settings code: Mono, Rand, Rundung 5
-                    ui.spacing_mut().item_spacing = vec2(5.0, 5.0);
-                    for s in settings {
-                        egui::Frame::new().fill(Color32::from_white_alpha(15)).stroke(Stroke::new(1.0, crate::theme::BORDER)).corner_radius(5).inner_margin(egui::Margin::symmetric(7, 2)).show(ui, |ui| {
-                            ui.label(RichText::new(s).font(theme::mono(10.14)));
-                        });
-                    }
-                });
+                // .wr-settings code: Mono, Rand, Rundung 5 – je Eintrag eine Zeile, lange Einträge brechen in ihrem Kasten um
+                // (nebeneinander gesetzt machten lange FluidNC-Pfade die Spalte breiter als das Fenster)
+                for s in settings {
+                    egui::Frame::new().fill(Color32::from_white_alpha(15)).stroke(Stroke::new(1.0, crate::theme::BORDER)).corner_radius(5).inner_margin(egui::Margin::symmetric(7, 2)).show(ui, |ui| {
+                        ui.add(egui::Label::new(RichText::new(s).font(theme::mono(10.14))).wrap());
+                    });
+                    ui.add_space(4.0);
+                }
             }
             if !buy.is_empty() {
                 h4(ui, &tx.t("wr.buy"));
