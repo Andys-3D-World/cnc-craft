@@ -277,7 +277,7 @@ mod tests {
     use crate::gens::{fold_box::FoldBox, place_all, Generator, Lay};
 
     fn project(layers: Value) -> Project {
-        Project::parse(&json!({ "app": "CNC Craft", "version": 1, "shapes": [], "laserLayers": layers }).to_string()).ok().unwrap()
+        Project::parse(&json!({ "format": "cnc-craft-project", "version": 1, "shapes": [], "laserLayers": layers }).to_string()).ok().unwrap()
     }
     fn box_shapes(mode: &str, settings: &str, p: &mut Project) -> Vec<Value> {
         let tx = Texts::new("en");
