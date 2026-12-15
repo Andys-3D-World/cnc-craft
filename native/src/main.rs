@@ -966,7 +966,7 @@ pub const KEYS: &[&str] = &[
     "nat.run.reload", "nat.run.grblOnly", "nat.run.notIdle", "nat.run.toolChange", "nat.busy.settings", "nat.dlg.motion", "nat.disc.ask", "nat.demo.badge", "nat.chk.btn", "nat.tc.rackOff", "nat.tc.noMagazine", "nat.mag.sureFirst",
     "nat.lib.note", "nat.lib.reset", "nat.lib.resetTip", "nat.lib.saveErr", "nat.setup.hwTip", "nat.setup.note",
     "nat.img.tooBig", "nat.img.broken",
-    "nat.rlf.preview", "nat.c3d.sim", "nat.c3d.simTip",
+    "nat.c3d.sim", "nat.c3d.simTip",
     "nat.exp.title", "nat.sheet.printTip", "nat.sheet.browserErr",
     "nat.prog.tab", "nat.prog.app", "nat.prog.machine", "nat.prog.hist", "nat.prog.grid", "nat.prog.gridStep", "nat.prog.note",
     "nat.step.wait", "nat.step.more", "nat.step.cancelled", "nat.step.time", "nat.step.broken",

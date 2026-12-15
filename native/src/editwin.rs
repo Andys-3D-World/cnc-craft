@@ -789,7 +789,7 @@ fn win_scale(ctx: &egui::Context, tx: &Texts, w: &mut EdWin, shapes: &[Value], s
             num(ui, tx.t("cl.scaleFactor"), &mut w.scale_f, 0.0001, 10000.0, 0.01, "");
             ui.label(tx.t("cl.base"));
             let at = match w.scale_base {
-                Some(b) => format!("{} / {} mm", crate::jsmath::to_fixed(b.x / MM_TO_PX, 2), crate::jsmath::to_fixed(b.y / MM_TO_PX, 2)),
+                Some(b) => format!("{} / {}", crate::unitfld::fmt_len(b.x / MM_TO_PX, 2.0), crate::unitfld::fmt_len_u(b.y / MM_TO_PX, 2.0)),
                 None => "·".to_string(),
             };
             pick_base = ui.button(at).clicked();

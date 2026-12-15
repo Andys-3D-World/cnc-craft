@@ -1,5 +1,5 @@
 //! FENSTER „3D-FRÄSEN“ FÜR EIN MODELL im Probestück (Rechnung in modelcam.rs / modelrot.rs, Bild in modelview.rs),
-//! geöffnet aus dem Fenster „3D-Modell“ (stlwin.rs). Wie src-ui/cam3dw.rs + c3dh.rs: links Drehachse (rundum / mehrere
+//! geöffnet aus dem Fenster „3D-Modell“ (stlwin.rs) oder aus dem Fenster „Relief“ (reliefwin.rs). Wie src-ui/cam3dw.rs + c3dh.rs: links Drehachse (rundum / mehrere
 //! Seiten), Lage und Größe, Materialdicke, Außenkante freifräsen, von beiden Seiten, nur gewählte Flächen, Schruppen und
 //! Schlichten mit Restbearbeitung, Neigung, Richtung, Gravieren der gewählten Formen auf der Fläche; rechts das 3D-Bild
 //! (vorher das Modell auf dem Bett – Klick wählt Flächen –, danach das Fräsergebnis aus dem G-Code) mit Material.
@@ -11,7 +11,7 @@ use crate::meshview::MeshView;
 use crate::modelcam::{self as mc, MCam, Picks};
 use crate::modelrot::{self as mr, Field, RotSet};
 use crate::reliefcam::{self as rc};
-use crate::reliefwin::{num_row, warn_lines, CamWin};
+use crate::reliefwin::{num_row, warn_lines};
 use crate::settings::Settings;
 use crate::texts::Texts;
 use crate::theme::{MUTED, TEXT};
@@ -69,6 +69,9 @@ pub struct ModelCamWin {
     /// gewählte Dreiecke (sortiert) und die Nachbarschaft dazu (beim ersten Klick gerechnet)
     picked: Vec<u32>,
     near: Option<facepick::Mesh>,
+    near_rx: Option<NearRx>,
+    /// Klicks, die auf die Nachbarschaft warten (Dreieck)
+    clicked: Vec<usize>,
     /// Modell auf der Drehachse: Schlüssel, Dreiecke, größter Radius
     rmesh: Option<(String, Vec<f32>, f64)>,
     mat: String,
@@ -85,6 +88,15 @@ pub struct ModelCamWin {
     carve_again: bool,
 }
 
+/// Name in der Werkzeug-Auswahl (tools in cam3dw.rs): Name, Durchmesser, Art
+fn tool_label(t: &Value, tx: &Texts) -> String {
+    let s = |k: &str| t.get(k).map(crate::jobtext::js_string).unwrap_or_default();
+    format!("{} · Ø{} · {}", crate::simtab::clean_line(&s("name")), s("diameter"), tx.t(&format!("tl.type.{}", s("type"))))
+}
+
+/// Nachbarschaft der Dreiecke im eigenen Faden (bei einem feinen Relief sind es Millionen)
+type NearRx = mpsc::Receiver<facepick::Mesh>;
+
 enum Act {
     None,
     Close,
@@ -97,6 +109,34 @@ enum Act {
 }
 
 impl ModelCamWin {
+    fn new(name: String, tools: Vec<Value>, m: MCam, rs: RotSet, mat: String) -> Self {
+        ModelCamWin {
+            name,
+            tools,
+            m,
+            rs,
+            run: None,
+            side: None,
+            paths: None,
+            rot_kind: "",
+            gcode: String::new(),
+            info: String::new(),
+            warn: vec![],
+            picked: vec![],
+            near: None,
+            near_rx: None,
+            clicked: vec![],
+            rmesh: None,
+            mat,
+            view: MeshView::default(),
+            scene: None,
+            preview: None,
+            carving: None,
+            result: None,
+            face: None,
+            carve_again: false,
+        }
+    }
     /// Eingabe geändert: Ergebnis weg, wieder das Modell zeigen
     fn stale(&mut self) {
         if let Some(r) = self.run.take() {
@@ -142,52 +182,89 @@ impl ModelCamWin {
         }
         let side = mc::side(&self.m, &self.tools);
         let Some(t) = facepick::hit(&crate::modelview::view_pos(&self.m, side.as_ref()), o, d) else { return };
-        let mesh = self.near.get_or_insert_with(|| facepick::Mesh::new(&self.m.pos));
-        let patch = mesh.patch(t, self.m.n("fang"));
-        facepick::toggle(&mut self.picked, t as u32, &patch);
-        self.stale();
+        self.clicked.push(t);
+        if self.near.is_none() && self.near_rx.is_none() {
+            let (pos, (txn, rx)) = (self.m.pos.clone(), mpsc::channel());
+            std::thread::spawn(move || {
+                let _ = txn.send(facepick::Mesh::new(&pos));
+            });
+            self.near_rx = Some(rx);
+        }
+    }
+    /// Klicks einarbeiten, sobald die Nachbarschaft da ist. true = es wird noch gerechnet
+    fn pick_poll(&mut self) -> bool {
+        if let Some(rx) = &self.near_rx {
+            match rx.try_recv() {
+                Ok(m) => {
+                    self.near = Some(m);
+                    self.near_rx = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => return true,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.near_rx = None;
+                    self.clicked.clear();
+                }
+            }
+        }
+        let list = std::mem::take(&mut self.clicked);
+        if let (Some(mesh), false) = (&self.near, list.is_empty()) {
+            for t in list {
+                let patch = mesh.patch(t, self.m.n("fang"));
+                facepick::toggle(&mut self.picked, t as u32, &patch);
+            }
+            self.stale();
+        }
+        false
     }
 }
 
+/// Material der Materialansicht, sonst Birke (mat_of in c3dh.rs, view_mesh in rlfh.rs)
+pub(crate) fn view_mat(st: &Settings) -> String {
+    st.get("cnc_craft_material_view")
+        .filter(|v| !v.is_empty() && v != "off" && crate::mattable::table().as_array().is_some_and(|l| l.iter().any(|x| x["id"] == json!(v))))
+        .unwrap_or_else(|| "birch".into())
+}
+
 impl App {
+    /// Bett steht auf Drehbank: Relief, Foto und 3D-Fräsen gibt es dort nicht
+    pub(crate) fn lathe_bed(&self) -> bool {
+        self.project.bed_mode(self.project.active) == "lathe"
+    }
+
     /// aus dem Fenster „3D-Modell“: Dreiecke in Blickrichtung
     pub(crate) fn open_model_cam(&mut self, name: String, pos: Vec<f32>) {
+        self.open_cam_with(name, |tools, stored| mc::defaults(&pos, tools, stored));
+    }
+
+    /// aus dem Fenster „Relief“: dasselbe Fenster mit den Werten des Reliefs (cam3d_open mit `relief`)
+    pub(crate) fn open_relief_cam(&mut self, name: String, p: rc::Preset, preview: Vec<f32>) {
+        self.open_cam_with(name, |tools, stored| mc::relief_defaults(p, preview, tools, stored));
+    }
+
+    fn open_cam_with(&mut self, name: String, start: impl FnOnce(&[Value], Option<&Value>) -> MCam) {
+        // an der Drehbank gibt es kein 3D-Fräsen (isLathe in cam3d_open)
+        if self.lathe_bed() {
+            return self.log(self.tx.t("deco.onlyMill"));
+        }
         let st = Settings::load();
         let tools = gcode::Job { project: &self.project, settings: &st, tx: &self.tx, grbl: None }.tools_mill();
         let stored = st.json(rc::CAM_KEY);
-        let mut m = mc::defaults(&pos, &tools, stored.as_ref());
+        let mut m = start(&tools, stored.as_ref());
         let rs = RotSet::load(&st, &self.tx);
         m.rot_on = rs.on;
-        let mv = st.get("cnc_craft_material_view").filter(|v| !v.is_empty() && v != "off" && crate::mattable::table().as_array().is_some_and(|l| l.iter().any(|x| x["id"] == json!(v))));
-        self.st.models.cam = Some(ModelCamWin {
-            name,
-            tools,
-            m,
-            rs,
-            run: None,
-            side: None,
-            paths: None,
-            rot_kind: "",
-            gcode: String::new(),
-            info: String::new(),
-            warn: vec![],
-            picked: vec![],
-            near: None,
-            rmesh: None,
-            mat: mv.unwrap_or_else(|| "birch".into()),
-            view: MeshView::default(),
-            scene: None,
-            preview: None,
-            carving: None,
-            result: None,
-            face: None,
-            carve_again: false,
-        });
+        // ein noch offenes Fenster samt seiner Rechnung beenden
+        if let Some(mut old) = self.st.models.cam.take() {
+            old.stale();
+        }
+        self.st.models.cam = Some(ModelCamWin::new(name, tools, m, rs, view_mat(&st)));
     }
 
     pub(crate) fn model_cam_window(&mut self, ctx: &egui::Context) {
         let Some(mut w) = self.st.models.cam.take() else { return };
         self.model_cam_poll(ctx, &mut w);
+        if w.pick_poll() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(60));
+        }
         // Linien zum Gravieren: gewählte Formen der Zeichnung
         let lines = mc::engrave_lines(&self.ed.selected(&self.project));
         let tx = &self.tx;
@@ -724,7 +801,7 @@ fn form(ui: &mut egui::Ui, tx: &Texts, w: &mut ModelCamWin, n_lines: usize) -> (
     // Werkzeug (rest = mit „— (alles)“)
     let tool_pick = |ui: &mut egui::Ui, m: &mut MCam, k: &str, rest: bool| -> bool {
         let id = m.v(k);
-        let shown = rc::tool(&tools, &id).map(CamWin::tool_label).unwrap_or_else(|| if rest { tx.t("c3d.restNone") } else { String::new() });
+        let shown = rc::tool(&tools, &id).map(|t| tool_label(t, tx)).unwrap_or_else(|| if rest { tx.t("c3d.restNone") } else { String::new() });
         let mut changed = false;
         egui::ComboBox::from_id_salt(("mc-tool", k)).width(if rest { 220.0 } else { 300.0 }).selected_text(shown).show_ui(ui, |ui| {
             if rest && ui.selectable_label(!crate::gcode::truthy(Some(&id)), tx.t("c3d.restNone")).clicked() && crate::gcode::truthy(Some(&id)) {
@@ -733,7 +810,7 @@ fn form(ui: &mut egui::Ui, tx: &Texts, w: &mut ModelCamWin, n_lines: usize) -> (
             }
             for t in &tools {
                 let tid = t.get("id").cloned().unwrap_or(Value::Null);
-                if ui.selectable_label(id == tid, CamWin::tool_label(t)).clicked() && id != tid {
+                if ui.selectable_label(id == tid, tool_label(t, tx)).clicked() && id != tid {
                     m.set(k, tid);
                     changed = true;
                 }
@@ -796,9 +873,12 @@ fn form(ui: &mut egui::Ui, tx: &Texts, w: &mut ModelCamWin, n_lines: usize) -> (
         num(ui, m, "thick");
         check(ui, m, "margin", "c3d.margin", "c3d.marginTip", false);
 
-        ui.add_space(4.0);
-        check(ui, m, "two", "c3d.two", "c3d.twoTip", true);
-        if m.b("two") {
+        // von beiden Seiten: nur für ein Modell (bei einem Relief blendet auch die App den Block aus)
+        if m.relief.is_none() {
+            ui.add_space(4.0);
+            check(ui, m, "two", "c3d.two", "c3d.twoTip", true);
+        }
+        if m.relief.is_none() && m.b("two") {
             if choice(ui, tx, m, "side", "c3d.twoSide", &[("front", tx.t("c3d.twoFront")), ("back", tx.t("c3d.twoBack"))]) {
                 ch.set(true);
             }
@@ -897,6 +977,7 @@ fn form(ui: &mut egui::Ui, tx: &Texts, w: &mut ModelCamWin, n_lines: usize) -> (
     let changed = ch.get();
     if clear {
         w.picked.clear();
+        w.clicked.clear();
     }
     if refit {
         w.view = MeshView::default();
@@ -908,6 +989,64 @@ fn form(ui: &mut egui::Ui, tx: &Texts, w: &mut ModelCamWin, n_lines: usize) -> (
 mod tests {
     use super::*;
 
+    fn texts_of(s: &egui::Shape, out: &mut Vec<String>) {
+        match s {
+            egui::Shape::Text(t) => out.push(t.galley.text().to_string()),
+            egui::Shape::Vec(v) => v.iter().for_each(|x| texts_of(x, out)),
+            _ => {}
+        }
+    }
+
+    /// Relief im Fenster des Modells: Restbearbeitung, Flächen, Gravieren und Drehachse sind da, „von beiden Seiten“ nicht
+    #[test]
+    fn a_relief_gets_the_whole_form_without_two_sides() {
+        let tools = vec![
+            json!({ "id": "e6", "name": "Flat 6", "type": "endmill", "diameter": 6, "stepZ": 2 }),
+            json!({ "id": "b3", "name": "Ball 3", "type": "ball", "diameter": 3, "stepZ": 1 }),
+        ];
+        let gray: Vec<f32> = (0..600).map(|i| (i % 30) as f32 / 29.0).collect();
+        let src = rc::Src::Image { small: gray.clone(), gray, w: 30, h: 20, pw: 30, ph: 20 };
+        let mut o = rc::ReliefOpts::load(None);
+        o.set("detail", json!("low"));
+        let p = rc::preset(&o, &src).unwrap();
+        let small = rc::preview_mesh(&o, &src, p.thick);
+        let (pos, st) = (p.pos.clone(), Settings::from_map(Default::default()));
+        let tx = Texts::new("de");
+        let draw = |m: MCam, on: bool| {
+            let mut rs = RotSet::load(&st, &tx);
+            rs.on = on;
+            let mut w = ModelCamWin::new("r".into(), tools.clone(), m, rs, "birch".into());
+            w.m.rot_on = on;
+            let mut out = vec![];
+            let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 2400.0))), ..Default::default() };
+            let ctx = egui::Context::default();
+            let f = ctx.run_ui(input, |ui| {
+                let _ = form(ui, &tx, &mut w, 0);
+            });
+            f.shapes.iter().for_each(|s| texts_of(&s.shape, &mut out));
+            (w, out)
+        };
+        let has = |l: &[String], k: &str| l.iter().any(|t| *t == tx.t(k));
+        let (mut w, l) = draw(mc::relief_defaults(p, small, &tools, None), true);
+        for k in ["c3d.margin", "c3d.faces", "c3d.engrave", "c3d.restAfter", "r3d.mode.flat"] {
+            assert!(has(&l, k), "{k} fehlt: {l:?}");
+        }
+        assert!(!has(&l, "c3d.two"));
+        assert!(l.iter().any(|t| t.starts_with("Flat 6 · Ø6 · ")), "{l:?}");
+        let (_, l) = draw(mc::defaults(&pos, &tools, None), false);
+        assert!(has(&l, "c3d.two"));
+        // Flächenwahl: Klick von oben wählt, sobald die Nachbarschaft im Hintergrund fertig ist
+        w.m.set("facesOn", json!(true));
+        w.pick([50.0, 40.0, 100.0], [0.0, 0.0, -1.0]);
+        for _ in 0..500 {
+            if !w.pick_poll() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(!w.picked.is_empty());
+    }
+
     /// alle Texte des Fensters gibt es in jeder Sprache
     #[test]
     fn texts_exist() {
@@ -916,7 +1055,7 @@ mod tests {
             "r3d.hintIndex", "r3d.hintAlongY", "c3d.faces", "c3d.facesTip", "c3d.facesHint", "c3d.facesN", "c3d.facesClear", "c3d.noFaces", "c3d.engrave",
             "c3d.engraveTip", "c3d.engraveN", "c3d.engraveNone", "c3d.engraveNeedsFinish", "r3d.dirX", "r3d.dirAround", "r3d.progSide", "r3d.needRound",
             "r3d.warnBig", "r3d.warnCore", "r3d.needA", "v3d.carving", "rot.material", "c3d.hintView", "face.btn", "face.btnTip", "c3d.errArea", "c3d.slopeBad",
-            "c3d.cancelled", "c3d.error", "c3d.engraveDepth", "c3d.facesAngle", "c3d.facesMore", "r3d.len", "r3d.core", "r3d.sides", "nat.c3d.sim",
+            "c3d.cancelled", "c3d.error", "deco.onlyMill", "c3d.engraveDepth", "c3d.facesAngle", "c3d.facesMore", "r3d.len", "r3d.core", "r3d.sides", "nat.c3d.sim",
         ];
         for l in ["de", "en", "fr", "es", "it", "nl", "pl"] {
             let t = Texts::new(l);

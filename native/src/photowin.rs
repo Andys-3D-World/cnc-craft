@@ -122,6 +122,9 @@ fn draw(ui: &mut egui::Ui, r: Option<&Out>, o: &Opts, tool: &Value) {
 impl App {
     /// Foto mit dem V-Stichel aus dem Einfügen eines Bildes (open in photow.rs)
     pub(crate) fn open_photo(&mut self, name: String, bytes: &[u8]) {
+        if self.lathe_bed() {
+            return self.log(self.tx.t("deco.onlyMill"));
+        }
         let st = Settings::load();
         let tools = pc::usable_tools(&gcode::Job { project: &self.project, settings: &st, tx: &self.tx, grbl: None }.tools_mill());
         if tools.is_empty() {

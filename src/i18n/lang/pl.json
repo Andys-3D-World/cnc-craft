@@ -8778,7 +8778,6 @@
   "nat.setup.note": "Twój wybór tutaj zostaje w wersji próbnej.",
   "nat.img.tooBig": "Obraz jest za duży ({w} × {h} px). Wersja próbna wczytuje obrazy do {max} megapikseli.",
   "nat.img.broken": "Plik nie jest czytelnym obrazem (PNG, JPG, BMP, GIF lub WebP).",
-  "nat.rlf.preview": "Podgląd z góry: jasne = wysoko.",
   "nat.c3d.sim": "Symulacja",
   "nat.c3d.simTip": "Pokazuje G-code w symulacji. Nic nie jest wysyłane do maszyny.",
   "nat.exp.title": "Eksportuj rysunek",

@@ -27,6 +27,10 @@ fn rgb(c: [f64; 3]) -> Rgb {
 
 /// Dreiecke an ihrer Stelle in der Ansicht (unten Z 0, Material-Oberkante = Dicke), 9 Zahlen je Dreieck (view_pos)
 pub fn view_pos(m: &MCam, side: Option<&twoside3d::Side>) -> Vec<f64> {
+    view_of(m, side, None)
+}
+/// `show` = andere Dreiecke an derselben Stelle (die kleinen eines Reliefs)
+fn view_of(m: &MCam, side: Option<&twoside3d::Side>, show: Option<&[f32]>) -> Vec<f64> {
     if let Some(s) = side {
         let t = m.n("thick");
         let n = m.pos.len() / 9;
@@ -35,7 +39,11 @@ pub fn view_pos(m: &MCam, side: Option<&twoside3d::Side>) -> Vec<f64> {
     let tt = m.n("thick").max(m.n("height"));
     let k = [m.n("sizeX") / m.span[0], m.n("sizeY") / m.span[1], m.n("height") / m.span[2]];
     let (x0, y0) = (m.n("x0"), m.n("y0"));
-    m.pos.chunks_exact(3).flat_map(|p| [(p[0] - m.lo[0]) * k[0] + x0, (p[1] - m.lo[1]) * k[1] + y0, (p[2] - m.hi[2]) * k[2] + tt]).collect()
+    let at = |p: [f64; 3]| [(p[0] - m.lo[0]) * k[0] + x0, (p[1] - m.lo[1]) * k[1] + y0, (p[2] - m.hi[2]) * k[2] + tt];
+    match show {
+        Some(s) => s.chunks_exact(3).flat_map(|p| at([p[0] as f64, p[1] as f64, p[2] as f64])).collect(),
+        None => m.pos.chunks_exact(3).flat_map(|p| at([p[0], p[1], p[2]])).collect(),
+    }
 }
 
 /// 9 Zahlen je Dreieck → Dreiecke (bei sehr vielen nur jedes k-te)
@@ -106,7 +114,9 @@ pub fn model_scene(m: &MCam, tools: &[Value], mat: &str, faces: &[u32], rot_tris
         return b;
     }
     let tt = m.n("thick").max(m.n("height"));
-    let view = view_pos(m, None);
+    // ein Relief zeigt seine kleinen Dreiecke (das volle Netz hat bis zu 2,4 Millionen) und bringt die Seitenwände mit
+    let small = m.relief.as_ref().map(|r| r.preview.as_slice()).filter(|p| !p.is_empty());
+    let view = view_of(m, None, small);
     // Material wie die Simulation (c3dh.rs show_model): unter der Oberkante die gefräste Farbe
     b.add(tris_of(&view), rgb(c), crate::matlook::look(mat, 0, tt, tt, 0.0, 0.0));
     let (x0, y0) = (m.n("x0"), m.n("y0"));
@@ -114,12 +124,13 @@ pub fn model_scene(m: &MCam, tools: &[Value], mat: &str, faces: &[u32], rot_tris
     b.lines = stock_lines(x0, y0, x1, y1, tt, c);
     // was unter dem Modell vom Material bleibt (Materialdicke − Modellhöhe) als Platte
     let floor = tt - m.n("height");
-    if floor > 0.01 {
+    if small.is_none() && floor > 0.01 {
         let core = mat_of(mat).core.map(|v| v / 255.0 * 0.78);
         b.meshes.push((block(x0, y0, x1, y1, 0.0, floor), rgb(core)));
     }
     if on {
-        b.meshes.push((picked(m, faces, &view), [1.0, 0.55, 0.1]));
+        let full = if small.is_some() { view_pos(m, None) } else { view };
+        b.meshes.push((picked(m, faces, &full), [1.0, 0.55, 0.1]));
     }
     b
 }
