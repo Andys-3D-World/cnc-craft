@@ -769,43 +769,109 @@ impl App {
         let mut open = true;
         let mut act: Option<&str> = None;
         let mut new_choice: Option<String> = None;
-        egui::Window::new(tx.t("wifi.title")).id(egui::Id::unique("wifi-win")).open(&mut open).collapsible(false).default_width(480.0).show(ctx, |ui| {
-            let fw_name = self.link.firmware.clone().unwrap_or_else(|| "?".into());
-            ui.label(RichText::new(tx.tv("wifi.board", &[("fw", fw_name)])).color(crate::theme::MUTED));
-            ui.horizontal(|ui| {
-                ui.label(tx.t("wifi.b.label"));
-                let label = |b: &str| if b == "auto" { tx.tv("wifi.b.auto", &[("b", tx.t(&format!("wifi.b.{detected}")))]) } else { tx.t(&format!("wifi.b.{b}")) };
-                egui::ComboBox::from_id_salt("wifi-board").selected_text(label(&self.wf.choice)).width(300.0).show_ui(ui, |ui| {
-                    for b in BOARD_CHOICES {
-                        if ui.selectable_label(self.wf.choice == b, label(b)).clicked() {
-                            new_choice = Some(b.to_string());
-                        }
-                    }
-                })
-                .response
-                .on_hover_text(tx.t("wifi.b.tip"));
-            });
-            ui.horizontal(|ui| {
-                ui.radio_value(&mut self.wf.form.sta, true, tx.t("wifi.sta"));
-                ui.radio_value(&mut self.wf.form.sta, false, tx.t("wifi.ap"));
-            });
-            egui::Grid::new("wifi-grid").num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
-                ui.label(tx.t("wifi.ssid"));
-                ui.add(egui::TextEdit::singleline(&mut self.wf.form.ssid).desired_width(260.0).char_limit(64));
-                ui.end_row();
-                ui.label(tx.t("wifi.pw"));
+        egui::Window::new(tx.t("wifi.title")).id(egui::Id::unique("wifi-win")).open(&mut open).collapsible(false).default_width(440.0).show(ctx, |ui| {
+            use crate::emotext::{label, label_lh};
+            use crate::pagelook::{self as look, button_w, Tone};
+            use crate::theme::{self, W, ACCENT, BORDER, DANGER, MUTED, SUCCESS, TEXT, WARNING};
+            ui.set_width(ui.available_width().max(400.0));
+            ui.spacing_mut().item_spacing = egui::vec2(6.0, 9.0);
+            let f = theme::font(10.9, W::Regular);
+            let small = theme::font(9.4, W::Regular);
+            let mono = theme::mono(10.4);
+            // .dlg-row: Name links, Feld rechts 230 breit
+            let row = |ui: &mut egui::Ui, text: &str, add: &mut dyn FnMut(&mut egui::Ui)| {
                 ui.horizontal(|ui| {
-                    ui.add(egui::TextEdit::singleline(&mut self.wf.form.pw).password(!self.wf.show_pw).desired_width(230.0).char_limit(80));
-                    if ui.selectable_label(self.wf.show_pw, "●").on_hover_text(tx.t("wifi.showPw")).clicked() {
-                        self.wf.show_pw = !self.wf.show_pw;
+                    ui.allocate_ui_with_layout(egui::vec2((ui.available_width() - 236.0).max(80.0), 24.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        ui.set_min_width(ui.available_width());
+                        ui.add(egui::Label::new(RichText::new(text).font(f.clone()).color(TEXT)).truncate()).on_hover_text(text);
+                    });
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    add(ui);
+                });
+            };
+            let fw_name = self.link.firmware.clone().unwrap_or_else(|| "?".into());
+            label(ui, &tx.tv("wifi.board", &[("fw", fw_name)]), small.clone(), MUTED);
+            row(ui, &tx.t("wifi.b.label"), &mut |ui| {
+                let label = |b: &str| if b == "auto" { tx.tv("wifi.b.auto", &[("b", tx.t(&format!("wifi.b.{detected}")))]) } else { tx.t(&format!("wifi.b.{b}")) };
+                egui::ComboBox::from_id_salt("wifi-board")
+                    .selected_text(RichText::new(label(&self.wf.choice)).font(mono.clone()))
+                    .width(230.0)
+                    .truncate()
+                    .show_ui(ui, |ui| {
+                        for b in BOARD_CHOICES {
+                            if ui.selectable_label(self.wf.choice == b, label(b)).clicked() {
+                                new_choice = Some(b.to_string());
+                            }
+                        }
+                    })
+                    .response
+                    .on_hover_text(tx.t("wifi.b.tip"));
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 14.0;
+                ui.radio_value(&mut self.wf.form.sta, true, RichText::new(tx.t("wifi.sta")).font(theme::font(10.66, W::Regular)));
+                ui.radio_value(&mut self.wf.form.sta, false, RichText::new(tx.t("wifi.ap")).font(theme::font(10.66, W::Regular)));
+            });
+            row(ui, &tx.t("wifi.ssid"), &mut |ui| {
+                ui.add(egui::TextEdit::singleline(&mut self.wf.form.ssid).desired_width(222.0).font(mono.clone()).char_limit(64));
+            });
+            row(ui, &tx.t("wifi.pw"), &mut |ui| {
+                ui.add(egui::TextEdit::singleline(&mut self.wf.form.pw).password(!self.wf.show_pw).desired_width(184.0).font(mono.clone()).char_limit(80));
+                let tone = if self.wf.show_pw { Tone::Primary } else { Tone::Plain };
+                if button_w(ui, "👁", tone, true, 34.0).on_hover_text(tx.t("wifi.showPw")).clicked() {
+                    self.wf.show_pw = !self.wf.show_pw;
+                }
+            });
+            // Zeichen-Prüfung (.wifi-chips)
+            let form = &self.wf.form;
+            if !form.ssid.is_empty() || !form.pw.is_empty() {
+                let r = wifiplan::analyze(&format!("{}{}", form.ssid, form.pw));
+                let mut chips: Vec<(egui::Color32, String)> = vec![];
+                if !r.realtime.is_empty() {
+                    chips.push((look::AMBER, format!("{} – {}", r.realtime.join(" "), tx.t("wifi.c.realtime"))));
+                }
+                if !r.non_ascii.is_empty() {
+                    chips.push((look::AMBER, format!("{} – {}", r.non_ascii.join(" "), tx.t("wifi.c.nonAscii"))));
+                }
+                if !r.comment.is_empty() {
+                    chips.push((BORDER, format!("{} – {}", r.comment.join(" "), tx.t("wifi.c.comment"))));
+                }
+                if r.space {
+                    chips.push((BORDER, format!("· – {}", tx.t("wifi.c.space"))));
+                }
+                if chips.is_empty() {
+                    chips.push((SUCCESS, tx.t("wifi.c.allOk")));
+                }
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
+                    for (c, t) in chips {
+                        let col = if c == BORDER { TEXT } else { c };
+                        let w = (ui.max_rect().width() - 18.0).max(60.0);
+                        egui::Frame::new().fill(crate::theme::BG_INPUT).stroke(egui::Stroke::new(1.0, c)).corner_radius(10).inner_margin(egui::Margin::symmetric(8, 2)).show(ui, |ui| {
+                            ui.set_max_width(w);
+                            ui.add(egui::Label::new(RichText::new(t).font(theme::font(9.1, W::Regular)).color(col)));
+                        });
                     }
                 });
-                ui.end_row();
-                ui.label(tx.t("wifi.name"));
-                ui.add(egui::TextEdit::singleline(&mut self.wf.form.name).hint_text(tx.t("wifi.namePh")).desired_width(260.0).char_limit(64)).on_hover_text(tx.t("wifi.nameTip"));
-                ui.end_row();
+            }
+            if !self.wf.form.ssid.is_empty() {
+                if plan.error.is_empty() {
+                    label(ui, &format!("✓ {}", tx.t(if plan.route == "web" { "wifi.route.web" } else { "wifi.route.serial" })), theme::font(9.9, W::Regular), SUCCESS);
+                } else {
+                    label(ui, &format!("✕ {}", tx.t(plan.error)), theme::font(9.9, W::Regular), DANGER);
+                }
+            }
+            for n in &plan.notes {
+                label(ui, &tx.t(n), small.clone(), MUTED);
+            }
+            row(ui, &tx.t("wifi.name"), &mut |ui| {
+                ui.add(egui::TextEdit::singleline(&mut self.wf.form.name).hint_text(tx.t("wifi.namePh")).desired_width(222.0).font(mono.clone()).char_limit(64)).on_hover_text(tx.t("wifi.nameTip"));
             });
-            // Erst-Einrichtung über das eigene WLAN des Boards (show_guide): nur über USB, wenn über die Weboberfläche gesendet wird
+            if !slug.is_empty() {
+                let pre = if slug != self.wf.form.name.trim() { format!("{} ", tx.tv("wifi.nameAs", &[("h", slug.clone())])) } else { String::new() };
+                label(ui, &format!("{pre}{}", tx.tv("wifi.nameLocal", &[("h", slug.clone())])), small.clone(), MUTED);
+            }
+            // Erst-Einrichtung über das eigene WLAN des Boards (.wifi-guide): nur über USB, wenn über die Weboberfläche gesendet wird
             if guide {
                 let name = if !self.wf.ap_name.is_empty() {
                     self.wf.ap_name.clone()
@@ -815,109 +881,81 @@ impl App {
                     "MKS_DLC".into()
                 };
                 let (kind, now, full) = guide_now(&tx, self.wf.board.as_ref(), &name);
-                egui::Frame::new().fill(crate::theme::BG_INPUT).stroke(egui::Stroke::new(1.0, crate::theme::BORDER)).corner_radius(6).inner_margin(egui::Margin::symmetric(10, 8)).show(ui, |ui| {
+                let gf = theme::font(9.9, W::Regular);
+                egui::Frame::new().fill(ACCENT.gamma_multiply(0.08)).stroke(egui::Stroke::new(1.0, ACCENT.gamma_multiply(0.5))).corner_radius(8).inner_margin(egui::Margin::symmetric(10, 8)).show(ui, |ui| {
                     ui.set_width(ui.available_width());
+                    ui.spacing_mut().item_spacing.y = 4.0;
                     if full {
-                        ui.label(RichText::new(tx.t("wifi.g.title")).strong());
+                        label(ui, &tx.t("wifi.g.title"), theme::font(9.9, W::Bold), TEXT);
                     }
                     let col = match kind {
-                        1 => crate::theme::SUCCESS,
-                        2 => crate::theme::WARNING,
-                        _ => crate::theme::TEXT,
+                        1 => SUCCESS,
+                        2 => WARNING,
+                        _ => TEXT,
                     };
-                    ui.add(egui::Label::new(RichText::new(now).color(col)).wrap());
+                    let edge = if kind == 1 || kind == 2 { egui::Stroke::new(1.0, col.gamma_multiply(0.5)) } else { egui::Stroke::NONE };
+                    egui::Frame::new().fill(crate::theme::BG_INPUT).stroke(edge).corner_radius(6).inner_margin(egui::Margin::symmetric(8, 4)).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        label_lh(ui, &now, theme::font(9.6, W::Regular), col, 1.4);
+                    });
                     if full {
                         let ap = if name.is_empty() { "?".to_string() } else { name.clone() };
                         let steps = [tx.tv("wifi.g.s1", &[("ap", ap)]), tx.tv("wifi.g.s2", &[("ip", BOARD_AP_IP.into())]), tx.t("wifi.g.s3")];
                         for (i, st) in steps.iter().enumerate() {
-                            ui.add(egui::Label::new(format!("{}. {st}", i + 1)).wrap());
+                            label_lh(ui, &format!("{}. {st}", i + 1), gf.clone(), TEXT, 1.4);
                         }
                     }
-                    if ui.add_enabled(!busy && self.link.connected(), egui::Button::new(format!("📡 {}", tx.t("wifi.g.apOn")))).on_hover_text(tx.t("wifi.g.apOnTip")).clicked() {
+                    if look::button(ui, &format!("📡 {}", tx.t("wifi.g.apOn")), false, false, !busy && self.link.connected()).on_hover_text(tx.t("wifi.g.apOnTip")).clicked() {
                         self.wf.ap_confirm = true;
                     }
                 });
             }
             if plan.route == "web" && plan.error.is_empty() {
-                ui.horizontal(|ui| {
-                    ui.label(tx.t("wifi.host"));
-                    ui.add(egui::TextEdit::singleline(&mut self.wf.form.host).hint_text(BOARD_AP_IP).desired_width(160.0).char_limit(64));
-                    if ui.add_enabled(self.wf.ping_job.is_none(), egui::Button::new("🔎")).on_hover_text(tx.t("wifi.pingTip")).clicked() {
+                row(ui, &tx.t("wifi.host"), &mut |ui| {
+                    ui.add(egui::TextEdit::singleline(&mut self.wf.form.host).hint_text(BOARD_AP_IP).desired_width(184.0).font(mono.clone()).char_limit(64));
+                    if button_w(ui, "🔎", Tone::Plain, self.wf.ping_job.is_none(), 34.0).on_hover_text(tx.t("wifi.pingTip")).clicked() {
                         act = Some("ping");
                     }
                 });
                 if let Some((k, t)) = &self.wf.ping {
                     let col = match k {
-                        1 => crate::theme::SUCCESS,
-                        2 => crate::theme::DANGER,
-                        _ => crate::theme::MUTED,
+                        1 => SUCCESS,
+                        2 => DANGER,
+                        _ => MUTED,
                     };
-                    ui.add(egui::Label::new(RichText::new(t).color(col)).wrap());
+                    label(ui, t, small.clone(), col);
                 }
             }
-            if !slug.is_empty() {
-                let pre = if slug != self.wf.form.name.trim() { format!("{} ", tx.tv("wifi.nameAs", &[("h", slug.clone())])) } else { String::new() };
-                ui.label(RichText::new(format!("{pre}{}", tx.tv("wifi.nameLocal", &[("h", slug.clone())]))).color(crate::theme::MUTED));
-            }
-            // Zeichen-Prüfung
-            let f = &self.wf.form;
-            if !f.ssid.is_empty() || !f.pw.is_empty() {
-                let r = wifiplan::analyze(&format!("{}{}", f.ssid, f.pw));
-                let mut chips = vec![];
-                if !r.realtime.is_empty() {
-                    chips.push((true, format!("{} – {}", r.realtime.join(" "), tx.t("wifi.c.realtime"))));
-                }
-                if !r.non_ascii.is_empty() {
-                    chips.push((true, format!("{} – {}", r.non_ascii.join(" "), tx.t("wifi.c.nonAscii"))));
-                }
-                if !r.comment.is_empty() {
-                    chips.push((false, format!("{} – {}", r.comment.join(" "), tx.t("wifi.c.comment"))));
-                }
-                if r.space {
-                    chips.push((false, format!("· – {}", tx.t("wifi.c.space"))));
-                }
-                if chips.is_empty() {
-                    ui.label(RichText::new(tx.t("wifi.c.allOk")).color(crate::theme::SUCCESS));
-                }
-                for (warn, c) in chips {
-                    ui.label(RichText::new(c).color(if warn { crate::theme::WARNING } else { crate::theme::MUTED }));
-                }
-            }
-            if !self.wf.form.ssid.is_empty() {
-                if !plan.error.is_empty() {
-                    ui.label(RichText::new(format!("× {}", tx.t(plan.error))).color(crate::theme::DANGER));
-                } else {
-                    ui.label(RichText::new(format!("✓ {}", tx.t(if plan.route == "web" { "wifi.route.web" } else { "wifi.route.serial" }))).color(crate::theme::SUCCESS));
-                }
-            }
-            for n in &plan.notes {
-                ui.label(RichText::new(tx.t(n)).color(crate::theme::MUTED));
-            }
-            egui::CollapsingHeader::new(tx.t("wifi.cmds")).id_salt("wifi-cmds").default_open(false).show(ui, |ui| {
+            egui::CollapsingHeader::new(RichText::new(tx.t("wifi.cmds")).font(small.clone()).color(MUTED)).id_salt("wifi-cmds").default_open(false).show(ui, |ui| {
                 let mut s = shown_lines(&plan).join("\n");
                 if plan.route == "web" {
                     let h = self.wf.form.host.trim();
                     s.push_str(&format!("\n(→ http://{}/command?plain=…)", if h.is_empty() { "IP" } else { h }));
                 }
-                ui.label(RichText::new(s).font(crate::theme::mono(10.0)));
-            });
-            ui.separator();
-            let need_host = plan.route == "web" && self.wf.form.host.trim().is_empty();
-            let send_off = busy || !plan.error.is_empty() || (self.wf.form.ssid.is_empty() && !name_only) || need_host || fw == "none" || !self.link.connected();
-            ui.horizontal(|ui| {
-                if ui.button(tx.t("dlg.cancel")).clicked() {
-                    act = Some("close");
-                }
-                if ui.add_enabled(!send_off, egui::Button::new(tx.t("wifi.send"))).on_hover_text(tx.t("wifi.btnTip")).clicked() {
-                    act = Some("send");
-                }
-                if self.wf.restart.is_some() && ui.add_enabled(!busy, egui::Button::new(format!("↻ {}", tx.t("wifi.restart")))).clicked() {
-                    self.wf.ask_restart = true;
-                }
+                egui::Frame::new().fill(crate::theme::BG_INPUT).corner_radius(6).inner_margin(egui::Margin::symmetric(8, 6)).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.add(egui::Label::new(RichText::new(s).font(theme::mono(9.4))).wrap());
+                });
             });
             if let Some((ok, t)) = &self.wf.result {
-                ui.label(RichText::new(t).color(if *ok { crate::theme::TEXT } else { crate::theme::DANGER }));
+                label_lh(ui, t, theme::font(10.14, W::Regular), if *ok { SUCCESS } else { DANGER }, 1.45);
             }
+            if self.wf.restart.is_some() && look::button(ui, &format!("↻ {}", tx.t("wifi.restart")), false, false, !busy).clicked() {
+                self.wf.ask_restart = true;
+            }
+            let need_host = plan.route == "web" && self.wf.form.host.trim().is_empty();
+            let send_off = busy || !plan.error.is_empty() || (self.wf.form.ssid.is_empty() && !name_only) || need_host || fw == "none" || !self.link.connected();
+            // .dlg-buttons: Abbrechen 1 Teil, Senden 2 Teile breit
+            let third = (ui.available_width() - 8.0) / 3.0;
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                if button_w(ui, &tx.t("dlg.cancel"), Tone::Plain, true, third).clicked() {
+                    act = Some("close");
+                }
+                if button_w(ui, &tx.t("wifi.send"), Tone::Primary, !send_off, 2.0 * third).on_hover_text(tx.t("wifi.btnTip")).clicked() {
+                    act = Some("send");
+                }
+            });
         });
         if let Some(c) = new_choice {
             crate::rpanel::store_keys(self, &[(KEY_BOARD, c.clone())]);
@@ -925,17 +963,8 @@ impl App {
         }
         if self.wf.ap_confirm {
             let mut answer = None;
-            egui::Modal::new(egui::Id::unique("wifi-ap-on")).show(ctx, |ui| {
-                ui.set_max_width(420.0);
-                ui.add(egui::Label::new(tx.t("wifi.g.apOnConfirm")).wrap());
-                ui.horizontal(|ui| {
-                    if ui.button(RichText::new(tx.t("dlg.cancel")).strong()).clicked() {
-                        answer = Some(false);
-                    }
-                    if ui.button(format!("📡 {}", tx.t("wifi.g.apOn"))).clicked() {
-                        answer = Some(true);
-                    }
-                });
+            crate::pagelook::modal(ctx, "wifi-ap-on", 420.0, |ui| {
+                answer = ask_box(ui, &tx.t("wifi.g.apOnConfirm"), &tx.t("dlg.cancel"), &format!("📡 {}", tx.t("wifi.g.apOn")));
             });
             if let Some(a) = answer {
                 self.wf.ap_confirm = false;
@@ -946,16 +975,8 @@ impl App {
         }
         if self.wf.ask_restart {
             let mut answer = None;
-            egui::Modal::new(egui::Id::unique("wifi-restart")).show(ctx, |ui| {
-                ui.label(tx.t("wifi.restartConfirm"));
-                ui.horizontal(|ui| {
-                    if ui.button(RichText::new(tx.t("dlg.cancel")).strong()).clicked() {
-                        answer = Some(false);
-                    }
-                    if ui.button(tx.t("wifi.restart")).clicked() {
-                        answer = Some(true);
-                    }
-                });
+            crate::pagelook::modal(ctx, "wifi-restart", 420.0, |ui| {
+                answer = ask_box(ui, &tx.t("wifi.restartConfirm"), &tx.t("dlg.cancel"), &tx.t("wifi.restart"));
             });
             if let Some(a) = answer {
                 self.wf.ask_restart = false;
@@ -976,6 +997,25 @@ impl App {
             self.wf.open = false;
         }
     }
+}
+
+/// Rückfrage: Text, Abbrechen links, Ja rechts
+fn ask_box(ui: &mut egui::Ui, text: &str, no: &str, yes: &str) -> Option<bool> {
+    use crate::pagelook::{button_w, Tone};
+    crate::emotext::label_lh(ui, text, crate::theme::font(11.4, crate::theme::W::Regular), crate::theme::TEXT, 1.4);
+    ui.add_space(8.0);
+    let half = (ui.available_width() - 8.0) / 2.0;
+    let mut answer = None;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        if button_w(ui, no, Tone::Plain, true, half).clicked() {
+            answer = Some(false);
+        }
+        if button_w(ui, yes, Tone::Primary, true, half).clicked() {
+            answer = Some(true);
+        }
+    });
+    answer
 }
 
 #[cfg(test)]

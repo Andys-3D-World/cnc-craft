@@ -1658,6 +1658,20 @@ pub struct Zoom {
     pub cur: Vb,
 }
 
+fn zoom_hint(p: &Painter, w: f32, tx: &Texts) -> std::sync::Arc<egui::Galley> {
+    p.layout(tx.t("wr.zoom.hint"), theme::font(9.1, W::Regular), theme::MUTED.gamma_multiply(0.75), (w - 132.0).max(60.0))
+}
+
+/// Höhe des Kastens bei Breite `w` (.wr-draw): Hinweiszeile, dann die Zeichnung in ihrem Seitenverhältnis – höchstens
+/// Fensterhöhe − 250, aber immer mindestens 320 erlaubt
+pub fn draw_height(ui: &egui::Ui, w: f32, vb: Vb, win_h: f32, tx: &Texts) -> f32 {
+    20.0 + zoom_hint(ui.painter(), w, tx).size().y.max(30.0) + svg_height(w - 12.0, vb, win_h)
+}
+fn svg_height(w: f32, vb: Vb, win_h: f32) -> f32 {
+    let natural = w * (vb.3 / vb.2.max(1.0)) as f32;
+    natural.min((win_h - 250.0).max(320.0)).max(60.0)
+}
+
 /// Zeichnung samt Knöpfen und Maus in die Fläche r. Rückgabe: angeklicktes Bauteil (Stecker in der Übersicht)
 pub fn draw_ui(ui: &mut egui::Ui, r: Rect, sc: &Scene, zoom: &mut Zoom, tx: &Texts) -> Option<String> {
     use crate::theme::{BORDER, MUTED, TEXT};
@@ -1667,8 +1681,7 @@ pub fn draw_ui(ui: &mut egui::Ui, r: Rect, sc: &Scene, zoom: &mut Zoom, tx: &Tex
     let p = ui.painter().with_clip_rect(r);
     p.rect(r, 12, css("#0f1215"), Stroke::new(1.0, BORDER), StrokeKind::Inside);
     // Hinweis oben links, Knöpfe oben rechts (wr-zoom-hint, wr-zoom)
-    let hint_font = theme::font(9.0, W::Regular);
-    let hint = p.layout(tx.t("wr.zoom.hint"), hint_font, MUTED.gamma_multiply(0.75), (r.width() - 132.0).max(60.0));
+    let hint = zoom_hint(&p, r.width(), tx);
     let hint_h = hint.size().y;
     p.galley(r.min + vec2(12.0, 8.0), hint, MUTED);
     let area = Rect::from_min_max(pos2(r.min.x + 6.0, r.min.y + 14.0 + hint_h.max(30.0)), r.max - vec2(6.0, 6.0));
@@ -1731,17 +1744,22 @@ pub fn draw_ui(ui: &mut egui::Ui, r: Rect, sc: &Scene, zoom: &mut Zoom, tx: &Tex
             ui.ctx().set_cursor_icon(egui::CursorIcon::Help);
         }
         if let Some(t) = tip {
+            let t = crate::emotext::stand_ins(&p, &theme::font(12.0, W::Regular), t);
             resp.clone().on_hover_text_at_pointer(t);
         }
     }
-    // Knöpfe + − ⤢ (⤢ fehlt in der Schrift: Rahmen-Zeichen)
+    // Knöpfe + − ⤢ (⤢ fehlt in der Schrift: gemalt)
     let mut x = r.max.x - 10.0;
-    for (z, key, sym) in [("fit", "wr.zoom.fit", "[ ]"), ("out", "wr.zoom.out", "−"), ("in", "wr.zoom.in", "+")] {
+    for (z, key, sym) in [("fit", "wr.zoom.fit", ""), ("out", "wr.zoom.out", "−"), ("in", "wr.zoom.in", "+")] {
         let br = Rect::from_min_size(pos2(x - 30.0, r.min.y + 10.0), vec2(30.0, 30.0));
         x -= 34.0;
         let b = ui.interact(br, egui::Id::unique(("wr-z", z)), Sense::click());
         p.rect(br, 8, if b.hovered() { Color32::from_rgba_unmultiplied(48, 56, 66, 242) } else { Color32::from_rgba_unmultiplied(27, 32, 38, 235) }, Stroke::new(1.0, BORDER), StrokeKind::Inside);
-        p.text(br.center(), egui::Align2::CENTER_CENTER, sym, theme::font(if z == "fit" { 11.0 } else { 17.0 }, W::Regular), TEXT);
+        if z == "fit" {
+            crate::emotext::expand_arrows(&p, br.center(), 5.5, TEXT);
+        } else {
+            p.text(br.center(), egui::Align2::CENTER_CENTER, sym, theme::font(17.0, W::Regular), TEXT);
+        }
         let clicked = b.clicked();
         b.on_hover_text(tx.t(key));
         if clicked {
@@ -2011,6 +2029,13 @@ mod tests {
     }
 
     #[test]
+    fn drawing_keeps_its_shape_until_the_window_is_too_low() {
+        assert_eq!(svg_height(800.0, (0.0, 0.0, 1000.0, 500.0), 900.0), 400.0);
+        assert_eq!(svg_height(800.0, (0.0, 0.0, 1000.0, 1000.0), 840.0), 590.0);
+        assert_eq!(svg_height(800.0, (0.0, 0.0, 1000.0, 1000.0), 400.0), 320.0);
+    }
+
+    #[test]
     fn part_signs_exist_in_the_font_or_have_a_stand_in() {
         let ctx = egui::Context::default();
         crate::theme::apply(&ctx);
@@ -2021,7 +2046,7 @@ mod tests {
             let ok = ctx.fonts_mut(|x| x.has_glyphs(&f, g) || stand_in(g).is_some_and(|alt| x.has_glyphs(&f, alt)));
             assert!(ok, "{g}");
         }
-        // alle Beschriftungen der Pläne (Pins, Stecker, Bauteile) in ihrer Schrift; Knöpfe + − [ ]
+        // alle Beschriftungen der Pläne (Pins, Stecker, Bauteile) in ihrer Schrift; Knöpfe + −
         let mut missing = std::collections::BTreeSet::new();
         let tx = Texts::new("en");
         for w in every_choice() {
@@ -2044,7 +2069,7 @@ mod tests {
                 }
             }
         }
-        for ch in "+−[ ]".chars() {
+        for ch in "+−".chars() {
             if !ctx.fonts_mut(|x| x.has_glyph(&theme::font(17.0, W::Regular), ch)) {
                 missing.insert((ch, "button".into()));
             }

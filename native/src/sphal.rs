@@ -6,11 +6,11 @@
 //! Name, Beschreibung, Einheit, Bereich und „wirkt nach Neustart“ da; Feldart wie vom Board gemeldet (hal_kind).
 //! Namen und Beschreibungen vom Board sind fremder Text: nur als Text gezeichnet.
 //! Anders als die App: die festen Gruppen oben behalten ihre eigene Feldart (die App nimmt dort die Art vom Board).
-use crate::setpage::{card, field, Change, View};
+use crate::setpage::{card, card_n, field, outlined, row, select, Change, Sub, View, FIELD_W};
 use crate::texts::Texts;
 use crate::theme::{self, W};
-use crate::theme::{ACCENT, DIM, MUTED, TEXT, WARNING};
-use eframe::egui::{self, vec2, RichText};
+use crate::theme::{MUTED, TEXT};
+use eframe::egui::{self, RichText};
 use serde_json::Value;
 use std::collections::HashMap;
 
@@ -124,43 +124,30 @@ pub fn hal_sections(ui: &mut egui::Ui, tx: &Texts, v: &View, bufs: &mut HashMap<
     let mut changes = vec![];
     for (g, keys) in by_group(others, hal) {
         let own = (g >= 0.0).then(|| hal.groups.iter().find(|(id, _)| *id == g).map(|(_, n)| n.clone())).flatten().filter(|n| !n.is_empty());
-        let title = format!("{} ({})", own.unwrap_or_else(|| tx.t("sp.group.other")), keys.len());
-        card(ui, &title, |ui| {
-            for key in &keys {
+        let title = own.unwrap_or_else(|| tx.t("sp.group.other"));
+        card_n(ui, &title, keys.len(), |ui| {
+            for (i, key) in keys.iter().enumerate() {
                 let s = hal.settings.get(key);
                 let (name, own_desc, board_desc) = names(tx, key, s);
                 let kind = match s {
                     Some(s) => hal_kind(s.ty),
                     None => v.other_kind(key),
                 };
-                ui.horizontal(|ui| {
-                    let col = if v.edited(key) { ACCENT } else { MUTED };
-                    ui.add_sized(vec2(46.0, 18.0), egui::Label::new(RichText::new(key).monospace().color(col)));
-                    ui.vertical(|ui| {
-                        ui.set_max_width((ui.available_width() - 260.0).max(160.0));
-                        ui.label(RichText::new(&name).color(TEXT));
-                        for d in [&own_desc, &board_desc].into_iter().flatten() {
-                            ui.label(RichText::new(d).color(DIM).font(theme::font(9.2, W::Regular)));
-                        }
-                        if let Some(s) = s {
-                            if !s.min.is_empty() || !s.max.is_empty() {
-                                let or = |x: &str| if x.is_empty() { "–".to_string() } else { x.to_string() };
-                                ui.label(RichText::new(tx.tv("sp.hal.range", &[("min", or(&s.min)), ("max", or(&s.max))])).color(DIM).font(theme::font(9.2, W::Regular)));
-                            }
-                            if s.reboot {
-                                ui.label(RichText::new(format!("↻ {}", tx.t("sp.hal.reboot"))).color(WARNING).font(theme::font(9.2, W::Regular)));
-                            }
-                        }
-                    });
-                    let labels = s.map(|s| s.labels.as_slice()).unwrap_or(&[]);
-                    if let Some(c) = hal_field(ui, tx, v, bufs, key, kind, labels) {
-                        changes.push((key.clone(), c));
+                let mut subs = vec![(own_desc.unwrap_or_default(), Sub::Plain), (board_desc.unwrap_or_default(), Sub::Board)];
+                if let Some(s) = s {
+                    if !s.min.is_empty() || !s.max.is_empty() {
+                        let or = |x: &str| if x.is_empty() { "–".to_string() } else { x.to_string() };
+                        subs.push((tx.tv("sp.hal.range", &[("min", or(&s.min)), ("max", or(&s.max))]), Sub::Small));
                     }
-                    if let Some(u) = s.map(|s| s.unit.as_str()).filter(|u| !u.is_empty()) {
-                        ui.label(RichText::new(u).color(MUTED));
+                    if s.reboot {
+                        subs.push((format!("⟳ {}", tx.t("sp.hal.reboot")), Sub::Reboot));
                     }
-                });
-                ui.add_space(2.0);
+                }
+                let labels = s.map(|s| s.labels.as_slice()).unwrap_or(&[]);
+                let unit = s.map(|s| s.unit.as_str()).unwrap_or("");
+                if let Some(c) = row(ui, key, v.edited(key), i == 0, &name, &subs, unit, |ui| hal_field(ui, tx, v, bufs, key, kind, labels)) {
+                    changes.push((key.clone(), c));
+                }
             }
         });
     }
@@ -170,16 +157,23 @@ pub fn hal_sections(ui: &mut egui::Ui, tx: &Texts, v: &View, bufs: &mut HashMap<
 /// Feld nach grblHAL-Art: Auswahl (radio) und Bit-Felder mit den Namen vom Board, sonst wie die übrigen Felder
 fn hal_field(ui: &mut egui::Ui, tx: &Texts, v: &View, bufs: &mut HashMap<String, String>, key: &str, kind: &str, labels: &[String]) -> Option<Change> {
     if !v.settings.contains_key(key) && !v.edited(key) {
-        return field(ui, tx, v, bufs, key, kind, None, false);
+        return field(ui, tx, v, bufs, key, kind, None, FIELD_W);
     }
+    if !matches!(kind, "radio" | "bits") || labels.is_empty() {
+        return field(ui, tx, v, bufs, key, if matches!(kind, "radio" | "bits") { "int" } else { kind }, None, FIELD_W);
+    }
+    outlined(ui, v.edited(key), |ui| hal_choice(ui, v, key, kind, labels))
+}
+
+fn hal_choice(ui: &mut egui::Ui, v: &View, key: &str, kind: &str, labels: &[String]) -> Option<Change> {
     let cur = v.cur(key);
     match kind {
-        "radio" if !labels.is_empty() => {
+        "radio" => {
             let n = crate::setpage::parse_int(&cur);
             let label = |i: usize| format!("{i} – {}", labels[i]);
             let shown = (n >= 0.0 && (n as usize) < labels.len()).then(|| label(n as usize)).unwrap_or_else(|| cur.clone());
             let mut pick = None;
-            egui::ComboBox::from_id_salt(("sp-hal-radio", key)).selected_text(shown).width(200.0).show_ui(ui, |ui| {
+            select(ui, ("sp-hal-radio", key), shown).show_ui(ui, |ui| {
                 for i in 0..labels.len() {
                     if ui.selectable_label(n == i as f64, label(i)).clicked() {
                         pick = Some(i.to_string());
@@ -188,7 +182,7 @@ fn hal_field(ui: &mut egui::Ui, tx: &Texts, v: &View, bufs: &mut HashMap<String,
             });
             pick.map(|p| Change("enum".into(), p, false, 0))
         }
-        "bits" if !labels.is_empty() => {
+        _ => {
             let m = crate::setpage::bits_of(&cur);
             let mut out = None;
             ui.vertical(|ui| {
@@ -204,8 +198,6 @@ fn hal_field(ui: &mut egui::Ui, tx: &Texts, v: &View, bufs: &mut HashMap<String,
             });
             out
         }
-        "bits" | "radio" => field(ui, tx, v, bufs, key, "int", None, false),
-        k => field(ui, tx, v, bufs, key, k, None, false),
     }
 }
 
@@ -214,24 +206,18 @@ pub fn board_card(ui: &mut egui::Ui, tx: &Texts, b: &crate::boardinfo::BoardInfo
     if b.version.is_empty() && b.name.is_empty() && b.raw.is_empty() {
         return;
     }
-    card(ui, &tx.t("sp.board.title"), |ui| {
-        egui::Grid::new("sp-board").spacing(vec2(12.0, 3.0)).show(ui, |ui| {
-            for (l, v) in crate::boardinfo::card_rows(b, fw_ver, tx) {
-                ui.label(RichText::new(l).color(MUTED));
-                ui.label(RichText::new(v).strong().color(TEXT));
-                ui.end_row();
-            }
-        });
+    card(ui, &format!("🧩 {}", tx.t("sp.board.title")), |ui| {
+        let mut rows: Vec<(String, String, bool)> = crate::boardinfo::card_rows(b, fw_ver, tx).into_iter().map(|(l, v)| (l.to_string(), v, false)).collect();
         let opts = crate::boardinfo::options_text(&b.options, tx);
         if !opts.is_empty() {
-            ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(tx.t("sp.board.options")).color(MUTED));
-                ui.label(RichText::new(opts).color(TEXT));
-            });
+            rows.push((tx.t("sp.board.options"), opts, true));
         }
+        crate::pagelook::info_grid(ui, &rows);
         if !b.raw.is_empty() {
-            egui::CollapsingHeader::new(tx.t("sp.board.raw")).id_salt("sp-board-raw").default_open(false).show(ui, |ui| {
-                ui.label(RichText::new(b.raw.join("\n")).monospace().color(DIM));
+            ui.add_space(8.0);
+            let head = RichText::new(tx.t("sp.board.raw")).font(theme::font(10.14, W::Regular)).color(TEXT);
+            egui::CollapsingHeader::new(head).id_salt("sp-board-raw").default_open(false).show(ui, |ui| {
+                ui.add(egui::Label::new(RichText::new(b.raw.join("\n")).font(theme::mono(9.4)).color(MUTED)).wrap());
             });
         }
     });

@@ -162,6 +162,9 @@ impl UiState {
     }
 }
 
+/// Seiten-Reiter der Kopfleiste: Seite, Text, Symbol
+const PAGE_TABS: [(Page, &str, &str); 4] = [(Page::Design, "nav.cam", "palette"), (Page::Sim, "nav.sim", "clap"), (Page::Library, "nav.library", "books"), (Page::Setup, "nav.setup", "gear")];
+
 /// Hinweis aufteilen wie die Aufklapp-Listen der App: Name bis „ – “, „: “ oder „ (“; Taste aus der Klammer
 pub fn split_tip(tip: &str) -> (String, Option<String>) {
     let cut = [" – ", ": ", " ("].iter().filter_map(|s| tip.find(s)).min().unwrap_or(tip.len());
@@ -282,6 +285,21 @@ impl App {
 
     // ------------------------------------------------------------------ Kopfleiste
 
+    /// rechtes Ende der Seiten-Reiter (Entwurf … Einrichten)
+    fn page_tabs_end(&self, ui: &egui::Ui, r: Rect) -> f32 {
+        PAGE_TABS.iter().fold(r.min.x + 145.0, |x, (_, key, _)| x + 47.0 + text_w(ui, &self.tx.t(key), theme::font(11.05, W::Semi)) + 3.5)
+    }
+
+    /// Breite des Stopp-Knopfs der Kopfleiste (None = nicht da)
+    fn header_stop_w(&self, ui: &egui::Ui) -> Option<f32> {
+        (self.st.page != Page::Design && (self.link.connected() || self.plot.sending())).then(|| 30.0 + text_w(ui, &self.tx.t("rp.stop"), theme::font(10.0, W::Semi)))
+    }
+
+    /// freier Platz in der Kopfleiste zwischen den Seiten-Reitern und Stopp bzw. Herz
+    pub(crate) fn header_free(&self, ui: &egui::Ui, r: Rect) -> f32 {
+        r.max.x - 447.0 - 10.0 - self.header_stop_w(ui).map_or(0.0, |w| w + 10.0) - self.page_tabs_end(ui, r)
+    }
+
     fn header(&mut self, ui: &mut egui::Ui, r: Rect) {
         let ctx = ui.ctx().clone();
         let p = ui.painter().clone();
@@ -295,20 +313,17 @@ impl App {
         let y = r.center().y - g1.size().y / 2.0;
         p.galley(pos2(r.min.x + 41.0, y), g1, TEXT);
         p.galley(pos2(r.min.x + 41.0 + w1 + 3.0, y), p.layout_no_wrap("Craft".into(), f, ACCENT), ACCENT);
-        // Seiten-Reiter: Entwurf, Simulation, Bibliothek, Einrichten (dort nur „Anschlüsse“)
+        // Seiten-Reiter: Entwurf, Simulation, Bibliothek, Einrichten
         let tf = theme::font(11.05, W::Semi);
         let mut x = r.min.x + 145.0;
-        for (i, (key, icon)) in [("nav.cam", "palette"), ("nav.sim", "clap"), ("nav.library", "books"), ("nav.setup", "gear")].into_iter().enumerate() {
+        for (pg, key, icon) in PAGE_TABS {
             let text = self.tx.t(key);
             let w = 14.0 + 13.0 + 6.0 + text_w(ui, &text, tf.clone()) + 14.0;
             let tr = Rect::from_min_size(pos2(x, r.min.y), vec2(w, 45.0));
-            let page = [Some(Page::Design), Some(Page::Sim), Some(Page::Library), Some(Page::Setup)][i];
-            let resp = ui.allocate_rect(tr, if page.is_some() { Sense::click() } else { Sense::hover() });
-            let on = page == Some(self.st.page);
+            let resp = ui.allocate_rect(tr, Sense::click());
+            let on = pg == self.st.page;
             if resp.clicked() {
-                if let Some(pg) = page {
-                    self.st.page = pg;
-                }
+                self.st.page = pg;
             }
             let col = if on || resp.hovered() { TEXT } else { MUTED };
             self.icons.paint(&ctx, &p, icon, Rect::from_min_size(pos2(x + 14.0, r.min.y + 16.0), Vec2::splat(13.0)), col);
@@ -318,10 +333,14 @@ impl App {
                 let b = pos2(tr.max.x - 12.0, tr.max.y - 1.25);
                 p.line_segment([a, b], Stroke::new(6.0, ACCENT.gamma_multiply(0.18)));
                 p.line_segment([a, b], Stroke::new(2.5, ACCENT));
-            } else if page.is_none() {
-                resp.on_hover_text(self.not_yet(key));
             }
             x += w + 3.5;
+        }
+        // Unterreiter von „Einrichten“ gleich dahinter, wenn der Platz reicht (sonst zeigt setup_page eine eigene Zeile)
+        if self.st.page == Page::Setup {
+            if let Some(pad) = self.setup_pad(ui, r) {
+                self.header_setup_nav(ui, x, r.min.y + 23.0, pad);
+            }
         }
         // rechte Seite
         let right = |dx: f32, w: f32| Rect::from_min_size(pos2(r.max.x - dx, r.min.y + 10.0), vec2(w, 26.0));
@@ -376,9 +395,8 @@ impl App {
         });
         // Stopp oben (#header-stop der App): auf den Seiten ohne rechtes Feld, solange eine Maschine verbunden ist oder
         // an den Plotter gesendet wird – tut dasselbe wie Stopp in der Job-Leiste (machine-safety: Stopp immer erreichbar)
-        if self.st.page != Page::Design && (self.link.connected() || self.plot.sending()) {
+        if let Some(w) = self.header_stop_w(ui) {
             let t = self.tx.t("rp.stop");
-            let w = 30.0 + text_w(ui, &t, theme::font(10.0, W::Semi));
             let sr = Rect::from_min_size(pos2(r.max.x - 447.0 - 10.0 - w, r.min.y + 10.0), vec2(w, 26.0));
             if theme::text_button(ui, &mut self.icons, Btn::Danger, Slot::At(sr), Some("stop"), &t, true).on_hover_text(self.tx.t("rp.stopTip")).clicked() {
                 self.plot_stop();

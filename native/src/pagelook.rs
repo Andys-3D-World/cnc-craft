@@ -5,9 +5,10 @@
 //!
 //! Zum Vergleichen mit Bildern der App: Umgebungsvariable `CNC_NATIVE_SHOW` öffnet beim Start eine Seite
 //! (`lib`, `setup.cal`, `setup.flash`, `setup.wiring`, `setup.prog`, `job.0`…`job.2`, `mach.0`…`mach.3`).
+use crate::emotext;
 use crate::theme::{self, W, ACCENT, ACCENT_HOVER, BG_APP, BG_INPUT, BG_PANEL, BG_PANEL2, BORDER, DANGER, MUTED, SUCCESS, TEXT};
 use crate::App;
-use eframe::egui::{self, pos2, vec2, Align2, Color32, CornerRadius, Rect, Response, RichText, Sense, Stroke, StrokeKind};
+use eframe::egui::{self, epaint, pos2, vec2, Color32, CornerRadius, Rect, Response, Sense, Stroke, StrokeKind};
 
 /// Karte der Seite (.workshop-panel): Hintergrund der App, mittig, höchstens `max_w` breit, Rand, Rundung 12.
 /// Gibt die Innenfläche (ohne `pad`) zurück. `top` = Abstand oben/unten (margin 30 bzw. 16)
@@ -21,6 +22,28 @@ pub fn page_card(ui: &egui::Ui, area: Rect, max_w: f32, top: f32, pad: f32) -> R
     p.rect_filled(card, 12, BG_PANEL);
     p.rect_stroke(card, 12, Stroke::new(1.0, BORDER), StrokeKind::Inside);
     card.shrink(pad)
+}
+
+/// Karte wie `page_card`, aber so hoch wie ihr Inhalt; gerollt wird die ganze Seite (.tab-content der App) – nicht der
+/// Inhalt in einer festen Karte
+pub fn scroll_card(ui: &mut egui::Ui, area: Rect, id: &str, max_w: f32, top: f32, pad: f32, body: impl FnOnce(&mut egui::Ui)) {
+    ui.painter().rect_filled(area, 0.0, BG_APP);
+    let w = (area.width() - 28.0).min(max_w).max(200.0);
+    ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
+        ui.set_clip_rect(area.intersect(ui.clip_rect()));
+        egui::ScrollArea::vertical().id_salt(id).auto_shrink([false, false]).show(ui, |ui| {
+            let at = pos2(area.center().x - w / 2.0, ui.cursor().min.y + top);
+            let bg = ui.painter().add(egui::Shape::Noop);
+            let inner = Rect::from_min_size(at + vec2(pad, pad), vec2(w - 2.0 * pad, f32::INFINITY));
+            let out = ui.scope_builder(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::top_down(egui::Align::Min)), |ui| {
+                ui.set_width(w - 2.0 * pad);
+                body(ui);
+            });
+            let card = Rect::from_min_max(at, pos2(at.x + w, out.response.rect.max.y + pad));
+            ui.painter().set(bg, epaint::RectShape::new(card, 12, BG_PANEL, Stroke::new(1.0, BORDER), StrokeKind::Inside));
+            ui.allocate_rect(Rect::from_min_max(card.min, card.max + vec2(0.0, top)), Sense::hover());
+        });
+    });
 }
 
 /// Seiten-Überschrift (.workshop-panel h2: 1,15 rem fett); `icon` = Symbol davor wie das Emoji der App
@@ -37,35 +60,86 @@ pub fn h2(ui: &mut egui::Ui, icons: &mut crate::icons::Icons, icon: Option<&str>
 
 /// Beschreibung unter der Überschrift (.panel-desc: gedämpft, 13 px, Zeilenhöhe 1,5)
 pub fn desc(ui: &mut egui::Ui, text: &str) {
-    ui.add(egui::Label::new(RichText::new(crate::texts::plain(text)).font(theme::font(13.0, W::Regular)).color(MUTED)).wrap());
+    emotext::label(ui, text, theme::font(13.0, W::Regular), MUTED);
 }
 
 /// Zwischen-Überschrift in einem Kasten (.sp-card h3: 0,92 rem fett)
 pub fn h3(ui: &mut egui::Ui, text: &str) {
-    ui.label(RichText::new(text).font(theme::font(12.0, W::Bold)).color(TEXT));
+    emotext::label(ui, text, theme::font(12.0, W::Bold), TEXT);
 }
 
 /// Knopf der App im Fluss: `primary` = .btn-primary (Akzent, weiß, halbfett), sonst .btn-secondary (Fläche, Rand).
 /// `danger` färbt Text und Rand rot (.btn-danger-outline / .sp-factory)
 pub fn button(ui: &mut egui::Ui, text: &str, primary: bool, danger: bool, enabled: bool) -> Response {
+    button_tone(ui, text, if primary { Tone::Primary } else if danger { Tone::Danger } else { Tone::Plain }, enabled)
+}
+
+/// Farbe eines Knopfs
+#[derive(Clone, Copy, PartialEq)]
+pub enum Tone {
+    Plain,
+    Primary,
+    /// rot
+    Danger,
+    /// bernstein, nur die Schrift (.sp-factory)
+    Amber,
+    /// rote Fläche, weiße Schrift (.sp-rst-go) – der Knopf, der wirklich löscht
+    DangerFill,
+}
+/// Bernstein der App (.sp-factory)
+pub const AMBER: Color32 = Color32::from_rgb(0xff, 0xb5, 0x47);
+
+/// Bernstein für geänderte Werte (.sp-changed)
+pub const CHANGED: Color32 = Color32::from_rgb(0xff, 0xb0, 0x20);
+
+/// Höhe einer Knopf-Reihe (der große Knopf)
+pub const BTN_H: f32 = 30.0;
+
+/// Rückfrage wie .dlg-box der App: 18 px Rand, `width` samt Rand, dahinter abgedunkelt
+pub fn modal<R>(ctx: &egui::Context, id: &str, width: f32, body: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let frame = egui::Frame::new().fill(BG_PANEL).stroke(Stroke::new(1.0, BORDER)).corner_radius(12).inner_margin(18);
+    egui::Modal::new(egui::Id::unique(("look-modal", id)))
+        .frame(frame)
+        .backdrop_color(Color32::from_black_alpha(153))
+        .show(ctx, |ui| {
+            ui.set_width(width - 38.0);
+            body(ui)
+        })
+        .inner
+}
+
+pub fn button_tone(ui: &mut egui::Ui, text: &str, tone: Tone, enabled: bool) -> Response {
+    button_w(ui, text, tone, enabled, 0.0)
+}
+/// Knopf, mindestens `min_w` breit (in Fenstern: flex 1)
+pub fn button_w(ui: &mut egui::Ui, text: &str, tone: Tone, enabled: bool, min_w: f32) -> Response {
+    let primary = matches!(tone, Tone::Primary | Tone::DangerFill);
     let f = theme::font(if primary { 11.0 } else { 10.4 }, if primary { W::Semi } else { W::Regular });
-    let g = ui.painter().layout_no_wrap(text.to_string(), f, TEXT);
-    let (padx, h) = if primary { (12.0, 30.0) } else { (10.0, 27.0) };
-    let (rect, resp) = ui.allocate_exact_size(vec2(g.size().x + 2.0 * padx, h), if enabled { Sense::click() } else { Sense::hover() });
+    let g = emotext::layout(ui.painter(), text, &f, Color32::PLACEHOLDER, f32::INFINITY, None);
+    let (padx, h) = if primary { (12.0, BTN_H) } else { (10.0, 27.0) };
+    // nebeneinander in Fenstern gleich hoch (flex: stretch)
+    let h = if min_w > 60.0 { BTN_H } else { h };
+    let (rect, resp) = ui.allocate_exact_size(vec2((g.size().x + 2.0 * padx).max(min_w), h), if enabled { Sense::click() } else { Sense::hover() });
     let hover = enabled && resp.hovered();
     let r = if enabled && resp.is_pointer_button_down_on() { rect.shrink2(rect.size() * 0.015) } else { rect };
     let p = ui.painter();
     let a = if enabled { 1.0 } else { 0.4 };
+    let edge_col = match tone {
+        Tone::Danger => Some(DANGER),
+        Tone::Amber => Some(AMBER),
+        _ => None,
+    };
     let fg = if primary {
-        p.rect_filled(r, 8, if hover { ACCENT_HOVER } else { ACCENT }.gamma_multiply(a));
+        let (n, h) = if tone == Tone::DangerFill { (Color32::from_rgb(0xc0, 0x39, 0x2b), Color32::from_rgb(0xd3, 0x45, 0x36)) } else { (ACCENT, ACCENT_HOVER) };
+        p.rect_filled(r, 8, if hover { h } else { n }.gamma_multiply(a));
         Color32::WHITE
     } else {
         p.rect_filled(r, 8, if hover { BG_INPUT } else if enabled { BG_PANEL2 } else { BG_PANEL2.gamma_multiply(0.5) });
-        let edge = if danger { DANGER } else if hover { ACCENT } else { BORDER };
+        let edge = edge_col.filter(|_| tone == Tone::Danger).unwrap_or(if hover { ACCENT } else { BORDER });
         p.rect_stroke(r, 8, Stroke::new(1.0, edge.gamma_multiply(a)), StrokeKind::Inside);
-        if danger { DANGER } else { TEXT }
+        edge_col.unwrap_or(TEXT)
     };
-    p.galley(pos2(r.center().x - g.size().x / 2.0, r.center().y - g.size().y / 2.0), g, fg.gamma_multiply(a));
+    g.paint_center(ui.ctx(), p, r, fg.gamma_multiply(a));
     resp
 }
 
@@ -98,11 +172,14 @@ pub enum Note {
     Danger,
     /// .wr-test / .fl-ok: grün
     Ok,
+    /// .sp-hal-note: Akzent
+    Info,
 }
 
 fn note_col(k: Note) -> Color32 {
     match k {
-        Note::Warn => Color32::from_rgb(0xff, 0xb0, 0x20),
+        Note::Warn => CHANGED,
+        Note::Info => ACCENT,
         Note::Danger => DANGER,
         Note::Ok => SUCCESS,
     }
@@ -118,7 +195,7 @@ pub fn bar_note(ui: &mut egui::Ui, kind: Note, text: &str) {
         .inner_margin(egui::Margin { left: 13, right: 10, top: 7, bottom: 7 })
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.add(egui::Label::new(RichText::new(crate::texts::plain(text)).color(TEXT).font(theme::font(11.0, W::Regular))).wrap());
+            emotext::label_lh(ui, text, theme::font(11.0, W::Regular), TEXT, 1.4);
         })
         .response;
     let r = resp.rect;
@@ -135,37 +212,36 @@ pub fn box_note(ui: &mut egui::Ui, kind: Note, text: &str) {
         .inner_margin(egui::Margin::symmetric(10, 8))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.add(egui::Label::new(RichText::new(crate::texts::plain(text)).color(TEXT).font(theme::font(10.4, W::Regular))).wrap());
+            emotext::label_lh(ui, text, theme::font(10.4, W::Regular), TEXT, 1.4);
         });
 }
 
 /// Plakette wie .wr-chip: Rundung 16, Rand, beim Überfahren/gewählt in der Farbe `cc`, gewählt 15 % Fläche.
-/// `dot` = farbiges Kästchen davor (Bauteil-Farbe der App)
-pub fn chip(ui: &mut egui::Ui, text: &str, cc: Color32, dot: Option<Color32>, on: bool, dim: bool) -> Response {
-    let f = theme::font(10.4, W::Regular);
-    let g = ui.painter().layout_no_wrap(text.to_string(), f, TEXT);
-    let dw = if dot.is_some() { 14.0 } else { 0.0 };
-    let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + 22.0 + dw, 26.0), Sense::click());
-    let p = ui.painter();
+/// `text` darf mit einem Emoji anfangen (Bauteil-Symbol der App); `dim` = halb durchsichtig (nicht verfügbar)
+pub fn chip(ui: &mut egui::Ui, text: &str, cc: Color32, on: bool, dim: bool) -> Response {
     let a = if dim { 0.5 } else { 1.0 };
+    let g = emotext::layout(ui.painter(), text, &theme::font(10.4, W::Regular), Color32::PLACEHOLDER, f32::INFINITY, None);
+    let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + 22.0, 26.0), Sense::click());
+    let p = ui.painter();
     let fill = if on { Color32::from_rgba_unmultiplied(cc.r(), cc.g(), cc.b(), 38) } else { BG_PANEL };
     p.rect_filled(r, 13, fill);
     let edge = if on || resp.hovered() { cc } else { BORDER };
     p.rect_stroke(r, 13, Stroke::new(if on { 2.0 } else { 1.0 }, edge.gamma_multiply(a)), StrokeKind::Inside);
-    if let Some(d) = dot {
-        let dr = Rect::from_center_size(pos2(r.min.x + 11.0 + 4.0, r.center().y), vec2(9.0, 9.0));
-        p.rect_stroke(dr, 2, Stroke::new(1.5, d.gamma_multiply(a)), StrokeKind::Inside);
-    }
-    p.galley(pos2(r.min.x + 11.0 + dw, r.center().y - g.size().y / 2.0), g, TEXT.gamma_multiply(a));
+    g.paint_center(ui.ctx(), p, r, TEXT.gamma_multiply(a));
     resp
 }
 
 /// Umschalter wie .wr-level: Rahmen Rundung 10, gewählter Teil Akzent mit weißer Schrift, sonst gedämpft.
 /// Gibt den angeklickten Eintrag zurück
 pub fn segmented(ui: &mut egui::Ui, items: &[(String, bool)]) -> Option<usize> {
+    segmented_pad(ui, items, 14.0, 32.0)
+}
+/// wie `segmented` mit eigenem Innenabstand und eigener Höhe (.wr-sen ist kleiner)
+pub fn segmented_pad(ui: &mut egui::Ui, items: &[(String, bool)], pad: f32, h: f32) -> Option<usize> {
     let f = theme::font(10.4, W::Semi);
-    let ws: Vec<f32> = items.iter().map(|(t, _)| ui.painter().layout_no_wrap(t.clone(), f.clone(), TEXT).size().x + 28.0).collect();
-    let (r, _) = ui.allocate_exact_size(vec2(ws.iter().sum(), 32.0), Sense::hover());
+    let gs: Vec<emotext::Rich> = items.iter().map(|(t, _)| emotext::layout(ui.painter(), t, &f, Color32::PLACEHOLDER, f32::INFINITY, None)).collect();
+    let ws: Vec<f32> = gs.iter().map(|g| g.size().x + 2.0 * pad).collect();
+    let (r, _) = ui.allocate_exact_size(vec2(ws.iter().sum(), h), Sense::hover());
     let mut hit = None;
     let mut x = r.min.x;
     let n = items.len();
@@ -177,7 +253,7 @@ pub fn segmented(ui: &mut egui::Ui, items: &[(String, bool)]) -> Option<usize> {
             ui.painter().rect_filled(br, cr, ACCENT);
         }
         let col = if *on { Color32::WHITE } else if resp.hovered() { TEXT } else { MUTED };
-        ui.painter().text(br.center(), Align2::CENTER_CENTER, t, f.clone(), col);
+        gs[i].paint_center(ui.ctx(), ui.painter(), br, col);
         if resp.clicked() {
             hit = Some(i);
         }
@@ -187,32 +263,127 @@ pub fn segmented(ui: &mut egui::Ui, items: &[(String, bool)]) -> Option<usize> {
     hit
 }
 
+pub fn setup_tab_font() -> egui::FontId {
+    theme::font(9.9, W::Semi)
+}
+
 /// Unterreiter von „Einrichten“ wie .setup-tab: kleine Knöpfe, gewählt mit Fläche bg-panel-2 und Rand
-pub fn setup_tab(ui: &egui::Ui, at: egui::Pos2, text: &str, on: bool) -> (Response, f32) {
-    let f = theme::font(10.14, W::Semi);
-    let g = ui.painter().layout_no_wrap(text.to_string(), f, TEXT);
-    let r = Rect::from_min_size(at, vec2(g.size().x + 20.0, 24.0));
+/// `pad` = Innenabstand links/rechts (in der App 9, eng 5)
+pub fn setup_tab(ui: &egui::Ui, at: egui::Pos2, text: &str, on: bool, pad: f32) -> (Response, f32) {
+    let g = ui.painter().layout_no_wrap(text.to_string(), setup_tab_font(), TEXT);
+    let r = Rect::from_min_size(at, vec2(g.size().x + 2.0 * pad, 22.0));
     let resp = ui.interact(r, ui.scope_id().with(("setup-tab", text)), Sense::click());
     let p = ui.painter();
     if on {
-        p.rect_filled(r, 6, BG_PANEL2);
-        p.rect_stroke(r, 6, Stroke::new(1.0, BORDER), StrokeKind::Inside);
+        p.rect_filled(r, 5, BG_PANEL2);
+        p.rect_stroke(r, 5, Stroke::new(1.0, BORDER), StrokeKind::Inside);
     }
     let col = if on || resp.hovered() { TEXT } else { MUTED };
     p.galley(pos2(r.center().x - g.size().x / 2.0, r.center().y - g.size().y / 2.0), g, col);
     (resp, r.width())
 }
 
+/// Inhalt an eine Stelle setzen, die von seiner eigenen Größe abhängt (rechtsbündig, senkrecht mittig …): die Größe wird
+/// vom letzten Bild gemerkt; ändert sie sich, kommt gleich noch ein Bild. `place` bekommt die Größe, gibt die Ecke oben links
+pub fn placed<R>(ui: &mut egui::Ui, id: egui::Id, guess: egui::Vec2, max_w: f32, place: impl FnOnce(egui::Vec2) -> egui::Pos2, body: impl FnOnce(&mut egui::Ui) -> R) -> (R, Rect) {
+    let old: egui::Vec2 = ui.data(|d| d.get_temp(id)).unwrap_or(guess);
+    let at = place(old);
+    let max = Rect::from_min_size(at, vec2(max_w, old.y));
+    let out = ui.new_child(egui::UiBuilder::new().id_salt(id).max_rect(max).layout(egui::Layout::left_to_right(egui::Align::Center)));
+    let mut child = out;
+    let r = body(&mut child);
+    let size = child.min_rect().size();
+    if (size - old).abs().max_elem() > 0.5 {
+        ui.data_mut(|d| d.insert_temp(id, size));
+        ui.ctx().request_repaint();
+    }
+    (r, child.min_rect())
+}
+
+/// Felder „Name klein gedämpft, Wert fett darunter“ in Spalten ab 190 Breite (.fl-info); `wide` = über alle Spalten
+pub fn info_grid(ui: &mut egui::Ui, items: &[(String, String, bool)]) {
+    let (w, gap) = (ui.available_width(), vec2(14.0, 6.0));
+    let cols = columns(w, 190.0, gap.x);
+    let cw = (w - gap.x * (cols as f32 - 1.0)) / cols as f32;
+    let at = ui.cursor().min;
+    let (mut x, mut y, mut h) = (0usize, at.y, 0.0f32);
+    for (l, v, wide) in items {
+        if x > 0 && (*wide || x >= cols) {
+            (x, y, h) = (0, y + h + gap.y, 0.0);
+        }
+        let iw = if *wide { w } else { cw };
+        let max = Rect::from_min_size(pos2(at.x + x as f32 * (cw + gap.x), y), vec2(iw, f32::INFINITY));
+        let r = ui.scope_builder(egui::UiBuilder::new().max_rect(max).layout(egui::Layout::top_down(egui::Align::Min)), |ui| {
+            ui.set_max_width(iw);
+            ui.spacing_mut().item_spacing.y = 2.0;
+            emotext::label(ui, l, theme::font(9.1, W::Regular), MUTED);
+            emotext::label(ui, v, theme::font(10.14, W::Bold), TEXT);
+        });
+        h = h.max(r.response.rect.height());
+        x = if *wide { cols } else { x + 1 };
+    }
+    ui.allocate_rect(Rect::from_min_max(at, pos2(at.x + w, (y + h).max(at.y))), Sense::hover());
+}
+
+/// Spalten eines Rasters `repeat(auto-fill, minmax(min, 1fr))`
+pub fn columns(w: f32, min: f32, gap: f32) -> usize {
+    ((w + gap) / (min + gap)).floor().max(1.0) as usize
+}
+
+/// Wahl als Kasten mit Rand (.sp-rst-opt): Knopf oder Haken links, Name fett, Code, Erklärung klein darunter
+pub fn option_box(ui: &mut egui::Ui, on: bool, enabled: bool, round: bool, text: &str, code: &str, small: &str) -> bool {
+    let w = ui.available_width();
+    let resp = egui::Frame::new()
+        .fill(if on { Color32::from_rgba_unmultiplied(ACCENT.r(), ACCENT.g(), ACCENT.b(), 26) } else { Color32::TRANSPARENT })
+        .stroke(Stroke::new(1.0, if on { ACCENT } else { BORDER }))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(egui::Margin::symmetric(10, 8))
+        .show(ui, |ui| {
+            ui.set_width(w - 22.0);
+            ui.horizontal_top(|ui| {
+                // nur gemalt: der Klick gilt für den ganzen Kasten
+                ui.add_enabled_ui(enabled, |ui| {
+                    let mut v = on;
+                    if round {
+                        let _ = ui.radio(v, "");
+                    } else {
+                        let _ = ui.checkbox(&mut v, "");
+                    }
+                });
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    ui.horizontal_wrapped(|ui| {
+                        if code.is_empty() {
+                            emotext::label(ui, text, theme::font(10.9, W::Regular), if enabled { TEXT } else { MUTED });
+                        } else {
+                            emotext::line(ui, text, theme::font(10.9, W::Bold), TEXT);
+                            ui.label(egui::RichText::new(code).font(theme::mono(10.4)).color(MUTED));
+                        }
+                    });
+                    if !small.is_empty() {
+                        emotext::label(ui, small, theme::font(9.6, W::Regular), MUTED);
+                    }
+                });
+            });
+        })
+        .response;
+    let hit = ui.interact(resp.rect, ui.scope_id().with(("opt", text, code)), if enabled { Sense::click() } else { Sense::hover() });
+    if enabled && hit.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    hit.clicked()
+}
+
 /// Leerer Kasten mit gestricheltem Rand (.sp-empty / .dummy-placeholder): Text mittig, gedämpft
 pub fn empty_box(ui: &mut egui::Ui, text: &str) {
     let w = ui.available_width();
-    let g = ui.painter().layout(crate::texts::plain(text), theme::font(11.4, W::Regular), MUTED, w - 20.0);
+    let g = emotext::layout(ui.painter(), text, &theme::font(11.4, W::Regular), MUTED, w - 20.0, None);
     let (r, _) = ui.allocate_exact_size(vec2(w, g.size().y + 60.0), Sense::hover());
     let p = ui.painter();
     for (a, b) in [(r.left_top(), r.right_top()), (r.right_top(), r.right_bottom()), (r.right_bottom(), r.left_bottom()), (r.left_bottom(), r.left_top())] {
         p.extend(egui::Shape::dashed_line(&[a, b], Stroke::new(1.0, BORDER), 4.0, 3.0));
     }
-    p.galley(pos2(r.center().x - g.size().x / 2.0, r.center().y - g.size().y / 2.0), g, MUTED);
+    g.paint_center(ui.ctx(), p, r, MUTED);
 }
 
 impl App {
