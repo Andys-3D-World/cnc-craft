@@ -204,6 +204,8 @@ pub struct View {
     pub images: Vec<crate::imgview::Draw>,
     /// Sperrzonen (project::keep_zones, bei jeder neuen Zeichnung gesetzt): leicht rot gefüllt, rot gestrichelt
     pub zones: Vec<crate::project::Zone>,
+    /// Kamerabild unter der Zeichnung (camunder.rs, vor jedem Bild gesetzt): Textur fürs ganze Bett und Deckkraft
+    pub camera: Option<(egui::TextureId, f32)>,
 }
 
 /// gestrichelter Umriss einer Sperrzone in Bildschirm-Punkten (Farbe, Breite, Striche wie Style::Keep der App)
@@ -265,7 +267,7 @@ impl View {
     }
 
     pub fn new() -> Self {
-        View { scale: 1.0, off: Vec2::ZERO, fit: true, lines: Arc::new(Vec::new()), version: 0, bed: [600.0, 600.0], cursor_mm: None, rect: Rect::NOTHING, images: Vec::new(), zones: Vec::new() }
+        View { scale: 1.0, off: Vec2::ZERO, fit: true, lines: Arc::new(Vec::new()), version: 0, bed: [600.0, 600.0], cursor_mm: None, rect: Rect::NOTHING, images: Vec::new(), zones: Vec::new(), camera: None }
     }
 
     /// neue Zeichnung (bed in mm)
@@ -343,6 +345,11 @@ impl View {
         let b1 = self.to_screen(r, self.bed[0], 0.0);
         let bed = Rect::from_min_max(b0, b1);
         p.rect_filled(bed.intersect(r), 0.0, theme::CANVAS_BED);
+        // Kamerabild ins Bett-Rechteck, unter Raster und Zeichnung (draw_camera in src-ui/images.rs; Bild-Zeile 0 = hinten)
+        if let Some((tex, a)) = self.camera {
+            let tint = egui::Color32::from_white_alpha((a.clamp(0.0, 1.0) * 255.0).round() as u8);
+            p.with_clip_rect(bed.intersect(r)).image(tex, bed, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), tint);
+        }
         // Raster wie die App: Abstand passt sich dem Zoom an, nur im Bett
         let px_per_mm = (self.scale * 2.0) as f64;
         let (minor, major) = grid_steps(px_per_mm);

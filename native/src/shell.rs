@@ -884,6 +884,8 @@ impl App {
         let pan = self.ed.tool == Tool::Pan || space;
         // Bilder der gezeigten Formen (im Hintergrund gerastert, imgview.rs)
         self.view.images = self.imgs.frame(ui.ctx(), self.project.shapes());
+        // Kamerabild unter der Zeichnung (camunder.rs)
+        self.view.camera = self.cam_under(ui.ctx());
         let resp = ui.scope_builder(UiBuilder::new().max_rect(r), |ui| self.view.ui(ui, pan)).inner;
         let vr = self.view.rect;
         let mods = ui.input(|i| i.modifiers);
