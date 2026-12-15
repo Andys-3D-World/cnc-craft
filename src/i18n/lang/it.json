@@ -8739,6 +8739,7 @@
   "nat.lang": "Lingua",
   "nat.machUntested": "Versione di prova: il controllo della macchina non è ancora stato provato su una macchina reale. Prova prima senza pezzo, con la mano sull'arresto di emergenza. Il software non è un arresto di emergenza.",
   "nat.frameGrblOnly": "Versione di prova: il percorso della cornice funziona qui solo con GRBL, grblHAL o FluidNC. Per Marlin, Ruida e K40 usa l'app.",
+  "nat.ok": "OK",
   "nat.fontsMissing": "Font inclusi non trovati (cartella public/fonts). Avvia la versione di prova dalla cartella di CNC Craft – i font di sistema funzionano comunque.",
   "nat.simOpenTip": "Carica un file G-code e riproducilo qui. Viene solo mostrato e mai inviato a una macchina.",
   "nat.simTooBig": "{name} supera {mb} MB: troppo grande per la simulazione.",

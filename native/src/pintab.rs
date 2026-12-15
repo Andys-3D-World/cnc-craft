@@ -534,7 +534,7 @@ impl App {
                     if ui.button(self.tx.t("dlg.cancel")).clicked() {
                         close = true;
                     }
-                    if ui.button(RichText::new(self.tx.t("dlg.ok")).strong()).clicked() {
+                    if ui.button(RichText::new(self.tx.t("nat.ok")).strong()).clicked() {
                         close = true;
                         self.pin_test_go(&ctx);
                     }
@@ -650,7 +650,7 @@ mod tests {
     fn pin_texts_exist_in_every_language() {
         for (lang, _) in LANGS {
             let t = Texts::new(lang);
-            for k in ["pin.test", "pin.testTip", "pin.testEnd", "pin.testActive", "pin.testConfirm", "pin.testFail", "pin.testOff", "pin.testOn", "pin.testRestored", "pin.testNoSetting", "pin.testAlreadyOff", "pin.m119", "pin.m119Tip", "pin.allHit", "pin.logHit", "pin.logFree", "pin.unknown", "pin.triggered", "pin.free", "pin.axisName"] {
+            for k in ["pin.test", "pin.testTip", "pin.testEnd", "pin.testActive", "pin.testConfirm", "nat.ok", "pin.testFail", "pin.testOff", "pin.testOn", "pin.testRestored", "pin.testNoSetting", "pin.testAlreadyOff", "pin.m119", "pin.m119Tip", "pin.allHit", "pin.logHit", "pin.logFree", "pin.unknown", "pin.triggered", "pin.free", "pin.axisName"] {
                 assert!(t.has(k), "{lang}: {k}");
             }
             for p in ["P", "D", "H", "S", "R", "E", "O", "M", "F"] {
