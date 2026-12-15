@@ -1439,6 +1439,80 @@ mod tests {
         assert_eq!(r["no"], "thread without a length");
     }
 
+    /// tiefster Punkt der Fräsbahnen im Quadrat lo..hi (mm, X und Y); 0 = dort wird nichts gefräst
+    fn deepest(g: &str, lo: f64, hi: f64) -> f64 {
+        let (mut at, mut rapid, mut low) = ([0.0, 0.0, 5.0f64], true, 0.0f64);
+        for l in g.lines() {
+            let l = l.split('(').next().unwrap();
+            let mut to = at;
+            for w in l.split_whitespace() {
+                let v = w[1..].parse::<f64>().unwrap_or(0.0);
+                match &w[..1] {
+                    "G" if v <= 3.0 => rapid = v == 0.0,
+                    "X" => to[0] = v,
+                    "Y" => to[1] = v,
+                    "Z" => to[2] = v,
+                    _ => {}
+                }
+            }
+            if !rapid {
+                for i in 0..=200 {
+                    let p: Vec<f64> = (0..3).map(|k| at[k] + (to[k] - at[k]) * i as f64 / 200.0).collect();
+                    if p[..2].iter().all(|&q| q > lo && q < hi) {
+                        low = low.min(p[2]);
+                    }
+                }
+            }
+            at = to;
+        }
+        low
+    }
+    /// Quadrat lo..hi (mm) mit Werkzeug, Art und Tiefe
+    fn sq(id: &str, lo: f64, hi: f64, tool: &str, mode: &str, depth: f64) -> Value {
+        let (a, b) = (lo * 2.0, hi * 2.0);
+        json!({ "id": id, "type": "polyline", "x": a, "y": a, "w": b - a, "h": b - a, "closed": true, "toolId": tool, "millingMode": mode, "millingDepth": depth,
+            "points": [{"x":a,"y":a},{"x":b,"y":a},{"x":b,"y":b},{"x":a,"y":b}] })
+    }
+
+    /// Issue #22: das Innere eines Buchstabens bleibt stehen, auch wenn seine Tiefe 0 oder kleiner ist
+    #[test]
+    fn inner_shape_of_a_v_carve_stays_as_an_island() {
+        let two = |tool: &str, depth: f64| gcode(args(json!([sq("o", 0.0, 40.0, "t2", "vcarve", -3.0), sq("i", 15.0, 25.0, tool, "vcarve", depth)])));
+        let same = two("t2", -3.0);
+        assert!(deepest(&same, 0.0, 14.0) < -1.0);
+        assert_eq!(deepest(&same, 15.1, 24.9), 0.0);
+        for other in [two("t2", 0.0), two("t2", -1.0), two("t1", 0.0)] {
+            assert_eq!(other, same);
+        }
+        // ein Buchstabe auf der Insel wird gefräst, seine eigene Insel (Tiefe 0) nicht
+        let deep = gcode(args(json!([sq("o", 0.0, 60.0, "t2", "vcarve", -2.0), sq("i", 10.0, 50.0, "t2", "vcarve", 0.0), sq("a", 15.0, 45.0, "t2", "vcarve", -3.0), sq("b", 25.0, 35.0, "t2", "vcarve", 0.0)])));
+        assert_eq!(deepest(&deep, 25.1, 34.9), 0.0);
+        assert!(deepest(&deep, 15.0, 24.0) < -2.0 && deepest(&deep, 10.1, 14.9) == 0.0 && deepest(&deep, 0.0, 9.0) < -1.0);
+        // tiefer als außen: bleibt ein eigener Schnitt, dafür ein Hinweis
+        let own = generated(&run(&args(json!([sq("o", 0.0, 40.0, "t2", "vcarve", -1.0), sq("i", 15.0, 25.0, "t2", "vcarve", -3.0)]))).unwrap());
+        assert!(deepest(&own.gcode, 15.1, 24.9) < -2.0 && own.warnings.iter().any(|w| w.text.contains("gcw.vNested")));
+        let plain = generated(&run(&args(json!([sq("o", 0.0, 10.0, "t2", "vcarve", -1.0), sq("i", 15.0, 25.0, "t2", "vcarve", -3.0)]))).unwrap());
+        assert!(!plain.warnings.iter().any(|w| w.text.contains("gcw.vNested")));
+    }
+    #[test]
+    fn inner_shape_of_a_pocket_stays_as_an_island() {
+        let two = |tool: &str, depth: f64| gcode(args(json!([sq("o", 0.0, 40.0, "t1", "pocket", -2.0), sq("i", 12.0, 28.0, tool, "pocket", depth)])));
+        for g in [two("t1", -2.0), two("t1", 0.0), two("t2", -2.0)] {
+            assert!(deepest(&g, 0.0, 11.0) == -2.0 && deepest(&g, 12.0, 28.0) == 0.0, "{g}");
+            // kein Werkzeugwechsel nur für die Insel
+            assert!(!g.contains("M0"));
+        }
+        // andere Tiefe = Stufe: wird wie bisher gefräst
+        assert_eq!(deepest(&two("t1", -4.0), 12.0, 28.0), -4.0);
+        assert_eq!(deepest(&two("t1", -1.0), 12.0, 28.0), -1.0);
+        // eine Tasche auf der Insel ist wieder eine Tasche
+        let g = gcode(args(json!([sq("o", 0.0, 60.0, "t1", "pocket", -2.0), sq("i", 10.0, 50.0, "t1", "pocket", -2.0), sq("a", 20.0, 40.0, "t1", "pocket", -2.0)])));
+        assert!(deepest(&g, 20.0, 40.0) == -2.0 && deepest(&g, 10.0, 19.9) == 0.0);
+        // steht dazwischen eine andere Form, bleibt die innere Tasche
+        let g = gcode(args(json!([sq("o", 0.0, 60.0, "t1", "pocket", -2.0), sq("i", 10.0, 50.0, "t1", "on-line", -1.0), sq("a", 20.0, 40.0, "t1", "pocket", -2.0)])));
+        assert_eq!(deepest(&g, 20.0, 40.0), -2.0);
+    }
+
     #[test]
     fn unknown_mode_and_copies_are_refused() {
         assert_eq!(

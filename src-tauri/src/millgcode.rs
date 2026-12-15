@@ -640,6 +640,9 @@ pub struct Shape {
     /// Umriss, der nie als Insel zählt
     #[serde(default)]
     pub no_island: bool,
+    /// Tasche, die nur als Insel einer anderen Tasche gemeint ist (`inner_islands`): wird selbst nicht ausgeräumt
+    #[serde(skip)]
+    pub stays: bool,
     /// Insel nur für die Taschen mit diesen Kennungen (None = für jede)
     #[serde(default)]
     pub island_for: Option<Vec<String>>,
@@ -2751,6 +2754,91 @@ fn closed_mm(s: &Shape) -> Option<Vec<P>> {
     None
 }
 
+/// Formen, die nur als Insel der Form um sie herum gemeint sein können – das Innere eines Buchstabens (Issue #22).
+/// Antwort: die geänderten Formen (None = alles bleibt, wie es ist) und die V-Carve-Formen, die in einer anderen liegen,
+/// aber wirklich für sich gefräst werden (Hinweis).
+/// - Tasche direkt in einer Tasche, Tiefe gleich oder 0: für sich gefräst käme dasselbe heraus wie ohne sie. Sie bleibt
+///   stehen (`stays`). Eine andere Tiefe ist eine Stufe und bleibt ein eigener Schnitt.
+/// - V-Carve direkt in V-Carve mit demselben Werkzeug, nicht tiefer (oder Tiefe 0): für sich gefräst liefe der Stichel nur
+///   durch die schon freie Fläche. Sie bekommt die Werte der Form um sie herum und wird mit ihr zusammen gerechnet.
+fn inner_islands(job: &Job) -> (Option<Vec<Shape>>, HashSet<usize>) {
+    struct Area {
+        k: usize,
+        pts: Vec<P>,
+        area: f64,
+        min: P,
+        max: P,
+    }
+    let v = |s: &Shape| s.mode == "vcarve" || s.mode == "vplug";
+    let mut own = HashSet::new();
+    let mut out: Option<Vec<Shape>> = None;
+    if job.shapes.iter().filter(|s| v(s) || s.mode == "pocket").nth(1).is_none() {
+        return (None, own);
+    }
+    let starts = starts_of(job);
+    let mut all: Vec<Area> = Vec::new();
+    for (k, s) in job.shapes.iter().enumerate() {
+        let Some(pts) = closed_mm(s) else { continue };
+        let (mut min, mut max) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+        for q in &pts {
+            for i in 0..2 {
+                min[i] = mn(min[i], q[i]);
+                max[i] = mx(max[i], q[i]);
+            }
+        }
+        all.push(Area { k, area: polygon_area(&pts).abs(), pts, min, max });
+    }
+    // große zuerst: die Form außen ist dann schon entschieden
+    all.sort_by(|a, b| b.area.partial_cmp(&a.area).unwrap_or(std::cmp::Ordering::Equal));
+    let mut island = vec![false; job.shapes.len()];
+    for (i, a) in all.iter().enumerate() {
+        let s = &job.shapes[a.k];
+        let pocket = s.mode == "pocket";
+        // eine Tasche: Formen der Zeichnung, die als Insel zählen (islands_of)
+        let plain = |s: &Shape| !s.no_island && s.base.is_none() && s.island_for.is_none() && s.start_of() == Start::Top;
+        if !(v(s) && !s.no_island || pocket && plain(s)) {
+            continue;
+        }
+        let fits = |b: &&Area| {
+            let t = &job.shapes[b.k];
+            let kind = if pocket { plain(t) } else { t.mode == s.mode && t.base.is_some() == s.base.is_some() };
+            kind && b.area > a.area
+                && (0..2).all(|i| b.min[i] <= a.min[i] && b.max[i] >= a.max[i])
+                && a.pts.iter().all(|q| point_in_poly(q[0], q[1], &b.pts))
+        };
+        // die kleinste Form, in der sie ganz liegt
+        let Some(b) = all[..i].iter().rev().find(fits) else { continue };
+        let t = &job.shapes[b.k];
+        if island[b.k] || t.mode != s.mode {
+            continue;
+        }
+        let (d, around) = (s.depth.abs(), t.depth.abs());
+        if pocket {
+            if d < 1e-9 || (d - around).abs() < 1e-9 {
+                island[a.k] = true;
+                out.get_or_insert_with(|| job.shapes.clone())[a.k].stays = true;
+            }
+            continue;
+        }
+        if starts[a.k].start != starts[b.k].start || starts[a.k].stage != starts[b.k].stage {
+            continue;
+        }
+        if !(d < 1e-9 || s.tool == t.tool && d <= around + 1e-9) {
+            own.insert(a.k);
+            continue;
+        }
+        island[a.k] = true;
+        let values = |s: &Shape| (s.tool, s.depth, s.v_start, s.step_down, s.cut.as_ref().map(|c| (c.feedrate, c.rpm, c.step_z, c.plunge_feed)));
+        if values(s) != values(t) {
+            let list = out.get_or_insert_with(|| job.shapes.clone());
+            let from = list[b.k].clone();
+            let to = &mut list[a.k];
+            (to.tool, to.depth, to.v_start, to.step_down, to.cut, to.cut_off, to.rest_tool) = (from.tool, from.depth, from.v_start, from.step_down, from.cut, from.cut_off, from.rest_tool);
+        }
+    }
+    (out, own)
+}
+
 /// Inseln = geschlossene Formen direkt in der Tasche (was in einer Insel liegt, zählt nicht extra)
 fn islands_of(job: &Job, k: usize, outer: &[P]) -> Vec<Vec<P>> {
     let shape = &job.shapes[k];
@@ -2938,6 +3026,8 @@ fn order(job: &Job, mut idx: Vec<usize>, from: &mut P, turned: &mut HashSet<usiz
 fn tool_groups(job: &Job, starts: &[Found]) -> Vec<(Option<usize>, Vec<Vec<usize>>)> {
     let mut out: Vec<(Option<usize>, Vec<Vec<usize>>)> = Vec::new();
     for list in by_stage(starts, |k| job.shapes[k].mode == "outside") {
+        // Inseln (inner_islands) werden nicht gefräst: auch kein Werkzeugwechsel für sie
+        let list: Vec<usize> = list.into_iter().filter(|&k| !job.shapes[k].stays).collect();
         for (tool, list) in stage_groups(job, &list) {
             match out.last_mut() {
                 Some(last) if last.0 == tool => last.1.push(list),
@@ -3042,7 +3132,7 @@ fn starts_of(job: &Job) -> Vec<Found> {
             StartItem {
                 pts: pts.iter().map(|p| to_machine(p[0], p[1])).collect(),
                 closed,
-                pocket: s.mode == "pocket",
+                pocket: s.mode == "pocket" && !s.stays,
                 depth: -s.depth,
                 start: s.start_of(),
                 island: closed && !s.no_island && s.base.is_none() && s.start_of() == Start::Top,
@@ -3080,6 +3170,16 @@ pub fn generate_full(job: &Job) -> Result<Output, String> {
             return Err("shape names a tool that is not in the job".into());
         }
     }
+    // das Innere von Buchstaben bleibt stehen, auch mit eigener Tiefe
+    let (changed, v_own) = inner_islands(job);
+    let with_islands;
+    let job = match changed {
+        Some(shapes) => {
+            with_islands = Job { shapes, ..job.clone() };
+            &with_islands
+        }
+        None => job,
+    };
     let mut g = Gen { job, out: String::new(), tool_radius: 1.5, step_z: 1.5, feed_xy: 800.0, rpm: 12000.0, plunge: 300.0, ramp_tan: 0.0, passes: vec![], cur_lead: None, cur_shape: 0, reamer: false, tool: None, converted: false, pass_top: 0.0, skin_depth: None, warns: vec![], threads: vec![], sections: vec![], n: 0, skin_ignored: 0, both_ways: false, blade: crate::dragknife::START };
 
     // ---- Kopf ----
@@ -3335,6 +3435,9 @@ pub fn generate_full(job: &Job) -> Result<Output, String> {
                     })
                     .collect();
                 v_done.extend(same.iter().copied());
+                if same.iter().any(|o| v_own.contains(o)) {
+                    g.wn("gcw.vNested");
+                }
                 let line = format!("\n{}\n", g.c(if mode == "vplug" { "gc.vplug" } else { "gc.vcarve" }, &[("n", form_counter.to_string()), ("k", same.len().to_string())]));
                 g.push(&line);
                 g.mill_vcarve(&same, mode == "vplug", shape.depth, shape.v_start);

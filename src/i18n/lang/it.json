@@ -4873,6 +4873,7 @@
   "gcw.vNeedsVbit": "Forma {n}: V-Carve/intarsio richiede una fresa a V con angolo – sceglila nell’utensile (saltata).",
   "gcw.vEmpty": "Forma {n}: nessun percorso V-Carve – i contorni sono chiusi?",
   "gcw.vFlat": "Forma {n}: il V-Carve raggiunge il limite di profondità ({d} mm) – le parti larghe hanno il fondo piatto fresato con la fresa a V (lento; per aree grandi svuota prima con fresa a candela).",
+  "gcw.vNested": "Forma {n}: si trova dentro un’altra forma V-Carve, ma è più profonda o ha un altro utensile – viene incisa da sola e non resta come isola. Per un’isola: stesso utensile e stessa profondità, oppure profondità 0.",
   "inlay.selectFirst": "Intarsio: seleziona prima forme chiuse (es. testo o un cuore).",
   "inlay.title": "Intarsio V-Carve",
   "inlay.desc": "La selezione diventa la tasca. Una copia speculare viene messa accanto come tassello – da fresare in un secondo legno con la stessa fresa a V.",

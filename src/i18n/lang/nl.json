@@ -4873,6 +4873,7 @@
   "gcw.vNeedsVbit": "Vorm {n}: V-Carve/inleg heeft een V-frees met hoek nodig – kies die bij het gereedschap (overgeslagen).",
   "gcw.vEmpty": "Vorm {n}: geen V-Carve-banen – zijn de contouren gesloten?",
   "gcw.vFlat": "Vorm {n}: V-Carve bereikt de dieptegrens ({d} mm) – brede delen krijgen een vlakke bodem met de V-frees (duurt lang; grote vlakken eerst met een vingerfrees uitruimen).",
+  "gcw.vNested": "Vorm {n}: ligt in een andere V-Carve-vorm, maar is dieper of heeft ander gereedschap – ze wordt apart gefreesd en blijft niet als eiland staan. Voor een eiland: hetzelfde gereedschap en dezelfde diepte, of diepte 0.",
   "inlay.selectFirst": "Inleg: selecteer eerst gesloten vormen (bijv. tekst of een hart).",
   "inlay.title": "V-Carve-inleg",
   "inlay.desc": "De selectie wordt de kamer. Een gespiegelde kopie komt ernaast als plug – uit een tweede houtsoort frezen met dezelfde V-frees.",
