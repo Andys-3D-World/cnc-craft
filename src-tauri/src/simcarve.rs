@@ -305,6 +305,29 @@ struct Moves {
 }
 
 /// Bewegungen im Raster-System (rasterMoves)
+/// Laser: Striche – eine Bewegung setzt den Strich der vorigen fort, wenn beide schneiden, ohne Absetzen aneinander
+/// anschließen und in dieselbe Richtung gehen (Gravurzeile aus vielen Bildpunkt-Stücken, gerade Linie aus mehreren
+/// Stücken). Wert = erste Bewegung des Strichs
+fn strokes(p: &Prog, g: &Moves) -> Vec<i32> {
+    let mut out = Vec::with_capacity(p.n);
+    for m in 0..p.n {
+        let mut same = false;
+        if m > 0 && p.kind[m] == MOVE_CUT && p.kind[m - 1] == MOVE_CUT {
+            let k = m - 1;
+            let joined = g.x1[k] == g.x0[m] && g.y1[k] == g.y0[m] && g.z1[k] == g.z0[m];
+            let (ax, ay, az) = (g.x1[k] as f64 - g.x0[k] as f64, g.y1[k] as f64 - g.y0[k] as f64, g.z1[k] as f64 - g.z0[k] as f64);
+            let (bx, by, bz) = (g.x1[m] as f64 - g.x0[m] as f64, g.y1[m] as f64 - g.y0[m] as f64, g.z1[m] as f64 - g.z0[m] as f64);
+            let (la, lb) = (hypot3(ax, ay, az), hypot3(bx, by, bz));
+            if joined && la > 1e-9 && lb > 1e-9 {
+                let dot = (ax * bx + ay * by + az * bz) / (la * lb);
+                same = dot > 0.9999;
+            }
+        }
+        out.push(if same { out[m - 1] } else { m as i32 });
+    }
+    out
+}
+
 fn raster_moves(p: &Prog) -> Moves {
     let Some(rot) = &p.rotary else {
         return Moves { x0: p.x0.clone(), y0: p.y0.clone(), z0: p.z0.clone(), x1: p.x1.clone(), y1: p.y1.clone(), z1: p.z1.clone() };
@@ -497,6 +520,10 @@ pub struct Live {
     spot: f64,
     pow: Option<Vec<f32>>,
     pub touched: Option<Vec<i32>>,
+    /// Laser: Dosis, die die Zelle im laufenden Strich schon bekam (der stärkste Teil zählt, nicht jeder)
+    added: Option<Vec<f32>>,
+    /// Laser: Strich je Bewegung (erste Bewegung des Strichs), siehe strokes()
+    stroke: Vec<i32>,
     kernels: HashMap<usize, Kernel>,
     discs: HashMap<i64, Kernel>,
     holders: HashMap<usize, Holder>,
@@ -544,6 +571,7 @@ impl Live {
         };
         let cone = rot.filter(|r| r.stock.shape == "cone").map(|r| r.stock.clone());
         let pow = if kind == Kind::Laser { Some(line_power(&p.lines, o.s_max.unwrap_or(1000.0))) } else { None };
+        let stroke = if kind == Kind::Laser { strokes(&p, &g) } else { vec![] };
         let cyl = p.rotary.is_some();
         Some(Live {
             p,
@@ -564,6 +592,8 @@ impl Live {
             spot,
             pow,
             touched: if kind == Kind::Mill { None } else { Some(vec![-1; nx * ny]) },
+            added: if kind == Kind::Laser { Some(vec![0.0; nx * ny]) } else { None },
+            stroke,
             kernels: HashMap::new(),
             discs: HashMap::new(),
             holders: HashMap::new(),
@@ -843,6 +873,12 @@ impl Live {
         }
         let outer = if plasma { self.spot * 2.0 } else { self.spot };
         let reach = mx(outer, c * 0.55);
+        if !plasma && reach > self.spot {
+            // Zelle breiter als der Strahl: die Dosis verteilt sich über die ganze Zelle. Sonst bekommt bei großen Platten
+            // (Zelle 0,28 mm) eine Zelle von jeder Bildgravur-Zeile darüber (0,1 mm Abstand) die volle Dosis und die Gravur
+            // sieht durchgebrannt aus. Feine Raster (Zelle schmaler als der Strahl) bleiben genau wie vorher
+            dose *= self.spot / reach;
+        }
         let key = -js_round(reach * 1000.0) as i64 - 1;
         self.discs.entry(key).or_insert_with(|| kernel(Some(&endmill(2.0 * mx(0.005, reach - c * 0.5))), c));
         let inner = mx(self.spot, c * 0.55);
@@ -851,6 +887,8 @@ impl Live {
         let (nx, ny, x0, y0, wrap) = (self.nx as i64, self.ny as i64, self.x0, self.y0, self.cyl);
         let k = &self.discs[&key];
         let touched = self.touched.as_mut().unwrap();
+        let st = self.stroke.get(m).copied().unwrap_or(m as i32);
+        let mut added = self.added.as_mut();
         let mut any = false;
         let mut hits: Vec<(i64, i64)> = Vec::new();
         let mut s = 0.0;
@@ -877,10 +915,25 @@ impl Live {
                         self.h[id] = v as f32;
                         hit = true;
                     }
-                } else if touched[id] != m as i32 {
-                    touched[id] = m as i32;
-                    self.h[id] = mn(DOSE_MAX, self.h[id] as f64 + dose) as f32;
-                    hit = true;
+                } else {
+                    // ein Strich (Gravurzeile aus vielen Stücken) gibt jeder Zelle seine Dosis nur einmal: die des stärksten
+                    // Stücks darüber. Früher je Stück – eine Zelle unter 3–5 kurzen Bildpunkt-Stücken bekam 3–5-mal Dosis
+                    // und sah durchgebrannt aus
+                    let ad = added.as_deref_mut();
+                    if touched[id] != st {
+                        touched[id] = st;
+                        if let Some(a) = ad {
+                            a[id] = dose as f32;
+                        }
+                        self.h[id] = mn(DOSE_MAX, self.h[id] as f64 + dose) as f32;
+                        hit = true;
+                    } else if let Some(a) = ad {
+                        if dose > a[id] as f64 {
+                            self.h[id] = mn(DOSE_MAX, self.h[id] as f64 + dose - a[id] as f64) as f32;
+                            a[id] = dose as f32;
+                            hit = true;
+                        }
+                    }
                 }
             }
             if hit {
@@ -1049,6 +1102,7 @@ struct Snap {
     at: usize,
     h: Vec<f32>,
     touched: Option<Vec<i32>>,
+    added: Option<Vec<f32>>,
 }
 /// erster Abstand zwischen zwei Zwischenständen (Rechenzeit); wird verdoppelt, wenn es zu viele werden
 const SNAP_EVERY: std::time::Duration = std::time::Duration::from_millis(150);
@@ -1058,12 +1112,12 @@ const SNAP_BYTES: usize = 160 << 20;
 impl Live {
     /// höchstens so viele Zwischenstände (Speicher), mindestens 2
     fn max_snaps(&self) -> usize {
-        let per = self.h.len() * 4 + self.touched.as_ref().map_or(0, |t| t.len() * 4);
+        let per = self.h.len() * 4 + self.touched.as_ref().map_or(0, |t| t.len() * 4) + self.added.as_ref().map_or(0, |t| t.len() * 4);
         (SNAP_BYTES / per.max(1)).clamp(2, 32)
     }
 
     fn snapshot(&mut self) {
-        self.snaps.push(Snap { at: self.at.0, h: self.h.clone(), touched: self.touched.clone() });
+        self.snaps.push(Snap { at: self.at.0, h: self.h.clone(), touched: self.touched.clone(), added: self.added.clone() });
         self.since_snap = std::time::Duration::ZERO;
         // zu viele: jeden zweiten wegwerfen, ab jetzt halb so oft (wie im Fenster)
         if self.snaps.len() > self.max_snaps() {
@@ -1083,6 +1137,9 @@ impl Live {
                 self.h.copy_from_slice(&s.h);
                 if let (Some(t), Some(st)) = (self.touched.as_mut(), s.touched.as_ref()) {
                     t.copy_from_slice(st);
+                }
+                if let (Some(a), Some(sa)) = (self.added.as_mut(), s.added.as_ref()) {
+                    a.copy_from_slice(sa);
                 }
                 self.at = (s.at, 0.0);
                 self.since_snap = std::time::Duration::ZERO;
@@ -1269,6 +1326,73 @@ mod tests {
             }
             _ => assert_eq!(a, b, "{at}"),
         }
+    }
+
+    /// Laser-Gravur aus Zeilen; `pieces` Stücke je Zeile (Bildgravur: ein Stück je Bildpunkt), hin und her
+    fn engrave(pieces: usize, big: bool) -> Live {
+        // groß: so breit, dass das Raster grob wird wie bei einer Bildgravur über die ganze Platte
+        let (lines_n, w, step, feed) = (30usize, if big { 590.0f32 } else { 10.0 }, 0.1f32, 3000.0f32);
+        let mut p = Prog { n: 0, x0: vec![], y0: vec![], z0: vec![], x1: vec![], y1: vec![], z1: vec![], kind: vec![], line: vec![], dur: vec![], dur_plain: None, lines: vec!["G1 S500".into()], rotary: None };
+        let push = |p: &mut Prog, a: [f32; 2], b: [f32; 2], kind: u8| {
+            p.x0.push(a[0]);
+            p.y0.push(a[1]);
+            p.z0.push(0.0);
+            p.x1.push(b[0]);
+            p.y1.push(b[1]);
+            p.z1.push(0.0);
+            p.kind.push(kind);
+            p.line.push(0);
+            p.dur.push(((b[0] - a[0]).hypot(b[1] - a[1]) / feed) * 60.0);
+            p.n += 1;
+        };
+        for k in 0..lines_n {
+            let y = k as f32 * step;
+            let (xa, xb) = if k % 2 == 0 { (0.0, w) } else { (w, 0.0) };
+            for q in 0..pieces {
+                let (u0, u1) = (q as f32 / pieces as f32, (q + 1) as f32 / pieces as f32);
+                push(&mut p, [xa + (xb - xa) * u0, y], [xa + (xb - xa) * u1, y], MOVE_CUT);
+            }
+            push(&mut p, [xb, y], [xb, y + step], MOVE_RAPID);
+        }
+        let mut o: Opts = serde_json::from_value(json!({ "kind": "laser", "thickness": 3, "sMax": 1000, "beam": 0.1 })).unwrap();
+        if big {
+            o.stock = Some(serde_json::from_value(json!({ "w": 600, "h": 400 })).unwrap());
+        }
+        let mut l = Live::create(std::sync::Arc::new(p), &o).unwrap();
+        l.run_to(usize::MAX, 0.0);
+        l
+    }
+
+    #[test]
+    fn engraving_in_pixel_pieces_burns_like_whole_lines() {
+        // 50 % Leistung, 3000 mm/min auf 3 mm: wird nicht durchgebrannt – auch nicht, wenn jede Zeile aus 100 Bildpunkt-
+        // Stücken besteht (früher bekam eine Zelle von jedem Stück darüber Dosis und sah durchgebrannt aus)
+        let whole = engrave(1, false);
+        let pixels = engrave(100, false);
+        let max = |l: &Live| l.h.iter().fold(0.0f32, |a, &v| a.max(v)) as f64;
+        assert!(max(&whole) > 0.0);
+        assert!(max(&pixels) < whole.cut_dose, "{} vs {}", max(&pixels), whole.cut_dose);
+        assert!((max(&pixels) - max(&whole)).abs() < 1e-6, "{} vs {}", max(&pixels), max(&whole));
+    }
+
+    #[test]
+    fn engraving_on_a_big_plate_is_not_burnt_through() {
+        // große Fläche: Zelle breiter als Strahl und Zeilenabstand 0,1 mm – die Dosis verteilt sich über die Zelle, statt
+        // dass jede Zeile darüber die volle Dosis gibt (Andreas' Projekt mit Bildgravur sah durchgebrannt aus)
+        let l = engrave(100, true);
+        assert!(l.cell > 0.1, "{}", l.cell);
+        let max = l.h.iter().fold(0.0f32, |a, &v| a.max(v)) as f64;
+        // eine Zeile allein: 50 % bei 3000 mm/min = 0,167. Ohne Verteilen bekamen Zellen zwei Zeilen voll (0,33)
+        let one = 0.5 * 1000.0 / 3000.0;
+        assert!(max > 0.0 && max < one * 1.3, "{max} vs {one}");
+        assert!(max < l.cut_dose * 0.5);
+    }
+
+    #[test]
+    fn strokes_join_straight_runs_only() {
+        let o = engrave(4, false);
+        // je Zeile 4 Stücke ein Strich, der Eilgang danach eigener
+        assert_eq!(&o.stroke[..10], &[0, 0, 0, 0, 4, 5, 5, 5, 5, 9]);
     }
 
     #[test]
