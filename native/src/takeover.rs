@@ -58,7 +58,7 @@ fn fonts(old: &Path, base: &Path) -> usize {
         }
         sum += size as usize;
         let Ok(d) = user_fonts::read(old, &f.id) else { continue };
-        if crate::textshape::check_font(&d).is_ok() && user_fonts::add(base, &f.name, &f.alias, &d).is_ok() {
+        if crate::woff::unpack(&d).is_some_and(|u| crate::textshape::check_font(&u).is_ok()) && user_fonts::add(base, &f.name, &f.alias, &d).is_ok() {
             n += 1;
         }
     }
