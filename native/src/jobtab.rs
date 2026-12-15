@@ -101,14 +101,7 @@ impl App {
             }
         }
         ui.add_space(6.0);
-        // Einrichteblatt: in der App unter Maschine → Fahren („Position & Job“); bleibt hier, bis es dort steht
-        if mode != "lathe" {
-            let t = self.tx.t("sheet.btn");
-            if row(ui, &mut self.icons, "clipboard", &t, true).on_hover_text(self.tx.t("sheet.tip")).clicked() {
-                self.sheet_open();
-            }
-            ui.add_space(6.0);
-        }
+        // Einrichteblatt steht wie in der App unter Maschine → Fahren („Position & Job“, jobtools.rs)
 
         // Hinweise des letzten Laufs
         if !shown.lines.is_empty() {

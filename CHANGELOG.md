@@ -97,6 +97,13 @@
 - **Cutting plotter: "Send to plotter" has a fixed place** right above Stop, whichever tab is open, with the progress below. It asks before sending as before. While a file is being sent, Stop now also shows at the top of the window in the other sections (Library, Setup).
 
 **Fixed**
+- **Trial app without a web view: the remaining differences to the app, found by comparing every tab side by side.**
+  - All beds of a project are shown on the drawing area: click another bed to switch, drop parts onto it to move them. The bed tab row counts parts and scrolls when it is too long.
+  - Job → Output: G-code dialect, unit and tool change choice, the start checklist switch, the job's tool list, saving .rd files for Ruida, and the button that shows the loaded job in the simulation.
+  - Machine: end switch test, "Position & job" (frame, start the job here, setup sheet) and the frequency inverter over Modbus.
+  - Simulation: G-code editor (also for lines not yet sent of a running job, with confirmation) and the G-code reference.
+  - Library and generators: measured diameter, layout of the tool editor, 3D view of the boxes, candy holder previews, plasma preview with labels.
+  - None of this was tried on a real machine, inverter or Ruida.
 - **Trial app without a web view: design in 3D.** The "3D" button in the drawing toolbar tilts the drawing like the app: same camera (rotate with the right mouse button, move with the middle one, zoom with the wheel), stock as a box, see-through walls down to each shape's milling depth, keep-out zones as red walls, a depth handle for the selected shapes, and drawing, selecting and moving keep working in 3D. Not shown here yet: the milled result and vice/tool rack (the 3D view window has them).
 - **Trial app without a web view: material view and material database.** The material selector in the drawing toolbar works: the bed shows the chosen material (wood, acrylic, metal …) with engravings in its burn colour and cuts as gaps, like the app. The 📚 button next to the mill profile and the tool settings in the library open the material database (cutting values per material, own materials, my mill profiles); changes feed the cutting data calculator like in the app (twin test against the app's helpers). Display and settings only, stored in the trial app's own file.
 - **Trial app without a web view: camera button and command search.** The camera button in the top bar opens the camera window (watch, photo, picture on the work area, align with the laser; video recording not yet). In the command search (Ctrl+K), To machine, Simulate, Cost, Save G-code, Load G-code, Machines, Calibrate and Flash now work instead of being greyed.
