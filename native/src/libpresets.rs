@@ -260,7 +260,7 @@ pub fn own_add(list: &mut Vec<Value>, label: &str, values: &Value, new_id: Strin
     }
 }
 
-fn new_own_id() -> String {
+pub(crate) fn new_own_id() -> String {
     let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);
     let b36 = |mut n: u64| {

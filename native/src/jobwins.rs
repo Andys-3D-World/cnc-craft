@@ -118,6 +118,7 @@ impl App {
             self.log(l);
         }
         let Some(t) = loaded else { return false };
+        self.rest.found.file_job = self.runner.job.as_ref().filter(|_| check).map(|j| j.id);
         if let Some(job) = self.runner.job.as_ref().filter(|_| check) {
             let issues = check_file_lines(&job.lines, &mode, s_max);
             if let Some(w) = file_warning(&issues, &self.tx) {

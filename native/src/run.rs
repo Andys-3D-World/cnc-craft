@@ -583,6 +583,8 @@ pub struct Runner {
     pub pending: Option<Pending>,
     /// Kennung des zuletzt gestarteten Jobs (Anzeige danach)
     pub started: Option<u64>,
+    /// so oft ist von hier ein Job gestartet worden (auch von der Karte; platejob.rs)
+    pub runs: u64,
     next: u64,
     wcs: Option<WcsRun>,
     /// zum laufenden/letzten Job: Original-Zeile jeder gesendeten Zeile (Fortsetzen, Bohrzyklen), sonst None
@@ -1096,6 +1098,7 @@ impl Runner {
         match link.start_job(r.send) {
             Ok(n) => {
                 self.started = Some(job_id);
+                self.runs += 1;
                 self.sent_origin = origin;
                 self.sent_comp = compensated;
                 vec![tx.tv("m.jobStarted", &[("n", n.to_string())])]

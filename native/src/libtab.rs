@@ -275,10 +275,12 @@ impl LibTab {
             }
             self.libs = Some(libs);
             self.own = Some(own);
-            self.st = Some(st);
             if self.filter.is_empty() {
-                self.filter = "all".into();
+                // Filter und zugeklappte Gruppen vom letzten Mal (remember.rs)
+                self.filter = crate::remember::filter(st.get(crate::remember::KEY_FILTER).as_deref());
+                self.closed = crate::remember::closed(st.json(crate::remember::KEY_CLOSED).as_ref());
             }
+            self.st = Some(st);
         }
     }
     /// Änderung der Bibliothek k in die Datei des Probestücks
@@ -717,6 +719,7 @@ impl App {
             }
             "filter" => {
                 self.lib.filter = arg.clone();
+                crate::rpanel::store_keys(self, &[(crate::remember::KEY_FILTER, arg.clone())]);
                 // gewähltes Werkzeug passt nicht zum Filter: das erste passende zeigen
                 if arg != "all" && !is_new && sel.as_ref().and_then(|s| tools.iter().find(|x| id_of(x) == s)).is_some_and(|x| text(x, "type") != arg) {
                     self.lib.sel[0] = tools.iter().find(|x| text(x, "type") == arg).map(|x| id_of(x).to_string());
@@ -734,6 +737,7 @@ impl App {
                 if !self.lib.closed.remove(&arg) {
                     self.lib.closed.insert(arg);
                 }
+                crate::rpanel::store_keys(self, &[(crate::remember::KEY_CLOSED, json!(self.lib.closed).to_string())]);
             }
             "sel" => {
                 self.lib.sel[0] = Some(arg);

@@ -35,6 +35,8 @@ serialport = "4"
 rusb = { version = "0.9", features = ["vendored"] }
 # Text-Werkzeug: Umrisse der Buchstaben aus der Schrift (gleiche Version wie src-tauri, dort fonts.rs)
 ttf-parser = "0.25"
+# WOFF2-Schriften auspacken (woff.rs): reines Rust, BSD-3-Clause/MIT, gleiche Version wie in src-tauri
+brotli-decompressor = "6"
 
 # Bilder: Dateien lesen (PNG, JPG, BMP, GIF, WebP) und als Daten-URL speichern (picture.rs); Rechnung imgraster.rs wie die App
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "gif", "webp"] }

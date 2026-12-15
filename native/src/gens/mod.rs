@@ -694,6 +694,17 @@ impl GenWin {
         self.no_z = no_z;
     }
 
+    /// gemessene Schnittbreite in Box, Trennwände und Vogelhaus (kerf_into_generators in src-ui/tcreadh.rs)
+    pub fn set_kerf(&mut self, k: f64) {
+        for (key, nested) in [("cnc_craft_box", &[][..]), ("cnc_craft_divider", &[]), ("cnc_craft_birdhouse", &["nest", "ornament"])] {
+            let Some(g) = self.gens.iter_mut().find(|g| g.store_key() == key) else { continue };
+            g.load(&crate::tcardread::with_kerf(&g.save(), k, nested));
+            self.stored.retain(|(x, _)| *x != key);
+            self.stored.push((key, g.save()));
+        }
+        self.cache = None;
+    }
+
     /// erste Füll-Ebene des Projekts (main.rs vor jedem Bild)
     pub fn set_layers(&mut self, project: &crate::project::Project) {
         let list = project.data.get("laserLayers").and_then(Value::as_array).cloned().unwrap_or_default();

@@ -122,6 +122,12 @@ pub fn put(all: &[Value], p: &Value) -> Option<Vec<Value>> {
     (clean.len() == next.len()).then_some(clean)
 }
 
+/// Nullpunkt der Zeichnung auf der Maschine laut gewähltem Spannplatz (placeView in placesRust.ts)
+pub fn active_zero(st: &Settings, mode: &str, bed: usize, bed_mm: [f64; 2]) -> Option<crate::magazine::XY> {
+    let z = places::zero_for(&place_of(&active(st, mode)?)?, &stock_rect(st, mode, bed, bed_mm));
+    Some(crate::magazine::XY { x: z.x, y: z.y })
+}
+
 fn place_of(v: &Value) -> Option<Place> {
     serde_json::from_value(v.clone()).ok()
 }

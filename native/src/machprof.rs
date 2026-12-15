@@ -365,6 +365,10 @@ fn assign(mut base: Value, add: Value) -> Value {
 /// localStorage hat (save(): Ebenen, gewählte Ebene, Einstellungen). Ohne gültige Ebenen legt die App die drei ab Werk an
 /// und vergisst die gespeicherten Einstellungen – genauso hier.
 pub fn laser_writes(st: &Settings, tx: &Texts, s_max: &Value, dynamic: &Value) -> Vec<(&'static str, String)> {
+    laser_set_writes(st, tx, json!({ "sMax": s_max, "dynamic": dynamic }))
+}
+/// dasselbe für beliebige Felder (setLaserSettings(patch): Schnittbreite und Versatz der Testkarte, tcardread.rs)
+pub fn laser_set_writes(st: &Settings, tx: &Texts, patch: Value) -> Vec<(&'static str, String)> {
     let stored = |k: &str| st.json(k).map(crate::gcode::js_roundtrip);
     let mut layers = match stored("cnc_craft_laser_layers") {
         Some(raw @ Value::Array(_)) => match layer_cuts(json!({ "op": "laser", "raw": raw })) {
@@ -395,7 +399,7 @@ pub fn laser_writes(st: &Settings, tx: &Texts, s_max: &Value, dynamic: &Value) -
             settings = assign(settings, layer_cuts(json!({ "op": "laserSet", "s": s, "load": true })));
         }
     }
-    settings = assign(settings, layer_cuts(json!({ "op": "laserSet", "s": { "sMax": s_max, "dynamic": dynamic } })));
+    settings = assign(settings, layer_cuts(json!({ "op": "laserSet", "s": patch })));
     let mut out = vec![("cnc_craft_laser_layers", Value::Array(layers).to_string())];
     if let Some(a) = active {
         out.push(("cnc_craft_active_laser_layer", a));

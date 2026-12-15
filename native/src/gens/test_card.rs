@@ -284,6 +284,7 @@ impl Generator for TestCard {
     }
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
         let tx = c.tx;
+        crate::tcardread::button(ui, tx);
         if c.mode != "laser" {
             ui.label("");
             ui.add(egui::Label::new(egui::RichText::new(tx.t("tcard.notLaser")).color(crate::theme::WARNING)).wrap());

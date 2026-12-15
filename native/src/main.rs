@@ -589,6 +589,20 @@ mod edstore;
 mod selgrip;
 mod typedbox;
 mod a2;
+// Restliche Stücke der App (Testkarte ablesen, Platte nach dem Job …)
+mod platejob;
+mod rest;
+mod tcardread;
+mod conlog;
+mod woff;
+mod remember;
+mod rackview;
+mod langpack;
+mod supporttip;
+mod bugwin;
+#[path = "../../src-ui/bugrep.rs"]
+mod bugrep;
+mod wifiscan;
 mod cmdline;
 mod cmdsearch;
 mod ctxmenu;
@@ -1092,6 +1106,7 @@ struct App {
     /// Updates (updater.rs)
     upd: updater::Upd,
     about: updwin::AboutUi,
+    rest: rest::Rest,
 }
 
 impl App {
@@ -1170,6 +1185,7 @@ impl App {
             wf: Default::default(),
             upd: Default::default(),
             about: Default::default(),
+            rest: Default::default(),
         };
         app.dt_init();
         app.chrome_load();
@@ -1538,6 +1554,7 @@ impl eframe::App for App {
         self.a9_windows(&ctx);
         self.a9b_windows(&ctx);
         self.a11b_windows(&ctx);
+        self.rest_windows(&ctx);
         self.places_windows(&ctx);
         self.matdb_window(&ctx);
         self.gpad_frame(&ctx);

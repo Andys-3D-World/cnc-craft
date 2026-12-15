@@ -49,7 +49,7 @@ fn fixed1(v: f64) -> String {
     jsmath::to_fixed(v, 1)
 }
 /// Datum eines Auftrags (ISO, UTC) kurz: „JJJJ-MM-TT hh:mm“
-fn short_date(iso: &str) -> String {
+pub(crate) fn short_date(iso: &str) -> String {
     if iso.len() >= 16 {
         format!("{} {}", &iso[..10], &iso[11..16])
     } else {
@@ -417,6 +417,25 @@ impl App {
         self.log(t);
     }
 
+    /// Schnittbreite fürs Eintragen (cutWidthFor): größtes Werkzeug bzw. größter Spalt der Zeichnung
+    pub(crate) fn stock_width(&self, mode: &str) -> f64 {
+        let front = crate::costwin::front(&self.project);
+        let st = Settings::load();
+        let job = Job { project: &self.project, settings: &st, tx: &self.tx, grbl: None };
+        let l = job.libraries();
+        let id_of = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+        let find = |list: &[Value], active: Option<usize>, id: &str| -> Option<Value> {
+            list.iter().find(|x| !id.is_empty() && id_of(x, "id") == id).or_else(|| active.and_then(|i| list.get(i))).cloned()
+        };
+        let num = |v: Option<&Value>| v.and_then(Value::as_f64).unwrap_or(0.0);
+        let (per, all): (Vec<f64>, Vec<f64>) = if mode == "plasma" {
+            (front.iter().map(|s| num(find(&l.cuts, l.cut, &id_of(s, "plasmaCutId")).as_ref().and_then(|c| c.get("kerf")))).collect(), l.cuts.iter().map(|c| num(c.get("kerf"))).collect())
+        } else {
+            (front.iter().map(|s| num(find(&l.tools, l.tool, &id_of(s, "toolId")).as_ref().and_then(|t| t.get("diameter")))).collect(), l.tools.iter().map(|t| num(t.get("diameter"))).collect())
+        };
+        cut_width(mode, &per, &all)
+    }
+
     /// „Zeichnung als geschnitten eintragen“: G-Code der Zeichnung (ohne Steuerungs-Anpassung) auf die Platte
     fn stock_mark(&mut self, plate: &Plate, mode: &str, key: &str) {
         let front = crate::costwin::front(&self.project);
@@ -437,18 +456,7 @@ impl App {
             self.log(made.none);
             return;
         };
-        let l = job.libraries();
-        let id_of = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-        let find = |list: &[Value], active: Option<usize>, id: &str| -> Option<Value> {
-            list.iter().find(|x| !id.is_empty() && id_of(x, "id") == id).or_else(|| active.and_then(|i| list.get(i))).cloned()
-        };
-        let num = |v: Option<&Value>| v.and_then(Value::as_f64).unwrap_or(0.0);
-        let (per, all): (Vec<f64>, Vec<f64>) = if mode == "plasma" {
-            (front.iter().map(|s| num(find(&l.cuts, l.cut, &id_of(s, "plasmaCutId")).as_ref().and_then(|c| c.get("kerf")))).collect(), l.cuts.iter().map(|c| num(c.get("kerf"))).collect())
-        } else {
-            (front.iter().map(|s| num(find(&l.tools, l.tool, &id_of(s, "toolId")).as_ref().and_then(|t| t.get("diameter")))).collect(), l.tools.iter().map(|t| num(t.get("diameter"))).collect())
-        };
-        let width = cut_width(mode, &per, &all);
+        let width = self.stock_width(mode);
         let mut p = plate.clone();
         let added = p.mark(&g, &self.tx.t("stock.designLabel"), width, None, mode, &now_iso());
         self.stock_store(key, &p);

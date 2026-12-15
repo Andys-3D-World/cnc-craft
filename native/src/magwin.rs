@@ -4,7 +4,7 @@
 //! (nur M64/M65 P0–99), Wartezeiten, Einfahrt (oben/Gabel), freie Höhe und Vorschübe. Jede Änderung geht sofort in den
 //! eigenen Speicher (tcmag.rs → trial-settings.json); geänderte Werte verlangen neue Prüfung (forget_tests).
 //! Das Fenster ist nicht modal: Stopp bleibt immer erreichbar; vor einer Fahrt schließt es sich wie in der App.
-//! Nicht eingebaut: „Als Sperrzone einfügen“ und die Anzeige der Reihe in der Zeichnung.
+//! Anzeige der Reihe in der Zeichnung und „Als Sperrzone einfügen“: rackview.rs.
 //! Nicht an einer echten Maschine ausprobiert.
 use crate::jsmath::{js_num, to_fixed};
 use crate::magazine::{self, Magazine, Slot};
@@ -233,6 +233,7 @@ impl App {
         let mut act: Option<(&'static str, f64)> = None;
         // Texte für die Dauer des Fensters ausleihen (self wird darin gebraucht)
         let what = self.mag_spindle_text(&m);
+        let shown = m.kind == "rack" && self.drawing_zero(&Settings::load()).is_some();
         let tx = std::mem::replace(&mut self.tx, crate::texts::Texts::empty());
         let t = |k: &str| tx.t(k);
         egui::Window::new(t("mag.title"))
@@ -455,6 +456,15 @@ impl App {
                     self.mag_num(ui, "slow", &t("mag.slow"), None, m.slow, |m, v| m.slow = v);
                     self.mag_num(ui, "openS", &t("mag.openS"), None, m.open_s, |m, v| m.open_s = v);
                     self.mag_num(ui, "spinS", &t("mag.spinS"), Some(&t("mag.spinTip")), m.spin_s, |m, v| m.spin_s = v);
+                    self.mag_num(ui, "size", &t("mag.size"), Some(&t("mag.sizeTip")), m.size, |m, v| m.size = v);
+                    self.mag_num(ui, "top", &t("mag.top"), Some(&t("mag.topTip")), m.top, |m, v| m.top = v);
+                    ui.separator();
+                    // Reihe in der Zeichnung (rackview.rs)
+                    let set = m.slots.iter().any(|s| s.set);
+                    if ui.add_enabled(set, egui::Button::new(t("mag.zone"))).on_hover_text(t("mag.zoneTip")).clicked() {
+                        act = Some(("zone", 0.0));
+                    }
+                    ui.add(egui::Label::new(RichText::new(t(if shown { "mag.shown" } else { "mag.notShown" })).color(MUTED)).wrap());
                     ui.separator();
                     let env = self.rack_env();
                     let p = magazine::rack_problem(&m);
@@ -500,6 +510,7 @@ impl App {
                     self.mag_known();
                 }
             }
+            Some(("zone", _)) => self.rack_zone(),
             Some(("badOut", _)) => self.log(self.tx.t("mag.badOut")),
             Some((what @ ("look" | "get" | "put"), n)) => self.mag_move(what, n, ctx),
             _ => {}

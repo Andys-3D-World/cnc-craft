@@ -165,6 +165,10 @@ impl App {
             shown.lines.push((true, l.clone()));
             self.log(l);
         }
+        for n in &made.notes {
+            self.log(plain(n));
+        }
+        self.sim_rotary_note(&settings);
         let name = self.tx.t("sim.currentDesign");
         self.sim_load_text(&name, text);
         self.st.page = crate::shell::Page::Sim;

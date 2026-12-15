@@ -8,7 +8,7 @@ use crate::project::{self, Seg, MM_TO_PX, MODES};
 use crate::theme::{self, Btn, Look, Slot, W};
 use crate::theme::{ACCENT, ACCENT_GLOW, BG_APP, BG_INPUT, BG_PANEL, BG_PANEL2, BORDER, BORDER_SUBTLE, DANGER, DIM, MUTED, SUCCESS, TEXT, WARNING};
 use crate::view2d::fix;
-use crate::{machtab, texts, App};
+use crate::{machtab, App};
 use eframe::egui::{self, pos2, vec2, Align2, Color32, Key, Modifiers, Pos2, Rect, RectAlign, Response, Sense, Stroke, StrokeKind, UiBuilder, Vec2};
 
 /// Farbe „Info“ der App (--color-info) und der Eigenschafts-Schritte im Verlauf
@@ -226,10 +226,7 @@ impl App {
     }
 
     pub fn log(&mut self, s: String) {
-        self.st.log.push(s);
-        if self.st.log.len() > 500 {
-            self.st.log.remove(0);
-        }
+        self.rest.repeat.push(&mut self.st.log, &s);
     }
 
     /// das ganze Fenster
@@ -379,21 +376,8 @@ impl App {
         let lr = right(253.0, 170.0);
         ui.scope_builder(UiBuilder::new().max_rect(lr), |ui| {
             ui.spacing_mut().interact_size.y = 26.0;
-            let mut lang = self.tx.lang.clone();
-            let shown = texts::LANGS.iter().find(|l| l.0 == lang).map(|l| l.1).unwrap_or("English");
-            egui::ComboBox::from_id_salt("lang")
-                .width(170.0 - 16.0)
-                .selected_text(egui::RichText::new(shown).font(theme::font(9.75, W::Regular)))
-                .show_ui(ui, |ui| {
-                    for (c, name) in texts::LANGS {
-                        ui.selectable_value(&mut lang, c.to_string(), name);
-                    }
-                })
-                .response
-                .on_hover_text(self.tx.t("nat.lang"));
-            if lang != self.tx.lang {
-                self.tx = crate::texts::Texts::new(&lang);
-                self.store_lang();
+            if let Some(p) = crate::langpack::combo(ui, &self.tx, "lang", 170.0 - 16.0, Some(theme::font(9.75, W::Regular))) {
+                self.lang_pick(p);
             }
         });
         // Stopp oben (#header-stop der App): auf den Seiten ohne rechtes Feld, solange eine Maschine verbunden ist oder
@@ -840,6 +824,7 @@ impl App {
         }
         let p = ui.painter_at(vr);
         self.stock_overlay(ui.ctx(), &p, vr);
+        self.rack_overlay(&p, vr);
         self.tools_overlay(&p, vr);
         self.tab_overlay(&p, vr);
         self.grid_labels(ui.ctx(), &p, vr);
@@ -1549,8 +1534,8 @@ mod tests {
         for code in ["add", "del", "move", "edit", "props", "other"] {
             keys.push(format!("hist.k.{code}"));
         }
-        for (lang, _) in texts::LANGS {
-            let tx = texts::Texts::new(lang);
+        for (lang, _) in crate::texts::LANGS {
+            let tx = crate::texts::Texts::new(lang);
             for k in &keys {
                 assert!(tx.has(k), "{lang}: {k} fehlt");
             }

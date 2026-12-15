@@ -1,8 +1,7 @@
 //! EIGENE SCHRIFTEN im Probestück – wie addFontFiles/addCustomFont/removeUserFont in src/editor/fonts.ts und
 //! pickFromZip/isFontBytes/readFontInfo in src/editor/fontFile.ts. Aufbewahrt wird mit user_fonts.rs der App (unverändert
 //! eingebunden), aber im eigenen Ordner des Probestücks (neben trial-settings.json, Unterordner „fonts/“), nie im Ordner
-//! der App. Unterschied zur App: WOFF/WOFF2 kann das Probestück nicht zeichnen (die App überlässt das dem Browser) – solche
-//! Dateien zählen als „nicht lesbar“.
+//! der App. WOFF/WOFF2 werden wie in der App unverändert aufbewahrt und beim Benutzen ausgepackt (woff.rs).
 use crate::user_fonts::{self, UserFont};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -59,6 +58,7 @@ pub fn bytes_of(name: &str) -> Option<Arc<Vec<u8>>> {
         return Some(b);
     }
     let d = user_fonts::read(&base()?, &f.id).ok()?;
+    let d = crate::woff::unpack(&d)?.into_owned();
     crate::textshape::check_font(&d).ok()?;
     let b = Arc::new(d);
     if let Ok(mut m) = c.lock() {
@@ -85,8 +85,9 @@ pub fn name_for(file: &str, data: &[u8]) -> Result<(String, String), ()> {
     if !is_font_bytes(data) {
         return Err(());
     }
-    let face = ttf_parser::Face::parse(data, 0).map_err(|_| ())?;
-    crate::textshape::check_font(data).map_err(|_| ())?;
+    let data = crate::woff::unpack(data).ok_or(())?;
+    let face = ttf_parser::Face::parse(&data, 0).map_err(|_| ())?;
+    crate::textshape::check_font(&data).map_err(|_| ())?;
     let tidy = |s: Option<String>| -> String { s.unwrap_or_default().chars().filter(|c| !c.is_control()).collect::<String>().trim().chars().take(80).collect() };
     let family = tidy(name_of(&face, 16).or_else(|| name_of(&face, 1)));
     let style = tidy(name_of(&face, 17).or_else(|| name_of(&face, 2)));
@@ -239,6 +240,9 @@ mod tests {
         assert_eq!(name_for("a.ttf", b"no font at all"), Err(()));
         let mut woff = d.clone();
         woff[..4].copy_from_slice(b"wOFF");
-        assert_eq!(name_for("a.woff", &woff), Err(()), "packed fonts cannot be drawn here");
+        assert_eq!(name_for("a.woff", &woff), Err(()), "broken packed font");
+        let w = std::fs::read(root.join("reliefsingleline/ReliefSingleLineOutline-Regular.woff2")).unwrap();
+        // gepackt lesbar; diese Datei nennt sich selbst nur „.“
+        assert_eq!(name_for("Relief.woff2", &w), Ok((".".to_string(), "Relief".to_string())));
     }
 }

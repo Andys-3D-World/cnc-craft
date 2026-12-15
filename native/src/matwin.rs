@@ -3,8 +3,7 @@
 //! 1. Kamera ausrichten  2. leeres Bett aufnehmen  3. Material auflegen, erkennen  4. Ecken prüfen/ziehen
 //! 5. übernehmen → Material-Platte des Betts (alles ohne Material wird „verbraucht“, applyPlateFromCamera in stock.ts).
 //! Das Kamerabild kommt aus dem Feed des Kamera-Abschnitts (camcore.rs) und wird wie in der App aufs Bett entzerrt
-//! (lange Seite 600 Bildpunkte). Das Bild vom leeren Bett bleibt bis zum Programmende im Speicher (die App legt es
-//! zusätzlich in ihren Browser-Speicher; das Probestück schreibt keine Bilddaten in seine Einstellungsdatei).
+//! (lange Seite 600 Bildpunkte). Das Bild vom leeren Bett wird wie in der App gemerkt (JPEG, remember.rs).
 //! Die Platte geht – wie alles im Probestück – nur in die eigene `trial-settings.json`.
 use crate::camcore::{self, Frame};
 use crate::jsmath::{js_num, js_round, to_fixed};
@@ -234,6 +233,9 @@ impl App {
         let m = &mut self.probe.matw;
         m.bed = (self.project.bed[0], self.project.bed[1]);
         m.open = true;
+        if m.reference.is_none() {
+            m.reference = crate::settings::Settings::load().json(crate::remember::KEY_REF).and_then(|v| crate::remember::ref_read(&v)).map(|(img, bed, calib_date, when)| RefStore { img, bed, calib_date, when });
+        }
         m.shot = None;
         m.res = None;
         m.corners.clear();
@@ -296,6 +298,9 @@ impl App {
             Want::Ref => {
                 let (_, created) = crate::libtab::today();
                 let calib_date = self.probe.cam["calib"].get("date").cloned().unwrap_or(Value::Null);
+                if let Some(t) = crate::remember::ref_text(&img, bed, &calib_date, &created) {
+                    crate::rpanel::store_keys(self, &[(crate::remember::KEY_REF, t)]);
+                }
                 let m = &mut self.probe.matw;
                 m.reference = Some(RefStore { img: Img { w: img.w, h: img.h, data: img.data.clone() }, bed, calib_date, when: created });
                 m.shot = Some(img);
