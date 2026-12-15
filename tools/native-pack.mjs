@@ -6,7 +6,8 @@
 //   npm run native:pack -- --target x86_64-apple-darwin
 // Ohne Update-Schlüssel (TAURI_SIGNING_PRIVATE_KEY) entstehen keine Update-Dateien.
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -33,4 +34,22 @@ const exe = win ? ".exe" : "";
 mkdirSync(out, { recursive: true });
 copyFileSync(join(base, "dist", `cnc-craft-native${exe}`), join(out, `cnc-craft${exe}`));
 const extra = process.env.TAURI_SIGNING_PRIVATE_KEY ? [] : ["--config", JSON.stringify({ bundle: { createUpdaterArtifacts: false } })];
-run(process.execPath, [join(root, "node_modules", "@tauri-apps", "cli", "tauri.js"), "bundle", ...extra, ...args]);
+const tauri = (a) => run(process.execPath, [join(root, "node_modules", "@tauri-apps", "cli", "tauri.js"), ...a]);
+tauri(["bundle", ...extra, ...args]);
+
+// Das Werkzeug trägt beim .deb immer WebKit und GTK als nötig ein – das native Programm braucht beides nicht.
+// Dafür das, was es beim Start lädt (Tastatur, Fenster, Grafik, USB). Danach neu unterschreiben.
+const debs = join(out, "bundle", "deb");
+const DEPENDS = "libudev1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libegl1, libvulkan1 | libgl1";
+for (const f of process.platform === "linux" && existsSync(debs) ? readdirSync(debs).filter((n) => n.endsWith(".deb")) : []) {
+  const tmp = mkdtempSync(join(tmpdir(), "cnc-craft-deb-"));
+  const pkg = join(tmp, "pkg");
+  run("dpkg-deb", ["-R", join(debs, f), pkg]);
+  const control = join(pkg, "DEBIAN", "control");
+  const text = readFileSync(control, "utf8");
+  if (!/^Depends: .*$/m.test(text)) throw new Error("no Depends line in the .deb");
+  writeFileSync(control, text.replace(/^Depends: .*$/m, `Depends: ${DEPENDS}`));
+  run("dpkg-deb", ["--root-owner-group", "-Zxz", "-b", pkg, join(debs, f)]);
+  if (process.env.TAURI_SIGNING_PRIVATE_KEY) tauri(["signer", "sign", join(debs, f)]);
+  rmSync(tmp, { recursive: true, force: true });
+}
