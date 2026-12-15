@@ -4,7 +4,6 @@
 //! „Simulation“ zeigt den G-Code auf der Simulations-Seite (schickt nichts). Kosten (costwin.rs), eigene Zeilen
 //! (glineswin.rs), G-Code laden und Einrichteblatt (jobwins.rs, sheetwin.rs) öffnen ihre Fenster bzw. Dialoge.
 use crate::gcode::{self, Job};
-use crate::project::is_back;
 use crate::settings::{Settings, Source};
 use crate::texts::plain;
 use crate::theme::{self, Btn, Slot, W};
@@ -45,11 +44,7 @@ impl App {
         if shown.source.is_empty() {
             shown.source = source_line(self, &Settings::load().source);
         }
-        // was entsteht: Maschinen-Art und Formen des aktiven Bettes
-        let n = self.project.shapes().iter().filter(|s| !is_back(s)).count();
-        let what = format!("{} · {}", self.tx.t(&format!("mode.{mode}")), self.tx.tv("reimp.n.shapes", &[("n", n.to_string())]));
-        ui.label(egui::RichText::new(what).font(theme::font(10.2, W::Semi)));
-        ui.add_space(4.0);
+        // wie die App: gleich die Knöpfe (.menu-body, Abstand 6) – ohne eigene Zeile „Art · Formen“
 
         let w = ui.available_width();
         let row = |ui: &mut egui::Ui, icons: &mut crate::icons::Icons, icon: &str, text: &str, enabled: bool| {
@@ -60,17 +55,17 @@ impl App {
         if row(ui, &mut self.icons, "play", &t, true).on_hover_text(self.tx.t("rp.simulateTip")).clicked() {
             shown = self.simulate_gcode();
         }
-        ui.add_space(4.0);
+        ui.add_space(6.0);
         let t = self.tx.t("cost.button");
         if row(ui, &mut self.icons, "cost", &t, true).on_hover_text(self.tx.t("cost.tip")).clicked() {
             self.cost_open();
         }
-        ui.add_space(4.0);
+        ui.add_space(6.0);
         let t = self.tx.t("rp.saveGcode");
         if row(ui, &mut self.icons, "save", &t, true).on_hover_text(self.tx.t("rp.saveGcodeTip")).clicked() {
             shown = self.save_gcode();
         }
-        ui.add_space(4.0);
+        ui.add_space(6.0);
         for (icon, key, tip) in [("puzzle", "glines.btn", "glines.tip"), ("open", "rp.loadGcode", "rp.loadGcodeTip"), ("clipboard", "sheet.btn", "sheet.tip")] {
             if mode == "lathe" && key == "sheet.btn" {
                 continue;
@@ -83,7 +78,7 @@ impl App {
                     _ => self.sheet_open(),
                 }
             }
-            ui.add_space(4.0);
+            ui.add_space(6.0);
         }
 
         // Hinweise des letzten Laufs

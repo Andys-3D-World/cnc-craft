@@ -283,18 +283,19 @@ impl App {
     /// Lage X/Y/Z (Werkstück) oben auf jeder Maschinen-Seite (.dro)
     fn dro(&self, ui: &mut egui::Ui) {
         let w = ui.available_width();
-        let (r, _) = ui.allocate_exact_size(vec2(w, 30.0), Sense::hover());
+        // .dro: drei Spalten mittig, Mono 0,95 rem fett, Einheit klein rechts, Linie darunter (kein Kasten)
+        let (r, _) = ui.allocate_exact_size(vec2(w, 26.0), Sense::hover());
         let p = ui.painter();
-        p.rect_filled(r, 7, BG_INPUT);
-        p.rect_stroke(r, 7, Stroke::new(1.0, BORDER), StrokeKind::Inside);
+        p.line_segment([pos2(r.min.x, r.max.y), pos2(r.max.x, r.max.y)], Stroke::new(1.0, BORDER));
         let pos = self.link.wpos;
         let cols = [Color32::from_rgb(0xff, 0x57, 0x57), Color32::from_rgb(0x34, 0xd1, 0x7b), Color32::from_rgb(0xff, 0xc0, 0x43)];
-        let cw = (w - 30.0) / 3.0;
+        let unit_w = 30.0;
+        let cw = (w - unit_w) / 3.0;
         for (i, a) in ["X", "Y", "Z"].iter().enumerate() {
             let v = pos.map_or("–".to_string(), |p| fmt_mm(p[i]));
-            p.text(pos2(r.min.x + 10.0 + i as f32 * cw, r.center().y), Align2::LEFT_CENTER, format!("{a} {v}"), theme::font(11.5, W::Bold), cols[i]);
+            p.text(pos2(r.min.x + cw * (i as f32 + 0.5), r.center().y - 3.0), Align2::CENTER_CENTER, format!("{a} {v}"), theme::mono(12.35), cols[i]);
         }
-        p.text(pos2(r.max.x - 8.0, r.center().y), Align2::RIGHT_CENTER, "mm", theme::font(9.0, W::Regular), MUTED);
+        p.text(pos2(r.max.x - 4.0, r.center().y - 3.0), Align2::RIGHT_CENTER, "mm", theme::font(8.84, W::Semi), MUTED);
         ui.add_space(4.0);
     }
 
@@ -891,12 +892,12 @@ impl App {
             if ui.add(egui::Slider::new(&mut f, FEED_MIN..=FEED_MAX).step_by(50.0).show_value(false)).changed() {
                 self.mui.feeds[i] = clamp_feed(f);
             }
-            ui.label(egui::RichText::new(format!("{} mm/min", self.mui.feeds[i])).font(theme::font(9.4, W::Regular)).color(MUTED));
+            ui.label(egui::RichText::new(format!("{} mm/min", self.mui.feeds[i])).font(theme::mono(9.36)).color(MUTED));
         });
         // Status & Position
         theme::section(ui, &self.tx.t("m.statusSection"));
         if let Some(m) = self.link.mpos {
-            ui.label(egui::RichText::new(self.tx.tv("m.mpos", &[("x", fmt_mm(m[0])), ("y", fmt_mm(m[1])), ("z", fmt_mm(m[2]))])).font(theme::font(9.6, W::Regular)).color(MUTED));
+            ui.label(egui::RichText::new(self.tx.tv("m.mpos", &[("x", fmt_mm(m[0])), ("y", fmt_mm(m[1])), ("z", fmt_mm(m[2]))])).font(theme::mono(9.4)).color(MUTED));
         }
         let gw = (w - 8.0) / 3.0;
         let mut clicked: Option<&str> = None;
