@@ -27,11 +27,13 @@ struct Uniforms {
     scale: f32,
     bed_h: f32,
     width: f32,
-    _pad: f32,
+    /// 1 = schräg (Entwurf in 3D, design3d.rs): Punkte über die Matrix `m` (mm, Spalten wie WebGL), sonst scale/off
+    persp: f32,
+    m: [[f32; 4]; 4],
 }
 
 const SHADER: &str = r#"
-struct U { canvas: vec2<f32>, off: vec2<f32>, scale: f32, bedh: f32, width: f32, pad: f32 };
+struct U { canvas: vec2<f32>, off: vec2<f32>, scale: f32, bedh: f32, width: f32, persp: f32, m: mat4x4<f32> };
 @group(0) @binding(0) var<uniform> u: U;
 struct VOut {
   @builtin(position) pos: vec4<f32>,
@@ -39,11 +41,30 @@ struct VOut {
   @location(1) side: f32,
   @location(2) hw: f32,
 };
-fn scr(p: vec2<f32>) -> vec2<f32> { return vec2<f32>(p.x * u.scale + u.off.x, (u.bedh - p.y) * u.scale + u.off.y); }
+// z = 0: Punkt liegt hinter der Kamera (nur schräg)
+fn scr(p: vec2<f32>) -> vec3<f32> {
+  if (u.persp > 0.5) {
+    let c = u.m * vec4<f32>(p.x * 0.5, p.y * 0.5, 0.0, 1.0);
+    if (c.w < 1e-3) { return vec3<f32>(0.0, 0.0, 0.0); }
+    let n = c.xy / c.w;
+    return vec3<f32>((n.x + 1.0) * 0.5 * u.canvas.x, (1.0 - n.y) * 0.5 * u.canvas.y, 1.0);
+  }
+  return vec3<f32>(p.x * u.scale + u.off.x, (u.bedh - p.y) * u.scale + u.off.y, 1.0);
+}
 @vertex
 fn vs(@builtin(vertex_index) vi: u32, @location(0) p0: vec2<f32>, @location(1) p1: vec2<f32>, @location(2) col: vec4<f32>) -> VOut {
-  let s0 = scr(p0);
-  let s1 = scr(p1);
+  let q0 = scr(p0);
+  let q1 = scr(p1);
+  if (q0.z < 0.5 || q1.z < 0.5) {
+    var z: VOut;
+    z.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+    z.col = vec4<f32>(0.0, 0.0, 0.0, 0.0);
+    z.side = 0.0;
+    z.hw = 0.0;
+    return z;
+  }
+  let s0 = q0.xy;
+  let s1 = q1.xy;
   let d = s1 - s0;
   let l = length(d);
   var t = vec2<f32>(1.0, 0.0);
@@ -195,7 +216,7 @@ pub struct View {
     lines: Arc<Vec<Inst>>,
     version: u64,
     /// Bett in Welt-Pixeln
-    bed: [f32; 2],
+    pub(crate) bed: [f32; 2],
     /// Mauszeiger in mm (für die Statuszeile)
     pub cursor_mm: Option<[f32; 2]>,
     /// Fläche des letzten Bilds
@@ -206,6 +227,8 @@ pub struct View {
     pub zones: Vec<crate::project::Zone>,
     /// Kamerabild unter der Zeichnung (camunder.rs, vor jedem Bild gesetzt): Textur fürs ganze Bett und Deckkraft
     pub camera: Option<(egui::TextureId, f32)>,
+    /// Entwurf in 3D (design3d.rs): an = dieselbe Zeichnung schräg; to_screen/to_world rechnen dann über die Kamera
+    pub d3: Option<Box<crate::design3d::D3>>,
 }
 
 /// gestrichelter Umriss einer Sperrzone in Bildschirm-Punkten (Farbe, Breite, Striche wie Style::Keep der App)
@@ -236,7 +259,10 @@ impl View {
     fn paint_image(&self, p: &egui::Painter, r: Rect, d: &crate::imgview::Draw, ppp: f32) {
         let s = |c: [f32; 2]| self.to_screen(r, c[0], c[1]);
         let (p0, p1, p3) = (s(d.corners[0]), s(d.corners[1]), s(d.corners[3]));
-        let (tl, tr, br, bl) = (p3, p3 + (p1 - p0), p1, p0);
+        // schräg (3D): die vierte Ecke selbst abbilden (in der Perspektive ist es kein Parallelogramm mehr)
+        let c = d.corners;
+        let tr = if self.d3.is_some() { s([c[3][0] + c[1][0] - c[0][0], c[3][1] + c[1][1] - c[0][1]]) } else { p3 + (p1 - p0) };
+        let (tl, br, bl) = (p3, p1, p0);
         if d.levels.is_empty() {
             p.add(egui::Shape::convex_polygon(vec![tl, tr, br, bl], egui::Color32::from_rgba_unmultiplied(236, 222, 196, 64), Stroke::NONE));
             return;
@@ -267,7 +293,45 @@ impl View {
     }
 
     pub fn new() -> Self {
-        View { scale: 1.0, off: Vec2::ZERO, fit: true, lines: Arc::new(Vec::new()), version: 0, bed: [600.0, 600.0], cursor_mm: None, rect: Rect::NOTHING, images: Vec::new(), zones: Vec::new(), camera: None }
+        View { scale: 1.0, off: Vec2::ZERO, fit: true, lines: Arc::new(Vec::new()), version: 0, bed: [600.0, 600.0], cursor_mm: None, rect: Rect::NOTHING, images: Vec::new(), zones: Vec::new(), camera: None, d3: None }
+    }
+
+    pub fn version(&self) -> u64 {
+        self.version
+    }
+
+    /// die Linien der Zeichnung auf der Grafikkarte; `persp` = Matrix der schrägen Ansicht (Entwurf in 3D)
+    pub(crate) fn paint_lines(&self, p: &egui::Painter, r: Rect, ppp: f32, persp: Option<[[f32; 4]; 4]>) {
+        let u = Uniforms {
+            canvas: [r.width() * ppp, r.height() * ppp],
+            off: [self.off.x * ppp, self.off.y * ppp],
+            scale: self.scale * ppp,
+            bed_h: self.bed[1],
+            width: LINE_W * ppp,
+            persp: if persp.is_some() { 1.0 } else { 0.0 },
+            m: persp.unwrap_or([[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]]),
+        };
+        p.add(egui_wgpu::Callback::new_paint_callback(r, Paint { lines: self.lines.clone(), version: self.version, u }));
+    }
+
+    /// Bilder und Sperrzonen-Füllung unter den Linien (2D und schräg gleich: über to_screen)
+    pub(crate) fn paint_under(&self, p: &egui::Painter, r: Rect, ppp: f32) {
+        for d in &self.images {
+            self.paint_image(p, r, d, ppp);
+        }
+        for z in &self.zones {
+            self.paint_zone_fill(p, r, z);
+        }
+    }
+
+    /// gestrichelter Umriss der Sperrzonen über den Linien
+    pub(crate) fn paint_zone_lines(&self, p: &egui::Painter, r: Rect) {
+        for z in &self.zones {
+            for l in &z.lines {
+                let pts: Vec<Pos2> = l.iter().map(|q| self.to_screen(r, q[0], q[1])).collect();
+                p.extend(zone_dashes(&pts));
+            }
+        }
     }
 
     /// neue Zeichnung (bed in mm)
@@ -284,17 +348,24 @@ impl View {
 
     /// Welt-Pixel → Bildschirm
     pub fn to_screen(&self, r: Rect, x: f32, y: f32) -> Pos2 {
+        if let Some(d) = &self.d3 {
+            return d.screen(r, x as f64 / crate::project::MM_TO_PX, y as f64 / crate::project::MM_TO_PX, 0.0);
+        }
         Pos2::new(r.min.x + x * self.scale + self.off.x, r.min.y + (self.bed[1] - y) * self.scale + self.off.y)
     }
 
     /// Bildschirm → Welt-Pixel
     pub fn to_world(&self, r: Rect, p: Pos2) -> [f64; 2] {
+        if let Some(d) = &self.d3 {
+            let w = d.plane(r, p);
+            return [w.0 * crate::project::MM_TO_PX, w.1 * crate::project::MM_TO_PX];
+        }
         let w = (p - r.min - self.off) / self.scale;
         [w.x as f64, (self.bed[1] - w.y) as f64]
     }
 
     /// ganzes Bett zeigen; Platz lassen für die Lineal-Zahlen (links, unten) und die Statuszeile (unten)
-    fn fit_to(&mut self, r: Rect) {
+    pub(crate) fn fit_to(&mut self, r: Rect) {
         let (left, right, top, bottom) = (46.0, 24.0, 22.0, 54.0);
         let (w, h) = ((r.width() - left - right).max(40.0), (r.height() - top - bottom).max(40.0));
         let s = (w / self.bed[0]).min(h / self.bed[1]);
@@ -307,6 +378,9 @@ impl View {
     /// Zeichenfläche: Mausrad/zwei Finger zoomen um den Mauszeiger; Ziehen verschiebt die Ansicht, wenn `pan`
     /// (Hand-Werkzeug) oder mit der mittleren Taste. Gibt die Antwort für Auswählen und Zeichnen zurück.
     pub fn ui(&mut self, ui: &mut egui::Ui, pan: bool) -> egui::Response {
+        if self.d3.is_some() {
+            return crate::design3d::ui(self, ui, pan);
+        }
         let (r, resp) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
         self.rect = r;
         if self.fit {
@@ -388,32 +462,14 @@ impl View {
             mm += major;
         }
 
-        // Bilder unter den Linien (wie drawImageShape: Bildpunkt (u, v) liegt bei p0 + u·(p1 − p0) + v·(p3 − p0))
-        let ppp = ui.ctx().pixels_per_point();
-        for d in &self.images {
-            self.paint_image(&p, r, d, ppp);
-        }
+        // Bilder unter den Linien (wie drawImageShape: Bildpunkt (u, v) liegt bei p0 + u·(p1 − p0) + v·(p3 − p0)),
         // Sperrzonen: Füllung unter den Linien (wie View2d: Style::Keep)
-        for z in &self.zones {
-            self.paint_zone_fill(&p, r, z);
-        }
+        let ppp = ui.ctx().pixels_per_point();
+        self.paint_under(&p, r, ppp);
         // die Linien der Zeichnung: auf der Grafikkarte
-        let u = Uniforms {
-            canvas: [r.width() * ppp, r.height() * ppp],
-            off: [self.off.x * ppp, self.off.y * ppp],
-            scale: self.scale * ppp,
-            bed_h: self.bed[1],
-            width: LINE_W * ppp,
-            _pad: 0.0,
-        };
-        p.add(egui_wgpu::Callback::new_paint_callback(r, Paint { lines: self.lines.clone(), version: self.version, u }));
+        self.paint_lines(&p, r, ppp, None);
         // Sperrzonen: gestrichelter Umriss darüber (Striche in Bildschirm-Punkten, wie die App)
-        for z in &self.zones {
-            for l in &z.lines {
-                let pts: Vec<Pos2> = l.iter().map(|q| self.to_screen(r, q[0], q[1])).collect();
-                p.extend(zone_dashes(&pts));
-            }
-        }
+        self.paint_zone_lines(&p, r);
         // Nullpunkt-Marke
         let o = self.to_screen(r, 0.0, 0.0);
         if r.contains(o) {
@@ -434,7 +490,7 @@ mod tests {
     fn instance_layout_matches_the_shader() {
         // a (2 × f32), b (2 × f32), Farbe (4 × u8) – so liest der Shader die Stücke
         assert_eq!(std::mem::size_of::<Inst>(), 20);
-        assert_eq!(std::mem::size_of::<Uniforms>(), 32);
+        assert_eq!(std::mem::size_of::<Uniforms>(), 96);
     }
 
     /// gestrichelter Umriss: rot #ff4d4d, 1,5 Punkte, 6 an / 4 aus (ein 30 Punkte langes Stück = 3 Striche)
@@ -447,6 +503,13 @@ mod tests {
             assert_eq!((points[0].x, points[1].x), (i as f32 * 10.0, i as f32 * 10.0 + 6.0));
             assert_eq!((stroke.width, stroke.color), (1.5, egui::Color32::from_rgb(0xff, 0x4d, 0x4d)));
         }
+    }
+
+    #[test]
+    fn line_shader_compiles() {
+        use wgpu::naga;
+        let m = naga::front::wgsl::parse_str(SHADER).unwrap_or_else(|e| panic!("{}", e.emit_to_string(SHADER)));
+        naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty()).validate(&m).unwrap_or_else(|e| panic!("{e:?}"));
     }
 
     #[test]

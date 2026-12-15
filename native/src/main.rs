@@ -859,6 +859,7 @@ mod textwin;
 mod toolpic;
 mod theme;
 mod view2d;
+mod design3d;
 
 use eframe::egui::{self, RichText};
 use eframe::egui_wgpu::{self, wgpu};
