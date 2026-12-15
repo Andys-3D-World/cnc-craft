@@ -1,18 +1,21 @@
 //! FORMBOX (Kiste in beliebiger Form) – Felder, Vorgaben und Grenzen wie src-ui/fbx.rs + gens3.rs (sbx_def, sbx_load, sbx_insert),
 //! Rechnung `shape_outline()`, `sized_area()`, `shape_box()` aus src-tauri/src/shapebox.rs.
-//! Weggelassen (braucht die Umgebung der App): die Formen „Buchstabe/Ziffer“ (Schrift) und „Eigene Form“ (Auswahl im Bett)
-//! sowie die 3D-Ansicht. Ihre gespeicherten Werte (text, font, bold, custom) bleiben beim Speichern erhalten.
+//! „Buchstabe oder Ziffer“ wie letter_area (100 mm hoch, Schrift über fontlib.rs; Einzellinien-Schrift hat keine Fläche),
+//! „Eigene Form“ aus der Auswahl beim Öffnen (around.rs) oder der gespeicherten Form.
 use super::boxkit::{panel_parts, panels_of};
-use super::{check, num, pick, take_bool, take_enum, take_num, Ctx, Generator, Layout, Out};
+use super::orn::{take_row, unpack_area, Packed};
+use super::{check, num, pick, take_bool, take_enum, take_num, take_text, Ctx, Generator, Layout, Out};
+use crate::fontlib;
 use crate::jsmath::{js_num, js_round, to_fixed};
+use crate::polyclip::{self, Multi, Op};
 use crate::shapebox::{shape_box, shape_outline, sized_area, ShapeBoxOptions};
 use eframe::egui;
 use serde_json::{json, Value};
 
-/// Formen in der Reihenfolge der Gruppen (SHAPE_GROUPS ohne letter/custom)
-const KINDS: [&str; 28] = [
+/// Formen in der Reihenfolge der Gruppen (SHAPE_GROUPS)
+const KINDS: [&str; 30] = [
     "circle", "oval", "triangle", "square", "pentagon", "hexagon", "octagon", "heart", "star", "arch", "tree", "bell", "ball", "mitten", "stocking", "sweater", "snowman",
-    "house", "egg", "bunny", "pumpkin", "ghost", "flower", "sun", "shell", "leaf", "acorn", "mushroom",
+    "house", "egg", "bunny", "pumpkin", "ghost", "flower", "sun", "shell", "leaf", "acorn", "mushroom", "letter", "custom",
 ];
 /// Formen, deren Name schon beim Deko-Anhänger steht (shapeLabelKey)
 const ORNAMENT_NAMED: [&str; 16] = ["heart", "star", "arch", "tree", "bell", "ball", "egg", "bunny", "pumpkin", "ghost", "flower", "sun", "shell", "leaf", "acorn", "mushroom"];
@@ -40,29 +43,104 @@ struct Opts {
     wall: Option<String>,
     lid: bool,
     points: f64,
+    text: String,
+    font: String,
+    bold: bool,
+    custom: Packed,
 }
 
 fn defaults() -> Opts {
-    Opts { kind: "heart".into(), w: 120.0, d: 100.0, keep: true, h: 60.0, t: 3.0, kerf: 0.1, finger: 10.0, rim: 3.0, bend: 9.0, tool: 0.0, wall: None, lid: true, points: 5.0 }
+    Opts {
+        kind: "heart".into(),
+        w: 120.0,
+        d: 100.0,
+        keep: true,
+        h: 60.0,
+        t: 3.0,
+        kerf: 0.1,
+        finger: 10.0,
+        rim: 3.0,
+        bend: 9.0,
+        tool: 0.0,
+        wall: None,
+        lid: true,
+        points: 5.0,
+        text: "A".into(),
+        font: "Open Sans".into(),
+        bold: true,
+        custom: Vec::new(),
+    }
+}
+
+/// höchstens zwei Zeichen wie `slice(0, 2)` (UTF-16, halbe Zeichen fallen weg)
+fn two(s: &str) -> String {
+    let mut out = String::new();
+    for ch in s.chars() {
+        if out.encode_utf16().count() + ch.len_utf16() > 2 {
+            break;
+        }
+        out.push(ch);
+    }
+    out
+}
+
+/// Buchstabe/Ziffer als Fläche (letter_area): eine offene Linie (Einzellinien-Schrift) = keine Fläche.
+/// Zweiter Wert: Ersatzschrift genommen
+fn letter_area(text: &str, font: &str, bold: bool) -> Result<(Multi, bool), fontlib::Fail> {
+    let p = crate::textshape::TextParams { height_mm: 100.0, ..crate::textshape::plate_params(text, font, bold, 140.0) };
+    let (t, missing) = fontlib::trace(&p, true)?;
+    if t.closed.iter().any(|c| !c) {
+        return Ok((Vec::new(), missing));
+    }
+    let rings: Vec<Multi> = t
+        .loops
+        .iter()
+        .filter(|l| l.len() >= 3)
+        .map(|l| {
+            let mut r = l.clone();
+            r.push(r[0]);
+            vec![vec![r]]
+        })
+        .collect();
+    Ok((if rings.is_empty() { Vec::new() } else { polyclip::run(Op::Xor, &rings).unwrap_or_default() }, missing))
+}
+
+/// Rohform der Kiste (rawArea) und ein Hinweis zur Schrift
+fn raw_area(b: &Opts, c: &Ctx) -> (Multi, Option<String>) {
+    let tx = c.tx;
+    match b.kind.as_str() {
+        "custom" => (unpack_area(&b.custom), None),
+        "letter" => {
+            let txt = b.text.trim();
+            if txt.is_empty() {
+                return (Vec::new(), None);
+            }
+            match letter_area(txt, &b.font, b.bold) {
+                Ok((m, missing)) => (m, missing.then(|| tx.tv("text.fontMissing", &[("font", b.font.clone()), ("fallback", crate::textshape::FALLBACK_FONT.into())]))),
+                Err(fontlib::Fail::Load(e)) => (Vec::new(), Some(tx.tv("text.fontLoadError", &[("e", e)]))),
+                Err(_) => (Vec::new(), Some(tx.t("nat.fontsMissing"))),
+            }
+        }
+        k => (shape_outline(k, b.points).unwrap_or_default(), None),
+    }
 }
 
 /// Rechen-Auftrag (job() in fbx.rs): Rohform auf Größe, Wandart je Maschine, Fräser nur bei festen Wänden
-fn job(b: &Opts, c: &Ctx, kerf: f64) -> ShapeBoxOptions {
+fn job(b: &Opts, c: &Ctx, raw: &Multi, kerf: f64) -> ShapeBoxOptions {
     let wall = b.wall_of(c.mode);
-    let raw = shape_outline(&b.kind, b.points).unwrap_or_default();
-    let area = if raw.is_empty() { Vec::new() } else { sized_area(&raw, b.w, if b.keep { 0.0 } else { b.d }) };
+    let area = if raw.is_empty() { Vec::new() } else { sized_area(raw, b.w, if b.keep { 0.0 } else { b.d }) };
     ShapeBoxOptions { area, h: b.h, t: b.t, kerf, finger: b.finger, wall: wall.clone(), lid: b.lid, rim: b.rim, bend: b.bend, tool: if wall == "flex" { 0.0 } else { b.tool } }
 }
 
 pub struct ShapeBox {
     o: Opts,
-    /// gespeicherte Werte, die das Probestück nicht bearbeitet (Buchstabe, eigene Form)
-    keep_extra: Vec<(&'static str, Value)>,
+    /// Auswahl beim Öffnen als eigene Form (leer = nichts Passendes ausgewählt)
+    take: Packed,
 }
 
 impl Default for ShapeBox {
     fn default() -> Self {
-        ShapeBox { o: defaults(), keep_extra: Vec::new() }
+        ShapeBox { o: defaults(), take: Vec::new() }
     }
 }
 
@@ -105,7 +183,6 @@ impl Generator for ShapeBox {
     }
     fn reset(&mut self) {
         self.o = defaults();
-        self.keep_extra.clear();
     }
     fn load(&mut self, saved: &str) {
         let Ok(s) = serde_json::from_str::<Value>(saved) else { return };
@@ -123,26 +200,27 @@ impl Generator for ShapeBox {
         let mut wall = String::new();
         take_enum(&s, "wall", &mut wall, &WALLS);
         o.wall = (!wall.is_empty()).then_some(wall);
-        self.keep_extra.clear();
-        for k in ["text", "font", "bold", "custom"] {
-            if let Some(v) = s.get(k) {
-                self.keep_extra.push((k, v.clone()));
-            }
+        take_text(&s, "text", &mut o.text, 2);
+        o.text = two(&o.text);
+        take_text(&s, "font", &mut o.font, 80);
+        take_bool(&s, "bold", &mut o.bold);
+        if let Some(c) = s.get("custom").filter(|c| c.is_array()) {
+            o.custom = serde_json::from_value(c.clone()).unwrap_or_default();
         }
     }
     fn save(&self) -> String {
         let o = self.o.norm();
         let mut v = json!({
             "kind": o.kind, "w": o.w, "d": o.d, "keep": o.keep, "h": o.h, "t": o.t, "kerf": o.kerf, "finger": o.finger, "rim": o.rim, "bend": o.bend,
-            "tool": o.tool, "lid": o.lid, "points": o.points,
+            "tool": o.tool, "lid": o.lid, "points": o.points, "text": o.text, "font": o.font, "bold": o.bold, "custom": o.custom,
         });
         if let Some(w) = &o.wall {
             v["wall"] = json!(w);
         }
-        for (k, x) in &self.keep_extra {
-            v[*k] = x.clone();
-        }
         v.to_string()
+    }
+    fn opened(&mut self, a: &super::around::Around) {
+        self.take = a.take.clone();
     }
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
         let (tx, o) = (c.tx, &mut self.o);
@@ -155,6 +233,17 @@ impl Generator for ShapeBox {
         ui.end_row();
         if o.kind == "star" {
             num(ui, tx.t("fbx.points"), &mut o.points, 4.0, 12.0, 1.0, "");
+        }
+        if o.kind == "letter" {
+            super::text(ui, tx.t("fbx.letter"), &mut o.text, 2);
+            o.text = two(&o.text);
+            ui.label(tx.t("text.font"));
+            crate::textwin::font_combo(ui, tx, "fbx", &mut o.font);
+            ui.end_row();
+            check(ui, tx.t("text.bold"), &mut o.bold);
+        }
+        if o.kind == "custom" {
+            take_row(ui, tx, &self.take, &mut o.custom);
         }
         num(ui, tx.t("fbx.w"), &mut o.w, 0.0, MAX, 1.0, "mm");
         check(ui, tx.t("fbx.keep"), &mut o.keep);
@@ -182,17 +271,21 @@ impl Generator for ShapeBox {
     /// fertige Kiste ohne Schnittspalt, nur ohne Fehler – wie fbx.rs
     fn panels3d(&self, c: &Ctx) -> Option<(Value, f64)> {
         let b = self.o.norm();
-        let ok = shape_box(&job(&b, c, b.kerf))["error"].as_str().unwrap_or("").is_empty();
-        let ps = if ok { shape_box(&job(&b, c, 0.0))["panels"].clone() } else { json!([]) };
+        let raw = raw_area(&b, c).0;
+        let ok = shape_box(&job(&b, c, &raw, b.kerf))["error"].as_str().unwrap_or("").is_empty();
+        let ps = if ok { shape_box(&job(&b, c, &raw, 0.0))["panels"].clone() } else { json!([]) };
         Some((ps, b.t))
     }
     fn build(&self, c: &Ctx) -> Out {
         let (tx, b) = (c.tx, self.o.norm());
         let wall = b.wall_of(c.mode);
-        let r = shape_box(&job(&b, c, b.kerf));
+        let (raw, note) = raw_area(&b, c);
+        let mut warn: Vec<String> = note.into_iter().collect();
+        let r = shape_box(&job(&b, c, &raw, b.kerf));
         let e = r["error"].as_str().unwrap_or("");
         if !e.is_empty() {
-            return Out { warn: vec![tx.tv(e, &[("t", js_num(b.t))])], ..Default::default() };
+            warn.push(tx.tv(e, &[("t", js_num(b.t))]));
+            return Out { warn, ..Default::default() };
         }
         let g = |k: &str| r[k].as_f64().unwrap_or(f64::NAN);
         let ps = panels_of(&r["panels"]);
@@ -202,7 +295,6 @@ impl Generator for ShapeBox {
             s.push_str(" · ");
             s.push_str(&tx.tv("fbx.stripLen", &[("l", l.join(" + "))]));
         }
-        let mut warn = Vec::new();
         let dropped = g("dropped");
         if dropped != 0.0 && !dropped.is_nan() {
             s.push_str(" · ");
@@ -250,21 +342,51 @@ mod tests {
     }
 
     #[test]
-    fn too_small_gives_an_error_message_and_extras_survive() {
+    fn too_small_gives_an_error_message_and_texts_exist() {
         let tx = Texts::new("en");
         let mut g = ShapeBox::default();
-        g.load(r#"{"w":0.5,"kind":"letter","text":"A","font":"Pacifico","custom":[[[0,0],[1,0],[1,1]]]}"#);
-        assert_eq!(g.o.kind, "heart");
+        g.load(r#"{"w":0.5,"kind":"letter","text":"ABC","font":"Pacifico","custom":[[[0,0],[1,0],[1,1]]]}"#);
+        assert_eq!((g.o.kind.as_str(), g.o.text.as_str(), g.o.font.as_str()), ("letter", "AB", "Pacifico"));
         let s: Value = serde_json::from_str(&g.save()).unwrap();
-        assert_eq!(s["text"], "A");
-        assert!(s["custom"].is_array());
+        assert_eq!((&s["text"], &s["custom"]), (&json!("AB"), &json!([[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]]])));
+        assert!(!g.build(&ctx(&tx)).ok());
         g.o.h = 0.0;
         g.o.w = 120.0;
         let _ = g.build(&ctx(&tx));
         let mut keys: Vec<String> = KINDS.iter().map(|k| label_key(k)).collect();
-        keys.extend(["fbx.shape", "fbx.points", "fbx.w", "fbx.keep", "fbx.d", "fbx.h", "box.t", "fbx.wall", "fbx.wall.flex", "fbx.wall.segments", "fbx.bend", "box.tool", "fbx.lid",
+        keys.extend(["fbx.letter", "fbx.take", "fbx.customSet", "fbx.customNone", "text.font", "text.bold", "fbx.shape", "fbx.points", "fbx.w", "fbx.keep", "fbx.d", "fbx.h", "box.t", "fbx.wall", "fbx.wall.flex", "fbx.wall.segments", "fbx.bend", "box.tool", "fbx.lid",
             "fbx.finger", "fbx.rim", "box.kerf", "fbx.info", "fbx.stripLen", "fbx.warn.dropped", "fbx.warn.bed", "fbx.note.flex", "fbx.note.segments", "fbx.note.fit", "box.done",
             "fbx.err.noShape", "fbx.err.tooSmall", "fbx.err.tight", "fbx.err.narrow"].map(String::from));
         assert!(crate::gens::boxkit::missing(&keys).is_empty(), "{:?}", crate::gens::boxkit::missing(&keys));
+    }
+
+    /// Buchstabe: Fläche aus der Schrift (Loch im A fällt als Kiste weg wie in der App), Einzellinien-Schrift geht nicht;
+    /// eigene Form: Auswahl beim Öffnen, so breit wie eingegeben
+    #[test]
+    fn letter_and_own_shape() {
+        use super::super::around::Around;
+        let tx = Texts::new("en");
+        let c = ctx(&tx);
+        let (a, missing) = letter_area("A", "Open Sans", true).ok().unwrap();
+        assert!(!missing && a.len() == 1 && a[0].len() == 2, "{}", a.len());
+        assert!(letter_area("A", crate::textshape::SINGLE_LINE_FONT, false).ok().unwrap().0.is_empty());
+        let mut g = ShapeBox::default();
+        g.load(r#"{"kind":"letter","text":"B","w":150}"#);
+        let width = |o: &Out| {
+            let xs: Vec<f64> = o.parts[0].lines[0].pts.iter().map(|p| p[0]).collect();
+            xs.iter().cloned().fold(f64::MIN, f64::max) - xs.iter().cloned().fold(f64::MAX, f64::min)
+        };
+        let o = g.build(&c);
+        assert!(o.ok() && (width(&o) - 150.1).abs() < 0.1, "{:?}", o.warn);
+        g.o.text = " ".into();
+        assert_eq!(g.build(&c).warn, vec![tx.t("fbx.err.noShape")]);
+        // eigene Form: ohne Auswahl nichts, mit Auswahl ein Dreieck
+        g.o.kind = "custom".into();
+        assert!(!g.build(&c).ok());
+        let tri = json!({ "id": "t", "type": "polyline", "closed": true, "points": [{ "x": 0, "y": 0 }, { "x": 80, "y": 0 }, { "x": 40, "y": 60 }] });
+        g.opened(&Around::of(&[&tri], vec![]));
+        g.o.custom = g.take.clone();
+        let o = g.build(&c);
+        assert!(o.ok() && (width(&o) - 150.1).abs() < 0.1, "{:?}", o.warn);
     }
 }

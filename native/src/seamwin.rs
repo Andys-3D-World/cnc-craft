@@ -349,19 +349,14 @@ impl SeamWin {
 
     /// Stücke erzeugen (make_pieces in splitjob.rs): an die Bett-Ecke, Aufteilung mit Fingerabdruck ins Bett, Stück-Betten
     /// füllen. Gibt die Meldungen fürs Protokoll
-    pub fn make(&mut self, p: &mut Project, tx: &Texts) -> Result<Vec<String>, String> {
+    pub fn make(&mut self, p: &mut Project, tx: &Texts, seed: &mut u64) -> Result<Vec<String>, String> {
         let kit = self.kit(p, tx);
         let r = self.res.as_ref().ok_or("split")?;
         let mut pieces = r.pieces.clone();
         for pc in &mut pieces {
             sc::place_at_corner(pc, kit.bed)?;
-            // Bilder zuschneiden kann das Probestück nicht: ein Bild über einer Fuge bleibt ganz (wie in der App, wenn
-            // das Zuschneiden nicht geht)
-            for s in &mut pc.shapes {
-                if let Some(o) = s.as_object_mut() {
-                    o.shift_remove("cropMm");
-                }
-            }
+            // Bilder über einer Fuge auf den Rahmen ihres Stücks zuschneiden (crop_images); geht das nicht, bleiben sie ganz
+            crate::imgcut::crop_piece_images(&mut pc.shapes, seed);
             kit.unmap(p, &mut pc.shapes);
         }
         let fp = kit.fingerprint(&self.draft).ok_or("split: no fingerprint (Rust)")?;
@@ -749,7 +744,7 @@ impl App {
     }
 
     fn seam_make(&mut self) {
-        match self.edw.seam.make(&mut self.project, &self.tx) {
+        match self.edw.seam.make(&mut self.project, &self.tx, &mut self.ed.seed) {
             Ok(log) => {
                 // wie nach dem Verschieben auf ein anderes Bett: der Verlauf beginnt neu (Betten kamen dazu oder fielen weg)
                 let tool = self.ed.tool;
@@ -1014,7 +1009,7 @@ mod tests {
         // Stücke machen
         let (_, make) = w.act(Act::Make, &mut p, &tx, &mut seed);
         assert!(make && w.ask.is_none());
-        let log = w.make(&mut p, &tx).unwrap();
+        let log = w.make(&mut p, &tx, &mut 90_000).unwrap();
         assert!(log[0].contains("A1, B1"), "{log:?}");
         assert_eq!(p.beds.len(), 3);
         assert_eq!(p.shapes(), &shapes_before[..], "the original stays");
@@ -1037,7 +1032,7 @@ mod tests {
         assert!(!make && w.ask == Some(Ask::Remake(2)));
         let (_, make) = w.act(Act::Yes, &mut p, &tx, &mut seed);
         assert!(make);
-        w.make(&mut p, &tx).unwrap();
+        w.make(&mut p, &tx, &mut 90_000).unwrap();
         assert_eq!(p.beds.len(), 3);
         // vom Stück-Bett aus: zurück zum Original
         p.set_active(2);
@@ -1066,7 +1061,7 @@ mod tests {
         let (_, make) = w.act(Act::Make, &mut p, &tx, &mut seed);
         let make = make || matches!(w.ask, Some(Ask::NoFit(_))) && w.act(Act::Yes, &mut p, &tx, &mut seed).1;
         assert!(make);
-        w.make(&mut p, &tx).unwrap();
+        w.make(&mut p, &tx, &mut 90_000).unwrap();
         assert_eq!(p.beds.len(), 7);
         let mut w = SeamWin::default();
         w.open(&mut p, Settings::from_map(Default::default()), &tx, &mut seed);
@@ -1078,7 +1073,7 @@ mod tests {
             make = w.act(Act::Yes, &mut p, &tx, &mut seed).1;
         }
         assert!(make);
-        w.make(&mut p, &tx).unwrap();
+        w.make(&mut p, &tx, &mut 90_000).unwrap();
         assert_eq!(p.beds.len(), 3);
         let names: Vec<String> = (1..3).map(|i| sc::bed_piece(&p, i).unwrap().1).collect();
         assert_eq!(names, ["A1", "B1"]);

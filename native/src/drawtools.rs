@@ -170,6 +170,12 @@ pub struct DrawState {
     pub ctrl_alt: bool,
     /// fertiges Messergebnis (bleibt stehen, bis neu gemessen wird)
     pub measure: Option<([f64; 2], [f64; 2])>,
+    /// Maus ohne Fang (letzte Lage über der Zeichenfläche)
+    raw: [f64; 2],
+    /// getippte Maße beim Zeichnen (typedbox.rs)
+    pub typed: Option<crate::typedbox::Typed>,
+    /// Griffe, Verschieben und Pfeiltasten der Auswahl (selgrip.rs)
+    pub grip: crate::selgrip::GripState,
 }
 
 // ------------------------------------------------------------------ Formen (createPolyline/createCircle/createArc)
@@ -223,7 +229,7 @@ pub fn drag_rect(a: [f64; 2], b: [f64; 2], shift: bool, center: bool) -> [f64; 4
 }
 
 /// Von der Mitte aus? Ellipse: immer, außer mit Strg/Alt. Rechteck & Co.: nur mit Strg/Alt
-fn from_center(tool: Tool, ctrl_alt: bool) -> bool {
+pub(crate) fn from_center(tool: Tool, ctrl_alt: bool) -> bool {
     if tool == Tool::Ellipse {
         !ctrl_alt
     } else {
@@ -597,13 +603,15 @@ impl App {
         self.dt.drag_start = None;
         self.dt.click_draw = false;
         self.dt.down = false;
+        self.dt.typed = None;
+        self.grip_cancel();
         self.cv_cancel();
         self.ms_cancel();
     }
 
     /// Escape: laufende Zeichnung abbrechen (true = etwas abgebrochen)
     pub fn dt_escape(&mut self) -> bool {
-        let busy = !self.dt.pts.is_empty() || self.dt.drag_start.is_some() || self.dt.measure.is_some();
+        let busy = self.grip_cancel() || !self.dt.pts.is_empty() || self.dt.drag_start.is_some() || self.dt.measure.is_some();
         self.dt.measure = None;
         let other = self.cv_escape() | self.ms_escape() | self.con_escape();
         if busy {
@@ -618,13 +626,16 @@ impl App {
         self.dt.shift = m.shift;
         self.dt.ctrl_alt = m.command || m.ctrl || m.alt;
         self.dt.snap_kind = None;
-        if let Some(p) = resp.hover_pos().or_else(|| resp.interact_pointer_pos()) {
-            let raw = self.view.to_world(vr, p);
+        self.typed_start(ui.ctx());
+        let at = resp.hover_pos().or_else(|| resp.interact_pointer_pos()).map(|p| self.view.to_world(vr, p));
+        if let Some(raw) = at.or(self.dt.typed.is_some().then_some(self.dt.raw)) {
+            self.dt.raw = raw;
             let tool = self.ed.tool;
             if tool.draws() || tool == Tool::Measure || tool == Tool::Text {
                 let (w, k) = self.snap_full(raw);
                 self.dt.world = w;
                 self.dt.snap_kind = k;
+                self.typed_lock();
             } else {
                 self.dt.world = raw;
             }
@@ -660,12 +671,25 @@ impl App {
                     if self.dt.drag_start.is_some() {
                         self.finish_drag_draw();
                     }
+                    // Werte verbraucht; nach dem ersten Klick warten Rechteck & Co. noch auf den zweiten
+                    if self.dt.drag_start.is_none() {
+                        self.dt.typed = None;
+                    }
                 }
             }
         }
     }
 
-    fn finish_drag_draw(&mut self) {
+    /// Hinweis zum Werkzeug in der Statuszeile; mit „Zahl tippen“, wo das geht (tool_hint)
+    pub(crate) fn dt_hint(&self) -> String {
+        let h = self.tx.t(&format!("hint.{}", self.ed.tool.name()));
+        if crate::typedbox::fields_for(self.ed.tool).is_some() {
+            return format!("{h} · {}", self.tx.t("hint.typed"));
+        }
+        h
+    }
+
+    pub(crate) fn finish_drag_draw(&mut self) {
         let Some(start) = self.dt.drag_start else { return };
         let tool = self.ed.tool;
         let w = self.dt.world;
@@ -751,6 +775,9 @@ impl App {
         let tool = self.ed.tool;
         let w = self.dt.world;
         let mm = |v: f64| fix(v / MM_TO_PX, 2);
+        if tool == Tool::Select {
+            return self.dt.grip.label.clone();
+        }
         if tool == Tool::Line {
             let last = self.ed.line.last()?;
             let l = hypot2(w[0] - last[0], w[1] - last[1]);
@@ -869,6 +896,9 @@ impl App {
         }
         if let Some(k) = self.dt.snap_kind {
             draw_snap_marker(p, scr(w), k);
+        }
+        if let Some((q, k)) = self.dt.grip.snap {
+            draw_snap_marker(p, scr(q), k);
         }
         if let (Some(text), Some(h)) = (self.dt_label(), hover) {
             if vr.contains(h) {

@@ -8770,7 +8770,6 @@
   "nat.date.long": "{d} {m} {y}",
   "nat.date.iso": "RRRR-MM-DD",
   "nat.birth.noImages": "Własne obrazy nie działają jeszcze w wersji próbnej – użyj do tego zwykłej aplikacji.",
-  "nat.tileImages": "[Kafelki] Wersja próbna nie potrafi jeszcze dzielić obrazów na kafelki – usuń obrazy z zaznaczenia lub podziel w zwykłej aplikacji.",
   "nat.lib.note": "Zmiany wprowadzone tutaj zostają w wersji próbnej: czyta ona biblioteki zwykłej aplikacji, ale własne zmiany zapisuje w osobnym pliku. Zwykła aplikacja ich nie widzi.",
   "nat.lib.reset": "Wartości aplikacji",
   "nat.lib.resetTip": "Zapomnij własne zmiany wersji próbnej w tej bibliotece i pokaż znów wartości zwykłej aplikacji",

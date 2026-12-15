@@ -277,18 +277,37 @@ fn matches(name: &str, q: &str) -> bool {
 /// Schriftliste mit Suche: mitgelieferte nach Art, dann Systemschriften (werden beim ersten Zeigen gesucht).
 /// true = eine Schrift wurde gewählt
 pub fn font_list(ui: &mut egui::Ui, tx: &Texts, id: &str, font: &mut String, search: &mut String, height: f32) -> bool {
-    ui.add(egui::TextEdit::singleline(search).hint_text(tx.t("text.fontSearch")).desired_width(f32::INFINITY));
+    ui.horizontal(|ui| {
+        if ui.small_button("↻").on_hover_text(tx.t("text.fontRefresh")).clicked() {
+            fontlib::refresh_system();
+        }
+        ui.add(egui::TextEdit::singleline(search).hint_text(tx.t("text.fontSearch")).desired_width(f32::INFINITY));
+    });
     if fontlib::root().is_none() {
         ui.label(RichText::new(tx.t("nat.fontsMissing")).color(WARNING).small());
     }
     let q = search.trim().to_lowercase();
     let mut rows: Vec<Row> = Vec::new();
+    let own = crate::userfonts::names();
+    let favs = favourites(ui);
+    let fav: Vec<String> = favs.into_iter().filter(|f| matches(f, &q) && known(f, &own)).collect();
+    if !fav.is_empty() {
+        rows.push(Row::Head(format!("★ {}", tx.t("ft.favs"))));
+        rows.extend(fav.into_iter().map(Row::Font));
+    }
     for cat in CATS {
-        let list: Vec<&fontlib::Bundled> = fontlib::bundled().iter().filter(|b| b.cat == cat && matches(&b.family, &q)).collect();
+        // gesucht wird auch nach der Art (wie fontpick.rs)
+        let in_cat = matches(&tx.t(&format!("text.cat.{cat}")), &q);
+        let list: Vec<&fontlib::Bundled> = fontlib::bundled().iter().filter(|b| b.cat == cat && (in_cat || matches(&b.family, &q))).collect();
         if !list.is_empty() {
             rows.push(Row::Head(tx.t(&format!("text.cat.{cat}"))));
             rows.extend(list.into_iter().map(|b| Row::Font(b.family.clone())));
         }
+    }
+    let own: Vec<String> = own.into_iter().filter(|f| matches(f, &q)).collect();
+    if !own.is_empty() {
+        rows.push(Row::Head(tx.t("text.fontCustom")));
+        rows.extend(own.into_iter().map(Row::Font));
     }
     let before = rows.len();
     match fontlib::system(true) {
@@ -330,7 +349,57 @@ pub fn font_list(ui: &mut egui::Ui, tx: &Texts, id: &str, font: &mut String, sea
             }
         }
     });
-    picked
+    font_file_row(ui, tx, id, font) || picked
+}
+
+/// Favoriten der Schriftprobe (cnc_craft_font_favs), alle 2 s neu gelesen
+fn favourites(ui: &egui::Ui) -> Vec<String> {
+    let key = egui::Id::unique("font-favs");
+    let now = ui.input(|i| i.time);
+    if let Some((t, l)) = ui.data(|d| d.get_temp::<(f64, Vec<String>)>(key)) {
+        if now - t < 2.0 {
+            return l;
+        }
+    }
+    let l: Vec<String> = crate::settings::Settings::load()
+        .json("cnc_craft_font_favs")
+        .and_then(|v| v.as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()))
+        .unwrap_or_default();
+    ui.data_mut(|d| d.insert_temp(key, (now, l.clone())));
+    l
+}
+
+/// Schrift ist da: mitgeliefert, eigene oder im System
+fn known(f: &str, own: &[String]) -> bool {
+    let sys = || match fontlib::system(false) {
+        SysList::Ready(l) => l.families.iter().any(|x| x == f),
+        _ => false,
+    };
+    fontlib::find_bundled(f).is_some() || own.iter().any(|x| x == f) || sys()
+}
+
+/// Unter der Liste: eigene Schriftdatei laden (bleibt gespeichert, die erste neue ist danach gewählt) und der Hinweis dazu
+fn font_file_row(ui: &mut egui::Ui, tx: &Texts, id: &str, font: &mut String) -> bool {
+    let key = egui::Id::unique(("font-file-err", id));
+    let mut got = false;
+    if ui.button(tx.t("text.fontLoadFile")).clicked() {
+        if let Some((names, _)) = crate::userfonts::choose_and_add(&tx.t("text.fontLoadFile"), &tx.t("text.fontFileFilter")) {
+            match names.first() {
+                Some(n) => {
+                    *font = n.clone();
+                    got = true;
+                    ui.data_mut(|d| d.remove::<String>(key));
+                }
+                None => {
+                    ui.data_mut(|d| d.insert_temp(key, tx.tv("text.fontLoadError", &[("e", "no-font".into())])));
+                }
+            }
+        }
+    }
+    let err = ui.data(|d| d.get_temp::<String>(key));
+    let col = if err.is_some() { WARNING } else { MUTED };
+    ui.label(RichText::new(err.unwrap_or_else(|| tx.t("text.fontInstallHint"))).small().color(col));
+    got
 }
 
 /// Schriftwahl als Aufklapp-Feld (Generatoren): Name, darunter Suche und Liste

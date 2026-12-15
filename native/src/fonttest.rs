@@ -310,18 +310,7 @@ impl FontTest {
 
     /// eigene Schriftdateien wählen und aufnehmen (add_fonts in src-ui/fonth.rs); Meldung fürs Protokoll
     fn add_fonts(&mut self, tx: &Texts) -> Option<String> {
-        let files = crate::filedlg::FileDialog::new().set_title(tx.t("ft.add")).add_filter(tx.t("text.fontFileFilter"), &["ttf", "otf", "woff", "woff2", "zip", "TTF", "OTF", "WOFF", "WOFF2", "ZIP"]).pick_files()?;
-        let mut read: Vec<(String, Vec<u8>)> = vec![];
-        let mut unreadable = 0;
-        for p in files {
-            let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-            match std::fs::metadata(&p).ok().filter(|m| m.len() as usize <= crate::user_fonts::MAX_BYTES * 10).and_then(|_| std::fs::read(&p).ok()) {
-                Some(d) => read.push((name, d)),
-                None => unreadable += 1,
-            }
-        }
-        let (names, bad) = crate::userfonts::add_files(read);
-        let bad = bad + unreadable;
+        let (names, bad) = crate::userfonts::choose_and_add(&tx.t("ft.add"), &tx.t("text.fontFileFilter"))?;
         if !names.is_empty() {
             self.o.src = "custom".into();
             self.o.cat = String::new();

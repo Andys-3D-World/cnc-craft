@@ -8770,7 +8770,6 @@
   "nat.date.long": "{d}. {m} {y}",
   "nat.date.iso": "JJJJ-MM-TT",
   "nat.birth.noImages": "Eigene Bilder gehen im Probestück noch nicht – dafür die normale App nehmen.",
-  "nat.tileImages": "[Kacheln] Bilder kann das Probestück noch nicht in Kacheln teilen – nimm die Bilder aus der Auswahl oder teile in der normalen App.",
   "nat.lib.note": "Änderungen hier bleiben im Probestück: Es liest die Bibliotheken der normalen App, speichert eigene Änderungen aber in einer eigenen Datei. Die normale App sieht sie nicht.",
   "nat.lib.reset": "Werte der App",
   "nat.lib.resetTip": "Eigene Änderungen des Probestücks an dieser Bibliothek vergessen und wieder die Werte der normalen App zeigen",

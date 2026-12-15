@@ -2,8 +2,7 @@
 //! auf Pfad (Werkzeug-Fenster aus src-ui/edtools2.rs), in Kacheln teilen (src-ui/cmdw.rs, tile_open). Gerechnet wird in
 //! editcmd2.rs. Jede Ausführung ist genau ein Rückgängig-Schritt; danach ist ausgewählt, was die App auswählt. Die Vorschau
 //! (Stege, gesetzte Buchstaben) zeichnet `edit2_overlay` in die Zeichenfläche, solange das Fenster offen ist.
-//! Werte bleiben bis zum Beenden (die App merkt sich Lücke, Stege und Kacheln im localStorage – das Probestück liest die
-//! Einstellungen der App nur).
+//! Werte merkt sich edstore.rs.
 use crate::editcmd::{Ctx, Msg};
 use crate::editcmd2::{self as e2, StbOpts, StbSrc, TileOpts, TpFields, TpGlyphs, TpInit};
 use crate::fontlib::Fail;
@@ -59,14 +58,14 @@ pub struct EdWin2 {
     /// Bett, auf dem das Fenster aufging (anderes Bett oder anderes Projekt = Fenster zu)
     bed: usize,
     heal: Option<HealWin>,
-    heal_tol: f64,
+    pub(crate) heal_tol: f64,
     stb: Option<StbWin>,
-    stb_o: StbOpts,
+    pub(crate) stb_o: StbOpts,
     tp: Option<TpWin>,
-    tile: Option<TileOpts>,
+    pub(crate) tile: Option<TileOpts>,
     ko: Option<KoWin>,
-    /// zuletzt übernommene Höhe und Luft (die App merkt sie in cnc_craft_keepout_defaults – das Probestück liest nur)
-    ko_last: Option<(f64, f64)>,
+    /// zuletzt übernommene Höhe und Luft (cnc_craft_keepout_defaults)
+    pub(crate) ko_last: Option<(f64, f64)>,
 }
 
 impl EdWin2 {
@@ -110,6 +109,7 @@ impl App {
     /// Befehl aus diesem Teil; false = nicht von hier
     pub(crate) fn edit2_command(&mut self, name: &str) -> bool {
         let Some(name) = WORKS2.iter().copied().find(|n| *n == name) else { return false };
+        self.ed_recall(name);
         let shapes = self.project.shapes();
         let sel = &self.ed.sel;
         let w = &mut self.edw.more;
@@ -229,6 +229,7 @@ impl App {
             }
             h.locked = true;
             let ids = h.ids.clone();
+            self.ed_remember("heal");
             let mut out = Vec::new();
             self.ed.change(&mut self.project, |s, sel, seed| out = e2::heal(s, sel, seed, &ids, tol));
             self.refresh(false);
@@ -253,6 +254,7 @@ impl App {
             let ids = sw.src.ids.clone();
             // gemerkt werden Breite, Zahl, „kürzester Weg“ und Richtung (die äußerste Kontur wird jedes Mal geschätzt)
             self.edw.more.stb_o = sw.o.clone();
+            self.ed_remember("stencilBridge");
             self.edit_run(|s, sel, seed| e2::stencil_apply(s, sel, seed, &ids, &res));
             return true;
         }
@@ -294,6 +296,7 @@ impl App {
         let (run, close) = tiles_ui(ctx, &self.tx, o, bed, size);
         if run {
             let o = o.clone();
+            self.ed_remember("tiles");
             let ctx_e = Ctx::of(&self.project);
             let mut out = e2::TilesOut { msgs: Vec::new(), to_beds: Vec::new() };
             self.ed.change(&mut self.project, |s, sel, seed| out = e2::tiles(s, sel, seed, &o, bed, &ctx_e));
@@ -323,6 +326,7 @@ impl App {
                 }
                 let ids = k.ids.clone();
                 self.edw.more.ko_last = Some((h, m));
+                self.ed_remember("keepOut");
                 self.edit_run(|s, _, _| ko_apply(s, &ids, Some((h, m))));
                 true
             }
@@ -634,7 +638,7 @@ pub const KEYS_USED2: &[&str] = &[
     "topath.overflow", "topath.empty", "topath.done", "text.placeholder", "text.font", "text.height", "text.bold", "text.italic",
     "text.fontMissing", "text.fontLoadError", "text.fontLoading", "nat.fontsMissing", "tile.title", "tile.desc", "tile.w", "tile.h",
     "tile.useBed", "tile.beds", "tile.marks", "tile.info", "tile.run", "tile.select", "tile.tooMany", "tile.doneBeds", "tile.done",
-    "nat.tileImages", "ops.empty", "dlg.cancel", "ko.title", "ko.hint", "ko.height", "ko.margin", "ko.safe", "ko.bad", "ko.apply",
+    "tile.imageRotated", "ops.empty", "dlg.cancel", "ko.title", "ko.hint", "ko.height", "ko.margin", "ko.safe", "ko.bad", "ko.apply",
     "ko.remove", "ko.cancel", "ko.selectFirst", "ko.applied", "ko.removed",
 ];
 

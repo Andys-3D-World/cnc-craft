@@ -3,7 +3,8 @@
 //! draw_badges (Marken T1, T2 … links über jeder Gruppe, nur wenn mehr als ein Werkzeug benutzt wird). Schalter wie in
 //! der App: cnc_craft_editor_options.showTools (ab Werk an), geschrieben nur in trial-settings.json.
 //! Fräse: Fräser der Form (toolId → aktives → erstes); Plasma: Schnitt der Form (Fuge, mindestens 0,3 mm). Laser und
-//! Plotter: nichts. Taschen-Füllung und die rote Strichlinie „Fräser passt nicht“ zeigt das Probestück noch nicht.
+//! Plotter: nichts. Taschen sind ganz gefüllt (die Fläche wird abgetragen); wo der Fräser nicht hineinpasst, liegt der
+//! Umriss rot gestrichelt darüber (Style::Normal mit too_big in src-ui/lib.rs).
 use crate::natstore::Store;
 use crate::polyoffset;
 use crate::project::MM_TO_PX;
@@ -70,7 +71,9 @@ impl Tools {
 
 /// Band einer Form: Durchmesser (mm) und Farbe
 pub fn band(tools: &Tools, mode: &str, s: &Value) -> Option<(f64, Color32)> {
-    if s.get("type").and_then(Value::as_str) == Some("image") {
+    // Bilder, Sperrzonen und „nicht fräsen“ haben keine Fräserbreite (lookOf in view2dRust.ts)
+    let on = |k: &str| s.get(k).is_some_and(|v| !v.is_null() && v.as_bool() != Some(false));
+    if s.get("type").and_then(Value::as_str) == Some("image") || on("keepOut") || on("noMill") {
         return None;
     }
     match mode {
@@ -120,6 +123,16 @@ pub fn band_paths(s: &Value, d: f64) -> Vec<(Vec<[f64; 2]>, bool)> {
         // wie ring() in src-ui/lib.rs
         return vec![(shapes::make_ellipse_points(n("x"), n("y"), r, r).iter().map(|q| [q.x, q.y]).collect(), true)];
     }
+    if kind == "arc" {
+        let Some(g) = shapes::arc_geometry(s) else { return Vec::new() };
+        let r = g.r + if m == "pocket" { 0.0 } else { sign * r_px };
+        if !(r > 0.01) {
+            return Vec::new();
+        }
+        let k = ((g.sweep.abs() * 24.0).ceil() as usize).max(8);
+        let at = |i: usize| g.start + g.sweep * (i as f64 / k as f64);
+        return vec![((0..=k).map(|i| [g.cx + r * at(i).cos(), g.cy + r * at(i).sin()]).collect(), false)];
+    }
     let mut out = Vec::new();
     for p in shapes::shape_to_paths(s) {
         let pts: Vec<[f64; 2]> = p.pts.iter().map(|q| [q.x, q.y]).collect();
@@ -136,6 +149,18 @@ pub fn band_paths(s: &Value, d: f64) -> Vec<(Vec<[f64; 2]>, bool)> {
         }
     }
     out
+}
+
+/// Der Fräser passt nicht: die versetzte Bahn verschwindet (too_big in src-ui/lib.rs)
+pub fn too_big(s: &Value, d: f64) -> bool {
+    let m = s.get("millingMode").and_then(Value::as_str).unwrap_or("");
+    if !(d > 0.0) || matches!(m, "vcarve" | "vplug" | "drill") || !band_paths(s, d).is_empty() {
+        return false;
+    }
+    match s.get("type").and_then(Value::as_str) {
+        Some("arc") => shapes::arc_geometry(s).is_some(),
+        _ => shapes::shape_to_paths(s).iter().any(|p| p.closed && p.pts.len() > 1),
+    }
 }
 
 /// Marken T1, T2 … je Gruppe und Werkzeug (toolBadges): Text, Farbe, linke Kante, obere Kante (Welt-Pixel)
@@ -191,6 +216,10 @@ pub struct BandArea {
     pub dots: Vec<[f64; 2]>,
     /// Haltestege auf der Bahn (gelbe Stücke, so breit wie der Fräser)
     pub tabs: Vec<Vec<[f64; 2]>>,
+    /// Tasche: die ganze Fläche (eigene Schicht wie in der App, am Band also etwas dunkler)
+    pub pocket: Vec<[f32; 2]>,
+    /// Fräser passt nicht: Umriss, rot gestrichelt
+    pub no_fit: Vec<Vec<[f64; 2]>>,
 }
 
 /// `tabs`: Art der Haltestege wie look.tabs in src/view2dRust.ts ("mill" mit Höhe, "plasma" ohne)
@@ -211,6 +240,21 @@ pub fn band_area(s: &Value, d: f64, col: Color32, tabs: &str) -> BandArea {
     a.tris = crate::matview::even_odd_tris(&rings);
     // Bahn der Haltestege: erste versetzte Kontur (außen/innen; nicht bei Taschen, wie tab_ring in src-ui/lib.rs)
     let m = s.get("millingMode").and_then(Value::as_str).filter(|m| !m.is_empty()).unwrap_or("outside");
+    if m == "pocket" {
+        let area: Vec<Vec<[f64; 2]>> = shapes::shape_to_paths(s).iter().filter(|p| p.closed && p.pts.len() > 2).map(|p| p.pts.iter().map(|q| [q.x, q.y]).collect()).collect();
+        a.pocket = crate::matview::even_odd_tris(&area);
+    }
+    if too_big(s, d) {
+        for p in shapes::shape_to_paths(s) {
+            let mut l: Vec<[f64; 2]> = p.pts.iter().map(|q| [q.x, q.y]).collect();
+            if l.len() > 1 {
+                if p.closed {
+                    l.push(l[0]);
+                }
+                a.no_fit.push(l);
+            }
+        }
+    }
     if m == "outside" || m == "inside" {
         if let Some((ring, _)) = band_paths(s, d).into_iter().find(|(p, c)| *c && p.len() > 2) {
             a.tabs = tab_pieces(s, &ring, rt, tabs == "mill");
@@ -311,7 +355,7 @@ pub fn paint(p: &egui::Painter, view: &View, vr: Rect, mode: &str, shapes_: &[Va
         for s in shapes_ {
             let Some((d, col)) = band(tools, mode, s) else { continue };
             let a = band_area(s, d, col.gamma_multiply(BAND_ALPHA), if mode == "plasma" { "plasma" } else { "mill" });
-            segs += a.tris.len() + a.lines.iter().map(Vec::len).sum::<usize>();
+            segs += a.tris.len() + a.pocket.len() + a.lines.iter().map(Vec::len).sum::<usize>();
             if segs > 600_000 {
                 break;
             }
@@ -320,12 +364,15 @@ pub fn paint(p: &egui::Painter, view: &View, vr: Rect, mode: &str, shapes_: &[Va
     }
     for a in &cache.areas {
         let w = (a.w_px * k).max(1.0);
-        if !a.tris.is_empty() {
+        for tris in [&a.pocket, &a.tris] {
+            if tris.is_empty() {
+                continue;
+            }
             let mut m = egui::Mesh::default();
-            for q in &a.tris {
+            for q in tris {
                 m.colored_vertex(view.to_screen(vr, q[0], q[1]), a.col);
             }
-            m.indices = (0..a.tris.len() as u32).collect();
+            m.indices = (0..tris.len() as u32).collect();
             p.add(egui::Shape::mesh(m));
         }
         for q in &a.dots {
@@ -341,6 +388,13 @@ pub fn paint(p: &egui::Painter, view: &View, vr: Rect, mode: &str, shapes_: &[Va
         let w = (a.w_px * k).max(5.0);
         for t in &a.tabs {
             p.add(egui::Shape::line(t.iter().map(|q| scr(*q)).collect(), Stroke::new(w, tab_col)));
+        }
+    }
+    // Fräser passt nicht hinein: Umriss rot gestrichelt (nur, was im Bild liegt)
+    for l in cache.areas.iter().flat_map(|a| &a.no_fit) {
+        let l: Vec<egui::Pos2> = l.iter().map(|q| scr(*q)).collect();
+        if Rect::from_points(&l).intersects(vr) {
+            p.extend(egui::Shape::dashed_line(&l, Stroke::new(2.5, hex("#ff4d4d")), 6.0, 4.0));
         }
     }
     if mode == "laser" || mode == "plasma" || mode == "lathe" || mode == "plotter" {
@@ -391,6 +445,28 @@ mod tests {
         let ring = std::f64::consts::PI * ((24.0 * px).powi(2) - (20.0 * px).powi(2));
         assert!((tri_area(&a.tris) - ring).abs() / ring < 0.01);
         assert!(a.lines.is_empty() && a.dots.is_empty());
+    }
+
+    #[test]
+    fn pockets_are_filled_and_small_holes_are_marked() {
+        let px = MM_TO_PX;
+        let sq = |w: f64, m: &str| {
+            let w = w * px;
+            json!({"type": "polyline", "closed": true, "millingMode": m, "points": [{"x": 0, "y": 0}, {"x": w, "y": 0}, {"x": w, "y": w}, {"x": 0, "y": w}]})
+        };
+        let a = band_area(&sq(20.0, "pocket"), 4.0, Color32::WHITE, "mill");
+        assert!((tri_area(&a.pocket) - (20.0 * px).powi(2)).abs() < 1.0 && a.no_fit.is_empty());
+        for m in ["pocket", "inside"] {
+            let a = band_area(&sq(3.0, m), 4.0, Color32::WHITE, "mill");
+            assert_eq!((a.no_fit.len(), a.no_fit[0].len()), (1, 5), "{m}");
+        }
+        assert!(!too_big(&sq(3.0, "outside"), 4.0) && !too_big(&sq(3.0, "on-line"), 4.0) && !too_big(&sq(3.0, "vcarve"), 4.0));
+        let hole = json!({"type": "circle", "x": 0, "y": 0, "w": 1.5 * px, "h": 1.5 * px, "millingMode": "inside"});
+        assert!(too_big(&hole, 4.0) && !too_big(&hole, 2.0));
+        // Sperrzone und „nicht fräsen“: kein Band
+        let mut k = sq(20.0, "inside");
+        k["noMill"] = json!(true);
+        assert!(band(&tools(), "mill", &k).is_none());
     }
 
     #[test]

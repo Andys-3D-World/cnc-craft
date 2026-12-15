@@ -149,6 +149,19 @@ pub fn system(start: bool) -> SysList {
     st.clone()
 }
 
+/// Systemschriften neu suchen („↻“ in der Schriftwahl); die bisherige Liste gilt nicht mehr
+pub fn refresh_system() {
+    if let Ok(mut c) = cache().lock() {
+        c.retain(|k, _| !k.starts_with("sys:"));
+    }
+    if let Ok(mut st) = sys_state().lock() {
+        if !matches!(*st, SysList::Loading) {
+            *st = SysList::Idle;
+        }
+    }
+    system(true);
+}
+
 /// Systemliste, notfalls warten (Generatoren rechnen ohne Fenster-Pause)
 pub fn system_wait() -> Arc<SysFonts> {
     loop {

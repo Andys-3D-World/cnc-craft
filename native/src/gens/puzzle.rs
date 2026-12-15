@@ -1,9 +1,10 @@
 //! PUZZLE – Felder und Vorgaben wie src-ui/pz.rs + gens5.rs (pz_def, pz_load, pz_insert), Rechnung `puzzle()` aus
 //! src-tauri/src/puzzle.rs. Mit Bild wie die App: „Bild laden …“, Höhe nach dem Seitenverhältnis, Bild auf die Füll-Ebene,
 //! „Nur im Puzzle gravieren“ = Puzzle-Umriss als Maske (pz_insert in src-ui/gens5.rs); beim Bearbeiten kommt das Bild des
-//! alten Laufs wieder (editImages). Ohne „über die Auswahl“ (braucht die Auswahl beim Öffnen).
+//! alten Laufs wieder (editImages). „Über die Auswahl“: Größe und Lage der Auswahl beim Öffnen (around.rs); liegt darin
+//! genau ein Bild, bekommt es den Puzzle-Umriss als Maske (genpost.rs).
 use super::birth_letter::Pic;
-use super::{num, pick, random_seed, take_enum, take_num_clamped, Ctx, Generator, ImgPlace, Layout, Line, Out, Part, XY};
+use super::{num, pick, random_seed, take_enum, take_num_clamped, Ctx, Generator, ImgPlace, Layout, Line, Out, OverImage, Part, XY};
 use crate::jsmath::{js_num, to_fixed};
 use crate::puzzle::{puzzle, PuzzleOptions};
 use eframe::egui;
@@ -17,8 +18,13 @@ pub struct Puzzle {
     pic: Option<Pic>,
     /// Bild nur im Puzzle gravieren (Maske)
     clip: bool,
-    /// gespeichert wie die App, hier ohne Auswahl ohne Wirkung
+    /// über die Auswahl legen (ohne Auswahl ohne Wirkung)
     over: bool,
+    /// Auswahl beim Öffnen: Rahmen in mm und das eine Bild darin (Kennung)
+    sel: Option<[f64; 4]>,
+    sel_img: Option<String>,
+    /// das ausgewählte Bild für die Vorschau
+    sel_pic: Option<Pic>,
     pic_fail: bool,
 }
 
@@ -29,7 +35,7 @@ fn defaults() -> PuzzleOptions {
 
 impl Default for Puzzle {
     fn default() -> Self {
-        Puzzle { o: defaults(), pic: None, clip: true, over: true, pic_fail: false }
+        Puzzle { o: defaults(), pic: None, clip: true, over: true, sel: None, sel_img: None, sel_pic: None, pic_fail: false }
     }
 }
 
@@ -38,11 +44,22 @@ fn pts(v: &Value) -> Vec<XY> {
 }
 
 impl Puzzle {
+    /// liegt über der Auswahl: deren Rahmen (ein geladenes Bild geht vor)
+    fn over_sel(&self) -> Option<[f64; 4]> {
+        self.sel.filter(|_| self.over && self.pic.is_none())
+    }
+    /// das ausgewählte Bild darunter
+    fn under(&self) -> Option<&String> {
+        self.over_sel().and(self.sel_img.as_ref())
+    }
     /// Werte zum Rechnen: mit Bild Höhe genau nach dem Seitenverhältnis (place() in src-ui/pz.rs)
     fn opts(&self) -> PuzzleOptions {
         let mut p = self.o.clone();
         if let Some(pic) = &self.pic {
             p.h = p.w * pic.ratio;
+        }
+        if let Some([_, _, w, h]) = self.over_sel() {
+            (p.w, p.h) = (w, h);
         }
         p
     }
@@ -68,6 +85,22 @@ impl Generator for Puzzle {
     fn edit_images(&mut self, pics: &[(String, Vec<u8>)]) {
         self.pic = pics.first().and_then(|(n, b)| Pic::read(n, b));
         self.pic_fail = false;
+    }
+    fn opened(&mut self, a: &super::around::Around) {
+        self.sel = a.rect;
+        self.sel_img = a.image.as_ref().and_then(|s| s["id"].as_str().map(String::from));
+        self.sel_pic = a.image.as_ref().filter(|_| a.alone).and_then(crate::genedit::image_of_shape).and_then(|(n, b)| Pic::read(&n, &b));
+    }
+    fn preview_images(&self) -> Vec<ImgPlace> {
+        match (&self.sel_pic, self.over_sel()) {
+            (Some(pic), Some([_, _, w, _])) => vec![ImgPlace { part: 0, name: String::new(), pic: pic.pic.clone(), w, x: 0.0, y: 0.0, mask: None }],
+            _ => self.images(),
+        }
+    }
+    fn over_image(&self) -> Option<OverImage> {
+        let (id, [x, y, _, _]) = (self.under()?.clone(), self.over_sel()?);
+        let ring = self.clip.then(|| pts(&puzzle(&self.opts())["outline"]).iter().map(|q| [q[0] + x, q[1] + y]).collect());
+        Some(OverImage { id, ring })
     }
     fn images(&self) -> Vec<ImgPlace> {
         let Some(pic) = &self.pic else { return vec![] };
@@ -130,10 +163,13 @@ impl Generator for Puzzle {
     fn save(&self) -> String {
         let o = &self.o;
         let h = if self.pic.is_some() { self.opts().h } else { o.h };
-        json!({ "w": o.w, "h": h, "cols": o.cols, "rows": o.rows, "shape": o.shape, "tab": o.tab, "jitter": o.jitter, "seed": o.seed, "over": self.over, "clip": self.clip }).to_string()
+        // über der Auswahl: deren Größe, auf 1/10 mm gerundet wie in den Feldern
+        let r1 = |v: f64| crate::jsmath::js_round(v * 10.0) / 10.0;
+        let (w, h) = self.over_sel().map_or((o.w, h), |s| (r1(s[2]), r1(s[3])));
+        json!({ "w": w, "h": h, "cols": o.cols, "rows": o.rows, "shape": o.shape, "tab": o.tab, "jitter": o.jitter, "seed": o.seed, "over": self.over, "clip": self.clip }).to_string()
     }
     fn cache_key(&self) -> String {
-        format!("{}|{}", self.save(), self.pic.as_ref().map_or(String::new(), |p| format!("{}:{}", p.name, p.ratio)))
+        format!("{}|{:?}|{}", self.save(), self.sel, self.pic.as_ref().map_or(String::new(), |p| format!("{}:{}", p.name, p.ratio)))
     }
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
         let tx = c.tx;
@@ -152,24 +188,41 @@ impl Generator for Puzzle {
             ui.label(egui::RichText::new(tx.t("pz.loadFail")).color(crate::theme::WARNING));
             ui.end_row();
         }
-        if self.pic.is_some() {
+        if self.pic.is_none() {
+            let mut on = self.over && self.sel.is_some();
+            ui.label(tx.t("pz.over"));
+            if ui.add_enabled(self.sel.is_some(), egui::Checkbox::without_text(&mut on)).changed() {
+                self.over = on;
+            }
+            ui.end_row();
+        }
+        if self.pic.is_some() || self.under().is_some() {
             ui.label(tx.t("pz.clip")).on_hover_text(tx.t("pz.clipTip"));
             ui.checkbox(&mut self.clip, "");
             ui.end_row();
         }
         let ratio = self.pic.as_ref().map(|p| p.ratio);
+        let over = self.over_sel();
         let o = &mut self.o;
-        num(ui, tx.t("pz.w"), &mut o.w, 10.0, 5000.0, 1.0, "mm");
-        match ratio {
-            // Höhe folgt dem Bild (gerundet angezeigt wie das Feld der App)
-            Some(r) => {
-                o.h = (o.w * r * 10.0).round() / 10.0;
-                ui.label(tx.t("pz.h"));
-                ui.add_enabled(false, egui::DragValue::new(&mut o.h).suffix(" mm"));
+        if let Some([_, _, mut w, mut h]) = over {
+            for (k, v) in [("pz.w", &mut w), ("pz.h", &mut h)] {
+                ui.label(tx.t(k));
+                ui.add_enabled(false, egui::DragValue::new(v).suffix(" mm").max_decimals(1));
                 ui.end_row();
             }
-            None => {
-                num(ui, tx.t("pz.h"), &mut o.h, 10.0, 5000.0, 1.0, "mm");
+        } else {
+            num(ui, tx.t("pz.w"), &mut o.w, 10.0, 5000.0, 1.0, "mm");
+            match ratio {
+                // Höhe folgt dem Bild (gerundet angezeigt wie das Feld der App)
+                Some(r) => {
+                    o.h = (o.w * r * 10.0).round() / 10.0;
+                    ui.label(tx.t("pz.h"));
+                    ui.add_enabled(false, egui::DragValue::new(&mut o.h).suffix(" mm"));
+                    ui.end_row();
+                }
+                None => {
+                    num(ui, tx.t("pz.h"), &mut o.h, 10.0, 5000.0, 1.0, "mm");
+                }
             }
         }
         pick(ui, tx, "pz-shape", tx.t("pz.shape"), &mut o.shape, &SHAPES, "pz.shape.");
@@ -197,14 +250,14 @@ impl Generator for Puzzle {
         let f = |k: &str| to_fixed(r[k].as_f64().unwrap_or(f64::NAN), 1);
         Out {
             parts: vec![Part { lines, label: tx.t("pz.title") }],
-            // in die Bettmitte, links unten bei ((Bett − Größe) / 2)
-            layout: Layout::Offset([(c.bed[0] - o.w) / 2.0, (c.bed[1] - o.h) / 2.0]),
+            // genau auf die Auswahl, sonst in die Bettmitte, links unten bei ((Bett − Größe) / 2)
+            layout: Layout::Offset(self.over_sel().map_or([(c.bed[0] - o.w) / 2.0, (c.bed[1] - o.h) / 2.0], |s| [s[0], s[1]])),
             info: vec![
                 tx.tv("pz.info", &[("n", n.clone()), ("w", f("pieceW")), ("h", f("pieceH")), ("W", to_fixed(o.w, 0)), ("H", to_fixed(o.h, 0))]),
-                tx.t("pz.hint"),
+                tx.t(if self.sel.is_some() { "pz.hintSel" } else { "pz.hint" }),
             ],
             warn: Vec::new(),
-            done: tx.tv(if self.pic.is_some() && self.clip { "pz.doneClip" } else { "pz.done" }, &[("n", n)]),
+            done: tx.tv(if (self.pic.is_some() || self.under().is_some()) && self.clip { "pz.doneClip" } else { "pz.done" }, &[("n", n)]),
         }
     }
 }
@@ -231,6 +284,34 @@ mod tests {
         g.o.seed = 77.0;
         assert_ne!(g.save(), before);
         assert_ne!(g.build(&c).parts[0].lines[1].pts, lines[1].pts);
+    }
+
+    /// über der Auswahl: genau deren Größe und Lage, das Bild darin bekommt den Umriss als Maske; ein geladenes Bild geht vor
+    #[test]
+    fn over_the_selection_like_the_app() {
+        use super::super::around::Around;
+        let tx = Texts::new("en");
+        let c = Ctx { tx: &tx, bed: [400.0, 300.0], mode: "laser", tool_d: None };
+        let im = crate::imgcut::tests::image("pic");
+        let a = Around::of(&[&im], vec![]);
+        let [x, y, w, h] = a.rect.unwrap();
+        let mut g = Puzzle::default();
+        g.opened(&a);
+        let o = g.build(&c);
+        assert_eq!(o.layout, Layout::Offset([x, y]));
+        assert_eq!((g.opts().w, g.opts().h), (w, h));
+        assert_eq!((o.info[1].clone(), o.done.contains("inside")), (tx.t("pz.hintSel"), true));
+        assert!(g.images().is_empty() && g.preview_images().len() == 1);
+        let m = g.over_image().unwrap();
+        let ring = m.ring.unwrap();
+        assert_eq!(m.id, "pic");
+        assert!(ring.iter().all(|q| q[0] >= x - 1e-6 && q[0] <= x + w + 1e-6 && q[1] >= y - 1e-6 && q[1] <= y + h + 1e-6));
+        g.clip = false;
+        assert!(g.over_image().unwrap().ring.is_none());
+        g.over = false;
+        assert!(g.over_image().is_none() && g.preview_images().is_empty());
+        assert_eq!(g.build(&c).layout, Layout::Offset([100.0, 75.0]));
+        assert!(crate::gens::boxkit::missing(&["pz.over", "pz.hintSel", "pz.clip"].map(String::from)).is_empty());
     }
 
     #[test]

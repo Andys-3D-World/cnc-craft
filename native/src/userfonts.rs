@@ -192,6 +192,23 @@ pub fn add_files(files: Vec<(String, Vec<u8>)>) -> (Vec<String>, usize) {
     (uniq, bad)
 }
 
+/// Schriftdateien wählen und aufnehmen (add_fonts in src-ui/fonth.rs, Schriftfeld in fontpick.rs): neue Namen und Zahl der
+/// unlesbaren Dateien; None = Dialog abgebrochen
+pub fn choose_and_add(title: &str, filter: &str) -> Option<(Vec<String>, usize)> {
+    let files = crate::filedlg::FileDialog::new().set_title(title).add_filter(filter, &["ttf", "otf", "woff", "woff2", "zip", "TTF", "OTF", "WOFF", "WOFF2", "ZIP"]).pick_files()?;
+    let mut read: Vec<(String, Vec<u8>)> = vec![];
+    let mut unreadable = 0;
+    for p in files {
+        let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        match std::fs::metadata(&p).ok().filter(|m| m.len() as usize <= user_fonts::MAX_BYTES * 10).and_then(|_| std::fs::read(&p).ok()) {
+            Some(d) => read.push((name, d)),
+            None => unreadable += 1,
+        }
+    }
+    let (names, bad) = add_files(read);
+    Some((names, bad + unreadable))
+}
+
 /// eigene Schrift löschen (removeUserFont)
 pub fn remove(name: &str) -> Result<(), String> {
     let f = find(name).ok_or_else(|| "not found".to_string())?;

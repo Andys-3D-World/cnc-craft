@@ -78,10 +78,12 @@ pub(crate) const PATH_MODES: [(&str, &str, &str, &str); 7] = [
 ];
 
 #[derive(Clone, Copy, PartialEq)]
-enum Drag {
+pub(crate) enum Drag {
     None,
     Band([f64; 2], [f64; 2]),
     Move([f64; 2]),
+    /// Griff zum Skalieren oder Drehen (selgrip.rs)
+    Grip,
 }
 
 /// Seite unter der Kopfleiste (Reiter oben)
@@ -109,7 +111,7 @@ pub struct UiState {
     pub snap_grid: bool,
     pub grid_step: f64,
     pub hist_shown: bool,
-    drag: Drag,
+    pub(crate) drag: Drag,
     /// Eingabefelder rechts: X-Mitte, Y-Mitte, Breite, Höhe, Drehen, Tiefe
     fields: [String; 6],
     /// Fenster rund um 3D-Modelle (stlwin.rs)
@@ -253,6 +255,7 @@ impl App {
             Page::Design => {
                 // Maus über dem Knoten-Editor: seine Tasten (Strg+Z/D/F) gehen nicht an die Zeichnung
                 if !self.ex.ng.as_ref().is_some_and(|w| w.hovered) {
+                    self.nudge_keys(ui.ctx());
                     self.a9b_keys(ui.ctx());
                     self.a2_keys(ui.ctx());
                     self.keys(ui.ctx());
@@ -579,6 +582,9 @@ impl App {
     }
 
     pub(crate) fn command(&mut self, name: &str) {
+        if self.gens.has(name) {
+            self.gens_around(true);
+        }
         if self.a2_own(name) || self.gens.open(name) || self.edit_command(name) || self.extras_command(name) || self.a9_command(name) || self.a9b_command(name) || self.a6b_command(name) {
             return;
         }
@@ -798,7 +804,7 @@ impl App {
         if !pan && !middle && !self.cl_canvas(&resp, vr) && !self.seam_input(ui, &resp, vr) && !self.tab_input(ui, &resp, vr) && !self.edit_pick(ui, &resp, vr, tol) && !(ms_tool && self.ms_input(ui, &resp, vr)) && !self.con_input(ui, &resp, vr) {
             match self.ed.tool {
                 Tool::Select => self.select_input(&resp, vr, mods, origin, tol),
-                Tool::Line => self.line_input(ui, &resp, vr),
+                Tool::Line => self.line_input(ui, &resp),
                 Tool::Rect | Tool::Circle | Tool::Ellipse | Tool::Polygon | Tool::Star | Tool::Slot | Tool::Ring | Tool::Arc | Tool::ArcCenter | Tool::Measure => {
                     self.dt_input(ui, &resp)
                 }
@@ -821,7 +827,7 @@ impl App {
             } else if self.ed.tool == Tool::Text {
                 egui::CursorIcon::Text
             } else {
-                egui::CursorIcon::Default
+                self.grip_cursor(vr, resp.hover_pos(), tol)
             };
             ui.ctx().set_cursor_icon(icon);
         }
@@ -840,60 +846,19 @@ impl App {
         self.canvas_overlay(ui, vr);
         self.cl_overlay(&p, vr);
         self.cl_bar(ui, vr);
+        self.typed_box(ui.ctx());
     }
 
     fn select_input(&mut self, resp: &Response, vr: Rect, mods: Modifiers, origin: Option<Pos2>, tol: f64) {
         let world = |me: &App, p: Pos2| me.view.to_world(vr, p);
-        if resp.drag_started_by(egui::PointerButton::Primary) {
-            if let Some(o) = origin {
-                let a = world(self, o);
-                match edit::hit(&self.project, a[0], a[1], tol) {
-                    Some(i) => {
-                        if !self.ed.sel.contains(&i) {
-                            self.ed.click(&self.project, Some(i), mods.shift, mods.alt);
-                        }
-                        self.ed.begin_move(&self.project);
-                        self.st.drag = Drag::Move(a);
-                    }
-                    None => self.st.drag = Drag::Band(a, a),
-                }
-            }
-        }
-        if resp.dragged_by(egui::PointerButton::Primary) {
-            if let Some(pos) = resp.interact_pointer_pos() {
-                let b = world(self, pos);
-                match self.st.drag {
-                    Drag::Move(a) => {
-                        self.ed.move_by(&mut self.project, b[0] - a[0], b[1] - a[1]);
-                        self.refresh(false);
-                    }
-                    Drag::Band(a, _) => self.st.drag = Drag::Band(a, b),
-                    _ => {}
-                }
-            }
-        }
-        if resp.drag_stopped() {
-            match self.st.drag {
-                Drag::Move(_) => {
-                    // verbundene Formen folgen (contool.rs), im selben Rückgängig-Schritt
-                    self.con_after_move_sel();
-                    // Mitte auf einem anderen Bett: dorthin legen (bedgrid.rs, after_drop)
-                    if !self.grid_drop() {
-                        self.ed.end_move(&mut self.project)
-                    }
-                }
-                Drag::Band(a, b) => {
-                    let band = (a[0] - b[0]).abs() + (a[1] - b[1]).abs() > 1e-9;
-                    if band {
-                        self.ed.band(&self.project, a, b, mods.shift);
-                    }
-                }
-                _ => {}
-            }
-            self.st.drag = Drag::None;
-        }
+        // Griffe, Verschieben (auch aus dem Rahmen heraus) und Auswahl-Rechteck (selgrip.rs)
+        self.grip_drag(resp, vr, mods, origin, tol);
         if resp.clicked() {
             if let Some(pos) = resp.interact_pointer_pos() {
+                // Klick auf einen Griff ohne Ziehen ändert nichts
+                if self.grip_hit(vr, pos) {
+                    return;
+                }
                 let a = world(self, pos);
                 // Klick auf ein anderes Bett, wo keine Form des aktiven liegt: dorthin wechseln (bedgrid.rs)
                 if self.grid_click(a) {
@@ -911,7 +876,7 @@ impl App {
             if let Some(pos) = resp.interact_pointer_pos() {
                 let a = world(self, pos);
                 if let Some(i) = edit::hit(&self.project, a[0], a[1], tol) {
-                    if self.open_engrave(&resp.ctx, i) {
+                    if self.qr_edit(i) || self.open_engrave(&resp.ctx, i) {
                     } else if !self.text_edit(i) {
                         self.text_on_path_edit(i);
                     }
@@ -920,35 +885,33 @@ impl App {
         }
     }
 
-    fn line_input(&mut self, ui: &egui::Ui, resp: &Response, vr: Rect) {
-        let finish = |me: &mut App, closed: bool| {
-            let mut pts = std::mem::take(&mut me.ed.line);
-            pts.dedup_by(|a, b| (a[0] - b[0]).abs() < 1e-9 && (a[1] - b[1]).abs() < 1e-9);
-            if let Some(s) = edit::line_shape(&mut me.ed.seed, &pts, closed) {
-                me.ed.add(&mut me.project, vec![s]);
-                me.refresh(false);
-            }
-        };
+    fn line_input(&mut self, ui: &egui::Ui, resp: &Response) {
         if resp.double_clicked() || resp.secondary_clicked() {
-            finish(self, false);
+            self.finish_line(false);
             return;
         }
         if resp.clicked() {
-            if let Some(pos) = resp.interact_pointer_pos() {
-                if let Some(first) = self.ed.line.first().copied() {
-                    let fs = self.view.to_screen(vr, first[0] as f32, first[1] as f32);
-                    if self.ed.line.len() >= 3 && fs.distance(pos) <= 8.0 {
-                        finish(self, true);
-                        return;
-                    }
-                }
-                let w = self.snap(self.view.to_world(vr, pos));
-                self.ed.line.push(w);
-            }
+            // dt_frame hat den Punkt schon eingefangen (Fang, Ortho, getippte Maße)
+            let w = self.dt.world;
+            self.line_point(w);
+            self.dt.typed = None;
         }
         if !ui.ctx().egui_wants_keyboard_input() && ui.input(|i| i.key_pressed(Key::Enter)) && !self.ed.line.is_empty() {
-            finish(self, false);
+            self.finish_line(false);
         }
+    }
+
+    /// Punkt der Linie setzen: gleicher Punkt zählt nicht, nahe am Anfang schließt sie (handle_line_click)
+    pub(crate) fn line_point(&mut self, w: [f64; 2]) {
+        let near = |q: &[f64; 2], px: f64| crate::gcodesim::hypot2(w[0] - q[0], w[1] - q[1]) < self.screen_dist(px);
+        if self.ed.line.last().is_some_and(|q| near(q, 3.0)) {
+            return;
+        }
+        if self.ed.line.len() >= 3 && near(&self.ed.line[0], 8.0) {
+            self.finish_line(true);
+            return;
+        }
+        self.ed.line.push(w);
     }
 
     /// Auswahl, Rahmen, Vorschau beim Zeichnen und die Statuszeile über der Zeichenfläche
@@ -985,15 +948,9 @@ impl App {
                 // schräg (3D): Rahmen als Viereck auf der Oberseite
                 let q = [scr([b.min_x as f32, b.min_y as f32]), scr([b.max_x as f32, b.min_y as f32]), scr([b.max_x as f32, b.max_y as f32]), scr([b.min_x as f32, b.max_y as f32]), scr([b.min_x as f32, b.min_y as f32])];
                 p.extend(egui::Shape::dashed_line(&q, Stroke::new(1.0, ACCENT_GLOW.lerp_to_gamma(ACCENT, 0.8)), 5.0, 4.0));
-            } else if let Some(b) = self.ed.bounds(&self.project) {
-                let a = scr([b.min_x as f32, b.max_y as f32]);
-                let c = scr([b.max_x as f32, b.min_y as f32]);
-                let rr = Rect::from_two_pos(a, c).expand(4.0);
-                let st = Stroke::new(1.0, ACCENT_GLOW.lerp_to_gamma(ACCENT, 0.8));
-                for (q0, q1) in [(rr.left_top(), rr.right_top()), (rr.right_top(), rr.right_bottom()), (rr.right_bottom(), rr.left_bottom()), (rr.left_bottom(), rr.left_top())] {
-                    p.extend(egui::Shape::dashed_line(&[q0, q1], st, 5.0, 4.0));
-                }
             }
+            // Rahmen mit Griffen und Größe (selgrip.rs)
+            self.grip_overlay(&p, vr);
         }
         self.two_overlay(&p, vr);
         self.link_overlay(&p, vr);
@@ -1033,13 +990,15 @@ impl App {
             p.add(egui::Shape::line(pts.clone(), Stroke::new(1.4, ACCENT_GLOW.lerp_to_gamma(Color32::WHITE, 0.6))));
             if let (Some(last), Some(c)) = (pts.last(), ui.input(|i| i.pointer.hover_pos())) {
                 if vr.contains(c) {
+                    // zum eingefangenen bzw. getippten Punkt, nicht zur Maus
+                    let c = scr([self.dt.world[0] as f32, self.dt.world[1] as f32]);
                     p.extend(egui::Shape::dashed_line(&[*last, c], Stroke::new(1.0, MUTED), 4.0, 3.0));
                 }
             }
             p.circle_stroke(pts[0], 4.0, Stroke::new(1.2, ACCENT));
         }
         // Statuszeile unten wie in der App (chrome.rs): Mauszeiger in mm und Hinweis zum Werkzeug
-        let hint = if self.ed.tool == Tool::Constrain { self.con_hint() } else { self.tx.t(&format!("hint.{}", self.ed.tool.name())) };
+        let hint = if self.ed.tool == Tool::Constrain { self.con_hint() } else { self.dt_hint() };
         self.status_bar(&p, vr, hint);
         if !self.st.hist_shown {
             let br = Rect::from_min_size(pos2(vr.max.x - 30.0, vr.max.y - crate::chrome::STATUS_H - 28.0), Vec2::splat(22.0));
@@ -1417,7 +1376,7 @@ impl App {
 
     fn keys(&mut self, ctx: &egui::Context) {
         // Textfeld hat den Fokus, eine Ausklapp-Liste ist offen (die schließt selbst mit Escape) oder das Text-Fenster
-        if ctx.egui_wants_keyboard_input() || egui::Popup::is_any_open(ctx) || self.text.is_open() {
+        if ctx.egui_wants_keyboard_input() || egui::Popup::is_any_open(ctx) || self.text.is_open() || self.dt.typed.is_some() {
             return;
         }
         let cmd = Modifiers::COMMAND;

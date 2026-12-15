@@ -601,15 +601,12 @@ pub struct TilesOut {
     pub to_beds: Vec<Vec<Value>>,
 }
 
-/// In Kacheln teilen. Bilder kann das Probestück nicht zerschneiden: dann nur ein Hinweis
+/// In Kacheln teilen; Bilder werden an den Kachelgrenzen zugeschnitten (imgcut.rs)
 pub fn tiles(shapes: &mut Vec<Value>, sel: &mut Sel, seed: &mut u64, o: &TileOpts, bed: [f64; 2], ctx: &Ctx) -> TilesOut {
     let refuse = |k: &str| TilesOut { msgs: one(k), to_beds: Vec::new() };
     let list = picked(shapes, sel);
     if list.is_empty() {
         return refuse("tile.select");
-    }
-    if list.iter().any(|s| ty(s) == "image") {
-        return refuse("nat.tileImages");
     }
     let (w, h) = o.size(bed);
     let sum = match shapeops::tile_shapes(&list, w * mm(), h * mm()) {
@@ -620,6 +617,8 @@ pub fn tiles(shapes: &mut Vec<Value>, sel: &mut Sel, seed: &mut u64, o: &TileOpt
         return refuse(e);
     }
     let mut tl = tiles_from_summary(&sum, &list, seed);
+    let images: Vec<Value> = list.iter().filter(|s| ty(s) == "image").cloned().collect();
+    let mut msgs = crate::imgcut::images_into_tiles(&images, &mut tl, seed);
     let n_tiles = tl.len();
     tl.retain(|(_, l)| !l.is_empty());
     if tl.is_empty() {
@@ -658,7 +657,8 @@ pub fn tiles(shapes: &mut Vec<Value>, sel: &mut Sel, seed: &mut u64, o: &TileOpt
             }
             shapes.extend(list);
         }
-        return TilesOut { msgs: vec![Msg::nums("tile.doneBeds", &[("n", used as f64)])], to_beds };
+        msgs.push(Msg::nums("tile.doneBeds", &[("n", used as f64)]));
+        return TilesOut { msgs, to_beds };
     }
     // auf demselben Bett etwas auseinanderziehen, damit man die Kacheln sieht
     let gap = 8.0 * mm();
@@ -671,7 +671,8 @@ pub fn tiles(shapes: &mut Vec<Value>, sel: &mut Sel, seed: &mut u64, o: &TileOpt
         shapes.extend(list);
     }
     *sel = (start..shapes.len()).collect();
-    TilesOut { msgs: vec![Msg::nums("tile.done", &[("n", used as f64)])], to_beds: Vec::new() }
+    msgs.push(Msg::nums("tile.done", &[("n", used as f64)]));
+    TilesOut { msgs, to_beds: Vec::new() }
 }
 
 #[cfg(test)]
