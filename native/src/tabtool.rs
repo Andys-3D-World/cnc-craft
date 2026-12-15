@@ -190,7 +190,7 @@ impl App {
 
     /// Stege der ausgewählten Formen als Punkte zeigen, solange das Werkzeug an ist
     pub(crate) fn tab_overlay(&self, p: &egui::Painter, vr: Rect) {
-        if !on() {
+        if !on() || self.a2.mat_view.is_some() {
             return;
         }
         for s in self.ed.selected(&self.project) {

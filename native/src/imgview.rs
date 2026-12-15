@@ -136,12 +136,16 @@ pub struct ImgCache {
     tx: mpsc::Sender<Msg>,
     rx: mpsc::Receiver<Msg>,
     t0: std::time::Instant,
+    /// Materialansicht (matview.rs): gebrannte Punkte in dieser Farbe, sonst durchsichtig (tintCanvas in imageShape.ts)
+    pub tint: Option<[f64; 3]>,
+    /// je Form: gefärbte Stufen (Schlüssel der Rechnung, Farbe, Texturen)
+    tinted: HashMap<String, (String, [u8; 3], Vec<egui::TextureHandle>)>,
 }
 
 impl Default for ImgCache {
     fn default() -> Self {
         let (tx, rx) = mpsc::channel();
-        ImgCache { sources: HashMap::new(), shown: HashMap::new(), running: HashMap::new(), size_change: HashMap::new(), tx, rx, t0: std::time::Instant::now() }
+        ImgCache { sources: HashMap::new(), shown: HashMap::new(), running: HashMap::new(), size_change: HashMap::new(), tx, rx, t0: std::time::Instant::now(), tint: None, tinted: HashMap::new() }
     }
 }
 
@@ -223,6 +227,24 @@ impl ImgCache {
         }
     }
 
+    /// gezeigte Stufen einer Form: ohne Materialansicht das gerasterte Bild, sonst einmal je Ergebnis und Farbe gefärbt
+    fn shown_levels(&mut self, ctx: &egui::Context, id: &str, max_side: usize) -> Vec<(egui::TextureId, usize)> {
+        let Some(sh) = self.shown.get(id) else { return Vec::new() };
+        let Some(t) = self.tint else { return sh.tex.iter().map(|t| (t.id(), t.resolution()[0])).collect() };
+        let c = t.map(|v| v.round().clamp(0.0, 255.0) as u8);
+        if !self.tinted.get(id).is_some_and(|(k, tc, _)| *k == sh.key && *tc == c) {
+            let opt = egui::TextureOptions { magnification: egui::TextureFilter::Nearest, minification: egui::TextureFilter::Linear, ..Default::default() };
+            let px = crate::imgextra::pixels(&sh.burn.burn, Some(t));
+            let tex = levels(px, sh.burn.gw, sh.burn.gh, max_side)
+                .into_iter()
+                .enumerate()
+                .map(|(i, (w, h, px))| ctx.load_texture(format!("imgt-{id}-{i}"), egui::ColorImage::from_rgba_unmultiplied([w, h], &px), opt))
+                .collect();
+            self.tinted.insert(id.to_string(), (sh.key.clone(), c, tex));
+        }
+        self.tinted[id].2.iter().map(|t| (t.id(), t.resolution()[0])).collect()
+    }
+
     /// Bilder der gezeigten Formen für dieses Bild; startet Rechnungen, wo nötig
     pub fn frame(&mut self, ctx: &egui::Context, shapes: &[Value]) -> Vec<Draw> {
         self.receive(ctx);
@@ -244,7 +266,7 @@ impl ImgCache {
             seen.push(id);
             let img = &s["img"];
             let src = img.get("src").and_then(Value::as_str).unwrap_or("");
-            let old = |me: &Self| me.shown.get(id).map(|sh| sh.tex.iter().map(|t| (t.id(), t.resolution()[0])).collect()).unwrap_or_default();
+            let old = |me: &mut Self| me.shown_levels(ctx, id, max_side);
             let Some(source) = self.source(ctx, src) else {
                 out.push(Draw { corners, levels: old(self) });
                 continue;
@@ -289,6 +311,7 @@ impl ImgCache {
         }
         // Formen, die es nicht mehr gibt: Texturen und Quellbilder freigeben (kommt ein Bild zurück, wird es neu gelesen)
         self.shown.retain(|k, _| seen.contains(&k.as_str()));
+        self.tinted.retain(|k, _| seen.contains(&k.as_str()) && self.tint.is_some());
         self.sources.retain(|k, _| srcs.contains(k));
         out
     }

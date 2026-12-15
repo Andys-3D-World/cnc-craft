@@ -837,6 +837,7 @@ mod rotarysim;
 #[path = "../../src-wasm/carvetools.rs"]
 #[allow(dead_code)]
 mod carvetools;
+mod matview;
 #[path = "../../src-wasm/mattable.rs"]
 #[allow(dead_code)]
 mod mattable;
@@ -1086,6 +1087,14 @@ impl App {
     fn refresh(&mut self, fit: bool) {
         let (segs, boxes) = self.project.segments();
         self.boxes = boxes;
+        // Materialansicht (matview.rs): Linien mit Breite, Füllungen; Sperrzonen wie alle Formen im Material-Aussehen
+        if let Some(b) = self.mat_build() {
+            self.view.set_wide(&b.segs, &b.widths, self.project.bed, fit);
+            self.view.mat_fills = b.fills;
+            self.view.zones = Vec::new();
+            return;
+        }
+        self.view.mat_fills.clear();
         self.view.set(&segs, self.project.bed, fit);
         self.view.zones = project::keep_zones(self.project.shapes());
     }

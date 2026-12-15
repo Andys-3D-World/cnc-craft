@@ -261,8 +261,7 @@ impl App {
         let ff = theme::font(10.14, W::Semi);
         let file_w = 6.0 + 16.0 + 5.0 + text_w(ui, &self.tx.t("fly.fileLabel"), ff.clone()) + 12.0;
         let btns = |n: f32| n * 28.0 + (n - 1.0) * 2.0;
-        let mat = self.tx.t("mat3d.off");
-        let sel_w = (text_w(ui, &mat, theme::mono(9.62)) + 6.0 + 18.0).min(118.0);
+        let sel_w = self.mat_select_w(ui, theme::mono(9.62));
         let ortho_w = text_w(ui, "90°", theme::font(9.1, W::Regular));
         // .tb-options: Gruppe mit Abstand 6; .tb-opt: Abstand 3
         let opts_w = (16.0 + 3.0 + sel_w) + 6.0 + (13.0 + 3.0 + 16.0) + 6.0 + (13.0 + 3.0 + 16.0) + 6.0 + (13.0 + 3.0 + ortho_w) + 6.0 + (13.0 + 3.0 + 16.0 + 3.0 + 44.0);
@@ -414,9 +413,7 @@ impl App {
         self.icons.paint(&ctx, &p, "wood", wr, DIM);
         x += 19.0;
         let mr = Rect::from_min_size(pos2(x, cy - 11.0), vec2(sel_w, 22.0));
-        let resp = ui.allocate_rect(Rect::from_min_max(wr.min, mr.max), Sense::hover());
-        select_box(ui, mr, &mat, 9.62, false, true);
-        resp.on_hover_text(self.not_yet("tip.material"));
+        self.mat_select(ui, wr, mr, 9.62);
         x = mr.max.x + 6.0;
         let check = |me: &mut App, ui: &mut egui::Ui, x: &mut f32, on: bool, what: Result<(&'static str, &'static str), &str>, tip: &str| -> bool {
             let w = match what {
