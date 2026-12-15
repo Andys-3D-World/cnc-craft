@@ -800,6 +800,8 @@ mod runui;
 mod resumeui;
 mod settings;
 mod shell;
+// Rahmen des Hauptfensters wie die App: umbrechende Befehlsleiste, Breiten, Konsole, Statuszeile, Titel
+mod chrome;
 mod sim3d;
 mod simmatview;
 // 3D-Netze mit Material auf der Grafikkarte (Tiefenpuffer, Maserung): mesh3d.rs, Rechnungen matlook.rs
@@ -1051,6 +1053,7 @@ impl App {
             wf: Default::default(),
         };
         app.dt_init();
+        app.chrome_load();
         app.prog_load();
         app.mw_restore();
         if let Some(n) = std::env::var("CNC_NATIVE_BENCH").ok().and_then(|v| v.parse::<usize>().ok()) {
