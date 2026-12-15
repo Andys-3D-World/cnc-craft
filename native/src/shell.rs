@@ -1112,6 +1112,7 @@ impl App {
     // ------------------------------------------------------------------ rechtes Feld
 
     fn right_panel(&mut self, ui: &mut egui::Ui, r: Rect) {
+        crate::rpsect::conn_seen(self.link.connected());
         let p = ui.painter().clone();
         let ctx = ui.ctx().clone();
         p.rect_filled(r, 0.0, BG_PANEL);
@@ -1173,7 +1174,6 @@ impl App {
         ];
         let jobs: Vec<(Btn, &str, &str, &str)> =
             if cut { vec![(Btn::Primary, "plotsend", "plt.send.button", "plt.send.tip"), all[3]] } else { all.to_vec() };
-        let sending = self.plot.sending();
         for (i, (kind, icon, text, tip)) in jobs.into_iter().enumerate() {
             let w = widths[i] * k;
             let br = Rect::from_min_size(pos2(x, y + 34.0), vec2(w, 24.0));
@@ -1188,8 +1188,8 @@ impl App {
             };
             let live = match icon {
                 "pause" => self.link.connected(),
-                // Stopp auch, solange an den Plotter gesendet wird
-                "stop" => self.link.connected() || sending,
+                // Stopp ist nie gesperrt (stop_click in machtab.rs)
+                "stop" => true,
                 "plotsend" => blocked.is_none(),
                 "rocket" => true,
                 "play" => blocked.is_none(),
@@ -1202,13 +1202,7 @@ impl App {
             if live {
                 if resp.on_hover_text(self.tx.t(tip)).clicked() {
                     match icon {
-                        "stop" => {
-                            // wie die App: erst das Senden an den Plotter, dann die Maschine
-                            self.plot_stop();
-                            if self.link.connected() {
-                                self.machine_stop();
-                            }
-                        }
+                        "stop" => self.stop_click(&ctx),
                         "plotsend" => self.plot_send_click(),
                         "pause" => self.machine_pause(),
                         "rocket" => self.to_machine(),
@@ -1275,8 +1269,13 @@ impl App {
         let cr = Rect::from_min_max(pos2(r.min.x, r.max.y - ch), r.max);
         let body = Rect::from_min_max(pos2(inner.min.x, sr.max.y + 8.0), pos2(inner.max.x, cr.min.y - 4.0));
         ui.scope_builder(UiBuilder::new().max_rect(body), |ui| {
+            // Lage X/Y/Z klebt über allen vier Maschinen-Seiten (.m-dock)
+            if tab == 2 {
+                self.dro(ui);
+            }
             egui::ScrollArea::vertical().id_salt("rp-body").auto_shrink([false, false]).show(ui, |ui| {
                 ui.set_width(body.width() - 8.0);
+                crate::rpsect::begin_page();
                 match (tab, self.st.rp_sub[tab]) {
                     (0, 0) => self.object_tab(ui),
             (0, 1) => self.rp_tabs_tab(ui),
@@ -1319,7 +1318,7 @@ impl App {
         if !focused {
             self.st.fields[k] = if len { crate::unitfld::to_field(&mm_text) } else { mm_text.clone() };
         }
-        let mut te = egui::TextEdit::singleline(&mut self.st.fields[k]).id(id).desired_width(width).font(theme::mono(10.4)).align(egui::Align2::RIGHT_CENTER).margin(vec2(8.0, 4.0));
+        let mut te = egui::TextEdit::singleline(&mut self.st.fields[k]).id(id).desired_width(width).min_size(vec2(0.0, crate::rpsect::FIELD_H)).font(theme::mono(10.14)).align(egui::Align2::CENTER_CENTER).margin(vec2(6.0, 4.0));
         if warn {
             te = te.text_color(WARNING);
         }
@@ -1350,28 +1349,29 @@ impl App {
         let Some(b) = self.ed.bounds(&self.project) else { return };
         let k = MM_TO_PX;
         let (cx, cy, w, h) = ((b.min_x + b.max_x) / 2.0 / k, (b.min_y + b.max_y) / 2.0 / k, (b.max_x - b.min_x) / k, (b.max_y - b.min_y) / k);
-        theme::section(ui, &self.tx.t("rp.properties"));
-        let half = (ui.available_width() - 10.0) / 2.0;
         let mut apply: Vec<(usize, f64)> = Vec::new();
-        for row in [[(0, "rp.centerX", cx), (1, "rp.centerY", cy)], [(2, "rp.width", w), (3, "rp.height", h)]] {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 10.0;
-                for (i, key, v) in row {
-                    ui.vertical(|ui| {
-                        ui.set_width(half);
-                        ui.label(egui::RichText::new(crate::unitfld::label(&self.tx.t(key))).font(theme::font(9.1, W::Regular)).color(MUTED));
-                        if let Some(n) = self.num_field(ui, i, Some(v), 2, half - 12.0, false) {
-                            apply.push((i, n));
-                        }
-                    });
-                }
-            });
-            ui.add_space(4.0);
-        }
-        ui.checkbox(&mut self.st.lock_ratio, self.tx.t("rp.lockRatio"));
-        ui.horizontal(|ui| {
-            ui.label(egui::RichText::new(self.tx.t("rp.rotate")).color(MUTED)).on_hover_text(self.tx.t("rp.rotateTip"));
-            if let Some(n) = self.num_field(ui, 4, Some(0.0), 2, 60.0, false) {
+        let t = self.tx.t("rp.properties");
+        crate::rpsect::show(ui, "rp.properties", &t, true, |ui| {
+            // .rp-dims: zwei Spalten, Name links vom 62 breiten Feld
+            let half = (ui.available_width() - 10.0) / 2.0;
+            for row in [[(0, "rp.centerX", cx), (1, "rp.centerY", cy)], [(2, "rp.width", w), (3, "rp.height", h)]] {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 10.0;
+                    for (i, key, v) in row {
+                        ui.allocate_ui_with_layout(vec2(half, crate::rpsect::FIELD_H), egui::Layout::top_down(egui::Align::Min), |ui| {
+                            ui.set_width(half);
+                            let label = crate::unitfld::label(&self.tx.t(key));
+                            if let Some(n) = crate::rpsect::plain_row(ui, &label, "", |ui| self.num_field(ui, i, Some(v), 2, 50.0, false)) {
+                                apply.push((i, n));
+                            }
+                        });
+                    }
+                });
+            }
+            let t = self.tx.t("rp.lockRatio");
+            crate::rpsect::check_icon(ui, &mut self.icons, "lock", &t, &mut self.st.lock_ratio, true);
+            let (t, tip) = (self.tx.t("rp.rotate"), self.tx.t("rp.rotateTip"));
+            if let Some(n) = crate::rpsect::plain_row(ui, &t, &tip, |ui| self.num_field(ui, 4, Some(0.0), 2, 60.0, false)) {
                 apply.push((4, n));
             }
         });

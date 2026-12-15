@@ -5,10 +5,11 @@
 //! Einstellungen wie die App unter `cnc_craft_gamepad` (gelesen aus den App-Einstellungen, geschrieben nur in
 //! trial-settings.json). Der Gamepad-Name kommt vom Gerät: nur als Text gezeigt.
 //! NICHT an einer echten Maschine ausprobiert.
+use crate::rpsect;
 use crate::gpadio::{self, Ctx, Out, Shared, View};
 use crate::jogrules::{self, ACTIONS, SPEED_LEVELS};
 use crate::settings::Settings;
-use crate::theme::{self, MUTED, SUCCESS, WARNING};
+use crate::theme::{MUTED, SUCCESS, WARNING};
 use crate::App;
 use eframe::egui::{self, RichText};
 use serde_json::{json, Value};
@@ -241,10 +242,10 @@ impl App {
         let view = self.gp.sh.view.lock().map(|v| v.clone()).unwrap_or_default();
         let mut next: Option<Value> = None;
         let tx = &self.tx;
-        let r = egui::CollapsingHeader::new(tx.t("gp.title")).id_salt("nat-gp").default_open(false).show(ui, |ui| {
-            ui.label(RichText::new(tx.t("gp.intro")).color(MUTED).small());
+        let r = rpsect::show(ui, "gp.title", &tx.t("gp.title"), true, |ui| {
+            rpsect::hint(ui, &tx.t("gp.intro"), MUTED);
             let mut on = cfg["enabled"] == json!(true);
-            if ui.checkbox(&mut on, tx.t("gp.enable")).changed() {
+            if rpsect::check(ui, &tx.t("gp.enable"), &mut on, true).changed() {
                 cfg["enabled"] = json!(on);
                 next = Some(cfg.clone());
             }
@@ -268,11 +269,11 @@ impl App {
                     ui.add(egui::Label::new(RichText::new(tx.t("gp.nonStandard")).color(MUTED).small()).wrap());
                 }
             }
-            theme::section(ui, &tx.t("gp.moveHead"));
+            rpsect::sub(ui, &tx.t("gp.moveHead"));
             let pick = |ui: &mut egui::Ui, id: &str, cur: f64, none: bool| -> Option<f64> {
                 let mut v = cur;
                 let shown = if cur < 0.0 { "–".to_string() } else { label(cur) };
-                egui::ComboBox::from_id_salt(("gp-btn", id)).width(150.0).selected_text(shown).show_ui(ui, |ui| {
+                rpsect::combo(("gp-btn", id)).width(110.0).selected_text(rpsect::combo_text(shown)).show_ui(ui, |ui| {
                     if none {
                         ui.selectable_value(&mut v, -1.0, "–");
                     }
@@ -282,23 +283,21 @@ impl App {
                 });
                 (v != cur).then_some(v)
             };
-            ui.horizontal(|ui| {
-                ui.label(tx.t("gp.deadman")).on_hover_text(tx.t("gp.deadmanTip"));
+            rpsect::plain_row(ui, &tx.t("gp.deadman"), &tx.t("gp.deadmanTip"), |ui| {
                 if let Some(b) = pick(ui, "deadman", cfg["deadman"].as_f64().unwrap_or(4.0), false) {
                     next = Some(jogrules::assign_button(&cfg, "deadman", b));
                 }
             });
             let fields = [("gp.maxFeed", "gp.maxFeedTip", "maxFeed", 1.0), ("gp.maxFeedZ", "gp.maxFeedZTip", "maxFeedZ", 1.0), ("gp.deadzone", "gp.deadzoneTip", "deadzone", 100.0)];
             for (i, (label, tip, key, k)) in fields.iter().enumerate() {
-                ui.horizontal(|ui| {
-                    ui.label(tx.t(label)).on_hover_text(tx.t(tip));
+                rpsect::plain_row(ui, &tx.t(label), &tx.t(tip), |ui| {
                     let cur = crate::jsmath::js_num(crate::jsmath::js_round(cfg[*key].as_f64().unwrap_or(0.0) * k * 1000.0) / 1000.0);
                     let id = egui::Id::unique(("gp-field", i));
                     let focused = ui.memory(|m| m.has_focus(id));
                     if !focused {
                         self.gp.fields[i] = cur.clone();
                     }
-                    let r = ui.add(egui::TextEdit::singleline(&mut self.gp.fields[i]).id(id).desired_width(70.0));
+                    let r = ui.add(rpsect::field(&mut self.gp.fields[i]).id(id));
                     if r.lost_focus() && !ui.input(|i| i.key_pressed(egui::Key::Escape)) {
                         let v = crate::importdxf::parse_float(self.gp.fields[i].trim());
                         if v.is_finite() {
@@ -312,18 +311,17 @@ impl App {
             let f = SPEED_LEVELS[view.level.min(SPEED_LEVELS.len() - 1)];
             let r = |x: f64| crate::jsmath::js_num(crate::jsmath::js_round(x));
             ui.label(RichText::new(tx.tv("gp.speed", &[("p", crate::jsmath::js_num(f * 100.0)), ("f", r(f * cfg["maxFeed"].as_f64().unwrap_or(0.0))), ("z", r(f * cfg["maxFeedZ"].as_f64().unwrap_or(0.0)))])).color(MUTED).small());
-            theme::section(ui, &tx.t("gp.buttonsHead"));
+            rpsect::sub(ui, &tx.t("gp.buttonsHead"));
             for a in ACTIONS {
-                ui.horizontal(|ui| {
-                    ui.label(tx.t(&format!("gp.act.{a}")));
+                rpsect::plain_row(ui, &tx.t(&format!("gp.act.{a}")), "", |ui| {
                     if let Some(b) = pick(ui, a, cfg["buttons"][a].as_f64().unwrap_or(-1.0), true) {
                         next = Some(jogrules::assign_button(&cfg, a, b));
                     }
                 });
             }
-            ui.add(egui::Label::new(RichText::new(tx.t("gp.safety")).color(MUTED).small()).wrap());
+            rpsect::hint(ui, &tx.t("gp.safety"), MUTED);
         });
-        if r.body_returned.is_some() {
+        if r.is_some() {
             self.gp.shown = Some(Instant::now());
         }
         if let Some(n) = next {

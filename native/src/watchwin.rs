@@ -3,6 +3,7 @@
 //! Ein Klick lädt die Datei als Job (wie „G-Code laden“) – es startet nichts. Dateien werden nur gelesen, nie geändert.
 //!
 //! Anders als die App: der Ordner steht in trial-settings.json (Schlüssel KEY), nicht in watch.json der App.
+use crate::rpsect;
 use crate::theme::{MUTED, WARNING};
 use crate::watchdir;
 use crate::App;
@@ -81,9 +82,10 @@ impl App {
             ui.ctx().request_repaint_after(POLL);
         }
         let tx = &self.tx;
+        let icons = &mut self.icons;
         let (mut choose, mut clear, mut load) = (false, false, None);
-        egui::CollapsingHeader::new(tx.t("watch.title")).id_salt("nat-watch").default_open(false).show(ui, |ui| {
-            ui.label(RichText::new(tx.t("watch.intro")).color(MUTED).small());
+        rpsect::show(ui, "watch.title", &tx.t("watch.title"), true, |ui| {
+            rpsect::hint(ui, &tx.t("watch.intro"), MUTED);
             let w = &self.watch;
             if let Some(d) = &w.dir {
                 let ds = d.to_string_lossy().into_owned();
@@ -103,12 +105,10 @@ impl App {
                     }
                 }
             }
-            ui.horizontal(|ui| {
-                choose = ui.button(tx.t("watch.choose")).clicked();
-                if w.dir.is_some() {
-                    clear = ui.button(tx.t("watch.clear")).clicked();
-                }
-            });
+            choose = rpsect::wide(ui, icons, Some("open"), &tx.t("watch.choose"), true).clicked();
+            if w.dir.is_some() {
+                clear = rpsect::wide(ui, icons, None, &tx.t("watch.clear"), true).clicked();
+            }
         });
         if choose {
             if let Some(p) = rfd::FileDialog::new().set_title(self.tx.t("watch.choose")).pick_folder() {

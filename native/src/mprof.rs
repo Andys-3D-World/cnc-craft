@@ -358,7 +358,7 @@ impl App {
         let tip = self.tx.t("mprof.tip");
         ui.horizontal(|ui| {
             let w = ui.available_width() - 30.0;
-            egui::ComboBox::from_id_salt("rp-mprof").width(w).selected_text(shown).show_ui(ui, |ui| {
+            crate::rpsect::combo("rp-mprof").width(w).selected_text(crate::rpsect::combo_text(shown)).show_ui(ui, |ui| {
                 let mut group: Option<&String> = None;
                 for o in &opts {
                     if o.group.is_some() && o.group.as_ref() != group {

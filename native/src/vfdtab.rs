@@ -432,8 +432,12 @@ impl App {
         if self.project.bed_mode(self.project.active) != "mill" {
             return;
         }
+        let t = self.tx.t("vfd.title");
+        crate::rpsect::show(ui, "vfd.title", &t, true, |ui| self.vfd_body(ui, ctx));
+    }
+
+    fn vfd_body(&mut self, ui: &mut egui::Ui, ctx: egui::Context) {
         self.vfd.ensure_loaded();
-        theme::section(ui, &self.tx.t("vfd.title"));
         small(ui, &self.tx.t("vfd.intro"), MUTED);
         let tx = std::mem::replace(&mut self.tx, crate::texts::Texts::empty());
         let locked = self.vfd.connected;
@@ -444,7 +448,7 @@ impl App {
         let mut pick = link.clone();
         label(ui, &tx.t("vfd.link"), &tx.t("vfd.linkTip"));
         ui.add_enabled_ui(!locked, |ui| {
-            egui::ComboBox::from_id_salt("vfd-link").width(w - 8.0).selected_text(tx.t(if link == "tcp" { "vfd.linkTcp" } else { "vfd.linkRtu" })).show_ui(ui, |ui| {
+            crate::rpsect::combo("vfd-link").width(w - 8.0).selected_text(tx.t(if link == "tcp" { "vfd.linkTcp" } else { "vfd.linkRtu" })).show_ui(ui, |ui| {
                 ui.selectable_value(&mut pick, "rtu".to_string(), tx.t("vfd.linkRtu"));
                 ui.selectable_value(&mut pick, "tcp".to_string(), tx.t("vfd.linkTcp"));
             });
@@ -461,7 +465,7 @@ impl App {
                 let mut sel = port.clone();
                 let shown = if self.vfd.ports.iter().any(|p| p.name == port) { port.clone() } else { String::new() };
                 ui.add_enabled_ui(!locked, |ui| {
-                    let r = egui::ComboBox::from_id_salt("vfd-port").width(w - 48.0).selected_text(if shown.is_empty() && self.vfd.ports.is_empty() { tx.t("m.noPorts") } else { shown }).show_ui(ui, |ui| {
+                    let r = crate::rpsect::combo("vfd-port").width(w - 48.0).selected_text(if shown.is_empty() && self.vfd.ports.is_empty() { tx.t("m.noPorts") } else { shown }).show_ui(ui, |ui| {
                         // Namen kommen vom USB-Gerät: egui zeigt sie nur als Text
                         for p in &self.vfd.ports {
                             let label = if p.chip.is_empty() { p.name.clone() } else { format!("{} – {}", p.name, p.chip) };
@@ -483,7 +487,7 @@ impl App {
                 let baud = f(self.vfd.sv("baud"));
                 let mut b = baud;
                 c[0].add_enabled_ui(!locked, |ui| {
-                    egui::ComboBox::from_id_salt("vfd-baud").width(ui.available_width()).selected_text(crate::jsmath::js_num(baud)).show_ui(ui, |ui| {
+                    crate::rpsect::combo("vfd-baud").width(ui.available_width()).selected_text(crate::jsmath::js_num(baud)).show_ui(ui, |ui| {
                         for x in BAUDS {
                             ui.selectable_value(&mut b, x as f64, x.to_string());
                         }
@@ -498,7 +502,7 @@ impl App {
                 let par = js_str(self.vfd.sv("parity"));
                 let mut p = par.clone();
                 c[1].add_enabled_ui(!locked, |ui| {
-                    egui::ComboBox::from_id_salt("vfd-parity").width(ui.available_width()).selected_text(tx.t(&format!("vfd.parity{par}"))).show_ui(ui, |ui| {
+                    crate::rpsect::combo("vfd-parity").width(ui.available_width()).selected_text(tx.t(&format!("vfd.parity{par}"))).show_ui(ui, |ui| {
                         for x in ["N", "E", "O"] {
                             ui.selectable_value(&mut p, x.to_string(), tx.t(&format!("vfd.parity{x}")));
                         }
@@ -533,7 +537,7 @@ impl App {
             let mut sel = cur.clone();
             let name = if cur == CUSTOM { tx.t("vfd.custom") } else { self.vfd.profiles.iter().find(|p| p.id == cur).map(|p| p.name.clone()).unwrap_or_default() };
             c[1].add_enabled_ui(!locked, |ui| {
-                egui::ComboBox::from_id_salt("vfd-profile").width(ui.available_width()).selected_text(name).show_ui(ui, |ui| {
+                crate::rpsect::combo("vfd-profile").width(ui.available_width()).selected_text(name).show_ui(ui, |ui| {
                     for p in &self.vfd.profiles {
                         ui.selectable_value(&mut sel, p.id.clone(), &p.name);
                     }
@@ -552,7 +556,6 @@ impl App {
         });
         // Registerkarte
         changed |= self.vfd_map(ui, &tx);
-        ui.add_space(4.0);
         // Verbinden / Trennen
         let (icon, text, kind) = if self.vfd.connected { ("eject", tx.t("vfd.disconnect"), Btn::Danger) } else { ("plug", tx.t("vfd.connect"), Btn::Primary) };
         if theme::text_button(ui, &mut self.icons, kind, Slot::Flow(vec2(w, 26.0)), Some(icon), &text, !self.vfd.busy).clicked() {
@@ -565,7 +568,6 @@ impl App {
             }
         }
         if self.vfd.connected {
-            ui.add_space(4.0);
             ui.label(RichText::new(&self.vfd.view.state).font(theme::font(10.0, W::Semi)).color(if self.vfd.view.on { SUCCESS } else { MUTED }));
             if !self.vfd.view.fault.is_empty() {
                 small(ui, &self.vfd.view.fault, if self.vfd.view.danger { DANGER } else { MUTED });
@@ -603,7 +605,6 @@ impl App {
                     dir = Some("rev");
                 }
             });
-            ui.add_space(4.0);
             // Stopp: immer bedienbar
             if theme::text_button(ui, &mut self.icons, Btn::Danger, Slot::Flow(vec2(w, 28.0)), None, &format!("■ {}", tx.t("vfd.stop")), true).on_hover_text(tx.t("vfd.stopTip")).clicked() {
                 dir = Some("stop");
@@ -681,7 +682,7 @@ impl App {
             changed |= self.vfd_reg_row(ui, tx, "faultReg", "vfd.r.fault", "vfd.r.faultTip", "faultRead", edit);
             if !self.vfd.is_custom() {
                 let w = ui.available_width();
-                if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(w, 24.0)), None, &format!("⧉ {}", tx.t("vfd.copy")), true).on_hover_text(tx.t("vfd.copyTip")).clicked() {
+                if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(w, 24.0)), Some("copy"), &tx.t("vfd.copy"), true).on_hover_text(tx.t("vfd.copyTip")).clicked() {
                     if let Some(p) = self.vfd.profile() {
                         let c = assign(&[&p, &json!({ "id": CUSTOM, "name": tx.t("vfd.custom") })]);
                         self.vfd.sset("custom", c);
@@ -707,7 +708,7 @@ impl App {
         let cur = self.vfd.b(&key);
         let mut sel = cur.clone();
         ui.add_enabled_ui(edit, |ui| {
-            egui::ComboBox::from_id_salt(("vfd-unit", k)).width(ui.available_width() - 8.0).selected_text(tx.t(&format!("vfd.unit.{cur}"))).show_ui(ui, |ui| {
+            crate::rpsect::combo(("vfd-unit", k)).width(ui.available_width() - 8.0).selected_text(tx.t(&format!("vfd.unit.{cur}"))).show_ui(ui, |ui| {
                 for u in UNITS {
                     ui.selectable_value(&mut sel, u.to_string(), tx.t(&format!("vfd.unit.{u}")));
                 }
@@ -735,7 +736,7 @@ impl App {
             let cur = self.vfd.b(&rk);
             let mut sel = cur.clone();
             c[1].add_enabled_ui(edit, |ui| {
-                egui::ComboBox::from_id_salt(("vfd-read", read)).width(ui.available_width() - 8.0).selected_text(if cur == "input" { "04" } else { "03" }).show_ui(ui, |ui| {
+                crate::rpsect::combo(("vfd-read", read)).width(ui.available_width() - 8.0).selected_text(if cur == "input" { "04" } else { "03" }).show_ui(ui, |ui| {
                     ui.selectable_value(&mut sel, "holding".to_string(), "03");
                     ui.selectable_value(&mut sel, "input".to_string(), "04");
                 });

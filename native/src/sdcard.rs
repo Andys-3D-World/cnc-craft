@@ -142,13 +142,16 @@ impl App {
         if card_why(&self.link, lathe).is_some() || self.project.bed_mode(self.project.active) == "plotter" {
             return;
         }
+        let t = self.tx.t("card.title");
+        crate::rpsect::show(ui, "card.title", &t, true, |ui| self.card_body(ui));
+    }
+
+    fn card_body(&mut self, ui: &mut egui::Ui) {
         let tx = &self.tx;
-        theme::section(ui, &tx.t("card.title"));
         let w = ui.available_width();
         let busy = self.runner.busy() || self.runner.card_writing();
         let (rw, _) = ui.allocate_exact_size(vec2(w, 28.0), egui::Sense::hover());
         let write = theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::At(rw), Some("export"), &tx.t("card.write"), !busy).on_hover_text(tx.t("card.writeTip")).clicked();
-        ui.add_space(4.0);
         let (rr, _) = ui.allocate_exact_size(vec2(w, 28.0), egui::Sense::hover());
         let run = theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::At(rr), Some("play"), &tx.t("card.run"), !busy).on_hover_text(tx.t("card.runTip")).clicked();
         ui.add(egui::Label::new(RichText::new(tx.t("card.hint")).font(theme::font(9.2, theme::W::Regular)).color(MUTED)).wrap());

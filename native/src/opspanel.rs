@@ -309,8 +309,12 @@ fn kind_label(tx: &Texts, k: &str) -> String {
 impl App {
     /// Abschnitt „Bearbeitungen“ (nur Fräse, mit Auswahl)
     pub(crate) fn ops_ui(&mut self, ui: &mut egui::Ui) {
+        let t = self.tx.t("ops.title");
+        crate::rpsect::show(ui, "ops.title", &t, true, |ui| self.ops_body(ui));
+    }
+
+    fn ops_body(&mut self, ui: &mut egui::Ui) {
         let tx = &self.tx;
-        theme::section(ui, &tx.t("ops.title"));
         let tools = self.rp_tools();
         let tool_ids: Vec<String> = tools.iter().map(|t| libdata::id_of(t).to_string()).collect();
         let mut st = OPS.with(|s| std::mem::take(&mut *s.borrow_mut()));
@@ -374,21 +378,20 @@ impl App {
         let dir_opts: Vec<(String, String)> = ["", "climb", "conventional"].iter().map(|d| (d.to_string(), tx.t(&format!("rp.millDir.{}", if d.is_empty() { "default" } else { d })))).collect();
         let n_rows = st.rows.len();
         for i in 0..n_rows {
-            ui.add_space(3.0);
             let (r_top, _) = ui.allocate_exact_size(vec2(w, 1.0), egui::Sense::hover());
             ui.painter().hline(r_top.x_range(), r_top.center().y, egui::Stroke::new(1.0, BORDER));
             let r = &mut st.rows[i];
             ui.horizontal(|ui| {
                 ui.label(RichText::new(format!("{}.", i + 2)).font(theme::font(10.0, W::Bold)).color(TEXT));
-                if let Some(v) = combo(ui, &format!("ops-{i}-kind"), &r.kind, &kind_opts, w - 60.0, true) {
+                if let Some(v) = combo(ui, &format!("ops-{i}-kind"), &r.kind, &kind_opts, ui.available_width() - 28.0, true) {
                     r.kind = v.clone();
                     todo = Some(if v == "cbore" { Act::Cbore(i) } else { Act::Change });
                 }
-                if ui.small_button("✕").on_hover_text(tx.t("ops.delTip")).clicked() {
+                if theme::icon_button(ui, &mut self.icons, theme::Look::Strip, Slot::Flow(vec2(22.0, 22.0)), "xmark", 11.0, false, true, None).on_hover_text(tx.t("ops.delTip")).clicked() {
                     todo = Some(Act::Del(i));
                 }
             });
-            if let Some(v) = combo(ui, &format!("ops-{i}-tool"), &r.tool, &tool_opts, w - 8.0, true) {
+            if let Some(v) = combo(ui, &format!("ops-{i}-tool"), &r.tool, &tool_opts, w, true) {
                 r.tool = v;
                 todo = Some(Act::Change);
             }
@@ -403,10 +406,10 @@ impl App {
                     changed |= num(ui, "ops.threadD", "ops.threadDTip", "td", &mut r.td);
                     changed |= num(ui, "ops.threadPitch", "ops.threadPitchTip", "tp", &mut r.tp);
                     changed |= num(ui, "ops.threadPasses", "ops.threadPassesTip", "tn", &mut r.tn);
-                    if ui.checkbox(&mut r.spring, tx.t("ops.threadSpring")).on_hover_text(tx.t("ops.threadSpringTip")).changed() {
+                    if crate::rpsect::check(ui, &tx.t("ops.threadSpring"), &mut r.spring, true).on_hover_text(tx.t("ops.threadSpringTip")).changed() {
                         todo = Some(Act::Change);
                     }
-                    if ui.checkbox(&mut r.left, tx.t("ops.threadLeft")).on_hover_text(tx.t("ops.threadLeftTip")).changed() {
+                    if crate::rpsect::check(ui, &tx.t("ops.threadLeft"), &mut r.left, true).on_hover_text(tx.t("ops.threadLeftTip")).changed() {
                         todo = Some(Act::Change);
                     }
                 }
@@ -432,7 +435,6 @@ impl App {
                 }
             }
         }
-        ui.add_space(4.0);
         let t = tx.t("ops.add");
         if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(w, 24.0)), Some("plus"), &t, true).on_hover_text(tx.t("ops.addTip")).clicked() {
             todo = Some(Act::Add);

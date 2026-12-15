@@ -17,7 +17,7 @@ use crate::settings::{self, Settings};
 use crate::texts::Texts;
 use crate::theme::{self, Btn, Slot, W};
 use crate::theme::{ACCENT, ACCENT_GLOW, BG_INPUT, BG_PANEL2, BORDER, MUTED, TEXT, WARNING};
-use crate::{editcmd, editcmd2, jsmath, millmode, onionskin, pathops, shapes, App};
+use crate::{editcmd, editcmd2, jsmath, millmode, onionskin, pathops, rpsect, shapes, App};
 use eframe::egui::{self, pos2, vec2, Align, Align2, Layout, Rect, RichText, Sense, Stroke, StrokeKind, Vec2};
 use serde_json::{json, Value};
 use std::cell::RefCell;
@@ -701,24 +701,10 @@ fn tool_info(t: &Value, tx: &Texts) -> String {
 
 // ------------------------------------------------------------------ Bausteine
 
-fn label(ui: &mut egui::Ui, text: &str, tip: &str) {
-    let r = ui.label(RichText::new(text).font(theme::font(9.8, W::Regular)).color(MUTED));
-    if !tip.is_empty() {
-        r.on_hover_text(tip);
-    }
-}
 /// Zeile „Name ……… Feld“ wie .prop-row
 /// (Beschriftung und Feld werden bei Zoll zusammen umgestellt, wenn die Beschriftung genau eine Einheit nennt – unitfld.rs)
 pub(crate) fn row<R>(ui: &mut egui::Ui, text: &str, tip: &str, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
-    let shown = crate::unitfld::row_begin(text);
-    let r = ui
-        .horizontal(|ui| {
-            label(ui, &shown, tip);
-            ui.with_layout(Layout::right_to_left(Align::Center), add).inner
-        })
-        .inner;
-    crate::unitfld::row_end();
-    r
+    rpsect::row(ui, text, tip, add)
 }
 fn field_id(name: &str) -> egui::Id {
     egui::Id::unique(("rp-panel-field", name))
@@ -730,14 +716,14 @@ pub(crate) fn focused(ui: &egui::Ui, name: &str) -> bool {
 /// Steht das Feld in einer Zeile mit Einheit (oder ist es die Frästiefe), zeigt es bei Zoll Zoll; buf bleibt mm
 pub(crate) fn text_in(ui: &mut egui::Ui, name: &str, buf: &mut String, width: f32, enabled: bool, hint: &str) -> bool {
     let kind = if name == "depth" { Some(crate::unitfld::Kind::Mm) } else { crate::unitfld::row_kind() };
-    crate::unitfld::text_field(ui, field_id(name), buf, kind, |b| egui::TextEdit::singleline(b).desired_width(width).font(theme::font(10.0, W::Regular)).margin(vec2(5.0, 3.0)).hint_text(hint), enabled)
+    crate::unitfld::text_field(ui, field_id(name), buf, kind, |b| rpsect::field_w(b, width).hint_text(hint), enabled)
 }
 /// Auswahlliste; gibt den neuen Wert zurück
 pub(crate) fn combo(ui: &mut egui::Ui, name: &str, cur: &str, opts: &[(String, String)], width: f32, enabled: bool) -> Option<String> {
     let shown = opts.iter().find(|o| o.0 == cur).map(|o| o.1.clone()).unwrap_or_default();
     let mut v = cur.to_string();
     ui.add_enabled_ui(enabled, |ui| {
-        egui::ComboBox::from_id_salt(("rp-panel-combo", name)).width(width).selected_text(shown).show_ui(ui, |ui| {
+        rpsect::combo(("rp-panel-combo", name)).width(width).selected_text(rpsect::combo_text(shown)).show_ui(ui, |ui| {
             for (val, text) in opts {
                 ui.selectable_value(&mut v, val.clone(), text);
             }
@@ -804,7 +790,8 @@ impl App {
         let mut p = take();
         self.rp_cache(&mut p);
         self.rp_tool_picker(ui, &mut p);
-        self.rp_mill_params(ui, &mut p, false);
+        let t = self.tx.t("rp.millParams");
+        rpsect::show(ui, "rp.millParams", &t, true, |ui| self.rp_mill_params(ui, &mut p, false));
         give(p);
     }
 
@@ -822,13 +809,17 @@ impl App {
             self.rp_tool_picker(ui, &mut p);
         }
         if mode != "laser" {
-            self.rp_path_modes(ui, mode == "mill");
-        }
-        if mode == "plasma" {
-            self.rp_plasma_op(ui);
+            let t = self.tx.t("rp.pathMode");
+            rpsect::show(ui, "rp.pathMode", &t, false, |ui| {
+                self.rp_path_modes(ui, mode == "mill");
+                if mode == "plasma" {
+                    self.rp_plasma_op(ui);
+                }
+            });
         }
         if mode == "mill" {
-            self.rp_mill_params(ui, &mut p, true);
+            let t = self.tx.t("rp.millParams");
+            rpsect::show(ui, "rp.millParams", &t, true, |ui| self.rp_mill_params(ui, &mut p, true));
         }
         give(p);
     }
@@ -836,8 +827,12 @@ impl App {
     // -------------------------------------------------------------- Werkzeug (toolpkw.rs)
 
     fn rp_tool_picker(&mut self, ui: &mut egui::Ui, p: &mut Panel) {
+        let t = self.tx.t("tool.section");
+        rpsect::show(ui, "tool.section", &t, true, |ui| self.rp_tool_body(ui, p));
+    }
+
+    fn rp_tool_body(&mut self, ui: &mut egui::Ui, p: &mut Panel) {
         let Some(c) = &p.cache else { return };
-        theme::section(ui, &self.tx.t("tool.section"));
         let tools = c.tools.clone();
         let def = c.tool.filter(|&i| i < tools.len());
         let sel = self.rp_selected();
@@ -881,7 +876,8 @@ impl App {
         ui.horizontal(|ui| {
             let (r, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
             ui.painter().circle_filled(r.center(), 6.0, shown.map_or(MUTED, tool_color));
-            let cw = w - 70.0;
+            // Farbpunkt 14, zwei Knöpfe je 24, drei Abstände je 6
+            let cw = w - 80.0;
             pick = combo(ui, "tool", &value, &opts, cw, true);
             let edit = theme::icon_button(ui, &mut self.icons, theme::Look::Strip, Slot::Flow(Vec2::splat(24.0)), "pencil", 12.0, false, shown.is_some(), None);
             let edit_clicked = edit.on_hover_text(self.tx.t("tool.editTip")).clicked();
@@ -931,7 +927,6 @@ impl App {
     // -------------------------------------------------------------- Bahn-Korrektur (offsetModes.ts)
 
     fn rp_path_modes(&mut self, ui: &mut egui::Ui, mill: bool) {
-        theme::section(ui, &self.tx.t("rp.pathMode"));
         let modes: Vec<String> = self.rp_selected().iter().map(|s| s.get("millingMode").and_then(Value::as_str).unwrap_or("").to_string()).collect();
         let same = modes.first().filter(|m| modes.iter().all(|x| x == *m)).cloned();
         // Plasma: nur außen, innen, Mitte, Tasche (only-mill in der App)
@@ -946,6 +941,7 @@ impl App {
         let bw = (ui.available_width() - gap * (cols as f32 - 1.0)) / cols as f32;
         let mut set_mode = None;
         for chunk in list.chunks(cols) {
+            ui.spacing_mut().item_spacing.y = gap;
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = gap;
                 for (val, key, tip, icon) in chunk {
@@ -962,7 +958,6 @@ impl App {
                     }
                 }
             });
-            ui.add_space(gap);
         }
         // Inlay: eigenes Fenster (inlay.rs)
         if set_mode.as_deref() == Some("inlay") {
@@ -989,7 +984,6 @@ impl App {
         if cur.is_empty() {
             opts.insert(0, (String::new(), self.tx.t("pop.mixed")));
         }
-        ui.add_space(4.0);
         if let Some(v) = row(ui, &self.tx.t("pop.label"), &self.tx.t("pop.tip"), |ui| combo(ui, "plasma-op", &cur, &opts, 130.0, true)) {
             self.rp_change(|shapes, sel, _| {
                 set_plasma_op(shapes, sel, &v);
@@ -1000,7 +994,6 @@ impl App {
     // -------------------------------------------------------------- Fräs-Werte (propin.rs)
 
     fn rp_mill_params(&mut self, ui: &mut egui::Ui, p: &mut Panel, has_sel: bool) {
-        theme::section(ui, &self.tx.t("rp.millParams"));
         if has_sel {
             if let Some(c) = &p.cache {
                 self.mprof_picker(ui, &c.tools, c.tool, &c.settings);
@@ -1016,9 +1009,9 @@ impl App {
         let tx = &self.tx;
         // Frästiefe: ohne Auswahl gilt sie für Formen ohne eigene Tiefe (cam.ts liest das Feld)
         ui.horizontal(|ui| {
-            ui.label(RichText::new(tx.t("rp.depth")).font(theme::font(10.2, W::Bold)).color(WARNING));
+            ui.label(RichText::new(tx.t("rp.depth")).font(theme::font(10.14, W::Bold)).color(WARNING));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if text_in(ui, "depth", &mut f.depth, 70.0, true, "") {
+                if text_in(ui, "depth", &mut f.depth, 72.0, true, "") {
                     todo.push(Edit::Depth);
                 }
             });
@@ -1033,7 +1026,7 @@ impl App {
             todo.push(Edit::Start);
         }
         if has_sel {
-            egui::CollapsingHeader::new(RichText::new(tx.t("rp.advanced")).font(theme::font(9.8, W::Semi)).color(MUTED)).id_salt("rp-adv-mill").show(ui, |ui| {
+            rpsect::more(ui, "rp-adv-mill", &tx.t("rp.advanced"), |ui| {
                 Self::rp_advanced(ui, tx, f, &mut todo, &self.rp_selected());
             });
         }
@@ -1058,10 +1051,10 @@ impl App {
             todo.push(Edit::MillDir);
         }
         let lead_tip = tx.t("rp.leadTip");
-        if ui.checkbox(&mut f.lead_in, tx.t("rp.leadIn")).on_hover_text(&lead_tip).changed() {
+        if rpsect::check(ui, &tx.t("rp.leadIn"), &mut f.lead_in, true).on_hover_text(&lead_tip).changed() {
             todo.push(Edit::Lead);
         }
-        if ui.checkbox(&mut f.lead_out, tx.t("rp.leadOut")).on_hover_text(&lead_tip).changed() {
+        if rpsect::check(ui, &tx.t("rp.leadOut"), &mut f.lead_out, true).on_hover_text(&lead_tip).changed() {
             todo.push(Edit::Lead);
         }
         let lead_opts = vec![("arc".to_string(), tx.t("rp.leadArc")), ("line".to_string(), tx.t("rp.leadLine"))];
@@ -1076,7 +1069,7 @@ impl App {
         });
         // Trochoidal: nur geschlossene Formen außen/innen; passt keine, ist das Häkchen gesperrt
         let tro_any = sel.iter().any(|s| tro_fits(s));
-        if ui.add_enabled(tro_any, egui::Checkbox::new(&mut f.tro, tx.t("rp.tro"))).on_hover_text(tx.t("rp.troTip")).changed() {
+        if rpsect::check(ui, &tx.t("rp.tro"), &mut f.tro, tro_any).on_hover_text(tx.t("rp.troTip")).changed() {
             todo.push(Edit::Tro);
         }
         if f.tro {
@@ -1093,7 +1086,7 @@ impl App {
         }
         // Flöte: nur offene Linien „auf Linie“
         let flute_any = sel.iter().any(|s| flute_fits(s));
-        if ui.add_enabled(flute_any, egui::Checkbox::new(&mut f.flute, tx.t("rp.flute"))).on_hover_text(tx.t("rp.fluteTip")).changed() {
+        if rpsect::check(ui, &tx.t("rp.flute"), &mut f.flute, flute_any).on_hover_text(tx.t("rp.fluteTip")).changed() {
             todo.push(Edit::Flute);
         }
         if f.flute {
@@ -1119,11 +1112,16 @@ impl App {
     // -------------------------------------------------------------- Laser-Ebenen / Plasma-Schnitte (layerh.rs, laserw.rs, plasmaw.rs)
 
     fn rp_list(&mut self, ui: &mut egui::Ui, p: &mut Panel, k: Kind) {
+        let key = if k == Kind::Laser { "laser.layers" } else { "plasma.cuts" };
+        let t = self.tx.t(key);
+        rpsect::show(ui, key, &t, false, |ui| self.rp_list_body(ui, p, k));
+    }
+
+    fn rp_list_body(&mut self, ui: &mut egui::Ui, p: &mut Panel, k: Kind) {
         let Some(c) = &p.cache else { return };
         let laser = k == Kind::Laser;
         let (items, active) = if laser { (c.layers.clone(), c.layer) } else { (c.cuts.clone(), c.cut) };
         let key = if laser { "laserLayerId" } else { "plasmaCutId" };
-        theme::section(ui, &self.tx.t(if laser { "laser.layers" } else { "plasma.cuts" }));
         // Ebene einer Form: eigene, sonst Standard, sonst die erste (layerForShape / cutForShape)
         let of = |s: &Value| -> Option<usize> { s.get(key).and_then(Value::as_str).and_then(|id| items.iter().position(|x| libdata::id_of(x) == id)).or(active).or((!items.is_empty()).then_some(0)) };
         let sel_used: BTreeSet<Option<usize>> = self.rp_selected().iter().map(|s| of(s)).collect();
@@ -1142,7 +1140,7 @@ impl App {
         });
         // wie .menu-body.rp-box (bg-input, Rand 8) mit .ll-row-Zeilen (mount_layer_rows in src-ui/jobw.rs)
         let mut act: Option<(&str, usize)> = None;
-        egui::Frame::new().fill(BG_INPUT).corner_radius(8).inner_margin(8).show(ui, |ui| {
+        rpsect::card(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 3.0;
             let w = ui.available_width();
             let n = items.len();
@@ -1298,7 +1296,8 @@ impl App {
         let mut todo: Vec<Edit> = vec![];
         let tx = &self.tx;
         let f = &mut p.f;
-        theme::section(ui, &tx.t("rp.tabsTitle"));
+        let title = tx.t("rp.tabsTitle");
+        rpsect::show(ui, "rp.tabsTitle", &title, true, |ui| {
         let tab_opts = vec![("auto".to_string(), tx.t("rp.tabsAuto")), ("manual".to_string(), tx.t("rp.tabsManual"))];
         if let Some(v) = row(ui, &tx.t("rp.tabsMode"), &tx.t("rp.tabsModeTip"), |ui| combo(ui, "tab-mode", &f.tab_mode, &tab_opts, 110.0, true)) {
             f.tab_mode = v;
@@ -1334,7 +1333,7 @@ impl App {
                 }
             });
             if f.skin_on {
-                if ui.checkbox(&mut f.skin_cut, tx.t("rp.skinCut")).on_hover_text(tx.t("rp.skinCutTip")).changed() {
+                if rpsect::check(ui, &tx.t("rp.skinCut"), &mut f.skin_cut, true).on_hover_text(tx.t("rp.skinCutTip")).changed() {
                     todo.push(Edit::Skin);
                 }
                 if f.skin_cut && row(ui, &tx.t("rp.skinFeed"), &tx.t("rp.skinFeedTip"), |ui| text_in(ui, "skin_feed", &mut f.skin_feed, 64.0, true, &tx.t("rp.skinAuto"))) {
@@ -1342,6 +1341,7 @@ impl App {
                 }
             }
         }
+        });
         for e in todo {
             let f = p.f.clone();
             self.rp_change(|shapes, sel, _| {

@@ -13,7 +13,7 @@ use crate::run;
 use crate::serial::PortEntry;
 use crate::theme::{self, Btn, Slot, W};
 use crate::theme::{ACCENT, BG_INPUT, BORDER, DANGER, MUTED, SUCCESS, TEXT, WARNING};
-use crate::App;
+use crate::{connauto, rpsect, App};
 use eframe::egui::{self, pos2, vec2, Align2, Color32, Rect, Sense, Stroke, StrokeKind};
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -25,6 +25,8 @@ pub const NET: &str = "net";
 const BAUDS: [u32; 5] = [115200, 250000, 230400, 57600, 9600];
 /// Schritte der Pfeile in mm (jogStepsMm in src/units.ts)
 const STEPS: [(f64, &str); 4] = [(0.1, "0.1"), (1.0, "1mm"), (10.0, "10mm"), (100.0, "100")];
+/// bei Zoll: 0.001 / 0.01 / 0.1 / 1 in, gerechnet und geschickt wird weiter in mm
+const STEPS_IN: [(f64, &str); 4] = [(0.0254, "0.001"), (0.254, "0.01"), (2.54, "0.1in"), (25.4, "1in")];
 const LEVELS: [&str; 3] = ["slow", "medium", "fast"];
 /// Tempo-Stufen ab Werk (default_prefs in jogrules.rs), Regler 50 … 5000 mm/min
 const FEEDS: [f64; 3] = [200.0, 1000.0, 3000.0];
@@ -40,6 +42,8 @@ pub struct MachUi {
     pub ip: String,
     pub baud: u32,
     pub step: f64,
+    /// eigene Schrittweite in mm (Feld neben den Schritten): gilt, solange eine Zahl über 0 darin steht; nicht gemerkt
+    pub custom: String,
     pub level: usize,
     pub feeds: [f64; 3],
     /// „Fahren, solange gedrückt“ (prefs.hold in connw.rs)
@@ -77,6 +81,7 @@ impl Default for MachUi {
             ip: String::new(),
             baud: 115200,
             step: 1.0,
+            custom: String::new(),
             level: 1,
             feeds: FEEDS,
             hold: false,
@@ -118,7 +123,7 @@ impl MachUi {
         if let Some(b) = v["baud"].as_u64().filter(|b| BAUDS.contains(&(*b as u32))) {
             m.baud = b as u32;
         }
-        if let Some(s) = v["step"].as_f64().filter(|s| STEPS.iter().any(|(x, _)| x == s)) {
+        if let Some(s) = v["step"].as_f64().filter(|s| STEPS.iter().chain(&STEPS_IN).any(|(x, _)| x == s)) {
             m.step = s;
         }
         if let Some(l) = v["level"].as_u64().filter(|l| (*l as usize) < LEVELS.len()) {
@@ -148,6 +153,24 @@ impl MachUi {
 
     pub(crate) fn feed(&self) -> f64 {
         self.feeds[self.level.min(2)]
+    }
+
+    /// eigene Schrittweite, wenn eine gültige Zahl über 0 im Feld steht
+    fn own_step(&self) -> Option<f64> {
+        Some(crate::rpanel::parse_float(&self.custom)).filter(|v| v.is_finite() && *v > 0.0)
+    }
+    /// Schrittweite der Pfeile in mm (distance in connw.rs)
+    pub fn step_now(&self) -> f64 {
+        self.own_step().unwrap_or(self.step)
+    }
+    /// Schritte der gewählten Einheit. Passt der bisherige nicht dazu (gerade umgeschaltet), gilt der größte, der nicht
+    /// größer ist als er (jogStepIndex) – Umschalten macht nie unbemerkt einen größeren Sprung
+    fn steps(&mut self, inch: bool) -> [(f64, &'static str); 4] {
+        let all = if inch { STEPS_IN } else { STEPS };
+        if !all.iter().any(|(v, _)| *v == self.step) {
+            self.step = all[crate::units::jog_step_index(self.step, inch)].0;
+        }
+        all
     }
 
     /// wohin verbunden wird: USB-Port oder "tcp://IP"
@@ -196,6 +219,26 @@ pub fn state_color(state: &str) -> Color32 {
         "Hold" | "Door" | "Check" | "ToolChange" | "Sleep" => WARNING,
         "Alarm" => DANGER,
         _ => MUTED,
+    }
+}
+
+/// Art eines Knopfs im Pfeil-Feld: Pfeil mit Schriftfarbe oder der grüne Abbruch in der Mitte
+#[derive(Clone, Copy)]
+enum Key {
+    Arrow(Color32),
+    Stop,
+}
+
+/// Welche Knöpfe unter „Status & Position“ es gibt (not-ruida / not-k40 / not-lathe in rightpanel.rs)
+fn button_shown(id: &str, proto: &str, lathe: bool) -> bool {
+    let (ruida, k40) = (proto == "ruida", proto == "k40");
+    match id {
+        "unlock" => !ruida,
+        "zeroXY" => !lathe && !ruida && !k40,
+        "zeroZ" => !ruida && !k40,
+        "gotoZero" => !lathe,
+        "zeroHome" => !lathe && !ruida && !k40 && proto != "marlin",
+        _ => true,
     }
 }
 
@@ -272,6 +315,17 @@ impl App {
         self.mui.jog_end = None;
     }
 
+    /// Klick auf Stopp in der Job-Leiste: der Knopf ist nie gesperrt. Reihenfolge wie in der App (main.ts): gehaltenes
+    /// Fahren, Senden an den Plotter, dann die Maschine. Ohne Verbindung sagt die Konsole, warum nichts anzuhalten ist
+    pub fn stop_click(&mut self, ctx: &egui::Context) {
+        let sending = self.plot.sending();
+        self.hold_release(ctx);
+        self.plot_stop();
+        if self.link.connected() || !sending {
+            self.machine_stop();
+        }
+    }
+
     /// Pause / Weiter (Job-Leiste)
     pub fn machine_pause(&mut self) {
         if self.tc_blocks_pause() {
@@ -285,7 +339,7 @@ impl App {
     }
 
     /// Lage X/Y/Z (Werkstück) oben auf jeder Maschinen-Seite (.dro)
-    fn dro(&self, ui: &mut egui::Ui) {
+    pub(crate) fn dro(&self, ui: &mut egui::Ui) {
         let w = ui.available_width();
         // .dro: drei Spalten mittig, Mono 0,95 rem fett, Einheit klein rechts, Linie darunter (kein Kasten)
         let (r, _) = ui.allocate_exact_size(vec2(w, 26.0), Sense::hover());
@@ -294,18 +348,27 @@ impl App {
         let pos = self.link.wpos;
         let cols = [Color32::from_rgb(0xff, 0x57, 0x57), Color32::from_rgb(0x34, 0xd1, 0x7b), Color32::from_rgb(0xff, 0xc0, 0x43)];
         let unit_w = 30.0;
-        let cw = (w - unit_w) / 3.0;
-        for (i, a) in ["X", "Y", "Z"].iter().enumerate() {
-            let v = pos.map_or("–".to_string(), |p| fmt_mm(p[i]));
-            p.text(pos2(r.min.x + cw * (i as f32 + 0.5), r.center().y - 3.0), Align2::CENTER_CENTER, format!("{a} {v}"), theme::mono(12.35), cols[i]);
+        // Drehbank: X und Z. Zahlen in der gewählten Einheit; ohne Verbindung stehen Nullen da wie in der App
+        let lathe = self.project.bed_mode(self.project.active) == "lathe";
+        let axes: &[(usize, &str)] = if lathe { &[(0, "X"), (2, "Z")] } else { &[(0, "X"), (1, "Y"), (2, "Z")] };
+        let cw = (w - unit_w) / axes.len() as f32;
+        for (k, (i, a)) in axes.iter().enumerate() {
+            let i = *i;
+            let v = crate::units::fmt_len(pos.map_or(0.0, |p| p[i]), 2.0, crate::unitfld::inch());
+            p.text(pos2(r.min.x + cw * (k as f32 + 0.5), r.center().y - 3.0), Align2::CENTER_CENTER, format!("{a} {v}"), theme::mono(12.35), cols[i]);
         }
-        p.text(pos2(r.max.x - 4.0, r.center().y - 3.0), Align2::RIGHT_CENTER, "mm", theme::font(8.84, W::Semi), MUTED);
+        p.text(pos2(r.max.x - 4.0, r.center().y - 3.0), Align2::RIGHT_CENTER, crate::unitfld::unit(), theme::font(8.84, W::Semi), MUTED);
         ui.add_space(4.0);
     }
 
     /// Protokoll der gewählten Maschine (isRuidaMachine/isMarlinMachine/isK40Machine)
     pub(crate) fn saved_proto(&self) -> &'static str {
         protos::saved_protocol(self.mset.saved.as_ref())
+    }
+
+    /// Protokoll, nach dem sich die Bereiche richten: das der Verbindung, sonst das der gewählten Maschine
+    pub(crate) fn proto_now(&self) -> &'static str {
+        if self.link.connected() { self.link.protocol() } else { self.saved_proto() }
     }
 
     /// Werte für Ruida/K40 wie jetzt eingestellt (ruidaOptions); None bei anderen Verbindungen
@@ -344,21 +407,29 @@ impl App {
 
     /// Maschine → Verbinden
     pub fn machine_connect_tab(&mut self, ui: &mut egui::Ui) {
-        self.dro(ui);
-        theme::section(ui, &self.tx.t("rp.connection"));
+        let t = self.tx.t("rp.connection");
+        rpsect::show(ui, "rp.connection", &t, true, |ui| self.connect_body(ui));
+        self.usb_window(ui.ctx());
+        self.phone_section(ui);
+        self.gpad_section(ui);
+        ui.add_space(8.0);
+        self.note_untested(ui);
+    }
+
+    fn connect_body(&mut self, ui: &mut egui::Ui) {
         let w = ui.available_width();
         let proto = self.saved_proto();
+        // Text unter den Knöpfen (machine-info)
+        let mut info = None;
         if self.link.connected() {
             let port = if self.link.protocol() == "k40" { "K40 USB".to_string() } else { self.link.target.strip_prefix("tcp://").unwrap_or(&self.link.target).to_string() };
-            let info = match &self.link.firmware {
+            info = Some(match &self.link.firmware {
                 Some(fw) => {
                     let (name, v) = fw.split_once(' ').unwrap_or((fw.as_str(), ""));
                     self.tx.tv("m.infoConnected", &[("fw", name.to_string()), ("v", v.to_string()), ("port", port)])
                 }
                 None => self.tx.tv("m.infoWaiting", &[("port", port)]),
-            };
-            ui.label(egui::RichText::new(info).font(theme::font(10.0, W::Regular)).color(TEXT));
-            ui.add_space(4.0);
+            });
             if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(w, 26.0)), Some("eject"), &self.tx.t("m.disconnect"), true).clicked() {
                 self.link.close();
                 self.log(self.tx.t("m.disconnected"));
@@ -367,111 +438,130 @@ impl App {
             if !self.mui.scanned || self.mui.list_for != proto {
                 self.scan_ports();
             }
-            let busy = self.link.connecting();
-            let net_ok = proto == "grbl" || proto == "ruida";
-            let selected = if proto == "k40" {
-                k40_label(&self.tx, self.mui.k40_n, self.mui.k40_index)
-            } else if self.mui.port == NET && net_ok {
-                self.tx.t("m.ruidaNet")
-            } else if self.mui.port.is_empty() || self.mui.port == NET {
-                self.tx.t(if self.mui.ports.is_empty() { "m.noPorts" } else { "rp.scanPorts" })
-            } else {
-                self.mui.ports.iter().find(|p| p.name == self.mui.port).map(port_label).unwrap_or_else(|| self.mui.port.clone())
-            };
-            let mut rescan = false;
-            let mut find = false;
-            let mut usb = false;
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 4.0;
-                let extra = if proto == "grbl" { 3.0 } else { 1.0 };
-                let cw = ui.available_width() - 34.0 * extra;
-                egui::ComboBox::from_id_salt("m-port")
-                    .selected_text(selected)
-                    .width(cw)
-                    .show_ui(ui, |ui| {
-                        if proto == "k40" {
-                            for i in 0..self.mui.k40_n.max(1) {
-                                ui.selectable_value(&mut self.mui.k40_index, i, k40_label(&self.tx, self.mui.k40_n, i));
-                            }
-                            return;
-                        }
-                        for p in &self.mui.ports {
-                            ui.selectable_value(&mut self.mui.port, p.name.clone(), port_label(p));
-                        }
-                        if net_ok {
-                            ui.selectable_value(&mut self.mui.port, NET.to_string(), self.tx.t("m.ruidaNet"));
-                        }
-                    })
-                    .response
-                    .on_hover_text(self.tx.t("m.portTip"));
-                if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(30.0, 22.0)), Some("refresh"), "", !busy).on_hover_text(self.tx.t("m.scanTip")).clicked() {
-                    rescan = true;
-                }
-                if proto == "grbl" {
-                    let idle = self.mui.net.is_none() && !busy;
-                    if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(30.0, 22.0)), Some("antenna"), "", idle).on_hover_text(self.tx.t("net.findTip")).clicked() {
-                        find = true;
-                    }
-                    if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(30.0, 22.0)), Some("search"), "", !busy).on_hover_text(self.tx.t("usb.findTip")).clicked() {
-                        usb = true;
-                    }
-                }
-            });
-            if rescan {
-                self.scan_ports();
-            }
-            if find {
-                self.net_find(None);
-            }
-            if usb {
-                self.usb_open();
-            }
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 4.0;
-                let half = (ui.available_width() - 4.0) / 2.0;
-                if proto == "k40" {
-                    ui.add_space(half);
-                } else if self.mui.port == NET && net_ok {
-                    let (field, hint, tip) = if proto == "ruida" { (&mut self.mui.ruida_ip, "192.168.1.100", "m.ruidaIpTip") } else { (&mut self.mui.ip, "192.168.4.1", "m.netIpTip") };
-                    ui.add(egui::TextEdit::singleline(field).hint_text(hint).desired_width(half - 8.0)).on_hover_text(self.tx.t(tip));
-                } else if proto == "ruida" {
-                    ui.add_space(half); // Ruida über USB: 115200 Baud fest (serial.rs)
-                } else {
-                    egui::ComboBox::from_id_salt("m-baud")
-                        .selected_text(format!("{} Baud", self.mui.baud))
-                        .width(half - 8.0)
-                        .show_ui(ui, |ui| {
-                            for b in BAUDS {
-                                ui.selectable_value(&mut self.mui.baud, b, format!("{b} Baud"));
-                            }
-                        })
-                        .response
-                        .on_hover_text(self.tx.t("m.baudTip"));
-                }
-                let label = self.tx.t("rp.connect");
-                if theme::text_button(ui, &mut self.icons, Btn::Primary, Slot::Flow(vec2(half, 24.0)), Some("plug"), &label, !busy).clicked() {
-                    self.connect(ui.ctx().clone());
-                }
-            });
+            self.port_rows(ui, proto);
+        }
+        // beim Verbinden: Bett lesen, Referenzfahrt – die fährt nie von selbst, es kommt immer erst die Frage (connauto.rs)
+        let (mut bed, mut home) = connauto::load(&crate::settings::Settings::load());
+        let mut changed = false;
+        if proto != "k40" {
+            let (t, tip) = (self.tx.t("conn.autoBed"), self.tx.t("conn.autoBedTip"));
+            changed |= rpsect::check_icon(ui, &mut self.icons, "setSquare", &t, &mut bed, true).on_hover_text(tip).changed();
+        }
+        if proto != "ruida" && proto != "k40" {
+            let (t, tip) = (self.tx.t("conn.autoHome"), self.tx.t("conn.autoHomeTip"));
+            changed |= rpsect::check_icon(ui, &mut self.icons, "home", &t, &mut home, true).on_hover_text(tip).changed();
+        }
+        if changed {
+            crate::rpanel::store_keys(self, &[(connauto::AUTO_KEY, connauto::stored(bed, home))]);
+        }
+        if !self.link.connected() {
+            self.net_list_ui(ui);
             // Hinweis wie show_info der App
-            let hint = match proto {
+            info = match proto {
                 "k40" => Some(self.tx.t("m.k40Hint")),
                 "ruida" => Some(self.tx.t(if self.mui.port == NET { "m.ruidaNetHint" } else { "m.ruidaUsbHint" })),
                 _ if self.mui.port == NET => Some(self.tx.t("m.netHint")),
                 _ => None,
             };
-            if let Some(h) = hint {
-                ui.add_space(2.0);
-                ui.label(egui::RichText::new(h).font(theme::font(9.4, W::Regular)).color(MUTED));
+        } else if self.wifi_possible() {
+            let t = self.tx.t("wifi.title");
+            if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(w, 24.0)), Some("wifi"), &t, true).on_hover_text(self.tx.t("wifi.btnTip")).clicked() {
+                self.wifi_open();
             }
-            self.net_list_ui(ui);
         }
-        self.usb_window(ui.ctx());
-        ui.add_space(8.0);
-        self.note_untested(ui);
-        self.phone_section(ui);
-        self.gpad_section(ui);
+        if let Some(h) = info {
+            rpsect::hint(ui, &h, MUTED);
+        }
+        self.machine_line(ui);
+    }
+
+    /// Port, Suchen, Adresse/Baud und „Verbinden“
+    fn port_rows(&mut self, ui: &mut egui::Ui, proto: &str) {
+        const SQ: f32 = 28.0;
+        let busy = self.link.connecting();
+        let net_ok = proto == "grbl" || proto == "ruida";
+        let net = net_ok && self.mui.port == NET;
+        let selected = if proto == "k40" {
+            k40_label(&self.tx, self.mui.k40_n, self.mui.k40_index)
+        } else if net {
+            self.tx.t("m.ruidaNet")
+        } else if self.mui.port.is_empty() || self.mui.port == NET {
+            self.tx.t(if self.mui.ports.is_empty() { "m.noPorts" } else { "rp.scanPorts" })
+        } else {
+            self.mui.ports.iter().find(|p| p.name == self.mui.port).map(port_label).unwrap_or_else(|| self.mui.port.clone())
+        };
+        let (mut rescan, mut find, mut usb, mut connect) = (false, false, false, false);
+        let usb_btn = proto != "ruida" && proto != "k40";
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            let cw = ui.available_width() - (SQ + 4.0) * if usb_btn { 2.0 } else { 1.0 };
+            rpsect::combo("m-port")
+                .selected_text(rpsect::combo_text(selected))
+                .width(cw)
+                .show_ui(ui, |ui| {
+                    if proto == "k40" {
+                        for i in 0..self.mui.k40_n.max(1) {
+                            ui.selectable_value(&mut self.mui.k40_index, i, k40_label(&self.tx, self.mui.k40_n, i));
+                        }
+                        return;
+                    }
+                    for p in &self.mui.ports {
+                        ui.selectable_value(&mut self.mui.port, p.name.clone(), port_label(p));
+                    }
+                    if net_ok {
+                        ui.selectable_value(&mut self.mui.port, NET.to_string(), self.tx.t("m.ruidaNet"));
+                    }
+                })
+                .response
+                .on_hover_text(self.tx.t("m.portTip"));
+            rescan = theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(SQ, rpsect::FIELD_H)), Some("search"), "", !busy).on_hover_text(self.tx.t("m.scanTip")).clicked();
+            if usb_btn {
+                usb = theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(SQ, rpsect::FIELD_H)), Some("compass"), "", !busy).on_hover_text(self.tx.t("usb.findTip")).clicked();
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            // 📡 bei GRBL immer, auch wenn ein USB-Port gewählt ist: ein Klick schaltet auf Netzwerk um (net_find)
+            let ant = proto == "grbl";
+            let field = net || !matches!(proto, "ruida" | "k40");
+            let full = ui.available_width() - if ant { SQ + 4.0 } else { 0.0 };
+            let half = if field { (full - 4.0) / 2.0 } else { full };
+            if net {
+                let (buf, hint, tip) = if proto == "ruida" { (&mut self.mui.ruida_ip, "192.168.1.100", "m.ruidaIpTip") } else { (&mut self.mui.ip, "192.168.4.1", "m.netIpTip") };
+                ui.add(rpsect::text_w(buf, half - 12.0).hint_text(hint)).on_hover_text(self.tx.t(tip));
+            }
+            if ant {
+                let idle = self.mui.net.is_none() && !busy;
+                find = theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(SQ, rpsect::FIELD_H)), Some("antenna"), "", idle).on_hover_text(self.tx.t("net.findTip")).clicked();
+            }
+            // Ruida über USB: 115200 Baud fest (serial.rs)
+            if field && !net {
+                rpsect::combo("m-baud")
+                    .selected_text(rpsect::combo_text(format!("{} Baud", self.mui.baud)))
+                    .width(half)
+                    .show_ui(ui, |ui| {
+                        for b in BAUDS {
+                            ui.selectable_value(&mut self.mui.baud, b, format!("{b} Baud"));
+                        }
+                    })
+                    .response
+                    .on_hover_text(self.tx.t("m.baudTip"));
+            }
+            let label = self.tx.t("rp.connect");
+            connect = theme::text_button(ui, &mut self.icons, Btn::Primary, Slot::Flow(vec2(ui.available_width(), rpsect::FIELD_H)), Some("plug"), &label, !busy).clicked();
+        });
+        if rescan {
+            self.scan_ports();
+        }
+        if find {
+            self.net_find(None);
+        }
+        if usb {
+            self.usb_open();
+        }
+        if connect {
+            self.connect(ui.ctx().clone());
+        }
     }
 
     fn note_untested(&self, ui: &mut egui::Ui) {
@@ -611,7 +701,6 @@ impl App {
     /// Liste der Funde (net_find in src-wasm/connlist.rs); „Nehmen“ trägt die Adresse ein
     fn net_list_ui(&mut self, ui: &mut egui::Ui) {
         if self.mui.net.is_some() {
-            ui.add_space(4.0);
             ui.horizontal(|ui| {
                 ui.add(egui::Spinner::new().size(12.0));
                 ui.label(egui::RichText::new(self.tx.t("net.searching")).font(theme::font(9.4, W::Regular)).color(MUTED));
@@ -619,7 +708,6 @@ impl App {
             return;
         }
         let Some((own, devs)) = self.mui.net_list.clone() else { return };
-        ui.add_space(6.0);
         let n = devs.len().to_string();
         let head = if own.is_empty() { self.tx.tv("net.found", &[("n", n)]) } else { self.tx.tv("net.foundIn", &[("net", connfind::own_net(&own)), ("n", n)]) };
         let mut close = false;
@@ -789,34 +877,56 @@ impl App {
 
     /// Maschine → Fahren
     pub fn machine_move_tab(&mut self, ui: &mut egui::Ui) {
-        self.dro(ui);
-        theme::section(ui, &self.tx.t("rp.jog"));
+        let t = self.tx.t("rp.jog");
+        rpsect::show(ui, "rp.jog", &t, false, |ui| self.jog_body(ui));
+        let t = self.tx.t("m.statusSection");
+        rpsect::show(ui, "m.statusSection", &t, true, |ui| self.status_body(ui));
+        // Nullpunkt der Drehbank bzw. Kamera am Nullpunkt (probetab.rs)
+        self.machine_zero_parts(ui);
+        // Rahmen abfahren, Auftrag hier starten, Einrichteblatt (jobtools.rs)
+        self.position_job_section(ui);
+        ui.add_space(8.0);
+        self.note_untested(ui);
+    }
+
+    /// Fahren: Schritte, Pfeile, Tempo (connw.rs)
+    fn jog_body(&mut self, ui: &mut egui::Ui) {
         let w = ui.available_width();
-        // Schritte (im Haltemodus gilt keine Schrittweite – ausgeblendet wie in der App)
         let hold = self.mui.hold;
-        if !hold {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 4.0;
-                let bw = (w - 12.0) / 4.0;
-                for (v, label) in STEPS {
-                    let on = self.mui.step == v;
-                    if self.chip(ui, vec2(bw, 22.0), label, on).clicked() {
-                        self.mui.step = v;
-                    }
+        // Ruida und K40: nur X und Y, keine Tastatur (not-ruida not-k40)
+        let proto = self.proto_now();
+        let only_xy = matches!(proto, "ruida" | "k40");
+        // Schritte und eigene Schrittweite; im Haltemodus gilt keine (blass, wie in der App)
+        let inch = crate::unitfld::inch();
+        let steps = self.mui.steps(inch);
+        let alpha = if hold { 0.4 } else { 1.0 };
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            let own = self.mui.own_step().is_some();
+            for (v, label) in steps {
+                if rpsect::chip(ui, label, !own && self.mui.step == v, alpha).clicked() {
+                    self.mui.step = v;
+                    self.mui.custom.clear();
                 }
-            });
-            ui.add_space(6.0);
-        }
-        self.keyjog_toggle(ui);
+            }
+            let hint = crate::unitfld::unit();
+            let id = egui::Id::unique("m-step-custom");
+            crate::unitfld::text_field(ui, id, &mut self.mui.custom, Some(crate::unitfld::Kind::Mm), |b| rpsect::field_w(b, 36.0).hint_text(hint).char_limit(12), true);
+        });
         self.hold_toggle(ui);
+        if !only_xy {
+            self.keyjog_toggle(ui);
+        }
         // Pfeile (3 × 3) und Z; im Haltemodus fährt ein Knopf, solange die Maus auf ihm gedrückt bleibt
         let mut jog: Option<[f64; 3]> = None;
         let mut held: Option<[f64; 3]> = None;
         let down = |r: &egui::Response| r.is_pointer_button_down_on() && r.contains_pointer();
         let mut cancel = false;
         ui.horizontal(|ui| {
-            let pad = 140.0f32.min(w - 70.0);
-            ui.add_space(((w - pad - 70.0) / 2.0).max(0.0));
+            ui.spacing_mut().item_spacing = vec2(0.0, 4.0);
+            let side = if only_xy { 0.0 } else { 79.0 };
+            let pad = 140.0f32.min(w - side);
+            ui.add_space(((w - pad - side) / 2.0).max(0.0));
             ui.vertical(|ui| {
                 ui.set_width(pad);
                 let cell = (pad - 8.0) / 3.0;
@@ -830,12 +940,11 @@ impl App {
                         ui.spacing_mut().item_spacing.x = 4.0;
                         for (label, dir) in row {
                             if label == "■" {
-                                let r = self.jog_key(ui, vec2(cell, 34.0), label, true);
-                                if r.on_hover_text(self.tx.t("m.jogStopTip")).clicked() {
+                                if self.jog_key(ui, vec2(cell, 42.0), label, Key::Stop).on_hover_text(self.tx.t("m.jogStopTip")).clicked() {
                                     cancel = true;
                                 }
                             } else {
-                                let r = self.jog_key(ui, vec2(cell, 34.0), label, false);
+                                let r = self.jog_key(ui, vec2(cell, 42.0), label, Key::Arrow(TEXT));
                                 if hold && down(&r) {
                                     held = Some(dir);
                                 } else if !hold && r.clicked() {
@@ -844,21 +953,24 @@ impl App {
                             }
                         }
                     });
-                    ui.add_space(4.0);
                 }
             });
+            if only_xy {
+                return;
+            }
+            ui.add_space(14.0);
+            let (line, _) = ui.allocate_exact_size(vec2(1.0, 134.0), Sense::hover());
+            ui.painter().vline(line.center().x, egui::Rangef::new(line.center().y - 55.0, line.center().y + 55.0), Stroke::new(1.0, BORDER));
             ui.add_space(14.0);
             ui.vertical(|ui| {
-                ui.add_space(8.0);
+                ui.add_space(13.0);
+                ui.spacing_mut().item_spacing.y = 8.0;
                 for (label, dir) in [("Z+", [0.0, 0.0, 1.0]), ("Z−", [0.0, 0.0, -1.0])] {
-                    let r = self.jog_key(ui, vec2(50.0, 46.0), label, false);
+                    let r = self.jog_key(ui, vec2(50.0, 50.0), label, Key::Arrow(WARNING));
                     if hold && down(&r) {
                         held = Some(dir);
                     } else if !hold && r.clicked() {
                         jog = Some(dir);
-                    }
-                    if label == "Z+" {
-                        ui.add_space(8.0);
                     }
                 }
             });
@@ -875,63 +987,75 @@ impl App {
         if let Some(dir) = jog {
             self.jog(dir);
         }
-        ui.add_space(4.0);
         self.ext_axes(ui);
         // Tempo-Stufen und Regler
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
-            let bw = (w - 8.0) / 3.0;
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
             for (i, l) in LEVELS.iter().enumerate() {
-                let on = self.mui.level == i;
                 let t = self.tx.t(&format!("hj.{l}"));
-                if self.chip(ui, vec2(bw, 22.0), &t, on).on_hover_text(self.tx.t("hj.levelTip")).clicked() {
+                if rpsect::chip(ui, &t, self.mui.level == i, 1.0).on_hover_text(self.tx.t("hj.levelTip")).clicked() {
                     self.mui.level = i;
                 }
             }
         });
         ui.horizontal(|ui| {
             let i = self.mui.level.min(2);
-            ui.spacing_mut().slider_width = (w - 100.0).max(60.0);
+            rpsect::slider_look(ui, w - 92.0);
             let mut f = self.mui.feeds[i];
-            if ui.add(egui::Slider::new(&mut f, FEED_MIN..=FEED_MAX).step_by(50.0).show_value(false)).changed() {
+            if ui.add(egui::Slider::new(&mut f, FEED_MIN..=FEED_MAX).step_by(50.0).show_value(false).trailing_fill(true)).changed() {
                 self.mui.feeds[i] = clamp_feed(f);
             }
-            ui.label(egui::RichText::new(format!("{} mm/min", self.mui.feeds[i])).font(theme::mono(9.36)).color(MUTED));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(egui::RichText::new(crate::units::fmt_feed(self.mui.feeds[i], 0.0, inch)).font(theme::mono(9.36)).color(MUTED));
+            });
         });
-        // Status & Position
-        theme::section(ui, &self.tx.t("m.statusSection"));
+    }
+
+    /// Status & Position: Lage der Maschine, Eingänge, Knöpfe, Koordinatensystem
+    fn status_body(&mut self, ui: &mut egui::Ui) {
         if let Some(m) = self.link.mpos {
-            ui.label(egui::RichText::new(self.tx.tv("m.mpos", &[("x", fmt_mm(m[0])), ("y", fmt_mm(m[1])), ("z", fmt_mm(m[2]))])).font(theme::mono(9.4)).color(MUTED));
+            let t = self.tx.tv("m.mpos", &[("x", fmt_mm(m[0])), ("y", fmt_mm(m[1])), ("z", fmt_mm(m[2]))]);
+            ui.label(egui::RichText::new(t).font(theme::mono(9.1)).color(MUTED));
         }
         // Eingänge, Endschalter testen / M119 (pintab.rs)
         self.pin_section(ui);
-        let gw = (w - 8.0) / 3.0;
+        let proto = self.proto_now();
+        let lathe = self.project.bed_mode(self.project.active) == "lathe";
         let mut clicked: Option<&str> = None;
         // (Kennung, Symbol, Text, Hinweis) – Symbole aus src-wasm/icons.rs statt der Emojis der App (die Schrift hat keine)
-        let rows: [[(&str, &str, String, &str); 3]; 2] = [
-            [("unlock", "unlock", self.tx.t("m.unlock"), "m.unlockTip"), ("home", "home", self.tx.t("m.home"), "m.homeTip"), ("reset", "refresh", self.tx.t("m.reset"), "m.resetTip")],
-            [("zeroXY", "target", "XY=0".into(), "m.zeroXYTip"), ("zeroZ", "triangleDown", "Z=0".into(), "m.zeroZTip"), ("gotoZero", "pin", "0,0".into(), "m.gotoZeroTip")],
+        let all = [
+            ("unlock", "unlock", self.tx.t("m.unlock"), "m.unlockTip"),
+            ("home", "home", self.tx.t("m.home"), "m.homeTip"),
+            ("reset", "refresh", self.tx.t("m.reset"), "m.resetTip"),
+            ("zeroXY", "target", "XY=0".into(), "m.zeroXYTip"),
+            ("zeroZ", "triangleDown", "Z=0".into(), "m.zeroZTip"),
+            ("gotoZero", "pin", "0,0".into(), "m.gotoZeroTip"),
         ];
-        for row in rows {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 4.0;
-                for (id, icon, label, tip) in row {
-                    let r = theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(gw, 26.0)), Some(icon), &label, true);
-                    if r.on_hover_text(self.tx.t(tip)).clicked() {
-                        clicked = Some(id);
+        let shown: Vec<_> = all.into_iter().filter(|(id, ..)| button_shown(id, proto, lathe)).collect();
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+            let gw = (ui.available_width() - 8.0) / 3.0;
+            for row in shown.chunks(3) {
+                ui.horizontal(|ui| {
+                    for (id, icon, label, tip) in row {
+                        let r = theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(gw, 24.0)), Some(icon), label, true);
+                        if r.on_hover_text(self.tx.t(tip)).clicked() {
+                            clicked = Some(id);
+                        }
                     }
-                }
-            });
-            ui.add_space(4.0);
-        }
+                });
+            }
+            if button_shown("zeroHome", proto, lathe) {
+                self.zero_home_button(ui);
+            }
+        });
         if let Some(id) = clicked {
             self.machine_button(id);
         }
-        ui.add_space(4.0);
-        self.machine_zero_parts(ui);
-        // Rahmen abfahren, Auftrag hier starten, Einrichteblatt (jobtools.rs)
-        self.position_job_section(ui);
-        self.note_untested(ui);
+        // .m-wcs: not-ruida not-k40 not-marlin
+        if !matches!(proto, "ruida" | "k40" | "marlin") {
+            self.wcs_line(ui);
+        }
     }
 
     /// Knöpfe unter „Status & Position“ (wie src-ui/connw.rs)
@@ -975,7 +1099,7 @@ impl App {
             self.log(self.tx.tv("m.jogNotIdle", &[("s", s)]));
             return;
         }
-        let want = dir.map(|d| d * self.mui.step);
+        let want = dir.map(|d| d * self.mui.step_now());
         let from = if st == "Jog" { self.mui.jog_end.or(self.link.wpos) } else { self.link.wpos };
         let Some(from) = from else {
             // ohne gemeldete Lage keine Grenze möglich: nicht fahren
@@ -1001,27 +1125,46 @@ impl App {
         }
     }
 
-    /// Schritt-/Stufen-Knopf (.btn-step)
-    fn chip(&mut self, ui: &mut egui::Ui, size: egui::Vec2, text: &str, on: bool) -> egui::Response {
+    /// Pfeil-Knopf (.btn-jog). Im Haltemodus gestrichelter Rand, gedrückt leuchtet er; die Mitte ist grün (#jog-home)
+    fn jog_key(&mut self, ui: &mut egui::Ui, size: egui::Vec2, text: &str, key: Key) -> egui::Response {
         let (r, resp) = ui.allocate_exact_size(size, Sense::click());
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, text));
+        let down = resp.is_pointer_button_down_on();
         let p = ui.painter();
-        p.rect_filled(r, 6, if on { ACCENT } else if resp.hovered() { Color32::from_rgb(0x2e, 0x2e, 0x39) } else { BG_INPUT });
-        if !on {
-            p.rect_stroke(r, 6, Stroke::new(1.0, BORDER), StrokeKind::Inside);
-        }
-        p.text(r.center(), Align2::CENTER_CENTER, text, theme::font(9.6, W::Semi), if on { Color32::WHITE } else { MUTED });
-        resp
-    }
-
-    /// Pfeil-Knopf (.btn-jog); `stop` = roter Abbruch in der Mitte
-    fn jog_key(&mut self, ui: &mut egui::Ui, size: egui::Vec2, text: &str, stop: bool) -> egui::Response {
-        let (r, resp) = ui.allocate_exact_size(size, Sense::click());
-        let r2 = if resp.is_pointer_button_down_on() { r.shrink(1.0) } else { r };
-        let p = ui.painter();
-        let fill = if resp.hovered() { Color32::from_rgb(0x2e, 0x2e, 0x39) } else { theme::BG_PANEL2 };
-        p.rect_filled(r2, 8, fill);
-        p.rect_stroke(r2, 8, Stroke::new(1.0, if stop { DANGER } else { BORDER }), StrokeKind::Inside);
-        p.text(r2.center(), Align2::CENTER_CENTER, text, theme::font(11.0, W::Bold), if stop { DANGER } else { TEXT });
+        let fg = match key {
+            Key::Stop => {
+                let mut mesh = egui::Mesh::default();
+                let (a, b) = (Color32::from_rgb(0x3d, 0xdb, 0xb0), Color32::from_rgb(0x26, 0xa0, 0x7a));
+                // Verlauf von oben nach unten; die Ecken rundet je ein schmaler Streifen
+                let m = Rect::from_min_max(pos2(r.min.x, r.min.y + 5.0), pos2(r.max.x, r.max.y - 5.0));
+                p.rect_filled(Rect::from_min_max(r.min, pos2(r.max.x, r.min.y + 10.0)), 5, a);
+                p.rect_filled(Rect::from_min_max(pos2(r.min.x, r.max.y - 10.0), r.max), 5, b);
+                for (q, c) in [(m.left_top(), a), (m.right_top(), a), (m.right_bottom(), b), (m.left_bottom(), b)] {
+                    mesh.colored_vertex(q, c);
+                }
+                mesh.add_triangle(0, 1, 2);
+                mesh.add_triangle(0, 2, 3);
+                p.add(egui::Shape::mesh(mesh));
+                Color32::from_rgb(0x06, 0x28, 0x1c)
+            }
+            Key::Arrow(_) if down && self.mui.hold => {
+                p.rect_filled(r, 5, ACCENT);
+                Color32::WHITE
+            }
+            Key::Arrow(col) => {
+                let hot = resp.hovered();
+                p.rect_filled(r, 5, if hot { BG_INPUT } else { theme::BG_PANEL2 });
+                let line = Stroke::new(1.0, if hot { ACCENT } else { BORDER });
+                if self.mui.hold {
+                    let e = r.shrink(0.5);
+                    p.extend(egui::Shape::dashed_line(&[e.left_top(), e.right_top(), e.right_bottom(), e.left_bottom(), e.left_top()], line, 4.0, 3.0));
+                } else {
+                    p.rect_stroke(r, 5, line, StrokeKind::Inside);
+                }
+                col
+            }
+        };
+        p.text(r.center(), Align2::CENTER_CENTER, text, theme::mono(11.5), fg);
         resp
     }
 
@@ -1066,6 +1209,40 @@ mod tests {
         let bad = MachUi::load(Some(r#"{"baud":12,"step":7,"level":9,"feeds":[1,99999,"x"]}"#.into()));
         assert_eq!((bad.baud, bad.step, bad.level, bad.feeds), (115200, 1.0, 1, [50.0, 5000.0, 3000.0]));
         assert_eq!(MachUi::default().target(), None);
+    }
+
+    /// eigene Schrittweite und Zoll-Schritte wie connw.rs / units.ts
+    #[test]
+    fn jog_steps_like_the_app() {
+        let mut m = MachUi { step: 10.0, ..Default::default() };
+        assert_eq!(m.step_now(), 10.0);
+        for (t, v) in [("2.5", 2.5), ("0.05", 0.05), ("3 mm", 3.0), ("0", 10.0), ("-4", 10.0), ("", 10.0), ("x", 10.0), ("Infinity", 10.0)] {
+            m.custom = t.into();
+            assert_eq!(m.step_now(), v, "{t}");
+        }
+        m.custom.clear();
+        // Umschalten: nie ein größerer Sprung; zurück ebenso
+        assert_eq!(m.steps(true)[2].1, "0.1in");
+        assert_eq!(m.step, 2.54);
+        m.steps(false);
+        assert_eq!(m.step, 1.0);
+        m.step = 0.1;
+        m.steps(true);
+        assert_eq!(m.step, 0.0254);
+        // die eigene Schrittweite wird nicht gemerkt, der Zoll-Schritt schon
+        m.custom = "7".into();
+        let back = MachUi::load(Some(m.to_json()));
+        assert_eq!((back.step, back.custom.as_str()), (0.0254, ""));
+    }
+
+    #[test]
+    fn status_buttons_per_protocol() {
+        let shown = |p: &str, lathe| ["unlock", "home", "reset", "zeroXY", "zeroZ", "gotoZero", "zeroHome"].into_iter().filter(|b| button_shown(b, p, lathe)).collect::<Vec<_>>().join(" ");
+        assert_eq!(shown("grbl", false), "unlock home reset zeroXY zeroZ gotoZero zeroHome");
+        assert_eq!(shown("grbl", true), "unlock home reset zeroZ");
+        assert_eq!(shown("marlin", false), "unlock home reset zeroXY zeroZ gotoZero");
+        assert_eq!(shown("ruida", false), "home reset gotoZero");
+        assert_eq!(shown("k40", false), "unlock home reset gotoZero");
     }
 
     #[test]

@@ -13,10 +13,11 @@ use crate::gcode::{self, Job, PostSetting};
 use crate::libtab::hex;
 use crate::settings::Settings;
 use crate::texts::{plain, Texts};
+use crate::rpsect;
 use crate::theme::{self, W};
 use crate::theme::{BG_INPUT, MUTED, TEXT};
 use crate::App;
-use eframe::egui::{self, pos2, vec2, Align, Align2, Color32, Layout, Rect, RichText, Sense, Stroke, StrokeKind};
+use eframe::egui::{self, pos2, vec2, Align2, Color32, Rect, RichText, Sense, Stroke, StrokeKind};
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
@@ -142,15 +143,6 @@ fn r2(v: f64) -> String {
     crate::jsmath::to_fixed(crate::jsmath::js_round(v * 100.0) / 100.0, 2)
 }
 
-/// Zeile „Name ……… Feld“ ohne Zoll-Umstellung (data-unit-scope="none")
-fn prop_row<R>(ui: &mut egui::Ui, text: &str, tip: &str, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
-    ui.horizontal(|ui| {
-        ui.label(RichText::new(text).font(theme::font(9.8, W::Regular)).color(MUTED)).on_hover_text(tip);
-        ui.with_layout(Layout::right_to_left(Align::Center), add).inner
-    })
-    .inner
-}
-
 impl App {
     fn out_cache<R>(&self, f: impl FnOnce(&Cache) -> R) -> R {
         let sig = (self.ed.pos, self.project.active, self.project.shapes().len());
@@ -194,9 +186,9 @@ impl App {
         tools.push(("pause".to_string(), tx.t("post.toolsPause")));
         tools.push(("files".to_string(), tx.t("post.toolsFiles")));
         let cur_id = def["id"].as_str().unwrap_or("").to_string();
-        let new_id = prop_row(ui, &tx.t("post.label"), &tx.t("post.tip"), |ui| crate::rpanel::combo(ui, "post-id", &cur_id, &ids, 140.0, true));
-        let new_unit = prop_row(ui, &tx.t("post.unit"), &tx.t("post.unitTip"), |ui| crate::rpanel::combo(ui, "post-unit", if p.inch { "inch" } else { "mm" }, &units, 140.0, true));
-        let new_tools = prop_row(ui, &tx.t("post.tools"), &tx.t("post.toolsTip"), |ui| crate::rpanel::combo(ui, "post-tools", tools_value(&p, has_table), &tools, 140.0, true));
+        let new_id = rpsect::plain_row(ui, &tx.t("post.label"), &tx.t("post.tip"), |ui| crate::rpanel::combo(ui, "post-id", &cur_id, &ids, 140.0, true));
+        let new_unit = rpsect::plain_row(ui, &tx.t("post.unit"), &tx.t("post.unitTip"), |ui| crate::rpanel::combo(ui, "post-unit", if p.inch { "inch" } else { "mm" }, &units, 140.0, true));
+        let new_tools = rpsect::plain_row(ui, &tx.t("post.tools"), &tx.t("post.toolsTip"), |ui| crate::rpanel::combo(ui, "post-tools", tools_value(&p, has_table), &tools, 140.0, true));
         let (lines, warn) = post_notes(&p, &def, tx);
         let color = if warn { hex("#ffb547") } else { TEXT };
         for l in lines {
@@ -296,10 +288,14 @@ impl App {
 
     /// „Vor dem Start“: Start-Checkliste an/aus (nicht Schneideplotter, nicht Drehbank – wie not-cut not-lathe)
     pub(crate) fn checklist_section(&mut self, ui: &mut egui::Ui) {
-        theme::section(ui, &self.tx.t("scl.section"));
+        let t = self.tx.t("scl.section");
+        rpsect::show(ui, "scl.section", &t, false, |ui| self.checklist_body(ui));
+    }
+
+    fn checklist_body(&mut self, ui: &mut egui::Ui) {
         let mut on = self.out_cache(|c| c.checklist);
         let tx = &self.tx;
-        let changed = prop_row(ui, &tx.t("scl.setting"), &tx.t("scl.settingTip"), |ui| ui.checkbox(&mut on, "").on_hover_text(tx.t("scl.settingTip")).changed());
+        let changed = rpsect::check(ui, &tx.t("scl.setting"), &mut on, true).on_hover_text(tx.t("scl.settingTip")).changed();
         if changed {
             self.checklist_store(on);
         }
@@ -312,7 +308,11 @@ impl App {
 
     /// „Werkzeuge im Auftrag“ (nur Fräse): eine Zeile je Werkzeug-Gruppe, Klick wählt alle Formen dieses Werkzeugs
     pub(crate) fn job_tools_section(&mut self, ui: &mut egui::Ui) {
-        theme::section(ui, &self.tx.t("tool.jobTools"));
+        let t = self.tx.t("tool.jobTools");
+        rpsect::show(ui, "tool.jobTools", &t, false, |ui| self.job_tools_body(ui));
+    }
+
+    fn job_tools_body(&mut self, ui: &mut egui::Ui) {
         let s = self.out_cache(|c| c.summary.clone());
         if s.rows.is_empty() {
             ui.label(RichText::new(&s.none).font(theme::font(9.2, W::Regular)).color(MUTED));

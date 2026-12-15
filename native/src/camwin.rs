@@ -356,7 +356,7 @@ impl App {
         let mut pick: Option<Option<(String, String)>> = None;
         let mut rescan = false;
         ui.horizontal(|ui| {
-            let r = egui::ComboBox::from_id_salt("nat-cam-src").selected_text(shown).width(ui.available_width() - 40.0).show_ui(ui, |ui| {
+            let r = crate::rpsect::combo("nat-cam-src").selected_text(crate::rpsect::combo_text(shown)).width(ui.available_width() - 40.0).show_ui(ui, |ui| {
                 for (i, c) in list.iter().enumerate() {
                     if ui.selectable_label(src == "device" && c.id == cur_id, name_of(i, c, &self.tx)).clicked() {
                         pick = Some(Some((c.id.clone(), c.name.clone())));

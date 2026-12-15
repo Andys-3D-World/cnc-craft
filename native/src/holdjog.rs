@@ -482,9 +482,9 @@ impl App {
 
     /// Haken „Fahren, solange gedrückt“ unter dem Tastatur-Haken (mit Hinweis, wenn die Steuerung es nicht kann)
     pub fn hold_toggle(&mut self, ui: &mut egui::Ui) {
-        use crate::theme::{self, TEXT, WARNING, W};
+        use crate::theme::{self, WARNING, W};
         let mut on = self.mui.hold;
-        let r = ui.checkbox(&mut on, egui::RichText::new(self.tx.t("hj.hold")).font(theme::font(9.6, W::Regular)).color(TEXT)).on_hover_text(self.tx.t("hj.holdTip"));
+        let r = crate::rpsect::check(ui, &self.tx.t("hj.hold"), &mut on, true).on_hover_text(self.tx.t("hj.holdTip"));
         if r.changed() {
             self.hold_release(ui.ctx());
             self.mui.hold = on;

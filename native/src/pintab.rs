@@ -523,7 +523,6 @@ impl App {
                 self.pin_test_click(&ctx);
             }
         }
-        ui.add_space(4.0);
         if self.pins.confirm {
             let mut close = false;
             egui::Modal::new(egui::Id::unique("pin-test-confirm")).show(&ctx, |ui| {

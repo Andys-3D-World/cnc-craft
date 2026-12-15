@@ -364,25 +364,29 @@ pub fn on_change(p: &mut crate::project::Project, cur: &mut Setup, line_before: 
 impl App {
     /// Abschnitt „Zweiseitig fräsen“ im Reiter Fräsen (twoSidedSection)
     pub(crate) fn two_section(&mut self, ui: &mut egui::Ui) {
+        let t = self.tx.t("two.title");
+        crate::rpsect::show(ui, "two.title", &t, true, |ui| self.two_body(ui));
+    }
+
+    fn two_body(&mut self, ui: &mut egui::Ui) {
         let tx = &self.tx;
-        theme::section(ui, &tx.t("two.title"));
         let s = bed_setup(&self.project);
         crate::rpjob::hint(ui, &status(tx, s.as_ref(), self.project.shapes(), self.project.back_shown(self.project.active)));
         let mut act = "";
-        if ui.button(format!("⇄ {}", tx.t("two.setup"))).on_hover_text(tx.t("two.setupTip")).clicked() {
+        if crate::rpsect::wide(ui, &mut self.icons, Some("shuffle"), &tx.t("two.setup"), true).on_hover_text(tx.t("two.setupTip")).clicked() {
             act = "setup";
         }
         let back = self.project.back_shown(self.project.active);
         if s.as_ref().is_some_and(|s| s.on) {
             ui.horizontal(|ui| {
                 for (k, here) in [("front", !back), ("back", back)] {
-                    if ui.add(egui::Button::new(tx.t(&format!("two.{k}"))).selected(here)).on_hover_text(tx.t("two.sideTip")).clicked() {
+                    if crate::rpsect::chip(ui, &tx.t(&format!("two.{k}")), here, 1.0).on_hover_text(tx.t("two.sideTip")).clicked() {
                         act = k;
                     }
                 }
             });
-            for (k, tip, icon) in [("copy", "two.copyTip", "⧉"), ("move", "two.moveTip", "➜"), ("through", "two.throughTip", "⤓"), ("check", "two.checkTip", "✔")] {
-                if ui.button(format!("{icon} {}", tx.t(&format!("two.{k}")))).on_hover_text(tx.t(tip)).clicked() {
+            for (k, tip, icon) in [("copy", "two.copyTip", "copy"), ("move", "two.moveTip", "export"), ("through", "two.throughTip", "arrowDown"), ("check", "two.checkTip", "check")] {
+                if crate::rpsect::wide(ui, &mut self.icons, Some(icon), &tx.t(&format!("two.{k}")), true).on_hover_text(tx.t(tip)).clicked() {
                     act = k;
                 }
             }

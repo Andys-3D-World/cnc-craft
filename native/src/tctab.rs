@@ -4,6 +4,7 @@
 //! „Werkzeugwechsel (M6 / M0)“ unter Maschine → Werkzeug.
 //! Werkzeugmagazin mit fester Reihe (M64/M65, nur grblHAL/FluidNC): bei M6 legt tcmag.rs ab und holt, sonst von Hand.
 //! Nicht an einer echten Maschine ausprobiert.
+use crate::rpsect;
 use crate::jsmath::{js_num, to_fixed};
 use crate::probeio::Pio;
 use crate::settings::Settings;
@@ -635,19 +636,16 @@ impl App {
         let cur = js_num(self.probe.set.get(k));
         let id = egui::Id::unique(("tc-field", k));
         let mut commit = None;
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(self.tx.t(label)).font(theme::font(9.6, theme::W::Regular)).color(MUTED)).on_hover_text(self.tx.t(tip));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let focused = ui.memory(|m| m.has_focus(id));
-                let b = self.tc.bufs.entry(k.to_string()).or_default();
-                if !focused {
-                    *b = cur.clone();
-                }
-                let r = ui.add(egui::TextEdit::singleline(b).id(id).desired_width(80.0));
-                if r.lost_focus() {
-                    commit = Some(b.clone());
-                }
-            });
+        rpsect::plain_row(ui, &self.tx.t(label), &self.tx.t(tip), |ui| {
+            let focused = ui.memory(|m| m.has_focus(id));
+            let b = self.tc.bufs.entry(k.to_string()).or_default();
+            if !focused {
+                *b = cur.clone();
+            }
+            let r = ui.add(rpsect::field(b).id(id));
+            if r.lost_focus() {
+                commit = Some(b.clone());
+            }
         });
         if let Some(raw) = commit {
             let v = crate::lathewin::parse_float(&raw);
@@ -669,9 +667,8 @@ impl App {
         let cur = self.probe.set.get(k);
         let shown = opts.iter().find(|o| o.0 == cur).map(|o| self.tx.t(o.1)).unwrap_or_else(|| js_num(cur));
         let mut pick = None;
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(self.tx.t(label)).font(theme::font(9.6, theme::W::Regular)).color(MUTED)).on_hover_text(self.tx.t(tip));
-            egui::ComboBox::from_id_salt(("tc-pick", k)).selected_text(shown).show_ui(ui, |ui| {
+        rpsect::plain_row(ui, &self.tx.t(label), &self.tx.t(tip), |ui| {
+            rpsect::combo(("tc-pick", k)).width(150.0).selected_text(rpsect::combo_text(shown)).show_ui(ui, |ui| {
                 for (v, t) in opts {
                     if ui.selectable_label(cur == *v, self.tx.t(t)).clicked() {
                         pick = Some(*v);
@@ -687,7 +684,7 @@ impl App {
 
     fn tc_check(&mut self, ui: &mut egui::Ui, k: &str, label: &str, tip: &str) {
         let mut on = self.probe.set.get(k) == 1.0;
-        if ui.checkbox(&mut on, self.tx.t(label)).on_hover_text(self.tx.t(tip)).changed() {
+        if rpsect::check(ui, &self.tx.t(label), &mut on, true).on_hover_text(self.tx.t(tip)).changed() {
             self.probe.set.set(k, if on { 1.0 } else { 0.0 });
             self.probe_save();
         }
@@ -695,7 +692,7 @@ impl App {
 
     /// Abschnitt „Werkzeugwechsel (M6 / M0)“ unter Maschine → Werkzeug (tcSettings der App, ohne Magazin-Knopf)
     pub fn tc_section(&mut self, ui: &mut egui::Ui) {
-        theme::section(ui, &self.tx.t("tc.title"));
+        rpsect::sub(ui, &self.tx.t("tc.title"));
         self.tc_pick(ui, "tcMode", "tc.mode", "tc.modeTip", &[(0.0, "tc.mode0"), (1.0, "tc.mode1"), (2.0, "tc.mode2")]);
         self.tc_pick(ui, "tcLift", "tc.lift", "tc.liftTip", &[(3.0, "tc.lift3"), (1.0, "tc.lift1"), (0.0, "tc.lift0"), (2.0, "tc.lift2")]);
         let (mode, lift) = (self.probe.set.get("tcMode"), self.probe.set.get("tcLift"));
@@ -716,7 +713,7 @@ impl App {
             if self.probe.set.get("tcPos") == 1.0 {
                 self.tc_num(ui, "tcX", "tc.x", "tc.xTip");
                 self.tc_num(ui, "tcY", "tc.y", "tc.yTip");
-                if ui.button(self.tx.t("tc.here")).on_hover_text(self.tx.t("tc.hereTip")).clicked() {
+                if rpsect::wide(ui, &mut self.icons, Some("pin"), &self.tx.t("tc.here"), true).on_hover_text(self.tx.t("tc.hereTip")).clicked() {
                     self.tc_here();
                 }
             }
@@ -731,7 +728,7 @@ impl App {
                 let rf = self.tc.sh.lock().ref_z;
                 small(ui, rf.map_or_else(|| self.tx.t("tc.refNone"), |z| self.tx.tv("tc.refSet", &[("z", to_fixed(z, 3))])), MUTED);
                 let off = !self.link.connected() || !self.grbl_now() || self.link.has_job() || self.link.job.is_some() || self.tc.busy();
-                if ui.add_enabled(!off, egui::Button::new(self.tx.t("tc.refGo"))).on_hover_text(self.tx.t("tc.refGoTip")).clicked() {
+                if rpsect::wide(ui, &mut self.icons, None, &self.tx.t("tc.refGo"), !off).on_hover_text(self.tx.t("tc.refGoTip")).clicked() {
                     self.tc_reference_click();
                 }
             }
@@ -750,8 +747,7 @@ impl App {
             };
             small(ui, how, MUTED);
         }
-        ui.add_space(4.0);
-        if ui.button(self.tx.t("mag.openDlg")).on_hover_text(self.tx.t("mag.tip")).clicked() {
+        if rpsect::wide(ui, &mut self.icons, Some("wrench"), &self.tx.t("mag.openDlg"), true).on_hover_text(self.tx.t("mag.tip")).clicked() {
             self.mag_open();
         }
     }

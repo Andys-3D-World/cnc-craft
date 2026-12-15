@@ -489,6 +489,12 @@ impl App {
         };
     }
 
+    /// Knopf „WLAN einrichten“ unter Maschine → Verbinden: nur bei Boards mit WLAN (sync_wifi_btn in connw.rs)
+    pub(crate) fn wifi_possible(&self) -> bool {
+        let b = Board { connected: self.link.connected(), firmware: self.link.firmware.as_deref().unwrap_or(""), settings: &self.link.settings, info: &self.wf.info, target: &self.link.target };
+        wifi_firmware(&b) != "none"
+    }
+
     fn wf_board_info(&self) -> (String, bool, &'static str) {
         let b = Board { connected: self.link.connected(), firmware: self.link.firmware.as_deref().unwrap_or(""), settings: &self.link.settings, info: &self.wf.info, target: &self.link.target };
         let (fw, mks) = resolve(&self.wf.choice, &b);
