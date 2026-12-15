@@ -385,7 +385,8 @@ impl App {
             self.log(self.tx.t("plt.send.noPort"));
             return;
         }
-        let machine = self.link.connected().then(|| self.link.target.clone());
+        // belegt durch irgendeine verbundene Maschine (auch eine im Hintergrund)
+        let machine = self.port_taken(&port).then(|| port.clone());
         let r = send_check(&text, &send, machine.as_deref()).and_then(|(usb, flow)| {
             plotsend::begin(&port)?;
             let dev: Result<Box<dyn plotsend::PlotPort + Send>, String> = if usb {

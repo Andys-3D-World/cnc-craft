@@ -396,6 +396,13 @@ pub struct WifiPage {
     focus_pw: bool,
 }
 
+impl WifiPage {
+    /// spricht gerade mit dem Board
+    pub fn busy(&self) -> bool {
+        self.work.is_some()
+    }
+}
+
 /// `/(?:ESP110|Radio\/Mode|WiFi\/Mode)\s*=\s*(\S+)/i` → Gruppe 1 (pick_mode in src-ui/wifih.rs)
 pub fn pick_mode(lines: &[String]) -> String {
     let skip_ws = |s: &[char], mut j: usize| {

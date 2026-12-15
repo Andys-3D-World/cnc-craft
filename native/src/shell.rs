@@ -1202,6 +1202,8 @@ impl App {
                 resp.on_hover_text(self.not_yet(tip));
             }
         }
+        // andere Maschinen, die gerade arbeiten: je eine Zeile mit eigenem Stopp (slots.rs). Keine = alles wie immer
+        let y = y + self.bg_strip(ui, pos2(inner.min.x, y + 62.0), inner.width());
         // Reiter
         p.line_segment([pos2(r.min.x, y + 65.5), pos2(r.max.x, y + 65.5)], Stroke::new(1.0, BORDER));
         let ty = y + 66.0;

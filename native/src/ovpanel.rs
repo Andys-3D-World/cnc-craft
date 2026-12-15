@@ -127,6 +127,13 @@ pub struct OvUi {
     was_connected: bool,
 }
 
+impl OvUi {
+    /// Andere Maschine (slots.rs): ein noch nicht geschickter Regler-Wert galt der alten und verfällt
+    pub fn switch(&mut self, connected: bool) {
+        *self = OvUi { was_connected: connected, ..OvUi::default() };
+    }
+}
+
 /// Name links in einer Override-Zeile (.m-ov-row)
 fn ov_label(ui: &mut egui::Ui, width: f32, text: &str) {
     ui.allocate_ui_with_layout(vec2(width, 22.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {

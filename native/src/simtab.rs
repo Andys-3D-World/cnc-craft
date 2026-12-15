@@ -635,6 +635,22 @@ impl App {
         self.sim_start_load(name, text, Source::Job);
     }
 
+    /// Andere Maschine ausgewählt (slots.rs): die Bearbeitung galt dem Job der alten; gezeigt wird der Job der neuen
+    pub(crate) fn sim_follow_job(&mut self) {
+        self.sim_ed_close();
+        if let Some((n, t)) = self.runner.job.as_ref().map(|j| (j.name.clone(), j.lines.join("\n"))) {
+            self.sim_load_text(&n, t);
+            return;
+        }
+        if self.sim.pending.as_ref().is_some_and(|p| p.source == Source::Job) {
+            self.sim.pending = None;
+        }
+        if self.sim.data.as_ref().is_some_and(|d| d.source == Source::Job) {
+            self.sim.view.set_program(None);
+            (self.sim.data, self.sim.rprog, self.sim.playing) = (None, None, false);
+        }
+    }
+
     fn sim_too_big(&mut self, name: &str) {
         let m = self.tx.tv("nat.simTooBig", &[("name", clean_line(name)), ("mb", (MAX_TEXT / (1024 * 1024)).to_string())]);
         self.log(m);

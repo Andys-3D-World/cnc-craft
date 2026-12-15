@@ -20,6 +20,14 @@ pub fn add_pierces(p: &Pierces, n: f64, now: &str) -> Option<(Pierces, bool)> {
     Some((Pierces { count: before + n, limit: p.limit, since }, reached))
 }
 
+/// Einstiche des eben beendeten Jobs (None: kein Plasma-Job von hier)
+pub(crate) fn pierces_of(r: &crate::run::Runner, acked: usize, total: usize) -> Option<f64> {
+    let job = r.job.as_ref().filter(|j| r.started == Some(j.id) && j.mode == "plasma")?;
+    // abgebrochen: bis zur letzten angenommenen Zeile, sonst alle (wie to = aborted ? line : lines.length)
+    let to = if acked < total { acked } else { job.send.len() };
+    Some(crate::rules::count_pierces(&job.send, 0.0, to as f64) as f64)
+}
+
 impl App {
     pub(crate) fn a11b_windows(&mut self, ctx: &egui::Context) {
         self.ops_assign_window(ctx);
@@ -29,14 +37,13 @@ impl App {
 
     /// Job an der Maschine zu Ende (machtab.rs): `acked` von `total` Zeilen angenommen. Nur Plasma-Jobs zählen
     pub(crate) fn pierces_after_job(&mut self, acked: usize, total: usize) {
-        let Some(job) = &self.runner.job else { return };
-        if self.runner.started != Some(job.id) || job.mode != "plasma" {
-            return;
+        if let Some(n) = pierces_of(&self.runner, acked, total) {
+            self.pierces_add(n);
         }
-        let len = job.send.len();
-        // abgebrochen: bis zur letzten angenommenen Zeile, sonst alle (wie to = aborted ? line : lines.length)
-        let to = if acked < total { acked } else { len };
-        let n = crate::rules::count_pierces(&job.send, 0.0, to as f64) as f64;
+    }
+
+    /// … und für den Job einer Maschine im Hintergrund (slots.rs)
+    pub(crate) fn pierces_add(&mut self, n: f64) {
         let Some((p, reached)) = add_pierces(&Pierces::load(&Settings::load()), n, &now_iso()) else { return };
         let mut own = Store::load();
         own.set(PIERCE_KEY, p.to_text());

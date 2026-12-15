@@ -8833,5 +8833,18 @@
   "gc.knife": "drag knife - spindle stays off - turn the cutting edge to X+",
   "gcw.knife": "“{name}” is a drag knife: the spindle stays off. Best unplug the spindle, and turn the cutting edge to the right (X+) before the start.",
   "gcw.knifeMode": "Shape {n} is not cut: a drag knife can only cut lines and outlines, not pockets, holes, chamfers or V-carving. Please choose another kind of cut or a milling tool.",
-  "gcw.knifePlain": "Shape {n}: holding tabs, onion skin and flute ramp do not apply with the drag knife – it cuts all the way to the full depth."
+  "gcw.knifePlain": "Shape {n}: holding tabs, onion skin and flute ramp do not apply with the drag knife – it cuts all the way to the full depth.",
+  "nat.slots.busy": "Something is still running on this machine (connecting, preparing a start, writing the card, checking or moving). Switching is possible once it has finished.",
+  "nat.slots.stopTip": "Stops only {name}. The other machines keep running.",
+  "nat.slots.toolWait": "waiting for tool change",
+  "nat.slots.toolLog": "The job is waiting for a tool change. It only continues once this machine is selected.",
+  "nat.slots.toolHeld": "The job paused in the background: {note}. The tool change only begins after a click. After that the machine may move.",
+  "nat.slots.toolGo": "Begin tool change",
+  "nat.slots.selected": "{name} is now selected. All commands go to this machine.",
+  "nat.slots.removeTip": "Remove this disconnected machine from the list",
+  "nat.slots.mapOff": "The height map belongs to the other machine and is switched off here.",
+  "nat.quit.title": "Quit CNC Craft?",
+  "nat.quit.ask": "Something is still working here: {list}. Quitting stops everything, and running jobs are aborted.",
+  "nat.quit.go": "Stop and quit",
+  "nat.quit.stay": "Keep working"
 }

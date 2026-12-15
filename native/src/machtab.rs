@@ -102,6 +102,23 @@ impl Default for MachUi {
     }
 }
 
+/// Verbindungs-Felder, die je Maschine gelten (slots.rs)
+#[derive(Debug, Clone, PartialEq)]
+pub struct ConnForm {
+    pub port: String,
+    pub ip: String,
+    pub baud: u32,
+    pub ruida_ip: String,
+    pub k40_index: usize,
+    jog_end: Option<[f64; 3]>,
+}
+
+impl Default for ConnForm {
+    fn default() -> Self {
+        ConnForm { port: String::new(), ip: String::new(), baud: 115200, ruida_ip: String::new(), k40_index: 0, jog_end: None }
+    }
+}
+
 fn clamp_feed(v: f64) -> f64 {
     if v.is_finite() {
         v.round().clamp(FEED_MIN, FEED_MAX)
@@ -111,6 +128,16 @@ fn clamp_feed(v: f64) -> f64 {
 }
 
 impl MachUi {
+    /// Andere Maschine: ihre Felder einsetzen. Eine laufende Netzwerk-Suche galt der alten (sie verbindet sonst hier)
+    pub fn swap_form(&mut self, f: &mut ConnForm) {
+        std::mem::swap(&mut self.port, &mut f.port);
+        std::mem::swap(&mut self.ip, &mut f.ip);
+        std::mem::swap(&mut self.baud, &mut f.baud);
+        std::mem::swap(&mut self.ruida_ip, &mut f.ruida_ip);
+        std::mem::swap(&mut self.k40_index, &mut f.k40_index);
+        std::mem::swap(&mut self.jog_end, &mut f.jog_end);
+        (self.net, self.net_list, self.usb_open, self.scanned) = (None, None, false, false);
+    }
     pub fn load(raw: Option<String>) -> Self {
         let mut m = MachUi::default();
         let Some(v) = raw.and_then(|s| serde_json::from_str::<Value>(&s).ok()) else { return m };
@@ -266,6 +293,8 @@ impl App {
                 self.log(l);
             }
         }
+        // Maschinen im Hintergrund: Meldungen, Job-Ende, Abriss (slots.rs)
+        self.slots_tick();
         self.pin_poll(ctx);
         self.vfd_poll(ctx);
         // Job zu Ende: Plasma-Einstiche zählen (a11b.rs)
@@ -434,6 +463,7 @@ impl App {
     }
 
     fn connect_body(&mut self, ui: &mut egui::Ui) {
+        self.slots_ui(ui);
         let w = ui.available_width();
         let proto = self.saved_proto();
         // Text unter den Knöpfen (machine-info)
@@ -599,11 +629,22 @@ impl App {
     }
 
     /// Verbinden wie connect_click der App, je nach Protokoll der gewählten Maschine
-    fn connect(&mut self, ctx: egui::Context) {
+    pub(crate) fn connect(&mut self, ctx: egui::Context) {
         let c2 = ctx.clone();
         let repaint: Arc<dyn Fn() + Send + Sync> = Arc::new(move || c2.request_repaint());
         self.mui.jog_end = None;
         let proto = self.saved_proto();
+        // schon mit einer Maschine im Hintergrund verbunden (prepare_slot in lib.rs): nie zweimal dieselbe
+        let want = match proto {
+            "k40" => Some(format!("k40:{}", self.mui.k40_index)),
+            "ruida" if self.mui.port == NET => Some(self.mui.ruida_ip.trim().to_string()),
+            "ruida" => Some(self.mui.port.clone()),
+            _ => self.mui.target(),
+        };
+        if want.is_some_and(|w| self.bg_taken(&w)) {
+            self.log(format!("[{}] {}.", self.tx.t("ms.title"), self.tx.t("m.why.already-connected")));
+            return;
+        }
         let fail = |app: &mut App, port: &str, e: String| {
             let line = if e == "already-connected" { format!("[{}] {}.", app.tx.t("ms.title"), app.tx.t("m.why.already-connected")) } else { app.tx.tv("m.connectFailed", &[("port", port.to_string()), ("e", e)]) };
             app.log(line);
@@ -669,7 +710,7 @@ impl App {
         }
         let last = self.mui.ip.clone();
         let hints = connfind::hints(&self.mui.ip, &last, &self.mui.found);
-        let busy: Vec<String> = Some(self.link.target.clone()).filter(|t| self.link.connected() && t.starts_with("tcp://")).into_iter().collect();
+        let busy: Vec<String> = self.all_taken().into_iter().filter(|t| t.starts_with("tcp://")).collect();
         self.mui.net_list = None;
         self.mui.net = Some((connfind::start_net(hints, busy), auto));
     }
@@ -802,7 +843,7 @@ impl App {
             self.log(self.tx.t("usb.grblOnly"));
             return;
         }
-        if self.link.has_job() || self.link.job.is_some() {
+        if self.link.has_job() || self.link.job.is_some() || self.slots.any_job() {
             self.log(self.tx.t("usb.jobRunning"));
             return;
         }
@@ -882,13 +923,13 @@ impl App {
     }
 
     fn usb_start(&mut self) {
-        if self.link.has_job() || self.link.job.is_some() {
+        if self.link.has_job() || self.link.job.is_some() || self.slots.any_job() {
             self.mui.usb_status = self.tx.t("usb.jobRunning");
             return;
         }
         // lib.rs: läuft auf irgendeiner Verbindung ein Job – Ruida/K40 zählen immer so
-        self.mui.usb_job.store(matches!(self.link.protocol(), "ruida" | "k40"), Ordering::SeqCst);
-        let taken: Vec<String> = Some(self.link.target.clone()).filter(|_| self.link.connected()).into_iter().collect();
+        self.mui.usb_job.store(matches!(self.link.protocol(), "ruida" | "k40") || self.slots.blocks_usb_scan(), Ordering::SeqCst);
+        let taken: Vec<String> = self.all_taken();
         self.mui.usb_hits.clear();
         self.mui.usb_status = self.tx.t("usb.searching");
         self.mui.usb = Some(connfind::start_usb(connfind::RealPorts, BAUDS.to_vec(), taken, self.mui.usb_job.clone()));
@@ -896,7 +937,7 @@ impl App {
 
     /// Meldungen der USB-Suche abholen (jedes Bild)
     fn usb_poll(&mut self, ctx: &egui::Context) {
-        let job = self.link.has_job() || self.link.job.is_some() || matches!(self.link.protocol(), "ruida" | "k40");
+        let job = self.link.has_job() || self.link.job.is_some() || matches!(self.link.protocol(), "ruida" | "k40") || self.slots.blocks_usb_scan();
         self.mui.usb_job.store(job, Ordering::SeqCst);
         let Some(scan) = self.mui.usb.as_ref() else { return };
         let mut done = None;

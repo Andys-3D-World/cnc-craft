@@ -721,6 +721,11 @@ pub fn resumed(job: &Loaded, from: usize, wcs: &str, tx: &Texts) -> Result<Resum
 }
 
 impl Runner {
+    /// Für eine weitere Maschine (slots.rs): Job-Kennungen, die es bei keiner anderen gibt
+    pub fn for_slot(serial: u64) -> Self {
+        Runner { next: serial << 32, ..Runner::default() }
+    }
+
     /// Ein Start wird vorbereitet (die Liste ist offen oder `$$` unterwegs)
     pub fn busy(&self) -> bool {
         self.pending.is_some()

@@ -66,11 +66,18 @@ pub struct StartUi {
     finished: u64,
 }
 
+impl StartUi {
+    /// Maschine geht in den Hintergrund (slots.rs): offene Fragen und Berichte sind zu
+    pub fn park(&mut self) {
+        (self.ask, self.report) = (None, None);
+    }
+}
+
 /// Zeit, nach der eine stumme Steuerung gemeldet wird (connw.rs der App)
 const SILENT: Duration = Duration::from_millis(4500);
 
 /// Frage-Fenster: Knöpfe (Text, Vorgabe?) – Antwort: welcher; Escape und Schließen = `cancel`
-fn question(ctx: &egui::Context, id: &str, title: &str, text: &str, buttons: &[(String, bool)], cancel: usize, new: bool) -> Option<usize> {
+pub(crate) fn question(ctx: &egui::Context, id: &str, title: &str, text: &str, buttons: &[(String, bool)], cancel: usize, new: bool) -> Option<usize> {
     let (mut open, mut hit) = (true, None);
     egui::Window::new(title)
         .id(egui::Id::unique(id))
@@ -367,7 +374,7 @@ impl App {
 
     /// Klick auf „Trennen“: läuft etwas, erst fragen. Die Frage sperrt nichts – Stopp bleibt erreichbar
     pub(crate) fn disconnect_click(&mut self) {
-        let moving = self.link.has_job() || self.link.job.is_some() || self.busy_now().why().is_some() || self.runner.card_writing();
+        let moving = self.link.working() || self.link.has_job() || self.link.job.is_some() || self.busy_now().why().is_some() || self.runner.card_writing();
         if moving {
             self.ask_now(What::Disconnect);
         } else {

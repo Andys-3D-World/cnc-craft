@@ -8833,5 +8833,18 @@
   "gc.knife": "noz wleczony - wrzeciono wylaczone - ostrze obrocic do X+",
   "gcw.knife": "„{name}” to nóż wleczony: wrzeciono pozostaje wyłączone. Najlepiej odłącz wrzeciono od prądu i przed startem obróć ostrze w prawo (X+).",
   "gcw.knifeMode": "Kształt {n} nie zostanie wycięty: nóż wleczony tnie tylko linie i kontury, nie kieszenie, otwory, fazy ani V-carving. Wybierz inny rodzaj albo frez.",
-  "gcw.knifePlain": "Kształt {n}: mostki, skórka cebuli i rampa rowka nie działają z nożem wleczonym – tnie wszędzie na pełną głębokość."
+  "gcw.knifePlain": "Kształt {n}: mostki, skórka cebuli i rampa rowka nie działają z nożem wleczonym – tnie wszędzie na pełną głębokość.",
+  "nat.slots.busy": "Na tej maszynie coś jeszcze trwa (łączenie, przygotowanie startu, zapis karty, sprawdzanie lub ruch). Zmiana będzie możliwa po zakończeniu.",
+  "nat.slots.stopTip": "Zatrzymuje tylko: {name}. Pozostałe maszyny pracują dalej.",
+  "nat.slots.toolWait": "czeka na wymianę narzędzia",
+  "nat.slots.toolLog": "Zadanie czeka na wymianę narzędzia. Ruszy dalej dopiero po wybraniu tej maszyny.",
+  "nat.slots.toolHeld": "Zadanie zatrzymało się w tle: {note}. Wymiana narzędzia zacznie się dopiero po kliknięciu. Potem maszyna może się poruszać.",
+  "nat.slots.toolGo": "Rozpocznij wymianę narzędzia",
+  "nat.slots.selected": "Wybrano: {name}. Wszystkie polecenia trafiają do tej maszyny.",
+  "nat.slots.removeTip": "Usuń tę rozłączoną maszynę z listy",
+  "nat.slots.mapOff": "Mapa wysokości należy do innej maszyny i jest tutaj wyłączona.",
+  "nat.quit.title": "Zakończyć CNC Craft?",
+  "nat.quit.ask": "Coś jeszcze pracuje: {list}. Zakończenie zatrzyma wszystko, a trwające zadania zostaną przerwane.",
+  "nat.quit.go": "Zatrzymaj i zakończ",
+  "nat.quit.stay": "Pracuj dalej"
 }

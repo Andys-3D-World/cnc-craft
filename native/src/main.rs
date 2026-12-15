@@ -962,6 +962,7 @@ mod updwin;
 mod updatefiles;
 mod textshape;
 mod textwin;
+mod slots;
 mod toolpic;
 mod theme;
 mod view2d;
@@ -982,7 +983,8 @@ pub const KEYS: &[&str] = &[
     "nat.saved", "nat.saveAs", "nat.errOpen", "nat.errSave", "nat.lang", "nat.notYet", "nat.machUntested", "nat.pr.limits", "nat.camz.noPicture", "nat.camz.unsafe", "nat.camw.burnLoad", "nat.camw.burnLoaded", "nat.cam.denied",
     "nat.gc.refuse", "nat.gc.settings", "nat.gc.noSettings",
     "nat.gc.badSettings",
-    "nat.run.reload", "nat.run.grblOnly", "nat.run.notIdle", "nat.run.toolChange", "nat.busy.settings", "nat.dlg.motion", "nat.disc.ask", "nat.demo.badge", "nat.chk.btn", "nat.tc.rackOff", "nat.tc.noMagazine", "nat.mag.sureFirst",
+    "nat.run.reload", "nat.run.grblOnly", "nat.run.notIdle", "nat.run.toolChange", "nat.busy.settings", "nat.dlg.motion", "nat.disc.ask", "nat.slots.busy", "nat.slots.stopTip", "nat.slots.toolWait", "nat.slots.toolLog", "nat.slots.toolHeld", "nat.slots.toolGo", "nat.slots.selected", "nat.slots.removeTip", "nat.slots.mapOff",
+    "nat.quit.title", "nat.quit.ask", "nat.quit.go", "nat.quit.stay", "nat.demo.badge", "nat.chk.btn", "nat.tc.rackOff", "nat.tc.noMagazine", "nat.mag.sureFirst",
     "nat.lib.note", "nat.lib.reset", "nat.lib.resetTip", "nat.lib.saveErr", "nat.setup.hwTip", "nat.setup.note",
     "nat.img.tooBig", "nat.img.broken",
     "nat.c3d.sim", "nat.c3d.simTip",
@@ -1025,7 +1027,9 @@ struct App {
     boxes: usize,
     gear: gearwin::GearWin,
     gens: gens::GenWin,
+    /// die ausgewählte Maschine; die anderen warten in `slots` (slots.rs)
     link: mach::Link,
+    slots: slots::Slots,
     mui: machtab::MachUi,
     gpu_open: bool,
     /// Karte im Einsatz (Name, Art, Weg)
@@ -1141,6 +1145,7 @@ impl App {
             gear: gearwin::GearWin::new(get(gearwin::STORE_KEY)),
             gens: gens::GenWin::new(get),
             link: mach::Link::default(),
+            slots: slots::Slots::default(),
             mui: machtab::MachUi::load(get(machtab::STORE_KEY)),
             gpu_open: false,
             gpu_now,
@@ -1438,6 +1443,8 @@ impl App {
 impl eframe::App for App {
     /// läuft auch, wenn das Fenster verdeckt oder klein gemacht ist – dann ruht `ui` (hidden.rs)
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // Schließen, solange eine Maschine arbeitet: erst fragen (slots.rs)
+        self.quit_check(ctx);
         if ctx.input(|i| i.viewport().visible()) == Some(false) {
             self.hidden_poll(ctx);
         }
@@ -1480,6 +1487,7 @@ impl eframe::App for App {
             }
         }
         egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| self.shell(ui));
+        self.slots_frame(&ctx);
         let mode = self.project.bed_mode(self.project.active).to_string();
         let gctx = gearwin::Ctx { mill: !matches!(mode.as_str(), "laser" | "plasma" | "plotter"), tool: None };
         if let Some(p) = self.gear.ui(&ctx, &self.tx, &gctx) {
@@ -1561,7 +1569,7 @@ impl eframe::App for App {
         plotsend::stop_and_wait(std::time::Duration::from_secs(3));
         // USB-Kamera anhalten (Faden hält den Strom selbst an)
         self.probe.camv.feed.stop_usb();
-        self.link.close_blocking();
+        self.close_all_blocking();
         // Spindel am Umrichter (Modbus) ebenfalls anhalten, wie vfd::stop_blocking der App
         self.vfd_on_exit();
         // erst wenn die Maschine steht: nicht gespeicherte Änderungen sichern

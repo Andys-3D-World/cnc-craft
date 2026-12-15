@@ -8,8 +8,8 @@
 //! Referenzfahrt: NIE ungefragt (Issue #15) – nur GRBL, $22 nicht 0, Maschine steht (Idle/Alarm), kein Job; dann eine
 //! Rückfrage. Erst nach „Referenzfahrt starten“ wird alles noch einmal geprüft und `$H` geschickt.
 //! Strenger als die App: wurde zwischendurch gestoppt, zurückgesetzt oder getrennt (Stopp-Zähler der Verbindung), ist
-//! der Ablauf vorbei – ein gestoppter Ablauf bleibt gestoppt. Das Probestück hat nur eine Verbindung, „Wechsel zu einer
-//! schon verbundenen Maschine“ (switched) gibt es hier nicht.
+//! der Ablauf vorbei – ein gestoppter Ablauf bleibt gestoppt. Wechsel zu einer schon verbundenen Maschine (switched,
+//! slots.rs): zählt nie als neue Verbindung (`switched` unten), also nie ein Lesen oder eine Referenzfahrt.
 use crate::mach::Link;
 use crate::settings::Settings;
 use crate::texts::Texts;
@@ -206,6 +206,11 @@ impl AutoConn {
 
 thread_local! {
     static AUTO: std::cell::RefCell<AutoConn> = std::cell::RefCell::new(AutoConn::default());
+}
+
+/// Andere Maschine ausgewählt: was noch lief, ist vorbei; sie gilt als längst verbunden (oder als getrennt)
+pub fn switched(connected: bool) {
+    AUTO.with(|a| *a.borrow_mut() = AutoConn { phase: Phase::Idle, was: connected });
 }
 
 impl crate::App {

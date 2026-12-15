@@ -8833,5 +8833,18 @@
   "gc.knife": "couteau trainant - broche arretee - tourner le tranchant vers X+",
   "gcw.knife": "« {name} » est un couteau traînant : la broche reste arrêtée. Mieux vaut débrancher la broche et tourner le tranchant vers la droite (X+) avant le départ.",
   "gcw.knifeMode": "La forme {n} n’est pas coupée : un couteau traînant ne coupe que des lignes et des contours, pas de poches, trous, chanfreins ni V-carving. Choisissez un autre type ou une fraise.",
-  "gcw.knifePlain": "Forme {n} : attaches, peau d’oignon et rampe de cannelure ne s’appliquent pas au couteau traînant – il coupe partout à la pleine profondeur."
+  "gcw.knifePlain": "Forme {n} : attaches, peau d’oignon et rampe de cannelure ne s’appliquent pas au couteau traînant – il coupe partout à la pleine profondeur.",
+  "nat.slots.busy": "Une action est encore en cours sur cette machine (connexion, préparation du démarrage, écriture de la carte, vérification ou déplacement). Le changement sera possible une fois terminée.",
+  "nat.slots.stopTip": "Arrête seulement {name}. Les autres machines continuent.",
+  "nat.slots.toolWait": "attend un changement d'outil",
+  "nat.slots.toolLog": "Le travail attend un changement d'outil. Il ne continue qu'une fois cette machine sélectionnée.",
+  "nat.slots.toolHeld": "Le travail s'est arrêté en arrière-plan : {note}. Le changement d'outil ne commence qu'après un clic. Ensuite, la machine peut se déplacer.",
+  "nat.slots.toolGo": "Commencer le changement d'outil",
+  "nat.slots.selected": "{name} est maintenant sélectionnée. Toutes les commandes vont à cette machine.",
+  "nat.slots.removeTip": "Retirer cette machine déconnectée de la liste",
+  "nat.slots.mapOff": "La carte de hauteur appartient à l'autre machine et est désactivée ici.",
+  "nat.quit.title": "Quitter CNC Craft ?",
+  "nat.quit.ask": "Du travail est encore en cours : {list}. En quittant, tout est arrêté et les travaux en cours sont interrompus.",
+  "nat.quit.go": "Arrêter et quitter",
+  "nat.quit.stay": "Continuer le travail"
 }

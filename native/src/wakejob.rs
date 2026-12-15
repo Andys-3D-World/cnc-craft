@@ -22,7 +22,7 @@ impl Wake {
 impl App {
     /// jedes Bild nach dem Abholen der Nachrichten: Job, Werkzeugwechsel, Antasten oder Senden an den Plotter
     pub(crate) fn awake_frame(&mut self) {
-        let want = self.link.has_job() || self.link.job.is_some() || self.tc.busy() || self.probe.busy() || self.plot.sending();
+        let want = self.link.has_job() || self.link.job.is_some() || self.tc.busy() || self.probe.busy() || self.plot.sending() || self.slots.any_job();
         if !self.wake.step(want, crate::awake::set_screen) {
             self.log(self.tx.t("m.awakeFail"));
         }

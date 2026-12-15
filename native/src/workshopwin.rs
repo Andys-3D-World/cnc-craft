@@ -108,7 +108,8 @@ pub struct Ws {
     rx: mpsc::Receiver<Note>,
     tx: Arc<Mutex<mpsc::Sender<Note>>>,
     shop: workshop::Workshop,
-    running: bool,
+    /// Maschinen mit laufendem Job (Kennung „m<Nummer>“)
+    running: Vec<String>,
 }
 
 impl Ws {
@@ -124,7 +125,7 @@ impl Ws {
             }
         });
         let shop = workshop::Workshop::new(Arc::new(workshop::send_real), report);
-        let w = Ws { devs, preset: "shelly1".into(), ask_del: None, rx, tx, shop, running: false };
+        let w = Ws { devs, preset: "shelly1".into(), ask_del: None, rx, tx, shop, running: vec![] };
         w.push();
         w
     }
@@ -157,15 +158,17 @@ impl App {
     /// Werkstatt einmal laden (beim ersten Bild), danach je Bild: Job-Start/-Ende an workshop.rs, Meldungen ins Protokoll
     pub(crate) fn workshop_tick(&mut self) {
         let ws = self.a9.ws.get_or_insert_with(Ws::new);
-        let now = self.link.job.is_some();
+        // je Maschine, Kennung wie in der App: aus geht erst, wenn keine mehr arbeitet (workshop.rs)
+        let links = std::iter::once((self.slots.n, &self.link)).chain(self.slots.bg.iter().map(|m| (m.n, &m.link)));
+        let now: Vec<String> = links.filter(|(_, l)| l.job.is_some()).map(|(n, _)| format!("m{n}")).collect();
         if now != ws.running {
-            ws.running = now;
-            // eine Maschine im Probestück: Kennung wie die erste der App
-            if now {
-                ws.shop.job_started("m1");
-            } else {
-                ws.shop.job_ended("m1");
+            for k in now.iter().filter(|k| !ws.running.contains(k)) {
+                ws.shop.job_started(k);
             }
+            for k in ws.running.iter().filter(|k| !now.contains(k)) {
+                ws.shop.job_ended(k);
+            }
+            ws.running = now;
         }
         let notes: Vec<Note> = ws.rx.try_iter().collect();
         for (name, on, why, err) in notes {

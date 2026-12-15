@@ -16,11 +16,12 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-/// Kennung der einen Verbindung des Probestücks für remote::note
+/// Kennung der ersten Maschine für remote::note (weitere: slots.rs)
 pub const ID: &str = "m";
 
-/// die Verbindung, an die Pause/Stopp gehen (jedes Bild neu gesetzt) und der Weg zurück zur Oberfläche
-static CONN: Mutex<Option<Machine>> = Mutex::new(None);
+/// die Verbindungen aller Maschinen, an die Pause/Stopp gehen (Kennung, Steuerung; jedes Bild neu gesetzt) und der Weg
+/// zurück zur Oberfläche
+static CONN: Mutex<Vec<(String, Machine)>> = Mutex::new(Vec::new());
 static BACK: Mutex<Option<(Sender<Act>, Box<dyn Fn() + Send>)>> = Mutex::new(None);
 
 #[derive(Default)]
@@ -31,13 +32,14 @@ pub struct PhoneUi {
 
 /// Pause oder Stopp vom Handy (remote_act): sofort an die Maschine, dann an die Oberfläche
 fn act(a: Act) {
-    let m = CONN.lock().ok().and_then(|c| c.clone());
-    if let Some(m) = m {
+    let all = CONN.lock().map(|c| c.clone()).unwrap_or_default();
+    // alle Maschinen, wie remote_act in lib.rs: die Seite hat nur einen Stopp, und der muss überall ankommen
+    for (id, m) in all {
         match a {
             Act::Pause => {
                 let _ = m.pause_job();
             }
-            Act::Stop => halt(&m),
+            Act::Stop => halt(&id, &m),
         }
     }
     if let Ok(b) = BACK.lock() {
@@ -49,10 +51,10 @@ fn act(a: Act) {
 }
 
 /// wie der Stopp-Knopf: Job ordentlich beenden, jede andere Fahrt bremsen und dann löschen (remote_halt)
-pub fn halt(m: &Machine) {
-    halt_in(m, &remote::state_of(ID));
+pub fn halt(id: &str, m: &Machine) {
+    halt_in(id, m, &remote::state_of(id));
 }
-fn halt_in(m: &Machine, state: &str) {
+fn halt_in(id: &str, m: &Machine, state: &str) {
     if m.has_job() {
         let _ = m.stop_job();
         return;
@@ -60,12 +62,12 @@ fn halt_in(m: &Machine, state: &str) {
     match state {
         "Run" => {
             let _ = m.realtime(0x21);
-            let m = m.clone();
+            let (m, id) = (m.clone(), id.to_string());
             std::thread::spawn(move || {
                 let t0 = Instant::now();
                 loop {
                     std::thread::sleep(Duration::from_millis(100));
-                    let s = remote::state_of(ID);
+                    let s = remote::state_of(&id);
                     if (s != "Run" && s != "Hold") || t0.elapsed() > Duration::from_millis(2500) {
                         break;
                     }
@@ -107,19 +109,26 @@ impl App {
         }
     }
 
+    fn phone_conns(&self) {
+        if let Ok(mut c) = CONN.lock() {
+            *c = std::iter::once(&self.link).chain(self.slots.bg.iter().map(|m| &m.link)).filter_map(|l| Some((l.id.clone(), l.handle()?))).collect();
+        }
+    }
+
     /// jedes Bild: Verbindung für Pause/Stopp, Meldungen vom Handy
     pub(crate) fn phone_frame(&mut self) {
         if self.phone.info.is_none() {
             return;
         }
-        if let Ok(mut c) = CONN.lock() {
-            *c = self.link.handle();
-        }
+        self.phone_conns();
         let acts: Vec<Act> = self.phone.rx.as_ref().map(|r| r.try_iter().collect()).unwrap_or_default();
         for a in acts {
             if a == Act::Stop {
                 // die Maschine bekam den Stopp schon (act); hier endet, was im Fenster läuft (wie btn-job-stop der App)
                 let _ = self.link.stop();
+                for m in &self.slots.bg {
+                    let _ = m.link.stop(); // nicht verbunden: nichts anzuhalten
+                }
                 self.log(self.tx.t("rem.log.stop"));
             } else {
                 self.log(self.tx.t("rem.log.pause"));
@@ -149,9 +158,7 @@ impl App {
         });
         match toggle {
             Some(true) => {
-                if let Ok(mut c) = CONN.lock() {
-                    *c = self.link.handle();
-                }
+                self.phone_conns();
                 let ctx = ui.ctx().clone();
                 self.phone_on(&ctx);
             }
@@ -220,9 +227,9 @@ mod tests {
         let mut link = crate::mach::Link::default();
         link.attach(rd, wr);
         let m = link.handle().unwrap();
-        halt_in(&m, "Jog");
-        halt_in(&m, "Hold");
-        halt_in(&m, "Idle");
+        halt_in(ID, &m, "Jog");
+        halt_in(ID, &m, "Hold");
+        halt_in(ID, &m, "Idle");
         std::thread::sleep(Duration::from_millis(80));
         assert_eq!(b.lines(), vec!["<0x85>", "<0x18>"]);
     }
