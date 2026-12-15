@@ -809,6 +809,7 @@ mod lathewin;
 mod plotwin;
 mod libdata;
 mod libpresets;
+mod libpics;
 mod libtab;
 mod longwin;
 mod measure;

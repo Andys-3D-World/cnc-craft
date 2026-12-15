@@ -53,6 +53,23 @@ pub struct LibTab {
     /// Zeit der letzten Änderung hier (kurz danach gleicht natsync.rs ab)
     seen_ids: [Option<Vec<String>>; 3],
     pub(crate) changed_at: Option<std::time::Instant>,
+    /// Höhe der Liste links (wie max-height 52vh, aber so, dass der Einstellungs-Kasten darunter passt), Oberkante der
+    /// Liste und Höhe des Kastens im letzten Bild
+    list_h: f32,
+    list_top: f32,
+    set_h: f32,
+    /// Drehbank: Fenster „Gängige Werkzeuge“ offen (Nummern der schon übernommenen Vorlagen)
+    lathe_pre: Option<BTreeSet<usize>>,
+}
+
+/// Symbol einer Bibliothek (Emoji der App: 🪛 🔦 🔥 🔩)
+fn kind_icon(k: Kind) -> &'static str {
+    match k {
+        Kind::Tools => "endmill",
+        Kind::Laser => "laser",
+        Kind::Plasma => "flame",
+        Kind::Lathe => "screw",
+    }
 }
 
 /// Farbe aus "#rrggbb"
@@ -159,6 +176,7 @@ fn bad_label(f: &str) -> &'static str {
         "real" => "tl.g.realDia",
         "tip" => "tl.g.tip",
         "angle" => "tl.g.angle",
+        "speed" => "laser.speed",
         _ => "tl.g.pitch",
     }
 }
@@ -295,13 +313,7 @@ impl App {
             Kind::Lathe => ("latlib.title", "latlib.desc"),
         };
         // Überschrift wie h2 der App: Symbol + 1,15 rem fett
-        let icon = match view {
-            Kind::Tools => "endmill",
-            Kind::Laser => "laser",
-            Kind::Plasma => "flame",
-            Kind::Lathe => "screw",
-        };
-        self.icons.paint(ui.ctx(), &p, icon, Rect::from_center_size(pos2(inner.min.x + 8.0, y + 13.0), egui::Vec2::splat(15.0)), TEXT);
+        self.icons.paint(ui.ctx(), &p, kind_icon(view), Rect::from_center_size(pos2(inner.min.x + 8.0, y + 13.0), egui::Vec2::splat(15.0)), TEXT);
         p.text(pos2(inner.min.x + 22.0, y + 13.0), egui::Align2::LEFT_CENTER, self.tx.t(title), theme::font(15.0, W::Bold), TEXT);
         self.lib_bar(ui, Rect::from_min_max(pos2(inner.min.x + 260.0, y), pos2(inner.max.x, y + 27.0)), view);
         y += 34.0;
@@ -311,10 +323,6 @@ impl App {
                 crate::pagelook::desc(ui, &self.tx.t(desc));
                 // Hinweis: Änderungen bleiben im Probestück
                 ui.add(egui::Label::new(RichText::new(self.tx.t("nat.lib.note")).font(theme::font(9.8, W::Regular)).color(WARNING)).wrap());
-                if view != active {
-                    let note = self.tx.tv("lib.sw.note", &[("lib", self.tx.t(&format!("lib.sw.name.{}", view.id()))), ("mode", self.tx.t(&format!("mode.{mode}")))]);
-                    ui.add(egui::Label::new(RichText::new(note).font(theme::font(9.8, W::Regular)).color(TEXT)).wrap());
-                }
                 if let Some((m, err)) = &self.lib.msg {
                     ui.add(egui::Label::new(RichText::new(m).font(theme::font(9.8, W::Semi)).color(if *err { DANGER } else { SUCCESS })).wrap());
                 }
@@ -322,17 +330,63 @@ impl App {
             .response
             .rect;
         y = used.max.y + 10.0;
+        // Hinweis „Du siehst die …-Bibliothek“ mit dem Knopf „Maschine auf … umschalten“ darin (.lib-mode-note: gelblich,
+        // Rand, Rundung 8; sync_note in src-ui/topw.rs → setMode): derselbe Weg wie der Umschalter oben rechts
+        // (set_machine_mode: Art des aktiven Betts, gemerkt nur in trial-settings.json über natstore)
+        if view != active {
+            let nr = Rect::from_min_max(pos2(inner.min.x, y), pos2(inner.max.x, y + 80.0));
+            let note = self.tx.tv("lib.sw.note", &[("lib", self.tx.t(&format!("lib.sw.name.{}", view.id()))), ("mode", self.tx.t(&format!("mode.{mode}")))]);
+            let apply = self.tx.tv("lib.sw.apply", &[("mode", self.tx.t(&format!("mode.{}", view.mode())))]);
+            let mut clicked = false;
+            let icons = &mut self.icons;
+            let h = ui
+                .scope_builder(UiBuilder::new().max_rect(nr), |ui| {
+                    egui::Frame::new()
+                        .fill(Color32::from_rgba_unmultiplied(255, 181, 71, 20))
+                        .stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 181, 71, 89)))
+                        .corner_radius(8)
+                        .inner_margin(egui::Margin::symmetric(10, 7))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing.x = 10.0;
+                                ui.label(RichText::new(note).font(theme::font(10.14, W::Regular)).color(MUTED));
+                                let w = 32.0 + ui.painter().layout_no_wrap(apply.clone(), theme::font(9.9, W::Regular), TEXT).size().x;
+                                clicked = theme::text_button(ui, icons, Btn::Secondary, Slot::Flow(vec2(w, 22.0)), Some(kind_icon(view)), &apply, true).clicked();
+                            });
+                        })
+                        .response
+                        .rect
+                        .height()
+                })
+                .inner;
+            if clicked {
+                self.set_machine_mode(view.mode());
+            }
+            y += h + 12.0;
+        }
         let body = Rect::from_min_max(pos2(inner.min.x, y), inner.max);
         // .tlp: links 300 breit ohne eigene Fläche, rechts Kasten .tlp-right (Rand, Rundung 8, Innenabstand 14), 16 Abstand
         let left_w = 300.0f32.min(body.width() * 0.45);
         let left = Rect::from_min_max(body.min, pos2(body.min.x + left_w, body.max.y));
         let right = Rect::from_min_max(pos2(left.max.x + 16.0, body.min.y), body.max);
         p.rect_stroke(right, 8, Stroke::new(1.0, BORDER), StrokeKind::Inside);
-        match view {
+        // links: Liste, darunter der Einstellungs-Kasten (.tlp-left: 10 Abstand); die Liste ist höchstens 52 % der Fensterhöhe
+        // hoch und lässt dem Kasten Platz (Maße aus dem letzten Bild)
+        let screen_h = ui.ctx().content_rect().height();
+        let set_h = if view == Kind::Lathe { 0.0 } else { self.lib.set_h };
+        let room = left.max.y - self.lib.list_top.max(left.min.y) - if set_h > 0.0 { set_h + 10.0 } else { 0.0 };
+        self.lib.list_h = room.min(screen_h * 0.52).max(120.0);
+        let used = match view {
             Kind::Tools => self.tool_list(ui, left),
             _ => self.plain_list(ui, left, view),
+        };
+        if view != Kind::Lathe {
+            let sr = Rect::from_min_max(pos2(left.min.x, used.max.y + 10.0), pos2(left.max.x, left.max.y.max(used.max.y + 60.0)));
+            self.lib.set_h = self.lib_side_settings(ui, sr, view);
         }
         self.lib_editor(ui, right.shrink2(vec2(14.0, 12.0)), view);
+        self.lathe_presets(ui.ctx());
         self.lib_dialogs(ui.ctx(), view);
         self.lib_presets(ui.ctx());
     }
@@ -373,12 +427,7 @@ impl App {
         let mut x = r.min.x;
         for k in KINDS {
             let label = self.tx.t(&format!("mode.{}", k.mode()));
-            let icon = match k {
-                Kind::Tools => "endmill",
-                Kind::Laser => "laser",
-                Kind::Plasma => "flame",
-                Kind::Lathe => "screw",
-            };
+            let icon = kind_icon(k);
             let w = 46.0 + ui.painter().layout_no_wrap(label.clone(), theme::font(11.05, W::Semi), TEXT).size().x + 14.0;
             let br = Rect::from_min_size(pos2(x, r.min.y), vec2(w, r.height()));
             let resp = ui.allocate_rect(br, Sense::click());
@@ -402,24 +451,6 @@ impl App {
                 self.lib.scan_text = None;
             }
             x += w + 4.0;
-        }
-        let x = frame.max.x;
-        // „Maschine umschalten“ wie die App (sync_note in src-ui/topw.rs → setMode): derselbe Weg wie der Umschalter oben
-        // rechts (set_machine_mode: Art des aktiven Betts, gemerkt nur in trial-settings.json über natstore)
-        if view != active {
-            let target = self.tx.t(&format!("mode.{}", view.mode()));
-            let label = self.tx.tv("lib.sw.apply", &[("mode", target)]);
-            let w = 24.0 + ui.painter().layout_no_wrap(label.clone(), theme::font(9.9, W::Regular), TEXT).size().x;
-            let br = Rect::from_min_size(pos2(x + 10.0, r.min.y + 3.0), vec2(w, r.height() - 6.0));
-            let icon = match view {
-                Kind::Tools => "endmill",
-                Kind::Laser => "laser",
-                Kind::Plasma => "flame",
-                Kind::Lathe => "screw",
-            };
-            if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::At(br.with_max_x(br.max.x + 18.0)), Some(icon), &label, true).clicked() {
-                self.set_machine_mode(view.mode());
-            }
         }
         let _ = mode;
     }
@@ -535,9 +566,9 @@ impl App {
 
     // ------------------------------------------------------------------ Listen
 
-    fn tool_list(&mut self, ui: &mut egui::Ui, r: Rect) {
+    fn tool_list(&mut self, ui: &mut egui::Ui, r: Rect) -> Rect {
         let tx = &self.tx;
-        let Some(l) = &self.lib.libs else { return };
+        let Some(l) = &self.lib.libs else { return Rect::from_min_size(r.min, egui::Vec2::ZERO) };
         let tools = l.tools.items.clone();
         let def = l.tools.active_id();
         let types: Vec<&str> = libdata::TOOL_TYPES.iter().copied().filter(|t| tools.iter().any(|x| text(x, "type") == *t)).collect();
@@ -567,7 +598,9 @@ impl App {
         };
         let (up, down) = if is_new { (None, None) } else { (neighbor(-1), neighbor(1)) };
         let mut act: Option<(&str, String)> = None;
-        ui.scope_builder(UiBuilder::new().max_rect(r), |ui| {
+        let list_h = self.lib.list_h;
+        let mut list_top = 0.0;
+        let used = ui.scope_builder(UiBuilder::new().max_rect(r), |ui| {
             ui.horizontal(|ui| {
                 if theme::text_button(ui, &mut self.icons, Btn::Primary, Slot::Flow(vec2(120.0, 26.0)), Some("plus"), &tx.t("tl.new"), true).clicked() {
                     act = Some(("new", String::new()));
@@ -583,7 +616,7 @@ impl App {
                 }
             });
             ui.add_space(4.0);
-            ui.add(egui::TextEdit::singleline(&mut self.lib.search).hint_text(tx.t("tl.searchPh")).desired_width(f32::INFINITY));
+            ui.add(egui::TextEdit::singleline(&mut self.lib.search).hint_text(tx.t("tl.searchPh").trim_start_matches("🔍 ")).desired_width(f32::INFINITY));
             if types.len() > 1 {
                 ui.add_space(4.0);
                 ui.horizontal_wrapped(|ui| {
@@ -605,12 +638,13 @@ impl App {
                 });
             }
             ui.add_space(6.0);
-            egui::ScrollArea::vertical().id_salt("lib-tools").auto_shrink([false, false]).show(ui, |ui| {
+            list_top = ui.cursor().min.y;
+            egui::ScrollArea::vertical().id_salt("lib-tools").max_height(list_h).auto_shrink([false, true]).show(ui, |ui| {
                 if vis.is_empty() {
                     ui.label(RichText::new(tx.t("tl.noMatch")).color(MUTED));
                 }
                 if is_new {
-                    entry_row(ui, &mut self.icons, true, None, ACCENT, "+", &tx.t("tool.newTitle"), "", None);
+                    entry_row(ui, &mut self.icons, true, None, Ico::None, "", &format!("+ {}", tx.t("tool.newTitle")), "", None);
                 }
                 let searching = !self.lib.search.trim().is_empty();
                 let mut last_type = "";
@@ -640,8 +674,11 @@ impl App {
                     }
                 }
             });
-        });
-        let Some((what, arg)) = act else { return };
+        })
+        .response
+        .rect;
+        self.lib.list_top = list_top;
+        let Some((what, arg)) = act else { return used };
         match what {
             "new" => {
                 let ty = if self.lib.filter == "all" { "endmill".to_string() } else { self.lib.filter.clone() };
@@ -699,13 +736,14 @@ impl App {
             }
             _ => {}
         }
+        used
     }
 
-    /// Liste der Laser-Ebenen, Plasma-Schnitte und Drehmeißel
-    fn plain_list(&mut self, ui: &mut egui::Ui, r: Rect, k: Kind) {
+    /// Liste der Laser-Ebenen, Plasma-Schnitte und Drehmeißel; gibt die benutzte Fläche zurück
+    fn plain_list(&mut self, ui: &mut egui::Ui, r: Rect, k: Kind) -> Rect {
         let ki = KINDS.iter().position(|x| *x == k).unwrap_or(0);
         let tx = &self.tx;
-        let Some(l) = &self.lib.libs else { return };
+        let Some(l) = &self.lib.libs else { return Rect::from_min_size(r.min, egui::Vec2::ZERO) };
         let lib = l.lib(k).clone();
         let def = lib.active_id();
         let sel = self.lib.sel[ki].clone().filter(|s| lib.get(s).is_some()).or_else(|| if k == Kind::Lathe { lib.items.first().map(|x| id_of(x).to_string()) } else { def.clone() });
@@ -717,102 +755,91 @@ impl App {
             _ => ("latlib", ""),
         };
         let mut act: Option<(&str, String)> = None;
-        ui.scope_builder(UiBuilder::new().max_rect(r), |ui| {
-            ui.horizontal_wrapped(|ui| {
-                if k == Kind::Lathe {
-                    for t in ["turn", "groove", "drill"] {
-                        let label = tx.t(&format!("lathe.type.{t}"));
-                        let w = 40.0 + ui.painter().layout_no_wrap(label.clone(), theme::font(9.9, W::Semi), TEXT).size().x;
-                        if theme::text_button(ui, &mut self.icons, Btn::Primary, Slot::Flow(vec2(w, 26.0)), Some("plus"), &label, true).clicked() {
-                            act = Some(("newLathe", t.to_string()));
+        let list_h = self.lib.list_h;
+        let mut list_top = 0.0;
+        let used = ui
+            .scope_builder(UiBuilder::new().max_rect(r), |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    if k == Kind::Lathe {
+                        // drei gleich breite ＋-Knöpfe (.tlp-head .btn-primary: flex 1)
+                        let w = ((ui.available_width() - 12.0) / 3.0).floor();
+                        for t in ["turn", "groove", "drill"] {
+                            let label = tx.t(&format!("lathe.type.{t}"));
+                            if theme::text_button(ui, &mut self.icons, Btn::Primary, Slot::Flow(vec2(w, 26.0)), Some("plus"), &label, true).clicked() {
+                                act = Some(("newLathe", t.to_string()));
+                            }
+                        }
+                    } else {
+                        // ＋ Neu (flex 1), dann ⧉ ▲ ▼
+                        let nw = ui.available_width() - 3.0 * (34.0 + 6.0);
+                        if theme::text_button(ui, &mut self.icons, Btn::Primary, Slot::Flow(vec2(nw, 26.0)), Some("plus"), &tx.t(new_key), true).clicked() {
+                            act = Some(("new", String::new()));
+                        }
+                        let can = !is_new && sel.is_some();
+                        if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(34.0, 26.0)), Some("duplicate"), "", can).on_hover_text(tx.t(&format!("{pre}.dupTip"))).clicked() {
+                            act = Some(("dup", String::new()));
+                        }
+                        let up = can && pos.is_some_and(|p| p > 0);
+                        let down = can && pos.is_some_and(|p| p + 1 < lib.items.len());
+                        if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(34.0, 26.0)), Some("arrowUp"), "", up).on_hover_text(tx.t(&format!("{pre}.upTip"))).clicked() {
+                            act = Some(("shift", "-1".into()));
+                        }
+                        if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(34.0, 26.0)), Some("arrowDown"), "", down).on_hover_text(tx.t(&format!("{pre}.downTip"))).clicked() {
+                            act = Some(("shift", "1".into()));
                         }
                     }
-                } else {
-                    if theme::text_button(ui, &mut self.icons, Btn::Primary, Slot::Flow(vec2(120.0, 26.0)), Some("plus"), &tx.t(new_key), true).clicked() {
-                        act = Some(("new", String::new()));
-                    }
-                    let can = !is_new && sel.is_some();
-                    if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(30.0, 26.0)), Some("duplicate"), "", can).on_hover_text(tx.t(&format!("{pre}.dupTip"))).clicked() {
-                        act = Some(("dup", String::new()));
-                    }
-                    let up = can && pos.is_some_and(|p| p > 0);
-                    let down = can && pos.is_some_and(|p| p + 1 < lib.items.len());
-                    if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(30.0, 26.0)), Some("arrowUp"), "", up).on_hover_text(tx.t(&format!("{pre}.upTip"))).clicked() {
-                        act = Some(("shift", "-1".into()));
-                    }
-                    if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(30.0, 26.0)), Some("arrowDown"), "", down).on_hover_text(tx.t(&format!("{pre}.downTip"))).clicked() {
-                        act = Some(("shift", "1".into()));
-                    }
-                }
-            });
-            if k == Kind::Lathe {
-                // gängige Werkzeuge zum Übernehmen (lathepresets.rs)
+                });
+                // Laser/Plasma: Material-Vorlagen (presets.rs der App); Drehbank: gängige Werkzeuge (Fenster)
                 ui.add_space(4.0);
-                let presets = crate::lathepresets::presets();
-                egui::ComboBox::from_id_salt("lib-lathe-pre").selected_text(tx.t("latlib.pre")).width(r.width() - 10.0).show_ui(ui, |ui| {
-                    let mut last = String::new();
-                    for (i, p) in presets.as_array().into_iter().flatten().enumerate() {
-                        let g = text(p, "group").to_string();
-                        if g != last {
-                            ui.label(RichText::new(tx.t(&format!("latlib.g.{g}"))).font(theme::font(9.4, W::Bold)).color(DIM));
-                            last = g;
-                        }
-                        if ui.selectable_label(false, text(p, "name")).clicked() {
-                            act = Some(("preset", i.to_string()));
-                        }
-                    }
-                })
-                .response
-                .on_hover_text(format!("{}\n\n{}", tx.t("latlib.preTip"), tx.t("latlib.preHint")));
-            }
-            if k != Kind::Lathe {
-                // Material-Vorlagen (presets.rs der App)
-                ui.add_space(4.0);
-                let tip = tx.t(if k == Kind::Laser { "llib.pre.tip" } else { "ppre.tip" });
-                if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(r.width(), 26.0)), Some("clipboard"), &tx.t("llib.pre.button"), true).on_hover_text(tip).clicked() {
+                let (label, tip) = match k {
+                    Kind::Lathe => (tx.t("latlib.pre"), tx.t("latlib.preTip")),
+                    Kind::Laser => (tx.t("llib.pre.button"), tx.t("llib.pre.tip")),
+                    _ => (tx.t("llib.pre.button"), tx.t("ppre.tip")),
+                };
+                if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(r.width(), 26.0)), Some("clipboard"), &label, true).on_hover_text(tip).clicked() {
                     act = Some(("presets", String::new()));
                 }
-            }
-            if k == Kind::Laser {
-                ui.label(RichText::new(tx.t("llib.orderHint")).font(theme::font(9.4, W::Regular)).color(DIM));
-            }
-            ui.add_space(6.0);
-            egui::ScrollArea::vertical().id_salt(("lib-list", ki)).auto_shrink([false, false]).show(ui, |ui| {
-                if is_new {
-                    let title = tx.t(if k == Kind::Laser { "laser.newTitle" } else { "plasma.newTitle" });
-                    entry_row(ui, &mut self.icons, true, None, ACCENT, "+", &title, "", None);
-                }
-                for x in &lib.items {
-                    let id = id_of(x).to_string();
-                    let on = !is_new && sel.as_deref() == Some(id.as_str());
-                    let row = match k {
-                        Kind::Lathe => {
-                            let name = if text(x, "name").is_empty() { tx.t(&format!("lathe.type.{}", text(x, "type"))) } else { text(x, "name").to_string() };
-                            entry_row(ui, &mut self.icons, on, None, MUTED, &format!("T{}", js(num(x, "num"))), &name, &lathe_info(x, tx), None)
-                        }
-                        _ => {
-                            let is_def = def.as_deref() == Some(id.as_str());
-                            let info = if k == Kind::Laser { libdata::layer_info(x, tx) } else { libdata::cut_info(x, tx) };
-                            let mut info = info;
-                            let mat = text(x, "material");
-                            if !mat.is_empty() {
-                                let th = num(x, "thickness");
-                                info = if th > 0.0 { format!("{mat} {} mm · {info}", js(th)) } else { format!("{mat} · {info}") };
+                ui.add_space(6.0);
+                list_top = ui.cursor().min.y;
+                egui::ScrollArea::vertical().id_salt(("lib-list", ki)).max_height(list_h).auto_shrink([false, true]).show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    for (i, x) in lib.items.iter().enumerate() {
+                        let id = id_of(x).to_string();
+                        let on = !is_new && sel.as_deref() == Some(id.as_str());
+                        let row = match k {
+                            Kind::Lathe => {
+                                let name = if text(x, "name").is_empty() { tx.t(&format!("lathe.type.{}", text(x, "type"))) } else { text(x, "name").to_string() };
+                                entry_row(ui, &mut self.icons, on, None, Ico::Text(&format!("T{}", js(num(x, "num")))), "", &name, &lathe_info(x, tx), None)
                             }
-                            let tip = tx.t(&format!("{pre}.{}", if is_def { "isDefault" } else { "makeDefault" }));
-                            entry_row(ui, &mut self.icons, on, Some(is_def), hex(text(x, "color")), "", text(x, "name"), &info, Some(&tip))
+                            _ => {
+                                let is_def = def.as_deref() == Some(id.as_str());
+                                let tip = tx.t(&format!("{pre}.{}", if is_def { "isDefault" } else { "makeDefault" }));
+                                let (info, ico, no) = if k == Kind::Laser {
+                                    (laser_row_info(x, tx), Ico::Swatch(hex(text(x, "color")), text(x, "mode")), (i + 1).to_string())
+                                } else {
+                                    (plasma_row_info(x, tx), Ico::Swatch(hex(text(x, "color")), "line"), String::new())
+                                };
+                                entry_row(ui, &mut self.icons, on, Some(is_def), ico, &no, text(x, "name"), &info, Some(&tip))
+                            }
+                        };
+                        match row {
+                            Row::Clicked => act = Some(("sel", id)),
+                            Row::Star => act = Some(("def", id)),
+                            Row::None => {}
                         }
-                    };
-                    match row {
-                        Row::Clicked => act = Some(("sel", id)),
-                        Row::Star => act = Some(("def", id)),
-                        Row::None => {}
                     }
-                }
-            });
-        });
-        let Some((what, arg)) = act else { return };
-        let tx = &self.tx;
+                    // neue Ebene / neuer Schnitt: Zeile am Ende (.tlp-newitem)
+                    if is_new {
+                        let title = tx.t(if k == Kind::Laser { "laser.newTitle" } else { "plasma.newTitle" });
+                        entry_row(ui, &mut self.icons, true, None, Ico::None, "", &format!("+ {title}"), "", None);
+                    }
+                });
+            })
+            .response
+            .rect;
+        self.lib.list_top = list_top;
+        let Some((what, arg)) = act else { return used };
         match what {
             "new" => {
                 let d = if k == Kind::Laser {
@@ -830,23 +857,14 @@ impl App {
                 self.lib.draft = Some((k, String::new(), d));
                 self.lib.bad = None;
             }
-            "newLathe" | "preset" => {
+            "newLathe" => {
                 let presets = crate::lathepresets::presets();
-                let (base, name) = if what == "preset" {
-                    let p = arg.parse::<usize>().ok().and_then(|i| presets.get(i).cloned()).unwrap_or(Value::Null);
-                    (p["tool"].clone(), text(&p, "name").to_string())
-                } else {
-                    let p = presets.as_array().into_iter().flatten().find(|p| text(&p["tool"], "type") == arg).cloned().unwrap_or(Value::Null);
-                    (p["tool"].clone(), tx.t(&format!("lathe.type.{arg}")))
-                };
-                let mut o = if base.is_object() { base } else { json!({ "type": arg }) };
-                o["name"] = json!(name);
-                if let Some(l) = &mut self.lib.libs {
-                    self.lib.sel[ki] = l.add(Kind::Lathe, &o);
-                    self.lib.draft = None;
-                    self.lib.keep(Kind::Lathe, &self.tx);
-                }
+                let p = presets.as_array().into_iter().flatten().find(|p| text(&p["tool"], "type") == arg).cloned().unwrap_or(Value::Null);
+                let mut o = if p["tool"].is_object() { p["tool"].clone() } else { json!({ "type": arg }) };
+                o["name"] = json!(self.tx.t(&format!("lathe.type.{arg}")));
+                self.lathe_add(&o);
             }
+            "presets" if k == Kind::Lathe => self.lib.lathe_pre = Some(BTreeSet::new()),
             "presets" => {
                 if let (Some(own), Some(st)) = (&self.lib.own, &self.lib.st) {
                     self.lib.presets.show(k, own, st);
@@ -880,6 +898,91 @@ impl App {
             }
             _ => {}
         }
+        used
+    }
+
+    /// Drehmeißel ans Ende der Liste und auswählen
+    fn lathe_add(&mut self, o: &Value) {
+        let ki = KINDS.iter().position(|x| *x == Kind::Lathe).unwrap_or(0);
+        if let Some(l) = &mut self.lib.libs {
+            self.lib.sel[ki] = l.add(Kind::Lathe, o);
+            self.lib.draft = None;
+            self.lib.keep(Kind::Lathe, &self.tx);
+        }
+    }
+
+    /// Fenster „Gängige Werkzeuge“ (open_lathe_presets in lathelib.rs): je Gruppe Knöpfe „+ Name“, übernommene zeigen ✓
+    /// und gehen nicht ein zweites Mal
+    fn lathe_presets(&mut self, ctx: &egui::Context) {
+        let Some(done) = self.lib.lathe_pre.clone() else { return };
+        let presets = crate::lathepresets::presets();
+        let list: Vec<Value> = presets.as_array().cloned().unwrap_or_default();
+        let mut groups: Vec<String> = Vec::new();
+        for p in &list {
+            let g = text(p, "group").to_string();
+            if !groups.contains(&g) {
+                groups.push(g);
+            }
+        }
+        let tx = &self.tx;
+        let (mut add, mut close) = (None, false);
+        let icons = &mut self.icons;
+        let frame = egui::Frame::new().fill(BG_PANEL).stroke(Stroke::new(1.0, BORDER)).corner_radius(12).inner_margin(18);
+        let resp = egui::Modal::new(egui::Id::unique("lib-lathe-pre")).frame(frame).backdrop_color(Color32::from_black_alpha(153)).show(ctx, |ui| {
+            let w = (ctx.content_rect().width() - 32.0).min(720.0) - 36.0;
+            ui.set_width(w);
+            ui.horizontal(|ui| {
+                let (r, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
+                icons.paint(ui.ctx(), ui.painter(), "clipboard", r, TEXT);
+                ui.label(RichText::new(tx.t("latlib.pre")).font(theme::font(13.0, W::Bold)).color(TEXT));
+            });
+            small_note(ui, &tx.t("latlib.preHint"), MUTED);
+            egui::ScrollArea::vertical().max_height(ctx.content_rect().height() - 180.0).show(ui, |ui| {
+                for g in &groups {
+                    ui.add_space(6.0);
+                    ui.label(RichText::new(tx.t(&format!("latlib.g.{g}"))).font(theme::font(9.4, W::Bold)).color(MUTED));
+                    // Raster: Spalten ab 200 breit, 5 Abstand
+                    let cols = ((w + 5.0) / 205.0).floor().max(1.0) as usize;
+                    let cw = (w - 5.0 * (cols as f32 - 1.0)) / cols as f32;
+                    let items: Vec<(usize, &Value)> = list.iter().enumerate().filter(|(_, p)| text(p, "group") == g).collect();
+                    for row in items.chunks(cols) {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 5.0;
+                            for (i, p) in row {
+                                let got = done.contains(i);
+                                let label = format!("{} {}", if got { "✓" } else { "+" }, text(p, "name"));
+                                let resp = ui.add_enabled_ui(!got, |ui| ui.add_sized([cw, 26.0], egui::Button::new(RichText::new(label).font(theme::font(9.9, W::Regular))).corner_radius(8))).inner;
+                                if resp.clicked() {
+                                    add = Some(*i);
+                                }
+                            }
+                        });
+                    }
+                }
+            });
+            ui.add_space(8.0);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let cw = 30.0 + ui.painter().layout_no_wrap(tx.t("dlg.close"), theme::font(9.9, W::Semi), TEXT).size().x;
+                if theme::text_button(ui, icons, Btn::Primary, Slot::Flow(vec2(cw, 28.0)), None, &tx.t("dlg.close"), true).clicked() {
+                    close = true;
+                }
+            });
+        });
+        if resp.should_close() {
+            close = true;
+        }
+        if let Some(i) = add {
+            let p = list[i].clone();
+            let mut o = if p["tool"].is_object() { p["tool"].clone() } else { json!({}) };
+            o["name"] = p["name"].clone();
+            self.lathe_add(&o);
+            if let Some(d) = &mut self.lib.lathe_pre {
+                d.insert(i);
+            }
+        }
+        if close {
+            self.lib.lathe_pre = None;
+        }
     }
 
     // ------------------------------------------------------------------ Editor und Einstellungen
@@ -905,44 +1008,37 @@ impl App {
         ui.scope_builder(UiBuilder::new().max_rect(r), |ui| {
             egui::ScrollArea::vertical().id_salt(("lib-edit", ki)).auto_shrink([false, false]).show(ui, |ui| {
                 ui.set_width(r.width() - 14.0);
+                ui.spacing_mut().item_spacing.y = 8.0;
                 let libs = lib.libs.as_ref();
                 let st_for_lathe = lib.st.as_ref().filter(|_| k == Kind::Lathe);
                 if let Some((_, id, d)) = &mut lib.draft {
                     let is_new = id.is_empty();
                     let can_del = !is_new && libs.is_some_and(|l| l.lib(k).items.len() > 1);
+                    // Kopf (.tlp-edit-head h3): Symbol, Farbfeld und gespeicherter Name
+                    let saved = libs.and_then(|l| l.lib(k).get(id)).cloned();
+                    match k {
+                        Kind::Laser | Kind::Plasma => {
+                            let icon = if k == Kind::Laser { "laser" } else { "flame" };
+                            match &saved {
+                                Some(x) => {
+                                    let mode = if k == Kind::Laser { text(x, "mode") } else { "line" };
+                                    edit_head(ui, icons, icon, Some((hex(text(x, "color")), mode)), text(x, "name"));
+                                }
+                                None => edit_head(ui, icons, icon, None, &tx.t(if k == Kind::Laser { "laser.newTitle" } else { "plasma.newTitle" })),
+                            }
+                        }
+                        Kind::Lathe => {
+                            let x = saved.as_ref().unwrap_or(d);
+                            edit_head(ui, icons, "screw", None, &format!("T{} {}", js(num(x, "num")), text(x, "name")));
+                        }
+                        Kind::Tools => {}
+                    }
                     match k {
                         Kind::Tools => tool_form(ui, d, is_new, &mut lib.last_auto, &mut lib.calc_res, libs, tx, &mut act),
-                        Kind::Laser => laser_form(ui, d, tx),
+                        Kind::Laser => laser_form(ui, icons, d, tx),
                         Kind::Plasma => plasma_form(ui, d, tx),
                         Kind::Lathe => lathe_form(ui, d, st_for_lathe, tx),
                     }
-                    if let Some(b) = lib.bad {
-                        ui.label(RichText::new(format!("⚠ {}", tx.t(bad_label(b)))).color(DANGER));
-                    }
-                    ui.add_space(8.0);
-                    ui.horizontal(|ui| {
-                        if can_del {
-                            let tip = match k {
-                                Kind::Tools => "tool.deleteTip",
-                                Kind::Laser => "llib.deleteTip",
-                                Kind::Plasma => "plib.deleteTip",
-                                Kind::Lathe => "lathe.remove",
-                            };
-                            if theme::text_button(ui, icons, Btn::Danger, Slot::Flow(vec2(36.0, 30.0)), Some("delete"), "", true).on_hover_text(tx.t(tip)).clicked() {
-                                act = Some("del");
-                            }
-                        }
-                        if is_new && theme::text_button(ui, icons, Btn::Secondary, Slot::Flow(vec2(110.0, 30.0)), None, &tx.t("dlg.cancel"), true).clicked() {
-                            act = Some("cancel");
-                        }
-                        if k == Kind::Lathe && theme::text_button(ui, icons, Btn::Secondary, Slot::Flow(vec2(110.0, 30.0)), Some("duplicate"), &tx.t("latlib.dup"), true).clicked() {
-                            act = Some("dup");
-                        }
-                        let label = format!("✓ {}", tx.t(if is_new { "tool.create" } else { "tool.save" }));
-                        if theme::text_button(ui, icons, Btn::Primary, Slot::Flow(vec2(180.0, 30.0)), None, &label, true).clicked() {
-                            act = Some("save");
-                        }
-                    });
                     let hint = match k {
                         Kind::Laser => Some("laser.dlgHint"),
                         Kind::Plasma => Some("plasma.dlgHint"),
@@ -950,15 +1046,79 @@ impl App {
                         Kind::Tools => None,
                     };
                     if let Some(h) = hint {
-                        ui.add(egui::Label::new(RichText::new(plain(&tx.t(h))).font(theme::font(9.4, W::Regular)).color(DIM)).wrap());
+                        small_note(ui, &tx.t(h), MUTED);
                     }
+                    if let Some(b) = lib.bad {
+                        ui.label(RichText::new(format!("⚠ {}", tx.t(bad_label(b)))).color(DANGER));
+                    }
+                    // .dlg-buttons: 🗑 schmal, Abbrechen bzw. Kopie (flex 1), Speichern (flex 2) über die ganze Breite
+                    let del_tip = match k {
+                        Kind::Tools => "tool.deleteTip",
+                        Kind::Laser => "llib.deleteTip",
+                        Kind::Plasma => "plib.deleteTip",
+                        Kind::Lathe => "lathe.remove",
+                    };
+                    let mid: Option<(&str, Option<&str>, String)> = if is_new {
+                        Some(("cancel", None, tx.t("dlg.cancel")))
+                    } else if k == Kind::Lathe {
+                        Some(("dup", Some("duplicate"), tx.t("latlib.dup")))
+                    } else {
+                        None
+                    };
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        let fixed = if can_del { 40.0 + 8.0 } else { 0.0 };
+                        let flex = if mid.is_some() { 3.0 } else { 2.0 };
+                        let unit = ((ui.available_width() - fixed - if mid.is_some() { 8.0 } else { 0.0 }) / flex).max(40.0);
+                        if can_del {
+                            // 🗑 der App als Strichzeichnung (die Schrift hat das Zeichen nicht)
+                            let b = theme::text_button(ui, icons, Btn::Danger, Slot::Flow(vec2(40.0, 30.0)), None, "", true).on_hover_text(tx.t(del_tip));
+                            icons.paint_own(ui.ctx(), ui.painter(), "trash", TRASH, 1.7, Rect::from_center_size(b.rect.center(), egui::Vec2::splat(15.0)), DANGER);
+                            if b.clicked() {
+                                act = Some("del");
+                            }
+                        }
+                        if let Some((a, icon, label)) = &mid {
+                            if theme::text_button(ui, icons, Btn::Secondary, Slot::Flow(vec2(unit, 30.0)), *icon, label, true).clicked() {
+                                act = Some(a);
+                            }
+                        }
+                        let label = format!("✓ {}", tx.t(if is_new { "tool.create" } else { "tool.save" }));
+                        if theme::text_button(ui, icons, Btn::Primary, Slot::Flow(vec2(unit * 2.0, 30.0)), None, &label, true).clicked() {
+                            act = Some("save");
+                        }
+                    });
                 }
-                ui.add_space(14.0);
-                ui.separator();
-                lib_settings(lib, icons, tx, ui, k, &mut act);
             });
         });
         self.lib_act(k, act);
+    }
+
+    /// Kasten „Einstellungen“ links unter der Liste (.tlp-settings: Fläche, Rand, Rundung 8, Innenabstand 10/12);
+    /// gibt die Höhe zurück
+    fn lib_side_settings(&mut self, ui: &mut egui::Ui, r: Rect, k: Kind) -> f32 {
+        let mut act: Option<&str> = None;
+        let tx = &self.tx;
+        let (lib, icons) = (&mut self.lib, &mut self.icons);
+        let h = ui
+            .scope_builder(UiBuilder::new().max_rect(r), |ui| {
+                egui::Frame::new()
+                    .fill(BG_PANEL)
+                    .stroke(Stroke::new(1.0, BORDER))
+                    .corner_radius(8)
+                    .inner_margin(egui::Margin::symmetric(12, 10))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.spacing_mut().item_spacing.y = 6.0;
+                        lib_settings(lib, icons, tx, ui, k, &mut act);
+                    })
+                    .response
+                    .rect
+                    .height()
+            })
+            .inner;
+        self.lib_act(k, act);
+        h
     }
 
     fn lib_act(&mut self, k: Kind, act: Option<&str>) {
@@ -1008,6 +1168,11 @@ impl App {
             self.lib.bad = Some("name");
             return;
         }
+        // Laser: Geschwindigkeit muss über 0 sein (ok in laserlib.rs)
+        if k == Kind::Laser && !(num(&d, "speed") > 0.0) {
+            self.lib.bad = Some("speed");
+            return;
+        }
         self.lib.bad = None;
         let Some(l) = &mut self.lib.libs else { return };
         if id.is_empty() {
@@ -1037,105 +1202,112 @@ impl App {
 
 }
 
-/// Einstellungen der Bibliothek (unter dem Editor)
-fn lib_settings(lib: &mut LibTab, icons: &mut crate::icons::Icons, tx: &Texts, ui: &mut egui::Ui, k: Kind, act: &mut Option<&str>) {
-    {
-        let Some(l) = &mut lib.libs else { return };
-        let mats: Vec<(String, String)> = l.materials.iter().map(|m| (text(m, "id").to_string(), l.material_name(text(m, "id"), tx))).collect();
-        match k {
-            Kind::Tools => {
-                theme::section(ui, &tx.t("tl.settings"));
-                let mut s = l.tools.settings.clone();
-                let mut changed = false;
-                egui::Grid::new("lib-tset").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
-                    changed |= num_row(ui, &tx.t("tl.set.maxRpm"), &tx.t("tl.set.maxRpmTip"), &mut s, "maxRpm", &tx.t("unit.rpm"), 500.0);
-                    changed |= num_row(ui, &tx.t("tl.set.minRpm"), &tx.t("tl.set.minRpmTip"), &mut s, "minRpm", &tx.t("unit.rpm"), 500.0);
-                    changed |= num_row(ui, &tx.t("tl.set.maxFeed"), &tx.t("tl.set.maxFeedTip"), &mut s, "maxFeed", "mm/min", 50.0);
-                    changed |= num_row(ui, &tx.t("tl.set.spindle"), &tx.t("tl.set.spindleTip"), &mut s, "spindleW", "W", 50.0);
-                    changed |= combo_row(ui, "lib-tset-mat", &tx.t("tl.set.material"), "", &mut s, "material", mats.clone());
-                    // Material-Datenbank (📚 neben der Material-Auswahl in der App)
-                    ui.label("");
-                    let wb = 40.0 + ui.painter().layout_no_wrap(tx.t("matdb.title"), theme::font(9.9, W::Regular), TEXT).size().x;
-                    if theme::text_button(ui, icons, Btn::Secondary, Slot::Flow(vec2(wb, 26.0)), Some("books"), &tx.t("matdb.title"), true).on_hover_text(tx.t("matdb.btnTip")).clicked() {
-                        *act = Some("matdb");
-                    }
-                    ui.end_row();
-                    let rig = libdata::RIGIDITIES.iter().map(|r| (r.to_string(), tx.t(&format!("tl.rigid.{r}")))).collect();
-                    changed |= combo_row(ui, "lib-tset-rigid", &tx.t("tl.set.rigid"), &tx.t("tl.set.rigidTip"), &mut s, "rigid", rig);
-                    let rt = libdata::ROUTER_MODELS.iter().map(|r| (r.to_string(), tx.t(&format!("tl.router.{r}")))).collect();
-                    changed |= combo_row(ui, "lib-tset-router", &tx.t("tl.set.router"), &tx.t("tl.set.routerTip"), &mut s, "router", rt);
-                    if text(&s, "router") == "own" {
-                        ui.label(tx.t("tl.set.dial")).on_hover_text(tx.t("tl.set.dialTip"));
-                        let mut d = text(&s, "dial").to_string();
-                        if ui.add(egui::TextEdit::singleline(&mut d).desired_width(220.0)).changed() {
-                            s["dial"] = json!(d);
-                            changed = true;
-                        }
-                        ui.end_row();
-                    }
-                });
-                ui.label(RichText::new(tx.t("tl.set.hint")).font(theme::font(9.4, W::Regular)).color(DIM));
-                if changed {
-                    l.set_settings(Kind::Tools, &s);
-                    *act = Some("settings");
-                }
-                let n = l.tools.items.len();
-                let w = 40.0 + ui.painter().layout_no_wrap(tx.t("tl.set.all"), theme::font(9.9, W::Regular), TEXT).size().x;
-                if theme::text_button(ui, icons, Btn::Secondary, Slot::Flow(vec2(w, 28.0)), Some("calc"), &tx.t("tl.set.all"), n > 0).on_hover_text(tx.t("tl.set.allTip")).clicked() {
-                    *act = Some("all");
-                }
-            }
-            Kind::Laser => {
-                theme::section(ui, &tx.t("laser.settings"));
-                let mut s = l.laser.settings.clone();
-                let mut changed = false;
-                egui::Grid::new("lib-lset").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
-                    changed |= num_row(ui, &tx.t("laser.sMax"), &tx.t("laser.sMaxTip"), &mut s, "sMax", "", 1.0);
-                    changed |= check_row(ui, &tx.t("laser.dynamic"), &tx.t("laser.dynamicTip"), &mut s, "dynamic");
-                    changed |= check_row(ui, &tx.t("laser.corner"), &tx.t("laser.cornerTip"), &mut s, "cornerPower");
-                    if s["cornerPower"] == true {
-                        changed |= num_row(ui, &tx.t("laser.cornerAccel"), &tx.t("laser.cornerAccelTip"), &mut s, "cornerAccel", "mm/s²", 50.0);
-                        changed |= num_row(ui, &tx.t("laser.cornerMin"), &tx.t("laser.cornerMinTip"), &mut s, "cornerMin", "%", 1.0);
-                    }
-                    changed |= num_row(ui, &tx.t("laser.kerf"), &tx.t("laser.kerfTip"), &mut s, "kerf", "mm", 0.01);
-                    // Versatz hin/zurück: „Geschwindigkeit:mm, …“
-                    ui.label(tx.t("laser.scan")).on_hover_text(plain(&tx.t("laser.scanTip")));
-                    let shown = lib.scan_text.get_or_insert_with(|| {
-                        s["scanOffsets"].as_array().map(|a| a.iter().map(|p| format!("{}:{}", js(num(p, "speed")), js(num(p, "mm")))).collect::<Vec<_>>().join(", ")).unwrap_or_default()
-                    });
-                    let resp = ui.add(egui::TextEdit::singleline(shown).desired_width(220.0).hint_text("3000:0.08, 6000:0.15"));
-                    if resp.lost_focus() {
-                        let parsed: Value = serde_json::from_value::<crate::layercuts::Job>(json!({ "op": "scanParse", "text": shown.clone() })).map(|j| crate::layercuts::run(&j)).unwrap_or(json!([]));
-                        s["scanOffsets"] = parsed;
-                        changed = true;
-                        lib.scan_text = None;
-                    }
-                    ui.end_row();
-                });
-                if changed {
-                    l.set_settings(Kind::Laser, &s);
-                    *act = Some("settings");
-                }
-            }
-            Kind::Plasma => {
-                theme::section(ui, &tx.t("plasma.settings"));
-                let mut s = l.plasma.settings.clone();
-                let mut changed = false;
-                egui::Grid::new("lib-pset").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
-                    changed |= check_row(ui, &tx.t("plasma.useZ"), &tx.t("plasma.useZTip"), &mut s, "useZ");
-                    changed |= num_row(ui, &tx.t("plasma.safeZ"), "", &mut s, "safeZ", "mm", 1.0);
-                    changed |= num_row(ui, &tx.t("plasma.overcut"), &tx.t("plasma.overcutTip"), &mut s, "overcut", "mm", 0.5);
-                });
-                ui.label(RichText::new(plain(&tx.t("plib.settingsHint"))).font(theme::font(9.4, W::Regular)).color(DIM));
-                if changed {
-                    l.set_settings(Kind::Plasma, &s);
-                    *act = Some("settings");
-                }
-            }
-            Kind::Lathe => {}
-        }
-    }
+/// Überschrift des Einstellungs-Kastens (.tlp-settings h4: 0,85 rem fett, ⚙ davor)
+fn h4(ui: &mut egui::Ui, icons: &mut crate::icons::Icons, text: &str) {
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 18.0), Sense::hover());
+    icons.paint(ui.ctx(), ui.painter(), "sliders", Rect::from_center_size(pos2(r.min.x + 6.0, r.center().y), egui::Vec2::splat(12.0)), TEXT);
+    ui.painter().text(pos2(r.min.x + 17.0, r.center().y), egui::Align2::LEFT_CENTER, text, theme::font(11.05, W::Bold), TEXT);
+}
 
+/// Einstellungen der Bibliothek (Kasten links unter der Liste)
+fn lib_settings(lib: &mut LibTab, icons: &mut crate::icons::Icons, tx: &Texts, ui: &mut egui::Ui, k: Kind, act: &mut Option<&str>) {
+    let Some(l) = &mut lib.libs else { return };
+    let mats: Vec<(String, String)> = l.materials.iter().map(|m| (text(m, "id").to_string(), l.material_name(text(m, "id"), tx))).collect();
+    match k {
+        Kind::Tools => {
+            h4(ui, icons, &tx.t("tl.settings"));
+            let mut s = l.tools.settings.clone();
+            let mut changed = false;
+            changed |= num_row(ui, &tx.t("tl.set.maxRpm"), &tx.t("tl.set.maxRpmTip"), &mut s, "maxRpm", &tx.t("unit.rpm"), 500.0);
+            changed |= num_row(ui, &tx.t("tl.set.minRpm"), &tx.t("tl.set.minRpmTip"), &mut s, "minRpm", &tx.t("unit.rpm"), 500.0);
+            changed |= num_row(ui, &tx.t("tl.set.maxFeed"), &tx.t("tl.set.maxFeedTip"), &mut s, "maxFeed", "mm/min", 50.0);
+            changed |= num_row(ui, &tx.t("tl.set.spindle"), &tx.t("tl.set.spindleTip"), &mut s, "spindleW", "W", 50.0);
+            let rig = libdata::RIGIDITIES.iter().map(|r| (r.to_string(), tx.t(&format!("tl.rigid.{r}")))).collect();
+            changed |= combo_row(ui, "lib-tset-rigid", &tx.t("tl.set.rigid"), &tx.t("tl.set.rigidTip"), &mut s, "rigid", rig);
+            let rt = libdata::ROUTER_MODELS.iter().map(|r| (r.to_string(), tx.t(&format!("tl.router.{r}")))).collect();
+            changed |= combo_row(ui, "lib-tset-router", &tx.t("tl.set.router"), &tx.t("tl.set.routerTip"), &mut s, "router", rt);
+            if text(&s, "router") == "own" {
+                let mut dl = text(&s, "dial").to_string();
+                if te_row(ui, &tx.t("tl.set.dial"), &tx.t("tl.set.dialTip"), 150.0, |ui| ui.add(egui::TextEdit::singleline(&mut dl).hint_text("10000, 12000, 17000 …").desired_width(150.0)).changed()) {
+                    s["dial"] = json!(dl);
+                    changed = true;
+                }
+            }
+            // Material mit 📚 daneben (Material-Datenbank)
+            let mut m = text(&s, "material").to_string();
+            let shown = mats.iter().find(|x| x.0 == m).map(|x| x.1.clone()).unwrap_or_else(|| m.clone());
+            te_row(ui, &tx.t("tl.set.material"), "", 150.0 + 32.0, |ui| {
+                egui::ComboBox::from_id_salt("lib-tset-mat").selected_text(shown).width(150.0).show_ui(ui, |ui| {
+                    for (id, name) in &mats {
+                        ui.selectable_value(&mut m, id.clone(), name);
+                    }
+                });
+                if theme::text_button(ui, icons, Btn::Secondary, Slot::Flow(vec2(28.0, 24.0)), Some("books"), "", true).on_hover_text(tx.t("matdb.btnTip")).clicked() {
+                    *act = Some("matdb");
+                }
+            });
+            if m != text(&s, "material") {
+                s["material"] = json!(m);
+                changed = true;
+            }
+            if changed {
+                l.set_settings(Kind::Tools, &s);
+                *act = Some("settings");
+            }
+            let n = l.tools.items.len();
+            if theme::text_button(ui, icons, Btn::Secondary, Slot::Flow(vec2(ui.available_width(), 28.0)), Some("calc"), &tx.t("tl.set.all"), n > 0).on_hover_text(tx.t("tl.set.allTip")).clicked() {
+                *act = Some("all");
+            }
+            small_note(ui, &tx.t("tl.set.hint"), MUTED);
+        }
+        Kind::Laser => {
+            h4(ui, icons, &tx.t("laser.settings"));
+            let mut s = l.laser.settings.clone();
+            let mut changed = false;
+            changed |= num_row_in(ui, &tx.t("laser.sMax"), &tx.t("laser.sMaxTip"), &mut s, "sMax", "S", 1.0, Some((1.0, f64::INFINITY)));
+            changed |= check_row(ui, &tx.t("laser.dynamic"), &tx.t("laser.dynamicTip"), &mut s, "dynamic");
+            // Ecken-Leistung nur ohne M4 (mit M4 regelt das Board selbst)
+            if s["dynamic"] != true {
+                changed |= check_row(ui, &tx.t("laser.corner"), &tx.t("laser.cornerTip"), &mut s, "cornerPower");
+                if s["cornerPower"] == true {
+                    changed |= num_row_in(ui, &tx.t("laser.cornerAccel"), &tx.t("laser.cornerAccelTip"), &mut s, "cornerAccel", "mm/s²", 100.0, Some((50.0, f64::INFINITY)));
+                    changed |= num_row_in(ui, &tx.t("laser.cornerMin"), &tx.t("laser.cornerMinTip"), &mut s, "cornerMin", "%", 5.0, Some((0.0, 100.0)));
+                }
+            }
+            changed |= num_row_in(ui, &tx.t("laser.kerf"), &tx.t("laser.kerfTip"), &mut s, "kerf", "mm", 0.01, Some((0.0, 2.0)));
+            // Versatz hin/zurück: „Geschwindigkeit:mm, …“
+            let shown = lib.scan_text.get_or_insert_with(|| s["scanOffsets"].as_array().map(|a| a.iter().map(|p| format!("{}:{}", js(num(p, "speed")), js(num(p, "mm")))).collect::<Vec<_>>().join(", ")).unwrap_or_default());
+            let lost = te_row(ui, &tx.t("laser.scan"), &tx.t("laser.scanTip"), 130.0, |ui| ui.add(egui::TextEdit::singleline(shown).desired_width(130.0).hint_text("1000:0.05, 3000:0.1")).lost_focus());
+            if lost {
+                let parsed: Value = serde_json::from_value::<crate::layercuts::Job>(json!({ "op": "scanParse", "text": shown.clone() })).map(|j| crate::layercuts::run(&j)).unwrap_or(json!([]));
+                s["scanOffsets"] = parsed;
+                changed = true;
+                lib.scan_text = None;
+            }
+            small_note(ui, &tx.t("llib.orderHint"), MUTED);
+            if changed {
+                l.set_settings(Kind::Laser, &s);
+                *act = Some("settings");
+            }
+        }
+        Kind::Plasma => {
+            h4(ui, icons, &tx.t("plasma.settings"));
+            let mut s = l.plasma.settings.clone();
+            let mut changed = false;
+            changed |= check_row(ui, &tx.t("plasma.useZ"), &tx.t("plasma.useZTip"), &mut s, "useZ");
+            let use_z = s["useZ"] == true;
+            ui.add_enabled_ui(use_z, |ui| {
+                changed |= num_row_in(ui, &tx.t("plasma.safeZ"), "", &mut s, "safeZ", "mm", 1.0, Some((0.0, f64::INFINITY)));
+            });
+            changed |= num_row_in(ui, &tx.t("plasma.overcut"), &tx.t("plasma.overcutTip"), &mut s, "overcut", "mm", 0.5, Some((0.0, f64::INFINITY)));
+            small_note(ui, &tx.t("plib.settingsHint"), MUTED);
+            if changed {
+                l.set_settings(Kind::Plasma, &s);
+                *act = Some("settings");
+            }
+        }
+        Kind::Lathe => {}
+    }
 }
 
 impl App {
@@ -1277,43 +1449,102 @@ fn lathe_info(x: &Value, tx: &Texts) -> String {
     format!("{} · {second}", tx.t(&format!("lathe.type.{ty}")))
 }
 
+/// Material-Teil der Infozeile: „3 mm Pappel“ (fmtLenShort(Dicke, 2) + Einheit, Material)
+fn mat_part(x: &Value) -> Vec<String> {
+    let mut parts = Vec::new();
+    let th = num(x, "thickness");
+    if th > 0.0 {
+        parts.push(format!("{} mm", js(crate::matdbwin::parse_float(&crate::jsmath::to_fixed(th, 2)))));
+    }
+    let m = text(x, "material");
+    if !m.is_empty() {
+        parts.push(m.to_string());
+    }
+    parts
+}
+/// Infozeile einer Laser-Ebene (info_line in llibh.rs): „Linie · 100 % · 300 mm/min · 3 mm Pappel“
+fn laser_row_info(x: &Value, tx: &Texts) -> String {
+    let info = libdata::layer_info(x, tx);
+    let mat = mat_part(x).join(" ");
+    if mat.is_empty() {
+        info
+    } else {
+        format!("{info} · {mat}")
+    }
+}
+/// Infozeile eines Plasma-Schnitts (info_line in plibh.rs): „3 mm Baustahl 40 A · …“
+fn plasma_row_info(x: &Value, tx: &Texts) -> String {
+    let mut parts = mat_part(x);
+    let amps = num(x, "amps");
+    if amps > 0.0 {
+        parts.push(format!("{} A", libdata::fmt(amps)));
+    }
+    let info = libdata::cut_info(x, tx);
+    let mat = parts.join(" ");
+    if mat.is_empty() {
+        info
+    } else {
+        format!("{mat} · {info}")
+    }
+}
+
 enum Row {
     None,
     Clicked,
     Star,
 }
 
-/// Eine Zeile der Liste: Marke (Farbe + Text), Name, Info, Stern für den Standard
+/// Bild links in einer Zeile (.tlp-ico, 22 breit)
+enum Ico<'a> {
+    /// Farbfeld mit Zeichen der Art (.llp-swatch)
+    Swatch(Color32, &'a str),
+    /// fetter Text („T1“ der Drehmeißel)
+    Text(&'a str),
+    None,
+}
+
+/// Eine Zeile der Liste (.tlp-item: Rand, Rundung 8, Fläche bg-panel, gewählt Akzent-Rand doppelt): Bild, Nummer fett
+/// gedämpft + Name (0,82 rem), darunter die Info (0,7 rem, gedämpft), rechts der Stern für den Standard
 #[allow(clippy::too_many_arguments)]
-fn entry_row(ui: &mut egui::Ui, icons: &mut crate::icons::Icons, on: bool, star: Option<bool>, color: Color32, badge: &str, name: &str, info: &str, star_tip: Option<&str>) -> Row {
+fn entry_row(ui: &mut egui::Ui, icons: &mut crate::icons::Icons, on: bool, star: Option<bool>, ico: Ico, no: &str, name: &str, info: &str, star_tip: Option<&str>) -> Row {
     let w = ui.available_width();
-    // .tlp-item: Rand, Rundung 8, Fläche bg-panel, gewählt Akzent-Rand doppelt; 4 Abstand
-    let (r, resp) = ui.allocate_exact_size(vec2(w, 38.0), Sense::click());
+    let h = if info.is_empty() { 30.0 } else { 40.0 };
+    let (r, resp) = ui.allocate_exact_size(vec2(w, h), Sense::click());
     let p = ui.painter();
     p.rect_filled(r, 8, BG_PANEL);
     let (edge, ew) = if on { (ACCENT, 2.0) } else if resp.hovered() { (MUTED, 1.0) } else { (BORDER, 1.0) };
     p.rect_stroke(r, 8, Stroke::new(ew, edge), StrokeKind::Inside);
-    // .llp-swatch: 20 × 20, Rundung 5, volle Farbe, Zeichen dunkel
-    let br = Rect::from_min_size(pos2(r.min.x + 9.0, r.center().y - 10.0), vec2(20.0, 20.0));
-    if badge.is_empty() {
-        p.rect_filled(br, 5, color);
-    } else {
-        p.rect_filled(br.expand2(vec2(4.0, 0.0)), 5, color.gamma_multiply(0.3));
-        p.rect_stroke(br.expand2(vec2(4.0, 0.0)), 5, Stroke::new(1.0, color), StrokeKind::Inside);
-        p.text(br.center(), egui::Align2::CENTER_CENTER, badge, theme::mono(9.0), TEXT);
+    let mut x0 = r.min.x + 9.0;
+    match ico {
+        Ico::Swatch(c, mode) => {
+            swatch(p, Rect::from_min_size(pos2(x0, r.center().y - 10.0), vec2(20.0, 20.0)), c, mode);
+            x0 += 22.0 + 8.0;
+        }
+        Ico::Text(t) => {
+            let tw = p.text(pos2(x0, r.center().y), egui::Align2::LEFT_CENTER, t, theme::font(10.66, W::Bold), TEXT).width();
+            x0 += tw.max(22.0) + 8.0;
+        }
+        Ico::None => {}
     }
-    let x0 = br.max.x + 12.0;
-    let tw = (r.max.x - x0 - 30.0).max(20.0);
-    // eine Zeile je Text: lange Namen gekürzt (…), ganzer Name als Hinweis – umgebrochen lag er über der Infozeile
+    let tw = (r.max.x - x0 - if star.is_some() { 30.0 } else { 8.0 }).max(20.0);
+    // eine Zeile je Text: lange Namen gekürzt (…), ganzer Name als Hinweis
     let nf = theme::font(10.66, W::Regular);
-    p.text(pos2(x0, r.min.y + 12.5), egui::Align2::LEFT_CENTER, clip(name, tw, ui, &nf), nf.clone(), TEXT);
-    p.text(pos2(x0, r.min.y + 26.5), egui::Align2::LEFT_CENTER, clip(info, tw, ui, &theme::font(9.1, W::Regular)), theme::font(9.1, W::Regular), MUTED);
+    let ny = if info.is_empty() { r.center().y } else { r.min.y + 13.5 };
+    let mut nx = x0;
+    if !no.is_empty() {
+        nx += p.text(pos2(nx, ny), egui::Align2::LEFT_CENTER, no, theme::font(10.66, W::Bold), MUTED).width() + 2.0;
+        nx += p.layout_no_wrap(" ".into(), nf.clone(), TEXT).size().x;
+    }
+    p.text(pos2(nx, ny), egui::Align2::LEFT_CENTER, clip(name, tw - (nx - x0), ui, &nf), nf.clone(), TEXT);
+    if !info.is_empty() {
+        p.text(pos2(x0, r.min.y + 28.0), egui::Align2::LEFT_CENTER, clip(info, tw, ui, &theme::font(9.1, W::Regular)), theme::font(9.1, W::Regular), MUTED);
+    }
     let resp = resp.on_hover_text(name);
     let mut out = if resp.clicked() { Row::Clicked } else { Row::None };
     if let Some(is_def) = star {
         let sr = Rect::from_min_size(pos2(r.max.x - 26.0, r.center().y - 11.0), vec2(22.0, 22.0));
         let sresp = ui.interact(sr, ui.scope_id().with(("star", name, info)), Sense::click());
-        let col = if is_def { WARNING } else if sresp.hovered() { TEXT } else { DIM };
+        let col = if is_def { WARNING } else if sresp.hovered() { TEXT } else { MUTED };
         icons.paint(ui.ctx(), ui.painter(), "star", sr.shrink(3.0), col);
         let sresp = match star_tip {
             Some(t) => sresp.on_hover_text(t),
@@ -1446,27 +1677,84 @@ fn fix4(v: f64) -> f64 {
     if r == 0.0 { 0.0 } else { r }
 }
 
+/// Kasten mit Titel im Rand (fieldset/legend in .te-fields der App): Rand, Rundung 8, Innenabstand 6/10/8, Zeilen 5 Abstand;
+/// Titel 0,72 rem fett, gedämpft, groß geschrieben, etwas gesperrt, auf dem oberen Rand (Fläche der rechten Seite dahinter)
+pub(crate) fn fieldset<R>(ui: &mut egui::Ui, title: &str, body: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    ui.add_space(6.0);
+    let out = egui::Frame::new().inner_margin(egui::Margin { left: 10, right: 10, top: 10, bottom: 8 }).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.spacing_mut().item_spacing.y = 5.0;
+        body(ui)
+    });
+    let r = out.response.rect;
+    let p = ui.painter();
+    p.rect_stroke(r, 8, Stroke::new(1.0, BORDER), StrokeKind::Inside);
+    let mut job = egui::text::LayoutJob::default();
+    let mut fmt = egui::TextFormat::simple(theme::font(9.36, W::Bold), MUTED);
+    fmt.extra_letter_spacing = 0.37;
+    job.append(&title.to_uppercase(), 0.0, fmt);
+    let g = p.layout_job(job);
+    let lr = Rect::from_min_size(pos2(r.min.x + 7.0, r.min.y - g.size().y / 2.0), vec2(g.size().x + 8.0, g.size().y));
+    p.rect_filled(lr, 0, BG_PANEL);
+    p.galley(pos2(lr.min.x + 4.0, lr.min.y), g, MUTED);
+    out.inner
+}
+
+/// Zeile wie .te-row: Name links (umbrochen, wenn er nicht passt), Feld rechtsbündig `ctrl_w` breit, beide auf halber Höhe.
+/// Die Zeile ist immer genau so breit wie der Platz, sonst würde ein zu breites Feld den ganzen Kasten aufziehen
+fn te_row<R>(ui: &mut egui::Ui, label: &str, tip: &str, ctrl_w: f32, ctrl: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let w = ui.available_width();
+    let at = ui.cursor().min;
+    let lw = (w - ctrl_w - 10.0).max(40.0);
+    let g = ui.painter().layout(label.to_string(), theme::font(10.66, W::Regular), TEXT, lw);
+    let lh = g.size().y;
+    // erst das Feld zeichnen (seine Höhe bestimmt die Zeile); ist der Name höher, rückt das Feld auf halbe Höhe
+    let top = at.y + ((lh - 22.0) / 2.0).max(0.0);
+    let room = Rect::from_min_size(pos2(at.x + w - ctrl_w, top), vec2(ctrl_w, 22.0));
+    let mut child = ui.new_child(UiBuilder::new().max_rect(room).layout(Layout::left_to_right(Align::Min)));
+    child.spacing_mut().item_spacing.x = 5.0;
+    let out = ctrl(&mut child);
+    let ch = child.min_rect().height();
+    let h = lh.max(ch).max(20.0);
+    let (r, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
+    let lr = Rect::from_min_size(pos2(r.min.x, r.min.y + (h - lh) / 2.0), g.size());
+    ui.painter().galley(lr.min, g, TEXT);
+    if !tip.is_empty() {
+        ui.interact(lr, child.scope_id().with("tip"), Sense::hover()).on_hover_text(plain(tip));
+    }
+    out
+}
+/// Papierkorb (24 × 24)
+const TRASH: &str = r#"<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/>"#;
+/// Breite von Zahlfeld + Einheit (.dlg-num: Feld 90, 5 Abstand, Einheit 46)
+const NUM_W: f32 = 141.0;
+
 /// Zahl im Feld key; true = geändert
 fn num_row(ui: &mut egui::Ui, label: &str, tip: &str, d: &mut Value, key: &str, unit: &str, step: f64) -> bool {
-    let l = ui.label(label);
-    if !tip.is_empty() {
-        l.on_hover_text(plain(tip));
-    }
+    num_row_in(ui, label, tip, d, key, unit, step, None)
+}
+/// Zahl im Feld key, nur im Bereich `range` (min/max der Felder in der App)
+#[allow(clippy::too_many_arguments)]
+fn num_row_in(ui: &mut egui::Ui, label: &str, tip: &str, d: &mut Value, key: &str, unit: &str, step: f64, range: Option<(f64, f64)>) -> bool {
     let mut v = d.get(key).and_then(Value::as_f64).unwrap_or(0.0);
-    let ch = num_unit(ui, &mut v, step, unit, None);
+    let ch = te_row(ui, label, tip, NUM_W, |ui| num_unit(ui, &mut v, step, unit, range));
     if ch {
         d[key] = libdata::js_json(json!(v));
     }
-    ui.end_row();
     ch
+}
+/// Zahl wie im Feld der App: ohne überflüssige Nullen („1“, „0.4“), höchstens vier Stellen
+fn field_num(n: f64) -> String {
+    js((n * 1e4).round() / 1e4)
 }
 /// Zahlfeld mit der Einheit rechts daneben (dlg-num der App: Feld 90 px, Einheit 46 px)
 fn num_unit(ui: &mut egui::Ui, v: &mut f64, step: f64, unit: &str, range: Option<(f64, f64)>) -> bool {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 5.0;
-        let mut dv = crate::calcnum::dv(egui::DragValue::new(v)).speed(step * 0.2).max_decimals(4);
+        let mut dv = crate::calcnum::dv(egui::DragValue::new(v)).speed(step * 0.2).max_decimals(4).custom_formatter(|n, _| field_num(n));
         if let Some((lo, hi)) = range {
-            dv = dv.range(lo..=hi);
+            // Werte außerhalb (aus einer Datei) bleiben beim Anzeigen stehen, nur die Eingabe hält sich an den Bereich
+            dv = dv.range(lo..=hi).clamp_existing_to_range(false);
         }
         let ch = ui.add_sized([90.0, 20.0], dv).changed();
         unit_label(ui, unit);
@@ -1478,74 +1766,165 @@ fn unit_label(ui: &mut egui::Ui, unit: &str) {
     let (r, _) = ui.allocate_exact_size(vec2(46.0, 18.0), Sense::hover());
     ui.painter().text(pos2(r.min.x, r.center().y), egui::Align2::LEFT_CENTER, unit, theme::font(9.4, W::Regular), MUTED);
 }
+/// Breites Textfeld rechtsbündig (te-name: bis 360 px, te-notes: bis 420 px, mehrzeilig)
+fn wide_row(ui: &mut egui::Ui, label: &str, d: &mut Value, key: &str, hint: &str, max_w: f32, multi: bool) -> bool {
+    let w = (ui.available_width() - 130.0).clamp(120.0, max_w);
+    let mut s = text(d, key).to_string();
+    let ch = te_row(ui, label, "", w, |ui| {
+        let edit = if multi { egui::TextEdit::multiline(&mut s).desired_rows(2) } else { egui::TextEdit::singleline(&mut s) };
+        ui.add(edit.hint_text(hint).desired_width(w)).changed()
+    });
+    if ch {
+        d[key] = json!(s);
+    }
+    ch
+}
 /// Namens-Zeile über die ganze Breite (te-name der App: Feld bis 360 px)
 fn name_row(ui: &mut egui::Ui, label: &str, d: &mut Value, key: &str, hint: &str) {
-    ui.horizontal(|ui| {
-        ui.label(label);
-        let mut s = text(d, key).to_string();
-        if ui.add(egui::TextEdit::singleline(&mut s).hint_text(hint).desired_width(ui.available_width().min(360.0))).changed() {
-            d[key] = json!(s);
-        }
-    });
+    wide_row(ui, label, d, key, hint, 360.0, false);
+}
+/// Notiz (te-notes: Textfeld bis 420 px, zwei Zeilen)
+fn notes_row(ui: &mut egui::Ui, label: &str, d: &mut Value, hint: &str) {
+    wide_row(ui, label, d, "notes", hint, 420.0, true);
 }
 fn check_row(ui: &mut egui::Ui, label: &str, tip: &str, d: &mut Value, key: &str) -> bool {
-    let l = ui.label(label);
-    if !tip.is_empty() {
-        l.on_hover_text(plain(tip));
-    }
     let mut b = d.get(key) == Some(&Value::Bool(true));
-    let ch = ui.checkbox(&mut b, "").changed();
+    let ch = te_row(ui, label, tip, 18.0, |ui| ui.checkbox(&mut b, "").changed());
     if ch {
         d[key] = json!(b);
     }
-    ui.end_row();
     ch
 }
+/// Auswahl (.te-fields select: 150 px)
 fn combo_row(ui: &mut egui::Ui, id: &str, label: &str, tip: &str, d: &mut Value, key: &str, opts: Vec<(String, String)>) -> bool {
-    let l = ui.label(label);
-    if !tip.is_empty() {
-        l.on_hover_text(plain(tip));
-    }
     let mut v = text(d, key).to_string();
     let shown = opts.iter().find(|x| x.0 == v).map(|x| x.1.clone()).unwrap_or_else(|| v.clone());
-    egui::ComboBox::from_id_salt(id).selected_text(shown).width(200.0).show_ui(ui, |ui| {
-        for (k, l) in opts {
-            ui.selectable_value(&mut v, k, l);
-        }
+    te_row(ui, label, tip, 150.0, |ui| {
+        egui::ComboBox::from_id_salt(id).selected_text(shown).width(150.0).show_ui(ui, |ui| {
+            for (k, l) in opts {
+                ui.selectable_value(&mut v, k, l);
+            }
+        });
     });
     let ch = v != text(d, key);
     if ch {
         d[key] = json!(v);
     }
-    ui.end_row();
     ch
 }
-fn text_row(ui: &mut egui::Ui, label: &str, d: &mut Value, key: &str, hint: &str, multi: bool) {
-    ui.label(label);
+/// Textfeld 180 px mit Vorschlägen (input list=… mit datalist): ▾ daneben öffnet die Vorschläge
+fn text_row(ui: &mut egui::Ui, id: &str, label: &str, d: &mut Value, key: &str, hint: &str, suggest: &[String]) {
     let mut s = text(d, key).to_string();
-    let edit = if multi { egui::TextEdit::multiline(&mut s).desired_rows(2) } else { egui::TextEdit::singleline(&mut s) };
-    if ui.add(edit.hint_text(hint).desired_width(260.0)).changed() {
+    let extra = if suggest.is_empty() { 0.0 } else { 38.0 };
+    let ch = te_row(ui, label, "", 180.0 + extra, |ui| {
+        let mut ch = ui.add(egui::TextEdit::singleline(&mut s).hint_text(hint).desired_width(180.0)).changed();
+        if !suggest.is_empty() {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            egui::ComboBox::from_id_salt(id).selected_text("").width(8.0).show_ui(ui, |ui| {
+                for m in suggest {
+                    if ui.selectable_label(s == *m, m).clicked() {
+                        s = m.clone();
+                        ch = true;
+                    }
+                }
+            });
+        }
+        ch
+    });
+    if ch {
         d[key] = json!(s);
     }
-    ui.end_row();
 }
-/// Farbe wählen (die zwölf Farben der App)
-fn color_row(ui: &mut egui::Ui, label: &str, d: &mut Value) {
-    ui.label(label);
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing.x = 3.0;
-        for c in libdata::LAYER_COLORS {
-            let (r, resp) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::click());
-            ui.painter().rect_filled(r, 4, hex(c));
-            if text(d, "color") == c {
-                ui.painter().rect_stroke(r.expand(1.5), 5, Stroke::new(2.0, TEXT), StrokeKind::Outside);
+/// Farbfeld mit Zeichen der Art (.llp-swatch: 20 × 20, Rundung 5; ▦ Füllen, ▣ Füllen + Linie, dunkel)
+fn swatch(p: &egui::Painter, r: Rect, c: Color32, mode: &str) {
+    p.rect_filled(r, 5, c);
+    let ink = Color32::from_black_alpha(166);
+    let g = Rect::from_center_size(r.center(), vec2(9.0, 9.0));
+    match mode {
+        "fill" => {
+            p.rect_stroke(g, 0, Stroke::new(1.0, ink), StrokeKind::Inside);
+            for k in 1..3 {
+                let t = g.min.x + g.width() * k as f32 / 3.0;
+                p.line_segment([pos2(t, g.min.y), pos2(t, g.max.y)], Stroke::new(1.0, ink));
+                let t = g.min.y + g.height() * k as f32 / 3.0;
+                p.line_segment([pos2(g.min.x, t), pos2(g.max.x, t)], Stroke::new(1.0, ink));
             }
-            if resp.clicked() {
-                d["color"] = json!(c);
+        }
+        "fill+line" => {
+            p.rect_stroke(g, 0, Stroke::new(1.0, ink), StrokeKind::Inside);
+            p.rect_filled(g.shrink(2.5), 0, ink);
+        }
+        _ => {}
+    }
+}
+/// Farbe wählen (.ll-colors.llp-colors: höchstens 230 breit, rechtsbündig umbrochen; Feld 18 × 18, Rundung 4, gewählt weißer Rand)
+fn color_row(ui: &mut egui::Ui, label: &str, d: &mut Value) {
+    let per = ((230.0 + 4.0) / 22.0f32).floor() as usize;
+    let n = libdata::LAYER_COLORS.len();
+    let rows = n.div_ceil(per);
+    te_row(ui, label, "", 230.0, |ui| {
+        let (r, _) = ui.allocate_exact_size(vec2(230.0, rows as f32 * 22.0 - 4.0), Sense::hover());
+        for (row, chunk) in libdata::LAYER_COLORS.chunks(per).enumerate() {
+            let x0 = r.max.x - (chunk.len() as f32 * 22.0 - 4.0);
+            for (i, c) in chunk.iter().enumerate() {
+                let br = Rect::from_min_size(pos2(x0 + i as f32 * 22.0, r.min.y + row as f32 * 22.0), vec2(18.0, 18.0));
+                let resp = ui.interact(br, ui.scope_id().with(("color", *c)), Sense::click());
+                let p = ui.painter();
+                p.rect_filled(br, 4, hex(c));
+                if text(d, "color") == *c {
+                    p.rect_stroke(br.expand(1.0), 5, Stroke::new(1.0, Color32::BLACK), StrokeKind::Inside);
+                    p.rect_stroke(br, 4, Stroke::new(2.0, Color32::WHITE), StrokeKind::Inside);
+                }
+                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                    d["color"] = json!(c);
+                }
             }
         }
     });
-    ui.end_row();
+}
+/// Kleiner gedämpfter Text (.te-calc-res / .dlg-hint)
+fn small_note(ui: &mut egui::Ui, s: &str, col: Color32) {
+    ui.add(egui::Label::new(RichText::new(plain(s)).font(theme::font(9.4, W::Regular)).color(col)).wrap());
+}
+/// Kopf des Editors (.tlp-edit-head h3: 1 rem fett): Symbol, Farbfeld (Laser/Plasma) und Name
+fn edit_head(ui: &mut egui::Ui, icons: &mut crate::icons::Icons, icon: &str, sw: Option<(Color32, &str)>, name: &str) {
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::hover());
+    let p = ui.painter();
+    icons.paint(ui.ctx(), p, icon, Rect::from_center_size(pos2(r.min.x + 7.0, r.center().y), egui::Vec2::splat(14.0)), TEXT);
+    let mut x = r.min.x + 21.0;
+    if let Some((c, mode)) = sw {
+        swatch(p, Rect::from_min_size(pos2(x, r.center().y - 10.0), vec2(20.0, 20.0)), c, mode);
+        x += 25.0;
+    }
+    p.text(pos2(x, r.center().y), egui::Align2::LEFT_CENTER, name, theme::font(13.0, W::Bold), TEXT);
+    ui.add_space(4.0);
+}
+/// Bild-Kasten links (.te-preview: Fläche 18 % schwarz, Rand, Rundung 10, Innenabstand 8, Inhalt mittig, 8 Abstand)
+fn preview_box(ui: &mut egui::Ui, w: f32, body: impl FnOnce(&mut egui::Ui)) {
+    egui::Frame::new().fill(Color32::from_rgba_unmultiplied(0, 0, 0, 46)).stroke(Stroke::new(1.0, BORDER)).corner_radius(10).inner_margin(8).show(ui, |ui| {
+        ui.set_width(w);
+        ui.vertical_centered(|ui| {
+            ui.spacing_mut().item_spacing.y = 8.0;
+            body(ui)
+        });
+    });
+}
+/// wie .te-main: Bild links, Felder rechts daneben; bei schmaler Seite untereinander
+fn te_main(ui: &mut egui::Ui, min_w: f32, preview: impl FnOnce(&mut egui::Ui), fields: impl FnOnce(&mut egui::Ui)) {
+    if ui.available_width() >= min_w {
+        ui.horizontal_top(|ui| {
+            preview(ui);
+            ui.add_space(14.0 - ui.spacing().item_spacing.x);
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 8.0;
+                fields(ui)
+            });
+        });
+    } else {
+        preview(ui);
+        ui.add_space(8.0);
+        fields(ui);
+    }
 }
 
 /// Bild eines Werkzeugs der Art mit ihren typischen Maßen (typeGeom in toolLibrary.ts)
@@ -1674,195 +2053,181 @@ fn tool_form(ui: &mut egui::Ui, d: &mut Value, is_new: bool, last_auto: &mut Opt
     let mut snap = d.clone();
     strip_ui(&mut snap);
     let mut fields = |ui: &mut egui::Ui| {
-    egui::Grid::new("lib-tool").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
-        theme::section(ui, &tx.t("tl.geometry"));
-        ui.end_row();
-        let before = num(d, "diameter");
-        num_row(ui, &tx.t("tool.dia"), &tx.t("tl.diaTip"), d, "diameter", "mm", 0.1);
-        // Schaft-Ø zieht mit, solange er gleich groß war
-        let after = num(d, "diameter");
-        if after != before && after > 0.0 && !matches!(ty.as_str(), "vbit" | "chamfer" | "countersink" | "facemill" | "taper") && (num(d, "shankDia") - before).abs() < 1e-6 {
-            d["shankDia"] = libdata::js_json(json!(after));
-        }
-        // Gemessener Ø und Verschleiß hängen zusammen: Verschleiß = Nenn-Ø − gemessener Ø (on_input in tooled.rs)
-        let real_now = |d: &Value| crate::matdbwin::parse_float(text(d, "_real"));
-        if after != before {
-            let real = real_now(d);
-            if real > 0.0 && after > 0.0 {
-                d["wearOffset"] = libdata::js_json(json!(fix4(after - real)));
+        fieldset(ui, &tx.t("tl.geometry"), |ui| {
+            let before = num(d, "diameter");
+            num_row(ui, &tx.t("tool.dia"), &tx.t("tl.diaTip"), d, "diameter", "mm", 0.1);
+            // Schaft-Ø zieht mit, solange er gleich groß war
+            let after = num(d, "diameter");
+            if after != before && after > 0.0 && !matches!(ty.as_str(), "vbit" | "chamfer" | "countersink" | "facemill" | "taper") && (num(d, "shankDia") - before).abs() < 1e-6 {
+                d["shankDia"] = libdata::js_json(json!(after));
             }
-        }
-        if !(cone || ty == "taper") {
-            let l = ui.label(tx.t("tl.g.realDia"));
-            l.on_hover_text(plain(&tx.t("tl.realDiaTip")));
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 5.0;
-                let mut s = text(d, "_real").to_string();
-                let edit = egui::TextEdit::singleline(&mut s).hint_text(js(num(d, "diameter"))).align(egui::Align2::RIGHT_CENTER).desired_width(90.0);
-                if ui.add(edit).on_hover_text(plain(&tx.t("tl.realDiaTip"))).changed() {
-                    d["_real"] = json!(s);
-                    let (real, dia) = (real_now(d), num(d, "diameter"));
-                    if real > 0.0 && dia > 0.0 {
-                        d["wearOffset"] = libdata::js_json(json!(fix4(dia - real)));
-                    } else {
-                        d["wearOffset"] = json!(0);
+            // Gemessener Ø und Verschleiß hängen zusammen: Verschleiß = Nenn-Ø − gemessener Ø (on_input in tooled.rs)
+            let real_now = |d: &Value| crate::matdbwin::parse_float(text(d, "_real"));
+            if after != before {
+                let real = real_now(d);
+                if real > 0.0 && after > 0.0 {
+                    d["wearOffset"] = libdata::js_json(json!(fix4(after - real)));
+                }
+            }
+            if !(cone || ty == "taper") {
+                te_row(ui, &tx.t("tl.g.realDia"), &tx.t("tl.realDiaTip"), NUM_W, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 5.0;
+                        let mut s = text(d, "_real").to_string();
+                        let edit = egui::TextEdit::singleline(&mut s).hint_text(js(num(d, "diameter"))).align(egui::Align2::RIGHT_CENTER).desired_width(90.0);
+                        if ui.add(edit).on_hover_text(plain(&tx.t("tl.realDiaTip"))).changed() {
+                            d["_real"] = json!(s);
+                            let (real, dia) = (real_now(d), num(d, "diameter"));
+                            if real > 0.0 && dia > 0.0 {
+                                d["wearOffset"] = libdata::js_json(json!(fix4(dia - real)));
+                            } else {
+                                d["wearOffset"] = json!(0);
+                            }
+                        }
+                        unit_label(ui, "mm");
+                    });
+                });
+                if num_row(ui, &tx.t("tl.g.wear"), &tx.t("tl.wearTip"), d, "wearOffset", "mm", 0.01) {
+                    let (w, dia) = (num(d, "wearOffset"), num(d, "diameter"));
+                    d["_real"] = json!(if w != 0.0 && !w.is_nan() && dia > 0.0 { js(fix4(dia - w)) } else { String::new() });
+                }
+            }
+            num_row(ui, &tx.t("tl.g.shank"), "", d, "shankDia", "mm", 0.1);
+            num_row(ui, &tx.t("tl.g.fluteLen"), &tx.t("tl.fluteLenTip"), d, "fluteLen", "mm", 0.5);
+            num_row(ui, &tx.t("tl.g.length"), &tx.t("tl.lengthTip"), d, "length", "mm", 1.0);
+            if cone || ty == "threadmill" || ty == "taper" {
+                num_row(ui, &tx.t("tl.g.angle"), "", d, "angle", "°", 1.0);
+            }
+            if ty == "threadmill" {
+                check_row(ui, &tx.t("tl.single"), &tx.t("tl.singleTip"), d, "threadSingle");
+                if single {
+                    num_row(ui, &tx.t("tl.g.neck"), &tx.t("tl.neckTip"), d, "neckDia", "mm", 0.05);
+                } else {
+                    num_row(ui, &tx.t("tl.g.pitch"), &tx.t("tl.pitchTip"), d, "pitch", "mm", 0.05);
+                }
+            }
+            if matches!(ty.as_str(), "vbit" | "chamfer" | "taper") {
+                num_row(ui, &tx.t("tl.g.tip"), &tx.t("tl.tipTip"), d, "tipDia", "mm", 0.05);
+            }
+            if ty == "taper" {
+                small_note(ui, &tx.t("tl.taperHint"), MUTED);
+            }
+            if ty == "bullnose" {
+                num_row(ui, &tx.t("tl.g.corner"), "", d, "cornerR", "mm", 0.1);
+            }
+            // Schneiden: Knöpfe 1/2/3/4/6 und ein Zahlfeld (te-flutes in tooled.rs)
+            te_row(ui, &tx.t("tl.g.flutes"), "", FLUTE_CHOICES.len() as f32 * 29.0 + 46.0, |ui| {
+                ui.spacing_mut().item_spacing.x = 3.0;
+                let z_now = num(d, "flutes");
+                for z in FLUTE_CHOICES {
+                    let on = z_now == z as f64;
+                    let b = egui::Button::new(RichText::new(z.to_string()).size(11.0).color(if on { Color32::WHITE } else { TEXT }))
+                        .fill(if on { ACCENT } else { Color32::TRANSPARENT })
+                        .stroke(Stroke::new(1.0, if on { ACCENT } else { BORDER }))
+                        .corner_radius(5);
+                    if ui.add_sized([26.0, 20.0], b).clicked() {
+                        d["flutes"] = json!(z);
                     }
                 }
-                unit_label(ui, "mm");
+                let mut z = num(d, "flutes");
+                if ui.add_sized([46.0, 20.0], crate::calcnum::dv(egui::DragValue::new(&mut z)).speed(0.2).range(1.0..=12.0).max_decimals(0)).changed() {
+                    d["flutes"] = libdata::js_json(json!(z));
+                }
             });
-            ui.end_row();
-            if num_row(ui, &tx.t("tl.g.wear"), &tx.t("tl.wearTip"), d, "wearOffset", "mm", 0.01) {
-                let (w, dia) = (num(d, "wearOffset"), num(d, "diameter"));
-                d["_real"] = json!(if w != 0.0 && !w.is_nan() && dia > 0.0 { js(fix4(dia - w)) } else { String::new() });
+            if !(cone && ty != "drill") {
+                let helix = ["up", "down", "compression", "straight"].iter().map(|h| (h.to_string(), tx.t(&format!("tl.helix.{h}")))).collect();
+                combo_row(ui, "lib-helix", &tx.t("tl.g.helix"), &tx.t("tl.helixTip"), d, "helix", helix);
             }
-        }
-        num_row(ui, &tx.t("tl.g.shank"), "", d, "shankDia", "mm", 0.1);
-        num_row(ui, &tx.t("tl.g.fluteLen"), &tx.t("tl.fluteLenTip"), d, "fluteLen", "mm", 0.5);
-        num_row(ui, &tx.t("tl.g.length"), &tx.t("tl.lengthTip"), d, "length", "mm", 1.0);
-        if cone || ty == "threadmill" || ty == "taper" {
-            num_row(ui, &tx.t("tl.g.angle"), "", d, "angle", "°", 1.0);
-        }
-        if ty == "threadmill" {
-            check_row(ui, &tx.t("tl.single"), &tx.t("tl.singleTip"), d, "threadSingle");
-            if single {
-                num_row(ui, &tx.t("tl.g.neck"), &tx.t("tl.neckTip"), d, "neckDia", "mm", 0.05);
-            } else {
-                num_row(ui, &tx.t("tl.g.pitch"), &tx.t("tl.pitchTip"), d, "pitch", "mm", 0.05);
+            let tm = vec![("carbide".to_string(), tx.t("tl.tmat.carbide")), ("hss".to_string(), tx.t("tl.tmat.hss"))];
+            combo_row(ui, "lib-tmat", &tx.t("tl.g.toolMat"), "", d, "toolMat", tm);
+            if text(d, "coating").is_empty() {
+                d["coating"] = json!("none");
             }
-        }
-        if matches!(ty.as_str(), "vbit" | "chamfer" | "taper") {
-            num_row(ui, &tx.t("tl.g.tip"), &tx.t("tl.tipTip"), d, "tipDia", "mm", 0.05);
-        }
-        if ty == "taper" {
-            ui.label("");
-            ui.add(egui::Label::new(RichText::new(plain(&tx.t("tl.taperHint"))).color(MUTED)).wrap());
-            ui.end_row();
-        }
-        if ty == "bullnose" {
-            num_row(ui, &tx.t("tl.g.corner"), "", d, "cornerR", "mm", 0.1);
-        }
-        // Schneiden: Knöpfe 1/2/3/4/6 und ein Zahlfeld (te-flutes in tooled.rs)
-        ui.label(tx.t("tl.g.flutes"));
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 3.0;
-            let z_now = num(d, "flutes");
-            for z in FLUTE_CHOICES {
-                let on = z_now == z as f64;
-                let b = egui::Button::new(RichText::new(z.to_string()).size(11.0).color(if on { Color32::WHITE } else { TEXT }))
-                    .fill(if on { ACCENT } else { Color32::TRANSPARENT })
-                    .stroke(Stroke::new(1.0, if on { ACCENT } else { BORDER }))
-                    .corner_radius(5);
-                if ui.add_sized([26.0, 20.0], b).clicked() {
-                    d["flutes"] = json!(z);
+            let coats = libdata::COATINGS.iter().map(|c| (c.to_string(), if *c == "none" { tx.t("tl.coat.none") } else { libdata::coating_label(c).to_string() })).collect();
+            combo_row(ui, "lib-coat", &tx.t("tl.g.coating"), &tx.t("tl.coatTip"), d, "coating", coats);
+        });
+        fieldset(ui, &tx.t("tl.cutting"), |ui| {
+            num_row(ui, &tx.t("tool.rpm"), "", d, "rpm", &tx.t("unit.rpm"), 500.0);
+            // Wählrad der Oberfräse zur Drehzahl
+            if let Some(l) = libs {
+                let st = &l.tools.settings;
+                let dial = crate::inputs::dial_table(text(st, "router"), text(st, "dial")).map(|t| crate::inputs::dial_for(num(d, "rpm"), &t)).unwrap_or(Value::Null);
+                if dial.is_object() {
+                    let k = match dial.get("out").and_then(Value::as_str) {
+                        Some(o) if !o.is_empty() => format!("tl.dialOut.{o}"),
+                        _ => "tl.dialPos".into(),
+                    };
+                    small_note(ui, &tx.tv(&k, &[("pos", vtext(&dial["pos"])), ("rpm", vtext(&dial["rpm"]))]), MUTED);
                 }
             }
-            let mut z = num(d, "flutes");
-            if ui.add_sized([46.0, 20.0], crate::calcnum::dv(egui::DragValue::new(&mut z)).speed(0.2).range(1.0..=12.0).max_decimals(0)).changed() {
-                d["flutes"] = libdata::js_json(json!(z));
-            }
-        });
-        ui.end_row();
-        if !(cone && ty != "drill") {
-            let helix = ["up", "down", "compression", "straight"].iter().map(|h| (h.to_string(), tx.t(&format!("tl.helix.{h}")))).collect();
-            combo_row(ui, "lib-helix", &tx.t("tl.g.helix"), &tx.t("tl.helixTip"), d, "helix", helix);
-        }
-        let tm = vec![("carbide".to_string(), tx.t("tl.tmat.carbide")), ("hss".to_string(), tx.t("tl.tmat.hss"))];
-        combo_row(ui, "lib-tmat", &tx.t("tl.g.toolMat"), "", d, "toolMat", tm);
-        if text(d, "coating").is_empty() {
-            d["coating"] = json!("none");
-        }
-        let coats = libdata::COATINGS.iter().map(|c| (c.to_string(), if *c == "none" { tx.t("tl.coat.none") } else { libdata::coating_label(c).to_string() })).collect();
-        combo_row(ui, "lib-coat", &tx.t("tl.g.coating"), &tx.t("tl.coatTip"), d, "coating", coats);
-        theme::section(ui, &tx.t("tl.cutting"));
-        ui.end_row();
-        num_row(ui, &tx.t("tool.rpm"), "", d, "rpm", &tx.t("unit.rpm"), 500.0);
-        // Wählrad der Oberfräse zur Drehzahl
-        if let Some(l) = libs {
-            let st = &l.tools.settings;
-            let dial = crate::inputs::dial_table(text(st, "router"), text(st, "dial")).map(|t| crate::inputs::dial_for(num(d, "rpm"), &t)).unwrap_or(Value::Null);
-            if dial.is_object() {
-                let k = match dial.get("out").and_then(Value::as_str) {
-                    Some(o) if !o.is_empty() => format!("tl.dialOut.{o}"),
-                    _ => "tl.dialPos".into(),
-                };
-                ui.label("");
-                ui.label(RichText::new(tx.tv(&k, &[("pos", vtext(&dial["pos"])), ("rpm", vtext(&dial["rpm"]))])).color(MUTED));
-                ui.end_row();
-            }
-        }
-        num_row(ui, &tx.t("tool.feed"), "", d, "feedrate", "mm/min", 50.0);
-        num_row(ui, &tx.t("tool.plunge"), "", d, "plungeFeed", "mm/min", 50.0);
-        num_row(ui, &tx.t("tool.ramp"), &tx.t("tool.rampTip"), d, "rampAngle", "°", 0.5);
-        num_row(ui, &tx.t("tool.stepz"), "", d, "stepZ", "mm", 0.1);
-        // Rechner
-        if let Some(l) = libs {
-            let mats: Vec<(String, String)> = l.materials.iter().map(|m| (text(m, "id").to_string(), l.material_name(text(m, "id"), tx))).collect();
-            let mut mat = json!({ "m": text(&l.tools.settings, "material") });
-            if let Some(Value::String(m)) = d.get("_mat") {
-                mat["m"] = json!(m);
-            }
-            combo_row(ui, "lib-calc-mat", &tx.t("tl.set.material"), &tx.t("tl.calcTip"), &mut mat, "m", mats);
-            d["_mat"] = mat["m"].clone();
-            ui.label("");
-            if ui.button(tx.t("tl.calc")).on_hover_text(tx.t("tl.calcTip")).clicked() {
+            num_row(ui, &tx.t("tool.feed"), "", d, "feedrate", "mm/min", 50.0);
+            num_row(ui, &tx.t("tool.plunge"), "", d, "plungeFeed", "mm/min", 50.0);
+            num_row(ui, &tx.t("tool.ramp"), &tx.t("tool.rampTip"), d, "rampAngle", "°", 0.5);
+            num_row(ui, &tx.t("tool.stepz"), "", d, "stepZ", "mm", 0.1);
+            // Rechner (.te-calc: Material-Auswahl über die Breite, daneben der Knopf)
+            if let Some(l) = libs {
+                let mats: Vec<(String, String)> = l.materials.iter().map(|m| (text(m, "id").to_string(), l.material_name(text(m, "id"), tx))).collect();
+                let mut m = text(&l.tools.settings, "material").to_string();
+                if let Some(Value::String(x)) = d.get("_mat") {
+                    m = x.clone();
+                }
+                let mut clicked = false;
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    let bw = 22.0 + ui.painter().layout_no_wrap(tx.t("tl.calc"), theme::font(10.0, W::Regular), TEXT).size().x;
+                    let shown = mats.iter().find(|x| x.0 == m).map(|x| x.1.clone()).unwrap_or_else(|| m.clone());
+                    egui::ComboBox::from_id_salt("lib-calc-mat").selected_text(shown).width((ui.available_width() - bw - 14.0).max(80.0)).show_ui(ui, |ui| {
+                        for (k, label) in &mats {
+                            ui.selectable_value(&mut m, k.clone(), label);
+                        }
+                    });
+                    clicked = ui.add_sized([bw, 22.0], egui::Button::new(tx.t("tl.calc"))).on_hover_text(tx.t("tl.calcTip")).clicked();
+                })
+                .response
+                .on_hover_text(tx.t("tl.calcTip"));
+                d["_mat"] = json!(m);
+                if clicked {
+                    let mut t = d.clone();
+                    strip_ui(&mut t);
+                    let c = l.calc_cut(&t, &m);
+                    for k in ["rpm", "feedrate", "plungeFeed", "stepZ"] {
+                        d[k] = c[k].clone();
+                    }
+                    let mut s = tx.tv("tl.calcRes", &[("fz", vtext(&c["fz"])), ("z", js(num(&t, "flutes"))), ("mat", l.material_name(&m, tx))]);
+                    if c["limited"] == true {
+                        s.push(' ');
+                        s.push_str(&tx.t("tl.calcLimited"));
+                    }
+                    *calc_res = s;
+                }
+                if !calc_res.is_empty() {
+                    small_note(ui, calc_res, MUTED);
+                }
+                // Belastung bei voller Nut (load_html in toolh.rs) für das Material des Rechners
                 let mut t = d.clone();
                 strip_ui(&mut t);
-                let m = text(&mat, "m").to_string();
-                let c = l.calc_cut(&t, &m);
-                for (k, f) in [("rpm", "rpm"), ("feedrate", "feedrate"), ("plungeFeed", "plungeFeed"), ("stepZ", "stepZ")] {
-                    d[k] = c[f].clone();
+                let st = &l.tools.settings;
+                let load = crate::toolpic::cut_load(&t, &m, &l.calc_cut(&t, &m), num(st, "spindleW"), num(st, "maxRpm"));
+                let lines = crate::toolpic::load_lines(&load, &l.material_name(&m, tx), tx);
+                if !lines.is_empty() {
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 1.0;
+                        for (s, kind) in lines {
+                            let col = match kind {
+                                2 => WARNING,
+                                1 => DIM,
+                                _ => MUTED,
+                            };
+                            ui.add(egui::Label::new(RichText::new(s).font(theme::font(9.4, W::Regular)).color(col)).wrap()).on_hover_text(tx.t("load.tip"));
+                        }
+                    });
                 }
-                let mut s = tx.tv("tl.calcRes", &[("fz", vtext(&c["fz"])), ("z", js(num(&t, "flutes"))), ("mat", l.material_name(&m, tx))]);
-                if c["limited"] == true {
-                    s.push(' ');
-                    s.push_str(&tx.t("tl.calcLimited"));
-                }
-                *calc_res = s;
             }
-            ui.end_row();
-            if !calc_res.is_empty() {
-                ui.label("");
-                ui.add(egui::Label::new(RichText::new(calc_res.clone()).color(MUTED)).wrap());
-                ui.end_row();
-            }
-            // Belastung bei voller Nut (load_html in toolh.rs) für das Material des Rechners
-            let mut t = d.clone();
-            strip_ui(&mut t);
-            let m = text(&mat, "m").to_string();
-            let st = &l.tools.settings;
-            let load = crate::toolpic::cut_load(&t, &m, &l.calc_cut(&t, &m), num(st, "spindleW"), num(st, "maxRpm"));
-            let lines = crate::toolpic::load_lines(&load, &l.material_name(&m, tx), tx);
-            if !lines.is_empty() {
-                ui.label("");
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 1.0;
-                    for (s, kind) in lines {
-                        let col = match kind {
-                            2 => WARNING,
-                            1 => DIM,
-                            _ => MUTED,
-                        };
-                        ui.add(egui::Label::new(RichText::new(s).font(theme::font(9.4, W::Regular)).color(col)).wrap()).on_hover_text(tx.t("load.tip"));
-                    }
-                });
-                ui.end_row();
-            }
-        }
-        text_row(ui, &tx.t("tl.notes"), d, "notes", &tx.t("tl.notesPh"), true);
-    });
+        });
+        notes_row(ui, &tx.t("tl.notes"), d, &tx.t("tl.notesPh"));
     };
     // wie .te-main: Bild links, Felder rechts daneben; erst sehr schmal untereinander (@media max-width 900px)
-    if ui.available_width() >= 540.0 {
-        ui.horizontal_top(|ui| {
-            tool_preview(ui, &snap, tx);
-            ui.add_space(14.0);
-            ui.vertical(|ui| fields(ui));
-        });
-    } else {
-        tool_preview(ui, &snap, tx);
-        ui.add_space(8.0);
-        fields(ui);
-    }
+    te_main(ui, 540.0, |ui| tool_preview(ui, &snap, tx), |ui| fields(ui));
     // Name folgt dem Vorschlag, solange er nicht von Hand geändert wurde
     let auto = libdata::auto_name(d, tx);
     if let Some(last) = last_auto.as_ref() {
@@ -1876,91 +2241,141 @@ fn tool_form(ui: &mut egui::Ui, d: &mut Value, is_new: bool, last_auto: &mut Opt
     }
 }
 
-/// Editor einer Laser-Ebene (laserlib.rs)
-fn laser_form(ui: &mut egui::Ui, d: &mut Value, tx: &Texts) {
-    let head = if id_of(d).is_empty() { tx.t("laser.newTitle") } else { text(d, "name").to_string() };
-    ui.label(RichText::new(head).font(theme::font(14.0, W::Bold)).color(TEXT));
-    ui.add_space(6.0);
+/// Vorschläge für das Material-Feld einer Laser-Ebene (MAT_SUGGEST in llibh.rs, frei überschreibbar)
+const LASER_MATS: [&str; 13] = ["plywood", "hardwood", "mdf", "acrylic", "cardboard", "paper", "leather", "cork", "felt", "slate", "glass", "anodized", "steel"];
+
+/// Editor einer Laser-Ebene (laserlib.rs): Name, links das Bild mit Kurzinfo, rechts die Kästen Ebene (Farbe, Art als
+/// drei Bild-Knöpfe), Laser (Leistung mit Schieber), Füllen, Material, darunter die Notiz
+fn laser_form(ui: &mut egui::Ui, icons: &mut crate::icons::Icons, d: &mut Value, tx: &Texts) {
+    name_row(ui, &tx.t("laser.name"), d, "name", &tx.t("llib.namePh"));
+    let snap = d.clone();
+    te_main(
+        ui,
+        560.0,
+        |ui| {
+            preview_box(ui, 210.0, |ui| {
+                let (r, _) = ui.allocate_exact_size(vec2(210.0, 210.0), Sense::hover());
+                crate::libpics::paint_laser(ui.painter(), icons, &crate::libpics::laser_pv(&snap), r.min, 210.0);
+                ui.add(egui::Label::new(RichText::new(crate::libpics::laser_label(&snap, tx)).font(theme::font(9.75, W::Regular)).color(MUTED)).wrap());
+            })
+        },
+        |ui| laser_fields(ui, d, tx),
+    );
+}
+
+fn laser_fields(ui: &mut egui::Ui, d: &mut Value, tx: &Texts) {
     let mode = text(d, "mode").to_string();
-    egui::Grid::new("lib-laser").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
-        text_row(ui, &tx.t("laser.name"), d, "name", &tx.t("llib.namePh"), false);
+    fieldset(ui, &tx.t("llib.layer"), |ui| {
         color_row(ui, &tx.t("laser.color"), d);
-        theme::section(ui, &tx.t("llib.material"));
-        ui.end_row();
-        text_row(ui, &tx.t("llib.matName"), d, "material", &tx.t("llib.matPh"), false);
-        num_row(ui, &tx.t("llib.thickness"), &tx.t("llib.thicknessTip"), d, "thickness", "mm", 0.5);
-        theme::section(ui, &tx.t("llib.laser"));
-        ui.end_row();
-        let modes = ["line", "fill", "fill+line"].iter().map(|m| (m.to_string(), tx.t(&format!("laser.mode.{m}")))).collect();
-        combo_row(ui, "lib-lmode", &tx.t("llib.layer"), "", d, "mode", modes);
-        num_row(ui, &tx.t("laser.power"), &tx.t("llib.powerTip"), d, "power", "%", 1.0);
-        num_row(ui, &tx.t("laser.speed"), "", d, "speed", "mm/min", 50.0);
-        num_row(ui, &tx.t("laser.passes"), &tx.t("llib.passesTip"), d, "passes", "", 1.0);
-        num_row(ui, &tx.t("laser.zStep"), &tx.t("laser.zStepTip"), d, "zStep", "mm", 0.05);
+        if let Some(m) = mode_tiles(ui, &mode, tx) {
+            d["mode"] = json!(m);
+        }
+    });
+    fieldset(ui, &tx.t("llib.laser"), |ui| {
+        if mode == "fill+line" {
+            small_note(ui, &tx.t("llib.bothHint"), MUTED);
+        }
+        num_row_in(ui, &tx.t("laser.power"), &tx.t("llib.powerTip"), d, "power", "%", 1.0, Some((0.0, 100.0)));
+        // Schieber unter der Leistung (.llp-range: ganze Breite, Akzent); ganze Prozent erst beim Ziehen – mit step_by rundet
+        // egui einen Wert wie 12,5 schon beim Anzeigen
+        let mut p = num(d, "power").clamp(0.0, 100.0);
+        ui.spacing_mut().slider_width = ui.available_width();
+        if ui.add(egui::Slider::new(&mut p, 0.0..=100.0).clamping(egui::SliderClamping::Never).show_value(false).trailing_fill(true)).changed() {
+            d["power"] = libdata::js_json(json!(crate::jsmath::js_round(p)));
+        }
+        num_row_in(ui, &tx.t("laser.speed"), "", d, "speed", "mm/min", 100.0, Some((0.0, f64::INFINITY)));
+        num_row_in(ui, &tx.t("laser.passes"), &tx.t("llib.passesTip"), d, "passes", "×", 1.0, Some((1.0, f64::INFINITY)));
         check_row(ui, &tx.t("laser.air"), "", d, "air");
-        num_row(ui, &tx.t("laser.leadIn"), &tx.t("laser.leadInTip"), d, "leadIn", "mm", 0.5);
-        num_row(ui, &tx.t("laser.overcut"), &tx.t("laser.overcutTip"), d, "overcut", "mm", 0.5);
-        if mode != "line" {
-            theme::section(ui, &tx.t("llib.fill"));
-            ui.end_row();
+        if mode != "fill" {
+            num_row_in(ui, &tx.t("laser.leadIn"), &tx.t("laser.leadInTip"), d, "leadIn", "mm", 0.5, Some((0.0, f64::INFINITY)));
+            num_row_in(ui, &tx.t("laser.overcut"), &tx.t("laser.overcutTip"), d, "overcut", "mm", 0.5, Some((0.0, f64::INFINITY)));
+            num_row_in(ui, &tx.t("laser.zStep"), &tx.t("laser.zStepTip"), d, "zStep", "mm", 0.1, Some((0.0, f64::INFINITY)));
+        }
+    });
+    if mode != "line" {
+        fieldset(ui, &tx.t("llib.fill"), |ui| {
             if mode == "fill+line" {
-                num_row(ui, &tx.t("laser.fillPower"), &tx.t("llib.fillPowerTip"), d, "fillPower", "%", 1.0);
-                num_row(ui, &tx.t("laser.fillSpeed"), "", d, "fillSpeed", "mm/min", 50.0);
+                num_row_in(ui, &tx.t("laser.fillPower"), &tx.t("llib.fillPowerTip"), d, "fillPower", "%", 1.0, Some((0.0, 100.0)));
+                num_row_in(ui, &tx.t("laser.fillSpeed"), "", d, "fillSpeed", "mm/min", 100.0, Some((0.0, f64::INFINITY)));
             }
-            num_row(ui, &tx.t("laser.interval"), &tx.t("llib.intervalTip"), d, "interval", "mm", 0.01);
-            num_row(ui, &tx.t("laser.angle"), "", d, "angle", "°", 1.0);
+            num_row_in(ui, &tx.t("laser.interval"), &tx.t("llib.intervalTip"), d, "interval", "mm", 0.01, Some((0.0, f64::INFINITY)));
+            let dpi = crate::libpics::laser_dpi(d, tx);
+            if !dpi.is_empty() {
+                small_note(ui, &dpi, MUTED);
+            }
+            num_row_in(ui, &tx.t("laser.angle"), "", d, "angle", "°", 15.0, Some((-180.0, f64::INFINITY)));
+            if text(d, "fillKind").is_empty() {
+                d["fillKind"] = json!("lines");
+            }
             let kinds = ["lines", "cross", "rings"].iter().map(|k| (k.to_string(), tx.t(&format!("laser.fillKind.{k}")))).collect();
             combo_row(ui, "lib-lfill", &tx.t("laser.fillKind"), &tx.t("laser.fillKindTip"), d, "fillKind", kinds);
-        }
-        text_row(ui, &tx.t("tl.notes"), d, "notes", &tx.t("llib.notesPh"), true);
-    });
-    if mode == "fill+line" {
-        ui.label(RichText::new(plain(&tx.t("llib.bothHint"))).font(theme::font(9.4, W::Regular)).color(DIM));
+        });
     }
+    fieldset(ui, &tx.t("llib.material"), |ui| {
+        let mats: Vec<String> = LASER_MATS.iter().map(|m| tx.t(&format!("llib.mat.{m}"))).collect();
+        text_row(ui, "lib-lmat", &tx.t("llib.matName"), d, "material", &tx.t("llib.matPh"), &mats);
+        num_row_in(ui, &tx.t("llib.thickness"), &tx.t("llib.thicknessTip"), d, "thickness", "mm", 0.5, Some((0.0, f64::INFINITY)));
+    });
+    notes_row(ui, &tx.t("tl.notes"), d, &tx.t("llib.notesPh"));
+}
+
+/// Art der Ebene als drei Bild-Knöpfe (.llp-modes: 3 gleiche Spalten, 6 Abstand; .te-type.llp-mode: Bild 40 × 40 + Name
+/// 0,72 rem, gewählt Akzent-Rand doppelt und 12 % Akzent-Fläche). Gibt die angeklickte Art zurück
+fn mode_tiles(ui: &mut egui::Ui, current: &str, tx: &Texts) -> Option<&'static str> {
+    let gap = 6.0;
+    let cw = ((ui.available_width() - 2.0 * gap) / 3.0).floor();
+    let font = theme::font(9.36, W::Regular);
+    let mut out = None;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = gap;
+        for m in ["line", "fill", "fill+line"] {
+            let on = m == current;
+            let (r, resp) = ui.allocate_exact_size(vec2(cw, 6.0 + 40.0 + 3.0 + 12.0 + 5.0), Sense::click());
+            let resp = resp.on_hover_text(tx.t(&format!("llib.modeTip.{m}")));
+            let p = ui.painter();
+            if on {
+                p.rect_filled(r, 8, Color32::from_rgba_unmultiplied(124, 92, 255, 31));
+            }
+            let (edge, ew) = if on { (ACCENT, 2.0) } else if resp.hovered() { (MUTED, 1.0) } else { (BORDER, 1.0) };
+            p.rect_stroke(r, 8, Stroke::new(ew, edge), StrokeKind::Inside);
+            let pv = crate::libpics::mode_pv(m);
+            crate::libpics::paint_svg(p, &crate::libpics::laser_svg(&pv, 40.0), Rect::from_min_size(pos2((r.center().x - 20.0).round(), r.min.y + 6.0), vec2(40.0, 40.0)));
+            let col = if on || resp.hovered() { TEXT } else { MUTED };
+            p.text(pos2(r.center().x, r.min.y + 6.0 + 40.0 + 3.0 + 6.0), egui::Align2::CENTER_CENTER, clip(&tx.t(&format!("laser.mode.{m}")), cw - 6.0, ui, &font), font.clone(), col);
+            if resp.clicked() && !on {
+                out = Some(m);
+            }
+        }
+    });
+    out
 }
 
 /// Editor eines Plasma-Schnitts (plasmalib.rs)
 fn plasma_form(ui: &mut egui::Ui, d: &mut Value, tx: &Texts) {
-    let head = if id_of(d).is_empty() { tx.t("plasma.newTitle") } else { text(d, "name").to_string() };
-    ui.label(RichText::new(head).font(theme::font(14.0, W::Bold)).color(TEXT));
-    ui.add_space(6.0);
     // Name über die ganze Breite, darunter Bild links und Felder rechts (te-main in plasmalib.rs)
     name_row(ui, &tx.t("laser.name"), d, "name", &tx.t("plasma.namePh"));
-    ui.add_space(6.0);
     let snap = d.clone();
-    let mut fields = |ui: &mut egui::Ui| {
-    egui::Grid::new("lib-plasma").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
-        theme::section(ui, &tx.t("plib.material"));
-        ui.end_row();
-        color_row(ui, &tx.t("laser.color"), d);
-        text_row(ui, &tx.t("llib.matName"), d, "material", &tx.t("plib.matPh"), false);
-        num_row(ui, &tx.t("plib.thickness"), "", d, "thickness", "mm", 0.5);
-        num_row(ui, &tx.t("plib.amps"), &tx.t("plib.ampsTip"), d, "amps", "A", 5.0);
-        theme::section(ui, &tx.t("plib.cutting"));
-        ui.end_row();
-        num_row(ui, &tx.t("laser.speed"), "", d, "speed", "mm/min", 100.0);
-        num_row(ui, &tx.t("plasma.kerf"), &tx.t("plib.kerfTip"), d, "kerf", "mm", 0.1);
-        num_row(ui, &tx.t("plasma.leadIn"), &tx.t("plib.leadTip"), d, "leadIn", "mm", 0.5);
-        num_row(ui, &tx.t("plasma.leadOut"), &tx.t("plasma.leadOutTip"), d, "leadOut", "mm", 0.5);
-        theme::section(ui, &tx.t("plib.heights"));
-        ui.end_row();
-        num_row(ui, &tx.t("plasma.pierceHeight"), &tx.t("plib.phTip"), d, "pierceHeight", "mm", 0.1);
-        num_row(ui, &tx.t("plasma.pierceDelay"), &tx.t("plib.pdTip"), d, "pierceDelay", "s", 0.1);
-        num_row(ui, &tx.t("plasma.cutHeight"), &tx.t("plib.chTip"), d, "cutHeight", "mm", 0.1);
-        text_row(ui, &tx.t("tl.notes"), d, "notes", &tx.t("plib.notesPh"), true);
-    });
-    };
-    if ui.available_width() >= 600.0 {
-        ui.horizontal_top(|ui| {
-            plasma_preview(ui, &snap, tx);
-            ui.add_space(14.0);
-            ui.vertical(|ui| fields(ui));
+    let fields = |ui: &mut egui::Ui| {
+        fieldset(ui, &tx.t("plib.material"), |ui| {
+            color_row(ui, &tx.t("laser.color"), d);
+            text_row(ui, "lib-pmat", &tx.t("llib.matName"), d, "material", &tx.t("plib.matPh"), &[]);
+            num_row(ui, &tx.t("plib.thickness"), "", d, "thickness", "mm", 0.5);
+            num_row(ui, &tx.t("plib.amps"), &tx.t("plib.ampsTip"), d, "amps", "A", 5.0);
         });
-    } else {
-        plasma_preview(ui, &snap, tx);
-        ui.add_space(8.0);
-        fields(ui);
-    }
+        fieldset(ui, &tx.t("plib.cutting"), |ui| {
+            num_row(ui, &tx.t("laser.speed"), "", d, "speed", "mm/min", 100.0);
+            num_row(ui, &tx.t("plasma.kerf"), &tx.t("plib.kerfTip"), d, "kerf", "mm", 0.1);
+            num_row(ui, &tx.t("plasma.leadIn"), &tx.t("plib.leadTip"), d, "leadIn", "mm", 0.5);
+            num_row(ui, &tx.t("plasma.leadOut"), &tx.t("plasma.leadOutTip"), d, "leadOut", "mm", 0.5);
+        });
+        fieldset(ui, &tx.t("plib.heights"), |ui| {
+            num_row(ui, &tx.t("plasma.pierceHeight"), &tx.t("plib.phTip"), d, "pierceHeight", "mm", 0.1);
+            num_row(ui, &tx.t("plasma.pierceDelay"), &tx.t("plib.pdTip"), d, "pierceDelay", "s", 0.1);
+            num_row(ui, &tx.t("plasma.cutHeight"), &tx.t("plib.chTip"), d, "cutHeight", "mm", 0.1);
+        });
+        notes_row(ui, &tx.t("tl.notes"), d, &tx.t("plib.notesPh"));
+    };
+    te_main(ui, 600.0, |ui| preview_box(ui, 260.0, |ui| plasma_preview(ui, &snap, tx)), fields);
 }
 
 /// Werte des Bilds wie `preview` in plibh.rs: Zahl ab 0, sonst 0
@@ -2046,38 +2461,54 @@ fn plasma_preview(ui: &mut egui::Ui, d: &Value, tx: &Texts) {
     });
 }
 
-/// Editor eines Drehmeißels (lathelib.rs)
+/// Editor eines Drehmeißels (lathelib.rs): Name, links das Bild (Schneide am Teil) mit Drehzahl und Vorschub darunter,
+/// rechts die Kästen Form und Schnittwerte
 fn lathe_form(ui: &mut egui::Ui, d: &mut Value, st: Option<&Settings>, tx: &Texts) {
     let ty = text(d, "type").to_string();
-    ui.label(RichText::new(format!("T{} {}", js(num(d, "num")), text(d, "name"))).font(theme::font(14.0, W::Bold)).color(TEXT));
-    if let Some(st) = st {
-        ui.label(RichText::new(lathe_calc(d, st, tx)).color(MUTED));
-    }
-    ui.add_space(6.0);
-    egui::Grid::new("lib-lathe").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
-        text_row(ui, &tx.t("lathe.toolName"), d, "name", "", false);
-        theme::section(ui, &tx.t("latlib.shape"));
-        ui.end_row();
-        num_row(ui, &tx.t("latlib.num"), "", d, "num", "", 1.0);
-        if ty == "turn" {
-            let hands = ["R", "L", "N"].iter().map(|h| (h.to_string(), tx.t(&format!("lathe.hand.{h}")))).collect();
-            combo_row(ui, "lib-hand", &tx.t("lathe.hand"), "", d, "hand", hands);
-            num_row(ui, &tx.t("latlib.nose"), "", d, "nose", "mm", 0.1);
-            num_row(ui, &tx.t("latlib.kappa"), &tx.t("latlib.kappaTip"), d, "kappa", "°", 0.5);
-            num_row(ui, &tx.t("latlib.eps"), &tx.t("latlib.epsTip"), d, "eps", "°", 1.0);
-        }
-        if ty == "groove" {
-            num_row(ui, &tx.t("lathe.width"), "", d, "width", "mm", 0.1);
-        }
-        if ty == "drill" {
-            num_row(ui, &tx.t("lathe.stockD"), "", d, "dia", "mm", 0.1);
-        }
-        theme::section(ui, &tx.t("latlib.cut"));
-        ui.end_row();
-        num_row(ui, &tx.t(if ty == "drill" { "latlib.step" } else { "latlib.ap" }), "", d, "ap", "mm", 0.05);
-        num_row(ui, &tx.t("latlib.feed"), "", d, "feed", &tx.t("lathe.feedRev"), 0.01);
-        num_row(ui, &tx.t("latlib.vc"), &tx.t("latlib.vcTip"), d, "vcPct", "%", 5.0);
-    });
+    name_row(ui, &tx.t("lathe.toolName"), d, "name", "");
+    let snap = d.clone();
+    let calc = st.map(|st| lathe_calc(&snap, st, tx)).unwrap_or_default();
+    let cw = ui.painter().layout_no_wrap(calc.clone(), theme::font(9.75, W::Regular), MUTED).size().x;
+    let w = 260f32.max(cw.min(380.0));
+    let fields = |ui: &mut egui::Ui| {
+        fieldset(ui, &tx.t("latlib.shape"), |ui| {
+            if num_row_in(ui, &tx.t("latlib.num"), "", d, "num", "", 1.0, Some((0.0, 999.0))) {
+                d["num"] = json!(crate::jsmath::js_round(num(d, "num")));
+            }
+            if ty == "turn" {
+                let hands = ["R", "L", "N"].iter().map(|h| (h.to_string(), tx.t(&format!("lathe.hand.{h}")))).collect();
+                combo_row(ui, "lib-hand", &tx.t("lathe.hand"), "", d, "hand", hands);
+                num_row_in(ui, &tx.t("latlib.nose"), "", d, "nose", "mm", 0.1, Some((0.0, 10.0)));
+                num_row_in(ui, &tx.t("latlib.kappa"), &tx.t("latlib.kappaTip"), d, "kappa", "°", 0.5, Some((30.0, 117.0)));
+                num_row_in(ui, &tx.t("latlib.eps"), &tx.t("latlib.epsTip"), d, "eps", "°", 1.0, Some((10.0, 120.0)));
+            }
+            if ty == "groove" {
+                num_row_in(ui, &tx.t("lathe.width"), "", d, "width", "mm", 0.1, Some((0.3, 20.0)));
+            }
+            if ty == "drill" {
+                num_row_in(ui, &tx.t("lathe.stockD"), "", d, "dia", "mm", 0.1, Some((0.3, 100.0)));
+            }
+        });
+        fieldset(ui, &tx.t("latlib.cut"), |ui| {
+            num_row_in(ui, &tx.t(if ty == "turn" { "latlib.ap" } else { "latlib.step" }), "", d, "ap", "mm", 0.05, Some((0.01, 20.0)));
+            num_row_in(ui, &tx.t("latlib.feed"), "", d, "feed", &tx.t("lathe.feedRev"), 0.01, Some((0.001, 2.0)));
+            num_row_in(ui, &tx.t("latlib.vc"), &tx.t("latlib.vcTip"), d, "vcPct", "%", 5.0, Some((1.0, 500.0)));
+        });
+    };
+    te_main(
+        ui,
+        w + 16.0 + 14.0 + 280.0,
+        |ui| {
+            preview_box(ui, w, |ui| {
+                let (r, _) = ui.allocate_exact_size(vec2(260.0, 190.0), Sense::hover());
+                crate::libpics::paint_lathe(ui.painter(), &snap, r.min, 260.0, 190.0);
+                if !calc.is_empty() {
+                    ui.add(egui::Label::new(RichText::new(calc.clone()).font(theme::font(9.75, W::Regular)).color(MUTED)).wrap());
+                }
+            })
+        },
+        fields,
+    );
 }
 
 #[cfg(test)]
@@ -2138,7 +2569,7 @@ mod tests {
                 }
                 let mut d = l.laser.items[0].clone();
                 d["mode"] = json!("fill+line");
-                laser_form(ui, &mut d, &tx);
+                laser_form(ui, &mut crate::icons::Icons::default(), &mut d, &tx);
                 let mut d = l.plasma.items[0].clone();
                 plasma_form(ui, &mut d, &tx);
                 for x in &l.lathe.items {
@@ -2155,6 +2586,54 @@ mod tests {
         });
         assert_eq!(text(&d, "name"), libdata::auto_name(&d, &tx));
         assert!(!text(&d, "name").is_empty());
+    }
+
+    /// Nur Anzeigen ändert keinen Wert (auch krumme oder außerhalb des Bereichs, z. B. aus einer Datei), und kein Feld
+    /// zieht den Editor breiter als den Platz
+    #[test]
+    fn drawing_keeps_the_values_and_the_width() {
+        let tx = Texts::new("de");
+        let l = Libs::load(&Settings::from_map(Default::default()), &tx);
+        let ctx = egui::Context::default();
+        theme::apply(&ctx);
+        for mode in ["line", "fill", "fill+line"] {
+            let mut d = l.laser.items[0].clone();
+            d["mode"] = json!(mode);
+            d["power"] = json!(12.5);
+            d["passes"] = json!(250);
+            let before = d.clone();
+            for _ in 0..3 {
+                let _ = ctx.run_ui(egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1000.0, 900.0))), ..Default::default() }, |ui| {
+                    ui.set_max_width(780.0);
+                    let w = ui.available_width();
+                    laser_form(ui, &mut crate::icons::Icons::default(), &mut d, &tx);
+                    assert!(ui.min_rect().width() <= w + 0.5, "{mode}: {} > {w}", ui.min_rect().width());
+                });
+            }
+            assert_eq!(d, before, "{mode}");
+        }
+        for x in &l.lathe.items {
+            let mut d = x.clone();
+            d["kappa"] = json!(150.25);
+            let before = d.clone();
+            for _ in 0..3 {
+                let _ = ctx.run_ui(egui::RawInput::default(), |ui| lathe_form(ui, &mut d, Some(&Settings::from_map(Default::default())), &tx));
+            }
+            assert_eq!(d, before);
+        }
+        assert_eq!([field_num(1.0), field_num(0.4), field_num(0.1 + 0.2), field_num(1000.0)], ["1", "0.4", "0.3", "1000"]);
+    }
+
+    /// Infozeilen der Liste wie info_line in llibh.rs und plibh.rs
+    #[test]
+    fn list_lines_like_the_app() {
+        let tx = Texts::new("de");
+        let l = json!({ "mode": "line", "power": 100, "speed": 300, "passes": 1, "thickness": 3, "material": "Pappel" });
+        assert_eq!(laser_row_info(&l, &tx), format!("{} · 3 mm Pappel", libdata::layer_info(&l, &tx)));
+        let l = json!({ "mode": "line", "power": 100, "speed": 300, "passes": 1 });
+        assert_eq!(laser_row_info(&l, &tx), libdata::layer_info(&l, &tx));
+        let c = json!({ "speed": 2500, "kerf": 1.5, "pierceDelay": 0.3, "thickness": 2.004, "material": "Stahl", "amps": 40 });
+        assert_eq!(plasma_row_info(&c, &tx), format!("2 mm Stahl 40 A · {}", libdata::cut_info(&c, &tx)));
     }
 
     /// Gemessener Ø wie tooled.rs: Text aus dem Verschleiß, Verschleiß = Nenn-Ø − gemessener Ø, gehört nicht zum Werkzeug
