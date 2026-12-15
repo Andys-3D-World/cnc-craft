@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Rechte der Mac-App ohne Web-Ansicht (Hardened Runtime): Kamera für das Kamera-Fenster, Netzwerk für Maschinen per
+     WLAN/LAN und selbst übersetzter Code: STEP-Dateien liest OpenCascade als WebAssembly (src/stepocct.rs). Ohne dieses
+     Recht beendet macOS das Programm bei der ersten STEP-Datei; allow-jit allein reicht wasmtime nicht (geprüft) -->
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.device.camera</key>
+  <true/>
+  <key>com.apple.security.network.client</key>
+  <true/>
+  <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+  <true/>
+</dict>
+</plist>

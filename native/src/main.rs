@@ -479,6 +479,10 @@ mod meshimport;
 mod stlshade;
 mod modelcore;
 mod stlwin;
+/// STEP-Dateien: OpenCascade (public/occt, WebAssembly) ohne Web-Ansicht, Auftrag im Hintergrund
+mod stepjob;
+mod stepocct;
+mod wasmeh;
 #[path = "../../src-tauri/src/undercut.rs"]
 #[allow(dead_code)]
 mod undercut;
@@ -942,7 +946,7 @@ pub const KEYS: &[&str] = &[
     "nat.rlf.preview", "nat.c3d.sim", "nat.c3d.simTip",
     "nat.exp.title", "nat.sheet.printTip", "nat.sheet.browserErr",
     "nat.prog.tab", "nat.prog.app", "nat.prog.machine", "nat.prog.hist", "nat.prog.grid", "nat.prog.gridStep", "nat.prog.note",
-    "nat.m3d.noStep",
+    "nat.step.wait", "nat.step.more", "nat.step.cancelled", "nat.step.time", "nat.step.broken",
     "nat.sp.halNo",
 ];
 

@@ -524,6 +524,9 @@ impl App {
             // 3D-Modell: wieder mit Ansicht und Schnitthöhe, vorbelegt mit denen vom letzten Mal (reimport_bytes in impmgr.rs)
             let last = self.project.beds.iter().flatten().filter(|s| s.get("source").and_then(Value::as_str) == Some(source)).find_map(|s| reimport::clean_imp(s.get("imp")).and_then(|i| i.m));
             self.log(self.tx.tv("stl.reading", &[("name", name.to_string())]));
+            if crate::stepjob::is_step(name) {
+                return self.step_open(name.to_string(), bytes.to_vec(), crate::stepjob::Goal::Reimport(source.to_string(), last));
+            }
             match crate::modelcore::read(&self.tx, name, bytes) {
                 Ok((m, lines)) => {
                     for l in lines {

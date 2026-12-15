@@ -17,12 +17,16 @@
     ],
     "resources": {
       "../public/fonts": "public/fonts",
-      "../public/licenses": "public/licenses"
+      "../public/licenses": "public/licenses",
+      "../public/occt/occt-import-js.wasm": "public/occt/occt-import-js.wasm",
+      "../public/occt/README.md": "public/occt/README.md",
+      "../public/occt/license.occt.txt": "public/occt/license.occt.txt",
+      "../public/occt/license.occt-import-js.txt": "public/occt/license.occt-import-js.txt"
     },
     "macOS": {
       "minimumSystemVersion": "10.15",
       "signingIdentity": "-",
-      "entitlements": "../src-tauri/Entitlements.plist"
+      "entitlements": "Entitlements.plist"
     },
     "publisher": "Andys 3D World",
     "copyright": "© 2026 Andys 3D World – GPL-3.0-or-later",
