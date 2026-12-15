@@ -659,7 +659,7 @@ fn library() -> Result<Arc<Library>, Fail> {
     if let Some(l) = &*l {
         return Ok(l.clone());
     }
-    let path = crate::fontlib::root().ok_or_else(|| Fail::Library("public/occt".into()))?.join("public/occt/occt-import-js.wasm");
+    let path = crate::fontlib::root().and_then(|f| f.parent()).ok_or_else(|| Fail::Library("public/occt".into()))?.join("occt/occt-import-js.wasm");
     let wasm = std::fs::read(&path).map_err(|e| Fail::Library(format!("occt-import-js.wasm: {e}")))?;
     // Tests schreiben nichts in den Datenordner
     let keep = if cfg!(test) { None } else { eframe::storage_dir(crate::gpu::APP_ID).map(|d| d.join("step-code.bin")) };

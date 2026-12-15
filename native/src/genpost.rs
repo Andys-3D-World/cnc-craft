@@ -295,7 +295,7 @@ mod tests {
     /// Laser: Falz auf eigener schwacher Ebene vor dem Schnitt – nie in der Schnitt-Ebene
     #[test]
     fn folds_get_their_own_layer_before_the_cut() {
-        let cuts = json!([{ "id": "f", "name": "Fill", "color": "#ff4040", "mode": "fill", "power": 30 }, { "id": "c1", "name": "Cut", "color": "#3d8bff", "mode": "line", "power": 90, "speed": 400, "passes": 2, "air": true }]);
+        let cuts = json!([{ "id": "f", "name": "Fill", "color": "#ff4040", "mode": "fill", "power": 30, "speed": 2000 }, { "id": "c1", "name": "Cut", "color": "#3d8bff", "mode": "line", "power": 90, "speed": 400, "passes": 2, "air": true }]);
         let mut p = project(cuts.clone());
         let made = box_shapes("laser", "{}", &mut p);
         let l = layers(&p);
