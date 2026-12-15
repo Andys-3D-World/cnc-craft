@@ -44,6 +44,8 @@ pub struct A2 {
     /// Materialansicht (matview.rs): gewähltes Material und seine Kachel als Textur
     pub mat_view: Option<crate::matview::Mat>,
     pub mat_tiles: crate::matview::Tiles,
+    /// Fräserbreite als Fläche, zwischengespeichert (toolview.rs)
+    pub bands: std::cell::RefCell<crate::toolview::BandCache>,
 }
 
 impl A2 {
@@ -190,7 +192,7 @@ impl App {
         }
         let tools = crate::toolview::Tools::load(&Settings::load());
         let mode = self.project.bed_mode(self.project.active).to_string();
-        crate::toolview::paint(p, &self.view, vr, &mode, self.project.shapes(), &tools);
+        crate::toolview::paint(p, &self.view, vr, &mode, self.project.shapes(), &tools, &mut self.a2.bands.borrow_mut());
     }
 
     /// Herz: Unterstützen (wie die Blase der App, topw.rs)

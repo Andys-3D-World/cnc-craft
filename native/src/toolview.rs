@@ -117,12 +117,8 @@ pub fn band_paths(s: &Value, d: f64) -> Vec<(Vec<[f64; 2]>, bool)> {
         if !(r > 0.01) {
             return Vec::new();
         }
-        let k = 96;
-        let ring = (0..k).map(|i| {
-            let a = i as f64 / k as f64 * std::f64::consts::TAU;
-            [n("x") + r * a.cos(), n("y") + r * a.sin()]
-        });
-        return vec![(ring.collect(), true)];
+        // wie ring() in src-ui/lib.rs
+        return vec![(shapes::make_ellipse_points(n("x"), n("y"), r, r).iter().map(|q| [q.x, q.y]).collect(), true)];
     }
     let mut out = Vec::new();
     for p in shapes::shape_to_paths(s) {
@@ -183,29 +179,168 @@ pub fn badges(tools: &Tools, shapes_: &[Value]) -> Vec<(String, Color32, f64, f6
     groups.into_iter().map(|(_, i, x, y)| (format!("T{}", i + 1), hex(TOOL_COLORS[i % TOOL_COLORS.len()]), x, y)).collect()
 }
 
+/// Band einer Form als Fläche (Welt-Pixel): wie die App jedes Pixel nur einmal (Schablone in src-ui/lib.rs), sonst
+/// werden Ecken und kleine Löcher dunkler – geschlossene Bahnen werden um den Fräser-Radius nach außen und innen
+/// versetzt und gerade/ungerade gefüllt (kleines Loch = volle Scheibe), offene Bahnen bleiben Linien
+#[derive(Default)]
+pub struct BandArea {
+    pub col: Color32,
+    pub w_px: f32,
+    pub tris: Vec<[f32; 2]>,
+    pub lines: Vec<Vec<[f64; 2]>>,
+    pub dots: Vec<[f64; 2]>,
+    /// Haltestege auf der Bahn (gelbe Stücke, so breit wie der Fräser)
+    pub tabs: Vec<Vec<[f64; 2]>>,
+}
+
+/// `tabs`: Art der Haltestege wie look.tabs in src/view2dRust.ts ("mill" mit Höhe, "plasma" ohne)
+pub fn band_area(s: &Value, d: f64, col: Color32, tabs: &str) -> BandArea {
+    let rt = d / 2.0 * MM_TO_PX;
+    let mut a = BandArea { col, w_px: (d * MM_TO_PX) as f32, ..Default::default() };
+    let mut rings: Vec<Vec<[f64; 2]>> = Vec::new();
+    for (pts, closed) in band_paths(s, d) {
+        if pts.len() == 2 && pts[0] == pts[1] {
+            a.dots.push(pts[0]);
+        } else if closed && pts.len() > 2 {
+            rings.extend(polyoffset::offset_polygon(&pts, rt, 0.05));
+            rings.extend(polyoffset::offset_polygon(&pts, -rt, 0.05));
+        } else {
+            a.lines.push(pts);
+        }
+    }
+    a.tris = crate::matview::even_odd_tris(&rings);
+    // Bahn der Haltestege: erste versetzte Kontur (außen/innen; nicht bei Taschen, wie tab_ring in src-ui/lib.rs)
+    let m = s.get("millingMode").and_then(Value::as_str).filter(|m| !m.is_empty()).unwrap_or("outside");
+    if m == "outside" || m == "inside" {
+        if let Some((ring, _)) = band_paths(s, d).into_iter().find(|(p, c)| *c && p.len() > 2) {
+            a.tabs = tab_pieces(s, &ring, rt, tabs == "mill");
+        }
+    }
+    a
+}
+
+fn cum_of(ring: &[[f64; 2]]) -> Vec<f64> {
+    let mut cum = vec![0.0];
+    for i in 1..=ring.len() {
+        let (a, b) = (ring[i - 1], ring[i % ring.len()]);
+        cum.push(cum[i - 1] + (b[0] - a[0]).hypot(b[1] - a[1]));
+    }
+    cum
+}
+
+/// Punkt nach Länge s auf dem geschlossenen Ring (point_at in src-ui/lib.rs)
+fn point_at(ring: &[[f64; 2]], cum: &[f64], s: f64) -> [f64; 2] {
+    let l = cum[cum.len() - 1];
+    let s = ((s % l) + l) % l;
+    let mut i = 1;
+    while i < cum.len() - 1 && cum[i] < s {
+        i += 1;
+    }
+    let (a, b) = (ring[i - 1], ring[i % ring.len()]);
+    let f = (s - cum[i - 1]) / (cum[i] - cum[i - 1]).max(1e-12);
+    [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]
+}
+
+/// Stücke der Haltestege auf der Bahn (tab_pieces in src-ui/lib.rs): je Steg 7 Punkte über die Steglänge
+pub fn tab_pieces(s: &Value, ring: &[[f64; 2]], r_px: f64, need_height: bool) -> Vec<Vec<[f64; 2]>> {
+    let n = |k: &str| s.get(k).and_then(|v| v.as_f64().or_else(|| v.as_str().and_then(|t| t.trim().parse().ok()))).filter(|v: &f64| v.is_finite()).unwrap_or(0.0);
+    let (len, h) = (n("tabLen"), n("tabH"));
+    if len <= 0.0 || (need_height && h <= 0.0) || ring.len() < 3 {
+        return vec![];
+    }
+    let manual = s.get("tabMode").and_then(Value::as_str) == Some("manual");
+    let pts: Vec<f64> = s.get("tabPts").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_f64).collect()).unwrap_or_default();
+    let count = n("tabN").round();
+    if (manual && pts.is_empty()) || (!manual && count <= 0.0) {
+        return vec![];
+    }
+    let cum = cum_of(ring);
+    let total = cum[cum.len() - 1];
+    let centers: Vec<f64> = if manual {
+        let Some(world) = crate::tabtool::outline(s) else { return vec![] };
+        let world: Vec<[f64; 2]> = world.iter().map(|q| [q.x, q.y]).collect();
+        let wcum = cum_of(&world);
+        let ring_pt: Vec<crate::shapes::Pt> = ring.iter().map(|q| crate::shapes::Pt { x: q[0], y: q[1] }).collect();
+        pts.iter()
+            .filter_map(|&f| {
+                let w = point_at(&world, &wcum, f * wcum[wcum.len() - 1]);
+                let (at, d) = crate::tabtool::project(&ring_pt, &cum, crate::shapes::Pt { x: w[0], y: w[1] });
+                (d <= r_px * 1.5 + 2.0).then_some(at)
+            })
+            .collect()
+    } else {
+        (0..count as usize).map(|k| (k as f64 + 0.5) / count * total).collect()
+    };
+    let lp = len * MM_TO_PX;
+    if !manual && total / (centers.len().max(1) as f64) < 3.0 * (lp / 2.0 + r_px) {
+        return vec![];
+    }
+    centers.iter().map(|c| (0..=6).map(|j| point_at(ring, &cum, c - lp / 2.0 + lp * j as f64 / 6.0)).collect()).collect()
+}
+
+/// zwischengespeicherte Bänder (neu nur, wenn sich Zeichnung, Modus oder Werkzeuge ändern)
+#[derive(Default)]
+pub struct BandCache {
+    key: u64,
+    areas: Vec<BandArea>,
+}
+
+fn cache_key(version: u64, mode: &str, shapes_: &[Value], tools: &Tools) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    version.hash(&mut h);
+    mode.hash(&mut h);
+    shapes_.len().hash(&mut h);
+    for t in tools.list.iter().chain(tools.cuts.iter()) {
+        t.to_string().hash(&mut h);
+    }
+    tools.active.hash(&mut h);
+    tools.active_cut.hash(&mut h);
+    h.finish()
+}
+
 /// Bänder und Marken über die Zeichenfläche malen
-pub fn paint(p: &egui::Painter, view: &View, vr: Rect, mode: &str, shapes_: &[Value], tools: &Tools) {
+pub fn paint(p: &egui::Painter, view: &View, vr: Rect, mode: &str, shapes_: &[Value], tools: &Tools, cache: &mut BandCache) {
     let scr = |q: [f64; 2]| view.to_screen(vr, q[0] as f32, q[1] as f32);
     let k = view.scale;
-    let mut segs = 0usize;
-    for s in shapes_ {
-        let Some((d, col)) = band(tools, mode, s) else { continue };
-        let w = ((d * MM_TO_PX) as f32 * k).max(1.0);
-        let st = Stroke::new(w, col.gamma_multiply(BAND_ALPHA));
-        for (pts, closed) in band_paths(s, d) {
-            segs += pts.len();
-            if segs > 200_000 {
-                return;
+    let key = cache_key(view.version(), mode, shapes_, tools);
+    if cache.key != key {
+        cache.key = key;
+        cache.areas.clear();
+        let mut segs = 0usize;
+        for s in shapes_ {
+            let Some((d, col)) = band(tools, mode, s) else { continue };
+            let a = band_area(s, d, col.gamma_multiply(BAND_ALPHA), if mode == "plasma" { "plasma" } else { "mill" });
+            segs += a.tris.len() + a.lines.iter().map(Vec::len).sum::<usize>();
+            if segs > 600_000 {
+                break;
             }
-            if pts.len() == 2 && pts[0] == pts[1] {
-                p.circle_filled(scr(pts[0]), w / 2.0, st.color);
-                continue;
+            cache.areas.push(a);
+        }
+    }
+    for a in &cache.areas {
+        let w = (a.w_px * k).max(1.0);
+        if !a.tris.is_empty() {
+            let mut m = egui::Mesh::default();
+            for q in &a.tris {
+                m.colored_vertex(view.to_screen(vr, q[0], q[1]), a.col);
             }
-            let mut line: Vec<egui::Pos2> = pts.iter().map(|q| scr(*q)).collect();
-            if closed {
-                line.push(line[0]);
-            }
-            p.add(egui::Shape::line(line, st));
+            m.indices = (0..a.tris.len() as u32).collect();
+            p.add(egui::Shape::mesh(m));
+        }
+        for q in &a.dots {
+            p.circle_filled(scr(*q), w / 2.0, a.col);
+        }
+        for l in &a.lines {
+            p.add(egui::Shape::line(l.iter().map(|q| scr(*q)).collect(), Stroke::new(w, a.col)));
+        }
+    }
+    // Haltestege über den Bändern: gelb, so breit wie der Fräser, mindestens 5 Punkte (wie die App)
+    let tab_col = Color32::from_rgba_unmultiplied(255, 210, 63, 230);
+    for a in &cache.areas {
+        let w = (a.w_px * k).max(5.0);
+        for t in &a.tabs {
+            p.add(egui::Shape::line(t.iter().map(|q| scr(*q)).collect(), Stroke::new(w, tab_col)));
         }
     }
     if mode == "laser" || mode == "plasma" || mode == "lathe" || mode == "plotter" {
@@ -236,6 +371,45 @@ mod tests {
 
     fn tools() -> Tools {
         Tools { list: vec![json!({"id": "a", "diameter": 3}), json!({"id": "b", "diameter": 6})], active: None, cuts: vec![], active_cut: None }
+    }
+
+    fn tri_area(t: &[[f32; 2]]) -> f64 {
+        t.chunks(3).map(|c| (((c[1][0] - c[0][0]) * (c[2][1] - c[0][1]) - (c[2][0] - c[0][0]) * (c[1][1] - c[0][1])) as f64 / 2.0).abs()).sum()
+    }
+
+    #[test]
+    fn band_is_an_area_painted_once() {
+        let px = MM_TO_PX;
+        // Loch Ø5, innen, Fräser Ø4: Bahn r = 0,5 mm, Band bis 2,5 mm = volle Scheibe ohne Überlappung
+        let h = json!({"type": "circle", "x": 0, "y": 0, "w": 2.5 * px, "h": 2.5 * px, "millingMode": "inside"});
+        let a = band_area(&h, 4.0, Color32::WHITE, "mill");
+        let disc = std::f64::consts::PI * (2.5 * px).powi(2);
+        assert!((tri_area(&a.tris) - disc).abs() / disc < 0.01, "{} vs {disc}", tri_area(&a.tris));
+        // großer Kreis außen: Ring 4 mm breit um r = 22 mm
+        let c = json!({"type": "circle", "x": 0, "y": 0, "w": 20.0 * px, "h": 20.0 * px, "millingMode": "outside"});
+        let a = band_area(&c, 4.0, Color32::WHITE, "mill");
+        let ring = std::f64::consts::PI * ((24.0 * px).powi(2) - (20.0 * px).powi(2));
+        assert!((tri_area(&a.tris) - ring).abs() / ring < 0.01);
+        assert!(a.lines.is_empty() && a.dots.is_empty());
+    }
+
+    #[test]
+    fn tabs_sit_on_the_tool_path() {
+        let px = MM_TO_PX;
+        let c = json!({"type": "circle", "x": 0, "y": 0, "w": 50.0 * px, "h": 50.0 * px, "millingMode": "outside", "tabN": 4, "tabLen": 6, "tabH": 2});
+        let a = band_area(&c, 4.0, Color32::WHITE, "mill");
+        assert_eq!(a.tabs.len(), 4);
+        for t in &a.tabs {
+            assert_eq!(t.len(), 7);
+            for q in t {
+                assert!(((q[0].hypot(q[1])) / px - 52.0).abs() < 0.05);
+            }
+            let l: f64 = t.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum();
+            assert!((l / px - 6.0).abs() < 0.05);
+        }
+        // ohne Höhe bei der Fräse: keine Stege; Tasche: keine
+        assert!(band_area(&json!({"type": "circle", "x": 0, "y": 0, "w": 50.0 * px, "millingMode": "outside", "tabN": 4, "tabLen": 6}), 4.0, Color32::WHITE, "mill").tabs.is_empty());
+        assert!(band_area(&json!({"type": "circle", "x": 0, "y": 0, "w": 50.0 * px, "millingMode": "pocket", "tabN": 4, "tabLen": 6, "tabH": 2}), 4.0, Color32::WHITE, "mill").tabs.is_empty());
     }
 
     #[test]
