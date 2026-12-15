@@ -152,6 +152,7 @@ fn bad_label(f: &str) -> &'static str {
         "name" => "tool.name",
         "dia" => "tool.dia",
         "wear" => "tl.g.wear",
+        "real" => "tl.g.realDia",
         "tip" => "tl.g.tip",
         "angle" => "tl.g.angle",
         _ => "tl.g.pitch",
@@ -953,15 +954,15 @@ impl App {
         let ki = KINDS.iter().position(|x| *x == k).unwrap_or(0);
         let Some((_, id, d)) = self.lib.draft.clone() else { return };
         let mut d = d;
-        // Werkstoff des Rechners gehört nicht zum Werkzeug
-        if let Some(m) = d.as_object_mut() {
-            m.remove("_mat");
-        }
+        // Werkstoff des Rechners und Text des gemessenen Ø gehören nicht zum Werkzeug
+        let real_given = !text(&d, "_real").trim().is_empty();
+        strip_ui(&mut d);
         if k == Kind::Tools {
             let name = text(&d, "name").trim().to_string();
             d["name"] = json!(name);
             if let Some(b) = bad_tool_field(&d) {
-                self.lib.bad = Some(b);
+                // falscher Verschleiß aus dem gemessenen Ø: dieses Feld nennen (bad_field in toolh.rs)
+                self.lib.bad = Some(if b == "wear" && real_given { "real" } else { b });
                 return;
             }
         } else if k != Kind::Lathe && text(&d, "name").trim().is_empty() {
@@ -1303,6 +1304,28 @@ fn clip(s: &str, w: f32, ui: &egui::Ui, f: &egui::FontId) -> String {
 
 // ------------------------------------------------------------------ Formular-Zeilen
 
+/// Felder nur für den Editor (Werkstoff des Rechners, Text des gemessenen Ø) – gehören nicht zum Werkzeug
+fn strip_ui(d: &mut Value) {
+    if let Some(m) = d.as_object_mut() {
+        m.remove("_mat");
+        m.remove("_real");
+    }
+}
+/// Text des Felds „Gemessener Ø“ zum Verschleiß (edit_data in toolh.rs): Nenn-Ø − Verschleiß, leer ohne Verschleiß
+fn real_text(d: &Value) -> String {
+    let w = d.get("wearOffset").and_then(Value::as_f64).unwrap_or(0.0);
+    if w != 0.0 && !w.is_nan() {
+        js(crate::matdbwin::parse_float(&crate::jsmath::to_fixed(num(d, "diameter") - w, 4)))
+    } else {
+        String::new()
+    }
+}
+/// `dlg::fix(v, 4)` der App: gerundet auf 4 Stellen, ohne Nullen am Ende
+fn fix4(v: f64) -> f64 {
+    let r = crate::matdbwin::parse_float(&crate::jsmath::to_fixed(v, 4));
+    if r == 0.0 { 0.0 } else { r }
+}
+
 /// Zahl im Feld key; true = geändert
 fn num_row(ui: &mut egui::Ui, label: &str, tip: &str, d: &mut Value, key: &str, unit: &str, step: f64) -> bool {
     let l = ui.label(label);
@@ -1310,16 +1333,40 @@ fn num_row(ui: &mut egui::Ui, label: &str, tip: &str, d: &mut Value, key: &str, 
         l.on_hover_text(plain(tip));
     }
     let mut v = d.get(key).and_then(Value::as_f64).unwrap_or(0.0);
-    let mut dv = crate::calcnum::dv(egui::DragValue::new(&mut v)).speed(step * 0.2).max_decimals(4);
-    if !unit.is_empty() {
-        dv = dv.suffix(format!(" {unit}"));
-    }
-    let ch = ui.add(dv).changed();
+    let ch = num_unit(ui, &mut v, step, unit, None);
     if ch {
         d[key] = libdata::js_json(json!(v));
     }
     ui.end_row();
     ch
+}
+/// Zahlfeld mit der Einheit rechts daneben (dlg-num der App: Feld 90 px, Einheit 46 px)
+fn num_unit(ui: &mut egui::Ui, v: &mut f64, step: f64, unit: &str, range: Option<(f64, f64)>) -> bool {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 5.0;
+        let mut dv = crate::calcnum::dv(egui::DragValue::new(v)).speed(step * 0.2).max_decimals(4);
+        if let Some((lo, hi)) = range {
+            dv = dv.range(lo..=hi);
+        }
+        let ch = ui.add_sized([90.0, 20.0], dv).changed();
+        unit_label(ui, unit);
+        ch
+    })
+    .inner
+}
+fn unit_label(ui: &mut egui::Ui, unit: &str) {
+    let (r, _) = ui.allocate_exact_size(vec2(46.0, 18.0), Sense::hover());
+    ui.painter().text(pos2(r.min.x, r.center().y), egui::Align2::LEFT_CENTER, unit, theme::font(9.4, W::Regular), MUTED);
+}
+/// Namens-Zeile über die ganze Breite (te-name der App: Feld bis 360 px)
+fn name_row(ui: &mut egui::Ui, label: &str, d: &mut Value, key: &str, hint: &str) {
+    ui.horizontal(|ui| {
+        ui.label(label);
+        let mut s = text(d, key).to_string();
+        if ui.add(egui::TextEdit::singleline(&mut s).hint_text(hint).desired_width(ui.available_width().min(360.0))).changed() {
+            d[key] = json!(s);
+        }
+    });
 }
 fn check_row(ui: &mut egui::Ui, label: &str, tip: &str, d: &mut Value, key: &str) -> bool {
     let l = ui.label(label);
@@ -1422,6 +1469,9 @@ fn tool_preview(ui: &mut egui::Ui, t: &Value, tx: &Texts) {
     });
 }
 
+/// Knöpfe für die Zahl der Schneiden (FLUTE_CHOICES in tooled.rs)
+const FLUTE_CHOICES: [u32; 5] = [1, 2, 3, 4, 6];
+
 /// Editor eines Fräsers (tooled.rs): Name, Art, Maße je Art, Schnittwerte mit Rechner, Notiz
 #[allow(clippy::too_many_arguments)]
 fn tool_form(ui: &mut egui::Ui, d: &mut Value, is_new: bool, last_auto: &mut Option<String>, calc_res: &mut String, libs: Option<&Libs>, tx: &Texts, _act: &mut Option<&str>) {
@@ -1429,6 +1479,13 @@ fn tool_form(ui: &mut egui::Ui, d: &mut Value, is_new: bool, last_auto: &mut Opt
     let head = if is_new { tx.t("tool.newTitle") } else { text(d, "name").to_string() };
     ui.label(RichText::new(head).font(theme::font(14.0, W::Bold)).color(TEXT));
     ui.add_space(6.0);
+    // Bezeichnung über die ganze Breite, darunter die Arten (te-name, te-types in tooled.rs)
+    name_row(ui, &tx.t("tool.name"), d, "name", &tx.t("lib.namePh"));
+    ui.add_space(6.0);
+    // Text des Felds „Gemessener Ø“ (nur im Editor; folgt dem Verschleiß, solange er nicht getippt wird)
+    if d.get("_real").is_none() {
+        d["_real"] = json!(real_text(d));
+    }
     // Art: Knöpfe mit kleinem Bild (toolIconSvg 30 × 46 wie type_button_html in toolh.rs)
     let defs = Libs::type_defaults();
     ui.horizontal_wrapped(|ui| {
@@ -1445,12 +1502,9 @@ fn tool_form(ui: &mut egui::Ui, d: &mut Value, is_new: bool, last_auto: &mut Opt
     let single = ty == "threadmill" && d.get("threadSingle") == Some(&Value::Bool(true));
     // Bild links neben den Feldern (te-preview), bei schmalem Fenster darüber
     let mut snap = d.clone();
-    if let Some(m) = snap.as_object_mut() {
-        m.remove("_mat");
-    }
+    strip_ui(&mut snap);
     let mut fields = |ui: &mut egui::Ui| {
     egui::Grid::new("lib-tool").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
-        text_row(ui, &tx.t("tool.name"), d, "name", &tx.t("lib.namePh"), false);
         theme::section(ui, &tx.t("tl.geometry"));
         ui.end_row();
         let before = num(d, "diameter");
@@ -1460,13 +1514,36 @@ fn tool_form(ui: &mut egui::Ui, d: &mut Value, is_new: bool, last_auto: &mut Opt
         if after != before && after > 0.0 && !matches!(ty.as_str(), "vbit" | "chamfer" | "countersink" | "facemill" | "taper") && (num(d, "shankDia") - before).abs() < 1e-6 {
             d["shankDia"] = libdata::js_json(json!(after));
         }
+        // Gemessener Ø und Verschleiß hängen zusammen: Verschleiß = Nenn-Ø − gemessener Ø (on_input in tooled.rs)
+        let real_now = |d: &Value| crate::matdbwin::parse_float(text(d, "_real"));
+        if after != before {
+            let real = real_now(d);
+            if real > 0.0 && after > 0.0 {
+                d["wearOffset"] = libdata::js_json(json!(fix4(after - real)));
+            }
+        }
         if !(cone || ty == "taper") {
-            num_row(ui, &tx.t("tl.g.wear"), &tx.t("tl.wearTip"), d, "wearOffset", "mm", 0.01);
-            let w = num(d, "wearOffset");
-            if w != 0.0 {
-                ui.label("");
-                ui.label(RichText::new(tx.tv("tl.wearInfo", &[("d", libdata::fmt((num(d, "diameter") - w).max(0.01)))])).color(MUTED));
-                ui.end_row();
+            let l = ui.label(tx.t("tl.g.realDia"));
+            l.on_hover_text(plain(&tx.t("tl.realDiaTip")));
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 5.0;
+                let mut s = text(d, "_real").to_string();
+                let edit = egui::TextEdit::singleline(&mut s).hint_text(js(num(d, "diameter"))).align(egui::Align2::RIGHT_CENTER).desired_width(90.0);
+                if ui.add(edit).on_hover_text(plain(&tx.t("tl.realDiaTip"))).changed() {
+                    d["_real"] = json!(s);
+                    let (real, dia) = (real_now(d), num(d, "diameter"));
+                    if real > 0.0 && dia > 0.0 {
+                        d["wearOffset"] = libdata::js_json(json!(fix4(dia - real)));
+                    } else {
+                        d["wearOffset"] = json!(0);
+                    }
+                }
+                unit_label(ui, "mm");
+            });
+            ui.end_row();
+            if num_row(ui, &tx.t("tl.g.wear"), &tx.t("tl.wearTip"), d, "wearOffset", "mm", 0.01) {
+                let (w, dia) = (num(d, "wearOffset"), num(d, "diameter"));
+                d["_real"] = json!(if w != 0.0 && !w.is_nan() && dia > 0.0 { js(fix4(dia - w)) } else { String::new() });
             }
         }
         num_row(ui, &tx.t("tl.g.shank"), "", d, "shankDia", "mm", 0.1);
@@ -1494,7 +1571,27 @@ fn tool_form(ui: &mut egui::Ui, d: &mut Value, is_new: bool, last_auto: &mut Opt
         if ty == "bullnose" {
             num_row(ui, &tx.t("tl.g.corner"), "", d, "cornerR", "mm", 0.1);
         }
-        num_row(ui, &tx.t("tl.g.flutes"), "", d, "flutes", "", 1.0);
+        // Schneiden: Knöpfe 1/2/3/4/6 und ein Zahlfeld (te-flutes in tooled.rs)
+        ui.label(tx.t("tl.g.flutes"));
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 3.0;
+            let z_now = num(d, "flutes");
+            for z in FLUTE_CHOICES {
+                let on = z_now == z as f64;
+                let b = egui::Button::new(RichText::new(z.to_string()).size(11.0).color(if on { Color32::WHITE } else { TEXT }))
+                    .fill(if on { ACCENT } else { Color32::TRANSPARENT })
+                    .stroke(Stroke::new(1.0, if on { ACCENT } else { BORDER }))
+                    .corner_radius(5);
+                if ui.add_sized([26.0, 20.0], b).clicked() {
+                    d["flutes"] = json!(z);
+                }
+            }
+            let mut z = num(d, "flutes");
+            if ui.add_sized([46.0, 20.0], crate::calcnum::dv(egui::DragValue::new(&mut z)).speed(0.2).range(1.0..=12.0).max_decimals(0)).changed() {
+                d["flutes"] = libdata::js_json(json!(z));
+            }
+        });
+        ui.end_row();
         if !(cone && ty != "drill") {
             let helix = ["up", "down", "compression", "straight"].iter().map(|h| (h.to_string(), tx.t(&format!("tl.helix.{h}")))).collect();
             combo_row(ui, "lib-helix", &tx.t("tl.g.helix"), &tx.t("tl.helixTip"), d, "helix", helix);
@@ -1539,9 +1636,7 @@ fn tool_form(ui: &mut egui::Ui, d: &mut Value, is_new: bool, last_auto: &mut Opt
             ui.label("");
             if ui.button(tx.t("tl.calc")).on_hover_text(tx.t("tl.calcTip")).clicked() {
                 let mut t = d.clone();
-                if let Some(m) = t.as_object_mut() {
-                    m.remove("_mat");
-                }
+                strip_ui(&mut t);
                 let m = text(&mat, "m").to_string();
                 let c = l.calc_cut(&t, &m);
                 for (k, f) in [("rpm", "rpm"), ("feedrate", "feedrate"), ("plungeFeed", "plungeFeed"), ("stepZ", "stepZ")] {
@@ -1562,9 +1657,7 @@ fn tool_form(ui: &mut egui::Ui, d: &mut Value, is_new: bool, last_auto: &mut Opt
             }
             // Belastung bei voller Nut (load_html in toolh.rs) für das Material des Rechners
             let mut t = d.clone();
-            if let Some(o) = t.as_object_mut() {
-                o.remove("_mat");
-            }
+            strip_ui(&mut t);
             let m = text(&mat, "m").to_string();
             let st = &l.tools.settings;
             let load = crate::toolpic::cut_load(&t, &m, &l.calc_cut(&t, &m), num(st, "spindleW"), num(st, "maxRpm"));
@@ -1660,8 +1753,12 @@ fn plasma_form(ui: &mut egui::Ui, d: &mut Value, tx: &Texts) {
     let head = if id_of(d).is_empty() { tx.t("plasma.newTitle") } else { text(d, "name").to_string() };
     ui.label(RichText::new(head).font(theme::font(14.0, W::Bold)).color(TEXT));
     ui.add_space(6.0);
+    // Name über die ganze Breite, darunter Bild links und Felder rechts (te-main in plasmalib.rs)
+    name_row(ui, &tx.t("laser.name"), d, "name", &tx.t("plasma.namePh"));
+    ui.add_space(6.0);
+    let snap = d.clone();
+    let mut fields = |ui: &mut egui::Ui| {
     egui::Grid::new("lib-plasma").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
-        text_row(ui, &tx.t("laser.name"), d, "name", &tx.t("plasma.namePh"), false);
         theme::section(ui, &tx.t("plib.material"));
         ui.end_row();
         color_row(ui, &tx.t("laser.color"), d);
@@ -1680,6 +1777,101 @@ fn plasma_form(ui: &mut egui::Ui, d: &mut Value, tx: &Texts) {
         num_row(ui, &tx.t("plasma.pierceDelay"), &tx.t("plib.pdTip"), d, "pierceDelay", "s", 0.1);
         num_row(ui, &tx.t("plasma.cutHeight"), &tx.t("plib.chTip"), d, "cutHeight", "mm", 0.1);
         text_row(ui, &tx.t("tl.notes"), d, "notes", &tx.t("plib.notesPh"), true);
+    });
+    };
+    if ui.available_width() >= 600.0 {
+        ui.horizontal_top(|ui| {
+            plasma_preview(ui, &snap, tx);
+            ui.add_space(10.0);
+            ui.vertical(|ui| fields(ui));
+        });
+    } else {
+        plasma_preview(ui, &snap, tx);
+        ui.add_space(8.0);
+        fields(ui);
+    }
+}
+
+/// Werte des Bilds wie `preview` in plibh.rs: Zahl ab 0, sonst 0
+fn nz(v: f64) -> f64 {
+    if v.is_finite() && v >= 0.0 { v } else { 0.0 }
+}
+/// `String(Math.round(v * 100) / 100)`
+fn f2(v: f64) -> String {
+    crate::jsmath::js_num(crate::jsmath::js_round(v * 100.0) / 100.0)
+}
+
+/// Seitenansicht des Plasma-Schnitts (preview_svg in plibh.rs, 260 × 210): Brenner beim Einstechen (blass) und beim
+/// Schneiden, Blech mit Schnittspalt, Anfahrt, Lichtbogen, Maße der Höhen und die Namen; darunter die Kurzinfo
+fn plasma_preview(ui: &mut egui::Ui, d: &Value, tx: &Texts) {
+    let n = |k: &str| nz(num(d, k));
+    let (pierce_h, cut_h, delay, lead, kerf_mm, thick) = (n("pierceHeight"), n("cutHeight"), n("pierceDelay"), n("leadIn"), n("kerf"), n("thickness"));
+    ui.vertical(|ui| {
+        ui.set_width(260.0);
+        let (r, _) = ui.allocate_exact_size(vec2(260.0, 210.0), Sense::hover());
+        let p = ui.painter_at(r);
+        let at = |x: f64, y: f64| pos2(r.min.x + x as f32, r.min.y + y as f32);
+        let (w, h) = (260.0, 210.0);
+        let plate_top = 150.0;
+        let th = if thick == 0.0 || thick.is_nan() { 3.0 } else { thick };
+        let plate_h = 6f64.max(26f64.min(th * 3.0));
+        let sc = 9.0;
+        let ph = 60f64.min(4f64.max(pierce_h * sc));
+        let ch = 60f64.min(3f64.max(cut_h * sc));
+        let (xp, xc) = (70.0, 190.0);
+        let kerf = 3f64.max(18f64.min(kerf_mm * 5.0));
+        let col = hex(text(d, "color"));
+        p.rect(Rect::from_min_size(at(1.0, 1.0), vec2(w as f32 - 2.0, h as f32 - 2.0)), 12, hex("#121218"), Stroke::new(1.0, Color32::from_white_alpha(20)), StrokeKind::Inside);
+        // Blech mit Schnittspalt unter dem Brenner
+        let plate = hex("#6d727c");
+        p.rect_filled(Rect::from_min_size(at(14.0, plate_top), vec2((xc - kerf / 2.0 - 14.0) as f32, plate_h as f32)), 0, plate);
+        p.rect_filled(Rect::from_min_size(at(xc + kerf / 2.0, plate_top), vec2((w - 14.0 - xc - kerf / 2.0) as f32, plate_h as f32)), 0, plate);
+        // Anfahrt
+        p.extend(egui::Shape::dashed_line(&[at(xp, plate_top - 3.0), at(xc - 8.0, plate_top - 3.0)], Stroke::new(2.0, col), 5.0, 3.0));
+        p.add(egui::Shape::line(vec![at(xc - 14.0, plate_top - 7.0), at(xc - 6.0, plate_top - 3.0), at(xc - 14.0, plate_top + 1.0)], Stroke::new(2.0, col)));
+        // Brenner: beim Einstechen blass und gestrichelt, beim Schneiden voll
+        let torch = |x: f64, gap: f64, ghost: bool| {
+            let y = plate_top - gap;
+            let a = if ghost { 140 } else { 255 };
+            let fade = |c: Color32| Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), a);
+            let body = vec![at(x - 15.0, y - 62.0), at(x + 15.0, y - 62.0), at(x + 15.0, y - 22.0), at(x + 7.0, y - 6.0), at(x - 7.0, y - 6.0), at(x - 15.0, y - 22.0)];
+            p.add(egui::Shape::convex_polygon(body.clone(), fade(hex("#3a3a48")), Stroke::NONE));
+            let edge = Stroke::new(1.2, fade(hex("#8a8aa0")));
+            if ghost {
+                let mut ring = body.clone();
+                ring.push(body[0]);
+                p.extend(egui::Shape::dashed_line(&ring, edge, 3.0, 2.0));
+            } else {
+                p.add(egui::Shape::closed_line(body, edge));
+            }
+            p.rect_filled(Rect::from_min_size(at(x - 4.0, y - 7.0), vec2(8.0, 7.0)), 0, fade(hex("#b07a3a")));
+        };
+        torch(xp, ph, true);
+        torch(xc, ch, false);
+        // Lichtbogen
+        p.add(egui::Shape::line(vec![at(xc, plate_top - ch), at(xc - 2.0, plate_top - ch * 0.6), at(xc + 2.0, plate_top - ch * 0.35), at(xc, plate_top + plate_h)], Stroke::new(2.4, hex("#7fd8ff"))));
+        // Maße der Höhen
+        let dim = |x: f64, y1: f64, y2: f64, label: String, left: bool| {
+            let s = Stroke::new(1.0, hex("#c9c9d6"));
+            p.line_segment([at(x, y1), at(x, y2)], s);
+            p.add(egui::Shape::line(vec![at(x - 3.0, y1 + 5.0), at(x, y1), at(x + 3.0, y1 + 5.0)], s));
+            p.add(egui::Shape::line(vec![at(x - 3.0, y2 - 5.0), at(x, y2), at(x + 3.0, y2 - 5.0)], s));
+            let tx = if left { x - 26.0 } else { x + 26.0 };
+            p.text(at(tx, (y1 + y2) / 2.0 + 4.0), egui::Align2::CENTER_BOTTOM, label, theme::mono(11.0), TEXT);
+        };
+        dim(xp - 28.0, plate_top - ph, plate_top, f2(pierce_h), true);
+        dim(xc + 28.0, plate_top - ch, plate_top, f2(cut_h), false);
+        // Namen (plp-lbl): fett oben, klein darunter
+        let big = |x: f64, y: f64, s: String| p.text(at(x, y + 2.0), egui::Align2::CENTER_BOTTOM, s, theme::font(11.5, W::Semi), TEXT);
+        let sub = |x: f64, y: f64, s: String, align: egui::Align2| p.text(at(x, y + 2.0), align, s, theme::font(10.5, W::Regular), hex("#a6a6b8"));
+        big(xp, 22.0, tx.t("plib.pv.pierce"));
+        sub(xp, 36.0, format!("{} s", f2(delay)), egui::Align2::CENTER_BOTTOM);
+        big(xc, 22.0, tx.t("plib.pv.cut"));
+        sub((xp + xc) / 2.0, plate_top + plate_h + 20.0, tx.tv("plib.pv.lead", &[("v", f2(lead))]), egui::Align2::CENTER_BOTTOM);
+        sub(xc + kerf / 2.0 + 6.0, plate_top + plate_h + 20.0, tx.tv("plib.pv.kerf", &[("v", f2(kerf_mm))]), egui::Align2::LEFT_BOTTOM);
+        // Kurzinfo unter dem Bild (pp-prevlabel)
+        let info = tx.tv("plasma.info", &[("f", f2(n("speed"))), ("k", f2(kerf_mm)), ("d", f2(delay))]);
+        ui.add(egui::Label::new(RichText::new(info).font(theme::font(9.4, W::Regular)).color(MUTED)).wrap());
     });
 }
 
@@ -1792,6 +1984,20 @@ mod tests {
         });
         assert_eq!(text(&d, "name"), libdata::auto_name(&d, &tx));
         assert!(!text(&d, "name").is_empty());
+    }
+
+    /// Gemessener Ø wie tooled.rs: Text aus dem Verschleiß, Verschleiß = Nenn-Ø − gemessener Ø, gehört nicht zum Werkzeug
+    #[test]
+    fn measured_diameter_follows_the_wear() {
+        let mut d = json!({ "diameter": 6, "wearOffset": 0.05 });
+        assert_eq!(real_text(&d), "5.95");
+        d["wearOffset"] = json!(0);
+        assert_eq!(real_text(&d), "");
+        assert_eq!(fix4(6.0 - 5.97), 0.03);
+        let mut t = json!({ "name": "x", "_mat": "wood", "_real": "5.9" });
+        strip_ui(&mut t);
+        assert_eq!(t, json!({ "name": "x" }));
+        assert_eq!(bad_label("real"), "tl.g.realDia");
     }
 
     #[test]

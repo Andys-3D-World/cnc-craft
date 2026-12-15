@@ -46,6 +46,14 @@ fn defaults() -> Opts {
     Opts { kind: "heart".into(), w: 120.0, d: 100.0, keep: true, h: 60.0, t: 3.0, kerf: 0.1, finger: 10.0, rim: 3.0, bend: 9.0, tool: 0.0, wall: None, lid: true, points: 5.0 }
 }
 
+/// Rechen-Auftrag (job() in fbx.rs): Rohform auf Größe, Wandart je Maschine, Fräser nur bei festen Wänden
+fn job(b: &Opts, c: &Ctx, kerf: f64) -> ShapeBoxOptions {
+    let wall = b.wall_of(c.mode);
+    let raw = shape_outline(&b.kind, b.points).unwrap_or_default();
+    let area = if raw.is_empty() { Vec::new() } else { sized_area(&raw, b.w, if b.keep { 0.0 } else { b.d }) };
+    ShapeBoxOptions { area, h: b.h, t: b.t, kerf, finger: b.finger, wall: wall.clone(), lid: b.lid, rim: b.rim, bend: b.bend, tool: if wall == "flex" { 0.0 } else { b.tool } }
+}
+
 pub struct ShapeBox {
     o: Opts,
     /// gespeicherte Werte, die das Probestück nicht bearbeitet (Buchstabe, eigene Form)
@@ -168,23 +176,20 @@ impl Generator for ShapeBox {
         num(ui, tx.t("fbx.rim"), &mut o.rim, 1.0, MAX, 0.5, "mm");
         num(ui, tx.t("box.kerf"), &mut o.kerf, 0.0, MAX, 0.01, "mm");
     }
+    fn has3d(&self) -> bool {
+        true
+    }
+    /// fertige Kiste ohne Schnittspalt, nur ohne Fehler – wie fbx.rs
+    fn panels3d(&self, c: &Ctx) -> Option<(Value, f64)> {
+        let b = self.o.norm();
+        let ok = shape_box(&job(&b, c, b.kerf))["error"].as_str().unwrap_or("").is_empty();
+        let ps = if ok { shape_box(&job(&b, c, 0.0))["panels"].clone() } else { json!([]) };
+        Some((ps, b.t))
+    }
     fn build(&self, c: &Ctx) -> Out {
         let (tx, b) = (c.tx, self.o.norm());
         let wall = b.wall_of(c.mode);
-        let raw = shape_outline(&b.kind, b.points).unwrap_or_default();
-        let area = if raw.is_empty() { Vec::new() } else { sized_area(&raw, b.w, if b.keep { 0.0 } else { b.d }) };
-        let r = shape_box(&ShapeBoxOptions {
-            area,
-            h: b.h,
-            t: b.t,
-            kerf: b.kerf,
-            finger: b.finger,
-            wall: wall.clone(),
-            lid: b.lid,
-            rim: b.rim,
-            bend: b.bend,
-            tool: if wall == "flex" { 0.0 } else { b.tool },
-        });
+        let r = shape_box(&job(&b, c, b.kerf));
         let e = r["error"].as_str().unwrap_or("");
         if !e.is_empty() {
             return Out { warn: vec![tx.tv(e, &[("t", js_num(b.t))])], ..Default::default() };

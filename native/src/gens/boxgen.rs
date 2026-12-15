@@ -1,5 +1,5 @@
 //! KISTEN-GENERATOR (Fingerzinken, 26 Arten) – Felder, Vorgaben und Grenzen wie src-ui/boxw.rs + gens3.rs (box_def, box_load,
-//! panels_to_bed), Rechnung `box_panels()` aus src-tauri/src/boxgen.rs. Ohne 3D-Ansicht (die App zeichnet sie im Fenster).
+//! panels_to_bed), Rechnung `box_panels()` aus src-tauri/src/boxgen.rs. 3D-Ansicht der fertigen Kiste: gens/box3d.rs.
 use super::boxkit::{hint, panel_parts};
 use super::{check, num, pick, take_bool, take_enum, take_num, Ctx, Generator, Layout, Out};
 use crate::boxgen::{box_panels, dice_angle, dice_min_height, outer_size, BoxOptions, Panel};
@@ -151,6 +151,17 @@ impl Generator for BoxGen {
     fn key(&self) -> &'static str {
         "boxgen"
     }
+    fn has3d(&self) -> bool {
+        true
+    }
+    /// fertige Kiste ohne Schnittspalt (der ist zu klein zum Sehen), nur wenn die Platten stimmen – wie boxw.rs
+    fn panels3d(&self, _c: &Ctx) -> Option<(Value, f64)> {
+        let b = self.o.norm();
+        let ok = valid_sizes(&b) && valid_panels(&b, &box_panels(&b.calc()));
+        let flat = Opts { kerf: 0.0, ..b.clone() };
+        let ps = if ok { serde_json::to_value(box_panels(&flat.calc())).unwrap_or(json!([])) } else { json!([]) };
+        Some((ps, b.t))
+    }
     fn store_key(&self) -> &'static str {
         "cnc_craft_box"
     }
@@ -281,6 +292,24 @@ mod tests {
         // jede Platte: ein Umriss, nach außen geschnitten
         assert!(o.parts.iter().all(|p| p.lines[0].mode == "outside" && p.lines[0].closed));
         assert!(o.warn.is_empty());
+    }
+
+    /// 3D-Ansicht wie boxw.rs: Platten ohne Schnittspalt mit Lage, leer bei falschen Maßen
+    #[test]
+    fn box_3d_view_gets_flat_panels() {
+        let tx = Texts::new("en");
+        let mut g = BoxGen::default();
+        g.reset();
+        assert!(g.has3d());
+        let (ps, t) = g.panels3d(&ctx(&tx)).unwrap();
+        let a = ps.as_array().unwrap();
+        assert_eq!((a.len(), t), (6, 3.0));
+        assert!(a.iter().all(|p| p.get("at").is_some()));
+        let flat = Opts { kerf: 0.0, ..g.o.norm() };
+        assert_eq!(ps, serde_json::to_value(box_panels(&flat.calc())).unwrap());
+        assert!(!super::super::box3d::Scene3::new(&ps, t, 0.5).is_empty());
+        g.o.w = 1.0;
+        assert_eq!(g.panels3d(&ctx(&tx)).unwrap().0, json!([]));
     }
 
     #[test]
