@@ -88,7 +88,7 @@ impl App {
         let h = |ui: &mut egui::Ui, s: String| ui.label(RichText::new(s).font(theme::font(11.0, W::Semi)).color(TEXT));
         let small = |ui: &mut egui::Ui, s: String| ui.add(egui::Label::new(RichText::new(s).font(theme::font(9.4, W::Regular)).color(MUTED)).wrap());
         let max_h = (ctx.content_rect().height() - 90.0).max(240.0);
-        egui::Window::new(tx.t("upd.aboutTip")).open(&mut open).collapsible(false).resizable(false).default_width(480.0).show(ctx, |ui| {
+        egui::Window::new(tx.t("upd.aboutTip")).open(&mut open).collapsible(false).resizable(false).default_width(480.0).pivot(egui::Align2::CENTER_CENTER).default_pos(ctx.content_rect().center()).show(ctx, |ui| {
             ui.set_width(480.0);
             egui::ScrollArea::vertical().max_height(max_h).show(ui, |ui| {
                 ui.label(RichText::new(format!("CNC Craft – {}", tx.tv("upd.version", &[("v", updater::version())]))).font(theme::font(14.0, W::Bold)));

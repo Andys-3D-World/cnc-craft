@@ -8719,7 +8719,7 @@
   "tpl.warn.anchorinfo": "Ankerdraaipunt {a} mm boven het midden van het ankerrad.",
   "tpl.warn.span": "Het anker omvat te veel tanden – er wordt met een kleinere hoek gerekend. Omvat minder tanden of geef het wiel meer tanden.",
   "nat.title": "Proefversie zonder webweergave (Rust, egui + wgpu)",
-  "nat.trial": "Proefversie: nog niet alles uit de normale app is er. De machinebesturing (alleen GRBL) is niet op een echte machine getest.",
+  "nat.trial": "Testversie zonder webweergave: de machinebesturing is nog niet op een echte machine geprobeerd. Test eerst zonder werkstuk, met de hand op de noodstop.",
   "nat.open": "Openen …",
   "nat.saveAs": "Opslaan als …",
   "nat.fit": "Heel bed",

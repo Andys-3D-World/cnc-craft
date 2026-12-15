@@ -8719,7 +8719,7 @@
   "tpl.warn.anchorinfo": "Pivot de l'ancre à {a} mm au-dessus du centre de la roue d'échappement.",
   "tpl.warn.span": "L'ancre couvre trop de dents – un angle plus petit est utilisé. Couvrir moins de dents ou donner plus de dents à la roue.",
   "nat.title": "Essai sans vue web (Rust, egui + wgpu)",
-  "nat.trial": "Version d'essai : tout ce que propose l'application normale n'est pas encore là. La commande de machine (GRBL uniquement) n'a été testée sur aucune vraie machine.",
+  "nat.trial": "Version de test sans vue web : la commande de la machine n'a pas encore été essayée sur une vraie machine. Testez d'abord sans pièce, la main sur l'arrêt d'urgence.",
   "nat.open": "Ouvrir …",
   "nat.saveAs": "Enregistrer sous …",
   "nat.fit": "Plateau entier",
