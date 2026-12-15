@@ -327,14 +327,15 @@ impl App {
         let right = |dx: f32, w: f32| Rect::from_min_size(pos2(r.max.x - dx, r.min.y + 10.0), vec2(w, 26.0));
         let tips = [("heart", 447.0, "support.btnTip", Some(theme::HEART), 12.0), ("camera", 413.0, "cam.btnTip", None, 14.0), ("sun", 345.0, "theme.tip", None, 14.0)];
         for (icon, dx, tip, tint, size) in tips {
-            // Herz (Unterstützen) und Sonne (hell/dunkel) gehen, die Kamera noch nicht (a2.rs)
-            let works = icon != "camera";
-            let on = (icon == "heart" && self.a2.support) || (icon == "sun" && self.a2.light);
+            // Herz (Unterstützen), Kamera (Fenster) und Sonne (hell/dunkel), a2.rs
+            let works = true;
+            let on = (icon == "heart" && self.a2.support) || (icon == "sun" && self.a2.light) || (icon == "camera" && self.a2.camera);
             let resp = theme::icon_button(ui, &mut self.icons, Look::Round, Slot::At(right(dx, 26.0)), icon, size, on, works, tint);
             let resp = if works { resp.on_hover_text(self.tx.t(tip)) } else { resp.on_hover_text(self.not_yet(tip)) };
             match icon {
                 "heart" => self.support_popup(&resp),
                 "sun" if resp.clicked() => self.toggle_theme(),
+                "camera" if resp.clicked() => self.a2.camera = !self.a2.camera,
                 _ => {}
             }
         }

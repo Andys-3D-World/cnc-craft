@@ -174,7 +174,7 @@ impl App {
         }
         for (act, k) in EXTRAS {
             let name = if act == "placeFree" { label_of(&self.tx.t(k)).0 } else { self.tx.t(k) };
-            let ok = !act.starts_with("x:");
+            let ok = true;
             all.push(Entry { act: act.to_string(), name, key: String::new(), more: String::new(), ok });
         }
         self.a2.search = Search { open: true, query: String::new(), cur: 0, all, focus: true };
@@ -276,7 +276,7 @@ impl App {
             }
             let act = e.act.clone();
             self.a2.search.open = false;
-            self.run_action(&act);
+            self.run_action(ctx, &act);
             return;
         }
         if close {

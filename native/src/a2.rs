@@ -33,6 +33,8 @@ pub struct A2 {
     pub ctx_entries: Option<Vec<Entry>>,
     pub support: bool,
     pub about: bool,
+    /// Kamera-Fenster (Knopf 📷 oben rechts, camera_toggle in camtech.rs)
+    pub camera: bool,
     /// helles Thema (cnc_craft_theme = "light")
     pub light: bool,
     /// Werkzeug-Ansicht (cnc_craft_editor_options.showTools)
@@ -91,7 +93,25 @@ impl App {
     }
 
     /// Eintrag der Befehlssuche: Werkzeug, Seite oder Befehl
-    pub(crate) fn run_action(&mut self, act: &str) {
+    pub(crate) fn run_action(&mut self, ctx: &egui::Context, act: &str) {
+        // Knöpfe, die es schon im Fenster gibt (Auftrag-Reiter, Einrichten, Programm-Einstellungen)
+        if let Some(x) = act.strip_prefix("x:") {
+            match x {
+                "toMachine" => self.to_machine(),
+                "simulate" => self.job_act(ctx, "simulate"),
+                "saveGcode" => self.job_act(ctx, "gcodeSave"),
+                "cost" => self.cost_open(),
+                "loadGcode" => self.load_gcode_file(),
+                "machines" => self.mw_open(false),
+                "calibrate" => {
+                    self.st.page = Page::Setup;
+                    self.setup.sub = crate::setuptab::Sub::Calibrate;
+                }
+                "flash" => self.show_flash_page(),
+                _ => {}
+            }
+            return;
+        }
         if let Some(t) = act.strip_prefix("tool:") {
             if let Some(tool) = Tool::from_name(t) {
                 self.st.page = Page::Design;
@@ -139,6 +159,7 @@ impl App {
         self.dup_window(ctx);
         self.start_window(ctx);
         self.about_window(ctx);
+        self.camera_window(ctx);
         self.search_window(ctx);
         if self.a2.light {
             crate::lighttheme::recolor(ctx);
@@ -202,6 +223,22 @@ impl App {
         let outside = resp.ctx.input(|i| i.pointer.any_pressed()) && !ar.response.contains_pointer() && !resp.hovered();
         if close || outside || resp.ctx.input(|i| i.key_pressed(Key::Escape)) {
             self.a2.support = false;
+        }
+    }
+
+    /// Kamera: zuschauen, Foto, Bild auf der Arbeitsfläche, am Laser ausrichten – dasselbe Bild und dieselben Knöpfe wie
+    /// im Abschnitt „Kamera-Nullpunkt“ (camwin.rs). Videos aufnehmen kann das Probestück noch nicht
+    fn camera_window(&mut self, ctx: &egui::Context) {
+        if !self.a2.camera {
+            return;
+        }
+        let mut open = true;
+        let title = self.tx.t("cam.title");
+        egui::Window::new(title).id(egui::Id::unique("nat-camera-win")).open(&mut open).collapsible(true).resizable(true).default_width(420.0).show(ctx, |ui| {
+            self.cam_picture(ui);
+        });
+        if !open {
+            self.a2.camera = false;
         }
     }
 
