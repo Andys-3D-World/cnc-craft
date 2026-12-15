@@ -232,6 +232,21 @@ pub fn wizard_lines(kind: &str, s_max: &str) -> Vec<(&'static str, String)> {
 }
 
 /// Firmware getrennt: (Name, Version) aus "grblHAL 1.1f" (machine.firmware / machine.version der App)
+/// Steuerung ohne $$-Werte (model in src-ui/settingsh.rs): Text-Präfix ("sp.k40" …) und Erklärung mit Board/Version.
+/// None = GRBL-Familie oder nicht verbunden. Die Version ist hier nur Text (nie HTML)
+pub fn protocol_card(tx: &Texts, connected: bool, proto: &str, version: &str) -> Option<(&'static str, String)> {
+    if !connected {
+        return None;
+    }
+    let ver_or = |d: &str| if version.is_empty() { d.to_string() } else { version.to_string() };
+    match proto {
+        "k40" => Some(("sp.k40", tx.tv("sp.k40.text", &[("board", ver_or("M2"))]))),
+        "marlin" => Some(("sp.marlin", tx.tv("sp.marlin.text", &[("v", ver_or("?"))]))),
+        "ruida" => Some(("sp.ruida", tx.tv("sp.ruida.text", &[("card", ver_or("?"))]))),
+        _ => None,
+    }
+}
+
 pub fn fw_parts(fw: Option<&str>) -> (String, String) {
     let f = fw.unwrap_or("");
     match f.split_once(' ') {
@@ -691,6 +706,36 @@ impl App {
     pub fn settings_page(&mut self, ui: &mut egui::Ui, r: Rect) {
         let tx = Texts::new(&self.tx.lang);
         let connected = self.link.connected();
+        // K40, Marlin, Ruida: keine $$-Werte – nur Erklärung, bei Marlin dazu „M503 zeigen“ (model/mount_settings_page der App)
+        if let Some((p, text)) = protocol_card(&tx, connected, self.link.protocol(), &self.sp_fw().1) {
+            let mut m503 = false;
+            ui.scope_builder(UiBuilder::new().max_rect(r), |ui| {
+                egui::ScrollArea::vertical().id_salt("sp-scroll").auto_shrink([false, false]).show(ui, |ui| {
+                    ui.set_max_width(r.width() - 16.0);
+                    crate::pagelook::card(ui, "", |ui| {
+                        let icon = if p == "sp.marlin" { "printer" } else { "flame" };
+                        crate::pagelook::h2(ui, &mut self.icons, Some(icon), &plain(&tx.t(&format!("{p}.title"))));
+                        ui.add_space(6.0);
+                        ui.add(egui::Label::new(RichText::new(plain(&text)).color(TEXT)).wrap());
+                        ui.add_space(4.0);
+                        for i in 1..=3 {
+                            ui.add(egui::Label::new(RichText::new(format!("•  {}", plain(&tx.t(&format!("{p}.li{i}"))))).color(TEXT)).wrap());
+                        }
+                        if p == "sp.marlin" {
+                            ui.add_space(8.0);
+                            m503 = crate::pagelook::button(ui, &tx.t("sp.marlin.show"), false, false, true).clicked();
+                        }
+                    });
+                });
+            });
+            if m503 {
+                self.log("> M503".into());
+                if let Err(e) = self.link.send("M503") {
+                    self.log(e);
+                }
+            }
+            return;
+        }
         let busy = self.sp.busy();
         let (fw, ver) = self.sp_fw();
         let have = !self.link.settings.is_empty();
@@ -1122,6 +1167,27 @@ mod tests {
     }
     fn map(kv: &[(&str, &str)]) -> HashMap<String, String> {
         kv.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+    }
+
+    #[test]
+    fn protocol_cards_like_the_app() {
+        let tx = en();
+        assert_eq!(protocol_card(&tx, false, "marlin", "2.1"), None);
+        assert_eq!(protocol_card(&tx, true, "grbl", "1.1h"), None);
+        let (p, t) = protocol_card(&tx, true, "marlin", "2.1.2").unwrap();
+        assert_eq!((p, t.as_str()), ("sp.marlin", tx.tv("sp.marlin.text", &[("v", "2.1.2".into())]).as_str()));
+        assert!(t.contains("Marlin 2.1.2 has no $$ values"), "{t}");
+        assert!(protocol_card(&tx, true, "k40", "").unwrap().1.contains("(M2)"));
+        assert!(protocol_card(&tx, true, "ruida", "").unwrap().1.contains("(card ?)"));
+        // in allen Sprachen: Titel, Text und drei Punkte
+        for (l, _) in crate::texts::LANGS {
+            let t = Texts::new(l);
+            for p in ["sp.k40", "sp.marlin", "sp.ruida"] {
+                for k in ["title", "text", "li1", "li2", "li3"] {
+                    assert!(t.has_key(&format!("{p}.{k}")), "{l}: {p}.{k}");
+                }
+            }
+        }
     }
 
     #[test]

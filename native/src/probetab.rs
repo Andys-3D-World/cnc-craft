@@ -83,6 +83,8 @@ pub struct ProbeUi {
     pub(crate) off: (Option<f64>, Option<f64>),
     /// Bild der IP-Kamera, Fadenkreuz, Offset messen, Ausrichten (camwin.rs)
     pub(crate) camv: crate::camwin::CamUi,
+    /// Fenster „Material erkennen“ (matwin.rs)
+    pub(crate) matw: crate::matwin::MatWin,
     bufs: HashMap<String, String>,
     confirm: Option<(String, Act)>,
     /// Kamera: Fenster „Nullpunkt setzen“ offen (mit der Lage beim Öffnen), Fahrt gewählt?
@@ -110,6 +112,7 @@ impl Default for ProbeUi {
             cam: json!({}),
             off: (None, None),
             camv: Default::default(),
+            matw: Default::default(),
             bufs: HashMap::new(),
             confirm: None,
             cam_dialog: None,

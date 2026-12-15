@@ -8772,7 +8772,6 @@
   "nat.c3d.simTip": "Shows the G-code in the simulation. Nothing is sent to the machine.",
   "nat.exp.title": "Export drawing",
   "nat.sheet.printTip": "Opens the sheet in your web browser – print it from there.",
-  "nat.sheet.twoSided": "The setup sheet for two-sided milling is not in the trial app yet – please open it in CNC Craft.",
   "nat.sheet.browserErr": "Could not open the browser: {e}",
   "nat.rp.libPage": "In the trial app, Edit and New open the Library page.",
   "nat.prog.tab": "Program",
