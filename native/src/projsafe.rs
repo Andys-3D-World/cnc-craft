@@ -195,7 +195,7 @@ impl App {
         crate::userfonts::base()
     }
     fn safe_off(&self) -> bool {
-        self.bench.is_some() || std::env::var_os("CNC_NATIVE_BENCH").is_some()
+        self.bench.is_some() || std::env::var_os("CNC_NATIVE_BENCH").is_some() || std::env::var_os("CNC_NATIVE_SHOT").is_some()
     }
 
     /// jetzt genau nachsehen (vor Entscheidungen)

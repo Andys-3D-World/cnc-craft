@@ -1540,6 +1540,7 @@ impl eframe::App for App {
         // zuletzt: helles Thema färbt alles Gemalte um (a2.rs, lighttheme.rs)
         self.a2_windows(&ctx);
         self.bench_step(&ctx, frame);
+        self.look_shot(&ctx);
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
