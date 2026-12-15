@@ -1,0 +1,4846 @@
+[
+ {
+  "name": "profiles-and-materials",
+  "lang": "en",
+  "settings": {
+   "cnc_craft_tool_library": "[{\"id\":\"a1\",\"name\":\"Flat 6 mm\",\"type\":\"endmill\",\"diameter\":6,\"shankDia\":6,\"flutes\":2,\"fluteLen\":22,\"stepZ\":2,\"feedrate\":1500,\"rpm\":16000,\"plungeFeed\":400,\"rampAngle\":3},{\"id\":\"a2\",\"name\":\"Flat 2 mm\",\"type\":\"endmill\",\"diameter\":2,\"shankDia\":3.175,\"flutes\":2,\"fluteLen\":8,\"stepZ\":0.5,\"feedrate\":600,\"rpm\":20000,\"plungeFeed\":200},{\"id\":\"a3\",\"name\":\"V 90°\",\"type\":\"vbit\",\"diameter\":6,\"angle\":90,\"tipDia\":0.1,\"flutes\":1,\"stepZ\":1,\"feedrate\":800,\"rpm\":18000}]",
+   "cnc_craft_active_tool_id": "a1",
+   "cnc_craft_mill_profiles": "[{\"id\":\"mpA\",\"name\":\"Oak 6\",\"feedrate\":1200,\"rpm\":18000,\"stepZ\":1.5,\"plungeFeed\":300,\"toolId\":\"a1\",\"diameter\":6},{\"id\":\"mpB\",\"name\":\"Acrylic\",\"feedrate\":900.5,\"rpm\":16000,\"stepZ\":0.8},{\"id\":\"mpC\",\"name\":\"Too fast\",\"feedrate\":9000,\"rpm\":30000,\"stepZ\":20,\"diameter\":2},{\"id\":\"bad\",\"name\":\"\",\"feedrate\":-1}]",
+   "cnc_craft_materials": "{\"edits\":{\"mdf\":{\"vc\":300,\"fzK\":0.012,\"fzMax\":0.09,\"ap\":0.6}},\"custom\":[{\"id\":\"cm1\",\"name\":\"My birch\",\"vc\":250,\"fzK\":0.01,\"fzMax\":0.08,\"ap\":0.5}]}",
+   "cnc_craft_tool_settings": "{\"minRpm\":8000,\"maxRpm\":24000,\"maxFeed\":2500,\"rigid\":\"normal\"}"
+  },
+  "project": {
+   "format": "cnc-craft-project",
+   "version": 1,
+   "bed": {
+    "w": 300,
+    "h": 200
+   },
+   "shapes": [
+    {
+     "id": "r1",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 40,
+       "y": 40
+      },
+      {
+       "x": 160,
+       "y": 40
+      },
+      {
+       "x": 160,
+       "y": 120
+      },
+      {
+       "x": 40,
+       "y": 120
+      }
+     ],
+     "closed": true,
+     "x": 40,
+     "y": 40,
+     "w": 120,
+     "h": 80,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -3,
+     "toolId": "a1",
+     "ops": [
+      {
+       "kind": "chamfer",
+       "toolId": "a3",
+       "depth": 1
+      }
+     ]
+    },
+    {
+     "id": "r2",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 200,
+       "y": 40
+      },
+      {
+       "x": 320,
+       "y": 40
+      },
+      {
+       "x": 320,
+       "y": 120
+      },
+      {
+       "x": 200,
+       "y": 120
+      }
+     ],
+     "closed": true,
+     "x": 200,
+     "y": 40,
+     "w": 120,
+     "h": 80,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -3
+    },
+    {
+     "id": "c1",
+     "type": "circle",
+     "x": 400,
+     "y": 100,
+     "w": 30,
+     "h": 30,
+     "rotation": 0,
+     "millingMode": "inside",
+     "millingDepth": -2,
+     "toolId": "a2"
+    }
+   ],
+   "machineMode": "mill"
+  },
+  "steps": [
+   {
+    "sel": [
+     "r1"
+    ]
+   },
+   {
+    "sel": [
+     "r1"
+    ],
+    "value": "p:mpA"
+   },
+   {
+    "sel": [
+     "r1",
+     "c1"
+    ],
+    "value": "p:mpA",
+    "confirm": false
+   },
+   {
+    "sel": [
+     "r1",
+     "c1"
+    ],
+    "value": "p:mpA",
+    "confirm": true
+   },
+   {
+    "sel": [
+     "c1"
+    ],
+    "value": "m:hardwood"
+   },
+   {
+    "sel": [
+     "r1",
+     "c1"
+    ]
+   },
+   {
+    "sel": [
+     "c1"
+    ],
+    "value": "p:mpC",
+    "confirm": true
+   },
+   {
+    "sel": [
+     "c1"
+    ]
+   },
+   {
+    "sel": [
+     "r2",
+     "c1"
+    ]
+   },
+   {
+    "sel": [
+     "r1"
+    ],
+    "value": ""
+   },
+   {
+    "sel": [
+     "r1",
+     "r2",
+     "c1"
+    ],
+    "value": "m:cm1"
+   },
+   {
+    "sel": [
+     "r1",
+     "r2",
+     "c1"
+    ],
+    "value": "m:mdf"
+   },
+   {
+    "sel": [
+     "c1"
+    ],
+    "tool": "a1"
+   },
+   {
+    "sel": [
+     "r1",
+     "r2",
+     "c1"
+    ]
+   },
+   {
+    "sel": [
+     "r2"
+    ],
+    "value": "p:mpB"
+   },
+   {
+    "sel": [
+     "r1",
+     "r2"
+    ]
+   }
+  ],
+  "out": [
+   {
+    "ask": null,
+    "value": "",
+    "opts": [
+     {
+      "value": "",
+      "label": "Values from the tool",
+      "disabled": false,
+      "group": null
+     },
+     {
+      "value": "p:mpA",
+      "label": "Oak 6 · Ø6",
+      "disabled": false,
+      "group": "My milling profiles"
+     },
+     {
+      "value": "p:mpB",
+      "label": "Acrylic",
+      "disabled": false,
+      "group": "My milling profiles"
+     },
+     {
+      "value": "p:mpC",
+      "label": "Too fast · Ø2",
+      "disabled": false,
+      "group": "My milling profiles"
+     },
+     {
+      "value": "m:softwood",
+      "label": "Softwood",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:hardwood",
+      "label": "Hardwood",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:mdf",
+      "label": "MDF",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:plywood",
+      "label": "Plywood",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:acrylic",
+      "label": "Acrylic / rigid PVC",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:softplastic",
+      "label": "Soft plastic (PP, PET)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:pom",
+      "label": "POM (Delrin)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:hdpe",
+      "label": "HDPE / PE",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:foam",
+      "label": "Rigid foam (XPS, PU)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:pcb",
+      "label": "PCB (FR4)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:alu",
+      "label": "Aluminium",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:brass",
+      "label": "Brass",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:steel",
+      "label": "Steel",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:copper",
+      "label": "Copper",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:stainless",
+      "label": "Stainless steel",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:composite",
+      "label": "Fibre composite (GRP, CFRP)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     }
+    ],
+    "status": "",
+    "cut": [
+     null,
+     null,
+     null
+    ]
+   },
+   {
+    "ask": null,
+    "value": "p:mpA",
+    "opts": [
+     {
+      "value": "",
+      "label": "Values from the tool",
+      "disabled": false,
+      "group": null
+     },
+     {
+      "value": "p:mpA",
+      "label": "Oak 6 · Ø6",
+      "disabled": false,
+      "group": "My milling profiles"
+     },
+     {
+      "value": "p:mpB",
+      "label": "Acrylic",
+      "disabled": false,
+      "group": "My milling profiles"
+     },
+     {
+      "value": "p:mpC",
+      "label": "Too fast · Ø2",
+      "disabled": false,
+      "group": "My milling profiles"
+     },
+     {
+      "value": "m:softwood",
+      "label": "Softwood",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:hardwood",
+      "label": "Hardwood",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:mdf",
+      "label": "MDF",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:plywood",
+      "label": "Plywood",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:acrylic",
+      "label": "Acrylic / rigid PVC",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:softplastic",
+      "label": "Soft plastic (PP, PET)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:pom",
+      "label": "POM (Delrin)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:hdpe",
+      "label": "HDPE / PE",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:foam",
+      "label": "Rigid foam (XPS, PU)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:pcb",
+      "label": "PCB (FR4)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:alu",
+      "label": "Aluminium",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:brass",
+      "label": "Brass",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:steel",
+      "label": "Steel",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:copper",
+      "label": "Copper",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:stainless",
+      "label": "Stainless steel",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:composite",
+      "label": "Fibre composite (GRP, CFRP)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     }
+    ],
+    "status": "F1200 · S18000 · 1.5 mm per pass · plunge F300. The tool stays unchanged. 1 extra operation(s) with another tool keep that tool's values.",
+    "cut": [
+     {
+      "toolId": "a1",
+      "d": 6,
+      "label": "Oak 6",
+      "src": "p:mpA",
+      "feedrate": 1200,
+      "rpm": 18000,
+      "stepZ": 1.5,
+      "plungeFeed": 300
+     },
+     null,
+     null
+    ]
+   },
+   {
+    "ask": "The profile \"Oak 6\" is meant for a Ø6 mm cutter, but Ø2 mm is selected. Wrong values can destroy the cutter. Apply anyway?",
+    "value": "__mixed__",
+    "opts": [
+     {
+      "value": "__mixed__",
+      "label": "– different tools –",
+      "disabled": true,
+      "group": null
+     },
+     {
+      "value": "",
+      "label": "Values from the tool",
+      "disabled": false,
+      "group": null
+     },
+     {
+      "value": "p:mpA",
+      "label": "Oak 6 · Ø6",
+      "disabled": false,
+      "group": "My milling profiles"
+     },
+     {
+      "value": "p:mpB",
+      "label": "Acrylic",
+      "disabled": false,
+      "group": "My milling profiles"
+     },
+     {
+      "value": "p:mpC",
+      "label": "Too fast · Ø2",
+      "disabled": false,
+      "group": "My milling profiles"
+     },
+     {
+      "value": "m:softwood",
+      "label": "Softwood",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:hardwood",
+      "label": "Hardwood",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:mdf",
+      "label": "MDF",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:plywood",
+      "label": "Plywood",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:acrylic",
+      "label": "Acrylic / rigid PVC",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:softplastic",
+      "label": "Soft plastic (PP, PET)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:pom",
+      "label": "POM (Delrin)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:hdpe",
+      "label": "HDPE / PE",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:foam",
+      "label": "Rigid foam (XPS, PU)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:pcb",
+      "label": "PCB (FR4)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:alu",
+      "label": "Aluminium",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:brass",
+      "label": "Brass",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:steel",
+      "label": "Steel",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:copper",
+      "label": "Copper",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:stainless",
+      "label": "Stainless steel",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:composite",
+      "label": "Fibre composite (GRP, CFRP)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     }
+    ],
+    "status": "F1200 · S18000 · 1.5 mm per pass · plunge F300. Applies to 1 of 2 shapes. The tool stays unchanged. 1 extra operation(s) with another tool keep that tool's values.",
+    "cut": [
+     {
+      "toolId": "a1",
+      "d": 6,
+      "label": "Oak 6",
+      "src": "p:mpA",
+      "feedrate": 1200,
+      "rpm": 18000,
+      "stepZ": 1.5,
+      "plungeFeed": 300
+     },
+     null,
+     null
+    ]
+   },
+   {
+    "ask": "The profile \"Oak 6\" is meant for a Ø6 mm cutter, but Ø2 mm is selected. Wrong values can destroy the cutter. Apply anyway?",
+    "value": "p:mpA",
+    "opts": [
+     {
+      "value": "",
+      "label": "Values from the tool",
+      "disabled": false,
+      "group": null
+     },
+     {
+      "value": "p:mpA",
+      "label": "Oak 6 · Ø6",
+      "disabled": false,
+      "group": "My milling profiles"
+     },
+     {
+      "value": "p:mpB",
+      "label": "Acrylic",
+      "disabled": false,
+      "group": "My milling profiles"
+     },
+     {
+      "value": "p:mpC",
+      "label": "Too fast · Ø2",
+      "disabled": false,
+      "group": "My milling profiles"
+     },
+     {
+      "value": "m:softwood",
+      "label": "Softwood",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:hardwood",
+      "label": "Hardwood",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:mdf",
+      "label": "MDF",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:plywood",
+      "label": "Plywood",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:acrylic",
+      "label": "Acrylic / rigid PVC",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:softplastic",
+      "label": "Soft plastic (PP, PET)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:pom",
+      "label": "POM (Delrin)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:hdpe",
+      "label": "HDPE / PE",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:foam",
+      "label": "Rigid foam (XPS, PU)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:pcb",
+      "label": "PCB (FR4)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:alu",
+      "label": "Aluminium",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:brass",
+      "label": "Brass",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:steel",
+      "label": "Steel",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:copper",
+      "label": "Copper",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:stainless",
+      "label": "Stainless steel",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:composite",
+      "label": "Fibre composite (GRP, CFRP)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     }
+    ],
+    "status": "F1200 · S18000 · 1.5 mm per pass · plunge F300. The tool stays unchanged. 1 extra operation(s) with another tool keep that tool's values.",
+    "cut": [
+     {
+      "toolId": "a1",
+      "d": 6,
+      "label": "Oak 6",
+      "src": "p:mpA",
+      "feedrate": 1200,
+      "rpm": 18000,
+      "stepZ": 1.5,
+      "plungeFeed": 300
+     },
+     null,
+     {
+      "toolId": "a2",
+      "d": 2,
+      "label": "Oak 6",
+      "src": "p:mpA",
+      "feedrate": 1200,
+      "rpm": 18000,
+      "stepZ": 1.5,
+      "plungeFeed": 300
+     }
+    ]
+   },
+   {
+    "ask": null,
+    "value": "m:hardwood",
+    "opts": [
+     {
+      "value": "",
+      "label": "Values from the tool",
+      "disabled": false,
+      "group": null
+     },
+     {
+      "value": "p:mpA",
+      "label": "Oak 6 · Ø6",
+      "disabled": false,
+      "group": "My milling profiles"
+     },
+     {
+      "value": "p:mpB",
+      "label": "Acrylic",
+      "disabled": false,
+      "group": "My milling profiles"
+     },
+     {
+      "value": "p:mpC",
+      "label": "Too fast · Ø2",
+      "disabled": false,
+      "group": "My milling profiles"
+     },
+     {
+      "value": "m:softwood",
+      "label": "Softwood",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:hardwood",
+      "label": "Hardwood",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:mdf",
+      "label": "MDF",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:plywood",
+      "label": "Plywood",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:acrylic",
+      "label": "Acrylic / rigid PVC",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:softplastic",
+      "label": "Soft plastic (PP, PET)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:pom",
+      "label": "POM (Delrin)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:hdpe",
+      "label": "HDPE / PE",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:foam",
+      "label": "Rigid foam (XPS, PU)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:pcb",
+      "label": "PCB (FR4)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:alu",
+      "label": "Aluminium",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:brass",
+      "label": "Brass",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:steel",
+      "label": "Steel",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:copper",
+      "label": "Copper",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:stainless",
+      "label": "Stainless steel",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:composite",
+      "label": "Fibre composite (GRP, CFRP)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     }
+    ],
+    "status": "F1730 · S24000 · 1 mm per pass · plunge F520. The tool stays unchanged.",
+    "cut": [
+     {
+      "toolId": "a1",
+      "d": 6,
+      "label": "Oak 6",
+      "src": "p:mpA",
+      "feedrate": 1200,
+      "rpm": 18000,
+      "stepZ": 1.5,
+      "plungeFeed": 300
+     },
+     null,
+     {
+      "toolId": "a2",
+      "d": 2,
+      "label": "Hardwood",
+      "src": "m:hardwood",
+      "feedrate": 1730,
+      "rpm": 24000,
+      "stepZ": 1,
+      "plungeFeed": 520
+     }
+    ]
+   },
+   {
+    "ask": null,
+    "value": "__mixed__",
+    "opts": [
+     {
+      "value": "__mixed__",
+      "label": "– different tools –",
+      "disabled": true,
+      "group": null
+     },
+     {
+      "value": "",
+      "label": "Values from the tool",
+      "disabled": false,
+      "group": null
+     },
+     {
+      "value": "p:mpA",
+      "label": "Oak 6 · Ø6",
+      "disabled": false,
+      "group": "My milling profiles"
+     },
+     {
+      "value": "p:mpB",
+      "label": "Acrylic",
+      "disabled": false,
+      "group": "My milling profiles"
+     },
+     {
+      "value": "p:mpC",
+      "label": "Too fast · Ø2",
+      "disabled": false,
+      "group": "My milling profiles"
+     },
+     {
+      "value": "m:softwood",
+      "label": "Softwood",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:hardwood",
+      "label": "Hardwood",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:mdf",
+      "label": "MDF",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:plywood",
+      "label": "Plywood",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:acrylic",
+      "label": "Acrylic / rigid PVC",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:softplastic",
+      "label": "Soft plastic (PP, PET)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:pom",
+      "label": "POM (Delrin)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:hdpe",
+      "label": "HDPE / PE",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:foam",
+      "label": "Rigid foam (XPS, PU)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:pcb",
+      "label": "PCB (FR4)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:alu",
+      "label": "Aluminium",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:brass",
+      "label": "Brass",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:steel",
+      "label": "Steel",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:copper",
+      "label": "Copper",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:stainless",
+      "label": "Stainless steel",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:composite",
+      "label": "Fibre composite (GRP, CFRP)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     }
+    ],
+    "status": "The shapes have different values. The tool stays unchanged. 1 extra operation(s) with another tool keep that tool's values.",
+    "cut": [
+     {
+      "toolId": "a1",
+      "d": 6,
+      "label": "Oak 6",
+      "src": "p:mpA",
+      "feedrate": 1200,
+      "rpm": 18000,
+      "stepZ": 1.5,
+      "plungeFeed": 300
+     },
+     null,
+     {
+      "toolId": "a2",
+      "d": 2,
+      "label": "Hardwood",
+      "src": "m:hardwood",
+      "feedrate": 1730,
+      "rpm": 24000,
+      "stepZ": 1,
+      "plungeFeed": 520
+     }
+    ]
+   },
+   {
+    "ask": null,
+    "value": "p:mpC",
+    "opts": [
+     {
+      "value": "",
+      "label": "Values from the tool",
+      "disabled": false,
+      "group": null
+     },
+     {
+      "value": "p:mpA",
+      "label": "Oak 6 · Ø6",
+      "disabled": false,
+      "group": "My milling profiles"
+     },
+     {
+      "value": "p:mpB",
+      "label": "Acrylic",
+      "disabled": false,
+      "group": "My milling profiles"
+     },
+     {
+      "value": "p:mpC",
+      "label": "Too fast · Ø2",
+      "disabled": false,
+      "group": "My milling profiles"
+     },
+     {
+      "value": "m:softwood",
+      "label": "Softwood",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:hardwood",
+      "label": "Hardwood",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:mdf",
+      "label": "MDF",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:plywood",
+      "label": "Plywood",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:acrylic",
+      "label": "Acrylic / rigid PVC",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:softplastic",
+      "label": "Soft plastic (PP, PET)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:pom",
+      "label": "POM (Delrin)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:hdpe",
+      "label": "HDPE / PE",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:foam",
+      "label": "Rigid foam (XPS, PU)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:pcb",
+      "label": "PCB (FR4)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:alu",
+      "label": "Aluminium",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:brass",
+      "label": "Brass",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:steel",
+      "label": "Steel",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:copper",
+      "label": "Copper",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:stainless",
+      "label": "Stainless steel",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:composite",
+      "label": "Fibre composite (GRP, CFRP)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     }
+    ],
+    "status": "F2500 · S24000 · 8 mm per pass · plunge F200. The tool stays unchanged. ⚠ Adjusted to the limits in the tool settings or to the flute length.",
+    "cut": [
+     {
+      "toolId": "a1",
+      "d": 6,
+      "label": "Oak 6",
+      "src": "p:mpA",
+      "feedrate": 1200,
+      "rpm": 18000,
+      "stepZ": 1.5,
+      "plungeFeed": 300
+     },
+     null,
+     {
+      "toolId": "a2",
+      "d": 2,
+      "label": "Too fast",
+      "src": "p:mpC",
+      "feedrate": 2500,
+      "rpm": 24000,
+      "stepZ": 8,
+      "plungeFeed": 200
+     }
+    ]
+   },
+   {
+    "ask": null,
+    "value": "p:mpC",
+    "opts": [
+     {
+      "value": "",
+      "label": "Values from the tool",
+      "disabled": false,
+      "group": null
+     },
+     {
+      "value": "p:mpA",
+      "label": "Oak 6 · Ø6",
+      "disabled": false,
+      "group": "My milling profiles"
+     },
+     {
+      "value": "p:mpB",
+      "label": "Acrylic",
+      "disabled": false,
+      "group": "My milling profiles"
+     },
+     {
+      "value": "p:mpC",
+      "label": "Too fast · Ø2",
+      "disabled": false,
+      "group": "My milling profiles"
+     },
+     {
+      "value": "m:softwood",
+      "label": "Softwood",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:hardwood",
+      "label": "Hardwood",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:mdf",
+      "label": "MDF",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:plywood",
+      "label": "Plywood",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:acrylic",
+      "label": "Acrylic / rigid PVC",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:softplastic",
+      "label": "Soft plastic (PP, PET)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:pom",
+      "label": "POM (Delrin)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:hdpe",
+      "label": "HDPE / PE",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:foam",
+      "label": "Rigid foam (XPS, PU)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:pcb",
+      "label": "PCB (FR4)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:alu",
+      "label": "Aluminium",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:brass",
+      "label": "Brass",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:steel",
+      "label": "Steel",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:copper",
+      "label": "Copper",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:stainless",
+      "label": "Stainless steel",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:composite",
+      "label": "Fibre composite (GRP, CFRP)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     }
+    ],
+    "status": "F2500 · S24000 · 8 mm per pass · plunge F200. The tool stays unchanged. ⚠ Adjusted to the limits in the tool settings or to the flute length.",
+    "cut": [
+     {
+      "toolId": "a1",
+      "d": 6,
+      "label": "Oak 6",
+      "src": "p:mpA",
+      "feedrate": 1200,
+      "rpm": 18000,
+      "stepZ": 1.5,
+      "plungeFeed": 300
+     },
+     null,
+     {
+      "toolId": "a2",
+      "d": 2,
+      "label": "Too fast",
+      "src": "p:mpC",
+      "feedrate": 2500,
+      "rpm": 24000,
+      "stepZ": 8,
+      "plungeFeed": 200
+     }
+    ]
+   },
+   {
+    "ask": null,
+    "value": "__mixed__",
+    "opts": [
+     {
+      "value": "__mixed__",
+      "label": "– different tools –",
+      "disabled": true,
+      "group": null
+     },
+     {
+      "value": "",
+      "label": "Values from the tool",
+      "disabled": false,
+      "group": null
+     },
+     {
+      "value": "p:mpA",
+      "label": "Oak 6 · Ø6",
+      "disabled": false,
+      "group": "My milling profiles"
+     },
+     {
+      "value": "p:mpB",
+      "label": "Acrylic",
+      "disabled": false,
+      "group": "My milling profiles"
+     },
+     {
+      "value": "p:mpC",
+      "label": "Too fast · Ø2",
+      "disabled": false,
+      "group": "My milling profiles"
+     },
+     {
+      "value": "m:softwood",
+      "label": "Softwood",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:hardwood",
+      "label": "Hardwood",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:mdf",
+      "label": "MDF",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:plywood",
+      "label": "Plywood",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:acrylic",
+      "label": "Acrylic / rigid PVC",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:softplastic",
+      "label": "Soft plastic (PP, PET)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:pom",
+      "label": "POM (Delrin)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:hdpe",
+      "label": "HDPE / PE",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:foam",
+      "label": "Rigid foam (XPS, PU)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:pcb",
+      "label": "PCB (FR4)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:alu",
+      "label": "Aluminium",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:brass",
+      "label": "Brass",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:steel",
+      "label": "Steel",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:copper",
+      "label": "Copper",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:stainless",
+      "label": "Stainless steel",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:composite",
+      "label": "Fibre composite (GRP, CFRP)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     }
+    ],
+    "status": "F2500 · S24000 · 8 mm per pass · plunge F200. Applies to 1 of 2 shapes. The tool stays unchanged.",
+    "cut": [
+     {
+      "toolId": "a1",
+      "d": 6,
+      "label": "Oak 6",
+      "src": "p:mpA",
+      "feedrate": 1200,
+      "rpm": 18000,
+      "stepZ": 1.5,
+      "plungeFeed": 300
+     },
+     null,
+     {
+      "toolId": "a2",
+      "d": 2,
+      "label": "Too fast",
+      "src": "p:mpC",
+      "feedrate": 2500,
+      "rpm": 24000,
+      "stepZ": 8,
+      "plungeFeed": 200
+     }
+    ]
+   },
+   {
+    "ask": null,
+    "value": "",
+    "opts": [
+     {
+      "value": "",
+      "label": "Values from the tool",
+      "disabled": false,
+      "group": null
+     },
+     {
+      "value": "p:mpA",
+      "label": "Oak 6 · Ø6",
+      "disabled": false,
+      "group": "My milling profiles"
+     },
+     {
+      "value": "p:mpB",
+      "label": "Acrylic",
+      "disabled": false,
+      "group": "My milling profiles"
+     },
+     {
+      "value": "p:mpC",
+      "label": "Too fast · Ø2",
+      "disabled": false,
+      "group": "My milling profiles"
+     },
+     {
+      "value": "m:softwood",
+      "label": "Softwood",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:hardwood",
+      "label": "Hardwood",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:mdf",
+      "label": "MDF",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:plywood",
+      "label": "Plywood",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:acrylic",
+      "label": "Acrylic / rigid PVC",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:softplastic",
+      "label": "Soft plastic (PP, PET)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:pom",
+      "label": "POM (Delrin)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:hdpe",
+      "label": "HDPE / PE",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:foam",
+      "label": "Rigid foam (XPS, PU)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:pcb",
+      "label": "PCB (FR4)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:alu",
+      "label": "Aluminium",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:brass",
+      "label": "Brass",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:steel",
+      "label": "Steel",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:copper",
+      "label": "Copper",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:stainless",
+      "label": "Stainless steel",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:composite",
+      "label": "Fibre composite (GRP, CFRP)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     }
+    ],
+    "status": "",
+    "cut": [
+     null,
+     null,
+     {
+      "toolId": "a2",
+      "d": 2,
+      "label": "Too fast",
+      "src": "p:mpC",
+      "feedrate": 2500,
+      "rpm": 24000,
+      "stepZ": 8,
+      "plungeFeed": 200
+     }
+    ]
+   },
+   {
+    "ask": null,
+    "value": "__mixed__",
+    "opts": [
+     {
+      "value": "__mixed__",
+      "label": "– different tools –",
+      "disabled": true,
+      "group": null
+     },
+     {
+      "value": "",
+      "label": "Values from the tool",
+      "disabled": false,
+      "group": null
+     },
+     {
+      "value": "p:mpA",
+      "label": "Oak 6 · Ø6",
+      "disabled": false,
+      "group": "My milling profiles"
+     },
+     {
+      "value": "p:mpB",
+      "label": "Acrylic",
+      "disabled": false,
+      "group": "My milling profiles"
+     },
+     {
+      "value": "p:mpC",
+      "label": "Too fast · Ø2",
+      "disabled": false,
+      "group": "My milling profiles"
+     },
+     {
+      "value": "m:softwood",
+      "label": "Softwood",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:hardwood",
+      "label": "Hardwood",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:mdf",
+      "label": "MDF",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:plywood",
+      "label": "Plywood",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:acrylic",
+      "label": "Acrylic / rigid PVC",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:softplastic",
+      "label": "Soft plastic (PP, PET)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:pom",
+      "label": "POM (Delrin)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:hdpe",
+      "label": "HDPE / PE",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:foam",
+      "label": "Rigid foam (XPS, PU)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:pcb",
+      "label": "PCB (FR4)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:alu",
+      "label": "Aluminium",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:brass",
+      "label": "Brass",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:steel",
+      "label": "Steel",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:copper",
+      "label": "Copper",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:stainless",
+      "label": "Stainless steel",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:composite",
+      "label": "Fibre composite (GRP, CFRP)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     }
+    ],
+    "status": "F2500 · S24000 · 8 mm per pass · plunge F200. Applies to 1 of 3 shapes. The tool stays unchanged.",
+    "cut": [
+     null,
+     null,
+     {
+      "toolId": "a2",
+      "d": 2,
+      "label": "Too fast",
+      "src": "p:mpC",
+      "feedrate": 2500,
+      "rpm": 24000,
+      "stepZ": 8,
+      "plungeFeed": 200
+     }
+    ]
+   },
+   {
+    "ask": null,
+    "value": "m:mdf",
+    "opts": [
+     {
+      "value": "",
+      "label": "Values from the tool",
+      "disabled": false,
+      "group": null
+     },
+     {
+      "value": "p:mpA",
+      "label": "Oak 6 · Ø6",
+      "disabled": false,
+      "group": "My milling profiles"
+     },
+     {
+      "value": "p:mpB",
+      "label": "Acrylic",
+      "disabled": false,
+      "group": "My milling profiles"
+     },
+     {
+      "value": "p:mpC",
+      "label": "Too fast · Ø2",
+      "disabled": false,
+      "group": "My milling profiles"
+     },
+     {
+      "value": "m:softwood",
+      "label": "Softwood",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:hardwood",
+      "label": "Hardwood",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:mdf",
+      "label": "MDF",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:plywood",
+      "label": "Plywood",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:acrylic",
+      "label": "Acrylic / rigid PVC",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:softplastic",
+      "label": "Soft plastic (PP, PET)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:pom",
+      "label": "POM (Delrin)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:hdpe",
+      "label": "HDPE / PE",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:foam",
+      "label": "Rigid foam (XPS, PU)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:pcb",
+      "label": "PCB (FR4)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:alu",
+      "label": "Aluminium",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:brass",
+      "label": "Brass",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:steel",
+      "label": "Steel",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:copper",
+      "label": "Copper",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:stainless",
+      "label": "Stainless steel",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:composite",
+      "label": "Fibre composite (GRP, CFRP)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     }
+    ],
+    "status": "The shapes have different values. The tool stays unchanged. 1 extra operation(s) with another tool keep that tool's values.",
+    "cut": [
+     {
+      "toolId": "a1",
+      "d": 6,
+      "label": "MDF",
+      "src": "m:mdf",
+      "feedrate": 2290,
+      "rpm": 15900,
+      "stepZ": 3.6,
+      "plungeFeed": 690
+     },
+     {
+      "toolId": "a1",
+      "d": 6,
+      "label": "MDF",
+      "src": "m:mdf",
+      "feedrate": 2290,
+      "rpm": 15900,
+      "stepZ": 3.6,
+      "plungeFeed": 690
+     },
+     {
+      "toolId": "a2",
+      "d": 2,
+      "label": "MDF",
+      "src": "m:mdf",
+      "feedrate": 1150,
+      "rpm": 24000,
+      "stepZ": 1.2,
+      "plungeFeed": 350
+     }
+    ]
+   },
+   {
+    "ask": null,
+    "value": "m:mdf",
+    "opts": [
+     {
+      "value": "",
+      "label": "Values from the tool",
+      "disabled": false,
+      "group": null
+     },
+     {
+      "value": "p:mpA",
+      "label": "Oak 6 · Ø6",
+      "disabled": false,
+      "group": "My milling profiles"
+     },
+     {
+      "value": "p:mpB",
+      "label": "Acrylic",
+      "disabled": false,
+      "group": "My milling profiles"
+     },
+     {
+      "value": "p:mpC",
+      "label": "Too fast · Ø2",
+      "disabled": false,
+      "group": "My milling profiles"
+     },
+     {
+      "value": "m:softwood",
+      "label": "Softwood",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:hardwood",
+      "label": "Hardwood",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:mdf",
+      "label": "MDF",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:plywood",
+      "label": "Plywood",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:acrylic",
+      "label": "Acrylic / rigid PVC",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:softplastic",
+      "label": "Soft plastic (PP, PET)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:pom",
+      "label": "POM (Delrin)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:hdpe",
+      "label": "HDPE / PE",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:foam",
+      "label": "Rigid foam (XPS, PU)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:pcb",
+      "label": "PCB (FR4)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:alu",
+      "label": "Aluminium",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:brass",
+      "label": "Brass",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:steel",
+      "label": "Steel",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:copper",
+      "label": "Copper",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:stainless",
+      "label": "Stainless steel",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:composite",
+      "label": "Fibre composite (GRP, CFRP)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     }
+    ],
+    "status": "⚠ 1 shape(s): the values no longer match the tool, so the tool's values are used. Please apply again.",
+    "cut": [
+     {
+      "toolId": "a1",
+      "d": 6,
+      "label": "MDF",
+      "src": "m:mdf",
+      "feedrate": 2290,
+      "rpm": 15900,
+      "stepZ": 3.6,
+      "plungeFeed": 690
+     },
+     {
+      "toolId": "a1",
+      "d": 6,
+      "label": "MDF",
+      "src": "m:mdf",
+      "feedrate": 2290,
+      "rpm": 15900,
+      "stepZ": 3.6,
+      "plungeFeed": 690
+     },
+     {
+      "toolId": "a2",
+      "d": 2,
+      "label": "MDF",
+      "src": "m:mdf",
+      "feedrate": 1150,
+      "rpm": 24000,
+      "stepZ": 1.2,
+      "plungeFeed": 350
+     }
+    ]
+   },
+   {
+    "ask": null,
+    "value": "m:mdf",
+    "opts": [
+     {
+      "value": "",
+      "label": "Values from the tool",
+      "disabled": false,
+      "group": null
+     },
+     {
+      "value": "p:mpA",
+      "label": "Oak 6 · Ø6",
+      "disabled": false,
+      "group": "My milling profiles"
+     },
+     {
+      "value": "p:mpB",
+      "label": "Acrylic",
+      "disabled": false,
+      "group": "My milling profiles"
+     },
+     {
+      "value": "p:mpC",
+      "label": "Too fast · Ø2",
+      "disabled": false,
+      "group": "My milling profiles"
+     },
+     {
+      "value": "m:softwood",
+      "label": "Softwood",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:hardwood",
+      "label": "Hardwood",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:mdf",
+      "label": "MDF",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:plywood",
+      "label": "Plywood",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:acrylic",
+      "label": "Acrylic / rigid PVC",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:softplastic",
+      "label": "Soft plastic (PP, PET)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:pom",
+      "label": "POM (Delrin)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:hdpe",
+      "label": "HDPE / PE",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:foam",
+      "label": "Rigid foam (XPS, PU)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:pcb",
+      "label": "PCB (FR4)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:alu",
+      "label": "Aluminium",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:brass",
+      "label": "Brass",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:steel",
+      "label": "Steel",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:copper",
+      "label": "Copper",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:stainless",
+      "label": "Stainless steel",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:composite",
+      "label": "Fibre composite (GRP, CFRP)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     }
+    ],
+    "status": "⚠ 1 shape(s): the values no longer match the tool, so the tool's values are used. Please apply again. F2290 · S15900 · 3.6 mm per pass · plunge F690. The tool stays unchanged. 1 extra operation(s) with another tool keep that tool's values.",
+    "cut": [
+     {
+      "toolId": "a1",
+      "d": 6,
+      "label": "MDF",
+      "src": "m:mdf",
+      "feedrate": 2290,
+      "rpm": 15900,
+      "stepZ": 3.6,
+      "plungeFeed": 690
+     },
+     {
+      "toolId": "a1",
+      "d": 6,
+      "label": "MDF",
+      "src": "m:mdf",
+      "feedrate": 2290,
+      "rpm": 15900,
+      "stepZ": 3.6,
+      "plungeFeed": 690
+     },
+     {
+      "toolId": "a2",
+      "d": 2,
+      "label": "MDF",
+      "src": "m:mdf",
+      "feedrate": 1150,
+      "rpm": 24000,
+      "stepZ": 1.2,
+      "plungeFeed": 350
+     }
+    ]
+   },
+   {
+    "ask": null,
+    "value": "p:mpB",
+    "opts": [
+     {
+      "value": "",
+      "label": "Values from the tool",
+      "disabled": false,
+      "group": null
+     },
+     {
+      "value": "p:mpA",
+      "label": "Oak 6 · Ø6",
+      "disabled": false,
+      "group": "My milling profiles"
+     },
+     {
+      "value": "p:mpB",
+      "label": "Acrylic",
+      "disabled": false,
+      "group": "My milling profiles"
+     },
+     {
+      "value": "p:mpC",
+      "label": "Too fast · Ø2",
+      "disabled": false,
+      "group": "My milling profiles"
+     },
+     {
+      "value": "m:softwood",
+      "label": "Softwood",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:hardwood",
+      "label": "Hardwood",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:mdf",
+      "label": "MDF",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:plywood",
+      "label": "Plywood",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:acrylic",
+      "label": "Acrylic / rigid PVC",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:softplastic",
+      "label": "Soft plastic (PP, PET)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:pom",
+      "label": "POM (Delrin)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:hdpe",
+      "label": "HDPE / PE",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:foam",
+      "label": "Rigid foam (XPS, PU)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:pcb",
+      "label": "PCB (FR4)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:alu",
+      "label": "Aluminium",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:brass",
+      "label": "Brass",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:steel",
+      "label": "Steel",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:copper",
+      "label": "Copper",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:stainless",
+      "label": "Stainless steel",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:composite",
+      "label": "Fibre composite (GRP, CFRP)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     }
+    ],
+    "status": "F900.5 · S16000 · 0.8 mm per pass · plunge F270. The tool stays unchanged.",
+    "cut": [
+     {
+      "toolId": "a1",
+      "d": 6,
+      "label": "MDF",
+      "src": "m:mdf",
+      "feedrate": 2290,
+      "rpm": 15900,
+      "stepZ": 3.6,
+      "plungeFeed": 690
+     },
+     {
+      "toolId": "a1",
+      "d": 6,
+      "label": "Acrylic",
+      "src": "p:mpB",
+      "feedrate": 900.5,
+      "rpm": 16000,
+      "stepZ": 0.8,
+      "plungeFeed": 270
+     },
+     {
+      "toolId": "a2",
+      "d": 2,
+      "label": "MDF",
+      "src": "m:mdf",
+      "feedrate": 1150,
+      "rpm": 24000,
+      "stepZ": 1.2,
+      "plungeFeed": 350
+     }
+    ]
+   },
+   {
+    "ask": null,
+    "value": "__mixed__",
+    "opts": [
+     {
+      "value": "__mixed__",
+      "label": "– different tools –",
+      "disabled": true,
+      "group": null
+     },
+     {
+      "value": "",
+      "label": "Values from the tool",
+      "disabled": false,
+      "group": null
+     },
+     {
+      "value": "p:mpA",
+      "label": "Oak 6 · Ø6",
+      "disabled": false,
+      "group": "My milling profiles"
+     },
+     {
+      "value": "p:mpB",
+      "label": "Acrylic",
+      "disabled": false,
+      "group": "My milling profiles"
+     },
+     {
+      "value": "p:mpC",
+      "label": "Too fast · Ø2",
+      "disabled": false,
+      "group": "My milling profiles"
+     },
+     {
+      "value": "m:softwood",
+      "label": "Softwood",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:hardwood",
+      "label": "Hardwood",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:mdf",
+      "label": "MDF",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:plywood",
+      "label": "Plywood",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:acrylic",
+      "label": "Acrylic / rigid PVC",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:softplastic",
+      "label": "Soft plastic (PP, PET)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:pom",
+      "label": "POM (Delrin)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:hdpe",
+      "label": "HDPE / PE",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:foam",
+      "label": "Rigid foam (XPS, PU)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:pcb",
+      "label": "PCB (FR4)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:alu",
+      "label": "Aluminium",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:brass",
+      "label": "Brass",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:steel",
+      "label": "Steel",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:copper",
+      "label": "Copper",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:stainless",
+      "label": "Stainless steel",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     },
+     {
+      "value": "m:composite",
+      "label": "Fibre composite (GRP, CFRP)",
+      "disabled": false,
+      "group": "Material database (calculated for the tool)"
+     }
+    ],
+    "status": "The shapes have different values. The tool stays unchanged. 1 extra operation(s) with another tool keep that tool's values.",
+    "cut": [
+     {
+      "toolId": "a1",
+      "d": 6,
+      "label": "MDF",
+      "src": "m:mdf",
+      "feedrate": 2290,
+      "rpm": 15900,
+      "stepZ": 3.6,
+      "plungeFeed": 690
+     },
+     {
+      "toolId": "a1",
+      "d": 6,
+      "label": "Acrylic",
+      "src": "p:mpB",
+      "feedrate": 900.5,
+      "rpm": 16000,
+      "stepZ": 0.8,
+      "plungeFeed": 270
+     },
+     {
+      "toolId": "a2",
+      "d": 2,
+      "label": "MDF",
+      "src": "m:mdf",
+      "feedrate": 1150,
+      "rpm": 24000,
+      "stepZ": 1.2,
+      "plungeFeed": 350
+     }
+    ]
+   }
+  ],
+  "gcode": "G21 (units mm)\nG90 (absolute positioning)\nG0 Z5.00 (safe height)\n(tools in this program: 2)\n(  1. V 90deg, diameter 6.0 mm)\n(  2. Flat 6 mm, diameter 6.0 mm)\n\n(tool: V 90deg, diameter 6.0 mm)\nM3 S18000 (spindle on, 18000 RPM)\nF800 (feed 800 mm/min)\n\n(Shape 1: chamfer 1 mm)\nG0 Z5.00\nG0 X19.950 Y20.000\nG1 Z-1.000 F300\nG1 F800\nG1 X19.965 Y19.965\nG1 X20.000 Y19.950\nG1 X80.000 Y19.950\nG1 X80.035 Y19.965\nG1 X80.050 Y20.000\nG1 X80.050 Y60.000\nG1 X80.035 Y60.035\nG1 X80.000 Y60.050\nG1 X20.000 Y60.050\nG1 X19.965 Y60.035\nG1 X19.950 Y60.000\nG1 X19.950 Y20.000\nG0 Z5.00\n\nG0 Z5.00\nM5 (spindle off)\nM0 (TOOL CHANGE 2: insert Flat 6 mm, diameter 6.0 mm, re-zero Z)\n\n(tool: Flat 6 mm, diameter 6.0 mm)\nM3 S16000 (spindle on, 16000 RPM)\nG4 P2 (let the spindle spin up)\nF1500 (feed 1500 mm/min)\n\n(--- shape 2: CIRCLE inside ---)\nG0 X200.000 Y62.000\nG1 Z0.000 F400 (Ramp entry)\nG1 F1500\nG2 X200.000 Y62.000 Z-2.000 I0.000 J-12.000\nG2 X200.000 Y62.000 I0.000 J-12.000\nG0 Z5.00\n\n(Profile Acrylic: F900.5 S16000 Z0.8)\nF900.5 (feed 900.5 mm/min)\n\n(--- shape 3: POLYLINE outside ---)\nG0 Z5.00\nG0 X97.000 Y20.000\nG1 Z0.000 F270 (Ramp entry)\nG1 X97.037 Y19.531 Z-0.025 F900.5\nG1 X97.147 Y19.073 Z-0.049\nG1 X97.327 Y18.638 Z-0.074\nG1 X97.573 Y18.237 Z-0.099\nG1 X97.879 Y17.879 Z-0.123\nG1 X98.237 Y17.573 Z-0.148\nG1 X98.638 Y17.327 Z-0.173\nG1 X99.073 Y17.147 Z-0.197\nG1 X99.531 Y17.037 Z-0.222\nG1 X100.000 Y17.000 Z-0.247\nG1 X102.925 Y17.000 Z-0.400\nG1 X100.000 Y17.000 Z-0.553\nG1 X99.531 Y17.037 Z-0.578\nG1 X99.073 Y17.147 Z-0.603\nG1 X98.638 Y17.327 Z-0.627\nG1 X98.237 Y17.573 Z-0.652\nG1 X97.879 Y17.879 Z-0.677\nG1 X97.573 Y18.237 Z-0.701\nG1 X97.327 Y18.638 Z-0.726\nG1 X97.147 Y19.073 Z-0.751\nG1 X97.037 Y19.531 Z-0.775\nG1 X97.000 Y20.000 Z-0.800\nG1 X97.037 Y19.531\nG1 X97.147 Y19.073\nG1 X97.327 Y18.638\nG1 X97.573 Y18.237\nG1 X97.879 Y17.879\nG1 X98.237 Y17.573\nG1 X98.638 Y17.327\nG1 X99.073 Y17.147\nG1 X99.531 Y17.037\nG1 X100.000 Y17.000\nG1 X160.000 Y17.000\nG1 X160.469 Y17.037\nG1 X160.927 Y17.147\nG1 X161.362 Y17.327\nG1 X161.763 Y17.573\nG1 X162.121 Y17.879\nG1 X162.427 Y18.237\nG1 X162.673 Y18.638\nG1 X162.853 Y19.073\nG1 X162.963 Y19.531\nG1 X163.000 Y20.000\nG1 X163.000 Y60.000\nG1 X162.963 Y60.469\nG1 X162.853 Y60.927\nG1 X162.673 Y61.362\nG1 X162.427 Y61.763\nG1 X162.121 Y62.121\nG1 X161.763 Y62.427\nG1 X161.362 Y62.673\nG1 X160.927 Y62.853\nG1 X160.469 Y62.963\nG1 X160.000 Y63.000\nG1 X100.000 Y63.000\nG1 X99.531 Y62.963\nG1 X99.073 Y62.853\nG1 X98.638 Y62.673\nG1 X98.237 Y62.427\nG1 X97.879 Y62.121\nG1 X97.573 Y61.763\nG1 X97.327 Y61.362\nG1 X97.147 Y60.927\nG1 X97.037 Y60.469\nG1 X97.000 Y60.000\nG1 X97.000 Y20.000\nG1 Z-0.800 F270 (Ramp entry)\nG1 X97.037 Y19.531 Z-0.825 F900.5\nG1 X97.147 Y19.073 Z-0.849\nG1 X97.327 Y18.638 Z-0.874\nG1 X97.573 Y18.237 Z-0.899\nG1 X97.879 Y17.879 Z-0.923\nG1 X98.237 Y17.573 Z-0.948\nG1 X98.638 Y17.327 Z-0.973\nG1 X99.073 Y17.147 Z-0.997\nG1 X99.531 Y17.037 Z-1.022\nG1 X100.000 Y17.000 Z-1.047\nG1 X102.925 Y17.000 Z-1.200\nG1 X100.000 Y17.000 Z-1.353\nG1 X99.531 Y17.037 Z-1.378\nG1 X99.073 Y17.147 Z-1.403\nG1 X98.638 Y17.327 Z-1.427\nG1 X98.237 Y17.573 Z-1.452\nG1 X97.879 Y17.879 Z-1.477\nG1 X97.573 Y18.237 Z-1.501\nG1 X97.327 Y18.638 Z-1.526\nG1 X97.147 Y19.073 Z-1.551\nG1 X97.037 Y19.531 Z-1.575\nG1 X97.000 Y20.000 Z-1.600\nG1 X97.037 Y19.531\nG1 X97.147 Y19.073\nG1 X97.327 Y18.638\nG1 X97.573 Y18.237\nG1 X97.879 Y17.879\nG1 X98.237 Y17.573\nG1 X98.638 Y17.327\nG1 X99.073 Y17.147\nG1 X99.531 Y17.037\nG1 X100.000 Y17.000\nG1 X160.000 Y17.000\nG1 X160.469 Y17.037\nG1 X160.927 Y17.147\nG1 X161.362 Y17.327\nG1 X161.763 Y17.573\nG1 X162.121 Y17.879\nG1 X162.427 Y18.237\nG1 X162.673 Y18.638\nG1 X162.853 Y19.073\nG1 X162.963 Y19.531\nG1 X163.000 Y20.000\nG1 X163.000 Y60.000\nG1 X162.963 Y60.469\nG1 X162.853 Y60.927\nG1 X162.673 Y61.362\nG1 X162.427 Y61.763\nG1 X162.121 Y62.121\nG1 X161.763 Y62.427\nG1 X161.362 Y62.673\nG1 X160.927 Y62.853\nG1 X160.469 Y62.963\nG1 X160.000 Y63.000\nG1 X100.000 Y63.000\nG1 X99.531 Y62.963\nG1 X99.073 Y62.853\nG1 X98.638 Y62.673\nG1 X98.237 Y62.427\nG1 X97.879 Y62.121\nG1 X97.573 Y61.763\nG1 X97.327 Y61.362\nG1 X97.147 Y60.927\nG1 X97.037 Y60.469\nG1 X97.000 Y60.000\nG1 X97.000 Y20.000\nG1 Z-1.600 F270 (Ramp entry)\nG1 X97.037 Y19.531 Z-1.625 F900.5\nG1 X97.147 Y19.073 Z-1.649\nG1 X97.327 Y18.638 Z-1.674\nG1 X97.573 Y18.237 Z-1.699\nG1 X97.879 Y17.879 Z-1.723\nG1 X98.237 Y17.573 Z-1.748\nG1 X98.638 Y17.327 Z-1.773\nG1 X99.073 Y17.147 Z-1.797\nG1 X99.531 Y17.037 Z-1.822\nG1 X100.000 Y17.000 Z-1.847\nG1 X102.925 Y17.000 Z-2.000\nG1 X100.000 Y17.000 Z-2.153\nG1 X99.531 Y17.037 Z-2.178\nG1 X99.073 Y17.147 Z-2.203\nG1 X98.638 Y17.327 Z-2.227\nG1 X98.237 Y17.573 Z-2.252\nG1 X97.879 Y17.879 Z-2.277\nG1 X97.573 Y18.237 Z-2.301\nG1 X97.327 Y18.638 Z-2.326\nG1 X97.147 Y19.073 Z-2.351\nG1 X97.037 Y19.531 Z-2.375\nG1 X97.000 Y20.000 Z-2.400\nG1 X97.037 Y19.531\nG1 X97.147 Y19.073\nG1 X97.327 Y18.638\nG1 X97.573 Y18.237\nG1 X97.879 Y17.879\nG1 X98.237 Y17.573\nG1 X98.638 Y17.327\nG1 X99.073 Y17.147\nG1 X99.531 Y17.037\nG1 X100.000 Y17.000\nG1 X160.000 Y17.000\nG1 X160.469 Y17.037\nG1 X160.927 Y17.147\nG1 X161.362 Y17.327\nG1 X161.763 Y17.573\nG1 X162.121 Y17.879\nG1 X162.427 Y18.237\nG1 X162.673 Y18.638\nG1 X162.853 Y19.073\nG1 X162.963 Y19.531\nG1 X163.000 Y20.000\nG1 X163.000 Y60.000\nG1 X162.963 Y60.469\nG1 X162.853 Y60.927\nG1 X162.673 Y61.362\nG1 X162.427 Y61.763\nG1 X162.121 Y62.121\nG1 X161.763 Y62.427\nG1 X161.362 Y62.673\nG1 X160.927 Y62.853\nG1 X160.469 Y62.963\nG1 X160.000 Y63.000\nG1 X100.000 Y63.000\nG1 X99.531 Y62.963\nG1 X99.073 Y62.853\nG1 X98.638 Y62.673\nG1 X98.237 Y62.427\nG1 X97.879 Y62.121\nG1 X97.573 Y61.763\nG1 X97.327 Y61.362\nG1 X97.147 Y60.927\nG1 X97.037 Y60.469\nG1 X97.000 Y60.000\nG1 X97.000 Y20.000\nG1 Z-2.400 F270 (Ramp entry)\nG1 X97.037 Y19.531 Z-2.425 F900.5\nG1 X97.147 Y19.073 Z-2.449\nG1 X97.327 Y18.638 Z-2.474\nG1 X97.573 Y18.237 Z-2.499\nG1 X97.879 Y17.879 Z-2.523\nG1 X98.237 Y17.573 Z-2.548\nG1 X98.638 Y17.327 Z-2.573\nG1 X99.073 Y17.147 Z-2.597\nG1 X99.531 Y17.037 Z-2.622\nG1 X100.000 Y17.000 Z-2.647\nG1 X101.017 Y17.000 Z-2.700\nG1 X100.000 Y17.000 Z-2.753\nG1 X99.531 Y17.037 Z-2.778\nG1 X99.073 Y17.147 Z-2.803\nG1 X98.638 Y17.327 Z-2.827\nG1 X98.237 Y17.573 Z-2.852\nG1 X97.879 Y17.879 Z-2.877\nG1 X97.573 Y18.237 Z-2.901\nG1 X97.327 Y18.638 Z-2.926\nG1 X97.147 Y19.073 Z-2.951\nG1 X97.037 Y19.531 Z-2.975\nG1 X97.000 Y20.000 Z-3.000\nG1 X97.037 Y19.531\nG1 X97.147 Y19.073\nG1 X97.327 Y18.638\nG1 X97.573 Y18.237\nG1 X97.879 Y17.879\nG1 X98.237 Y17.573\nG1 X98.638 Y17.327\nG1 X99.073 Y17.147\nG1 X99.531 Y17.037\nG1 X100.000 Y17.000\nG1 X160.000 Y17.000\nG1 X160.469 Y17.037\nG1 X160.927 Y17.147\nG1 X161.362 Y17.327\nG1 X161.763 Y17.573\nG1 X162.121 Y17.879\nG1 X162.427 Y18.237\nG1 X162.673 Y18.638\nG1 X162.853 Y19.073\nG1 X162.963 Y19.531\nG1 X163.000 Y20.000\nG1 X163.000 Y60.000\nG1 X162.963 Y60.469\nG1 X162.853 Y60.927\nG1 X162.673 Y61.362\nG1 X162.427 Y61.763\nG1 X162.121 Y62.121\nG1 X161.763 Y62.427\nG1 X161.362 Y62.673\nG1 X160.927 Y62.853\nG1 X160.469 Y62.963\nG1 X160.000 Y63.000\nG1 X100.000 Y63.000\nG1 X99.531 Y62.963\nG1 X99.073 Y62.853\nG1 X98.638 Y62.673\nG1 X98.237 Y62.427\nG1 X97.879 Y62.121\nG1 X97.573 Y61.763\nG1 X97.327 Y61.362\nG1 X97.147 Y60.927\nG1 X97.037 Y60.469\nG1 X97.000 Y60.000\nG1 X97.000 Y20.000\nG0 Z5.00\n\n(Profile MDF: F2290 S15900 Z3.6)\nG0 Z5.00\nM3 S15900 (spindle on, 15900 RPM)\nG4 P2 (let the spindle spin up)\nF2290 (feed 2290 mm/min)\n\n(--- shape 4: POLYLINE outside ---)\nG0 Z5.00\nG0 X17.000 Y20.000\nG1 Z0.000 F690 (Ramp entry)\nG1 X17.037 Y19.531 Z-0.025 F2290\nG1 X17.147 Y19.073 Z-0.049\nG1 X17.327 Y18.638 Z-0.074\nG1 X17.573 Y18.237 Z-0.099\nG1 X17.879 Y17.879 Z-0.123\nG1 X18.237 Y17.573 Z-0.148\nG1 X18.638 Y17.327 Z-0.173\nG1 X19.073 Y17.147 Z-0.197\nG1 X19.531 Y17.037 Z-0.222\nG1 X20.000 Y17.000 Z-0.247\nG1 X43.914 Y17.000 Z-1.500\nG1 X20.000 Y17.000 Z-2.753\nG1 X19.531 Y17.037 Z-2.778\nG1 X19.073 Y17.147 Z-2.803\nG1 X18.638 Y17.327 Z-2.827\nG1 X18.237 Y17.573 Z-2.852\nG1 X17.879 Y17.879 Z-2.877\nG1 X17.573 Y18.237 Z-2.901\nG1 X17.327 Y18.638 Z-2.926\nG1 X17.147 Y19.073 Z-2.951\nG1 X17.037 Y19.531 Z-2.975\nG1 X17.000 Y20.000 Z-3.000\nG1 X17.037 Y19.531\nG1 X17.147 Y19.073\nG1 X17.327 Y18.638\nG1 X17.573 Y18.237\nG1 X17.879 Y17.879\nG1 X18.237 Y17.573\nG1 X18.638 Y17.327\nG1 X19.073 Y17.147\nG1 X19.531 Y17.037\nG1 X20.000 Y17.000\nG1 X80.000 Y17.000\nG1 X80.469 Y17.037\nG1 X80.927 Y17.147\nG1 X81.362 Y17.327\nG1 X81.763 Y17.573\nG1 X82.121 Y17.879\nG1 X82.427 Y18.237\nG1 X82.673 Y18.638\nG1 X82.853 Y19.073\nG1 X82.963 Y19.531\nG1 X83.000 Y20.000\nG1 X83.000 Y60.000\nG1 X82.963 Y60.469\nG1 X82.853 Y60.927\nG1 X82.673 Y61.362\nG1 X82.427 Y61.763\nG1 X82.121 Y62.121\nG1 X81.763 Y62.427\nG1 X81.362 Y62.673\nG1 X80.927 Y62.853\nG1 X80.469 Y62.963\nG1 X80.000 Y63.000\nG1 X20.000 Y63.000\nG1 X19.531 Y62.963\nG1 X19.073 Y62.853\nG1 X18.638 Y62.673\nG1 X18.237 Y62.427\nG1 X17.879 Y62.121\nG1 X17.573 Y61.763\nG1 X17.327 Y61.362\nG1 X17.147 Y60.927\nG1 X17.037 Y60.469\nG1 X17.000 Y60.000\nG1 X17.000 Y20.000\nG0 Z5.00\n\nG0 Z5.00\nM5 (spindle off)\nG0 X0 Y0 (park position)\nM30 (program end)\n",
+  "warnings": [
+   "The profile \"MDF\" no longer matches the shape's tool (tool swapped or diameter changed). The tool's values were used."
+  ]
+ },
+ {
+  "name": "foreign-cut-data-de",
+  "lang": "de",
+  "settings": {
+   "cnc_craft_tool_library": "[{\"id\":\"a1\",\"name\":\"Flat 6 mm\",\"type\":\"endmill\",\"diameter\":6,\"shankDia\":6,\"flutes\":2,\"fluteLen\":22,\"stepZ\":2,\"feedrate\":1500,\"rpm\":16000,\"plungeFeed\":400,\"rampAngle\":3},{\"id\":\"a2\",\"name\":\"Flat 2 mm\",\"type\":\"endmill\",\"diameter\":2,\"shankDia\":3.175,\"flutes\":2,\"fluteLen\":8,\"stepZ\":0.5,\"feedrate\":600,\"rpm\":20000,\"plungeFeed\":200},{\"id\":\"a3\",\"name\":\"V 90°\",\"type\":\"vbit\",\"diameter\":6,\"angle\":90,\"tipDia\":0.1,\"flutes\":1,\"stepZ\":1,\"feedrate\":800,\"rpm\":18000}]",
+   "cnc_craft_active_tool_id": "a2"
+  },
+  "project": {
+   "format": "cnc-craft-project",
+   "version": 1,
+   "bed": {
+    "w": 300,
+    "h": 200
+   },
+   "shapes": [
+    {
+     "id": "r1",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 40,
+       "y": 40
+      },
+      {
+       "x": 160,
+       "y": 40
+      },
+      {
+       "x": 160,
+       "y": 120
+      },
+      {
+       "x": 40,
+       "y": 120
+      }
+     ],
+     "closed": true,
+     "x": 40,
+     "y": 40,
+     "w": 120,
+     "h": 80,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -3,
+     "toolId": "a1",
+     "cutData": {
+      "toolId": "a1",
+      "d": 6,
+      "label": "Alt",
+      "src": "p:gone",
+      "feedrate": 1000,
+      "rpm": 15000,
+      "stepZ": 1,
+      "plungeFeed": 250
+     }
+    },
+    {
+     "id": "r2",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 200,
+       "y": 40
+      },
+      {
+       "x": 320,
+       "y": 40
+      },
+      {
+       "x": 320,
+       "y": 120
+      },
+      {
+       "x": 200,
+       "y": 120
+      }
+     ],
+     "closed": true,
+     "x": 200,
+     "y": 40,
+     "w": 120,
+     "h": 80,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -3,
+     "cutData": {
+      "toolId": "a2",
+      "d": 2,
+      "label": "Kaputt",
+      "src": "m:softwood",
+      "feedrate": -5,
+      "rpm": 15000,
+      "stepZ": 1
+     }
+    },
+    {
+     "id": "c1",
+     "type": "circle",
+     "x": 400,
+     "y": 100,
+     "w": 30,
+     "h": 30,
+     "rotation": 0,
+     "millingMode": "inside",
+     "millingDepth": -2,
+     "cutData": {
+      "toolId": "zz",
+      "d": 3,
+      "label": "Fremd",
+      "src": "m:alu",
+      "feedrate": 500,
+      "rpm": 12000,
+      "stepZ": 0.3
+     }
+    }
+   ],
+   "machineMode": "mill"
+  },
+  "steps": [
+   {
+    "sel": [
+     "r1"
+    ]
+   },
+   {
+    "sel": [
+     "r2"
+    ]
+   },
+   {
+    "sel": [
+     "c1"
+    ]
+   },
+   {
+    "sel": [
+     "r1",
+     "r2",
+     "c1"
+    ]
+   },
+   {
+    "sel": [
+     "c1"
+    ],
+    "value": "m:alu"
+   },
+   {
+    "sel": [
+     "r1",
+     "c1"
+    ],
+    "value": "m:steel"
+   },
+   {
+    "sel": [
+     "r1"
+    ],
+    "value": "p:none"
+   }
+  ],
+  "out": [
+   {
+    "ask": null,
+    "value": "__other__",
+    "opts": [
+     {
+      "value": "__other__",
+      "label": "Alt",
+      "disabled": true,
+      "group": null
+     },
+     {
+      "value": "",
+      "label": "Werte vom Werkzeug",
+      "disabled": false,
+      "group": null
+     },
+     {
+      "value": "m:softwood",
+      "label": "Weichholz",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:hardwood",
+      "label": "Hartholz",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:mdf",
+      "label": "MDF",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:plywood",
+      "label": "Sperrholz / Multiplex",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:acrylic",
+      "label": "Acryl / PVC hart",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:softplastic",
+      "label": "Weicher Kunststoff (PP, PET)",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:pom",
+      "label": "POM (Delrin)",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:hdpe",
+      "label": "HDPE / PE",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:foam",
+      "label": "Hartschaum (XPS, PU)",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:pcb",
+      "label": "Leiterplatte (FR4)",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:alu",
+      "label": "Aluminium",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:brass",
+      "label": "Messing",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:steel",
+      "label": "Stahl",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:copper",
+      "label": "Kupfer",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:stainless",
+      "label": "Edelstahl",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:composite",
+      "label": "Faserverbund (GFK, CFK)",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     }
+    ],
+    "status": "F1000 · S15000 · 1 mm je Durchgang · Eintauchen F250. Das Werkzeug bleibt unverändert.",
+    "cut": [
+     {
+      "toolId": "a1",
+      "d": 6,
+      "label": "Alt",
+      "src": "p:gone",
+      "feedrate": 1000,
+      "rpm": 15000,
+      "stepZ": 1,
+      "plungeFeed": 250
+     },
+     {
+      "toolId": "a2",
+      "d": 2,
+      "label": "Kaputt",
+      "src": "m:softwood",
+      "feedrate": -5,
+      "rpm": 15000,
+      "stepZ": 1
+     },
+     {
+      "toolId": "zz",
+      "d": 3,
+      "label": "Fremd",
+      "src": "m:alu",
+      "feedrate": 500,
+      "rpm": 12000,
+      "stepZ": 0.3
+     }
+    ]
+   },
+   {
+    "ask": null,
+    "value": "",
+    "opts": [
+     {
+      "value": "",
+      "label": "Werte vom Werkzeug",
+      "disabled": false,
+      "group": null
+     },
+     {
+      "value": "m:softwood",
+      "label": "Weichholz",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:hardwood",
+      "label": "Hartholz",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:mdf",
+      "label": "MDF",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:plywood",
+      "label": "Sperrholz / Multiplex",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:acrylic",
+      "label": "Acryl / PVC hart",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:softplastic",
+      "label": "Weicher Kunststoff (PP, PET)",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:pom",
+      "label": "POM (Delrin)",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:hdpe",
+      "label": "HDPE / PE",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:foam",
+      "label": "Hartschaum (XPS, PU)",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:pcb",
+      "label": "Leiterplatte (FR4)",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:alu",
+      "label": "Aluminium",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:brass",
+      "label": "Messing",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:steel",
+      "label": "Stahl",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:copper",
+      "label": "Kupfer",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:stainless",
+      "label": "Edelstahl",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:composite",
+      "label": "Faserverbund (GFK, CFK)",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     }
+    ],
+    "status": "",
+    "cut": [
+     {
+      "toolId": "a1",
+      "d": 6,
+      "label": "Alt",
+      "src": "p:gone",
+      "feedrate": 1000,
+      "rpm": 15000,
+      "stepZ": 1,
+      "plungeFeed": 250
+     },
+     {
+      "toolId": "a2",
+      "d": 2,
+      "label": "Kaputt",
+      "src": "m:softwood",
+      "feedrate": -5,
+      "rpm": 15000,
+      "stepZ": 1
+     },
+     {
+      "toolId": "zz",
+      "d": 3,
+      "label": "Fremd",
+      "src": "m:alu",
+      "feedrate": 500,
+      "rpm": 12000,
+      "stepZ": 0.3
+     }
+    ]
+   },
+   {
+    "ask": null,
+    "value": "m:alu",
+    "opts": [
+     {
+      "value": "",
+      "label": "Werte vom Werkzeug",
+      "disabled": false,
+      "group": null
+     },
+     {
+      "value": "m:softwood",
+      "label": "Weichholz",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:hardwood",
+      "label": "Hartholz",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:mdf",
+      "label": "MDF",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:plywood",
+      "label": "Sperrholz / Multiplex",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:acrylic",
+      "label": "Acryl / PVC hart",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:softplastic",
+      "label": "Weicher Kunststoff (PP, PET)",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:pom",
+      "label": "POM (Delrin)",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:hdpe",
+      "label": "HDPE / PE",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:foam",
+      "label": "Hartschaum (XPS, PU)",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:pcb",
+      "label": "Leiterplatte (FR4)",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:alu",
+      "label": "Aluminium",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:brass",
+      "label": "Messing",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:steel",
+      "label": "Stahl",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:copper",
+      "label": "Kupfer",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:stainless",
+      "label": "Edelstahl",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:composite",
+      "label": "Faserverbund (GFK, CFK)",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     }
+    ],
+    "status": "⚠ 1 Form(en): Werte passen nicht mehr zum Werkzeug – es gelten die Werkzeug-Werte. Bitte neu anwenden.",
+    "cut": [
+     {
+      "toolId": "a1",
+      "d": 6,
+      "label": "Alt",
+      "src": "p:gone",
+      "feedrate": 1000,
+      "rpm": 15000,
+      "stepZ": 1,
+      "plungeFeed": 250
+     },
+     {
+      "toolId": "a2",
+      "d": 2,
+      "label": "Kaputt",
+      "src": "m:softwood",
+      "feedrate": -5,
+      "rpm": 15000,
+      "stepZ": 1
+     },
+     {
+      "toolId": "zz",
+      "d": 3,
+      "label": "Fremd",
+      "src": "m:alu",
+      "feedrate": 500,
+      "rpm": 12000,
+      "stepZ": 0.3
+     }
+    ]
+   },
+   {
+    "ask": null,
+    "value": "__mixed__",
+    "opts": [
+     {
+      "value": "__mixed__",
+      "label": "– verschiedene Werkzeuge –",
+      "disabled": true,
+      "group": null
+     },
+     {
+      "value": "",
+      "label": "Werte vom Werkzeug",
+      "disabled": false,
+      "group": null
+     },
+     {
+      "value": "m:softwood",
+      "label": "Weichholz",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:hardwood",
+      "label": "Hartholz",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:mdf",
+      "label": "MDF",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:plywood",
+      "label": "Sperrholz / Multiplex",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:acrylic",
+      "label": "Acryl / PVC hart",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:softplastic",
+      "label": "Weicher Kunststoff (PP, PET)",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:pom",
+      "label": "POM (Delrin)",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:hdpe",
+      "label": "HDPE / PE",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:foam",
+      "label": "Hartschaum (XPS, PU)",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:pcb",
+      "label": "Leiterplatte (FR4)",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:alu",
+      "label": "Aluminium",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:brass",
+      "label": "Messing",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:steel",
+      "label": "Stahl",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:copper",
+      "label": "Kupfer",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:stainless",
+      "label": "Edelstahl",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:composite",
+      "label": "Faserverbund (GFK, CFK)",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     }
+    ],
+    "status": "⚠ 1 Form(en): Werte passen nicht mehr zum Werkzeug – es gelten die Werkzeug-Werte. Bitte neu anwenden. F1000 · S15000 · 1 mm je Durchgang · Eintauchen F250. Gilt für 1 von 3 Formen. Das Werkzeug bleibt unverändert.",
+    "cut": [
+     {
+      "toolId": "a1",
+      "d": 6,
+      "label": "Alt",
+      "src": "p:gone",
+      "feedrate": 1000,
+      "rpm": 15000,
+      "stepZ": 1,
+      "plungeFeed": 250
+     },
+     {
+      "toolId": "a2",
+      "d": 2,
+      "label": "Kaputt",
+      "src": "m:softwood",
+      "feedrate": -5,
+      "rpm": 15000,
+      "stepZ": 1
+     },
+     {
+      "toolId": "zz",
+      "d": 3,
+      "label": "Fremd",
+      "src": "m:alu",
+      "feedrate": 500,
+      "rpm": 12000,
+      "stepZ": 0.3
+     }
+    ]
+   },
+   {
+    "ask": null,
+    "value": "m:alu",
+    "opts": [
+     {
+      "value": "",
+      "label": "Werte vom Werkzeug",
+      "disabled": false,
+      "group": null
+     },
+     {
+      "value": "m:softwood",
+      "label": "Weichholz",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:hardwood",
+      "label": "Hartholz",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:mdf",
+      "label": "MDF",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:plywood",
+      "label": "Sperrholz / Multiplex",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:acrylic",
+      "label": "Acryl / PVC hart",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:softplastic",
+      "label": "Weicher Kunststoff (PP, PET)",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:pom",
+      "label": "POM (Delrin)",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:hdpe",
+      "label": "HDPE / PE",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:foam",
+      "label": "Hartschaum (XPS, PU)",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:pcb",
+      "label": "Leiterplatte (FR4)",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:alu",
+      "label": "Aluminium",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:brass",
+      "label": "Messing",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:steel",
+      "label": "Stahl",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:copper",
+      "label": "Kupfer",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:stainless",
+      "label": "Edelstahl",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:composite",
+      "label": "Faserverbund (GFK, CFK)",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     }
+    ],
+    "status": "F580 · S24000 · 0.4 mm je Durchgang · Eintauchen F170. Das Werkzeug bleibt unverändert.",
+    "cut": [
+     {
+      "toolId": "a1",
+      "d": 6,
+      "label": "Alt",
+      "src": "p:gone",
+      "feedrate": 1000,
+      "rpm": 15000,
+      "stepZ": 1,
+      "plungeFeed": 250
+     },
+     {
+      "toolId": "a2",
+      "d": 2,
+      "label": "Kaputt",
+      "src": "m:softwood",
+      "feedrate": -5,
+      "rpm": 15000,
+      "stepZ": 1
+     },
+     {
+      "toolId": "a2",
+      "d": 2,
+      "label": "Aluminium",
+      "src": "m:alu",
+      "feedrate": 580,
+      "rpm": 24000,
+      "stepZ": 0.4,
+      "plungeFeed": 170
+     }
+    ]
+   },
+   {
+    "ask": null,
+    "value": "m:steel",
+    "opts": [
+     {
+      "value": "",
+      "label": "Werte vom Werkzeug",
+      "disabled": false,
+      "group": null
+     },
+     {
+      "value": "m:softwood",
+      "label": "Weichholz",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:hardwood",
+      "label": "Hartholz",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:mdf",
+      "label": "MDF",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:plywood",
+      "label": "Sperrholz / Multiplex",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:acrylic",
+      "label": "Acryl / PVC hart",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:softplastic",
+      "label": "Weicher Kunststoff (PP, PET)",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:pom",
+      "label": "POM (Delrin)",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:hdpe",
+      "label": "HDPE / PE",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:foam",
+      "label": "Hartschaum (XPS, PU)",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:pcb",
+      "label": "Leiterplatte (FR4)",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:alu",
+      "label": "Aluminium",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:brass",
+      "label": "Messing",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:steel",
+      "label": "Stahl",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:copper",
+      "label": "Kupfer",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:stainless",
+      "label": "Edelstahl",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:composite",
+      "label": "Faserverbund (GFK, CFK)",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     }
+    ],
+    "status": "Die Formen haben verschiedene Werte. Das Werkzeug bleibt unverändert.",
+    "cut": [
+     {
+      "toolId": "a1",
+      "d": 6,
+      "label": "Stahl",
+      "src": "m:steel",
+      "feedrate": 150,
+      "rpm": 4200,
+      "stepZ": 0.6,
+      "plungeFeed": 50
+     },
+     {
+      "toolId": "a2",
+      "d": 2,
+      "label": "Kaputt",
+      "src": "m:softwood",
+      "feedrate": -5,
+      "rpm": 15000,
+      "stepZ": 1
+     },
+     {
+      "toolId": "a2",
+      "d": 2,
+      "label": "Stahl",
+      "src": "m:steel",
+      "feedrate": 150,
+      "rpm": 12700,
+      "stepZ": 0.2,
+      "plungeFeed": 50
+     }
+    ]
+   },
+   {
+    "ask": null,
+    "value": "m:steel",
+    "opts": [
+     {
+      "value": "",
+      "label": "Werte vom Werkzeug",
+      "disabled": false,
+      "group": null
+     },
+     {
+      "value": "m:softwood",
+      "label": "Weichholz",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:hardwood",
+      "label": "Hartholz",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:mdf",
+      "label": "MDF",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:plywood",
+      "label": "Sperrholz / Multiplex",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:acrylic",
+      "label": "Acryl / PVC hart",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:softplastic",
+      "label": "Weicher Kunststoff (PP, PET)",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:pom",
+      "label": "POM (Delrin)",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:hdpe",
+      "label": "HDPE / PE",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:foam",
+      "label": "Hartschaum (XPS, PU)",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:pcb",
+      "label": "Leiterplatte (FR4)",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:alu",
+      "label": "Aluminium",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:brass",
+      "label": "Messing",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:steel",
+      "label": "Stahl",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:copper",
+      "label": "Kupfer",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:stainless",
+      "label": "Edelstahl",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     },
+     {
+      "value": "m:composite",
+      "label": "Faserverbund (GFK, CFK)",
+      "disabled": false,
+      "group": "Material-Datenbank (für das Werkzeug gerechnet)"
+     }
+    ],
+    "status": "F150 · S4200 · 0.6 mm je Durchgang · Eintauchen F50. Das Werkzeug bleibt unverändert.",
+    "cut": [
+     {
+      "toolId": "a1",
+      "d": 6,
+      "label": "Stahl",
+      "src": "m:steel",
+      "feedrate": 150,
+      "rpm": 4200,
+      "stepZ": 0.6,
+      "plungeFeed": 50
+     },
+     {
+      "toolId": "a2",
+      "d": 2,
+      "label": "Kaputt",
+      "src": "m:softwood",
+      "feedrate": -5,
+      "rpm": 15000,
+      "stepZ": 1
+     },
+     {
+      "toolId": "a2",
+      "d": 2,
+      "label": "Stahl",
+      "src": "m:steel",
+      "feedrate": 150,
+      "rpm": 12700,
+      "stepZ": 0.2,
+      "plungeFeed": 50
+     }
+    ]
+   }
+  ],
+  "gcode": "G21 (Einheit mm)\nG90 (Absolute Positionierung)\nG0 Z5.00 (Sicherheitshoehe)\n(Werkzeuge in diesem Programm: 2)\n(  1. Flat 2 mm, Durchmesser 2.0 mm)\n(  2. Flat 6 mm, Durchmesser 6.0 mm)\n\n(Werkzeug: Flat 2 mm, Durchmesser 2.0 mm)\nM3 S20000 (Spindel an, 20000 U/min)\nF600 (Vorschub 600 mm/min)\n\n(Profil Stahl: F150 S12700 Z0.2)\nG0 Z5.00\nM3 S12700 (Spindel an, 12700 U/min)\nG4 P2 (Spindel hochlaufen lassen)\nF150 (Vorschub 150 mm/min)\n\n(--- Form 1: CIRCLE inside ---)\nG0 X200.000 Y64.000\nG1 Z-0.20 F50\nF150\nG2 X200.000 Y64.000 I0.000 J-14.000\nG0 X200.000 Y64.000\nG1 Z-0.40 F50\nF150\nG2 X200.000 Y64.000 I0.000 J-14.000\nG0 X200.000 Y64.000\nG1 Z-0.60 F50\nF150\nG2 X200.000 Y64.000 I0.000 J-14.000\nG0 X200.000 Y64.000\nG1 Z-0.80 F50\nF150\nG2 X200.000 Y64.000 I0.000 J-14.000\nG0 X200.000 Y64.000\nG1 Z-1.00 F50\nF150\nG2 X200.000 Y64.000 I0.000 J-14.000\nG0 X200.000 Y64.000\nG1 Z-1.20 F50\nF150\nG2 X200.000 Y64.000 I0.000 J-14.000\nG0 X200.000 Y64.000\nG1 Z-1.40 F50\nF150\nG2 X200.000 Y64.000 I0.000 J-14.000\nG0 X200.000 Y64.000\nG1 Z-1.60 F50\nF150\nG2 X200.000 Y64.000 I0.000 J-14.000\nG0 X200.000 Y64.000\nG1 Z-1.80 F50\nF150\nG2 X200.000 Y64.000 I0.000 J-14.000\nG0 X200.000 Y64.000\nG1 Z-2.00 F50\nF150\nG2 X200.000 Y64.000 I0.000 J-14.000\nG0 Z5.00\nG0 Z5.00\nM3 S20000 (Spindel an, 20000 U/min)\nG4 P2 (Spindel hochlaufen lassen)\nF600 (Vorschub 600 mm/min)\n\n(--- Form 2: POLYLINE outside ---)\nG0 Z5.00\nG0 X99.000 Y20.000\nG1 Z-0.500 F200\nG1 F600\nG1 X99.034 Y19.741\nG1 X99.134 Y19.500\nG1 X99.293 Y19.293\nG1 X99.500 Y19.134\nG1 X99.741 Y19.034\nG1 X100.000 Y19.000\nG1 X160.000 Y19.000\nG1 X160.259 Y19.034\nG1 X160.500 Y19.134\nG1 X160.707 Y19.293\nG1 X160.866 Y19.500\nG1 X160.966 Y19.741\nG1 X161.000 Y20.000\nG1 X161.000 Y60.000\nG1 X160.966 Y60.259\nG1 X160.866 Y60.500\nG1 X160.707 Y60.707\nG1 X160.500 Y60.866\nG1 X160.259 Y60.966\nG1 X160.000 Y61.000\nG1 X100.000 Y61.000\nG1 X99.741 Y60.966\nG1 X99.500 Y60.866\nG1 X99.293 Y60.707\nG1 X99.134 Y60.500\nG1 X99.034 Y60.259\nG1 X99.000 Y60.000\nG1 X99.000 Y20.000\nG1 Z-1.000 F200\nG1 F600\nG1 X99.034 Y19.741\nG1 X99.134 Y19.500\nG1 X99.293 Y19.293\nG1 X99.500 Y19.134\nG1 X99.741 Y19.034\nG1 X100.000 Y19.000\nG1 X160.000 Y19.000\nG1 X160.259 Y19.034\nG1 X160.500 Y19.134\nG1 X160.707 Y19.293\nG1 X160.866 Y19.500\nG1 X160.966 Y19.741\nG1 X161.000 Y20.000\nG1 X161.000 Y60.000\nG1 X160.966 Y60.259\nG1 X160.866 Y60.500\nG1 X160.707 Y60.707\nG1 X160.500 Y60.866\nG1 X160.259 Y60.966\nG1 X160.000 Y61.000\nG1 X100.000 Y61.000\nG1 X99.741 Y60.966\nG1 X99.500 Y60.866\nG1 X99.293 Y60.707\nG1 X99.134 Y60.500\nG1 X99.034 Y60.259\nG1 X99.000 Y60.000\nG1 X99.000 Y20.000\nG1 Z-1.500 F200\nG1 F600\nG1 X99.034 Y19.741\nG1 X99.134 Y19.500\nG1 X99.293 Y19.293\nG1 X99.500 Y19.134\nG1 X99.741 Y19.034\nG1 X100.000 Y19.000\nG1 X160.000 Y19.000\nG1 X160.259 Y19.034\nG1 X160.500 Y19.134\nG1 X160.707 Y19.293\nG1 X160.866 Y19.500\nG1 X160.966 Y19.741\nG1 X161.000 Y20.000\nG1 X161.000 Y60.000\nG1 X160.966 Y60.259\nG1 X160.866 Y60.500\nG1 X160.707 Y60.707\nG1 X160.500 Y60.866\nG1 X160.259 Y60.966\nG1 X160.000 Y61.000\nG1 X100.000 Y61.000\nG1 X99.741 Y60.966\nG1 X99.500 Y60.866\nG1 X99.293 Y60.707\nG1 X99.134 Y60.500\nG1 X99.034 Y60.259\nG1 X99.000 Y60.000\nG1 X99.000 Y20.000\nG1 Z-2.000 F200\nG1 F600\nG1 X99.034 Y19.741\nG1 X99.134 Y19.500\nG1 X99.293 Y19.293\nG1 X99.500 Y19.134\nG1 X99.741 Y19.034\nG1 X100.000 Y19.000\nG1 X160.000 Y19.000\nG1 X160.259 Y19.034\nG1 X160.500 Y19.134\nG1 X160.707 Y19.293\nG1 X160.866 Y19.500\nG1 X160.966 Y19.741\nG1 X161.000 Y20.000\nG1 X161.000 Y60.000\nG1 X160.966 Y60.259\nG1 X160.866 Y60.500\nG1 X160.707 Y60.707\nG1 X160.500 Y60.866\nG1 X160.259 Y60.966\nG1 X160.000 Y61.000\nG1 X100.000 Y61.000\nG1 X99.741 Y60.966\nG1 X99.500 Y60.866\nG1 X99.293 Y60.707\nG1 X99.134 Y60.500\nG1 X99.034 Y60.259\nG1 X99.000 Y60.000\nG1 X99.000 Y20.000\nG1 Z-2.500 F200\nG1 F600\nG1 X99.034 Y19.741\nG1 X99.134 Y19.500\nG1 X99.293 Y19.293\nG1 X99.500 Y19.134\nG1 X99.741 Y19.034\nG1 X100.000 Y19.000\nG1 X160.000 Y19.000\nG1 X160.259 Y19.034\nG1 X160.500 Y19.134\nG1 X160.707 Y19.293\nG1 X160.866 Y19.500\nG1 X160.966 Y19.741\nG1 X161.000 Y20.000\nG1 X161.000 Y60.000\nG1 X160.966 Y60.259\nG1 X160.866 Y60.500\nG1 X160.707 Y60.707\nG1 X160.500 Y60.866\nG1 X160.259 Y60.966\nG1 X160.000 Y61.000\nG1 X100.000 Y61.000\nG1 X99.741 Y60.966\nG1 X99.500 Y60.866\nG1 X99.293 Y60.707\nG1 X99.134 Y60.500\nG1 X99.034 Y60.259\nG1 X99.000 Y60.000\nG1 X99.000 Y20.000\nG1 Z-3.000 F200\nG1 F600\nG1 X99.034 Y19.741\nG1 X99.134 Y19.500\nG1 X99.293 Y19.293\nG1 X99.500 Y19.134\nG1 X99.741 Y19.034\nG1 X100.000 Y19.000\nG1 X160.000 Y19.000\nG1 X160.259 Y19.034\nG1 X160.500 Y19.134\nG1 X160.707 Y19.293\nG1 X160.866 Y19.500\nG1 X160.966 Y19.741\nG1 X161.000 Y20.000\nG1 X161.000 Y60.000\nG1 X160.966 Y60.259\nG1 X160.866 Y60.500\nG1 X160.707 Y60.707\nG1 X160.500 Y60.866\nG1 X160.259 Y60.966\nG1 X160.000 Y61.000\nG1 X100.000 Y61.000\nG1 X99.741 Y60.966\nG1 X99.500 Y60.866\nG1 X99.293 Y60.707\nG1 X99.134 Y60.500\nG1 X99.034 Y60.259\nG1 X99.000 Y60.000\nG1 X99.000 Y20.000\nG0 Z5.00\n\nG0 Z5.00\nM5 (Spindel aus)\nM0 (WERKZEUGWECHSEL 2: Flat 6 mm, Durchmesser 6.0 mm einsetzen, Z neu nullen)\n\n(Werkzeug: Flat 6 mm, Durchmesser 6.0 mm)\nM3 S16000 (Spindel an, 16000 U/min)\nG4 P2 (Spindel hochlaufen lassen)\nF1500 (Vorschub 1500 mm/min)\n\n(Profil Stahl: F150 S4200 Z0.6)\nG0 Z5.00\nM3 S4200 (Spindel an, 4200 U/min)\nG4 P2 (Spindel hochlaufen lassen)\nF150 (Vorschub 150 mm/min)\n\n(--- Form 3: POLYLINE outside ---)\nG0 Z5.00\nG0 X17.000 Y20.000\nG1 Z0.000 F50 (Rampe eintauchen)\nG1 X17.037 Y19.531 Z-0.025 F150\nG1 X17.147 Y19.073 Z-0.049\nG1 X17.327 Y18.638 Z-0.074\nG1 X17.573 Y18.237 Z-0.099\nG1 X17.879 Y17.879 Z-0.123\nG1 X18.237 Y17.573 Z-0.148\nG1 X18.638 Y17.327 Z-0.173\nG1 X19.073 Y17.147 Z-0.197\nG1 X19.531 Y17.037 Z-0.222\nG1 X20.000 Y17.000 Z-0.247\nG1 X21.017 Y17.000 Z-0.300\nG1 X20.000 Y17.000 Z-0.353\nG1 X19.531 Y17.037 Z-0.378\nG1 X19.073 Y17.147 Z-0.403\nG1 X18.638 Y17.327 Z-0.427\nG1 X18.237 Y17.573 Z-0.452\nG1 X17.879 Y17.879 Z-0.477\nG1 X17.573 Y18.237 Z-0.501\nG1 X17.327 Y18.638 Z-0.526\nG1 X17.147 Y19.073 Z-0.551\nG1 X17.037 Y19.531 Z-0.575\nG1 X17.000 Y20.000 Z-0.600\nG1 X17.037 Y19.531\nG1 X17.147 Y19.073\nG1 X17.327 Y18.638\nG1 X17.573 Y18.237\nG1 X17.879 Y17.879\nG1 X18.237 Y17.573\nG1 X18.638 Y17.327\nG1 X19.073 Y17.147\nG1 X19.531 Y17.037\nG1 X20.000 Y17.000\nG1 X80.000 Y17.000\nG1 X80.469 Y17.037\nG1 X80.927 Y17.147\nG1 X81.362 Y17.327\nG1 X81.763 Y17.573\nG1 X82.121 Y17.879\nG1 X82.427 Y18.237\nG1 X82.673 Y18.638\nG1 X82.853 Y19.073\nG1 X82.963 Y19.531\nG1 X83.000 Y20.000\nG1 X83.000 Y60.000\nG1 X82.963 Y60.469\nG1 X82.853 Y60.927\nG1 X82.673 Y61.362\nG1 X82.427 Y61.763\nG1 X82.121 Y62.121\nG1 X81.763 Y62.427\nG1 X81.362 Y62.673\nG1 X80.927 Y62.853\nG1 X80.469 Y62.963\nG1 X80.000 Y63.000\nG1 X20.000 Y63.000\nG1 X19.531 Y62.963\nG1 X19.073 Y62.853\nG1 X18.638 Y62.673\nG1 X18.237 Y62.427\nG1 X17.879 Y62.121\nG1 X17.573 Y61.763\nG1 X17.327 Y61.362\nG1 X17.147 Y60.927\nG1 X17.037 Y60.469\nG1 X17.000 Y60.000\nG1 X17.000 Y20.000\nG1 Z-0.600 F50 (Rampe eintauchen)\nG1 X17.037 Y19.531 Z-0.625 F150\nG1 X17.147 Y19.073 Z-0.649\nG1 X17.327 Y18.638 Z-0.674\nG1 X17.573 Y18.237 Z-0.699\nG1 X17.879 Y17.879 Z-0.723\nG1 X18.237 Y17.573 Z-0.748\nG1 X18.638 Y17.327 Z-0.773\nG1 X19.073 Y17.147 Z-0.797\nG1 X19.531 Y17.037 Z-0.822\nG1 X20.000 Y17.000 Z-0.847\nG1 X21.017 Y17.000 Z-0.900\nG1 X20.000 Y17.000 Z-0.953\nG1 X19.531 Y17.037 Z-0.978\nG1 X19.073 Y17.147 Z-1.003\nG1 X18.638 Y17.327 Z-1.027\nG1 X18.237 Y17.573 Z-1.052\nG1 X17.879 Y17.879 Z-1.077\nG1 X17.573 Y18.237 Z-1.101\nG1 X17.327 Y18.638 Z-1.126\nG1 X17.147 Y19.073 Z-1.151\nG1 X17.037 Y19.531 Z-1.175\nG1 X17.000 Y20.000 Z-1.200\nG1 X17.037 Y19.531\nG1 X17.147 Y19.073\nG1 X17.327 Y18.638\nG1 X17.573 Y18.237\nG1 X17.879 Y17.879\nG1 X18.237 Y17.573\nG1 X18.638 Y17.327\nG1 X19.073 Y17.147\nG1 X19.531 Y17.037\nG1 X20.000 Y17.000\nG1 X80.000 Y17.000\nG1 X80.469 Y17.037\nG1 X80.927 Y17.147\nG1 X81.362 Y17.327\nG1 X81.763 Y17.573\nG1 X82.121 Y17.879\nG1 X82.427 Y18.237\nG1 X82.673 Y18.638\nG1 X82.853 Y19.073\nG1 X82.963 Y19.531\nG1 X83.000 Y20.000\nG1 X83.000 Y60.000\nG1 X82.963 Y60.469\nG1 X82.853 Y60.927\nG1 X82.673 Y61.362\nG1 X82.427 Y61.763\nG1 X82.121 Y62.121\nG1 X81.763 Y62.427\nG1 X81.362 Y62.673\nG1 X80.927 Y62.853\nG1 X80.469 Y62.963\nG1 X80.000 Y63.000\nG1 X20.000 Y63.000\nG1 X19.531 Y62.963\nG1 X19.073 Y62.853\nG1 X18.638 Y62.673\nG1 X18.237 Y62.427\nG1 X17.879 Y62.121\nG1 X17.573 Y61.763\nG1 X17.327 Y61.362\nG1 X17.147 Y60.927\nG1 X17.037 Y60.469\nG1 X17.000 Y60.000\nG1 X17.000 Y20.000\nG1 Z-1.200 F50 (Rampe eintauchen)\nG1 X17.037 Y19.531 Z-1.225 F150\nG1 X17.147 Y19.073 Z-1.249\nG1 X17.327 Y18.638 Z-1.274\nG1 X17.573 Y18.237 Z-1.299\nG1 X17.879 Y17.879 Z-1.323\nG1 X18.237 Y17.573 Z-1.348\nG1 X18.638 Y17.327 Z-1.373\nG1 X19.073 Y17.147 Z-1.397\nG1 X19.531 Y17.037 Z-1.422\nG1 X20.000 Y17.000 Z-1.447\nG1 X21.017 Y17.000 Z-1.500\nG1 X20.000 Y17.000 Z-1.553\nG1 X19.531 Y17.037 Z-1.578\nG1 X19.073 Y17.147 Z-1.603\nG1 X18.638 Y17.327 Z-1.627\nG1 X18.237 Y17.573 Z-1.652\nG1 X17.879 Y17.879 Z-1.677\nG1 X17.573 Y18.237 Z-1.701\nG1 X17.327 Y18.638 Z-1.726\nG1 X17.147 Y19.073 Z-1.751\nG1 X17.037 Y19.531 Z-1.775\nG1 X17.000 Y20.000 Z-1.800\nG1 X17.037 Y19.531\nG1 X17.147 Y19.073\nG1 X17.327 Y18.638\nG1 X17.573 Y18.237\nG1 X17.879 Y17.879\nG1 X18.237 Y17.573\nG1 X18.638 Y17.327\nG1 X19.073 Y17.147\nG1 X19.531 Y17.037\nG1 X20.000 Y17.000\nG1 X80.000 Y17.000\nG1 X80.469 Y17.037\nG1 X80.927 Y17.147\nG1 X81.362 Y17.327\nG1 X81.763 Y17.573\nG1 X82.121 Y17.879\nG1 X82.427 Y18.237\nG1 X82.673 Y18.638\nG1 X82.853 Y19.073\nG1 X82.963 Y19.531\nG1 X83.000 Y20.000\nG1 X83.000 Y60.000\nG1 X82.963 Y60.469\nG1 X82.853 Y60.927\nG1 X82.673 Y61.362\nG1 X82.427 Y61.763\nG1 X82.121 Y62.121\nG1 X81.763 Y62.427\nG1 X81.362 Y62.673\nG1 X80.927 Y62.853\nG1 X80.469 Y62.963\nG1 X80.000 Y63.000\nG1 X20.000 Y63.000\nG1 X19.531 Y62.963\nG1 X19.073 Y62.853\nG1 X18.638 Y62.673\nG1 X18.237 Y62.427\nG1 X17.879 Y62.121\nG1 X17.573 Y61.763\nG1 X17.327 Y61.362\nG1 X17.147 Y60.927\nG1 X17.037 Y60.469\nG1 X17.000 Y60.000\nG1 X17.000 Y20.000\nG1 Z-1.800 F50 (Rampe eintauchen)\nG1 X17.037 Y19.531 Z-1.825 F150\nG1 X17.147 Y19.073 Z-1.849\nG1 X17.327 Y18.638 Z-1.874\nG1 X17.573 Y18.237 Z-1.899\nG1 X17.879 Y17.879 Z-1.923\nG1 X18.237 Y17.573 Z-1.948\nG1 X18.638 Y17.327 Z-1.973\nG1 X19.073 Y17.147 Z-1.997\nG1 X19.531 Y17.037 Z-2.022\nG1 X20.000 Y17.000 Z-2.047\nG1 X21.017 Y17.000 Z-2.100\nG1 X20.000 Y17.000 Z-2.153\nG1 X19.531 Y17.037 Z-2.178\nG1 X19.073 Y17.147 Z-2.203\nG1 X18.638 Y17.327 Z-2.227\nG1 X18.237 Y17.573 Z-2.252\nG1 X17.879 Y17.879 Z-2.277\nG1 X17.573 Y18.237 Z-2.301\nG1 X17.327 Y18.638 Z-2.326\nG1 X17.147 Y19.073 Z-2.351\nG1 X17.037 Y19.531 Z-2.375\nG1 X17.000 Y20.000 Z-2.400\nG1 X17.037 Y19.531\nG1 X17.147 Y19.073\nG1 X17.327 Y18.638\nG1 X17.573 Y18.237\nG1 X17.879 Y17.879\nG1 X18.237 Y17.573\nG1 X18.638 Y17.327\nG1 X19.073 Y17.147\nG1 X19.531 Y17.037\nG1 X20.000 Y17.000\nG1 X80.000 Y17.000\nG1 X80.469 Y17.037\nG1 X80.927 Y17.147\nG1 X81.362 Y17.327\nG1 X81.763 Y17.573\nG1 X82.121 Y17.879\nG1 X82.427 Y18.237\nG1 X82.673 Y18.638\nG1 X82.853 Y19.073\nG1 X82.963 Y19.531\nG1 X83.000 Y20.000\nG1 X83.000 Y60.000\nG1 X82.963 Y60.469\nG1 X82.853 Y60.927\nG1 X82.673 Y61.362\nG1 X82.427 Y61.763\nG1 X82.121 Y62.121\nG1 X81.763 Y62.427\nG1 X81.362 Y62.673\nG1 X80.927 Y62.853\nG1 X80.469 Y62.963\nG1 X80.000 Y63.000\nG1 X20.000 Y63.000\nG1 X19.531 Y62.963\nG1 X19.073 Y62.853\nG1 X18.638 Y62.673\nG1 X18.237 Y62.427\nG1 X17.879 Y62.121\nG1 X17.573 Y61.763\nG1 X17.327 Y61.362\nG1 X17.147 Y60.927\nG1 X17.037 Y60.469\nG1 X17.000 Y60.000\nG1 X17.000 Y20.000\nG1 Z-2.400 F50 (Rampe eintauchen)\nG1 X17.037 Y19.531 Z-2.425 F150\nG1 X17.147 Y19.073 Z-2.449\nG1 X17.327 Y18.638 Z-2.474\nG1 X17.573 Y18.237 Z-2.499\nG1 X17.879 Y17.879 Z-2.523\nG1 X18.237 Y17.573 Z-2.548\nG1 X18.638 Y17.327 Z-2.573\nG1 X19.073 Y17.147 Z-2.597\nG1 X19.531 Y17.037 Z-2.622\nG1 X20.000 Y17.000 Z-2.647\nG1 X21.017 Y17.000 Z-2.700\nG1 X20.000 Y17.000 Z-2.753\nG1 X19.531 Y17.037 Z-2.778\nG1 X19.073 Y17.147 Z-2.803\nG1 X18.638 Y17.327 Z-2.827\nG1 X18.237 Y17.573 Z-2.852\nG1 X17.879 Y17.879 Z-2.877\nG1 X17.573 Y18.237 Z-2.901\nG1 X17.327 Y18.638 Z-2.926\nG1 X17.147 Y19.073 Z-2.951\nG1 X17.037 Y19.531 Z-2.975\nG1 X17.000 Y20.000 Z-3.000\nG1 X17.037 Y19.531\nG1 X17.147 Y19.073\nG1 X17.327 Y18.638\nG1 X17.573 Y18.237\nG1 X17.879 Y17.879\nG1 X18.237 Y17.573\nG1 X18.638 Y17.327\nG1 X19.073 Y17.147\nG1 X19.531 Y17.037\nG1 X20.000 Y17.000\nG1 X80.000 Y17.000\nG1 X80.469 Y17.037\nG1 X80.927 Y17.147\nG1 X81.362 Y17.327\nG1 X81.763 Y17.573\nG1 X82.121 Y17.879\nG1 X82.427 Y18.237\nG1 X82.673 Y18.638\nG1 X82.853 Y19.073\nG1 X82.963 Y19.531\nG1 X83.000 Y20.000\nG1 X83.000 Y60.000\nG1 X82.963 Y60.469\nG1 X82.853 Y60.927\nG1 X82.673 Y61.362\nG1 X82.427 Y61.763\nG1 X82.121 Y62.121\nG1 X81.763 Y62.427\nG1 X81.362 Y62.673\nG1 X80.927 Y62.853\nG1 X80.469 Y62.963\nG1 X80.000 Y63.000\nG1 X20.000 Y63.000\nG1 X19.531 Y62.963\nG1 X19.073 Y62.853\nG1 X18.638 Y62.673\nG1 X18.237 Y62.427\nG1 X17.879 Y62.121\nG1 X17.573 Y61.763\nG1 X17.327 Y61.362\nG1 X17.147 Y60.927\nG1 X17.037 Y60.469\nG1 X17.000 Y60.000\nG1 X17.000 Y20.000\nG0 Z5.00\n\nG0 Z5.00\nM5 (Spindel aus)\nG0 X0 Y0 (Parkposition)\nM30 (Programmende)\n",
+  "warnings": []
+ },
+ {
+  "name": "diameter-question-fr",
+  "lang": "fr",
+  "settings": {
+   "cnc_craft_tool_library": "[{\"id\":\"a1\",\"name\":\"Flat 6 mm\",\"type\":\"endmill\",\"diameter\":6,\"shankDia\":6,\"flutes\":2,\"fluteLen\":22,\"stepZ\":2,\"feedrate\":1500,\"rpm\":16000,\"plungeFeed\":400,\"rampAngle\":3},{\"id\":\"a2\",\"name\":\"Flat 2 mm\",\"type\":\"endmill\",\"diameter\":2,\"shankDia\":3.175,\"flutes\":2,\"fluteLen\":8,\"stepZ\":0.5,\"feedrate\":600,\"rpm\":20000,\"plungeFeed\":200},{\"id\":\"a3\",\"name\":\"V 90°\",\"type\":\"vbit\",\"diameter\":6,\"angle\":90,\"tipDia\":0.1,\"flutes\":1,\"stepZ\":1,\"feedrate\":800,\"rpm\":18000}]",
+   "cnc_craft_active_tool_id": "a2",
+   "cnc_craft_mill_profiles": "[{\"id\":\"mpA\",\"name\":\"Oak 6\",\"feedrate\":1200,\"rpm\":18000,\"stepZ\":1.5,\"plungeFeed\":300,\"toolId\":\"a1\",\"diameter\":6},{\"id\":\"mpB\",\"name\":\"Acrylic\",\"feedrate\":900.5,\"rpm\":16000,\"stepZ\":0.8},{\"id\":\"mpC\",\"name\":\"Too fast\",\"feedrate\":9000,\"rpm\":30000,\"stepZ\":20,\"diameter\":2},{\"id\":\"bad\",\"name\":\"\",\"feedrate\":-1}]",
+   "cnc_craft_materials": "{\"edits\":{\"mdf\":{\"vc\":300,\"fzK\":0.012,\"fzMax\":0.09,\"ap\":0.6}},\"custom\":[{\"id\":\"cm1\",\"name\":\"My birch\",\"vc\":250,\"fzK\":0.01,\"fzMax\":0.08,\"ap\":0.5}]}"
+  },
+  "project": {
+   "format": "cnc-craft-project",
+   "version": 1,
+   "bed": {
+    "w": 300,
+    "h": 200
+   },
+   "shapes": [
+    {
+     "id": "r1",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 40,
+       "y": 40
+      },
+      {
+       "x": 160,
+       "y": 40
+      },
+      {
+       "x": 160,
+       "y": 120
+      },
+      {
+       "x": 40,
+       "y": 120
+      }
+     ],
+     "closed": true,
+     "x": 40,
+     "y": 40,
+     "w": 120,
+     "h": 80,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -3
+    },
+    {
+     "id": "r2",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 200,
+       "y": 40
+      },
+      {
+       "x": 320,
+       "y": 40
+      },
+      {
+       "x": 320,
+       "y": 120
+      },
+      {
+       "x": 200,
+       "y": 120
+      }
+     ],
+     "closed": true,
+     "x": 200,
+     "y": 40,
+     "w": 120,
+     "h": 80,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -3,
+     "toolId": "a3"
+    },
+    {
+     "id": "c1",
+     "type": "circle",
+     "x": 400,
+     "y": 100,
+     "w": 30,
+     "h": 30,
+     "rotation": 0,
+     "millingMode": "inside",
+     "millingDepth": -2,
+     "toolId": "a1"
+    }
+   ],
+   "machineMode": "mill"
+  },
+  "steps": [
+   {
+    "sel": [
+     "r1",
+     "r2",
+     "c1"
+    ],
+    "value": "p:mpA",
+    "confirm": false
+   },
+   {
+    "sel": [
+     "r1",
+     "r2",
+     "c1"
+    ],
+    "value": "p:mpC",
+    "confirm": false
+   },
+   {
+    "sel": [
+     "r1",
+     "r2",
+     "c1"
+    ],
+    "value": "p:mpC",
+    "confirm": true
+   },
+   {
+    "sel": [
+     "r2"
+    ],
+    "value": "m:foam"
+   },
+   {
+    "sel": [
+     "r1",
+     "c1"
+    ],
+    "value": "p:mpB"
+   },
+   {
+    "sel": [
+     "r1",
+     "r2",
+     "c1"
+    ]
+   }
+  ],
+  "out": [
+   {
+    "ask": "Le profil « Oak 6 » est prévu pour une fraise de Ø6 mm, mais Ø2 mm est sélectionné. De mauvaises valeurs peuvent détruire la fraise. Appliquer quand même ?",
+    "value": "",
+    "opts": [
+     {
+      "value": "",
+      "label": "Valeurs de l'outil",
+      "disabled": false,
+      "group": null
+     },
+     {
+      "value": "p:mpA",
+      "label": "Oak 6 · Ø6",
+      "disabled": false,
+      "group": "Mes profils de fraisage"
+     },
+     {
+      "value": "p:mpB",
+      "label": "Acrylic",
+      "disabled": false,
+      "group": "Mes profils de fraisage"
+     },
+     {
+      "value": "p:mpC",
+      "label": "Too fast · Ø2",
+      "disabled": false,
+      "group": "Mes profils de fraisage"
+     },
+     {
+      "value": "m:softwood",
+      "label": "Bois tendre",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:hardwood",
+      "label": "Bois dur",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:mdf",
+      "label": "MDF",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:plywood",
+      "label": "Contreplaqué",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:acrylic",
+      "label": "Acrylique / PVC rigide",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:softplastic",
+      "label": "Plastique tendre (PP, PET)",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:pom",
+      "label": "POM (Delrin)",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:hdpe",
+      "label": "PEHD / PE",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:foam",
+      "label": "Mousse rigide (XPS, PU)",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:pcb",
+      "label": "Circuit imprimé (FR4)",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:alu",
+      "label": "Aluminium",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:brass",
+      "label": "Laiton",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:steel",
+      "label": "Acier",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:copper",
+      "label": "Cuivre",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:stainless",
+      "label": "Acier inox",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:composite",
+      "label": "Composite fibre (PRV, carbone)",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     }
+    ],
+    "status": "",
+    "cut": [
+     null,
+     null,
+     null
+    ]
+   },
+   {
+    "ask": "Le profil « Too fast » est prévu pour une fraise de Ø2 mm, mais Ø6 mm est sélectionné. De mauvaises valeurs peuvent détruire la fraise. Appliquer quand même ?",
+    "value": "",
+    "opts": [
+     {
+      "value": "",
+      "label": "Valeurs de l'outil",
+      "disabled": false,
+      "group": null
+     },
+     {
+      "value": "p:mpA",
+      "label": "Oak 6 · Ø6",
+      "disabled": false,
+      "group": "Mes profils de fraisage"
+     },
+     {
+      "value": "p:mpB",
+      "label": "Acrylic",
+      "disabled": false,
+      "group": "Mes profils de fraisage"
+     },
+     {
+      "value": "p:mpC",
+      "label": "Too fast · Ø2",
+      "disabled": false,
+      "group": "Mes profils de fraisage"
+     },
+     {
+      "value": "m:softwood",
+      "label": "Bois tendre",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:hardwood",
+      "label": "Bois dur",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:mdf",
+      "label": "MDF",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:plywood",
+      "label": "Contreplaqué",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:acrylic",
+      "label": "Acrylique / PVC rigide",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:softplastic",
+      "label": "Plastique tendre (PP, PET)",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:pom",
+      "label": "POM (Delrin)",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:hdpe",
+      "label": "PEHD / PE",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:foam",
+      "label": "Mousse rigide (XPS, PU)",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:pcb",
+      "label": "Circuit imprimé (FR4)",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:alu",
+      "label": "Aluminium",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:brass",
+      "label": "Laiton",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:steel",
+      "label": "Acier",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:copper",
+      "label": "Cuivre",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:stainless",
+      "label": "Acier inox",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:composite",
+      "label": "Composite fibre (PRV, carbone)",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     }
+    ],
+    "status": "",
+    "cut": [
+     null,
+     null,
+     null
+    ]
+   },
+   {
+    "ask": "Le profil « Too fast » est prévu pour une fraise de Ø2 mm, mais Ø6 mm est sélectionné. De mauvaises valeurs peuvent détruire la fraise. Appliquer quand même ?",
+    "value": "p:mpC",
+    "opts": [
+     {
+      "value": "",
+      "label": "Valeurs de l'outil",
+      "disabled": false,
+      "group": null
+     },
+     {
+      "value": "p:mpA",
+      "label": "Oak 6 · Ø6",
+      "disabled": false,
+      "group": "Mes profils de fraisage"
+     },
+     {
+      "value": "p:mpB",
+      "label": "Acrylic",
+      "disabled": false,
+      "group": "Mes profils de fraisage"
+     },
+     {
+      "value": "p:mpC",
+      "label": "Too fast · Ø2",
+      "disabled": false,
+      "group": "Mes profils de fraisage"
+     },
+     {
+      "value": "m:softwood",
+      "label": "Bois tendre",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:hardwood",
+      "label": "Bois dur",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:mdf",
+      "label": "MDF",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:plywood",
+      "label": "Contreplaqué",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:acrylic",
+      "label": "Acrylique / PVC rigide",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:softplastic",
+      "label": "Plastique tendre (PP, PET)",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:pom",
+      "label": "POM (Delrin)",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:hdpe",
+      "label": "PEHD / PE",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:foam",
+      "label": "Mousse rigide (XPS, PU)",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:pcb",
+      "label": "Circuit imprimé (FR4)",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:alu",
+      "label": "Aluminium",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:brass",
+      "label": "Laiton",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:steel",
+      "label": "Acier",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:copper",
+      "label": "Cuivre",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:stainless",
+      "label": "Acier inox",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:composite",
+      "label": "Composite fibre (PRV, carbone)",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     }
+    ],
+    "status": "Les formes ont des valeurs différentes. L'outil reste inchangé. ⚠ Adapté aux limites des réglages d'outils ou à la longueur de coupe.",
+    "cut": [
+     {
+      "toolId": "a2",
+      "d": 2,
+      "label": "Too fast",
+      "src": "p:mpC",
+      "feedrate": 3000,
+      "rpm": 24000,
+      "stepZ": 8,
+      "plungeFeed": 200
+     },
+     {
+      "toolId": "a3",
+      "d": 6,
+      "label": "Too fast",
+      "src": "p:mpC",
+      "feedrate": 3000,
+      "rpm": 24000,
+      "stepZ": 20,
+      "plungeFeed": 300
+     },
+     {
+      "toolId": "a1",
+      "d": 6,
+      "label": "Too fast",
+      "src": "p:mpC",
+      "feedrate": 3000,
+      "rpm": 24000,
+      "stepZ": 20,
+      "plungeFeed": 400
+     }
+    ]
+   },
+   {
+    "ask": null,
+    "value": "m:foam",
+    "opts": [
+     {
+      "value": "",
+      "label": "Valeurs de l'outil",
+      "disabled": false,
+      "group": null
+     },
+     {
+      "value": "p:mpA",
+      "label": "Oak 6 · Ø6",
+      "disabled": false,
+      "group": "Mes profils de fraisage"
+     },
+     {
+      "value": "p:mpB",
+      "label": "Acrylic",
+      "disabled": false,
+      "group": "Mes profils de fraisage"
+     },
+     {
+      "value": "p:mpC",
+      "label": "Too fast · Ø2",
+      "disabled": false,
+      "group": "Mes profils de fraisage"
+     },
+     {
+      "value": "m:softwood",
+      "label": "Bois tendre",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:hardwood",
+      "label": "Bois dur",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:mdf",
+      "label": "MDF",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:plywood",
+      "label": "Contreplaqué",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:acrylic",
+      "label": "Acrylique / PVC rigide",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:softplastic",
+      "label": "Plastique tendre (PP, PET)",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:pom",
+      "label": "POM (Delrin)",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:hdpe",
+      "label": "PEHD / PE",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:foam",
+      "label": "Mousse rigide (XPS, PU)",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:pcb",
+      "label": "Circuit imprimé (FR4)",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:alu",
+      "label": "Aluminium",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:brass",
+      "label": "Laiton",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:steel",
+      "label": "Acier",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:copper",
+      "label": "Cuivre",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:stainless",
+      "label": "Acier inox",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:composite",
+      "label": "Composite fibre (PRV, carbone)",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     }
+    ],
+    "status": "F2160 · S24000 · 3 mm par passe · plongée F650. L'outil reste inchangé.",
+    "cut": [
+     {
+      "toolId": "a2",
+      "d": 2,
+      "label": "Too fast",
+      "src": "p:mpC",
+      "feedrate": 3000,
+      "rpm": 24000,
+      "stepZ": 8,
+      "plungeFeed": 200
+     },
+     {
+      "toolId": "a3",
+      "d": 6,
+      "label": "Mousse rigide (XPS, PU)",
+      "src": "m:foam",
+      "feedrate": 2160,
+      "rpm": 24000,
+      "stepZ": 3,
+      "plungeFeed": 650
+     },
+     {
+      "toolId": "a1",
+      "d": 6,
+      "label": "Too fast",
+      "src": "p:mpC",
+      "feedrate": 3000,
+      "rpm": 24000,
+      "stepZ": 20,
+      "plungeFeed": 400
+     }
+    ]
+   },
+   {
+    "ask": null,
+    "value": "p:mpB",
+    "opts": [
+     {
+      "value": "",
+      "label": "Valeurs de l'outil",
+      "disabled": false,
+      "group": null
+     },
+     {
+      "value": "p:mpA",
+      "label": "Oak 6 · Ø6",
+      "disabled": false,
+      "group": "Mes profils de fraisage"
+     },
+     {
+      "value": "p:mpB",
+      "label": "Acrylic",
+      "disabled": false,
+      "group": "Mes profils de fraisage"
+     },
+     {
+      "value": "p:mpC",
+      "label": "Too fast · Ø2",
+      "disabled": false,
+      "group": "Mes profils de fraisage"
+     },
+     {
+      "value": "m:softwood",
+      "label": "Bois tendre",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:hardwood",
+      "label": "Bois dur",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:mdf",
+      "label": "MDF",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:plywood",
+      "label": "Contreplaqué",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:acrylic",
+      "label": "Acrylique / PVC rigide",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:softplastic",
+      "label": "Plastique tendre (PP, PET)",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:pom",
+      "label": "POM (Delrin)",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:hdpe",
+      "label": "PEHD / PE",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:foam",
+      "label": "Mousse rigide (XPS, PU)",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:pcb",
+      "label": "Circuit imprimé (FR4)",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:alu",
+      "label": "Aluminium",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:brass",
+      "label": "Laiton",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:steel",
+      "label": "Acier",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:copper",
+      "label": "Cuivre",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:stainless",
+      "label": "Acier inox",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:composite",
+      "label": "Composite fibre (PRV, carbone)",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     }
+    ],
+    "status": "Les formes ont des valeurs différentes. L'outil reste inchangé.",
+    "cut": [
+     {
+      "toolId": "a2",
+      "d": 2,
+      "label": "Acrylic",
+      "src": "p:mpB",
+      "feedrate": 900.5,
+      "rpm": 16000,
+      "stepZ": 0.8,
+      "plungeFeed": 200
+     },
+     {
+      "toolId": "a3",
+      "d": 6,
+      "label": "Mousse rigide (XPS, PU)",
+      "src": "m:foam",
+      "feedrate": 2160,
+      "rpm": 24000,
+      "stepZ": 3,
+      "plungeFeed": 650
+     },
+     {
+      "toolId": "a1",
+      "d": 6,
+      "label": "Acrylic",
+      "src": "p:mpB",
+      "feedrate": 900.5,
+      "rpm": 16000,
+      "stepZ": 0.8,
+      "plungeFeed": 270
+     }
+    ]
+   },
+   {
+    "ask": null,
+    "value": "__mixed__",
+    "opts": [
+     {
+      "value": "__mixed__",
+      "label": "– outils différents –",
+      "disabled": true,
+      "group": null
+     },
+     {
+      "value": "",
+      "label": "Valeurs de l'outil",
+      "disabled": false,
+      "group": null
+     },
+     {
+      "value": "p:mpA",
+      "label": "Oak 6 · Ø6",
+      "disabled": false,
+      "group": "Mes profils de fraisage"
+     },
+     {
+      "value": "p:mpB",
+      "label": "Acrylic",
+      "disabled": false,
+      "group": "Mes profils de fraisage"
+     },
+     {
+      "value": "p:mpC",
+      "label": "Too fast · Ø2",
+      "disabled": false,
+      "group": "Mes profils de fraisage"
+     },
+     {
+      "value": "m:softwood",
+      "label": "Bois tendre",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:hardwood",
+      "label": "Bois dur",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:mdf",
+      "label": "MDF",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:plywood",
+      "label": "Contreplaqué",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:acrylic",
+      "label": "Acrylique / PVC rigide",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:softplastic",
+      "label": "Plastique tendre (PP, PET)",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:pom",
+      "label": "POM (Delrin)",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:hdpe",
+      "label": "PEHD / PE",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:foam",
+      "label": "Mousse rigide (XPS, PU)",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:pcb",
+      "label": "Circuit imprimé (FR4)",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:alu",
+      "label": "Aluminium",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:brass",
+      "label": "Laiton",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:steel",
+      "label": "Acier",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:copper",
+      "label": "Cuivre",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:stainless",
+      "label": "Acier inox",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     },
+     {
+      "value": "m:composite",
+      "label": "Composite fibre (PRV, carbone)",
+      "disabled": false,
+      "group": "Base de matériaux (calculé pour l'outil)"
+     }
+    ],
+    "status": "Les formes ont des valeurs différentes. L'outil reste inchangé.",
+    "cut": [
+     {
+      "toolId": "a2",
+      "d": 2,
+      "label": "Acrylic",
+      "src": "p:mpB",
+      "feedrate": 900.5,
+      "rpm": 16000,
+      "stepZ": 0.8,
+      "plungeFeed": 200
+     },
+     {
+      "toolId": "a3",
+      "d": 6,
+      "label": "Mousse rigide (XPS, PU)",
+      "src": "m:foam",
+      "feedrate": 2160,
+      "rpm": 24000,
+      "stepZ": 3,
+      "plungeFeed": 650
+     },
+     {
+      "toolId": "a1",
+      "d": 6,
+      "label": "Acrylic",
+      "src": "p:mpB",
+      "feedrate": 900.5,
+      "rpm": 16000,
+      "stepZ": 0.8,
+      "plungeFeed": 270
+     }
+    ]
+   }
+  ],
+  "gcode": "G21 (unites mm)\nG90 (positionnement absolu)\nG0 Z5.00 (hauteur de securite)\n(outils dans ce programme : 3)\n(  1. Flat 6 mm, diametre 6.0 mm)\n(  2. Flat 2 mm, diametre 2.0 mm)\n(  3. V 90deg, diametre 6.0 mm)\n\n(outil : Flat 6 mm, diametre 6.0 mm)\nM3 S16000 (broche en marche, 16000 tr/min)\nF1500 (avance 1500 mm/min)\n\n(Profil Acrylic : F900.5 S16000 Z0.8)\nF900.5 (avance 900.5 mm/min)\n\n(--- forme 1 : CIRCLE inside ---)\nG0 X200.000 Y62.000\nG1 Z0.000 F270 (Plongee en rampe)\nG1 F900.5\nG2 X200.000 Y62.000 Z-0.800 I0.000 J-12.000\nG2 X200.000 Y62.000 I0.000 J-12.000\nG0 X200.000 Y62.000\nG1 Z-0.800 F270 (Plongee en rampe)\nG1 F900.5\nG2 X200.000 Y62.000 Z-1.600 I0.000 J-12.000\nG2 X200.000 Y62.000 I0.000 J-12.000\nG0 X200.000 Y62.000\nG1 Z-1.600 F270 (Plongee en rampe)\nG1 F900.5\nG2 X200.000 Y62.000 Z-2.000 I0.000 J-12.000\nG2 X200.000 Y62.000 I0.000 J-12.000\nG0 Z5.00\n\nG0 Z5.00\nM5 (broche arretee)\nM0 (CHANGEMENT D'OUTIL 2 : monter Flat 2 mm, diametre 2.0 mm, refaire le zero Z)\n\n(outil : Flat 2 mm, diametre 2.0 mm)\nM3 S20000 (broche en marche, 20000 tr/min)\nG4 P2 (laisser la broche accelerer)\nF600 (avance 600 mm/min)\n\n(Profil Acrylic : F900.5 S16000 Z0.8)\nG0 Z5.00\nM3 S16000 (broche en marche, 16000 tr/min)\nG4 P2 (laisser la broche accelerer)\nF900.5 (avance 900.5 mm/min)\n\n(--- forme 2 : POLYLINE outside ---)\nG0 Z5.00\nG0 X19.000 Y20.000\nG1 Z-0.800 F200\nG1 F900.5\nG1 X19.034 Y19.741\nG1 X19.134 Y19.500\nG1 X19.293 Y19.293\nG1 X19.500 Y19.134\nG1 X19.741 Y19.034\nG1 X20.000 Y19.000\nG1 X80.000 Y19.000\nG1 X80.259 Y19.034\nG1 X80.500 Y19.134\nG1 X80.707 Y19.293\nG1 X80.866 Y19.500\nG1 X80.966 Y19.741\nG1 X81.000 Y20.000\nG1 X81.000 Y60.000\nG1 X80.966 Y60.259\nG1 X80.866 Y60.500\nG1 X80.707 Y60.707\nG1 X80.500 Y60.866\nG1 X80.259 Y60.966\nG1 X80.000 Y61.000\nG1 X20.000 Y61.000\nG1 X19.741 Y60.966\nG1 X19.500 Y60.866\nG1 X19.293 Y60.707\nG1 X19.134 Y60.500\nG1 X19.034 Y60.259\nG1 X19.000 Y60.000\nG1 X19.000 Y20.000\nG1 Z-1.600 F200\nG1 F900.5\nG1 X19.034 Y19.741\nG1 X19.134 Y19.500\nG1 X19.293 Y19.293\nG1 X19.500 Y19.134\nG1 X19.741 Y19.034\nG1 X20.000 Y19.000\nG1 X80.000 Y19.000\nG1 X80.259 Y19.034\nG1 X80.500 Y19.134\nG1 X80.707 Y19.293\nG1 X80.866 Y19.500\nG1 X80.966 Y19.741\nG1 X81.000 Y20.000\nG1 X81.000 Y60.000\nG1 X80.966 Y60.259\nG1 X80.866 Y60.500\nG1 X80.707 Y60.707\nG1 X80.500 Y60.866\nG1 X80.259 Y60.966\nG1 X80.000 Y61.000\nG1 X20.000 Y61.000\nG1 X19.741 Y60.966\nG1 X19.500 Y60.866\nG1 X19.293 Y60.707\nG1 X19.134 Y60.500\nG1 X19.034 Y60.259\nG1 X19.000 Y60.000\nG1 X19.000 Y20.000\nG1 Z-2.400 F200\nG1 F900.5\nG1 X19.034 Y19.741\nG1 X19.134 Y19.500\nG1 X19.293 Y19.293\nG1 X19.500 Y19.134\nG1 X19.741 Y19.034\nG1 X20.000 Y19.000\nG1 X80.000 Y19.000\nG1 X80.259 Y19.034\nG1 X80.500 Y19.134\nG1 X80.707 Y19.293\nG1 X80.866 Y19.500\nG1 X80.966 Y19.741\nG1 X81.000 Y20.000\nG1 X81.000 Y60.000\nG1 X80.966 Y60.259\nG1 X80.866 Y60.500\nG1 X80.707 Y60.707\nG1 X80.500 Y60.866\nG1 X80.259 Y60.966\nG1 X80.000 Y61.000\nG1 X20.000 Y61.000\nG1 X19.741 Y60.966\nG1 X19.500 Y60.866\nG1 X19.293 Y60.707\nG1 X19.134 Y60.500\nG1 X19.034 Y60.259\nG1 X19.000 Y60.000\nG1 X19.000 Y20.000\nG1 Z-3.000 F200\nG1 F900.5\nG1 X19.034 Y19.741\nG1 X19.134 Y19.500\nG1 X19.293 Y19.293\nG1 X19.500 Y19.134\nG1 X19.741 Y19.034\nG1 X20.000 Y19.000\nG1 X80.000 Y19.000\nG1 X80.259 Y19.034\nG1 X80.500 Y19.134\nG1 X80.707 Y19.293\nG1 X80.866 Y19.500\nG1 X80.966 Y19.741\nG1 X81.000 Y20.000\nG1 X81.000 Y60.000\nG1 X80.966 Y60.259\nG1 X80.866 Y60.500\nG1 X80.707 Y60.707\nG1 X80.500 Y60.866\nG1 X80.259 Y60.966\nG1 X80.000 Y61.000\nG1 X20.000 Y61.000\nG1 X19.741 Y60.966\nG1 X19.500 Y60.866\nG1 X19.293 Y60.707\nG1 X19.134 Y60.500\nG1 X19.034 Y60.259\nG1 X19.000 Y60.000\nG1 X19.000 Y20.000\nG0 Z5.00\n\nG0 Z5.00\nM5 (broche arretee)\nM0 (CHANGEMENT D'OUTIL 3 : monter V 90deg, diametre 6.0 mm, refaire le zero Z)\n\n(outil : V 90deg, diametre 6.0 mm)\nM3 S18000 (broche en marche, 18000 tr/min)\nG4 P2 (laisser la broche accelerer)\nF800 (avance 800 mm/min)\n\n(Profil Mousse rigide XPS, PU : F2160 S24000 Z3)\nG0 Z5.00\nM3 S24000 (broche en marche, 24000 tr/min)\nG4 P2 (laisser la broche accelerer)\nF2160 (avance 2160 mm/min)\n\n(--- forme 3 : POLYLINE outside ---)\nG0 Z5.00\nG0 X97.000 Y20.000\nG1 Z-3.000 F650\nG1 F2160\nG1 X97.037 Y19.531\nG1 X97.147 Y19.073\nG1 X97.327 Y18.638\nG1 X97.573 Y18.237\nG1 X97.879 Y17.879\nG1 X98.237 Y17.573\nG1 X98.638 Y17.327\nG1 X99.073 Y17.147\nG1 X99.531 Y17.037\nG1 X100.000 Y17.000\nG1 X160.000 Y17.000\nG1 X160.469 Y17.037\nG1 X160.927 Y17.147\nG1 X161.362 Y17.327\nG1 X161.763 Y17.573\nG1 X162.121 Y17.879\nG1 X162.427 Y18.237\nG1 X162.673 Y18.638\nG1 X162.853 Y19.073\nG1 X162.963 Y19.531\nG1 X163.000 Y20.000\nG1 X163.000 Y60.000\nG1 X162.963 Y60.469\nG1 X162.853 Y60.927\nG1 X162.673 Y61.362\nG1 X162.427 Y61.763\nG1 X162.121 Y62.121\nG1 X161.763 Y62.427\nG1 X161.362 Y62.673\nG1 X160.927 Y62.853\nG1 X160.469 Y62.963\nG1 X160.000 Y63.000\nG1 X100.000 Y63.000\nG1 X99.531 Y62.963\nG1 X99.073 Y62.853\nG1 X98.638 Y62.673\nG1 X98.237 Y62.427\nG1 X97.879 Y62.121\nG1 X97.573 Y61.763\nG1 X97.327 Y61.362\nG1 X97.147 Y60.927\nG1 X97.037 Y60.469\nG1 X97.000 Y60.000\nG1 X97.000 Y20.000\nG0 Z5.00\n\nG0 Z5.00\nM5 (broche arretee)\nG0 X0 Y0 (position de parking)\nM30 (fin du programme)\n",
+  "warnings": [
+   "L'outil « V 90° » est un(e) Fraise à graver V – pour les contours extérieurs/intérieurs et les poches, préfère une fraise droite (V/foret/conique uniquement « sur la ligne »)."
+  ]
+ }
+]

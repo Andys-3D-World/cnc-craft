@@ -1,0 +1,1418 @@
+[
+ {
+  "name": "plate-with-label",
+  "lang": "en",
+  "bed": [
+   300,
+   200
+  ],
+  "file": "plate.dxf",
+  "dxf": "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nLWPOLYLINE\n5\n1A\n8\nCUT\n90\n4\n70\n1\n10\n10\n20\n10\n10\n110\n20\n10\n10\n110\n20\n60\n10\n10\n20\n60\n0\nCIRCLE\n5\n1B\n8\n0\n10\n30\n20\n35\n40\n6\n0\nTEXT\n5\n2A\n8\nTXT\n10\n50\n20\n30\n40\n5\n1\nHELLO\n0\nENDSEC\n0\nEOF\n",
+  "log": [
+   "[Import] plate.dxf: DXF (mm): 1× LWPOLYLINE, 1× CIRCLE, 1× TEXT",
+   "[Import] 2 part(s) with 3 contour(s) inserted, 100.0 × 50.0 mm",
+   "[Import] 1 text(s) converted to contours (font Arial)."
+  ],
+  "shapes": [
+   {
+    "id": "#1",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 20,
+      "y": 20
+     },
+     {
+      "x": 220,
+      "y": 20
+     },
+     {
+      "x": 220,
+      "y": 120
+     },
+     {
+      "x": 20,
+      "y": 120
+     }
+    ],
+    "closed": true,
+    "x": 20,
+    "y": 20,
+    "w": 200,
+    "h": 100,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2,
+    "source": "plate.dxf",
+    "imp": {
+     "f": "RUN",
+     "k": [
+      "1A"
+     ],
+     "l": "CUT",
+     "r": [
+      20,
+      20,
+      220,
+      120,
+      220,
+      20
+     ],
+     "i": [
+      0,
+      2,
+      1
+     ],
+     "n": 4,
+     "len": 600,
+     "area": 20000
+    },
+    "groupId": "g#1"
+   },
+   {
+    "id": "#2",
+    "type": "circle",
+    "x": 60,
+    "y": 70,
+    "w": 12,
+    "h": 12,
+    "rotation": 0,
+    "millingMode": "inside",
+    "millingDepth": -2,
+    "source": "plate.dxf",
+    "imp": {
+     "f": "RUN",
+     "k": [
+      "1B"
+     ],
+     "l": "0",
+     "r": [
+      60,
+      70
+     ],
+     "i": [
+      0
+     ],
+     "n": 0,
+     "len": 75.3982,
+     "area": 452.3893
+    },
+    "groupId": "g#1"
+   },
+   {
+    "id": "#3",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 100,
+      "y": 60
+     },
+     {
+      "x": 130,
+      "y": 60
+     },
+     {
+      "x": 130,
+      "y": 70
+     },
+     {
+      "x": 100,
+      "y": 70
+     }
+    ],
+    "closed": true,
+    "x": 100,
+    "y": 60,
+    "w": 30,
+    "h": 10,
+    "rotation": 0,
+    "millingMode": "on-line",
+    "millingDepth": -2,
+    "groupId": "g#2",
+    "isText": true,
+    "source": "plate.dxf",
+    "imp": {
+     "f": "RUN",
+     "k": [
+      "2A#0"
+     ],
+     "l": "TXT",
+     "r": [
+      100,
+      60,
+      130,
+      70,
+      130,
+      60
+     ],
+     "i": [
+      0,
+      2,
+      1
+     ],
+     "n": 4,
+     "len": 80,
+     "area": 300
+    }
+   }
+  ],
+  "texts": [
+   {
+    "text": "HELLO",
+    "x": 50,
+    "y": 30,
+    "height": 5,
+    "rotation": 0,
+    "keys": [
+     "2A"
+    ],
+    "layer": "TXT"
+   }
+  ]
+ },
+ {
+  "name": "text-codes-aligned-rotated",
+  "lang": "en",
+  "bed": [
+   300,
+   200
+  ],
+  "file": "codes.dxf",
+  "dxf": "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nTEXT\n5\n10\n8\nA\n10\n20\n20\n20\n40\n4\n1\n%%c20 %%d %%p0.1 100%%%\n0\nTEXT\n5\n11\n8\nA\n10\n0\n20\n0\n40\n3\n1\nCentred\n72\n1\n11\n80\n21\n40\n50\n30\n0\nTEXT\n5\n12\n8\nB\n10\n120\n20\n90\n40\n2.5\n1\nTurned\n50\n-45\n0\nTEXT\n5\n13\n8\nB\n10\n150\n20\n20\n40\n4\n1\n%%c20 %%d %%p0.1 100%%%\n0\nTEXT\n5\n14\n8\nB\n10\n10\n20\n10\n40\n4\n1\n   \n0\nLINE\n5\n15\n8\n0\n10\n0\n20\n0\n11\n200\n21\n0\n0\nLINE\n5\n16\n8\n0\n10\n200\n20\n0\n11\n200\n21\n120\n0\nENDSEC\n0\nEOF\n",
+  "log": [
+   "[Import] codes.dxf: DXF (mm): 5× TEXT, 2× LINE",
+   "[Import] 5 part(s) with 5 contour(s) inserted, 200.0 × 120.0 mm, 1 of them open line(s)",
+   "[Import] 4 text(s) converted to contours (font Arial)."
+  ],
+  "shapes": [
+   {
+    "id": "#1",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 400,
+      "y": 0
+     },
+     {
+      "x": 400,
+      "y": 240
+     }
+    ],
+    "closed": false,
+    "x": 0,
+    "y": 0,
+    "w": 400,
+    "h": 240,
+    "rotation": 0,
+    "millingMode": "on-line",
+    "millingDepth": -2,
+    "source": "codes.dxf",
+    "imp": {
+     "f": "RUN",
+     "k": [
+      "15",
+      "16"
+     ],
+     "l": "0",
+     "r": [
+      0,
+      0,
+      400,
+      240,
+      400,
+      0
+     ],
+     "i": [
+      0,
+      2,
+      1
+     ],
+     "n": 3,
+     "len": 640,
+     "area": 0
+    }
+   },
+   {
+    "id": "#2",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 40,
+      "y": 40
+     },
+     {
+      "x": 112,
+      "y": 40
+     },
+     {
+      "x": 112,
+      "y": 48
+     },
+     {
+      "x": 40,
+      "y": 48
+     }
+    ],
+    "closed": true,
+    "x": 40,
+    "y": 40,
+    "w": 72,
+    "h": 8,
+    "rotation": 0,
+    "millingMode": "on-line",
+    "millingDepth": -2,
+    "groupId": "g#1",
+    "isText": true,
+    "source": "codes.dxf",
+    "imp": {
+     "f": "RUN",
+     "k": [
+      "10#0"
+     ],
+     "l": "A",
+     "r": [
+      40,
+      40,
+      112,
+      48,
+      112,
+      40
+     ],
+     "i": [
+      0,
+      2,
+      1
+     ],
+     "n": 4,
+     "len": 160,
+     "area": 576
+    }
+   },
+   {
+    "id": "#3",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 160,
+      "y": 80
+     },
+     {
+      "x": 181.82384017536785,
+      "y": 92.6
+     },
+     {
+      "x": 178.82384017536785,
+      "y": 97.79615242270663
+     },
+     {
+      "x": 157,
+      "y": 85.19615242270663
+     }
+    ],
+    "closed": true,
+    "x": 157,
+    "y": 80,
+    "w": 24.82384017536785,
+    "h": 17.796152422706626,
+    "rotation": 0,
+    "millingMode": "on-line",
+    "millingDepth": -2,
+    "groupId": "g#2",
+    "isText": true,
+    "source": "codes.dxf",
+    "imp": {
+     "f": "RUN",
+     "k": [
+      "11#0"
+     ],
+     "l": "A",
+     "r": [
+      160,
+      80,
+      178.8238,
+      97.7962,
+      181.8238,
+      92.6
+     ],
+     "i": [
+      0,
+      2,
+      1
+     ],
+     "n": 4,
+     "len": 62.4,
+     "area": 151.2
+    }
+   },
+   {
+    "id": "#4",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 240,
+      "y": 180
+     },
+     {
+      "x": 252.72792206135784,
+      "y": 167.27207793864216
+     },
+     {
+      "x": 256.26345596729055,
+      "y": 170.8076118445749
+     },
+     {
+      "x": 243.53553390593274,
+      "y": 183.53553390593274
+     }
+    ],
+    "closed": true,
+    "x": 240,
+    "y": 167.27207793864216,
+    "w": 16.263455967290554,
+    "h": 16.263455967290582,
+    "rotation": 0,
+    "millingMode": "on-line",
+    "millingDepth": -2,
+    "groupId": "g#3",
+    "isText": true,
+    "source": "codes.dxf",
+    "imp": {
+     "f": "RUN",
+     "k": [
+      "12#0"
+     ],
+     "l": "B",
+     "r": [
+      240,
+      180,
+      256.2635,
+      170.8076,
+      243.5355,
+      183.5355
+     ],
+     "i": [
+      0,
+      2,
+      3
+     ],
+     "n": 4,
+     "len": 46,
+     "area": 90
+    }
+   },
+   {
+    "id": "#5",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 300,
+      "y": 40
+     },
+     {
+      "x": 372,
+      "y": 40
+     },
+     {
+      "x": 372,
+      "y": 48
+     },
+     {
+      "x": 300,
+      "y": 48
+     }
+    ],
+    "closed": true,
+    "x": 300,
+    "y": 40,
+    "w": 72,
+    "h": 8,
+    "rotation": 0,
+    "millingMode": "on-line",
+    "millingDepth": -2,
+    "groupId": "g#4",
+    "isText": true,
+    "source": "codes.dxf",
+    "imp": {
+     "f": "RUN",
+     "k": [
+      "13#0"
+     ],
+     "l": "B",
+     "r": [
+      300,
+      40,
+      372,
+      48,
+      372,
+      40
+     ],
+     "i": [
+      0,
+      2,
+      1
+     ],
+     "n": 4,
+     "len": 160,
+     "area": 576
+    }
+   }
+  ],
+  "texts": [
+   {
+    "text": "Ø20 ° ±0.1 100%",
+    "x": 20,
+    "y": 20,
+    "height": 4,
+    "rotation": 0,
+    "keys": [
+     "10"
+    ],
+    "layer": "A"
+   },
+   {
+    "text": "Centred",
+    "x": 80,
+    "y": 40,
+    "height": 3,
+    "rotation": 30,
+    "keys": [
+     "11"
+    ],
+    "layer": "A"
+   },
+   {
+    "text": "Turned",
+    "x": 120,
+    "y": 90,
+    "height": 2.5,
+    "rotation": -45,
+    "keys": [
+     "12"
+    ],
+    "layer": "B"
+   },
+   {
+    "text": "Ø20 ° ±0.1 100%",
+    "x": 150,
+    "y": 20,
+    "height": 4,
+    "rotation": 0,
+    "keys": [
+     "13"
+    ],
+    "layer": "B"
+   }
+  ]
+ },
+ {
+  "name": "mtext-formatting",
+  "lang": "de",
+  "bed": [
+   300,
+   200
+  ],
+  "file": "notiz.dxf",
+  "dxf": "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nMTEXT\n5\n20\n8\nNOTE\n10\n20\n20\n150\n40\n3.5\n71\n1\n1\n{\\fArial|b1|i0;Fett} und \\Lunterstrichen\\l\\PZweite Zeile\\~mit\\~Abstand\n0\nMTEXT\n5\n21\n8\nNOTE\n10\n150\n20\n100\n40\n5\n71\n5\n11\n0.8660254037844387\n21\n0.5\n1\nMitte\\Punten\n0\nMTEXT\n5\n22\n8\nNOTE\n10\n40\n20\n40\n40\n2\n71\n7\n1\n\\A1;\\H2.5x;Bruch \\S1/2; und \\U+00D8 6\n0\nLWPOLYLINE\n5\n23\n8\nRAND\n90\n4\n70\n1\n10\n5\n20\n5\n10\n250\n20\n5\n10\n250\n20\n180\n10\n5\n20\n180\n0\nENDSEC\n0\nEOF\n",
+  "log": [
+   "[Import] notiz.dxf: DXF (mm): 3× MTEXT, 1× LWPOLYLINE",
+   "[Import] 4 Teil(e) mit 6 Kontur(en) eingefügt, 245.0 × 175.0 mm",
+   "[Import] 3 Text(e) in Konturen umgewandelt (Schrift Arial)."
+  ],
+  "shapes": [
+   {
+    "id": "#1",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 10,
+      "y": 10
+     },
+     {
+      "x": 500,
+      "y": 10
+     },
+     {
+      "x": 500,
+      "y": 360
+     },
+     {
+      "x": 10,
+      "y": 360
+     }
+    ],
+    "closed": true,
+    "x": 10,
+    "y": 10,
+    "w": 490,
+    "h": 350,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2,
+    "source": "notiz.dxf",
+    "imp": {
+     "f": "RUN",
+     "k": [
+      "23"
+     ],
+     "l": "RAND",
+     "r": [
+      10,
+      10,
+      500,
+      360,
+      500,
+      10
+     ],
+     "i": [
+      0,
+      2,
+      1
+     ],
+     "n": 4,
+     "len": 1680,
+     "area": 171500
+    },
+    "groupId": "g#1"
+   },
+   {
+    "id": "#2",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 40,
+      "y": 304.9
+     },
+     {
+      "x": 132.39999999999998,
+      "y": 304.9
+     },
+     {
+      "x": 132.39999999999998,
+      "y": 311.9
+     },
+     {
+      "x": 40,
+      "y": 311.9
+     }
+    ],
+    "closed": true,
+    "x": 40,
+    "y": 304.9,
+    "w": 92.39999999999998,
+    "h": 7,
+    "rotation": 0,
+    "millingMode": "on-line",
+    "millingDepth": -2,
+    "groupId": "g#2",
+    "isText": true,
+    "source": "notiz.dxf",
+    "imp": {
+     "f": "RUN",
+     "k": [
+      "20#0"
+     ],
+     "l": "NOTE",
+     "r": [
+      40,
+      304.9,
+      132.4,
+      311.9,
+      132.4,
+      304.9
+     ],
+     "i": [
+      0,
+      2,
+      1
+     ],
+     "n": 4,
+     "len": 198.8,
+     "area": 646.8
+    }
+   },
+   {
+    "id": "#3",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 40,
+      "y": 293
+     },
+     {
+      "x": 140.79999999999998,
+      "y": 293
+     },
+     {
+      "x": 140.79999999999998,
+      "y": 300
+     },
+     {
+      "x": 40,
+      "y": 300
+     }
+    ],
+    "closed": true,
+    "x": 40,
+    "y": 293,
+    "w": 100.79999999999998,
+    "h": 7,
+    "rotation": 0,
+    "millingMode": "on-line",
+    "millingDepth": -2,
+    "groupId": "g#2",
+    "isText": true,
+    "source": "notiz.dxf",
+    "imp": {
+     "f": "RUN",
+     "k": [
+      "20#1"
+     ],
+     "l": "NOTE",
+     "r": [
+      40,
+      293,
+      140.8,
+      300,
+      140.8,
+      293
+     ],
+     "i": [
+      0,
+      2,
+      1
+     ],
+     "n": 4,
+     "len": 215.6,
+     "area": 705.6
+    }
+   },
+   {
+    "id": "#4",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 291.5,
+      "y": 214.72243186433545
+     },
+     {
+      "x": 317.48076211353316,
+      "y": 229.72243186433545
+     },
+     {
+      "x": 312.48076211353316,
+      "y": 238.38268590217984
+     },
+     {
+      "x": 286.5,
+      "y": 223.38268590217984
+     }
+    ],
+    "closed": true,
+    "x": 286.5,
+    "y": 214.72243186433545,
+    "w": 30.98076211353316,
+    "h": 23.660254037844396,
+    "rotation": 0,
+    "millingMode": "on-line",
+    "millingDepth": -2,
+    "groupId": "g#3",
+    "isText": true,
+    "source": "notiz.dxf",
+    "imp": {
+     "f": "RUN",
+     "k": [
+      "21#0"
+     ],
+     "l": "NOTE",
+     "r": [
+      291.5,
+      214.7224,
+      312.4808,
+      238.3827,
+      317.4808,
+      229.7224
+     ],
+     "i": [
+      0,
+      2,
+      1
+     ],
+     "n": 4,
+     "len": 80,
+     "area": 300
+    }
+   },
+   {
+    "id": "#5",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 300,
+      "y": 200
+     },
+     {
+      "x": 325.98076211353316,
+      "y": 215
+     },
+     {
+      "x": 320.98076211353316,
+      "y": 223.6602540378444
+     },
+     {
+      "x": 295,
+      "y": 208.6602540378444
+     }
+    ],
+    "closed": true,
+    "x": 295,
+    "y": 200,
+    "w": 30.98076211353316,
+    "h": 23.660254037844396,
+    "rotation": 0,
+    "millingMode": "on-line",
+    "millingDepth": -2,
+    "groupId": "g#3",
+    "isText": true,
+    "source": "notiz.dxf",
+    "imp": {
+     "f": "RUN",
+     "k": [
+      "21#1"
+     ],
+     "l": "NOTE",
+     "r": [
+      300,
+      200,
+      320.9808,
+      223.6603,
+      325.9808,
+      215
+     ],
+     "i": [
+      0,
+      2,
+      1
+     ],
+     "n": 4,
+     "len": 80,
+     "area": 300
+    }
+   },
+   {
+    "id": "#6",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 80,
+      "y": 80
+     },
+     {
+      "x": 135.2,
+      "y": 80
+     },
+     {
+      "x": 135.2,
+      "y": 84
+     },
+     {
+      "x": 80,
+      "y": 84
+     }
+    ],
+    "closed": true,
+    "x": 80,
+    "y": 80,
+    "w": 55.19999999999999,
+    "h": 4,
+    "rotation": 0,
+    "millingMode": "on-line",
+    "millingDepth": -2,
+    "groupId": "g#4",
+    "isText": true,
+    "source": "notiz.dxf",
+    "imp": {
+     "f": "RUN",
+     "k": [
+      "22#0"
+     ],
+     "l": "NOTE",
+     "r": [
+      80,
+      80,
+      135.2,
+      84,
+      135.2,
+      80
+     ],
+     "i": [
+      0,
+      2,
+      1
+     ],
+     "n": 4,
+     "len": 118.4,
+     "area": 220.8
+    }
+   }
+  ],
+  "texts": [
+   {
+    "text": "Fett und unterstrichen\nZweite Zeile mit Abstand",
+    "x": 20,
+    "y": 146.5,
+    "height": 3.5,
+    "rotation": 0,
+    "keys": [
+     "20"
+    ],
+    "layer": "NOTE"
+   },
+   {
+    "text": "Mitte\nunten",
+    "x": 150,
+    "y": 100,
+    "height": 5,
+    "rotation": 29.999999999999996,
+    "keys": [
+     "21"
+    ],
+    "layer": "NOTE"
+   },
+   {
+    "text": "Bruch 1/2 und \\U+00D8 6",
+    "x": 40,
+    "y": 40,
+    "height": 2,
+    "rotation": 0,
+    "keys": [
+     "22"
+    ],
+    "layer": "NOTE"
+   }
+  ]
+ },
+ {
+  "name": "block-with-text",
+  "lang": "fr",
+  "bed": [
+   300,
+   200
+  ],
+  "file": "bloc.dxf",
+  "dxf": "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nBLOCKS\n0\nBLOCK\n8\n0\n2\nTAG\n70\n0\n10\n0\n20\n0\n0\nLWPOLYLINE\n5\n31\n8\n0\n90\n4\n70\n1\n10\n0\n20\n0\n10\n30\n20\n0\n10\n30\n20\n10\n10\n0\n20\n10\n0\nTEXT\n5\n32\n8\nLBL\n10\n2\n20\n2\n40\n4\n1\nTAG-1\n0\nENDBLK\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nINSERT\n5\n30\n8\n0\n2\nTAG\n10\n100\n20\n50\n41\n2\n42\n2\n50\n90\n0\nENDSEC\n0\nEOF\n",
+  "log": [
+   "[Import] bloc.dxf: DXF (mm): 1× INSERT, 1× LWPOLYLINE, 1× TEXT",
+   "[Import] 2 pièce(s) avec 2 contour(s) insérée(s), 20.0 × 60.0 mm",
+   "[Import] 1 texte(s) converti(s) en contours (police Arial)."
+  ],
+  "shapes": [
+   {
+    "id": "#1",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 200,
+      "y": 100
+     },
+     {
+      "x": 200,
+      "y": 220
+     },
+     {
+      "x": 160,
+      "y": 220
+     },
+     {
+      "x": 160,
+      "y": 100
+     }
+    ],
+    "closed": true,
+    "x": 160,
+    "y": 100,
+    "w": 40,
+    "h": 120,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2,
+    "source": "bloc.dxf",
+    "imp": {
+     "f": "RUN",
+     "k": [
+      "30/31"
+     ],
+     "l": "0",
+     "r": [
+      200,
+      100,
+      160,
+      220,
+      200,
+      220
+     ],
+     "i": [
+      0,
+      2,
+      1
+     ],
+     "n": 4,
+     "len": 320,
+     "area": 4800
+    },
+    "groupId": "g#1"
+   },
+   {
+    "id": "#2",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 192,
+      "y": 108
+     },
+     {
+      "x": 192,
+      "y": 156
+     },
+     {
+      "x": 176,
+      "y": 156
+     },
+     {
+      "x": 176,
+      "y": 108
+     }
+    ],
+    "closed": true,
+    "x": 176,
+    "y": 108,
+    "w": 16,
+    "h": 48,
+    "rotation": 0,
+    "millingMode": "on-line",
+    "millingDepth": -2,
+    "groupId": "g#2",
+    "isText": true,
+    "source": "bloc.dxf",
+    "imp": {
+     "f": "RUN",
+     "k": [
+      "30/32#0"
+     ],
+     "l": "LBL",
+     "r": [
+      192,
+      108,
+      176,
+      156,
+      192,
+      156
+     ],
+     "i": [
+      0,
+      2,
+      1
+     ],
+     "n": 4,
+     "len": 128,
+     "area": 768
+    }
+   }
+  ],
+  "texts": [
+   {
+    "text": "TAG-1",
+    "x": 96,
+    "y": 54,
+    "height": 8,
+    "rotation": 90,
+    "keys": [
+     "30/32"
+    ],
+    "layer": "LBL"
+   }
+  ]
+ },
+ {
+  "name": "text-only-off-bed-inch",
+  "lang": "en",
+  "bed": [
+   300,
+   200
+  ],
+  "file": "far.dxf",
+  "dxf": "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n1\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nTEXT\n5\n40\n8\n0\n10\n-2\n20\n-1\n40\n0.5\n1\nOff bed\n0\nMTEXT\n5\n41\n8\n0\n10\n10\n20\n10\n40\n0.25\n71\n3\n1\nTwo\\Plines\n0\nENDSEC\n0\nEOF\n",
+  "log": [
+   "[Import] far.dxf: DXF (inch): 1× TEXT, 1× MTEXT",
+   "[Import] 2 part(s) with 3 contour(s) inserted, 323.9 × 290.2 mm (moved to X10/Y10)",
+   "[Import] 2 text(s) converted to contours (font Arial).",
+   "[Warning] The part is larger than the work area!"
+  ],
+  "shapes": [
+   {
+    "id": "#1",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 20,
+      "y": 20
+     },
+     {
+      "x": 126.67999999999999,
+      "y": 20
+     },
+     {
+      "x": 126.67999999999999,
+      "y": 45.4
+     },
+     {
+      "x": 20,
+      "y": 45.4
+     }
+    ],
+    "closed": true,
+    "x": 20,
+    "y": 20,
+    "w": 106.67999999999999,
+    "h": 25.4,
+    "rotation": 0,
+    "millingMode": "on-line",
+    "millingDepth": -2,
+    "groupId": "g#1",
+    "isText": true,
+    "source": "far.dxf",
+    "imp": {
+     "f": "RUN",
+     "k": [
+      "40#0"
+     ],
+     "l": "0",
+     "r": [
+      -101.6,
+      -50.8,
+      5.08,
+      -25.4,
+      5.08,
+      -50.8
+     ],
+     "i": [
+      0,
+      2,
+      1
+     ],
+     "n": 4,
+     "len": 264.16,
+     "area": 2709.672
+    }
+   },
+   {
+    "id": "#2",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 629.6,
+      "y": 587.6899999999999
+     },
+     {
+      "x": 652.46,
+      "y": 587.6899999999999
+     },
+     {
+      "x": 652.46,
+      "y": 600.39
+     },
+     {
+      "x": 629.6,
+      "y": 600.39
+     }
+    ],
+    "closed": true,
+    "x": 629.6,
+    "y": 587.6899999999999,
+    "w": 22.860000000000014,
+    "h": 12.700000000000045,
+    "rotation": 0,
+    "millingMode": "on-line",
+    "millingDepth": -2,
+    "groupId": "g#2",
+    "isText": true,
+    "source": "far.dxf",
+    "imp": {
+     "f": "RUN",
+     "k": [
+      "41#0"
+     ],
+     "l": "0",
+     "r": [
+      508,
+      516.89,
+      530.86,
+      529.59,
+      530.86,
+      516.89
+     ],
+     "i": [
+      0,
+      2,
+      1
+     ],
+     "n": 4,
+     "len": 71.12,
+     "area": 290.322
+    }
+   },
+   {
+    "id": "#3",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 629.6,
+      "y": 566.1
+     },
+     {
+      "x": 667.7,
+      "y": 566.1
+     },
+     {
+      "x": 667.7,
+      "y": 578.8
+     },
+     {
+      "x": 629.6,
+      "y": 578.8
+     }
+    ],
+    "closed": true,
+    "x": 629.6,
+    "y": 566.1,
+    "w": 38.10000000000002,
+    "h": 12.699999999999932,
+    "rotation": 0,
+    "millingMode": "on-line",
+    "millingDepth": -2,
+    "groupId": "g#2",
+    "isText": true,
+    "source": "far.dxf",
+    "imp": {
+     "f": "RUN",
+     "k": [
+      "41#1"
+     ],
+     "l": "0",
+     "r": [
+      508,
+      495.3,
+      546.1,
+      508,
+      546.1,
+      495.3
+     ],
+     "i": [
+      0,
+      2,
+      1
+     ],
+     "n": 4,
+     "len": 101.6,
+     "area": 483.87
+    }
+   }
+  ],
+  "texts": [
+   {
+    "text": "Off bed",
+    "x": -50.8,
+    "y": -25.4,
+    "height": 12.7,
+    "rotation": 0,
+    "keys": [
+     "40"
+    ],
+    "layer": "0"
+   },
+   {
+    "text": "Two\nlines",
+    "x": 254,
+    "y": 247.65,
+    "height": 6.35,
+    "rotation": 0,
+    "keys": [
+     "41"
+    ],
+    "layer": "0"
+   }
+  ]
+ },
+ {
+  "name": "too-large-text-es",
+  "lang": "es",
+  "bed": [
+   300,
+   200
+  ],
+  "file": "grande.dxf",
+  "dxf": "0\nSECTION\n2\nENTITIES\n0\nTEXT\n5\n50\n8\n0\n10\n0\n20\n0\n40\n120\n1\nHUGE TEXT\n0\nTEXT\n5\n51\n8\n0\n10\n0\n20\n200\n40\n120\n1\nHUGE TEXT\n0\nENDSEC\n0\nEOF\n",
+  "log": [
+   "[Import] grande.dxf: DXF (sin unidad (se supone mm)): 2× TEXT",
+   "[Importar] 2 pieza(s) con 2 contorno(s) insertada(s), 648.0 × 320.0 mm (movido a X10/Y10)",
+   "[Importar] 2 texto(s) convertido(s) en contornos (fuente Arial).",
+   "[Aviso] ¡La pieza es más grande que el área de trabajo!",
+   "[Nota] El DXF no tiene unidad – se han supuesto milímetros. Si el tamaño no es correcto, escálalo con ancho/alto."
+  ],
+  "shapes": [
+   {
+    "id": "#1",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 20,
+      "y": 20
+     },
+     {
+      "x": 1315.9999999999998,
+      "y": 20
+     },
+     {
+      "x": 1315.9999999999998,
+      "y": 260
+     },
+     {
+      "x": 20,
+      "y": 260
+     }
+    ],
+    "closed": true,
+    "x": 20,
+    "y": 20,
+    "w": 1295.9999999999998,
+    "h": 240,
+    "rotation": 0,
+    "millingMode": "on-line",
+    "millingDepth": -2,
+    "groupId": "g#1",
+    "isText": true,
+    "source": "grande.dxf",
+    "imp": {
+     "f": "RUN",
+     "k": [
+      "50#0"
+     ],
+     "l": "0",
+     "r": [
+      0,
+      0,
+      1296,
+      240,
+      1296,
+      0
+     ],
+     "i": [
+      0,
+      2,
+      1
+     ],
+     "n": 4,
+     "len": 3072,
+     "area": 311040
+    }
+   },
+   {
+    "id": "#2",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 20,
+      "y": 420
+     },
+     {
+      "x": 1315.9999999999998,
+      "y": 420
+     },
+     {
+      "x": 1315.9999999999998,
+      "y": 660
+     },
+     {
+      "x": 20,
+      "y": 660
+     }
+    ],
+    "closed": true,
+    "x": 20,
+    "y": 420,
+    "w": 1295.9999999999998,
+    "h": 240,
+    "rotation": 0,
+    "millingMode": "on-line",
+    "millingDepth": -2,
+    "groupId": "g#2",
+    "isText": true,
+    "source": "grande.dxf",
+    "imp": {
+     "f": "RUN",
+     "k": [
+      "51#0"
+     ],
+     "l": "0",
+     "r": [
+      0,
+      400,
+      1296,
+      640,
+      1296,
+      400
+     ],
+     "i": [
+      0,
+      2,
+      1
+     ],
+     "n": 4,
+     "len": 3072,
+     "area": 311040
+    }
+   }
+  ],
+  "texts": [
+   {
+    "text": "HUGE TEXT",
+    "x": 0,
+    "y": 0,
+    "height": 120,
+    "rotation": 0,
+    "keys": [
+     "50"
+    ],
+    "layer": "0"
+   },
+   {
+    "text": "HUGE TEXT",
+    "x": 0,
+    "y": 200,
+    "height": 120,
+    "rotation": 0,
+    "keys": [
+     "51"
+    ],
+    "layer": "0"
+   }
+  ]
+ },
+ {
+  "name": "no-shapes-only-empty-text",
+  "lang": "it",
+  "bed": [
+   300,
+   200
+  ],
+  "file": "vuoto.dxf",
+  "dxf": "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nTEXT\n5\n60\n8\n0\n10\n5\n20\n5\n40\n3\n1\n  \n0\nMTEXT\n5\n61\n8\n0\n10\n5\n20\n5\n40\n3\n1\n{}\n0\nENDSEC\n0\nEOF\n",
+  "log": [
+   "[Importa] vuoto.dxf: nessuna forma trovata."
+  ],
+  "shapes": []
+ }
+]
