@@ -13,7 +13,8 @@
     "test": "node scripts/buildWasm.mjs --strict && node --test tests/",
     "test:rust": "cd src-tauri && cargo test --quiet && cd ../src-ui && cargo test --quiet && cd ../src-wasm && cargo test --quiet",
     "tauri": "tauri",
-    "native": "cd native && cargo run --release --"
+    "native": "cd native && cargo run --release --",
+    "native:pack": "node tools/native-pack.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",

@@ -15,6 +15,8 @@
 //! Start: `npm run native` (oder `cd native && cargo run --release -- [Datei.cncc]`).
 //! Messen: `CNC_NATIVE_BENCH=400000 cargo run --release` legt 400 000 Linienstücke an, verschiebt die Ansicht 300 Bilder lang
 //! und schreibt die Zeiten in die Konsole.
+// Windows: kein schwarzes Konsolen-Fenster hinter dem Programm (im Entwicklungs-Build bleibt es für Meldungen)
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 // boards.rs (Anschlusspläne) baut große json!-Werte – wie in src-ui/lib.rs
 #![recursion_limit = "512"]
 
