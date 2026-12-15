@@ -194,7 +194,7 @@ fn kind_color(k: Kind) -> Color32 {
     }
 }
 
-fn mode_icon(mode: &str) -> &'static str {
+pub(crate) fn mode_icon(mode: &str) -> &'static str {
     match mode {
         "laser" => "laser",
         "plasma" => "flame",
@@ -619,6 +619,8 @@ impl App {
         p.line_segment([r.left_bottom(), r.right_bottom()], Stroke::new(1.0, BORDER));
         let ctx = ui.ctx().clone();
         let infos = self.project.infos();
+        // Zahl am Reiter: Teile (eine Gruppe = ein Teil) der gezeigten Seite, wie die App
+        let counts = self.bed_parts(&ctx);
         let tf = theme::font(10.14, W::Regular);
         let bf = theme::font(9.1, W::Semi);
         let mut x = r.min.x + 8.0;
@@ -627,7 +629,7 @@ impl App {
         for (i, b) in infos.iter().enumerate() {
             let name = if b.name.is_empty() { self.tx.tv("bed.name", &[("n", (i + 1).to_string())]) } else { b.name.clone() };
             let text = format!("{name} · {}", self.tx.t(&format!("mode.{}", b.mode)));
-            let badge = b.n.to_string();
+            let badge = counts.get(i).copied().unwrap_or(b.n).to_string();
             let (tw, bw) = (text_w(ui, &text, tf.clone()), text_w(ui, &badge, bf.clone()) + 10.0);
             let w = 8.0 + 12.0 + 5.0 + tw + 6.0 + bw + 6.0;
             let tr = Rect::from_min_size(pos2(x, cy - 10.0), vec2(w, 20.0));
@@ -701,30 +703,16 @@ impl App {
             self.project.toggle_done();
         }
         if let Some(target) = move_to {
+            // Lage bleibt gleich; ein Rückgängig-Schritt über beide Betten (bedgrid.rs)
             let target = target.unwrap_or_else(|| self.project.add_bed());
-            let idx: Vec<usize> = edit::Editor::with_groups(&self.project, &self.ed.sel).into_iter().collect();
-            let n = self.project.move_to_bed(&idx, target);
-            if n > 0 {
-                // wie die App: der Verlauf des Betts beginnt danach neu (die Teile liegen jetzt woanders)
-                let tool = self.ed.tool;
-                self.ed.reset();
-                self.ed.tool = tool;
-                    let name = { let b = &self.project.infos()[target]; if b.name.is_empty() { self.tx.tv("bed.name", &[("n", (target + 1).to_string())]) } else { b.name.clone() } };
-                self.log(self.tx.tv("bed.moved", &[("n", n.to_string()), ("name", name)]));
-                self.refresh(false);
-            }
+            self.move_sel_to(target, None, [0.0, 0.0]);
         }
         if let Some(i) = switch_to {
             let added = i >= infos.len();
-            let before = self.cur_mode();
-            self.project.set_active(i);
-            if self.cur_mode() != before {
-                self.mode_taken();
-            }
-            self.ed.sel.clear();
-            self.ed.line.clear();
-            self.refresh(true);
+            self.bed_switch(i);
             if added {
+                // neues Bett: alle Betten zeigen (fit_all in src-ui/bedst.rs)
+                self.view.fit = true;
                 self.log(self.tx.tv("bed.added", &[("name", self.tx.tv("bed.name", &[("n", (i + 1).to_string())]))]));
             }
         }
@@ -750,6 +738,8 @@ impl App {
         // Entwurf in 3D (design3d.rs): Szene auf Stand bringen; danach Leiste/Tiefen-Griff, und solange gedreht,
         // verschoben oder die Tiefe gezogen wird, bekommt der Editor die Maus nicht (rechts drücken = drehen, nicht abbrechen)
         self.d3_frame();
+        // die anderen Betten (bedgrid.rs): Linien nur bei Änderung, Ansicht beim Bettwechsel mitschieben
+        self.grid_frame(ui.ctx());
         let resp = ui.scope_builder(UiBuilder::new().max_rect(r), |ui| self.view.ui(ui, pan)).inner;
         let vr = self.view.rect;
         let d3_busy = self.d3_overlay(ui, vr) || (self.d3_on() && ui.input(|i| i.pointer.secondary_down() || i.pointer.middle_down()));
@@ -805,6 +795,7 @@ impl App {
         self.stock_overlay(ui.ctx(), &p, vr);
         self.tools_overlay(&p, vr);
         self.tab_overlay(&p, vr);
+        self.grid_labels(ui.ctx(), &p, vr);
         self.canvas_overlay(ui, vr);
         self.cl_overlay(&p, vr);
         self.cl_bar(ui, vr);
@@ -845,7 +836,10 @@ impl App {
                 Drag::Move(_) => {
                     // verbundene Formen folgen (contool.rs), im selben Rückgängig-Schritt
                     self.con_after_move_sel();
-                    self.ed.end_move(&mut self.project)
+                    // Mitte auf einem anderen Bett: dorthin legen (bedgrid.rs, after_drop)
+                    if !self.grid_drop() {
+                        self.ed.end_move(&mut self.project)
+                    }
                 }
                 Drag::Band(a, b) => {
                     let band = (a[0] - b[0]).abs() + (a[1] - b[1]).abs() > 1e-9;
@@ -860,6 +854,10 @@ impl App {
         if resp.clicked() {
             if let Some(pos) = resp.interact_pointer_pos() {
                 let a = world(self, pos);
+                // Klick auf ein anderes Bett, wo keine Form des aktiven liegt: dorthin wechseln (bedgrid.rs)
+                if self.grid_click(a) {
+                    return;
+                }
                 let hit = edit::hit(&self.project, a[0], a[1], tol);
                 if !mods.shift {
                     self.ed.sel.clear();

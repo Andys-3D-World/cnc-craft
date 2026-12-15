@@ -804,6 +804,7 @@ mod runui;
 mod resumeui;
 mod settings;
 mod shell;
+mod bedgrid;
 // Rahmen des Hauptfensters wie die App: umbrechende Befehlsleiste, Breiten, Konsole, Statuszeile, Titel
 mod chrome;
 mod sim3d;
