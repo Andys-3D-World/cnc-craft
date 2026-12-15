@@ -944,6 +944,7 @@ impl App {
             "save" => self.lib_save(k),
             "all" => self.lib.ask_all = true,
             "settings" => self.lib.keep(k, &self.tx),
+            "matdb" => crate::matdbwin::open(),
             _ => {}
         }
     }
@@ -1012,6 +1013,13 @@ fn lib_settings(lib: &mut LibTab, icons: &mut crate::icons::Icons, tx: &Texts, u
                     changed |= num_row(ui, &tx.t("tl.set.maxFeed"), &tx.t("tl.set.maxFeedTip"), &mut s, "maxFeed", "mm/min", 50.0);
                     changed |= num_row(ui, &tx.t("tl.set.spindle"), &tx.t("tl.set.spindleTip"), &mut s, "spindleW", "W", 50.0);
                     changed |= combo_row(ui, "lib-tset-mat", &tx.t("tl.set.material"), "", &mut s, "material", mats.clone());
+                    // Material-Datenbank (📚 neben der Material-Auswahl in der App)
+                    ui.label("");
+                    let wb = 40.0 + ui.painter().layout_no_wrap(tx.t("matdb.title"), theme::font(9.9, W::Regular), TEXT).size().x;
+                    if theme::text_button(ui, icons, Btn::Secondary, Slot::Flow(vec2(wb, 26.0)), Some("books"), &tx.t("matdb.title"), true).on_hover_text(tx.t("matdb.btnTip")).clicked() {
+                        *act = Some("matdb");
+                    }
+                    ui.end_row();
                     let rig = libdata::RIGIDITIES.iter().map(|r| (r.to_string(), tx.t(&format!("tl.rigid.{r}")))).collect();
                     changed |= combo_row(ui, "lib-tset-rigid", &tx.t("tl.set.rigid"), &tx.t("tl.set.rigidTip"), &mut s, "rigid", rig);
                     let rt = libdata::ROUTER_MODELS.iter().map(|r| (r.to_string(), tx.t(&format!("tl.router.{r}")))).collect();
