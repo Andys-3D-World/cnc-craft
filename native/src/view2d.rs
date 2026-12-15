@@ -17,6 +17,8 @@ pub struct Inst {
     a: [f32; 2],
     b: [f32; 2],
     rgba: [u8; 4],
+    /// eigene Breite (Materialansicht): Welt-Pixel und Mindestbreite in Bildschirm-Punkten; 0 = Standardbreite
+    w: [f32; 2],
 }
 
 #[repr(C)]
@@ -27,11 +29,12 @@ struct Uniforms {
     scale: f32,
     bed_h: f32,
     width: f32,
-    _pad: f32,
+    /// Bildschirm-Pixel je Punkt
+    ppp: f32,
 }
 
 const SHADER: &str = r#"
-struct U { canvas: vec2<f32>, off: vec2<f32>, scale: f32, bedh: f32, width: f32, pad: f32 };
+struct U { canvas: vec2<f32>, off: vec2<f32>, scale: f32, bedh: f32, width: f32, ppp: f32 };
 @group(0) @binding(0) var<uniform> u: U;
 struct VOut {
   @builtin(position) pos: vec4<f32>,
@@ -41,7 +44,7 @@ struct VOut {
 };
 fn scr(p: vec2<f32>) -> vec2<f32> { return vec2<f32>(p.x * u.scale + u.off.x, (u.bedh - p.y) * u.scale + u.off.y); }
 @vertex
-fn vs(@builtin(vertex_index) vi: u32, @location(0) p0: vec2<f32>, @location(1) p1: vec2<f32>, @location(2) col: vec4<f32>) -> VOut {
+fn vs(@builtin(vertex_index) vi: u32, @location(0) p0: vec2<f32>, @location(1) p1: vec2<f32>, @location(2) col: vec4<f32>, @location(3) w: vec2<f32>) -> VOut {
   let s0 = scr(p0);
   let s1 = scr(p1);
   let d = s1 - s0;
@@ -49,7 +52,9 @@ fn vs(@builtin(vertex_index) vi: u32, @location(0) p0: vec2<f32>, @location(1) p
   var t = vec2<f32>(1.0, 0.0);
   if (l > 1e-6) { t = d / l; }
   let n = vec2<f32>(-t.y, t.x);
-  let hw = u.width * 0.5;
+  var width = u.width;
+  if (w.x > 0.0) { width = max(w.x * u.scale, w.y * u.ppp); }
+  let hw = width * 0.5;
   let e = hw + 1.0;
   var along = array<f32, 6>(0.0, 1.0, 0.0, 0.0, 1.0, 1.0);
   var side = array<f32, 6>(-1.0, -1.0, 1.0, 1.0, -1.0, 1.0);
@@ -96,7 +101,7 @@ pub fn init(rs: &egui_wgpu::RenderState) {
         }],
     });
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("view2d"), bind_group_layouts: &[Some(&bgl)], immediate_size: 0 });
-    let attrs = wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Unorm8x4];
+    let attrs = wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Unorm8x4, 3 => Float32x2];
     let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("view2d"),
         layout: Some(&layout),
@@ -206,6 +211,10 @@ pub struct View {
     pub zones: Vec<crate::project::Zone>,
     /// Kamerabild unter der Zeichnung (camunder.rs, vor jedem Bild gesetzt): Textur fürs ganze Bett und Deckkraft
     pub camera: Option<(egui::TextureId, f32)>,
+    /// Materialansicht (matview.rs): Oberflächen-Kachel je Stufe (Textur, Breite; vor jedem Bild gesetzt, leer = aus)
+    /// und die Füllungen (Brandfläche, Tasche) in Welt-Pixeln (bei jeder neuen Zeichnung gesetzt)
+    pub mat_tiles: Vec<(egui::TextureId, usize)>,
+    pub mat_fills: Vec<crate::matview::Fill>,
 }
 
 /// gestrichelter Umriss einer Sperrzone in Bildschirm-Punkten (Farbe, Breite, Striche wie Style::Keep der App)
@@ -251,6 +260,38 @@ impl View {
         p.add(egui::Shape::mesh(m));
     }
 
+    /// Materialansicht: Oberfläche als Kachel im echten Maßstab (200 mm) übers Bett (draw_material_bed in src-ui/images.rs:
+    /// Bild-Zeile 0 oben, v = −y / Kachel), dazu die Plattenkante 2 Punkte, 1 Punkt nach innen
+    fn paint_material_bed(&self, p: &egui::Painter, r: Rect, bed: Rect, ppp: f32) {
+        let vis = bed.intersect(r);
+        if vis.is_positive() {
+            let widths: Vec<usize> = self.mat_tiles.iter().map(|l| l.1).collect();
+            let k = crate::matview::TILE_WORLD as f32;
+            let lv = crate::imgview::pick_level(&widths, k * self.scale * ppp);
+            let mut m = egui::Mesh::with_texture(self.mat_tiles[lv].0);
+            for q in [vis.left_top(), vis.right_top(), vis.right_bottom(), vis.left_bottom()] {
+                let w = self.to_world(r, q);
+                let uv = Pos2::new(w[0] as f32 / k, -(w[1] as f32) / k);
+                m.vertices.push(egui::epaint::Vertex { pos: q, uv, color: egui::Color32::WHITE });
+            }
+            m.indices.extend_from_slice(&[0, 1, 2, 0, 2, 3]);
+            p.add(egui::Shape::mesh(m));
+        }
+        p.rect_stroke(bed.shrink(1.0), 0.0, Stroke::new(2.0, egui::Color32::from_black_alpha(115)), egui::StrokeKind::Middle);
+    }
+
+    /// Füllung der Materialansicht (Dreiecke in Welt-Pixeln → Bildschirm)
+    fn paint_mat_fill(&self, p: &egui::Painter, r: Rect, f: &crate::matview::Fill) {
+        let c = f.rgba;
+        let col = egui::Color32::from_rgba_unmultiplied(c[0], c[1], c[2], c[3]);
+        let mut m = egui::Mesh::default();
+        for (i, q) in f.tris.iter().enumerate() {
+            m.colored_vertex(self.to_screen(r, q[0], q[1]), col);
+            m.indices.push(i as u32);
+        }
+        p.add(egui::Shape::mesh(m));
+    }
+
     /// Füllung einer Sperrzone (Dreiecke in Welt-Pixeln → Bildschirm)
     fn paint_zone_fill(&self, p: &egui::Painter, r: Rect, z: &crate::project::Zone) {
         if z.tris.is_empty() {
@@ -267,12 +308,17 @@ impl View {
     }
 
     pub fn new() -> Self {
-        View { scale: 1.0, off: Vec2::ZERO, fit: true, lines: Arc::new(Vec::new()), version: 0, bed: [600.0, 600.0], cursor_mm: None, rect: Rect::NOTHING, images: Vec::new(), zones: Vec::new(), camera: None }
+        View { scale: 1.0, off: Vec2::ZERO, fit: true, lines: Arc::new(Vec::new()), version: 0, bed: [600.0, 600.0], cursor_mm: None, rect: Rect::NOTHING, images: Vec::new(), zones: Vec::new(), camera: None, mat_tiles: Vec::new(), mat_fills: Vec::new() }
     }
 
     /// neue Zeichnung (bed in mm)
     pub fn set(&mut self, segs: &[Seg], bed_mm: [f64; 2], fit: bool) {
-        self.lines = Arc::new(segs.iter().map(|s| Inst { a: s.a, b: s.b, rgba: s.rgba }).collect());
+        self.set_wide(segs, &[], bed_mm, fit);
+    }
+
+    /// neue Zeichnung mit eigener Breite je Stück (Materialansicht: [Welt-Pixel, Mindestbreite in Punkten]; fehlt = Standard)
+    pub fn set_wide(&mut self, segs: &[Seg], widths: &[[f32; 2]], bed_mm: [f64; 2], fit: bool) {
+        self.lines = Arc::new(segs.iter().enumerate().map(|(i, s)| Inst { a: s.a, b: s.b, rgba: s.rgba, w: widths.get(i).copied().unwrap_or([0.0; 2]) }).collect());
         self.version += 1;
         self.bed = [(bed_mm[0] * crate::project::MM_TO_PX) as f32, (bed_mm[1] * crate::project::MM_TO_PX) as f32];
         self.fit |= fit;
@@ -344,54 +390,63 @@ impl View {
         let b0 = self.to_screen(r, 0.0, self.bed[1]);
         let b1 = self.to_screen(r, self.bed[0], 0.0);
         let bed = Rect::from_min_max(b0, b1);
-        p.rect_filled(bed.intersect(r), 0.0, theme::CANVAS_BED);
-        // Kamerabild ins Bett-Rechteck, unter Raster und Zeichnung (draw_camera in src-ui/images.rs; Bild-Zeile 0 = hinten)
-        if let Some((tex, a)) = self.camera {
-            let tint = egui::Color32::from_white_alpha((a.clamp(0.0, 1.0) * 255.0).round() as u8);
-            p.with_clip_rect(bed.intersect(r)).image(tex, bed, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), tint);
-        }
-        // Raster wie die App: Abstand passt sich dem Zoom an, nur im Bett
-        let px_per_mm = (self.scale * 2.0) as f64;
-        let (minor, major) = grid_steps(px_per_mm);
-        let (bw, bh) = (self.bed[0] as f64 / 2.0, self.bed[1] as f64 / 2.0);
-        let vis = |a: f32, b: f32, max: f64| -> (f64, f64) { ((a as f64).max(0.0), (b as f64).min(max)) };
-        let wx = vis(((r.min.x - bed.min.x) / px_per_mm as f32).max(0.0), (r.max.x - bed.min.x) / px_per_mm as f32, bw);
-        let wy = vis(((bed.max.y - r.max.y) / px_per_mm as f32).max(0.0), (bed.max.y - r.min.y) / px_per_mm as f32, bh);
-        let clip = p.with_clip_rect(bed.intersect(r));
-        for (step, col) in [(minor, theme::GRID_MINOR), (major, theme::GRID_MAJOR)] {
-            let mut mm = (wx.0 / step).ceil() * step;
+        let ppp = ui.ctx().pixels_per_point();
+        if !self.mat_tiles.is_empty() {
+            // Materialansicht: Oberfläche statt Raster, Kamerabild, Bett-Rand und Lineal (wie die App)
+            self.paint_material_bed(&p, r, bed, ppp);
+        } else {
+            p.rect_filled(bed.intersect(r), 0.0, theme::CANVAS_BED);
+            // Kamerabild ins Bett-Rechteck, unter Raster und Zeichnung (draw_camera in src-ui/images.rs; Bild-Zeile 0 = hinten)
+            if let Some((tex, a)) = self.camera {
+                let tint = egui::Color32::from_white_alpha((a.clamp(0.0, 1.0) * 255.0).round() as u8);
+                p.with_clip_rect(bed.intersect(r)).image(tex, bed, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), tint);
+            }
+            // Raster wie die App: Abstand passt sich dem Zoom an, nur im Bett
+            let px_per_mm = (self.scale * 2.0) as f64;
+            let (minor, major) = grid_steps(px_per_mm);
+            let (bw, bh) = (self.bed[0] as f64 / 2.0, self.bed[1] as f64 / 2.0);
+            let vis = |a: f32, b: f32, max: f64| -> (f64, f64) { ((a as f64).max(0.0), (b as f64).min(max)) };
+            let wx = vis(((r.min.x - bed.min.x) / px_per_mm as f32).max(0.0), (r.max.x - bed.min.x) / px_per_mm as f32, bw);
+            let wy = vis(((bed.max.y - r.max.y) / px_per_mm as f32).max(0.0), (bed.max.y - r.min.y) / px_per_mm as f32, bh);
+            let clip = p.with_clip_rect(bed.intersect(r));
+            for (step, col) in [(minor, theme::GRID_MINOR), (major, theme::GRID_MAJOR)] {
+                let mut mm = (wx.0 / step).ceil() * step;
+                while mm <= wx.1 + 1e-9 {
+                    let sx = self.to_screen(r, (mm * 2.0) as f32, 0.0).x;
+                    clip.line_segment([Pos2::new(sx, bed.min.y), Pos2::new(sx, bed.max.y)], Stroke::new(1.0, col));
+                    mm += step;
+                }
+                let mut mm = (wy.0 / step).ceil() * step;
+                while mm <= wy.1 + 1e-9 {
+                    let sy = self.to_screen(r, 0.0, (mm * 2.0) as f32).y;
+                    clip.line_segment([Pos2::new(bed.min.x, sy), Pos2::new(bed.max.x, sy)], Stroke::new(1.0, col));
+                    mm += step;
+                }
+            }
+            p.rect_stroke(bed, 0.0, Stroke::new(1.5, theme::BED_EDGE), egui::StrokeKind::Middle);
+            // Lineal-Zahlen unten und links am Bett (wie die App: mittig unter der Linie bzw. rechtsbündig daneben)
+            let f = theme::mono(9.5);
+            let mut mm = (wx.0 / major).ceil() * major;
             while mm <= wx.1 + 1e-9 {
                 let sx = self.to_screen(r, (mm * 2.0) as f32, 0.0).x;
-                clip.line_segment([Pos2::new(sx, bed.min.y), Pos2::new(sx, bed.max.y)], Stroke::new(1.0, col));
-                mm += step;
+                p.text(Pos2::new(sx, bed.max.y + 6.0), egui::Align2::CENTER_TOP, fix(mm, 1), f.clone(), theme::LABEL);
+                mm += major;
             }
-            let mut mm = (wy.0 / step).ceil() * step;
+            let mut mm = (wy.0 / major).ceil() * major;
             while mm <= wy.1 + 1e-9 {
                 let sy = self.to_screen(r, 0.0, (mm * 2.0) as f32).y;
-                clip.line_segment([Pos2::new(bed.min.x, sy), Pos2::new(bed.max.x, sy)], Stroke::new(1.0, col));
-                mm += step;
+                p.text(Pos2::new(bed.min.x - 6.0, sy), egui::Align2::RIGHT_CENTER, fix(mm, 1), f.clone(), theme::LABEL);
+                mm += major;
             }
-        }
-        p.rect_stroke(bed, 0.0, Stroke::new(1.5, theme::BED_EDGE), egui::StrokeKind::Middle);
-        // Lineal-Zahlen unten und links am Bett (wie die App: mittig unter der Linie bzw. rechtsbündig daneben)
-        let f = theme::mono(9.5);
-        let mut mm = (wx.0 / major).ceil() * major;
-        while mm <= wx.1 + 1e-9 {
-            let sx = self.to_screen(r, (mm * 2.0) as f32, 0.0).x;
-            p.text(Pos2::new(sx, bed.max.y + 6.0), egui::Align2::CENTER_TOP, fix(mm, 1), f.clone(), theme::LABEL);
-            mm += major;
-        }
-        let mut mm = (wy.0 / major).ceil() * major;
-        while mm <= wy.1 + 1e-9 {
-            let sy = self.to_screen(r, 0.0, (mm * 2.0) as f32).y;
-            p.text(Pos2::new(bed.min.x - 6.0, sy), egui::Align2::RIGHT_CENTER, fix(mm, 1), f.clone(), theme::LABEL);
-            mm += major;
         }
 
         // Bilder unter den Linien (wie drawImageShape: Bildpunkt (u, v) liegt bei p0 + u·(p1 − p0) + v·(p3 − p0))
-        let ppp = ui.ctx().pixels_per_point();
         for d in &self.images {
             self.paint_image(&p, r, d, ppp);
+        }
+        // Materialansicht: Brandflächen und Taschen unter den Linien
+        for f in &self.mat_fills {
+            self.paint_mat_fill(&p, r, f);
         }
         // Sperrzonen: Füllung unter den Linien (wie View2d: Style::Keep)
         for z in &self.zones {
@@ -404,7 +459,7 @@ impl View {
             scale: self.scale * ppp,
             bed_h: self.bed[1],
             width: LINE_W * ppp,
-            _pad: 0.0,
+            ppp,
         };
         p.add(egui_wgpu::Callback::new_paint_callback(r, Paint { lines: self.lines.clone(), version: self.version, u }));
         // Sperrzonen: gestrichelter Umriss darüber (Striche in Bildschirm-Punkten, wie die App)
@@ -432,8 +487,8 @@ mod tests {
 
     #[test]
     fn instance_layout_matches_the_shader() {
-        // a (2 × f32), b (2 × f32), Farbe (4 × u8) – so liest der Shader die Stücke
-        assert_eq!(std::mem::size_of::<Inst>(), 20);
+        // a (2 × f32), b (2 × f32), Farbe (4 × u8), Breite (2 × f32) – so liest der Shader die Stücke
+        assert_eq!(std::mem::size_of::<Inst>(), 28);
         assert_eq!(std::mem::size_of::<Uniforms>(), 32);
     }
 

@@ -742,6 +742,8 @@ impl App {
         let space = !typing && ui.input(|i| i.key_down(Key::Space));
         let pan = self.ed.tool == Tool::Pan || space;
         // Bilder der gezeigten Formen (im Hintergrund gerastert, imgview.rs)
+        // Materialansicht: Kachel und Brandfarbe der Bilder (matview.rs)
+        self.mat_frame(ui.ctx());
         self.view.images = self.imgs.frame(ui.ctx(), self.project.shapes());
         // Kamerabild unter der Zeichnung (camunder.rs)
         self.view.camera = self.cam_under(ui.ctx());
@@ -921,7 +923,15 @@ impl App {
                 }
             }
             if segs.len() <= SEL_MAX_SEGS {
-                draw_segs(&segs, Color32::from_rgb(0xff, 0xff, 0xff), 1.6);
+                if self.a2.mat_view.is_some() {
+                    // Materialansicht: Auswahl grün gestrichelt (wie drawMaterialShapes), Weiß sähe man auf hellem Holz kaum
+                    let st = Stroke::new(1.5, Color32::from_rgb(0x34, 0xd1, 0x7b));
+                    for sg in &segs {
+                        p.extend(egui::Shape::dashed_line(&[scr(sg.a), scr(sg.b)], st, 5.0, 4.0));
+                    }
+                } else {
+                    draw_segs(&segs, Color32::from_rgb(0xff, 0xff, 0xff), 1.6);
+                }
             }
             if let Some(b) = self.ed.bounds(&self.project) {
                 let a = scr([b.min_x as f32, b.max_y as f32]);

@@ -41,12 +41,15 @@ pub struct A2 {
     pub show_tools: bool,
     /// Startseite beim ersten Bild schon geprüft
     launched: bool,
+    /// Materialansicht (matview.rs): gewähltes Material und seine Kachel als Textur
+    pub mat_view: Option<crate::matview::Mat>,
+    pub mat_tiles: crate::matview::Tiles,
 }
 
 impl A2 {
     pub fn new() -> Self {
         let st = Settings::load();
-        A2 { light: st.get(crate::lighttheme::KEY).as_deref() == Some("light"), show_tools: crate::toolview::shown(&st), ..Default::default() }
+        A2 { light: st.get(crate::lighttheme::KEY).as_deref() == Some("light"), show_tools: crate::toolview::shown(&st), mat_view: crate::matview::by_id(&crate::matview::load(st.get(crate::matview::KEY))), ..Default::default() }
     }
 }
 
@@ -181,7 +184,8 @@ impl App {
 
     /// Werkzeug-Ansicht über die Zeichenfläche
     pub(crate) fn tools_overlay(&self, p: &egui::Painter, vr: egui::Rect) {
-        if !self.a2.show_tools {
+        // Materialansicht: keine Fräserbreite (wie die App)
+        if !self.a2.show_tools || self.a2.mat_view.is_some() {
             return;
         }
         let tools = crate::toolview::Tools::load(&Settings::load());
