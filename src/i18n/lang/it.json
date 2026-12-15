@@ -8799,6 +8799,5 @@
   "nat.mag.sureFirst": "Conferma nella finestra «Magazzino utensili» cosa c’è nel mandrino («Sì, è corretto»), poi avvia di nuovo.",
   "nat.camw.burnLoad": "Dopo «Incidi croci» il G-code viene caricato come lavoro – parte solo premendo Avvia nella scheda «Macchina».",
   "nat.camw.burnLoaded": "[Fotocamera] Croci caricate come lavoro – premi Avvia per inciderle, poi «Nuova immagine» nella procedura guidata.",
-  "nat.prog.noUpdates": "Disattivato di proposito: la versione di prova non installa mai nulla. Solo l’app normale riceve gli aggiornamenti.",
   "nat.cam.denied": "Nessun accesso alla fotocamera. La versione di prova chiede il permesso tramite il programma che l’ha avviata (p. es. Terminale): consenti la fotocamera per quel programma in Impostazioni di Sistema → Privacy e sicurezza → Fotocamera e riavvia la versione di prova. Altrimenti usa una telecamera IP."
 }

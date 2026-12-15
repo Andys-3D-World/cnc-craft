@@ -8799,6 +8799,5 @@
   "nat.mag.sureFirst": "Potwierdź w oknie „Magazyn narzędzi”, co jest we wrzecionie („Tak, zgadza się”), a potem uruchom ponownie.",
   "nat.camw.burnLoad": "Po „Wypal krzyżyki” G-code zostaje wczytany jako zadanie – rusza dopiero po naciśnięciu Start w zakładce „Maszyna”.",
   "nat.camw.burnLoaded": "[Kamera] Krzyżyki wczytane jako zadanie – naciśnij Start, aby je wypalić, potem „Nowy obraz” w kreatorze.",
-  "nat.prog.noUpdates": "Celowo wyłączone: wersja próbna nigdy niczego nie instaluje. Aktualizacje dostaje tylko zwykła aplikacja.",
   "nat.cam.denied": "Brak dostępu do kamery. Wersja próbna pyta o zgodę przez program, który ją uruchomił (np. Terminal): zezwól temu programowi na kamerę w Ustawieniach systemowych → Prywatność i ochrona → Kamera i uruchom wersję próbną ponownie. W przeciwnym razie użyj kamery IP."
 }

@@ -8799,6 +8799,5 @@
   "nat.mag.sureFirst": "Confirmez dans la fenêtre « Magasin d’outils » ce qui se trouve dans la broche (« Oui, c'est correct »), puis relancez.",
   "nat.camw.burnLoad": "Après « Graver les croix », le G-code est chargé comme tâche – il ne démarre qu’avec Démarrer dans l’onglet « Machine ».",
   "nat.camw.burnLoaded": "[Caméra] Croix chargées comme tâche – appuyez sur Démarrer pour les graver, puis « Nouvelle image » dans l’assistant.",
-  "nat.prog.noUpdates": "Désactivé exprès : la version d’essai n’installe jamais rien. Seule l’application normale reçoit les mises à jour.",
   "nat.cam.denied": "Pas d’accès à la caméra. La version d’essai demande l’autorisation via le programme qui l’a lancée (p. ex. Terminal) : autorisez la caméra pour ce programme dans Réglages Système → Confidentialité et sécurité → Caméra, puis redémarrez la version d’essai. Sinon, utilisez une caméra IP."
 }

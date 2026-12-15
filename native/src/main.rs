@@ -907,6 +907,11 @@ mod gcoderef;
 mod grefwin;
 mod connauto;
 mod texts;
+/// Updates ohne Tauri; die Kopie der AppImage ist derselbe Code wie in der App
+mod updater;
+mod updwin;
+#[path = "../../src-tauri/src/updatefiles.rs"]
+mod updatefiles;
 mod textshape;
 mod textwin;
 mod toolpic;
@@ -922,7 +927,7 @@ use texts::Texts;
 
 /// Texte, die nur das Probestück braucht (in allen 7 Sprachdateien; geprüft in texts.rs)
 pub const KEYS: &[&str] = &[
-    "nat.yes", "nat.prog.noUpdates",
+    "nat.yes",
     "nat.rp.libPage", "nat.title", "nat.trial", "nat.open", "nat.saveAs", "nat.fit", "nat.gpu", "nat.gpuNow", "nat.gpuList", "nat.gpuAuto",
     "nat.gpuSaved", "nat.gpuMac", "nat.gpuRestart", "nat.type.discrete", "nat.type.integrated", "nat.type.virtual",
     "nat.type.cpu", "nat.type.other", "nat.status", "nat.frame", "nat.cursor", "nat.empty", "nat.boxes", "nat.opened",
@@ -1051,6 +1056,9 @@ struct App {
     sp: setpage::SetPage,
     fl: flashpage::FlashPage,
     wf: wifipage::WifiPage,
+    /// Updates (updater.rs)
+    upd: updater::Upd,
+    about: updwin::AboutUi,
 }
 
 impl App {
@@ -1125,6 +1133,8 @@ impl App {
             sp: Default::default(),
             fl: Default::default(),
             wf: Default::default(),
+            upd: Default::default(),
+            about: Default::default(),
         };
         app.dt_init();
         app.chrome_load();
@@ -1422,6 +1432,7 @@ impl eframe::App for App {
         self.fl_poll(&ctx);
         self.wf_poll(&ctx);
         self.wifi_window(&ctx);
+        self.upd_poll(&ctx);
         self.sync_poll(&ctx);
         self.sync_window(&ctx);
         if let Some(c) = frame.info().cpu_usage {
@@ -1512,5 +1523,9 @@ impl eframe::App for App {
         self.link.close_blocking();
         // Spindel am Umrichter (Modbus) ebenfalls anhalten, wie vfd::stop_blocking der App
         self.vfd_on_exit();
+        // ganz zuletzt: neue Version starten (updater.rs) – erst wenn alle Maschinen angehalten sind
+        if let Some(a) = self.upd.at_exit.take() {
+            updater::finish(&a);
+        }
     }
 }

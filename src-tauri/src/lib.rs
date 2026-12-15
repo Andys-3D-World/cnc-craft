@@ -218,6 +218,7 @@ mod stockgrid;
 mod store;
 mod testcard;
 mod update;
+mod updatefiles;
 mod usb_k40;
 mod vfd;
 mod vfdcmd;

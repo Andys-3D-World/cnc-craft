@@ -19,6 +19,10 @@ serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 unicode-normalization = "0.1"
 rfd = "0.18"
 pollster = "1"
+# Updates (updater.rs): Releases lesen, Datei laden, Unterschrift prüfen, auspacken
+ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier"] }
+minisign-verify = "0.3"
+tar = { version = "0.4", default-features = false }
 # gleiche Winkel-Rechnung wie die App (jsmath.rs, geargen.rs)
 libm = "0.2"
 # Symbole der App (src-wasm/icons.rs, SVG) als Bilder; ohne Text und Systemschriften
@@ -64,3 +68,7 @@ opt-level = 3
 # im Entwicklungs-Build die Grafik-Bausteine trotzdem schnell
 [profile.dev.package."*"]
 opt-level = 2
+
+# nur Tests: Test-Unterschriften für updater.rs (mit einem Wegwerf-Schlüssel)
+[dev-dependencies]
+minisign = "0.11"

@@ -16,9 +16,9 @@ use crate::theme::{self, Btn, Slot, MUTED, W};
 use crate::App;
 use eframe::egui::{self, vec2, Key, Modifiers, RichText};
 
-const KOFI_URL: &str = "https://ko-fi.com/andys3dworld";
+pub const KOFI_URL: &str = "https://ko-fi.com/andys3dworld";
 const SPONSORS_URL: &str = "https://github.com/sponsors/Andys-3D-World";
-const ISSUES_URL: &str = "https://github.com/Andys-3D-World/cnc-craft/issues/new";
+pub const ISSUES_URL: &str = "https://github.com/Andys-3D-World/cnc-craft/issues/new";
 
 /// Befehle, die dieses Paket ausführt
 pub const OWN: [&str; 10] = ["cmdSearch", "cmdLine", "duplicateDialog", "duplicate", "cut", "toFront", "toBack", "placeFree", "recentProjects", "editGenerator"];
@@ -245,53 +245,6 @@ impl App {
         });
         if !open {
             self.a2.camera = false;
-        }
-    }
-
-    /// „Über CNC Craft“: Version, Lizenz, Datenschutz, Fehler melden, Unterstützen, Grafikkarte
-    fn about_window(&mut self, ctx: &egui::Context) {
-        if !self.a2.about {
-            return;
-        }
-        let mut open = true;
-        let mut gpu = false;
-        let tx = &self.tx;
-        let icons = &mut self.icons;
-        egui::Window::new(tx.t("upd.aboutTip")).open(&mut open).collapsible(false).resizable(false).default_width(420.0).show(ctx, |ui| {
-            ui.label(RichText::new(format!("CNC Craft {}", env!("CARGO_PKG_VERSION"))).font(theme::font(14.0, W::Bold)));
-            ui.label(RichText::new(tx.t("nat.title")).color(MUTED));
-            ui.label(RichText::new(tx.t("nat.trial")).font(theme::font(9.4, W::Regular)).color(theme::WARNING));
-            ui.add_space(6.0);
-            ui.label(format!("{} · {}", tx.t("about.license"), tx.t("about.noWarranty")));
-            ui.label(RichText::new(tx.t("about.privacy")).font(theme::font(9.4, W::Regular)).color(MUTED));
-            ui.separator();
-            ui.label(RichText::new(tx.t("bug.aboutTitle")).font(theme::font(11.0, W::Semi)));
-            ui.label(RichText::new(tx.t("bug.aboutText")).color(MUTED));
-            if theme::text_button(ui, icons, Btn::Secondary, Slot::Flow(vec2(200.0, 28.0)), None, &tx.t("bug.title"), true).clicked() {
-                open_url(ISSUES_URL);
-            }
-            ui.separator();
-            ui.label(RichText::new(tx.t("about.support")).font(theme::font(11.0, W::Semi)));
-            ui.label(RichText::new(tx.t("about.supportText")).color(MUTED));
-            if theme::text_button(ui, icons, Btn::Primary, Slot::Flow(vec2(240.0, 28.0)), Some("heart"), &tx.t("about.supportBtn"), true).clicked() {
-                open_url(KOFI_URL);
-            }
-            ui.separator();
-            ui.label(RichText::new(tx.t("about.licTitle")).font(theme::font(11.0, W::Semi)));
-            ui.label(RichText::new(tx.t("about.licText")).font(theme::font(9.4, W::Regular)).color(MUTED));
-            ui.separator();
-            if theme::text_button(ui, icons, Btn::Secondary, Slot::Flow(vec2(200.0, 28.0)), Some("info"), &tx.t("nat.gpu"), true).clicked() {
-                gpu = true;
-            }
-        });
-        if gpu {
-            self.gpu_open = true;
-            if let Some(i) = &self.instance {
-                self.gpu_list = crate::gpu::list(i);
-            }
-        }
-        if !open {
-            self.a2.about = false;
         }
     }
 }

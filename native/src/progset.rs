@@ -6,8 +6,8 @@
 //! Nullpunkt und gewählte Maschine (rechte Seite, `cnc_craft_machine_profile_<art>`) stehen dort verstreut. Hier stehen
 //! sie zusammen, mit denselben Schlüsseln und Werten; gespeichert wird nur in der Datei des Probestücks (natstore.rs)
 //! und beim Start über Settings::load wieder gelesen. Einheit (unitfld.rs), hell/dunkel (lighttheme.rs) und die
-//! Startseite (startpage.rs) gehen, ebenso Bett lesen / Referenzfahrt beim Verbinden (connauto.rs). Updates bleiben
-//! absichtlich grau (nat.prog.noUpdates): das Probestück installiert nie etwas.
+//! Startseite (startpage.rs) gehen, ebenso Bett lesen / Referenzfahrt beim Verbinden (connauto.rs). Updates:
+//! updater.rs (nur suchen und melden; installiert wird erst auf Klick).
 //! Die $$-Werte der Steuerung gehören nicht hierher (Firmware der Maschine).
 use crate::machprof::{self, ORIGINS};
 use crate::rpanel::{jn, store_keys};
@@ -98,6 +98,8 @@ impl App {
         let start_was = at_start;
         let mut auto = crate::connauto::load(&Settings::load());
         let auto_was = auto;
+        let mut upd = crate::updater::prefs(&Settings::load());
+        let upd_was = upd;
         ui.scope(|ui| {
             {
                 ui.set_max_width(ui.available_width().min(720.0));
@@ -148,9 +150,13 @@ impl App {
                 row(ui, &tx.t("start.atStart"), "", lw, |ui| {
                     ui.checkbox(&mut at_start, "");
                 });
-                // Updates: absichtlich grau – das Probestück installiert nie etwas (nur die App aktualisiert sich)
-                greyed(ui, tx, &tx.t("upd.auto"), lw);
-                greyed(ui, tx, &tx.t("upd.betas"), lw);
+                // Updates (updater.rs): nur suchen und melden, installiert wird immer erst auf Klick
+                row(ui, &tx.t("upd.auto"), "", lw, |ui| {
+                    ui.checkbox(&mut upd.auto, "");
+                });
+                row(ui, &tx.t("upd.betas"), "", lw, |ui| {
+                    ui.checkbox(&mut upd.betas, "");
+                });
                 // beim Verbinden (connauto.rs): Bett lesen, Referenzfahrt nur nach Rückfrage
                 row(ui, &tx.t("conn.autoBed"), &tx.t("conn.autoBedTip"), lw, |ui| {
                     ui.checkbox(&mut auto.0, "").on_hover_text(tx.t("conn.autoBedTip"));
@@ -202,6 +208,12 @@ impl App {
         if auto != auto_was {
             store_keys(self, &[(crate::connauto::AUTO_KEY, crate::connauto::stored(auto.0, auto.1))]);
         }
+        if upd.auto != upd_was.auto {
+            crate::updater::save_pref("auto", upd.auto.into());
+        }
+        if upd.betas != upd_was.betas {
+            crate::updater::save_pref("betas", upd.betas.into());
+        }
         if let Some(o) = origin {
             self.mw_set_origin(o);
         }
@@ -234,13 +246,6 @@ fn row(ui: &mut egui::Ui, text: &str, tip: &str, w: f32, add: impl FnOnce(&mut e
         add(ui);
     });
 }
-fn greyed(ui: &mut egui::Ui, tx: &Texts, text: &str, w: f32) {
-    row(ui, text, "", w, |ui| {
-        let mut off = false;
-        ui.add_enabled(false, egui::Checkbox::new(&mut off, "")).on_disabled_hover_text(tx.t("nat.prog.noUpdates"));
-    });
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -265,7 +270,7 @@ mod tests {
     fn page_texts_exist_in_every_language() {
         for (l, _) in LANGS {
             let tx = Texts::new(l);
-            for k in ["nat.lang", "unit.select", "unit.selectTip", "unit.mm", "theme.tip", "hist.bar", "tip.snapGrid", "start.atStart", "upd.auto", "upd.betas", "conn.autoBed", "conn.autoHome", "nat.prog.noUpdates", "rp.origin", "mw.open", "mw.openTip"] {
+            for k in ["nat.lang", "unit.select", "unit.selectTip", "unit.mm", "theme.tip", "hist.bar", "tip.snapGrid", "start.atStart", "upd.auto", "upd.betas", "conn.autoBed", "conn.autoHome", "rp.origin", "mw.open", "mw.openTip"] {
                 assert!(tx.has(k), "{l}: {k}");
             }
         }

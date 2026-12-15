@@ -74,6 +74,9 @@ pub fn root() -> Option<&'static Path> {
     R.get_or_init(|| {
         let mut starts = Vec::new();
         if let Some(d) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) {
+            // installiert: macOS …/Contents/Resources, Linux …/usr/lib/CNC Craft (AppImage, .deb), Windows neben der .exe
+            starts.push(d.join("../Resources"));
+            starts.push(d.join("../lib/CNC Craft"));
             starts.push(d);
         }
         if let Ok(d) = std::env::current_dir() {

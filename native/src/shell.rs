@@ -395,7 +395,9 @@ impl App {
         });
         // Stopp oben (#header-stop der App): auf den Seiten ohne rechtes Feld, solange eine Maschine verbunden ist oder
         // an den Plotter gesendet wird – tut dasselbe wie Stopp in der Job-Leiste (machine-safety: Stopp immer erreichbar)
+        let mut left = r.max.x - 457.0;
         if let Some(w) = self.header_stop_w(ui) {
+            left -= w + 8.0;
             let t = self.tx.t("rp.stop");
             let sr = Rect::from_min_size(pos2(r.max.x - 447.0 - 10.0 - w, r.min.y + 10.0), vec2(w, 26.0));
             if theme::text_button(ui, &mut self.icons, Btn::Danger, Slot::At(sr), Some("stop"), &t, true).on_hover_text(self.tx.t("rp.stopTip")).clicked() {
@@ -405,6 +407,8 @@ impl App {
                 }
             }
         }
+        // neue Version gefunden: Knopf links daneben (updwin.rs)
+        self.upd_pill(ui, left, r.min.y + 10.0);
         // Verbindung: Punkt und Text rechts bündig (der Text ist je nach Zustand und Sprache verschieden lang)
         let on = self.link.connected();
         let g = p.layout_no_wrap(self.tx.t(if on { "nav.online" } else { "nav.offline" }), theme::font(10.14, W::Semi), MUTED);
