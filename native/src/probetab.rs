@@ -130,7 +130,59 @@ impl Default for ProbeUi {
     }
 }
 
+/// Was beim Antasten nur zu EINER Maschine gehört (slots.rs tauscht es beim Auswählen)
+#[derive(Default)]
+pub struct ProbeMach {
+    sides: Sides,
+    xy_result: String,
+    wcs_try: Option<Instant>,
+    wcs_failed: u32,
+    was_connected: bool,
+}
+
+/// Abgleich des Koordinatensystems einer Maschine im Hintergrund (Zeilen für die Konsole, Faden)
+pub type WcsJob = (Receiver<String>, std::thread::JoinHandle<bool>);
+
+impl ProbeMach {
+    /// Maschine im Hintergrund: nach Jobende oder Reset das Koordinatensystem lesen und die Wahl wieder einstellen, wie
+    /// `probe_poll` bei der ausgewählten – über IHRE Verbindung. So muss das Auswählen später nichts mehr schicken
+    pub fn wcs_background(&mut self, link: &crate::mach::Link, lang: &str) -> Option<WcsJob> {
+        let due = link.connected()
+            && link.state == "Idle"
+            && !link.has_job()
+            && link.job.is_none()
+            && link.watch.wcs().0.is_empty()
+            && self.wcs_failed < 2
+            && self.wcs_try.is_none_or(|t| t.elapsed() > Duration::from_secs(2));
+        if !due {
+            return None;
+        }
+        self.wcs_try = Some(Instant::now());
+        let (tx, rx) = channel::<String>();
+        let io = Pio::new(link.handle()?, link.watch.clone(), link.stop_counter(), Texts::new(lang), Box::new(move |s| {
+            let _ = tx.send(s);
+        }));
+        let h = std::thread::spawn(move || {
+            let locked = || io.m.has_job() || io.state() != "Idle";
+            probeio::wcs_sync(&io, &locked)
+        });
+        Some((rx, h))
+    }
+    pub fn wcs_done(&mut self, ok: bool) {
+        self.wcs_failed = if ok { 0 } else { self.wcs_failed + 1 };
+    }
+}
+
 impl ProbeUi {
+    /// Andere Maschine: gemessene Seiten und Abgleich tauschen; offene Fragen galten der alten und sind zu
+    pub fn swap_mach(&mut self, m: &mut ProbeMach) {
+        std::mem::swap(&mut self.sides, &mut m.sides);
+        std::mem::swap(&mut self.xy_result, &mut m.xy_result);
+        std::mem::swap(&mut self.wcs_try, &mut m.wcs_try);
+        std::mem::swap(&mut self.wcs_failed, &mut m.wcs_failed);
+        std::mem::swap(&mut self.was_connected, &mut m.was_connected);
+        (self.confirm, self.cam_dialog, self.cam_drive) = (None, None, false);
+    }
     /// Einstellungen der App lesen (einmal; Änderungen des Probestücks liegen darüber)
     pub(crate) fn load(&mut self) {
         if self.loaded {

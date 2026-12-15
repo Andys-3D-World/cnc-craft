@@ -8833,5 +8833,18 @@
   "gc.knife": "Schleppmesser - Spindel bleibt aus - Schneide nach X+ drehen",
   "gcw.knife": "„{name}“ ist ein Schleppmesser: Die Spindel bleibt aus. Am besten die Spindel vom Strom trennen und vor dem Start die Schneide nach rechts (X+) drehen.",
   "gcw.knifeMode": "Form {n} wird nicht geschnitten: Ein Schleppmesser kann nur Linien und Umrisse schneiden, keine Taschen, Löcher, Fasen oder V-Carve. Bitte eine andere Art oder einen Fräser wählen.",
-  "gcw.knifePlain": "Form {n}: Haltestege, Zwiebelhaut und Flöten-Rampe gelten mit dem Schleppmesser nicht – es schneidet durchgehend bis zur Tiefe."
+  "gcw.knifePlain": "Form {n}: Haltestege, Zwiebelhaut und Flöten-Rampe gelten mit dem Schleppmesser nicht – es schneidet durchgehend bis zur Tiefe.",
+  "nat.slots.busy": "An dieser Maschine läuft gerade noch etwas (Verbinden, Start vorbereiten, Karte schreiben, Prüfen oder Fahren). Wechseln geht erst, wenn das fertig ist.",
+  "nat.slots.stopTip": "Stoppt nur {name}. Die anderen Maschinen laufen weiter.",
+  "nat.slots.toolWait": "wartet auf Werkzeugwechsel",
+  "nat.slots.toolLog": "Der Job wartet auf einen Werkzeugwechsel. Er geht erst weiter, wenn diese Maschine ausgewählt ist.",
+  "nat.slots.toolHeld": "Der Job hat im Hintergrund angehalten: {note}. Der Werkzeugwechsel beginnt erst nach einem Klick. Danach kann die Maschine fahren.",
+  "nat.slots.toolGo": "Werkzeugwechsel beginnen",
+  "nat.slots.selected": "{name} ist jetzt ausgewählt. Alle Befehle gehen an diese Maschine.",
+  "nat.slots.removeTip": "Diese getrennte Maschine aus der Liste nehmen",
+  "nat.slots.mapOff": "Die Höhenkarte gehört zur anderen Maschine und ist hier ausgeschaltet.",
+  "nat.quit.title": "CNC Craft beenden?",
+  "nat.quit.ask": "Hier arbeitet noch etwas: {list}. Beim Beenden wird alles angehalten, laufende Jobs brechen ab.",
+  "nat.quit.go": "Anhalten und beenden",
+  "nat.quit.stay": "Weiterarbeiten"
 }

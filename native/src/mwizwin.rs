@@ -174,6 +174,27 @@ impl App {
         }
     }
 
+    /// Andere Maschine ausgewählt (slots.rs): ihre Art und ihre gemerkte Maschine gelten wieder (Bett, Laser-Werte) – auch
+    /// wenn zwei Maschinen derselben Art verbunden sind
+    pub(crate) fn mw_take(&mut self, mode: &str, saved: Option<Value>) {
+        if mode == self.cur_mode() && saved == self.mset.saved {
+            return;
+        }
+        self.mset.saved = saved.clone();
+        match &saved {
+            Some(_) => self.store_saved(),
+            // keine gemerkt: auch in der Datei nicht die der anderen Maschine lassen (Spannplätze gelten je Maschine)
+            None => store_keys(self, &[(&machprof::key_for(mode), "null".into())]),
+        }
+        self.set_machine_mode(mode);
+        if let Some(sv) = saved {
+            self.set_bed_size(num(&sv, "w"), num(&sv, "h"));
+            if s(&sv, "kind") == "laser" {
+                self.set_laser_from(&sv);
+            }
+        }
+    }
+
     /// Bettgröße von Hand geändert: in der gemerkten Maschine nachziehen (remember in mw_init)
     pub fn mw_bed_changed(&mut self) {
         let [w, h] = self.project.bed;

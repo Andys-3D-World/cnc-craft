@@ -27,6 +27,8 @@ impl App {
         self.places_poll();
         self.jt_poll();
         self.sg_tick(ctx);
+        // Stopp vom Handy (phonewin.rs)
+        self.phone_frame();
         if self.hold_active() {
             self.hold_release(ctx);
         }
@@ -36,7 +38,7 @@ impl App {
                 self.log(l);
             }
         }
-        if self.link.connected() {
+        if self.link.connected() || self.slots.any_connected() {
             ctx.request_repaint_after(LOOK);
         }
     }

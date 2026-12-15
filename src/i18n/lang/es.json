@@ -8833,5 +8833,18 @@
   "gc.knife": "cuchilla de arrastre - husillo apagado - girar el filo hacia X+",
   "gcw.knife": "«{name}» es una cuchilla de arrastre: el husillo queda apagado. Lo mejor es desenchufar el husillo y girar el filo hacia la derecha (X+) antes de empezar.",
   "gcw.knifeMode": "La forma {n} no se corta: una cuchilla de arrastre solo corta líneas y contornos, no cajeras, agujeros, chaflanes ni V-carving. Elija otro tipo o una fresa.",
-  "gcw.knifePlain": "Forma {n}: los puentes de sujeción, la piel de cebolla y la rampa de acanalado no valen con la cuchilla de arrastre: corta todo hasta la profundidad completa."
+  "gcw.knifePlain": "Forma {n}: los puentes de sujeción, la piel de cebolla y la rampa de acanalado no valen con la cuchilla de arrastre: corta todo hasta la profundidad completa.",
+  "nat.slots.busy": "Todavía hay algo en marcha en esta máquina (conectar, preparar el inicio, escribir la tarjeta, comprobar o mover). Se podrá cambiar cuando termine.",
+  "nat.slots.stopTip": "Detiene solo {name}. Las demás máquinas siguen funcionando.",
+  "nat.slots.toolWait": "espera el cambio de herramienta",
+  "nat.slots.toolLog": "El trabajo espera un cambio de herramienta. Solo continúa cuando esta máquina está seleccionada.",
+  "nat.slots.toolHeld": "El trabajo se detuvo en segundo plano: {note}. El cambio de herramienta solo empieza tras un clic. Después, la máquina puede moverse.",
+  "nat.slots.toolGo": "Empezar el cambio de herramienta",
+  "nat.slots.selected": "{name} está ahora seleccionada. Todas las órdenes van a esta máquina.",
+  "nat.slots.removeTip": "Quitar de la lista esta máquina desconectada",
+  "nat.slots.mapOff": "El mapa de alturas pertenece a la otra máquina y aquí está desactivado.",
+  "nat.quit.title": "¿Salir de CNC Craft?",
+  "nat.quit.ask": "Todavía hay algo trabajando: {list}. Al salir se detiene todo y los trabajos en curso se cancelan.",
+  "nat.quit.go": "Detener y salir",
+  "nat.quit.stay": "Seguir trabajando"
 }

@@ -203,6 +203,14 @@ pub struct SpUi {
     was_connected: bool,
 }
 
+impl SpUi {
+    /// Andere Maschine (slots.rs): was hier geschaltet wurde, gilt je Maschine; die Bestätigung für den Brenner neu
+    pub fn swap_mach(&mut self, on: &mut &'static str, connected: bool) {
+        std::mem::swap(&mut self.sp_on, on);
+        (self.torch_confirmed, self.torch_ask, self.was_connected) = (false, None, connected);
+    }
+}
+
 impl Default for SpUi {
     fn default() -> Self {
         SpUi {

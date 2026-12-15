@@ -49,20 +49,31 @@ pub struct TcUi {
     pub mag_ask: Option<crate::magwin::SureAsk>,
     /// Holen/Ablegen aus dem Fenster läuft: danach gilt der Inhalt als bestätigt
     pub mag_after_known: bool,
+    /// der Job hielt im Hintergrund an einem Werkzeugwechsel (slots.rs): beginnt erst nach einem Klick
+    held: bool,
 }
 
 impl Default for TcUi {
     fn default() -> Self {
         let (tx, rx) = channel();
-        TcUi { sh: Arc::new(Shared::default()), h: None, tx, rx, ask: None, seen: (None, false, false, 0), probing: false, bufs: Default::default(), mag: None, mag_open: false, mag_bufs: Default::default(), mag_sure: None, mag_ask: None, mag_after_known: false }
+        TcUi { sh: Arc::new(Shared::default()), h: None, tx, rx, ask: None, seen: (None, false, false, 0), probing: false, bufs: Default::default(), mag: None, mag_open: false, mag_bufs: Default::default(), mag_sure: None, mag_ask: None, mag_after_known: false, held: false }
     }
 }
 
 impl TcUi {
     /// toolChangeBusy
     pub fn busy(&self) -> bool {
+        self.held || self.running()
+    }
+    /// fährt, misst oder fragt gerade etwas (ein zurückgehaltener Wechsel noch nicht)
+    pub fn running(&self) -> bool {
         self.sh.lock().busy() || self.h.as_ref().is_some_and(|h| !h.is_finished())
     }
+}
+
+/// Würde dieser Halt von selbst etwas fahren oder weitermachen? (M6, M0 mit Werkzeug, Nachmessen) – ein gewöhnliches M0 nicht
+pub fn needs_hold(note: &str, m6: bool) -> bool {
+    m6 || tcio::is_drift_note(note) || tcio::parse_tool_note(note).is_some()
 }
 
 fn small(ui: &mut egui::Ui, text: String, color: egui::Color32) {
@@ -70,6 +81,45 @@ fn small(ui: &mut egui::Ui, text: String, color: egui::Color32) {
 }
 
 impl App {
+    /// Diese Maschine wurde gerade ausgewählt (slots.rs): nachholen, was im Hintergrund geschah, OHNE etwas zu schicken.
+    /// Job inzwischen zu Ende oder Steuerung neu gestartet: Hinweis zu, Referenzen gelten nicht mehr. Wartet ein
+    /// Werkzeugwechsel, wird er zurückgehalten – vom Auswählen fährt nie etwas los
+    pub(crate) fn tc_selected(&mut self) {
+        let alarm = self.link.alarm.or_else(|| self.link.state.starts_with("Alarm").then_some(-1));
+        let job = self.link.has_job() || self.link.job.is_some();
+        let now = (alarm, self.link.connected(), job, self.link.watch.flushes());
+        let was = std::mem::replace(&mut self.tc.seen, now);
+        if !job || alarm.is_some() || !now.1 || was.3 != now.3 {
+            self.tc_forget_refs();
+            self.tc.sh.set_state("idle", "");
+        }
+        self.tc.ask = None;
+        self.tc.held = self.link.tool_change.as_ref().is_some_and(|(note, _, m6)| needs_hold(note, *m6));
+    }
+
+    /// Fenster „Werkzeugwechsel wartet“ (nur nach dem Auswählen einer Maschine, die im Hintergrund angehalten hat)
+    fn tc_held_window(&mut self, ctx: &egui::Context) {
+        if !self.tc.held {
+            return;
+        }
+        let Some((note, ..)) = self.link.tool_change.clone() else { return };
+        let mut go = false;
+        egui::Window::new(self.tx.t("tc.title"))
+            .id(egui::Id::unique("nat-tc-held"))
+            .collapsible(false)
+            .resizable(false)
+            .default_width(380.0)
+            .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-16.0, -16.0))
+            .show(ctx, |ui| {
+                ui.add(egui::Label::new(self.tx.tv("nat.slots.toolHeld", &[("note", note)])).wrap());
+                ui.add_space(6.0);
+                go = ui.button(self.tx.t("nat.slots.toolGo")).clicked();
+            });
+        if go {
+            self.tc.held = false; // tc_tick beginnt ihn im nächsten Bild wie sonst auch
+        }
+    }
+
     /// Ablauf für einen neuen Faden: Verbindung, Antast-Einstellungen, Umrichter-Einstellung
     pub(crate) fn tc_flow(&mut self, ctx: &egui::Context) -> Option<Flow> {
         let m = self.link.handle()?;
@@ -167,6 +217,7 @@ impl App {
     /// Jedes Bild (nach machine_poll): Meldungen, Werkzeugwechsel des Jobs, Abbrüche, Fenster
     pub fn tc_poll(&mut self, ctx: &egui::Context) {
         self.tc_tick(ctx);
+        self.tc_held_window(ctx);
         self.tc_window(ctx);
         self.mag_window(ctx);
     }
@@ -224,6 +275,12 @@ impl App {
         let req = self.tc.sh.lock().abort_req.take();
         if let Some((why, stop)) = req {
             self.tc_abort(&why, stop);
+        }
+        if self.link.tool_change.is_none() {
+            self.tc.held = false; // Job gestoppt oder getrennt
+        }
+        if self.tc.held {
+            return;
         }
         if let Some((note, tool, m6)) = self.link.tool_change.take() {
             self.tc_job_toolchange(&note, tool, m6, ctx);

@@ -79,7 +79,22 @@ pub struct MacroUi {
     editor: Option<Editor>,
 }
 
+/// Was bei den Makros nur zu EINER Maschine gehört (slots.rs)
+#[derive(Default)]
+pub struct MacMach {
+    vars: Arc<Mutex<Vars>>,
+    welcomes: u64,
+}
+
 impl MacroUi {
+    /// Andere Maschine: gemerkte Positionen tauschen. Ereignisse (verbunden, referenziert, Job fertig) zählen erst ab jetzt –
+    /// vom Auswählen startet nie ein Makro, auch nicht für einen Job, der im Hintergrund fertig wurde
+    pub fn swap_mach(&mut self, m: &mut MacMach, link: &crate::mach::Link) {
+        std::mem::swap(&mut self.vars, &mut m.vars);
+        std::mem::swap(&mut self.welcomes, &mut m.welcomes);
+        (self.ask, self.pending) = (None, None);
+        self.seen = macros::EvSeen { connected: link.connected(), homed: link.home_state() == Home::Homed, finished: link.finished };
+    }
     fn load(&mut self) {
         if self.loaded {
             return;

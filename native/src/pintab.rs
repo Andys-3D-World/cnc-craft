@@ -66,6 +66,13 @@ pub struct PinUi {
     restore_at: Option<Instant>,
 }
 
+impl PinUi {
+    /// Test läuft, wird vorbereitet oder gefragt ($21 ist am Board dann vielleicht aus)
+    pub fn busy(&self) -> bool {
+        self.testing || self.confirm || self.rx.is_some()
+    }
+}
+
 fn add(set: &mut Pins, p: &str) {
     if !set.iter().any(|x| x == p) {
         set.push(p.to_string());

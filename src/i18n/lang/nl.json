@@ -8833,5 +8833,18 @@
   "gc.knife": "sleepmes - spindel blijft uit - snijkant naar X+ draaien",
   "gcw.knife": "‘{name}’ is een sleepmes: de spindel blijft uit. Haal het liefst de stekker van de spindel eruit en draai de snijkant voor de start naar rechts (X+).",
   "gcw.knifeMode": "Vorm {n} wordt niet gesneden: een sleepmes kan alleen lijnen en omtrekken snijden, geen kamers, gaten, afschuiningen of V-carving. Kies een andere soort of een frees.",
-  "gcw.knifePlain": "Vorm {n}: houdbruggetjes, uienhuid en groefhelling gelden niet met het sleepmes – het snijdt overal tot de volle diepte."
+  "gcw.knifePlain": "Vorm {n}: houdbruggetjes, uienhuid en groefhelling gelden niet met het sleepmes – het snijdt overal tot de volle diepte.",
+  "nat.slots.busy": "Er loopt nog iets op deze machine (verbinden, start voorbereiden, kaart schrijven, controleren of bewegen). Wisselen kan zodra dat klaar is.",
+  "nat.slots.stopTip": "Stopt alleen {name}. De andere machines lopen door.",
+  "nat.slots.toolWait": "wacht op gereedschapswissel",
+  "nat.slots.toolLog": "De job wacht op een gereedschapswissel. Hij gaat pas verder als deze machine is geselecteerd.",
+  "nat.slots.toolHeld": "De job is op de achtergrond gestopt: {note}. De gereedschapswissel begint pas na een klik. Daarna kan de machine bewegen.",
+  "nat.slots.toolGo": "Gereedschapswissel beginnen",
+  "nat.slots.selected": "{name} is nu geselecteerd. Alle opdrachten gaan naar deze machine.",
+  "nat.slots.removeTip": "Deze niet-verbonden machine uit de lijst halen",
+  "nat.slots.mapOff": "De hoogtekaart hoort bij de andere machine en is hier uitgeschakeld.",
+  "nat.quit.title": "CNC Craft afsluiten?",
+  "nat.quit.ask": "Er is nog iets bezig: {list}. Bij het afsluiten wordt alles gestopt en worden lopende jobs afgebroken.",
+  "nat.quit.go": "Stoppen en afsluiten",
+  "nat.quit.stay": "Doorwerken"
 }

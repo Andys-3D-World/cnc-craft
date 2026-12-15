@@ -24,6 +24,13 @@ pub struct KeyJog {
     was_connected: bool,
 }
 
+impl KeyJog {
+    /// Andere Maschine (slots.rs): Fahren mit der Tastatur ist erst nach einem neuen Haken wieder an
+    pub fn switch(&mut self, connected: bool) {
+        (self.on, self.was_connected) = (false, connected);
+    }
+}
+
 /// Welche Taste welcher Pfeil ist (X, Y, Z)
 pub fn key_dir(k: Key) -> Option<[f64; 3]> {
     Some(match k {

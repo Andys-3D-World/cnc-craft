@@ -104,6 +104,22 @@ impl App {
         }
     }
 
+    /// Verbindung der ausgewählten Maschine an den Takt geben
+    fn gpad_conn(&mut self) {
+        if let Ok(mut s) = self.gp.sh.conn.lock() {
+            *s = self.link.handle().map(|m| (m, self.link.watch.clone(), self.link.stop_counter()));
+        }
+    }
+
+    /// Andere Maschine ausgewählt (slots.rs): gedrückte Knöpfe und die offene Rückfrage galten der alten
+    pub(crate) fn gpad_switch(&mut self) {
+        self.gp.confirming = false;
+        self.gpad_conn();
+        if let Some(r) = &self.gp.rx {
+            r.try_iter().for_each(drop);
+        }
+    }
+
     /// jedes Bild: Lage an den Faden, Meldungen und Befehle von ihm, Rückfrage „Job starten?“
     pub(crate) fn gpad_frame(&mut self, ctx: &egui::Context) {
         let c = self.gpad_ctx(ctx);
@@ -118,9 +134,7 @@ impl App {
         if !self.gp.started {
             return;
         }
-        if let Ok(mut s) = self.gp.sh.conn.lock() {
-            *s = self.link.handle().map(|m| (m, self.link.watch.clone(), self.link.stop_counter()));
-        }
+        self.gpad_conn();
         if let Ok(mut s) = self.gp.sh.ctx.lock() {
             *s = Some(c.clone());
         }
@@ -142,7 +156,16 @@ impl App {
                     };
                     self.log(m);
                 }
-                Out::Action(a) => self.gpad_action(&a, &c),
+                // inzwischen eine andere Maschine ausgewählt: der Knopf galt der alten – nie der neuen schicken
+                Out::Action(a, w) => {
+                    let mine = match &w {
+                        Some(w) => Arc::ptr_eq(w, &self.link.watch),
+                        None => self.link.handle().is_none(),
+                    };
+                    if mine {
+                        self.gpad_action(&a, &c);
+                    }
+                }
             }
         }
         self.gpad_confirm(ctx);

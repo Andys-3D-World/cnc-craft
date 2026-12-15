@@ -73,8 +73,13 @@ impl App {
         }
     }
 
-    /// Läuft an der Maschine (oder am Plotter) etwas, das man jederzeit anhalten können muss?
+    /// Läuft an einer Maschine (auch im Hintergrund) oder am Plotter etwas, das man jederzeit anhalten können muss?
     pub(crate) fn motion_now(&self) -> bool {
+        self.slots.any_working() || self.motion_here()
+    }
+
+    /// … an der ausgewählten Maschine oder am Plotter?
+    pub(crate) fn motion_here(&self) -> bool {
         let st = self.link.state.split(':').next().unwrap_or("");
         self.link.has_job()
             || self.link.job.is_some()

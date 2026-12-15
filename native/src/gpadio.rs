@@ -197,6 +197,14 @@ impl Core {
         self.prev = None;
     }
 
+    /// Andere Verbindung (andere Maschine ausgewählt, neu verbunden): eine Fahrt an der ALTEN abbrechen – `io` gehört noch zu
+    /// ihr – und nichts davon mitnehmen: keine Antworten, kein wiederholter Abbruch, Sticks erst wieder nach der Mitte
+    pub fn leave(&mut self, t: f64, io: &mut dyn PadIo) {
+        self.stop_and_disarm(t, io);
+        self.pending.clear();
+        (self.inflight, self.cancel_retries, self.stops) = (0, 5, None);
+    }
+
     fn retry_cancel(&mut self, t: f64, connected: bool, state: &str, io: &mut dyn PadIo) {
         if self.driving || self.cancel_retries >= 5 || self.cancel_at < 0.0 || t - self.last_retry < 200.0 {
             return;
@@ -428,7 +436,8 @@ impl Core {
 pub enum Out {
     /// Text-Schlüssel, Werte durch | getrennt (gp.speedLog|p|f …)
     Log(String),
-    Action(String),
+    /// Befehl und die Verbindung, die beim Drücken galt: für eine andere Maschine gilt er nicht mehr (gpadwin.rs)
+    Action(String, Option<Arc<Watch>>),
 }
 
 /// Takt an der echten Verbindung (Machine + Watch)
@@ -458,7 +467,7 @@ impl PadIo for LinkIo {
         let _ = self.out.send(Out::Log(s));
     }
     fn action(&mut self, cmd: &str) {
-        let _ = self.out.send(Out::Action(cmd.into()));
+        let _ = self.out.send(Out::Action(cmd.into(), self.m.as_ref().map(|_| self.w.clone())));
     }
 }
 
@@ -466,9 +475,27 @@ impl PadIo for LinkIo {
 #[derive(Default)]
 pub struct Shared {
     pub ctx: Mutex<Option<Ctx>>,
-    pub conn: Mutex<Option<(crate::machine::Machine, Arc<Watch>, Arc<AtomicU64>)>>,
+    pub conn: Mutex<Option<PadConn>>,
     pub view: Mutex<View>,
     pub quit: AtomicBool,
+}
+
+/// Verbindung des Takts: die Steuerung, was sie meldet, ihr Stopp-Zähler
+pub type PadConn = (crate::machine::Machine, Arc<Watch>, Arc<AtomicU64>);
+
+/// Gehört der Takt noch zur selben Verbindung? Wenn nicht: die alte loslassen (leave)
+fn follow(core: &mut Core, last: &mut Option<PadConn>, now: &Option<PadConn>, t: f64, out: &Sender<Out>) {
+    let same = match (&*last, now) {
+        (Some(a), Some(b)) => Arc::ptr_eq(&a.1, &b.1),
+        (None, None) => true,
+        _ => false,
+    };
+    if same {
+        return;
+    }
+    let (m, w) = last.take().map_or((None, Arc::new(Watch::default())), |(m, w, _)| (Some(m), w));
+    core.leave(t, &mut LinkIo { m, w, out: out.clone() });
+    *last = now.clone();
 }
 
 /// Faden starten: liest alle 50 ms das Gamepad (gamepad.rs) und fährt
@@ -479,10 +506,12 @@ pub fn spawn(sh: Arc<Shared>, out: Sender<Out>, repaint: Box<dyn Fn() + Send>) -
             let t0 = Instant::now();
             let mut core = Core::default();
             let mut last_view = View::default();
+            let mut last: Option<PadConn> = None;
             while !sh.quit.load(Ordering::Relaxed) {
                 let t = t0.elapsed().as_secs_f64() * 1000.0;
                 let ctx = sh.ctx.lock().ok().and_then(|c| c.clone()).unwrap_or_default();
                 let conn = sh.conn.lock().ok().and_then(|c| c.clone());
+                follow(&mut core, &mut last, &conn, t, &out);
                 let enabled = jogrules::normalize_config(Some(&ctx.cfg))["enabled"] == json!(true);
                 let pad = if enabled || ctx.wanted { crate::gamepad::read() } else { None };
                 let (m, w, stops) = match conn {
@@ -505,9 +534,8 @@ pub fn spawn(sh: Arc<Shared>, out: Sender<Out>, repaint: Box<dyn Fn() + Send>) -
                 std::thread::sleep(Duration::from_millis(TICK_MS));
             }
             // Ende (Programm zu): eine laufende Fahrt noch abbrechen
-            let conn = sh.conn.lock().ok().and_then(|c| c.clone());
             if core.driving {
-                if let Some((m, ..)) = conn {
+                if let Some((m, ..)) = last {
                     let _ = m.realtime(crate::machine::RT_JOG_CANCEL);
                 }
             }
@@ -547,6 +575,25 @@ mod tests {
         fn action(&mut self, cmd: &str) {
             self.acts.push(cmd.into());
         }
+    }
+
+    /// Andere Maschine ausgewählt, während eine Fahrt läuft: der Abbruch geht an die alte, an die neue nichts
+    #[test]
+    fn a_drive_is_cancelled_on_the_machine_it_started_on() {
+        let (la, a, _) = setup([-200.0, -100.0, -30.0], [0.0; 3]);
+        let (lb, b, _) = setup([-200.0, -100.0, -30.0], [0.0; 3]);
+        let conn = |l: &Link| Some((l.handle().unwrap(), l.watch.clone(), l.stop_counter()));
+        let (tx, _rx) = std::sync::mpsc::channel();
+        let (mut core, mut last) = (Core::default(), conn(&la));
+        (core.driving, core.armed) = (true, [true; 3]);
+        follow(&mut core, &mut last, &conn(&la), 0.0, &tx);
+        assert!(core.driving, "same machine: goes on");
+        let before = b.lines();
+        follow(&mut core, &mut last, &conn(&lb), 50.0, &tx);
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(a.lines().contains(&"<0x85>".to_string()), "{:?}", a.lines());
+        assert_eq!(b.lines(), before);
+        assert!(!core.driving && core.armed == [false; 3]);
     }
 
     fn setup(pos: [f64; 3], wco: [f64; 3]) -> (Link, Board, TestIo) {

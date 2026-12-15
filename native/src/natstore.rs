@@ -23,6 +23,11 @@ pub struct Store {
 
 /// Datei des Probestücks (oder CNC_CRAFT_NATIVE_STORE)
 pub fn path() -> Option<PathBuf> {
+    // Tests mit dem ganzen Programm (slots.rs) schreiben nie in die echte Datei
+    #[cfg(test)]
+    if std::env::var_os("CNC_CRAFT_NATIVE_STORE").is_none() {
+        return Some(std::env::temp_dir().join(format!("cnc-native-tests-{}", std::process::id())).join(FILE));
+    }
     std::env::var_os("CNC_CRAFT_NATIVE_STORE").map(PathBuf::from).or_else(|| eframe::storage_dir(crate::gpu::APP_ID).map(|d| d.join(FILE)))
 }
 

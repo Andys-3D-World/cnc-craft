@@ -85,6 +85,10 @@ pub struct PlacesUi {
 }
 
 impl PlacesUi {
+    /// `$$` vor einer Frage unterwegs
+    pub fn reading(&self) -> bool {
+        self.reading.is_some()
+    }
     /// G10 unterwegs (BUSY in placesh.rs)
     pub fn busy(&self) -> bool {
         self.running.is_some()

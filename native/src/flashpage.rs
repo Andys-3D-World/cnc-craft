@@ -890,6 +890,11 @@ impl App {
             self.log(self.tx.t("m.why.job running"));
             return;
         }
+        // an dem Port hängt eine andere verbundene Maschine (slots.rs): nie darüber flashen
+        if self.bg_taken(&self.fl.port) {
+            self.log(format!("[{}] {}.", self.tx.t("ms.title"), self.tx.t("m.why.already-connected")));
+            return;
+        }
         if backup_checked && self.link.connected() && !self.fl_backup_now() {
             self.fl.ask = Some(Ask::NoBackup);
             return;

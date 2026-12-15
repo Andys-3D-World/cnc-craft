@@ -8833,5 +8833,18 @@
   "gc.knife": "lama trascinata - mandrino spento - girare il filo verso X+",
   "gcw.knife": "«{name}» è una lama trascinata: il mandrino resta spento. Meglio staccare la corrente al mandrino e girare il filo verso destra (X+) prima dell’avvio.",
   "gcw.knifeMode": "La forma {n} non viene tagliata: una lama trascinata taglia solo linee e contorni, non tasche, fori, smussi o V-carving. Scegliere un altro tipo o una fresa.",
-  "gcw.knifePlain": "Forma {n}: ponticelli, pelle di cipolla e rampa della scanalatura non valgono con la lama trascinata – taglia ovunque a piena profondità."
+  "gcw.knifePlain": "Forma {n}: ponticelli, pelle di cipolla e rampa della scanalatura non valgono con la lama trascinata – taglia ovunque a piena profondità.",
+  "nat.slots.busy": "Su questa macchina è ancora in corso qualcosa (connessione, preparazione dell'avvio, scrittura della scheda, verifica o movimento). Il cambio è possibile appena finisce.",
+  "nat.slots.stopTip": "Ferma solo {name}. Le altre macchine continuano.",
+  "nat.slots.toolWait": "attende il cambio utensile",
+  "nat.slots.toolLog": "Il lavoro attende un cambio utensile. Continua solo quando questa macchina è selezionata.",
+  "nat.slots.toolHeld": "Il lavoro si è fermato in background: {note}. Il cambio utensile inizia solo dopo un clic. Dopo, la macchina può muoversi.",
+  "nat.slots.toolGo": "Inizia il cambio utensile",
+  "nat.slots.selected": "{name} è ora selezionata. Tutti i comandi vanno a questa macchina.",
+  "nat.slots.removeTip": "Togli dall'elenco questa macchina scollegata",
+  "nat.slots.mapOff": "La mappa delle altezze appartiene all'altra macchina e qui è disattivata.",
+  "nat.quit.title": "Uscire da CNC Craft?",
+  "nat.quit.ask": "Qualcosa è ancora al lavoro: {list}. Uscendo si ferma tutto e i lavori in corso vengono interrotti.",
+  "nat.quit.go": "Ferma ed esci",
+  "nat.quit.stay": "Continua a lavorare"
 }

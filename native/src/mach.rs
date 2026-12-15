@@ -142,6 +142,8 @@ pub struct Link {
     /// zuletzt an Ruida/K40 gegebene Werte (syncRuidaOptions)
     opts: Option<ConnOpts>,
     pub target: String,
+    /// Kennung dieser Maschine für die Handy-Ansicht (remote.rs); je Maschine eine andere (slots.rs)
+    pub id: String,
     tx: Sender<Ev>,
     rx: Receiver<Ev>,
     /// Zustand für den Stopp ohne Job (wird im Lese-Faden der Verbindung gesetzt)
@@ -210,6 +212,7 @@ impl Default for Link {
             ext_job: Cell::new(false),
             opts: None,
             target: String::new(),
+            id: crate::phonewin::ID.into(),
             tx,
             rx,
             shared_state: Arc::new(Mutex::new(String::new())),
@@ -281,6 +284,20 @@ impl Link {
         }
     }
 
+    /// Anschluss, der belegt ist: verbunden oder gerade beim Verbinden (slots.rs: nie zweimal derselbe)
+    pub fn taken(&self) -> Option<&str> {
+        match &self.connecting {
+            Some((_, t, _)) => Some(t),
+            None => self.connected().then_some(self.target.as_str()),
+        }
+    }
+
+    /// Tut die Maschine etwas, das man vor dem Trennen oder Beenden anhalten muss? (Job, auch pausiert; jede Fahrt)
+    pub fn working(&self) -> bool {
+        let h = self.state.split(':').next().unwrap_or("");
+        self.connected() && (self.has_job() || self.job.is_some() || self.probing.load(Ordering::SeqCst) || matches!(h, "Run" | "Jog" | "Home" | "Hold"))
+    }
+
     /// Stand des Stopp-Zählers (stopCount in der App)
     pub fn stops(&self) -> u64 {
         self.stops.load(Ordering::SeqCst)
@@ -323,11 +340,12 @@ impl Link {
         let tx = self.tx.clone();
         let st = self.shared_state.clone();
         let watch = self.watch.clone();
+        let id = self.id.clone();
         Arc::new(move |name: &str, json: String| {
             let v: Value = serde_json::from_str(&json).unwrap_or(Value::Null);
             watch.on_event(name, &v);
             // Handy-Ansicht (remote.rs): sieht jedes Ereignis, wie im emitter von lib.rs
-            crate::remote::note(crate::phonewin::ID, name, &v);
+            crate::remote::note(&id, name, &v);
             if name == "machine-status" {
                 if let Ok(mut s) = st.lock() {
                     *s = state_text(&v);
@@ -484,9 +502,9 @@ impl Link {
         self.note_stop();
         // ein Verbinden, das noch läuft, wird verworfen (spawn_connect beendet die Verbindung, wenn sie noch kommt)
         self.connecting = None;
+        let wait = self.halt_for_close();
         self.ext_job.set(false);
         if let Some(m) = self.conn.take() {
-            let wait = if m.is_alive() { m.stop_for_close() } else { Duration::ZERO };
             if wait.is_zero() {
                 m.shutdown();
             } else {
@@ -503,15 +521,46 @@ impl Link {
         self.ext = Value::Null;
     }
 
-    /// beim Beenden des Programms: wie `close`, aber wartet, bis der Halt angekommen ist
-    pub fn close_blocking(&mut self) {
+    /// Vor dem Trennen alles anhalten: einen Job (stop_for_close), sonst jede Fahrt (Halt, dann Reset – wie der Stopp-Knopf).
+    /// Ergebnis: so lange muss die Verbindung noch offen bleiben. Steht die Maschine, wird nichts geschickt
+    fn halt_for_close(&self) -> Duration {
+        let Some(c) = self.conn.as_ref().filter(|c| c.is_alive()) else { return Duration::ZERO };
+        let wait = c.stop_for_close();
+        if !wait.is_zero() {
+            return wait;
+        }
+        let state = self.shared_state.lock().map(|s| s.clone()).unwrap_or_default();
+        let ms = match state.split(':').next().unwrap_or("") {
+            // Halt, abbremsen lassen (höchstens 3 s), Reset
+            _ if matches!(c, Conn::Grbl(_)) && (self.probing.load(Ordering::SeqCst) || self.checking) => 3200,
+            "Run" if matches!(c, Conn::Grbl(_)) => 3200,
+            "Run" | "Jog" | "Home" | "Hold" => 300,
+            _ => return Duration::ZERO,
+        };
+        let _ = self.stop(); // Verbindung eben gerissen: dann ist nichts mehr anzuhalten
+        Duration::from_millis(ms)
+    }
+
+    /// Beenden, erster Teil: Halt schicken, noch nicht warten. So bekommen mehrere Maschinen ihn zur selben Zeit
+    /// (close_slots in lib.rs); `shut` wartet dann auf alle zusammen
+    pub fn close_begin(&mut self) -> Option<(Conn, Duration)> {
         self.note_stop();
         self.connecting = None;
-        if let Some(m) = self.conn.take() {
-            let wait = if m.is_alive() { m.stop_for_close() } else { Duration::ZERO };
-            std::thread::sleep(wait);
-            m.shutdown();
+        let wait = self.halt_for_close();
+        self.conn.take().map(|c| (c, wait))
+    }
+
+    /// Beenden, zweiter Teil: warten, bis der Halt überall angekommen ist, dann alle Verbindungen schließen
+    pub fn shut(all: Vec<(Conn, Duration)>) {
+        std::thread::sleep(all.iter().map(|c| c.1).max().unwrap_or_default());
+        for (c, _) in all {
+            c.shutdown();
         }
+    }
+
+    /// beim Beenden des Programms: wie `close`, aber wartet, bis der Halt angekommen ist
+    pub fn close_blocking(&mut self) {
+        Link::shut(self.close_begin().into_iter().collect());
     }
 
     /// Nachrichten abholen, Zustand nachführen; gibt Zeilen für die Konsole (Texte der App: m.*, grbl.*)

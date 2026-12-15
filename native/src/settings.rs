@@ -82,6 +82,11 @@ pub fn app_dir() -> Option<PathBuf> {
 
 /// Datei der App (oder CNC_CRAFT_SETTINGS)
 fn app_file() -> Option<PathBuf> {
+    // Tests lesen nie die echten Einstellungen des Rechners
+    #[cfg(test)]
+    if std::env::var_os("CNC_CRAFT_SETTINGS").is_none() {
+        return None;
+    }
     std::env::var_os("CNC_CRAFT_SETTINGS").map(PathBuf::from).or_else(|| app_dir().map(|d| d.join(FILE)))
 }
 

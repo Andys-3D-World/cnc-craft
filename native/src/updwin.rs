@@ -36,7 +36,7 @@ fn safe_page(u: &str) -> &str {
 impl App {
     /// Läuft irgendetwas, das ein Neustart stören würde? (Job, auch pausiert; Messen; Werkzeugwechsel; Plotter)
     pub(crate) fn upd_blocked(&self) -> bool {
-        self.link.has_job() || self.probe.busy() || self.tc.busy() || self.plot.sending()
+        self.link.has_job() || self.probe.busy() || self.tc.busy() || self.plot.sending() || self.slots.any_working()
     }
 
     /// Jedes Bild: Antworten abholen, nach dem Installieren auf normalem Weg beenden
