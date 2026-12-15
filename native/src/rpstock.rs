@@ -178,7 +178,7 @@ impl App {
                 tx.tv("rem.item", &[("w", jsmath::js_num(r.w)), ("h", jsmath::js_num(r.h)), ("a", jsmath::to_fixed(free_area(r), 2))])
             )
         };
-        row(ui, &tx.t("rem.title"), &tx.t("rem.tip"), |ui| {
+        row(ui, &tx.t("rem.list"), &tx.t("rem.tip"), |ui| {
             let shown = mine.iter().find(|r| r.name == pick).map(&item).unwrap_or_else(|| tx.t("rem.none"));
             egui::ComboBox::from_id_salt("rem-list").width(150.0).selected_text(shown).show_ui(ui, |ui| {
                 for r in &mine {

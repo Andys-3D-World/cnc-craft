@@ -7588,6 +7588,7 @@
   "stb.done": "[Ponticelli stencil] {n} pezzo/i fissato/i con {b} ponticello/i.",
   "stb.needTwo": "[Ponticelli stencil] Seleziona almeno un ritaglio e il pezzo al suo interno (contorni chiusi).",
   "rem.tip": "Mettere da parte la lastra con un nome, insieme a tutto ciò che è già stato tagliato. Più tardi rimettila sulla macchina e caricala qui – l'annidamento e «In un punto libero» usano allora solo l'area libera.",
+  "rem.list": "Sfridi salvati",
   "rem.none": "ancora nessuno",
   "rem.item": "{w} × {h} mm, {a} m² liberi",
   "rem.load": "Carica",

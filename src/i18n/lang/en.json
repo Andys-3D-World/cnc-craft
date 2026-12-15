@@ -7588,6 +7588,7 @@
   "stb.done": "[Stencil bridges] {n} piece(s) attached with {b} bridge(s).",
   "stb.needTwo": "[Stencil bridges] Select at least a cut-out and the piece inside it (closed contours).",
   "rem.tip": "Put the sheet aside under a name, with everything that is already cut out of it. Later lay it on the machine again and load it here – nesting and “Place on free spot” then use only the free area.",
+  "rem.list": "Saved remnants",
   "rem.none": "none yet",
   "rem.item": "{w} × {h} mm, {a} m² free",
   "rem.load": "Load",

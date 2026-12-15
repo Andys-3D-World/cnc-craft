@@ -7588,6 +7588,7 @@
   "stb.done": "[Ponts de pochoir] {n} pièce(s) fixée(s) avec {b} pont(s).",
   "stb.needTwo": "[Ponts de pochoir] Sélectionnez au moins une découpe et la pièce à l'intérieur (contours fermés).",
   "rem.tip": "Mettre la plaque de côté sous un nom, avec tout ce qui en est déjà découpé. Plus tard, remettez-la sur la machine et chargez-la ici – l'imbrication et « Vers un endroit libre » n'utilisent alors que la zone libre.",
+  "rem.list": "Chutes enregistrées",
   "rem.none": "aucune pour l'instant",
   "rem.item": "{w} × {h} mm, {a} m² libres",
   "rem.load": "Charger",

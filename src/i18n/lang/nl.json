@@ -7588,6 +7588,7 @@
   "stb.done": "[Sjabloonbruggen] {n} stuk(ken) vastgemaakt met {b} brug(gen).",
   "stb.needTwo": "[Sjabloonbruggen] Selecteer minstens een uitsnede en het stuk erin (gesloten contouren).",
   "rem.tip": "De plaat onder een naam opzij leggen, met alles wat er al uit gesneden is. Leg hem later weer op de machine en laad hem hier – nesten en „Naar vrije plek” gebruiken dan alleen het vrije deel.",
+  "rem.list": "Opgeslagen reststukken",
   "rem.none": "nog geen",
   "rem.item": "{w} × {h} mm, {a} m² vrij",
   "rem.load": "Laden",

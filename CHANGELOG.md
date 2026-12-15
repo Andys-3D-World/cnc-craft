@@ -97,6 +97,7 @@
 - **Cutting plotter: "Send to plotter" has a fixed place** right above Stop, whichever tab is open, with the progress below. It asks before sending as before. While a file is being sent, Stop now also shows at the top of the window in the other sections (Library, Setup).
 
 **Fixed**
+- **Sheet list label.** The list of saved remnant sheets (Job → Material) was labelled "Phone" since the phone view came in; it says "Saved remnants" again.
 - **Trial app without a web view: the remaining differences to the app, found by comparing every tab side by side.**
   - All beds of a project are shown on the drawing area: click another bed to switch, drop parts onto it to move them. The bed tab row counts parts and scrolls when it is too long.
   - Job → Output: G-code dialect, unit and tool change choice, the start checklist switch, the job's tool list, saving .rd files for Ruida, and the button that shows the loaded job in the simulation.

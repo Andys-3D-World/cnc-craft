@@ -263,7 +263,7 @@ const PANELS: &[(&str, &str)] = &[
           <button id="stock-new" class="btn-secondary btn-compact" {tip:stock.newTip}>🆕 {T:stock.new}</button>
         </div>
         <div class="tool-scope">{T:stock.hint}</div>
-        <div class="prop-row" {tip:rem.tip}><span>{T:rem.title}</span>
+        <div class="prop-row" {tip:rem.tip}><span>{T:rem.list}</span>
           <select id="rem-list" class="prop-input" style="width: 150px;"></select></div>
         <div class="rp-grid2">
           <button id="rem-load" class="btn-secondary btn-compact" {tip:rem.loadTip}>{T:rem.load}</button>

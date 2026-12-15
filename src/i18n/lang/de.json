@@ -7588,6 +7588,7 @@
   "stb.done": "[Schablonen-Stege] {n} Stück(e) mit {b} Steg(en) befestigt.",
   "stb.needTwo": "[Schablonen-Stege] Mindestens einen Ausschnitt und das Stück darin auswählen (geschlossene Konturen).",
   "rem.tip": "Die Platte unter einem Namen ablegen, mit allem, was schon ausgeschnitten ist. Später wieder auf die Maschine legen und hier laden – Verschachteln und „Auf freie Stelle“ nutzen dann nur die freie Fläche.",
+  "rem.list": "Abgelegte Reststücke",
   "rem.none": "noch keine",
   "rem.item": "{w} × {h} mm, {a} m² frei",
   "rem.load": "Laden",

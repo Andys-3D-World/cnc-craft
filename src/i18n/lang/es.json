@@ -7588,6 +7588,7 @@
   "stb.done": "[Puentes de plantilla] {n} pieza(s) unida(s) con {b} puente(s).",
   "stb.needTwo": "[Puentes de plantilla] Selecciona al menos un recorte y la pieza que hay dentro (contornos cerrados).",
   "rem.tip": "Guardar la plancha con un nombre, con todo lo que ya se ha cortado de ella. Más tarde, ponla otra vez en la máquina y cárgala aquí – el anidado y «A un sitio libre» usan entonces solo la zona libre.",
+  "rem.list": "Retales guardados",
   "rem.none": "ninguno todavía",
   "rem.item": "{w} × {h} mm, {a} m² libres",
   "rem.load": "Cargar",

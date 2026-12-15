@@ -7588,6 +7588,7 @@
   "stb.done": "[Mostki szablonu] Przymocowano elementów: {n}, mostków: {b}.",
   "stb.needTwo": "[Mostki szablonu] Zaznacz co najmniej wycięcie i element w jego środku (zamknięte kontury).",
   "rem.tip": "Odłożyć arkusz pod nazwą, razem ze wszystkim, co już z niego wycięto. Później połóż go znów na maszynie i wczytaj tutaj – układanie i „W wolne miejsce” używają wtedy tylko wolnego obszaru.",
+  "rem.list": "Zapisane odpady",
   "rem.none": "jeszcze brak",
   "rem.item": "{w} × {h} mm, {a} m² wolne",
   "rem.load": "Wczytaj",
