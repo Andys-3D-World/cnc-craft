@@ -352,6 +352,10 @@ impl Editor {
             }
         }
     }
+    /// Formen vor dem Ziehen herausgeben, ohne einen Schritt einzutragen (bedgrid.rs trägt Ziehen + Umlegen als einen ein)
+    pub fn take_moving(&mut self) -> Option<Vec<Value>> {
+        self.moving.take()
+    }
     pub fn end_move(&mut self, p: &mut Project) {
         if let Some(before) = self.moving.take() {
             self.record(p, before);

@@ -109,6 +109,10 @@ struct Gpu {
     inst: Option<wgpu::Buffer>,
     count: u32,
     version: u64,
+    /// Linien der anderen Betten
+    oinst: Option<wgpu::Buffer>,
+    ocount: u32,
+    oversion: u64,
 }
 
 /// beim Start einmal: Shader und Puffer anlegen
@@ -166,14 +170,30 @@ pub fn init(rs: &egui_wgpu::RenderState) {
         layout: &bgl,
         entries: &[wgpu::BindGroupEntry { binding: 0, resource: ubuf.as_entire_binding() }],
     });
-    rs.renderer.write().callback_resources.insert(Gpu { pipeline, ubuf, bind, inst: None, count: 0, version: u64::MAX });
+    rs.renderer.write().callback_resources.insert(Gpu { pipeline, ubuf, bind, inst: None, count: 0, version: u64::MAX, oinst: None, ocount: 0, oversion: u64::MAX });
 }
 
 /// Ein Bild: neue Linien (nur wenn sich die Zeichnung geändert hat) und die Lage
 struct Paint {
     lines: Arc<Vec<Inst>>,
     version: u64,
+    /// Linien der anderen Betten (bedgrid.rs; im Entwurf in 3D keine), unter den eigenen gezeichnet
+    others: Option<(Arc<Vec<Inst>>, u64)>,
     u: Uniforms,
+}
+
+/// neuen Linien-Puffer anlegen und füllen (leer = keiner)
+fn upload(device: &wgpu::Device, queue: &wgpu::Queue, lines: &[Inst]) -> Option<wgpu::Buffer> {
+    (!lines.is_empty()).then(|| {
+        let buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("view2d lines"),
+            size: std::mem::size_of_val(lines) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        queue.write_buffer(&buf, 0, bytemuck::cast_slice(lines));
+        buf
+    })
 }
 
 impl egui_wgpu::CallbackTrait for Paint {
@@ -188,18 +208,17 @@ impl egui_wgpu::CallbackTrait for Paint {
         let Some(g) = res.get_mut::<Gpu>() else { return Vec::new() };
         if g.version != self.version {
             // Zeichnung geändert: alles einmal hochladen
-            g.inst = (!self.lines.is_empty()).then(|| {
-                let buf = device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("view2d lines"),
-                    size: (self.lines.len() * std::mem::size_of::<Inst>()) as u64,
-                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
-                queue.write_buffer(&buf, 0, bytemuck::cast_slice(&self.lines));
-                buf
-            });
+            g.inst = upload(device, queue, &self.lines);
             g.count = self.lines.len() as u32;
             g.version = self.version;
+        }
+        // andere Betten: nur wenn sich dort etwas geändert hat
+        if let Some((o, v)) = &self.others {
+            if g.oversion != *v {
+                g.oinst = upload(device, queue, o);
+                g.ocount = o.len() as u32;
+                g.oversion = *v;
+            }
         }
         queue.write_buffer(&g.ubuf, 0, bytemuck::bytes_of(&self.u));
         Vec::new()
@@ -207,9 +226,13 @@ impl egui_wgpu::CallbackTrait for Paint {
 
     fn paint(&self, _info: egui::PaintCallbackInfo, pass: &mut wgpu::RenderPass<'static>, res: &egui_wgpu::CallbackResources) {
         let Some(g) = res.get::<Gpu>() else { return };
-        let Some(inst) = &g.inst else { return };
         pass.set_pipeline(&g.pipeline);
         pass.set_bind_group(0, &g.bind, &[]);
+        if let (Some(_), Some(o)) = (&self.others, &g.oinst) {
+            pass.set_vertex_buffer(0, o.slice(..));
+            pass.draw(0..6, 0..g.ocount);
+        }
+        let Some(inst) = &g.inst else { return };
         pass.set_vertex_buffer(0, inst.slice(..));
         pass.draw(0..6, 0..g.count);
     }
@@ -241,6 +264,21 @@ pub struct View {
     pub mat_fills: Vec<crate::matview::Fill>,
     /// Entwurf in 3D (design3d.rs): an = dieselbe Zeichnung schräg; to_screen/to_world rechnen dann über die Kamera
     pub d3: Option<Box<crate::design3d::D3>>,
+    /// die anderen Betten des Projekts blass daneben (bedgrid.rs): Linien, Flächen, Merker für den Zwischenspeicher
+    others: Arc<Vec<Inst>>,
+    others_version: u64,
+    pub(crate) grid: crate::bedgrid::GridCache,
+    /// „Alles zeigen“: diese Fläche (Welt-Pixel x0, y0, x1, y1) statt nur des Bettes, oben `fit_top` Punkte mehr Platz
+    pub(crate) fit_box: Option<[f32; 4]>,
+    pub(crate) fit_top: f32,
+}
+
+/// Ein anderes Bett: Fläche in Welt-Pixeln (x0, y0, x1, y1), Füllung und Rand
+#[derive(Clone, Debug, PartialEq)]
+pub struct OtherBed {
+    pub r: [f32; 4],
+    pub fill: egui::Color32,
+    pub edge: egui::Color32,
 }
 
 /// gestrichelter Umriss einer Sperrzone in Bildschirm-Punkten (Farbe, Breite, Striche wie Style::Keep der App)
@@ -337,7 +375,7 @@ impl View {
     }
 
     pub fn new() -> Self {
-        View { scale: 1.0, off: Vec2::ZERO, fit: true, lines: Arc::new(Vec::new()), version: 0, bed: [600.0, 600.0], cursor_mm: None, rect: Rect::NOTHING, images: Vec::new(), zones: Vec::new(), camera: None, mat_tiles: Vec::new(), mat_fills: Vec::new(), d3: None }
+        View { scale: 1.0, off: Vec2::ZERO, fit: true, lines: Arc::new(Vec::new()), version: 0, bed: [600.0, 600.0], cursor_mm: None, rect: Rect::NOTHING, images: Vec::new(), zones: Vec::new(), camera: None, mat_tiles: Vec::new(), mat_fills: Vec::new(), d3: None, others: Arc::new(Vec::new()), others_version: 0, grid: Default::default(), fit_box: None, fit_top: 0.0 }
     }
 
     pub fn version(&self) -> u64 {
@@ -357,8 +395,17 @@ impl View {
             pad: [0.0; 3],
             m: persp.unwrap_or([[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]]),
         };
-        p.add(egui_wgpu::Callback::new_paint_callback(r, Paint { lines: self.lines.clone(), version: self.version, u }));
+        // die anderen Betten nur in 2D (der 3D-Entwurf der App zeigt sie nicht)
+        let others = persp.is_none().then(|| (self.others.clone(), self.others_version));
+        p.add(egui_wgpu::Callback::new_paint_callback(r, Paint { lines: self.lines.clone(), version: self.version, others, u }));
     }
+
+    /// Linien der anderen Betten (Welt-Pixel, schon an ihre Stelle im Raster geschoben) – nur wenn sie sich änderten
+    pub(crate) fn set_others(&mut self, segs: &[Seg]) {
+        self.others = Arc::new(segs.iter().map(|s| Inst { a: s.a, b: s.b, rgba: s.rgba, w: [0.0; 2] }).collect());
+        self.others_version += 1;
+    }
+
 
     /// Bilder und Sperrzonen-Füllung unter den Linien (2D und schräg gleich: über to_screen)
     pub(crate) fn paint_under(&self, p: &egui::Painter, r: Rect, ppp: f32) {
@@ -420,13 +467,16 @@ impl View {
     }
 
     /// ganzes Bett zeigen; Platz lassen für die Lineal-Zahlen (links, unten) und die Statuszeile (unten)
+    /// Mit `fit_box` (mehrere Betten, Formen außerhalb) diese Fläche statt des Bettes, wie zoom_fit der App
     pub(crate) fn fit_to(&mut self, r: Rect) {
-        let (left, right, top, bottom) = (46.0, 24.0, 22.0, 54.0);
+        let (left, right, top, bottom) = (46.0, 24.0, 22.0 + self.fit_top, 54.0);
         let (w, h) = ((r.width() - left - right).max(40.0), (r.height() - top - bottom).max(40.0));
-        let s = (w / self.bed[0]).min(h / self.bed[1]);
+        let [x0, y0, x1, y1] = self.fit_box.unwrap_or([0.0, 0.0, self.bed[0], self.bed[1]]);
+        let (bw, bh) = (x1 - x0, y1 - y0);
+        let s = (w / bw).min(h / bh);
         if s.is_finite() && s > 0.0 {
             self.scale = s;
-            self.off = Vec2::new(left + (w - self.bed[0] * s) / 2.0, top + (h - self.bed[1] * s) / 2.0);
+            self.off = Vec2::new(left + (w - bw * s) / 2.0 - x0 * s, top + (h - bh * s) / 2.0 - (self.bed[1] - y1) * s);
         }
     }
 
@@ -470,6 +520,12 @@ impl View {
 
         let p = ui.painter_at(r);
         p.rect_filled(r, 5, theme::CANVAS_BG);
+        // die anderen Betten: Fläche und Rand (ihre Formen zeichnet die Grafikkarte mit den Linien)
+        for o in &self.grid.beds {
+            let q = Rect::from_two_pos(self.to_screen(r, o.r[0], o.r[1]), self.to_screen(r, o.r[2], o.r[3]));
+            p.rect_filled(q.intersect(r), 0.0, o.fill);
+            p.rect_stroke(q, 0.0, Stroke::new(1.2, o.edge), egui::StrokeKind::Middle);
+        }
         let b0 = self.to_screen(r, 0.0, self.bed[1]);
         let b1 = self.to_screen(r, self.bed[0], 0.0);
         let bed = Rect::from_min_max(b0, b1);
