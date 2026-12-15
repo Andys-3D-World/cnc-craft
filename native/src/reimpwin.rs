@@ -589,7 +589,7 @@ impl App {
         if let Some((name, bytes)) = self.a9b.re.ask.take() {
             let mut answer: Option<&str> = None;
             let mut open = true;
-            egui::Window::new(self.tx.t("reimp.askTitle")).id(egui::Id::unique("reimport-ask")).open(&mut open).collapsible(false).resizable(false).default_width(440.0).anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(ctx, |ui| {
+            crate::theme::window(self.tx.t("reimp.askTitle")).id(egui::Id::unique("reimport-ask")).open(&mut open).collapsible(false).resizable(false).default_width(440.0).anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(ctx, |ui| {
                 ui.label(self.tx.tv("reimp.askText", &[("name", name.clone())]));
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
@@ -618,7 +618,7 @@ impl App {
             let mut pick: Option<String> = None;
             let mut close = false;
             let mut open = true;
-            egui::Window::new(self.tx.t("reimp.title")).open(&mut open).collapsible(false).resizable(false).default_width(440.0).show(ctx, |ui| {
+            crate::theme::window(self.tx.t("reimp.title")).open(&mut open).collapsible(false).resizable(false).default_width(440.0).show(ctx, |ui| {
                 ui.label(RichText::new(self.tx.t("reimp.which")).color(MUTED));
                 ui.add_space(6.0);
                 for k in &list {

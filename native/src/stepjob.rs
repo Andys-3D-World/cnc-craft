@@ -98,7 +98,7 @@ impl App {
                 let tx = &self.tx;
                 let more = self.st.models.step.next.len();
                 let mut stop = false;
-                egui::Window::new("STEP").id(egui::Id::unique("step-wait")).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_TOP, [0.0, 80.0]).show(ctx, |ui| {
+                crate::theme::window("STEP").id(egui::Id::unique("step-wait")).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_TOP, [0.0, 80.0]).show(ctx, |ui| {
                     ui.set_max_width(420.0);
                     ui.horizontal(|ui| {
                         ui.spinner();

@@ -250,7 +250,7 @@ impl Generator for ShadowBox {
         num(ui, tx.t("sb.frame"), &mut o.frame, 3.0, 50.0, 0.5, "mm");
         pick(ui, tx, "sb-scene", tx.t("sb.scene"), &mut o.scene, &scenes_of(&o.theme), "orn.scene.");
         ui.label("");
-        if ui.button(format!("🎲 {}", tx.t("orn.dice"))).clicked() {
+        if ui.button(tx.t("orn.dice")).clicked() {
             o.seed = random_seed();
         }
         ui.end_row();

@@ -177,7 +177,7 @@ impl App {
         let mut open = true;
         let mut pick: Option<(&'static str, bool)> = None;
         let groups = entries(&self.tx, self.ed.sel.len());
-        egui::Window::new(self.tx.t("nat.exp.title")).id(egui::Id::unique("nat-export")).open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
+        crate::theme::window(self.tx.t("nat.exp.title")).id(egui::Id::unique("nat-export")).open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
             for (head, list) in &groups {
                 if let Some(h) = head {
                     ui.label(egui::RichText::new(h).strong());

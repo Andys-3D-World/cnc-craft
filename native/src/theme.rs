@@ -298,6 +298,19 @@ pub fn section(ui: &mut egui::Ui, text: &str) {
     ui.add_space(2.0);
 }
 
+thread_local! {
+    /// Mitte des Programmfensters (jedes Bild gesetzt)
+    static MIDDLE: std::cell::Cell<egui::Pos2> = const { std::cell::Cell::new(egui::Pos2::ZERO) };
+}
+pub fn set_middle(ctx: &egui::Context) {
+    MIDDLE.with(|m| m.set(ctx.content_rect().center()));
+}
+/// Fenster wie die der App: geht in der Mitte auf, lässt sich danach verschieben. Symbole im Titel fallen weg
+/// (viele fehlen in den Schriften und wären dort ein Ersatz-Zeichen)
+pub fn window<'a>(title: impl Into<String>) -> egui::Window<'a> {
+    egui::Window::new(crate::imgwin::no_icons(&title.into())).pivot(egui::Align2::CENTER_CENTER).default_pos(MIDDLE.with(std::cell::Cell::get))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

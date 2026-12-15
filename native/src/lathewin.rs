@@ -691,7 +691,7 @@ fn lathe_ui(ctx: &egui::Context, tx: &Texts, w: &mut LatheWin, shapes: &[Value])
     let mut changed = false;
     let mut tools_changed = false;
     let t = |k: &str| tx.t(k);
-    egui::Window::new(t("lathe.title")).id(egui::Id::unique("native-lathe")).open(&mut open).default_width(1180.0).collapsible(false).show(ctx, |ui| {
+    crate::theme::window(t("lathe.title")).id(egui::Id::unique("native-lathe")).open(&mut open).default_width(1180.0).collapsible(false).show(ctx, |ui| {
         ui.label(RichText::new(t("lathe.intro")).color(theme::MUTED));
         ui.horizontal_top(|ui| {
             // ---------------- Formular
@@ -1316,7 +1316,7 @@ impl App {
         let first = !self.lathe.ask_open;
         self.lathe.ask_open = true;
         let (mut open, mut ok, mut cancel) = (true, false, false);
-        egui::Window::new(self.tx.t("lathe.ask.title"))
+        crate::theme::window(self.tx.t("lathe.ask.title"))
             .id(egui::Id::unique("nat-lathe-ask"))
             .open(&mut open)
             .collapsible(false)

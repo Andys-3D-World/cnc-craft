@@ -236,7 +236,7 @@ impl App {
         let shown = m.kind == "rack" && self.drawing_zero(&Settings::load()).is_some();
         let tx = std::mem::replace(&mut self.tx, crate::texts::Texts::empty());
         let t = |k: &str| tx.t(k);
-        egui::Window::new(t("mag.title"))
+        crate::theme::window(t("mag.title"))
             .id(egui::Id::unique("nat-magazine"))
             .open(&mut open)
             .default_width(720.0)

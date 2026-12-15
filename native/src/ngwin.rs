@@ -585,7 +585,7 @@ impl NgWin {
         let mut act = Act::None;
         let mut open = true;
         self.keys(ctx);
-        let win = egui::Window::new(tx.t("ng.title"))
+        let win = crate::theme::window(tx.t("ng.title"))
             .id(egui::Id::unique("native-node-graph"))
             .open(&mut open)
             .collapsible(false)
@@ -653,11 +653,11 @@ impl NgWin {
                 ui.separator();
                 let avail = ui.available_size();
                 ui.horizontal_top(|ui| {
-                    ui.allocate_ui(vec2(190.0, avail.y), |ui| self.palette(ui, tx, avail.y));
+                    ui.allocate_ui_with_layout(vec2(190.0, avail.y), egui::Layout::top_down(egui::Align::Min), |ui| self.palette(ui, tx, avail.y));
                     let canvas_w = (avail.x - 190.0 - 290.0).max(200.0);
                     let (resp, painter) = ui.allocate_painter(vec2(canvas_w, avail.y.max(200.0)), Sense::click_and_drag());
                     self.canvas(ui, &resp, &painter, tx);
-                    ui.allocate_ui(vec2(280.0, avail.y), |ui| {
+                    ui.allocate_ui_with_layout(vec2(280.0, avail.y), egui::Layout::top_down(egui::Align::Min), |ui| {
                         egui::ScrollArea::vertical().id_salt("ng-side").max_height(avail.y).show(ui, |ui| {
                             ui.set_width(270.0);
                             if let Some(a) = self.side(ui, tx, layers) {

@@ -392,7 +392,7 @@ impl SerialWin {
 
     pub fn ui(&mut self, ctx: &egui::Context, tx: &Texts) -> Act {
         let (mut open, mut act) = (true, Act::None);
-        egui::Window::new(format!("#️⃣ {}", tx.t("ser.title"))).id(egui::Id::unique("serial-win")).open(&mut open).collapsible(false).resizable(false).default_width(520.0).show(ctx, |ui| {
+        crate::theme::window(format!("#️⃣ {}", tx.t("ser.title"))).id(egui::Id::unique("serial-win")).open(&mut open).collapsible(false).resizable(false).default_width(520.0).show(ctx, |ui| {
             ui.add(egui::Label::new(RichText::new(tx.t("ser.desc")).color(theme::MUTED)).wrap());
             let found = tx.tv("ser.found", &[("list", self.ph.iter().map(|x| format!("{{{x}}}")).collect::<Vec<_>>().join(" "))]);
             ui.add(egui::Label::new(RichText::new(found).color(theme::MUTED)).wrap());

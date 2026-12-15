@@ -472,7 +472,7 @@ impl App {
         let Some(libs) = w.libs.as_ref() else { return };
         let cur_mat = text(&libs.tools.settings, "material").to_string();
         let tools = libs.tools.items.clone();
-        egui::Window::new(tx.t("matdb.title"))
+        crate::theme::window(tx.t("matdb.title"))
             .id(egui::Id::unique("nat-matdb"))
             .open(&mut open)
             .collapsible(false)

@@ -132,7 +132,7 @@ pub fn show(ctx: &egui::Context, tx: &Texts, w: &mut GrefWin) -> bool {
     let mut open = true;
     let mut close = false;
     let width = (ctx.content_rect().width() - 32.0).clamp(280.0, 720.0);
-    egui::Window::new(format!("📚 {}", tx.t("gref.title")))
+    crate::theme::window(format!("📚 {}", tx.t("gref.title")))
         .id(egui::Id::unique("nat-gref"))
         .open(&mut open)
         .collapsible(false)

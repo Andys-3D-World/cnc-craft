@@ -114,7 +114,7 @@ impl TextWin {
         let mut ok = ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Enter));
         let mut close = false;
         let mut open = true;
-        egui::Window::new(tx.t("text.title")).id(egui::Id::unique("native-text-window")).open(&mut open).collapsible(false).resizable(false).default_width(580.0).show(ctx, |ui| {
+        crate::theme::window(tx.t("text.title")).id(egui::Id::unique("native-text-window")).open(&mut open).collapsible(false).resizable(false).default_width(580.0).show(ctx, |ui| {
             let te = egui::TextEdit::multiline(&mut self.p.text).hint_text(tx.t("text.placeholder")).desired_rows(3).desired_width(f32::INFINITY).show(ui);
             if self.focus {
                 self.focus = false;

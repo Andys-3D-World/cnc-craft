@@ -263,7 +263,7 @@ impl App {
         let (lo, hi) = w.range();
         let feats = if w.feat { Some(w.features()) } else { None };
         let title = no_icons(&tx.t("stl.title"));
-        egui::Window::new(title).id(egui::Id::unique("stl-win")).open(&mut open).collapsible(false).resizable(false).default_width(700.0).show(ctx, |ui| {
+        crate::theme::window(title).id(egui::Id::unique("stl-win")).open(&mut open).collapsible(false).resizable(false).default_width(700.0).show(ctx, |ui| {
             let size: Vec<String> = w.model.size.iter().map(|s| crate::jsmath::js_num(s.parse::<f64>().unwrap_or(f64::NAN))).collect();
             ui.label(egui::RichText::new(format!("{} · {} mm", crate::simtab::clean_line(&w.model.name), size.join(" × "))).color(MUTED).monospace());
             ui.add_space(6.0);

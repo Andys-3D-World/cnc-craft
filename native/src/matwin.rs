@@ -388,7 +388,7 @@ impl App {
         let mut open = true;
         let (mut act_ref, mut act_detect, mut redo, mut apply, mut cancel) = (false, false, false, false, false);
         let busy = m.want.is_some();
-        egui::Window::new(format!("🧱 {}", tx.t("mat.title"))).id(egui::Id::unique("nat-mat")).open(&mut open).collapsible(false).resizable(false).default_width(600.0).show(ctx, |ui| {
+        crate::theme::window(format!("🧱 {}", tx.t("mat.title"))).id(egui::Id::unique("nat-mat")).open(&mut open).collapsible(false).resizable(false).default_width(600.0).show(ctx, |ui| {
             ui.set_max_width(600.0);
             ui.add(egui::Label::new(RichText::new(format!("⚠️ {}", plain(&tx.t("mat.beta")))).color(WARNING)).wrap());
             ui.add_space(4.0);

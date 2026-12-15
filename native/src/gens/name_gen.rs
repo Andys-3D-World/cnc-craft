@@ -600,7 +600,7 @@ impl Generator for NameGen {
             self.add_sym(id);
         }
         ui.label("");
-        if ui.button(format!("📂 {}", tx.t("ng.ownSym"))).clicked() {
+        if ui.button(tx.t("ng.ownSym")).clicked() {
             self.pick_own();
         }
         ui.end_row();
@@ -636,7 +636,7 @@ impl Generator for NameGen {
             }
             num(ui, tx.t("ng.symRot"), &mut q.r, -360.0, 360.0, 15.0, "°");
             ui.label("");
-            if ui.button(format!("🗑 {}", tx.t("ng.symDel"))).clicked() {
+            if ui.button(tx.t("ng.symDel")).clicked() {
                 self.o.syms.remove(self.sel);
                 self.sel = 0;
             }

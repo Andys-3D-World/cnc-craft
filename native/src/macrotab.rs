@@ -425,7 +425,7 @@ impl App {
         let mut export = false;
         let mut import = false;
         let tx = &self.tx;
-        egui::Window::new(tx.t("macro.edit")).id(egui::Id::unique("macro-editor")).open(&mut open).collapsible(false).default_width(520.0).show(ctx, |ui| {
+        crate::theme::window(tx.t("macro.edit")).id(egui::Id::unique("macro-editor")).open(&mut open).collapsible(false).default_width(520.0).show(ctx, |ui| {
             ui.add(egui::Label::new(RichText::new(tx.t("macro.editHint")).color(MUTED)).wrap());
             ui.add_space(4.0);
             ui.label(RichText::new(tx.t("macro.calcTitle")).strong());

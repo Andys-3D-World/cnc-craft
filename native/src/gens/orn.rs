@@ -367,7 +367,7 @@ impl Generator for Ornament {
             pick(ui, tx, "orn-scene", tx.t("orn.scene"), &mut o.scene, &with_none(&o.theme, Key::Scenes), "orn.scene.");
             if o.scene != "none" {
                 ui.label("");
-                if ui.button(format!("🎲 {}", tx.t("orn.dice"))).clicked() {
+                if ui.button(tx.t("orn.dice")).clicked() {
                     o.seed = random_seed();
                 }
                 ui.end_row();

@@ -89,7 +89,7 @@ fn msg(tx: &Texts, m: &Msg) -> String {
 /// Fenster mit Inhalt und unten zwei Knöpfen (links `close_key`, rechts „✓ run_key“). Antwort: (ausführen, schließen)
 fn window(ctx: &egui::Context, title: String, id: &str, run: String, can_run: bool, close: String, body: impl FnOnce(&mut egui::Ui)) -> (bool, bool) {
     let (mut open, mut go, mut shut) = (true, false, false);
-    egui::Window::new(title).id(egui::Id::unique(("edwin2", id))).open(&mut open).default_width(420.0).resizable(false).collapsible(false).show(ctx, |ui| {
+    crate::theme::window(title).id(egui::Id::unique(("edwin2", id))).open(&mut open).default_width(420.0).resizable(false).collapsible(false).show(ctx, |ui| {
         body(ui);
         ui.separator();
         ui.horizontal(|ui| {
@@ -551,7 +551,7 @@ enum KoAct {
 fn keep_out_ui(ctx: &egui::Context, tx: &Texts, k: &mut KoWin) -> (Option<KoAct>, bool) {
     let (mut open, mut act, mut shut) = (true, None, false);
     let before = (k.h.clone(), k.m.clone());
-    egui::Window::new(tx.t("ko.title")).id(egui::Id::unique(("edwin2", "keepOut"))).open(&mut open).default_width(440.0).resizable(false).collapsible(false).show(ctx, |ui| {
+    crate::theme::window(tx.t("ko.title")).id(egui::Id::unique(("edwin2", "keepOut"))).open(&mut open).default_width(440.0).resizable(false).collapsible(false).show(ctx, |ui| {
         muted(ui, crate::texts::plain(&tx.t("ko.hint")));
         grid(ui, "keepOut", |ui| {
             for (key, v) in [("ko.height", &mut k.h), ("ko.margin", &mut k.m)] {

@@ -290,7 +290,7 @@ impl Machine {
                 self.abort_job_internal("alarm");
             }
             Incoming::Welcome(w) => {
-                let check_left = {
+                let (check_left, stopping) = {
                     let mut inner = self.sh.inner.lock().unwrap();
                     inner.counter.clear();
                     inner.counter.rx_size = 128;
@@ -298,10 +298,13 @@ impl Machine {
                     if let Some(e) = inner.check_enter.as_mut() { e.cancelled = true; }
                     // Prüf-Lauf: der Neustart nach dem zweiten `$C` ist das erwartete Ende, kein Abbruch
                     let leaving = inner.job.as_ref().is_some_and(|j| j.check.as_ref().is_some_and(|f| f.leaving.is_some()));
-                    if leaving { inner.job.take() } else { None }
+                    // our own Stop sent this reset: its thread ends the job and says why
+                    let stopping = inner.job.as_ref().is_some_and(|j| j.stopping) || inner.card.as_ref().is_some_and(|c| c.stopping);
+                    (if leaving { inner.job.take() } else { None }, stopping)
                 };
                 match check_left {
                     Some(job) => self.check_done(job, true),
+                    None if stopping => {}
                     None => self.abort_job_internal("reboot"),
                 }
                 self.emit("machine-welcome", format!("{{\"firmware\":{},\"version\":{},\"raw\":{}}}",

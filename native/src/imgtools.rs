@@ -368,7 +368,7 @@ impl App {
         }
         let picked: Vec<Value> = w.pick.iter().map(|&i| list[i].clone()).collect();
         let (mut open, mut run) = (true, false);
-        egui::Window::new(self.tx.t("toimg.title")).id(egui::Id::unique("nat-to-image")).open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
+        crate::theme::window(self.tx.t("toimg.title")).id(egui::Id::unique("nat-to-image")).open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
             run = to_image_ui(ui, &self.tx, &mut w, &picked);
         });
         if run {

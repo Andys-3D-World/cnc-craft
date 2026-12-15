@@ -662,7 +662,7 @@ impl App {
         let mut open = true;
         let (mut close, mut copy, mut csv) = (false, false, false);
         let cur = w.last.as_ref().map(|o| o.currency.clone()).unwrap_or_default();
-        egui::Window::new(tx.t("cost.title")).id(egui::Id::unique("nat-cost")).open(&mut open).collapsible(false).default_width(660.0).show(ctx, |ui| {
+        crate::theme::window(tx.t("cost.title")).id(egui::Id::unique("nat-cost")).open(&mut open).collapsible(false).default_width(660.0).show(ctx, |ui| {
             ui.label(RichText::new(tx.t("cost.desc")).color(crate::theme::MUTED));
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {

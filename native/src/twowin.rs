@@ -491,7 +491,7 @@ impl App {
         self.st.models.twoj.ask = Some(false);
         let text = ask_text(&self.tx, &s);
         let (mut open, mut ok, mut cancel) = (true, false, false);
-        egui::Window::new(self.tx.t("two.ask.title"))
+        crate::theme::window(self.tx.t("two.ask.title"))
             .id(egui::Id::unique("nat-two-ask"))
             .open(&mut open)
             .collapsible(false)

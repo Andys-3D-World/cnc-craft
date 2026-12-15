@@ -283,7 +283,7 @@ impl App {
             w.scene = Some(crate::modelview::model_scene(&w.m, &w.tools, &w.mat, &w.picked, rt.as_deref()));
         }
         let mut ray = None;
-        egui::Window::new(title).id(egui::Id::unique("model-cam-win")).open(&mut open).collapsible(false).default_width(1000.0).show(ctx, |ui| {
+        crate::theme::window(title).id(egui::Id::unique("model-cam-win")).open(&mut open).collapsible(false).default_width(1000.0).show(ctx, |ui| {
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
                     ui.set_width(430.0);

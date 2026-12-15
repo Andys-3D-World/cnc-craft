@@ -336,7 +336,7 @@ impl App {
         let mut act = Act::None;
         let mut open = true;
         let title = format!("{}  {}", crate::imgwin::no_icons(&tx.t("mesh.title")), crate::simtab::clean_line(&w.name));
-        egui::Window::new(title).id(egui::Id::unique("mesh-edit-win")).open(&mut open).collapsible(false).default_width(980.0).show(ctx, |ui| {
+        crate::theme::window(title).id(egui::Id::unique("mesh-edit-win")).open(&mut open).collapsible(false).default_width(980.0).show(ctx, |ui| {
             ui.horizontal_top(|ui| {
                 egui::ScrollArea::vertical().id_salt("mesh-form").max_height(560.0).show(ui, |ui| {
                     ui.set_width(330.0);

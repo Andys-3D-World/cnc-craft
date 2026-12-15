@@ -147,7 +147,7 @@ impl App {
         let mut act = Act::None;
         let mut open = true;
         let title = format!("{} – {}", no_icons(&tx.t("pvc.title")), crate::simtab::clean_line(&w.name));
-        egui::Window::new(title).id(egui::Id::unique("photo-vcarve")).open(&mut open).collapsible(false).default_width(840.0).show(ctx, |ui| {
+        crate::theme::window(title).id(egui::Id::unique("photo-vcarve")).open(&mut open).collapsible(false).default_width(840.0).show(ctx, |ui| {
             ui.label(egui::RichText::new(tx.t("pvc.intro")).color(MUTED));
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {

@@ -340,7 +340,7 @@ impl FaceWin {
         let mut act = Act::None;
         let mut open = true;
         let sh = self.f.shown(tx);
-        egui::Window::new(format!("🪵 {}", tx.t(&self.f.k("face.title")))).id(egui::Id::unique("facing")).open(&mut open).collapsible(false).resizable(false).default_width(460.0).show(ctx, |ui| {
+        crate::theme::window(format!("🪵 {}", tx.t(&self.f.k("face.title")))).id(egui::Id::unique("facing")).open(&mut open).collapsible(false).resizable(false).default_width(460.0).show(ctx, |ui| {
             ui.add(egui::Label::new(RichText::new(tx.t(&self.f.k("face.intro"))).color(theme::MUTED)).wrap());
             ui.add_space(6.0);
             egui::Grid::new("face-grid").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {

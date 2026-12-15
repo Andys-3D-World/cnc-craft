@@ -126,7 +126,7 @@ impl App {
         let tx = &self.tx;
         let same = r.job.is_some() && self.runner.job.as_ref().map(|j| j.id) == r.job;
         let (mut open, mut close, mut show) = (true, false, None);
-        egui::Window::new(tx.t("chk.title"))
+        crate::theme::window(tx.t("chk.title"))
             .id(egui::Id::unique("nat-chkrun"))
             .open(&mut open)
             .collapsible(false)

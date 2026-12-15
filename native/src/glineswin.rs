@@ -81,7 +81,7 @@ impl App {
         let (mut save, mut cancel) = (false, false);
         let list: Vec<(&str, &str, String)> = w.texts.iter().map(|(p, l, _, s)| (*p, *l, s.clone())).collect();
         let (bad, moves) = found(tx, w.mode, &list);
-        egui::Window::new(tx.t("glines.title")).id(egui::Id::unique("nat-glines")).open(&mut open).collapsible(false).default_width(600.0).show(ctx, |ui| {
+        crate::theme::window(tx.t("glines.title")).id(egui::Id::unique("nat-glines")).open(&mut open).collapsible(false).default_width(600.0).show(ctx, |ui| {
             ui.label(RichText::new(tx.tv("glines.hint", &[("m", tx.t(&format!("mode.{}", w.mode)))])).color(MUTED));
             for (_, label, tip, text) in &mut w.texts {
                 ui.add_space(6.0);

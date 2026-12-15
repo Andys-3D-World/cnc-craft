@@ -452,7 +452,7 @@ impl NestWin {
     /// Some(Einstellungen) = verschachteln; zweiter Wert: Fenster offen
     pub fn ui(&mut self, ctx: &egui::Context, tx: &Texts) -> (bool, Option<Opts>) {
         let (mut open, mut run, mut close) = (true, None, false);
-        egui::Window::new(format!("▦ {}", tx.t("nest.title"))).id(egui::Id::unique("nest-win")).open(&mut open).collapsible(false).resizable(false).default_width(360.0).show(ctx, |ui| {
+        crate::theme::window(tx.t("nest.title")).id(egui::Id::unique("nest-win")).open(&mut open).collapsible(false).resizable(false).default_width(360.0).show(ctx, |ui| {
             let scope = if self.n > 0 { tx.tv("nest.scopeSel", &[("n", self.n.to_string())]) } else { tx.t("nest.scopeAll") };
             ui.label(RichText::new(scope).color(theme::MUTED));
             egui::Grid::new("nest-grid").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {

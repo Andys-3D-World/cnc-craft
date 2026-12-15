@@ -468,7 +468,7 @@ impl App {
         let mut open = true;
         let mut ok = false;
         let mut cancel = false;
-        egui::Window::new(tx.t("ops.assignTitle")).id(egui::Id::unique("ops-assign")).collapsible(false).resizable(false).open(&mut open).show(ctx, |ui| {
+        crate::theme::window(tx.t("ops.assignTitle")).id(egui::Id::unique("ops-assign")).collapsible(false).resizable(false).open(&mut open).show(ctx, |ui| {
             ui.set_width(380.0);
             ui.label(RichText::new(tx.tv(if has_sel { "ops.assignDescSel" } else { "ops.assignDescAll" }, &[("n", scope.len().to_string())])).color(MUTED));
             if kinds.is_empty() {

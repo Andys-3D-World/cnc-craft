@@ -485,7 +485,7 @@ impl App {
         let busy = self.sync.busy();
         let mut open = true;
         let (mut choose, mut now, mut close, mut set_auto, mut set_name) = (false, false, false, None, None);
-        egui::Window::new(format!("🔄 {}", tx.t("sync.title"))).id(egui::Id::unique("nat-sync")).open(&mut open).collapsible(false).resizable(false).default_width(460.0).show(ctx, |ui| {
+        crate::theme::window(format!("🔄 {}", tx.t("sync.title"))).id(egui::Id::unique("nat-sync")).open(&mut open).collapsible(false).resizable(false).default_width(460.0).show(ctx, |ui| {
             ui.set_max_width(460.0);
             ui.add(egui::Label::new(RichText::new(tx.t("sync.intro")).color(MUTED)).wrap());
             ui.add_space(6.0);

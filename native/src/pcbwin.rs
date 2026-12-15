@@ -133,7 +133,7 @@ impl App {
         let mut act = None;
         let mut open = true;
         let bed = self.project.bed;
-        egui::Window::new(self.tx.t("pcb.title")).id(egui::Id::unique("nat-pcb")).open(&mut open).collapsible(false).default_size([1000.0, 640.0]).show(ctx, |ui| {
+        crate::theme::window(self.tx.t("pcb.title")).id(egui::Id::unique("nat-pcb")).open(&mut open).collapsible(false).default_size([1000.0, 640.0]).show(ctx, |ui| {
             act = form_and_preview(ui, &self.tx, &mut w, bed);
         });
         if !open {

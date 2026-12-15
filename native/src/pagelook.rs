@@ -386,6 +386,37 @@ pub fn empty_box(ui: &mut egui::Ui, text: &str) {
     g.paint_center(ui.ctx(), p, r, MUTED);
 }
 
+/// Texte dieses Bildes, in denen ein Zeichen in keiner Schrift vorkommt (im Fenster ein Ersatz-Kästchen)
+fn missing_glyphs(ctx: &egui::Context) -> std::collections::BTreeSet<String> {
+    fn walk(s: &egui::Shape, f: &mut impl FnMut(&egui::Galley)) {
+        match s {
+            egui::Shape::Text(t) => f(&t.galley),
+            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, f)),
+            _ => {}
+        }
+    }
+    let mut texts: Vec<(egui::FontId, String)> = vec![];
+    let layers: Vec<egui::LayerId> = ctx.memory(|m| m.layer_ids().collect());
+    ctx.graphics(|g| {
+        for c in layers.iter().filter_map(|l| g.get(*l)).flat_map(|l| l.all_entries()) {
+            walk(&c.shape, &mut |g| {
+                for sec in &g.job.sections {
+                    texts.push((sec.format.font_id.clone(), g.job.text[sec.byte_range.start.0..sec.byte_range.end.0].to_string()));
+                }
+            });
+        }
+    });
+    let mut out = std::collections::BTreeSet::new();
+    for (f, t) in texts {
+        for c in t.chars().filter(|c| !c.is_ascii() && !c.is_whitespace() && !matches!(*c as u32, 0xFE0F | 0x200B..=0x200D)) {
+            if !ctx.fonts_mut(|x| x.has_glyph(&f, c)) {
+                out.insert(format!("U+{:04X} {t}", c as u32));
+            }
+        }
+    }
+    out
+}
+
 impl App {
     /// `CNC_NATIVE_SHOW`: beim Start eine Seite öffnen (nur zum Vergleichen mit Bildern der App)
     pub fn look_show(&mut self) {
@@ -414,6 +445,8 @@ impl App {
             "about" => self.a2.about = true,
             // Fenster eines Befehls (nur Öffnen; verbunden ist beim Start nichts)
             "cmd" if !b.is_empty() => self.command(b),
+            "sim" => self.st.page = crate::shell::Page::Sim,
+            "machines" => self.mw_open(false),
             _ => {}
         }
     }
@@ -427,6 +460,9 @@ impl App {
         static ONCE: std::sync::Once = std::sync::Once::new();
         if ctx.input(|i| i.time) > wait {
             ONCE.call_once(|| {
+                for t in missing_glyphs(ctx) {
+                    eprintln!("no glyph: {t}");
+                }
                 ctx.request_screenshot(move |im| {
                     let px: Vec<u8> = im.pixels().iter().flat_map(|c| c.to_array()).collect();
                     if let Err(e) = image::save_buffer(path, &px, im.resolution()[0] as u32, im.resolution()[1] as u32, image::ColorType::Rgba8) {

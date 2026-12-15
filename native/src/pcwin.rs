@@ -212,7 +212,7 @@ impl PcWin {
         let (mut open, mut act) = (true, Act::None);
         let plate = matches!(self.kind, Kind::Plate);
         let title = tx.t(if plate { "plate.title" } else { "pc.title" });
-        egui::Window::new(title).id(egui::Id::unique("print-cut")).open(&mut open).collapsible(false).resizable(false).default_width(420.0).show(ctx, |ui| {
+        crate::theme::window(title).id(egui::Id::unique("print-cut")).open(&mut open).collapsible(false).resizable(false).default_width(420.0).show(ctx, |ui| {
             ui.add(egui::Label::new(RichText::new(tx.t(if plate { "plate.steps" } else { "pc.steps" })).color(theme::MUTED)).wrap());
             ui.add(egui::Label::new(RichText::new(tx.t(if plate { "plate.safety" } else { "pc.lowPower" })).color(theme::WARNING)).wrap());
             ui.add_space(4.0);

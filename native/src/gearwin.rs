@@ -337,7 +337,7 @@ impl GearWin {
         let mut placed = None;
         let mut open = true;
         let mut close = false;
-        egui::Window::new(tx.t("gear.title")).open(&mut open).default_width(780.0).resizable(false).collapsible(false).show(ctx, |ui| {
+        crate::theme::window(tx.t("gear.title")).open(&mut open).default_width(780.0).resizable(false).collapsible(false).show(ctx, |ui| {
             ui.label(egui::RichText::new(tx.t("gear.desc")).weak());
             ui.add_space(6.0);
             // DIN-Passfeder: Maße in die gesperrten Felder

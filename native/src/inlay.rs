@@ -116,7 +116,7 @@ impl App {
         let mut ok = false;
         let mut close = false;
         let mut open = true;
-        egui::Window::new(format!("🧩 {}", tx.t("inlay.title"))).id(egui::Id::unique("inlay-dlg")).collapsible(false).resizable(false).open(&mut open).show(ctx, |ui| {
+        crate::theme::window(format!("🧩 {}", tx.t("inlay.title"))).id(egui::Id::unique("inlay-dlg")).collapsible(false).resizable(false).open(&mut open).show(ctx, |ui| {
             ui.set_width(420.0);
             ui.label(RichText::new(tx.t("inlay.desc")).color(MUTED));
             for (key, buf) in [("inlay.depth", &mut d.depth), ("inlay.gap", &mut d.gap)] {

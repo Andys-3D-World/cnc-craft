@@ -1135,6 +1135,11 @@ impl App {
             instance = Some(rs.instance.clone());
         }
         theme::apply(&cc.egui_ctx);
+        // früher gemerkte Fensterplätze: nicht mehr verwenden (persist_egui_memory)
+        cc.egui_ctx.memory_mut(|m| {
+            m.reset_areas();
+            m.data.clear();
+        });
         let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(1) | 1;
         let mut app = App {
             tx: Texts::new(&lang),
@@ -1209,7 +1214,6 @@ impl App {
         app.chrome_load();
         app.prog_load();
         app.mw_restore();
-        app.look_show();
         if let Some(n) = std::env::var("CNC_NATIVE_BENCH").ok().and_then(|v| v.parse::<usize>().ok()) {
             app.bench_fill(n);
         } else if let Some(f) = file {
@@ -1223,6 +1227,7 @@ impl App {
         } else {
             app.refresh(true);
         }
+        app.look_show();
         app
     }
 
@@ -1361,7 +1366,7 @@ impl App {
         let shapes = self.project.shapes().len();
         let segs = self.view.segments();
         let (frame_ms, boxes) = (self.frame_ms, self.boxes);
-        egui::Window::new(format!("CNC Craft – {}", tx.t("nat.title"))).open(&mut open).collapsible(false).resizable(false).default_width(520.0).show(ctx, |ui| {
+        crate::theme::window(format!("CNC Craft – {}", tx.t("nat.title"))).open(&mut open).collapsible(false).resizable(false).default_width(520.0).show(ctx, |ui| {
             ui.label(RichText::new(tx.t("nat.trial")).color(theme::MUTED));
             ui.label(format!("{}  ·  {}", tx.tv("nat.status", &[("n", shapes.to_string()), ("segs", segs.to_string())]), tx.tv("nat.frame", &[("ms", format!("{frame_ms:.2}"))])));
             if boxes > 0 {
@@ -1452,6 +1457,7 @@ impl eframe::App for App {
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        theme::set_middle(&ctx);
         self.lib_sync();
         self.safe_frame(&ctx);
         self.machine_poll(&ctx);
@@ -1549,6 +1555,11 @@ impl eframe::App for App {
         self.a2_windows(&ctx);
         self.bench_step(&ctx, frame);
         self.look_shot(&ctx);
+    }
+
+    /// Lage der Fenster nicht über den Neustart merken: sie gehen wie in der App in der Mitte auf
+    fn persist_egui_memory(&self) -> bool {
+        false
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {

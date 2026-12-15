@@ -202,7 +202,7 @@ impl StripsWin {
     /// Some(Werte) = „Stege setzen“; Ende: (offen, Werte)
     pub fn ui(&mut self, ctx: &egui::Context, tx: &Texts) -> (bool, Option<Opts>) {
         let (mut open, mut close, mut run) = (true, false, None);
-        egui::Window::new(tx.t("strips.title")).id(egui::Id::unique("strips")).open(&mut open).collapsible(false).resizable(false).default_width(360.0).show(ctx, |ui| {
+        crate::theme::window(tx.t("strips.title")).id(egui::Id::unique("strips")).open(&mut open).collapsible(false).resizable(false).default_width(360.0).show(ctx, |ui| {
             let scope = if self.n > 0 { tx.tv("strips.scopeSel", &[("n", self.n.to_string())]) } else { tx.t("strips.scopeAll") };
             ui.label(RichText::new(scope).color(theme::MUTED));
             egui::Grid::new("strips-grid").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {

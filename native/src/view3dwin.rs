@@ -599,7 +599,7 @@ impl App {
         let mut open = true;
         let mut rebuild: Option<bool> = None;
         let mut save = false;
-        egui::Window::new(format!("🧊 {}", tx.t("v3d.title"))).id(egui::Id::unique("nat-view3d")).open(&mut open).default_width(1000.0).collapsible(false).show(ctx, |ui| {
+        crate::theme::window(format!("🧊 {}", tx.t("v3d.title"))).id(egui::Id::unique("nat-view3d")).open(&mut open).default_width(1000.0).collapsible(false).show(ctx, |ui| {
             // Drehen (spin): langsam um die Hochachse
             let now = Instant::now();
             if w.ov("spin") == &Value::Bool(true) {

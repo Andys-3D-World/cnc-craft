@@ -869,7 +869,7 @@ impl App {
         }
         let running = self.mui.usb.is_some();
         let (mut open, mut start, mut cancel, mut use_hit) = (true, false, false, None);
-        egui::Window::new(self.tx.t("usb.title")).id(egui::Id::unique("usb-find")).collapsible(false).resizable(false).default_width(380.0).open(&mut open).show(ctx, |ui| {
+        crate::theme::window(self.tx.t("usb.title")).id(egui::Id::unique("usb-find")).collapsible(false).resizable(false).default_width(380.0).open(&mut open).show(ctx, |ui| {
             ui.label(egui::RichText::new(self.tx.t("usb.warn")).font(theme::font(9.6, W::Regular)).color(WARNING));
             ui.add_space(6.0);
             for (i, h) in self.mui.usb_hits.iter().enumerate() {

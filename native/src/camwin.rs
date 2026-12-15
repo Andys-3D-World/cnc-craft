@@ -448,7 +448,7 @@ impl App {
             if ui.button(format!("{} …", tx.t("cam.align"))).on_hover_text(tx.t("cam.alignTip")).clicked() {
                 act = "align";
             }
-            if ui.button(format!("🧱 {}", tx.t("mat.btn"))).on_hover_text(tx.t("mat.btnTip")).clicked() {
+            if ui.button(tx.t("mat.btn")).on_hover_text(tx.t("mat.btnTip")).clicked() {
                 act = "mat";
             }
         });
@@ -680,7 +680,7 @@ impl App {
         }
         let mut open = true;
         let mut act = "";
-        egui::Window::new(format!("{}", self.tx.t("camw.title")))
+        crate::theme::window(format!("{}", self.tx.t("camw.title")))
             .id(egui::Id::unique("nat-cam-align"))
             .open(&mut open)
             .collapsible(false)

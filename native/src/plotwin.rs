@@ -437,7 +437,7 @@ impl App {
         }
         let Some((q, text)) = self.plot.ask.clone() else { return };
         let (mut open, mut ok, mut cancel) = (true, false, false);
-        egui::Window::new(self.tx.t("plt.send.askTitle"))
+        crate::theme::window(self.tx.t("plt.send.askTitle"))
             .id(egui::Id::unique("nat-plot-ask"))
             .open(&mut open)
             .collapsible(false)

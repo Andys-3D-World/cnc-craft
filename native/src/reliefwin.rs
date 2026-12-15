@@ -145,7 +145,7 @@ impl ReliefWin {
         let mut open = true;
         let busy = w.busy.is_some();
         let title = format!("{} – {}", no_icons(&tx.t(w.title)), crate::simtab::clean_line(&w.name));
-        egui::Window::new(title).id(egui::Id::unique("relief-win")).open(&mut open).collapsible(false).default_width(760.0).show(ctx, |ui| {
+        crate::theme::window(title).id(egui::Id::unique("relief-win")).open(&mut open).collapsible(false).default_width(760.0).show(ctx, |ui| {
             ui.label(egui::RichText::new(tx.t(w.hint)).color(MUTED));
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {

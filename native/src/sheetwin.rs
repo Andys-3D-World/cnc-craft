@@ -646,7 +646,7 @@ impl App {
         let (mut close, mut save, mut print) = (false, false, false);
         let d = &w.data;
         let s = |k: &str| d[k].as_str().unwrap_or("").to_string();
-        egui::Window::new(s("title")).id(egui::Id::unique("nat-sheet")).open(&mut open).collapsible(false).default_width(640.0).default_height(620.0).show(ctx, |ui| {
+        crate::theme::window(s("title")).id(egui::Id::unique("nat-sheet")).open(&mut open).collapsible(false).default_width(640.0).default_height(620.0).show(ctx, |ui| {
             ui.horizontal(|ui| {
                 print = ui.button(tx.t("sheet.print")).on_hover_text(tx.t("nat.sheet.printTip")).clicked();
                 save = ui.button(tx.t("sheet.save")).clicked();

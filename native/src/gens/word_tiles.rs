@@ -411,7 +411,7 @@ impl Generator for WordTiles {
         });
         ui.end_row();
         ui.label("");
-        if ui.button(format!("🎲 {}", tx.t("wt.dice"))).clicked() {
+        if ui.button(tx.t("wt.dice")).clicked() {
             o.seed = super::random_seed();
         }
         ui.end_row();

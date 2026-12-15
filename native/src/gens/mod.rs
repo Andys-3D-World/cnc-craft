@@ -780,7 +780,7 @@ impl GenWin {
     fn view_buttons(&mut self, ui: &mut egui::Ui, tx: &Texts) {
         ui.horizontal(|ui| {
             let w = ((ui.available_width() - 6.0) / 2.0).max(60.0);
-            for (three, label) in [(false, tx.t("box.view.flat")), (true, format!("🧊 {}", tx.t("box.view.3d")))] {
+            for (three, label) in [(false, tx.t("box.view.flat")), (true, tx.t("box.view.3d"))] {
                 let on = self.view3d == three;
                 let text = egui::RichText::new(label).size(11.5).color(if on { look::BOX_EDGE } else { theme::TEXT });
                 let b = egui::Button::new(text).stroke(egui::Stroke::new(1.0, if on { look::BOX_EDGE } else { theme::BORDER }));
@@ -836,7 +836,7 @@ impl GenWin {
         }
         let ok_key = if self.editing.is_some() { "gen.okEdit" } else { self.gens[i].place_key() };
         let edit = self.editing.is_some();
-        egui::Window::new(title).id(egui::Id::unique(("gen", self.gens[i].key()))).open(&mut open).default_width(800.0).resizable(false).collapsible(false).show(ctx, |ui| {
+        crate::theme::window(title).id(egui::Id::unique(("gen", self.gens[i].key()))).open(&mut open).default_width(800.0).resizable(false).collapsible(false).show(ctx, |ui| {
             if let Some(d) = self.gens[i].desc_key() {
                 ui.label(egui::RichText::new(tx.t(d)).color(theme::MUTED));
                 ui.add_space(6.0);

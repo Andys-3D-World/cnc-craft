@@ -251,7 +251,7 @@ pub fn eng_ui(ctx: &egui::Context, tx: &Texts, w: &mut EngWin) -> (Option<bool>,
     let (mut open, mut act, mut logs) = (true, None, Vec::new());
     let file = crate::simtab::clean_line(&w.file);
     let title = if file.is_empty() { imgwin::no_icons(&tx.t("eng.title")) } else { format!("{} – {file}", imgwin::no_icons(&tx.t("eng.title"))) };
-    egui::Window::new(title).id(egui::Id::unique("eng-window")).open(&mut open).collapsible(false).resizable(false).default_width(900.0).show(ctx, |ui| {
+    crate::theme::window(title).id(egui::Id::unique("eng-window")).open(&mut open).collapsible(false).resizable(false).default_width(900.0).show(ctx, |ui| {
         ui.horizontal_top(|ui| {
             ui.vertical(|ui| {
                 ui.set_width(VIEW.x);

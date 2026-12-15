@@ -650,7 +650,7 @@ fn long_ui(ctx: &egui::Context, tx: &Texts, w: &mut LongWin) -> (Vec<Act>, bool)
     let mut refill = false;
     let LongWin { l, vals } = w;
     let Some(l) = l.as_mut() else { return (acts, true) };
-    egui::Window::new(tx.t("long.title")).id(egui::Id::unique("native-long-board")).open(&mut open).default_width(960.0).collapsible(false).show(ctx, |ui| {
+    crate::theme::window(tx.t("long.title")).id(egui::Id::unique("native-long-board")).open(&mut open).default_width(960.0).collapsible(false).show(ctx, |ui| {
         ui.label(RichText::new(tx.t("long.intro")).color(theme::MUTED));
         ui.horizontal_top(|ui| {
             ui.vertical(|ui| {

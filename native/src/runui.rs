@@ -117,7 +117,7 @@ impl App {
         let id = egui::Id::unique("nat-limit-ask");
         let shown = ctx.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
         let (mut open, mut force, mut cancel) = (true, false, false);
-        egui::Window::new(tx.t("lim.title")).id(id).open(&mut open).collapsible(false).resizable(false).default_width(440.0).anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO).show(ctx, |ui| {
+        crate::theme::window(tx.t("lim.title")).id(id).open(&mut open).collapsible(false).resizable(false).default_width(440.0).anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO).show(ctx, |ui| {
             for l in list {
                 ui.colored_label(crate::theme::DANGER, format!("• {l}"));
             }
@@ -157,7 +157,7 @@ impl App {
         let off_id = egui::Id::unique("nat-start-checklist-off");
         let mut off: bool = ctx.data(|d| d.get_temp(off_id)).unwrap_or(false);
         let (mut open, mut go, mut cancel) = (true, false, false);
-        egui::Window::new(tx.t(&format!("scl.title.{kind}")))
+        crate::theme::window(tx.t(&format!("scl.title.{kind}")))
             .id(egui::Id::unique("nat-start-checklist"))
             .open(&mut open)
             .collapsible(false)

@@ -347,7 +347,7 @@ fn wiz_ui(ctx: &egui::Context, tx: &crate::texts::Texts, w: &mut Wiz, connected:
     let title = tx.t(if w.welcome { "mw.welcomeTitle" } else { "mw.title" });
     let (brands, models) = w.lists(tx);
     let p = w.current();
-    egui::Window::new(title).id(egui::Id::unique("nat-machine-wizard")).open(&mut open).collapsible(false).resizable(false).default_width(680.0).show(ctx, |ui| {
+    crate::theme::window(title).id(egui::Id::unique("nat-machine-wizard")).open(&mut open).collapsible(false).resizable(false).default_width(680.0).show(ctx, |ui| {
         ui.set_width(680.0);
         // Reiter je Art
         ui.horizontal(|ui| {

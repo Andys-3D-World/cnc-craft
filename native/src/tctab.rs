@@ -104,7 +104,7 @@ impl App {
         }
         let Some((note, ..)) = self.link.tool_change.clone() else { return };
         let mut go = false;
-        egui::Window::new(self.tx.t("tc.title"))
+        crate::theme::window(self.tx.t("tc.title"))
             .id(egui::Id::unique("nat-tc-held"))
             .collapsible(false)
             .resizable(false)
@@ -559,7 +559,7 @@ impl App {
             let lathe = self.job_is_lathe();
             let contact = self.link.watch.snap().pins.contains('P');
             let mut click: Option<&'static str> = None;
-            egui::Window::new(title)
+            crate::theme::window(title)
                 .id(egui::Id::unique("nat-tc-float"))
                 .collapsible(false)
                 .resizable(false)
@@ -664,7 +664,7 @@ impl App {
             Ask::Reference => self.tx.t("tc.refGo"),
         };
         let (mut yes, mut no) = (false, false);
-        egui::Window::new(self.tx.t("tc.dlgTitle"))
+        crate::theme::window(self.tx.t("tc.dlgTitle"))
             .id(egui::Id::unique("nat-tc-ask"))
             .collapsible(false)
             .resizable(false)

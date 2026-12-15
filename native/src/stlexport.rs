@@ -272,7 +272,7 @@ impl App {
         let tx = &self.tx;
         let mut open = true;
         let (mut save, mut close) = (false, false);
-        egui::Window::new(crate::imgwin::no_icons(&tx.t("stlx.title"))).id(egui::Id::unique("stl-export-win")).open(&mut open).collapsible(false).default_width(760.0).show(ctx, |ui| {
+        crate::theme::window(crate::imgwin::no_icons(&tx.t("stlx.title"))).id(egui::Id::unique("stl-export-win")).open(&mut open).collapsible(false).default_width(760.0).show(ctx, |ui| {
             ui.label(egui::RichText::new(&w.desc).color(MUTED).small());
             let mut changed = false;
             ui.horizontal_top(|ui| {

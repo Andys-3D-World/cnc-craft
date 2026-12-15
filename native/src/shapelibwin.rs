@@ -54,7 +54,7 @@ impl SlWin {
     pub fn ui(&mut self, ctx: &egui::Context, tx: &Texts, bed: [f64; 2]) -> (bool, Option<Insert>, Option<f64>) {
         let (mut open, mut close) = (true, false);
         let (mut pick, mut keep) = (None, None);
-        egui::Window::new(format!("🔷 {}", tx.t("sl.title"))).id(egui::Id::unique("shape-lib")).open(&mut open).collapsible(false).resizable(false).default_width(560.0).show(ctx, |ui| {
+        crate::theme::window(format!("🔷 {}", tx.t("sl.title"))).id(egui::Id::unique("shape-lib")).open(&mut open).collapsible(false).resizable(false).default_width(560.0).show(ctx, |ui| {
             ui.horizontal_wrapped(|ui| {
                 for c in CATS {
                     if ui.selectable_label(self.cat == c, tx.t(&format!("sl.cat.{c}"))).clicked() {

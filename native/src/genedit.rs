@@ -261,7 +261,7 @@ impl App {
     pub(crate) fn gen_edit_window(&mut self, ctx: &egui::Context) {
         let Some((text, g, angle)) = EDIT.with(|e| e.borrow().ask.clone()) else { return };
         let mut answer = None;
-        egui::Window::new(self.tx.t("gen.edit")).id(egui::Id::unique("nat-gen-edit-ask")).collapsible(false).resizable(false).show(ctx, |ui| {
+        crate::theme::window(self.tx.t("gen.edit")).id(egui::Id::unique("nat-gen-edit-ask")).collapsible(false).resizable(false).show(ctx, |ui| {
             ui.label(&text);
             ui.horizontal(|ui| {
                 if ui.button(self.tx.t("nat.yes")).clicked() {

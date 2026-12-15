@@ -193,7 +193,7 @@ impl App {
         let tx = &self.tx;
         let mut open = true;
         let (mut place, mut close, mut changed) = (false, false, false);
-        egui::Window::new(crate::imgwin::no_icons(&tx.t("stl.lay.title"))).id(egui::Id::unique("stl-layers-win")).open(&mut open).collapsible(false).default_width(760.0).show(ctx, |ui| {
+        crate::theme::window(crate::imgwin::no_icons(&tx.t("stl.lay.title"))).id(egui::Id::unique("stl-layers-win")).open(&mut open).collapsible(false).default_width(760.0).show(ctx, |ui| {
             ui.label(egui::RichText::new(tx.t("stl.lay.hint")).color(MUTED).small());
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {

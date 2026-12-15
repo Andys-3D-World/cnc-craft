@@ -218,7 +218,7 @@ impl App {
         let tx = &self.tx;
         let asking = w.ask.is_some();
         let max_h = (ctx.content_rect().height() - 120.0).max(240.0);
-        egui::Window::new(tx.t("tcard.readTitle")).id(egui::Id::unique("nat-card-read")).open(&mut open).collapsible(false).resizable(false).default_width(640.0).show(ctx, |ui| {
+        crate::theme::window(tx.t("tcard.readTitle")).id(egui::Id::unique("nat-card-read")).open(&mut open).collapsible(false).resizable(false).default_width(640.0).show(ctx, |ui| {
             ui.set_width(640.0);
             egui::ScrollArea::vertical().max_height(max_h).show(ui, |ui| {
                 note(ui, tx.t("tcard.readDesc"));

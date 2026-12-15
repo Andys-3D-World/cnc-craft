@@ -427,7 +427,7 @@ pub fn seam_ui(ctx: &egui::Context, tx: &Texts, w: &SeamWin, p: &Project) -> (Ve
     let mut acts = Vec::new();
     let (mut open, mut shut) = (true, false);
     let kind = w.kind;
-    egui::Window::new(tx.t("seam.title")).id(egui::Id::unique("native-seam-split")).open(&mut open).default_width(400.0).resizable(false).collapsible(false).show(ctx, |ui| {
+    crate::theme::window(tx.t("seam.title")).id(egui::Id::unique("native-seam-split")).open(&mut open).default_width(400.0).resizable(false).collapsible(false).show(ctx, |ui| {
         egui::ScrollArea::vertical().max_height(ctx.content_rect().height() * 0.75).show(ui, |ui| {
             ui.label(RichText::new(&w.hint).color(theme::MUTED).size(11.5));
             if kind == "laser" {

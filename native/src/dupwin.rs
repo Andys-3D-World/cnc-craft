@@ -273,7 +273,7 @@ impl App {
         let tx = &self.tx;
         let icons = &mut self.icons;
         let d = &mut self.a2.dup;
-        egui::Window::new(tx.t("dup.title")).open(&mut open).collapsible(false).resizable(false).default_width(360.0).show(ctx, |ui| {
+        crate::theme::window(tx.t("dup.title")).open(&mut open).collapsible(false).resizable(false).default_width(360.0).show(ctx, |ui| {
             ui.label(RichText::new(tx.tv("dup.scope", &[("n", d.n.to_string())])).color(theme::MUTED));
             ui.add_space(4.0);
             ui.horizontal(|ui| {

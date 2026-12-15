@@ -332,7 +332,7 @@ impl FontTest {
         let list = entries(&custom, sys.as_deref().unwrap_or(&[]));
         let q = self.search.trim().to_lowercase();
         let mut budget = 4usize;
-        egui::Window::new(tx.t("ft.title")).id(egui::Id::unique("native-font-test")).open(&mut open).collapsible(false).resizable(true).default_size([820.0, 640.0]).show(ctx, |ui| {
+        crate::theme::window(tx.t("ft.title")).id(egui::Id::unique("native-font-test")).open(&mut open).collapsible(false).resizable(true).default_size([820.0, 640.0]).show(ctx, |ui| {
             ui.label(RichText::new(tx.t("ft.desc")).color(MUTED));
             ui.horizontal(|ui| {
                 ui.label(tx.t("ft.sampleLabel"));

@@ -44,7 +44,7 @@ impl App {
         }
         let (mut open, mut go, mut cancel) = (true, false, false);
         let mut pick: Option<usize> = None;
-        egui::Window::new(tx.t("res.title"))
+        crate::theme::window(tx.t("res.title"))
             .id(egui::Id::unique("nat-resume"))
             .open(&mut open)
             .collapsible(false)
@@ -120,7 +120,7 @@ impl App {
         let mut yes = false;
         if d.ask {
             let q = tx.tv("res.confirm", &[("n", (d.line + 1).to_string())]);
-            egui::Window::new(tx.t("res.title"))
+            crate::theme::window(tx.t("res.title"))
                 .id(egui::Id::unique("nat-resume-ask"))
                 .collapsible(false)
                 .resizable(false)

@@ -71,7 +71,7 @@ impl NamesWin {
     /// (offen, geänderte Liste zum Speichern)
     pub fn ui(&mut self, ctx: &egui::Context, tx: &Texts) -> (bool, bool) {
         let (mut open, mut close, mut changed) = (true, false, false);
-        egui::Window::new(tx.t("calc.names")).id(egui::Id::unique("dim-names")).open(&mut open).collapsible(false).resizable(false).default_width(440.0).show(ctx, |ui| {
+        crate::theme::window(tx.t("calc.names")).id(egui::Id::unique("dim-names")).open(&mut open).collapsible(false).resizable(false).default_width(440.0).show(ctx, |ui| {
             ui.add(egui::Label::new(RichText::new(tx.t("calc.namesHint")).color(theme::MUTED)).wrap());
             ui.add_space(4.0);
             let mut remove = None;

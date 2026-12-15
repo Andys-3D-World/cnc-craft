@@ -405,7 +405,7 @@ impl App {
         let mut pick: Option<&str> = None;
         let mut open = true;
         let tx = &self.tx;
-        egui::Window::new(no_icons(&tx.t("img.choose"))).id(egui::Id::unique("img-choose")).open(&mut open).collapsible(false).resizable(false).default_width(420.0).show(ctx, |ui| {
+        crate::theme::window(no_icons(&tx.t("img.choose"))).id(egui::Id::unique("img-choose")).open(&mut open).collapsible(false).resizable(false).default_width(420.0).show(ctx, |ui| {
             ui.label(egui::RichText::new(crate::simtab::clean_line(&name)).color(MUTED).monospace());
             ui.add_space(6.0);
             // dieselben Wahlen wie die App (imguse_open in src-ui/askw.rs): gravieren, nachzeichnen, bei der Fräse Relief und V-Stichel
@@ -500,7 +500,7 @@ impl App {
         let tx = &self.tx;
         let (mut open, mut done, mut cancel) = (true, false, false);
         let title = format!("{} – {} · {} × {} px", no_icons(&tx.t("trace.title")), crate::simtab::clean_line(&tw.name), tw.w, tw.h);
-        egui::Window::new(title).id(egui::Id::unique("img-trace")).open(&mut open).collapsible(false).resizable(false).default_width(600.0).show(ctx, |ui| {
+        crate::theme::window(title).id(egui::Id::unique("img-trace")).open(&mut open).collapsible(false).resizable(false).default_width(600.0).show(ctx, |ui| {
             let (rect, _) = ui.allocate_exact_size(vec2(560.0, 340.0), Sense::hover());
             let p = ui.painter_at(rect);
             p.rect_filled(rect, 8, Color32::from_rgb(0xf4, 0xf4, 0xf4));

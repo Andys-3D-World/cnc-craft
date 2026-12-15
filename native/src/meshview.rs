@@ -101,7 +101,8 @@ impl MeshView {
         if resp.double_clicked() {
             self.fit = true;
         }
-        if self.fit {
+        // erst einpassen, wenn es etwas zu sehen gibt (das Ergebnis einer langen Rechnung kommt später)
+        if self.fit && b.is_some() {
             self.cam.fit(r.size(), b, [0.0, 0.0]);
             self.fit = false;
         }

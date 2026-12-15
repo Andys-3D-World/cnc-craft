@@ -390,7 +390,7 @@ impl Ridge {
         let mut open = true;
         let (info, warn) = self.notes(tx);
         let depth = num(&self.plan(), "depth");
-        egui::Window::new(format!("🏔 {}", tx.t("deco.ridge"))).id(egui::Id::unique("native-ridge")).open(&mut open).collapsible(false).resizable(false).default_width(880.0).show(ctx, |ui| {
+        crate::theme::window(format!("🏔 {}", tx.t("deco.ridge"))).id(egui::Id::unique("native-ridge")).open(&mut open).collapsible(false).resizable(false).default_width(880.0).show(ctx, |ui| {
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
                     ui.set_width(290.0);
@@ -671,7 +671,7 @@ impl Mould {
         self.step(ctx);
         let mut act = MouldAct::None;
         let mut open = true;
-        egui::Window::new(format!("〰 {}", tx.t("deco.moulding"))).id(egui::Id::unique("native-moulding")).open(&mut open).collapsible(false).resizable(false).default_width(880.0).show(ctx, |ui| {
+        crate::theme::window(format!("〰 {}", tx.t("deco.moulding"))).id(egui::Id::unique("native-moulding")).open(&mut open).collapsible(false).resizable(false).default_width(880.0).show(ctx, |ui| {
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
                     ui.set_width(290.0);

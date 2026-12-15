@@ -79,7 +79,7 @@ const SILENT: Duration = Duration::from_millis(4500);
 /// Frage-Fenster: Knöpfe (Text, Vorgabe?) – Antwort: welcher; Escape und Schließen = `cancel`
 pub(crate) fn question(ctx: &egui::Context, id: &str, title: &str, text: &str, buttons: &[(String, bool)], cancel: usize, new: bool) -> Option<usize> {
     let (mut open, mut hit) = (true, None);
-    egui::Window::new(title)
+    crate::theme::window(title)
         .id(egui::Id::unique(id))
         .open(&mut open)
         .collapsible(false)

@@ -452,7 +452,7 @@ impl App {
         let (mut changed, mut close, mut add, mut do_mill, mut save) = (false, false, false, false, false);
         let mut del: Option<Entry> = None;
         let mut edits: Vec<Box<dyn FnOnce(&mut [Value])>> = vec![];
-        egui::Window::new(crate::imgwin::no_icons(&tx.t("body.title"))).id(egui::Id::unique("body-win")).open(&mut open).collapsible(false).default_width(900.0).show(ctx, |ui| {
+        crate::theme::window(crate::imgwin::no_icons(&tx.t("body.title"))).id(egui::Id::unique("body-win")).open(&mut open).collapsible(false).default_width(900.0).show(ctx, |ui| {
             ui.label(egui::RichText::new(tx.t("body.desc")).color(MUTED).small());
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {

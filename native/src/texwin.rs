@@ -205,7 +205,7 @@ impl TexWin {
         let mut act = Act::None;
         let mut open = true;
         let w = width(self.tool(), self.mill, self.o.depth);
-        egui::Window::new(format!("▦ {}", tx.t("deco.texture"))).id(egui::Id::unique("native-texture")).open(&mut open).collapsible(false).resizable(true).default_width(620.0).show(ctx, |ui| {
+        crate::theme::window(format!("▦ {}", tx.t("deco.texture"))).id(egui::Id::unique("native-texture")).open(&mut open).collapsible(false).resizable(true).default_width(620.0).show(ctx, |ui| {
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
                     ui.set_width(240.0);

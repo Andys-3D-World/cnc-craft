@@ -794,7 +794,7 @@ impl App {
         let mut open = true;
         let mut act: Option<&str> = None;
         let mut new_choice: Option<String> = None;
-        egui::Window::new(tx.t("wifi.title")).id(egui::Id::unique("wifi-win")).open(&mut open).collapsible(false).default_width(440.0).show(ctx, |ui| {
+        crate::theme::window(tx.t("wifi.title")).id(egui::Id::unique("wifi-win")).open(&mut open).collapsible(false).default_width(440.0).show(ctx, |ui| {
             use crate::emotext::{label, label_lh};
             use crate::pagelook::{self as look, button_w, Tone};
             use crate::theme::{self, W, ACCENT, BORDER, DANGER, MUTED, SUCCESS, TEXT, WARNING};
