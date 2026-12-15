@@ -527,6 +527,14 @@ pub struct View3d {
     version: u64,
     /// Bett in mm
     bed: [f32; 2],
+    /// Nummer der Ansicht für das Material auf der Grafikkarte (mesh3d.rs)
+    gid: u64,
+}
+
+impl Drop for View3d {
+    fn drop(&mut self) {
+        crate::mesh3d::forget(self.gid);
+    }
 }
 
 fn rgba(c: Color32) -> [f32; 4] {
@@ -535,7 +543,7 @@ fn rgba(c: Color32) -> [f32; 4] {
 
 impl View3d {
     pub fn new(preset: Preset, show_rapids: bool) -> Self {
-        View3d { cam: Cam::new(preset), preset, show_rapids, fit_pending: true, prog: None, version: 0, bed: [300.0, 300.0] }
+        View3d { cam: Cam::new(preset), preset, show_rapids, fit_pending: true, prog: None, version: 0, bed: [300.0, 300.0], gid: crate::mesh3d::new_id() }
     }
 
     /// neues Programm (oder keins): einmal hochladen, Ansicht einpassen
@@ -690,7 +698,15 @@ impl View3d {
             };
             let view = [-sp * sy, -sp * cy, cp];
             let view = spin.map_or(view, |(s2, a)| s2.back(a, view));
-            m.paint(&p, &at_m, view, &depth, r);
+            match m.gpu() {
+                // Grafikkarte: Tiefenpuffer, Farbe × Maserung des Materials, das Teil dreht sich über die Matrix mit
+                Some((g, lk, b)) => {
+                    let model = crate::matlook::affine(xf);
+                    let f = crate::mesh3d::Frame { cam: &self.cam, bounds: Some(*b), model, eye: view };
+                    crate::mesh3d::paint(&p, r, self.gid, g, &[crate::mesh3d::Style::Tinted(*lk)], &f);
+                }
+                None => m.paint(&p, &at_m, view, &depth, r),
+            }
         } else {
             p.add(egui_wgpu::Callback::new_paint_callback(r, Paint { prog: Some(prog.clone()), version: self.version, u, ranges }));
         }

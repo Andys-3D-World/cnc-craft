@@ -7,7 +7,7 @@
 //! „Simulation“ (zeigt nur) und „Rohteil planen“ (facewin.rs; danach ist das Material dünner).
 use crate::imgwin::no_icons;
 use crate::jsmath::js_num;
-use crate::meshview::{Item, MeshView};
+use crate::meshview::MeshView;
 use crate::modelcam::{self as mc, MCam, Picks};
 use crate::modelrot::{self as mr, Field, RotSet};
 use crate::reliefcam::{self as rc};
@@ -224,7 +224,7 @@ impl App {
                     let built = w.result.as_ref().or(w.scene.as_ref());
                     let empty = Built::default();
                     let b = built.unwrap_or(&empty);
-                    let items: Vec<Item> = b.meshes.iter().map(|(t, c)| Item { tris: t, color: *c }).collect();
+                    let items = b.items();
                     ray = w.view.ui_pick(ui, egui::vec2(520.0, 440.0), &items, &b.lines);
                     ui.horizontal(|ui| {
                         ui.label(egui::RichText::new(tx.t("rot.material")).color(TEXT));

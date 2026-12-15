@@ -4,7 +4,7 @@
 //!   Umriss, darunter die Platte, die vom Material bleibt; von beiden Seiten das Modell mit Stegen im Material;
 //!   mit Drehachse das Modell auf der Achse; gewählte Flächen orange, eine Spur vor dem Modell,
 //! - danach das Fräsergebnis aus dem G-Code (carvesim.rs, Körper wie carveScene) bzw. rundum auf dem Zylinder.
-//! Anders als in der App: Farben des Materials statt Material-Bild, die Platte als einfacher Quader.
+//! Anders als in der App: die Platte als einfacher Quader; ohne Grafikkarte Farben des Materials statt Material-Bild.
 use crate::meshview::{T, V};
 use crate::modelcam::{self as mc, MCam};
 use crate::view3dwin::{mat_of, Built};
@@ -98,7 +98,7 @@ pub fn model_scene(m: &MCam, tools: &[Value], mat: &str, faces: &[u32], rot_tris
     if let Some(s) = mc::side(m, tools) {
         let t = m.n("thick");
         let p: Vec<f64> = s.tris.iter().flatten().flat_map(|p| [p[0], p[1], p[2] + t]).collect();
-        b.meshes.push((tris_of(&p), rgb(c)));
+        b.add(tris_of(&p), rgb(c), crate::matlook::look(mat, 0, t, t, 0.0, 0.0));
         b.lines = stock_lines(s.bounds[0], s.bounds[1], s.bounds[2], s.bounds[3], t, c);
         if on {
             b.meshes.push((picked(m, faces, &view_pos(m, Some(&s))), [1.0, 0.55, 0.1]));
@@ -107,7 +107,8 @@ pub fn model_scene(m: &MCam, tools: &[Value], mat: &str, faces: &[u32], rot_tris
     }
     let tt = m.n("thick").max(m.n("height"));
     let view = view_pos(m, None);
-    b.meshes.push((tris_of(&view), rgb(c)));
+    // Material wie die Simulation (c3dh.rs show_model): unter der Oberkante die gefräste Farbe
+    b.add(tris_of(&view), rgb(c), crate::matlook::look(mat, 0, tt, tt, 0.0, 0.0));
     let (x0, y0) = (m.n("x0"), m.n("y0"));
     let (x1, y1) = (x0 + m.n("sizeX").max(0.01), y0 + m.n("sizeY").max(0.01));
     b.lines = stock_lines(x0, y0, x1, y1, tt, c);

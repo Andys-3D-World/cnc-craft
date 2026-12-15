@@ -7,8 +7,8 @@
 //!   zweiseitig, Zwiebelhaut, Laser-Ebene / Plasma-Schnitt,
 //! - Drehachse: die Bahnen werden mit `rotarysim.rs` der App um das Teil gewickelt (finishSim in simulation.ts),
 //! - Aussehen: Birke (Laser/Fräse) bzw. Stahlblech (Plasma) oder die gewählte Material-Ansicht (src-wasm/mattable.rs).
-//! Gezeichnet wird anders als in der App (dort WebGL mit Tiefenpuffer und geglätteten Rändern): hier Säulen je Zelle
-//! eines verkleinerten Rasters, von hinten nach vorn gemalt. Die Zahlen (Raster, Warnungen) sind die der App.
+//! Gezeichnet wird anders als in der App (dort WebGL mit geglätteten Rändern): hier Säulen je Zelle eines verkleinerten
+//! Rasters – auf der Grafikkarte mit Tiefenpuffer und Maserung des Materials (mesh3d.rs), sonst von hinten nach vorn gemalt. Die Zahlen (Raster, Warnungen) sind die der App.
 //! Nur Anzeige – nichts geht an die Maschine.
 use crate::gcodesim::{hypot2, Program, MOVE_CUT};
 use crate::rotarystock::{self, RotaryStock};
@@ -324,6 +324,8 @@ pub struct Look {
     pub core: [f32; 3],
     pub burn: [f32; 3],
     pub darken: f32,
+    /// Material für die Grafikkarte (Kachel, Glanz) – mesh3d.rs
+    pub mat: Option<crate::matlook::Look>,
 }
 
 /// Material der Ansicht: gewählt (cnc_craft_material_view), sonst Birke; Plasma nur Metall, sonst Stahl
@@ -344,7 +346,8 @@ pub fn look(view_id: Option<&str>, plasma: bool) -> Look {
     let base = rgb("base").unwrap_or([0.9, 0.82, 0.69]);
     let woody = ["wood", "plywood", "mdf", "cork", "card", "leather"].contains(&m["kind"].as_str().unwrap_or(""));
     let core = rgb("core");
-    Look { base, core: core.unwrap_or(base), burn: rgb("burn").unwrap_or([0.25, 0.15, 0.09]), darken: if core.is_some() && !woody { 0.15 } else { 1.0 } }
+    let mat = m["id"].as_str().and_then(|id| crate::matlook::look(id, 0, 0.0, 1.0, 0.0, 0.0));
+    Look { base, core: core.unwrap_or(base), burn: rgb("burn").unwrap_or([0.25, 0.15, 0.09]), darken: if core.is_some() && !woody { 0.15 } else { 1.0 }, mat }
 }
 
 // ------------------------------------------------------------------ Rechnen im eigenen Faden
@@ -541,18 +544,23 @@ struct Quad {
     p: [[f32; 3]; 4],
     n: [f32; 3],
     c: Color32,
+    /// Farbe ohne Licht (für die Grafikkarte) und Lage im Raster (mm, für die Maserung)
+    raw: [f32; 3],
+    uv: [[f32; 2]; 4],
 }
 
 /// Netz eines Stands (einmal je Stand gebaut, je Bild nur sortiert und abgebildet)
 pub struct Mesh {
     version: u64,
     quads: Vec<Quad>,
+    /// dasselbe für die Grafikkarte (nur wenn sie läuft) mit dem Material zum Einfärben und dem Rand
+    gpu: Option<(Arc<crate::mesh3d::GpuMesh>, crate::matlook::Look, [f64; 6])>,
 }
 
-fn lit(c: [f32; 3], n: [f32; 3], k: f32) -> Color32 {
+fn lit(c: [f32; 3], n: [f32; 3], k: f32) -> (Color32, [f32; 3]) {
     let l = 0.4 + 0.62 * (n[0] * LIGHT[0] + n[1] * LIGHT[1] + n[2] * LIGHT[2]).max(0.0);
     let f = |x: f32| ((x * k * l).clamp(0.0, 1.0) * 255.0) as u8;
-    Color32::from_rgb(f(c[0]), f(c[1]), f(c[2]))
+    (Color32::from_rgb(f(c[0]), f(c[1]), f(c[2])), c.map(|x| x * k))
 }
 fn mix(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
     [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
@@ -604,6 +612,30 @@ fn world(s: &Snap, fi: f64, fj: f64, z: f64) -> [f32; 3] {
     }
 }
 
+/// Vierecke → Dreiecke für die Grafikkarte (ein Teil, Farbe ohne Licht je Ecke, Maserung aus dem Raster)
+fn gpu_mesh(version: u64, quads: &[Quad]) -> crate::mesh3d::GpuMesh {
+    let mut verts = Vec::with_capacity(quads.len() * 6);
+    for q in quads {
+        for k in [0, 1, 2, 0, 2, 3] {
+            verts.push(crate::mesh3d::Vtx { p: q.p[k], n: q.n, c: q.raw, uv: q.uv[k] });
+        }
+    }
+    let n = verts.len() as u32;
+    crate::mesh3d::GpuMesh { key: version ^ 0x5eed_0000_0000_0000, verts, parts: vec![(0, n)] }
+}
+
+/// Rand aller Vierecke: x0 y0 z0 x1 y1 z1
+fn bounds(quads: &[Quad]) -> [f64; 6] {
+    let mut b = [f64::INFINITY, f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
+    for p in quads.iter().flat_map(|q| q.p) {
+        for k in 0..3 {
+            b[k] = b[k].min(p[k] as f64);
+            b[k + 3] = b[k + 3].max(p[k] as f64);
+        }
+    }
+    b
+}
+
 impl Mesh {
     pub fn build(s: &Snap, lk: &Look) -> Mesh {
         let (nx, ny) = (s.nx, s.ny);
@@ -640,7 +672,7 @@ impl Mesh {
                 let gy = (zz(ii, jj + 1) - zz(ii, jj - 1)) / (2.0 * s.cell);
                 let n = if cyl { norm(cross(sub(p[1], p[0]), sub(p[3], p[0]))) } else { norm([-gx as f32, -gy as f32, 1.0]) };
                 let d = s.v[j * nx + i];
-                let col = if s.kind == 0 {
+                let (col, raw) = if s.kind == 0 {
                     let cut = z < -0.004;
                     let depth = (-z / s.t).clamp(0.0, 1.0) as f32;
                     if cut {
@@ -653,7 +685,8 @@ impl Mesh {
                 } else {
                     lit(mix(lk.base, lk.burn, 1.0 - (-6.0 * d).exp()), n, 1.0)
                 };
-                quads.push(Quad { p, n, c: col });
+                let uv = [(fi, fj), (fi + 1.0, fj), (fi + 1.0, fj + 1.0), (fi, fj + 1.0)].map(|(a, b)| [(s.x0 + a * s.cell) as f32, (s.y0 + b * s.cell) as f32]);
+                quads.push(Quad { p, n, c: col, raw, uv });
                 // Wände zu tieferen Nachbarn und am Rand
                 for (di, dj, e0, e1) in [(1i64, 0i64, (1.0, 0.0), (1.0, 1.0)), (-1, 0, (0.0, 1.0), (0.0, 0.0)), (0, 1, (1.0, 1.0), (0.0, 1.0)), (0, -1, (0.0, 0.0), (1.0, 0.0))] {
                     let nb = get(ii + di, jj + dj);
@@ -675,15 +708,23 @@ impl Mesh {
                     } else {
                         wn
                     };
-                    quads.push(Quad { p: q, n: wn, c: lit(lk.core, wn, 0.92) });
+                    let (c, raw) = lit(lk.core, wn, 0.92);
+                    let uv = [a, b, b, a].map(|e| [(s.x0 + e.0 * s.cell) as f32, (s.y0 + e.1 * s.cell) as f32]);
+                    quads.push(Quad { p: q, n: wn, c, raw, uv });
                 }
             }
         }
-        Mesh { version: s.version, quads }
+        let gpu = lk.mat.filter(|_| crate::mesh3d::ready()).map(|m| (Arc::new(gpu_mesh(s.version, &quads)), m, bounds(&quads)));
+        Mesh { version: s.version, quads, gpu }
     }
 
     pub fn version(&self) -> u64 {
         self.version
+    }
+
+    /// für die Grafikkarte: Netz, Material (Farbe × Maserung) und Rand
+    pub fn gpu(&self) -> Option<&(Arc<crate::mesh3d::GpuMesh>, crate::matlook::Look, [f64; 6])> {
+        self.gpu.as_ref()
     }
 
     /// Flächen von hinten nach vorn malen. `at` = Welt → Fläche, `view` = Richtung zum Betrachter, `depth` = Tiefe
