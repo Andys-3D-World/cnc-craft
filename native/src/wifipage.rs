@@ -5,8 +5,7 @@
 //! „wifi.logSecret“, in der Befehlsliste ist der geheime Teil verdeckt (mask). Fehlertexte des Boards werden
 //! zusätzlich von einem enthaltenen Passwort gereinigt.
 //!
-//! Anders als die App: keine WLAN-Suche ([ESP410]) und keine Erst-Einrichtungs-Anleitung über das Board-WLAN;
-//! Board-Erkennung aus Firmware-Meldung, $$-Werten und einer stillen $I-Abfrage beim Öffnen.
+//! WLAN-Liste vom Board (📶): wifiscan.rs. Anders als die App: Board-Erkennung aus Firmware-Meldung, $$-Werten und einer stillen $I-Abfrage beim Öffnen.
 use crate::probeio::Pio;
 use crate::texts::Texts;
 use crate::wifiplan::{self, Plan};
@@ -20,13 +19,13 @@ use std::time::Duration;
 const KEY_HOST: &str = "cnc_craft_wifi_web_host";
 const KEY_BOARD: &str = "cnc_craft_wifi_board";
 pub const BOARD_CHOICES: [&str; 5] = ["auto", "mks", "esp32", "fluidnc", "grblhal"];
-const BOARD_AP_IP: &str = "192.168.4.1";
+pub(crate) const BOARD_AP_IP: &str = "192.168.4.1";
 const HIDDEN: &str = "••••••••";
 
-fn is_word(c: char) -> bool {
+pub(crate) fn is_word(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_'
 }
-fn ci_at(s: &[char], i: usize, p: &str) -> bool {
+pub(crate) fn ci_at(s: &[char], i: usize, p: &str) -> bool {
     let p: Vec<char> = p.chars().collect();
     i + p.len() <= s.len() && s[i..i + p.len()].iter().zip(&p).all(|(a, b)| a.eq_ignore_ascii_case(b))
 }
@@ -34,7 +33,7 @@ fn cs_at(s: &[char], i: usize, p: &str) -> bool {
     let p: Vec<char> = p.chars().collect();
     i + p.len() <= s.len() && s[i..i + p.len()] == p[..]
 }
-fn ip_at(s: &[char], i: usize) -> Option<usize> {
+pub(crate) fn ip_at(s: &[char], i: usize) -> Option<usize> {
     let mut j = i;
     for k in 0..4 {
         if k > 0 {
@@ -367,6 +366,8 @@ enum Work {
     ApOn(JoinHandle<()>, Receiver<String>),
     Send(JoinHandle<Outcome>, Receiver<String>),
     Restart(JoinHandle<()>),
+    /// WLANs in der Nähe (wifiscan.rs)
+    Scan(JoinHandle<Result<Vec<crate::wifiscan::Ap>, &'static str>>),
 }
 
 #[derive(Default)]
@@ -390,6 +391,9 @@ pub struct WifiPage {
     ping: Option<(u8, String)>,
     ping_job: Option<(JoinHandle<bool>, String, bool)>,
     last_watch: Option<std::time::Instant>,
+    aps: crate::wifiscan::Aps,
+    /// nach der Wahl aus der Liste: Schreibmarke ins Passwort-Feld
+    focus_pw: bool,
 }
 
 /// `/(?:ESP110|Radio\/Mode|WiFi\/Mode)\s*=\s*(\S+)/i` → Gruppe 1 (pick_mode in src-ui/wifih.rs)
@@ -555,6 +559,7 @@ impl App {
             Work::State(h) => h.is_finished(),
             Work::ApOn(h, _) => h.is_finished(),
             Work::Restart(h) => h.is_finished(),
+            Work::Scan(h) => h.is_finished(),
             Work::Send(h, _) => h.is_finished(),
         };
         let lines: Vec<String> = match w {
@@ -593,6 +598,7 @@ impl App {
                 self.wf.board = Some(BoardWifi { mode: "AP".into(), ip: BOARD_AP_IP.into(), ap_name: self.wf.ap_name.clone() });
                 self.wf.form.host = BOARD_AP_IP.into();
             }
+            Some(Work::Scan(h)) => self.wf.aps = crate::wifiscan::Aps::from(h.join().unwrap_or(Err("wifi.scanFailed"))),
             Some(Work::Restart(h)) => {
                 let _ = h.join();
                 self.log(self.tx.t("wifi.restarted"));
@@ -725,6 +731,18 @@ impl App {
         self.wf.ping_job = Some((h, host, quiet));
     }
 
+    /// 📶: das Board nach WLANs in der Nähe suchen lassen
+    fn wf_scan(&mut self, fw: &str) {
+        let fw = fw.to_string();
+        let w = self.link.watch.clone();
+        let target = self.link.target.clone();
+        if let Some((h, _)) = self.wf_spawn(move |io| crate::wifiscan::scan(io, &w, &fw, &target, &crate::wifiscan::web, 2500.0)) {
+            self.wf.work = Some(Work::Scan(h));
+        } else if self.link.has_job() {
+            self.log(self.tx.t("m.why.job running"));
+        }
+    }
+
     fn wf_restart(&mut self) {
         let Some((route, cmd, host)) = self.wf.restart.clone() else { return };
         // Board startet neu – Verbindung bricht ab: Fehler sind hier normal
@@ -813,10 +831,21 @@ impl App {
                 ui.radio_value(&mut self.wf.form.sta, false, RichText::new(tx.t("wifi.ap")).font(theme::font(10.66, W::Regular)));
             });
             row(ui, &tx.t("wifi.ssid"), &mut |ui| {
-                ui.add(egui::TextEdit::singleline(&mut self.wf.form.ssid).desired_width(222.0).font(mono.clone()).char_limit(64));
+                ui.add(egui::TextEdit::singleline(&mut self.wf.form.ssid).desired_width(184.0).font(mono.clone()).char_limit(64));
+                if button_w(ui, "📶", Tone::Plain, !busy && fw != "none" && self.link.connected(), 34.0).on_hover_text(tx.t("wifi.scanTip")).clicked() {
+                    act = Some("scan");
+                }
             });
+            if let Some(name) = self.wf.aps.show(ui, &tx, matches!(self.wf.work, Some(Work::Scan(_)))) {
+                self.wf.form.ssid = name;
+                self.wf.aps.shown = false;
+                self.wf.focus_pw = true;
+            }
             row(ui, &tx.t("wifi.pw"), &mut |ui| {
-                ui.add(egui::TextEdit::singleline(&mut self.wf.form.pw).password(!self.wf.show_pw).desired_width(184.0).font(mono.clone()).char_limit(80));
+                let r = ui.add(egui::TextEdit::singleline(&mut self.wf.form.pw).password(!self.wf.show_pw).desired_width(184.0).font(mono.clone()).char_limit(80));
+                if std::mem::take(&mut self.wf.focus_pw) {
+                    r.request_focus();
+                }
                 let tone = if self.wf.show_pw { Tone::Primary } else { Tone::Plain };
                 if button_w(ui, "👁", tone, true, 34.0).on_hover_text(tx.t("wifi.showPw")).clicked() {
                     self.wf.show_pw = !self.wf.show_pw;
@@ -989,6 +1018,7 @@ impl App {
             Some("close") => open = false,
             Some("send") => self.wf_send(plan),
             Some("ping") => self.wf_ping(false),
+            Some("scan") => self.wf_scan(&fw),
             _ => {}
         }
         if !open {

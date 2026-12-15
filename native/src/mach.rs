@@ -660,7 +660,8 @@ impl Link {
         if at.elapsed() > Duration::from_secs(10) {
             return None;
         }
-        Some(if SECRET_SETTINGS.contains(&key.to_lowercase().as_str()) { format!("{key}=••••••••") } else { mask_secrets(&format!("{key}={value}")) })
+        // $52/$54 = WLAN-Passwörter der MKS DLC32
+        Some(if SECRET_SETTINGS.contains(&key.to_lowercase().as_str()) || ["$52", "$54"].contains(&key) { format!("{key}=••••••••") } else { mask_secrets(&format!("{key}={value}")) })
     }
 
     fn c(&self) -> Result<&Conn, String> {
@@ -701,9 +702,9 @@ impl Link {
         }
         let l: String = line.chars().filter(|c| !c.is_control()).take(250).collect();
         c.ctl().send_line(l.trim())?;
-        // `$32` allein: die Antwort ($32=…) in die Konsole (echoSettingReply in connw.rs)
+        // `$32` oder `$WiFi/Mode` allein: die Antwort ($32=…) in die Konsole (echoSettingReply in connw.rs)
         let t = l.trim();
-        if t.len() > 1 && t.starts_with('$') && t[1..].bytes().all(|b| b.is_ascii_digit()) {
+        if t.len() > 1 && t.starts_with('$') && !t[1..].contains(|c: char| c == '=' || c == '$' || c.is_whitespace()) {
             self.asked.borrow_mut().insert(t.to_lowercase(), Instant::now());
         }
         if is_home_command(&l) && c.protocol() == "grbl" {

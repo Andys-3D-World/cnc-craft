@@ -647,6 +647,8 @@ impl Upd {
     }
 
     /// Beenden wurde abgebrochen (Speichern-Frage): das neue Programm startet dann nicht mehr von selbst
+    // noch ungerufen: das Programm fragt beim Beenden noch nicht nach dem Speichern
+    #[allow(dead_code)]
     pub fn close_cancelled(&mut self) {
         if let Some(AtExit::Restart(_)) = self.at_exit {
             self.at_exit = None;

@@ -549,7 +549,7 @@ pub fn page(w: &Wiring, tx: &Texts) -> Page {
 
 // ------------------------------------------------------------------ Oberfläche
 
-#[derive(Clone, Copy, PartialEq, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub enum Sub {
     Calibrate,
     Flash,
@@ -653,6 +653,7 @@ impl App {
             let (resp, w) = crate::pagelook::setup_tab(ui, pos2(x, at.y - 11.0), &self.tx.t(key), self.setup.sub == sub, pad);
             if resp.clicked() {
                 self.setup.sub = sub;
+                crate::rpanel::store_keys(self, &[(crate::remember::KEY_SETUP, crate::remember::sub_key(sub).to_string())]);
             }
             x += w + SUB_GAP;
         }

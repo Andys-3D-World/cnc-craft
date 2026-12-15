@@ -24,7 +24,7 @@ fn file(lang: &str) -> &'static str {
     }
 }
 
-fn parse(lang: &str) -> Map<String, Value> {
+pub(crate) fn parse(lang: &str) -> Map<String, Value> {
     match serde_json::from_str::<Value>(file(lang)) {
         Ok(Value::Object(m)) => m,
         _ => Map::new(),
@@ -52,6 +52,10 @@ pub struct Texts {
 
 impl Texts {
     pub fn new(lang: &str) -> Self {
+        // eigenes Sprachpaket (langpack.rs), seine Texte sind schon bereinigt
+        if let Some(map) = crate::langpack::get(lang) {
+            return Texts { lang: lang.into(), map, en: parse("en") };
+        }
         let lang = if LANGS.iter().any(|(c, _)| *c == lang) { lang } else { "en" };
         Texts { lang: lang.into(), map: parse(lang), en: if lang == "en" { Map::new() } else { parse("en") } }
     }

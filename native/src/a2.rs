@@ -18,10 +18,9 @@ use eframe::egui::{self, vec2, Key, Modifiers, RichText};
 
 pub const KOFI_URL: &str = "https://ko-fi.com/andys3dworld";
 const SPONSORS_URL: &str = "https://github.com/sponsors/Andys-3D-World";
-pub const ISSUES_URL: &str = "https://github.com/Andys-3D-World/cnc-craft/issues/new";
 
 /// Befehle, die dieses Paket ausführt
-pub const OWN: [&str; 10] = ["cmdSearch", "cmdLine", "duplicateDialog", "duplicate", "cut", "toFront", "toBack", "placeFree", "recentProjects", "editGenerator"];
+pub const OWN: [&str; 11] = ["cmdSearch", "cmdLine", "duplicateDialog", "duplicate", "cut", "toFront", "toBack", "placeFree", "recentProjects", "editGenerator", "testCardRead"];
 
 #[derive(Default)]
 pub struct A2 {
@@ -60,7 +59,8 @@ pub fn open_url(url: &str) {
     #[cfg(target_os = "macos")]
     let r = std::process::Command::new("open").arg(url).spawn();
     #[cfg(target_os = "windows")]
-    let r = std::process::Command::new("cmd").args(["/c", "start", "", url]).spawn();
+    // nicht über `cmd /c start`: dort wäre jedes & der Adresse ein neuer Befehl
+    let r = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn();
     #[cfg(all(unix, not(target_os = "macos")))]
     let r = std::process::Command::new("xdg-open").arg(url).spawn();
     let _ = r;
@@ -92,6 +92,7 @@ impl App {
             "placeFree" => self.place_free(),
             "recentProjects" => self.start_open(false),
             "editGenerator" => self.gen_edit(),
+            "testCardRead" => self.card_read_selected(),
             _ => return false,
         }
         true

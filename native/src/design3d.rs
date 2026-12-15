@@ -772,7 +772,8 @@ impl App {
             return;
         }
         let plate = if matches!(mode.as_str(), "mill" | "laser" | "plasma") { crate::stockplate::Plate::load(&st, &mode, self.project.active, self.project.bed) } else { None };
-        let scene = build_scene(&mode, self.project.bed, self.project.shapes(), &self.ed.sel, plate.as_ref(), block_rgb(&st));
+        let mut scene = build_scene(&mode, self.project.bed, self.project.shapes(), &self.ed.sel, plate.as_ref(), block_rgb(&st));
+        scene.walls.extend(self.rack_walls(scene.t));
         if let Some(d) = self.view.d3.as_mut() {
             d.scene = scene;
             d.key = key;

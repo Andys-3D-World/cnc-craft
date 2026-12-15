@@ -113,6 +113,8 @@ impl Runner {
                 match m.run_card(&sdjob::run_line(&fw), n) {
                     Ok(()) => {
                         self.started = Some(job_id);
+                        self.runs += 1;
+                        link.last_done = None;
                         vec![tx.tv("card.started", &[("n", n.to_string())])]
                     }
                     Err(e) => failed(&e),

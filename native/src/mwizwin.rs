@@ -6,7 +6,7 @@
 //! Probestücks (natstore.rs). „$$-Werte mitschreiben“ ($32/$30) geht wie in der App nur verbunden und erst nach
 //! „Übernehmen“ (setpage.rs, run_wizard; FluidNC: nichts schicken, nur sagen). „GRBL aufspielen“ übernimmt und öffnet
 //! die Seite „Board flashen“ mit der mitgelieferten GRBL (flashpage.rs) – geflasht wird erst dort nach Rückfrage.
-//! Das Anpassen der Material-Platte (newPlate) bleibt grau.
+//! Die Material-Platte bekommt die neue Größe, solange darauf nichts eingetragen ist (platejob.rs).
 //!
 //! Art wechseln (Umschalter rechts oben, Bett-Wechsel): wie setMachineMode + switch_to_mode – die zur Art gemerkte
 //! Maschine wird eingestellt (Bett, Baudrate, Laser-Werte). Es wird nie etwas an die Maschine geschickt.
@@ -245,6 +245,7 @@ impl App {
         // die Art (switch_to_mode tut danach nichts mehr: die Maschine passt schon)
         self.set_machine_mode(&kind);
         self.set_bed_size(num(&m, "w"), num(&m, "h"));
+        self.plate_fit_machine(&kind, num(&m, "w"), num(&m, "h"));
         self.set_conn_baud(num(&m, "baud"));
         if kind == "laser" {
             self.set_laser_from(&m);

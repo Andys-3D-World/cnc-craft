@@ -16,6 +16,9 @@ use crate::{import, simextra, simmatview, App};
 // Bearbeiten und Nachschlagen im G-Code-Kasten (✏️, 📚): Oberfläche in edui.rs, Rechnung in simedit.rs / grefwin.rs
 #[path = "simedui.rs"]
 mod edui;
+// Hinweise und Funde der Datei, Text zum Rohteil der Drehbank
+#[path = "simfind.rs"]
+pub mod find;
 use eframe::egui::text::{LayoutJob, TextFormat};
 use eframe::egui::{self, pos2, vec2, Align, Align2, Color32, Key, Layout, Modifiers, Pos2, Rect, Response, RichText, Sense, Stroke, StrokeKind, UiBuilder};
 use serde_json::{json, Value};
@@ -1053,6 +1056,7 @@ impl App {
                     ui.ctx().request_repaint();
                 }
             }
+            self.sim_lathe_legend(ui, r);
             return;
         }
         let now = self.sim.now();
@@ -1498,38 +1502,6 @@ impl App {
             }
         });
     }
-
-    fn sim_notes_box(&mut self, ui: &mut egui::Ui) {
-        let Some(p) = self.sim.prog() else { return };
-        if p.notes.is_empty() {
-            return;
-        }
-        let rows: Vec<(u32, String)> = p.notes.iter().map(|n| (n.line, self.note_text(n))).collect();
-        let tx = &self.tx;
-        let mut jump = None;
-        sim_box(ui, &format!("⚠ {}", tx.t("sim.noteTitle")), &rows.len().to_string(), WARNING, |ui| {
-            egui::ScrollArea::vertical().id_salt("sim-notes").max_height(130.0).auto_shrink([false, true]).show(ui, |ui| {
-                for (line, text) in &rows {
-                    let mut job = LayoutJob::default();
-                    let lf = TextFormat { font_id: theme::mono(9.4), color: WARNING, ..Default::default() };
-                    job.append(&tx.tv("sim.warnLine", &[("n", (line + 1).to_string())]), 0.0, lf);
-                    job.append(text, 6.0, TextFormat { font_id: theme::font(9.4, W::Regular), color: MUTED, ..Default::default() });
-                    let bg = ui.painter().add(egui::Shape::Noop);
-                    let resp = ui.add(egui::Label::new(job).wrap().sense(Sense::click()));
-                    if resp.hovered() {
-                        ui.painter().set(bg, egui::Shape::rect_filled(resp.rect.expand(2.0), 3.0, Color32::from_white_alpha(13)));
-                    }
-                    if resp.clicked() {
-                        jump = Some(*line);
-                    }
-                }
-            });
-        });
-        if let Some(l) = jump {
-            self.sim.jump_to_line(l, true);
-        }
-    }
-
 }
 
 // ------------------------------------------------------------------ Material (rebuild_carve / update_carve_ui in simw.rs)

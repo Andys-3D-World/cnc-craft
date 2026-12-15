@@ -77,6 +77,7 @@ impl App {
                 self.upd.start_check(ctx, prefs.betas, false);
             }
         }
+        let mut bug = false;
         let (mut open, mut gpu, mut check, mut install, mut skip) = (true, false, false, false, None);
         let blocked = self.upd_blocked();
         let can = updater::target().is_some();
@@ -161,7 +162,7 @@ impl App {
                 h(ui, tx.t("bug.aboutTitle"));
                 small(ui, tx.t("bug.aboutText"));
                 if theme::text_button(ui, icons, Btn::Secondary, Slot::Flow(vec2(200.0, 28.0)), None, &tx.t("bug.title"), true).clicked() {
-                    open_url(crate::a2::ISSUES_URL);
+                    bug = true;
                 }
                 ui.separator();
                 h(ui, tx.t("about.support"));
@@ -220,6 +221,10 @@ impl App {
             if let Some(i) = &self.instance {
                 self.gpu_list = crate::gpu::list(i);
             }
+        }
+        if bug {
+            self.bug_open();
+            open = false;
         }
         if !open {
             self.a2.about = false;

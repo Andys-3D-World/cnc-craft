@@ -189,9 +189,15 @@ pub fn sub(ui: &mut egui::Ui, text: &str) {
 }
 
 /// Aufklapper in einem Kasten (<details>): „▸ Mehr …“, zu Beginn zu, nicht gemerkt
-pub fn more<R>(ui: &mut egui::Ui, id: &str, text: &str, body: impl FnOnce(&mut egui::Ui) -> R) -> Option<R> {
-    let id = egui::Id::unique(("rp-more", id));
-    let open = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
+pub fn more<R>(ui: &mut egui::Ui, name: &str, text: &str, body: impl FnOnce(&mut egui::Ui) -> R) -> Option<R> {
+    let id = egui::Id::unique(("rp-more", name));
+    // „Erweitert“ (Fräse) wird wie in der App gemerkt (ADV_KEY in rpwire.rs)
+    let keep = name == "rp-adv-mill";
+    let open = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or_else(|| {
+        let open = keep && crate::settings::Settings::load().get(crate::remember::KEY_ADV).as_deref() == Some("1");
+        ui.data_mut(|d| d.insert_temp(id, open));
+        open
+    });
     let g = ui.painter().layout(text.to_string(), theme::font(9.75, W::Semi), Color32::PLACEHOLDER, (ui.available_width() - 14.0).max(40.0));
     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), g.size().y.max(18.0)), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, open, text));
@@ -201,6 +207,11 @@ pub fn more<R>(ui: &mut egui::Ui, id: &str, text: &str, body: impl FnOnce(&mut e
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
     if resp.clicked() {
         ui.data_mut(|d| d.insert_temp(id, !open));
+        if keep {
+            let mut own = crate::natstore::Store::load();
+            own.set(crate::remember::KEY_ADV, if open { "0" } else { "1" }.into());
+            let _ = own.save();
+        }
     }
     open.then(|| body(ui))
 }

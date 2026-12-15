@@ -12,7 +12,6 @@
 use crate::machprof::{self, ORIGINS};
 use crate::rpanel::{jn, store_keys};
 use crate::settings::Settings;
-use crate::texts::{Texts, LANGS};
 use crate::theme::{self, W};
 use crate::theme::{MUTED, TEXT};
 use crate::App;
@@ -25,7 +24,9 @@ pub const KEY_EDITOR: &str = "cnc_craft_editor_options";
 
 /// Sprache beim Start: gespeichert (Probestück über App), sonst None
 pub fn start_lang() -> Option<String> {
-    Settings::load().get(KEY_LANG).filter(|l| LANGS.iter().any(|(c, _)| c == l))
+    let st = Settings::load();
+    crate::langpack::load(&st);
+    st.get(KEY_LANG).filter(|l| crate::langpack::known(l))
 }
 
 /// Rasterfang aus den Editor-Einstellungen (Standard aus, 1 mm – options in editorState.ts)
@@ -112,16 +113,7 @@ impl App {
                 let lw = 230.0;
                 // Sprache
                 row(ui, &tx.t("nat.lang"), "", lw, |ui| {
-                    let mut l = tx.lang.clone();
-                    let shown = LANGS.iter().find(|x| x.0 == l).map(|x| x.1).unwrap_or("English");
-                    egui::ComboBox::from_id_salt("prog-lang").selected_text(shown).width(170.0).show_ui(ui, |ui| {
-                        for (c, name) in LANGS {
-                            ui.selectable_value(&mut l, c.to_string(), name);
-                        }
-                    });
-                    if l != tx.lang {
-                        lang = Some(l);
-                    }
+                    lang = crate::langpack::combo(ui, tx, "prog-lang", 170.0, None);
                 });
                 // Einheit (nur Anzeige und Eingabe), hell/dunkel
                 row(ui, &tx.t("unit.select"), &tx.t("unit.selectTip"), lw, |ui| {
@@ -193,8 +185,7 @@ impl App {
             }
         });
         if let Some(l) = lang {
-            self.tx = Texts::new(&l);
-            self.store_lang();
+            self.lang_pick(l);
         }
         if let Some(u) = unit {
             self.unit_choose(u);
@@ -249,6 +240,7 @@ fn row(ui: &mut egui::Ui, text: &str, tip: &str, w: f32, add: impl FnOnce(&mut e
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::texts::{Texts, LANGS};
     use std::collections::HashMap;
 
     fn st(pairs: &[(&str, &str)]) -> Settings {
