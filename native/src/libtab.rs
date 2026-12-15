@@ -1562,7 +1562,13 @@ fn type_geom(ty: &str, defs: &Value) -> Value {
 /// alle Knöpfe einer Reihe gleich hoch. Gibt die angeklickte Art zurück
 fn type_grid(ui: &mut egui::Ui, current: &str, defs: &Value, tx: &Texts) -> Option<&'static str> {
     let gap = 5.0;
-    let cols = if ui.available_width() < 480.0 { 4 } else { 8 };
+    // 8 Spalten wie die App, aber nur, wenn das längste Wort eines Namens hineinpasst (sonst 4, wie @media schmal)
+    let word_w = libdata::TOOL_TYPES
+        .iter()
+        .flat_map(|t| tx.t(&format!("tl.type.{t}")).split_whitespace().map(str::to_string).collect::<Vec<_>>())
+        .map(|w| ui.painter().layout_no_wrap(w, theme::font(8.58, W::Regular), TEXT).size().x)
+        .fold(0.0, f32::max);
+    let cols = if ui.available_width() < 480.0 || (ui.available_width() - gap * 7.0) / 8.0 < word_w + 8.0 { 4 } else { 8 };
     let cw = ((ui.available_width() - gap * (cols as f32 - 1.0)) / cols as f32).floor().max(30.0);
     let font = theme::font(8.58, W::Regular);
     let mut out = None;
@@ -1595,7 +1601,8 @@ fn type_grid(ui: &mut egui::Ui, current: &str, defs: &Value, tx: &Texts) -> Opti
                 let geo = crate::toolpic::side(&type_geom(t, defs), 30.0, 46.0, false, "");
                 crate::toolpic::paint_side(p, pos2((r.center().x - 15.0).round(), r.min.y + 6.0), &geo, None, TEXT, MUTED);
                 let col = if on || resp.hovered() { TEXT } else { MUTED };
-                p.galley_with_override_text_color(pos2(r.center().x - label.size().x / 2.0, r.min.y + 55.0), label, col);
+                // halign Center: der Text steht schon mittig um die x-Stelle
+                p.galley_with_override_text_color(pos2(r.center().x, r.min.y + 55.0), label, col);
                 if resp.clicked() && !on {
                     out = Some(*t);
                 }
@@ -1610,7 +1617,7 @@ fn type_grid(ui: &mut egui::Ui, current: &str, defs: &Value, tx: &Texts) -> Opti
 /// mit der Zahl der Schneiden
 fn tool_preview(ui: &mut egui::Ui, t: &Value, tx: &Texts) {
     egui::Frame::new().fill(Color32::from_rgba_unmultiplied(0, 0, 0, 46)).stroke(Stroke::new(1.0, BORDER)).corner_radius(10).inner_margin(8).show(ui, |ui| {
-        ui.vertical_centered(|ui| {
+        ui.vertical(|ui| {
             ui.set_width(250.0);
             let (r, _) = ui.allocate_exact_size(vec2(250.0, 300.0), Sense::hover());
             let side = crate::toolpic::side(t, 250.0, 300.0, true, &tx.t("tl.g.shankShort"));
