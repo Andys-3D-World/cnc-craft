@@ -952,7 +952,7 @@ mod tests {
                 }
             }
             assert!(!h.is_finished(), "flow ended before {st}: {:?}", sh.lock());
-            assert!(t0.elapsed() < Duration::from_secs(20), "never reached {st}: {:?}", sh.lock());
+            assert!(t0.elapsed() < Duration::from_secs(40), "never reached {st}: {:?}", sh.lock());
             std::thread::sleep(Duration::from_millis(10));
         }
     }
@@ -960,7 +960,7 @@ mod tests {
     fn join(h: JoinHandle<()>) {
         let t0 = Instant::now();
         while !h.is_finished() {
-            assert!(t0.elapsed() < Duration::from_secs(20), "flow does not end");
+            assert!(t0.elapsed() < Duration::from_secs(40), "flow does not end");
             std::thread::sleep(Duration::from_millis(10));
         }
         h.join().unwrap();

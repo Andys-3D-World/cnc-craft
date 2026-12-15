@@ -295,6 +295,13 @@ mod tests {
         ];
         let mut link = Link::default();
         link.attach(rd, wr);
+        // erst wenn das Board sich gemeldet hat: seine Begrüßung zählt sonst als Neustart und bricht das Laden ab
+        let t0 = std::time::Instant::now();
+        while link.watch.snap().reports == 0 {
+            let _ = link.poll(&Texts::new("en"));
+            assert!(t0.elapsed().as_secs() < 5, "no status");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
         let io = crate::probeio::Pio::new(link.handle().unwrap(), link.watch.clone(), link.stop_counter(), Texts::new("en"), Box::new(|_| {}));
         let got = std::thread::spawn(move || run_hal(&io));
         let t0 = std::time::Instant::now();

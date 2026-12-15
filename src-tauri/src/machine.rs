@@ -1690,7 +1690,7 @@ mod tests {
         let (emit, ev) = collect();
         let m = Machine::start(r, w, emit);
         wait_for(&ev, "machine-status", 2).expect("status");
-        m.check_job(job(20000)).unwrap();
+        m.check_job(job(400000)).unwrap();
         thread::sleep(Duration::from_millis(300));
         let t0 = Instant::now();
         m.stop_job().unwrap();
