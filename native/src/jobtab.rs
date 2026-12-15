@@ -66,17 +66,46 @@ impl App {
             shown = self.save_gcode();
         }
         ui.add_space(6.0);
-        for (icon, key, tip) in [("puzzle", "glines.btn", "glines.tip"), ("open", "rp.loadGcode", "rp.loadGcodeTip"), ("clipboard", "sheet.btn", "sheet.tip")] {
-            if mode == "lathe" && key == "sheet.btn" {
-                continue;
-            }
-            let t = self.tx.t(key);
-            if row(ui, &mut self.icons, icon, &t, true).on_hover_text(self.tx.t(tip)).clicked() {
-                match icon {
-                    "puzzle" => self.glines_open(),
-                    "open" => self.load_gcode_file(),
-                    _ => self.sheet_open(),
+        // Datei für Steuerung (nur Fräse, jobout.rs)
+        if mode == "mill" {
+            self.post_rows(ui);
+            ui.add_space(6.0);
+        }
+        let t = self.tx.t("glines.btn");
+        if row(ui, &mut self.icons, "puzzle", &t, true).on_hover_text(self.tx.t("glines.tip")).clicked() {
+            self.glines_open();
+        }
+        ui.add_space(6.0);
+        // .rd-Datei: nur mit einer Ruida als gewählter Maschine (only-ruida)
+        if self.rd_shown() {
+            let t = self.tx.t("rd.save");
+            if row(ui, &mut self.icons, "save", &t, true).on_hover_text(self.tx.t("rd.saveTip")).clicked() {
+                let out = self.save_rd();
+                for (_, l) in &out {
+                    self.log(l.clone());
                 }
+                shown.lines = out;
+            }
+            ui.add_space(6.0);
+        }
+        // „G-Code für Maschine laden“ und daneben 🎬 (den geladenen Job in der Simulation zeigen)
+        {
+            let (r, _) = ui.allocate_exact_size(vec2(w, 28.0), Sense::hover());
+            let (a, b) = (egui::Rect::from_min_max(r.min, egui::pos2(r.max.x - 39.0, r.max.y)), egui::Rect::from_min_max(egui::pos2(r.max.x - 34.0, r.min.y), r.max));
+            let t = self.tx.t("rp.loadGcode");
+            if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::At(a), Some("open"), &t, true).on_hover_text(self.tx.t("rp.loadGcodeTip")).clicked() {
+                self.load_gcode_file();
+            }
+            if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::At(b), Some("play"), "", true).on_hover_text(self.tx.t("rp.simJobTip")).clicked() {
+                self.sim_loaded_job();
+            }
+        }
+        ui.add_space(6.0);
+        // Einrichteblatt: in der App unter Maschine → Fahren („Position & Job“); bleibt hier, bis es dort steht
+        if mode != "lathe" {
+            let t = self.tx.t("sheet.btn");
+            if row(ui, &mut self.icons, "clipboard", &t, true).on_hover_text(self.tx.t("sheet.tip")).clicked() {
+                self.sheet_open();
             }
             ui.add_space(6.0);
         }
@@ -93,6 +122,15 @@ impl App {
         ui.ctx().data_mut(|d| d.insert_temp(id, shown));
         // SD-Karte des Boards (sdcard.rs): nur mit einer Maschine im WLAN
         self.card_section(ui);
+        // Vor dem Start (not-cut not-lathe) und Werkzeuge im Auftrag (only-mill) – jobout.rs
+        if mode != "lathe" {
+            ui.add_space(8.0);
+            self.checklist_section(ui);
+        }
+        if mode == "mill" {
+            ui.add_space(8.0);
+            self.job_tools_section(ui);
+        }
     }
 
     /// Knopf der linken Leiste: „G-Code speichern“ bzw. „Simulation“ wie im Reiter, Hinweise erscheinen dort

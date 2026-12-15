@@ -673,7 +673,7 @@ pub(crate) fn tool_label(tools: &[Value], i: usize) -> String {
     format!("T{} · Ø{} · {}", i + 1, libdata::fmt(libdata::num(t, "diameter")), libdata::text(t, "name"))
 }
 /// Farbe des Werkzeugs nach Nummer (toolColor)
-fn tool_color(i: usize) -> egui::Color32 {
+pub(crate) fn tool_color(i: usize) -> egui::Color32 {
     const C: [&str; 8] = ["#ff9f43", "#c084fc", "#f472b6", "#a3e635", "#e2b882", "#94a3b8", "#818cf8", "#fda4af"];
     crate::libtab::hex(C[i % C.len()])
 }

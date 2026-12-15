@@ -299,6 +299,8 @@ mod rotarywrap;
 #[path = "../../src-tauri/src/spindlestart.rs"]
 #[allow(dead_code)]
 mod spindlestart;
+#[path = "../../src-tauri/src/toolgroups.rs"]
+mod toolgroups;
 #[path = "../../src-tauri/src/startheight.rs"]
 #[allow(dead_code)]
 mod startheight;
@@ -776,6 +778,7 @@ mod jogkeys;
 mod ovpanel;
 mod holdjog;
 mod jobtab;
+mod jobout;
 mod lathewin;
 mod plotwin;
 mod libdata;
