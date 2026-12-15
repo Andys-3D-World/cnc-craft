@@ -5,8 +5,7 @@
 //! `previewSvg`), der Test `calc_is_the_app_code` hält sie Zeichen für Zeichen gleich.
 //! Schrift wie traceGlyphs/traceText der App, hier aus der Schriftdatei (textshape.rs) statt im Browser; Symbole aus der
 //! Formen-Bibliothek (shapelib.rs) und nameicons.rs, der SVG-Pfad wie getPointAtLength gleichmäßig abgetastet.
-//! Noch nicht im Probestück: Symbole in der Vorschau ziehen (Größe, Drehung und Löschen gehen) und ein eigenes SVG
-//! wählen (ein gespeichertes eigenes Symbol bleibt erhalten und wird mitgerechnet).
+//! Symbole lassen sich in der Vorschau anklicken und ziehen; ein eigenes Symbol kommt aus einer SVG-Datei (svg_rings).
 //! Aufs Bett wie place(): eine Gruppe in der Bettmitte (Schnitt, Gravur-Fläche, Ritzlinien); ein eigenes Teil
 //! (Innenteil „separate part“) 8 mm darüber als zweite Gruppe.
 use super::boxkit::area_lines;
@@ -171,6 +170,47 @@ pub fn symbol_list() -> Vec<(String, String)> {
     v
 }
 
+/// SVG-Datei → geschlossene Konturen (mm, y nach oben), höchstens 200 Stück mit je etwa 400 Punkten (svg_rings der App)
+pub fn svg_rings(text: &str) -> Vec<Vec<XY>> {
+    let Ok(d) = crate::svgdoc::read(text) else { return Vec::new() };
+    let mut rings: Vec<Vec<XY>> = d.paths.iter().filter(|p| p.closed && p.pts.len() >= 3).map(|p| p.pts.iter().map(|&(x, y)| [x, y]).collect()).collect();
+    for c in &d.circles {
+        let [cx, cy, r] = c.c;
+        rings.push(
+            (0..48)
+                .map(|i| {
+                    let a = (i as f64 / 48.0) * std::f64::consts::PI * 2.0;
+                    [cx + r * a.cos(), cy + r * a.sin()]
+                })
+                .collect(),
+        );
+    }
+    rings.truncate(200);
+    for r in &mut rings {
+        let k = r.len().div_ceil(400);
+        if k > 1 {
+            *r = r.iter().step_by(k).copied().collect();
+        }
+    }
+    rings
+}
+
+/// liegt der Punkt in der Fläche (gerade/ungerade über alle Ringe)?
+fn hits(m: &Multi, q: XY) -> bool {
+    let mut on = false;
+    for r in m.iter().flatten() {
+        let mut j = r.len().wrapping_sub(1);
+        for i in 0..r.len() {
+            let ([ax, ay], [bx, by]) = (r[j], r[i]);
+            if (ay > q[1]) != (by > q[1]) && q[0] < ax + (q[1] - ay) * (bx - ax) / (by - ay) {
+                on = !on;
+            }
+            j = i;
+        }
+    }
+    on
+}
+
 // ------------------------------------------------------------------ Schrift
 
 /// Text-Konturen (Gerade/Ungerade) als Fläche wie text_region; offene Linien zählen nicht
@@ -206,8 +246,8 @@ fn trace_kind(kind: &str, tp: &str, tr: &mut Traced) -> Result<bool, Fail> {
 // ------------------------------------------------------------------ Aufs Bett
 
 /// Teile wie place() in namegl.rs: Schnitt + Gravur-Fläche + Ritzlinien als eine Gruppe in der Bettmitte; ein eigenes
-/// Teil (top) um die doppelte Hebung darüber, die Ritzlinien dann dort
-fn layout_of(r: &Res, bed: XY, label: &str) -> (Vec<Part>, Layout) {
+/// Teil (top) um die doppelte Hebung darüber, die Ritzlinien dann dort. Dritter Wert: diese Hebung (mm)
+fn layout_of(r: &Res, bed: XY, label: &str) -> (Vec<Part>, Layout, f64) {
     let u = union(&[r.cut.clone(), r.engrave.clone(), r.top.clone()]).unwrap_or_default();
     let (mut x0, mut y0, mut x1, mut y1) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
     for p in &u {
@@ -240,7 +280,7 @@ fn layout_of(r: &Res, bed: XY, label: &str) -> (Vec<Part>, Layout) {
         }
         parts.push(Part { lines: top, label });
     }
-    (parts, Layout::Offset([dx, dy]))
+    (parts, Layout::Offset([dx, dy]), 2.0 * lift)
 }
 
 pub struct NameGen {
@@ -251,8 +291,14 @@ pub struct NameGen {
     syms: RefCell<HashMap<String, Multi>>,
     /// letztes fertiges Ergebnis (Symbol hinten anfügen)
     last: RefCell<Option<Res>>,
+    /// so viel höher als der Schnitt liegt das eigene Teil in der Vorschau (mm)
+    up: std::cell::Cell<f64>,
+    /// gezogenes Symbol: Nummer, Anfang in mm
+    drag: Option<(usize, XY)>,
     add: String,
     sel: usize,
+    /// im gewählten SVG war keine geschlossene Form
+    own_none: bool,
 }
 
 impl Default for NameGen {
@@ -263,8 +309,11 @@ impl Default for NameGen {
             missing: RefCell::new(HashMap::new()),
             syms: RefCell::new(HashMap::new()),
             last: RefCell::new(None),
+            up: Default::default(),
+            drag: None,
             add: "heart".into(),
             sel: 0,
+            own_none: false,
         }
     }
 }
@@ -312,9 +361,41 @@ impl NameGen {
         } else if r.pieces > 1 {
             warn.push(tx.tv("ng.pieces", &[("n", r.pieces.to_string())]));
         }
-        let (parts, layout) = layout_of(r, c.bed, &o.text);
+        let (parts, layout, up) = layout_of(r, c.bed, &o.text);
+        self.up.set(up);
         let key = if r.top.is_empty() { "ng.done" } else { "ng.doneLayer" };
         GOut { parts, layout, info: vec![info], warn, done: tx.tv(key, &[("w", to_fixed(r.w, 1)), ("h", to_fixed(r.h, 1))]) }
+    }
+
+    /// Symbol unter dem Punkt (mm in der Vorschau), das oberste zuerst; auch im eigenen Teil darüber
+    fn sym_at(&self, q: XY) -> Option<usize> {
+        let last = self.last.borrow();
+        let r = last.as_ref().filter(|r| r.syms.len() == self.o.syms.len())?;
+        (0..r.syms.len()).rev().find(|&i| hits(&r.syms[i], q) || (self.up.get() > 0.0 && hits(&r.syms[i], [q[0], q[1] - self.up.get()])))
+    }
+    /// Symbol um (dx, dy) mm verschieben (die Lage ist in Teilen der Schrifthöhe gespeichert)
+    fn move_sym(&mut self, i: usize, d: XY) {
+        let unit = self.last.borrow().as_ref().map_or(0.0, |r| r.unit);
+        if let Some(q) = self.o.syms.get_mut(i).filter(|_| unit > 0.0 && d[0].abs() + d[1].abs() > 0.01) {
+            q.x += d[0] / unit;
+            q.y += d[1] / unit;
+        }
+    }
+    /// eigenes Symbol aus einer SVG-Datei: die neue ersetzt die alte, auch wenn sie keine Form hat
+    fn set_own(&mut self, text: &str) {
+        self.o.own = svg_rings(text);
+        self.own_none = self.o.own.is_empty();
+        if !self.own_none {
+            self.add_sym("own".into());
+        }
+    }
+    fn pick_own(&mut self) {
+        let exts = crate::import::dialog_exts(&["svg"]);
+        let list: Vec<&str> = exts.iter().map(String::as_str).collect();
+        let Some(p) = rfd::FileDialog::new().add_filter("SVG", &list).pick_file() else { return };
+        let ok = std::fs::metadata(&p).is_ok_and(|m| m.len() <= crate::import::MAX_FILE);
+        let text = ok.then(|| std::fs::read(&p).ok()).flatten().map(|b| crate::import::decode_text(&b)).unwrap_or_default();
+        self.set_own(&text);
     }
 
     /// Symbol hinzufügen: hinten an den Namen bzw. hinter das letzte Symbol, leicht überlappend (add_sym)
@@ -340,6 +421,51 @@ impl Generator for NameGen {
     }
     fn key(&self) -> &'static str {
         "nameGen"
+    }
+    fn opened(&mut self, _a: &super::around::Around) {
+        self.drag = None;
+        self.own_none = false;
+    }
+    fn has_overlay(&self) -> bool {
+        true
+    }
+    /// Symbol anklicken = auswählen, ziehen = verschieben; das gewählte ist blau gestrichelt umrandet
+    fn overlay(&mut self, p: &egui::Painter, r: &egui::Response, m: &super::look::MapMm) {
+        if r.drag_started_by(egui::PointerButton::Primary) {
+            let at = r.ctx.input(|i| i.pointer.press_origin()).map(|q| m.mm(q));
+            self.drag = at.and_then(|q| self.sym_at(q).map(|i| (i, q)));
+        } else if r.clicked() {
+            if let Some(i) = r.interact_pointer_pos().and_then(|q| self.sym_at(m.mm(q))) {
+                self.sel = i;
+            }
+        }
+        let here = r.hover_pos().or(r.interact_pointer_pos()).map(|q| m.mm(q));
+        let mut d = [0.0, 0.0];
+        if let Some((i, a)) = self.drag {
+            self.sel = i;
+            if let Some(q) = here {
+                d = [q[0] - a[0], q[1] - a[1]];
+            }
+            if r.drag_stopped() {
+                self.drag = None;
+                self.move_sym(i, d);
+                return;
+            }
+            if !r.dragged() {
+                self.drag = None;
+            }
+        }
+        if self.drag.is_some() || here.is_some_and(|q| self.sym_at(q).is_some()) {
+            r.ctx.set_cursor_icon(egui::CursorIcon::Move);
+        }
+        let last = self.last.borrow();
+        let Some(area) = last.as_ref().filter(|r| r.syms.len() == self.o.syms.len()).and_then(|r| r.syms.get(self.sel)) else { return };
+        let stroke = egui::Stroke::new(1.5, egui::Color32::from_rgb(0x4e, 0xa8, 0xff));
+        for ring in area.iter().flatten().filter(|r| r.len() > 2) {
+            let mut v: Vec<egui::Pos2> = ring.iter().map(|q| m.to([q[0] + d[0], q[1] + d[1]])).collect();
+            v.push(v[0]);
+            p.extend(egui::Shape::dashed_line(&v, stroke, 5.0, 4.0));
+        }
     }
     fn store_key(&self) -> &'static str {
         "cnc_craft_namegen"
@@ -473,6 +599,17 @@ impl Generator for NameGen {
         if let Some(id) = add {
             self.add_sym(id);
         }
+        ui.label("");
+        if ui.button(format!("📂 {}", tx.t("ng.ownSym"))).clicked() {
+            self.pick_own();
+        }
+        ui.end_row();
+        if self.own_none {
+            ui.label("");
+            ui.label(egui::RichText::new(tx.t("ng.ownNone")).color(crate::theme::WARNING));
+            ui.end_row();
+        }
+        super::boxkit::hint(ui, tx.t("ng.symHint"));
         if !self.o.syms.is_empty() {
             let names: Vec<String> = self
                 .o
@@ -682,6 +819,46 @@ mod tests {
         assert!((r.w - 120.0).abs() < 1e-9, "{}", r.w);
         assert_eq!(r.syms.len(), 1);
         assert!(!r.syms[0].is_empty());
+    }
+
+    /// Symbol in der Vorschau treffen und ziehen: danach liegt es genau um die gezogene Strecke versetzt
+    #[test]
+    fn symbols_move_with_the_mouse() {
+        let mut g = NameGen { o: Opts { connect: "none".into(), ..defaults() }, ..Default::default() };
+        let tx = Texts::new("en");
+        let calc = |g: &NameGen| {
+            let r = g.result(&g.o.read(), &mut fixed_need).unwrap().unwrap();
+            g.out_of(&ctx(&tx), &g.o, &r, vec![]);
+            *g.last.borrow_mut() = Some(r.clone());
+            bounds(&r.syms[0])
+        };
+        let a = calc(&g);
+        let mid = [(a.x0 + a.x1) / 2.0, (a.y0 + a.y1) / 2.0];
+        assert_eq!(g.sym_at(mid), Some(0));
+        assert_eq!(g.sym_at([a.x1 + 5.0, mid[1]]), None);
+        g.move_sym(0, [7.5, -4.0]);
+        let b = calc(&g);
+        assert!((b.x0 - a.x0 - 7.5).abs() < 1e-9 && (b.y0 - a.y0 + 4.0).abs() < 1e-9, "{a:?} {b:?}");
+        // zu kurz gezogen = nur ausgewählt
+        let before = g.o.clone();
+        g.move_sym(0, [0.004, 0.004]);
+        assert_eq!(g.o, before);
+    }
+
+    /// eigenes SVG: geschlossene Formen und Kreise, offene Linien zählen nicht; ohne Form nur ein Hinweis
+    #[test]
+    fn own_symbol_from_an_svg_file() {
+        let mut g = NameGen::default();
+        g.set_own(r#"<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="20mm" viewBox="0 0 40 20"><rect x="0" y="0" width="20" height="20"/><circle cx="30" cy="10" r="5"/><path d="M0 0 L5 5"/></svg>"#);
+        assert_eq!((g.o.own.len(), g.o.own[1].len(), g.own_none), (2, 48, false));
+        assert_eq!((g.o.syms.len(), g.o.syms[1].id.as_str(), g.sel), (2, "own", 1));
+        let r = g.result(&g.o.read(), &mut fixed_need).unwrap().unwrap();
+        assert!(!r.syms[1].is_empty());
+        let back = NameGen { o: { let mut h = NameGen::default(); h.load(&g.save()); h.o }, ..Default::default() };
+        assert_eq!(back.o.own, g.o.own);
+        g.set_own("<svg></svg>");
+        assert!(g.o.own.is_empty() && g.own_none && g.o.syms.len() == 2);
+        assert!(crate::gens::boxkit::missing(&["ng.ownSym", "ng.ownNone", "ng.symHint"].map(String::from)).is_empty());
     }
 
     #[test]

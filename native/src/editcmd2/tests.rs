@@ -431,7 +431,7 @@ fn tiles_count_and_refusals() {
     assert_eq!(tile_grid(150.0, 50.0, 100.0, 100.0), (2.0, 1.0));
     assert_eq!(tile_grid(100.0, 100.0, 100.0, 100.0), (1.0, 1.0));
     assert_eq!(TileOpts { w: 1.0, h: f64::NAN, beds: true, marks: true }.size([300.0, 200.0]), (5.0, 200.0));
-    let shapes = vec![rect("a", 0.0, 0.0, 300.0, 100.0), json!({ "id": "img", "type": "image", "x": 0, "y": 0, "w": 9, "h": 9 })];
+    let shapes = vec![rect("a", 0.0, 0.0, 300.0, 100.0), crate::imgcut::tests::image("img")];
     let o = TileOpts { w: 100.0, h: 100.0, beds: false, marks: false };
     let mut p = proj(&shapes);
     let mut ed = ed_with(&[]);
@@ -439,7 +439,11 @@ fn tiles_count_and_refusals() {
     assert_eq!(keys(&out.msgs), ["tile.select"]);
     let mut ed = ed_with(&[0, 1]);
     let (out, _) = run(&mut p, &mut ed, |s, sel, seed| tiles(s, sel, seed, &o, [300.0, 200.0], &ctx()));
-    assert_eq!(keys(&out.msgs), ["nat.tileImages"]);
+    // Bild 400 × 200 an den Grenzen geteilt, jedes Stück in seiner Kachel (Welt-Pixel: Kacheln 200 breit)
+    assert_eq!(keys(&out.msgs), ["tile.done"]);
+    let imgs: Vec<&Value> = p.shapes().iter().filter(|s| s["type"] == "image").collect();
+    assert_eq!(imgs.iter().map(|s| s["img"]["pw"].as_f64().unwrap()).collect::<Vec<_>>(), [20.0, 20.0]);
+    let mut p = proj(&shapes);
     // mehr als 400 Kacheln (unter 5 mm zählt als 5 mm: 60 × 20)
     let mut ed = ed_with(&[0]);
     let tiny = TileOpts { w: 5.0, h: 1.0, ..o.clone() };

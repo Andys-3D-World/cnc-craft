@@ -1,7 +1,6 @@
 //! FALTSCHACHTEL (Karton für Laser/Plotter) – Felder, Vorgaben und Grenzen wie src-ui/fold.rs + gens2.rs (fold_def, fold_load,
 //! fold_place), Rechnung `fold_box()` aus src-tauri/src/foldbox.rs.
-//! Anders als die App: die Falz-Linien kommen in dieselbe Ebene wie der Schnitt (das Probestück hat keine Ebenen-Verwaltung,
-//! die App legt „FOLD-SCORE“/„FOLD-PERF“ an), und die Tiefen für die Fräse (Kontur ganz durch, Falz flach) fehlen.
+//! Falz-Ebene („FOLD-SCORE“/„FOLD-PERF“) und die Tiefen für die Fräse (Kontur ganz durch, Falz flach) setzt genpost.rs.
 use super::boxkit::msg;
 use super::{check, num, pick, take_bool, take_enum, take_num, Ctx, Generator, Layout, Line, Out, Part};
 use crate::foldbox::{fold_box, FoldBoxOptions};
@@ -50,11 +49,13 @@ fn defaults() -> Opts {
 
 pub struct FoldBox {
     o: Opts,
+    /// Laser-Ebenen beim Öffnen (für die Hinweise zur Falz-Ebene)
+    layers: Vec<Value>,
 }
 
 impl Default for FoldBox {
     fn default() -> Self {
-        FoldBox { o: defaults() }
+        FoldBox { o: defaults(), layers: Vec::new() }
     }
 }
 
@@ -97,6 +98,15 @@ impl Generator for FoldBox {
     }
     fn key(&self) -> &'static str {
         "foldBox"
+    }
+    fn group_prefix(&self, _part: usize) -> &'static str {
+        "foldbox"
+    }
+    fn opened(&mut self, a: &super::around::Around) {
+        self.layers = a.layers.clone();
+    }
+    fn cache_key(&self) -> String {
+        format!("{}|{}", self.save(), json!(self.layers))
     }
     fn store_key(&self) -> &'static str {
         "cnc_craft_fold_box"
@@ -185,7 +195,7 @@ impl Generator for FoldBox {
         lines.push(Line::closed(xy(&r["outline"]), "outside"));
         let (w, h) = (n(&r["w"]), n(&r["h"]));
         let (iw, id, ih) = (n(&r["inner"]["w"]), n(&r["inner"]["d"]), n(&r["inner"]["h"]));
-        let info = vec![
+        let mut info = vec![
             tx.tv("fold.info", &[("w", to_fixed(w, 0)), ("h", to_fixed(h, 0)), ("iw", to_fixed(iw, 1)), ("id", to_fixed(id, 1)), ("ih", to_fixed(ih, 1)),
                 ("ow", to_fixed(n(&r["outer"]["w"]), 1)), ("od", to_fixed(n(&r["outer"]["d"]), 1)), ("oh", to_fixed(n(&r["outer"]["h"]), 1)),
                 ("tuck", to_fixed(n(&r["lengths"]["tuck"]), 1))]),
@@ -195,10 +205,16 @@ impl Generator for FoldBox {
         if w > c.bed[0] + 1e-6 || h > c.bed[1] + 1e-6 {
             warn.push(tx.tv("fold.warnBed", &[("w", to_fixed(c.bed[0], 0)), ("h", to_fixed(c.bed[1], 0))]));
         }
+        if laser {
+            let (i, w) = crate::genpost::fold_notes(c, &self.layers, perf);
+            info.push(i);
+            warn.extend(w);
+        }
         Out {
             // Plasma: die App sperrt „Aufs Bett“ (kein Falz-Schnitt möglich)
             parts: if plasma { Vec::new() } else { vec![Part { lines, label: tx.t("fold.title") }] },
-            layout: Layout::Keep,
+            // in die Bettmitte, zu groß: ab der linken unteren Ecke
+            layout: Layout::Offset([((c.bed[0] - w) / 2.0).max(0.0), ((c.bed[1] - h) / 2.0).max(0.0)]),
             info,
             warn,
             done: tx.tv("fold.done", &[("w", to_fixed(w, 0)), ("h", to_fixed(h, 0))]),
@@ -253,7 +269,7 @@ mod tests {
         assert!(!FoldBox::default().build(&plasma).ok());
         let mut keys: Vec<String> = ["fold.style", "fold.sizeMode", "fold.inside", "fold.outside", "fold.width", "fold.depth", "fold.height", "fold.thickness", "fold.flap",
             "fold.clearance", "fold.lock", "fold.windowW", "fold.windowH", "fold.hang", "fold.foldOut", "fold.info", "fold.warnBed", "fold.done", "fold.modePlasma",
-            "fold.modeMill", "fold.err.thickness", "fold.err.small", "fold.err.flapShort", "fold.err.geometry", "fold.warn.thick", "fold.warn.flapShort", "fold.warn.windowHalf"]
+            "fold.modeMill", "fold.infoLayer", "fold.infoPerf", "fold.warnPower", "fold.warnPerf", "fold.layerScore", "fold.layerPerf", "laser.defCut", "fold.err.thickness", "fold.err.small", "fold.err.flapShort", "fold.err.geometry", "fold.warn.thick", "fold.warn.flapShort", "fold.warn.windowHalf"]
             .map(String::from).to_vec();
         for k in STYLES {
             keys.extend([format!("fold.style.{k}"), format!("fold.how.{k}")]);

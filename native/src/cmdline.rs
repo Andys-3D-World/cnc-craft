@@ -271,7 +271,7 @@ impl App {
         }
     }
 
-    fn finish_line(&mut self, closed: bool) {
+    pub(crate) fn finish_line(&mut self, closed: bool) {
         let mut pts = std::mem::take(&mut self.ed.line);
         pts.dedup_by(|a, b| (a[0] - b[0]).abs() < 1e-9 && (a[1] - b[1]).abs() < 1e-9);
         if let Some(s) = edit::line_shape(&mut self.ed.seed, &pts, closed) {

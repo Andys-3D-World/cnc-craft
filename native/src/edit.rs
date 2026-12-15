@@ -352,6 +352,10 @@ impl Editor {
             }
         }
     }
+    /// Gegenstück zu take_moving (selgrip.rs rechnet aus dem Stand vor dem Ziehen)
+    pub fn put_moving(&mut self, orig: Vec<Value>) {
+        self.moving = Some(orig);
+    }
     /// Formen vor dem Ziehen herausgeben, ohne einen Schritt einzutragen (bedgrid.rs trägt Ziehen + Umlegen als einen ein)
     pub fn take_moving(&mut self) -> Option<Vec<Value>> {
         self.moving.take()

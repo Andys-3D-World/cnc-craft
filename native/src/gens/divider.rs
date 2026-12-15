@@ -1,11 +1,11 @@
 //! FÄCHER-EINSATZ (Teiler für Kisten und Schubladen) – Felder, Vorgaben und Grenzen wie src-ui/dv.rs + gens2.rs (div_def, div_load,
 //! div_insert), Rechnung `divider()` aus src-tauri/src/slotparts.rs. Teile in Reihen wie `layout_parts` (Abstand: der Fräser muss
-//! durchpassen). Ohne die Schaltfläche „Maße der letzten Box“ (das Probestück liest keine Einstellungen anderer Fenster).
+//! durchpassen). „Maße der letzten Box“: Innenmaße und Material aus den gespeicherten Werten des Kisten-Generators.
 use super::boxkit::{area_lines, msg};
 use super::{num, pick, take_bool, take_enum, take_num, take_text, Ctx, Generator, Layout, Out, Part};
 use crate::jsmath::{js_num, to_fixed};
 use crate::polyclip::Multi;
-use crate::slotparts::{divider, layout_parts, DividerOptions};
+use crate::slotparts::{divider, from_box, layout_parts, DividerOptions};
 use eframe::egui;
 use serde_json::{json, Value};
 
@@ -20,6 +20,8 @@ pub struct Divider {
     by: Option<String>,
     /// Fräser-Ø: None = der des Betts, sonst 6
     tool: Option<f64>,
+    /// Innenmaße der zuletzt erstellten Box (from_box), wenn sie zu einem Einsatz passt
+    from: Option<Value>,
 }
 
 fn defaults() -> DividerOptions {
@@ -46,7 +48,7 @@ fn defaults() -> DividerOptions {
 
 impl Default for Divider {
     fn default() -> Self {
-        Divider { o: defaults(), by: None, tool: None }
+        Divider { o: defaults(), by: None, tool: None, from: None }
     }
 }
 
@@ -84,6 +86,12 @@ impl Divider {
     }
 }
 
+/// Maße übernehmen wie from_box() im Fenster: auf 2 Stellen gerundet, als Innenmaße
+fn take_box(o: &mut DividerOptions, b: &Value) {
+    let f = |k: &str| to_fixed(b[k].as_f64().unwrap_or(0.0), 2).parse::<f64>().unwrap_or(0.0);
+    (o.width, o.depth, o.height, o.thickness, o.outside) = (f("width"), f("depth"), f("height"), f("thickness"), false);
+}
+
 impl Generator for Divider {
     fn look(&self, c: &Ctx, out: &Out) -> super::look::Look {
         // wie dv.rs der App: Längs-, Quer- und Bodenteile in eigenen Holztönen
@@ -111,7 +119,7 @@ impl Generator for Divider {
         "div.place"
     }
     fn reset(&mut self) {
-        *self = Divider::default();
+        *self = Divider { from: self.from.take(), ..Divider::default() };
     }
     fn load(&mut self, saved: &str) {
         let Ok(s) = serde_json::from_str::<Value>(saved) else { return };
@@ -135,6 +143,9 @@ impl Generator for Divider {
         })
         .to_string()
     }
+    fn opened(&mut self, a: &super::around::Around) {
+        self.from = a.last_box.as_ref().and_then(from_box);
+    }
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
         let tx = c.tx;
         let mut by = if self.milling(c) { "mill" } else { "laser" }.to_string();
@@ -156,6 +167,15 @@ impl Generator for Divider {
         if o.outside && o.outer == "none" {
             num(ui, tx.t("div.wall"), &mut o.wall, 0.0, 200.0, 0.5, "mm");
         }
+        ui.label("");
+        let b = ui.add_enabled(self.from.is_some(), egui::Button::new(tx.t("div.fromBox")));
+        let tip = tx.t(if self.from.is_some() { "div.fromBoxTip" } else { "div.fromBoxNone" });
+        if b.on_hover_text(&tip).on_disabled_hover_text(tip).clicked() {
+            if let Some(v) = &self.from {
+                take_box(o, v);
+            }
+        }
+        ui.end_row();
         num(ui, tx.t("div.thickness"), &mut o.thickness, 0.5, 100.0, 0.1, "mm");
         // Spaltenbreiten angegeben: die Zahl der Spalten ergibt sich daraus (in der App ist das Feld dann gesperrt)
         if o.col_sizes.trim().is_empty() {
@@ -239,6 +259,25 @@ mod tests {
         // Fach: (200 − 3 · 3 mm Wand) / 4 = 47.75 breit, (150 − 2 · 3) / 3 = 48 tief
         assert!(o.info[0].contains("47.8") || o.info[0].contains("47.75"), "{}", o.info[0]);
         assert!(o.info[0].contains("48"), "{}", o.info[0]);
+    }
+
+    /// Maße der letzten Box: Innenmaße und Material, immer als Innenmaß; ohne passende Box gibt es nichts zu übernehmen
+    #[test]
+    fn size_of_the_last_box() {
+        use super::super::around::Around;
+        let mut g = Divider::default();
+        let lb = |v: Value| Around { last_box: Some(v), ..Default::default() };
+        g.opened(&lb(json!({ "type": "open", "w": 206.0, "d": 106.0, "h": 53.0, "t": 3.0, "inner": false })));
+        g.o.outside = true;
+        take_box(&mut g.o, &g.from.clone().unwrap());
+        assert_eq!((g.o.width, g.o.depth, g.o.height, g.o.thickness, g.o.outside), (200.0, 100.0, 50.0, 3.0, false));
+        g.opened(&lb(json!({ "type": "hexagon", "w": 206.0, "d": 106.0, "h": 53.0, "t": 3.0 })));
+        assert!(g.from.is_none());
+        // die Werte des eigenen Kisten-Generators passen dazu
+        let b: Value = serde_json::from_str(&crate::gens::boxgen::BoxGen::default().save()).unwrap();
+        g.opened(&lb(b));
+        assert!(g.from.is_some());
+        assert!(crate::gens::boxkit::missing(&["div.fromBox", "div.fromBoxTip", "div.fromBoxNone"].map(String::from)).is_empty());
     }
 
     #[test]

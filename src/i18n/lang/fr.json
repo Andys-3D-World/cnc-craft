@@ -8765,7 +8765,6 @@
   "nat.date.long": "{d} {m} {y}",
   "nat.date.iso": "AAAA-MM-JJ",
   "nat.birth.noImages": "Les images personnelles ne fonctionnent pas encore dans la version d’essai – utilisez l’application normale.",
-  "nat.tileImages": "[Tuiles] La version d’essai ne peut pas encore découper les images en tuiles – retirez les images de la sélection ou découpez dans l’application normale.",
   "nat.lib.note": "Les modifications faites ici restent dans la version d'essai : elle lit les bibliothèques de l'application normale, mais enregistre ses propres modifications dans un fichier séparé. L'application normale ne les voit pas.",
   "nat.lib.reset": "Valeurs de l'app",
   "nat.lib.resetTip": "Oublier les modifications de la version d'essai pour cette bibliothèque et afficher à nouveau les valeurs de l'application normale",

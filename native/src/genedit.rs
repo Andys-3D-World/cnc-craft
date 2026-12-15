@@ -251,6 +251,7 @@ impl App {
         // Bilder des alten Laufs gehen mit ins Fenster (imageOfShape / withSettings der App)
         let pics: Vec<(String, Vec<u8>)> =
             self.project.shapes().iter().filter(|s| s.get("gen").and_then(|x| x.get("id")) == g.get("id") && s.get("type").and_then(Value::as_str) == Some("image")).filter_map(image_of_shape).collect();
+        self.gens_around(false);
         if self.gens.open_edit(native_key(&ty), &settings, &pics) {
             EDIT.with(|e| e.borrow_mut().run = Some((g["id"].as_str().unwrap_or("").to_string(), ty, angle)));
         }
@@ -280,7 +281,7 @@ impl App {
     }
 
     /// Formen eines Generators aufs Bett (main.rs): prüfen, kennzeichnen; beim Bearbeiten die alten ersetzen
-    pub(crate) fn gen_placed(&mut self, mut made: Vec<Value>, kind: &str, settings: &str, edit: bool, done: String) {
+    pub(crate) fn gen_placed(&mut self, mut made: Vec<Value>, kind: &str, settings: &str, edit: bool, done: String, over: Option<&crate::gens::OverImage>) {
         let mode = self.project.bed_mode(self.project.active).to_string();
         let warns = check_made(&mut made, self.project.bed, &mode, &self.tx);
         let settings: Value = serde_json::from_str(settings).unwrap_or(Value::Null);
@@ -320,7 +321,7 @@ impl App {
             if let Some(ty) = app_type(kind).filter(|_| truthy(&settings)) {
                 let _ = tag_run(&mut made, ty, &settings, None, &json!(id));
             }
-            self.ed.add(&mut self.project, made);
+            crate::genpost::add_over(&mut self.ed, &mut self.project, made, over);
         }
         self.refresh(false);
         self.log(done);

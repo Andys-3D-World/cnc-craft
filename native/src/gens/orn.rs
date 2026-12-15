@@ -4,7 +4,7 @@
 //! über fontlib.rs/textshape.rs (die App zeichnet sie im Browser nach – die Text-Linien weichen leicht ab).
 //! Aufs Bett wie orn_place: Anhänger in die Bettmitte (Schnitt + Gravur-Fläche + Ritzlinien eine Gruppe), Name als eigene
 //! Schicht 8 mm darüber, Grundplatte (zwei Schichten) als eigene Gruppe 8 mm rechts daneben, das Ganze bleibt mittig.
-//! „Eigene Form“: das Probestück kennt keine Auswahl – nur eine schon gespeicherte Form (`custom`) wird benutzt.
+//! „Eigene Form“: die Auswahl beim Öffnen (around.rs) oder die gespeicherte Form (`custom`).
 use super::boxkit::{area_lines, hint};
 use super::{check, num, pick, random_seed, take_bool, take_text, Ctx, Generator, Layout, Line, Out, Part, XY};
 use crate::fontlib::{self, Fail};
@@ -103,6 +103,19 @@ pub fn unpack_area(raw: &Packed) -> Multi {
     }
 }
 
+/// „Eigene Form“: Knopf „Auswahl übernehmen“ und Hinweis. Ist noch keine Form da, wird die Auswahl gleich genommen
+pub fn take_row(ui: &mut egui::Ui, tx: &Texts, take: &Packed, custom: &mut Packed) {
+    if custom.is_empty() && !take.is_empty() {
+        *custom = take.clone();
+    }
+    ui.label("");
+    if ui.add_enabled(!take.is_empty(), egui::Button::new(tx.t("fbx.take"))).clicked() {
+        *custom = take.clone();
+    }
+    ui.end_row();
+    hint(ui, tx.t(if custom.is_empty() { "fbx.customNone" } else { "fbx.customSet" }));
+}
+
 /// Zeilen wie trace_orn: beide getrimmt, leere weg, mit Zeilenumbruch verbunden
 pub fn joined(a: &str, b: &str) -> String {
     [a, b].iter().map(|s| s.trim()).filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n")
@@ -153,11 +166,13 @@ pub fn engrave_lines(m: &Multi, d: XY) -> Vec<Line> {
 
 pub struct Ornament {
     pub o: Opts,
+    /// Auswahl beim Öffnen als eigene Form (leer = nichts Passendes ausgewählt)
+    take: Packed,
 }
 
 impl Default for Ornament {
     fn default() -> Self {
-        Ornament { o: defaults() }
+        Ornament { o: defaults(), take: Vec::new() }
     }
 }
 
@@ -331,6 +346,9 @@ impl Generator for Ornament {
         })
         .to_string()
     }
+    fn opened(&mut self, a: &super::around::Around) {
+        self.take = a.take.clone();
+    }
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
         let (tx, o) = (c.tx, &mut self.o);
         let before = o.theme.clone();
@@ -356,7 +374,7 @@ impl Generator for Ornament {
             }
         }
         if o.shape == "custom" {
-            hint(ui, tx.t(if o.custom.is_empty() { "fbx.customNone" } else { "fbx.customSet" }));
+            take_row(ui, tx, &self.take, &mut o.custom);
         }
         if o.shape == "star" {
             if num(ui, tx.t("orn.points"), &mut o.points, 5.0, 12.0, 1.0, "") {

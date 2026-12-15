@@ -572,6 +572,11 @@ mod sheetwin;
 
 mod curvetools;
 mod drawtools;
+mod genpost;
+mod imgcut;
+mod edstore;
+mod selgrip;
+mod typedbox;
 mod a2;
 mod cmdline;
 mod cmdsearch;
@@ -1476,7 +1481,13 @@ impl eframe::App for App {
                 Some(op) => gens::place_own(op, &mut self.project, &mut self.seed),
                 None => p.shapes,
             };
-            self.gen_placed(shapes, p.kind, &p.settings, p.edit, p.done);
+            // QR-Code mit `qrData`, Falz-Ebene der Faltschachtel, Maske unter dem Puzzle (genpost.rs)
+            if p.kind == "qrCode" {
+                self.qr_placed(&p.settings, p.edit, p.done);
+            } else {
+                let shapes = genpost::finish(shapes, p.kind, &p.settings, &mode, &mut self.project, &self.tx, &mut self.seed);
+                self.gen_placed(shapes, p.kind, &p.settings, p.edit, p.done, p.over.as_ref());
+            }
         }
         self.edit_windows(&ctx);
         self.text_ui(&ctx);

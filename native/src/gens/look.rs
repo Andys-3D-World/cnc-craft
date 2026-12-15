@@ -236,6 +236,22 @@ pub struct Scene {
     pub bounds: Option<[f64; 4]>,
 }
 
+/// eingepasste Vorschau: Maßstab (Punkte je mm) und Nullpunkt auf dem Bildschirm, Y nach oben
+#[derive(Clone, Copy, Debug)]
+pub struct MapMm {
+    pub s: f64,
+    ox: f64,
+    oy: f64,
+}
+impl MapMm {
+    pub fn to(&self, q: XY) -> egui::Pos2 {
+        egui::pos2((self.ox + q[0] * self.s) as f32, (self.oy - q[1] * self.s) as f32)
+    }
+    pub fn mm(&self, p: egui::Pos2) -> XY {
+        [(p.x as f64 - self.ox) / self.s, (self.oy - p.y as f64) / self.s]
+    }
+}
+
 fn bounds_of<'a>(lines: impl Iterator<Item = &'a Line>) -> Option<[f64; 4]> {
     let mut b = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
     for q in lines.flat_map(|l| l.pts.iter()) {
@@ -296,16 +312,20 @@ impl Scene {
         Scene { items, bounds }
     }
 
-    /// eingepasst zeichnen (Y nach oben): erst Flächen, dann `pics` (Bilder des Geburtsbuchstabens, bekommt die
-    /// Umrechnung mm → Bild), dann Linien und Namen
-    pub fn paint(&self, p: &egui::Painter, rect: Rect, pics: impl FnOnce(&dyn Fn(XY) -> egui::Pos2)) {
-        let Some(b) = self.bounds else { return };
+    /// Umrechnung mm ↔ Bildschirm der eingepassten Vorschau
+    pub fn map(&self, rect: Rect) -> Option<MapMm> {
+        let b = self.bounds?;
         let pad = 12.0;
         let (w, h) = ((b[2] - b[0]).max(1e-6), (b[3] - b[1]).max(1e-6));
         let s = ((rect.width() as f64 - 2.0 * pad) / w).min((rect.height() as f64 - 2.0 * pad) / h);
-        let ox = rect.center().x as f64 - (b[0] + w / 2.0) * s;
-        let oy = rect.center().y as f64 + (b[1] + h / 2.0) * s;
-        let to = |q: XY| egui::pos2((ox + q[0] * s) as f32, (oy - q[1] * s) as f32);
+        Some(MapMm { s, ox: rect.center().x as f64 - (b[0] + w / 2.0) * s, oy: rect.center().y as f64 + (b[1] + h / 2.0) * s })
+    }
+
+    /// eingepasst zeichnen (Y nach oben): erst Flächen, dann `pics` (Bilder des Geburtsbuchstabens, bekommt die
+    /// Umrechnung mm → Bild), dann Linien und Namen
+    pub fn paint(&self, p: &egui::Painter, rect: Rect, pics: impl FnOnce(&dyn Fn(XY) -> egui::Pos2)) {
+        let Some(m) = self.map(rect) else { return };
+        let (s, to) = (m.s, |q: XY| m.to(q));
         for it in &self.items {
             match it {
                 Item::Rect(r, c) => {

@@ -29,27 +29,27 @@ enum Pick {
     Stretch(usize),
 }
 
-/// Zustand der Fenster (Werte bleiben bis zum Beenden, Startwerte wie in der App)
+/// Zustand der Fenster (Startwerte wie in der App; gemerkt werden sie in edstore.rs)
 pub struct EdWin {
     open: Option<&'static str>,
     pick: Option<Pick>,
-    simplify_tol: f64,
-    dedupe_tol: f64,
+    pub(crate) simplify_tol: f64,
+    pub(crate) dedupe_tol: f64,
     off_d: f64,
     off_dir: String,
     off_side: String,
     off_del: bool,
     off_ids: Vec<Value>,
     off_keep: bool,
-    fil_r: f64,
-    fil_kind: String,
-    bone: ec::BoneOpts,
-    thick: ec::ThickOpts,
+    pub(crate) fil_r: f64,
+    pub(crate) fil_kind: String,
+    pub(crate) bone: ec::BoneOpts,
+    pub(crate) thick: ec::ThickOpts,
     guess: Option<f64>,
-    arr: ec::ArrayOpts,
-    pc: (f64, bool, bool),
-    pat: (f64, f64, bool, bool),
-    perf: (f64, f64),
+    pub(crate) arr: ec::ArrayOpts,
+    pub(crate) pc: (f64, bool, bool),
+    pub(crate) pat: (f64, f64, bool, bool),
+    pub(crate) perf: (f64, f64),
     shear: (f64, f64),
     scale_f: f64,
     scale_base: Option<Pt>,
@@ -253,6 +253,9 @@ impl App {
             self.log(self.tx.t(k));
             return;
         }
+        self.ed_recall(name);
+        let shapes = self.project.shapes();
+        let sel = &self.ed.sel;
         match name {
             "cutStart" => {
                 let list = ec::cut_list(shapes, sel);
@@ -322,6 +325,7 @@ impl App {
 
     /// „✓“ im Fenster
     fn edit_apply(&mut self, name: &str) {
+        self.ed_remember(name);
         let w = &self.edw;
         match name {
             "simplify" => {

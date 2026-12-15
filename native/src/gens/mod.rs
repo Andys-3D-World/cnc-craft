@@ -10,6 +10,7 @@
 //!
 //! Formen entstehen wie `createPolyline` in src/shapeTransform.ts (Welt-Pixel = mm × 2, Y nach oben), jedes Teil als
 //! eigene Gruppe, auf Laser-Betten mit der stärksten Linien-Ebene, danach ausgewählt.
+pub mod around;
 pub mod birdhouse;
 pub mod birth_letter;
 pub mod box3d;
@@ -123,6 +124,14 @@ pub struct ImgPlace {
     pub mask: Option<Vec<XY>>,
 }
 
+/// Das Puzzle liegt über einem ausgewählten Bild: Kennung des Bilds und (mit „Nur im Puzzle gravieren“) der Umriss als
+/// Maske in mm auf dem Bett. Der Lauf ist dann später nicht bearbeitbar, weil das Bild nicht zu ihm gehört
+#[derive(Clone, Debug, PartialEq)]
+pub struct OverImage {
+    pub id: String,
+    pub ring: Option<Vec<XY>>,
+}
+
 /// was der Generator von der Umgebung wissen darf
 pub struct Ctx<'a> {
     pub tx: &'a Texts,
@@ -171,6 +180,22 @@ pub trait Generator {
     fn images(&self) -> Vec<ImgPlace> {
         Vec::new()
     }
+    /// Bilder nur für die Vorschau (Puzzle: das ausgewählte Bild darunter)
+    fn preview_images(&self) -> Vec<ImgPlace> {
+        self.images()
+    }
+    /// das Fenster geht auf: Auswahl, Laser-Ebenen, letzte Box (around.rs)
+    fn opened(&mut self, _a: &around::Around) {}
+    /// Puzzle über einem ausgewählten Bild (genpost.rs setzt die Maske)
+    fn over_image(&self) -> Option<OverImage> {
+        None
+    }
+    /// Maus in der flachen Vorschau und was darüber gezeichnet wird (Namen-Generator: Symbole ziehen); `true` bei
+    /// `has_overlay`, sonst ist die Vorschau nur ein Bild
+    fn has_overlay(&self) -> bool {
+        false
+    }
+    fn overlay(&mut self, _p: &egui::Painter, _r: &egui::Response, _m: &look::MapMm) {}
     /// eigenes Vorschau-Bild statt der flachen Teile (Pralinen-Halter: Schichten bzw. Streifen und Zelt); nach `build`
     fn sketch(&self, _c: &Ctx) -> Option<look::Scene> {
         None
@@ -581,6 +606,8 @@ pub struct Placed {
     /// Befehls-Name des Generators und seine Werte bei OK (für das Kennzeichnen des Laufs, genedit.rs)
     pub kind: &'static str,
     pub settings: String,
+    /// Puzzle über einem ausgewählten Bild
+    pub over: Option<OverImage>,
     /// das Fenster war zum Bearbeiten eines Laufs offen: die neuen Teile ersetzen die alten
     pub edit: bool,
 }
@@ -611,6 +638,10 @@ pub struct GenWin {
     cam: box3d::Cam,
     /// fertige 3D-Flächen zu (Generator, Werte, Auseinander)
     s3: Option<(usize, String, u64, box3d::Scene3)>,
+    /// Umgebung fürs nächste Öffnen (`set_around`)
+    around: around::Around,
+    /// gespeicherte Werte der zuletzt erstellten Box (Fächer-Einsatz: „Maße der letzten Box“)
+    last_box: Option<Value>,
 }
 
 /// Schlüssel der gemerkten Kisten-Vorschau (VIEW_KEY in src-ui/gglue.rs): "2d" oder "3d"
@@ -627,6 +658,7 @@ impl GenWin {
         }
         let presets = presets::Presets::load(saved(presets::STORE_KEY));
         let view3d = saved(VIEW_KEY).as_deref() == Some("3d");
+        let last_box = saved("cnc_craft_box").and_then(|s| serde_json::from_str(&s).ok());
         GenWin {
             gens,
             open: None,
@@ -643,7 +675,18 @@ impl GenWin {
             explode: 0.0,
             cam: box3d::Cam::default(),
             s3: None,
+            around: around::Around::default(),
+            last_box,
         }
+    }
+
+    /// Auswahl und Laser-Ebenen fürs nächste Öffnen (genpost.rs `gens_around`)
+    pub fn set_around(&mut self, a: around::Around) {
+        self.around = a;
+    }
+    fn tell_around(&mut self, i: usize) {
+        self.around.last_box = self.last_box.clone();
+        self.gens[i].opened(&self.around);
     }
 
     /// Maschine ohne Z-Strecke? (main.rs vor jedem Bild, aus `$132` der Verbindung)
@@ -687,6 +730,7 @@ impl GenWin {
         self.fresh_view();
         if let Some(i) = self.open {
             self.gens[i].edit_images(&[]);
+            self.tell_around(i);
         }
         self.open.is_some()
     }
@@ -698,6 +742,7 @@ impl GenWin {
         let prev = self.gens[i].save();
         self.gens[i].load(settings);
         self.gens[i].edit_images(pics);
+        self.tell_around(i);
         self.editing = Some(prev);
         self.open = Some(i);
         self.fresh_view();
@@ -795,7 +840,7 @@ impl GenWin {
                 ui.add_space(14.0);
                 let out = self.result(i, c);
                 let scene = self.scene(i, c, &out);
-                let imgs = self.gens[i].images();
+                let imgs = self.gens[i].preview_images();
                 let tex = self.pic_textures(ctx, &imgs);
                 ui.vertical(|ui| {
                     let has3d = self.gens[i].has3d();
@@ -826,8 +871,14 @@ impl GenWin {
                         });
                         ui.label(egui::RichText::new(hint).color(theme::MUTED));
                     } else {
-                        let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width().max(240.0), 300.0), egui::Sense::hover());
-                        preview(&ui.painter_at(rect), rect, &scene, &imgs, &tex);
+                        let over = self.gens[i].has_overlay();
+                        let sense = if over { egui::Sense::click_and_drag() } else { egui::Sense::hover() };
+                        let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width().max(240.0), 300.0), sense);
+                        let p = ui.painter_at(rect);
+                        preview(&p, rect, &scene, &imgs, &tex);
+                        if let Some(m) = scene.map(rect).filter(|_| over) {
+                            self.gens[i].overlay(&p, &resp, &m);
+                        }
                     }
                     for s in &out.info {
                         ui.label(egui::RichText::new(s).color(theme::MUTED));
@@ -853,16 +904,20 @@ impl GenWin {
                 }
                 let out = self.result(i, c);
                 if ui.add_enabled(out.ok(), egui::Button::new(format!("✓ {}", tx.t(ok_key)))).clicked() {
-                    let (kind, settings) = (self.gens[i].key(), self.gens[i].save());
+                    let (kind, mut settings) = (self.gens[i].key(), self.gens[i].save());
+                    let over = self.gens[i].over_image();
+                    if over.is_some() {
+                        settings = "null".into(); // forgetSettings: nicht als Lauf kennzeichnen
+                    }
                     placed = Some(match self.gens[i].own_place(c) {
-                        Some(op) => Placed { shapes: Vec::new(), sources: Vec::new(), done: op.done.clone(), own: Some(op), kind, settings, edit },
+                        Some(op) => Placed { shapes: Vec::new(), sources: Vec::new(), done: op.done.clone(), own: Some(op), kind, settings, over, edit },
                         None => {
                             let (shapes, sources) = {
                                 let rule = self.gens[i].mark_rule();
                                 let lay = if rule == MarkRule::Cut { Lay { cut: layer, mark: layer, eng: layer } } else { Lay { cut: layer, ..self.layers.pick(rule) } };
                                 place_all_by(&out, &self.gens[i].images(), c.bed, lay, self.fill.as_deref(), &|k| self.gens[i].group_prefix(k), seed)
                             };
-                            Placed { shapes, sources, done: out.done.clone(), own: None, kind, settings, edit }
+                            Placed { shapes, sources, done: out.done.clone(), own: None, kind, settings, over, edit }
                         }
                     });
                     close = true;
@@ -880,6 +935,9 @@ impl GenWin {
             let g = &self.gens[i];
             self.stored.retain(|(k, _)| *k != g.store_key());
             self.stored.push((g.store_key(), g.save()));
+            if g.key() == "boxgen" {
+                self.last_box = serde_json::from_str(&g.save()).ok();
+            }
         }
         if !open || close || ctx.input(|inp| inp.key_pressed(egui::Key::Escape)) {
             self.close_edit();
