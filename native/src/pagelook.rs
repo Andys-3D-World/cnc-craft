@@ -442,6 +442,8 @@ impl App {
                 self.st.rp_tab = 2;
                 self.st.rp_sub[2] = n.min(3);
             }
+            // Entwurf in 3D (Knopf „3D“)
+            "d3" => self.d3_toggle(),
             "about" => self.a2.about = true,
             // Fenster eines Befehls (nur Öffnen; verbunden ist beim Start nichts)
             "cmd" if !b.is_empty() => self.command(b),

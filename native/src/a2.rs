@@ -36,6 +36,8 @@ pub struct A2 {
     pub camera: bool,
     /// helles Thema (cnc_craft_theme = "light")
     pub light: bool,
+    /// wofür die Linienfarben der Zeichnung gelten (linelook.rs)
+    pub line_key: u64,
     /// Werkzeug-Ansicht (cnc_craft_editor_options.showTools)
     pub show_tools: bool,
     /// Startseite beim ersten Bild schon geprüft

@@ -2,6 +2,7 @@
 //! Farbe); bei jedem Bild ändern sich nur Zoom und Verschiebung. Der Shader macht aus jedem Stück ein schmales Viereck mit
 //! weicher Kante – wie die WebGL2-Ansicht der App (View2d in src-ui/lib.rs: Welt-Pixel, Y nach oben, Bett-Höhe oben).
 //! Bett, Raster und Rahmen zeichnet egui selbst (wenige Linien).
+use crate::linelook::Fills;
 use crate::project::Seg;
 use crate::theme;
 use eframe::egui::{self, Pos2, Rect, Sense, Stroke, Vec2};
@@ -92,6 +93,31 @@ fn vs(@builtin(vertex_index) vi: u32, @location(0) p0: vec2<f32>, @location(1) p
   o.hw = hw;
   return o;
 }
+struct FOut { @builtin(position) pos: vec4<f32>, @location(0) col: vec4<f32> };
+// Füllung, 1. Schritt: Dreiecke nur in die Schablone (jede Überdeckung dreht um: gerade/ungerade)
+@vertex
+fn vs_fan(@location(0) p: vec2<f32>) -> FOut {
+  var o: FOut;
+  o.col = vec4<f32>(0.0, 0.0, 0.0, 0.0);
+  if (u.persp > 0.5) {
+    let c = u.m * vec4<f32>(p.x * 0.5, p.y * 0.5, 0.0, 1.0);
+    o.pos = vec4<f32>(c.xy, 0.0, c.w);
+    return o;
+  }
+  let s = scr(p).xy;
+  o.pos = vec4<f32>(s.x / u.canvas.x * 2.0 - 1.0, 1.0 - s.y / u.canvas.y * 2.0, 0.0, 1.0);
+  return o;
+}
+// 2. Schritt: ganze Fläche in der Farbe der Ebene, wo die Schablone steht
+@vertex
+fn vs_cover(@builtin(vertex_index) vi: u32, @location(0) col: vec4<f32>) -> FOut {
+  var o: FOut;
+  o.pos = vec4<f32>(f32(vi & 1u) * 2.0 - 1.0, f32(vi >> 1u) * 2.0 - 1.0, 0.0, 1.0);
+  o.col = vec4<f32>(col.rgb * col.a, col.a);
+  return o;
+}
+@fragment
+fn fs_flat(i: FOut) -> @location(0) vec4<f32> { return i.col; }
 @fragment
 fn fs(i: VOut) -> @location(0) vec4<f32> {
   let c = clamp(i.hw + 0.5 - abs(i.side), 0.0, 1.0);
@@ -113,6 +139,12 @@ struct Gpu {
     oinst: Option<wgpu::Buffer>,
     ocount: u32,
     oversion: u64,
+    /// Füllung der Laser-Ebenen: Dreiecke, Farben je Ebene (Zahl der Punkte je Ebene kommt mit dem Bild)
+    fan_pipe: wgpu::RenderPipeline,
+    cover_pipe: wgpu::RenderPipeline,
+    fan: Option<wgpu::Buffer>,
+    cover: Option<wgpu::Buffer>,
+    fversion: u64,
 }
 
 /// beim Start einmal: Shader und Puffer anlegen
@@ -144,7 +176,7 @@ pub fn init(rs: &egui_wgpu::RenderState) {
             })],
         },
         primitive: wgpu::PrimitiveState::default(),
-        depth_stencil: None,
+        depth_stencil: crate::gpu::stencil_off(),
         multisample: wgpu::MultisampleState::default(),
         fragment: Some(wgpu::FragmentState {
             module: &shader,
@@ -159,6 +191,32 @@ pub fn init(rs: &egui_wgpu::RenderState) {
         multiview_mask: None,
         cache: None,
     });
+    // Füllung gerade/ungerade über die Schablone (wie View2d in src-ui/lib.rs): erst umdrehen, dann färben und löschen
+    let flat = |label: &str, vs: &str, buf: wgpu::VertexBufferLayout<'_>, topo: wgpu::PrimitiveTopology, face: wgpu::StencilFaceState, mask: wgpu::ColorWrites| {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some(label),
+            layout: Some(&layout),
+            vertex: wgpu::VertexState { module: &shader, entry_point: Some(vs), compilation_options: Default::default(), buffers: &[Some(buf)] },
+            primitive: wgpu::PrimitiveState { topology: topo, ..Default::default() },
+            depth_stencil: crate::gpu::stencil(face),
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_flat"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState { format: rs.target_format, blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING), write_mask: mask })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        })
+    };
+    let face = |compare, pass_op| wgpu::StencilFaceState { compare, fail_op: wgpu::StencilOperation::Keep, depth_fail_op: wgpu::StencilOperation::Keep, pass_op };
+    let fan_attrs = wgpu::vertex_attr_array![0 => Float32x2];
+    let fan_buf = wgpu::VertexBufferLayout { array_stride: 8, step_mode: wgpu::VertexStepMode::Vertex, attributes: &fan_attrs };
+    let fan_pipe = flat("view2d fan", "vs_fan", fan_buf, wgpu::PrimitiveTopology::TriangleList, face(wgpu::CompareFunction::Always, wgpu::StencilOperation::Invert), wgpu::ColorWrites::empty());
+    let cover_attrs = wgpu::vertex_attr_array![0 => Unorm8x4];
+    let cover_buf = wgpu::VertexBufferLayout { array_stride: 4, step_mode: wgpu::VertexStepMode::Instance, attributes: &cover_attrs };
+    let cover_pipe = flat("view2d cover", "vs_cover", cover_buf, wgpu::PrimitiveTopology::TriangleStrip, face(wgpu::CompareFunction::NotEqual, wgpu::StencilOperation::Zero), wgpu::ColorWrites::ALL);
     let ubuf = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("view2d uniforms"),
         size: std::mem::size_of::<Uniforms>() as u64,
@@ -170,7 +228,7 @@ pub fn init(rs: &egui_wgpu::RenderState) {
         layout: &bgl,
         entries: &[wgpu::BindGroupEntry { binding: 0, resource: ubuf.as_entire_binding() }],
     });
-    rs.renderer.write().callback_resources.insert(Gpu { pipeline, ubuf, bind, inst: None, count: 0, version: u64::MAX, oinst: None, ocount: 0, oversion: u64::MAX });
+    rs.renderer.write().callback_resources.insert(Gpu { pipeline, ubuf, bind, inst: None, count: 0, version: u64::MAX, oinst: None, ocount: 0, oversion: u64::MAX, fan_pipe, cover_pipe, fan: None, cover: None, fversion: u64::MAX });
 }
 
 /// Ein Bild: neue Linien (nur wenn sich die Zeichnung geändert hat) und die Lage
@@ -179,11 +237,13 @@ struct Paint {
     version: u64,
     /// Linien der anderen Betten (bedgrid.rs; im Entwurf in 3D keine), unter den eigenen gezeichnet
     others: Option<(Arc<Vec<Inst>>, u64)>,
+    /// Füllung der Laser-Ebenen unter allen Linien
+    fills: (Arc<Fills>, u64),
     u: Uniforms,
 }
 
-/// neuen Linien-Puffer anlegen und füllen (leer = keiner)
-fn upload(device: &wgpu::Device, queue: &wgpu::Queue, lines: &[Inst]) -> Option<wgpu::Buffer> {
+/// neuen Puffer anlegen und füllen (leer = keiner)
+fn upload<T: bytemuck::Pod>(device: &wgpu::Device, queue: &wgpu::Queue, lines: &[T]) -> Option<wgpu::Buffer> {
     (!lines.is_empty()).then(|| {
         let buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("view2d lines"),
@@ -220,14 +280,33 @@ impl egui_wgpu::CallbackTrait for Paint {
                 g.oversion = *v;
             }
         }
+        let (f, v) = &self.fills;
+        if g.fversion != *v {
+            g.fan = upload(device, queue, &f.pts);
+            g.cover = upload(device, queue, &f.groups.iter().map(|x| x.1).collect::<Vec<_>>());
+            g.fversion = *v;
+        }
         queue.write_buffer(&g.ubuf, 0, bytemuck::bytes_of(&self.u));
         Vec::new()
     }
 
     fn paint(&self, _info: egui::PaintCallbackInfo, pass: &mut wgpu::RenderPass<'static>, res: &egui_wgpu::CallbackResources) {
         let Some(g) = res.get::<Gpu>() else { return };
-        pass.set_pipeline(&g.pipeline);
         pass.set_bind_group(0, &g.bind, &[]);
+        if let (Some(fan), Some(cover)) = (&g.fan, &g.cover) {
+            pass.set_stencil_reference(0);
+            let mut at = 0;
+            for (i, (n, _)) in (0u32..).zip(&self.fills.0.groups) {
+                pass.set_pipeline(&g.fan_pipe);
+                pass.set_vertex_buffer(0, fan.slice(..));
+                pass.draw(at..at + n, 0..1);
+                at += n;
+                pass.set_pipeline(&g.cover_pipe);
+                pass.set_vertex_buffer(0, cover.slice(..));
+                pass.draw(0..4, i..i + 1);
+            }
+        }
+        pass.set_pipeline(&g.pipeline);
         if let (Some(_), Some(o)) = (&self.others, &g.oinst) {
             pass.set_vertex_buffer(0, o.slice(..));
             pass.draw(0..6, 0..g.ocount);
@@ -267,6 +346,9 @@ pub struct View {
     /// die anderen Betten des Projekts blass daneben (bedgrid.rs): Linien, Flächen, Merker für den Zwischenspeicher
     others: Arc<Vec<Inst>>,
     others_version: u64,
+    /// Füllung der Laser-Ebenen (linelook.rs)
+    fills: Arc<Fills>,
+    fills_version: u64,
     pub(crate) grid: crate::bedgrid::GridCache,
     /// „Alles zeigen“: diese Fläche (Welt-Pixel x0, y0, x1, y1) statt nur des Bettes, oben `fit_top` Punkte mehr Platz
     pub(crate) fit_box: Option<[f32; 4]>,
@@ -375,7 +457,7 @@ impl View {
     }
 
     pub fn new() -> Self {
-        View { scale: 1.0, off: Vec2::ZERO, fit: true, lines: Arc::new(Vec::new()), version: 0, bed: [600.0, 600.0], cursor_mm: None, rect: Rect::NOTHING, images: Vec::new(), zones: Vec::new(), camera: None, mat_tiles: Vec::new(), mat_fills: Vec::new(), d3: None, others: Arc::new(Vec::new()), others_version: 0, grid: Default::default(), fit_box: None, fit_top: 0.0 }
+        View { scale: 1.0, off: Vec2::ZERO, fit: true, lines: Arc::new(Vec::new()), version: 0, bed: [600.0, 600.0], cursor_mm: None, rect: Rect::NOTHING, images: Vec::new(), zones: Vec::new(), camera: None, mat_tiles: Vec::new(), mat_fills: Vec::new(), d3: None, others: Arc::new(Vec::new()), others_version: 0, fills: Arc::default(), fills_version: 0, grid: Default::default(), fit_box: None, fit_top: 0.0 }
     }
 
     pub fn version(&self) -> u64 {
@@ -397,7 +479,15 @@ impl View {
         };
         // die anderen Betten nur in 2D (der 3D-Entwurf der App zeigt sie nicht)
         let others = persp.is_none().then(|| (self.others.clone(), self.others_version));
-        p.add(egui_wgpu::Callback::new_paint_callback(r, Paint { lines: self.lines.clone(), version: self.version, others, u }));
+        p.add(egui_wgpu::Callback::new_paint_callback(r, Paint { lines: self.lines.clone(), version: self.version, others, fills: (self.fills.clone(), self.fills_version), u }));
+    }
+
+    /// Füllung der Laser-Ebenen (leer = keine)
+    pub(crate) fn set_fills(&mut self, f: Fills) {
+        if *self.fills != f {
+            self.fills = Arc::new(f);
+            self.fills_version += 1;
+        }
     }
 
     /// Linien der anderen Betten (Welt-Pixel, schon an ihre Stelle im Raster geschoben) – nur wenn sie sich änderten

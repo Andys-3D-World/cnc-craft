@@ -151,7 +151,7 @@ fn preview(p: &Path) -> Vec<Seg> {
     if std::fs::metadata(p).map(|m| m.len() > MAX_FILE).unwrap_or(true) {
         return Vec::new();
     }
-    std::fs::read_to_string(p).ok().and_then(|t| Project::parse(&t).ok()).map(|pr| pr.segments().0).unwrap_or_default()
+    std::fs::read_to_string(p).ok().and_then(|t| Project::parse(&t).ok()).map(|pr| pr.segments(&crate::linelook::LineLook::of_file(&pr)).0).unwrap_or_default()
 }
 
 impl App {

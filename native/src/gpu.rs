@@ -8,6 +8,26 @@ use std::sync::Arc;
 
 pub const APP_ID: &str = "CNC Craft Native";
 
+/// Schablone im Bild des Fensters (NativeOptions: 0 Bit Tiefe, 8 Bit Schablone). JEDE eigene Pipeline, die direkt ins
+/// Fenster malt (egui-Callback), braucht diese Angabe, sonst bricht die Grafikkarte beim Zeichnen ab
+pub const STENCIL: wgpu::TextureFormat = wgpu::TextureFormat::Stencil8;
+
+/// Pipeline, die die Schablone benutzt
+pub fn stencil(face: wgpu::StencilFaceState) -> Option<wgpu::DepthStencilState> {
+    Some(wgpu::DepthStencilState {
+        format: STENCIL,
+        depth_write_enabled: Some(false),
+        depth_compare: Some(wgpu::CompareFunction::Always),
+        stencil: wgpu::StencilState { front: face, back: face, read_mask: 0xff, write_mask: 0xff },
+        bias: Default::default(),
+    })
+}
+
+/// Pipeline, die die Schablone nur duldet
+pub fn stencil_off() -> Option<wgpu::DepthStencilState> {
+    stencil(wgpu::StencilFaceState::IGNORE)
+}
+
 fn file() -> Option<PathBuf> {
     eframe::storage_dir(APP_ID).map(|d| d.join("gpu.json"))
 }

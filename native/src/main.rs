@@ -608,6 +608,7 @@ mod cmdsearch;
 mod ctxmenu;
 mod dupwin;
 mod lighttheme;
+mod linelook;
 mod startpage;
 mod toolview;
 // Platine fräsen (pcbcore.rs, pcbwin.rs): Lesen, Platine, Isolationsbahnen – dieselben Rechnungen wie die App
@@ -1018,6 +1019,9 @@ fn main() -> eframe::Result {
         viewport: window_look(egui::ViewportBuilder::default().with_title("CNC Craft").with_inner_size([1440.0, 900.0]).with_min_inner_size([980.0, 600.0])),
         // fester Ort: sonst hinge er am Fenster-Namen (app_id in window_look)
         persistence_path: eframe::storage_dir(gpu::APP_ID).map(|d| d.join("app.ron")),
+        // Schablone für die Füllung der Laser-Ebenen (view2d.rs), passt zu gpu::STENCIL
+        depth_buffer: 0,
+        stencil_buffer: 8,
         wgpu_options: egui_wgpu::WgpuConfiguration {
             wgpu_setup: egui_wgpu::WgpuSetup::CreateNew(egui_wgpu::WgpuSetupCreateNew {
                 power_preference: wgpu::PowerPreference::HighPerformance,
@@ -1253,17 +1257,21 @@ impl App {
 
     /// Zeichnung neu an die Grafikkarte
     fn refresh(&mut self, fit: bool) {
-        let (segs, boxes) = self.project.segments();
+        // Farbe je Maschinen-Art: Laser-Ebene, Drehbank oder Fräs-Art (linelook.rs)
+        let look = self.line_look();
+        let (segs, boxes) = self.project.segments(&look);
         self.boxes = boxes;
         // Materialansicht (matview.rs): Linien mit Breite, Füllungen; Sperrzonen wie alle Formen im Material-Aussehen
         if let Some(b) = self.mat_build() {
             self.view.set_wide(&b.segs, &b.widths, self.project.bed, fit);
             self.view.mat_fills = b.fills;
+            self.view.set_fills(Default::default());
             self.view.zones = Vec::new();
             return;
         }
         self.view.mat_fills.clear();
         self.view.set(&segs, self.project.bed, fit);
+        self.view.set_fills(look.fills(self.project.shapes()));
         self.view.zones = project::keep_zones(self.project.shapes());
     }
 

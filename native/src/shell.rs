@@ -800,6 +800,8 @@ impl App {
         // Bilder der gezeigten Formen (im Hintergrund gerastert, imgview.rs)
         // Materialansicht: Kachel und Brandfarbe der Bilder (matview.rs)
         self.mat_frame(ui.ctx());
+        // Farben der Laser-Ebenen, Maschinen-Art oder Thema geändert (linelook.rs)
+        self.line_frame();
         self.view.images = self.imgs.frame(ui.ctx(), self.project.shapes());
         // Kamerabild unter der Zeichnung (camunder.rs)
         self.view.camera = self.cam_under(ui.ctx());

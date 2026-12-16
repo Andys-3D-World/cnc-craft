@@ -584,7 +584,7 @@ fn build(device: &wgpu::Device, target: wgpu::TextureFormat) -> Gpu {
         layout: Some(&blayout),
         vertex: wgpu::VertexState { module: &blit, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
         primitive: wgpu::PrimitiveState::default(),
-        depth_stencil: None,
+        depth_stencil: crate::gpu::stencil_off(),
         multisample: wgpu::MultisampleState::default(),
         fragment: Some(wgpu::FragmentState {
             module: &blit,

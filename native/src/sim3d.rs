@@ -198,7 +198,7 @@ pub fn init(rs: &egui_wgpu::RenderState) {
             })],
         },
         primitive: wgpu::PrimitiveState::default(),
-        depth_stencil: None,
+        depth_stencil: crate::gpu::stencil_off(),
         multisample: wgpu::MultisampleState::default(),
         fragment: Some(wgpu::FragmentState {
             module: &shader,

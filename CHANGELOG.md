@@ -10,6 +10,7 @@
 **Fixed**
 - **Marlin: lines with several commands are now sent one command at a time.** Marlin runs only the first command of a line, so "Trace frame" (`G21 G90 G0 X…`) did not move and jobs could lose moves or settings. Tested with a simulated board only, not on a real Marlin machine.
 - **Marlin, Ruida and K40: Stop during the frame or a macro.** If Stop was pressed at just the wrong moment, one more line could still be sent afterwards. With Marlin nothing follows the stop any more; with Ruida and K40 the stop is sent again in that case. Tested with simulated controllers only.
+- **Laser: lines are drawn in the colour of their layer again** (issue #23). In 0.6.0 the drawing used the colours of the milling modes (blue = outside, orange = inside) on laser beds too, and picking another layer changed nothing on screen. Fill layers are shown as a tinted area again, images get a frame in their layer colour, and lathe drawings have their own line colour as before. Only the display was wrong, the G-code did not change.
 - Two symbols that could not be shown are gone from the simulation legend.
 
 ## 0.6.0 Beta

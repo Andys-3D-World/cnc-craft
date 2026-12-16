@@ -316,8 +316,8 @@ impl Project {
     }
 
     /// Linienstücke aller gezeigten Formen; zweiter Wert = Formen ohne Linien (Bilder, Text …), als Rahmen gezeigt
-    pub fn segments(&self) -> (Vec<Seg>, usize) {
-        to_segments(self.shapes())
+    pub fn segments(&self, look: &crate::linelook::LineLook) -> (Vec<Seg>, usize) {
+        to_segments(self.shapes(), look)
     }
 }
 
@@ -470,7 +470,7 @@ pub fn shape_segments(s: &Value, rgba: [u8; 4], out: &mut Vec<Seg>) -> bool {
     false
 }
 
-pub fn to_segments(shapes: &[Value]) -> (Vec<Seg>, usize) {
+pub fn to_segments(shapes: &[Value], look: &crate::linelook::LineLook) -> (Vec<Seg>, usize) {
     let mut out = Vec::new();
     let mut boxes = 0;
     for s in shapes {
@@ -481,9 +481,15 @@ pub fn to_segments(shapes: &[Value]) -> (Vec<Seg>, usize) {
         if is_keep_out(s) {
             continue;
         }
-        let rgba = mode_color(s.get("millingMode").and_then(|m| m.as_str()).unwrap_or(""));
-        if shape_segments(s, rgba, &mut out) {
+        let from = out.len();
+        if shape_segments(s, look.color(s), &mut out) {
             boxes += 1;
+        }
+        // Rahmen eines Bildes: beim Laser die Farbe seiner Ebene
+        if s.get("type").and_then(|t| t.as_str()) == Some("image") {
+            if let Some(c) = look.image_color(s) {
+                out[from..].iter_mut().for_each(|g| g.rgba = c);
+            }
         }
     }
     (out, boxes)
@@ -605,7 +611,7 @@ mod tests {
         )
         .ok()
         .unwrap();
-        let (segs, _) = p.segments();
+        let (segs, _) = p.segments(&Default::default());
         assert_eq!(segs.len(), 4, "nur die normale Form als Linie");
         assert!(segs.iter().all(|s| s.a[0] >= 100.0 && s.a[0] <= 110.0));
         let z = keep_zones(p.shapes());
@@ -623,7 +629,7 @@ mod tests {
         let p = Project::parse(&proj("")).ok().unwrap();
         assert_eq!(p.bed, [400.0, 250.0]);
         assert_eq!(p.shapes().len(), 3);
-        let (segs, boxes) = p.segments();
+        let (segs, boxes) = p.segments(&Default::default());
         assert_eq!(boxes, 0);
         // Rechteck: 4 Ecken + zurück = 4 Stücke (geschlossen), Linie 1, Kreis geschlossen
         assert_eq!(segs.iter().filter(|s| s.rgba == mode_color("outside")).count(), 4);

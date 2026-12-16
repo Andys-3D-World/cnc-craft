@@ -685,6 +685,19 @@ impl Job<'_> {
         (l.tools, l.tool, l.bed, l.tool_order)
     }
 
+    /// Nur die Laser-Ebenen wie in `libraries`, ohne die Formen zu kopieren (für jede neue Zeichnung, linelook.rs): Liste,
+    /// Standard-Ebene und die Kennungen der Formen, die nach dem Übernehmen der Datei anders heißen (alt → neu)
+    pub(crate) fn laser_layers(&self) -> (Vec<Value>, Option<usize>, std::collections::HashMap<String, String>) {
+        let mut layers = laser_lib(self.settings, self.tx);
+        let inc = layer_incoming(self.project.file_list("laserLayers"), "laser");
+        let old: Vec<String> = inc.iter().filter_map(id_of).map(String::from).collect();
+        let mut probe: Vec<Value> = old.iter().map(|id| json!({ "laserLayerId": id })).collect();
+        layers.merge(inc, "laser", "L", &mut probe, &["laserLayerId"]);
+        let new = probe.iter().map(|p| str_of(p, "laserLayerId").unwrap_or("").to_string());
+        let renamed = old.into_iter().zip(new).filter(|(a, b)| a != b).collect();
+        (layers.items, layers.active, renamed)
+    }
+
     /// Werkzeuge, Laser-Ebenen und Plasma-Schnitte wie nach dem Öffnen (mit denen der Projektdatei), die gewählten,
     /// die Formen des aktiven Bettes mit umgehängten Kennungen und die Laser-/Plasma-Einstellungen (laserSettings,
     /// plasmaSettings) – was das Teilen in Stücke braucht (seamwin.rs)
