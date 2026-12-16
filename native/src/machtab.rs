@@ -983,7 +983,7 @@ impl App {
     }
 
     /// Fahren: Schritte, Pfeile, Tempo (connw.rs)
-    fn jog_body(&mut self, ui: &mut egui::Ui) {
+    pub(crate) fn jog_body(&mut self, ui: &mut egui::Ui) {
         let w = ui.available_width();
         let hold = self.mui.hold;
         // Ruida und K40: nur X und Y, keine Tastatur (not-ruida not-k40)
@@ -1013,7 +1013,7 @@ impl App {
         // Pfeile (3 × 3) und Z; im Haltemodus fährt ein Knopf, solange die Maus auf ihm gedrückt bleibt
         let mut jog: Option<[f64; 3]> = None;
         let mut held: Option<[f64; 3]> = None;
-        let down = |r: &egui::Response| r.is_pointer_button_down_on() && r.contains_pointer();
+        use crate::press;
         let mut cancel = false;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing = vec2(0.0, 4.0);
@@ -1034,14 +1034,14 @@ impl App {
                         for (label, dir) in row {
                             if label == "■" {
                                 let r = self.jog_key(ui, vec2(cell, 42.0), label, Key::Stop).on_hover_text(self.tx.t("m.jogStopTip"));
-                                if crate::press::now(&r) {
+                                if press::now(&r) {
                                     cancel = true;
                                 }
                             } else {
                                 let r = self.jog_key(ui, vec2(cell, 42.0), label, Key::Arrow(TEXT));
-                                if hold && down(&r) {
+                                if hold && press::held(&r) {
                                     held = Some(dir);
-                                } else if !hold && r.clicked() {
+                                } else if !hold && press::tap(&r) {
                                     jog = Some(dir);
                                 }
                             }
@@ -1061,9 +1061,9 @@ impl App {
                 ui.spacing_mut().item_spacing.y = 8.0;
                 for (label, dir) in [("Z+", [0.0, 0.0, 1.0]), ("Z−", [0.0, 0.0, -1.0])] {
                     let r = self.jog_key(ui, vec2(50.0, 50.0), label, Key::Arrow(WARNING));
-                    if hold && down(&r) {
+                    if hold && press::held(&r) {
                         held = Some(dir);
-                    } else if !hold && r.clicked() {
+                    } else if !hold && press::tap(&r) {
                         jog = Some(dir);
                     }
                 }
@@ -1259,7 +1259,8 @@ impl App {
     fn jog_key(&mut self, ui: &mut egui::Ui, size: egui::Vec2, text: &str, key: Key) -> egui::Response {
         let (r, resp) = ui.allocate_exact_size(size, Sense::click());
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, text));
-        let down = resp.is_pointer_button_down_on();
+        // leuchtet genau so lange, wie gefahren wird
+        let down = self.mui.hold && matches!(key, Key::Arrow(_)) && crate::press::held(&resp);
         let p = ui.painter();
         let fg = match key {
             Key::Stop => {
@@ -1277,7 +1278,7 @@ impl App {
                 p.add(egui::Shape::mesh(mesh));
                 Color32::from_rgb(0x06, 0x28, 0x1c)
             }
-            Key::Arrow(_) if down && self.mui.hold => {
+            Key::Arrow(_) if down => {
                 p.rect_filled(r, 5, ACCENT);
                 Color32::WHITE
             }

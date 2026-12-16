@@ -1134,4 +1134,121 @@ mod tests {
         assert!(list > 80.0);
         t.app.close_all_blocking();
     }
+
+    /// Lange Drücke (press.rs) mit dem ganzen Programm: Maus 1,5 s auf dem Knopf `label`, Zeilen ans Board danach.
+    /// `leave`: nach 1,2 s herunter, kurz darauf zurück, immer noch gedrückt
+    fn long_press(t: &mut T, b: &Board, label: &str, leave: bool, draw: fn(&mut App, &mut egui::Ui)) -> (Vec<String>, f64) {
+        use egui::{pos2, vec2, Event, Modifiers, PointerButton, Rect};
+        let (before, t0) = (b.lines().len(), Instant::now());
+        let (mut at, mut step, mut off) = (None, 0, None);
+        loop {
+            let s = t0.elapsed().as_secs_f64();
+            let mut events = vec![];
+            if let Some(p) = at {
+                let btn = |pressed| Event::PointerButton { pos: p, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+                let due = [0.1, 0.2, 1.4, 1.5, 1.7, 2.3];
+                if step < due.len() && s >= due[step] {
+                    match step {
+                        0 => events.push(Event::PointerMoved(p)),
+                        1 => events.push(btn(true)),
+                        2 if leave => events.push(Event::PointerMoved(pos2(790.0, 890.0))),
+                        3 if leave => events.push(Event::PointerMoved(p)),
+                        4 => events.push(btn(false)),
+                        _ => {}
+                    }
+                    step += 1;
+                }
+                if step == due.len() {
+                    break;
+                }
+            }
+            let inp = egui::RawInput { time: Some(s), screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(800.0, 900.0))), events, ..Default::default() };
+            let app = &mut t.app;
+            let out = t.ctx.run_ui(inp, |ui| {
+                let ctx = ui.ctx().clone();
+                app.machine_poll(&ctx);
+                app.spindle_poll(&ctx);
+                app.holdjog_poll(&ctx);
+                ui.set_width(340.0);
+                draw(app, ui);
+            });
+            if at.is_none() {
+// Mitte der Beschriftung
+                at = out.shapes.iter().find_map(|c| match &c.shape {
+                    egui::Shape::Text(x) if x.galley.text() == label => Some(x.visual_bounding_rect().center()),
+                    _ => None,
+                });
+            }
+            if off.is_none() && b.lines()[before..].iter().any(|l| l == "<0x85>" || l == "M5") {
+                off = Some(s);
+            }
+            assert!(s < 20.0, "{label} {at:?} {:?}", t.app.st.log);
+            std::thread::sleep(Duration::from_millis(4));
+        }
+        (b.lines()[before..].to_vec(), off.unwrap_or(f64::NAN))
+    }
+
+    fn laser(t: &mut T) {
+        let p = &mut t.app.project;
+        p.data.insert("machineMode".into(), "laser".into());
+        if let Some(b) = p.data.get_mut("beds").and_then(|b| b.get_mut(0)) {
+            b["mode"] = "laser".into();
+        }
+        assert_eq!(p.bed_mode(p.active), "laser");
+    }
+
+    /// Issue 25: ein Pfeil wirkt auch nach langem Drücken, genau einmal
+    #[test]
+    fn long_press_on_an_arrow_moves_one_step() {
+        let mut t = app();
+        let b = t.connect("/dev/cu.a");
+        t.app.mui.hold = false;
+        let jogs = |l: &[String]| l.iter().filter(|l| l.starts_with("$J=")).count();
+        let (l, _) = long_press(&mut t, &b, "X+", false, |a, ui| a.jog_body(ui));
+        assert_eq!(jogs(&l), 1, "{l:?}");
+        // vorher heruntergezogen: kein Schritt
+        let (l, _) = long_press(&mut t, &b, "X+", true, |a, ui| a.jog_body(ui));
+        assert_eq!(jogs(&l), 0, "{l:?}");
+    }
+
+    /// „Fahren, solange gedrückt“: fährt bis zum Loslassen, nicht nur 0,8 s; nach dem Verlassen nie von selbst weiter
+    #[test]
+    fn hold_to_drive_lasts_until_release() {
+        let mut t = app();
+        let b = t.connect("/dev/cu.a");
+        t.app.mui.hold = true;
+        for leave in [false, true] {
+            let (l, off) = long_press(&mut t, &b, "X+", leave, |a, ui| a.jog_body(ui));
+            let n = l.iter().filter(|l| l.starts_with("$J=")).count();
+            assert!(n >= 10, "{n} {l:?}");
+            let end = if leave { 1.4 } else { 1.7 };
+            assert!(off >= end - 0.01 && off < end + 0.45, "{off}");
+            let stop = l.iter().position(|l| l == "<0x85>").unwrap();
+            assert!(!l[stop..].iter().any(|l| l.starts_with("$J=")), "{l:?}");
+        }
+    }
+
+    /// Testschuss: bleibt an, solange gedrückt wird, endet beim Loslassen oder Verlassen und an der Zeitgrenze
+    #[test]
+    fn test_fire_lasts_until_release_or_the_limit() {
+        let mut t = app_with(|s| s.set("cnc_craft_laser_test_max", "5".into()));
+        laser(&mut t);
+        let b = t.connect("/dev/cu.a");
+        let label = t.app.tx.t("lf.fire");
+        let on = |l: &[String]| l.iter().filter(|l| l.contains("M3")).count();
+        for leave in [false, true] {
+            let (l, off) = long_press(&mut t, &b, &label, leave, |a, ui| a.spindle_section(ui));
+            let end = if leave { 1.4 } else { 1.7 };
+            assert_eq!(on(&l), 1, "{l:?}");
+            assert!(off >= end - 0.01 && off < end + 0.45, "{off} {l:?}");
+        }
+        // Zeitgrenze 1 s: aus, obwohl weiter gedrückt wird, und kein zweiter Schuss
+        drop(t);
+        let mut t = app_with(|s| s.set("cnc_craft_laser_test_max", "1".into()));
+        laser(&mut t);
+        let b = t.connect("/dev/cu.a");
+        let (l, off) = long_press(&mut t, &b, &label, false, |a, ui| a.spindle_section(ui));
+        assert_eq!(on(&l), 1, "{l:?}");
+        assert!(off >= 1.19 && off < 1.65, "{off} {l:?}");
+    }
 }

@@ -157,7 +157,7 @@ impl App {
                     .on_hover_text(self.tx.tv("m.extPos", &[("axis", c.to_string()), ("v", v("mpos"))]));
                 let bw = (w * 0.66 - 12.0) / 3.0;
                 for (label, sign) in [(format!("{c}−"), -1.0), (format!("{c}+"), 1.0)] {
-                    if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(bw, 22.0)), None, &label, true).on_hover_text(self.tx.t("m.extJogTip")).clicked() {
+                    if crate::press::tap(&theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(bw, 22.0)), None, &label, true).on_hover_text(self.tx.t("m.extJogTip"))) {
                         act = Some((c, sign));
                     }
                 }

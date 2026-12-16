@@ -547,7 +547,7 @@ impl App {
         };
         let kind = if mine.is_some() { Btn::Danger } else { Btn::Secondary };
         let r = theme::text_button(ui, &mut self.icons, kind, Slot::Flow(vec2(w, 28.0)), Some(icon), &text, enabled).on_hover_text(tip);
-        let down = r.is_pointer_button_down_on() && r.contains_pointer();
+        let down = crate::press::held(&r);
         if down && mine.is_some() {
             self.b3.sp.held_pass = ui.ctx().cumulative_pass_nr();
         }
