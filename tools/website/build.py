@@ -48,7 +48,7 @@ T = {
    ("♻️", "Remnant sheets", "Used areas are remembered – parts placed on them are not cut again."),
    ("🔒", "Private", "No telemetry, no account, no cloud. Your drawings stay on your computer."),
    ("🔄", "Updates in the app", "One click to update – signed updates straight from GitHub.")],
-  nh="New in the 0.5 pre-releases", nl='Plotters, lathe (first stage), drawing in 3D, sketch constraints and command line, decorative milling, tool magazine, 112 fonts – and most of the program now calculates and draws in Rust. The 0.5 versions are for testers; not everything has been tried on a real machine yet. The download buttons give you the newest version, so a pre-release too; the last regular one is 0.4.10, under <a href="' + GH + '/releases">Releases</a>.',
+  nh="New in 0.6", nl='CNC Craft is now a program of its own, without a web view: written in Rust and drawn by the graphics card. Plus a drag knife for the router, tools in your own order, new 3D milling patterns, a start checklist and parts with sliders. It is a beta: a plasma cutter and a router on a Mac were tried for real, everything else on a machine only against simulated boards. Please test without a workpiece first. Older versions are under <a href="' + GH + '/releases">Releases</a>.',
   news=[("new/sim-mill.jpg", "Simulation: the machine moves and the material is milled away"), ("new/design-3d.jpg", "Drawing in 3D, with the milled result"),
         ("new/lathe.jpg", "Lathe, first stage"), ("new/nodes-en.jpg", "Node graph for reusable workflows"),
         ("new/beds-en.jpg", "Each bed with its own machine type"), ("gen/wordtiles.png", "Word tile ornaments")],
@@ -131,7 +131,7 @@ T = {
    ("♻️", "Restplatten", "Verbrauchte Flächen werden gemerkt – Teile darauf werden nicht noch einmal geschnitten."),
    ("🔒", "Privat", "Keine Telemetrie, kein Konto, keine Cloud. Deine Zeichnungen bleiben auf deinem Rechner."),
    ("🔄", "Updates im Programm", "Ein Klick zum Aktualisieren – unterschriebene Updates direkt von GitHub.")],
-  nh="Neu in den 0.5-Vorabversionen", nl='Plotter, Drehbank (erste Stufe), Zeichnen in 3D, Skizzen-Bedingungen und Befehlszeile, dekoratives Fräsen, Werkzeugmagazin, 112 Schriften – und das meiste rechnet und zeichnet jetzt in Rust. Die 0.5-Versionen sind für Tester; noch nicht alles ist an einer echten Maschine ausprobiert. Die Download-Knöpfe laden die neueste Version, also auch eine Vorabversion; die letzte reguläre ist 0.4.10, unter <a href="' + GH + '/releases">Releases</a>.',
+  nh="Neu in 0.6", nl='CNC Craft ist jetzt ein eigenes Programm ohne Web-Ansicht: in Rust geschrieben und von der Grafikkarte gezeichnet. Dazu ein Schleppmesser für die Fräse, Werkzeuge in eigener Reihenfolge, neue Muster beim 3D-Fräsen, eine Checkliste vor dem Start und Teile mit Reglern. Es ist eine Beta: An echten Maschinen ausprobiert sind ein Plasmaschneider und eine Fräse am Mac, alles andere nur an simulierten Boards. Bitte zuerst ohne Werkstück testen. Ältere Versionen gibt es unter <a href="' + GH + '/releases">Releases</a>.',
   news=[("new/sim-mill.jpg", "Simulation: die Maschine fährt und fräst das Material weg"), ("new/design-3d.jpg", "Zeichnen in 3D, mit dem Fräsergebnis"),
         ("new/lathe.jpg", "Drehbank, erste Stufe"), ("new/nodes-de.jpg", "Knoten-Editor für wiederverwendbare Abläufe"),
         ("new/beds-de.jpg", "Jedes Bett mit eigener Maschinenart"), ("gen/wordtiles.png", "Wort-Kachel-Anhänger")],
@@ -267,7 +267,7 @@ def page(lang):
       <a id="dl-main" class="btn primary" href="#download" data-mac="{t["dlmac"]}" data-win="{t["dlwin"]}" data-linux="{t["dllinux"]}">⬇ <span>{t["dl"]}</span></a>
       <a class="btn" href="{GH}">{t["gh"]}</a>
     </div>
-    <div class="dl-note">{t["note"]} <span data-version>0.4.10</span> <span id="dl-os-note" data-mac="{t["notemac"]}" data-win="{t["notewin"]}" data-linux="{t["notelinux"]}"></span></div>
+    <div class="dl-note">{t["note"]} <span data-version>0.6.0</span> <span id="dl-os-note" data-mac="{t["notemac"]}" data-win="{t["notewin"]}" data-linux="{t["notelinux"]}"></span></div>
     {pic(first[0], t["heroalt"], "(max-width: 1072px) calc(100vw - 32px), 1040px", ' class="hero-shot" fetchpriority="high"')}
   </div>
 </div>
