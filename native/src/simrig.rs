@@ -27,7 +27,7 @@ fn gpu(key: u64, data: &[f32], parts: &[usize]) -> Arc<GpuMesh> {
         out.push((at, c));
         at += c;
     }
-    Arc::new(GpuMesh { key, verts, parts: out })
+    Arc::new(GpuMesh { key, verts, parts: out, map: None })
 }
 
 fn hash(s: &str, salt: u64) -> u64 {

@@ -2,6 +2,14 @@
 
 ## Next version (unreleased)
 
+**Improved**
+- **Much better 3D picture in the simulation and the 3D view, for every kind of machining and every material.** Laser and plasma cuts have smooth, round edges with real cut walls instead of stair steps; plasma cuts show temper colours and laser cuts a burnt edge. Milled pockets, reliefs, rotary and turned parts get finer detail, shadows and tool marks. Wood, metal, stone, cork, acrylic and all other materials have new surfaces with matching shine. Display only: the G-code is unchanged.
+- The flat view uses the same new material surfaces, and engraved photos are much sharper in the simulation.
+- The simulation now builds its 3D picture in the background, so the window stays responsive while it plays.
+
+**Fixed**
+- Two symbols that could not be shown are gone from the simulation legend.
+
 ## 0.6.0 Beta
 
 **New**

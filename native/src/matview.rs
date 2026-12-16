@@ -258,9 +258,11 @@ pub struct Tiles {
 impl Tiles {
     pub fn levels(&mut self, ctx: &egui::Context, m: &Mat) -> Vec<(egui::TextureId, usize)> {
         if self.id != m.id || self.tex.is_empty() {
-            let px = crate::matlook::tile_pixels(&m.id, &m.kind, m.base);
+            // gleiche Maserung wie in 3D; der vierte Wert ist dort die Höhe, hier deckend
+            let side = crate::mattex::SIDE / 2;
+            let mut px = crate::mattex::tile(&m.id, &m.kind, m.base, side);
+            px.iter_mut().skip(3).step_by(4).for_each(|a| *a = 255);
             let opt = egui::TextureOptions { wrap_mode: egui::TextureWrapMode::Repeat, ..egui::TextureOptions::LINEAR };
-            let side = crate::matlook::TILE;
             let mut all = vec![(side, px.clone())];
             all.extend(crate::matlook::mips(&px, side));
             self.tex = all

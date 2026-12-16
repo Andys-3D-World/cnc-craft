@@ -910,6 +910,9 @@ mod stockmesh;
 mod machmesh;
 // 3D-Netze mit Material auf der Grafikkarte (Tiefenpuffer, Maserung): mesh3d.rs, Rechnungen matlook.rs
 mod matlook;
+mod mattex;
+mod cutfield;
+mod flatmesh;
 mod mesh3d;
 mod stockplate;
 mod rpstock;

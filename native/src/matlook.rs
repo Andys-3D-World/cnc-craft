@@ -12,12 +12,16 @@ pub type V = [f64; 3];
 pub type T = [V; 3];
 
 /// Kachel: Punkte je Seite (200 mm)
+#[cfg(test)]
 pub const TILE: usize = 512;
 /// Rasterweite der Flecken (Kork, Granit)
+#[cfg(test)]
 const G: usize = 128;
+#[cfg(test)]
 const M31: f64 = 2147483647.0;
 
 /// wie das Schreiben in ein Uint8ClampedArray: begrenzen, bei genau ,5 zur geraden Zahl runden, NaN = 0
+#[cfg(test)]
 fn clamp_u8(v: f64) -> u8 {
     if v.is_nan() {
         return 0;
@@ -26,6 +30,7 @@ fn clamp_u8(v: f64) -> u8 {
 }
 
 /// Bildpunkte der Kachel (RGBA, Zeile 0 = oben) für Kennung, Art und Grundfarbe (tile_pixels in src-ui/mattile.rs)
+#[cfg(test)]
 pub fn tile_pixels(id: &str, kind: &str, base: [f64; 3]) -> Vec<u8> {
     let n = TILE;
     let nf = n as f64;
@@ -132,6 +137,30 @@ pub fn mips(px: &[u8], side: usize) -> Vec<(usize, Vec<u8>)> {
     out
 }
 
+/// Mipmap-Stufen eines beliebig großen RGBA-Bilds: (Breite, Höhe, Bildpunkte) bis 1 × 1
+pub fn mips_any(px: &[u8], w: usize, h: usize) -> Vec<(usize, usize, Vec<u8>)> {
+    let mut out: Vec<(usize, usize, Vec<u8>)> = Vec::new();
+    let (mut w, mut h) = (w, h);
+    while w > 1 || h > 1 {
+        let prev: &[u8] = out.last().map_or(px, |l| &l.2);
+        let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
+        let mut next = Vec::with_capacity(nw * nh * 4);
+        for y in 0..nh {
+            let (y0, y1) = ((2 * y).min(h - 1) * w, (2 * y + 1).min(h - 1) * w);
+            for x in 0..nw {
+                let (x0, x1) = ((2 * x).min(w - 1), (2 * x + 1).min(w - 1));
+                for c in 0..4 {
+                    let s = prev[(y0 + x0) * 4 + c] as u32 + prev[(y0 + x1) * 4 + c] as u32 + prev[(y1 + x0) * 4 + c] as u32 + prev[(y1 + x1) * 4 + c] as u32;
+                    next.push(((s + 2) / 4) as u8);
+                }
+            }
+        }
+        out.push((nw, nh, next));
+        (w, h) = (nw, nh);
+    }
+    out
+}
+
 /// Material aus mattable.rs (Index in der Liste = Nummer der Kachel)
 #[derive(Clone, Debug, PartialEq)]
 pub struct MatInfo {
@@ -139,6 +168,7 @@ pub struct MatInfo {
     pub id: String,
     pub kind: String,
     pub base: [f64; 3],
+    pub burn: [f64; 3],
     pub core: Option<[f64; 3]>,
     pub layers: Option<[f64; 3]>,
     pub gloss: Option<f64>,
@@ -166,6 +196,7 @@ pub fn mat_at(index: usize) -> Option<MatInfo> {
         id: m["id"].as_str().unwrap_or("").into(),
         kind: m["kind"].as_str().unwrap_or("").into(),
         base: rgb_of(m, "base").unwrap_or([200.0; 3]),
+        burn: rgb_of(m, "burn").unwrap_or([60.0, 40.0, 30.0]),
         core: rgb_of(m, "core"),
         layers: rgb_of(m, "layers"),
         gloss: m.get("gloss").and_then(Value::as_f64),
@@ -178,6 +209,7 @@ pub fn is_woody(kind: &str) -> bool {
 }
 
 /// Kachel eines Materials
+#[cfg(test)]
 pub fn tile_of(m: &MatInfo) -> Vec<u8> {
     tile_pixels(&m.id, &m.kind, m.base)
 }
@@ -204,6 +236,17 @@ pub struct Look {
     pub cyl: f32,
     /// Maserung auf dem runden Teil abwickeln (Radius, Achse entlang x); 0 = x/y nehmen
     pub round: f32,
+    /// Metall (0…1), Rauheit, Höhe der Oberfläche in mm (mattex.rs)
+    pub surf: [f32; 3],
+    /// Brandfarbe (Laser) bzw. Farbe der Schnittfläche
+    pub burn: [f32; 3],
+    /// 1 = auch innen Metall (Leiterplatte: nur die Kupferschicht)
+    pub core_metal: f32,
+    /// wie stark die Schnittfläche beim Laser verkohlt (0…1)
+    pub char_: f32,
+    /// Karte über die Platte (cutfield.rs): x0, y0, 1/Breite, 1/Höhe und Art (0 keine, 1 Fräse, 2 Laser, 3 Plasma)
+    pub map: [f32; 4],
+    pub map_kind: f32,
 }
 
 /// Look wie lookJson: kind 0/1/2, top/deep/cyl wie in look.ts (fehlt = 0/1/0); `round` = Abwickel-Radius (uvmm der App)
@@ -223,6 +266,12 @@ pub fn look(id: &str, kind: u8, top: f64, deep: f64, cyl: f64, round: f64) -> Op
         kind: kind as f32,
         cyl: cyl as f32,
         round: round as f32,
+        surf: crate::mattex::surface(&m.kind),
+        burn: f(m.burn),
+        core_metal: if ["brushed", "anodized", "metal"].contains(&m.kind.as_str()) { 1.0 } else { 0.0 },
+        char_: if is_woody(&m.kind) { 0.88 } else if ["acrylic", "plastic", "foam"].contains(&m.kind.as_str()) { 0.12 } else { 0.6 },
+        map: [0.0; 4],
+        map_kind: 0.0,
     })
 }
 

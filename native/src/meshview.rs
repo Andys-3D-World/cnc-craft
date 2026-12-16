@@ -119,6 +119,10 @@ impl MeshView {
         // erst einpassen, wenn es etwas zu sehen gibt (das Ergebnis einer langen Rechnung kommt später)
         if self.fit && b.is_some() {
             self.cam.fit(r.size(), b, [0.0, 0.0]);
+            if let Some([k, fx, fy]) = crate::sim3d::look_zoom() {
+                self.cam.pan = (self.cam.pan - egui::vec2(fx * r.width(), fy * r.height())) * k;
+                self.cam.scale *= k;
+            }
             self.fit = false;
         }
         if resp.dragged() {

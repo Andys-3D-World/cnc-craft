@@ -549,6 +549,15 @@ impl Drop for View3d {
     }
 }
 
+/// Zoom der Test-Bilder (pagelook.rs): Faktor, Lage der neuen Mitte als Anteil der Fläche
+pub fn look_zoom() -> Option<[f32; 3]> {
+    static Z: std::sync::OnceLock<Option<[f32; 3]>> = std::sync::OnceLock::new();
+    *Z.get_or_init(|| {
+        let v: Vec<f32> = std::env::var("CNC_NATIVE_ZOOM").ok()?.split(',').filter_map(|x| x.parse().ok()).collect();
+        <[f32; 3]>::try_from(v).ok()
+    })
+}
+
 fn rgba(c: Color32) -> [f32; 4] {
     [c.r() as f32 / 255.0, c.g() as f32 / 255.0, c.b() as f32 / 255.0, 1.0]
 }
@@ -617,6 +626,11 @@ impl View3d {
             let b = self.bounds();
             self.cam.fit(size, b, self.bed);
             self.fit_pending = false;
+            // nur zum Ansehen: `CNC_NATIVE_ZOOM=4,0.2,-0.1` = 4-fach, Mitte um 20 % der Breite nach rechts und 10 % nach oben
+            if let Some([k, fx, fy]) = look_zoom() {
+                self.cam.pan = (self.cam.pan - vec2(fx * size.x, fy * size.y)) * k;
+                self.cam.scale *= k;
+            }
         }
         // drehen / verschieben
         if resp.dragged() {

@@ -430,6 +430,16 @@ fn tok_color(t: Tok) -> Option<Color32> {
 }
 
 impl SimTab {
+    /// Start eines Test-Bilds (pagelook.rs): Blickrichtung, `CNC_NATIVE_MACHINE=0` = ohne Maschine
+    pub(crate) fn look_start(&mut self, view: &str) {
+        if let Some(p) = Preset::from_key(view) {
+            self.view.set_preset(p);
+        }
+        if let Ok(m) = std::env::var("CNC_NATIVE_MACHINE") {
+            self.show_machine = m != "0";
+        }
+    }
+
     /// mit gespeicherten Werten (Ansicht, Eilgänge, Tempo); falsche Werte → ab Werk
     pub fn load(raw: Option<String>) -> Self {
         let v = raw.and_then(|s| serde_json::from_str::<Value>(&s).ok()).unwrap_or(Value::Null);
@@ -847,6 +857,13 @@ impl App {
             ctx.request_repaint();
         }
         s.last_t = Some(now);
+        // nur für Test-Bilder: `CNC_NATIVE_TIME` = Stelle des Ablaufs in Sekunden
+        static LOOK_T: std::sync::OnceLock<Option<f64>> = std::sync::OnceLock::new();
+        if let Some(t) = *LOOK_T.get_or_init(|| std::env::var("CNC_NATIVE_TIME").ok().and_then(|v| v.parse().ok())) {
+            if !s.started && s.prog().is_some() {
+                s.seek(t);
+            }
+        }
         if s.pending.is_some() {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }
@@ -1599,7 +1616,7 @@ impl App {
         let thick = over.unwrap_or(setup.auto);
         let cp = Arc::new(simmatview::carve_prog(p, &d.text, d.rot.as_ref()));
         let cyl = d.rot.as_ref().map(simmatview::cyl_of);
-        let carver = simmatview::Carver::start(cp, simmatview::opts(&setup, thick), cyl, self.sim.ctx.clone());
+        let carver = simmatview::Carver::start(cp, simmatview::opts(&setup, thick), cyl, setup.look.clone(), self.sim.ctx.clone());
         self.sim.mat = Mat { setup: Some(setup), carver, mesh: None, snap: None, thick };
     }
 
@@ -1619,12 +1636,10 @@ impl App {
         if let Some((i, u)) = target {
             c.set_target(i, u);
         }
-        if let Some(sn) = c.snap() {
+        if let Some((sn, mesh)) = c.both() {
             if m.mesh.as_ref().is_none_or(|x| x.version() != sn.version) {
-                let lk = m.setup.as_ref().map(|s| s.look.clone()).unwrap_or_else(|| simmatview::look(None, false));
-                let mesh = simmatview::Mesh::build(&sn, &lk);
                 let b = mesh.bounds();
-                m.mesh = Some(Arc::new(mesh));
+                m.mesh = Some(mesh);
                 m.snap = Some(sn);
                 // Rohteil mit einpassen (fit in simView.ts), beim ersten Stand eines Programms
                 if b.iter().all(|v| v.is_finite()) {

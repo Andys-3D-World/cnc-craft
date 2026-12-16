@@ -281,13 +281,17 @@ pub struct Mesh {
     version: u64,
     top: Vec<[V; 3]>,
     side: Vec<[V; 3]>,
-    /// Netz, Aussehen je Teil (Oberfläche, Seiten), Rand
-    gpu: Option<(Arc<crate::mesh3d::GpuMesh>, [crate::mesh3d::Style; 2], [f64; 6])>,
+    /// Netz, Aussehen je Teil (Oberfläche, Seiten bzw. Schnittwände und Seiten), Rand
+    gpu: Option<(Arc<crate::mesh3d::GpuMesh>, Vec<crate::mesh3d::Style>, [f64; 6])>,
     bounds: [f64; 6],
 }
 
 impl Mesh {
     pub fn build(s: &Snap, lk: &Look) -> Mesh {
+        // Laser/Plasma auf der Grafikkarte: Platte mit richtigen Schnittwänden (flatmesh.rs)
+        if let (Some(f), Some(m), true) = (&s.plate, lk.mat, crate::mesh3d::ready()) {
+            return Mesh::plate(s, f, m);
+        }
         let (nx, ny) = (s.nx, s.ny);
         let cyl = s.cyl.is_some();
         let mill = s.kind == 0;
@@ -493,14 +497,44 @@ impl Mesh {
                 a.kind = 0.0;
                 let mut b = a;
                 b.kind = 1.0;
-                [crate::mesh3d::Style::Look(a), crate::mesh3d::Style::Look(b)]
+                if let Some(i) = &s.map {
+                    a.map = i.rect;
+                    a.map_kind = 1.0;
+                }
+                vec![crate::mesh3d::Style::Look(a), crate::mesh3d::Style::Look(b)]
             } else {
-                [crate::mesh3d::Style::Tinted(m), crate::mesh3d::Style::Tinted(m)]
+                vec![crate::mesh3d::Style::Tinted(m), crate::mesh3d::Style::Tinted(m)]
             };
-            let g = crate::mesh3d::GpuMesh { key: s.version ^ 0x5eed_0000_0000_0000 ^ ((nx as u64) << 40), verts, parts: vec![(0, nt), (nt, ns)] };
+            let g = crate::mesh3d::GpuMesh { key: s.version ^ 0x5eed_0000_0000_0000 ^ ((nx as u64) << 40), verts, parts: vec![(0, nt), (nt, ns)], map: s.map.clone() };
             (Arc::new(g), styles, bounds)
         });
         Mesh { version: s.version, top, side, gpu, bounds }
+    }
+
+    /// Platte beim Laser/Plasma: Oberfläche, Schnittwände, Außenseiten
+    fn plate(s: &Snap, f: &crate::cutfield::Field, m: crate::matlook::Look) -> Mesh {
+        let pl = crate::flatmesh::build(f, s.t);
+        let mut verts = Vec::with_capacity((pl.top.len() + pl.walls.len() + pl.sides.len()) * 3);
+        let mut parts = vec![];
+        for tris in [&pl.top, &pl.walls, &pl.sides] {
+            let a = verts.len() as u32;
+            verts.extend(tris.iter().flatten().map(|(p, n)| crate::mesh3d::Vtx { p: *p, n: *n, c: [1.0; 3], uv: [p[0], p[1]] }));
+            parts.push((a, verts.len() as u32 - a));
+        }
+        let style = |kind: f32| {
+            let mut a = m;
+            (a.top, a.deep, a.kind) = (0.0, s.t as f32, kind);
+            a.map_kind = if s.kind == 2 { 3.0 } else { 2.0 };
+            if let Some(i) = &s.map {
+                a.map = i.rect;
+            }
+            crate::mesh3d::Style::Look(a)
+        };
+        let (w, h) = ((f.nx - 1) as f64 * f.cell[0], (f.ny - 1) as f64 * f.cell[1]);
+        let bounds = [f.x0, f.y0, -s.t, f.x0 + w, f.y0 + h, 0.0];
+        let key = s.version ^ 0x5eed_0000_0000_0000 ^ ((f.nx as u64) << 40);
+        let g = crate::mesh3d::GpuMesh { key, verts, parts, map: s.map.clone() };
+        Mesh { version: s.version, top: vec![], side: vec![], gpu: Some((Arc::new(g), vec![style(0.0), style(3.0), style(1.0)], bounds)), bounds }
     }
 
     pub fn version(&self) -> u64 {
@@ -519,7 +553,7 @@ impl Mesh {
     }
 
     /// für die Grafikkarte: Netz, Aussehen je Teil und Rand
-    pub fn gpu(&self) -> Option<&(Arc<crate::mesh3d::GpuMesh>, [crate::mesh3d::Style; 2], [f64; 6])> {
+    pub fn gpu(&self) -> Option<&(Arc<crate::mesh3d::GpuMesh>, Vec<crate::mesh3d::Style>, [f64; 6])> {
         self.gpu.as_ref()
     }
 
@@ -565,7 +599,7 @@ mod tests {
     use super::*;
 
     fn snap(nx: usize, ny: usize, v: Vec<f32>, kind: u8) -> Snap {
-        Snap { kind, nx, ny, x0: 0.0, y0: 0.0, cell: 0.25, t: 3.0, cut: 1.5, v, full: (nx, ny, 0.25), warnings: vec![], cyl: None, version: 1 }
+        Snap { kind, nx, ny, x0: 0.0, y0: 0.0, cell: 0.25, t: 3.0, cut: 1.5, v, full: (nx, ny, 0.25), warnings: vec![], cyl: None, plate: None, map: None, version: 1 }
     }
 
     /// Tasche mit gerader Wand: geglättet steht die Wand senkrecht (oben und unten dieselbe Lage quer zur Wand)

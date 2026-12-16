@@ -13,11 +13,11 @@ use eframe::egui::{self, vec2, Sense};
 
 /// Was der Reiter vom letzten Lauf zeigt (in egui gemerkt, damit App unverändert bleibt)
 #[derive(Clone, Default)]
-struct Shown {
+pub(crate) struct Shown {
     /// Hinweis, woher die Einstellungen kommen
     source: String,
     /// (Warnung?, Text)
-    lines: Vec<(bool, String)>,
+    pub(crate) lines: Vec<(bool, String)>,
 }
 
 fn source_line(app: &App, s: &Source) -> String {
@@ -142,7 +142,7 @@ impl App {
     /// dann der Speichern-Dialog
     /// „Simulation“: G-Code wie beim Speichern machen und auf der Simulations-Seite zeigen. Schickt nichts an die Maschine
     /// und lädt keinen Job (wie rp.simulate in der App).
-    fn simulate_gcode(&mut self) -> Shown {
+    pub(crate) fn simulate_gcode(&mut self) -> Shown {
         let settings = Settings::load();
         let mut shown = Shown { source: source_line(self, &settings.source), lines: vec![] };
         let made = match (Job { project: &self.project, settings: &settings, tx: &self.tx, grbl: self.link.connected().then_some(&self.link.settings) }.make()) {

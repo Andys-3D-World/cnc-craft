@@ -10,6 +10,7 @@
 //! Gezeichnet wird ein verkleinertes Raster mit geglätteten Rändern wie die App (stockmesh.rs) – auf der Grafikkarte mit
 //! Tiefenpuffer und Maserung des Materials (mesh3d.rs), sonst von hinten nach vorn gemalt. Die Zahlen (Raster, Warnungen) sind die der App.
 //! Nur Anzeige – nichts geht an die Maschine.
+use crate::cutfield::{self, Field, Map};
 use crate::gcodesim::{hypot2, Program, MOVE_CUT};
 use crate::rotarystock::{self, RotaryStock};
 use crate::rotarysim;
@@ -21,9 +22,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// so viele Zellen hat das gezeigte Raster höchstens je Seite: bis gut 300 mm das volle Raster (0,5 mm) wie die App –
-/// gröber (früher 240) wurden Löcher zu Beulen und Haltestege zu grauen Flecken. Netz bauen dauert so ~30 ms (205 × 280 mm)
-const SHOW_MAX: usize = 640;
+/// so viele Zellen hat das gezeigte Raster höchstens je Seite (flach gefräst). Schräge Flächen (Relief) brauchen überall
+/// Dreiecke: sind es mehr als TILTED_MAX Zellen, gilt SHOW_LOW. Das Licht kommt in beiden Fällen aus dem vollen Raster
+const SHOW_MAX: usize = 1024;
+const SHOW_LOW: usize = 640;
+const TILTED_MAX: usize = 420_000;
 /// Schwelle „durchgeschnitten“ beim Plasma (PLASMA_CUT × 0,99 in simCarveGlRust.ts)
 const PLASMA_CUT: f64 = 100.0 * 0.99;
 
@@ -369,6 +372,10 @@ pub struct Snap {
     pub full: (usize, usize, f64),
     pub warnings: Vec<(f64, &'static str)>,
     pub cyl: Option<Cyl>,
+    /// Laser/Plasma auf einer flachen Platte: Abstand zum Schnitt (cutfield.rs)
+    pub plate: Option<Field>,
+    /// Karte fürs Licht bzw. den Brand (cutfield.rs)
+    pub map: Option<Arc<Map>>,
     pub version: u64,
 }
 
@@ -395,8 +402,35 @@ impl Cyl {
     }
 }
 
-fn downsample(l: &Live, kind: u8, cyl: Option<&Cyl>, version: u64) -> Snap {
-    let d = l.nx.max(l.ny).div_ceil(SHOW_MAX).max(1);
+fn downsample(l: &Live, kind: u8, cyl: Option<&Cyl>, field: Option<&Field>, version: u64) -> Snap {
+    let s = shrink(l, kind, cyl, if kind == 0 && cyl.is_none() { SHOW_MAX } else { SHOW_LOW }, version);
+    let tilted = |s: &Snap| {
+        let mut n = 0;
+        for bj in (0..s.ny).step_by(8) {
+            for bi in (0..s.nx).step_by(8) {
+                let z = s.v[bj * s.nx + bi];
+                let (ei, ej) = ((bi + 8).min(s.nx), (bj + 8).min(s.ny));
+                if (bj..ej).any(|j| s.v[j * s.nx + bi..j * s.nx + ei].iter().any(|v| *v != z)) {
+                    n += (ei - bi) * (ej - bj);
+                }
+            }
+        }
+        n
+    };
+    let mut s = if kind == 0 && cyl.is_none() && tilted(&s) > TILTED_MAX { shrink(l, kind, cyl, SHOW_LOW, version) } else { s };
+    if cyl.is_none() {
+        s.map = Some(Arc::new(match (kind, field) {
+            (2, Some(f)) => cutfield::plasma_map(f),
+            (1, _) => cutfield::laser_map(l),
+            _ => cutfield::mill_map(l),
+        }));
+        s.plate = field.cloned();
+    }
+    s
+}
+
+fn shrink(l: &Live, kind: u8, cyl: Option<&Cyl>, most: usize, version: u64) -> Snap {
+    let d = l.nx.max(l.ny).div_ceil(most).max(1);
     let (nx, ny) = (l.nx.div_ceil(d), l.ny.div_ceil(d));
     let mut v = vec![0f32; nx * ny];
     let floor = -(l.t as f32);
@@ -413,13 +447,13 @@ fn downsample(l: &Live, kind: u8, cyl: Option<&Cyl>, version: u64) -> Snap {
         }
     }
     let cut = if kind == 2 { PLASMA_CUT } else { l.cut_dose };
-    Snap { kind, nx, ny, x0: l.x0, y0: l.y0, cell: l.cell * d as f64, t: l.t, cut, v, full: (l.nx, l.ny, l.cell), warnings: l.warnings.clone(), cyl: cyl.cloned(), version }
+    Snap { kind, nx, ny, x0: l.x0, y0: l.y0, cell: l.cell * d as f64, t: l.t, cut, v, full: (l.nx, l.ny, l.cell), warnings: l.warnings.clone(), cyl: cyl.cloned(), plate: None, map: None, version }
 }
 
 /// Rechnet im eigenen Faden bis zur verlangten Stelle; das Fenster holt den letzten Stand ab
 pub struct Carver {
     tx: mpsc::Sender<(usize, f64)>,
-    out: Arc<Mutex<Option<Arc<Snap>>>>,
+    out: Arc<Mutex<Option<(Arc<Snap>, Arc<Mesh>)>>>,
     busy: Arc<AtomicBool>,
     progress: Arc<Mutex<f64>>,
     stop: Arc<AtomicBool>,
@@ -434,7 +468,7 @@ impl Drop for Carver {
 
 impl Carver {
     /// None = nichts zu fräsen (LiveCarve.create gab nichts)
-    pub fn start(p: Arc<simcarve::Prog>, o: Opts, cyl: Option<Cyl>, ctx: Option<egui::Context>) -> Option<Carver> {
+    pub fn start(p: Arc<simcarve::Prog>, o: Opts, cyl: Option<Cyl>, look: Look, ctx: Option<egui::Context>) -> Option<Carver> {
         let first = Live::create(p.clone(), &o)?;
         let kind = match o.kind.as_deref() {
             Some("laser") => 1u8,
@@ -442,6 +476,10 @@ impl Carver {
             _ => 0,
         };
         let (tx, rx) = mpsc::channel::<(usize, f64)>();
+        let mut field = (kind != 0 && cyl.is_none()).then(|| {
+            let spot = if kind == 2 { o.kerf.unwrap_or(1.5) } else { o.beam.unwrap_or(0.15) } / 2.0;
+            Field::new(&first, kind == 2, spot)
+        });
         let out = Arc::new(Mutex::new(None));
         let busy = Arc::new(AtomicBool::new(false));
         let progress = Arc::new(Mutex::new(0.0));
@@ -452,15 +490,23 @@ impl Carver {
             let mut live = first;
             let mut at = (0usize, 0.0f64);
             let mut version = 0u64;
-            let publish = |l: &Live, v: u64| {
+            // Raster verkleinern und Netz bauen gehört hierher, damit das Fenster flüssig bleibt. Ergebnis: Dauer
+            let publish = |l: &Live, f: Option<&Field>, v: u64| {
+                let t0 = Instant::now();
+                let s = downsample(l, kind, cyl.as_ref(), f, v);
+                let m = Mesh::build(&s, &look);
+                if std::env::var_os("CNC_NATIVE_TIMES").is_some() {
+                    eprintln!("material {v}: {:.0} ms, {} x {} of {} x {}", t0.elapsed().as_secs_f64() * 1e3, s.nx, s.ny, l.nx, l.ny);
+                }
                 if let Ok(mut g) = o2.lock() {
-                    *g = Some(Arc::new(downsample(l, kind, cyl.as_ref(), v)));
+                    *g = Some((Arc::new(s), Arc::new(m)));
                 }
                 if let Some(c) = &ctx {
                     c.request_repaint();
                 }
+                t0.elapsed()
             };
-            publish(&live, version);
+            let mut cost = publish(&live, field.as_ref(), version);
             while let Ok(mut target) = rx.recv() {
                 while let Ok(t) = rx.try_recv() {
                     target = t;
@@ -472,6 +518,9 @@ impl Carver {
                     let Some(l) = Live::create(p.clone(), &o) else { return };
                     live = l;
                     at = (0, 0.0);
+                    if let Some(f) = &mut field {
+                        f.clear();
+                    }
                 }
                 b2.store(true, Ordering::Relaxed);
                 let mut shown = Instant::now();
@@ -482,6 +531,9 @@ impl Carver {
                     // in Stücken: neue Ziele unterwegs annehmen
                     let step = if target.0 > at.0 + 4000 { (at.0 + 4000, 0.0) } else { target };
                     live.run_to(step.0, step.1);
+                    if let Some(f) = &mut field {
+                        f.advance(&live, &p, kind == 2, at, step);
+                    }
                     at = step;
                     if let Ok(mut g) = p2.lock() {
                         *g = if target.0 == 0 { 1.0 } else { at.0 as f64 / target.0.max(1) as f64 };
@@ -489,9 +541,9 @@ impl Carver {
                     if at == target {
                         break;
                     }
-                    if shown.elapsed() > Duration::from_millis(150) {
+                    if shown.elapsed() > Duration::from_millis(150).max(cost * 3) {
                         version += 1;
-                        publish(&live, version);
+                        cost = publish(&live, field.as_ref(), version);
                         shown = Instant::now();
                     }
                     if let Ok(t) = rx.try_recv() {
@@ -503,14 +555,19 @@ impl Carver {
                             let Some(l) = Live::create(p.clone(), &o) else { return };
                             live = l;
                             at = (0, 0.0);
+                            if let Some(f) = &mut field {
+                                f.clear();
+                            }
                         }
                         target = t;
                     }
                 }
                 let _ = n;
                 version += 1;
-                publish(&live, version);
+                cost = publish(&live, field.as_ref(), version);
                 b2.store(false, Ordering::Relaxed);
+                // beim Abspielen nicht ohne Pause rechnen (alte Rechner)
+                std::thread::sleep((cost / 2).min(Duration::from_millis(80)));
             }
         });
         spawned.ok()?;
@@ -526,7 +583,13 @@ impl Carver {
         let _ = self.tx.send((i, u));
     }
 
+    #[cfg(test)]
     pub fn snap(&self) -> Option<Arc<Snap>> {
+        self.both().map(|b| b.0)
+    }
+
+    /// letzter Stand und sein Netz
+    pub fn both(&self) -> Option<(Arc<Snap>, Arc<Mesh>)> {
         self.out.lock().ok().and_then(|g| g.clone())
     }
 
@@ -543,14 +606,12 @@ pub use crate::stockmesh::Mesh;
 
 /// Legende (update_carve_ui): Rohteil-Größe bzw. Rundteil / Körper
 pub fn legend(s: &Snap, tx: &crate::texts::Texts) -> String {
-    let icon = if s.kind == 2 { "▦ " } else { "🪵 " };
-    let along = jsmath::to_fixed(s.full.0 as f64 * s.full.2, 0);
-    let t = match &s.cyl {
+        let along = jsmath::to_fixed(s.full.0 as f64 * s.full.2, 0);
+    match &s.cyl {
         Some(c) if c.shape == "round" => tx.tv("sim.stockCyl", &[("d", jsmath::to_fixed(c.r * 2.0, 1)), ("l", along)]),
         Some(c) => tx.tv("sim.stockBody", &[("name", tx.t(&format!("rot.shape.{}", c.shape))), ("l", along)]),
         None => tx.tv("sim.stockSize", &[("w", along), ("h", jsmath::to_fixed(s.full.1 as f64 * s.full.2, 0)), ("t", jsmath::to_fixed(s.t, 1))]),
-    };
-    format!("{icon}{t}")
+    }
 }
 
 /// Text einer Warnung (warn_key in simw.rs)
@@ -633,7 +694,7 @@ mod tests {
         let deepest = live.h.iter().cloned().fold(f32::INFINITY, f32::min);
         assert!(deepest <= -2.9, "{deepest}");
         // im eigenen Faden
-        let mut c = Carver::start(cp.clone(), o, None, None).unwrap();
+        let mut c = Carver::start(cp.clone(), o, None, look(None, false), None).unwrap();
         c.set_target(cp.n, 0.0);
         let t0 = Instant::now();
         loop {

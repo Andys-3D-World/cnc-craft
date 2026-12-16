@@ -445,7 +445,16 @@ impl App {
             "about" => self.a2.about = true,
             // Fenster eines Befehls (nur Öffnen; verbunden ist beim Start nichts)
             "cmd" if !b.is_empty() => self.command(b),
-            "sim" => self.st.page = crate::shell::Page::Sim,
+            // „sim.iso“/„sim.top“: Blickrichtung; CNC_NATIVE_MACHINE=0: ohne Maschine; CNC_NATIVE_TIME=Sekunden: Stelle des Ablaufs
+            "sim" => {
+                if !self.project.shapes().is_empty() {
+                    for (_, l) in self.simulate_gcode().lines {
+                        eprintln!("{l}");
+                    }
+                }
+                self.st.page = crate::shell::Page::Sim;
+                self.sim.look_start(b);
+            }
             "machines" => self.mw_open(false),
             _ => {}
         }

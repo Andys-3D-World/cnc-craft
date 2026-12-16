@@ -81,6 +81,8 @@ pub struct GpuMesh {
     pub key: u64,
     pub verts: Vec<Vtx>,
     pub parts: Vec<(u32, u32)>,
+    /// Karte über die Platte (Licht, Brand, Abstand zum Schnitt – cutfield.rs), für Teile mit `Look::map_kind` > 0
+    pub map: Option<Arc<crate::cutfield::Map>>,
 }
 
 impl GpuMesh {
@@ -101,7 +103,7 @@ impl GpuMesh {
             }
             parts.push((start, verts.len() as u32 - start));
         }
-        GpuMesh { key, verts, parts }
+        GpuMesh { key, verts, parts, map: None }
     }
 }
 
@@ -132,21 +134,23 @@ struct PU {
     layers: [f32; 4],
     /// Glanz, Oberkante, Tiefe „ganz dunkel“, Art der Fläche
     lk: [f32; 4],
-    /// Radius Drehachse
+    /// Radius Drehachse, Abwickel-Radius, Art der Karte
     lk2: [f32; 4],
-    /// Maschine: Lage, Drehung
+    /// Maschine: Lage, Drehung; Material: Lage der Karte (x0, y0, 1/Breite, 1/Höhe)
     mv: [f32; 4],
-    /// Maschine: z-Abbildung
+    /// Maschine: z-Abbildung; Material: Metall, Rauheit, Höhe der Oberfläche (mm)
     mz: [f32; 4],
-    _pad: [[f32; 4]; 9],
+    /// Brandfarbe, w = wie stark die Schnittfläche verkohlt
+    burn: [f32; 4],
+    _pad: [[f32; 4]; 8],
 }
 
 fn part_u(s: &Style) -> PU {
     let z = [0.0f32; 4];
     let (mode, l) = match s {
-        Style::Plain => return PU { base: z, core: z, layers: z, lk: z, lk2: z, mv: z, mz: z, _pad: [z; 9] },
+        Style::Plain => return PU { base: z, core: z, layers: z, lk: z, lk2: z, mv: z, mz: z, burn: z, _pad: [z; 8] },
         Style::Machine { at, spin, zmap, .. } => {
-            return PU { base: [0.0, 0.0, 0.0, 3.0], core: z, layers: z, lk: z, lk2: z, mv: [at[0], at[1], at[2], *spin], mz: [zmap[0], zmap[1], 0.0, 0.0], _pad: [z; 9] }
+            return PU { base: [0.0, 0.0, 0.0, 3.0], core: z, layers: z, lk: z, lk2: z, mv: [at[0], at[1], at[2], *spin], mz: [zmap[0], zmap[1], 0.0, 0.0], burn: z, _pad: [z; 8] }
         }
         Style::Look(l) => (1.0, l),
         Style::Tinted(l) => (2.0, l),
@@ -156,27 +160,32 @@ fn part_u(s: &Style) -> PU {
         core: [l.core[0], l.core[1], l.core[2], l.ply],
         layers: [l.layers[0], l.layers[1], l.layers[2], l.darken],
         lk: [l.gloss, l.top, l.deep, l.kind],
-        lk2: [l.cyl, 0.0, 0.0, 0.0],
-        mv: z,
-        mz: z,
-        _pad: [z; 9],
+        lk2: [l.cyl, l.round, l.map_kind, 0.0],
+        mv: l.map,
+        mz: [l.surf[0], l.surf[1], l.surf[2], l.core_metal],
+        burn: [l.burn[0], l.burn[1], l.burn[2], l.char_],
+        _pad: [z; 8],
     }
 }
 
 const SHADER: &str = r#"
 struct G { size: vec2<f32>, origin: vec2<f32>, center: vec4<f32>, rot: vec4<f32>, eye: vec4<f32>,
   m0: vec4<f32>, m1: vec4<f32>, m2: vec4<f32> };
-struct P { base: vec4<f32>, core: vec4<f32>, layers: vec4<f32>, lk: vec4<f32>, lk2: vec4<f32>, mv: vec4<f32>, mz: vec4<f32> };
+struct P { base: vec4<f32>, core: vec4<f32>, layers: vec4<f32>, lk: vec4<f32>, lk2: vec4<f32>, mv: vec4<f32>, mz: vec4<f32>, burn: vec4<f32> };
 @group(0) @binding(0) var<uniform> g: G;
 @group(1) @binding(0) var<uniform> pt: P;
 @group(2) @binding(0) var tile: texture_2d<f32>;
 @group(2) @binding(1) var samp: sampler;
+@group(3) @binding(0) var map: texture_2d<f32>;
+@group(3) @binding(1) var msamp: sampler;
 struct VOut {
   @builtin(position) pos: vec4<f32>,
   @location(0) p: vec3<f32>,
   @location(1) n: vec3<f32>,
   @location(2) c: vec3<f32>,
   @location(3) uv: vec2<f32>,
+  // Lage auf dem Bild (−1…1): Spiegelungen wandern wie bei einem echten Blick über die Fläche
+  @location(4) sc: vec2<f32>,
 };
 @vertex
 fn vs(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) c: vec3<f32>, @location(3) uv: vec2<f32>) -> VOut {
@@ -202,19 +211,45 @@ fn vs(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) c: vec3
   o.n = nn;
   o.c = c;
   o.uv = uv;
+  o.sc = o.pos.xy;
   return o;
 }
-fn look_light(c0: vec3<f32>, n0: vec3<f32>, gloss: f32) -> vec3<f32> {
-  let LOOK_LIGHT = normalize(vec3<f32>(-0.45, -0.6, 0.75));
+// Werkstatt-Licht: heller Himmel, große weiche Lampe links vorn, schmale rechts hinten
+fn studio(r: vec3<f32>, rough: f32) -> f32 {
+  let KEY = normalize(vec3<f32>(-0.5, -0.5, 0.75));
+  let RIM = normalize(vec3<f32>(0.8, 0.5, 0.35));
+  var e = mix(0.2, 0.82, smoothstep(-0.55 - 0.4 * rough, 0.85 + 0.3 * rough, r.z));
+  e += pow(max(dot(r, KEY), 0.0), mix(60.0, 2.5, sqrt(rough))) * mix(1.5, 0.42, sqrt(rough));
+  e += pow(max(dot(r, RIM), 0.0), mix(50.0, 5.0, sqrt(rough))) * 0.4 * (1.0 - rough);
+  return e;
+}
+// Licht auf dem Material: c Farbe, n Richtung, metal/rough Art der Fläche, ao dunkle Ecken, lit Schatten (1 = im Licht)
+fn light(c: vec3<f32>, n0: vec3<f32>, sc: vec2<f32>, metal: f32, rough0: f32, ao: f32, lit: f32) -> vec3<f32> {
+  let L = normalize(vec3<f32>(-0.45, -0.6, 0.75));
+  let rough = clamp(rough0, 0.05, 1.0);
+  let right = vec3<f32>(g.rot.x, -g.rot.y, 0.0);
+  let e0 = normalize(g.eye.xyz);
+  let v = normalize(e0 - 0.3 * sc.x * right - 0.3 * sc.y * cross(e0, right));
   var n = n0;
-  let v = g.eye.xyz;
-  if (dot(n, v) < 0.0) { n = -n; }
-  let l = 0.4 + 0.62 * max(dot(n, LOOK_LIGHT), 0.0);
-  let h = normalize(LOOK_LIGHT + v);
-  let spec = gloss * pow(max(dot(n, h), 0.0), 8.0 + 70.0 * gloss) * 0.9;
-  let sky = clamp(reflect(-v, n).z * 0.5 + 0.5, 0.0, 1.0);
-  let c = c0 * mix(1.0, 0.75 + 0.45 * sky, gloss * 0.6);
-  return c * l + spec * mix(vec3<f32>(1.0), c, 0.3);
+  if (dot(n, e0) < 0.0) { n = -n; }
+  let nv = clamp(dot(n, v), 0.0, 1.0);
+  let nl = max(dot(n, L), 0.0) * lit;
+  let hemi = 0.5 + 0.5 * n.z;
+  let h = normalize(L + v);
+  let sr = max(rough, 0.2);
+  let ex = 2.0 / (sr * sr * sr * sr) - 1.0;
+  let spec = (ex + 8.0) * 0.125 * pow(max(dot(n, h), 0.0), ex) * nl;
+  let r = reflect(-v, n);
+  let env = studio(r, rough);
+  let fres = 0.04 + 0.96 * pow(1.0 - nv, 5.0);
+  // nicht metallisch: gestreutes Licht, dazu Spiegelung an der glatten Oberfläche
+  let diff = (0.24 + 0.32 * hemi) * ao + 0.64 * nl;
+  let glaze = min(fres * mix(3.2, 1.0, smoothstep(0.0, 0.35, rough)) * (1.0 - rough) * (1.0 - rough), 1.0);
+  let a = c * diff * (1.0 - glaze) + vec3<f32>(min(0.04 * spec, 0.8) + env * glaze * 0.9 * ao);
+  // Metall: Farbe = Farbe der Spiegelung
+  let m = c * ((0.14 + 0.14 * hemi) * ao + 0.2 * nl + env * 0.72 * ao * (0.72 + 0.28 * lit))
+    + mix(c, vec3<f32>(1.0), 0.35) * min(0.07 * spec, 0.3);
+  return mix(a, m, metal);
 }
 fn machine(rgb: vec3<f32>, al: f32, n0: vec3<f32>) -> vec4<f32> {
   // MESH_FS der App
@@ -241,43 +276,162 @@ fn machine(rgb: vec3<f32>, al: f32, n0: vec3<f32>) -> vec4<f32> {
   let spec = pow(max(dot(reflect(-LIGHT, n), vec3<f32>(0.0, 0.0, 1.0)), 0.0), 18.0) * 0.35;
   return vec4<f32>(clamp((rgb * l + vec3<f32>(spec)) * al, vec3<f32>(0.0), vec3<f32>(1.0)), al);
 }
+// Anlauffarben neben einem Plasmaschnitt: d = Abstand (mm)
+fn temper(c: vec3<f32>, d: f32) -> vec3<f32> {
+  let l = dot(c, vec3<f32>(0.33, 0.4, 0.27));
+  let straw = vec3<f32>(1.25, 1.02, 0.68) * l;
+  let purple = vec3<f32>(0.82, 0.62, 0.86) * l;
+  let blue = vec3<f32>(0.55, 0.68, 1.0) * l;
+  let scale = vec3<f32>(0.42, 0.43, 0.47) * l;
+  var o = mix(straw, c, smoothstep(0.9, 1.9, d));
+  o = mix(purple, o, smoothstep(0.6, 1.05, d));
+  o = mix(blue, o, smoothstep(0.3, 0.7, d));
+  o = mix(scale, o, smoothstep(0.08, 0.4, d));
+  return mix(o, c, 0.45);
+}
 @fragment
 fn fs(i: VOut) -> @location(0) vec4<f32> {
-  // Kachel = 200 mm; in 3D feiner (80 mm) und ruhiger, wie die App
-  let tex = textureSample(tile, samp, i.uv / 80.0).rgb;
+  let dx = dpdx(i.p); let dy = dpdy(i.p);
+  let ux = dpdx(i.uv); let uy = dpdy(i.uv);
   let mode = pt.base.w;
   var n = i.n;
   let ln = length(n);
   if (ln > 1e-8) { n = n / ln; } else { n = vec3<f32>(0.0, 0.0, 1.0); }
   if (mode > 2.5) { return machine(i.c, i.uv.x, n); }
   if (mode < 0.5) {
-    let k = 0.42 + 0.62 * abs(dot(n, normalize(vec3<f32>(-0.35, -0.45, 0.82))));
-    return vec4<f32>(clamp(i.c * k, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
+    return vec4<f32>(clamp(light(i.c, n, i.sc, 0.0, 0.42, 1.0, 1.0), vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
   }
-  let base = pt.base.rgb;
-  let t = mix(base, tex, 0.65);
-  let grain = (t + 0.03) / (base + 0.03);
-  if (mode > 1.5) {
-    return vec4<f32>(clamp(look_light(i.c * grain, n, pt.lk.x), vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
-  }
-  // look_surface (look.rs der App)
   let cyl = pt.lk2.x;
-  var z = i.p.z - pt.lk.y;
-  if (cyl > 0.0) { z = length(i.p.yz) - cyl; }
-  let kind = pt.lk.w;
-  let side = kind > 0.5 && kind < 1.5;
-  let cut = side || (kind < 0.5 && z < -0.004);
-  var c = t;
-  if (cut) { c = pt.core.rgb * grain; }
-  let ply = pt.core.w;
-  if (ply > 0.0 && cut) {
-    let f = -z / ply;
-    if (floor(f) - 2.0 * floor(floor(f) / 2.0) >= 0.5) { c = c * 0.9; }
-    if (fract(f) < 0.07 && -z > 0.05) { c = pt.layers.rgb; }
+  // ---- Maserung: Stelle auf der Kachel (mm), dazu die Richtungen t, b im Raum
+  var uv = i.uv; var gx = ux; var gy = uy;
+  var t = vec3<f32>(1.0, 0.0, 0.0);
+  var b = cross(n, t);
+  if (length(b) < 1e-3) { b = vec3<f32>(0.0, 1.0, 0.0); } else { b = normalize(b); }
+  var end = 0.0;
+  if (mode < 1.5 && pt.lk2.y <= 0.0) {
+    if (cyl > 0.0) {
+      // Drehteil: Drehspuren laufen um die Achse
+      let r2 = max(dot(i.p.yz, i.p.yz), 1e-6);
+      let r = sqrt(r2);
+      uv = vec2<f32>(atan2(i.p.z, i.p.y) * cyl, i.p.x + r);
+      gx = vec2<f32>((i.p.y * dx.z - i.p.z * dx.y) / r2 * cyl, dx.x + dot(i.p.yz, dx.yz) / r);
+      gy = vec2<f32>((i.p.y * dy.z - i.p.z * dy.y) / r2 * cyl, dy.x + dot(i.p.yz, dy.yz) / r);
+      t = vec3<f32>(0.0, -i.p.z / r, i.p.y / r);
+      b = normalize(cross(n, t));
+    } else if (abs(n.z) < 0.5) {
+      if (abs(n.y) >= abs(n.x)) {
+        uv = i.p.xz; gx = dx.xz; gy = dy.xz;
+        b = vec3<f32>(0.0, 0.0, 1.0);
+      } else {
+        // quer zur Faser: Hirnholz
+        uv = vec2<f32>(i.p.z * 4.0, i.p.y); gx = vec2<f32>(dx.z * 4.0, dx.y); gy = vec2<f32>(dy.z * 4.0, dy.y);
+        t = vec3<f32>(0.0, 0.0, 1.0); b = vec3<f32>(0.0, 1.0, 0.0);
+        end = 1.0;
+      }
+    }
   }
-  if (cut && !side) { c = c * (1.0 - pt.layers.w * (0.1 + 0.2 * clamp(-z / max(pt.lk.z, 0.01), 0.0, 1.0))); }
-  if (side) { c = c * 0.92; }
-  return vec4<f32>(clamp(look_light(c, n, pt.lk.x), vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
+  let K = 1.0 / 200.0;
+  let s0 = textureSampleGrad(tile, samp, uv * K, gx * K, gy * K);
+  // zweite, grobe Lage: große Flächen sehen nicht wie gefliest aus
+  let s1 = textureSampleGrad(tile, samp, uv * K * 0.23 + vec2<f32>(0.37, 0.61), gx * K * 0.23, gy * K * 0.23).rgb;
+  let foot = max(0.1, 0.7 * max(length(gx), length(gy)));
+  let hu = textureSampleGrad(tile, samp, (uv + vec2<f32>(foot, 0.0)) * K, gx * K, gy * K).a;
+  let hv = textureSampleGrad(tile, samp, (uv + vec2<f32>(0.0, foot)) * K, gx * K, gy * K).a;
+  let base = pt.base.rgb;
+  let W = vec3<f32>(0.33, 0.4, 0.27);
+  let broad = mix(1.0, (dot(s1, W) + 0.03) / (dot(base, W) + 0.03), 0.2);
+  var grain = (s0.rgb + 0.03) / (base + 0.03) * broad;
+  var metal = pt.mz.x;
+  var rough = pt.mz.y;
+  var bump = pt.mz.z;
+  var ao = 1.0;
+  var lit = 1.0;
+  let mk = pt.lk2.z;
+  // ---- Karte über die Platte
+  let q = (i.p.xy + select(vec2<f32>(0.0), n.xy * 0.5, abs(n.z) < 0.7) - pt.mv.xy) * pt.mv.zw;
+  let md = fwidth(i.p.xy) * pt.mv.zw;
+  let m0 = textureSampleGrad(map, msamp, q, vec2<f32>(md.x, 0.0), vec2<f32>(0.0, md.y));
+  if (mk > 0.5 && mk < 1.5) {
+    ao = m0.b;
+    lit = m0.a;
+    if (abs(n.z) > 0.7) {
+      let a = (m0.rg - 0.50196) * 2.0;
+      n = normalize(vec3<f32>(a, sqrt(max(1.0 - dot(a, a), 0.04))));
+    } else {
+      // Wand: oben so hell wie die Kante, nach unten dunkler
+      let down = pt.lk.y - i.p.z;
+      ao = mix(1.0, ao, 0.75 * smoothstep(0.0, 6.0, down));
+      lit = mix(1.0, lit, 0.8 * smoothstep(0.0, 4.0, down));
+    }
+  }
+  var c: vec3<f32>;
+  if (mode > 1.5) {
+    c = i.c * grain;
+  } else {
+    // look_surface (look.rs der App)
+    var z = i.p.z - pt.lk.y;
+    if (cyl > 0.0) { z = length(i.p.yz) - cyl; }
+    let kind = pt.lk.w;
+    let side = kind > 0.5 && kind < 1.5;
+    // rund: die geraden Stücke des Netzes liegen etwas unter dem Radius
+    let cut = side || (kind < 0.5 && z < select(-0.004, -0.05, cyl > 0.0));
+    if (kind > 2.5) {
+      // Schnittwand von Laser und Plasma: senkrechte Riefen, unten dunkler
+      let depth = clamp(-z / max(pt.lk.z, 0.01), 0.0, 1.0);
+      let along = select(i.p.y, i.p.x, abs(n.y) > abs(n.x));
+      let su = along + 0.3 * depth * pt.lk.z * step(2.5, mk);
+      let fine = clamp(0.12 / max(max(abs(dx.x) + abs(dx.y), abs(dy.x) + abs(dy.y)), 1e-5), 0.0, 1.0);
+      let stria = (sin(su * 8.3) + 0.8 * sin(su * 13.7 + 1.7) + 0.6 * sin(su * 23.9 + 0.6)) * 0.4 * fine;
+      if (mk > 2.5) {
+        c = pt.base.rgb * vec3<f32>(0.52, 0.53, 0.57) * (1.0 + 0.16 * stria) * (1.0 - 0.3 * depth);
+        c = mix(c, pt.base.rgb * 1.15, 1.0 - smoothstep(0.0, 0.09, depth));
+        metal = 0.6; rough = 0.55;
+      } else {
+        c = mix(pt.core.rgb, pt.burn.rgb * 1.25, pt.burn.w) * (1.0 + 0.1 * stria * pt.burn.w) * (1.0 - 0.2 * depth * pt.burn.w);
+        rough = mix(max(rough, 0.2), 0.9, pt.burn.w);
+        metal = metal * (1.0 - pt.burn.w);
+      }
+      bump = 0.0;
+    } else {
+      c = pt.base.rgb * grain;
+      if (cut) {
+        // frisch zerspantes Metall ist blank, ohne die Walzhaut
+        grain = mix(grain, vec3<f32>(1.0), 0.6 * step(0.5, metal));
+        rough = mix(max(rough, 0.45), rough, max(pt.mz.w, step(metal, 0.5)));
+        metal = pt.mz.w;
+        c = pt.core.rgb * grain;
+      }
+      let ply = pt.core.w;
+      if (ply > 0.0 && cut) {
+        let f = -z / ply;
+        if (floor(f) - 2.0 * floor(floor(f) / 2.0) >= 0.5) { c = c * 0.86; }
+        if (fract(f) < 0.07 && -z > 0.05) { c = pt.layers.rgb; }
+      }
+      if (cut && !side) { c = c * (1.0 - pt.layers.w * (0.06 + 0.12 * clamp(-z / max(pt.lk.z, 0.01), 0.0, 1.0))); }
+      if (side) { c = c * 0.95; }
+      c = c * (1.0 - 0.1 * end * pt.layers.w);
+    }
+    if (kind < 0.5 && mk > 1.5 && mk < 2.5) {
+      // Laser: Brand, Rauchrand und die leichte Vertiefung
+      let burn = m0.r;
+      c = mix(c, pt.burn.rgb * (0.82 + 0.18 * grain), burn);
+      c = mix(c, c * mix(vec3<f32>(1.0), pt.burn.rgb + 0.35, 0.5), clamp(m0.g * 1.6, 0.0, 1.0) * (1.0 - burn) * pt.burn.w);
+      rough = mix(rough, 0.88, burn);
+      metal = metal * (1.0 - 0.7 * burn);
+      bump = bump * (1.0 - 0.6 * burn);
+      let e = 0.12;
+      let bx = textureSampleGrad(map, msamp, q + vec2<f32>(e, 0.0) * pt.mv.zw, vec2<f32>(md.x, 0.0), vec2<f32>(0.0, md.y)).r;
+      let by = textureSampleGrad(map, msamp, q + vec2<f32>(0.0, e) * pt.mv.zw, vec2<f32>(md.x, 0.0), vec2<f32>(0.0, md.y)).r;
+      n = normalize(n + vec3<f32>(bx - burn, by - burn, 0.0) * 0.7);
+    }
+    if (kind < 0.5 && mk > 2.5 && i.n.z > 0.5) {
+      let d = m0.r * m0.r * 4.0;
+      c = temper(c, d);
+      rough = mix(0.38, rough, smoothstep(0.2, 1.6, d));
+    }
+  }
+  n = normalize(n - (t * (hu - s0.a) + b * (hv - s0.a)) * (3.984 * bump / foot));
+  return vec4<f32>(clamp(light(c, n, i.sc, metal, rough, ao, lit), vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
 }
 "#;
 
@@ -305,6 +459,8 @@ fn fs(i: VOut) -> @location(0) vec4<f32> {
 struct ViewRes {
     /// Ecken je Netz (Schlüssel des Netzes)
     bufs: HashMap<u64, wgpu::Buffer>,
+    /// Karten je Netz
+    maps: HashMap<u64, wgpu::BindGroup>,
     gbuf: wgpu::Buffer,
     gbind: wgpu::BindGroup,
     pbuf: wgpu::Buffer,
@@ -331,6 +487,10 @@ struct Gpu {
     blit_samp: wgpu::Sampler,
     /// Kachel je Material (Nummer aus mattable.rs); usize::MAX = weiß (ohne Material)
     tiles: HashMap<usize, wgpu::BindGroup>,
+    m_bgl: wgpu::BindGroupLayout,
+    map_samp: wgpu::Sampler,
+    /// leere Karte für alles ohne
+    no_map: Option<wgpu::BindGroup>,
     views: HashMap<u64, ViewRes>,
 }
 
@@ -375,12 +535,13 @@ fn build(device: &wgpu::Device, target: wgpu::TextureFormat) -> Gpu {
     let g_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("mesh3d g"), entries: &[uniform_entry(0, false, all)] });
     let p_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("mesh3d part"), entries: &[uniform_entry(0, true, all)] });
     let t_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("mesh3d tile"), entries: &[tex_entry(0), samp_entry(1)] });
+    let m_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("mesh3d map"), entries: &[tex_entry(0), samp_entry(1)] });
     let b_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("mesh3d blit"),
         entries: &[uniform_entry(0, false, wgpu::ShaderStages::VERTEX), tex_entry(1), samp_entry(2)],
     });
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("mesh3d"), source: wgpu::ShaderSource::Wgsl(SHADER.into()) });
-    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("mesh3d"), bind_group_layouts: &[Some(&g_bgl), Some(&p_bgl), Some(&t_bgl)], immediate_size: 0 });
+    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("mesh3d"), bind_group_layouts: &[Some(&g_bgl), Some(&p_bgl), Some(&t_bgl), Some(&m_bgl)], immediate_size: 0 });
     let attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Float32x2];
     let pipe = |ghost: bool| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(if ghost { "mesh3d ghost" } else { "mesh3d" }),
@@ -442,10 +603,19 @@ fn build(device: &wgpu::Device, target: wgpu::TextureFormat) -> Gpu {
         mag_filter: wgpu::FilterMode::Linear,
         min_filter: wgpu::FilterMode::Linear,
         mipmap_filter: wgpu::MipmapFilterMode::Linear,
+        // schräg gesehene Flächen bleiben scharf
+        anisotropy_clamp: 8,
+        ..Default::default()
+    });
+    let map_samp = device.create_sampler(&wgpu::SamplerDescriptor {
+        label: Some("mesh3d map"),
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        mipmap_filter: wgpu::MipmapFilterMode::Linear,
         ..Default::default()
     });
     let blit_samp = device.create_sampler(&wgpu::SamplerDescriptor { label: Some("mesh3d blit"), ..Default::default() });
-    Gpu { mesh_pipe, ghost_pipe, blit_pipe, g_bgl, p_bgl, t_bgl, b_bgl, tile_samp, blit_samp, tiles: HashMap::new(), views: HashMap::new() }
+    Gpu { mesh_pipe, ghost_pipe, blit_pipe, g_bgl, p_bgl, t_bgl, b_bgl, tile_samp, blit_samp, tiles: HashMap::new(), m_bgl, map_samp, no_map: None, views: HashMap::new() }
 }
 
 impl Gpu {
@@ -454,39 +624,15 @@ impl Gpu {
         if self.tiles.contains_key(&mat) {
             return;
         }
-        let (side, px) = if mat == usize::MAX {
-            (1, vec![255u8; 4])
-        } else {
-            match matlook::mat_at(mat) {
-                Some(m) => (matlook::TILE, matlook::tile_of(&m)),
-                None => (1, vec![255u8; 4]),
-            }
+        let t0 = std::time::Instant::now();
+        let (side, px) = match (mat != usize::MAX).then(|| matlook::mat_at(mat)).flatten() {
+            Some(m) => (crate::mattex::SIDE, crate::mattex::tile_of(&m)),
+            None => (1, vec![255u8; 4]),
         };
-        let levels = matlook::mips(&px, side);
-        let tex = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("mesh3d tile"),
-            size: wgpu::Extent3d { width: side as u32, height: side as u32, depth_or_array_layers: 1 },
-            mip_level_count: levels.len() as u32,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-        for (lv, (s, data)) in levels.iter().enumerate() {
-            queue.write_texture(
-                wgpu::TexelCopyTextureInfo { texture: &tex, mip_level: lv as u32, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-                data,
-                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(*s as u32 * 4), rows_per_image: Some(*s as u32) },
-                wgpu::Extent3d { width: *s as u32, height: *s as u32, depth_or_array_layers: 1 },
-            );
+        let bind = image(device, queue, &self.t_bgl, &self.tile_samp, &px, side, side, &matlook::mips_any(&px, side, side));
+        if std::env::var_os("CNC_NATIVE_TIMES").is_some() {
+            eprintln!("tile {mat}: {:.0} ms", t0.elapsed().as_secs_f64() * 1e3);
         }
-        let view = tex.create_view(&Default::default());
-        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("mesh3d tile"),
-            layout: &self.t_bgl,
-            entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) }, wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.tile_samp) }],
-        });
         self.tiles.insert(mat, bind);
     }
 
@@ -509,7 +655,7 @@ impl Gpu {
             let pbuf = ubuf(device, "mesh3d parts", PART_STRIDE * pcap as u64);
             let pbind = self.part_bind(device, &pbuf);
             let bbuf = ubuf(device, "mesh3d blit", 16);
-            self.views.insert(id, ViewRes { bufs: HashMap::new(), gbuf, gbind, pbuf, pbind, pcap, size: [0, 0], ms: None, depth: None, resolve: None, bbuf, bbind: None });
+            self.views.insert(id, ViewRes { bufs: HashMap::new(), maps: HashMap::new(), gbuf, gbind, pbuf, pbind, pcap, size: [0, 0], ms: None, depth: None, resolve: None, bbuf, bbind: None });
         }
         self.views.get_mut(&id).unwrap()
     }
@@ -532,6 +678,38 @@ fn target(device: &wgpu::Device, label: &str, size: [u32; 2], format: wgpu::Text
             view_formats: &[],
         })
         .create_view(&Default::default())
+}
+
+/// Bild mit allen Mipmap-Stufen hochladen
+fn image(device: &wgpu::Device, queue: &wgpu::Queue, bgl: &wgpu::BindGroupLayout, samp: &wgpu::Sampler, px: &[u8], w: usize, h: usize, levels: &[(usize, usize, Vec<u8>)]) -> wgpu::BindGroup {
+    let tex = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("mesh3d tile"),
+        size: wgpu::Extent3d { width: w as u32, height: h as u32, depth_or_array_layers: 1 },
+        mip_level_count: levels.len() as u32 + 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    let put = |lv: u32, w: usize, h: usize, data: &[u8]| {
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo { texture: &tex, mip_level: lv, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            data,
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w as u32 * 4), rows_per_image: Some(h as u32) },
+            wgpu::Extent3d { width: w as u32, height: h as u32, depth_or_array_layers: 1 },
+        );
+    };
+    put(0, w, h, px);
+    for (k, (w, h, d)) in levels.iter().enumerate() {
+        put(k as u32 + 1, *w, *h, d);
+    }
+    let view = tex.create_view(&Default::default());
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("mesh3d tile"),
+        layout: bgl,
+        entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) }, wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(samp) }],
+    })
 }
 
 /// Ein Bild einer Ansicht
@@ -568,6 +746,10 @@ impl egui_wgpu::CallbackTrait for Paint {
             gpu.tile(device, queue, t);
         }
         gpu.tile(device, queue, usize::MAX);
+        if gpu.no_map.is_none() {
+            gpu.no_map = Some(image(device, queue, &gpu.m_bgl, &gpu.map_samp, &[255; 4], 1, 1, &[]));
+        }
+        let (m_bgl, map_samp) = (gpu.m_bgl.clone(), gpu.map_samp.clone());
         let blit_samp = gpu.blit_samp.clone();
         let b_bgl = gpu.b_bgl.clone();
         let p_needed = self.parts.len().max(1);
@@ -602,6 +784,9 @@ impl egui_wgpu::CallbackTrait for Paint {
         }
         // Netze hochladen (nur neue); nicht mehr gezeigte freigeben
         v.bufs.retain(|k, _| self.meshes.iter().any(|m| m.key == *k));
+        v.maps.retain(|k, _| self.meshes.iter().any(|m| m.key == *k));
+        let t0 = std::time::Instant::now();
+        let before = v.bufs.len();
         for m in &self.meshes {
             if m.verts.is_empty() || v.bufs.contains_key(&m.key) {
                 continue;
@@ -614,6 +799,13 @@ impl egui_wgpu::CallbackTrait for Paint {
             });
             queue.write_buffer(&b, 0, bytemuck::cast_slice(&m.verts));
             v.bufs.insert(m.key, b);
+            if let Some(i) = &m.map {
+                v.maps.insert(m.key, image(device, queue, &m_bgl, &map_samp, &i.px, i.w, i.h, &i.mips));
+            }
+        }
+        if v.bufs.len() != before && std::env::var_os("CNC_NATIVE_TIMES").is_some() {
+            let n: usize = self.meshes.iter().map(|m| m.verts.len() / 3).sum();
+            eprintln!("upload: {:.1} ms, {n} triangles", t0.elapsed().as_secs_f64() * 1e3);
         }
         queue.write_buffer(&v.gbuf, 0, bytemuck::bytes_of(&self.g));
         // Lage des Bilds auf dem ganzen Bildschirm (−1..1)
@@ -657,6 +849,8 @@ impl egui_wgpu::CallbackTrait for Paint {
                         continue;
                     };
                     pass.set_vertex_buffer(0, vb.slice(..));
+                    let Some(map) = v.maps.get(&m.key).or(gpu.no_map.as_ref()) else { continue };
+                    pass.set_bind_group(3, map, &[]);
                     for &(start, count) in &m.parts {
                         let kk = k;
                         k += 1;
@@ -758,7 +952,7 @@ mod tests {
 
     #[test]
     fn uniforms_fit_the_gpu_layout() {
-        // WGSL: G = 7 × vec4, P = 7 × vec4 (Puffer-Abstand 256)
+        // WGSL: G = 7 × vec4, P = 8 × vec4 (Puffer-Abstand 256)
         assert_eq!(std::mem::size_of::<GU>(), 7 * 16);
         assert_eq!(std::mem::size_of::<PU>() as u64, PART_STRIDE);
         assert_eq!(std::mem::size_of::<Vtx>(), 11 * 4);
