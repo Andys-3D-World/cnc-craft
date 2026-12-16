@@ -4,6 +4,8 @@
 
 **Fixed**
 - **Milled edges in the simulation are smooth, for every material.** Holes, grooves and the sides of holding tabs had small jagged corners, dark dots and torn shadows. The edge now comes from the real tool path and the cutter radius instead of the squares of the height grid, so round stays round. Ramps are no longer small stairs, and the grain no longer jumps in round walls. Display only: the G-code is unchanged.
+- **Sharp corners in the simulation are complete.** The tip of a milled part was cut off and showed a dark notch. Corners now sit
+  exactly where two tool paths meet, also very sharp ones, and slopes from V-bits, ball nose cutters and ramps are clean too.
 
 ## 0.6.2 Beta
 

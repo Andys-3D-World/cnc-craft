@@ -33,6 +33,11 @@ impl Cutter {
         if matches!(self.f, Profile::Flat { .. }) || self.f.at(self.r) <= up {
             return self.r;
         }
+        match self.f {
+            Profile::Ball { r } => return (up * (2.0 * r - up)).max(0.0).sqrt(),
+            Profile::Cone { tr, k, .. } => return (tr + up / k).min(self.r),
+            _ => {}
+        }
         let (mut lo, mut hi) = (0.0, self.r);
         for _ in 0..24 {
             let mid = (lo + hi) / 2.0;
@@ -75,7 +80,7 @@ impl Cuts {
         let (nx, ny) = ((w / size).ceil().max(1.0) as usize, (h / size).ceil().max(1.0) as usize);
         let tools: Vec<Cutter> = l.cutters().into_iter().map(|(f, r)| Cutter { f, r }).collect();
         let flat_only = tools.iter().all(|t| matches!(t.f, Profile::Flat { .. }));
-        Cuts { x0: l.x0, y0: l.y0, size, nx, ny, around: 3.0 * cell, fields: vec![vec![]; nx * ny], segs: vec![], same: HashMap::new(), tail: None, tools, entries: 0, flat_only }
+        Cuts { x0: l.x0, y0: l.y0, size, nx, ny, around: 7.0 * cell, fields: vec![vec![]; nx * ny], segs: vec![], same: HashMap::new(), tail: None, tools, entries: 0, flat_only }
     }
 
     pub fn clear(&mut self) {
@@ -159,44 +164,218 @@ impl Cuts {
         }
     }
 
-    /// Abstand zum Rand von allem, was auf Höhe z weggefräst ist (über 0 = Material), und die Richtung ins Material
-    fn dist(&self, x: f64, y: f64, z: f64) -> Option<(f64, [f64; 2])> {
+    /// alle Bahnen, die um (x, y) zählen können
+    fn near(&self, x: f64, y: f64) -> impl Iterator<Item = &Seg> {
         let (i, j) = ((x - self.x0) / self.size, (y - self.y0) / self.size);
         let i = i.clamp(0.0, (self.nx - 1) as f64) as usize;
         let j = j.clamp(0.0, (self.ny - 1) as f64) as usize;
+        self.fields[j * self.nx + i].iter().map(|&k| &self.segs[k as usize]).chain(&self.tail)
+    }
+
+    /// Abstand zum Rand einer Bahn auf Höhe z (über 0 = Material) und die Richtung ins Material; None = schneidet dort
+    /// nicht oder liegt weiter weg als `below`
+    fn one(&self, s: &Seg, x: f64, y: f64, z: f64, below: f64) -> Option<(f64, [f64; 2])> {
+        let (za, zb) = (s.a[2], s.b[2]);
+        if za.min(zb) > z {
+            return None;
+        }
+        // nur der Teil der Bahn, der unter z liegt
+        let cut = |u: f64| [s.a[0] + (s.b[0] - s.a[0]) * u, s.a[1] + (s.b[1] - s.a[1]) * u];
+        let (mut u0, mut u1) = (0.0, 1.0);
+        if za > z {
+            u0 = (za - z) / (za - zb);
+        }
+        if zb > z {
+            u1 = (z - za) / (zb - za);
+        }
+        let (a, b) = (cut(u0), cut(u1));
+        let d = [b[0] - a[0], b[1] - a[1]];
+        let l2 = d[0] * d[0] + d[1] * d[1];
+        let t = if l2 > 1e-12 { (((x - a[0]) * d[0] + (y - a[1]) * d[1]) / l2).clamp(0.0, 1.0) } else { 0.0 };
+        let v = [x - a[0] - d[0] * t, y - a[1] - d[1] * t];
+        let l = v[0].hypot(v[1]);
+        let c = &self.tools[s.tool as usize];
+        if l < 1e-9 || l - c.r >= below {
+            return None;
+        }
+        if (za - zb).abs() > 1e-6 && l2 > 1e-12 && !matches!(c.f, Profile::Flat { .. }) {
+            // schräge Bahn mit V-Fräser oder Kugel: tiefer unten ist die Spur breiter, der nächste Rand gehört dann zu einer
+            // anderen Stelle der Bahn als der nächste Punkt der Mitte
+            if l - c.radius(z - za.min(zb)) >= below {
+                return None;
+            }
+            let at = |t: f64| {
+                let v = [x - a[0] - d[0] * t, y - a[1] - d[1] * t];
+                let l = v[0].hypot(v[1]);
+                (l - c.radius((z - (za + (zb - za) * (u0 + (u1 - u0) * t))).max(0.0)), v, l)
+            };
+            let (mut t0, mut t1) = (0.0, 1.0);
+            let len = l2.sqrt();
+            while (t1 - t0) * len > 2e-3 {
+                let (p, q) = (t0 + (t1 - t0) / 3.0, t1 - (t1 - t0) / 3.0);
+                if at(p).0 < at(q).0 {
+                    t1 = q;
+                } else {
+                    t0 = p;
+                }
+            }
+            let (e, v, l) = at((t0 + t1) / 2.0);
+            return (l > 1e-9 && e < below).then(|| (e, [v[0] / l, v[1] / l]));
+        }
+        let up = z - (za + (zb - za) * (u0 + (u1 - u0) * t));
+        let r = c.radius(up.max(0.0));
+        (l - r < below).then(|| (l - r, [v[0] / l, v[1] / l]))
+    }
+
+    /// Abstand zum Rand von allem, was auf Höhe z weggefräst ist (über 0 = Material), und die Richtung ins Material
+    fn dist(&self, x: f64, y: f64, z: f64) -> Option<(f64, [f64; 2])> {
         let mut best: Option<(f64, [f64; 2])> = None;
-        for s in self.fields[j * self.nx + i].iter().map(|&k| &self.segs[k as usize]).chain(&self.tail) {
-            let (za, zb) = (s.a[2], s.b[2]);
-            if za.min(zb) > z {
-                continue;
+        for s in self.near(x, y) {
+            if let Some(b) = self.one(s, x, y, z, best.map_or(f64::INFINITY, |b| b.0)) {
+                best = Some(b);
             }
-            // nur der Teil der Bahn, der unter z liegt
-            let cut = |u: f64| [s.a[0] + (s.b[0] - s.a[0]) * u, s.a[1] + (s.b[1] - s.a[1]) * u];
-            let (mut u0, mut u1) = (0.0, 1.0);
-            if za > z {
-                u0 = (za - z) / (za - zb);
-            }
-            if zb > z {
-                u1 = (z - za) / (zb - za);
-            }
-            let (a, b) = (cut(u0), cut(u1));
-            let d = [b[0] - a[0], b[1] - a[1]];
-            let l2 = d[0] * d[0] + d[1] * d[1];
-            let t = if l2 > 1e-12 { (((x - a[0]) * d[0] + (y - a[1]) * d[1]) / l2).clamp(0.0, 1.0) } else { 0.0 };
-            let v = [x - a[0] - d[0] * t, y - a[1] - d[1] * t];
-            let l = v[0].hypot(v[1]);
-            let c = &self.tools[s.tool as usize];
-            if best.is_some_and(|b| l - c.r >= b.0) {
-                continue;
-            }
-            let up = z - (za + (zb - za) * (u0 + (u1 - u0) * t));
-            let r = c.radius(up.max(0.0));
-            if l < 1e-9 || best.is_some_and(|b| l - r >= b.0) {
-                continue;
-            }
-            best = Some((l - r, [v[0] / l, v[1] / l]));
         }
         best
+    }
+
+    /// sehr viele Bahnen übereinander (Relief): dort wäre die ganz genaue Rechnung zu langsam
+    pub fn busy(&self, x: f64, y: f64) -> bool {
+        self.near(x, y).size_hint().0 > if self.flat_only { 300 } else { 120 }
+    }
+
+    /// genaue Höhe der gefrästen Fläche bei (x, y); None = dort hat kein Fräser geschnitten
+    pub fn height(&self, x: f64, y: f64) -> Option<f64> {
+        let mut best: Option<f64> = None;
+        for s in self.near(x, y) {
+            let (za, zb) = (s.a[2], s.b[2]);
+            if best.is_some_and(|b| za.min(zb) >= b) {
+                continue;
+            }
+            let c = &self.tools[s.tool as usize];
+            let d = [s.b[0] - s.a[0], s.b[1] - s.a[1]];
+            let v = [x - s.a[0], y - s.a[1]];
+            let l2 = d[0] * d[0] + d[1] * d[1];
+            let z = if l2 < 1e-12 {
+                let l = v[0].hypot(v[1]);
+                if l > c.r {
+                    continue;
+                }
+                za.min(zb) + c.f.at(l)
+            } else {
+                // Stück der Bahn, auf dem der Fräser über dem Punkt steht
+                let t = (v[0] * d[0] + v[1] * d[1]) / l2;
+                let side2 = (v[0] - d[0] * t).powi(2) + (v[1] - d[1] * t).powi(2);
+                if side2 > c.r * c.r {
+                    continue;
+                }
+                // tiefer als so kommt diese Bahn hier nicht
+                if best.is_some_and(|b| za.min(zb) + c.f.at((side2 + (t - t.clamp(0.0, 1.0)).powi(2) * l2).sqrt().min(c.r)) >= b) {
+                    continue;
+                }
+                let w = ((c.r * c.r - side2) / l2).sqrt();
+                let (mut u0, mut u1) = ((t - w).max(0.0), (t + w).min(1.0));
+                if u0 > u1 {
+                    continue;
+                }
+                let at = |u: f64| za + (zb - za) * u + c.f.at((side2 + (u - t).powi(2) * l2).sqrt().min(c.r));
+                if (za - zb).abs() < 1e-9 {
+                    at(t.clamp(u0, u1))
+                } else if matches!(c.f, Profile::Flat { .. }) {
+                    at(u0).min(at(u1))
+                } else {
+                    let len = l2.sqrt();
+                    while (u1 - u0) * len > 2e-3 {
+                        let (a, b) = (u0 + (u1 - u0) / 3.0, u1 - (u1 - u0) / 3.0);
+                        if at(a) < at(b) {
+                            u1 = b;
+                        } else {
+                            u0 = a;
+                        }
+                    }
+                    at((u0 + u1) / 2.0)
+                }
+            };
+            if best.is_none_or(|b| z < b) {
+                best = Some(z);
+            }
+        }
+        best.filter(|z| *z < 0.0)
+    }
+
+    /// Richtung der gefrästen Fläche bei (x, y) nach oben
+    pub fn normal(&self, x: f64, y: f64, d: f64) -> Option<[f32; 3]> {
+        let h = |a: f64, b: f64| self.height(x + a, y + b);
+        let g = [(h(d, 0.0)? - h(-d, 0.0)?) / (2.0 * d), (h(0.0, d)? - h(0.0, -d)?) / (2.0 * d)];
+        let l = (g[0] * g[0] + g[1] * g[1] + 1.0).sqrt();
+        Some([(-g[0] / l) as f32, (-g[1] / l) as f32, (1.0 / l) as f32])
+    }
+
+    /// Punkt, an dem beide Abstände 0 sind (Newton); None = keiner in der Nähe oder die Kanten laufen fast gleich
+    fn meet(&self, x: f64, y: f64, most: f64, f: impl Fn(f64, f64) -> Option<[(f64, [f64; 2]); 2]>) -> Option<[f64; 2]> {
+        let (mut px, mut py) = (x, y);
+        for _ in 0..8 {
+            let [(d1, n1), (d2, n2)] = f(px, py)?;
+            if d1.abs().max(d2.abs()) < 1e-5 {
+                return Some([px, py]);
+            }
+            let det = n1[0] * n2[1] - n1[1] * n2[0];
+            if det.abs() < 0.25 {
+                return None;
+            }
+            px -= (d1 * n2[1] - d2 * n1[1]) / det;
+            py -= (d2 * n1[0] - d1 * n2[0]) / det;
+            if (px - x).hypot(py - y) > most {
+                return None;
+            }
+        }
+        None
+    }
+
+    /// spitze Ecke des Materials auf Höhe z bei (x, y): dort treffen sich die Ränder zweier Bahnen
+    pub fn far_corner(&self, x: f64, y: f64, z: f64, near: f64) -> Option<[f64; 2]> {
+        if let Some(c) = self.corner(x, y, z, near) {
+            return Some(c);
+        }
+        // sehr spitz: das Raster hört früher auf. Nur, wenn bis zur Spitze wirklich Material steht
+        let c = self.corner(x, y, z, 3.0 * near)?;
+        let inside = |u: f64| self.dist(x + (c[0] - x) * u, y + (c[1] - y) * u, z).is_some_and(|d| d.0 > -1e-3);
+        (inside(0.1) && inside(0.4) && inside(0.7)).then_some(c)
+    }
+
+    /// wie oben, höchstens `most` entfernt
+    pub fn corner(&self, x: f64, y: f64, z: f64, most: f64) -> Option<[f64; 2]> {
+        // je Richtung (16 Teile) die Bahn, die am weitesten reicht
+        let mut dirs: [Option<(f64, [f64; 2], &Seg)>; 16] = [None; 16];
+        for s in self.near(x, y) {
+            let Some((d, n)) = self.one(s, x, y, z, most) else { continue };
+            let k = ((n[1].atan2(n[0]) / std::f64::consts::TAU + 0.5) * 16.0) as usize % 16;
+            if d > -most && dirs[k].is_none_or(|b| d < b.0) {
+                dirs[k] = Some((d, n, s));
+            }
+        }
+        let mut best: Option<(f64, [f64; 2])> = None;
+        for a in 0..16 {
+            for b in a + 1..16 {
+                let (Some(p), Some(q)) = (dirs[a], dirs[b]) else { continue };
+                let c = p.1[0] * q.1[0] + p.1[1] * q.1[1];
+                if !(-0.97..0.9).contains(&c) {
+                    continue;
+                }
+                let at = self.meet(x, y, most, |x, y| Some([self.one(p.2, x, y, z, f64::INFINITY)?, self.one(q.2, x, y, z, f64::INFINITY)?]));
+                let Some(at) = at else { continue };
+                let l = (at[0] - x).hypot(at[1] - y);
+                // wirklich am Rand? Sonst hat eine andere Bahn die Ecke schon weggefräst
+                if best.is_none_or(|b| l < b.0) && self.dist(at[0], at[1], z).is_some_and(|d| d.0 > -2e-3) {
+                    best = Some((l, at));
+                }
+            }
+        }
+        best.map(|b| b.1)
+    }
+
+    /// Stelle, an der sich die Kante auf Höhe `up` (Wand) und die auf Höhe `down` (Ende eines Stegs) treffen
+    pub fn crossing(&self, x: f64, y: f64, up: f64, down: f64, most: f64) -> Option<[f64; 2]> {
+        self.meet(x, y, most, |x, y| Some([self.dist(x, y, up)?, self.dist(x, y, down)?]))
     }
 
     /// nächster Punkt am Rand der Spur auf Höhe z: Verschiebung (mm) und Richtung ins Material; None = weiter als `most` weg
@@ -290,5 +469,48 @@ mod tests {
         // 90°: Spitze auf −3, auf Höhe −2 ist die Spur 1 mm breit je Seite
         let (sh, _) = v.snap(20.0, 31.2, -2.0, 0.6).unwrap();
         assert!((31.2 + sh[1] - 31.0).abs() < 0.01, "{}", sh[1]);
+    }
+
+    /// um ein Rechteck herum: die vier Ecken liegen genau auf der Spitze, an den geraden Seiten gibt es keine
+    #[test]
+    fn sharp_corners_are_found() {
+        let t = "G0 Z5\nG0 X8 Y8\nG1 Z-3 F300\nG1 X32\nG1 Y27\nG1 X8\nG1 Y8\nG0 Z5\n";
+        let p = crate::gcodesim::parse(t, &crate::gcodesim::Options::default());
+        let p = Arc::new(crate::simmatview::carve_prog(&p, t, None));
+        let o: Opts = serde_json::from_value(serde_json::json!({ "kind": "mill", "thickness": 3.0, "tools": [{ "type": "endmill", "diameter": 4 }] })).unwrap();
+        let l = Live::create(p.clone(), &o).unwrap();
+        let mut c = Cuts::new(&l, 0.25);
+        c.advance(&l, &p, (0, 0.0), (p.n, 0.0));
+        for (x, y) in [(10.0, 10.0), (30.0, 10.0), (30.0, 25.0), (10.0, 25.0)] {
+            for (dx, dy) in [(0.1, 0.2), (-0.2, 0.1), (0.2, -0.15), (-0.1, -0.2)] {
+                let q = c.corner(x + dx, y + dy, -1.5, 0.6).expect("Ecke");
+                assert!((q[0] - x).hypot(q[1] - y) < 1e-3, "{q:?}");
+            }
+        }
+        assert!(c.corner(20.0, 10.1, -1.5, 0.6).is_none());
+        // außen ist die Nut rund: keine Spitze
+        assert!(c.corner(8.0 - 1.4, 8.0 - 1.4, -1.5, 0.6).is_none());
+        let (_, _, r) = ring("endmill");
+        assert!(r.corner(32.1, 20.0, -0.7, 0.6).is_none());
+    }
+
+    /// sehr spitze Ecke (40 Grad): auch von weiter innen im Material gefunden
+    #[test]
+    fn very_sharp_tips_are_found() {
+        // Werkstück-Ecke bei (30, 20), 40 Grad, zeigt nach rechts; Bahn 2 mm daneben
+        let h = 20f64.to_radians();
+        let tip = 30.0 + 2.0 / h.sin();
+        let (bx, by) = (tip - 25.0 * h.cos(), 25.0 * h.sin());
+        let t = format!("G0 Z5\nG0 X{bx:.4} Y{:.4}\nG1 Z-3 F300\nG1 X{tip:.4} Y20\nG1 X{bx:.4} Y{:.4}\nG0 Z5\n", 20.0 + by, 20.0 - by);
+        let p = crate::gcodesim::parse(&t, &crate::gcodesim::Options::default());
+        let p = Arc::new(crate::simmatview::carve_prog(&p, &t, None));
+        let o: Opts = serde_json::from_value(serde_json::json!({ "kind": "mill", "thickness": 3.0, "tools": [{ "type": "endmill", "diameter": 4 }] })).unwrap();
+        let l = Live::create(p.clone(), &o).unwrap();
+        let mut c = Cuts::new(&l, 0.15);
+        c.advance(&l, &p, (0, 0.0), (p.n, 0.0));
+        for (dx, dy) in [(-0.2, 0.0), (-0.5, 0.1), (-0.8, -0.15)] {
+            let q = c.far_corner(30.0 + dx, 20.0 + dy, -1.5, 0.33).unwrap_or_else(|| panic!("{dx} {dy}"));
+            assert!((q[0] - 30.0).hypot(q[1] - 20.0) < 2e-3, "{q:?}");
+        }
     }
 }

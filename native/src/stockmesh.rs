@@ -90,6 +90,13 @@ struct E1 {
 pub struct Edge {
     pub sh: [f64; 2],
     pub ang: f64,
+    /// sitzt genau auf einer spitzen Ecke: das Licht bleibt dort hart
+    pub tip: bool,
+    /// senkrechte Wand (sonst Oberkante einer Schräge)
+    pub wall: bool,
+    /// genaue Höhe am Fuß der Wand und Richtung der Fläche davor
+    pub z: Option<f64>,
+    pub n: Option<P3>,
 }
 
 fn smoothstep(a: f64, b: f64, x: f64) -> f64 {
@@ -225,42 +232,172 @@ pub fn edges(h: &[f32], nx: usize, ny: usize, cell: f64, step: f64) -> Vec<Optio
             if l > 1.0 {
                 sh = [sh[0] / l, sh[1] / l];
             }
-            out[j as usize * nx + i as usize] = Some(Edge { sh, ang: e.ang });
+            out[j as usize * nx + i as usize] = Some(Edge { sh, ang: e.ang, tip: false, wall: true, z: None, n: None });
         }
     }
     out
 }
 
-/// Kanten aus den gefahrenen Bahnen: jeder Punkt an einer Stufe rückt auf den Rand der Fräserspur in halber Höhe der Stufe
+/// Kanten aus den gefahrenen Bahnen: jeder Punkt an einer Stufe rückt auf den Rand der Fräserspur in halber Höhe der Stufe.
+/// An jeder spitzen Ecke sitzt danach genau ein Punkt oben und einer unten auf der Spitze, ebenso dort, wo ein Steg an der
+/// Wand endet – sonst wäre die Ecke abgeschnitten
 fn exact_edges(s: &Snap, h: &[f32], step: f64, q: &Cuts) -> Vec<Option<Edge>> {
     let (nx, ny) = (s.nx, s.ny);
     let mut out = vec![None; nx * ny];
     let rows = ny.div_ceil(std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(1, 8));
-    std::thread::scope(|sc| {
-        for (b, part) in out.chunks_mut(rows * nx).enumerate() {
-            sc.spawn(move || {
-                for (k, e) in part.iter_mut().enumerate() {
-                    let (i, j) = (k % nx, b * rows + k / nx);
-                    let z0 = h[j * nx + i];
-                    let mut far = z0;
-                    for jj in j.saturating_sub(1)..(j + 2).min(ny) {
-                        for &z in &h[jj * nx + i.saturating_sub(1)..jj * nx + (i + 2).min(nx)] {
-                            if (z - z0).abs() > (far - z0).abs() {
-                                far = z;
+    let most = 2.2 * s.cell;
+    let under = -s.t + 0.01;
+    let place = |k: usize| [s.x0 + ((k % nx) as f64 + 0.5) * s.cell, s.y0 + ((k / nx) as f64 + 0.5) * s.cell];
+    // Ecke, Art (0 oben, 1 unten, 2 Steg an der Wand), Abstand, Punkt
+    let mut pins: Vec<([f64; 2], u8, f64, usize)> = std::thread::scope(|sc| {
+        let jobs: Vec<_> = out
+            .chunks_mut(rows * nx)
+            .enumerate()
+            .map(|(b, part)| {
+                let place = &place;
+                sc.spawn(move || {
+                    let mut pins = vec![];
+                    for (k, e) in part.iter_mut().enumerate() {
+                        let k = b * rows * nx + k;
+                        let (i, j) = (k % nx, k / nx);
+                        let z0 = h[k];
+                        let (mut lo, mut hi) = (z0, z0);
+                        for jj in j.saturating_sub(1)..(j + 2).min(ny) {
+                            for &z in &h[jj * nx + i.saturating_sub(1)..jj * nx + (i + 2).min(nx)] {
+                                lo = lo.min(z);
+                                hi = hi.max(z);
                             }
                         }
+                        let (down, up) = ((z0 - lo) as f64, (hi - z0) as f64);
+                        if down.max(up) < 0.011 {
+                            continue;
+                        }
+                        let [x, y] = place(k);
+                        if q.busy(x, y) {
+                            let far = if down > up { lo } else { hi };
+                            if let Some((sh, n)) = (down.max(up) > step).then(|| q.snap(x, y, (z0 + far) as f64 * 0.5, most)).flatten() {
+                                *e = Some(Edge { sh: [sh[0] / s.cell, sh[1] / s.cell], ang: (n[1].atan2(n[0]) / TAU + 0.5).rem_euclid(1.0), tip: false, wall: true, z: None, n: None });
+                            }
+                            continue;
+                        }
+                        // steile Schräge: genaue Höhe und Richtung statt der aus dem Raster
+                        let slope = || -> Option<Edge> {
+                            if z0 >= 0.0 || z0 as f64 <= under || down.max(up) < 0.6 * s.cell {
+                                return None;
+                            }
+                            let z = q.height(x, y).filter(|z| (z - z0 as f64).abs() < down.max(up))?;
+                            Some(Edge { sh: [0.0; 2], ang: 0.0, tip: false, wall: false, z: Some(z), n: Some(q.normal(x, y, 0.8 * s.cell)?) })
+                        };
+                        if down.max(up) <= step {
+                            // Loch, das an einer Schräge endet: sein Rand ist die Linie, an der die Schräge unten ankommt
+                            if z0 as f64 <= under && up > 0.011 {
+                                if let Some((sh, _)) = q.snap(x, y, under + 0.002, 1.3 * s.cell) {
+                                    *e = Some(Edge { sh: [sh[0] / s.cell, sh[1] / s.cell], ang: 0.0, tip: false, wall: false, z: Some(under - 1e-4), n: None });
+                                }
+                            } else if !q.flat_only {
+                                *e = slope();
+                            }
+                            continue;
+                        }
+                        let lev = |z: f32, t: f64| z0 as f64 + (z - z0) as f64 * t;
+                        let mut pin = |at: Option<[f64; 2]>, kind: u8| {
+                            if let Some(at) = at {
+                                pins.push((at, kind, (at[0] - x).hypot(at[1] - y), k));
+                            }
+                        };
+                        let edge = |sh: [f64; 2], n: [f64; 2], wall: bool, z: Option<f64>, f: Option<P3>| {
+                            Some(Edge { sh: [sh[0] / s.cell, sh[1] / s.cell], ang: (n[1].atan2(n[0]) / TAU + 0.5).rem_euclid(1.0), tip: false, wall, z, n: f })
+                        };
+                        // Rand gleich unter der Höhe z und die Fläche, die davor liegt
+                        let rim = |z: f64, gap: f64| -> Option<([f64; 2], [f64; 2], f64, Option<P3>)> {
+                            let (sh, n) = q.snap(x, y, z - (0.25 * gap).min(0.03), most)?;
+                            let at = |d: f64| [x + sh[0] - n[0] * d, y + sh[1] - n[1] * d];
+                            let [a, b] = at(1e-3);
+                            let foot = q.height(a, b)?;
+                            let [a, b] = at(0.3 * s.cell);
+                            Some((sh, n, foot, q.normal(a, b, 0.2 * s.cell)))
+                        };
+                        let rd = if down > step { rim(z0 as f64, down) } else { None };
+                        let ru = if up > step { rim(hi as f64, up) } else { None };
+                        let rd_wall = rd.is_some_and(|r| z0 as f64 - r.2 > 0.6 * step);
+                        let ru_wall = ru.is_some_and(|r| hi as f64 - r.2 > 0.6 * step);
+                        if rd_wall && (down > up || !ru_wall) || ru_wall {
+                            let top = rd_wall && (down > up || !ru_wall);
+                            if let Some((sh, n, foot, f)) = if top { rd } else { ru } {
+                                *e = edge(sh, n, true, (!top).then_some(foot), f.filter(|_| !top));
+                            }
+                            let far = if top { lo } else { hi };
+                            let m = lev(far, 0.5);
+                            pin(if top { q.far_corner(x, y, m, most) } else { q.corner(x, y, m, 2.0 * most) }, u8::from(!top));
+                            if rd_wall && ru_wall {
+                                pin(q.crossing(x, y, lev(hi, 0.5), lev(lo, 0.5), most), 2);
+                            }
+                            continue;
+                        }
+                        // Kante neben einer Schräge: der Rand in halber Höhe, wenn die Fläche dort wirklich springt
+                        let jump = |z: f32, gap: f64| -> Option<([f64; 2], [f64; 2], f64, Option<P3>)> {
+                            if gap <= step {
+                                return None;
+                            }
+                            let m = lev(z, 0.5);
+                            let (sh, n) = q.snap(x, y, m, most)?;
+                            let at = |d: f64| [x + sh[0] - n[0] * d, y + sh[1] - n[1] * d];
+                            let [a, b] = at(1e-3);
+                            let foot = q.height(a, b)?;
+                            let [a, b] = at(-1e-3);
+                            let head = q.height(a, b).unwrap_or(0.0);
+                            if m - foot < 0.2 * gap || head - m < 0.2 * gap {
+                                return None;
+                            }
+                            let [a, b] = at(0.3 * s.cell);
+                            Some((sh, n, foot, q.normal(a, b, 0.2 * s.cell)))
+                        };
+                        let (wd, wu) = (jump(lo, down), jump(hi, up));
+                        if wd.is_some() || wu.is_some() {
+                            let top = wd.is_some() && (down > up || wu.is_none());
+                            if let Some((sh, n, foot, f)) = if top { wd } else { wu } {
+                                *e = edge(sh, n, true, (!top).then_some(foot), f.filter(|_| !top));
+                            }
+                            pin(q.corner(x, y, lev(if top { lo } else { hi }, 0.5), 2.0 * most), u8::from(!top));
+                            if wd.is_some() && wu.is_some() {
+                                pin(q.crossing(x, y, lev(hi, 0.5), lev(lo, 0.5), most), 2);
+                            }
+                        } else if z0 as f64 <= under {
+                            if let Some((sh, n)) = q.snap(x, y, under + 0.002, 1.3 * s.cell) {
+                                *e = edge(sh, n, false, Some(under - 1e-4), None);
+                            }
+                        } else if down > step && up < 0.3 * down {
+                            // Oberkante einer Schräge (V-Fräser, Kugel, Rampe): der Rand liegt gleich unter der eigenen Höhe
+                            let z = lev(lo, (0.05 / down).min(0.25));
+                            if let Some((sh, n)) = q.snap(x, y, z, 1.3 * s.cell) {
+                                *e = edge(sh, n, false, None, rd.and_then(|r| r.3));
+                            }
+                            pin(q.far_corner(x, y, z, most), 0);
+                        } else {
+                            *e = slope();
+                        }
                     }
-                    if ((far - z0).abs() as f64) <= step {
-                        continue;
-                    }
-                    let (x, y) = (s.x0 + (i as f64 + 0.5) * s.cell, s.y0 + (j as f64 + 0.5) * s.cell);
-                    if let Some((sh, n)) = q.snap(x, y, (z0 + far) as f64 * 0.5, 2.2 * s.cell) {
-                        *e = Some(Edge { sh: [sh[0] / s.cell, sh[1] / s.cell], ang: (n[1].atan2(n[0]) / TAU + 0.5).rem_euclid(1.0) });
-                    }
-                }
-            });
-        }
+                    pins
+                })
+            })
+            .collect();
+        jobs.into_iter().flat_map(|j| j.join().unwrap_or_default()).collect()
     });
+    // je Ecke und Art bekommt der nächste freie Punkt die Spitze; Meldungen derselben Ecke zählen einmal
+    pins.sort_by(|a, b| a.2.total_cmp(&b.2).then(a.3.cmp(&b.3)));
+    let key = |at: [f64; 2]| ((at[0] / s.cell).floor() as i64, (at[1] / s.cell).floor() as i64);
+    let mut done: std::collections::HashMap<(i64, i64), Vec<([f64; 2], u8)>> = Default::default();
+    for (at, kind, _, k) in pins {
+        let c = key(at);
+        let same = |q: &([f64; 2], u8)| q.1 == kind && (q.0[0] - at[0]).hypot(q.0[1] - at[1]) < 0.25 * s.cell;
+        if out[k].is_some_and(|e: Edge| e.tip) || (-1..=1).any(|a| (-1..=1).any(|b| done.get(&(c.0 + a, c.1 + b)).is_some_and(|l| l.iter().any(same)))) {
+            continue;
+        }
+        done.entry(c).or_default().push((at, kind));
+        let [x, y] = place(k);
+        let (ang, z, n) = out[k].map_or((0.0, None, None), |e| (e.ang, e.z, e.n));
+        out[k] = Some(Edge { sh: [(at[0] - x) / s.cell, (at[1] - y) / s.cell], ang, tip: true, wall: true, z, n });
+    }
     out
 }
 
@@ -398,12 +535,12 @@ impl Mesh {
             for i in 0..nx {
                 let k = j * nx + i;
                 let (ii, jj) = (i as i64, j as i64);
-                let z = hgt[k] as f64;
                 let e = ed[k];
+                let z = e.and_then(|e| e.z).map_or(hgt[k] as f64, |z| z.max(-t));
                 let sh = e.map_or([0.0, 0.0], |e| e.sh);
                 let fe = e.is_some();
                 is_edge[k] = fe;
-                if let Some(e) = e {
+                if let Some(e) = e.filter(|e| e.wall && !e.tip) {
                     let wa = (e.ang - 0.5) * TAU;
                     wall[k] = Some([-wa.cos() as f32, -wa.sin() as f32, 0.0]);
                 }
@@ -433,7 +570,10 @@ impl Mesh {
             let q = [a, b, c, d];
             let vs = q.map(|k| verts[k]);
             let any_edge = q.iter().any(|&k| is_edge[k]);
-            for tri in [[0usize, 1, 2], [0, 2, 3]] {
+            // an einer Kante entlang gleicher Höhe teilen, sonst fehlt an einer Ecke das letzte Stück der Oberfläche
+            let hd = |m: usize, n: usize| (vs[m].p[2] - vs[n].p[2]).abs();
+            let tris = if any_edge && cuts.is_some() && hd(1, 3) + 1e-4 < hd(0, 2) { [[0usize, 1, 3], [1, 2, 3]] } else { [[0, 1, 2], [0, 2, 3]] };
+            for tri in tris {
                 let mut tv = [vs[tri[0]], vs[tri[1]], vs[tri[2]]];
                 let zs = tv.map(|v| v.p[2]);
                 if !cyl && (zs[0] - zs[1]).abs() < 1e-6 && (zs[0] - zs[2]).abs() < 1e-6 {
@@ -443,7 +583,15 @@ impl Mesh {
                 } else if any_edge && tri.iter().any(|&x| is_edge[q[x]]) {
                     let fnv = norm(cross(sub(tv[1].p, tv[0].p), sub(tv[2].p, tv[0].p)));
                     let all = tri.iter().all(|&x| is_edge[q[x]]);
+                    let exact = cuts.is_some();
                     for (m, v) in tv.iter_mut().enumerate() {
+                        // an einer Schräge behalten die Punkte daneben ihr glattes Licht
+                        if exact && fnv[2].abs() >= 0.25 {
+                            if let Some(e) = ed[q[tri[m]]] {
+                                v.n = e.n.unwrap_or(fnv);
+                            }
+                            continue;
+                        }
                         if all || fnv[2].abs() < 0.7 {
                             v.n = fnv;
                         }
