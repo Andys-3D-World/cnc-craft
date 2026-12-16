@@ -88,6 +88,8 @@ pub struct Made {
     pub gcode: Option<String>,
     pub warnings: Vec<String>,
     pub notes: Vec<String>,
+    /// die Hinweise aus `warnings`, dass die Spannmutter ans Material kommen kann (stehen auch in der Start-Liste)
+    pub nut: Vec<String>,
     pub none: String,
     /// Werkzeug je Abschnitt (Fräse, lastSectionTools): Nummer in der Bibliothek (ab 1) und Name; None = ohne Werkzeug
     pub section_tools: Vec<Option<(u32, String)>>,
@@ -1031,6 +1033,12 @@ impl Job<'_> {
                     made.warnings.push(tp(self.tx, "stock.tooDeep", &[("z", mm2(deep)), ("t", mm2(pl.thick)), ("d", mm2(deep - pl.thick))]));
                 }
             }
+            // Spannmutter: geht ein Werkzeug tiefer, als es aus der Spannzange schaut? (stickout.rs; mit Drehachse ist Z0 die Achse)
+            if let Some(code) = g.as_deref().filter(|_| mill && !rotary_on) {
+                let by: Vec<Option<&Value>> = made.section_tools.iter().map(|t| t.as_ref().and_then(|t| tools.items.get((t.0 as usize).checked_sub(1)?))).collect();
+                made.nut = crate::stickout::job_warnings(code, &by, self.tx);
+                made.warnings.extend(made.nut.iter().cloned());
+            }
             if g.is_some() {
                 match &own {
                     Some(Ok(_)) => made.notes.push(self.t("glines.in")),
@@ -1578,6 +1586,23 @@ mod tests {
 
     /// Reihenfolge der Werkzeuge von Hand (toolorder.rs) im G-Code – auch wenn die Datei ihre Werkzeuge mitbringt und eine
     /// Kennung in der Bibliothek schon vergeben ist
+    #[test]
+    fn collet_nut_warning_for_the_deep_tool_only() {
+        let tx = Texts::new("en");
+        let lib = |out: &str| format!(r#"[{{"id":"a","name":"A","type":"endmill","diameter":3,"shankDia":3,"length":38,"stepZ":2{out}}},{{"id":"b","name":"B","type":"endmill","diameter":2,"shankDia":3,"length":38,"stepZ":1,"stickout":12}}]"#);
+        let rect = |tool: &str, z: f64| format!(r#"{{"type":"polyline","points":[{{"x":0,"y":0}},{{"x":60,"y":0}},{{"x":60,"y":60}}],"closed":true,"x":0,"y":0,"w":60,"h":60,"toolId":"{tool}","millingMode":"pocket","millingDepth":{z}}}"#);
+        let p = Project::parse(&format!(r#"{{"format":"cnc-craft-project","machineMode":"mill","shapes":[{},{}]}}"#, rect("a", -18.0), rect("b", -3.0))).ok().unwrap();
+        let make = |out: &str| {
+            let st = Settings::from_map([("cnc_craft_tool_library".to_string(), lib(out))].into_iter().collect());
+            Job { project: &p, settings: &st, tx: &tx, grbl: None }.make().ok().unwrap()
+        };
+        let (none, short, long) = (make(""), make(r#","stickout":16"#), make(r#","stickout":25"#));
+        assert!(none.nut.is_empty() && long.nut.is_empty(), "{:?} {:?}", none.nut, long.nut);
+        assert!(short.nut.len() == 1 && short.nut[0].starts_with("A:") && short.warnings.contains(&short.nut[0]), "{:?}", short.nut);
+        // der G-Code bleibt derselbe
+        assert!(none.gcode.is_some() && none.gcode == short.gcode && none.gcode == long.gcode);
+    }
+
     #[test]
     fn tool_order_by_hand_reaches_the_program() {
         let tx = Texts::new("en");

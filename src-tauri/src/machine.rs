@@ -1213,7 +1213,8 @@ mod tests {
         let m = Machine::start(r, w, emit);
         wait_for(&ev, "machine-status", 2).unwrap();
         m.start_job(job(50)).unwrap();
-        assert_eq!(m.hand_ready(), Err("job"));
+        // „job“, oder schon „wait“, wenn die Fehler-Antwort des Schein-Boards schneller war: Handbefehle bleiben gesperrt
+        assert!(m.hand_ready().is_err());
         let err = wait_for(&ev, "machine-job-error", 5).expect("error event");
         assert!(err.contains("\"code\":20"), "{}", err);
         assert!(err.contains("X3.123"));

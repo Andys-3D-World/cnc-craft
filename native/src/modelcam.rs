@@ -407,6 +407,8 @@ pub fn warnings(m: &mut MCam, tools: &[Value], tx: &Texts, rot: Option<(&crate::
             used.push(v);
         }
     }
+    // tiefste Stelle unter der Oberseite; von beiden Seiten geht jede nur bis kurz hinter die Trennhöhe
+    let deep = two(m, tools).map_or(m.n("height"), |t| t.overlap + if t.back { t.thick - t.part } else { t.part });
     for id in &used {
         if let Some(t) = rc::tool(tools, id) {
             let fl = js_number(t.get("fluteLen"));
@@ -414,6 +416,7 @@ pub fn warnings(m: &mut MCam, tools: &[Value], tx: &Texts, rot: Option<(&crate::
                 let s = |k: &str| t.get(k).map(js_string).unwrap_or_else(|| "undefined".into());
                 w.push(tx.tv("c3d.warnFlute", &[("name", s("name")), ("l", s("fluteLen")), ("h", m.s("height"))]));
             }
+            w.extend(crate::stickout::warning(t, deep, tx));
         }
     }
     if m.relief.is_some() {

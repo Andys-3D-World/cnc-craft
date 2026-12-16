@@ -8832,5 +8832,17 @@
   "nat.quit.title": "CNC Craft beenden?",
   "nat.quit.ask": "Hier arbeitet noch etwas: {list}. Beim Beenden wird alles angehalten, laufende Jobs brechen ab.",
   "nat.quit.go": "Anhalten und beenden",
-  "nat.quit.stay": "Weiterarbeiten"
+  "nat.quit.stay": "Weiterarbeiten",
+  "nat.nut.stickout": "Überstand",
+  "nat.nut.stickoutTip": "So weit schaut der eingespannte Fräser heraus: von der Unterkante der Spannmutter bis zur Spitze messen. Geht ein Auftrag tiefer, warnt CNC Craft vor dem Start. 0 = nicht angegeben (keine Warnung, die Simulation schätzt).",
+  "nat.nut.reach": "Reicht bis {z} mm tief. Darunter kann die Spannmutter ans Material kommen.",
+  "nat.nut.tooLong": "Zu weit: Dieser Fräser darf höchstens {l} mm herausschauen, sonst hält die Spannzange zu wenig Schaft (1,5 × Schaft, mindestens 10 mm).",
+  "nat.nut.title": "Spannmutter",
+  "nat.nut.tip": "Welche Mutter hält die Spannzange an deiner Spindel? Die Simulation zeichnet sie und prüft damit, ob sie ans Material stößt. Gilt für die gewählte Maschine. „Automatisch“ schätzt die Größe nach dem Schaft. Andere Muttern (z. B. Kress/AMB): „Eigene Maße“ und selbst messen.",
+  "nat.nut.auto": "Automatisch",
+  "nat.nut.own": "Eigene Maße",
+  "nat.nut.d": "Mutter-Ø (mm)",
+  "nat.nut.h": "Mutter-Höhe (mm)",
+  "nat.nut.warn": "{name}: geht {z} mm tief, schaut aber nur {l} mm aus der Spannzange. Die Spannmutter kann ans Material stoßen.",
+  "nat.nut.warnLong": "Weiter herausziehen reicht nicht (höchstens {l} mm): Dafür braucht es einen längeren Fräser."
 }

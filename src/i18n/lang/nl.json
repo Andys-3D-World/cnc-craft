@@ -8832,5 +8832,17 @@
   "nat.quit.title": "CNC Craft afsluiten?",
   "nat.quit.ask": "Er is nog iets bezig: {list}. Bij het afsluiten wordt alles gestopt en worden lopende jobs afgebroken.",
   "nat.quit.go": "Stoppen en afsluiten",
-  "nat.quit.stay": "Doorwerken"
+  "nat.quit.stay": "Doorwerken",
+  "nat.nut.stickout": "Uitsteeklengte",
+  "nat.nut.stickoutTip": "Hoe ver de ingespannen frees uitsteekt: meet van de onderkant van de spanmoer tot de punt. Gaat een opdracht dieper, dan waarschuwt CNC Craft vóór de start. 0 = niet opgegeven (geen waarschuwing, de simulatie schat het).",
+  "nat.nut.reach": "Geschikt tot {z} mm diep. Daaronder kan de spanmoer het materiaal raken.",
+  "nat.nut.tooLong": "Te ver: deze frees mag hooguit {l} mm uitsteken, anders houdt de spantang te weinig schacht vast (1,5 × schachtdiameter, minstens 10 mm).",
+  "nat.nut.title": "Spanmoer",
+  "nat.nut.tip": "Welke moer houdt de spantang op je spindel? De simulatie tekent hem en controleert of hij het materiaal raakt. Geldt voor de gekozen machine. “Automatisch” schat de maat aan de hand van de schacht. Andere moeren (bijv. Kress/AMB): kies “Eigen maten” en meet zelf.",
+  "nat.nut.auto": "Automatisch",
+  "nat.nut.own": "Eigen maten",
+  "nat.nut.d": "Moer-Ø (mm)",
+  "nat.nut.h": "Moerhoogte (mm)",
+  "nat.nut.warn": "{name}: gaat {z} mm diep, maar steekt maar {l} mm uit. De spanmoer kan het materiaal raken.",
+  "nat.nut.warnLong": "Verder uittrekken is niet genoeg (hooguit {l} mm): hiervoor is een langere frees nodig."
 }

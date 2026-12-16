@@ -8832,5 +8832,17 @@
   "nat.quit.title": "Zakończyć CNC Craft?",
   "nat.quit.ask": "Coś jeszcze pracuje: {list}. Zakończenie zatrzyma wszystko, a trwające zadania zostaną przerwane.",
   "nat.quit.go": "Zatrzymaj i zakończ",
-  "nat.quit.stay": "Pracuj dalej"
+  "nat.quit.stay": "Pracuj dalej",
+  "nat.nut.stickout": "Wysięg",
+  "nat.nut.stickoutTip": "Jak daleko wystaje zamocowany frez: zmierz od dolnej krawędzi nakrętki tulei do końcówki. Jeśli zadanie schodzi głębiej, CNC Craft ostrzeże przed startem. 0 = nie podano (bez ostrzeżenia, symulacja szacuje).",
+  "nat.nut.reach": "Wystarcza do głębokości {z} mm. Głębiej nakrętka tulei może dotknąć materiału.",
+  "nat.nut.tooLong": "Za daleko: ten frez może wystawać najwyżej {l} mm, inaczej tuleja trzyma za mało chwytu (1,5 × średnica chwytu, co najmniej 10 mm).",
+  "nat.nut.title": "Nakrętka tulei",
+  "nat.nut.tip": "Jaka nakrętka trzyma tuleję na wrzecionie? Symulacja ją rysuje i sprawdza, czy dotknie materiału. Dotyczy wybranej maszyny. „Automatycznie” szacuje rozmiar według chwytu. Inne nakrętki (np. Kress/AMB): wybierz „Własne wymiary” i zmierz.",
+  "nat.nut.auto": "Automatycznie",
+  "nat.nut.own": "Własne wymiary",
+  "nat.nut.d": "Ø nakrętki (mm)",
+  "nat.nut.h": "Wysokość nakrętki (mm)",
+  "nat.nut.warn": "{name}: schodzi na {z} mm, a wystaje tylko {l} mm. Nakrętka tulei może uderzyć w materiał.",
+  "nat.nut.warnLong": "Większe wysunięcie nie wystarczy (najwyżej {l} mm): potrzebny jest dłuższy frez."
 }

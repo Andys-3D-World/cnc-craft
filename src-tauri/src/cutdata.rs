@@ -180,6 +180,11 @@ pub fn sanitize_tool(x: &Value) -> Value {
         t.insert("knifeOff".into(), json!(mn(30.0, num0(g("knifeOff"), 1.0))));
         t.insert("knifeLift".into(), json!(mn(5.0, num0(g("knifeLift"), 0.3))));
     }
+    // Überstand aus der Spannzange: nur, wenn eingetragen
+    let out = num0(g("stickout"), 0.0);
+    if out > 0.0 && ty != "dragknife" {
+        t.insert("stickout".into(), json!(mn(300.0, out)));
+    }
     t.insert("stepZ".into(), json!(num(g("stepZ"), 1.5).abs()));
     t.insert("feedrate".into(), json!(num(g("feedrate"), 1000.0)));
     let rpm = plus(g("rpm"));
@@ -686,6 +691,17 @@ mod tests {
         name: String,
         job: Value,
         want: Value,
+    }
+
+    #[test]
+    fn stickout_is_kept_only_when_filled_in() {
+        let t = |x: Value| sanitize_tool(&json!({ "id": "a", "name": "A", "type": "endmill", "diameter": 6, "stickout": x }));
+        assert_eq!(t(json!(18.5))["stickout"], json!(18.5));
+        assert_eq!(t(json!(9999))["stickout"], json!(300.0));
+        for x in [json!(0), json!(-3), json!("x"), json!(null)] {
+            assert!(t(x).get("stickout").is_none());
+        }
+        assert!(sanitize_tool(&json!({ "type": "dragknife", "stickout": 20 })).get("stickout").is_none());
     }
 
     #[test]

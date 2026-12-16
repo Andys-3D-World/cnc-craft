@@ -8832,5 +8832,17 @@
   "nat.quit.title": "Quitter CNC Craft ?",
   "nat.quit.ask": "Du travail est encore en cours : {list}. En quittant, tout est arrêté et les travaux en cours sont interrompus.",
   "nat.quit.go": "Arrêter et quitter",
-  "nat.quit.stay": "Continuer le travail"
+  "nat.quit.stay": "Continuer le travail",
+  "nat.nut.stickout": "Dépassement",
+  "nat.nut.stickoutTip": "Longueur de fraise qui dépasse une fois serrée : mesurer du bas de l’écrou de pince jusqu’à la pointe. Si un travail descend plus bas, CNC Craft prévient avant le départ. 0 = non indiqué (pas d’avertissement, la simulation l’estime).",
+  "nat.nut.reach": "Convient jusqu’à {z} mm de profondeur. Au-delà, l’écrou de pince peut toucher la matière.",
+  "nat.nut.tooLong": "Trop long : cette fraise peut dépasser de {l} mm au maximum, sinon la pince tient trop peu de queue (1,5 × diamètre de queue, au moins 10 mm).",
+  "nat.nut.title": "Écrou de pince",
+  "nat.nut.tip": "Quel écrou tient la pince sur votre broche ? La simulation le dessine et vérifie s’il touche la matière. Valable pour la machine choisie. « Automatique » estime la taille d’après la queue. Autres écrous (p. ex. Kress/AMB) : choisir « Dimensions propres » et mesurer.",
+  "nat.nut.auto": "Automatique",
+  "nat.nut.own": "Dimensions propres",
+  "nat.nut.d": "Ø écrou (mm)",
+  "nat.nut.h": "Hauteur écrou (mm)",
+  "nat.nut.warn": "{name} : descend à {z} mm mais ne dépasse que de {l} mm. L’écrou de pince peut heurter la matière.",
+  "nat.nut.warnLong": "La sortir davantage ne suffit pas ({l} mm au maximum) : il faut une fraise plus longue."
 }

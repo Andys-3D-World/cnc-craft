@@ -8832,5 +8832,17 @@
   "nat.quit.title": "Quit CNC Craft?",
   "nat.quit.ask": "Something is still working here: {list}. Quitting stops everything, and running jobs are aborted.",
   "nat.quit.go": "Stop and quit",
-  "nat.quit.stay": "Keep working"
+  "nat.quit.stay": "Keep working",
+  "nat.nut.stickout": "Stick-out",
+  "nat.nut.stickoutTip": "How far the clamped cutter sticks out: measure from the bottom of the collet nut to the tip. If a job goes deeper, CNC Craft warns you before the start. 0 = not set (no warning, the simulation estimates it).",
+  "nat.nut.reach": "Good for cuts down to {z} mm. Below that the collet nut may touch the material.",
+  "nat.nut.tooLong": "Too far: this cutter may stick out {l} mm at most, otherwise the collet holds too little shank (1.5 × shank diameter, at least 10 mm).",
+  "nat.nut.title": "Collet nut",
+  "nat.nut.tip": "Which nut holds the collet on your spindle? The simulation draws it and uses it to check whether it hits the material. Applies to the selected machine. “Automatic” estimates the size from the shank. Other nuts (e.g. Kress/AMB): choose “Own size” and measure yours.",
+  "nat.nut.auto": "Automatic",
+  "nat.nut.own": "Own size",
+  "nat.nut.d": "Nut Ø (mm)",
+  "nat.nut.h": "Nut height (mm)",
+  "nat.nut.warn": "{name}: cuts {z} mm deep but sticks out only {l} mm. The collet nut may hit the material.",
+  "nat.nut.warnLong": "Pulling it out further is not enough ({l} mm at most): this needs a longer cutter."
 }

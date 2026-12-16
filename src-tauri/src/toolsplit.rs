@@ -35,7 +35,7 @@ pub struct Part {
 }
 
 /// Wörter einer Zeile ohne Kommentare (Buchstabe groß, Zahl)
-fn words(line: &str) -> Vec<(char, f64)> {
+pub(crate) fn words(line: &str) -> Vec<(char, f64)> {
     let mut code = String::with_capacity(line.len());
     let mut open = false;
     for c in line.chars() {
@@ -69,23 +69,23 @@ fn words(line: &str) -> Vec<(char, f64)> {
     out
 }
 
-fn has(w: &[(char, f64)], c: char, v: f64) -> bool {
+pub(crate) fn has(w: &[(char, f64)], c: char, v: f64) -> bool {
     w.iter().any(|&(l, x)| l == c && (x - v).abs() < 1e-6)
 }
 fn axis(w: &[(char, f64)]) -> bool {
     w.iter().any(|&(l, _)| matches!(l, 'X' | 'Y' | 'Z' | 'A' | 'B' | 'C'))
 }
 /// Fahrt: Achsen-Wort, aber kein G4 (Warten), G10/G92 (Nullpunkte), G28.1/G30.1
-fn motion(w: &[(char, f64)]) -> bool {
+pub(crate) fn motion(w: &[(char, f64)]) -> bool {
     axis(w) && !has(w, 'G', 4.0) && !has(w, 'G', 10.0) && !w.iter().any(|&(l, v)| l == 'G' && ((92.0..93.0).contains(&v) || (v - 28.1).abs() < 1e-6 || (v - 30.1).abs() < 1e-6))
 }
-fn spindle_on(w: &[(char, f64)]) -> bool {
+pub(crate) fn spindle_on(w: &[(char, f64)]) -> bool {
     has(w, 'M', 3.0) || has(w, 'M', 4.0)
 }
-fn spindle_off(w: &[(char, f64)]) -> bool {
+pub(crate) fn spindle_off(w: &[(char, f64)]) -> bool {
     has(w, 'M', 5.0)
 }
-fn pause(w: &[(char, f64)]) -> bool {
+pub(crate) fn pause(w: &[(char, f64)]) -> bool {
     has(w, 'M', 0.0) || has(w, 'M', 1.0) || has(w, 'M', 6.0)
 }
 fn end(w: &[(char, f64)]) -> bool {

@@ -52,6 +52,8 @@ struct Ask {
 pub struct StartUi {
     /// der aus der Zeichnung gebaute Job
     pub built: Option<Built>,
+    /// Job und seine Hinweise, dass die Spannmutter ans Material kommen kann (stickout.rs)
+    pub nut: Option<(u64, Vec<String>)>,
     ask: Option<Ask>,
     pub demo: Option<Demo>,
     /// Ergebnis des Prüf-Laufs (chkrun.rs)

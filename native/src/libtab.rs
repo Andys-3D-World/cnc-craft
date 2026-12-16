@@ -2122,6 +2122,15 @@ fn tool_form(ui: &mut egui::Ui, d: &mut Value, is_new: bool, last_auto: &mut Opt
             num_row(ui, &tx.t("tl.g.shank"), "", d, "shankDia", "mm", 0.1);
             num_row(ui, &tx.t("tl.g.fluteLen"), &tx.t("tl.fluteLenTip"), d, "fluteLen", "mm", 0.5);
             num_row(ui, &tx.t("tl.g.length"), &tx.t("tl.lengthTip"), d, "length", "mm", 1.0);
+            if !knife {
+                num_row_in(ui, &tx.t("nat.nut.stickout"), &tx.t("nat.nut.stickoutTip"), d, "stickout", "mm", 0.5, Some((0.0, crate::stickout::MAX)));
+                if let Some(out) = crate::stickout::of(d) {
+                    match crate::stickout::longest(d).filter(|l| out > *l + 1e-6) {
+                        Some(l) => small_note(ui, &tx.tv("nat.nut.tooLong", &[("l", field_num(l))]), theme::WARNING),
+                        None => small_note(ui, &tx.tv("nat.nut.reach", &[("z", field_num((out - crate::stickout::AIR).max(0.0)))]), MUTED),
+                    }
+                }
+            }
             if cone || ty == "threadmill" || ty == "taper" {
                 num_row(ui, &tx.t("tl.g.angle"), "", d, "angle", "°", 1.0);
             }

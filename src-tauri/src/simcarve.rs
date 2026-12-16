@@ -82,6 +82,12 @@ pub struct ToolGeom {
     pub flute_len: Option<f64>,
     #[serde(default, deserialize_with = "opt_num")]
     pub length: Option<f64>,
+    /// eingetragener Überstand aus der Spannzange (fehlt: geschätzt)
+    #[serde(default, deserialize_with = "opt_num")]
+    pub stickout: Option<f64>,
+    /// Ø der Spannmutter (fehlt: nach dem Schaft geschätzt)
+    #[serde(default, deserialize_with = "opt_num")]
+    pub holder_dia: Option<f64>,
 }
 impl ToolGeom {
     fn ctool(&self) -> CTool {
@@ -112,8 +118,9 @@ pub fn holder_for(t: Option<&ToolGeom>) -> Holder {
     let shank_r = mx(0.5, or(t.and_then(|t| t.shank_dia), or(t.and_then(|t| t.diameter), 3.0)) / 2.0);
     let flute_len = mx(mx(0.5, or(t.and_then(|t| t.flute_len), 4.0 * r)), if cone.is_finite() { cone } else { 0.0 });
     let length = mx(flute_len + 5.0, or(t.and_then(|t| t.length), 38.0));
-    let stickout = mx(flute_len + 3.0, length * 0.6);
-    let holder_r = if shank_r <= 3.6 { 9.5 } else if shank_r <= 5.1 { 14.0 } else { 17.5 };
+    let stickout = mx(1.0, or(t.and_then(|t| t.stickout), mx(flute_len + 3.0, length * 0.6)));
+    let guess = if shank_r <= 3.6 { 9.5 } else if shank_r <= 5.1 { 14.0 } else { 17.5 };
+    let holder_r = or(t.and_then(|t| t.holder_dia), guess * 2.0) / 2.0;
     Holder { r, shank_r, flute_len, stickout, holder_r }
 }
 
@@ -1386,6 +1393,17 @@ mod tests {
         let one = 0.5 * 1000.0 / 3000.0;
         assert!(max > 0.0 && max < one * 1.3, "{max} vs {one}");
         assert!(max < l.cut_dose * 0.5);
+    }
+
+    /// Eingetragener Überstand und echte Mutter ersetzen die Schätzung; ohne sie bleibt alles wie bisher
+    #[test]
+    fn real_stickout_and_nut_replace_the_guess() {
+        let t = |v: Value| serde_json::from_value::<ToolGeom>(v).unwrap();
+        let guess = holder_for(Some(&t(json!({ "type": "endmill", "diameter": 6, "shankDia": 6, "fluteLen": 22, "length": 50 }))));
+        assert_eq!((guess.stickout, guess.holder_r), (30.0, 9.5));
+        let real = holder_for(Some(&t(json!({ "type": "endmill", "diameter": 6, "shankDia": 6, "fluteLen": 22, "length": 50, "stickout": 12, "holderDia": 34 }))));
+        assert_eq!((real.stickout, real.holder_r, real.flute_len), (12.0, 17.0, 22.0));
+        assert_eq!(holder_for(Some(&t(json!({ "diameter": 6, "shankDia": 6, "fluteLen": 22, "length": 50, "stickout": 0, "holderDia": null })))).stickout, 30.0);
     }
 
     #[test]

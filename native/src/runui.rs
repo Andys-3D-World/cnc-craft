@@ -62,6 +62,7 @@ impl App {
         self.log_all(out);
         if let Some(t) = loaded {
             self.built_now(print, text.clone(), first);
+            self.sg.nut = self.runner.job.as_ref().map(|j| (j.id, made.nut));
             self.two_job_loaded();
             self.on_job_loaded(&name, &t);
         }
@@ -152,8 +153,9 @@ impl App {
     /// (`cnc_craft_start_checklist` = "0"; wieder an unter Auftrag → Ausgabe → Vor dem Start, jobout.rs).
     fn checklist(&mut self, ctx: &egui::Context) {
         let tx = &self.tx;
-        let Some(Pending { phase: Phase::Checklist { kind, ticks }, .. }) = self.runner.pending.as_mut() else { return };
+        let Some(Pending { phase: Phase::Checklist { kind, ticks }, job, .. }) = self.runner.pending.as_mut() else { return };
         let items = run::checklist_items(kind);
+        let nut = self.sg.nut.as_ref().filter(|n| n.0 == *job).map(|n| n.1.as_slice()).unwrap_or_default();
         let off_id = egui::Id::unique("nat-start-checklist-off");
         let mut off: bool = ctx.data(|d| d.get_temp(off_id)).unwrap_or(false);
         let (mut open, mut go, mut cancel) = (true, false, false);
@@ -167,6 +169,10 @@ impl App {
             .show(ctx, |ui| {
                 ui.label(plain(&tx.t("scl.hint")));
                 ui.add_space(6.0);
+                for w in nut {
+                    ui.add(egui::Label::new(egui::RichText::new(format!("⚠ {w}")).color(crate::theme::DANGER)).wrap());
+                    ui.add_space(4.0);
+                }
                 for (i, item) in items.iter().enumerate() {
                     if let Some(t) = ticks.get_mut(i) {
                         ui.checkbox(t, plain(&tx.t(&format!("scl.{kind}.{item}"))));

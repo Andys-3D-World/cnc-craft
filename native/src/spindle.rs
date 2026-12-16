@@ -185,6 +185,10 @@ pub struct SpUi {
     invert: bool,
     mill: Setting,
     wait: String,
+    /// Spannmutter der gewählten Maschine, ihre Felder für eigene Maße und der Stand des Speichers dazu
+    nut: crate::stickout::Nut,
+    nut_size: [String; 2],
+    nut_rev: Option<u64>,
     lf_power: String,
     lf_max: String,
     pilot: String,
@@ -220,6 +224,9 @@ impl Default for SpUi {
             invert: false,
             mill: Setting::default(),
             wait: String::new(),
+            nut: crate::stickout::Nut::default(),
+            nut_size: Default::default(),
+            nut_rev: None,
             lf_power: "1".into(),
             lf_max: "5".into(),
             pilot: "0.5".into(),
@@ -586,6 +593,54 @@ impl App {
         rpsect::plain_row(ui, label, tip, |ui| ui.add(rpsect::field(buf)).on_hover_text(tip).lost_focus())
     }
 
+    /// Spannmutter der gewählten Maschine (stickout.rs): für die Simulation und die Warnung „Mutter berührt das Material“
+    fn nut_rows(&mut self, ui: &mut egui::Ui) {
+        use crate::stickout::{self, Nut, NUTS};
+        // andere Maschine gewählt: ihre Mutter holen (jedes Speichern zählt den Stand weiter)
+        let rev = crate::natstore::rev();
+        if self.b3.sp.nut_rev != Some(rev) {
+            let n = stickout::load(&crate::settings::Settings::load());
+            self.b3.sp.nut_size = [js_num(n.d), js_num(n.h)];
+            (self.b3.sp.nut, self.b3.sp.nut_rev) = (n, Some(rev));
+        }
+        let old = self.b3.sp.nut.clone();
+        let mut n = old.clone();
+        let name = |tx: &crate::texts::Texts, id: &str| match id {
+            "auto" => tx.t("nat.nut.auto"),
+            "own" => tx.t("nat.nut.own"),
+            _ => id.to_string(),
+        };
+        let tip = self.tx.t("nat.nut.tip");
+        rpsect::plain_row(ui, &self.tx.t("nat.nut.title"), &tip, |ui| {
+            rpsect::combo("sp-nut").selected_text(rpsect::combo_text(name(&self.tx, &n.id))).width(110.0).show_ui(ui, |ui| {
+                for id in std::iter::once("auto").chain(NUTS.iter().map(|x| x.0)).chain(["own"]) {
+                    let on = n.id == id;
+                    if ui.selectable_label(on, name(&self.tx, id)).clicked() {
+                        n.id = id.to_string();
+                    }
+                }
+            })
+        });
+        if n.id == "own" {
+            let mut size = std::mem::take(&mut self.b3.sp.nut_size);
+            for (k, key) in ["nat.nut.d", "nat.nut.h"].into_iter().enumerate() {
+                let l = self.tx.t(key);
+                if self.row_field(ui, &l, &tip, &mut size[k]) {
+                    let v = size[k].trim().replace(',', ".").parse::<f64>().ok();
+                    let c = Nut::clean(Some(&serde_json::json!({ "id": "own", "d": if k == 0 { v } else { Some(n.d) }, "h": if k == 1 { v } else { Some(n.h) } })));
+                    (n.d, n.h) = (c.d, c.h);
+                    size[k] = js_num(if k == 0 { c.d } else { c.h });
+                }
+            }
+            self.b3.sp.nut_size = size;
+        }
+        if n != old {
+            let raw = stickout::to_store(&crate::settings::Settings::load(), &n);
+            self.sp_save(stickout::KEY, raw);
+            self.b3.sp.nut = n;
+        }
+    }
+
     fn spindle_block(&mut self, ui: &mut egui::Ui, conn: bool, mode: &str) {
         let w = ui.available_width();
         let max = self.max_spindle();
@@ -649,6 +704,7 @@ impl App {
                 self.log(self.tx.tv("sp.waitSet", &[("s", js_num(v))]));
             }
             self.b3.sp.wait = wait;
+            self.nut_rows(ui);
         }
         let can_now = conn && (self.can_command() || self.paused_grbl());
         let mut on = false;

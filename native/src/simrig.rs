@@ -50,10 +50,10 @@ pub fn mill_tool(tool: Option<&Value>) -> (Vec<f32>, Vec<f32>, f64) {
     let hd = toolmesh::Holder {
         r: h.r,
         shank_r: h.shank_r,
-        flute_len: h.flute_len,
+        flute_len: h.flute_len.min(h.stickout),
         stickout: h.stickout,
         holder_r: h.holder_r,
-        holder_h: 18.0,
+        holder_h: tool.and_then(|t| t.get("holderH")).and_then(Value::as_f64).filter(|v| *v > 0.0).unwrap_or(18.0),
         spindle_r: 26f64.max(h.holder_r + 6.0),
         spindle_h: 70.0,
     };

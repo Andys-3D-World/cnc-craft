@@ -8832,5 +8832,17 @@
   "nat.quit.title": "¿Salir de CNC Craft?",
   "nat.quit.ask": "Todavía hay algo trabajando: {list}. Al salir se detiene todo y los trabajos en curso se cancelan.",
   "nat.quit.go": "Detener y salir",
-  "nat.quit.stay": "Seguir trabajando"
+  "nat.quit.stay": "Seguir trabajando",
+  "nat.nut.stickout": "Saliente",
+  "nat.nut.stickoutTip": "Cuánto sobresale la fresa sujeta: mide desde el borde inferior de la tuerca de la pinza hasta la punta. Si un trabajo baja más, CNC Craft avisa antes de empezar. 0 = sin indicar (sin aviso, la simulación lo estima).",
+  "nat.nut.reach": "Sirve hasta {z} mm de profundidad. Más abajo, la tuerca de la pinza puede tocar el material.",
+  "nat.nut.tooLong": "Demasiado: esta fresa puede sobresalir como máximo {l} mm; si no, la pinza sujeta muy poco mango (1,5 × diámetro del mango, al menos 10 mm).",
+  "nat.nut.title": "Tuerca de pinza",
+  "nat.nut.tip": "¿Qué tuerca sujeta la pinza en tu husillo? La simulación la dibuja y comprueba si toca el material. Vale para la máquina elegida. «Automático» estima el tamaño según el mango. Otras tuercas (p. ej. Kress/AMB): elige «Medidas propias» y mídela.",
+  "nat.nut.auto": "Automático",
+  "nat.nut.own": "Medidas propias",
+  "nat.nut.d": "Ø tuerca (mm)",
+  "nat.nut.h": "Altura tuerca (mm)",
+  "nat.nut.warn": "{name}: baja {z} mm pero solo sobresale {l} mm. La tuerca de la pinza puede chocar con el material.",
+  "nat.nut.warnLong": "Sacarla más no basta (máximo {l} mm): hace falta una fresa más larga."
 }

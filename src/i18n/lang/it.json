@@ -8832,5 +8832,17 @@
   "nat.quit.title": "Uscire da CNC Craft?",
   "nat.quit.ask": "Qualcosa è ancora al lavoro: {list}. Uscendo si ferma tutto e i lavori in corso vengono interrotti.",
   "nat.quit.go": "Ferma ed esci",
-  "nat.quit.stay": "Continua a lavorare"
+  "nat.quit.stay": "Continua a lavorare",
+  "nat.nut.stickout": "Sporgenza",
+  "nat.nut.stickoutTip": "Quanto sporge la fresa serrata: misurare dal bordo inferiore della ghiera alla punta. Se un lavoro scende di più, CNC Craft avvisa prima dell’avvio. 0 = non indicato (nessun avviso, la simulazione lo stima).",
+  "nat.nut.reach": "Adatta fino a {z} mm di profondità. Oltre, la ghiera può toccare il materiale.",
+  "nat.nut.tooLong": "Troppo: questa fresa può sporgere al massimo {l} mm, altrimenti la pinza tiene troppo poco gambo (1,5 × diametro del gambo, almeno 10 mm).",
+  "nat.nut.title": "Ghiera",
+  "nat.nut.tip": "Quale ghiera tiene la pinza sul tuo mandrino? La simulazione la disegna e controlla se tocca il materiale. Vale per la macchina scelta. «Automatico» stima la misura dal gambo. Altre ghiere (es. Kress/AMB): scegli «Misure proprie» e misurala.",
+  "nat.nut.auto": "Automatico",
+  "nat.nut.own": "Misure proprie",
+  "nat.nut.d": "Ø ghiera (mm)",
+  "nat.nut.h": "Altezza ghiera (mm)",
+  "nat.nut.warn": "{name}: scende di {z} mm ma sporge solo {l} mm. La ghiera può urtare il materiale.",
+  "nat.nut.warnLong": "Estrarla di più non basta (massimo {l} mm): serve una fresa più lunga."
 }

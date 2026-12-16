@@ -1601,6 +1601,7 @@ impl App {
             lines: &lines,
             tool_lib: &lib.tools,
             tool_active: lib.tool,
+            nut: crate::stickout::load(&st),
             tpls: &tpls,
             plate,
             two_sided: two,

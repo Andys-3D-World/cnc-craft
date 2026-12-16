@@ -229,6 +229,8 @@ pub struct SetupIn<'a> {
     pub lines: &'a [&'a str],
     pub tool_lib: &'a [Value],
     pub tool_active: Option<usize>,
+    /// Spannmutter der Maschine (stickout.rs)
+    pub nut: crate::stickout::Nut,
     pub tpls: &'a [String],
     /// Rohteil: x, y, w, h, Dicke (0 = keine)
     pub plate: [f64; 5],
@@ -256,6 +258,9 @@ pub fn setup(p: &Program, rot: Option<&RotInfo>, i: &SetupIn) -> Option<Setup> {
     let mut tools = vec![];
     let auto = if kind == "mill" {
         tools = carve_tools(i.lines, i.tool_lib, i.tool_active, i.tpls);
+        for t in tools.iter_mut().flatten() {
+            *t = crate::stickout::with_nut(t, &i.nut);
+        }
         let mut a = match rot {
             Some(r) => r.r,
             None => {
@@ -682,7 +687,7 @@ mod tests {
         let text = "G21\nG0 Z5\nG0 X10 Y10\nG1 Z-3 F300\nG1 X40\nG1 Y40\nG0 Z5\nG0 X60 Y60\nG1 Z-2\nG0 Z5\n";
         let p = parse(text);
         let lines: Vec<&str> = text.split('\n').collect();
-        let i = SetupIn { mode: "mill", lines: &lines, tool_lib: &[json!({ "id": "a", "name": "E3", "type": "endmill", "diameter": 3 })], tool_active: Some(0), tpls: &[],
+        let i = SetupIn { mode: "mill", lines: &lines, tool_lib: &[json!({ "id": "a", "name": "E3", "type": "endmill", "diameter": 3 })], tool_active: Some(0), nut: Default::default(), tpls: &[],
             plate: [0.0, 0.0, 300.0, 300.0, 0.0], two_sided: None, skin_stock: None, layer_thick: None, cut_thick: None, cut_kerf: None, s_max: None, look: look(None, false) };
         let s = setup(&p, None, &i).unwrap();
         assert_eq!(s.kind, "mill");
