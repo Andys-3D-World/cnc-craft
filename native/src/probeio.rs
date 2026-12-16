@@ -90,6 +90,8 @@ struct Inner {
     /// zuletzt gemeldeter Programm-Zustand ([GC:…] ohne Klammer) und wie viele bisher kamen (Werkzeugwechsel, tcio.rs)
     gc: String,
     gcs: u64,
+    /// Nummer der Referenzfahrt-Zeile ($H, $HX …), auf die noch keine Antwort kam: so lange fährt die Maschine
+    homing: Option<u64>,
     /// Einstellungen ($n=…), wie gemeldet – der Werkzeugwechsel liest $22/$23/$27 im eigenen Faden
     settings: HashMap<String, String>,
     /// Text-Antworten mitschreiben (WLAN-Seite fragt $I/[ESP…] still, wie `ask` in src-ui/wifih.rs); None = aus
@@ -188,6 +190,24 @@ impl Watch {
         }
     }
 
+    /// eine Zeile ging hinaus: ist es eine Referenzfahrt, läuft sie, bis die Antwort mit dieser Nummer kommt.
+    /// Klassisches GRBL meldet währenddessen gar keinen Zustand (der letzte, „Idle“, bleibt stehen)
+    pub fn note_home_line(&self, line: &str, id: u64) {
+        if id == 0 || !is_home_line(line) {
+            return;
+        }
+        if let Ok(mut i) = self.inner.lock() {
+            // die Antwort war schneller (z. B. error:5, Referenzfahrt aus)
+            if !i.acks.contains_key(&id) {
+                i.homing = Some(id);
+            }
+        }
+    }
+    /// Referenzfahrt unterwegs: von uns geschickt und noch ohne Antwort, oder von der Steuerung gemeldet (FluidNC, grblHAL)
+    pub fn homing(&self) -> bool {
+        self.inner.lock().map(|i| i.homing.is_some() || i.snap.state == "Home").unwrap_or(false)
+    }
+
     /// jede Meldung der Steuerung (im Lese-Faden)
     pub fn on_event(&self, name: &str, v: &Value) {
         let Ok(mut i) = self.inner.lock() else { return };
@@ -210,6 +230,9 @@ impl Watch {
             }
             "machine-line" => {
                 let id = v["id"].as_u64();
+                if id.is_some() && id == i.homing && matches!(v["kind"].as_str(), Some("ok" | "error" | "timeout")) {
+                    i.homing = None;
+                }
                 match (v["kind"].as_str(), id) {
                     (Some("ok"), Some(id)) => remember(&mut i.acks, id, Ack { ok: true, code: 0 }),
                     (Some("error"), Some(id)) => remember(&mut i.acks, id, Ack { ok: false, code: v["code"].as_i64().unwrap_or(0) }),
@@ -245,9 +268,14 @@ impl Watch {
                 // nach einem Reset steht GRBL wieder auf G54; offene Antworten kommen nicht mehr
                 i.wcs.clear();
                 i.flushes += 1;
+                i.homing = None;
             }
+            "machine-alarm" => i.homing = None,
             "machine-job-done" => i.wcs.clear(),
-            "machine-disconnected" => i.snap.alive = false,
+            "machine-disconnected" => {
+                i.snap.alive = false;
+                i.homing = None;
+            }
             _ => {}
         }
         drop(i);
@@ -260,6 +288,12 @@ impl Watch {
             let _ = self.cv.wait_timeout(g, Duration::from_millis(ms.max(1)));
         }
     }
+}
+
+/// `$H` oder eine Achse allein (`$HX`, `$HXY`) – nicht `$Hostname=…`
+pub fn is_home_line(line: &str) -> bool {
+    let l = line.trim().to_ascii_uppercase();
+    l.strip_prefix("$H").is_some_and(|r| r.trim().chars().all(|c| "XYZABCUVW".contains(c)))
 }
 
 /// Antworten merken; alte (z. B. von Konsolen-Zeilen, die niemand abholt) verwerfen
@@ -453,6 +487,7 @@ impl Pio {
         if id == 0 {
             return Ack { ok: true, code: 0 };
         }
+        self.w.note_home_line(line, id);
         let end = Instant::now() + Duration::from_millis(timeout_ms.max(0.0) as u64);
         loop {
             if let Ok(mut i) = self.w.inner.lock() {

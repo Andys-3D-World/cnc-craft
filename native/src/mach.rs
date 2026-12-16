@@ -295,7 +295,26 @@ impl Link {
     /// Tut die Maschine etwas, das man vor dem Trennen oder Beenden anhalten muss? (Job, auch pausiert; jede Fahrt)
     pub fn working(&self) -> bool {
         let h = self.state.split(':').next().unwrap_or("");
-        self.connected() && (self.has_job() || self.job.is_some() || self.probing.load(Ordering::SeqCst) || matches!(h, "Run" | "Jog" | "Home" | "Hold"))
+        self.connected() && (self.has_job() || self.job.is_some() || self.probing.load(Ordering::SeqCst) || self.homing() || matches!(h, "Run" | "Jog" | "Home" | "Hold"))
+    }
+
+    /// die Steuerung meldet Positionen in Zoll ($13=1)
+    pub fn inches(&self) -> bool {
+        self.inches
+    }
+
+    /// Läuft gerade eine Referenzfahrt? Auch bei klassischem GRBL, das währenddessen schweigt: dort bleibt der letzte
+    /// Zustand („Idle“) stehen, bis die Antwort auf `$H` kommt (probeio.rs)
+    pub fn homing(&self) -> bool {
+        matches!(self.conn, Some(Conn::Grbl(_))) && self.connected() && self.watch.homing()
+    }
+
+    /// Zustand für Stopp und Trennen: „Home“, solange eine Referenzfahrt läuft, sonst der zuletzt gemeldete
+    fn motion_state(&self) -> String {
+        if self.homing() {
+            return "Home".into();
+        }
+        self.shared_state.lock().map(|s| s.clone()).unwrap_or_default()
     }
 
     /// Stand des Stopp-Zählers (stopCount in der App)
@@ -534,7 +553,7 @@ impl Link {
         if !wait.is_zero() {
             return wait;
         }
-        let state = self.shared_state.lock().map(|s| s.clone()).unwrap_or_default();
+        let state = self.motion_state();
         let ms = match state.split(':').next().unwrap_or("") {
             // Halt, abbremsen lassen (höchstens 3 s), Reset
             _ if matches!(c, Conn::Grbl(_)) && (self.probing.load(Ordering::SeqCst) || self.checking) => 3200,
@@ -843,7 +862,10 @@ impl Link {
             self.hand_at.set(Some(Instant::now()));
         }
         let l: String = line.chars().filter(|c| !c.is_control()).take(250).collect();
-        c.ctl().send_line(l.trim())?;
+        let id = c.ctl().send_line(l.trim())?;
+        if c.protocol() == "grbl" {
+            self.watch.note_home_line(&l, id);
+        }
         // `$32` oder `$WiFi/Mode` allein: die Antwort ($32=…) in die Konsole (echoSettingReply in connw.rs)
         let t = l.trim();
         if t.len() > 1 && t.starts_with('$') && !t[1..].contains(|c: char| c == '=' || c == '$' || c.is_whitespace()) {
@@ -903,7 +925,12 @@ impl Link {
         if self.checking && m.stop_job().is_ok() {
             return Ok(());
         }
-        let state = self.shared_state.lock().map(|s| s.clone()).unwrap_or_default();
+        let state = self.motion_state();
+        // Referenzfahrt: nur der Reset beendet sie (Halt und Jog-Abbruch wirken dort nicht) – auch im Ablauf
+        // „Referenzfahrt und Nullpunkt“, der nach dem Stopp nichts mehr schickt (stops)
+        if state.starts_with("Home") {
+            return m.realtime(RT_RESET);
+        }
         if self.probing.load(Ordering::SeqCst) {
             // Antasten: anhalten (Halt, Jog-Abbruch), erst wenn sie steht zurücksetzen – der Ablauf selbst schickt nach dem
             // Stopp nichts mehr (stops)
@@ -1166,6 +1193,123 @@ mod tests {
         emit("machine-disconnected", "{}".into());
         let _ = l.poll(&Texts::new("en"));
         assert_eq!(l.stops(), n + 5);
+    }
+
+    /// Referenzfahrt (Issue 24): ■ und Stopp halten sie mit Reset an – auch wenn klassisches GRBL dabei schweigt und der
+    /// zuletzt gemeldete Zustand noch „Idle“ heißt
+    #[test]
+    fn stop_really_ends_a_homing_run() {
+        use crate::fakegrbl::Board;
+        let tx = Texts::new("en");
+        let wait = |l: &mut Link, what: &str, f: &dyn Fn(&Link) -> bool| {
+            let t0 = Instant::now();
+            while !f(l) {
+                let _ = l.poll(&tx);
+                assert!(t0.elapsed() < Duration::from_secs(10), "{what}: {}", l.state);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        for silent in [false, true] {
+            for line in ["$H", "$hx"] {
+                let (b, r, w) = Board::start([-5.0; 3], [0.0; 3], Box::new(|_| false));
+                {
+                    let mut s = b.sim.lock().unwrap();
+                    (s.home_ms, s.home_silent) = (60_000, silent);
+                }
+                let mut l = Link::default();
+                l.attach(r, w);
+                wait(&mut l, "idle", &|l| l.state == "Idle");
+                assert!(!l.homing() && !l.working());
+                l.send(line).unwrap();
+                // das Board hat die Zeile; erst dann anhalten
+                wait(&mut l, "sent", &|_| b.lines().iter().any(|x| x.eq_ignore_ascii_case(line)));
+                assert!(l.homing() && l.working(), "{line} {silent}");
+                if silent {
+                    std::thread::sleep(Duration::from_millis(400));
+                    let _ = l.poll(&tx);
+                    assert_eq!(l.state, "Idle", "klassisches GRBL: alter Zustand bleibt stehen");
+                }
+                l.stop().unwrap();
+                wait(&mut l, "alarm", &|l| l.state.starts_with("Alarm"));
+                assert_eq!(b.lines()[1..], ["<0x18>".to_string()], "nur der Reset, kein Jog-Abbruch");
+                assert!(!l.homing());
+                l.close_blocking();
+            }
+        }
+    }
+
+    /// Referenzfahrt zu Ende oder abgelehnt: danach gilt wieder der gemeldete Zustand, Stopp setzt nichts mehr zurück
+    #[test]
+    fn homing_ends_with_its_answer() {
+        use crate::fakegrbl::Board;
+        let tx = Texts::new("en");
+        for (silent, refuse) in [(true, false), (false, false), (false, true)] {
+            let (b, r, w) = Board::start([-5.0; 3], [0.0; 3], Box::new(|_| false));
+            {
+                let mut s = b.sim.lock().unwrap();
+                s.home_silent = silent;
+                if refuse {
+                    s.canned.push(("$H".into(), "error:5\r\n".into()));
+                }
+            }
+            let mut l = Link::default();
+            l.attach(r, w);
+            let t0 = Instant::now();
+            while l.state != "Idle" {
+                let _ = l.poll(&tx);
+                assert!(t0.elapsed() < Duration::from_secs(10));
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            l.send("$H").unwrap();
+            let t0 = Instant::now();
+            while l.homing() || b.lines().is_empty() {
+                let _ = l.poll(&tx);
+                assert!(t0.elapsed() < Duration::from_secs(10), "{silent} {refuse}");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            l.stop().unwrap();
+            std::thread::sleep(Duration::from_millis(100));
+            assert_eq!(b.lines(), ["$H", "<0x85>"], "{silent} {refuse}");
+            l.close_blocking();
+        }
+    }
+
+    /// Trennen während der (schweigenden) Referenzfahrt: vorher anhalten
+    #[test]
+    fn closing_ends_a_silent_homing_run() {
+        use crate::fakegrbl::Board;
+        let tx = Texts::new("en");
+        let (b, r, w) = Board::start([-5.0; 3], [0.0; 3], Box::new(|_| false));
+        {
+            let mut s = b.sim.lock().unwrap();
+            (s.home_ms, s.home_silent) = (60_000, true);
+        }
+        let mut l = Link::default();
+        l.attach(r, w);
+        let t0 = Instant::now();
+        while l.state != "Idle" {
+            let _ = l.poll(&tx);
+            assert!(t0.elapsed() < Duration::from_secs(10));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        l.send("$H").unwrap();
+        while b.lines().is_empty() {
+            assert!(t0.elapsed() < Duration::from_secs(10));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        l.close_blocking();
+        assert_eq!(b.lines(), ["$H", "<0x18>"]);
+    }
+
+    #[test]
+    fn home_lines() {
+        use crate::probeio::is_home_line;
+        for l in ["$H", " $h ", "$HX", "$HXY", "$H X"] {
+            assert!(is_home_line(l), "{l}");
+        }
+        for l in ["$Hostname=cnc", "$HELP", "$$", "$J=X1", "G28", "H", ""] {
+            assert!(!is_home_line(l), "{l}");
+        }
     }
 
     /// Verbindung weg mitten im Job (Issue 17): zusätzlicher Hinweis; danach ist alles frei und es läuft nichts von selbst

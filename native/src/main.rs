@@ -608,6 +608,7 @@ mod cmdsearch;
 mod ctxmenu;
 mod dupwin;
 mod lighttheme;
+mod headmark;
 mod linelook;
 mod startpage;
 mod toolview;

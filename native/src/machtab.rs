@@ -1071,9 +1071,14 @@ impl App {
         self.hold_buttons(if hold { held } else { None }, ui.ctx());
         if cancel {
             self.hold_release(ui.ctx());
-            match self.link.jog_cancel() {
-                Ok(()) => self.log(self.tx.t("m.jogCancelled")),
-                Err(e) => self.err_line(e),
+            // Referenzfahrt: der Jog-Abbruch (0x85) wirkt dort nicht – anhalten wie der große Stopp (Issue 24)
+            if self.link.homing() {
+                self.machine_stop();
+            } else {
+                match self.link.jog_cancel() {
+                    Ok(()) => self.log(self.tx.t("m.jogCancelled")),
+                    Err(e) => self.err_line(e),
+                }
             }
             self.mui.jog_end = None;
         }

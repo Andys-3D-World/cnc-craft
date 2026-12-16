@@ -8,6 +8,11 @@
 - **3D milling: cut the finished part out of the sheet.** With the new checkbox "Cut the part out", an end mill runs around the outline of the model as the last step, down through the material. It goes down on a slope along the line, openings come before the outline, and holding tabs (number, width and height can be set) keep the part in place. Where no tab fits, a thin layer stays at the bottom. CNC Craft warns when no tabs are used, when the flutes are shorter than the cut and when the collet nut would hit the material. Off each time the window opens; without it the G-code is the same as before. Not for milling from both sides or with the rotary axis. Not yet tried on a real machine.
 - **Outline of a 3D model as lines.** "Outline to the drawing" in the 3D milling window adds the outline seen from above, with its openings, at the same place on the bed.
 
+**Fixed**
+- **The machine pointer on the bed is back** (issue #24). In 0.6.0 and 0.6.1 nothing on the drawing followed the machine; the red mark at 0,0 was only the zero point. Now a red crosshair shows the position the board reports, while jogging, during a job and in the 3D drawing. The zero point has a small grey mark instead. The pointer is hidden without a connection, on lathe beds and when the board reports inches (`$13=1`). Tested with a simulated board.
+- **Safety: the ■ button between the arrows really stops a homing run** (issue #24). It only cancelled jogging, which does nothing during homing, and still said "Jog cancelled". Now it resets the board like the big Stop button.
+- **Safety: Stop during homing with classic GRBL boards** (e.g. Arduino Uno). These boards report nothing while homing, so CNC Craft took them for idle: Stop, disconnecting and closing the program did not end the homing run. Now they do, for `$H` and single axes such as `$HX`. Tested with a simulated board only, not on a real machine: please try it with your hand on the emergency stop switch.
+
 ## 0.6.1 Beta
 
 **Improved**

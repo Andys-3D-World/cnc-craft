@@ -467,8 +467,8 @@ pub fn ui(view: &mut View, ui: &mut egui::Ui, pan: bool) -> egui::Response {
     view.paint_zone_lines(&p, r);
     // Nullpunkt-Marke auf der Oberseite
     if let Some(o) = project(cam, v, 0.0, 0.0, 0.0).map(|q| r.min + vec2(q.0 as f32, q.1 as f32)).filter(|o| r.contains(*o)) {
-        let st = Stroke::new(1.5, theme::BED_EDGE);
-        p.circle_stroke(o, 5.0, st);
+        let st = Stroke::new(1.2, theme::LABEL);
+        p.circle_filled(o, 2.5, theme::LABEL);
         for (a, b) in [((1.0, 0.0), (-1.0, 0.0)), ((0.0, 1.0), (0.0, -1.0))] {
             let q = |e: (f64, f64)| project(cam, v, e.0 * 8.0 / px_per_mm(cam, v).max(1e-6), e.1 * 8.0 / px_per_mm(cam, v).max(1e-6), 0.0);
             if let (Some(a), Some(b)) = (q(a), q(b)) {

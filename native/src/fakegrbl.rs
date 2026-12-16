@@ -69,6 +69,10 @@ pub struct Sim {
     pub invert_z: bool,
     pub settings: String,
     homing: Option<Instant>,
+    /// so lange dauert eine Referenzfahrt
+    pub home_ms: u64,
+    /// klassisches GRBL: während der Referenzfahrt kommt auf „?“ nichts
+    pub home_silent: bool,
     out: Vec<String>,
     /// Programm-Zustand für $G: Spindel ("M5", "M3", "M4"), Drehzahl, Kühlung an (M8)
     spin: (&'static str, f64, bool),
@@ -96,7 +100,7 @@ impl Sim {
     /// Bewegung weiterrechnen
     fn advance(&mut self) {
         if let Some(t) = self.homing {
-            if t.elapsed() > Duration::from_millis(300) {
+            if t.elapsed() > Duration::from_millis(self.home_ms) {
                 self.homing = None;
                 self.pos = [0.0, 0.0, 0.0];
                 self.state = "Idle";
@@ -215,7 +219,7 @@ impl Sim {
                 }
                 return "[MSG:Caution: Unlocked]\r\nok\r\n".into();
             }
-            "$H" => {
+            "$H" | "$HX" | "$HY" | "$HZ" => {
                 self.state = "Home";
                 self.homing = Some(Instant::now());
                 return String::new();
@@ -328,6 +332,8 @@ impl Board {
             invert_z: false,
             settings: DEFAULT_SETTINGS.into(),
             homing: None,
+            home_ms: 300,
+            home_silent: false,
             out: vec![],
             spin: ("M5", 0.0, false),
             ov: [100; 3],
@@ -358,6 +364,7 @@ impl Board {
                         out.push_str(&format!("ALARM:{code}\r\n"));
                     }
                     match r {
+                        Ok(b'?') if s.homing.is_some() && s.home_silent => {}
                         Ok(b'?') => out.push_str(&s.status()),
                         Ok(b'!') => {
                             lg.lock().unwrap().push("<!>".into());

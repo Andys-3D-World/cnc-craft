@@ -866,6 +866,8 @@ impl App {
         self.rack_overlay(&p, vr);
         self.tools_overlay(&p, vr);
         self.tab_overlay(&p, vr);
+        // wo die Maschine gerade steht (headmark.rs)
+        self.head_overlay(&p, vr);
         self.grid_labels(ui.ctx(), &p, vr);
         self.canvas_overlay(ui, vr);
         self.cl_overlay(&p, vr);

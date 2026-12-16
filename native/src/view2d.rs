@@ -677,13 +677,10 @@ impl View {
         self.paint_lines(&p, r, ppp, None);
         // Sperrzonen: gestrichelter Umriss darüber (Striche in Bildschirm-Punkten, wie die App)
         self.paint_zone_lines(&p, r);
-        // Nullpunkt-Marke
+        // Nullpunkt-Marke (das rote Fadenkreuz ist die Maschine, headmark.rs)
         let o = self.to_screen(r, 0.0, 0.0);
         if r.contains(o) {
-            let st = Stroke::new(1.5, theme::BED_EDGE);
-            p.circle_stroke(o, 5.0, st);
-            p.line_segment([o - Vec2::new(8.0, 0.0), o + Vec2::new(8.0, 0.0)], st);
-            p.line_segment([o - Vec2::new(0.0, 8.0), o + Vec2::new(0.0, 8.0)], st);
+            crate::headmark::zero_mark(&p, o);
         }
         resp
     }
