@@ -8721,7 +8721,6 @@
   "nat.title": "Wersja próbna bez widoku WWW (Rust, egui + wgpu)",
   "nat.trial": "Wersja testowa bez widoku internetowego: sterowanie maszyną nie było jeszcze sprawdzone na prawdziwej maszynie. Najpierw testuj bez materiału, z ręką na wyłączniku awaryjnym.",
   "nat.open": "Otwórz …",
-  "nat.saveAs": "Zapisz jako …",
   "nat.fit": "Cały stół",
   "nat.gpu": "Karta graficzna",
   "nat.gpuNow": "W użyciu: {name} ({type}, {backend})",

@@ -8721,7 +8721,6 @@
   "nat.title": "Essai sans vue web (Rust, egui + wgpu)",
   "nat.trial": "Version de test sans vue web : la commande de la machine n'a pas encore été essayée sur une vraie machine. Testez d'abord sans pièce, la main sur l'arrêt d'urgence.",
   "nat.open": "Ouvrir …",
-  "nat.saveAs": "Enregistrer sous …",
   "nat.fit": "Plateau entier",
   "nat.gpu": "Carte graphique",
   "nat.gpuNow": "Utilisée : {name} ({type}, {backend})",

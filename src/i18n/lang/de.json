@@ -8721,7 +8721,6 @@
   "nat.title": "Probestück ohne Web-Ansicht (Rust, egui + wgpu)",
   "nat.trial": "Testversion ohne Web-Ansicht: Die Maschinensteuerung ist noch an keiner echten Maschine ausprobiert. Erst ohne Werkstück testen, die Hand am Not-Aus.",
   "nat.open": "Öffnen …",
-  "nat.saveAs": "Speichern unter …",
   "nat.fit": "Ganzes Bett",
   "nat.gpu": "Grafikkarte",
   "nat.gpuNow": "Im Einsatz: {name} ({type}, {backend})",

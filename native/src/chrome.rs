@@ -89,6 +89,19 @@ fn js_num(v: f64) -> String {
     crate::jsmath::js_num(v)
 }
 
+/// Menü „Datei“: Befehl und Zeichen
+pub(crate) const FILE_MENU: [(&str, &str); 7] =
+    [("importFile", "import"), ("reimport", "reimport"), ("openProject", "open"), ("recentProjects", "recent"), ("saveProject", "save"), ("saveProjectAs", "save"), ("exportVector", "export")];
+/// Menü „Ähnliches auswählen“
+pub(crate) const SELECT_MENU: [&str; 3] = ["selectOpen", "selectSameLayer", "selectSameSize"];
+/// Menüs Verbinden, Bild, Umformen, Ausrichten: Zeichen, Hinweis, Befehle
+pub(crate) const EDIT_MENUS: [(&str, &str, &[&str]); 4] = [
+    ("boolUnion", "fly.combine", &["boolUnion", "boolSubtract", "boolIntersect", "splitByLine", "weldScore"]),
+    ("imageMask", "fly.image", &["imageMask", "imageSplit", "toImage"]),
+    ("rotateLeft", "fly.transform", &["rotateLeft", "rotateRight", "mirrorH", "mirrorV", "shear", "scaleRef", "stretch"]),
+    ("alignCenterH", "fly.align", &["alignLeft", "alignCenterH", "alignRight", "alignTop", "alignCenterV", "alignBottom", "distributeH", "distributeV"]),
+];
+
 /// Grundtitel der App (tauri.conf.json → app.windows[0].title)
 pub fn base_title() -> String {
     let conf: serde_json::Value = serde_json::from_str(include_str!("../../src-tauri/tauri.conf.json")).unwrap_or_default();
@@ -289,7 +302,7 @@ impl App {
         let mut clear = false;
         egui::Popup::menu(&resp).align(RectAlign::BOTTOM_START).gap(4.0).frame(fly_frame()).show(|ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
-            for (name, icon) in [("importFile", "import"), ("reimport", "reimport"), ("openProject", "open"), ("recentProjects", "recent"), ("saveProject", "save"), ("saveProjectAs", "save"), ("exportVector", "export")] {
+            for (name, icon) in FILE_MENU {
                 let key = if name == "saveProjectAs" { "nat.saveAs".to_string() } else { format!("tip.cmd.{name}") };
                 if self.fly_item(ui, icon, &key, ACCENT, self.works(name), 250.0).clicked() {
                     self.command(name);
@@ -340,7 +353,7 @@ impl App {
         let resp = btn(self, ui, &mut x, y, "selectSim", "fly.selectSim", true, false);
         theme::fly_tri(ui, resp.rect);
         egui::Popup::menu(&resp).align(RectAlign::BOTTOM_START).gap(4.0).frame(fly_frame()).show(|ui| {
-            for name in ["selectOpen", "selectSameLayer", "selectSameSize"] {
+            for name in SELECT_MENU {
                 if self.fly_item(ui, name, &format!("tip.cmd.{name}"), ACCENT, self.works(name), 250.0).clicked() {
                     self.command(name);
                 }
@@ -358,13 +371,7 @@ impl App {
         // 5: Verbinden, Bearbeiten, Bild, Umformen, Ausrichten
         let s = start(4);
         let (mut x, y) = (s.x, s.y);
-        let lists: [(&str, &str, &[&str]); 4] = [
-            ("boolUnion", "fly.combine", &["boolUnion", "boolSubtract", "boolIntersect", "splitByLine", "weldScore"]),
-            ("imageMask", "fly.image", &["imageMask", "imageSplit", "toImage"]),
-            ("rotateLeft", "fly.transform", &["rotateLeft", "rotateRight", "mirrorH", "mirrorV", "shear", "scaleRef", "stretch"]),
-            ("alignCenterH", "fly.align", &["alignLeft", "alignCenterH", "alignRight", "alignTop", "alignCenterV", "alignBottom", "distributeH", "distributeV"]),
-        ];
-        for (i, (icon, fly, items)) in lists.into_iter().enumerate() {
+        for (i, (icon, fly, items)) in EDIT_MENUS.into_iter().enumerate() {
             if i == 1 {
                 let resp = btn(self, ui, &mut x, y, "offset", "fly.edit", true, false);
                 theme::fly_tri(ui, resp.rect);

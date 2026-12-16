@@ -8721,7 +8721,6 @@
   "nat.title": "Prueba sin vista web (Rust, egui + wgpu)",
   "nat.trial": "Versión de prueba sin vista web: el control de la máquina aún no se ha probado en una máquina real. Pruebe primero sin pieza, con la mano en la parada de emergencia.",
   "nat.open": "Abrir …",
-  "nat.saveAs": "Guardar como …",
   "nat.fit": "Mesa completa",
   "nat.gpu": "Tarjeta gráfica",
   "nat.gpuNow": "En uso: {name} ({type}, {backend})",

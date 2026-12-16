@@ -8721,7 +8721,6 @@
   "nat.title": "Proefversie zonder webweergave (Rust, egui + wgpu)",
   "nat.trial": "Testversie zonder webweergave: de machinebesturing is nog niet op een echte machine geprobeerd. Test eerst zonder werkstuk, met de hand op de noodstop.",
   "nat.open": "Openen …",
-  "nat.saveAs": "Opslaan als …",
   "nat.fit": "Heel bed",
   "nat.gpu": "Grafische kaart",
   "nat.gpuNow": "In gebruik: {name} ({type}, {backend})",

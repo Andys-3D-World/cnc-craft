@@ -8721,7 +8721,6 @@
   "nat.title": "Trial without a web view (Rust, egui + wgpu)",
   "nat.trial": "Test version without a web view: the machine control has not been tried on a real machine yet. Test without a workpiece first, with your hand on the emergency stop.",
   "nat.open": "Open …",
-  "nat.saveAs": "Save as …",
   "nat.fit": "Whole bed",
   "nat.gpu": "Graphics card",
   "nat.gpuNow": "In use: {name} ({type}, {backend})",

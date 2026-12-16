@@ -69,7 +69,7 @@ pub fn open_url(url: &str) {
 impl App {
     /// Befehl im Probestück bedienbar? (Leisten, Suche, Rechtsklick)
     pub(crate) fn a2_works(&self, name: &str) -> bool {
-        OWN.contains(&name) || self.works(name)
+        self.works(name)
     }
 
     /// Befehle dieses Pakets; false = nicht von hier

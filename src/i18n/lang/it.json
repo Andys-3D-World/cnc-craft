@@ -8721,7 +8721,6 @@
   "nat.title": "Prova senza vista web (Rust, egui + wgpu)",
   "nat.trial": "Versione di prova senza vista web: il controllo della macchina non è ancora stato provato su una macchina reale. Provare prima senza pezzo, con la mano sull'arresto di emergenza.",
   "nat.open": "Apri …",
-  "nat.saveAs": "Salva con nome …",
   "nat.fit": "Piano intero",
   "nat.gpu": "Scheda grafica",
   "nat.gpuNow": "In uso: {name} ({type}, {backend})",

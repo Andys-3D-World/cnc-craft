@@ -60,6 +60,19 @@ pub(crate) const EDIT: Board = &[
 /// Befehle, die das Probestück schon kann
 const WORKING: [&str; 17] =
     ["importFile", "openProject", "saveProject", "exportVector", "gear", "rotateLeft", "rotateRight", "mirrorH", "mirrorV", "alignLeft", "alignCenterH", "alignRight", "alignTop", "alignCenterV", "alignBottom", "line", "rect"];
+/// Kann das Programm den Befehl ausführen? Sonst steht er grau in den Menüs. Jedes Paket, das `App::command` fragt, gehört hierher
+pub(crate) fn command_works(gens: &crate::gens::GenWin, name: &str) -> bool {
+    WORKING.contains(&name)
+        || crate::a2::OWN.contains(&name)
+        || crate::basecmd::works(name)
+        || gens.has(name)
+        || crate::editwin::WORKS.contains(&name)
+        || crate::extras::WORKS.contains(&name)
+        || crate::a9::works(name)
+        || crate::a9b::works(name)
+        || crate::a6b::works(name)
+}
+
 /// „Bedingung“ (Skizze) fehlt noch: bleibt grau
 const WORKING_TOOLS: [&str; 20] = [
     "line", "rect", "circle", "ellipse", "polygon", "star", "slot", "ring", "arc", "arcCenter", "text", "pen", "node", "trim", "extend", "corner", "measure", "dim",
@@ -562,7 +575,7 @@ impl App {
     /// Befehl aus einer Leiste oder Liste
     /// Befehl im Probestück schon bedienbar?
     pub(crate) fn works(&self, name: &str) -> bool {
-        WORKING.contains(&name) || crate::basecmd::works(name) || self.gens.has(name) || crate::editwin::WORKS.contains(&name) || crate::extras::WORKS.contains(&name) || crate::a9::works(name) || crate::a9b::works(name) || crate::a6b::works(name)
+        command_works(&self.gens, name)
     }
 
     pub(crate) fn command(&mut self, name: &str) {
@@ -1494,6 +1507,20 @@ mod tests {
         assert_eq!(parse_num("-2.0"), Some(-2.0));
         assert_eq!(parse_num("abc"), None);
         assert_eq!(parse_num("inf"), None);
+    }
+
+    /// „Zuletzt benutzte Projekte“ stand grau im Datei-Menü, obwohl es fertig war
+    #[test]
+    fn no_menu_entry_is_greyed_out_as_missing() {
+        let gens = crate::gens::GenWin::new(|_| None);
+        let mut names: Vec<&str> = crate::chrome::FILE_MENU.iter().map(|(n, _)| *n).collect();
+        names.extend(crate::chrome::SELECT_MENU);
+        names.extend(crate::chrome::EDIT_MENUS.iter().flat_map(|(_, _, l)| l.iter().copied()));
+        for board in [GENERATORS, EXTRAS, EDIT] {
+            names.extend(board.iter().flat_map(|(_, _, l)| l.iter().copied()));
+        }
+        let grey: Vec<&str> = names.iter().copied().filter(|n| !command_works(&gens, n)).collect();
+        assert!(names.len() > 60 && grey.is_empty(), "greyed out: {grey:?}");
     }
 
     #[test]
