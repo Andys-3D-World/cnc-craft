@@ -8753,6 +8753,8 @@
   "nat.run.reload": "Not started – press “To machine” again to load the current drawing.",
   "nat.run.grblOnly": "[Job] Not started: this controller ({fw}) does not speak GRBL. Please choose the matching machine in the machine wizard and reconnect.",
   "nat.run.notIdle": "[Job] Start only works while the machine is idle (now: {s}).",
+  "nat.run.held": "[Job] The machine is on hold (paused). Press “Stop” first, then “Start”. “Pause” continues an interrupted move – the machine may move.",
+  "nat.sim.live": "LIVE – follows the machine",
   "nat.busy.settings": "The controller settings are being written right now – please wait until that is done.",
   "nat.dlg.motion": "File window not opened: while the machine is moving or a job is running, Stop has to stay within reach. Let it finish or stop it first.",
   "nat.disc.ask": "Something is running on the machine right now. Disconnecting stops it first: the job is then aborted and does not continue by itself. A job from the SD card is aborted as well.\n\nReally disconnect?",

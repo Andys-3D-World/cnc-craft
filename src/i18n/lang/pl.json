@@ -8753,6 +8753,8 @@
   "nat.run.reload": "Nie uruchomiono – naciśnij jeszcze raz „Do maszyny”, aby wczytać aktualny rysunek.",
   "nat.run.grblOnly": "[Zadanie] Nie uruchomiono: ten sterownik ({fw}) nie obsługuje GRBL. Wybierz właściwą maszynę w asystencie maszyny i połącz ponownie.",
   "nat.run.notIdle": "[Zadanie] Start działa tylko, gdy maszyna stoi (teraz: {s}).",
+  "nat.run.held": "[Zadanie] Maszyna jest wstrzymana (pauza). Naciśnij najpierw „Stop”, potem „Start”. „Pauza” wznawia przerwany ruch – maszyna może się wtedy poruszyć.",
+  "nat.sim.live": "NA ŻYWO – śledzi maszynę",
   "nat.busy.settings": "Trwa zapisywanie ustawień sterownika – poczekaj, aż się zakończy.",
   "nat.dlg.motion": "Okno plików nie zostało otwarte: dopóki maszyna się porusza lub trwa zadanie, Stop musi być dostępny. Najpierw poczekaj na koniec albo zatrzymaj.",
   "nat.disc.ask": "Na maszynie coś teraz pracuje. Rozłączenie najpierw ją zatrzyma: zadanie zostanie przerwane i nie ruszy dalej samo. Zadanie z karty SD też zostanie przerwane.\n\nNa pewno rozłączyć?",

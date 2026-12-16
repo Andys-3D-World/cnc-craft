@@ -8753,6 +8753,8 @@
   "nat.run.reload": "Non avviato – premi di nuovo «Alla macchina» per caricare il disegno attuale.",
   "nat.run.grblOnly": "[Lavoro] Non avviato: questo controllore ({fw}) non parla GRBL. Scegli la macchina giusta nell’assistente macchina e ricollegati.",
   "nat.run.notIdle": "[Lavoro] L’avvio è possibile solo a macchina ferma (ora: {s}).",
+  "nat.run.held": "[Lavoro] La macchina è ferma in attesa (pausa). Premi prima «Stop», poi «Avvia». «Pausa» riprende un movimento interrotto – la macchina può muoversi.",
+  "nat.sim.live": "IN DIRETTA – segue la macchina",
   "nat.busy.settings": "Le impostazioni del controller sono in fase di scrittura – attendi che sia finito.",
   "nat.dlg.motion": "Finestra dei file non aperta: finché la macchina si muove o un lavoro è in corso, Stop deve restare raggiungibile. Lascia finire o ferma prima.",
   "nat.disc.ask": "Sulla macchina è in corso qualcosa. Scollegando, prima viene fermata: il lavoro è interrotto e non riprende da solo. Anche un lavoro dalla scheda SD viene interrotto.\n\nScollegare davvero?",

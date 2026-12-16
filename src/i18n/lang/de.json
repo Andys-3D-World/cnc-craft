@@ -8753,6 +8753,8 @@
   "nat.run.reload": "Nicht gestartet – bitte noch einmal „Zur Maschine“ drücken, dann ist die aktuelle Zeichnung geladen.",
   "nat.run.grblOnly": "[Job] Nicht gestartet: Diese Steuerung ({fw}) spricht kein GRBL. Bitte im Maschinen-Assistenten die passende Maschine wählen und neu verbinden.",
   "nat.run.notIdle": "[Job] Start geht nur, wenn die Maschine steht (gerade: {s}).",
+  "nat.run.held": "[Job] Die Maschine ist angehalten (Pause). Drücke erst „Stopp“, dann „Start“. „Pause“ setzt eine unterbrochene Bewegung fort – dabei kann die Maschine fahren.",
+  "nat.sim.live": "LIVE – folgt der Maschine",
   "nat.busy.settings": "Die Einstellungen der Steuerung werden gerade geschrieben – bitte warten, bis das fertig ist.",
   "nat.dlg.motion": "Dateifenster nicht geöffnet: Solange sich an der Maschine etwas bewegt oder ein Job läuft, muss Stopp erreichbar bleiben. Bitte erst fertig laufen lassen oder anhalten.",
   "nat.disc.ask": "An der Maschine läuft gerade etwas. Beim Trennen wird sie zuerst angehalten: Der Job ist dann abgebrochen und geht nicht von selbst weiter. Ein Job von der SD-Karte wird ebenfalls abgebrochen.\n\nWirklich trennen?",

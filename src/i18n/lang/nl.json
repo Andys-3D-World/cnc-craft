@@ -8753,6 +8753,8 @@
   "nat.run.reload": "Niet gestart – druk nog een keer op „Naar machine” om de huidige tekening te laden.",
   "nat.run.grblOnly": "[Taak] Niet gestart: deze besturing ({fw}) spreekt geen GRBL. Kies de juiste machine in de machine-assistent en verbind opnieuw.",
   "nat.run.notIdle": "[Job] Starten kan alleen als de machine stilstaat (nu: {s}).",
+  "nat.run.held": "[Job] De machine staat in de wacht (pauze). Druk eerst op “Stop” en dan op “Start”. “Pauze” zet een onderbroken beweging voort – de machine kan dan bewegen.",
+  "nat.sim.live": "LIVE – volgt de machine",
   "nat.busy.settings": "De instellingen van de besturing worden net geschreven – wacht tot dat klaar is.",
   "nat.dlg.motion": "Bestandsvenster niet geopend: zolang de machine beweegt of een job loopt, moet Stop bereikbaar blijven. Laat het eerst aflopen of stop het.",
   "nat.disc.ask": "Er loopt nu iets op de machine. Bij het verbreken wordt die eerst gestopt: de job is dan afgebroken en gaat niet vanzelf verder. Een job vanaf de SD-kaart wordt ook afgebroken.\n\nEcht verbreken?",

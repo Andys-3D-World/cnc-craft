@@ -609,6 +609,7 @@ mod ctxmenu;
 mod dupwin;
 mod lighttheme;
 mod headmark;
+mod press;
 mod linelook;
 mod startpage;
 mod toolview;
@@ -989,7 +990,7 @@ pub const KEYS: &[&str] = &[
     "nat.saved", "nat.saveAs", "nat.errOpen", "nat.errSave", "nat.lang", "nat.notYet", "nat.machUntested", "nat.pr.limits", "nat.camz.unsafe", "nat.camw.burnLoad", "nat.camw.burnLoaded", "nat.cam.denied",
     "nat.gc.refuse", "nat.gc.settings", "nat.gc.noSettings",
     "nat.gc.badSettings",
-    "nat.run.reload", "nat.run.grblOnly", "nat.run.notIdle", "nat.busy.settings", "nat.dlg.motion", "nat.disc.ask", "nat.slots.busy", "nat.slots.stopTip", "nat.slots.toolWait", "nat.slots.toolLog", "nat.slots.toolHeld", "nat.slots.toolGo", "nat.slots.selected", "nat.slots.removeTip", "nat.slots.mapOff",
+    "nat.run.reload", "nat.run.grblOnly", "nat.run.notIdle", "nat.run.held", "nat.sim.live", "nat.busy.settings", "nat.dlg.motion", "nat.disc.ask", "nat.slots.busy", "nat.slots.stopTip", "nat.slots.toolWait", "nat.slots.toolLog", "nat.slots.toolHeld", "nat.slots.toolGo", "nat.slots.selected", "nat.slots.removeTip", "nat.slots.mapOff",
     "nat.quit.title", "nat.quit.ask", "nat.quit.go", "nat.quit.stay", "nat.demo.badge", "nat.chk.btn", "nat.mag.sureFirst",
     "nat.lib.reset", "nat.lib.resetTip", "nat.lib.saveErr", 
     "nat.img.tooBig", "nat.img.broken",

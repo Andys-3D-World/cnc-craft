@@ -714,7 +714,7 @@ impl App {
             let bw = (w - 4.0) / 2.0;
             let (a, b) = (self.tx.t("sp.on"), self.tx.t("sp.offBtn"));
             on = theme::text_button(ui, &mut self.icons, Btn::Primary, Slot::Flow(vec2(bw, 26.0)), Some("play"), &a, can_now).on_hover_text(self.tx.t("sp.onTip")).clicked();
-            off = rpsect::stop_button(ui, &mut self.icons, vec2(bw, 26.0), &b, can_now).on_hover_text(self.tx.t("sp.offTip")).clicked();
+            off = crate::press::now(&rpsect::stop_button(ui, &mut self.icons, vec2(bw, 26.0), &b, can_now).on_hover_text(self.tx.t("sp.offTip")));
         });
         if on {
             self.sp_on_click();

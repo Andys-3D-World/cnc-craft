@@ -400,7 +400,8 @@ impl App {
             left -= w + 8.0;
             let t = self.tx.t("rp.stop");
             let sr = Rect::from_min_size(pos2(r.max.x - 447.0 - 10.0 - w, r.min.y + 10.0), vec2(w, 26.0));
-            if theme::text_button(ui, &mut self.icons, Btn::Danger, Slot::At(sr), Some("stop"), &t, true).on_hover_text(self.tx.t("rp.stopTip")).clicked() {
+            let resp = theme::text_button(ui, &mut self.icons, Btn::Danger, Slot::At(sr), Some("stop"), &t, true).on_hover_text(self.tx.t("rp.stopTip"));
+            if crate::press::now(&resp) {
                 self.stop_click(&ctx);
             }
         }
@@ -834,7 +835,9 @@ impl App {
                 Tool::Pen | Tool::Node | Tool::Trim | Tool::Extend | Tool::Corner => self.cv_input(ui, &resp, vr),
                 Tool::Dim | Tool::LineDim | Tool::Constrain => {}
                 Tool::Text => {
-                    if let (true, Some(pos)) = (resp.clicked(), resp.interact_pointer_pos()) {
+                    // auch nach langem Druck oder wenn jemand wie in anderen Programmen einen Rahmen aufzieht (Issue 25)
+                    let hit = resp.clicked() || resp.drag_stopped_by(egui::PointerButton::Primary);
+                    if let (true, Some(pos)) = (hit, resp.interact_pointer_pos()) {
                         let at = self.snap(self.view.to_world(vr, pos));
                         self.text_click(at);
                     }
@@ -1203,7 +1206,9 @@ impl App {
             let shown_icon = if icon == "plotsend" { "play" } else { icon };
             let resp = theme::text_button(ui, &mut self.icons, kind, Slot::At(br), Some(shown_icon), &t, live);
             if live {
-                if resp.on_hover_text(self.tx.t(tip)).clicked() {
+                let resp = resp.on_hover_text(self.tx.t(tip));
+                // Stopp schon beim Drücken (press.rs)
+                if if icon == "stop" { crate::press::now(&resp) } else { resp.clicked() } {
                     match icon {
                         "stop" => self.stop_click(&ctx),
                         "plotsend" => self.plot_send_click(),

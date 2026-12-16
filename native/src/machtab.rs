@@ -1033,7 +1033,8 @@ impl App {
                         ui.spacing_mut().item_spacing.x = 4.0;
                         for (label, dir) in row {
                             if label == "■" {
-                                if self.jog_key(ui, vec2(cell, 42.0), label, Key::Stop).on_hover_text(self.tx.t("m.jogStopTip")).clicked() {
+                                let r = self.jog_key(ui, vec2(cell, 42.0), label, Key::Stop).on_hover_text(self.tx.t("m.jogStopTip"));
+                                if crate::press::now(&r) {
                                     cancel = true;
                                 }
                             } else {

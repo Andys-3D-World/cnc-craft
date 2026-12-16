@@ -352,6 +352,10 @@ pub fn before_limits(f: &Facts, tx: &Texts) -> Verdict {
         return no(tx.t("m.unlockFirst"));
     }
     // nur GRBL: die Einstellungen werden im Stillstand frisch gelesen (die App fragt bei Marlin/Ruida/K40 nichts)
+    if grbl && f.state.split(':').next() == Some("Hold") {
+        // Pause ohne Job (Issue 25): sagen, wie es weitergeht, statt nur „steht nicht“
+        return no(tx.t("nat.run.held"));
+    }
     if grbl && f.state.split(':').next() != Some("Idle") {
         return no(tx.tv("nat.run.notIdle", &[("s", state_name(f.state, tx))]));
     }
@@ -1268,6 +1272,21 @@ mod tests {
         assert_eq!(job_lines(t), vec!["G21 (mm)", "(hoch) G0 Z5", "G1 X2 (open", "M3 S1000"]);
         assert!(!has_command("(a)(b) ; c"));
         assert!(has_command("$H"));
+    }
+
+    #[test]
+    fn held_machine_says_what_to_do() {
+        let j = job("laser", "G0 X1");
+        for l in ["de", "en", "fr", "es", "it", "nl", "pl"] {
+            let tx = Texts::new(l);
+            for s in ["Hold:0", "Hold:1", "Hold"] {
+                assert_eq!(refused(before_limits(&Facts { state: s, ..facts(&j, None) }, &tx)), tx.t("nat.run.held"), "{l} {s}");
+            }
+            // die Meldung nennt die Knöpfe so, wie sie heißen
+            for k in ["rp.stop", "rp.start", "rp.pause"] {
+                assert!(tx.t("nat.run.held").contains(&tx.t(k)), "{l}: {k}");
+            }
+        }
     }
 
     #[test]

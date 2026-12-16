@@ -485,7 +485,8 @@ impl App {
             if self.link.has_job() || self.plot.sending() {
                 ui.add_space(8.0);
                 let t = self.tx.t("rp.stop");
-                if theme::text_button(ui, &mut self.icons, Btn::Danger, Slot::Flow(vec2(110.0, 28.0)), Some("stop"), &t, true).on_hover_text(self.tx.t("rp.stopTip")).clicked() {
+                let r = theme::text_button(ui, &mut self.icons, Btn::Danger, Slot::Flow(vec2(110.0, 28.0)), Some("stop"), &t, true).on_hover_text(self.tx.t("rp.stopTip"));
+                if crate::press::now(&r) {
                     self.stop_click(ui.ctx());
                 }
             }

@@ -8753,6 +8753,8 @@
   "nat.run.reload": "Non démarré – appuyez à nouveau sur « Vers la machine » pour charger le dessin actuel.",
   "nat.run.grblOnly": "[Tâche] Non démarrée : ce contrôleur ({fw}) ne parle pas GRBL. Choisissez la machine adaptée dans l’assistant machine et reconnectez-vous.",
   "nat.run.notIdle": "[Travail] Le démarrage n’est possible que lorsque la machine est à l’arrêt (actuellement : {s}).",
+  "nat.run.held": "[Travail] La machine est en attente (pause). Appuie d’abord sur « Arrêt », puis sur « Démarrer ». « Pause » reprend un mouvement interrompu – la machine peut alors bouger.",
+  "nat.sim.live": "EN DIRECT – suit la machine",
   "nat.busy.settings": "Les réglages du contrôleur sont en cours d’écriture – veuillez attendre la fin.",
   "nat.dlg.motion": "Fenêtre de fichiers non ouverte : tant que la machine bouge ou qu’un travail est en cours, Stop doit rester accessible. Laissez finir ou arrêtez d’abord.",
   "nat.disc.ask": "Quelque chose est en cours sur la machine. La déconnexion l’arrête d’abord : le travail est alors interrompu et ne reprend pas tout seul. Un travail depuis la carte SD est également interrompu.\n\nVraiment déconnecter ?",

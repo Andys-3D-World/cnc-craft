@@ -614,7 +614,7 @@ impl App {
             ui.painter().galley(pos2(at.x + 15.0, y + 12.0 - g.size().y / 2.0), g, TEXT);
             let b = Rect::from_min_size(pos2(at.x + w - bw, y + 1.0), vec2(bw, 22.0));
             let tip = self.tx.tv("nat.slots.stopTip", &[("name", r.title.clone())]);
-            if theme::text_button(ui, &mut self.icons, Btn::Danger, Slot::At(b), Some("stop"), &stop, true).on_hover_text(tip).clicked() {
+            if crate::press::now(&theme::text_button(ui, &mut self.icons, Btn::Danger, Slot::At(b), Some("stop"), &stop, true).on_hover_text(tip)) {
                 hit = Some(r.n);
             }
         }
@@ -657,7 +657,7 @@ impl App {
             if !r.selected && r.connected && (r.working || r.tool) {
                 let b = Rect::from_min_size(pos2(right - 28.0, rect.center().y - 12.0), vec2(28.0, 24.0));
                 let tip = tx.tv("nat.slots.stopTip", &[("name", r.title.clone())]);
-                if theme::text_button(ui, &mut self.icons, Btn::Danger, Slot::At(b), Some("stop"), "", true).on_hover_text(tip).clicked() {
+                if crate::press::now(&theme::text_button(ui, &mut self.icons, Btn::Danger, Slot::At(b), Some("stop"), "", true).on_hover_text(tip)) {
                     act = Some(Do::Stop(r.n));
                 }
                 right -= 34.0;
@@ -696,7 +696,7 @@ impl App {
             if add && theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(bw, 24.0)), None, &format!("+ {}", tx.t("ms.add")), true).clicked() {
                 act = Some(Do::New);
             }
-            if all && theme::text_button(ui, &mut self.icons, Btn::Danger, Slot::Flow(vec2(bw, 24.0)), Some("stop"), &tx.t("ms.stopAll"), true).on_hover_text(tx.t("ms.stopAllTip")).clicked() {
+            if all && crate::press::now(&theme::text_button(ui, &mut self.icons, Btn::Danger, Slot::Flow(vec2(bw, 24.0)), Some("stop"), &tx.t("ms.stopAll"), true).on_hover_text(tx.t("ms.stopAllTip"))) {
                 act = Some(Do::All);
             }
         });

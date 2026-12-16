@@ -19,6 +19,9 @@ mod edui;
 // Hinweise und Funde der Datei, Text zum Rohteil der Drehbank
 #[path = "simfind.rs"]
 pub mod find;
+// Dem laufenden Job folgen (Lage der Maschine in der Simulation)
+#[path = "simlive.rs"]
+pub mod live;
 use eframe::egui::text::{LayoutJob, TextFormat};
 use eframe::egui::{self, pos2, vec2, Align, Align2, Color32, Key, Layout, Modifiers, Pos2, Rect, Response, RichText, Sense, Stroke, StrokeKind, UiBuilder};
 use serde_json::{json, Value};
@@ -62,6 +65,8 @@ pub struct Loaded {
     pub starts: Vec<u32>,
     pub prog: Arc<Program>,
     pub rot: Option<simmatview::RotInfo>,
+    /// Zeilen mit Befehl (die Zeilen des Jobs)
+    pub cmd: Vec<u32>,
 }
 
 struct Data {
@@ -71,6 +76,7 @@ struct Data {
     starts: Vec<u32>,
     prog: Arc<Program>,
     rot: Option<simmatview::RotInfo>,
+    cmd: Vec<u32>,
 }
 
 /// Material-Ansicht: Auftrag, Rechner im eigenen Faden, Netz des letzten Stands
@@ -149,6 +155,8 @@ pub struct SimTab {
     ed_confirm: Option<usize>,
     /// Fenster „G-Code nachschlagen“ (📚)
     gref: Option<crate::grefwin::GrefWin>,
+    /// folgt dem laufenden Job (simlive.rs)
+    live: live::State,
 }
 
 /// so viele Bewegungen zeigt das Drehteil in 3D höchstens (LATHE_MAX in simw.rs)
@@ -167,8 +175,9 @@ pub fn options() -> gcodesim::Options {
 /// G-Code lesen (läuft im eigenen Faden); Drehachse: um das Teil wickeln (finishSim in simulation.ts)
 pub fn build(text: String, rot: Option<&simmatview::RotPlan>) -> Loaded {
     let starts = line_starts(&text);
+    let cmd = live::command_lines(&text);
     let (p, rot) = simmatview::wrap(gcodesim::parse(&text, &options()), rot);
-    Loaded { text, starts, prog: Arc::new(p), rot }
+    Loaded { text, starts, prog: Arc::new(p), rot, cmd }
 }
 
 /// Anfang jeder Zeile (getrennt mit \n wie gcodesim.rs; \r am Ende bleibt Teil der Zeile)
@@ -486,6 +495,7 @@ impl SimTab {
             ed_msg: String::new(),
             ed_confirm: None,
             gref: None,
+            live: live::State::default(),
         }
     }
 
@@ -756,7 +766,7 @@ impl App {
         s.sect = crate::simcarve::tool_sections(l.text.split('\n').map(|x| x.strip_suffix('\r').unwrap_or(x)));
         s.breaks = Vec::new(); // Zeilen verschieben sich beim Bearbeiten
         let total = l.prog.total_time;
-        s.data = Some(Data { name: pd.name.clone(), source: pd.source, text: l.text, starts: l.starts, prog: l.prog, rot: l.rot });
+        s.data = Some(Data { name: pd.name.clone(), source: pd.source, text: l.text, starts: l.starts, prog: l.prog, rot: l.rot, cmd: l.cmd });
         if pd.keep {
             // nach dem Bearbeiten: Stelle, Auswahl, Messpunkte und Dicke bleiben
             s.time = s.time.min(total);
@@ -803,6 +813,10 @@ impl App {
         }
         let k = ctx.input_mut(|i| [Key::Space, Key::Home, Key::End, Key::ArrowLeft, Key::ArrowRight].map(|k| i.consume_key(Modifiers::NONE, k)));
         let s = &mut self.sim;
+        // solange sie dem Job folgt, gibt es nichts abzuspielen
+        if s.live.on {
+            return;
+        }
         let Some(p) = s.prog() else { return };
         let total = p.total_time;
         if k[0] {
@@ -884,6 +898,7 @@ impl App {
         self.sim.ctx = Some(ctx.clone());
         self.sim_poll();
         self.sim_keys(&ctx);
+        self.sim_live_tick(&ctx);
         self.sim_tick(&ctx);
         self.sim_carve_tick();
         self.sim.view.set_bed(self.project.bed);
@@ -905,6 +920,7 @@ impl App {
         let view_r = Rect::from_min_max(pos2(main.min.x, bar.max.y), pos2(main.max.x, ctl.min.y));
         self.sim_toolbar(ui, bar);
         self.sim_view(ui, view_r);
+        self.sim_live_badge(ui, view_r);
         self.sim_controls(ui, ctl);
         self.sim_side(ui, side);
         self.sim_ed_watch();
@@ -1085,7 +1101,7 @@ impl App {
                 (true, Some(p)) => position_at(p, self.sim.time).map_or((-1, 0.0), |(i, f, _)| (i as i64, f)),
                 _ => (-1, 0.0),
             };
-            let playing = self.sim.playing;
+            let playing = self.sim.playing || (self.sim.live.on && self.sim.live.moving);
             let cut_label = self.tx.t("sim.latheCut");
             let cut_tip = self.tx.t("sim.latheCutTip");
             if let Some(v) = self.sim.lathe.as_mut() {
@@ -1187,7 +1203,7 @@ impl App {
         let t = self.sim.ctx.as_ref().map_or(0.0, |c| c.input(|i| i.time));
         let cutting = now.is_some_and(|(i, _)| p.kind.get(i).copied() == Some(gcodesim::MOVE_CUT));
         let moving = now.is_some_and(|(i, _)| p.kind.get(i).copied() != Some(gcodesim::MOVE_TRAVEL));
-        if self.sim.playing && moving && kind == "mill" {
+        if (self.sim.playing || (self.sim.live.on && self.sim.live.moving)) && moving && kind == "mill" {
             let dt = (t - self.sim.spin_at).clamp(0.0, 0.1);
             self.sim.spin_a = ((self.sim.spin_a as f64 - dt * std::f64::consts::TAU * 1.2) % std::f64::consts::TAU) as f32;
         }
@@ -1305,7 +1321,8 @@ impl App {
         let p = ui.painter();
         p.rect_filled(r, 0.0, BG_PANEL);
         p.line_segment([r.left_top(), r.right_top()], Stroke::new(1.0, BORDER));
-        let has = self.sim.prog().is_some();
+        // folgt sie dem Job, sind Abspielen, Sprünge und Regler gesperrt (wie in der App)
+        let has = self.sim.prog().is_some() && !self.sim.live.on;
         let total = self.sim.total();
         let time_s = format!("{} / {}", fmt_time(self.sim.time), fmt_time(total));
         let (playing, mut speed) = (self.sim.playing, self.sim.speed);
@@ -1463,7 +1480,7 @@ impl App {
                     click = Some("pause");
                 }
                 let r = theme::text_button(ui, icons, Btn::Danger, Slot::Flow(vec2(bw, 26.0)), Some("stop"), &tx.t("rp.stop"), stop_live);
-                if stop_live && r.on_hover_text(tx.t("rp.stopTip")).clicked() {
+                if stop_live && crate::press::now(&r.on_hover_text(tx.t("rp.stopTip"))) {
                     click = Some("stop");
                 }
             });

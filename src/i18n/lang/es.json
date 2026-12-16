@@ -8753,6 +8753,8 @@
   "nat.run.reload": "No iniciado: pulsa de nuevo «A la máquina» para cargar el dibujo actual.",
   "nat.run.grblOnly": "[Trabajo] No iniciado: este controlador ({fw}) no habla GRBL. Elige la máquina adecuada en el asistente de máquina y vuelve a conectar.",
   "nat.run.notIdle": "[Trabajo] Solo se puede iniciar con la máquina en reposo (ahora: {s}).",
+  "nat.run.held": "[Trabajo] La máquina está detenida (pausa). Pulsa primero «Parar» y después «Iniciar». «Pausa» continúa un movimiento interrumpido: la máquina puede moverse.",
+  "nat.sim.live": "EN VIVO – sigue a la máquina",
   "nat.busy.settings": "Se están escribiendo los ajustes del controlador: espera a que termine.",
   "nat.dlg.motion": "Ventana de archivos no abierta: mientras la máquina se mueve o hay un trabajo en marcha, Parar debe seguir accesible. Deja que termine o páralo primero.",
   "nat.disc.ask": "Ahora mismo hay algo en marcha en la máquina. Al desconectar se detiene primero: el trabajo queda cancelado y no sigue por sí solo. Un trabajo desde la tarjeta SD también se cancela.\n\n¿Desconectar de verdad?",

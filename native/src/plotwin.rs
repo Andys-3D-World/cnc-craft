@@ -717,7 +717,8 @@ impl App {
             }
             // Stopp geht immer (auch wenn nichts gesendet wird, schadet er nicht)
             let sw = ui.available_width();
-            if theme::text_button(ui, &mut self.icons, Btn::Danger, Slot::Flow(vec2(sw, 26.0)), Some("stop"), &self.tx.t("rp.stop"), sending).on_hover_text(self.tx.t("plt.send.stopTip")).clicked() {
+            let r = theme::text_button(ui, &mut self.icons, Btn::Danger, Slot::Flow(vec2(sw, 26.0)), Some("stop"), &self.tx.t("rp.stop"), sending).on_hover_text(self.tx.t("plt.send.stopTip"));
+            if sending && crate::press::now(&r) {
                 self.plot_stop();
             }
             let status = {

@@ -12,6 +12,10 @@
 - **The machine pointer on the bed is back** (issue #24). In 0.6.0 and 0.6.1 nothing on the drawing followed the machine; the red mark at 0,0 was only the zero point. Now a red crosshair shows the position the board reports, while jogging, during a job and in the 3D drawing. The zero point has a small grey mark instead. The pointer is hidden without a connection, on lathe beds and when the board reports inches (`$13=1`). Tested with a simulated board.
 - **Safety: the ■ button between the arrows really stops a homing run** (issue #24). It only cancelled jogging, which does nothing during homing, and still said "Jog cancelled". Now it resets the board like the big Stop button.
 - **Safety: Stop during homing with classic GRBL boards** (e.g. Arduino Uno). These boards report nothing while homing, so CNC Craft took them for idle: Stop, disconnecting and closing the program did not end the homing run. Now they do, for `$H` and single axes such as `$HX`. Tested with a simulated board only, not on a real machine: please try it with your hand on the emergency stop switch.
+- **The simulation follows the running job again** (issue #25). While a job runs, the tab Simulation shows "LIVE – follows the machine": tool, cut and program line stand where the machine really is, not where the sent lines already are. Playback is locked during that time, and a G-code file or example you opened yourself stays as it is. Tested with a simulated board only.
+- **Safety: Stop reacts as soon as the mouse button goes down.** Stop buttons used to act on release only, and a press longer than 0.8 seconds or with a slipping mouse did nothing at all. This covers every Stop button that only stops, the ■ between the arrows, and spindle/laser off. Tested with a simulated board only, not on a real machine.
+- **Start while the machine is on hold** now says what to do: press Stop first, then Start (issue #25). Before, it only said that the machine was not ready.
+- **The text tool also opens after a long press or after dragging a frame** on the bed (issue #25); before, only a short click worked.
 
 ## 0.6.1 Beta
 
