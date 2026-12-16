@@ -2,6 +2,8 @@
 
 ## Next version (unreleased)
 
+## 0.6.2 Beta
+
 **New**
 - **Warning before the collet nut hits the material.** Each milling tool has a new field "Stick-out" (from the bottom of the collet nut to the tip). If a job or a 3D milling job goes deeper than that, less 1 mm of air, CNC Craft says so, also in red in the list before the start, and tells you when only a longer cutter would help. The field shows how deep the cutter may go and warns when too little shank stays in the collet. Tools without a value behave as before.
 - **Collet nut per machine** (tab Machine, spindle): ER11, ER16, ER20, ER25, ER32 or your own size. The simulation draws this nut and uses the real stick-out and nut size for its collision check; until now it guessed both. The G-code does not change. Not yet tried on a real machine.
