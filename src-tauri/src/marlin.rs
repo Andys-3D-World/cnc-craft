@@ -73,7 +73,107 @@ pub fn translate_manual(line: &str) -> Result<Vec<String>, String> {
         if axes.is_empty() { return Ok(vec![]); }
         return Ok(vec![format!("G92 {}", axes.join(" "))]);
     }
-    Ok(vec![job_line(u, &mut 1).unwrap_or_default()].into_iter().filter(|s| !s.is_empty()).collect())
+    Ok(job_lines(u, &mut 1))
+}
+
+/// Wörter einer bereinigten Zeile ("G0X10 Y5" -> G0 X10 Y5). None = kein reiner G-Code (Text, Sonderzeichen)
+fn split_words(u: &str) -> Option<Vec<String>> {
+    let mut out: Vec<String> = Vec::new();
+    for c in u.chars().filter(|c| !c.is_whitespace()) {
+        if c.is_ascii_uppercase() { out.push(c.to_string()); }
+        else if c.is_ascii_digit() || matches!(c, '.' | '-' | '+') { out.last_mut()?.push(c); }
+        else { return None; }
+    }
+    if out.iter().any(|w| w[1..].parse::<f64>().is_err()) { return None; }
+    Some(out)
+}
+
+/// Befehlswort ohne führende Nullen: "G01" -> "G1"
+fn norm(w: &str) -> String {
+    let n = w[1..].trim_start_matches('0');
+    format!("{}{}", &w[..1], if n.is_empty() || n.starts_with('.') { format!("0{}", n) } else { n.to_string() })
+}
+
+/// Wie `job_line`, aber Marlin führt je Zeile nur EINEN Befehl aus (aus "G21 G90 G0 X1" würde nur G21): Zeilen mit
+/// mehreren Befehlen werden aufgeteilt, in der Reihenfolge, in der GRBL sie ausführt (Einstellungen, Spindel/Laser,
+/// Kühlung, Warten, Nullpunkt, Fahrt, Halt). Zeilen mit einem Befehl bleiben genau wie bei `job_line`.
+pub fn job_lines(cleaned: &str, motion: &mut u8) -> Vec<String> {
+    let u = cleaned.trim().to_ascii_uppercase();
+    let one = |m: &mut u8| job_line(&u, m).into_iter().collect::<Vec<_>>();
+    let Some(words) = split_words(&u) else { return one(motion) };
+    let is_cmd = |w: &str| w.starts_with('G') || w.starts_with('M');
+    // Einstellungen und Schalter ohne eigene Achsen: "G90 X5" ist eine Fahrt. Alles andere (M92 X80 …) behält seine Achsen
+    let no_axes = |c: &str| matches!(c, "G17" | "G18" | "G19" | "G20" | "G21" | "G40" | "G49" | "G53" | "G54" | "G55" | "G56" | "G57" | "G58" | "G59"
+        | "G61" | "G64" | "G80" | "G90" | "G91" | "G93" | "G94" | "M3" | "M4" | "M5" | "M7" | "M8" | "M9");
+    let is_axis = |w: &str| matches!(w.as_bytes()[0], b'X' | b'Y' | b'Z' | b'A' | b'B' | b'C' | b'U' | b'V' | b'W' | b'E' | b'I' | b'J' | b'K' | b'R');
+    let cmd_words: Vec<String> = words.iter().filter(|w| is_cmd(w)).map(|w| norm(w)).collect();
+    let alone = match cmd_words.as_slice() {
+        [] => true,
+        [c] => !(no_axes(c) && words.iter().any(|w| is_axis(w))),
+        _ => false,
+    };
+    if alone { return one(motion); }
+    // dieselben Wörter wie in `job_line` weglassen – aber nur sie, nicht die ganze Zeile
+    let dropped = |c: &str| matches!(c, "G17" | "G94" | "G54" | "G40" | "G49" | "G80" | "G61" | "G64" | "M30" | "M2" | "M6" | "M48");
+    let is_motion = |c: &str| matches!(c, "G0" | "G1" | "G2" | "G3" | "G5") || c.starts_with("G38");
+    let takes_axes = |c: &str| is_motion(c) || matches!(c, "G28" | "G30" | "G92" | "G10");
+    let rank = |c: &str| match c {
+        "M3" | "M4" | "M5" => 1,
+        "M7" | "M8" | "M9" => 2,
+        "G4" => 3,
+        "G28" | "G30" | "G92" | "G10" => 4,
+        "M0" | "M1" => 6,
+        c if is_motion(c) => 5,
+        _ => 0,
+    };
+    // G53 gilt nur zusammen mit der Fahrt in derselben Zeile – bleibt davor stehen
+    let g53 = words.iter().any(|w| norm(w) == "G53");
+    let mut cmds: Vec<(String, Vec<String>)> = Vec::new();
+    let mut params: Vec<(usize, String)> = Vec::new(); // (Befehle davor, Wort)
+    for w in &words {
+        if w.starts_with('T') || w.starts_with('N') { continue; }
+        if !is_cmd(w) { params.push((cmds.len(), w.clone())); continue; }
+        let c = norm(w);
+        if !dropped(&c) && c != "G53" { cmds.push((c, Vec::new())); }
+    }
+    let mut loose: Vec<String> = Vec::new(); // Achsen/Vorschub ohne eigenen Fahrbefehl
+    for (at, w) in params {
+        let c0 = w.chars().next().unwrap_or(' ');
+        let near = |ok: &dyn Fn(&str) -> bool| cmds[..at].iter().rposition(|c| ok(&c.0)).or_else(|| cmds.iter().position(|c| ok(&c.0)));
+        let to = match c0 {
+            'S' => near(&|c| c == "M3" || c == "M4")
+                .or_else(|| at.checked_sub(1).filter(|&i| rank(&cmds[i].0) == 0 && cmds[i].0.starts_with('M') || cmds[i].0 == "G4"))
+                .or_else(|| near(&is_motion)),
+            'P' => near(&|c| c == "G4").or_else(|| at.checked_sub(1)),
+            'F' => near(&is_motion),
+            _ if is_axis(&w) => near(&|c| !no_axes(c) && !matches!(c, "G4" | "M0" | "M1")),
+            _ => at.checked_sub(1),
+        };
+        match to {
+            Some(i) => cmds[i].1.push(w),
+            None if matches!(c0, 'P') => {} // gehörte zu einem weggelassenen Befehl
+            None => loose.push(w),
+        }
+    }
+    // Widerspruch in einer Zeile ("G91 G0 Z5 G90", zwei Fahrten): GRBL lehnt sie ab – Reihenfolge lassen, wie sie dasteht
+    let has = |c: &str| cmds.iter().any(|x| x.0 == c);
+    let clash = (has("G90") && has("G91")) || (has("G20") && has("G21")) || cmds.iter().filter(|c| takes_axes(&c.0)).count() > 1;
+    if !clash { cmds.sort_by_key(|c| rank(&c.0)); }
+    let mut out: Vec<String> = Vec::new();
+    for (c, p) in &cmds {
+        let l = if p.is_empty() { c.clone() } else { format!("{} {}", c, p.join(" ")) };
+        if let Some(l) = job_line(&l, motion) {
+            out.push(if g53 && is_motion(c) { format!("G53 {}", l) } else { l });
+        }
+    }
+    if loose.iter().any(|w| !w.starts_with('S')) || (!loose.is_empty() && !cmds.is_empty()) {
+        let l = job_line(&loose.join(" "), motion).unwrap_or_default();
+        let l = if g53 && l.contains(|c| matches!(c, 'X' | 'Y' | 'Z')) { format!("G53 {}", l) } else { l };
+        // vor einem Halt (M0/M1), sonst ans Ende
+        let at = out.iter().position(|x| x == "M0" || x == "M1").unwrap_or(out.len());
+        if !l.is_empty() { out.insert(at, l); }
+    }
+    out
 }
 
 /// Eine (bereinigte) Job-Zeile für Marlin anpassen. None = weglassen.
@@ -142,12 +242,19 @@ pub fn parse_version(line: &str) -> Option<String> {
 // ---------------------------------------------------------------------
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Who { Manual(u64), Job(usize), Internal }
+enum Who {
+    Manual(u64),
+    Job(usize),
+    /// Teil einer Job-Zeile, nach dem noch mehr aus derselben Zeile kommt (bestätigt die Zeile noch nicht)
+    Part(usize),
+    Internal,
+}
 
 struct Job {
     lines: Vec<String>,
     notes: Vec<String>,
     next: usize,
+    rest: VecDeque<(String, Who)>, // übrige Befehle der angefangenen Zeile (job_lines)
     acked: usize,
     paused: bool,
     stopping: bool,
@@ -348,9 +455,9 @@ impl Marlin {
                     None => out.push(("machine-line".into(), format!("{{\"kind\":\"ok\",\"id\":{}}}", id))),
                     Some(_) => out.push(("machine-line".into(), format!("{{\"kind\":\"error\",\"code\":20,\"id\":{}}}", id))),
                 },
-                Some(Who::Job(idx)) => {
+                Some(w @ (Who::Job(idx) | Who::Part(idx))) => {
                     if let Some(j) = inner.job.as_mut() {
-                        j.acked = j.acked.max(idx + 1);
+                        if w == Who::Job(idx) { j.acked = j.acked.max(idx + 1); }
                         if let Some(u) = unknown {
                             // Marlin kennt den Befehl nicht – nicht anhalten, nur melden
                             j.errors += 1;
@@ -418,7 +525,9 @@ impl Marlin {
                     let Inner { job, motion, .. } = &mut *inner;
                     let mut pick: Option<(String, Who)> = None;
                     if let Some(j) = job.as_mut() {
-                        if !(j.paused || j.stopping || j.tool_change.is_some() || j.finishing) {
+                        if !(j.paused || j.stopping) && !j.rest.is_empty() {
+                            pick = j.rest.pop_front();
+                        } else if !(j.paused || j.stopping || j.tool_change.is_some() || j.finishing) {
                             while j.next < j.lines.len() {
                                 let idx = j.next;
                                 if is_tool_change(&j.lines[idx]) {
@@ -428,15 +537,18 @@ impl Marlin {
                                     break;
                                 }
                                 j.next += 1;
-                                if let Some(l) = job_line(&j.lines[idx], motion) {
-                                    let f = l.split_whitespace().next().unwrap_or("");
-                                    if f == "M3" || f == "M4" || f == "M03" || f == "M04" { j.last_spindle = Some(l.clone()); }
-                                    if f == "M5" || f == "M05" { j.last_spindle = None; }
-                                    pick = Some((l, Who::Job(idx)));
-                                    break;
-                                } else {
-                                    j.acked = j.acked.max(idx + 1);
+                                let mut parts = job_lines(&j.lines[idx], motion);
+                                // Halt in derselben Zeile ("M5 M0"): erst den Rest fahren, dann wie ein eigenes M0
+                                if parts.len() > 1 && parts.iter().any(|p| is_tool_change(p)) {
+                                    parts.retain(|p| !is_tool_change(p));
+                                    j.tool_change = Some(j.notes[idx].clone());
+                                    j.tc_announced = false;
                                 }
+                                let n = parts.len();
+                                j.rest = parts.into_iter().enumerate().map(|(i, l)| (l, if i + 1 == n { Who::Job(idx) } else { Who::Part(idx) })).collect();
+                                pick = j.rest.pop_front();
+                                if pick.is_some() || j.tool_change.is_some() { break; }
+                                j.acked = j.acked.max(idx + 1);
                             }
                             if pick.is_none() && j.tool_change.is_none() && j.next >= j.lines.len() {
                                 j.finishing = true;
@@ -447,6 +559,13 @@ impl Marlin {
                             j.tc_announced = true;
                             j.tc_emit = true;
                             pick = Some(("M400".into(), Who::Internal));
+                        }
+                        if let Some((l, _)) = &pick {
+                            match l.split_whitespace().next().unwrap_or("") {
+                                "M3" | "M4" | "M03" | "M04" => j.last_spindle = Some(l.clone()),
+                                "M5" | "M05" => j.last_spindle = None,
+                                _ => {}
+                            }
                         }
                     }
                     pick
@@ -489,7 +608,7 @@ impl Marlin {
         }
         match lost {
             Some(Who::Manual(id)) => self.emit("machine-line", format!("{{\"kind\":\"timeout\",\"id\":{}}}", id)),
-            Some(Who::Job(idx)) => {
+            Some(Who::Job(idx) | Who::Part(idx)) => {
                 if let Some(j) = self.sh.inner.lock().unwrap().job.as_mut() { j.paused = true; }
                 self.emit("machine-job-error", format!("{{\"index\":{},\"code\":-3,\"line\":\"timeout\"}}", idx));
             }
@@ -530,11 +649,16 @@ impl Marlin {
     // Öffentliche Befehle (wie Machine)
     // -----------------------------------------------------------------
 
-    pub fn send_line(&self, line: &str) -> Result<u64, String> {
+    pub fn send_line(&self, line: &str) -> Result<u64, String> { self.send_line_unless(line, &|| false) }
+
+    /// Wie `send_line`, aber nur, solange `stopped` nein sagt – geprüft unter derselben Sperre, mit der auch ein Stopp
+    /// die Warteschlange leert. Merkt der Aufrufer sich den Stopp VOR dem Schnellstopp, geht danach nichts mehr hinaus
+    pub fn send_line_unless(&self, line: &str, stopped: &dyn Fn() -> bool) -> Result<u64, String> {
         let lines = translate_manual(line)?;
         if lines.is_empty() { return Ok(0); }
         let id = {
             let mut inner = self.sh.inner.lock().unwrap();
+            if stopped() { return Err("stopped".into()); }
             if let Some(j) = inner.job.as_ref() { if !(j.paused || j.tc_announced) { return Err("job running".into()); } }
             if lines.iter().any(|l| l == "M999") { inner.halted = false; }
             if inner.queue.len() > 50 { return Err("busy".into()); }
@@ -609,7 +733,7 @@ impl Marlin {
             if inner.job.is_some() { return Err("busy".into()); }
             if inner.halted { return Err("alarm".into()); }
             inner.motion = 0;
-            inner.job = Some(Job { lines, notes, next: 0, acked: 0, paused: false, stopping: false, tool_change: None, tc_announced: false, tc_emit: false, finishing: false, errors: 0, last_spindle: None });
+            inner.job = Some(Job { lines, notes, next: 0, rest: VecDeque::new(), acked: 0, paused: false, stopping: false, tool_change: None, tc_announced: false, tc_emit: false, finishing: false, errors: 0, last_spindle: None });
         }
         self.pump();
         self.progress(true);
@@ -674,12 +798,12 @@ mod tests {
         assert_eq!(translate_manual("G10 L20 P0 Z1.500").unwrap(), vec!["G92 Z1.500"]);
         assert_eq!(translate_manual("$$").unwrap(), vec!["M503"]);
         assert!(translate_manual("$130=300").is_err());
-        assert_eq!(translate_manual("G21 G90 G0 X0 Y0").unwrap(), vec!["G21 G90 G0 X0 Y0"]);
+        assert_eq!(translate_manual("G21 G90 G0 X0 Y0").unwrap(), vec!["G21", "G90", "G0 X0 Y0"]);
         assert_eq!(translate_manual("(nur Kommentar)").unwrap(), Vec::<String>::new());
     }
 
     #[test]
-    fn job_lines() {
+    fn one_command_lines() {
         let mut m = 0u8;
         assert_eq!(job_line("G17", &mut m), None);
         assert_eq!(job_line("M30", &mut m), None);
@@ -690,6 +814,70 @@ mod tests {
         assert_eq!(job_line("X2 Y2", &mut m).unwrap(), "G1 X2 Y2");
         assert_eq!(job_line("G0 X0", &mut m).unwrap(), "G0 X0");
         assert_eq!(job_line("Y5", &mut m).unwrap(), "G0 Y5");
+    }
+
+    /// Marlin führt je Zeile nur den ersten Befehl aus -> aufteilen, Reihenfolge wie bei GRBL
+    #[test]
+    fn several_commands_in_one_line() {
+        let go = |l: &str| job_lines(l, &mut 0);
+        assert_eq!(go("G21 G90"), vec!["G21", "G90"]);
+        assert_eq!(go("G21 G90 G0 X1.00 Y2.00"), vec!["G21", "G90", "G0 X1.00 Y2.00"]);
+        assert_eq!(go("g21g90g0x1y-2.5"), vec!["G21", "G90", "G0 X1 Y-2.5"]);
+        // Weggelassen wird nur das Wort, nicht die ganze Zeile
+        assert_eq!(go("G17 G21 G90 G94"), vec!["G21", "G90"]);
+        assert_eq!(go("G54 G0 X5"), vec!["G0 X5"]);
+        assert_eq!(go("G64 P0.01 G90"), vec!["G90"]);
+        assert_eq!(go("M5 M30"), vec!["M5"]);
+        assert!(go("M9 T2 M6").iter().all(|l| l == "M9"));
+        // Spindel/Laser, Warten und Einstellungen vor der Fahrt; S gehört zu M3/M4, P zu G4
+        assert_eq!(go("G1 X10 F600 M3 S500"), vec!["M3 S500", "G1 X10 F600"]);
+        assert_eq!(go("G0 X0 Y0 M5"), vec!["M5", "G0 X0 Y0"]);
+        assert_eq!(go("M3 S1000 G4 P2"), vec!["M3 S1000", "G4 S2"]);
+        assert_eq!(go("G90 G1 X5 S300"), vec!["G90", "G1 X5 S300"]);
+        assert_eq!(go("G21 G90 F800"), vec!["G21", "G90", "G1 F800"]);
+        assert_eq!(go("G90 G92 X0 Y0"), vec!["G90", "G92 X0 Y0"]);
+        // Fahrt ohne G: letzte Bewegungsart, und sie wird gemerkt
+        let mut m = 1;
+        assert_eq!(job_lines("G90 X5 Y6", &mut m), vec!["G90", "G1 X5 Y6"]);
+        assert_eq!(job_lines("G90 G0 X1", &mut m), vec!["G90", "G0 X1"]);
+        assert_eq!(job_lines("Y3", &mut m), vec!["G0 Y3"]);
+        assert_eq!(go("G91 X5"), vec!["G91", "G0 X5"]);
+        // Achsen anderer Befehle werden nie zu einer Fahrt
+        assert_eq!(go("M92 X80 Y80"), vec!["M92 X80 Y80"]);
+        assert_eq!(go("M92 X80 M500"), vec!["M92 X80", "M500"]);
+        assert_eq!(go("G90 G28 X0"), vec!["G90", "G28 X0"]);
+        // G53 gilt nur für seine Zeile: bleibt vor der Fahrt, nie einzeln
+        assert_eq!(go("G53 G0 Z0"), vec!["G53 G0 Z0"]);
+        assert_eq!(go("G90 G53 G0 Z-5"), vec!["G90", "G53 G0 Z-5"]);
+        // widersprüchlich: Reihenfolge bleibt stehen (Rückkehr zu G90 erst nach der Fahrt)
+        assert_eq!(go("G91 G0 Z5 G90"), vec!["G91", "G0 Z5", "G90"]);
+        // ein Befehl oder Text: wie bisher
+        for l in ["G1 X1 Y1 F500", "M3 S500", "X5", "F600", "G4 P2", "M117 G1 HALLO!"] {
+            let (mut a, mut b) = (1, 1);
+            assert_eq!(job_lines(l, &mut a), job_line(l, &mut b).into_iter().collect::<Vec<_>>(), "{l}");
+            assert_eq!(a, b);
+        }
+    }
+
+    /// Job mit mehreren Befehlen je Zeile: alles einzeln, Zeilenzahl bleibt die des Programms, M0 in der Zeile hält an
+    #[test]
+    fn job_with_several_commands_per_line() {
+        let rec = Arc::new(Mutex::new(Vec::new()));
+        let (r, w) = spawn_board(rec.clone(), Arc::new(Mutex::new(0)));
+        let (emit, ev) = collect();
+        let m = Marlin::start(r, w, false, emit);
+        wait_for(&ev, "machine-welcome", "", 2).unwrap();
+        let job = ["G17 G21 G90", "M3 S1000 G4 P0", "G0 X1 Y1", "G1 X2 F100 M8", "M5 M0 (WERKZEUG 2)", "G90 G0 X3"];
+        assert_eq!(m.start_job(job.iter().map(|s| s.to_string()).collect()).unwrap(), 6);
+        assert!(wait_for(&ev, "machine-job-toolchange", "WERKZEUG 2", 3).is_some());
+        let sent = || rec.lock().unwrap().iter().filter(|l| *l != "M114").cloned().collect::<Vec<_>>();
+        let before = vec!["G21", "G90", "M3 S1000", "G4 S0", "G0 X1 Y1", "M8", "G1 X2 F100", "M5", "M400"];
+        assert_eq!(sent(), before);
+        m.resume_job().unwrap();
+        let done = wait_for(&ev, "machine-job-done", "\"aborted\":false", 3).expect("done");
+        assert!(done.contains("\"acked\":6") && done.contains("\"errors\":1"), "{}", done); // M8 kennt das Schein-Board nicht
+        assert_eq!(sent()[before.len()..], ["G90", "G0 X3", "M400"]);
+        m.shutdown();
     }
 
     #[test]

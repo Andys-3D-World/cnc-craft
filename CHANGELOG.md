@@ -8,6 +8,8 @@
 - The simulation now builds its 3D picture in the background, so the window stays responsive while it plays.
 
 **Fixed**
+- **Marlin: lines with several commands are now sent one command at a time.** Marlin runs only the first command of a line, so "Trace frame" (`G21 G90 G0 X…`) did not move and jobs could lose moves or settings. Tested with a simulated board only, not on a real Marlin machine.
+- **Marlin, Ruida and K40: Stop during the frame or a macro.** If Stop was pressed at just the wrong moment, one more line could still be sent afterwards. With Marlin nothing follows the stop any more; with Ruida and K40 the stop is sent again in that case. Tested with simulated controllers only.
 - Two symbols that could not be shown are gone from the simulation legend.
 
 ## 0.6.0 Beta

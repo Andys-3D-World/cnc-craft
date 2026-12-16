@@ -74,6 +74,23 @@ impl Conn {
     pub fn send_line(&self, line: &str) -> Result<u64, String> {
         self.ctl().send_line(line)
     }
+    /// Zeile eines Ablaufs (Rahmen, Makro): nach einem Stopp (`stopped`, wird in `Link::stop` vor dem Halt gesetzt) geht
+    /// nichts mehr hinaus. Marlin prüft es unter der Sperre der Warteschlange; bei Ruida und K40 folgt auf eine Zeile,
+    /// die sich mit dem Stopp überschnitten hat, noch ein Stopp
+    pub fn send_line_unless(&self, line: &str, stopped: &dyn Fn() -> bool) -> Result<u64, String> {
+        if let Conn::Marlin(m) = self {
+            return m.send_line_unless(line, stopped);
+        }
+        if stopped() {
+            return Err("stopped".into());
+        }
+        let id = self.send_line(line)?;
+        if matches!(self, Conn::Ruida(_) | Conn::K40(_)) && stopped() {
+            let _ = self.ctl().stop_job();
+            return Err("stopped".into());
+        }
+        Ok(id)
+    }
     /// GRBL-Echtzeit-Byte; die anderen Module übersetzen es selbst, es geht nie roh hinaus
     pub fn realtime(&self, b: u8) -> Result<(), String> {
         self.ctl().realtime(b)

@@ -217,7 +217,7 @@ mod tests {
     use super::*;
     use crate::grbl::clean_line;
     use crate::mach::Link;
-    use crate::marlin::{job_line, Marlin};
+    use crate::marlin::{job_lines, Marlin};
     use crate::protos::{self, Conn, ConnOpts};
     use crate::texts::Texts;
     use std::time::Instant;
@@ -266,7 +266,7 @@ mod tests {
         assert!(!b.iter().any(|&c| c == b'!' || c == b'~' || c == b'?' || c == 0x18 || c >= 0x80), "{:?}", String::from_utf8_lossy(&b));
     }
 
-    /// Job: genau die Zeilen, die marlin.rs daraus macht (job_line), dann M400; das Ende meldet die App wie GRBL
+    /// Job: genau die Zeilen, die marlin.rs daraus macht (job_lines), dann M400; das Ende meldet die App wie GRBL
     #[test]
     fn marlin_job_sends_exactly_the_app_lines() {
         let (mut link, f) = marlin(false);
@@ -274,14 +274,14 @@ mod tests {
         assert!(link.firmware.as_deref().is_some_and(|f| f.starts_with("Marlin")), "{:?}", link.firmware);
         let job = lines(JOB);
         let mut motion = 0u8;
-        let mut want: Vec<String> = job.iter().filter_map(|l| clean_line(l)).filter_map(|c| job_line(&c, &mut motion)).collect();
+        let mut want: Vec<String> = job.iter().filter_map(|l| clean_line(l)).flat_map(|c| job_lines(&c, &mut motion)).collect();
         want.push("M400".into());
         assert_eq!(link.start_job(job.clone()).unwrap(), 9);
         assert!(link.has_job());
         let out = wait(&mut link, "done", &|l| l.last_done.is_some());
         assert!(!link.has_job() && !link.last_aborted, "{out:?}");
         assert_eq!(f.sent(), want);
-        assert_eq!(want, vec!["G21 G90", "M3 S500", "G0 X10 Y10", "G1 X20 F600", "G1 X30 Y5", "G4 S0.5", "M5", "M400"]);
+        assert_eq!(want, vec!["G21", "G90", "M3 S500", "G0 X10 Y10", "G1 X20 F600", "G1 X30 Y5", "G4 S0.5", "M5", "M400"]);
         no_realtime(&f);
         link.close_blocking();
     }
@@ -387,13 +387,38 @@ mod tests {
         let (stops, watch) = (link.stop_counter(), link.watch.clone());
         let s0 = stops.load(Ordering::SeqCst);
         let t = std::thread::spawn(move || frame_seq_other(&conn, &watch, &|| stops.load(Ordering::SeqCst) != s0, &pts));
-        until("first corner", &|| moves(&f).len() == 1);
+        until("first corner", &|| !moves(&f).is_empty());
+        assert_eq!(moves(&f).len(), 1, "{:?}", f.sent());
         link.stop().unwrap();
         assert!(!t.join().unwrap());
         f.hold.store(false, Ordering::SeqCst);
         until("stop arrives", &|| f.sent().iter().any(|l| l == "M410"));
         std::thread::sleep(Duration::from_millis(100));
         assert_eq!(moves(&f).len(), 1, "{:?}", f.sent());
+        link.close_blocking();
+    }
+
+    /// Stopp zu beliebigen Zeitpunkten, während der Rahmen schnell durchläuft: nach M410 kommt nie mehr eine Fahrt
+    #[test]
+    fn marlin_frame_nothing_after_stop_at_any_moment() {
+        use crate::jobtools::{frame_lines, frame_seq_other, Bounds};
+        let (mut link, f) = marlin(true);
+        let pts = frame_lines(&Bounds { x0: 1.0, y0: 2.0, x1: 3.0, y1: 4.0 }, false, false);
+        let pts: Vec<String> = pts.iter().cycle().take(200).cloned().collect();
+        for k in 0..60u64 {
+            f.lines.lock().unwrap().clear();
+            let (conn, stops, watch, pts) = (link.any_handle().unwrap(), link.stop_counter(), link.watch.clone(), pts.clone());
+            let s0 = stops.load(Ordering::SeqCst);
+            let t = std::thread::spawn(move || frame_seq_other(&conn, &watch, &|| stops.load(Ordering::SeqCst) != s0, &pts));
+            std::thread::sleep(Duration::from_micros(k * 337));
+            link.stop().unwrap();
+            assert!(!t.join().unwrap());
+            until("M5", &|| f.sent().iter().any(|l| l == "M5"));
+            std::thread::sleep(Duration::from_millis(5));
+            let sent = f.sent();
+            let at = sent.iter().position(|l| l == "M410").unwrap();
+            assert_eq!(sent[at..], ["M410", "M5"], "{k}: {sent:?}");
+        }
         link.close_blocking();
     }
 

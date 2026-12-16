@@ -282,10 +282,7 @@ pub fn frame_seq_other(conn: &Conn, w: &Watch, stopped: &dyn Fn() -> bool, lines
     // Ruida und K40 antworten erst, wenn die Fahrt fertig ist
     let wait = Duration::from_secs(if conn.protocol() == "marlin" { 8 } else { 40 });
     lines.iter().all(|l| {
-        if stopped() {
-            return false;
-        }
-        let Ok(id) = conn.ctl().send_line(l) else { return false };
+        let Ok(id) = conn.send_line_unless(l, stopped) else { return false };
         let end = Instant::now() + wait;
         while id != 0 {
             if let Some(a) = w.take_ack(id) {

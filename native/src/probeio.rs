@@ -444,7 +444,9 @@ impl Pio {
             self.log(format!("> {line}"));
         }
         let flush0 = self.w.inner.lock().map(|i| i.flushes).unwrap_or(0);
-        let id = match self.m.send_line(line) {
+        // Kommt der Stopp genau jetzt, geht die Zeile nicht mehr hinaus. Aufräum-Zeilen nach einem Stopp sind erlaubt
+        let sent = if self.stopped() { self.m.send_line(line) } else { self.m.send_line_unless(line, &|| self.stopped()) };
+        let id = match sent {
             Ok(id) => id,
             Err(_) => return Ack { ok: false, code: -1 },
         };
