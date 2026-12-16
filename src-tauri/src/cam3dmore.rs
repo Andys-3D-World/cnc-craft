@@ -1017,7 +1017,7 @@ mod tests {
         Place { x0, y0, size_x: w, size_y: h, height: z }
     }
     fn job(rough: Option<ToolOp>, finish: Option<ToolOp>, p: Place) -> Job {
-        Job { place: p, margin: false, rough, finish, stock_top: 0.0, floor: None, bounds: None, faces: vec![], faces_more: 0.0, engrave: None }
+        Job { place: p, margin: false, rough, finish, stock_top: 0.0, floor: None, bounds: None, faces: vec![], faces_more: 0.0, engrave: None, cutout: None }
     }
     fn ball(d: f64, s: f64, dir: &str) -> ToolOp {
         ToolOp { ball: true, diameter: d, step_over: s, dir: dir.into(), tolerance: 0.01, ..Default::default() }

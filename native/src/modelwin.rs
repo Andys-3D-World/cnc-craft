@@ -36,6 +36,8 @@ struct Prog {
 /// fertig gerechnet: flach (Bahnen aus cam3d.rs), rundum (Bahnen + letztes Höhenfeld), mehrere Seiten
 enum Done {
     Flat(Vec<cam3d::Path>),
+    /// nur der Umriss von oben, für die Zeichnung
+    Outline(Vec<cam3d::Ring>),
     Wrap(Vec<gcode3d::Path>, Option<(Field, Vec<f32>)>),
     Index(Vec<gcode3d::Path>),
 }
@@ -86,6 +88,8 @@ pub struct ModelCamWin {
     face: Option<facewin::FaceWin>,
     /// Material gewechselt: Ergebnis neu zeigen
     carve_again: bool,
+    /// gleich rechnen (look_cam3d)
+    look: String,
 }
 
 /// Name in der Werkzeug-Auswahl (tools in cam3dw.rs): Name, Durchmesser, Art
@@ -105,6 +109,7 @@ enum Act {
     Save,
     Sim,
     Face,
+    Outline,
     Dia(f64),
 }
 
@@ -135,6 +140,7 @@ impl ModelCamWin {
             result: None,
             face: None,
             carve_again: false,
+            look: String::new(),
         }
     }
     /// Eingabe geändert: Ergebnis weg, wieder das Modell zeigen
@@ -259,9 +265,33 @@ impl App {
         self.st.models.cam = Some(ModelCamWin::new(name, tools, m, rs, view_mat(&st)));
     }
 
+    /// nur zum Ansehen ohne Maus (pagelook.rs): STL aus CNC_NATIVE_MODEL öffnen, auf Wunsch gleich rechnen
+    pub(crate) fn look_cam3d(&mut self, what: &str) {
+        let Some(tris) = std::env::var("CNC_NATIVE_MODEL").ok().and_then(|p| std::fs::read(p).ok()).and_then(|b| cam3d::parse_stl(&b).ok()) else { return };
+        self.open_model_cam("test.stl".into(), tris.iter().flatten().flatten().map(|v| *v as f32).collect());
+        if let Some(w) = self.st.models.cam.as_mut().filter(|_| !what.is_empty()) {
+            w.m.set("cut", json!(true));
+            w.look = what.into();
+        }
+    }
+
     pub(crate) fn model_cam_window(&mut self, ctx: &egui::Context) {
         let Some(mut w) = self.st.models.cam.take() else { return };
+        match w.look.as_str() {
+            "cut" => {
+                w.look.clear();
+                self.model_cam_compute(ctx, &mut w, vec![]);
+            }
+            "outline" => {
+                w.look = "close".into();
+                self.model_cam_outline(ctx, &mut w);
+            }
+            _ => {}
+        }
         self.model_cam_poll(ctx, &mut w);
+        if w.look == "close" && w.run.is_none() {
+            return;
+        }
         if w.pick_poll() {
             ctx.request_repaint_after(std::time::Duration::from_millis(60));
         }
@@ -288,7 +318,13 @@ impl App {
                 ui.vertical(|ui| {
                     ui.set_width(430.0);
                     ui.label(egui::RichText::new(tx.t("c3d.toolHint")).color(MUTED).small());
-                    let (changed, a) = egui::ScrollArea::vertical().id_salt("mc-form").max_height(560.0).show(ui, |ui| form(ui, tx, &mut w, lines.len())).inner;
+                    let (changed, a) = {
+                        let mut sa = egui::ScrollArea::vertical().id_salt("mc-form").max_height(560.0);
+                        if w.look == "form" {
+                            sa = sa.stick_to_bottom(true);
+                        }
+                        sa.show(ui, |ui| form(ui, tx, &mut w, lines.len())).inner
+                    };
                     if changed {
                         w.stale();
                         w.keep();
@@ -361,6 +397,9 @@ impl App {
                 if w.m.flat() && ui.button(no_icons(&tx.t("face.btn"))).on_hover_text(tx.t("face.btnTip")).clicked() {
                     act = Act::Face;
                 }
+                if w.m.flat() && w.run.is_none() && ui.button(tx.t("nat.cut3.curve")).on_hover_text(tx.t("nat.cut3.curveTip")).clicked() {
+                    act = Act::Outline;
+                }
             });
         });
         if let Some((o, d)) = ray {
@@ -393,6 +432,7 @@ impl App {
                 }
             }
             Act::Save => self.model_cam_save(&w),
+            Act::Outline => self.model_cam_outline(ctx, &mut w),
             Act::Sim => {
                 let name = job_name(&w);
                 self.sim_load_text(&name, w.gcode.clone());
@@ -473,7 +513,7 @@ impl App {
                 Err(mpsc::TryRecvError::Empty) => {
                     let p = r.prog.lock().map(|g| g.clone()).unwrap_or_default();
                     let key = if p.stage == "finish" { "c3d.progFinish" } else { "c3d.progRough" };
-                    let b = self.tx.tv(key, &[("p", js_num(crate::jsmath::js_round(p.f * 100.0)))]);
+                    let b = if p.stage == "cut" { self.tx.t("nat.cut3.prog") } else { self.tx.tv(key, &[("p", js_num(crate::jsmath::js_round(p.f * 100.0)))]) };
                     w.info = match p.side {
                         Some((k, n)) => format!("{} · {b}", self.tx.tv("r3d.progSide", &[("k", (k + 1).to_string()), ("n", js_num(n))])),
                         None => b,
@@ -598,6 +638,21 @@ impl App {
         w.run = Some(Running { cancel, prog, rx });
     }
 
+    /// Umriss des Modells von oben im Hintergrund rechnen; danach kommt er in die Zeichnung
+    fn model_cam_outline(&mut self, ctx: &egui::Context, w: &mut ModelCamWin) {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let (txc, rx) = mpsc::channel();
+        let (c2, ctx2) = (cancel.clone(), ctx.clone());
+        let pos: Vec<f32> = w.m.pos.iter().map(|v| *v as f32).collect();
+        let [x0, y0, size_x, size_y, height] = ["x0", "y0", "sizeX", "sizeY", "height"].map(|k| w.m.n(k));
+        std::thread::spawn(move || {
+            let r = rc::model(&pos).and_then(|t| cam3d::outline(&t, &cam3d::Place { x0, y0, size_x, size_y, height }, &c2)).map(Done::Outline);
+            let _ = txc.send(r);
+            ctx2.request_repaint();
+        });
+        w.run = Some(Running { cancel, prog: Arc::new(Mutex::new(Prog { f: 0.0, stage: "cut".into(), side: None })), rx });
+    }
+
     fn model_cam_text(&self, w: &ModelCamWin, st: &Settings, table: bool, foreign: bool) -> Result<String, String> {
         let job = gcode::Job { project: &self.project, settings: st, tx: &self.tx, grbl: None };
         let change = |n: usize, t: bool, f: bool| job.tool_change(n, t, f);
@@ -619,6 +674,11 @@ impl App {
         let gp = w.paths.as_deref().unwrap_or(&[]);
         let s = rc::stats_ex(gp, &mc::as_cam(&w.m), &w.tools, &mc::extra(&w.m, &w.tools, w.rot_kind));
         let mut info = rc::result_text(gp.len(), s, &self.tx);
+        let cut: Vec<_> = gp.iter().filter(|p| p.kind == 3).collect();
+        if !cut.is_empty() {
+            let m = cut.iter().map(|p| gcode3d::path_len(p)).sum::<f64>() / 1000.0;
+            info = format!("{info}\n{}", self.tx.tv("nat.cut3.info", &[("n", cut.len().to_string()), ("m", crate::jsmath::to_fixed(m, 1))]));
+        }
         let hint = mc::two_hint(&w.m, &w.tools, &self.tx);
         if !hint.is_empty() {
             info = format!("{info}\n{hint}");
@@ -634,6 +694,14 @@ impl App {
                 (p, "wrap")
             }
             Done::Index(p) => (p, "index"),
+            Done::Outline(r) => {
+                let shapes = mc::outline_shapes(&r, &mut self.seed);
+                let n = shapes.len();
+                self.ed.add(&mut self.project, shapes);
+                self.refresh(false);
+                w.info = self.tx.tv("nat.cut3.curveDone", &[("n", n.to_string())]);
+                return self.log(w.info.clone());
+            }
         };
         let n = gp.len();
         w.paths = Some(gp);
@@ -733,6 +801,8 @@ fn error_text(e: &str, tx: &Texts) -> String {
         tx.t("c3d.cancelled")
     } else if e.contains("no area") {
         tx.t("c3d.errArea")
+    } else if e.contains("no outline") {
+        tx.t("nat.cut3.none")
     } else if e.contains("engrave needs") {
         tx.t("c3d.engraveNeedsFinish")
     } else if e.contains("invalid slope") {
@@ -974,6 +1044,33 @@ fn form(ui: &mut egui::Ui, tx: &Texts, w: &mut ModelCamWin, n_lines: usize) -> (
             hint(ui, &if n_lines == 0 { tx.t("c3d.engraveNone") } else { tx.tv("c3d.engraveN", &[("n", n_lines.to_string())]) });
         }
     }
+    // Ausschneiden mit Haltestegen (flach, nicht von beiden Seiten)
+    if flat && !two_on {
+        ui.add_space(4.0);
+        check(ui, m, "cut", "nat.cut3.title", "nat.cut3.tip", true);
+        if m.b("cut") {
+            let id = m.v("cutTool");
+            let shown = m.cut_tool(&tools).map(|t| tool_label(t, tx)).unwrap_or_default();
+            egui::ComboBox::from_id_salt("mc-tool-cut").width(300.0).selected_text(shown).show_ui(ui, |ui| {
+                for t in tools.iter().filter(|t| t["type"].as_str().is_some_and(|k| mc::CUT_TYPES.contains(&k))) {
+                    if ui.selectable_label(id == t["id"], tool_label(t, tx)).clicked() && id != t["id"] {
+                        m.set("cutTool", t["id"].clone());
+                        m.cut_defaults(&tools);
+                        ch.set(true);
+                    }
+                }
+            });
+            num(ui, m, "cutDown");
+            num(ui, m, "cutThrough");
+            check(ui, m, "cutInner", "nat.cut3.inner", "nat.cut3.innerTip", false);
+            num(ui, m, "cutTabs");
+            if m.n("cutTabs") > 0.0 {
+                num(ui, m, "cutTabW");
+                num(ui, m, "cutTabH");
+            }
+            hint(ui, &tx.tv("nat.cut3.hint", &[("d", js_num(mc::cut_depth(m)))]));
+        }
+    }
     let changed = ch.get();
     if clear {
         w.picked.clear();
@@ -1056,6 +1153,9 @@ mod tests {
             "c3d.engraveTip", "c3d.engraveN", "c3d.engraveNone", "c3d.engraveNeedsFinish", "r3d.dirX", "r3d.dirAround", "r3d.progSide", "r3d.needRound",
             "r3d.warnBig", "r3d.warnCore", "r3d.needA", "v3d.carving", "rot.material", "c3d.hintView", "face.btn", "face.btnTip", "c3d.errArea", "c3d.slopeBad",
             "c3d.cancelled", "c3d.error", "deco.onlyMill", "c3d.engraveDepth", "c3d.facesAngle", "c3d.facesMore", "r3d.len", "r3d.core", "r3d.sides", "nat.c3d.sim",
+            "nat.cut3.title", "nat.cut3.tip", "nat.cut3.through", "nat.cut3.inner", "nat.cut3.innerTip", "nat.cut3.tabs", "nat.cut3.tabW", "nat.cut3.tabH", "nat.cut3.hint",
+            "nat.cut3.noTool", "nat.cut3.tabHigh", "nat.cut3.noTabs", "nat.cut3.flute", "nat.cut3.gc", "nat.cut3.info", "nat.cut3.prog", "nat.cut3.none", "nat.cut3.curve",
+            "nat.cut3.curveTip", "nat.cut3.curveDone",
         ];
         for l in ["de", "en", "fr", "es", "it", "nl", "pl"] {
             let t = Texts::new(l);

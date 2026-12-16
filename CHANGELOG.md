@@ -5,6 +5,8 @@
 **New**
 - **Warning before the collet nut hits the material.** Each milling tool has a new field "Stick-out" (from the bottom of the collet nut to the tip). If a job or a 3D milling job goes deeper than that, less 1 mm of air, CNC Craft says so, also in red in the list before the start, and tells you when only a longer cutter would help. The field shows how deep the cutter may go and warns when too little shank stays in the collet. Tools without a value behave as before.
 - **Collet nut per machine** (tab Machine, spindle): ER11, ER16, ER20, ER25, ER32 or your own size. The simulation draws this nut and uses the real stick-out and nut size for its collision check; until now it guessed both. The G-code does not change. Not yet tried on a real machine.
+- **3D milling: cut the finished part out of the sheet.** With the new checkbox "Cut the part out", an end mill runs around the outline of the model as the last step, down through the material. It goes down on a slope along the line, openings come before the outline, and holding tabs (number, width and height can be set) keep the part in place. Where no tab fits, a thin layer stays at the bottom. CNC Craft warns when no tabs are used, when the flutes are shorter than the cut and when the collet nut would hit the material. Off each time the window opens; without it the G-code is the same as before. Not for milling from both sides or with the rotary axis. Not yet tried on a real machine.
+- **Outline of a 3D model as lines.** "Outline to the drawing" in the 3D milling window adds the outline seen from above, with its openings, at the same place on the bed.
 
 ## 0.6.1 Beta
 

@@ -21,6 +21,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 mod water;
 #[path = "cam3dmore.rs"]
 mod more;
+#[path = "cam3dcut.rs"]
+mod cut;
+#[allow(unused_imports)] // nur das Programm ohne Tauri holt den Umriss in die Zeichnung
+pub use cut::{outline, Ring};
 
 pub type Tri = [[f64; 3]; 3];
 type P2 = [f64; 2];
@@ -898,6 +902,9 @@ pub struct Job {
     /// zuletzt Linien auf die geschlichtete Modellfläche gravieren (Art 2)
     #[serde(default)]
     pub engrave: Option<more::Engrave>,
+    /// ganz zuletzt das Teil aus der Platte schneiden (Art 3)
+    #[serde(default)]
+    pub cutout: Option<cut::Cutout>,
 }
 
 /// Eine zusammenhängende Bahn im Vorschub. kind 0 = Schruppen, 1 = Schlichten.
@@ -1006,6 +1013,10 @@ pub fn compute(src: &[Tri], job: &Job, cancel: &AtomicBool, prog: Progress) -> R
             return Err("engrave needs finishing everywhere".into());
         }
         out.extend(more::engrave(&model, e, cancel)?);
+    }
+    if let Some(c) = &job.cutout {
+        prog(1.0, "cut");
+        out.extend(cut::cut(&mut model, p, c, cancel)?);
     }
     prog(1.0, "done");
     Ok(out)
@@ -2212,6 +2223,7 @@ mod tests {
             faces: vec![],
             faces_more: 0.0,
             engrave: None,
+            cutout: None,
         }
     }
 
@@ -2293,6 +2305,7 @@ mod tests {
             faces: vec![],
             faces_more: 0.0,
             engrave: None,
+            cutout: None,
         };
         // Wie im Dialog: Oberkante 0, Unterkante wird von place() genau auf `height` gestreckt
         let cancel = AtomicBool::new(false);
@@ -2393,6 +2406,7 @@ mod tests {
             faces: vec![],
             faces_more: 0.0,
             engrave: None,
+            cutout: None,
         }
     }
     fn run(j: &Job) -> Vec<Path> {
@@ -2528,6 +2542,7 @@ mod tests {
                 rough: Some(ToolOp { diameter: 6.0, step_down: 2.0, step_over: 2.5, allowance: 0.4, ..Default::default() }),
                 finish: Some(ToolOp { ball, diameter: 3.0, step_over: 0.5, dir: "z".into(), tolerance: 0.01, ..Default::default() }),
                 stock_top: 0.0, floor: None, bounds: None, faces: vec![], faces_more: 0.0, engrave: None,
+            cutout: None,
             };
             let p = compute(&tris, &j, &AtomicBool::new(false), &|_, _| {}).unwrap();
             let m = Model::new(place(&tris, &j.place), -10.0);

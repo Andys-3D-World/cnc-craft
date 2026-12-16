@@ -144,12 +144,13 @@ pub fn index_scene(mat: &str, rot_tris: &[f32]) -> Built {
     b
 }
 
-/// Fräser je Abschnitt des G-Codes (simulate in c3dh.rs): Schruppen, Schlichten, Gravieren – nur Arbeiten mit Bahnen
+/// Fräser je Abschnitt des G-Codes (simulate in c3dh.rs): Schruppen, Schlichten, Gravieren, Ausschneiden – nur Arbeiten mit Bahnen
 pub fn carve_tools(m: &MCam, tools: &[Value], kinds: &[u32]) -> Vec<Option<carvesim::Tool>> {
     let mut out = vec![];
-    for (on, id, kind) in [("rough", "roughTool", 0u32), ("finish", "finishTool", 1), ("engrave", "engraveTool", 2)] {
+    for (on, id, kind) in [("rough", "roughTool", 0u32), ("finish", "finishTool", 1), ("engrave", "engraveTool", 2), ("cut", "cutTool", 3)] {
         let use_it = match kind {
             2 => mc::engrave_on(m, tools),
+            3 => mc::cut_on(m, tools),
             _ => m.b(on),
         };
         let Some(t) = crate::reliefcam::tool(tools, &m.v(id)).filter(|_| use_it && kinds.contains(&kind)) else { continue };

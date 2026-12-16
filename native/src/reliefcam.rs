@@ -485,9 +485,9 @@ pub struct GcCtx<'a> {
     pub change: &'a dyn Fn(usize, bool, bool) -> String,
 }
 
-const GC3D_TEXTS: [&str; 20] = [
+const GC3D_TEXTS: [&str; 21] = [
     "c3d.gcHead", "gc.unitMm", "gc.absolute", "gc.safeZ", "gc.toolList", "gc.toolListItem", "gc.spindleOff", "gc.toolLoad", "gc.toolChange", "gc.tool",
-    "gc.spindleOn", "gc.spinUp", "gc.feed", "c3d.gcRough", "c3d.gcFinish", "c3d.gcEngrave", "c3d.gcLayer", "r3d.gcSide", "gc.park", "gc.end",
+    "gc.spindleOn", "gc.spinUp", "gc.feed", "c3d.gcRough", "c3d.gcFinish", "c3d.gcEngrave", "nat.cut3.gc", "c3d.gcLayer", "r3d.gcSide", "gc.park", "gc.end",
 ];
 
 /// Zusätze beim 3D-Fräsen eines Modells (modelcam.rs): Gravieren auf der Fläche (Werkzeug-Kennung, Tiefe, Zustellung)
@@ -495,6 +495,8 @@ const GC3D_TEXTS: [&str; 20] = [
 #[derive(Default, Clone)]
 pub struct Extra {
     pub engrave: Option<(Value, f64, f64)>,
+    /// Ausschneiden zuletzt (Werkzeug-Kennung, Tiefe, Zustellung)
+    pub cut: Option<(Value, f64, f64)>,
     pub rotary: &'static str,
 }
 
@@ -533,8 +535,9 @@ fn gc_op(c: &Cam, tools: &[Value], rough: bool, g: &GcCtx) -> Result<Option<gcod
         gc_op_of(tools, c.finish, &c.finish_tool, c.finish_down, 0.0, g)
     }
 }
-fn gc_engrave(tools: &[Value], ex: &Extra, g: &GcCtx) -> Result<Option<gcode3d::Op>, ()> {
-    match &ex.engrave {
+/// Gravieren und Ausschneiden: Kennung, Tiefe, Zustellung
+fn gc_extra(tools: &[Value], x: &Option<(Value, f64, f64)>, g: &GcCtx) -> Result<Option<gcode3d::Op>, ()> {
+    match x {
         Some((id, depth, down)) => gc_op_of(tools, true, id, *down, *depth, g),
         None => Ok(None),
     }
@@ -546,7 +549,8 @@ fn gc_job(c: &Cam, tools: &[Value], name: &str, g: &GcCtx, tx: &Texts, ex: &Extr
         name: jobtext::ascii(name),
         rough: gc_op(c, tools, true, g)?,
         finish: gc_op(c, tools, false, g)?,
-        engrave: gc_engrave(tools, ex, g)?,
+        engrave: gc_extra(tools, &ex.engrave, g)?,
+        cutout: gc_extra(tools, &ex.cut, g)?,
         texts,
         spindle: g.spindle.to_string(),
         tool_table: g.table,
@@ -584,10 +588,10 @@ pub fn gcode_ex(paths: &[gcode3d::Path], c: &Cam, tools: &[Value], name: &str, g
 pub fn stats_ex(paths: &[gcode3d::Path], c: &Cam, tools: &[Value], ex: &Extra) -> [f64; 3] {
     let none = |_: usize, _: bool, _: bool| String::new();
     let g = GcCtx { table: false, foreign: false, spindle: "M3", own: None, mill_spindle: None, change: &none };
-    match (gc_op(c, tools, true, &g), gc_op(c, tools, false, &g), gc_engrave(tools, ex, &g)) {
-        (Ok(r), Ok(f), Ok(e)) => {
+    match (gc_op(c, tools, true, &g), gc_op(c, tools, false, &g), gc_extra(tools, &ex.engrave, &g), gc_extra(tools, &ex.cut, &g)) {
+        (Ok(r), Ok(f), Ok(e), Ok(k)) => {
             let feed = |o: &Option<gcode3d::Op>| o.as_ref().map_or(f64::NAN, |o| o.tool.feedrate);
-            gcode3d::stats(paths, feed(&r), feed(&f), feed(&e))
+            gcode3d::stats(paths, feed(&r), feed(&f), feed(&e), feed(&k))
         }
         _ => [0.0; 3],
     }

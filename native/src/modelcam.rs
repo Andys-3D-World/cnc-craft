@@ -5,13 +5,14 @@
 //! Der G-Code kommt wie beim Relief aus `src-wasm/gcode3d.rs` (reliefcam::gcode).
 //! Dazu wie in der App: nur gewählte Flächen (Dreiecks-Nummern aus dem 3D-Bild, facepick.rs), Gravieren der gewählten
 //! Formen der Zeichnung auf die geschlichtete Fläche (cam3dmore.rs) und die Drehachse (rundum / mehrere Seiten: modelrot.rs).
+//! Neu gegenüber der App: das fertige Teil mit Haltestegen aus der Platte schneiden (cam3dcut.rs).
 //! Ein Relief (reliefwin.rs) öffnet dasselbe Fenster (`relief_defaults`): eigene Lage und Materialdicke, nur im Rechteck,
 //! eigene Warnungen, kein Fräsen von beiden Seiten.
 //! Zwillings-Tests: `tests/fixtures/model-cam-twins.json` (native/tests/model-cam-fixtures.ts), fürs Relief in reliefcam.rs.
 use crate::gcode::{js_roundtrip, truthy};
 use crate::gcodesim::mx;
 use crate::jobtext::{js_number, js_string};
-use crate::jsmath::to_fixed;
+use crate::jsmath::{js_num, to_fixed};
 use crate::relief::HeightField;
 use crate::reliefcam::{self as rc, Cam};
 use crate::texts::Texts;
@@ -20,7 +21,7 @@ use crate::{cam3d, gcode3d};
 use serde_json::{json, Map, Value};
 
 /// Zahlenfelder des Fensters: Schlüssel, Text, Schritt, Einheit (wie in cam3dw.rs)
-pub const NUMS: [(&str, &str, f64, &str); 28] = [
+pub const NUMS: [(&str, &str, f64, &str); 33] = [
     ("x0", "c3d.posX", 0.1, "mm"),
     ("y0", "c3d.posY", 0.1, "mm"),
     ("sizeX", "c3d.sizeX", 0.1, "mm"),
@@ -49,7 +50,17 @@ pub const NUMS: [(&str, &str, f64, &str); 28] = [
     ("fmore", "c3d.facesMore", 0.5, "mm"),
     ("engraveDepth", "c3d.engraveDepth", 0.05, "mm"),
     ("engraveDown", "c3d.stepDown", 0.05, "mm"),
+    ("cutDown", "c3d.stepDown", 0.1, "mm"),
+    ("cutThrough", "nat.cut3.through", 0.1, "mm"),
+    ("cutTabs", "nat.cut3.tabs", 1.0, ""),
+    ("cutTabW", "nat.cut3.tabW", 0.5, "mm"),
+    ("cutTabH", "nat.cut3.tabH", 0.5, "mm"),
 ];
+
+/// Fräser, mit denen sich ein Teil senkrecht ausschneiden lässt
+pub const CUT_TYPES: [&str; 2] = ["endmill", "bullnose"];
+/// höchstens so viele Stege je Umriss
+const MAX_TABS: f64 = 24.0;
 
 /// `+v.toFixed(2)`
 fn fix2(v: f64) -> f64 {
@@ -153,6 +164,17 @@ impl MCam {
             self.set("finishDown", jv(fix2(if z == 0.0 || z.is_nan() { 1.0 } else { z })));
         }
     }
+    /// Zustellung vom Fräser zum Ausschneiden
+    pub fn cut_defaults(&mut self, tools: &[Value]) {
+        if let Some(t) = self.cut_tool(tools).cloned() {
+            let z = js_number(t.get("stepZ"));
+            self.set("cutDown", jv(fix2(if z > 0.0 { z } else { 1.0 })));
+        }
+    }
+    /// Fräser zum Ausschneiden (nur gerade Fräser)
+    pub fn cut_tool<'a>(&self, tools: &'a [Value]) -> Option<&'a Value> {
+        self.tool(tools, "cutTool").filter(|t| t.get("type").and_then(Value::as_str).is_some_and(|k| CUT_TYPES.contains(&k)))
+    }
 }
 
 /// Startwerte (cam3d_open, ohne Relief): Maße vom Modell, Werkzeuge, gemerkte Werte, Werkzeug-Werte, zwei Seiten
@@ -231,6 +253,14 @@ pub fn defaults(pos: &[f32], tools: &[Value], stored: Option<&Value>) -> MCam {
         ("engraveTool", pick(&["vbit", "taper", "chamfer", "ball"])),
         ("engraveDepth", json!(0.5)),
         ("engraveDown", json!(0.25)),
+        ("cut", json!(false)),
+        ("cutTool", pick(&CUT_TYPES)),
+        ("cutDown", json!(1)),
+        ("cutThrough", json!(0.2)),
+        ("cutInner", json!(true)),
+        ("cutTabs", json!(4)),
+        ("cutTabW", json!(6)),
+        ("cutTabH", json!(2)),
     ] {
         o.insert(k.into(), v);
     }
@@ -239,6 +269,8 @@ pub fn defaults(pos: &[f32], tools: &[Value], stored: Option<&Value>) -> MCam {
         for k in [
             "x0", "y0", "keep", "margin", "rough", "allow", "finish", "dir", "tol", "rmode", "rcore", "rsides", "rdir", "angle", "curved", "flats", "fang", "fmore", "flip", "tabs",
             "tabW", "tabH", "pinDia", "pinDepth", "adaptive", "slopeMin", "slopeMax", "engrave", "engraveDepth", "engraveDown",
+            // ob ausgeschnitten wird, merkt sich das Fenster bewusst nicht: durch das Material geht es nur, wenn man es will
+            "cutThrough", "cutInner", "cutTabs", "cutTabW", "cutTabH",
         ] {
             if let Some(v) = sv.get(k) {
                 o.insert(k.into(), v.clone());
@@ -251,7 +283,7 @@ pub fn defaults(pos: &[f32], tools: &[Value], stored: Option<&Value>) -> MCam {
         if !(2.0..=12.0).contains(&rs) {
             o.insert("rsides".into(), json!(2));
         }
-        for k in ["roughTool", "finishTool", "roughRest", "finishRest", "engraveTool"] {
+        for k in ["roughTool", "finishTool", "roughRest", "finishRest", "engraveTool", "cutTool"] {
             if let Some(v) = sv.get(k).filter(|v| rc::tool(tools, v).is_some()) {
                 o.insert(k.into(), v.clone());
             }
@@ -260,6 +292,7 @@ pub fn defaults(pos: &[f32], tools: &[Value], stored: Option<&Value>) -> MCam {
     let mut m = MCam { o, pos: pos.iter().map(|v| *v as f64).collect(), lo, hi, span, uc: None, rot_on: false, relief: None };
     m.tool_defaults(tools, true);
     m.tool_defaults(tools, false);
+    m.cut_defaults(tools);
     m.two_defaults();
     m
 }
@@ -286,7 +319,8 @@ pub fn min_of(k: &str) -> f64 {
     match k {
         "x0" | "y0" => -1e6,
         "angle" => -360.0,
-        "allow" | "rcore" | "fang" | "fmore" | "under" | "pinDia" | "pinDepth" | "slopeMin" | "slopeMax" => 0.0,
+        "allow" | "rcore" | "fang" | "fmore" | "under" | "pinDia" | "pinDepth" | "slopeMin" | "slopeMax" | "cutThrough" | "cutTabs" => 0.0,
+        "cutTabW" | "cutTabH" => 0.5,
         "rsides" => 2.0,
         _ => 0.001,
     }
@@ -294,8 +328,8 @@ pub fn min_of(k: &str) -> f64 {
 
 /// Eingabe in ein Zahlenfeld: true = übernommen; false = verworfen (das Feld zeigt den alten Wert)
 pub fn input(m: &mut MCam, k: &str, v: f64) -> bool {
-    let v = if k == "rsides" { crate::jsmath::js_round(v) } else { v };
-    if !v.is_finite() || v < min_of(k) || (k == "rsides" && v > 12.0) || ((k == "slopeMin" || k == "slopeMax") && v > 90.0) {
+    let v = if k == "rsides" || k == "cutTabs" { crate::jsmath::js_round(v) } else { v };
+    if !v.is_finite() || v < min_of(k) || (k == "rsides" && v > 12.0) || (k == "cutTabs" && v > MAX_TABS) || ((k == "slopeMin" || k == "slopeMax") && v > 90.0) {
         return false;
     }
     let old = m.n(k);
@@ -416,7 +450,20 @@ pub fn warnings(m: &mut MCam, tools: &[Value], tx: &Texts, rot: Option<(&crate::
                 let s = |k: &str| t.get(k).map(js_string).unwrap_or_else(|| "undefined".into());
                 w.push(tx.tv("c3d.warnFlute", &[("name", s("name")), ("l", s("fluteLen")), ("h", m.s("height"))]));
             }
-            w.extend(crate::stickout::warning(t, deep, tx));
+            // schneidet derselbe Fräser auch aus, zählt die größere Tiefe (unten)
+            if !(cut_on(m, tools) && m.v("cutTool") == *id) {
+                w.extend(crate::stickout::warning(t, deep, tx));
+            }
+        }
+    }
+    if let Some(t) = m.cut_tool(tools).filter(|_| cut_on(m, tools)) {
+        let (d, fl) = (cut_depth(m), js_number(t.get("fluteLen")));
+        if fl > 0.0 && fl < d {
+            w.push(tx.tv("nat.cut3.flute", &[("name", t.get("name").map(js_string).unwrap_or_default()), ("l", js_num(fl)), ("d", js_num(d))]));
+        }
+        w.extend(crate::stickout::warning(t, d, tx));
+        if m.n("cutTabs") == 0.0 {
+            w.push(tx.t("nat.cut3.noTabs"));
         }
     }
     if m.relief.is_some() {
@@ -485,6 +532,15 @@ pub fn engrave_on(m: &MCam, tools: &[Value]) -> bool {
     m.b("engrave") && m.flat() && two(m, tools).is_none()
 }
 
+/// Ausschneiden eingeschaltet und hier möglich (flach, nicht von beiden Seiten – dort halten die Stege auf der Trennhöhe)?
+pub fn cut_on(m: &MCam, tools: &[Value]) -> bool {
+    m.b("cut") && m.flat() && two(m, tools).is_none()
+}
+/// Tiefe beim Ausschneiden: durch das Material und ein Stück weiter
+pub fn cut_depth(m: &MCam) -> f64 {
+    fix2(m.n("thick").max(m.n("height")) + m.n("cutThrough"))
+}
+
 /// Linien zum Gravieren: gewählte Formen der Zeichnung in mm (Zeichnung: 2 Pixel je mm, Y wie auf dem Bett);
 /// geschlossene Formen wieder bis zum Anfang (engrave_lines in c3dh.rs)
 pub fn engrave_lines(shapes: &[&Value]) -> Vec<Vec<[f64; 2]>> {
@@ -525,13 +581,27 @@ fn job_more(m: &MCam, tools: &[Value], pk: &Picks) -> Map<String, Value> {
         e.insert("paths".into(), json!(pk.lines.iter().map(|l| l.iter().map(|p| json!([jv(p[0]), jv(p[1])])).collect::<Vec<_>>()).collect::<Vec<_>>()));
         more.insert("engrave".into(), Value::Object(e));
     }
+    if let Some(t) = m.cut_tool(tools).filter(|_| cut_on(m, tools)) {
+        // Gefälle beim Eintauchen: was der Fräser beim Eintauchen verträgt, höchstens seine Rampe (sonst 15°)
+        let f = |k: &str, d: f64| t.get(k).and_then(Value::as_f64).filter(|v| *v > 0.0).unwrap_or(d);
+        let plunge = f("plungeFeed", crate::photocalc::DEFAULT_PLUNGE) / f("feedrate", 600.0).max(10.0);
+        let slope = plunge.min(f("rampAngle", 15.0).min(45.0).to_radians().tan()).clamp(0.02, 0.5);
+        more.insert(
+            "cutout".into(),
+            json!({
+                "diameter": jv(rc::cut_diameter(t)), "stepDown": m.v("cutDown"), "depth": jv(cut_depth(m)), "thick": jv(m.n("thick").max(m.n("height"))),
+                "tabs": jv(m.n("cutTabs")), "tabW": m.v("cutTabW"), "tabH": m.v("cutTabH"), "inner": m.b("cutInner"), "slope": jv(slope),
+            }),
+        );
+    }
     more
 }
 
 /// Gravieren und Drehachse für den G-Code
 pub fn extra(m: &MCam, tools: &[Value], rotary: &'static str) -> rc::Extra {
     let engrave = m.tool(tools, "engraveTool").filter(|_| engrave_on(m, tools)).map(|_| (m.v("engraveTool"), m.n("engraveDepth"), m.n("engraveDown")));
-    rc::Extra { engrave, rotary }
+    let cut = m.cut_tool(tools).filter(|_| cut_on(m, tools)).map(|_| (m.v("cutTool"), cut_depth(m), m.n("cutDown")));
+    rc::Extra { engrave, cut, rotary }
 }
 
 /// Auftrag an `cam3d.rs` wie computePaths3d ihn schickt; mit zwei Seiten die Werte der Seite
@@ -572,11 +642,18 @@ pub fn refuse_with(m: &MCam, tools: &[Value], tx: &Texts, pk: &Picks) -> Option<
         return Some(tx.t("c3d.noTools"));
     }
     let (rough, finish) = (op(m, tools, true).is_some(), op(m, tools, false).is_some());
-    if !rough && !finish {
+    let cut = cut_on(m, tools);
+    if !rough && !finish && !cut {
         return Some(tx.t("c3d.noOp"));
     }
     if !m.flat() {
         return None;
+    }
+    if cut && m.cut_tool(tools).is_none() {
+        return Some(tx.t("nat.cut3.noTool"));
+    }
+    if cut && m.n("cutTabs") > 0.0 && m.n("cutTabH") >= m.n("thick") {
+        return Some(tx.t("nat.cut3.tabHigh"));
     }
     if two_error(m, tools, tx).is_some() {
         return Some(String::new());
@@ -637,6 +714,19 @@ pub fn compute_input_with(m: &MCam, tools: &[Value], pk: &Picks) -> Result<(Vec<
     Ok((pos, job, s))
 }
 
+/// Umriss des Modells von oben als Formen für die Zeichnung, an derselben Stelle auf dem Bett (2 Pixel je mm)
+pub fn outline_shapes(rings: &[cam3d::Ring], seed: &mut u64) -> Vec<Value> {
+    let mut out: Vec<Value> = rings
+        .iter()
+        .map(|r| {
+            let pts: Vec<crate::shapes::Pt> = r.pts.iter().map(|p| crate::shapes::Pt { x: p[0] * 2.0, y: p[1] * 2.0 }).collect();
+            crate::edit::polyline(seed, &pts, true, if r.inner { "inside" } else { "outside" })
+        })
+        .collect();
+    crate::import::assign_parts(&mut out, seed);
+    out
+}
+
 /// Nach dem Rechnen: bei zwei Seiten Höhen auf die Material-Oberkante, vorneweg die Löcher für die Passstifte
 pub fn finish_paths(m: &MCam, tools: &[Value], side: Option<&twoside3d::Side>, paths: &[cam3d::Path]) -> Vec<gcode3d::Path> {
     let mut gp = rc::to_gcode_paths(paths);
@@ -695,6 +785,65 @@ mod tests {
     }
     fn cube() -> Vec<f32> {
         crate::modelcore::tests::cube(0.0, 0.0, 0.0, 30.0, 20.0, 8.0).into_iter().flatten().collect()
+    }
+
+    #[test]
+    fn cut_out_comes_last_and_leaves_tabs() {
+        use std::sync::atomic::AtomicBool;
+        let mut ts = tools();
+        ts[0]["fluteLen"] = json!(22);
+        let tx = Texts::new("en");
+        let mut m = defaults(&cube(), &ts, Some(&json!({ "cut": true, "cutTabs": 2 })));
+        // ob ausgeschnitten wird, wird nicht gemerkt; die Werte schon
+        assert!(!m.b("cut") && m.n("cutTabs") == 2.0 && m.n("cutDown") == 2.0 && m.n("thick") == 10.0);
+        let no = cam_job(&m, &ts, None);
+        assert!(no.get("cutout").is_none());
+        m.set("cut", json!(true));
+        let (pos, job, _) = compute_input(&m, &ts).unwrap();
+        let paths = cam3d::compute(&rc::model(&pos).unwrap(), &job, &AtomicBool::new(false), &|_, _| {}).unwrap();
+        assert_eq!(paths.iter().filter(|p| p.kind == 3).count(), 1);
+        assert_eq!(paths.last().unwrap().kind, 3);
+        let gp = finish_paths(&m, &ts, None, &paths);
+        let cut: Vec<gcode3d::Path> = gp.into_iter().filter(|p| p.kind == 3).collect();
+        assert_eq!(z_range(&cut), (-10.2f32 as f64, 0.0));
+        let change = |n: usize, _: bool, _: bool| format!("M0 T{n} ");
+        let g = rc::GcCtx { table: false, foreign: false, spindle: "M3", own: None, mill_spindle: None, change: &change };
+        let gp = finish_paths(&m, &ts, None, &paths);
+        let text = rc::gcode_ex(&gp, &as_cam(&m), &ts, "cube", &g, &tx, &extra(&m, &ts, "")).unwrap();
+        let tail = text.split("(Cut the part out, 10.2 mm deep)").nth(1).expect("cut section");
+        // nach dem Schlichten (Kugel) wieder der Schaftfräser
+        assert!(text.matches("M0 T1").count() == 1 && text.matches("M0 T2").count() == 1, "{text}");
+        // sanft von der Oberfläche aus, unten Stege 2 mm hoch, nirgends tiefer als 10,2
+        assert!(tail.contains("G1 Z0.000") && tail.contains("Z-8.000") && tail.contains("Z-10.200"), "{tail}");
+        let s = rc::stats_ex(&gp, &as_cam(&m), &ts, &extra(&m, &ts, ""));
+        m.set("cut", json!(false));
+        let less: Vec<gcode3d::Path> = finish_paths(&m, &ts, None, &paths).into_iter().filter(|p| p.kind != 3).collect();
+        assert!(s[2] > rc::stats_ex(&less, &as_cam(&m), &ts, &extra(&m, &ts, ""))[2]);
+        // Warnungen: ohne Stege, Überstand zu kurz (einmal, mit der großen Tiefe); falscher Fräser wird abgelehnt
+        m.set("cut", json!(true));
+        m.set("cutTabs", json!(0));
+        ts[0]["stickout"] = json!(5);
+        let w = warnings(&mut m, &ts, &tx, None);
+        assert!(w.contains(&tx.t("nat.cut3.noTabs")) && w.iter().filter(|x| x.contains("10.2 mm")).count() == 1, "{w:?}");
+        m.set("cutTool", json!("b3"));
+        assert_eq!(refuse(&m, &ts, &tx), Some(tx.t("nat.cut3.noTool")));
+        // von beiden Seiten halten die Stege auf der Trennhöhe: dort gibt es das nicht
+        m.set("two", json!(true));
+        assert!(!cut_on(&m, &ts));
+    }
+
+    #[test]
+    fn outline_goes_to_its_place_in_the_drawing() {
+        let m = defaults(&cube(), &tools(), None);
+        let pos: Vec<f32> = m.pos.iter().map(|v| *v as f32).collect();
+        let pl = cam3d::Place { x0: 10.0, y0: 10.0, size_x: 30.0, size_y: 20.0, height: 8.0 };
+        let r = cam3d::outline(&rc::model(&pos).unwrap(), &pl, &std::sync::atomic::AtomicBool::new(false)).unwrap();
+        let s = outline_shapes(&r, &mut 1);
+        let n = |k: &str| js_number(s[0].get(k));
+        assert_eq!((s.len(), &s[0]["millingMode"]), (1, &json!("outside")));
+        for (k, v) in [("x", 20.0), ("y", 20.0), ("w", 60.0), ("h", 40.0)] {
+            assert!((n(k) - v).abs() < 0.1, "{k} {}", s[0]);
+        }
     }
 
     #[test]
