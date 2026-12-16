@@ -583,15 +583,18 @@ mod tests {
         let tx = en();
         let (mut link, b) = setup();
         let mut r = Runner::default();
-        load(&mut r, &mut link, "G21 G90\nG0 X10 Y10\nG999 X1\nG1 X20 F300\nM30");
+        // lang genug, dass der Lauf beim Nachsehen unten noch nicht fertig ist
+        let long = format!("G21 G90\nG0 X10 Y10\nG999 X1\n{}M30", "G1 X20 F300\n".repeat(20_000));
+        load(&mut r, &mut link, &long);
         let before = b.sim.lock().unwrap().pos;
         assert!(r.card_click(&mut link, "p", None, To::Check, Instant::now(), &tx).is_empty());
         let out = frames(&mut r, &mut link, |r, _| !r.busy());
         assert_eq!(out.last(), Some(&tx.t("chk.entering")), "{out:?}");
         // von jetzt an gilt die Verbindung als belegt: kein zweiter Start, keine Handzeile
-        assert!(link.has_job() && link.send("G0 X0").is_err() && r.live_floor(&link).is_none());
+        let hand = link.send("G0 X0");
+        assert!(link.has_job() && hand.is_err() && r.live_floor(&link).is_none(), "{hand:?} {:?}", b.lines());
         until(&mut link, |l| l.check_done.is_some());
-        assert_eq!(r.check_rx.take().unwrap().recv_timeout(Duration::from_secs(3)).unwrap(), Ok(5));
+        assert_eq!(r.check_rx.take().unwrap().recv_timeout(Duration::from_secs(3)).unwrap(), Ok(20_004));
         let v = link.check_done.take().unwrap();
         let (_, rep) = crate::chkrun::finished(&v, &r.check_origin, None, &tx);
         assert_eq!((rep.count, rep.left, rep.list[0].line, rep.list[0].code), (1, true, 2, 20), "{rep:?}");

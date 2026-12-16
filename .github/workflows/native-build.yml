@@ -47,8 +47,8 @@ jobs:
       - name: Tests (ohne Maschine)
         if: matrix.name == 'linux' || matrix.name == 'windows'
         continue-on-error: true
-        # die Schein-Boards laufen in echter Zeit: auf den kleinen Windows-Rechnern nur zwei Tests zugleich
-        run: cargo test --release --locked ${{ matrix.name == 'windows' && '-- --test-threads=2' || '' }}
+        # die Schein-Boards laufen in echter Zeit: auf den kleinen Windows-Rechnern ein Test nach dem anderen
+        run: cargo test --release --locked ${{ matrix.name == 'windows' && '-- --test-threads=1' || '' }}
         working-directory: native
       - name: Pakete bauen
         shell: bash

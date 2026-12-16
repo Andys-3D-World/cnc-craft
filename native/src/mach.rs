@@ -806,6 +806,10 @@ impl Link {
     /// Err: "job", "hold" (Vorschub-Halt: die Zeile liefe erst nach „Weiter“), "wait" (steht noch nicht sicher)
     pub fn hand_ok(&self) -> Result<(), String> {
         let c = self.c()?;
+        // Prüf-Lauf: vom Klick an gesperrt – der Faden, der ihn einschaltet, hat die Steuerung vielleicht noch nicht belegt
+        if self.checking {
+            return Err("job".into());
+        }
         if !self.has_job() {
             return Ok(());
         }

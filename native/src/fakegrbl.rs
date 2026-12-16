@@ -323,7 +323,7 @@ impl Board {
             queue: VecDeque::new(),
             cur: None,
             // der Rechner bei GitHub (Windows) kommt bei zehnfachem Tempo mit dem Anhalten nicht nach
-            speed: if cfg!(windows) { 4.0 } else { 10.0 },
+            speed: if cfg!(windows) { 2.0 } else { 10.0 },
             contact,
             invert_z: false,
             settings: DEFAULT_SETTINGS.into(),
