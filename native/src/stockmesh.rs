@@ -10,6 +10,7 @@
 //! Farbe: Fräse flach nach Höhe im Shader (Look wie STOCK_FS: Kernfarbe, dunkler nach Tiefe, Sperrholz-Lagen), sonst je
 //! Ecke (Brandspur, Anlauffarbe). Abweichung von der App: die Schwelle „Stufe“ ist höchstens 0,5 mm (die App rechnet auf
 //! dem vollen Raster, hier ist es verkleinert). Nur Anzeige – nichts geht an die Maschine.
+use crate::cutedge::Cuts;
 use crate::simmatview::{Look, Snap};
 use eframe::egui::{self, epaint::Vertex, Color32, Pos2, Rect};
 use std::f64::consts::TAU;
@@ -230,6 +231,39 @@ pub fn edges(h: &[f32], nx: usize, ny: usize, cell: f64, step: f64) -> Vec<Optio
     out
 }
 
+/// Kanten aus den gefahrenen Bahnen: jeder Punkt an einer Stufe rückt auf den Rand der Fräserspur in halber Höhe der Stufe
+fn exact_edges(s: &Snap, h: &[f32], step: f64, q: &Cuts) -> Vec<Option<Edge>> {
+    let (nx, ny) = (s.nx, s.ny);
+    let mut out = vec![None; nx * ny];
+    let rows = ny.div_ceil(std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(1, 8));
+    std::thread::scope(|sc| {
+        for (b, part) in out.chunks_mut(rows * nx).enumerate() {
+            sc.spawn(move || {
+                for (k, e) in part.iter_mut().enumerate() {
+                    let (i, j) = (k % nx, b * rows + k / nx);
+                    let z0 = h[j * nx + i];
+                    let mut far = z0;
+                    for jj in j.saturating_sub(1)..(j + 2).min(ny) {
+                        for &z in &h[jj * nx + i.saturating_sub(1)..jj * nx + (i + 2).min(nx)] {
+                            if (z - z0).abs() > (far - z0).abs() {
+                                far = z;
+                            }
+                        }
+                    }
+                    if ((far - z0).abs() as f64) <= step {
+                        continue;
+                    }
+                    let (x, y) = (s.x0 + (i as f64 + 0.5) * s.cell, s.y0 + (j as f64 + 0.5) * s.cell);
+                    if let Some((sh, n)) = q.snap(x, y, (z0 + far) as f64 * 0.5, 2.2 * s.cell) {
+                        *e = Some(Edge { sh: [sh[0] / s.cell, sh[1] / s.cell], ang: (n[1].atan2(n[0]) / TAU + 0.5).rem_euclid(1.0) });
+                    }
+                }
+            });
+        }
+    });
+    out
+}
+
 // ------------------------------------------------------------------ Netz
 
 /// eine Ecke vor dem Abschneiden: Lage, Normale, Farbe ohne Licht, Maserung (mm), Wert für die Schwelle (≥ 0 bleibt)
@@ -240,6 +274,8 @@ struct V {
     c: P3,
     uv: [f32; 2],
     f: f32,
+    /// an einer Kante: Weg (mm) zurück auf die eigene Seite, dort wird Licht und Schatten gelesen
+    o: [f32; 2],
 }
 
 fn lerp_v(a: &V, b: &V, t: f32) -> V {
@@ -249,6 +285,7 @@ fn lerp_v(a: &V, b: &V, t: f32) -> V {
         c: mix(a.c, b.c, t),
         uv: [a.uv[0] + (b.uv[0] - a.uv[0]) * t, a.uv[1] + (b.uv[1] - a.uv[1]) * t],
         f: a.f + (b.f - a.f) * t,
+        o: [a.o[0] + (b.o[0] - a.o[0]) * t, a.o[1] + (b.o[1] - a.o[1]) * t],
     }
 }
 
@@ -287,7 +324,14 @@ pub struct Mesh {
 }
 
 impl Mesh {
+    /// ohne bekannte Bahnen: Kanten aus dem Raster geschätzt
+    #[cfg(test)]
     pub fn build(s: &Snap, lk: &Look) -> Mesh {
+        Mesh::build_exact(s, lk, None)
+    }
+
+    /// mit den gefahrenen Bahnen: Kanten genau (cutedge.rs)
+    pub fn build_exact(s: &Snap, lk: &Look, cuts: Option<&Cuts>) -> Mesh {
         // Laser/Plasma auf der Grafikkarte: Platte mit richtigen Schnittwänden (flatmesh.rs)
         if let (Some(f), Some(m), true) = (&s.plate, lk.mat, crate::mesh3d::ready()) {
             return Mesh::plate(s, f, m);
@@ -300,8 +344,17 @@ impl Mesh {
         let wrap = |j: i64| if cyl { j.rem_euclid(ny as i64) } else { j.clamp(0, ny as i64 - 1) };
         let hat = |i: i64, j: i64| hgt[wrap(j) as usize * nx + i.clamp(0, nx as i64 - 1) as usize] as f64;
         // Schwelle „Stufe“: 3 Zellen wie die App, höchstens 0,5 mm (verkleinertes Raster)
-        let step = (3.0 * s.cell).min(0.5).max(0.7 * s.cell);
-        let ed: Vec<Option<Edge>> = if mill && !cyl { edges(&hgt, nx, ny, s.cell, step) } else { vec![None; nx * ny] };
+        let mut step = (3.0 * s.cell).min(0.5).max(0.7 * s.cell);
+        let cuts = cuts.filter(|q| mill && !cyl && q.known());
+        // nur gerade Schaftfräser: auch die kleinen Stufen der einzelnen Durchgänge sind Kanten
+        if cuts.is_some_and(|q| q.flat_only) {
+            step = step.min(1.1 * s.cell);
+        }
+        let ed: Vec<Option<Edge>> = match cuts {
+            Some(q) => exact_edges(s, &hgt, step, q),
+            None if mill && !cyl => edges(&hgt, nx, ny, s.cell, step),
+            None => vec![None; nx * ny],
+        };
         let edge_on = mill && !cyl;
         let eat = |i: i64, j: i64| -> Option<Edge> { ed[wrap(j) as usize * nx + i.clamp(0, nx as i64 - 1) as usize] };
         // geglättete Höhe nur fürs Licht (HN/HS)
@@ -364,8 +417,11 @@ impl Mesh {
                 }
                 let d = s.v[k];
                 let f = if mill { if cyl { 1.0 } else { (z - floor) as f32 } } else { cut_at - d };
-                let uv = [(s.x0 + i as f64 * s.cell) as f32, (s.y0 + j as f64 * s.cell) as f32];
-                verts.push(V { p, n, c: color(z, d), uv, f });
+                // die Maserung bleibt liegen, wenn der Punkt auf die Kante rückt
+                let m = if cuts.is_some() { sh } else { [0.0; 2] };
+                let uv = [(s.x0 + (i as f64 + m[0]) * s.cell) as f32, (s.y0 + (j as f64 + m[1]) * s.cell) as f32];
+                let o = if cuts.is_some() { [(-sh[0] * s.cell) as f32, (-sh[1] * s.cell) as f32] } else { [0.0; 2] };
+                verts.push(V { p, n, c: color(z, d), uv, f, o });
             }
         }
         // Dreiecke der Oberfläche; flache Stücke als ein Viereck
@@ -436,7 +492,7 @@ impl Mesh {
         // Seiten: flach alle vier bis zur Unterseite; Drehachse Deckel an beiden Enden
         let mut side: Vec<[V; 3]> = Vec::new();
         let side_c = lk.core.map(|c| c * 0.92);
-        let sv = |p: P3, n: P3, uv: [f32; 2]| V { p, n, c: side_c, uv, f: 1.0 };
+        let sv = |p: P3, n: P3, uv: [f32; 2]| V { p, n, c: side_c, uv, f: 1.0, o: [0.0; 2] };
         if let Some(c) = &s.cyl {
             let ax = if c.along_y { [0.0, 1.0, 0.0] } else { [1.0, 0.0, 0.0] };
             for (i, sign) in [(0usize, -1.0f32), (nx - 1, 1.0)] {
@@ -485,7 +541,9 @@ impl Mesh {
             let mut verts = Vec::with_capacity((top.len() + side.len()) * 3);
             for tr in top.iter().chain(&side) {
                 for v in tr {
-                    verts.push(crate::mesh3d::Vtx { p: v.p, n: v.n, c: v.c, uv: v.uv });
+                    // Fräse flach: die Farbe kommt aus dem Material, der Platz trägt den Weg für die Licht-Karte
+                    let c = if mill && !cyl { [v.o[0], v.o[1], 0.0] } else { v.c };
+                    verts.push(crate::mesh3d::Vtx { p: v.p, n: v.n, c, uv: v.uv });
                 }
             }
             let nt = top.len() as u32 * 3;

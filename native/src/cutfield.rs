@@ -212,13 +212,16 @@ pub fn mill_map(l: &Live) -> Map {
     let px = |mm: f32| ((mm / cell).round() as usize).clamp(1, w.min(h).max(2) / 2);
     let (near, far) = (blur(&z, w, h, px(1.2)), blur(&z, w, h, px(4.0)));
     let sh = shadow(&z, w, h, cell);
+    // 1 = im Licht
+    let lit: Vec<f32> = sh.iter().map(|s| 1.0 - (s / (0.3 + 0.12 * s)).clamp(0.0, 1.0)).collect();
+    let soft = px(0.35).min(4);
     let mut out = vec![0u8; w * h * 4];
     // steiler als das ist eine Wand: zählt nicht zur Neigung der Fläche daneben
     let wall = 3.0 * cell;
     let rows = h.div_ceil(std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(1, 8));
     std::thread::scope(|s| {
         for (b, part) in out.chunks_mut(rows * w * 4).enumerate() {
-            let (z, near, far, sh) = (&z, &near, &far, &sh);
+            let (z, near, far, lit) = (&z, &near, &far, &lit);
             s.spawn(move || {
                 for (k, q) in part.chunks_exact_mut(4).enumerate() {
                     let (i, j) = (k % w, b * rows + k / w);
@@ -237,8 +240,25 @@ pub fn mill_map(l: &Live) -> Map {
                     let gy = side(if j > 0 { id - w } else { id }, if j + 1 < h { id + w } else { id });
                     let n = 1.0 / (gx * gx + gy * gy + 1.0).sqrt();
                     let ao = 1.0 - 0.34 * ((near[id] - z0) / 1.2).clamp(0.0, 1.0) - 0.36 * ((far[id] - z0) / 5.0).clamp(0.0, 1.0);
-                    let soft = 0.3 + 0.12 * sh[id];
-                    let lit = 1.0 - (sh[id] / soft).clamp(0.0, 1.0);
+                    // Rand des Schattens weich, nur auf derselben Fläche (sonst bliebe die Treppe des Rasters stehen)
+                    let (i0, i1) = (i.saturating_sub(soft), (i + soft).min(w - 1));
+                    let (j0, j1) = (j.saturating_sub(soft), (j + soft).min(h - 1));
+                    let l0 = lit[id];
+                    let same = [j0 * w + i0, j0 * w + i, j0 * w + i1, j * w + i0, j * w + i1, j1 * w + i0, j1 * w + i, j1 * w + i1].iter().all(|&o| (lit[o] - l0).abs() < 0.01);
+                    let lit = if same {
+                        l0
+                    } else {
+                        let (mut s, mut n) = (0f32, 0f32);
+                        for b in j0..=j1 {
+                            for o in b * w + i0..=b * w + i1 {
+                                if (z[o] - z0).abs() <= wall {
+                                    s += lit[o];
+                                    n += 1.0;
+                                }
+                            }
+                        }
+                        s / n.max(1.0)
+                    };
                     q[0] = byte(0.5 - 0.5 * gx * n);
                     q[1] = byte(0.5 - 0.5 * gy * n);
                     q[2] = byte(ao);

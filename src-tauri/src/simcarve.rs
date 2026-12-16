@@ -535,6 +535,8 @@ pub struct Live {
     discs: HashMap<i64, Kernel>,
     holders: HashMap<usize, Holder>,
     cyl: bool,
+    /// siehe set_fine()
+    fine: bool,
     face_of: Option<Vec<i16>>,
     face_rows: Vec<(f64, f64)>,
     j_lo: f64,
@@ -605,6 +607,7 @@ impl Live {
             discs: HashMap::new(),
             holders: HashMap::new(),
             cyl,
+            fine: false,
             face_of,
             face_rows,
             j_lo: 0.0,
@@ -626,6 +629,23 @@ impl Live {
         }
         let line = p.line[m.min(p.n - 1)] as usize;
         (self.sect.get(line).copied().unwrap_or(0) as usize).min(self.tools.len() - 1)
+    }
+
+    /// Form und Radius aller Fräser – für genaue Kanten im nativen Programm (native/src/cutedge.rs)
+    #[allow(dead_code)]
+    pub(crate) fn cutters(&self) -> Vec<(Profile, f64)> {
+        self.tools.iter().map(|t| (prof(t.as_ref()), mx(0.05, t.as_ref().and_then(|t| t.diameter).unwrap_or(3.0) / 2.0))).collect()
+    }
+    /// Fräser der Bewegung m
+    #[allow(dead_code)]
+    pub fn cutter_of(&self, m: usize) -> usize {
+        self.tool_idx(m)
+    }
+    /// schräges Eintauchen mit geradem Schaftfräser in feinen Schritten (sonst wird die Schräge eine Treppe). Nur fürs
+    /// Bild im nativen Programm; ohne diesen Schalter bleibt alles Punkt für Punkt wie simCarve.ts
+    #[allow(dead_code)]
+    pub fn set_fine(&mut self, on: bool) {
+        self.fine = on;
     }
 
     /// vorwärts bis Bewegung i zum Anteil u (i = n: alles)
@@ -685,7 +705,10 @@ impl Live {
         }
         let len = hypot3(dx, dy, dz) * (ub - ua);
         let step = mx(c * 0.7, mn(reach / 4.0, c * 3.0));
-        let n = mx(1.0, (len / step).ceil());
+        let mut n = mx(1.0, (len / step).ceil());
+        if self.fine && matches!(f, Profile::Flat { .. }) {
+            n = mx(n, mn(((zb - za).abs() / 0.02).ceil(), (len / (c * 0.25)).ceil()));
+        }
         let hd = *self.holders.entry(ti).or_insert_with(|| holder_for(self.tools[ti].as_ref()));
         let mk = self.p.kind[m];
         if let Some(fo) = &self.face_of {

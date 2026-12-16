@@ -916,6 +916,7 @@ mod machmesh;
 mod matlook;
 mod mattex;
 mod cutfield;
+mod cutedge;
 mod flatmesh;
 mod mesh3d;
 mod stockplate;

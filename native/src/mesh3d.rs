@@ -308,6 +308,9 @@ fn fs(i: VOut) -> @location(0) vec4<f32> {
   var b = cross(n, t);
   if (length(b) < 1e-3) { b = vec3<f32>(0.0, 1.0, 0.0); } else { b = normalize(b); }
   var end = 0.0;
+  // runde Wand: zwischen Längsholz (uv) und Hirnholz (uw) weich überblenden statt umspringen
+  var uw = uv; var wx = gx; var wy = gy;
+  var swap = 0.0;
   if (mode < 1.5 && pt.lk2.y <= 0.0) {
     if (cyl > 0.0) {
       // Drehteil: Drehspuren laufen um die Achse
@@ -319,36 +322,47 @@ fn fs(i: VOut) -> @location(0) vec4<f32> {
       t = vec3<f32>(0.0, -i.p.z / r, i.p.y / r);
       b = normalize(cross(n, t));
     } else if (abs(n.z) < 0.5) {
+      let f = smoothstep(-0.35, 0.35, abs(n.y) - abs(n.x));
+      end = 1.0 - f;
+      swap = min(f, 1.0 - f);
       if (abs(n.y) >= abs(n.x)) {
         uv = i.p.xz; gx = dx.xz; gy = dy.xz;
+        uw = vec2<f32>(i.p.z * 4.0, i.p.y); wx = vec2<f32>(dx.z * 4.0, dx.y); wy = vec2<f32>(dy.z * 4.0, dy.y);
         b = vec3<f32>(0.0, 0.0, 1.0);
       } else {
         // quer zur Faser: Hirnholz
         uv = vec2<f32>(i.p.z * 4.0, i.p.y); gx = vec2<f32>(dx.z * 4.0, dx.y); gy = vec2<f32>(dy.z * 4.0, dy.y);
+        uw = i.p.xz; wx = dx.xz; wy = dy.xz;
         t = vec3<f32>(0.0, 0.0, 1.0); b = vec3<f32>(0.0, 1.0, 0.0);
-        end = 1.0;
       }
     }
   }
   let K = 1.0 / 200.0;
   let s0 = textureSampleGrad(tile, samp, uv * K, gx * K, gy * K);
   // zweite, grobe Lage: große Flächen sehen nicht wie gefliest aus
-  let s1 = textureSampleGrad(tile, samp, uv * K * 0.23 + vec2<f32>(0.37, 0.61), gx * K * 0.23, gy * K * 0.23).rgb;
+  var s1 = textureSampleGrad(tile, samp, uv * K * 0.23 + vec2<f32>(0.37, 0.61), gx * K * 0.23, gy * K * 0.23).rgb;
+  var sc0 = s0.rgb;
+  if (swap > 0.0) {
+    sc0 = mix(sc0, textureSampleGrad(tile, samp, uw * K, wx * K, wy * K).rgb, swap);
+    s1 = mix(s1, textureSampleGrad(tile, samp, uw * K * 0.23 + vec2<f32>(0.37, 0.61), wx * K * 0.23, wy * K * 0.23).rgb, swap);
+  }
   let foot = max(0.1, 0.7 * max(length(gx), length(gy)));
   let hu = textureSampleGrad(tile, samp, (uv + vec2<f32>(foot, 0.0)) * K, gx * K, gy * K).a;
   let hv = textureSampleGrad(tile, samp, (uv + vec2<f32>(0.0, foot)) * K, gx * K, gy * K).a;
   let base = pt.base.rgb;
   let W = vec3<f32>(0.33, 0.4, 0.27);
   let broad = mix(1.0, (dot(s1, W) + 0.03) / (dot(base, W) + 0.03), 0.2);
-  var grain = (s0.rgb + 0.03) / (base + 0.03) * broad;
+  var grain = (sc0 + 0.03) / (base + 0.03) * broad;
   var metal = pt.mz.x;
   var rough = pt.mz.y;
-  var bump = pt.mz.z;
+  var bump = pt.mz.z * (1.0 - 2.0 * swap);
   var ao = 1.0;
   var lit = 1.0;
   let mk = pt.lk2.z;
   // ---- Karte über die Platte
-  let q = (i.p.xy + select(vec2<f32>(0.0), n.xy * 0.5, abs(n.z) < 0.7) - pt.mv.xy) * pt.mv.zw;
+  // gefräst: an der Kante auf der eigenen Seite lesen (Weg steht im Platz der Farbe), an der Wand davor
+  let own = select(vec2<f32>(0.0), i.c.xy, mode < 1.5 && mk > 0.5 && mk < 1.5);
+  let q = (i.p.xy + select(own, n.xy * 0.5, abs(n.z) < 0.7) - pt.mv.xy) * pt.mv.zw;
   let md = fwidth(i.p.xy) * pt.mv.zw;
   let m0 = textureSampleGrad(map, msamp, q, vec2<f32>(md.x, 0.0), vec2<f32>(0.0, md.y));
   if (mk > 0.5 && mk < 1.5) {

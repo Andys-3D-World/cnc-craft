@@ -10,6 +10,7 @@
 //! Gezeichnet wird ein verkleinertes Raster mit geglätteten Rändern wie die App (stockmesh.rs) – auf der Grafikkarte mit
 //! Tiefenpuffer und Maserung des Materials (mesh3d.rs), sonst von hinten nach vorn gemalt. Die Zahlen (Raster, Warnungen) sind die der App.
 //! Nur Anzeige – nichts geht an die Maschine.
+use crate::cutedge::Cuts;
 use crate::cutfield::{self, Field, Map};
 use crate::gcodesim::{hypot2, Program, MOVE_CUT};
 use crate::rotarystock::{self, RotaryStock};
@@ -474,7 +475,12 @@ impl Drop for Carver {
 impl Carver {
     /// None = nichts zu fräsen (LiveCarve.create gab nichts)
     pub fn start(p: Arc<simcarve::Prog>, o: Opts, cyl: Option<Cyl>, look: Look, ctx: Option<egui::Context>) -> Option<Carver> {
-        let first = Live::create(p.clone(), &o)?;
+        let create = |p: &Arc<simcarve::Prog>, o: &Opts| -> Option<Live> {
+            let mut l = Live::create(p.clone(), o)?;
+            l.set_fine(true);
+            Some(l)
+        };
+        let first = create(&p, &o)?;
         let kind = match o.kind.as_deref() {
             Some("laser") => 1u8,
             Some("plasma") => 2,
@@ -485,6 +491,8 @@ impl Carver {
             let spot = if kind == 2 { o.kerf.unwrap_or(1.5) } else { o.beam.unwrap_or(0.15) } / 2.0;
             Field::new(&first, kind == 2, spot)
         });
+        // Fräse: die Bahnen selbst, für genaue Kanten
+        let mut cuts = (kind == 0 && cyl.is_none()).then(|| Cuts::new(&first, first.cell * first.nx.max(first.ny).div_ceil(SHOW_LOW).max(1) as f64));
         let out = Arc::new(Mutex::new(None));
         let busy = Arc::new(AtomicBool::new(false));
         let progress = Arc::new(Mutex::new(0.0));
@@ -496,10 +504,10 @@ impl Carver {
             let mut at = (0usize, 0.0f64);
             let mut version = 0u64;
             // Raster verkleinern und Netz bauen gehört hierher, damit das Fenster flüssig bleibt. Ergebnis: Dauer
-            let publish = |l: &Live, f: Option<&Field>, v: u64| {
+            let publish = |l: &Live, f: Option<&Field>, q: Option<&Cuts>, v: u64| {
                 let t0 = Instant::now();
                 let s = downsample(l, kind, cyl.as_ref(), f, v);
-                let m = Mesh::build(&s, &look);
+                let m = Mesh::build_exact(&s, &look, q);
                 if std::env::var_os("CNC_NATIVE_TIMES").is_some() {
                     eprintln!("material {v}: {:.0} ms, {} x {} of {} x {}", t0.elapsed().as_secs_f64() * 1e3, s.nx, s.ny, l.nx, l.ny);
                 }
@@ -511,7 +519,7 @@ impl Carver {
                 }
                 t0.elapsed()
             };
-            let mut cost = publish(&live, field.as_ref(), version);
+            let mut cost = publish(&live, field.as_ref(), cuts.as_ref(), version);
             while let Ok(mut target) = rx.recv() {
                 while let Ok(t) = rx.try_recv() {
                     target = t;
@@ -520,11 +528,14 @@ impl Carver {
                     return;
                 }
                 if target.0 < at.0 || (target.0 == at.0 && target.1 < at.1 - 1e-9) {
-                    let Some(l) = Live::create(p.clone(), &o) else { return };
+                    let Some(l) = create(&p, &o) else { return };
                     live = l;
                     at = (0, 0.0);
                     if let Some(f) = &mut field {
                         f.clear();
+                    }
+                    if let Some(q) = &mut cuts {
+                        q.clear();
                     }
                 }
                 b2.store(true, Ordering::Relaxed);
@@ -539,6 +550,9 @@ impl Carver {
                     if let Some(f) = &mut field {
                         f.advance(&live, &p, kind == 2, at, step);
                     }
+                    if let Some(q) = &mut cuts {
+                        q.advance(&live, &p, at, step);
+                    }
                     at = step;
                     if let Ok(mut g) = p2.lock() {
                         *g = if target.0 == 0 { 1.0 } else { at.0 as f64 / target.0.max(1) as f64 };
@@ -548,7 +562,7 @@ impl Carver {
                     }
                     if shown.elapsed() > Duration::from_millis(150).max(cost * 3) {
                         version += 1;
-                        cost = publish(&live, field.as_ref(), version);
+                        cost = publish(&live, field.as_ref(), cuts.as_ref(), version);
                         shown = Instant::now();
                     }
                     if let Ok(t) = rx.try_recv() {
@@ -557,11 +571,14 @@ impl Carver {
                             t = x;
                         }
                         if t.0 < at.0 || (t.0 == at.0 && t.1 < at.1 - 1e-9) {
-                            let Some(l) = Live::create(p.clone(), &o) else { return };
+                            let Some(l) = create(&p, &o) else { return };
                             live = l;
                             at = (0, 0.0);
                             if let Some(f) = &mut field {
                                 f.clear();
+                            }
+                            if let Some(q) = &mut cuts {
+                                q.clear();
                             }
                         }
                         target = t;
@@ -569,7 +586,7 @@ impl Carver {
                 }
                 let _ = n;
                 version += 1;
-                cost = publish(&live, field.as_ref(), version);
+                cost = publish(&live, field.as_ref(), cuts.as_ref(), version);
                 b2.store(false, Ordering::Relaxed);
                 // beim Abspielen nicht ohne Pause rechnen (alte Rechner)
                 std::thread::sleep((cost / 2).min(Duration::from_millis(80)));
