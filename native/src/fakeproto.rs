@@ -365,6 +365,76 @@ mod tests {
         link.close_blocking();
     }
 
+    /// Rahmen (jobtools.rs): jede Ecke einmal, in Reihenfolge, ohne M5; nach einem Stopp geht keine Ecke mehr hinaus
+    #[test]
+    fn marlin_frame_corner_by_corner_and_stop() {
+        use crate::jobtools::{frame_lines, frame_seq_other, Bounds};
+        let (mut link, f) = marlin(true);
+        let pts = frame_lines(&Bounds { x0: 1.0, y0: 2.0, x1: 3.0, y1: 4.0 }, false, false);
+        let conn = link.any_handle().unwrap();
+        assert!(link.handle().is_none());
+        assert!(frame_seq_other(&conn, &link.watch, &|| false, &pts));
+        let moves = |f: &FakeMarlin| f.sent().iter().filter(|l| l.contains('X')).cloned().collect::<Vec<_>>();
+        let got = moves(&f);
+        assert_eq!(got.len(), 5, "{got:?}");
+        for (g, (x, y)) in got.iter().zip([("X1.00", "Y2.00"), ("X3.00", "Y2.00"), ("X3.00", "Y4.00"), ("X1.00", "Y4.00"), ("X1.00", "Y2.00")]) {
+            assert!(g.contains("G0") && g.contains(x) && g.contains(y), "{g}");
+        }
+        assert!(!f.sent().iter().any(|l| l.starts_with("M3") || l.starts_with("M4")));
+        // erste Ecke läuft noch, dann Stopp: M410, keine zweite Ecke
+        f.lines.lock().unwrap().clear();
+        f.hold.store(true, Ordering::SeqCst);
+        let (stops, watch) = (link.stop_counter(), link.watch.clone());
+        let s0 = stops.load(Ordering::SeqCst);
+        let t = std::thread::spawn(move || frame_seq_other(&conn, &watch, &|| stops.load(Ordering::SeqCst) != s0, &pts));
+        until("first corner", &|| moves(&f).len() == 1);
+        link.stop().unwrap();
+        assert!(!t.join().unwrap());
+        f.hold.store(false, Ordering::SeqCst);
+        until("stop arrives", &|| f.sent().iter().any(|l| l == "M410"));
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(moves(&f).len(), 1, "{:?}", f.sent());
+        link.close_blocking();
+    }
+
+    /// Makros laufen wie in der App auch mit Marlin; Stopp beendet sie und hält die Maschine an
+    #[test]
+    fn marlin_runs_macros() {
+        use crate::macrocalc::Vars;
+        use crate::macros::{run, Ran};
+        use crate::probeio::Pio;
+        let (mut link, f) = marlin(false);
+        let vars = Mutex::new(Vars::default());
+        let io = |link: &Link| Pio::new(link.any_handle().unwrap(), link.watch.clone(), link.stop_counter(), en(), Box::new(|_| {}));
+        wait(&mut link, "status", &|l| l.watch.snap().reports > 0);
+        assert_eq!(run(&io(&link), "t", &lines("G21\nG90\nG0 X5\nM5"), &vars), Ran::Done);
+        assert!(f.sent().iter().any(|l| l.starts_with("G0 X5")), "{:?}", f.sent());
+        let p = io(&link);
+        link.stop().unwrap();
+        f.lines.lock().unwrap().clear();
+        assert_eq!(run(&p, "t", &lines("G0 X9"), &vars), Ran::Cancelled);
+        assert!(!f.sent().iter().any(|l| l.contains("X9")));
+        until("M410", &|| f.bytes.lock().unwrap().windows(4).any(|w| w == b"M410"));
+        link.close_blocking();
+    }
+
+    /// Rahmen bei Ruida und K40: jede Ecke wird bestätigt; gestoppt geht nichts hinaus
+    #[test]
+    fn laser_controllers_trace_the_frame() {
+        use crate::jobtools::{frame_lines, frame_seq_other, Bounds};
+        let pts = frame_lines(&Bounds { x0: 10.0, y0: 20.0, x1: 30.0, y1: 40.0 }, false, false);
+        for (mut link, got) in [{ let (l, g, _) = ruida(); (l, g) }, { let (l, g, _) = k40(); (l, g) }] {
+            let conn = link.any_handle().unwrap();
+            let real = |g: &Arc<Mutex<Vec<Vec<u8>>>>| g.lock().unwrap().iter().filter(|b| b.first() != Some(&0xDA)).count();
+            let n = real(&got);
+            assert!(!frame_seq_other(&conn, &link.watch, &|| true, &pts));
+            assert_eq!(real(&got), n);
+            assert!(frame_seq_other(&conn, &link.watch, &|| false, &pts), "{}", link.protocol());
+            assert!(real(&got) >= n + 4, "{}", link.protocol());
+            link.close_blocking();
+        }
+    }
+
     // ---- Ruida
 
     fn opts() -> ConnOpts {

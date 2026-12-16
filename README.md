@@ -4,10 +4,10 @@
 
 Free, open-source software for **laser engravers, CNC routers and plasma cutters** (also for vinyl and pen plotters and,
 as a first stage, lathes) – design, CAM and machine control in one app, so you no longer switch between three programs.
-Runs on macOS, Windows and Linux. Mostly written in Rust.
+Runs on macOS, Windows and Linux. Written in Rust, drawn by the graphics card, without a web view.
 
-**Status: 0.5.2 Beta (pre-release for testers; latest regular version 0.4.10)** – please test, report bugs, and try machines without a workpiece / at low power first.
-The pictures show the current development version.
+**Status: 0.6.0 Beta** – the first version without a web view. Please test, report bugs, and try machines without a workpiece / at low power first.
+The pictures were taken with the version before; the program looks almost the same.
 
 ![CNC Craft – drawing and toolpaths](docs/screenshots/en/01-design-router.png)
 
@@ -213,22 +213,23 @@ Commits co-written by the AI are marked with “Co-Authored-By: Claude”.
 
 ## Building from source
 
-Requirements: [Node.js](https://nodejs.org) (LTS), [Rust](https://rustup.rs) and the
-[Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your system. The windows and the calculations
-are Rust compiled to WebAssembly, so Rust needs that target too:
+Requirements: [Rust](https://rustup.rs) and [Node.js](https://nodejs.org) (LTS, only for the short commands and the packages).
+On Linux also some packages, for Debian and Ubuntu:
+`sudo apt install build-essential pkg-config libudev-dev libxkbcommon-dev libwayland-dev libclang-dev libgtk-3-dev`
 
 ```bash
-rustup target add wasm32-unknown-unknown   # once
 npm install            # once
-npm run tauri dev      # for development (window with live reload)
-npm run tauri build    # build the installer
+npm run native         # build and start
+npm run native:pack    # build the installer
 ```
 
-The finished files end up in `src-tauri/target/release/bundle/`
-(macOS: `dmg/` and `macos/`, Windows: `nsis/` and `msi/`, Linux: `appimage/`, `deb/`, `rpm/`).
+The program is in `native/`; it shares calculations with `src-tauri/src/`, `src-ui/` and `src-wasm/`. The finished files
+end up in `native/target/release/bundle/`. The program up to 0.5.2 (Tauri, with a web view) can still be built with
+`npm run tauri dev`; it needs the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) and
+`rustup target add wasm32-unknown-unknown`.
 
-Installers for all systems are built by the GitHub Action `.github/workflows/release.yml`
-(“Actions” tab → “Release bauen” → “Run workflow”). The result appears as a draft under “Releases”.
+Installers for all systems are built by the GitHub Action `.github/workflows/native-release.yml`
+(“Actions” tab → “Release bauen (nativ)” → “Run workflow”). The result appears as a draft under “Releases”.
 
 ## License
 

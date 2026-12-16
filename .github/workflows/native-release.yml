@@ -2,7 +2,7 @@
 # mit denselben Dateinamen, derselben Kennung und derselben latest.json wie release.yml. Bestehende Installationen
 # bekommen es dadurch als normales Update. Der alte Weg (release.yml, Tauri-App) bleibt daneben bestehen.
 #
-# NOCH NICHT BENUTZT: erst starten, wenn Andreas den Umstieg entschieden hat.
+# Ab 0.6.0 der normale Weg (Entscheidung Andreas, 16.12.2026). Es entsteht nur ein Entwurf.
 # Starten: GitHub → Actions → "Release bauen (nativ)" → "Run workflow". Version: package.json / tauri.conf.json.
 # Fremde Aktionen sind auf einen festen Commit festgenagelt (Begründung in release.yml).
 name: Release bauen (nativ)

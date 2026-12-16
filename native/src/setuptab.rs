@@ -743,11 +743,9 @@ impl App {
             side_ui(ui, tx, &pg, &w, &mut nw);
         });
         ui.allocate_rect(Rect::from_min_max(at, pos2(at.x + ui.available_width(), out.response.rect.max.y.max(draw_r.max.y))), Sense::hover());
-        // .wr-foot: Quelle der Pinbelegung, dazu der Hinweis des Probestücks
+        // .wr-foot: Quelle der Pinbelegung
         ui.add_space(12.0);
         crate::emotext::label_lh(ui, &format!("ℹ️ {}", pg.foot), theme::font(9.6, W::Regular), MUTED, 1.4);
-        ui.add_space(4.0);
-        crate::emotext::label_lh(ui, &tx.t("nat.setup.note"), theme::font(9.6, W::Regular), MUTED, 1.4);
         if nw != w {
             if let Some(own) = &mut self.setup.own {
                 nw.store(own);

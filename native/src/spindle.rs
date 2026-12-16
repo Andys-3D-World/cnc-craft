@@ -242,7 +242,7 @@ impl SpUi {
         let token = TOKENS.fetch_add(1, Ordering::SeqCst);
         self.guard.store(token, Ordering::SeqCst);
         self.firing = Some(Firing { what, t0: Instant::now(), max_ms, done });
-        if let Some(m) = link.handle() {
+        if let Some(m) = link.any_handle() {
             let g = self.guard.clone();
             std::thread::spawn(move || {
                 std::thread::sleep(Duration::from_millis(max_ms as u64 + 250));

@@ -316,6 +316,11 @@ impl Link {
         }
     }
 
+    /// dieselbe Verbindung für jede Steuerung (Rahmen bei Marlin, Ruida und K40)
+    pub fn any_handle(&self) -> Option<Conn> {
+        self.conn.as_ref().filter(|c| c.is_alive()).cloned()
+    }
+
     /// `$H` ging an der Konsole vorbei hinaus (Nullfahrt in probeio.rs): Referenzfahrt läuft
     pub fn note_home(&self) {
         self.home.set(Home::Pending);

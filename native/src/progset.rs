@@ -13,7 +13,7 @@ use crate::machprof::{self, ORIGINS};
 use crate::rpanel::{jn, store_keys};
 use crate::settings::Settings;
 use crate::theme::{self, W};
-use crate::theme::{MUTED, TEXT};
+use crate::theme::TEXT;
 use crate::App;
 use eframe::egui::{self, vec2, RichText};
 use serde_json::{json, Map, Value};
@@ -107,8 +107,6 @@ impl App {
                 let tx = &self.tx;
                 crate::pagelook::h2(ui, &mut self.icons, Some("sliders"), &tx.t("nat.prog.tab"));
                 ui.add_space(8.0);
-                crate::pagelook::box_note(ui, crate::pagelook::Note::Warn, &tx.t("nat.prog.note"));
-                ui.add_space(10.0);
                 h3(ui, &tx.t("nat.prog.app"));
                 let lw = 230.0;
                 // Sprache
@@ -180,8 +178,6 @@ impl App {
                     .response
                     .on_disabled_hover_text(tx.t("mw.none"));
                 });
-                ui.add_space(8.0);
-                ui.label(RichText::new(tx.t("nat.setup.hwTip")).color(MUTED).font(theme::font(9.4, W::Regular)));
             }
         });
         if let Some(l) = lang {

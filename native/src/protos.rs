@@ -23,6 +23,12 @@ pub enum Conn {
     K40(K40),
 }
 
+impl From<Machine> for Conn {
+    fn from(m: Machine) -> Self {
+        Conn::Grbl(m)
+    }
+}
+
 impl Conn {
     /// Gemeinsame Schnittstelle der Steuerung (controller.rs)
     pub fn ctl(&self) -> &dyn MachineController {
@@ -59,6 +65,21 @@ impl Conn {
             Conn::Marlin(m) => Some(m.has_job()),
             Conn::Ruida(_) | Conn::K40(_) => None,
         }
+    }
+
+    /// Job nach dem Wissen der Steuerung; Ruida/K40 wissen es nicht (false) – dort zählt `Link::has_job`
+    pub fn has_job(&self) -> bool {
+        self.own_job().unwrap_or(false)
+    }
+    pub fn send_line(&self, line: &str) -> Result<u64, String> {
+        self.ctl().send_line(line)
+    }
+    /// GRBL-Echtzeit-Byte; die anderen Module übersetzen es selbst, es geht nie roh hinaus
+    pub fn realtime(&self, b: u8) -> Result<(), String> {
+        self.ctl().realtime(b)
+    }
+    pub fn resume_job(&self) -> Result<(), String> {
+        self.ctl().resume_job()
     }
 
     /// Vor dem Trennen/Beenden: laufenden Job sicher anhalten (stop_for_close in lib.rs). Gibt zurück, wie lange

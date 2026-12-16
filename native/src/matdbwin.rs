@@ -586,7 +586,6 @@ impl App {
                     });
                 });
                 ui.add(egui::Label::new(RichText::new(plain(&tx.t("matdb.hint"))).font(theme::font(9.4, W::Regular)).color(DIM)).wrap());
-                ui.add(egui::Label::new(RichText::new(tx.t("nat.lib.note")).font(theme::font(9.4, W::Regular)).color(WARNING)).wrap());
                 if let Some(m) = &w.msg {
                     ui.label(RichText::new(m).color(theme::DANGER));
                 }

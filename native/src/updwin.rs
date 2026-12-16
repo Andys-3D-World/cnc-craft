@@ -94,7 +94,6 @@ impl App {
                 ui.label(RichText::new(format!("CNC Craft – {}", tx.tv("upd.version", &[("v", updater::version())]))).font(theme::font(14.0, W::Bold)));
                 small(ui, format!("{} {} · {} · {}", std::env::consts::OS, std::env::consts::ARCH, tx.t("about.license"), tx.t("about.noWarranty")));
                 small(ui, tx.t("about.privacy"));
-                ui.label(RichText::new(tx.t("nat.trial")).font(theme::font(9.4, W::Regular)).color(theme::WARNING));
                 ui.separator();
 
                 h(ui, tx.t("upd.title"));

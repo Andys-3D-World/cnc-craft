@@ -336,8 +336,6 @@ impl App {
         let used = ui
             .scope_builder(UiBuilder::new().max_rect(dr), |ui| {
                 crate::pagelook::desc(ui, &self.tx.t(desc));
-                // Hinweis: Änderungen bleiben im Probestück
-                ui.add(egui::Label::new(RichText::new(self.tx.t("nat.lib.note")).font(theme::font(9.8, W::Regular)).color(WARNING)).wrap());
                 if let Some((m, err)) = &self.lib.msg {
                     ui.add(egui::Label::new(RichText::new(m).font(theme::font(9.8, W::Semi)).color(if *err { DANGER } else { SUCCESS })).wrap());
                 }

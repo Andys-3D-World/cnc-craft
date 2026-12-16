@@ -224,7 +224,7 @@ impl App {
     /// Makro im eigenen Faden starten (Prüfungen sind gemacht)
     fn macro_start(&mut self, id: &str) {
         let Some(m) = self.b3.mac.find(id).cloned() else { return };
-        let Some(h) = self.link.handle() else {
+        let Some(h) = self.link.any_handle() else {
             self.log(self.tx.t("conn.connectFirst"));
             return;
         };

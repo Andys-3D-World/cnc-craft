@@ -1197,7 +1197,7 @@ mod tests {
             "camz.dlg.outside", "camz.dlg.okStay", "camz.dlg.okDrive", "camz.log.done", "camz.log.failed", "camz.log.moved", "camz.log.notArrived",
             "camz.warn.unset", "camz.warn.zero", "camz.why.notConnected", "camz.why.notGrbl", "camz.why.job", "camz.why.alarm", "camz.why.busy",
             "camz.why.notIdle", "lim.notHomed", "lim.noSettings", "lim.unknownPos", "lim.over", "lim.span", "scl.cancelled", "rp.start", "dlg.cancel",
-            "nat.pr.limits", "nat.camz.noPicture", "nat.camz.unsafe",
+            "nat.pr.limits", "nat.camz.unsafe",
         ];
         for k in ["outer", "inner", "edge", "hole", "part"] {
             for l in LANGS {

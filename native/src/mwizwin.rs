@@ -533,7 +533,6 @@ mod tests {
                 "mw.title", "mw.welcomeTitle", "mw.intro", "mw.search", "mw.nothing", "mw.apply", "mw.cancel", "mw.area", "mw.zTravel", "mw.baud", "mw.sMax",
                 "mw.dynamic", "mw.origin", "mw.source", "mw.current", "mw.none", "mw.applied", "mw.verify", "mw.noSend", "mw.writeGrbl", "mw.writeLaser",
                 "mw.writeMill", "mw.writeOffline", "mw.switched", "mw.reconnect", "mw.k40board", "mw.flashGrbl", "bed.modeSet", "rp.syncBed", "laser.sMaxTip", "laser.dynamicTip",
-                "nat.setup.hwTip",
             ] {
                 assert!(tx.has(k), "{l}: {k}");
             }

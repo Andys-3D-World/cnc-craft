@@ -14,6 +14,7 @@
 //!    Antasten nach oben → sofort Halt, dann Reset.
 //!  - Z fährt nur beim Antasten selbst nach unten (wie die App); alle anderen Fahrten heben Z oder bleiben in X/Y.
 //!  - Vor dem Fahren wird der Weg gegen die Maschinengrenzen ($130–$132, softlimits.rs) geprüft.
+use crate::protos::Conn;
 use crate::jsmath::{js_num, js_round, to_fixed};
 use crate::machine::{Machine, RT_HOLD, RT_JOG_CANCEL, RT_RESET, RT_STATUS};
 use crate::texts::Texts;
@@ -377,7 +378,8 @@ impl ProbeSet {
 
 /// Ein Ablauf im eigenen Faden: Verbindung, Mitlesen, Stopp-Zähler, Protokoll
 pub struct Pio {
-    pub m: Machine,
+    /// meist GRBL; Makros laufen wie in der App auch mit Marlin, Ruida und K40
+    pub m: Conn,
     pub w: Arc<Watch>,
     stops: Arc<AtomicU64>,
     s0: u64,
@@ -387,9 +389,9 @@ pub struct Pio {
 }
 
 impl Pio {
-    pub fn new(m: Machine, w: Arc<Watch>, stops: Arc<AtomicU64>, tx: Texts, log: Box<dyn Fn(String) + Send>) -> Self {
+    pub fn new(m: impl Into<Conn>, w: Arc<Watch>, stops: Arc<AtomicU64>, tx: Texts, log: Box<dyn Fn(String) + Send>) -> Self {
         let s0 = stops.load(Ordering::SeqCst);
-        Pio { m, w, stops, s0, log_fn: log, tx, t0: Instant::now() }
+        Pio { m: m.into(), w, stops, s0, log_fn: log, tx, t0: Instant::now() }
     }
     /// seit dem Anfang gestoppt, zurückgesetzt oder getrennt?
     pub fn stopped(&self) -> bool {

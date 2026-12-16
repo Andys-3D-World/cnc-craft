@@ -1484,7 +1484,7 @@ mod tests {
                 "sp.rst.confirm", "sp.rst.title", "sp.rst.intro", "sp.rst.wifi", "sp.rst.fluid", "sp.rst.viaWifi", "sp.rst.backup", "sp.rst.after", "sp.rst.cancel",
                 "sp.rst.go", "sp.rst.noBackup", "sp.rst.running", "sp.rst.failed", "sp.rst.done", "sp.rst.doneOffsets", "sp.readOk", "sp.readFailed", "sp.written",
                 "sp.writeFailed", "sp.noAnswer", "sp.backupSaved", "sp.restoreLoaded", "set.on", "set.off", "m.why.job running", "mw.fluidnc", "mw.wrote",
-                "mw.writeFail", "nat.sp.halNo", "nat.yes", "dlg.cancel",
+                "mw.writeFail", "nat.yes", "dlg.cancel",
             ]
             .iter()
             .map(|s| s.to_string())

@@ -7,9 +7,10 @@
 //! Sicherheit (.claude/skills/machine-safety, nichts an einer echten Maschine ausprobiert): beides nur verbunden, ohne
 //! Job und (Auftrag hier) im Stand. Der Rahmen schaltet vorher Spindel/Laser aus (M5, bei Umrichter über M8 auch M9),
 //! fährt Zeile für Zeile mit Antwort-Warten im eigenen Faden (probeio.rs `Pio`) – ein Stopp, Reset oder Trennen
-//! beendet ihn (die nächste Zeile geht nicht mehr hinaus). Im Probestück nur GRBL-Familie (Marlin/Ruida/K40: Hinweis).
+//! beendet ihn (die nächste Zeile geht nicht mehr hinaus). Marlin, Ruida und K40: `frame_seq_other`, ohne M5 wie in der App.
 use crate::jsmath::to_fixed;
-use crate::probeio::Pio;
+use crate::probeio::{Pio, Watch};
+use crate::protos::Conn;
 use crate::settings::Settings;
 use crate::texts::Texts;
 use crate::theme::{self, Btn, Slot, W};
@@ -17,7 +18,9 @@ use crate::theme::{ACCENT, BORDER, DANGER, MUTED};
 use crate::App;
 use eframe::egui::{self, vec2, RichText, Sense, Stroke, StrokeKind};
 use serde_json::{json, Value};
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::{channel, Receiver};
+use std::time::{Duration, Instant};
 
 pub const JOB_ANCHOR_KEY: &str = "cnc_craft_job_anchor";
 pub const ANCHORS: [&str; 9] = ["tl", "tc", "tr", "ml", "mc", "mr", "bl", "bc", "br"];
@@ -273,6 +276,30 @@ pub fn frame_seq(io: &Pio, m9: bool, lines: &[String]) -> bool {
     true
 }
 
+/// Rahmen bei Marlin, Ruida und K40: nur die Ecken, wie in der App (kein M5 – das geht dort nur an GRBL). Die Module
+/// übersetzen die Zeilen selbst. Eine Ecke nach der anderen; nach Stopp, Trennen oder ohne Antwort geht nichts mehr hinaus
+pub fn frame_seq_other(conn: &Conn, w: &Watch, stopped: &dyn Fn() -> bool, lines: &[String]) -> bool {
+    // Ruida und K40 antworten erst, wenn die Fahrt fertig ist
+    let wait = Duration::from_secs(if conn.protocol() == "marlin" { 8 } else { 40 });
+    lines.iter().all(|l| {
+        if stopped() {
+            return false;
+        }
+        let Ok(id) = conn.ctl().send_line(l) else { return false };
+        let end = Instant::now() + wait;
+        while id != 0 {
+            if let Some(a) = w.take_ack(id) {
+                return a.ok;
+            }
+            if stopped() || !conn.is_alive() || Instant::now() >= end {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        true
+    })
+}
+
 /// Fenster „Auftrag hier starten“
 pub struct HereWin {
     b: Bounds,
@@ -399,10 +426,6 @@ impl App {
             return;
         };
         self.log(self.tx.tv("frame.start", &[("w", r2(b.x1 - b.x0)), ("h", r2(b.y1 - b.y0)), ("label", label)]));
-        if !self.link.is_grbl() {
-            self.log(self.tx.t("nat.frameGrblOnly"));
-            return;
-        }
         let st = Settings::load();
         // Umrichter am Kühlmittel-Ausgang (Fräse, spindlestart.rs): auch M9, sonst läuft die Spindel weiter
         let m9 = mode == "mill" && crate::spindlestart::stored(st.get(crate::spindlestart::KEY).as_deref()).m8;
@@ -410,10 +433,31 @@ impl App {
         let a_axis = crate::shapes::truthy(rot.get("on")) && rot["axis"].as_str() == Some("a") && mode != "plasma" && mode != "lathe";
         let along_y = rot["along"].as_str() == Some("y");
         let pts = frame_lines(&b, a_axis, along_y);
+        if !self.link.is_grbl() {
+            self.frame_other(ctx, pts);
+            return;
+        }
         self.jt_spawn(ctx, move |io| {
             frame_seq(io, m9, &pts);
             None
         });
+    }
+
+    /// Rahmen bei Marlin, Ruida und K40 (im eigenen Faden wie `jt_spawn`)
+    fn frame_other(&mut self, ctx: &egui::Context, pts: Vec<String>) {
+        let Some(conn) = self.link.any_handle() else {
+            self.log(self.tx.t("conn.connectFirst"));
+            return;
+        };
+        let (tx, rx) = channel::<Msg>();
+        let (watch, stops, texts, c) = (self.link.watch.clone(), self.link.stop_counter(), Texts::new(&self.tx.lang), ctx.clone());
+        let s0 = stops.load(Ordering::SeqCst);
+        std::thread::spawn(move || {
+            let ok = frame_seq_other(&conn, &watch, &|| stops.load(Ordering::SeqCst) != s0, &pts);
+            let _ = tx.send(Msg::Log(texts.t(if ok { "frame.done" } else { "frame.failed" })));
+            c.request_repaint();
+        });
+        self.jt.rx = Some(rx);
     }
 
     /// ⌖ Auftrag hier starten: prüfen, dann das Fenster öffnen
@@ -649,7 +693,7 @@ mod tests {
     fn job_tool_texts_exist_in_every_language() {
         for (lang, _) in LANGS {
             let t = Texts::new(lang);
-            for k in ["rp.positionJob", "frame.btn", "frame.tip", "frame.start", "frame.done", "frame.failed", "frame.empty", "jobhere.title", "jobhere.tip", "jobhere.run", "jobhere.hint", "jobhere.anchor", "jobhere.info", "jobhere.note", "jobhere.noteOther", "jobhere.done", "jobhere.doneOther", "jobhere.failed", "jobhere.grblOnly", "jobhere.noRotary", "two.jobHereBack", "sheet.btn", "sheet.tip", "nat.frameGrblOnly"] {
+            for k in ["rp.positionJob", "frame.btn", "frame.tip", "frame.start", "frame.done", "frame.failed", "frame.empty", "jobhere.title", "jobhere.tip", "jobhere.run", "jobhere.hint", "jobhere.anchor", "jobhere.info", "jobhere.note", "jobhere.noteOther", "jobhere.done", "jobhere.doneOther", "jobhere.failed", "jobhere.grblOnly", "jobhere.noRotary", "two.jobHereBack", "sheet.btn", "sheet.tip"] {
                 assert!(t.has(k), "{lang}: {k}");
             }
         }

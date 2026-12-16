@@ -977,27 +977,44 @@ use texts::Texts;
 /// Texte, die nur das Probestück braucht (in allen 7 Sprachdateien; geprüft in texts.rs)
 pub const KEYS: &[&str] = &[
     "nat.yes",
-    "nat.rp.libPage", "nat.title", "nat.trial", "nat.open", "nat.saveAs", "nat.fit", "nat.gpu", "nat.gpuNow", "nat.gpuList", "nat.gpuAuto",
+    "nat.rp.libPage", "nat.open", "nat.saveAs", "nat.fit", "nat.gpu", "nat.gpuNow", "nat.gpuList", "nat.gpuAuto",
     "nat.gpuSaved", "nat.gpuMac", "nat.gpuRestart", "nat.type.discrete", "nat.type.integrated", "nat.type.virtual",
     "nat.type.cpu", "nat.type.other", "nat.status", "nat.frame", "nat.cursor", "nat.empty", "nat.boxes", "nat.opened",
-    "nat.saved", "nat.saveAs", "nat.errOpen", "nat.errSave", "nat.lang", "nat.notYet", "nat.machUntested", "nat.pr.limits", "nat.camz.noPicture", "nat.camz.unsafe", "nat.camw.burnLoad", "nat.camw.burnLoaded", "nat.cam.denied",
+    "nat.saved", "nat.saveAs", "nat.errOpen", "nat.errSave", "nat.lang", "nat.notYet", "nat.machUntested", "nat.pr.limits", "nat.camz.unsafe", "nat.camw.burnLoad", "nat.camw.burnLoaded", "nat.cam.denied",
     "nat.gc.refuse", "nat.gc.settings", "nat.gc.noSettings",
     "nat.gc.badSettings",
-    "nat.run.reload", "nat.run.grblOnly", "nat.run.notIdle", "nat.run.toolChange", "nat.busy.settings", "nat.dlg.motion", "nat.disc.ask", "nat.slots.busy", "nat.slots.stopTip", "nat.slots.toolWait", "nat.slots.toolLog", "nat.slots.toolHeld", "nat.slots.toolGo", "nat.slots.selected", "nat.slots.removeTip", "nat.slots.mapOff",
-    "nat.quit.title", "nat.quit.ask", "nat.quit.go", "nat.quit.stay", "nat.demo.badge", "nat.chk.btn", "nat.tc.rackOff", "nat.tc.noMagazine", "nat.mag.sureFirst",
-    "nat.lib.note", "nat.lib.reset", "nat.lib.resetTip", "nat.lib.saveErr", "nat.setup.hwTip", "nat.setup.note",
+    "nat.run.reload", "nat.run.grblOnly", "nat.run.notIdle", "nat.busy.settings", "nat.dlg.motion", "nat.disc.ask", "nat.slots.busy", "nat.slots.stopTip", "nat.slots.toolWait", "nat.slots.toolLog", "nat.slots.toolHeld", "nat.slots.toolGo", "nat.slots.selected", "nat.slots.removeTip", "nat.slots.mapOff",
+    "nat.quit.title", "nat.quit.ask", "nat.quit.go", "nat.quit.stay", "nat.demo.badge", "nat.chk.btn", "nat.mag.sureFirst",
+    "nat.lib.reset", "nat.lib.resetTip", "nat.lib.saveErr", 
     "nat.img.tooBig", "nat.img.broken",
     "nat.c3d.sim", "nat.c3d.simTip",
     "nat.exp.title", "nat.sheet.printTip", "nat.sheet.browserErr",
-    "nat.prog.tab", "nat.prog.app", "nat.prog.machine", "nat.prog.hist", "nat.prog.grid", "nat.prog.gridStep", "nat.prog.note",
+    "nat.prog.tab", "nat.prog.app", "nat.prog.machine", "nat.prog.hist", "nat.prog.grid", "nat.prog.gridStep", 
     "nat.step.wait", "nat.step.more", "nat.step.cancelled", "nat.step.time", "nat.step.broken",
-    "nat.sp.halNo",
+    
 ];
+
+/// Programm-Symbol. Ohne eigenes setzt eframe beim Start sein Standard-Symbol, auch über das des installierten Programms
+fn program_icon(exe: &std::path::Path) -> egui::IconData {
+    // installierte Mac-App: macOS nimmt das Symbol aus dem Paket (leer = eframe ändert nichts)
+    if cfg!(target_os = "macos") && exe.to_string_lossy().contains(".app/Contents/MacOS/") {
+        return egui::IconData::default();
+    }
+    eframe::icon_data::from_png_bytes(include_bytes!("../../src-tauri/icons/icon.png")).unwrap_or_default()
+}
+
+fn window_look(v: egui::ViewportBuilder) -> egui::ViewportBuilder {
+    let v = v.with_icon(program_icon(&std::env::current_exe().unwrap_or_default()));
+    // Linux: so findet der Schreibtisch den Menü-Eintrag zum Fenster (StartupWMClass im Paket) und damit das Symbol
+    if cfg!(target_os = "linux") { v.with_app_id("cnc-craft") } else { v }
+}
 
 fn main() -> eframe::Result {
     let wanted = gpu::load_choice();
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_title("CNC Craft").with_inner_size([1440.0, 900.0]).with_min_inner_size([980.0, 600.0]),
+        viewport: window_look(egui::ViewportBuilder::default().with_title("CNC Craft").with_inner_size([1440.0, 900.0]).with_min_inner_size([980.0, 600.0])),
+        // fester Ort: sonst hinge er am Fenster-Namen (app_id in window_look)
+        persistence_path: eframe::storage_dir(gpu::APP_ID).map(|d| d.join("app.ron")),
         wgpu_options: egui_wgpu::WgpuConfiguration {
             wgpu_setup: egui_wgpu::WgpuSetup::CreateNew(egui_wgpu::WgpuSetupCreateNew {
                 power_preference: wgpu::PowerPreference::HighPerformance,
@@ -1366,8 +1383,7 @@ impl App {
         let shapes = self.project.shapes().len();
         let segs = self.view.segments();
         let (frame_ms, boxes) = (self.frame_ms, self.boxes);
-        crate::theme::window(format!("CNC Craft – {}", tx.t("nat.title"))).open(&mut open).collapsible(false).resizable(false).default_width(520.0).show(ctx, |ui| {
-            ui.label(RichText::new(tx.t("nat.trial")).color(theme::MUTED));
+        crate::theme::window(format!("CNC Craft – {}", tx.t("nat.gpu"))).open(&mut open).collapsible(false).resizable(false).default_width(520.0).show(ctx, |ui| {
             ui.label(format!("{}  ·  {}", tx.tv("nat.status", &[("n", shapes.to_string()), ("segs", segs.to_string())]), tx.tv("nat.frame", &[("ms", format!("{frame_ms:.2}"))])));
             if boxes > 0 {
                 ui.label(RichText::new(tx.tv("nat.boxes", &[("n", boxes.to_string())])).color(theme::MUTED));
@@ -1589,5 +1605,17 @@ impl eframe::App for App {
         if let Some(a) = self.upd.at_exit.take() {
             updater::finish(&a);
         }
+    }
+}
+
+#[cfg(test)]
+mod icon_tests {
+    /// nie das Standard-Symbol von eframe: direkt gestartet unser Bild, in der installierten Mac-App das aus dem Paket
+    #[test]
+    fn program_icon_is_ours() {
+        let i = super::program_icon(std::path::Path::new("/x/target/release/cnc-craft-native"));
+        assert_eq!((i.width, i.height, i.rgba.len()), (512, 512, 512 * 512 * 4));
+        let app = super::program_icon(std::path::Path::new("/Applications/CNC Craft.app/Contents/MacOS/cnc-craft"));
+        assert_eq!(app.width == 0, cfg!(target_os = "macos"));
     }
 }
