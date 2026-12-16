@@ -826,6 +826,32 @@ mod tests {
         }
     }
 
+    /// Ein Entwurf vor dem Veröffentlichen: alle Dateien liegen in CNC_DRAFT, CNC_OLD_APP ist eine KOPIE der alten Mac-App.
+    /// Jede Unterschrift muss stimmen und in latest.json stehen; danach wird die Kopie ersetzt
+    /// (CNC_DRAFT=… CNC_OLD_APP=… cargo test --release -- --ignored draft_release)
+    #[test]
+    #[ignore]
+    fn draft_release_is_complete_and_replaces_the_old_app() {
+        let d = PathBuf::from(std::env::var_os("CNC_DRAFT").expect("CNC_DRAFT"));
+        let m: Value = serde_json::from_slice(&std::fs::read(d.join("latest.json")).unwrap()).unwrap();
+        let listed: Vec<&str> = m["platforms"].as_object().unwrap().values().map(|p| p["signature"].as_str().unwrap()).collect();
+        let sigs: Vec<PathBuf> = std::fs::read_dir(&d).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "sig")).collect();
+        assert_eq!(sigs.len(), 7);
+        for s in &sigs {
+            let sig = std::fs::read_to_string(s).unwrap();
+            assert_eq!(verify(&std::fs::read(s.with_extension("")).unwrap(), sig.trim(), &pubkey()), Ok(()), "{}", s.display());
+            assert!(listed.contains(&sig.trim()), "{}", s.display());
+        }
+        for (os, arch) in [("macos", "aarch64"), ("macos", "x86_64"), ("windows", "x86_64"), ("linux", "x86_64")] {
+            assert_eq!(manifest_entry(&m, os, arch, "0.5.2").unwrap().version, version());
+        }
+        let app = PathBuf::from(std::env::var_os("CNC_OLD_APP").expect("CNC_OLD_APP"));
+        assert!(!app.starts_with("/Applications"), "only a copy");
+        let tgz = std::fs::read(d.join(format!("CNC.Craft_{}_{}.app.tar.gz", version(), if cfg!(target_arch = "aarch64") { "aarch64" } else { "x64" }))).unwrap();
+        swap_app(&app, &tgz).unwrap();
+        assert!(app.join("Contents/MacOS/cnc-craft").is_file());
+    }
+
     /// Mit Internet: das echte letzte Release lesen und seine Unterschrift mit dem echten Schlüssel prüfen
     /// (cargo test --release -- --ignored real_release)
     #[test]
