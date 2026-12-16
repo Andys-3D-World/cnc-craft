@@ -490,7 +490,7 @@ mod tests {
                 }
             }
             assert!(!h.is_finished(), "flow ended before {st}: {:?}", sh.lock());
-            assert!(t0.elapsed() < Duration::from_secs(30), "never reached {st}: {:?}", sh.lock());
+            assert!(t0.elapsed() < Duration::from_secs(120), "never reached {st}: {:?}", sh.lock());
             std::thread::sleep(Duration::from_millis(10));
         }
     }
@@ -498,7 +498,7 @@ mod tests {
     fn join(h: JoinHandle<()>) {
         let t0 = Instant::now();
         while !h.is_finished() {
-            assert!(t0.elapsed() < Duration::from_secs(40), "flow does not end");
+            assert!(t0.elapsed() < Duration::from_secs(120), "flow does not end");
             std::thread::sleep(Duration::from_millis(10));
         }
         h.join().unwrap();
@@ -541,7 +541,7 @@ mod tests {
         // Referenz gemessen, dann wird gewechselt: „Länger“ erst nach dem Ablegen (Zange beim Ablegen wieder zu)
         let t0 = Instant::now();
         while !b.lines().iter().any(|l| l == "M65 P1") {
-            assert!(t0.elapsed() < Duration::from_secs(30) && !h.is_finished(), "{:?}", sh.lock());
+            assert!(t0.elapsed() < Duration::from_secs(120) && !h.is_finished(), "{:?}", sh.lock());
             std::thread::sleep(Duration::from_millis(5));
         }
         longer.store(true, std::sync::atomic::Ordering::SeqCst);

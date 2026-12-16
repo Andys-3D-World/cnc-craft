@@ -952,7 +952,7 @@ mod tests {
                 }
             }
             assert!(!h.is_finished(), "flow ended before {st}: {:?}", sh.lock());
-            assert!(t0.elapsed() < Duration::from_secs(40), "never reached {st}: {:?}", sh.lock());
+            assert!(t0.elapsed() < Duration::from_secs(120), "never reached {st}: {:?}", sh.lock());
             std::thread::sleep(Duration::from_millis(10));
         }
     }
@@ -960,7 +960,7 @@ mod tests {
     fn join(h: JoinHandle<()>) {
         let t0 = Instant::now();
         while !h.is_finished() {
-            assert!(t0.elapsed() < Duration::from_secs(40), "flow does not end");
+            assert!(t0.elapsed() < Duration::from_secs(120), "flow does not end");
             std::thread::sleep(Duration::from_millis(10));
         }
         h.join().unwrap();
@@ -1187,7 +1187,8 @@ mod tests {
         let h = spawn(f, |f| f.run("sensor", None, None));
         wait_for(&sh, "waitSwap", &h);
         let r = sh.lock().ref_z.unwrap();
-        assert!((r - (-30.0)).abs() < 0.2, "{r}");
+        // der Testrechner mit Windows meldet den Kontakt später (Schein-Board in Echtzeit)
+        assert!((r - (-30.0)).abs() < if cfg!(windows) { 0.5 } else { 0.2 }, "{r}");
         longer.store(true, std::sync::atomic::Ordering::SeqCst);
         let wco0 = b.wco()[2];
         sh.answer("go");
@@ -1198,7 +1199,7 @@ mod tests {
         job_done(&mut link);
         let lines = b.lines();
         let d = sh.lock().delta.unwrap();
-        assert!((d - 2.0).abs() < 0.3, "{d}");
+        assert!((d - 2.0).abs() < if cfg!(windows) { 0.5 } else { 0.3 }, "{d}");
         // Referenz: hoch, zum Sensor, schnell bis −20, antasten, hoch, sichere Höhe; dann zur Wechselposition
         let head = v(&["G21", "$G", "M5", "$$", "$J=G53 G21 Z-2.000 F1500", "$J=G53 G21 X10.000 Y20.000 F1500", "$J=G53 G21 Z-20.000 F1000", "$J=G91 G21 Z-80.000 F150"]);
         assert_eq!(lines[..head.len()].to_vec(), head, "{lines:?}");

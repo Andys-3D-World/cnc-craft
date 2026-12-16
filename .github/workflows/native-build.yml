@@ -5,8 +5,6 @@ name: Native build (test)
 
 on:
   workflow_dispatch:
-  push:
-    branches: [native-test]
 
 permissions:
   contents: read
