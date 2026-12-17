@@ -7,6 +7,7 @@
 //!   title "Lochplatte"
 //!   slider d = 80, 10, 500, 1, "Durchmesser"     Vorgabe, kleinster, größter Wert, Schritt, Beschriftung
 //!   switch disc = 1, "Scheibe"                   an (1) / aus (0)
+//!   choice art = 1, "Art|rund|eckig"             Auswahlliste: Beschriftung, dann die Namen; art ist 1, 2 …
 //!   r = d / 2                                    rechnen (calc.rs)
 //!   if disc = 1 … else … end
 //!   for i = 1 to 6 … end                         auch: to 10 step 2; jeder Durchgang beginnt wieder am alten Platz
@@ -53,6 +54,9 @@ pub struct Slider {
     pub name: String,
     pub label: String,
     pub switch: bool,
+    /// Auswahlliste (choice): die Namen, der Wert ist 1, 2 …; sonst leer
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<String>,
     pub def: f64,
     pub min: f64,
     pub max: f64,
@@ -89,7 +93,7 @@ struct Stmt {
 #[derive(Debug)]
 enum What {
     Title(String),
-    Slider { name: String, args: Vec<String>, label: String, switch: bool },
+    Slider { name: String, args: Vec<String>, label: String, switch: bool, options: Vec<String> },
     Set(String, String),
     If(String, Vec<Stmt>, Vec<Stmt>),
     For { name: String, from: String, to: String, step: String, body: Vec<Stmt> },
@@ -250,7 +254,7 @@ impl Reader<'_> {
                 let (_, t) = split_text(&rest).map_err(|_| bad(raw))?;
                 Ok(What::Title(t.ok_or_else(|| bad(raw))?))
             }
-            "slider" | "switch" => {
+            "slider" | "switch" | "choice" => {
                 let (n, r) = assign(&rest).ok_or_else(|| bad(raw))?;
                 if !calc::name_ok(&n) || CMDS.contains(&n.as_str()) {
                     return Err(fault(line, "name", &n));
@@ -258,10 +262,22 @@ impl Reader<'_> {
                 let (r, label) = split_text(&r).map_err(|_| bad(raw))?;
                 let args = split_args(&r);
                 let switch = w == "switch";
-                if args.len() != if switch { 1 } else { 4 } {
+                let choice = w == "choice";
+                if args.len() != if switch || choice { 1 } else { 4 } {
                     return Err(fault(line, "args", &w));
                 }
-                Ok(What::Slider { label: label.unwrap_or_else(|| n.clone()), name: n, args, switch })
+                let mut label = label.unwrap_or_else(|| n.clone());
+                let mut options = vec![];
+                if choice {
+                    let mut all = label.split('|').map(|t| t.trim().to_string());
+                    let first = all.next().unwrap_or_default();
+                    options = all.collect();
+                    label = first;
+                    if options.is_empty() || options.iter().any(String::is_empty) {
+                        return Err(fault(line, "args", &w));
+                    }
+                }
+                Ok(What::Slider { label, name: n, args, switch, options })
             }
             "if" => {
                 let (a, els) = self.block(nest + 1, false)?;
@@ -405,22 +421,26 @@ impl Run<'_> {
         let line = s.line;
         match &s.what {
             What::Title(t) => self.out.title = t.chars().take(60).collect(),
-            What::Slider { name, args, label, switch } => {
+            What::Slider { name, args, label, switch, options } => {
                 if self.out.sliders.len() >= MAX_SLIDERS || self.out.sliders.iter().any(|x| x.name == *name) {
                     return Err(fault(line, "sliders", name));
                 }
                 let v: Vec<f64> = args.iter().map(|a| self.calc(line, a)).collect::<Result<_, _>>()?;
-                let (def, min, max, step) = if *switch { (v[0], 0.0, 1.0, 1.0) } else { (v[0], v[1], v[2], v[3]) };
+                let (def, min, max, step) = if *switch {
+                    (v[0], 0.0, 1.0, 1.0)
+                } else if !options.is_empty() {
+                    (v[0], 1.0, options.len() as f64, 1.0)
+                } else { (v[0], v[1], v[2], v[3]) };
                 if min > max || step <= 0.0 {
                     return Err(fault(line, "args", name));
                 }
                 let mut value = self.given.get(name).copied().filter(|x| x.is_finite()).unwrap_or(def).clamp(min, max);
-                if *switch {
+                if *switch || !options.is_empty() {
                     value = value.round();
                 }
                 self.vars.insert(name.clone(), value);
                 let label = label.chars().take(60).collect();
-                self.out.sliders.push(Slider { name: name.clone(), label, switch: *switch, def, min, max, step, value });
+                self.out.sliders.push(Slider { name: name.clone(), label, switch: *switch, options: options.clone(), def, min, max, step, value });
             }
             What::Set(n, e) => {
                 let v = self.calc(line, e)?;
@@ -885,8 +905,9 @@ pub fn bounds(shapes: &[Shape]) -> Option<[f64; 4]> {
 }
 
 /// Die eingebauten Teile: (Kennung, Vorlage)
-pub const PARTS: [(&str, &str); 23] = [
+pub const PARTS: [(&str, &str); 24] = [
     ("boltcircle", include_str!("parts/boltcircle.txt")),
+    ("mounts", include_str!("parts/mounts.txt")),
     ("corners", include_str!("parts/corners.txt")),
     ("panel", include_str!("parts/panel.txt")),
     ("polyframe", include_str!("parts/polyframe.txt")),
@@ -982,7 +1003,7 @@ mod tests {
             // die Vorgabe warnt nicht vor zu dünnen Stellen (Hinweise zum Nacharbeiten sind erlaubt)
             for w in &base.warnings {
                 let key = w.split('|').next().unwrap_or("");
-                let hint = ["@tpl.warn.clamp", "@tpl.warn.fit", "@tpl.warn.clockfit", "@tpl.warn.gearinfo", "@tpl.warn.pendinfo"];
+                let hint = ["@tpl.warn.clamp", "@tpl.warn.fit", "@tpl.warn.clockfit", "@tpl.warn.gearinfo", "@tpl.warn.pendinfo", "@tpl.warn.mountinfo"];
                 assert!(hint.contains(&key), "{id}: {w}");
             }
         }
@@ -1002,6 +1023,63 @@ mod tests {
         assert_eq!(o.shapes[7].mode, "outside");
         assert!((bounds(&o.shapes[7..]).unwrap()[2] - 52.0).abs() < 1e-9);
         assert!(o.shapes[..7].iter().all(|s| s.mode == "inside"));
+    }
+
+    /// fertige Lochbilder: jede Auswahl geht ohne Warnung, die Lochabstände stehen so in den Zeichnungen der Hersteller
+    #[test]
+    fn mounts_match_the_drawings() {
+        let src = part("mounts");
+        let mids = |o: &Out, d: f64| -> Vec<[f64; 2]> {
+            let all = o.shapes.iter().filter(|s| s.mode == "inside").filter_map(|s| bounds(std::slice::from_ref(s)));
+            all.filter(|b| (b[2] - b[0] - d).abs() < 0.05).map(|b| [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0]).collect()
+        };
+        // Nummer, Lochabstand x und y, Loch, Mittelöffnung, Zahl der Umrisse mit Platte und Geräte-Umriss
+        let want = [
+            (1, 26.0, 26.0, 3.4, 22.5), (2, 31.0, 31.0, 3.4, 22.5), (3, 47.14, 47.14, 5.0, 38.6), (4, 69.6, 69.6, 6.5, 73.5),
+            (5, 58.0, 49.0, 2.7, 0.0), (6, 58.0, 23.0, 2.7, 0.0), (8, 40.64, 15.24, 1.8, 0.0), (9, 32.0, 32.0, 4.5, 38.0),
+            (10, 50.0, 50.0, 4.5, 57.0), (11, 71.5, 71.5, 4.5, 76.0), (12, 82.5, 82.5, 4.5, 88.0), (13, 105.0, 105.0, 4.5, 115.0),
+            (14, 124.5, 124.5, 4.5, 135.0), (15, 75.0, 75.0, 4.5, 0.0), (16, 100.0, 100.0, 4.5, 0.0), (17, 200.0, 100.0, 4.5, 0.0),
+            (18, 200.0, 200.0, 6.6, 0.0),
+        ];
+        assert_eq!(go(src).sliders[0].options.len(), 18);
+        for (dev, sx, sy, hole, mid) in want {
+            let o = with(src, &[("dev", dev as f64)]);
+            assert!(o.warnings.len() == 1 && o.warnings[0] == format!("@tpl.warn.mountinfo|a={}|b={}", calc::field_text(sx), calc::field_text(sy)), "{dev}: {:?}", o.warnings);
+            let m = mids(&o, hole);
+            assert_eq!(m.len(), 4, "{dev}");
+            assert!((m[1][0] - m[0][0] - sx).abs() < 1e-6 && (m[2][1] - m[0][1] - sy).abs() < 1e-6, "{dev}: {m:?}");
+            assert_eq!(o.shapes.len(), 4 + usize::from(mid > 0.0), "{dev}");
+            assert!(mid == 0.0 || mids(&o, mid).len() == 1, "{dev}");
+        }
+        // Raspberry Pi 4: jedes Loch 3,5 mm von der linken Kante, oben und unten (Zeichnung)
+        let o = with(src, &[("dev", 5.0), ("mark", 1.0), ("rim", 5.0)]);
+        let m = mids(&o, 2.7);
+        assert!((m[0][0] + 42.5 - 3.5).abs() < 1e-6 && (m[0][1] + 28.0 - 3.5).abs() < 1e-6);
+        assert_eq!(bounds(&o.shapes), Some([-47.5, -33.0, 47.5, 33.0]));
+        // Arduino Uno: vier Löcher, gemessen von der Ecke links unten
+        let o = with(src, &[("dev", 7.0)]);
+        assert_eq!(o.warnings, ["@tpl.warn.mounttop"]);
+        for (m, w) in mids(&o, 3.2).iter().zip([[13.97, 2.54], [66.04, 7.62], [15.24, 50.8], [66.04, 35.56]]) {
+            assert!((m[0] + 34.29 - w[0]).abs() < 1e-6 && (m[1] + 26.67 - w[1]).abs() < 1e-6, "{m:?}");
+        }
+        // Langlöcher zum Riemenspannen: 10 mm länger, gleiche Mitte; zu viel Weg warnt
+        let o = with(src, &[("way", 10.0)]);
+        assert_eq!(mids(&o, 13.4).len(), 4);
+        let m = mids(&o, 32.5);
+        assert!(m.len() == 1 && m[0][0].abs() < 1e-6 && m[0][1].abs() < 1e-6, "{m:?}");
+        assert!(with(src, &[("way", 40.0)]).warnings.len() > 1);
+    }
+
+    #[test]
+    fn choice_lists() {
+        let src = "choice k = 2, \"Art|rund|eckig\"\nif k = 1\n circle 0,0,10\nelse\n rect 0,0,10,10\nend";
+        let o = go(src);
+        assert_eq!((o.sliders[0].label.as_str(), o.sliders[0].options.len(), o.shapes[0].pts.len()), ("Art", 2, 4));
+        assert!(with(src, &[("k", 1.0)]).shapes[0].pts.len() > 10);
+        assert_eq!(with(src, &[("k", 99.0)]).sliders[0].value, 2.0);
+        for bad in ["choice k = 1, \"Art\"", "choice k = 1, \"Art|a||b\"", "choice k = 1, 2, \"Art|a\"", "choice k = 1"] {
+            assert_eq!(go(bad).fault.unwrap().code, "args", "{bad}");
+        }
     }
 
     /// von Hand: Kreise Ø 50 und Ø 30, Abstand 90 → cos a = 10/90, Berührpunkt oben am großen Kreis (2,7778 | 24,8452)

@@ -8557,7 +8557,7 @@
   "tpl.info": "{w} × {h} mm · {n} trazados",
   "tpl.done": "{name} insertado ({n} trazados)",
   "tpl.help": "Cómo escribir una plantilla",
-  "tpl.helpText": "title \"Nombre de la plantilla\"\nslider d = 80, 10, 500, 1, \"Diámetro\"\n   deslizador: valor inicial, valor mínimo, valor máximo, paso, etiqueta\nswitch tapa = 1, \"Con tapa\"\n   casilla: 1 = activada, 0 = desactivada\nr = d / 2\n   calcular y usar r después (también sin, cos, sqrt, min, max, round, if)\n# comentario\n\nFORMAS – x e y son siempre el centro, todo en mm\nrect x, y, ancho, alto, radio de esquina\ncircle x, y, diámetro\nellipse x, y, ancho, alto\npolygon x, y, diámetro, esquinas, ángulo\nstar x, y, exterior, interior, puntas, ángulo\nslot x1, y1, x2, y2, ancho\nring x, y, exterior, interior, desde, hasta\nline x1, y1, x2, y2\narc x, y, diámetro, desde, hasta\ntext x, y, alto, \"Texto\"\n\nCÓMO SE CORTA – escríbelo delante de la forma\noutside = exterior   inside = interior   online = sobre la línea   engrave = grabar\n\nREPETIR Y DECIDIR\nfor i = 1 to 6 … end\nif d > 50 … else … end\nwarn \"Texto\"   aviso bajo la vista previa\n\nMOVER Y GIRAR – vale hasta el siguiente end\nmove x, y     turn ángulo     group … end\n\nTU PROPIA LÍNEA\npath … end (cerrado)     open path … end (abierto)\ndentro: to x, y     bend x, y, radio     arc …     curve x1, y1, x2, y2, x, y\n\nHACER UNA SOLA ÁREA\njoin … end     dentro: formas, minus forma, round radio",
+  "tpl.helpText": "title \"Nombre de la plantilla\"\nslider d = 80, 10, 500, 1, \"Diámetro\"\n   deslizador: valor inicial, valor mínimo, valor máximo, paso, etiqueta\nswitch tapa = 1, \"Con tapa\"\n   casilla: 1 = activada, 0 = desactivada\nchoice tipo = 1, \"Tipo|redondo|cuadrado\"\n   lista para elegir: etiqueta y luego los nombres; tipo vale entonces 1, 2 …\nr = d / 2\n   calcular y usar r después (también sin, cos, sqrt, min, max, round, if)\n# comentario\n\nFORMAS – x e y son siempre el centro, todo en mm\nrect x, y, ancho, alto, radio de esquina\ncircle x, y, diámetro\nellipse x, y, ancho, alto\npolygon x, y, diámetro, esquinas, ángulo\nstar x, y, exterior, interior, puntas, ángulo\nslot x1, y1, x2, y2, ancho\nring x, y, exterior, interior, desde, hasta\nline x1, y1, x2, y2\narc x, y, diámetro, desde, hasta\ntext x, y, alto, \"Texto\"\n\nCÓMO SE CORTA – escríbelo delante de la forma\noutside = exterior   inside = interior   online = sobre la línea   engrave = grabar\n\nREPETIR Y DECIDIR\nfor i = 1 to 6 … end\nif d > 50 … else … end\nwarn \"Texto\"   aviso bajo la vista previa\n\nMOVER Y GIRAR – vale hasta el siguiente end\nmove x, y     turn ángulo     group … end\n\nTU PROPIA LÍNEA\npath … end (cerrado)     open path … end (abierto)\ndentro: to x, y     bend x, y, radio     arc …     curve x1, y1, x2, y2, x, y\n\nHACER UNA SOLA ÁREA\njoin … end     dentro: formas, minus forma, round radio",
   "tpl.err": "Línea {n}: {e}",
   "tpl.err.syntax": "No entiendo «{w}»",
   "tpl.err.unknown": "«{w}» todavía no existe: añade un deslizador o calcúlalo antes",
@@ -8947,5 +8947,14 @@
   "nat.pat.hintPath": "Copias a lo largo de un trazado: mueve o cambia la línea y se recolocan.",
   "nat.pat.by": "Repartir por",
   "nat.pat.dist": "Distancia",
-  "nat.pat.line": "Seleccionar el trazado"
+  "nat.pat.line": "Seleccionar el trazado",
+  "tpl.part.mounts": "Patrón de agujeros (motor, placa, ventilador, VESA)",
+  "tpl.o.fan": "Ventilador",
+  "tpl.p.device": "Aparato",
+  "tpl.p.adjust": "Recorrido de ajuste (0 = agujeros redondos)",
+  "tpl.p.rimdev": "Borde alrededor del aparato (0 = sin placa)",
+  "tpl.p.mark": "Marcar el contorno del aparato",
+  "tpl.warn.mountinfo": "Distancia entre agujeros {a} × {b} mm, de planos y hojas de datos. Mide el aparato real antes de cortar.",
+  "tpl.warn.mounttop": "Vista desde arriba (lado de componentes), conector USB a la izquierda. Medidas de la hoja de datos de Arduino: mide tu placa antes de cortar.",
+  "tip.cmd.holePatterns": "Patrones de agujeros: agujeros listos para motores NEMA, Raspberry Pi, Arduino, ventiladores y soportes VESA"
 }

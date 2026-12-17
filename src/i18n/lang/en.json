@@ -8557,7 +8557,7 @@
   "tpl.info": "{w} × {h} mm · {n} paths",
   "tpl.done": "{name} inserted ({n} paths)",
   "tpl.help": "How to write a template",
-  "tpl.helpText": "title \"Name of the template\"\nslider d = 80, 10, 500, 1, \"Diameter\"\n   slider: default, smallest value, largest value, step, label\nswitch lid = 1, \"With a lid\"\n   tick box: 1 = on, 0 = off\nr = d / 2\n   calculate and use r afterwards (also sin, cos, sqrt, min, max, round, if)\n# comment\n\nSHAPES – x and y are always the middle, everything in mm\nrect x, y, width, height, corner radius\ncircle x, y, diameter\nellipse x, y, width, height\npolygon x, y, diameter, corners, angle\nstar x, y, outside, inside, points, angle\nslot x1, y1, x2, y2, width\nring x, y, outside, inside, from, to\nline x1, y1, x2, y2\narc x, y, diameter, from, to\ntext x, y, height, \"Text\"\n\nHOW IT IS CUT – write it in front of the shape\noutside   inside   online = on the line   engrave\n\nREPEAT AND DECIDE\nfor i = 1 to 6 … end\nif d > 50 … else … end\nwarn \"Text\"   note below the preview\n\nMOVE AND TURN – until the next end\nmove x, y     turn angle     group … end\n\nYOUR OWN LINE\npath … end (closed)     open path … end (open)\ninside it: to x, y     bend x, y, radius     arc …     curve x1, y1, x2, y2, x, y\n\nMAKE ONE AREA OF IT\njoin … end     inside it: shapes, minus shape, round radius",
+  "tpl.helpText": "title \"Name of the template\"\nslider d = 80, 10, 500, 1, \"Diameter\"\n   slider: default, smallest value, largest value, step, label\nswitch lid = 1, \"With a lid\"\n   tick box: 1 = on, 0 = off\nchoice kind = 1, \"Kind|round|square\"\n   list to choose from: label, then the names; kind is then 1, 2 …\nr = d / 2\n   calculate and use r afterwards (also sin, cos, sqrt, min, max, round, if)\n# comment\n\nSHAPES – x and y are always the middle, everything in mm\nrect x, y, width, height, corner radius\ncircle x, y, diameter\nellipse x, y, width, height\npolygon x, y, diameter, corners, angle\nstar x, y, outside, inside, points, angle\nslot x1, y1, x2, y2, width\nring x, y, outside, inside, from, to\nline x1, y1, x2, y2\narc x, y, diameter, from, to\ntext x, y, height, \"Text\"\n\nHOW IT IS CUT – write it in front of the shape\noutside   inside   online = on the line   engrave\n\nREPEAT AND DECIDE\nfor i = 1 to 6 … end\nif d > 50 … else … end\nwarn \"Text\"   note below the preview\n\nMOVE AND TURN – until the next end\nmove x, y     turn angle     group … end\n\nYOUR OWN LINE\npath … end (closed)     open path … end (open)\ninside it: to x, y     bend x, y, radius     arc …     curve x1, y1, x2, y2, x, y\n\nMAKE ONE AREA OF IT\njoin … end     inside it: shapes, minus shape, round radius",
   "tpl.err": "Line {n}: {e}",
   "tpl.err.syntax": "I don't understand “{w}”",
   "tpl.err.unknown": "“{w}” does not exist yet – add a slider or calculate it first",
@@ -8947,5 +8947,14 @@
   "nat.pat.hintPath": "Copies along a path: move or change the line and they follow.",
   "nat.pat.by": "Distribute by",
   "nat.pat.dist": "Distance",
-  "nat.pat.line": "Select the path"
+  "nat.pat.line": "Select the path",
+  "tpl.part.mounts": "Hole pattern (motor, board, fan, VESA)",
+  "tpl.o.fan": "Fan",
+  "tpl.p.device": "Device",
+  "tpl.p.adjust": "Adjustment travel (0 = round holes)",
+  "tpl.p.rimdev": "Rim around the device (0 = no plate)",
+  "tpl.p.mark": "Mark the outline of the device",
+  "tpl.warn.mountinfo": "Hole spacing {a} × {b} mm, from drawings and data sheets. Measure the real device before cutting.",
+  "tpl.warn.mounttop": "Seen from above (component side), USB socket on the left. Sizes from the Arduino data sheet – measure your board before cutting.",
+  "tip.cmd.holePatterns": "Hole patterns: ready holes for NEMA motors, Raspberry Pi, Arduino, fans and VESA mounts"
 }

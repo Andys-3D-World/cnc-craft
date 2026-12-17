@@ -8557,7 +8557,7 @@
   "tpl.info": "{w} × {h} mm · {n} ścieżek",
   "tpl.done": "Wstawiono {name} ({n} ścieżek)",
   "tpl.help": "Jak napisać szablon",
-  "tpl.helpText": "title \"Nazwa szablonu\"\nslider d = 80, 10, 500, 1, \"Średnica\"\n   suwak: wartość domyślna, najmniejsza wartość, największa wartość, krok, opis\nswitch pokrywa = 1, \"Z pokrywą\"\n   pole wyboru: 1 = włączone, 0 = wyłączone\nr = d / 2\n   obliczyć i potem używać r (także sin, cos, sqrt, min, max, round, if)\n# komentarz\n\nKSZTAŁTY – x i y to zawsze środek, wszystko w mm\nrect x, y, szerokość, wysokość, promień rogu\ncircle x, y, średnica\nellipse x, y, szerokość, wysokość\npolygon x, y, średnica, rogi, kąt\nstar x, y, zewnątrz, wewnątrz, ramiona, kąt\nslot x1, y1, x2, y2, szerokość\nring x, y, zewnątrz, wewnątrz, od, do\nline x1, y1, x2, y2\narc x, y, średnica, od, do\ntext x, y, wysokość, \"Tekst\"\n\nJAK JEST CIĘTE – wpisz przed kształtem\noutside = zewnątrz   inside = wewnątrz   online = po linii   engrave = grawer\n\nPOWTARZANIE I DECYZJE\nfor i = 1 to 6 … end\nif d > 50 … else … end\nwarn \"Tekst\"   uwaga pod podglądem\n\nPRZESUWANIE I OBRACANIE – działa do następnego end\nmove x, y     turn kąt     group … end\n\nTWOJA WŁASNA LINIA\npath … end (zamknięta)     open path … end (otwarta)\nw środku: to x, y     bend x, y, promień     arc …     curve x1, y1, x2, y2, x, y\n\nZROBIĆ Z TEGO JEDEN OBSZAR\njoin … end     w środku: kształty, minus kształt, round promień",
+  "tpl.helpText": "title \"Nazwa szablonu\"\nslider d = 80, 10, 500, 1, \"Średnica\"\n   suwak: wartość domyślna, najmniejsza wartość, największa wartość, krok, opis\nswitch pokrywa = 1, \"Z pokrywą\"\n   pole wyboru: 1 = włączone, 0 = wyłączone\nchoice rodzaj = 1, \"Rodzaj|okrągły|kwadratowy\"\n   lista wyboru: opis, potem nazwy; rodzaj ma wtedy wartość 1, 2 …\nr = d / 2\n   obliczyć i potem używać r (także sin, cos, sqrt, min, max, round, if)\n# komentarz\n\nKSZTAŁTY – x i y to zawsze środek, wszystko w mm\nrect x, y, szerokość, wysokość, promień rogu\ncircle x, y, średnica\nellipse x, y, szerokość, wysokość\npolygon x, y, średnica, rogi, kąt\nstar x, y, zewnątrz, wewnątrz, ramiona, kąt\nslot x1, y1, x2, y2, szerokość\nring x, y, zewnątrz, wewnątrz, od, do\nline x1, y1, x2, y2\narc x, y, średnica, od, do\ntext x, y, wysokość, \"Tekst\"\n\nJAK JEST CIĘTE – wpisz przed kształtem\noutside = zewnątrz   inside = wewnątrz   online = po linii   engrave = grawer\n\nPOWTARZANIE I DECYZJE\nfor i = 1 to 6 … end\nif d > 50 … else … end\nwarn \"Tekst\"   uwaga pod podglądem\n\nPRZESUWANIE I OBRACANIE – działa do następnego end\nmove x, y     turn kąt     group … end\n\nTWOJA WŁASNA LINIA\npath … end (zamknięta)     open path … end (otwarta)\nw środku: to x, y     bend x, y, promień     arc …     curve x1, y1, x2, y2, x, y\n\nZROBIĆ Z TEGO JEDEN OBSZAR\njoin … end     w środku: kształty, minus kształt, round promień",
   "tpl.err": "Wiersz {n}: {e}",
   "tpl.err.syntax": "Nie rozumiem „{w}”",
   "tpl.err.unknown": "„{w}” jeszcze nie istnieje – dodaj suwak lub najpierw to oblicz",
@@ -8947,5 +8947,14 @@
   "nat.pat.hintPath": "Kopie wzdłuż ścieżki: przesuń lub zmień linię, a ułożą się na nowo.",
   "nat.pat.by": "Rozmieść według",
   "nat.pat.dist": "Odstęp",
-  "nat.pat.line": "Zaznacz ścieżkę"
+  "nat.pat.line": "Zaznacz ścieżkę",
+  "tpl.part.mounts": "Układ otworów (silnik, płytka, wentylator, VESA)",
+  "tpl.o.fan": "Wentylator",
+  "tpl.p.device": "Urządzenie",
+  "tpl.p.adjust": "Zakres regulacji (0 = okrągłe otwory)",
+  "tpl.p.rimdev": "Margines wokół urządzenia (0 = bez płyty)",
+  "tpl.p.mark": "Zaznacz obrys urządzenia",
+  "tpl.warn.mountinfo": "Rozstaw otworów {a} × {b} mm, z rysunków i kart katalogowych. Zmierz prawdziwe urządzenie przed cięciem.",
+  "tpl.warn.mounttop": "Widok z góry (strona elementów), gniazdo USB po lewej. Wymiary z karty katalogowej Arduino – zmierz swoją płytkę przed cięciem.",
+  "tip.cmd.holePatterns": "Układy otworów: gotowe otwory do silników NEMA, Raspberry Pi, Arduino, wentylatorów i uchwytów VESA"
 }

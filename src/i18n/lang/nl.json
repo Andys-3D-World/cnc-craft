@@ -8557,7 +8557,7 @@
   "tpl.info": "{w} × {h} mm · {n} paden",
   "tpl.done": "{name} geplaatst ({n} paden)",
   "tpl.help": "Hoe schrijf je een sjabloon",
-  "tpl.helpText": "title \"Naam van het sjabloon\"\nslider d = 80, 10, 500, 1, \"Diameter\"\n   schuifregelaar: beginwaarde, kleinste waarde, grootste waarde, stap, label\nswitch deksel = 1, \"Met deksel\"\n   vinkje: 1 = aan, 0 = uit\nr = d / 2\n   rekenen en daarna r gebruiken (ook sin, cos, sqrt, min, max, round, if)\n# opmerking\n\nVORMEN – x en y zijn altijd het midden, alles in mm\nrect x, y, breedte, hoogte, hoekradius\ncircle x, y, diameter\nellipse x, y, breedte, hoogte\npolygon x, y, diameter, hoeken, hoek\nstar x, y, buiten, binnen, punten, hoek\nslot x1, y1, x2, y2, breedte\nring x, y, buiten, binnen, van, tot\nline x1, y1, x2, y2\narc x, y, diameter, van, tot\ntext x, y, hoogte, \"Tekst\"\n\nHOE HET WORDT GESNEDEN – schrijf het voor de vorm\noutside = buiten   inside = binnen   online = op de lijn   engrave = graveren\n\nHERHALEN EN KIEZEN\nfor i = 1 to 6 … end\nif d > 50 … else … end\nwarn \"Tekst\"   opmerking onder het voorbeeld\n\nVERPLAATSEN EN DRAAIEN – geldt tot de volgende end\nmove x, y     turn hoek     group … end\n\nJE EIGEN LIJN\npath … end (gesloten)     open path … end (open)\ndaarin: to x, y     bend x, y, straal     arc …     curve x1, y1, x2, y2, x, y\n\nER ÉÉN VLAK VAN MAKEN\njoin … end     daarin: vormen, minus vorm, round straal",
+  "tpl.helpText": "title \"Naam van het sjabloon\"\nslider d = 80, 10, 500, 1, \"Diameter\"\n   schuifregelaar: beginwaarde, kleinste waarde, grootste waarde, stap, label\nswitch deksel = 1, \"Met deksel\"\n   vinkje: 1 = aan, 0 = uit\nchoice soort = 1, \"Soort|rond|vierkant\"\n   keuzelijst: label, dan de namen; soort is dan 1, 2 …\nr = d / 2\n   rekenen en daarna r gebruiken (ook sin, cos, sqrt, min, max, round, if)\n# opmerking\n\nVORMEN – x en y zijn altijd het midden, alles in mm\nrect x, y, breedte, hoogte, hoekradius\ncircle x, y, diameter\nellipse x, y, breedte, hoogte\npolygon x, y, diameter, hoeken, hoek\nstar x, y, buiten, binnen, punten, hoek\nslot x1, y1, x2, y2, breedte\nring x, y, buiten, binnen, van, tot\nline x1, y1, x2, y2\narc x, y, diameter, van, tot\ntext x, y, hoogte, \"Tekst\"\n\nHOE HET WORDT GESNEDEN – schrijf het voor de vorm\noutside = buiten   inside = binnen   online = op de lijn   engrave = graveren\n\nHERHALEN EN KIEZEN\nfor i = 1 to 6 … end\nif d > 50 … else … end\nwarn \"Tekst\"   opmerking onder het voorbeeld\n\nVERPLAATSEN EN DRAAIEN – geldt tot de volgende end\nmove x, y     turn hoek     group … end\n\nJE EIGEN LIJN\npath … end (gesloten)     open path … end (open)\ndaarin: to x, y     bend x, y, straal     arc …     curve x1, y1, x2, y2, x, y\n\nER ÉÉN VLAK VAN MAKEN\njoin … end     daarin: vormen, minus vorm, round straal",
   "tpl.err": "Regel {n}: {e}",
   "tpl.err.syntax": "Ik begrijp „{w}” niet",
   "tpl.err.unknown": "„{w}” bestaat nog niet – voeg eerst een schuifregelaar toe of reken het uit",
@@ -8947,5 +8947,14 @@
   "nat.pat.hintPath": "Kopieën langs een pad: verplaats of wijzig de lijn en ze volgen.",
   "nat.pat.by": "Verdelen op",
   "nat.pat.dist": "Afstand",
-  "nat.pat.line": "Pad selecteren"
+  "nat.pat.line": "Pad selecteren",
+  "tpl.part.mounts": "Gatenpatroon (motor, printplaat, ventilator, VESA)",
+  "tpl.o.fan": "Ventilator",
+  "tpl.p.device": "Apparaat",
+  "tpl.p.adjust": "Verstelweg (0 = ronde gaten)",
+  "tpl.p.rimdev": "Rand om het apparaat (0 = geen plaat)",
+  "tpl.p.mark": "Omtrek van het apparaat aftekenen",
+  "tpl.warn.mountinfo": "Gatafstand {a} × {b} mm, uit tekeningen en datasheets. Meet het echte apparaat na voor je snijdt.",
+  "tpl.warn.mounttop": "Van boven gezien (componentenkant), USB-aansluiting links. Maten uit de Arduino-datasheet – meet je printplaat na voor je snijdt.",
+  "tip.cmd.holePatterns": "Gatenpatronen: kant-en-klare gaten voor NEMA-motoren, Raspberry Pi, Arduino, ventilatoren en VESA-houders"
 }

@@ -8557,7 +8557,7 @@
   "tpl.info": "{w} × {h} mm · {n} tracés",
   "tpl.done": "{name} inséré ({n} tracés)",
   "tpl.help": "Comment écrire un modèle",
-  "tpl.helpText": "title \"Nom du modèle\"\nslider d = 80, 10, 500, 1, \"Diamètre\"\n   curseur : valeur par défaut, valeur min., valeur max., pas, libellé\nswitch couvercle = 1, \"Avec couvercle\"\n   case à cocher : 1 = oui, 0 = non\nr = d / 2\n   calculer, puis utiliser r (aussi sin, cos, sqrt, min, max, round, if)\n# commentaire\n\nFORMES – x et y sont toujours le centre, tout en mm\nrect x, y, largeur, hauteur, rayon des coins\ncircle x, y, diamètre\nellipse x, y, largeur, hauteur\npolygon x, y, diamètre, coins, angle\nstar x, y, extérieur, intérieur, pointes, angle\nslot x1, y1, x2, y2, largeur\nring x, y, extérieur, intérieur, de, à\nline x1, y1, x2, y2\narc x, y, diamètre, de, à\ntext x, y, hauteur, \"Texte\"\n\nCOMMENT C'EST DÉCOUPÉ – à écrire devant la forme\noutside = extérieur   inside = intérieur   online = sur la ligne   engrave = graver\n\nRÉPÉTER ET DÉCIDER\nfor i = 1 to 6 … end\nif d > 50 … else … end\nwarn \"Texte\"   remarque sous l'aperçu\n\nDÉPLACER ET TOURNER – valable jusqu'au prochain end\nmove x, y     turn angle     group … end\n\nTA PROPRE LIGNE\npath … end (fermé)     open path … end (ouvert)\ndedans : to x, y     bend x, y, rayon     arc …     curve x1, y1, x2, y2, x, y\n\nFAIRE UNE SEULE SURFACE\njoin … end     dedans : formes, minus forme, round rayon",
+  "tpl.helpText": "title \"Nom du modèle\"\nslider d = 80, 10, 500, 1, \"Diamètre\"\n   curseur : valeur par défaut, valeur min., valeur max., pas, libellé\nswitch couvercle = 1, \"Avec couvercle\"\n   case à cocher : 1 = oui, 0 = non\nchoice genre = 1, \"Genre|rond|carré\"\n   liste de choix : libellé, puis les noms ; genre vaut alors 1, 2 …\nr = d / 2\n   calculer, puis utiliser r (aussi sin, cos, sqrt, min, max, round, if)\n# commentaire\n\nFORMES – x et y sont toujours le centre, tout en mm\nrect x, y, largeur, hauteur, rayon des coins\ncircle x, y, diamètre\nellipse x, y, largeur, hauteur\npolygon x, y, diamètre, coins, angle\nstar x, y, extérieur, intérieur, pointes, angle\nslot x1, y1, x2, y2, largeur\nring x, y, extérieur, intérieur, de, à\nline x1, y1, x2, y2\narc x, y, diamètre, de, à\ntext x, y, hauteur, \"Texte\"\n\nCOMMENT C'EST DÉCOUPÉ – à écrire devant la forme\noutside = extérieur   inside = intérieur   online = sur la ligne   engrave = graver\n\nRÉPÉTER ET DÉCIDER\nfor i = 1 to 6 … end\nif d > 50 … else … end\nwarn \"Texte\"   remarque sous l'aperçu\n\nDÉPLACER ET TOURNER – valable jusqu'au prochain end\nmove x, y     turn angle     group … end\n\nTA PROPRE LIGNE\npath … end (fermé)     open path … end (ouvert)\ndedans : to x, y     bend x, y, rayon     arc …     curve x1, y1, x2, y2, x, y\n\nFAIRE UNE SEULE SURFACE\njoin … end     dedans : formes, minus forme, round rayon",
   "tpl.err": "Ligne {n} : {e}",
   "tpl.err.syntax": "Je ne comprends pas « {w} »",
   "tpl.err.unknown": "« {w} » n'existe pas encore – ajoute un curseur ou calcule-le d'abord",
@@ -8947,5 +8947,14 @@
   "nat.pat.hintPath": "Copies le long d'un tracé : déplace ou modifie la ligne, elles suivent.",
   "nat.pat.by": "Répartir par",
   "nat.pat.dist": "Distance",
-  "nat.pat.line": "Sélectionner le tracé"
+  "nat.pat.line": "Sélectionner le tracé",
+  "tpl.part.mounts": "Perçage (moteur, carte, ventilateur, VESA)",
+  "tpl.o.fan": "Ventilateur",
+  "tpl.p.device": "Appareil",
+  "tpl.p.adjust": "Course de réglage (0 = trous ronds)",
+  "tpl.p.rimdev": "Bord autour de l'appareil (0 = pas de plaque)",
+  "tpl.p.mark": "Marquer le contour de l'appareil",
+  "tpl.warn.mountinfo": "Entraxe des trous {a} × {b} mm, d'après des plans et fiches techniques. Mesure le vrai appareil avant de couper.",
+  "tpl.warn.mounttop": "Vue de dessus (côté composants), prise USB à gauche. Cotes de la fiche technique Arduino – mesure ta carte avant de couper.",
+  "tip.cmd.holePatterns": "Plans de perçage : trous prêts pour moteurs NEMA, Raspberry Pi, Arduino, ventilateurs et supports VESA"
 }

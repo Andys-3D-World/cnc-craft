@@ -1,0 +1,167 @@
+# Ready hole patterns: stepper motors, boards, fans, VESA. All sizes are read from drawings and data sheets:
+# NEMA 14: SY35ST26-0284A, Joy-IT NEMA14-01   NEMA 17: SY42STH38-1684A, SM-42BYG011-25
+# NEMA 23: SY57STH76-2804A, Joy-IT 60STH86-3008B   NEMA 34: 34H2A, Joy-IT NEMA34-01
+# Raspberry Pi: mechanical drawings (3 B+, 4 B, 5, Zero 2 W)   Arduino: data sheets A000066, ABX00080, A000005
+# Fans: Noctua specifications (NF-A4x10, A6x25, A8, A9, A12x25, A14)   VESA: Ergotron (MIS-D, MIS-E, MIS-F)
+# The openings behind fans are our choice, and VESA says nothing about the size of the plate.
+title "@tpl.part.mounts"
+choice dev = 2, "@tpl.p.device|NEMA 14|NEMA 17|NEMA 23|NEMA 34|Raspberry Pi 3 B+ / 4 / 5|Raspberry Pi Zero 2 W|Arduino Uno R3 / R4|Arduino Nano|@tpl.o.fan 40 mm|@tpl.o.fan 60 mm|@tpl.o.fan 80 mm|@tpl.o.fan 92 mm|@tpl.o.fan 120 mm|@tpl.o.fan 140 mm|VESA 75 x 75|VESA 100 x 100|VESA 200 x 100|VESA 200 x 200"
+
+# spacing of the holes, their diameter in your plate, opening, size of the device, corner radius,
+# middle of the holes seen from the middle of the device
+sx = 31
+sy = 0
+dh = 3.4
+op = 0
+w = 42.3
+h = 0
+r = 0
+ox = 0
+if dev = 1
+  sx = 26
+  op = 22.5
+  w = 35.2
+end
+if dev = 2
+  op = 22.5
+end
+if dev = 3
+  sx = 47.14
+  dh = 5
+  op = 38.6
+  w = 59.9
+end
+if dev = 4
+  sx = 69.6
+  dh = 6.5
+  op = 73.5
+  w = 86
+end
+if dev = 5
+  sx = 58
+  sy = 49
+  dh = 2.7
+  w = 85
+  h = 56
+  r = 3
+  ox = -10
+end
+if dev = 6
+  sx = 58
+  sy = 23
+  dh = 2.7
+  w = 65
+  h = 30
+  r = 3
+end
+uno = dev = 7
+if uno
+  dh = 3.2
+  w = 68.58
+  h = 53.34
+end
+if dev = 8
+  sx = 40.64
+  sy = 15.24
+  dh = 1.8
+  w = 43.2
+  h = 18
+end
+if dev >= 9 and dev <= 14
+  dh = 4.5
+end
+if dev = 9
+  sx = 32
+  w = 40
+  op = 38
+end
+if dev = 10
+  sx = 50
+  w = 60
+  op = 57
+end
+if dev = 11
+  sx = 71.5
+  w = 80
+  op = 76
+end
+if dev = 12
+  sx = 82.5
+  w = 92
+  op = 88
+end
+if dev = 13
+  sx = 105
+  w = 120
+  op = 115
+end
+if dev = 14
+  sx = 124.5
+  w = 140
+  op = 135
+end
+if dev >= 15
+  sx = if(dev = 15, 75, if(dev = 16, 100, 200))
+  sy = if(dev = 17, 100, sx)
+  dh = if(dev = 18, 6.6, 4.5)
+  w = sx + 20
+  h = sy + 20
+end
+if sy = 0
+  sy = sx
+end
+if h = 0
+  h = w
+end
+
+slider hole = dh, 0.5, 30, 0.1, "@tpl.p.hole"
+slider mid = op, 0, 300, 0.5, "@tpl.p.mid"
+slider way = 0, 0, 100, 0.5, "@tpl.p.adjust"
+slider rim = 0, 0, 200, 0.5, "@tpl.p.rimdev"
+switch mark = 0, "@tpl.p.mark"
+
+if mark
+  engrave rect 0, 0, w, h, r
+end
+if mid > 0
+  if way > 0
+    inside slot -way / 2, 0, way / 2, 0, mid
+  else
+    inside circle 0, 0, mid
+  end
+end
+# smallest distance from a hole to the opening, and between two holes
+near = 1000
+gap = 1000
+for i = 0 to 3
+  x = ox + if(i % 2 = 0, -1, 1) * sx / 2
+  y = if(i < 2, -1, 1) * sy / 2
+  gap = min(sx - way, sy)
+  if uno
+    # seen from above (component side), USB on the left
+    x = if(i = 0, 13.97, if(i = 1, 66.04, if(i = 2, 15.24, 66.04))) - w / 2
+    y = if(i = 0, 2.54, if(i = 1, 7.62, if(i = 2, 50.8, 35.56))) - h / 2
+    gap = 27.94
+  end
+  near = min(near, sqrt(max(0, abs(x) - way) ^ 2 + y ^ 2))
+  if way > 0
+    inside slot x - way / 2, y, x + way / 2, y, hole
+  else
+    inside circle x, y, hole
+  end
+end
+if rim > 0
+  outside rect 0, 0, w + way + 2 * rim, h + 2 * rim, min(4, rim)
+end
+
+if gap < hole + 1
+  warn "@tpl.warn.holes"
+end
+if mid > 0 and near < (mid + hole) / 2 + 1
+  warn "@tpl.warn.window"
+end
+if uno
+  warn "@tpl.warn.mounttop"
+else
+  warn "@tpl.warn.mountinfo|a={sx}|b={sy}"
+end

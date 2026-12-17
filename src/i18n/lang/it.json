@@ -8557,7 +8557,7 @@
   "tpl.info": "{w} × {h} mm · {n} tracciati",
   "tpl.done": "{name} inserito ({n} tracciati)",
   "tpl.help": "Come scrivere un modello",
-  "tpl.helpText": "title \"Nome del modello\"\nslider d = 80, 10, 500, 1, \"Diametro\"\n   cursore: valore iniziale, valore minimo, valore massimo, passo, etichetta\nswitch coperchio = 1, \"Con coperchio\"\n   casella: 1 = attiva, 0 = disattiva\nr = d / 2\n   calcolare e poi usare r (anche sin, cos, sqrt, min, max, round, if)\n# commento\n\nFORME – x e y sono sempre il centro, tutto in mm\nrect x, y, larghezza, altezza, raggio angolo\ncircle x, y, diametro\nellipse x, y, larghezza, altezza\npolygon x, y, diametro, angoli, angolo\nstar x, y, esterno, interno, punte, angolo\nslot x1, y1, x2, y2, larghezza\nring x, y, esterno, interno, da, a\nline x1, y1, x2, y2\narc x, y, diametro, da, a\ntext x, y, altezza, \"Testo\"\n\nCOME SI TAGLIA – scrivilo prima della forma\noutside = esterno   inside = interno   online = sulla linea   engrave = incidere\n\nRIPETERE E DECIDERE\nfor i = 1 to 6 … end\nif d > 50 … else … end\nwarn \"Testo\"   nota sotto l'anteprima\n\nSPOSTARE E RUOTARE – vale fino al prossimo end\nmove x, y     turn angolo     group … end\n\nLA TUA LINEA\npath … end (chiusa)     open path … end (aperta)\ndentro: to x, y     bend x, y, raggio     arc …     curve x1, y1, x2, y2, x, y\n\nFARNE UN'UNICA AREA\njoin … end     dentro: forme, minus forma, round raggio",
+  "tpl.helpText": "title \"Nome del modello\"\nslider d = 80, 10, 500, 1, \"Diametro\"\n   cursore: valore iniziale, valore minimo, valore massimo, passo, etichetta\nswitch coperchio = 1, \"Con coperchio\"\n   casella: 1 = attiva, 0 = disattiva\nchoice tipo = 1, \"Tipo|tondo|quadrato\"\n   lista di scelta: etichetta, poi i nomi; tipo vale quindi 1, 2 …\nr = d / 2\n   calcolare e poi usare r (anche sin, cos, sqrt, min, max, round, if)\n# commento\n\nFORME – x e y sono sempre il centro, tutto in mm\nrect x, y, larghezza, altezza, raggio angolo\ncircle x, y, diametro\nellipse x, y, larghezza, altezza\npolygon x, y, diametro, angoli, angolo\nstar x, y, esterno, interno, punte, angolo\nslot x1, y1, x2, y2, larghezza\nring x, y, esterno, interno, da, a\nline x1, y1, x2, y2\narc x, y, diametro, da, a\ntext x, y, altezza, \"Testo\"\n\nCOME SI TAGLIA – scrivilo prima della forma\noutside = esterno   inside = interno   online = sulla linea   engrave = incidere\n\nRIPETERE E DECIDERE\nfor i = 1 to 6 … end\nif d > 50 … else … end\nwarn \"Testo\"   nota sotto l'anteprima\n\nSPOSTARE E RUOTARE – vale fino al prossimo end\nmove x, y     turn angolo     group … end\n\nLA TUA LINEA\npath … end (chiusa)     open path … end (aperta)\ndentro: to x, y     bend x, y, raggio     arc …     curve x1, y1, x2, y2, x, y\n\nFARNE UN'UNICA AREA\njoin … end     dentro: forme, minus forma, round raggio",
   "tpl.err": "Riga {n}: {e}",
   "tpl.err.syntax": "Non capisco «{w}»",
   "tpl.err.unknown": "«{w}» non esiste ancora – aggiungi un cursore o calcolalo prima",
@@ -8947,5 +8947,14 @@
   "nat.pat.hintPath": "Copie lungo un percorso: sposta o modifica la linea e si ridispongono.",
   "nat.pat.by": "Distribuisci per",
   "nat.pat.dist": "Distanza",
-  "nat.pat.line": "Seleziona il percorso"
+  "nat.pat.line": "Seleziona il percorso",
+  "tpl.part.mounts": "Schema fori (motore, scheda, ventola, VESA)",
+  "tpl.o.fan": "Ventola",
+  "tpl.p.device": "Dispositivo",
+  "tpl.p.adjust": "Corsa di regolazione (0 = fori tondi)",
+  "tpl.p.rimdev": "Bordo attorno al dispositivo (0 = nessuna piastra)",
+  "tpl.p.mark": "Segnare il contorno del dispositivo",
+  "tpl.warn.mountinfo": "Interasse dei fori {a} × {b} mm, da disegni e schede tecniche. Misura il dispositivo vero prima di tagliare.",
+  "tpl.warn.mounttop": "Vista dall'alto (lato componenti), presa USB a sinistra. Misure dalla scheda tecnica Arduino: misura la tua scheda prima di tagliare.",
+  "tip.cmd.holePatterns": "Schemi di foratura: fori pronti per motori NEMA, Raspberry Pi, Arduino, ventole e supporti VESA"
 }

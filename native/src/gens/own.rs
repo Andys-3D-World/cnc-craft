@@ -57,6 +57,14 @@ fn label(tx: &Texts, s: &str) -> String {
     }
 }
 
+/// Name in einer Auswahlliste; "@tpl.o.fan 40 mm" = übersetztes Wort und der Rest
+fn option(tx: &Texts, s: &str) -> String {
+    match s.split_once(' ') {
+        Some((k, rest)) if k.starts_with('@') => format!("{} {rest}", label(tx, k)),
+        _ => label(tx, s),
+    }
+}
+
 /// Vorschlag für den Dateinamen wie savePart in ventGen.ts: nur Buchstaben, Ziffern, Leerzeichen, „_“ und „-“
 fn file_name(name: &str) -> String {
     let s: String = name.chars().filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '_' | '-')).collect();
@@ -114,6 +122,15 @@ impl Own {
         self.sel = sel;
         self.msg.clear();
     }
+    /// Auswahlliste umgestellt
+    fn choice(&mut self, name: &str, value: f64, old: &[Slider]) {
+        self.vals.insert(name.to_string(), value);
+        for s in self.run().sliders {
+            if s.name != name && old.iter().any(|o| o.name == s.name && o.def != s.def) {
+                self.vals.remove(&s.name);
+            }
+        }
+    }
     fn choose(&mut self, key: &str) {
         if let Some(s) = key.strip_prefix("b:").and_then(builtin) {
             self.take(key.to_string(), s.to_string(), String::new());
@@ -160,6 +177,9 @@ impl Generator for Own {
     }
     fn desc_key(&self) -> Option<&'static str> {
         Some("tpl.desc")
+    }
+    fn preset(&mut self, what: &str) {
+        self.choose(what);
     }
     fn place_key(&self) -> &'static str {
         "vent.place"
@@ -241,7 +261,21 @@ impl Generator for Own {
         let sliders: Vec<Slider> = self.sliders.as_ref().map(|c| c.1.clone()).unwrap_or_default();
         for s in &sliders {
             let cap = label(tx, &s.label);
-            if s.switch {
+            if !s.options.is_empty() {
+                // Auswahlliste: Regler, deren Vorgabe dabei wechselt, nehmen die neue Vorgabe
+                ui.label(cap);
+                let mut k = s.value as usize;
+                let name = |i: usize| s.options.get(i.wrapping_sub(1)).map(|o| option(tx, o)).unwrap_or_default();
+                egui::ComboBox::from_id_salt(("own-choice", &s.name)).selected_text(name(k)).width(180.0).height(520.0).show_ui(ui, |ui| {
+                    for i in 1..=s.options.len() {
+                        ui.selectable_value(&mut k, i, name(i));
+                    }
+                });
+                ui.end_row();
+                if k != s.value as usize {
+                    self.choice(&s.name, k as f64, &sliders);
+                }
+            } else if s.switch {
                 let mut on = s.value != 0.0;
                 super::check(ui, cap, &mut on);
                 if on != (s.value != 0.0) {
@@ -359,6 +393,25 @@ mod tests {
         assert!(lines[..7].iter().all(|l| l.mode == "inside") && lines[7].mode == "outside");
         assert_eq!(o.layout, Layout::Keep);
         assert!(o.done.contains("8 paths"), "{}", o.done);
+    }
+
+    /// Knopf „Lochbilder“; ein anderes Gerät bringt seine eigenen Löcher mit, der eigene Rand bleibt
+    #[test]
+    fn hole_patterns_have_their_own_button() {
+        let tx = Texts::new("de");
+        let mut g = Own::default();
+        g.preset("b:mounts");
+        g.vals.insert("hole".into(), 9.0);
+        g.vals.insert("rim".into(), 7.0);
+        let old = g.run().sliders;
+        g.choice("dev", 13.0, &old);
+        let now = g.run().sliders;
+        let of = |n: &str| now.iter().find(|s| s.name == n).unwrap().value;
+        assert_eq!((of("dev"), of("hole"), of("rim")), (13.0, 4.5, 7.0));
+        assert_eq!(option(&tx, &now[0].options[12]), "Lüfter 120 mm");
+        assert_eq!(option(&tx, &now[0].options[0]), "NEMA 14");
+        let warn = g.build(&ctx(&tx)).warn;
+        assert!(warn[0].contains("105 × 105"), "{warn:?}");
     }
 
     #[test]

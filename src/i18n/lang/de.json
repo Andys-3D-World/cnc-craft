@@ -8557,7 +8557,7 @@
   "tpl.info": "{w} × {h} mm · {n} Linien",
   "tpl.done": "{name} eingefügt ({n} Linien)",
   "tpl.help": "So schreibst du eine Vorlage",
-  "tpl.helpText": "title \"Name der Vorlage\"\nslider d = 80, 10, 500, 1, \"Durchmesser\"\n   Regler: Vorgabe, kleinster Wert, größter Wert, Schritt, Beschriftung\nswitch deckel = 1, \"Mit Deckel\"\n   Haken: 1 = an, 0 = aus\nr = d / 2\n   rechnen und danach r benutzen (auch sin, cos, sqrt, min, max, round, if)\n# Bemerkung\n\nFORMEN – x und y sind immer die Mitte, alles in mm\nrect x, y, breite, höhe, eckenradius\ncircle x, y, durchmesser\nellipse x, y, breite, höhe\npolygon x, y, durchmesser, ecken, winkel\nstar x, y, außen, innen, zacken, winkel\nslot x1, y1, x2, y2, breite\nring x, y, außen, innen, von, bis\nline x1, y1, x2, y2\narc x, y, durchmesser, von, bis\ntext x, y, höhe, \"Text\"\n\nWIE GESCHNITTEN WIRD – vor die Form schreiben\noutside = außen   inside = innen   online = auf der Linie   engrave = gravieren\n\nWIEDERHOLEN UND ENTSCHEIDEN\nfor i = 1 to 6 … end\nif d > 50 … else … end\nwarn \"Text\"   Hinweis unter der Vorschau\n\nVERSCHIEBEN UND DREHEN – gilt bis zum nächsten end\nmove x, y     turn winkel     group … end\n\nEIGENE LINIE\npath … end (geschlossen)     open path … end (offen)\ndarin: to x, y     bend x, y, radius     arc …     curve x1, y1, x2, y2, x, y\n\nEINE FLÄCHE DARAUS MACHEN\njoin … end     darin: Formen, minus form, round radius",
+  "tpl.helpText": "title \"Name der Vorlage\"\nslider d = 80, 10, 500, 1, \"Durchmesser\"\n   Regler: Vorgabe, kleinster Wert, größter Wert, Schritt, Beschriftung\nswitch deckel = 1, \"Mit Deckel\"\n   Haken: 1 = an, 0 = aus\nchoice art = 1, \"Art|rund|eckig\"\n   Auswahlliste: Beschriftung, dann die Namen; art ist dann 1, 2 …\nr = d / 2\n   rechnen und danach r benutzen (auch sin, cos, sqrt, min, max, round, if)\n# Bemerkung\n\nFORMEN – x und y sind immer die Mitte, alles in mm\nrect x, y, breite, höhe, eckenradius\ncircle x, y, durchmesser\nellipse x, y, breite, höhe\npolygon x, y, durchmesser, ecken, winkel\nstar x, y, außen, innen, zacken, winkel\nslot x1, y1, x2, y2, breite\nring x, y, außen, innen, von, bis\nline x1, y1, x2, y2\narc x, y, durchmesser, von, bis\ntext x, y, höhe, \"Text\"\n\nWIE GESCHNITTEN WIRD – vor die Form schreiben\noutside = außen   inside = innen   online = auf der Linie   engrave = gravieren\n\nWIEDERHOLEN UND ENTSCHEIDEN\nfor i = 1 to 6 … end\nif d > 50 … else … end\nwarn \"Text\"   Hinweis unter der Vorschau\n\nVERSCHIEBEN UND DREHEN – gilt bis zum nächsten end\nmove x, y     turn winkel     group … end\n\nEIGENE LINIE\npath … end (geschlossen)     open path … end (offen)\ndarin: to x, y     bend x, y, radius     arc …     curve x1, y1, x2, y2, x, y\n\nEINE FLÄCHE DARAUS MACHEN\njoin … end     darin: Formen, minus form, round radius",
   "tpl.err": "Zeile {n}: {e}",
   "tpl.err.syntax": "„{w}“ verstehe ich nicht",
   "tpl.err.unknown": "„{w}“ gibt es noch nicht – erst als Regler anlegen oder ausrechnen",
@@ -8947,5 +8947,14 @@
   "nat.pat.hintPath": "Kopien auf einer Strecke: Wird die Linie verschoben oder geändert, legen sie sich neu.",
   "nat.pat.by": "Verteilen nach",
   "nat.pat.dist": "Abstand",
-  "nat.pat.line": "Strecke auswählen"
+  "nat.pat.line": "Strecke auswählen",
+  "tpl.part.mounts": "Lochbild (Motor, Platine, Lüfter, VESA)",
+  "tpl.o.fan": "Lüfter",
+  "tpl.p.device": "Gerät",
+  "tpl.p.adjust": "Verstellweg (0 = runde Löcher)",
+  "tpl.p.rimdev": "Rand um das Gerät (0 = keine Platte)",
+  "tpl.p.mark": "Umriss des Geräts anzeichnen",
+  "tpl.warn.mountinfo": "Lochabstand {a} × {b} mm, aus Zeichnungen und Datenblättern. Miss vor dem Schneiden am echten Gerät nach.",
+  "tpl.warn.mounttop": "Ansicht von oben (Bauteilseite), USB-Buchse links. Maße aus dem Arduino-Datenblatt – miss vor dem Schneiden an deiner Platine nach.",
+  "tip.cmd.holePatterns": "Lochbilder: fertige Löcher für NEMA-Motoren, Raspberry Pi, Arduino, Lüfter und VESA-Halterungen"
 }

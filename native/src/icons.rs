@@ -42,12 +42,17 @@ pub fn raster_w(body: &str, px: u32, width: f32) -> Option<ColorImage> {
 /// Blatt mit vier Marken und einem Teil darauf
 const PHOTO_SCAN: &str = r#"<path d="M3 7V3h4M17 3h4v4M21 17v4h-4M7 21H3v-4"/><path d="M8 15.5V10l3-2.5h5v5l-3 3z"/><circle cx="12" cy="11.5" r="1.3"/>"#;
 
+const HOLE_PATTERNS: &str = r#"<rect x="3.5" y="3.5" width="17" height="17" rx="2"/><circle cx="12" cy="12" r="4"/><circle cx="7" cy="7" r="1"/><circle cx="17" cy="7" r="1"/><circle cx="7" cy="17" r="1"/><circle cx="17" cy="17" r="1"/>"#;
+
 impl Icons {
     /// Symbol `name` in `rect` (quadratisch) in der Farbe `tint`
     pub fn paint(&mut self, ctx: &egui::Context, p: &egui::Painter, name: &str, rect: Rect, tint: Color32) {
         // Befehle, die es nur in diesem Programm gibt
         if name == "photoScan" {
             return self.paint_own(ctx, p, "photoScan", PHOTO_SCAN, 1.7, rect, tint);
+        }
+        if name == "holePatterns" {
+            return self.paint_own(ctx, p, "holePatterns", HOLE_PATTERNS, 1.7, rect, tint);
         }
         let i = index(name);
         let px = (rect.width().max(rect.height()) * ctx.pixels_per_point()).round().clamp(8.0, 160.0) as u32;

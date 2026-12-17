@@ -79,6 +79,15 @@ pub struct Part {
     pub label: String,
 }
 
+/// Knöpfe ohne eigenes Fenster: welches Fenster aufgeht und was darin gewählt ist
+fn alias(key: &str) -> (&str, &str) {
+    if key == "holePatterns" {
+        ("own", "b:mounts")
+    } else {
+        (key, "")
+    }
+}
+
 /// wie die Teile aufs Bett kommen
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub enum Layout {
@@ -187,6 +196,8 @@ pub trait Generator {
     }
     /// das Fenster geht auf: Auswahl, Laser-Ebenen, letzte Box (around.rs)
     fn opened(&mut self, _a: &around::Around) {}
+    /// Knopf, der dieses Fenster mit einer bestimmten Auswahl öffnet (Lochbilder → Teile)
+    fn preset(&mut self, _what: &str) {}
     /// Puzzle über einem ausgewählten Bild (genpost.rs setzt die Maske)
     fn over_image(&self) -> Option<OverImage> {
         None
@@ -733,12 +744,16 @@ impl GenWin {
     }
 
     pub fn has(&self, key: &str) -> bool {
-        self.gens.iter().any(|g| g.key() == key)
+        self.gens.iter().any(|g| g.key() == alias(key).0)
     }
 
     pub fn open(&mut self, key: &str) -> bool {
         self.close_edit();
+        let (key, what) = alias(key);
         self.open = self.gens.iter().position(|g| g.key() == key);
+        if let (Some(i), false) = (self.open, what.is_empty()) {
+            self.gens[i].preset(what);
+        }
         self.fresh_view();
         if let Some(i) = self.open {
             self.gens[i].edit_images(&[]);
