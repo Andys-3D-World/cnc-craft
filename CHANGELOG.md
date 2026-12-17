@@ -3,6 +3,9 @@
 ## Next version (unreleased)
 
 **Fixed**
+- **Safety: "Resume from …" no longer goes back before a tool change** (issue #26). After a stop during or shortly after a tool change, the suggested line was still in the part of the previous tool, so the new tool cut that piece again. Now the suggestion is the tool change itself or a line after it. The window and the question before the start always name the tool that must be in the spindle, also before the first tool change, and tool changes are in the list of places to resume from. Tested with a simulated board only, not on a real machine.
+- **Pause shortly before a tool change no longer blocks the job** (issue #26). "Continue" did nothing and only Stop helped. Now the last moves before the change are finished and the program then stops there as usual. While paused, the tool change never starts moving by itself. With Marlin, "Continue" at the wrong moment could even skip the tool change and go on with the old tool; that is fixed too. Tested with simulated boards only.
+- **"To machine" shows the job in the simulation again** (issue #26), as before version 0.6.0. The machine still only starts when you click Start.
 - **Milled edges in the simulation are smooth, for every material.** Holes, grooves and the sides of holding tabs had small jagged corners, dark dots and torn shadows. The edge now comes from the real tool path and the cutter radius instead of the squares of the height grid, so round stays round. Ramps are no longer small stairs, and the grain no longer jumps in round walls. Display only: the G-code is unchanged.
 - **Sharp corners in the simulation are complete.** The tip of a milled part was cut off and showed a dark notch. Corners now sit
   exactly where two tool paths meet, also very sharp ones, and slopes from V-bits, ball nose cutters and ramps are clean too.

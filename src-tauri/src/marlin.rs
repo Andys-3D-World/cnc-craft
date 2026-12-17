@@ -469,7 +469,7 @@ impl Marlin {
                     if let Some(j) = inner.job.as_mut() {
                         if j.tc_emit {
                             j.tc_emit = false;
-                            out.push(("machine-job-toolchange".into(), format!("{{\"note\":{}}}", jstr(j.tool_change.as_deref().unwrap_or("")))));
+                            out.push(("machine-job-toolchange".into(), format!("{{\"note\":{},\"index\":{}}}", jstr(j.tool_change.as_deref().unwrap_or("")), j.next.saturating_sub(1))));
                         }
                     }
                     // M400 am Job-Ende fertig?
@@ -554,7 +554,7 @@ impl Marlin {
                                 j.finishing = true;
                                 pick = Some(("M400".into(), Who::Internal));
                             }
-                        } else if j.tool_change.is_some() && !j.tc_announced {
+                        } else if j.tool_change.is_some() && !j.tc_announced && !j.paused {
                             // Werkzeugwechsel: erst warten, bis alles gefahren ist (M400), dann melden
                             j.tc_announced = true;
                             j.tc_emit = true;
@@ -756,9 +756,12 @@ impl Marlin {
         let restore = {
             let mut inner = self.sh.inner.lock().unwrap();
             let j = inner.job.as_mut().ok_or("no job")?;
-            if j.tool_change.is_some() && !j.tc_announced { return Err("tool change pending".into()); }
-            j.tool_change = None;
-            j.tc_announced = false;
+            // Wechsel vorgemerkt, aber noch nicht gemeldet (die Maschine fährt noch, M400 steht aus): er bleibt. Sonst
+            // liefe der Job mit dem alten Werkzeug weiter (Issue #26)
+            if j.tc_announced && !j.tc_emit {
+                j.tool_change = None;
+                j.tc_announced = false;
+            }
             j.paused = false;
             if self.sh.laser { j.last_spindle.clone() } else { None }
         };
@@ -946,7 +949,10 @@ mod tests {
                         }
                         let known = ["G0", "G1", "G2", "G3", "G4", "G21", "G90", "G91", "G92", "G28", "M3", "M4", "M5", "M114", "M115", "M400", "M410", "M220", "M503", "M999"];
                         if !known.contains(&first.as_str()) { send(&format!("echo:Unknown command: \"{}\"\n", l)); }
-                        if first == "M400" { send("echo:busy: processing\n"); }
+                        if first == "M400" {
+                            send("echo:busy: processing\n");
+                            thread::sleep(Duration::from_millis(250)); // die letzten Bahnen fahren noch
+                        }
                         send("ok\n");
                     }
                 }
@@ -1014,6 +1020,39 @@ mod tests {
         m.resume_job().unwrap();
         assert!(wait_for(&ev, "machine-job-done", "\"aborted\":false", 3).is_some());
         assert!(rec.lock().unwrap().iter().any(|l| l == "G1 X2"));
+        m.shutdown();
+    }
+
+    /// Issue #26: Weiter, während die Maschine die letzten Bahnen vor dem Werkzeugwechsel noch fährt (M400 steht aus),
+    /// überspringt den Wechsel nicht; in einer Pause beginnt er nicht von selbst
+    #[test]
+    fn resume_never_skips_a_tool_change() {
+        let rec = Arc::new(Mutex::new(Vec::new()));
+        let (r, w) = spawn_board(rec.clone(), Arc::new(Mutex::new(0)));
+        let (emit, ev) = collect();
+        let m = Marlin::start(r, w, false, emit);
+        wait_for(&ev, "machine-welcome", "", 2).unwrap();
+        let sent = |l: &str| rec.lock().unwrap().iter().any(|x| x == l);
+        let job = || vec!["G1 X1 F100".to_string(), "M0 (TOOL 2)".into(), "G1 X2".into()];
+        m.start_job(job()).unwrap();
+        let t0 = Instant::now();
+        while !sent("M400") && t0.elapsed() < Duration::from_secs(3) { thread::sleep(Duration::from_millis(2)); }
+        m.resume_job().unwrap();
+        let tc = wait_for(&ev, "machine-job-toolchange", "TOOL 2", 3).expect("tool change");
+        assert!(tc.contains("\"index\":1"), "{tc}");
+        thread::sleep(Duration::from_millis(100));
+        assert!(!sent("G1 X2"), "waits at the tool change");
+        m.resume_job().unwrap();
+        assert!(wait_for(&ev, "machine-job-done", "\"aborted\":false", 3).is_some());
+        assert!(sent("G1 X2"));
+        // Pause vor dem Wechsel: er wird erst nach „Weiter“ gemeldet
+        ev.lock().unwrap().clear();
+        m.start_job(job()).unwrap();
+        m.pause_job().unwrap();
+        assert!(wait_for(&ev, "machine-job-toolchange", "", 1).is_none(), "nothing starts while paused");
+        m.resume_job().unwrap();
+        assert!(wait_for(&ev, "machine-job-toolchange", "TOOL 2", 3).is_some());
+        m.stop_job().unwrap();
         m.shutdown();
     }
 

@@ -33,7 +33,6 @@
 //! 13. kurz vor dem Senden alles noch einmal, dazu: kein Stopp seit dem Klick, derselbe Job → `Link::start_job`
 //! Nichts davon ist an einer echten Maschine ausprobiert.
 use crate::gcodelint;
-#[cfg(test)]
 use crate::grbl;
 use crate::importdxf::parse_float;
 use crate::jsmath::to_fixed;
@@ -134,7 +133,10 @@ pub struct Loaded {
     /// Bohrzyklen umgewandelt: zu jeder gesendeten Zeile ihre Original-Zeile (cycles.rs `origin`), sonst None
     pub origin: Option<Vec<usize>>,
     /// Sprungmarken „(--- Name ---)“: (Zeile 0-basiert, Name) – nur Zeilen im Job (resume_marks, jr_load_text)
+    /// und die Werkzeugwechsel (tool_stop)
     pub marks: Vec<(usize, String)>,
+    /// Werkzeug vor dem ersten Wechsel, wie es im Kopf des Programms steht („6 mm Fräser, Ø 6 mm“); leer = unbekannt
+    pub first_tool: String,
 }
 
 impl Loaded {
@@ -628,6 +630,45 @@ pub fn rack_refused(job: &Loaded, rack: Option<&crate::tcmag::RackGate>, tx: &Te
 
 // ------------------------------------------------------------------ Fenster „Job fortsetzen“ (src-ui/resh.rs)
 
+/// Halt für ein anderes Werkzeug in dieser Zeile (M6, M0, M1): der Hinweis dazu, sonst die Zeile selbst. Der Messpunkt
+/// „Werkzeug nachmessen“ ist keiner (das Werkzeug bleibt)
+pub fn tool_stop(line: &str) -> Option<String> {
+    let c = grbl::clean_line(line).filter(|c| grbl::is_tool_change(c))?;
+    let note = grbl::comment_of(line);
+    if !grbl::is_m6(&c) && crate::tcio::is_drift_note(&note) {
+        return None;
+    }
+    Some(if note.is_empty() { c } else { note })
+}
+
+/// Werkzeug vor dem ersten Wechsel aus dem Kommentar im Kopf („Werkzeug: …“, gc.tool in jeder Sprache)
+fn first_tool_of(text: &str) -> String {
+    let tpls: Vec<String> = crate::texts::LANGS.iter().map(|(l, _)| crate::jobtext::ascii(&Texts::new(l).t("gc.tool"))).collect();
+    let tpls: Vec<&str> = tpls.iter().map(String::as_str).collect();
+    for l in text.lines().take_while(|l| tool_stop(l).is_none()) {
+        let note = l.trim().strip_prefix('(').and_then(|l| l.strip_suffix(')'));
+        if let Some((name, d)) = note.and_then(|n| crate::toolnote::parse_note(n.trim(), &tpls)) {
+            return d.map_or(name.clone(), |d| format!("{name}, Ø {d} mm"));
+        }
+    }
+    String::new()
+}
+
+/// Welches Werkzeug gehört an diese Zeile? Hinweis für das Fenster „Job fortsetzen“ (leer = das Programm wechselt nie)
+pub fn resume_tool(job: &Loaded, line: usize, tx: &Texts) -> Option<String> {
+    let at = job.lines.get(line).and_then(|l| tool_stop(l));
+    if let Some(note) = at {
+        return Some(tx.tv("res.atChange", &[("note", note)]));
+    }
+    if let Some(note) = job.lines[..line.min(job.lines.len())].iter().rev().find_map(|l| tool_stop(l)) {
+        return Some(tx.tv("res.toolNote", &[("note", note)]));
+    }
+    job.lines.iter().skip(line).any(|l| tool_stop(l).is_some()).then(|| {
+        let tool = if job.first_tool.is_empty() { "1".to_string() } else { job.first_tool.clone() };
+        tx.tv("res.firstTool", &[("tool", tool)])
+    })
+}
+
 /// so viele Zeilen vor der zuletzt bestätigten Zeile beginnen (GRBL bestätigt schon, was im Puffer liegt)
 pub const RESUME_BACK: usize = 20;
 
@@ -642,6 +683,8 @@ pub struct ResumeDlg {
     pub near: Option<usize>,
     /// abgebrochen an (wie abortLine)
     pub abort: Option<usize>,
+    /// `near` ist genau der Werkzeugwechsel, an dem gestoppt wurde
+    pub at_change: bool,
     /// die Rückfrage res.confirm ist offen
     pub ask: bool,
     /// zuletzt berechnete Vorschau: (Zeile, Ergebnis)
@@ -669,9 +712,7 @@ pub fn resume_preview(job: &Loaded, line: usize, wcs: &str, tx: &Texts) -> Resul
         None => tx.t(k),
     })?;
     let mut w = vec![];
-    if !plan.tool_note.is_empty() {
-        w.push(tx.tv("res.toolNote", &[("note", plan.tool_note.clone())]));
-    }
+    w.extend(resume_tool(job, line, tx));
     if plan.pos.0.is_none() || plan.pos.1.is_none() {
         w.push(tx.t("res.noPos"));
     }
@@ -794,7 +835,7 @@ impl Runner {
         out.push(tx.tv("stream.loaded", &[("n", lines.len().to_string())]));
         out.extend(notes);
         let origin = cycles::expand(&lines).ok().filter(|e| e.changed).map(|e| e.origin);
-        let marks = jobresume::resume_marks(&text)
+        let mut marks: Vec<(usize, String)> = jobresume::resume_marks(&text)
             .as_array()
             .map(|a| {
                 a.iter()
@@ -803,7 +844,11 @@ impl Runner {
                     .collect()
             })
             .unwrap_or_default();
-        self.job = Some(Loaded { id: self.next, name: inp.name.to_string(), mode: inp.mode.to_string(), lines, send, print: inp.print, spin: inp.spin, origin, marks });
+        // auch die Werkzeugwechsel sind Sprungziele (Issue #26)
+        marks.extend(lines.iter().enumerate().filter_map(|(i, l)| Some((i, tool_stop(l)?))));
+        marks.sort_by_key(|m| m.0);
+        let first_tool = first_tool_of(&text);
+        self.job = Some(Loaded { id: self.next, name: inp.name.to_string(), mode: inp.mode.to_string(), lines, send, print: inp.print, spin: inp.spin, origin, marks, first_tool });
         (out, Some(text))
     }
 
@@ -1205,9 +1250,24 @@ impl Runner {
         }
         let total = job.lines.len();
         let abort = self.abort_line(link);
-        let near = abort.map(|a| a.saturating_sub(RESUME_BACK).max(1));
+        // nie vor den letzten Werkzeugwechsel zurück: davor gehörte alles zum alten Werkzeug und ist gefahren (Issue #26).
+        // Beim Wechsel selbst gestoppt: dort beginnen, dann fragt das Programm wieder nach dem Werkzeug
+        let change = self.change_line(link);
+        let at_change = matches!((abort, change), (Some(a), Some(c)) if a <= c);
+        let least = change.map_or(1, |c| if at_change { c } else { c + 1 }).max(1);
+        let near = abort.map(|a| a.saturating_sub(RESUME_BACK).max(least));
         let line = resume_clamp(total, near.unwrap_or(1) as f64);
-        Ok(ResumeDlg { line, buf: (line + 1).to_string(), near, abort, ask: false, preview: None })
+        Ok(ResumeDlg { line, buf: (line + 1).to_string(), near, abort, at_change, ask: false, preview: None })
+    }
+
+    /// Letzter Werkzeugwechsel, den der beendete Lauf erreicht hat (Zeile wie geladen, 0-basiert). Wurde er selbst schon
+    /// mitten im Programm fortgesetzt, zählt auch der letzte Wechsel vor dieser Stelle
+    fn change_line(&self, link: &Link) -> Option<usize> {
+        let job = self.job.as_ref().filter(|j| self.started == Some(j.id))?;
+        let o = self.sent_origin.as_ref();
+        let reached = link.change_at.and_then(|c| o.map_or(Some(c), |o| o.get(c).copied()));
+        let from = o.and_then(|o| o.first().copied()).unwrap_or(0).min(job.lines.len());
+        reached.max(job.lines[..from].iter().rposition(|l| tool_stop(l).is_some()))
     }
 
     /// Abgebrochen an dieser Zeile (Zeilen wie geladen, 1-basiert wie „abortLine“ der App); None = nicht abgebrochen
@@ -1250,7 +1310,7 @@ mod tests {
     }
     fn job(mode: &str, text: &str) -> Loaded {
         let l = job_lines(text);
-        Loaded { id: 1, name: "x".into(), mode: mode.into(), send: l.clone(), lines: l, print: "p".into(), spin: Default::default(), origin: None, marks: vec![] }
+        Loaded { id: 1, name: "x".into(), mode: mode.into(), send: l.clone(), lines: l, print: "p".into(), spin: Default::default(), first_tool: String::new(), origin: None, marks: vec![] }
     }
     fn settings(kv: &[(&str, &str)]) -> HashMap<String, String> {
         kv.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
@@ -1863,6 +1923,79 @@ mod tests {
         assert!(r.load(&mut link, inp, &tx).1.is_some());
         assert_eq!(r.resume_click(&mut link, "p", 5, Instant::now(), &tx), vec![tx.t("lathe.noResume")]);
         assert_eq!(r.resume_open(&link, &tx).err(), Some(tx.t("lathe.noResume")));
+    }
+
+    /// Issue #26: „Fortsetzen“ schlägt nie eine Stelle vor dem letzten Werkzeugwechsel vor (sonst führe das neue Werkzeug die
+    /// letzten Bahnen des alten nach), sagt immer, welches Werkzeug stecken muss, und kennt die Wechsel als Sprungziele
+    #[test]
+    fn resume_never_goes_back_before_the_tool_change() {
+        use crate::fakegrbl::Board;
+        let tx = en();
+        let mut g = String::from("(tool: End mill 6, diameter 6.0 mm)\nG21 G90\nG0 Z5\nM3 S10000\n");
+        (0..12).for_each(|i| g += &format!("G1 X{} Y1 F3000\n", 10 + i));
+        g += "G0 Z5\nM5\nM0 (TOOL CHANGE 2: insert V-bit, diameter 3.0 mm, re-zero Z)\nM3 S9000\nG0 X5 Y5\n";
+        (0..12).for_each(|i| g += &format!("G1 X{} Y9 F300\n", 20 + i % 10));
+        g += "G0 Z5\nM5\nM30";
+        let m0 = job_lines(&g).iter().position(|l| l.starts_with("M0")).unwrap();
+        let (b, rd, wr) = Board::start([-280.0, -180.0, -5.0], [-290.0, -190.0, -20.0], Box::new(|_| false));
+        let mut link = Link::default();
+        link.attach(rd, wr);
+        let mut r = Runner::default();
+        frames(&mut r, &mut link, &tx, &|_, l| l.state == "Idle" && l.firmware.is_some() && l.wpos.is_some());
+        let inp = LoadIn { text: &g, name: "x", mode: "mill", print: "p".into(), s_max: 1000.0, spin: spindlestart::Setting::default(), rotary: false };
+        assert!(r.load(&mut link, inp, &tx).1.is_some());
+        let job = r.job.clone().unwrap();
+        assert_eq!(job.marks, vec![(m0, "TOOL CHANGE 2: insert V-bit, diameter 3.0 mm, re-zero Z".to_string())]);
+        let warned = |line: usize, text: &str| resume_preview(&job, line, "G54", &tx).unwrap().1.iter().any(|w| w.contains(text));
+        assert!(warned(5, "End mill 6, Ø 6 mm") && warned(m0, "V-bit") && warned(m0 + 5, "V-bit"));
+        let stop = |r: &mut Runner, link: &mut Link| {
+            link.stop().unwrap();
+            frames(r, link, &tx, &|_, l| l.last_done.is_some());
+            let _ = link.send("$X");
+            frames(r, link, &tx, &|_, l| l.state == "Idle" && l.job.is_none());
+            std::thread::sleep(Duration::from_millis(300));
+            frames(r, link, &tx, &|_, l| l.state == "Idle" && l.alarm.is_none());
+        };
+        // am Wechsel gestoppt: genau dort weiter – kein Schnitt, keine Spindel, dann fragt er wieder nach dem Werkzeug
+        b.sim.lock().unwrap().speed = 50.0;
+        assert!(r.click(&mut link, "p", Some("0".into()), Instant::now(), &tx).is_empty());
+        frames(&mut r, &mut link, &tx, &|_, l| l.tool_change.is_some());
+        stop(&mut r, &mut link);
+        let d = r.resume_open(&link, &tx).unwrap();
+        assert_eq!((d.line, d.near, d.abort, d.at_change), (m0, Some(m0), Some(m0), true));
+        let before = b.lines().len();
+        assert!(r.resume_click(&mut link, "p", d.line, Instant::now(), &tx).is_empty());
+        frames(&mut r, &mut link, &tx, &|_, l| l.tool_change.is_some());
+        let sent = b.lines()[before..].to_vec();
+        assert!(!sent.iter().any(|l| l.starts_with("G1 X") || l.starts_with("M3")), "{sent:?}");
+        // gewechselt und kurz danach gestoppt: höchstens bis direkt hinter den Wechsel zurück
+        link.resume().unwrap();
+        b.sim.lock().unwrap().speed = 1.0;
+        frames(&mut r, &mut link, &tx, &|r, l| r.numbers(l).is_some_and(|n| n.0 > m0 + 3));
+        stop(&mut r, &mut link);
+        let d = r.resume_open(&link, &tx).unwrap();
+        assert_eq!((d.line, d.at_change), (m0 + 1, false));
+        // dort fortgesetzt und gleich wieder gestoppt: dieser Lauf hat keinen Wechsel gesehen, die Grenze bleibt
+        assert!(r.resume_click(&mut link, "p", d.line, Instant::now(), &tx).is_empty());
+        frames(&mut r, &mut link, &tx, &|r, l| !r.busy() && l.state == "Run");
+        stop(&mut r, &mut link);
+        assert_eq!(r.resume_open(&link, &tx).unwrap().line, m0 + 1);
+        link.close_blocking();
+    }
+
+    /// Nachmessen gegen Wärmegang ist kein Werkzeugwechsel: kein Sprungziel, und das Werkzeug davor wird genannt
+    #[test]
+    fn re_measuring_is_not_a_tool_change() {
+        let tx = en();
+        let mut r = Runner::default();
+        let mut link = Link::default();
+        let text = "G21 G90\nG1 X1 F100\nM6 T2\nG1 X2\nM0 (Re-measure tool - thermal drift)\nG1 X3\nG1 X4";
+        let inp = LoadIn { text, name: "x", mode: "mill", print: "p".into(), s_max: 1000.0, spin: spindlestart::Setting::default(), rotary: false };
+        assert!(r.load(&mut link, inp, &tx).1.is_some());
+        let job = r.job.clone().unwrap();
+        assert_eq!(job.marks, vec![(2, "M6 T2".to_string())]);
+        assert_eq!(resume_tool(&job, 5, &tx), Some(tx.tv("res.toolNote", &[("note", "M6 T2".into())])));
+        assert_eq!(resume_tool(&job, 1, &tx), Some(tx.tv("res.firstTool", &[("tool", "1".into())])));
     }
 
     #[test]

@@ -176,6 +176,9 @@ pub struct Link {
     pub last_aborted: bool,
     /// der Job steht an einem Werkzeugwechsel (M6/M0/M1; machine-job-toolchange): Hinweis, Werkzeug, M6? – tcio.rs holt ihn
     pub tool_change: Option<(String, Option<u32>, bool)>,
+    /// letzter Halt (M6/M0/M1), den der Job erreicht hat: Nummer der gesendeten Zeile, bleibt nach dem Job stehen. Davor
+    /// ist alles gefahren (gemeldet wird er erst im Stillstand) – „Fortsetzen“ geht nie davor zurück (Issue #26)
+    pub change_at: Option<usize>,
     /// Achsen A–C aus dem letzten Statusbericht ({"names","mpos","wpos"} oder null)
     pub ext: Value,
     /// Overrides Vorschub, Eilgang, Spindel in % (machine.status.ov; beim Verbinden 100/100/100)
@@ -234,6 +237,7 @@ impl Default for Link {
             last_done: None,
             last_aborted: false,
             tool_change: None,
+            change_at: None,
             ext: Value::Null,
             ov: [100.0; 3],
             welcomes: 0,
@@ -728,6 +732,7 @@ impl Link {
                     let note: String = v["note"].as_str().unwrap_or("").chars().take(200).collect();
                     out.push(tx.tv("stream.toolChange", &[("note", note.clone())]));
                     let tool = v["tool"].as_u64().map(|t| t.min(9999) as u32);
+                    self.change_at = v["index"].as_u64().map(|i| i as usize);
                     self.tool_change = Some((note, tool, v["m6"].as_bool() == Some(true)));
                 }
                 // Prüf-Lauf zu Ende: kein gefahrener Job (keine Makros, kein Fortsetzen, keine Einstiche) – chkrun.rs zeigt ihn
@@ -1011,6 +1016,7 @@ impl Link {
             self.ext_job.set(true);
         }
         self.last_done = None;
+        self.change_at = None;
         Ok(n)
     }
 

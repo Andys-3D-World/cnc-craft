@@ -1135,6 +1135,22 @@ mod tests {
         t.app.close_all_blocking();
     }
 
+    /// Issue #26: „Zur Maschine“ zeigt den Job in der Simulation; ohne Job bleibt die Seite. Beides schickt nichts
+    #[test]
+    fn to_machine_opens_the_simulation() {
+        use crate::shell::Page;
+        let mut t = app();
+        t.app.project.shapes_mut().clear();
+        t.app.st.page = Page::Design;
+        t.app.to_machine();
+        assert!(t.app.runner.job.is_none() && t.app.st.page == Page::Design, "{:?}", t.app.st.log);
+        t.app.project.shapes_mut().push(serde_json::json!({ "id": "a", "type": "polyline", "closed": true, "x": 100.0, "y": 100.0, "w": 80.0, "h": 60.0, "rotation": 0, "millingMode": "outside", "millingDepth": -2,
+            "points": [{ "x": 100.0, "y": 100.0 }, { "x": 180.0, "y": 100.0 }, { "x": 180.0, "y": 160.0 }, { "x": 100.0, "y": 160.0 }] }));
+        t.app.to_machine();
+        assert!(t.app.runner.job.is_some() && t.app.st.page == Page::Sim, "{:?}", t.app.st.log);
+        assert!(t.app.link.job.is_none());
+    }
+
     /// Lange Drücke (press.rs) mit dem ganzen Programm: Maus 1,5 s auf dem Knopf `label`, Zeilen ans Board danach.
     /// `leave`: nach 1,2 s herunter, kurz darauf zurück, immer noch gedrückt
     fn long_press(t: &mut T, b: &Board, label: &str, leave: bool, draw: fn(&mut App, &mut egui::Ui)) -> (Vec<String>, f64) {

@@ -380,7 +380,8 @@ impl Machine {
             match inner.counter.pop() {
                 Some(Sender::Job(idx)) => {
                     if let Some(job) = inner.job.as_mut() {
-                        job.acked += 1;
+                        // M0/M6 gehen nie hinaus und werden nie bestätigt: ohne die Nummer hinkte die Zählung danach hinterher
+                        job.acked = if job.check.is_some() { job.acked + 1 } else { job.acked.max(idx + 1) };
                         if let Some(c) = code {
                             job.errors += 1;
                             if let Some(f) = job.check.as_mut() {
@@ -624,9 +625,12 @@ impl Machine {
             }
             let job = inner.job.as_mut().ok_or("no job")?;
             was_tool_change = job.tool_change.is_some() && job.tc_announced;
-            if job.tool_change.is_some() && !job.tc_announced { return Err("tool change pending".into()); }
-            job.tool_change = None;
-            job.tc_announced = false;
+            // Pause kurz vor einem Werkzeugwechsel: die letzten Bahnen davor laufen weiter, der Wechsel bleibt vorgemerkt
+            // und hält danach wie sonst an (Issue #26: vorher ging „Weiter“ hier nicht, die Maschine blieb stehen)
+            if was_tool_change || job.tool_change.is_none() {
+                job.tool_change = None;
+                job.tc_announced = false;
+            }
             job.paused = false;
         }
         if !was_tool_change { self.write_raw(&[RT_RESUME])?; }
@@ -739,7 +743,7 @@ impl Machine {
 
     /// Takt: Werkzeugwechsel ankündigen, Job-Ende erkennen, Fortschritt melden
     fn tick(&self) {
-        let mut announce: Option<(String, Option<u32>, bool)> = None;
+        let mut announce: Option<(String, Option<u32>, bool, usize)> = None;
         let mut finished: Option<(usize, usize)> = None;
         let mut stale: Vec<u64> = Vec::new();
         let mut card: Option<(Card, Option<&str>)> = None;
@@ -777,10 +781,11 @@ impl Machine {
                             None if job.next >= job.lines.len() && buffer_empty && fresh && checkmode::must_leave(&state) => leave = true,
                             None => {}
                         }
-                    } else if job.tool_change.is_some() && !job.tc_announced && buffer_empty && fresh && idle {
+                    } else if job.tool_change.is_some() && !job.tc_announced && !job.paused && buffer_empty && fresh && idle {
+                        // (in einer Pause nicht: der Ablauf des Wechsels würde sonst von selbst losfahren)
                         job.tc_announced = true;
                         job.paused = true;
-                        announce = job.tool_change.clone().map(|n| (n, job.tc_tool, job.tc_m6));
+                        announce = job.tool_change.clone().map(|n| (n, job.tc_tool, job.tc_m6, job.next - 1));
                     } else if job.tool_change.is_none() && job.next >= job.lines.len() && buffer_empty && fresh && idle {
                         finished = Some((job.lines.len(), job.errors));
                     }
@@ -808,9 +813,9 @@ impl Machine {
         for id in stale {
             self.emit("machine-line", format!("{{\"kind\":\"timeout\",\"id\":{}}}", id));
         }
-        if let Some((note, tool, m6)) = announce {
+        if let Some((note, tool, m6, index)) = announce {
             let tool = tool.map(|n| n.to_string()).unwrap_or_else(|| "null".into());
-            self.emit("machine-job-toolchange", format!("{{\"note\":{},\"tool\":{},\"m6\":{}}}", jstr(&note), tool, m6));
+            self.emit("machine-job-toolchange", format!("{{\"note\":{},\"tool\":{},\"m6\":{},\"index\":{}}}", jstr(&note), tool, m6, index));
             self.progress(true);
         }
         if let Some((total, errors)) = finished {
@@ -1175,6 +1180,36 @@ mod tests {
         let done = wait_for(&ev, "machine-job-done", 5).expect("done");
         assert!(done.contains("\"aborted\":false"));
         assert!(received.lock().unwrap().iter().any(|l| l == "M3 S12000"));
+        m.shutdown();
+    }
+
+    /// Issue #26: Pause, wenn der Werkzeugwechsel schon als Nächstes dran ist. Weiter fährt die letzten Bahnen davor zu
+    /// Ende, dann hält der Wechsel wie sonst an – in der Pause selbst beginnt er nie, übersprungen wird er auch nie
+    #[test]
+    fn pause_just_before_a_tool_change_can_be_resumed() {
+        let received = Arc::new(Mutex::new(Vec::new()));
+        let (r, w) = spawn_board(Board { max_used: Arc::new(Mutex::new(0)), received: received.clone(), error_on: None, silent_on: None });
+        let (emit, ev) = collect();
+        let m = Machine::start(r, w, emit);
+        wait_for(&ev, "machine-status", 2).unwrap();
+        let lines: Vec<String> = ["G1 X1", "G1 X2", "M5", "M0 (TOOL CHANGE 2)", "M3 S9000", "G1 X3", "M0 (TOOL CHANGE 3)", "G1 X4", "G1 X5"].iter().map(|s| s.to_string()).collect();
+        m.start_job(lines).unwrap();
+        m.pause_job().unwrap();
+        thread::sleep(Duration::from_millis(700));
+        assert!(wait_for(&ev, "machine-job-toolchange", 0).is_none(), "nothing starts while paused");
+        m.resume_job().unwrap();
+        m.resume_job().unwrap(); // zweimal geklickt: der Wechsel bleibt trotzdem
+        let tc = wait_for(&ev, "machine-job-toolchange", 5).expect("tool change after the pause");
+        assert!(tc.contains("\"index\":3"), "{tc}");
+        assert!(!received.lock().unwrap().iter().any(|l| l == "M3 S9000"), "waits at the tool change");
+        ev.lock().unwrap().retain(|(n, _)| n != "machine-job-toolchange");
+        m.resume_job().unwrap();
+        let tc = wait_for(&ev, "machine-job-toolchange", 5).expect("second tool change");
+        assert!(tc.contains("\"index\":6"), "{tc}");
+        // bestätigt sind alle Zeilen vor dem zweiten Wechsel – der erste (nie gesendet) zählt mit
+        m.stop_job().unwrap();
+        let done = wait_for(&ev, "machine-job-done", 5).expect("stopped");
+        assert!(done.contains("\"acked\":6"), "{done}");
         m.shutdown();
     }
 

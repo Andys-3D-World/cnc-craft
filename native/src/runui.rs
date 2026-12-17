@@ -20,7 +20,8 @@ impl App {
         }
     }
 
-    /// „Zur Maschine“: G-Code des aktiven Betts machen und als Job laden (build_job in src-ui/jobflow.rs)
+    /// „Zur Maschine“: G-Code des aktiven Betts machen und als Job laden (build_job in src-ui/jobflow.rs), dann ihn in der
+    /// Simulation zeigen wie das alte Programm (Issue #26). Ohne Job bleibt die Seite. Schickt nichts an die Maschine
     pub fn to_machine(&mut self) {
         // Zweiseitig, Rückseite: erst fragen, ob das Rohteil gewendet ist (ohne Ja kein Job)
         // geteiltes Teil: vorher fragen, ob es das richtige Bett ist (splitask.rs)
@@ -65,6 +66,7 @@ impl App {
             self.sg.nut = self.runner.job.as_ref().map(|j| (j.id, made.nut));
             self.two_job_loaded();
             self.on_job_loaded(&name, &t);
+            self.st.page = crate::shell::Page::Sim;
         }
     }
 

@@ -65,7 +65,7 @@ impl App {
                 let marks: Vec<&(usize, String)> = job.marks.iter().filter(|m| m.0 > 0).collect();
                 if !marks.is_empty() {
                     ui.horizontal(|ui| {
-                        ui.label(tx.t("res.mark"));
+                        ui.label(tx.t("res.markTool"));
                         let cur = marks.iter().find(|m| m.0 == d.line).map(|m| m.1.clone()).unwrap_or_else(|| "—".into());
                         egui::ComboBox::from_id_salt("nat-resume-mark").selected_text(cur).width(260.0).show_ui(ui, |ui| {
                             for (l, label) in &marks {
@@ -78,7 +78,7 @@ impl App {
                     });
                 }
                 if let Some(n) = d.near {
-                    if ui.button(tx.tv("res.near", &[("n", (n + 1).to_string())])).clicked() {
+                    if ui.button(tx.tv(if d.at_change { "res.nearChange" } else { "res.near" }, &[("n", (n + 1).to_string())])).clicked() {
                         pick = Some(run::resume_clamp(total, n as f64));
                     }
                 }
@@ -90,7 +90,7 @@ impl App {
                             ui.label(RichText::new(pre.as_str()).font(theme::mono(10.5)));
                         });
                         if !warn.is_empty() {
-                            ui.label(RichText::new(warn.join(" ")).color(theme::WARNING));
+                            ui.label(RichText::new(warn.join("\n")).color(theme::WARNING));
                         }
                         true
                     }
@@ -127,6 +127,10 @@ impl App {
                 .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .show(ctx, |ui| {
                     ui.label(plain(&q));
+                    // dieselben Warnungen noch einmal (falsches Werkzeug), damit sie vor dem „Ja“ niemand übersieht
+                    if let Some((_, Ok((_, warn)))) = d.preview.as_ref().filter(|(_, p)| p.as_ref().is_ok_and(|p| !p.1.is_empty())) {
+                        ui.label(RichText::new(warn.join("\n")).color(theme::WARNING));
+                    }
                     ui.horizontal(|ui| {
                         if ui.button(tx.t("dlg.cancel")).clicked() {
                             d.ask = false;

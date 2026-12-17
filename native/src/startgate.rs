@@ -340,8 +340,10 @@ impl App {
                     self.accept_old();
                     self.go_from(go, false);
                 } else {
-                    // baut nur neu; Start ist danach wieder ein eigener Klick
+                    // baut nur neu; Start ist danach wieder ein eigener Klick, auf der Seite, auf der man gerade ist
+                    let page = self.st.page;
                     self.to_machine();
+                    self.st.page = page;
                 }
             }
             What::Hand { go, sure, .. } => {
@@ -518,6 +520,26 @@ mod tests {
         let at = |s: &str| got.iter().position(|l| l == s).unwrap_or_else(|| panic!("{s}: {got:?}"));
         assert!(at("$J=G21 G91 X-8 F200") < at("G1 X15 F3000"));
         assert!(link.send("G0 X0").is_ok(), "free again after the job");
+        link.close_blocking();
+    }
+
+    /// Issue #26: Pause, wenn der Werkzeugwechsel schon als Nächstes dran ist – „Weiter“ fährt zu Ende und hält dann dort an
+    #[test]
+    fn pause_just_before_a_tool_change_goes_on() {
+        let (mut link, b) = setup();
+        b.sim.lock().unwrap().speed = 1.0;
+        link.start_job(lines("G21 G90\nG1 X15 F300\nG0 Z16\nM5\nM0 (Tool 2)\nM3 S1000\nG1 X14\nM5")).unwrap();
+        until(&mut link, |l| l.state == "Run");
+        link.pause().unwrap();
+        until(&mut link, |l| l.state.starts_with("Hold"));
+        assert!(link.tool_change.is_none());
+        b.sim.lock().unwrap().speed = 20.0;
+        link.resume().unwrap();
+        until(&mut link, |l| l.tool_change.is_some() && l.state == "Idle");
+        assert!(!b.lines().iter().any(|l| l.starts_with("M3")), "{:?}", b.lines());
+        link.resume().unwrap();
+        until(&mut link, |l| l.last_done.is_some());
+        assert!(!link.last_aborted && b.lines().contains(&"G1 X14".to_string()));
         link.close_blocking();
     }
 
