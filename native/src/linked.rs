@@ -153,6 +153,7 @@ pub fn mark_linked(sources: &[Value], clones: &mut [Value]) {
         o.shift_remove("linkFrame");
         o.shift_remove("gen");
         o.shift_remove("ngOut");
+        o.shift_remove(crate::patterns::ARR);
         let of = if lc::is_linked(s) { s["link"]["of"].clone() } else { s.get("id").cloned().unwrap_or(Value::Null) };
         let mut l = Map::new();
         l.insert("of".into(), of);

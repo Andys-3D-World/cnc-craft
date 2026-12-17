@@ -996,6 +996,7 @@ impl App {
         }
         self.two_overlay(&p, vr);
         self.link_overlay(&p, vr);
+        self.pattern_overlay(&p, vr);
         self.reimport_overlay(&p, vr);
         self.seam_overlay(&p, vr);
         self.plot_overlay(&p, vr);
@@ -1464,6 +1465,11 @@ impl App {
                 _ => self.ed.rotate_by(&mut self.project, v),
             }
             self.refresh(false);
+        }
+        // Werte eines Musters (patterns.rs)
+        self.pattern_panel(ui);
+        if self.ed.sel.is_empty() {
+            return;
         }
         // ein Bild: Einstellungen der Bildgravur (imgwin.rs)
         if self.image_selected() {

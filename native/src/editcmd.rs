@@ -1065,6 +1065,7 @@ pub fn make_copies(source: &[Value], seed: &mut u64) -> Vec<Value> {
             }
         }
     }
+    crate::patterns::recopy(&mut out, seed);
     out
 }
 

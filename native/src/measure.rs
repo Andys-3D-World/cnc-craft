@@ -441,6 +441,7 @@ impl App {
     pub fn ms_input(&mut self, ui: &egui::Ui, resp: &Response, vr: Rect) -> bool {
         // Bedingungen und Maße lösen (in der App vor jedem Zeichnen)
         if solve(self.project.shapes_mut()) {
+            self.ed.refresh_patterns(&mut self.project);
             self.refresh(false);
         }
         if self.ms_edit_field(ui) {

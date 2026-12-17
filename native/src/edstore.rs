@@ -91,6 +91,7 @@ pub fn recall(w: &mut EdWin, name: &str, st: &Settings, bed: [f64; 2]) {
             put(&v, "count", &mut a.count, 1.0, crate::editcmd::MAX_SETS);
             put(&v, "total", &mut a.total, -360.0, 360.0);
             put_b(&v, "rotate", &mut a.rotate);
+            put_b(&v, "live", &mut w.arr_live);
         }
         "copiesOnPath" => {
             put(&v, "count", &mut w.pc.0, 1.0, crate::editcmd::MAX_SETS);
@@ -142,7 +143,7 @@ pub fn stored(w: &EdWin, name: &str, old: Option<Value>) -> Option<(&'static str
         "array" => {
             let a = &w.arr;
             json!({ "kind": a.kind, "cols": a.cols, "rows": a.rows, "spacing": a.spacing, "gapX": a.gap_x, "gapY": a.gap_y,
-                "count": a.count, "total": a.total, "rotate": a.rotate })
+                "count": a.count, "total": a.total, "rotate": a.rotate, "live": w.arr_live })
         }
         "copiesOnPath" => json!({ "count": w.pc.0, "rotate": w.pc.1, "remove": w.pc.2 }),
         "patternFill" => json!({ "gapX": w.pat.0, "gapY": w.pat.1, "brick": w.pat.2, "clip": w.pat.3 }),

@@ -901,6 +901,7 @@ mod resumeui;
 mod wakejob;
 mod stepcut;
 mod guides;
+mod patterns;
 mod livevars;
 mod toolorder;
 mod settings;

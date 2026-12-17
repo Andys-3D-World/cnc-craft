@@ -77,6 +77,11 @@ impl App {
             self.it("cm.reimport", "reimport", None, false),
             self.it("cm.heal", "heal", None, false),
         ];
+        // Teil eines Musters (patterns.rs)
+        if self.pattern_selected() {
+            let items = vec![self.it("nat.pat.source", "patternSource", None, false), self.it("nat.pat.all", "patternAll", None, false), self.it("nat.pat.free", "patternFree", None, false)];
+            out.splice(0..0, [Entry::Sub(self.tx.t("nat.pat.title"), items, false), Entry::Sep]);
+        }
         // Lauf eines Generators in der Auswahl: zuerst „Mit Generator bearbeiten“ (genedit.rs)
         if self.gen_run_selected() {
             out.splice(0..0, [self.it("gen.edit", "editGenerator", None, false), Entry::Sep]);

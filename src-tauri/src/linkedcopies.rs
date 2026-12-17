@@ -214,8 +214,8 @@ pub fn apply_rigid(s: &mut Value, m: &Mat) {
     }
 }
 
-/// `fx` = Formeln (native/src/livevars.rs): nur das Original rechnet, die Kopie folgt ihm
-const OWN: [&str; 7] = ["id", "groupId", "link", "linkFrame", "gen", "ngOut", "fx"];
+/// `fx` = Formeln (native/src/livevars.rs): nur das Original rechnet, die Kopie folgt ihm. `arr` = Muster (native/src/patterns.rs)
+const OWN: [&str; 8] = ["id", "groupId", "link", "linkFrame", "gen", "ngOut", "fx", "arr"];
 const GEOM: [&str; 13] = ["type", "points", "closed", "x", "y", "w", "h", "midX", "midY", "bez", "textPath", "rotation", "cutDir"];
 
 /// Alle Einstellungen einer Form als vergleichbarer Text

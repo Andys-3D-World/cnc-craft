@@ -162,6 +162,7 @@ impl Editor {
         self.release_formulas(p, p.active);
         // verknüpfte Kopien nachziehen, bevor es ein Schritt wird (wie checkpoint in src-ui/histst.rs)
         self.notes.extend(crate::linked::sync_after(p, &before));
+        self.sync_patterns(p, p.active, &before);
         let after = p.shapes().to_vec();
         let text = |v: &[Value]| serde_json::to_string(v).unwrap_or_default();
         let ch = histkind::classify(&histkind::snap(&text(&before)), &histkind::snap(&text(&after)));
@@ -181,6 +182,11 @@ impl Editor {
         }
         let active = p.active;
         let was = |k: usize| before.get(k).cloned().unwrap_or_default();
+        for k in (0..p.beds.len()).filter(|&k| k != active) {
+            if p.beds[k] != was(k) {
+                self.sync_patterns(p, k, &was(k));
+            }
+        }
         let others: Vec<(usize, Vec<Value>, Vec<Value>)> = (0..p.beds.len()).filter(|&k| k != active && p.beds[k] != was(k)).map(|k| (k, was(k), p.beds[k].clone())).collect();
         if others.is_empty() {
             self.record(p, was(active));
@@ -188,6 +194,7 @@ impl Editor {
         }
         let here = was(active);
         self.notes.extend(crate::linked::sync_after(p, &here));
+        self.sync_patterns(p, active, &here);
         let text = |v: &[Value]| serde_json::to_string(v).unwrap_or_default();
         let all_before: Vec<Value> = (0..p.beds.len()).flat_map(was).collect();
         let all_after: Vec<Value> = p.beds.iter().flatten().cloned().collect();
@@ -198,6 +205,30 @@ impl Editor {
             self.steps.remove(0);
         }
         self.pos = self.steps.len();
+    }
+
+    /// Maße haben Formen ohne eigenen Schritt bewegt (measure.rs): Kopien der Muster mitnehmen
+    pub fn refresh_patterns(&mut self, p: &mut Project) {
+        let bed = p.active;
+        crate::patterns::refresh(&mut p.beds[bed], &mut self.seed);
+    }
+
+    /// Muster nachziehen (patterns.rs); die Auswahl bleibt an denselben Formen
+    fn sync_patterns(&mut self, p: &mut Project, bed: usize, before: &[Value]) {
+        if !p.beds[bed].iter().any(|s| s.get(crate::patterns::ARR).is_some()) {
+            return;
+        }
+        let was = p.beds[bed].clone();
+        let chosen: Vec<Value> = self.sel.iter().filter_map(|&i| was.get(i)).map(|s| s["id"].clone()).collect();
+        self.notes.extend(crate::patterns::sync(&mut p.beds[bed], before, &mut self.seed));
+        if p.beds[bed] == was {
+            return;
+        }
+        if bed == p.active {
+            crate::editcmd::select_ids(&p.beds[bed], &mut self.sel, &chosen);
+            // verknüpfte Kopien von Teilen des Musters
+            self.notes.extend(crate::linked::sync_after(p, before));
+        }
     }
 
     fn release_formulas(&mut self, p: &mut Project, bed: usize) {
@@ -234,6 +265,7 @@ impl Editor {
                 livevars::forget(b, n);
             }
             livevars::enforce(b, &vars);
+            crate::patterns::enforce(b, &vars, gone, &mut self.seed);
         }
         let recorded = p.beds != before;
         self.record_beds(p, before);
@@ -831,7 +863,8 @@ pub fn new_id(seed: &mut u64) -> String {
 /// Kopien mit neuen Kennungen; Formen einer Gruppe bekommen zusammen eine neue Gruppe
 fn copies_of(list: &[Value], seed: &mut u64, dx: f64, dy: f64) -> Vec<Value> {
     let mut groups: Vec<(String, String)> = Vec::new();
-    list.iter()
+    let mut out: Vec<Value> = list
+        .iter()
         .map(|s| {
             let mut c = s.clone();
             if let Some(o) = c.as_object_mut() {
@@ -851,7 +884,9 @@ fn copies_of(list: &[Value], seed: &mut u64, dx: f64, dy: f64) -> Vec<Value> {
             shapes::translate_shape(&mut c, dx, dy);
             c
         })
-        .collect()
+        .collect();
+    crate::patterns::recopy(&mut out, seed);
+    out
 }
 
 // ------------------------------------------------------------------ neue Formen (wie createPolyline/createCircle der App)

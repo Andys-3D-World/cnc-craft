@@ -47,6 +47,8 @@ pub struct EdWin {
     pub(crate) thick: ec::ThickOpts,
     guess: Option<f64>,
     pub(crate) arr: ec::ArrayOpts,
+    /// Muster bleibt änderbar (patterns.rs)
+    pub(crate) arr_live: bool,
     pub(crate) pc: (f64, bool, bool),
     pub(crate) pat: (f64, f64, bool, bool),
     pub(crate) perf: (f64, f64),
@@ -97,6 +99,7 @@ impl EdWin {
                 cx: 0.0,
                 cy: 0.0,
             },
+            arr_live: true,
             pc: (8.0, true, true),
             pat: (3.0, 3.0, false, false),
             perf: (5.0, 1.0),
@@ -377,7 +380,11 @@ impl App {
             }
             "array" => {
                 let o = w.arr.clone();
-                self.edit_run(|s, sel, seed| ec::array(s, sel, seed, &o));
+                if w.arr_live {
+                    self.edit_run(|s, sel, seed| crate::patterns::create(s, sel, seed, &o));
+                } else {
+                    self.edit_run(|s, sel, seed| ec::array(s, sel, seed, &o));
+                }
             }
             "copiesOnPath" => {
                 let (n, rot, rem) = w.pc;
@@ -707,6 +714,7 @@ fn win_array(ctx: &egui::Context, tx: &Texts, w: &mut EdWin, shapes: &[Value], s
                 ui.end_row();
             }
         });
+        ui.checkbox(&mut w.arr_live, tx.t("nat.pat.live")).on_hover_text(tx.t("nat.pat.liveTip"));
         if w.arr.kind == "honey" {
             muted(ui, tx.t("array.honeyHint"));
         }

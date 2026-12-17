@@ -420,7 +420,7 @@ fn strip(s: &mut Value) {
 pub fn uses(p: &Project, vars: &Vars, name: &str) -> usize {
     let has = |t: &str| names_in(t).contains(name);
     let shapes: usize = p.beds.iter().flatten().filter(|s| bound(s)).map(|s| formulas(s).iter().filter(|t| has(t)).count()).sum();
-    shapes + crate::guides::uses(p, name) + vars.list.iter().filter(|v| v.name != name && has(&v.expr)).count()
+    shapes + crate::guides::uses(p, name) + crate::patterns::uses(p, name) + vars.list.iter().filter(|v| v.name != name && has(&v.expr)).count()
 }
 fn formulas(s: &Value) -> Vec<&str> {
     let own = KEYS.iter().chain(&["depth"]).filter_map(|k| get(s, k));

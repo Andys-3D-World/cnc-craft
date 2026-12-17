@@ -94,6 +94,7 @@ impl App {
             "placeFree" => self.place_free(),
             "recentProjects" => self.start_open(false),
             "editGenerator" => self.gen_edit(),
+            n if self.pattern_command(n) => {}
             "testCardRead" => self.card_read_selected(),
             _ => return false,
         }
