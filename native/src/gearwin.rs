@@ -8,7 +8,7 @@ use crate::jsmath::{js_num, to_fixed};
 use crate::project::MM_TO_PX;
 use crate::shapes::update_polyline_bounds;
 use crate::texts::Texts;
-use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Vec2};
+use eframe::egui;
 use serde_json::{json, Value};
 use std::f64::consts::PI;
 
@@ -308,6 +308,9 @@ pub struct GearWin {
     o: Opts,
     /// letzte Rechnung (Werte, Ergebnis)
     last: Option<(Opts, Option<Value>)>,
+    /// Zoom und Blick der Zeichenfläche, 2D oder 3D
+    view: crate::gens::stage::View,
+    three: bool,
 }
 
 /// Was das Fenster nach „Aufs Bett“ zurückgibt: Werte (zum Speichern) und Ergebnis
@@ -318,7 +321,7 @@ pub struct Placed {
 
 impl GearWin {
     pub fn new(saved: Option<String>) -> Self {
-        GearWin { open: false, o: load(saved), last: None }
+        GearWin { open: false, o: load(saved), last: None, view: Default::default(), three: false }
     }
 
     fn result(&mut self) -> (Opts, Option<Value>) {
@@ -337,9 +340,9 @@ impl GearWin {
         let mut placed = None;
         let mut open = true;
         let mut close = false;
-        crate::theme::window(tx.t("gear.title")).open(&mut open).default_width(780.0).resizable(false).collapsible(false).show(ctx, |ui| {
-            ui.label(egui::RichText::new(tx.t("gear.desc")).weak());
-            ui.add_space(6.0);
+        let typing = ctx.memory(|m| m.focused().is_some());
+        let enter = !typing && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
+        crate::gens::big_window(ctx, tx.t("gear.title"), "gear", &mut open, |ui, body_h| {
             // DIN-Passfeder: Maße in die gesperrten Felder
             let din = if self.o.bore == "key" && self.o.key_auto { key_for(self.o.bore_d.clamp(1.0, 500.0)) } else { None };
             if let Some(k) = din {
@@ -347,40 +350,34 @@ impl GearWin {
                 self.o.key_depth = k.t2;
             }
             let (o, r) = self.result();
-            ui.horizontal_top(|ui| {
-                ui.vertical(|ui| {
-                    ui.set_width(330.0);
-                    egui::Grid::new("gear-fields").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| self.fields(ui, tx, din.is_some()));
-                });
-                // kein senkrechter Strich: der nähme die ganze Höhe und machte das Fenster bildschirmhoch
-                ui.add_space(14.0);
-                ui.vertical(|ui| {
-                    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width().max(200.0), 300.0), egui::Sense::hover());
-                    if let Some(r) = &r {
-                        preview(ui.painter_at(rect), rect, &parts_of(r));
-                    }
-                    if let Some(r) = &r {
-                        let (info, warn) = notes(tx, &o, r, c);
-                        for s in info {
-                            ui.label(egui::RichText::new(s).weak());
-                        }
-                        for s in warn {
-                            ui.label(egui::RichText::new(s).color(Color32::from_rgb(0xff, 0xb4, 0x54)));
-                        }
-                    }
-                });
-            });
+            let this = &mut *self;
+            crate::gens::two_sides(
+                ui,
+                "gear",
+                body_h,
+                Some(tx.t("gear.desc")),
+                this,
+                |this, ui| this.fields(ui, tx, din.is_some()),
+                |this, ui| {
+                    let (info, warn) = r.as_ref().map(|r| notes(tx, &o, r, c)).unwrap_or_default();
+                    let scene = r.as_ref().map(|r| scene(&parts_of(r))).unwrap_or_default();
+                    crate::gens::stage::show(ui, tx, &scene, &info, &warn, &mut this.view, &mut this.three);
+                },
+            );
             ui.separator();
-            ui.horizontal(|ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let ok = r.as_ref().is_some_and(ok_of);
-                if ui.add_enabled(ok, egui::Button::new(tx.t("gear.place"))).clicked() {
+                if crate::pagelook::button(ui, &format!("✓ {}", tx.t("gear.place")), true, false, ok).clicked() || (enter && ok) {
                     if let Some(r) = r.clone() {
                         placed = Some(Placed { o: o.clone(), r });
                         close = true;
                     }
                 }
-                if ui.button(tx.t("dlg.cancel")).clicked() {
+                if crate::pagelook::button(ui, &tx.t("dlg.cancel"), false, false, true).clicked() {
                     close = true;
+                }
+                if crate::pagelook::button(ui, &tx.t("eng.reset"), false, false, true).clicked() {
+                    self.o = defaults();
                 }
             });
         });
@@ -392,34 +389,17 @@ impl GearWin {
 
     fn fields(&mut self, ui: &mut egui::Ui, tx: &Texts, locked: bool) {
         let o = &mut self.o;
+        use crate::gens::{check, form, num_on as num_row};
         let combo = |ui: &mut egui::Ui, id: &str, label: String, v: &mut String, opts: Vec<(String, String)>| {
             ui.label(label);
-            let shown = opts.iter().find(|x| x.0 == *v).map(|x| x.1.clone()).unwrap_or_default();
-            egui::ComboBox::from_id_salt(id).selected_text(shown).width(180.0).show_ui(ui, |ui| {
-                for (k, l) in opts {
-                    ui.selectable_value(v, k, l);
-                }
-            });
+            form::choice(ui, id, v, &opts);
             ui.end_row();
         };
         let list = |keys: &[&str], prefix: &str| keys.iter().map(|k| (k.to_string(), tx.t(&format!("{prefix}{k}")))).collect::<Vec<_>>();
         let num = |ui: &mut egui::Ui, label: String, v: &mut f64, lo: f64, hi: f64, step: f64, unit: &str, enabled: bool| {
-            ui.label(label);
-            let mut d = crate::calcnum::dv(egui::DragValue::new(v)).range(lo..=hi).speed(step);
-            if !unit.is_empty() {
-                d = d.suffix(format!(" {unit}"));
-            }
-            if step >= 1.0 {
-                d = d.fixed_decimals(0);
-            }
-            ui.add_enabled(enabled, d);
-            ui.end_row();
+            num_row(ui, enabled, label, v, lo, hi, step, unit);
         };
-        let check = |ui: &mut egui::Ui, label: String, v: &mut bool| {
-            ui.label(label);
-            ui.checkbox(v, "");
-            ui.end_row();
-        };
+        form::card(ui, tx, "shape");
         combo(ui, "gr-kind", tx.t("gear.kind"), &mut o.kind, list(&KINDS, "gear.kind."));
         let rack = o.kind == "rack";
         if o.kind == "pulley" {
@@ -429,6 +409,7 @@ impl GearWin {
             let chains = CHAINS.iter().map(|c| (c.0.to_string(), if c.0 == "bike" { tx.t("gear.chain.bike") } else { format!("{} ({} × {} mm)", c.0, fix(c.1, 3), f(c.2)) })).collect();
             combo(ui, "gr-chain", tx.t("gear.chain"), &mut o.chain, chains);
         }
+        form::card(ui, tx, "size");
         num(ui, tx.t(if rack { "gear.rackTeeth" } else { "gear.teeth" }), &mut o.teeth, 6.0, 300.0, 1.0, "", true);
         if o.kind == "spur" || rack {
             num(ui, tx.t("gear.module"), &mut o.module, 0.2, 50.0, 0.1, "mm", true);
@@ -451,6 +432,7 @@ impl GearWin {
             }
         }
         if o.kind != "rack" || o.pair {
+            form::card(ui, tx, "holes");
             combo(ui, "gr-bore", tx.t("gear.bore"), &mut o.bore, list(&BORE_KINDS, "gear.bore."));
             if o.bore != "none" {
                 num(ui, tx.t("gear.boreD"), &mut o.bore_d, 1.0, 500.0, 0.1, "mm", true);
@@ -473,38 +455,26 @@ impl GearWin {
     }
 }
 
-/// Vorschau: Teile im Eingriff (Lage `at`), Umrisse, Kreuz in der Mitte jedes Teils (previewSvg in der App)
-fn preview(p: egui::Painter, rect: Rect, parts: &[Value]) {
-    let at = |q: &Value| [n(&q["at"][0]), n(&q["at"][1])];
-    let bs: Vec<[f64; 4]> = parts.iter().map(|q| bbox(&q["area"], at(q))).collect();
-    let x0 = bs.iter().map(|b| b[0]).fold(f64::INFINITY, f64::min);
-    let y0 = bs.iter().map(|b| b[1]).fold(f64::INFINITY, f64::min);
-    let x1 = bs.iter().map(|b| b[2]).fold(f64::NEG_INFINITY, f64::max);
-    let y1 = bs.iter().map(|b| b[3]).fold(f64::NEG_INFINITY, f64::max);
-    if !x0.is_finite() {
-        return;
-    }
-    let pad = (x1 - x0).max(y1 - y0) * 0.04 + 1.0;
-    let k = ((rect.width() as f64) / (x1 - x0 + 2.0 * pad)).min((rect.height() as f64) / (y1 - y0 + 2.0 * pad));
-    let ox = rect.center().x as f64 - (x0 + x1) / 2.0 * k;
-    let oy = rect.center().y as f64 + (y0 + y1) / 2.0 * k;
-    let to = |x: f64, y: f64| Pos2::new((x * k + ox) as f32, (oy - y * k) as f32);
-    const COLORS: [Color32; 3] = [Color32::from_rgb(0xff, 0xd2, 0x8a), Color32::from_rgb(0xbc, 0xd8, 0xff), Color32::from_rgb(0xd0, 0xd4, 0xdc)];
-    for (i, q) in parts.iter().enumerate() {
-        let c = at(q);
-        let col = COLORS[i.min(2)];
+/// Vorschau: Teile im Eingriff (Lage `at`), jedes Teil in seiner Farbe
+fn scene(parts: &[Value]) -> crate::gens::look::Scene {
+    use crate::gens::{look, Line, Part};
+    let mut out = Vec::new();
+    for q in parts {
+        let c = [n(&q["at"][0]), n(&q["at"][1])];
+        let mut lines = Vec::new();
         for poly in q["area"].as_array().into_iter().flatten() {
-            for rg in poly.as_array().into_iter().flatten() {
-                let pts: Vec<Pos2> = rg.as_array().into_iter().flatten().map(|v| to(n(&v[0]) + c[0], n(&v[1]) + c[1])).collect();
-                if pts.len() > 1 {
-                    p.add(egui::Shape::closed_line(pts, Stroke::new(1.2, col)));
+            for (k, rg) in poly.as_array().into_iter().flatten().enumerate() {
+                let pts: Vec<[f64; 2]> = rg.as_array().into_iter().flatten().map(|v| [n(&v[0]) + c[0], n(&v[1]) + c[1]]).collect();
+                if pts.len() > 2 {
+                    lines.push(Line::closed(pts, if k == 0 { "outside" } else { "inside" }));
                 }
             }
         }
-        let m = to(c[0], c[1]);
-        p.line_segment([m - Vec2::new(6.0, 0.0), m + Vec2::new(6.0, 0.0)], Stroke::new(1.0, Color32::WHITE));
-        p.line_segment([m - Vec2::new(0.0, 6.0), m + Vec2::new(0.0, 6.0)], Stroke::new(1.0, Color32::WHITE));
+        out.push(Part { lines, label: String::new() });
     }
+    let wood = look::Paint::wood();
+    let colors = vec![wood, wood.fill(look::BLUE, look::BLUE_EDGE), wood.fill(look::METAL, look::METAL_EDGE)];
+    look::Scene::of(&out, &look::Look::wood().with_parts(colors))
 }
 
 #[cfg(test)]

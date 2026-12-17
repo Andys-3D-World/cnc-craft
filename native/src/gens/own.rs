@@ -224,6 +224,7 @@ impl Generator for Own {
     }
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
         let tx = c.tx;
+        super::form::card(ui, c.tx, "template");
         // Auswahl: eingebaute Teile, eigene, die neue (noch nicht gesicherte) Vorlage
         ui.label(tx.t("tpl.which"));
         let shown = match self.sel.split_once(':') {
@@ -259,6 +260,9 @@ impl Generator for Own {
             self.sliders = Some((key, self.run().sliders));
         }
         let sliders: Vec<Slider> = self.sliders.as_ref().map(|c| c.1.clone()).unwrap_or_default();
+        if !sliders.is_empty() {
+            super::form::card(ui, c.tx, "size");
+        }
         for s in &sliders {
             let cap = label(tx, &s.label);
             if !s.options.is_empty() {
@@ -289,6 +293,7 @@ impl Generator for Own {
                 }
             }
         }
+        super::form::card(ui, c.tx, "options");
         // Knöpfe: Vorlage zeigen / neue Vorlage
         super::form::wide(ui, "buttons", |ui| ui.horizontal_wrapped(|ui| {
             if ui.button(tx.t(if self.edit { "tpl.editHide" } else { "tpl.edit" })).clicked() {
@@ -305,7 +310,7 @@ impl Generator for Own {
             }
         }));
         if self.edit {
-            super::form::wide(ui, "source", |ui| ui.add(egui::TextEdit::multiline(&mut self.src).code_editor().desired_rows(14).desired_width(super::form::FULL - 8.0)));
+            super::form::wide(ui, "source", |ui| ui.add(egui::TextEdit::multiline(&mut self.src).code_editor().desired_rows(14).desired_width(super::form::FULL)));
             self.src = self.src.chars().take(parttpl::MAX_TEXT).collect();
             super::form::wide(ui, "files", |ui| ui.horizontal_wrapped(|ui| {
                 ui.add(egui::TextEdit::singleline(&mut self.name).hint_text(tx.t("tpl.name")).char_limit(MAX_NAME).desired_width(110.0));

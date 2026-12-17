@@ -224,6 +224,7 @@ impl Generator for ShapeBox {
     }
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
         let (tx, o) = (c.tx, &mut self.o);
+        super::form::card(ui, c.tx, "shape");
         ui.label(tx.t("fbx.shape"));
         egui::ComboBox::from_id_salt("sb-kind").selected_text(tx.t(&label_key(&o.kind))).width(super::form::COL).show_ui(ui, |ui| {
             for k in KINDS {
@@ -245,12 +246,15 @@ impl Generator for ShapeBox {
         if o.kind == "custom" {
             take_row(ui, tx, &self.take, &mut o.custom);
         }
+        super::form::card(ui, c.tx, "size");
         num(ui, tx.t("fbx.w"), &mut o.w, 0.0, MAX, 1.0, "mm");
         check(ui, tx.t("fbx.keep"), &mut o.keep);
         if !o.keep {
             num(ui, tx.t("fbx.d"), &mut o.d, 0.0, MAX, 1.0, "mm");
         }
         num(ui, tx.t("fbx.h"), &mut o.h, 0.0, MAX, 1.0, "mm");
+        check(ui, tx.t("fbx.lid"), &mut o.lid);
+        super::form::card(ui, c.tx, "fit");
         num(ui, tx.t("box.t"), &mut o.t, 0.5, MAX, 0.1, "mm");
         let mut wall = o.wall_of(c.mode);
         pick(ui, tx, "sb-wall", tx.t("fbx.wall"), &mut wall, &WALLS, "fbx.wall.");
@@ -260,7 +264,6 @@ impl Generator for ShapeBox {
         } else {
             num(ui, tx.t("box.tool"), &mut o.tool, 0.0, MAX, 0.5, "mm");
         }
-        check(ui, tx.t("fbx.lid"), &mut o.lid);
         num(ui, tx.t("fbx.finger"), &mut o.finger, 1.0, MAX, 0.5, "mm");
         num(ui, tx.t("fbx.rim"), &mut o.rim, 1.0, MAX, 0.5, "mm");
         num(ui, tx.t("box.kerf"), &mut o.kerf, 0.0, MAX, 0.01, "mm");

@@ -74,12 +74,14 @@ impl Generator for Mandala {
     }
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
         let tx = c.tx;
+        super::form::card(ui, c.tx, "size");
         num(ui, tx.t("mand.d"), &mut self.d, 20.0, 2000.0, 5.0, "mm");
         num(ui, tx.t("mand.n"), &mut self.n, 3.0, 36.0, 1.0, "");
         num(ui, tx.t("mand.rings"), &mut self.rings, 1.0, 8.0, 1.0, "");
         self.n = self.n.round();
         self.rings = self.rings.round();
         num(ui, tx.t("mand.web"), &mut self.web, 0.3, 20.0, 0.1, "mm");
+        super::form::card(ui, c.tx, "pattern");
         pick(ui, tx, "md-motif", tx.t("mand.motif"), &mut self.motif, &STYLES, "mand.motif.");
         pick(ui, tx, "md-edge", tx.t("mand.edge"), &mut self.edge, &EDGES, "mand.edge.");
         pick(ui, tx, "md-center", tx.t("mand.center"), &mut self.center, &CENTERS, "mand.center.");

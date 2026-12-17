@@ -85,8 +85,10 @@ impl Generator for Hinge {
     }
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
         let (tx, o) = (c.tx, &mut self.o);
+        super::form::card(ui, c.tx, "pattern");
         pick(ui, tx, "hg-pat", tx.t("hinge.pattern"), &mut o.pattern, &PATTERNS, "hinge.pattern.");
         check(ui, tx.t("hinge.panel"), &mut o.panel);
+        super::form::card(ui, c.tx, "size");
         num(ui, tx.t("hinge.width"), &mut o.width, 10.0, 3000.0, 1.0, "mm");
         num(ui, tx.t("hinge.height"), &mut o.height, 10.0, 3000.0, 1.0, "mm");
         num(ui, tx.t("hinge.length"), &mut o.length, 2.0, 3000.0, 1.0, "mm");
@@ -103,6 +105,7 @@ impl Generator for Hinge {
             o.slot_width = v("slotWidth", o.slot_width);
         }
         ui.end_row();
+        super::form::card(ui, c.tx, "cuts");
         num(ui, tx.t("hinge.spacing"), &mut o.spacing, 0.3, 50.0, 0.1, "mm");
         num(ui, tx.t("hinge.cut"), &mut o.cut, 2.0, 1000.0, 0.5, "mm");
         num(ui, tx.t("hinge.bridge"), &mut o.bridge, 0.3, 100.0, 0.1, "mm");

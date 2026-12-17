@@ -196,6 +196,7 @@ impl Generator for Small {
     }
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
         let tx = c.tx;
+        super::form::card(ui, c.tx, "size");
         for (f, v) in self.fields.iter().zip(self.vals.iter_mut()) {
             match (f.2, v) {
                 (Ty::Num(_, lo, hi, step), Val::N(x)) => {
@@ -218,6 +219,7 @@ impl Generator for Small {
             }
         }
         if self.has_text() {
+            super::form::card(ui, c.tx, "text");
             super::text(ui, tx.t("part.text"), &mut self.text, 40);
             ui.label(tx.t("text.font"));
             crate::textwin::font_combo(ui, tx, &format!("sp-{}", self.kind), &mut self.font);

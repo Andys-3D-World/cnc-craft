@@ -119,13 +119,16 @@ impl Generator for Joint {
             self.o.tool = c.tool_d.filter(|d| *d > 0.0).unwrap_or(0.0);
         }
         let o = &mut self.o;
+        super::form::card(ui, c.tx, "shape");
         pick(ui, tx, "jt-kind", tx.t("joint.kind"), &mut o.kind, &KINDS, "joint.kind.");
+        super::form::card(ui, c.tx, "size");
         num(ui, tx.t("joint.width"), &mut o.width, 10.0, 3000.0, 1.0, "mm");
         num(ui, tx.t("joint.thickness"), &mut o.thickness, 1.0, 200.0, 0.5, "mm");
         num(ui, tx.t("joint.count"), &mut o.count, 1.0, 101.0, 1.0, "");
         o.count = o.count.round();
         num(ui, tx.t("joint.lengthA"), &mut o.length_a, 5.0, 3000.0, 1.0, "mm");
         num(ui, tx.t("joint.lengthB"), &mut o.length_b, 5.0, 3000.0, 1.0, "mm");
+        super::form::card(ui, c.tx, "fit");
         num(ui, tx.t("joint.tool"), &mut o.tool, 0.0, 50.0, 0.1, "mm");
         num(ui, tx.t("joint.clearance"), &mut o.clearance, 0.0, 5.0, 0.05, "mm");
         if o.kind == "finger" {

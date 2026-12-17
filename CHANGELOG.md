@@ -18,7 +18,8 @@
 - **Live variables and formulas.** Give the project variables such as `width = 100` and `margin = 5` (Extras → "Variables and size names") and type `width/2 - margin` into width, height, centre X/Y, the milling depth or a dimension. The formula stays on the shape: change the variable and all shapes on all beds follow, together with their toolpaths, as one undo step. Variables can use each other and are saved in the project file. A field with a formula has a coloured frame and shows the formula when you click it. Changing a size by hand releases its formula. If a formula can't be calculated, the size stays as it is and the field turns red. Formulas work on a single shape or one group and always calculate in mm. Projects without variables are unchanged, and so is their G-code.
 
 **Improved**
-- **Generator windows like before version 0.6.0**: a large preview on the right, all fields in one tidy column on the left, notes below the preview and the main button always in the same place at the bottom right. Enter places the part when you are not typing in a field.
+- **New look for all generator windows.** Almost as large as the program, with the settings on the left in cards (text, shape, size, material and fit …): every number has a slider next to its field, checkboxes are switches, and short choices stand side by side. On the right a large drawing area with a grid in millimetres, the width and height of the part, and a legend for cut and engraving. Turn the mouse wheel to zoom, drag to move, double-click to see everything. The main button is always at the bottom right, and Enter places the part when you are not typing.
+- **2D and 3D in every generator.** Flat parts such as names, gears, pendants or grilles can now be seen as a plate in 3D and turned with the mouse; boxes still show the assembled box.
 - **Name generator: symbols as pictures again.** Click a tile to add a symbol, click it in the preview to change its size, turn or remove it. Until now the symbols were only names in a list.
 
 **Fixed**
@@ -26,6 +27,7 @@
 - **Opening a project could assign the wrong tool.** When a tool in the file had the same internal number as a different tool in your library, the tool for the remaining material pointed to the wrong one. With several such tools at once, shapes could also end up with the tool of another shape. The same applied to laser layers and plasma cuts.
 - Name generator: the fields for height and finished width stood in one row and stretched the window.
 - Generators with a 3D view: the track of the slider that pulls the parts apart was invisible.
+- Generator preview: long stray lines in the shadow box, part names running over each other in the birdhouse and the shape box, and hole patterns without a plate drawn as discs instead of holes.
 - Enter in the Duplicate window starts duplicating again instead of opening the command line.
 - Light theme: the outline of a selected shape, the name of the active bed and the size shown next to the cursor while dragging or drawing were light on light and hard to see. They are dark now, and the shapes on other beds and the guide lines use their stronger colours.
 - Light theme: in the simulation the numbers of the G-code lines were almost white on white, and the tracks of all sliders were invisible. Both can be seen now.

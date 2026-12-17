@@ -196,10 +196,10 @@ impl Svg {
     }
     /// `<text text-anchor="middle">` an der Grundlinie y
     fn text(&mut self, x: f64, y: f64, size: f64, s: String) {
-        self.items.push(Item::Label { at: Svg::up([x, y - size * 0.35]), size, text: s, color: theme::TEXT });
+        self.items.push(Item::Label { at: Svg::up([x, y - size * 0.35]), size, text: s, color: theme::TEXT, room: f64::INFINITY });
     }
     fn done(self, w: f64, h: f64) -> Scene {
-        Scene { items: self.items, bounds: Some([0.0, -h, w, 0.0]) }
+        Scene { items: self.items, bounds: Some([0.0, -h, w, 0.0]), ..Default::default() }
     }
 }
 
@@ -349,6 +349,7 @@ impl Generator for CandyHolder {
             self.t.text = c.tx.t("ch.textDefault");
         }
         let (tx, o) = (c.tx, &mut self.o);
+        super::form::card(ui, c.tx, "shape");
         pick(ui, tx, "ch-build", tx.t("ch.build"), &mut o.build, &BUILDS, "ch.build.");
         let theme_before = o.theme.clone();
         pick(ui, tx, "ch-theme", tx.t("deco.theme"), &mut o.theme, &themes::THEMES, "deco.theme.");
@@ -368,10 +369,13 @@ impl Generator for CandyHolder {
         if o.shape == "star" {
             num(ui, tx.t("orn.points"), &mut o.points, 5.0, 12.0, 1.0, "");
         }
+        super::form::card(ui, c.tx, "deco");
         pick(ui, tx, "ch-topper", tx.t("orn.topper"), &mut o.topper, &with_none(&o.theme, Key::Toppers), "orn.topper.");
         pick(ui, tx, "ch-deco", tx.t("orn.deco"), &mut o.deco, &with_none(&o.theme, Key::Decos), "orn.deco.");
+        super::form::card(ui, c.tx, "size");
         num(ui, tx.t("orn.size"), &mut o.size, 20.0, 1000.0, 1.0, "mm");
         num(ui, tx.t("box.t"), &mut o.thickness, 0.5, 30.0, 0.1, "mm");
+        super::form::card(ui, c.tx, "content");
         pick(ui, tx, "ch-fill", tx.t("ch.fill"), &mut o.fill, &FILLS, "ch.fill.");
         if o.fill == "round" {
             num(ui, tx.t("ch.diameter"), &mut o.diameter, 3.0, 500.0, 0.5, "mm");
@@ -391,10 +395,12 @@ impl Generator for CandyHolder {
         if o.bar {
             num(ui, tx.t("ch.barH"), &mut o.bar_h, 1.0, 100.0, 0.5, "mm");
         }
+        super::form::card(ui, c.tx, "hang");
         pick(ui, tx, "ch-hang", tx.t("orn.hanger"), &mut o.hanger, &HANGERS, "orn.hang.");
         if o.hanger != "none" {
             num(ui, tx.t("orn.holeD"), &mut o.hole_d, 1.0, 30.0, 0.5, "mm");
         }
+        super::form::card(ui, c.tx, "text");
         let t = &mut self.t;
         text(ui, tx.t("ch.text"), &mut t.text, 40);
         ui.label(tx.t("orn.line2"));

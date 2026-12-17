@@ -241,7 +241,8 @@ impl Generator for LetterTopper {
     }
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
         let (tx, o) = (c.tx, &mut self.o);
-        super::form::wide(ui, "text", |ui| ui.add(egui::TextEdit::singleline(&mut o.text).char_limit(80).font(egui::FontId::proportional(16.0)).desired_width(super::form::FULL - 8.0)));
+        super::form::card(ui, c.tx, "text");
+        super::form::wide(ui, "text", |ui| ui.add(egui::TextEdit::singleline(&mut o.text).char_limit(80).font(egui::FontId::proportional(16.0)).desired_width(super::form::FULL)));
         ui.label("");
         ui.horizontal(|ui| {
             for (label, v) in [("A–Z", "ABCDEFGHIJKLMNOPQRSTUVWXYZ"), ("a–z", "abcdefghijklmnopqrstuvwxyz"), ("0–9", "0123456789")] {
@@ -257,6 +258,7 @@ impl Generator for LetterTopper {
         ui.end_row();
         check(ui, tx.t("text.bold"), &mut o.bold);
         num(ui, tx.t("lt.thicken"), &mut o.thicken, 0.0, 5.0, 0.1, "mm");
+        super::form::card(ui, c.tx, "frame");
         pick(ui, tx, "lt-shape", tx.t("lt.shape"), &mut o.shape, &SHAPES, "lt.shape.");
         pick(ui, tx, "lt-edge", tx.t("lt.edge"), &mut o.edge, &EDGES, "lt.edge.");
         num(ui, tx.t("lt.h"), &mut o.h, 20.0, 1000.0, 1.0, "mm");
@@ -264,6 +266,7 @@ impl Generator for LetterTopper {
             num(ui, tx.t("lt.w"), &mut o.w, 20.0, 1000.0, 1.0, "mm");
         }
         num(ui, tx.t("lt.ring"), &mut o.ring, 1.5, 100.0, 0.5, "mm");
+        super::form::card(ui, c.tx, "mount");
         pick(ui, tx, "lt-mount", tx.t("lt.mount"), &mut o.mount, &MOUNTS, "lt.mount.");
         if o.mount == "stick" {
             num(ui, tx.t("lt.stickW"), &mut o.stick_w, 2.0, 50.0, 0.5, "mm");

@@ -146,7 +146,9 @@ impl Generator for FoldBox {
     }
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
         let (tx, o) = (c.tx, &mut self.o);
+        super::form::card(ui, c.tx, "shape");
         pick(ui, tx, "fb-style", tx.t("fold.style"), &mut o.style, &STYLES, "fold.style.");
+        super::form::card(ui, c.tx, "size");
         let mut size = if o.outside { "out" } else { "in" }.to_string();
         let tr = |k: &str| tx.t(if k == "out" { "fold.outside" } else { "fold.inside" });
         ui.label(tx.t("fold.sizeMode"));
@@ -160,9 +162,11 @@ impl Generator for FoldBox {
         num(ui, tx.t("fold.width"), &mut o.width, 0.0, 5000.0, 1.0, "mm");
         num(ui, tx.t("fold.depth"), &mut o.depth, 0.0, 5000.0, 1.0, "mm");
         num(ui, tx.t("fold.height"), &mut o.height, 0.0, 5000.0, 1.0, "mm");
+        super::form::card(ui, c.tx, "fit");
         num(ui, tx.t("fold.thickness"), &mut o.thickness, 0.0, 100.0, 0.05, "mm");
         num(ui, tx.t("fold.flap"), &mut o.flap, 0.0, 5000.0, 1.0, "mm");
         num(ui, tx.t("fold.clearance"), &mut o.clearance, 0.0, 2.0, 0.05, "mm");
+        super::form::card(ui, c.tx, "options");
         check(ui, tx.t("fold.lock"), &mut o.lock);
         num(ui, tx.t("fold.windowW"), &mut o.window_w, 0.0, 5000.0, 1.0, "mm");
         num(ui, tx.t("fold.windowH"), &mut o.window_h, 0.0, 5000.0, 1.0, "mm");

@@ -191,20 +191,25 @@ impl Generator for Family {
             });
             ui.end_row();
         };
+        super::form::card(ui, c.tx, "shape");
         sel(ui, "fam-layout", tx.t("fam.layout"), &mut o.layout, &LAYOUTS, &|k| tx.t(&format!("fam.layout.{k}")));
+        super::form::card(ui, c.tx, "text");
         if let Some(f) = o.family.as_mut() {
             super::text(ui, tx.t("fam.family"), f, 40);
         }
         ui.label(tx.t("fam.names"));
         ui.add_sized([super::form::COL, 90.0], egui::TextEdit::multiline(&mut o.names).char_limit(600));
         ui.end_row();
+        super::form::card(ui, c.tx, "deco");
         if o.layout != "tree" {
             sel(ui, "fam-motif", tx.t("fam.motif"), &mut o.motif, &MOTIFS, &|k| tx.t(&motif_key(k)));
             sel(ui, "fam-bar", tx.t("fam.bar"), &mut o.bar, &BARS, &|k| tx.t(&format!("fam.bar.{k}")));
         }
+        super::form::card(ui, c.tx, "size");
         // read(): Zahl größer 0 (ohne Obergrenze – die Rechnung meldet zu klein/zu groß)
         super::num(ui, tx.t("fam.size"), &mut o.size, 0.1, f64::MAX, 1.0, "mm");
         super::num(ui, tx.t("orn.holeD"), &mut o.hole_d, 0.1, f64::MAX, 0.5, "mm");
+        super::form::card(ui, c.tx, "font");
         ui.label(tx.t("text.font"));
         crate::textwin::font_combo(ui, tx, "fam", &mut o.font);
         ui.end_row();

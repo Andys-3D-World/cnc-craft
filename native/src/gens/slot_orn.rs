@@ -155,6 +155,7 @@ impl Generator for SlotOrnament {
     }
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
         let tx = c.tx;
+        super::form::card(ui, c.tx, "shape");
         let before = self.theme.clone();
         pick(ui, tx, "so-theme", tx.t("deco.theme"), &mut self.theme, &themes::THEMES, "deco.theme.");
         let o = &mut self.o;
@@ -166,11 +167,14 @@ impl Generator for SlotOrnament {
         if o.shape == "star" && num(ui, tx.t("orn.points"), &mut o.points, 5.0, 12.0, 1.0, "") {
             o.points = o.points.round();
         }
-        num(ui, tx.t("so.size"), &mut o.size, 20.0, 1000.0, 1.0, "");
-        num(ui, tx.t("box.t"), &mut o.t, 0.5, 20.0, 0.1, "");
-        num(ui, tx.t("so.clear"), &mut o.clear, 0.0, 2.0, 0.05, "");
+        super::form::card(ui, c.tx, "size");
+        num(ui, tx.t("so.size"), &mut o.size, 20.0, 1000.0, 1.0, "mm");
+        num(ui, tx.t("box.t"), &mut o.t, 0.5, 20.0, 0.1, "mm");
+        num(ui, tx.t("so.clear"), &mut o.clear, 0.0, 2.0, 0.05, "mm");
+        super::form::card(ui, c.tx, "hang");
         pick(ui, tx, "so-hang", tx.t("orn.hanger"), &mut o.hanger, &HANGERS, "orn.hang.");
         num(ui, tx.t("orn.holeD"), &mut o.hole_d, 1.0, 20.0, 0.5, "mm");
+        super::form::card(ui, c.tx, "deco");
         pick(ui, tx, "so-deco", tx.t("orn.deco"), &mut o.deco, &decos_of(&self.theme), "orn.deco.");
         check(ui, tx.t("orn.border"), &mut o.border);
         hint(ui, tx.t("so.hint"));

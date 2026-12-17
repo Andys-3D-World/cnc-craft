@@ -203,20 +203,18 @@ impl Generator for BoxGen {
     }
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
         let (tx, o) = (c.tx, &mut self.o);
+        super::form::card(ui, c.tx, "shape");
         pick(ui, tx, "bx-type", tx.t("box.type"), &mut o.kind, &TYPES, "box.type.");
         hint(ui, tx.t(&format!("box.tdesc.{}", o.kind)));
         let k = o.kind.clone();
         let is = |l: &[&str]| l.contains(&k.as_str());
+        super::form::card(ui, c.tx, "size");
         num(ui, tx.t("box.w"), &mut o.w, 0.0, MAX, 1.0, "mm");
         if !is(&["hex", "money"]) {
             num(ui, tx.t("box.d"), &mut o.d, 0.0, MAX, 1.0, "mm");
         }
         num(ui, tx.t("box.h"), &mut o.h, 0.0, MAX, 1.0, "mm");
         check(ui, tx.t("box.inner"), &mut o.inner);
-        num(ui, tx.t("box.t"), &mut o.t, 0.5, MAX, 0.1, "mm");
-        if k != "money" {
-            num(ui, tx.t("box.finger"), &mut o.finger, 1.0, MAX, 0.5, "mm");
-        }
         if is(&["tray", "traylid", "jewel"]) {
             num(ui, tx.t("box.nx"), &mut o.nx, 0.0, 1000.0, 1.0, "");
             num(ui, tx.t("box.ny"), &mut o.ny, 0.0, 1000.0, 1.0, "");
@@ -232,6 +230,11 @@ impl Generator for BoxGen {
         }
         if k == "hex" {
             num(ui, tx.t("box.sides"), &mut o.sides, 3.0, 12.0, 1.0, "");
+        }
+        super::form::card(ui, c.tx, "fit");
+        num(ui, tx.t("box.t"), &mut o.t, 0.5, MAX, 0.1, "mm");
+        if k != "money" {
+            num(ui, tx.t("box.finger"), &mut o.finger, 1.0, MAX, 0.5, "mm");
         }
         if !is(&["flex", "flexcup", "money"]) {
             num(ui, tx.t("box.tool"), &mut o.tool, 0.0, MAX, 0.5, "mm");

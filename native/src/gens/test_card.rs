@@ -232,8 +232,7 @@ impl TestCard {
 }
 
 fn section(ui: &mut egui::Ui, s: String) {
-    ui.label(egui::RichText::new(s).strong());
-    ui.end_row();
+    super::form::card_named(ui, s);
 }
 
 impl Generator for TestCard {
@@ -242,7 +241,7 @@ impl Generator for TestCard {
         use super::look::*;
         let dark = egui::Color32::from_rgb(0x2a, 0x1a, 0x0c);
         let p = Paint { body: None, edge: egui::Color32::from_rgb(0xe0, 0x20, 0x20), area: egui::Color32::from_rgba_unmultiplied(0x2a, 0x1a, 0x0c, 160), line: dark, mark: dark };
-        Look { backdrop: Some((WOOD, 0.0)), ..Look::of(p) }
+        Look { legend: false, backdrop: Some((WOOD, 0.0)), ..Look::of(p) }
     }
     fn key(&self) -> &'static str {
         "testCard"
@@ -284,11 +283,11 @@ impl Generator for TestCard {
     }
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
         let tx = c.tx;
+        section(ui, tx.t("tcard.s.card"));
         crate::tcardread::button(ui, tx);
         if c.mode != "laser" {
             super::form::note(ui, tx.t("tcard.notLaser"), crate::theme::WARNING, false);
         }
-        section(ui, tx.t("tcard.s.card"));
         let mut lt = self.o["laserType"].as_str().unwrap_or("other").to_string();
         if pick(ui, tx, "tc-laserType", tx.t("tcard.laserType"), &mut lt, &LASER_TYPES, "tcard.type.") {
             self.o.insert("laserType".into(), lt.into());

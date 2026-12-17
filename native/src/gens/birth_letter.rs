@@ -610,11 +610,13 @@ impl Generator for BirthLetter {
             }
         }
         let (tx, o) = (c.tx, &mut self.o);
+        super::form::card(ui, c.tx, "text");
         super::text(ui, tx.t("birth.name"), &mut o.name, 40);
         ui.label(tx.t("birth.nameFont"));
         crate::textwin::font_combo(ui, tx, "bl-name", &mut o.name_font);
         ui.end_row();
         num(ui, tx.t("birth.nameSize"), &mut o.name_size, 5.0, 40.0, 1.0, "%");
+        super::form::card(ui, c.tx, "shape");
         ui.label(tx.t("birth.letter"));
         super::form::right(ui, |ui| ui.add_sized([60.0, super::form::FIELD_H], egui::TextEdit::singleline(&mut o.letter).char_limit(1).hint_text(tx.t("birth.letterAuto"))));
         ui.end_row();
@@ -624,6 +626,7 @@ impl Generator for BirthLetter {
         num(ui, tx.t("birth.height"), &mut o.height, 60.0, 1500.0, 1.0, "mm");
         num(ui, tx.t("birth.bold"), &mut o.bold, 0.0, 25.0, 0.5, "%");
         num(ui, tx.t("birth.margin"), &mut o.margin, 1.0, 50.0, 0.5, "mm");
+        super::form::card(ui, c.tx, "data");
         ui.label(tx.t("birth.date"));
         ui.add_sized([super::form::COL, super::form::FIELD_H], egui::TextEdit::singleline(&mut o.date).char_limit(10).hint_text(tx.t("nat.date.iso")));
         ui.end_row();
@@ -635,8 +638,7 @@ impl Generator for BirthLetter {
         check(ui, tx.t("birth.feet"), &mut o.feet);
         num(ui, tx.t("birth.infoSize"), &mut o.info_size, 1.0, 15.0, 0.5, "%");
         // eigene Bilder: Knopf je Platz (der nächste freie erscheint), Name, ✕ zum Entfernen
-        ui.label(tx.t("birth.images"));
-        ui.end_row();
+        super::form::card_named(ui, tx.t("birth.images"));
         for i in 0..MAX_PICS.min(self.pics.len() + 1) {
             let mut pick = false;
             let mut drop = false;
@@ -662,8 +664,7 @@ impl Generator for BirthLetter {
         }
         hint(ui, tx.t("birth.imagesHint"));
         let o = &mut self.o;
-        ui.label(tx.t("birth.motifs"));
-        ui.end_row();
+        super::form::card_named(ui, tx.t("birth.motifs"));
         super::form::wide(ui, "motifs", |ui| ui.horizontal_wrapped(|ui| {
             for m in MOTIF_KINDS {
                 let mut on = o.motifs.iter().any(|x| x == m);

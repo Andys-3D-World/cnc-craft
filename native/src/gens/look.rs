@@ -74,6 +74,8 @@ pub struct Look {
     pub labels: Option<Color32>,
     /// Fläche hinter allem (Farbe, Rand als Anteil der Größe): weißer Grund beim QR-Code, Holz bei der Testkarte
     pub backdrop: Option<(Color32, f64)>,
+    /// Legende der Linien-Arten zeigen (aus, wo die Ebene über Schnitt oder Gravur entscheidet)
+    pub legend: bool,
 }
 
 impl Default for Look {
@@ -84,7 +86,7 @@ impl Default for Look {
 
 impl Look {
     pub fn of(base: Paint) -> Self {
-        Look { base, parts: Vec::new(), dash: false, labels: None, backdrop: None }
+        Look { base, parts: Vec::new(), dash: false, labels: None, backdrop: None, legend: true }
     }
     pub fn wood() -> Self {
         Look::of(Paint::wood())
@@ -221,7 +223,7 @@ pub enum Item {
     /// Linie (mm), Breite in Pixeln, gestrichelt?
     Stroke { pts: Vec<XY>, closed: bool, color: Color32, width: f32, dash: bool },
     /// Name in der Mitte eines Teils (Mitte und Größe in mm)
-    Label { at: XY, size: f64, text: String, color: Color32 },
+    Label { at: XY, size: f64, text: String, color: Color32, room: f64 },
     /// Rechteck (mm: x0, y0, x1, y1)
     Rect([f64; 4], Color32),
     /// breite Linie, Breite in mm (gefaltetes Zelt des Pralinen-Halters von der Seite: so dick wie das Holz)
@@ -234,6 +236,21 @@ pub struct Scene {
     pub items: Vec<Item>,
     /// x0, y0, x1, y1 aller Linien
     pub bounds: Option<[f64; 4]>,
+    /// Ringe der Teile samt Löchern (Wände der 3D-Ansicht)
+    pub walls: Vec<(Vec<XY>, Color32)>,
+    /// was die Farben bedeuten, jede Art einmal
+    pub legend: Vec<(Leg, Color32)>,
+    /// echte Maße in mm (nicht bei den Schema-Bildern des Pralinen-Halters)
+    pub real: bool,
+}
+
+/// Linien-Art der Legende
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Leg {
+    Cut,
+    Score,
+    Area,
+    Fold,
 }
 
 /// eingepasste Vorschau: Maßstab (Punkte je mm) und Nullpunkt auf dem Bildschirm, Y nach oben
@@ -244,6 +261,11 @@ pub struct MapMm {
     oy: f64,
 }
 impl MapMm {
+    /// um `mid` vergrößert und um `pan` verschoben
+    pub fn moved(self, zoom: f64, mid: egui::Pos2, pan: egui::Vec2) -> Self {
+        let f = |o: f64, c: f32, d: f32| c as f64 + (o - c as f64) * zoom + d as f64;
+        MapMm { s: self.s * zoom, ox: f(self.ox, mid.x, pan.x), oy: f(self.oy, mid.y, pan.y) }
+    }
     pub fn to(&self, q: XY) -> egui::Pos2 {
         egui::pos2((self.ox + q[0] * self.s) as f32, (self.oy - q[1] * self.s) as f32)
     }
@@ -266,9 +288,18 @@ impl Scene {
     pub fn of(parts: &[Part], look: &Look) -> Scene {
         let bounds = bounds_of(parts.iter().flat_map(|p| p.lines.iter()));
         let mut items = Vec::new();
+        let mut walls: Vec<(Vec<XY>, Color32)> = Vec::new();
+        let mut legend: Vec<(Leg, Color32)> = Vec::new();
+        let mut leg = |k: Leg, c: Color32| {
+            if !legend.iter().any(|l| l.0 == k) {
+                legend.push((k, c));
+            }
+        };
         if let (Some((c, m)), Some(b)) = (look.backdrop, bounds) {
             let pad = (b[2] - b[0]).max(b[3] - b[1]) * m;
-            items.push(Item::Rect([b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad], c));
+            let q = [b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad];
+            items.push(Item::Rect(q, c));
+            walls.push((vec![[q[0], q[1]], [q[2], q[1]], [q[2], q[3]], [q[0], q[3]]], c));
         }
         for (i, p) in parts.iter().enumerate() {
             let pt = look.paint(i);
@@ -277,14 +308,18 @@ impl Scene {
             let no_body = !roles.contains(&Role::Body);
             let is_body = |k: usize| roles[k] == Role::Body || (no_body && roles[k] == Role::Line && p.lines[k].closed);
             let rings = |f: &dyn Fn(usize) -> bool| -> Vec<&[XY]> { (0..p.lines.len()).filter(|&k| f(k)).map(|k| p.lines[k].pts.as_slice()).collect() };
-            if let Some(c) = pt.body {
+            // nur Löcher, kein Umriss (Lochbild ohne Platte): da ist keine Fläche
+            let only_holes = !no_body && (0..p.lines.len()).all(|k| roles[k] != Role::Body || p.lines[k].mode == "inside");
+            if let Some(c) = pt.body.filter(|_| !only_holes) {
                 let r = rings(&is_body);
                 if !r.is_empty() {
+                    walls.extend(r.iter().map(|q| (q.to_vec(), c)));
                     items.push(Item::Fill(even_odd(&r), c));
                 }
             }
             let r = rings(&|k| roles[k] == Role::Area);
             if !r.is_empty() {
+                leg(Leg::Area, pt.area);
                 items.push(Item::Fill(even_odd(&r), pt.area));
             }
             for (k, l) in p.lines.iter().enumerate() {
@@ -298,6 +333,7 @@ impl Scene {
                 } else {
                     (pt.line, 1.3, look.dash && !l.closed)
                 };
+                leg(if dash { Leg::Fold } else if roles[k] == Role::Mark { Leg::Score } else { Leg::Cut }, color);
                 items.push(Item::Stroke { pts: l.pts.clone(), closed: l.closed, color, width, dash });
             }
         }
@@ -305,11 +341,13 @@ impl Scene {
             for p in parts {
                 if let (Some(b), false) = (bounds_of(p.lines.iter()), p.label.trim().is_empty()) {
                     let size = ((b[2] - b[0]).min(b[3] - b[1]) / 6.0).max(4.0);
-                    items.push(Item::Label { at: [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0], size, text: p.label.clone(), color });
+                    items.push(Item::Label { at: [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0], size, text: p.label.clone(), color, room: b[2] - b[0] });
                 }
             }
         }
-        Scene { items, bounds }
+        legend.sort_by_key(|l| l.0 as u8);
+        legend.retain(|_| look.legend);
+        Scene { items, bounds, walls, legend, real: true }
     }
 
     /// Umrechnung mm ↔ Bildschirm der eingepassten Vorschau
@@ -323,8 +361,7 @@ impl Scene {
 
     /// eingepasst zeichnen (Y nach oben): erst Flächen, dann `pics` (Bilder des Geburtsbuchstabens, bekommt die
     /// Umrechnung mm → Bild), dann Linien und Namen
-    pub fn paint(&self, p: &egui::Painter, rect: Rect, pics: impl FnOnce(&dyn Fn(XY) -> egui::Pos2)) {
-        let Some(m) = self.map(rect) else { return };
+    pub fn paint(&self, p: &egui::Painter, m: &MapMm, pics: impl FnOnce(&dyn Fn(XY) -> egui::Pos2)) {
         let (s, to) = (m.s, |q: XY| m.to(q));
         for it in &self.items {
             match it {
@@ -356,10 +393,8 @@ impl Scene {
                             v.push(v[0]);
                         }
                         p.extend(egui::Shape::dashed_line(&v, stroke, 5.0, 3.0));
-                    } else if *closed && v.len() > 2 {
-                        p.add(egui::Shape::closed_line(v, stroke));
                     } else {
-                        p.add(egui::Shape::line(v, stroke));
+                        p.extend(outline(&v, *closed, stroke));
                     }
                 }
                 Item::Band { pts, width, color } if pts.len() > 1 => {
@@ -370,14 +405,58 @@ impl Scene {
                         p.circle_filled(to(*q), px / 2.0, *color);
                     }
                 }
-                Item::Label { at, size, text, color } => {
+                Item::Label { at, size, text, color, room } => {
                     let px = (*size * s).clamp(9.0, 16.0) as f32;
-                    p.text(to(*at), egui::Align2::CENTER_CENTER, text, egui::FontId::proportional(px), *color);
+                    let g = p.layout_no_wrap(text.clone(), egui::FontId::proportional(px), *color);
+                    // breiter als das Teil: läuft nur in die Nachbarn
+                    if (g.size().x as f64) < *room * s {
+                        p.galley(to(*at) - g.size() / 2.0, g, *color);
+                    }
                 }
                 _ => {}
             }
         }
     }
+}
+
+/// Umriss ohne Stacheln: sehr kurze Stücke fallen weg, an spitzen Umkehrpunkten (Gehrung wäre endlos lang) beginnt
+/// eine neue Linie
+pub fn outline(v: &[egui::Pos2], closed: bool, st: Stroke) -> Vec<egui::Shape> {
+    let mut q: Vec<egui::Pos2> = Vec::with_capacity(v.len() + 1);
+    for a in v {
+        if q.last().is_none_or(|b| b.distance(*a) > 0.25) {
+            q.push(*a);
+        }
+    }
+    while closed && q.len() > 1 && q[0].distance(q[q.len() - 1]) <= 0.25 {
+        q.pop();
+    }
+    let n = q.len();
+    if n < 2 {
+        return Vec::new();
+    }
+    let sharp = |i: usize| (q[i] - q[(i + n - 1) % n]).normalized().dot((q[(i + 1) % n] - q[i]).normalized()) < -0.8;
+    if !closed || n < 3 {
+        let mut out = vec![];
+        let mut from = 0;
+        for i in 1..n {
+            if i == n - 1 || sharp(i) {
+                out.push(egui::Shape::line(q[from..=i].to_vec(), st));
+                from = i;
+            }
+        }
+        return out;
+    }
+    let cuts: Vec<usize> = (0..n).filter(|&i| sharp(i)).collect();
+    if cuts.is_empty() {
+        return vec![egui::Shape::closed_line(q, st)];
+    }
+    (0..cuts.len())
+        .map(|k| {
+            let (a, b) = (cuts[k], if k + 1 < cuts.len() { cuts[k + 1] } else { cuts[0] + n });
+            egui::Shape::line((a..=b).map(|i| q[i % n]).collect(), st)
+        })
+        .collect()
 }
 
 /// Teil-Index des größten Teils (Rückwand der Schattenbox)

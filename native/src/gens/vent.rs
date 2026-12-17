@@ -87,6 +87,7 @@ impl Generator for Vent {
     }
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
         let (tx, o) = (c.tx, &mut self.o);
+        super::form::card(ui, c.tx, "shape");
         pick(ui, tx, "vt-shape", tx.t("vent.shape"), &mut o.shape, &SHAPES, "vent.shape.");
         num(ui, tx.t("vent.width"), &mut o.width, 10.0, 3000.0, 1.0, "mm");
         if o.shape == "rect" {
@@ -94,12 +95,14 @@ impl Generator for Vent {
             num(ui, tx.t("vent.radius"), &mut o.radius, 0.0, 1000.0, 0.5, "mm");
         }
         num(ui, tx.t("vent.margin"), &mut o.margin, 0.0, 500.0, 0.5, "mm");
+        super::form::card(ui, c.tx, "pattern");
         pick(ui, tx, "vt-pat", tx.t("vent.pattern"), &mut o.pattern, &PATTERNS, "vent.pattern.");
         num(ui, tx.t("vent.size"), &mut o.size, 0.3, 500.0, 0.1, "mm");
         num(ui, tx.t("vent.web"), &mut o.web, 0.3, 100.0, 0.1, "mm");
         if o.pattern == "slot" {
             num(ui, tx.t("vent.slotLength"), &mut o.slot_length, 1.0, 1000.0, 0.5, "mm");
         }
+        super::form::card(ui, c.tx, "mount");
         check(ui, tx.t("vent.plate"), &mut o.plate);
         num(ui, tx.t("vent.mountD"), &mut o.mount_d, 0.0, 50.0, 0.1, "mm");
         if o.mount_d > 0.0 {

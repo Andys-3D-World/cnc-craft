@@ -32,7 +32,7 @@ impl Generator for Qr {
         // wie qrw.rs der App: schwarz auf weiß
         use super::look::*;
         let k = egui::Color32::BLACK;
-        Look { backdrop: Some((egui::Color32::WHITE, 0.06)), ..Look::of(Paint::wood().fill(k, k).lines(k, k)) }
+        Look { legend: false, backdrop: Some((egui::Color32::WHITE, 0.06)), ..Look::of(Paint::wood().fill(k, k).lines(k, k)) }
     }
     fn key(&self) -> &'static str {
         "qrCode"
@@ -66,8 +66,10 @@ impl Generator for Qr {
     }
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
         let tx = c.tx;
-        super::form::wide(ui, "text", |ui| ui.add(egui::TextEdit::multiline(&mut self.text).desired_rows(3).desired_width(super::form::FULL - 8.0)));
+        super::form::card(ui, c.tx, "text");
+        super::form::wide(ui, "text", |ui| ui.add(egui::TextEdit::multiline(&mut self.text).desired_rows(3).desired_width(super::form::FULL)));
         self.text = self.text.chars().take(MAX_TEXT).collect();
+        super::form::card(ui, c.tx, "size");
         pick(ui, tx, "qr-kind", tx.t("qr.kind"), &mut self.kind, &KINDS, "qr.kind.");
         let bars = self.kind != "qr";
         if bars {

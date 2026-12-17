@@ -493,6 +493,9 @@ impl Generator for NameGen {
         true
     }
     /// Symbol anklicken = auswählen, ziehen = verschieben; das gewählte ist blau gestrichelt umrandet
+    fn overlay_takes(&self, r: &egui::Response, m: &super::look::MapMm) -> bool {
+        self.drag.is_some() || r.ctx.input(|i| i.pointer.press_origin()).is_some_and(|q| self.sym_at(m.mm(q)).is_some())
+    }
     fn overlay(&mut self, p: &egui::Painter, r: &egui::Response, m: &super::look::MapMm) {
         if r.drag_started_by(egui::PointerButton::Primary) {
             let at = r.ctx.input(|i| i.pointer.press_origin()).map(|q| m.mm(q));
@@ -613,28 +616,32 @@ impl Generator for NameGen {
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
         let tx = c.tx;
         let o = &mut self.o;
+        form::card(ui, tx, "text");
         // der Name groß über beide Spalten
-        form::wide(ui, "name", |ui| ui.add(egui::TextEdit::singleline(&mut o.text).char_limit(60).font(egui::FontId::proportional(16.0)).desired_width(form::FULL - 8.0)));
+        form::wide(ui, "name", |ui| ui.add(egui::TextEdit::singleline(&mut o.text).char_limit(60).font(egui::FontId::proportional(18.0)).desired_width(form::FULL)));
         ui.label(tx.t("text.font"));
         crate::textwin::font_combo(ui, tx, "ng-font", &mut o.font);
         ui.end_row();
         check(ui, tx.t("text.bold"), &mut o.bold);
-        // fertige Breite bestimmt dann die Höhe
-        super::num_on(ui, !(o.width > 0.0), tx.t("ng.height"), &mut o.height, 3.0, 1000.0, 1.0, "mm");
-        num(ui, tx.t("ng.width"), &mut o.width, 0.0, 2000.0, 1.0, "mm");
-        num(ui, tx.t("ng.spacing"), &mut o.spacing, -20.0, 100.0, 0.1, "mm");
         num(ui, tx.t("ng.thicken"), &mut o.thicken, 0.0, 5.0, 0.1, "mm");
-        ui.label(tx.t("ng.score")).on_hover_text(tx.t("ng.scoreTip"));
-        super::tick(ui, true, &mut o.score);
+        num(ui, tx.t("ng.spacing"), &mut o.spacing, -20.0, 100.0, 0.1, "mm");
+        form::card(ui, tx, "layout");
         super::pick(ui, tx, "ng-con", tx.t("ng.connect"), &mut o.connect, &CONNECT, "ng.con.");
         if o.connect == "baseline" {
             num(ui, tx.t("ng.bar"), &mut o.bar, 0.5, 100.0, 0.5, "mm");
         }
         if o.connect == "outline" {
             num(ui, tx.t("ng.outline"), &mut o.outline, 0.3, 100.0, 0.5, "mm");
+            super::pick(ui, tx, "ng-inner", tx.t("ng.inner"), &mut o.inner, &INNER, "ng.inner.");
         }
+        ui.label(tx.t("ng.score")).on_hover_text(tx.t("ng.scoreTip"));
+        super::tick(ui, true, &mut o.score);
+        form::card(ui, tx, "size");
+        // fertige Breite bestimmt dann die Höhe
+        super::num_on(ui, !(o.width > 0.0), tx.t("ng.height"), &mut o.height, 3.0, 1000.0, 1.0, "mm");
+        num(ui, tx.t("ng.width"), &mut o.width, 0.0, 2000.0, 1.0, "mm");
         // Symbole als Kacheln: ein Klick fügt an; das in der Vorschau gewählte in Größe und Drehung ändern oder entfernen
-        form::note(ui, tx.t("ng.symbols"), crate::theme::TEXT, false);
+        form::card_named(ui, tx.t("ng.symbols"));
         match form::wide(ui, "symbols", |ui| tiles_ui(ui, tx)) {
             Some(Pick::Own) => self.pick_own(),
             Some(Pick::Id(id)) => self.add_sym(id),
@@ -660,9 +667,7 @@ impl Generator for NameGen {
             ui.end_row();
         }
         let o = &mut self.o;
-        if o.connect == "outline" {
-            super::pick(ui, tx, "ng-inner", tx.t("ng.inner"), &mut o.inner, &INNER, "ng.inner.");
-        }
+        form::card(ui, tx, "hang");
         super::pick(ui, tx, "ng-hang", tx.t("ng.hanger"), &mut o.hanger, &HANGER, "ng.hang.");
         if o.hanger != "none" {
             num(ui, tx.t("ng.holeD"), &mut o.hole_d, 1.0, 100.0, 0.5, "mm");

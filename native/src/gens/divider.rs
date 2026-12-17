@@ -153,6 +153,7 @@ impl Generator for Divider {
         let o = &mut self.o;
         let mut size = if o.outside { "out" } else { "in" }.to_string();
         let tr = |k: &str| tx.t(if k == "out" { "div.outside" } else { "div.inside" });
+        super::form::card(ui, c.tx, "size");
         ui.label(tx.t("div.sizeMode"));
         egui::ComboBox::from_id_salt("dv-size").selected_text(tr(&size)).width(super::form::COL).show_ui(ui, |ui| {
             for k in SIZE_MODES {
@@ -177,6 +178,7 @@ impl Generator for Divider {
         }
         ui.end_row();
         num(ui, tx.t("div.thickness"), &mut o.thickness, 0.5, 100.0, 0.1, "mm");
+        super::form::card(ui, c.tx, "layout");
         // Spaltenbreiten angegeben: die Zahl der Spalten ergibt sich daraus (in der App ist das Feld dann gesperrt)
         if o.col_sizes.trim().is_empty() {
             num(ui, tx.t("div.cols"), &mut o.cols, 1.0, 100.0, 1.0, "");
@@ -187,6 +189,7 @@ impl Generator for Divider {
         }
         super::text(ui, tx.t("div.rowSizes"), &mut o.row_sizes, 200);
         num(ui, tx.t("div.dividerHeight"), &mut o.divider_height, 0.0, 2000.0, 1.0, "mm");
+        super::form::card(ui, c.tx, "fit");
         pick(ui, tx, "dv-outer", tx.t("div.outer"), &mut o.outer, &OUTERS, "div.outer.");
         num(ui, tx.t("div.clearance"), &mut o.clearance, 0.0, 5.0, 0.05, "mm");
         if o.outer == "none" {

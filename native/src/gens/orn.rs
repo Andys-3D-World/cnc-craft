@@ -351,6 +351,7 @@ impl Generator for Ornament {
     }
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
         let (tx, o) = (c.tx, &mut self.o);
+        super::form::card(ui, c.tx, "shape");
         let before = o.theme.clone();
         pick(ui, tx, "orn-theme", tx.t("deco.theme"), &mut o.theme, &themes::THEMES, "deco.theme.");
         if o.theme != before {
@@ -381,7 +382,9 @@ impl Generator for Ornament {
                 o.points = js_round(o.points);
             }
         }
+        super::form::card(ui, c.tx, "size");
         num(ui, tx.t("orn.size"), &mut o.size, 20.0, 1000.0, 1.0, "mm");
+        super::form::card(ui, c.tx, "text");
         super::text(ui, tx.t("orn.text"), &mut o.text, 40);
         ui.label(tx.t("orn.line2"));
         ui.add_sized([super::form::COL, super::form::FIELD_H], egui::TextEdit::singleline(&mut o.line2).char_limit(40).hint_text(tx.t("orn.line2Ph")));
@@ -396,11 +399,13 @@ impl Generator for Ornament {
         if o.layers != "3" {
             pick(ui, tx, "orn-inner", tx.t("orn.inner"), &mut o.inner, &INNERS, "orn.inner.");
         }
+        super::form::card(ui, c.tx, "hang");
         pick(ui, tx, "orn-topper", tx.t("orn.topper"), &mut o.topper, &with_none(&o.theme, Key::Toppers), "orn.topper.");
         pick(ui, tx, "orn-hang", tx.t("orn.hanger"), &mut o.hanger, &HANGERS, "orn.hang.");
         if o.hanger != "none" {
             num(ui, tx.t("orn.holeD"), &mut o.hole_d, 1.0, 30.0, 0.5, "mm");
         }
+        super::form::card(ui, c.tx, "deco");
         pick(ui, tx, "orn-deco", tx.t("orn.deco"), &mut o.deco, &with_none(&o.theme, Key::Decos), "orn.deco.");
         check(ui, tx.t("orn.border"), &mut o.border);
     }

@@ -173,6 +173,7 @@ impl Generator for Puzzle {
     }
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
         let tx = c.tx;
+        super::form::card(ui, c.tx, "pics");
         ui.label("");
         if ui.button(tx.t("pz.load")).clicked() {
             self.pick_picture();
@@ -195,6 +196,7 @@ impl Generator for Puzzle {
             ui.label(tx.t("pz.clip")).on_hover_text(tx.t("pz.clipTip"));
             super::tick(ui, true, &mut self.clip);
         }
+        super::form::card(ui, c.tx, "size");
         let ratio = self.pic.as_ref().map(|p| p.ratio);
         let over = self.over_sel();
         let o = &mut self.o;
@@ -215,6 +217,7 @@ impl Generator for Puzzle {
                 }
             }
         }
+        super::form::card(ui, c.tx, "pattern");
         pick(ui, tx, "pz-shape", tx.t("pz.shape"), &mut o.shape, &SHAPES, "pz.shape.");
         num(ui, tx.t("pz.cols"), &mut o.cols, 1.0, 60.0, 1.0, "");
         num(ui, tx.t("pz.rows"), &mut o.rows, 1.0, 60.0, 1.0, "");

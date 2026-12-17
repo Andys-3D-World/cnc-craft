@@ -100,14 +100,17 @@ impl Generator for Shelf {
         let tx = c.tx;
         let mut tool = self.tool.unwrap_or(Self::tool_of(c));
         let o = &mut self.o;
+        super::form::card(ui, c.tx, "size");
         num(ui, tx.t("shelf.width"), &mut o.width, 100.0, 5000.0, 1.0, "mm");
         num(ui, tx.t("shelf.height"), &mut o.height, 100.0, 5000.0, 1.0, "mm");
         num(ui, tx.t("shelf.depth"), &mut o.depth, 50.0, 2000.0, 1.0, "mm");
+        super::form::card(ui, c.tx, "layout");
         num(ui, tx.t("shelf.shelves"), &mut o.shelves, 2.0, 10.0, 1.0, "");
-        num(ui, tx.t("shelf.thickness"), &mut o.thickness, 3.0, 60.0, 0.5, "mm");
         num(ui, tx.t("shelf.bottom"), &mut o.bottom, 10.0, 2000.0, 1.0, "mm");
         num(ui, tx.t("shelf.top"), &mut o.top, 10.0, 2000.0, 1.0, "mm");
         num(ui, tx.t("shelf.overhang"), &mut o.overhang, 0.0, 500.0, 1.0, "mm");
+        super::form::card(ui, c.tx, "fit");
+        num(ui, tx.t("shelf.thickness"), &mut o.thickness, 3.0, 60.0, 0.5, "mm");
         num(ui, tx.t("shelf.clearance"), &mut o.clearance, 0.0, 5.0, 0.05, "mm");
         if num(ui, tx.t("joint.tool"), &mut tool, 0.0, 50.0, 0.1, "mm") {
             self.tool = Some(tool);

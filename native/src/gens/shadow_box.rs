@@ -236,6 +236,7 @@ impl Generator for ShadowBox {
     }
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
         let (tx, o) = (c.tx, &mut self.o);
+        super::form::card(ui, c.tx, "shape");
         let before = o.theme.clone();
         pick(ui, tx, "sb-theme", tx.t("deco.theme"), &mut o.theme, &themes::THEMES, "deco.theme.");
         if o.theme != before {
@@ -243,11 +244,13 @@ impl Generator for ShadowBox {
             o.scene = themes::keep(&scenes_of(&o.theme), &o.scene);
         }
         pick(ui, tx, "sb-shape", tx.t("sb.shape"), &mut o.shape, &shapes_of(&o.theme), "sb.shape.");
+        super::form::card(ui, c.tx, "size");
         num(ui, tx.t("sb.h"), &mut o.h, 60.0, 1000.0, 5.0, "mm");
         if num(ui, tx.t("sb.layers"), &mut o.layers, 1.0, 6.0, 1.0, "") {
             o.layers = js_round(o.layers);
         }
         num(ui, tx.t("sb.frame"), &mut o.frame, 3.0, 50.0, 0.5, "mm");
+        super::form::card(ui, c.tx, "deco");
         pick(ui, tx, "sb-scene", tx.t("sb.scene"), &mut o.scene, &scenes_of(&o.theme), "orn.scene.");
         ui.label("");
         if ui.button(tx.t("orn.dice")).clicked() {
@@ -255,6 +258,7 @@ impl Generator for ShadowBox {
         }
         ui.end_row();
         pick(ui, tx, "sb-sky", tx.t("sb.sky"), &mut o.sky, &SKIES, "sb.sky.");
+        super::form::card(ui, c.tx, "text");
         super::text(ui, tx.t("sb.text"), &mut o.text, 40);
         super::text(ui, tx.t("orn.line2"), &mut o.line2, 40);
         if !format!("{}{}", o.text, o.line2).trim().is_empty() {
@@ -264,6 +268,7 @@ impl Generator for ShadowBox {
             check(ui, tx.t("text.bold"), &mut o.bold);
             pick(ui, tx, "sb-tpos", tx.t("sb.textPos"), &mut o.text_pos, &POSITIONS, "sb.textPos.");
         }
+        super::form::card(ui, c.tx, "options");
         check(ui, tx.t("sb.bow"), &mut o.bow);
         check(ui, tx.t("sb.cable"), &mut o.cable);
         check(ui, tx.t("sb.stand"), &mut o.stand);

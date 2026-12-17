@@ -101,7 +101,9 @@ impl Generator for Scale {
     }
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
         let (tx, o) = (c.tx, &mut self.o);
+        super::form::card(ui, c.tx, "shape");
         pick(ui, tx, "sc-kind", tx.t("scale.kind"), &mut o.kind, &KINDS, "scale.kind.");
+        super::form::card(ui, c.tx, "size");
         match o.kind.as_str() {
             "ruler" => {
                 ui.label(tx.t("scale.unit"));
@@ -128,6 +130,7 @@ impl Generator for Scale {
                 num(ui, tx.t("scale.centerHole"), &mut o.center_hole, 0.0, 100.0, 0.5, "mm");
             }
         }
+        super::form::card(ui, c.tx, "text");
         num(ui, tx.t("scale.textH"), &mut o.text_h, 1.0, 200.0, 0.5, "mm");
     }
     fn build(&self, c: &Ctx) -> Out {

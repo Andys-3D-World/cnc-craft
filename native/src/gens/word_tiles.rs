@@ -385,6 +385,7 @@ impl Generator for WordTiles {
     }
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
         let (tx, o) = (c.tx, &mut self.o);
+        super::form::card(ui, c.tx, "text");
         ui.label(tx.t("wt.words"));
         ui.add_sized([super::form::COL, 70.0], egui::TextEdit::multiline(&mut o.words).char_limit(300));
         ui.end_row();
@@ -397,11 +398,13 @@ impl Generator for WordTiles {
         ui.label(tx.t("wt.footFont"));
         crate::textwin::font_combo(ui, tx, "wt-foot", &mut o.foot_font);
         ui.end_row();
+        super::form::card(ui, c.tx, "shape");
         super::pick(ui, tx, "wt-shape", tx.t("wt.shape"), &mut o.shape, &SHAPES, "wt.shape.");
         num(ui, tx.t("wt.d"), &mut o.d, 40.0, 1000.0, 1.0, "mm");
         num(ui, tx.t("wt.frame"), &mut o.frame, 1.5, 50.0, 0.5, "mm");
         num(ui, tx.t("wt.footer"), &mut o.footer, 15.0, 45.0, 1.0, "%");
         num(ui, tx.t("wt.holeD"), &mut o.hole_d, 1.5, 20.0, 0.5, "mm");
+        super::form::card(ui, c.tx, "options");
         super::pick(ui, tx, "wt-points", tx.t("wt.points"), &mut o.points, &POINT_TABLES, "wt.points.");
         ui.label(tx.t("wt.mode"));
         let shown = tx.t(if o.separate { "wt.mode.sep" } else { "wt.mode.eng" });

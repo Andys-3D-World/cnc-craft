@@ -190,7 +190,7 @@ impl Generator for MatTestGen {
         use super::look::*;
         let brown = egui::Color32::from_rgb(0x8a, 0x5a, 0x2b);
         let p = Paint { body: None, edge: brown, area: egui::Color32::from_rgba_unmultiplied(0x8a, 0x5a, 0x2b, 120), line: brown, mark: brown };
-        Look::of(p)
+        Look { legend: false, ..Look::of(p) }
     }
     fn key(&self) -> &'static str {
         "materialTest"
@@ -219,6 +219,7 @@ impl Generator for MatTestGen {
     }
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
         let tx = c.tx;
+        super::form::card(ui, c.tx, "grid");
         if c.mode != "laser" {
             super::form::note(ui, tx.t("mt.notLaser"), crate::theme::WARNING, false);
         }
@@ -264,6 +265,7 @@ impl Generator for MatTestGen {
         num(ui, tx.t("laser.passes"), &mut o.n[PASSES], 1.0, 100.0, 1.0, "×");
         num(ui, tx.t("mt.cell"), &mut o.n[CELL], 1.0, 200.0, 1.0, "mm");
         num(ui, tx.t("mt.gap"), &mut o.n[GAP], 0.0, 100.0, 0.5, "mm");
+        super::form::card(ui, c.tx, "text");
         check(ui, tx.t("mt.labels"), &mut o.labels);
         if o.labels {
             num(ui, tx.t("mt.textH"), &mut o.n[TEXTH], 0.5, 50.0, 0.5, "mm");

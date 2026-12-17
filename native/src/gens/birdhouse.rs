@@ -237,18 +237,22 @@ impl Generator for Birdhouse {
     }
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
         let tx = c.tx;
+        super::form::card(ui, c.tx, "shape");
         pick(ui, tx, "bh-kind", tx.t("bh.kind"), &mut self.kind, &KINDS, "bh.kind.");
         hint(ui, tx.t(&format!("bh.kdesc.{}", self.kind)));
         let nest = self.kind == "nest";
         let o = if nest { &mut self.nest } else { &mut self.orn };
+        super::form::card(ui, c.tx, "size");
         num(ui, tx.t("bh.w"), &mut o.w, 0.0, 5000.0, 1.0, "mm");
         num(ui, tx.t("bh.d"), &mut o.d, 0.0, 5000.0, 1.0, "mm");
         num(ui, tx.t("bh.h"), &mut o.h, 0.0, 5000.0, 1.0, "mm");
         num(ui, tx.t("bh.pitch"), &mut o.pitch, 20.0, 60.0, 1.0, "°");
         num(ui, tx.t("bh.overhang"), &mut o.overhang, 0.0, 200.0, 1.0, "mm");
+        super::form::card(ui, c.tx, "roof");
         pick(ui, tx, "bh-edge", tx.t("bh.edge"), &mut o.roof_edge, &ROOF_EDGES, "bh.edge.");
         num(ui, tx.t("bh.edgeCount"), &mut o.edge_count, 0.0, 200.0, 1.0, "");
         check(ui, tx.t("bh.roofTabs"), &mut o.roof_tabs);
+        super::form::card(ui, c.tx, "holes");
         if nest {
             // Einflugloch: feste Größen (Vogelart)
             let mut sz = js_num(o.hole);
@@ -263,9 +267,11 @@ impl Generator for Birdhouse {
             pick(ui, tx, "bh-base", tx.t("bh.base"), &mut o.base, &BASES, "bh.base.");
             num(ui, tx.t("bh.baseMargin"), &mut o.base_margin, 0.0, 100.0, 0.5, "mm");
         }
+        super::form::card(ui, c.tx, "fit");
         num(ui, tx.t("box.t"), &mut o.t, 0.5, 50.0, 0.1, "mm");
         num(ui, tx.t("box.finger"), &mut o.finger, 1.0, 5000.0, 0.5, "mm");
         num(ui, tx.t("box.kerf"), &mut o.kerf, 0.0, 2.0, 0.01, "mm");
+        super::form::card(ui, c.tx, "options");
         if nest {
             check(ui, tx.t("bh.door"), &mut o.door);
         } else {
