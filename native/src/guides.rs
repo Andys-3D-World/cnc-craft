@@ -525,7 +525,7 @@ impl App {
             return;
         }
         // auf heller Fläche (helles Thema, Materialansicht) dunkler
-        let pale = self.light(ctx) || self.a2.mat_view.is_some();
+        let pale = self.light() || self.a2.mat_view.is_some();
         let col = if pale { Color32::from_rgb(0x00, 0x7c, 0x9e) } else { Color32::from_rgb(0x22, 0xc8, 0xe6) };
         // bei mehreren Betten nur im eigenen Bett
         let b = self.project.bed;

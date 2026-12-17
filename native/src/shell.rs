@@ -642,7 +642,7 @@ impl App {
         let ctx = ui.ctx().clone();
         let infos = self.project.infos();
         // Zahl am Reiter: Teile (eine Gruppe = ein Teil) der gezeigten Seite, wie die App
-        let counts = self.bed_parts(&ctx);
+        let counts = self.bed_parts();
         let tf = theme::font(10.14, W::Regular);
         let bf = theme::font(9.1, W::Semi);
         let cy = r.center().y;
@@ -817,7 +817,7 @@ impl App {
         // verschoben oder die Tiefe gezogen wird, bekommt der Editor die Maus nicht (rechts drücken = drehen, nicht abbrechen)
         self.d3_frame();
         // die anderen Betten (bedgrid.rs): Linien nur bei Änderung, Ansicht beim Bettwechsel mitschieben
-        self.grid_frame(ui.ctx());
+        self.grid_frame();
         self.view.rulers = self.rulers_on();
         let resp = ui.scope_builder(UiBuilder::new().max_rect(r), |ui| self.view.ui(ui, pan)).inner;
         let vr = self.view.rect;
@@ -983,7 +983,9 @@ impl App {
                         p.extend(egui::Shape::dashed_line(&[scr(sg.a), scr(sg.b)], st, 5.0, 4.0));
                     }
                 } else {
-                    draw_segs(&segs, Color32::from_rgb(0xff, 0xff, 0xff), 1.6);
+                    // weiß; im hellen Thema die Textfarbe (lighttheme.rs macht sie dunkel), Weiß sähe man dort nicht
+                    let col = if self.light() { TEXT } else { Color32::WHITE };
+                    draw_segs(&segs, col, 1.6);
                 }
             }
             if let (Some(b), true) = (self.ed.bounds(&self.project), self.d3_on()) {

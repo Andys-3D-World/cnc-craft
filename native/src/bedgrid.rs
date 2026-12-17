@@ -143,7 +143,9 @@ pub fn others_look(p: &Project, light: bool) -> (Vec<Seg>, Vec<OtherBed>) {
     let (w, h) = ((p.bed[0] * MM_TO_PX) as f32, (p.bed[1] * MM_TO_PX) as f32);
     for i in (0..n).filter(|&i| i != a) {
         let done = done_of(p, i);
-        let (fill, edge, line) = colors(done, light);
+        // den Rand malt egui, lighttheme.rs färbt ihn um; die helle Fläche lässt es stehen, die Linien sieht es nicht
+        let (fill, _, line) = colors(done, light);
+        let edge = colors(done, false).1;
         let o = shift_of(i, a, p.bed);
         let (dx, dy) = (o[0] as f32, o[1] as f32);
         beds.push(OtherBed { r: [dx, dy, dx + w, dy + h], fill: col(fill), edge: col(edge) });
@@ -189,14 +191,15 @@ fn key_of(p: &Project, light: bool) -> u64 {
 }
 
 impl App {
-    pub(crate) fn light(&self, ctx: &egui::Context) -> bool {
-        ctx.theme() == egui::Theme::Light
+    /// helles Thema? (egui selbst bleibt immer dunkel, lighttheme.rs färbt am Ende des Bildes um)
+    pub(crate) fn light(&self) -> bool {
+        self.a2.light
     }
 
     /// Jedes Bild vor dem Zeichnen: Linien der anderen Betten (nur bei Änderung), Ansicht beim Bettwechsel mitschieben,
     /// Fläche für „Alles zeigen“
-    pub(crate) fn grid_frame(&mut self, ctx: &egui::Context) {
-        let light = self.light(ctx);
+    pub(crate) fn grid_frame(&mut self) {
+        let light = self.light();
         let (n, a) = (self.project.beds.len(), self.project.active);
         // Wechsel des aktiven Bettes (Reiter, Klick, Rückgängig): das neue bleibt auf dem Bildschirm, wo es war
         if let Some((pa, pn)) = self.view.grid.seen {
@@ -238,8 +241,8 @@ impl App {
     }
 
     /// Teile je Bett für die Reiter (das aktive Bett jedes Bild neu gezählt)
-    pub(crate) fn bed_parts(&mut self, ctx: &egui::Context) -> Vec<usize> {
-        self.grid_frame(ctx);
+    pub(crate) fn bed_parts(&mut self) -> Vec<usize> {
+        self.grid_frame();
         let mut c = self.view.grid.counts.clone();
         c.resize(self.project.beds.len(), 0);
         if let Some(x) = c.get_mut(self.project.active) {
@@ -260,8 +263,8 @@ impl App {
         if n < 2 || self.view.d3.is_some() {
             return;
         }
-        let light = self.light(ctx);
-        let counts = self.bed_parts(ctx);
+        let light = self.light();
+        let counts = self.bed_parts();
         let split = is_split(&self.project, a);
         let f = theme::font(9.36, W::Semi);
         let bh = (self.project.bed[1] * MM_TO_PX) as f32;
@@ -270,7 +273,7 @@ impl App {
             let at = self.view.to_screen(vr, o[0] as f32, o[1] as f32 + bh);
             let base = pos2(at.x, at.y - 8.0);
             let done = done_of(&self.project, i);
-            let c = col(label_color(i == a, done, light));
+            let c = if light && i == a { theme::TEXT } else { col(label_color(i == a, done, false)) };
             let mut x = base.x;
             if done {
                 x = p.text(pos2(x, base.y), Align2::LEFT_BOTTOM, "✓ ", f.clone(), c).max.x;

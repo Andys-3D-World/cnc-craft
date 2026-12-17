@@ -1,6 +1,7 @@
-//! GLEICHE ABSTÄNDE BEIM VERSCHIEBEN: zieht man eine Form neben andere, rastet sie ein, sobald der Abstand zum Nachbarn
+//! GLEICHE ABSTÄNDE UND GLEICHE HÖHE BEIM VERSCHIEBEN: zieht man eine Form neben andere, rastet sie ein, sobald der Abstand zum Nachbarn
 //! so groß ist wie einer, den es in der Reihe schon gibt, oder wenn sie genau in der Mitte zwischen zwei Nachbarn liegt.
-//! Die gleichen Abstände stehen dabei als Maß in der Zeichnung.
+//! Die gleichen Abstände stehen dabei als Maß in der Zeichnung. Ebenso rasten Kanten an Kanten und Mitten an Mitten der
+//! nächsten Teile ein; eine gestrichelte Linie zeigt, woran.
 //!
 //! - Gerechnet wird mit den Rahmen. Eine Gruppe zählt als ein Teil. Zur Reihe gehört, was auf gleicher Höhe liegt (bzw.
 //!   für Spalten übereinander).
@@ -20,11 +21,14 @@ const LEAST: f64 = 0.02;
 const EPS: f64 = 1e-6;
 /// mehr Maße zeigt das Bild nicht
 const MAX_MARKS: usize = 12;
+/// an so vielen nächsten Teilen wird ausgerichtet, mit diesem Anteil des Fangradius
+const NEAREST: usize = 12;
+const ALIGN: f64 = 0.6;
 
 /// Rahmen als [x von, x bis], [y von, y bis]
 pub type Frame = [[f64; 2]; 2];
 
-/// ein gleicher Abstand zum Zeichnen: Achse (0 = waagerecht), von, bis und die Lage quer dazu
+/// ein gleicher Abstand (oder eine Linie beim Ausrichten) zum Zeichnen: Achse (0 = waagerecht), von, bis und die Lage quer dazu
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Gap {
     pub axis: usize,
@@ -165,10 +169,79 @@ fn marks(all: &[Frame], m: &Frame, axis: usize) -> Vec<Gap> {
     out
 }
 
+/// die nächsten Teile um `m` (Abstand der Rahmen): nur an ihnen wird ausgerichtet, sonst hinge die Form überall fest
+pub fn nearest(all: &[Frame], m: &Frame) -> Vec<Frame> {
+    let d = |f: &Frame| -> f64 { (0..2).map(|a| (f[a][0] - m[a][1]).max(m[a][0] - f[a][1]).max(0.0).powi(2)).sum() };
+    let mut l: Vec<(f64, Frame)> = all.iter().map(|f| (d(f), *f)).collect();
+    if l.len() > NEAREST {
+        l.select_nth_unstable_by(NEAREST, |a, b| a.0.total_cmp(&b.0));
+        l.truncate(NEAREST);
+    }
+    l.sort_by(|a, b| a.0.total_cmp(&b.0));
+    l.into_iter().map(|v| v.1).collect()
+}
+
+/// Anfang, Mitte und Ende eines Stücks
+fn three(v: [f64; 2]) -> [f64; 3] {
+    [v[0], (v[0] + v[1]) / 2.0, v[1]]
+}
+/// Kanten passen zu Kanten, Mitten nur zu Mitten
+fn fits(i: usize, k: usize) -> bool {
+    (i == 1) == (k == 1)
+}
+
+/// Verschiebung bis zur nächsten gleichen Kante oder Mitte
+fn align(near: &[Frame], m: &Frame, axis: usize, radius: f64) -> Option<f64> {
+    let me = three(m[axis]);
+    let mut best: Option<f64> = None;
+    for f in near {
+        for (k, v) in three(f[axis]).into_iter().enumerate() {
+            for (i, w) in me.into_iter().enumerate() {
+                let d = v - w;
+                if fits(i, k) && d.abs() <= radius && best.is_none_or(|b| d.abs() < b.abs() - EPS) {
+                    best = Some(d);
+                }
+            }
+        }
+    }
+    best
+}
+
+/// Linien durch gleiche Kanten und Mitten, von Teil zu Teil (`axis` = Richtung, in der ausgerichtet ist)
+fn lines(near: &[Frame], m: &Frame, axis: usize) -> Vec<Gap> {
+    let o = 1 - axis;
+    let mut out: Vec<(usize, Gap)> = Vec::new();
+    for (i, w) in three(m[axis]).into_iter().enumerate() {
+        let mut span: Option<[f64; 2]> = None;
+        for f in near {
+            if three(f[axis]).into_iter().enumerate().any(|(k, v)| fits(i, k) && (v - w).abs() < 1e-4) {
+                let s = span.unwrap_or(m[o]);
+                span = Some([s[0].min(f[o][0]), s[1].max(f[o][1])]);
+            }
+        }
+        if let Some(s) = span {
+            out.push((i, Gap { axis: o, from: s[0], to: s[1], at: w }));
+        }
+    }
+    // gleich große Teile: beide Kanten reichen, die Mitte dazu wäre nur mehr Strich
+    if out.len() == 3 {
+        out.remove(1);
+    }
+    out.into_iter().map(|v| v.1).collect()
+}
+
+/// Ergebnis beim Verschieben: neuer Weg, gleiche Abstände und Linien durch gleiche Kanten oder Mitten
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Hit {
+    pub way: [f64; 2],
+    pub gaps: Vec<Gap>,
+    pub lines: Vec<Gap>,
+}
+
 /// Weg beim Verschieben: `m` = Rahmen vor dem Ziehen, `raw` = Weg der Maus, `base` = Weg, wie er sonst wäre (Raster,
-/// Hilfslinie); nur Achsen mit `free` rasten ein. Antwort: neuer Weg und die Maße dazu; None = nichts in der Nähe
-pub fn snap_move(all: &[Frame], m: &Frame, raw: [f64; 2], base: [f64; 2], free: [bool; 2], radius: f64) -> Option<([f64; 2], Vec<Gap>)> {
-    let at = |d: [f64; 2]| -> Frame { std::array::from_fn(|a| m[a].map(|v| v + d[a])) };
+/// Hilfslinie); nur Achsen mit `free` rasten ein. `near` = Teile zum Ausrichten (`nearest`). Je Achse gewinnt, was näher
+/// liegt. None = nichts in der Nähe
+pub fn snap_move(all: &[Frame], near: &[Frame], m: &Frame, raw: [f64; 2], base: [f64; 2], free: [bool; 2], radius: f64) -> Option<Hit> {
     let mut d = base;
     let mut hit = [false; 2];
     for a in 0..2 {
@@ -177,14 +250,24 @@ pub fn snap_move(all: &[Frame], m: &Frame, raw: [f64; 2], base: [f64; 2], free: 
         }
         let mut way = d;
         way[a] = raw[a];
-        if let Some(s) = shift(all, &at(way), a, radius) {
+        let now = moved(m, way);
+        let found = [shift(all, &now, a, radius), align(near, &now, a, radius * ALIGN)];
+        if let Some(s) = found.into_iter().flatten().min_by(|x, y| x.abs().total_cmp(&y.abs())) {
             d[a] = raw[a] + s;
             hit[a] = true;
         }
     }
-    let now = at(d);
-    let gaps: Vec<Gap> = (0..2).filter(|a| hit[*a]).flat_map(|a| marks(all, &now, a)).collect();
-    hit.contains(&true).then_some((d, gaps))
+    if !hit.contains(&true) {
+        return None;
+    }
+    let now = moved(m, d);
+    let of = |f: &dyn Fn(usize) -> Vec<Gap>| (0..2).filter(|a| hit[*a]).flat_map(f).collect();
+    Some(Hit { way: d, gaps: of(&|a| marks(all, &now, a)), lines: of(&|a| lines(near, &now, a)) })
+}
+
+/// Rahmen nach dem Weg `d`
+pub fn moved(m: &Frame, d: [f64; 2]) -> Frame {
+    std::array::from_fn(|a| m[a].map(|v| v + d[a]))
 }
 
 // ------------------------------------------------------------------ Bild
@@ -193,9 +276,18 @@ impl App {
     /// die gleichen Abstände mit ihrem Maß, solange das Teil eingerastet ist
     pub(crate) fn even_overlay(&self, p: &egui::Painter, vr: Rect) {
         let st = Stroke::new(1.5, COLOR);
-        for g in &self.dt.grip.gaps {
+        let ends = |g: &Gap| {
             let w = |v: f64, at: f64| if g.axis == 0 { self.view.to_screen(vr, v as f32, at as f32) } else { self.view.to_screen(vr, at as f32, v as f32) };
-            let (a, b) = (w(g.from, g.at), w(g.to, g.at));
+            (w(g.from, g.at), w(g.to, g.at))
+        };
+        for g in &self.dt.grip.even.lines {
+            let (a, b) = ends(g);
+            // ein Stück über die Teile hinaus, damit man sie neben der Kontur sieht
+            let out = (b - a).normalized() * 12.0;
+            p.extend(egui::Shape::dashed_line(&[a - out, b + out], Stroke::new(1.0, COLOR), 5.0, 3.0));
+        }
+        for g in &self.dt.grip.even.gaps {
+            let (a, b) = ends(g);
             p.line_segment([a, b], st);
             let tick = if g.axis == 0 { vec2(0.0, 5.0) } else { vec2(5.0, 0.0) };
             for e in [a, b] {
@@ -221,7 +313,7 @@ mod tests {
         [[x, x + w], [y, y + h]]
     }
     fn go(all: &[Frame], m: Frame, raw: [f64; 2]) -> Option<([f64; 2], Vec<Gap>)> {
-        snap_move(all, &m, raw, raw, ALL, 5.0)
+        snap_move(all, &[], &m, raw, raw, ALL, 5.0).map(|h| (h.way, h.gaps))
     }
 
     /// Reihe mit 10 Abstand: das dritte Teil landet bei 10, dahinter wie davor
@@ -273,8 +365,48 @@ mod tests {
     fn locked_axis_and_grid() {
         let row = [f(0.0, 0.0, 20.0, 20.0), f(30.0, 0.0, 20.0, 20.0)];
         let m = f(0.0, 0.0, 20.0, 20.0);
-        assert!(snap_move(&row, &m, [61.0, 0.0], [61.0, 0.0], [false, true], 5.0).is_none());
-        assert_eq!(snap_move(&row, &m, [61.0, 3.0], [64.0, 4.0], ALL, 5.0).unwrap().0, [60.0, 4.0]);
+        assert!(snap_move(&row, &[], &m, [61.0, 0.0], [61.0, 0.0], [false, true], 5.0).is_none());
+        assert_eq!(snap_move(&row, &[], &m, [61.0, 3.0], [64.0, 4.0], ALL, 5.0).unwrap().way, [60.0, 4.0]);
+    }
+
+    /// Kante an Kante, Mitte an Mitte, aber nie Kante an Mitte; Umkreis 3 (0,6 × 5)
+    #[test]
+    fn edges_and_centres_line_up() {
+        let one = [f(0.0, 0.0, 40.0, 20.0)];
+        let go = |m: Frame, raw: [f64; 2]| snap_move(&one, &one, &m, raw, raw, ALL, 5.0);
+        let s = f(0.0, 0.0, 10.0, 10.0);
+        // Unterkanten: Linie von Teil zu Teil
+        let h = go(s, [100.0, 2.0]).unwrap();
+        assert_eq!((h.way, h.lines), ([100.0, 0.0], vec![Gap { axis: 0, from: 0.0, to: 110.0, at: 0.0 }]));
+        // Mitten auf 10
+        let h = go(s, [100.0, 6.0]).unwrap();
+        assert_eq!((h.way, h.lines[0].at), ([100.0, 5.0], 10.0));
+        // Oberkante auf Unterkante
+        assert_eq!(go(s, [100.0, -12.0]).unwrap().way, [100.0, -10.0]);
+        // Unterkante auf der Mitte (10) zählt nicht: dort ist die Oberkante auf 20 gemeint
+        assert_eq!(go(f(0.0, 0.0, 10.0, 100.0), [100.0, 10.0]), None);
+        assert!(go(s, [100.0, 24.0]).is_none());
+        // beide Richtungen zugleich
+        assert_eq!(go(s, [13.0, 4.0]).unwrap().way, [15.0, 5.0]);
+        // gleich groß: zwei Linien statt drei
+        assert_eq!(go(f(0.0, 0.0, 40.0, 20.0), [100.0, 1.0]).unwrap().lines.len(), 2);
+    }
+
+    /// drittes Teil: gleicher Abstand waagerecht und gleiche Höhe senkrecht, auf einmal
+    #[test]
+    fn gap_and_height_together() {
+        let row = [f(0.0, 0.0, 20.0, 20.0), f(30.0, 0.0, 20.0, 20.0)];
+        let h = snap_move(&row, &row, &f(0.0, 0.0, 20.0, 20.0), [63.0, 2.0], [63.0, 2.0], ALL, 5.0).unwrap();
+        assert_eq!((h.way, h.gaps.len(), h.lines.len()), ([60.0, 0.0], 2, 2));
+        assert_eq!(h.lines[0], Gap { axis: 0, from: 0.0, to: 80.0, at: 0.0 });
+    }
+
+    /// ausgerichtet wird nur an den nächsten Teilen
+    #[test]
+    fn only_the_nearest_parts() {
+        let l: Vec<Frame> = (0..100).rev().map(|i| f(i as f64 * 30.0, 0.0, 20.0, 20.0)).collect();
+        let n = nearest(&l, &f(0.0, 40.0, 20.0, 20.0));
+        assert_eq!(n.iter().map(|v| v[0][0]).collect::<Vec<_>>(), (0..NEAREST).map(|i| i as f64 * 30.0).collect::<Vec<_>>());
     }
 
     /// Gruppen sind ein Teil, Gezogenes und die Rückseite zählen nicht

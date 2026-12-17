@@ -1054,7 +1054,7 @@ impl App {
 }
 
 /// Farbe der Schrift an der Maus
-const TEXTC: Color32 = Color32::from_rgb(0xe8, 0xe8, 0xee);
+const TEXTC: Color32 = theme::TEXT;
 
 /// Text mit dunklem Kasten (wie die Beschriftung beim Messen in ovdraw.rs)
 pub fn label_box(p: &egui::Painter, at: Pos2, text: &str, col: Color32) {

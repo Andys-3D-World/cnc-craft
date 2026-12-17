@@ -758,7 +758,7 @@
   "tip.cmd.alignBottom": "Unten ausrichten",
   "tip.cmd.zoomFit": "Alles zeigen (F)",
   "tip.clearAll": "Alles löschen (Arbeitsbereich leeren)",
-  "tip.snapObjects": "Objektfang: Maus rastet an Endpunkten, Mitten und Kreismittelpunkten ein; verschobene Formen rasten auch bei gleichen Abständen zu ihren Nachbarn ein",
+  "tip.snapObjects": "Objektfang: Maus rastet an Endpunkten, Mitten und Kreismittelpunkten ein; verschobene Formen rasten auch bei gleichen Abständen und an Kanten und Mitten ihrer Nachbarn ein",
   "tip.snapGrid": "Rasterfang: Maus rastet am Raster ein (Abstand in mm)",
   "tip.rectRadius": "Eckenradius für neue Rechtecke (mm)",
   "tip.polySides": "Anzahl Ecken für das Polygon-Werkzeug",

@@ -758,7 +758,7 @@
   "tip.cmd.alignBottom": "Allinea in basso",
   "tip.cmd.zoomFit": "Mostra tutto (F)",
   "tip.clearAll": "Elimina tutto (svuota l'area di lavoro)",
-  "tip.snapObjects": "Snap agli oggetti: il cursore si aggancia a estremi, punti medi e centri dei cerchi; le forme spostate si agganciano anche a distanze uguali dalle vicine",
+  "tip.snapObjects": "Snap agli oggetti: il cursore si aggancia a estremi, punti medi e centri dei cerchi; le forme spostate si agganciano anche a distanze uguali e ai bordi e ai centri delle vicine",
   "tip.snapGrid": "Snap alla griglia: il cursore si aggancia alla griglia (passo in mm)",
   "tip.rectRadius": "Raggio degli angoli per i nuovi rettangoli (mm)",
   "tip.polySides": "Numero di lati per lo strumento poligono",

@@ -758,7 +758,7 @@
   "tip.cmd.alignBottom": "Onder uitlijnen",
   "tip.cmd.zoomFit": "Alles tonen (F)",
   "tip.clearAll": "Alles verwijderen (werkgebied leegmaken)",
-  "tip.snapObjects": "Objectsnap: cursor springt naar eindpunten, middens en cirkelmiddelpunten; verschoven vormen klikken ook vast op gelijke afstanden tot hun buren",
+  "tip.snapObjects": "Objectsnap: cursor springt naar eindpunten, middens en cirkelmiddelpunten; verschoven vormen klikken ook vast op gelijke afstanden en op randen en middens van hun buren",
   "tip.snapGrid": "Rastersnap: cursor springt naar het raster (afstand in mm)",
   "tip.rectRadius": "Hoekradius voor nieuwe rechthoeken (mm)",
   "tip.polySides": "Aantal hoeken voor het veelhoekgereedschap",

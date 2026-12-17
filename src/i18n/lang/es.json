@@ -758,7 +758,7 @@
   "tip.cmd.alignBottom": "Alinear abajo",
   "tip.cmd.zoomFit": "Mostrar todo (F)",
   "tip.clearAll": "Borrar todo (vaciar el área de trabajo)",
-  "tip.snapObjects": "Ajuste a objetos: el cursor se ajusta a extremos, puntos medios y centros de círculos; las formas movidas también se ajustan a distancias iguales con sus vecinas",
+  "tip.snapObjects": "Ajuste a objetos: el cursor se ajusta a extremos, puntos medios y centros de círculos; las formas movidas también se ajustan a distancias iguales y a los bordes y centros de sus vecinas",
   "tip.snapGrid": "Ajuste a la cuadrícula: el cursor se ajusta a la cuadrícula (paso en mm)",
   "tip.rectRadius": "Radio de esquina para rectángulos nuevos (mm)",
   "tip.polySides": "Número de lados para la herramienta polígono",
