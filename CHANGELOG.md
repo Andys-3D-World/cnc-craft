@@ -2,6 +2,9 @@
 
 ## Next version (unreleased)
 
+**New**
+- **V-carving along the centre line of the letters** (issue #26). The V-bit now follows the middle of every stroke in one continuous path, with X, Y and Z moving together: deep where the stroke is wide, up to the surface in corners and at stroke ends. Corners become really sharp, islands and holes stay untouched, and the tip diameter, the milling depth and the step-down of the tool are respected. Where a shape is wider than the depth allows, the floor is flat and the corners still climb. Compared with the rings used so far, sample words take about 65 to 90 % less time. New V-carve shapes use it. Shapes in existing projects keep the rings and the same G-code until you tick "V-carve: one path along the middle" below the milling depth. Inlay plugs are unchanged. Checked in the simulation only, not yet on a real machine: please try it in scrap wood first.
+
 **Fixed**
 - **Safety: "Resume from …" no longer goes back before a tool change** (issue #26). After a stop during or shortly after a tool change, the suggested line was still in the part of the previous tool, so the new tool cut that piece again. Now the suggestion is the tool change itself or a line after it. The window and the question before the start always name the tool that must be in the spindle, also before the first tool change, and tool changes are in the list of places to resume from. Tested with a simulated board only, not on a real machine.
 - **Pause shortly before a tool change no longer blocks the job** (issue #26). "Continue" did nothing and only Stop helped. Now the last moves before the change are finished and the program then stops there as usual. While paused, the tool change never starts moving by itself. With Marlin, "Continue" at the wrong moment could even skip the tool change and go on with the old tool; that is fixed too. Tested with simulated boards only.

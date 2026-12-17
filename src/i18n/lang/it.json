@@ -8808,6 +8808,8 @@
   "nat.step.off": "La profondità inserita qui era per un’altra fresa e non viene usata. Contano i valori dell’utensile – se serve, inserirla di nuovo.",
   "nat.step.both": "Fresare le linee aperte avanti e indietro",
   "nat.step.bothTip": "Ogni passata va nell’altro verso senza sollevare la fresa e la linea successiva inizia dall’estremo più vicino. Risparmia molto percorso, ad es. per la griglia di un piano a vuoto. Concorde e discorde si alternano. Non agisce con una direzione impostata a mano.",
+  "nat.step.center": "V-carve: un solo percorso al centro (la profondità segue la larghezza)",
+  "nat.step.centerTip": "La fresa a V segue la linea centrale delle lettere: profonda nei tratti larghi, negli angoli e alle estremità risale fino alla superficie. Gli angoli restano vivi, con molto meno percorso e tempo. Dove la forma è più larga di quanto consente la profondità di fresatura, il fondo è piatto. Senza spunta: molti anelli dall’esterno verso l’interno, come nelle versioni precedenti.",
   "nat.order.tip": "Trascinare una riga per cambiare l’ordine degli utensili.",
   "nat.order.reset": "Torna all’ordine automatico",
   "nat.order.resetTip": "L’ordine è stato cambiato a mano ed è salvato nel progetto. Automatico significa: prima la fresa piccola, il ritaglio per ultimo.",

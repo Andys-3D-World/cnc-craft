@@ -322,6 +322,9 @@ mod stockgrid;
 #[path = "../../src-tauri/src/twosided.rs"]
 #[allow(dead_code)]
 mod twosided;
+#[path = "../../src-tauri/src/vcarveline.rs"]
+#[allow(dead_code)]
+mod vcarveline;
 #[path = "../../src-tauri/src/vcarve.rs"]
 #[allow(dead_code)]
 mod vcarve;

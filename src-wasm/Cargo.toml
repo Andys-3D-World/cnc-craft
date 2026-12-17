@@ -27,6 +27,10 @@ opt-level = 3
 lto = true
 codegen-units = 1
 
+# V-Carve auf der Mittellinie (vcarveline.rs): das Paket braucht Zufall vom System und baut nicht für das Fenster
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+boostvoronoi = "0.12"
+
 # Nur für `cargo test` am Rechner: imgraster.rs rechnet dort auf allen Kernen (im Fenster der Reihe nach)
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 rayon = "1"

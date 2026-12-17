@@ -39,6 +39,7 @@ mod jsmath;
 mod joinstrips;
 mod polyoffset;
 mod vcarve;
+mod vcarveline;
 mod imgraster;
 mod pocket;
 mod arcfit;

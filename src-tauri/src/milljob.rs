@@ -895,6 +895,10 @@ pub fn run(a: &Value) -> Result<Value, String> {
             0.0
         };
         o.insert("vStart".into(), n(v_start, &mut ok));
+        // V-Carve auf der Mittellinie (vcarveline.rs): nur dazuschreiben, wenn es eingeschaltet ist
+        if mode == "vcarve" && get(s, "vCenter") == Some(&Value::Bool(true)) {
+            o.insert("vCenter".into(), json!(true));
+        }
         // Starthöhe (startheight.rs): nur dazuschreiben, wenn die Form eine hat
         match get(s, "millStart") {
             Some(Value::String(p)) if p == "pocket" => {
@@ -1439,6 +1443,30 @@ mod tests {
         assert_eq!(r["no"], "thread without a length");
     }
 
+    /// Wege: (Eilgang?, von, nach) – und dabei: im Eilgang nie unter der Oberfläche zur Seite
+    fn moves_3d(g: &str) -> Vec<(bool, [f64; 3], [f64; 3])> {
+        let (mut at, mut rapid, mut out) = ([0.0, 0.0, 5.0f64], true, vec![]);
+        for l in g.lines() {
+            let mut to = at;
+            for w in l.split('(').next().unwrap().split_whitespace() {
+                let v = w[1..].parse::<f64>().unwrap_or(0.0);
+                match &w[..1] {
+                    "G" if v <= 3.0 => rapid = v == 0.0,
+                    "X" => to[0] = v,
+                    "Y" => to[1] = v,
+                    "Z" => to[2] = v,
+                    _ => {}
+                }
+            }
+            if to != at {
+                assert!(!rapid || to[0] == at[0] && to[1] == at[1] || at[2] >= 1.0 && to[2] >= 1.0, "rapid in the material: {l}");
+                out.push((rapid, at, to));
+                at = to;
+            }
+        }
+        out
+    }
+
     /// tiefster Punkt der Fräsbahnen im Quadrat lo..hi (mm, X und Y); 0 = dort wird nichts gefräst
     fn deepest(g: &str, lo: f64, hi: f64) -> f64 {
         let (mut at, mut rapid, mut low) = ([0.0, 0.0, 5.0f64], true, 0.0f64);
@@ -1472,6 +1500,51 @@ mod tests {
         let (a, b) = (lo * 2.0, hi * 2.0);
         json!({ "id": id, "type": "polyline", "x": a, "y": a, "w": b - a, "h": b - a, "closed": true, "toolId": tool, "millingMode": mode, "millingDepth": depth,
             "points": [{"x":a,"y":a},{"x":b,"y":a},{"x":b,"y":b},{"x":a,"y":b}] })
+    }
+
+    /// Issue #26: V-Carve auf der Mittellinie – X, Y und Z zugleich, ohne Haken derselbe G-Code wie immer
+    #[test]
+    fn v_carve_along_the_centre_line() {
+        let with = |mut s: Value, on: bool| {
+            s["vCenter"] = json!(on);
+            s
+        };
+        let job = |l: Value| generated(&run(&args(l)).unwrap());
+        let rings = job(json!([sq("o", 0.0, 10.0, "t2", "vcarve", -20.0)]));
+        assert_eq!(rings.gcode, job(json!([with(sq("o", 0.0, 10.0, "t2", "vcarve", -20.0), false)])).gcode);
+        let r = job(json!([with(sq("o", 0.0, 10.0, "t2", "vcarve", -20.0), true)]));
+        let m = moves_3d(&r.gcode);
+        // Tiefe = Abstand zum Rand, abzüglich halber Spitze; der Stichel (6 mm) begrenzt auf 5,02 mm
+        assert!((deepest(&r.gcode, -1.0, 11.0) + 2.9 / 30f64.to_radians().tan()).abs() < 0.002);
+        assert!(m.iter().any(|(rapid, a, b)| !rapid && a[0] != b[0] && a[1] != b[1] && a[2] != b[2]));
+        // in jeder Ecke bis zur Oberfläche (Spitze 0,2 mm: 0,1 mm vom Rand)
+        for c in [[0.1, 0.1], [9.9, 0.1], [9.9, 9.9], [0.1, 9.9]] {
+            assert!(m.iter().any(|(_, _, b)| (b[0] - c[0]).abs() < 0.01 && (b[1] - c[1]).abs() < 0.01 && b[2].abs() < 0.02), "corner {c:?}");
+        }
+        let cut = |g: &str| moves_3d(g).iter().filter(|m| !m.0).map(|(_, a, b)| (0..3).map(|k| (b[k] - a[k]).powi(2)).sum::<f64>().sqrt()).sum::<f64>();
+        assert!(cut(&r.gcode) < cut(&rings.gcode) * 0.5, "{} {}", cut(&r.gcode), cut(&rings.gcode));
+        // nie schneller nach unten in frisches Material als der Eintauch-Vorschub; die Prüfung findet nichts
+        let o: crate::gcodelint::LintOptions = serde_json::from_value(json!({ "kind": "mill", "bedW": 100, "bedH": 100 })).unwrap();
+        for g in [&r.gcode, &gcode(args(json!([with(sq("o", 0.0, 40.0, "t2", "vcarve", -1.2), true), with(sq("i", 15.0, 25.0, "t2", "vcarve", 0.0), true)])))] {
+            assert_eq!(crate::gcodelint::lint_gcode(g, &o), json!([]), "{g}");
+        }
+    }
+
+    /// Issue #22 mit Mittellinie: die Insel zählt auch dann, wenn nur die äußere Form den Haken hat
+    #[test]
+    fn centre_line_respects_islands() {
+        for depth in [-3.0, 0.0] {
+            let mut outer = sq("o", 0.0, 40.0, "t2", "vcarve", -3.0);
+            outer["vCenter"] = json!(true);
+            let mut inner = sq("i", 15.0, 25.0, "t2", "vcarve", depth);
+            if depth != 0.0 {
+                inner["vCenter"] = json!(true);
+            }
+            let g = gcode(args(json!([outer, inner])));
+            assert_eq!(deepest(&g, 15.1, 24.9), 0.0, "{depth}");
+            assert!((deepest(&g, 0.0, 14.0) + 3.0).abs() < 1e-6);
+            assert!(g.lines().any(|l| l.starts_with("G1 X") && l.contains(" Z")));
+        }
     }
 
     /// Issue #22: das Innere eines Buchstabens bleibt stehen, auch wenn seine Tiefe 0 oder kleiner ist

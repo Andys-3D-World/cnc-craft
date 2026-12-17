@@ -986,7 +986,11 @@ impl App {
     pub(crate) fn rp_set_path_mode(&mut self, m: &str) {
         let mut log = vec![];
         let tx = &self.tx;
-        Editor::change(&mut self.ed, &mut self.project, |shapes, sel, seed| log = path_mode(shapes, sel, seed, m, tx));
+        Editor::change(&mut self.ed, &mut self.project, |shapes, sel, seed| {
+            let before = crate::stepcut::carved(shapes);
+            log = path_mode(shapes, sel, seed, m, tx);
+            crate::stepcut::center_new(shapes, &before);
+        });
         self.refresh(false);
         for l in log {
             self.log(l);

@@ -1,6 +1,7 @@
 //! ZUSTELLUNG NEBEN DER FRÄSTIEFE (Issue 21) – Zustellung je Durchgang und seitlicher Bahnabstand an der Form selbst,
 //! dazu „hin und her“ für offene Linien (Issue 18). Leeres Feld = Wert des Werkzeugs oder Material-Profils (blass im
 //! Feld zu sehen). Gerechnet wird in milljob.rs (`step_cut`, `both_ways_fits`) und millgcode.rs.
+//! Beim V-Carve: Mittellinie (`vCenter`, Issue 26, vcarveline.rs) oder Ringe wie früher.
 //!
 //! An der Form steht `stepCut` = { d, ty, z?, over? }: Ø und Art des Fräsers, für den getippt wurde. Mit einem anderen
 //! Fräser gilt der Wert nicht (er könnte daran brechen) – darunter steht dann ein Hinweis.
@@ -26,6 +27,8 @@ pub enum Change {
     Down(Option<f64>),
     Over(Option<f64>),
     Both(bool),
+    /// V-Carve: eine Bahn auf der Mittellinie (an) oder Ringe (aus)
+    Center(bool),
 }
 
 fn mode(s: &Value) -> &str {
@@ -33,6 +36,23 @@ fn mode(s: &Value) -> &str {
 }
 fn has_down(s: &Value) -> bool {
     matches!(mode(s), "outside" | "inside" | "on-line" | "pocket" | "face" | "vcarve" | "vplug")
+}
+/// Wird an dieser Form mit V-Carve gefräst (selbst oder als weitere Bearbeitung)?
+fn v_carves(s: &Value) -> bool {
+    mode(s) == "vcarve" || s.get("ops").and_then(Value::as_array).is_some_and(|o| o.iter().any(|o| o["kind"] == "vcarve"))
+}
+/// Formen mit V-Carve – vor einer Änderung gemerkt, für `center_new`
+pub fn carved(shapes: &[Value]) -> BTreeSet<String> {
+    shapes.iter().filter(|s| v_carves(s)).map(|s| s["id"].to_string()).collect()
+}
+/// Neue V-Carve-Formen bekommen die Mittellinie. Was schon V-Carve war, bleibt wie es ist: ein altes Projekt behält seine
+/// Ringe, bis jemand den Haken setzt
+pub fn center_new(shapes: &mut [Value], before: &BTreeSet<String>) {
+    for s in shapes.iter_mut().filter(|s| v_carves(s) && s.get("vCenter").is_none()) {
+        if !before.contains(&s["id"].to_string()) {
+            s["vCenter"] = json!(true);
+        }
+    }
 }
 fn has_over(s: &Value) -> bool {
     matches!(mode(s), "pocket" | "face")
@@ -70,6 +90,12 @@ pub fn apply(shapes: &mut [Value], sel: &BTreeSet<usize>, lib: &Lib, c: &Change)
             }
             continue;
         }
+        if let Change::Center(on) = c {
+            if v_carves(s) {
+                s["vCenter"] = json!(*on);
+            }
+            continue;
+        }
         if !has_down(s) || matches!(c, Change::Over(_)) && !has_over(s) {
             continue;
         }
@@ -80,7 +106,7 @@ pub fn apply(shapes: &mut [Value], sel: &BTreeSet<usize>, lib: &Lib, c: &Change)
         match c {
             Change::Down(v) => z = v.map(|v| jn(v.max(0.05))),
             Change::Over(v) => over = v.map(|v| jn(v.max(5.0))),
-            Change::Both(_) => {}
+            Change::Both(_) | Change::Center(_) => {}
         }
         let Some(o) = s.as_object_mut() else { continue };
         if z.is_none() && over.is_none() {
@@ -151,6 +177,13 @@ pub fn rows(ui: &mut egui::Ui, tx: &Texts, b: &mut Bufs, sel: &[&Value], lib: &L
             out.push(Change::Both(on));
         }
     }
+    let carve: Vec<bool> = sel.iter().filter(|s| v_carves(s)).map(|s| s.get("vCenter") == Some(&json!(true))).collect();
+    if !carve.is_empty() {
+        let mut on = carve.iter().all(|x| *x);
+        if rpsect::check(ui, &tx.t("nat.step.center"), &mut on, true).on_hover_text(tx.t("nat.step.centerTip")).changed() {
+            out.push(Change::Center(on));
+        }
+    }
     out
 }
 
@@ -188,6 +221,112 @@ mod tests {
             apply(&mut l, &all, &lib, &c);
         }
         assert!(l.iter().all(|s| s.get("stepCut").is_none() && s.get("cutBoth").is_none()));
+    }
+
+    /// Issue 26: neue V-Carve-Formen nehmen die Mittellinie, alte behalten ihre Ringe, bis jemand den Haken setzt
+    #[test]
+    fn centre_line_for_new_v_carves_only() {
+        let lib = Lib { list: &[], len: 0, active: None };
+        let mut l = vec![
+            json!({ "id": "old", "millingMode": "vcarve" }),
+            json!({ "id": "new", "millingMode": "pocket" }),
+            json!({ "id": "off", "millingMode": "pocket", "vCenter": false }),
+            json!({ "id": "op", "millingMode": "pocket" }),
+            json!({ "id": "cut", "millingMode": "outside" }),
+        ];
+        let before = carved(&l);
+        l[1]["millingMode"] = json!("vcarve");
+        l[2]["millingMode"] = json!("vcarve");
+        l[3]["ops"] = json!([{ "kind": "vcarve", "depth": -2 }]);
+        center_new(&mut l, &before);
+        let has = |l: &[Value]| l.iter().map(|s| s.get("vCenter").and_then(Value::as_bool)).collect::<Vec<_>>();
+        assert_eq!(has(&l), [None, Some(true), Some(false), Some(true), None]);
+        let all: BTreeSet<usize> = (0..5).collect();
+        apply(&mut l, &all, &lib, &Change::Center(true));
+        assert_eq!(has(&l), [Some(true), Some(true), Some(true), Some(true), None]);
+        apply(&mut l, &[0].into(), &lib, &Change::Center(false));
+        assert_eq!(l[0]["vCenter"], json!(false));
+    }
+
+    /// Echte Buchstaben durch den ganzen Weg (Schrift → Formen → G-Code): die Prüfung findet nichts, der Kegel ragt nie
+    /// über den Rand der Buchstaben, und die Mittellinie braucht viel weniger Zeit als die Ringe
+    #[test]
+    fn letters_along_the_centre_line() {
+        use crate::project::{Project, MM_TO_PX};
+        use crate::textshape::{self, FontSrc, TextParams};
+        let tx = Texts::new("en");
+        let st = crate::settings::Settings::from_map(Default::default());
+        let tan = 30f64.to_radians().tan();
+        let mut seed = 1;
+        for (file, text, h) in [
+            ("opensans/OpenSans-Variable.ttf", "A8 &", 20.0),
+            ("lora/Lora-Variable.ttf", "Rag", 25.0),
+            ("greatvibes/GreatVibes-Regular.ttf", "Love", 25.0),
+            ("cinzel/Cinzel-Variable.ttf", "QUEEN", 18.0),
+            ("pressstart2p/PressStart2P-Regular.ttf", "B4", 10.0),
+        ] {
+            let p = TextParams { text: text.into(), height_mm: h, ..TextParams::default() };
+            let t = textshape::trace(FontSrc::Bytes(&textshape::tests::font_bytes(file)), &p).unwrap();
+            let shapes = textshape::text_shapes(&p, &t, 10.0 * MM_TO_PX, 10.0 * MM_TO_PX, Some("vcarve"), &mut seed);
+            let edges: Vec<[[f64; 2]; 2]> = t.loops.iter().flat_map(|l| (0..l.len()).map(move |i| [l[i], l[(i + 1) % l.len()]])).collect();
+            // (innen?, Abstand zum Rand)
+            let info = |x: f64, y: f64| {
+                let (mut ins, mut d) = (false, f64::INFINITY);
+                for [a, b] in &edges {
+                    if (a[1] > y) != (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0] {
+                        ins = !ins;
+                    }
+                    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+                    let u = (((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+                    d = d.min((x - a[0] - u * dx).hypot(y - a[1] - u * dy));
+                }
+                (ins, d)
+            };
+            for (depth, step) in [(-20.0, 50.0), (-1.5, 0.8)] {
+                let make = |center: bool| {
+                    let list: Vec<Value> = shapes
+                        .iter()
+                        .map(|s| {
+                            let mut s = s.clone();
+                            s["toolId"] = json!("v");
+                            s["millingDepth"] = json!(depth);
+                            if center {
+                                s["vCenter"] = json!(true);
+                            }
+                            s
+                        })
+                        .collect();
+                    let tool = json!([{ "id": "v", "name": "V 60", "type": "vbit", "diameter": 12, "angle": 60, "tipDia": 0.1, "stepZ": step, "feedrate": 1000, "plungeFeed": 300, "rpm": 18000 }]);
+                    let text = json!({ "format": "cnc-craft-project", "machineMode": "mill", "tools": tool, "shapes": list }).to_string();
+                    let project = Project::parse(&text).ok().unwrap();
+                    let g = crate::gcode::Job { project: &project, settings: &st, tx: &tx, grbl: None }.make().ok().unwrap().gcode.unwrap();
+                    let o: crate::gcodelint::LintOptions = serde_json::from_value(json!({ "kind": "mill", "bedW": 400, "bedH": 400 })).unwrap();
+                    assert_eq!(crate::gcodelint::lint_gcode(&g, &o), json!([]), "{file} {depth} {center}");
+                    let sim = crate::gcodesim::parse(&g, &crate::simtab::options());
+                    (g, sim)
+                };
+                let ((_, rings), (g, line)) = (make(false), make(true));
+                assert!(line.total_time < rings.total_time * 0.6, "{file} {depth}: {} {}", line.total_time, rings.total_time);
+                let (mut at, mut worst) = ([0.0f64, 0.0, 5.0], 0.0f64);
+                for l in g.lines().map(|l| l.split('(').next().unwrap_or("")).filter(|l| l.starts_with("G1") || l.starts_with("G0")) {
+                    let mut to = at;
+                    for w in l.split_whitespace() {
+                        if let Some(k) = "XYZ".find(&w[..1]) {
+                            to[k] = w[1..].parse().unwrap();
+                        }
+                    }
+                    for i in 0..=4 {
+                        let q: Vec<f64> = (0..3).map(|k| at[k] + (to[k] - at[k]) * i as f64 / 4.0).collect();
+                        if q[2] < -0.001 {
+                            let (ins, d) = info(q[0] - 10.0, q[1] - 10.0);
+                            worst = worst.max(0.05 - q[2] * tan - if ins { d } else { -d });
+                        }
+                    }
+                    at = to;
+                }
+                assert!(worst < 0.01, "{file} {depth}: {worst} mm over the edge");
+            }
+        }
     }
 
     #[test]

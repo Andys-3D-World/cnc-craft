@@ -8808,6 +8808,8 @@
   "nat.step.off": "The step down typed in here was for another cutter and is not used. The tool’s own values count – type it in again if you need it.",
   "nat.step.both": "Cut open lines back and forth",
   "nat.step.bothTip": "Every pass goes the other way without lifting in between, and the next line starts at the nearer end. This saves a lot of travel, e.g. for a vacuum table grid. Climb and conventional cutting alternate. Has no effect with a direction set by hand.",
+  "nat.step.center": "V-carve: one path along the middle (depth follows width)",
+  "nat.step.centerTip": "The V-bit runs along the centre line of the letters: deep in wide strokes, and up to the surface in corners and at stroke ends. This gives sharp corners with far less travel and time. Where the shape is wider than the milling depth allows, the floor is flat. Unchecked: many rings from the outside in, as in older versions.",
   "nat.order.tip": "Drag a row to change the order of the tools.",
   "nat.order.reset": "Back to the automatic order",
   "nat.order.resetTip": "The order was changed by hand and is kept in the project file. Automatic means: small cutter first, cutting out last.",

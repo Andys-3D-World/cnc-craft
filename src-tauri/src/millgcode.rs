@@ -25,6 +25,7 @@ use crate::milllead::{dist_to_path, lead_at_point, plan_lead, plan_lead_at_start
 use crate::startheight::{by_stage, resolve, sink, Found, Item as StartItem, Start};
 use crate::pocket::{pocket_paths, pocket_wall_paths, PocketPath};
 use crate::vcarve::{vcarve_paths, VOptions};
+use crate::vcarveline::{center_paths, Center};
 use crate::polyoffset::{offset_polygon, point_in_poly, polygon_area, simplify_polygon, simplify_polyline, P};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -32,6 +33,8 @@ use std::collections::{HashMap, HashSet};
 const MM_TO_PIXEL: f64 = 2.0;
 /// Sicherheitsabstand über dem Werkstück
 const SAFE_Z: f64 = 5.0;
+/// V-Carve: so hoch (mm) über dem Material fährt der Stichel zur nächsten Bahn
+const CLEAR: f64 = 1.0;
 /// wie CAM_SIMPLIFY_MM in cam.ts
 const SIMPLIFY_MM: f64 = 0.005;
 /// wie ARC_TOL in shapeTransform.ts
@@ -694,6 +697,9 @@ pub struct Shape {
     /// Inlay-Stecker (vplug): Start-Tiefe (positiv)
     #[serde(default)]
     pub v_start: f64,
+    /// V-Carve: eine Bahn auf der Mittellinie, Tiefe nach Breite (vcarveline.rs); false = Ringe (vcarve.rs)
+    #[serde(default)]
+    pub v_center: bool,
     /// Richtung von Hand (cutSetting.ts): "cw" | "ccw" | "forward" | "reverse" | "" (nichts gesetzt)
     #[serde(default)]
     pub cut_dir: String,
@@ -2051,10 +2057,10 @@ impl Gen<'_> {
         self.safe();
     }
 
-    /// V-CARVE / Inlay-Stecker (millVcarve in cam.ts): alle Konturen einer Gruppe zusammen, Ringe von flach nach tief
-    fn mill_vcarve(&mut self, list: &[usize], plug: bool, depth: f64, start: f64) {
+    /// V-CARVE / Inlay-Stecker (millVcarve in cam.ts): alle Konturen einer Gruppe zusammen, Ringe von flach nach tief;
+    /// mit `center` eine Bahn auf der Mittellinie
+    fn mill_vcarve(&mut self, list: &[usize], plug: bool, depth: f64, start: f64, center: bool) {
         const VSTEP: f64 = 0.12;
-        const CLEAR: f64 = 1.0;
         let Some(tool) = self.tool.filter(|t| t.cone && t.angle > 0.0) else {
             return self.wn("gcw.vNeedsVbit");
         };
@@ -2063,6 +2069,14 @@ impl Gen<'_> {
             return;
         }
         let o = VOptions { angle: tool.angle, tip_dia: tool.tip_dia, tool_dia: tool.raw_diameter, max_depth: depth.abs(), start, step: VSTEP, outside: plug, outside_limit: None };
+        if center && !plug {
+            // so weit (mm) lohnt sich der Weg durch die eigene Rille statt Abheben, Hinfahren und wieder Eintauchen
+            let (feed, plunge, step) = (self.feed_xy, self.plunge, self.step_z);
+            let back = |z: f64| feed * ((CLEAR - z) / mx(1.0, plunge) + (CLEAR - z) / 1000.0 + 0.005);
+            if let Some(c) = center_paths(&loops, &o, [0.0, 0.0], &|deepest| depth_passes(deepest, step), &back) {
+                return self.mill_center(&c, depth);
+            }
+        }
         let (paths, flat) = vcarve_paths(&loops, &o);
         if paths.is_empty() {
             return self.wn("gcw.vEmpty");
@@ -2090,6 +2104,43 @@ impl Gen<'_> {
                 }
             }
             prev = lz;
+        }
+        self.safe();
+    }
+
+    /// V-Carve auf der Mittellinie: X, Y und Z zugleich. Wo es in frisches Material nach unten geht, taucht der Stichel
+    /// nie schneller ein als mit dem Eintauch-Vorschub
+    fn mill_center(&mut self, c: &Center, depth: f64) {
+        if c.passes.iter().all(|p| p.is_empty()) {
+            return self.wn("gcw.vEmpty");
+        }
+        if c.flat && depth.abs() > 0.0 {
+            self.w("gcw.vFlat", &[("n", self.n.to_string()), ("d", to_fixed(-c.deepest, 2))]);
+        }
+        self.passes = depth_passes(c.deepest, self.step_z);
+        let feed = jsmath::js_round(self.feed_xy);
+        for run in c.passes.iter().flatten() {
+            let a = run.pts[0];
+            let s = format!("G0 Z{}\nG0 X{} Y{}\n", f2(CLEAR), f3(a[0]), f3(a[1]));
+            self.push(&s);
+            self.plunge_straight(a[2]);
+            let mut now = self.feed_xy;
+            let xyz = |p: &[f64; 3]| format!("X{} Y{} Z{}", f3(p[0]), f3(p[1]), f3(p[2]));
+            let mut last = xyz(&a);
+            for (w, fresh) in run.pts.windows(2).zip(&run.fresh[1..]) {
+                let to = xyz(&w[1]);
+                if to == last {
+                    continue;
+                }
+                let d = [w[1][0] - w[0][0], w[1][1] - w[0][1], w[0][2] - w[1][2]];
+                let l = hypot2(hypot2(d[0], d[1]), d[2]);
+                let steep = *fresh && d[2] > 0.0 && l * self.plunge < d[2] * self.feed_xy;
+                let f = if steep { mx(1.0, mn(feed, (l / d[2] * self.plunge / 10.0).floor() * 10.0)) } else { self.feed_xy };
+                let word = if f == now { String::new() } else { format!(" F{}", js_num(f)) };
+                now = f;
+                self.push(&format!("G1 {to}{word}\n"));
+                last = to;
+            }
         }
         self.safe();
     }
@@ -2828,12 +2879,12 @@ fn inner_islands(job: &Job) -> (Option<Vec<Shape>>, HashSet<usize>) {
             continue;
         }
         island[a.k] = true;
-        let values = |s: &Shape| (s.tool, s.depth, s.v_start, s.step_down, s.cut.as_ref().map(|c| (c.feedrate, c.rpm, c.step_z, c.plunge_feed)));
+        let values = |s: &Shape| (s.tool, s.depth, s.v_start, s.v_center, s.step_down, s.cut.as_ref().map(|c| (c.feedrate, c.rpm, c.step_z, c.plunge_feed)));
         if values(s) != values(t) {
             let list = out.get_or_insert_with(|| job.shapes.clone());
             let from = list[b.k].clone();
             let to = &mut list[a.k];
-            (to.tool, to.depth, to.v_start, to.step_down, to.cut, to.cut_off, to.rest_tool) = (from.tool, from.depth, from.v_start, from.step_down, from.cut, from.cut_off, from.rest_tool);
+            (to.tool, to.depth, to.v_start, to.v_center, to.step_down, to.cut, to.cut_off, to.rest_tool) = (from.tool, from.depth, from.v_start, from.v_center, from.step_down, from.cut, from.cut_off, from.rest_tool);
         }
     }
     (out, own)
@@ -3431,7 +3482,7 @@ pub fn generate_full(job: &Job) -> Result<Output, String> {
                     .filter(|&o| o < job.shapes.len())
                     .filter(|&o| {
                         let sh = &job.shapes[o];
-                        sh.mode == mode && sh.depth == shape.depth && starts[o].start == starts[k].start && starts[o].stage == starts[k].stage && cut_key(sh) == cut_key(shape) && sh.step_down == shape.step_down && (mode != "vplug" || sh.v_start == shape.v_start)
+                        sh.mode == mode && sh.depth == shape.depth && starts[o].start == starts[k].start && starts[o].stage == starts[k].stage && cut_key(sh) == cut_key(shape) && sh.step_down == shape.step_down && sh.v_center == shape.v_center && (mode != "vplug" || sh.v_start == shape.v_start)
                     })
                     .collect();
                 v_done.extend(same.iter().copied());
@@ -3440,7 +3491,7 @@ pub fn generate_full(job: &Job) -> Result<Output, String> {
                 }
                 let line = format!("\n{}\n", g.c(if mode == "vplug" { "gc.vplug" } else { "gc.vcarve" }, &[("n", form_counter.to_string()), ("k", same.len().to_string())]));
                 g.push(&line);
-                g.mill_vcarve(&same, mode == "vplug", shape.depth, shape.v_start);
+                g.mill_vcarve(&same, mode == "vplug", shape.depth, shape.v_start, shape.v_center);
                 break 'shape;
             }
             if mode == "chamfer" {

@@ -447,7 +447,11 @@ impl App {
         if let Some(a) = todo {
             let new_ops = act(self.project.shapes(), &tg, &rows, &a);
             if let Some(ops) = new_ops {
-                Editor::change(&mut self.ed, &mut self.project, |shapes, _, _| apply(shapes, &tg, &ops));
+                Editor::change(&mut self.ed, &mut self.project, |shapes, _, _| {
+                    let before = crate::stepcut::carved(shapes);
+                    apply(shapes, &tg, &ops);
+                    crate::stepcut::center_new(shapes, &before);
+                });
                 OPS.with(|s| s.borrow_mut().sig.clear());
                 self.refresh(false);
             }

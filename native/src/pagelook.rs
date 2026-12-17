@@ -438,6 +438,12 @@ impl App {
                 self.st.rp_tab = 1;
                 self.st.rp_sub[1] = n.min(2);
             }
+            // alles ausgewählt, Reiter „Objekt“ (Zahl = Unterreiter)
+            "obj" => {
+                self.ed.sel = (0..self.project.shapes().len()).collect();
+                self.st.rp_tab = 0;
+                self.st.rp_sub[0] = n.min(3);
+            }
             "mach" => {
                 self.st.rp_tab = 2;
                 self.st.rp_sub[2] = n.min(3);

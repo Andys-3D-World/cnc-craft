@@ -8808,6 +8808,8 @@
   "nat.step.off": "Die eigene Zustellung wurde für einen anderen Fräser eingetragen und gilt hier nicht. Es zählen die Werte des Werkzeugs – bei Bedarf neu eintragen.",
   "nat.step.both": "Offene Linien hin und her fräsen",
   "nat.step.bothTip": "Jeder Durchgang geht in die andere Richtung, ohne dazwischen abzuheben, und die nächste Linie beginnt am näheren Ende. Das spart viel Weg, z. B. bei einem Gitter für einen Vakuumtisch. Dabei wechseln Gleich- und Gegenlauf. Wirkt nicht mit einer Richtung von Hand.",
+  "nat.step.center": "V-Carve: eine Bahn in der Mitte (Tiefe nach Breite)",
+  "nat.step.centerTip": "Der V-Stichel fährt auf der Mittellinie der Buchstaben: in breiten Strichen tief, in Ecken und an Strich-Enden steigt er bis zur Oberfläche. Das gibt spitze Ecken und braucht viel weniger Weg und Zeit. Wo die Form breiter ist als die Frästiefe erlaubt, entsteht ein flacher Boden. Ohne Haken: viele Ringe von außen nach innen wie in älteren Versionen.",
   "nat.order.tip": "Zeile anfassen und ziehen, um die Reihenfolge der Werkzeuge zu ändern.",
   "nat.order.reset": "Reihenfolge wieder automatisch",
   "nat.order.resetTip": "Die Reihenfolge wurde von Hand geändert und steht in der Projektdatei. Automatisch heißt: kleiner Fräser zuerst, Ausschneiden zuletzt.",

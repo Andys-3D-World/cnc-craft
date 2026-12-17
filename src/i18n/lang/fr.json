@@ -8808,6 +8808,8 @@
   "nat.step.off": "La profondeur saisie ici était pour une autre fraise et n’est pas utilisée. Les valeurs de l’outil comptent – saisissez-la de nouveau si besoin.",
   "nat.step.both": "Fraiser les lignes ouvertes en aller-retour",
   "nat.step.bothTip": "Chaque passe repart dans l’autre sens sans remonter, et la ligne suivante commence à l’extrémité la plus proche. Cela économise beaucoup de trajet, par ex. pour la grille d’une table à vide. Avalant et opposition alternent. Sans effet si un sens est réglé à la main.",
+  "nat.step.center": "V-carve : un seul trajet au milieu (la profondeur suit la largeur)",
+  "nat.step.centerTip": "La fraise en V suit la ligne médiane des lettres : profonde dans les traits larges, elle remonte jusqu’à la surface dans les angles et au bout des traits. Les angles sont vifs, avec bien moins de trajet et de temps. Là où la forme est plus large que ne le permet la profondeur de fraisage, le fond est plat. Décoché : de nombreux anneaux de l’extérieur vers l’intérieur, comme dans les anciennes versions.",
   "nat.order.tip": "Faites glisser une ligne pour changer l’ordre des outils.",
   "nat.order.reset": "Revenir à l’ordre automatique",
   "nat.order.resetTip": "L’ordre a été changé à la main et est enregistré dans le projet. Automatique : petite fraise d’abord, découpe en dernier.",

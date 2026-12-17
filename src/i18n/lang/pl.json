@@ -8808,6 +8808,8 @@
   "nat.step.off": "Wpisana tu głębokość była dla innego freza i nie jest używana. Liczą się wartości narzędzia – w razie potrzeby wpisz ją ponownie.",
   "nat.step.both": "Frezuj otwarte linie tam i z powrotem",
   "nat.step.bothTip": "Każde przejście idzie w drugą stronę bez podnoszenia, a następna linia zaczyna się na bliższym końcu. Oszczędza to dużo drogi, np. przy siatce stołu próżniowego. Frezowanie współbieżne i przeciwbieżne występują na przemian. Nie działa przy kierunku ustawionym ręcznie.",
+  "nat.step.center": "V-carve: jedna ścieżka środkiem (głębokość zależy od szerokości)",
+  "nat.step.centerTip": "Frez V jedzie linią środkową liter: głęboko w szerokich kreskach, a w narożach i na końcach kresek wznosi się aż do powierzchni. Naroża są ostre, a drogi i czasu jest znacznie mniej. Tam, gdzie kształt jest szerszy, niż pozwala głębokość frezowania, dno jest płaskie. Bez zaznaczenia: wiele pierścieni od zewnątrz do środka, jak w starszych wersjach.",
   "nat.order.tip": "Przeciągnij wiersz, aby zmienić kolejność narzędzi.",
   "nat.order.reset": "Wróć do automatycznej kolejności",
   "nat.order.resetTip": "Kolejność zmieniono ręcznie i jest zapisana w projekcie. Automatycznie oznacza: najpierw mały frez, wycinanie na końcu.",

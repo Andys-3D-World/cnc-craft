@@ -8808,6 +8808,8 @@
   "nat.step.off": "De hier ingevulde stap was voor een andere frees en wordt niet gebruikt. De waarden van het gereedschap gelden – vul hem zo nodig opnieuw in.",
   "nat.step.both": "Open lijnen heen en weer frezen",
   "nat.step.bothTip": "Elke gang gaat de andere kant op zonder op te tillen, en de volgende lijn begint aan het dichtstbijzijnde uiteinde. Dat scheelt veel weg, bijv. bij een raster voor een vacuümtafel. Meelopend en tegenlopend wisselen af. Werkt niet met een met de hand gekozen richting.",
+  "nat.step.center": "V-carve: één baan door het midden (diepte volgt de breedte)",
+  "nat.step.centerTip": "De V-frees loopt over de middellijn van de letters: diep in brede halen, en in hoeken en aan het eind van een haal omhoog tot het oppervlak. Dat geeft scherpe hoeken met veel minder weg en tijd. Waar de vorm breder is dan de freesdiepte toelaat, wordt de bodem vlak. Uitgevinkt: veel ringen van buiten naar binnen, zoals in oudere versies.",
   "nat.order.tip": "Sleep een regel om de volgorde van de gereedschappen te wijzigen.",
   "nat.order.reset": "Terug naar de automatische volgorde",
   "nat.order.resetTip": "De volgorde is met de hand gewijzigd en staat in het projectbestand. Automatisch betekent: kleine frees eerst, uitsnijden als laatste.",

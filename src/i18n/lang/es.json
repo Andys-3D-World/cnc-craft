@@ -8808,6 +8808,8 @@
   "nat.step.off": "La profundidad escrita aquí era para otra fresa y no se usa. Cuentan los valores de la herramienta; vuelva a escribirla si la necesita.",
   "nat.step.both": "Fresar las líneas abiertas de ida y vuelta",
   "nat.step.bothTip": "Cada pasada va en el otro sentido sin levantar la fresa, y la línea siguiente empieza por el extremo más cercano. Ahorra mucho recorrido, p. ej. en la rejilla de una mesa de vacío. Se alternan fresado a favor y en contra. No actúa si hay un sentido fijado a mano.",
+  "nat.step.center": "V-carve: una trayectoria por el centro (la profundidad sigue el ancho)",
+  "nat.step.centerTip": "La fresa en V recorre la línea central de las letras: profunda en los trazos anchos, y en las esquinas y los extremos sube hasta la superficie. Así las esquinas quedan afiladas con mucho menos recorrido y tiempo. Donde la forma es más ancha de lo que permite la profundidad de fresado, el fondo queda plano. Sin marcar: muchos anillos de fuera hacia dentro, como en versiones anteriores.",
   "nat.order.tip": "Arrastre una fila para cambiar el orden de las herramientas.",
   "nat.order.reset": "Volver al orden automático",
   "nat.order.resetTip": "El orden se cambió a mano y se guarda en el proyecto. Automático significa: primero la fresa pequeña, el recorte al final.",

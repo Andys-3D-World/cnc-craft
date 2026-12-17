@@ -25,6 +25,8 @@ minisign-verify = "0.3"
 tar = { version = "0.4", default-features = false }
 # gleiche Winkel-Rechnung wie die App (jsmath.rs, geargen.rs)
 libm = "0.2"
+# V-Carve auf der Mittellinie (vcarveline.rs): Voronoi-Diagramm von Kanten, reines Rust, BSL-1.0
+boostvoronoi = "0.12"
 # Symbole der App (src-wasm/icons.rs, SVG) als Bilder; ohne Text und Systemschriften
 resvg = { version = "0.48", default-features = false }
 # PDF-Import: Streams entpacken (importpdf.rs aus src-tauri/src)
