@@ -31,6 +31,7 @@ const SNAP_MARK: Color32 = Color32::from_rgb(0xff, 0x3d, 0xf0);
 const ICO_RECT: &str = r#"<rect x="4" y="6" width="16" height="12" rx="1"/>"#;
 const ICO_STAR: &str = r#"<path d="M12 3l2.8 5.8 6.2.9-4.5 4.4 1 6.4-5.5-3-5.5 3 1-6.4L3 9.7l6.2-.9z"/>"#;
 const ICO_RING: &str = r#"<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4"/>"#;
+const ICO_BLEND: &str = r#"<path d="M3 19h4M17 5h4"/><path d="M7 19c6 0 4-14 10-14"/>"#;
 const ICO_CORNER: &str = r#"<path d="M5 20V5h15" opacity=".3" stroke-dasharray="2 2"/><path d="M5 20v-6a9 9 0 019-9h6"/><circle cx="8.6" cy="8.6" r="1.4"/>"#;
 const ICO_CON: &str = r#"<path d="M4 20h16M7 20V5"/><path d="M7 16h4v4"/><path d="M12 6l7 7M15 4l5 5" opacity=".7"/>"#;
 const ICO_POLY: &str = r#"<path d="M12 3.5l7.5 4.3v8.4L12 20.5l-7.5-4.3V7.8z"/>"#;
@@ -53,6 +54,8 @@ pub struct Opts {
     pub ring_wall: f64,
     pub corner_size: f64,
     pub corner_chamfer: bool,
+    /// weiche Kurve: Stärke in Prozent (blendcurve.rs)
+    pub blend_strength: f64,
     pub con_kind: String,
     /// alles, was die App sonst noch darin speichert (snapGrid, gridStep, showTools …) – bleibt erhalten
     raw: Map<String, Value>,
@@ -71,6 +74,7 @@ impl Default for Opts {
             ring_wall: 5.0,
             corner_size: 3.0,
             corner_chamfer: false,
+            blend_strength: 100.0,
             con_kind: "h".into(),
             raw: Map::new(),
         }
@@ -104,6 +108,7 @@ impl Opts {
         o.ring_wall = n("ringWall", o.ring_wall);
         o.corner_size = n("cornerSize", o.corner_size);
         o.corner_chamfer = b("cornerChamfer", o.corner_chamfer);
+        o.blend_strength = clamp_opt("blendStrength", n("blendStrength", o.blend_strength), o.blend_strength);
         if let Some(k) = m.get("conKind").and_then(Value::as_str) {
             o.con_kind = k.to_string();
         }
@@ -132,6 +137,9 @@ impl Opts {
         m.insert("cornerSize".into(), jnum(self.corner_size));
         m.insert("cornerChamfer".into(), json!(self.corner_chamfer));
         m.insert("conKind".into(), json!(self.con_kind));
+        if self.blend_strength != 100.0 || m.contains_key("blendStrength") {
+            m.insert("blendStrength".into(), jnum(self.blend_strength));
+        }
         m.insert("ortho".into(), json!(self.ortho));
         serde_json::to_string(&Value::Object(m)).unwrap_or_default()
     }
@@ -144,6 +152,7 @@ pub fn clamp_opt(key: &str, v: f64, old: f64) -> f64 {
         "polygonSides" => (3.0, f64::INFINITY),
         "starTips" => (3.0, 100.0),
         "starInner" => (5.0, 95.0),
+        "blendStrength" => (10.0, 300.0),
         "ringWall" | "cornerSize" | "gridStep" => (0.01, f64::INFINITY),
         _ => (f64::NEG_INFINITY, f64::INFINITY),
     };
@@ -1018,6 +1027,12 @@ impl App {
                     .on_hover_text(self.tx.t("tip.cornerChamfer"));
                 if resp.changed() {
                     self.dt.opts.corner_chamfer = on;
+                    changed = true;
+                }
+            }
+            Tool::Blend => {
+                if let Some(v) = num(self, ui, &ctx, y, &mut x, Some(("optBlend", ICO_BLEND)), Some("%"), "blendStrength", "tip.blendStrength", o.blend_strength, 5.0) {
+                    self.dt.opts.blend_strength = v;
                     changed = true;
                 }
             }

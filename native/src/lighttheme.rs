@@ -13,7 +13,7 @@ const fn rgb(c: u32) -> [u8; 3] {
 }
 
 /// dunkle Farbe → helle Farbe (Paare aus styles.css)
-const PAIRS: [([u8; 3], [u8; 3]); 25] = [
+const PAIRS: [([u8; 3], [u8; 3]); 26] = [
     (rgb(0x17171c), rgb(0xeceef2)), // bg-app
     (rgb(0x1f1f26), rgb(0xffffff)), // bg-panel
     (rgb(0x26262f), rgb(0xf3f4f7)), // bg-panel-2
@@ -34,6 +34,7 @@ const PAIRS: [([u8; 3], [u8; 3]); 25] = [
     (rgb(0x6d6d7c), rgb(0x6a6a78)), // label
     (rgb(0x0d0d11), rgb(0xffffff)), // Hinweis-Fläche
     (rgb(0x3a3a46), rgb(0xcfd2da)), // Hinweis-Rand
+    (rgb(0xffd000), rgb(0xc98500)), // Vorschau der Kurven-Werkzeuge
     // Farben der G-Code-Zeilen (simtab.rs): auf Weiß dunkler, sonst kaum zu lesen
     (rgb(0x6fb7ff), rgb(0x1769bd)), // G1 …
     (rgb(0xd58bff), rgb(0x8b3fd1)), // M …

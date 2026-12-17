@@ -260,7 +260,7 @@ pub fn is_open_line(s: &Value) -> bool {
 }
 
 /// as_polyline der App: Kopie von `like` als Linienzug mit neuen Punkten
-fn as_polyline(like: &Value, pts: &[Pt], closed: bool, seed: &mut u64) -> Value {
+pub(crate) fn as_polyline(like: &Value, pts: &[Pt], closed: bool, seed: &mut u64) -> Value {
     let mut c = like.clone();
     if let Some(o) = c.as_object_mut() {
         o.insert("id".into(), new_id(seed).into());

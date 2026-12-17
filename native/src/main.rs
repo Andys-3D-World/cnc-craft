@@ -587,6 +587,8 @@ mod sheetscan;
 mod scanwin;
 
 mod curvetools;
+// weiche Kurve zwischen zwei Linien
+mod blendcurve;
 mod drawtools;
 mod genpost;
 mod imgcut;

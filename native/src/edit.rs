@@ -31,6 +31,7 @@ pub enum Tool {
     Trim,
     Extend,
     Corner,
+    Blend,
     // Messen (measure.rs)
     Measure,
     Dim,
@@ -39,7 +40,7 @@ pub enum Tool {
 }
 
 /// alle Werkzeuge mit ihrem Namen wie in der App (data-tool)
-const ALL: [(Tool, &str); 22] = [
+const ALL: [(Tool, &str); 23] = [
     (Tool::Select, "select"),
     (Tool::Pan, "pan"),
     (Tool::Line, "line"),
@@ -58,6 +59,7 @@ const ALL: [(Tool, &str); 22] = [
     (Tool::Trim, "trim"),
     (Tool::Extend, "extend"),
     (Tool::Corner, "corner"),
+    (Tool::Blend, "blend"),
     (Tool::Measure, "measure"),
     (Tool::Dim, "dim"),
     (Tool::LineDim, "lineDim"),
@@ -77,7 +79,7 @@ impl Tool {
     }
     /// Knopf „Kurven“ links
     pub fn curves(self) -> bool {
-        matches!(self, Tool::Pen | Tool::Node | Tool::Trim | Tool::Extend | Tool::Corner)
+        matches!(self, Tool::Pen | Tool::Node | Tool::Trim | Tool::Extend | Tool::Corner | Tool::Blend)
     }
     /// Knopf „Messen“ links
     pub fn measures(self) -> bool {

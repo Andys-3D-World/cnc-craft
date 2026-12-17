@@ -75,8 +75,8 @@ pub(crate) fn command_works(gens: &crate::gens::GenWin, name: &str) -> bool {
 }
 
 /// „Bedingung“ (Skizze) fehlt noch: bleibt grau
-const WORKING_TOOLS: [&str; 20] = [
-    "line", "rect", "circle", "ellipse", "polygon", "star", "slot", "ring", "arc", "arcCenter", "text", "pen", "node", "trim", "extend", "corner", "measure", "dim",
+const WORKING_TOOLS: [&str; 21] = [
+    "line", "rect", "circle", "ellipse", "polygon", "star", "slot", "ring", "arc", "arcCenter", "text", "pen", "node", "trim", "extend", "corner", "blend", "measure", "dim",
     "lineDim", "constrain",
 ];
 
@@ -460,7 +460,7 @@ impl App {
             self.set_tool(Tool::Text);
         }
         for (dy, cur, on, fly, items) in [
-            (189.0, self.st.curve_tool, tool.curves(), "fly.curves", &["pen", "node", "trim", "extend", "corner"][..]),
+            (189.0, self.st.curve_tool, tool.curves(), "fly.curves", &["pen", "node", "trim", "extend", "corner", "blend"][..]),
             (231.0, self.st.measure_tool, tool.measures(), "fly.measure", &["measure", "dim", "lineDim", "constrain"][..]),
         ] {
             let resp = theme::icon_button(ui, &mut self.icons, Look::Strip, at(dy), cur.name(), 20.0, on, true, None);
@@ -841,7 +841,7 @@ impl App {
                 Tool::Rect | Tool::Circle | Tool::Ellipse | Tool::Polygon | Tool::Star | Tool::Slot | Tool::Ring | Tool::Arc | Tool::ArcCenter | Tool::Measure => {
                     self.dt_input(ui, &resp)
                 }
-                Tool::Pen | Tool::Node | Tool::Trim | Tool::Extend | Tool::Corner => self.cv_input(ui, &resp, vr),
+                Tool::Pen | Tool::Node | Tool::Trim | Tool::Extend | Tool::Corner | Tool::Blend => self.cv_input(ui, &resp, vr),
                 Tool::Dim | Tool::LineDim | Tool::Constrain => {}
                 Tool::Text => {
                     // auch nach langem Druck oder wenn jemand wie in anderen Programmen einen Rahmen aufzieht (Issue 25)
@@ -1619,7 +1619,7 @@ mod tests {
                 keys.extend(items.iter().map(|n| format!("tip.cmd.{n}")));
             }
         }
-        for n in ["line", "rect", "circle", "ellipse", "polygon", "star", "slot", "ring", "arc", "arcCenter", "pen", "node", "trim", "extend", "corner", "measure", "dim", "lineDim", "constrain", "select", "pan", "text"] {
+        for n in ["line", "rect", "circle", "ellipse", "polygon", "star", "slot", "ring", "arc", "arcCenter", "pen", "node", "trim", "extend", "corner", "blend", "measure", "dim", "lineDim", "constrain", "select", "pan", "text"] {
             keys.push(format!("tip.tool.{n}"));
         }
         for n in ["importFile", "reimport", "openProject", "recentProjects", "saveProject", "exportVector", "selectOpen", "selectSameLayer", "selectSameSize", "boolUnion", "boolSubtract", "boolIntersect", "splitByLine", "weldScore", "imageMask", "imageSplit", "toImage", "rotateLeft", "rotateRight", "mirrorH", "mirrorV", "shear", "scaleRef", "stretch", "alignLeft", "alignCenterH", "alignRight", "alignTop", "alignCenterV", "alignBottom", "distributeH", "distributeV", "undo", "redo", "copy", "paste", "duplicateDialog", "delete", "selectAll", "group", "ungroup", "zoomFit", "cmdLine", "extrude"] {

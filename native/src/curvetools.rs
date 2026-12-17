@@ -39,6 +39,8 @@ pub struct CurveState {
     piece: Option<Vec<[f64; 2]>>,
     /// Verlängern: vom Ende bis zum Ziel
     ext: Option<([f64; 2], [f64; 2])>,
+    /// weiche Kurve zwischen zwei Enden (blendcurve.rs)
+    pub blend: crate::blendcurve::BlendState,
     /// Kurve zeichnen und Punkte bearbeiten
     pub node: NodeState,
 }
@@ -268,9 +270,14 @@ impl App {
             self.cv.corner = None;
             self.cv.piece = None;
             self.cv.ext = None;
+            self.blend_leave();
             return;
         };
         let w = self.view.to_world(vr, pos);
+        if tool == Tool::Blend {
+            self.blend_input(resp, w);
+            return;
+        }
         match tool {
             Tool::Trim => self.trim_move(w),
             Tool::Corner => self.corner_move(w),
@@ -450,6 +457,7 @@ impl App {
                     p.circle_filled(s[1], 3.0, HOVER);
                 }
             }
+            Tool::Blend => self.blend_overlay(p, vr),
             Tool::Pen | Tool::Node => self.ne_overlay(p, vr),
             _ => {}
         }
@@ -469,12 +477,13 @@ impl App {
         self.cv.corner = None;
         self.cv.piece = None;
         self.cv.ext = None;
+        self.blend_escape();
         self.ne_cancel();
     }
 
     /// Escape: true = etwas abgebrochen
     pub fn cv_escape(&mut self) -> bool {
-        self.ne_escape()
+        self.blend_escape() | self.ne_escape()
     }
 }
 
