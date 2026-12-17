@@ -386,7 +386,7 @@ impl Generator for WordTiles {
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
         let (tx, o) = (c.tx, &mut self.o);
         ui.label(tx.t("wt.words"));
-        ui.add_sized([180.0, 70.0], egui::TextEdit::multiline(&mut o.words).char_limit(300));
+        ui.add_sized([super::form::COL, 70.0], egui::TextEdit::multiline(&mut o.words).char_limit(300));
         ui.end_row();
         hint(ui, tx.t("wt.wordsHint"));
         super::text(ui, tx.t("wt.line1"), &mut o.line1, 40);
@@ -405,7 +405,7 @@ impl Generator for WordTiles {
         super::pick(ui, tx, "wt-points", tx.t("wt.points"), &mut o.points, &POINT_TABLES, "wt.points.");
         ui.label(tx.t("wt.mode"));
         let shown = tx.t(if o.separate { "wt.mode.sep" } else { "wt.mode.eng" });
-        egui::ComboBox::from_id_salt("wt-mode").selected_text(shown).width(180.0).show_ui(ui, |ui| {
+        egui::ComboBox::from_id_salt("wt-mode").selected_text(shown).width(super::form::COL).show_ui(ui, |ui| {
             ui.selectable_value(&mut o.separate, true, tx.t("wt.mode.sep"));
             ui.selectable_value(&mut o.separate, false, tx.t("wt.mode.eng"));
         });

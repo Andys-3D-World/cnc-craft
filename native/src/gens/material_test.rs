@@ -220,14 +220,12 @@ impl Generator for MatTestGen {
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
         let tx = c.tx;
         if c.mode != "laser" {
-            ui.label("");
-            ui.add(egui::Label::new(egui::RichText::new(tx.t("mt.notLaser")).color(crate::theme::WARNING)).wrap());
-            ui.end_row();
+            super::form::note(ui, tx.t("mt.notLaser"), crate::theme::WARNING, false);
         }
         let o = &mut self.o;
         // Auswahl-Listen: Texte aus den Laser-Feldern der App
         ui.label(tx.t("mt.mode"));
-        egui::ComboBox::from_id_salt("mt-mode").selected_text(tx.t(&format!("laser.mode.{}", if o.mode == "line" { "line" } else { "fill" }))).width(150.0).show_ui(ui, |ui| {
+        egui::ComboBox::from_id_salt("mt-mode").selected_text(tx.t(&format!("laser.mode.{}", if o.mode == "line" { "line" } else { "fill" }))).width(super::form::COL).show_ui(ui, |ui| {
             for m in ["fill", "line"] {
                 ui.selectable_value(&mut o.mode, m.to_string(), tx.t(&format!("laser.mode.{m}")));
             }
@@ -272,9 +270,7 @@ impl Generator for MatTestGen {
             num(ui, tx.t("mt.labelPower"), &mut o.n[LPOWER], 0.0, 100.0, 1.0, "%");
             num(ui, tx.t("mt.labelSpeed"), &mut o.n[LSPEED], 1.0, 100000.0, 100.0, "mm/min");
         }
-        ui.label("");
-        ui.add(egui::Label::new(egui::RichText::new(tx.t("mt.hint")).color(crate::theme::MUTED).small()).wrap());
-        ui.end_row();
+        super::form::note(ui, tx.t("mt.hint"), crate::theme::MUTED, true);
     }
     fn build(&self, c: &Ctx) -> Out {
         let tx = c.tx;

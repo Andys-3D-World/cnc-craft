@@ -233,7 +233,7 @@ impl Generator for Own {
             _ => self.name.clone(),
         };
         let mut chosen: Option<String> = None;
-        egui::ComboBox::from_id_salt("own-sel").selected_text(shown).width(180.0).show_ui(ui, |ui| {
+        egui::ComboBox::from_id_salt("own-sel").selected_text(shown).width(super::form::COL).show_ui(ui, |ui| {
             ui.label(egui::RichText::new(tx.t("tpl.builtin")).weak());
             for (id, _) in PARTS.iter() {
                 let k = format!("b:{id}");
@@ -266,7 +266,7 @@ impl Generator for Own {
                 ui.label(cap);
                 let mut k = s.value as usize;
                 let name = |i: usize| s.options.get(i.wrapping_sub(1)).map(|o| option(tx, o)).unwrap_or_default();
-                egui::ComboBox::from_id_salt(("own-choice", &s.name)).selected_text(name(k)).width(180.0).height(520.0).show_ui(ui, |ui| {
+                egui::ComboBox::from_id_salt(("own-choice", &s.name)).selected_text(name(k)).width(super::form::COL).height(520.0).show_ui(ui, |ui| {
                     for i in 1..=s.options.len() {
                         ui.selectable_value(&mut k, i, name(i));
                     }
@@ -290,8 +290,7 @@ impl Generator for Own {
             }
         }
         // Knöpfe: Vorlage zeigen / neue Vorlage
-        ui.label("");
-        ui.horizontal(|ui| {
+        super::form::wide(ui, "buttons", |ui| ui.horizontal_wrapped(|ui| {
             if ui.button(tx.t(if self.edit { "tpl.editHide" } else { "tpl.edit" })).clicked() {
                 self.edit = !self.edit;
             }
@@ -304,15 +303,11 @@ impl Generator for Own {
                     self.from_file(tx, &p);
                 }
             }
-        });
-        ui.end_row();
+        }));
         if self.edit {
-            ui.label("");
-            ui.add(egui::TextEdit::multiline(&mut self.src).code_editor().desired_rows(12).desired_width(260.0));
-            ui.end_row();
+            super::form::wide(ui, "source", |ui| ui.add(egui::TextEdit::multiline(&mut self.src).code_editor().desired_rows(14).desired_width(super::form::FULL - 8.0)));
             self.src = self.src.chars().take(parttpl::MAX_TEXT).collect();
-            ui.label("");
-            ui.horizontal(|ui| {
+            super::form::wide(ui, "files", |ui| ui.horizontal_wrapped(|ui| {
                 ui.add(egui::TextEdit::singleline(&mut self.name).hint_text(tx.t("tpl.name")).char_limit(MAX_NAME).desired_width(110.0));
                 if ui.button(tx.t("tpl.save")).clicked() {
                     self.save_own(tx);
@@ -328,18 +323,13 @@ impl Generator for Own {
                     }
                     self.choose(&format!("b:{}", PARTS[0].0));
                 }
-            });
-            ui.end_row();
-            ui.label("");
-            ui.collapsing(tx.t("tpl.help"), |ui| {
+            }));
+            super::form::wide(ui, "help", |ui| ui.collapsing(tx.t("tpl.help"), |ui| {
                 ui.label(egui::RichText::new(tx.t("tpl.helpText")).monospace().size(11.0));
-            });
-            ui.end_row();
+            }));
         }
         if !self.msg.is_empty() {
-            ui.label("");
-            ui.label(egui::RichText::new(&self.msg).color(crate::theme::MUTED));
-            ui.end_row();
+            super::form::note(ui, self.msg.clone(), crate::theme::MUTED, false);
         }
     }
     fn build(&self, c: &Ctx) -> Out {

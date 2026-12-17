@@ -204,7 +204,7 @@ impl Generator for Small {
                 (Ty::Sel(_, list, prefix), Val::S(s)) => {
                     ui.label(tx.t(f.1));
                     let shown = if prefix.is_empty() { s.clone() } else { tx.t(&format!("{prefix}{s}")) };
-                    egui::ComboBox::from_id_salt(("sp", f.0)).selected_text(shown).width(180.0).show_ui(ui, |ui| {
+                    egui::ComboBox::from_id_salt(("sp", f.0)).selected_text(shown).width(super::form::COL).show_ui(ui, |ui| {
                         for k in list {
                             ui.selectable_value(s, k.to_string(), if prefix.is_empty() { k.to_string() } else { tx.t(&format!("{prefix}{k}")) });
                         }

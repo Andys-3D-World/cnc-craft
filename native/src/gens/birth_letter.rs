@@ -616,7 +616,7 @@ impl Generator for BirthLetter {
         ui.end_row();
         num(ui, tx.t("birth.nameSize"), &mut o.name_size, 5.0, 40.0, 1.0, "%");
         ui.label(tx.t("birth.letter"));
-        ui.add_sized([50.0, 20.0], egui::TextEdit::singleline(&mut o.letter).char_limit(1).hint_text(tx.t("birth.letterAuto")));
+        super::form::right(ui, |ui| ui.add_sized([60.0, super::form::FIELD_H], egui::TextEdit::singleline(&mut o.letter).char_limit(1).hint_text(tx.t("birth.letterAuto"))));
         ui.end_row();
         ui.label(tx.t("birth.letterFont"));
         crate::textwin::font_combo(ui, tx, "bl-letter", &mut o.letter_font);
@@ -625,11 +625,11 @@ impl Generator for BirthLetter {
         num(ui, tx.t("birth.bold"), &mut o.bold, 0.0, 25.0, 0.5, "%");
         num(ui, tx.t("birth.margin"), &mut o.margin, 1.0, 50.0, 0.5, "mm");
         ui.label(tx.t("birth.date"));
-        ui.add_sized([160.0, 20.0], egui::TextEdit::singleline(&mut o.date).char_limit(10).hint_text(tx.t("nat.date.iso")));
+        ui.add_sized([super::form::COL, super::form::FIELD_H], egui::TextEdit::singleline(&mut o.date).char_limit(10).hint_text(tx.t("nat.date.iso")));
         ui.end_row();
         for (k, ph, v) in [("birth.time", "birth.timePh", &mut o.time), ("birth.length", "birth.lengthPh", &mut o.length), ("birth.weight", "birth.weightPh", &mut o.weight)] {
             ui.label(tx.t(k));
-            ui.add_sized([160.0, 20.0], egui::TextEdit::singleline(v).char_limit(40).hint_text(tx.t(ph)));
+            ui.add_sized([super::form::COL, super::form::FIELD_H], egui::TextEdit::singleline(v).char_limit(40).hint_text(tx.t(ph)));
             ui.end_row();
         }
         check(ui, tx.t("birth.feet"), &mut o.feet);
@@ -658,15 +658,13 @@ impl Generator for BirthLetter {
             }
         }
         if self.pic_fail {
-            ui.label("");
-            ui.label(egui::RichText::new(tx.t("birth.imageFail")).color(crate::theme::WARNING));
-            ui.end_row();
+            super::form::note(ui, tx.t("birth.imageFail"), crate::theme::WARNING, false);
         }
         hint(ui, tx.t("birth.imagesHint"));
         let o = &mut self.o;
         ui.label(tx.t("birth.motifs"));
-        ui.horizontal_wrapped(|ui| {
-            ui.set_max_width(200.0);
+        ui.end_row();
+        super::form::wide(ui, "motifs", |ui| ui.horizontal_wrapped(|ui| {
             for m in MOTIF_KINDS {
                 let mut on = o.motifs.iter().any(|x| x == m);
                 if ui.checkbox(&mut on, tx.t(&format!("birth.motif.{m}"))).changed() {
@@ -676,8 +674,7 @@ impl Generator for BirthLetter {
                     }
                 }
             }
-        });
-        ui.end_row();
+        }));
         num(ui, tx.t("birth.motifCount"), &mut o.motif_count, 0.0, 60.0, 1.0, "");
         num(ui, tx.t("birth.motifSize"), &mut o.motif_size, 3.0, 60.0, 0.5, "mm");
     }

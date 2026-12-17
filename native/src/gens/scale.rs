@@ -107,7 +107,7 @@ impl Generator for Scale {
                 ui.label(tx.t("scale.unit"));
                 egui::ComboBox::from_id_salt("sc-unit")
                     .selected_text(if o.unit == "inch" { tx.t("scale.inch") } else { "mm / cm".into() })
-                    .width(180.0)
+                    .width(super::form::COL)
                     .show_ui(ui, |ui| {
                         ui.selectable_value(&mut o.unit, "mm".to_string(), "mm / cm");
                         ui.selectable_value(&mut o.unit, "inch".to_string(), tx.t("scale.inch"));

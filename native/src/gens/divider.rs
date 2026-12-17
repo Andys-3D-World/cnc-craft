@@ -154,7 +154,7 @@ impl Generator for Divider {
         let mut size = if o.outside { "out" } else { "in" }.to_string();
         let tr = |k: &str| tx.t(if k == "out" { "div.outside" } else { "div.inside" });
         ui.label(tx.t("div.sizeMode"));
-        egui::ComboBox::from_id_salt("dv-size").selected_text(tr(&size)).width(180.0).show_ui(ui, |ui| {
+        egui::ComboBox::from_id_salt("dv-size").selected_text(tr(&size)).width(super::form::COL).show_ui(ui, |ui| {
             for k in SIZE_MODES {
                 ui.selectable_value(&mut size, k.to_string(), tr(k));
             }

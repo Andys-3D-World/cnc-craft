@@ -7,11 +7,9 @@ use crate::texts::Texts;
 use eframe::egui;
 use serde_json::Value;
 
-/// graue Zeile über zwei Spalten (Hinweis unter einem Feld)
+/// graue Zeile über beide Spalten (Hinweis unter einem Feld)
 pub fn hint(ui: &mut egui::Ui, text: String) {
-    ui.label("");
-    ui.add(egui::Label::new(egui::RichText::new(text).color(crate::theme::MUTED).small()).wrap());
-    ui.end_row();
+    super::form::note(ui, text, crate::theme::MUTED, true);
 }
 
 /// Teile nebeneinander in Reihen (Breite `max_w`), links unten – wie `layout()` in boxw.rs / `layout_parts` in slotparts.rs

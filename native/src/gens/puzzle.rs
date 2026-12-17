@@ -179,36 +179,28 @@ impl Generator for Puzzle {
         }
         ui.end_row();
         if let Some(p) = &self.pic {
-            ui.label("");
-            ui.label(egui::RichText::new(&p.name).color(crate::theme::MUTED));
-            ui.end_row();
+            super::form::note(ui, p.name.clone(), crate::theme::MUTED, false);
         }
         if self.pic_fail {
-            ui.label("");
-            ui.label(egui::RichText::new(tx.t("pz.loadFail")).color(crate::theme::WARNING));
-            ui.end_row();
+            super::form::note(ui, tx.t("pz.loadFail"), crate::theme::WARNING, false);
         }
         if self.pic.is_none() {
             let mut on = self.over && self.sel.is_some();
             ui.label(tx.t("pz.over"));
-            if ui.add_enabled(self.sel.is_some(), egui::Checkbox::without_text(&mut on)).changed() {
+            if super::tick(ui, self.sel.is_some(), &mut on) {
                 self.over = on;
             }
-            ui.end_row();
         }
         if self.pic.is_some() || self.under().is_some() {
             ui.label(tx.t("pz.clip")).on_hover_text(tx.t("pz.clipTip"));
-            ui.checkbox(&mut self.clip, "");
-            ui.end_row();
+            super::tick(ui, true, &mut self.clip);
         }
         let ratio = self.pic.as_ref().map(|p| p.ratio);
         let over = self.over_sel();
         let o = &mut self.o;
         if let Some([_, _, mut w, mut h]) = over {
             for (k, v) in [("pz.w", &mut w), ("pz.h", &mut h)] {
-                ui.label(tx.t(k));
-                ui.add_enabled(false, egui::DragValue::new(v).suffix(" mm").max_decimals(1));
-                ui.end_row();
+                super::num_on(ui, false, tx.t(k), v, 0.0, f64::MAX, 0.1, "mm");
             }
         } else {
             num(ui, tx.t("pz.w"), &mut o.w, 10.0, 5000.0, 1.0, "mm");
@@ -216,9 +208,7 @@ impl Generator for Puzzle {
                 // Höhe folgt dem Bild (gerundet angezeigt wie das Feld der App)
                 Some(r) => {
                     o.h = (o.w * r * 10.0).round() / 10.0;
-                    ui.label(tx.t("pz.h"));
-                    ui.add_enabled(false, egui::DragValue::new(&mut o.h).suffix(" mm"));
-                    ui.end_row();
+                    super::num_on(ui, false, tx.t("pz.h"), &mut o.h, 0.0, f64::MAX, 0.1, "mm");
                 }
                 None => {
                     num(ui, tx.t("pz.h"), &mut o.h, 10.0, 5000.0, 1.0, "mm");

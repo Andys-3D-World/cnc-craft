@@ -184,7 +184,7 @@ impl Generator for Family {
         }
         let sel = |ui: &mut egui::Ui, id: &str, label: String, v: &mut String, list: &[&str], key: &dyn Fn(&str) -> String| {
             ui.label(label);
-            egui::ComboBox::from_id_salt(id).selected_text(key(v)).width(180.0).show_ui(ui, |ui| {
+            egui::ComboBox::from_id_salt(id).selected_text(key(v)).width(super::form::COL).show_ui(ui, |ui| {
                 for k in list {
                     ui.selectable_value(v, k.to_string(), key(k));
                 }
@@ -196,7 +196,7 @@ impl Generator for Family {
             super::text(ui, tx.t("fam.family"), f, 40);
         }
         ui.label(tx.t("fam.names"));
-        ui.add_sized([180.0, 90.0], egui::TextEdit::multiline(&mut o.names).char_limit(600));
+        ui.add_sized([super::form::COL, 90.0], egui::TextEdit::multiline(&mut o.names).char_limit(600));
         ui.end_row();
         if o.layout != "tree" {
             sel(ui, "fam-motif", tx.t("fam.motif"), &mut o.motif, &MOTIFS, &|k| tx.t(&motif_key(k)));

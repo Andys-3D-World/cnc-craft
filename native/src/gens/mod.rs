@@ -16,6 +16,7 @@ pub mod birth_letter;
 pub mod box3d;
 pub mod boxgen;
 pub mod boxkit;
+pub mod form;
 pub mod candy_holder;
 pub mod divider;
 pub mod family;
@@ -400,20 +401,26 @@ pub fn all() -> Vec<Box<dyn Generator>> {
 
 /// Zahlenfeld mit Beschriftung und Einheit
 pub fn num(ui: &mut egui::Ui, label: String, v: &mut f64, min: f64, max: f64, step: f64, unit: &str) -> bool {
+    num_on(ui, true, label, v, min, max, step, unit)
+}
+
+/// … `on` = false: gesperrt (grau)
+#[allow(clippy::too_many_arguments)]
+pub fn num_on(ui: &mut egui::Ui, on: bool, label: String, v: &mut f64, min: f64, max: f64, step: f64, unit: &str) -> bool {
     ui.label(crate::unitfld::label(&label));
-    // Längen und Vorschübe: bei Zoll in Zoll (unitfld.rs), der Wert bleibt mm
-    if let Some(kind) = crate::unitfld::Kind::parse(unit).or_else(|| crate::unitfld::label_kind(&label)).filter(|_| crate::unitfld::inch()) {
-        let digits = if step >= 1.0 { 0 } else if step >= 0.1 { 1 } else { 2 };
-        let r = ui.add_sized([120.0, 20.0], |ui: &mut egui::Ui| crate::unitfld::drag_len(ui, v, min, max, step, digits.max(2), kind, !unit.is_empty())).changed();
-        ui.end_row();
-        return r;
-    }
     let digits = if step >= 1.0 { 0 } else if step >= 0.1 { 1 } else { 2 };
-    let mut d = crate::calcnum::dv(egui::DragValue::new(v)).range(min..=max).speed(step).max_decimals(digits.max(2)).min_decimals(0);
-    if !unit.is_empty() {
-        d = d.suffix(format!(" {unit}"));
-    }
-    let r = ui.add_sized([120.0, 20.0], d).changed();
+    // Längen und Vorschübe: bei Zoll in Zoll (unitfld.rs), der Wert bleibt mm
+    let kind = crate::unitfld::Kind::parse(unit).or_else(|| crate::unitfld::label_kind(&label)).filter(|_| crate::unitfld::inch());
+    let size = [form::NUM_W, form::FIELD_H];
+    let r = form::right(ui, |ui| {
+        form::unit(ui, kind.filter(|_| !unit.is_empty()).map_or(unit, |k| k.name(true)));
+        ui.add_enabled_ui(on, |ui| match kind {
+            Some(kind) => ui.add_sized(size, |ui: &mut egui::Ui| crate::unitfld::drag_len(ui, v, min, max, step, digits.max(2), kind, false)),
+            None => ui.add_sized(size, crate::calcnum::dv(egui::DragValue::new(v)).range(min..=max).speed(step).max_decimals(digits.max(2)).min_decimals(0)),
+        })
+        .inner
+        .changed()
+    });
     ui.end_row();
     r
 }
@@ -423,7 +430,7 @@ pub fn pick(ui: &mut egui::Ui, tx: &Texts, id: &str, label: String, v: &mut Stri
     ui.label(label);
     let before = v.clone();
     let shown = tx.t(&format!("{prefix}{v}"));
-    egui::ComboBox::from_id_salt(id).selected_text(shown).width(180.0).show_ui(ui, |ui| {
+    egui::ComboBox::from_id_salt(id).selected_text(shown).width(form::COL).show_ui(ui, |ui| {
         for k in list {
             ui.selectable_value(v, k.to_string(), tx.t(&format!("{prefix}{k}")));
         }
@@ -435,7 +442,11 @@ pub fn pick(ui: &mut egui::Ui, tx: &Texts, id: &str, label: String, v: &mut Stri
 /// Haken
 pub fn check(ui: &mut egui::Ui, label: String, v: &mut bool) -> bool {
     ui.label(label);
-    let r = ui.checkbox(v, "").changed();
+    tick(ui, true, v)
+}
+/// nur das Kästchen, rechtsbündig in der zweiten Spalte (die Beschriftung steht schon da)
+pub fn tick(ui: &mut egui::Ui, on: bool, v: &mut bool) -> bool {
+    let r = form::right(ui, |ui| ui.add_enabled(on, egui::Checkbox::without_text(v)).changed());
     ui.end_row();
     r
 }
@@ -443,7 +454,7 @@ pub fn check(ui: &mut egui::Ui, label: String, v: &mut bool) -> bool {
 /// Textfeld
 pub fn text(ui: &mut egui::Ui, label: String, v: &mut String, max: usize) -> bool {
     ui.label(label);
-    let r = ui.add_sized([180.0, 20.0], egui::TextEdit::singleline(v).char_limit(max)).changed();
+    let r = ui.add_sized([form::COL, form::FIELD_H], egui::TextEdit::singleline(v).char_limit(max)).changed();
     ui.end_row();
     r
 }
@@ -659,6 +670,9 @@ pub struct GenWin {
 /// Schlüssel der gemerkten Kisten-Vorschau (VIEW_KEY in src-ui/gglue.rs): "2d" oder "3d"
 pub const VIEW_KEY: &str = "cnc_craft_box_view";
 
+/// Höhe der Knopf-Reihe samt Trennlinie
+const FOOT_H: f32 = 50.0;
+
 impl GenWin {
     /// `saved`: gespeicherter Text zu einem Schlüssel
     pub fn new(saved: impl Fn(&str) -> Option<String>) -> Self {
@@ -743,6 +757,9 @@ impl GenWin {
             .collect()
     }
 
+    pub fn is_open(&self) -> bool {
+        self.open.is_some()
+    }
     pub fn has(&self, key: &str) -> bool {
         self.gens.iter().any(|g| g.key() == alias(key).0)
     }
@@ -839,6 +856,67 @@ impl GenWin {
         sc
     }
 
+    /// rechte Seite: Vorschau (flach oder 3D) so groß wie möglich, darunter Angaben und Hinweise
+    fn side(&mut self, ui: &mut egui::Ui, i: usize, c: &Ctx) {
+        let tx = c.tx;
+        let out = self.result(i, c);
+        let has3d = self.gens[i].has3d();
+        if has3d {
+            self.view_buttons(ui, tx);
+        }
+        let three = has3d && self.view3d;
+        let hint = three.then(|| (tx.t(self.gens[i].hint3d()), theme::MUTED));
+        let texts: Vec<_> = hint.into_iter().chain(out.info.iter().map(|s| (s.clone(), theme::MUTED))).chain(out.warn.iter().map(|s| (s.clone(), theme::WARNING))).collect();
+        let w = ui.available_width();
+        let gal: Vec<_> = texts.into_iter().map(|(s, col)| (ui.painter().layout(s, egui::FontId::proportional(12.0), col, w - 10.0), col)).collect();
+        let gap = 4.0;
+        let all: f32 = gal.iter().map(|(g, _)| g.size().y + gap).sum();
+        let slider = if three { 28.0 } else { 0.0 };
+        let room = ui.available_height();
+        let text_h = all.min(room * 0.4);
+        let stage = Vec2::new(w, (room - text_h - slider - 2.0 * ui.spacing().item_spacing.y).max(80.0));
+        if three {
+            // fertige Kiste: ziehen = drehen, Rad = zoomen, Doppelklick = zurück
+            let (rect, resp) = ui.allocate_exact_size(stage, egui::Sense::click_and_drag());
+            let mut cam = self.cam;
+            cam.input(&resp, ui);
+            self.cam = cam;
+            let p = ui.painter_at(rect);
+            if let Some(sc) = self.scene3(i, c) {
+                box3d::paint(&p, rect, sc, cam);
+            }
+            resp.clone().on_hover_cursor(if resp.dragged() { egui::CursorIcon::Grabbing } else { egui::CursorIcon::Grab });
+            ui.horizontal(|ui| {
+                ui.label(tx.t("box.view.explode"));
+                let mut ex = self.explode;
+                ui.spacing_mut().slider_width = 150.0;
+                // die Schiene hat sonst die Farbe der Karte
+                ui.visuals_mut().widgets.inactive.bg_fill = theme::BORDER;
+                if ui.add(egui::Slider::new(&mut ex, 0.0..=1.0).step_by(0.05).show_value(false)).changed() {
+                    self.explode = ex;
+                }
+            });
+        } else {
+            let scene = self.scene(i, c, &out);
+            let imgs = self.gens[i].preview_images();
+            let tex = self.pic_textures(ui.ctx(), &imgs);
+            let over = self.gens[i].has_overlay();
+            let (rect, resp) = ui.allocate_exact_size(stage, if over { egui::Sense::click_and_drag() } else { egui::Sense::hover() });
+            let p = ui.painter_at(rect);
+            preview(&p, rect, &scene, &imgs, &tex);
+            if let Some(m) = scene.map(rect).filter(|_| over) {
+                self.gens[i].overlay(&p, &resp, &m);
+            }
+        }
+        egui::ScrollArea::vertical().id_salt(("gen-info", i)).max_height(text_h).auto_shrink(false).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = gap;
+            for (g, col) in gal {
+                let (r, _) = ui.allocate_exact_size(g.size(), egui::Sense::hover());
+                ui.painter().galley(r.min, g, col);
+            }
+        });
+    }
+
     pub fn ui(&mut self, ctx: &egui::Context, c: &Ctx, layer: Option<&str>, seed: &mut u64) -> Option<Placed> {
         let i = self.open?;
         self.gens[i].machine(self.no_z);
@@ -851,72 +929,37 @@ impl GenWin {
         }
         let ok_key = if self.editing.is_some() { "gen.okEdit" } else { self.gens[i].place_key() };
         let edit = self.editing.is_some();
-        crate::theme::window(title).id(egui::Id::unique(("gen", self.gens[i].key()))).open(&mut open).default_width(800.0).resizable(false).collapsible(false).show(ctx, |ui| {
+        // festes Fenster wie .gen-dlg der App (1040 × 740): Felder links, Vorschau rechts, Knöpfe unten
+        let screen = ctx.content_rect();
+        let (w, h) = ((screen.width() - 64.0).clamp(form::FULL + 280.0, 1010.0), (screen.height() - 110.0).clamp(300.0, 670.0));
+        // Enter in keinem Feld = der Hauptknopf (in einem Feld übernimmt es erst den Wert)
+        let typing = ctx.memory(|m| m.focused().is_some());
+        let enter = !typing && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
+        crate::theme::window(title).id(egui::Id::unique(("gen", self.gens[i].key()))).open(&mut open).resizable(false).collapsible(false).show(ctx, |ui| {
+            ui.set_width(w);
+            let top = ui.cursor().top();
             if let Some(d) = self.gens[i].desc_key() {
                 ui.label(egui::RichText::new(tx.t(d)).color(theme::MUTED));
                 ui.add_space(6.0);
             }
+            let body_h = (h - (ui.cursor().top() - top) - FOOT_H).max(200.0);
             ui.horizontal_top(|ui| {
-                ui.vertical(|ui| {
-                    ui.set_width(330.0);
-                    // lange Fenster (Testkarte) rollen; kurze bleiben, wie sie sind
-                    egui::ScrollArea::vertical().id_salt(("gen-scroll", i)).max_height(560.0).auto_shrink([false, true]).show(ui, |ui| {
-                        egui::Grid::new(("gen-fields", i)).num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| self.gens[i].fields(ui, c));
+                let left = form::FULL + 14.0;
+                ui.allocate_ui(Vec2::new(left, body_h), |ui| {
+                    ui.set_min_size(Vec2::new(left, body_h));
+                    egui::ScrollArea::vertical().id_salt(("gen-scroll", i)).max_height(body_h).auto_shrink(false).show(ui, |ui| {
+                        form::grid(ui, ("gen-fields", i), |ui| self.gens[i].fields(ui, c));
                     });
                 });
-                ui.add_space(14.0);
-                let out = self.result(i, c);
-                let scene = self.scene(i, c, &out);
-                let imgs = self.gens[i].preview_images();
-                let tex = self.pic_textures(ctx, &imgs);
-                ui.vertical(|ui| {
-                    let has3d = self.gens[i].has3d();
-                    if has3d {
-                        self.view_buttons(ui, tx);
-                    }
-                    if has3d && self.view3d {
-                        // fertige Kiste: ziehen = drehen, Rad = zoomen, Doppelklick = zurück
-                        let hint = tx.t(self.gens[i].hint3d());
-                        let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width().max(240.0), 260.0), egui::Sense::click_and_drag());
-                        let mut cam = self.cam;
-                        cam.input(&resp, ui);
-                        self.cam = cam;
-                        let p = ui.painter_at(rect);
-                        p.rect_filled(rect, 6, theme::BG_INPUT);
-                        if let Some(sc) = self.scene3(i, c) {
-                            box3d::paint(&p, rect, sc, cam);
-                        }
-                        let resp = if resp.dragged() { resp.on_hover_cursor(egui::CursorIcon::Grabbing) } else { resp.on_hover_cursor(egui::CursorIcon::Grab) };
-                        resp.on_hover_text(&hint);
-                        ui.horizontal(|ui| {
-                            ui.label(tx.t("box.view.explode"));
-                            let mut ex = self.explode;
-                            ui.spacing_mut().slider_width = 110.0;
-                            if ui.add(egui::Slider::new(&mut ex, 0.0..=1.0).step_by(0.05).show_value(false)).changed() {
-                                self.explode = ex;
-                            }
-                        });
-                        ui.label(egui::RichText::new(hint).color(theme::MUTED));
-                    } else {
-                        let over = self.gens[i].has_overlay();
-                        let sense = if over { egui::Sense::click_and_drag() } else { egui::Sense::hover() };
-                        let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width().max(240.0), 300.0), sense);
-                        let p = ui.painter_at(rect);
-                        preview(&p, rect, &scene, &imgs, &tex);
-                        if let Some(m) = scene.map(rect).filter(|_| over) {
-                            self.gens[i].overlay(&p, &resp, &m);
-                        }
-                    }
-                    for s in &out.info {
-                        ui.label(egui::RichText::new(s).color(theme::MUTED));
-                    }
-                    for s in &out.warn {
-                        ui.label(egui::RichText::new(s).color(theme::WARNING));
-                    }
-                });
+                ui.add_space(8.0);
+                let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), body_h), egui::Sense::hover());
+                ui.painter().rect(rect, 8, theme::BG_INPUT, egui::Stroke::new(1.0, theme::BORDER), egui::StrokeKind::Inside);
+                let mut side = ui.new_child(egui::UiBuilder::new().id_salt(("gen-side", i)).max_rect(rect.shrink(9.0)).layout(egui::Layout::top_down(egui::Align::Min)));
+                self.side(&mut side, i, c);
             });
             ui.separator();
             ui.horizontal(|ui| {
+                ui.set_min_height(crate::pagelook::BTN_H);
                 // Vorlagen (nicht bei „Teile und eigene Generatoren“: dort sind Vorlagen die eigenen Generatoren)
                 if self.gens[i].key() != "own" {
                     let (apply, changed) = self.presets.bar(ui, tx, self.gens[i].key(), &self.gens[i].save());
@@ -927,34 +970,35 @@ impl GenWin {
                         self.stored.retain(|(k, _)| *k != presets::STORE_KEY);
                         self.stored.push((presets::STORE_KEY, self.presets.to_text()));
                     }
-                    ui.separator();
                 }
                 let out = self.result(i, c);
-                if ui.add_enabled(out.ok(), egui::Button::new(format!("✓ {}", tx.t(ok_key)))).clicked() {
-                    let (kind, mut settings) = (self.gens[i].key(), self.gens[i].save());
-                    let over = self.gens[i].over_image();
-                    if over.is_some() {
-                        settings = "null".into(); // forgetSettings: nicht als Lauf kennzeichnen
-                    }
-                    placed = Some(match self.gens[i].own_place(c) {
-                        Some(op) => Placed { shapes: Vec::new(), sources: Vec::new(), done: op.done.clone(), own: Some(op), kind, settings, over, edit },
-                        None => {
-                            let (shapes, sources) = {
-                                let rule = self.gens[i].mark_rule();
-                                let lay = if rule == MarkRule::Cut { Lay { cut: layer, mark: layer, eng: layer } } else { Lay { cut: layer, ..self.layers.pick(rule) } };
-                                place_all_by(&out, &self.gens[i].images(), c.bed, lay, self.fill.as_deref(), &|k| self.gens[i].group_prefix(k), seed)
-                            };
-                            Placed { shapes, sources, done: out.done.clone(), own: None, kind, settings, over, edit }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if crate::pagelook::button(ui, &format!("✓ {}", tx.t(ok_key)), true, false, out.ok()).clicked() || (enter && out.ok()) {
+                        let (kind, mut settings) = (self.gens[i].key(), self.gens[i].save());
+                        let over = self.gens[i].over_image();
+                        if over.is_some() {
+                            settings = "null".into(); // forgetSettings: nicht als Lauf kennzeichnen
                         }
-                    });
-                    close = true;
-                }
-                if ui.button(tx.t("dlg.cancel")).clicked() {
-                    close = true;
-                }
-                if ui.button(tx.t("eng.reset")).clicked() {
-                    self.gens[i].reset();
-                }
+                        placed = Some(match self.gens[i].own_place(c) {
+                            Some(op) => Placed { shapes: Vec::new(), sources: Vec::new(), done: op.done.clone(), own: Some(op), kind, settings, over, edit },
+                            None => {
+                                let (shapes, sources) = {
+                                    let rule = self.gens[i].mark_rule();
+                                    let lay = if rule == MarkRule::Cut { Lay { cut: layer, mark: layer, eng: layer } } else { Lay { cut: layer, ..self.layers.pick(rule) } };
+                                    place_all_by(&out, &self.gens[i].images(), c.bed, lay, self.fill.as_deref(), &|k| self.gens[i].group_prefix(k), seed)
+                                };
+                                Placed { shapes, sources, done: out.done.clone(), own: None, kind, settings, over, edit }
+                            }
+                        });
+                        close = true;
+                    }
+                    if crate::pagelook::button(ui, &tx.t("dlg.cancel"), false, false, true).clicked() {
+                        close = true;
+                    }
+                    if crate::pagelook::button(ui, &tx.t("eng.reset"), false, false, true).clicked() {
+                        self.gens[i].reset();
+                    }
+                });
             });
         });
         if placed.is_some() {
@@ -976,7 +1020,6 @@ impl GenWin {
 
 /// Vorschau: das fertige Bild (`look::Scene`) eingepasst, Y nach oben; Bilder über den Flächen, unter den Linien
 fn preview(p: &egui::Painter, rect: Rect, scene: &look::Scene, imgs: &[ImgPlace], tex: &[egui::TextureId]) {
-    p.rect_filled(rect, 6, theme::BG_INPUT);
     scene.paint(p, rect, |to| {
         for (im, t) in imgs.iter().zip(tex) {
             let ih = im.w * im.pic.img.h as f64 / im.pic.img.w.max(1) as f64;

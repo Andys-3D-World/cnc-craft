@@ -150,7 +150,7 @@ impl Generator for FoldBox {
         let mut size = if o.outside { "out" } else { "in" }.to_string();
         let tr = |k: &str| tx.t(if k == "out" { "fold.outside" } else { "fold.inside" });
         ui.label(tx.t("fold.sizeMode"));
-        egui::ComboBox::from_id_salt("fb-size").selected_text(tr(&size)).width(180.0).show_ui(ui, |ui| {
+        egui::ComboBox::from_id_salt("fb-size").selected_text(tr(&size)).width(super::form::COL).show_ui(ui, |ui| {
             for k in SIZE_MODES {
                 ui.selectable_value(&mut size, k.to_string(), tr(k));
             }

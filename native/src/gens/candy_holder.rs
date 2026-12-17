@@ -398,7 +398,7 @@ impl Generator for CandyHolder {
         let t = &mut self.t;
         text(ui, tx.t("ch.text"), &mut t.text, 40);
         ui.label(tx.t("orn.line2"));
-        ui.add_sized([180.0, 20.0], egui::TextEdit::singleline(&mut t.line2).char_limit(40).hint_text(tx.t("orn.line2Ph")));
+        ui.add_sized([super::form::COL, super::form::FIELD_H], egui::TextEdit::singleline(&mut t.line2).char_limit(40).hint_text(tx.t("orn.line2Ph")));
         ui.end_row();
         if !format!("{}{}", t.text, t.line2).trim().is_empty() {
             ui.label(tx.t("text.font"));

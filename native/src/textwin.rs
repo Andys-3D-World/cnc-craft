@@ -407,7 +407,7 @@ pub fn font_combo(ui: &mut egui::Ui, tx: &Texts, id: &str, font: &mut String) ->
     let mut picked = false;
     egui::ComboBox::from_id_salt(("font-combo", id))
         .selected_text(font.clone())
-        .width(180.0)
+        .width(crate::gens::form::COL)
         .height(360.0)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .show_ui(ui, |ui| {

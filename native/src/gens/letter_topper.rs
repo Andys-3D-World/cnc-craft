@@ -241,7 +241,7 @@ impl Generator for LetterTopper {
     }
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
         let (tx, o) = (c.tx, &mut self.o);
-        super::text(ui, String::new(), &mut o.text, 80);
+        super::form::wide(ui, "text", |ui| ui.add(egui::TextEdit::singleline(&mut o.text).char_limit(80).font(egui::FontId::proportional(16.0)).desired_width(super::form::FULL - 8.0)));
         ui.label("");
         ui.horizontal(|ui| {
             for (label, v) in [("A–Z", "ABCDEFGHIJKLMNOPQRSTUVWXYZ"), ("a–z", "abcdefghijklmnopqrstuvwxyz"), ("0–9", "0123456789")] {

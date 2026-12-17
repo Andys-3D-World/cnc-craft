@@ -225,7 +225,7 @@ impl Generator for ShapeBox {
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
         let (tx, o) = (c.tx, &mut self.o);
         ui.label(tx.t("fbx.shape"));
-        egui::ComboBox::from_id_salt("sb-kind").selected_text(tx.t(&label_key(&o.kind))).width(180.0).show_ui(ui, |ui| {
+        egui::ComboBox::from_id_salt("sb-kind").selected_text(tx.t(&label_key(&o.kind))).width(super::form::COL).show_ui(ui, |ui| {
             for k in KINDS {
                 ui.selectable_value(&mut o.kind, k.to_string(), tx.t(&label_key(k)));
             }

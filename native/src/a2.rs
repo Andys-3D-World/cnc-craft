@@ -154,8 +154,8 @@ impl App {
             self.a2_own("duplicate");
         }
         // Enter auf der Zeichenfläche (nicht beim Zeichnen einer Linie) öffnet die Befehlszeile
-        // (steht „Duplizieren“ oder „Projekt einfügen“ offen, gehört Enter dorthin)
-        let asks = self.a2.dup.open || self.ins_ask.is_some();
+        // (steht „Duplizieren“, „Projekt einfügen“ oder ein Generator offen, gehört Enter dorthin)
+        let asks = self.a2.dup.open || self.ins_ask.is_some() || self.gens.is_open();
         if !typing && !asks && !self.a2.cl.open && self.ed.line.is_empty() && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter)) {
             self.cl_open();
         }

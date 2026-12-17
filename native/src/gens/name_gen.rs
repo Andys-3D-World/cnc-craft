@@ -9,7 +9,7 @@
 //! Aufs Bett wie place(): eine Gruppe in der Bettmitte (Schnitt, Gravur-Fläche, Ritzlinien); ein eigenes Teil
 //! (Innenteil „separate part“) 8 mm darüber als zweite Gruppe.
 use super::boxkit::area_lines;
-use super::{check, num, Ctx, Generator, Layout, Line as GLine, Out as GOut, Part};
+use super::{check, form, num, Ctx, Generator, Layout, Line as GLine, Out as GOut, Part};
 use crate::fontlib::{self, Fail, Src};
 use crate::gcodesim::{mn, mx};
 use crate::jsmath::{js_round, to_fixed};
@@ -283,6 +283,70 @@ fn layout_of(r: &Res, bed: XY, label: &str) -> (Vec<Part>, Layout, f64) {
     (parts, Layout::Offset([dx, dy]), 2.0 * lift)
 }
 
+// ------------------------------------------------------------------ Kacheln der Symbole
+
+/// was in den Kacheln angeklickt wurde
+enum Pick {
+    Id(String),
+    Own,
+}
+/// fertige Kachel: Kennung, Text-Schlüssel, Umrisse und Füllung (100er-Feld, y nach oben)
+struct Tile {
+    id: String,
+    key: String,
+    rings: Multi,
+    tris: Vec<[XY; 3]>,
+}
+/// einmal gerechnet für das ganze Programm
+fn tiles() -> &'static [Tile] {
+    static T: std::sync::OnceLock<Vec<Tile>> = std::sync::OnceLock::new();
+    T.get_or_init(|| {
+        let one = |(id, key): (String, String)| {
+            let rings = symbol_d(&id).map(|d| sample_path(&d)).unwrap_or_default();
+            let tris = super::look::even_odd(&rings.iter().flatten().map(Vec::as_slice).collect::<Vec<_>>());
+            Tile { id, key, rings, tris }
+        };
+        symbol_list().into_iter().map(one).collect()
+    })
+}
+/// Raster wie #ng-grid der App: 36er-Kacheln, am Ende das eigene SVG
+fn tiles_ui(ui: &mut egui::Ui, tx: &crate::texts::Texts) -> Option<Pick> {
+    use crate::theme::{ACCENT, BG_PANEL2, BORDER, TEXT};
+    let mut hit = None;
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
+        let tile = |ui: &mut egui::Ui, tip: String| {
+            let (r, resp) = ui.allocate_exact_size(egui::Vec2::splat(36.0), egui::Sense::click());
+            let edge = if resp.hovered() { ACCENT } else { BORDER };
+            ui.painter().rect(r, 6, BG_PANEL2, egui::Stroke::new(1.0, edge), egui::StrokeKind::Inside);
+            (r, resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tip).clicked())
+        };
+        for t in tiles() {
+            let (r, clicked) = tile(ui, tx.t(&t.key));
+            let at = |q: &XY| r.min + egui::vec2(5.0 + q[0] as f32 * 0.26, 5.0 - q[1] as f32 * 0.26);
+            let mut m = egui::Mesh::default();
+            for q in t.tris.iter().flatten() {
+                m.colored_vertex(at(q), TEXT);
+            }
+            m.indices = (0..m.vertices.len() as u32).collect();
+            ui.painter().add(egui::Shape::mesh(m));
+            // dünne Linie darüber: glatte Ränder
+            for ring in t.rings.iter().flatten() {
+                ui.painter().add(egui::Shape::closed_line(ring.iter().map(at).collect(), egui::Stroke::new(0.7, TEXT)));
+            }
+            if clicked {
+                hit = Some(Pick::Id(t.id.clone()));
+            }
+        }
+        let (r, clicked) = tile(ui, tx.t("ng.ownSym"));
+        ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, "SVG\n+", egui::FontId::proportional(10.0), TEXT);
+        if clicked {
+            hit = Some(Pick::Own);
+        }
+    });
+    hit
+}
+
 pub struct NameGen {
     o: Opts,
     traced: RefCell<Traced>,
@@ -295,8 +359,8 @@ pub struct NameGen {
     up: std::cell::Cell<f64>,
     /// gezogenes Symbol: Nummer, Anfang in mm
     drag: Option<(usize, XY)>,
-    add: String,
-    sel: usize,
+    /// gewähltes Symbol (Vorschau); None = keins, dann gibt es auch keine Felder dafür
+    sel: Option<usize>,
     /// im gewählten SVG war keine geschlossene Form
     own_none: bool,
 }
@@ -311,8 +375,7 @@ impl Default for NameGen {
             last: RefCell::new(None),
             up: Default::default(),
             drag: None,
-            add: "heart".into(),
-            sel: 0,
+            sel: None,
             own_none: false,
         }
     }
@@ -409,7 +472,7 @@ impl NameGen {
             }
         }
         self.o.syms.push(Sym { id, a: 1.0, x, y: 0.0, s: 1.0, r: 0.0 });
-        self.sel = self.o.syms.len() - 1;
+        self.sel = Some(self.o.syms.len() - 1);
     }
 }
 
@@ -435,14 +498,13 @@ impl Generator for NameGen {
             let at = r.ctx.input(|i| i.pointer.press_origin()).map(|q| m.mm(q));
             self.drag = at.and_then(|q| self.sym_at(q).map(|i| (i, q)));
         } else if r.clicked() {
-            if let Some(i) = r.interact_pointer_pos().and_then(|q| self.sym_at(m.mm(q))) {
-                self.sel = i;
-            }
+            // daneben geklickt = keins mehr gewählt
+            self.sel = r.interact_pointer_pos().and_then(|q| self.sym_at(m.mm(q)));
         }
         let here = r.hover_pos().or(r.interact_pointer_pos()).map(|q| m.mm(q));
         let mut d = [0.0, 0.0];
         if let Some((i, a)) = self.drag {
-            self.sel = i;
+            self.sel = Some(i);
             if let Some(q) = here {
                 d = [q[0] - a[0], q[1] - a[1]];
             }
@@ -459,7 +521,7 @@ impl Generator for NameGen {
             r.ctx.set_cursor_icon(egui::CursorIcon::Move);
         }
         let last = self.last.borrow();
-        let Some(area) = last.as_ref().filter(|r| r.syms.len() == self.o.syms.len()).and_then(|r| r.syms.get(self.sel)) else { return };
+        let Some(area) = last.as_ref().filter(|r| r.syms.len() == self.o.syms.len()).and_then(|r| r.syms.get(self.sel?)) else { return };
         let stroke = egui::Stroke::new(1.5, egui::Color32::from_rgb(0x4e, 0xa8, 0xff));
         for ring in area.iter().flatten().filter(|r| r.len() > 2) {
             let mut v: Vec<egui::Pos2> = ring.iter().map(|q| m.to([q[0] + d[0], q[1] + d[1]])).collect();
@@ -481,7 +543,7 @@ impl Generator for NameGen {
     }
     fn reset(&mut self) {
         self.o = defaults();
-        self.sel = 0;
+        self.sel = None;
     }
     /// load_inner(): ältere Fassungen (front/back → syms), Werte nur mit passender Art, Symbole und eigene Ringe bereinigt;
     /// danach die Grenzen von read() und der Felder
@@ -543,104 +605,67 @@ impl Generator for NameGen {
         for q in &mut o.syms {
             q.s = q.s.clamp(0.1, 4.0);
         }
-        self.sel = 0;
+        self.sel = None;
     }
     fn save(&self) -> String {
         serde_json::to_string(&self.o.read()).unwrap_or_default()
     }
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
         let tx = c.tx;
-        {
-            let o = &mut self.o;
-            super::text(ui, tx.t("text.title"), &mut o.text, 60);
-            ui.label(tx.t("text.font"));
-            crate::textwin::font_combo(ui, tx, "ng-font", &mut o.font);
-            ui.end_row();
-            check(ui, tx.t("text.bold"), &mut o.bold);
-            // fertige Breite bestimmt dann die Höhe
-            ui.add_enabled_ui(!(o.width > 0.0), |ui| {
-                num(ui, tx.t("ng.height"), &mut o.height, 3.0, 1000.0, 1.0, "mm");
-            });
-            num(ui, tx.t("ng.width"), &mut o.width, 0.0, 2000.0, 1.0, "mm");
-            num(ui, tx.t("ng.spacing"), &mut o.spacing, -20.0, 100.0, 0.1, "mm");
-            num(ui, tx.t("ng.thicken"), &mut o.thicken, 0.0, 5.0, 0.1, "mm");
-            ui.label(tx.t("ng.score")).on_hover_text(tx.t("ng.scoreTip"));
-            ui.checkbox(&mut o.score, "");
-            ui.end_row();
-            super::pick(ui, tx, "ng-con", tx.t("ng.connect"), &mut o.connect, &CONNECT, "ng.con.");
-            if o.connect == "baseline" {
-                num(ui, tx.t("ng.bar"), &mut o.bar, 0.5, 100.0, 0.5, "mm");
-            }
-            if o.connect == "outline" {
-                num(ui, tx.t("ng.outline"), &mut o.outline, 0.3, 100.0, 0.5, "mm");
-                super::pick(ui, tx, "ng-inner", tx.t("ng.inner"), &mut o.inner, &INNER, "ng.inner.");
-            }
-            super::pick(ui, tx, "ng-hang", tx.t("ng.hanger"), &mut o.hanger, &HANGER, "ng.hang.");
-            if o.hanger != "none" {
-                num(ui, tx.t("ng.holeD"), &mut o.hole_d, 1.0, 100.0, 0.5, "mm");
-            }
-        }
-        // Symbole: aus der Liste anfügen, das gewählte in Größe/Drehung ändern oder entfernen
-        ui.label(tx.t("ng.symbols"));
-        let list = symbol_list();
-        let mut add = None;
-        ui.horizontal(|ui| {
-            let shown = list.iter().find(|(id, _)| *id == self.add).map(|(_, k)| tx.t(k)).unwrap_or_default();
-            egui::ComboBox::from_id_salt("ng-sym-add").selected_text(shown).show_ui(ui, |ui| {
-                for (id, k) in &list {
-                    ui.selectable_value(&mut self.add, id.clone(), tx.t(k));
-                }
-            });
-            if ui.button("+").clicked() {
-                add = Some(self.add.clone());
-            }
-        });
+        let o = &mut self.o;
+        // der Name groß über beide Spalten
+        form::wide(ui, "name", |ui| ui.add(egui::TextEdit::singleline(&mut o.text).char_limit(60).font(egui::FontId::proportional(16.0)).desired_width(form::FULL - 8.0)));
+        ui.label(tx.t("text.font"));
+        crate::textwin::font_combo(ui, tx, "ng-font", &mut o.font);
         ui.end_row();
-        if let Some(id) = add {
-            self.add_sym(id);
+        check(ui, tx.t("text.bold"), &mut o.bold);
+        // fertige Breite bestimmt dann die Höhe
+        super::num_on(ui, !(o.width > 0.0), tx.t("ng.height"), &mut o.height, 3.0, 1000.0, 1.0, "mm");
+        num(ui, tx.t("ng.width"), &mut o.width, 0.0, 2000.0, 1.0, "mm");
+        num(ui, tx.t("ng.spacing"), &mut o.spacing, -20.0, 100.0, 0.1, "mm");
+        num(ui, tx.t("ng.thicken"), &mut o.thicken, 0.0, 5.0, 0.1, "mm");
+        ui.label(tx.t("ng.score")).on_hover_text(tx.t("ng.scoreTip"));
+        super::tick(ui, true, &mut o.score);
+        super::pick(ui, tx, "ng-con", tx.t("ng.connect"), &mut o.connect, &CONNECT, "ng.con.");
+        if o.connect == "baseline" {
+            num(ui, tx.t("ng.bar"), &mut o.bar, 0.5, 100.0, 0.5, "mm");
         }
-        ui.label("");
-        if ui.button(tx.t("ng.ownSym")).clicked() {
-            self.pick_own();
+        if o.connect == "outline" {
+            num(ui, tx.t("ng.outline"), &mut o.outline, 0.3, 100.0, 0.5, "mm");
         }
-        ui.end_row();
+        // Symbole als Kacheln: ein Klick fügt an; das in der Vorschau gewählte in Größe und Drehung ändern oder entfernen
+        form::note(ui, tx.t("ng.symbols"), crate::theme::TEXT, false);
+        match form::wide(ui, "symbols", |ui| tiles_ui(ui, tx)) {
+            Some(Pick::Own) => self.pick_own(),
+            Some(Pick::Id(id)) => self.add_sym(id),
+            None => {}
+        }
         if self.own_none {
-            ui.label("");
-            ui.label(egui::RichText::new(tx.t("ng.ownNone")).color(crate::theme::WARNING));
-            ui.end_row();
+            form::note(ui, tx.t("ng.ownNone"), crate::theme::WARNING, false);
         }
         super::boxkit::hint(ui, tx.t("ng.symHint"));
-        if !self.o.syms.is_empty() {
-            let names: Vec<String> = self
-                .o
-                .syms
-                .iter()
-                .enumerate()
-                .map(|(i, q)| {
-                    let k = list.iter().find(|(id, _)| *id == q.id).map(|(_, k)| tx.t(k)).unwrap_or_else(|| tx.t("ng.ownSym"));
-                    format!("{}. {k}", i + 1)
-                })
-                .collect();
-            self.sel = self.sel.min(self.o.syms.len() - 1);
-            ui.label("");
-            egui::ComboBox::from_id_salt("ng-sym-sel").selected_text(names[self.sel].clone()).show_ui(ui, |ui| {
-                for (i, n) in names.iter().enumerate() {
-                    ui.selectable_value(&mut self.sel, i, n);
-                }
-            });
-            ui.end_row();
-            let q = &mut self.o.syms[self.sel];
+        self.sel = self.sel.filter(|&i| i < self.o.syms.len());
+        if let Some(i) = self.sel {
+            let q = &mut self.o.syms[i];
             let mut pct = js_round(q.s * 100.0);
             if num(ui, tx.t("ng.symSize"), &mut pct, 10.0, 400.0, 5.0, "%") {
                 q.s = mn(4.0, pct / 100.0);
             }
             num(ui, tx.t("ng.symRot"), &mut q.r, -360.0, 360.0, 15.0, "°");
             ui.label("");
-            if ui.button(tx.t("ng.symDel")).clicked() {
-                self.o.syms.remove(self.sel);
-                self.sel = 0;
+            if form::right(ui, |ui| ui.button(tx.t("ng.symDel")).clicked()) {
+                self.o.syms.remove(i);
+                self.sel = None;
             }
             ui.end_row();
+        }
+        let o = &mut self.o;
+        if o.connect == "outline" {
+            super::pick(ui, tx, "ng-inner", tx.t("ng.inner"), &mut o.inner, &INNER, "ng.inner.");
+        }
+        super::pick(ui, tx, "ng-hang", tx.t("ng.hanger"), &mut o.hanger, &HANGER, "ng.hang.");
+        if o.hanger != "none" {
+            num(ui, tx.t("ng.holeD"), &mut o.hole_d, 1.0, 100.0, 0.5, "mm");
         }
     }
     fn build(&self, c: &Ctx) -> GOut {
@@ -702,6 +727,17 @@ mod tests {
     #[test]
     fn calc_is_the_app_code() {
         assert_eq!(include_str!("name_calc.rs"), app_slice(), "name_calc.rs weicht von src-ui/name.rs ab – neu kopieren");
+    }
+
+    /// jede Kachel hat ein Bild im 100er-Feld und einen Namen
+    #[test]
+    fn every_symbol_tile_has_a_picture() {
+        assert!(tiles().len() > 20);
+        for t in tiles() {
+            let b = bounds(&t.rings);
+            assert!(!t.tris.is_empty() && b.x0 > -3.0 && b.x1 < 103.0 && b.y0 > -103.0 && b.y1 < 3.0, "{} {b:?}", t.id);
+        }
+        assert!(crate::gens::boxkit::missing(&tiles().iter().map(|t| t.key.clone()).collect::<Vec<_>>()).is_empty());
     }
 
     #[test]
@@ -851,7 +887,7 @@ mod tests {
         let mut g = NameGen::default();
         g.set_own(r#"<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="20mm" viewBox="0 0 40 20"><rect x="0" y="0" width="20" height="20"/><circle cx="30" cy="10" r="5"/><path d="M0 0 L5 5"/></svg>"#);
         assert_eq!((g.o.own.len(), g.o.own[1].len(), g.own_none), (2, 48, false));
-        assert_eq!((g.o.syms.len(), g.o.syms[1].id.as_str(), g.sel), (2, "own", 1));
+        assert_eq!((g.o.syms.len(), g.o.syms[1].id.as_str(), g.sel), (2, "own", Some(1)));
         let r = g.result(&g.o.read(), &mut fixed_need).unwrap().unwrap();
         assert!(!r.syms[1].is_empty());
         let back = NameGen { o: { let mut h = NameGen::default(); h.load(&g.save()); h.o }, ..Default::default() };

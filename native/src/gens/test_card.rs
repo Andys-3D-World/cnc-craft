@@ -286,9 +286,7 @@ impl Generator for TestCard {
         let tx = c.tx;
         crate::tcardread::button(ui, tx);
         if c.mode != "laser" {
-            ui.label("");
-            ui.add(egui::Label::new(egui::RichText::new(tx.t("tcard.notLaser")).color(crate::theme::WARNING)).wrap());
-            ui.end_row();
+            super::form::note(ui, tx.t("tcard.notLaser"), crate::theme::WARNING, false);
         }
         section(ui, tx.t("tcard.s.card"));
         let mut lt = self.o["laserType"].as_str().unwrap_or("other").to_string();
@@ -303,10 +301,9 @@ impl Generator for TestCard {
         self.text_field(ui, tx.t("tcard.machine"), "machine");
         let mut hd = self.o["header"].as_bool().unwrap_or(false);
         ui.label(tx.t("tcard.header")).on_hover_text(tx.t("tcard.headerTip"));
-        if ui.checkbox(&mut hd, "").on_hover_text(tx.t("tcard.headerTip")).changed() {
+        if super::tick(ui, true, &mut hd) {
             self.o.insert("header".into(), hd.into());
         }
-        ui.end_row();
         self.flag(ui, tx.t("tcard.outline"), "outline");
         self.num_row(ui, tx, &CELL);
         section(ui, tx.t("tcard.s.engrave"));
@@ -330,26 +327,22 @@ impl Generator for TestCard {
             let mut on = have.iter().any(|h| h == p);
             let tip = tx.t(&format!("tcard.read.{p}"));
             ui.label(tx.t(&format!("tcard.p.{p}"))).on_hover_text(&tip);
-            ui.checkbox(&mut on, "").on_hover_text(&tip);
-            ui.end_row();
+            super::tick(ui, true, &mut on);
             if on {
                 list.push(Value::from(p));
             }
         }
         self.o.insert("panels".into(), Value::Array(list));
         if self.panels().iter().any(|p| p == "focus") {
-            ui.label("");
-            ui.add(egui::Label::new(egui::RichText::new(format!("⚠ {}", tx.t("tcard.focusWarn"))).color(crate::theme::WARNING)).wrap());
-            ui.end_row();
+            super::form::note(ui, format!("⚠ {}", tx.t("tcard.focusWarn")), crate::theme::WARNING, false);
             for fd in &FOCUS {
                 self.num_row(ui, tx, fd);
             }
             let mut z = self.o["zConfirmed"].as_bool().unwrap_or(false);
             ui.label(tx.t("tcard.zConfirm"));
-            if ui.add_enabled(!self.z_lock, egui::Checkbox::without_text(&mut z)).changed() {
+            if super::tick(ui, !self.z_lock, &mut z) {
                 self.o.insert("zConfirmed".into(), z.into());
             }
-            ui.end_row();
             // Hinweis zur Leiter nur bei gültigen Werten
             let (st, n) = (f(&self.o, "focusStep"), f(&self.o, "focusSteps"));
             if valid(&self.o) && st.is_finite() && n.is_finite() {
@@ -357,13 +350,11 @@ impl Generator for TestCard {
                 hint(ui, tx.tv("tcard.focusInfo", &[("up", js_num(up)), ("n", js_num(n)), ("s", js_num(st))]));
             }
         }
-        ui.label("");
-        ui.collapsing(tx.t("tcard.helpTitle"), |ui| {
+        super::form::wide(ui, "help", |ui| ui.collapsing(tx.t("tcard.helpTitle"), |ui| {
             for i in 1..=6 {
                 ui.add(egui::Label::new(egui::RichText::new(format!("• {}", tx.t(&format!("tcard.help.{i}")))).small()).wrap());
             }
-        });
-        ui.end_row();
+        }));
     }
     fn build(&self, c: &Ctx) -> Out {
         let tx = c.tx;

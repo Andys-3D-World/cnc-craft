@@ -66,10 +66,8 @@ impl Generator for Qr {
     }
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
         let tx = c.tx;
-        ui.label("");
-        ui.add(egui::TextEdit::multiline(&mut self.text).desired_rows(3).desired_width(220.0));
+        super::form::wide(ui, "text", |ui| ui.add(egui::TextEdit::multiline(&mut self.text).desired_rows(3).desired_width(super::form::FULL - 8.0)));
         self.text = self.text.chars().take(MAX_TEXT).collect();
-        ui.end_row();
         pick(ui, tx, "qr-kind", tx.t("qr.kind"), &mut self.kind, &KINDS, "qr.kind.");
         let bars = self.kind != "qr";
         if bars {
