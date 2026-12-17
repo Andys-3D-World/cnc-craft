@@ -275,7 +275,15 @@ fn exact_edges(s: &Snap, h: &[f32], step: f64, q: &Cuts) -> Vec<Option<Edge>> {
                         let [x, y] = place(k);
                         if q.busy(x, y) {
                             let far = if down > up { lo } else { hi };
-                            if let Some((sh, n)) = (down.max(up) > step).then(|| q.snap(x, y, (z0 + far) as f64 * 0.5, most)).flatten() {
+                            if down.max(up) <= step {
+                                continue;
+                            }
+                            if let Some((sh, n)) = q.snap(x, y, (z0 + far) as f64 * 0.5, most) {
+                                // steile Schräge (V-Fräser) ist keine Wand: dort springt die Fläche nicht
+                                let side = |d: f64| q.height(x + sh[0] + n[0] * d, y + sh[1] + n[1] * d).unwrap_or(0.0);
+                                if !q.flat_only && side(1e-3) - side(-1e-3) < 0.3 * down.max(up) {
+                                    continue;
+                                }
                                 *e = Some(Edge { sh: [sh[0] / s.cell, sh[1] / s.cell], ang: (n[1].atan2(n[0]) / TAU + 0.5).rem_euclid(1.0), tip: false, wall: true, z: None, n: None });
                             }
                             continue;
@@ -286,7 +294,7 @@ fn exact_edges(s: &Snap, h: &[f32], step: f64, q: &Cuts) -> Vec<Option<Edge>> {
                                 return None;
                             }
                             let z = q.height(x, y).filter(|z| (z - z0 as f64).abs() < down.max(up))?;
-                            Some(Edge { sh: [0.0; 2], ang: 0.0, tip: false, wall: false, z: Some(z), n: Some(q.normal(x, y, 0.8 * s.cell)?) })
+                            Some(Edge { sh: [0.0; 2], ang: 0.0, tip: false, wall: false, z: Some(z), n: Some(q.normal(x, y, 1.6 * s.cell).or_else(|| q.normal(x, y, 0.8 * s.cell))?) })
                         };
                         if down.max(up) <= step {
                             // Loch, das an einer Schräge endet: sein Rand ist die Linie, an der die Schräge unten ankommt

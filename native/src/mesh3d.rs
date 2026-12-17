@@ -321,7 +321,8 @@ fn fs(i: VOut) -> @location(0) vec4<f32> {
       gy = vec2<f32>((i.p.y * dy.z - i.p.z * dy.y) / r2 * cyl, dy.x + dot(i.p.yz, dy.yz) / r);
       t = vec3<f32>(0.0, -i.p.z / r, i.p.y / r);
       b = normalize(cross(n, t));
-    } else if (abs(n.z) < 0.5) {
+    } else if (abs(n.z) < 0.44) {
+      // steil wie eine Wand. Die Grenze liegt zwischen den üblichen V-Fräsern: 60 Grad gibt genau 0,5, 45 Grad 0,38
       let f = smoothstep(-0.35, 0.35, abs(n.y) - abs(n.x));
       end = 1.0 - f;
       swap = min(f, 1.0 - f);
@@ -362,13 +363,14 @@ fn fs(i: VOut) -> @location(0) vec4<f32> {
   // ---- Karte über die Platte
   // gefräst: an der Kante auf der eigenen Seite lesen (Weg steht im Platz der Farbe), an der Wand davor
   let own = select(vec2<f32>(0.0), i.c.xy, mode < 1.5 && mk > 0.5 && mk < 1.5);
-  let q = (i.p.xy + select(own, n.xy * 0.5, abs(n.z) < 0.7) - pt.mv.xy) * pt.mv.zw;
+  let q = (i.p.xy + select(own, n.xy * 0.5, abs(n.z) < 0.68) - pt.mv.xy) * pt.mv.zw;
   let md = fwidth(i.p.xy) * pt.mv.zw;
   let m0 = textureSampleGrad(map, msamp, q, vec2<f32>(md.x, 0.0), vec2<f32>(0.0, md.y));
   if (mk > 0.5 && mk < 1.5) {
     ao = m0.b;
     lit = m0.a;
-    if (abs(n.z) > 0.7) {
+    // 90-Grad-Fräser: 0,707 – nicht genau auf die Grenze legen, sonst flimmert die Schräge
+    if (abs(n.z) > 0.68) {
       let a = (m0.rg - 0.50196) * 2.0;
       n = normalize(vec3<f32>(a, sqrt(max(1.0 - dot(a, a), 0.04))));
     } else {
