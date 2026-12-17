@@ -317,7 +317,7 @@ impl App {
                 rpsect::plain_row(ui, &tx.t(label), &tx.t(tip), |ui| {
                     let cur = crate::jsmath::js_num(crate::jsmath::js_round(cfg[*key].as_f64().unwrap_or(0.0) * k * 1000.0) / 1000.0);
                     let id = egui::Id::unique(("gp-field", i));
-                    let focused = ui.memory(|m| m.has_focus(id));
+                    let focused = crate::calcnum::typing(ui, id);
                     if !focused {
                         self.gp.fields[i] = cur.clone();
                     }

@@ -555,7 +555,7 @@ impl App {
         let num = |ui: &mut egui::Ui, bufs: &mut std::collections::HashMap<&'static str, String>, key: &'static str, label: &str, tip: &str, sets: &mut Vec<(&'static str, Value)>| {
             row(ui, label, tip, &mut |ui| {
                 let eid = egui::Id::unique(("plt-num", key));
-                let focused = ui.memory(|m| m.has_focus(eid));
+                let focused = crate::calcnum::typing(ui, eid);
                 let b = bufs.entry(key).or_insert_with(|| js_string(&s[key]));
                 if !focused {
                     *b = js_string(&s[key]);
@@ -616,7 +616,7 @@ impl App {
                 for (key, label) in [("upCmd", "plt.upCmd"), ("downCmd", "plt.downCmd")] {
                     ui.label(tx.t(label)).on_hover_text(tx.t("plt.cmdTip"));
                     let eid = egui::Id::unique(("plt-txt", key));
-                    let focused = ui.memory(|m| m.has_focus(eid));
+                    let focused = crate::calcnum::typing(ui, eid);
                     let b = bufs.entry(key).or_insert_with(|| js_string(&s[key]));
                     if !focused {
                         *b = js_string(&s[key]);

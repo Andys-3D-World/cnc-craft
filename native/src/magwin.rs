@@ -191,7 +191,7 @@ impl App {
             if let Some(t) = tip {
                 l.on_hover_text(t);
             }
-            let focused = ui.memory(|m| m.has_focus(id));
+            let focused = crate::calcnum::typing(ui, id);
             let b = self.tc.mag_bufs.entry(key.to_string()).or_default();
             if !focused {
                 *b = js_num(cur);
@@ -298,7 +298,7 @@ impl App {
                             for (i, v) in [s.x, s.y, s.z].into_iter().enumerate() {
                                 let key = format!("s{}-{i}", s.n);
                                 let id = egui::Id::unique(("mag-pos", key.clone()));
-                                let focused = ui.memory(|mm| mm.has_focus(id));
+                                let focused = crate::calcnum::typing(ui, id);
                                 let b = self.tc.mag_bufs.entry(key).or_default();
                                 if !focused {
                                     *b = if s.set { js_num(v) } else { String::new() };
@@ -386,7 +386,7 @@ impl App {
                     ui.horizontal(|ui| {
                         ui.label(RichText::new(t(label)).color(MUTED)).on_hover_text(t("mag.outTip"));
                         let id = egui::Id::unique(("mag-out", key));
-                        let focused = ui.memory(|mm| mm.has_focus(id));
+                        let focused = crate::calcnum::typing(ui, id);
                         let b = self.tc.mag_bufs.entry(key.to_string()).or_default();
                         if !focused {
                             *b = cur.clone();

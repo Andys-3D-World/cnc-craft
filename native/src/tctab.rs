@@ -709,7 +709,7 @@ impl App {
         let id = egui::Id::unique(("tc-field", k));
         let mut commit = None;
         rpsect::plain_row(ui, &self.tx.t(label), &self.tx.t(tip), |ui| {
-            let focused = ui.memory(|m| m.has_focus(id));
+            let focused = crate::calcnum::typing(ui, id);
             let b = self.tc.bufs.entry(k.to_string()).or_default();
             if !focused {
                 *b = cur.clone();

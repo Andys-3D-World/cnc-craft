@@ -19,7 +19,7 @@ pub const KEY: &str = "cnc_craft_sections";
 pub const START_CLOSED: [&str; 8] = ["rot.title", "stock.title", "pr.title", "ws.title", "gp.title", "vfd.title", "watch.title", "rem.title"];
 
 /// Schrift .prop-row (0,78 rem) und Felder
-const ROW: f32 = 10.14;
+pub const ROW: f32 = 10.14;
 /// Höhe eines Felds
 pub const FIELD_H: f32 = 24.0;
 

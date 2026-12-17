@@ -589,6 +589,8 @@ mod scanwin;
 mod curvetools;
 // weiche Kurve zwischen zwei Linien
 mod blendcurve;
+// Bezugspunkt für Lage und Größe
+mod refpoint;
 mod drawtools;
 mod genpost;
 mod imgcut;
@@ -1506,6 +1508,7 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         theme::set_middle(&ctx);
+        calcnum::tab_selects(&ctx);
         viewcube::set_labels(&ctx, &self.tx);
         self.lib_sync();
         self.safe_frame(&ctx);

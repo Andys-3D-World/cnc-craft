@@ -1338,10 +1338,10 @@ impl App {
     }
 
     /// Eingabefeld für eine Zahl; gibt den Wert zurück, wenn er übernommen werden soll (Enter oder Feld verlassen)
-    /// Felder 0–3 (Mitte X/Y, Breite, Höhe) mit mitlaufender Formel: zeigen den Wert, beim Anklicken die Formel (livevars.rs)
+    /// Felder 0–3 (Bezugspunkt X/Y, Breite, Höhe) mit mitlaufender Formel: zeigen den Wert, beim Anklicken die Formel (livevars.rs)
     fn size_field(&mut self, ui: &mut egui::Ui, k: usize, current: f64, vars: &crate::livevars::Vars) -> Option<Typed> {
         use crate::livevars::{self, KEYS};
-        let fx = livevars::of_sel(self.project.shapes(), &self.ed.sel, KEYS[k]);
+        let fx = livevars::of_sel(self.project.shapes(), &self.ed.sel, crate::refpoint::at(self.dt.opts.ref_point), KEYS[k]);
         let id = egui::Id::unique(("rp-field", k));
         let mm_text = fix(current, 2);
         let shown = crate::unitfld::to_field(&mm_text);
@@ -1377,7 +1377,7 @@ impl App {
 
     fn num_field(&mut self, ui: &mut egui::Ui, k: usize, current: Option<f64>, digits: usize, width: f32, warn: bool) -> Option<f64> {
         let id = egui::Id::unique(("rp-field", k));
-        let focused = ui.memory(|m| m.has_focus(id));
+        let focused = crate::calcnum::typing(ui, id);
         // Lage und Größe (Felder 0–3) sind Längen: bei Zoll in Zoll (unitfld.rs), gerechnet wird weiter in mm
         let len = k < 4 && crate::unitfld::inch();
         let mm_text = current.map_or(String::new(), |v| fix(v, digits));
@@ -1414,14 +1414,16 @@ impl App {
         }
         let Some(b) = self.ed.bounds(&self.project) else { return };
         let k = MM_TO_PX;
-        let (cx, cy, w, h) = ((b.min_x + b.max_x) / 2.0 / k, (b.min_y + b.max_y) / 2.0 / k, (b.max_x - b.min_x) / k, (b.max_y - b.min_y) / k);
+        let at = crate::refpoint::at(self.dt.opts.ref_point);
+        let (cx, cy, w, h) = (edit::along(b.min_x, b.max_x, at[0]) / k, edit::along(b.min_y, b.max_y, at[1]) / k, (b.max_x - b.min_x) / k, (b.max_y - b.min_y) / k);
         let mut apply: Vec<(usize, Typed)> = Vec::new();
         let vars = crate::livevars::Vars::of(&self.project);
         let t = self.tx.t("rp.properties");
         crate::rpsect::show(ui, "rp.properties", &t, true, |ui| {
+            self.ref_row(ui);
             // .rp-dims: zwei Spalten, Name links vom 62 breiten Feld
             let half = (ui.available_width() - 10.0) / 2.0;
-            for row in [[(0, "rp.centerX", cx), (1, "rp.centerY", cy)], [(2, "rp.width", w), (3, "rp.height", h)]] {
+            for row in [[(0, crate::refpoint::label_x(at), cx), (1, crate::refpoint::label_y(at), cy)], [(2, "rp.width", w), (3, "rp.height", h)]] {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 10.0;
                     for (i, key, v) in row {
@@ -1445,7 +1447,7 @@ impl App {
         for (i, v) in apply {
             let v = match v {
                 Typed::Number(v) => v,
-                Typed::Formula(text) => match self.ed.bind(&mut self.project, crate::livevars::KEYS[i], &text, self.st.lock_ratio) {
+                Typed::Formula(text) => match self.ed.bind(&mut self.project, at, crate::livevars::KEYS[i], &text, self.st.lock_ratio) {
                     Ok(()) => {
                         self.refresh(false);
                         continue;
@@ -1457,14 +1459,14 @@ impl App {
                 },
             };
             // die andere Seite hat eine eigene Formel: sie gilt, das Seitenverhältnis nicht
-            let other = |k: &str| crate::livevars::of_sel(self.project.shapes(), &self.ed.sel, k).is_some();
+            let other = |k: &str| crate::livevars::of_sel(self.project.shapes(), &self.ed.sel, at, k).is_some();
             let lock = self.st.lock_ratio && !(i == 2 && other("h")) && !(i == 3 && other("w"));
             match i {
-                0 => self.ed.set_center(&mut self.project, Some(v), None),
-                1 => self.ed.set_center(&mut self.project, None, Some(v)),
-                2 => self.ed.set_size(&mut self.project, Some(v), None, lock),
-                3 => self.ed.set_size(&mut self.project, None, Some(v), lock),
-                _ => self.ed.rotate_by(&mut self.project, v),
+                0 => self.ed.set_pos(&mut self.project, at, Some(v), None),
+                1 => self.ed.set_pos(&mut self.project, at, None, Some(v)),
+                2 => self.ed.set_size(&mut self.project, at, Some(v), None, lock),
+                3 => self.ed.set_size(&mut self.project, at, None, Some(v), lock),
+                _ => self.ed.rotate_by(&mut self.project, at, v),
             }
             self.refresh(false);
         }

@@ -680,7 +680,7 @@ impl App {
 /// Zahlenfeld der Leiste (.tb-num: 44 × 24, Mitte, mono 0.75rem); gibt den neuen Wert nach Enter / Verlassen
 pub fn tb_num(ui: &mut egui::Ui, id: &str, r: Rect, val: f64, buf: &mut String, tip: &str) -> Option<f64> {
     let id = egui::Id::unique(id);
-    let focused = ui.memory(|m| m.has_focus(id));
+    let focused = crate::calcnum::typing(ui, id);
     if !focused {
         *buf = js_num(val);
     }

@@ -4,12 +4,14 @@
 //! - Die Variablen gehören zum Projekt (`vars`: [{name, expr}] in der Projektdatei); eine Variable darf andere benutzen.
 //! - Formeln stehen an der Form: `fx` = {w, h, x, y, depth: Text; keep: Seitenverhältnis halten; grp: gilt für die ganze
 //!   Gruppe}. Maßzahlen (Abstand, Linie) tragen ihre Formel als `fx` im eigenen Eintrag (`cons`, `lineDims`).
-//! - Gerechnet wird immer in mm (3in geht als Zahl mit Einheit). x und y meinen die Mitte, wie die Felder rechts.
-//!   Beim Ändern der Größe bleibt die linke untere Ecke stehen.
+//! - Gerechnet wird immer in mm (3in geht als Zahl mit Einheit). x und y meinen den Bezugspunkt, der beim Eintippen galt
+//!   (`ax`, `ay`: 0 links/unten, 1 rechts/oben, ohne Angabe die Mitte). Beim Ändern der Größe bleibt der Bezugspunkt
+//!   `ox`, `oy` stehen (ohne Angabe die linke untere Ecke).
 //! - Wird ein Maß von Hand geändert, passt der Wert nicht mehr zur Formel: die Formel wird gelöst (`release`).
 //! - Lässt sich eine Formel nicht ausrechnen, bleibt der alte Wert stehen.
 //! Projekte ohne Variablen bleiben Zeichen für Zeichen gleich. Reine Rechnung (cargo test), nichts geht an die Maschine.
 use crate::calc;
+use crate::edit::along;
 use crate::measure::{self, DimRef};
 use crate::project::{Project, MM_TO_PX};
 use crate::shapes;
@@ -225,7 +227,7 @@ pub fn drop_key(s: &mut Value, key: &str) -> bool {
     let Some(o) = s.as_object_mut() else { return false };
     let Some(f) = o.get_mut(FX) else { return false };
     let was = f.as_object_mut().is_some_and(|f| f.shift_remove(key).is_some());
-    if !f.as_object().is_some_and(|f| f.keys().any(|k| k != "keep" && k != "grp")) {
+    if !f.as_object().is_some_and(|f| f.keys().any(|k| !["keep", "grp", "ax", "ay", "ox", "oy"].contains(&k.as_str()))) {
         o.shift_remove(FX);
     }
     was
@@ -262,11 +264,19 @@ fn members(list: &[Value], i: usize) -> Vec<usize> {
 fn bounds(list: &[Value], m: &[usize]) -> Option<shapes::Bounds> {
     shapes::group_bounds(&m.iter().map(|&k| list[k].clone()).collect::<Vec<_>>())
 }
-/// aktueller Wert eines Felds in mm
-fn measured(b: &shapes::Bounds, key: &str) -> f64 {
+/// Bezugspunkt an der Form (Anteil 0..1), sonst `or`
+fn anchor(s: &Value, key: &str, or: f64) -> f64 {
+    s.get(FX).and_then(|f| f.get(key)).and_then(Value::as_f64).filter(|v| (0.0..=1.0).contains(v)).unwrap_or(or)
+}
+/// Bezugspunkt der Lage-Formeln
+fn pos_at(s: &Value) -> [f64; 2] {
+    [anchor(s, "ax", 0.5), anchor(s, "ay", 0.5)]
+}
+/// aktueller Wert eines Felds in mm (x, y am Bezugspunkt `at`)
+fn measured(b: &shapes::Bounds, at: [f64; 2], key: &str) -> f64 {
     match key {
-        "x" => (b.min_x + b.max_x) / 2.0 / MM_TO_PX,
-        "y" => (b.min_y + b.max_y) / 2.0 / MM_TO_PX,
+        "x" => along(b.min_x, b.max_x, at[0]) / MM_TO_PX,
+        "y" => along(b.min_y, b.max_y, at[1]) / MM_TO_PX,
         "w" => (b.max_x - b.min_x) / MM_TO_PX,
         _ => (b.max_y - b.min_y) / MM_TO_PX,
     }
@@ -298,11 +308,12 @@ pub fn enforce(list: &mut [Value], vars: &Vars) -> bool {
         let want = |s: &Value, k: &str| get(s, k).and_then(|t| vars.field(k, t).ok());
         let m = members(list, i);
         let id = list[i]["id"].as_str().unwrap_or("").to_string();
-        // Größe, von der linken unteren Ecke aus
+        let at = pos_at(&list[i]);
+        // Größe, vom Bezugspunkt aus
         let (w, h) = (want(&list[i], "w"), want(&list[i], "h"));
         if w.is_some() || h.is_some() {
             if let Some(b) = bounds(list, &m) {
-                let f = |v: Option<f64>, k: &str| v.filter(|v| (v - measured(&b, k)).abs() > SAME && measured(&b, k) > 1e-9).map(|v| v / measured(&b, k));
+                let f = |v: Option<f64>, k: &str| v.filter(|v| (v - measured(&b, at, k)).abs() > SAME && measured(&b, at, k) > 1e-9).map(|v| v / measured(&b, at, k));
                 let (mut sx, mut sy) = (f(w, "w"), f(h, "h"));
                 let round = m.len() == 1 && list[i]["type"] == "circle";
                 if round || flag(&list[i], "keep") {
@@ -310,7 +321,8 @@ pub fn enforce(list: &mut [Value], vars: &Vars) -> bool {
                     sy = if h.is_none() || round { sx } else { sy };
                 }
                 if sx.is_some() || sy.is_some() {
-                    let op = json!({ "kind": "scale", "ox": b.min_x, "oy": b.min_y, "sx": sx.unwrap_or(1.0), "sy": sy.unwrap_or(1.0) });
+                    let (ox, oy) = (along(b.min_x, b.max_x, anchor(&list[i], "ox", 0.0)), along(b.min_y, b.max_y, anchor(&list[i], "oy", 0.0)));
+                    let op = json!({ "kind": "scale", "ox": ox, "oy": oy, "sx": sx.unwrap_or(1.0), "sy": sy.unwrap_or(1.0) });
                     changed |= transform(list, &m, &op);
                 }
             }
@@ -320,11 +332,11 @@ pub fn enforce(list: &mut [Value], vars: &Vars) -> bool {
             let Some(v) = entry_fx(&entries(&list[i], "lineDims")[k]).and_then(|t| vars.field("line", t).ok()) else { continue };
             changed |= measure::set_dim_value(list, &DimRef { kind: "line", shape_id: id.clone(), idx: k }, v).0;
         }
-        // Lage der Mitte
+        // Lage des Bezugspunkts
         let (x, y) = (want(&list[i], "x"), want(&list[i], "y"));
         if x.is_some() || y.is_some() {
             if let Some(b) = bounds(list, &m) {
-                let d = |v: Option<f64>, k: &str| v.map_or(0.0, |v| v - measured(&b, k));
+                let d = |v: Option<f64>, k: &str| v.map_or(0.0, |v| v - measured(&b, at, k));
                 let (dx, dy) = (d(x, "x"), d(y, "y"));
                 if dx.abs() > SAME || dy.abs() > SAME {
                     changed |= transform(list, &m, &json!({ "kind": "translate", "dx": dx * MM_TO_PX, "dy": dy * MM_TO_PX }));
@@ -377,7 +389,7 @@ pub fn release(list: &mut [Value], vars: &Vars) -> usize {
         let b = bounds(list, &members(list, i));
         for k in KEYS {
             let Some(t) = get(&list[i], k).map(str::to_string) else { continue };
-            if lost || b.as_ref().is_none_or(|b| off(measured(b, k), k, &t)) {
+            if lost || b.as_ref().is_none_or(|b| off(measured(b, pos_at(&list[i]), k), k, &t)) {
                 drop_key(&mut list[i], k);
                 n += 1;
             }
@@ -465,10 +477,14 @@ pub fn owner(list: &[Value], sel: &BTreeSet<usize>) -> Option<(usize, bool)> {
     Some((sel.iter().copied().find(|&i| flag(&list[i], "grp")).unwrap_or(first), true))
 }
 
-/// Formel eines Maß-Felds der Auswahl
-pub fn of_sel(list: &[Value], sel: &BTreeSet<usize>, key: &str) -> Option<String> {
+/// Formel eines Maß-Felds der Auswahl; bei x und y nur, wenn sie für den Bezugspunkt `at` gilt
+pub fn of_sel(list: &[Value], sel: &BTreeSet<usize>, at: [f64; 2], key: &str) -> Option<String> {
     let (i, grp) = owner(list, sel)?;
     if grp != flag(&list[i], "grp") {
+        return None;
+    }
+    let own = pos_at(&list[i]);
+    if (key == "x" && own[0] != at[0]) || (key == "y" && own[1] != at[1]) {
         return None;
     }
     get(&list[i], key).map(str::to_string)
@@ -485,7 +501,7 @@ pub enum No {
 }
 
 /// Formel an ein Maß-Feld der Auswahl hängen und gleich anwenden
-pub fn bind(list: &mut Vec<Value>, sel: &BTreeSet<usize>, vars: &Vars, key: &str, text: &str, keep: bool) -> Result<(), No> {
+pub fn bind(list: &mut Vec<Value>, sel: &BTreeSet<usize>, vars: &Vars, at: [f64; 2], key: &str, text: &str, keep: bool) -> Result<(), No> {
     let v = vars.field(key, text).map_err(No::Calc)?;
     let Some((i, grp)) = owner(list, sel) else { return Err(No::Once(v)) };
     let before = list.clone();
@@ -497,6 +513,20 @@ pub fn bind(list: &mut Vec<Value>, sel: &BTreeSet<usize>, vars: &Vars, key: &str
     set_key(&mut list[i], key, json!(clean(text)));
     if grp {
         set_key(&mut list[i], "grp", json!(true));
+    }
+    // Bezugspunkt merken, wo er nicht der übliche ist (so bleiben Projekte von vorher gleich)
+    let marks: &[(&str, f64, f64)] = match key {
+        "x" => &[("ax", at[0], 0.5)],
+        "y" => &[("ay", at[1], 0.5)],
+        "w" | "h" => &[("ox", at[0], 0.0), ("oy", at[1], 0.0)],
+        _ => &[],
+    };
+    for (k, v, usual) in marks {
+        if v != usual {
+            set_key(&mut list[i], k, json!(v));
+        } else if let Some(f) = list[i][FX].as_object_mut() {
+            f.shift_remove(*k);
+        }
     }
     if key == "w" || key == "h" {
         let other = if key == "w" { "h" } else { "w" };
@@ -552,7 +582,7 @@ pub fn bind_dim(list: &mut Vec<Value>, rf: &DimRef, vars: &Vars, text: &str) -> 
         "cons" => "cons",
         _ => {
             let key = if entries(&list[i], "dims").get(rf.idx).is_some_and(|d| d["axis"] == "x") { "w" } else { "h" };
-            return bind(list, &[i].into(), vars, key, text, false);
+            return bind(list, &[i].into(), vars, [0.0, 0.0], key, text, false);
         }
     };
     let v = vars.field(rf.kind, text).map_err(No::Calc)?;
@@ -658,7 +688,7 @@ mod tests {
     }
     fn size(s: &Value) -> [f64; 4] {
         let b = shapes::shape_bounds(s).unwrap();
-        KEYS.map(|k| (measured(&b, k) * 1e6).round() / 1e6)
+        KEYS.map(|k| (measured(&b, [0.5, 0.5], k) * 1e6).round() / 1e6)
     }
     fn project(shapes: Vec<Value>) -> Project {
         let mut p = Project::empty();
@@ -737,8 +767,8 @@ mod tests {
         let mut ed = Editor::new(3);
         set(&mut ed, &mut p, &[("breite", "100"), ("rand", "5")]);
         ed.sel = [0].into();
-        assert_eq!(ed.bind(&mut p, "w", "breite/2 - rand", false), Ok(()));
-        assert_eq!(ed.bind(&mut p, "x", "breite", false), Ok(()));
+        assert_eq!(ed.bind(&mut p, [0.0, 0.0], "w", "breite/2 - rand", false), Ok(()));
+        assert_eq!(ed.bind(&mut p, [0.5, 0.5], "x", "breite", false), Ok(()));
         assert_eq!(ed.bind_depth(&mut p, "-rand"), Ok(()));
         assert_eq!(size(&p.shapes()[0]), [100.0, 35.0, 45.0, 30.0]);
         assert_eq!(p.shapes()[0]["millingDepth"], -5);
@@ -765,10 +795,10 @@ mod tests {
         let mut ed = Editor::new(3);
         set(&mut ed, &mut p, &[("b", "50")]);
         ed.sel = [0].into();
-        ed.bind(&mut p, "w", "b", false).unwrap();
-        ed.bind(&mut p, "x", "b*2", false).unwrap();
+        ed.bind(&mut p, [0.0, 0.0], "w", "b", false).unwrap();
+        ed.bind(&mut p, [0.5, 0.5], "x", "b*2", false).unwrap();
         // Höhe tippen: Breite und Lage bleiben Formeln
-        ed.set_size(&mut p, None, Some(12.0), false);
+        ed.set_size(&mut p, [0.0, 0.0], None, Some(12.0), false);
         assert_eq!((get(&p.shapes()[0], "w"), get(&p.shapes()[0], "x")), (Some("b"), Some("b*2")));
         // Kopie daneben: die Lage passt nicht mehr, die Breite schon
         assert_eq!(ed.copy(&p), 1);
@@ -776,9 +806,9 @@ mod tests {
         assert_eq!((get(&p.shapes()[1], "w"), get(&p.shapes()[1], "x")), (Some("b"), None));
         // Zahl statt Formel: auch wenn sie gerade gleich ist
         ed.sel = [0].into();
-        ed.set_size(&mut p, Some(50.0), None, false);
+        ed.set_size(&mut p, [0.0, 0.0], Some(50.0), None, false);
         assert_eq!((get(&p.shapes()[0], "w"), get(&p.shapes()[0], "x")), (None, Some("b*2")));
-        ed.set_center(&mut p, Some(7.0), None);
+        ed.set_pos(&mut p, [0.5, 0.5], Some(7.0), None);
         assert!(p.shapes()[0].get(FX).is_none());
         assert_eq!(size(&p.shapes()[0])[0], 7.0);
     }
@@ -793,34 +823,34 @@ mod tests {
         let mut ed = Editor::new(3);
         set(&mut ed, &mut p, &[("b", "80")]);
         ed.sel = [0].into();
-        ed.bind(&mut p, "w", "b", true).unwrap();
+        ed.bind(&mut p, [0.0, 0.0], "w", "b", true).unwrap();
         assert_eq!(size(&p.shapes()[0])[2..], [80.0, 60.0]);
         set(&mut ed, &mut p, &[("b", "20")]);
         assert_eq!(size(&p.shapes()[0])[2..], [20.0, 15.0]);
         // zweite Seite bekommt eine eigene Formel: kein Verhältnis mehr
         ed.sel = [0].into();
-        ed.bind(&mut p, "h", "b*2", true).unwrap();
+        ed.bind(&mut p, [0.0, 0.0], "h", "b*2", true).unwrap();
         assert_eq!(size(&p.shapes()[0])[2..], [20.0, 40.0]);
         // Kreis bleibt rund
         ed.sel = [3].into();
-        ed.bind(&mut p, "h", "b", false).unwrap();
+        ed.bind(&mut p, [0.0, 0.0], "h", "b", false).unwrap();
         assert_eq!(size(&p.shapes()[3])[2..], [20.0, 20.0]);
         // Gruppe: gilt für den ganzen Rahmen, jedes Mitglied geht mit
         ed.sel = [1, 2].into();
         // ein Kreis lässt sich nicht nur in eine Richtung strecken: ohne festes Seitenverhältnis bleibt alles, wie es war
         let was = p.shapes().to_vec();
-        assert_eq!(ed.bind(&mut p, "w", "b*3", false), Err(No::Cannot));
+        assert_eq!(ed.bind(&mut p, [0.0, 0.0], "w", "b*3", false), Err(No::Cannot));
         assert_eq!(p.shapes(), was.as_slice());
-        ed.bind(&mut p, "w", "b*3", true).unwrap();
-        let g = |p: &Project| measured(&bounds(p.shapes(), &[1, 2]).unwrap(), "w");
+        ed.bind(&mut p, [0.0, 0.0], "w", "b*3", true).unwrap();
+        let g = |p: &Project| measured(&bounds(p.shapes(), &[1, 2]).unwrap(), [0.5, 0.5], "w");
         assert!((g(&p) - 60.0).abs() < 1e-6);
         set(&mut ed, &mut p, &[("b", "10")]);
         assert!((g(&p) - 30.0).abs() < 1e-6);
         assert_eq!(size(&p.shapes()[3])[2..], [10.0, 10.0]);
         // mehrere Teile: nur einmal ausgerechnet, keine Formel
         ed.sel = [0, 3].into();
-        assert_eq!(ed.bind(&mut p, "w", "b*3", false), Err(No::Once(30.0)));
-        assert_eq!(ed.bind(&mut p, "w", "b*0", false), Err(No::Calc(E::Range)));
+        assert_eq!(ed.bind(&mut p, [0.0, 0.0], "w", "b*3", false), Err(No::Once(30.0)));
+        assert_eq!(ed.bind(&mut p, [0.0, 0.0], "w", "b*0", false), Err(No::Calc(E::Range)));
     }
 
     #[test]

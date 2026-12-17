@@ -91,6 +91,34 @@ pub fn leave(buf: &mut String, r: &egui::Response) -> egui::Response {
     r.clone()
 }
 
+/// Wird das Feld bearbeitet? Auch noch in dem Bild, in dem es den Fokus gerade abgegeben hat: Umschalt+Tab oder ein Klick
+/// in ein Feld weiter oben geben ihn ab, BEVOR dieses Feld an der Reihe ist. Wer den Puffer dann schon neu füllt, verliert
+/// das Getippte
+pub fn typing(ui: &egui::Ui, id: egui::Id) -> bool {
+    ui.memory(|m| m.has_focus(id) || m.had_focus_last_frame(id))
+}
+
+/// einmal je Bild: kommt man mit Tab in ein Textfeld, ist der Inhalt markiert und die nächste Zahl ersetzt ihn
+/// (sonst wird aus „60“ und getippter „50“ ein „6050“). Mehrzeilige Felder bleiben, wie sie sind
+pub fn tab_selects(ctx: &egui::Context) {
+    use egui::text::{CCursor, CCursorRange};
+    let key = egui::Id::unique("tab-selects");
+    let (now, via) = ctx.memory(|m| (m.focused(), m.focused_via()));
+    let old: Option<egui::Id> = ctx.data(|d| d.get_temp(key)).flatten();
+    if now == old {
+        return;
+    }
+    ctx.data_mut(|d| d.insert_temp(key, now));
+    let Some(id) = now.filter(|_| matches!(via, Some(egui::FocusDirection::Next | egui::FocusDirection::Previous))) else { return };
+    if ctx.read_response(id).is_none_or(|r| r.rect.height() > 40.0) {
+        return;
+    }
+    if let Some(mut st) = egui::TextEdit::load_state(ctx, id) {
+        st.cursor.set_char_range(Some(CCursorRange::two(CCursor::new(0), CCursor::new(100_000))));
+        st.store(ctx, id);
+    }
+}
+
 /// Zahlenfeld (DragValue), in dem man rechnen kann; übernommen wird erst bei Enter oder beim Verlassen
 pub fn dv(d: egui::DragValue<'_>) -> egui::DragValue<'_> {
     d.custom_parser(eval).update_while_editing(false)
@@ -122,5 +150,54 @@ mod tests {
         for t in ["100/", "4-1", "dicke", "(2", "a=3", "2*3"] {
             assert!(is_calc(t), "{t}");
         }
+    }
+
+    /// Drei Felder: ins mittlere „42“ tippen, es auf `how` verlassen („tab“, „back“, „click“ = Feld darüber) und dort „7“ tippen
+    fn leave_field(how: &str) -> [String; 3] {
+        use egui::{Event, Key, Modifiers, PointerButton};
+        let ctx = egui::Context::default();
+        let mut v = ["10", "20", "30"].map(String::from);
+        let mut buf: [String; 3] = Default::default();
+        let mut rects = [egui::Rect::NOTHING; 3];
+        for step in 0..20 {
+            let mouse = |r: egui::Rect, pressed: bool| vec![Event::PointerMoved(r.center()), Event::PointerButton { pos: r.center(), button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE }];
+            let key = |key: Key, modifiers: Modifiers| vec![Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers }];
+            let events = match (step, how) {
+                (2, _) => mouse(rects[1], true),
+                (3, _) => mouse(rects[1], false),
+                (5, _) => key(Key::A, Modifiers::COMMAND),
+                (6, _) => vec![Event::Text("42".into())],
+                (8, "tab") => key(Key::Tab, Modifiers::NONE),
+                (8, "back") => key(Key::Tab, Modifiers::SHIFT),
+                (8, "click") => mouse(rects[0], true),
+                (9, "click") => mouse(rects[0], false),
+                (12, "tab" | "back") => vec![Event::Text("7".into())],
+                (14, _) => key(Key::Enter, Modifiers::NONE),
+                _ => vec![],
+            };
+            let input = egui::RawInput { events, time: Some(step as f64 * 0.05), screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 300.0))), ..Default::default() };
+            let _ = ctx.run_ui(input, |ui| {
+                tab_selects(ui.ctx());
+                for i in 0..3 {
+                    let id = egui::Id::unique(("leave-field", i));
+                    if !typing(ui, id) {
+                        buf[i] = v[i].clone();
+                    }
+                    let r = ui.add(egui::TextEdit::singleline(&mut buf[i]).id(id));
+                    rects[i] = r.rect;
+                    if r.lost_focus() {
+                        v[i] = buf[i].clone();
+                    }
+                }
+            });
+        }
+        v
+    }
+
+    #[test]
+    fn leaving_a_field_keeps_the_number_and_tab_replaces_the_next() {
+        assert_eq!(leave_field("tab"), ["10", "42", "7"]);
+        assert_eq!(leave_field("back"), ["7", "42", "30"]);
+        assert_eq!(leave_field("click"), ["10", "42", "30"]);
     }
 }

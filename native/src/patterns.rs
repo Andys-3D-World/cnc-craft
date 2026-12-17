@@ -1087,7 +1087,7 @@ mod tests {
         ed.change(&mut p, |l, _, _| shapes::translate_shape(&mut l[0], 10.0, 4.0));
         assert_eq!(x_of(&p.shapes()[1]), 60.0);
         // Original breiter: der freie Abstand bleibt
-        ed.set_size(&mut p, Some(30.0), None, false);
+        ed.set_size(&mut p, [0.0, 0.0], Some(30.0), None, false);
         assert!((x_of(&p.shapes()[1]) - x_of(&p.shapes()[0]) - 70.0).abs() < 1e-9);
         exact(&p, &id);
         assert!(ed.notes.is_empty(), "{:?}", ed.notes.len());
@@ -1171,11 +1171,11 @@ mod tests {
             for act in 0..5 {
                 let b = ed.bounds(&p).unwrap();
                 match act {
-                    0 => ed.set_center(&mut p, Some(77.0), Some(33.0)),
-                    1 => ed.rotate_by(&mut p, 90.0),
-                    2 => ed.rotate_by(&mut p, 33.0),
+                    0 => ed.set_pos(&mut p, [0.5, 0.5], Some(77.0), Some(33.0)),
+                    1 => ed.rotate_by(&mut p, [0.5, 0.5], 90.0),
+                    2 => ed.rotate_by(&mut p, [0.5, 0.5], 33.0),
                     3 => ed.transform(&mut p, "mirrorH"),
-                    _ => ed.set_size(&mut p, Some((b.max_x - b.min_x) / MM_TO_PX * 1.5), None, true),
+                    _ => ed.set_size(&mut p, [0.0, 0.0], Some((b.max_x - b.min_x) / MM_TO_PX * 1.5), None, true),
                 }
                 assert!(ed.notes.is_empty(), "{kind} {act}: {}", ed.notes[0].key);
                 assert!(p.shapes().iter().all(|s| pat_id(s) == Some(&id)), "{kind} {act}");
@@ -1191,7 +1191,7 @@ mod tests {
         // gerades Raster in der Breite gezogen: die Abstände gehen mit
         let (mut p, mut ed, id) = made("grid");
         ed.select_all(&p);
-        ed.set_size(&mut p, Some(140.0), None, false);
+        ed.set_size(&mut p, [0.0, 0.0], Some(140.0), None, false);
         assert!(ed.notes.is_empty());
         assert!((of(p.shapes(), &id).unwrap().o.gap_x - 10.0).abs() < 1e-9);
     }
@@ -1290,11 +1290,11 @@ mod tests {
         eprintln!("anlegen {:?}", t.elapsed());
         ed.sel = [0].into();
         let t = std::time::Instant::now();
-        ed.set_center(&mut p, Some(5.0), None);
+        ed.set_pos(&mut p, [0.5, 0.5], Some(5.0), None);
         eprintln!("Original verschieben {:?}", t.elapsed());
         ed.select_all(&p);
         let t = std::time::Instant::now();
-        ed.set_center(&mut p, Some(500.0), None);
+        ed.set_pos(&mut p, [0.5, 0.5], Some(500.0), None);
         eprintln!("alles verschieben {:?}", t.elapsed());
         assert!(p.shapes().len() == 2500 && p.shapes().iter().all(|s| pat_id(s) == Some(&id)));
     }
@@ -1382,18 +1382,18 @@ mod tests {
             ed.change(&mut p, |l, _, _| shapes::rotate_shape(&mut l[k], 10.0, 10.0, 0.4));
             whole(&p, &ed, &id, n, "Original gedreht");
             ed.sel = [k].into();
-            ed.set_size(&mut p, Some(33.0), None, false);
+            ed.set_size(&mut p, [0.0, 0.0], Some(33.0), None, false);
             whole(&p, &ed, &id, n, "Original breiter");
             // alles zusammen
             for act in 0..5 {
                 ed.select_all(&p);
                 let b = ed.bounds(&p).unwrap();
                 match act {
-                    0 => ed.set_center(&mut p, Some(77.0), Some(33.0)),
-                    1 => ed.rotate_by(&mut p, 33.0),
+                    0 => ed.set_pos(&mut p, [0.5, 0.5], Some(77.0), Some(33.0)),
+                    1 => ed.rotate_by(&mut p, [0.5, 0.5], 33.0),
                     2 => ed.transform(&mut p, "mirrorH"),
-                    3 => ed.set_size(&mut p, Some((b.max_x - b.min_x) / MM_TO_PX * 1.5), None, true),
-                    _ => ed.set_size(&mut p, Some((b.max_x - b.min_x) / MM_TO_PX * 1.3), None, false),
+                    3 => ed.set_size(&mut p, [0.0, 0.0], Some((b.max_x - b.min_x) / MM_TO_PX * 1.5), None, true),
+                    _ => ed.set_size(&mut p, [0.0, 0.0], Some((b.max_x - b.min_x) / MM_TO_PX * 1.3), None, false),
                 }
                 whole(&p, &ed, &id, n, &format!("alles {act} {remove}"));
             }

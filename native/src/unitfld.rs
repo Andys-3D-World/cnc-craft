@@ -225,7 +225,7 @@ pub fn text_field(ui: &mut egui::Ui, id: egui::Id, buf: &mut String, kind: Optio
         return r.lost_focus() && !ui.input(|i| i.key_pressed(egui::Key::Escape));
     }
     let did = id.with("unit-shown");
-    let focused = ui.memory(|m| m.has_focus(id));
+    let focused = crate::calcnum::typing(ui, id);
     let mut shown: String = ui.data(|d| d.get_temp(did)).filter(|_| focused).unwrap_or_else(|| to_field(buf));
     let r = ui.add_enabled(enabled, te(&mut shown).id(id));
     ui.data_mut(|d| d.insert_temp(did, shown.clone()));

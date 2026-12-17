@@ -122,7 +122,7 @@ fn field_id(name: &str) -> egui::Id {
 /// Zahlenfeld einer Seite: zeigt `shown`, solange es nicht bearbeitet wird; Some(text) = übernehmen
 pub(crate) fn num_in(ui: &mut egui::Ui, name: &str, shown: String, enabled: bool) -> Option<String> {
     let id = field_id(name);
-    let focused = ui.memory(|m| m.has_focus(id));
+    let focused = crate::calcnum::typing(ui, id);
     PAGE.with(|p| {
         let mut p = p.borrow_mut();
         let buf = p.text.entry(name.to_string()).or_default();

@@ -655,7 +655,7 @@ enum Act {
 
 fn num_edit(ui: &mut egui::Ui, bufs: &mut HashMap<String, String>, id: &str, val: &str, w: f32, bad: bool) -> (Option<String>, bool) {
     let eid = egui::Id::unique(("lt-num", id));
-    let focused = ui.memory(|m| m.has_focus(eid));
+    let focused = crate::calcnum::typing(ui, eid);
     let b = bufs.entry(id.to_string()).or_insert_with(|| val.to_string());
     if !focused {
         *b = val.to_string();
@@ -920,7 +920,7 @@ fn lathe_ui(ctx: &egui::Context, tx: &Texts, w: &mut LatheWin, shapes: &[Value])
                                 let id = format!("tool-{i}-name");
                                 let (ch, _) = {
                                     let eid = egui::Id::unique(("lt-name", i));
-                                    let focused = ui.memory(|m| m.has_focus(eid));
+                                    let focused = crate::calcnum::typing(ui, eid);
                                     let b = bufs.entry(id.clone()).or_insert_with(|| x.name.clone());
                                     if !focused {
                                         *b = x.name.clone();

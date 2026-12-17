@@ -582,7 +582,7 @@ impl App {
         let id = egui::Id::unique(("pr-field", k));
         let mut commit = None;
         rpsect::plain_row(ui, &self.tx.t(label), &self.tx.t(tip), |ui| {
-            let focused = ui.memory(|m| m.has_focus(id));
+            let focused = crate::calcnum::typing(ui, id);
             let b = self.probe.bufs.entry(k.to_string()).or_default();
             if !focused {
                 *b = cur.clone();
@@ -807,7 +807,7 @@ impl App {
         let id = egui::Id::unique(("xyp-field", k));
         let mut commit = None;
         rpsect::plain_row(ui, &self.tx.t(label), &self.tx.t(tip), |ui| {
-            let focused = ui.memory(|m| m.has_focus(id));
+            let focused = crate::calcnum::typing(ui, id);
             let b = self.probe.bufs.entry(format!("xy-{k}")).or_default();
             if !focused {
                 *b = cur.clone();
@@ -1022,7 +1022,7 @@ impl App {
             for (i, a) in ["X", "Y"].iter().enumerate() {
                 let cur = [self.probe.off.0, self.probe.off.1][i].map(js_num).unwrap_or_default();
                 let id = egui::Id::unique(("camz-off", i));
-                let focused = ui.memory(|m| m.has_focus(id));
+                let focused = crate::calcnum::typing(ui, id);
                 let b = self.probe.bufs.entry(format!("cam{i}")).or_default();
                 if !focused {
                     *b = cur;

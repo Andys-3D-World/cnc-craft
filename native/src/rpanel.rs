@@ -717,7 +717,7 @@ fn field_id(name: &str) -> egui::Id {
     egui::Id::unique(("rp-panel-field", name))
 }
 pub(crate) fn focused(ui: &egui::Ui, name: &str) -> bool {
-    ui.memory(|m| m.has_focus(field_id(name)))
+    crate::calcnum::typing(ui, field_id(name))
 }
 /// Textfeld; true = übernehmen (Enter oder Feld verlassen, nicht mit Escape)
 /// Steht das Feld in einer Zeile mit Einheit (oder ist es die Frästiefe), zeigt es bei Zoll Zoll; buf bleibt mm

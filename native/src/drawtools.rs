@@ -56,6 +56,8 @@ pub struct Opts {
     pub corner_chamfer: bool,
     /// weiche Kurve: Stärke in Prozent (blendcurve.rs)
     pub blend_strength: f64,
+    /// Bezugspunkt der Felder für Lage und Größe: 0 oben links … 4 Mitte … 8 unten rechts (refpoint.rs)
+    pub ref_point: usize,
     pub con_kind: String,
     /// alles, was die App sonst noch darin speichert (snapGrid, gridStep, showTools …) – bleibt erhalten
     raw: Map<String, Value>,
@@ -75,6 +77,7 @@ impl Default for Opts {
             corner_size: 3.0,
             corner_chamfer: false,
             blend_strength: 100.0,
+            ref_point: crate::refpoint::MIDDLE,
             con_kind: "h".into(),
             raw: Map::new(),
         }
@@ -109,6 +112,7 @@ impl Opts {
         o.corner_size = n("cornerSize", o.corner_size);
         o.corner_chamfer = b("cornerChamfer", o.corner_chamfer);
         o.blend_strength = clamp_opt("blendStrength", n("blendStrength", o.blend_strength), o.blend_strength);
+        o.ref_point = n("refPoint", o.ref_point as f64).clamp(0.0, 8.0) as usize;
         if let Some(k) = m.get("conKind").and_then(Value::as_str) {
             o.con_kind = k.to_string();
         }
@@ -139,6 +143,9 @@ impl Opts {
         m.insert("conKind".into(), json!(self.con_kind));
         if self.blend_strength != 100.0 || m.contains_key("blendStrength") {
             m.insert("blendStrength".into(), jnum(self.blend_strength));
+        }
+        if self.ref_point != crate::refpoint::MIDDLE || m.contains_key("refPoint") {
+            m.insert("refPoint".into(), json!(self.ref_point));
         }
         m.insert("ortho".into(), json!(self.ortho));
         serde_json::to_string(&Value::Object(m)).unwrap_or_default()

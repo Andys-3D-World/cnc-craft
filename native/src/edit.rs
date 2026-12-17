@@ -307,10 +307,10 @@ impl Editor {
     }
 
     /// Formel an ein Maß-Feld der Auswahl (x, y, w, h)
-    pub fn bind(&mut self, p: &mut Project, key: &str, text: &str, keep: bool) -> Result<(), livevars::No> {
+    pub fn bind(&mut self, p: &mut Project, at: [f64; 2], key: &str, text: &str, keep: bool) -> Result<(), livevars::No> {
         let vars = Vars::of(p);
         let mut r = Ok(());
-        self.change(p, |shapes, sel, _| r = livevars::bind(shapes, sel, &vars, key, text, keep));
+        self.change(p, |shapes, sel, _| r = livevars::bind(shapes, sel, &vars, at, key, text, keep));
         r
     }
 
@@ -611,31 +611,31 @@ impl Editor {
         self.apply_op(p, &op);
     }
 
-    /// Drehen um die Mitte der Auswahl, Grad (positiv = gegen den Uhrzeigersinn)
-    pub fn rotate_by(&mut self, p: &mut Project, deg: f64) {
+    /// Drehen um den Bezugspunkt der Auswahl, Grad (positiv = gegen den Uhrzeigersinn)
+    pub fn rotate_by(&mut self, p: &mut Project, at: [f64; 2], deg: f64) {
         let Some(b) = self.bounds(p) else { return };
         if !deg.is_finite() || deg == 0.0 {
             return;
         }
-        let op = json!({ "kind": "rotate", "cx": (b.min_x + b.max_x) / 2.0, "cy": (b.min_y + b.max_y) / 2.0, "angle": deg.to_radians() });
+        let op = json!({ "kind": "rotate", "cx": along(b.min_x, b.max_x, at[0]), "cy": along(b.min_y, b.max_y, at[1]), "angle": deg.to_radians() });
         self.apply_op(p, &op);
     }
 
-    /// Mitte der Auswahl auf (x, y) in mm
-    pub fn set_center(&mut self, p: &mut Project, x_mm: Option<f64>, y_mm: Option<f64>) {
+    /// Bezugspunkt der Auswahl auf (x, y) in mm; `at` = Anteil von links und von unten (0, 0,5 oder 1)
+    pub fn set_pos(&mut self, p: &mut Project, at: [f64; 2], x_mm: Option<f64>, y_mm: Option<f64>) {
         let Some(b) = self.bounds(p) else { return };
         let k = crate::project::MM_TO_PX;
-        let dx = x_mm.map_or(0.0, |x| x * k - (b.min_x + b.max_x) / 2.0);
-        let dy = y_mm.map_or(0.0, |y| y * k - (b.min_y + b.max_y) / 2.0);
+        let dx = x_mm.map_or(0.0, |x| x * k - along(b.min_x, b.max_x, at[0]));
+        let dy = y_mm.map_or(0.0, |y| y * k - along(b.min_y, b.max_y, at[1]));
         let drop: Vec<&str> = [("x", x_mm.is_some()), ("y", y_mm.is_some())].iter().filter(|k| k.1).map(|k| k.0).collect();
         if dx.is_finite() && dy.is_finite() {
             self.apply_typed(p, (dx != 0.0 || dy != 0.0).then(|| json!({ "kind": "translate", "dx": dx, "dy": dy })), &drop);
         }
     }
 
-    /// Breite/Höhe der Auswahl in mm, von der linken unteren Ecke aus (bleibt auf dem Bett, wie propin.rs);
+    /// Breite/Höhe der Auswahl in mm; der Bezugspunkt `at` bleibt stehen;
     /// `keep` = Seitenverhältnis halten
-    pub fn set_size(&mut self, p: &mut Project, w_mm: Option<f64>, h_mm: Option<f64>, keep: bool) {
+    pub fn set_size(&mut self, p: &mut Project, at: [f64; 2], w_mm: Option<f64>, h_mm: Option<f64>, keep: bool) {
         let Some(b) = self.bounds(p) else { return };
         let k = crate::project::MM_TO_PX;
         let (w, h) = (b.max_x - b.min_x, b.max_y - b.min_y);
@@ -655,7 +655,7 @@ impl Editor {
             return;
         }
         let drop: Vec<&str> = [("w", w_mm.is_some() || keep), ("h", h_mm.is_some() || keep)].iter().filter(|k| k.1).map(|k| k.0).collect();
-        self.apply_typed(p, (sx != 1.0 || sy != 1.0).then(|| json!({ "kind": "scale", "ox": b.min_x, "oy": b.min_y, "sx": sx, "sy": sy })), &drop);
+        self.apply_typed(p, (sx != 1.0 || sy != 1.0).then(|| json!({ "kind": "scale", "ox": along(b.min_x, b.max_x, at[0]), "oy": along(b.min_y, b.max_y, at[1]), "sx": sx, "sy": sy })), &drop);
     }
 
     /// Getippte Zahl: die Formel dieses Felds fällt weg, die übrigen Formeln der Form gelten weiter
@@ -910,6 +910,17 @@ pub fn circle(seed: &mut u64, cx: f64, cy: f64, r: f64) -> Value {
     json!({ "id": new_id(seed), "type": "circle", "x": cx, "y": cy, "w": r, "h": r, "rotation": 0, "millingMode": "outside", "millingDepth": -2.0 })
 }
 
+/// Stelle zwischen min und max: 0 = min, 0,5 = Mitte, 1 = max
+pub fn along(min: f64, max: f64, at: f64) -> f64 {
+    if at == 0.5 {
+        (min + max) / 2.0
+    } else if at == 1.0 {
+        max
+    } else {
+        min + (max - min) * at
+    }
+}
+
 /// Linie aus den geklickten Punkten (offen = Mitte der Linie fräsen, geschlossen = außen)
 pub fn line_shape(seed: &mut u64, pts: &[[f64; 2]], closed: bool) -> Option<Value> {
     if pts.len() < 2 || (closed && pts.len() < 3) {
@@ -1024,7 +1035,7 @@ mod tests {
         assert_eq!(p.shapes().len(), 4);
         // nach Rückgängig eine neue Änderung: die zurückgenommenen Schritte fallen weg
         e.sel = [0].into();
-        e.set_center(&mut p, Some(10.0), None);
+        e.set_pos(&mut p, [0.5, 0.5], Some(10.0), None);
         assert_eq!(e.steps().len(), 1);
         assert_eq!(e.steps()[0].kind, Kind::Move);
         assert_eq!(p.shapes()[0]["x"], 20.0);
@@ -1064,7 +1075,7 @@ mod tests {
         let after = e.bounds(&p).unwrap();
         assert!((before.min_x - after.min_x).abs() < 1e-9 && (before.max_x - after.max_x).abs() < 1e-9);
         assert_eq!(p.shapes()[1]["x"], 50.0);
-        e.set_size(&mut p, Some(40.0), None, true);
+        e.set_size(&mut p, [0.0, 0.0], Some(40.0), None, true);
         let b = e.bounds(&p).unwrap();
         assert!(((b.max_x - b.min_x) - 80.0).abs() < 1e-9);
     }
