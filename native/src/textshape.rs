@@ -696,6 +696,82 @@ pub fn glyph_outlines(bytes: &[u8], p: &TextParams) -> Result<(Vec<Vec<Vec<[f64;
     Ok((raw, -y0))
 }
 
+/// Ein Wort für sich: linke Kante bei x = 0, Grundlinie bei y = 0 (mm)
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Word {
+    /// Linie, geschlossen?
+    pub loops: Vec<(Vec<[f64; 2]>, bool)>,
+    pub width: f64,
+    /// tiefster und höchster Punkt
+    pub lo: f64,
+    pub hi: f64,
+}
+
+/// Wörter einzeln als Linien in der Höhe `p.height_mm`, mit Unterschneidung (Text in eine Form gießen, textfill.rs)
+pub fn words(src: FontSrc, p: &TextParams, list: &[String]) -> Result<Vec<Word>, String> {
+    let raw: Vec<Vec<(Vec<[f64; 2]>, bool)>> = match src {
+        FontSrc::SingleLine => list
+            .iter()
+            .map(|w| {
+                let t = crate::singleline::trace(&crate::singleline::TextParams {
+                    text: w.clone(),
+                    height_mm: p.height_mm,
+                    italic: p.italic,
+                    align: "left".into(),
+                    line_spacing: 170.0,
+                    letter_spacing: p.letter_spacing,
+                    width_mm: 0.0,
+                });
+                let b = if t.baseline.is_finite() { t.baseline } else { 0.0 };
+                t.loops.iter().zip(&t.closed).map(|(l, c)| (l.iter().map(|q| [q[0], q[1] - b]).collect(), *c)).collect()
+            })
+            .collect(),
+        FontSrc::Bytes(bytes) => {
+            check_font(bytes)?;
+            let mut face = Face::parse(bytes, 0).map_err(|e| e.to_string())?;
+            if p.bold {
+                let wght = Tag::from_bytes(b"wght");
+                if let Some(ax) = face.variation_axes().into_iter().find(|a| a.tag == wght) {
+                    face.set_variation(wght, 700f32.clamp(ax.min_value, ax.max_value));
+                }
+            }
+            let upem = face.units_per_em() as f64;
+            let slant = if p.italic && !face.is_italic() && !face.is_oblique() { SLANT } else { 0.0 };
+            let s = p.height_mm / cap_height(&face);
+            let space = face.glyph_index(' ').and_then(|g| face.glyph_hor_advance(g)).map(|a| a as f64).unwrap_or(upem / 4.0);
+            let kern = Kern::new(&face);
+            let font = Font { face, kern, space };
+            list.iter()
+                .map(|w| {
+                    let mut polys = Vec::new();
+                    for (g, gx) in font.lay(w, p.letter_spacing / s).glyphs {
+                        let mut pen = Pen { tol: TOL_MM / s, cur: Vec::new(), out: Vec::new() };
+                        if font.face.outline_glyph(g, &mut pen).is_some() {
+                            pen.flush();
+                            polys.extend(group_glyph(pen.out.into_iter().map(|r| r.into_iter().map(|q| [(q[0] + slant * q[1] + gx) * s, q[1] * s]).collect()).collect()));
+                        }
+                    }
+                    let geoms: Vec<Multi> = polys.iter().map(|p| vec![p.clone()]).collect();
+                    let merged = if geoms.len() > 1 { polyclip::run(Op::Union, &geoms).ok().filter(|m| !m.is_empty()) } else { None };
+                    finish_raw(merged.unwrap_or(polys)).into_iter().map(|l| (l, true)).collect()
+                })
+                .collect()
+        }
+    };
+    Ok(raw
+        .into_iter()
+        .map(|mut loops| {
+            let inf = f64::INFINITY;
+            let (x0, x1, lo, hi) = loops.iter().flat_map(|l| &l.0).fold((inf, -inf, inf, -inf), |m, q| (m.0.min(q[0]), m.1.max(q[0]), m.2.min(q[1]), m.3.max(q[1])));
+            if loops.is_empty() {
+                return Word::default();
+            }
+            loops.iter_mut().flat_map(|l| &mut l.0).for_each(|q| q[0] -= x0);
+            Word { loops, width: x1 - x0, lo, hi }
+        })
+        .collect())
+}
+
 /// Flächen eines Zeichens → Linien (ohne doppelten Endpunkt, mindestens 3 Punkte), Lage bleibt
 fn finish_raw(m: Multi) -> Vec<Vec<[f64; 2]>> {
     let mut out = Vec::new();

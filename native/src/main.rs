@@ -904,6 +904,7 @@ mod wakejob;
 mod stepcut;
 mod guides;
 mod evenspace;
+mod textfill;
 mod patterns;
 mod livevars;
 mod toolorder;

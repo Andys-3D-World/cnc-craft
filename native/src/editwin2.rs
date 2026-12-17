@@ -8,13 +8,14 @@ use crate::editcmd2::{self as e2, StbOpts, StbSrc, TileOpts, TpFields, TpGlyphs,
 use crate::fontlib::Fail;
 use crate::gens::{check, num, pick};
 use crate::shapes::Pt;
+use crate::textfill as tf;
 use crate::texts::Texts;
 use crate::{theme, App};
 use eframe::egui::{self, Color32, RichText, Stroke};
 use serde_json::Value;
 
 /// Befehle aus diesem Teil (WORKS in editwin.rs nimmt sie mit)
-pub const WORKS2: &[&str] = &["heal", "stencilBridge", "textOnPath", "tiles", "keepOut"];
+pub const WORKS2: &[&str] = &["heal", "stencilBridge", "textOnPath", "textInShape", "tiles", "keepOut"];
 
 /// Vektoren schließen
 struct HealWin {
@@ -44,6 +45,14 @@ struct TpWin {
     err: Option<Msg>,
 }
 
+/// Text in eine Form gießen
+struct TfWin {
+    init: tf::Init,
+    f: tf::Fields,
+    /// zuletzt gerechnet, mit den Feldern dazu
+    done: Option<(tf::Fields, Result<tf::Done, Fail>)>,
+}
+
 /// Sperrzone: gewählte geschlossene Formen (Kennungen), Felder wie eingegeben, war schon eine dabei, Meldung im Fenster
 struct KoWin {
     ids: Vec<Value>,
@@ -62,6 +71,8 @@ pub struct EdWin2 {
     stb: Option<StbWin>,
     pub(crate) stb_o: StbOpts,
     tp: Option<TpWin>,
+    tf: Option<TfWin>,
+    pub(crate) tf_o: tf::Opts,
     pub(crate) tile: Option<TileOpts>,
     ko: Option<KoWin>,
     /// zuletzt übernommene Höhe und Luft (cnc_craft_keepout_defaults)
@@ -70,7 +81,7 @@ pub struct EdWin2 {
 
 impl EdWin2 {
     pub fn new() -> Self {
-        EdWin2 { open: None, bed: 0, heal: None, heal_tol: e2::HEAL_TOL, stb: None, stb_o: StbOpts::default(), tp: None, tile: None, ko: None, ko_last: None }
+        EdWin2 { open: None, bed: 0, heal: None, heal_tol: e2::HEAL_TOL, stb: None, stb_o: StbOpts::default(), tp: None, tf: None, tf_o: tf::Opts::default(), tile: None, ko: None, ko_last: None }
     }
 }
 
@@ -139,6 +150,14 @@ impl App {
                     return true;
                 }
             },
+            "textInShape" => match tf::from_selection(shapes, sel, &w.tf_o) {
+                Ok((init, f)) => w.tf = Some(TfWin { init, f, done: None }),
+                Err(m) => {
+                    let s = msg(&self.tx, &m);
+                    self.log(s);
+                    return true;
+                }
+            },
             "keepOut" => {
                 let usable: Vec<usize> = sel.iter().copied().filter(|&i| shapes.get(i).is_some_and(crate::shapes::is_closed_shape)).collect();
                 if usable.is_empty() {
@@ -179,6 +198,17 @@ impl App {
         true
     }
 
+    /// Doppelklick auf einen Text, der eine Form füllt: sein Fenster wieder öffnen. false = keiner
+    pub(crate) fn text_in_shape_edit(&mut self, i: usize) -> bool {
+        let Some((init, f)) = tf::from_members(self.project.shapes(), i) else { return false };
+        self.edw.open_none();
+        let w = &mut self.edw.more;
+        w.tf = Some(TfWin { init, f, done: None });
+        w.open = Some("textInShape");
+        w.bed = self.project.active;
+        true
+    }
+
     /// das offene Fenster zeichnen und ausführen
     pub(crate) fn edit2_windows(&mut self, ctx: &egui::Context) {
         let Some(name) = self.edw.more.open else { return };
@@ -188,6 +218,7 @@ impl App {
             "heal" => self.win_heal(ctx),
             "stencilBridge" => self.win_stencil(ctx),
             "textOnPath" => self.win_text_on_path(ctx),
+            "textInShape" => self.win_text_in_shape(ctx),
             "tiles" => self.win_tiles(ctx),
             "keepOut" => self.win_keep_out(ctx),
             _ => true,
@@ -198,6 +229,7 @@ impl App {
             w.heal = None;
             w.stb = None;
             w.tp = None;
+            w.tf = None;
             w.ko = None;
         }
     }
@@ -210,6 +242,7 @@ impl App {
         match w.open {
             Some("stencilBridge") => w.stb.as_ref().is_some_and(|s| s.src.ids.iter().all(has)),
             Some("textOnPath") => w.tp.as_ref().is_some_and(|t| t.init.old.iter().all(has) && t.init.curve.as_ref().is_none_or(has)),
+            Some("textInShape") => w.tf.as_ref().is_some_and(|t| t.init.old.iter().chain(&t.init.outline).all(has)),
             Some("heal") => w.heal.as_ref().is_some_and(|h| h.locked || h.ids.iter().all(has)),
             Some("tiles") => true,
             Some("keepOut") => w.ko.as_ref().is_some_and(|k| k.ids.iter().all(has)),
@@ -287,6 +320,25 @@ impl App {
             }
         }
         close
+    }
+
+    fn win_text_in_shape(&mut self, ctx: &egui::Context) -> bool {
+        let Some(t) = self.edw.more.tf.as_mut() else { return true };
+        let (run, close) = tf_ui(ctx, &self.tx, t);
+        let done = match &t.done {
+            Some((f, Ok(d))) if run && *f == t.f => d.clone(),
+            _ => return close, // nichts geklickt oder die Schrift lädt noch
+        };
+        let (init, f) = (t.init.clone(), t.f.clone());
+        let mut res = Ok(Vec::new());
+        self.ed.change(&mut self.project, |s, sel, seed| res = tf::apply(s, sel, seed, &init, &f, &done));
+        // Err = nichts zu setzen, das steht schon im Fenster
+        let Ok(m) = res else { return close };
+        self.edw.more.tf_o = f.o;
+        self.ed_remember("textInShape");
+        self.refresh(false);
+        self.edit_log(m);
+        true
     }
 
     fn win_tiles(&mut self, ctx: &egui::Context) -> bool {
@@ -378,6 +430,15 @@ impl App {
                     } else if pts.len() > 1 {
                         p.add(egui::Shape::line(pts, st));
                     }
+                }
+            }
+            Some("textInShape") => {
+                let Some((_, Ok(d))) = w.tf.as_ref().and_then(|t| t.done.as_ref()) else { return };
+                let mm = crate::project::MM_TO_PX;
+                let st = Stroke::new(1.4, yellow);
+                for (l, closed) in &d.loops {
+                    let pts: Vec<egui::Pos2> = l.iter().map(|q| scr(&Pt { x: q[0] * mm, y: q[1] * mm })).collect();
+                    p.add(if *closed { egui::Shape::closed_line(pts, st) } else { egui::Shape::line(pts, st) });
                 }
             }
             _ => {}
@@ -496,6 +557,60 @@ fn tp_ui(ctx: &egui::Context, tx: &Texts, tw: &mut TpWin) -> (bool, bool) {
         tw.err = None;
     }
     r
+}
+
+/// gerechnet wird nur, wenn sich ein Feld geändert hat (oder die Systemschriften noch fehlten)
+fn tf_ui(ctx: &egui::Context, tx: &Texts, t: &mut TfWin) -> (bool, bool) {
+    if t.done.as_ref().is_none_or(|(f, r)| *f != t.f || matches!(r, Err(Fail::Pending))) {
+        t.done = Some((t.f.clone(), tf::run(&t.init.rings, &t.f, false)));
+    }
+    let (mut can, mut height) = (false, None);
+    let status: (String, bool) = match t.done.as_ref().map(|d| &d.1) {
+        Some(Ok(d)) => {
+            can = !d.loops.is_empty();
+            height = Some(d.height).filter(|_| can);
+            let (m, warn) = tf::info(d, &t.f.text.font);
+            (msg(tx, &m), warn)
+        }
+        Some(Err(Fail::NoFonts)) => (tx.t("nat.fontsMissing"), true),
+        Some(Err(Fail::Load(e))) => (tx.tv("text.fontLoadError", &[("e", e.clone())]), true),
+        _ => {
+            ctx.request_repaint_after(std::time::Duration::from_millis(150));
+            (tx.t("text.fontLoading"), false)
+        }
+    };
+    let has_outline = !t.init.outline.is_empty();
+    let f = &mut t.f;
+    window(ctx, tx.t("tf.title"), "textInShape", tx.t("topath.run"), can, tx.t("dlg.cancel"), |ui| {
+        ui.add(egui::TextEdit::multiline(&mut f.text.text).hint_text(tx.t("text.placeholder")).desired_rows(3).desired_width(f32::INFINITY));
+        grid(ui, "textInShape", |ui| {
+            ui.label(tx.t("text.font"));
+            crate::textwin::font_combo(ui, tx, "textInShape", &mut f.text.font);
+            ui.end_row();
+            ui.label("");
+            ui.horizontal(|ui| {
+                ui.checkbox(&mut f.text.bold, RichText::new(tx.t("text.bold")).strong());
+                ui.checkbox(&mut f.text.italic, RichText::new(tx.t("text.italic")).italics());
+            });
+            ui.end_row();
+            // beim Ausschalten geht es mit der gefundenen Höhe weiter
+            if check(ui, tx.t("tf.auto"), &mut f.o.auto) && !f.o.auto {
+                f.text.height_mm = height.unwrap_or(f.text.height_mm);
+            }
+            if !f.o.auto {
+                num(ui, tx.t("text.height"), &mut f.text.height_mm, tf::MIN_H, 10000.0, 0.5, "");
+                check(ui, tx.t("tf.repeat"), &mut f.o.repeat);
+            }
+            num(ui, tx.t("tf.margin"), &mut f.o.margin, 0.0, 1000.0, 0.5, "");
+            num(ui, tx.t("text.lineSpacing"), &mut f.o.spacing, 50.0, 1000.0, 5.0, "");
+            pick(ui, tx, "tf-align", tx.t("tf.align"), &mut f.o.align, &tf::ALIGNS, "tf.align.");
+            if has_outline {
+                check(ui, tx.t("tf.delete"), &mut f.del);
+            }
+        });
+        muted(ui, tx.t(if has_outline { "tf.hint" } else { "tf.editHint" }));
+        info(ui, status.0, status.1);
+    })
 }
 
 /// Sperrzone? (isKeepOut in keepOut.ts)

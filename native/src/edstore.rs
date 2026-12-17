@@ -22,6 +22,7 @@ pub const KEYS: &[(&str, &str)] = &[
     ("perforate", "cnc_craft_perforate"),
     ("stencilBridge", "cnc_craft_stencil"),
     ("tiles", "cnc_craft_tiles"),
+    ("textInShape", "cnc_craft_text_fill"),
     ("heal", "cnc_craft_heal_tol"),
     ("keepOut", "cnc_craft_keepout_defaults"),
 ];
@@ -116,6 +117,14 @@ pub fn recall(w: &mut EdWin, name: &str, st: &Settings, bed: [f64; 2]) {
             put_b(&v, "auto", &mut o.auto);
             put(&v, "angle", &mut o.angle, -360.0, 360.0);
         }
+        "textInShape" => {
+            let o = &mut w.more.tf_o;
+            put_b(&v, "auto", &mut o.auto);
+            put_b(&v, "repeat", &mut o.repeat);
+            put(&v, "margin", &mut o.margin, 0.0, 1000.0);
+            put(&v, "spacing", &mut o.spacing, 50.0, 1000.0);
+            put_s(&v, "align", &mut o.align, &crate::textfill::ALIGNS);
+        }
         "tiles" => {
             let mut o = w.more.tile.clone().unwrap_or(TileOpts { w: bed[0], h: bed[1], beds: true, marks: true });
             put(&v, "w", &mut o.w, 5.0, 100000.0);
@@ -152,6 +161,10 @@ pub fn stored(w: &EdWin, name: &str, old: Option<Value>) -> Option<(&'static str
         "stencilBridge" => {
             let o = &w.more.stb_o;
             json!({ "width": o.width, "count": o.count, "auto": o.auto, "angle": o.angle })
+        }
+        "textInShape" => {
+            let o = &w.more.tf_o;
+            json!({ "auto": o.auto, "repeat": o.repeat, "margin": o.margin, "spacing": o.spacing, "align": o.align })
         }
         "tiles" => {
             let o = w.more.tile.as_ref()?;
@@ -212,6 +225,7 @@ mod tests {
         a.more.stb_o.width = 3.0;
         a.more.tile = Some(TileOpts { w: 120.0, h: 80.0, beds: false, marks: true });
         a.more.ko_last = Some((12.0, 2.0));
+        a.more.tf_o = crate::textfill::Opts { auto: false, repeat: true, margin: 3.0, spacing: 120.0, align: "left".into() };
         for (name, key) in KEYS {
             let (k, text) = stored(&a, name, None).unwrap();
             assert_eq!(k, *key);

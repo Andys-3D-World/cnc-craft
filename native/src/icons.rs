@@ -42,6 +42,9 @@ pub fn raster_w(body: &str, px: u32, width: f32) -> Option<ColorImage> {
 /// Blatt mit vier Marken und einem Teil darauf
 const PHOTO_SCAN: &str = r#"<path d="M3 7V3h4M17 3h4v4M21 17v4h-4M7 21H3v-4"/><path d="M8 15.5V10l3-2.5h5v5l-3 3z"/><circle cx="12" cy="11.5" r="1.3"/>"#;
 
+/// Herz mit Textreihen
+const TEXT_IN_SHAPE: &str = r#"<path d="M12 21C5.5 16.5 2.5 12.8 2.5 8.8A5 5 0 0 1 12 6.6a5 5 0 0 1 9.5 2.2c0 4-3 7.7-9.5 12.2z"/><path d="M6.5 9.8h11M7.8 13h8.4M10.3 16.2h3.4"/>"#;
+
 const HOLE_PATTERNS: &str = r#"<rect x="3.5" y="3.5" width="17" height="17" rx="2"/><circle cx="12" cy="12" r="4"/><circle cx="7" cy="7" r="1"/><circle cx="17" cy="7" r="1"/><circle cx="7" cy="17" r="1"/><circle cx="17" cy="17" r="1"/>"#;
 
 impl Icons {
@@ -50,6 +53,9 @@ impl Icons {
         // Befehle, die es nur in diesem Programm gibt
         if name == "photoScan" {
             return self.paint_own(ctx, p, "photoScan", PHOTO_SCAN, 1.7, rect, tint);
+        }
+        if name == "textInShape" {
+            return self.paint_own(ctx, p, "textInShape", TEXT_IN_SHAPE, 1.7, rect, tint);
         }
         if name == "holePatterns" {
             return self.paint_own(ctx, p, "holePatterns", HOLE_PATTERNS, 1.7, rect, tint);
