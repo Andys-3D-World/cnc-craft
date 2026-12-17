@@ -583,6 +583,8 @@ mod exportwin;
 mod glineswin;
 mod jobwins;
 mod sheetwin;
+mod sheetscan;
+mod scanwin;
 
 mod curvetools;
 mod drawtools;

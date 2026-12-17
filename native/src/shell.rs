@@ -49,7 +49,7 @@ const GENERATORS: Board = &[
     ("tech", TEAL, &["gear", "hinge", "joint", "scale", "vent", "own", "qrCode", "label"]),
 ];
 const EXTRAS: Board = &[
-    ("prep", ORANGE, &["nest", "strips", "surface", "shapeLib", "serial", "dimNames", "nodeGraph", "printCut", "fontTest"]),
+    ("prep", ORANGE, &["nest", "strips", "surface", "shapeLib", "serial", "dimNames", "nodeGraph", "printCut", "photoScan", "fontTest"]),
     ("ornate", ACCENT, &["texture", "ridge", "moulding"]),
     ("check", PINK, &["materialTest", "testCard", "view3d", "stlExport"]),
 ];

@@ -39,9 +39,16 @@ pub fn raster_w(body: &str, px: u32, width: f32) -> Option<ColorImage> {
     Some(ColorImage::from_rgba_premultiplied([px as usize, px as usize], pm.data()))
 }
 
+/// Blatt mit vier Marken und einem Teil darauf
+const PHOTO_SCAN: &str = r#"<path d="M3 7V3h4M17 3h4v4M21 17v4h-4M7 21H3v-4"/><path d="M8 15.5V10l3-2.5h5v5l-3 3z"/><circle cx="12" cy="11.5" r="1.3"/>"#;
+
 impl Icons {
     /// Symbol `name` in `rect` (quadratisch) in der Farbe `tint`
     pub fn paint(&mut self, ctx: &egui::Context, p: &egui::Painter, name: &str, rect: Rect, tint: Color32) {
+        // Befehle, die es nur in diesem Programm gibt
+        if name == "photoScan" {
+            return self.paint_own(ctx, p, "photoScan", PHOTO_SCAN, 1.7, rect, tint);
+        }
         let i = index(name);
         let px = (rect.width().max(rect.height()) * ctx.pixels_per_point()).round().clamp(8.0, 160.0) as u32;
         let tex = self.cache.entry((i, px)).or_insert_with(|| raster(ICONS[i].1, px).map(|img| ctx.load_texture(format!("ico-{}-{px}", ICONS[i].0), img, TextureOptions::LINEAR)));

@@ -824,7 +824,7 @@ fn sheet_body(ui: &mut egui::Ui, tx: &Texts, d: &Value) {
 }
 
 /// eigene Datei im Standard-Browser öffnen (dort drucken)
-fn open_in_browser(p: &std::path::Path) -> Result<(), String> {
+pub(crate) fn open_in_browser(p: &std::path::Path) -> Result<(), String> {
     let mut c = if cfg!(target_os = "macos") {
         std::process::Command::new("open")
     } else if cfg!(windows) {

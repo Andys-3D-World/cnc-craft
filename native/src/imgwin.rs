@@ -278,6 +278,8 @@ pub struct ImgWin {
     /// Relief, Foto mit dem V-Stichel (reliefwin.rs, photowin.rs); das Relief öffnet danach modelwin.rs
     pub(crate) relief: Option<crate::reliefwin::ReliefWin>,
     pub(crate) photo: Option<crate::photowin::PhotoWin>,
+    /// Teil vom Foto (scanwin.rs)
+    pub(crate) scan: Option<crate::scanwin::ScanWin>,
 }
 
 impl ImgWin {
@@ -397,6 +399,7 @@ impl App {
         self.eng_window(ctx);
         self.relief_windows(ctx);
         self.photo_window(ctx);
+        self.scan_window(ctx);
     }
 
     fn choose_window(&mut self, ctx: &egui::Context) {
@@ -418,6 +421,10 @@ impl App {
             }
             if big(ui, "trace") {
                 pick = Some("trace");
+            }
+            // Foto eines Teils auf dem Blatt mit den Marken (scanwin.rs)
+            if ui.add(egui::Button::new(format!("{}\n{}", tx.t("nat.scan.use"), tx.t("nat.scan.useD"))).min_size(vec2(400.0, 44.0)).wrap()).clicked() {
+                pick = Some("scan");
             }
             if mill {
                 if big(ui, "relief") {
@@ -444,6 +451,10 @@ impl App {
                 Err(f) => self.image_fail(&name, &f),
             },
             "vcarve" => self.open_photo(name, &bytes),
+            "scan" => {
+                self.scan_open();
+                self.scan_photo(name, &bytes);
+            }
             "trace" => match picture::decode(&bytes) {
                 Ok(img) => self.iw.trace = Some(TraceWin::new(name, &img)),
                 Err(f) => self.image_fail(&name, &f),

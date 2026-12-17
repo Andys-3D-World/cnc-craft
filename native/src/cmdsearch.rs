@@ -19,7 +19,7 @@ pub const CMDS: &[&str] = &[
     "rotateLeft", "rotateRight", "mirrorH", "mirrorV", "shear", "scaleRef", "stretch", "alignLeft", "alignCenterH", "alignRight", "alignTop", "alignCenterV",
     "alignBottom", "distributeH", "distributeV", "zoomFit", "extrude", "boxgen", "shapeBox", "foldBox", "birdhouse", "candyHolder", "shelf", "divider", "nameGen",
     "ornament", "family", "letterTopper", "wordTiles", "birth", "shadowBox", "slotOrnament", "mandala", "puzzle", "keychain", "frame", "gear", "hinge", "joint",
-    "scale", "vent", "own", "qrCode", "label", "nest", "strips", "surface", "shapeLib", "serial", "dimNames", "nodeGraph", "printCut", "fontTest", "texture", "ridge",
+    "scale", "vent", "own", "qrCode", "label", "nest", "strips", "surface", "shapeLib", "serial", "dimNames", "nodeGraph", "printCut", "photoScan", "fontTest", "texture", "ridge",
     "moulding", "materialTest", "testCard", "view3d", "stlExport",
 ];
 /// Wichtige Knöpfe außerhalb der Leisten (EXTRAS in cmdkw.rs): Aktion, Text

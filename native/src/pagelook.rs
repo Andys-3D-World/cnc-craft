@@ -466,6 +466,13 @@ impl App {
                 self.st.page = crate::shell::Page::Sim;
                 self.sim.look_start(b);
             }
+            // Fenster „Teil vom Foto“ mit dem Bild aus CNC_NATIVE_PHOTO
+            "scan" => {
+                self.scan_open();
+                if let Some(b) = std::env::var("CNC_NATIVE_PHOTO").ok().and_then(|p| std::fs::read(p).ok()) {
+                    self.scan_photo("teil.png".into(), &b);
+                }
+            }
             "machines" => self.mw_open(false),
             _ => {}
         }

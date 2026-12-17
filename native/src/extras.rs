@@ -5,7 +5,7 @@ use crate::{facewin, nameswin, pcwin, serialwin, shapelibwin, stripswin, App};
 use eframe::egui;
 
 /// Einträge der Extras-Tafel, die hier (nicht über `gens`) bedienbar sind
-pub const WORKS: &[&str] = &["shapeLib", "surface", "strips", "dimNames", "serial", "printCut", "nest", "texture", "ridge", "moulding", "fontTest", "nodeGraph"];
+pub const WORKS: &[&str] = &["shapeLib", "surface", "strips", "dimNames", "serial", "printCut", "nest", "texture", "ridge", "moulding", "fontTest", "nodeGraph", "photoScan"];
 
 /// Zustand der Fenster
 #[derive(Default)]
@@ -66,6 +66,8 @@ impl App {
                 }
             }
             "nest" => self.nest_open(),
+            // Teil vom Foto (scanwin.rs): Umriss eines echten Teils in echter Größe
+            "photoScan" => self.scan_open(),
             // erhabene Schrift mit Grat / Profilleiste (open_ridge / open_moulding in decoh.rs)
             "ridge" | "moulding" => self.deco_open(name),
             // Knoten-Editor (ng_open in ngw.rs)
