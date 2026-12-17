@@ -52,9 +52,38 @@ fn close(ui: &egui::Ui, more: f32) {
 }
 /// neue Karte mit Überschrift; alle Zeilen bis zur nächsten gehören dazu
 pub fn card(ui: &mut egui::Ui, tx: &crate::Texts, key: &str) {
-    card_named(ui, tx.t(&format!("gen.sec.{key}")));
+    card_named(ui, tx.t(&format!("gen.sec.{key}")), icon(key));
 }
-pub fn card_named(ui: &mut egui::Ui, title: String) {
+/// Zeichen der Karte (Symbole des Programms, icons.rs)
+fn icon(key: &str) -> &'static str {
+    match key {
+        "text" => "text",
+        "font" => "fontTest",
+        "shape" => "polygon",
+        "size" => "dim",
+        "fit" => "thickness",
+        "hang" => "keychain",
+        "mount" => "screw",
+        "deco" => "sparkle",
+        "pattern" => "patternFill",
+        "content" => "pencil",
+        "frame" => "frame",
+        "holes" => "hole",
+        "pics" => "image",
+        "layout" => "layers",
+        "roof" => "home",
+        "cuts" => "cut",
+        "data" => "clipboard",
+        "grid" => "grid",
+        "template" => "shapeLib",
+        "symbols" => "heart",
+        _ => "sliders",
+    }
+}
+thread_local! {
+    static ICONS: std::cell::RefCell<crate::icons::Icons> = Default::default();
+}
+pub fn card_named(ui: &mut egui::Ui, title: String, icon: &str) {
     let first = OPEN.with(|o| o.get().is_none());
     close(ui, PAD);
     let above = if first { 0.0 } else { PAD - ROW + BETWEEN };
@@ -63,8 +92,11 @@ pub fn card_named(ui: &mut egui::Ui, title: String) {
     let idx = ui.painter().add(egui::Shape::Noop);
     OPEN.with(|o| o.set(Some((idx, top))));
     let mid = top.y + PAD + 8.0;
-    ui.painter().rect_filled(egui::Rect::from_center_size(egui::pos2(r.left() + 1.5, mid), Vec2::new(3.0, 14.0)), 1.5, theme::ACCENT);
-    ui.painter().text(egui::pos2(r.left() + 11.0, mid), egui::Align2::LEFT_CENTER, title, theme::font(14.0, theme::W::Semi), theme::TEXT);
+    // Zeichen auf einem Feld in der Akzentfarbe
+    let badge = egui::Rect::from_center_size(egui::pos2(r.left() + 10.0, mid), Vec2::splat(22.0));
+    ui.painter().rect_filled(badge, 6, theme::ACCENT.gamma_multiply(0.3));
+    ICONS.with(|i| i.borrow_mut().paint(ui.ctx(), ui.painter(), icon, badge.shrink(3.5), theme::ACCENT_HOVER));
+    ui.painter().text(egui::pos2(r.left() + 29.0, mid), egui::Align2::LEFT_CENTER, title, theme::font(14.0, theme::W::Semi), theme::TEXT);
     ui.end_row();
 }
 

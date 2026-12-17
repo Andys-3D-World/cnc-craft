@@ -37,6 +37,9 @@ struct Panel {
     pts: Vec<P>,
     #[serde(default)]
     holes: Option<Vec<Vec<P>>>,
+    /// gravierte Symbole (stamp.rs)
+    #[serde(default)]
+    marks: Vec<Vec<P>>,
     #[serde(default)]
     at: Option<Place>,
     #[serde(default)]
@@ -45,6 +48,8 @@ struct Panel {
 
 struct Face {
     pts: Vec<Vec<V3>>,
+    /// Gravur auf dieser Fläche
+    marks: Vec<Vec<V3>>,
     nrm: V3,
     edge: bool,
 }
@@ -111,7 +116,7 @@ fn build(panels: &[Panel], t: f64, explode: f64) -> (Vec<Face>, V3, f64) {
             let n = w.ring.len();
             for i in 0..n {
                 let (a, b) = (&w.ring[i], &w.ring[(i + 1) % n]);
-                faces.push(Face { pts: vec![vec![[a.x, a.y, w.z0], [b.x, b.y, w.z0], [b.x, b.y, w.z1], [a.x, a.y, w.z1]]], nrm: norm([b.y - a.y, a.x - b.x, 0.0]), edge: false });
+                faces.push(Face { pts: vec![vec![[a.x, a.y, w.z0], [b.x, b.y, w.z0], [b.x, b.y, w.z1], [a.x, a.y, w.z1]]], marks: vec![], nrm: norm([b.y - a.y, a.x - b.x, 0.0]), edge: false });
             }
             continue;
         }
@@ -135,8 +140,19 @@ fn build(panels: &[Panel], t: f64, explode: f64) -> (Vec<Face>, V3, f64) {
         if let Some(h) = &p.holes {
             rings.extend(h.iter());
         }
+        // die Gravur liegt außen: auf der Seite weiter weg von der Kistenmitte, dort von außen lesbar
+        let up = cross(at.u, at.v);
+        let dot = |a: V3, b: V3| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        let far = dot(dir, at.n) >= 0.0;
+        let turned = dot(up, at.n) * if far { 1.0 } else { -1.0 } < 0.0;
+        let (lo, hi) = p.pts.iter().fold((f64::MAX, f64::MIN), |(l, h), q| (l.min(q.x), h.max(q.x)));
+        // umdrehen geht nur bei einer Platte, die links und rechts gleich ist – sonst käme die Gravur nach innen
+        let same = rings.iter().flat_map(|r| r.iter()).all(|q| rings.iter().flat_map(|r| r.iter()).any(|r| (lo + hi - q.x - r.x).abs() < 0.05 && (q.y - r.y).abs() < 0.05));
+        let (outside, turned) = if turned && !same { (!far, false) } else { (far, turned) };
         for s in [0.0, t] {
-            faces.push(Face { pts: rings.iter().map(|r| r.iter().map(|q| w(q.x, q.y, s)).collect()).collect(), nrm: at.n, edge: false });
+            let mine = (s > 0.0) == outside;
+            let marks = p.marks.iter().filter(|_| mine).map(|r| r.iter().map(|q| w(if turned { lo + hi - q.x } else { q.x }, q.y, s)).collect()).collect();
+            faces.push(Face { marks, pts: rings.iter().map(|r| r.iter().map(|q| w(q.x, q.y, s)).collect()).collect(), nrm: at.n, edge: false });
         }
         // Kanten (Stirnseiten) jeder Kontur
         for r in &rings {
@@ -145,7 +161,7 @@ fn build(panels: &[Panel], t: f64, explode: f64) -> (Vec<Face>, V3, f64) {
                 let (a, b) = (&r[i], &r[(i + 1) % m]);
                 let (a0, b0) = (w(a.x, a.y, 0.0), w(b.x, b.y, 0.0));
                 let (b1, a1) = (w(b.x, b.y, t), w(a.x, a.y, t));
-                faces.push(Face { pts: vec![vec![a0, b0, b1, a1]], nrm: norm(cross(sub(b0, a0), at.n)), edge: true });
+                faces.push(Face { marks: vec![], pts: vec![vec![a0, b0, b1, a1]], nrm: norm(cross(sub(b0, a0), at.n)), edge: true });
             }
         }
     }
@@ -165,6 +181,7 @@ pub struct Shown {
     pub edge: bool,
     pub shade: f64,
     pub rings: Vec<Vec<[f64; 2]>>,
+    pub marks: Vec<Vec<[f64; 2]>>,
 }
 
 impl Scene3 {
@@ -211,8 +228,9 @@ impl Scene3 {
             .collect();
         // weiter weg zuerst; gleich weit: Reihenfolge bleibt (stabil wie sort im Fenster)
         list.sort_by(|a, b| b.2.partial_cmp(&a.2).unwrap_or(std::cmp::Ordering::Equal));
+        let px = |r: Vec<V3>| -> Vec<[f64; 2]> { r.into_iter().map(|q| [w / 2.0 + q[0] * s, h / 2.0 - q[1] * s]).collect() };
         list.into_iter()
-            .map(|(f, vp, _, shade)| Shown { edge: f.edge, shade, rings: vp.into_iter().map(|r| r.into_iter().map(|q| [w / 2.0 + q[0] * s, h / 2.0 - q[1] * s]).collect()).collect() })
+            .map(|(f, vp, _, shade)| Shown { edge: f.edge, shade, rings: vp.into_iter().map(px).collect(), marks: f.marks.iter().map(|r| px(r.iter().map(|q| view(*q)).collect())).collect() })
             .collect()
     }
 }
@@ -272,14 +290,15 @@ pub fn paint(p: &egui::Painter, rect: Rect, sc: &Scene3, cam: Cam) {
     let to = |q: [f64; 2]| Pos2::new(rect.min.x + q[0] as f32, rect.min.y + q[1] as f32);
     for f in sc.project(cam.yaw, cam.elev, cam.zoom, w, h) {
         let fill = fill_of(f.edge, f.shade);
-        let rings: Vec<&[[f64; 2]]> = f.rings.iter().map(|r| r.as_slice()).collect();
         let mut m = egui::Mesh::default();
-        for t in super::look::even_odd(&rings) {
-            let base = m.vertices.len() as u32;
-            for q in t {
-                m.colored_vertex(to(q), fill);
+        for (list, color) in [(&f.rings, fill), (&f.marks, super::look::BURN)] {
+            for t in super::look::even_odd(&list.iter().map(|r| r.as_slice()).collect::<Vec<_>>()) {
+                let base = m.vertices.len() as u32;
+                for q in t {
+                    m.colored_vertex(to(q), color);
+                }
+                m.add_triangle(base, base + 1, base + 2);
             }
-            m.add_triangle(base, base + 1, base + 2);
         }
         p.add(egui::Shape::mesh(m));
         let stroke = if f.edge { Stroke::new(0.6, fill) } else { Stroke::new(0.8, Color32::from_rgba_unmultiplied(40, 22, 8, 140)) };
@@ -321,6 +340,26 @@ mod tests {
         assert_eq!(s2.faces.len(), 3);
         assert_eq!(s2.faces[0].nrm, [0.0, -1.0, 0.0]);
         assert!(Scene3::new(&json!([]), 2.0, 0.0).is_empty());
+    }
+
+    /// engraved symbols sit on one side only: outside, or inside when the plate cannot be turned around
+    #[test]
+    fn marks_go_to_the_side_they_end_up_on() {
+        let side = |pts: Value, n: f64| {
+            // two plates, so that the box has a middle between them
+            let ps = json!([{ "pts": pts, "marks": [[{ "x": 1, "y": 1 }, { "x": 3, "y": 1 }, { "x": 3, "y": 3 }]], "at": { "o": [0, 0, 20], "u": [1, 0, 0], "v": [0, n, 0], "n": [0, 0, 1] } },
+                { "pts": pts, "at": { "o": [0, 0, 0], "u": [1, 0, 0], "v": [0, n, 0], "n": [0, 0, 1] } }]);
+            let sc = Scene3::new(&ps, 2.0, 0.0);
+            let f: Vec<&Face> = sc.faces.iter().filter(|f| !f.marks.is_empty()).collect();
+            assert_eq!(f.len(), 1);
+            (f[0].marks[0][0][0], f[0].marks[0][0][2])
+        };
+        let even = json!([{ "x": 0, "y": 0 }, { "x": 10, "y": 0 }, { "x": 10, "y": 10 }, { "x": 0, "y": 10 }]);
+        let odd = json!([{ "x": 0, "y": 0 }, { "x": 10, "y": 0 }, { "x": 10, "y": 10 }]);
+        assert_eq!(side(even.clone(), 1.0), (1.0, 22.0));
+        // drawn from the inside: turned over, mirrored, still on top
+        assert_eq!(side(even, -1.0), (9.0, 22.0));
+        assert_eq!(side(odd, -1.0), (1.0, 20.0));
     }
 
     #[test]

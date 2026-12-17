@@ -232,7 +232,7 @@ impl TestCard {
 }
 
 fn section(ui: &mut egui::Ui, s: String) {
-    super::form::card_named(ui, s);
+    super::form::card_named(ui, s, "sliders");
 }
 
 impl Generator for TestCard {

@@ -1,0 +1,352 @@
+//! BILDER STATT NAMEN: Wo eine Auswahl eine Form meint (Anhänger, Muster, Kisten-Arten …), zeigt sie kleine Bilder. Jedes
+//! Bild ist echt: der Generator wird mit genau diesem Wert gerechnet und verkleinert gezeichnet – nichts ist von Hand
+//! gemalt und nichts kann veralten. Gerechnet wird einmal je Programmlauf, neben dem Fenster in einem eigenen Faden.
+use super::{box3d, form, look, Ctx, Out, XY};
+use crate::theme::{self, ACCENT, BG_INPUT, BORDER, MUTED, TEXT};
+use eframe::egui::{self, Color32, ColorImage, Rect, Vec2};
+use serde_json::Value;
+use std::collections::HashMap;
+use std::fmt::Write;
+use std::sync::{Mutex, OnceLock};
+
+/// was aufs Bild kommt
+#[derive(Clone, Copy, PartialEq)]
+enum View {
+    /// alle Teile, wie sie liegen
+    Flat,
+    /// nur das Teil mit dieser Nummer
+    Part(usize),
+    /// gleich große Schichten übereinander, die letzte hinten
+    Stack,
+    /// die fertige Kiste
+    Solid,
+}
+struct Job {
+    gen: &'static str,
+    /// Feld in den gespeicherten Werten (mit Punkt: eine Ebene tiefer)
+    field: &'static str,
+    /// feste Werte für das Bild
+    base: &'static str,
+    view: View,
+}
+
+fn job(id: &str) -> Option<Job> {
+    let j = |gen, field, base, view| Some(Job { gen, field, base, view });
+    const ORN: &str = r#"{"theme":"all","text":"","size":80}"#;
+    const BIRD: &str = r#"{"kind":"ornament","ornament":{"kind":"ornament","w":40.0,"d":34.0,"h":32.0,"t":3.0,"finger":8.0,"kerf":0.0,"pitch":45.0,"overhang":4.0,"hole":14.0,"perch":false,"hang":false,"entrance":"circle","hanger":"ring","base":"rect","frame":true,"baseMargin":5.0,"roofTabs":true,"roofEdge":"plain","edgeCount":0.0}}"#;
+    match id {
+        "orn-shape" => j("ornament", "shape", ORN, View::Part(0)),
+        "orn-topper" => j("ornament", "topper", ORN, View::Part(0)),
+        "orn-deco" => j("ornament", "deco", ORN, View::Part(0)),
+        "orn-scene" => j("ornament", "scene", r#"{"theme":"all","text":"","size":80,"layers":2}"#, View::Stack),
+        "so-shape" => j("slotOrnament", "shape", r#"{"theme":"all"}"#, View::Part(0)),
+        "so-deco" => j("slotOrnament", "deco", r#"{"theme":"all","shape":"ball"}"#, View::Part(0)),
+        "sb-shape" => j("shadowBox", "shape", r#"{"theme":"all"}"#, View::Stack),
+        "sb-scene" => j("shadowBox", "scene", r#"{"theme":"all","shape":"arch"}"#, View::Stack),
+        "ch-shape" => j("candyHolder", "shape", r#"{"theme":"all","build":"layers"}"#, View::Part(0)),
+        "ch-topper" => j("candyHolder", "topper", r#"{"theme":"all","build":"layers"}"#, View::Part(0)),
+        "ch-deco" => j("candyHolder", "deco", r#"{"theme":"all","build":"layers"}"#, View::Part(0)),
+        "fam-motif" => j("family", "motif", r#"{"names":" \nA"}"#, View::Part(1)),
+        "lt-shape" => j("letterTopper", "shape", r#"{"text":"A","mount":"none"}"#, View::Flat),
+        "lt-edge" => j("letterTopper", "edge", r#"{"text":"A","mount":"none"}"#, View::Flat),
+        "md-motif" => j("mandala", "motif", r#"{"rings":3}"#, View::Flat),
+        "md-edge" => j("mandala", "edge", r#"{"rings":2,"center":"none"}"#, View::Flat),
+        "md-center" => j("mandala", "center", r#"{"rings":2}"#, View::Flat),
+        "vt-shape" => j("vent", "shape", r#"{"width":80,"height":80,"size":9}"#, View::Flat),
+        "vt-pat" => j("vent", "pattern", r#"{"width":60,"height":60,"size":8,"plate":true,"mountD":0}"#, View::Flat),
+        "pz-shape" => j("puzzle", "shape", r#"{"w":100,"h":80,"cols":4,"rows":3}"#, View::Flat),
+        "hg-pat" => j("hinge", "pattern", r#"{"width":50,"height":40,"length":34,"spacing":3,"cut":12}"#, View::Flat),
+        "sc-kind" => j("scale", "kind", "{}", View::Flat),
+        "sp-shape" => j("keychain", "shape", r#"{"text":"","width":40,"height":26}"#, View::Flat),
+        "sp-style" => j("frame", "style", r#"{"photoW":60,"photoH":80}"#, View::Part(0)),
+        "bx-type" => j("boxgen", "type", r#"{"h":80}"#, View::Solid),
+        "bx-form" => j("shapeBox", "kind", r#"{"w":220,"h":90}"#, View::Solid),
+        "bh-kind" => j("birdhouse", "kind", "{}", View::Solid),
+        "bh-edge" => j("birdhouse", "ornament.roofEdge", BIRD, View::Part(6)),
+        "bh-ent" => j("birdhouse", "ornament.entrance", BIRD, View::Part(0)),
+        "bh-hanger" => j("birdhouse", "ornament.hanger", BIRD, View::Part(8)),
+        "bh-base" => j("birdhouse", "ornament.base", BIRD, View::Part(4)),
+        "gr-kind" => j("gear", "kind", "", View::Flat),
+        "gr-bore" => j("gear", "bore", "", View::Flat),
+        _ => None,
+    }
+}
+/// gibt es zu dieser Auswahl Bilder?
+pub fn has(id: &str) -> bool {
+    job(id).is_some()
+}
+
+/// Kantenlänge des Bilds in Punkten
+const PX: u32 = 112;
+
+fn hex(c: Color32) -> String {
+    format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b())
+}
+fn path(d: &mut String, pts: impl Iterator<Item = XY>, closed: bool) {
+    for (i, q) in pts.enumerate() {
+        let _ = write!(d, "{}{:.2} {:.2}", if i == 0 { "M" } else { "L" }, q[0], q[1]);
+    }
+    if closed {
+        d.push('Z');
+    }
+}
+fn box_of<'a>(pts: impl Iterator<Item = &'a XY>) -> [f64; 4] {
+    pts.fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, q| [b[0].min(q[0]), b[1].min(q[1]), b[2].max(q[0]), b[3].max(q[1])])
+}
+
+/// flache Teile als SVG in 100 × 100
+fn flat_svg(out: &Out, view: View) -> String {
+    let of = |p: &super::Part| box_of(p.lines.iter().flat_map(|l| &l.pts));
+    let size = |b: [f64; 4]| (b[2] - b[0], b[3] - b[1]);
+    let mut parts: Vec<&super::Part> = match view {
+        View::Part(i) => out.parts.get(i).into_iter().collect(),
+        _ => out.parts.iter().collect(),
+    };
+    if view == View::Stack && !parts.is_empty() {
+        // Schichten sind so breit wie die erste; Füße und Halter fallen weg
+        let w = size(of(parts[0]));
+        parts.retain(|p| (size(of(p)).0 - w.0).abs() < w.0 * 0.12 && (size(of(p)).1 - w.1).abs() < w.1 * 0.25);
+        parts.reverse();
+    }
+    let all = match view {
+        View::Stack => parts.last().map(|p| of(p)).unwrap_or([0.0; 4]),
+        _ => box_of(parts.iter().flat_map(|p| p.lines.iter().flat_map(|l| &l.pts))),
+    };
+    let (w, h) = size(all);
+    let k = 94.0 / w.max(h).max(1e-9);
+    let mut s = String::new();
+    let n = parts.len();
+    for (i, p) in parts.iter().enumerate() {
+        let b = if view == View::Stack { of(p) } else { all };
+        // Schichten: gleiche Mitte, gleiche Unterkante
+        let dx = (b[0] + b[2]) / 2.0;
+        let dy = if view == View::Stack { b[1] + h / 2.0 } else { (b[1] + b[3]) / 2.0 };
+        let at = |q: &XY| [50.0 + (q[0] - dx) * k, 50.0 - (q[1] - dy) * k];
+        let (mut body, mut burn, mut line) = (String::new(), String::new(), String::new());
+        for l in &p.lines {
+            let d = match look::role(l.mode, l.closed) {
+                look::Role::Body => &mut body,
+                look::Role::Area => &mut burn,
+                _ => &mut line,
+            };
+            path(d, l.pts.iter().map(at), l.closed);
+        }
+        let wood = if view == View::Stack && n > 1 { look::layer_shade(i, n) } else { Color32::from_rgb(0xdc, 0xb5, 0x7e) };
+        let burnt = hex(look::BURN);
+        // nur Schnittlinien ohne Platte (Puzzle): hell, sonst verschwinden sie
+        let thin = if body.is_empty() { hex(wood) } else { burnt.clone() };
+        let _ = write!(s, r##"<path d="{body}" fill="{}" fill-rule="evenodd" stroke="#6b4a24" stroke-width="0.9" stroke-linejoin="round"/>"##, hex(wood));
+        let _ = write!(s, r#"<path d="{burn}" fill="{burnt}" fill-rule="evenodd"/><path d="{line}" fill="none" stroke="{thin}" stroke-width="1.3" stroke-linejoin="round"/>"#);
+    }
+    s
+}
+/// Kiste von schräg oben
+fn solid_svg(panels: &Value, t: f64) -> String {
+    let cam = box3d::Cam::default();
+    let mut s = String::new();
+    for f in box3d::Scene3::new(panels, t, 0.0).project(cam.yaw, cam.elev, 1.12, 100.0, 100.0) {
+        let mut d = String::new();
+        for r in &f.rings {
+            path(&mut d, r.iter().copied(), true);
+        }
+        let fill = hex(box3d::fill_of(f.edge, f.shade));
+        let (line, w) = if f.edge { (fill.as_str(), 0.4) } else { ("#50341a", 0.7) };
+        let _ = write!(s, r#"<path d="{d}" fill="{fill}" fill-rule="evenodd" stroke="{line}" stroke-width="{w}" stroke-linejoin="round"/>"#);
+    }
+    s
+}
+
+/// Bild eines Werts; gehen die festen Maße damit nicht (Laschen zu eng), dann mit den Vorgaben des Generators
+fn picture_any(mut g: Option<&mut Box<dyn super::Generator>>, c: &Ctx, j: &Job, value: &str) -> Option<ColorImage> {
+    picture(g.as_mut().map(|g| &mut **g), c, j, value).or_else(|| picture(g, c, &Job { base: "{}", ..*j }, value))
+}
+/// Bild eines Werts; `None`, wenn der Generator damit nichts baut (z. B. „eigene Form“ ohne Form)
+fn picture(g: Option<&mut Box<dyn super::Generator>>, c: &Ctx, j: &Job, value: &str) -> Option<ColorImage> {
+    if value == "custom" {
+        return None;
+    }
+    // die Zahnräder haben ihr eigenes Fenster
+    let Some(g) = g else { return to_image(&flat_svg(&crate::gearwin::sample(j.field, value), j.view)) };
+    g.reset();
+    let mut v: Value = serde_json::from_str(&g.save()).ok()?;
+    if let (Some(o), Ok(Value::Object(b))) = (v.as_object_mut(), serde_json::from_str(j.base)) {
+        o.extend(b);
+    }
+    match j.field.split_once('.') {
+        Some((a, b)) => v[a][b] = value.into(),
+        None => v[j.field] = value.into(),
+    }
+    g.load(&v.to_string());
+    let body = if j.view == View::Solid {
+        let (ps, t) = g.panels3d(c)?;
+        solid_svg(&ps, t)
+    } else {
+        flat_svg(&g.build(c), j.view)
+    };
+    to_image(&body)
+}
+fn to_image(body: &str) -> Option<ColorImage> {
+    if !body.contains('M') {
+        return None;
+    }
+    crate::icons::raster_svg(&format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100">{body}</svg>"#), 100.0, PX)
+}
+
+type Key = (String, String);
+/// fertige Bilder und laufende Aufträge (`None` = wird gerechnet, `Some(None)` = kein Bild)
+fn store() -> &'static Mutex<HashMap<Key, Option<Option<ColorImage>>>> {
+    static S: OnceLock<Mutex<HashMap<Key, Option<Option<ColorImage>>>>> = OnceLock::new();
+    S.get_or_init(Default::default)
+}
+fn lock() -> std::sync::MutexGuard<'static, HashMap<Key, Option<Option<ColorImage>>>> {
+    store().lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// fehlende Bilder einer Auswahl bestellen
+fn order(ctx: &egui::Context, id: &str, opts: &[(String, String)]) {
+    let mut todo: Vec<String> = Vec::new();
+    {
+        let mut m = lock();
+        for (v, _) in opts {
+            m.entry((id.to_string(), v.clone())).or_insert_with(|| {
+                todo.push(v.clone());
+                None
+            });
+        }
+    }
+    if todo.is_empty() {
+        return;
+    }
+    let (ctx, id) = (ctx.clone(), id.to_string());
+    std::thread::spawn(move || {
+        let Some(j) = job(&id) else { return };
+        let tx = crate::texts::Texts::new("en");
+        let c = Ctx { tx: &tx, bed: [1000.0, 1000.0], mode: "laser", tool_d: None };
+        let mut g = super::all().into_iter().find(|g| g.key() == j.gen);
+        for v in todo {
+            let img = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| picture_any(g.as_mut(), &c, &j, &v))).unwrap_or(None);
+            lock().insert((id.clone(), v), Some(img));
+            ctx.request_repaint();
+        }
+    });
+}
+
+/// Auswahl als Bilder über beide Spalten; der Name steht rechts in der Zeile darüber
+pub fn choice(ui: &mut egui::Ui, id: &str, label: String, v: &mut String, opts: &[(String, String)]) {
+    order(ui.ctx(), id, opts);
+    ui.label(label);
+    let name = opts.iter().find(|o| o.0 == *v).map(|o| o.1.clone()).unwrap_or_default();
+    form::right(ui, |ui| ui.add(egui::Label::new(egui::RichText::new(name).color(TEXT).strong()).truncate()));
+    ui.end_row();
+    form::wide(ui, id, |ui| {
+        const N: f32 = 7.0;
+        const SPACE: f32 = 4.0;
+        let side = ((form::FULL - (N - 1.0) * SPACE) / N).floor();
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = Vec2::splat(SPACE);
+            for (k, text) in opts {
+                let (r, resp) = ui.allocate_exact_size(Vec2::splat(side), egui::Sense::click());
+                let mine = k == v;
+                resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, mine, text));
+                let hot = resp.hovered() || resp.has_focus();
+                let back = if mine { ACCENT.gamma_multiply(0.25) } else { BG_INPUT };
+                ui.painter().rect(r, 7, back, egui::Stroke::new(if mine { 2.0 } else { 1.0 }, if mine || hot { ACCENT } else { BORDER }), egui::StrokeKind::Inside);
+                if !paint(ui, (id, k), r.shrink(4.0)) {
+                    // noch in Arbeit oder ohne Bild: der Name
+                    let g = ui.painter().layout(text.clone(), theme::font(9.5, theme::W::Regular), MUTED, side - 6.0);
+                    ui.painter().with_clip_rect(r.shrink(2.0)).galley(r.center() - g.size() / 2.0, g, MUTED);
+                }
+                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(text).clicked() {
+                    *v = k.clone();
+                }
+            }
+        });
+    });
+}
+/// Bild zeichnen; `false`, wenn es (noch) keins gibt
+fn paint(ui: &egui::Ui, key: (&str, &str), r: Rect) -> bool {
+    let tid = egui::Id::unique(("gen-thumb", key));
+    let mut tex: Option<egui::TextureHandle> = ui.data(|d| d.get_temp(tid));
+    if tex.is_none() {
+        let Some(Some(Some(img))) = lock().get(&(key.0.to_string(), key.1.to_string())).cloned() else { return false };
+        let t = ui.ctx().load_texture(format!("thumb-{}-{}", key.0, key.1), img, egui::TextureOptions::LINEAR);
+        ui.data_mut(|d| d.insert_temp(tid, t.clone()));
+        tex = Some(t);
+    }
+    if let Some(t) = tex {
+        ui.painter().image(t.id(), r, Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)), Color32::WHITE);
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const IDS: [&str; 33] = [
+        "gr-kind", "gr-bore", "orn-shape", "orn-topper", "orn-deco", "orn-scene", "so-shape", "so-deco", "sb-shape", "sb-scene", "ch-shape", "ch-topper", "ch-deco", "fam-motif", "lt-shape", "lt-edge", "md-motif",
+        "md-edge", "md-center", "vt-shape", "vt-pat", "pz-shape", "hg-pat", "sc-kind", "sp-shape", "sp-style", "bx-type", "bx-form", "bh-kind", "bh-edge", "bh-ent", "bh-hanger", "bh-base",
+    ];
+
+    /// Opens the fields of every generator (all themes) and waits for the pictures: each choice in the table is really
+    /// asked for, and each value gets a picture – only "own shape" and a missing hanger or base plate have none.
+    /// With `THUMB_SHEET=file.png` all pictures go onto one sheet.
+    #[test]
+    fn every_value_has_a_picture() {
+        let tx = crate::texts::Texts::new("en");
+        let c = Ctx { tx: &tx, bed: [1000.0, 1000.0], mode: "laser", tool_d: None };
+        let ctx = egui::Context::default();
+        crate::theme::apply(&ctx);
+        for g in super::super::all().iter_mut() {
+            for extra in [r#"{"theme":"all"}"#, r#"{"kind":"ornament","layers":2}"#] {
+                let mut v: Value = serde_json::from_str(&g.save()).unwrap();
+                let b: Value = serde_json::from_str(extra).unwrap();
+                for (k, x) in b.as_object().unwrap() {
+                    if v.get(k).is_some_and(|o| o.is_string() == x.is_string()) && (k != "kind" || g.key() == "birdhouse") {
+                        v[k] = x.clone();
+                    }
+                }
+                g.load(&v.to_string());
+                let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(1200.0, 9000.0))), ..Default::default() };
+                let _ = ctx.run_ui(input, |ui| form::grid(ui, "t", |ui| g.fields(ui, &c)));
+            }
+        }
+        for (id, list) in [("gr-kind", ["spur", "rack", "pulley", "sprocket"]), ("gr-bore", ["none", "round", "key", "dflat"])] {
+            order(&ctx, id, &list.map(|v| (v.to_string(), String::new())));
+        }
+        let start = std::time::Instant::now();
+        while lock().values().any(Option::is_none) {
+            assert!(start.elapsed().as_secs() < 240, "still drawing");
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        let m = lock();
+        for id in IDS {
+            assert!(has(id) && m.keys().filter(|k| k.0 == id).count() > 1, "{id}");
+        }
+        let empty: Vec<&Key> = m.iter().filter(|(_, v)| matches!(v, Some(None))).map(|(k, _)| k).collect();
+        assert!(empty.iter().all(|k| k.1 == "custom" || *k == &("bh-hanger".into(), "none".into()) || *k == &("bh-base".into(), "none".into())), "{empty:?}");
+        if let Ok(file) = std::env::var("THUMB_SHEET") {
+            let mut all: Vec<(&Key, &ColorImage)> = m.iter().filter_map(|(k, v)| Some((k, v.as_ref()?.as_ref()?))).collect();
+            all.sort_by_key(|x| x.0);
+            const COLS: usize = 16;
+            let (w, h) = (COLS * PX as usize, all.len().div_ceil(COLS) * PX as usize);
+            let mut raw = vec![40u8; w * h * 4];
+            raw.iter_mut().skip(3).step_by(4).for_each(|a| *a = 255);
+            for (i, (k, img)) in all.iter().enumerate() {
+                if i % COLS == 0 {
+                    println!();
+                }
+                print!("{}/{} ", k.0, k.1);
+                for (j, p) in img.pixels().iter().enumerate() {
+                    let [r, g, b, a] = p.to_array();
+                    let at = ((i / COLS * PX as usize + j / PX as usize) * w + i % COLS * PX as usize + j % PX as usize) * 4;
+                    for (n, c) in [r, g, b].into_iter().enumerate() {
+                        raw[at + n] = c + (40 * (255 - a as u32) / 255) as u8;
+                    }
+                }
+            }
+            let size = resvg::tiny_skia::IntSize::from_wh(w as u32, h as u32).unwrap();
+            resvg::tiny_skia::Pixmap::from_vec(raw, size).unwrap().save_png(file).unwrap();
+        }
+    }
+}

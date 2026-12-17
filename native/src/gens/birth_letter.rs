@@ -638,7 +638,7 @@ impl Generator for BirthLetter {
         check(ui, tx.t("birth.feet"), &mut o.feet);
         num(ui, tx.t("birth.infoSize"), &mut o.info_size, 1.0, 15.0, 0.5, "%");
         // eigene Bilder: Knopf je Platz (der nächste freie erscheint), Name, ✕ zum Entfernen
-        super::form::card_named(ui, tx.t("birth.images"));
+        super::form::card_named(ui, tx.t("birth.images"), "image");
         for i in 0..MAX_PICS.min(self.pics.len() + 1) {
             let mut pick = false;
             let mut drop = false;
@@ -664,7 +664,7 @@ impl Generator for BirthLetter {
         }
         hint(ui, tx.t("birth.imagesHint"));
         let o = &mut self.o;
-        super::form::card_named(ui, tx.t("birth.motifs"));
+        super::form::card_named(ui, tx.t("birth.motifs"), "sparkle");
         super::form::wide(ui, "motifs", |ui| ui.horizontal_wrapped(|ui| {
             for m in MOTIF_KINDS {
                 let mut on = o.motifs.iter().any(|x| x == m);

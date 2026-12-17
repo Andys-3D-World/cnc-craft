@@ -9,7 +9,7 @@
 //! Aufs Bett wie place(): eine Gruppe in der Bettmitte (Schnitt, Gravur-Fläche, Ritzlinien); ein eigenes Teil
 //! (Innenteil „separate part“) 8 mm darüber als zweite Gruppe.
 use super::boxkit::area_lines;
-use super::{check, form, num, Ctx, Generator, Layout, Line as GLine, Out as GOut, Part};
+use super::{check, form, num, tiles, Ctx, Generator, Layout, Line as GLine, Out as GOut, Part};
 use crate::fontlib::{self, Fail, Src};
 use crate::gcodesim::{mn, mx};
 use crate::jsmath::{js_round, to_fixed};
@@ -283,70 +283,6 @@ fn layout_of(r: &Res, bed: XY, label: &str) -> (Vec<Part>, Layout, f64) {
     (parts, Layout::Offset([dx, dy]), 2.0 * lift)
 }
 
-// ------------------------------------------------------------------ Kacheln der Symbole
-
-/// was in den Kacheln angeklickt wurde
-enum Pick {
-    Id(String),
-    Own,
-}
-/// fertige Kachel: Kennung, Text-Schlüssel, Umrisse und Füllung (100er-Feld, y nach oben)
-struct Tile {
-    id: String,
-    key: String,
-    rings: Multi,
-    tris: Vec<[XY; 3]>,
-}
-/// einmal gerechnet für das ganze Programm
-fn tiles() -> &'static [Tile] {
-    static T: std::sync::OnceLock<Vec<Tile>> = std::sync::OnceLock::new();
-    T.get_or_init(|| {
-        let one = |(id, key): (String, String)| {
-            let rings = symbol_d(&id).map(|d| sample_path(&d)).unwrap_or_default();
-            let tris = super::look::even_odd(&rings.iter().flatten().map(Vec::as_slice).collect::<Vec<_>>());
-            Tile { id, key, rings, tris }
-        };
-        symbol_list().into_iter().map(one).collect()
-    })
-}
-/// Raster wie #ng-grid der App: 36er-Kacheln, am Ende das eigene SVG
-fn tiles_ui(ui: &mut egui::Ui, tx: &crate::texts::Texts) -> Option<Pick> {
-    use crate::theme::{ACCENT, BG_PANEL2, BORDER, TEXT};
-    let mut hit = None;
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
-        let tile = |ui: &mut egui::Ui, tip: String| {
-            let (r, resp) = ui.allocate_exact_size(egui::Vec2::splat(36.0), egui::Sense::click());
-            let edge = if resp.hovered() { ACCENT } else { BORDER };
-            ui.painter().rect(r, 6, BG_PANEL2, egui::Stroke::new(1.0, edge), egui::StrokeKind::Inside);
-            (r, resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tip).clicked())
-        };
-        for t in tiles() {
-            let (r, clicked) = tile(ui, tx.t(&t.key));
-            let at = |q: &XY| r.min + egui::vec2(5.0 + q[0] as f32 * 0.26, 5.0 - q[1] as f32 * 0.26);
-            let mut m = egui::Mesh::default();
-            for q in t.tris.iter().flatten() {
-                m.colored_vertex(at(q), TEXT);
-            }
-            m.indices = (0..m.vertices.len() as u32).collect();
-            ui.painter().add(egui::Shape::mesh(m));
-            // dünne Linie darüber: glatte Ränder
-            for ring in t.rings.iter().flatten() {
-                ui.painter().add(egui::Shape::closed_line(ring.iter().map(at).collect(), egui::Stroke::new(0.7, TEXT)));
-            }
-            if clicked {
-                hit = Some(Pick::Id(t.id.clone()));
-            }
-        }
-        let (r, clicked) = tile(ui, tx.t("ng.ownSym"));
-        ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, "SVG\n+", egui::FontId::proportional(10.0), TEXT);
-        if clicked {
-            hit = Some(Pick::Own);
-        }
-    });
-    hit
-}
-
 pub struct NameGen {
     o: Opts,
     traced: RefCell<Traced>,
@@ -386,7 +322,10 @@ impl NameGen {
         if let Some(m) = self.syms.borrow().get(id) {
             return m.clone();
         }
-        let m = symbol_d(id).map(|d| sample_path(&d)).unwrap_or_default();
+        let m = match symbol_d(id) {
+            Some(d) => sample_path(&d),
+            None => super::symbols::area(id),
+        };
         self.syms.borrow_mut().insert(id.to_string(), m.clone());
         m
     }
@@ -641,10 +580,10 @@ impl Generator for NameGen {
         super::num_on(ui, !(o.width > 0.0), tx.t("ng.height"), &mut o.height, 3.0, 1000.0, 1.0, "mm");
         num(ui, tx.t("ng.width"), &mut o.width, 0.0, 2000.0, 1.0, "mm");
         // Symbole als Kacheln: ein Klick fügt an; das in der Vorschau gewählte in Größe und Drehung ändern oder entfernen
-        form::card_named(ui, tx.t("ng.symbols"));
-        match form::wide(ui, "symbols", |ui| tiles_ui(ui, tx)) {
-            Some(Pick::Own) => self.pick_own(),
-            Some(Pick::Id(id)) => self.add_sym(id),
+        form::card(ui, tx, "symbols");
+        match form::wide(ui, "symbols", |ui| tiles::picker(ui, tx, true)) {
+            Some(tiles::Pick::Own) => self.pick_own(),
+            Some(tiles::Pick::Id(id)) => self.add_sym(id),
             None => {}
         }
         if self.own_none {
@@ -732,17 +671,6 @@ mod tests {
     #[test]
     fn calc_is_the_app_code() {
         assert_eq!(include_str!("name_calc.rs"), app_slice(), "name_calc.rs weicht von src-ui/name.rs ab – neu kopieren");
-    }
-
-    /// jede Kachel hat ein Bild im 100er-Feld und einen Namen
-    #[test]
-    fn every_symbol_tile_has_a_picture() {
-        assert!(tiles().len() > 20);
-        for t in tiles() {
-            let b = bounds(&t.rings);
-            assert!(!t.tris.is_empty() && b.x0 > -3.0 && b.x1 < 103.0 && b.y0 > -103.0 && b.y1 < 3.0, "{} {b:?}", t.id);
-        }
-        assert!(crate::gens::boxkit::missing(&tiles().iter().map(|t| t.key.clone()).collect::<Vec<_>>()).is_empty());
     }
 
     #[test]

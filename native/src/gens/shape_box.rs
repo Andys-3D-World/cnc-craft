@@ -225,13 +225,8 @@ impl Generator for ShapeBox {
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
         let (tx, o) = (c.tx, &mut self.o);
         super::form::card(ui, c.tx, "shape");
-        ui.label(tx.t("fbx.shape"));
-        egui::ComboBox::from_id_salt("sb-kind").selected_text(tx.t(&label_key(&o.kind))).width(super::form::COL).show_ui(ui, |ui| {
-            for k in KINDS {
-                ui.selectable_value(&mut o.kind, k.to_string(), tx.t(&label_key(k)));
-            }
-        });
-        ui.end_row();
+        let opts: Vec<(String, String)> = KINDS.iter().map(|k| (k.to_string(), tx.t(&label_key(k)))).collect();
+        super::choose(ui, "bx-form", tx.t("fbx.shape"), &mut o.kind, &opts);
         if o.kind == "star" {
             num(ui, tx.t("fbx.points"), &mut o.points, 4.0, 12.0, 1.0, "");
         }

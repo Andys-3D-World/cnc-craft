@@ -32,9 +32,14 @@ pub fn raster(body: &str, px: u32) -> Option<ColorImage> {
 }
 
 pub fn raster_w(body: &str, px: u32, width: f32) -> Option<ColorImage> {
-    let tree = resvg::usvg::Tree::from_str(&svg(body, width), &resvg::usvg::Options::default()).ok()?;
+    raster_svg(&svg(body, width), 24.0, px)
+}
+
+/// ganzes SVG mit der Kantenlänge `side` auf `px` Bildpunkte
+pub fn raster_svg(svg: &str, side: f32, px: u32) -> Option<ColorImage> {
+    let tree = resvg::usvg::Tree::from_str(svg, &resvg::usvg::Options::default()).ok()?;
     let mut pm = resvg::tiny_skia::Pixmap::new(px, px)?;
-    let s = px as f32 / 24.0;
+    let s = px as f32 / side;
     resvg::render(&tree, resvg::tiny_skia::Transform::from_scale(s, s), &mut pm.as_mut());
     Some(ColorImage::from_rgba_premultiplied([px as usize, px as usize], pm.data()))
 }

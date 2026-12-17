@@ -203,14 +203,8 @@ impl Generator for Small {
                     super::num(ui, tx.t(f.1), x, lo, hi, step, "mm");
                 }
                 (Ty::Sel(_, list, prefix), Val::S(s)) => {
-                    ui.label(tx.t(f.1));
-                    let shown = if prefix.is_empty() { s.clone() } else { tx.t(&format!("{prefix}{s}")) };
-                    egui::ComboBox::from_id_salt(("sp", f.0)).selected_text(shown).width(super::form::COL).show_ui(ui, |ui| {
-                        for k in list {
-                            ui.selectable_value(s, k.to_string(), if prefix.is_empty() { k.to_string() } else { tx.t(&format!("{prefix}{k}")) });
-                        }
-                    });
-                    ui.end_row();
+                    let opts: Vec<(String, String)> = list.iter().map(|k| (k.to_string(), if prefix.is_empty() { k.to_string() } else { tx.t(&format!("{prefix}{k}")) })).collect();
+                    super::choose(ui, &format!("sp-{}", f.0), tx.t(f.1), s, &opts);
                 }
                 (Ty::Check(_), Val::B(b)) => {
                     super::check(ui, tx.t(f.1), b);

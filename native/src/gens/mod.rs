@@ -40,6 +40,10 @@ pub mod qr;
 pub mod scale;
 pub mod shadow_box;
 pub mod slot_orn;
+pub mod stamp;
+pub mod symbols;
+pub mod thumbs;
+pub mod tiles;
 pub mod smallpart;
 pub mod test_card;
 pub mod vent;
@@ -440,15 +444,23 @@ pub fn num_on(ui: &mut egui::Ui, on: bool, label: String, v: &mut f64, min: f64,
 
 /// Auswahl aus festen Werten; Texte `prefix + wert`
 pub fn pick(ui: &mut egui::Ui, tx: &Texts, id: &str, label: String, v: &mut String, list: &[&str], prefix: &str) -> bool {
-    ui.label(label);
     let before = v.clone();
     let mut opts: Vec<(String, String)> = list.iter().map(|k| (k.to_string(), tx.t(&format!("{prefix}{k}")))).collect();
     if !list.contains(&v.as_str()) {
         opts.push((v.clone(), tx.t(&format!("{prefix}{v}"))));
     }
-    form::choice(ui, id, v, &opts);
-    ui.end_row();
+    choose(ui, id, label, v, &opts);
     *v != before
+}
+/// Auswahl mit Beschriftung: als Bilder, wo es welche gibt (thumbs.rs), sonst als Knöpfe oder Liste
+pub fn choose(ui: &mut egui::Ui, id: &str, label: String, v: &mut String, opts: &[(String, String)]) {
+    if thumbs::has(id) {
+        thumbs::choice(ui, id, label, v, opts);
+        return;
+    }
+    ui.label(label);
+    form::choice(ui, id, v, opts);
+    ui.end_row();
 }
 
 /// Haken
@@ -594,11 +606,12 @@ pub fn place_all_by<'p>(out: &Out, imgs: &[ImgPlace], bed: XY, lay: Lay, fill: O
             // „engrave“ = Ritzlinie wie in der App: auf der Linie, flach (-0,3 mm), als Gravur-Linie markiert;
             // „mark“ = feine Hilfslinie (-0,2 mm, sonst wie „engrave“; Plättchen-Ränder in wt_place);
             // „engraveArea“ = gravierte Fläche (Text): Tasche, -0,5 mm (engrave() in src-ui/gens4.rs)
-            let engrave = l.mode == "engrave" || l.mode == "mark";
+            let engrave = l.mode == "engrave" || l.mode == "mark" || l.mode == stamp::LINE;
             let (mode, depth) = match l.mode {
                 "engrave" => ("on-line", -0.3),
                 "mark" => ("on-line", -0.2),
-                "engraveArea" => ("pocket", -0.5),
+                "engraveArea" | stamp::FILL => ("pocket", -0.5),
+                stamp::LINE => ("on-line", -0.3),
                 m => (m, -2.0),
             };
             let mut s = json!({
@@ -609,6 +622,10 @@ pub fn place_all_by<'p>(out: &Out, imgs: &[ImgPlace], bed: XY, lay: Lay, fill: O
             });
             if engrave {
                 s["isScore"] = true.into();
+            }
+            // Symbole auf dem Teil: `stamp::layers` gibt ihnen gleich ihre Ebene
+            if l.mode == stamp::LINE || l.mode == stamp::FILL {
+                s["stamp"] = if l.mode == stamp::LINE { "line" } else { "fill" }.into();
             }
             // Ebene wie in der App: Ritzlinien auf die Ritz-Ebene, gravierte Flächen auf die Füll-Ebene, sonst Schnitt
             let layer = match l.mode {
@@ -650,7 +667,11 @@ pub struct Placed {
 pub struct GenWin {
     gens: Vec<Box<dyn Generator>>,
     open: Option<usize>,
+    /// Rechnung des Generators allein und dieselbe mit den Symbolen darauf
     cache: Option<(usize, String, Out)>,
+    done: Option<(usize, String, std::rc::Rc<stamp::Done>)>,
+    /// Symbole auf den Teilen, je Generator
+    stamps: Vec<stamp::Stamps>,
     /// fertig gerechnete Vorschau zur Rechnung in `cache`
     scene: Option<(usize, String, look::Scene)>,
     /// geänderte gespeicherte Werte (Schlüssel, Text) – main.rs schreibt sie beim Speichern
@@ -723,9 +744,13 @@ impl GenWin {
     /// `saved`: gespeicherter Text zu einem Schlüssel
     pub fn new(saved: impl Fn(&str) -> Option<String>) -> Self {
         let mut gens = all();
-        for g in gens.iter_mut() {
+        let mut stamps: Vec<stamp::Stamps> = gens.iter().map(|_| Default::default()).collect();
+        for (g, st) in gens.iter_mut().zip(&mut stamps) {
             if let Some(s) = saved(g.store_key()) {
                 g.load(&s);
+                if stamp::allowed(g.key()) {
+                    st.set(stamp::read(&s));
+                }
             }
         }
         let presets = presets::Presets::load(saved(presets::STORE_KEY));
@@ -735,6 +760,8 @@ impl GenWin {
             gens,
             open: None,
             cache: None,
+            done: None,
+            stamps,
             scene: None,
             stored: Vec::new(),
             no_z: false,
@@ -754,6 +781,19 @@ impl GenWin {
         }
     }
 
+    /// Werte samt Symbolen
+    fn save_of(&self, i: usize) -> String {
+        stamp::with(self.gens[i].save(), &self.stamps[i].list)
+    }
+    fn load_into(&mut self, i: usize, s: &str) {
+        self.gens[i].load(s);
+        let list = if stamp::allowed(self.gens[i].key()) { stamp::read(s) } else { Vec::new() };
+        self.stamps[i].set(list);
+    }
+    fn key_of(&self, i: usize) -> String {
+        self.gens[i].cache_key() + &self.stamps[i].cache_key()
+    }
+
     /// Auswahl und Laser-Ebenen fürs nächste Öffnen (genpost.rs `gens_around`)
     pub fn set_around(&mut self, a: around::Around) {
         self.around = a;
@@ -771,10 +811,11 @@ impl GenWin {
     /// gemessene Schnittbreite in Box, Trennwände und Vogelhaus (kerf_into_generators in src-ui/tcreadh.rs)
     pub fn set_kerf(&mut self, k: f64) {
         for (key, nested) in [("cnc_craft_box", &[][..]), ("cnc_craft_divider", &[]), ("cnc_craft_birdhouse", &["nest", "ornament"])] {
-            let Some(g) = self.gens.iter_mut().find(|g| g.store_key() == key) else { continue };
+            let Some(i) = self.gens.iter().position(|g| g.store_key() == key) else { continue };
+            let g = &mut self.gens[i];
             g.load(&crate::tcardread::with_kerf(&g.save(), k, nested));
             self.stored.retain(|(x, _)| *x != key);
-            self.stored.push((key, g.save()));
+            self.stored.push((key, stamp::with(g.save(), &self.stamps[i].list)));
         }
         self.cache = None;
     }
@@ -831,8 +872,8 @@ impl GenWin {
     pub fn open_edit(&mut self, key: &str, settings: &str, pics: &[(String, Vec<u8>)]) -> bool {
         self.close_edit();
         let Some(i) = self.gens.iter().position(|g| g.key() == key) else { return false };
-        let prev = self.gens[i].save();
-        self.gens[i].load(settings);
+        let prev = self.save_of(i);
+        self.load_into(i, settings);
         self.gens[i].edit_images(pics);
         self.tell_around(i);
         self.editing = Some(prev);
@@ -849,10 +890,12 @@ impl GenWin {
     }
     /// 3D-Flächen zu den aktuellen Werten (nur neu, wenn sich Werte oder „Auseinander“ geändert haben)
     fn scene3(&mut self, i: usize, c: &Ctx) -> Option<&box3d::Scene3> {
-        let (now, ex) = (self.gens[i].cache_key(), self.explode.to_bits());
+        let (now, ex) = (self.key_of(i), self.explode.to_bits());
         let fits = matches!(&self.s3, Some((k, s, e, _)) if *k == i && *s == now && *e == ex);
         if !fits {
-            let (ps, t) = self.gens[i].panels3d(c)?;
+            let (mut ps, t) = self.gens[i].panels3d(c)?;
+            let d = self.result(i, c);
+            stamp::on_panels(&mut ps, &d);
             self.s3 = Some((i, now, ex, box3d::Scene3::new(&ps, t, self.explode)));
         }
         self.s3.as_ref().map(|x| &x.3)
@@ -860,11 +903,29 @@ impl GenWin {
     /// Bearbeiten ohne OK zu Ende: die zuletzt benutzten Werte wieder herstellen (wie loadSettings der App)
     fn close_edit(&mut self) {
         if let (Some(prev), Some(i)) = (self.editing.take(), self.open) {
-            self.gens[i].load(&prev);
+            self.load_into(i, &prev);
         }
     }
 
-    fn result(&mut self, i: usize, c: &Ctx) -> Out {
+    /// Ergebnis mit den Symbolen; beim Ziehen eines Symbols rechnet der Generator nicht neu
+    fn result(&mut self, i: usize, c: &Ctx) -> std::rc::Rc<stamp::Done> {
+        let now = self.key_of(i);
+        if let Some((k, s, d)) = &self.done {
+            if *k == i && *s == now {
+                return d.clone();
+            }
+        }
+        let base = self.base(i, c);
+        let mut d = self.stamps[i].apply(&base, c.tx);
+        let burns = self.stamps[i].list.iter().any(|s| s.mode != "cut");
+        if burns && c.mode == "laser" && self.layers.fill.is_none() && self.layers.last == self.layers.cut {
+            d.out.warn.push(c.tx.t("st.warnLayer"));
+        }
+        let d = std::rc::Rc::new(d);
+        self.done = Some((i, now, d.clone()));
+        d
+    }
+    fn base(&mut self, i: usize, c: &Ctx) -> Out {
         let now = self.gens[i].cache_key();
         if let Some((k, s, o)) = &self.cache {
             if *k == i && *s == now {
@@ -879,21 +940,40 @@ impl GenWin {
     /// Vorschau zur Rechnung (nur neu, wenn sich die Rechnung geändert hat)
     fn scene(&mut self, i: usize, c: &Ctx, out: &Out, solid: bool) -> look::Scene {
         // `solid`: für die 3D-Platte zählen die echten Teile, nicht das Schema-Bild
-        let now = format!("{}{}", self.gens[i].cache_key(), if solid { "|3d" } else { "" });
+        let now = format!("{}{}", self.key_of(i), if solid { "|3d" } else { "" });
         if let Some((k, s, sc)) = &self.scene {
             if *k == i && *s == now {
                 return sc.clone();
             }
         }
-        let sc = self.gens[i].sketch(c).filter(|_| !solid).unwrap_or_else(|| look::Scene::of(&out.parts, &self.gens[i].look(c, out)));
+        let sc = self.gens[i].sketch(c).filter(|_| !solid && self.stamps[i].list.is_empty()).unwrap_or_else(|| {
+            let mut parts = out.parts.clone();
+            // der Name des Teils stünde mitten im Symbol
+            for s in &self.stamps[i].list {
+                if let Some(p) = parts.get_mut(s.part) {
+                    p.label.clear();
+                }
+            }
+            look::Scene::of(&parts, &self.gens[i].look(c, out))
+        });
         self.scene = Some((i, now, sc.clone()));
         sc
+    }
+
+    /// Karten des Generators, dahinter die Karte „Symbole“
+    fn fields(&mut self, ui: &mut egui::Ui, i: usize, c: &Ctx) {
+        self.gens[i].fields(ui, c);
+        if stamp::allowed(self.gens[i].key()) {
+            let now = self.result(i, c);
+            self.stamps[i].fields(ui, c.tx, &now.out, c.mode);
+        }
     }
 
     /// rechte Seite: große Zeichenfläche (flach oder 3D), darunter Angaben und Hinweise
     fn side(&mut self, ui: &mut egui::Ui, i: usize, c: &Ctx) {
         let tx = c.tx;
-        let out = self.result(i, c);
+        let done = self.result(i, c);
+        let out = &done.out;
         let has3d = self.gens[i].has3d();
         let three = if has3d { self.view3d } else { self.flat3 };
         let hint = tx.t(if !three { "gen.view.hint" } else if has3d { self.gens[i].hint3d() } else { "gen.view.hint3d" });
@@ -911,7 +991,7 @@ impl GenWin {
             }
             self.explode_bar(ui, rect, tx);
         } else {
-            let scene = self.scene(i, c, &out, three);
+            let scene = self.scene(i, c, out, three);
             let imgs = self.gens[i].preview_images();
             let tex = self.pic_textures(ui.ctx(), &imgs);
             if three {
@@ -920,13 +1000,16 @@ impl GenWin {
                 self.view = view;
             } else {
                 let over = self.gens[i].has_overlay();
-                let busy = over && {
-                    let m = self.view.map(&scene, rect);
-                    m.is_some_and(|m| self.gens[i].overlay_takes(&resp, &m))
-                };
+                let stamped = !self.stamps[i].list.is_empty();
+                let m = self.view.map(&scene, rect).filter(|_| over || stamped);
+                let busy = m.is_some_and(|m| if over { self.gens[i].overlay_takes(&resp, &m) } else { self.stamps[i].takes(&done, &resp, &m) });
                 self.view.input(ui, &resp, rect, busy);
-                if let Some(m) = stage::flat(&p, rect, &scene, &self.view, |to| paint_pics(&p, &imgs, &tex, to)).filter(|_| over) {
-                    self.gens[i].overlay(&p, &resp, &m);
+                if let Some(m) = stage::flat(&p, rect, &scene, &self.view, |to| paint_pics(&p, &imgs, &tex, to)) {
+                    if over {
+                        self.gens[i].overlay(&p, &resp, &m);
+                    } else if stamped {
+                        self.stamps[i].overlay(&done, &p, &resp, &m);
+                    }
                 }
             }
             stage::legend(&p, rect, &scene, tx);
@@ -944,6 +1027,9 @@ impl GenWin {
             } else {
                 self.flat3 = on;
             }
+        }
+        if stamp::allowed(self.gens[i].key()) {
+            self.stamps[i].button(ui, rect, tx);
         }
         notes.show(ui);
     }
@@ -974,25 +1060,26 @@ impl GenWin {
         let enter = !typing && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
         big_window(ctx, title, self.gens[i].key(), &mut open, |ui, body_h| {
             let desc = self.gens[i].desc_key().map(|d| tx.t(d));
-            two_sides(ui, self.gens[i].key(), body_h, desc, self, |me, ui| me.gens[i].fields(ui, c), |me, ui| me.side(ui, i, c));
+            two_sides(ui, self.gens[i].key(), body_h, desc, self, |me, ui| me.fields(ui, i, c), |me, ui| me.side(ui, i, c));
             ui.separator();
             ui.horizontal(|ui| {
                 ui.set_min_height(crate::pagelook::BTN_H);
                 // Vorlagen (nicht bei „Teile und eigene Generatoren“: dort sind Vorlagen die eigenen Generatoren)
                 if self.gens[i].key() != "own" {
-                    let (apply, changed) = self.presets.bar(ui, tx, self.gens[i].key(), &self.gens[i].save());
+                    let (apply, changed) = self.presets.bar(ui, tx, self.gens[i].key(), &self.save_of(i));
                     if let Some(v) = apply {
-                        self.gens[i].load(&v);
+                        self.load_into(i, &v);
                     }
                     if changed {
                         self.stored.retain(|(k, _)| *k != presets::STORE_KEY);
                         self.stored.push((presets::STORE_KEY, self.presets.to_text()));
                     }
                 }
-                let out = self.result(i, c);
+                let done = self.result(i, c);
+                let out = &done.out;
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if crate::pagelook::button(ui, &format!("✓ {}", tx.t(ok_key)), true, false, out.ok()).clicked() || (enter && out.ok()) {
-                        let (kind, mut settings) = (self.gens[i].key(), self.gens[i].save());
+                        let (kind, mut settings) = (self.gens[i].key(), self.save_of(i));
                         let over = self.gens[i].over_image();
                         if over.is_some() {
                             settings = "null".into(); // forgetSettings: nicht als Lauf kennzeichnen
@@ -1000,11 +1087,12 @@ impl GenWin {
                         placed = Some(match self.gens[i].own_place(c) {
                             Some(op) => Placed { shapes: Vec::new(), sources: Vec::new(), done: op.done.clone(), own: Some(op), kind, settings, over, edit },
                             None => {
-                                let (shapes, sources) = {
+                                let (mut shapes, sources) = {
                                     let rule = self.gens[i].mark_rule();
                                     let lay = if rule == MarkRule::Cut { Lay { cut: layer, mark: layer, eng: layer } } else { Lay { cut: layer, ..self.layers.pick(rule) } };
-                                    place_all_by(&out, &self.gens[i].images(), c.bed, lay, self.fill.as_deref(), &|k| self.gens[i].group_prefix(k), seed)
+                                    place_all_by(out, &self.gens[i].images(), c.bed, lay, self.fill.as_deref(), &|k| self.gens[i].group_prefix(k), seed)
                                 };
+                                stamp::layers(&mut shapes, &self.layers);
                                 Placed { shapes, sources, done: out.done.clone(), own: None, kind, settings, over, edit }
                             }
                         });
@@ -1015,6 +1103,7 @@ impl GenWin {
                     }
                     if crate::pagelook::button(ui, &tx.t("eng.reset"), false, false, true).clicked() {
                         self.gens[i].reset();
+                        self.stamps[i].set(Vec::new());
                     }
                 });
             });
@@ -1023,7 +1112,7 @@ impl GenWin {
             self.editing = None; // OK: die Werte des Laufs bleiben die zuletzt benutzten
             let g = &self.gens[i];
             self.stored.retain(|(k, _)| *k != g.store_key());
-            self.stored.push((g.store_key(), g.save()));
+            self.stored.push((g.store_key(), self.save_of(i)));
             if g.key() == "boxgen" {
                 self.last_box = serde_json::from_str(&g.save()).ok();
             }

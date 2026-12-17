@@ -27,6 +27,8 @@ pub const BLUE: Color32 = hex(0x6f9fd8);
 pub const BLUE_EDGE: Color32 = hex(0xbcd8ff);
 pub const BOX_FILL: Color32 = Color32::from_rgba_unmultiplied_const(240, 140, 0, 31);
 pub const BOX_EDGE: Color32 = hex(0xf08c00);
+/// Gravur auf den dunklen Platten
+pub const BOX_AREA: Color32 = hex(0xe0b070);
 pub const BOX_CUT: Color32 = hex(0x4dabf7);
 pub const BOX_LABEL: Color32 = hex(0xc9ced6);
 
@@ -93,7 +95,7 @@ impl Look {
     }
     /// Kisten, Vogelhaus, Mandala, Puzzle: `.box-panel` / `.box-cut` / `.box-lbl`
     pub fn panel(labels: bool) -> Self {
-        let p = Paint { body: Some(BOX_FILL), edge: BOX_EDGE, area: BURN, line: BOX_CUT, mark: BOX_CUT };
+        let p = Paint { body: Some(BOX_FILL), edge: BOX_EDGE, area: BOX_AREA, line: BOX_CUT, mark: BOX_CUT };
         Look { labels: labels.then_some(BOX_LABEL), ..Look::of(p) }
     }
     /// Lüftungsgitter, eigene Teile: Blech grau
@@ -126,8 +128,8 @@ pub enum Role {
 pub fn role(mode: &str, closed: bool) -> Role {
     match mode {
         "outside" | "inside" if closed => Role::Body,
-        "engraveArea" | "pocket" if closed => Role::Area,
-        "engrave" | "mark" | "engraveArea" | "pocket" => Role::Mark,
+        "engraveArea" | "pocket" | super::stamp::FILL if closed => Role::Area,
+        "engrave" | "mark" | super::stamp::LINE | "engraveArea" | "pocket" => Role::Mark,
         _ => Role::Line,
     }
 }

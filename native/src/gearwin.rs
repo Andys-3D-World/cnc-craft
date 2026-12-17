@@ -391,9 +391,7 @@ impl GearWin {
         let o = &mut self.o;
         use crate::gens::{check, form, num_on as num_row};
         let combo = |ui: &mut egui::Ui, id: &str, label: String, v: &mut String, opts: Vec<(String, String)>| {
-            ui.label(label);
-            form::choice(ui, id, v, &opts);
-            ui.end_row();
+            crate::gens::choose(ui, id, label, v, &opts);
         };
         let list = |keys: &[&str], prefix: &str| keys.iter().map(|k| (k.to_string(), tx.t(&format!("{prefix}{k}")))).collect::<Vec<_>>();
         let num = |ui: &mut egui::Ui, label: String, v: &mut f64, lo: f64, hi: f64, step: f64, unit: &str, enabled: bool| {
@@ -455,9 +453,29 @@ impl GearWin {
     }
 }
 
+/// Bild für die Auswahl (thumbs.rs): Standard-Zahnrad mit einem anderen Wert
+pub fn sample(field: &str, value: &str) -> crate::gens::Out {
+    let mut o = Opts { teeth: 14.0, bore_d: 10.0, key_w: 3.0, key_depth: 1.6, flat: 7.0, ..defaults() };
+    match field {
+        "bore" => o.bore = value.into(),
+        _ => o.kind = value.into(),
+    }
+    if o.kind == "pulley" {
+        o.teeth = 30.0;
+    }
+    let parts = build(&clamp(&o)).map(|r| flat(&parts_of(&r))).unwrap_or_default();
+    crate::gens::Out { parts, ..Default::default() }
+}
+
 /// Vorschau: Teile im Eingriff (Lage `at`), jedes Teil in seiner Farbe
 fn scene(parts: &[Value]) -> crate::gens::look::Scene {
-    use crate::gens::{look, Line, Part};
+    use crate::gens::look;
+    let wood = look::Paint::wood();
+    let colors = vec![wood, wood.fill(look::BLUE, look::BLUE_EDGE), wood.fill(look::METAL, look::METAL_EDGE)];
+    look::Scene::of(&flat(parts), &look::Look::wood().with_parts(colors))
+}
+fn flat(parts: &[Value]) -> Vec<crate::gens::Part> {
+    use crate::gens::{Line, Part};
     let mut out = Vec::new();
     for q in parts {
         let c = [n(&q["at"][0]), n(&q["at"][1])];
@@ -472,9 +490,7 @@ fn scene(parts: &[Value]) -> crate::gens::look::Scene {
         }
         out.push(Part { lines, label: String::new() });
     }
-    let wood = look::Paint::wood();
-    let colors = vec![wood, wood.fill(look::BLUE, look::BLUE_EDGE), wood.fill(look::METAL, look::METAL_EDGE)];
-    look::Scene::of(&out, &look::Look::wood().with_parts(colors))
+    out
 }
 
 #[cfg(test)]

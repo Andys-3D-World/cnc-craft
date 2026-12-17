@@ -183,13 +183,8 @@ impl Generator for Family {
             o.family = Some(o.family_of(tx));
         }
         let sel = |ui: &mut egui::Ui, id: &str, label: String, v: &mut String, list: &[&str], key: &dyn Fn(&str) -> String| {
-            ui.label(label);
-            egui::ComboBox::from_id_salt(id).selected_text(key(v)).width(super::form::COL).show_ui(ui, |ui| {
-                for k in list {
-                    ui.selectable_value(v, k.to_string(), key(k));
-                }
-            });
-            ui.end_row();
+            let opts: Vec<(String, String)> = list.iter().map(|k| (k.to_string(), key(k))).collect();
+            super::choose(ui, id, label, v, &opts);
         };
         super::form::card(ui, c.tx, "shape");
         sel(ui, "fam-layout", tx.t("fam.layout"), &mut o.layout, &LAYOUTS, &|k| tx.t(&format!("fam.layout.{k}")));
