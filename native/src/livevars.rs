@@ -23,7 +23,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub const VARS: &str = "vars";
 pub const FX: &str = "fx";
 pub const MAX_VARS: usize = 100;
-const MAX_TEXT: usize = 400;
+pub const MAX_TEXT: usize = 400;
 /// Grenzen in mm: größer oder kleiner ist sicher ein Tippfehler
 const SIZE_MIN: f64 = 0.001;
 const POS_MAX: f64 = 100_000.0;
@@ -67,7 +67,7 @@ impl E {
 }
 
 /// Text ohne führendes „=“
-fn clean(t: &str) -> &str {
+pub fn clean(t: &str) -> &str {
     let t = t.trim();
     t.strip_prefix('=').unwrap_or(t).trim()
 }
@@ -76,7 +76,7 @@ fn assigns(t: &str) -> bool {
     t.split_once('=').is_some_and(|(n, r)| !r.starts_with('=') && calc::name_ok(n.trim().to_lowercase().as_str()))
 }
 /// alle Namen, die in der Rechnung vorkommen
-fn names_in(text: &str) -> BTreeSet<String> {
+pub fn names_in(text: &str) -> BTreeSet<String> {
     let out = RefCell::new(BTreeSet::new());
     let _ = calc::eval(clean(text), &|n| {
         out.borrow_mut().insert(n.to_string());
@@ -158,7 +158,7 @@ impl Vars {
     }
 
     /// Wert für ein Feld, mit dessen Grenzen
-    fn field(&self, key: &str, text: &str) -> Result<f64, E> {
+    pub fn field(&self, key: &str, text: &str) -> Result<f64, E> {
         let v = self.eval(text)?;
         let ok = match key {
             "w" | "h" | "line" => (SIZE_MIN..=POS_MAX).contains(&v),
@@ -420,7 +420,7 @@ fn strip(s: &mut Value) {
 pub fn uses(p: &Project, vars: &Vars, name: &str) -> usize {
     let has = |t: &str| names_in(t).contains(name);
     let shapes: usize = p.beds.iter().flatten().filter(|s| bound(s)).map(|s| formulas(s).iter().filter(|t| has(t)).count()).sum();
-    shapes + vars.list.iter().filter(|v| v.name != name && has(&v.expr)).count()
+    shapes + crate::guides::uses(p, name) + vars.list.iter().filter(|v| v.name != name && has(&v.expr)).count()
 }
 fn formulas(s: &Value) -> Vec<&str> {
     let own = KEYS.iter().chain(&["depth"]).filter_map(|k| get(s, k));

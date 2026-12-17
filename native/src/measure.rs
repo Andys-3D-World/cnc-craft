@@ -207,7 +207,7 @@ pub fn fmt(px: f64) -> String {
 }
 
 /// Getippte Maßzahl → mm. `prev` = bisheriger Wert in mm: unverändert gelassen ändert sich auch bei Zoll nichts
-fn typed_mm(text: &str, prev: Option<f64>) -> f64 {
+pub(crate) fn typed_mm(text: &str, prev: Option<f64>) -> f64 {
     let v = crate::calcnum::eval(text).unwrap_or(f64::NAN);
     if !crate::unitfld::inch() || !v.is_finite() {
         return v;

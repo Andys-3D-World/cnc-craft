@@ -42,6 +42,8 @@ pub type Grip = &'static str;
 pub struct GripState {
     /// Punkt der Auswahl, der beim Verschieben einrastet
     grab: [f64; 2],
+    /// Auswahl-Rahmen vor dem Verschieben (für die Hilfslinien)
+    start: Option<Bounds>,
     /// Griff, Auswahl-Rahmen und gedrückter Punkt beim Anfang
     handle: Option<(Grip, Bounds, [f64; 2])>,
     /// Text an der Maus und Fangpunkt
@@ -356,6 +358,7 @@ impl App {
         let sel = self.ed.selected(&self.project);
         let b = self.ed.bounds(&self.project);
         self.dt.grip.grab = grab_point(&sel, a, self.screen_dist(GRAB_PX), self.st.snap_grid, b.as_ref());
+        self.dt.grip.start = b;
         self.ed.begin_move(&self.project);
         Drag::Move(a)
     }
@@ -363,7 +366,19 @@ impl App {
     fn grip_move(&mut self, down: [f64; 2], cur: [f64; 2], mods: Modifiers) {
         let sn = SnapSet { radius: self.screen_dist(SNAP_PX), objects: self.dt.opts.snap_objects, grid: self.st.snap_grid.then_some(self.st.grid_step) };
         let ids: Vec<&str> = self.ed.selected(&self.project).into_iter().filter_map(|s| s.get("id")?.as_str()).collect();
-        let (d, snap) = move_delta(self.project.shapes(), &ids, self.dt.grip.grab, [cur[0] - down[0], cur[1] - down[1]], mods.shift, self.dt.opts.ortho, &sn);
+        let raw = [cur[0] - down[0], cur[1] - down[1]];
+        let (mut d, mut snap) = move_delta(self.project.shapes(), &ids, self.dt.grip.grab, raw, mods.shift, self.dt.opts.ortho, &sn);
+        // an die Hilfslinien: Kanten und Mitte der Auswahl (guides.rs); Punkte der Zeichnung gehen vor
+        let lock = mods.shift || self.dt.opts.ortho;
+        if let (Some(b), true) = (self.dt.grip.start, snap.is_none_or(|s| s.1 == "grid")) {
+            let along = raw[0].abs() > raw[1].abs();
+            let free = [!lock || along, !lock || !along];
+            let way = [if free[0] { raw[0] } else { 0.0 }, if free[1] { raw[1] } else { 0.0 }];
+            if let Some((n, at)) = crate::guides::snap_move(&self.guide_lines(), &b, way, d, free, sn.radius) {
+                d = n;
+                snap = Some((at, "guide"));
+            }
+        }
         self.ed.move_by(&mut self.project, d[0], d[1]);
         let f = |v: f64| crate::unitfld::fmt_len(v / MM_TO_PX, 2.0);
         self.dt.grip.label = Some(format!("Δ {} / {} {}", f(d[0]), f(d[1]), crate::unitfld::unit()));
@@ -379,7 +394,16 @@ impl App {
             self.ed.apply_from_start(&mut self.project, |s| shapes::rotate_shape(s, c[0], c[1], angle));
             self.dt.grip.label = Some(show_deg(angle));
         } else {
-            let ([ax, ay], sx, sy) = scale_by(name, &b, cur, mods.shift, mods.alt || mods.ctrl || mods.command);
+            let mid = mods.alt || mods.ctrl || mods.command;
+            let ([ax, ay], mut sx, mut sy) = scale_by(name, &b, cur, mods.shift, mid);
+            // gezogene Kante an die Hilfslinien (guides.rs)
+            let has = |c: char| name.contains(c);
+            let h = [if has('w') { b.min_x - ax } else if has('e') { b.max_x - ax } else { 0.0 }, if has('s') { b.min_y - ay } else if has('n') { b.max_y - ay } else { 0.0 }];
+            let hit = crate::guides::snap_scale(&self.guide_lines(), [ax, ay], h, [sx, sy], name.len() == 2 && !mods.shift, self.screen_dist(SNAP_PX));
+            self.dt.grip.snap = hit.map(|(n, at)| {
+                [sx, sy] = n;
+                (at, "guide")
+            });
             self.ed.apply_from_start(&mut self.project, |s| shapes::scale_shape(s, ax, ay, sx, sy));
             let f = |v: f64| crate::unitfld::fmt_len(v / MM_TO_PX, 2.0);
             self.dt.grip.label = Some(format!("{} × {} {}", f((b.max_x - b.min_x) * sx), f((b.max_y - b.min_y) * sy), crate::unitfld::unit()));

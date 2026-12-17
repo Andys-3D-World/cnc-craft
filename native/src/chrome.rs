@@ -7,7 +7,7 @@
 use crate::edit::Tool;
 use crate::natstore::Store;
 use crate::settings::Settings;
-use crate::shell::{fly_frame, text_w, EDIT, ICO_SHOW_TOOLS, ICO_SNAP_GRID, ICO_SNAP_OBJ};
+use crate::shell::{ICO_RULER, fly_frame, text_w, EDIT, ICO_SHOW_TOOLS, ICO_SNAP_GRID, ICO_SNAP_OBJ};
 use crate::theme::{self, Btn, Look, Slot, W};
 use crate::theme::{ACCENT, BG_INPUT, BG_PANEL, BORDER, DIM, MUTED, TEXT};
 use crate::App;
@@ -268,7 +268,7 @@ impl App {
         let sel_w = self.mat_select_w(ui, theme::mono(9.62));
         let ortho_w = text_w(ui, "90°", theme::font(9.1, W::Regular));
         // .tb-options: Gruppe mit Abstand 6; .tb-opt: Abstand 3
-        let opts_w = (16.0 + 3.0 + sel_w) + 6.0 + (13.0 + 3.0 + 16.0) + 6.0 + (13.0 + 3.0 + 16.0) + 6.0 + (13.0 + 3.0 + ortho_w) + 6.0 + (13.0 + 3.0 + 16.0 + 3.0 + 44.0);
+        let opts_w = (16.0 + 3.0 + sel_w) + 6.0 + (13.0 + 3.0 + 16.0) + 6.0 + (13.0 + 3.0 + 16.0) + 6.0 + (13.0 + 3.0 + ortho_w) + 6.0 + (13.0 + 3.0 + 16.0) + 6.0 + (13.0 + 3.0 + 16.0 + 3.0 + 44.0);
         let widths = [file_w + 2.0 + btns(2.0), btns(2.0), btns(6.0), btns(2.0), btns(5.0), btns(4.0), opts_w];
         let (at, rows) = flow(r.min.x, r.max.x, r.min.y, &widths);
         self.st.bar_rows = rows;
@@ -456,6 +456,9 @@ impl App {
         if check(self, ui, &mut x, on, Err("90°"), "tip.ortho") {
             self.dt.opts.ortho = !on;
             self.dt_save();
+        }
+        if check(self, ui, &mut x, self.dt.opts.rulers, Ok(("ruler", ICO_RULER)), "nat.gd.tip") {
+            self.toggle_rulers();
         }
         // Raster: Kästchen, Zeichen und Feld gehören zu einem .tb-opt
         let on = self.st.snap_grid;

@@ -34,6 +34,7 @@ const HIST_ICONS: [(&str, &str); 9] = [
 ];
 /// Zeichen der zweiten Befehlszeile (src-wasm/panels.rs)
 pub(crate) const ICO_SHOW_TOOLS: &str = r#"<path d="M9 3h6v6H9z"/><path d="M9.5 9l-.5 9 3 3 3-3-.5-9"/><path d="M9.3 12.5l5.4-2M9.2 16l5.6-2.2"/>"#;
+pub(crate) const ICO_RULER: &str = r#"<rect x="3" y="8" width="18" height="8" rx="1"/><path d="M7 8v3M11 8v4M15 8v3M19 8v4"/>"#;
 pub(crate) const ICO_SNAP_OBJ: &str = r#"<path d="M6 4v8a6 6 0 0012 0V4h-4v8a2 2 0 01-4 0V4z"/><path d="M6 7.5h4M14 7.5h4"/>"#;
 pub(crate) const ICO_SNAP_GRID: &str = r#"<rect x="4" y="4" width="16" height="16"/><path d="M4 9.3h16M4 14.6h16M9.3 4v16M14.6 4v16"/>"#;
 
@@ -817,6 +818,7 @@ impl App {
         self.d3_frame();
         // die anderen Betten (bedgrid.rs): Linien nur bei Änderung, Ansicht beim Bettwechsel mitschieben
         self.grid_frame(ui.ctx());
+        self.view.rulers = self.rulers_on();
         let resp = ui.scope_builder(UiBuilder::new().max_rect(r), |ui| self.view.ui(ui, pan)).inner;
         let vr = self.view.rect;
         let d3_busy = self.d3_overlay(ui, vr) || (self.d3_on() && ui.input(|i| i.pointer.secondary_down() || i.pointer.middle_down()));
@@ -831,7 +833,8 @@ impl App {
         let tol = 6.0 / self.view.scale.max(1e-6) as f64;
         self.dt_frame(ui, &resp, vr);
         let ms_tool = matches!(self.ed.tool, Tool::Select | Tool::Dim | Tool::LineDim | Tool::Constrain);
-        if !pan && !middle && !self.cl_canvas(&resp, vr) && !self.seam_input(ui, &resp, vr) && !self.tab_input(ui, &resp, vr) && !self.edit_pick(ui, &resp, vr, tol) && !(ms_tool && self.ms_input(ui, &resp, vr)) && !self.con_input(ui, &resp, vr) {
+        self.guide_idle();
+        if !pan && !middle && !self.guide_input(ui, &resp, vr, tol) && !self.cl_canvas(&resp, vr) && !self.seam_input(ui, &resp, vr) && !self.tab_input(ui, &resp, vr) && !self.edit_pick(ui, &resp, vr, tol) && !(ms_tool && self.ms_input(ui, &resp, vr)) && !self.con_input(ui, &resp, vr) {
             match self.ed.tool {
                 Tool::Select => self.select_input(&resp, vr, mods, origin, tol),
                 Tool::Line => self.line_input(ui, &resp),
@@ -852,7 +855,9 @@ impl App {
             }
         }
         if resp.hovered() {
-            let icon = if pan {
+            let icon = if let Some(i) = self.guide_cursor().filter(|_| !pan) {
+                i
+            } else if pan {
                 if resp.dragged() { egui::CursorIcon::Grabbing } else { egui::CursorIcon::Grab }
             } else if self.ed.tool.draws() || self.ed.tool.curves() || self.ed.tool.measures() {
                 egui::CursorIcon::Crosshair
@@ -959,6 +964,8 @@ impl App {
                 p.line_segment([scr(s.a), scr(s.b)], Stroke::new(w, col));
             }
         };
+        // Hilfslinien (guides.rs)
+        self.guide_overlay(ui.ctx(), &p, vr);
         // Auswahl
         if !self.ed.sel.is_empty() {
             let mut segs = Vec::new();
@@ -1033,7 +1040,10 @@ impl App {
             p.circle_stroke(pts[0], 4.0, Stroke::new(1.2, ACCENT));
         }
         // Statuszeile unten wie in der App (chrome.rs): Mauszeiger in mm und Hinweis zum Werkzeug
-        let hint = if self.ed.tool == Tool::Constrain { self.con_hint() } else { self.dt_hint() };
+        self.ruler_overlay(ui.ctx(), &p, vr);
+        let hint = if let Some(h) = self.guide_hint() {
+            h
+        } else if self.ed.tool == Tool::Constrain { self.con_hint() } else { self.dt_hint() };
         self.status_bar(&p, vr, hint);
         if !self.st.hist_shown {
             let br = Rect::from_min_size(pos2(vr.max.x - 30.0, vr.max.y - crate::chrome::STATUS_H - 28.0), Vec2::splat(22.0));

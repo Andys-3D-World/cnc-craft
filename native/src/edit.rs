@@ -3,6 +3,7 @@
 //! Die Rechnungen an den Formen kommen aus der App (src-tauri/src/shapes.rs), die Art eines Schritts für die
 //! Verlauf-Leiste aus src-ui/histkind.rs. Formen sind Welt-Pixel (mm × 2, Y nach oben) wie in der Datei.
 use crate::histkind::{self, Kind};
+use crate::guides;
 use crate::livevars::{self, Vars};
 use crate::project::{is_back, Project};
 use crate::shapes::{self, Bounds, Pt};
@@ -96,8 +97,8 @@ pub struct Step {
     /// andere Betten, die derselbe Schritt geändert hat: (Bett, vorher, nachher) – wie die markierten Schritte von
     /// replaceSheets/move_tagged in src-ui/bedst.rs
     others: Vec<(usize, Vec<Value>, Vec<Value>)>,
-    /// Variablen des Projekts vorher und nachher, wenn der Schritt sie geändert hat (livevars.rs)
-    vars: Option<(Option<Value>, Option<Value>)>,
+    /// Felder der Datei vorher und nachher, wenn der Schritt sie geändert hat: Variablen (livevars.rs), Hilfslinien (guides.rs)
+    data: Vec<(&'static str, Option<Value>, Option<Value>)>,
 }
 
 /// höchstens so viele Schritte (die ältesten fallen weg)
@@ -165,7 +166,7 @@ impl Editor {
         let text = |v: &[Value]| serde_json::to_string(v).unwrap_or_default();
         let ch = histkind::classify(&histkind::snap(&text(&before)), &histkind::snap(&text(&after)));
         self.steps.truncate(self.pos);
-        self.steps.push(Step { bed: p.active, back: p.back_shown(p.active), before, after, kind: ch.kind, n: ch.n, others: Vec::new(), vars: None });
+        self.steps.push(Step { bed: p.active, back: p.back_shown(p.active), before, after, kind: ch.kind, n: ch.n, others: Vec::new(), data: Vec::new() });
         if self.steps.len() > MAX_STEPS {
             self.steps.remove(0);
         }
@@ -192,7 +193,7 @@ impl Editor {
         let all_after: Vec<Value> = p.beds.iter().flatten().cloned().collect();
         let ch = histkind::classify(&histkind::snap(&text(&all_before)), &histkind::snap(&text(&all_after)));
         self.steps.truncate(self.pos);
-        self.steps.push(Step { bed: active, back: p.back_shown(active), before: here, after: p.shapes().to_vec(), kind: ch.kind, n: ch.n, others, vars: None });
+        self.steps.push(Step { bed: active, back: p.back_shown(active), before: here, after: p.shapes().to_vec(), kind: ch.kind, n: ch.n, others, data: Vec::new() });
         if self.steps.len() > MAX_STEPS {
             self.steps.remove(0);
         }
@@ -221,6 +222,13 @@ impl Editor {
             return;
         }
         let vars = Vars::of(p);
+        // Hilfslinien mit Formeln wandern mit
+        let lines = p.data.get(guides::KEY).cloned();
+        let mut g = guides::of(p);
+        if g.iter().any(|g| g.fx.is_some()) {
+            guides::enforce(&mut g, &vars, gone);
+            put_data(p, guides::KEY, &guides::to_value(&g));
+        }
         for b in p.beds.iter_mut() {
             if let Some(n) = gone {
                 livevars::forget(b, n);
@@ -231,15 +239,37 @@ impl Editor {
         self.record_beds(p, before);
         if !recorded {
             // keine Form betroffen: trotzdem ein Schritt, damit Rückgängig die Variable zurückholt
-            let l = p.shapes().to_vec();
-            self.steps.truncate(self.pos);
-            self.steps.push(Step { bed: p.active, back: p.back_shown(p.active), before: l.clone(), after: l, kind: Kind::Other, n: 0, others: Vec::new(), vars: None });
-            if self.steps.len() > MAX_STEPS {
-                self.steps.remove(0);
-            }
-            self.pos = self.steps.len();
+            self.push_empty(p);
         }
-        self.steps[self.pos - 1].vars = Some((was, now));
+        let s = &mut self.steps[self.pos - 1];
+        s.data.push((livevars::VARS, was, now));
+        let moved = p.data.get(guides::KEY).cloned();
+        if lines != moved {
+            s.data.push((guides::KEY, lines, moved));
+        }
+    }
+
+    /// Schritt, der nur Felder der Datei ändert und keine Form
+    fn push_empty(&mut self, p: &Project) {
+        let l = p.shapes().to_vec();
+        self.steps.truncate(self.pos);
+        self.steps.push(Step { bed: p.active, back: p.back_shown(p.active), before: l.clone(), after: l, kind: Kind::Other, n: 0, others: Vec::new(), data: Vec::new() });
+        if self.steps.len() > MAX_STEPS {
+            self.steps.remove(0);
+        }
+        self.pos = self.steps.len();
+    }
+
+    /// Hilfslinien des Projekts ersetzen (guides.rs). Ein Schritt, wenn sich etwas ändert
+    pub fn set_guides(&mut self, p: &mut Project, list: &[guides::Guide]) {
+        let was = p.data.get(guides::KEY).cloned();
+        let now = guides::to_value(list);
+        if was == now {
+            return;
+        }
+        put_data(p, guides::KEY, &now);
+        self.push_empty(p);
+        self.steps[self.pos - 1].data.push((guides::KEY, was, now));
     }
 
     /// Formel an ein Maß-Feld der Auswahl (x, y, w, h)
@@ -304,6 +334,10 @@ impl Editor {
             fix(&mut s.bed);
             s.others.retain(|o| o.0 != i);
             s.others.iter_mut().for_each(|o| fix(&mut o.0));
+            for (_, was, now) in s.data.iter_mut().filter(|d| d.0 == guides::KEY) {
+                guides::bed_gone(was, i);
+                guides::bed_gone(now, i);
+            }
         }
         self.sel.clear();
         self.line.clear();
@@ -320,8 +354,8 @@ impl Editor {
         p.set_active(s.bed);
         p.set_back_flag(s.bed, s.back);
         *p.shapes_mut() = s.before.clone();
-        if let Some((was, _)) = &s.vars {
-            put_vars(p, was);
+        for (k, was, _) in &s.data {
+            put_data(p, k, was);
         }
         crate::linked::refresh_shown(p);
         self.sel.clear();
@@ -337,8 +371,8 @@ impl Editor {
         p.set_active(s.bed);
         p.set_back_flag(s.bed, s.back);
         *p.shapes_mut() = s.after.clone();
-        if let Some((_, now)) = &s.vars {
-            put_vars(p, now);
+        for (k, _, now) in &s.data {
+            put_data(p, k, now);
         }
         crate::linked::refresh_shown(p);
         self.pos += 1;
@@ -718,11 +752,11 @@ impl Editor {
     }
 }
 
-/// Variablen eines Schritts zurückholen
-fn put_vars(p: &mut Project, v: &Option<Value>) {
+/// Feld der Datei (Variablen, Hilfslinien) setzen; None = kein Feld
+fn put_data(p: &mut Project, key: &str, v: &Option<Value>) {
     match v {
-        Some(v) => drop(p.data.insert(livevars::VARS.into(), v.clone())),
-        None => drop(p.data.shift_remove(livevars::VARS)),
+        Some(v) => drop(p.data.insert(key.into(), v.clone())),
+        None => drop(p.data.shift_remove(key)),
     }
 }
 

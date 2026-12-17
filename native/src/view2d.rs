@@ -353,6 +353,8 @@ pub struct View {
     /// „Alles zeigen“: diese Fläche (Welt-Pixel x0, y0, x1, y1) statt nur des Bettes, oben `fit_top` Punkte mehr Platz
     pub(crate) fit_box: Option<[f32; 4]>,
     pub(crate) fit_top: f32,
+    /// Lineal am Rand (guides.rs): die Zahlen am Bett fallen weg
+    pub(crate) rulers: bool,
 }
 
 /// Ein anderes Bett: Fläche in Welt-Pixeln (x0, y0, x1, y1), Füllung und Rand
@@ -457,7 +459,7 @@ impl View {
     }
 
     pub fn new() -> Self {
-        View { scale: 1.0, off: Vec2::ZERO, fit: true, lines: Arc::new(Vec::new()), version: 0, bed: [600.0, 600.0], cursor_mm: None, rect: Rect::NOTHING, images: Vec::new(), zones: Vec::new(), camera: None, mat_tiles: Vec::new(), mat_fills: Vec::new(), d3: None, others: Arc::new(Vec::new()), others_version: 0, fills: Arc::default(), fills_version: 0, grid: Default::default(), fit_box: None, fit_top: 0.0 }
+        View { scale: 1.0, off: Vec2::ZERO, fit: true, lines: Arc::new(Vec::new()), version: 0, bed: [600.0, 600.0], cursor_mm: None, rect: Rect::NOTHING, images: Vec::new(), zones: Vec::new(), camera: None, mat_tiles: Vec::new(), mat_fills: Vec::new(), d3: None, others: Arc::new(Vec::new()), others_version: 0, fills: Arc::default(), fills_version: 0, grid: Default::default(), fit_box: None, fit_top: 0.0, rulers: false }
     }
 
     pub fn version(&self) -> u64 {
@@ -559,7 +561,7 @@ impl View {
     /// ganzes Bett zeigen; Platz lassen für die Lineal-Zahlen (links, unten) und die Statuszeile (unten)
     /// Mit `fit_box` (mehrere Betten, Formen außerhalb) diese Fläche statt des Bettes, wie zoom_fit der App
     pub(crate) fn fit_to(&mut self, r: Rect) {
-        let (left, right, top, bottom) = (46.0, 24.0, 22.0 + self.fit_top, 54.0);
+        let (left, right, top, bottom) = (46.0, 24.0, 22.0 + self.fit_top + if self.rulers { 10.0 } else { 0.0 }, 54.0);
         let (w, h) = ((r.width() - left - right).max(40.0), (r.height() - top - bottom).max(40.0));
         let [x0, y0, x1, y1] = self.fit_box.unwrap_or([0.0, 0.0, self.bed[0], self.bed[1]]);
         let (bw, bh) = (x1 - x0, y1 - y0);
@@ -656,13 +658,13 @@ impl View {
             // Lineal-Zahlen unten und links am Bett (wie die App: mittig unter der Linie bzw. rechtsbündig daneben)
             let f = theme::mono(9.5);
             let mut mm = (wx.0 / major).ceil() * major;
-            while mm <= wx.1 + 1e-9 {
+            while !self.rulers && mm <= wx.1 + 1e-9 {
                 let sx = self.to_screen(r, (mm * 2.0) as f32, 0.0).x;
                 p.text(Pos2::new(sx, bed.max.y + 6.0), egui::Align2::CENTER_TOP, fix(mm, 1), f.clone(), theme::LABEL);
                 mm += major;
             }
             let mut mm = (wy.0 / major).ceil() * major;
-            while mm <= wy.1 + 1e-9 {
+            while !self.rulers && mm <= wy.1 + 1e-9 {
                 let sy = self.to_screen(r, 0.0, (mm * 2.0) as f32).y;
                 p.text(Pos2::new(bed.min.x - 6.0, sy), egui::Align2::RIGHT_CENTER, fix(mm, 1), f.clone(), theme::LABEL);
                 mm += major;

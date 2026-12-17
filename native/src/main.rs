@@ -900,6 +900,7 @@ mod runui;
 mod resumeui;
 mod wakejob;
 mod stepcut;
+mod guides;
 mod livevars;
 mod toolorder;
 mod settings;
@@ -1117,6 +1118,8 @@ struct App {
     dt: drawtools::DrawState,
     cv: curvetools::CurveState,
     ms: measure::MeasureState,
+    /// Lineal und Hilfslinien (guides.rs)
+    gd: guides::State,
     /// Werkzeug „Bedingung“ (contool.rs)
     con: contool::ConState,
     /// Befehlssuche, Befehlszeile, Duplizieren, Rechtsklick, Startseite, Thema (a2.rs)
@@ -1219,6 +1222,7 @@ impl App {
             dt: drawtools::DrawState::default(),
             cv: curvetools::CurveState::default(),
             ms: measure::MeasureState::default(),
+            gd: guides::State::default(),
             con: contool::ConState::default(),
             a2: a2::A2::new(),
             ex: extras::ExWin::default(),

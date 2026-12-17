@@ -169,6 +169,13 @@ impl Project {
         }
         self.ensure_bed_list();
         self.beds.remove(i);
+        if self.data.contains_key(crate::guides::KEY) {
+            let mut g = self.data.shift_remove(crate::guides::KEY);
+            crate::guides::bed_gone(&mut g, i);
+            if let Some(g) = g {
+                self.data.insert(crate::guides::KEY.into(), g);
+            }
+        }
         if let Some(Value::Array(list)) = self.data.get_mut("beds") {
             if i < list.len() {
                 list.remove(i);

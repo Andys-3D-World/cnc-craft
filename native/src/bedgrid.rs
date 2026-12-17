@@ -189,7 +189,7 @@ fn key_of(p: &Project, light: bool) -> u64 {
 }
 
 impl App {
-    fn light(&self, ctx: &egui::Context) -> bool {
+    pub(crate) fn light(&self, ctx: &egui::Context) -> bool {
         ctx.theme() == egui::Theme::Light
     }
 

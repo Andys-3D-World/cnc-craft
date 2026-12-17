@@ -43,6 +43,8 @@ pub const CON_KINDS: [&str; 12] = ["h", "v", "par", "perp", "eq", "len", "ang", 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Opts {
     pub snap_objects: bool,
+    /// Lineal und Hilfslinien zeigen (guides.rs; nur hier, die App kennt es nicht)
+    pub rulers: bool,
     pub ortho: bool,
     pub rect_radius: f64,
     pub polygon_sides: f64,
@@ -60,6 +62,7 @@ impl Default for Opts {
     fn default() -> Self {
         Opts {
             snap_objects: true,
+            rulers: true,
             ortho: false,
             rect_radius: 0.0,
             polygon_sides: 6.0,
@@ -93,6 +96,7 @@ impl Opts {
         let n = |k: &str, d: f64| m.get(k).and_then(Value::as_f64).filter(|v| v.is_finite()).unwrap_or(d);
         o.snap_objects = b("snapObjects", o.snap_objects);
         o.ortho = b("ortho", o.ortho);
+        o.rulers = b("rulers", o.rulers);
         o.rect_radius = n("rectRadius", o.rect_radius);
         o.polygon_sides = n("polygonSides", o.polygon_sides);
         o.star_tips = n("starTips", o.star_tips);
@@ -116,6 +120,9 @@ impl Opts {
         let mut m = self.raw.clone();
         m.insert("snapObjects".into(), json!(self.snap_objects));
         m.insert("snapGrid".into(), json!(snap_grid));
+        if !self.rulers || m.contains_key("rulers") {
+            m.insert("rulers".into(), json!(self.rulers));
+        }
         m.insert("gridStep".into(), jnum(grid_step));
         m.insert("rectRadius".into(), jnum(self.rect_radius));
         m.insert("polygonSides".into(), jnum(self.polygon_sides));
@@ -591,6 +598,13 @@ impl App {
         let (x, y, kind) = snap_point(self.project.shapes(), raw[0], raw[1], self.screen_dist(SNAP_PX), self.dt.opts.snap_objects, grid, &[], extra, from);
         let mut w = [x, y];
         let mut kind = (kind != "none").then_some(kind);
+        // Hilfslinien: Punkte der Zeichnung gehen vor, das Raster nicht (guides.rs)
+        if kind.is_none() || kind == Some("grid") {
+            if let Some(q) = crate::guides::snap_to(&self.guide_lines(), raw, w, self.screen_dist(SNAP_PX)) {
+                w = q;
+                kind = Some("guide");
+            }
+        }
         if self.dt.shift && tool == Tool::Line {
             if let Some(last) = self.ed.line.last() {
                 w = snap_angle(*last, raw, 15.0);
@@ -598,7 +612,7 @@ impl App {
             }
         }
         if let Some(f) = from {
-            if self.dt.opts.ortho && (kind.is_none() || kind == Some("grid")) {
+            if self.dt.opts.ortho && (kind.is_none() || kind == Some("grid") || kind == Some("guide")) {
                 w = ortho_point(f, w);
                 kind = None;
             }
@@ -620,7 +634,7 @@ impl App {
 
     /// Escape: laufende Zeichnung abbrechen (true = etwas abgebrochen)
     pub fn dt_escape(&mut self) -> bool {
-        let busy = self.grip_cancel() || !self.dt.pts.is_empty() || self.dt.drag_start.is_some() || self.dt.measure.is_some();
+        let busy = self.guide_escape() | self.grip_cancel() || !self.dt.pts.is_empty() || self.dt.drag_start.is_some() || self.dt.measure.is_some();
         self.dt.measure = None;
         let other = self.cv_escape() | self.ms_escape() | self.con_escape();
         if busy {

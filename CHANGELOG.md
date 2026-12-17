@@ -3,6 +3,7 @@
 ## Next version (unreleased)
 
 **New**
+- **Rulers and guide lines.** The drawing area now has a ruler along the top and the left edge. Drag a line out of it and it stays as a guide: shapes snap to it with their edges and their centre, and so do the points you draw and the handles you resize with. While dragging, a guide snaps to the edges and centres of shapes and of the bed (Alt = free). Double-click a guide to type an exact number or a formula with a project variable, so the guide moves along when the variable changes. Drag it back onto the ruler to delete it. Guides belong to their bed, are saved in the project, can be undone and never end up in the G-code. A checkbox in the toolbar hides rulers and guides.
 - **Live variables and formulas.** Give the project variables such as `width = 100` and `margin = 5` (Extras → "Variables and size names") and type `width/2 - margin` into width, height, centre X/Y, the milling depth or a dimension. The formula stays on the shape: change the variable and all shapes on all beds follow, together with their toolpaths, as one undo step. Variables can use each other and are saved in the project file. A field with a formula has a coloured frame and shows the formula when you click it. Changing a size by hand releases its formula. If a formula can't be calculated, the size stays as it is and the field turns red. Formulas work on a single shape or one group and always calculate in mm. Projects without variables are unchanged, and so is their G-code.
 
 **Fixed**
