@@ -157,6 +157,12 @@ impl MeshView {
         } else {
             self.paint(&p, r, items, lines);
         }
+        // Würfel zum Drehen; das neue Bild kommt gleich danach
+        let now = (self.cam.yaw, self.cam.pitch);
+        if let Some(a) = crate::viewcube::show(ui, r, r.right_top() + egui::vec2(-6.0, 6.0), now, (0.0, PI), resp.dragged()) {
+            (self.cam.yaw, self.cam.pitch) = a;
+            ui.ctx().request_repaint();
+        }
         ray
     }
 

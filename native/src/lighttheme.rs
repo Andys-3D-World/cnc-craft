@@ -13,7 +13,7 @@ const fn rgb(c: u32) -> [u8; 3] {
 }
 
 /// dunkle Farbe → helle Farbe (Paare aus styles.css)
-const PAIRS: [([u8; 3], [u8; 3]); 20] = [
+const PAIRS: [([u8; 3], [u8; 3]); 25] = [
     (rgb(0x17171c), rgb(0xeceef2)), // bg-app
     (rgb(0x1f1f26), rgb(0xffffff)), // bg-panel
     (rgb(0x26262f), rgb(0xf3f4f7)), // bg-panel-2
@@ -34,6 +34,12 @@ const PAIRS: [([u8; 3], [u8; 3]); 20] = [
     (rgb(0x6d6d7c), rgb(0x6a6a78)), // label
     (rgb(0x0d0d11), rgb(0xffffff)), // Hinweis-Fläche
     (rgb(0x3a3a46), rgb(0xcfd2da)), // Hinweis-Rand
+    // Farben der G-Code-Zeilen (simtab.rs): auf Weiß dunkler, sonst kaum zu lesen
+    (rgb(0x6fb7ff), rgb(0x1769bd)), // G1 …
+    (rgb(0xd58bff), rgb(0x8b3fd1)), // M …
+    (rgb(0x7fd6c2), rgb(0x14806c)), // I J R
+    (rgb(0x8fd66b), rgb(0x3c8420)), // F S
+    (rgb(0xffe58a), rgb(0x7d5c00)), // aktuelle Zeile
 ];
 
 fn close(a: [u8; 3], b: [u8; 3], tol: i32) -> bool {
@@ -76,6 +82,19 @@ pub fn map(c: Color32) -> Color32 {
     c
 }
 
+/// Schiene eines Schiebereglers: hat die Farbe der Eingabefelder ohne Rand, auf Weiß wäre sie unsichtbar
+const RAIL: [u8; 3] = rgb(0xcfd2da);
+fn is_rail(r: &epaint::RectShape) -> bool {
+    let [a, b, c, o] = r.fill.to_srgba_unmultiplied();
+    // gesperrt = durchsichtig gemalt, die Farbe ist dann gerundet
+    o > 0 && close([a, b, c], rgb(0x191920), if o < 255 { 4 } else { 0 }) && r.stroke.is_empty() && r.rect.height() <= 9.0 && r.rect.width() >= 30.0
+}
+
+fn many_colors(g: &egui::Galley) -> bool {
+    let s = &g.job.sections;
+    s.len() > 1 && s.iter().any(|x| x.format.color != s[0].format.color)
+}
+
 fn stroke(s: &mut epaint::Stroke) {
     s.color = map(s.color);
 }
@@ -104,8 +123,19 @@ fn shape(s: &mut egui::Shape) {
             stroke(&mut b.stroke);
         }
         S::Rect(r) => {
-            r.fill = map(r.fill);
+            r.fill = if is_rail(r) { Color32::from_rgba_unmultiplied(RAIL[0], RAIL[1], RAIL[2], r.fill.a()) } else { map(r.fill) };
             stroke(&mut r.stroke);
+        }
+        S::Text(t) if many_colors(&t.galley) && t.override_text_color.is_none() => {
+            // mehrere Farben in einer Zeile (G-Code): jede für sich umfärben
+            let g = std::sync::Arc::make_mut(&mut t.galley);
+            for row in &mut g.rows {
+                for v in &mut std::sync::Arc::make_mut(&mut row.row).visuals.mesh.vertices {
+                    v.color = map(v.color);
+                }
+            }
+            t.fallback_color = map(t.fallback_color);
+            stroke(&mut t.underline);
         }
         S::Text(t) => {
             let base = t.override_text_color.unwrap_or_else(|| {
@@ -185,5 +215,21 @@ mod tests {
         // durchsichtige Akzentfarbe behält die Deckkraft
         let glow = map(theme::ACCENT_GLOW).to_srgba_unmultiplied();
         assert_eq!(glow[3], 89);
+    }
+
+    #[test]
+    fn slider_rail_stays_visible() {
+        let rect = |h: f32, fill| epaint::RectShape::filled(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(100.0, h)), 2.0, fill);
+        let fill = |r: epaint::RectShape| {
+            let mut s = egui::Shape::Rect(r);
+            shape(&mut s);
+            let egui::Shape::Rect(r) = s else { panic!() };
+            r.fill
+        };
+        let rail = Color32::from_rgb(RAIL[0], RAIL[1], RAIL[2]);
+        assert_eq!(fill(rect(8.0, theme::BG_INPUT)), rail);
+        assert_eq!(fill(rect(8.0, theme::BG_INPUT.gamma_multiply(0.5))).a(), 128);
+        assert_eq!(fill(rect(24.0, theme::BG_INPUT)), map(theme::BG_INPUT));
+        assert_eq!(fill(rect(8.0, theme::ACCENT)), map(theme::ACCENT));
     }
 }

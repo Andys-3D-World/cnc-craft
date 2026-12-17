@@ -680,6 +680,12 @@ impl View3d {
             }
         }
         self.paint(ui, r, &pr, sc);
+        // Würfel zum Drehen; das neue Bild kommt gleich danach
+        let now = (self.cam.yaw, self.cam.pitch);
+        if let Some(a) = crate::viewcube::show(ui, r, r.right_top() + vec2(-8.0, 8.0), now, (0.0, FRAC_PI_2), resp.dragged()) {
+            (self.cam.yaw, self.cam.pitch) = a;
+            ui.ctx().request_repaint();
+        }
         click
     }
 

@@ -828,6 +828,14 @@ impl App {
             };
             set_cam(&mut self.view, vr, Cam { yaw, el, ..cam });
         }
+        // Würfel zum Drehen unter der Leiste (viewcube.rs): seine Neigung zählt von oben
+        let turning = self.view.d3.as_ref().is_some_and(|d| d.drag != 0);
+        let now = (cam.yaw as f32, (PI / 2.0 - cam.el) as f32);
+        let range = ((PI / 2.0 - MAX_EL) as f32, (PI / 2.0 - MIN_EL) as f32);
+        if let Some((yaw, tilt)) = crate::viewcube::show(ui, vr, pos2(bar.max.x, bar.max.y + 6.0), now, range, turning) {
+            set_cam(&mut self.view, vr, Cam { yaw: yaw as f64, el: PI / 2.0 - tilt as f64, ..cam });
+            ui.ctx().request_repaint();
+        }
         // Hinweis unten links (.design3d-hint)
         let hint = self.tx.t("d3.hint");
         p.text(pos2(vr.min.x + 10.0, vr.max.y - 8.0), Align2::LEFT_BOTTOM, hint, theme::font(9.8, theme::W::Regular), theme::MUTED);

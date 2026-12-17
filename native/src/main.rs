@@ -965,6 +965,8 @@ mod carvemesh;
 #[allow(dead_code)]
 mod carvescene;
 mod view3dwin;
+// Würfel zum Drehen der 3D-Ansichten
+mod viewcube;
 mod simtab;
 // Simulation: G-Code bearbeiten (simw.rs/jobrun.rs der App) und G-Code nachschlagen (Liste aus src-wasm/gcoderef.rs)
 mod simedit;
@@ -1502,6 +1504,7 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         theme::set_middle(&ctx);
+        viewcube::set_labels(&ctx, &self.tx);
         self.lib_sync();
         self.safe_frame(&ctx);
         self.machine_poll(&ctx);
