@@ -97,6 +97,7 @@ pub fn recall(w: &mut EdWin, name: &str, st: &Settings, bed: [f64; 2]) {
             put(&v, "count", &mut w.pc.0, 1.0, crate::editcmd::MAX_SETS);
             put_b(&v, "rotate", &mut w.pc.1);
             put_b(&v, "remove", &mut w.pc.2);
+            put_b(&v, "live", &mut w.pc_live);
         }
         "patternFill" => {
             put(&v, "gapX", &mut w.pat.0, 0.0, 1000.0);
@@ -145,7 +146,7 @@ pub fn stored(w: &EdWin, name: &str, old: Option<Value>) -> Option<(&'static str
             json!({ "kind": a.kind, "cols": a.cols, "rows": a.rows, "spacing": a.spacing, "gapX": a.gap_x, "gapY": a.gap_y,
                 "count": a.count, "total": a.total, "rotate": a.rotate, "live": w.arr_live })
         }
-        "copiesOnPath" => json!({ "count": w.pc.0, "rotate": w.pc.1, "remove": w.pc.2 }),
+        "copiesOnPath" => json!({ "count": w.pc.0, "rotate": w.pc.1, "remove": w.pc.2, "live": w.pc_live }),
         "patternFill" => json!({ "gapX": w.pat.0, "gapY": w.pat.1, "brick": w.pat.2, "clip": w.pat.3 }),
         "perforate" => json!({ "cut": w.perf.0, "gap": w.perf.1 }),
         "stencilBridge" => {

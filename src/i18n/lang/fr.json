@@ -8943,5 +8943,9 @@
   "nat.scan.cut": "Un contour touche le bord. La pièce doit être entièrement dans la zone libre.",
   "nat.scan.info": "{n} contours de la photo",
   "nat.scan.use": "Mesurer une pièce sur la photo",
-  "nat.scan.useD": "Pour une pièce sur la feuille aux quatre repères : contour en vraie grandeur."
+  "nat.scan.useD": "Pour une pièce sur la feuille aux quatre repères : contour en vraie grandeur.",
+  "nat.pat.hintPath": "Copies le long d'un tracé : déplace ou modifie la ligne, elles suivent.",
+  "nat.pat.by": "Répartir par",
+  "nat.pat.dist": "Distance",
+  "nat.pat.line": "Sélectionner le tracé"
 }

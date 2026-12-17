@@ -8943,5 +8943,9 @@
   "nat.scan.cut": "Kontur dotyka krawędzi. Część musi leżeć w całości w wolnym obszarze.",
   "nat.scan.info": "Kontury ze zdjęcia: {n}",
   "nat.scan.use": "Zmierz część ze zdjęcia",
-  "nat.scan.useD": "Dla części na arkuszu z czterema znacznikami: kontur w prawdziwej wielkości."
+  "nat.scan.useD": "Dla części na arkuszu z czterema znacznikami: kontur w prawdziwej wielkości.",
+  "nat.pat.hintPath": "Kopie wzdłuż ścieżki: przesuń lub zmień linię, a ułożą się na nowo.",
+  "nat.pat.by": "Rozmieść według",
+  "nat.pat.dist": "Odstęp",
+  "nat.pat.line": "Zaznacz ścieżkę"
 }

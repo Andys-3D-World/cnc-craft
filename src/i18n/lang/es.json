@@ -8943,5 +8943,9 @@
   "nat.scan.cut": "Un contorno toca el borde. La pieza debe estar entera en la zona libre.",
   "nat.scan.info": "{n} contornos de la foto",
   "nat.scan.use": "Medir una pieza en la foto",
-  "nat.scan.useD": "Para una pieza sobre la hoja con las cuatro marcas: contorno a tamaño real."
+  "nat.scan.useD": "Para una pieza sobre la hoja con las cuatro marcas: contorno a tamaño real.",
+  "nat.pat.hintPath": "Copias a lo largo de un trazado: mueve o cambia la línea y se recolocan.",
+  "nat.pat.by": "Repartir por",
+  "nat.pat.dist": "Distancia",
+  "nat.pat.line": "Seleccionar el trazado"
 }

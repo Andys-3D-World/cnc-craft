@@ -50,6 +50,8 @@ pub struct EdWin {
     /// Muster bleibt änderbar (patterns.rs)
     pub(crate) arr_live: bool,
     pub(crate) pc: (f64, bool, bool),
+    /// Kopien auf der Strecke bleiben änderbar (patterns.rs)
+    pub(crate) pc_live: bool,
     pub(crate) pat: (f64, f64, bool, bool),
     pub(crate) perf: (f64, f64),
     shear: (f64, f64),
@@ -101,6 +103,7 @@ impl EdWin {
             },
             arr_live: true,
             pc: (8.0, true, true),
+            pc_live: true,
             pat: (3.0, 3.0, false, false),
             perf: (5.0, 1.0),
             shear: (15.0, 0.0),
@@ -388,7 +391,11 @@ impl App {
             }
             "copiesOnPath" => {
                 let (n, rot, rem) = w.pc;
-                self.edit_run(|s, sel, seed| ec::copies_on_path(s, sel, seed, n, rot, rem));
+                if w.pc_live {
+                    self.edit_run(|s, sel, seed| crate::patterns::create_path(s, sel, seed, n, rot, rem));
+                } else {
+                    self.edit_run(|s, sel, seed| ec::copies_on_path(s, sel, seed, n, rot, rem));
+                }
             }
             "patternFill" => {
                 let (gx, gy, brick, clip) = w.pat;
@@ -741,6 +748,7 @@ fn win_path_copies(ctx: &egui::Context, tx: &Texts, w: &mut EdWin, shapes: &[Val
             check(ui, tx.t("pathcopy.rotate"), &mut w.pc.1);
             check(ui, tx.t("pathcopy.remove"), &mut w.pc.2);
         });
+        ui.checkbox(&mut w.pc_live, tx.t("nat.pat.live")).on_hover_text(tx.t("nat.pat.liveTip"));
         ui.label(tx.tv("pathcopy.info", &[("n", n.to_string()), ("l", crate::jsmath::to_fixed(len, 1))]));
     })
 }

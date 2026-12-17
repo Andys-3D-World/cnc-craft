@@ -8943,5 +8943,9 @@
   "nat.scan.cut": "Ein Umriss stößt an den Rand. Das Teil muss ganz im freien Bereich liegen.",
   "nat.scan.info": "{n} Umrisse vom Foto",
   "nat.scan.use": "Teil vom Foto abmessen",
-  "nat.scan.useD": "Für ein Teil auf dem Blatt mit den vier Marken: Umriss in echter Größe."
+  "nat.scan.useD": "Für ein Teil auf dem Blatt mit den vier Marken: Umriss in echter Größe.",
+  "nat.pat.hintPath": "Kopien auf einer Strecke: Wird die Linie verschoben oder geändert, legen sie sich neu.",
+  "nat.pat.by": "Verteilen nach",
+  "nat.pat.dist": "Abstand",
+  "nat.pat.line": "Strecke auswählen"
 }

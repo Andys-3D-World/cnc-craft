@@ -8943,5 +8943,9 @@
   "nat.scan.cut": "Un contorno tocca il bordo. Il pezzo deve stare tutto nell'area libera.",
   "nat.scan.info": "{n} contorni dalla foto",
   "nat.scan.use": "Misura un pezzo dalla foto",
-  "nat.scan.useD": "Per un pezzo sul foglio con i quattro riferimenti: contorno a grandezza reale."
+  "nat.scan.useD": "Per un pezzo sul foglio con i quattro riferimenti: contorno a grandezza reale.",
+  "nat.pat.hintPath": "Copie lungo un percorso: sposta o modifica la linea e si ridispongono.",
+  "nat.pat.by": "Distribuisci per",
+  "nat.pat.dist": "Distanza",
+  "nat.pat.line": "Seleziona il percorso"
 }

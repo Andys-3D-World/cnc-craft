@@ -208,9 +208,9 @@ impl Editor {
     }
 
     /// Maße haben Formen ohne eigenen Schritt bewegt (measure.rs): Kopien der Muster mitnehmen
-    pub fn refresh_patterns(&mut self, p: &mut Project) {
+    pub fn refresh_patterns(&mut self, p: &mut Project, before: Option<&[Value]>) {
         let bed = p.active;
-        crate::patterns::refresh(&mut p.beds[bed], &mut self.seed);
+        crate::patterns::refresh(&mut p.beds[bed], before, &mut self.seed);
     }
 
     /// Muster nachziehen (patterns.rs); die Auswahl bleibt an denselben Formen
@@ -885,7 +885,7 @@ fn copies_of(list: &[Value], seed: &mut u64, dx: f64, dy: f64) -> Vec<Value> {
             c
         })
         .collect();
-    crate::patterns::recopy(&mut out, seed);
+    crate::patterns::recopy(list, &mut out, seed);
     out
 }
 

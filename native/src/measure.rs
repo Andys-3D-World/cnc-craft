@@ -440,8 +440,9 @@ impl App {
     /// true = verbraucht (die Auswahl soll nichts tun)
     pub fn ms_input(&mut self, ui: &egui::Ui, resp: &Response, vr: Rect) -> bool {
         // Bedingungen und Maße lösen (in der App vor jedem Zeichnen)
+        let before = crate::patterns::has_path(self.project.shapes()).then(|| self.project.shapes().to_vec());
         if solve(self.project.shapes_mut()) {
-            self.ed.refresh_patterns(&mut self.project);
+            self.ed.refresh_patterns(&mut self.project, before.as_deref());
             self.refresh(false);
         }
         if self.ms_edit_field(ui) {

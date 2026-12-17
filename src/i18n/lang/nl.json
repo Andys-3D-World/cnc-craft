@@ -8943,5 +8943,9 @@
   "nat.scan.cut": "Een omtrek raakt de rand. Het onderdeel moet helemaal in het vrije gebied liggen.",
   "nat.scan.info": "{n} omtrekken van de foto",
   "nat.scan.use": "Onderdeel van de foto opmeten",
-  "nat.scan.useD": "Voor een onderdeel op het vel met de vier merktekens: omtrek op ware grootte."
+  "nat.scan.useD": "Voor een onderdeel op het vel met de vier merktekens: omtrek op ware grootte.",
+  "nat.pat.hintPath": "Kopieën langs een pad: verplaats of wijzig de lijn en ze volgen.",
+  "nat.pat.by": "Verdelen op",
+  "nat.pat.dist": "Afstand",
+  "nat.pat.line": "Pad selecteren"
 }

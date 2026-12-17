@@ -8943,5 +8943,9 @@
   "nat.scan.cut": "An outline touches the edge. The part must lie completely inside the free area.",
   "nat.scan.info": "{n} outlines from the photo",
   "nat.scan.use": "Measure a part from the photo",
-  "nat.scan.useD": "For a part on the sheet with the four marks: outline at real size."
+  "nat.scan.useD": "For a part on the sheet with the four marks: outline at real size.",
+  "nat.pat.hintPath": "Copies along a path: move or change the line and they follow.",
+  "nat.pat.by": "Distribute by",
+  "nat.pat.dist": "Distance",
+  "nat.pat.line": "Select the path"
 }

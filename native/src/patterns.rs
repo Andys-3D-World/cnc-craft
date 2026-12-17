@@ -1,10 +1,13 @@
-//! MUSTER, DIE ÄNDERBAR BLEIBEN: Raster, Ziegel, Waben und Kreis aus dem Array-Fenster. Das Original trägt die Werte, die
+//! MUSTER, DIE ÄNDERBAR BLEIBEN: Raster, Ziegel, Waben und Kreis aus dem Array-Fenster, Kopien auf einer Strecke. Das Original trägt die Werte, die
 //! Kopien wissen nur ihren Platz. Wird das Original geändert, folgen alle Kopien; Spalten, Abstände, Anzahl … lassen sich
 //! im Objekt-Reiter jederzeit ändern, auch als Formel mit Variablen (livevars.rs).
 //!
 //! In der Datei steht es an den Formen (`arr`), damit Rückgängig, Löschen und Betten ohne Zutun passen:
 //!   Original: {id, o: {kind, cols, rows, spacing, gapX, gapY, count, total, rotate, cx, cy, l?, skip?, fx?}}
-//!   Kopie:    {id, k: "Spalte,Reihe"}  (Kreis: "Nummer,0")
+//!   Kopie:    {id, k: "Spalte,Reihe"}  (Kreis und Strecke: "Nummer,0")
+//! Strecke: kind "path" und `path` {id, on, dist, f}: Kennung der Linie; `on` = das Original sitzt selbst auf der ersten
+//! Stelle, sonst liegt es daneben; `dist` = fester Abstand (gapX) statt Anzahl; `f` = Bezugspunkt des Originals und Richtung
+//! der Strecke am Anfang. Wird die Linie geändert, legen sich die Kopien neu.
 //! `l` = Richtung eines gedrehten oder gespiegelten Rasters, `skip` = Plätze, die leer bleiben (Kopie gelöscht oder von Hand
 //! geändert – sie ist dann eine normale Form, nichts geht verloren).
 //!
@@ -37,7 +40,21 @@ pub struct Pat {
     l: [f64; 4],
     pub skip: BTreeSet<String>,
     pub fx: BTreeMap<String, String>,
+    pub path: Option<OnPath>,
 }
+
+/// Kopien auf einer Strecke
+#[derive(Clone, Debug, PartialEq)]
+pub struct OnPath {
+    id: String,
+    /// das Original sitzt auf der ersten Stelle
+    on: bool,
+    pub dist: bool,
+    /// Bezugspunkt des Originals (Welt-Pixel) und Richtung der Strecke am Anfang
+    f: [f64; 3],
+}
+/// kleinster Abstand auf der Strecke (mm)
+const MIN_DIST: f64 = 0.1;
 
 const STRAIGHT: [f64; 4] = [1.0, 0.0, 0.0, 1.0];
 
@@ -46,6 +63,8 @@ struct Place {
     dx: f64,
     dy: f64,
     angle: f64,
+    /// Strecke: Drehpunkt der Kopie
+    at: Option<[f64; 2]>,
 }
 
 fn limits(key: &str) -> (f64, f64) {
@@ -60,7 +79,7 @@ fn limits(key: &str) -> (f64, f64) {
 
 impl Pat {
     pub fn new(o: &ArrayOpts) -> Pat {
-        Pat { o: o.clone(), l: STRAIGHT, skip: BTreeSet::new(), fx: BTreeMap::new() }
+        Pat { o: o.clone(), l: STRAIGHT, skip: BTreeSet::new(), fx: BTreeMap::new(), path: None }
     }
 
     pub fn get(&self, key: &str) -> f64 {
@@ -80,7 +99,7 @@ impl Pat {
     pub fn set(&mut self, key: &str, v: f64) -> bool {
         let v = if matches!(key, "cols" | "rows" | "count") { v.round() } else { v };
         let (lo, hi) = limits(key);
-        if !(lo..=hi).contains(&v) {
+        if !(lo..=hi).contains(&v) || key == "gapX" && self.path.as_ref().is_some_and(|q| q.dist) && v < MIN_DIST {
             return false;
         }
         let was = self.o.clone();
@@ -106,7 +125,7 @@ impl Pat {
     }
     /// Teile insgesamt, mit dem Original
     fn sets(&self) -> f64 {
-        if self.polar() {
+        if self.polar() || self.path.is_some() {
             self.o.count
         } else {
             self.o.cols * self.o.rows
@@ -117,8 +136,14 @@ impl Pat {
     fn parse(v: &Value) -> Option<Pat> {
         let o = v.get("o")?;
         let text = |k: &str, of: &[&str]| o.get(k).and_then(Value::as_str).filter(|t| of.contains(t)).map(str::to_string);
-        let start = ArrayOpts { kind: text("kind", &["grid", "brick", "honey", "polar"])?, cols: 1.0, rows: 1.0, spacing: text("spacing", &["gap", "pitch"])?, gap_x: 0.0, gap_y: 0.0, count: 1.0, total: 360.0, rotate: o.get("rotate")?.as_bool()?, cx: 0.0, cy: 0.0 };
+        let start = ArrayOpts { kind: text("kind", &["grid", "brick", "honey", "polar", "path"])?, cols: 1.0, rows: 1.0, spacing: text("spacing", &["gap", "pitch"])?, gap_x: 0.0, gap_y: 0.0, count: 1.0, total: 360.0, rotate: o.get("rotate")?.as_bool()?, cx: 0.0, cy: 0.0 };
         let mut p = Pat::new(&start);
+        if start.kind == "path" {
+            let q = o.get("path")?;
+            let f: Vec<f64> = q.get("f")?.as_array()?.iter().filter_map(Value::as_f64).filter(|v| v.abs() < 1e7).collect();
+            let id = q.get("id")?.as_str().filter(|t| !t.is_empty() && t.len() < 200)?;
+            p.path = Some(OnPath { id: id.into(), on: q.get("on")?.as_bool()?, dist: q.get("dist")?.as_bool()?, f: f.try_into().ok()? });
+        }
         for k in FIELDS {
             if !p.set(k, o.get(k)?.as_f64()?) {
                 return None;
@@ -141,6 +166,9 @@ impl Pat {
         let o = &self.o;
         let mut v = json!({ "kind": o.kind, "cols": o.cols, "rows": o.rows, "spacing": o.spacing, "gapX": o.gap_x, "gapY": o.gap_y,
             "count": o.count, "total": o.total, "rotate": o.rotate, "cx": o.cx, "cy": o.cy });
+        if let Some(q) = &self.path {
+            v["path"] = json!({ "id": q.id, "on": q.on, "dist": q.dist, "f": q.f });
+        }
         if self.l != STRAIGHT {
             v["l"] = json!(self.l);
         }
@@ -153,8 +181,50 @@ impl Pat {
         v
     }
 
+    /// Stellen auf der Strecke: x, y, Richtung
+    fn spots(&self, line: &Value) -> Vec<[f64; 3]> {
+        let (Some(q), Some(way)) = (&self.path, ec::first_path(line)) else { return Vec::new() };
+        let mut pts = ec::tpts(&way.pts);
+        let mut n = self.o.count.round().clamp(1.0, ec::MAX_SETS);
+        if q.dist {
+            let d = self.o.gap_x.max(MIN_DIST) * MM_TO_PX;
+            let seg = |a: &crate::trim::Pt, b: &crate::trim::Pt| (b.x - a.x).hypot(b.y - a.y);
+            let mut len: f64 = pts.windows(2).map(|w| seg(&w[0], &w[1])).sum();
+            if way.closed && pts.len() > 1 {
+                len += seg(&pts[pts.len() - 1], &pts[0]);
+                // rundum: gleichmäßig, so nah wie möglich am gewünschten Abstand
+                n = (len / d).round().clamp(1.0, ec::MAX_SETS);
+            } else {
+                // offen: genau dieser Abstand vom Anfang an, der Rest bleibt am Ende frei
+                n = ((len / d + 1e-6).floor() + 1.0).min(ec::MAX_SETS);
+                let mut left = (n - 1.0) * d;
+                let cut = pts.windows(2).position(|w| {
+                    let l = seg(&w[0], &w[1]);
+                    let here = left <= l + 1e-6;
+                    if !here {
+                        left -= l;
+                    }
+                    here
+                });
+                if let (Some(i), true) = (cut, n > 1.0) {
+                    let (a, b) = (pts[i], pts[i + 1]);
+                    let t = (left / seg(&a, &b).max(1e-12)).min(1.0);
+                    pts.truncate(i + 1);
+                    pts.push(crate::trim::Pt { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+                }
+            }
+        }
+        let f = |v: &Value, k: &str| v.get(k).and_then(Value::as_f64).unwrap_or(0.0);
+        crate::pathops::spots_on_path(&pts, way.closed, n).iter().map(|s| [f(s, "x"), f(s, "y"), f(s, "angle")]).collect()
+    }
+
     /// Plätze der Kopien (ohne das Original)
-    fn places(&self, src: &[Value]) -> Vec<Place> {
+    fn places(&self, src: &[Value], line: Option<&Value>) -> Vec<Place> {
+        if let Some(q) = &self.path {
+            let spots = line.map(|l| self.spots(l)).unwrap_or_default();
+            let a0 = spots.first().map_or(0.0, |s| s[2]);
+            return spots.iter().enumerate().skip(usize::from(q.on)).map(|(i, s)| Place { key: format!("{i},0"), dx: s[0] - q.f[0], dy: s[1] - q.f[1], angle: s[2] - a0, at: Some([s[0], s[1]]) }).collect();
+        }
         let m: Mat = [self.l[0], self.l[1], self.l[2], self.l[3], 0.0, 0.0];
         let turned = self.l != STRAIGHT && !self.polar();
         let list = if turned {
@@ -174,7 +244,7 @@ impl Pat {
                 let (x, y) = (f(q, "dx"), f(q, "dy"));
                 let (dx, dy) = if turned { (m[0] * x + m[2] * y, m[1] * x + m[3] * y) } else { (x, y) };
                 let key = if self.polar() { format!("{},0", f(q, "index")) } else { format!("{},{}", f(q, "col"), f(q, "row")) };
-                Place { key, dx, dy, angle: f(q, "angle") }
+                Place { key, dx, dy, angle: f(q, "angle"), at: None }
             })
             .collect()
     }
@@ -292,6 +362,9 @@ fn build(src: &[Value], pat: &Pat, at: &Place, id: &str, old: &[Value], one_grou
             shapes::rotate_shape(s, pat.o.cx * MM_TO_PX, pat.o.cy * MM_TO_PX, at.angle);
         } else {
             shapes::translate_shape(s, at.dx, at.dy);
+            if let (Some([x, y]), true) = (at.at, pat.o.rotate) {
+                shapes::rotate_shape(s, x, y, at.angle);
+            }
         }
         let Some(o) = s.as_object_mut() else { continue };
         for k in SOURCE_ONLY {
@@ -325,6 +398,10 @@ fn build(src: &[Value], pat: &Pat, at: &Place, id: &str, old: &[Value], one_grou
 /// Antwort: so viele Plätze sind frei geworden
 fn lay(list: &mut Vec<Value>, id: &str, before: Option<&HashMap<&str, &Value>>, seed: &mut u64) -> usize {
     let Some(mut pat) = of(list, id) else { return 0 };
+    let line = line_of(list, &pat).cloned();
+    if pat.path.is_some() && line.is_none() {
+        return 0;
+    }
     let src: Vec<Value> = sources(list, id).iter().map(|&i| list[i].clone()).collect();
     let mut there: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     for i in members(list, id) {
@@ -342,9 +419,11 @@ fn lay(list: &mut Vec<Value>, id: &str, before: Option<&HashMap<&str, &Value>>, 
     for w in before.into_iter().flat_map(|b| b.values()).filter(|w| pat_id(w) == Some(id)) {
         *count.entry(key_of(w)).or_default() += 1;
     }
-    for at in pat.places(&src) {
+    for at in pat.places(&src, line.as_ref()) {
         let Some(idx) = there.remove(&at.key) else {
-            if before.is_some() {
+            // Strecke länger geworden: diesen Platz gab es noch nicht, er ist keine gelöschte Kopie
+            let fresh = pat.path.is_some() && !count.contains_key(at.key.as_str());
+            if before.is_some() && !fresh {
                 pat.skip.insert(at.key);
             } else if !pat.skip.contains(&at.key) {
                 add.extend(build(&src, &pat, &at, id, &[], one_group, seed));
@@ -373,9 +452,10 @@ fn lay(list: &mut Vec<Value>, id: &str, before: Option<&HashMap<&str, &Value>>, 
             }
         }
     }
-    // Plätze, die es nicht mehr gibt
+    // Plätze, die es nicht mehr gibt (Strecke kürzer geworden: unberührte Kopien fallen weg)
     for i in there.into_values().flatten() {
-        if before.is_some() {
+        let calm = pat.path.is_some() && before.is_some_and(|b| b.get(id_of(&list[i])).is_some_and(|w| **w == list[i]));
+        if before.is_some() && !calm {
             strip(&mut list[i]);
         } else {
             gone.insert(i);
@@ -394,30 +474,107 @@ fn lay(list: &mut Vec<Value>, id: &str, before: Option<&HashMap<&str, &Value>>, 
     freed
 }
 
-/// Wurde alles, was zum Muster gehört, zusammen bewegt oder skaliert? Dann gehen Mittelpunkt, Richtung und Abstände mit
-fn follow_whole(list: &mut [Value], id: &str, before: &[Value]) {
-    let was = members(before, id);
+/// die Linie, auf der die Kopien liegen
+fn line_of<'a>(list: &'a [Value], p: &Pat) -> Option<&'a Value> {
+    let q = p.path.as_ref()?;
+    list.iter().find(|s| id_of(s) == q.id)
+}
+
+/// Strecke: hat sich die Linie oder das Original bewegt, geht der Bezugspunkt mit (Original auf der Strecke: es rutscht
+/// selbst an den neuen Anfang). false = die Linie ist weg, das Muster ist zu Ende
+fn follow_path(list: &mut [Value], id: &str, before: Option<&HashMap<&str, &Value>>) -> bool {
+    let Some(mut pat) = of(list, id) else { return true };
+    let Some(mut q) = pat.path.clone() else { return true };
+    let Some(&s0) = line_of(list, &pat).map(|l| pat.spots(l)).unwrap_or_default().first() else { return false };
+    let src = sources(list, id);
+    let old: Vec<&Value> = src.iter().filter_map(|&i| before.and_then(|b| b.get(id_of(&list[i])).copied())).collect();
+    let pts = |l: &[&Value]| -> Vec<Pt> { l.iter().flat_map(|s| control_points(s)).collect() };
+    let now = pts(&src.iter().map(|&i| &list[i]).collect::<Vec<_>>());
+    let was = pts(&old);
+    let still = now.len() == was.len() && now.iter().zip(&was).all(|(a, b)| (a.x - b.x).abs() < 1e-6 && (a.y - b.y).abs() < 1e-6);
+    if q.on {
+        let d = [s0[0] - q.f[0], s0[1] - q.f[1], s0[2] - q.f[2]];
+        if d.iter().all(|v| v.abs() < 1e-9) {
+            return true;
+        }
+        // nur die Linie wurde geändert: das Original kommt mit. Wurde beides bewegt, liegt es schon richtig
+        if before.is_none() || still {
+            for &i in &src {
+                shapes::translate_shape(&mut list[i], d[0], d[1]);
+                if pat.o.rotate && d[2].abs() > 1e-9 {
+                    shapes::rotate_shape(&mut list[i], s0[0], s0[1], d[2]);
+                }
+            }
+        }
+        q.f = s0;
+    } else {
+        q.f[2] = s0[2];
+        let at = Pt { x: q.f[0], y: q.f[1] };
+        let new = if before.is_none() || still {
+            None
+        } else if old.is_empty() {
+            // eingefügtes Muster: aus einer Kopie zurückrechnen
+            let first: Vec<&Value> = members(list, id).into_iter().map(|i| &list[i]).filter(|s| !is_source(s)).collect();
+            let key = first.first().map_or("", |s| key_of(s)).to_string();
+            let set: Vec<&Value> = first.into_iter().filter(|s| key_of(s) == key).collect();
+            let spot = key.split(',').next().and_then(|k| k.parse::<usize>().ok()).and_then(|k| line_of(list, &pat).and_then(|l| pat.spots(l).get(k).copied()));
+            spot.zip(fit_rigid(&now, &pts(&set), FIT_TOL)).map(|(s, m)| lc::apply_pt(&invert(&m), Pt { x: s[0], y: s[1] }))
+        } else if let Some(m) = fit_rigid(&was, &now, FIT_TOL) {
+            Some(lc::apply_pt(&m, at))
+        } else {
+            let old: Vec<Value> = old.into_iter().cloned().collect();
+            let new: Vec<Value> = src.iter().map(|&i| list[i].clone()).collect();
+            shapes::group_bounds(&old).zip(shapes::group_bounds(&new)).map(|(a, b)| {
+                let f = |v: f64, lo: f64, hi: f64, lo2: f64, hi2: f64| if hi - lo > 1e-6 { lo2 + (v - lo) * (hi2 - lo2) / (hi - lo) } else { v + (lo2 + hi2 - lo - hi) / 2.0 };
+                Pt { x: f(at.x, a.min_x, a.max_x, b.min_x, b.max_x), y: f(at.y, a.min_y, a.max_y, b.min_y, b.max_y) }
+            })
+        };
+        if let Some(n) = new {
+            (q.f[0], q.f[1]) = (n.x, n.y);
+        }
+    }
+    if pat.path.as_ref() != Some(&q) {
+        pat.path = Some(q);
+        store(list, id, &pat);
+    }
+    true
+}
+
+/// Wurde alles, was zum Muster gehört, zusammen bewegt oder skaliert? Dann gehen Mittelpunkt, Richtung und Abstände mit.
+/// true = samt der Strecke größer oder kleiner gezogen: danach gelten die Werte, keine Kopie ist „von Hand geändert“
+fn follow_whole(list: &mut [Value], id: &str, before: &[Value]) -> bool {
+    let mut was = members(before, id);
+    let line = of(list, id).and_then(|p| p.path).map(|q| q.id);
+    if let Some(l) = &line {
+        was.extend(before.iter().position(|s| id_of(s) == l));
+    }
     let now: Vec<&Value> = was.iter().filter_map(|&i| list.iter().find(|s| s.get("id") == before[i].get("id"))).collect();
     if now.len() != was.len() || was.is_empty() {
-        return;
+        return false;
     }
-    let Some(mut pat) = of(list, id) else { return };
+    let Some(mut pat) = of(list, id) else { return false };
     let from: Vec<Pt> = was.iter().flat_map(|&i| control_points(&before[i])).collect();
     let to: Vec<Pt> = now.iter().flat_map(|s| control_points(s)).collect();
     if from.len() != to.len() || from.iter().zip(&to).all(|(a, b)| (a.x - b.x).abs() < 1e-9 && (a.y - b.y).abs() < 1e-9) {
-        return;
+        return false;
     }
     let old: Vec<Value> = was.iter().map(|&i| before[i].clone()).collect();
     let new: Vec<Value> = now.into_iter().cloned().collect();
     if let Some(r) = fit_rigid(&from, &to, FIT_TOL) {
+        if line.is_some() {
+            return false;
+        }
         pat.moved(&r);
     } else {
-        let (Some(a), Some(b)) = (shapes::group_bounds(&old), shapes::group_bounds(&new)) else { return };
+        let (Some(a), Some(b)) = (shapes::group_bounds(&old), shapes::group_bounds(&new)) else { return false };
         let f = |lo: f64, hi: f64, lo2: f64, hi2: f64| if hi - lo > 1e-6 { (hi2 - lo2) / (hi - lo) } else { 1.0 };
         let (sx, sy) = (f(a.min_x, a.max_x, b.min_x, b.max_x), f(a.min_y, a.max_y, b.min_y, b.max_y));
         let ok = from.iter().zip(&to).all(|(p, q)| (b.min_x + (p.x - a.min_x) * sx - q.x).abs() <= FIT_TOL && (b.min_y + (p.y - a.min_y) * sy - q.y).abs() <= FIT_TOL);
         if !ok {
-            return;
+            return false;
+        }
+        if line.is_some() {
+            return true;
         }
         // Verschiebung und Faktor: erst skalieren um die alte Ecke, dann die Ecke mitnehmen
         pat.scaled(Pt { x: a.min_x, y: a.min_y }, sx, sy);
@@ -426,6 +583,7 @@ fn follow_whole(list: &mut [Value], id: &str, before: &[Value]) {
         }
     }
     store(list, id, &pat);
+    false
 }
 
 /// Nach einer Aktion (Editor::record): Kopien dem Original nachziehen, von Hand geänderte Kopien freigeben
@@ -436,12 +594,26 @@ pub fn sync(list: &mut Vec<Value>, before: &[Value], seed: &mut u64) -> Vec<Msg>
     }
     let was: HashMap<&str, &Value> = before.iter().map(|s| (id_of(s), s)).collect();
     let (mut freed, mut loose) = (0, 0);
-    for id in ids(list) {
+    // Strecken zuletzt: ihre Linie kann selbst zu einem Muster gehören
+    let mut todo = ids(list);
+    todo.sort_by_key(|id| of(list, id).is_some_and(|p| p.path.is_some()));
+    for id in todo {
         let old = members(before, &id);
         let now = members(list, &id);
-        if old.len() == now.len() && old.iter().zip(&now).all(|(&a, &b)| before[a] == list[b]) {
+        let pat = of(list, &id);
+        let same_line = pat.as_ref().is_none_or(|p| line_of(list, p) == line_of(before, p));
+        if same_line && old.len() == now.len() && old.iter().zip(&now).all(|(&a, &b)| before[a] == list[b]) {
             continue;
         }
+        // Linie ersetzt (verbunden, geglättet …): die eine neue Form tritt an ihre Stelle
+        if let Some(mut p) = pat.filter(|p| p.path.is_some() && line_of(list, p).is_none() && line_of(before, p).is_some()) {
+            let new: Vec<String> = list.iter().filter(|s| !was.contains_key(id_of(s)) && s.get(ARR).is_none() && ec::first_path(s).is_some_and(|q| q.pts.len() > 1)).map(|s| id_of(s).to_string()).collect();
+            if let (Some(q), [one]) = (p.path.as_mut(), new.as_slice()) {
+                q.id = one.clone();
+                store(list, &id, &p);
+            }
+        }
+        let mut scaled = false;
         if !old.is_empty() {
             let here: BTreeSet<String> = list.iter().map(|s| id_of(s).to_string()).collect();
             let lost = old.iter().any(|&i| is_source(&before[i]) && !here.contains(id_of(&before[i])));
@@ -459,7 +631,7 @@ pub fn sync(list: &mut Vec<Value>, before: &[Value], seed: &mut u64) -> Vec<Msg>
                     _ => {}
                 }
             }
-            follow_whole(list, &id, before);
+            scaled = follow_whole(list, &id, before);
         }
         let Some(_) = of(list, &id) else {
             // Original gelöscht: was noch da ist, sind normale Formen
@@ -468,8 +640,13 @@ pub fn sync(list: &mut Vec<Value>, before: &[Value], seed: &mut u64) -> Vec<Msg>
             loose += usize::from(!left.is_empty());
             continue;
         };
+        if !follow_path(list, &id, Some(&was)) {
+            members(list, &id).into_iter().for_each(|i| strip(&mut list[i]));
+            loose += 1;
+            continue;
+        }
         let had = members(list, &id).len();
-        let n = lay(list, &id, Some(&was), seed);
+        let n = lay(list, &id, (!scaled).then_some(&was), seed);
         let src = sources(list, &id);
         if n > 1 && members(list, &id).len() == src.len() && had > src.len() {
             // alles von Hand verschoben (z. B. verschachtelt): kein Muster mehr
@@ -488,22 +665,37 @@ pub fn sync(list: &mut Vec<Value>, before: &[Value], seed: &mut u64) -> Vec<Msg>
     out
 }
 
+/// Gibt es Kopien auf einer Strecke? Nur dann braucht `refresh` die Formen von vorher
+pub fn has_path(list: &[Value]) -> bool {
+    list.iter().any(|s| is_source(s) && s[ARR]["o"]["kind"] == "path")
+}
+
 /// Formen haben sich ohne Schritt bewegt (Maße zwischen Formen, measure.rs): Kopien nachziehen
-pub fn refresh(list: &mut Vec<Value>, seed: &mut u64) {
-    for id in ids(list) {
+pub fn refresh(list: &mut Vec<Value>, before: Option<&[Value]>, seed: &mut u64) {
+    let was: HashMap<&str, &Value> = before.into_iter().flatten().map(|s| (id_of(s), s)).collect();
+    let mut todo = ids(list);
+    todo.sort_by_key(|id| of(list, id).is_some_and(|p| p.path.is_some()));
+    for id in todo {
+        follow_path(list, &id, before.is_some().then_some(&was));
         lay(list, &id, None, seed);
     }
 }
 
-/// Kopierte Formen (Einfügen, Duplizieren): ein ganzes Muster wird ein eigenes Muster, einzelne Teile normale Formen
-pub fn recopy(copies: &mut [Value], seed: &mut u64) {
+/// Kopierte Formen (Einfügen, Duplizieren): ein ganzes Muster wird ein eigenes Muster, einzelne Teile normale Formen.
+/// `from` = die Vorlagen in derselben Reihenfolge. Kopien auf einer Strecke brauchen ihre Linie dabei
+pub fn recopy(from: &[Value], copies: &mut [Value], seed: &mut u64) {
     for id in ids(copies) {
         let m = members(copies, &id);
         let src = m.iter().filter(|&&i| is_source(&copies[i])).count();
+        let line = of(copies, &id).and_then(|p| p.path).map(|q| from.iter().position(|s| id_of(s) == q.id).map(|i| copies[i]["id"].clone()));
+        let src = if line == Some(None) { 0 } else { src };
         let new = crate::edit::new_id(seed);
         for i in m.iter().copied() {
             if src > 0 && src < m.len() {
                 copies[i][ARR]["id"] = new.clone().into();
+                if let (Some(Some(l)), true) = (&line, is_source(&copies[i])) {
+                    copies[i][ARR]["o"]["path"]["id"] = l.clone();
+                }
             } else {
                 strip(&mut copies[i]);
             }
@@ -514,9 +706,51 @@ pub fn recopy(copies: &mut [Value], seed: &mut u64) {
 /// „Array erstellen“ mit Haken „bleibt änderbar“: gleiche Formen wie ec::array, dazu die Kennzeichnung
 pub fn create(list: &mut Vec<Value>, sel: &mut Sel, seed: &mut u64, o: &ArrayOpts) -> Vec<Msg> {
     let pat = Pat::new(o);
-    if pat.sets().round() > ec::MAX_SETS || Pat::parse(&json!({ "o": pat.json() })).is_none() || pat.places(&ec::picked(list, sel)).is_empty() {
+    if pat.sets().round() > ec::MAX_SETS || Pat::parse(&json!({ "o": pat.json() })).is_none() || pat.places(&ec::picked(list, sel), None).is_empty() {
         return ec::array(list, sel, seed, o);
     }
+    let n = pat.places(&ec::picked(list, sel), None).len();
+    let mut out = tag_and_lay(list, sel, seed, &pat);
+    out.push(Msg::nums("array.done", &[("n", n as f64)]));
+    out
+}
+
+/// „Auf Strecke verteilen“ mit Haken „bleibt änderbar“. Mit `remove` rückt das Original selbst auf die erste Stelle
+/// (im Ergebnis dieselben Formen wie ec::copies_on_path), sonst bleibt es liegen und ist die Vorlage
+pub fn create_path(list: &mut Vec<Value>, sel: &mut Sel, seed: &mut u64, count: f64, rotate: bool, remove: bool) -> Vec<Msg> {
+    let plain = |list: &mut Vec<Value>, sel: &mut Sel, seed: &mut u64| ec::copies_on_path(list, sel, seed, count, rotate, remove);
+    let Some((line, parts)) = ec::path_and_parts(list, sel) else { return plain(list, sel, seed) };
+    let src: Vec<Value> = parts.iter().map(|&i| list[i].clone()).collect();
+    let o = ArrayOpts { kind: "path".into(), cols: 1.0, rows: 1.0, spacing: "pitch".into(), gap_x: 10.0, gap_y: 0.0, count: count.round().clamp(1.0, ec::MAX_SETS), total: 360.0, rotate, cx: 0.0, cy: 0.0 };
+    let mut pat = Pat::new(&o);
+    pat.path = Some(OnPath { id: id_of(&list[line]).into(), on: remove, dist: false, f: [0.0; 3] });
+    let spots = pat.spots(&list[line]);
+    let (Some(b), Some(&s0)) = (shapes::group_bounds(&src), spots.first()) else { return plain(list, sel, seed) };
+    if remove && spots.len() < 2 || Pat::parse(&json!({ "o": pat.json() })).is_none() {
+        return plain(list, sel, seed);
+    }
+    // Vorschlag für „nach Abstand“: so weit liegen sie jetzt auseinander
+    if let Some(q) = ec::first_path(&list[line]) {
+        let round = if q.closed { q.pts.first().zip(q.pts.last()).map_or(0.0, |(a, b)| (a.x - b.x).hypot(a.y - b.y)) / MM_TO_PX } else { 0.0 };
+        let len = ec::path_length_mm(&list[line]) + round;
+        pat.o.gap_x = (len / (spots.len() as f64 - f64::from(!q.closed)).max(1.0)).clamp(MIN_DIST, 1000.0);
+    }
+    pat.o.gap_x = (pat.o.gap_x * 100.0).round() / 100.0;
+    let c = [(b.min_x + b.max_x) / 2.0, (b.min_y + b.max_y) / 2.0];
+    if remove {
+        parts.iter().for_each(|&i| shapes::translate_shape(&mut list[i], s0[0] - c[0], s0[1] - c[1]));
+    }
+    if let Some(q) = pat.path.as_mut() {
+        q.f = if remove { s0 } else { [c[0], c[1], s0[2]] };
+    }
+    *sel = parts.into_iter().collect();
+    let mut out = tag_and_lay(list, sel, seed, &pat);
+    out.push(Msg::nums("pathcopy.done", &[("n", spots.len() as f64)]));
+    out
+}
+
+/// die Auswahl wird das Original, danach liegt das ganze Muster und ist ausgewählt
+fn tag_and_lay(list: &mut Vec<Value>, sel: &mut Sel, seed: &mut u64, pat: &Pat) -> Vec<Msg> {
     let mut out = Vec::new();
     let id = crate::edit::new_id(seed);
     let tag = json!({ "id": id, "o": pat.json() });
@@ -530,10 +764,8 @@ pub fn create(list: &mut Vec<Value>, sel: &mut Sel, seed: &mut u64, o: &ArrayOpt
     if nested {
         out.push(Msg::new("nat.pat.nested"));
     }
-    let n = pat.places(&ec::picked(list, sel)).len();
     lay(list, &id, None, seed);
     *sel = members(list, &id).into_iter().collect();
-    out.push(Msg::nums("array.done", &[("n", n as f64)]));
     out
 }
 
@@ -550,6 +782,7 @@ pub fn change(list: &mut Vec<Value>, sel: &mut Sel, seed: &mut u64, id: &str, pa
     let chosen: BTreeSet<String> = sel.iter().filter_map(|&i| list.get(i)).map(|s| id_of(s).to_string()).collect();
     let whole = all && sel.len() == members(list, id).len();
     store(list, id, pat);
+    follow_path(list, id, None);
     lay(list, id, None, seed);
     *sel = if whole { members(list, id).into_iter().collect() } else { (0..list.len()).filter(|&i| chosen.contains(id_of(&list[i]))).collect() };
     if sel.is_empty() {
@@ -576,6 +809,7 @@ pub fn enforce(list: &mut Vec<Value>, vars: &Vars, gone: Option<&str>, seed: &mu
         }
         if p != was {
             store(list, &id, &p);
+            follow_path(list, &id, None);
             lay(list, &id, None, seed);
         }
     }
@@ -598,13 +832,20 @@ impl App {
 
     /// Befehle aus dem Rechtsklick-Menü und dem Objekt-Reiter
     pub(crate) fn pattern_command(&mut self, name: &str) -> bool {
-        if !matches!(name, "patternAll" | "patternSource" | "patternFree" | "patternHoles") {
+        if !matches!(name, "patternAll" | "patternSource" | "patternPath" | "patternFree" | "patternHoles") {
             return false;
         }
         let Some(id) = of_sel(self.project.shapes(), &self.ed.sel) else { return true };
         match name {
             "patternAll" => self.ed.sel = members(self.project.shapes(), &id).into_iter().collect(),
             "patternSource" => self.ed.sel = sources(self.project.shapes(), &id).into_iter().collect(),
+            "patternPath" => {
+                let list = self.project.shapes();
+                let line = of(list, &id).and_then(|p| p.path).and_then(|q| list.iter().position(|s| id_of(s) == q.id));
+                if let Some(i) = line {
+                    self.ed.sel = [i].into();
+                }
+            }
             "patternFree" => self.edit_run(|l, _, _| {
                 dissolve(l, &id);
                 vec![Msg::new("nat.pat.loose")]
@@ -636,20 +877,36 @@ impl App {
             rpsect::hint(ui, &self.tx.t(if only_copies { "nat.pat.hintCopy" } else { "nat.pat.hint" }), if only_copies { crate::theme::WARNING } else { crate::theme::MUTED });
             let kinds = ["grid", "brick", "honey", "polar"];
             let tx = &self.tx;
-            rpsect::plain_row(ui, &tx.t("array.kind"), "", |ui| {
-                rpsect::combo("nat-pat-kind").width(130.0).selected_text(rpsect::combo_text(tx.t(&format!("array.{}", p.o.kind)))).show_ui(ui, |ui| {
-                    for k in kinds {
-                        ui.selectable_value(&mut p.o.kind, k.to_string(), tx.t(&format!("array.{k}")));
-                    }
+            if let Some(q) = p.path.as_mut() {
+                rpsect::hint(ui, &tx.t("nat.pat.hintPath"), crate::theme::MUTED);
+                let name = |d: bool| tx.t(if d { "nat.pat.dist" } else { "array.count" });
+                rpsect::plain_row(ui, &tx.t("nat.pat.by"), "", |ui| {
+                    rpsect::combo("nat-pat-by").width(130.0).selected_text(rpsect::combo_text(name(q.dist))).show_ui(ui, |ui| {
+                        for d in [false, true] {
+                            ui.selectable_value(&mut q.dist, d, name(d));
+                        }
+                    });
                 });
-            });
+            } else {
+                rpsect::plain_row(ui, &tx.t("array.kind"), "", |ui| {
+                    rpsect::combo("nat-pat-kind").width(130.0).selected_text(rpsect::combo_text(tx.t(&format!("array.{}", p.o.kind)))).show_ui(ui, |ui| {
+                        for k in kinds {
+                            ui.selectable_value(&mut p.o.kind, k.to_string(), tx.t(&format!("array.{k}")));
+                        }
+                    });
+                });
+            }
             let polar = p.polar();
             let rows: &[(&str, &str)] = match p.o.kind.as_str() {
+                "path" if p.path.as_ref().is_some_and(|q| q.dist) => &[("gapX", "nat.pat.dist")],
+                "path" => &[("count", "array.count")],
                 "polar" => &[("count", "array.count"), ("total", "array.total"), ("cx", "array.centerX"), ("cy", "array.centerY")],
                 "honey" => &[("cols", "array.cols"), ("rows", "array.rows"), ("gapX", "array.gapX")],
                 _ => &[("cols", "array.cols"), ("rows", "array.rows"), ("gapX", "array.gapX"), ("gapY", "array.gapY")],
             };
-            if polar {
+            if p.path.is_some() {
+                rpsect::check(ui, &tx.t("pathcopy.rotate"), &mut p.o.rotate, true);
+            } else if polar {
                 rpsect::check(ui, &tx.t("array.rotate"), &mut p.o.rotate, true);
             } else {
                 rpsect::plain_row(ui, &tx.t("array.spacing"), "", |ui| {
@@ -709,15 +966,19 @@ impl App {
                     }
                 }
             }
-            let n = p.sets() as usize;
+            let line = line_of(self.project.shapes(), &p);
+            let spots = line.map_or(0, |l| p.spots(l).len());
+            let on = p.path.as_ref().is_some_and(|q| q.on);
+            // Strecke: ein Original daneben zählt mit
+            let n = if p.path.is_some() { spots + usize::from(!on) } else { p.sets() as usize };
             let holes = p.skip.iter().filter(|k| {
                 let mut q = k.split(',').filter_map(|t| t.parse::<f64>().ok());
                 let (a, b) = (q.next().unwrap_or(0.0), q.next().unwrap_or(0.0));
-                if polar { a < p.o.count } else { a < p.o.cols && b < p.o.rows }
+                if p.path.is_some() { a < spots as f64 } else if polar { a < p.o.count } else { a < p.o.cols && b < p.o.rows }
             });
             let holes = holes.count();
             rpsect::hint(ui, &self.tx.tv(if holes > 0 { "nat.pat.infoHoles" } else { "nat.pat.info" }, &[("n", (n.saturating_sub(holes)).to_string()), ("k", holes.to_string())]), crate::theme::MUTED);
-            for (key, name, on) in [("nat.pat.source", "patternSource", true), ("nat.pat.all", "patternAll", true), ("nat.pat.holes", "patternHoles", holes > 0), ("nat.pat.free", "patternFree", true)] {
+            for (key, name, on) in [("nat.pat.source", "patternSource", true), ("nat.pat.all", "patternAll", true), ("nat.pat.line", "patternPath", line.is_some()), ("nat.pat.holes", "patternHoles", holes > 0), ("nat.pat.free", "patternFree", true)] {
                 if on && rpsect::wide(ui, &mut self.icons, None, &self.tx.t(key), true).clicked() {
                     cmd = Some(name);
                 }
@@ -741,7 +1002,8 @@ impl App {
     pub(crate) fn pattern_overlay(&self, p: &egui::Painter, vr: Rect) {
         let list = self.project.shapes();
         let Some(id) = of_sel(list, &self.ed.sel) else { return };
-        for i in members(list, &id).into_iter().filter(|i| !self.ed.sel.contains(i)).take(600) {
+        let line = of(list, &id).and_then(|p| p.path).and_then(|q| list.iter().position(|s| id_of(s) == q.id));
+        for i in members(list, &id).into_iter().chain(line).filter(|i| !self.ed.sel.contains(i)).take(600) {
             let src = is_source(&list[i]);
             for path in shapes::shape_to_paths(&list[i]).into_iter().filter(|q| q.pts.len() > 1) {
                 let mut pts: Vec<egui::Pos2> = path.pts.iter().map(|q| self.view.to_screen(vr, q.x as f32, q.y as f32)).collect();
@@ -1055,11 +1317,206 @@ mod tests {
         assert!(l.len() == 2 && l.iter().all(|s| s.get(ARR).is_none()));
     }
 
+    /// Winkel aus zwei Strecken: 100 mm nach rechts, dann 50 mm hoch; daneben das Dreieck
+    fn on_line(remove: bool) -> (Project, Editor, String) {
+        let mut line = json!({ "id": "line", "type": "polyline", "closed": false, "x": 0, "y": 0, "w": 0, "h": 0, "rotation": 0, "millingMode": "online", "millingDepth": -2.0,
+            "points": [{ "x": 200.0, "y": 200.0 }, { "x": 400.0, "y": 200.0 }, { "x": 400.0, "y": 300.0 }] });
+        shapes::update_polyline_bounds(&mut line);
+        let mut p = Project::empty();
+        *p.shapes_mut() = vec![tri("a", 0.0, 0.0), line];
+        let mut ed = Editor::new(7);
+        ed.sel = [0, 1].into();
+        ed.change(&mut p, |l, sel, seed| drop(create_path(l, sel, seed, 4.0, true, remove)));
+        let id = pat_id(p.shapes().iter().find(|s| is_source(s)).unwrap()).unwrap().to_string();
+        (p, ed, id)
+    }
+    fn line_at(p: &Project) -> usize {
+        p.shapes().iter().position(|s| id_of(s) == "line").unwrap()
+    }
+    /// alle Teile eines Musters sind noch dabei und liegen richtig
+    fn whole(p: &Project, ed: &Editor, id: &str, n: usize, what: &str) {
+        assert!(ed.notes.is_empty(), "{what}: {}", ed.notes[0].key);
+        assert_eq!(members(p.shapes(), id).len(), n, "{what}");
+        let mut l = p.shapes().to_vec();
+        lay(&mut l, id, None, &mut 99);
+        assert!(l.len() == p.shapes().len() && l.iter().zip(p.shapes()).all(|(a, b)| near(a, b)), "{what}");
+    }
+
+    #[test]
+    fn path_copies_are_the_same_shapes_as_before() {
+        for remove in [true, false] {
+            for rotate in [true, false] {
+                let (q, _, _) = on_line(true);
+                let start = vec![tri("a", 0.0, 0.0), { let mut l = q.shapes()[line_at(&q)].clone(); strip(&mut l); l }];
+                let (mut a, mut b) = (start.clone(), start);
+                ec::copies_on_path(&mut a, &mut [0, 1].into(), &mut 5, 4.0, rotate, remove);
+                create_path(&mut b, &mut [0, 1].into(), &mut 5, 4.0, rotate, remove);
+                assert_eq!(a.len(), b.len());
+                for s in &a {
+                    assert!(b.iter().any(|t| near(&t["points"], &s["points"])), "{remove} {rotate}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn path_copies_follow_the_line() {
+        for remove in [true, false] {
+            let n = if remove { 4 } else { 5 };
+            let (mut p, mut ed, id) = on_line(remove);
+            whole(&p, &ed, &id, n, "neu");
+            let src = |p: &Project| p.shapes().iter().find(|s| is_source(s)).unwrap().clone();
+            let was = src(&p);
+            // nur die Linie verschoben: das Original kommt mit, wenn es auf ihr sitzt
+            ed.change(&mut p, |l, _, _| { let i = l.iter().position(|s| id_of(s) == "line").unwrap(); shapes::translate_shape(&mut l[i], 30.0, -14.0) });
+            whole(&p, &ed, &id, n, "Linie verschoben");
+            assert!((x_of(&src(&p)) - x_of(&was) - if remove { 30.0 } else { 0.0 }).abs() < 1e-9);
+            // Linie gedreht, dann ein Punkt gezogen
+            let i = line_at(&p);
+            ed.change(&mut p, |l, _, _| shapes::rotate_shape(&mut l[i], 300.0, 200.0, 0.6));
+            whole(&p, &ed, &id, n, "Linie gedreht");
+            ed.change(&mut p, |l, _, _| { l[i]["points"][2]["x"] = json!(700.0); shapes::update_polyline_bounds(&mut l[i]) });
+            whole(&p, &ed, &id, n, "Linie geändert");
+            // Original geändert und verschoben
+            let k = p.shapes().iter().position(is_source).unwrap();
+            ed.change(&mut p, |l, _, _| shapes::rotate_shape(&mut l[k], 10.0, 10.0, 0.4));
+            whole(&p, &ed, &id, n, "Original gedreht");
+            ed.sel = [k].into();
+            ed.set_size(&mut p, Some(33.0), None, false);
+            whole(&p, &ed, &id, n, "Original breiter");
+            // alles zusammen
+            for act in 0..5 {
+                ed.select_all(&p);
+                let b = ed.bounds(&p).unwrap();
+                match act {
+                    0 => ed.set_center(&mut p, Some(77.0), Some(33.0)),
+                    1 => ed.rotate_by(&mut p, 33.0),
+                    2 => ed.transform(&mut p, "mirrorH"),
+                    3 => ed.set_size(&mut p, Some((b.max_x - b.min_x) / MM_TO_PX * 1.5), None, true),
+                    _ => ed.set_size(&mut p, Some((b.max_x - b.min_x) / MM_TO_PX * 1.3), None, false),
+                }
+                whole(&p, &ed, &id, n, &format!("alles {act} {remove}"));
+            }
+            // alles rückgängig und wieder vor
+            let end = p.shapes().to_vec();
+            let steps = ed.pos;
+            while ed.undo(&mut p) {}
+            assert_eq!(p.shapes().len(), 2);
+            ed.jump(&mut p, steps);
+            assert_eq!(p.shapes(), end);
+        }
+    }
+
+    #[test]
+    fn path_by_distance() {
+        let (mut p, mut ed, id) = on_line(false);
+        let mut q = of(p.shapes(), &id).unwrap();
+        assert_eq!(q.o.gap_x, 50.0);
+        q.path.as_mut().unwrap().dist = true;
+        assert!(q.set("gapX", 40.0) && !q.set("gapX", 0.0));
+        ed.change(&mut p, |l, sel, seed| change(l, sel, seed, &id, &q));
+        // 150 mm alle 40 mm: 0, 40, 80, 120
+        let line = p.shapes()[line_at(&p)].clone();
+        let at: Vec<[f64; 2]> = q.spots(&line).iter().map(|s| [s[0], s[1]]).collect();
+        assert_eq!(at, [[200.0, 200.0], [280.0, 200.0], [360.0, 200.0], [400.0, 240.0]]);
+        whole(&p, &ed, &id, 5, "Abstand");
+        // Linie 250 mm: 7 Kopien und das Original; 105 mm: 3 Kopien
+        let i = line_at(&p);
+        for (y, n) in [(500.0, 8), (210.0, 4)] {
+            ed.change(&mut p, |l, _, _| { let i = l.iter().position(|s| id_of(s) == "line").unwrap(); l[i]["points"][2]["y"] = json!(y); shapes::update_polyline_bounds(&mut l[i]) });
+            // neue Plätze kommen dazu, überzählige Kopien fallen weg
+            assert_eq!(members(p.shapes(), &id).len(), n, "{y} {i}");
+            whole(&p, &ed, &id, n, "Länge");
+        }
+        // rundum gleichmäßig
+        let mut c = line;
+        c["closed"] = json!(true);
+        assert_eq!(q.spots(&c).len(), ((150.0 + 100f64.hypot(50.0)) / 40.0).round() as usize);
+    }
+
+    #[test]
+    fn path_removed_replaced_and_copied() {
+        // Linie gelöscht: normale Formen
+        let (mut p, mut ed, _) = on_line(true);
+        ed.sel = [line_at(&p)].into();
+        ed.delete(&mut p);
+        assert_eq!(ed.notes.pop().unwrap().key, "nat.pat.loose");
+        assert!(p.shapes().len() == 4 && p.shapes().iter().all(|s| s.get(ARR).is_none()));
+        // Linie ersetzt
+        let (mut p, mut ed, id) = on_line(true);
+        let mut n = p.shapes()[line_at(&p)].clone();
+        n["id"] = json!("neu");
+        shapes::translate_shape(&mut n, 12.0, 0.0);
+        let i = line_at(&p);
+        ed.replace(&mut p, &[i].into(), vec![n]);
+        whole(&p, &ed, &id, 4, "ersetzt");
+        // eine Kopie gelöscht, dann die Linie bewegt: die Lücke bleibt
+        let k = p.shapes().iter().position(|s| key_of(s) == "2,0").unwrap();
+        ed.sel = [k].into();
+        ed.delete(&mut p);
+        ed.change(&mut p, |l, _, _| { let i = l.iter().position(|s| id_of(s) == "neu").unwrap(); shapes::translate_shape(&mut l[i], 5.0, 5.0) });
+        whole(&p, &ed, &id, 3, "Lücke");
+        // mit Linie kopiert: eigenes Muster auf der neuen Linie; ohne Linie: normale Formen
+        for remove in [true, false] {
+            let (mut p, mut ed, id) = on_line(remove);
+            let n = members(p.shapes(), &id).len();
+            ed.select_all(&p);
+            ed.copy(&p);
+            ed.paste(&mut p);
+            let new = ids(p.shapes()).into_iter().find(|i| *i != id).unwrap();
+            whole(&p, &ed, &new, n, "eingefügt");
+            assert_ne!(of(p.shapes(), &new).unwrap().path.unwrap().id, "line");
+            let l = p.shapes().iter().position(|s| id_of(s) == of(p.shapes(), &new).unwrap().path.unwrap().id).unwrap();
+            ed.change(&mut p, |s, _, _| shapes::translate_shape(&mut s[l], 9.0, 9.0));
+            whole(&p, &ed, &new, n, "Linie der Kopie");
+            whole(&p, &ed, &id, n, "altes Muster");
+            ed.sel = members(p.shapes(), &id).into_iter().collect();
+            ed.copy(&p);
+            ed.paste(&mut p);
+            assert_eq!(ids(p.shapes()).len(), 2);
+        }
+    }
+
+    #[test]
+    fn path_on_a_moved_pattern_and_bad_files() {
+        let (p, _, _) = on_line(true);
+        let good = p.shapes().iter().find(|s| is_source(s)).unwrap()[ARR].clone();
+        assert_eq!(Pat::parse(&good).unwrap().json(), good["o"]);
+        for (k, v) in [("id", json!("")), ("on", json!(1)), ("f", json!([1, 2])), ("f", json!([1, 2, 1e99])), ("dist", Value::Null)] {
+            let mut bad = good.clone();
+            bad["o"]["path"][k] = v;
+            assert!(Pat::parse(&bad).is_none(), "{k}");
+        }
+        // Maß hat die Linie ohne Schritt bewegt
+        let mut l = p.shapes().to_vec();
+        let i = line_at(&p);
+        let before = l.clone();
+        shapes::translate_shape(&mut l[i], 20.0, 0.0);
+        assert!(has_path(&l));
+        refresh(&mut l, Some(&before), &mut 3);
+        for (a, b) in l.iter().zip(&before) {
+            assert!((x_of(a) - x_of(b) - 20.0).abs() < 1e-6);
+        }
+        // Abstand als Formel mit einer Variablen
+        let (mut p, mut ed, id) = on_line(false);
+        let var = |e: &str| vec![Var { name: "weit".into(), expr: e.into() }];
+        ed.set_vars(&mut p, &var("40"), None);
+        let mut q = of(p.shapes(), &id).unwrap();
+        q.path.as_mut().unwrap().dist = true;
+        q.fx.insert("gapX".into(), "weit".into());
+        q.set("gapX", 40.0);
+        ed.change(&mut p, |l, sel, seed| change(l, sel, seed, &id, &q));
+        ed.set_vars(&mut p, &var("25"), None);
+        assert_eq!(members(p.shapes(), &id).len(), 8);
+        ed.undo(&mut p);
+        assert_eq!(members(p.shapes(), &id).len(), 5);
+    }
+
     #[test]
     fn texts_in_all_languages() {
         for l in ["de", "en", "fr", "es", "it", "nl", "pl"] {
             let t = crate::texts::Texts::new(l);
-            for k in ["title", "hint", "hintCopy", "live", "liveTip", "info", "infoHoles", "source", "all", "holes", "free", "freed", "loose", "nested"] {
+            for k in ["title", "hint", "hintCopy", "live", "liveTip", "info", "infoHoles", "source", "all", "holes", "free", "freed", "loose", "nested", "hintPath", "by", "dist", "line"] {
                 assert!(t.has(&format!("nat.pat.{k}")), "{l}: {k}");
             }
         }
