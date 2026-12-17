@@ -25,34 +25,36 @@ pub struct Mirror {
     layers: Value,
 }
 
-/// Formen umhängen: alte → neue Kennung, in der Reihenfolge der Einträge (wie die App)
+/// Formen umhängen: alte → neue Kennung, alle auf einmal (die neue Kennung des einen kann die alte eines anderen sein)
 fn remap(p: &mut Project, k: Kind, moved: &[(String, String)]) {
-    for (old, new) in moved {
-        for s in p.beds.iter_mut().flatten() {
-            let set = |slot: Option<&mut Value>| {
-                if let Some(v) = slot.filter(|v| v.as_str() == Some(old)) {
-                    *v = json!(new);
-                }
-            };
-            match k {
-                Kind::Tools => {
-                    set(s.get_mut("toolId"));
-                    // Schnittwerte der Form (millProfiles.ts)
-                    set(s.get_mut("cutData").filter(|c| c.is_object()).and_then(|c| c.get_mut("toolId")));
-                }
-                Kind::Laser => set(s.get_mut("laserLayerId")),
-                Kind::Plasma => set(s.get_mut("plasmaCutId")),
-                Kind::Lathe => {}
-            }
+    if moved.is_empty() {
+        return;
+    }
+    let set = |slot: Option<&mut Value>| {
+        let Some(v) = slot else { return };
+        if let Some((_, new)) = moved.iter().find(|(old, _)| v.as_str() == Some(old)) {
+            *v = json!(new);
         }
-        // Reihenfolge der Werkzeuge von Hand (toolorder.rs) zieht mit um
-        for i in (0..p.beds.len()).filter(|_| k == Kind::Tools) {
-            let Some(mut ids) = p.bed_entry(i).and_then(|b| b.get(crate::toolorder::KEY)).cloned() else { continue };
-            for v in ids.as_array_mut().into_iter().flatten().filter(|v| v.as_str() == Some(old)) {
-                *v = json!(new);
+    };
+    for s in p.beds.iter_mut().flatten() {
+        match k {
+            Kind::Tools => {
+                set(s.get_mut("toolId"));
+                // das Werkzeug fürs Restmaterial
+                set(s.get_mut("restToolId"));
+                // Schnittwerte der Form (millProfiles.ts)
+                set(s.get_mut("cutData").filter(|c| c.is_object()).and_then(|c| c.get_mut("toolId")));
             }
-            p.set_bed_field(i, crate::toolorder::KEY, Some(ids));
+            Kind::Laser => set(s.get_mut("laserLayerId")),
+            Kind::Plasma => set(s.get_mut("plasmaCutId")),
+            Kind::Lathe => {}
         }
+    }
+    // Reihenfolge der Werkzeuge von Hand (toolorder.rs) zieht mit um
+    for i in (0..p.beds.len()).filter(|_| k == Kind::Tools) {
+        let Some(mut ids) = p.bed_entry(i).and_then(|b| b.get(crate::toolorder::KEY)).cloned() else { continue };
+        ids.as_array_mut().into_iter().flatten().for_each(|v| set(Some(v)));
+        p.set_bed_field(i, crate::toolorder::KEY, Some(ids));
     }
 }
 
@@ -71,6 +73,18 @@ fn mirror(p: &mut Project, libs: &Libs) {
 /// Projekt öffnen: Listen der Datei in die Bibliothek, Formen umhängen, Dreh-Einstellungen übernehmen. Gibt die Meldungen
 /// (Text-Schlüssel, Anzahl). `own` ist danach geändert, aber noch nicht geschrieben
 pub fn take_lists(p: &mut Project, libs: &mut Libs, own: &mut Store) -> Vec<(&'static str, usize)> {
+    let notes = merge_lists(p, libs, own);
+    // Dreh-Einstellungen nur, wenn ein Bett eine Drehbank ist (oder die Datei)
+    if any_lathe(p) || p.file_mode() == "lathe" {
+        if let Some(l) = p.data.get("lathe").filter(|l| l.is_object()) {
+            own.set(lathewin::KEY, js_roundtrip(latheset::clean(l)).to_string());
+        }
+    }
+    mirror(p, libs);
+    notes
+}
+
+fn merge_lists(p: &mut Project, libs: &mut Libs, own: &mut Store) -> Vec<(&'static str, usize)> {
     let mut notes = vec![];
     for (k, key, note) in LISTS {
         let raw = p.data.get(key).cloned();
@@ -81,14 +95,21 @@ pub fn take_lists(p: &mut Project, libs: &mut Libs, own: &mut Store) -> Vec<(&'s
             notes.push((note, n));
         }
     }
-    // Dreh-Einstellungen nur, wenn ein Bett eine Drehbank ist (oder die Datei)
-    if any_lathe(p) || p.file_mode() == "lathe" {
-        if let Some(l) = p.data.get("lathe").filter(|l| l.is_object()) {
-            own.set(lathewin::KEY, js_roundtrip(latheset::clean(l)).to_string());
+    notes
+}
+
+/// Listen der Datei auf die Einträge kürzen, die ihre Formen nennen (Projekt einfügen: oft kommt nur eines von mehreren Betten)
+fn only_named(p: &mut Project) {
+    let mut ids: std::collections::HashSet<String> = Default::default();
+    for s in p.beds.iter().flatten() {
+        let cut = s.get("cutData").and_then(|c| c.get("toolId"));
+        ids.extend(["toolId", "restToolId", "laserLayerId", "plasmaCutId"].iter().filter_map(|k| s.get(*k)).chain(cut).filter_map(Value::as_str).map(String::from));
+    }
+    for (_, key, _) in LISTS {
+        if let Some(l) = p.data.get_mut(key).and_then(Value::as_array_mut) {
+            l.retain(|e| e.get("id").and_then(Value::as_str).is_some_and(|id| ids.contains(id)));
         }
     }
-    mirror(p, libs);
-    notes
 }
 
 /// Projekt, wie es in die Datei kommt: nur die benutzten Einträge, Dreh-Einstellungen nur bei einem Drehbank-Bett
@@ -136,6 +157,36 @@ impl App {
         for (key, n) in notes {
             self.log(self.tx.tv(key, &[("n", n.to_string())]));
         }
+    }
+
+    /// Projekt einfügen (insertproj.rs): Werkzeuge, Ebenen und Schnitte der Formen von `q` in die Bibliothek, die Formen werden
+    /// umgehängt. false = ließ sich nicht speichern, nichts geändert
+    pub(crate) fn lists_insert(&mut self, q: &mut Project) -> bool {
+        if !self.project.lists_taken() {
+            // erst die Listen des offenen Projekts
+            self.lists_open();
+            if !self.project.lists_taken() {
+                return false;
+            }
+        }
+        self.lib_sync();
+        only_named(q);
+        let mut own = Store::load();
+        let was = own.clone();
+        let mut libs = Libs::load(&Settings::load(), &self.tx);
+        let notes = merge_lists(q, &mut libs, &mut own);
+        if own != was {
+            if let Err(e) = own.save() {
+                self.log(self.tx.tv("nat.lib.saveErr", &[("e", e)]));
+                return false;
+            }
+        }
+        mirror(&mut self.project, &libs);
+        self.mirror_done();
+        for (key, n) in notes {
+            self.log(self.tx.tv(key, &[("n", n.to_string())]));
+        }
+        true
     }
 
     fn mirror_done(&mut self) {
@@ -239,6 +290,58 @@ mod tests {
             let g = Job { project: &p, settings: &over(s2, &o), tx: &tx, grbl: None }.make().ok().unwrap().gcode.unwrap();
             assert_eq!(g.contains("F123"), mode == "mill");
         }
+    }
+
+    /// Restmaterial-Werkzeug: steht in der Datei, zieht mit um, und der G-Code bleibt gleich
+    #[test]
+    fn the_tool_for_the_rest_comes_along() {
+        let tx = Texts::new("en");
+        let lib = r#"[{"id":"a","name":"Big","type":"endmill","diameter":6,"feedrate":800},{"id":"b","name":"Small","type":"endmill","diameter":2,"feedrate":300}]"#;
+        let s = st(&[("cnc_craft_tool_library", lib)]);
+        let mut p = project("mill", "");
+        p.beds[0].truncate(1);
+        p.beds[0][0]["millingMode"] = json!("pocket");
+        p.beds[0][0]["restToolId"] = json!("b");
+        take_lists(&mut p, &mut Libs::load(&s, &tx), &mut own());
+        let before = Job { project: &p, settings: &s, tx: &tx, grbl: None }.make().ok().unwrap().gcode.unwrap();
+        let text = p.to_text_with(for_file(&p, &Libs::load(&s, &tx), &s));
+        let mut q = Project::parse(&text).ok().unwrap();
+        assert_eq!(q.data["tools"].as_array().unwrap().len(), 2);
+        // anderer Rechner: dort sind „a“ und „b“ ganz andere Werkzeuge
+        let s = st(&[("cnc_craft_tool_library", LIB)]);
+        let plain = Job { project: &q, settings: &s, tx: &tx, grbl: None }.make().ok().unwrap().gcode.unwrap();
+        let mut o = own();
+        take_lists(&mut q, &mut Libs::load(&s, &tx), &mut o);
+        let s = over(s, &o);
+        let after = Job { project: &q, settings: &s, tx: &tx, grbl: None }.make().ok().unwrap().gcode.unwrap();
+        let small = Libs::load(&s, &tx).tools.get(q.beds[0][0]["restToolId"].as_str().unwrap()).unwrap()["name"].clone();
+        assert!(small == "Small" && before.contains("Small"));
+        assert_eq!((&after, &plain), (&before, &before));
+    }
+
+    /// Die neue Kennung des einen Werkzeugs ist die alte des anderen: jede Form behält ihr Werkzeug
+    #[test]
+    fn ids_change_all_at_once() {
+        let mut p = project("mill", "");
+        p.beds[0][1]["toolId"] = json!("b");
+        p.beds[0][1]["restToolId"] = json!("a");
+        crate::toolorder::store(&mut p, &["b".into(), "a".into()]);
+        remap(&mut p, Kind::Tools, &[("a".into(), "b".into()), ("b".into(), "n".into())]);
+        assert_eq!((&p.beds[0][0]["toolId"], &p.beds[0][1]["toolId"], &p.beds[0][1]["restToolId"]), (&json!("b"), &json!("n"), &json!("b")));
+        assert_eq!(p.beds[0][0]["cutData"]["toolId"], "b");
+        assert_eq!(crate::toolorder::load(&p), ["n", "b"]);
+    }
+
+    /// Projekt einfügen: nur, was die Formen nennen; die Dreh-Einstellungen bleiben
+    #[test]
+    fn inserting_takes_only_named_tools() {
+        let tx = Texts::new("en");
+        let mut p = project("lathe", &format!(r#"{LISTS_IN},"lathe":{{"job":{{"stockD":33}}}}"#));
+        p.beds[0].remove(0);
+        only_named(&mut p);
+        let (mut libs, mut o) = (Libs::load(&st(&[("cnc_craft_tool_library", LIB)]), &tx), own());
+        assert_eq!(merge_lists(&mut p, &mut libs, &mut o), [("tool.importedFromProject", 1), ("laser.importedFromProject", 1)]);
+        assert!(libs.tools.get("z").is_some() && o.get(lathewin::KEY).is_none());
     }
 
     #[test]

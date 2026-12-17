@@ -365,7 +365,7 @@ impl Lib {
         let at = all.len();
         // die gemerkten Kennungen ziehen wie Formen mit um
         all.extend(crate::toolorder::load(p).into_iter().map(|id| json!({ "toolId": id })));
-        self.merge(tool_incoming(p.file_list("tools")), "tools", "t", all, &["toolId", "cutData.toolId"]);
+        self.merge(tool_incoming(p.file_list("tools")), "tools", "t", all, &["toolId", "restToolId", "cutData.toolId"]);
         all.drain(at..)
             .filter_map(|s| match str_of(&s, "toolId") {
                 Some("") | None => Some(Value::Null),
@@ -379,6 +379,8 @@ impl Lib {
             return;
         }
         let at = list(layer_cuts(json!({ "op": "same", "kind": kind, "own": self.items, "inc": incoming })));
+        // erst alle neuen Kennungen, dann umhängen: die neue des einen kann die alte eines anderen sein
+        let mut moved: Vec<(String, String)> = vec![];
         for (i, e) in incoming.into_iter().enumerate() {
             let old = id_of(&e).unwrap_or("").to_string();
             let same = at.get(i).and_then(Value::as_i64).filter(|&k| k >= 0).and_then(|k| self.items.get(k as usize));
@@ -393,17 +395,19 @@ impl Lib {
                 }
             };
             if new_id != old {
-                for s in shapes.iter_mut() {
-                    for f in fields {
-                        // "cutData.toolId": Schnittwerte der Form (millProfiles.ts)
-                        let slot = match f.split_once('.') {
-                            Some((a, b)) => s.get_mut(a).filter(|x| x.is_object()).and_then(|x| x.get_mut(b)),
-                            None => s.get_mut(*f),
-                        };
-                        if let Some(v) = slot.filter(|v| v.as_str() == Some(old.as_str())) {
-                            *v = json!(new_id);
-                        }
-                    }
+                moved.push((old, new_id));
+            }
+        }
+        for s in shapes.iter_mut().filter(|_| !moved.is_empty()) {
+            for f in fields {
+                // "cutData.toolId": Schnittwerte der Form (millProfiles.ts)
+                let slot = match f.split_once('.') {
+                    Some((a, b)) => s.get_mut(a).filter(|x| x.is_object()).and_then(|x| x.get_mut(b)),
+                    None => s.get_mut(*f),
+                };
+                let Some(v) = slot else { continue };
+                if let Some((_, n)) = moved.iter().find(|(o, _)| v.as_str() == Some(o)) {
+                    *v = json!(n);
                 }
             }
         }
@@ -1280,7 +1284,7 @@ impl Job<'_> {
     pub fn tools_now(&self) -> Vec<Value> {
         let mut all: Vec<Value> = self.project.beds.iter().flatten().cloned().collect();
         let mut tools = tool_lib(self.settings, self.tx);
-        tools.merge(tool_incoming(self.project.file_list("tools")), "tools", "t", &mut all, &["toolId", "cutData.toolId"]);
+        tools.merge(tool_incoming(self.project.file_list("tools")), "tools", "t", &mut all, &["toolId", "restToolId", "cutData.toolId"]);
         tools.items
     }
 

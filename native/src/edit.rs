@@ -767,6 +767,33 @@ impl Editor {
         });
     }
 
+    /// Formen aus einer anderen Datei (insertproj.rs) einfügen und um `d` verschieben, mit den neuen Variablen. Ein Schritt
+    pub fn insert_set(&mut self, p: &mut Project, new: Vec<Value>, d: [f64; 2], vars: Option<&[livevars::Var]>) {
+        if new.is_empty() {
+            return;
+        }
+        let before = p.shapes().to_vec();
+        let was = p.data.get(livevars::VARS).cloned();
+        if let Some(v) = vars {
+            livevars::store(&mut p.data, v);
+        }
+        let n = before.len();
+        p.shapes_mut().extend(new);
+        self.sel = (n..p.shapes().len()).collect();
+        if d != [0.0; 2] {
+            // erst an der alten Stelle, dann verschieben: Muster und verknüpfte Kopien wandern als Ganzes mit
+            let there = p.shapes().to_vec();
+            crate::insertproj::shift(&mut p.shapes_mut()[n..], d);
+            self.notes.extend(crate::linked::sync_after(p, &there));
+            self.sync_patterns(p, p.active, &there);
+        }
+        self.record(p, before);
+        let now = p.data.get(livevars::VARS).cloned();
+        if was != now {
+            self.steps[self.pos - 1].data.push((livevars::VARS, was, now));
+        }
+    }
+
     /// Formen `remove` (Stellen im aktiven Bett) durch `new` ersetzen, als ein Schritt; die neuen sind danach ausgewählt
     /// (Text bearbeiten: alte Gruppe weg, neue hinten dran wie in der App)
     pub fn replace(&mut self, p: &mut Project, remove: &BTreeSet<usize>, new: Vec<Value>) {

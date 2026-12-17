@@ -280,7 +280,7 @@ impl App {
             self.open_path(p);
         }
     }
-    fn read_project(&mut self, p: &Path) -> Option<Project> {
+    pub(crate) fn read_project(&mut self, p: &Path) -> Option<Project> {
         let r = match std::fs::metadata(p) {
             Ok(m) if m.len() > MAX_PROJECT => Err(self.tx.t("svg.errTooBig")),
             Ok(_) => std::fs::read_to_string(p).map_err(|e| e.to_string()),

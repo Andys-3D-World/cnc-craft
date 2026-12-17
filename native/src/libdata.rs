@@ -866,6 +866,8 @@ impl Libs {
             .iter()
             .filter_map(|s| s.get(key).and_then(Value::as_str).and_then(|id| l.get(id)).or_else(|| std.as_deref().and_then(|id| l.get(id))).or_else(|| l.items.first()))
             .map(id_of)
+            // die Werkzeuge fürs Restmaterial
+            .chain(shapes.iter().filter(|_| k == Kind::Tools).filter_map(|s| s.get("restToolId")?.as_str()))
             .collect();
         l.items.iter().filter(|x| ids.contains(id_of(x))).cloned().collect()
     }

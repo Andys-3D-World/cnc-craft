@@ -594,6 +594,7 @@ mod refpoint;
 mod drawtools;
 mod genpost;
 mod imgcut;
+mod insertproj;
 mod edstore;
 mod selgrip;
 mod typedbox;
@@ -1135,6 +1136,8 @@ struct App {
     con: contool::ConState,
     /// Befehlssuche, Befehlszeile, Duplizieren, Rechtsklick, Startseite, Thema (a2.rs)
     a2: a2::A2,
+    /// Fenster „Projekt einfügen“ (insertproj.rs)
+    ins_ask: Option<insertproj::Ask>,
     /// Fenster der Extras-Tafel (extras.rs)
     ex: extras::ExWin,
     /// Maschinen-Assistent, gemerkte Maschine, Seite „Programm“ (mwizwin.rs, progset.rs)
@@ -1236,6 +1239,7 @@ impl App {
             gd: guides::State::default(),
             con: contool::ConState::default(),
             a2: a2::A2::new(),
+            ins_ask: None,
             ex: extras::ExWin::default(),
             mset: mwizwin::MachSet::default(),
             a9: a9::A9::default(),
@@ -1326,7 +1330,12 @@ impl App {
     fn import_path(&mut self, p: PathBuf) {
         let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
         if import::ext_of(&name) == "cncc" {
-            self.open_path(p);
+            // liegt schon etwas auf den Betten: einfügen oder öffnen? (insertproj.rs)
+            if self.project.beds.iter().all(Vec::is_empty) {
+                self.open_path(p);
+            } else {
+                self.insert_path(p, true);
+            }
             return;
         }
         let err = |me: &mut App, e: String| {

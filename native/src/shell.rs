@@ -59,8 +59,8 @@ pub(crate) const EDIT: Board = &[
     ("paths", ACCENT, &["joinLines", "explode", "textOnPath", "textInShape", "simplify", "perforate", "stencilBridge", "dedupe", "cutStart", "reverseDir"]),
 ];
 /// Befehle, die das Probestück schon kann
-const WORKING: [&str; 17] =
-    ["importFile", "openProject", "saveProject", "exportVector", "gear", "rotateLeft", "rotateRight", "mirrorH", "mirrorV", "alignLeft", "alignCenterH", "alignRight", "alignTop", "alignCenterV", "alignBottom", "line", "rect"];
+const WORKING: [&str; 18] =
+    ["importFile", "openProject", "insertProject", "saveProject", "exportVector", "gear", "rotateLeft", "rotateRight", "mirrorH", "mirrorV", "alignLeft", "alignCenterH", "alignRight", "alignTop", "alignCenterV", "alignBottom", "line", "rect"];
 /// Kann das Programm den Befehl ausführen? Sonst steht er grau in den Menüs. Jedes Paket, das `App::command` fragt, gehört hierher
 pub(crate) fn command_works(gens: &crate::gens::GenWin, name: &str) -> bool {
     WORKING.contains(&name)
@@ -596,6 +596,7 @@ impl App {
         match name {
             "importFile" => self.import_dialog(),
             "openProject" => self.open_dialog(),
+            "insertProject" => self.insert_dialog(),
             "saveProject" => {
                 self.save_project(false);
             }
@@ -1624,7 +1625,7 @@ mod tests {
         for n in ["line", "rect", "circle", "ellipse", "polygon", "star", "slot", "ring", "arc", "arcCenter", "pen", "node", "trim", "extend", "corner", "blend", "measure", "dim", "lineDim", "constrain", "select", "pan", "text"] {
             keys.push(format!("tip.tool.{n}"));
         }
-        for n in ["importFile", "reimport", "openProject", "recentProjects", "saveProject", "exportVector", "selectOpen", "selectSameLayer", "selectSameSize", "boolUnion", "boolSubtract", "boolIntersect", "splitByLine", "weldScore", "imageMask", "imageSplit", "toImage", "rotateLeft", "rotateRight", "mirrorH", "mirrorV", "shear", "scaleRef", "stretch", "alignLeft", "alignCenterH", "alignRight", "alignTop", "alignCenterV", "alignBottom", "distributeH", "distributeV", "undo", "redo", "copy", "paste", "duplicateDialog", "delete", "selectAll", "group", "ungroup", "zoomFit", "cmdLine", "extrude"] {
+        for n in ["importFile", "reimport", "openProject", "insertProject", "recentProjects", "saveProject", "exportVector", "selectOpen", "selectSameLayer", "selectSameSize", "boolUnion", "boolSubtract", "boolIntersect", "splitByLine", "weldScore", "imageMask", "imageSplit", "toImage", "rotateLeft", "rotateRight", "mirrorH", "mirrorV", "shear", "scaleRef", "stretch", "alignLeft", "alignCenterH", "alignRight", "alignTop", "alignCenterV", "alignBottom", "distributeH", "distributeV", "undo", "redo", "copy", "paste", "duplicateDialog", "delete", "selectAll", "group", "ungroup", "zoomFit", "cmdLine", "extrude"] {
             keys.push(format!("tip.cmd.{n}"));
         }
         for (_, k, t, _) in PATH_MODES {
