@@ -920,6 +920,7 @@ impl App {
         if let Some(k) = self.dt.snap_kind {
             draw_snap_marker(p, scr(w), k);
         }
+        self.even_overlay(p, vr);
         if let Some((q, k)) = self.dt.grip.snap {
             draw_snap_marker(p, scr(q), k);
         }

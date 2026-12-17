@@ -758,7 +758,7 @@
   "tip.cmd.alignBottom": "Wyrównaj do dołu",
   "tip.cmd.zoomFit": "Pokaż wszystko (F)",
   "tip.clearAll": "Usuń wszystko (wyczyść obszar roboczy)",
-  "tip.snapObjects": "Przyciąganie do obiektów: kursor przyciąga się do końców, środków odcinków i środków okręgów",
+  "tip.snapObjects": "Przyciąganie do obiektów: kursor przyciąga się do końców, środków odcinków i środków okręgów; przesuwane kształty przyciągają się też do równych odstępów od sąsiadów",
   "tip.snapGrid": "Przyciąganie do siatki: kursor przyciąga się do siatki (odstęp w mm)",
   "tip.rectRadius": "Promień narożników nowych prostokątów (mm)",
   "tip.polySides": "Liczba boków dla narzędzia wielokąt",

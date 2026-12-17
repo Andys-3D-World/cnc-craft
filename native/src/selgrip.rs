@@ -44,6 +44,9 @@ pub struct GripState {
     grab: [f64; 2],
     /// Auswahl-Rahmen vor dem Verschieben (für die Hilfslinien)
     start: Option<Bounds>,
+    /// Rahmen der anderen Teile und die gleichen Abstände, an denen die Auswahl gerade eingerastet ist (evenspace.rs)
+    others: Vec<crate::evenspace::Frame>,
+    pub gaps: Vec<crate::evenspace::Gap>,
     /// Griff, Auswahl-Rahmen und gedrückter Punkt beim Anfang
     handle: Option<(Grip, Bounds, [f64; 2])>,
     /// Text an der Maus und Fangpunkt
@@ -331,6 +334,8 @@ impl App {
         g.handle = None;
         g.label = None;
         g.snap = None;
+        g.others = Vec::new();
+        g.gaps = Vec::new();
     }
 
     /// Maustaste gedrückt und gezogen: was wird gezogen? (on_mouse_down)
@@ -359,6 +364,7 @@ impl App {
         let b = self.ed.bounds(&self.project);
         self.dt.grip.grab = grab_point(&sel, a, self.screen_dist(GRAB_PX), self.st.snap_grid, b.as_ref());
         self.dt.grip.start = b;
+        self.dt.grip.others = if self.dt.opts.snap_objects { crate::evenspace::frames(self.project.shapes(), |i| self.ed.sel.contains(&i)) } else { Vec::new() };
         self.ed.begin_move(&self.project);
         Drag::Move(a)
     }
@@ -370,19 +376,31 @@ impl App {
         let (mut d, mut snap) = move_delta(self.project.shapes(), &ids, self.dt.grip.grab, raw, mods.shift, self.dt.opts.ortho, &sn);
         // an die Hilfslinien: Kanten und Mitte der Auswahl (guides.rs); Punkte der Zeichnung gehen vor
         let lock = mods.shift || self.dt.opts.ortho;
+        let mut gaps = Vec::new();
         if let (Some(b), true) = (self.dt.grip.start, snap.is_none_or(|s| s.1 == "grid")) {
             let along = raw[0].abs() > raw[1].abs();
             let free = [!lock || along, !lock || !along];
             let way = [if free[0] { raw[0] } else { 0.0 }, if free[1] { raw[1] } else { 0.0 }];
-            if let Some((n, at)) = crate::guides::snap_move(&self.guide_lines(), &b, way, d, free, sn.radius) {
+            let lines = self.guide_lines();
+            let mut open = free;
+            if let Some((n, at)) = crate::guides::snap_move(&lines, &b, way, d, free, sn.radius) {
                 d = n;
                 snap = Some((at, "guide"));
+                let on = crate::guides::hits(&lines, &b, way, sn.radius);
+                open = [free[0] && !on[0], free[1] && !on[1]];
+            }
+            // sonst auf den gleichen Abstand wie die Nachbarn (evenspace.rs)
+            if let Some((n, g)) = crate::evenspace::snap_move(&self.dt.grip.others, &crate::evenspace::frame(&b), way, d, open, sn.radius) {
+                d = n;
+                gaps = g;
+                snap = snap.filter(|s| s.1 == "guide");
             }
         }
         self.ed.move_by(&mut self.project, d[0], d[1]);
         let f = |v: f64| crate::unitfld::fmt_len(v / MM_TO_PX, 2.0);
         self.dt.grip.label = Some(format!("Δ {} / {} {}", f(d[0]), f(d[1]), crate::unitfld::unit()));
         self.dt.grip.snap = snap;
+        self.dt.grip.gaps = gaps;
         self.refresh(false);
     }
 

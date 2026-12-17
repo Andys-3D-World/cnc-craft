@@ -903,6 +903,7 @@ mod resumeui;
 mod wakejob;
 mod stepcut;
 mod guides;
+mod evenspace;
 mod patterns;
 mod livevars;
 mod toolorder;

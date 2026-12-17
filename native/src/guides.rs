@@ -136,6 +136,12 @@ pub fn snap_move(l: &Lines, b: &Bounds, raw: [f64; 2], base: [f64; 2], free: [bo
     Some((d, mark))
 }
 
+/// auf welchen Achsen `snap_move` etwas findet
+pub fn hits(l: &Lines, b: &Bounds, raw: [f64; 2], radius: f64) -> [bool; 2] {
+    let one = |lines: &[f64], lo: f64, hi: f64, d: f64| near(lines, &[lo + d, (lo + hi) / 2.0 + d, hi + d], radius).is_some();
+    [one(&l.x, b.min_x, b.max_x, raw[0]), one(&l.y, b.min_y, b.max_y, raw[1])]
+}
+
 /// Größe am Griff ziehen: die gezogene Kante an die Hilfslinien. `a` = Festpunkt, `h` = Weg vom Festpunkt zum Griff vor dem
 /// Ziehen, `same` = Seitenverhältnis bleibt. Antwort: neue Faktoren und Fangpunkt
 pub fn snap_scale(l: &Lines, a: [f64; 2], h: [f64; 2], s: [f64; 2], same: bool, radius: f64) -> Option<([f64; 2], [f64; 2])> {

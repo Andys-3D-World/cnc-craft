@@ -758,7 +758,7 @@
   "tip.cmd.alignBottom": "Align bottom",
   "tip.cmd.zoomFit": "Show all (F)",
   "tip.clearAll": "Delete everything (clear work area)",
-  "tip.snapObjects": "Object snap: cursor snaps to end points, midpoints and circle centers",
+  "tip.snapObjects": "Object snap: cursor snaps to end points, midpoints and circle centers; moved shapes also snap to equal spacing with their neighbours",
   "tip.snapGrid": "Grid snap: cursor snaps to the grid (spacing in mm)",
   "tip.rectRadius": "Corner radius for new rectangles (mm)",
   "tip.polySides": "Number of corners for the polygon tool",

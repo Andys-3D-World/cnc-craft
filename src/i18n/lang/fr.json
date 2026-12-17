@@ -758,7 +758,7 @@
   "tip.cmd.alignBottom": "Aligner en bas",
   "tip.cmd.zoomFit": "Tout afficher (F)",
   "tip.clearAll": "Tout supprimer (vider la zone de travail)",
-  "tip.snapObjects": "Accrochage aux objets : le curseur s'accroche aux extrémités, milieux et centres de cercles",
+  "tip.snapObjects": "Accrochage aux objets : le curseur s'accroche aux extrémités, milieux et centres de cercles ; les formes déplacées s'accrochent aussi à des écarts égaux avec leurs voisines",
   "tip.snapGrid": "Accrochage à la grille : le curseur s'accroche à la grille (pas en mm)",
   "tip.rectRadius": "Rayon des coins pour les nouveaux rectangles (mm)",
   "tip.polySides": "Nombre de côtés pour l'outil polygone",
