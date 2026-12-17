@@ -9,6 +9,7 @@
 use crate::edit::{self, Tool};
 use crate::editmath;
 use crate::gcodesim::hypot2;
+use crate::livevars;
 use crate::project::MM_TO_PX;
 use crate::shapes::{self, Bounds};
 use crate::trim;
@@ -213,6 +214,15 @@ fn typed_mm(text: &str, prev: Option<f64>) -> f64 {
     }
     let old = prev.map(crate::jsmath::js_num).unwrap_or_default();
     crate::unitfld::from_field(&crate::jsmath::js_num(v), &old).trim().parse().unwrap_or(f64::NAN)
+}
+
+/// Maßzahl mit Formel: „= 40“
+fn mark(text: String, d: &Value) -> String {
+    if d.get(livevars::FX).is_some() {
+        format!("= {text}")
+    } else {
+        text
+    }
 }
 
 fn points_ok(s: &Value, d: &Value) -> bool {
@@ -550,8 +560,9 @@ impl App {
     fn ms_open_edit(&mut self, rf: DimRef) {
         let Some(v) = dim_value(self.project.shapes(), &rf) else { return };
         let text = crate::jsmath::js_num(crate::jsmath::to_fixed(v, 3).parse::<f64>().unwrap_or(v));
-        // bei Zoll wird in Zoll getippt (data-unit="mm" in dimtool.rs)
-        self.ms.edit = Some((rf, crate::unitfld::to_field(&text), false));
+        // mit Formel steht die Formel im Feld (livevars.rs), bei Zoll wird in Zoll getippt (data-unit="mm" in dimtool.rs)
+        let text = livevars::of_dim(self.project.shapes(), &rf).unwrap_or_else(|| crate::unitfld::to_field(&text));
+        self.ms.edit = Some((rf, text, false));
     }
 
     /// kleines Eingabefeld über der Maßzahl; true = es ist offen
@@ -576,12 +587,31 @@ impl App {
             None => {
                 self.ms.edit = Some((rf, text, true));
             }
+            Some(ok) if ok && livevars::of_dim(self.project.shapes(), &rf).as_deref() == Some(text.trim()) => {}
             Some(ok) => {
+                // Formel mit einer Variablen des Projekts: bleibt am Maß stehen und läuft mit
+                let vars = livevars::Vars::of(&self.project);
+                if ok && vars.is_formula(&text) {
+                    let mut r = Ok(());
+                    self.ms_change(|list| r = livevars::bind_dim(list, &rf, &vars, &text));
+                    if let Err(no) = r {
+                        if let Some(v) = self.formula_refused(&no) {
+                            self.ms_change(|list| {
+                                set_dim_value(list, &rf, v);
+                            });
+                        }
+                    }
+                    return true;
+                }
                 // Rechnungen und Maßnamen wie in jedem Zahlenfeld der App (calcnum.rs)
                 let val: f64 = if ok { typed_mm(&text, dim_value(self.project.shapes(), &rf)) } else { f64::NAN };
                 if ok && val.is_finite() {
                     let mut crossed = false;
-                    self.ms_change(|list| crossed = set_dim_value(list, &rf, val).1);
+                    self.ms_change(|list| {
+                        livevars::unbind_dim(list, &rf);
+                        crossed = set_dim_value(list, &rf, val).1;
+                        livevars::enforce(list, &vars);
+                    });
                     if crossed {
                         let m = self.tx.t("linedim.crossed");
                         self.log(m);
@@ -645,7 +675,7 @@ impl App {
                 let col = if sel == Some(&rf) { GREEN } else { BLUE };
                 let (pa, pb) = (scr(axx + nx * off, ayy + ny * off), scr(bx + nx * off, by + ny * off));
                 dim_lines(scr(axx, ayy), pa, scr(bx, by), pb, col);
-                label(&fmt(l), pa + (pb - pa) / 2.0, rf);
+                label(&mark(fmt(l), d), pa + (pb - pa) / 2.0, rf);
             }
             if arr(s, "cons").is_empty() && arr(s, "dims").is_empty() {
                 continue;
@@ -678,7 +708,7 @@ impl App {
                 let col = if sel == Some(&rf) { GREEN } else { BLUE };
                 let (pa, pb) = (pt(a, pos), pt(b, pos));
                 dim_lines(pt(a, ea), pa, pt(b, eb), pb, col);
-                label(&fmt(num(cn, "value").abs()), pa + (pb - pa) / 2.0, rf);
+                label(&mark(fmt(num(cn, "value").abs()), cn), pa + (pb - pa) / 2.0, rf);
             }
             for (i, d) in arr(s, "dims").iter().enumerate() {
                 let x = s_str(d, "axis") == "x";
@@ -696,7 +726,7 @@ impl App {
                 let col = if sel == Some(&rf) { GREEN } else { BLUE };
                 let (pa, pb) = (pt(a, pos), pt(b, pos));
                 dim_lines(pt(a, e), pa, pt(b, e), pb, col);
-                label(&fmt(b - a), pa + (pb - pa) / 2.0, rf);
+                label(&if livevars::of_dim(list, &rf).is_some() { format!("= {}", fmt(b - a)) } else { fmt(b - a) }, pa + (pb - pa) / 2.0, rf);
             }
         }
         drop(labels);

@@ -33,7 +33,10 @@ pub fn eval(text: &str) -> Option<f64> {
         return v.is_finite().then_some(v);
     }
     let mut m = names();
-    let (name, v) = work(t, &m)?;
+    // dazu die Variablen des offenen Projekts (gehen vor); in diesen Feldern rechnet es nur einmal (livevars.rs)
+    let mut all = m.clone();
+    all.extend(crate::livevars::open_values());
+    let (name, v) = work(t, &all)?;
     if let Some(n) = name {
         // volle Liste: der Wert gilt trotzdem, nur der Name wird nicht gemerkt (wie die App)
         if nameswin::remember(&mut m, &n, v) {

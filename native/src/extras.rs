@@ -132,8 +132,15 @@ impl App {
         self.pc_window(ctx);
         self.face_window(ctx);
         self.strips_window(ctx);
-        if let Some(w) = self.ex.names.as_mut() {
-            let (open, changed) = w.ui(ctx, &self.tx);
+        // Werte der Projekt-Variablen für die übrigen Zahlenfelder
+        crate::livevars::note_open(&self.project);
+        if let Some(mut w) = self.ex.names.take() {
+            let vars = crate::livevars::Vars::of(&self.project);
+            let (open, changed, vch) = w.ui(ctx, &self.tx, &vars, &|n| crate::livevars::uses(&self.project, &vars, n));
+            if let Some(c) = vch {
+                self.ed.set_vars(&mut self.project, &c.list, c.gone.as_deref());
+                self.refresh(false);
+            }
             if changed {
                 let mut own = crate::natstore::Store::load();
                 own.set(nameswin::KEY, nameswin::text(&w.list));
@@ -141,8 +148,8 @@ impl App {
                     self.log(self.tx.tv("nat.lib.saveErr", &[("e", e)]));
                 }
             }
-            if !open {
-                self.ex.names = None;
+            if open {
+                self.ex.names = Some(w);
             }
         }
         if let Some(w) = self.ex.shape_lib.as_mut() {

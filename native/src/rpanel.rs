@@ -248,6 +248,8 @@ pub fn apply(shapes: &mut [Value], sel: &BTreeSet<usize>, f: &Fields, e: Edit) -
                 return false;
             }
             for s in sel_mut(shapes, sel) {
+                // eine getippte Zahl ersetzt die Formel
+                crate::livevars::drop_key(s, "depth");
                 put(s, "millingDepth", jn(v));
             }
         }
@@ -723,6 +725,36 @@ pub(crate) fn text_in(ui: &mut egui::Ui, name: &str, buf: &mut String, width: f3
     let kind = if name == "depth" { Some(crate::unitfld::Kind::Mm) } else { crate::unitfld::row_kind() };
     crate::unitfld::text_field(ui, field_id(name), buf, kind, |b| rpsect::field_w(b, width).hint_text(hint), enabled)
 }
+/// Frästiefe: Zahl, Rechnung oder Formel mit Variablen. Some(Text) = Formel an die Auswahl hängen
+fn depth_in(ui: &mut egui::Ui, f: &mut Fields, has_sel: bool, fx: Option<&str>, vars: &crate::livevars::Vars, tx: &Texts, todo: &mut Vec<Edit>) -> Option<String> {
+    let id = field_id("depth");
+    let shown = crate::unitfld::to_field(&f.depth);
+    let mem = id.with("typed");
+    let mut buf: String = ui.data(|d| d.get_temp(mem)).filter(|_| crate::livevars::editing(ui, id)).unwrap_or_else(|| shown.clone());
+    let r = crate::livevars::field(ui, id, &mut buf, fx, vars, tx, |b| rpsect::field_w(b, 72.0));
+    ui.data_mut(|d| d.insert_temp(mem, buf.clone()));
+    if !r.lost_focus() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        return None;
+    }
+    let text = buf.trim();
+    if text.is_empty() || Some(text) == fx || (fx.is_some() && text == shown) {
+        return None;
+    }
+    if vars.is_formula(text) {
+        if has_sel {
+            return Some(text.to_string());
+        }
+        // ohne Auswahl gilt die Tiefe für Formen ohne eigene: einmal ausrechnen
+        if let Ok(v) = vars.eval(text) {
+            f.depth = js(v);
+        }
+        return None;
+    }
+    let num = crate::calcnum::eval(text).map_or_else(|| text.to_string(), js);
+    f.depth = crate::unitfld::from_field(&num, &f.depth);
+    todo.push(Edit::Depth);
+    None
+}
 /// Auswahlliste; gibt den neuen Wert zurück
 pub(crate) fn combo(ui: &mut egui::Ui, name: &str, cur: &str, opts: &[(String, String)], width: f32, enabled: bool) -> Option<String> {
     let shown = opts.iter().find(|o| o.0 == cur).map(|o| o.1.clone()).unwrap_or_default();
@@ -1027,15 +1059,17 @@ impl App {
             update(&mut p.f, &sel, &foc);
         }
         let mut todo: Vec<Edit> = vec![];
+        // mitlaufende Formel der Frästiefe (livevars.rs)
+        let vars = crate::livevars::Vars::of(&self.project);
+        let depth_now = self.rp_selected().first().and_then(|s| crate::livevars::get(s, "depth")).map(str::to_string);
+        let mut depth_fx = None;
         let f = &mut p.f;
         let tx = &self.tx;
         // Frästiefe: ohne Auswahl gilt sie für Formen ohne eigene Tiefe (cam.ts liest das Feld)
         ui.horizontal(|ui| {
             ui.label(RichText::new(tx.t("rp.depth")).font(theme::font(10.14, W::Bold)).color(WARNING));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if text_in(ui, "depth", &mut f.depth, 72.0, true, "") {
-                    todo.push(Edit::Depth);
-                }
+                depth_fx = depth_in(ui, f, has_sel, depth_now.as_deref(), &vars, tx, &mut todo);
             });
         });
         settings::set_session(DEPTH_FIELD, f.depth.clone());
@@ -1062,6 +1096,14 @@ impl App {
             let lib = crate::milljob::Lib { list: &c.tools, len: c.tools.len(), active: c.tool };
             for e in steps {
                 self.rp_change(|shapes, sel, _| crate::stepcut::apply(shapes, sel, &lib, &e));
+            }
+        }
+        if let Some(text) = depth_fx {
+            match self.ed.bind_depth(&mut self.project, &text) {
+                Ok(()) => self.refresh(false),
+                Err(no) => {
+                    self.formula_refused(&no);
+                }
             }
         }
         for e in todo {

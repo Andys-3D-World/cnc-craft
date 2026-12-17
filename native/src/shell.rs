@@ -188,6 +188,12 @@ pub fn split_tip(tip: &str) -> (String, Option<String>) {
     (label, kbd)
 }
 
+/// Getipptes in einem Maß-Feld: eine Zahl (auch eine Rechnung) oder eine Formel, die mitläuft (livevars.rs)
+enum Typed {
+    Number(f64),
+    Formula(String),
+}
+
 /// Zahl aus einem Eingabefeld (Komma oder Punkt); Rechnungen und Maßnamen wie in der App (calcnum.rs)
 pub fn parse_num(s: &str) -> Option<f64> {
     crate::calcnum::eval(s)
@@ -1319,6 +1325,43 @@ impl App {
     }
 
     /// Eingabefeld für eine Zahl; gibt den Wert zurück, wenn er übernommen werden soll (Enter oder Feld verlassen)
+    /// Felder 0–3 (Mitte X/Y, Breite, Höhe) mit mitlaufender Formel: zeigen den Wert, beim Anklicken die Formel (livevars.rs)
+    fn size_field(&mut self, ui: &mut egui::Ui, k: usize, current: f64, vars: &crate::livevars::Vars) -> Option<Typed> {
+        use crate::livevars::{self, KEYS};
+        let fx = livevars::of_sel(self.project.shapes(), &self.ed.sel, KEYS[k]);
+        let id = egui::Id::unique(("rp-field", k));
+        let mm_text = fix(current, 2);
+        let shown = crate::unitfld::to_field(&mm_text);
+        if !livevars::editing(ui, id) {
+            self.st.fields[k] = shown.clone();
+        }
+        let resp = livevars::field(ui, id, &mut self.st.fields[k], fx.as_deref(), vars, &self.tx, |b| egui::TextEdit::singleline(b).desired_width(50.0).min_size(vec2(0.0, crate::rpsect::FIELD_H)).font(theme::mono(10.14)).align(egui::Align2::CENTER_CENTER).margin(vec2(6.0, 4.0)));
+        if !resp.lost_focus() || ui.input(|i| i.key_pressed(Key::Escape)) {
+            return None;
+        }
+        let text = self.st.fields[k].trim().to_string();
+        // nichts geändert: Maß (und Formel) bleiben genau so stehen
+        if text.is_empty() || text == shown || Some(text.as_str()) == fx.as_deref() {
+            return None;
+        }
+        if vars.is_formula(&text) {
+            return Some(Typed::Formula(text));
+        }
+        parse_num(&crate::unitfld::from_field(&text, &mm_text)).map(Typed::Number)
+    }
+
+    /// Meldung, wenn eine Formel nicht an das Feld ging; Some(Wert) = nur einmal ausgerechnet
+    pub(crate) fn formula_refused(&mut self, no: &crate::livevars::No) -> Option<f64> {
+        use crate::livevars::No;
+        let (m, v) = match no {
+            No::Calc(e) => (e.text(&self.tx), None),
+            No::Once(v) => (self.tx.t("nat.var.once"), Some(*v)),
+            No::Cannot => (self.tx.t("nat.var.cannot"), None),
+        };
+        self.log(m);
+        v
+    }
+
     fn num_field(&mut self, ui: &mut egui::Ui, k: usize, current: Option<f64>, digits: usize, width: f32, warn: bool) -> Option<f64> {
         let id = egui::Id::unique(("rp-field", k));
         let focused = ui.memory(|m| m.has_focus(id));
@@ -1359,7 +1402,8 @@ impl App {
         let Some(b) = self.ed.bounds(&self.project) else { return };
         let k = MM_TO_PX;
         let (cx, cy, w, h) = ((b.min_x + b.max_x) / 2.0 / k, (b.min_y + b.max_y) / 2.0 / k, (b.max_x - b.min_x) / k, (b.max_y - b.min_y) / k);
-        let mut apply: Vec<(usize, f64)> = Vec::new();
+        let mut apply: Vec<(usize, Typed)> = Vec::new();
+        let vars = crate::livevars::Vars::of(&self.project);
         let t = self.tx.t("rp.properties");
         crate::rpsect::show(ui, "rp.properties", &t, true, |ui| {
             // .rp-dims: zwei Spalten, Name links vom 62 breiten Feld
@@ -1371,7 +1415,7 @@ impl App {
                         ui.allocate_ui_with_layout(vec2(half, crate::rpsect::FIELD_H), egui::Layout::top_down(egui::Align::Min), |ui| {
                             ui.set_width(half);
                             let label = crate::unitfld::label(&self.tx.t(key));
-                            if let Some(n) = crate::rpsect::plain_row(ui, &label, "", |ui| self.num_field(ui, i, Some(v), 2, 50.0, false)) {
+                            if let Some(n) = crate::rpsect::plain_row(ui, &label, "", |ui| self.size_field(ui, i, v, &vars)) {
                                 apply.push((i, n));
                             }
                         });
@@ -1382,15 +1426,31 @@ impl App {
             crate::rpsect::check_icon(ui, &mut self.icons, "lock", &t, &mut self.st.lock_ratio, true);
             let (t, tip) = (self.tx.t("rp.rotate"), self.tx.t("rp.rotateTip"));
             if let Some(n) = crate::rpsect::plain_row(ui, &t, &tip, |ui| self.num_field(ui, 4, Some(0.0), 2, 60.0, false)) {
-                apply.push((4, n));
+                apply.push((4, Typed::Number(n)));
             }
         });
         for (i, v) in apply {
+            let v = match v {
+                Typed::Number(v) => v,
+                Typed::Formula(text) => match self.ed.bind(&mut self.project, crate::livevars::KEYS[i], &text, self.st.lock_ratio) {
+                    Ok(()) => {
+                        self.refresh(false);
+                        continue;
+                    }
+                    Err(no) => match self.formula_refused(&no) {
+                        Some(v) => v,
+                        None => continue,
+                    },
+                },
+            };
+            // die andere Seite hat eine eigene Formel: sie gilt, das Seitenverhältnis nicht
+            let other = |k: &str| crate::livevars::of_sel(self.project.shapes(), &self.ed.sel, k).is_some();
+            let lock = self.st.lock_ratio && !(i == 2 && other("h")) && !(i == 3 && other("w"));
             match i {
                 0 => self.ed.set_center(&mut self.project, Some(v), None),
                 1 => self.ed.set_center(&mut self.project, None, Some(v)),
-                2 => self.ed.set_size(&mut self.project, Some(v), None, self.st.lock_ratio),
-                3 => self.ed.set_size(&mut self.project, None, Some(v), self.st.lock_ratio),
+                2 => self.ed.set_size(&mut self.project, Some(v), None, lock),
+                3 => self.ed.set_size(&mut self.project, None, Some(v), lock),
                 _ => self.ed.rotate_by(&mut self.project, v),
             }
             self.refresh(false);

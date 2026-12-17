@@ -3,6 +3,7 @@
 //! Die Rechnungen an den Formen kommen aus der App (src-tauri/src/shapes.rs), die Art eines Schritts für die
 //! Verlauf-Leiste aus src-ui/histkind.rs. Formen sind Welt-Pixel (mm × 2, Y nach oben) wie in der Datei.
 use crate::histkind::{self, Kind};
+use crate::livevars::{self, Vars};
 use crate::project::{is_back, Project};
 use crate::shapes::{self, Bounds, Pt};
 use serde_json::{json, Value};
@@ -95,6 +96,8 @@ pub struct Step {
     /// andere Betten, die derselbe Schritt geändert hat: (Bett, vorher, nachher) – wie die markierten Schritte von
     /// replaceSheets/move_tagged in src-ui/bedst.rs
     others: Vec<(usize, Vec<Value>, Vec<Value>)>,
+    /// Variablen des Projekts vorher und nachher, wenn der Schritt sie geändert hat (livevars.rs)
+    vars: Option<(Option<Value>, Option<Value>)>,
 }
 
 /// höchstens so viele Schritte (die ältesten fallen weg)
@@ -154,13 +157,15 @@ impl Editor {
         if p.shapes() == before.as_slice() {
             return;
         }
+        // Formeln, deren Wert von Hand geändert wurde, lösen
+        self.release_formulas(p, p.active);
         // verknüpfte Kopien nachziehen, bevor es ein Schritt wird (wie checkpoint in src-ui/histst.rs)
         self.notes.extend(crate::linked::sync_after(p, &before));
         let after = p.shapes().to_vec();
         let text = |v: &[Value]| serde_json::to_string(v).unwrap_or_default();
         let ch = histkind::classify(&histkind::snap(&text(&before)), &histkind::snap(&text(&after)));
         self.steps.truncate(self.pos);
-        self.steps.push(Step { bed: p.active, back: p.back_shown(p.active), before, after, kind: ch.kind, n: ch.n, others: Vec::new() });
+        self.steps.push(Step { bed: p.active, back: p.back_shown(p.active), before, after, kind: ch.kind, n: ch.n, others: Vec::new(), vars: None });
         if self.steps.len() > MAX_STEPS {
             self.steps.remove(0);
         }
@@ -170,6 +175,9 @@ impl Editor {
     /// Eine Änderung über mehrere Betten als EIN Schritt (`before` = alle Betten vorher; neu angelegte Betten waren leer).
     /// Rückgängig nimmt die anderen Betten mit, wenn sie seitdem gleich blieben (move_tagged in src-ui/bedst.rs).
     pub fn record_beds(&mut self, p: &mut Project, before: Vec<Vec<Value>>) {
+        for i in 0..p.beds.len() {
+            self.release_formulas(p, i);
+        }
         let active = p.active;
         let was = |k: usize| before.get(k).cloned().unwrap_or_default();
         let others: Vec<(usize, Vec<Value>, Vec<Value>)> = (0..p.beds.len()).filter(|&k| k != active && p.beds[k] != was(k)).map(|k| (k, was(k), p.beds[k].clone())).collect();
@@ -184,11 +192,70 @@ impl Editor {
         let all_after: Vec<Value> = p.beds.iter().flatten().cloned().collect();
         let ch = histkind::classify(&histkind::snap(&text(&all_before)), &histkind::snap(&text(&all_after)));
         self.steps.truncate(self.pos);
-        self.steps.push(Step { bed: active, back: p.back_shown(active), before: here, after: p.shapes().to_vec(), kind: ch.kind, n: ch.n, others });
+        self.steps.push(Step { bed: active, back: p.back_shown(active), before: here, after: p.shapes().to_vec(), kind: ch.kind, n: ch.n, others, vars: None });
         if self.steps.len() > MAX_STEPS {
             self.steps.remove(0);
         }
         self.pos = self.steps.len();
+    }
+
+    fn release_formulas(&mut self, p: &mut Project, bed: usize) {
+        if !p.beds[bed].iter().any(livevars::bound) {
+            return;
+        }
+        let vars = Vars::of(p);
+        let n = livevars::release(&mut p.beds[bed], &vars);
+        if n > 0 {
+            self.notes.push(crate::editcmd::Msg::nums("nat.var.released", &[("n", n as f64)]));
+        }
+    }
+
+    /// Variablen des Projekts ersetzen; alle Formeln auf allen Betten rechnen neu. Ein Schritt.
+    /// `gone` = gelöschte Variable: Formeln damit fallen weg, die Maße bleiben
+    pub fn set_vars(&mut self, p: &mut Project, list: &[livevars::Var], gone: Option<&str>) {
+        let was = p.data.get(livevars::VARS).cloned();
+        let before = p.beds.clone();
+        livevars::store(&mut p.data, list);
+        let now = p.data.get(livevars::VARS).cloned();
+        if was == now {
+            return;
+        }
+        let vars = Vars::of(p);
+        for b in p.beds.iter_mut() {
+            if let Some(n) = gone {
+                livevars::forget(b, n);
+            }
+            livevars::enforce(b, &vars);
+        }
+        let recorded = p.beds != before;
+        self.record_beds(p, before);
+        if !recorded {
+            // keine Form betroffen: trotzdem ein Schritt, damit Rückgängig die Variable zurückholt
+            let l = p.shapes().to_vec();
+            self.steps.truncate(self.pos);
+            self.steps.push(Step { bed: p.active, back: p.back_shown(p.active), before: l.clone(), after: l, kind: Kind::Other, n: 0, others: Vec::new(), vars: None });
+            if self.steps.len() > MAX_STEPS {
+                self.steps.remove(0);
+            }
+            self.pos = self.steps.len();
+        }
+        self.steps[self.pos - 1].vars = Some((was, now));
+    }
+
+    /// Formel an ein Maß-Feld der Auswahl (x, y, w, h)
+    pub fn bind(&mut self, p: &mut Project, key: &str, text: &str, keep: bool) -> Result<(), livevars::No> {
+        let vars = Vars::of(p);
+        let mut r = Ok(());
+        self.change(p, |shapes, sel, _| r = livevars::bind(shapes, sel, &vars, key, text, keep));
+        r
+    }
+
+    /// Formel an die Frästiefe aller ausgewählten Formen
+    pub fn bind_depth(&mut self, p: &mut Project, text: &str) -> Result<(), livevars::No> {
+        let vars = Vars::of(p);
+        let mut r = Ok(());
+        self.change(p, |shapes, sel, _| r = livevars::bind_depth(shapes, sel, &vars, text));
+        r
     }
 
     /// die anderen Betten eines Schritts mitnehmen (nur, wo sie noch so sind wie danach bzw. davor)
@@ -253,6 +320,9 @@ impl Editor {
         p.set_active(s.bed);
         p.set_back_flag(s.bed, s.back);
         *p.shapes_mut() = s.before.clone();
+        if let Some((was, _)) = &s.vars {
+            put_vars(p, was);
+        }
         crate::linked::refresh_shown(p);
         self.sel.clear();
         true
@@ -267,6 +337,9 @@ impl Editor {
         p.set_active(s.bed);
         p.set_back_flag(s.bed, s.back);
         *p.shapes_mut() = s.after.clone();
+        if let Some((_, now)) = &s.vars {
+            put_vars(p, now);
+        }
         crate::linked::refresh_shown(p);
         self.pos += 1;
         self.sel.clear();
@@ -486,8 +559,9 @@ impl Editor {
         let k = crate::project::MM_TO_PX;
         let dx = x_mm.map_or(0.0, |x| x * k - (b.min_x + b.max_x) / 2.0);
         let dy = y_mm.map_or(0.0, |y| y * k - (b.min_y + b.max_y) / 2.0);
-        if dx.is_finite() && dy.is_finite() && (dx != 0.0 || dy != 0.0) {
-            self.apply_op(p, &json!({ "kind": "translate", "dx": dx, "dy": dy }));
+        let drop: Vec<&str> = [("x", x_mm.is_some()), ("y", y_mm.is_some())].iter().filter(|k| k.1).map(|k| k.0).collect();
+        if dx.is_finite() && dy.is_finite() {
+            self.apply_typed(p, (dx != 0.0 || dy != 0.0).then(|| json!({ "kind": "translate", "dx": dx, "dy": dy })), &drop);
         }
     }
 
@@ -509,11 +583,38 @@ impl Editor {
                 sx = sy;
             }
         }
-        if !(sx.is_finite() && sy.is_finite() && sx > 0.0 && sy > 0.0) || (sx == 1.0 && sy == 1.0) {
+        if !(sx.is_finite() && sy.is_finite() && sx > 0.0 && sy > 0.0) {
             return;
         }
-        let op = json!({ "kind": "scale", "ox": b.min_x, "oy": b.min_y, "sx": sx, "sy": sy });
-        self.apply_op(p, &op);
+        let drop: Vec<&str> = [("w", w_mm.is_some() || keep), ("h", h_mm.is_some() || keep)].iter().filter(|k| k.1).map(|k| k.0).collect();
+        self.apply_typed(p, (sx != 1.0 || sy != 1.0).then(|| json!({ "kind": "scale", "ox": b.min_x, "oy": b.min_y, "sx": sx, "sy": sy })), &drop);
+    }
+
+    /// Getippte Zahl: die Formel dieses Felds fällt weg, die übrigen Formeln der Form gelten weiter
+    fn apply_typed(&mut self, p: &mut Project, op: Option<Value>, drop: &[&str]) {
+        let has = self.sel.iter().any(|&i| p.shapes().get(i).is_some_and(livevars::bound));
+        if !has {
+            if let Some(op) = op {
+                self.apply_op(p, &op);
+            }
+            return;
+        }
+        let vars = Vars::of(p);
+        self.change(p, |shapes, sel, _| {
+            let idx: Vec<usize> = sel.iter().copied().filter(|&i| i < shapes.len()).collect();
+            for &i in &idx {
+                for k in drop {
+                    livevars::drop_key(&mut shapes[i], k);
+                }
+            }
+            let list: Vec<Value> = idx.iter().map(|&i| shapes[i].clone()).collect();
+            if let Some(Ok(out)) = op.map(|op| shapes::transform(&list, &op)).filter(|r| r.as_ref().is_ok_and(|o| o.len() == idx.len())) {
+                for (s, &i) in out.into_iter().zip(&idx) {
+                    shapes[i] = s;
+                }
+            }
+            livevars::enforce(shapes, &vars);
+        });
     }
 
     fn apply_op(&mut self, p: &mut Project, op: &Value) {
@@ -614,6 +715,14 @@ impl Editor {
             shapes.extend(new);
             *sel = (start..shapes.len()).collect();
         });
+    }
+}
+
+/// Variablen eines Schritts zurückholen
+fn put_vars(p: &mut Project, v: &Option<Value>) {
+    match v {
+        Some(v) => drop(p.data.insert(livevars::VARS.into(), v.clone())),
+        None => drop(p.data.shift_remove(livevars::VARS)),
     }
 }
 

@@ -317,6 +317,11 @@ impl App {
     fn set_project(&mut self, pr: Project) {
         self.project = pr;
         crate::linked::clean_project(&mut self.project);
+        // in einem anderen Programm geänderte Maße: Formeln, die nicht mehr passen, lösen (livevars.rs)
+        let vars = crate::livevars::Vars::of(&self.project);
+        for b in self.project.beds.iter_mut() {
+            crate::livevars::release(b, &vars);
+        }
         self.lists_open();
         self.ed.reset();
         self.refresh(true);

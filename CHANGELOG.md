@@ -2,6 +2,13 @@
 
 ## Next version (unreleased)
 
+**New**
+- **Live variables and formulas.** Give the project variables such as `width = 100` and `margin = 5` (Extras → "Variables and size names") and type `width/2 - margin` into width, height, centre X/Y, the milling depth or a dimension. The formula stays on the shape: change the variable and all shapes on all beds follow, together with their toolpaths, as one undo step. Variables can use each other and are saved in the project file. A field with a formula has a coloured frame and shows the formula when you click it. Changing a size by hand releases its formula. If a formula can't be calculated, the size stays as it is and the field turns red. Formulas work on a single shape or one group and always calculate in mm. Projects without variables are unchanged, and so is their G-code.
+
+**Fixed**
+- Clicking through the fields for width, height and position without typing anything no longer rounds the shape to two decimals.
+- The milling depth field accepts a decimal comma and calculations such as `-18/2`.
+
 ## 0.6.3 Beta
 
 **New**

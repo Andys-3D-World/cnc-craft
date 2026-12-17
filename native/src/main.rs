@@ -900,6 +900,7 @@ mod runui;
 mod resumeui;
 mod wakejob;
 mod stepcut;
+mod livevars;
 mod toolorder;
 mod settings;
 mod shell;
