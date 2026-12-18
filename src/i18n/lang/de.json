@@ -9205,5 +9205,11 @@
   "rp.lineSide.on": "auf der Linie",
   "rp.lineSide.left": "links daneben",
   "rp.lineSide.right": "rechts daneben",
-  "rp.lineSideTip": "Offene Linie: Der Fräser fährt um seinen halben Durchmesser neben der Linie (links oder rechts in Zeichenrichtung), so ist die Linie genau die Kante der Nut. Bögen und Startpunkt von Hand bleiben auf der Linie."
+  "rp.lineSideTip": "Offene Linie: Der Fräser fährt um seinen halben Durchmesser neben der Linie (links oder rechts in Zeichenrichtung), so ist die Linie genau die Kante der Nut. Bögen und Startpunkt von Hand bleiben auf der Linie.",
+  "rlf.sharpen": "Schärfen",
+  "rlf.sharpenTip": "Hebt feine Einzelheiten hervor (Haare, Schrift, Kanten). 0 = aus, 1 = deutlich, 3 = sehr stark.",
+  "rlf.steps": "Stufen",
+  "rlf.stepsTip": "Teilt die Höhen in gleich hohe Terrassen, wie eine Höhenkarte oder geschichtetes Holz. 0 = aus, sonst 2 bis 50 Stufen.",
+  "rlf.cutoff": "Hintergrund ausblenden",
+  "rlf.cutoffTip": "Alles, was dunkler ist als dieser Wert (0 bis 0,95), bleibt ganz unten; nur das Motiv steht hoch. Gut für Fotos vor einem gleichmäßigen Hintergrund. Mit „Umkehren“ gilt es für das Helle. 0 = aus."
 }

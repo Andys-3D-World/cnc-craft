@@ -9205,5 +9205,11 @@
   "rp.lineSide.on": "sobre la línea",
   "rp.lineSide.left": "a la izquierda",
   "rp.lineSide.right": "a la derecha",
-  "rp.lineSideTip": "Línea abierta: la fresa pasa a medio diámetro junto a la línea (a la izquierda o a la derecha en el sentido del dibujo), así la línea es justo el borde de la ranura. Los arcos y un punto de inicio manual siguen sobre la línea."
+  "rp.lineSideTip": "Línea abierta: la fresa pasa a medio diámetro junto a la línea (a la izquierda o a la derecha en el sentido del dibujo), así la línea es justo el borde de la ranura. Los arcos y un punto de inicio manual siguen sobre la línea.",
+  "rlf.sharpen": "Enfocar",
+  "rlf.sharpenTip": "Resalta los detalles finos (pelo, letras, bordes). 0 = apagado, 1 = claro, 3 = muy fuerte.",
+  "rlf.steps": "Escalones",
+  "rlf.stepsTip": "Divide las alturas en terrazas de igual altura, como un mapa topográfico o madera en capas. 0 = apagado, si no de 2 a 50 escalones.",
+  "rlf.cutoff": "Ocultar el fondo",
+  "rlf.cutoffTip": "Todo lo más oscuro que este valor (0 a 0,95) queda abajo del todo; solo el motivo sobresale. Bueno para fotos con un fondo uniforme. Con «Invertir» vale para lo claro. 0 = apagado."
 }

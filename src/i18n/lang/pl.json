@@ -9205,5 +9205,11 @@
   "rp.lineSide.on": "na linii",
   "rp.lineSide.left": "po lewej",
   "rp.lineSide.right": "po prawej",
-  "rp.lineSideTip": "Linia otwarta: frez idzie o pół średnicy obok linii (po lewej lub prawej w kierunku rysowania), więc linia jest dokładnie krawędzią rowka. Łuki i ręczny punkt startu zostają na linii."
+  "rp.lineSideTip": "Linia otwarta: frez idzie o pół średnicy obok linii (po lewej lub prawej w kierunku rysowania), więc linia jest dokładnie krawędzią rowka. Łuki i ręczny punkt startu zostają na linii.",
+  "rlf.sharpen": "Wyostrzanie",
+  "rlf.sharpenTip": "Wydobywa drobne szczegóły (włosy, napisy, krawędzie). 0 = wył., 1 = wyraźnie, 3 = bardzo mocno.",
+  "rlf.steps": "Stopnie",
+  "rlf.stepsTip": "Dzieli wysokości na tarasy o równej wysokości, jak mapa poziomicowa lub warstwowe drewno. 0 = wył., inaczej od 2 do 50 stopni.",
+  "rlf.cutoff": "Ukryj tło",
+  "rlf.cutoffTip": "Wszystko ciemniejsze niż ta wartość (od 0 do 0,95) zostaje na samym dole; wystaje tylko motyw. Dobre dla zdjęć na jednolitym tle. Z „Odwróć” dotyczy jasnej części. 0 = wył."
 }

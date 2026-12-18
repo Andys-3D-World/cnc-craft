@@ -9205,5 +9205,11 @@
   "rp.lineSide.on": "sur la ligne",
   "rp.lineSide.left": "à gauche",
   "rp.lineSide.right": "à droite",
-  "rp.lineSideTip": "Ligne ouverte : la fraise passe à un demi-diamètre à côté de la ligne (à gauche ou à droite dans le sens du tracé), la ligne devient exactement le bord de la rainure. Les arcs et un point de départ manuel restent sur la ligne."
+  "rp.lineSideTip": "Ligne ouverte : la fraise passe à un demi-diamètre à côté de la ligne (à gauche ou à droite dans le sens du tracé), la ligne devient exactement le bord de la rainure. Les arcs et un point de départ manuel restent sur la ligne.",
+  "rlf.sharpen": "Netteté",
+  "rlf.sharpenTip": "Fait ressortir les détails fins (cheveux, lettres, bords). 0 = désactivé, 1 = net, 3 = très fort.",
+  "rlf.steps": "Paliers",
+  "rlf.stepsTip": "Découpe les hauteurs en terrasses de même hauteur, comme une carte topographique ou du bois en couches. 0 = désactivé, sinon 2 à 50 paliers.",
+  "rlf.cutoff": "Masquer le fond",
+  "rlf.cutoffTip": "Tout ce qui est plus sombre que cette valeur (0 à 0,95) reste tout en bas ; seul le motif ressort. Idéal pour des photos sur un fond uniforme. Avec « Inverser », cela vaut pour le clair. 0 = désactivé."
 }

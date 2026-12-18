@@ -104,7 +104,7 @@ pub enum Src {
 
 /// Zahlenfelder: Schlüssel, Text, Hinweis, Grenzen, Schritt, Einheit
 pub type Field = (&'static str, &'static str, &'static str, f64, f64, f64, &'static str);
-pub const IMAGE_FIELDS: [Field; 9] = [
+pub const IMAGE_FIELDS: [Field; 12] = [
     ("w", "rlf.width", "", 1.0, 5000.0, 0.1, "mm"),
     ("h", "rlf.height", "", 1.0, 5000.0, 0.1, "mm"),
     ("depth", "rlf.depth", "", 0.01, 200.0, 0.1, "mm"),
@@ -114,6 +114,9 @@ pub const IMAGE_FIELDS: [Field; 9] = [
     ("gamma", "rlf.gamma", "rlf.gammaTip", 0.2, 5.0, 0.1, ""),
     ("border", "rlf.border", "rlf.borderTip", 0.0, 500.0, 0.5, "mm"),
     ("fade", "rlf.fade", "rlf.fadeTip", 0.0, 500.0, 0.5, "mm"),
+    ("sharpen", "rlf.sharpen", "rlf.sharpenTip", 0.0, 3.0, 0.1, ""),
+    ("steps", "rlf.steps", "rlf.stepsTip", 0.0, 50.0, 1.0, ""),
+    ("cutoff", "rlf.cutoff", "rlf.cutoffTip", 0.0, 0.95, 0.05, ""),
 ];
 pub const VECTOR_FIELDS: [Field; 5] = [
     ("vHeight", "rlf.vHeight", "", 0.01, 200.0, 0.1, "mm"),
@@ -152,6 +155,9 @@ impl ReliefOpts {
             ("gamma", json!(1)),
             ("border", json!(0)),
             ("fade", json!(0)),
+            ("sharpen", json!(0)),
+            ("steps", json!(0)),
+            ("cutoff", json!(0)),
             ("fadeTo", json!("top")),
             ("base", json!(3)),
             ("detail", json!("mid")),
@@ -272,6 +278,9 @@ fn image_opts(o: &ReliefOpts, long: f64) -> relief::ImageReliefOpts {
         border: o.n("border"),
         fade: o.n("fade"),
         fade_to: o.s("fadeTo"),
+        sharpen: o.n("sharpen"),
+        steps: o.n("steps"),
+        cutoff: o.n("cutoff"),
     }
 }
 fn vector_opts(o: &ReliefOpts, long: f64) -> relief::VectorReliefOpts {

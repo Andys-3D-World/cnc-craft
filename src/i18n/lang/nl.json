@@ -9205,5 +9205,11 @@
   "rp.lineSide.on": "op de lijn",
   "rp.lineSide.left": "links ernaast",
   "rp.lineSide.right": "rechts ernaast",
-  "rp.lineSideTip": "Open lijn: de frees loopt een halve diameter naast de lijn (links of rechts in tekenrichting), zodat de lijn precies de rand van de groef is. Bogen en een handmatig startpunt blijven op de lijn."
+  "rp.lineSideTip": "Open lijn: de frees loopt een halve diameter naast de lijn (links of rechts in tekenrichting), zodat de lijn precies de rand van de groef is. Bogen en een handmatig startpunt blijven op de lijn.",
+  "rlf.sharpen": "Verscherpen",
+  "rlf.sharpenTip": "Haalt fijne details naar voren (haar, letters, randen). 0 = uit, 1 = duidelijk, 3 = heel sterk.",
+  "rlf.steps": "Treden",
+  "rlf.stepsTip": "Verdeelt de hoogtes in even hoge terrassen, zoals een hoogtekaart of gelaagd hout. 0 = uit, anders 2 tot 50 treden.",
+  "rlf.cutoff": "Achtergrond verbergen",
+  "rlf.cutoffTip": "Alles wat donkerder is dan deze waarde (0 tot 0,95) blijft helemaal onderaan; alleen het motief steekt uit. Goed voor foto's voor een egale achtergrond. Met „Omkeren” geldt het voor het lichte deel. 0 = uit."
 }

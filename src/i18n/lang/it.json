@@ -9205,5 +9205,11 @@
   "rp.lineSide.on": "sulla linea",
   "rp.lineSide.left": "a sinistra",
   "rp.lineSide.right": "a destra",
-  "rp.lineSideTip": "Linea aperta: la fresa passa a mezzo diametro accanto alla linea (a sinistra o a destra nel senso del disegno), così la linea è esattamente il bordo della scanalatura. Archi e un punto di partenza manuale restano sulla linea."
+  "rp.lineSideTip": "Linea aperta: la fresa passa a mezzo diametro accanto alla linea (a sinistra o a destra nel senso del disegno), così la linea è esattamente il bordo della scanalatura. Archi e un punto di partenza manuale restano sulla linea.",
+  "rlf.sharpen": "Nitidezza",
+  "rlf.sharpenTip": "Mette in risalto i dettagli fini (capelli, scritte, bordi). 0 = spento, 1 = netto, 3 = molto forte.",
+  "rlf.steps": "Gradini",
+  "rlf.stepsTip": "Divide le altezze in terrazze di uguale altezza, come una carta topografica o legno a strati. 0 = spento, altrimenti da 2 a 50 gradini.",
+  "rlf.cutoff": "Nascondi lo sfondo",
+  "rlf.cutoffTip": "Tutto ciò che è più scuro di questo valore (da 0 a 0,95) resta in fondo; solo il soggetto sporge. Ottimo per foto su uno sfondo uniforme. Con «Inverti» vale per la parte chiara. 0 = spento."
 }

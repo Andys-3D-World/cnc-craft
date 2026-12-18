@@ -275,6 +275,15 @@ pub struct ImageReliefOpts {
     pub border: f64,
     pub fade: f64,
     pub fade_to: String,
+    /// Schärfen (0 = aus): Feinheiten hervorheben, Stärke 0…3
+    #[serde(default)]
+    pub sharpen: f64,
+    /// Stufen (0 = aus, sonst 2…50): Höhen in gleich hohe Terrassen teilen
+    #[serde(default)]
+    pub steps: f64,
+    /// Hintergrund ausblenden (0 = aus, sonst 0…0,95): alles unter dieser Helligkeit bleibt ganz unten
+    #[serde(default)]
+    pub cutoff: f64,
 }
 
 /// Grauwerte auf nx × ny Knoten bringen: beim Verkleinern mitteln, sonst weich zwischen den Pixeln
@@ -362,6 +371,15 @@ pub fn gray_to_field(gray: &[f32], sw: usize, sh: usize, o: &ImageReliefOpts) ->
     if o.smooth > 0.0 {
         blur(&mut t, nx, ny, o.smooth / dx, o.smooth / dy);
     }
+    // Schärfen: Abstand zu einer weichen Kopie (1 mm) verstärken
+    if o.sharpen > 0.0 {
+        let k = mn(3.0, o.sharpen);
+        let mut soft = t.clone();
+        blur(&mut soft, nx, ny, 1.0 / dx, 1.0 / dy);
+        for (v, s) in t.iter_mut().zip(&soft) {
+            *v = mx(0.0, mn(1.0, *v as f64 + k * (*v as f64 - *s as f64))) as f32;
+        }
+    }
     let (lo, hi) = levels(&t);
     let mut flat = hi - lo < 2.0 / 1024.0 + 1e-6;
     let g = 1.0 / mx(0.05, o.gamma);
@@ -374,6 +392,14 @@ pub fn gray_to_field(gray: &[f32], sw: usize, sh: usize, o: &ImageReliefOpts) ->
         if c != 1.0 && x > 0.0 && x < 1.0 {
             let (p, q) = (jsmath::pow(x, c), jsmath::pow(1.0 - x, c));
             x = p / (p + q);
+        }
+        if o.cutoff > 0.0 {
+            let k = mn(0.95, o.cutoff);
+            x = if x <= k { 0.0 } else { (x - k) / (1.0 - k) };
+        }
+        if o.steps >= 2.0 {
+            let n = mn(50.0, o.steps.round());
+            x = mn(n - 1.0, (x * n).floor()) / (n - 1.0);
         }
         *v = x as f32;
     }
@@ -770,6 +796,29 @@ pub fn split_body(body: &[u8]) -> Result<(Head, Vec<f32>), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// new filters: off = same field as before; steps give only n heights; cutoff keeps the dark part at the bottom
+    #[test]
+    fn sharpen_steps_and_cutoff() {
+        let (w, h) = (40usize, 30usize);
+        let gray: Vec<f32> = (0..w * h).map(|i| (i % w) as f32 / (w - 1) as f32).collect();
+        let base = ImageReliefOpts { w: 40.0, h: 30.0, nx: 41, ny: 31, depth: 5.0, invert: false, smooth: 0.0, contrast: 1.0, gamma: 1.0, border: 0.0, fade: 0.0, fade_to: "top".into(), sharpen: 0.0, steps: 0.0, cutoff: 0.0 };
+        let (plain, _) = gray_to_field(&gray, w, h, &base);
+        let (stepped, _) = gray_to_field(&gray, w, h, &ImageReliefOpts { steps: 4.0, ..base.clone() });
+        let mut levels: Vec<i64> = stepped.z.iter().map(|z| (*z as f64 * 1000.0).round() as i64).collect();
+        levels.sort();
+        levels.dedup();
+        assert_eq!(levels.len(), 4, "{levels:?}");
+        let (cut, _) = gray_to_field(&gray, w, h, &ImageReliefOpts { cutoff: 0.5, ..base.clone() });
+        let low = cut.z.iter().filter(|z| (**z as f64 + 5.0).abs() < 1e-4).count();
+        assert!(low >= 41 * 31 / 2 - 31, "{low}");
+        let (sharp, _) = gray_to_field(&gray, w, h, &ImageReliefOpts { sharpen: 1.0, ..base.clone() });
+        assert_eq!(sharp.z.len(), plain.z.len());
+        // all heights stay between -depth and 0
+        for f in [&plain, &stepped, &cut, &sharp] {
+            assert!(f.z.iter().all(|z| *z <= 1e-6 && *z >= -5.0 - 1e-6));
+        }
+    }
     use serde_json::Value;
     use std::io::Read;
 
