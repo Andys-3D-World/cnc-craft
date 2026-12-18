@@ -9213,5 +9213,9 @@
   "rlf.cutoff": "Hintergrund ausblenden",
   "rlf.cutoffTip": "Alles, was dunkler ist als dieser Wert (0 bis 0,95), bleibt ganz unten; nur das Motiv steht hoch. Gut für Fotos vor einem gleichmäßigen Hintergrund. Mit „Umkehren“ gilt es für das Helle. 0 = aus.",
   "macro.iconNone": "kein Symbol",
-  "macro.iconTip": "Symbol, das auf dem Knopf dieses Makros erscheint"
+  "macro.iconTip": "Symbol, das auf dem Knopf dieses Makros erscheint",
+  "cm.autoModes": "Bearbeitung vorschlagen",
+  "tip.cmd.autoModes": "Bearbeitung vorschlagen: offene Linien „auf der Linie“, Umrisse „außen“, Löcher darin „innen“ (für die Auswahl, ohne Auswahl für alles; Texte bleiben)",
+  "auto.done": "[Bearbeitung] Vorschlag gesetzt: {out} außen, {in} innen, {line} auf der Linie ({changed} geändert). Rückgängig mit Strg+Z.",
+  "auto.none": "[Bearbeitung] Keine Form gefunden, für die es einen Vorschlag gibt (Texte und Bilder bleiben, wie sie sind)."
 }

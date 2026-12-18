@@ -9213,5 +9213,9 @@
   "rlf.cutoff": "Masquer le fond",
   "rlf.cutoffTip": "Tout ce qui est plus sombre que cette valeur (0 à 0,95) reste tout en bas ; seul le motif ressort. Idéal pour des photos sur un fond uniforme. Avec « Inverser », cela vaut pour le clair. 0 = désactivé.",
   "macro.iconNone": "sans icône",
-  "macro.iconTip": "Icône affichée sur le bouton de cette macro"
+  "macro.iconTip": "Icône affichée sur le bouton de cette macro",
+  "cm.autoModes": "Proposer l'usinage",
+  "tip.cmd.autoModes": "Proposer l'usinage : lignes ouvertes « sur la ligne », contours « extérieur », trous « intérieur » (pour la sélection, ou tout sans sélection ; le texte reste)",
+  "auto.done": "[Usinage] Proposition appliquée : {out} extérieur, {in} intérieur, {line} sur la ligne ({changed} modifiés). Annuler avec Ctrl+Z.",
+  "auto.none": "[Usinage] Aucune forme à laquelle proposer quelque chose (le texte et les images restent tels quels)."
 }

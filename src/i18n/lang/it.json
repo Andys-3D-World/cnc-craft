@@ -9213,5 +9213,9 @@
   "rlf.cutoff": "Nascondi lo sfondo",
   "rlf.cutoffTip": "Tutto ciò che è più scuro di questo valore (da 0 a 0,95) resta in fondo; solo il soggetto sporge. Ottimo per foto su uno sfondo uniforme. Con «Inverti» vale per la parte chiara. 0 = spento.",
   "macro.iconNone": "nessuna icona",
-  "macro.iconTip": "Icona mostrata sul pulsante di questa macro"
+  "macro.iconTip": "Icona mostrata sul pulsante di questa macro",
+  "cm.autoModes": "Proponi la lavorazione",
+  "tip.cmd.autoModes": "Proponi la lavorazione: linee aperte «sulla linea», contorni «esterno», fori «interno» (per la selezione, o tutto senza selezione; il testo resta)",
+  "auto.done": "[Lavorazione] Proposta applicata: {out} esterno, {in} interno, {line} sulla linea ({changed} modificati). Annulla con Ctrl+Z.",
+  "auto.none": "[Lavorazione] Nessuna forma per cui proporre qualcosa (testo e immagini restano come sono)."
 }

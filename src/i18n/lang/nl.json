@@ -9213,5 +9213,9 @@
   "rlf.cutoff": "Achtergrond verbergen",
   "rlf.cutoffTip": "Alles wat donkerder is dan deze waarde (0 tot 0,95) blijft helemaal onderaan; alleen het motief steekt uit. Goed voor foto's voor een egale achtergrond. Met „Omkeren” geldt het voor het lichte deel. 0 = uit.",
   "macro.iconNone": "geen pictogram",
-  "macro.iconTip": "Pictogram op de knop van deze macro"
+  "macro.iconTip": "Pictogram op de knop van deze macro",
+  "cm.autoModes": "Bewerking voorstellen",
+  "tip.cmd.autoModes": "Bewerking voorstellen: open lijnen „op de lijn”, omtrekken „buiten”, gaten daarin „binnen” (voor de selectie, of alles als niets geselecteerd is; tekst blijft)",
+  "auto.done": "[Bewerking] Voorstel toegepast: {out} buiten, {in} binnen, {line} op de lijn ({changed} gewijzigd). Ongedaan maken met Ctrl+Z.",
+  "auto.none": "[Bewerking] Geen vorm gevonden om iets voor te stellen (tekst en afbeeldingen blijven zoals ze zijn)."
 }

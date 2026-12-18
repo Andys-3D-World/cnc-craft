@@ -663,6 +663,7 @@ mod reimportapply;
 mod reimpwin;
 
 mod edit;
+mod automode;
 mod editcmd;
 mod editcmd2;
 mod editwin;

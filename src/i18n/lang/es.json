@@ -9213,5 +9213,9 @@
   "rlf.cutoff": "Ocultar el fondo",
   "rlf.cutoffTip": "Todo lo más oscuro que este valor (0 a 0,95) queda abajo del todo; solo el motivo sobresale. Bueno para fotos con un fondo uniforme. Con «Invertir» vale para lo claro. 0 = apagado.",
   "macro.iconNone": "sin icono",
-  "macro.iconTip": "Icono que aparece en el botón de esta macro"
+  "macro.iconTip": "Icono que aparece en el botón de esta macro",
+  "cm.autoModes": "Proponer el mecanizado",
+  "tip.cmd.autoModes": "Proponer el mecanizado: líneas abiertas «sobre la línea», contornos «exterior», agujeros «interior» (para la selección, o todo si no hay nada seleccionado; el texto se queda)",
+  "auto.done": "[Mecanizado] Propuesta aplicada: {out} exterior, {in} interior, {line} sobre la línea ({changed} cambiados). Deshacer con Ctrl+Z.",
+  "auto.none": "[Mecanizado] No hay ninguna forma para la que proponer algo (el texto y las imágenes se quedan como están)."
 }

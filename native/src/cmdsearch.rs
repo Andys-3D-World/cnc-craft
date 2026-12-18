@@ -13,7 +13,7 @@ pub const TOOLS: [&str; 23] =
 /// Befehle der Leisten (data-cmd) in der Reihenfolge der Oberfläche
 pub const CMDS: &[&str] = &[
     "importFile", "reimport", "openProject", "insertProject", "recentProjects", "saveProject", "exportVector", "cmdLine", "undo", "redo", "copy", "paste", "duplicateDialog", "delete",
-    "selectAll", "selectOpen", "selectSameLayer", "selectSameSize", "group", "ungroup", "boolUnion", "boolSubtract", "boolIntersect", "splitByLine", "weldScore",
+    "selectAll", "selectOpen", "selectSameLayer", "selectSameSize", "autoModes", "group", "ungroup", "boolUnion", "boolSubtract", "boolIntersect", "splitByLine", "weldScore",
     "offset", "fillet", "heal", "thickness", "dogbone", "centerFix", "array", "copiesOnPath", "patternFill", "tiles", "seamSplit", "longBoard", "splitParts", "relief",
     "keepOut", "joinLines", "explode", "textOnPath", "textInShape", "simplify", "perforate", "stencilBridge", "dedupe", "cutStart", "reverseDir", "imageMask", "imageSplit", "toImage",
     "rotateLeft", "rotateRight", "mirrorH", "mirrorV", "shear", "scaleRef", "stretch", "alignLeft", "alignCenterH", "alignRight", "alignTop", "alignCenterV",

@@ -9213,5 +9213,9 @@
   "rlf.cutoff": "Hide background",
   "rlf.cutoffTip": "Everything darker than this value (0 to 0.95) stays at the bottom; only the subject stands up. Good for photos in front of an even background. With \"Invert\" it applies to the light part. 0 = off.",
   "macro.iconNone": "no icon",
-  "macro.iconTip": "Icon shown on this macro's button"
+  "macro.iconTip": "Icon shown on this macro's button",
+  "cm.autoModes": "Suggest milling",
+  "tip.cmd.autoModes": "Suggest milling: open lines \"on the line\", outlines \"outside\", holes in them \"inside\" (for the selection, or everything when nothing is selected; text stays)",
+  "auto.done": "[Milling] Suggestion set: {out} outside, {in} inside, {line} on the line ({changed} changed). Undo with Ctrl+Z.",
+  "auto.none": "[Milling] No shape found to suggest anything for (text and pictures stay as they are)."
 }

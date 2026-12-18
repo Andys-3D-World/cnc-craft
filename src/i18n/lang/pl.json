@@ -9213,5 +9213,9 @@
   "rlf.cutoff": "Ukryj tło",
   "rlf.cutoffTip": "Wszystko ciemniejsze niż ta wartość (od 0 do 0,95) zostaje na samym dole; wystaje tylko motyw. Dobre dla zdjęć na jednolitym tle. Z „Odwróć” dotyczy jasnej części. 0 = wył.",
   "macro.iconNone": "bez ikony",
-  "macro.iconTip": "Ikona na przycisku tego makra"
+  "macro.iconTip": "Ikona na przycisku tego makra",
+  "cm.autoModes": "Zaproponuj obróbkę",
+  "tip.cmd.autoModes": "Zaproponuj obróbkę: otwarte linie „na linii”, obrysy „zewnątrz”, otwory w nich „wewnątrz” (dla zaznaczenia, a bez zaznaczenia dla wszystkiego; tekst zostaje)",
+  "auto.done": "[Obróbka] Propozycja ustawiona: {out} zewnątrz, {in} wewnątrz, {line} na linii (zmieniono {changed}). Cofnij: Ctrl+Z.",
+  "auto.none": "[Obróbka] Nie znaleziono kształtu, dla którego można coś zaproponować (tekst i obrazy zostają bez zmian)."
 }
