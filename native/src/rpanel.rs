@@ -939,6 +939,16 @@ impl App {
                 ids.into_iter().next().flatten().map(|i| libdata::id_of(&tools[i]).to_string()).unwrap_or_default()
             }
         });
+        // V-Carve mit flachem Boden (Issue #30): nur wenn alle gewählten Formen V-Carve sind
+        let all_vcarve = !sel.is_empty() && sel.iter().all(|s| s.get("millingMode").and_then(Value::as_str) == Some("vcarve"));
+        let clear_value = all_vcarve.then(|| {
+            let ids: BTreeSet<Option<usize>> = sel.iter().map(|s| pos(s.get("vClearToolId"))).collect();
+            if ids.len() > 1 {
+                MIXED.to_string()
+            } else {
+                ids.into_iter().next().flatten().map(|i| libdata::id_of(&tools[i]).to_string()).unwrap_or_default()
+            }
+        });
         let w = ui.available_width();
         let mut pick = None;
         ui.horizontal(|ui| {
@@ -969,6 +979,19 @@ impl App {
             }
             rest_pick = row(ui, &self.tx.t("tool.rest"), &self.tx.t("tool.restTip"), |ui| combo(ui, "rest", rv, &ropts, 140.0, true));
         }
+        let mut clear_pick = None;
+        if let Some(cv) = &clear_value {
+            let mut copts = vec![];
+            if cv == MIXED {
+                copts.push((MIXED.to_string(), self.tx.t("tool.mixed")));
+            }
+            copts.push((String::new(), self.tx.t("tool.restNone")));
+            // nur Fräser mit flacher Stirn (v_clear in milljob.rs)
+            for i in (0..tools.len()).filter(|&i| matches!(tools[i].get("type").and_then(Value::as_str).unwrap_or(""), "" | "endmill" | "bullnose" | "facemill")) {
+                copts.push((libdata::id_of(&tools[i]).to_string(), tool_label(&tools, i)));
+            }
+            clear_pick = row(ui, &self.tx.t("tool.vClear"), &self.tx.t("tool.vClearTip"), |ui| combo(ui, "vclear", cv, &copts, 140.0, true));
+        }
         let scope = if n_sel > 0 { self.tx.tv("tool.scopeSelection", &[("n", n_sel.to_string())]) } else { self.tx.t("tool.scopeDefault") };
         ui.add(egui::Label::new(RichText::new(scope).font(theme::font(9.2, W::Regular)).color(MUTED)).wrap());
         // „Werkzeuge zuweisen“: Fenster in opspanel.rs
@@ -989,6 +1012,10 @@ impl App {
         if let Some(v) = rest_pick.filter(|v| v != MIXED) {
             let id = (!v.is_empty()).then_some(v.as_str());
             self.rp_change(|shapes, sel, _| set_id(shapes, sel, "restToolId", id));
+        }
+        if let Some(v) = clear_pick.filter(|v| v != MIXED) {
+            let id = (!v.is_empty()).then_some(v.as_str());
+            self.rp_change(|shapes, sel, _| set_id(shapes, sel, "vClearToolId", id));
         }
     }
 

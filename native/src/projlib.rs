@@ -42,6 +42,8 @@ fn remap(p: &mut Project, k: Kind, moved: &[(String, String)]) {
                 set(s.get_mut("toolId"));
                 // das Werkzeug fürs Restmaterial
                 set(s.get_mut("restToolId"));
+                // der Schaftfräser für den flachen Boden beim V-Carve
+                set(s.get_mut("vClearToolId"));
                 // Schnittwerte der Form (millProfiles.ts)
                 set(s.get_mut("cutData").filter(|c| c.is_object()).and_then(|c| c.get_mut("toolId")));
             }
@@ -103,7 +105,7 @@ fn only_named(p: &mut Project) {
     let mut ids: std::collections::HashSet<String> = Default::default();
     for s in p.beds.iter().flatten() {
         let cut = s.get("cutData").and_then(|c| c.get("toolId"));
-        ids.extend(["toolId", "restToolId", "laserLayerId", "plasmaCutId"].iter().filter_map(|k| s.get(*k)).chain(cut).filter_map(Value::as_str).map(String::from));
+        ids.extend(["toolId", "restToolId", "vClearToolId", "laserLayerId", "plasmaCutId"].iter().filter_map(|k| s.get(*k)).chain(cut).filter_map(Value::as_str).map(String::from));
     }
     for (_, key, _) in LISTS {
         if let Some(l) = p.data.get_mut(key).and_then(Value::as_array_mut) {

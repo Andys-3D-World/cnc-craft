@@ -365,7 +365,7 @@ impl Lib {
         let at = all.len();
         // die gemerkten Kennungen ziehen wie Formen mit um
         all.extend(crate::toolorder::load(p).into_iter().map(|id| json!({ "toolId": id })));
-        self.merge(tool_incoming(p.file_list("tools")), "tools", "t", all, &["toolId", "restToolId", "cutData.toolId"]);
+        self.merge(tool_incoming(p.file_list("tools")), "tools", "t", all, &["toolId", "restToolId", "vClearToolId", "cutData.toolId"]);
         all.drain(at..)
             .filter_map(|s| match str_of(&s, "toolId") {
                 Some("") | None => Some(Value::Null),
@@ -1205,7 +1205,7 @@ impl Job<'_> {
         let (foreign, table) = (extra.foreign, extra.table);
         let st = self.settings;
         let tx = self.tx;
-        const TEXTS: [&str; 38] = ["gc.unitMm", "gc.absolute", "gc.safeZ", "gc.tool", "gc.spindleOn", "gc.spinUp", "gc.feed", "gc.shape", "gc.tab", "gc.ramp",
+        const TEXTS: [&str; 39] = ["gc.vclear", "gc.unitMm", "gc.absolute", "gc.safeZ", "gc.tool", "gc.spindleOn", "gc.spinUp", "gc.feed", "gc.shape", "gc.tab", "gc.ramp",
             "gc.cutData", "gc.circleTooSmall", "gc.toolTooBig", "gc.spindleOff", "gc.park", "gc.end", "gc.toolList", "gc.toolListItem", "gc.toolChange", "gc.helix",
             "gc.finish", "gc.face", "gc.drill", "gc.peck", "gc.chamfer", "gc.thread", "gc.vcarve", "gc.vplug", "gc.skin", "gc.skinCutAll", "gc.skinCut", "gc.flute",
             "gc.trochoid", "gc.rest", "gc.restNone", "gc.toolLoad", "gc.start", "gc.knife"];
@@ -1304,7 +1304,7 @@ impl Job<'_> {
     pub fn tools_now(&self) -> Vec<Value> {
         let mut all: Vec<Value> = self.project.beds.iter().flatten().cloned().collect();
         let mut tools = tool_lib(self.settings, self.tx);
-        tools.merge(tool_incoming(self.project.file_list("tools")), "tools", "t", &mut all, &["toolId", "restToolId", "cutData.toolId"]);
+        tools.merge(tool_incoming(self.project.file_list("tools")), "tools", "t", &mut all, &["toolId", "restToolId", "vClearToolId", "cutData.toolId"]);
         tools.items
     }
 

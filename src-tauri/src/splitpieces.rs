@@ -341,7 +341,7 @@ fn carry(v: &Virt, s: &Value, contour: bool) -> Map<String, Value> {
         take(&mut out, k);
     }
     if v.op < 0.0 {
-        for k in ["cutData", "restToolId", "vStart"] {
+        for k in ["cutData", "restToolId", "vClearToolId", "vStart"] {
             take(&mut out, k);
         }
     }

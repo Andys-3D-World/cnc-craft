@@ -24,7 +24,7 @@ use crate::jsmath::{self, js_num, to_fixed};
 use crate::milllead::{dist_to_path, lead_at_point, plan_lead, plan_lead_at_start, LeadMove, LeadOpts, LeadPlan};
 use crate::startheight::{by_stage, resolve, sink, Found, Item as StartItem, Start};
 use crate::pocket::{pocket_paths, pocket_wall_paths, PocketPath};
-use crate::vcarve::{vcarve_paths, VOptions};
+use crate::vcarve::{flat_reach, vcarve_paths, VOptions};
 use crate::vcarveline::{center_paths, Center};
 use crate::polyoffset::{offset_polygon, point_in_poly, polygon_area, simplify_polygon, simplify_polyline, P};
 use serde::{Deserialize, Serialize};
@@ -35,6 +35,8 @@ const MM_TO_PIXEL: f64 = 2.0;
 const SAFE_Z: f64 = 5.0;
 /// V-Carve: so hoch (mm) über dem Material fährt der Stichel zur nächsten Bahn
 const CLEAR: f64 = 1.0;
+/// V-Carve mit flachem Boden (Issue #30): so weit (mm) überlappt der Bodenstreifen des Stichels die Bahnen des Schaftfräsers
+const CLEAR_OVERLAP: f64 = 0.3;
 /// wie CAM_SIMPLIFY_MM in cam.ts
 const SIMPLIFY_MM: f64 = 0.005;
 /// wie ARC_TOL in shapeTransform.ts
@@ -691,6 +693,10 @@ pub struct Shape {
     /// Restmaterial: kleineres Werkzeug (Nummer in `tools`), das nach dem eigenen noch einmal kommt
     #[serde(default)]
     pub rest_tool: Option<usize>,
+    /// V-Carve mit flachem Boden (Issue #30): Schaftfräser (Nummer in `tools`), der den Boden vorher ausräumt; der
+    /// V-Stichel fräst danach nur die Wände und einen Streifen davor
+    #[serde(default)]
+    pub v_clear_tool: Option<usize>,
     /// Flöte (fluting.ts): Nut, die sanft ein- und ausläuft; None = aus
     #[serde(default)]
     pub flute: Option<FluteOpts>,
@@ -2070,7 +2076,9 @@ impl Gen<'_> {
 
     /// V-CARVE / Inlay-Stecker (millVcarve in cam.ts): alle Konturen einer Gruppe zusammen, Ringe von flach nach tief;
     /// mit `center` eine Bahn auf der Mittellinie
-    fn mill_vcarve(&mut self, list: &[usize], plug: bool, depth: f64, start: f64, center: bool, allow: f64) {
+    /// `clear` = Radius des Schaftfräsers, der den flachen Boden vorher ausgeräumt hat (Issue #30): der Stichel fräst dann
+    /// nur die Wände und einen Streifen davor, so breit wie dieser Radius plus `CLEAR_OVERLAP`
+    fn mill_vcarve(&mut self, list: &[usize], plug: bool, depth: f64, start: f64, center: bool, allow: f64, clear: Option<f64>) {
         const VSTEP: f64 = 0.12;
         let Some(tool) = self.tool.filter(|t| t.cone && t.angle > 0.0) else {
             return self.wn("gcw.vNeedsVbit");
@@ -2079,13 +2087,14 @@ impl Gen<'_> {
         if loops.is_empty() {
             return;
         }
-        let o = VOptions { angle: tool.angle, tip_dia: tool.tip_dia, tool_dia: tool.raw_diameter, max_depth: depth.abs(), start, step: VSTEP, outside: plug, outside_limit: None };
+        let flat_limit = clear.filter(|_| !plug).map(|r| r + CLEAR_OVERLAP);
+        let o = VOptions { angle: tool.angle, tip_dia: tool.tip_dia, tool_dia: tool.raw_diameter, max_depth: depth.abs(), start, step: VSTEP, outside: plug, outside_limit: None, flat_limit };
         if center && !plug {
             // so weit (mm) lohnt sich der Weg durch die eigene Rille statt Abheben, Hinfahren und wieder Eintauchen
             let (feed, plunge, step) = (self.feed_xy, self.plunge, self.step_z);
             let back = |z: f64| feed * ((CLEAR - z) / mx(1.0, plunge) + (CLEAR - z) / 1000.0 + 0.005);
             if let Some(c) = center_paths(&loops, &o, [0.0, 0.0], &|deepest| v_passes(deepest, step, allow), &back) {
-                return self.mill_center(&c, depth, allow);
+                return self.mill_center(&c, depth, allow, flat_limit.is_some());
             }
         }
         let (paths, flat) = vcarve_paths(&loops, &o);
@@ -2093,7 +2102,7 @@ impl Gen<'_> {
             return self.wn("gcw.vEmpty");
         }
         let deepest = paths.iter().fold(f64::INFINITY, |a, p| mn(a, p.z));
-        if !plug && flat && depth.abs() > 0.0 {
+        if !plug && flat && depth.abs() > 0.0 && flat_limit.is_none() {
             self.w("gcw.vFlat", &[("n", self.n.to_string()), ("d", to_fixed(-deepest, 2))]);
         }
         self.passes = v_passes(deepest, self.step_z, if plug { 0.0 } else { allow });
@@ -2121,11 +2130,11 @@ impl Gen<'_> {
 
     /// V-Carve auf der Mittellinie: X, Y und Z zugleich. Wo es in frisches Material nach unten geht, taucht der Stichel
     /// nie schneller ein als mit dem Eintauch-Vorschub
-    fn mill_center(&mut self, c: &Center, depth: f64, allow: f64) {
+    fn mill_center(&mut self, c: &Center, depth: f64, allow: f64, cleared: bool) {
         if c.passes.iter().all(|p| p.is_empty()) {
             return self.wn("gcw.vEmpty");
         }
-        if c.flat && depth.abs() > 0.0 {
+        if c.flat && depth.abs() > 0.0 && !cleared {
             self.w("gcw.vFlat", &[("n", self.n.to_string()), ("d", to_fixed(-c.deepest, 2))]);
         }
         self.passes = v_passes(c.deepest, self.step_z, allow);
@@ -2151,6 +2160,58 @@ impl Gen<'_> {
                 now = f;
                 self.push(&format!("G1 {to}{word}\n"));
                 last = to;
+            }
+        }
+        self.safe();
+    }
+
+    /// V-CARVE MIT FLACHEM BODEN (Issue #30): der Schaftfräser räumt vor dem V-Stichel den Teil aus, in dem der Stichel
+    /// die erlaubte Tiefe erreicht – eine Tasche, deren Wände so weit innen liegen, wie der Kegel oben breit ist
+    /// (`flat_reach`). Was er in Ecken und engen Stellen nicht erreicht, liegt höchstens seinen Radius von dieser Wand weg:
+    /// das holt danach der Stichel (`flat_limit` in mill_vcarve). Tiefe = erlaubte Tiefe des V-Carve, Zustellung und
+    /// Vorschub des Schaftfräsers. Konturen gerade/ungerade wie beim V-Carve (Buchstaben mit Löchern)
+    fn mill_vclear(&mut self, list: &[usize], depth: f64) {
+        let job = self.job;
+        // ohne V-Stichel kein V-Carve (das meldet die Form selbst): dann auch nichts ausräumen
+        let Some(v) = list.first().and_then(|&k| job.shapes[k].tool).map(|t| &job.tools[t]).filter(|t| t.cone && t.angle > 0.0) else {
+            return;
+        };
+        let o = VOptions { angle: v.angle, tip_dia: v.tip_dia, tool_dia: v.raw_diameter, max_depth: depth.abs(), start: 0.0, step: 0.12, outside: false, outside_limit: None, flat_limit: None };
+        let (d_flat, max_d) = flat_reach(&o);
+        let loops: Vec<Vec<P>> = list.iter().filter_map(|&k| closed_mm(&job.shapes[k])).filter(|l| l.len() >= 3 && polygon_area(l).abs() > 1e-6).collect();
+        if !(max_d > 0.0) || loops.is_empty() {
+            return;
+        }
+        // gerade Stufe = Fläche, die Konturen eine Stufe tiefer darin = Inseln
+        let inside = |i: usize, j: usize| point_in_poly(loops[i][0][0], loops[i][0][1], &loops[j]);
+        let level: Vec<usize> = (0..loops.len()).map(|i| (0..loops.len()).filter(|&j| j != i && inside(i, j)).count()).collect();
+        let step = mx(0.05, self.tool_radius * 2.0 * 0.4);
+        let strategy = if job.pocket_strategy == "spiral" { "spiral" } else { "linear" };
+        let dir = job.shapes[list[0]].mill_dir.as_str();
+        let mut paths: Vec<PocketPath> = Vec::new();
+        for i in (0..loops.len()).filter(|&i| level[i] % 2 == 0) {
+            let isl: Vec<Vec<P>> = (0..loops.len()).filter(|&j| level[j] == level[i] + 1 && inside(j, i)).map(|j| loops[j].clone()).collect();
+            // gedachter Radius: eigener + Abstand, ab dem der Boden flach ist – die Bahnen bleiben so weit von den Wänden weg
+            paths.extend(pocket_paths(&loops[i], &isl, self.tool_radius + d_flat, step, strategy, dir).0);
+        }
+        if paths.is_empty() {
+            return self.wn("gcw.vClearNarrow");
+        }
+        self.passes = depth_passes(-max_d, self.step_z);
+        let passes = self.passes.clone();
+        for (i, &z) in passes.iter().enumerate() {
+            let prev_z = if i > 0 { passes[i - 1] } else { 0.0 };
+            for p in &paths {
+                let s = p.pts[0];
+                self.safe();
+                self.g0(s);
+                self.plunge_to(&p.pts, p.closed, prev_z, z, f64::INFINITY);
+                for q in &p.pts[1..] {
+                    self.g1(*q);
+                }
+                if p.closed {
+                    self.g1(s);
+                }
             }
         }
         self.safe();
@@ -2890,12 +2951,12 @@ fn inner_islands(job: &Job) -> (Option<Vec<Shape>>, HashSet<usize>) {
             continue;
         }
         island[a.k] = true;
-        let values = |s: &Shape| (s.tool, s.depth, s.v_start, s.v_center, s.step_down, s.cut.as_ref().map(|c| (c.feedrate, c.rpm, c.step_z, c.plunge_feed)));
+        let values = |s: &Shape| (s.tool, s.depth, s.v_start, s.v_center, s.v_clear_tool, s.step_down, s.cut.as_ref().map(|c| (c.feedrate, c.rpm, c.step_z, c.plunge_feed)));
         if values(s) != values(t) {
             let list = out.get_or_insert_with(|| job.shapes.clone());
             let from = list[b.k].clone();
             let to = &mut list[a.k];
-            (to.tool, to.depth, to.v_start, to.v_center, to.step_down, to.cut, to.cut_off, to.rest_tool) = (from.tool, from.depth, from.v_start, from.v_center, from.step_down, from.cut, from.cut_off, from.rest_tool);
+            (to.tool, to.depth, to.v_start, to.v_center, to.step_down, to.cut, to.cut_off, to.rest_tool, to.v_clear_tool) = (from.tool, from.depth, from.v_start, from.v_center, from.step_down, from.cut, from.cut_off, from.rest_tool, from.v_clear_tool);
         }
     }
     (out, own)
@@ -3148,6 +3209,19 @@ fn stage_groups(job: &Job, list: &[usize]) -> Vec<(Option<usize>, Vec<usize>)> {
         }
     };
     for grp in groups {
+        // V-Carve mit flachem Boden (Issue #30): der Schaftfräser räumt vor dem V-Stichel aus (Einträge ab 2 × shapes.len())
+        let mut clears: Vec<(usize, Vec<usize>)> = Vec::new();
+        for &k in &grp.1 {
+            if let Some(c) = job.shapes[k].v_clear_tool.filter(|_| job.shapes[k].mode == "vcarve") {
+                match clears.iter_mut().find(|x| x.0 == c) {
+                    Some(x) => x.1.push(k + 2 * n),
+                    None => clears.push((c, vec![k + 2 * n])),
+                }
+            }
+        }
+        for (tool, list) in clears {
+            push(Some(tool), list);
+        }
         let mut rests: Vec<(usize, Vec<usize>)> = Vec::new();
         for &k in &grp.1 {
             if let Some(r) = job.shapes[k].rest_tool {
@@ -3280,6 +3354,8 @@ pub fn generate_full(job: &Job) -> Result<Output, String> {
 
         // V-Carve: Formen, die schon zusammen mit einer anderen gefräst wurden
         let mut v_done: HashSet<usize> = HashSet::new();
+        // V-Carve mit flachem Boden: Formen, deren Boden schon zusammen mit einer anderen ausgeräumt wurde
+        let mut clear_done: HashSet<usize> = HashSet::new();
         let cut_key = |sh: &Shape| sh.cut.as_ref().map_or(String::new(), |r| format!("{}|{}|{}|{}", js_num(r.feedrate), js_num(r.rpm), js_num(r.step_z), js_num(r.plunge_feed)));
         for &k in &ordered[gi] {
             // Vorschub in engen Kurven und Innenecken senken: den G-Code dieser Form für sich erzeugen, anpassen, anhängen.
@@ -3306,6 +3382,45 @@ pub fn generate_full(job: &Job) -> Result<Output, String> {
                 }
             }
             if v_done.contains(&k) {
+                break 'shape;
+            }
+            // ---- V-Carve mit flachem Boden (Issue #30): der Schaftfräser räumt den Boden aus, bevor der V-Stichel kommt.
+            // Werte des Werkzeugs (kein Material-Profil); alle Formen, die der V-Stichel zusammen fräst, auf einmal ----
+            if k >= 2 * job.shapes.len() {
+                let n_all = job.shapes.len();
+                let k = k - 2 * n_all;
+                if clear_done.contains(&k) || g.tool.is_some_and(|t| t.knife.is_some() || t.cone) {
+                    break 'shape;
+                }
+                let sh = &job.shapes[k];
+                let same: Vec<usize> = ordered[gi]
+                    .iter()
+                    .filter(|&&o| o >= 2 * n_all)
+                    .map(|&o| o - 2 * n_all)
+                    .filter(|&o| {
+                        let x = &job.shapes[o];
+                        x.depth == sh.depth && x.tool == sh.tool && x.v_clear_tool == sh.v_clear_tool && starts[o].start == starts[k].start && starts[o].stage == starts[k].stage
+                    })
+                    .collect();
+                clear_done.extend(same.iter().copied());
+                g.step_z = tool_step;
+                g.plunge = tool_plunge;
+                last_cut_key = String::new();
+                g.respin(tool_rpm);
+                if tool_feed != g.feed_xy {
+                    let line = format!("F{} {}\n", js_num(tool_feed), g.c("gc.feed", &[("f", js_num(tool_feed))]));
+                    g.push(&line);
+                    g.feed_xy = tool_feed;
+                }
+                form_counter += 1;
+                g.n = form_counter;
+                g.cur_lead = None;
+                g.skin_depth = None;
+                g.converted = false;
+                g.cur_shape = k;
+                let line = format!("\n{}\n", g.c("gc.vclear", &[("n", form_counter.to_string()), ("k", same.len().to_string())]));
+                g.push(&line);
+                g.mill_vclear(&same, sh.depth);
                 break 'shape;
             }
             // ---- Restmaterial einer Form: Werte des Werkzeugs (kein Material-Profil), dann nur die Stellen, die fehlen ----
@@ -3493,7 +3608,7 @@ pub fn generate_full(job: &Job) -> Result<Output, String> {
                     .filter(|&o| o < job.shapes.len())
                     .filter(|&o| {
                         let sh = &job.shapes[o];
-                        sh.mode == mode && sh.depth == shape.depth && starts[o].start == starts[k].start && starts[o].stage == starts[k].stage && cut_key(sh) == cut_key(shape) && sh.step_down == shape.step_down && sh.v_center == shape.v_center && sh.finish_allow == shape.finish_allow && (mode != "vplug" || sh.v_start == shape.v_start)
+                        sh.mode == mode && sh.depth == shape.depth && starts[o].start == starts[k].start && starts[o].stage == starts[k].stage && cut_key(sh) == cut_key(shape) && sh.step_down == shape.step_down && sh.v_center == shape.v_center && sh.v_clear_tool == shape.v_clear_tool && sh.finish_allow == shape.finish_allow && (mode != "vplug" || sh.v_start == shape.v_start)
                     })
                     .collect();
                 v_done.extend(same.iter().copied());
@@ -3502,7 +3617,8 @@ pub fn generate_full(job: &Job) -> Result<Output, String> {
                 }
                 let line = format!("\n{}\n", g.c(if mode == "vplug" { "gc.vplug" } else { "gc.vcarve" }, &[("n", form_counter.to_string()), ("k", same.len().to_string())]));
                 g.push(&line);
-                g.mill_vcarve(&same, mode == "vplug", shape.depth, shape.v_start, shape.v_center, shape.finish_allow);
+                let clear = shape.v_clear_tool.filter(|_| mode == "vcarve").map(|t| job.tools[t].diameter / 2.0);
+                g.mill_vcarve(&same, mode == "vplug", shape.depth, shape.v_start, shape.v_center, shape.finish_allow, clear);
                 break 'shape;
             }
             if mode == "chamfer" {
@@ -3798,6 +3914,63 @@ mod tests {
         assert!(near(v_passes(-0.2, 1.0, 0.3), &[-0.2]));
         assert!(near(v_passes(-2.5, 1.0, 0.0), &depth_passes(-2.5, 1.0)));
         assert!(near(v_passes(-2.5, 1.0, f64::NAN), &[-1.0, -2.0, -2.5]));
+    }
+
+    /// V-Carve mit flachem Boden (Issue #30): erst der Schaftfräser auf der Tiefengrenze, nur so weit von den Wänden weg,
+    /// wie der Kegel oben breit ist (plus sein Radius); danach fräst der Stichel nur Wände und einen Streifen davor
+    #[test]
+    fn vcarve_flat_bottom_cleared_by_end_mill_first() {
+        let vbit = Tool { name: "V 90".into(), cone: true, angle: 90.0, tip_dia: 0.0, diameter: 12.0, raw_diameter: 12.0, step_z: 2.0, ..tool() };
+        let run = |clear: Option<usize>, center: bool| {
+            let mut s = square("vcarve");
+            (s.depth, s.tool, s.v_clear_tool, s.v_center) = (-1.0, Some(1), clear, center);
+            let mut j = job(vec![s]);
+            j.tools.push(vbit.clone());
+            j.texts.insert("gc.vclear".into(), "--- clear {n} ---".into());
+            j.texts.insert("gc.vcarve".into(), "--- vcarve {n} ---".into());
+            generate(&j).unwrap()
+        };
+        // Rechteck in mm und kleinster Abstand eines Punkts zu seinen Kanten (innen positiv)
+        let (a, b) = (to_machine(20.0, 20.0), to_machine(100.0, 80.0));
+        let (x0, x1, y0, y1) = (a[0].min(b[0]), a[0].max(b[0]), a[1].min(b[1]), a[1].max(b[1]));
+        let edge = |p: [f64; 3]| (p[0] - x0).min(x1 - p[0]).min(p[1] - y0).min(y1 - p[1]);
+        // Schnittpunkte (G1 unter der Oberfläche) zwischen zwei Kommentaren
+        let cuts = |g: &str, from: &str, to: Option<&str>| -> Vec<[f64; 3]> {
+            let start = g.find(from).unwrap();
+            let end = to.and_then(|t| g[start..].find(t).map(|i| start + i)).unwrap_or(g.len());
+            let mut p = [0.0f64; 3];
+            let mut out = vec![];
+            for l in g[start..end].lines() {
+                for w in l.split_whitespace() {
+                    let v = |w: &str| w[1..].parse::<f64>().ok();
+                    match w.as_bytes()[0] {
+                        b'X' => p[0] = v(w).unwrap_or(p[0]),
+                        b'Y' => p[1] = v(w).unwrap_or(p[1]),
+                        b'Z' => p[2] = v(w).unwrap_or(p[2]),
+                        _ => {}
+                    }
+                }
+                if l.starts_with("G1") && p[2] < -1e-6 {
+                    out.push(p);
+                }
+            }
+            out
+        };
+        for center in [false, true] {
+            let with = run(Some(0), center);
+            let without = run(None, center);
+            assert!(with.find("clear 1").unwrap() < with.find("vcarve").unwrap(), "end mill first");
+            assert!(!without.contains("clear"));
+            // Schaftfräser: genau auf der Tiefengrenze, nie näher als 1 mm (Kegel oben) + 2 mm (Radius) an der Wand
+            let mill = cuts(&with, "clear 1", Some("vcarve"));
+            assert!(mill.iter().any(|p| (p[2] + 1.0).abs() < 1e-9) && mill.iter().all(|p| p[2] >= -1.0 - 1e-9));
+            assert!(mill.iter().all(|p| edge(*p) >= 3.0 - 1e-3), "end mill too close to a wall");
+            // Stichel: nur Wände und ein Streifen (1 + 2 + 0,3 Überlappung + ein Ring); ohne Schaftfräser bis in die Mitte
+            let v = cuts(&with, "vcarve", None);
+            assert!(!v.is_empty() && v.iter().all(|p| edge(*p) <= 3.3 + 0.45), "V-bit still clears the middle ({center})");
+            assert!(v.iter().any(|p| edge(*p) >= 3.0), "V-bit leaves a gap to the end mill ({center})");
+            assert!(cuts(&without, "vcarve", None).iter().any(|p| edge(*p) > 10.0));
+        }
     }
 
     fn texts() -> HashMap<String, String> {

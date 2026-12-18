@@ -42,6 +42,20 @@ pub struct VOptions {
     pub outside: bool,
     /// nur outside: so weit (mm) ab der Kontur wird gecarvt
     pub outside_limit: Option<f64>,
+    /// flacher Boden schon ausgeräumt (Schaftfräser vorher, Issue #30): Bodenringe nur bis so weit (mm) hinter den Fuß der
+    /// Wände – weiter innen hat der Schaftfräser alles geholt. None = der Stichel räumt den ganzen Boden
+    pub flat_limit: Option<f64>,
+}
+
+/// Wo der Boden flach wird: (Abstand vom Rand, ab dem die erlaubte Tiefe erreicht ist; erlaubte Tiefe ab Oberfläche),
+/// wie in `vcarve_paths` und `center_paths`. Für den Schaftfräser, der diesen Boden vorher ausräumt
+pub fn flat_reach(o: &VOptions) -> (f64, f64) {
+    let half = (mx(10.0, mn(170.0, o.angle)) / 2.0) * std::f64::consts::PI / 180.0;
+    let tan = jsmath::tan(half);
+    let tip_r = mx(0.0, o.tip_dia) / 2.0;
+    let cone_h = mx(0.1, (mx(o.tool_dia, o.tip_dia + 0.1) / 2.0 - tip_r) / tan);
+    let max_d = mn(o.max_depth, o.start + cone_h);
+    (tip_r + mx(0.0, max_d - o.start) * tan, max_d)
 }
 
 /// Kante mit Kennung (Kontur, Nummer in der Kontur) – im TypeScript ist das „dasselbe Objekt“
@@ -293,7 +307,7 @@ pub fn vcarve_paths(loops: &[Vec<P>], o: &VOptions) -> (Vec<VPath>, bool) {
     let mut paths: Vec<VPath> = Vec::new();
     let mut flat = false;
     let mut d = tip_r + step * 0.5;
-    let d_end = if o.outside { mn(d_flat, o.outside_limit.unwrap_or(d_flat)) } else { f64::INFINITY };
+    let d_end = if o.outside { mn(d_flat, o.outside_limit.unwrap_or(d_flat)) } else { o.flat_limit.map_or(f64::INFINITY, |l| d_flat + mx(0.0, l)) };
     let mut guard = 0;
     while guard < 4000 && d <= d_end + 1e-9 {
         guard += 1;
@@ -363,6 +377,7 @@ pub fn parts(a: &serde_json::Value) -> Result<serde_json::Value, String> {
     let opts = VOptions {
         angle: f("angle"), tip_dia: f("tipDia"), tool_dia: f("toolDia"), max_depth: f("maxDepth"), start: f("start"), step: f("step"),
         outside: o.get("outside").and_then(|v| v.as_bool()).unwrap_or(false), outside_limit: o.get("outsideLimit").and_then(|v| v.as_f64()),
+        flat_limit: None,
     };
     let (paths, flat) = vcarve_paths(&loops, &opts);
     Ok(json!({ "paths": paths.iter().map(|p| json!({ "pts": p.pts.iter().map(|q| json!({ "x": q[0], "y": q[1] })).collect::<Vec<_>>(), "closed": p.closed, "z": p.z })).collect::<Vec<_>>(), "flat": flat }))
@@ -374,7 +389,7 @@ mod tests {
     use serde_json::Value;
 
     fn opts() -> VOptions {
-        VOptions { angle: 90.0, tip_dia: 0.0, tool_dia: 20.0, max_depth: 50.0, start: 0.0, step: 0.5, outside: false, outside_limit: None }
+        VOptions { angle: 90.0, tip_dia: 0.0, tool_dia: 20.0, max_depth: 50.0, start: 0.0, step: 0.5, outside: false, outside_limit: None, flat_limit: None }
     }
 
     #[test]
@@ -443,7 +458,7 @@ mod tests {
             let loops: Vec<Vec<P>> = c["loops"].as_array().unwrap().iter().map(|l| l.as_array().unwrap().iter().map(|p| [p[0].as_f64().unwrap(), p[1].as_f64().unwrap()]).collect()).collect();
             let o = &c["o"];
             let num = |k: &str| o[k].as_f64().unwrap();
-            let opt = VOptions { angle: num("angle"), tip_dia: num("tipDia"), tool_dia: num("toolDia"), max_depth: num("maxDepth"), start: num("start"), step: num("step"), outside: o["outside"].as_bool().unwrap(), outside_limit: o["outsideLimit"].as_f64() };
+            let opt = VOptions { angle: num("angle"), tip_dia: num("tipDia"), tool_dia: num("toolDia"), max_depth: num("maxDepth"), start: num("start"), step: num("step"), outside: o["outside"].as_bool().unwrap(), outside_limit: o["outsideLimit"].as_f64(), flat_limit: None };
             let (paths, flat) = vcarve_paths(&loops, &opt);
             assert_eq!(flat, want["flat"].as_bool().unwrap(), "{name}: flat floor");
             // je Bahn: Punktzahl, geschlossen (1/0)

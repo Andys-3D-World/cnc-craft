@@ -1122,6 +1122,10 @@ pub fn center_paths(loops: &[Vec<P>], o: &VOptions, from: P, passes: &dyn Fn(f64
         let gap = o.step.max(0.4 * tan);
         for k in 1..4000 {
             let r = r_flat + gap * k as f64;
+            // Boden schon ausgeräumt (Schaftfräser vorher): nur der Streifen am Fuß der Wände
+            if o.flat_limit.is_some_and(|l| r > r_flat + l.max(0.0) + 1e-9) {
+                break;
+            }
             let list = cells.rings(r)?;
             let last = list.is_empty();
             floor.extend(list.into_iter().map(|q| {
@@ -1196,7 +1200,7 @@ mod tests {
     use super::*;
 
     fn o(angle: f64, tip: f64, max_depth: f64) -> VOptions {
-        VOptions { angle, tip_dia: tip, tool_dia: 30.0, max_depth, start: 0.0, step: 0.12, outside: false, outside_limit: None }
+        VOptions { angle, tip_dia: tip, tool_dia: 30.0, max_depth, start: 0.0, step: 0.12, outside: false, outside_limit: None, flat_limit: None }
     }
     fn sq(a: f64, b: f64) -> Vec<P> {
         vec![[a, a], [b, a], [b, b], [a, b]]

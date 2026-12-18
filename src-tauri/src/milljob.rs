@@ -336,6 +336,7 @@ pub(crate) fn expand_ops(shapes_in: &[Value]) -> (Vec<Value>, Vec<Option<usize>>
                 set(&mut m, key, t.as_ref().map(|t| t[k].clone()));
             }
             set(&mut m, "restToolId", None);
+            set(&mut m, "vClearToolId", None);
             set(&mut m, "parentChainId", None);
             set(&mut m, "ops", None);
             if let Some(d) = o.cbore_d {
@@ -493,6 +494,17 @@ impl Lib<'_> {
         let knife = type_of(rt) == KNIFE || type_of(ot) == KNIFE;
         (get(rt, "id") != get(ot, "id") && smaller && !knife).then_some(r)
     }
+    /// V-Carve mit flachem Boden (Issue #30): Werkzeug, das den Boden vorher ausräumt – nur bei V-Carve und nur ein Fräser
+    /// mit flacher Stirn (Schaft-, Torus-, Planfräser; ohne Art zählt er als Schaftfräser), nicht das eigene Werkzeug
+    pub(crate) fn v_clear(&self, s: &Value) -> Option<usize> {
+        if mode_of(s).as_str() != Some("vcarve") {
+            return None;
+        }
+        let (c, own) = (self.get(get(s, "vClearToolId"))?, self.for_shape(s)?);
+        let flat = matches!(type_of(self.t(c)), "" | "endmill" | "bullnose" | "facemill");
+        let sized = numv(get(self.t(c), "diameter")).is_some_and(|d| d > 0.0);
+        (get(self.t(c), "id") != get(self.t(own), "id") && flat && sized).then_some(c)
+    }
 }
 pub(crate) fn type_of(t: &Value) -> &str {
     s_of(t, "type").unwrap_or("")
@@ -571,6 +583,13 @@ pub fn run(a: &Value) -> Result<Value, String> {
         if let Some(r) = rest {
             if !tools.contains(&r) {
                 tools.push(r);
+            }
+        }
+        // V-Carve mit flachem Boden: der Schaftfräser kommt vor dem Stichel
+        let v_clear = lib.v_clear(s);
+        if let Some(c) = v_clear {
+            if !tools.contains(&c) {
+                tools.push(c);
             }
         }
         let mode_v = mode_of(s);
@@ -886,6 +905,9 @@ pub fn run(a: &Value) -> Result<Value, String> {
             },
         );
         o.insert("restTool".into(), rest.and_then(pos_of).map_or(Value::Null, |p| json!(p)));
+        if let Some(p) = v_clear.and_then(pos_of) {
+            o.insert("vClearTool".into(), json!(p));
+        }
         let v_start = if mode == "vplug" {
             match get(s, "vStart") {
                 None | Some(Value::Null) => 0.0,

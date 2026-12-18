@@ -19,6 +19,8 @@ use std::cmp::Ordering;
 enum Item {
     Shape(usize),
     Rest(usize),
+    /// V-Carve mit flachem Boden (Issue #30): der Schaftfräser räumt vor dem Stichel aus
+    Clear(usize),
 }
 
 /// Unterschied wie im Fenster: a − b, nicht endlich (NaN) zählt wie „gleich“ (`||` geht zum nächsten Schlüssel)
@@ -81,6 +83,19 @@ fn order_by(lib: &Lib, all: &[Value], by_hand: &[Option<usize>]) -> Vec<(Option<
         }
     };
     for (tool, list) in groups {
+        // V-Carve mit flachem Boden: Schaftfräser vor dem Stichel (wie tool_groups in millgcode.rs)
+        let mut clears: Vec<(usize, Vec<Item>)> = vec![];
+        for &k in &list {
+            if let Some(c) = lib.v_clear(&all[k]) {
+                match clears.iter_mut().find(|x| x.0 == c) {
+                    Some(x) => x.1.push(Item::Clear(k)),
+                    None => clears.push((c, vec![Item::Clear(k)])),
+                }
+            }
+        }
+        for (c, l) in clears {
+            push(Some(c), l);
+        }
         let mut rests: Vec<(usize, Vec<Item>)> = vec![];
         for &k in &list {
             if let Some(r) = lib.rest(&all[k]) {
@@ -153,7 +168,8 @@ fn stages(all: &[Value], bases: &[Option<usize>]) -> Vec<Vec<usize>> {
 
 /// Befehl `tool_groups`: { shapes, lib, libLen, active } (Werkzeuge wie beim Fräs-Auftrag) →
 /// [{ tool: Nummer in lib | null, shapes: [Eintrag] }], Eintrag = { at: Nummer in shapes } (die Form selbst),
-/// { shape: Form } (weitere Bearbeitung einer Form, ops) oder { restOf: Eintrag, id } (Restmaterial-Durchgang)
+/// { shape: Form } (weitere Bearbeitung einer Form, ops), { restOf: Eintrag, id } (Restmaterial-Durchgang) oder
+/// { clearOf: Eintrag, id } (Schaftfräser räumt den flachen Boden eines V-Carve vorher aus)
 pub fn run(a: &Value) -> Result<Value, String> {
     let empty: Vec<Value> = vec![];
     let input = get(a, "shapes").and_then(|v| v.as_array()).map(|v| v.as_slice()).unwrap_or(&empty);
@@ -195,6 +211,7 @@ pub fn run(a: &Value) -> Result<Value, String> {
             let list = list.into_iter().map(|it| match it {
                 Item::Shape(k) => Item::Shape(stage[k]),
                 Item::Rest(k) => Item::Rest(stage[k]),
+                Item::Clear(k) => Item::Clear(stage[k]),
             });
             match ordered.last_mut() {
                 Some(last) if last.0 == tool => last.1.extend(list),
@@ -210,6 +227,7 @@ pub fn run(a: &Value) -> Result<Value, String> {
                 .map(|it| match it {
                     Item::Shape(k) => item(k),
                     Item::Rest(k) => json!({ "restOf": item(k), "id": format!("{}#rest", js(get(&all[k], "id"))) }),
+                    Item::Clear(k) => json!({ "clearOf": item(k), "id": format!("{}#clear", js(get(&all[k], "id"))) }),
                 })
                 .collect();
             json!({ "tool": tool, "shapes": shapes })
