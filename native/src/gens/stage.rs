@@ -196,23 +196,6 @@ pub fn flat(p: &egui::Painter, rect: Rect, sc: &Scene, view: &View, pics: impl F
     Some(m)
 }
 
-/// ganze rechte Seite für Fenster ohne Besonderheiten (Zahnrad)
-pub fn show(ui: &mut egui::Ui, tx: &Texts, sc: &Scene, info: &[String], warn: &[String], view: &mut View, three: &mut bool) {
-    let notes = Notes::new(ui, info, warn, tx.t(if *three { "gen.view.hint3d" } else { "gen.view.hint" }));
-    let (rect, resp) = notes.stage(ui);
-    field(ui.painter(), rect);
-    let p = ui.painter_at(rect.shrink(2.0));
-    if *three {
-        flat3d(ui, &p, rect, &resp, sc, view, |_| {});
-    } else {
-        view.input(ui, &resp, rect, false);
-        flat(&p, rect, sc, view, |_| {});
-    }
-    legend(&p, rect, sc, tx);
-    switch(ui, rect, [tx.t("gen.view.2d"), tx.t("gen.view.3d")], three);
-    notes.show(ui);
-}
-
 // ------------------------------------------------------------------ flache Teile in 3D
 
 /// Dicke der gezeigten Platte: 3 mm, bei großen Teilen mehr, damit man sie sieht

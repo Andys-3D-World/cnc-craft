@@ -821,6 +821,11 @@ impl GenWin {
     }
 
     /// erste Füll-Ebene des Projekts (main.rs vor jedem Bild)
+    /// Ebenen für Symbole, die ein anderes Fenster aufs Bett legt (Zahnrad)
+    pub fn stamp_layers(&self, shapes: &mut [Value]) {
+        stamp::layers(shapes, &self.layers);
+    }
+
     pub fn set_layers(&mut self, project: &crate::project::Project) {
         let list = project.data.get("laserLayers").and_then(Value::as_array).cloned().unwrap_or_default();
         self.layers = Layers::of(&list);

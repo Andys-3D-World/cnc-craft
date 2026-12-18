@@ -1556,18 +1556,32 @@ impl eframe::App for App {
         egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| self.shell(ui));
         self.slots_frame(&ctx);
         let mode = self.project.bed_mode(self.project.active).to_string();
-        let gctx = gearwin::Ctx { mill: !matches!(mode.as_str(), "laser" | "plasma" | "plotter"), tool: None };
+        let gctx = gearwin::Ctx { mill: !matches!(mode.as_str(), "laser" | "plasma" | "plotter"), tool: None, mode: mode.clone() };
         if let Some(p) = self.gear.ui(&ctx, &self.tx, &gctx) {
             let names = gearwin::labels(&self.tx, &p.o, &p.r);
             let layer = self.project.cut_layer();
-            let shapes = gearwin::place(&p.r, self.project.bed, &names, layer.as_deref(), &mut self.seed);
+            let shapes = match &p.stamped {
+                // mit Symbolen: wie die anderen Generatoren (gleiche Reihe, Symbole auf ihre Ebenen)
+                Some(out) => {
+                    let mut out = out.clone();
+                    for (part, name) in out.parts.iter_mut().zip(&names) {
+                        part.label = name.clone();
+                    }
+                    let l = layer.as_deref();
+                    self.gens.set_layers(&self.project);
+                    let (mut s, _) = gens::place_all_by(&out, &[], self.project.bed, gens::Lay { cut: l, mark: l, eng: l }, None, &|_| "gear", &mut self.seed);
+                    self.gens.stamp_layers(&mut s);
+                    s
+                }
+                None => gearwin::place(&p.r, self.project.bed, &names, layer.as_deref(), &mut self.seed),
+            };
             let k = p.r["parts"].as_array().map_or(0, |a| a.len());
             self.ed.add(&mut self.project, shapes);
             self.refresh(false);
             let what = self.tx.t(&format!("gear.kind.{}", p.o.kind));
             let m = self.tx.tv("gear.placed", &[("n", k.to_string()), ("what", what)]);
             self.log(m);
-            self.gear_saved = Some(gearwin::GearWin::stored(&p.o));
+            self.gear_saved = Some(p.saved);
         }
         let gc = gens::Ctx { tx: &self.tx, bed: self.project.bed, mode: &mode, tool_d: None };
         let layer = self.project.cut_layer();

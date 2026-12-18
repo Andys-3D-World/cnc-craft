@@ -7,7 +7,9 @@ use crate::geargen::{belt_pitch, build, key_for, Opts, CHAINS};
 use crate::jsmath::{js_num, to_fixed};
 use crate::project::MM_TO_PX;
 use crate::shapes::update_polyline_bounds;
+use crate::gens::stamp;
 use crate::texts::Texts;
+use std::rc::Rc;
 use eframe::egui;
 use serde_json::{json, Value};
 use std::f64::consts::PI;
@@ -108,6 +110,8 @@ fn f(v: f64) -> String {
 pub struct Ctx {
     pub mill: bool,
     pub tool: Option<f64>,
+    /// Art des Betts („laser“, „plasma“, „plotter“ …): Plasma und Plotter legen Symbole als Ausschnitt an
+    pub mode: String,
 }
 
 /// Info und Hinweise (Abschrift von notes() in src-ui/gear.rs)
@@ -311,17 +315,41 @@ pub struct GearWin {
     /// Zoom und Blick der Zeichenfläche, 2D oder 3D
     view: crate::gens::stage::View,
     three: bool,
+    /// Symbole auf den Rädern (gens/stamp.rs); ohne Symbole bleibt alles wie vorher
+    stamps: stamp::Stamps,
+    /// letzte Rechnung mit Symbolen (Schlüssel: Werte + Symbole)
+    done: Option<(String, Rc<stamp::Done>)>,
 }
 
 /// Was das Fenster nach „Aufs Bett“ zurückgibt: Werte (zum Speichern) und Ergebnis
 pub struct Placed {
     pub o: Opts,
     pub r: Value,
+    /// Teile samt Symbolen – nur wenn es Symbole gibt (dann legt main.rs sie wie die anderen Generatoren aufs Bett)
+    pub stamped: Option<crate::gens::Out>,
+    /// gespeicherte Werte samt Symbolen
+    pub saved: String,
 }
 
 impl GearWin {
     pub fn new(saved: Option<String>) -> Self {
-        GearWin { open: false, o: load(saved), last: None, view: Default::default(), three: false }
+        let mut stamps = stamp::Stamps::default();
+        stamps.set(saved.as_deref().map(stamp::read).unwrap_or_default());
+        GearWin { open: false, o: load(saved), last: None, view: Default::default(), three: false, stamps, done: None }
+    }
+
+    /// Räder mit Symbolen (nur neu, wenn sich Werte oder Symbole geändert haben)
+    fn stamped(&mut self, tx: &Texts, o: &Opts, r: Option<&Value>) -> Rc<stamp::Done> {
+        let key = format!("{}{}", serde_json::to_string(o).unwrap_or_default(), self.stamps.cache_key());
+        if let Some((k, d)) = &self.done {
+            if *k == key {
+                return d.clone();
+            }
+        }
+        let base = crate::gens::Out { parts: r.map(|r| flat(&parts_of(r))).unwrap_or_default(), ..Default::default() };
+        let d = Rc::new(if self.stamps.list.is_empty() { stamp::Done { out: base, ..Default::default() } } else { self.stamps.apply(&base, tx) });
+        self.done = Some((key, d.clone()));
+        d
     }
 
     fn result(&mut self) -> (Opts, Option<Value>) {
@@ -350,6 +378,7 @@ impl GearWin {
                 self.o.key_depth = k.t2;
             }
             let (o, r) = self.result();
+            let done = self.stamped(tx, &o, r.as_ref());
             let this = &mut *self;
             crate::gens::two_sides(
                 ui,
@@ -357,11 +386,17 @@ impl GearWin {
                 body_h,
                 Some(tx.t("gear.desc")),
                 this,
-                |this, ui| this.fields(ui, tx, din.is_some()),
                 |this, ui| {
-                    let (info, warn) = r.as_ref().map(|r| notes(tx, &o, r, c)).unwrap_or_default();
-                    let scene = r.as_ref().map(|r| scene(&parts_of(r))).unwrap_or_default();
-                    crate::gens::stage::show(ui, tx, &scene, &info, &warn, &mut this.view, &mut this.three);
+                    this.fields(ui, tx, din.is_some());
+                    if r.is_some() {
+                        this.stamps.fields(ui, tx, &done.out, &c.mode);
+                    }
+                },
+                |this, ui| {
+                    let (info, mut warn) = r.as_ref().map(|r| notes(tx, &o, r, c)).unwrap_or_default();
+                    warn.extend(done.out.warn.iter().cloned());
+                    let scene = if r.is_some() { scene(&done.out.parts) } else { Default::default() };
+                    this.side(ui, tx, &scene, &info, &warn, &done);
                 },
             );
             ui.separator();
@@ -369,7 +404,9 @@ impl GearWin {
                 let ok = r.as_ref().is_some_and(ok_of);
                 if crate::pagelook::button(ui, &format!("✓ {}", tx.t("gear.place")), true, false, ok).clicked() || (enter && ok) {
                     if let Some(r) = r.clone() {
-                        placed = Some(Placed { o: o.clone(), r });
+                        let stamped = (!self.stamps.list.is_empty()).then(|| done.out.clone());
+                        let saved = stamp::with(Self::stored(&o), &self.stamps.list);
+                        placed = Some(Placed { o: o.clone(), r, stamped, saved });
                         close = true;
                     }
                 }
@@ -378,6 +415,7 @@ impl GearWin {
                 }
                 if crate::pagelook::button(ui, &tx.t("eng.reset"), false, false, true).clicked() {
                     self.o = defaults();
+                    self.stamps.set(Vec::new());
                 }
             });
         });
@@ -385,6 +423,31 @@ impl GearWin {
             self.open = false;
         }
         placed
+    }
+
+    /// rechte Seite wie stage::show, dazu Symbole ziehen und der Knopf „Symbol“
+    fn side(&mut self, ui: &mut egui::Ui, tx: &Texts, sc: &crate::gens::look::Scene, info: &[String], warn: &[String], done: &stamp::Done) {
+        use crate::gens::stage;
+        let notes = stage::Notes::new(ui, info, warn, tx.t(if self.three { "gen.view.hint3d" } else { "gen.view.hint" }));
+        let (rect, resp) = notes.stage(ui);
+        stage::field(ui.painter(), rect);
+        let p = ui.painter_at(rect.shrink(2.0));
+        if self.three {
+            stage::flat3d(ui, &p, rect, &resp, sc, &mut self.view, |_| {});
+        } else {
+            let stamped = !self.stamps.list.is_empty();
+            let busy = stamped && self.view.map(sc, rect).is_some_and(|m| self.stamps.takes(done, &resp, &m));
+            self.view.input(ui, &resp, rect, busy);
+            if let Some(m) = stage::flat(&p, rect, sc, &self.view, |_| {}) {
+                if stamped {
+                    self.stamps.overlay(done, &p, &resp, &m);
+                }
+            }
+        }
+        stage::legend(&p, rect, sc, tx);
+        stage::switch(ui, rect, [tx.t("gen.view.2d"), tx.t("gen.view.3d")], &mut self.three);
+        self.stamps.button(ui, rect, tx);
+        notes.show(ui);
     }
 
     fn fields(&mut self, ui: &mut egui::Ui, tx: &Texts, locked: bool) {
@@ -467,12 +530,12 @@ pub fn sample(field: &str, value: &str) -> crate::gens::Out {
     crate::gens::Out { parts, ..Default::default() }
 }
 
-/// Vorschau: Teile im Eingriff (Lage `at`), jedes Teil in seiner Farbe
-fn scene(parts: &[Value]) -> crate::gens::look::Scene {
+/// Vorschau: Teile im Eingriff (Lage `at`, aus `flat`), jedes Teil in seiner Farbe
+fn scene(parts: &[crate::gens::Part]) -> crate::gens::look::Scene {
     use crate::gens::look;
     let wood = look::Paint::wood();
     let colors = vec![wood, wood.fill(look::BLUE, look::BLUE_EDGE), wood.fill(look::METAL, look::METAL_EDGE)];
-    look::Scene::of(&flat(parts), &look::Look::wood().with_parts(colors))
+    look::Scene::of(parts, &look::Look::wood().with_parts(colors))
 }
 fn flat(parts: &[Value]) -> Vec<crate::gens::Part> {
     use crate::gens::{Line, Part};
@@ -503,10 +566,36 @@ mod tests {
         let r = build(&o).unwrap();
         assert!(ok_of(&r));
         let tx = Texts::new("de");
-        let (info, warn) = notes(&tx, &o, &r, &Ctx { mill: true, tool: Some(3.0) });
+        let (info, warn) = notes(&tx, &o, &r, &Ctx { mill: true, tool: Some(3.0), mode: "mill".into() });
         // Teilkreis 2 × 20 = 40 mm
         assert!(info[0].contains("40"), "{info:?}");
         assert!(!warn.is_empty());
+    }
+
+    /// a symbol on the gear: engraved inside the wheel, saved with the values, read back; without symbols nothing changes
+    #[test]
+    fn symbol_on_the_gear() {
+        let tx = Texts::new("de");
+        let mut w = GearWin::new(None);
+        let (o, r) = w.result();
+        let plain = w.stamped(&tx, &o, r.as_ref());
+        assert!(plain.added.is_empty());
+        let lines0 = plain.out.parts[0].lines.len();
+        w.stamps.add("heart", &plain.out, "fill");
+        let d = w.stamped(&tx, &o, r.as_ref());
+        assert!(!d.added.is_empty());
+        assert!(d.out.parts[0].lines.len() > lines0);
+        assert!(d.added.iter().all(|(_, l)| l.mode == stamp::FILL));
+        let saved = stamp::with(GearWin::stored(&o), &w.stamps.list);
+        let back = GearWin::new(Some(saved));
+        assert_eq!(back.stamps.list.len(), 1);
+        assert_eq!(back.o, o);
+        // placed like the other generators: the symbol becomes a pocket in the same group as its wheel
+        let (shapes, _) = crate::gens::place_all_by(&d.out, &[], [300.0, 200.0], crate::gens::Lay { cut: None, mark: None, eng: None }, None, &|_| "gear", &mut 7);
+        let pocket = shapes.iter().find(|s| s["millingMode"] == "pocket").expect("symbol");
+        assert_eq!(pocket["stamp"], "fill");
+        let wheel = shapes.iter().find(|s| s["millingMode"] == "outside").unwrap();
+        assert_eq!(pocket["groupId"], wheel["groupId"]);
     }
 
     #[test]
