@@ -9225,7 +9225,7 @@
   "rlf.modelFlat": "[Relief] Model nie ma wysokości w tym kierunku widoku – nie ma czego wgłębić.",
   "hb.title": "Podręcznik",
   "hb.btnTip": "Podręcznik (F1): instrukcja do wszystkich części programu, z wyszukiwarką",
-  "hb.searchPh": "Szukaj w podręczniku … (Enter otwiera najlepszy wynik)",
+  "hb.searchPh": "Szukaj …",
   "hb.none": "Nic nie znaleziono. Spróbuj innego słowa.",
   "hb.start.title": "Pierwsze kroki",
   "hb.start.body": "CNC Craft rysuje, wylicza ścieżki i steruje maszyną – frezarką, laserem, plazmą, tokarką i ploterem tnącym.\n\n## Jak część trafia od pomysłu do maszyny\n- **Rysuj lub importuj** na stronie **Projekt**.\n- **Wybierz obróbkę:** kliknij kształt, a po prawej w zakładce **Obiekt** ustaw rodzaj, głębokość i narzędzie.\n- **Obejrzyj** w **Symulacji**, zanim cokolwiek się poruszy.\n- **Połącz** w **Maszyna → Połączenie**.\n- **Ustaw punkt zerowy**, objedź ramkę, potem **Start**.\n\n## Jaka maszyna?\nKażda płyta (karty na dole pola rysowania) ma własny rodzaj maszyny: frezarka, laser, plazma, tokarka lub ploter. Od tego zależą pola po prawej i G-code.\n\n## Do wypróbowania bez maszyny\nW **Maszyna → Połączenie** jest tryb demo z symulowaną płytką. Można w nim wszystko ćwiczyć bez ryzyka.\n\nTę pomoc otworzysz zawsze klawiszem **F1** lub przyciskiem **?** w prawym górnym rogu.",
@@ -9262,5 +9262,10 @@
   "hb.safety.title": "Bezpieczeństwo",
   "hb.safety.body": "Maszyna CNC może zranić. Oprogramowanie nie zastąpi ostrożności.\n\n## Zawsze\n- **Prawdziwy wyłącznik awaryjny**, który odcina prąd, powinien być na każdej maszynie. Przycisk Stop w programie nim nie jest.\n- Nowe zadanie najpierw obejrzyj w **symulacji**, potem wypróbuj bez przedmiotu lub z małą mocą.\n- Przedmiot zamocuj mocno, ręce trzymaj z dala od pracującego narzędzia.\n- **Laser:** okulary ochronne na daną długość fali, wyciąg, nigdy bez nadzoru, gaśnica pod ręką.\n- **Plazma:** ochrona oczu i skóry, uwaga na iskry i ryzyko pożaru.\n- **Wrzeciono/falownik:** napięcie sieciowe niech podłącza tylko fachowiec.\n\n## Co robi program\n- Stop zawsze zatrzymuje, także podczas jazdy, bazowania i makr.\n- Rozłączenie w trakcie zadania najpierw zatrzymuje maszynę.\n- Nic nie startuje samo; Start to zawsze osobne kliknięcie.\n- Automatyczne ruchy najpierw podnoszą Z.",
   "hb.trouble.title": "Gdy coś nie działa",
-  "hb.trouble.body": "## Płytka nie jest znajdowana\n- Wypróbuj inny kabel USB (niektóre tylko ładują) i inne gniazdo.\n- Zainstaluj sterownik układu USB (CH340, CP210x).\n- Żaden inny program nie może mieć otwartego portu.\n\n## Maszyna zgłasza alarm\nKonsola pokazuje alarm z wyjaśnieniem. Często pomaga bazowanie lub odblokowanie ($X) – wcześniej usuń przyczynę (np. wyzwoloną krańcówkę).\n\n## Wymiary się nie zgadzają\nSprawdź kroki na mm w **Konfiguracja → Ustawienia ($$)** i skontroluj punkt zerowy.\n\n## Zgłaszanie błędów\n**Zgłoś błąd** w oknie informacji (przycisk **i** w prawym górnym rogu) wypełnia raport z wersją i systemem (bez adresów IP i haseł); wysyłasz go dopiero Ty sam na GitHubie. Pytania i życzenia chętnie jako issue na GitHubie. Opisz dokładnie, co się stało, i dołącz konsolę."
+  "hb.trouble.body": "## Płytka nie jest znajdowana\n- Wypróbuj inny kabel USB (niektóre tylko ładują) i inne gniazdo.\n- Zainstaluj sterownik układu USB (CH340, CP210x).\n- Żaden inny program nie może mieć otwartego portu.\n\n## Maszyna zgłasza alarm\nKonsola pokazuje alarm z wyjaśnieniem. Często pomaga bazowanie lub odblokowanie ($X) – wcześniej usuń przyczynę (np. wyzwoloną krańcówkę).\n\n## Wymiary się nie zgadzają\nSprawdź kroki na mm w **Konfiguracja → Ustawienia ($$)** i skontroluj punkt zerowy.\n\n## Zgłaszanie błędów\n**Zgłoś błąd** w oknie informacji (przycisk **i** w prawym górnym rogu) wypełnia raport z wersją i systemem (bez adresów IP i haseł); wysyłasz go dopiero Ty sam na GitHubie. Pytania i życzenia chętnie jako issue na GitHubie. Opisz dokładnie, co się stało, i dołącz konsolę.",
+  "hb.ch.basics": "Podstawy",
+  "hb.ch.design": "Projektowanie",
+  "hb.ch.ops": "Obróbka",
+  "hb.ch.machine": "Maszyna",
+  "hb.ch.help": "Bezpieczeństwo i pomoc"
 }

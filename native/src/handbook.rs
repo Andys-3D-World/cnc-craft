@@ -5,12 +5,12 @@
 use crate::cmdsearch::fold_text;
 use crate::theme::{self, ACCENT, BG_INPUT, BORDER, MUTED, TEXT, W};
 use crate::App;
-use eframe::egui::{self, text::LayoutJob, vec2, Color32, Key, Modifiers, TextFormat};
+use eframe::egui::{self, text::LayoutJob, vec2, Align, Color32, Key, Layout, Modifiers, TextFormat};
 
 /// Seiten in der Reihenfolge des Inhaltsverzeichnisses
 pub const PAGES: [&str; 18] = [
-    "start", "screen", "draw", "edit", "files", "mill", "laser", "plasma", "relief", "generators", "sim", "connect", "run", "library",
-    "setup", "keys", "safety", "trouble",
+    "start", "screen", "keys", "draw", "edit", "files", "generators", "mill", "laser", "plasma", "relief", "sim", "connect", "run", "library",
+    "setup", "safety", "trouble",
 ];
 
 #[derive(Default)]
@@ -91,27 +91,38 @@ fn rich(line: &str, size: f32, col: Color32) -> LayoutJob {
     job
 }
 
-/// Text einer Seite zeigen
+/// Text einer Seite zeigen (in einer Spalte von oben nach unten)
 fn show_body(ui: &mut egui::Ui, body: &str) {
+    let col = TEXT.gamma_multiply(0.88);
     for block in body.split("\n\n") {
         for line in block.lines() {
             let line = line.trim_end();
             if let Some(h) = line.strip_prefix("## ") {
-                ui.add_space(6.0);
-                ui.label(egui::RichText::new(h).font(theme::font(12.5, W::Bold)).color(TEXT));
+                ui.add_space(8.0);
+                ui.label(egui::RichText::new(h).font(theme::font(13.5, W::Bold)).color(TEXT));
+                ui.add_space(2.0);
             } else if let Some(b) = line.strip_prefix("- ") {
                 ui.horizontal_top(|ui| {
-                    ui.add_space(6.0);
-                    ui.label(egui::RichText::new("•").font(theme::font(11.0, W::Bold)).color(ACCENT));
-                    ui.add(egui::Label::new(rich(b, 11.0, TEXT.gamma_multiply(0.9))).wrap());
+                    ui.add_space(4.0);
+                    ui.label(egui::RichText::new("•").font(theme::font(12.0, W::Bold)).color(ACCENT));
+                    ui.add_space(2.0);
+                    ui.add(egui::Label::new(rich(b, 11.6, col)).wrap());
                 });
+                ui.add_space(2.0);
             } else if !line.is_empty() {
-                ui.add(egui::Label::new(rich(line, 11.0, TEXT.gamma_multiply(0.9))).wrap());
+                ui.add(egui::Label::new(rich(line, 11.6, col)).wrap());
             }
         }
-        ui.add_space(7.0);
+        ui.add_space(8.0);
     }
 }
+
+/// Kapitel des Inhaltsverzeichnisses: Text und erste Seite (Nummer in PAGES)
+const CHAPTERS: [(&str, usize); 5] = [("hb.ch.basics", 0), ("hb.ch.design", 3), ("hb.ch.ops", 7), ("hb.ch.machine", 12), ("hb.ch.help", 16)];
+
+/// Breite des Inhaltsverzeichnisses und größte Breite des Textes (lesbar wie eine Buchseite)
+const LIST_W: f32 = 220.0;
+const TEXT_W: f32 = 640.0;
 
 impl App {
     /// Handbuch öffnen (Knopf „?“, F1, Befehlssuche)
@@ -137,80 +148,118 @@ impl App {
             return;
         }
         let pages = self.handbook_pages();
+        let chapters: Vec<(String, usize)> = CHAPTERS.iter().map(|(k, p)| (self.tx.t(k), *p)).collect();
+        let tx = &self.tx;
         let hb = &mut self.a2.hb;
         let mut open = true;
-        egui::Window::new(self.tx.t("hb.title"))
+        let screen = ctx.content_rect().size();
+        let size = vec2((LIST_W + TEXT_W + 60.0).min(screen.x - 40.0), 620f32.min(screen.y - 80.0));
+        egui::Window::new(tx.t("hb.title"))
             .id(egui::Id::unique("handbook"))
             .open(&mut open)
-            .default_size(vec2(760.0, 560.0))
-            .min_size(vec2(480.0, 320.0))
+            .default_size(size)
+            .min_size(vec2(520.0, 340.0))
             .resizable(true)
             .collapsible(false)
+            .scroll([false, false])
             .show(ctx, |ui| {
-                let resp = ui.add(
-                    egui::TextEdit::singleline(&mut hb.query)
-                        .desired_width(f32::INFINITY)
-                        .hint_text(egui::RichText::new(self.tx.t("hb.searchPh")).color(MUTED))
-                        .background_color(BG_INPUT),
-                );
-                if std::mem::take(&mut hb.focus) {
-                    resp.request_focus();
-                }
-                let hits = search(&pages, &hb.query);
-                // Enter springt zum besten Treffer
-                if resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
-                    if let Some(h) = hits.first() {
-                        hb.page = h.page;
-                        hb.query.clear();
+                let full = ui.available_rect_before_wrap();
+                // ---- links: Suche und Inhaltsverzeichnis bzw. Treffer
+                let left = egui::Rect::from_min_size(full.min, vec2(LIST_W, full.height()));
+                let mut picked = None;
+                ui.scope_builder(egui::UiBuilder::new().max_rect(left).layout(Layout::top_down(Align::LEFT)), |ui| {
+                    let resp = ui.add(
+                        egui::TextEdit::singleline(&mut hb.query)
+                            .desired_width(LIST_W - 8.0)
+                            .hint_text(egui::RichText::new(tx.t("hb.searchPh")).color(MUTED))
+                            .background_color(BG_INPUT),
+                    );
+                    if std::mem::take(&mut hb.focus) {
+                        resp.request_focus();
                     }
-                }
-                ui.add_space(4.0);
-                let h = ui.available_height();
-                ui.horizontal_top(|ui| {
-                    // links: Inhalt oder Treffer
-                    ui.allocate_ui(vec2(210.0, h), |ui| {
-                        egui::ScrollArea::vertical().id_salt("hb-list").auto_shrink([false, false]).show(ui, |ui| {
-                            ui.set_width(200.0);
-                            if hb.query.trim().is_empty() {
-                                for (k, (title, _)) in pages.iter().enumerate() {
-                                    let on = k == hb.page;
-                                    let t = egui::RichText::new(title).font(theme::font(11.0, if on { W::Bold } else { W::Regular }));
-                                    if ui.selectable_label(on, t).clicked() {
-                                        hb.page = k;
-                                    }
+                    let hits = search(&pages, &hb.query);
+                    // Enter springt zum besten Treffer
+                    if resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+                        if let Some(h) = hits.first() {
+                            picked = Some(h.page);
+                            hb.query.clear();
+                        }
+                    }
+                    ui.add_space(6.0);
+                    egui::ScrollArea::vertical().id_salt("hb-list").auto_shrink([false, false]).show(ui, |ui| {
+                        ui.set_width(LIST_W - 12.0);
+                        if hb.query.trim().is_empty() {
+                            for (k, (title, _)) in pages.iter().enumerate() {
+                                if let Some((ch, _)) = chapters.iter().find(|c| c.1 == k) {
+                                    ui.add_space(if k == 0 { 0.0 } else { 8.0 });
+                                    ui.label(egui::RichText::new(ch.to_uppercase()).font(theme::font(8.8, W::Bold)).color(MUTED));
+                                    ui.add_space(2.0);
                                 }
-                            } else if hits.is_empty() {
-                                ui.label(egui::RichText::new(self.tx.t("hb.none")).color(MUTED));
-                            } else {
-                                for hit in &hits {
-                                    let r = ui.selectable_label(hit.page == hb.page, egui::RichText::new(&pages[hit.page].0).font(theme::font(11.0, W::Bold)));
-                                    ui.label(egui::RichText::new(&hit.snippet).font(theme::font(9.6, W::Regular)).color(MUTED));
-                                    ui.add_space(4.0);
-                                    if r.clicked() {
-                                        hb.page = hit.page;
-                                    }
+                                let on = k == hb.page;
+                                let t = egui::RichText::new(title).font(theme::font(11.0, if on { W::Bold } else { W::Regular })).color(if on { TEXT } else { TEXT.gamma_multiply(0.8) });
+                                if ui.add_sized([LIST_W - 14.0, 22.0], egui::Button::selectable(on, t).right_text("").frame_when_inactive(false)).clicked() {
+                                    picked = Some(k);
                                 }
                             }
-                        });
-                    });
-                    ui.separator();
-                    // rechts: die Seite
-                    egui::ScrollArea::vertical().id_salt(("hb-page", hb.page)).auto_shrink([false, false]).show(ui, |ui| {
-                        let (title, body) = &pages[hb.page.min(pages.len() - 1)];
-                        ui.label(egui::RichText::new(title).font(theme::font(16.0, W::Bold)).color(TEXT));
-                        ui.add_space(2.0);
-                        ui.painter().hline(ui.min_rect().x_range(), ui.cursor().top(), egui::Stroke::new(1.0, BORDER));
-                        ui.add_space(8.0);
-                        show_body(ui, body);
-                        // weiter zur nächsten Seite
-                        if hb.page + 1 < pages.len() {
-                            ui.add_space(6.0);
-                            if ui.link(format!("{} →", pages[hb.page + 1].0)).clicked() {
-                                hb.page += 1;
+                        } else if hits.is_empty() {
+                            ui.label(egui::RichText::new(tx.t("hb.none")).color(MUTED));
+                        } else {
+                            for hit in &hits {
+                                let on = hit.page == hb.page;
+                                let t = egui::RichText::new(&pages[hit.page].0).font(theme::font(11.0, W::Bold));
+                                if ui.add_sized([LIST_W - 14.0, 22.0], egui::Button::selectable(on, t).right_text("").frame_when_inactive(false)).clicked() {
+                                    picked = Some(hit.page);
+                                }
+                                ui.add(egui::Label::new(egui::RichText::new(&hit.snippet).font(theme::font(9.6, W::Regular)).color(MUTED)).wrap());
+                                ui.add_space(6.0);
                             }
                         }
                     });
                 });
+                if let Some(k) = picked {
+                    hb.page = k;
+                }
+                // Trennlinie
+                let x = left.max.x + 10.0;
+                ui.painter().vline(x, full.y_range(), egui::Stroke::new(1.0, BORDER));
+                // ---- rechts: die Seite, lesbar breit, mit Zurück/Weiter
+                let right = egui::Rect::from_min_max(egui::pos2(x + 14.0, full.min.y), full.max);
+                ui.scope_builder(egui::UiBuilder::new().max_rect(right).layout(Layout::top_down(Align::LEFT)), |ui| {
+                    egui::ScrollArea::vertical().id_salt(("hb-page", hb.page)).auto_shrink([false, false]).show(ui, |ui| {
+                        let w = ui.available_width().min(TEXT_W);
+                        ui.set_max_width(w);
+                        let k = hb.page.min(pages.len() - 1);
+                        let (title, body) = &pages[k];
+                        if let Some((ch, _)) = chapters.iter().rev().find(|c| c.1 <= k) {
+                            ui.label(egui::RichText::new(ch.to_uppercase()).font(theme::font(8.8, W::Bold)).color(ACCENT));
+                        }
+                        ui.label(egui::RichText::new(title).font(theme::font(19.0, W::Bold)).color(TEXT));
+                        ui.add_space(6.0);
+                        let y = ui.cursor().top();
+                        ui.painter().hline(ui.cursor().left()..=ui.cursor().left() + w, y, egui::Stroke::new(1.0, BORDER));
+                        ui.add_space(12.0);
+                        show_body(ui, body);
+                        // Zurück / Weiter wie im Buch
+                        ui.add_space(4.0);
+                        let y = ui.cursor().top();
+                        ui.painter().hline(ui.cursor().left()..=ui.cursor().left() + w, y, egui::Stroke::new(1.0, BORDER));
+                        ui.add_space(8.0);
+                        ui.allocate_ui_with_layout(vec2(w, 24.0), Layout::left_to_right(Align::Center), |ui| {
+                            if k > 0 && ui.button(format!("← {}", pages[k - 1].0)).clicked() {
+                                hb.page = k - 1;
+                            }
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if k + 1 < pages.len() && ui.button(format!("{} →", pages[k + 1].0)).clicked() {
+                                    hb.page = k + 1;
+                                }
+                                ui.label(egui::RichText::new(format!("{} / {}", k + 1, pages.len())).font(theme::font(9.6, W::Regular)).color(MUTED));
+                            });
+                        });
+                        ui.add_space(8.0);
+                    });
+                });
+                // die ganze Fläche gehört dem Fenster (sonst schrumpft es auf den Inhalt)
+                ui.expand_to_include_rect(full);
             });
         if !open {
             self.a2.hb.open = false;
@@ -259,7 +308,7 @@ mod tests {
         for lang in ["de", "en", "fr", "es", "it", "nl", "pl"] {
             let p = format!("{}/../src/i18n/lang/{lang}.json", env!("CARGO_MANIFEST_DIR"));
             let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
-            for k in ["hb.title", "hb.searchPh", "hb.none", "hb.btnTip"] {
+            for k in ["hb.title", "hb.searchPh", "hb.none", "hb.btnTip", "hb.ch.basics", "hb.ch.design", "hb.ch.ops", "hb.ch.machine", "hb.ch.help"] {
                 assert!(v[k].as_str().is_some_and(|s| !s.is_empty()), "{lang} {k}");
             }
             for page in PAGES {

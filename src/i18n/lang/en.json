@@ -9225,7 +9225,7 @@
   "rlf.modelFlat": "[Relief] The model has no height in this view direction – nothing to recess.",
   "hb.title": "Manual",
   "hb.btnTip": "Manual (F1): guide to every part of the program, with search",
-  "hb.searchPh": "Search the manual … (Enter opens the best match)",
+  "hb.searchPh": "Search …",
   "hb.none": "Nothing found. Try another word.",
   "hb.start.title": "Getting started",
   "hb.start.body": "CNC Craft draws, calculates the toolpaths and controls the machine – for mills, lasers, plasma cutters, lathes and cutting plotters.\n\n## From idea to machine\n- **Draw or import** on the **Design** page.\n- **Choose the operation:** click a shape, then set type, depth and tool on the right under **Object**.\n- **Look at it** in the **Simulation** before anything moves.\n- **Connect** under **Machine → Connect**.\n- **Set the zero point**, frame the job, then press **Start**.\n\n## Which machine?\nEvery bed (the tabs below the drawing area) has its own machine type: mill, laser, plasma, lathe or plotter. The fields on the right and the G-code depend on it.\n\n## Trying it without a machine\nUnder **Machine → Connect** there is a demo mode with a simulated board. You can practise everything safely.\n\nOpen this help any time with **F1** or the **?** button at the top right.",
@@ -9262,5 +9262,10 @@
   "hb.safety.title": "Safety",
   "hb.safety.body": "A CNC machine can injure you. Software is no substitute for caution.\n\n## Always\n- A **real emergency stop switch** that cuts the power belongs on every machine. The Stop button in the program is not one.\n- Look at a new job in the **simulation** first, then try it without a workpiece or with low power.\n- Clamp the workpiece firmly, keep your hands away from the running tool.\n- **Laser:** safety glasses for the wavelength, extraction, never unattended, fire extinguisher ready.\n- **Plasma:** protect eyes and skin, watch out for sparks and fire.\n- **Spindle/inverter:** have mains voltage connected only by a qualified person.\n\n## What the program does\n- Stop always halts, also while moving, homing and running macros.\n- Disconnecting during a job stops it first.\n- Nothing starts by itself; Start is always a click of its own.\n- Automatic moves raise Z first.",
   "hb.trouble.title": "When something does not work",
-  "hb.trouble.body": "## Board is not found\n- Try another USB cable (some only charge) and another port.\n- Install the driver for the USB chip (CH340, CP210x).\n- No other program may have the port open.\n\n## Machine reports an alarm\nThe console shows the alarm with an explanation. Homing or unlocking ($X) often helps – but fix the cause first (e.g. a triggered limit switch).\n\n## Sizes are wrong\nCheck steps per mm under **Set up → Settings ($$)** and check the zero point.\n\n## Reporting a bug\n**Report a bug** in the info window (the **i** button at the top right) fills in a report with version and system (without IP addresses and passwords); only you send it, on GitHub. Questions and wishes are welcome as an issue on GitHub. Please describe exactly what happened and include the console."
+  "hb.trouble.body": "## Board is not found\n- Try another USB cable (some only charge) and another port.\n- Install the driver for the USB chip (CH340, CP210x).\n- No other program may have the port open.\n\n## Machine reports an alarm\nThe console shows the alarm with an explanation. Homing or unlocking ($X) often helps – but fix the cause first (e.g. a triggered limit switch).\n\n## Sizes are wrong\nCheck steps per mm under **Set up → Settings ($$)** and check the zero point.\n\n## Reporting a bug\n**Report a bug** in the info window (the **i** button at the top right) fills in a report with version and system (without IP addresses and passwords); only you send it, on GitHub. Questions and wishes are welcome as an issue on GitHub. Please describe exactly what happened and include the console.",
+  "hb.ch.basics": "Basics",
+  "hb.ch.design": "Designing",
+  "hb.ch.ops": "Machining",
+  "hb.ch.machine": "Machine",
+  "hb.ch.help": "Safety and help"
 }
