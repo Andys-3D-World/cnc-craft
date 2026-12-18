@@ -9217,5 +9217,10 @@
   "cm.autoModes": "Bearbeitung vorschlagen",
   "tip.cmd.autoModes": "Bearbeitung vorschlagen: offene Linien „auf der Linie“, Umrisse „außen“, Löcher darin „innen“ (für die Auswahl, ohne Auswahl für alles; Texte bleiben)",
   "auto.done": "[Bearbeitung] Vorschlag gesetzt: {out} außen, {in} innen, {line} auf der Linie ({changed} geändert). Rückgängig mit Strg+Z.",
-  "auto.none": "[Bearbeitung] Keine Form gefunden, für die es einen Vorschlag gibt (Texte und Bilder bleiben, wie sie sind)."
+  "auto.none": "[Bearbeitung] Keine Form gefunden, für die es einen Vorschlag gibt (Texte und Bilder bleiben, wie sie sind).",
+  "rlf.modelBtn": "Als Vertiefung",
+  "rlf.modelBtnTip": "Fräst die Form des Modells in die Platte hinein (wie eine Gussform oder ein Fach, in das das Teil passt). Öffnet das Relief-Fenster mit „Umkehren“; ohne Haken wird das Modell erhaben.",
+  "rlf.titleModel": "3D-Modell als Vertiefung",
+  "rlf.modelHint": "Gefräst wird die Oberseite des Modells, von oben gesehen: was darunter hängt (Hinterschnitte), kann nicht entstehen. „Umkehren“ an = Vertiefung, aus = erhaben. Tiefe = Höhe des Modells; ein Kugelfräser bildet Rundungen am besten ab.",
+  "rlf.modelFlat": "[Relief] Das Modell hat in dieser Blickrichtung keine Höhe – nichts zum Vertiefen."
 }

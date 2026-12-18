@@ -106,6 +106,28 @@ impl ReliefWin {
         let small = relief::resample_gray(&gray, w, h, pw, ph);
         ReliefWin::new(name, Src::Image { gray, w, h, small, pw, ph }, "rlf.titleImage", "rlf.honest")
     }
+    /// 3D-Modell als Vertiefung: Oberseite als Graubild, Maße und Tiefe vom Modell, „Umkehren“ an (Modell fräst sich ein)
+    pub fn from_model(name: String, pos: &[f32]) -> Option<Self> {
+        let (gray, w, h, size) = relief::mesh_top_gray(pos, 800)?;
+        let k = 1f64.min(480.0 / w.max(h) as f64);
+        let pw = 2f64.max(crate::jsmath::js_round(w as f64 * k)) as usize;
+        let ph = 2f64.max(crate::jsmath::js_round(h as f64 * k)) as usize;
+        let small = relief::resample_gray(&gray, w, h, pw, ph);
+        let mut win = ReliefWin::new(name, Src::Image { gray, w, h, small, pw, ph }, "rlf.titleModel", "rlf.modelHint");
+        let r2 = |v: f64| (v * 100.0).round() / 100.0;
+        for (k, v) in [("w", r2(size[0])), ("h", r2(size[1])), ("depth", r2(size[2]).clamp(0.01, 200.0))] {
+            win.o.set(k, serde_json::json!(v));
+        }
+        for k in ["contrast", "gamma"] {
+            win.o.set(k, serde_json::json!(1));
+        }
+        for k in ["sharpen", "steps", "cutoff", "border", "fade"] {
+            win.o.set(k, serde_json::json!(0));
+        }
+        win.o.set("invert", serde_json::json!(true));
+        win.o.set("smooth", serde_json::json!(0));
+        Some(win)
+    }
     pub fn from_loops(name: String, loops: Vec<Vec<relief::VPt>>) -> Self {
         let b = rc::loop_bounds(&loops);
         ReliefWin::new(name, Src::Vector { loops, b }, "rlf.titleVector", "rlf.vectorHint")
@@ -367,6 +389,24 @@ fn pick(ui: &mut egui::Ui, tx: &Texts, w: &mut ReliefWin, key: &str, label: &str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// a 40 × 20 plate with a 10 mm block on top: as a recess the block is the deepest part, the plate around stays at the top
+    #[test]
+    fn model_as_recess() {
+        fn face(x0: f32, y0: f32, x1: f32, y1: f32, z: f32) -> Vec<f32> {
+            vec![x0, y0, z, x1, y0, z, x1, y1, z, x0, y0, z, x1, y1, z, x0, y1, z]
+        }
+        let mut pos = face(0.0, 0.0, 40.0, 20.0, 0.0);
+        pos.extend(face(15.0, 5.0, 25.0, 15.0, 10.0));
+        let w = ReliefWin::from_model("m.stl".into(), &pos).unwrap();
+        assert_eq!((w.o.n("w"), w.o.n("h"), w.o.n("depth"), w.o.b("invert")), (40.0, 20.0, 10.0, true));
+        let b = rc::build(&w.o, &w.src, 81.0, false).unwrap();
+        let f = &b.field;
+        let at = |x: f64, y: f64| f.z[(y / f.h * (f.ny - 1) as f64).round() as usize * f.nx + (x / f.w * (f.nx - 1) as f64).round() as usize] as f64;
+        assert!((at(20.0, 10.0) + 10.0).abs() < 0.2, "block centre {}", at(20.0, 10.0));
+        assert!(at(5.0, 10.0).abs() < 0.2, "plate {}", at(5.0, 10.0));
+        assert!(ReliefWin::from_model("flat".into(), &face(0.0, 0.0, 1.0, 1.0, 0.0)).is_none());
+    }
 
     /// ohne Bildschirm: das Fenster zeichnet die 3D-Vorschau, „Weiter“ rechnet im Hintergrund das volle Relief
     #[test]

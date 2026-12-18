@@ -9217,5 +9217,10 @@
   "cm.autoModes": "Proponer el mecanizado",
   "tip.cmd.autoModes": "Proponer el mecanizado: líneas abiertas «sobre la línea», contornos «exterior», agujeros «interior» (para la selección, o todo si no hay nada seleccionado; el texto se queda)",
   "auto.done": "[Mecanizado] Propuesta aplicada: {out} exterior, {in} interior, {line} sobre la línea ({changed} cambiados). Deshacer con Ctrl+Z.",
-  "auto.none": "[Mecanizado] No hay ninguna forma para la que proponer algo (el texto y las imágenes se quedan como están)."
+  "auto.none": "[Mecanizado] No hay ninguna forma para la que proponer algo (el texto y las imágenes se quedan como están).",
+  "rlf.modelBtn": "Como hueco",
+  "rlf.modelBtnTip": "Fresa la forma del modelo dentro de la placa (como un molde o un hueco en el que encaja la pieza). Abre la ventana Relieve con «Invertir»; sin la marca el modelo queda en relieve.",
+  "rlf.titleModel": "Modelo 3D como hueco",
+  "rlf.modelHint": "Se fresa la parte de arriba del modelo, vista desde arriba: lo que queda debajo (rebajes) no se puede hacer. «Invertir» activado = hueco, desactivado = relieve. Profundidad = altura del modelo; una fresa esférica reproduce mejor las curvas.",
+  "rlf.modelFlat": "[Relieve] El modelo no tiene altura en esta dirección de vista: nada que vaciar."
 }

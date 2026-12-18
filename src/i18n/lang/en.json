@@ -9217,5 +9217,10 @@
   "cm.autoModes": "Suggest milling",
   "tip.cmd.autoModes": "Suggest milling: open lines \"on the line\", outlines \"outside\", holes in them \"inside\" (for the selection, or everything when nothing is selected; text stays)",
   "auto.done": "[Milling] Suggestion set: {out} outside, {in} inside, {line} on the line ({changed} changed). Undo with Ctrl+Z.",
-  "auto.none": "[Milling] No shape found to suggest anything for (text and pictures stay as they are)."
+  "auto.none": "[Milling] No shape found to suggest anything for (text and pictures stay as they are).",
+  "rlf.modelBtn": "As a recess",
+  "rlf.modelBtnTip": "Mills the shape of the model into the sheet (like a mould or a pocket the part fits into). Opens the relief window with \"Invert\"; untick it to get the model raised.",
+  "rlf.titleModel": "3D model as a recess",
+  "rlf.modelHint": "The top of the model is milled, as seen from above: anything hanging underneath (undercuts) can't be made. \"Invert\" on = recess, off = raised. Depth = height of the model; a ball-nose cutter gives the best curves.",
+  "rlf.modelFlat": "[Relief] The model has no height in this view direction – nothing to recess."
 }

@@ -9217,5 +9217,10 @@
   "cm.autoModes": "Proponi la lavorazione",
   "tip.cmd.autoModes": "Proponi la lavorazione: linee aperte «sulla linea», contorni «esterno», fori «interno» (per la selezione, o tutto senza selezione; il testo resta)",
   "auto.done": "[Lavorazione] Proposta applicata: {out} esterno, {in} interno, {line} sulla linea ({changed} modificati). Annulla con Ctrl+Z.",
-  "auto.none": "[Lavorazione] Nessuna forma per cui proporre qualcosa (testo e immagini restano come sono)."
+  "auto.none": "[Lavorazione] Nessuna forma per cui proporre qualcosa (testo e immagini restano come sono).",
+  "rlf.modelBtn": "Come incavo",
+  "rlf.modelBtnTip": "Fresa la forma del modello nella lastra (come uno stampo o un alloggiamento in cui entra il pezzo). Apre la finestra Rilievo con «Inverti»; senza spunta il modello è in rilievo.",
+  "rlf.titleModel": "Modello 3D come incavo",
+  "rlf.modelHint": "Si fresa il lato superiore del modello, visto dall'alto: ciò che sta sotto (sottosquadri) non si può fare. «Inverti» attivo = incavo, spento = rilievo. Profondità = altezza del modello; una fresa sferica riproduce meglio le curve.",
+  "rlf.modelFlat": "[Rilievo] Il modello non ha altezza in questa direzione di vista: niente da incavare."
 }

@@ -24,6 +24,8 @@ pub enum Next {
     Cam3d(Arc<Model>, String),
     Layers(Arc<Model>, String, f64),
     Edit(Arc<Model>),
+    /// Oberseite als Vertiefung (Relief-Fenster mit „Umkehren“)
+    Recess(Arc<Model>, String),
 }
 
 /// Fenster „3D-Modell in 2D umwandeln“
@@ -368,6 +370,9 @@ impl App {
                 if mill && !re && ui.button(no_icons(&tx.t("c3d.open"))).on_hover_text(tx.t("c3d.openTip")).clicked() {
                     act = Act::Next(0);
                 }
+                if mill && !re && ui.button(no_icons(&tx.t("rlf.modelBtn"))).on_hover_text(tx.t("rlf.modelBtnTip")).clicked() {
+                    act = Act::Next(3);
+                }
                 if !re && ui.button(no_icons(&tx.t("stl.lay.btn"))).on_hover_text(tx.t("stl.lay.openTip")).clicked() {
                     act = Act::Next(1);
                 }
@@ -395,6 +400,7 @@ impl App {
                 let next = match k {
                     0 => Next::Cam3d(w.model.clone(), w.view.clone()),
                     1 => Next::Layers(w.model.clone(), w.view.clone(), w.pct() / 100.0),
+                    3 => Next::Recess(w.model.clone(), w.view.clone()),
                     _ => Next::Edit(w.model.clone()),
                 };
                 // Reparieren: das Import-Fenster bleibt darunter offen, bis „Übernehmen“ es ersetzt
@@ -481,6 +487,13 @@ impl App {
             },
             Next::Layers(m, view, scale) => self.open_layers(m, &view, scale),
             Next::Edit(m) => self.mesh_edit_open(&m.name, &m.positions),
+            Next::Recess(m, view) => match mc::view_positions(&m.welded, &view) {
+                Ok(pos) => match crate::reliefwin::ReliefWin::from_model(m.name.clone(), &pos) {
+                    Some(w) => self.iw.relief = Some(w),
+                    None => self.log(self.tx.t("rlf.modelFlat")),
+                },
+                Err(e) => self.log(self.tx.tv("stl.loadError", &[("e", e)])),
+            },
         }
     }
 }

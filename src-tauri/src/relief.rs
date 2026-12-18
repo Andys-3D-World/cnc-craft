@@ -434,6 +434,69 @@ pub fn gray_to_field(gray: &[f32], sw: usize, sh: usize, o: &ImageReliefOpts) ->
     (HeightField { nx, ny, w: o.w, h: o.h, z }, flat)
 }
 
+// ---- 3D-Modell als Bild ----
+
+/// Oberseite eines 3D-Modells (Dreiecke, 9 Zahlen je Dreieck, Z oben) als Graubild: hell = hoch, außerhalb des Modells
+/// schwarz (= Unterkante). Die längere Seite bekommt `long` Bildpunkte. Ergebnis: Grauwerte (Zeile 0 = größtes Y wie ein
+/// Bild), Breite, Höhe, Maße des Modells in X, Y, Z. Mit „Umkehren“ im Relief-Fenster wird daraus eine Vertiefung.
+#[allow(dead_code)] // nur das Programm ohne Tauri (Fenster 3D-Modell → Vertiefung)
+pub fn mesh_top_gray(pos: &[f32], long: usize) -> Option<(Vec<f32>, usize, usize, [f64; 3])> {
+    let tris = pos.len() / 9;
+    if tris == 0 || long < 2 {
+        return None;
+    }
+    let (mut b0, mut b1) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+    for q in pos.chunks_exact(3) {
+        for k in 0..3 {
+            let v = q[k] as f64;
+            if !v.is_finite() {
+                return None;
+            }
+            b0[k] = b0[k].min(v);
+            b1[k] = b1[k].max(v);
+        }
+    }
+    let size = [b1[0] - b0[0], b1[1] - b0[1], b1[2] - b0[2]];
+    if size[0] <= 1e-9 || size[1] <= 1e-9 || size[2] <= 1e-9 {
+        return None;
+    }
+    let cell = size[0].max(size[1]) / (long - 1) as f64;
+    let w = ((size[0] / cell).round() as usize + 1).max(2);
+    let h = ((size[1] / cell).round() as usize + 1).max(2);
+    let mut top = vec![f64::NEG_INFINITY; w * h];
+    for t in pos.chunks_exact(9) {
+        let p: Vec<[f64; 3]> = (0..3).map(|k| [t[k * 3] as f64 - b0[0], t[k * 3 + 1] as f64 - b0[1], t[k * 3 + 2] as f64 - b0[2]]).collect();
+        let det = (p[1][1] - p[2][1]) * (p[0][0] - p[2][0]) + (p[2][0] - p[1][0]) * (p[0][1] - p[2][1]);
+        if det.abs() < 1e-12 {
+            continue; // senkrecht stehend: von oben nicht zu sehen
+        }
+        let i0 = (p.iter().map(|q| q[0]).fold(f64::INFINITY, f64::min) / cell).floor().max(0.0) as usize;
+        let i1 = ((p.iter().map(|q| q[0]).fold(f64::NEG_INFINITY, f64::max) / cell).ceil() as usize).min(w - 1);
+        let j0 = (p.iter().map(|q| q[1]).fold(f64::INFINITY, f64::min) / cell).floor().max(0.0) as usize;
+        let j1 = ((p.iter().map(|q| q[1]).fold(f64::NEG_INFINITY, f64::max) / cell).ceil() as usize).min(h - 1);
+        for j in j0..=j1 {
+            let y = j as f64 * cell;
+            for i in i0..=i1 {
+                let x = i as f64 * cell;
+                let a = ((p[1][1] - p[2][1]) * (x - p[2][0]) + (p[2][0] - p[1][0]) * (y - p[2][1])) / det;
+                let b = ((p[2][1] - p[0][1]) * (x - p[2][0]) + (p[0][0] - p[2][0]) * (y - p[2][1])) / det;
+                let c = 1.0 - a - b;
+                const E: f64 = -1e-9;
+                if a < E || b < E || c < E {
+                    continue;
+                }
+                let z = a * p[0][2] + b * p[1][2] + c * p[2][2];
+                let k = (h - 1 - j) * w + i;
+                if z > top[k] {
+                    top[k] = z;
+                }
+            }
+        }
+    }
+    let gray = top.iter().map(|z| if z.is_finite() { (z / size[2]).clamp(0.0, 1.0) as f32 } else { 0.0 }).collect();
+    Some((gray, w, h, size))
+}
+
 // ---- Vektoren ----
 
 #[derive(Deserialize, Serialize, Clone, Copy, Debug, PartialEq)]
@@ -796,6 +859,26 @@ pub fn split_body(body: &[u8]) -> Result<(Head, Vec<f32>), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// a 20 × 10 × 4 box on its side: the top is white, the picture keeps the aspect, outside a smaller box stays black
+    #[test]
+    fn model_top_as_picture() {
+        fn bx(x0: f32, y0: f32, x1: f32, y1: f32, z: f32) -> Vec<f32> {
+            // top face (two triangles) and the bottom corners for the height range
+            vec![x0, y0, z, x1, y0, z, x1, y1, z, x0, y0, z, x1, y1, z, x0, y1, z]
+        }
+        let mut pos = bx(0.0, 0.0, 20.0, 10.0, 0.0);
+        pos.extend(bx(5.0, 2.0, 10.0, 8.0, 4.0));
+        let (g, w, h, size) = mesh_top_gray(&pos, 41).unwrap();
+        assert_eq!((w, h), (41, 21));
+        assert_eq!(size, [20.0, 10.0, 4.0]);
+        // middle of the raised block: white; plate: 0 (its height is the bottom); row 0 is the top (y = 10)
+        let at = |x: f64, y: f64| g[(h - 1 - (y * 2.0) as usize) * w + (x * 2.0) as usize];
+        assert_eq!(at(7.5, 5.0), 1.0);
+        assert_eq!(at(15.0, 5.0), 0.0);
+        assert!(mesh_top_gray(&[], 10).is_none());
+        assert!(mesh_top_gray(&bx(0.0, 0.0, 1.0, 1.0, 0.0), 10).is_none(), "flat model has no height");
+    }
 
     /// new filters: off = same field as before; steps give only n heights; cutoff keeps the dark part at the bottom
     #[test]

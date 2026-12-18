@@ -9217,5 +9217,10 @@
   "cm.autoModes": "Bewerking voorstellen",
   "tip.cmd.autoModes": "Bewerking voorstellen: open lijnen „op de lijn”, omtrekken „buiten”, gaten daarin „binnen” (voor de selectie, of alles als niets geselecteerd is; tekst blijft)",
   "auto.done": "[Bewerking] Voorstel toegepast: {out} buiten, {in} binnen, {line} op de lijn ({changed} gewijzigd). Ongedaan maken met Ctrl+Z.",
-  "auto.none": "[Bewerking] Geen vorm gevonden om iets voor te stellen (tekst en afbeeldingen blijven zoals ze zijn)."
+  "auto.none": "[Bewerking] Geen vorm gevonden om iets voor te stellen (tekst en afbeeldingen blijven zoals ze zijn).",
+  "rlf.modelBtn": "Als uitsparing",
+  "rlf.modelBtnTip": "Freest de vorm van het model in de plaat (zoals een mal of een vak waar het onderdeel in past). Opent het reliëfvenster met „Omkeren”; zonder vinkje komt het model verhoogd.",
+  "rlf.titleModel": "3D-model als uitsparing",
+  "rlf.modelHint": "De bovenkant van het model wordt gefreesd, van boven gezien: wat eronder hangt (ondersnijdingen) kan niet ontstaan. „Omkeren” aan = uitsparing, uit = verhoogd. Diepte = hoogte van het model; een bolkopfrees geeft de mooiste rondingen.",
+  "rlf.modelFlat": "[Reliëf] Het model heeft in deze kijkrichting geen hoogte – niets uit te sparen."
 }

@@ -9217,5 +9217,10 @@
   "cm.autoModes": "Zaproponuj obróbkę",
   "tip.cmd.autoModes": "Zaproponuj obróbkę: otwarte linie „na linii”, obrysy „zewnątrz”, otwory w nich „wewnątrz” (dla zaznaczenia, a bez zaznaczenia dla wszystkiego; tekst zostaje)",
   "auto.done": "[Obróbka] Propozycja ustawiona: {out} zewnątrz, {in} wewnątrz, {line} na linii (zmieniono {changed}). Cofnij: Ctrl+Z.",
-  "auto.none": "[Obróbka] Nie znaleziono kształtu, dla którego można coś zaproponować (tekst i obrazy zostają bez zmian)."
+  "auto.none": "[Obróbka] Nie znaleziono kształtu, dla którego można coś zaproponować (tekst i obrazy zostają bez zmian).",
+  "rlf.modelBtn": "Jako wgłębienie",
+  "rlf.modelBtnTip": "Frezuje kształt modelu w płycie (jak forma albo gniazdo, w które pasuje część). Otwiera okno Relief z „Odwróć”; bez zaznaczenia model będzie wypukły.",
+  "rlf.titleModel": "Model 3D jako wgłębienie",
+  "rlf.modelHint": "Frezowana jest górna strona modelu, widziana z góry: to, co wisi pod spodem (podcięcia), nie powstanie. „Odwróć” włączone = wgłębienie, wyłączone = wypukłe. Głębokość = wysokość modelu; frez kulisty najlepiej oddaje zaokrąglenia.",
+  "rlf.modelFlat": "[Relief] Model nie ma wysokości w tym kierunku widoku – nie ma czego wgłębić."
 }

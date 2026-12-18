@@ -9217,5 +9217,10 @@
   "cm.autoModes": "Proposer l'usinage",
   "tip.cmd.autoModes": "Proposer l'usinage : lignes ouvertes « sur la ligne », contours « extérieur », trous « intérieur » (pour la sélection, ou tout sans sélection ; le texte reste)",
   "auto.done": "[Usinage] Proposition appliquée : {out} extérieur, {in} intérieur, {line} sur la ligne ({changed} modifiés). Annuler avec Ctrl+Z.",
-  "auto.none": "[Usinage] Aucune forme à laquelle proposer quelque chose (le texte et les images restent tels quels)."
+  "auto.none": "[Usinage] Aucune forme à laquelle proposer quelque chose (le texte et les images restent tels quels).",
+  "rlf.modelBtn": "En creux",
+  "rlf.modelBtnTip": "Usine la forme du modèle dans la plaque (comme un moule ou un logement où la pièce s'emboîte). Ouvre la fenêtre Relief avec « Inverser » ; décochez-le pour un modèle en relief.",
+  "rlf.titleModel": "Modèle 3D en creux",
+  "rlf.modelHint": "C'est le dessus du modèle qui est usiné, vu d'en haut : ce qui est en dessous (contre-dépouilles) ne peut pas être réalisé. « Inverser » coché = creux, décoché = relief. Profondeur = hauteur du modèle ; une fraise hémisphérique rend le mieux les arrondis.",
+  "rlf.modelFlat": "[Relief] Le modèle n'a pas de hauteur dans cette direction de vue – rien à creuser."
 }
