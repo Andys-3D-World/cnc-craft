@@ -9365,5 +9365,20 @@
   "part.stand": "Pieds pour le poser",
   "part.thick": "Épaisseur de toutes les couches",
   "part.warn.noTextRoom": "Pas de place pour le texte – élargissez le cadre ou placez le texte au-dessus de la photo.",
-  "part.warn.heartPhoto": "Cœur : découpez la photo en forme de cœur – la couche du milieu montre le contour (un peu plus grand que la fenêtre)."
+  "part.warn.heartPhoto": "Cœur : découpez la photo en forme de cœur – la couche du milieu montre le contour (un peu plus grand que la fenêtre).",
+  "sb.shape.star": "Étoile",
+  "sb.shape.snowflake": "Flocon de neige",
+  "sb.shape.flower": "Fleur",
+  "sb.shape.bunny": "Lapin",
+  "sb.shape.butterfly": "Papillon",
+  "sb.shape.sun": "Soleil",
+  "sb.shape.shell": "Coquillage",
+  "sb.shape.leaf": "Feuille d'érable",
+  "sb.shape.acorn": "Gland",
+  "sb.shape.mushroom": "Champignon",
+  "sb.shape.bat": "Chauve-souris",
+  "lt.edge.spikes": "Pointes (soleil, étoiles)",
+  "lt.edge.leaves": "Feuilles (printemps, automne)",
+  "lt.edge.hearts": "Cœurs (amour, mariage)",
+  "part.shape.heart": "Cœur"
 }

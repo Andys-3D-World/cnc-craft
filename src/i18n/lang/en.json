@@ -9365,5 +9365,20 @@
   "part.stand": "Feet to stand it up",
   "part.thick": "Thickness of all layers",
   "part.warn.noTextRoom": "No room for the text – make the frame wider or put the text above the photo.",
-  "part.warn.heartPhoto": "Heart: cut the photo into a heart – the middle layer shows the outline (a little bigger than the window)."
+  "part.warn.heartPhoto": "Heart: cut the photo into a heart – the middle layer shows the outline (a little bigger than the window).",
+  "sb.shape.star": "Star",
+  "sb.shape.snowflake": "Snowflake",
+  "sb.shape.flower": "Flower",
+  "sb.shape.bunny": "Bunny",
+  "sb.shape.butterfly": "Butterfly",
+  "sb.shape.sun": "Sun",
+  "sb.shape.shell": "Shell",
+  "sb.shape.leaf": "Maple leaf",
+  "sb.shape.acorn": "Acorn",
+  "sb.shape.mushroom": "Mushroom",
+  "sb.shape.bat": "Bat",
+  "lt.edge.spikes": "Spikes (sun, stars)",
+  "lt.edge.leaves": "Leaves (spring, autumn)",
+  "lt.edge.hearts": "Hearts (love, wedding)",
+  "part.shape.heart": "Heart"
 }

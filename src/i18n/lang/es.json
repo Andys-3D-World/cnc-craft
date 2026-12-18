@@ -9365,5 +9365,20 @@
   "part.stand": "Pies para ponerlo de pie",
   "part.thick": "Grosor de todas las capas",
   "part.warn.noTextRoom": "No hay sitio para el texto: haz el marco más ancho o pon el texto encima de la foto.",
-  "part.warn.heartPhoto": "Corazón: recorta la foto en forma de corazón; la capa del medio muestra el contorno (algo más grande que la ventana)."
+  "part.warn.heartPhoto": "Corazón: recorta la foto en forma de corazón; la capa del medio muestra el contorno (algo más grande que la ventana).",
+  "sb.shape.star": "Estrella",
+  "sb.shape.snowflake": "Copo de nieve",
+  "sb.shape.flower": "Flor",
+  "sb.shape.bunny": "Conejo",
+  "sb.shape.butterfly": "Mariposa",
+  "sb.shape.sun": "Sol",
+  "sb.shape.shell": "Concha",
+  "sb.shape.leaf": "Hoja de arce",
+  "sb.shape.acorn": "Bellota",
+  "sb.shape.mushroom": "Seta",
+  "sb.shape.bat": "Murciélago",
+  "lt.edge.spikes": "Picos (sol, estrellas)",
+  "lt.edge.leaves": "Hojas (primavera, otoño)",
+  "lt.edge.hearts": "Corazones (amor, boda)",
+  "part.shape.heart": "Corazón"
 }

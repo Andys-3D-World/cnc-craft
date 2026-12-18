@@ -23,7 +23,7 @@ enum Ty {
 type Field = (&'static str, &'static str, Ty);
 
 const HOLES: [&str; 3] = ["0", "1", "2"];
-const KEY_SHAPES: [&str; 3] = ["pill", "round", "rect"];
+const KEY_SHAPES: [&str; 4] = ["pill", "round", "rect", "heart"];
 const FRAME_STYLES: [&str; 8] = ["plain", "rounded", "scallop", "petals", "sun", "leaves", "snow", "heart"];
 const TEXT_AT: [&str; 2] = ["bottom", "top"];
 
@@ -203,13 +203,15 @@ impl Generator for Small {
         super::form::card(ui, c.tx, "size");
         // Dicke nur mit Füßen wichtig, Textlage steht beim Text
         let stand = self.fields.iter().zip(&self.vals).any(|(f, v)| f.0 == "stand" && *v == Val::B(true));
+        // Herz-Anhänger: die Höhe ergibt sich aus der Breite
+        let heart = self.kind == "keychain" && self.fields.iter().zip(&self.vals).any(|(f, v)| f.0 == "shape" && *v == Val::S("heart".into()));
         for (f, v) in self.fields.iter().zip(self.vals.iter_mut()) {
             if f.0 == "textAt" {
                 continue;
             }
             match (f.2, v) {
                 (Ty::Num(_, lo, hi, step), Val::N(x)) => {
-                    super::num_on(ui, f.0 != "thick" || stand, tx.t(f.1), x, lo, hi, step, "mm");
+                    super::num_on(ui, (f.0 != "thick" || stand) && !(heart && f.0 == "height"), tx.t(f.1), x, lo, hi, step, "mm");
                 }
                 (Ty::Sel(_, list, prefix), Val::S(s)) => {
                     let opts: Vec<(String, String)> = list.iter().map(|k| (k.to_string(), if prefix.is_empty() { k.to_string() } else { tx.t(&format!("{prefix}{k}")) })).collect();

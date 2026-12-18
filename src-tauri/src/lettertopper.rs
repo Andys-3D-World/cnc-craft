@@ -215,6 +215,42 @@ fn topper_frame(o: &TopperOptions) -> Result<Frame, String> {
         }
     } else if o.edge == "double" {
         lines = outline_lines(&inset(&outer, ring_w / 2.0)?);
+    } else if matches!(o.edge.as_str(), "spikes" | "leaves" | "hearts") {
+        // Jahreszeiten-Ränder: kleine Zacken (Sonne, Sterne), Blätter oder Herzen, nach außen gerichtet
+        let rb = mx(2.0, ring_w * 0.7);
+        let step = match o.edge.as_str() {
+            "spikes" => rb * 1.9,
+            "leaves" => rb * 1.7,
+            _ => rb * 2.3,
+        };
+        for [x, y] in along(&base, step) {
+            let h = hypot2(x, y);
+            let l = if h == 0.0 || h.is_nan() { 1.0 } else { h };
+            let (nx, ny) = (x / l, y / l);
+            let (tx, ty) = (-ny, nx);
+            let at = |u: f64, v: f64| [x + nx * u + tx * v, y + ny * u + ty * v];
+            let pts: Vec<XY> = match o.edge.as_str() {
+                "spikes" => vec![at(-rb * 0.6, -rb), at(rb * 1.7, 0.0), at(-rb * 0.6, rb)],
+                "leaves" => (0..28)
+                    .map(|i| {
+                        let a = i as f64 / 28.0 * std::f64::consts::TAU;
+                        let (c, sn) = (a.cos(), a.sin());
+                        at(rb * 0.5 + rb * 1.25 * c, rb * 0.6 * sn * sn.abs().sqrt())
+                    })
+                    .collect(),
+                _ => (0..40)
+                    .map(|i| {
+                        let t = i as f64 / 40.0 * std::f64::consts::TAU;
+                        let st = t.sin();
+                        let (hx, hy) = (16.0 * st * st * st, 13.0 * t.cos() - 5.0 * (2.0 * t).cos() - 2.0 * (3.0 * t).cos() - (4.0 * t).cos());
+                        let k = rb * 1.15 / 16.0;
+                        // aufrecht (nicht gedreht), etwas nach außen versetzt
+                        [x + nx * rb * 0.5 + hx * k, y + ny * rb * 0.5 + (hy + 2.0) * k]
+                    })
+                    .collect(),
+            };
+            parts.push(poly(&pts));
+        }
     }
     let ring = union_many(&parts);
     let ob = bounds(&opening);
@@ -412,5 +448,37 @@ mod tests {
             assert_eq!(crate::ornament::same_keys(&got, &c["want"], ""), None, "{name}: fields");
         }
         println!("{} letter toppers the same as letterTopper.ts, all point for point", cases.len());
+    }
+
+    fn area_of(m: &Multi) -> f64 {
+        m.iter()
+            .flat_map(|p| p.iter().enumerate().map(|(i, r)| {
+                let a: f64 = r.windows(2).map(|w| w[0][0] * w[1][1] - w[1][0] * w[0][1]).sum::<f64>().abs() / 2.0;
+                if i == 0 { a } else { -a }
+            }))
+            .sum()
+    }
+
+    /// the season edges (spikes, leaves, hearts) grow from the ring and stay one piece with it, on every frame shape
+    #[test]
+    fn season_edges_stay_one_piece() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures");
+        let mut text = String::new();
+        flate2::read::GzDecoder::new(std::fs::File::open(dir.join("lettertopper-cases.json.gz")).unwrap()).read_to_string(&mut text).unwrap();
+        let cases: Vec<Value> = serde_json::from_str(&text).unwrap();
+        let base: Job = serde_json::from_value(cases[0]["job"].clone()).unwrap();
+        for shape in ["oval", "circle", "square", "hexagon", "heart"] {
+            let mut plain = base.o.clone();
+            plain.shape = shape.into();
+            plain.edge = "plain".into();
+            let area0 = area_of(&topper_frame(&plain).unwrap().ring);
+            for edge in ["spikes", "leaves", "hearts"] {
+                let mut o = plain.clone();
+                o.edge = edge.into();
+                let f = topper_frame(&o).unwrap();
+                assert_eq!(f.ring.len(), 1, "{shape} {edge}: one piece");
+                assert!(area_of(&f.ring) > area0 * 1.05, "{shape} {edge}: edge adds material");
+            }
+        }
     }
 }

@@ -9365,5 +9365,20 @@
   "part.stand": "Piedini per appoggiarlo",
   "part.thick": "Spessore di tutti gli strati",
   "part.warn.noTextRoom": "Non c'è spazio per il testo: allarga la cornice o metti il testo sopra la foto.",
-  "part.warn.heartPhoto": "Cuore: ritaglia la foto a forma di cuore – lo strato centrale mostra il contorno (un po' più grande della finestra)."
+  "part.warn.heartPhoto": "Cuore: ritaglia la foto a forma di cuore – lo strato centrale mostra il contorno (un po' più grande della finestra).",
+  "sb.shape.star": "Stella",
+  "sb.shape.snowflake": "Fiocco di neve",
+  "sb.shape.flower": "Fiore",
+  "sb.shape.bunny": "Coniglio",
+  "sb.shape.butterfly": "Farfalla",
+  "sb.shape.sun": "Sole",
+  "sb.shape.shell": "Conchiglia",
+  "sb.shape.leaf": "Foglia d'acero",
+  "sb.shape.acorn": "Ghianda",
+  "sb.shape.mushroom": "Fungo",
+  "sb.shape.bat": "Pipistrello",
+  "lt.edge.spikes": "Punte (sole, stelle)",
+  "lt.edge.leaves": "Foglie (primavera, autunno)",
+  "lt.edge.hearts": "Cuori (amore, nozze)",
+  "part.shape.heart": "Cuore"
 }

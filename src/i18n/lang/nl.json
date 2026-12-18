@@ -9365,5 +9365,20 @@
   "part.stand": "Voetjes om neer te zetten",
   "part.thick": "Dikte van alle lagen",
   "part.warn.noTextRoom": "Geen ruimte voor de tekst – maak de lijst breder of zet de tekst boven de foto.",
-  "part.warn.heartPhoto": "Hart: knip de foto in hartvorm – de middelste laag toont de omtrek (iets groter dan het venster)."
+  "part.warn.heartPhoto": "Hart: knip de foto in hartvorm – de middelste laag toont de omtrek (iets groter dan het venster).",
+  "sb.shape.star": "Ster",
+  "sb.shape.snowflake": "Sneeuwvlok",
+  "sb.shape.flower": "Bloem",
+  "sb.shape.bunny": "Haas",
+  "sb.shape.butterfly": "Vlinder",
+  "sb.shape.sun": "Zon",
+  "sb.shape.shell": "Schelp",
+  "sb.shape.leaf": "Esdoornblad",
+  "sb.shape.acorn": "Eikel",
+  "sb.shape.mushroom": "Paddenstoel",
+  "sb.shape.bat": "Vleermuis",
+  "lt.edge.spikes": "Punten (zon, sterren)",
+  "lt.edge.leaves": "Bladeren (lente, herfst)",
+  "lt.edge.hearts": "Hartjes (liefde, bruiloft)",
+  "part.shape.heart": "Hart"
 }

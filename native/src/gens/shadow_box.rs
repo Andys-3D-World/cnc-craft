@@ -15,8 +15,8 @@ use crate::themes::{self, Key};
 use eframe::egui;
 use serde_json::{json, Value};
 
-/// BOX_SHAPES aus shadowBox.ts
-const BOX_SHAPES: [&str; 8] = ["arch", "bell", "ball", "heart", "tree", "egg", "pumpkin", "ghost"];
+/// BOX_SHAPES aus shadowBox.ts, dazu Formen der Jahreszeiten aus der Anhänger-Sammlung (ornament_body)
+const BOX_SHAPES: [&str; 19] = ["arch", "bell", "ball", "heart", "tree", "egg", "pumpkin", "ghost", "star", "snowflake", "flower", "bunny", "butterfly", "sun", "shell", "leaf", "acorn", "mushroom", "bat"];
 /// SCENE_KINDS ohne „none“
 const SCENES: [&str; 9] = ["hills", "trees", "village", "gifts", "easter", "spring", "summer", "autumn", "halloween"];
 const SKIES: [&str; 3] = ["engrave", "cut", "none"];

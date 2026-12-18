@@ -9365,5 +9365,20 @@
   "part.stand": "Nóżki do postawienia",
   "part.thick": "Grubość wszystkich warstw",
   "part.warn.noTextRoom": "Brak miejsca na napis – poszerz ramkę albo umieść napis nad zdjęciem.",
-  "part.warn.heartPhoto": "Serce: wytnij zdjęcie w kształcie serca – środkowa warstwa pokazuje obrys (trochę większy niż okienko)."
+  "part.warn.heartPhoto": "Serce: wytnij zdjęcie w kształcie serca – środkowa warstwa pokazuje obrys (trochę większy niż okienko).",
+  "sb.shape.star": "Gwiazda",
+  "sb.shape.snowflake": "Płatek śniegu",
+  "sb.shape.flower": "Kwiat",
+  "sb.shape.bunny": "Zając",
+  "sb.shape.butterfly": "Motyl",
+  "sb.shape.sun": "Słońce",
+  "sb.shape.shell": "Muszla",
+  "sb.shape.leaf": "Liść klonu",
+  "sb.shape.acorn": "Żołądź",
+  "sb.shape.mushroom": "Grzyb",
+  "sb.shape.bat": "Nietoperz",
+  "lt.edge.spikes": "Szpice (słońce, gwiazdy)",
+  "lt.edge.leaves": "Liście (wiosna, jesień)",
+  "lt.edge.hearts": "Serduszka (miłość, ślub)",
+  "part.shape.heart": "Serce"
 }

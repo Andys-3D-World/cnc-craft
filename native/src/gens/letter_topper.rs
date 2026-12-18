@@ -19,7 +19,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 const SHAPES: [&str; 5] = ["oval", "circle", "square", "hexagon", "heart"];
-const EDGES: [&str; 4] = ["plain", "scallop", "beads", "double"];
+const EDGES: [&str; 7] = ["plain", "scallop", "beads", "double", "spikes", "leaves", "hearts"];
 const MOUNTS: [&str; 4] = ["stick", "hole", "garland", "none"];
 /// Abstand der Stecker auf dem Bett (lt_place)
 const GAP: f64 = 5.0;

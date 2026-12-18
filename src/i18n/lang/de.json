@@ -9365,5 +9365,20 @@
   "part.stand": "Füße zum Hinstellen",
   "part.thick": "Dicke aller Lagen",
   "part.warn.noTextRoom": "Kein Platz für den Text – Rahmen breiter machen oder den Text über das Foto setzen.",
-  "part.warn.heartPhoto": "Herz: das Foto in Herzform zuschneiden – die Mittellage zeigt den Umriss (etwas größer als das Fenster)."
+  "part.warn.heartPhoto": "Herz: das Foto in Herzform zuschneiden – die Mittellage zeigt den Umriss (etwas größer als das Fenster).",
+  "sb.shape.star": "Stern",
+  "sb.shape.snowflake": "Schneeflocke",
+  "sb.shape.flower": "Blume",
+  "sb.shape.bunny": "Hase",
+  "sb.shape.butterfly": "Schmetterling",
+  "sb.shape.sun": "Sonne",
+  "sb.shape.shell": "Muschel",
+  "sb.shape.leaf": "Ahornblatt",
+  "sb.shape.acorn": "Eichel",
+  "sb.shape.mushroom": "Pilz",
+  "sb.shape.bat": "Fledermaus",
+  "lt.edge.spikes": "Zacken (Sonne, Sterne)",
+  "lt.edge.leaves": "Blätter (Frühling, Herbst)",
+  "lt.edge.hearts": "Herzen (Liebe, Hochzeit)",
+  "part.shape.heart": "Herz"
 }

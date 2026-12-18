@@ -105,16 +105,29 @@ fn keychain_part(v: &Value) -> Result<Value, String> {
     let w = width / 2.0;
     let h = (if shape == "round" { width } else { height }) / 2.0;
     let r = hole_d / 2.0;
-    let body = if shape == "round" { circle_ring(0.0, 0.0, w) } else { rounded_rect(-w, -h, w, h, if shape == "pill" { h } else { mn(w, h) * 0.2 }) };
+    let heart = shape == "heart";
+    let body = if shape == "round" {
+        circle_ring(0.0, 0.0, w)
+    } else if heart {
+        // Herz so breit wie eingestellt (Höhe ergibt sich); Öse oben in der Mitte in der Kerbe
+        heart_in(w, w)
+    } else {
+        rounded_rect(-w, -h, w, h, if shape == "pill" { h } else { mn(w, h) * 0.2 })
+    };
     let eye_r = r + ring;
-    let eye_x = -w - r * 0.3;
-    let outer = polyclip::run(Op::Union, &[vec![vec![close(&body)]], vec![vec![close(&circle_ring(eye_x, 0.0, eye_r))]]])?;
+    let (eye_x, eye_y) = if heart {
+        let dip = body.iter().filter(|q| q[0].abs() < w * 0.03).fold(f64::NEG_INFINITY, |a, q| a.max(q[1]));
+        (0.0, dip + r * 0.6)
+    } else {
+        (-w - r * 0.3, 0.0)
+    };
+    let outer = polyclip::run(Op::Union, &[vec![vec![close(&body)]], vec![vec![close(&circle_ring(eye_x, eye_y, eye_r))]]])?;
     if ring < 2.0 {
         warnings.push("part.warn.ringThin");
     }
-    let hole = close(&circle_ring(eye_x, 0.0, r));
-    let m = if shape == "round" { w * 0.72 } else { w - mn(w, h) * 0.3 };
-    let hb = if shape == "round" { w * 0.42 } else { h * 0.68 };
+    let hole = close(&circle_ring(eye_x, eye_y, r));
+    let m = if shape == "round" { w * 0.72 } else if heart { w * 0.5 } else { w - mn(w, h) * 0.3 };
+    let hb = if shape == "round" { w * 0.42 } else if heart { w * 0.22 } else { h * 0.68 };
     let cut: Multi = outer
         .into_iter()
         .enumerate()
@@ -125,7 +138,7 @@ fn keychain_part(v: &Value) -> Result<Value, String> {
             p
         })
         .collect();
-    let tb = [-m + mx(0.0, eye_x + eye_r + 1.0 + m), -hb, m, hb];
+    let tb = if heart { [-m, -hb * 0.6, m, hb * 1.4] } else { [-m + mx(0.0, eye_x + eye_r + 1.0 + m), -hb, m, hb] };
     Ok(json!({ "parts": [part("keychain", &cut, Some(tb))], "warnings": warnings }))
 }
 
@@ -504,6 +517,21 @@ mod tests {
         assert_eq!((p.len(), p[3]["key"].as_str(), p[4]["key"].as_str()), (5, Some("foot"), Some("foot")));
         // the foot keeps one outline with the slot cut in from the top (no loose piece)
         assert_eq!(p[3]["cut"].as_array().unwrap().len(), 1);
+    }
+
+    /// heart key ring: one outline with the eyelet hole at the top, the text box inside the heart
+    #[test]
+    fn heart_key_ring() {
+        let r = keychain_part(&json!({ "shape": "heart", "width": 50, "height": 30, "holeD": 5, "ring": 3 })).unwrap();
+        let cut: Multi = serde_json::from_value(r["parts"][0]["cut"].clone()).unwrap();
+        assert_eq!((cut.len(), cut[0].len()), (1, 2));
+        let hole = &cut[0][1];
+        assert!(hole.iter().all(|q| q[1] > 5.0), "eyelet at the top");
+        let b = &r["parts"][0]["textBox"];
+        let outline = &cut[0][0];
+        for (x, y) in [("x0", "y0"), ("x1", "y0"), ("x0", "y1"), ("x1", "y1")] {
+            assert!(in_ring([b[x].as_f64().unwrap(), b[y].as_f64().unwrap()], outline), "text box corner {x} {y}");
+        }
     }
 
     #[test]
