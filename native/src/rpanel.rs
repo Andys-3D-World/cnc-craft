@@ -141,6 +141,8 @@ pub struct Fields {
     /// eigener Vorschub für den Schlichtgang (mm/min), leer = der des Werkzeugs
     pub finish_feed: String,
     pub mill_dir: String,
+    /// offene Linie: "" = auf der Linie, "left" / "right" = daneben
+    pub line_side: String,
     pub lead_in: bool,
     pub lead_out: bool,
     pub lead_type: String,
@@ -174,6 +176,7 @@ impl Default for Fields {
             start_mm: "2".into(),
             finish: "0".into(),
             finish_feed: String::new(),
+            line_side: String::new(),
             mill_dir: String::new(),
             lead_in: false,
             lead_out: false,
@@ -208,6 +211,7 @@ pub enum Edit {
     Start,
     Finish,
     FinishFeed,
+    LineSide,
     MillDir,
     Lead,
     Tro,
@@ -225,6 +229,11 @@ fn tro_fits(s: &Value) -> bool {
     let m = s.get("millingMode").and_then(Value::as_str).filter(|m| !m.is_empty()).unwrap_or("outside");
     let ty = s.get("type").and_then(Value::as_str).unwrap_or("");
     (m == "outside" || m == "inside") && (ty == "circle" || (ty == "polyline" && s.get("closed") == Some(&Value::Bool(true))))
+}
+/// Fräsen neben der Linie: offene Linie oder Linienzug „auf der Linie“ (milljob.rs `side_path`; Bögen nicht)
+fn side_fits(s: &Value) -> bool {
+    let ty = s.get("type").and_then(Value::as_str).unwrap_or("");
+    flute_fits(s) && ty != "arc"
 }
 fn flute_fits(s: &Value) -> bool {
     if s.get("millingMode").and_then(Value::as_str).filter(|m| !m.is_empty()).unwrap_or("outside") != "on-line" {
@@ -290,6 +299,16 @@ pub fn apply(shapes: &mut [Value], sel: &BTreeSet<usize>, f: &Fields, e: Edit) -
                     "pocket" => put(s, "millStart", json!("pocket")),
                     "own" => put(s, "millStart", jn(mm)),
                     _ => del(s, "millStart"),
+                }
+            }
+        }
+        Edit::LineSide => {
+            let v = f.line_side.as_str();
+            for s in sel_mut(shapes, sel) {
+                if matches!(v, "left" | "right") && side_fits(s) {
+                    put(s, "lineSide", json!(v));
+                } else {
+                    del(s, "lineSide");
                 }
             }
         }
@@ -466,6 +485,7 @@ pub fn update(f: &mut Fields, sel: &[&Value], focused: &dyn Fn(&str) -> bool) {
     set("finish", &mut f.finish, fin.map_or("0".into(), js));
     let ff = num_of(s0.get("finishFeed")).filter(|v| *v > 0.0);
     set("finish_feed", &mut f.finish_feed, ff.map_or(String::new(), js));
+    f.line_side = s0.get("lineSide").and_then(Value::as_str).filter(|v| matches!(*v, "left" | "right")).unwrap_or("").to_string();
     f.mill_dir = crate::inputs::clean_mill_dir(s0.get("millDir").filter(|v| v.is_string()).unwrap_or(&Value::Null)).to_string();
     // leadOptions
     let has = shapes::truthy(s0.get("leadIn")) && s0.get("leadIn") == Some(&json!(true)) || s0.get("leadOut") == Some(&json!(true));
@@ -1196,6 +1216,13 @@ impl App {
         if row(ui, &tx.t("rp.finishFeed"), &tx.t("rp.finishFeedTip"), |ui| text_in(ui, "finish-feed", &mut f.finish_feed, 60.0, true, "")) {
             todo.push(Edit::FinishFeed);
         }
+        if sel.iter().any(|s| side_fits(s)) {
+            let side_opts = vec![(String::new(), tx.t("rp.lineSide.on")), ("left".into(), tx.t("rp.lineSide.left")), ("right".into(), tx.t("rp.lineSide.right"))];
+            if let Some(v) = row(ui, &tx.t("rp.lineSide"), &tx.t("rp.lineSideTip"), |ui| combo(ui, "line-side", &f.line_side, &side_opts, 110.0, true)) {
+                f.line_side = v;
+                todo.push(Edit::LineSide);
+            }
+        }
         let dir_opts = vec![(String::new(), tx.t("rp.millDir.default")), ("climb".into(), tx.t("rp.millDir.climb")), ("conventional".into(), tx.t("rp.millDir.conventional"))];
         if let Some(v) = row(ui, &tx.t("rp.millDir"), &tx.t("rp.millDirTip"), |ui| combo(ui, "mill-dir", &f.mill_dir, &dir_opts, 110.0, true)) {
             f.mill_dir = v;
@@ -1677,6 +1704,7 @@ mod tests {
                 "finish" => out.finish = t.unwrap(),
                 "finish_feed" => out.finish_feed = t.unwrap(),
                 "mill_dir" => out.mill_dir = t.unwrap(),
+                "line_side" => out.line_side = t.unwrap(),
                 "lead_in" => out.lead_in = b,
                 "lead_out" => out.lead_out = b,
                 "lead_type" => out.lead_type = t.unwrap(),
@@ -1737,6 +1765,7 @@ mod tests {
                         "start" => Edit::Start,
                         "finish" => Edit::Finish,
                         "finishFeed" => Edit::FinishFeed,
+                        "lineSide" => Edit::LineSide,
                         "millDir" => Edit::MillDir,
                         "lead" => Edit::Lead,
                         "tro" => Edit::Tro,

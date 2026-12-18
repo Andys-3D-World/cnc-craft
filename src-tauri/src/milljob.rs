@@ -230,6 +230,37 @@ fn chamfer_side(s: &Value) -> f64 {
     }
 }
 
+/// Fräsen neben einer offenen Linie: `lineSide` "left" / "right" (in Zeichenrichtung) bei „auf der Linie“. Die Bahn liegt
+/// um den halben Fräser-Ø daneben, so bleibt die Linie die Kante der Nut. None = wie bisher (keine Seite, geschlossene
+/// Form, kein Ø, Startpunkt von Hand, oder die Parallele zerfällt in mehrere Stücke)
+fn side_path(s: &Value, mode: &str, ty: &str, tool: Option<&Value>, cut_set: bool) -> Option<Vec<crate::offsetopen::P>> {
+    use crate::offsetopen::{offset_open_path, P};
+    let sign = match s_of(s, "lineSide") {
+        Some("left") => 1.0,
+        Some("right") => -1.0,
+        _ => return None,
+    };
+    if mode != "on-line" || cut_set {
+        return None;
+    }
+    let num = |v: Option<&Value>| jn(v);
+    let pts: Vec<P> = match ty {
+        "polyline" if !tr(get(s, "closed")) => get(s, "points")?.as_array()?.iter().map(|p| P { x: num(get(p, "x")), y: num(get(p, "y")) }).collect(),
+        "line" => {
+            let (x, y, w, h) = (num(get(s, "x")), num(get(s, "y")), num(get(s, "w")), num(get(s, "h")));
+            vec![P { x, y }, P { x: x + w, y: y + h }]
+        }
+        _ => return None,
+    };
+    if pts.len() < 2 || pts.iter().any(|p| !p.x.is_finite() || !p.y.is_finite()) {
+        return None;
+    }
+    let d = tool.map(|t| jn(get(t, "diameter"))).filter(|d| d.is_finite() && *d > 0.0)?;
+    // Punkte in Zeichen-Pixeln (2 je mm)
+    let mut out = offset_open_path(&pts, sign * d, 0.02);
+    (out.len() == 1 && out[0].len() >= 2).then(|| out.remove(0))
+}
+
 /// Eine weitere Bearbeitung (extraOps in ops.ts, bereinigt)
 struct Op {
     kind: String,
@@ -800,6 +831,9 @@ pub fn run(a: &Value) -> Result<Value, String> {
         };
 
         let pos_of = |t: usize| tools.iter().position(|x| *x == t);
+        // Fräsen neben der Linie (offene Linie „auf der Linie“ mit Seite): die Bahn liegt um den Fräserradius versetzt
+        let beside = side_path(s, mode, ty, tool.map(|t| lib.t(t)), cut_set);
+        let ty = if beside.is_some() { "polyline" } else { ty };
         let mut o = Map::new();
         o.insert("type".into(), json!(ty));
         for k in ["x", "y", "w", "h"] {
@@ -807,7 +841,9 @@ pub fn run(a: &Value) -> Result<Value, String> {
                 o.insert(k.into(), raw(v, &mut ok));
             }
         }
-        let points: Vec<Value> = if ty == "polyline" {
+        let points: Vec<Value> = if let Some(b) = &beside {
+            b.iter().map(|p| json!([p.x, p.y])).collect()
+        } else if ty == "polyline" {
             let mut l = vec![];
             for p in get(s, "points").and_then(|p| p.as_array()).unwrap() {
                 if p.is_null() {
@@ -1205,6 +1241,34 @@ mod tests {
         json!({ "shapes": shapes, "lib": lib(), "libLen": 2, "active": 0, "fallbackDepth": -3, "pocketStrategy": "offset",
             "toolSettings": { "router": "none" }, "changes": ["M0 ", "M0 ", "M0 "], "spindle": "M3", "texts": {}, "warnTexts": {},
             "typeNames": { "vbit": "V-Fräser" }, "dialText": "Stufe {pos} ({rpm})", "pinText": "Stift {n}", "remeasure": "messen" })
+    }
+
+    /// milling beside an open line: half the cutter (3 mm → 1.5 mm = 3 px) to the left or right in drawing direction;
+    /// without a side, on a closed shape or with a hand-set start point nothing changes
+    #[test]
+    fn line_side_puts_the_path_beside_the_line() {
+        let one = |extra: Value| {
+            let mut s = json!({ "id": "l", "type": "line", "x": 20, "y": 20, "w": 80, "h": 0, "millingMode": "on-line", "toolId": "t1" });
+            s.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            run(&args(json!([s]))).unwrap()["job"]["shapes"][0].clone()
+        };
+        let left = one(json!({ "lineSide": "left" }));
+        assert_eq!((left["type"].as_str(), left["points"].clone()), (Some("polyline"), json!([[20.0, 23.0], [100.0, 23.0]])));
+        let right = one(json!({ "lineSide": "right" }));
+        assert_eq!(right["points"], json!([[20.0, 17.0], [100.0, 17.0]]));
+        assert_eq!(one(json!({})), one(json!({ "lineSide": "middle" })));
+        assert_eq!(one(json!({}))["type"], "line");
+        // a polyline with a corner stays one path at the same distance
+        let mut p = json!({ "id": "p", "type": "polyline", "closed": false, "millingMode": "on-line", "toolId": "t1", "lineSide": "left",
+            "points": [{ "x": 0, "y": 0 }, { "x": 40, "y": 0 }, { "x": 40, "y": 40 }] });
+        let pts = run(&args(json!([p.clone()]))).unwrap()["job"]["shapes"][0]["points"].clone();
+        assert_eq!(pts[0], json!([0.0, 3.0]));
+        assert_eq!(pts.as_array().unwrap().last().unwrap(), &json!([37.0, 40.0]));
+        // closed: no side
+        p["closed"] = json!(true);
+        p["millingMode"] = json!("outside");
+        let closed = run(&args(json!([p]))).unwrap()["job"]["shapes"][0]["points"].clone();
+        assert_eq!(closed, json!([[0, 0], [40, 0], [40, 40]]));
     }
 
     #[test]

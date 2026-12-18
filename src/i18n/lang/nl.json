@@ -9200,5 +9200,10 @@
   "rp.finishFeedTip": "Eigen voeding alleen voor de nabewerking van contouren, cirkels en kamers, bijv. langzamer voor een gladdere wand. Leeg = voeding van het gereedschap. Werkt alleen met een nabewerkingstoeslag, niet bij V-carve.",
   "m.zeroUndo": "Vorig nulpunt",
   "m.zeroUndoTip": "Zet het nulpunt terug dat gold vóór de laatste „XY=0”, „Z=0” of „Taak hier starten”. De machine beweegt niet.",
-  "m.zeroUndone": "[Nulpunt] Vorig nulpunt teruggezet."
+  "m.zeroUndone": "[Nulpunt] Vorig nulpunt teruggezet.",
+  "rp.lineSide": "Baan",
+  "rp.lineSide.on": "op de lijn",
+  "rp.lineSide.left": "links ernaast",
+  "rp.lineSide.right": "rechts ernaast",
+  "rp.lineSideTip": "Open lijn: de frees loopt een halve diameter naast de lijn (links of rechts in tekenrichting), zodat de lijn precies de rand van de groef is. Bogen en een handmatig startpunt blijven op de lijn."
 }

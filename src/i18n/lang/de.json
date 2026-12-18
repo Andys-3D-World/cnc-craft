@@ -9200,5 +9200,10 @@
   "rp.finishFeedTip": "Eigener Vorschub nur für den Schlichtgang bei Konturen, Kreisen und Taschen, z. B. langsamer für eine glattere Wand. Leer = Vorschub des Werkzeugs. Wirkt nur mit Schlicht-Aufmaß, nicht beim V-Carve.",
   "m.zeroUndo": "Nullpunkt zurück",
   "m.zeroUndoTip": "Stellt den Nullpunkt wieder her, der vor dem letzten „XY=0“, „Z=0“ oder „Auftrag hier starten“ galt. Die Maschine fährt dabei nicht.",
-  "m.zeroUndone": "[Nullpunkt] Alter Nullpunkt wiederhergestellt."
+  "m.zeroUndone": "[Nullpunkt] Alter Nullpunkt wiederhergestellt.",
+  "rp.lineSide": "Bahn",
+  "rp.lineSide.on": "auf der Linie",
+  "rp.lineSide.left": "links daneben",
+  "rp.lineSide.right": "rechts daneben",
+  "rp.lineSideTip": "Offene Linie: Der Fräser fährt um seinen halben Durchmesser neben der Linie (links oder rechts in Zeichenrichtung), so ist die Linie genau die Kante der Nut. Bögen und Startpunkt von Hand bleiben auf der Linie."
 }

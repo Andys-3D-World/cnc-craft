@@ -9200,5 +9200,10 @@
   "rp.finishFeedTip": "Avance propio solo para la pasada de acabado de contornos, círculos y cajeras, p. ej. más lento para una pared más lisa. Vacío = avance de la herramienta. Solo funciona con creces de acabado, no en V-carve.",
   "m.zeroUndo": "Cero anterior",
   "m.zeroUndoTip": "Restablece el cero que había antes del último «XY=0», «Z=0» o «Iniciar el trabajo aquí». La máquina no se mueve.",
-  "m.zeroUndone": "[Cero] Cero anterior restablecido."
+  "m.zeroUndone": "[Cero] Cero anterior restablecido.",
+  "rp.lineSide": "Trayecto",
+  "rp.lineSide.on": "sobre la línea",
+  "rp.lineSide.left": "a la izquierda",
+  "rp.lineSide.right": "a la derecha",
+  "rp.lineSideTip": "Línea abierta: la fresa pasa a medio diámetro junto a la línea (a la izquierda o a la derecha en el sentido del dibujo), así la línea es justo el borde de la ranura. Los arcos y un punto de inicio manual siguen sobre la línea."
 }

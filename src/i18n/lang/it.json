@@ -9200,5 +9200,10 @@
   "rp.finishFeedTip": "Avanzamento proprio solo per la passata di finitura di contorni, cerchi e tasche, ad es. più lento per una parete più liscia. Vuoto = avanzamento dell'utensile. Funziona solo con sovrametallo di finitura, non nel V-carve.",
   "m.zeroUndo": "Zero precedente",
   "m.zeroUndoTip": "Ripristina lo zero valido prima dell'ultimo «XY=0», «Z=0» o «Avvia il lavoro qui». La macchina non si muove.",
-  "m.zeroUndone": "[Zero] Zero precedente ripristinato."
+  "m.zeroUndone": "[Zero] Zero precedente ripristinato.",
+  "rp.lineSide": "Percorso",
+  "rp.lineSide.on": "sulla linea",
+  "rp.lineSide.left": "a sinistra",
+  "rp.lineSide.right": "a destra",
+  "rp.lineSideTip": "Linea aperta: la fresa passa a mezzo diametro accanto alla linea (a sinistra o a destra nel senso del disegno), così la linea è esattamente il bordo della scanalatura. Archi e un punto di partenza manuale restano sulla linea."
 }

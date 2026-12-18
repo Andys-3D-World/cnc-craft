@@ -9200,5 +9200,10 @@
   "rp.finishFeedTip": "Own feed only for the finishing pass of contours, circles and pockets, e.g. slower for a smoother wall. Empty = the tool's feed. Only works with a finishing allowance, not for V-carving.",
   "m.zeroUndo": "Previous zero",
   "m.zeroUndoTip": "Restores the zero that was set before the last \"XY=0\", \"Z=0\" or \"Start job here\". The machine does not move.",
-  "m.zeroUndone": "[Zero] Previous zero restored."
+  "m.zeroUndone": "[Zero] Previous zero restored.",
+  "rp.lineSide": "Path",
+  "rp.lineSide.on": "on the line",
+  "rp.lineSide.left": "left of it",
+  "rp.lineSide.right": "right of it",
+  "rp.lineSideTip": "Open line: the cutter runs half its diameter beside the line (left or right in drawing direction), so the line is exactly the edge of the groove. Arcs and a hand-set start point stay on the line."
 }

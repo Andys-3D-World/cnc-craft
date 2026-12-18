@@ -9200,5 +9200,10 @@
   "rp.finishFeedTip": "Avance propre à la seule passe de finition des contours, cercles et poches, p. ex. plus lente pour une paroi plus lisse. Vide = avance de l'outil. Agit seulement avec une surépaisseur de finition, pas en V-carve.",
   "m.zeroUndo": "Zéro précédent",
   "m.zeroUndoTip": "Rétablit le zéro valable avant le dernier « XY=0 », « Z=0 » ou « Démarrer le travail ici ». La machine ne bouge pas.",
-  "m.zeroUndone": "[Zéro] Zéro précédent rétabli."
+  "m.zeroUndone": "[Zéro] Zéro précédent rétabli.",
+  "rp.lineSide": "Trajet",
+  "rp.lineSide.on": "sur la ligne",
+  "rp.lineSide.left": "à gauche",
+  "rp.lineSide.right": "à droite",
+  "rp.lineSideTip": "Ligne ouverte : la fraise passe à un demi-diamètre à côté de la ligne (à gauche ou à droite dans le sens du tracé), la ligne devient exactement le bord de la rainure. Les arcs et un point de départ manuel restent sur la ligne."
 }

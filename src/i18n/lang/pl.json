@@ -9200,5 +9200,10 @@
   "rp.finishFeedTip": "Własny posuw tylko dla przejścia wykańczającego konturów, okręgów i kieszeni, np. wolniej dla gładszej ściany. Puste = posuw narzędzia. Działa tylko z naddatkiem na wykańczanie, nie przy V-carve.",
   "m.zeroUndo": "Poprzednie zero",
   "m.zeroUndoTip": "Przywraca zero sprzed ostatniego „XY=0”, „Z=0” lub „Rozpocznij zadanie tutaj”. Maszyna się nie porusza.",
-  "m.zeroUndone": "[Zero] Przywrócono poprzednie zero."
+  "m.zeroUndone": "[Zero] Przywrócono poprzednie zero.",
+  "rp.lineSide": "Ścieżka",
+  "rp.lineSide.on": "na linii",
+  "rp.lineSide.left": "po lewej",
+  "rp.lineSide.right": "po prawej",
+  "rp.lineSideTip": "Linia otwarta: frez idzie o pół średnicy obok linii (po lewej lub prawej w kierunku rysowania), więc linia jest dokładnie krawędzią rowka. Łuki i ręczny punkt startu zostają na linii."
 }
