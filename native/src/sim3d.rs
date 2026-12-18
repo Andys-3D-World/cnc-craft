@@ -722,8 +722,16 @@ impl View3d {
             p.line_segment([corners[k], corners[(k + 1) % 4]], edge);
         }
         let ax = 10f32.max(step * 2.0);
-        for (col, d) in [(Color32::from_rgb(0xff, 0x57, 0x57), [ax, 0.0, 0.0]), (Color32::from_rgb(0x34, 0xd1, 0x7b), [0.0, ax, 0.0]), (Color32::from_rgb(0x37, 0xa6, 0xff), [0.0, 0.0, ax])] {
-            p.line_segment([at([0.0; 3]), at(d)], Stroke::new(2.0, col));
+        for (k, col) in crate::viewcube::AXIS_COLORS.into_iter().enumerate() {
+            let mut d = [0.0; 3];
+            d[k] = ax;
+            let (o, tip) = (at([0.0; 3]), at(d));
+            p.line_segment([o, tip], Stroke::new(2.0, col));
+            // Buchstabe hinter der Spitze, nur wenn der Strich auf dem Bildschirm lang genug ist
+            let v = tip - o;
+            if v.length() > 8.0 {
+                p.text(tip + v / v.length() * 8.0, egui::Align2::CENTER_CENTER, ["X", "Y", "Z"][k], crate::theme::font(12.0, crate::theme::W::Bold), col);
+            }
         }
         let Some(prog) = self.prog.as_ref().filter(|p| !p.x0.is_empty()) else { return };
         let n = prog.x0.len();

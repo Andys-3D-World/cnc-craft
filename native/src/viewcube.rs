@@ -218,6 +218,7 @@ pub fn show(ui: &mut egui::Ui, area: Rect, corner: Pos2, now: (f32, f32), tilt: 
             face_text(ui, &p, &l.t[f], c, rot.px(FACES[f].1), rot.px(FACES[f].2));
         }
     }
+    triad(&p, &rot, pos2(r.center().x, r.max.y + TRIAD_GAP));
     if hot.is_some() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     } else if resp.dragged() {
@@ -227,6 +228,44 @@ pub fn show(ui: &mut egui::Ui, area: Rect, corner: Pos2, now: (f32, f32), tilt: 
         resp.on_hover_text(&l.t[6]);
     }
     new
+}
+
+/// Achsenkreuz unter dem Würfel: Abstand zum Würfel, Länge eines Pfeils (Punkte)
+const TRIAD_GAP: f32 = 34.0;
+const TRIAD_LEN: f32 = 24.0;
+/// Farben wie die Achsen am Nullpunkt der Simulation (sim3d.rs)
+pub const AXIS_COLORS: [Color32; 3] = [Color32::from_rgb(0xff, 0x57, 0x57), Color32::from_rgb(0x34, 0xd1, 0x7b), Color32::from_rgb(0x37, 0xa6, 0xff)];
+
+/// Pfeile der Achsen auf dem Bildschirm (Punkte, nach unten = größer) und wie weit sie zum Betrachter zeigen
+fn triad_dirs(rot: &Rot) -> [(Vec2, f32); 3] {
+    std::array::from_fn(|k| {
+        let mut v = [0.0; 3];
+        v[k] = 1.0;
+        let q = rot.at(v);
+        (vec2(q[0], -q[1]) * TRIAD_LEN, q[2])
+    })
+}
+
+/// X, Y, Z als farbige Pfeile mit Buchstaben; was vom Betrachter weg zeigt, kommt zuerst und blasser
+fn triad(p: &egui::Painter, rot: &Rot, c: Pos2) {
+    let dirs = triad_dirs(rot);
+    let mut order = [0usize, 1, 2];
+    order.sort_by(|a, b| dirs[*a].1.total_cmp(&dirs[*b].1));
+    for k in order {
+        let (d, depth) = dirs[k];
+        let col = if depth < -0.05 { AXIS_COLORS[k].gamma_multiply(0.55) } else { AXIS_COLORS[k] };
+        let len = d.length();
+        if len > 3.0 {
+            p.line_segment([c, c + d], Stroke::new(2.0, col));
+            let (u, n) = (d / len, d.rot90() / len);
+            let tip = c + d;
+            p.add(Shape::convex_polygon(vec![tip + u * 3.0, tip - u * 4.0 + n * 3.5, tip - u * 4.0 - n * 3.5], col, Stroke::NONE));
+        }
+        // Buchstabe hinter der Spitze; zeigt die Achse genau auf den Betrachter, steht er neben dem Punkt
+        let at = if len > 3.0 { c + d + d / len * 9.0 } else { c + vec2(9.0, -9.0) };
+        p.text(at, egui::Align2::CENTER_CENTER, ["X", "Y", "Z"][k], theme::font(13.0, theme::W::Bold), col);
+    }
+    p.circle_filled(c, 2.5, theme::LABEL);
 }
 
 /// Schrift flach auf eine Seite legen: `u`/`v` = halbe Seite nach rechts und nach oben auf dem Bildschirm
@@ -257,6 +296,18 @@ fn face_text(ui: &egui::Ui, p: &egui::Painter, text: &str, c: Pos2, u: Vec2, v: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// from above X points right and Y up the screen, Z at the viewer; from the front Z points up
+    #[test]
+    fn axis_cross_follows_the_view() {
+        let top = triad_dirs(&Rot::new(0.0, 0.0));
+        assert!(top[0].0.x > 20.0 && top[0].0.y.abs() < 1e-3);
+        assert!(top[1].0.y < -20.0 && top[1].0.x.abs() < 1e-3);
+        assert!(top[2].0.length() < 1e-3 && top[2].1 > 0.99);
+        let front = triad_dirs(&Rot::new(0.0, FRAC_PI_2));
+        assert!(front[2].0.y < -20.0, "Z up");
+        assert!(front[1].1 < -0.99, "Y away from the viewer");
+    }
 
     fn near(a: f32, b: f32) {
         assert!((a - b).abs() < 1e-4, "{a} / {b}");
