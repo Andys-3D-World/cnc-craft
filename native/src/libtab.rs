@@ -1678,10 +1678,18 @@ fn strip_ui(d: &mut Value) {
     }
 }
 /// Text des Felds „Gemessener Ø“ zum Verschleiß (edit_data in toolh.rs): Nenn-Ø − Verschleiß, leer ohne Verschleiß
+/// gemessener Ø, wie getippt (in der gewählten Einheit) → mm
+fn real_mm(t: &str) -> f64 {
+    if crate::unitfld::inch() {
+        crate::units::parse_len(&json!(t), true)
+    } else {
+        crate::matdbwin::parse_float(t)
+    }
+}
 fn real_text(d: &Value) -> String {
     let w = d.get("wearOffset").and_then(Value::as_f64).unwrap_or(0.0);
     if w != 0.0 && !w.is_nan() {
-        js(crate::matdbwin::parse_float(&crate::jsmath::to_fixed(num(d, "diameter") - w, 4)))
+        crate::unitfld::to_field(&js(crate::matdbwin::parse_float(&crate::jsmath::to_fixed(num(d, "diameter") - w, 4))))
     } else {
         String::new()
     }
@@ -1766,12 +1774,9 @@ fn field_num(n: f64) -> String {
 fn num_unit(ui: &mut egui::Ui, v: &mut f64, step: f64, unit: &str, range: Option<(f64, f64)>) -> bool {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 5.0;
-        let mut dv = crate::calcnum::dv(egui::DragValue::new(v)).speed(step * 0.2).max_decimals(4).custom_formatter(|n, _| field_num(n));
-        if let Some((lo, hi)) = range {
-            // Werte außerhalb (aus einer Datei) bleiben beim Anzeigen stehen, nur die Eingabe hält sich an den Bereich
-            dv = dv.range(lo..=hi).clamp_existing_to_range(false);
-        }
-        let ch = ui.add_sized([90.0, 20.0], dv).changed();
+        // mm, mm/min … zeigen bei Zoll Zoll (unitfld.rs), gespeichert bleibt mm
+        let kind = crate::unitfld::Kind::parse(unit);
+        let ch = crate::unitfld::drag_mm(ui, v, step * 0.2, range, kind, Some([90.0, 20.0]), |d| d.max_decimals(4).custom_formatter(|n, _| field_num(n)));
         unit_label(ui, unit);
         ch
     })
@@ -1779,7 +1784,7 @@ fn num_unit(ui: &mut egui::Ui, v: &mut f64, step: f64, unit: &str, range: Option
 }
 fn unit_label(ui: &mut egui::Ui, unit: &str) {
     let (r, _) = ui.allocate_exact_size(vec2(46.0, 18.0), Sense::hover());
-    ui.painter().text(pos2(r.min.x, r.center().y), egui::Align2::LEFT_CENTER, unit, theme::font(9.4, W::Regular), MUTED);
+    ui.painter().text(pos2(r.min.x, r.center().y), egui::Align2::LEFT_CENTER, crate::unitfld::shown_unit(unit), theme::font(9.4, W::Regular), MUTED);
 }
 /// Breites Textfeld rechtsbündig (te-name: bis 360 px, te-notes: bis 420 px, mehrzeilig)
 fn wide_row(ui: &mut egui::Ui, label: &str, d: &mut Value, key: &str, hint: &str, max_w: f32, multi: bool) -> bool {
@@ -2084,7 +2089,8 @@ fn tool_form(ui: &mut egui::Ui, d: &mut Value, is_new: bool, last_auto: &mut Opt
                 d["shankDia"] = libdata::js_json(json!(after));
             }
             // Gemessener Ø und Verschleiß hängen zusammen: Verschleiß = Nenn-Ø − gemessener Ø (on_input in tooled.rs)
-            let real_now = |d: &Value| crate::matdbwin::parse_float(text(d, "_real"));
+            // das Feld zeigt die gewählte Einheit (bei Zoll Zoll), gerechnet wird in mm
+            let real_now = |d: &Value| real_mm(text(d, "_real"));
             if after != before {
                 let real = real_now(d);
                 if real > 0.0 && after > 0.0 {
@@ -2101,7 +2107,7 @@ fn tool_form(ui: &mut egui::Ui, d: &mut Value, is_new: bool, last_auto: &mut Opt
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 5.0;
                         let mut s = text(d, "_real").to_string();
-                        let edit = egui::TextEdit::singleline(&mut s).hint_text(js(num(d, "diameter"))).align(egui::Align2::RIGHT_CENTER).desired_width(90.0);
+                        let edit = egui::TextEdit::singleline(&mut s).hint_text(crate::unitfld::to_field(&js(num(d, "diameter")))).align(egui::Align2::RIGHT_CENTER).desired_width(90.0);
                         if ui.add(edit).on_hover_text(plain(&tx.t("tl.realDiaTip"))).changed() {
                             d["_real"] = json!(s);
                             let (real, dia) = (real_now(d), num(d, "diameter"));
@@ -2116,7 +2122,7 @@ fn tool_form(ui: &mut egui::Ui, d: &mut Value, is_new: bool, last_auto: &mut Opt
                 });
                 if num_row(ui, &tx.t("tl.g.wear"), &tx.t("tl.wearTip"), d, "wearOffset", "mm", 0.01) {
                     let (w, dia) = (num(d, "wearOffset"), num(d, "diameter"));
-                    d["_real"] = json!(if w != 0.0 && !w.is_nan() && dia > 0.0 { js(fix4(dia - w)) } else { String::new() });
+                    d["_real"] = json!(if w != 0.0 && !w.is_nan() && dia > 0.0 { crate::unitfld::to_field(&js(fix4(dia - w))) } else { String::new() });
                 }
             }
             num_row(ui, &tx.t("tl.g.shank"), "", d, "shankDia", "mm", 0.1);

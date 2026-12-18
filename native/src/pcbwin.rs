@@ -291,8 +291,16 @@ fn form_and_preview(ui: &mut egui::Ui, tx: &Texts, w: &mut PcbWin, bed: [f64; 2]
                     if !tip.is_empty() {
                         l.on_hover_text(tx.t(tip));
                     }
-                    let r = ui.add_sized([80.0, 20.0], egui::TextEdit::singleline(&mut w.texts[i]));
-                    if crate::calcnum::live(&mut w.texts[i], &r).is_some() {
+                    // mm zeigt bei Zoll Zoll (unitfld.rs); der Text des Felds bleibt mm
+                    let len = crate::unitfld::Kind::parse(unit).filter(|_| crate::unitfld::inch());
+                    let take = if len.is_some() {
+                        let id = egui::Id::unique(("pcb-num", k));
+                        crate::unitfld::text_field(ui, id, &mut w.texts[i], len, |s| egui::TextEdit::singleline(s).desired_width(72.0), true)
+                    } else {
+                        let r = ui.add_sized([80.0, 20.0], egui::TextEdit::singleline(&mut w.texts[i]));
+                        crate::calcnum::live(&mut w.texts[i], &r).is_some()
+                    };
+                    if take {
                         let v = crate::jobtext::js_number(Some(&json!(w.texts[i].trim().replace(',', "."))));
                         match w.core.set_num(k, v) {
                             Some(true) => later = true,
@@ -300,7 +308,7 @@ fn form_and_preview(ui: &mut egui::Ui, tx: &Texts, w: &mut PcbWin, bed: [f64; 2]
                             None => {}
                         }
                     }
-                    ui.label(RichText::new(unit).color(MUTED));
+                    ui.label(RichText::new(crate::unitfld::shown_unit(unit)).color(MUTED));
                 });
             };
             num_row(ui, w, "x", "c3d.posX", "mm", "");

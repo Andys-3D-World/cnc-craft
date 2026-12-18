@@ -267,6 +267,52 @@ pub fn drag_len(ui: &mut egui::Ui, v: &mut f64, min: f64, max: f64, speed_mm: f6
     r
 }
 
+/// Zahlenfeld (DragValue) für einen mm-Wert der Art `kind` (mm, mm/min …), wie in den Bibliotheken: bei Zoll zeigt und liest
+/// es Zoll, gespeichert bleibt mm (Issue #29). `kind` None oder mm-Modus: das Feld wie bisher. `look` formt das Feld
+/// (Format, Stellen), `size` ist seine Größe. Ein unverändert verlassenes Feld behält seinen mm-Wert. true = geändert
+pub fn drag_mm(ui: &mut egui::Ui, v: &mut f64, speed_mm: f64, range: Option<(f64, f64)>, kind: Option<Kind>, size: Option<[f32; 2]>, look: impl for<'a> FnOnce(egui::DragValue<'a>) -> egui::DragValue<'a>) -> bool {
+    if kind.is_none() || !inch() {
+        let mut d = look(crate::calcnum::dv(egui::DragValue::new(v)).speed(speed_mm));
+        if let Some((lo, hi)) = range {
+            // Werte außerhalb (aus einer Datei) bleiben beim Anzeigen stehen, nur die Eingabe hält sich an den Bereich
+            d = d.range(lo..=hi).clamp_existing_to_range(false);
+        }
+        return add(ui, size, d).changed();
+    }
+    let k = units::MM_PER_IN;
+    let mut shown = *v / k;
+    let mut d = look(egui::DragValue::new(&mut shown).speed(units::inch_step(speed_mm.max(1e-6))));
+    d = d.custom_parser(|t| {
+        let mm = units::parse_len(&json!(t), true);
+        if mm.is_finite() { Some(mm / k) } else { crate::calcnum::eval(t) }
+    });
+    if let Some((lo, hi)) = range {
+        d = d.range(lo / k..=hi / k).clamp_existing_to_range(false);
+    }
+    let changed = add(ui, size, d).changed();
+    if changed {
+        let mm = units::mm_text(shown * k).parse::<f64>().unwrap_or(shown * k);
+        if (mm - *v).abs() >= ECHO_MM {
+            *v = range.map_or(mm, |(lo, hi)| mm.clamp(lo, hi));
+            return true;
+        }
+    }
+    false
+}
+fn add(ui: &mut egui::Ui, size: Option<[f32; 2]>, d: egui::DragValue<'_>) -> egui::Response {
+    match size {
+        Some(s) => ui.add_sized(s, d),
+        None => ui.add(d),
+    }
+}
+/// Einheit eines Felds zum Anzeigen: "mm" → "in" bei Zoll, alles andere ("°", "W", "s") bleibt
+pub fn shown_unit(u: &str) -> String {
+    match Kind::parse(u) {
+        Some(k) if inch() => k.name(true).to_string(),
+        _ => u.to_string(),
+    }
+}
+
 /// Länge als Text mit Einheit: "12.70 mm" / "0.5000 in"
 pub fn fmt_len_u(mm: f64, decimals: f64) -> String {
     format!("{} {}", units::fmt_len(mm, decimals, inch()), unit())
@@ -295,6 +341,46 @@ mod tests {
         assert_eq!(label_kind("A (mm), B (mm/min)"), None);
         assert_eq!(label_kind("Holding tabs (count)"), None);
         assert_eq!(label_kind("Type, length/radius (mm)"), Some(Kind::Mm));
+    }
+
+    /// Zahlenfeld der Bibliotheken (Issue #29): bei Zoll wird Zoll getippt, gespeichert bleibt mm
+    fn type_into(inch_on: bool, start: f64, typed: &str) -> (f64, bool) {
+        use egui::{Event, Key, Modifiers, PointerButton};
+        set(inch_on);
+        let ctx = egui::Context::default();
+        let (mut v, mut any) = (start, false);
+        let mut rect = egui::Rect::NOTHING;
+        for step in 0..14 {
+            let events = match step {
+                2 => vec![Event::PointerMoved(rect.center()), Event::PointerButton { pos: rect.center(), button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE }],
+                3 => vec![Event::PointerButton { pos: rect.center(), button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE }],
+                5 => vec![Event::Key { key: Key::A, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::COMMAND }],
+                6 => vec![Event::Text(typed.into())],
+                8 => vec![Event::Key { key: Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }],
+                _ => vec![],
+            };
+            let input = egui::RawInput { events, time: Some(step as f64 * 0.05), screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 300.0))), ..Default::default() };
+            let _ = ctx.run_ui(input, |ui| {
+                let r = ui.allocate_ui(egui::vec2(120.0, 24.0), |ui| drag_mm(ui, &mut v, 0.1, Some((0.0, 500.0)), Some(Kind::Mm), Some([90.0, 20.0]), |d| d.max_decimals(4)));
+                rect = r.response.rect;
+                any |= r.inner;
+            });
+        }
+        set(false);
+        (v, any)
+    }
+
+    #[test]
+    fn library_fields_take_inches() {
+        assert_eq!(shown_unit("mm/min"), "mm/min");
+        set(true);
+        assert_eq!((shown_unit("mm"), shown_unit("mm/min"), shown_unit("°"), shown_unit("W")), ("in".into(), "in/min".into(), "°".into(), "W".into()));
+        set(false);
+        // ½ Zoll getippt: 12,7 mm gespeichert; „6mm“ geht auch
+        assert_eq!(type_into(true, 3.0, "0.5"), (12.7, true));
+        assert_eq!(type_into(true, 3.0, "6mm"), (6.0, true));
+        // in mm wie bisher
+        assert_eq!(type_into(false, 3.0, "6"), (6.0, true));
     }
 
     #[test]

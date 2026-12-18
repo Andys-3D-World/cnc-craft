@@ -27,10 +27,13 @@ pub(crate) fn num_row(ui: &mut egui::Ui, label: &str, tip: &str, v: f64, step: f
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if !unit.is_empty() {
-                ui.label(egui::RichText::new(unit).color(MUTED));
+                ui.label(egui::RichText::new(crate::unitfld::shown_unit(unit)).color(MUTED));
             }
             let dec = crate::jsmath::js_num(step).split_once('.').map_or(0, |(_, d)| d.len()).max(2);
-            if ui.add(crate::calcnum::dv(egui::DragValue::new(&mut x)).speed(step).max_decimals(dec)).changed() && x != v {
+            // mm zeigt bei Zoll Zoll (unitfld.rs), gerechnet wird in mm
+            let kind = crate::unitfld::Kind::parse(unit);
+            let dec = if kind.is_some() && crate::unitfld::inch() { crate::units::inch_decimals(dec as f64) as usize } else { dec };
+            if crate::unitfld::drag_mm(ui, &mut x, step, None, kind, None, |d| d.max_decimals(dec)) && x != v {
                 out = Some(x);
             }
         });

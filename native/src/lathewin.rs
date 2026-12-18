@@ -706,9 +706,14 @@ fn lathe_ui(ctx: &egui::Context, tx: &Texts, w: &mut LatheWin, shapes: &[Value])
                                 r.on_hover_text(t(tip));
                             }
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                ui.label(RichText::new(*unit).color(theme::MUTED));
-                                let (ch, lost) = num_edit(ui, bufs, k, &l.field_val(k), 80.0, bad.contains(k));
+                                ui.label(RichText::new(crate::unitfld::shown_unit(unit)).color(theme::MUTED));
+                                // mm zeigt bei Zoll Zoll (unitfld.rs), das Feld der Drehbank bleibt mm
+                                let len = crate::unitfld::Kind::parse(unit).is_some() && crate::unitfld::inch();
+                                let mm = l.field_val(k);
+                                let shown = if len { crate::unitfld::to_field(&mm) } else { mm.clone() };
+                                let (ch, lost) = num_edit(ui, bufs, k, &shown, 80.0, bad.contains(k));
                                 if let Some(raw) = ch {
+                                    let raw = if len { crate::unitfld::from_field(&raw, &mm) } else { raw };
                                     let (ok, set) = l.field(k, &raw);
                                     if ok {
                                         bad.remove(k);

@@ -88,7 +88,8 @@ impl CardRead {
         let m: String = settings["material"].as_str().unwrap_or("").chars().take(60).collect();
         CardRead {
             material: m,
-            thickness: js_num(settings["thickness"].as_f64().filter(|v| v.is_finite()).unwrap_or(0.0)),
+            // in der gewählten Einheit wie das Feld (bei Zoll Zoll), th() rechnet zurück in mm
+            thickness: crate::unitfld::to_field(&js_num(settings["thickness"].as_f64().filter(|v| v.is_finite()).unwrap_or(0.0))),
             engrave: sect("engrave", |_| true),
             interval: sect("interval", |_| true),
             cut: sect("cut", |_| true),
@@ -98,7 +99,8 @@ impl CardRead {
         }
     }
     fn th(&self) -> f64 {
-        let v = crate::rpanel::parse_float(&self.thickness);
+        // das Feld zeigt die gewählte Einheit: bei Zoll in Zoll getippt (unitfld.rs), gerechnet wird in mm
+        let v = if crate::unitfld::inch() { crate::units::parse_len(&serde_json::json!(self.thickness), true) } else { crate::rpanel::parse_float(&self.thickness) };
         if v.is_finite() && v >= 0.0 {
             v
         } else {
@@ -227,7 +229,7 @@ impl App {
                     ui.add(egui::TextEdit::singleline(&mut w.material).char_limit(60).desired_width(200.0));
                     ui.label(tx.t("tcard.thickness"));
                     ui.add(egui::TextEdit::singleline(&mut w.thickness).desired_width(50.0));
-                    ui.label("mm");
+                    ui.label(crate::unitfld::unit());
                 });
                 let th = w.th();
                 for panel in ["engrave", "cut"] {
@@ -359,6 +361,18 @@ mod tests {
         let o = test_card::defaults();
         let c = test_card::card(&o, false, &tx).unwrap();
         test_card::card_shapes(&o, &c, &tx).into_iter().map(|s| Value::Object(s.extra)).collect()
+    }
+
+    /// Zoll gewählt (Issue #29): die Dicke steht in Zoll im Feld, gerechnet wird weiter in mm
+    #[test]
+    fn thickness_in_inches() {
+        crate::unitfld::set(true);
+        let mut w = CardRead::new(&card(), &json!({ "material": "Pappel", "thickness": 12.7 }));
+        let (shown, mm) = (w.thickness.clone(), w.th());
+        w.thickness = "1/4".into();
+        let quarter = w.th();
+        crate::unitfld::set(false);
+        assert_eq!((shown.as_str(), mm, quarter), ("0.5", 12.7, 6.35));
     }
 
     /// Formen der eigenen Karte → Felder → Vorlage, Schnittbreite, Versatz
