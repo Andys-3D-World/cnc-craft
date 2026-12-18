@@ -138,6 +138,8 @@ pub struct Fields {
     pub start_kind: String,
     pub start_mm: String,
     pub finish: String,
+    /// eigener Vorschub für den Schlichtgang (mm/min), leer = der des Werkzeugs
+    pub finish_feed: String,
     pub mill_dir: String,
     pub lead_in: bool,
     pub lead_out: bool,
@@ -171,6 +173,7 @@ impl Default for Fields {
             start_kind: String::new(),
             start_mm: "2".into(),
             finish: "0".into(),
+            finish_feed: String::new(),
             mill_dir: String::new(),
             lead_in: false,
             lead_out: false,
@@ -204,6 +207,7 @@ pub enum Edit {
     Depth,
     Start,
     Finish,
+    FinishFeed,
     MillDir,
     Lead,
     Tro,
@@ -264,6 +268,17 @@ pub fn apply(shapes: &mut [Value], sel: &BTreeSet<usize>, f: &Fields, e: Edit) -
                     put(s, "finishAllow", jn(a));
                 } else {
                     del(s, "finishAllow");
+                }
+            }
+        }
+        Edit::FinishFeed => {
+            let v = field(&f.finish_feed);
+            let v = if v.is_finite() && v > 0.0 { clamp(1.0, 100000.0, v) } else { 0.0 };
+            for s in sel_mut(shapes, sel) {
+                if v > 0.0 {
+                    put(s, "finishFeed", jn(v));
+                } else {
+                    del(s, "finishFeed");
                 }
             }
         }
@@ -449,6 +464,8 @@ pub fn update(f: &mut Fields, sel: &[&Value], focused: &dyn Fn(&str) -> bool) {
     }
     let fin = num_of(s0.get("finishAllow")).filter(|v| *v > 0.0);
     set("finish", &mut f.finish, fin.map_or("0".into(), js));
+    let ff = num_of(s0.get("finishFeed")).filter(|v| *v > 0.0);
+    set("finish_feed", &mut f.finish_feed, ff.map_or(String::new(), js));
     f.mill_dir = crate::inputs::clean_mill_dir(s0.get("millDir").filter(|v| v.is_string()).unwrap_or(&Value::Null)).to_string();
     // leadOptions
     let has = shapes::truthy(s0.get("leadIn")) && s0.get("leadIn") == Some(&json!(true)) || s0.get("leadOut") == Some(&json!(true));
@@ -1176,6 +1193,9 @@ impl App {
         if row(ui, &tx.t("rp.finish"), &tx.t("rp.finishTip"), |ui| text_in(ui, "finish", &mut f.finish, 60.0, true, "")) {
             todo.push(Edit::Finish);
         }
+        if row(ui, &tx.t("rp.finishFeed"), &tx.t("rp.finishFeedTip"), |ui| text_in(ui, "finish-feed", &mut f.finish_feed, 60.0, true, "")) {
+            todo.push(Edit::FinishFeed);
+        }
         let dir_opts = vec![(String::new(), tx.t("rp.millDir.default")), ("climb".into(), tx.t("rp.millDir.climb")), ("conventional".into(), tx.t("rp.millDir.conventional"))];
         if let Some(v) = row(ui, &tx.t("rp.millDir"), &tx.t("rp.millDirTip"), |ui| combo(ui, "mill-dir", &f.mill_dir, &dir_opts, 110.0, true)) {
             f.mill_dir = v;
@@ -1655,6 +1675,7 @@ mod tests {
                 "start_kind" => out.start_kind = t.unwrap(),
                 "start_mm" => out.start_mm = t.unwrap(),
                 "finish" => out.finish = t.unwrap(),
+                "finish_feed" => out.finish_feed = t.unwrap(),
                 "mill_dir" => out.mill_dir = t.unwrap(),
                 "lead_in" => out.lead_in = b,
                 "lead_out" => out.lead_out = b,
@@ -1715,6 +1736,7 @@ mod tests {
                         "depth" => Edit::Depth,
                         "start" => Edit::Start,
                         "finish" => Edit::Finish,
+                        "finishFeed" => Edit::FinishFeed,
                         "millDir" => Edit::MillDir,
                         "lead" => Edit::Lead,
                         "tro" => Edit::Tro,

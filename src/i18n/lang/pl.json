@@ -9195,5 +9195,10 @@
   "jobhere.refJob": "Zlecenie",
   "jobhere.refSheet": "Płyta",
   "jobhere.refSheetTip": "Dziewięć punktów leży na płycie stołu (materiał), np. środek płyty pod głowicą. Bez własnej płyty liczy się cały stół.",
-  "jobhere.sheetSize": "Płyta {w} × {h} mm (Zlecenie → Materiał)."
+  "jobhere.sheetSize": "Płyta {w} × {h} mm (Zlecenie → Materiał).",
+  "rp.finishFeed": "Posuw wykańczania (mm/min)",
+  "rp.finishFeedTip": "Własny posuw tylko dla przejścia wykańczającego konturów, okręgów i kieszeni, np. wolniej dla gładszej ściany. Puste = posuw narzędzia. Działa tylko z naddatkiem na wykańczanie, nie przy V-carve.",
+  "m.zeroUndo": "Poprzednie zero",
+  "m.zeroUndoTip": "Przywraca zero sprzed ostatniego „XY=0”, „Z=0” lub „Rozpocznij zadanie tutaj”. Maszyna się nie porusza.",
+  "m.zeroUndone": "[Zero] Przywrócono poprzednie zero."
 }

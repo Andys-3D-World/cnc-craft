@@ -9195,5 +9195,10 @@
   "jobhere.refJob": "Trabajo",
   "jobhere.refSheet": "Plancha",
   "jobhere.refSheetTip": "Los nueve puntos están en la plancha de la mesa (material), p. ej. el centro de la plancha bajo el cabezal. Sin plancha propia cuenta toda la mesa.",
-  "jobhere.sheetSize": "Plancha {w} × {h} mm (Trabajo → Material)."
+  "jobhere.sheetSize": "Plancha {w} × {h} mm (Trabajo → Material).",
+  "rp.finishFeed": "Avance de acabado (mm/min)",
+  "rp.finishFeedTip": "Avance propio solo para la pasada de acabado de contornos, círculos y cajeras, p. ej. más lento para una pared más lisa. Vacío = avance de la herramienta. Solo funciona con creces de acabado, no en V-carve.",
+  "m.zeroUndo": "Cero anterior",
+  "m.zeroUndoTip": "Restablece el cero que había antes del último «XY=0», «Z=0» o «Iniciar el trabajo aquí». La máquina no se mueve.",
+  "m.zeroUndone": "[Cero] Cero anterior restablecido."
 }

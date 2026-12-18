@@ -9195,5 +9195,10 @@
   "jobhere.refJob": "Job",
   "jobhere.refSheet": "Sheet",
   "jobhere.refSheetTip": "The nine points lie on the sheet of the bed (material), e.g. the centre of the sheet under the head. Without a sheet of its own the whole bed counts.",
-  "jobhere.sheetSize": "Sheet {w} × {h} mm (Job → Material)."
+  "jobhere.sheetSize": "Sheet {w} × {h} mm (Job → Material).",
+  "rp.finishFeed": "Finishing feed (mm/min)",
+  "rp.finishFeedTip": "Own feed only for the finishing pass of contours, circles and pockets, e.g. slower for a smoother wall. Empty = the tool's feed. Only works with a finishing allowance, not for V-carving.",
+  "m.zeroUndo": "Previous zero",
+  "m.zeroUndoTip": "Restores the zero that was set before the last \"XY=0\", \"Z=0\" or \"Start job here\". The machine does not move.",
+  "m.zeroUndone": "[Zero] Previous zero restored."
 }

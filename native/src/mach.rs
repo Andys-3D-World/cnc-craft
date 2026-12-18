@@ -132,6 +132,29 @@ pub struct JobState {
     pub found: bool,
 }
 
+/// Nullpunkt vor dem letzten Setzen (zum Zurücknehmen): welche Achsen gesetzt wurden und WCO (MPos − WPos) davor.
+/// Gilt nur für diese Verbindung; beim Trennen weg.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ZeroUndo {
+    pub axes: [bool; 3],
+    pub wco: [f64; 3],
+}
+
+impl ZeroUndo {
+    /// Befehle, die den alten Nullpunkt wieder herstellen: an der jetzigen Stelle die Lage setzen, die mit dem alten
+    /// Nullpunkt gilt (MPos − alte WCO). Fährt nichts. G21 davor, weil die Lage in mm gemeldet wird
+    pub fn commands(&self, mpos: [f64; 3]) -> Vec<String> {
+        let mut c = String::from("G10 L20 P0");
+        for (i, a) in ["X", "Y", "Z"].iter().enumerate() {
+            if self.axes[i] {
+                let v = mpos[i] - self.wco[i];
+                c.push_str(&format!(" {a}{}", crate::jsmath::to_fixed(if v.abs() < 0.0005 { 0.0 } else { v }, 3)));
+            }
+        }
+        vec!["G21".into(), c]
+    }
+}
+
 /// die Verbindung und was zuletzt von ihr kam
 pub struct Link {
     conn: Option<Conn>,
@@ -151,6 +174,8 @@ pub struct Link {
     pub state: String,
     pub mpos: Option<[f64; 3]>,
     pub wpos: Option<[f64; 3]>,
+    /// alter Nullpunkt vor dem letzten „XY=0“, „Z=0“ oder „Auftrag hier“ (Nullpunkt zurück)
+    pub zero_undo: Option<ZeroUndo>,
     pub feed: Option<f64>,
     pub spindle: Option<f64>,
     pub firmware: Option<String>,
@@ -248,6 +273,7 @@ impl Default for Link {
             info_due: None,
             info_asked: false,
             inches: false,
+            zero_undo: None,
             checking: false,
             check_done: None,
             pause_at: Cell::new(None),
@@ -276,6 +302,14 @@ impl Link {
     }
 
     /// GRBL-Familie verbunden (Echtzeit-Bytes, `$$`, Antasten, Koordinatensysteme)
+    /// vor dem Setzen eines Nullpunkts (G10 L20 P0) den alten merken; ohne bekannte Lage, bei Zoll oder nicht-GRBL: nichts
+    pub fn note_zero(&mut self, axes: [bool; 3]) {
+        self.zero_undo = match (self.mpos, self.wpos) {
+            (Some(m), Some(w)) if self.is_grbl() && !self.inches => Some(ZeroUndo { axes, wco: [m[0] - w[0], m[1] - w[1], m[2] - w[2]] }),
+            _ => None,
+        };
+    }
+
     pub fn is_grbl(&self) -> bool {
         self.protocol() == "grbl"
     }
@@ -547,6 +581,7 @@ impl Link {
         (self.mpos, self.wpos, self.feed, self.spindle, self.firmware, self.alarm) = (None, None, None, None, None, None);
         self.read = None;
         self.ext = Value::Null;
+        self.zero_undo = None;
     }
 
     /// Vor dem Trennen alles anhalten: einen Job (stop_for_close), sonst jede Fahrt (Halt, dann Reset – wie der Stopp-Knopf).
@@ -573,6 +608,7 @@ impl Link {
     /// (close_slots in lib.rs); `shut` wartet dann auf alle zusammen
     pub fn close_begin(&mut self) -> Option<(Conn, Duration)> {
         self.note_stop();
+        self.zero_undo = None;
         self.connecting = None;
         let wait = self.halt_for_close();
         self.conn.take().map(|c| (c, wait))
@@ -1132,6 +1168,47 @@ pub fn jog_line(delta: [f64; 3], feed: f64) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// "Previous zero" on the fake board: XY=0 somewhere, move, then undo gives exactly the old offset back, Z untouched
+    #[test]
+    fn previous_zero_comes_back() {
+        use crate::fakegrbl::Board;
+        use crate::machine::RT_STATUS;
+        let old = [10.0, 5.0, -2.0];
+        let (b, rd, wr) = Board::start([100.0, 50.0, -10.0], old, Box::new(|_| false));
+        let tx = Texts::new("en");
+        let mut link = Link::default();
+        link.attach(rd, wr);
+        let h = link.handle().unwrap();
+        let fresh = |link: &mut Link, want: [f64; 3]| {
+            let t0 = Instant::now();
+            loop {
+                let _ = h.realtime(RT_STATUS);
+                std::thread::sleep(Duration::from_millis(20));
+                link.poll(&tx);
+                if link.mpos.zip(link.wpos).is_some_and(|(m, w)| (0..3).all(|i| (m[i] - w[i] - want[i]).abs() < 1e-6)) && link.state.starts_with("Idle") {
+                    return;
+                }
+                assert!(t0.elapsed() < Duration::from_secs(3), "{:?} {:?} want {want:?}", link.mpos, link.wpos);
+            }
+        };
+        fresh(&mut link, old);
+        link.note_zero([true, true, false]);
+        link.send("G10 L20 P0 X0 Y0").unwrap();
+        fresh(&mut link, [100.0, 50.0, -2.0]);
+        let u = link.zero_undo.unwrap();
+        assert_eq!(u.commands(link.mpos.unwrap()), vec!["G21".to_string(), "G10 L20 P0 X90.000 Y45.000".to_string()]);
+        for l in u.commands(link.mpos.unwrap()) {
+            link.send(&l).unwrap();
+        }
+        fresh(&mut link, old);
+        assert_eq!(b.wco(), old);
+        // after disconnecting there is nothing to undo
+        link.note_zero([false, false, true]);
+        assert!(link.zero_undo.is_some());
+        link.close();
+        assert!(link.zero_undo.is_none());
+    }
 
     #[test]
     fn stop_plan_like_the_app() {

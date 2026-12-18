@@ -654,6 +654,9 @@ pub struct Shape {
     /// Schlicht-Aufmaß in mm (Taschen und geschlossene Konturen außen/innen), 0 = keins
     #[serde(default)]
     pub finish_allow: f64,
+    /// eigener Vorschub für den Schlichtgang in mm/min (Konturen und Taschen), None = der des Werkzeugs
+    #[serde(default)]
+    pub finish_feed: Option<f64>,
     /// An-/Wegfahren (nur geschlossene Formen außen/innen), None = aus
     #[serde(default)]
     pub lead: Option<LeadOpts>,
@@ -1711,7 +1714,9 @@ impl Gen<'_> {
                             fin
                         };
                         self.finish_start();
+                        let keep = self.finish_feed_on(shape);
                         self.mill_tabbed(&fin, shape, tab, Some(&[ring]));
+                        self.finish_feed_off(keep);
                     }
                     self.passes = all_passes;
                     return;
@@ -1775,12 +1780,16 @@ impl Gen<'_> {
                 }
                 let z = passes[passes.len() - 1];
                 let y_f = center[1] + radius_final;
+                let line = format!("{}\n", self.c("gc.finish", &[]));
+                self.push(&line);
+                let keep = self.finish_feed_on(shape);
                 let line = format!(
-                    "{}\nG1 Z{} F{}\nG1 X{} Y{} F{}\n{cmd} X{} Y{} I0.000 J{}\nG1 X{} Y{}\n",
-                    self.c("gc.finish", &[]), f3(z), js_num(self.plunge), f3(center[0]), f3(y_f), js_num(self.feed_xy),
+                    "G1 Z{} F{}\nG1 X{} Y{} F{}\n{cmd} X{} Y{} I0.000 J{}\nG1 X{} Y{}\n",
+                    f3(z), js_num(self.plunge), f3(center[0]), f3(y_f), js_num(self.feed_xy),
                     f3(center[0]), f3(y_f), f3(-radius_final), f3(center[0]), f3(center[1] + radius_mm)
                 );
                 self.push(&line);
+                self.finish_feed_off(keep);
             }
             self.safe();
         } else {
@@ -2453,6 +2462,7 @@ impl Gen<'_> {
             self.push(&line);
             let z = passes[passes.len() - 1];
             self.passes = vec![z];
+            let keep = self.finish_feed_on(&job.shapes[k]);
             for w in pocket_wall_paths(outer, &islands, self.tool_radius, dir) {
                 if w.pts.len() < 2 {
                     continue;
@@ -2475,6 +2485,7 @@ impl Gen<'_> {
                 }
                 self.safe();
             }
+            self.finish_feed_off(keep);
         }
     }
 
@@ -2610,6 +2621,7 @@ impl Gen<'_> {
         }
         if allow > 0.0 {
             self.finish_start();
+            let keep = self.finish_feed_on(shape);
             for path in offset_polygon(&pts, offset, 0.01).into_iter().map(orient) {
                 let tabbed = match shape.tab.as_ref() {
                     Some(tab) => self.mill_tabbed(&path, shape, tab, Some(&rough)),
@@ -2619,11 +2631,32 @@ impl Gen<'_> {
                     self.mill_path_from(&path, true, &loops_as_paths(&rough));
                 }
             }
+            self.finish_feed_off(keep);
         }
         self.passes = all_passes;
     }
 
     /// Schlichtgang-Hinweis in den G-Code und nur noch die Endtiefe fräsen
+    /// eigener Vorschub für den Schlichtgang: ab hier gilt er (F-Zeile), zurück gibt es den bisherigen
+    fn finish_feed_on(&mut self, shape: &Shape) -> f64 {
+        let keep = self.feed_xy;
+        if let Some(f) = shape.finish_feed.filter(|f| f.is_finite() && *f > 0.0 && *f != keep) {
+            self.feed_xy = f;
+            let line = format!("F{}\n", js_num(f));
+            self.push(&line);
+        }
+        keep
+    }
+
+    /// nach dem Schlichtgang wieder der Vorschub des Werkzeugs (auch für die Maschine: F ist modal)
+    fn finish_feed_off(&mut self, keep: f64) {
+        if self.feed_xy != keep {
+            self.feed_xy = keep;
+            let line = format!("F{}\n", js_num(keep));
+            self.push(&line);
+        }
+    }
+
     fn finish_start(&mut self) {
         let line = format!("{}\n", self.c("gc.finish", &[]));
         self.push(&line);
@@ -3902,6 +3935,37 @@ pub fn compare_side(out: &Output, side: &serde_json::Value) -> Option<String> {
 mod tests {
     use super::*;
     use serde_json::Value;
+
+    /// own feed for the finishing pass: only between the finish note and the end of that shape, then back to the tool
+    /// feed; without it the G-code stays exactly as before
+    #[test]
+    fn finish_pass_with_its_own_feed() {
+        let run = |mode: &str, feed: Option<f64>| {
+            let mut s = square(mode.trim_start_matches("circle-"));
+            if mode.starts_with("circle-") {
+                (s.kind, s.x, s.y, s.w, s.h, s.points) = ("circle".into(), 60.0, 50.0, 30.0, 30.0, vec![]);
+            }
+            (s.finish_allow, s.finish_feed) = (0.3, feed);
+            let mut j = job(vec![s, square("outside")]);
+            j.texts.insert("gc.finish".into(), "(finish)".into());
+            generate(&j).unwrap()
+        };
+        for mode in ["outside", "inside", "pocket", "circle-outside", "circle-inside"] {
+            let (plain, own) = (run(mode, None), run(mode, Some(300.0)));
+            assert_eq!(plain, run(mode, Some(840.0)), "{mode}: same as the tool feed changes nothing");
+            assert!(!plain.contains("F300"), "{mode}");
+            let fin = own.find("(finish)").unwrap();
+            let on = own[fin..].find("\nF300\n").map(|i| fin + i).expect(mode);
+            let off = own[on..].find("\nF840\n").map(|i| on + i).expect(mode);
+            // nothing before the finish note runs at 300, and the second shape starts at the tool feed again
+            assert!(!own[..fin].contains("F300"), "{mode}");
+            assert!(!own[off..].contains("F300"), "{mode}");
+            // apart from these two lines (and the F words inside the finishing pass) the job is the same
+            let strip = |g: &str| g.lines().map(|l| l.split_whitespace().filter(|w| !w.starts_with('F')).collect::<Vec<_>>().join(" ")).filter(|l| !l.is_empty()).collect::<Vec<_>>();
+            assert_eq!(strip(&own), strip(&plain), "{mode}");
+            assert_eq!(own.lines().filter(|l| *l == "F300").count(), 1, "{mode}");
+        }
+    }
 
     /// V-Carve mit Schlichtgang (Issue #28): erst bis `allow` über die tiefste Stelle, dann ganz hinunter
     #[test]

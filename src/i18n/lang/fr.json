@@ -9195,5 +9195,10 @@
   "jobhere.refJob": "Travail",
   "jobhere.refSheet": "Plaque",
   "jobhere.refSheetTip": "Les neuf points se trouvent sur la plaque du plateau (matériau), p. ex. le centre de la plaque sous la tête. Sans plaque propre, tout le plateau compte.",
-  "jobhere.sheetSize": "Plaque {w} × {h} mm (Travail → Matériau)."
+  "jobhere.sheetSize": "Plaque {w} × {h} mm (Travail → Matériau).",
+  "rp.finishFeed": "Avance de finition (mm/min)",
+  "rp.finishFeedTip": "Avance propre à la seule passe de finition des contours, cercles et poches, p. ex. plus lente pour une paroi plus lisse. Vide = avance de l'outil. Agit seulement avec une surépaisseur de finition, pas en V-carve.",
+  "m.zeroUndo": "Zéro précédent",
+  "m.zeroUndoTip": "Rétablit le zéro valable avant le dernier « XY=0 », « Z=0 » ou « Démarrer le travail ici ». La machine ne bouge pas.",
+  "m.zeroUndone": "[Zéro] Zéro précédent rétabli."
 }

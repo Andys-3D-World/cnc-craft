@@ -45,7 +45,7 @@ pub fn button_state_ok(id: &str, state: &str) -> bool {
     let h = state.split(':').next().unwrap_or("");
     match id {
         "home" => matches!(h, "Idle" | "Alarm" | ""),
-        "zeroXY" | "zeroZ" | "gotoZero" => h == "Idle",
+        "zeroXY" | "zeroZ" | "gotoZero" | "zeroUndo" => h == "Idle",
         _ => true,
     }
 }

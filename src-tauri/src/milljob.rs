@@ -986,6 +986,11 @@ pub fn run(a: &Value) -> Result<Value, String> {
             0.0
         };
         o.insert("finishAllow".into(), json!(fa));
+        // eigener Vorschub für den Schlichtgang (nur mit Aufmaß, sonst bleibt der Auftrag wie bisher)
+        let ff = jn(get(s, "finishFeed"));
+        if fa > 0.0 && mode != "vcarve" && ff.is_finite() && ff > 0.0 {
+            o.insert("finishFeed".into(), json!(js_min(ff, 100000.0)));
+        }
         if ty == "arc" {
             for k in ["midX", "midY"] {
                 if let Some(v) = get(s, k) {

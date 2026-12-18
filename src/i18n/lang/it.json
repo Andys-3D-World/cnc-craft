@@ -9195,5 +9195,10 @@
   "jobhere.refJob": "Lavoro",
   "jobhere.refSheet": "Lastra",
   "jobhere.refSheetTip": "I nove punti stanno sulla lastra del piano (materiale), ad es. il centro della lastra sotto la testa. Senza lastra propria vale tutto il piano.",
-  "jobhere.sheetSize": "Lastra {w} × {h} mm (Lavoro → Materiale)."
+  "jobhere.sheetSize": "Lastra {w} × {h} mm (Lavoro → Materiale).",
+  "rp.finishFeed": "Avanzamento finitura (mm/min)",
+  "rp.finishFeedTip": "Avanzamento proprio solo per la passata di finitura di contorni, cerchi e tasche, ad es. più lento per una parete più liscia. Vuoto = avanzamento dell'utensile. Funziona solo con sovrametallo di finitura, non nel V-carve.",
+  "m.zeroUndo": "Zero precedente",
+  "m.zeroUndoTip": "Ripristina lo zero valido prima dell'ultimo «XY=0», «Z=0» o «Avvia il lavoro qui». La macchina non si muove.",
+  "m.zeroUndone": "[Zero] Zero precedente ripristinato."
 }

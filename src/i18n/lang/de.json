@@ -9195,5 +9195,10 @@
   "jobhere.refJob": "Auftrag",
   "jobhere.refSheet": "Platte",
   "jobhere.refSheetTip": "Die neun Punkte liegen auf der Platte des Bettes (Material), z. B. Mitte der Platte unter den Kopf. Ohne eigene Platte gilt das ganze Bett.",
-  "jobhere.sheetSize": "Platte {w} × {h} mm (Auftrag → Material)."
+  "jobhere.sheetSize": "Platte {w} × {h} mm (Auftrag → Material).",
+  "rp.finishFeed": "Vorschub Schlichtgang (mm/min)",
+  "rp.finishFeedTip": "Eigener Vorschub nur für den Schlichtgang bei Konturen, Kreisen und Taschen, z. B. langsamer für eine glattere Wand. Leer = Vorschub des Werkzeugs. Wirkt nur mit Schlicht-Aufmaß, nicht beim V-Carve.",
+  "m.zeroUndo": "Nullpunkt zurück",
+  "m.zeroUndoTip": "Stellt den Nullpunkt wieder her, der vor dem letzten „XY=0“, „Z=0“ oder „Auftrag hier starten“ galt. Die Maschine fährt dabei nicht.",
+  "m.zeroUndone": "[Nullpunkt] Alter Nullpunkt wiederhergestellt."
 }

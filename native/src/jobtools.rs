@@ -538,6 +538,7 @@ impl App {
             return;
         };
         h.err.clear();
+        self.link.note_zero([true, true, false]);
         self.jt_spawn(ctx, move |io| Some(io.send_and_wait(&cmd, 4000.0, true).ok));
     }
 

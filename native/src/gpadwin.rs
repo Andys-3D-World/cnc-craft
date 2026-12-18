@@ -205,10 +205,14 @@ impl App {
                     self.log(self.tx.t("lathe.noMove"));
                     Ok(())
                 } else {
+                    self.link.note_zero([true, true, false]);
                     self.link.send("G10 L20 P0 X0 Y0")
                 }
             }
-            "zeroZ" => self.link.send("G10 L20 P0 Z0"),
+            "zeroZ" => {
+                self.link.note_zero([false, false, true]);
+                self.link.send("G10 L20 P0 Z0")
+            }
             _ => Ok(()),
         };
         if let Err(e) = r {

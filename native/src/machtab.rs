@@ -1160,6 +1160,13 @@ impl App {
             if button_shown("zeroHome", proto, lathe) {
                 self.zero_home_button(ui);
             }
+            if self.link.zero_undo.is_some() && self.link.is_grbl() {
+                let w = ui.available_width();
+                let r = theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(w, 24.0)), Some("refresh"), &self.tx.t("m.zeroUndo"), true);
+                if r.on_hover_text(self.tx.t("m.zeroUndoTip")).clicked() {
+                    clicked = Some("zeroUndo");
+                }
+            }
         });
         if let Some(id) = clicked {
             self.machine_button(id);
@@ -1188,8 +1195,26 @@ impl App {
             "unlock" => self.link.unlock().map(|_| self.log(self.tx.t("rel.start"))),
             "home" => self.link.send("$H").map(|_| self.log(self.tx.t("conn.homingStarted"))),
             "reset" => self.link.reset().map(|_| self.log("> Ctrl-X (Reset)".into())),
-            "zeroXY" => self.link.send("G10 L20 P0 X0 Y0"),
-            "zeroZ" => self.link.send("G10 L20 P0 Z0"),
+            "zeroXY" => {
+                self.link.note_zero([true, true, false]);
+                self.link.send("G10 L20 P0 X0 Y0")
+            }
+            "zeroZ" => {
+                self.link.note_zero([false, false, true]);
+                self.link.send("G10 L20 P0 Z0")
+            }
+            // alter Nullpunkt zurück: nur GRBL, im Stillstand, mit bekannter Lage – fährt nichts
+            "zeroUndo" => match (self.link.zero_undo, self.link.mpos) {
+                (Some(u), Some(m)) if self.link.is_grbl() => {
+                    self.link.zero_undo = None;
+                    let r = u.commands(m).iter().try_for_each(|l| self.link.send(l));
+                    if r.is_ok() {
+                        self.log(self.tx.t("m.zeroUndone"));
+                    }
+                    r
+                }
+                _ => Ok(()),
+            },
             // erst Z hoch (falls Z unter 5 mm steht), dann XY auf 0 – Z fährt nie von selbst nach unten
             "gotoZero" => {
                 let low = self.link.wpos.is_none_or(|p| p[2] < 5.0);

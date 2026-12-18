@@ -9195,5 +9195,10 @@
   "jobhere.refJob": "Opdracht",
   "jobhere.refSheet": "Plaat",
   "jobhere.refSheetTip": "De negen punten liggen op de plaat van het bed (materiaal), bijv. het midden van de plaat onder de kop. Zonder eigen plaat telt het hele bed.",
-  "jobhere.sheetSize": "Plaat {w} × {h} mm (Opdracht → Materiaal)."
+  "jobhere.sheetSize": "Plaat {w} × {h} mm (Opdracht → Materiaal).",
+  "rp.finishFeed": "Voeding nabewerking (mm/min)",
+  "rp.finishFeedTip": "Eigen voeding alleen voor de nabewerking van contouren, cirkels en kamers, bijv. langzamer voor een gladdere wand. Leeg = voeding van het gereedschap. Werkt alleen met een nabewerkingstoeslag, niet bij V-carve.",
+  "m.zeroUndo": "Vorig nulpunt",
+  "m.zeroUndoTip": "Zet het nulpunt terug dat gold vóór de laatste „XY=0”, „Z=0” of „Taak hier starten”. De machine beweegt niet.",
+  "m.zeroUndone": "[Nulpunt] Vorig nulpunt teruggezet."
 }
