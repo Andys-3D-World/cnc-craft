@@ -2,6 +2,8 @@
 
 ## Next version (unreleased)
 
+## 0.6.4 Beta
+
 **New**
 - **Symbols in the generators.** 120 new symbols drawn for CNC Craft, together with the 22 known ones in six groups: animals, nature, celebrations, vehicles and hobbies, home and workshop, signs. Click one and it lands on a free spot of the part; drag it in the preview, set its size, turn or mirror it, and choose engraved area, engraved line or hole. Engravings end at the edge of the part, holes keep 1.5 mm to the edge and lose their loose cores. Works in all generators except the gear, QR code and test card windows; on boxes the symbols also show in the 3D view. The name generator offers the same symbols. Not tried on a real machine yet.
 - **Pictures instead of names.** Shapes, decorations, patterns, box types and more are now chosen from small pictures. Each one is calculated by the generator itself, so it shows what you get. The cards have icons, too.
