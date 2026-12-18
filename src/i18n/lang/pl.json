@@ -128,7 +128,7 @@
   "rp.startHMm": "Start na (mm pod górą)",
   "rp.startHTip": "Gdzie zaczyna się obróbka. „Dno kieszeni” = kształt leży w wyfrezowanej kieszeni i jest frezowany na jej dnie, np. napis. Głębokość liczy się od tego miejsca.",
   "rp.finish": "Naddatek na wykończenie (mm)",
-  "rp.finishTip": "Przejście wykańczające: frez najpierw zostawia tyle materiału na ściance (np. 0,2 mm), a potem jeszcze raz objeżdża na pełnej głębokości dokładnie na wymiar – czystsze krawędzie i dokładniejsze pasowania. Dla konturów, otworów, kół i kieszeni. 0 = wył.",
+  "rp.finishTip": "Przejście wykańczające: frez najpierw zostawia tyle materiału na ściance (np. 0,2 mm), a potem jeszcze raz objeżdża na pełnej głębokości dokładnie na wymiar – czystsze krawędzie i dokładniejsze pasowania. Dla konturów, otworów, kół i kieszeni. Przy V-carve to ostatnie przejście w głąb: najpierw do tej wartości nad najgłębszym punktem, potem do samego dna. 0 = wył.",
   "rp.tabs": "Mostki (mm)",
   "rp.tabsTitle": "Mostki",
   "rp.tabsN": "Mostki (liczba)",
@@ -9181,5 +9181,8 @@
   "st.warnGone": "Symbol leży na części, która już nie istnieje. Nie jest rysowany.",
   "st.warnEdge": "Symbol wystaje poza krawędź lub otwór i jest tam przycięty.",
   "st.warnOver": "Wycięty symbol leży na innych liniach. Przesuń go.",
-  "st.warnLayer": "Rysunek ma tylko warstwę cięcia: grawerowany symbol zostałby wycięty. Najpierw dodaj warstwę wypełnienia."
+  "st.warnLayer": "Rysunek ma tylko warstwę cięcia: grawerowany symbol zostałby wycięty. Najpierw dodaj warstwę wypełnienia.",
+  "mode.vbitPicked": "[Strona cięcia] V-carve wymaga frezu V: {n} element(y) używają teraz {tool}.",
+  "mode.noVbit": "[Strona cięcia] V-carve wymaga frezu V z kątem, ale w bibliotece narzędzi nie ma żadnego. Dodaj go i wybierz w polu narzędzia.",
+  "gc.noCuts": "[System] Brak zadania: żaden kształt nie daje ścieżki. Sprawdź narzędzie i głębokość frezowania."
 }

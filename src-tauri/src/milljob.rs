@@ -957,7 +957,8 @@ pub fn run(a: &Value) -> Result<Value, String> {
                 .and_then(|v| v.as_array())
                 .map_or(Value::Null, |l| json!(l.iter().map(|v| js(Some(v))).collect::<Vec<_>>())),
         );
-        let fa = if (mode == "pocket" || (sided && closed_shape)) && allow.is_finite() && allow > 0.0 {
+        // V-Carve: Schlichtgang in der Tiefe (letzter Gang auf die volle Tiefe, millgcode.rs `v_passes`)
+        let fa = if (mode == "pocket" || mode == "vcarve" || (sided && closed_shape)) && allow.is_finite() && allow > 0.0 {
             js_min(allow, 5.0)
         } else {
             0.0

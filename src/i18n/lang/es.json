@@ -128,7 +128,7 @@
   "rp.startHMm": "Inicio a (mm bajo la cara)",
   "rp.startHTip": "Dónde empieza el mecanizado. «Fondo de la cajera» = la forma está dentro de una cajera fresada y se mecaniza ahí abajo, p. ej. un texto. La profundidad cuenta desde ahí.",
   "rp.finish": "Creces de acabado (mm)",
-  "rp.finishTip": "Pasada de acabado: la fresa deja primero ese material en la pared (p. ej. 0,2 mm) y luego da otra vuelta a profundidad completa justo a medida – bordes más limpios y ajustes más precisos. Para contornos, agujeros, círculos y cajeras. 0 = desactivado.",
+  "rp.finishTip": "Pasada de acabado: la fresa deja primero ese material en la pared (p. ej. 0,2 mm) y luego da otra vuelta a profundidad completa justo a medida – bordes más limpios y ajustes más precisos. Para contornos, agujeros, círculos y cajeras. En el V-carve es la última pasada en profundidad: primero hasta esa medida por encima del punto más hondo y luego hasta el fondo. 0 = desactivado.",
   "rp.tabs": "Puentes de sujeción (mm)",
   "rp.tabsTitle": "Puentes de sujeción",
   "rp.tabsN": "Puentes de sujeción (cantidad)",
@@ -9181,5 +9181,8 @@
   "st.warnGone": "Un símbolo está en una pieza que ya no existe. No se dibuja.",
   "st.warnEdge": "Un símbolo sobresale del borde o de un hueco y se recorta ahí.",
   "st.warnOver": "Un símbolo recortado está sobre otras líneas. Muévelo.",
-  "st.warnLayer": "El dibujo solo tiene una capa de corte: el símbolo grabado se cortaría por completo. Crea antes una capa de relleno."
+  "st.warnLayer": "El dibujo solo tiene una capa de corte: el símbolo grabado se cortaría por completo. Crea antes una capa de relleno.",
+  "mode.vbitPicked": "[Lado de corte] El V-carve necesita una fresa en V: {n} elemento(s) usan ahora {tool}.",
+  "mode.noVbit": "[Lado de corte] El V-carve necesita una fresa en V con ángulo, pero no hay ninguna en la biblioteca de herramientas. Añade una y elígela en el campo de herramienta.",
+  "gc.noCuts": "[Sistema] Sin trabajo: ninguna forma da una trayectoria. Revisa la herramienta y la profundidad de fresado."
 }

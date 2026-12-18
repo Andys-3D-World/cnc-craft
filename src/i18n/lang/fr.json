@@ -128,7 +128,7 @@
   "rp.startHMm": "Départ à (mm sous la face)",
   "rp.startHTip": "Où commence l’usinage. « Fond de la poche » = la forme se trouve dans une poche fraisée et est usinée au fond, par ex. un texte gravé. La profondeur compte à partir de là.",
   "rp.finish": "Surépaisseur de finition (mm)",
-  "rp.finishTip": "Passe de finition : la fraise laisse d'abord autant de matière sur la paroi (p. ex. 0,2 mm), puis refait un tour à pleine profondeur exactement à la cote – bords plus nets et ajustements plus précis. Pour contours, trous, cercles et poches. 0 = désactivé.",
+  "rp.finishTip": "Passe de finition : la fraise laisse d'abord autant de matière sur la paroi (p. ex. 0,2 mm), puis refait un tour à pleine profondeur exactement à la cote – bords plus nets et ajustements plus précis. Pour contours, trous, cercles et poches. En V-carve, c'est la dernière passe en profondeur : d'abord jusqu'à cette valeur au-dessus du point le plus profond, puis jusqu'au fond. 0 = désactivé.",
   "rp.tabs": "Attaches (mm)",
   "rp.tabsTitle": "Attaches",
   "rp.tabsN": "Attaches (nombre)",
@@ -9181,5 +9181,8 @@
   "st.warnGone": "Un symbole se trouve sur une pièce qui n’existe plus. Il n’est pas dessiné.",
   "st.warnEdge": "Un symbole dépasse du bord ou d’un trou et y est coupé.",
   "st.warnOver": "Un symbole découpé se trouve sur d’autres lignes. Déplacez-le.",
-  "st.warnLayer": "Le dessin n’a qu’un calque de découpe : le symbole gravé serait découpé. Créez d’abord un calque de remplissage."
+  "st.warnLayer": "Le dessin n’a qu’un calque de découpe : le symbole gravé serait découpé. Créez d’abord un calque de remplissage.",
+  "mode.vbitPicked": "[Côté de coupe] Le V-carve demande une fraise en V : {n} élément(s) utilisent maintenant {tool}.",
+  "mode.noVbit": "[Côté de coupe] Le V-carve demande une fraise en V avec un angle, mais la bibliothèque d'outils n'en contient aucune. Ajoutez-en une et choisissez-la dans le champ outil.",
+  "gc.noCuts": "[Système] Pas de travail : aucune forme ne donne de trajectoire. Vérifiez l'outil et la profondeur de fraisage."
 }

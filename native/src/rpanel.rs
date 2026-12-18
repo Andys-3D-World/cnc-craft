@@ -600,6 +600,29 @@ pub fn path_mode(shapes: &mut Vec<Value>, sel: &mut BTreeSet<usize>, seed: &mut 
     log
 }
 
+/// Taugt das Werkzeug für V-Carve? Spitze mit Winkel, wie `mill_vcarve` in millgcode.rs es verlangt
+fn carves_v(t: &Value) -> bool {
+    libdata::CONE_TYPES.contains(&libdata::text(t, "type")) && libdata::num(t, "angle") > 0.0
+}
+
+/// V-Carve braucht einen Stichel mit Winkel. Formen der Auswahl mit V-Carve, deren Werkzeug (eigenes, sonst `default`) keiner
+/// ist, bekommen den ersten V-Stichel der Bibliothek (sonst den ersten anderen Kegel mit Winkel). Ohne das würde der
+/// V-Carve stumm übersprungen (Issue #28). Gibt die Meldungen zurück
+pub(crate) fn give_vbit(shapes: &mut [Value], sel: &BTreeSet<usize>, tools: &[Value], default: Option<usize>, tx: &Texts) -> Vec<String> {
+    let tool_of = |s: &Value| s.get("toolId").and_then(Value::as_str).and_then(|id| tools.iter().position(|t| libdata::id_of(t) == id)).or(default);
+    let need: Vec<usize> = sel.iter().copied().filter(|&i| shapes.get(i).is_some_and(|s| s["millingMode"] == "vcarve" && !tool_of(s).is_some_and(|k| carves_v(&tools[k])))).collect();
+    if need.is_empty() {
+        return vec![];
+    }
+    let pick = tools.iter().position(|t| libdata::text(t, "type") == "vbit" && carves_v(t)).or_else(|| tools.iter().position(carves_v));
+    let Some(k) = pick else { return vec![tx.t("mode.noVbit")] };
+    let id = libdata::id_of(&tools[k]).to_string();
+    for &i in &need {
+        put(&mut shapes[i], "toolId", json!(id));
+    }
+    vec![tx.tv("mode.vbitPicked", &[("n", need.len().to_string()), ("tool", tool_label(tools, k))])]
+}
+
 /// Bahn-Art an der Form → Name des Knopfs in der App
 fn button_of(mode: &str) -> &str {
     match mode {
@@ -1018,10 +1041,15 @@ impl App {
     pub(crate) fn rp_set_path_mode(&mut self, m: &str) {
         let mut log = vec![];
         let tx = &self.tx;
+        let tools = if m == "vcarve" { self.rp_tools() } else { vec![] };
+        let default = PANEL.with(|p| p.borrow().cache.as_ref().and_then(|c| c.tool)).filter(|&i| i < tools.len());
         Editor::change(&mut self.ed, &mut self.project, |shapes, sel, seed| {
             let before = crate::stepcut::carved(shapes);
             log = path_mode(shapes, sel, seed, m, tx);
             crate::stepcut::center_new(shapes, &before);
+            if m == "vcarve" {
+                log.extend(give_vbit(shapes, sel, &tools, default, tx));
+            }
         });
         self.refresh(false);
         for l in log {
@@ -1507,6 +1535,34 @@ mod tests {
         update(&mut shown, &[&shapes[0], &shapes[1]], &|_| false);
         assert_eq!((shown.tab_n.as_str(), shown.tab_mode.as_str(), shown.skin_h.as_str(), shown.finish.as_str(), shown.tro_w.as_str()), ("4", "manual", "3", "5", "200"));
         assert!(shown.tro && shown.skin_on && shown.skin_cut && shown.lead_in && !shown.lead_out);
+    }
+
+    /// V-Carve ohne V-Stichel würde stumm übersprungen (Issue #28): der erste V-Stichel kommt an die Form
+    #[test]
+    fn vcarve_gets_a_vbit() {
+        let tx = Texts::new("en");
+        let tools = vec![
+            json!({ "id": "t1", "name": "Mill", "type": "endmill", "diameter": 3 }),
+            json!({ "id": "t2", "name": "Chamfer", "type": "chamfer", "diameter": 6 }),
+            json!({ "id": "t3", "name": "V60", "type": "vbit", "diameter": 6, "angle": 60 }),
+        ];
+        let mut shapes = vec![rect("a", 0.0, 0.0, 10.0, 10.0, "vcarve"), rect("b", 20.0, 0.0, 30.0, 10.0, "vcarve"), rect("c", 40.0, 0.0, 50.0, 10.0, "pocket"), rect("d", 60.0, 0.0, 70.0, 10.0, "vcarve")];
+        shapes[0]["toolId"] = json!("t1");
+        shapes[3]["toolId"] = json!("t3");
+        let all: BTreeSet<usize> = (0..4).collect();
+        // b hat kein eigenes Werkzeug, das gewählte ist der Schaftfräser
+        let log = give_vbit(&mut shapes, &all, &tools, Some(0), &tx);
+        assert_eq!(log, [tx.tv("mode.vbitPicked", &[("n", "2".into()), ("tool", tool_label(&tools, 2))])]);
+        let ids: Vec<&Value> = shapes.iter().map(|s| &s["toolId"]).collect();
+        assert_eq!(ids, [&json!("t3"), &json!("t3"), &Value::Null, &json!("t3")]);
+        // gewählt ist schon ein V-Stichel: nichts zu tun
+        let mut s = vec![rect("e", 0.0, 0.0, 10.0, 10.0, "vcarve")];
+        assert!(give_vbit(&mut s, &[0].into(), &tools, Some(2), &tx).is_empty());
+        assert!(s[0].get("toolId").is_none());
+        // keiner in der Bibliothek: Hinweis, nichts geändert
+        let mut s = vec![rect("f", 0.0, 0.0, 10.0, 10.0, "vcarve")];
+        assert_eq!(give_vbit(&mut s, &[0].into(), &tools[..2], Some(0), &tx), [tx.t("mode.noVbit")]);
+        assert!(s[0].get("toolId").is_none());
     }
 
     #[test]

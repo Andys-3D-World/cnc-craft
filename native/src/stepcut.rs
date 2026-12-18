@@ -329,6 +329,77 @@ mod tests {
         }
     }
 
+    /// Issue #28: ein V-Carve-Text allein. Ohne V-Stichel gibt es keinen Job (mit Grund) statt einer leeren Simulation;
+    /// mit Schlichtgang geht es erst bis knapp über die Tiefengrenze und dann in einem letzten Gang auf sie
+    #[test]
+    fn lone_vcarve_text_finish_pass_and_no_vbit() {
+        use crate::project::{Project, MM_TO_PX};
+        use crate::textshape::{self, FontSrc, TextParams};
+        let tx = Texts::new("en");
+        let st = crate::settings::Settings::from_map(Default::default());
+        let mut seed = 1;
+        let p = TextParams { text: "OH".into(), height_mm: 20.0, ..TextParams::default() };
+        let t = textshape::trace(FontSrc::Bytes(&textshape::tests::font_bytes("opensans/OpenSans-Variable.ttf")), &p).unwrap();
+        let shapes = textshape::text_shapes(&p, &t, 10.0 * MM_TO_PX, 10.0 * MM_TO_PX, Some("vcarve"), &mut seed);
+        let make = |tool: &str, center: bool, allow: f64| {
+            let list: Vec<Value> = shapes
+                .iter()
+                .map(|s| {
+                    let mut s = s.clone();
+                    s["toolId"] = json!(tool);
+                    s["millingDepth"] = json!(-20.0);
+                    s["vCenter"] = json!(center);
+                    if allow > 0.0 {
+                        s["finishAllow"] = json!(allow);
+                    }
+                    s
+                })
+                .collect();
+            let tools = json!([{ "id": "v", "name": "V 60", "type": "vbit", "diameter": 6, "angle": 60, "tipDia": 0.1, "stepZ": 50, "feedrate": 1000, "plungeFeed": 300, "rpm": 18000 },
+                { "id": "e", "name": "Mill", "type": "endmill", "diameter": 3, "stepZ": 1, "feedrate": 1000, "plungeFeed": 300, "rpm": 18000 }]);
+            let text = json!({ "format": "cnc-craft-project", "machineMode": "mill", "tools": tools, "shapes": list }).to_string();
+            let project = Project::parse(&text).ok().unwrap();
+            crate::gcode::Job { project: &project, settings: &st, tx: &tx, grbl: None }.make().ok().unwrap()
+        };
+        // Schaftfräser: kein Job, der Grund ist die Meldung
+        let m = make("e", true, 0.0);
+        assert!(m.gcode.is_none());
+        assert!(m.none.contains("V-bit"), "{}", m.none);
+        // Z jeder Schnittbewegung
+        let zs = |g: &str| -> Vec<f64> {
+            let mut z = 5.0;
+            let mut out = vec![];
+            for l in g.lines().map(|l| l.split('(').next().unwrap_or("")) {
+                if let Some(w) = l.split_whitespace().find(|w| w.starts_with('Z')) {
+                    z = w[1..].parse().unwrap();
+                }
+                if l.starts_with("G1") {
+                    out.push(z);
+                }
+            }
+            out
+        };
+        for center in [true, false] {
+            let plain = make("v", center, 0.0).gcode.unwrap();
+            let fin = make("v", center, 0.5).gcode.unwrap();
+            let o: crate::gcodelint::LintOptions = serde_json::from_value(json!({ "kind": "mill", "bedW": 400, "bedH": 400 })).unwrap();
+            assert_eq!(crate::gcodelint::lint_gcode(&fin, &o), json!([]), "{center}");
+            let low = |g: &str| zs(g).into_iter().fold(0.0, f64::min);
+            let deepest = low(&plain);
+            // die Tiefe ist von der Breite der Buchstaben begrenzt (weniger als 20 mm), der Schlichtgang ändert sie nicht
+            assert!(deepest > -6.0 && deepest < -1.0, "{center} {deepest}");
+            assert!((low(&fin) - deepest).abs() < 0.002, "{center}: {} {deepest}", low(&fin));
+            // ohne Schlichtgang ein Gang; mit ihm erst bis 0,5 mm darüber, dann ganz hinunter
+            let at = |g: &str, z: f64| zs(g).iter().filter(|v| (**v - z).abs() < 0.002).count();
+            assert_eq!(at(&plain, deepest + 0.5), 0, "{center}");
+            assert!(at(&fin, deepest + 0.5) > 0 && at(&fin, deepest) > 0, "{center}");
+            let z = zs(&fin);
+            // erst der Gang bis 0,5 mm darüber (dort wird geklemmt), erst danach geht es tiefer
+            let below = z.iter().position(|v| *v < deepest + 0.5 - 0.002).unwrap();
+            assert!(z[..below].iter().filter(|v| (**v - deepest - 0.5).abs() < 0.002).count() > 10, "{center}: the rough pass comes first");
+        }
+    }
+
     #[test]
     fn typed_text() {
         assert_eq!(parse(" ", 70.0), Some(None));

@@ -551,6 +551,19 @@ pub fn keep_zones(view: &[Value]) -> Vec<Value> {
         .collect()
 }
 
+/// Schneidet das Programm irgendwo (G1, G2 oder G3)? Kommentare zählen nicht
+fn cuts_anything(text: &str) -> bool {
+    text.lines().any(|l| {
+        let l = l.split(['(', ';']).next().unwrap_or("");
+        // auch ohne Leerzeichen („G1X10“): jede G-Nummer der Zeile lesen
+        let c: Vec<char> = l.chars().filter(|c| !c.is_whitespace()).map(|c| c.to_ascii_uppercase()).collect();
+        (0..c.len()).filter(|&i| c[i] == 'G').any(|i| {
+            let n: String = c[i + 1..].iter().take_while(|c| c.is_ascii_digit() || **c == '.').collect();
+            n.parse::<f64>().is_ok_and(|n| n == 1.0 || n == 2.0 || n == 3.0)
+        })
+    })
+}
+
 /// Dickster Fräser der Formen (widest in cam.ts): Werkzeug der Form, sonst das gewählte, sonst das erste; ohne 3 mm
 fn widest(used: &[Value], tools: &Lib) -> f64 {
     const CONE: [&str; 6] = ["vbit", "chamfer", "countersink", "drill", "spotdrill", "taper"];
@@ -1059,8 +1072,15 @@ impl Job<'_> {
             made.warnings.push(tp(self.tx, "stock.skipped", &[("n", n_skipped.to_string())]));
         }
         made.gcode = g;
+        // Fräse: ein Programm ohne einen einzigen Schnitt ist kein Job (z. B. V-Carve ohne V-Stichel). Sonst öffnet sich eine
+        // leere Simulation und der Grund steht nur im Protokoll (Issue #28)
+        let empty = mill && made.gcode.as_deref().is_some_and(|t| !cuts_anything(t));
+        if empty {
+            made.gcode = None;
+        }
         if made.gcode.is_none() {
-            made.none = if all_skipped { self.t("stock.allSkipped") } else { made.warnings.first().cloned().unwrap_or_else(|| self.t("gcw.noObjects")) };
+            let why = if empty { "gc.noCuts" } else { "gcw.noObjects" };
+            made.none = if all_skipped { self.t("stock.allSkipped") } else { made.warnings.first().cloned().unwrap_or_else(|| self.t(why)) };
         }
         Ok(made)
     }

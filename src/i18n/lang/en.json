@@ -128,7 +128,7 @@
   "rp.startHMm": "Start at (mm below the top)",
   "rp.startHTip": "Where the cut begins. “Pocket floor” = the shape lies in a milled pocket and is cut down there, e.g. lettering in the pocket floor. The cut depth counts from there.",
   "rp.finish": "Finishing allowance (mm)",
-  "rp.finishTip": "Finishing pass: the cutter first leaves this much material at the wall (e.g. 0.2 mm), then goes around once more at full depth exactly on size – cleaner edges and more accurate fits. For contours, holes, circles and pockets. 0 = off.",
+  "rp.finishTip": "Finishing pass: the cutter first leaves this much material at the wall (e.g. 0.2 mm), then goes around once more at full depth exactly on size – cleaner edges and more accurate fits. For contours, holes, circles and pockets. With V-carving it is the last pass in depth: first down to this much above the deepest point, then all the way. 0 = off.",
   "rp.tabs": "Holding tabs (mm)",
   "rp.tabsTitle": "Holding tabs",
   "rp.tabsN": "Holding tabs (count)",
@@ -9181,5 +9181,8 @@
   "st.warnGone": "A symbol sits on a part that no longer exists. It is not drawn.",
   "st.warnEdge": "A symbol reaches over the edge or a hole and is trimmed there.",
   "st.warnOver": "A cut-out symbol lies on other lines. Please move it.",
-  "st.warnLayer": "The drawing only has a cutting layer: the engraved symbol would be cut through. Add a fill layer first."
+  "st.warnLayer": "The drawing only has a cutting layer: the engraved symbol would be cut through. Add a fill layer first.",
+  "mode.vbitPicked": "[Cut side] V-carving needs a V-bit: {n} item(s) now use {tool}.",
+  "mode.noVbit": "[Cut side] V-carving needs a V-bit with an angle, but there is none in the tool library. Please add one and choose it in the tool picker.",
+  "gc.noCuts": "[System] No job: no shape gives a toolpath. Check the tool and the milling depth."
 }

@@ -1056,6 +1056,17 @@ fn ellipse_points(cx: f64, cy: f64, rx: f64, ry: f64) -> Vec<P> {
 fn depth_passes(target: f64, step_z: f64) -> Vec<f64> {
     depth_passes_from(target, step_z, 0.0)
 }
+/// Zustellungen beim V-Carve. Mit Schlichtgang `allow` (mm) geht es erst bis `allow` über die tiefste Stelle und dann in
+/// einem letzten Gang ganz hinunter – auch wenn die Tiefe von der Breite der Buchstaben begrenzt ist (Issue #28).
+/// Ist alles flacher als der Schlichtgang, bleibt es bei den üblichen Zustellungen
+fn v_passes(deepest: f64, step_z: f64, allow: f64) -> Vec<f64> {
+    if !(allow > 0.0) || deepest > -allow - 1e-6 {
+        return depth_passes(deepest, step_z);
+    }
+    let mut p = depth_passes(deepest + allow, step_z);
+    p.push(deepest);
+    p
+}
 /// `from` = Z, bei dem der Schnitt anfängt (0 = Oberseite)
 pub(crate) fn depth_passes_from(target: f64, step_z: f64, from: f64) -> Vec<f64> {
     let mut passes = Vec::new();
@@ -2059,7 +2070,7 @@ impl Gen<'_> {
 
     /// V-CARVE / Inlay-Stecker (millVcarve in cam.ts): alle Konturen einer Gruppe zusammen, Ringe von flach nach tief;
     /// mit `center` eine Bahn auf der Mittellinie
-    fn mill_vcarve(&mut self, list: &[usize], plug: bool, depth: f64, start: f64, center: bool) {
+    fn mill_vcarve(&mut self, list: &[usize], plug: bool, depth: f64, start: f64, center: bool, allow: f64) {
         const VSTEP: f64 = 0.12;
         let Some(tool) = self.tool.filter(|t| t.cone && t.angle > 0.0) else {
             return self.wn("gcw.vNeedsVbit");
@@ -2073,8 +2084,8 @@ impl Gen<'_> {
             // so weit (mm) lohnt sich der Weg durch die eigene Rille statt Abheben, Hinfahren und wieder Eintauchen
             let (feed, plunge, step) = (self.feed_xy, self.plunge, self.step_z);
             let back = |z: f64| feed * ((CLEAR - z) / mx(1.0, plunge) + (CLEAR - z) / 1000.0 + 0.005);
-            if let Some(c) = center_paths(&loops, &o, [0.0, 0.0], &|deepest| depth_passes(deepest, step), &back) {
-                return self.mill_center(&c, depth);
+            if let Some(c) = center_paths(&loops, &o, [0.0, 0.0], &|deepest| v_passes(deepest, step, allow), &back) {
+                return self.mill_center(&c, depth, allow);
             }
         }
         let (paths, flat) = vcarve_paths(&loops, &o);
@@ -2085,7 +2096,7 @@ impl Gen<'_> {
         if !plug && flat && depth.abs() > 0.0 {
             self.w("gcw.vFlat", &[("n", self.n.to_string()), ("d", to_fixed(-deepest, 2))]);
         }
-        self.passes = depth_passes(deepest, self.step_z);
+        self.passes = v_passes(deepest, self.step_z, if plug { 0.0 } else { allow });
         let mut prev = 0.0;
         for lz in self.passes.clone() {
             for p in paths.iter().filter(|p| p.z < prev - 1e-6) {
@@ -2110,14 +2121,14 @@ impl Gen<'_> {
 
     /// V-Carve auf der Mittellinie: X, Y und Z zugleich. Wo es in frisches Material nach unten geht, taucht der Stichel
     /// nie schneller ein als mit dem Eintauch-Vorschub
-    fn mill_center(&mut self, c: &Center, depth: f64) {
+    fn mill_center(&mut self, c: &Center, depth: f64, allow: f64) {
         if c.passes.iter().all(|p| p.is_empty()) {
             return self.wn("gcw.vEmpty");
         }
         if c.flat && depth.abs() > 0.0 {
             self.w("gcw.vFlat", &[("n", self.n.to_string()), ("d", to_fixed(-c.deepest, 2))]);
         }
-        self.passes = depth_passes(c.deepest, self.step_z);
+        self.passes = v_passes(c.deepest, self.step_z, allow);
         let feed = jsmath::js_round(self.feed_xy);
         for run in c.passes.iter().flatten() {
             let a = run.pts[0];
@@ -3482,7 +3493,7 @@ pub fn generate_full(job: &Job) -> Result<Output, String> {
                     .filter(|&o| o < job.shapes.len())
                     .filter(|&o| {
                         let sh = &job.shapes[o];
-                        sh.mode == mode && sh.depth == shape.depth && starts[o].start == starts[k].start && starts[o].stage == starts[k].stage && cut_key(sh) == cut_key(shape) && sh.step_down == shape.step_down && sh.v_center == shape.v_center && (mode != "vplug" || sh.v_start == shape.v_start)
+                        sh.mode == mode && sh.depth == shape.depth && starts[o].start == starts[k].start && starts[o].stage == starts[k].stage && cut_key(sh) == cut_key(shape) && sh.step_down == shape.step_down && sh.v_center == shape.v_center && sh.finish_allow == shape.finish_allow && (mode != "vplug" || sh.v_start == shape.v_start)
                     })
                     .collect();
                 v_done.extend(same.iter().copied());
@@ -3491,7 +3502,7 @@ pub fn generate_full(job: &Job) -> Result<Output, String> {
                 }
                 let line = format!("\n{}\n", g.c(if mode == "vplug" { "gc.vplug" } else { "gc.vcarve" }, &[("n", form_counter.to_string()), ("k", same.len().to_string())]));
                 g.push(&line);
-                g.mill_vcarve(&same, mode == "vplug", shape.depth, shape.v_start, shape.v_center);
+                g.mill_vcarve(&same, mode == "vplug", shape.depth, shape.v_start, shape.v_center, shape.finish_allow);
                 break 'shape;
             }
             if mode == "chamfer" {
@@ -3775,6 +3786,19 @@ pub fn compare_side(out: &Output, side: &serde_json::Value) -> Option<String> {
 mod tests {
     use super::*;
     use serde_json::Value;
+
+    /// V-Carve mit Schlichtgang (Issue #28): erst bis `allow` über die tiefste Stelle, dann ganz hinunter
+    #[test]
+    fn vcarve_finish_pass_goes_last() {
+        let near = |a: Vec<f64>, b: &[f64]| a.len() == b.len() && a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-9);
+        // 0,380" Grenze, 0,010" Schlichtgang, eine Zustellung reicht
+        assert!(near(v_passes(-9.652, 50.0, 0.254), &[-9.398, -9.652]));
+        assert!(near(v_passes(-2.0, 1.0, 0.3), &[-1.0, -1.7, -2.0]));
+        // flacher als der Schlichtgang oder ohne: wie bisher
+        assert!(near(v_passes(-0.2, 1.0, 0.3), &[-0.2]));
+        assert!(near(v_passes(-2.5, 1.0, 0.0), &depth_passes(-2.5, 1.0)));
+        assert!(near(v_passes(-2.5, 1.0, f64::NAN), &[-1.0, -2.0, -2.5]));
+    }
 
     fn texts() -> HashMap<String, String> {
         [

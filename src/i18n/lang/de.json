@@ -128,7 +128,7 @@
   "rp.startHMm": "Start bei (mm unter der Oberseite)",
   "rp.startHTip": "Wo die Bearbeitung anfängt. „Boden der Tasche“ = die Form liegt in einer gefrästen Tasche und wird dort unten weitergefräst, z. B. Schrift im Taschenboden. Die Frästiefe zählt dann ab da.",
   "rp.finish": "Schlicht-Aufmaß (mm)",
-  "rp.finishTip": "Schlichtgang: Der Fräser lässt zuerst so viel Material an der Wand stehen (z. B. 0,2 mm) und fährt danach in voller Tiefe noch einmal genau auf Maß – sauberere Kanten und genauere Passungen. Für Konturen, Löcher, Kreise und Taschen. 0 = aus.",
+  "rp.finishTip": "Schlichtgang: Der Fräser lässt zuerst so viel Material an der Wand stehen (z. B. 0,2 mm) und fährt danach in voller Tiefe noch einmal genau auf Maß – sauberere Kanten und genauere Passungen. Für Konturen, Löcher, Kreise und Taschen. Beim V-Carve ist es der letzte Gang in der Tiefe: erst bis so viel über die tiefste Stelle, dann ganz hinunter. 0 = aus.",
   "rp.tabs": "Haltestege (mm)",
   "rp.tabsTitle": "Haltestege",
   "rp.tabsN": "Haltestege (Anzahl)",
@@ -9181,5 +9181,8 @@
   "st.warnGone": "Ein Symbol liegt auf einem Teil, das es nicht mehr gibt. Es wird nicht gezeichnet.",
   "st.warnEdge": "Ein Symbol ragt über den Rand oder ein Loch und wird dort abgeschnitten.",
   "st.warnOver": "Ein ausgeschnittenes Symbol liegt auf anderen Linien. Bitte verschieben.",
-  "st.warnLayer": "In der Zeichnung gibt es nur eine Schneid-Ebene: Das gravierte Symbol würde durchgeschnitten. Lege vorher eine Füll-Ebene an."
+  "st.warnLayer": "In der Zeichnung gibt es nur eine Schneid-Ebene: Das gravierte Symbol würde durchgeschnitten. Lege vorher eine Füll-Ebene an.",
+  "mode.vbitPicked": "[Korrektur] V-Carve braucht einen V-Stichel: {n} Element(e) bekommen {tool}.",
+  "mode.noVbit": "[Korrektur] V-Carve braucht einen V-Stichel mit Winkel, aber in der Werkzeugbibliothek ist keiner. Bitte einen anlegen und im Werkzeug-Feld wählen.",
+  "gc.noCuts": "[System] Kein Job: keine Form ergibt eine Fräsbahn. Werkzeug und Frästiefe prüfen."
 }

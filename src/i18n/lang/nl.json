@@ -128,7 +128,7 @@
   "rp.startHMm": "Start op (mm onder het vlak)",
   "rp.startHTip": "Waar de bewerking begint. ‘Bodem van de kamer’ = de vorm ligt in een gefreesde kamer en wordt daar onderin gefreesd, bijv. tekst. De freesdiepte telt vanaf daar.",
   "rp.finish": "Nabewerkingstoeslag (mm)",
-  "rp.finishTip": "Nafreesgang: de frees laat eerst zoveel materiaal aan de wand staan (bijv. 0,2 mm) en gaat daarna op volle diepte nog één keer precies op maat rond – schonere randen en nauwkeurigere passingen. Voor contouren, gaten, cirkels en kamers. 0 = uit.",
+  "rp.finishTip": "Nafreesgang: de frees laat eerst zoveel materiaal aan de wand staan (bijv. 0,2 mm) en gaat daarna op volle diepte nog één keer precies op maat rond – schonere randen en nauwkeurigere passingen. Voor contouren, gaten, cirkels en kamers. Bij V-carve is het de laatste gang in de diepte: eerst tot zoveel boven het diepste punt, daarna helemaal naar beneden. 0 = uit.",
   "rp.tabs": "Houdbruggetjes (mm)",
   "rp.tabsTitle": "Houdbruggen",
   "rp.tabsN": "Houdbruggen (aantal)",
@@ -9181,5 +9181,8 @@
   "st.warnGone": "Een symbool zit op een onderdeel dat niet meer bestaat. Het wordt niet getekend.",
   "st.warnEdge": "Een symbool steekt over de rand of een gat en wordt daar afgesneden.",
   "st.warnOver": "Een uitgesneden symbool ligt op andere lijnen. Verplaats het.",
-  "st.warnLayer": "De tekening heeft alleen een snijlaag: het gegraveerde symbool zou worden uitgesneden. Maak eerst een vullaag aan."
+  "st.warnLayer": "De tekening heeft alleen een snijlaag: het gegraveerde symbool zou worden uitgesneden. Maak eerst een vullaag aan.",
+  "mode.vbitPicked": "[Freeszijde] V-carve heeft een V-frees nodig: {n} element(en) gebruiken nu {tool}.",
+  "mode.noVbit": "[Freeszijde] V-carve heeft een V-frees met een hoek nodig, maar de gereedschapsbibliotheek heeft er geen. Voeg er een toe en kies hem in het gereedschapsveld.",
+  "gc.noCuts": "[Systeem] Geen job: geen enkele vorm geeft een freesbaan. Controleer het gereedschap en de freesdiepte."
 }

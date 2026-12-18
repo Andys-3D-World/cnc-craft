@@ -128,7 +128,7 @@
   "rp.startHMm": "Partenza a (mm sotto la faccia)",
   "rp.startHTip": "Dove comincia la lavorazione. «Fondo della tasca» = la forma si trova in una tasca fresata e viene lavorata laggiù, ad es. una scritta. La profondità conta da lì.",
   "rp.finish": "Sovrametallo finitura (mm)",
-  "rp.finishTip": "Passata di finitura: la fresa lascia prima questo materiale sulla parete (p. es. 0,2 mm), poi ripassa a profondità piena esattamente a misura – bordi più puliti e accoppiamenti più precisi. Per contorni, fori, cerchi e tasche. 0 = disattivato.",
+  "rp.finishTip": "Passata di finitura: la fresa lascia prima questo materiale sulla parete (p. es. 0,2 mm), poi ripassa a profondità piena esattamente a misura – bordi più puliti e accoppiamenti più precisi. Per contorni, fori, cerchi e tasche. Nel V-carve è l'ultima passata in profondità: prima fino a questa quota sopra il punto più profondo, poi fino in fondo. 0 = disattivato.",
   "rp.tabs": "Ponticelli (mm)",
   "rp.tabsTitle": "Ponticelli",
   "rp.tabsN": "Ponticelli (numero)",
@@ -9181,5 +9181,8 @@
   "st.warnGone": "Un simbolo si trova su un pezzo che non esiste più. Non viene disegnato.",
   "st.warnEdge": "Un simbolo sporge dal bordo o da un foro e lì viene tagliato.",
   "st.warnOver": "Un simbolo ritagliato si trova su altre linee. Spostalo.",
-  "st.warnLayer": "Il disegno ha solo un livello di taglio: il simbolo inciso verrebbe tagliato. Crea prima un livello di riempimento."
+  "st.warnLayer": "Il disegno ha solo un livello di taglio: il simbolo inciso verrebbe tagliato. Crea prima un livello di riempimento.",
+  "mode.vbitPicked": "[Lato di taglio] Il V-carve richiede una fresa a V: {n} elemento/i ora usano {tool}.",
+  "mode.noVbit": "[Lato di taglio] Il V-carve richiede una fresa a V con angolo, ma nella libreria utensili non ce n'è nessuna. Aggiungine una e sceglila nel campo utensile.",
+  "gc.noCuts": "[Sistema] Nessun lavoro: nessuna forma dà un percorso. Controlla l'utensile e la profondità di fresatura."
 }
