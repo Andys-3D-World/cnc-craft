@@ -109,11 +109,18 @@ impl ReliefWin {
     /// 3D-Modell als Vertiefung: Oberseite als Graubild, Maße und Tiefe vom Modell, „Umkehren“ an (Modell fräst sich ein)
     pub fn from_model(name: String, pos: &[f32]) -> Option<Self> {
         let (gray, w, h, size) = relief::mesh_top_gray(pos, 800)?;
+        let mut win = ReliefWin::from_heights(name, gray, (w, h), size, ("rlf.titleModel", "rlf.modelHint"));
+        win.o.set("invert", serde_json::json!(true));
+        Some(win)
+    }
+    /// fertiges Höhenbild (0 … 1, hell = hoch) mit Maßen [Breite, Länge, Tiefe] in mm, ohne Bild-Filter
+    /// (3D-Modell als Vertiefung, 3D-Oberflächenmuster)
+    pub fn from_heights(name: String, gray: Vec<f32>, (w, h): (usize, usize), size: [f64; 3], (title, hint): (&'static str, &'static str)) -> Self {
         let k = 1f64.min(480.0 / w.max(h) as f64);
         let pw = 2f64.max(crate::jsmath::js_round(w as f64 * k)) as usize;
         let ph = 2f64.max(crate::jsmath::js_round(h as f64 * k)) as usize;
         let small = relief::resample_gray(&gray, w, h, pw, ph);
-        let mut win = ReliefWin::new(name, Src::Image { gray, w, h, small, pw, ph }, "rlf.titleModel", "rlf.modelHint");
+        let mut win = ReliefWin::new(name, Src::Image { gray, w, h, small, pw, ph }, title, hint);
         let r2 = |v: f64| (v * 100.0).round() / 100.0;
         for (k, v) in [("w", r2(size[0])), ("h", r2(size[1])), ("depth", r2(size[2]).clamp(0.01, 200.0))] {
             win.o.set(k, serde_json::json!(v));
@@ -124,9 +131,9 @@ impl ReliefWin {
         for k in ["sharpen", "steps", "cutoff", "border", "fade"] {
             win.o.set(k, serde_json::json!(0));
         }
-        win.o.set("invert", serde_json::json!(true));
+        win.o.set("invert", serde_json::json!(false));
         win.o.set("smooth", serde_json::json!(0));
-        Some(win)
+        win
     }
     pub fn from_loops(name: String, loops: Vec<Vec<relief::VPt>>) -> Self {
         let b = rc::loop_bounds(&loops);
@@ -389,6 +396,21 @@ fn pick(ui: &mut egui::Ui, tx: &Texts, w: &mut ReliefWin, key: &str, label: &str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// a 3D surface pattern goes into the relief window as a ready height picture
+    #[test]
+    fn surface_pattern_as_relief() {
+        // waves 200 x 150, 3 mm deep: crest in the middle stays at the top, a trough half a period away is 3 mm down
+        let o = crate::surfpat::Opts { vary: 0.0, ..Default::default() };
+        let (pw, ph) = crate::surfpat::pixels(&o, 1200);
+        let w = ReliefWin::from_heights("w".into(), crate::surfpat::render(&o, pw, ph), (pw, ph), [o.w, o.h, 3.0], ("sp.title", "sp.reliefHint"));
+        assert_eq!((w.o.n("w"), w.o.n("h"), w.o.n("depth"), w.o.b("invert")), (200.0, 150.0, 3.0, false));
+        let b = rc::build(&w.o, &w.src, 81.0, false).unwrap();
+        let f = &b.field;
+        let at = |x: f64, y: f64| f.z[(y / f.h * (f.ny - 1) as f64).round() as usize * f.nx + (x / f.w * (f.nx - 1) as f64).round() as usize] as f64;
+        assert!(at(100.0, 75.0).abs() < 0.2, "crest {}", at(100.0, 75.0));
+        assert!((at(100.0, 85.0) + 3.0).abs() < 0.2, "trough {}", at(100.0, 85.0));
+    }
 
     /// a 40 × 20 plate with a 10 mm block on top: as a recess the block is the deepest part, the plate around stays at the top
     #[test]

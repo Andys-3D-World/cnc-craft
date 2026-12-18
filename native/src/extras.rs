@@ -5,7 +5,7 @@ use crate::{facewin, nameswin, pcwin, serialwin, shapelibwin, stripswin, App};
 use eframe::egui;
 
 /// Einträge der Extras-Tafel, die hier (nicht über `gens`) bedienbar sind
-pub const WORKS: &[&str] = &["shapeLib", "surface", "strips", "dimNames", "serial", "printCut", "nest", "texture", "ridge", "moulding", "fontTest", "nodeGraph", "photoScan"];
+pub const WORKS: &[&str] = &["shapeLib", "surface", "strips", "dimNames", "serial", "printCut", "nest", "texture", "ridge", "moulding", "fontTest", "nodeGraph", "photoScan", "surfPattern"];
 
 /// Zustand der Fenster
 #[derive(Default)]
@@ -18,6 +18,7 @@ pub struct ExWin {
     pc: Option<pcwin::PcWin>,
     pc_look: Option<pcwin::Look>,
     tex: Option<crate::texwin::TexWin>,
+    pub(crate) surf: Option<crate::surfwin::SurfWin>,
     pub(crate) deco: crate::decowin::DecoWin,
     font: Option<crate::fonttest::FontTest>,
     pub(crate) ng: Option<crate::ngwin::NgWin>,
@@ -66,6 +67,8 @@ impl App {
                 }
             }
             "nest" => self.nest_open(),
+            // 3D-Oberflächenmuster (surfwin.rs): Höhenbild → Relief-Fenster
+            "surfPattern" => self.surf_open(),
             // Teil vom Foto (scanwin.rs): Umriss eines echten Teils in echter Größe
             "photoScan" => self.scan_open(),
             // erhabene Schrift mit Grat / Profilleiste (open_ridge / open_moulding in decoh.rs)
@@ -114,6 +117,7 @@ impl App {
     pub(crate) fn extras_windows(&mut self, ctx: &egui::Context) {
         self.nest_window(ctx);
         self.tex_window(ctx);
+        self.surf_window(ctx);
         self.deco_windows(ctx);
         self.ng_window(ctx);
         if let Some(mut w) = self.ex.font.take() {
