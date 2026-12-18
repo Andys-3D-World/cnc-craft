@@ -9190,5 +9190,10 @@
   "st.warnLayer": "In der Zeichnung gibt es nur eine Schneid-Ebene: Das gravierte Symbol würde durchgeschnitten. Lege vorher eine Füll-Ebene an.",
   "mode.vbitPicked": "[Korrektur] V-Carve braucht einen V-Stichel: {n} Element(e) bekommen {tool}.",
   "mode.noVbit": "[Korrektur] V-Carve braucht einen V-Stichel mit Winkel, aber in der Werkzeugbibliothek ist keiner. Bitte einen anlegen und im Werkzeug-Feld wählen.",
-  "gc.noCuts": "[System] Kein Job: keine Form ergibt eine Fräsbahn. Werkzeug und Frästiefe prüfen."
+  "gc.noCuts": "[System] Kein Job: keine Form ergibt eine Fräsbahn. Werkzeug und Frästiefe prüfen.",
+  "jobhere.ref": "Bezug",
+  "jobhere.refJob": "Auftrag",
+  "jobhere.refSheet": "Platte",
+  "jobhere.refSheetTip": "Die neun Punkte liegen auf der Platte des Bettes (Material), z. B. Mitte der Platte unter den Kopf. Ohne eigene Platte gilt das ganze Bett.",
+  "jobhere.sheetSize": "Platte {w} × {h} mm (Auftrag → Material)."
 }

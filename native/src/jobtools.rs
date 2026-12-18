@@ -23,6 +23,8 @@ use std::sync::mpsc::{channel, Receiver};
 use std::time::{Duration, Instant};
 
 pub const JOB_ANCHOR_KEY: &str = "cnc_craft_job_anchor";
+/// Bezug der neun Punkte: "job" = um den Auftrag, "sheet" = um die Platte (#27)
+pub const JOB_REF_KEY: &str = "cnc_craft_job_anchor_ref";
 pub const ANCHORS: [&str; 9] = ["tl", "tc", "tr", "ml", "mc", "mr", "bl", "bc", "br"];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -215,6 +217,14 @@ fn bounds_json(b: &Bounds) -> Value {
     json!({ "x0": b.x0, "y0": b.y0, "x1": b.x1, "y1": b.y1 })
 }
 
+/// Rahmen der Platte im Bett (in mm wie der G-Code): gespeicherte Platte, sonst das ganze Bett
+pub fn sheet_bounds(st: &Settings, mode: &str, bed: usize, bed_mm: [f64; 2]) -> Bounds {
+    match crate::stockplate::Plate::load(st, mode, bed, bed_mm) {
+        Some(p) if p.w > 0.0 && p.h > 0.0 => Bounds { x0: p.x, y0: p.y, x1: p.x + p.w, y1: p.y + p.h },
+        _ => Bounds { x0: 0.0, y0: 0.0, x1: bed_mm[0], y1: bed_mm[1] },
+    }
+}
+
 /// Bezugspunkt auf dem Rahmen (anchorPoint in rules.rs)
 pub fn anchor_point(b: &Bounds, a: &str) -> (f64, f64) {
     let p = crate::rules::call(&[json!("anchorPoint"), bounds_json(b), json!(a)]);
@@ -299,6 +309,12 @@ pub fn frame_seq_other(conn: &Conn, w: &Watch, stopped: &dyn Fn() -> bool, lines
 
 /// Fenster „Auftrag hier starten“
 pub struct HereWin {
+    /// Rahmen um den Auftrag
+    job: Bounds,
+    /// Rahmen um die Platte (gespeicherte Platte des Bettes, sonst das Bett)
+    sheet: Bounds,
+    /// true = die neun Punkte liegen auf der Platte
+    on_sheet: bool,
     b: Bounds,
     anchor: String,
     hint: String,
@@ -500,7 +516,9 @@ impl App {
         };
         let anchor = st.get(JOB_ANCHOR_KEY).filter(|v| ANCHORS.contains(&v.as_str())).unwrap_or_else(|| "bl".into());
         let hint = self.tx.tv("jobhere.hint", &[("w", r2(b.x1 - b.x0)), ("h", r2(b.y1 - b.y0)), ("label", label)]);
-        self.jt.here = Some(HereWin { b, anchor, hint, laser, err: String::new() });
+        let sheet = sheet_bounds(&st, &mode, self.project.active, self.project.bed);
+        let on_sheet = crate::natstore::Store::load().get(JOB_REF_KEY) == Some("sheet");
+        self.jt.here = Some(HereWin { job: b, sheet, on_sheet, b: if on_sheet { sheet } else { b }, anchor, hint, laser, err: String::new() });
     }
 
     /// OK im Fenster: noch einmal prüfen, dann nur den Nullpunkt setzen
@@ -513,6 +531,7 @@ impl App {
         }
         let mut own = crate::natstore::Store::load();
         own.set(JOB_ANCHOR_KEY, h.anchor.clone());
+        own.set(JOB_REF_KEY, if h.on_sheet { "sheet" } else { "job" }.to_string());
         let _ = own.save();
         let Some(cmd) = here_command(&h.b, &h.anchor) else {
             h.err = self.tx.t("jobhere.failed");
@@ -528,6 +547,7 @@ impl App {
         let mut open = true;
         let (mut ok, mut close) = (false, false);
         let mut pick: Option<&'static str> = None;
+        let mut on_sheet = h.on_sheet;
         let tx = &self.tx;
         let (px, py) = anchor_point(&h.b, &h.anchor);
         let b = h.b;
@@ -536,6 +556,16 @@ impl App {
         egui::Window::new(tx.t("jobhere.title")).id(egui::Id::unique("job-here-panel")).open(&mut open).collapsible(false).resizable(false).default_width(340.0).show(ctx, |ui| {
             ui.add(egui::Label::new(RichText::new(&h.hint).font(theme::font(9.8, W::Regular)).color(MUTED)).wrap());
             ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(tx.t("jobhere.ref")).font(theme::font(9.8, W::Semi)));
+                ui.add_space(8.0);
+                ui.selectable_value(&mut on_sheet, false, tx.t("jobhere.refJob"));
+                ui.selectable_value(&mut on_sheet, true, tx.t("jobhere.refSheet")).on_hover_text(tx.t("jobhere.refSheetTip"));
+            });
+            if on_sheet {
+                ui.add(egui::Label::new(RichText::new(tx.tv("jobhere.sheetSize", &[("w", r2(h.sheet.x1 - h.sheet.x0)), ("h", r2(h.sheet.y1 - h.sheet.y0))])).font(theme::font(9.4, W::Regular)).color(MUTED)).wrap());
+            }
+            ui.add_space(4.0);
             ui.horizontal(|ui| {
                 ui.label(RichText::new(tx.t("jobhere.anchor")).font(theme::font(9.8, W::Semi)));
                 ui.add_space(8.0);
@@ -567,9 +597,14 @@ impl App {
                 close = ui.button(tx.t("dlg.cancel")).clicked();
             });
         });
-        if let Some(a) = pick {
-            if let Some(h) = self.jt.here.as_mut() {
+        if let Some(h) = self.jt.here.as_mut() {
+            if let Some(a) = pick {
                 h.anchor = a.to_string();
+                h.err.clear();
+            }
+            if on_sheet != h.on_sheet {
+                h.on_sheet = on_sheet;
+                h.b = if on_sheet { h.sheet } else { h.job };
                 h.err.clear();
             }
         }
@@ -627,6 +662,16 @@ mod tests {
 
     fn l(s: &str) -> Vec<String> {
         s.lines().map(String::from).collect()
+    }
+
+    /// #27: the nine points can lie on the sheet; centre of a 600 × 400 sheet at 20/10 → zero there, never on the job
+    #[test]
+    fn job_here_on_the_sheet_centre() {
+        let sheet = Bounds { x0: 20.0, y0: 10.0, x1: 620.0, y1: 410.0 };
+        assert_eq!(here_command(&sheet, "mc").as_deref(), Some("G10 L20 P0 X320.000 Y210.000"));
+        assert_eq!(here_command(&sheet, "bl").as_deref(), Some("G10 L20 P0 X20.000 Y10.000"));
+        let st = Settings::from_map(Default::default());
+        assert_eq!(sheet_bounds(&st, "mill", 0, [300.0, 200.0]), Bounds { x0: 0.0, y0: 0.0, x1: 300.0, y1: 200.0 });
     }
 
     #[test]

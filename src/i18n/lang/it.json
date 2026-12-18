@@ -9190,5 +9190,10 @@
   "st.warnLayer": "Il disegno ha solo un livello di taglio: il simbolo inciso verrebbe tagliato. Crea prima un livello di riempimento.",
   "mode.vbitPicked": "[Lato di taglio] Il V-carve richiede una fresa a V: {n} elemento/i ora usano {tool}.",
   "mode.noVbit": "[Lato di taglio] Il V-carve richiede una fresa a V con angolo, ma nella libreria utensili non ce n'è nessuna. Aggiungine una e sceglila nel campo utensile.",
-  "gc.noCuts": "[Sistema] Nessun lavoro: nessuna forma dà un percorso. Controlla l'utensile e la profondità di fresatura."
+  "gc.noCuts": "[Sistema] Nessun lavoro: nessuna forma dà un percorso. Controlla l'utensile e la profondità di fresatura.",
+  "jobhere.ref": "Punti su",
+  "jobhere.refJob": "Lavoro",
+  "jobhere.refSheet": "Lastra",
+  "jobhere.refSheetTip": "I nove punti stanno sulla lastra del piano (materiale), ad es. il centro della lastra sotto la testa. Senza lastra propria vale tutto il piano.",
+  "jobhere.sheetSize": "Lastra {w} × {h} mm (Lavoro → Materiale)."
 }

@@ -9190,5 +9190,10 @@
   "st.warnLayer": "Le dessin n’a qu’un calque de découpe : le symbole gravé serait découpé. Créez d’abord un calque de remplissage.",
   "mode.vbitPicked": "[Côté de coupe] Le V-carve demande une fraise en V : {n} élément(s) utilisent maintenant {tool}.",
   "mode.noVbit": "[Côté de coupe] Le V-carve demande une fraise en V avec un angle, mais la bibliothèque d'outils n'en contient aucune. Ajoutez-en une et choisissez-la dans le champ outil.",
-  "gc.noCuts": "[Système] Pas de travail : aucune forme ne donne de trajectoire. Vérifiez l'outil et la profondeur de fraisage."
+  "gc.noCuts": "[Système] Pas de travail : aucune forme ne donne de trajectoire. Vérifiez l'outil et la profondeur de fraisage.",
+  "jobhere.ref": "Points sur",
+  "jobhere.refJob": "Travail",
+  "jobhere.refSheet": "Plaque",
+  "jobhere.refSheetTip": "Les neuf points se trouvent sur la plaque du plateau (matériau), p. ex. le centre de la plaque sous la tête. Sans plaque propre, tout le plateau compte.",
+  "jobhere.sheetSize": "Plaque {w} × {h} mm (Travail → Matériau)."
 }

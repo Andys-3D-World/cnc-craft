@@ -9190,5 +9190,10 @@
   "st.warnLayer": "Rysunek ma tylko warstwę cięcia: grawerowany symbol zostałby wycięty. Najpierw dodaj warstwę wypełnienia.",
   "mode.vbitPicked": "[Strona cięcia] V-carve wymaga frezu V: {n} element(y) używają teraz {tool}.",
   "mode.noVbit": "[Strona cięcia] V-carve wymaga frezu V z kątem, ale w bibliotece narzędzi nie ma żadnego. Dodaj go i wybierz w polu narzędzia.",
-  "gc.noCuts": "[System] Brak zadania: żaden kształt nie daje ścieżki. Sprawdź narzędzie i głębokość frezowania."
+  "gc.noCuts": "[System] Brak zadania: żaden kształt nie daje ścieżki. Sprawdź narzędzie i głębokość frezowania.",
+  "jobhere.ref": "Punkty na",
+  "jobhere.refJob": "Zlecenie",
+  "jobhere.refSheet": "Płyta",
+  "jobhere.refSheetTip": "Dziewięć punktów leży na płycie stołu (materiał), np. środek płyty pod głowicą. Bez własnej płyty liczy się cały stół.",
+  "jobhere.sheetSize": "Płyta {w} × {h} mm (Zlecenie → Materiał)."
 }

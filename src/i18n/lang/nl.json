@@ -9190,5 +9190,10 @@
   "st.warnLayer": "De tekening heeft alleen een snijlaag: het gegraveerde symbool zou worden uitgesneden. Maak eerst een vullaag aan.",
   "mode.vbitPicked": "[Freeszijde] V-carve heeft een V-frees nodig: {n} element(en) gebruiken nu {tool}.",
   "mode.noVbit": "[Freeszijde] V-carve heeft een V-frees met een hoek nodig, maar de gereedschapsbibliotheek heeft er geen. Voeg er een toe en kies hem in het gereedschapsveld.",
-  "gc.noCuts": "[Systeem] Geen job: geen enkele vorm geeft een freesbaan. Controleer het gereedschap en de freesdiepte."
+  "gc.noCuts": "[Systeem] Geen job: geen enkele vorm geeft een freesbaan. Controleer het gereedschap en de freesdiepte.",
+  "jobhere.ref": "Punten op",
+  "jobhere.refJob": "Opdracht",
+  "jobhere.refSheet": "Plaat",
+  "jobhere.refSheetTip": "De negen punten liggen op de plaat van het bed (materiaal), bijv. het midden van de plaat onder de kop. Zonder eigen plaat telt het hele bed.",
+  "jobhere.sheetSize": "Plaat {w} × {h} mm (Opdracht → Materiaal)."
 }

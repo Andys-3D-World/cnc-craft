@@ -9190,5 +9190,10 @@
   "st.warnLayer": "El dibujo solo tiene una capa de corte: el símbolo grabado se cortaría por completo. Crea antes una capa de relleno.",
   "mode.vbitPicked": "[Lado de corte] El V-carve necesita una fresa en V: {n} elemento(s) usan ahora {tool}.",
   "mode.noVbit": "[Lado de corte] El V-carve necesita una fresa en V con ángulo, pero no hay ninguna en la biblioteca de herramientas. Añade una y elígela en el campo de herramienta.",
-  "gc.noCuts": "[Sistema] Sin trabajo: ninguna forma da una trayectoria. Revisa la herramienta y la profundidad de fresado."
+  "gc.noCuts": "[Sistema] Sin trabajo: ninguna forma da una trayectoria. Revisa la herramienta y la profundidad de fresado.",
+  "jobhere.ref": "Puntos en",
+  "jobhere.refJob": "Trabajo",
+  "jobhere.refSheet": "Plancha",
+  "jobhere.refSheetTip": "Los nueve puntos están en la plancha de la mesa (material), p. ej. el centro de la plancha bajo el cabezal. Sin plancha propia cuenta toda la mesa.",
+  "jobhere.sheetSize": "Plancha {w} × {h} mm (Trabajo → Material)."
 }

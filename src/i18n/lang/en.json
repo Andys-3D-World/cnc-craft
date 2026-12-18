@@ -9190,5 +9190,10 @@
   "st.warnLayer": "The drawing only has a cutting layer: the engraved symbol would be cut through. Add a fill layer first.",
   "mode.vbitPicked": "[Cut side] V-carving needs a V-bit: {n} item(s) now use {tool}.",
   "mode.noVbit": "[Cut side] V-carving needs a V-bit with an angle, but there is none in the tool library. Please add one and choose it in the tool picker.",
-  "gc.noCuts": "[System] No job: no shape gives a toolpath. Check the tool and the milling depth."
+  "gc.noCuts": "[System] No job: no shape gives a toolpath. Check the tool and the milling depth.",
+  "jobhere.ref": "Points on",
+  "jobhere.refJob": "Job",
+  "jobhere.refSheet": "Sheet",
+  "jobhere.refSheetTip": "The nine points lie on the sheet of the bed (material), e.g. the centre of the sheet under the head. Without a sheet of its own the whole bed counts.",
+  "jobhere.sheetSize": "Sheet {w} × {h} mm (Job → Material)."
 }
