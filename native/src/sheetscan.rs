@@ -680,7 +680,7 @@ pub struct Loop {
 }
 
 pub fn outline(f: &Flat, o: &Opts) -> Vec<Loop> {
-    let t = imagetrace::Opts { w: f.w, h: f.h, threshold: o.threshold, invert: false, blur: 1, smooth: (o.smooth * f.ppm).max(0.05), min_area: o.min_area * f.ppm * f.ppm, center: false };
+    let t = imagetrace::Opts { w: f.w, h: f.h, threshold: o.threshold, invert: false, blur: 1, smooth: (o.smooth * f.ppm).max(0.05), min_area: o.min_area * f.ppm * f.ppm, center: false, edges: false, edge_lo: imagetrace::EDGE_LO, edge_hi: imagetrace::EDGE_HI };
     let mm = |q: &Pt| [q.x / f.ppm, f.paper.h - q.y / f.ppm];
     let loops: Vec<Vec<P>> = imagetrace::trace_all(&f.v, &t).iter().map(|l| l.pts.iter().map(mm).collect()).filter(|l: &Vec<P>| l.len() > 2).collect();
     let depth: Vec<usize> = loops.iter().enumerate().map(|(i, l)| loops.iter().enumerate().filter(|(j, m)| *j != i && polygon_area(m).abs() > polygon_area(l).abs() && point_in_poly(l[0][0], l[0][1], m)).count()).collect();

@@ -303,16 +303,20 @@ pub struct TraceOpts {
     pub smooth: f64,
     pub min_area: f64,
     pub center: bool,
+    /// Kanten finden (Foto, bunte Bilder) mit unterer/oberer Schwelle
+    pub edges: bool,
+    pub edge_lo: f64,
+    pub edge_hi: f64,
     pub width: f64,
 }
 
 impl TraceOpts {
     fn opts(&self, w: usize, h: usize) -> imagetrace::Opts {
-        imagetrace::Opts { w, h, threshold: self.threshold, invert: self.invert, blur: self.blur as i64, smooth: self.smooth, min_area: self.min_area, center: self.center }
+        imagetrace::Opts { w, h, threshold: self.threshold, invert: self.invert, blur: self.blur as i64, smooth: self.smooth, min_area: self.min_area, center: self.center, edges: self.edges, edge_lo: self.edge_lo, edge_hi: self.edge_hi }
     }
     /// Einstellungen, mit denen gerechnet wird (die Breite zählt nicht)
     fn key(&self) -> String {
-        format!("{}|{}|{}|{}|{}|{}", self.threshold, self.invert, self.blur, self.smooth, self.min_area, self.center)
+        format!("{}|{}|{}|{}|{}|{}|{}|{}|{}", self.threshold, self.invert, self.blur, self.smooth, self.min_area, self.center, self.edges, self.edge_lo, self.edge_hi)
     }
 }
 
@@ -346,11 +350,12 @@ pub struct TraceWin {
 }
 
 impl TraceWin {
-    pub fn new(name: String, img: &picture::Rgba) -> Self {
+    /// edges = gleich mit „Kanten finden“ (Wahl „Umrisse aus einem Foto“)
+    pub fn with_edges(name: String, img: &picture::Rgba, edges: bool) -> Self {
         let (gray, w, h, small) = trace_gray(img);
         let auto = imagetrace::otsu(&gray);
         let width = crate::jsmath::js_round(200f64.min(20f64.max(w as f64 / 10.0)));
-        let o = TraceOpts { threshold: range(Some(auto), 1.0, 254.0, 1.0), invert: false, blur: 1.0, smooth: 1.0, min_area: 20.0, center: false, width };
+        let o = TraceOpts { threshold: range(Some(auto), 1.0, 254.0, 1.0), invert: false, blur: 1.0, smooth: 1.0, min_area: 20.0, center: false, edges, edge_lo: imagetrace::EDGE_LO, edge_hi: imagetrace::EDGE_HI, width };
         TraceWin { name, gray: Arc::new(gray), w, h, tex: None, small: Some(small), o, paths: None, running: None, rx: None }
     }
 
@@ -422,6 +427,9 @@ impl App {
             if big(ui, "trace") {
                 pick = Some("trace");
             }
+            if big(ui, "edges") {
+                pick = Some("edges");
+            }
             // Foto eines Teils auf dem Blatt mit den Marken (scanwin.rs)
             if ui.add(egui::Button::new(format!("{}\n{}", tx.t("nat.scan.use"), tx.t("nat.scan.useD"))).min_size(vec2(400.0, 44.0)).wrap()).clicked() {
                 pick = Some("scan");
@@ -455,8 +463,8 @@ impl App {
                 self.scan_open();
                 self.scan_photo(name, &bytes);
             }
-            "trace" => match picture::decode(&bytes) {
-                Ok(img) => self.iw.trace = Some(TraceWin::new(name, &img)),
+            "trace" | "edges" => match picture::decode(&bytes) {
+                Ok(img) => self.iw.trace = Some(TraceWin::with_edges(name, &img, how == "edges")),
                 Err(f) => self.image_fail(&name, &f),
             },
             _ => {}
@@ -541,16 +549,30 @@ impl App {
                         ui.add(egui::Slider::new(v, min..=max).step_by(step).show_value(false));
                     });
                 };
-                sl(ui, "trace.threshold", &mut o.threshold, 1.0, 254.0, 1.0, 0);
-                sl(ui, "trace.blur", &mut o.blur, 0.0, 4.0, 1.0, 0);
+                if o.edges {
+                    // Kanten: zwei Schwellen statt hell/dunkel
+                    sl(ui, "trace.edgeLo", &mut o.edge_lo, 5.0, 600.0, 5.0, 0);
+                    sl(ui, "trace.edgeHi", &mut o.edge_hi, 10.0, 1000.0, 5.0, 0);
+                    ui.end_row();
+                    if o.edge_lo > o.edge_hi {
+                        o.edge_hi = o.edge_lo;
+                    }
+                    sl(ui, "trace.blur", &mut o.blur, 0.0, 4.0, 1.0, 0);
+                    ui.label("");
+                } else {
+                    sl(ui, "trace.threshold", &mut o.threshold, 1.0, 254.0, 1.0, 0);
+                    sl(ui, "trace.blur", &mut o.blur, 0.0, 4.0, 1.0, 0);
+                }
                 ui.end_row();
                 sl(ui, "trace.smooth", &mut o.smooth, 0.2, 4.0, 0.1, 1);
                 sl(ui, "trace.minArea", &mut o.min_area, 0.0, 500.0, 5.0, 0);
                 ui.end_row();
             });
             ui.horizontal(|ui| {
-                ui.checkbox(&mut tw.o.invert, tx.t("trace.invert"));
-                ui.checkbox(&mut tw.o.center, tx.t("trace.center")).on_hover_text(tx.t("trace.centerTip"));
+                ui.checkbox(&mut tw.o.edges, tx.t("trace.edges")).on_hover_text(tx.t("trace.edgesTip"));
+                let plain = !tw.o.edges;
+                ui.add_enabled(plain, egui::Checkbox::new(&mut tw.o.invert, tx.t("trace.invert")));
+                ui.add_enabled(plain, egui::Checkbox::new(&mut tw.o.center, tx.t("trace.center"))).on_hover_text(tx.t("trace.centerTip"));
                 ui.label(tx.t("trace.width"));
                 ui.add(crate::calcnum::dv(egui::DragValue::new(&mut tw.o.width)).range(1.0..=10000.0).speed(1.0).suffix(" mm"));
             });

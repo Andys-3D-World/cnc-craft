@@ -26,6 +26,22 @@ pub struct Opts {
     pub smooth: f64,
     pub min_area: f64,
     pub center: bool,
+    /// Kanten finden (Canny) statt hell/dunkel: Umrisse eines Fotos oder bunten Bildes als einzelne Linien
+    #[serde(default)]
+    pub edges: bool,
+    /// untere und obere Schwelle der Kantenstärke (Sobel, Betrag |gx| + |gy|)
+    #[serde(default = "edge_lo_default")]
+    pub edge_lo: f64,
+    #[serde(default = "edge_hi_default")]
+    pub edge_hi: f64,
+}
+pub const EDGE_LO: f64 = 80.0;
+pub const EDGE_HI: f64 = 160.0;
+fn edge_lo_default() -> f64 {
+    EDGE_LO
+}
+fn edge_hi_default() -> f64 {
+    EDGE_HI
 }
 #[derive(Serialize, Clone, Debug)]
 pub struct TracePath {
@@ -355,11 +371,150 @@ fn trace_center(gray: &[f32], o: &Opts) -> Vec<TracePath> {
 }
 
 pub fn trace_all(gray: &[f32], o: &Opts) -> Vec<TracePath> {
-    if o.center {
+    if o.edges {
+        trace_edges(gray, o)
+    } else if o.center {
         trace_center(gray, o)
     } else {
         trace(gray, o).into_iter().map(|pts| TracePath { pts, closed: true }).collect()
     }
+}
+
+// ---- Kanten finden (Canny) ----
+// Weichzeichnen (Gauß), Stärke und Richtung der Helligkeitsänderung (Sobel), nur die Spitze quer zur Kante behalten,
+// dann zwei Schwellen: starke Kanten bleiben, schwache nur, wenn sie an einer starken hängen. Die 1 Pixel dünnen Kanten
+// werden wie Mittellinien nachgefahren – so wird jede Kante eine einzelne Linie.
+
+/// Gaußscher Weichzeichner (getrennt in X und Y, Rand wird fortgesetzt)
+fn gauss(src: &[f32], w: usize, h: usize, sigma: f64) -> Vec<f32> {
+    let r = (sigma * 3.0).ceil() as i64;
+    let k: Vec<f64> = (-r..=r).map(|i| (-(i * i) as f64 / (2.0 * sigma * sigma)).exp()).collect();
+    let sum: f64 = k.iter().sum();
+    let (wi, hi) = (w as i64, h as i64);
+    let mut tmp = vec![0f32; w * h];
+    for y in 0..hi {
+        for x in 0..wi {
+            let mut a = 0.0;
+            for (j, kv) in k.iter().enumerate() {
+                let xx = (x + j as i64 - r).clamp(0, wi - 1);
+                a += src[(y * wi + xx) as usize] as f64 * kv;
+            }
+            tmp[(y * wi + x) as usize] = (a / sum) as f32;
+        }
+    }
+    let mut out = vec![0f32; w * h];
+    for y in 0..hi {
+        for x in 0..wi {
+            let mut a = 0.0;
+            for (j, kv) in k.iter().enumerate() {
+                let yy = (y + j as i64 - r).clamp(0, hi - 1);
+                a += tmp[(yy * wi + x) as usize] as f64 * kv;
+            }
+            out[(y * wi + x) as usize] = (a / sum) as f32;
+        }
+    }
+    out
+}
+
+/// Kantenbild (1 = Kante), Bild schon weichgezeichnet; lo/hi wie oben
+pub fn canny(g: &[f32], w: usize, h: usize, lo: f64, hi: f64) -> Vec<u8> {
+    let (wi, hi_) = (w as i64, h as i64);
+    let at = |x: i64, y: i64| g[(y.clamp(0, hi_ - 1) * wi + x.clamp(0, wi - 1)) as usize] as f64;
+    let mut mag = vec![0f64; w * h];
+    let mut dir = vec![0u8; w * h];
+    for y in 0..hi_ {
+        for x in 0..wi {
+            let gx = at(x + 1, y - 1) + 2.0 * at(x + 1, y) + at(x + 1, y + 1) - at(x - 1, y - 1) - 2.0 * at(x - 1, y) - at(x - 1, y + 1);
+            let gy = at(x - 1, y + 1) + 2.0 * at(x, y + 1) + at(x + 1, y + 1) - at(x - 1, y - 1) - 2.0 * at(x, y - 1) - at(x + 1, y - 1);
+            let i = (y * wi + x) as usize;
+            mag[i] = gx.abs() + gy.abs();
+            // Richtung der Änderung auf 0°, 45°, 90°, 135° gerundet
+            let a = gy.atan2(gx).to_degrees().rem_euclid(180.0);
+            dir[i] = if !(22.5..157.5).contains(&a) { 0 } else if a < 67.5 { 1 } else if a < 112.5 { 2 } else { 3 };
+        }
+    }
+    let lo = lo.min(hi);
+    let m = |x: i64, y: i64| if x < 0 || y < 0 || x >= wi || y >= hi_ { 0.0 } else { mag[(y * wi + x) as usize] };
+    // 0 = nichts, 1 = schwach, 2 = stark
+    let mut cls = vec![0u8; w * h];
+    for y in 0..hi_ {
+        for x in 0..wi {
+            let i = (y * wi + x) as usize;
+            let v = mag[i];
+            if v < lo {
+                continue;
+            }
+            let (a, b) = match dir[i] {
+                0 => (m(x - 1, y), m(x + 1, y)),
+                1 => (m(x - 1, y - 1), m(x + 1, y + 1)),
+                2 => (m(x, y - 1), m(x, y + 1)),
+                _ => (m(x + 1, y - 1), m(x - 1, y + 1)),
+            };
+            // nur die Spitze quer zur Kante (bei Gleichstand gewinnt die erste Seite, damit die Kante 1 Pixel bleibt)
+            if v < a || v <= b {
+                continue;
+            }
+            cls[i] = if v >= hi { 2 } else { 1 };
+        }
+    }
+    let mut out = vec![0u8; w * h];
+    let mut stack: Vec<(i64, i64)> = Vec::new();
+    for y in 0..hi_ {
+        for x in 0..wi {
+            if cls[(y * wi + x) as usize] == 2 && out[(y * wi + x) as usize] == 0 {
+                out[(y * wi + x) as usize] = 1;
+                stack.push((x, y));
+                while let Some((cx, cy)) = stack.pop() {
+                    for (dx, dy) in DIRS {
+                        let (nx, ny) = (cx + dx, cy + dy);
+                        if nx < 0 || ny < 0 || nx >= wi || ny >= hi_ {
+                            continue;
+                        }
+                        let j = (ny * wi + nx) as usize;
+                        if cls[j] > 0 && out[j] == 0 {
+                            out[j] = 1;
+                            stack.push((nx, ny));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Kanten als einzelne Linien (wie Mittellinien: höchstens CENTER_SIDE Bildpunkte, Weichzeichnen = „Weichzeichnen“ + 1)
+fn trace_edges(gray: &[f32], o: &Opts) -> Vec<TracePath> {
+    let (w0, h0) = (o.w, o.h);
+    if w0 < 3 || h0 < 3 || gray.len() != w0 * h0 {
+        return Vec::new();
+    }
+    let k = mn(1.0, CENTER_SIDE / mx(w0 as f64, h0 as f64));
+    let w = mx(1.0, js_round(w0 as f64 * k)) as usize;
+    let h = mx(1.0, js_round(h0 as f64 * k)) as usize;
+    // verkleinern: Mittelwert der Bildpunkte jeder Zelle (kein Flimmern wie beim einfachen Auslassen)
+    let mut small = vec![0f32; w * h];
+    for y in 0..h {
+        for x in 0..w {
+            let (sx0, sx1) = ((x as f64 / k) as usize, (((x + 1) as f64 / k) as usize).max((x as f64 / k) as usize + 1).min(w0));
+            let (sy0, sy1) = ((y as f64 / k) as usize, (((y + 1) as f64 / k) as usize).max((y as f64 / k) as usize + 1).min(h0));
+            let (mut a, mut n) = (0.0, 0.0);
+            for sy in sy0.min(h0 - 1)..sy1 {
+                for sx in sx0.min(w0 - 1)..sx1 {
+                    a += gray[sy * w0 + sx] as f64;
+                    n += 1.0;
+                }
+            }
+            small[y * w + x] = if n > 0.0 { (a / n) as f32 } else { 255.0 };
+        }
+    }
+    let g = gauss(&small, w, h, 0.8 + 0.6 * mx(0.0, o.blur as f64));
+    let mask = canny(&g, w, h, o.edge_lo, o.edge_hi);
+    let min_len = mx(3.0, o.min_area.sqrt() * k);
+    centerlines(&mask, w, h, min_len, mx(0.3, o.smooth * 0.6))
+        .into_iter()
+        .map(|p| TracePath { pts: p.pts.iter().map(|q| Pt { x: (q.x + 0.5) / k - 0.5, y: (q.y + 0.5) / k - 0.5 }).collect(), closed: p.closed })
+        .collect()
 }
 
 // ---- Mittellinien (centerline.ts) ----
@@ -801,7 +956,7 @@ mod tests {
                 g[y * 10 + x] = 0.0;
             }
         }
-        let o = Opts { w: 10, h: 10, threshold: 128.0, invert: false, blur: 0, smooth: 1.0, min_area: 1.0, center: false };
+        let o = Opts { w: 10, h: 10, threshold: 128.0, invert: false, blur: 0, smooth: 1.0, min_area: 1.0, center: false, edges: false, edge_lo: EDGE_LO, edge_hi: EDGE_HI };
         let r = run(&g, &o);
         assert_eq!((r.otsu, r.paths.len(), r.paths[0].pts.len()), (128.0, 1, 4));
     }
@@ -883,5 +1038,42 @@ mod tests {
         assert!(session_image(ids[0]).is_none() && session_image(*ids.last().unwrap()).is_some());
         assert!(session_open(&body(opts)[..10]).is_err());
         ids.iter().for_each(|&i| session_close(i));
+    }
+
+    /// a filled grey square on white: edges give one closed line around it, near the square's border,
+    /// and a soft gradient without a sharp change gives no edge at all
+    #[test]
+    fn edges_find_the_outline_as_one_line() {
+        let (w, h) = (80usize, 60usize);
+        let gray: Vec<f32> = (0..w * h).map(|i| if (20..60).contains(&(i % w)) && (15..45).contains(&(i / w)) { 120.0 } else { 245.0 }).collect();
+        let o = Opts { w, h, threshold: 128.0, invert: false, blur: 1, smooth: 1.0, min_area: 20.0, center: false, edges: true, edge_lo: EDGE_LO, edge_hi: EDGE_HI };
+        let p = trace_all(&gray, &o);
+        assert_eq!(p.len(), 1, "{p:?}");
+        assert!(p[0].closed);
+        let near = |q: &Pt| {
+            let dx = (q.x - 19.5).abs().min((q.x - 59.5).abs());
+            let dy = (q.y - 14.5).abs().min((q.y - 44.5).abs());
+            (dx < 2.5 && (13.0..47.0).contains(&q.y)) || (dy < 2.5 && (18.0..62.0).contains(&q.x))
+        };
+        assert!(p[0].pts.iter().all(near), "{:?}", p[0].pts);
+        let len: f64 = p[0].pts.windows(2).map(|a| hypot2(a[1].x - a[0].x, a[1].y - a[0].y)).sum();
+        assert!((len - 140.0).abs() < 20.0, "length {len}");
+        // the same picture with plain threshold tracing still works as before
+        assert_eq!(trace_all(&gray, &Opts { edges: false, ..o.clone() }).len(), 1);
+        // a soft gradient: no edges
+        let soft: Vec<f32> = (0..w * h).map(|i| (i % w) as f32 * 1.5 + 60.0).collect();
+        assert!(trace_all(&soft, &o).is_empty());
+        // higher thresholds drop a weak edge, lower ones keep it
+        let weak: Vec<f32> = (0..w * h).map(|i| if (i % w) < 40 { 200.0 } else { 180.0 }).collect();
+        assert!(trace_all(&weak, &Opts { edge_lo: 100.0, edge_hi: 200.0, ..o.clone() }).is_empty());
+        assert_eq!(trace_all(&weak, &Opts { edge_lo: 20.0, edge_hi: 40.0, ..o.clone() }).len(), 1);
+    }
+
+    /// old settings without the edge fields still read (fixtures, saved settings)
+    #[test]
+    fn edge_fields_are_optional() {
+        let o: Opts = serde_json::from_str("{\"w\":2,\"h\":2,\"threshold\":128,\"invert\":false,\"blur\":0,\"smooth\":1,\"minArea\":1,\"center\":false}").unwrap();
+        assert!(!o.edges);
+        assert_eq!((o.edge_lo, o.edge_hi), (EDGE_LO, EDGE_HI));
     }
 }

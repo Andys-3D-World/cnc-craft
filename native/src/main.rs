@@ -450,6 +450,8 @@ mod plasmapresets;
 // Relief und 3D-Fräsen, Foto mit dem V-Stichel (reliefcam.rs, photocalc.rs): Rechnungen der App unverändert
 #[path = "../../src-tauri/src/surfpat.rs"]
 mod surfpat;
+#[path = "../../src-tauri/src/samplepics.rs"]
+mod samplepics;
 #[path = "../../src-tauri/src/relief.rs"]
 #[allow(dead_code)]
 mod relief;
@@ -614,6 +616,7 @@ mod supporttip;
 mod bugwin;
 mod handbook;
 mod surfwin;
+mod samplewin;
 #[path = "../../src-ui/bugrep.rs"]
 mod bugrep;
 mod wifiscan;

@@ -118,6 +118,7 @@ pub const ICONS: &[(&str, &str)] = &[
     ("longBoard", r#"<path d="M2 9h20v6H2zM9 9v6M16 9v6"/><circle cx="5.500" cy="12" r="1" fill="currentColor"/><circle cx="12.500" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>"#),
     ("texture", r#"<rect x="4" y="4" width="16" height="16" rx="1.5"/><path d="M4 10l6-6M4 16L16 4M6 20L20 6M12 20l8-8M18 20l2-2"/>"#),
     ("surfPattern", r#"<path d="M3 8c3-3 6 3 9 0s6-3 9 0"/><path d="M3 13c3-3 6 3 9 0s6-3 9 0"/><path d="M3 18c3-3 6 3 9 0s6-3 9 0"/>"#),
+    ("samplePics", r#"<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M3 18l5-5 4 4 3-3 6 6"/>"#),
     ("ridge", r#"<path d="M3 19h18"/><path d="M5 19l7-12 7 12"/><path d="M12 7v12"/>"#),
     ("moulding", r#"<path d="M3 5h5c0 5 4 4 5 7s1 6 8 6"/><path d="M3 5v14h18"/>"#),
     ("relief", r#"<path d="M3 19h18"/><path d="M3 19l5-9 3.5 5 3-7L21 19"/><path d="M12.5 5.5l1.5-2 1.500 2"/>"#),
@@ -271,7 +272,7 @@ mod tests {
 
     #[test]
     fn table_is_complete_and_unique() {
-        assert_eq!(ICONS.len(), 233);
+        assert_eq!(ICONS.len(), 234);
         let mut names: Vec<&str> = ICONS.iter().map(|i| i.0).collect();
         names.sort();
         names.dedup();
@@ -281,6 +282,6 @@ mod tests {
         for (n, v) in ICONS {
             assert!(!v.is_empty() && v.starts_with('<') && v.ends_with('>'), "{n}");
         }
-        assert_eq!(all().as_object().unwrap().len(), 233);
+        assert_eq!(all().as_object().unwrap().len(), 234);
     }
 }

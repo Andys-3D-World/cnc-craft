@@ -435,6 +435,10 @@ impl App {
             if ib(ui, "camera", false, can_photo, format!("{} – {}", tx.t("cam.photo"), tx.t("cam.photoTip"))) {
                 act = "photo";
             }
+            // Foto gleich als Vorlage: nachzeichnen, Kanten finden, gravieren, Relief (Wahl wie beim Öffnen eines Bildes)
+            if ib(ui, "image", false, can_photo, format!("{} – {}", tx.t("cam.use"), tx.t("cam.useTip"))) {
+                act = "use";
+            }
             let rec_tip = if recording { tx.t("cam.recStop") } else { format!("{} – {}", tx.t("cam.rec"), tx.t("cam.recTip")) };
             if ib(ui, if recording { "stop" } else { "record" }, recording, recording || (usb.is_some() && can_photo), rec_tip) {
                 act = "rec";
@@ -469,6 +473,7 @@ impl App {
             }
             "refresh" => self.probe.camv.feed.request(&url),
             "photo" => self.cam_photo(),
+            "use" => self.cam_use(),
             "align" => self.cam_align_open(),
             "rec" => self.cam_rec_toggle(),
             "mat" => self.mat_open(),
@@ -556,6 +561,19 @@ impl App {
         // der gemessene Offset gehört zur alten Mitte
         if self.probe.off.0.is_some() && self.probe.off.1.is_some() {
             self.probe.camv.status = Some((self.tx.t("camz.remeasure"), true));
+        }
+    }
+
+    /// Kamerabild ohne Speichern gleich in die Wahl „Was soll mit dem Bild geschehen?“
+    fn cam_use(&mut self) {
+        let Some(f) = self.probe.camv.feed.frame.clone() else { return self.probe.camv.status = Some((self.tx.t("cam.noImage"), true)) };
+        let iso = crate::project::now_iso();
+        let ext = if f.jpeg.is_empty() { "png" } else { "jpg" };
+        let name = format!("kamera-{}-{}.{ext}", &iso[..10], iso[11..19].replace(':', ""));
+        let bytes = if f.jpeg.is_empty() { png_as_shown(&f, truthy(&self.probe.cam, "rot180"), truthy(&self.probe.cam, "mirror")) } else { Ok(f.jpeg.clone()) };
+        match bytes {
+            Ok(b) => self.import_image(name, b),
+            Err(e) => self.log(format!("{} {e}", self.tx.t("log.error"))),
         }
     }
 
@@ -1096,7 +1114,7 @@ mod tests {
     fn texts_exist_in_every_language() {
         let keys = [
             "cam.urlTip", "cam.err.unsupported", "cam.ipHint", "cam.live", "cam.still", "cam.liveTip", "cam.refreshTip", "cam.rotTip", "cam.mirTip",
-            "cam.photo", "cam.photoTip", "cam.align", "cam.alignTip", "cam.starting", "cam.noImage", "cam.err.ip", "cam.notAligned", "cam.aligned",
+            "cam.photo", "cam.photoTip", "cam.use", "cam.useTip", "cam.align", "cam.alignTip", "cam.starting", "cam.noImage", "cam.err.ip", "cam.notAligned", "cam.aligned",
             "cam.saved", "camz.xh", "camz.xhTip", "camz.adjust", "camz.adjustTip", "camz.adjustHint", "camz.resetTip", "camz.remeasure", "camz.measure",
             "camz.measureTip", "camz.w1", "camz.w1btn", "camz.w2", "camz.w2btn", "camz.w3", "camz.w3ok", "camz.wTooSmall", "camz.wAborted", "camz.log.saved",
             "camw.title", "camw.s1", "camw.s2", "camw.s3", "camw.back", "camw.next", "camw.check", "camw.save", "camw.loading", "camw.noImage",
