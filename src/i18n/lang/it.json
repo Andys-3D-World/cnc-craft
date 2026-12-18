@@ -1127,6 +1127,8 @@
   "scl.off": "Non mostrare più questa lista (riattivala in Lavoro → Uscita → Prima dell'avvio)",
   "scl.start": "Avvia",
   "scl.cancelled": "[Lavoro] Avvio annullato – non è stato inviato nulla.",
+  "scl.first": "Primo utensile",
+  "scl.rpm": "Velocità del mandrino: {rpm} giri/min",
   "sim.noProgram": "Nessun G-code caricato",
   "sim.preparing": "Preparazione della simulazione … (programma grande, la finestra resta utilizzabile)",
   "sim.emptyHint": "In Disegno, clicca su «Alla macchina» a destra, oppure carica un G-code.",

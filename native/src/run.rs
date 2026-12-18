@@ -654,6 +654,35 @@ fn first_tool_of(text: &str) -> String {
     String::new()
 }
 
+/// Drehzahl, mit der die Spindel zuerst läuft: das erste S über 0, sobald M3/M4 gilt (S davor oder danach); schaltet das
+/// Programm nie mit M3/M4 ein, das erste S über 0. None = keine Drehzahl im Programm. Für den Kasten „Erstes Werkzeug“
+/// in der Start-Checkliste (Issue #31) – liest nur, schickt nichts
+pub fn first_rpm(lines: &[String]) -> Option<f64> {
+    let (mut s, mut on, mut any) = (None::<f64>, false, None::<f64>);
+    for l in lines {
+        let Some(c) = grbl::clean_line(l) else { continue };
+        for (k, v) in grbl::words(&c) {
+            match k {
+                'S' if v.is_finite() => {
+                    s = Some(v);
+                    if v > 0.0 && any.is_none() {
+                        any = Some(v);
+                    }
+                }
+                'M' if v == 3.0 || v == 4.0 => on = true,
+                'M' if v == 5.0 => on = false,
+                _ => {}
+            }
+        }
+        if on {
+            if let Some(v) = s.filter(|v| *v > 0.0) {
+                return Some(v);
+            }
+        }
+    }
+    any
+}
+
 /// Welches Werkzeug gehört an diese Zeile? Hinweis für das Fenster „Job fortsetzen“ (leer = das Programm wechselt nie)
 pub fn resume_tool(job: &Loaded, line: usize, tx: &Texts) -> Option<String> {
     let at = job.lines.get(line).and_then(|l| tool_stop(l));
@@ -1482,6 +1511,21 @@ mod tests {
         // ein Job breiter als der Weg: auch ohne Referenz gesperrt
         let v = limits(&lines("G1 X0\nG1 X400"), &lost, &tx);
         assert!(matches!(v, Verdict::Over { .. }), "{v:?}");
+    }
+
+    #[test]
+    fn first_rpm_of_the_program() {
+        let l = |t: &str| t.lines().map(String::from).collect::<Vec<_>>();
+        assert_eq!(first_rpm(&l("G21\nG90\nM3 S18000\nG1 X1")), Some(18000.0));
+        assert_eq!(first_rpm(&l("S12000\nM3\nG1 X1\nS9000")), Some(12000.0));
+        assert_eq!(first_rpm(&l("M3\nG4 P1\nS9000 (later)\nS5000")), Some(9000.0));
+        assert_eq!(first_rpm(&l("T2 M6\nM3 S0\nS15000")), Some(15000.0));
+        // Kommentar ist kein S-Wort, M5 schaltet wieder aus
+        assert_eq!(first_rpm(&l("(S5 in a name)\nG0 X0")), None);
+        assert_eq!(first_rpm(&l("M3 S0\nM5\nS7000\nM3")), Some(7000.0));
+        // ohne M3/M4 (z. B. Umrichter über M8): das erste S über 0
+        assert_eq!(first_rpm(&l("S0\nM8\nS16000\nG1 X1")), Some(16000.0));
+        assert_eq!(first_rpm(&l("$H\nG0 X0")), None);
     }
 
     #[test]

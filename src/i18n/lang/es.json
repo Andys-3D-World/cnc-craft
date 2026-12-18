@@ -1127,6 +1127,8 @@
   "scl.off": "No volver a mostrar esta lista (se reactiva en Trabajo → Salida → Antes de iniciar)",
   "scl.start": "Iniciar",
   "scl.cancelled": "[Trabajo] Inicio cancelado: no se envió nada.",
+  "scl.first": "Primera herramienta",
+  "scl.rpm": "Velocidad del husillo: {rpm} rpm",
   "sim.noProgram": "No hay G-code cargado",
   "sim.preparing": "Preparando la simulación … (programa grande, la ventana sigue utilizable)",
   "sim.emptyHint": "En Diseño, pulsa «A la máquina» a la derecha, o carga un G-code.",

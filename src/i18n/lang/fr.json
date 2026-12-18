@@ -1127,6 +1127,8 @@
   "scl.off": "Ne plus afficher cette liste (la réactiver dans Travail → Sortie → Avant le démarrage)",
   "scl.start": "Démarrer",
   "scl.cancelled": "[Travail] Démarrage annulé – rien n'a été envoyé.",
+  "scl.first": "Premier outil",
+  "scl.rpm": "Vitesse de broche : {rpm} tr/min",
   "sim.noProgram": "Aucun G-code chargé",
   "sim.preparing": "Préparation de la simulation … (grand programme, la fenêtre reste utilisable)",
   "sim.emptyHint": "Dans Conception, clique sur « Vers la machine » à droite, ou charge un G-code.",

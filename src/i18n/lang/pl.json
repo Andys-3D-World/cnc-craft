@@ -1127,6 +1127,8 @@
   "scl.off": "Nie pokazuj więcej tej listy (włącz ją ponownie w Zadanie → Wynik → Przed startem)",
   "scl.start": "Start",
   "scl.cancelled": "[Zadanie] Start anulowany – nic nie zostało wysłane.",
+  "scl.first": "Pierwsze narzędzie",
+  "scl.rpm": "Obroty wrzeciona: {rpm} obr/min",
   "sim.noProgram": "Brak wczytanego G-code",
   "sim.preparing": "Przygotowywanie symulacji … (duży program, okno pozostaje dostępne)",
   "sim.emptyHint": "W zakładce Projekt kliknij po prawej „Do maszyny” albo wczytaj G-code.",

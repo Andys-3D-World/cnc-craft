@@ -1127,6 +1127,8 @@
   "scl.off": "Diese Liste nicht mehr zeigen (wieder einschalten unter Auftrag → Ausgabe → Vor dem Start)",
   "scl.start": "Starten",
   "scl.cancelled": "[Job] Start abgebrochen – es wurde nichts gesendet.",
+  "scl.first": "Erstes Werkzeug",
+  "scl.rpm": "Drehzahl: {rpm} U/min",
   "sim.noProgram": "Kein G-Code geladen",
   "sim.preparing": "Simulation wird vorbereitet … (großes Programm, das Fenster bleibt bedienbar)",
   "sim.emptyHint": "Im Entwurf rechts auf „Zur Maschine“ klicken, oder einen G-Code laden.",

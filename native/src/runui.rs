@@ -150,10 +150,47 @@ impl App {
         self.log_all(out);
     }
 
+    /// Kasten „Erstes Werkzeug“ oben in der Fräs-Checkliste (Issue #31): das Werkzeug aus dem Kopf des Programms, die
+    /// erste Drehzahl und – mit eingestellter Oberfräse (Werkzeug-Bibliothek) – die Stufe am Rad. Einmal je Job gerechnet.
+    /// Leer = nichts bekannt, dann kein Kasten
+    fn first_box(&self, ctx: &egui::Context, job: u64) -> Vec<String> {
+        let id = egui::Id::unique(("nat-scl-first", job));
+        if let Some(v) = ctx.data(|d| d.get_temp::<Vec<String>>(id)) {
+            return v;
+        }
+        let mut out = vec![];
+        if let Some(j) = self.runner.job.as_ref().filter(|j| j.id == job) {
+            if !j.first_tool.is_empty() {
+                out.push(j.first_tool.clone());
+            }
+            if let Some(rpm) = run::first_rpm(&j.lines) {
+                out.push(self.tx.tv("scl.rpm", &[("rpm", crate::jsmath::js_num(rpm))]));
+                let ts = Settings::load().json("cnc_craft_tool_settings").unwrap_or(serde_json::Value::Null);
+                let txt = |k: &str| ts.get(k).and_then(serde_json::Value::as_str).unwrap_or("").to_string();
+                if let Some(t) = crate::inputs::dial_table(&txt("router"), &txt("dial")) {
+                    let d = crate::inputs::dial_for(rpm, &t);
+                    let k = match d["out"].as_str() {
+                        Some(o) if !o.is_empty() => format!("tl.dialOut.{o}"),
+                        _ => "tl.dialPos".into(),
+                    };
+                    let n = |v: &serde_json::Value| crate::jsmath::js_num(v.as_f64().unwrap_or(0.0));
+                    out.push(self.tx.tv(&k, &[("pos", n(&d["pos"])), ("rpm", n(&d["rpm"]))]));
+                }
+            }
+        }
+        ctx.data_mut(|d| d.insert_temp(id, out.clone()));
+        out
+    }
+
     /// Start-Checkliste (src-ui/startlist.rs): jeder Punkt ein Haken, „Starten“ erst mit allen; Abbrechen, Escape oder
     /// Schließen senden nichts. „Nicht mehr zeigen“ gilt erst mit „Starten“ und landet in der Datei des Probestücks
     /// (`cnc_craft_start_checklist` = "0"; wieder an unter Auftrag → Ausgabe → Vor dem Start, jobout.rs).
     fn checklist(&mut self, ctx: &egui::Context) {
+        let first = match self.runner.pending.as_ref() {
+            Some(Pending { phase: Phase::Checklist { kind, .. }, job, .. }) if kind == "mill" => self.first_box(ctx, *job),
+            Some(Pending { phase: Phase::Checklist { .. }, .. }) => vec![],
+            _ => return,
+        };
         let tx = &self.tx;
         let Some(Pending { phase: Phase::Checklist { kind, ticks }, job, .. }) = self.runner.pending.as_mut() else { return };
         let items = run::checklist_items(kind);
@@ -169,6 +206,16 @@ impl App {
             .default_width(420.0)
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
             .show(ctx, |ui| {
+                if !first.is_empty() {
+                    egui::Frame::group(ui.style()).show(ui, |ui| {
+                        ui.set_min_width(ui.available_width());
+                        ui.label(egui::RichText::new(tx.t("scl.first")).size(11.0).color(crate::theme::MUTED));
+                        for (i, l) in first.iter().enumerate() {
+                            ui.add(egui::Label::new(egui::RichText::new(l).strong().size(if i == 0 { 16.0 } else { 14.0 })).wrap());
+                        }
+                    });
+                    ui.add_space(6.0);
+                }
                 ui.label(plain(&tx.t("scl.hint")));
                 ui.add_space(6.0);
                 for w in nut {

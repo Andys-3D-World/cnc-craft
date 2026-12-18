@@ -1127,6 +1127,8 @@
   "scl.off": "Deze lijst niet meer tonen (weer aanzetten onder Opdracht → Uitvoer → Voor de start)",
   "scl.start": "Starten",
   "scl.cancelled": "[Job] Start geannuleerd – er is niets verstuurd.",
+  "scl.first": "Eerste gereedschap",
+  "scl.rpm": "Spiltoerental: {rpm} tpm",
   "sim.noProgram": "Geen G-code geladen",
   "sim.preparing": "Simulatie wordt voorbereid … (groot programma, het venster blijft bruikbaar)",
   "sim.emptyHint": "Klik in Ontwerp rechts op „Naar machine”, of laad een G-code.",

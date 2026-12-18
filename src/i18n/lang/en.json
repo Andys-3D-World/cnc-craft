@@ -1127,6 +1127,8 @@
   "scl.off": "Don't show this list again (switch it back on under Job → Output → Before the start)",
   "scl.start": "Start",
   "scl.cancelled": "[Job] Start cancelled – nothing was sent.",
+  "scl.first": "First tool",
+  "scl.rpm": "Spindle speed: {rpm} rpm",
   "sim.noProgram": "No G-code loaded",
   "sim.preparing": "Preparing the simulation … (large program, the window stays usable)",
   "sim.emptyHint": "In Design, click \"To machine\" on the right, or load a G-code file.",

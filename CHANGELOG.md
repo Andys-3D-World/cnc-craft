@@ -2,6 +2,9 @@
 
 ## Next version (unreleased)
 
+**New**
+- **First tool in the start checklist** ([#31](https://github.com/Andys-3D-World/cnc-craft/issues/31)). Before a milling job starts, "Ready to mill?" now shows at the top which tool goes in first and the spindle speed of the program. With a router set in the tool library (Makita, DeWalt or your own table) it also shows the dial position. Until now this was only in the console, while later tool changes already had their own window. Only the window changes; the G-code stays the same. Not tried on a real machine yet.
+
 ## 0.6.4 Beta
 
 **New**
