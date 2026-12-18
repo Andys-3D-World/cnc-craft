@@ -476,6 +476,61 @@ pub fn tick(ui: &mut egui::Ui, on: bool, v: &mut bool) -> bool {
 }
 
 /// Textfeld
+/// Anlässe der Textvorschläge (Texte `say.<anlass>` und `say.<anlass>.1` … `.3`)
+pub const OCCASIONS: [&str; 14] =
+    ["christmas", "newyear", "easter", "spring", "summer", "autumn", "winter", "halloween", "valentine", "wedding", "birthday", "baby", "family", "thanks"];
+
+/// Textfeld für Deko-Texte: daneben ein Knopf mit fertigen Sprüchen nach Anlass (Jahreszeiten, Feste); `hint` = grauer
+/// Platzhalter (leer = keiner)
+pub fn deco_text(ui: &mut egui::Ui, tx: &Texts, label: String, v: &mut String, max: usize, hint: &str) -> bool {
+    ui.label(label);
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        let bw = form::FIELD_H + 4.0;
+        changed |= ui.add_sized([form::COL - bw - 4.0, form::FIELD_H], egui::TextEdit::singleline(v).char_limit(max).hint_text(hint)).changed();
+        changed |= say_menu(ui, tx, v, max);
+    });
+    ui.end_row();
+    changed
+}
+
+/// Knopf mit fertigen Sprüchen nach Anlass; ein Klick setzt den Spruch ein (auf `max` Zeichen gekürzt)
+pub fn say_menu(ui: &mut egui::Ui, tx: &Texts, v: &mut String, max: usize) -> bool {
+    let mut changed = false;
+    // Knopf selbst gezeichnet (Sprechblase mit drei Punkten): Sonderzeichen fehlen in der Schrift
+    let (r, resp) = ui.allocate_exact_size(Vec2::new(form::FIELD_H + 4.0, form::FIELD_H), egui::Sense::click());
+    let hot = resp.hovered() || egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&resp));
+    let p = ui.painter();
+    p.rect(r, 6, theme::BG_INPUT, egui::Stroke::new(1.0, if hot { theme::ACCENT } else { theme::BORDER }), egui::StrokeKind::Inside);
+    let c = r.center();
+    let col = if hot { theme::ACCENT } else { theme::TEXT };
+    let b = Rect::from_center_size(c - Vec2::new(0.0, 1.5), Vec2::new(16.0, 11.0));
+    p.rect_stroke(b, 3, egui::Stroke::new(1.4, col), egui::StrokeKind::Middle);
+    p.line_segment([egui::pos2(b.left() + 4.0, b.bottom()), egui::pos2(b.left() + 3.0, b.bottom() + 4.0)], egui::Stroke::new(1.4, col));
+    p.line_segment([egui::pos2(b.left() + 3.0, b.bottom() + 4.0), egui::pos2(b.left() + 8.0, b.bottom())], egui::Stroke::new(1.4, col));
+    for dx in [-4.0, 0.0, 4.0] {
+        p.circle_filled(b.center() + Vec2::new(dx, 0.0), 1.2, col);
+    }
+    let resp = resp.on_hover_text(tx.t("say.tip")).on_hover_cursor(egui::CursorIcon::PointingHand);
+    egui::Popup::menu(&resp).show(|ui| {
+        ui.label(egui::RichText::new(tx.t("say.title")).strong());
+        for o in OCCASIONS {
+            ui.menu_button(tx.t(&format!("say.{o}")), |ui| {
+                for n in 1..=3 {
+                    let t = tx.t(&format!("say.{o}.{n}"));
+                    if ui.button(&t).clicked() {
+                        *v = t.chars().take(max).collect();
+                        changed = true;
+                        ui.close();
+                    }
+                }
+            });
+        }
+    });
+    changed
+}
+
 pub fn text(ui: &mut egui::Ui, label: String, v: &mut String, max: usize) -> bool {
     ui.label(label);
     let r = ui.add_sized([form::COL, form::FIELD_H], egui::TextEdit::singleline(v).char_limit(max)).changed();

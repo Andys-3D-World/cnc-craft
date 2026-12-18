@@ -24,7 +24,8 @@ type Field = (&'static str, &'static str, Ty);
 
 const HOLES: [&str; 3] = ["0", "1", "2"];
 const KEY_SHAPES: [&str; 3] = ["pill", "round", "rect"];
-const FRAME_STYLES: [&str; 3] = ["plain", "rounded", "scallop"];
+const FRAME_STYLES: [&str; 8] = ["plain", "rounded", "scallop", "petals", "sun", "leaves", "snow", "heart"];
+const TEXT_AT: [&str; 2] = ["bottom", "top"];
 
 /// Felder je Teil wie `fields()` in sp.rs
 fn fields_of(kind: &str) -> Vec<Field> {
@@ -51,6 +52,9 @@ fn fields_of(kind: &str) -> Vec<Field> {
             ("clear", "part.clear", Ty::Num(0.5, 0.0, 5.0, 0.1)),
             ("style", "part.style", Ty::Sel("rounded", &FRAME_STYLES, "part.style.")),
             ("hanger", "part.hanger", Ty::Check(true)),
+            ("textAt", "part.textAt", Ty::Sel("bottom", &TEXT_AT, "part.textAt.")),
+            ("stand", "part.stand", Ty::Check(false)),
+            ("thick", "part.thick", Ty::Num(9.0, 3.0, 40.0, 0.5)),
         ],
     }
 }
@@ -93,7 +97,7 @@ impl Small {
         Small { kind, vals: defaults(&fields), fields, text: default_text(kind), font: FALLBACK_FONT.into() }
     }
     fn has_text(&self) -> bool {
-        self.kind != "frame"
+        true
     }
     fn values(&self) -> Value {
         let mut m = Map::new();
@@ -197,10 +201,15 @@ impl Generator for Small {
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
         let tx = c.tx;
         super::form::card(ui, c.tx, "size");
+        // Dicke nur mit Füßen wichtig, Textlage steht beim Text
+        let stand = self.fields.iter().zip(&self.vals).any(|(f, v)| f.0 == "stand" && *v == Val::B(true));
         for (f, v) in self.fields.iter().zip(self.vals.iter_mut()) {
+            if f.0 == "textAt" {
+                continue;
+            }
             match (f.2, v) {
                 (Ty::Num(_, lo, hi, step), Val::N(x)) => {
-                    super::num(ui, tx.t(f.1), x, lo, hi, step, "mm");
+                    super::num_on(ui, f.0 != "thick" || stand, tx.t(f.1), x, lo, hi, step, "mm");
                 }
                 (Ty::Sel(_, list, prefix), Val::S(s)) => {
                     let opts: Vec<(String, String)> = list.iter().map(|k| (k.to_string(), if prefix.is_empty() { k.to_string() } else { tx.t(&format!("{prefix}{k}")) })).collect();
@@ -214,7 +223,11 @@ impl Generator for Small {
         }
         if self.has_text() {
             super::form::card(ui, c.tx, "text");
-            super::text(ui, tx.t("part.text"), &mut self.text, 40);
+            super::deco_text(ui, tx, tx.t("part.text"), &mut self.text, 40, "");
+            if let Some((f, Val::S(v))) = self.fields.iter().zip(self.vals.iter_mut()).find(|(f, _)| f.0 == "textAt") {
+                let opts: Vec<(String, String)> = TEXT_AT.iter().map(|k| (k.to_string(), tx.t(&format!("part.textAt.{k}")))).collect();
+                super::choose(ui, "sp-textAt", tx.t(f.1), v, &opts);
+            }
             ui.label(tx.t("text.font"));
             crate::textwin::font_combo(ui, tx, &format!("sp-{}", self.kind), &mut self.font);
             ui.end_row();
@@ -332,17 +345,25 @@ mod tests {
             g.load(&v.to_string());
             // Werte außerhalb des Fensters (Lochgröße 0, Rand 4 mm) klemmt das Fenster wie read() der App
             let inside = g.fields.iter().all(|f| match f.2 {
-                Ty::Num(_, lo, hi, _) => v[f.0].as_f64().is_some_and(|x| x >= lo && x <= hi),
+                // Felder, die es in der App noch nicht gab (Füße, Dicke), fehlen in den Fällen
+                Ty::Num(_, lo, hi, _) => v.get(f.0).is_none() || v[f.0].as_f64().is_some_and(|x| x >= lo && x <= hi),
                 _ => true,
             });
             if !inside {
                 let mut want = v.clone();
                 for f in &g.fields {
-                    if let Ty::Num(_, lo, hi, _) = f.2 {
-                        want[f.0] = json!(v[f.0].as_f64().unwrap().clamp(lo, hi));
+                    if let (Ty::Num(_, lo, hi, _), Some(x)) = (f.2, v[f.0].as_f64()) {
+                        want[f.0] = json!(x.clamp(lo, hi));
                     }
                 }
-                assert_eq!(g.values(), want, "{name}");
+                // neue Felder (Textlage, Füße, Dicke) stehen auf ihren Vorgaben
+                let mut got = g.values();
+                for k in ["textAt", "stand", "thick"] {
+                    if want.get(k).is_none() {
+                        got.as_object_mut().unwrap().remove(k);
+                    }
+                }
+                assert_eq!(got, want, "{name}");
                 continue;
             }
             for (k, x) in v.as_object().unwrap() {
@@ -475,13 +496,13 @@ mod tests {
         g.font = crate::textshape::SINGLE_LINE_FONT.into();
         let o = g.build(&ctx(&tx));
         assert!(o.parts[0].lines.iter().any(|l| l.mode == "engrave") && !o.parts[0].lines.iter().any(|l| l.mode == "engraveArea"));
-        // unbekannte Schrift: Ersatzschrift mit Hinweis; Fotorahmen hat keinen Text
+        // unbekannte Schrift: Ersatzschrift mit Hinweis; Fotorahmen: Text ab Werk leer
         g.font = "No Such Font 4711".into();
         let o = g.build(&ctx(&tx));
         assert_eq!(o.warn.len(), 1);
         assert!(o.parts[0].lines.iter().any(|l| l.mode == "engraveArea"));
         let f = Small::new("frame");
-        assert!(serde_json::from_str::<Value>(&f.save()).unwrap().get("text").is_none());
+        assert_eq!(serde_json::from_str::<Value>(&f.save()).unwrap()["text"].as_str(), Some(""));
         // Anhänger: Vorgabe-Text, gleich mit Gravur
         let k = Small::new("keychain").build(&ctx(&tx));
         assert!(k.parts[0].lines.iter().any(|l| l.mode == "engraveArea"));

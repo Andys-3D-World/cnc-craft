@@ -259,8 +259,8 @@ impl Generator for ShadowBox {
         ui.end_row();
         pick(ui, tx, "sb-sky", tx.t("sb.sky"), &mut o.sky, &SKIES, "sb.sky.");
         super::form::card(ui, c.tx, "text");
-        super::text(ui, tx.t("sb.text"), &mut o.text, 40);
-        super::text(ui, tx.t("orn.line2"), &mut o.line2, 40);
+        super::deco_text(ui, tx, tx.t("sb.text"), &mut o.text, 40, "");
+        super::deco_text(ui, tx, tx.t("orn.line2"), &mut o.line2, 40, "");
         if !format!("{}{}", o.text, o.line2).trim().is_empty() {
             ui.label(tx.t("text.font"));
             crate::textwin::font_combo(ui, tx, "sb", &mut o.font);

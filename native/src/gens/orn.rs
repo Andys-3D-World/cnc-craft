@@ -385,10 +385,8 @@ impl Generator for Ornament {
         super::form::card(ui, c.tx, "size");
         num(ui, tx.t("orn.size"), &mut o.size, 20.0, 1000.0, 1.0, "mm");
         super::form::card(ui, c.tx, "text");
-        super::text(ui, tx.t("orn.text"), &mut o.text, 40);
-        ui.label(tx.t("orn.line2"));
-        ui.add_sized([super::form::COL, super::form::FIELD_H], egui::TextEdit::singleline(&mut o.line2).char_limit(40).hint_text(tx.t("orn.line2Ph")));
-        ui.end_row();
+        super::deco_text(ui, tx, tx.t("orn.text"), &mut o.text, 40, "");
+        super::deco_text(ui, tx, tx.t("orn.line2"), &mut o.line2, 40, &tx.t("orn.line2Ph"));
         ui.label(tx.t("text.font"));
         crate::textwin::font_combo(ui, tx, "orn", &mut o.font);
         ui.end_row();

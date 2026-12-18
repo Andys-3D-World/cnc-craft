@@ -245,6 +245,7 @@ impl Generator for LetterTopper {
         super::form::wide(ui, "text", |ui| ui.add(egui::TextEdit::singleline(&mut o.text).char_limit(80).font(egui::FontId::proportional(16.0)).desired_width(super::form::FULL)));
         ui.label("");
         ui.horizontal(|ui| {
+            super::say_menu(ui, tx, &mut o.text, 80);
             for (label, v) in [("A–Z", "ABCDEFGHIJKLMNOPQRSTUVWXYZ"), ("a–z", "abcdefghijklmnopqrstuvwxyz"), ("0–9", "0123456789")] {
                 if ui.button(label).clicked() {
                     o.text = v.into();

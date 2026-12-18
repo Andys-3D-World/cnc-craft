@@ -151,16 +151,159 @@ fn scallop_rect(w: f64, h: f64, d: f64) -> Vec<XY> {
     out
 }
 
+/// Rand aus lauter gleichen Bögen (Wellenrand verallgemeinert): `prof(f)` = Höhe 0 … 1 über einem Bogen (f = 0 … 1),
+/// `len` = Länge eines Bogens. Die Ecken des Rechtecks (±w, ±h) liegen innen, die Bögen gehen um `d` nach außen
+fn bump_rect(w: f64, h: f64, d: f64, len: f64, prof: fn(f64) -> f64) -> Vec<XY> {
+    let side = |ax: f64, ay: f64, bx: f64, by: f64, nx: f64, ny: f64| -> Vec<XY> {
+        let l = hypot2(bx - ax, by - ay);
+        let bumps = mx(2.0, js_round(l / len));
+        let steps = bumps * 16.0;
+        (0..steps as usize)
+            .map(|i| {
+                let u = i as f64 / steps;
+                let k = prof((u * bumps).fract()) * d;
+                [ax + (bx - ax) * u + nx * k, ay + (by - ay) * u + ny * k]
+            })
+            .collect()
+    };
+    let mut out = side(-w, -h, w, -h, 0.0, -1.0);
+    out.extend(side(w, -h, w, h, 1.0, 0.0));
+    out.extend(side(w, h, -w, h, 0.0, 1.0));
+    out.extend(side(-w, h, -w, -h, -1.0, 0.0));
+    out
+}
+
+/// Blüten (Frühling): halbe Kreise
+fn prof_petal(f: f64) -> f64 {
+    (1.0 - (2.0 * f - 1.0).powi(2)).max(0.0).sqrt()
+}
+/// Sonnenstrahlen (Sommer): spitze Zacken
+fn prof_sun(f: f64) -> f64 {
+    1.0 - (2.0 * f - 1.0).abs()
+}
+/// Blätter (Herbst): bauchig mit Spitze
+fn prof_leaf(f: f64) -> f64 {
+    (1.0 - (2.0 * f - 1.0).abs()).powf(0.55)
+}
+
+/// Zufall 0 … 1, immer gleich für gleiches i (Schneehaube soll nicht bei jedem Öffnen anders sein)
+fn wobble(i: usize) -> f64 {
+    let x = ((i as f64 + 1.0) * 12.9898).sin() * 43758.5453;
+    x - x.floor()
+}
+
+/// Winter: Rahmen mit runden Ecken und einer Schneehaube oben, die etwas über die Seiten hängt
+fn snow_rect(ow: f64, oh: f64, border: f64) -> Result<Vec<XY>, String> {
+    let base = rounded_rect(-ow, -oh, ow, oh, border * 0.5);
+    let d = border * 0.45;
+    let (x0, x1) = (-ow - d * 0.35, ow + d * 0.35);
+    let bumps = mx(3.0, js_round((x1 - x0) / (border * 1.1))) as usize;
+    let mut cap: Vec<XY> = vec![[x1, oh - border * 0.35]];
+    let steps = bumps * 14;
+    for i in 0..=steps {
+        let u = i as f64 / steps as f64;
+        let b = ((u * bumps as f64) as usize).min(bumps - 1);
+        let f = u * bumps as f64 - b as f64;
+        let k = d * (0.45 + 0.55 * wobble(b)) * (std::f64::consts::PI * f).sin().powf(0.7);
+        cap.push([x1 + (x0 - x1) * u, oh + k]);
+    }
+    cap.push([x0, oh - border * 0.35]);
+    let u = polyclip::run(Op::Union, &[vec![vec![close(&base)]], vec![vec![close(&cap)]]])?;
+    let mut ring = u.into_iter().next().and_then(|p| p.into_iter().next()).ok_or("snow")?;
+    ring.pop();
+    Ok(ring)
+}
+
+/// Punkt in einem Ring (gerade/ungerade)
+fn in_ring(p: XY, r: &[XY]) -> bool {
+    let mut inside = false;
+    let n = r.len();
+    let mut j = n.wrapping_sub(1);
+    for i in 0..n {
+        let (a, b) = (r[i], r[j]);
+        if (a[1] > p[1]) != (b[1] > p[1]) && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0] {
+            inside = !inside;
+        }
+        j = i;
+    }
+    inside
+}
+
+/// Rechteck (am Rand entlang abgetastet) liegt ganz im Ring
+fn rect_in(r: &[XY], x0: f64, y0: f64, x1: f64, y1: f64) -> bool {
+    (0..=12).all(|i| {
+        let t = i as f64 / 12.0;
+        [[x0 + (x1 - x0) * t, y0], [x0 + (x1 - x0) * t, y1], [x0, y0 + (y1 - y0) * t], [x1, y0 + (y1 - y0) * t]].iter().all(|&p| in_ring(p, r))
+    })
+}
+
+/// Liebe/Valentinstag: Herz, das genau in das Rechteck (±w, ±h) passt (so breit oder so hoch wie möglich, mittig)
+fn heart_in(w: f64, h: f64) -> Vec<XY> {
+    let unit: Vec<XY> = (0..160)
+        .map(|i| {
+            let t = i as f64 / 160.0 * PI * 2.0;
+            let s = jsmath::sin(t);
+            [16.0 * s * s * s, 13.0 * jsmath::cos(t) - 5.0 * jsmath::cos(2.0 * t) - 2.0 * jsmath::cos(3.0 * t) - jsmath::cos(4.0 * t)]
+        })
+        .collect();
+    let (y0, y1) = unit.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), q| (a.min(q[1]), b.max(q[1])));
+    let k = mn(2.0 * w / 32.0, 2.0 * h / (y1 - y0));
+    let c = -(y0 + y1) / 2.0 * k;
+    unit.iter().map(|q| [q[0] * k, q[1] * k + c]).collect()
+}
+
+/// Feld für einen Text auf der Vorderseite unter (`bottom`) oder über (`top`) dem Fenster, ganz im Umriss
+fn text_box(outline: &[XY], wx: f64, wy: f64, at: &str) -> Option<[f64; 4]> {
+    let (ymin, ymax) = outline.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), q| (a.min(q[1]), b.max(q[1])));
+    let m = 1.5;
+    let (mut y0, mut y1) = if at == "top" { (wy + m, ymax - m) } else { (ymin + m, -wy - m) };
+    let mut hw = wx;
+    for _ in 0..80 {
+        if y1 - y0 < 3.0 || hw < 5.0 {
+            return None;
+        }
+        if rect_in(outline, -hw, y0, hw, y1) {
+            return Some([-hw, y0, hw, y1]);
+        }
+        hw *= 0.94;
+        if at == "top" { y1 -= (y1 - y0) * 0.04 } else { y0 += (y1 - y0) * 0.04 }
+    }
+    None
+}
+
+/// Fuß zum Hinstellen: steht hochkant, der Rahmen steckt im schrägen Schlitz (lehnt 12° nach hinten).
+/// `thick` = Dicke aller Lagen zusammen; `oh` = halbe Höhe des Rahmens (für die Länge des Fußes)
+fn foot(thick: f64, oh: f64) -> Result<Multi, String> {
+    let l = mn(130.0, mx(50.0, oh * 0.9));
+    let h = mx(18.0, thick * 2.2);
+    let depth = mx(8.0, h * 0.55);
+    let a = 12f64.to_radians();
+    let ws = thick + 0.3;
+    let (dx, dy) = (jsmath::sin(a), jsmath::cos(a));
+    let (nx, ny) = (dy, -dx);
+    let b = [-l * 0.12, h - depth];
+    let far = depth + 8.0;
+    let slot = vec![
+        [b[0] - nx * ws / 2.0, b[1] - ny * ws / 2.0],
+        [b[0] + nx * ws / 2.0, b[1] + ny * ws / 2.0],
+        [b[0] + nx * ws / 2.0 + dx * far, b[1] + ny * ws / 2.0 + dy * far],
+        [b[0] - nx * ws / 2.0 + dx * far, b[1] - ny * ws / 2.0 + dy * far],
+    ];
+    let body = rounded_rect(-l / 2.0, 0.0, l / 2.0, h, h * 0.6);
+    polyclip::run(Op::Difference, &[vec![vec![close(&body)]], vec![vec![close(&slot)]]])
+}
+
 fn frame_part(v: &Value) -> Result<Value, String> {
     let (photo_w, photo_h, border, overlap, clear) = (num(v, "photoW"), num(v, "photoH"), num(v, "border"), num(v, "overlap"), num(v, "clear"));
     let style = v["style"].as_str().unwrap_or("");
-    let hanger = match &v["hanger"] {
+    let flag = |k: &str| match &v[k] {
         Value::Bool(b) => *b,
         Value::Null => false,
         Value::Number(n) => n.as_f64().is_some_and(|x| x != 0.0 && !x.is_nan()),
         Value::String(s) => !s.is_empty(),
         _ => true,
     };
+    let hanger = flag("hanger");
     let mut warnings: Vec<&str> = Vec::new();
     let (pw, ph) = (photo_w / 2.0 + clear, photo_h / 2.0 + clear);
     let (ow, oh) = (photo_w / 2.0 + border, photo_h / 2.0 + border);
@@ -168,23 +311,65 @@ fn frame_part(v: &Value) -> Result<Value, String> {
     if border - clear < 5.0 {
         warnings.push("part.warn.borderThin");
     }
-    let outline = if style == "scallop" {
-        scallop_rect(ow - border * 0.15, oh - border * 0.15, border * 0.15)
-    } else {
-        rounded_rect(-ow, -oh, ow, oh, if style == "rounded" { border * 0.8 } else { 0.0 })
+    // neue Stile (Jahreszeiten, Herz): nach außen gewölbt, der Einschub muss bis über den höchsten Punkt reichen
+    let new_style = matches!(style, "petals" | "sun" | "leaves" | "snow" | "heart");
+    let outline = match style {
+        "scallop" => scallop_rect(ow - border * 0.15, oh - border * 0.15, border * 0.15),
+        "petals" => bump_rect(ow - border * 0.25, oh - border * 0.25, border * 0.25, border * 0.62, prof_petal),
+        "sun" => bump_rect(ow - border * 0.3, oh - border * 0.3, border * 0.3, border * 0.45, prof_sun),
+        "leaves" => bump_rect(ow - border * 0.3, oh - border * 0.3, border * 0.3, border * 0.8, prof_leaf),
+        "snow" => snow_rect(ow, oh, border)?,
+        "heart" => heart_in(ow, oh),
+        _ => rounded_rect(-ow, -oh, ow, oh, if style == "rounded" { border * 0.8 } else { 0.0 }),
     };
-    let win_r = if style == "rounded" { mn(mn(border * 0.5, wx), wy) } else { 0.0 };
-    let hangers: Vec<Vec<XY>> = if hanger {
+    let win_r = if matches!(style, "rounded" | "petals" | "snow" | "heart") { mn(mn(border * 0.5, wx), wy) } else { 0.0 };
+    let hangers: Vec<Vec<XY>> = if hanger && style == "heart" {
+        // Herz: je ein Loch mitten in den Bögen oben, eine halbe Rahmenbreite unter dem Rand
+        let half = outline.iter().fold(0.0, |a: f64, q| a.max(q[0].abs()));
+        let hx = half * 0.5;
+        let near = |x: f64| outline.iter().filter(|q| q[1] > 0.0).min_by(|a, b| (a[0] - x).abs().total_cmp(&(b[0] - x).abs())).map_or(oh, |q| q[1]);
+        vec![close(&circle_ring(-hx, near(-hx) - border / 2.0, 2.0)), close(&circle_ring(hx, near(hx) - border / 2.0, 2.0))]
+    } else if hanger {
         vec![close(&circle_ring(-ow * 0.5, oh - border / 2.0, 2.0)), close(&circle_ring(ow * 0.5, oh - border / 2.0, 2.0))]
     } else {
         Vec::new()
     };
-    let front: Multi = vec![vec![close(&outline), close(&rounded_rect(-wx, -wy, wx, wy, win_r))]];
-    let middle = polyclip::run(Op::Difference, &[vec![vec![close(&outline)]], vec![vec![close(&[[-pw, -ph], [pw, -ph], [pw, oh + 5.0], [-pw, oh + 5.0]])]]])?;
+    let top = if new_style { outline.iter().fold(oh, |a, q| a.max(q[1])) + 5.0 } else { oh + 5.0 };
+    // Herz: Fenster und Einschub sind auch Herzen (das Foto wird in Herzform zugeschnitten); der Einschub ist oben so
+    // breit wie das Foto-Herz offen, damit es hineingleitet
+    let (window, slot) = if style == "heart" {
+        let ph_heart = heart_in(pw, ph);
+        let half = ph_heart.iter().fold(0.0, |a: f64, q| a.max(q[0].abs()));
+        let mid_y = ph_heart.iter().fold(f64::NEG_INFINITY, |a, q| if q[0].abs() >= half - 1e-6 { a.max(q[1]) } else { a });
+        let open = polyclip::run(Op::Union, &[vec![vec![close(&ph_heart)]], vec![vec![close(&[[-half, mid_y], [half, mid_y], [half, top], [-half, top]])]]])?;
+        warnings.push("part.warn.heartPhoto");
+        (heart_in(wx, wy), open)
+    } else {
+        (rounded_rect(-wx, -wy, wx, wy, win_r), vec![vec![close(&[[-pw, -ph], [pw, -ph], [pw, top], [-pw, top]])]])
+    };
+    let front: Multi = vec![vec![close(&outline), close(&window)]];
+    let middle = polyclip::run(Op::Difference, &[vec![vec![close(&outline)]], slot])?;
     let mut back_rings = vec![close(&outline)];
     back_rings.extend(hangers);
     let back: Multi = vec![back_rings];
-    Ok(json!({ "warnings": warnings, "parts": [part("front", &front, None), part("middle", &middle, None), part("back", &back, None)] }))
+    // Text auf der Vorderseite nur, wenn das Fenster es will (`textAt`); alte Aufrufe bleiben ohne Feld
+    let tb = match v["textAt"].as_str() {
+        Some(at @ ("bottom" | "top")) => {
+            let b = text_box(&outline, wx, wy, at);
+            if b.is_none() {
+                warnings.push("part.warn.noTextRoom");
+            }
+            b
+        }
+        _ => None,
+    };
+    let mut parts = vec![part("front", &front, tb), part("middle", &middle, None), part("back", &back, None)];
+    if flag("stand") {
+        let f = foot(num(v, "thick"), oh)?;
+        parts.push(part("foot", &f, None));
+        parts.push(part("foot", &f, None));
+    }
+    Ok(json!({ "warnings": warnings, "parts": parts }))
 }
 
 /// build(kind, v) wie in smallPartsGen.ts
@@ -276,6 +461,49 @@ mod tests {
             same(&build(&job).unwrap_or_else(|e| json!({ "err": e })), &c["want"], &format!("{}", c["name"]));
         }
         println!("{} small parts the same as smallParts.ts", cases.len());
+    }
+
+    /// every new style gives three closed layers; the window fits in the outline with room to spare and the slot of the
+    /// middle layer opens at the top; text and stand only when asked for
+    #[test]
+    fn frame_styles_text_and_stand() {
+        for st in ["petals", "sun", "leaves", "snow", "heart"] {
+            let v = json!({ "photoW": 100, "photoH": 150, "border": 20, "overlap": 4, "clear": 0.5, "style": st, "hanger": true, "textAt": "bottom" });
+            let r = frame_part(&v).unwrap();
+            let parts = r["parts"].as_array().unwrap();
+            assert_eq!(parts.len(), 3, "{st}");
+            let ring: Vec<XY> = serde_json::from_value(parts[0]["cut"][0][0].clone()).unwrap();
+            // window plus 5 mm all round inside the outline
+            if st != "heart" {
+                assert!(rect_in(&ring, -51.0, -76.0, 51.0, 76.0), "{st}: window");
+            }
+            // middle layer: one piece shaped like a U (slot open at the top)
+            assert_eq!(parts[1]["cut"].as_array().unwrap().len(), 1, "{st}: middle");
+            assert_eq!(parts[1]["cut"][0].as_array().unwrap().len(), 1, "{st}: slot is open");
+            if st == "heart" {
+                // heart: the window heart lies inside the outline, the hanger holes too; text below the window may not fit
+                let win: Vec<XY> = serde_json::from_value(parts[0]["cut"][0][1].clone()).unwrap();
+                assert!(win.iter().all(|&q| in_ring(q, &ring)));
+                for h in parts[2]["cut"][0].as_array().unwrap().iter().skip(1) {
+                    let h: Vec<XY> = serde_json::from_value(h.clone()).unwrap();
+                    assert!(h.iter().all(|&q| in_ring(q, &ring)), "hanger");
+                }
+                continue;
+            }
+            let b = &parts[0]["textBox"];
+            assert!(b["y1"].as_f64().unwrap() <= -71.0 && b["x1"].as_f64().unwrap() > 15.0, "{st}: text box {b}");
+        }
+        let old = json!({ "photoW": 100, "photoH": 150, "border": 20, "overlap": 4, "clear": 0.5, "style": "rounded", "hanger": true });
+        let r = frame_part(&old).unwrap();
+        assert!(r["parts"][0]["textBox"].is_null() && r["parts"].as_array().unwrap().len() == 3);
+        let mut st = old.clone();
+        st["stand"] = json!(true);
+        st["thick"] = json!(9);
+        let r = frame_part(&st).unwrap();
+        let p = r["parts"].as_array().unwrap();
+        assert_eq!((p.len(), p[3]["key"].as_str(), p[4]["key"].as_str()), (5, Some("foot"), Some("foot")));
+        // the foot keeps one outline with the slot cut in from the top (no loose piece)
+        assert_eq!(p[3]["cut"].as_array().unwrap().len(), 1);
     }
 
     #[test]

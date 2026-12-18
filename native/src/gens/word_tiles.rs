@@ -390,8 +390,8 @@ impl Generator for WordTiles {
         ui.add_sized([super::form::COL, 70.0], egui::TextEdit::multiline(&mut o.words).char_limit(300));
         ui.end_row();
         hint(ui, tx.t("wt.wordsHint"));
-        super::text(ui, tx.t("wt.line1"), &mut o.line1, 40);
-        super::text(ui, tx.t("wt.line2"), &mut o.line2, 40);
+        super::deco_text(ui, tx, tx.t("wt.line1"), &mut o.line1, 40, "");
+        super::deco_text(ui, tx, tx.t("wt.line2"), &mut o.line2, 40, "");
         ui.label(tx.t("wt.tileFont"));
         crate::textwin::font_combo(ui, tx, "wt-tile", &mut o.tile_font);
         ui.end_row();

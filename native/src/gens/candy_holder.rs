@@ -5,7 +5,7 @@
 //! Ritzlinien. Vorschau wie das Fenster der App: Schichten (Front, Mitte × Anzahl, Rückwand, gestrichelt die Füllung) bzw.
 //! der flache Streifen neben dem gefalteten Zelt von der Seite (preview_layers / preview_flex in ch.rs).
 use super::boxkit::{area_lines, hint, msg, rows};
-use super::{check, num, pick, text, Ctx, Generator, Layout, Line, Out, Part};
+use super::{check, num, pick, Ctx, Generator, Layout, Line, Out, Part};
 use crate::candyholder::{candy_holder, candy_settings, suggest_size, CandyOptions};
 use super::look::{self, even_odd, Item, Scene};
 use crate::fontlib::{self, Fail};
@@ -402,10 +402,8 @@ impl Generator for CandyHolder {
         }
         super::form::card(ui, c.tx, "text");
         let t = &mut self.t;
-        text(ui, tx.t("ch.text"), &mut t.text, 40);
-        ui.label(tx.t("orn.line2"));
-        ui.add_sized([super::form::COL, super::form::FIELD_H], egui::TextEdit::singleline(&mut t.line2).char_limit(40).hint_text(tx.t("orn.line2Ph")));
-        ui.end_row();
+        super::deco_text(ui, tx, tx.t("ch.text"), &mut t.text, 40, "");
+        super::deco_text(ui, tx, tx.t("orn.line2"), &mut t.line2, 40, &tx.t("orn.line2Ph"));
         if !format!("{}{}", t.text, t.line2).trim().is_empty() {
             ui.label(tx.t("text.font"));
             crate::textwin::font_combo(ui, tx, "ch", &mut t.font);
