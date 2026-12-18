@@ -610,6 +610,7 @@ mod rackview;
 mod langpack;
 mod supporttip;
 mod bugwin;
+mod handbook;
 #[path = "../../src-ui/bugrep.rs"]
 mod bugrep;
 mod wifiscan;

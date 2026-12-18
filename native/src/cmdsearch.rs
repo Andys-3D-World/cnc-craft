@@ -23,7 +23,8 @@ pub const CMDS: &[&str] = &[
     "moulding", "materialTest", "testCard", "view3d", "stlExport",
 ];
 /// Wichtige Knöpfe außerhalb der Leisten (EXTRAS in cmdkw.rs): Aktion, Text
-pub const EXTRAS: [(&str, &str); 12] = [
+pub const EXTRAS: [(&str, &str); 13] = [
+    ("x:handbook", "hb.title"),
     ("placeFree", "stock.placeTip"),
     ("x:toMachine", "rp.toMachine"),
     ("x:simulate", "rp.simulate"),

@@ -32,6 +32,8 @@ pub struct A2 {
     pub ctx_entries: Option<Vec<Entry>>,
     pub support: bool,
     pub about: bool,
+    /// Handbuch (handbook.rs)
+    pub hb: crate::handbook::Handbook,
     /// Kamera-Fenster (Knopf 📷 oben rechts, camera_toggle in camtech.rs)
     pub camera: bool,
     /// helles Thema (cnc_craft_theme = "light")
@@ -117,6 +119,7 @@ impl App {
                     self.setup.sub = crate::setuptab::Sub::Calibrate;
                 }
                 "flash" => self.show_flash_page(),
+                "handbook" => self.handbook_open(),
                 _ => {}
             }
             return;
@@ -172,6 +175,7 @@ impl App {
         self.insert_window(ctx);
         self.start_window(ctx);
         self.about_window(ctx);
+        self.handbook_window(ctx);
         self.camera_window(ctx);
         self.search_window(ctx);
         if self.a2.light {

@@ -315,9 +315,9 @@ impl App {
         (self.st.page != Page::Design && (self.link.connected() || self.plot.sending() || self.sg.demo.is_some())).then(|| 30.0 + text_w(ui, &self.tx.t("rp.stop"), theme::font(10.0, W::Semi)))
     }
 
-    /// freier Platz in der Kopfleiste zwischen den Seiten-Reitern und Stopp bzw. Herz
+    /// freier Platz in der Kopfleiste zwischen den Seiten-Reitern und Stopp bzw. Handbuch-Knopf
     pub(crate) fn header_free(&self, ui: &egui::Ui, r: Rect) -> f32 {
-        r.max.x - 447.0 - 10.0 - self.header_stop_w(ui).map_or(0.0, |w| w + 10.0) - self.page_tabs_end(ui, r)
+        r.max.x - 481.0 - 10.0 - self.header_stop_w(ui).map_or(0.0, |w| w + 10.0) - self.page_tabs_end(ui, r)
     }
 
     fn header(&mut self, ui: &mut egui::Ui, r: Rect) {
@@ -382,6 +382,21 @@ impl App {
         if info.on_hover_text(self.tx.t("upd.aboutTip")).clicked() {
             self.a2.about = !self.a2.about;
         }
+        // Handbuch „?“ (handbook.rs), links neben dem Herz; Stopp und freier Platz rechnen ab hier (header_free)
+        let qr = right(481.0, 26.0);
+        {
+            let resp = ui.allocate_rect(qr, Sense::click());
+            let on = self.a2.hb.open;
+            p.rect_stroke(qr, 13, Stroke::new(1.0, if resp.hovered() || on { MUTED } else { BORDER }), StrokeKind::Inside);
+            p.text(qr.center(), Align2::CENTER_CENTER, "?", theme::font(12.5, W::Bold), if resp.hovered() || on { TEXT } else { MUTED });
+            if resp.on_hover_text(self.tx.t("hb.btnTip")).clicked() {
+                if on {
+                    self.a2.hb.open = false;
+                } else {
+                    self.handbook_open();
+                }
+            }
+        }
         // Einheit (mm/Zoll): nur Anzeige
         let mm = right(311.0, 30.0);
         let resp = ui.allocate_rect(mm, Sense::click());
@@ -406,7 +421,7 @@ impl App {
         if let Some(w) = self.header_stop_w(ui) {
             left -= w + 8.0;
             let t = self.tx.t("rp.stop");
-            let sr = Rect::from_min_size(pos2(r.max.x - 447.0 - 10.0 - w, r.min.y + 10.0), vec2(w, 26.0));
+            let sr = Rect::from_min_size(pos2(r.max.x - 481.0 - 10.0 - w, r.min.y + 10.0), vec2(w, 26.0));
             let resp = theme::text_button(ui, &mut self.icons, Btn::Danger, Slot::At(sr), Some("stop"), &t, true).on_hover_text(self.tx.t("rp.stopTip"));
             if crate::press::now(&resp) {
                 self.stop_click(&ctx);
