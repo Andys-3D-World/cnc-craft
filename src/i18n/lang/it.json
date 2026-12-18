@@ -9211,5 +9211,7 @@
   "rlf.steps": "Gradini",
   "rlf.stepsTip": "Divide le altezze in terrazze di uguale altezza, come una carta topografica o legno a strati. 0 = spento, altrimenti da 2 a 50 gradini.",
   "rlf.cutoff": "Nascondi lo sfondo",
-  "rlf.cutoffTip": "Tutto ciò che è più scuro di questo valore (da 0 a 0,95) resta in fondo; solo il soggetto sporge. Ottimo per foto su uno sfondo uniforme. Con «Inverti» vale per la parte chiara. 0 = spento."
+  "rlf.cutoffTip": "Tutto ciò che è più scuro di questo valore (da 0 a 0,95) resta in fondo; solo il soggetto sporge. Ottimo per foto su uno sfondo uniforme. Con «Inverti» vale per la parte chiara. 0 = spento.",
+  "macro.iconNone": "nessuna icona",
+  "macro.iconTip": "Icona mostrata sul pulsante di questa macro"
 }

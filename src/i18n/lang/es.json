@@ -9211,5 +9211,7 @@
   "rlf.steps": "Escalones",
   "rlf.stepsTip": "Divide las alturas en terrazas de igual altura, como un mapa topográfico o madera en capas. 0 = apagado, si no de 2 a 50 escalones.",
   "rlf.cutoff": "Ocultar el fondo",
-  "rlf.cutoffTip": "Todo lo más oscuro que este valor (0 a 0,95) queda abajo del todo; solo el motivo sobresale. Bueno para fotos con un fondo uniforme. Con «Invertir» vale para lo claro. 0 = apagado."
+  "rlf.cutoffTip": "Todo lo más oscuro que este valor (0 a 0,95) queda abajo del todo; solo el motivo sobresale. Bueno para fotos con un fondo uniforme. Con «Invertir» vale para lo claro. 0 = apagado.",
+  "macro.iconNone": "sin icono",
+  "macro.iconTip": "Icono que aparece en el botón de esta macro"
 }

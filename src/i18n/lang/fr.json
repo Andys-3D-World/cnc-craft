@@ -9211,5 +9211,7 @@
   "rlf.steps": "Paliers",
   "rlf.stepsTip": "Découpe les hauteurs en terrasses de même hauteur, comme une carte topographique ou du bois en couches. 0 = désactivé, sinon 2 à 50 paliers.",
   "rlf.cutoff": "Masquer le fond",
-  "rlf.cutoffTip": "Tout ce qui est plus sombre que cette valeur (0 à 0,95) reste tout en bas ; seul le motif ressort. Idéal pour des photos sur un fond uniforme. Avec « Inverser », cela vaut pour le clair. 0 = désactivé."
+  "rlf.cutoffTip": "Tout ce qui est plus sombre que cette valeur (0 à 0,95) reste tout en bas ; seul le motif ressort. Idéal pour des photos sur un fond uniforme. Avec « Inverser », cela vaut pour le clair. 0 = désactivé.",
+  "macro.iconNone": "sans icône",
+  "macro.iconTip": "Icône affichée sur le bouton de cette macro"
 }

@@ -40,11 +40,28 @@ pub struct Macro {
     pub gcode: String,
     /// schon einmal zum Ausführen bestätigt (gilt nur für genau diesen Inhalt)
     pub confirmed: bool,
+    /// Symbol auf dem Knopf (nur Namen aus MACRO_ICONS, leer = keins)
+    pub icon: String,
+}
+
+/// Symbole, die ein Makro tragen darf (Namen aus src-wasm/icons.rs)
+pub const MACRO_ICONS: [&str; 28] = [
+    "home", "play", "target", "compass", "pin", "arrowUp", "arrowDown", "refresh", "laser", "flame", "endmill", "wrench", "screw", "magnet",
+    "drop", "wind", "bolt", "plug", "bulb", "thermo", "camera", "check", "warning", "lock", "bell", "door", "star", "sparkle",
+];
+
+/// gespeichertes Symbol nur, wenn es in der Liste steht
+fn clean_icon(v: Option<&Value>) -> String {
+    v.and_then(Value::as_str).filter(|s| MACRO_ICONS.contains(s)).unwrap_or("").to_string()
 }
 
 impl Macro {
     pub fn to_json(&self) -> Value {
-        json!({ "id": self.id, "name": self.name, "gcode": self.gcode, "confirmed": self.confirmed })
+        let mut j = json!({ "id": self.id, "name": self.name, "gcode": self.gcode, "confirmed": self.confirmed });
+        if !self.icon.is_empty() {
+            j["icon"] = json!(self.icon);
+        }
+        j
     }
 }
 
@@ -224,14 +241,23 @@ pub fn sanitize(raw: &Value, from_file: bool, new_id: &mut dyn FnMut() -> String
         }
         seen.insert(id.clone());
         let confirmed = !from_file && o.get("confirmed") == Some(&Value::Bool(true));
-        out.push(Macro { id, name, gcode, confirmed });
+        out.push(Macro { id, name, gcode, confirmed, icon: clean_icon(o.get("icon")) });
     }
     out
 }
 
 /// Datei zum Sichern (JSON.stringify(…, null, 2))
 pub fn build_file(list: &[Macro], app: &str) -> String {
-    let macros: Vec<Value> = list.iter().map(|m| json!({ "name": m.name, "gcode": m.gcode })).collect();
+    let macros: Vec<Value> = list
+        .iter()
+        .map(|m| {
+            let mut j = json!({ "name": m.name, "gcode": m.gcode });
+            if !m.icon.is_empty() {
+                j["icon"] = json!(m.icon);
+            }
+            j
+        })
+        .collect();
     serde_json::to_string_pretty(&json!({ "format": MACRO_FORMAT, "version": 1, "app": app, "macros": macros })).unwrap_or_default()
 }
 
@@ -514,6 +540,19 @@ mod tests {
             n += 1;
         }
         assert!(n > 40, "{n}");
+    }
+
+    /// a macro icon survives saving, the file and reading back; unknown names are dropped
+    #[test]
+    fn macro_icon_is_kept_and_checked() {
+        let raw = json!([{ "id": "a", "name": "Home", "gcode": "$H", "icon": "home" }, { "id": "b", "name": "X", "gcode": "G0 X1", "icon": "<script>" }]);
+        let l = sanitize(&raw, false, &mut counter());
+        assert_eq!((l[0].icon.as_str(), l[1].icon.as_str()), ("home", ""));
+        assert_eq!(l[0].to_json()["icon"], "home");
+        assert!(l[1].to_json().get("icon").is_none());
+        let back = parse_file(&build_file(&l, "CNC Craft"), &mut counter()).unwrap();
+        assert_eq!(back[0].icon, "home");
+        assert!(MACRO_ICONS.iter().all(|n| crate::appicons::ICONS.iter().any(|(k, _)| k == n)), "unknown icon name");
     }
 
     #[test]

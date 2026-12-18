@@ -9211,5 +9211,7 @@
   "rlf.steps": "Stufen",
   "rlf.stepsTip": "Teilt die Höhen in gleich hohe Terrassen, wie eine Höhenkarte oder geschichtetes Holz. 0 = aus, sonst 2 bis 50 Stufen.",
   "rlf.cutoff": "Hintergrund ausblenden",
-  "rlf.cutoffTip": "Alles, was dunkler ist als dieser Wert (0 bis 0,95), bleibt ganz unten; nur das Motiv steht hoch. Gut für Fotos vor einem gleichmäßigen Hintergrund. Mit „Umkehren“ gilt es für das Helle. 0 = aus."
+  "rlf.cutoffTip": "Alles, was dunkler ist als dieser Wert (0 bis 0,95), bleibt ganz unten; nur das Motiv steht hoch. Gut für Fotos vor einem gleichmäßigen Hintergrund. Mit „Umkehren“ gilt es für das Helle. 0 = aus.",
+  "macro.iconNone": "kein Symbol",
+  "macro.iconTip": "Symbol, das auf dem Knopf dieses Makros erscheint"
 }

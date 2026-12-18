@@ -57,6 +57,7 @@ struct Row {
     id: String,
     name: String,
     gcode: String,
+    icon: String,
 }
 
 struct Editor {
@@ -129,7 +130,8 @@ fn collect_rows(rows: &[Row], before: &[Macro]) -> Vec<Macro> {
         .map(|r| {
             let gcode = r.gcode.replace("\r\n", "\n");
             let confirmed = before.iter().find(|m| m.id == r.id).is_some_and(|m| m.confirmed && m.gcode == gcode);
-            Macro { id: r.id.clone(), name: r.name.trim().to_string(), gcode, confirmed }
+            let icon = if macros::MACRO_ICONS.contains(&r.icon.as_str()) { r.icon.clone() } else { String::new() };
+            Macro { id: r.id.clone(), name: r.name.trim().to_string(), gcode, confirmed, icon }
         })
         .collect()
 }
@@ -366,7 +368,8 @@ impl App {
                     let on = if running.is_some() { mine } else { !blocked };
                     let label = if mine { format!("■ {}", m.name) } else { m.name.clone() };
                     let kind = if mine { Btn::Danger } else { Btn::Secondary };
-                    let r = theme::text_button(ui, &mut self.icons, kind, Slot::Flow(vec2(bw, 26.0)), None, &label, on);
+                    let icon = (!mine && !m.icon.is_empty()).then_some(m.icon.as_str());
+                    let r = theme::text_button(ui, &mut self.icons, kind, Slot::Flow(vec2(bw, 26.0)), icon, &label, on);
                     // zeigt immer, was der Knopf schickt
                     if r.on_hover_text(macros::macro_lines(&m.gcode).join("\n")).clicked() {
                         clicked = Some(m.id.clone());
@@ -380,7 +383,7 @@ impl App {
         let label = self.tx.t("macro.edit");
         if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(w, 24.0)), Some("pencil"), &label, running.is_none()).on_hover_text(self.tx.t("macro.editTip")).clicked() {
             let before = self.b3.mac.list.clone();
-            let rows = before.iter().map(|m| Row { id: m.id.clone(), name: m.name.clone(), gcode: m.gcode.clone() }).collect();
+            let rows = before.iter().map(|m| Row { id: m.id.clone(), name: m.name.clone(), gcode: m.gcode.clone(), icon: m.icon.clone() }).collect();
             self.b3.mac.editor = Some(Editor { rows, before, error: String::new() });
         }
         if let Some(id) = clicked {
@@ -425,6 +428,7 @@ impl App {
         let mut export = false;
         let mut import = false;
         let tx = &self.tx;
+        let icons = &mut self.icons;
         crate::theme::window(tx.t("macro.edit")).id(egui::Id::unique("macro-editor")).open(&mut open).collapsible(false).default_width(520.0).show(ctx, |ui| {
             ui.add(egui::Label::new(RichText::new(tx.t("macro.editHint")).color(MUTED)).wrap());
             ui.add_space(4.0);
@@ -436,7 +440,34 @@ impl App {
             egui::ScrollArea::vertical().max_height(380.0).show(ui, |ui| {
                 for (i, r) in ed.rows.iter_mut().enumerate() {
                     ui.horizontal(|ui| {
-                        ui.add(egui::TextEdit::singleline(&mut r.name).char_limit(macros::MACRO_NAME_MAX).hint_text(tx.t("macro.namePh")).desired_width(260.0));
+                        ui.add(egui::TextEdit::singleline(&mut r.name).char_limit(macros::MACRO_NAME_MAX).hint_text(tx.t("macro.namePh")).desired_width(220.0));
+                        // Symbol wählen: Raster aus Symbolen, der gewählte steht im Feld
+                        let shown = if r.icon.is_empty() { tx.t("macro.iconNone") } else { String::new() };
+                        let combo = egui::ComboBox::from_id_salt(("macro-icon", i)).selected_text(shown).width(60.0).show_ui(ui, |ui| {
+                            ui.set_min_width(7.0 * 28.0);
+                            ui.selectable_value(&mut r.icon, String::new(), tx.t("macro.iconNone"));
+                            ui.horizontal_wrapped(|ui| {
+                                ui.set_max_width(7.0 * 28.0);
+                                ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+                                for n in macros::MACRO_ICONS {
+                                    let (rect, resp) = ui.allocate_exact_size(vec2(24.0, 24.0), egui::Sense::click());
+                                    if r.icon == n || resp.hovered() {
+                                        ui.painter().rect_filled(rect, 4.0, theme::BG_PANEL2);
+                                    }
+                                    icons.paint(ui.ctx(), ui.painter(), n, rect.shrink(3.0), if r.icon == n { theme::ACCENT } else { TEXT });
+                                    if resp.clicked() {
+                                        r.icon = n.to_string();
+                                        ui.close();
+                                    }
+                                }
+                            });
+                        });
+                        if !r.icon.is_empty() {
+                            let rr = combo.response.rect;
+                            let at = egui::Rect::from_center_size(egui::pos2(rr.left() + 16.0, rr.center().y), vec2(16.0, 16.0));
+                            icons.paint(ui.ctx(), ui.painter(), &r.icon, at, TEXT);
+                        }
+                        combo.response.on_hover_text(tx.t("macro.iconTip"));
                         if ui.add_enabled(i > 0, egui::Button::new("↑")).on_hover_text(tx.t("macro.up")).clicked() {
                             up = Some(i);
                         }
@@ -459,7 +490,7 @@ impl App {
             }
             ui.horizontal(|ui| {
                 if ui.add_enabled(ed.rows.len() < macros::MACRO_MAX, egui::Button::new(format!("+ {}", tx.t("macro.add")))).clicked() {
-                    ed.rows.push(Row { id: macros::new_id(), name: String::new(), gcode: String::new() });
+                    ed.rows.push(Row { id: macros::new_id(), name: String::new(), gcode: String::new(), icon: String::new() });
                 }
                 if ui.button(tx.t("macro.import")).clicked() {
                     import = true;
@@ -509,7 +540,7 @@ impl App {
                     Ok(add) => {
                         let room = macros::MACRO_MAX.saturating_sub(ed.rows.len());
                         let n = add.len().min(room);
-                        ed.rows.extend(add.into_iter().take(room).map(|m| Row { id: m.id, name: m.name, gcode: m.gcode }));
+                        ed.rows.extend(add.into_iter().take(room).map(|m| Row { id: m.id, name: m.name, gcode: m.gcode, icon: m.icon }));
                         self.log(self.tx.tv("macro.imported", &[("n", n.to_string())]));
                         ed.error.clear();
                     }
@@ -529,21 +560,21 @@ mod tests {
     #[test]
     fn rows_keep_confirmation_only_for_the_same_content() {
         let before = vec![
-            Macro { id: "a".into(), name: "A".into(), gcode: "G0 X0".into(), confirmed: true },
-            Macro { id: "b".into(), name: "B".into(), gcode: "G0 X1".into(), confirmed: true },
+            Macro { id: "a".into(), name: "A".into(), gcode: "G0 X0".into(), confirmed: true, icon: String::new() },
+            Macro { id: "b".into(), name: "B".into(), gcode: "G0 X1".into(), confirmed: true, icon: String::new() },
         ];
         let rows = vec![
-            Row { id: "a".into(), name: " A ".into(), gcode: "G0 X0".into() },
-            Row { id: "b".into(), name: "B".into(), gcode: "G0 X2".into() },
-            Row { id: "c".into(), name: "C".into(), gcode: "M5".into() },
+            Row { id: "a".into(), name: " A ".into(), gcode: "G0 X0".into(), icon: String::new() },
+            Row { id: "b".into(), name: "B".into(), gcode: "G0 X2".into(), icon: String::new() },
+            Row { id: "c".into(), name: "C".into(), gcode: "M5".into(), icon: String::new() },
         ];
         let got = collect_rows(&rows, &before);
         assert_eq!(got.iter().map(|m| (m.name.as_str(), m.confirmed)).collect::<Vec<_>>(), [("A", true), ("B", false), ("C", false)]);
         let tx = Texts::new("en");
         assert!(save_error(&got, &tx).is_none());
-        let bad = vec![Macro { id: "x".into(), name: "X".into(), gcode: "G0 X1 ?".into(), confirmed: false }];
+        let bad = vec![Macro { id: "x".into(), name: "X".into(), gcode: "G0 X1 ?".into(), confirmed: false, icon: String::new() }];
         assert!(save_error(&bad, &tx).unwrap().contains("swallows"));
-        let calc = vec![Macro { id: "x".into(), name: "X".into(), gcode: "G0 X[1 +".into(), confirmed: false }];
+        let calc = vec![Macro { id: "x".into(), name: "X".into(), gcode: "G0 X[1 +".into(), confirmed: false, icon: String::new() }];
         assert!(save_error(&calc, &tx).unwrap().contains("square"));
     }
 
