@@ -29,7 +29,7 @@ pub struct LayOpts {
     pub outline: bool,
     pub pins: bool,
     /// Bauart: "stack" (gestapelt), "radial" (Fächer), "grid" (Steck-Gitter), "curve" (Rippen entlang einer Kurve),
-    /// "plaque" (Wandbild: Scheiben auf einer Rückwand), "bands" (Band-Gitter)
+    /// "plaque" (Wandbild: Scheiben auf einer Rückwand), "bands" (Band-Gitter), "fold" (Faltnetz)
     pub kind: String,
     /// Steck-Gitter: Scheiben quer zu X und quer zu Y
     pub grid_x: f64,
@@ -75,9 +75,12 @@ pub struct LayOpts {
     pub by: f64,
     pub bz: f64,
     pub band: f64,
+    /// Faltnetz: Flächen höchstens, Breite der Klebelaschen (mm, 0 = keine)
+    pub faces: f64,
+    pub tab: f64,
 }
 
-pub const KINDS: [&str; 6] = ["stack", "radial", "grid", "curve", "plaque", "bands"];
+pub const KINDS: [&str; 7] = ["stack", "radial", "grid", "curve", "plaque", "bands", "fold"];
 
 impl LayOpts {
     /// gemerkte Werte (Zahlen > 0, sonst Startwert)
@@ -123,6 +126,8 @@ impl LayOpts {
             by: count("by", 3.0, 1.0),
             bz: any("bz", 0.0).round().clamp(0.0, meshweave::MAX_PLATES as f64),
             band: pos("band", 8.0).min(200.0),
+            faces: pos("faces", 150.0).round().clamp(4.0, crate::meshfold::MAX_FACES as f64),
+            tab: any("tab", 6.0).clamp(0.0, 30.0),
         }
     }
     pub fn stored_text(&self) -> String {
@@ -133,7 +138,8 @@ impl LayOpts {
             "ring": self.ring, "wall": j(self.wall), "ends": self.solid_ends, "space": j(self.space),
             "hidePins": self.hide_pins, "split": self.split, "ribs": j(self.ribs), "spines": j(self.spines), "cturn": j(self.cturn), "flat": self.flat,
             "slices": j(self.slices), "pturn": j(self.pturn), "border": j(self.border),
-            "bx": j(self.bx), "by": j(self.by), "bz": j(self.bz), "band": j(self.band) })
+            "bx": j(self.bx), "by": j(self.by), "bz": j(self.bz), "band": j(self.band),
+            "faces": j(self.faces), "tab": j(self.tab) })
         .to_string()
     }
     /// Steckmodell statt gestapelter Schichten?
@@ -144,6 +150,7 @@ impl LayOpts {
             "curve" => Some(Kind::Curve),
             "plaque" => Some(Kind::Plaque),
             "bands" => Some(Kind::Bands),
+            "fold" => Some(Kind::Fold),
             _ => None,
         }
     }
@@ -225,6 +232,7 @@ pub fn compute_woven(m: &Model, vc: &View, scale: f64, o: &LayOpts, bed: [f64; 2
         Kind::Curve => (o.ribs, o.spines),
         Kind::Plaque => (o.slices, 1.0),
         Kind::Bands => (o.bx, o.by),
+        Kind::Fold => (o.faces, 1.0),
     };
     let wo = WOpts {
         kind,
@@ -250,13 +258,17 @@ pub fn compute_woven(m: &Model, vc: &View, scale: f64, o: &LayOpts, bed: [f64; 2
         flat: o.flat,
         border: o.border,
         count_c: if kind == Kind::Bands { o.bz as usize } else { 0 },
-        band: o.band,
+        band: if kind == Kind::Fold { o.tab } else { o.band },
     };
     let num = |v: f64| crate::jsmath::js_num(v);
     match meshweave::weave(&m.welded, vc, &wo) {
         Ok(r) => {
             let l = &r.layers;
-            let info = tx.tv("stl.lay.infoW", &[("n", l.sheets.len().to_string()), ("s", r.slots.to_string()), ("w", num(l.w.ceil())), ("h", num(l.h.ceil()))]);
+            let info = if kind == Kind::Fold {
+                tx.tv("stl.lay.infoF", &[("n", l.sheets.len().to_string()), ("f", r.faces.to_string()), ("s", r.slots.to_string()), ("w", num(l.w.ceil())), ("h", num(l.h.ceil()))])
+            } else {
+                tx.tv("stl.lay.infoW", &[("n", l.sheets.len().to_string()), ("s", r.slots.to_string()), ("w", num(l.w.ceil())), ("h", num(l.h.ceil()))])
+            };
             let mut w = vec![];
             if l.too_wide || l.h > bed[1] - MARGIN + 1e-6 {
                 w.push(tx.tv("stl.lay.bed", &[("w", num(bed[0])), ("h", num(bed[1]))]));
@@ -275,7 +287,8 @@ pub fn compute_woven(m: &Model, vc: &View, scale: f64, o: &LayOpts, bed: [f64; 2
                 w.push(tx.tv("stl.lay.thinFinger", &[("w", crate::jsmath::to_fixed(f, 1))]));
             }
             if r.weak > 0 {
-                w.push(tx.tv("stl.lay.weak", &[("n", r.weak.to_string())]));
+                let k = if kind == Kind::Fold { "stl.lay.noTab" } else { "stl.lay.weak" };
+                w.push(tx.tv(k, &[("n", r.weak.to_string())]));
             }
             if r.clash > 0 {
                 w.push(tx.tv("stl.lay.clash", &[("n", r.clash.to_string())]));
@@ -628,6 +641,21 @@ impl App {
                                         }
                                     }
                                 }
+                                Kind::Fold => {
+                                    if let Some(n) = crate::reliefwin::num_row(ui, &tx.t("stl.lay.faces"), &tx.t("stl.lay.facesTip"), w.o.faces, 10.0, "") {
+                                        let n = n.round().clamp(4.0, crate::meshfold::MAX_FACES as f64);
+                                        if n.is_finite() && n != w.o.faces {
+                                            w.o.faces = n;
+                                            ch.set(true);
+                                        }
+                                    }
+                                    if let Some(n) = crate::reliefwin::num_row(ui, &tx.t("stl.lay.tab"), &tx.t("stl.lay.tabTip"), w.o.tab, 0.5, "mm") {
+                                        if n.is_finite() {
+                                            w.o.tab = n.clamp(0.0, 30.0);
+                                            ch.set(true);
+                                        }
+                                    }
+                                }
                                 Kind::Bands => {
                                     count(ui, &mut w.o.bx, "stl.lay.bandsX", 1.0);
                                     count(ui, &mut w.o.by, "stl.lay.bandsY", 1.0);
@@ -692,10 +720,14 @@ impl App {
                                     }
                                 }
                             }
-                            if let Some(n) = crate::reliefwin::num_row(ui, &tx.t("stl.lay.play"), &tx.t("stl.lay.playTip"), w.o.play, 0.05, "mm") {
-                                if n.is_finite() {
-                                    w.o.play = n.clamp(0.0, 5.0);
-                                    ch.set(true);
+                            // Faltnetz: keine Schlitze, also kein Spiel und keine Dogbones
+                            let slotted = k != Kind::Fold;
+                            if slotted {
+                                if let Some(n) = crate::reliefwin::num_row(ui, &tx.t("stl.lay.play"), &tx.t("stl.lay.playTip"), w.o.play, 0.05, "mm") {
+                                    if n.is_finite() {
+                                        w.o.play = n.clamp(0.0, 5.0);
+                                        ch.set(true);
+                                    }
                                 }
                             }
                             // Wandbild: keine Kreuzungen, also keine Schlitztiefe und keine Einführschräge
@@ -704,7 +736,7 @@ impl App {
                                 Kind::Radial => Some("stl.lay.depthFan"),
                                 Kind::Curve => Some("stl.lay.depthRib"),
                                 Kind::Bands => Some("stl.lay.depthGrid"),
-                                Kind::Plaque => None,
+                                Kind::Plaque | Kind::Fold => None,
                             };
                             if let Some(dk) = dk {
                                 if let Some(n) = crate::reliefwin::num_row(ui, &tx.t(dk), &tx.t("stl.lay.depthTip"), w.o.depth, 5.0, "%") {
@@ -717,12 +749,14 @@ impl App {
                                     changed = true;
                                 }
                             }
-                            ui.horizontal(|ui| {
-                                if ui.checkbox(&mut w.o.bone, tx.t("stl.lay.bone")).on_hover_text(tx.t("stl.lay.boneTip")).changed() {
-                                    ch.set(true);
-                                }
-                            });
-                            if w.o.bone {
+                            if slotted {
+                                ui.horizontal(|ui| {
+                                    if ui.checkbox(&mut w.o.bone, tx.t("stl.lay.bone")).on_hover_text(tx.t("stl.lay.boneTip")).changed() {
+                                        ch.set(true);
+                                    }
+                                });
+                            }
+                            if slotted && w.o.bone {
                                 num(ui, &mut w.o.bone_dia, "stl.lay.boneDia");
                             }
                             if ui.checkbox(&mut w.o.numbers, tx.t("stl.lay.names")).changed() {
@@ -843,7 +877,11 @@ impl App {
         let shapes = shapes_of(l, w.o.thick, w.o.pin_dia, &mode, cut.as_deref(), mark.as_deref(), &w.model.name, &mut self.seed);
         self.ed.add(&mut self.project, shapes);
         self.refresh(false);
-        let done = if w.o.woven().is_some() { "stl.lay.doneW" } else { "stl.lay.done" };
+        let done = match w.o.woven() {
+            Some(Kind::Fold) => "stl.lay.doneF",
+            Some(_) => "stl.lay.doneW",
+            None => "stl.lay.done",
+        };
         let plates = l.sheets.iter().filter(|s| !s.spacer).count();
         self.log(self.tx.tv(done, &[("n", plates.to_string()), ("t", crate::jsmath::js_num(w.o.thick))]));
     }
@@ -978,14 +1016,14 @@ mod tests {
         let tris = cube(0.0, 0.0, 0.0, 60.0, 40.0, 30.0);
         let (m, _) = read(&tx, "c.stl", &stl_bytes(&tris)).unwrap();
         let vc = stlslice::view_coords(&m.welded, "top").unwrap();
-        for kind in ["grid", "radial", "curve", "plaque", "bands"] {
+        for kind in ["grid", "radial", "curve", "plaque", "bands", "fold"] {
             let o = LayOpts { kind: kind.into(), ribs: 6.0, ..LayOpts::load(None) };
             let (r, info, warn) = compute_woven(&m, &vc, 1.0, &o, [600.0, 400.0], &tx);
             let r = r.unwrap_or_else(|| panic!("{kind}: {warn:?}"));
             assert!(r.slots > 0 && warn.is_empty(), "{kind}: {info} {warn:?}");
             assert!(!scene_of(&r, 3.0, 0.5, usize::MAX).is_empty());
             // assembly order: B parts first
-            assert!(r.parts[r.order[0]].name.starts_with('B'));
+            assert!(kind == "fold" || r.parts[r.order[0]].name.starts_with('B'));
             assert_eq!(r.order.len(), r.parts.len());
             // the names go on the mark layer, the outlines are cut
             let mut seed = 1;
@@ -1001,19 +1039,21 @@ mod tests {
         assert_eq!(LayOpts::load(serde_json::from_str::<Value>(&o.stored_text()).ok().as_ref()), o);
         let o = LayOpts { kind: "bands".into(), bx: 6.0, by: 2.0, bz: 3.0, band: 5.0, ..LayOpts::load(None) };
         assert_eq!(LayOpts::load(serde_json::from_str::<Value>(&o.stored_text()).ok().as_ref()), o);
+        let o = LayOpts { kind: "fold".into(), faces: 300.0, tab: 0.0, ..LayOpts::load(None) };
+        assert_eq!(LayOpts::load(serde_json::from_str::<Value>(&o.stored_text()).ok().as_ref()), o);
         // unknown kind falls back to stacked
         assert_eq!(LayOpts::load(Some(&json!({ "kind": "x" }))).kind, "stack");
         for (l, _) in crate::texts::LANGS {
             let t = Texts::new(l);
             for k in ["stl.lay.kind", "stl.lay.gridX", "stl.lay.gridY", "stl.lay.fan", "stl.lay.rings", "stl.lay.turn", "stl.lay.play", "stl.lay.playTip", "stl.lay.names", "stl.lay.view3d",
-                "stl.lay.viewBed", "stl.lay.explode", "stl.lay.infoW", "stl.lay.loose", "stl.lay.doneW", "stl.lay.err.count", "stl.lay.err.manyPlates", "stl.lay.err.empty", "stl.lay.err.clip", "stl.lay.gridTurn", "stl.lay.rod", "stl.lay.rodTip", "stl.lay.depthGrid", "stl.lay.depthFan", "stl.lay.depthTip", "stl.lay.flare", "stl.lay.flareTip", "stl.lay.bone", "stl.lay.boneTip", "stl.lay.boneDia", "stl.lay.boneWide", "stl.lay.loneParts", "stl.lay.thinFinger", "stl.lay.weak", "stl.lay.step", "stl.lay.stepAll", "stl.lay.stepOf", "stl.lay.ring", "stl.lay.ringTip", "stl.lay.wall", "stl.lay.ends", "stl.lay.endsTip", "stl.lay.noTouch", "stl.lay.saved", "stl.lay.noPinsRing", "stl.lay.ribs", "stl.lay.spines", "stl.lay.cturn", "stl.lay.cturnTip", "stl.lay.flat", "stl.lay.flatTip", "stl.lay.depthRib", "stl.lay.clash", "stl.lay.slices", "stl.lay.pturn", "stl.lay.border", "stl.lay.noTeeth", "stl.lay.bandsX", "stl.lay.bandsY", "stl.lay.bandsZ", "stl.lay.bandsZTip", "stl.lay.band"]
+                "stl.lay.viewBed", "stl.lay.explode", "stl.lay.infoW", "stl.lay.loose", "stl.lay.doneW", "stl.lay.err.count", "stl.lay.err.manyPlates", "stl.lay.err.empty", "stl.lay.err.clip", "stl.lay.gridTurn", "stl.lay.rod", "stl.lay.rodTip", "stl.lay.depthGrid", "stl.lay.depthFan", "stl.lay.depthTip", "stl.lay.flare", "stl.lay.flareTip", "stl.lay.bone", "stl.lay.boneTip", "stl.lay.boneDia", "stl.lay.boneWide", "stl.lay.loneParts", "stl.lay.thinFinger", "stl.lay.weak", "stl.lay.step", "stl.lay.stepAll", "stl.lay.stepOf", "stl.lay.ring", "stl.lay.ringTip", "stl.lay.wall", "stl.lay.ends", "stl.lay.endsTip", "stl.lay.noTouch", "stl.lay.saved", "stl.lay.noPinsRing", "stl.lay.ribs", "stl.lay.spines", "stl.lay.cturn", "stl.lay.cturnTip", "stl.lay.flat", "stl.lay.flatTip", "stl.lay.depthRib", "stl.lay.clash", "stl.lay.slices", "stl.lay.pturn", "stl.lay.border", "stl.lay.noTeeth", "stl.lay.bandsX", "stl.lay.bandsY", "stl.lay.bandsZ", "stl.lay.bandsZTip", "stl.lay.band", "stl.lay.faces", "stl.lay.facesTip", "stl.lay.tab", "stl.lay.tabTip", "stl.lay.infoF", "stl.lay.doneF", "stl.lay.noTab"]
             {
                 assert!(t.has(k), "{l} {k}");
             }
             for k in KINDS {
                 assert!(t.has(&format!("stl.lay.kind.{k}")) && t.has(&format!("stl.lay.kindTip.{k}")), "{l} {k}");
             }
-            for k in ["radial", "grid", "curve", "plaque", "bands"] {
+            for k in ["radial", "grid", "curve", "plaque", "bands", "fold"] {
                 assert!(t.has(&format!("stl.lay.how.{k}")), "{l} {k}");
             }
         }

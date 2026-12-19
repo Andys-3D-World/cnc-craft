@@ -34,6 +34,8 @@ pub enum Kind {
     Plaque,
     /// Band-Gitter: Ringe (nur ein Band am Rand) quer zu X, quer zu Y und waagerecht, überblattet wo sie sich kreuzen
     Bands,
+    /// Faltnetz: Bastelbogen mit Klebelaschen (Rechnung in meshfold.rs)
+    Fold,
 }
 
 #[derive(Clone, Debug)]
@@ -116,6 +118,8 @@ pub struct Weave {
     pub clash: usize,
     /// Rippen: die Kurve (Lage im Modell, für die 3D-Vorschau)
     pub curve: Vec<V3>,
+    /// Faltnetz: so viele Flächen nach dem Vereinfachen
+    pub faces: usize,
 }
 
 struct Plane {
@@ -873,6 +877,9 @@ fn curve_plates(m: &Welded, pts: &[V3], o: &WOpts, lo: &[f64; 3], hi: &[f64; 3],
 }
 
 pub fn weave(m: &Welded, vc: &View, o: &WOpts) -> Result<Weave, String> {
+    if o.kind == Kind::Fold {
+        return crate::meshfold::fold(m, vc, o);
+    }
     if !(o.thickness > 0.0 && o.thickness.is_finite() && o.scale > 0.0) {
         return Err("thickness".into());
     }
@@ -918,6 +925,8 @@ pub fn weave(m: &Welded, vc: &View, o: &WOpts) -> Result<Weave, String> {
     // ab dieser Platte die dritte Familie (C, Band-Gitter): sie kommt beim Zusammenbau zuletzt
     let mut nc_from = usize::MAX;
     match o.kind {
+        // oben schon an meshfold.rs gegeben
+        Kind::Fold => return crate::meshfold::fold(m, vc, o),
         Kind::Grid => {
             let f = o.grid_turn.to_radians();
             let (ex, ey) = ([f.cos(), f.sin()], [-f.sin(), f.cos()]);
@@ -1019,7 +1028,7 @@ pub fn weave(m: &Welded, vc: &View, o: &WOpts) -> Result<Weave, String> {
             // Gitter: A von oben, B von unten. Fächer: Scheibe (A) von innen, Ring (B) von außen
             let (a_up, cut_a) = match o.kind {
                 // Rippen von außen (Seite der Kurven-Normale), Rückgrat von innen
-                Kind::Grid | Kind::Curve | Kind::Plaque | Kind::Bands => (true, len * ratio),
+                Kind::Grid | Kind::Curve | Kind::Plaque | Kind::Bands | Kind::Fold => (true, len * ratio),
                 Kind::Radial => (false, len * ratio),
             };
             let mid = if a_up { t1 - cut_a } else { t0 + cut_a };

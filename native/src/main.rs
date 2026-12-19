@@ -525,6 +525,9 @@ mod stlexport;
 mod meshlayers;
 #[path = "../../src-tauri/src/meshweave.rs"]
 mod meshweave;
+// Faltnetz (Bastelbogen) aus einem 3D-Modell
+#[path = "../../src-tauri/src/meshfold.rs"]
+mod meshfold;
 mod stllay;
 // 3D-Modell reparieren und bearbeiten (meshedit.rs), kleiner 3D-Betrachter (meshview.rs) – Rechnung meshfix.rs der App
 #[path = "../../src-tauri/src/meshfix.rs"]
