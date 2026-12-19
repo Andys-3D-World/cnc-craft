@@ -71,6 +71,8 @@ pub struct WOpts {
     pub flat: bool,
     /// Wandbild: Rand der Rückwand um das Modell (mm)
     pub border: f64,
+    /// Wandbild: Schlüssellöcher zum Aufhängen für Schraubenköpfe mit diesem Durchmesser (mm, 0 = keine)
+    pub hang: f64,
     /// Band-Gitter: waagerechte Ringe (C) und Breite der Bänder (mm)
     pub count_c: usize,
     pub band: f64,
@@ -120,6 +122,8 @@ pub struct Weave {
     pub curve: Vec<V3>,
     /// Faltnetz: so viele Flächen nach dem Vereinfachen
     pub faces: usize,
+    /// Wandbild: so viele Aufhängelöcher
+    pub hangs: usize,
 }
 
 struct Plane {
@@ -767,9 +771,36 @@ fn plaque_plates(m: &Welded, pts: &[V3], o: &WOpts, lo: &[f64; 3], hi: &[f64; 3]
         };
         plates.push(Plate { name: format!("A{}", i + 1), plane, area, cuts: vec![], cells: vec![], ends });
     }
-    // Rückwand: Rechteck um das Modell mit Rand
+    // Rückwand: Rechteck um das Modell mit Rand (je Seite: −s, +s, −q, +q)
     let bd = o.border.max(0.0);
-    let back = vec![vec![to_plate(rx.0 - bd, ry.0 - bd), to_plate(rx.1 + bd, ry.0 - bd), to_plate(rx.1 + bd, ry.1 + bd), to_plate(rx.0 - bd, ry.1 + bd)]];
+    let mut b = [bd; 4];
+    if o.hang > 0.0 {
+        // Schlüsselloch: unten der Kreis für den Schraubenkopf, darüber die Rille, in die die Schraube rutscht
+        let r = o.hang / 2.0;
+        let (w, l) = (r, 1.2 * r);
+        // oben an der Wand ist die Seite, die beim Blick von oben am weitesten nach hinten (+y) zeigt
+        let sides: [([f64; 2], usize); 4] = [([-1.0, 0.0], 0), ([1.0, 0.0], 1), ([0.0, -1.0], 2), ([0.0, 1.0], 3)];
+        let (d, side) = sides.into_iter().max_by(|a, c| (a.0[0] * ex[1] + a.0[1] * ey[1]).total_cmp(&(c.0[0] * ex[1] + c.0[1] * ey[1]))).unwrap_or(([0.0, 1.0], 3));
+        // Platz: 3 mm Abstand zum Modell, Kreis, Rille, 4 mm bis zur Kante – sonst wird die Rückwand dort länger
+        b[side] = b[side].max(3.0 + r + l + w / 2.0 + 4.0);
+        let top = [-rx.0, rx.1, -ry.0, ry.1][side] + b[side];
+        let at = top - 4.0 - w / 2.0 - l;
+        // quer dazu: ein Loch bei schmalen Bildern, sonst zwei bei einem und drei Vierteln
+        let (c0, c1) = if side < 2 { (ry.0 - b[2], ry.1 + b[3]) } else { (rx.0 - b[0], rx.1 + b[1]) };
+        let across: Vec<f64> = if c1 - c0 < 60.0 { vec![(c0 + c1) / 2.0] } else { vec![c0 + (c1 - c0) * 0.25, c0 + (c1 - c0) * 0.75] };
+        let p = [d[1].abs(), d[0].abs()];
+        let pt = |a: f64, x: f64| {
+            let (dd, pp) = ([d[0] * a, d[1] * a], [p[0] * x, p[1] * x]);
+            to_plate(dd[0] + pp[0], dd[1] + pp[1])
+        };
+        for x in across {
+            slots.push(circle(pt(at, x), r));
+            slots.push(vec![vec![pt(at, x - w / 2.0), pt(at + l, x - w / 2.0), pt(at + l, x + w / 2.0), pt(at, x + w / 2.0)]]);
+            slots.push(circle(pt(at + l, x), w / 2.0));
+            out.hangs += 1;
+        }
+    }
+    let back = vec![vec![to_plate(rx.0 - b[0], ry.0 - b[2]), to_plate(rx.1 + b[1], ry.0 - b[2]), to_plate(rx.1 + b[1], ry.1 + b[3]), to_plate(rx.0 - b[0], ry.1 + b[3])]];
     // Felder zwischen den Scheiben (für die 3D-Vorschau), gedreht wie die Scheiben
     let cells: Vec<Poly> = strips(&xs, true).into_iter().map(|c| c.into_iter().map(|r| r.into_iter().map(|q| to_plate(q[0], q[1])).collect()).collect()).collect();
     let plane = Plane { c: [0.0, 0.0, base - t / 2.0], a: [1.0, 0.0, 0.0], b: [0.0, 1.0, 0.0], n: up };
@@ -1170,7 +1201,7 @@ mod tests {
     }
 
     fn opts(kind: Kind, a: usize, b: usize) -> WOpts {
-        WOpts { kind, thickness: 3.0, scale: 1.0, play: 0.0, count_a: a, count_b: b, turn: 0.0, grid_turn: 0.0, rod: 0.0, ratio: 0.5, flare: false, bone_dia: 0.0, numbers: false, bed_w: 600.0, gap: 4.0, margin: 10.0, flat: false, border: 10.0, count_c: 0, band: 8.0 }
+        WOpts { kind, thickness: 3.0, scale: 1.0, play: 0.0, count_a: a, count_b: b, turn: 0.0, grid_turn: 0.0, rod: 0.0, ratio: 0.5, flare: false, bone_dia: 0.0, numbers: false, bed_w: 600.0, gap: 4.0, margin: 10.0, flat: false, border: 10.0, hang: 0.0, count_c: 0, band: 8.0 }
     }
 
     fn area_of(s: &Sheet) -> f64 {
@@ -1484,6 +1515,37 @@ mod tests {
         assert!(a1.rings[0].iter().any(|q| (q[1] + 3.0).abs() < 1e-9));
         // the back plate is laid first
         assert_eq!(r.order[0], 4);
+    }
+
+    #[test]
+    fn a_plaque_gets_keyholes_at_its_top_and_grows_there_when_the_border_is_too_small() {
+        // same relief, screw head 9: keyhole needs 3 + 4.5 + 5.4 + 2.25 + 4 = 19.15 mm above the model
+        let m = cuboid([0.0, 0.0, 0.0, 100.0, 60.0, 20.0]);
+        let r = weave(&m, &view(&m), &WOpts { hang: 9.0, ..opts(Kind::Plaque, 4, 1) }).unwrap();
+        assert_eq!(r.hangs, 2);
+        let s = &r.layers.sheets[4];
+        assert_eq!(s.outers.len(), 1);
+        // 8 slots and 2 keyholes
+        assert_eq!(s.holes.len(), 10);
+        let bb = |ring: &Vec<[f64; 2]>| ring.iter().fold([f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY], |b, p| [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]);
+        let ob = bb(&s.outers[0]);
+        assert!((ob[2] - ob[0] - 120.0).abs() < 1e-6 && (ob[3] - ob[1] - 89.15).abs() < 1e-6, "{ob:?}");
+        // each keyhole: a 9 mm circle plus the groove, upright (taller than wide), and ends 4 mm below an edge
+        let mut keys: Vec<[f64; 4]> = s.holes.iter().map(bb).filter(|b| b[2] - b[0] > 8.0).collect();
+        assert_eq!(keys.len(), 2);
+        keys.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        for k in &keys {
+            assert!((k[2] - k[0] - 9.0).abs() < 0.1, "{k:?}");
+            assert!((k[3] - k[1] - (4.5 + 5.4 + 2.25)).abs() < 0.1, "{k:?}");
+        }
+        // the plate is 120 wide: holes at a quarter and three quarters
+        assert!(((keys[1][0] + keys[1][2]) / 2.0 - (keys[0][0] + keys[0][2]) / 2.0 - 60.0).abs() < 0.1);
+        // the groove points to the top edge: 4 mm from it, the circle 3 mm from the model
+        let top = [ob[3], ob[1]];
+        let gap = (top[0] - keys[0][3]).abs().min((top[1] - keys[0][1]).abs());
+        assert!((gap - 4.0).abs() < 0.1, "{gap}");
+        // without the option nothing changes
+        assert_eq!(weave(&m, &view(&m), &opts(Kind::Plaque, 4, 1)).unwrap().hangs, 0);
     }
 
     #[test]
