@@ -751,6 +751,9 @@ pub struct GenWin {
     mat: String,
     /// Oberfläche des Materials als Texturen
     tiles: crate::matview::Tiles,
+    /// Deckel und Schubladen offen (Ziel) und wie weit gerade (0 … 1, weich dorthin)
+    open3: bool,
+    open_k: f64,
     /// angeklickte Platte in der 3D-Ansicht (Akzentfarbe, Name und Maße oben links)
     sel3: Option<usize>,
     /// Zoom und Blick der Zeichenfläche, 3D bei den flachen Generatoren
@@ -847,6 +850,8 @@ impl GenWin {
             explode: 0.0,
             cam: box3d::Cam::default(),
             sel3: None,
+            open3: false,
+            open_k: 0.0,
             mat,
             tiles: Default::default(),
             s3: None,
@@ -965,18 +970,20 @@ impl GenWin {
         self.explode = 0.0;
         self.cam = box3d::Cam::default();
         self.sel3 = None;
+        self.open3 = false;
+        self.open_k = 0.0;
         self.view = Default::default();
         self.s3 = None;
     }
     /// 3D-Flächen zu den aktuellen Werten (nur neu, wenn sich Werte oder „Auseinander“ geändert haben)
     fn scene3(&mut self, i: usize, c: &Ctx) -> Option<&box3d::Scene3> {
-        let (now, ex) = (self.key_of(i), self.explode.to_bits());
+        let (now, ex) = (format!("{}|{}", self.key_of(i), self.open_k.to_bits()), self.explode.to_bits());
         let fits = matches!(&self.s3, Some((k, s, e, _)) if *k == i && *s == now && *e == ex);
         if !fits {
             let (mut ps, t) = self.gens[i].panels3d(c)?;
             let d = self.result(i, c);
             stamp::on_panels(&mut ps, &d);
-            self.s3 = Some((i, now, ex, box3d::Scene3::new(&ps, t, self.explode)));
+            self.s3 = Some((i, now, ex, box3d::Scene3::new_open(&ps, t, self.explode, self.open_k)));
         }
         self.s3.as_ref().map(|x| &x.3)
     }
@@ -1076,6 +1083,10 @@ impl GenWin {
             let area = Rect::from_min_max(rect.min + Vec2::new(10.0, 46.0), rect.max - Vec2::new(10.0, 46.0));
             let mut sel = self.sel3;
             let mat = self.surf(ui.ctx());
+            // Öffnen/Schließen weich (gleich schnell hin und zurück, sanft anfahren und bremsen)
+            let lin = ui.ctx().animate_bool_with_time(egui::Id::unique("gen-open3"), self.open3, 0.7) as f64;
+            self.open_k = lin * lin * (3.0 - 2.0 * lin);
+            let mut movable = false;
             if let Some(sc) = self.scene3(i, c) {
                 let (w, h) = (area.width().max(10.0) as f64, area.height().max(10.0) as f64);
                 let at = |q: egui::Pos2| [(q.x - area.min.x) as f64, (q.y - area.min.y) as f64];
@@ -1087,6 +1098,7 @@ impl GenWin {
                 if hover.is_some() {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                 }
+                movable = sc.movable();
                 box3d::paint_ex(&p, area, sc, cam, sel, hover, mat.as_ref());
                 // Maß mit höchstens einer Nachkommastelle
                 let mm1 = |v: f64| format!("{:.1}", v).trim_end_matches(".0").to_string();
@@ -1103,7 +1115,7 @@ impl GenWin {
                 }
             }
             self.sel3 = sel;
-            self.explode_bar(ui, rect, tx);
+            self.explode_bar(ui, rect, tx, movable);
         } else {
             let surf = if three { self.surf(ui.ctx()) } else { None };
             let scene = self.scene(i, c, out, three);
@@ -1194,10 +1206,18 @@ impl GenWin {
         }
     }
     /// „Auseinander“ unten in der Zeichenfläche
-    fn explode_bar(&mut self, ui: &mut egui::Ui, rect: Rect, tx: &Texts) {
-        let r = Rect::from_center_size(rect.center_bottom() - Vec2::new(0.0, 26.0), Vec2::new(300.0, 30.0));
+    /// `movable`: Kiste mit Deckel oder Schubladen – dann vorne der Knopf „Öffnen“ / „Schließen“
+    fn explode_bar(&mut self, ui: &mut egui::Ui, rect: Rect, tx: &Texts, movable: bool) {
+        let r = Rect::from_center_size(rect.center_bottom() - Vec2::new(0.0, 26.0), Vec2::new(if movable { 420.0 } else { 300.0 }, 30.0));
         ui.painter().rect(r, 9, theme::BG_PANEL, egui::Stroke::new(1.0, theme::BORDER), egui::StrokeKind::Inside);
         let mut bar = ui.new_child(egui::UiBuilder::new().id_salt("gen-explode").max_rect(r.shrink2(Vec2::new(12.0, 0.0))).layout(egui::Layout::left_to_right(egui::Align::Center)));
+        if movable {
+            let text = tx.t(if self.open3 { "gen.3d.close" } else { "gen.3d.open" });
+            if bar.add(egui::Button::new(text).min_size(Vec2::new(96.0, 22.0))).on_hover_text(tx.t("gen.3d.openTip")).clicked() {
+                self.open3 = !self.open3;
+            }
+            bar.add_space(8.0);
+        }
         bar.label(tx.t("box.view.explode"));
         let (id, w) = (bar.scope_id().with("explode"), bar.available_width() - 6.0);
         form::slider(&mut bar, id, &mut self.explode, 0.0, 1.0, 0.05, w);

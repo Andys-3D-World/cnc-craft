@@ -91,8 +91,79 @@ fn world(a: &Place, x: f64, y: f64, s: f64) -> V3 {
     [0, 1, 2].map(|k| a.o[k] + a.u[k] * x + a.v[k] * y + a.n[k] * s)
 }
 
-/// Flächen aller Platten; Mitte und Größe aus den nicht verschobenen Punkten (build in box3d.rs der App)
-fn build(panels: &[Panel], t: f64, explode: f64) -> (Vec<Face>, V3, f64, [V3; 2]) {
+/// wie sich eine Platte beim Öffnen bewegt (nur Anzeige, nach dem Namen der Platte aus boxgen.rs)
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Move {
+    Still,
+    /// Drehen um die Achse durch `a` in Richtung `dir` um `ang` (Bogenmaß, ganz offen)
+    Turn { a: V3, dir: V3, ang: f64 },
+    /// Schieben um `by` (ganz offen)
+    Shift(V3),
+}
+
+fn add(a: V3, b: V3) -> V3 {
+    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+}
+fn scale(a: V3, k: f64) -> V3 {
+    a.map(|v| v * k)
+}
+
+/// `v` um die Achse `dir` (Länge 1) durch den Ursprung drehen (Rodrigues)
+fn rot(v: V3, dir: V3, ang: f64) -> V3 {
+    let (c, s) = (ang.cos(), ang.sin());
+    let d = dir[0] * v[0] + dir[1] * v[1] + dir[2] * v[2];
+    let x = cross(dir, v);
+    [0, 1, 2].map(|k| v[k] * c + x[k] * s + dir[k] * d * (1.0 - c))
+}
+
+impl Move {
+    /// Punkt bei Öffnung `k` (0 = zu, 1 = offen)
+    fn at(&self, v: V3, k: f64) -> V3 {
+        match *self {
+            Move::Still => v,
+            Move::Turn { a, dir, ang } => add(a, rot(sub(v, a), dir, ang * k)),
+            Move::Shift(by) => add(v, scale(by, k)),
+        }
+    }
+    /// Richtung (Normale) bei Öffnung `k`
+    fn dir(&self, n: V3, k: f64) -> V3 {
+        match *self {
+            Move::Turn { dir, ang, .. } => rot(n, dir, ang * k),
+            _ => n,
+        }
+    }
+}
+
+/// Bewegung einer Platte: Klappdeckel drehen um ihren Zapfen (vordere Kante geht hoch), Schiebedeckel gleiten nach
+/// vorne heraus, Stülpdeckel heben sich, Schubladen im Schrank fahren nach vorne heraus
+fn motion(p: &Panel, at: &Place, t: f64, lo: V3, hi: V3) -> Move {
+    let size = |f: fn(&P) -> f64| p.pts.iter().map(f).fold(f64::MIN, f64::max) - p.pts.iter().map(f).fold(f64::MAX, f64::min);
+    match p.name.as_str() {
+        "hingeLid" => {
+            // Zapfen = die Ohren ganz rechts: ihre mittlere Höhe auf der Platte
+            let xr = p.pts.iter().fold(f64::MIN, |m, q| m.max(q.x));
+            let ears: Vec<f64> = p.pts.iter().filter(|q| q.x > xr - 1e-6).map(|q| q.y).collect();
+            if ears.is_empty() {
+                return Move::Still;
+            }
+            let ye = ears.iter().sum::<f64>() / ears.len() as f64;
+            let (a, dir) = (world(at, 0.0, ye, t / 2.0), norm(at.u));
+            // die Kante weg vom Zapfen soll nach oben gehen
+            let far = world(at, 0.0, if ye > size(|q| q.y) / 2.0 { 0.0 } else { size(|q| q.y) }, t / 2.0);
+            let ang = 1.85;
+            let up = add(a, rot(sub(far, a), dir, ang))[2] >= far[2];
+            Move::Turn { a, dir, ang: if up { ang } else { -ang } }
+        }
+        "slideLid" => Move::Shift(scale(norm(at.v), -0.85 * size(|q| q.y))),
+        "lidOuter" | "lidInner" => Move::Shift([0.0, 0.0, 0.55 * (hi[2] - lo[2]) + 2.0 * t]),
+        "drBottom" | "drEnd" | "drSide" | "drPlate" => Move::Shift([0.0, -0.7 * (hi[1] - lo[1]), 0.0]),
+        _ => Move::Still,
+    }
+}
+
+/// Flächen aller Platten; Mitte und Größe aus den nicht verschobenen Punkten (build in box3d.rs der App);
+/// `open` 0 … 1 = Deckel und Schubladen geöffnet
+fn build(panels: &[Panel], t: f64, explode: f64, open: f64) -> (Vec<Face>, V3, f64, [V3; 2]) {
     let mut lo = [f64::INFINITY; 3];
     let mut hi = [f64::NEG_INFINITY; 3];
     let mut any = false;
@@ -151,10 +222,12 @@ fn build(panels: &[Panel], t: f64, explode: f64) -> (Vec<Face>, V3, f64, [V3; 2]
         let dl = len(dir);
         let dl = if dl == 0.0 || dl.is_nan() { 1.0 } else { dl };
         let off = if explode > 0.0 { dir.map(|v| (v / dl) * explode * size * 0.6) } else { [0.0; 3] };
+        let mv = if open > 0.0 { motion(p, at, t, lo, hi) } else { Move::Still };
         let w = |x: f64, y: f64, s: f64| {
-            let v = world(at, x, y, s);
+            let v = mv.at(world(at, x, y, s), open);
             [v[0] + off[0], v[1] + off[1], v[2] + off[2]]
         };
+        let n_now = norm(mv.dir(at.n, open));
         let mut rings: Vec<&Vec<P>> = vec![&p.pts];
         if let Some(h) = &p.holes {
             rings.extend(h.iter());
@@ -176,7 +249,7 @@ fn build(panels: &[Panel], t: f64, explode: f64) -> (Vec<Face>, V3, f64, [V3; 2]
         for s in [0.0, t].into_iter().filter(|_| faces_too) {
             let mine = (s > 0.0) == outside;
             let marks = p.marks.iter().filter(|_| mine).map(|r| r.iter().map(|q| w(if turned { lo + hi - q.x } else { q.x }, q.y, s)).collect()).collect();
-            faces.push(Face { marks, pts: rings.iter().map(|r| r.iter().map(|q| w(q.x, q.y, s)).collect()).collect(), nrm: at.n, edge: false, panel: pi, uv: p.pts.iter().map(|q| [q.x, q.y]).collect() });
+            faces.push(Face { marks, pts: rings.iter().map(|r| r.iter().map(|q| w(q.x, q.y, s)).collect()).collect(), nrm: n_now, edge: false, panel: pi, uv: p.pts.iter().map(|q| [q.x, q.y]).collect() });
         }
         // Kanten (Stirnseiten) jeder Kontur
         for r in rings.iter().filter(|_| edges_too) {
@@ -185,7 +258,7 @@ fn build(panels: &[Panel], t: f64, explode: f64) -> (Vec<Face>, V3, f64, [V3; 2]
                 let (a, b) = (&r[i], &r[(i + 1) % m]);
                 let (a0, b0) = (w(a.x, a.y, 0.0), w(b.x, b.y, 0.0));
                 let (b1, a1) = (w(b.x, b.y, t), w(a.x, a.y, t));
-                faces.push(Face { marks: vec![], pts: vec![vec![a0, b0, b1, a1]], nrm: norm(cross(sub(b0, a0), at.n)), edge: true, panel: pi, uv: vec![] });
+                faces.push(Face { marks: vec![], pts: vec![vec![a0, b0, b1, a1]], nrm: norm(cross(sub(b0, a0), n_now)), edge: true, panel: pi, uv: vec![] });
             }
         }
     }
@@ -201,6 +274,8 @@ pub struct Scene3 {
     bounds: [V3; 2],
     /// Name, Breite, Höhe jeder Platte
     names: Vec<(String, f64, f64)>,
+    /// Deckel oder Schubladen, die aufgehen
+    movable: bool,
 }
 
 /// eine Fläche im Blick: Stirnseite?, Licht 0 … 1, Ringe in Pixeln (von der Mitte der Fläche aus)
@@ -219,8 +294,14 @@ pub struct Shown {
 impl Scene3 {
     /// Platten als JSON-Liste (pts, holes, at, wrap wie boxgen.rs), Dicke t, Auseinander 0 … 1
     pub fn new(panels: &Value, t: f64, explode: f64) -> Scene3 {
+        Scene3::new_open(panels, t, explode, 0.0)
+    }
+
+    /// wie `new`, dazu `open` 0 … 1: Deckel und Schubladen geöffnet
+    pub fn new_open(panels: &Value, t: f64, explode: f64, open: f64) -> Scene3 {
         let ps: Vec<Panel> = serde_json::from_value(panels.clone()).unwrap_or_default();
-        let (faces, center, radius, bounds) = build(&ps, t, explode);
+        let movable = ps.iter().any(|p| p.at.as_ref().is_some_and(|a| motion(p, a, t, [0.0; 3], [1.0; 3]) != Move::Still));
+        let (faces, center, radius, bounds) = build(&ps, t, explode, open);
         let names = ps
             .iter()
             .map(|p| {
@@ -233,7 +314,12 @@ impl Scene3 {
                 (p.name.clone(), w, h)
             })
             .collect();
-        Scene3 { faces, center, radius: if radius == 0.0 || radius.is_nan() { 1.0 } else { radius }, bounds, names }
+        Scene3 { faces, center, radius: if radius == 0.0 || radius.is_nan() { 1.0 } else { radius }, bounds, names, movable }
+    }
+
+    /// gibt es etwas zum Öffnen (Deckel, Schubladen)?
+    pub fn movable(&self) -> bool {
+        self.movable
     }
 
     /// Name, Breite und Höhe der Platte `i`
@@ -683,6 +769,28 @@ mod tests {
         assert!(!grid.is_empty() && shade.len() == 7);
         assert!(shade[6].iter().all(|q| q[1] > 100.0));
         assert!(sc.ground(Cam { elev: -0.3, ..side }, 200.0, 200.0).0.is_empty());
+    }
+
+    /// a hinged lid swings up around its pin, a sliding lid moves out, fixed plates stay
+    #[test]
+    fn lids_open_without_moving_the_rest() {
+        // lid 0..20 deep, pin ears at the right end around y = 15
+        let lid = json!([{ "x": 0, "y": 0 }, { "x": 30, "y": 0 }, { "x": 30, "y": 14 }, { "x": 32, "y": 14 }, { "x": 32, "y": 16 }, { "x": 30, "y": 16 }, { "x": 30, "y": 20 }, { "x": 0, "y": 20 }]);
+        let sq = json!([{ "x": 0, "y": 0 }, { "x": 30, "y": 0 }, { "x": 30, "y": 20 }, { "x": 0, "y": 20 }]);
+        let flat = |z: f64| json!({ "o": [0, 0, z], "u": [1, 0, 0], "v": [0, 1, 0], "n": [0, 0, 1] });
+        let ps = json!([{ "name": "hingeLid", "pts": lid, "at": flat(20.0) }, { "name": "bottom", "pts": sq, "at": flat(0.0) }]);
+        let shut = Scene3::new_open(&ps, 2.0, 0.0, 0.0);
+        let open = Scene3::new_open(&ps, 2.0, 0.0, 1.0);
+        assert!(shut.movable());
+        let top = |sc: &Scene3, panel: usize| sc.faces.iter().filter(|f| f.panel == panel).flat_map(|f| f.pts.iter().flatten()).fold(f64::MIN, |m, q| m.max(q[2]));
+        // the front edge (y = 0) rises far above the closed lid; the bottom does not move
+        assert!(top(&open, 0) > top(&shut, 0) + 10.0);
+        assert_eq!(top(&open, 1), top(&shut, 1));
+        // nothing to open in a plain plate
+        assert!(!Scene3::new_open(&json!([{ "name": "bottom", "pts": sq, "at": flat(0.0) }]), 2.0, 0.0, 1.0).movable());
+        let slide = Scene3::new_open(&json!([{ "name": "slideLid", "pts": sq, "at": flat(0.0) }]), 2.0, 0.0, 1.0);
+        let ymin = slide.faces.iter().flat_map(|f| f.pts.iter().flatten()).fold(f64::MAX, |m, q| m.min(q[1]));
+        assert!((ymin + 17.0).abs() < 1e-9);
     }
 
     #[test]
