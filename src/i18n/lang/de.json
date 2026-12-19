@@ -9053,7 +9053,7 @@
   "gen.view.hint3d": "Ziehen = drehen, Mausrad = zoomen, Doppelklick = zurück.",
   "gen.3d.open": "Öffnen",
   "gen.3d.close": "Schließen",
-  "gen.3d.openTip": "Deckel und Schubladen in der Vorschau auf- und zumachen – nur zum Anschauen.",
+  "gen.3d.openTip": "Alle Deckel und Schubladen in der Vorschau auf- und zumachen. Ein Klick auf einen Deckel oder eine Schublade öffnet nur diese. Nur zum Anschauen.",
   "gen.mat.tip": "Nur fürs Aussehen der Vorschau – ändert keine Maße und keinen G-Code.",
   "gen.3d.part": "Teil {n}",
   "gen.3d.p.bottom": "Boden",

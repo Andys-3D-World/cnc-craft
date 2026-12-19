@@ -15,6 +15,7 @@
 
 **Improved**
 - **Generator 3D preview drawn on the graphics card with real depth.** Inner edges of drawers and walls no longer show through closed plates; cut edges are dark like the laser leaves them. Without a working graphics card the old drawing stays.
+- **Open lids and drawers one by one in the 3D preview.** Clicking a lid or a cabinet drawer opens or closes only that one; "Open" still opens everything. Clicking a plate now always picks the one in front.
 - **Lids and drawers move in the 3D preview.** In the box generator an "Open" button next to "Explode" smoothly swings hinged lids up around their pins, slides sliding lids out, lifts lift-off lids and pulls cabinet drawers out. Only for looking; the plates do not change.
 - **Nicer 3D preview in all generators.** A floor grid that fades out, a soft shadow and light from above. In box-type generators (box, birdhouse, shape box …) a click on a plate highlights it and shows its name and size. A material choice at the top right uses the same materials and surfaces as the simulation (wood grain, acrylic, brushed metal …; birch by default, "Normal view" keeps the generator colours). It only changes the preview and is remembered.
 - **Nicer windows.** About 40 windows and all generators now end with the same footer: "Cancel" on the left, the main button in accent colour on the right. Buttons in all windows are a bit larger and get an accent border when the mouse is over them. "Insert image" now shows its choices as tiles with a symbol and a short explanation.

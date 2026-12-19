@@ -9053,7 +9053,7 @@
   "gen.view.hint3d": "Trascinare = ruotare, rotella = zoom, doppio clic = ripristina.",
   "gen.3d.open": "Apri",
   "gen.3d.close": "Chiudi",
-  "gen.3d.openTip": "Apre e chiude coperchi e cassetti nell’anteprima, solo per vedere.",
+  "gen.3d.openTip": "Apre e chiude tutti i coperchi e cassetti nell’anteprima. Un clic su un coperchio o un cassetto apre solo quello. Solo per vedere.",
   "gen.mat.tip": "Cambia solo l’aspetto dell’anteprima: misure e G-code restano uguali.",
   "gen.3d.part": "Pezzo {n}",
   "gen.3d.p.bottom": "Fondo",

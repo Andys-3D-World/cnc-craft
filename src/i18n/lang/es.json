@@ -9053,7 +9053,7 @@
   "gen.view.hint3d": "Arrastrar = girar, rueda = zoom, doble clic = restablecer.",
   "gen.3d.open": "Abrir",
   "gen.3d.close": "Cerrar",
-  "gen.3d.openTip": "Abre y cierra tapas y cajones en la vista previa, solo para ver.",
+  "gen.3d.openTip": "Abre y cierra todas las tapas y cajones en la vista previa. Un clic en una tapa o un cajón abre solo ese. Solo para ver.",
   "gen.mat.tip": "Solo cambia el aspecto de la vista previa: no cambia medidas ni G-code.",
   "gen.3d.part": "Pieza {n}",
   "gen.3d.p.bottom": "Fondo",

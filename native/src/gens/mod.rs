@@ -755,8 +755,8 @@ pub struct GenWin {
     gid: u64,
     gpu: Option<(String, std::sync::Arc<crate::mesh3d::GpuMesh>)>,
     /// Deckel und Schubladen offen (Ziel) und wie weit gerade (0 … 1, weich dorthin)
-    open3: bool,
-    open_k: f64,
+    open3: Vec<bool>,
+    open_k: Vec<f64>,
     /// angeklickte Platte in der 3D-Ansicht (Akzentfarbe, Name und Maße oben links)
     sel3: Option<usize>,
     /// Zoom und Blick der Zeichenfläche, 3D bei den flachen Generatoren
@@ -855,8 +855,8 @@ impl GenWin {
             sel3: None,
             gid: crate::mesh3d::new_id(),
             gpu: None,
-            open3: false,
-            open_k: 0.0,
+            open3: Vec::new(),
+            open_k: Vec::new(),
             mat,
             tiles: Default::default(),
             s3: None,
@@ -975,20 +975,20 @@ impl GenWin {
         self.explode = 0.0;
         self.cam = box3d::Cam::default();
         self.sel3 = None;
-        self.open3 = false;
-        self.open_k = 0.0;
+        self.open3.clear();
+        self.open_k.clear();
         self.view = Default::default();
         self.s3 = None;
     }
     /// 3D-Flächen zu den aktuellen Werten (nur neu, wenn sich Werte oder „Auseinander“ geändert haben)
     fn scene3(&mut self, i: usize, c: &Ctx) -> Option<&box3d::Scene3> {
-        let (now, ex) = (format!("{}|{}", self.key_of(i), self.open_k.to_bits()), self.explode.to_bits());
+        let (now, ex) = (format!("{}|{:?}", self.key_of(i), self.open_k), self.explode.to_bits());
         let fits = matches!(&self.s3, Some((k, s, e, _)) if *k == i && *s == now && *e == ex);
         if !fits {
             let (mut ps, t) = self.gens[i].panels3d(c)?;
             let d = self.result(i, c);
             stamp::on_panels(&mut ps, &d);
-            self.s3 = Some((i, now, ex, box3d::Scene3::new_open(&ps, t, self.explode, self.open_k)));
+            self.s3 = Some((i, now, ex, box3d::Scene3::new_open(&ps, t, self.explode, &self.open_k)));
         }
         self.s3.as_ref().map(|x| &x.3)
     }
@@ -1089,11 +1089,19 @@ impl GenWin {
             let mut sel = self.sel3;
             let mat = self.surf(ui.ctx());
             // Öffnen/Schließen weich (gleich schnell hin und zurück, sanft anfahren und bremsen)
-            let lin = ui.ctx().animate_bool_with_time(egui::Id::unique("gen-open3"), self.open3, 0.7) as f64;
-            self.open_k = lin * lin * (3.0 - 2.0 * lin);
+            // je Deckel/Schublade eine eigene Bewegung; Anzahl aus dem zuletzt gebauten Bild
+            let n = self.s3.as_ref().map_or(0, |s| s.3.groups());
+            self.open3.resize(n, false);
+            self.open_k = (0..n)
+                .map(|g| {
+                    let lin = ui.ctx().animate_bool_with_time(egui::Id::unique(("gen-open3", g)), self.open3[g], 0.7) as f64;
+                    lin * lin * (3.0 - 2.0 * lin)
+                })
+                .collect();
             let mut movable = false;
+            let mut toggle: Option<usize> = None;
             // Netz für die Grafikkarte nur neu, wenn sich Kiste, Auswahl oder Material ändern
-            let gkey = format!("{i}|{}|{}|{}|{:?}|{}", self.key_of(i), self.open_k.to_bits(), self.explode.to_bits(), sel, self.mat);
+            let gkey = format!("{i}|{}|{:?}|{}|{:?}|{}", self.key_of(i), self.open_k, self.explode.to_bits(), sel, self.mat);
             let mut gpu = self.gpu.take();
             let gid = self.gid;
             if let Some(sc) = self.scene3(i, c) {
@@ -1102,6 +1110,8 @@ impl GenWin {
                 let hover = resp.hover_pos().filter(|_| !resp.dragged()).and_then(|q| sc.pick(cam, w, h, at(q)));
                 if resp.clicked() {
                     sel = resp.interact_pointer_pos().and_then(|q| sc.pick(cam, w, h, at(q)));
+                    // Klick auf einen Deckel oder eine Schublade: nur diese auf- bzw. zumachen
+                    toggle = sel.and_then(|k| sc.group_of(k));
                 }
                 sel = sel.filter(|k| sc.panel_info(*k).is_some());
                 if hover.is_some() {
@@ -1147,6 +1157,9 @@ impl GenWin {
             }
             self.sel3 = sel;
             self.gpu = gpu;
+            if let Some(b) = toggle.and_then(|g| self.open3.get_mut(g)) {
+                *b = !*b;
+            }
             self.explode_bar(ui, rect, tx, movable);
         } else {
             let surf = if three { self.surf(ui.ctx()) } else { None };
@@ -1244,9 +1257,11 @@ impl GenWin {
         ui.painter().rect(r, 9, theme::BG_PANEL, egui::Stroke::new(1.0, theme::BORDER), egui::StrokeKind::Inside);
         let mut bar = ui.new_child(egui::UiBuilder::new().id_salt("gen-explode").max_rect(r.shrink2(Vec2::new(12.0, 0.0))).layout(egui::Layout::left_to_right(egui::Align::Center)));
         if movable {
-            let text = tx.t(if self.open3 { "gen.3d.close" } else { "gen.3d.open" });
+            // „Öffnen“ macht alles auf, sobald eins zu ist; sonst „Schließen“ macht alles zu
+            let all = !self.open3.is_empty() && self.open3.iter().all(|b| *b);
+            let text = tx.t(if all { "gen.3d.close" } else { "gen.3d.open" });
             if bar.add(egui::Button::new(text).min_size(Vec2::new(96.0, 22.0))).on_hover_text(tx.t("gen.3d.openTip")).clicked() {
-                self.open3 = !self.open3;
+                self.open3.iter_mut().for_each(|b| *b = !all);
             }
             bar.add_space(8.0);
         }

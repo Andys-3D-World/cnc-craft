@@ -9053,7 +9053,7 @@
   "gen.view.hint3d": "Drag = rotate, mouse wheel = zoom, double-click = reset.",
   "gen.3d.open": "Open",
   "gen.3d.close": "Close",
-  "gen.3d.openTip": "Open and close lids and drawers in the preview – just for looking.",
+  "gen.3d.openTip": "Open and close all lids and drawers in the preview. Click a lid or drawer to open just that one. Just for looking.",
   "gen.mat.tip": "Only changes how the preview looks – no sizes and no G-code change.",
   "gen.3d.part": "Part {n}",
   "gen.3d.p.bottom": "Bottom",

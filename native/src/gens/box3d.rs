@@ -163,9 +163,49 @@ fn motion(p: &Panel, at: &Place, t: f64, lo: V3, hi: V3) -> Move {
     }
 }
 
+/// Gruppen, die zusammen aufgehen: jeder Klappdeckel und Schiebedeckel für sich, Stülpdeckel außen + innen zusammen,
+/// je Schrank-Schublade ihre Platten (sie kommen nacheinander: 1 Boden, 2 Stirnseiten, 2 Seiten, 1 Blende)
+fn groups(ps: &[Panel], t: f64) -> (Vec<Option<usize>>, usize) {
+    let mut out = Vec::with_capacity(ps.len());
+    let mut n = 0;
+    let mut lid: Option<usize> = None;
+    let mut drawer: Option<(usize, std::collections::HashMap<String, usize>)> = None;
+    for p in ps {
+        let moves = p.at.as_ref().is_some_and(|a| motion(p, a, t, [0.0; 3], [1.0; 3]) != Move::Still);
+        if !moves {
+            out.push(None);
+            continue;
+        }
+        let g = match p.name.as_str() {
+            "lidOuter" | "lidInner" => *lid.get_or_insert_with(|| {
+                n += 1;
+                n - 1
+            }),
+            name if name.starts_with("dr") => {
+                let most = if matches!(name, "drEnd" | "drSide") { 2 } else { 1 };
+                let full = drawer.as_ref().is_none_or(|(_, c)| c.get(name).copied().unwrap_or(0) >= most);
+                if full {
+                    drawer = Some((n, Default::default()));
+                    n += 1;
+                }
+                let (g, c) = drawer.as_mut().expect("eben gesetzt");
+                *c.entry(name.to_string()).or_default() += 1;
+                *g
+            }
+            _ => {
+                n += 1;
+                n - 1
+            }
+        };
+        out.push(Some(g));
+    }
+    (out, n)
+}
+
 /// Flächen aller Platten; Mitte und Größe aus den nicht verschobenen Punkten (build in box3d.rs der App);
-/// `open` 0 … 1 = Deckel und Schubladen geöffnet
-fn build(panels: &[Panel], t: f64, explode: f64, open: f64) -> (Vec<Face>, V3, f64, [V3; 2]) {
+/// `open` je Gruppe 0 … 1 = Deckel bzw. Schublade geöffnet
+fn build(panels: &[Panel], t: f64, explode: f64, open: &[f64]) -> (Vec<Face>, V3, f64, [V3; 2]) {
+    let (group, _) = groups(panels, t);
     let mut lo = [f64::INFINITY; 3];
     let mut hi = [f64::NEG_INFINITY; 3];
     let mut any = false;
@@ -224,6 +264,7 @@ fn build(panels: &[Panel], t: f64, explode: f64, open: f64) -> (Vec<Face>, V3, f
         let dl = len(dir);
         let dl = if dl == 0.0 || dl.is_nan() { 1.0 } else { dl };
         let off = if explode > 0.0 { dir.map(|v| (v / dl) * explode * size * 0.6) } else { [0.0; 3] };
+        let open = group[pi].and_then(|g| open.get(g)).copied().unwrap_or(0.0);
         let mv = if open > 0.0 { motion(p, at, t, lo, hi) } else { Move::Still };
         let w = |x: f64, y: f64, s: f64| {
             let v = mv.at(world(at, x, y, s), open);
@@ -276,8 +317,9 @@ pub struct Scene3 {
     bounds: [V3; 2],
     /// Name, Breite, Höhe jeder Platte
     names: Vec<(String, f64, f64)>,
-    /// Deckel oder Schubladen, die aufgehen
-    movable: bool,
+    /// je Platte die Gruppe, die zusammen aufgeht (Deckel, Schublade), und deren Anzahl
+    group: Vec<Option<usize>>,
+    ngroups: usize,
 }
 
 /// eine Fläche im Blick: Stirnseite?, Licht 0 … 1, Ringe in Pixeln (von der Mitte der Fläche aus)
@@ -296,13 +338,13 @@ pub struct Shown {
 impl Scene3 {
     /// Platten als JSON-Liste (pts, holes, at, wrap wie boxgen.rs), Dicke t, Auseinander 0 … 1
     pub fn new(panels: &Value, t: f64, explode: f64) -> Scene3 {
-        Scene3::new_open(panels, t, explode, 0.0)
+        Scene3::new_open(panels, t, explode, &[])
     }
 
-    /// wie `new`, dazu `open` 0 … 1: Deckel und Schubladen geöffnet
-    pub fn new_open(panels: &Value, t: f64, explode: f64, open: f64) -> Scene3 {
+    /// wie `new`, dazu `open` je Gruppe (Deckel, Schublade) 0 … 1 = geöffnet
+    pub fn new_open(panels: &Value, t: f64, explode: f64, open: &[f64]) -> Scene3 {
         let ps: Vec<Panel> = serde_json::from_value(panels.clone()).unwrap_or_default();
-        let movable = ps.iter().any(|p| p.at.as_ref().is_some_and(|a| motion(p, a, t, [0.0; 3], [1.0; 3]) != Move::Still));
+        let (group, ngroups) = groups(&ps, t);
         let (faces, center, radius, bounds) = build(&ps, t, explode, open);
         let names = ps
             .iter()
@@ -316,12 +358,22 @@ impl Scene3 {
                 (p.name.clone(), w, h)
             })
             .collect();
-        Scene3 { faces, center, radius: if radius == 0.0 || radius.is_nan() { 1.0 } else { radius }, bounds, names, movable }
+        Scene3 { faces, center, radius: if radius == 0.0 || radius.is_nan() { 1.0 } else { radius }, bounds, names, group, ngroups }
     }
 
     /// gibt es etwas zum Öffnen (Deckel, Schubladen)?
     pub fn movable(&self) -> bool {
-        self.movable
+        self.ngroups > 0
+    }
+
+    /// Anzahl Gruppen, die aufgehen
+    pub fn groups(&self) -> usize {
+        self.ngroups
+    }
+
+    /// Gruppe (Deckel, Schublade), zu der die Platte gehört
+    pub fn group_of(&self, panel: usize) -> Option<usize> {
+        self.group.get(panel).copied().flatten()
     }
 
     /// Name, Breite und Höhe der Platte `i`
@@ -331,7 +383,31 @@ impl Scene3 {
 
     /// Platte unter dem Punkt `at` (Pixel in der Fläche w × h): die vorderste Fläche, die ihn enthält
     pub fn pick(&self, cam: Cam, w: f64, h: f64, at: [f64; 2]) -> Option<usize> {
-        self.project(cam.yaw, cam.elev, cam.zoom, w, h).into_iter().rev().find(|f| inside(&f.rings, at)).map(|f| f.panel)
+        // genau wie der Tiefenpuffer: unter dem Punkt die Fläche, die dort am nächsten liegt (nicht nach Mitte sortiert)
+        let (cy, sy, ce, se) = (cam.yaw.cos(), cam.yaw.sin(), cam.elev.cos(), cam.elev.sin());
+        let s = (w.min(h) / (2.15 * self.radius)) * cam.zoom;
+        let [mx, my, mz] = self.center;
+        let view = |v: V3| -> V3 {
+            let (x, y, z) = (v[0] - mx, v[1] - my, v[2] - mz);
+            let (xr, yr) = (x * cy - y * sy, x * sy + y * cy);
+            [xr, yr * se + z * ce, yr * ce - z * se]
+        };
+        let (x, y) = ((at[0] - w / 2.0) / s, (h / 2.0 - at[1]) / s);
+        let mut best: Option<(f64, usize)> = None;
+        for f in &self.faces {
+            let vp: Vec<Vec<V3>> = f.pts.iter().map(|r| r.iter().map(|q| view(*q)).collect()).collect();
+            let rings: Vec<Vec<[f64; 2]>> = vp.iter().map(|r| r.iter().map(|q| [w / 2.0 + q[0] * s, h / 2.0 - q[1] * s]).collect()).collect();
+            if !inside(&rings, at) {
+                continue;
+            }
+            let Some(p0) = vp.first().and_then(|r| r.first()).copied() else { continue };
+            let n0 = view([f.nrm[0] + mx, f.nrm[1] + my, f.nrm[2] + mz]);
+            let z = if n0[2].abs() > 1e-6 { p0[2] - (n0[0] * (x - p0[0]) + n0[1] * (y - p0[1])) / n0[2] } else { p0[2] };
+            if best.is_none_or(|(b, _)| z < b - 1e-9) {
+                best = Some((z, f.panel));
+            }
+        }
+        best.map(|b| b.1)
     }
 
     /// Boden unter der Kiste: Gitterlinien (Anfang, Ende, Deckkraft 0 … 1) und weicher Schatten (Ringe von außen nach
@@ -883,18 +959,56 @@ mod tests {
         let sq = json!([{ "x": 0, "y": 0 }, { "x": 30, "y": 0 }, { "x": 30, "y": 20 }, { "x": 0, "y": 20 }]);
         let flat = |z: f64| json!({ "o": [0, 0, z], "u": [1, 0, 0], "v": [0, 1, 0], "n": [0, 0, 1] });
         let ps = json!([{ "name": "hingeLid", "pts": lid, "at": flat(20.0) }, { "name": "bottom", "pts": sq, "at": flat(0.0) }]);
-        let shut = Scene3::new_open(&ps, 2.0, 0.0, 0.0);
-        let open = Scene3::new_open(&ps, 2.0, 0.0, 1.0);
+        let shut = Scene3::new_open(&ps, 2.0, 0.0, &[0.0]);
+        let open = Scene3::new_open(&ps, 2.0, 0.0, &[1.0]);
         assert!(shut.movable());
         let top = |sc: &Scene3, panel: usize| sc.faces.iter().filter(|f| f.panel == panel).flat_map(|f| f.pts.iter().flatten()).fold(f64::MIN, |m, q| m.max(q[2]));
         // the front edge (y = 0) rises far above the closed lid; the bottom does not move
         assert!(top(&open, 0) > top(&shut, 0) + 10.0);
         assert_eq!(top(&open, 1), top(&shut, 1));
         // nothing to open in a plain plate
-        assert!(!Scene3::new_open(&json!([{ "name": "bottom", "pts": sq, "at": flat(0.0) }]), 2.0, 0.0, 1.0).movable());
-        let slide = Scene3::new_open(&json!([{ "name": "slideLid", "pts": sq, "at": flat(0.0) }]), 2.0, 0.0, 1.0);
+        assert!(!Scene3::new_open(&json!([{ "name": "bottom", "pts": sq, "at": flat(0.0) }]), 2.0, 0.0, &[1.0]).movable());
+        let slide = Scene3::new_open(&json!([{ "name": "slideLid", "pts": sq, "at": flat(0.0) }]), 2.0, 0.0, &[1.0]);
         let ymin = slide.faces.iter().flat_map(|f| f.pts.iter().flatten()).fold(f64::MAX, |m, q| m.min(q[1]));
         assert!((ymin + 17.0).abs() < 1e-9);
+    }
+
+    /// every cabinet drawer is its own group; two lid halves of a lift-off lid share one; the rest stays fixed
+    #[test]
+    fn drawers_and_lids_open_one_by_one() {
+        let sq = json!([{ "x": 0, "y": 0 }, { "x": 30, "y": 0 }, { "x": 30, "y": 20 }, { "x": 0, "y": 20 }]);
+        let at = json!({ "o": [0, 0, 0], "u": [1, 0, 0], "v": [0, 1, 0], "n": [0, 0, 1] });
+        let names = ["left", "drBottom", "drEnd", "drEnd", "drSide", "drSide", "drPlate", "drBottom", "drEnd", "drEnd", "drSide", "drSide", "drPlate", "lidOuter", "lidInner"];
+        let ps = Value::Array(names.iter().map(|n| json!({ "name": n, "pts": sq, "at": at })).collect());
+        let sc = Scene3::new_open(&ps, 2.0, 0.0, &[0.0, 1.0, 0.0]);
+        assert_eq!(sc.groups(), 3);
+        let g: Vec<Option<usize>> = (0..names.len()).map(|i| sc.group_of(i)).collect();
+        assert_eq!(g[0], None);
+        assert!(g[1..7].iter().all(|x| *x == Some(0)));
+        assert!(g[7..13].iter().all(|x| *x == Some(1)));
+        assert_eq!((g[13], g[14]), (Some(2), Some(2)));
+        // only the second drawer moved out (towards -y)
+        let ymin = |panel: usize| sc.faces.iter().filter(|f| f.panel == panel).flat_map(|f| f.pts.iter().flatten()).fold(f64::MAX, |m, q| m.min(q[1]));
+        assert!(ymin(1) > -1e-9);
+        assert!(ymin(7) < -1.0);
+    }
+
+    /// a click picks the plate nearest to the eye at that point, not the one whose middle is nearest:
+    /// a long floor reaching far forward must not win over a small upright plate standing on it
+    #[test]
+    fn pick_takes_the_nearest_plate_under_the_mouse() {
+        let floor = json!([{ "x": 0, "y": -200 }, { "x": 40, "y": -200 }, { "x": 40, "y": 40 }, { "x": 0, "y": 40 }]);
+        let wall = json!([{ "x": 0, "y": 0 }, { "x": 40, "y": 0 }, { "x": 40, "y": 30 }, { "x": 0, "y": 30 }]);
+        let ps = json!([
+            { "name": "bottom", "pts": floor, "at": { "o": [0, 0, 0], "u": [1, 0, 0], "v": [0, 1, 0], "n": [0, 0, 1] } },
+            { "name": "front", "pts": wall, "at": { "o": [0, 20, 0], "u": [1, 0, 0], "v": [0, 0, 1], "n": [0, 1, 0] } }
+        ]);
+        let sc = Scene3::new(&ps, 2.0, 0.0);
+        let cam = Cam::default();
+        let to = sc.viewer(cam.yaw, cam.elev, cam.zoom, 800.0, 600.0);
+        // middle of the upright plate's front face
+        let at = to([20.0, 20.0, 15.0]);
+        assert_eq!(sc.pick(cam, 800.0, 600.0, at), Some(1));
     }
 
     #[test]
