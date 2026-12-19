@@ -9449,6 +9449,8 @@
   "stl.lay.depthRib": "Fessura nelle costole",
   "stl.lay.ribs": "Costole",
   "stl.lay.spines": "Spine dorsali",
+  "stl.lay.branches": "Rami",
+  "stl.lay.branchesTip": "Tanti rami (p. es. zampe, ali, coda) ricevono costole proprie alla stessa distanza. Le costole del corpo finiscono dove inizia un ramo. Contano solo i rami che sporgono chiaramente dal corpo.",
   "stl.lay.cturn": "Ruota la curva",
   "stl.lay.cturnTip": "La curva segue il lato più lungo del modello. Qui la ruoti attorno all’asse verticale, ad es. 90° per l’altra direzione.",
   "stl.lay.flat": "Curva distesa",

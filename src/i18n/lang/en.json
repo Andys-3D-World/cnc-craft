@@ -9449,6 +9449,8 @@
   "stl.lay.depthRib": "Slot in the ribs",
   "stl.lay.ribs": "Ribs",
   "stl.lay.spines": "Spines",
+  "stl.lay.branches": "Branches",
+  "stl.lay.branchesTip": "This many branches (e.g. legs, wings, tail) get their own ribs at the same spacing. The body ribs end where a branch starts. Only branches that clearly stick out of the body count.",
   "stl.lay.cturn": "Turn the curve",
   "stl.lay.cturnTip": "The curve runs along the longer side of the model. Turn it about the upright axis here, e.g. 90° for the other direction.",
   "stl.lay.flat": "Curve lies flat",

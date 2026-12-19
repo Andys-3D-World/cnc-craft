@@ -71,6 +71,8 @@ pub struct WOpts {
     pub flat: bool,
     /// Wandbild: Rand der Rückwand um das Modell (mm)
     pub border: f64,
+    /// Rippen: so viele Äste (z. B. Beine) bekommen eigene Rippen (0 = nur die Hauptkurve)
+    pub branches: usize,
     /// Wandbild: Schlüssellöcher zum Aufhängen für Schraubenköpfe mit diesem Durchmesser (mm, 0 = keine)
     pub hang: f64,
     /// Band-Gitter: waagerechte Ringe (C) und Breite der Bänder (mm)
@@ -355,7 +357,11 @@ fn cross3(p: V3, q: V3) -> V3 {
 /// Raster mit dem Abstand jeder Zelle zum Rand, die zwei am weitesten (entlang des Materials) entfernten Zellen
 /// sind die Enden, der Weg dazwischen bleibt möglichst weit vom Rand (Mittellinie). Danach geglättet, die
 /// Ecken-Stücke an den Enden abgeschnitten und gerade bis zum Rand verlängert.
-pub fn centre_curve(area: &Multi) -> Vec<[f64; 2]> {
+///
+/// Dazu bis zu `branches` Äste (z. B. Beine): je ein Weg von der Hauptkurve zu der Stelle, die
+/// am weitesten vom schon gefundenen Gerüst entfernt ist – aber nur, wenn sie deutlich aus dem Körper heraus ragt.
+/// Antwort: Hauptkurve zuerst, dann die Äste (vom Ansatz zur Spitze), je mit dem Abstand zum Rand am Ansatz
+pub fn centre_tree(area: &Multi, branches: usize) -> Vec<(Vec<[f64; 2]>, f64)> {
     let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
     for q in area.iter().flatten().flatten() {
         lo = [lo[0].min(q[0]), lo[1].min(q[1])];
@@ -429,13 +435,17 @@ pub fn centre_curve(area: &Multi) -> Vec<[f64; 2]> {
         }
     }
     let Some(seed) = (0..d.len()).filter(|k| inside[*k]).max_by(|a, b| d[*a].total_cmp(&d[*b])) else { return vec![] };
-    // kürzeste Wege im Material; mit Gewicht: nahe am Rand wird es teuer
-    let walk = |from: usize, weighted: bool| -> (Vec<f64>, Vec<usize>) {
+    // kürzeste Wege im Material (von einer oder mehreren Zellen aus); mit Gewicht: nahe am Rand wird es teuer
+    // Gewicht: 0 = Weglänge, 1 = nahe am Rand teuer (Mittellinie), 2 = wie 1, aber dicker als `cap` zählt nicht
+    // mehr (die Linie läuft gerade an dicken Stellen vorbei, z. B. am Ansatz eines Beins)
+    let walk_from = |from: &[usize], how: u8, cap: f64| -> (Vec<f64>, Vec<usize>) {
         let mut cost = vec![f64::INFINITY; d.len()];
         let mut prev = vec![usize::MAX; d.len()];
         let mut heap = std::collections::BinaryHeap::new();
-        cost[from] = 0.0;
-        heap.push((std::cmp::Reverse(0u64), from));
+        for &f in from {
+            cost[f] = 0.0;
+            heap.push((std::cmp::Reverse(0u64), f));
+        }
         while let Some((std::cmp::Reverse(c), k)) = heap.pop() {
             let c = f64::from_bits(c);
             if c > cost[k] {
@@ -452,7 +462,11 @@ pub fn centre_curve(area: &Multi) -> Vec<[f64; 2]> {
                     continue;
                 }
                 let step = if di != 0 && dj != 0 { r2 } else { 1.0 };
-                let nc = c + if weighted { step / (d[q] * d[q]) } else { step };
+                let nc = c + match how {
+                    1 => step / (d[q] * d[q]),
+                    2 => step / (d[q].min(cap) * d[q].min(cap)),
+                    _ => step,
+                };
                 if nc < cost[q] {
                     cost[q] = nc;
                     prev[q] = k;
@@ -462,98 +476,179 @@ pub fn centre_curve(area: &Multi) -> Vec<[f64; 2]> {
         }
         (cost, prev)
     };
+    let walk = |from: usize, how: u8| walk_from(&[from], how, 0.0);
     let far = |cost: &[f64]| (0..cost.len()).filter(|k| cost[*k].is_finite()).max_by(|a, b| cost[*a].total_cmp(&cost[*b])).unwrap_or(seed);
-    let a = far(&walk(seed, false).0);
-    let b = far(&walk(a, false).0);
-    let (_, prev) = walk(a, true);
-    let mut path: Vec<usize> = vec![b];
-    while let Some(&k) = path.last() {
-        if k == a || prev[k] == usize::MAX {
-            break;
+    let a = far(&walk(seed, 0).0);
+    let b = far(&walk(a, 0).0);
+    // Mittellinien-Weg von a nach b (Zellen, b zuerst)
+    let route = |prev: &[usize], a: usize, b: usize| -> Vec<usize> {
+        let mut path: Vec<usize> = vec![b];
+        while let Some(&k) = path.last() {
+            if k == a || prev[k] == usize::MAX {
+                break;
+            }
+            path.push(prev[k]);
         }
-        path.push(prev[k]);
-    }
-    let mut pts: Vec<[f64; 2]> = path.iter().map(|k| at(k % nx, k / nx)).collect();
-    let dist: Vec<f64> = path.iter().map(|k| d[*k] * cell).collect();
-    if pts.len() < 3 {
-        return pts;
-    }
-    // Enden: das Stück, bevor der Weg die Mitte erreicht (zur Ecke hin), weg
-    let n = pts.len();
-    let cut = |range: Vec<usize>| -> usize {
-        let top = range.iter().take(n / 4 + 1).map(|k| dist[*k]).fold(0.0, f64::max);
-        let mut walked = 0.0;
-        let mut last = range[0];
-        for &k in &range {
-            walked += (pts[k][0] - pts[last][0]).hypot(pts[k][1] - pts[last][1]);
-            last = k;
-            if dist[k] >= 0.9 * top || walked >= top * 1.5 {
-                return k;
+        path
+    };
+    // Äste am Gerüst: je der Weg zur Stelle, die am weitesten weg ist; nur wenn sie deutlich herausragt (mindestens
+    // um den Halbmesser am Ansatz) und nicht winzig gegen den Hauptweg ist. Antwort: (Ansatz … Spitze, Ansatz-Zelle)
+    let limbs = |path: &[usize], count: usize| -> Vec<(Vec<usize>, usize)> {
+        let mut tree = path.to_vec();
+        let mut out = vec![];
+        for _ in 0..count {
+            let (cost, _) = walk_from(&tree, 0, 0.0);
+            let tip = far(&cost);
+            if !cost[tip].is_finite() || cost[tip] <= 0.0 {
+                break;
+            }
+            let (_, prev) = walk_from(&tree, 1, 0.0);
+            let mut chain = route(&prev, usize::MAX, tip);
+            let joint = chain[chain.len() - 1];
+            if cost[tip] < 2.0 * d[joint] || cost[tip] < 0.1 * path.len() as f64 {
+                break;
+            }
+            tree.extend(chain.iter().copied());
+            chain.reverse();
+            out.push((chain, joint));
+        }
+        out
+    };
+    let mut path = route(&walk(a, 1).1, a, b);
+    if branches > 0 {
+        // Hauptkurve = die Verbindung zweier Spitzen, die am längsten durch dickes Material läuft (der Körper, nicht
+        // z. B. von Bein zu Bein)
+        let mut tips = vec![a, b];
+        tips.extend(limbs(&path, branches + 2).into_iter().filter_map(|(c, _)| c.last().copied()));
+        let top = d.iter().cloned().fold(0.0, f64::max);
+        let score = |p: &[usize]| (p.iter().filter(|k| d[**k] >= 0.7 * top).count(), p.len());
+        let (mut ends, mut best) = ((a, b), score(&path));
+        for i in 0..tips.len() {
+            let prev = walk(tips[i], 1).1;
+            for &t in &tips[i + 1..] {
+                let sc = score(&route(&prev, tips[i], t));
+                if sc > best {
+                    (ends, best) = ((tips[i], t), sc);
+                }
             }
         }
-        range[0]
-    };
-    let s0 = cut((0..n).collect());
-    let s1 = cut((0..n).rev().collect());
-    if s1 > s0 + 2 {
-        pts = pts[s0..=s1].to_vec();
+        // gerade durch den Körper: dicker als üblich zählt nicht mehr
+        let p = route(&walk(ends.0, 1).1, ends.0, ends.1);
+        let mut v: Vec<f64> = p.iter().map(|k| d[*k]).collect();
+        v.sort_by(f64::total_cmp);
+        let cap = v[v.len() / 2].max(1.0);
+        path = route(&walk_from(&[ends.0], 2, cap).1, ends.0, ends.1);
     }
-    // glätten (Treppen des Rasters)
-    for _ in 0..6 {
-        let q = pts.clone();
-        for i in 1..q.len() - 1 {
-            let (l, h) = (i.saturating_sub(3), (i + 3).min(q.len() - 1));
-            let m = (h - l + 1) as f64;
-            pts[i] = [q[l..=h].iter().map(|p| p[0]).sum::<f64>() / m, q[l..=h].iter().map(|p| p[1]).sum::<f64>() / m];
+    // Weg aus Zellen → glatte Linie; `both`: auch den Anfang kürzen und verlängern (sonst bleibt er am Ansatz)
+    let finish = |path: &[usize], both: bool| -> Vec<[f64; 2]> {
+        let mut pts: Vec<[f64; 2]> = path.iter().map(|k| at(k % nx, k / nx)).collect();
+        let dist: Vec<f64> = path.iter().map(|k| d[*k] * cell).collect();
+        if pts.len() < 3 {
+            return pts;
         }
-    }
-    // jeden Punkt quer zur Kurve in die Mitte des Materials schieben (Raster-Treppen und schräge Enden weg);
-    // je Durchgang nur ein kleines Stück, sonst springt die Kurve an dicken Stellen hin und her
-    for _ in 0..3 {
-        let q = pts.clone();
-        for i in 0..q.len() {
-            let (a, b) = (q[i.saturating_sub(2)], q[(i + 2).min(q.len() - 1)]);
-            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        // Enden: das Stück, bevor der Weg die Mitte erreicht (zur Ecke hin), weg
+        let n = pts.len();
+        // mit Ästen: übliche Dicke (Mittelwert der Mitte), sonst zählt die dicke Stelle am Ansatz eines Beins
+        let typical = {
+            let mut v = dist.clone();
+            v.sort_by(f64::total_cmp);
+            v[v.len() / 2]
+        };
+        let cut = |range: Vec<usize>| -> usize {
+            let top = if branches > 0 { typical } else { range.iter().take(n / 4 + 1).map(|k| dist[*k]).fold(0.0, f64::max) };
+            let mut walked = 0.0;
+            let mut last = range[0];
+            for &k in &range {
+                walked += (pts[k][0] - pts[last][0]).hypot(pts[k][1] - pts[last][1]);
+                last = k;
+                if dist[k] >= 0.9 * top || walked >= top * 1.5 {
+                    return k;
+                }
+            }
+            range[0]
+        };
+        let s0 = if both { cut((0..n).collect()) } else { 0 };
+        let s1 = cut((0..n).rev().collect());
+        if s1 > s0 + 2 {
+            pts = pts[s0..=s1].to_vec();
+        }
+        // glätten (Treppen des Rasters)
+        for _ in 0..6 {
+            let q = pts.clone();
+            for i in 1..q.len() - 1 {
+                let (l, h) = (i.saturating_sub(3), (i + 3).min(q.len() - 1));
+                let m = (h - l + 1) as f64;
+                pts[i] = [q[l..=h].iter().map(|p| p[0]).sum::<f64>() / m, q[l..=h].iter().map(|p| p[1]).sum::<f64>() / m];
+            }
+        }
+        // jeden Punkt quer zur Kurve in die Mitte des Materials schieben (Raster-Treppen und schräge Enden weg);
+        // je Durchgang nur ein kleines Stück, sonst springt die Kurve an dicken Stellen hin und her
+        for _ in 0..3 {
+            let q = pts.clone();
+            for i in 0..q.len() {
+                let (a, b) = (q[i.saturating_sub(2)], q[(i + 2).min(q.len() - 1)]);
+                let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+                let l = dx.hypot(dy);
+                if l < 1e-9 {
+                    continue;
+                }
+                let nrm = [-dy / l, dx / l];
+                if let Some(r) = line_runs(area, q[i], nrm).into_iter().find(|r| r.0 <= 1e-9 && r.1 >= -1e-9) {
+                    // mit Ästen: wo das Material quer viel weiter reicht als bis zum nächsten Rand (Ansatz eines Beins),
+                    // nicht zur Mitte schieben – die liegt dann im Bein
+                    if branches > 0 {
+                        let ci = ((q[i][0] - lo[0]) / cell + 0.5).round().clamp(0.0, (nx - 1) as f64) as usize;
+                        let cj = ((q[i][1] - lo[1]) / cell + 0.5).round().clamp(0.0, (ny - 1) as f64) as usize;
+                        if (r.1 - r.0) / 2.0 > 1.5 * d[cj * nx + ci] * cell + cell {
+                            continue;
+                        }
+                    }
+                    let m = ((r.0 + r.1) / 2.0).clamp(-1.5 * cell, 1.5 * cell);
+                    pts[i] = [q[i][0] + nrm[0] * m, q[i][1] + nrm[1] * m];
+                }
+            }
+            let q = pts.clone();
+            for i in 1..q.len() - 1 {
+                pts[i] = [(q[i - 1][0] + 2.0 * q[i][0] + q[i + 1][0]) / 4.0, (q[i - 1][1] + 2.0 * q[i][1] + q[i + 1][1]) / 4.0];
+            }
+        }
+        // gerade bis zum Rand verlängern
+        let grow = |p: [f64; 2], q: [f64; 2]| -> Option<[f64; 2]> {
+            let (dx, dy) = (p[0] - q[0], p[1] - q[1]);
             let l = dx.hypot(dy);
             if l < 1e-9 {
-                continue;
+                return None;
             }
-            let nrm = [-dy / l, dx / l];
-            if let Some(r) = line_runs(area, q[i], nrm).into_iter().find(|r| r.0 <= 1e-9 && r.1 >= -1e-9) {
-                let m = ((r.0 + r.1) / 2.0).clamp(-1.5 * cell, 1.5 * cell);
-                pts[i] = [q[i][0] + nrm[0] * m, q[i][1] + nrm[1] * m];
+            let dir = [dx / l, dy / l];
+            let run = line_runs(area, p, dir).into_iter().find(|r| r.0 <= 1e-6 && r.1 > 1e-6)?;
+            Some([p[0] + dir[0] * run.1, p[1] + dir[1] * run.1])
+        };
+        let k = pts.len();
+        let back = (k / 10).max(1);
+        if both {
+            if let Some(e) = grow(pts[0], pts[back.min(k - 1)]) {
+                pts.insert(0, e);
             }
         }
-        let q = pts.clone();
-        for i in 1..q.len() - 1 {
-            pts[i] = [(q[i - 1][0] + 2.0 * q[i][0] + q[i + 1][0]) / 4.0, (q[i - 1][1] + 2.0 * q[i][1] + q[i + 1][1]) / 4.0];
+        let k = pts.len();
+        if let Some(e) = grow(pts[k - 1], pts[k - 1 - back.min(k - 1)]) {
+            pts.push(e);
         }
-    }
-    // gerade bis zum Rand verlängern
-    let grow = |p: [f64; 2], q: [f64; 2]| -> Option<[f64; 2]> {
-        let (dx, dy) = (p[0] - q[0], p[1] - q[1]);
-        let l = dx.hypot(dy);
-        if l < 1e-9 {
-            return None;
-        }
-        let dir = [dx / l, dy / l];
-        let run = line_runs(area, p, dir).into_iter().find(|r| r.0 <= 1e-6 && r.1 > 1e-6)?;
-        Some([p[0] + dir[0] * run.1, p[1] + dir[1] * run.1])
+        pts
     };
-    let k = pts.len();
-    let back = (k / 10).max(1);
-    if let Some(e) = grow(pts[0], pts[back.min(k - 1)]) {
-        pts.insert(0, e);
-    }
-    let k = pts.len();
-    if let Some(e) = grow(pts[k - 1], pts[k - 1 - back.min(k - 1)]) {
-        pts.push(e);
-    }
+    let mut main = finish(&path, true);
     // läuft die Kurve rückwärts (Ende links), umdrehen: A1 liegt am Anfang der längeren Richtung
-    if pts[0][0] > pts[pts.len() - 1][0] {
-        pts.reverse();
+    if main.len() >= 2 && main[0][0] > main[main.len() - 1][0] {
+        main.reverse();
     }
-    pts
+    let mut out = vec![(main, 0.0)];
+    for (chain, joint) in limbs(&path, branches) {
+        let line = finish(&chain, false);
+        if line.len() >= 2 {
+            out.push((line, d[joint] * cell));
+        }
+    }
+    out
 }
 
 /// Punkt und Richtung (Länge 1) auf der Linie nach der Länge s
@@ -823,7 +918,8 @@ fn curve_plates(m: &Welded, pts: &[V3], o: &WOpts, lo: &[f64; 3], hi: &[f64; 3],
     let mid = Plane { c, a: e, b: uu, n: nn };
     let (area, op) = section(m, pts, &mid);
     *open += op;
-    let curve = centre_curve(&area);
+    let tree = centre_tree(&area, o.branches.min(8));
+    let Some(curve) = tree.first().map(|b| b.0.clone()) else { return Err("empty".into()) };
     if curve.len() < 2 {
         return Err("empty".into());
     }
@@ -840,11 +936,46 @@ fn curve_plates(m: &Welded, pts: &[V3], o: &WOpts, lo: &[f64; 3], hi: &[f64; 3],
         (a.min(s), b.max(s))
     });
     let offs = if o.count_b == 1 { vec![0.0] } else { spread(n0, n1, o.count_b) };
-    let n = o.count_a;
+    let n_main = o.count_a;
+    // Stellen der Rippen: auf der Hauptkurve gleich verteilt, auf den Ästen im selben Abstand, erst ein Stück
+    // außerhalb des Körpers (dort steckt sonst die Rippe des Körpers)
+    let sp = len / n_main as f64;
+    let mut spots: Vec<([f64; 2], [f64; 2], usize)> = (0..n_main).map(|i| {
+        let (p, t) = along_curve(&curve, &cum, len * (i as f64 + 0.5) / n_main as f64);
+        (p, t, 0)
+    }).collect();
+    // Äste als Streifen (Punkte mit halber Breite), damit die Körper-Rippen dort enden
+    let mut legs: Vec<([f64; 2], f64, Vec<([f64; 2], f64)>)> = vec![];
+    for (g, (line, root)) in tree.iter().enumerate().skip(1) {
+        let mut cb = vec![0.0];
+        for w in line.windows(2) {
+            cb.push(cb[cb.len() - 1] + (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]));
+        }
+        let lb = cb[cb.len() - 1];
+        let first = root + o.thickness + sp * 0.5;
+        let mut s = first;
+        while s <= lb - sp * 0.3 {
+            let (p, t) = along_curve(line, &cb, s);
+            spots.push((p, t, g));
+            s += sp;
+        }
+        // halbe Breite des Asts an jedem Punkt außerhalb des Körpers (die nähere Seite: am Körper läuft die andere
+        // Seite quer durch den Körper weiter)
+        let mut strip = vec![];
+        for (k, q) in line.iter().enumerate() {
+            if cb[k] < root + o.thickness {
+                continue;
+            }
+            let (_, t) = along_curve(line, &cb, cb[k]);
+            let nrm = [-t[1], t[0]];
+            let hw = line_runs(&area, *q, nrm).into_iter().find(|r| r.0 <= 1e-6 && r.1 >= -1e-6).map_or(0.0, |r| r.0.abs().min(r.1.abs()));
+            strip.push((*q, hw));
+        }
+        legs.push((line[0], *root, strip));
+    }
+    let n = spots.len();
     let mut ribs: Vec<([f64; 2], [f64; 2])> = vec![];
-    for i in 0..n {
-        let s = len * (i as f64 + 0.5) / n as f64;
-        let (p, t) = along_curve(&curve, &cum, s);
+    for (i, &(p, t, g)) in spots.iter().enumerate() {
         ribs.push((p, t));
         let d = [-t[1], t[0]];
         let n3: V3 = [0, 1, 2].map(|k| e[k] * t[0] + uu[k] * t[1]);
@@ -854,21 +985,49 @@ fn curve_plates(m: &Welded, pts: &[V3], o: &WOpts, lo: &[f64; 3], hi: &[f64; 3],
         let (a, op) = section(m, pts, &plane);
         *open += op;
         // nur das Stück an der Kurve (die Ebene schneidet sonst auch weit entfernte Teile, z. B. Beine)
-        let area = piece_at(a, [0.0, 0.0]);
+        let mut area = piece_at(a, [0.0, 0.0]);
+        // Körper-Rippe über einem Ast: dort steckt der Ast mit eigenen Rippen, also die Rippe am Körper enden lassen
+        if g == 0 && !legs.is_empty() {
+            let step = (sp / 20.0).max(0.2);
+            let reach = (hi[0] - lo[0]).max(hi[1] - lo[1]).max(hi[2] - lo[2]);
+            let mut cuts: Vec<Multi> = vec![];
+            let mut run: Option<f64> = None;
+            let mut v = -reach;
+            while v <= reach + step {
+                let q = [p[0] + d[0] * v, p[1] + d[1] * v];
+                // im Ast: nahe an seiner Mittellinie und schon außerhalb des Körpers (weiter als dessen Halbmesser vom Ansatz)
+                let inside = legs.iter().any(|(j, root, strip)| (q[0] - j[0]).hypot(q[1] - j[1]) >= *root && strip.iter().any(|(c, hw)| (q[0] - c[0]).hypot(q[1] - c[1]) <= hw + o.thickness));
+                match (inside, run) {
+                    (true, None) => run = Some(v),
+                    (false, Some(v0)) => {
+                        cuts.push(vec![vec![vec![[-FAR, v0 - step], [FAR, v0 - step], [FAR, v], [-FAR, v]]]]);
+                        run = None;
+                    }
+                    _ => {}
+                }
+                v += step;
+            }
+            if !cuts.is_empty() && !area.is_empty() {
+                let mut list = vec![area];
+                list.extend(cuts);
+                area = piece_at(polyclip::run(Op::Difference, &list).map_err(|_| "clip".to_string())?, [0.0, 0.0]);
+            }
+        }
         let sa = dot(a3, nn);
         let mut at: Vec<f64> = offs.iter().map(|q| q / sa).collect();
         at.sort_by(f64::total_cmp);
         plates.push(Plate { name: format!("A{}", i + 1), plane, area, cuts: vec![], cells: strips(&at, true), ends: vec![] });
     }
+    let main_ribs: Vec<([f64; 2], [f64; 2])> = ribs[..n_main].to_vec();
     // Felder des Rückgrats: zwischen den Geraden der Rippen
     // so weit reichen die Felder quer zur Kurve (weiter nicht: dort schneiden sich die Geraden der Rippen)
     let big = (hi[0] - lo[0]).max(hi[1] - lo[1]).max(hi[2] - lo[2]) * 0.75 + 10.0;
     let mut cells: Vec<Poly> = vec![];
     let line = |r: &([f64; 2], [f64; 2]), k: f64| -> [f64; 2] { [r.0[0] - r.1[1] * k, r.0[1] + r.1[0] * k] };
-    if let (Some(f0), Some(fl)) = (ribs.first(), ribs.last()) {
+    if let (Some(f0), Some(fl)) = (main_ribs.first(), main_ribs.last()) {
         let back = |r: &([f64; 2], [f64; 2]), k: f64| [r.0[0] - r.1[0] * k, r.0[1] - r.1[1] * k];
         cells.push(vec![vec![line(f0, -big), line(f0, big), back(&(line(f0, big), f0.1), big), back(&(line(f0, -big), f0.1), big)]]);
-        for w in ribs.windows(2) {
+        for w in main_ribs.windows(2) {
             cells.push(vec![vec![line(&w[0], -big), line(&w[1], -big), line(&w[1], big), line(&w[0], big)]]);
         }
         let fwd = |r: &([f64; 2], [f64; 2]), k: f64| [r.0[0] + r.1[0] * k, r.0[1] + r.1[1] * k];
@@ -888,6 +1047,10 @@ fn curve_plates(m: &Welded, pts: &[V3], o: &WOpts, lo: &[f64; 3], hi: &[f64; 3],
     }
     // Nachbar-Rippen dürfen sich im Modell nicht treffen: ihre Ebenen schneiden sich im Krümmungs-Mittelpunkt
     for k in 0..ribs.len().saturating_sub(1) {
+        // nur Nachbarn auf derselben Linie
+        if spots[k].2 != spots[k + 1].2 {
+            continue;
+        }
         let ((p0, t0), (p1, t1)) = (ribs[k], ribs[k + 1]);
         let turn = (t0[0] * t1[1] - t0[1] * t1[0]).atan2(t0[0] * t1[0] + t0[1] * t1[1]);
         if turn.abs() < 1e-6 {
@@ -1057,11 +1220,21 @@ pub fn weave(m: &Welded, vc: &View, o: &WOpts) -> Result<Weave, String> {
                 continue;
             }
             // Gitter: A von oben, B von unten. Fächer: Scheibe (A) von innen, Ring (B) von außen
-            let (a_up, cut_a) = match o.kind {
+            let (mut a_up, cut_a) = match o.kind {
                 // Rippen von außen (Seite der Kurven-Normale), Rückgrat von innen
                 Kind::Grid | Kind::Curve | Kind::Plaque | Kind::Bands | Kind::Fold => (true, len * ratio),
                 Kind::Radial => (false, len * ratio),
             };
+            // Rippen: geht das Material eines Teils über das gemeinsame Stück hinaus (z. B. Rückgrat unter einer
+            // Körper-Rippe läuft ins Bein weiter), wäre sein Schlitz innen geschlossen – dann andersherum stecken
+            if o.kind == Kind::Curve {
+                let run = |r: &[(f64, f64)]| r.iter().copied().find(|x| x.0 <= t0 + 1e-6 && x.1 >= t1 - 1e-6).unwrap_or((t0, t1));
+                let (a, b) = (run(&ra), run(&rb));
+                let open = |up: bool| if up { a.1 <= t1 + 1e-6 && b.0 >= t0 - 1e-6 } else { a.0 >= t0 - 1e-6 && b.1 <= t1 + 1e-6 };
+                if !open(a_up) && open(!a_up) {
+                    a_up = !a_up;
+                }
+            }
             let mid = if a_up { t1 - cut_a } else { t0 + cut_a };
             let (ea, fa) = reach(&ra, mid, a_up, w);
             let (eb, fb) = reach(&rb, mid, !a_up, w);
@@ -1201,7 +1374,11 @@ mod tests {
     }
 
     fn opts(kind: Kind, a: usize, b: usize) -> WOpts {
-        WOpts { kind, thickness: 3.0, scale: 1.0, play: 0.0, count_a: a, count_b: b, turn: 0.0, grid_turn: 0.0, rod: 0.0, ratio: 0.5, flare: false, bone_dia: 0.0, numbers: false, bed_w: 600.0, gap: 4.0, margin: 10.0, flat: false, border: 10.0, hang: 0.0, count_c: 0, band: 8.0 }
+        WOpts { kind, thickness: 3.0, scale: 1.0, play: 0.0, count_a: a, count_b: b, turn: 0.0, grid_turn: 0.0, rod: 0.0, ratio: 0.5, flare: false, bone_dia: 0.0, numbers: false, bed_w: 600.0, gap: 4.0, margin: 10.0, flat: false, border: 10.0, hang: 0.0, branches: 0, count_c: 0, band: 8.0 }
+    }
+
+    fn pts_of(m: &Welded) -> Vec<V3> {
+        (0..m.x.len()).map(|i| [m.x[i], m.y[i], m.z[i]]).collect()
     }
 
     fn area_of(s: &Sheet) -> f64 {
@@ -1427,6 +1604,110 @@ mod tests {
         w.tris.extend([at(0, 0), at(0, 2), at(0, 1), at(0, 0), at(0, 3), at(0, 2)]);
         w.tris.extend([at(steps, 0), at(steps, 1), at(steps, 2), at(steps, 0), at(steps, 2), at(steps, 3)]);
         w
+    }
+
+    /// prism: polygon in the XZ plane (counter-clockwise), from y = 0 to y = depth
+    fn prism(poly: &[[f64; 2]], depth: f64) -> Welded {
+        let n = poly.len();
+        let mut w = Welded { x: vec![], y: vec![], z: vec![], tris: vec![] };
+        for y in [0.0, depth] {
+            for p in poly {
+                w.x.push(p[0]);
+                w.y.push(y);
+                w.z.push(p[1]);
+            }
+        }
+        let flat: Vec<f64> = poly.iter().flat_map(|p| [p[0], p[1]]).collect();
+        let caps = crate::earcut::earcut(&flat, &[], 2);
+        for t in caps.chunks_exact(3) {
+            // y = 0 looks to −y, y = depth to +y
+            w.tris.extend([t[0] as u32, t[1] as u32, t[2] as u32]);
+            w.tris.extend([(t[0] + n) as u32, (t[2] + n) as u32, (t[1] + n) as u32]);
+        }
+        for i in 0..n {
+            let j = (i + 1) % n;
+            w.tris.extend([i as u32, (j + n) as u32, j as u32, i as u32, (i + n) as u32, (j + n) as u32]);
+        }
+        let p = |k: u32| [w.x[k as usize], w.y[k as usize], w.z[k as usize]];
+        let vol: f64 = w.tris.chunks_exact(3).map(|t| dot(p(t[0]), cross3(p(t[1]), p(t[2])))).sum();
+        if vol < 0.0 {
+            for t in w.tris.chunks_exact_mut(3) {
+                t.swap(1, 2);
+            }
+        }
+        w
+    }
+
+    /// a table-like animal seen from the side: body 200 long and 40 high with round ends, on two legs 30 wide and
+    /// 60 long (x 30–60 and 140–170), 40 deep
+    fn animal() -> Welded {
+        let mut p = vec![[20.0, 60.0], [30.0, 60.0], [30.0, 0.0], [60.0, 0.0], [60.0, 60.0], [140.0, 60.0], [140.0, 0.0], [170.0, 0.0], [170.0, 60.0], [180.0, 60.0]];
+        let pi = std::f64::consts::PI;
+        for k in 1..24 {
+            let a = -pi / 2.0 + pi * k as f64 / 24.0;
+            p.push([180.0 + 20.0 * a.cos(), 80.0 + 20.0 * a.sin()]);
+        }
+        p.push([180.0, 100.0]);
+        p.push([20.0, 100.0]);
+        for k in 1..24 {
+            let a = pi / 2.0 + pi * k as f64 / 24.0;
+            p.push([20.0 + 20.0 * a.cos(), 80.0 + 20.0 * a.sin()]);
+        }
+        prism(&p, 40.0)
+    }
+
+    #[test]
+    fn the_centre_tree_finds_the_legs_and_nothing_else() {
+        let m = animal();
+        let up = [0.0, 0.0, 1.0];
+        let pl = Plane { c: [100.0, 20.0, 50.0], a: [1.0, 0.0, 0.0], b: up, n: cross3([1.0, 0.0, 0.0], up) };
+        let (area, _) = section(&m, &pts_of(&m), &pl);
+        let tree = centre_tree(&area, 5);
+        // the body and two legs; a third branch would only be a bump
+        assert_eq!(tree.len(), 3, "{}", tree.len());
+        // main curve along the body (z = 80 → v = 30)
+        for q in &tree[0].0 {
+            assert!((q[1] - 30.0).abs() < 4.0, "{q:?}");
+        }
+        for (line, root) in &tree[1..] {
+            // a leg starts at the body's centre line and runs down to the floor (v = −50), straight below
+            assert!((root - 20.0).abs() < 3.0, "{root}");
+            let (a, b) = (line[0], line[line.len() - 1]);
+            assert!((a[1] - 30.0).abs() < 6.0 && (b[1] + 50.0).abs() < 1.0, "{a:?} {b:?}");
+            assert!((b[0] + 55.0).abs() < 2.0 || (b[0] - 55.0).abs() < 2.0, "{b:?}");
+        }
+        assert_eq!(centre_tree(&area, 0).len(), 1);
+    }
+
+    #[test]
+    fn legs_get_their_own_ribs_and_the_body_ribs_end_above_them() {
+        let m = animal();
+        let o = WOpts { branches: 2, ..opts(Kind::Curve, 10, 1) };
+        let r = weave(&m, &view(&m), &o).unwrap();
+        // 10 body ribs (20 apart); a leg runs 80 from the body's centre line, its ribs start at 20 + 3 + 10 = 33:
+        // 33, 53, 73 → 3 ribs each; one spine in one piece
+        let names: Vec<&str> = r.layers.sheets.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names.len(), 17, "{names:?}");
+        assert_eq!(names[16], "B1");
+        assert_eq!(r.loose, 0, "{:?}", r.loose_parts);
+        assert_eq!(r.clash, 0);
+        // leg ribs lie flat (normal up or down) below the body, body ribs stand across X
+        for p in &r.parts[10..16] {
+            assert!(p.at.n[2].abs() > 0.99, "{:?}", p.at);
+            assert!(p.at.o[2] < 60.0, "{:?}", p.at);
+        }
+        for p in &r.parts[..10] {
+            assert!(p.at.n[0].abs() > 0.99, "{:?}", p.at);
+            // no body rib reaches into a leg: 40 deep and 40 high (a rib over a leg would be 100 high)
+            let ext = |k: usize| {
+                let v = p.rings.iter().flatten().map(|q| q[k]);
+                v.clone().fold(f64::NEG_INFINITY, f64::max) - v.fold(f64::INFINITY, f64::min)
+            };
+            assert!(ext(0) < 44.0 && ext(1) < 44.0, "{} {}", ext(0), ext(1));
+        }
+        // without branches there are only the ten ribs along the curve
+        let r0 = weave(&m, &view(&m), &opts(Kind::Curve, 10, 1)).unwrap();
+        assert_eq!(r0.layers.sheets.iter().filter(|s| s.name.starts_with('A')).count(), 10);
     }
 
     #[test]

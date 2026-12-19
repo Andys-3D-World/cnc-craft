@@ -64,6 +64,8 @@ pub struct LayOpts {
     /// Kurven-Rippen: Rippen, Rückgrate, Drehung der Kurve (Grad), Kurve flach statt aufrecht
     pub ribs: f64,
     pub spines: f64,
+    /// Kurven-Rippen: so viele Äste (Beine …) mit eigenen Rippen
+    pub branches: f64,
     pub cturn: f64,
     pub flat: bool,
     /// Wandbild: Scheiben, Drehung (Grad), Rand der Rückwand (mm)
@@ -120,6 +122,7 @@ impl LayOpts {
             split: flag("split", true),
             ribs: count("ribs", 12.0, 2.0),
             spines: count("spines", 1.0, 1.0).min(5.0),
+            branches: any("branches", 0.0).round().clamp(0.0, 8.0),
             cturn: any("cturn", 0.0).clamp(-360.0, 360.0),
             flat: flag("flat", false),
             hang: flag("hang", false),
@@ -141,7 +144,7 @@ impl LayOpts {
             "gx": j(self.grid_x), "gy": j(self.grid_y), "fan": j(self.fan), "rings": j(self.rings), "turn": j(self.turn), "play": j(self.play),
             "gturn": j(self.grid_turn), "rod": j(self.rod), "depth": j(self.depth), "flare": self.flare, "bone": self.bone, "boneDia": j(self.bone_dia),
             "ring": self.ring, "wall": j(self.wall), "ends": self.solid_ends, "space": j(self.space),
-            "hidePins": self.hide_pins, "split": self.split, "ribs": j(self.ribs), "spines": j(self.spines), "cturn": j(self.cturn), "flat": self.flat, "hang": self.hang, "hangDia": j(self.hang_dia),
+            "hidePins": self.hide_pins, "split": self.split, "ribs": j(self.ribs), "spines": j(self.spines), "branches": j(self.branches), "cturn": j(self.cturn), "flat": self.flat, "hang": self.hang, "hangDia": j(self.hang_dia),
             "slices": j(self.slices), "pturn": j(self.pturn), "border": j(self.border),
             "bx": j(self.bx), "by": j(self.by), "bz": j(self.bz), "band": j(self.band),
             "faces": j(self.faces), "tab": j(self.tab) })
@@ -262,6 +265,7 @@ pub fn compute_woven(m: &Model, vc: &View, scale: f64, o: &LayOpts, bed: [f64; 2
         margin: MARGIN,
         flat: o.flat,
         border: o.border,
+        branches: if kind == Kind::Curve { o.branches as usize } else { 0 },
         hang: if kind == Kind::Plaque && o.hang { o.hang_dia } else { 0.0 },
         count_c: if kind == Kind::Bands { o.bz as usize } else { 0 },
         band: if kind == Kind::Fold { o.tab } else { o.band },
@@ -710,6 +714,13 @@ impl App {
                                     count(ui, &mut w.o.ribs, "stl.lay.ribs", 2.0);
                                     count(ui, &mut w.o.spines, "stl.lay.spines", 1.0);
                                     w.o.spines = w.o.spines.min(5.0);
+                                    if let Some(n) = crate::reliefwin::num_row(ui, &tx.t("stl.lay.branches"), &tx.t("stl.lay.branchesTip"), w.o.branches, 1.0, "") {
+                                        let n = n.round().clamp(0.0, 8.0);
+                                        if n.is_finite() && n != w.o.branches {
+                                            w.o.branches = n;
+                                            ch.set(true);
+                                        }
+                                    }
                                     if let Some(n) = crate::reliefwin::num_row(ui, &tx.t("stl.lay.cturn"), &tx.t("stl.lay.cturnTip"), w.o.cturn, 1.0, "°") {
                                         if n.is_finite() {
                                             w.o.cturn = n.clamp(-360.0, 360.0);
@@ -1050,7 +1061,7 @@ mod tests {
         }
         let o = LayOpts { kind: "radial".into(), fan: 7.0, rings: 2.0, turn: 15.0, play: 0.2, grid_x: 3.0, grid_turn: 30.0, rod: 6.0, depth: 40.0, flare: false, bone: true, bone_dia: 2.0, ..LayOpts::load(None) };
         assert_eq!(LayOpts::load(serde_json::from_str::<Value>(&o.stored_text()).ok().as_ref()), o);
-        let o = LayOpts { kind: "curve".into(), ribs: 20.0, spines: 2.0, cturn: -30.0, flat: true, ..LayOpts::load(None) };
+        let o = LayOpts { kind: "curve".into(), ribs: 20.0, spines: 2.0, branches: 3.0, cturn: -30.0, flat: true, ..LayOpts::load(None) };
         assert_eq!(LayOpts::load(serde_json::from_str::<Value>(&o.stored_text()).ok().as_ref()), o);
         let o = LayOpts { kind: "plaque".into(), slices: 7.0, pturn: 45.0, border: 0.0, hang: true, hang_dia: 7.5, ..LayOpts::load(None) };
         assert_eq!(LayOpts::load(serde_json::from_str::<Value>(&o.stored_text()).ok().as_ref()), o);
@@ -1063,7 +1074,7 @@ mod tests {
         for (l, _) in crate::texts::LANGS {
             let t = Texts::new(l);
             for k in ["stl.lay.kind", "stl.lay.gridX", "stl.lay.gridY", "stl.lay.fan", "stl.lay.rings", "stl.lay.turn", "stl.lay.play", "stl.lay.playTip", "stl.lay.names", "stl.lay.view3d",
-                "stl.lay.viewBed", "stl.lay.explode", "stl.lay.infoW", "stl.lay.loose", "stl.lay.doneW", "stl.lay.err.count", "stl.lay.err.manyPlates", "stl.lay.err.empty", "stl.lay.err.clip", "stl.lay.gridTurn", "stl.lay.rod", "stl.lay.rodTip", "stl.lay.depthGrid", "stl.lay.depthFan", "stl.lay.depthTip", "stl.lay.flare", "stl.lay.flareTip", "stl.lay.bone", "stl.lay.boneTip", "stl.lay.boneDia", "stl.lay.boneWide", "stl.lay.loneParts", "stl.lay.thinFinger", "stl.lay.weak", "stl.lay.step", "stl.lay.stepAll", "stl.lay.stepOf", "stl.lay.ring", "stl.lay.ringTip", "stl.lay.wall", "stl.lay.ends", "stl.lay.endsTip", "stl.lay.noTouch", "stl.lay.saved", "stl.lay.noPinsRing", "stl.lay.ribs", "stl.lay.spines", "stl.lay.cturn", "stl.lay.cturnTip", "stl.lay.flat", "stl.lay.flatTip", "stl.lay.depthRib", "stl.lay.clash", "stl.lay.slices", "stl.lay.pturn", "stl.lay.border", "stl.lay.noTeeth", "stl.lay.bandsX", "stl.lay.bandsY", "stl.lay.bandsZ", "stl.lay.bandsZTip", "stl.lay.band", "stl.lay.faces", "stl.lay.facesTip", "stl.lay.tab", "stl.lay.tabTip", "stl.lay.infoF", "stl.lay.doneF", "stl.lay.noTab", "stl.lay.hang", "stl.lay.hangTip", "stl.lay.hangDia", "stl.lay.hangDiaTip"]
+                "stl.lay.viewBed", "stl.lay.explode", "stl.lay.infoW", "stl.lay.loose", "stl.lay.doneW", "stl.lay.err.count", "stl.lay.err.manyPlates", "stl.lay.err.empty", "stl.lay.err.clip", "stl.lay.gridTurn", "stl.lay.rod", "stl.lay.rodTip", "stl.lay.depthGrid", "stl.lay.depthFan", "stl.lay.depthTip", "stl.lay.flare", "stl.lay.flareTip", "stl.lay.bone", "stl.lay.boneTip", "stl.lay.boneDia", "stl.lay.boneWide", "stl.lay.loneParts", "stl.lay.thinFinger", "stl.lay.weak", "stl.lay.step", "stl.lay.stepAll", "stl.lay.stepOf", "stl.lay.ring", "stl.lay.ringTip", "stl.lay.wall", "stl.lay.ends", "stl.lay.endsTip", "stl.lay.noTouch", "stl.lay.saved", "stl.lay.noPinsRing", "stl.lay.ribs", "stl.lay.spines", "stl.lay.cturn", "stl.lay.cturnTip", "stl.lay.flat", "stl.lay.flatTip", "stl.lay.depthRib", "stl.lay.clash", "stl.lay.slices", "stl.lay.pturn", "stl.lay.border", "stl.lay.noTeeth", "stl.lay.bandsX", "stl.lay.bandsY", "stl.lay.bandsZ", "stl.lay.bandsZTip", "stl.lay.band", "stl.lay.faces", "stl.lay.facesTip", "stl.lay.tab", "stl.lay.tabTip", "stl.lay.infoF", "stl.lay.doneF", "stl.lay.noTab", "stl.lay.hang", "stl.lay.hangTip", "stl.lay.hangDia", "stl.lay.hangDiaTip", "stl.lay.branches", "stl.lay.branchesTip"]
             {
                 assert!(t.has(k), "{l} {k}");
             }

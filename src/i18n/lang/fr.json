@@ -9449,6 +9449,8 @@
   "stl.lay.depthRib": "Fente dans les nervures",
   "stl.lay.ribs": "Nervures",
   "stl.lay.spines": "Épines",
+  "stl.lay.branches": "Branches",
+  "stl.lay.branchesTip": "Autant de branches (p. ex. pattes, ailes, queue) reçoivent leurs propres nervures au même écart. Les nervures du corps s’arrêtent là où une branche commence. Seules comptent les branches qui dépassent nettement du corps.",
   "stl.lay.cturn": "Tourner la courbe",
   "stl.lay.cturnTip": "La courbe suit le côté le plus long du modèle. Tournez-la ici autour de l’axe vertical, p. ex. 90° pour l’autre direction.",
   "stl.lay.flat": "Courbe à plat",

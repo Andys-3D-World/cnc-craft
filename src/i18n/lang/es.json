@@ -9449,6 +9449,8 @@
   "stl.lay.depthRib": "Ranura en las costillas",
   "stl.lay.ribs": "Costillas",
   "stl.lay.spines": "Espinas",
+  "stl.lay.branches": "Ramas",
+  "stl.lay.branchesTip": "Tantas ramas (p. ej. patas, alas, cola) reciben costillas propias con la misma separación. Las costillas del cuerpo terminan donde empieza una rama. Solo cuentan las ramas que sobresalen claramente del cuerpo.",
   "stl.lay.cturn": "Girar la curva",
   "stl.lay.cturnTip": "La curva sigue el lado más largo del modelo. Aquí se gira alrededor del eje vertical, p. ej. 90° para la otra dirección.",
   "stl.lay.flat": "Curva tumbada",

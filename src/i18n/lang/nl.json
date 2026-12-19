@@ -9449,6 +9449,8 @@
   "stl.lay.depthRib": "Sleuf in de ribben",
   "stl.lay.ribs": "Ribben",
   "stl.lay.spines": "Ruggengraten",
+  "stl.lay.branches": "Takken",
+  "stl.lay.branchesTip": "Zoveel takken (bijv. poten, vleugels, staart) krijgen eigen ribben op dezelfde afstand. De ribben van het lijf stoppen waar een tak begint. Alleen takken die duidelijk uit het lijf steken tellen.",
   "stl.lay.cturn": "Curve draaien",
   "stl.lay.cturnTip": "De curve loopt langs de langste zijde van het model. Draai hem hier om de verticale as, bijv. 90° voor de andere richting.",
   "stl.lay.flat": "Curve ligt plat",

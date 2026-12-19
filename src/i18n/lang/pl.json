@@ -9449,6 +9449,8 @@
   "stl.lay.depthRib": "Szczelina w żebrach",
   "stl.lay.ribs": "Żebra",
   "stl.lay.spines": "Kręgosłupy",
+  "stl.lay.branches": "Gałęzie",
+  "stl.lay.branchesTip": "Tyle gałęzi (np. nogi, skrzydła, ogon) dostaje własne żebra w tym samym odstępie. Żebra tułowia kończą się tam, gdzie zaczyna się gałąź. Liczą się tylko gałęzie wyraźnie wystające z tułowia.",
   "stl.lay.cturn": "Obróć krzywą",
   "stl.lay.cturnTip": "Krzywa biegnie wzdłuż dłuższego boku modelu. Tutaj obrócisz ją wokół osi pionowej, np. o 90° w drugą stronę.",
   "stl.lay.flat": "Krzywa leży płasko",

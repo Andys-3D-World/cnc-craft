@@ -803,7 +803,7 @@ mod tests {
     }
 
     fn opts(faces: usize, tab: f64) -> WOpts {
-        WOpts { kind: Kind::Fold, thickness: 0.5, scale: 1.0, play: 0.0, count_a: faces, count_b: 1, turn: 0.0, grid_turn: 0.0, rod: 0.0, ratio: 0.5, flare: false, bone_dia: 0.0, numbers: true, bed_w: 600.0, gap: 4.0, margin: 10.0, flat: false, border: 0.0, hang: 0.0, count_c: 0, band: tab }
+        WOpts { kind: Kind::Fold, thickness: 0.5, scale: 1.0, play: 0.0, count_a: faces, count_b: 1, turn: 0.0, grid_turn: 0.0, rod: 0.0, ratio: 0.5, flare: false, bone_dia: 0.0, numbers: true, bed_w: 600.0, gap: 4.0, margin: 10.0, flat: false, border: 0.0, hang: 0.0, branches: 0, count_c: 0, band: tab }
     }
 
     fn area(r: &[P2]) -> f64 {

@@ -9449,6 +9449,8 @@
   "stl.lay.depthRib": "Schlitz in den Rippen",
   "stl.lay.ribs": "Rippen",
   "stl.lay.spines": "Rückgrate",
+  "stl.lay.branches": "Äste",
+  "stl.lay.branchesTip": "So viele Äste (z. B. Beine, Flügel, Schwanz) bekommen eigene Rippen im selben Abstand. Die Rippen des Körpers enden dort, wo ein Ast beginnt. Nur Äste, die deutlich aus dem Körper ragen, zählen.",
   "stl.lay.cturn": "Kurve drehen",
   "stl.lay.cturnTip": "Die Kurve läuft entlang der längeren Seite des Modells. Hier um die Hochachse drehen, z. B. 90° für die andere Richtung.",
   "stl.lay.flat": "Kurve liegt flach",
