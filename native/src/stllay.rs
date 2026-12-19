@@ -8,6 +8,7 @@
 use crate::gens::box3d::{self, Cam, Scene3};
 use crate::meshlayers::{self, Layers, Opts, Pt};
 use crate::meshweave::{self, Kind, Weave, WOpts};
+use crate::polyclip::Multi;
 use crate::modelcore::Model;
 use crate::stlslice::{self, View};
 use crate::texts::Texts;
@@ -66,6 +67,9 @@ pub struct LayOpts {
     pub spines: f64,
     /// Kurven-Rippen: so viele Äste (Beine …) mit eigenen Rippen
     pub branches: f64,
+    /// Kurven-Rippen: selbst gezeichnete Kurve (mm im Modell, Ebene der Kurve); leer = Mittellinie. Wird nicht
+    /// gemerkt, sie passt nur zu diesem Modell
+    pub hand: Vec<[f64; 2]>,
     pub cturn: f64,
     pub flat: bool,
     /// Wandbild: Scheiben, Drehung (Grad), Rand der Rückwand (mm)
@@ -123,6 +127,7 @@ impl LayOpts {
             ribs: count("ribs", 12.0, 2.0),
             spines: count("spines", 1.0, 1.0).min(5.0),
             branches: any("branches", 0.0).round().clamp(0.0, 8.0),
+            hand: vec![],
             cturn: any("cturn", 0.0).clamp(-360.0, 360.0),
             flat: flag("flat", false),
             hang: flag("hang", false),
@@ -231,8 +236,8 @@ pub fn compute(m: &Model, vc: &View, scale: f64, o: &LayOpts, bed: [f64; 2], tx:
     }
 }
 
-/// Fächer oder Steck-Gitter rechnen: Teile mit Lage im Modell, Info und Warnungen
-pub fn compute_woven(m: &Model, vc: &View, scale: f64, o: &LayOpts, bed: [f64; 2], tx: &Texts) -> (Option<Weave>, String, Vec<String>) {
+/// Einstellungen für die Steck-Bauarten
+fn wopts(o: &LayOpts, scale: f64, bed: [f64; 2]) -> WOpts {
     let kind = o.woven().unwrap_or(Kind::Grid);
     let (a, b) = match kind {
         Kind::Grid => (o.grid_x, o.grid_y),
@@ -242,8 +247,9 @@ pub fn compute_woven(m: &Model, vc: &View, scale: f64, o: &LayOpts, bed: [f64; 2
         Kind::Bands => (o.bx, o.by),
         Kind::Fold => (o.faces, 1.0),
     };
-    let wo = WOpts {
+    WOpts {
         kind,
+        hand: if kind == Kind::Curve { o.hand.clone() } else { vec![] },
         thickness: o.thick,
         scale,
         play: o.play,
@@ -269,7 +275,13 @@ pub fn compute_woven(m: &Model, vc: &View, scale: f64, o: &LayOpts, bed: [f64; 2
         hang: if kind == Kind::Plaque && o.hang { o.hang_dia } else { 0.0 },
         count_c: if kind == Kind::Bands { o.bz as usize } else { 0 },
         band: if kind == Kind::Fold { o.tab } else { o.band },
-    };
+    }
+}
+
+/// Fächer oder Steck-Gitter rechnen: Teile mit Lage im Modell, Info und Warnungen
+pub fn compute_woven(m: &Model, vc: &View, scale: f64, o: &LayOpts, bed: [f64; 2], tx: &Texts) -> (Option<Weave>, String, Vec<String>) {
+    let wo = wopts(o, scale, bed);
+    let kind = wo.kind;
     let num = |v: f64| crate::jsmath::js_num(v);
     match meshweave::weave(&m.welded, vc, &wo) {
         Ok(r) => {
@@ -520,6 +532,106 @@ pub struct LayWin {
     /// Zusammenbau: so viele Teile zeigen (usize::MAX = alle)
     step: usize,
     cam: Cam,
+    /// Kurve zeichnen: Schnitt des Modells (Drehung, flach) und der gezogene Punkt
+    drawn: Option<((f64, bool), Multi)>,
+    drag_pt: Option<usize>,
+}
+
+/// höchstens n Punkte einer Linie, gleichmäßig nach der Länge verteilt (Anfang und Ende bleiben)
+fn thin(line: &[[f64; 2]], n: usize) -> Vec<[f64; 2]> {
+    if line.len() <= n || n < 2 {
+        return line.to_vec();
+    }
+    let mut acc = vec![0.0];
+    for w in line.windows(2) {
+        acc.push(acc[acc.len() - 1] + (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]));
+    }
+    let total = acc[acc.len() - 1];
+    let mut out = vec![];
+    let mut j = 0;
+    for k in 0..n {
+        let s = total * k as f64 / (n - 1) as f64;
+        while j + 2 < line.len() && acc[j + 1] < s {
+            j += 1;
+        }
+        let f = if acc[j + 1] > acc[j] { ((s - acc[j]) / (acc[j + 1] - acc[j])).clamp(0.0, 1.0) } else { 0.0 };
+        out.push([line[j][0] + (line[j + 1][0] - line[j][0]) * f, line[j][1] + (line[j + 1][1] - line[j][1]) * f]);
+    }
+    out
+}
+
+/// Zeichenfläche für die Kurve: Schnitt des Modells, gerechnete Mittellinie (grau) und die eigene Kurve mit Punkten.
+/// Klick setzt einen Punkt ans Ende, Punkte lassen sich ziehen, Rechtsklick nimmt den letzten weg. Antwort: neu rechnen
+fn draw_curve(ui: &mut egui::Ui, area: &Multi, auto: &[[f64; 2]], hand: &mut Vec<[f64; 2]>, drag: &mut Option<usize>) -> bool {
+    let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+    for q in area.iter().flatten().flatten().chain(hand.iter()) {
+        for i in 0..2 {
+            lo[i] = lo[i].min(q[i]);
+            hi[i] = hi[i].max(q[i]);
+        }
+    }
+    let w = ui.available_width().max(160.0);
+    let (resp, painter) = ui.allocate_painter(egui::vec2(w, (w * 0.55).clamp(120.0, 260.0)), egui::Sense::click_and_drag());
+    let r = resp.rect;
+    painter.rect_filled(r, 4.0, ui.visuals().extreme_bg_color);
+    if !(lo[0].is_finite() && hi[0] > lo[0] && hi[1] > lo[1]) {
+        return false;
+    }
+    let pad = 12.0;
+    let k = ((r.width() - 2.0 * pad) as f64 / (hi[0] - lo[0])).min((r.height() - 2.0 * pad) as f64 / (hi[1] - lo[1]));
+    let (cx, cy) = ((lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0);
+    let mid = r.center();
+    let to = |q: [f64; 2]| egui::pos2(mid.x + ((q[0] - cx) * k) as f32, mid.y - ((q[1] - cy) * k) as f32);
+    let back = |p: egui::Pos2| [cx + (p.x - mid.x) as f64 / k, cy - (p.y - mid.y) as f64 / k];
+    let edge = egui::Stroke::new(1.0, ui.visuals().text_color());
+    for ring in area.iter().flatten() {
+        let mut pts: Vec<egui::Pos2> = ring.iter().map(|q| to(*q)).collect();
+        if let Some(f) = pts.first().copied() {
+            pts.push(f);
+        }
+        painter.add(egui::Shape::line(pts, edge));
+    }
+    if auto.len() >= 2 {
+        let pts: Vec<egui::Pos2> = auto.iter().map(|q| to(*q)).collect();
+        painter.extend(egui::Shape::dashed_line(&pts, egui::Stroke::new(1.5, MUTED), 6.0, 4.0));
+    }
+    let accent = ui.visuals().selection.bg_fill;
+    if hand.len() >= 2 {
+        painter.add(egui::Shape::line(hand.iter().map(|q| to(*q)).collect(), egui::Stroke::new(2.0, accent)));
+    }
+    let near = |hand: &[[f64; 2]], p: egui::Pos2| hand.iter().position(|q| to(*q).distance(p) < 8.0);
+    let mut changed = false;
+    if resp.drag_started() {
+        // Ziehen beginnt erst nach ein paar Pixeln: dort suchen, wo gedrückt wurde
+        *drag = ui.input(|i| i.pointer.press_origin()).and_then(|p| near(hand, p));
+    }
+    if let (Some(i), Some(p)) = (*drag, resp.interact_pointer_pos()) {
+        if resp.dragged() && i < hand.len() {
+            hand[i] = back(p.clamp(r.min, r.max));
+        }
+    }
+    if resp.drag_stopped() && drag.take().is_some() {
+        changed = true;
+    }
+    if resp.clicked() {
+        if let Some(p) = resp.interact_pointer_pos() {
+            if near(hand, p).is_none() {
+                hand.push(back(p));
+                changed = true;
+            }
+        }
+    }
+    if resp.secondary_clicked() && hand.pop().is_some() {
+        changed = true;
+    }
+    for (i, q) in hand.iter().enumerate() {
+        let c = if i == 0 { egui::Color32::from_rgb(80, 180, 90) } else { accent };
+        painter.circle(to(*q), 4.5, c, egui::Stroke::new(1.0, ui.visuals().text_color()));
+    }
+    if let Some(p) = resp.hover_pos() {
+        ui.ctx().set_cursor_icon(if near(hand, p).is_some() || drag.is_some() { egui::CursorIcon::Grab } else { egui::CursorIcon::Crosshair });
+    }
+    changed
 }
 
 impl App {
@@ -535,7 +647,7 @@ impl App {
         if stored.as_ref().and_then(|v| v.get("bone")).is_none() {
             o.bone = self.project.bed_mode(self.project.active) == "mill";
         }
-        let mut w = LayWin { model: m, view: vc, scale, o, res: None, info: String::new(), warn: vec![], scene: None, woven: None, show3d: true, explode: 0.0, step: usize::MAX, cam: Cam::default() };
+        let mut w = LayWin { model: m, view: vc, scale, o, res: None, info: String::new(), warn: vec![], scene: None, woven: None, show3d: true, explode: 0.0, step: usize::MAX, cam: Cam::default(), drawn: None, drag_pt: None };
         self.layers_recompute(&mut w);
         self.st.models.lay = Some(w);
     }
@@ -730,6 +842,34 @@ impl App {
                                     if ui.checkbox(&mut w.o.flat, tx.t("stl.lay.flat")).on_hover_text(tx.t("stl.lay.flatTip")).changed() {
                                         ch.set(true);
                                     }
+                                    egui::CollapsingHeader::new(tx.t("stl.lay.draw")).id_salt("lay_draw").default_open(!w.o.hand.is_empty()).show(ui, |ui| {
+                                        ui.label(egui::RichText::new(tx.t("stl.lay.drawTip")).color(MUTED).small());
+                                        let key = (w.o.cturn, w.o.flat);
+                                        if w.drawn.as_ref().is_none_or(|d| d.0 != key) {
+                                            let mut wo = wopts(&w.o, 1.0, [0.0, 0.0]);
+                                            wo.hand.clear();
+                                            w.drawn = Some((key, meshweave::curve_area(&w.model.welded, &w.view, &wo)));
+                                        }
+                                        let auto: Vec<[f64; 2]> = w.woven.as_ref().filter(|_| w.o.hand.len() < 2).map(|r| r.curve2.clone()).unwrap_or_default();
+                                        if let Some((_, area)) = &w.drawn {
+                                            if draw_curve(ui, area, &auto, &mut w.o.hand, &mut w.drag_pt) {
+                                                ch.set(true);
+                                            }
+                                        }
+                                        ui.horizontal(|ui| {
+                                            if ui.add_enabled(w.o.hand.is_empty() && auto.len() >= 2, egui::Button::new(tx.t("stl.lay.drawTake"))).on_hover_text(tx.t("stl.lay.drawTakeTip")).clicked() {
+                                                w.o.hand = thin(&auto, 12);
+                                                ch.set(true);
+                                            }
+                                            if ui.add_enabled(!w.o.hand.is_empty(), egui::Button::new(tx.t("stl.lay.drawClear"))).clicked() {
+                                                w.o.hand.clear();
+                                                ch.set(true);
+                                            }
+                                        });
+                                        if w.o.hand.len() >= 2 && w.o.branches > 0.0 {
+                                            ui.label(egui::RichText::new(tx.t("stl.lay.drawNoBranches")).color(MUTED).small());
+                                        }
+                                    });
                                 }
                                 Kind::Radial => {
                                     count(ui, &mut w.o.fan, "stl.lay.fan", 2.0);
@@ -948,6 +1088,22 @@ fn preview(ui: &mut egui::Ui, l: Option<&Layers>) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn taking_the_centre_line_keeps_its_ends_and_spreads_the_points() {
+        let line: Vec<[f64; 2]> = (0..=100).map(|i| [i as f64, if i > 50 { (i - 50) as f64 } else { 0.0 }]).collect();
+        let t = thin(&line, 5);
+        assert_eq!(t.len(), 5);
+        assert_eq!(t[0], [0.0, 0.0]);
+        assert_eq!(t[4], [100.0, 50.0]);
+        // equal steps along the length (50 + 50·√2 ≈ 120.7 in all)
+        let len = |a: [f64; 2], b: [f64; 2]| (b[0] - a[0]).hypot(b[1] - a[1]);
+        for w in t.windows(2) {
+            assert!(len(w[0], w[1]) <= 30.2 + 1e-9, "{t:?}");
+        }
+        // short lines stay as they are
+        assert_eq!(thin(&line[..3], 5), line[..3].to_vec());
+    }
+
     use super::*;
     use crate::modelcore::{read, tests::{cube, stl_bytes}};
 
@@ -1074,7 +1230,7 @@ mod tests {
         for (l, _) in crate::texts::LANGS {
             let t = Texts::new(l);
             for k in ["stl.lay.kind", "stl.lay.gridX", "stl.lay.gridY", "stl.lay.fan", "stl.lay.rings", "stl.lay.turn", "stl.lay.play", "stl.lay.playTip", "stl.lay.names", "stl.lay.view3d",
-                "stl.lay.viewBed", "stl.lay.explode", "stl.lay.infoW", "stl.lay.loose", "stl.lay.doneW", "stl.lay.err.count", "stl.lay.err.manyPlates", "stl.lay.err.empty", "stl.lay.err.clip", "stl.lay.gridTurn", "stl.lay.rod", "stl.lay.rodTip", "stl.lay.depthGrid", "stl.lay.depthFan", "stl.lay.depthTip", "stl.lay.flare", "stl.lay.flareTip", "stl.lay.bone", "stl.lay.boneTip", "stl.lay.boneDia", "stl.lay.boneWide", "stl.lay.loneParts", "stl.lay.thinFinger", "stl.lay.weak", "stl.lay.step", "stl.lay.stepAll", "stl.lay.stepOf", "stl.lay.ring", "stl.lay.ringTip", "stl.lay.wall", "stl.lay.ends", "stl.lay.endsTip", "stl.lay.noTouch", "stl.lay.saved", "stl.lay.noPinsRing", "stl.lay.ribs", "stl.lay.spines", "stl.lay.cturn", "stl.lay.cturnTip", "stl.lay.flat", "stl.lay.flatTip", "stl.lay.depthRib", "stl.lay.clash", "stl.lay.slices", "stl.lay.pturn", "stl.lay.border", "stl.lay.noTeeth", "stl.lay.bandsX", "stl.lay.bandsY", "stl.lay.bandsZ", "stl.lay.bandsZTip", "stl.lay.band", "stl.lay.faces", "stl.lay.facesTip", "stl.lay.tab", "stl.lay.tabTip", "stl.lay.infoF", "stl.lay.doneF", "stl.lay.noTab", "stl.lay.hang", "stl.lay.hangTip", "stl.lay.hangDia", "stl.lay.hangDiaTip", "stl.lay.branches", "stl.lay.branchesTip"]
+                "stl.lay.viewBed", "stl.lay.explode", "stl.lay.infoW", "stl.lay.loose", "stl.lay.doneW", "stl.lay.err.count", "stl.lay.err.manyPlates", "stl.lay.err.empty", "stl.lay.err.clip", "stl.lay.gridTurn", "stl.lay.rod", "stl.lay.rodTip", "stl.lay.depthGrid", "stl.lay.depthFan", "stl.lay.depthTip", "stl.lay.flare", "stl.lay.flareTip", "stl.lay.bone", "stl.lay.boneTip", "stl.lay.boneDia", "stl.lay.boneWide", "stl.lay.loneParts", "stl.lay.thinFinger", "stl.lay.weak", "stl.lay.step", "stl.lay.stepAll", "stl.lay.stepOf", "stl.lay.ring", "stl.lay.ringTip", "stl.lay.wall", "stl.lay.ends", "stl.lay.endsTip", "stl.lay.noTouch", "stl.lay.saved", "stl.lay.noPinsRing", "stl.lay.ribs", "stl.lay.spines", "stl.lay.cturn", "stl.lay.cturnTip", "stl.lay.flat", "stl.lay.flatTip", "stl.lay.depthRib", "stl.lay.clash", "stl.lay.slices", "stl.lay.pturn", "stl.lay.border", "stl.lay.noTeeth", "stl.lay.bandsX", "stl.lay.bandsY", "stl.lay.bandsZ", "stl.lay.bandsZTip", "stl.lay.band", "stl.lay.faces", "stl.lay.facesTip", "stl.lay.tab", "stl.lay.tabTip", "stl.lay.infoF", "stl.lay.doneF", "stl.lay.noTab", "stl.lay.hang", "stl.lay.hangTip", "stl.lay.hangDia", "stl.lay.hangDiaTip", "stl.lay.branches", "stl.lay.branchesTip", "stl.lay.draw", "stl.lay.drawTip", "stl.lay.drawTake", "stl.lay.drawTakeTip", "stl.lay.drawClear", "stl.lay.drawNoBranches"]
             {
                 assert!(t.has(k), "{l} {k}");
             }

@@ -73,6 +73,9 @@ pub struct WOpts {
     pub border: f64,
     /// Rippen: so viele Äste (z. B. Beine) bekommen eigene Rippen (0 = nur die Hauptkurve)
     pub branches: usize,
+    /// Rippen: selbst gezeichnete Kurve in der Ebene der Kurve (mm ohne Maßstab, um die Mitte des Modells); mit
+    /// mindestens zwei Punkten ersetzt sie die gerechnete Mittellinie (dann ohne Äste)
+    pub hand: Vec<[f64; 2]>,
     /// Wandbild: Schlüssellöcher zum Aufhängen für Schraubenköpfe mit diesem Durchmesser (mm, 0 = keine)
     pub hang: f64,
     /// Band-Gitter: waagerechte Ringe (C) und Breite der Bänder (mm)
@@ -120,8 +123,10 @@ pub struct Weave {
     pub order: Vec<usize>,
     /// Rippen: Nachbarn, die sich im Modell treffen (Kurve zu eng für so viele Rippen)
     pub clash: usize,
-    /// Rippen: die Kurve (Lage im Modell, für die 3D-Vorschau)
+    /// Rippen: die Kurve (Lage im Modell, für die 3D-Vorschau) und dieselbe in der Ebene der Kurve (mm ohne Maßstab,
+    /// wie `WOpts::hand`, für die Zeichenfläche)
     pub curve: Vec<V3>,
+    pub curve2: Vec<[f64; 2]>,
     /// Faltnetz: so viele Flächen nach dem Vereinfachen
     pub faces: usize,
     /// Wandbild: so viele Aufhängelöcher
@@ -903,22 +908,60 @@ fn plaque_plates(m: &Welded, pts: &[V3], o: &WOpts, lo: &[f64; 3], hi: &[f64; 3]
     Ok(xs.len())
 }
 
-/// Rippen und Rückgrate anlegen (Bauart Curve). Antwort: Zahl der Rippen (sie stehen vorne in `plates`)
-#[allow(clippy::too_many_arguments)]
-fn curve_plates(m: &Welded, pts: &[V3], o: &WOpts, lo: &[f64; 3], hi: &[f64; 3], plates: &mut Vec<Plate>, crosses: &mut Vec<Cross>, out: &mut Weave, open: &mut usize) -> Result<usize, String> {
+/// Punkte im Maßstab und ihr Umriss-Kasten
+fn scaled(vc: &View, k: f64) -> (Vec<V3>, [f64; 3], [f64; 3]) {
+    let pts: Vec<V3> = (0..vc.u.len()).map(|i| [vc.u[i] * k, vc.v[i] * k, vc.w[i] * k]).collect();
+    let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+    for p in &pts {
+        for i in 0..3 {
+            lo[i] = lo[i].min(p[i]);
+            hi[i] = hi[i].max(p[i]);
+        }
+    }
+    (pts, lo, hi)
+}
+
+/// Ebene der Kurve: e entlang, uu „oben“ in der Ebene, nn quer dazu (e × uu = nn), Mitte c
+fn curve_frame(o: &WOpts, lo: &[f64; 3], hi: &[f64; 3]) -> (V3, V3, V3, V3) {
     let up = [0.0, 0.0, 1.0];
     // Richtung der Kurve: entlang der längeren Seite, dazu die Drehung
     let base = if hi[0] - lo[0] >= hi[1] - lo[1] { 0.0 } else { std::f64::consts::FRAC_PI_2 };
     let f = base + o.turn.to_radians();
     let e = [f.cos(), f.sin(), 0.0];
-    // Ebene der Kurve: e entlang, uu „oben“ in der Ebene, nn quer dazu (e × uu = nn)
     let uu = if o.flat { [-f.sin(), f.cos(), 0.0] } else { up };
     let nn = cross3(e, uu);
     let c = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0, (lo[2] + hi[2]) / 2.0];
+    (e, uu, nn, c)
+}
+
+/// Schnitt durch die Mitte in der Ebene der Kurve (mm ohne Maßstab), für die Zeichenfläche im Fenster
+pub fn curve_area(m: &Welded, vc: &View, o: &WOpts) -> Multi {
+    let k = if o.scale > 0.0 { o.scale } else { 1.0 };
+    let (pts, lo, hi) = scaled(vc, k);
+    if pts.is_empty() {
+        return vec![];
+    }
+    let (e, uu, nn, c) = curve_frame(o, &lo, &hi);
+    let (area, _) = section(m, &pts, &Plane { c, a: e, b: uu, n: nn });
+    area.into_iter().map(|p| p.into_iter().map(|r| r.into_iter().map(|q| [q[0] / k, q[1] / k]).collect()).collect()).collect()
+}
+
+/// Rippen und Rückgrate anlegen (Bauart Curve). Antwort: Zahl der Rippen (sie stehen vorne in `plates`)
+#[allow(clippy::too_many_arguments)]
+fn curve_plates(m: &Welded, pts: &[V3], o: &WOpts, lo: &[f64; 3], hi: &[f64; 3], plates: &mut Vec<Plate>, crosses: &mut Vec<Cross>, out: &mut Weave, open: &mut usize) -> Result<usize, String> {
+    let (e, uu, nn, c) = curve_frame(o, lo, hi);
     let mid = Plane { c, a: e, b: uu, n: nn };
     let (area, op) = section(m, pts, &mid);
     *open += op;
-    let tree = centre_tree(&area, o.branches.min(8));
+    // selbst gezeichnet: diese Kurve, ohne Äste (doppelte Punkte weg, sonst hat sie keine Richtung)
+    let mut hand: Vec<[f64; 2]> = vec![];
+    for q in &o.hand {
+        let q = [q[0] * o.scale, q[1] * o.scale];
+        if q[0].is_finite() && q[1].is_finite() && hand.last().is_none_or(|l: &[f64; 2]| (l[0] - q[0]).hypot(l[1] - q[1]) > 1e-6) {
+            hand.push(q);
+        }
+    }
+    let tree = if hand.len() >= 2 { vec![(hand, 0.0)] } else { centre_tree(&area, o.branches.min(8)) };
     let Some(curve) = tree.first().map(|b| b.0.clone()) else { return Err("empty".into()) };
     if curve.len() < 2 {
         return Err("empty".into());
@@ -930,6 +973,7 @@ fn curve_plates(m: &Welded, pts: &[V3], o: &WOpts, lo: &[f64; 3], hi: &[f64; 3],
     let len = cum[cum.len() - 1];
     let to3 = |p: [f64; 2]| -> V3 { [0, 1, 2].map(|k| c[k] + e[k] * p[0] + uu[k] * p[1]) };
     out.curve = curve.iter().map(|p| to3(*p)).collect();
+    out.curve2 = curve.iter().map(|p| [p[0] / o.scale, p[1] / o.scale]).collect();
     // Rückgrate quer zur Ebene verteilt
     let (n0, n1) = pts.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), p| {
         let s = dot([p[0] - c[0], p[1] - c[1], p[2] - c[2]], nn);
@@ -1085,17 +1129,9 @@ pub fn weave(m: &Welded, vc: &View, o: &WOpts) -> Result<Weave, String> {
     if o.count_a > MAX_PLATES || o.count_b > MAX_PLATES {
         return Err("manyPlates".into());
     }
-    let k = o.scale;
-    let pts: Vec<V3> = (0..vc.u.len()).map(|i| [vc.u[i] * k, vc.v[i] * k, vc.w[i] * k]).collect();
+    let (pts, lo, hi) = scaled(vc, o.scale);
     if pts.is_empty() {
         return Err("empty".into());
-    }
-    let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
-    for p in &pts {
-        for i in 0..3 {
-            lo[i] = lo[i].min(p[i]);
-            hi[i] = hi[i].max(p[i]);
-        }
     }
     let play = o.play.max(0.0);
     let w = o.thickness + play;
@@ -1374,7 +1410,7 @@ mod tests {
     }
 
     fn opts(kind: Kind, a: usize, b: usize) -> WOpts {
-        WOpts { kind, thickness: 3.0, scale: 1.0, play: 0.0, count_a: a, count_b: b, turn: 0.0, grid_turn: 0.0, rod: 0.0, ratio: 0.5, flare: false, bone_dia: 0.0, numbers: false, bed_w: 600.0, gap: 4.0, margin: 10.0, flat: false, border: 10.0, hang: 0.0, branches: 0, count_c: 0, band: 8.0 }
+        WOpts { kind, thickness: 3.0, scale: 1.0, play: 0.0, count_a: a, count_b: b, turn: 0.0, grid_turn: 0.0, rod: 0.0, ratio: 0.5, flare: false, bone_dia: 0.0, numbers: false, bed_w: 600.0, gap: 4.0, margin: 10.0, flat: false, border: 10.0, hang: 0.0, branches: 0, hand: vec![], count_c: 0, band: 8.0 }
     }
 
     fn pts_of(m: &Welded) -> Vec<V3> {
@@ -1708,6 +1744,29 @@ mod tests {
         // without branches there are only the ten ribs along the curve
         let r0 = weave(&m, &view(&m), &opts(Kind::Curve, 10, 1)).unwrap();
         assert_eq!(r0.layers.sheets.iter().filter(|s| s.name.starts_with('A')).count(), 10);
+    }
+
+    #[test]
+    fn a_hand_drawn_curve_replaces_the_centre_line() {
+        // 200 × 40 × 40 bar; drawn curve only over the right half, at scale 2 (so the bar is 400 long)
+        let m = cuboid([0.0, 0.0, 0.0, 200.0, 40.0, 40.0]);
+        let o = WOpts { scale: 2.0, hand: vec![[0.0, 0.0], [100.0, 0.0], [100.0, 0.0]], ..opts(Kind::Curve, 5, 1) };
+        let r = weave(&m, &view(&m), &o).unwrap();
+        // five ribs spread over the drawn piece (x 200 … 400 after scaling), square to it
+        let xs: Vec<f64> = r.parts[..5].iter().map(|p| p.at.o[0] + p.at.n[0] * 1.5).collect();
+        for (i, x) in xs.iter().enumerate() {
+            assert!((x - (200.0 + 200.0 * (i as f64 + 0.5) / 5.0)).abs() < 2.0, "{xs:?}");
+            assert!(r.parts[i].at.n[0].abs() > 0.99);
+        }
+        // the curve comes back unscaled for the drawing area
+        assert_eq!(r.curve2, vec![[0.0, 0.0], [100.0, 0.0]]);
+        // the section for drawing is unscaled too: 200 × 40 around the middle
+        let a = curve_area(&m, &view(&m), &o);
+        let b = a.iter().flatten().flatten().fold([f64::INFINITY, f64::NEG_INFINITY], |b, q| [b[0].min(q[0]), b[1].max(q[0])]);
+        assert!((b[0] + 100.0).abs() < 1e-6 && (b[1] - 100.0).abs() < 1e-6, "{b:?}");
+        // one point is not a curve: the centre line is used
+        let r1 = weave(&m, &view(&m), &WOpts { hand: vec![[5.0, 5.0]], ..opts(Kind::Curve, 5, 1) }).unwrap();
+        assert!(r1.curve2.len() > 10);
     }
 
     #[test]
