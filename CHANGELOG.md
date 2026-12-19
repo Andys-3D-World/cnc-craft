@@ -2,6 +2,8 @@
 
 ## Next version (unreleased)
 
+## 0.6.5 Beta
+
 **New**
 - **3D models as slot-together kits.** The "Into layers" window of the 3D import has two new kinds besides stacked layers: **Radial** – half slices stand like a fan around an upright axis and slotted rings hold them, good for eggs, vases, heads and balls – and **Interlocked** – slices across X and across Y slotted together crosswise, without glue. Choose the number of slices and rings, turn the fan and set the slot play; every part gets an engraved name (A1, B2 …) and a short note says how to put it together. A 3D preview shows the assembled model, turn it with the mouse and pull the parts apart. Idea from Lamina, our own code. Not yet cut on a real machine.
 - **Space between layers.** Stacked layers from a 3D model can have air between the sheets, e.g. for a lamp: the sheets sit on rods through the pin holes (pins are always on then), with spacers in between. If the space is a multiple of the material thickness, the spacers are cut as rings with the sheets; otherwise the window says how many to get and how big. If two rods don't fit everywhere, one rod goes through the middle. A new 3D preview shows the stacked model. Not yet cut on a real machine.
