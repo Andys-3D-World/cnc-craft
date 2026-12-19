@@ -54,6 +54,8 @@ pub struct LayOpts {
     pub ring: bool,
     pub wall: f64,
     pub solid_ends: bool,
+    /// Gestapelt mit Luft dazwischen (mm, 0 = aufeinander): Abstandshalter auf den Passstiften
+    pub space: f64,
 }
 
 pub const KINDS: [&str; 3] = ["stack", "radial", "grid"];
@@ -88,6 +90,7 @@ impl LayOpts {
             ring: flag("ring", false),
             wall: pos("wall", 8.0).min(500.0),
             solid_ends: flag("ends", true),
+            space: any("space", 0.0).clamp(0.0, 200.0),
         }
     }
     pub fn stored_text(&self) -> String {
@@ -95,7 +98,7 @@ impl LayOpts {
         json!({ "t": j(self.thick), "pin": j(self.pin_dia), "numbers": self.numbers, "outline": self.outline, "pins": self.pins, "kind": self.kind,
             "gx": j(self.grid_x), "gy": j(self.grid_y), "fan": j(self.fan), "rings": j(self.rings), "turn": j(self.turn), "play": j(self.play),
             "gturn": j(self.grid_turn), "rod": j(self.rod), "depth": j(self.depth), "flare": self.flare, "bone": self.bone, "boneDia": j(self.bone_dia),
-            "ring": self.ring, "wall": j(self.wall), "ends": self.solid_ends })
+            "ring": self.ring, "wall": j(self.wall), "ends": self.solid_ends, "space": j(self.space) })
         .to_string()
     }
     /// Steckmodell statt gestapelter Schichten?
@@ -118,12 +121,13 @@ pub fn compute(m: &Model, vc: &View, scale: f64, o: &LayOpts, bed: [f64; 2], tx:
         &m.welded,
         vc,
         &Opts { thickness: o.thick, scale, bed_w: bed[0], gap: 4.0, margin: MARGIN, numbers: o.numbers, outline: o.outline, pins: o.pins, pin_dia: o.pin_dia,
-            wall: if o.ring { o.wall } else { 0.0 }, solid_ends: o.solid_ends },
+            wall: if o.ring { o.wall } else { 0.0 }, solid_ends: o.solid_ends, space: o.space },
     );
     let num = |v: f64| crate::jsmath::js_num(v);
     match r {
         Ok(l) => {
-            let info = tx.tv("stl.lay.info", &[("n", l.sheets.len().to_string()), ("w", num(l.w.ceil())), ("h", num(l.h.ceil()))]);
+            let plates = l.sheets.iter().filter(|s| !s.spacer).count();
+            let info = tx.tv("stl.lay.info", &[("n", plates.to_string()), ("w", num(l.w.ceil())), ("h", num(l.h.ceil()))]);
             let mut w = vec![];
             if l.too_wide || l.h > bed[1] - MARGIN + 1e-6 {
                 w.push(tx.tv("stl.lay.bed", &[("w", num(bed[0])), ("h", num(bed[1]))]));
@@ -135,7 +139,25 @@ pub fn compute(m: &Model, vc: &View, scale: f64, o: &LayOpts, bed: [f64; 2], tx:
                 w.push(tx.tv("stl.lay.empty", &[("n", l.empty.to_string())]));
             }
             if l.no_pins {
-                w.push(tx.t(if o.ring { "stl.lay.noPinsRing" } else { "stl.lay.noPins" }));
+                if o.space > 0.0 {
+                    w.push(tx.tv("stl.lay.noPinsSpace", &[("d", num(l.spacer_dia))]));
+                } else {
+                    w.push(tx.t(if o.ring { "stl.lay.noPinsRing" } else { "stl.lay.noPins" }));
+                }
+            }
+            if l.overhang {
+                w.push(tx.tv("stl.lay.overhang", &[("d", num(l.spacer_dia))]));
+            }
+            // Abstand: Stangen und Abstandshalter
+            let mut info = info;
+            if o.space > 0.0 && !l.no_pins {
+                let rods = l.sheets.iter().find(|s| !s.spacer).map_or(0, |s| s.pins.len());
+                info = format!("{info} · {}", tx.tv(if rods == 1 { "stl.lay.rod1" } else { "stl.lay.rods" }, &[("n", rods.to_string()), ("d", num(o.pin_dia)), ("l", num(l.height.ceil()))]));
+                if l.spacers_cut {
+                    info = format!("{info} · {}", tx.tv("stl.lay.spacers", &[("n", (l.sheets.len() - plates).to_string()), ("d", num(l.spacer_dia))]));
+                } else if let Some((_, z0, z1)) = l.posts.first() {
+                    w.push(tx.tv("stl.lay.spacerBuy", &[("n", l.posts.len().to_string()), ("d", num(l.spacer_dia)), ("hole", num(o.pin_dia)), ("h", num(((z1 - z0) * 10.0).round() / 10.0))]));
+                }
             }
             if l.no_touch > 0 {
                 w.push(tx.tv("stl.lay.noTouch", &[("n", l.no_touch.to_string())]));
@@ -203,6 +225,40 @@ pub fn compute_woven(m: &Model, vc: &View, scale: f64, o: &LayOpts, bed: [f64; 2
         }
         Err(e) => (None, String::new(), vec![tx.tv(&format!("stl.lay.err.{e}"), &[("n", meshweave::MAX_PLATES.to_string())])]),
     }
+}
+
+/// 3D-Vorschau der gestapelten Platten: jede Platte auf ihrer Höhe, dazu die Säulen aus Abstandshaltern
+pub fn scene_stack(l: &Layers, thick: f64, pin_dia: f64, explode: f64) -> Scene3 {
+    let pt = |q: &Pt| json!({ "x": q[0], "y": q[1] });
+    let flat = |z: f64| json!({ "o": [0.0, 0.0, z], "u": [1, 0, 0], "v": [0, 1, 0], "n": [0, 0, 1] });
+    let mut panels: Vec<Value> = vec![];
+    for s in l.sheets.iter().filter(|s| !s.spacer) {
+        let back = |q: &Pt| [q[0] - s.shift[0], q[1] - s.shift[1]];
+        let pins: Vec<Vec<Pt>> = s.pins.iter().map(|c| circle(back(c), pin_dia / 2.0)).collect();
+        for outer in &s.outers {
+            let outer: Vec<Pt> = outer.iter().map(back).collect();
+            let holes: Vec<Vec<Value>> = s
+                .holes
+                .iter()
+                .map(|h| h.iter().map(back).collect::<Vec<Pt>>())
+                .chain(pins.iter().cloned())
+                .filter(|h| h.first().is_some_and(|q| crate::polyoffset::point_in_poly(q[0], q[1], &outer)))
+                .map(|h| h.iter().map(pt).collect())
+                .collect();
+            panels.push(json!({ "pts": outer.iter().map(pt).collect::<Vec<_>>(), "holes": holes, "at": flat(s.z) }));
+        }
+    }
+    let r = l.spacer_dia / 2.0;
+    for (c, z0, z1) in &l.posts {
+        let h = z1 - z0;
+        let k = ((h / thick) - 0.05).ceil().max(1.0) as usize;
+        for j in 0..k {
+            // Säule aus Scheiben der Materialdicke; die letzte schließt bündig unter der nächsten Platte ab
+            let z = (z0 + j as f64 * thick).min(z1 - thick);
+            panels.push(json!({ "pts": circle(*c, r).iter().map(pt).collect::<Vec<_>>(), "holes": [circle(*c, pin_dia / 2.0).iter().map(pt).collect::<Vec<_>>()], "at": flat(z) }));
+        }
+    }
+    Scene3::new(&Value::Array(panels), thick, explode)
 }
 
 /// 3D-Vorschau: jedes Teil an seinem Platz im Modell (Platten wie in gens/box3d.rs)
@@ -378,6 +434,7 @@ impl App {
             return;
         }
         let (r, info, warn) = compute(&w.model, &w.view, w.scale, &w.o, self.project.bed, &self.tx);
+        w.scene = r.as_ref().map(|l| scene_stack(l, w.o.thick, w.o.pin_dia, w.explode));
         w.res = r;
         w.info = info;
         w.warn = warn;
@@ -436,12 +493,23 @@ impl App {
                                     changed = true;
                                 }
                             }
+                            if let Some(n) = crate::reliefwin::num_row(ui, &tx.t("stl.lay.space"), &tx.t("stl.lay.spaceTip"), w.o.space, 0.5, "mm") {
+                                if n.is_finite() {
+                                    w.o.space = n.clamp(0.0, 200.0);
+                                    ch.set(true);
+                                }
+                            }
                             for (v, k) in [(&mut w.o.numbers, "stl.lay.numbers"), (&mut w.o.outline, "stl.lay.outline"), (&mut w.o.pins, "stl.lay.pins")] {
+                                // mit Abstand tragen die Passstifte das Modell: immer an
+                                if k == "stl.lay.pins" && w.o.space > 0.0 {
+                                    ui.add_enabled(false, egui::Checkbox::new(&mut true, tx.t(k))).on_disabled_hover_text(tx.t("stl.lay.pinsSpace"));
+                                    continue;
+                                }
                                 if ui.checkbox(v, tx.t(k)).changed() {
                                     changed = true;
                                 }
                             }
-                            if w.o.pins {
+                            if w.o.pins || w.o.space > 0.0 {
                                 num(ui, &mut w.o.pin_dia, "stl.lay.pinDia");
                             }
                         }
@@ -572,7 +640,10 @@ impl App {
             self.layers_recompute(&mut w);
         } else if rescene {
             // nur auseinanderziehen: nicht neu schneiden
-            w.scene = w.woven.as_ref().map(|r| scene_of(r, w.o.thick, w.explode, w.step));
+            w.scene = match &w.woven {
+                Some(r) => Some(scene_of(r, w.o.thick, w.explode, w.step)),
+                None => w.res.as_ref().map(|l| scene_stack(l, w.o.thick, w.o.pin_dia, w.explode)),
+            };
         }
         if !open || close {
             return;
@@ -614,7 +685,8 @@ impl App {
         self.ed.add(&mut self.project, shapes);
         self.refresh(false);
         let done = if w.o.woven().is_some() { "stl.lay.doneW" } else { "stl.lay.done" };
-        self.log(self.tx.tv(done, &[("n", l.sheets.len().to_string()), ("t", crate::jsmath::js_num(w.o.thick))]));
+        let plates = l.sheets.iter().filter(|s| !s.spacer).count();
+        self.log(self.tx.tv(done, &[("n", plates.to_string()), ("t", crate::jsmath::js_num(w.o.thick))]));
     }
 }
 
@@ -674,6 +746,38 @@ mod tests {
         // stored and loaded again
         let back = LayOpts::load(Some(&serde_json::from_str(&o.stored_text()).unwrap()));
         assert!(back.ring && back.wall == 2.0 && !back.solid_ends);
+    }
+
+    #[test]
+    fn space_between_layers_in_the_window() {
+        let tx = Texts::new("en");
+        let tris = cube(0.0, 0.0, 0.0, 60.0, 40.0, 30.0);
+        let (m, _) = read(&tx, "c.stl", &stl_bytes(&tris)).unwrap();
+        let vc = stlslice::view_coords(&m.welded, "top").unwrap();
+        // pins not ticked: the space brings them anyway
+        let o = LayOpts { space: 3.0, pins: false, pin_dia: 3.0, ..LayOpts::load(None) };
+        let (l, info, warn) = compute(&m, &vc, 1.0, &o, [600.0, 600.0], &tx);
+        let l = l.unwrap();
+        // 6 sheets and 5 gaps of 3 mm: 33 mm rods, 2 × 5 spacers of 9 mm
+        assert!(info.starts_with(&tx.tv("stl.lay.info", &[("n", "6".into()), ("w", crate::jsmath::js_num(l.w.ceil())), ("h", crate::jsmath::js_num(l.h.ceil()))])), "{info}");
+        assert!(info.contains(&tx.tv("stl.lay.rods", &[("n", "2".into()), ("d", "3".into()), ("l", "33".into())])), "{info}");
+        assert!(info.contains(&tx.tv("stl.lay.spacers", &[("n", "10".into()), ("d", "9".into())])), "{info}");
+        assert!(warn.is_empty(), "{warn:?}");
+        let _ = scene_stack(&l, o.thick, o.pin_dia, 0.5);
+        // the spacers go on the bed as rings: outline and hole
+        let mut seed = 1;
+        let shapes = shapes_of(&l, o.thick, o.pin_dia, "laser", None, None, "c.stl", &mut seed);
+        assert!(shapes.len() >= 6 * 3 + 10 * 2);
+        // 4 mm is no multiple of 3 mm: buy them
+        let o = LayOpts { space: 4.0, ..o };
+        let (_, _, warn) = compute(&m, &vc, 1.0, &o, [600.0, 600.0], &tx);
+        assert_eq!(warn.len(), 1);
+        assert!(warn[0].starts_with(&tx.t("stl.lay.spacerBuy")[..20]), "{warn:?}");
+        let back = LayOpts::load(Some(&serde_json::from_str(&o.stored_text()).unwrap()));
+        assert_eq!(back.space, 4.0);
+        for k in ["stl.lay.space", "stl.lay.spaceTip", "stl.lay.pinsSpace", "stl.lay.noPinsSpace"] {
+            assert_ne!(tx.t(k), k);
+        }
     }
 
     #[test]

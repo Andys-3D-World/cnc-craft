@@ -34,6 +34,8 @@ pub struct Opts {
     pub wall: f64,
     /// bei Ringscheiben: unterste und oberste Platte bleiben voll (Boden und Deckel)
     pub solid_ends: bool,
+    /// Luft zwischen den Platten im fertigen Modell (mm, 0 = aufeinander geklebt): Abstandshalter auf den Passstiften
+    pub space: f64,
 }
 
 pub type Pt = [f64; 2];
@@ -53,6 +55,12 @@ pub struct Sheet {
     pub number: Vec<Vec<Pt>>,
     /// Mitte der Passstift-Löcher
     pub pins: Vec<Pt>,
+    /// Höhe der Unterseite im fertigen Modell (mm)
+    pub z: f64,
+    /// so weit hat arrange() die Platte aufs Bett geschoben (zurück = Lage im Modell)
+    pub shift: Pt,
+    /// Abstandshalter (Scheibe mit Loch für den Passstift)
+    pub spacer: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -73,6 +81,16 @@ pub struct Layers {
     pub saved: f64,
     /// Ringscheiben: Platten, deren Rand die nächste Platte nirgends berührt (dort hält kein Leim)
     pub no_touch: usize,
+    /// Abstand: Säulen aus Abstandshaltern (Mitte im Modell, von z0 bis z1)
+    pub posts: Vec<(Pt, f64, f64)>,
+    /// Durchmesser der Abstandshalter (mm)
+    pub spacer_dia: f64,
+    /// Abstandshalter als Scheiben mit ausgeschnitten (sonst: Abstand ist kein Vielfaches der Materialdicke)
+    pub spacers_cut: bool,
+    /// Höhe des ganzen Stapels (mm) = Länge der Passstifte
+    pub height: f64,
+    /// Abstandshalter liegen nicht auf jeder Platte ganz auf (kleine Platte, z. B. an einer Spitze)
+    pub overhang: bool,
 }
 
 fn area(p: &[Pt]) -> f64 {
@@ -222,8 +240,9 @@ fn straighten(p: &mut Vec<Pt>) {
     *p = q;
 }
 
-/// Zwei Stellen, die in allen Platten im Material liegen – möglichst weit auseinander
-fn pin_places(sheets: &[Sheet], need: f64) -> Vec<Pt> {
+/// Zwei Stellen, die in allen Platten im Material liegen – möglichst weit auseinander.
+/// `one_ok`: passen keine zwei, dann eine Stelle möglichst weit innen (eine Stange in der Mitte)
+fn pin_places(sheets: &[Sheet], need: f64, one_ok: bool) -> Vec<Pt> {
     let Some(first) = sheets.iter().min_by(|a, b| a.outers.iter().map(|o| area(o).abs()).sum::<f64>().total_cmp(&b.outers.iter().map(|o| area(o).abs()).sum::<f64>()))
     else {
         return vec![];
@@ -261,6 +280,7 @@ fn pin_places(sheets: &[Sheet], need: f64) -> Vec<Pt> {
     }
     match best {
         Some((_, a, b)) => vec![a, b],
+        None if one_ok => good.iter().max_by(|a, b| clearance(**a, first).total_cmp(&clearance(**b, first))).map(|p| vec![*p]).unwrap_or_default(),
         None => vec![],
     }
 }
@@ -335,7 +355,10 @@ pub fn number_lines(text: &str, at: Pt, room: f64) -> Vec<Vec<Pt>> {
 pub fn layers(m: &Welded, vc: &View, o: &Opts) -> Result<Layers, String> {
     let k = o.scale;
     let span = (vc.max_w - vc.min_w) * k;
-    let n = count(span, o.thickness);
+    let space = o.space.max(0.0);
+    let pitch = o.thickness + space;
+    // n Platten und n − 1 Lücken sollen die Höhe des Modells füllen
+    let n = count(span + space, pitch);
     if n == 0 {
         return Err("thickness".into());
     }
@@ -345,10 +368,13 @@ pub fn layers(m: &Welded, vc: &View, o: &Opts) -> Result<Layers, String> {
     let slab = slab_index(m, vc);
     let mut out = Layers::default();
     for i in 0..n {
-        let (lo, hi) = (i as f64 * o.thickness, ((i + 1) as f64 * o.thickness).min(span));
-        let s = slice_mesh(m, vc, &slab, vc.min_w + (lo + hi) / 2.0 / k);
+        let lo = i as f64 * pitch;
+        let hi = (lo + o.thickness).min(span);
+        // die letzte Platte darf über das Modell ragen: dann knapp unter seiner Oberkante schneiden
+        let mid = if hi > lo { (lo + hi) / 2.0 } else { span * 0.999 };
+        let s = slice_mesh(m, vc, &slab, vc.min_w + mid / k);
         out.open += s.open_count;
-        let mut sh = Sheet { no: i + 1, ..Default::default() };
+        let mut sh = Sheet { no: i + 1, z: lo, ..Default::default() };
         for l in s.loops.iter().filter(|l| l.closed) {
             let pts: Vec<Pt> = l.points.iter().map(|p| [p.u * k, p.v * k]).collect();
             // Krümel unter 1 mm² brennen nur weg
@@ -378,8 +404,8 @@ pub fn layers(m: &Welded, vc: &View, o: &Opts) -> Result<Layers, String> {
         }
         let after: f64 = out.sheets.iter().map(|s| multi_area(&material(s))).sum();
         out.saved = if before > 0.0 { (1.0 - after / before).clamp(0.0, 1.0) } else { 0.0 };
-        // Leimfläche zur nächsten Platte
-        for w in full.windows(2) {
+        // Leimfläche zur nächsten Platte (mit Abstand berühren sie sich ohnehin nicht)
+        for w in full.windows(2).filter(|_| space == 0.0) {
             let (a, b) = (material(&out.sheets[w[0]]), material(&out.sheets[w[1]]));
             let touch = polyclip::run(Op::Intersection, &[a, b]).map(|m| multi_area(&m)).unwrap_or(0.0);
             if touch < 1.0 {
@@ -398,13 +424,27 @@ pub fn layers(m: &Welded, vc: &View, o: &Opts) -> Result<Layers, String> {
             out.sheets[i].marks = marks;
         }
     }
-    if o.pins && o.pin_dia > 0.0 {
+    // mit Abstand tragen die Passstifte das Modell: ohne sie geht es nicht
+    let pins_on = (o.pins || space > 0.0) && o.pin_dia > 0.0;
+    let mut pins = vec![];
+    if pins_on {
+        out.spacer_dia = spacer_dia(o.pin_dia);
         let full: Vec<Sheet> = out.sheets.iter().filter(|s| !s.outers.is_empty()).cloned().collect();
-        let pins = pin_places(&full, o.pin_dia / 2.0 + 1.5);
+        // der Abstandshalter soll ganz auf der Platte aufliegen
+        let need = if space > 0.0 { out.spacer_dia / 2.0 + 0.5 } else { o.pin_dia / 2.0 + 1.5 };
+        pins = pin_places(&full, need, space > 0.0);
+        // kein Platz für ganz aufliegende Abstandshalter: dann wenigstens die Stange durch alle Platten
+        if pins.is_empty() && space > 0.0 {
+            pins = pin_places(&full, o.pin_dia / 2.0 + 1.5, true);
+            out.overhang = !pins.is_empty();
+        }
         out.no_pins = pins.is_empty();
         for s in out.sheets.iter_mut().filter(|s| !s.outers.is_empty()) {
             s.pins = pins.clone();
         }
+    }
+    if let (Some(a), Some(b)) = (out.sheets.iter().find(|s| !s.outers.is_empty()), out.sheets.iter().rev().find(|s| !s.outers.is_empty())) {
+        out.height = b.z + o.thickness - a.z;
     }
     if o.numbers {
         for s in out.sheets.iter_mut() {
@@ -413,8 +453,53 @@ pub fn layers(m: &Welded, vc: &View, o: &Opts) -> Result<Layers, String> {
             }
         }
     }
+    if space > 0.0 && !pins.is_empty() {
+        add_spacers(&mut out, &pins, o);
+    }
     arrange(&mut out, o);
     Ok(out)
+}
+
+/// Außendurchmesser der Abstandshalter zu einem Passstift
+pub fn spacer_dia(pin_dia: f64) -> f64 {
+    pin_dia + 2.0 * (pin_dia * 0.75).max(3.0)
+}
+
+/// höchstens so viele Abstandshalter-Scheiben auf dem Bett (mehr: lieber kaufen)
+const MAX_SPACERS: usize = 600;
+
+/// Säulen aus Abstandshaltern zwischen zwei Platten; als Scheiben ausgeschnitten, wenn die Lücke ein Vielfaches der Dicke ist
+fn add_spacers(out: &mut Layers, pins: &[Pt], o: &Opts) {
+    let t = o.thickness;
+    let zs: Vec<f64> = out.sheets.iter().filter(|s| !s.outers.is_empty()).map(|s| s.z).collect();
+    let mut discs: Vec<(Pt, f64)> = vec![];
+    let mut fits = true;
+    for w in zs.windows(2) {
+        let (z0, z1) = (w[0] + t, w[1]);
+        let k = (z1 - z0) / t;
+        fits &= k.round() >= 1.0 && (k - k.round()).abs() <= 0.05;
+        for p in pins {
+            out.posts.push((*p, z0, z1));
+            for j in 0..(k.round().max(0.0) as usize) {
+                discs.push((*p, z0 + j as f64 * t));
+            }
+        }
+    }
+    out.spacers_cut = fits && discs.len() <= MAX_SPACERS;
+    if !out.spacers_cut {
+        return;
+    }
+    let (r, hole) = (out.spacer_dia / 2.0, o.pin_dia / 2.0);
+    let ring = |c: Pt, r: f64| -> Vec<Pt> {
+        (0..36).map(|i| i as f64 * std::f64::consts::TAU / 36.0).map(|a| [c[0] + r * a.cos(), c[1] + r * a.sin()]).collect()
+    };
+    let no = out.sheets.len();
+    for (i, (c, z)) in discs.into_iter().enumerate() {
+        // innen im Uhrzeigersinn wie die Löcher der Platten
+        let mut h = ring(c, hole);
+        h.reverse();
+        out.sheets.push(Sheet { no: no + i + 1, outers: vec![ring(c, r)], holes: vec![h], z, spacer: true, ..Default::default() });
+    }
 }
 
 /// Platten in Reihen nebeneinander legen (von links unten)
@@ -448,6 +533,7 @@ pub fn arrange(out: &mut Layers, o: &Opts) {
         mv(&mut s.holes);
         mv(&mut s.marks);
         mv(&mut s.number);
+        s.shift = [s.shift[0] + dx, s.shift[1] + dy];
         for p in s.pins.iter_mut() {
             p[0] += dx;
             p[1] += dy;
@@ -481,7 +567,7 @@ mod tests {
         w
     }
     fn opts() -> Opts {
-        Opts { thickness: 3.0, scale: 1.0, bed_w: 200.0, gap: 5.0, margin: 10.0, numbers: false, outline: false, pins: false, pin_dia: 4.0, wall: 0.0, solid_ends: false }
+        Opts { thickness: 3.0, scale: 1.0, bed_w: 200.0, gap: 5.0, margin: 10.0, numbers: false, outline: false, pins: false, pin_dia: 4.0, wall: 0.0, solid_ends: false, space: 0.0 }
     }
 
     #[test]
@@ -524,6 +610,57 @@ mod tests {
         assert_eq!(r.no_touch, 1, "the middle ring still misses the small block");
         let solid = layers(&m, &vc, &opts()).unwrap();
         assert_eq!(solid.no_touch, 0, "only counted for ring slices");
+    }
+
+    #[test]
+    fn space_between_sheets_with_spacers_on_the_pins() {
+        // 40 × 40 × 27, 3 mm sheets with 3 mm air: 5 sheets at 0, 6, 12, 18, 24 fill the 27 mm
+        let m = boxes(&[[0.0, 0.0, 0.0, 40.0, 40.0, 27.0]]);
+        let vc = view_coords(&m, "top").unwrap();
+        let r = layers(&m, &vc, &Opts { space: 3.0, pin_dia: 3.0, wall: 10.0, ..opts() }).unwrap();
+        let (plates, spacers): (Vec<&Sheet>, Vec<&Sheet>) = r.sheets.iter().partition(|s| !s.spacer);
+        assert_eq!(plates.iter().map(|s| s.z).collect::<Vec<_>>(), vec![0.0, 6.0, 12.0, 18.0, 24.0]);
+        assert!((r.height - 27.0).abs() < 1e-9);
+        // pins come with the space even when not ticked; spacer 3 + 2 × 3 = 9 mm
+        assert!(!r.no_pins && plates.iter().all(|s| s.pins.len() == 2));
+        assert_eq!(r.spacer_dia, 9.0);
+        // 2 pins × 4 gaps, one disc each
+        assert!(r.spacers_cut);
+        assert_eq!((r.posts.len(), spacers.len()), (8, 8));
+        // no glue between the sheets, so nothing to count
+        assert_eq!(r.no_touch, 0);
+        // back at its place in the model, each disc sits on a pin of the sheet below
+        let back = |s: &Sheet, p: Pt| [p[0] - s.shift[0], p[1] - s.shift[1]];
+        let pins: Vec<Pt> = plates[0].pins.iter().map(|p| back(plates[0], *p)).collect();
+        for d in &spacers {
+            let o = &d.outers[0];
+            let c = [o.iter().map(|p| p[0]).sum::<f64>() / o.len() as f64, o.iter().map(|p| p[1]).sum::<f64>() / o.len() as f64];
+            let c = back(d, c);
+            assert!(pins.iter().any(|p| (p[0] - c[0]).hypot(p[1] - c[1]) < 1e-6));
+            assert!([3.0, 9.0, 15.0, 21.0].contains(&d.z));
+            assert_eq!(d.holes.len(), 1);
+        }
+        // 4 mm air is no multiple of 3 mm: the columns are known, the discs are not cut
+        let r = layers(&m, &vc, &Opts { space: 4.0, pin_dia: 3.0, ..opts() }).unwrap();
+        assert!(!r.spacers_cut && !r.posts.is_empty());
+        assert!(r.sheets.iter().all(|s| !s.spacer));
+        // a small top: no room for two spacers, one rod in the middle
+        let m = boxes(&[[0.0, 0.0, 0.0, 40.0, 40.0, 9.0], [14.0, 14.0, 9.0, 26.0, 26.0, 21.0]]);
+        let vc = view_coords(&m, "top").unwrap();
+        let r = layers(&m, &vc, &Opts { space: 3.0, pin_dia: 3.0, ..opts() }).unwrap();
+        assert!(!r.no_pins && !r.overhang && r.sheets.iter().filter(|s| !s.spacer).all(|s| s.pins.len() == 1));
+        // a 9 mm spacer does not fit on the 12 mm top, the 3 mm rod does
+        let r = layers(&m, &vc, &Opts { space: 3.0, pin_dia: 6.0, ..opts() }).unwrap();
+        assert!(!r.no_pins && r.overhang);
+        // glued sheets keep wanting two pins
+        let r = layers(&m, &vc, &Opts { pins: true, pin_dia: 8.0, ..opts() }).unwrap();
+        assert!(r.no_pins);
+        let m = boxes(&[[0.0, 0.0, 0.0, 40.0, 40.0, 27.0]]);
+        let vc = view_coords(&m, "top").unwrap();
+        // 6 mm air: two discs per column
+        let r = layers(&m, &vc, &Opts { space: 6.0, pin_dia: 3.0, ..opts() }).unwrap();
+        let n = r.sheets.iter().filter(|s| !s.spacer).count();
+        assert_eq!(r.sheets.iter().filter(|s| s.spacer).count(), 2 * 2 * (n - 1));
     }
 
     #[test]
