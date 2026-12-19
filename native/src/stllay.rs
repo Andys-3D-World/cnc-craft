@@ -50,6 +50,10 @@ pub struct LayOpts {
     /// Dogbone-Ecken für die Fräse, mit Fräser-Durchmesser
     pub bone: bool,
     pub bone_dia: f64,
+    /// Gestapelt als Ringscheiben: nur ein Rand dieser Breite (mm), Boden und Deckel voll
+    pub ring: bool,
+    pub wall: f64,
+    pub solid_ends: bool,
 }
 
 pub const KINDS: [&str; 3] = ["stack", "radial", "grid"];
@@ -81,13 +85,17 @@ impl LayOpts {
             flare: flag("flare", true),
             bone: flag("bone", false),
             bone_dia: pos("boneDia", 3.0).min(20.0),
+            ring: flag("ring", false),
+            wall: pos("wall", 8.0).min(500.0),
+            solid_ends: flag("ends", true),
         }
     }
     pub fn stored_text(&self) -> String {
         let j = crate::picture::jn;
         json!({ "t": j(self.thick), "pin": j(self.pin_dia), "numbers": self.numbers, "outline": self.outline, "pins": self.pins, "kind": self.kind,
             "gx": j(self.grid_x), "gy": j(self.grid_y), "fan": j(self.fan), "rings": j(self.rings), "turn": j(self.turn), "play": j(self.play),
-            "gturn": j(self.grid_turn), "rod": j(self.rod), "depth": j(self.depth), "flare": self.flare, "bone": self.bone, "boneDia": j(self.bone_dia) })
+            "gturn": j(self.grid_turn), "rod": j(self.rod), "depth": j(self.depth), "flare": self.flare, "bone": self.bone, "boneDia": j(self.bone_dia),
+            "ring": self.ring, "wall": j(self.wall), "ends": self.solid_ends })
         .to_string()
     }
     /// Steckmodell statt gestapelter Schichten?
@@ -109,7 +117,8 @@ pub fn compute(m: &Model, vc: &View, scale: f64, o: &LayOpts, bed: [f64; 2], tx:
     let r = meshlayers::layers(
         &m.welded,
         vc,
-        &Opts { thickness: o.thick, scale, bed_w: bed[0], gap: 4.0, margin: MARGIN, numbers: o.numbers, outline: o.outline, pins: o.pins, pin_dia: o.pin_dia },
+        &Opts { thickness: o.thick, scale, bed_w: bed[0], gap: 4.0, margin: MARGIN, numbers: o.numbers, outline: o.outline, pins: o.pins, pin_dia: o.pin_dia,
+            wall: if o.ring { o.wall } else { 0.0 }, solid_ends: o.solid_ends },
     );
     let num = |v: f64| crate::jsmath::js_num(v);
     match r {
@@ -126,8 +135,12 @@ pub fn compute(m: &Model, vc: &View, scale: f64, o: &LayOpts, bed: [f64; 2], tx:
                 w.push(tx.tv("stl.lay.empty", &[("n", l.empty.to_string())]));
             }
             if l.no_pins {
-                w.push(tx.t("stl.lay.noPins"));
+                w.push(tx.t(if o.ring { "stl.lay.noPinsRing" } else { "stl.lay.noPins" }));
             }
+            if l.no_touch > 0 {
+                w.push(tx.tv("stl.lay.noTouch", &[("n", l.no_touch.to_string())]));
+            }
+            let info = if o.ring && l.saved > 0.0 { format!("{info} · {}", tx.tv("stl.lay.saved", &[("p", num((l.saved * 100.0).round()))])) } else { info };
             (Some(l), info, w)
         }
         Err(e) => (None, String::new(), vec![tx.tv(&format!("stl.lay.err.{e}"), &[("n", meshlayers::MAX_LAYERS.to_string())])]),
@@ -414,6 +427,15 @@ impl App {
                     };
                     match w.o.woven() {
                         None => {
+                            if ui.checkbox(&mut w.o.ring, tx.t("stl.lay.ring")).on_hover_text(tx.t("stl.lay.ringTip")).changed() {
+                                changed = true;
+                            }
+                            if w.o.ring {
+                                num(ui, &mut w.o.wall, "stl.lay.wall");
+                                if ui.checkbox(&mut w.o.solid_ends, tx.t("stl.lay.ends")).on_hover_text(tx.t("stl.lay.endsTip")).changed() {
+                                    changed = true;
+                                }
+                            }
                             for (v, k) in [(&mut w.o.numbers, "stl.lay.numbers"), (&mut w.o.outline, "stl.lay.outline"), (&mut w.o.pins, "stl.lay.pins")] {
                                 if ui.checkbox(v, tx.t(k)).changed() {
                                     changed = true;
@@ -633,6 +655,28 @@ mod tests {
     use crate::modelcore::{read, tests::{cube, stl_bytes}};
 
     #[test]
+    fn ring_slices_in_the_window() {
+        let tx = Texts::new("en");
+        let tris = cube(0.0, 0.0, 0.0, 60.0, 40.0, 30.0);
+        let (m, _) = read(&tx, "c.stl", &stl_bytes(&tris)).unwrap();
+        let vc = stlslice::view_coords(&m.welded, "top").unwrap();
+        let o = LayOpts { ring: true, wall: 7.0, solid_ends: false, pins: true, pin_dia: 3.0, ..LayOpts::load(None) };
+        let (l, info, warn) = compute(&m, &vc, 1.0, &o, [600.0, 600.0], &tx);
+        let l = l.unwrap();
+        // 60 × 40 with a 46 × 26 window: 49.8 % saved; the pins (3 mm + 1.5 mm each side) sit in the 7 mm wall
+        assert!(info.contains("50 %"), "{info}");
+        assert!(warn.is_empty(), "{warn:?}");
+        assert!(l.sheets.iter().all(|s| s.holes.len() == 1 && s.pins.len() == 2));
+        // a wall too thin for the pins
+        let o = LayOpts { wall: 2.0, ..o };
+        let (_, _, warn) = compute(&m, &vc, 1.0, &o, [600.0, 600.0], &tx);
+        assert_eq!(warn, vec![tx.t("stl.lay.noPinsRing")]);
+        // stored and loaded again
+        let back = LayOpts::load(Some(&serde_json::from_str(&o.stored_text()).unwrap()));
+        assert!(back.ring && back.wall == 2.0 && !back.solid_ends);
+    }
+
+    #[test]
     fn woven_kinds_and_their_texts() {
         let tx = Texts::new("en");
         let tris = cube(0.0, 0.0, 0.0, 60.0, 40.0, 30.0);
@@ -660,7 +704,7 @@ mod tests {
         for (l, _) in crate::texts::LANGS {
             let t = Texts::new(l);
             for k in ["stl.lay.kind", "stl.lay.gridX", "stl.lay.gridY", "stl.lay.fan", "stl.lay.rings", "stl.lay.turn", "stl.lay.play", "stl.lay.playTip", "stl.lay.names", "stl.lay.view3d",
-                "stl.lay.viewBed", "stl.lay.explode", "stl.lay.infoW", "stl.lay.loose", "stl.lay.doneW", "stl.lay.err.count", "stl.lay.err.manyPlates", "stl.lay.err.empty", "stl.lay.err.clip", "stl.lay.gridTurn", "stl.lay.rod", "stl.lay.rodTip", "stl.lay.depthGrid", "stl.lay.depthFan", "stl.lay.depthTip", "stl.lay.flare", "stl.lay.flareTip", "stl.lay.bone", "stl.lay.boneTip", "stl.lay.boneDia", "stl.lay.boneWide", "stl.lay.loneParts", "stl.lay.thinFinger", "stl.lay.weak", "stl.lay.step", "stl.lay.stepAll", "stl.lay.stepOf"]
+                "stl.lay.viewBed", "stl.lay.explode", "stl.lay.infoW", "stl.lay.loose", "stl.lay.doneW", "stl.lay.err.count", "stl.lay.err.manyPlates", "stl.lay.err.empty", "stl.lay.err.clip", "stl.lay.gridTurn", "stl.lay.rod", "stl.lay.rodTip", "stl.lay.depthGrid", "stl.lay.depthFan", "stl.lay.depthTip", "stl.lay.flare", "stl.lay.flareTip", "stl.lay.bone", "stl.lay.boneTip", "stl.lay.boneDia", "stl.lay.boneWide", "stl.lay.loneParts", "stl.lay.thinFinger", "stl.lay.weak", "stl.lay.step", "stl.lay.stepAll", "stl.lay.stepOf", "stl.lay.ring", "stl.lay.ringTip", "stl.lay.wall", "stl.lay.ends", "stl.lay.endsTip", "stl.lay.noTouch", "stl.lay.saved", "stl.lay.noPinsRing"]
             {
                 assert!(t.has(k), "{l} {k}");
             }

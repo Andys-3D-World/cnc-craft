@@ -6,7 +6,8 @@
 //! der nächsten Platte als Anreiß-Linie (nur dort, wo er auf dieser Platte liegt) und zwei Passstift-Löcher, die durch
 //! alle Platten gehen. Nur Rechnung, keine Oberfläche (die ist src-ui/stllayw.rs).
 
-use crate::polyoffset::point_in_poly;
+use crate::polyclip::{self, Multi, Op};
+use crate::polyoffset::{offset_polygon, point_in_poly};
 use crate::singleline::{trace, TextParams};
 use crate::stlslice::{slab_index, slice_mesh, View, Welded};
 
@@ -29,6 +30,10 @@ pub struct Opts {
     pub outline: bool,
     pub pins: bool,
     pub pin_dia: f64,
+    /// Ringscheiben: nur ein Rand dieser Breite bleibt stehen, die Mitte fällt weg (mm, 0 = volle Platten)
+    pub wall: f64,
+    /// bei Ringscheiben: unterste und oberste Platte bleiben voll (Boden und Deckel)
+    pub solid_ends: bool,
 }
 
 pub type Pt = [f64; 2];
@@ -64,6 +69,10 @@ pub struct Layers {
     pub empty: usize,
     /// breiter als das Bett
     pub too_wide: bool,
+    /// Ringscheiben: eingesparter Anteil des Materials (0 … 1)
+    pub saved: f64,
+    /// Ringscheiben: Platten, deren Rand die nächste Platte nirgends berührt (dort hält kein Leim)
+    pub no_touch: usize,
 }
 
 fn area(p: &[Pt]) -> f64 {
@@ -93,6 +102,56 @@ pub fn clearance(p: Pt, s: &Sheet) -> f64 {
     } else {
         -d
     }
+}
+
+/// Material einer Platte als Flächen (jeder Umriss mit den Löchern darin)
+fn material(s: &Sheet) -> Multi {
+    let all: Multi = s.outers.iter().map(|o| vec![o.clone()]).collect();
+    if s.holes.is_empty() || all.is_empty() {
+        return all;
+    }
+    let holes: Multi = s.holes.iter().map(|h| vec![h.clone()]).collect();
+    polyclip::run(Op::Difference, &[all.clone(), holes]).unwrap_or(all)
+}
+
+fn multi_area(m: &Multi) -> f64 {
+    m.iter().map(|p| p.iter().enumerate().map(|(i, r)| if i == 0 { area(r).abs() } else { -area(r).abs() }).sum::<f64>()).sum()
+}
+
+/// Ringscheibe: von der Platte bleibt nur ein Rand der Breite `wall` stehen. Teile, die schmaler sind als zwei
+/// Wände, bleiben voll (dort ist nichts zum Aushöhlen).
+fn ring_of(s: &Sheet, wall: f64) -> Option<(Vec<Vec<Pt>>, Vec<Vec<Pt>>)> {
+    let mut inner: Multi = vec![];
+    for o in &s.outers {
+        for q in offset_polygon(o, -wall, 0.05) {
+            if area(&q).abs() >= 1.0 {
+                inner.push(vec![q]);
+            }
+        }
+    }
+    if inner.is_empty() {
+        return None;
+    }
+    let mut grown: Multi = vec![];
+    for h in &s.holes {
+        for q in offset_polygon(h, wall, 0.05) {
+            grown.push(vec![q]);
+        }
+    }
+    if !grown.is_empty() {
+        inner = polyclip::run(Op::Difference, &[inner, grown]).ok()?;
+    }
+    let ring = polyclip::run(Op::Difference, &[material(s), inner]).ok()?;
+    let (mut outers, mut holes) = (vec![], vec![]);
+    for p in ring {
+        for (i, r) in p.into_iter().enumerate() {
+            if r.len() < 3 || area(&r).abs() < 1.0 {
+                continue;
+            }
+            if i == 0 { outers.push(r) } else { holes.push(r) }
+        }
+    }
+    (!outers.is_empty()).then_some((outers, holes))
 }
 
 /// wie viele Platten ein Modell braucht
@@ -305,6 +364,29 @@ pub fn layers(m: &Welded, vc: &View, o: &Opts) -> Result<Layers, String> {
         out.sheets.push(sh);
     }
     out.empty = out.sheets.iter().filter(|s| s.outers.is_empty()).count();
+    if o.wall > 0.0 {
+        let full: Vec<usize> = (0..out.sheets.len()).filter(|i| !out.sheets[*i].outers.is_empty()).collect();
+        let before: f64 = out.sheets.iter().map(|s| multi_area(&material(s))).sum();
+        for (k, i) in full.iter().enumerate() {
+            if o.solid_ends && (k == 0 || k + 1 == full.len()) {
+                continue;
+            }
+            if let Some((outers, holes)) = ring_of(&out.sheets[*i], o.wall) {
+                out.sheets[*i].outers = outers;
+                out.sheets[*i].holes = holes;
+            }
+        }
+        let after: f64 = out.sheets.iter().map(|s| multi_area(&material(s))).sum();
+        out.saved = if before > 0.0 { (1.0 - after / before).clamp(0.0, 1.0) } else { 0.0 };
+        // Leimfläche zur nächsten Platte
+        for w in full.windows(2) {
+            let (a, b) = (material(&out.sheets[w[0]]), material(&out.sheets[w[1]]));
+            let touch = polyclip::run(Op::Intersection, &[a, b]).map(|m| multi_area(&m)).unwrap_or(0.0);
+            if touch < 1.0 {
+                out.no_touch += 1;
+            }
+        }
+    }
     // Anreiß-Linien: Umriss der nächsten Platte
     if o.outline {
         for i in 0..out.sheets.len().saturating_sub(1) {
@@ -399,7 +481,49 @@ mod tests {
         w
     }
     fn opts() -> Opts {
-        Opts { thickness: 3.0, scale: 1.0, bed_w: 200.0, gap: 5.0, margin: 10.0, numbers: false, outline: false, pins: false, pin_dia: 4.0 }
+        Opts { thickness: 3.0, scale: 1.0, bed_w: 200.0, gap: 5.0, margin: 10.0, numbers: false, outline: false, pins: false, pin_dia: 4.0, wall: 0.0, solid_ends: false }
+    }
+
+    #[test]
+    fn ring_slices_keep_only_a_wall() {
+        let m = boxes(&[[0.0, 0.0, 0.0, 40.0, 20.0, 15.0]]);
+        let vc = view_coords(&m, "top").unwrap();
+        let r = layers(&m, &vc, &Opts { wall: 4.0, ..opts() }).unwrap();
+        assert_eq!(r.sheets.len(), 5);
+        for sh in &r.sheets {
+            // a 40 × 20 frame with a 32 × 12 window
+            assert_eq!(sh.outers.len(), 1);
+            assert_eq!(sh.holes.len(), 1);
+            assert!((area(&sh.outers[0]).abs() - 800.0).abs() < 1e-6);
+            assert!((area(&sh.holes[0]).abs() - 384.0).abs() < 1e-6);
+        }
+        assert!((r.saved - 384.0 / 800.0).abs() < 1e-9);
+        assert_eq!(r.no_touch, 0);
+        // solid ends: bottom and top stay whole
+        let r = layers(&m, &vc, &Opts { wall: 4.0, solid_ends: true, ..opts() }).unwrap();
+        let holes: Vec<usize> = r.sheets.iter().map(|s| s.holes.len()).collect();
+        assert_eq!(holes, vec![0, 1, 1, 1, 0]);
+        assert!((r.saved - 3.0 * 384.0 / 4000.0).abs() < 1e-9);
+        // wider than half the part: nothing to hollow, the sheet stays whole
+        let r = layers(&m, &vc, &Opts { wall: 12.0, ..opts() }).unwrap();
+        assert!(r.sheets.iter().all(|s| s.holes.is_empty()) && r.saved == 0.0);
+    }
+
+    #[test]
+    fn ring_slices_find_rings_that_do_not_touch() {
+        // a 40 × 40 block, on top a 6 × 6 block in the middle: it stands in the window of the ring below
+        let m = boxes(&[[0.0, 0.0, 0.0, 40.0, 40.0, 6.0], [17.0, 17.0, 6.0, 23.0, 23.0, 9.0]]);
+        let vc = view_coords(&m, "top").unwrap();
+        let r = layers(&m, &vc, &Opts { wall: 3.0, ..opts() }).unwrap();
+        assert_eq!(r.sheets.len(), 3);
+        // narrower than two walls: stays whole
+        assert!(r.sheets[2].holes.is_empty());
+        assert_eq!(r.no_touch, 1);
+        // with a solid lid the stack holds together
+        let r = layers(&m, &vc, &Opts { wall: 3.0, solid_ends: true, ..opts() }).unwrap();
+        assert_eq!(r.no_touch, 1, "the middle ring still misses the small block");
+        let solid = layers(&m, &vc, &opts()).unwrap();
+        assert_eq!(solid.no_touch, 0, "only counted for ring slices");
     }
 
     #[test]
