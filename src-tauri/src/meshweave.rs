@@ -12,7 +12,7 @@
 //! Nur Rechnung, keine Oberfläche (die ist native/src/stllay.rs). Achsen wie im Fenster „3D-Modell in Schichten“:
 //! u, v liegen, w ist oben.
 
-use crate::meshlayers::{arrange, label_spot, number_lines, Layers, Opts, Sheet};
+use crate::meshlayers::{arrange, clearance, label_spot, number_lines, Layers, Opts, Sheet};
 use crate::polyclip::{self, Multi, Op, Poly};
 use crate::polyoffset::point_in_poly;
 use crate::stlslice::{slab_index, slice_mesh, View, Welded};
@@ -45,6 +45,16 @@ pub struct WOpts {
     pub count_b: usize,
     /// Fächer: Drehung der ersten Scheibe (Grad, 0 = in Richtung +u)
     pub turn: f64,
+    /// Gitter: Drehung um die Hochachse (Grad)
+    pub grid_turn: f64,
+    /// Fächer: Loch für eine Stange durch die Mitte der Ringe (Durchmesser mm, 0 = keins)
+    pub rod: f64,
+    /// Anteil jeder Kreuzung, der aus der A-Scheibe geschnitten wird (0,2 … 0,8; 0,5 = bis zur Mitte)
+    pub ratio: f64,
+    /// Einführschräge am Schlitzeingang
+    pub flare: bool,
+    /// Dogbone-Ecken für einen Fräser mit diesem Durchmesser (mm, 0 = keine)
+    pub bone_dia: f64,
     pub numbers: bool,
     pub bed_w: f64,
     pub gap: f64,
@@ -63,8 +73,7 @@ pub struct Place {
 /// ein Teil im fertigen Modell (Umriss und Löcher in Platten-Koordinaten)
 #[derive(Clone, Debug)]
 pub struct Part3 {
-    /// Name wie auf dem Bett (für Prüfungen und spätere Beschriftung in 3D)
-    #[allow(dead_code)]
+    /// Name wie auf dem Bett
     pub name: String,
     pub rings: Poly,
     pub at: Place,
@@ -82,6 +91,14 @@ pub struct Weave {
     pub slots: usize,
     /// Scheiben ohne einen einzigen Schlitz (halten nicht)
     pub loose: usize,
+    /// Stücke, die an keinem Schlitz hängen (z. B. ein abgetrenntes Ohr)
+    pub loose_parts: Vec<String>,
+    /// Kreuzungen, bei denen neben dem Schlitz weniger als die Materialdicke stehen bleibt
+    pub weak: usize,
+    /// schmalster Steg zwischen zwei Schlitzen (mm)
+    pub finger: Option<f64>,
+    /// Reihenfolge beim Zusammenbau (Nummern in `parts`)
+    pub order: Vec<usize>,
 }
 
 struct Plane {
@@ -98,6 +115,8 @@ struct Plate {
     area: Multi,
     cuts: Vec<Poly>,
     cells: Vec<Poly>,
+    /// geschlossene Enden der Schlitze (zum Prüfen, ob jedes Stück hängt)
+    ends: Vec<[f64; 2]>,
 }
 
 /// so weit reichen die Felder (mm) – größer als jedes Modell
@@ -221,22 +240,61 @@ fn common(a: &[(f64, f64)], b: &[(f64, f64)]) -> Vec<(f64, f64)> {
     out
 }
 
-/// Schlitz entlang der Geraden von t0 bis t1, halbe Breite hw
-fn slot(p: [f64; 2], d: [f64; 2], t0: f64, t1: f64, hw: f64) -> Poly {
-    let at = |t: f64, s: f64| [p[0] + d[0] * t - d[1] * s, p[1] + d[1] * t + d[0] * s];
-    vec![vec![at(t0, -hw), at(t1, -hw), at(t1, hw), at(t0, hw)]]
+/// Form eines Schlitzes: geschlossenes Ende `closed`, Rand des Materials `edge`, Ende hinter dem Rand `far`
+/// (alles als t entlang der Geraden p + t·d), halbe Breite hw. Dazu Einführschräge und Dogbone-Ecken.
+struct SlotShape {
+    hw: f64,
+    /// Einführschräge: so viel breiter je Seite am Rand, und so lang
+    flare: f64,
+    flare_len: f64,
+    /// Fräser-Radius für die Dogbone-Ecken am geschlossenen Ende (0 = keine)
+    bone: f64,
 }
 
-/// Schlitz bis über den Rand hinaus: so weit, dass er sicher offen ist, aber nicht in das nächste Stück Material
-fn reach(runs: &[(f64, f64)], mid: f64, up: bool, w: f64) -> f64 {
+fn circle(c: [f64; 2], r: f64) -> Poly {
+    vec![(0..40)
+        .map(|i| {
+            let a = std::f64::consts::TAU * i as f64 / 40.0;
+            [c[0] + r * a.cos(), c[1] + r * a.sin()]
+        })
+        .collect()]
+}
+
+/// Flächen, die abgezogen werden (Schlitz, dazu die Kreise der Dogbone-Ecken)
+fn slot_cuts(p: [f64; 2], d: [f64; 2], closed: f64, edge: f64, far: f64, sh: &SlotShape) -> Vec<Poly> {
+    let at = |t: f64, s: f64| [p[0] + d[0] * t - d[1] * s, p[1] + d[1] * t + d[0] * s];
+    let sg = if far >= closed { 1.0 } else { -1.0 };
+    let hw = sh.hw;
+    let ring = if sh.flare > 0.0 {
+        let fl = sh.flare_len.min((edge - closed).abs() / 2.0);
+        let f = sh.flare;
+        vec![at(closed, -hw), at(edge - sg * fl, -hw), at(edge, -hw - f), at(far, -hw - f), at(far, hw + f), at(edge, hw + f), at(edge - sg * fl, hw), at(closed, hw)]
+    } else {
+        vec![at(closed, -hw), at(far, -hw), at(far, hw), at(closed, hw)]
+    };
+    let mut out = vec![vec![ring]];
+    if sh.bone > 0.0 {
+        // Fräser-Kreis im Schlitz, schräg in die Ecke geschoben, bis sein Rand die Ecke erreicht: so wird die Ecke
+        // ganz frei und das andere Teil steckt bis zum Ende
+        let k = sh.bone / std::f64::consts::SQRT_2;
+        for s in [-1.0, 1.0] {
+            out.push(circle(at(closed + sg * k, s * (hw - k)), sh.bone * 1.02));
+        }
+    }
+    out
+}
+
+/// Schlitz bis über den Rand hinaus: Rand des Materials und Ende hinter dem Rand – so weit, dass er sicher offen ist,
+/// aber nicht in das nächste Stück Material
+fn reach(runs: &[(f64, f64)], mid: f64, up: bool, w: f64) -> (f64, f64) {
     let room = 2.0 * w + 2.0;
-    let Some(k) = runs.iter().position(|r| r.0 <= mid && mid <= r.1) else { return mid };
+    let Some(k) = runs.iter().position(|r| r.0 <= mid && mid <= r.1) else { return (mid, mid) };
     if up {
         let next = runs.get(k + 1).map_or(f64::INFINITY, |r| (r.0 - runs[k].1) / 2.0);
-        runs[k].1 + room.min(next)
+        (runs[k].1, runs[k].1 + room.min(next))
     } else {
         let prev = if k > 0 { (runs[k].0 - runs[k - 1].1) / 2.0 } else { f64::INFINITY };
-        runs[k].0 - room.min(prev)
+        (runs[k].0, runs[k].0 - room.min(prev))
     }
 }
 
@@ -252,6 +310,16 @@ pub fn axis_gap(count: usize, thickness: f64, play: f64) -> f64 {
     }
     let step = std::f64::consts::TAU / count as f64;
     (thickness / 2.0 + play) / (step / 2.0).tan() + 0.5
+}
+
+/// Kreuzung zweier Platten: Gerade in A und in B, Stücke im Material
+struct Cross {
+    a: usize,
+    b: usize,
+    pa: [f64; 2],
+    da: [f64; 2],
+    pb: [f64; 2],
+    db: [f64; 2],
 }
 
 pub fn weave(m: &Welded, vc: &View, o: &WOpts) -> Result<Weave, String> {
@@ -277,54 +345,68 @@ pub fn weave(m: &Welded, vc: &View, o: &WOpts) -> Result<Weave, String> {
             hi[i] = hi[i].max(p[i]);
         }
     }
-    let w = o.thickness + o.play.max(0.0);
+    let play = o.play.max(0.0);
+    let w = o.thickness + play;
     let hw = w / 2.0;
+    let sh = SlotShape {
+        hw,
+        flare: if o.flare { (o.thickness * 0.15).clamp(0.2, 0.6) } else { 0.0 },
+        flare_len: o.thickness * 0.6,
+        bone: if o.bone_dia > 0.0 { o.bone_dia / 2.0 } else { 0.0 },
+    };
+    // Anteil der Kreuzung, den die A-Scheibe ausgeschnitten bekommt
+    let ratio = if o.ratio.is_finite() { o.ratio.clamp(0.2, 0.8) } else { 0.5 };
     let mut out = Weave::default();
     let mut open = 0;
     let mut plates: Vec<Plate> = vec![];
-    // Kreuzungen: (Scheibe A, Scheibe B, Gerade in A, Gerade in B)
+    let mut crosses: Vec<Cross> = vec![];
     let up = [0.0, 0.0, 1.0];
+    // kleinste Stege zwischen zwei Schlitzen (mm)
+    let mut finger = f64::INFINITY;
+    let na;
     match o.kind {
         Kind::Grid => {
-            let xs = spread(lo[0], hi[0], o.count_a);
-            let ys = spread(lo[1], hi[1], o.count_b);
-            for (i, x) in xs.iter().enumerate() {
-                plates.push(Plate { name: format!("A{}", i + 1), plane: Plane { c: [*x, 0.0, 0.0], a: [0.0, 1.0, 0.0], b: up, n: [1.0, 0.0, 0.0] }, area: vec![], cuts: vec![], cells: vec![] });
+            let f = o.grid_turn.to_radians();
+            let (ex, ey) = ([f.cos(), f.sin()], [-f.sin(), f.cos()]);
+            let along = |e: [f64; 2]| pts.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), p| {
+                let s = p[0] * e[0] + p[1] * e[1];
+                (a.min(s), b.max(s))
+            });
+            let (rx, ry) = (along(ex), along(ey));
+            let xs = spread(rx.0, rx.1, o.count_a);
+            let ys = spread(ry.0, ry.1, o.count_b);
+            for (i, s) in xs.iter().enumerate() {
+                let plane = Plane { c: [ex[0] * s, ex[1] * s, 0.0], a: [ey[0], ey[1], 0.0], b: up, n: [ex[0], ex[1], 0.0] };
+                plates.push(Plate { name: format!("A{}", i + 1), plane, area: vec![], cuts: vec![], cells: strips(&ys, true), ends: vec![] });
             }
-            for (j, y) in ys.iter().enumerate() {
-                plates.push(Plate { name: format!("B{}", j + 1), plane: Plane { c: [0.0, *y, 0.0], a: [1.0, 0.0, 0.0], b: up, n: [0.0, -1.0, 0.0] }, area: vec![], cuts: vec![], cells: vec![] });
+            for (j, s) in ys.iter().enumerate() {
+                let plane = Plane { c: [ey[0] * s, ey[1] * s, 0.0], a: [ex[0], ex[1], 0.0], b: up, n: [-ey[0], -ey[1], 0.0] };
+                plates.push(Plate { name: format!("B{}", j + 1), plane, area: vec![], cuts: vec![], cells: strips(&xs, true), ends: vec![] });
             }
             for p in plates.iter_mut() {
                 let (a, op) = section(m, &pts, &p.plane);
                 p.area = a;
                 open += op;
             }
-            let na = xs.len();
-            for (i, p) in plates.iter_mut().enumerate() {
-                p.cells = if i < na { strips(&ys, true) } else { strips(&xs, true) };
-            }
+            na = xs.len();
             for i in 0..na {
                 for j in 0..ys.len() {
-                    // senkrechte Gerade bei (x_i, y_j): in A bei u = y, in B bei u = x; t = Höhe
-                    let (pa, pb) = ([ys[j], 0.0], [xs[i], 0.0]);
-                    let ra = line_runs(&plates[i].area, pa, [0.0, 1.0]);
-                    let rb = line_runs(&plates[na + j].area, pb, [0.0, 1.0]);
-                    for (t0, t1) in common(&ra, &rb) {
-                        if t1 - t0 < MIN_CROSS {
-                            continue;
-                        }
-                        let mid = (t0 + t1) / 2.0;
-                        // A von oben bis zur Mitte, B von unten bis zur Mitte
-                        plates[i].cuts.push(slot(pa, [0.0, 1.0], mid, reach(&ra, mid, true, w), hw));
-                        plates[na + j].cuts.push(slot(pb, [0.0, 1.0], reach(&rb, mid, false, w), mid, hw));
-                        out.slots += 1;
-                    }
+                    // senkrechte Gerade: in A bei u = y_j, in B bei u = x_i; t = Höhe
+                    crosses.push(Cross { a: i, b: na + j, pa: [ys[j], 0.0], da: [0.0, 1.0], pb: [xs[i], 0.0], db: [0.0, 1.0] });
                 }
+            }
+            // Stege: Abstand der Nachbarn minus Schlitz
+            if ys.len() > 1 {
+                finger = finger.min(ys[1] - ys[0] - w);
+            }
+            if xs.len() > 1 {
+                finger = finger.min(xs[1] - xs[0] - w);
             }
         }
         Kind::Radial => {
             let (cx, cy) = ((lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0);
-            let r0 = axis_gap(o.count_a, o.thickness, o.play.max(0.0));
+            let rod = o.rod.max(0.0);
+            let r0 = axis_gap(o.count_a, o.thickness, play).max(if rod > 0.0 { rod / 2.0 + play + 0.5 } else { 0.0 });
             let big = (hi[0] - lo[0]).hypot(hi[1] - lo[1]) + (hi[2] - lo[2]) + 100.0;
             let dirs: Vec<[f64; 2]> = (0..o.count_a)
                 .map(|i| {
@@ -332,6 +414,7 @@ pub fn weave(m: &Welded, vc: &View, o: &WOpts) -> Result<Weave, String> {
                     [t.cos(), t.sin()]
                 })
                 .collect();
+            let zs = spread(lo[2], hi[2], o.count_b);
             for (i, d) in dirs.iter().enumerate() {
                 let plane = Plane { c: [cx, cy, 0.0], a: [d[0], d[1], 0.0], b: up, n: [d[1], -d[0], 0.0] };
                 let (a, op) = section(m, &pts, &plane);
@@ -339,48 +422,79 @@ pub fn weave(m: &Welded, vc: &View, o: &WOpts) -> Result<Weave, String> {
                 // nur die Hälfte in Blickrichtung, ab dem Abstand zur Achse
                 let half: Multi = vec![vec![vec![[r0, lo[2] - big], [big, lo[2] - big], [big, hi[2] + big], [r0, hi[2] + big]]]];
                 let area = if a.is_empty() { a } else { polyclip::run(Op::Intersection, &[a, half]).map_err(|_| "clip".to_string())? };
-                plates.push(Plate { name: format!("A{}", i + 1), plane, area, cuts: vec![], cells: vec![] });
+                plates.push(Plate { name: format!("A{}", i + 1), plane, area, cuts: vec![], cells: strips(&zs, false), ends: vec![] });
             }
-            let zs = spread(lo[2], hi[2], o.count_b);
             for (j, z) in zs.iter().enumerate() {
                 let plane = Plane { c: [cx, cy, *z], a: [1.0, 0.0, 0.0], b: [0.0, 1.0, 0.0], n: up };
                 let (a, op) = section(m, &pts, &plane);
                 open += op;
-                plates.push(Plate { name: format!("B{}", j + 1), plane, area: a, cuts: vec![], cells: vec![] });
+                // Loch für eine Stange durch die Mitte
+                let cuts = if rod > 0.0 && !a.is_empty() { vec![circle([0.0, 0.0], rod / 2.0 + play / 2.0)] } else { vec![] };
+                plates.push(Plate { name: format!("B{}", j + 1), plane, area: a, cuts, cells: sectors(&dirs), ends: vec![] });
             }
-            let na = dirs.len();
-            for (i, p) in plates.iter_mut().enumerate() {
-                p.cells = if i < na { strips(&zs, false) } else { sectors(&dirs) };
-            }
+            na = dirs.len();
             for (i, d) in dirs.iter().enumerate() {
                 for (j, z) in zs.iter().enumerate() {
                     // Strahl von der Achse nach außen: in A waagerecht auf Höhe z, im Ring in Richtung d; t = Abstand
-                    let (pa, pb) = ([0.0, *z], [0.0, 0.0]);
-                    let ra = line_runs(&plates[i].area, pa, [1.0, 0.0]);
-                    let rb = line_runs(&plates[na + j].area, pb, *d);
-                    for (t0, t1) in common(&ra, &rb) {
-                        if t1 - t0 < MIN_CROSS {
-                            continue;
-                        }
-                        let mid = (t0 + t1) / 2.0;
-                        // Scheibe von innen bis zur Mitte, Ring von außen bis zur Mitte
-                        plates[i].cuts.push(slot(pa, [1.0, 0.0], reach(&ra, mid, false, w), mid, hw));
-                        plates[na + j].cuts.push(slot(pb, *d, mid, reach(&rb, mid, true, w), hw));
-                        out.slots += 1;
-                    }
+                    crosses.push(Cross { a: i, b: na + j, pa: [0.0, *z], da: [1.0, 0.0], pb: [0.0, 0.0], db: *d });
                 }
+            }
+            if zs.len() > 1 {
+                finger = finger.min(zs[1] - zs[0] - w);
             }
         }
     }
+    for c in &crosses {
+        let ra = line_runs(&plates[c.a].area, c.pa, c.da);
+        let rb = line_runs(&plates[c.b].area, c.pb, c.db);
+        for (t0, t1) in common(&ra, &rb) {
+            let len = t1 - t0;
+            if len < MIN_CROSS {
+                continue;
+            }
+            // Gitter: A von oben, B von unten. Fächer: Scheibe (A) von innen, Ring (B) von außen
+            let (a_up, cut_a) = match o.kind {
+                Kind::Grid => (true, len * ratio),
+                Kind::Radial => (false, len * ratio),
+            };
+            let mid = if a_up { t1 - cut_a } else { t0 + cut_a };
+            let (ea, fa) = reach(&ra, mid, a_up, w);
+            let (eb, fb) = reach(&rb, mid, !a_up, w);
+            plates[c.a].cuts.extend(slot_cuts(c.pa, c.da, mid, ea, fa, &sh));
+            plates[c.b].cuts.extend(slot_cuts(c.pb, c.db, mid, eb, fb, &sh));
+            let at = |p: [f64; 2], d: [f64; 2]| [p[0] + d[0] * mid, p[1] + d[1] * mid];
+            plates[c.a].ends.push(at(c.pa, c.da));
+            plates[c.b].ends.push(at(c.pb, c.db));
+            // was neben dem Schlitz stehen bleibt: dünner als das Material bricht leicht
+            if len.min(cut_a).min(len - cut_a) < o.thickness {
+                out.weak += 1;
+            }
+            if o.kind == Kind::Radial && na > 1 {
+                // Stege des Rings zwischen zwei Schlitzen, an ihrem inneren Ende gemessen
+                let step = std::f64::consts::TAU / na as f64;
+                finger = finger.min(2.0 * mid * (step / 2.0).min(std::f64::consts::FRAC_PI_2).sin() - w);
+            }
+            out.slots += 1;
+        }
+    }
+    out.finger = if finger.is_finite() && out.slots > 0 { Some(finger.max(0.0)) } else { None };
     let mut sheets: Vec<Sheet> = vec![];
-    for p in plates {
+    let mut fam_b: Vec<usize> = vec![];
+    let mut fam_a: Vec<usize> = vec![];
+    for (pi, p) in plates.into_iter().enumerate() {
         if p.area.is_empty() {
             continue;
         }
-        if p.cuts.is_empty() {
+        if p.ends.is_empty() {
             out.loose += 1;
         }
-        let area = if p.cuts.is_empty() { p.area } else { polyclip::run(Op::Difference, &[p.area, p.cuts]).map_err(|_| "clip".to_string())? };
+        let area = if p.cuts.is_empty() {
+            p.area
+        } else {
+            let mut list: Vec<Multi> = vec![p.area];
+            list.extend(p.cuts.iter().map(|c| vec![c.clone()]));
+            polyclip::run(Op::Difference, &list).map_err(|_| "clip".to_string())?
+        };
         let mut pieces: Vec<Poly> = area.into_iter().filter(|q| q.first().is_some_and(|r| r.len() >= 3 && ring_area(r).abs() >= 1.0)).collect();
         // größtes Stück zuerst; mehrere Stücke einer Scheibe heißen A3a, A3b …
         pieces.sort_by(|a, b| ring_area(&b[0]).abs().total_cmp(&ring_area(&a[0]).abs()));
@@ -389,10 +503,15 @@ pub fn weave(m: &Welded, vc: &View, o: &WOpts) -> Result<Weave, String> {
             let name = if many { format!("{}{}", p.name, (b'a' + (q % 26) as u8) as char) } else { p.name.clone() };
             let pl = &p.plane;
             let o3 = [0, 1, 2].map(|i| pl.c[i] - pl.n[i] * o.thickness / 2.0);
-            out.parts.push(Part3 { name: name.clone(), rings: piece.clone(), at: Place { o: o3, u: pl.a, v: pl.b, n: pl.n }, cells: p.cells.clone() });
-            let mut it = piece.into_iter();
+            let mut it = piece.clone().into_iter();
             let outer = it.next().unwrap_or_default();
-            let mut s = Sheet { no: sheets.len() + 1, name, outers: vec![outer], holes: it.collect(), ..Default::default() };
+            let mut s = Sheet { no: sheets.len() + 1, name: name.clone(), outers: vec![outer], holes: it.collect(), ..Default::default() };
+            // hängt dieses Stück an einem Schlitz? (das geschlossene Ende liegt auf seinem Rand)
+            if !p.ends.is_empty() && !p.ends.iter().any(|e| clearance(*e, &s).abs() < hw * 0.5) {
+                out.loose_parts.push(name.clone());
+            }
+            if pi < na { &mut fam_a } else { &mut fam_b }.push(out.parts.len());
+            out.parts.push(Part3 { name: name.clone(), rings: piece, at: Place { o: o3, u: pl.a, v: pl.b, n: pl.n }, cells: p.cells.clone() });
             if o.numbers {
                 if let Some((at, room)) = label_spot(&s) {
                     s.number = number_lines(&s.name, at, room);
@@ -404,6 +523,8 @@ pub fn weave(m: &Welded, vc: &View, o: &WOpts) -> Result<Weave, String> {
     if sheets.is_empty() {
         return Err("empty".into());
     }
+    // Zusammenbau: erst die B-Teile (Gitter: Schlitze nach oben aufstellen; Fächer: Ringe), dann die A-Teile
+    out.order = fam_b.into_iter().chain(fam_a).collect();
     out.layers = Layers { sheets, open, ..Default::default() };
     let lay = Opts { thickness: o.thickness, scale: o.scale, bed_w: o.bed_w, gap: o.gap, margin: o.margin, numbers: o.numbers, outline: false, pins: false, pin_dia: 0.0 };
     arrange(&mut out.layers, &lay);
@@ -467,7 +588,7 @@ mod tests {
     }
 
     fn opts(kind: Kind, a: usize, b: usize) -> WOpts {
-        WOpts { kind, thickness: 3.0, scale: 1.0, play: 0.0, count_a: a, count_b: b, turn: 0.0, numbers: false, bed_w: 600.0, gap: 4.0, margin: 10.0 }
+        WOpts { kind, thickness: 3.0, scale: 1.0, play: 0.0, count_a: a, count_b: b, turn: 0.0, grid_turn: 0.0, rod: 0.0, ratio: 0.5, flare: false, bone_dia: 0.0, numbers: false, bed_w: 600.0, gap: 4.0, margin: 10.0 }
     }
 
     fn area_of(s: &Sheet) -> f64 {
@@ -481,9 +602,9 @@ mod tests {
         assert_eq!(r, vec![(0.0, 4.0), (6.0, 10.0)]);
         assert_eq!(common(&r, &[(2.0, 8.0)]), vec![(2.0, 4.0), (6.0, 8.0)]);
         // the slot of the lower piece may reach at most half way into the gap
-        assert_eq!(reach(&r, 2.0, true, 3.0), 5.0);
-        assert_eq!(reach(&r, 8.0, true, 3.0), 18.0);
-        assert_eq!(reach(&r, 8.0, false, 3.0), 5.0);
+        assert_eq!(reach(&r, 2.0, true, 3.0), (4.0, 5.0));
+        assert_eq!(reach(&r, 8.0, true, 3.0), (10.0, 18.0));
+        assert_eq!(reach(&r, 8.0, false, 3.0), (6.0, 5.0));
     }
 
     #[test]
@@ -568,6 +689,78 @@ mod tests {
         let r = weave(&m, &view(&m), &opts(Kind::Grid, 2, 1)).unwrap();
         assert_eq!(r.parts[0].cells.len(), 2);
         assert_eq!(r.parts[2].cells.len(), 3);
+    }
+
+    fn join(mut m: Welded, n: Welded) -> Welded {
+        let off = m.x.len() as u32;
+        m.x.extend(n.x);
+        m.y.extend(n.y);
+        m.z.extend(n.z);
+        m.tris.extend(n.tris.iter().map(|t| t + off));
+        m
+    }
+
+    fn part<'a>(r: &'a Weave, name: &str) -> &'a Part3 {
+        r.parts.iter().find(|p| p.name == name).unwrap()
+    }
+
+    #[test]
+    fn slot_depth_flare_and_dogbones() {
+        let m = cuboid([0.0, 0.0, 0.0, 60.0, 40.0, 30.0]);
+        let vc = view(&m);
+        let inside = |r: &Weave, n: &str, u: f64, v: f64| point_in_poly(u, v, &part(r, n).rings[0]);
+        // depth 30 %: A is cut from 21 to 30, B from 0 to 21
+        let r = weave(&m, &vc, &WOpts { ratio: 0.3, ..opts(Kind::Grid, 1, 1) }).unwrap();
+        assert!(inside(&r, "A1", 20.0, 20.0) && !inside(&r, "A1", 20.0, 22.0));
+        assert!(!inside(&r, "B1", 30.0, 20.0) && inside(&r, "B1", 30.0, 22.0));
+        // flare: the mouth is wider than the slot, deeper in it is not
+        let r = weave(&m, &vc, &WOpts { flare: true, ..opts(Kind::Grid, 1, 1) }).unwrap();
+        assert!(!inside(&r, "A1", 21.6, 29.95) && inside(&r, "A1", 21.6, 25.0));
+        // dogbones: the corner at the closed end is cut round past the slot side
+        let plain = weave(&m, &vc, &opts(Kind::Grid, 1, 1)).unwrap();
+        let bone = weave(&m, &vc, &WOpts { bone_dia: 3.0, ..opts(Kind::Grid, 1, 1) }).unwrap();
+        let area = |r: &Weave, n: &str| ring_area(&part(r, n).rings[0]).abs();
+        assert!(area(&bone, "A1") < area(&plain, "A1") - 0.5);
+        assert_eq!(part(&bone, "A1").rings.len(), 1, "the dogbones open into the slot, no loose holes");
+        // in the wall just above the corner (21.5, 15): material without dogbone, cut with it
+        assert!(inside(&plain, "A1", 21.8, 16.0) && !inside(&bone, "A1", 21.8, 16.0));
+    }
+
+    #[test]
+    fn turned_grid_and_rod_hole() {
+        let m = cuboid([0.0, 0.0, 0.0, 60.0, 40.0, 30.0]);
+        let vc = view(&m);
+        let r = weave(&m, &vc, &WOpts { grid_turn: 90.0, ..opts(Kind::Grid, 1, 1) }).unwrap();
+        // turned by 90°: the A plates now stand across Y
+        assert!(part(&r, "A1").at.n[1].abs() > 0.99);
+        assert_eq!(r.slots, 1);
+        let b = ball(40.0, 24, 48);
+        let r = weave(&b, &view(&b), &WOpts { rod: 10.0, ..opts(Kind::Radial, 8, 3) }).unwrap();
+        let ring = part(&r, "B2");
+        assert_eq!(ring.rings.len(), 2, "ring with a hole");
+        assert!(!point_in_poly(0.0, 0.0, &ring.rings[0]) || point_in_poly(0.0, 0.0, &ring.rings[1]));
+        for p in r.parts.iter().filter(|p| p.name.starts_with('A')) {
+            let umin = p.rings[0].iter().fold(f64::INFINITY, |a, q| a.min(q[0]));
+            assert!(umin >= 5.0, "{umin}");
+        }
+    }
+
+    #[test]
+    fn checks_find_lone_pieces_weak_crossings_and_thin_fingers() {
+        // a block and a small box floating above it, inside plate A1 only
+        let m = join(cuboid([0.0, 0.0, 0.0, 60.0, 40.0, 30.0]), cuboid([15.0, 0.0, 50.0, 25.0, 10.0, 60.0]));
+        let r = weave(&m, &view(&m), &opts(Kind::Grid, 2, 1)).unwrap();
+        assert_eq!(r.loose_parts, vec!["A1b".to_string()]);
+        // a flat plate 4 mm high: 2 mm stay beside each slot – weaker than 3 mm material
+        let m = cuboid([0.0, 0.0, 0.0, 60.0, 40.0, 4.0]);
+        let r = weave(&m, &view(&m), &opts(Kind::Grid, 1, 1)).unwrap();
+        assert_eq!(r.weak, 1);
+        // 12 slices across 60 mm: 60/13 − 3 ≈ 1.6 mm between two slots
+        let m = cuboid([0.0, 0.0, 0.0, 60.0, 40.0, 30.0]);
+        let r = weave(&m, &view(&m), &opts(Kind::Grid, 12, 1)).unwrap();
+        let f = r.finger.unwrap();
+        assert!((f - (60.0 / 13.0 - 3.0)).abs() < 1e-9, "{f}");
+        assert!(r.loose_parts.is_empty() && r.weak == 0);
     }
 
     #[test]

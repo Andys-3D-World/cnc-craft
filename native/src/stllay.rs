@@ -39,6 +39,17 @@ pub struct LayOpts {
     pub turn: f64,
     /// Spiel im Schlitz (mm)
     pub play: f64,
+    /// Steck-Gitter: Drehung um die Hochachse (Grad)
+    pub grid_turn: f64,
+    /// Fächer: Loch für eine Stange (Durchmesser mm, 0 = keins)
+    pub rod: f64,
+    /// Schlitztiefe der A-Teile in % der Kreuzung (50 = bis zur Mitte)
+    pub depth: f64,
+    /// Einführschräge
+    pub flare: bool,
+    /// Dogbone-Ecken für die Fräse, mit Fräser-Durchmesser
+    pub bone: bool,
+    pub bone_dia: f64,
 }
 
 pub const KINDS: [&str; 3] = ["stack", "radial", "grid"];
@@ -64,12 +75,19 @@ impl LayOpts {
             rings: count("rings", 3.0, 1.0),
             turn: any("turn", 0.0).clamp(-360.0, 360.0),
             play: any("play", 0.1).clamp(0.0, 5.0),
+            grid_turn: any("gturn", 0.0).clamp(-360.0, 360.0),
+            rod: any("rod", 0.0).clamp(0.0, 50.0),
+            depth: any("depth", 50.0).clamp(20.0, 80.0),
+            flare: flag("flare", true),
+            bone: flag("bone", false),
+            bone_dia: pos("boneDia", 3.0).min(20.0),
         }
     }
     pub fn stored_text(&self) -> String {
         let j = crate::picture::jn;
         json!({ "t": j(self.thick), "pin": j(self.pin_dia), "numbers": self.numbers, "outline": self.outline, "pins": self.pins, "kind": self.kind,
-            "gx": j(self.grid_x), "gy": j(self.grid_y), "fan": j(self.fan), "rings": j(self.rings), "turn": j(self.turn), "play": j(self.play) })
+            "gx": j(self.grid_x), "gy": j(self.grid_y), "fan": j(self.fan), "rings": j(self.rings), "turn": j(self.turn), "play": j(self.play),
+            "gturn": j(self.grid_turn), "rod": j(self.rod), "depth": j(self.depth), "flare": self.flare, "bone": self.bone, "boneDia": j(self.bone_dia) })
         .to_string()
     }
     /// Steckmodell statt gestapelter Schichten?
@@ -131,6 +149,11 @@ pub fn compute_woven(m: &Model, vc: &View, scale: f64, o: &LayOpts, bed: [f64; 2
         count_a: a as usize,
         count_b: b as usize,
         turn: o.turn,
+        grid_turn: o.grid_turn,
+        rod: o.rod,
+        ratio: o.depth / 100.0,
+        flare: o.flare,
+        bone_dia: if o.bone { o.bone_dia } else { 0.0 },
         numbers: o.numbers,
         bed_w: bed[0],
         gap: 4.0,
@@ -151,6 +174,18 @@ pub fn compute_woven(m: &Model, vc: &View, scale: f64, o: &LayOpts, bed: [f64; 2
             if r.loose > 0 {
                 w.push(tx.tv("stl.lay.loose", &[("n", r.loose.to_string())]));
             }
+            if !r.loose_parts.is_empty() {
+                w.push(tx.tv("stl.lay.loneParts", &[("list", r.loose_parts.join(", "))]));
+            }
+            if let Some(f) = r.finger.filter(|f| *f < o.thick) {
+                w.push(tx.tv("stl.lay.thinFinger", &[("w", crate::jsmath::to_fixed(f, 1))]));
+            }
+            if r.weak > 0 {
+                w.push(tx.tv("stl.lay.weak", &[("n", r.weak.to_string())]));
+            }
+            if o.bone && o.bone_dia > o.thick + o.play {
+                w.push(tx.t("stl.lay.boneWide"));
+            }
             (Some(r), info, w)
         }
         Err(e) => (None, String::new(), vec![tx.tv(&format!("stl.lay.err.{e}"), &[("n", meshweave::MAX_PLATES.to_string())])]),
@@ -158,7 +193,7 @@ pub fn compute_woven(m: &Model, vc: &View, scale: f64, o: &LayOpts, bed: [f64; 2
 }
 
 /// 3D-Vorschau: jedes Teil an seinem Platz im Modell (Platten wie in gens/box3d.rs)
-pub fn scene_of(r: &Weave, thick: f64, explode: f64) -> Scene3 {
+pub fn scene_of(r: &Weave, thick: f64, explode: f64, step: usize) -> Scene3 {
     let pt = |q: &[f64; 2]| json!({ "x": q[0], "y": q[1] });
     let panel = |rings: &[Vec<[f64; 2]>], at: &meshweave::Place, only: &str, pivot: [f64; 2]| {
         let mut it = rings.iter();
@@ -167,7 +202,9 @@ pub fn scene_of(r: &Weave, thick: f64, explode: f64) -> Scene3 {
         json!({ "pts": outer, "holes": holes, "at": { "o": at.o, "u": at.u, "v": at.v, "n": at.n }, "only": only, "pivot": pt(&pivot) })
     };
     let mut panels: Vec<Value> = vec![];
-    for p in &r.parts {
+    // Zusammenbau Schritt für Schritt: nur die ersten `step` Teile in der Reihenfolge des Zusammenbaus
+    let shown: Vec<&meshweave::Part3> = if step >= r.parts.len() { r.parts.iter().collect() } else { r.order.iter().take(step).filter_map(|i| r.parts.get(*i)).collect() };
+    for p in shown {
         let Some(outer) = p.rings.first().filter(|o| !o.is_empty()) else { continue };
         let pivot = outer.iter().fold([0.0, 0.0], |s, q| [s[0] + q[0], s[1] + q[1]]).map(|v| v / outer.len() as f64);
         panels.push(panel(&p.rings, &p.at, "edges", pivot));
@@ -292,6 +329,8 @@ pub struct LayWin {
     woven: Option<Weave>,
     show3d: bool,
     explode: f64,
+    /// Zusammenbau: so viele Teile zeigen (usize::MAX = alle)
+    step: usize,
     cam: Cam,
 }
 
@@ -302,8 +341,13 @@ impl App {
             Ok(v) => v,
             Err(e) => return self.log(self.tx.tv("stl.loadError", &[("e", e)])),
         };
-        let o = LayOpts::load(crate::settings::Settings::load().json(KEY).as_ref());
-        let mut w = LayWin { model: m, view: vc, scale, o, res: None, info: String::new(), warn: vec![], scene: None, woven: None, show3d: true, explode: 0.0, cam: Cam::default() };
+        let stored = crate::settings::Settings::load().json(KEY);
+        let mut o = LayOpts::load(stored.as_ref());
+        // Dogbone-Ecken: ohne gemerkten Wert an, wenn das Bett eine Fräse ist
+        if stored.as_ref().and_then(|v| v.get("bone")).is_none() {
+            o.bone = self.project.bed_mode(self.project.active) == "mill";
+        }
+        let mut w = LayWin { model: m, view: vc, scale, o, res: None, info: String::new(), warn: vec![], scene: None, woven: None, show3d: true, explode: 0.0, step: usize::MAX, cam: Cam::default() };
         self.layers_recompute(&mut w);
         self.st.models.lay = Some(w);
     }
@@ -313,7 +357,7 @@ impl App {
         w.woven = None;
         if w.o.woven().is_some() {
             let (r, info, warn) = compute_woven(&w.model, &w.view, w.scale, &w.o, self.project.bed, &self.tx);
-            w.scene = r.as_ref().map(|r| scene_of(r, w.o.thick, w.explode));
+            w.scene = r.as_ref().map(|r| scene_of(r, w.o.thick, w.explode, w.step));
             w.res = r.as_ref().map(|r| r.layers.clone());
             w.woven = r;
             w.info = info;
@@ -384,6 +428,12 @@ impl App {
                                 Kind::Grid => {
                                     count(ui, &mut w.o.grid_x, "stl.lay.gridX", 1.0);
                                     count(ui, &mut w.o.grid_y, "stl.lay.gridY", 1.0);
+                                    if let Some(n) = crate::reliefwin::num_row(ui, &tx.t("stl.lay.gridTurn"), "", w.o.grid_turn, 1.0, "°") {
+                                        if n.is_finite() {
+                                            w.o.grid_turn = n.clamp(-360.0, 360.0);
+                                            ch.set(true);
+                                        }
+                                    }
                                 }
                                 Kind::Radial => {
                                     count(ui, &mut w.o.fan, "stl.lay.fan", 2.0);
@@ -394,6 +444,12 @@ impl App {
                                             ch.set(true);
                                         }
                                     }
+                                    if let Some(n) = crate::reliefwin::num_row(ui, &tx.t("stl.lay.rod"), &tx.t("stl.lay.rodTip"), w.o.rod, 0.5, "mm") {
+                                        if n.is_finite() {
+                                            w.o.rod = n.clamp(0.0, 50.0);
+                                            ch.set(true);
+                                        }
+                                    }
                                 }
                             }
                             if let Some(n) = crate::reliefwin::num_row(ui, &tx.t("stl.lay.play"), &tx.t("stl.lay.playTip"), w.o.play, 0.05, "mm") {
@@ -401,6 +457,24 @@ impl App {
                                     w.o.play = n.clamp(0.0, 5.0);
                                     ch.set(true);
                                 }
+                            }
+                            let dk = if k == Kind::Grid { "stl.lay.depthGrid" } else { "stl.lay.depthFan" };
+                            if let Some(n) = crate::reliefwin::num_row(ui, &tx.t(dk), &tx.t("stl.lay.depthTip"), w.o.depth, 5.0, "%") {
+                                if n.is_finite() {
+                                    w.o.depth = n.clamp(20.0, 80.0);
+                                    ch.set(true);
+                                }
+                            }
+                            if ui.checkbox(&mut w.o.flare, tx.t("stl.lay.flare")).on_hover_text(tx.t("stl.lay.flareTip")).changed() {
+                                changed = true;
+                            }
+                            ui.horizontal(|ui| {
+                                if ui.checkbox(&mut w.o.bone, tx.t("stl.lay.bone")).on_hover_text(tx.t("stl.lay.boneTip")).changed() {
+                                    ch.set(true);
+                                }
+                            });
+                            if w.o.bone {
+                                num(ui, &mut w.o.bone_dia, "stl.lay.boneDia");
                             }
                             if ui.checkbox(&mut w.o.numbers, tx.t("stl.lay.names")).changed() {
                                 changed = true;
@@ -426,6 +500,24 @@ impl App {
                             }
                         });
                         if w.show3d {
+                            if let Some(r) = &w.woven {
+                                let n = r.parts.len();
+                                ui.horizontal(|ui| {
+                                    let mut k = w.step.min(n);
+                                    ui.label(egui::RichText::new(tx.t("stl.lay.step")).color(MUTED).small());
+                                    if ui.add(egui::Slider::new(&mut k, 1..=n.max(1)).show_value(false)).changed() {
+                                        w.step = if k >= n { usize::MAX } else { k };
+                                        rescene = true;
+                                    }
+                                    let text = if k >= n {
+                                        tx.tv("stl.lay.stepAll", &[("n", n.to_string())])
+                                    } else {
+                                        let name = r.order.get(k - 1).and_then(|i| r.parts.get(*i)).map(|p| p.name.clone()).unwrap_or_default();
+                                        tx.tv("stl.lay.stepOf", &[("k", k.to_string()), ("n", n.to_string()), ("name", name)])
+                                    };
+                                    ui.label(egui::RichText::new(text).color(TEXT).small());
+                                });
+                            }
                             let (rect, resp) = ui.allocate_exact_size(vec2(420.0, 300.0), Sense::click_and_drag());
                             w.cam.input(&resp, ui);
                             let p = ui.painter_at(rect);
@@ -458,7 +550,7 @@ impl App {
             self.layers_recompute(&mut w);
         } else if rescene {
             // nur auseinanderziehen: nicht neu schneiden
-            w.scene = w.woven.as_ref().map(|r| scene_of(r, w.o.thick, w.explode));
+            w.scene = w.woven.as_ref().map(|r| scene_of(r, w.o.thick, w.explode, w.step));
         }
         if !open || close {
             return;
@@ -551,21 +643,24 @@ mod tests {
             let (r, info, warn) = compute_woven(&m, &vc, 1.0, &o, [600.0, 400.0], &tx);
             let r = r.unwrap_or_else(|| panic!("{kind}: {warn:?}"));
             assert!(r.slots > 0 && warn.is_empty(), "{kind}: {info} {warn:?}");
-            assert!(!scene_of(&r, 3.0, 0.5).is_empty());
+            assert!(!scene_of(&r, 3.0, 0.5, usize::MAX).is_empty());
+            // assembly order: B parts first
+            assert!(r.parts[r.order[0]].name.starts_with('B'));
+            assert_eq!(r.order.len(), r.parts.len());
             // the names go on the mark layer, the outlines are cut
             let mut seed = 1;
             let sh = shapes_of(&r.layers, 3.0, 3.0, "laser", Some("a"), Some("m"), "c.stl", &mut seed);
             assert!(sh.iter().any(|s| s["isScore"] == true));
             assert_eq!(sh.iter().filter(|s| s["millingMode"] == "outside").count(), r.layers.sheets.len());
         }
-        let o = LayOpts { kind: "radial".into(), fan: 7.0, rings: 2.0, turn: 15.0, play: 0.2, grid_x: 3.0, ..LayOpts::load(None) };
+        let o = LayOpts { kind: "radial".into(), fan: 7.0, rings: 2.0, turn: 15.0, play: 0.2, grid_x: 3.0, grid_turn: 30.0, rod: 6.0, depth: 40.0, flare: false, bone: true, bone_dia: 2.0, ..LayOpts::load(None) };
         assert_eq!(LayOpts::load(serde_json::from_str::<Value>(&o.stored_text()).ok().as_ref()), o);
         // unknown kind falls back to stacked
         assert_eq!(LayOpts::load(Some(&json!({ "kind": "x" }))).kind, "stack");
         for (l, _) in crate::texts::LANGS {
             let t = Texts::new(l);
             for k in ["stl.lay.kind", "stl.lay.gridX", "stl.lay.gridY", "stl.lay.fan", "stl.lay.rings", "stl.lay.turn", "stl.lay.play", "stl.lay.playTip", "stl.lay.names", "stl.lay.view3d",
-                "stl.lay.viewBed", "stl.lay.explode", "stl.lay.infoW", "stl.lay.loose", "stl.lay.doneW", "stl.lay.err.count", "stl.lay.err.manyPlates", "stl.lay.err.empty", "stl.lay.err.clip"]
+                "stl.lay.viewBed", "stl.lay.explode", "stl.lay.infoW", "stl.lay.loose", "stl.lay.doneW", "stl.lay.err.count", "stl.lay.err.manyPlates", "stl.lay.err.empty", "stl.lay.err.clip", "stl.lay.gridTurn", "stl.lay.rod", "stl.lay.rodTip", "stl.lay.depthGrid", "stl.lay.depthFan", "stl.lay.depthTip", "stl.lay.flare", "stl.lay.flareTip", "stl.lay.bone", "stl.lay.boneTip", "stl.lay.boneDia", "stl.lay.boneWide", "stl.lay.loneParts", "stl.lay.thinFinger", "stl.lay.weak", "stl.lay.step", "stl.lay.stepAll", "stl.lay.stepOf"]
             {
                 assert!(t.has(k), "{l} {k}");
             }
