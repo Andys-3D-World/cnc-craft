@@ -30,6 +30,8 @@ pub enum Kind {
     Radial,
     /// Rippen quer zu einer Kurve durch das Modell, ein oder mehrere Rückgrate halten sie
     Curve,
+    /// Wandbild: Scheiben stehen hochkant auf einer Rückwand, Zähne unten stecken in Schlitzen der Rückwand
+    Plaque,
 }
 
 #[derive(Clone, Debug)]
@@ -63,6 +65,8 @@ pub struct WOpts {
     pub margin: f64,
     /// Rippen: die Kurve liegt flach (waagerechte Ebene, z. B. Schlange) statt aufrecht (seitliche Ebene, z. B. Tier)
     pub flat: bool,
+    /// Wandbild: Rand der Rückwand um das Modell (mm)
+    pub border: f64,
 }
 
 /// Lage einer Platte im fertigen Modell: Punkt = o + u·x + v·y + n·s, s von 0 bis Dicke (wie gens/box3d.rs)
@@ -576,6 +580,82 @@ fn piece_at(area: Multi, p: [f64; 2]) -> Multi {
     vec![area[best].clone()]
 }
 
+/// Wandbild anlegen: Scheiben quer zu e (A1 …) stehen auf der Rückwand (B1). Wo eine Scheibe unten auf dem Boden des
+/// Modells steht, bekommt sie Zähne nach unten, so lang wie das Material dick ist; die Rückwand hat dort Schlitze.
+/// Antwort: Zahl der Scheiben (sie stehen vorne in `plates`)
+#[allow(clippy::too_many_arguments)]
+fn plaque_plates(m: &Welded, pts: &[V3], o: &WOpts, lo: &[f64; 3], hi: &[f64; 3], plates: &mut Vec<Plate>, out: &mut Weave, open: &mut usize) -> Result<usize, String> {
+    let up = [0.0, 0.0, 1.0];
+    let t = o.thickness;
+    let play = o.play.max(0.0);
+    let f = o.turn.to_radians();
+    let (ex, ey) = ([f.cos(), f.sin()], [-f.sin(), f.cos()]);
+    let along = |e: [f64; 2]| pts.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), p| {
+        let s = p[0] * e[0] + p[1] * e[1];
+        (a.min(s), b.max(s))
+    });
+    let (rx, ry) = (along(ex), along(ey));
+    let xs = spread(rx.0, rx.1, o.count_a);
+    let base = lo[2];
+    // so hoch über dem Boden wird geprüft, wo die Scheibe aufsteht
+    let probe = ((hi[2] - lo[2]) * 0.05).clamp(0.2, 1.0);
+    let tooth = (3.0 * t).max(6.0);
+    let to_plate = |s: f64, q: f64| [ex[0] * s + ey[0] * q, ex[1] * s + ey[1] * q];
+    let mut slots: Vec<Poly> = vec![];
+    let mut plate_ends: Vec<[f64; 2]> = vec![];
+    for (i, s) in xs.iter().enumerate() {
+        let plane = Plane { c: [ex[0] * s, ex[1] * s, 0.0], a: [ey[0], ey[1], 0.0], b: up, n: [ex[0], ex[1], 0.0] };
+        let (area, op) = section(m, pts, &plane);
+        *open += op;
+        let mut teeth: Vec<Poly> = vec![];
+        let mut ends = vec![];
+        if !area.is_empty() {
+            for (u0, u1) in line_runs(&area, [0.0, base + probe], [1.0, 0.0]) {
+                let len = u1 - u0;
+                if len < tooth + 2.0 {
+                    continue;
+                }
+                // Zähne gleich verteilt, mit Abstand zum Rand
+                let k = ((len / (tooth * 3.0)).floor() as usize).clamp(1, 6);
+                for c in spread(u0, u1, k) {
+                    let (a, b) = (c - tooth / 2.0, c + tooth / 2.0);
+                    teeth.push(vec![vec![[a, base - t], [b, base - t], [b, base + probe], [a, base + probe]]]);
+                    ends.push([c, base - t]);
+                    // Schlitz in der Rückwand: so lang wie der Zahn, so breit wie das Material, je mit Spiel
+                    let (hl, hw) = (tooth / 2.0 + play / 2.0, t / 2.0 + play / 2.0);
+                    slots.push(vec![vec![to_plate(s - hw, c - hl), to_plate(s + hw, c - hl), to_plate(s + hw, c + hl), to_plate(s - hw, c + hl)]]);
+                    // Fräse: Dogbone-Kreise in die vier Ecken, sonst passt der eckige Zahn nicht hinein
+                    if o.bone_dia > 0.0 {
+                        let r = o.bone_dia / 2.0;
+                        let k = r / std::f64::consts::SQRT_2;
+                        for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+                            slots.push(circle(to_plate(s + sx * (hw - k), c + sy * (hl - k)), r * 1.02));
+                        }
+                    }
+                    plate_ends.push(to_plate(s + hw, c));
+                    out.slots += 1;
+                }
+            }
+        }
+        let area = if teeth.is_empty() {
+            area
+        } else {
+            let mut list = vec![area];
+            list.extend(teeth.into_iter().map(|q| vec![q]));
+            polyclip::run(Op::Union, &list).map_err(|_| "clip".to_string())?
+        };
+        plates.push(Plate { name: format!("A{}", i + 1), plane, area, cuts: vec![], cells: vec![], ends });
+    }
+    // Rückwand: Rechteck um das Modell mit Rand
+    let bd = o.border.max(0.0);
+    let back = vec![vec![to_plate(rx.0 - bd, ry.0 - bd), to_plate(rx.1 + bd, ry.0 - bd), to_plate(rx.1 + bd, ry.1 + bd), to_plate(rx.0 - bd, ry.1 + bd)]];
+    // Felder zwischen den Scheiben (für die 3D-Vorschau), gedreht wie die Scheiben
+    let cells: Vec<Poly> = strips(&xs, true).into_iter().map(|c| c.into_iter().map(|r| r.into_iter().map(|q| to_plate(q[0], q[1])).collect()).collect()).collect();
+    let plane = Plane { c: [0.0, 0.0, base - t / 2.0], a: [1.0, 0.0, 0.0], b: [0.0, 1.0, 0.0], n: up };
+    plates.push(Plate { name: "B1".into(), plane, area: vec![back], cuts: slots, cells, ends: plate_ends });
+    Ok(xs.len())
+}
+
 /// Rippen und Rückgrate anlegen (Bauart Curve). Antwort: Zahl der Rippen (sie stehen vorne in `plates`)
 #[allow(clippy::too_many_arguments)]
 fn curve_plates(m: &Welded, pts: &[V3], o: &WOpts, lo: &[f64; 3], hi: &[f64; 3], plates: &mut Vec<Plate>, crosses: &mut Vec<Cross>, out: &mut Weave, open: &mut usize) -> Result<usize, String> {
@@ -797,6 +877,9 @@ pub fn weave(m: &Welded, vc: &View, o: &WOpts) -> Result<Weave, String> {
                 finger = finger.min(zs[1] - zs[0] - w);
             }
         }
+        Kind::Plaque => {
+            na = plaque_plates(m, &pts, o, &lo, &hi, &mut plates, &mut out, &mut open)?;
+        }
         Kind::Curve => {
             na = curve_plates(m, &pts, o, &lo, &hi, &mut plates, &mut crosses, &mut out, &mut open)?;
         }
@@ -812,7 +895,7 @@ pub fn weave(m: &Welded, vc: &View, o: &WOpts) -> Result<Weave, String> {
             // Gitter: A von oben, B von unten. Fächer: Scheibe (A) von innen, Ring (B) von außen
             let (a_up, cut_a) = match o.kind {
                 // Rippen von außen (Seite der Kurven-Normale), Rückgrat von innen
-                Kind::Grid | Kind::Curve => (true, len * ratio),
+                Kind::Grid | Kind::Curve | Kind::Plaque => (true, len * ratio),
                 Kind::Radial => (false, len * ratio),
             };
             let mid = if a_up { t1 - cut_a } else { t0 + cut_a };
@@ -946,7 +1029,7 @@ mod tests {
     }
 
     fn opts(kind: Kind, a: usize, b: usize) -> WOpts {
-        WOpts { kind, thickness: 3.0, scale: 1.0, play: 0.0, count_a: a, count_b: b, turn: 0.0, grid_turn: 0.0, rod: 0.0, ratio: 0.5, flare: false, bone_dia: 0.0, numbers: false, bed_w: 600.0, gap: 4.0, margin: 10.0, flat: false }
+        WOpts { kind, thickness: 3.0, scale: 1.0, play: 0.0, count_a: a, count_b: b, turn: 0.0, grid_turn: 0.0, rod: 0.0, ratio: 0.5, flare: false, bone_dia: 0.0, numbers: false, bed_w: 600.0, gap: 4.0, margin: 10.0, flat: false, border: 10.0 }
     }
 
     fn area_of(s: &Sheet) -> f64 {
@@ -1230,5 +1313,43 @@ mod tests {
         assert!(r.clash > 0);
         let r = weave(&m, &view(&m), &opts(Kind::Curve, 3, 1)).unwrap();
         assert_eq!(r.clash, 0);
+    }
+
+    #[test]
+    fn a_relief_as_a_plaque_stands_on_a_back_plate_with_teeth() {
+        // 100 × 60 relief, 20 high: 4 slices across X stand on a back plate 120 × 80 (10 mm border)
+        let m = cuboid([0.0, 0.0, 0.0, 100.0, 60.0, 20.0]);
+        let r = weave(&m, &view(&m), &opts(Kind::Plaque, 4, 1)).unwrap();
+        let names: Vec<&str> = r.layers.sheets.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["A1", "A2", "A3", "A4", "B1"]);
+        assert_eq!(r.loose, 0, "{:?}", r.loose_parts);
+        assert!(r.loose_parts.is_empty(), "{:?}", r.loose_parts);
+        // 60 mm wide slices: tooth 9 mm, 2 teeth each (60 / 27 → 2)
+        assert_eq!(r.slots, 8);
+        // each slice 60 × 20 plus two teeth 9 × 3 hanging below
+        for s in &r.layers.sheets[..4] {
+            let a = area_of(s);
+            assert!((a - (1200.0 + 2.0 * 27.0)).abs() < 0.5, "{a}");
+        }
+        // back plate 120 × 80 less 8 slots 3 × 9
+        let b = area_of(&r.layers.sheets[4]);
+        assert!((b - (9600.0 - 8.0 * 27.0)).abs() < 0.5, "{b}");
+        // the plate lies under the model, top face at the model's bottom
+        let p = &r.parts[4].at;
+        assert_eq!(p.n, [0.0, 0.0, 1.0]);
+        assert!((p.o[2] + 3.0).abs() < 1e-9);
+        // a slice's tooth reaches down through the plate
+        let a1 = &r.parts[0];
+        assert!(a1.rings[0].iter().any(|q| (q[1] + 3.0).abs() < 1e-9));
+        // the back plate is laid first
+        assert_eq!(r.order[0], 4);
+    }
+
+    #[test]
+    fn a_plaque_slice_that_does_not_reach_the_floor_is_loose() {
+        // a ball touches the floor in one point only: its slices get no teeth
+        let m = ball(30.0, 16, 24);
+        let r = weave(&m, &view(&m), &opts(Kind::Plaque, 3, 1)).unwrap();
+        assert!(r.loose > 0);
     }
 }
