@@ -152,9 +152,15 @@ pub fn band_paths(s: &Value, d: f64) -> Vec<(Vec<[f64; 2]>, bool)> {
 }
 
 /// Der Fräser passt nicht: die versetzte Bahn verschwindet (too_big in src-ui/lib.rs)
+#[cfg(test)]
 pub fn too_big(s: &Value, d: f64) -> bool {
+    too_big_with(s, d, &band_paths(s, d))
+}
+
+/// wie too_big, mit schon gerechneter Bahn (die Bahn zu rechnen dauert bei Formen mit vielen Punkten lange)
+fn too_big_with(s: &Value, d: f64, paths: &[(Vec<[f64; 2]>, bool)]) -> bool {
     let m = s.get("millingMode").and_then(Value::as_str).unwrap_or("");
-    if !(d > 0.0) || matches!(m, "vcarve" | "vplug" | "drill") || !band_paths(s, d).is_empty() {
+    if !(d > 0.0) || matches!(m, "vcarve" | "vplug" | "drill") || !paths.is_empty() {
         return false;
     }
     match s.get("type").and_then(Value::as_str) {
@@ -227,7 +233,8 @@ pub fn band_area(s: &Value, d: f64, col: Color32, tabs: &str) -> BandArea {
     let rt = d / 2.0 * MM_TO_PX;
     let mut a = BandArea { col, w_px: (d * MM_TO_PX) as f32, ..Default::default() };
     let mut rings: Vec<Vec<[f64; 2]>> = Vec::new();
-    for (pts, closed) in band_paths(s, d) {
+    let paths = band_paths(s, d);
+    for (pts, closed) in paths.iter().cloned() {
         if pts.len() == 2 && pts[0] == pts[1] {
             a.dots.push(pts[0]);
         } else if closed && pts.len() > 2 {
@@ -244,7 +251,7 @@ pub fn band_area(s: &Value, d: f64, col: Color32, tabs: &str) -> BandArea {
         let area: Vec<Vec<[f64; 2]>> = shapes::shape_to_paths(s).iter().filter(|p| p.closed && p.pts.len() > 2).map(|p| p.pts.iter().map(|q| [q.x, q.y]).collect()).collect();
         a.pocket = crate::matview::even_odd_tris(&area);
     }
-    if too_big(s, d) {
+    if too_big_with(s, d, &paths) {
         for p in shapes::shape_to_paths(s) {
             let mut l: Vec<[f64; 2]> = p.pts.iter().map(|q| [q.x, q.y]).collect();
             if l.len() > 1 {
@@ -256,8 +263,8 @@ pub fn band_area(s: &Value, d: f64, col: Color32, tabs: &str) -> BandArea {
         }
     }
     if m == "outside" || m == "inside" {
-        if let Some((ring, _)) = band_paths(s, d).into_iter().find(|(p, c)| *c && p.len() > 2) {
-            a.tabs = tab_pieces(s, &ring, rt, tabs == "mill");
+        if let Some((ring, _)) = paths.iter().find(|(p, c)| *c && p.len() > 2) {
+            a.tabs = tab_pieces(s, ring, rt, tabs == "mill");
         }
     }
     a
@@ -322,11 +329,18 @@ pub fn tab_pieces(s: &Value, ring: &[[f64; 2]], r_px: f64, need_height: bool) ->
     centers.iter().map(|c| (0..=6).map(|j| point_at(ring, &cum, c - lp / 2.0 + lp * j as f64 / 6.0)).collect()).collect()
 }
 
-/// zwischengespeicherte Bänder (neu nur, wenn sich Zeichnung, Modus oder Werkzeuge ändern)
+/// zwischengespeicherte Bänder. Je Form gemerkt (Schlüssel: Form, Breite, Farbe), damit nur Geändertes neu gerechnet wird.
+/// Gerechnet wird in einem Hilfs-Faden: eine Form mit Tausenden Punkten braucht Sekunden, das Fenster soll dabei nicht stehen
 #[derive(Default)]
 pub struct BandCache {
     key: u64,
-    areas: Vec<BandArea>,
+    areas: Vec<std::sync::Arc<BandArea>>,
+    /// fertige Bänder je Form
+    known: std::collections::HashMap<u64, std::sync::Arc<BandArea>>,
+    /// läuft gerade: Antwort des Hilfs-Fadens
+    job: Option<std::sync::mpsc::Receiver<Vec<(u64, BandArea)>>>,
+    /// beim letzten Zusammenstellen fehlte noch etwas
+    missing: bool,
 }
 
 fn cache_key(version: u64, mode: &str, shapes_: &[Value], tools: &Tools) -> u64 {
@@ -343,24 +357,91 @@ fn cache_key(version: u64, mode: &str, shapes_: &[Value], tools: &Tools) -> u64 
     h.finish()
 }
 
+/// Schlüssel eines Bands: die ganze Form (Punkte, Art, Stege …), Fräserbreite, Farbe und Steg-Art
+fn shape_key(s: &Value, d: f64, col: Color32, tabs: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    s.to_string().hash(&mut h);
+    d.to_bits().hash(&mut h);
+    col.to_array().hash(&mut h);
+    tabs.hash(&mut h);
+    h.finish()
+}
+
+impl BandCache {
+    /// Bänder zur Zeichnung zusammenstellen; Fehlendes geht an den Hilfs-Faden (immer nur einer zugleich).
+    /// `true` = noch nicht alles fertig (dann bald neu malen)
+    fn update(&mut self, key: u64, mode: &str, shapes_: &[Value], tools: &Tools) -> bool {
+        // fertige Antwort abholen
+        if let Some(rx) = &self.job {
+            match rx.try_recv() {
+                Ok(done) => {
+                    for (k, a) in done {
+                        self.known.insert(k, std::sync::Arc::new(a));
+                    }
+                    self.job = None;
+                    self.key = 0;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.job = None;
+                    self.key = 0;
+                }
+            }
+        }
+        if self.key == key && !(self.missing && self.job.is_none()) {
+            return self.job.is_some();
+        }
+        let tabs = if mode == "plasma" { "plasma" } else { "mill" };
+        let mut areas = Vec::new();
+        let mut todo: Vec<(u64, Value, f64, Color32)> = Vec::new();
+        let mut segs = 0usize;
+        let mut used = std::collections::HashSet::new();
+        for s in shapes_ {
+            let Some((d, col)) = band(tools, mode, s) else { continue };
+            let col = col.gamma_multiply(BAND_ALPHA);
+            let k = shape_key(s, d, col, tabs);
+            used.insert(k);
+            match self.known.get(&k) {
+                Some(a) => {
+                    segs += a.tris.len() + a.pocket.len() + a.lines.iter().map(Vec::len).sum::<usize>();
+                    if segs > 600_000 {
+                        break;
+                    }
+                    areas.push(a.clone());
+                }
+                None => todo.push((k, s.clone(), d, col)),
+            }
+        }
+        // nicht mehr gebrauchte Bänder nicht ewig aufheben (andere Betten, alte Fassungen)
+        if self.known.len() > 4 * used.len() + 2000 {
+            self.known.retain(|k, _| used.contains(k));
+        }
+        self.areas = areas;
+        self.key = key;
+        self.missing = !todo.is_empty();
+        if self.missing && self.job.is_none() {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let tabs = tabs.to_string();
+            let spawned = std::thread::Builder::new().name("bands".into()).spawn(move || {
+                let done: Vec<(u64, BandArea)> = todo.into_iter().map(|(k, s, d, col)| (k, band_area(&s, d, col, &tabs))).collect();
+                let _ = tx.send(done);
+            });
+            if spawned.is_ok() {
+                self.job = Some(rx);
+            }
+        }
+        self.job.is_some()
+    }
+}
+
 /// Bänder und Marken über die Zeichenfläche malen
 pub fn paint(p: &egui::Painter, view: &View, vr: Rect, mode: &str, shapes_: &[Value], tools: &Tools, cache: &mut BandCache) {
     let scr = |q: [f64; 2]| view.to_screen(vr, q[0] as f32, q[1] as f32);
     let k = view.scale;
     let key = cache_key(view.version(), mode, shapes_, tools);
-    if cache.key != key {
-        cache.key = key;
-        cache.areas.clear();
-        let mut segs = 0usize;
-        for s in shapes_ {
-            let Some((d, col)) = band(tools, mode, s) else { continue };
-            let a = band_area(s, d, col.gamma_multiply(BAND_ALPHA), if mode == "plasma" { "plasma" } else { "mill" });
-            segs += a.tris.len() + a.pocket.len() + a.lines.iter().map(Vec::len).sum::<usize>();
-            if segs > 600_000 {
-                break;
-            }
-            cache.areas.push(a);
-        }
+    if cache.update(key, mode, shapes_, tools) {
+        p.ctx().request_repaint_after(std::time::Duration::from_millis(100));
     }
     for a in &cache.areas {
         let w = (a.w_px * k).max(1.0);
@@ -508,5 +589,35 @@ mod tests {
         assert_eq!(b[1].1, hex("#c084fc"));
         assert_eq!((b[1].2, b[1].3), (90.0, 10.0));
         assert!(band_paths(&json!({"type": "circle", "x": 0, "y": 0, "w": 1, "millingMode": "inside"}), 3.0).is_empty());
+    }
+
+    #[test]
+    fn bands_are_built_in_the_background_and_kept_per_shape() {
+        let px = MM_TO_PX;
+        let sq = |x: f64| json!({"type": "polyline", "closed": true, "millingMode": "outside", "points": [{"x": x, "y": 0}, {"x": x + 20.0 * px, "y": 0}, {"x": x + 20.0 * px, "y": 20.0 * px}, {"x": x, "y": 20.0 * px}]});
+        let shapes = vec![sq(0.0), sq(100.0 * px)];
+        let mut c = BandCache::default();
+        let wait = |c: &mut BandCache, key: u64, shapes: &[Value]| {
+            let t = std::time::Instant::now();
+            while c.update(key, "mill", shapes, &tools()) {
+                assert!(t.elapsed().as_secs() < 20, "band job never finished");
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            // fertige Antwort: noch einmal zusammenstellen
+            c.update(key, "mill", shapes, &tools());
+        };
+        wait(&mut c, 1, &shapes);
+        assert_eq!(c.areas.len(), 2);
+        assert!(c.areas.iter().all(|a| !a.tris.is_empty()));
+        let first = c.areas[0].clone();
+        // one shape changes: the other band is taken over unchanged, not rebuilt
+        let moved = vec![shapes[0].clone(), sq(200.0 * px)];
+        wait(&mut c, 2, &moved);
+        assert_eq!(c.areas.len(), 2);
+        assert!(std::sync::Arc::ptr_eq(&c.areas[0], &first));
+        assert!(!std::sync::Arc::ptr_eq(&c.areas[1], &first));
+        // same drawing again: nothing to compute, answer right away
+        assert!(!c.update(3, "mill", &moved, &tools()));
+        assert_eq!(c.areas.len(), 2);
     }
 }

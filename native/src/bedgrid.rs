@@ -200,6 +200,30 @@ fn done_of(p: &Project, i: usize) -> bool {
 }
 
 /// Merker der anderen Betten: woraus die Linien gebaut wurden und die Teile je Bett
+/// längster Anfang von `name` (mit „…“), der passt; Suche durch Halbieren statt Zeichen für Zeichen
+fn shorten(name: &str, fits: impl Fn(&str) -> bool) -> String {
+    let c: Vec<char> = name.chars().collect();
+    let cut = |k: usize| format!("{}…", c[..k].iter().collect::<String>().trim_end());
+    if fits(name) {
+        return name.to_string();
+    }
+    let (mut lo, mut hi) = (0usize, c.len());
+    // lo passt immer (0 = nichts), hi nie
+    while hi - lo > 1 {
+        let m = (lo + hi) / 2;
+        if fits(&cut(m)) {
+            lo = m;
+        } else {
+            hi = m;
+        }
+    }
+    if lo == 0 {
+        String::new()
+    } else {
+        cut(lo)
+    }
+}
+
 #[derive(Default)]
 pub struct GridCache {
     key: Option<u64>,
@@ -210,6 +234,8 @@ pub struct GridCache {
     lines: Vec<Option<BedLines>>,
     /// aktives Bett und Zahl der Betten beim letzten Bild (Wechsel: Ansicht mitschieben)
     seen: Option<(usize, usize)>,
+    /// gekürzte Namen je Bett: (Fingerabdruck aus Text und Platz, fertiger Text) – sonst misst das Kürzen jedes Bild neu
+    labels: Vec<Option<(u64, String)>>,
 }
 
 /// Fingerabdruck der anderen Betten: Lage der Listen im Speicher und Länge (geändert wird dort nur durch Ersetzen oder
@@ -324,20 +350,22 @@ impl App {
             // erst ganz (Name · Art · Teile), dann nur der Name, dann gekürzt mit „…“
             let left = base.x + room - (x + 14.0);
             let full = self.grid_label(i, counts.get(i).copied().unwrap_or(0));
-            let fits = |t: &str| p.layout_no_wrap(t.to_string(), f.clone(), c).size().x <= left;
-            let t = if fits(&full) {
-                full
-            } else {
-                let mut t = self.bed_label(i);
-                while !t.is_empty() && !fits(&t) {
-                    t.pop();
-                    t = format!("{}…", t.trim_end_matches('…'));
-                    if t == "…" {
-                        t.clear();
-                    }
-                }
-                t
+            let key = {
+                use std::hash::{Hash, Hasher};
+                let mut h = std::collections::hash_map::DefaultHasher::new();
+                (&full, left.round() as i32).hash(&mut h);
+                h.finish()
             };
+            if self.view.grid.labels.len() != n {
+                self.view.grid.labels.resize(n, None);
+            }
+            let known = self.view.grid.labels[i].as_ref().filter(|m| m.0 == key).map(|m| m.1.clone());
+            let t = known.unwrap_or_else(|| {
+                let fits = |t: &str| p.layout_no_wrap(t.to_string(), f.clone(), c).size().x <= left;
+                let t = if fits(&full) { full } else { shorten(&self.bed_label(i), fits) };
+                self.view.grid.labels[i] = Some((key, t.clone()));
+                t
+            });
             if !t.is_empty() {
                 p.text(pos2(x + 14.0, base.y), Align2::LEFT_BOTTOM, t, f.clone(), c);
             }
@@ -553,5 +581,18 @@ mod tests {
                 assert!(tx.has(k), "{lang}: {k}");
             }
         }
+    }
+
+    #[test]
+    fn long_bed_names_are_cut_to_the_longest_start_that_fits() {
+        // every character 1 wide, "…" too
+        let fits = |n: usize| move |t: &str| t.chars().count() <= n;
+        assert_eq!(shorten("Kitchen shelf", fits(20)), "Kitchen shelf");
+        assert_eq!(shorten("Kitchen shelf", fits(8)), "Kitchen…");
+        assert_eq!(shorten("Kitchen shelf", fits(9)), "Kitchen…");
+        assert_eq!(shorten("Kitchen shelf", fits(10)), "Kitchen s…");
+        assert_eq!(shorten("Kitchen shelf", fits(2)), "K…");
+        assert_eq!(shorten("Kitchen shelf", fits(1)), "");
+        assert_eq!(shorten("Öl über Äste", fits(5)), "Öl ü…");
     }
 }
