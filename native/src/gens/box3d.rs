@@ -141,7 +141,7 @@ impl Move {
 fn motion(p: &Panel, at: &Place, t: f64, lo: V3, hi: V3) -> Move {
     let size = |f: fn(&P) -> f64| p.pts.iter().map(f).fold(f64::MIN, f64::max) - p.pts.iter().map(f).fold(f64::MAX, f64::min);
     match p.name.as_str() {
-        "hingeLid" => {
+        "hingeLid" | "kitDoor" => {
             // Zapfen = die Ohren ganz rechts: ihre mittlere Höhe auf der Platte
             let xr = p.pts.iter().fold(f64::MIN, |m, q| m.max(q.x));
             let ears: Vec<f64> = p.pts.iter().filter(|q| q.x > xr - 1e-6).map(|q| q.y).collect();
@@ -152,9 +152,11 @@ fn motion(p: &Panel, at: &Place, t: f64, lo: V3, hi: V3) -> Move {
             let (a, dir) = (world(at, 0.0, ye, t / 2.0), norm(at.u));
             // die Kante weg vom Zapfen soll nach oben gehen
             let far = world(at, 0.0, if ye > size(|q| q.y) / 2.0 { 0.0 } else { size(|q| q.y) }, t / 2.0);
+            // Deckel: freie Kante nach oben; Schranktür: nach vorne heraus (kleineres y)
             let ang = 1.85;
-            let up = add(a, rot(sub(far, a), dir, ang))[2] >= far[2];
-            Move::Turn { a, dir, ang: if up { ang } else { -ang } }
+            let moved = add(a, rot(sub(far, a), dir, ang));
+            let ok = if p.name == "kitDoor" { moved[1] <= far[1] } else { moved[2] >= far[2] };
+            Move::Turn { a, dir, ang: if ok { ang } else { -ang } }
         }
         "slideLid" => Move::Shift(scale(norm(at.v), -0.85 * size(|q| q.y))),
         "lidOuter" | "lidInner" => Move::Shift([0.0, 0.0, 0.55 * (hi[2] - lo[2]) + 2.0 * t]),

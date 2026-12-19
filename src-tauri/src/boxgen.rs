@@ -40,7 +40,8 @@ pub struct BoxOptions {
     pub sides: Option<f64>,
     #[serde(default)]
     pub tool: Option<f64>,
-    /// Baukasten: Reihen, Spalten und je Fach (von oben links, zeilenweise) 'd' = Schublade, 'o' = offen
+    /// Baukasten: Reihen, Spalten und je Fach (von oben links, zeilenweise) 'd' = Schublade, 'o' = offen,
+    /// 'l' / 'r' = Tür mit Scharnier links / rechts
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rows: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1133,10 +1134,30 @@ pub fn kit_grid(o: &BoxOptions) -> (usize, usize) {
     (n(o.rows), n(o.cols))
 }
 
-/// Baukasten: hat das Fach (Reihe von oben, Spalte von links) eine Schublade? Fehlt die Angabe: ja
-pub fn kit_drawer_at(o: &BoxOptions, row: usize, col: usize) -> bool {
+/// Baukasten: was im Fach (Reihe von oben, Spalte von links) ist: 'd' Schublade (auch wenn nichts angegeben),
+/// 'o' offen, 'l' / 'r' Tür mit Scharnier links / rechts
+pub fn kit_cell(o: &BoxOptions, row: usize, col: usize) -> char {
     let (_, cols) = kit_grid(o);
-    o.cells.as_deref().and_then(|c| c.chars().nth(row * cols + col)) != Some('o')
+    match o.cells.as_deref().and_then(|c| c.chars().nth(row * cols + col)) {
+        Some(c @ ('o' | 'l' | 'r')) => c,
+        _ => 'd',
+    }
+}
+
+/// Loch in die Platte, die den Punkt `q` (Welt) enthält – für die Tür-Zapfen in Brett darüber und darunter
+fn hole_at(panels: &mut [Panel], q: V3, t: f64, r: f64, skip: &dyn Fn(&str) -> bool) {
+    let dot = |a: V3, b: V3| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    for pn in panels.iter_mut().filter(|pn| !skip(&pn.name)) {
+        let Some(at) = &pn.at else { continue };
+        let d = [q[0] - at.o[0], q[1] - at.o[1], q[2] - at.o[2]];
+        let (x, y, sn) = (dot(d, at.u), dot(d, at.v), dot(d, at.n));
+        if (0.0..=t).contains(&sn) && x > 0.0 && x < pn.w && y > 0.0 && y < pn.h {
+            let mut holes = pn.holes.clone().unwrap_or_default();
+            holes.push(circle(x, y, r, 32));
+            pn.holes = Some(holes);
+            return;
+        }
+    }
 }
 
 /// Baukasten: Regal mit Reihen und Spalten (Bretter und Zwischenwände stecken ineinander wie beim Tablett),
@@ -1167,11 +1188,39 @@ fn kit_panels(o: &BoxOptions) -> Vec<Panel> {
     let ident = |v: V3| v;
     for r in 0..rows {
         for col in 0..cols {
-            if !kit_drawer_at(o, rows - 1 - r, col) {
-                continue;
-            }
+            let cell = kit_cell(o, rows - 1 - r, col);
             let (x0, x1) = edge(col, cols, wi);
             let (z0, z1) = edge(r, rows, hi);
+            if cell == 'l' || cell == 'r' {
+                // Tür hochkant im Fach, etwas zurückgesetzt (das Zapfenloch braucht Holz bis zur Vorderkante); Zapfen oben und
+                // unten in Brett darüber und darunter, wie beim Klappdeckel. Freie Kante 0,5 mm Luft
+                let (a, _, gap, _) = hinge_axis(t);
+                let s0 = 1.5 * t;
+                let len = x1 - x0 - gap - 0.5;
+                let ye = len - a;
+                let big = z1 - z0 + 2.0 * t;
+                if ye > 2.0 * t && z1 - z0 > 4.0 * t {
+                    let mut door = hinge_lid_panel(big, len, ye, t, gap, false);
+                    door.name = "kitDoor".into();
+                    // Griffloch nahe der freien Kante
+                    let gr = mn(5.0, mn(big * 0.12, len * 0.12));
+                    if gr > 2.0 {
+                        door.holes = Some(vec![circle(big / 2.0, 1.5 * t + gr, gr, 32)]);
+                    }
+                    let (ox, v) = if cell == 'r' { (x0 + 0.5, EX) } else { (x1 - 0.5, [-1.0, 0.0, 0.0]) };
+                    door.at = Some(Place { o: [ox, s0, z0 - t], u: EZ, v, n: EY });
+                    let ax = ox + v[0] * ye;
+                    let hr = hinge_hole_d(t, o.kerf) / 2.0;
+                    let fixed = |n: &str| n.starts_with("dr") || n == "kitDoor";
+                    hole_at(&mut panels, [ax, s0 + t / 2.0, z0 - t / 2.0], t, hr, &fixed);
+                    hole_at(&mut panels, [ax, s0 + t / 2.0, z1 + t / 2.0], t, hr, &fixed);
+                    panels.push(door);
+                }
+                continue;
+            }
+            if cell != 'd' {
+                continue;
+            }
             let (dw, dd, dh) = (x1 - x0 - 2.0 * c, d - 2.0 * t - c, z1 - z0 - c);
             if mn(mn(dw, dd), dh) <= 3.0 * t {
                 continue;
@@ -1370,6 +1419,39 @@ pub(crate) mod tests {
         // the open cell (top middle) is empty in front
         assert_eq!(occupied(&moving, 3.0, [75.0, 20.0, 70.0]), 0);
         assert!(occupied(&moving, 3.0, [25.0, 20.0, 70.0]) > 0 || occupied(&moving, 3.0, [25.0, 1.5, 70.0]) > 0);
+    }
+
+    /// a door turns on two pins that sit in round holes of the plates above and below its cell
+    #[test]
+    fn kit_doors_have_pin_holes_above_and_below() {
+        let o: BoxOptions = serde_json::from_value(serde_json::json!({ "w": 120, "d": 80, "h": 100, "inner": false, "t": 3, "finger": 9, "lid": false, "kerf": 0,
+            "type": "kit", "rows": 2, "cols": 2, "cells": "lrdo" })).unwrap();
+        let ps = raw_panels(&o);
+        let doors: Vec<&Panel> = ps.iter().filter(|p| p.name == "kitDoor").collect();
+        assert_eq!(doors.len(), 2);
+        let world = |at: &Place, x: f64, y: f64, s: f64| [0, 1, 2].map(|k| at.o[k] + at.u[k] * x + at.v[k] * y + at.n[k] * s);
+        // centres of all round holes in shelves and the cabinet top
+        let mut centres = vec![];
+        for pn in ps.iter().filter(|p| p.name == "shelf" || p.name == "shelfEnd") {
+            for hl in pn.holes.iter().flatten().filter(|h| h.len() == 32) {
+                let (cx, cy) = (hl.iter().map(|q| q.x).sum::<f64>() / 32.0, hl.iter().map(|q| q.y).sum::<f64>() / 32.0);
+                centres.push(world(pn.at.as_ref().unwrap(), cx, cy, 1.5));
+            }
+        }
+        assert_eq!(centres.len(), 4, "{centres:?}");
+        for d in doors {
+            let at = d.at.as_ref().unwrap();
+            // the pin axis: the ears stick out at x = 0 and x = w around y = ye
+            let ys: Vec<f64> = d.pts.iter().filter(|q| q.x.abs() < 1e-9).map(|q| q.y).collect();
+            let ye = ys.iter().sum::<f64>() / ys.len() as f64;
+            for x in [0.0, d.w] {
+                let q = world(at, x, ye, 1.5);
+                let near = centres.iter().any(|c| (c[0] - q[0]).abs() < 1e-6 && (c[1] - q[1]).abs() < 1e-6 && (c[2] - q[2]).abs() <= 1.5 + 1e-6);
+                assert!(near, "pin at {q:?} has no hole");
+            }
+            // the door stays inside the cabinet front (between y = 0 and the drawers' depth)
+            assert!(at.o[1] > 0.0 && at.o[1] < 10.0);
+        }
     }
 
     #[test]

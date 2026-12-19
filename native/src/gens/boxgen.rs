@@ -74,7 +74,7 @@ impl Opts {
         o.cols = 1f64.max(10f64.min(js_round(if o.cols.is_finite() { o.cols } else { 1.0 })));
         // je Fach genau ein Zeichen: nur 'd' oder 'o', fehlende Fächer bekommen eine Schublade
         let n = (o.rows * o.cols) as usize;
-        let mut cells: Vec<char> = o.cells.chars().map(|c| if c == 'o' { 'o' } else { 'd' }).take(n).collect();
+        let mut cells: Vec<char> = o.cells.chars().map(|c| if matches!(c, 'o' | 'l' | 'r') { c } else { 'd' }).take(n).collect();
         cells.resize(n, 'd');
         o.cells = cells.into_iter().collect();
         if is_flex(&o.kind) || o.kind == "money" {
@@ -124,11 +124,18 @@ fn kit_cells(ui: &mut egui::Ui, tx: &crate::texts::Texts, o: &mut Opts) {
                 ui.spacing_mut().item_spacing.x = gap;
                 for c in 0..cols {
                     let i = r * cols + c;
-                    let drawer = cells[i] == 'd';
-                    let text = if bw >= 70.0 { tx.t(if drawer { "box.cell.d" } else { "box.cell.o" }) } else { (if drawer { "▭" } else { "□" }).to_string() };
-                    let b = egui::Button::selectable(drawer, text).min_size(egui::vec2(bw, 26.0));
+                    let now = cells[i];
+                    // Reihum: Schublade → offen → Tür links → Tür rechts
+                    let (key, sym, next) = match now {
+                        'o' => ("box.cell.o", "□", 'l'),
+                        'l' => ("box.cell.l", "◧", 'r'),
+                        'r' => ("box.cell.r", "◨", 'd'),
+                        _ => ("box.cell.d", "▭", 'o'),
+                    };
+                    let text = if bw >= 70.0 { tx.t(key) } else { sym.to_string() };
+                    let b = egui::Button::selectable(now != 'o', text).min_size(egui::vec2(bw, 26.0));
                     if ui.add_sized([bw, 26.0], b).on_hover_text(tx.t("box.cellsTip")).clicked() {
-                        cells[i] = if drawer { 'o' } else { 'd' };
+                        cells[i] = next;
                         changed = true;
                     }
                 }
@@ -237,7 +244,7 @@ impl Generator for BoxGen {
         take_num(&s, "rows", &mut o.rows, 1.0, 10.0);
         take_num(&s, "cols", &mut o.cols, 1.0, 10.0);
         if let Some(c) = s.get("cells").and_then(Value::as_str) {
-            o.cells = c.chars().filter(|c| matches!(c, 'd' | 'o')).take(100).collect();
+            o.cells = c.chars().filter(|c| matches!(c, 'd' | 'o' | 'l' | 'r')).take(100).collect();
         }
         take_bool(&s, "inner", &mut o.inner);
         // Art: gespeicherte, sonst nach dem alten „lid“-Haken
@@ -394,7 +401,7 @@ mod tests {
         g.load(r#"{"lid":true,"type":"nonsense"}"#);
         assert_eq!(g.o.kind, "closed");
         let mut keys: Vec<String> = TYPES.iter().flat_map(|k| [format!("box.type.{k}"), format!("box.tdesc.{k}")]).collect();
-        keys.extend(["box.type", "box.w", "box.d", "box.h", "box.inner", "box.t", "box.finger", "box.nx", "box.ny", "box.overhang", "box.shelves", "box.rows", "box.cols", "box.cells", "box.cell.d", "box.cell.o", "box.cellsTip", "box.radius", "box.sides",
+        keys.extend(["box.type", "box.w", "box.d", "box.h", "box.inner", "box.t", "box.finger", "box.nx", "box.ny", "box.overhang", "box.shelves", "box.rows", "box.cols", "box.cells", "box.cell.d", "box.cell.o", "box.cell.l", "box.cell.r", "box.cellsTip", "box.radius", "box.sides",
             "box.tool", "box.kerf", "box.info", "box.hint", "box.tooSmall", "box.done", "box.dice.minH", "box.dice.angle", "fbx.err.toolThick"].map(String::from));
         assert!(crate::gens::boxkit::missing(&keys).is_empty(), "{:?}", crate::gens::boxkit::missing(&keys));
     }
