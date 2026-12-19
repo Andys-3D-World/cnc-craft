@@ -143,6 +143,94 @@ pub fn button_w(ui: &mut egui::Ui, text: &str, tone: Tone, enabled: bool, min_w:
     resp
 }
 
+/// FENSTER-BAUSTEINE (für alle Fenster, nicht nur die Seiten)
+///
+/// Auswahl-Kachel: Symbol, Name, kurze Erklärung; Rand und Symbol in Akzentfarbe beim Darüberfahren.
+/// `w` = Breite, die Höhe ergibt sich aus dem Text (mindestens `min_h`)
+pub fn choice_tile(ui: &mut egui::Ui, icons: &mut crate::icons::Icons, icon: &str, title: &str, desc: &str, w: f32, min_h: f32) -> Response {
+    let pad = 10.0;
+    let p = ui.painter().clone();
+    let tg = p.layout(title.to_string(), theme::font(12.0, W::Semi), TEXT, w - 2.0 * pad - 26.0);
+    let dg = p.layout(desc.to_string(), theme::font(10.5, W::Regular), MUTED, w - 2.0 * pad);
+    let head = tg.size().y.max(20.0);
+    let h = (pad + head + if desc.is_empty() { 0.0 } else { 6.0 + dg.size().y } + pad).max(min_h);
+    let (rect, resp) = ui.allocate_exact_size(vec2(w, h), Sense::click());
+    let hover = resp.hovered();
+    let r = if resp.is_pointer_button_down_on() { rect.shrink(1.0) } else { rect };
+    p.rect_filled(r, 8, if hover { BG_PANEL2 } else { BG_INPUT });
+    p.rect_stroke(r, 8, Stroke::new(1.0, if hover { ACCENT } else { BORDER }), StrokeKind::Inside);
+    let ir = Rect::from_min_size(r.min + vec2(pad, pad), vec2(20.0, 20.0));
+    icons.paint(ui.ctx(), &p, icon, ir, if hover { ACCENT_HOVER } else { TEXT });
+    // einzeilig mittig neben dem Symbol, mehrzeilig oben bündig; die Erklärung beginnt darunter
+    let ty = if tg.size().y > 20.0 { ir.min.y - 1.0 } else { ir.center().y - tg.size().y / 2.0 };
+    let below = (ty + tg.size().y).max(ir.max.y) + 6.0;
+    p.galley(pos2(ir.max.x + 6.0, ty), tg, TEXT);
+    if !desc.is_empty() {
+        p.galley(pos2(r.min.x + pad, below), dg, MUTED);
+    }
+    if hover {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    resp
+}
+
+/// Kacheln in Spalten (so viele, wie bei `min_w` nebeneinander passen). `items`: (Symbol, Name, Erklärung).
+/// Antwort: die angeklickte Nummer
+pub fn choice_grid(ui: &mut egui::Ui, icons: &mut crate::icons::Icons, items: &[(&str, String, String)], min_w: f32) -> Option<usize> {
+    let gap = 8.0;
+    let full = ui.available_width();
+    let n = items.len().max(1);
+    let cols = (((full + gap) / (min_w + gap)).floor() as usize).clamp(1, n);
+    let tw = ((full - gap * (cols as f32 - 1.0)) / cols as f32).floor();
+    let mut hit = None;
+    for (row, chunk) in items.chunks(cols).enumerate() {
+        if row > 0 {
+            ui.add_space(gap);
+        }
+        // eine Reihe gleich hoch: die höchste Kachel bestimmt
+        let p = ui.painter();
+        let tall = chunk
+            .iter()
+            .map(|(_, t, d)| {
+                let a = p.layout(t.clone(), theme::font(12.0, W::Semi), TEXT, tw - 46.0).size().y.max(20.0);
+                let b = if d.is_empty() { 0.0 } else { 6.0 + p.layout(d.clone(), theme::font(10.5, W::Regular), MUTED, tw - 20.0).size().y };
+                20.0 + a + b
+            })
+            .fold(0.0, f32::max);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            for (k, (icon, title, desc)) in chunk.iter().enumerate() {
+                if choice_tile(ui, icons, icon, title, desc, tw, tall).clicked() {
+                    hit = Some(row * cols + k);
+                }
+            }
+        });
+    }
+    hit
+}
+
+/// Fußleiste eines Fensters: Trennlinie, `cancel` links (leer = keiner), Hauptknopf `ok` rechts in Akzentfarbe
+/// (leer = keiner). `extra` kommt links neben den Hauptknopf (weitere Knöpfe). Antwort: (Abbrechen, Hauptknopf)
+pub fn footer(ui: &mut egui::Ui, cancel: &str, ok: &str, ok_enabled: bool, extra: impl FnOnce(&mut egui::Ui)) -> (bool, bool) {
+    ui.add_space(10.0);
+    let r = ui.available_rect_before_wrap();
+    ui.painter().hline(r.x_range(), r.min.y, Stroke::new(1.0, theme::BORDER_SUBTLE));
+    ui.add_space(10.0);
+    let (mut c, mut o) = (false, false);
+    ui.horizontal(|ui| {
+        if !cancel.is_empty() {
+            c = button_w(ui, cancel, Tone::Plain, true, 100.0).clicked();
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if !ok.is_empty() {
+                o = button_w(ui, ok, Tone::Primary, ok_enabled, 140.0).clicked();
+            }
+            extra(ui);
+        });
+    });
+    (c, o)
+}
+
 /// Kasten wie .sp-card: Fläche bg-input, Rand, Rundung 8, Innenabstand 12/14, Überschrift h3
 pub fn card<R>(ui: &mut egui::Ui, title: &str, body: impl FnOnce(&mut egui::Ui) -> R) -> R {
     let out = egui::Frame::new()

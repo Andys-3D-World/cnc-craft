@@ -413,37 +413,27 @@ impl App {
         let mut pick: Option<&str> = None;
         let mut open = true;
         let tx = &self.tx;
-        crate::theme::window(no_icons(&tx.t("img.choose"))).id(egui::Id::unique("img-choose")).open(&mut open).collapsible(false).resizable(false).default_width(420.0).show(ctx, |ui| {
+        let icons = &mut self.icons;
+        crate::theme::window(no_icons(&tx.t("img.choose"))).id(egui::Id::unique("img-choose")).open(&mut open).collapsible(false).resizable(false).default_width(520.0).show(ctx, |ui| {
             ui.label(egui::RichText::new(crate::simtab::clean_line(&name)).color(MUTED).monospace());
             ui.add_space(6.0);
-            // dieselben Wahlen wie die App (imguse_open in src-ui/askw.rs): gravieren, nachzeichnen, bei der Fräse Relief und V-Stichel
-            let big = |ui: &mut egui::Ui, key: &str| -> bool {
-                let text = format!("{}\n{}", no_icons(&tx.t(&format!("img.{key}"))), tx.t(&format!("img.{key}D")));
-                ui.add(egui::Button::new(text).min_size(vec2(400.0, 44.0)).wrap()).clicked()
-            };
-            if big(ui, "engrave") {
-                pick = Some("engrave");
-            }
-            if big(ui, "trace") {
-                pick = Some("trace");
-            }
-            if big(ui, "edges") {
-                pick = Some("edges");
+            // dieselben Wahlen wie die App (imguse_open in src-ui/askw.rs): gravieren, nachzeichnen, bei der Fräse Relief und
+            // V-Stichel; als Kacheln mit Symbol und kurzer Erklärung
+            let mut ways: Vec<(&str, &str, String, String)> = vec![];
+            for (key, icon) in [("engrave", "laser"), ("trace", "pen"), ("edges", "image")] {
+                ways.push((key, icon, no_icons(&tx.t(&format!("img.{key}"))), tx.t(&format!("img.{key}D"))));
             }
             // Foto eines Teils auf dem Blatt mit den Marken (scanwin.rs)
-            if ui.add(egui::Button::new(format!("{}\n{}", tx.t("nat.scan.use"), tx.t("nat.scan.useD"))).min_size(vec2(400.0, 44.0)).wrap()).clicked() {
-                pick = Some("scan");
-            }
+            ways.push(("scan", "photoScan", tx.t("nat.scan.use"), tx.t("nat.scan.useD")));
             if mill {
-                if big(ui, "relief") {
-                    pick = Some("relief");
-                }
-                if big(ui, "vcarve") {
-                    pick = Some("vcarve");
-                }
+                ways.push(("relief", "relief", no_icons(&tx.t("img.relief")), tx.t("img.reliefD")));
+                ways.push(("vcarve", "endmill", no_icons(&tx.t("img.vcarve")), tx.t("img.vcarveD")));
             }
-            ui.add_space(4.0);
-            if ui.button(tx.t("dlg.cancel")).clicked() {
+            let items: Vec<(&str, String, String)> = ways.iter().map(|w| (w.1, w.2.clone(), w.3.clone())).collect();
+            if let Some(i) = crate::pagelook::choice_grid(ui, icons, &items, 230.0) {
+                pick = Some(ways[i].0);
+            }
+            if crate::pagelook::footer(ui, &tx.t("dlg.cancel"), "", false, |_| {}).0 {
                 pick = Some("");
             }
         });

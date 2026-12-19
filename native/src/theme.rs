@@ -146,8 +146,8 @@ pub fn apply(ctx: &egui::Context) {
         s.text_styles.insert(T::Heading, font(14.0, W::Bold));
         s.text_styles.insert(T::Monospace, mono(10.2));
         s.spacing.item_spacing = Vec2::new(6.0, 4.0);
-        s.spacing.button_padding = Vec2::new(8.0, 3.0);
-        s.spacing.interact_size.y = 22.0;
+        s.spacing.button_padding = Vec2::new(10.0, 4.0);
+        s.spacing.interact_size.y = 24.0;
         s.spacing.window_margin = egui::Margin::same(14);
         s.spacing.menu_margin = egui::Margin::same(5);
         let v = &mut s.visuals;
@@ -171,17 +171,19 @@ pub fn apply(ctx: &egui::Context) {
         w.noninteractive.bg_stroke = Stroke::new(1.0, BORDER_SUBTLE);
         w.noninteractive.fg_stroke = Stroke::new(1.0, TEXT);
         w.noninteractive.corner_radius = CornerRadius::same(5);
-        for (wv, fill, stroke, fg) in [
-            (&mut w.inactive, BG_INPUT, BORDER, TEXT),
-            (&mut w.hovered, BG_PANEL2, MUTED, TEXT),
-            (&mut w.active, ACCENT_GLOW, ACCENT, TEXT),
-            (&mut w.open, BG_PANEL2, ACCENT, TEXT),
+        // Knöpfe (weak_bg_fill) wie .btn-secondary der App: Fläche bg-panel-2, beim Darüberfahren Rand in Akzentfarbe;
+        // Felder und Haken (bg_fill) bleiben dunkel
+        for (wv, fill, button, stroke, fg) in [
+            (&mut w.inactive, BG_INPUT, BG_PANEL2, BORDER, TEXT),
+            (&mut w.hovered, BG_PANEL2, BG_INPUT, ACCENT, TEXT),
+            (&mut w.active, ACCENT_GLOW, ACCENT_GLOW, ACCENT, TEXT),
+            (&mut w.open, BG_PANEL2, BG_PANEL2, ACCENT, TEXT),
         ] {
             wv.bg_fill = fill;
-            wv.weak_bg_fill = fill;
+            wv.weak_bg_fill = button;
             wv.bg_stroke = Stroke::new(1.0, stroke);
             wv.fg_stroke = Stroke::new(1.0, fg);
-            wv.corner_radius = CornerRadius::same(5);
+            wv.corner_radius = CornerRadius::same(6);
             wv.expansion = 0.0;
         }
     });
