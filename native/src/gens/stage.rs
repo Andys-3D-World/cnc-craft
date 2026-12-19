@@ -204,6 +204,28 @@ fn plate(b: [f64; 4]) -> f64 {
 }
 
 /// dieselbe Farbe, `k` < 1 dunkler
+/// Farbe heller (k > 1) oder dunkler (k < 1), Deckkraft bleibt
+fn shade(c: Color32, k: f32) -> Color32 {
+    let f = |v: u8| (v as f32 * k).round().clamp(0.0, 255.0) as u8;
+    Color32::from_rgba_premultiplied(f(c.r()), f(c.g()), f(c.b()), c.a())
+}
+
+/// eine Strecke als Viereck in das Netz
+fn seg(m: &mut egui::Mesh, a: Pos2, b: Pos2, s: Stroke) {
+    let d = b - a;
+    let l = d.length();
+    if !(l > 1e-3) {
+        return;
+    }
+    let k = egui::vec2(-d.y, d.x) / l * (s.width / 2.0);
+    let base = m.vertices.len() as u32;
+    for q in [a + k, b + k, b - k, a - k] {
+        m.colored_vertex(q, s.color);
+    }
+    m.add_triangle(base, base + 1, base + 2);
+    m.add_triangle(base, base + 2, base + 3);
+}
+
 fn dim(c: Color32, k: f64) -> Color32 {
     let f = |v: u8| (v as f64 * k).round().clamp(0.0, 255.0) as u8;
     Color32::from_rgb(f(c.r()), f(c.g()), f(c.b()))
@@ -215,7 +237,8 @@ fn solid(c: Color32) -> Color32 {
 
 /// Teil als liegende Platte, von oben gesehen: erst die Wände von hinten nach vorne, dann die Oberseite – sie deckt alle
 /// Wände ab, die man nicht sehen kann. `pics` malt Bilder auf die Oberseite
-pub fn flat3d(ui: &egui::Ui, p: &egui::Painter, rect: Rect, resp: &egui::Response, sc: &Scene, view: &mut View, pics: impl FnOnce(&dyn Fn(XY) -> Pos2)) {
+/// `surf`: Material mit Oberfläche (Fläche des Materials bekommt die Textur, Kanten seine Schnittfarbe)
+pub fn flat3d(ui: &egui::Ui, p: &egui::Painter, rect: Rect, resp: &egui::Response, sc: &Scene, view: &mut View, surf: Option<&super::box3d::Surf>, pics: impl FnOnce(&dyn Fn(XY) -> Pos2)) {
     let Some(b) = sc.bounds else { return };
     view.cam.input(resp, ui);
     if resp.double_clicked() {
@@ -235,16 +258,42 @@ pub fn flat3d(ui: &egui::Ui, p: &egui::Painter, rect: Rect, resp: &egui::Respons
         Pos2::new(c.x + (xr * s) as f32, c.y - ((yr * se + (z - t / 2.0) * ce) * s) as f32)
     };
     let far = |q: XY| (q[0] - mid[0]) * sy + (q[1] - mid[1]) * cy;
-    // Boden-Raster
+    // Boden-Raster: zum Rand hin ausgeblendet (je Linie kurze Stücke)
     let step = grid_step(s, 20.0);
     let reach = radius * 1.5;
     let n = (reach / step).ceil() as i64;
+    let e = n as f64 * step;
+    let mut gm = egui::Mesh::default();
     for i in -n..=n {
-        let (k, e) = (i as f64 * step, n as f64 * step);
-        let st = Stroke::new(1.0, if i % 5 == 0 { theme::GRID_MAJOR } else { theme::GRID_MINOR });
-        p.line_segment([to([mid[0] + k, mid[1] - e], 0.0), to([mid[0] + k, mid[1] + e], 0.0)], st);
-        p.line_segment([to([mid[0] - e, mid[1] + k], 0.0), to([mid[0] + e, mid[1] + k], 0.0)], st);
+        let k = i as f64 * step;
+        let base = if i % 5 == 0 { theme::GRID_MAJOR } else { theme::GRID_MINOR };
+        for j in 0..16 {
+            let (a, z) = (-e + 2.0 * e * j as f64 / 16.0, -e + 2.0 * e * (j + 1) as f64 / 16.0);
+            let m2 = (k * k + ((a + z) / 2.0).powi(2)) / (e * e);
+            let fade = (1.0 - m2).max(0.0) as f32;
+            if fade <= 0.0 {
+                continue;
+            }
+            let col = base.gamma_multiply(fade);
+            for (p0, p1) in [([mid[0] + k, mid[1] + a], [mid[0] + k, mid[1] + z]), ([mid[0] + a, mid[1] + k], [mid[0] + z, mid[1] + k])] {
+                seg(&mut gm, to(p0, 0.0), to(p1, 0.0), Stroke::new(1.0, col));
+            }
+        }
     }
+    p.add(egui::Shape::mesh(gm));
+    // weicher Schatten unter dem Teil: Umriss-Rechteck, nach außen schwächer
+    let mut sh = egui::Mesh::default();
+    let g = radius * 0.04;
+    for i in 0..6 {
+        let d = g * (5 - i) as f64 - g;
+        let base = sh.vertices.len() as u32;
+        for q in [[b[0] - d, b[1] - d], [b[2] + d, b[1] - d], [b[2] + d, b[3] + d], [b[0] - d, b[3] + d]] {
+            sh.colored_vertex(to(q, 0.0), Color32::from_black_alpha(22));
+        }
+        sh.add_triangle(base, base + 1, base + 2);
+        sh.add_triangle(base, base + 2, base + 3);
+    }
+    p.add(egui::Shape::mesh(sh));
     // Wände
     let mut walls: Vec<(f64, [XY; 2], Color32)> = Vec::new();
     let mut ring = |r: &[XY], col: Color32| {
@@ -255,7 +304,11 @@ pub fn flat3d(ui: &egui::Ui, p: &egui::Painter, rect: Rect, resp: &egui::Respons
             if l > 1e-9 {
                 // Licht von links vorne, Farbe der gelaserten Kante
                 let light = ((dy * cy + dx * sy) / l * 0.6 + (dx * cy - dy * sy) / l * 0.4).abs();
-                walls.push((far([(a[0] + z[0]) / 2.0, (a[1] + z[1]) / 2.0]), [a, z], dim(solid(col), 0.34 + 0.26 * light)));
+                let c = match surf {
+                    Some(m) if solid(col) == m.face => shade(m.cut, (0.75 + 0.4 * light) as f32),
+                    _ => dim(solid(col), 0.34 + 0.26 * light),
+                };
+                walls.push((far([(a[0] + z[0]) / 2.0, (a[1] + z[1]) / 2.0]), [a, z], c));
             }
         }
     };
@@ -280,9 +333,24 @@ pub fn flat3d(ui: &egui::Ui, p: &egui::Painter, rect: Rect, resp: &egui::Respons
             Item::Rect(r, c) => (even_odd(&[&[[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]]]]), *c),
             _ => continue,
         };
-        let mut m = egui::Mesh::default();
+        // Fläche des Materials: Oberfläche als Textur (Kachel = 200 mm), sonst Farbe
+        let tex = surf.filter(|m| col == m.face).and_then(|m| m.level(s));
+        let mut m = match tex {
+            Some(t) => egui::Mesh::with_texture(t),
+            None => egui::Mesh::default(),
+        };
+        let (top, h) = (area.min.y, area.height().max(1.0));
         for q in tris.iter().flatten() {
-            m.colored_vertex(to(*q, t), col);
+            // Licht von oben: oben im Bild etwas heller, unten etwas dunkler
+            let at = to(*q, t);
+            let k = 1.06 - 0.14 * ((at.y - top) / h).clamp(0.0, 1.0);
+            match tex {
+                Some(_) => {
+                    let uv = egui::pos2((q[0] / super::box3d::TILE_MM) as f32, (q[1] / super::box3d::TILE_MM) as f32);
+                    m.vertices.push(egui::epaint::Vertex { pos: at, uv, color: super::box3d::gray(k) });
+                }
+                None => m.colored_vertex(at, shade(col, k)),
+            }
         }
         m.indices = (0..m.vertices.len() as u32).collect();
         p.add(egui::Shape::mesh(m));

@@ -434,7 +434,7 @@ impl GearWin {
         stage::field(ui.painter(), rect);
         let p = ui.painter_at(rect.shrink(2.0));
         if self.three {
-            stage::flat3d(ui, &p, rect, &resp, sc, &mut self.view, |_| {});
+            stage::flat3d(ui, &p, rect, &resp, sc, &mut self.view, None, |_| {});
         } else {
             let stamped = !self.stamps.list.is_empty();
             let busy = stamped && self.view.map(sc, rect).is_some_and(|m| self.stamps.takes(done, &resp, &m));

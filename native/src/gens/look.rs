@@ -106,6 +106,20 @@ impl Look {
         self.parts = parts;
         self
     }
+    /// dieselbe Vorschau in einem Material: Teile mit Füllung bekommen dessen Fläche `face`, Kante `cut` und
+    /// Gravur-Farbe `area` (Linien bleiben, damit Schnitt und Gravur unterscheidbar sind)
+    pub fn in_mat(mut self, face: Color32, cut: Color32, area: Color32) -> Self {
+        let to = |p: &mut Paint| {
+            if p.body.is_some() {
+                p.body = Some(face);
+                p.edge = cut;
+                p.area = area;
+            }
+        };
+        to(&mut self.base);
+        self.parts.iter_mut().for_each(to);
+        self
+    }
     pub fn paint(&self, i: usize) -> Paint {
         self.parts.get(i).copied().unwrap_or(self.base)
     }
@@ -495,6 +509,16 @@ mod tests {
     }
     fn sq(x: f64, y: f64, a: f64) -> Vec<XY> {
         vec![[x, y], [x + a, y], [x + a, y + a], [x, y + a]]
+    }
+
+    /// a material swaps the fill of solid parts and keeps outline-only parts as they are
+    #[test]
+    fn material_changes_only_filled_parts() {
+        let (face, cut, area) = (hex(0x7b5337), hex(0x2e1d10), hex(0x3a2617));
+        let l = Look::wood().with_parts(vec![Paint { body: None, ..Paint::wood() }]).in_mat(face, cut, area);
+        assert_eq!(l.base.body, Some(face));
+        assert_eq!((l.base.edge, l.base.area), (cut, area));
+        assert_eq!(l.parts[0].body, None);
     }
 
     #[test]

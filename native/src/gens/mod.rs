@@ -747,6 +747,12 @@ pub struct GenWin {
     /// „Auseinander“ 0 … 1 und Blick der 3D-Ansicht (bei jedem Öffnen zurück wie in der App)
     explode: f64,
     cam: box3d::Cam,
+    /// Material der 3D-Vorschau (Kennung wie in der Simulation, "off" = Farben des Generators; gemerkt unter `MAT_KEY`)
+    mat: String,
+    /// Oberfläche des Materials als Texturen
+    tiles: crate::matview::Tiles,
+    /// angeklickte Platte in der 3D-Ansicht (Akzentfarbe, Name und Maße oben links)
+    sel3: Option<usize>,
     /// Zoom und Blick der Zeichenfläche, 3D bei den flachen Generatoren
     view: stage::View,
     flat3: bool,
@@ -760,6 +766,13 @@ pub struct GenWin {
 
 /// Schlüssel der gemerkten Kisten-Vorschau (VIEW_KEY in src-ui/gglue.rs): "2d" oder "3d"
 pub const VIEW_KEY: &str = "cnc_craft_box_view";
+/// gemerktes Material der 3D-Vorschau (Kennung aus der Materialliste oder "off")
+pub const MAT_KEY: &str = "cnc_craft_gen_mat";
+
+/// Farbe aus der Materialliste (0 … 255)
+fn rgb(c: [f64; 3]) -> Color32 {
+    Color32::from_rgb(c[0].round() as u8, c[1].round() as u8, c[2].round() as u8)
+}
 
 /// Höhe der Knopf-Reihe samt Trennlinie
 const FOOT_H: f32 = 50.0;
@@ -810,6 +823,9 @@ impl GenWin {
         }
         let presets = presets::Presets::load(saved(presets::STORE_KEY));
         let view3d = saved(VIEW_KEY).as_deref() == Some("3d");
+        // gemerkte Wahl, sonst das Material der Simulation, sonst Birke
+        let known = |id: &String| id == "off" || crate::matview::by_id(id).is_some();
+        let mat = saved(MAT_KEY).filter(known).or_else(|| saved(crate::matview::KEY).filter(|v| v != "off").filter(known)).unwrap_or_else(|| "birch".into());
         let last_box = saved("cnc_craft_box").and_then(|s| serde_json::from_str(&s).ok());
         GenWin {
             gens,
@@ -830,6 +846,9 @@ impl GenWin {
             flat3: false,
             explode: 0.0,
             cam: box3d::Cam::default(),
+            sel3: None,
+            mat,
+            tiles: Default::default(),
             s3: None,
             around: around::Around::default(),
             last_box,
@@ -945,6 +964,7 @@ impl GenWin {
     fn fresh_view(&mut self) {
         self.explode = 0.0;
         self.cam = box3d::Cam::default();
+        self.sel3 = None;
         self.view = Default::default();
         self.s3 = None;
     }
@@ -1000,7 +1020,7 @@ impl GenWin {
     /// Vorschau zur Rechnung (nur neu, wenn sich die Rechnung geändert hat)
     fn scene(&mut self, i: usize, c: &Ctx, out: &Out, solid: bool) -> look::Scene {
         // `solid`: für die 3D-Platte zählen die echten Teile, nicht das Schema-Bild
-        let now = format!("{}{}", self.key_of(i), if solid { "|3d" } else { "" });
+        let now = format!("{}{}", self.key_of(i), if solid { format!("|3d{}", self.mat) } else { String::new() });
         if let Some((k, s, sc)) = &self.scene {
             if *k == i && *s == now {
                 return sc.clone();
@@ -1014,7 +1034,13 @@ impl GenWin {
                     p.label.clear();
                 }
             }
-            look::Scene::of(&parts, &self.gens[i].look(c, out))
+            let lk = self.gens[i].look(c, out);
+            // in 3D der gewählte Werkstoff (0 = Farben des Generators)
+            let lk = match (solid, crate::matview::by_id(&self.mat)) {
+                (true, Some(m)) => lk.in_mat(rgb(m.base), rgb(m.burn), rgb(m.burn)),
+                _ => lk,
+            };
+            look::Scene::of(&parts, &lk)
         });
         self.scene = Some((i, now, sc.clone()));
         sc
@@ -1043,20 +1069,49 @@ impl GenWin {
         let p = ui.painter_at(rect.shrink(2.0));
         if three && has3d {
             // fertige Kiste: ziehen = drehen, Rad = zoomen, Doppelklick = zurück
+            // Klick (ohne Ziehen) = Platte auswählen, Klick daneben = Auswahl weg
             let mut cam = self.cam;
             cam.input(&resp, ui);
             self.cam = cam;
+            let area = Rect::from_min_max(rect.min + Vec2::new(10.0, 46.0), rect.max - Vec2::new(10.0, 46.0));
+            let mut sel = self.sel3;
+            let mat = self.surf(ui.ctx());
             if let Some(sc) = self.scene3(i, c) {
-                box3d::paint(&p, Rect::from_min_max(rect.min + Vec2::new(10.0, 46.0), rect.max - Vec2::new(10.0, 46.0)), sc, cam);
+                let (w, h) = (area.width().max(10.0) as f64, area.height().max(10.0) as f64);
+                let at = |q: egui::Pos2| [(q.x - area.min.x) as f64, (q.y - area.min.y) as f64];
+                let hover = resp.hover_pos().filter(|_| !resp.dragged()).and_then(|q| sc.pick(cam, w, h, at(q)));
+                if resp.clicked() {
+                    sel = resp.interact_pointer_pos().and_then(|q| sc.pick(cam, w, h, at(q)));
+                }
+                sel = sel.filter(|k| sc.panel_info(*k).is_some());
+                if hover.is_some() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+                box3d::paint_ex(&p, area, sc, cam, sel, hover, mat.as_ref());
+                // Maß mit höchstens einer Nachkommastelle
+                let mm1 = |v: f64| format!("{:.1}", v).trim_end_matches(".0").to_string();
+                if let Some((name, w, h)) = sel.and_then(|k| sc.panel_info(k)) {
+                    let key = format!("gen.3d.p.{name}");
+                    let shown = tx.t(&key);
+                    let shown = if shown == key { tx.tv("gen.3d.part", &[("n", (sel.unwrap_or(0) + 1).to_string())]) } else { shown };
+                    let text = format!("{shown} · {} × {} mm", mm1(*w), mm1(*h));
+                    let g = p.layout_no_wrap(text, crate::theme::font(11.5, crate::theme::W::Semi), crate::theme::TEXT);
+                    let r = Rect::from_min_size(area.min + Vec2::new(4.0, 0.0), g.size() + Vec2::new(16.0, 8.0));
+                    p.rect_filled(r, 6, crate::theme::BG_PANEL);
+                    p.rect_stroke(r, 6, egui::Stroke::new(1.0, crate::theme::ACCENT), egui::StrokeKind::Inside);
+                    p.galley(r.min + Vec2::new(8.0, 4.0), g, crate::theme::TEXT);
+                }
             }
+            self.sel3 = sel;
             self.explode_bar(ui, rect, tx);
         } else {
+            let surf = if three { self.surf(ui.ctx()) } else { None };
             let scene = self.scene(i, c, out, three);
             let imgs = self.gens[i].preview_images();
             let tex = self.pic_textures(ui.ctx(), &imgs);
             if three {
                 let mut view = self.view;
-                stage::flat3d(ui, &p, rect, &resp, &scene, &mut view, |to| paint_pics(&p, &imgs, &tex, to));
+                stage::flat3d(ui, &p, rect, &resp, &scene, &mut view, surf.as_ref(), |to| paint_pics(&p, &imgs, &tex, to));
                 self.view = view;
             } else {
                 let over = self.gens[i].has_overlay();
@@ -1091,7 +1146,52 @@ impl GenWin {
         if stamp::allowed(self.gens[i].key()) {
             self.stamps[i].button(ui, rect, tx);
         }
+        if three {
+            self.mat_pick(ui, rect, tx);
+        }
         notes.show(ui);
+    }
+    /// Material der Vorschau mit Oberfläche (None = Farben des Generators)
+    fn surf(&mut self, ctx: &egui::Context) -> Option<box3d::Surf> {
+        let m = crate::matview::by_id(&self.mat)?;
+        let tex = self.tiles.levels(ctx, &m);
+        Some(box3d::Surf { face: rgb(m.base), cut: rgb(m.burn), area: rgb(m.burn), tex })
+    }
+
+    /// Material-Wahl rechts oben in der 3D-Ansicht: dieselbe Liste wie in der Simulation, nach Gruppen
+    fn mat_pick(&mut self, ui: &mut egui::Ui, rect: Rect, tx: &Texts) {
+        let r = Rect::from_min_size(rect.right_top() + Vec2::new(-234.0, 10.0), Vec2::new(224.0, 28.0));
+        let mut bar = ui.new_child(egui::UiBuilder::new().id_salt("gen-mat").max_rect(r).layout(egui::Layout::right_to_left(egui::Align::Center)));
+        let item = |id: &str, dot: Color32| {
+            let mut job = egui::text::LayoutJob::default();
+            job.append("● ", 0.0, egui::TextFormat { font_id: theme::font(13.0, theme::W::Regular), color: dot, ..Default::default() });
+            job.append(&tx.t(&format!("mat3d.{id}")), 0.0, egui::TextFormat { font_id: theme::font(12.0, theme::W::Regular), color: theme::TEXT, ..Default::default() });
+            job
+        };
+        let all = crate::matview::all();
+        let dot_of = |id: &str| all.iter().find(|m| m.id == id).map_or(look::WOOD, |m| rgb(m.base));
+        let mut now = self.mat.clone();
+        egui::ComboBox::from_id_salt("gen-mat-box")
+            .selected_text(item(&now, dot_of(&now)))
+            .width(190.0)
+            .height(520.0)
+            .show_ui(&mut bar, |ui| {
+                ui.selectable_value(&mut now, "off".to_string(), item("off", look::WOOD));
+                for g in crate::matview::GROUPS {
+                    ui.add_space(4.0);
+                    ui.label(egui::RichText::new(tx.t(&format!("mat3d.g.{g}"))).color(theme::MUTED).small());
+                    for m in all.iter().filter(|m| m.group == g) {
+                        ui.selectable_value(&mut now, m.id.clone(), item(&m.id, rgb(m.base)));
+                    }
+                }
+            })
+            .response
+            .on_hover_text(tx.t("gen.mat.tip"));
+        if now != self.mat {
+            self.mat = now;
+            self.stored.retain(|(k, _)| *k != MAT_KEY);
+            self.stored.push((MAT_KEY, self.mat.clone()));
+        }
     }
     /// „Auseinander“ unten in der Zeichenfläche
     fn explode_bar(&mut self, ui: &mut egui::Ui, rect: Rect, tx: &Texts) {

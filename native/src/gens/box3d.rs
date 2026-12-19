@@ -33,6 +33,9 @@ struct Wrap {
 
 #[derive(Deserialize)]
 struct Panel {
+    /// Name der Platte (bottom, left, divX …) – für die Anzeige beim Anklicken
+    #[serde(default)]
+    name: String,
     #[serde(default)]
     pts: Vec<P>,
     #[serde(default)]
@@ -58,6 +61,10 @@ struct Face {
     marks: Vec<Vec<V3>>,
     nrm: V3,
     edge: bool,
+    /// Nummer der Platte, zu der die Fläche gehört
+    panel: usize,
+    /// Lage der Punkte des äußeren Rings auf der Platte in mm (für die Oberfläche des Materials)
+    uv: Vec<[f64; 2]>,
 }
 
 fn sub(a: V3, b: V3) -> V3 {
@@ -85,7 +92,7 @@ fn world(a: &Place, x: f64, y: f64, s: f64) -> V3 {
 }
 
 /// Flächen aller Platten; Mitte und Größe aus den nicht verschobenen Punkten (build in box3d.rs der App)
-fn build(panels: &[Panel], t: f64, explode: f64) -> (Vec<Face>, V3, f64) {
+fn build(panels: &[Panel], t: f64, explode: f64) -> (Vec<Face>, V3, f64, [V3; 2]) {
     let mut lo = [f64::INFINITY; 3];
     let mut hi = [f64::NEG_INFINITY; 3];
     let mut any = false;
@@ -110,19 +117,23 @@ fn build(panels: &[Panel], t: f64, explode: f64) -> (Vec<Face>, V3, f64) {
         }
     }
     if !any {
-        return (vec![], [0.0; 3], 1.0);
+        return (vec![], [0.0; 3], 1.0, [[0.0; 3]; 2]);
     }
     let center = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0, (lo[2] + hi[2]) / 2.0];
     let size = len(sub(hi, lo)) / 2.0;
 
     let mut faces = vec![];
-    for p in panels {
+    for (pi, p) in panels.iter().enumerate() {
         if let Some(w) = &p.wrap {
             // gebogene Wand: nur die Fläche (ohne Biegeschnitte)
             let n = w.ring.len();
+            let mut along = 0.0;
             for i in 0..n {
                 let (a, b) = (&w.ring[i], &w.ring[(i + 1) % n]);
-                faces.push(Face { pts: vec![vec![[a.x, a.y, w.z0], [b.x, b.y, w.z0], [b.x, b.y, w.z1], [a.x, a.y, w.z1]]], marks: vec![], nrm: norm([b.y - a.y, a.x - b.x, 0.0]), edge: false });
+                let l = (b.x - a.x).hypot(b.y - a.y);
+                let uv = vec![[along, w.z0], [along + l, w.z0], [along + l, w.z1], [along, w.z1]];
+                along += l;
+                faces.push(Face { pts: vec![vec![[a.x, a.y, w.z0], [b.x, b.y, w.z0], [b.x, b.y, w.z1], [a.x, a.y, w.z1]]], marks: vec![], nrm: norm([b.y - a.y, a.x - b.x, 0.0]), edge: false, panel: pi, uv });
             }
             continue;
         }
@@ -165,7 +176,7 @@ fn build(panels: &[Panel], t: f64, explode: f64) -> (Vec<Face>, V3, f64) {
         for s in [0.0, t].into_iter().filter(|_| faces_too) {
             let mine = (s > 0.0) == outside;
             let marks = p.marks.iter().filter(|_| mine).map(|r| r.iter().map(|q| w(if turned { lo + hi - q.x } else { q.x }, q.y, s)).collect()).collect();
-            faces.push(Face { marks, pts: rings.iter().map(|r| r.iter().map(|q| w(q.x, q.y, s)).collect()).collect(), nrm: at.n, edge: false });
+            faces.push(Face { marks, pts: rings.iter().map(|r| r.iter().map(|q| w(q.x, q.y, s)).collect()).collect(), nrm: at.n, edge: false, panel: pi, uv: p.pts.iter().map(|q| [q.x, q.y]).collect() });
         }
         // Kanten (Stirnseiten) jeder Kontur
         for r in rings.iter().filter(|_| edges_too) {
@@ -174,11 +185,11 @@ fn build(panels: &[Panel], t: f64, explode: f64) -> (Vec<Face>, V3, f64) {
                 let (a, b) = (&r[i], &r[(i + 1) % m]);
                 let (a0, b0) = (w(a.x, a.y, 0.0), w(b.x, b.y, 0.0));
                 let (b1, a1) = (w(b.x, b.y, t), w(a.x, a.y, t));
-                faces.push(Face { marks: vec![], pts: vec![vec![a0, b0, b1, a1]], nrm: norm(cross(sub(b0, a0), at.n)), edge: true });
+                faces.push(Face { marks: vec![], pts: vec![vec![a0, b0, b1, a1]], nrm: norm(cross(sub(b0, a0), at.n)), edge: true, panel: pi, uv: vec![] });
             }
         }
     }
-    (faces, center, size * (1.0 + explode * 0.6))
+    (faces, center, size * (1.0 + explode * 0.6), [lo, hi])
 }
 
 /// fertige Flächen einer Kiste (Box3dScene der App)
@@ -186,6 +197,10 @@ pub struct Scene3 {
     faces: Vec<Face>,
     center: V3,
     radius: f64,
+    /// Ausdehnung der zusammengebauten Kiste (für den Schatten)
+    bounds: [V3; 2],
+    /// Name, Breite, Höhe jeder Platte
+    names: Vec<(String, f64, f64)>,
 }
 
 /// eine Fläche im Blick: Stirnseite?, Licht 0 … 1, Ringe in Pixeln (von der Mitte der Fläche aus)
@@ -195,14 +210,99 @@ pub struct Shown {
     pub shade: f64,
     pub rings: Vec<Vec<[f64; 2]>>,
     pub marks: Vec<Vec<[f64; 2]>>,
+    /// Nummer der Platte
+    pub panel: usize,
+    /// Lage der Punkte von `rings[0]` auf der Platte in mm
+    pub uv: Vec<[f64; 2]>,
 }
 
 impl Scene3 {
     /// Platten als JSON-Liste (pts, holes, at, wrap wie boxgen.rs), Dicke t, Auseinander 0 … 1
     pub fn new(panels: &Value, t: f64, explode: f64) -> Scene3 {
         let ps: Vec<Panel> = serde_json::from_value(panels.clone()).unwrap_or_default();
-        let (faces, center, radius) = build(&ps, t, explode);
-        Scene3 { faces, center, radius: if radius == 0.0 || radius.is_nan() { 1.0 } else { radius } }
+        let (faces, center, radius, bounds) = build(&ps, t, explode);
+        let names = ps
+            .iter()
+            .map(|p| {
+                let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+                for q in p.wrap.as_ref().map(|w| &w.ring).unwrap_or(&p.pts) {
+                    lo = [lo[0].min(q.x), lo[1].min(q.y)];
+                    hi = [hi[0].max(q.x), hi[1].max(q.y)];
+                }
+                let (w, h) = if lo[0] <= hi[0] { (hi[0] - lo[0], hi[1] - lo[1]) } else { (0.0, 0.0) };
+                (p.name.clone(), w, h)
+            })
+            .collect();
+        Scene3 { faces, center, radius: if radius == 0.0 || radius.is_nan() { 1.0 } else { radius }, bounds, names }
+    }
+
+    /// Name, Breite und Höhe der Platte `i`
+    pub fn panel_info(&self, i: usize) -> Option<&(String, f64, f64)> {
+        self.names.get(i)
+    }
+
+    /// Platte unter dem Punkt `at` (Pixel in der Fläche w × h): die vorderste Fläche, die ihn enthält
+    pub fn pick(&self, cam: Cam, w: f64, h: f64, at: [f64; 2]) -> Option<usize> {
+        self.project(cam.yaw, cam.elev, cam.zoom, w, h).into_iter().rev().find(|f| inside(&f.rings, at)).map(|f| f.panel)
+    }
+
+    /// Boden unter der Kiste: Gitterlinien (Anfang, Ende, Deckkraft 0 … 1) und weicher Schatten (Ringe von außen nach
+    /// innen). Nichts, wenn man von unten schaut
+    pub fn ground(&self, cam: Cam, w: f64, h: f64) -> (Vec<([f64; 2], [f64; 2], f32)>, Vec<[[f64; 2]; 4]>) {
+        if cam.elev < 0.08 || self.faces.is_empty() {
+            return (vec![], vec![]);
+        }
+        // Boden knapp unter dem tiefsten Punkt (auch auseinandergezogen)
+        let z = self.faces.iter().flat_map(|f| f.pts.iter().flatten()).fold(f64::MAX, |m, q| m.min(q[2])) - self.radius * 0.01;
+        let to = self.viewer(cam.yaw, cam.elev, cam.zoom, w, h);
+        let r = self.radius * 1.7;
+        let step = [1.0, 2.0, 5.0, 10.0, 20.0, 25.0, 50.0, 100.0, 200.0, 500.0, 1000.0].into_iter().find(|s| r / s <= 7.0).unwrap_or(2000.0);
+        let [cx, cy, _] = self.center;
+        let mut lines = vec![];
+        let n = (r / step).ceil() as i64;
+        let (gx, gy) = ((cx / step).round() * step, (cy / step).round() * step);
+        // je Linie kurze Stücke, damit sie zum Rand hin ausblenden
+        for k in -n..=n {
+            for along_x in [true, false] {
+                let c = k as f64 * step;
+                for j in 0..16 {
+                    let (a, b) = (-r + 2.0 * r * j as f64 / 16.0, -r + 2.0 * r * (j + 1) as f64 / 16.0);
+                    let (p, q) = if along_x { ([gx + a, gy + c], [gx + b, gy + c]) } else { ([gx + c, gy + a], [gx + c, gy + b]) };
+                    let mid = [(p[0] + q[0]) / 2.0 - cx, (p[1] + q[1]) / 2.0 - cy];
+                    let fade = (1.0 - (mid[0] * mid[0] + mid[1] * mid[1]) / (r * r)).max(0.0);
+                    if fade > 0.0 {
+                        lines.push((to([p[0], p[1], z]), to([q[0], q[1], z]), fade as f32));
+                    }
+                }
+            }
+        }
+        // Schatten: Grundfläche, nach außen immer schwächer (die Ringe überdecken sich innen)
+        let [lo, hi] = self.bounds;
+        let grow = self.radius * 0.05;
+        let shade = (0..7)
+            .map(|i| {
+                let g = grow * (6 - i) as f64 - grow;
+                [[lo[0] - g, lo[1] - g], [hi[0] + g, lo[1] - g], [hi[0] + g, hi[1] + g], [lo[0] - g, hi[1] + g]].map(|c| to([c[0], c[1], z]))
+            })
+            .collect();
+        (lines, shade)
+    }
+
+    /// Pixel je mm im Bild
+    pub fn px_per_mm(&self, cam: Cam, w: f64, h: f64) -> f64 {
+        (w.min(h) / (2.15 * self.radius)) * cam.zoom
+    }
+
+    /// Punkt der Kiste → Pixel (wie in `project`)
+    fn viewer(&self, yaw: f64, elev: f64, zoom: f64, w: f64, h: f64) -> impl Fn(V3) -> [f64; 2] {
+        let (cy, sy, ce, se) = (yaw.cos(), yaw.sin(), elev.cos(), elev.sin());
+        let s = (w.min(h) / (2.15 * self.radius)) * zoom;
+        let [mx, my, mz] = self.center;
+        move |v: V3| {
+            let (x, y, z) = (v[0] - mx, v[1] - my, v[2] - mz);
+            let (xr, yr) = (x * cy - y * sy, x * sy + y * cy);
+            [w / 2.0 + xr * s, h / 2.0 - (yr * se + z * ce) * s]
+        }
     }
 
     #[cfg(test)]
@@ -243,9 +343,24 @@ impl Scene3 {
         list.sort_by(|a, b| b.2.partial_cmp(&a.2).unwrap_or(std::cmp::Ordering::Equal));
         let px = |r: Vec<V3>| -> Vec<[f64; 2]> { r.into_iter().map(|q| [w / 2.0 + q[0] * s, h / 2.0 - q[1] * s]).collect() };
         list.into_iter()
-            .map(|(f, vp, _, shade)| Shown { edge: f.edge, shade, rings: vp.into_iter().map(px).collect(), marks: f.marks.iter().map(|r| px(r.iter().map(|q| view(*q)).collect())).collect() })
+            .map(|(f, vp, _, shade)| Shown { edge: f.edge, shade, panel: f.panel, uv: f.uv.clone(), rings: vp.into_iter().map(px).collect(), marks: f.marks.iter().map(|r| px(r.iter().map(|q| view(*q)).collect())).collect() })
             .collect()
     }
+}
+
+/// Punkt in den Ringen (gerade-ungerade wie die Füllung)
+fn inside(rings: &[Vec<[f64; 2]>], at: [f64; 2]) -> bool {
+    let mut odd = false;
+    for r in rings {
+        let n = r.len();
+        for i in 0..n {
+            let (a, b) = (r[i], r[(i + n - 1) % n]);
+            if (a[1] > at[1]) != (b[1] > at[1]) && at[0] < (b[0] - a[0]) * (at[1] - a[1]) / (b[1] - a[1]) + a[0] {
+                odd = !odd;
+            }
+        }
+    }
+    odd
 }
 
 /// `hsl(h, s%, l%)` → Farbe (CSS-Regel)
@@ -300,10 +415,115 @@ impl Cam {
 /// höchstens so viele Ecken je Bild (etwa 40 MB)
 const MAX_VERTICES: usize = 2_000_000;
 
-/// Kiste in das Rechteck malen
+/// Kiste in das Rechteck malen (mit Boden, ohne Auswahl)
 pub fn paint(p: &egui::Painter, rect: Rect, sc: &Scene3, cam: Cam) {
+    paint_ex(p, rect, sc, cam, None, None, None);
+}
+
+/// Material der Vorschau: Farbe der Fläche, der Schnittkante und der Gravur, dazu die Oberfläche als Textur-Stufen
+/// (Textur, Seite in Punkten; eine Kachel = `TILE_MM`) wie in der Simulation (mattex.rs)
+#[derive(Clone, Debug)]
+pub struct Surf {
+    pub face: Color32,
+    pub cut: Color32,
+    pub area: Color32,
+    pub tex: Vec<(egui::TextureId, usize)>,
+}
+
+/// Größe einer Kachel in mm
+pub const TILE_MM: f64 = 200.0;
+
+impl Surf {
+    /// passende Stufe: kleinste Textur mit mindestens so vielen Punkten wie die Kachel im Bild Pixel hat
+    pub fn level(&self, px_per_mm: f64) -> Option<egui::TextureId> {
+        let want = TILE_MM * px_per_mm;
+        let mut best = self.tex.first()?;
+        for t in &self.tex {
+            if t.1 as f64 >= want && t.1 < best.1 {
+                best = t;
+            }
+        }
+        Some(best.0)
+    }
+}
+
+/// Licht als Grauwert (Textur × Farbe): 1 = Textur wie sie ist
+pub fn gray(k: f32) -> Color32 {
+    let v = (255.0 * k).round().clamp(0.0, 255.0) as u8;
+    Color32::from_rgb(v, v, v)
+}
+
+/// Bildpunkt → Lage auf der Platte: aus drei Punkten, die nicht auf einer Linie liegen (Parallelprojektion = affin)
+fn affine(px: &[[f64; 2]], uv: &[[f64; 2]]) -> Option<impl Fn([f64; 2]) -> [f64; 2]> {
+    let n = px.len().min(uv.len());
+    if n < 3 {
+        return None;
+    }
+    let (mut best, mut pick) = (0.0, (0, 1, 2));
+    let a = 0;
+    // erster Punkt fest, dazu das Paar mit der größten Fläche (wenige Versuche reichen)
+    let stepn = (n / 24).max(1);
+    for i in (1..n).step_by(stepn) {
+        for j in (i + 1..n).step_by(stepn) {
+            let ar = ((px[i][0] - px[a][0]) * (px[j][1] - px[a][1]) - (px[j][0] - px[a][0]) * (px[i][1] - px[a][1])).abs();
+            if ar > best {
+                best = ar;
+                pick = (a, i, j);
+            }
+        }
+    }
+    if best < 1e-6 {
+        return None;
+    }
+    let (i0, i1, i2) = pick;
+    let (p0, p1, p2) = (px[i0], px[i1], px[i2]);
+    let (e1, e2) = ([p1[0] - p0[0], p1[1] - p0[1]], [p2[0] - p0[0], p2[1] - p0[1]]);
+    let det = e1[0] * e2[1] - e2[0] * e1[1];
+    let (u0, u1, u2) = (uv[i0], uv[i1], uv[i2]);
+    Some(move |q: [f64; 2]| {
+        let d = [q[0] - p0[0], q[1] - p0[1]];
+        let s = (d[0] * e2[1] - e2[0] * d[1]) / det;
+        let t = (e1[0] * d[1] - d[0] * e1[1]) / det;
+        [0, 1].map(|k| u0[k] + s * (u1[k] - u0[k]) + t * (u2[k] - u0[k]))
+    })
+}
+
+/// Farbe heller (k > 1) oder dunkler (k < 1)
+fn times(c: Color32, k: f32) -> Color32 {
+    let f = |v: u8| (v as f32 * k).round().clamp(0.0, 255.0) as u8;
+    Color32::from_rgba_unmultiplied(f(c.r()), f(c.g()), f(c.b()), c.a())
+}
+
+/// Farbe `a` zu `t` Teilen in Richtung `b`
+fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
+    let f = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
+    Color32::from_rgb(f(a.r(), b.r()), f(a.g(), b.g()), f(a.b(), b.b()))
+}
+
+/// Kiste malen: Boden mit Gitter und weichem Schatten, Holz oben etwas heller als unten (Licht von oben), die
+/// ausgewählte Platte `sel` in Akzentfarbe, die Platte unter der Maus `hover` etwas heller; `mat` = Material mit Oberfläche
+pub fn paint_ex(p: &egui::Painter, rect: Rect, sc: &Scene3, cam: Cam, sel: Option<usize>, hover: Option<usize>, mat: Option<&Surf>) {
     let (w, h) = (rect.width().max(10.0) as f64, rect.height().max(10.0) as f64);
     let to = |q: [f64; 2]| Pos2::new(rect.min.x + q[0] as f32, rect.min.y + q[1] as f32);
+    // Boden zuerst: Schatten, dann Gitter
+    let (grid, shade) = sc.ground(cam, w, h);
+    let mut m = egui::Mesh::default();
+    for q in &shade {
+        let base = m.vertices.len() as u32;
+        for c in q {
+            m.colored_vertex(to(*c), Color32::from_black_alpha(26));
+        }
+        m.add_triangle(base, base + 1, base + 2);
+        m.add_triangle(base, base + 2, base + 3);
+    }
+    p.add(egui::Shape::mesh(m));
+    let mut lines = egui::Mesh::default();
+    for (a, b, f) in &grid {
+        line(&mut lines, to(*a), to(*b), Stroke::new(1.0, Color32::from_rgba_unmultiplied(150, 150, 170, (f * 80.0) as u8)));
+    }
+    p.add(egui::Shape::mesh(lines));
+    let accent = crate::theme::ACCENT;
+    let tex = mat.and_then(|m| m.level(sc.px_per_mm(cam, w, h)));
     // Schutz: zu viele Ecken sprengen den Puffer der Grafikkarte (256 MB) und beenden das Programm – dann nur ein Teil
     let mut budget: usize = MAX_VERTICES;
     for f in sc.project(cam.yaw, cam.elev, cam.zoom, w, h) {
@@ -312,19 +532,51 @@ pub fn paint(p: &egui::Painter, rect: Rect, sc: &Scene3, cam: Cam) {
             break;
         }
         budget -= need;
-        let fill = fill_of(f.edge, f.shade);
+        let mut fill = match mat {
+            Some(m) if f.edge => times(m.cut, 0.75 + 0.4 * f.shade as f32),
+            Some(m) => times(m.face, 0.66 + 0.42 * f.shade as f32),
+            None => fill_of(f.edge, f.shade),
+        };
+        if sel == Some(f.panel) {
+            fill = mix(fill, accent, if f.edge { 0.55 } else { 0.42 });
+        } else if hover == Some(f.panel) {
+            fill = times(fill, 1.12);
+        }
+        // Fläche mit Oberfläche des Materials: Textur × Licht
+        let surf = tex.filter(|_| !f.edge).and_then(|t| affine(&f.rings[0], &f.uv).map(|a| (t, a)));
+        if let Some((t, at)) = &surf {
+            let lit = 0.66 + 0.42 * f.shade as f32;
+            let mut m = egui::Mesh::with_texture(*t);
+            for tri in super::look::even_odd(&f.rings.iter().map(|r| r.as_slice()).collect::<Vec<_>>()) {
+                let base = m.vertices.len() as u32;
+                for q in tri {
+                    let k = lit * (1.06 - 0.14 * (q[1] / h).clamp(0.0, 1.0) as f32);
+                    let c = if sel == Some(f.panel) { mix(gray(k), accent, 0.5) } else if hover == Some(f.panel) { gray(k * 1.12) } else { gray(k) };
+                    let uv = at(q);
+                    m.vertices.push(egui::epaint::Vertex { pos: to(q), uv: egui::pos2((uv[0] / TILE_MM) as f32, (uv[1] / TILE_MM) as f32), color: c });
+                }
+                m.add_triangle(base, base + 1, base + 2);
+            }
+            p.add(egui::Shape::mesh(m));
+        }
         let mut m = egui::Mesh::default();
-        for (list, color) in [(&f.rings, fill), (&f.marks, super::look::BURN)] {
+        let body: &[Vec<[f64; 2]>] = if surf.is_some() { &[] } else { &f.rings };
+        for (list, color) in [(body, fill), (f.marks.as_slice(), mat.map_or(super::look::BURN, |m| m.area))] {
+            if list.is_empty() {
+                continue;
+            }
             for t in super::look::even_odd(&list.iter().map(|r| r.as_slice()).collect::<Vec<_>>()) {
                 let base = m.vertices.len() as u32;
                 for q in t {
-                    m.colored_vertex(to(q), color);
+                    // oben etwas heller, unten etwas dunkler: wirkt wie Licht von oben
+                    let k = 1.06 - 0.14 * (q[1] / h).clamp(0.0, 1.0) as f32;
+                    m.colored_vertex(to(q), times(color, k));
                 }
                 m.add_triangle(base, base + 1, base + 2);
             }
         }
         p.add(egui::Shape::mesh(m));
-        let stroke = if f.edge { Stroke::new(0.6, fill) } else { Stroke::new(0.8, Color32::from_rgba_unmultiplied(40, 22, 8, 140)) };
+        let stroke = if f.edge { Stroke::new(0.6, fill) } else if sel == Some(f.panel) { Stroke::new(1.2, accent) } else { Stroke::new(0.8, Color32::from_rgba_unmultiplied(40, 22, 8, 150)) };
         let mut lines = egui::Mesh::default();
         for r in &f.rings {
             if r.len() > 1 {
@@ -336,25 +588,28 @@ pub fn paint(p: &egui::Painter, rect: Rect, sc: &Scene3, cam: Cam) {
     }
 }
 
+/// eine Strecke als Viereck
+fn line(m: &mut egui::Mesh, a: Pos2, b: Pos2, s: Stroke) {
+    let d = b - a;
+    let l = d.length();
+    if !(l > 1e-3) {
+        return;
+    }
+    let k = egui::vec2(-d.y, d.x) / l * (s.width / 2.0);
+    let base = m.vertices.len() as u32;
+    for q in [a + k, b + k, b - k, a - k] {
+        m.colored_vertex(q, s.color);
+    }
+    m.add_triangle(base, base + 1, base + 2);
+    m.add_triangle(base, base + 2, base + 3);
+}
+
 /// Umriss als einzelne Striche (je Kante ein Viereck): eine geschlossene Linie mit Gehrung zieht an sehr spitzen Ecken
 /// (schmale Schlitze, Platten fast von der Kante gesehen) lange Spitzen quer durchs Bild
 fn outline(m: &mut egui::Mesh, pts: &[Pos2], s: Stroke) {
     let n = pts.len();
-    let hw = s.width / 2.0;
     for i in 0..n {
-        let (a, b) = (pts[i], pts[(i + 1) % n]);
-        let d = b - a;
-        let l = d.length();
-        if !(l > 1e-3) {
-            continue;
-        }
-        let k = egui::vec2(-d.y, d.x) / l * hw;
-        let base = m.vertices.len() as u32;
-        for q in [a + k, b + k, b - k, a - k] {
-            m.colored_vertex(q, s.color);
-        }
-        m.add_triangle(base, base + 1, base + 2);
-        m.add_triangle(base, base + 2, base + 3);
+        line(m, pts[i], pts[(i + 1) % n], s);
     }
 }
 
@@ -408,6 +663,26 @@ mod tests {
         // drawn from the inside: turned over, mirrored, still on top
         assert_eq!(side(even, -1.0), (9.0, 22.0));
         assert_eq!(side(odd, -1.0), (1.0, 20.0));
+    }
+
+    /// clicking picks the front-most plate; the floor lies under the box and is hidden from below
+    #[test]
+    fn pick_finds_the_front_plate_and_the_floor_sits_below() {
+        let sq = json!([{ "x": 0, "y": 0 }, { "x": 10, "y": 0 }, { "x": 10, "y": 10 }, { "x": 0, "y": 10 }]);
+        let ps = json!([{ "name": "bottom", "pts": sq, "at": { "o": [0, 0, 0], "u": [1, 0, 0], "v": [0, 1, 0], "n": [0, 0, 1] } },
+            { "name": "top", "pts": sq, "at": { "o": [0, 0, 10], "u": [1, 0, 0], "v": [0, 1, 0], "n": [0, 0, 1] } }]);
+        let sc = Scene3::new(&ps, 1.0, 0.0);
+        assert_eq!(sc.panel_info(1), Some(&("top".to_string(), 10.0, 10.0)));
+        // straight from above: the top plate covers the bottom one
+        let cam = Cam { yaw: 0.0, elev: std::f64::consts::FRAC_PI_2, zoom: 1.0 };
+        assert_eq!(sc.pick(cam, 200.0, 200.0, [100.0, 100.0]), Some(1));
+        assert_eq!(sc.pick(cam, 200.0, 200.0, [2.0, 2.0]), None);
+        // from the side and a bit above: floor lines exist and lie lower on screen than the box centre
+        let side = Cam::default();
+        let (grid, shade) = sc.ground(side, 200.0, 200.0);
+        assert!(!grid.is_empty() && shade.len() == 7);
+        assert!(shade[6].iter().all(|q| q[1] > 100.0));
+        assert!(sc.ground(Cam { elev: -0.3, ..side }, 200.0, 200.0).0.is_empty());
     }
 
     #[test]
