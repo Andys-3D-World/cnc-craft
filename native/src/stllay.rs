@@ -227,25 +227,53 @@ pub fn compute_woven(m: &Model, vc: &View, scale: f64, o: &LayOpts, bed: [f64; 2
     }
 }
 
+/// so viele Umriss-Punkte zeigt die 3D-Vorschau höchstens (sonst wird der Speicher der Grafikkarte zu klein)
+const SCENE_POINTS: usize = 40_000;
+
+/// Umrisse für die Vorschau vereinfachen, bis alle zusammen unter `limit` Punkten bleiben
+fn lighten(plates: &mut [(Vec<Pt>, Vec<Vec<Pt>>, f64)], limit: usize) {
+    let total = |ps: &[(Vec<Pt>, Vec<Vec<Pt>>, f64)]| ps.iter().map(|(o, h, _)| o.len() + h.iter().map(Vec::len).sum::<usize>()).sum::<usize>();
+    let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+    for q in plates.iter().flat_map(|p| p.0.iter()) {
+        lo = [lo[0].min(q[0]), lo[1].min(q[1])];
+        hi = [hi[0].max(q[0]), hi[1].max(q[1])];
+    }
+    let mut tol = ((hi[0] - lo[0]).max(hi[1] - lo[1]) / 1000.0).max(0.01);
+    let simp = |r: &[Pt], tol: f64| -> Vec<Pt> {
+        let q: Vec<crate::importplt::Pt> = r.iter().map(|p| crate::importplt::Pt { x: p[0], y: p[1] }).collect();
+        crate::imagetrace::simplify_closed(&q, tol).iter().map(|p| [p.x, p.y]).collect()
+    };
+    while total(plates) > limit && tol.is_finite() {
+        for (o, h, _) in plates.iter_mut() {
+            *o = simp(o, tol);
+            for r in h.iter_mut() {
+                *r = simp(r, tol);
+            }
+            h.retain(|r| r.len() >= 3);
+        }
+        tol *= 2.0;
+    }
+}
+
 /// 3D-Vorschau der gestapelten Platten: jede Platte auf ihrer Höhe, dazu die Säulen aus Abstandshaltern
 pub fn scene_stack(l: &Layers, thick: f64, pin_dia: f64, explode: f64) -> Scene3 {
     let pt = |q: &Pt| json!({ "x": q[0], "y": q[1] });
     let flat = |z: f64| json!({ "o": [0.0, 0.0, z], "u": [1, 0, 0], "v": [0, 1, 0], "n": [0, 0, 1] });
-    let mut panels: Vec<Value> = vec![];
+    // Platten in Modell-Lage: Umriss, Löcher (mit Passstift-Löchern), Höhe
+    let mut plates: Vec<(Vec<Pt>, Vec<Vec<Pt>>, f64)> = vec![];
     for s in l.sheets.iter().filter(|s| !s.spacer) {
         let back = |q: &Pt| [q[0] - s.shift[0], q[1] - s.shift[1]];
         let pins: Vec<Vec<Pt>> = s.pins.iter().map(|c| circle(back(c), pin_dia / 2.0)).collect();
         for outer in &s.outers {
             let outer: Vec<Pt> = outer.iter().map(back).collect();
-            let holes: Vec<Vec<Value>> = s
+            let holes: Vec<Vec<Pt>> = s
                 .holes
                 .iter()
                 .map(|h| h.iter().map(back).collect::<Vec<Pt>>())
                 .chain(pins.iter().cloned())
                 .filter(|h| h.first().is_some_and(|q| crate::polyoffset::point_in_poly(q[0], q[1], &outer)))
-                .map(|h| h.iter().map(pt).collect())
                 .collect();
-            panels.push(json!({ "pts": outer.iter().map(pt).collect::<Vec<_>>(), "holes": holes, "at": flat(s.z) }));
+            plates.push((outer, holes, s.z));
         }
     }
     let r = l.spacer_dia / 2.0;
@@ -255,9 +283,15 @@ pub fn scene_stack(l: &Layers, thick: f64, pin_dia: f64, explode: f64) -> Scene3
         for j in 0..k {
             // Säule aus Scheiben der Materialdicke; die letzte schließt bündig unter der nächsten Platte ab
             let z = (z0 + j as f64 * thick).min(z1 - thick);
-            panels.push(json!({ "pts": circle(*c, r).iter().map(pt).collect::<Vec<_>>(), "holes": [circle(*c, pin_dia / 2.0).iter().map(pt).collect::<Vec<_>>()], "at": flat(z) }));
+            plates.push((circle(*c, r), vec![circle(*c, pin_dia / 2.0)], z));
         }
     }
+    lighten(&mut plates, SCENE_POINTS);
+    let panels: Vec<Value> = plates
+        .iter()
+        .filter(|(o, _, _)| o.len() >= 3)
+        .map(|(o, h, z)| json!({ "pts": o.iter().map(pt).collect::<Vec<_>>(), "holes": h.iter().map(|r| r.iter().map(pt).collect::<Vec<_>>()).collect::<Vec<_>>(), "at": flat(*z) }))
+        .collect();
     Scene3::new(&Value::Array(panels), thick, explode)
 }
 
@@ -764,6 +798,12 @@ mod tests {
         assert!(info.contains(&tx.tv("stl.lay.spacers", &[("n", "10".into()), ("d", "9".into())])), "{info}");
         assert!(warn.is_empty(), "{warn:?}");
         let _ = scene_stack(&l, o.thick, o.pin_dia, 0.5);
+        // a fine model: the preview keeps few enough points for the graphics card
+        let fine = |c: Pt| (0..5000).map(|i| i as f64 * std::f64::consts::TAU / 5000.0).map(|a| [c[0] + 30.0 * a.cos(), c[1] + 30.0 * a.sin()]).collect::<Vec<Pt>>();
+        let mut plates: Vec<(Vec<Pt>, Vec<Vec<Pt>>, f64)> = (0..100).map(|i| (fine([0.0, 0.0]), vec![fine([0.0, 0.0]).iter().map(|q| [q[0] * 0.5, q[1] * 0.5]).collect()], i as f64)).collect();
+        lighten(&mut plates, SCENE_POINTS);
+        let n: usize = plates.iter().map(|(o, h, _)| o.len() + h.iter().map(Vec::len).sum::<usize>()).sum();
+        assert!(n <= SCENE_POINTS && plates.iter().all(|(o, h, _)| o.len() >= 3 && h.len() == 1), "{n}");
         // the spacers go on the bed as rings: outline and hole
         let mut seed = 1;
         let shapes = shapes_of(&l, o.thick, o.pin_dia, "laser", None, None, "c.stl", &mut seed);

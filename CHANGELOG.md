@@ -29,6 +29,7 @@
 - **First tool in the start checklist** ([#31](https://github.com/Andys-3D-World/cnc-craft/issues/31)). Before a milling job starts, "Ready to mill?" now shows at the top which tool goes in first and the spindle speed of the program. With a router set in the tool library (Makita, DeWalt or your own table) it also shows the dial position. Until now this was only in the console, while later tool changes already had their own window. Only the window changes; the G-code stays the same. Not tried on a real machine yet.
 
 **Fixed**
+- The 3D previews (generators, slot-together kits, stacked layers) no longer end the program with a graphics error on very detailed models: outlines are simplified for the preview and drawing stops at a safe limit.
 - **The update check at start could stay silent for a day.** It runs at most once in 20 hours, and the time was shared by every copy of the program on the computer – a test run of a newer version, or of the same version, blocked the installed program from finding the update. The check now only counts for the version that made it, and a found update is remembered, so the update button comes back after a restart instead of only showing in the run that found it.
 
 ## 0.6.4 Beta

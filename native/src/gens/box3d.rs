@@ -297,11 +297,21 @@ impl Cam {
     }
 }
 
+/// höchstens so viele Ecken je Bild (etwa 40 MB)
+const MAX_VERTICES: usize = 2_000_000;
+
 /// Kiste in das Rechteck malen
 pub fn paint(p: &egui::Painter, rect: Rect, sc: &Scene3, cam: Cam) {
     let (w, h) = (rect.width().max(10.0) as f64, rect.height().max(10.0) as f64);
     let to = |q: [f64; 2]| Pos2::new(rect.min.x + q[0] as f32, rect.min.y + q[1] as f32);
+    // Schutz: zu viele Ecken sprengen den Puffer der Grafikkarte (256 MB) und beenden das Programm – dann nur ein Teil
+    let mut budget: usize = MAX_VERTICES;
     for f in sc.project(cam.yaw, cam.elev, cam.zoom, w, h) {
+        let need = 3 * f.rings.iter().chain(&f.marks).map(Vec::len).sum::<usize>() + 4 * f.rings.iter().map(Vec::len).sum::<usize>();
+        if need > budget {
+            break;
+        }
+        budget -= need;
         let fill = fill_of(f.edge, f.shade);
         let mut m = egui::Mesh::default();
         for (list, color) in [(&f.rings, fill), (&f.marks, super::look::BURN)] {
