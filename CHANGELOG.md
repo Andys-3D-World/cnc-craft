@@ -13,6 +13,9 @@
 - **Curve ribs: a new way to build 3D models from sheets.** In "3D model in layers" the new kind "Curve ribs" finds a curve through the middle of the model (its centre line) and stands the ribs square to it, with one or more spines holding them – like the frames of a boat. Good for long, bent shapes such as a snake, fish, dragon or bridge. The curve can lie upright or flat and be turned; the window warns when the bend is too tight for so many ribs. Idea from Lamina, our own code. Not yet cut on a real machine.
 - **Sheets too big for the bed are split with puzzle knobs.** "Split sheets that are too big" (on by default) cuts every stacked sheet that doesn't fit on the bed into equal pieces. Puzzle knobs lock the pieces together wherever the material is wide enough; elsewhere the cut stays straight for gluing. The pieces are called 3a, 3b … and carry their name. Idea from Lamina, our own code. Not yet cut on a real machine.
 
+**Improved**
+- **Clearer 3D import window.** The other ways to use a model (3D milling, as a pocket, in layers, repair and edit) are now tiles with a symbol and a short explanation under "4. Or make something else from it"; "Cancel" sits on the left and the main button "Insert into work area" stands out on the right.
+
 ## 0.6.5 Beta
 
 **New**

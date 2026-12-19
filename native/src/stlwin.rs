@@ -109,6 +109,32 @@ struct Loops {
     max_v: f64,
 }
 
+/// Kachel für einen anderen Weg mit dem Modell: Symbol, Name, kurze Erklärung; Rand in Akzentfarbe beim Darüberfahren
+fn way_tile(ui: &mut egui::Ui, icons: &mut crate::icons::Icons, icon: &str, title: &str, desc: &str, w: f32) -> egui::Response {
+    use crate::theme::{ACCENT, BG_INPUT, BG_PANEL2, BORDER};
+    let pad = 10.0;
+    let p = ui.painter().clone();
+    let tg = p.layout(title.to_string(), crate::theme::font(12.0, crate::theme::W::Semi), TEXT, w - 2.0 * pad - 26.0);
+    let dg = p.layout(desc.to_string(), crate::theme::font(10.5, crate::theme::W::Regular), MUTED, w - 2.0 * pad);
+    let h = (pad + tg.size().y.max(20.0) + 6.0 + dg.size().y + pad).max(78.0);
+    let (rect, resp) = ui.allocate_exact_size(vec2(w, h), Sense::click());
+    let hover = resp.hovered();
+    let r = if resp.is_pointer_button_down_on() { rect.shrink(1.0) } else { rect };
+    p.rect_filled(r, 8, if hover { BG_PANEL2 } else { BG_INPUT });
+    p.rect_stroke(r, 8, Stroke::new(1.0, if hover { ACCENT } else { BORDER }), egui::StrokeKind::Inside);
+    let ir = Rect::from_min_size(r.min + vec2(pad, pad), vec2(20.0, 20.0));
+    icons.paint(ui.ctx(), &p, icon, ir, if hover { ACCENT } else { TEXT });
+    // einzeilig mittig neben dem Symbol, mehrzeilig oben bündig; die Erklärung beginnt darunter
+    let ty = if tg.size().y > 20.0 { ir.min.y - 1.0 } else { ir.center().y - tg.size().y / 2.0 };
+    let below = (ty + tg.size().y).max(ir.max.y) + 6.0;
+    p.galley(pos2(ir.max.x + 6.0, ty), tg, TEXT);
+    p.galley(pos2(r.min.x + pad, below), dg, MUTED);
+    if hover {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    resp
+}
+
 fn loops_of(s: &Slice, holes: bool) -> Loops {
     Loops {
         height: s.height,
@@ -249,6 +275,7 @@ impl App {
         let Some(mut w) = self.st.models.stl.take() else { return };
         let mill = self.project.bed_mode(self.project.active) == "mill";
         let tx = &self.tx;
+        let icons = &mut self.icons;
         let mut act = Act::None;
         let mut open = true;
         // Bild der Ansicht
@@ -356,33 +383,52 @@ impl App {
             if !warn.is_empty() {
                 ui.label(egui::RichText::new(warn).color(WARNING));
             }
-            ui.add_space(8.0);
             let can = match &feats {
                 Some(f) => f.get("features").and_then(Value::as_array).is_some_and(|a| !a.is_empty()),
                 None => w.slice.as_ref().is_some_and(|s| !s.loops.is_empty()),
             };
+            // beim Neu-Einlesen nur vergleichen (wie html(…, re) in stlw.rs)
+            let re = w.re.is_some();
+            if !re {
+                // 4. andere Wege mit dem Modell: Kacheln mit Symbol, Name und kurzer Erklärung
+                ui.add_space(10.0);
+                ui.label(egui::RichText::new(tx.t("stl.step4")).color(MUTED).strong());
+                ui.add_space(2.0);
+                let mut ways: Vec<(u8, &str, &str, &str, &str)> = vec![];
+                if mill {
+                    ways.push((0, "surface", "c3d.open", "stl.way.c3d", "c3d.openTip"));
+                    ways.push((3, "relief", "rlf.modelBtn", "stl.way.recess", "rlf.modelBtnTip"));
+                }
+                ways.push((1, "layers", "stl.lay.btn", "stl.way.layers", "stl.lay.openTip"));
+                ways.push((2, "heal", "mesh.btn", "stl.way.mesh", "mesh.btnTip"));
+                let gap = 8.0;
+                let tw = ((ui.available_width() - gap * (ways.len() as f32 - 1.0)) / ways.len() as f32).floor();
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = gap;
+                    for (k, icon, title, desc, tip) in ways {
+                        if way_tile(ui, icons, icon, &no_icons(&tx.t(title)), &tx.t(desc), tw).on_hover_text(tx.t(tip)).clicked() {
+                            act = Act::Next(k);
+                        }
+                    }
+                });
+            }
+            // Fußleiste: Abbrechen links, der Hauptweg rechts in Akzentfarbe
+            ui.add_space(12.0);
+            ui.separator();
+            ui.add_space(4.0);
             ui.horizontal(|ui| {
-                if ui.button(tx.t("dlg.cancel")).clicked() {
+                if crate::pagelook::button_w(ui, &tx.t("dlg.cancel"), crate::pagelook::Tone::Plain, true, 110.0).clicked() {
                     act = Act::Close;
                 }
-                // beim Neu-Einlesen nur vergleichen (wie html(…, re) in stlw.rs)
-                let re = w.re.is_some();
-                if mill && !re && ui.button(no_icons(&tx.t("c3d.open"))).on_hover_text(tx.t("c3d.openTip")).clicked() {
-                    act = Act::Next(0);
-                }
-                if mill && !re && ui.button(no_icons(&tx.t("rlf.modelBtn"))).on_hover_text(tx.t("rlf.modelBtnTip")).clicked() {
-                    act = Act::Next(3);
-                }
-                if !re && ui.button(no_icons(&tx.t("stl.lay.btn"))).on_hover_text(tx.t("stl.lay.openTip")).clicked() {
-                    act = Act::Next(1);
-                }
-                if !re && ui.button(no_icons(&tx.t("mesh.btn"))).on_hover_text(tx.t("mesh.btnTip")).clicked() {
-                    act = Act::Next(2);
-                }
-                let ok = tx.t(if re { "reimp.compare" } else { "stl.insert" });
-                if ui.add_enabled(can, egui::Button::new(egui::RichText::new(no_icons(&ok)).strong())).clicked() {
-                    act = Act::Insert;
-                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let ok = tx.t(if re { "reimp.compare" } else { "stl.insert" });
+                    if crate::pagelook::button_w(ui, &no_icons(&ok), crate::pagelook::Tone::Primary, can, 200.0).clicked() {
+                        act = Act::Insert;
+                    }
+                    if !can {
+                        ui.label(egui::RichText::new(tx.t("stl.noContour")).color(MUTED).small());
+                    }
+                });
             });
         });
         if !open {
