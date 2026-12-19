@@ -134,8 +134,32 @@ pub fn drop_target(sel: [f64; 4], n: usize, active: usize, bed: [f64; 2], active
 }
 
 /// Linien der anderen Betten (an ihre Stelle geschoben, in ihrer blassen Farbe) und ihre Flächen
+#[cfg(test)]
 pub fn others_look(p: &Project, light: bool) -> (Vec<Seg>, Vec<OtherBed>) {
+    others_cached(p, light, &mut Vec::new())
+}
+
+/// Linien eines Bettes an seiner eigenen Stelle (noch nicht verschoben) und woraus sie gebaut wurden
+pub struct BedLines {
+    key: u64,
+    segs: Vec<Seg>,
+}
+
+fn bed_key(p: &Project, i: usize, line: [u8; 4]) -> u64 {
+    let mut h = DefaultHasher::new();
+    (p.beds[i].as_ptr() as usize, p.beds[i].len(), line).hash(&mut h);
+    h.finish()
+}
+
+/// wie others_look, aber die Linien jedes Bettes werden gemerkt: beim Bettwechsel nur noch verschieben, nicht neu bauen
+/// (vorher je Wechsel alle Formen aller Betten – bei vielen Betten spürbar langsam)
+pub fn others_cached(p: &Project, light: bool, memo: &mut Vec<Option<BedLines>>) -> (Vec<Seg>, Vec<OtherBed>) {
     let (n, a) = (p.beds.len(), p.active);
+    memo.resize_with(n, || None);
+    // das aktive Bett wird an Ort und Stelle bearbeitet (gleiche Liste, gleiche Länge): sein Merker gilt nicht mehr
+    if let Some(m) = memo.get_mut(a) {
+        *m = None;
+    }
     let (mut segs, mut beds) = (Vec::new(), Vec::new());
     if n < 2 || is_split(p, a) {
         return (segs, beds);
@@ -152,12 +176,20 @@ pub fn others_look(p: &Project, light: bool) -> (Vec<Seg>, Vec<OtherBed>) {
         if is_split(p, i) {
             continue;
         }
-        for s in p.beds[i].iter().filter(|s| !is_back(s)) {
-            let from = segs.len();
-            project::shape_segments(s, line, &mut segs);
-            for g in &mut segs[from..] {
-                *g = Seg { a: [g.a[0] + dx, g.a[1] + dy], b: [g.b[0] + dx, g.b[1] + dy], rgba: line };
+        let key = bed_key(p, i, line);
+        if memo[i].as_ref().is_none_or(|m| m.key != key) {
+            let mut own = Vec::new();
+            for s in p.beds[i].iter().filter(|s| !is_back(s)) {
+                let from = own.len();
+                project::shape_segments(s, line, &mut own);
+                for g in &mut own[from..] {
+                    g.rgba = line;
+                }
             }
+            memo[i] = Some(BedLines { key, segs: own });
+        }
+        if let Some(m) = &memo[i] {
+            segs.extend(m.segs.iter().map(|g| Seg { a: [g.a[0] + dx, g.a[1] + dy], b: [g.b[0] + dx, g.b[1] + dy], rgba: g.rgba }));
         }
     }
     (segs, beds)
@@ -174,6 +206,8 @@ pub struct GridCache {
     /// Teile je Bett (das aktive zählt jedes Bild neu: es ändert sich beim Bearbeiten an Ort und Stelle)
     counts: Vec<usize>,
     pub(crate) beds: Vec<OtherBed>,
+    /// Linien je Bett, ungeschoben (others_cached)
+    lines: Vec<Option<BedLines>>,
     /// aktives Bett und Zahl der Betten beim letzten Bild (Wechsel: Ansicht mitschieben)
     seen: Option<(usize, usize)>,
 }
@@ -212,7 +246,7 @@ impl App {
         self.view.grid.seen = Some((a, n));
         let key = key_of(&self.project, light);
         if self.view.grid.key != Some(key) {
-            let (segs, beds) = others_look(&self.project, light);
+            let (segs, beds) = others_cached(&self.project, light, &mut self.view.grid.lines);
             self.view.set_others(&segs);
             self.view.grid.beds = beds;
             self.view.grid.counts = self.project.beds.iter().map(|l| parts(l)).collect();
@@ -268,10 +302,17 @@ impl App {
         let split = is_split(&self.project, a);
         let f = theme::font(9.36, W::Semi);
         let bh = (self.project.bed[1] * MM_TO_PX) as f32;
+        let bw = (self.project.bed[0] * MM_TO_PX) as f32;
         for i in (0..n).filter(|&i| !split || i == a) {
             let o = shift_of(i, a, self.project.bed);
             let at = self.view.to_screen(vr, o[0] as f32, o[1] as f32 + bh);
+            // so breit ist das Bett auf dem Bildschirm: breiter darf der Name nicht werden (sonst überdecken sich die Namen)
+            let room = self.view.to_screen(vr, o[0] as f32 + bw, o[1] as f32 + bh).x - at.x;
             let base = pos2(at.x, at.y - 8.0);
+            // außerhalb des Bildes oder zu klein für ein Zeichen: nichts malen
+            if room < 24.0 || base.x > vr.max.x || base.x + room < vr.min.x || base.y < vr.min.y - 4.0 || base.y > vr.max.y + 20.0 {
+                continue;
+            }
             let done = done_of(&self.project, i);
             let c = if light && i == a { theme::TEXT } else { col(label_color(i == a, done, false)) };
             let mut x = base.x;
@@ -280,8 +321,26 @@ impl App {
             }
             let icon = crate::shell::mode_icon(self.project.bed_mode(i));
             self.icons.paint(ctx, p, icon, Rect::from_min_size(pos2(x, base.y - 11.0), Vec2::splat(10.0)), c);
-            let t = self.grid_label(i, counts.get(i).copied().unwrap_or(0));
-            p.text(pos2(x + 14.0, base.y), Align2::LEFT_BOTTOM, t, f.clone(), c);
+            // erst ganz (Name · Art · Teile), dann nur der Name, dann gekürzt mit „…“
+            let left = base.x + room - (x + 14.0);
+            let full = self.grid_label(i, counts.get(i).copied().unwrap_or(0));
+            let fits = |t: &str| p.layout_no_wrap(t.to_string(), f.clone(), c).size().x <= left;
+            let t = if fits(&full) {
+                full
+            } else {
+                let mut t = self.bed_label(i);
+                while !t.is_empty() && !fits(&t) {
+                    t.pop();
+                    t = format!("{}…", t.trim_end_matches('…'));
+                    if t == "…" {
+                        t.clear();
+                    }
+                }
+                t
+            };
+            if !t.is_empty() {
+                p.text(pos2(x + 14.0, base.y), Align2::LEFT_BOTTOM, t, f.clone(), c);
+            }
         }
     }
 
@@ -463,6 +522,27 @@ mod tests {
         assert_eq!(others_look(&q, false).1.len(), 0);
         // nur ein Bett: nichts
         assert!(others_look(&Project::empty(), false).0.is_empty());
+    }
+
+    #[test]
+    fn remembered_lines_match_and_follow_edits_on_the_active_bed() {
+        let mut p = proj();
+        p.set_active(2);
+        p.set_active(0);
+        let mut memo = Vec::new();
+        let same = |a: &[Seg], b: &[Seg]| a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.a == y.a && x.b == y.b && x.rgba == y.rgba);
+        assert!(same(&others_cached(&p, false, &mut memo).0, &others_look(&p, false).0));
+        // switch: bed A becomes an other bed, B is active now
+        p.set_active(1);
+        assert!(same(&others_cached(&p, false, &mut memo).0, &others_look(&p, false).0));
+        // edit B in place, switch back: B's lines must show the edit, not the remembered ones
+        for s in p.shapes_mut() {
+            crate::shapes::translate_shape(s, 5.0, 0.0);
+        }
+        p.set_active(0);
+        let (got, _) = others_cached(&p, false, &mut memo);
+        assert!(same(&got, &others_look(&p, false).0));
+        assert!(got.iter().any(|g| g.a[0] >= 672.0 + 10.0 - 1e-3));
     }
 
     #[test]

@@ -101,10 +101,12 @@ impl App {
 
     /// Name eines Bettes (bed_name in src-ui/bedst.rs)
     pub(crate) fn bed_label(&self, i: usize) -> String {
-        let info = self.project.infos();
-        match info.get(i) {
-            Some(b) if !b.name.is_empty() => b.name.clone(),
-            _ => self.tx.tv("bed.name", &[("n", (i + 1).to_string())]),
+        // nur den einen Namen lesen: infos() zählt alle Teile aller Betten (je Bild und Bett viel zu teuer)
+        let name = self.project.bed_name(i);
+        if name.is_empty() {
+            self.tx.tv("bed.name", &[("n", (i + 1).to_string())])
+        } else {
+            name
         }
     }
 

@@ -109,6 +109,11 @@ impl Project {
         self.data.get("beds")?.as_array()?.get(i)
     }
 
+    /// Name eines Bettes (höchstens 40 Zeichen, leer = keiner) – ohne die Teile aller Betten zu zählen wie infos()
+    pub fn bed_name(&self, i: usize) -> String {
+        self.bed_entry(i).and_then(|b| b.get("name")).and_then(|v| v.as_str()).unwrap_or("").chars().take(40).collect()
+    }
+
     pub fn infos(&self) -> Vec<BedInfo> {
         (0..self.beds.len())
             .map(|i| {
