@@ -21,6 +21,8 @@ use std::time::Duration;
 const REPO: &str = "Andys-3D-World/cnc-craft";
 const KEY_SET: &str = "cnc_craft_update_settings";
 const KEY_LAST: &str = "cnc_craft_update_last_check";
+/// neueste gefundene Version – damit der Hinweis nach einem Neustart nicht verschwindet
+const KEY_SEEN: &str = "cnc_craft_update_seen";
 /// „einmal am Tag“ (mit etwas Luft), wie in der App
 const DAY_MS: f64 = 20.0 * 3600.0 * 1000.0;
 /// größer ist kein Update (die AppImage hat rund 110 MB)
@@ -512,11 +514,21 @@ fn err_key(e: &str) -> &'static str {
         _ => "upd.err.net",
     }
 }
-/// heute schon geprüft?
-fn due(last: Option<String>, now: f64) -> bool {
-    let l: f64 = last.and_then(|t| t.trim().parse().ok()).unwrap_or(0.0);
+/// heute schon geprüft? Gespeichert ist „Zeit Version“; hat eine andere Version geprüft
+/// (Probelauf und eingebaute App teilen die Einstellungen), zählt das nicht
+fn due(last: Option<String>, now: f64, cur: &str) -> bool {
+    let t = last.unwrap_or_default();
+    let mut it = t.split_whitespace();
+    let l: f64 = it.next().and_then(|x| x.parse().ok()).unwrap_or(0.0);
+    if it.next().is_some_and(|v| v != cur) {
+        return true;
+    }
     // eine Uhrzeit in der Zukunft (Uhr verstellt) sperrt die Prüfung nicht für immer
     now - l >= DAY_MS || l > now
+}
+/// Schon früher eine neuere Version gefunden (und nicht übersprungen)? Dann beim Start gleich wieder suchen
+fn known_newer(seen: Option<String>, skip: &str, cur: &str) -> bool {
+    seen.is_some_and(|t| t != skip && newer(&t, cur))
 }
 pub fn mb(n: u64) -> String {
     format!("{:.1} MB", n as f64 / 1048576.0)
@@ -570,7 +582,8 @@ impl Upd {
             self.started = true;
             let st = Settings::load();
             let p = prefs(&st);
-            if p.auto && due(st.get(KEY_LAST), now_ms()) && !cfg!(test) {
+            let again = due(st.get(KEY_LAST), now_ms(), &version()) || known_newer(st.get(KEY_SEEN), &skip(&st), &version());
+            if p.auto && again && !cfg!(test) {
                 self.start_check(ctx, p.betas, true);
             }
         } else if !self.started {
@@ -630,7 +643,10 @@ impl Upd {
 
     fn checked(&mut self, f: Found, quiet: bool, tx: &crate::texts::Texts, out: &mut Step) {
         let mut s = Store::load();
-        s.set(KEY_LAST, format!("{}", now_ms() as u64));
+        s.set(KEY_LAST, format!("{} {}", now_ms() as u64, version()));
+        if let Some(l) = &f.latest {
+            s.set(KEY_SEEN, l.tag.clone());
+        }
         let _ = s.save();
         self.status = match &f.latest {
             None => tx.t("upd.noReleases"),
@@ -806,10 +822,21 @@ mod tests {
 
     #[test]
     fn checks_once_a_day() {
-        assert!(due(None, 1e12));
-        assert!(!due(Some("999999999000".into()), 1e12));
-        assert!(due(Some(format!("{}", 1e12 - DAY_MS)), 1e12));
-        assert!(due(Some("9e12".into()), 1e12)); // Uhr war verstellt
+        assert!(due(None, 1e12, "0.6.3"));
+        assert!(!due(Some("999999999000".into()), 1e12, "0.6.3")); // old entry without a version
+        assert!(due(Some(format!("{}", 1e12 - DAY_MS)), 1e12, "0.6.3"));
+        assert!(due(Some("9e12".into()), 1e12, "0.6.3")); // clock was wrong
+        assert!(!due(Some("999999999000 0.6.3".into()), 1e12, "0.6.3"));
+        // a test run of 0.6.4 checked a minute ago: the installed 0.6.3 still checks
+        assert!(due(Some("999999999000 0.6.4".into()), 1e12, "0.6.3"));
+    }
+
+    #[test]
+    fn a_found_update_is_looked_for_again_after_a_restart() {
+        assert!(known_newer(Some("v0.6.4-beta".into()), "", "0.6.3"));
+        assert!(!known_newer(Some("v0.6.4-beta".into()), "", "0.6.4"));
+        assert!(!known_newer(Some("v0.6.4-beta".into()), "v0.6.4-beta", "0.6.3")); // skipped
+        assert!(!known_newer(None, "", "0.6.3"));
     }
 
     #[test]

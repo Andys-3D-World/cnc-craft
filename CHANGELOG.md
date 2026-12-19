@@ -24,6 +24,9 @@
 - **V-carve with a flat bottom** ([#30](https://github.com/Andys-3D-World/cnc-craft/issues/30)). For V-carve shapes with a depth limit, choose an end mill under "Flat bottom with" in the "Object" tab. The end mill then clears the wide, flat parts at the depth limit first, keeping away from the walls as far as the V-bit is wide there. After the tool change, the V-bit carves only the sloped walls and a strip next to them that is a little wider than the end mill's radius, so it also reaches the corners the end mill can't get into. Works with the rings and with "one path along the middle". Much faster for large letters than clearing the floor with the V-bit tip. Projects without this setting keep the same G-code. In the simulation a 120 × 70 mm sample with a 6 mm end mill took 54 instead of 73 minutes; larger areas save more. Not yet tried on a real machine.
 - **First tool in the start checklist** ([#31](https://github.com/Andys-3D-World/cnc-craft/issues/31)). Before a milling job starts, "Ready to mill?" now shows at the top which tool goes in first and the spindle speed of the program. With a router set in the tool library (Makita, DeWalt or your own table) it also shows the dial position. Until now this was only in the console, while later tool changes already had their own window. Only the window changes; the G-code stays the same. Not tried on a real machine yet.
 
+**Fixed**
+- **The update check at start could stay silent for a day.** It runs at most once in 20 hours, and the time was shared by every copy of the program on the computer – a test run of a newer version, or of the same version, blocked the installed program from finding the update. The check now only counts for the version that made it, and a found update is remembered, so the update button comes back after a restart instead of only showing in the run that found it.
+
 ## 0.6.4 Beta
 
 **New**
