@@ -28,6 +28,8 @@ const MIN_CROSS: f64 = 1.0;
 pub enum Kind {
     Grid,
     Radial,
+    /// Rippen quer zu einer Kurve durch das Modell, ein oder mehrere Rückgrate halten sie
+    Curve,
 }
 
 #[derive(Clone, Debug)]
@@ -59,6 +61,8 @@ pub struct WOpts {
     pub bed_w: f64,
     pub gap: f64,
     pub margin: f64,
+    /// Rippen: die Kurve liegt flach (waagerechte Ebene, z. B. Schlange) statt aufrecht (seitliche Ebene, z. B. Tier)
+    pub flat: bool,
 }
 
 /// Lage einer Platte im fertigen Modell: Punkt = o + u·x + v·y + n·s, s von 0 bis Dicke (wie gens/box3d.rs)
@@ -99,6 +103,10 @@ pub struct Weave {
     pub finger: Option<f64>,
     /// Reihenfolge beim Zusammenbau (Nummern in `parts`)
     pub order: Vec<usize>,
+    /// Rippen: Nachbarn, die sich im Modell treffen (Kurve zu eng für so viele Rippen)
+    pub clash: usize,
+    /// Rippen: die Kurve (Lage im Modell, für die 3D-Vorschau)
+    pub curve: Vec<V3>,
 }
 
 struct Plane {
@@ -322,11 +330,357 @@ struct Cross {
     db: [f64; 2],
 }
 
+fn cross3(p: V3, q: V3) -> V3 {
+    [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]]
+}
+
+/// Kurve durch die Mitte der Fläche (Ebenen-Koordinaten), von einem Ende des größten Stücks zum anderen:
+/// Raster mit dem Abstand jeder Zelle zum Rand, die zwei am weitesten (entlang des Materials) entfernten Zellen
+/// sind die Enden, der Weg dazwischen bleibt möglichst weit vom Rand (Mittellinie). Danach geglättet, die
+/// Ecken-Stücke an den Enden abgeschnitten und gerade bis zum Rand verlängert.
+pub fn centre_curve(area: &Multi) -> Vec<[f64; 2]> {
+    let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+    for q in area.iter().flatten().flatten() {
+        lo = [lo[0].min(q[0]), lo[1].min(q[1])];
+        hi = [hi[0].max(q[0]), hi[1].max(q[1])];
+    }
+    if !(hi[0] > lo[0] && hi[1] > lo[1]) {
+        return vec![];
+    }
+    let cell = (hi[0] - lo[0]).max(hi[1] - lo[1]) / 160.0;
+    let (nx, ny) = (((hi[0] - lo[0]) / cell).ceil() as usize + 2, ((hi[1] - lo[1]) / cell).ceil() as usize + 2);
+    let at = |i: usize, j: usize| [lo[0] + (i as f64 - 0.5) * cell, lo[1] + (j as f64 - 0.5) * cell];
+    // innen: Spalte für Spalte über die senkrechten Stücke
+    let mut inside = vec![false; nx * ny];
+    for i in 0..nx {
+        let u = at(i, 0)[0];
+        for (t0, t1) in line_runs(area, [u, 0.0], [0.0, 1.0]) {
+            for j in 0..ny {
+                let v = at(0, j)[1];
+                if v >= t0 && v <= t1 {
+                    inside[j * nx + i] = true;
+                }
+            }
+        }
+    }
+    // Abstand zum Rand (Zellen, zwei Durchgänge mit 1 und √2)
+    let big = f64::INFINITY;
+    let mut d: Vec<f64> = inside.iter().map(|b| if *b { big } else { 0.0 }).collect();
+    let r2 = std::f64::consts::SQRT_2;
+    for j in 0..ny {
+        for i in 0..nx {
+            let k = j * nx + i;
+            if d[k] == 0.0 {
+                continue;
+            }
+            let mut m = d[k];
+            if i > 0 {
+                m = m.min(d[k - 1] + 1.0);
+            }
+            if j > 0 {
+                m = m.min(d[k - nx] + 1.0);
+                if i > 0 {
+                    m = m.min(d[k - nx - 1] + r2);
+                }
+                if i + 1 < nx {
+                    m = m.min(d[k - nx + 1] + r2);
+                }
+            }
+            d[k] = m;
+        }
+    }
+    for j in (0..ny).rev() {
+        for i in (0..nx).rev() {
+            let k = j * nx + i;
+            if d[k] == 0.0 {
+                continue;
+            }
+            let mut m = d[k];
+            if i + 1 < nx {
+                m = m.min(d[k + 1] + 1.0);
+            }
+            if j + 1 < ny {
+                m = m.min(d[k + nx] + 1.0);
+                if i + 1 < nx {
+                    m = m.min(d[k + nx + 1] + r2);
+                }
+                if i > 0 {
+                    m = m.min(d[k + nx - 1] + r2);
+                }
+            }
+            d[k] = m;
+        }
+    }
+    let Some(seed) = (0..d.len()).filter(|k| inside[*k]).max_by(|a, b| d[*a].total_cmp(&d[*b])) else { return vec![] };
+    // kürzeste Wege im Material; mit Gewicht: nahe am Rand wird es teuer
+    let walk = |from: usize, weighted: bool| -> (Vec<f64>, Vec<usize>) {
+        let mut cost = vec![f64::INFINITY; d.len()];
+        let mut prev = vec![usize::MAX; d.len()];
+        let mut heap = std::collections::BinaryHeap::new();
+        cost[from] = 0.0;
+        heap.push((std::cmp::Reverse(0u64), from));
+        while let Some((std::cmp::Reverse(c), k)) = heap.pop() {
+            let c = f64::from_bits(c);
+            if c > cost[k] {
+                continue;
+            }
+            let (i, j) = ((k % nx) as isize, (k / nx) as isize);
+            for (di, dj) in [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)] {
+                let (a, b) = (i + di, j + dj);
+                if a < 0 || b < 0 || a >= nx as isize || b >= ny as isize {
+                    continue;
+                }
+                let q = b as usize * nx + a as usize;
+                if !inside[q] {
+                    continue;
+                }
+                let step = if di != 0 && dj != 0 { r2 } else { 1.0 };
+                let nc = c + if weighted { step / (d[q] * d[q]) } else { step };
+                if nc < cost[q] {
+                    cost[q] = nc;
+                    prev[q] = k;
+                    heap.push((std::cmp::Reverse(nc.to_bits()), q));
+                }
+            }
+        }
+        (cost, prev)
+    };
+    let far = |cost: &[f64]| (0..cost.len()).filter(|k| cost[*k].is_finite()).max_by(|a, b| cost[*a].total_cmp(&cost[*b])).unwrap_or(seed);
+    let a = far(&walk(seed, false).0);
+    let b = far(&walk(a, false).0);
+    let (_, prev) = walk(a, true);
+    let mut path: Vec<usize> = vec![b];
+    while let Some(&k) = path.last() {
+        if k == a || prev[k] == usize::MAX {
+            break;
+        }
+        path.push(prev[k]);
+    }
+    let mut pts: Vec<[f64; 2]> = path.iter().map(|k| at(k % nx, k / nx)).collect();
+    let dist: Vec<f64> = path.iter().map(|k| d[*k] * cell).collect();
+    if pts.len() < 3 {
+        return pts;
+    }
+    // Enden: das Stück, bevor der Weg die Mitte erreicht (zur Ecke hin), weg
+    let n = pts.len();
+    let cut = |range: Vec<usize>| -> usize {
+        let top = range.iter().take(n / 4 + 1).map(|k| dist[*k]).fold(0.0, f64::max);
+        let mut walked = 0.0;
+        let mut last = range[0];
+        for &k in &range {
+            walked += (pts[k][0] - pts[last][0]).hypot(pts[k][1] - pts[last][1]);
+            last = k;
+            if dist[k] >= 0.9 * top || walked >= top * 1.5 {
+                return k;
+            }
+        }
+        range[0]
+    };
+    let s0 = cut((0..n).collect());
+    let s1 = cut((0..n).rev().collect());
+    if s1 > s0 + 2 {
+        pts = pts[s0..=s1].to_vec();
+    }
+    // glätten (Treppen des Rasters)
+    for _ in 0..6 {
+        let q = pts.clone();
+        for i in 1..q.len() - 1 {
+            let (l, h) = (i.saturating_sub(3), (i + 3).min(q.len() - 1));
+            let m = (h - l + 1) as f64;
+            pts[i] = [q[l..=h].iter().map(|p| p[0]).sum::<f64>() / m, q[l..=h].iter().map(|p| p[1]).sum::<f64>() / m];
+        }
+    }
+    // jeden Punkt quer zur Kurve in die Mitte des Materials schieben (Raster-Treppen und schräge Enden weg);
+    // je Durchgang nur ein kleines Stück, sonst springt die Kurve an dicken Stellen hin und her
+    for _ in 0..3 {
+        let q = pts.clone();
+        for i in 0..q.len() {
+            let (a, b) = (q[i.saturating_sub(2)], q[(i + 2).min(q.len() - 1)]);
+            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+            let l = dx.hypot(dy);
+            if l < 1e-9 {
+                continue;
+            }
+            let nrm = [-dy / l, dx / l];
+            if let Some(r) = line_runs(area, q[i], nrm).into_iter().find(|r| r.0 <= 1e-9 && r.1 >= -1e-9) {
+                let m = ((r.0 + r.1) / 2.0).clamp(-1.5 * cell, 1.5 * cell);
+                pts[i] = [q[i][0] + nrm[0] * m, q[i][1] + nrm[1] * m];
+            }
+        }
+        let q = pts.clone();
+        for i in 1..q.len() - 1 {
+            pts[i] = [(q[i - 1][0] + 2.0 * q[i][0] + q[i + 1][0]) / 4.0, (q[i - 1][1] + 2.0 * q[i][1] + q[i + 1][1]) / 4.0];
+        }
+    }
+    // gerade bis zum Rand verlängern
+    let grow = |p: [f64; 2], q: [f64; 2]| -> Option<[f64; 2]> {
+        let (dx, dy) = (p[0] - q[0], p[1] - q[1]);
+        let l = dx.hypot(dy);
+        if l < 1e-9 {
+            return None;
+        }
+        let dir = [dx / l, dy / l];
+        let run = line_runs(area, p, dir).into_iter().find(|r| r.0 <= 1e-6 && r.1 > 1e-6)?;
+        Some([p[0] + dir[0] * run.1, p[1] + dir[1] * run.1])
+    };
+    let k = pts.len();
+    let back = (k / 10).max(1);
+    if let Some(e) = grow(pts[0], pts[back.min(k - 1)]) {
+        pts.insert(0, e);
+    }
+    let k = pts.len();
+    if let Some(e) = grow(pts[k - 1], pts[k - 1 - back.min(k - 1)]) {
+        pts.push(e);
+    }
+    // läuft die Kurve rückwärts (Ende links), umdrehen: A1 liegt am Anfang der längeren Richtung
+    if pts[0][0] > pts[pts.len() - 1][0] {
+        pts.reverse();
+    }
+    pts
+}
+
+/// Punkt und Richtung (Länge 1) auf der Linie nach der Länge s
+fn along_curve(c: &[[f64; 2]], cum: &[f64], s: f64) -> ([f64; 2], [f64; 2]) {
+    let i = cum.iter().position(|l| *l >= s).unwrap_or(cum.len() - 1).max(1);
+    let (a, b) = (c[i - 1], c[i]);
+    let seg = cum[i] - cum[i - 1];
+    let f = if seg > 0.0 { ((s - cum[i - 1]) / seg).clamp(0.0, 1.0) } else { 0.0 };
+    let p = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+    // Richtung über ein Stück davor und danach gemittelt (keine Knicke an den Punkten)
+    let h = cum[cum.len() - 1] / 40.0;
+    let at = |s: f64| {
+        let s = s.clamp(0.0, cum[cum.len() - 1]);
+        let i = cum.iter().position(|l| *l >= s).unwrap_or(cum.len() - 1).max(1);
+        let seg = cum[i] - cum[i - 1];
+        let f = if seg > 0.0 { ((s - cum[i - 1]) / seg).clamp(0.0, 1.0) } else { 0.0 };
+        [c[i - 1][0] + (c[i][0] - c[i - 1][0]) * f, c[i - 1][1] + (c[i][1] - c[i - 1][1]) * f]
+    };
+    let (q0, q1) = (at(s - h), at(s + h));
+    let (dx, dy) = (q1[0] - q0[0], q1[1] - q0[1]);
+    let l = dx.hypot(dy);
+    (p, if l > 1e-12 { [dx / l, dy / l] } else { [1.0, 0.0] })
+}
+
+/// das Stück der Fläche, in dem (oder am nächsten an dem) der Punkt liegt
+fn piece_at(area: Multi, p: [f64; 2]) -> Multi {
+    if area.len() <= 1 {
+        return area;
+    }
+    let d = |poly: &Poly| -> f64 {
+        if point_in_poly(p[0], p[1], &poly[0]) && !poly[1..].iter().any(|h| point_in_poly(p[0], p[1], h)) {
+            return -1.0;
+        }
+        poly[0].iter().map(|q| (q[0] - p[0]).hypot(q[1] - p[1])).fold(f64::INFINITY, f64::min)
+    };
+    let best = area.iter().enumerate().min_by(|a, b| d(a.1).total_cmp(&d(b.1))).map(|(i, _)| i).unwrap_or(0);
+    vec![area[best].clone()]
+}
+
+/// Rippen und Rückgrate anlegen (Bauart Curve). Antwort: Zahl der Rippen (sie stehen vorne in `plates`)
+#[allow(clippy::too_many_arguments)]
+fn curve_plates(m: &Welded, pts: &[V3], o: &WOpts, lo: &[f64; 3], hi: &[f64; 3], plates: &mut Vec<Plate>, crosses: &mut Vec<Cross>, out: &mut Weave, open: &mut usize) -> Result<usize, String> {
+    let up = [0.0, 0.0, 1.0];
+    // Richtung der Kurve: entlang der längeren Seite, dazu die Drehung
+    let base = if hi[0] - lo[0] >= hi[1] - lo[1] { 0.0 } else { std::f64::consts::FRAC_PI_2 };
+    let f = base + o.turn.to_radians();
+    let e = [f.cos(), f.sin(), 0.0];
+    // Ebene der Kurve: e entlang, uu „oben“ in der Ebene, nn quer dazu (e × uu = nn)
+    let uu = if o.flat { [-f.sin(), f.cos(), 0.0] } else { up };
+    let nn = cross3(e, uu);
+    let c = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0, (lo[2] + hi[2]) / 2.0];
+    let mid = Plane { c, a: e, b: uu, n: nn };
+    let (area, op) = section(m, pts, &mid);
+    *open += op;
+    let curve = centre_curve(&area);
+    if curve.len() < 2 {
+        return Err("empty".into());
+    }
+    let mut cum = vec![0.0];
+    for w in curve.windows(2) {
+        cum.push(cum[cum.len() - 1] + (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]));
+    }
+    let len = cum[cum.len() - 1];
+    let to3 = |p: [f64; 2]| -> V3 { [0, 1, 2].map(|k| c[k] + e[k] * p[0] + uu[k] * p[1]) };
+    out.curve = curve.iter().map(|p| to3(*p)).collect();
+    // Rückgrate quer zur Ebene verteilt
+    let (n0, n1) = pts.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), p| {
+        let s = dot([p[0] - c[0], p[1] - c[1], p[2] - c[2]], nn);
+        (a.min(s), b.max(s))
+    });
+    let offs = if o.count_b == 1 { vec![0.0] } else { spread(n0, n1, o.count_b) };
+    let n = o.count_a;
+    let mut ribs: Vec<([f64; 2], [f64; 2])> = vec![];
+    for i in 0..n {
+        let s = len * (i as f64 + 0.5) / n as f64;
+        let (p, t) = along_curve(&curve, &cum, s);
+        ribs.push((p, t));
+        let d = [-t[1], t[0]];
+        let n3: V3 = [0, 1, 2].map(|k| e[k] * t[0] + uu[k] * t[1]);
+        let b3: V3 = [0, 1, 2].map(|k| e[k] * d[0] + uu[k] * d[1]);
+        let a3 = cross3(b3, n3);
+        let plane = Plane { c: to3(p), a: a3, b: b3, n: n3 };
+        let (a, op) = section(m, pts, &plane);
+        *open += op;
+        // nur das Stück an der Kurve (die Ebene schneidet sonst auch weit entfernte Teile, z. B. Beine)
+        let area = piece_at(a, [0.0, 0.0]);
+        let sa = dot(a3, nn);
+        let mut at: Vec<f64> = offs.iter().map(|q| q / sa).collect();
+        at.sort_by(f64::total_cmp);
+        plates.push(Plate { name: format!("A{}", i + 1), plane, area, cuts: vec![], cells: strips(&at, true), ends: vec![] });
+    }
+    // Felder des Rückgrats: zwischen den Geraden der Rippen
+    // so weit reichen die Felder quer zur Kurve (weiter nicht: dort schneiden sich die Geraden der Rippen)
+    let big = (hi[0] - lo[0]).max(hi[1] - lo[1]).max(hi[2] - lo[2]) * 0.75 + 10.0;
+    let mut cells: Vec<Poly> = vec![];
+    let line = |r: &([f64; 2], [f64; 2]), k: f64| -> [f64; 2] { [r.0[0] - r.1[1] * k, r.0[1] + r.1[0] * k] };
+    if let (Some(f0), Some(fl)) = (ribs.first(), ribs.last()) {
+        let back = |r: &([f64; 2], [f64; 2]), k: f64| [r.0[0] - r.1[0] * k, r.0[1] - r.1[1] * k];
+        cells.push(vec![vec![line(f0, -big), line(f0, big), back(&(line(f0, big), f0.1), big), back(&(line(f0, -big), f0.1), big)]]);
+        for w in ribs.windows(2) {
+            cells.push(vec![vec![line(&w[0], -big), line(&w[1], -big), line(&w[1], big), line(&w[0], big)]]);
+        }
+        let fwd = |r: &([f64; 2], [f64; 2]), k: f64| [r.0[0] + r.1[0] * k, r.0[1] + r.1[1] * k];
+        cells.push(vec![vec![line(fl, -big), fwd(&(line(fl, -big), fl.1), big), fwd(&(line(fl, big), fl.1), big), line(fl, big)]]);
+    }
+    for (j, q) in offs.iter().enumerate() {
+        let plane = Plane { c: [0, 1, 2].map(|k| c[k] + nn[k] * q), a: e, b: uu, n: nn };
+        let (a, op) = section(m, pts, &plane);
+        *open += op;
+        plates.push(Plate { name: format!("B{}", j + 1), plane, area: a, cuts: vec![], cells: cells.clone(), ends: vec![] });
+    }
+    for (i, r) in ribs.iter().enumerate() {
+        let sa = dot(plates[i].plane.a, nn);
+        for (j, q) in offs.iter().enumerate() {
+            crosses.push(Cross { a: i, b: n + j, pa: [q / sa, 0.0], da: [0.0, 1.0], pb: r.0, db: [-r.1[1], r.1[0]] });
+        }
+    }
+    // Nachbar-Rippen dürfen sich im Modell nicht treffen: ihre Ebenen schneiden sich im Krümmungs-Mittelpunkt
+    for k in 0..ribs.len().saturating_sub(1) {
+        let ((p0, t0), (p1, t1)) = (ribs[k], ribs[k + 1]);
+        let turn = (t0[0] * t1[1] - t0[1] * t1[0]).atan2(t0[0] * t1[0] + t0[1] * t1[1]);
+        if turn.abs() < 1e-6 {
+            continue;
+        }
+        let gap = (p1[0] - p0[0]).hypot(p1[1] - p0[1]);
+        let r = gap / turn.abs();
+        // wie weit reichen die beiden Rippen zur Innenseite der Kurve (b > 0 = links)
+        let reach = |pl: &Plate| -> f64 {
+            pl.area.iter().flatten().flatten().map(|q| if turn > 0.0 { q[1] } else { -q[1] }).fold(0.0, f64::max)
+        };
+        // innen rücken die Rippen zusammen: im Abstand x von der Kurve bleibt gap·(r − x)/r, das muss für die Dicke reichen
+        if reach(&plates[k]).max(reach(&plates[k + 1])) > r * (1.0 - o.thickness / gap) {
+            out.clash += 1;
+        }
+    }
+    Ok(n)
+}
+
 pub fn weave(m: &Welded, vc: &View, o: &WOpts) -> Result<Weave, String> {
     if !(o.thickness > 0.0 && o.thickness.is_finite() && o.scale > 0.0) {
         return Err("thickness".into());
     }
     let min_a = if o.kind == Kind::Radial { 2 } else { 1 };
+    // Rippen: zwei Bauteile-Familien wie beim Gitter, nur stehen die Rippen quer zur Kurve
     if o.count_a < min_a || o.count_b < 1 {
         return Err("count".into());
     }
@@ -443,6 +797,9 @@ pub fn weave(m: &Welded, vc: &View, o: &WOpts) -> Result<Weave, String> {
                 finger = finger.min(zs[1] - zs[0] - w);
             }
         }
+        Kind::Curve => {
+            na = curve_plates(m, &pts, o, &lo, &hi, &mut plates, &mut crosses, &mut out, &mut open)?;
+        }
     }
     for c in &crosses {
         let ra = line_runs(&plates[c.a].area, c.pa, c.da);
@@ -454,7 +811,8 @@ pub fn weave(m: &Welded, vc: &View, o: &WOpts) -> Result<Weave, String> {
             }
             // Gitter: A von oben, B von unten. Fächer: Scheibe (A) von innen, Ring (B) von außen
             let (a_up, cut_a) = match o.kind {
-                Kind::Grid => (true, len * ratio),
+                // Rippen von außen (Seite der Kurven-Normale), Rückgrat von innen
+                Kind::Grid | Kind::Curve => (true, len * ratio),
                 Kind::Radial => (false, len * ratio),
             };
             let mid = if a_up { t1 - cut_a } else { t0 + cut_a };
@@ -588,7 +946,7 @@ mod tests {
     }
 
     fn opts(kind: Kind, a: usize, b: usize) -> WOpts {
-        WOpts { kind, thickness: 3.0, scale: 1.0, play: 0.0, count_a: a, count_b: b, turn: 0.0, grid_turn: 0.0, rod: 0.0, ratio: 0.5, flare: false, bone_dia: 0.0, numbers: false, bed_w: 600.0, gap: 4.0, margin: 10.0 }
+        WOpts { kind, thickness: 3.0, scale: 1.0, play: 0.0, count_a: a, count_b: b, turn: 0.0, grid_turn: 0.0, rod: 0.0, ratio: 0.5, flare: false, bone_dia: 0.0, numbers: false, bed_w: 600.0, gap: 4.0, margin: 10.0, flat: false }
     }
 
     fn area_of(s: &Sheet) -> f64 {
@@ -790,5 +1148,87 @@ mod tests {
         // B1 is cut in two pieces
         let names: Vec<&str> = r.layers.sheets.iter().map(|s| s.name.as_str()).collect();
         assert_eq!(names, ["B1a", "B1b"]);
+    }
+
+    /// bar with a square cross-section (side a) bent along a half circle of radius r in the XZ plane (an arch)
+    fn arch(r: f64, a: f64, steps: usize) -> Welded {
+        let mut w = Welded { x: vec![], y: vec![], z: vec![], tris: vec![] };
+        let pi = std::f64::consts::PI;
+        for i in 0..=steps {
+            let f = pi * i as f64 / steps as f64;
+            for (dr, dy) in [(-a / 2.0, 0.0), (a / 2.0, 0.0), (a / 2.0, a), (-a / 2.0, a)] {
+                w.x.push((r + dr) * f.cos());
+                w.y.push(dy);
+                w.z.push((r + dr) * f.sin());
+            }
+        }
+        let at = |i: usize, k: usize| (i * 4 + k % 4) as u32;
+        for i in 0..steps {
+            for k in 0..4 {
+                w.tris.extend([at(i, k), at(i, k + 1), at(i + 1, k)]);
+                w.tris.extend([at(i, k + 1), at(i + 1, k + 1), at(i + 1, k)]);
+            }
+        }
+        w.tris.extend([at(0, 0), at(0, 2), at(0, 1), at(0, 0), at(0, 3), at(0, 2)]);
+        w.tris.extend([at(steps, 0), at(steps, 1), at(steps, 2), at(steps, 0), at(steps, 2), at(steps, 3)]);
+        w
+    }
+
+    #[test]
+    fn ribs_along_a_straight_bar_stand_square_on_one_spine() {
+        // 200 × 40 × 40 bar: the curve runs along X through the middle, six ribs 40 × 40, one spine 200 × 40
+        let m = cuboid([0.0, 0.0, 0.0, 200.0, 40.0, 40.0]);
+        let r = weave(&m, &view(&m), &opts(Kind::Curve, 6, 1)).unwrap();
+        assert_eq!(r.slots, 6);
+        assert_eq!(r.loose, 0);
+        assert_eq!(r.clash, 0);
+        let names: Vec<&str> = r.layers.sheets.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["A1", "A2", "A3", "A4", "A5", "A6", "B1"]);
+        // each rib loses half its height (3 mm wide), the spine six times the other half
+        for s in &r.layers.sheets[..6] {
+            let a = area_of(s);
+            assert!((a - (1600.0 - 60.0)).abs() < 1.0, "{a}");
+        }
+        let b = area_of(&r.layers.sheets[6]);
+        assert!((b - (8000.0 - 6.0 * 60.0)).abs() < 1.0, "{b}");
+        // the ribs stand across X, evenly spread over the length
+        let xs: Vec<f64> = r.parts[..6].iter().map(|p| p.at.o[0] + p.at.n[0] * 1.5).collect();
+        for (i, x) in xs.iter().enumerate() {
+            assert!((x - (200.0 * (i as f64 + 0.5) / 6.0)).abs() < 3.0, "{xs:?}");
+            assert!(r.parts[i].at.n[0].abs() > 0.99);
+        }
+        // the spine is put together first
+        assert_eq!(r.order[0], 6);
+        assert!(r.curve.len() > 10);
+    }
+
+    #[test]
+    fn ribs_follow_a_bent_arch() {
+        // half ring, radius 100, bar 30 × 30: the curve bends round, each rib stands square on it
+        let m = arch(100.0, 30.0, 48);
+        let r = weave(&m, &view(&m), &opts(Kind::Curve, 9, 1)).unwrap();
+        assert_eq!(r.loose, 0, "{:?}", r.loose_parts);
+        assert_eq!(r.slots, 9);
+        assert_eq!(r.clash, 0);
+        // every rib is a 30 × 30 square (less its slot), not a long slanted cut through the bar
+        for s in &r.layers.sheets[..9] {
+            let a = area_of(s);
+            assert!((a - (900.0 - 45.0)).abs() < 25.0, "{a}");
+        }
+        // a rib's normal points along the arch: at the top it lies along X, near the feet almost upright
+        let top = &r.parts[4].at;
+        assert!(top.n[0].abs() > 0.95, "{:?}", top.n);
+        let foot = &r.parts[0].at;
+        assert!(foot.n[2].abs() > 0.8, "{:?}", foot.n);
+    }
+
+    #[test]
+    fn too_many_ribs_on_a_tight_bend_are_reported() {
+        // radius 30 with a 40 mm bar: the inner side is only 10 mm from the centre, 30 ribs meet there
+        let m = arch(30.0, 40.0, 48);
+        let r = weave(&m, &view(&m), &opts(Kind::Curve, 30, 1)).unwrap();
+        assert!(r.clash > 0);
+        let r = weave(&m, &view(&m), &opts(Kind::Curve, 3, 1)).unwrap();
+        assert_eq!(r.clash, 0);
     }
 }

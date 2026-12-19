@@ -28,7 +28,7 @@ pub struct LayOpts {
     pub numbers: bool,
     pub outline: bool,
     pub pins: bool,
-    /// Bauart: "stack" (gestapelt), "radial" (Fächer), "grid" (Steck-Gitter)
+    /// Bauart: "stack" (gestapelt), "radial" (Fächer), "grid" (Steck-Gitter), "curve" (Rippen entlang einer Kurve)
     pub kind: String,
     /// Steck-Gitter: Scheiben quer zu X und quer zu Y
     pub grid_x: f64,
@@ -60,9 +60,14 @@ pub struct LayOpts {
     pub hide_pins: bool,
     /// Platten, die nicht aufs Bett passen, mit Puzzle-Nasen teilen
     pub split: bool,
+    /// Kurven-Rippen: Rippen, Rückgrate, Drehung der Kurve (Grad), Kurve flach statt aufrecht
+    pub ribs: f64,
+    pub spines: f64,
+    pub cturn: f64,
+    pub flat: bool,
 }
 
-pub const KINDS: [&str; 3] = ["stack", "radial", "grid"];
+pub const KINDS: [&str; 4] = ["stack", "radial", "grid", "curve"];
 
 impl LayOpts {
     /// gemerkte Werte (Zahlen > 0, sonst Startwert)
@@ -97,6 +102,10 @@ impl LayOpts {
             space: any("space", 0.0).clamp(0.0, 200.0),
             hide_pins: flag("hidePins", false),
             split: flag("split", true),
+            ribs: count("ribs", 12.0, 2.0),
+            spines: count("spines", 1.0, 1.0).min(5.0),
+            cturn: any("cturn", 0.0).clamp(-360.0, 360.0),
+            flat: flag("flat", false),
         }
     }
     pub fn stored_text(&self) -> String {
@@ -105,7 +114,7 @@ impl LayOpts {
             "gx": j(self.grid_x), "gy": j(self.grid_y), "fan": j(self.fan), "rings": j(self.rings), "turn": j(self.turn), "play": j(self.play),
             "gturn": j(self.grid_turn), "rod": j(self.rod), "depth": j(self.depth), "flare": self.flare, "bone": self.bone, "boneDia": j(self.bone_dia),
             "ring": self.ring, "wall": j(self.wall), "ends": self.solid_ends, "space": j(self.space),
-            "hidePins": self.hide_pins, "split": self.split })
+            "hidePins": self.hide_pins, "split": self.split, "ribs": j(self.ribs), "spines": j(self.spines), "cturn": j(self.cturn), "flat": self.flat })
         .to_string()
     }
     /// Steckmodell statt gestapelter Schichten?
@@ -113,6 +122,7 @@ impl LayOpts {
         match self.kind.as_str() {
             "radial" => Some(Kind::Radial),
             "grid" => Some(Kind::Grid),
+            "curve" => Some(Kind::Curve),
             _ => None,
         }
     }
@@ -191,6 +201,7 @@ pub fn compute_woven(m: &Model, vc: &View, scale: f64, o: &LayOpts, bed: [f64; 2
     let (a, b) = match kind {
         Kind::Grid => (o.grid_x, o.grid_y),
         Kind::Radial => (o.fan, o.rings),
+        Kind::Curve => (o.ribs, o.spines),
     };
     let wo = WOpts {
         kind,
@@ -199,7 +210,7 @@ pub fn compute_woven(m: &Model, vc: &View, scale: f64, o: &LayOpts, bed: [f64; 2
         play: o.play,
         count_a: a as usize,
         count_b: b as usize,
-        turn: o.turn,
+        turn: if kind == Kind::Curve { o.cturn } else { o.turn },
         grid_turn: o.grid_turn,
         rod: o.rod,
         ratio: o.depth / 100.0,
@@ -209,6 +220,7 @@ pub fn compute_woven(m: &Model, vc: &View, scale: f64, o: &LayOpts, bed: [f64; 2
         bed_w: bed[0],
         gap: 4.0,
         margin: MARGIN,
+        flat: o.flat,
     };
     let num = |v: f64| crate::jsmath::js_num(v);
     match meshweave::weave(&m.welded, vc, &wo) {
@@ -233,6 +245,9 @@ pub fn compute_woven(m: &Model, vc: &View, scale: f64, o: &LayOpts, bed: [f64; 2
             }
             if r.weak > 0 {
                 w.push(tx.tv("stl.lay.weak", &[("n", r.weak.to_string())]));
+            }
+            if r.clash > 0 {
+                w.push(tx.tv("stl.lay.clash", &[("n", r.clash.to_string())]));
             }
             if o.bone && o.bone_dia > o.thick + o.play {
                 w.push(tx.t("stl.lay.boneWide"));
@@ -582,6 +597,20 @@ impl App {
                                         }
                                     }
                                 }
+                                Kind::Curve => {
+                                    count(ui, &mut w.o.ribs, "stl.lay.ribs", 2.0);
+                                    count(ui, &mut w.o.spines, "stl.lay.spines", 1.0);
+                                    w.o.spines = w.o.spines.min(5.0);
+                                    if let Some(n) = crate::reliefwin::num_row(ui, &tx.t("stl.lay.cturn"), &tx.t("stl.lay.cturnTip"), w.o.cturn, 1.0, "°") {
+                                        if n.is_finite() {
+                                            w.o.cturn = n.clamp(-360.0, 360.0);
+                                            ch.set(true);
+                                        }
+                                    }
+                                    if ui.checkbox(&mut w.o.flat, tx.t("stl.lay.flat")).on_hover_text(tx.t("stl.lay.flatTip")).changed() {
+                                        ch.set(true);
+                                    }
+                                }
                                 Kind::Radial => {
                                     count(ui, &mut w.o.fan, "stl.lay.fan", 2.0);
                                     count(ui, &mut w.o.rings, "stl.lay.rings", 1.0);
@@ -605,7 +634,11 @@ impl App {
                                     ch.set(true);
                                 }
                             }
-                            let dk = if k == Kind::Grid { "stl.lay.depthGrid" } else { "stl.lay.depthFan" };
+                            let dk = match k {
+                                Kind::Grid => "stl.lay.depthGrid",
+                                Kind::Radial => "stl.lay.depthFan",
+                                Kind::Curve => "stl.lay.depthRib",
+                            };
                             if let Some(n) = crate::reliefwin::num_row(ui, &tx.t(dk), &tx.t("stl.lay.depthTip"), w.o.depth, 5.0, "%") {
                                 if n.is_finite() {
                                     w.o.depth = n.clamp(20.0, 80.0);
@@ -876,8 +909,8 @@ mod tests {
         let tris = cube(0.0, 0.0, 0.0, 60.0, 40.0, 30.0);
         let (m, _) = read(&tx, "c.stl", &stl_bytes(&tris)).unwrap();
         let vc = stlslice::view_coords(&m.welded, "top").unwrap();
-        for kind in ["grid", "radial"] {
-            let o = LayOpts { kind: kind.into(), ..LayOpts::load(None) };
+        for kind in ["grid", "radial", "curve"] {
+            let o = LayOpts { kind: kind.into(), ribs: 6.0, ..LayOpts::load(None) };
             let (r, info, warn) = compute_woven(&m, &vc, 1.0, &o, [600.0, 400.0], &tx);
             let r = r.unwrap_or_else(|| panic!("{kind}: {warn:?}"));
             assert!(r.slots > 0 && warn.is_empty(), "{kind}: {info} {warn:?}");
@@ -893,19 +926,21 @@ mod tests {
         }
         let o = LayOpts { kind: "radial".into(), fan: 7.0, rings: 2.0, turn: 15.0, play: 0.2, grid_x: 3.0, grid_turn: 30.0, rod: 6.0, depth: 40.0, flare: false, bone: true, bone_dia: 2.0, ..LayOpts::load(None) };
         assert_eq!(LayOpts::load(serde_json::from_str::<Value>(&o.stored_text()).ok().as_ref()), o);
+        let o = LayOpts { kind: "curve".into(), ribs: 20.0, spines: 2.0, cturn: -30.0, flat: true, ..LayOpts::load(None) };
+        assert_eq!(LayOpts::load(serde_json::from_str::<Value>(&o.stored_text()).ok().as_ref()), o);
         // unknown kind falls back to stacked
         assert_eq!(LayOpts::load(Some(&json!({ "kind": "x" }))).kind, "stack");
         for (l, _) in crate::texts::LANGS {
             let t = Texts::new(l);
             for k in ["stl.lay.kind", "stl.lay.gridX", "stl.lay.gridY", "stl.lay.fan", "stl.lay.rings", "stl.lay.turn", "stl.lay.play", "stl.lay.playTip", "stl.lay.names", "stl.lay.view3d",
-                "stl.lay.viewBed", "stl.lay.explode", "stl.lay.infoW", "stl.lay.loose", "stl.lay.doneW", "stl.lay.err.count", "stl.lay.err.manyPlates", "stl.lay.err.empty", "stl.lay.err.clip", "stl.lay.gridTurn", "stl.lay.rod", "stl.lay.rodTip", "stl.lay.depthGrid", "stl.lay.depthFan", "stl.lay.depthTip", "stl.lay.flare", "stl.lay.flareTip", "stl.lay.bone", "stl.lay.boneTip", "stl.lay.boneDia", "stl.lay.boneWide", "stl.lay.loneParts", "stl.lay.thinFinger", "stl.lay.weak", "stl.lay.step", "stl.lay.stepAll", "stl.lay.stepOf", "stl.lay.ring", "stl.lay.ringTip", "stl.lay.wall", "stl.lay.ends", "stl.lay.endsTip", "stl.lay.noTouch", "stl.lay.saved", "stl.lay.noPinsRing"]
+                "stl.lay.viewBed", "stl.lay.explode", "stl.lay.infoW", "stl.lay.loose", "stl.lay.doneW", "stl.lay.err.count", "stl.lay.err.manyPlates", "stl.lay.err.empty", "stl.lay.err.clip", "stl.lay.gridTurn", "stl.lay.rod", "stl.lay.rodTip", "stl.lay.depthGrid", "stl.lay.depthFan", "stl.lay.depthTip", "stl.lay.flare", "stl.lay.flareTip", "stl.lay.bone", "stl.lay.boneTip", "stl.lay.boneDia", "stl.lay.boneWide", "stl.lay.loneParts", "stl.lay.thinFinger", "stl.lay.weak", "stl.lay.step", "stl.lay.stepAll", "stl.lay.stepOf", "stl.lay.ring", "stl.lay.ringTip", "stl.lay.wall", "stl.lay.ends", "stl.lay.endsTip", "stl.lay.noTouch", "stl.lay.saved", "stl.lay.noPinsRing", "stl.lay.ribs", "stl.lay.spines", "stl.lay.cturn", "stl.lay.cturnTip", "stl.lay.flat", "stl.lay.flatTip", "stl.lay.depthRib", "stl.lay.clash"]
             {
                 assert!(t.has(k), "{l} {k}");
             }
             for k in KINDS {
                 assert!(t.has(&format!("stl.lay.kind.{k}")) && t.has(&format!("stl.lay.kindTip.{k}")), "{l} {k}");
             }
-            for k in ["radial", "grid"] {
+            for k in ["radial", "grid", "curve"] {
                 assert!(t.has(&format!("stl.lay.how.{k}")), "{l} {k}");
             }
         }
