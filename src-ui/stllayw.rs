@@ -148,7 +148,7 @@ pub fn open(a: Ask) -> Result<(), JsValue> {
         let r = crate::meshlayers::layers(
             &a.mesh,
             &a.view,
-            &Opts { thickness: o.0, scale: a.scale, bed_w, gap: 4.0, margin: MARGIN, numbers: o.2, outline: o.3, pins: o.4, pin_dia: o.1, wall: 0.0, solid_ends: false, space: 0.0 },
+            &Opts { thickness: o.0, scale: a.scale, bed_w, gap: 4.0, margin: MARGIN, numbers: o.2, outline: o.3, pins: o.4, pin_dia: o.1, wall: 0.0, solid_ends: false, space: 0.0, bed_h: 0.0, split: false, hide_pins: false },
         );
         let g = G(a.host.clone());
         let tv = |k: &str, kv: &[(&str, JsValue)]| g.tw(k, kv).map(|v| jstr(&v)).unwrap_or_default();

@@ -526,7 +526,7 @@ pub fn weave(m: &Welded, vc: &View, o: &WOpts) -> Result<Weave, String> {
     // Zusammenbau: erst die B-Teile (Gitter: Schlitze nach oben aufstellen; Fächer: Ringe), dann die A-Teile
     out.order = fam_b.into_iter().chain(fam_a).collect();
     out.layers = Layers { sheets, open, ..Default::default() };
-    let lay = Opts { thickness: o.thickness, scale: o.scale, bed_w: o.bed_w, gap: o.gap, margin: o.margin, numbers: o.numbers, outline: false, pins: false, pin_dia: 0.0, wall: 0.0, solid_ends: false, space: 0.0 };
+    let lay = Opts { thickness: o.thickness, scale: o.scale, bed_w: o.bed_w, gap: o.gap, margin: o.margin, numbers: o.numbers, outline: false, pins: false, pin_dia: 0.0, wall: 0.0, solid_ends: false, space: 0.0, bed_h: 0.0, split: false, hide_pins: false };
     arrange(&mut out.layers, &lay);
     Ok(out)
 }

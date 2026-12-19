@@ -56,6 +56,10 @@ pub struct LayOpts {
     pub solid_ends: bool,
     /// Gestapelt mit Luft dazwischen (mm, 0 = aufeinander): Abstandshalter auf den Passstiften
     pub space: f64,
+    /// Passstifte verstecken (Boden und Deckel ohne Loch)
+    pub hide_pins: bool,
+    /// Platten, die nicht aufs Bett passen, mit Puzzle-Nasen teilen
+    pub split: bool,
 }
 
 pub const KINDS: [&str; 3] = ["stack", "radial", "grid"];
@@ -91,6 +95,8 @@ impl LayOpts {
             wall: pos("wall", 8.0).min(500.0),
             solid_ends: flag("ends", true),
             space: any("space", 0.0).clamp(0.0, 200.0),
+            hide_pins: flag("hidePins", false),
+            split: flag("split", true),
         }
     }
     pub fn stored_text(&self) -> String {
@@ -98,7 +104,8 @@ impl LayOpts {
         json!({ "t": j(self.thick), "pin": j(self.pin_dia), "numbers": self.numbers, "outline": self.outline, "pins": self.pins, "kind": self.kind,
             "gx": j(self.grid_x), "gy": j(self.grid_y), "fan": j(self.fan), "rings": j(self.rings), "turn": j(self.turn), "play": j(self.play),
             "gturn": j(self.grid_turn), "rod": j(self.rod), "depth": j(self.depth), "flare": self.flare, "bone": self.bone, "boneDia": j(self.bone_dia),
-            "ring": self.ring, "wall": j(self.wall), "ends": self.solid_ends, "space": j(self.space) })
+            "ring": self.ring, "wall": j(self.wall), "ends": self.solid_ends, "space": j(self.space),
+            "hidePins": self.hide_pins, "split": self.split })
         .to_string()
     }
     /// Steckmodell statt gestapelter Schichten?
@@ -121,7 +128,8 @@ pub fn compute(m: &Model, vc: &View, scale: f64, o: &LayOpts, bed: [f64; 2], tx:
         &m.welded,
         vc,
         &Opts { thickness: o.thick, scale, bed_w: bed[0], gap: 4.0, margin: MARGIN, numbers: o.numbers, outline: o.outline, pins: o.pins, pin_dia: o.pin_dia,
-            wall: if o.ring { o.wall } else { 0.0 }, solid_ends: o.solid_ends, space: o.space },
+            wall: if o.ring { o.wall } else { 0.0 }, solid_ends: o.solid_ends, space: o.space,
+            bed_h: bed[1], split: o.split, hide_pins: o.hide_pins },
     );
     let num = |v: f64| crate::jsmath::js_num(v);
     match r {
@@ -161,6 +169,14 @@ pub fn compute(m: &Model, vc: &View, scale: f64, o: &LayOpts, bed: [f64; 2], tx:
             }
             if l.no_touch > 0 {
                 w.push(tx.tv("stl.lay.noTouch", &[("n", l.no_touch.to_string())]));
+            }
+            // versteckte Passstifte: kürzer als der Stapel
+            if l.pins_hidden {
+                let n = l.sheets.iter().map(|s| s.pins.len()).max().unwrap_or(0);
+                info = format!("{info} · {}", tx.tv("stl.lay.pinsHidden", &[("n", n.to_string()), ("d", num(o.pin_dia)), ("l", num((l.pin_len * 10.0).round() / 10.0))]));
+            }
+            if l.split > 0 {
+                info = format!("{info} · {}", tx.tv("stl.lay.splitDone", &[("n", l.split.to_string())]));
             }
             let info = if o.ring && l.saved > 0.0 { format!("{info} · {}", tx.tv("stl.lay.saved", &[("p", num((l.saved * 100.0).round()))])) } else { info };
             (Some(l), info, w)
@@ -546,6 +562,13 @@ impl App {
                             if w.o.pins || w.o.space > 0.0 {
                                 num(ui, &mut w.o.pin_dia, "stl.lay.pinDia");
                             }
+                            // versteckt geht nur aufeinander geklebt (mit Abstand tragen die Stangen das Modell)
+                            if w.o.pins && w.o.space == 0.0 && ui.checkbox(&mut w.o.hide_pins, tx.t("stl.lay.hidePins")).on_hover_text(tx.t("stl.lay.hidePinsTip")).changed() {
+                                changed = true;
+                            }
+                            if ui.checkbox(&mut w.o.split, tx.t("stl.lay.split")).on_hover_text(tx.t("stl.lay.splitTip")).changed() {
+                                changed = true;
+                            }
                         }
                         Some(k) => {
                             match k {
@@ -780,6 +803,33 @@ mod tests {
         // stored and loaded again
         let back = LayOpts::load(Some(&serde_json::from_str(&o.stored_text()).unwrap()));
         assert!(back.ring && back.wall == 2.0 && !back.solid_ends);
+    }
+
+    #[test]
+    fn hidden_pins_and_split_sheets_in_the_window() {
+        let tx = Texts::new("en");
+        // 300 × 60 × 15 block on a 200 × 200 bed: five sheets, each split in two
+        let (m, _) = read(&tx, "c.stl", &stl_bytes(&cube(0.0, 0.0, 0.0, 300.0, 60.0, 15.0))).unwrap();
+        let vc = stlslice::view_coords(&m.welded, "top").unwrap();
+        let o = LayOpts { pins: true, hide_pins: true, pin_dia: 4.0, ..LayOpts::load(None) };
+        assert!(o.split && !LayOpts::load(None).hide_pins);
+        let (l, info, warn) = compute(&m, &vc, 1.0, &o, [200.0, 200.0], &tx);
+        let l = l.unwrap();
+        assert_eq!(l.split, 5);
+        assert!(info.contains(&tx.tv("stl.lay.splitDone", &[("n", "5".into())])), "{info}");
+        // the pins sit in one of the two pieces; bottom and top have none: 15 − 2 × 3 = 9 mm
+        assert!(info.contains(&tx.tv("stl.lay.pinsHidden", &[("n", "2".into()), ("d", "4".into()), ("l", "9".into())])) || info.contains(&tx.tv("stl.lay.pinsHidden", &[("n", "1".into()), ("d", "4".into()), ("l", "9".into())])), "{info}");
+        assert!(!warn.iter().any(|w| w.starts_with(&tx.t("stl.lay.bed")[..10])) || l.h > 190.0, "{warn:?}");
+        let mut seed = 1;
+        assert!(!shapes_of(&l, o.thick, o.pin_dia, "laser", None, None, "c.stl", &mut seed).is_empty());
+        // split off: one sheet stays too wide and the window says so
+        let (l, _, warn) = compute(&m, &vc, 1.0, &LayOpts { split: false, ..o.clone() }, [200.0, 200.0], &tx);
+        assert!(l.unwrap().too_wide && !warn.is_empty());
+        let back = LayOpts::load(Some(&serde_json::from_str(&o.stored_text()).unwrap()));
+        assert!(back.hide_pins && back.split);
+        for k in ["stl.lay.hidePins", "stl.lay.hidePinsTip", "stl.lay.pinsHidden", "stl.lay.split", "stl.lay.splitTip", "stl.lay.splitDone"] {
+            assert_ne!(tx.t(k), k);
+        }
     }
 
     #[test]

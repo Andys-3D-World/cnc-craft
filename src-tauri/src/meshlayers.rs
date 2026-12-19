@@ -36,6 +36,12 @@ pub struct Opts {
     pub solid_ends: bool,
     /// Luft zwischen den Platten im fertigen Modell (mm, 0 = aufeinander geklebt): Abstandshalter auf den Passstiften
     pub space: f64,
+    /// Höhe des Betts (mm, 0 = unbekannt): mit `split` werden Platten geteilt, die nicht aufs Bett passen
+    pub bed_h: f64,
+    /// zu große Platten mit Puzzle-Zapfen in Stücke teilen
+    pub split: bool,
+    /// Passstifte verstecken: unterste und oberste Platte ohne Loch (nur ohne Abstand)
+    pub hide_pins: bool,
 }
 
 pub type Pt = [f64; 2];
@@ -91,6 +97,12 @@ pub struct Layers {
     pub height: f64,
     /// Abstandshalter liegen nicht auf jeder Platte ganz auf (kleine Platte, z. B. an einer Spitze)
     pub overhang: bool,
+    /// Länge der Passstifte (mm); versteckt kürzer als der Stapel
+    pub pin_len: f64,
+    /// Passstifte versteckt (Boden und Deckel ohne Loch)
+    pub pins_hidden: bool,
+    /// so viele Platten wurden in Stücke geteilt
+    pub split: usize,
 }
 
 fn area(p: &[Pt]) -> f64 {
@@ -446,10 +458,23 @@ pub fn layers(m: &Welded, vc: &View, o: &Opts) -> Result<Layers, String> {
     if let (Some(a), Some(b)) = (out.sheets.iter().find(|s| !s.outers.is_empty()), out.sheets.iter().rev().find(|s| !s.outers.is_empty())) {
         out.height = b.z + o.thickness - a.z;
     }
+    out.pin_len = out.height;
+    // versteckt: Boden und Deckel bekommen kein Loch, die Stifte enden innen (nur aufeinander geklebt, ab drei Platten)
+    let full: Vec<usize> = (0..out.sheets.len()).filter(|i| !out.sheets[*i].outers.is_empty()).collect();
+    if o.hide_pins && space == 0.0 && !pins.is_empty() && full.len() >= 3 {
+        out.sheets[full[0]].pins.clear();
+        out.sheets[full[full.len() - 1]].pins.clear();
+        out.pin_len = out.height - 2.0 * o.thickness;
+        out.pins_hidden = true;
+    }
+    if o.split {
+        split_big(&mut out, o);
+    }
     if o.numbers {
         for s in out.sheets.iter_mut() {
+            let text = if s.name.is_empty() { s.no.to_string() } else { s.name.clone() };
             if let Some((p, d)) = label_spot(s) {
-                s.number = number_lines(&s.no.to_string(), p, d);
+                s.number = number_lines(&text, p, d);
             }
         }
     }
@@ -500,6 +525,184 @@ fn add_spacers(out: &mut Layers, pins: &[Pt], o: &Opts) {
         h.reverse();
         out.sheets.push(Sheet { no: no + i + 1, outers: vec![ring(c, r)], holes: vec![h], z, spacer: true, ..Default::default() });
     }
+}
+
+/// Platten, die nicht aufs Bett passen, in gleich große Stücke teilen: Trennlinien quer über die Platte, an jeder
+/// Stelle mit Material eine Puzzle-Nase (abwechselnd in die eine und die andere Richtung). Ist das Material dort zu
+/// schmal für eine Nase, bleibt die Trennlinie gerade (dann wird geleimt). Stücke heißen „3a“, „3b“ …
+fn split_big(out: &mut Layers, o: &Opts) {
+    let room = |bed: f64| bed - 2.0 * o.margin;
+    let (rw, rh) = (room(o.bed_w), if o.bed_h > 0.0 { room(o.bed_h) } else { f64::INFINITY });
+    if !(rw > 10.0 && rh > 10.0) {
+        return;
+    }
+    let mut next = Vec::with_capacity(out.sheets.len());
+    for s in std::mem::take(&mut out.sheets) {
+        let Some(b) = bounds(s.outers.iter().flatten()) else {
+            next.push(s);
+            continue;
+        };
+        let (w, h) = (b[2] - b[0], b[3] - b[1]);
+        let (nx, ny) = ((w / rw).ceil().max(1.0) as usize, (h / rh).ceil().max(1.0) as usize);
+        // zu viele Stücke: lieber gar nicht teilen (Warnung bleibt)
+        if nx * ny <= 1 || nx * ny > 26 {
+            next.push(s);
+            continue;
+        }
+        let mut pieces: Vec<Multi> = vec![material(&s)];
+        for (axis, n, lo, len) in [(0, nx, b[0], w), (1, ny, b[1], h)] {
+            for i in 1..n {
+                let c = lo + len * i as f64 / n as f64;
+                let mut cut: Vec<Multi> = vec![];
+                for (k, m) in pieces.into_iter().enumerate() {
+                    let side = cut_side(&m, axis, c, &b, (i + k) % 2 == 0, o.thickness);
+                    for part in [polyclip::run(Op::Intersection, &[m.clone(), side.clone()]), polyclip::run(Op::Difference, &[m.clone(), side])] {
+                        let part = part.unwrap_or_default();
+                        if multi_area(&part) > 1.0 {
+                            cut.push(part);
+                        }
+                    }
+                }
+                pieces = cut;
+            }
+        }
+        if pieces.len() <= 1 {
+            next.push(s);
+            continue;
+        }
+        out.split += 1;
+        // Reihenfolge: von links unten nach rechts oben
+        pieces.sort_by(|a, b| {
+            let c = |m: &Multi| bounds(m.iter().flat_map(|p| p.first()).flatten()).map_or([0.0; 2], |b| [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0]);
+            let (p, q) = (c(a), c(b));
+            (p[1] / rh.min(1e9)).floor().total_cmp(&(q[1] / rh.min(1e9)).floor()).then(p[0].total_cmp(&q[0]))
+        });
+        for (k, m) in pieces.into_iter().enumerate() {
+            let mut p = Sheet { no: s.no, name: format!("{}{}", s.no, (b'a' + k as u8) as char), z: s.z, shift: s.shift, spacer: s.spacer, ..Default::default() };
+            for poly in m {
+                for (j, r) in poly.into_iter().enumerate() {
+                    let mut r = r;
+                    if r.len() > 1 && r[0] == r[r.len() - 1] {
+                        r.pop();
+                    }
+                    if r.len() < 3 || area(&r).abs() < 0.5 {
+                        continue;
+                    }
+                    if j == 0 { p.outers.push(r) } else { p.holes.push(r) }
+                }
+            }
+            p.pins = s.pins.iter().copied().filter(|q| clearance(*q, &p) > 0.0).collect();
+            let marks: Vec<Vec<Pt>> = s.marks.iter().flat_map(|l| keep_inside(l, &p)).collect();
+            p.marks = marks;
+            next.push(p);
+        }
+    }
+    out.sheets = next;
+}
+
+fn bounds<'a>(pts: impl Iterator<Item = &'a Pt>) -> Option<[f64; 4]> {
+    let mut b = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
+    for p in pts {
+        b = [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])];
+    }
+    b[0].is_finite().then_some(b)
+}
+
+/// offene Linie: nur die Stücke, die in der Platte liegen
+fn keep_inside(l: &[Pt], s: &Sheet) -> Vec<Vec<Pt>> {
+    let mut out = vec![];
+    let mut cur: Vec<Pt> = vec![];
+    for w in l.windows(2) {
+        let m = [(w[0][0] + w[1][0]) / 2.0, (w[0][1] + w[1][1]) / 2.0];
+        if clearance(m, s) > 0.0 {
+            if cur.is_empty() {
+                cur.push(w[0]);
+            }
+            cur.push(w[1]);
+        } else if cur.len() > 1 {
+            out.push(std::mem::take(&mut cur));
+        } else {
+            cur.clear();
+        }
+    }
+    if cur.len() > 1 {
+        out.push(cur);
+    }
+    out
+}
+
+/// Fläche „unterhalb“ der Trennlinie (axis 0: links von x = c, axis 1: unter y = c), mit Puzzle-Nasen dort, wo die
+/// Linie durch Material geht. `out_first`: die erste Nase zeigt aus dieser Fläche heraus
+fn cut_side(m: &Multi, axis: usize, c: f64, b: &[f64; 4], out_first: bool, thick: f64) -> Multi {
+    // Punkt (u entlang der Linie, v quer dazu) in die Platte
+    let at = |u: f64, v: f64| -> Pt { if axis == 0 { [c + v, u] } else { [u, c + v] } };
+    let (u0, u1) = if axis == 0 { (b[1] - 1.0, b[3] + 1.0) } else { (b[0] - 1.0, b[2] + 1.0) };
+    let probe = Sheet { outers: m.iter().filter_map(|p| p.first().cloned()).collect(), holes: m.iter().flat_map(|p| p.iter().skip(1).cloned()).collect(), ..Default::default() };
+    // Stellen mit Material auf der Linie
+    let step = ((u1 - u0) / 2000.0).max(0.05);
+    let mut spans: Vec<(f64, f64)> = vec![];
+    let mut start: Option<f64> = None;
+    let mut u = u0;
+    while u <= u1 {
+        let inside = clearance(at(u, 0.0), &probe) > 0.0;
+        match (inside, start) {
+            (true, None) => start = Some(u),
+            (false, Some(s0)) => {
+                spans.push((s0, u));
+                start = None;
+            }
+            _ => {}
+        }
+        u += step;
+    }
+    let mut line: Vec<Pt> = vec![at(u0, 0.0)];
+    let mut dir = if out_first { 1.0 } else { -1.0 };
+    for (s0, s1) in spans {
+        let len = s1 - s0;
+        // Nase: Hals so breit wie ein gutes Drittel der Stelle, höchstens 8 Materialdicken
+        let mut neck = (len * 0.35).min(thick * 8.0).min(30.0);
+        let mid = (s0 + s1) / 2.0;
+        let mut placed = false;
+        // schmaler als die Materialdicke wird der Hals zu schwach (und der Fräser käme nicht hinein)
+        while neck >= thick.max(2.5) && !placed {
+            let knob = knob_pts(mid, neck, dir);
+            // die Nase muss ganz im Material liegen (sonst ragt sie aus dem Modell)
+            if knob.iter().all(|&(u, v)| clearance(at(u, v), &probe) > 0.3) {
+                line.extend(knob.iter().map(|&(u, v)| at(u, v)));
+                placed = true;
+            }
+            neck *= 0.75;
+        }
+        if placed {
+            dir = -dir;
+        }
+    }
+    line.push(at(u1, 0.0));
+    // nach „unten“ schließen
+    let far = -(if axis == 0 { c - b[0] } else { c - b[1] } + 2.0);
+    line.push(at(u1, far));
+    line.push(at(u0, far));
+    if area(&line) < 0.0 {
+        line.reverse();
+    }
+    vec![vec![line]]
+}
+
+/// Punkte einer Nase (u entlang der Linie, v quer): Hals, runder Kopf, zurück. `dir` +1 = nach oben (aus der unteren Fläche)
+fn knob_pts(mid: f64, neck: f64, dir: f64) -> Vec<(f64, f64)> {
+    let r = neck * 0.8;
+    let a0 = ((neck / 2.0) / r).asin();
+    // Mitte des Kopfs: Hals so lang wie knapp die halbe Halsbreite, dann der Kreis
+    let hc = neck * 0.45 + r * a0.cos();
+    let mut p = vec![(mid - neck / 2.0, 0.0)];
+    // Winkel ab der Spitze: links −(π − a0) … rechts +(π − a0)
+    let end = std::f64::consts::PI - a0;
+    for k in 0..=24 {
+        let f = -end + 2.0 * end * k as f64 / 24.0;
+        p.push((mid + r * f.sin(), dir * (hc + r * f.cos())));
+    }
+    p.push((mid + neck / 2.0, 0.0));
+    p
 }
 
 /// Platten in Reihen nebeneinander legen (von links unten)
@@ -567,7 +770,7 @@ mod tests {
         w
     }
     fn opts() -> Opts {
-        Opts { thickness: 3.0, scale: 1.0, bed_w: 200.0, gap: 5.0, margin: 10.0, numbers: false, outline: false, pins: false, pin_dia: 4.0, wall: 0.0, solid_ends: false, space: 0.0 }
+        Opts { thickness: 3.0, scale: 1.0, bed_w: 200.0, gap: 5.0, margin: 10.0, numbers: false, outline: false, pins: false, pin_dia: 4.0, wall: 0.0, solid_ends: false, space: 0.0, bed_h: 0.0, split: false, hide_pins: false }
     }
 
     #[test]
@@ -747,5 +950,51 @@ mod tests {
         assert_eq!(layers(&m, &vc, &Opts { thickness: 0.0, ..opts() }).unwrap_err(), "thickness");
         assert_eq!(layers(&m, &vc, &Opts { thickness: 0.01, ..opts() }).unwrap_err(), "many");
         assert!(layers(&m, &vc, &Opts { bed_w: 30.0, ..opts() }).unwrap().too_wide);
+    }
+
+    #[test]
+    fn hidden_pins_leave_bottom_and_top_closed() {
+        // 40 × 40 × 15: five 3 mm sheets glued, pins hidden → sheets 1 and 5 have no hole, the pins are 9 mm long
+        let m = boxes(&[[0.0, 0.0, 0.0, 40.0, 40.0, 15.0]]);
+        let vc = view_coords(&m, "top").unwrap();
+        let r = layers(&m, &vc, &Opts { pins: true, hide_pins: true, ..opts() }).unwrap();
+        let n: Vec<usize> = r.sheets.iter().map(|s| s.pins.len()).collect();
+        assert_eq!(n, vec![0, 2, 2, 2, 0]);
+        assert!(r.pins_hidden && (r.pin_len - 9.0).abs() < 1e-9 && (r.height - 15.0).abs() < 1e-9);
+        // not hidden: through every sheet, as long as the stack
+        let r = layers(&m, &vc, &Opts { pins: true, ..opts() }).unwrap();
+        assert!(r.sheets.iter().all(|s| s.pins.len() == 2) && !r.pins_hidden && (r.pin_len - 15.0).abs() < 1e-9);
+        // with air between the sheets the rods carry the model: never hidden
+        let r = layers(&m, &vc, &Opts { pins: true, hide_pins: true, space: 3.0, pin_dia: 3.0, ..opts() }).unwrap();
+        assert!(!r.pins_hidden && r.sheets.iter().filter(|s| !s.spacer).all(|s| s.pins.len() == 2));
+    }
+
+    #[test]
+    fn sheets_too_big_for_the_bed_are_split_with_puzzle_knobs() {
+        // a 300 × 60 frame (wall 20) on a 200 mm bed: every sheet becomes two pieces that each fit
+        let m = boxes(&[[0.0, 0.0, 0.0, 300.0, 20.0, 6.0], [0.0, 40.0, 0.0, 300.0, 60.0, 6.0], [0.0, 20.0, 0.0, 20.0, 40.0, 6.0], [280.0, 20.0, 0.0, 300.0, 40.0, 6.0]]);
+        let vc = view_coords(&m, "top").unwrap();
+        let whole = layers(&m, &vc, &Opts { bed_h: 200.0, ..opts() }).unwrap();
+        assert!(whole.too_wide && whole.split == 0);
+        let r = layers(&m, &vc, &Opts { bed_h: 200.0, split: true, numbers: true, ..opts() }).unwrap();
+        assert_eq!(r.split, 2);
+        assert!(!r.too_wide);
+        let names: Vec<&str> = r.sheets.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, vec!["1a", "1b", "2a", "2b"]);
+        let mat = |s: &Sheet| multi_area(&material(s));
+        for k in 0..2 {
+            let (a, b) = (&r.sheets[2 * k], &r.sheets[2 * k + 1]);
+            // nothing lost, nothing added
+            assert!((mat(a) + mat(b) - mat(&whole.sheets[k])).abs() < 1.0, "{} {} {}", mat(a), mat(b), mat(&whole.sheets[k]));
+            for p in [a, b] {
+                let bb = bounds(p.outers.iter().flatten()).unwrap();
+                assert!(bb[2] - bb[0] <= 180.0 + 1e-6, "piece {} is {} wide", p.name, bb[2] - bb[0]);
+                assert!(!p.number.is_empty(), "piece {} has its name engraved", p.name);
+            }
+            // the cut has knobs: back in the model, the left piece reaches past the cut line somewhere and the right
+            // piece reaches back before it (the two rails get knobs in opposite directions)
+            let reach = |s: &Sheet| bounds(s.outers.iter().flatten().map(|q| q)).map(|b| [b[0] - s.shift[0], b[2] - s.shift[0]]).unwrap();
+            assert!(reach(a)[1] > 150.5 && reach(b)[0] < 149.5, "{:?} {:?}", reach(a), reach(b));
+        }
     }
 }

@@ -2,6 +2,10 @@
 
 ## Next version (unreleased)
 
+**New**
+- **Hide the alignment pins.** Stacked layers glued on top of each other can hide their pins: the bottom and the top sheet get no hole, so the pins sit inside and can't be seen on the finished model. The window gives the shorter pin length. Not with space between the layers, where the rods carry the model. Idea from Lamina, our own code. Not yet cut on a real machine.
+- **Sheets too big for the bed are split with puzzle knobs.** "Split sheets that are too big" (on by default) cuts every stacked sheet that doesn't fit on the bed into equal pieces. Puzzle knobs lock the pieces together wherever the material is wide enough; elsewhere the cut stays straight for gluing. The pieces are called 3a, 3b … and carry their name. Idea from Lamina, our own code. Not yet cut on a real machine.
+
 ## 0.6.5 Beta
 
 **New**
