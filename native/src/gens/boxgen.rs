@@ -8,8 +8,8 @@ use eframe::egui;
 use serde_json::{json, Value};
 
 /// Arten in der Reihenfolge der Gruppen (BOX_GROUPS in box.ts: plain, lids, inside, round, special)
-const TYPES: [&str; 26] = [
-    "closed", "open", "handle", "planter", "scoop", "lidbox", "pulltop", "slide", "hingetop", "hingeduo", "tray", "traylid", "jewel", "drawer", "cabinet", "shelf",
+const TYPES: [&str; 27] = [
+    "closed", "open", "handle", "planter", "scoop", "lidbox", "pulltop", "slide", "hingetop", "hingeduo", "tray", "traylid", "jewel", "drawer", "cabinet", "kit", "shelf",
     "slidebook", "flex", "flexcup", "hex", "lantern", "coin", "tissue", "bird", "dice", "money",
 ];
 /// Arten mit Deckel (`lid` im Ergebnis)
@@ -33,10 +33,14 @@ struct Opts {
     radius: f64,
     sides: f64,
     tool: f64,
+    /// Baukasten: Reihen, Spalten, je Fach 'd' Schublade / 'o' offen (von oben links, zeilenweise)
+    rows: f64,
+    cols: f64,
+    cells: String,
 }
 
 fn defaults() -> Opts {
-    Opts { w: 100.0, d: 80.0, h: 50.0, inner: false, t: 3.0, finger: 9.0, kerf: 0.1, kind: "closed".into(), nx: 1.0, ny: 2.0, overhang: 5.0, shelves: 2.0, radius: 15.0, sides: 6.0, tool: 0.0 }
+    Opts { w: 100.0, d: 80.0, h: 50.0, inner: false, t: 3.0, finger: 9.0, kerf: 0.1, kind: "closed".into(), nx: 1.0, ny: 2.0, overhang: 5.0, shelves: 2.0, radius: 15.0, sides: 6.0, tool: 0.0, rows: 3.0, cols: 2.0, cells: String::new() }
 }
 
 pub struct BoxGen {
@@ -66,6 +70,13 @@ impl Opts {
         o.ny = js_round(o.ny);
         o.shelves = 20f64.min(js_round(o.shelves));
         o.sides = 3f64.max(12f64.min(js_round(o.sides)));
+        o.rows = 1f64.max(10f64.min(js_round(if o.rows.is_finite() { o.rows } else { 1.0 })));
+        o.cols = 1f64.max(10f64.min(js_round(if o.cols.is_finite() { o.cols } else { 1.0 })));
+        // je Fach genau ein Zeichen: nur 'd' oder 'o', fehlende Fächer bekommen eine Schublade
+        let n = (o.rows * o.cols) as usize;
+        let mut cells: Vec<char> = o.cells.chars().map(|c| if c == 'o' { 'o' } else { 'd' }).take(n).collect();
+        cells.resize(n, 'd');
+        o.cells = cells.into_iter().collect();
         if is_flex(&o.kind) || o.kind == "money" {
             o.tool = 0.0;
         }
@@ -89,7 +100,45 @@ impl Opts {
             radius: Some(self.radius),
             sides: Some(self.sides),
             tool: Some(self.tool),
+            rows: Some(self.rows),
+            cols: Some(self.cols),
+            cells: Some(self.cells.clone()),
         }
+    }
+}
+
+/// Baukasten: ein Knopf je Fach, so angeordnet wie vorne am Schrank; Klick wechselt Schublade ↔ offen
+fn kit_cells(ui: &mut egui::Ui, tx: &crate::texts::Texts, o: &mut Opts) {
+    let n = o.norm();
+    let (rows, cols) = (n.rows as usize, n.cols as usize);
+    let mut cells: Vec<char> = n.cells.chars().collect();
+    let changed = super::form::wide(ui, "kit-cells", |ui| {
+        ui.add_space(4.0);
+        ui.label(egui::RichText::new(tx.t("box.cells")).size(11.5));
+        ui.add_space(2.0);
+        let gap = 4.0;
+        let bw = ((ui.available_width() - gap * (cols as f32 - 1.0)) / cols as f32).clamp(22.0, 140.0);
+        let mut changed = false;
+        for r in 0..rows {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = gap;
+                for c in 0..cols {
+                    let i = r * cols + c;
+                    let drawer = cells[i] == 'd';
+                    let text = if bw >= 70.0 { tx.t(if drawer { "box.cell.d" } else { "box.cell.o" }) } else { (if drawer { "▭" } else { "□" }).to_string() };
+                    let b = egui::Button::selectable(drawer, text).min_size(egui::vec2(bw, 26.0));
+                    if ui.add_sized([bw, 26.0], b).on_hover_text(tx.t("box.cellsTip")).clicked() {
+                        cells[i] = if drawer { 'o' } else { 'd' };
+                        changed = true;
+                    }
+                }
+            });
+        }
+        ui.add_space(4.0);
+        changed
+    });
+    if changed {
+        o.cells = cells.into_iter().collect();
     }
 }
 
@@ -185,6 +234,11 @@ impl Generator for BoxGen {
             ("overhang", &mut o.overhang), ("shelves", &mut o.shelves), ("radius", &mut o.radius), ("sides", &mut o.sides), ("tool", &mut o.tool)] {
             take_num(&s, k, v, 0.0, f64::MAX);
         }
+        take_num(&s, "rows", &mut o.rows, 1.0, 10.0);
+        take_num(&s, "cols", &mut o.cols, 1.0, 10.0);
+        if let Some(c) = s.get("cells").and_then(Value::as_str) {
+            o.cells = c.chars().filter(|c| matches!(c, 'd' | 'o')).take(100).collect();
+        }
         take_bool(&s, "inner", &mut o.inner);
         // Art: gespeicherte, sonst nach dem alten „lid“-Haken
         let mut lid = true;
@@ -198,6 +252,7 @@ impl Generator for BoxGen {
         json!({
             "w": o.w, "d": o.d, "h": o.h, "inner": o.inner, "t": o.t, "finger": o.finger, "lid": LIDDED.contains(&o.kind.as_str()), "kerf": o.kerf,
             "type": o.kind, "nx": o.nx, "ny": o.ny, "overhang": o.overhang, "shelves": o.shelves, "radius": o.radius, "sides": o.sides, "tool": o.tool,
+            "rows": o.rows, "cols": o.cols, "cells": o.cells,
         })
         .to_string()
     }
@@ -224,6 +279,11 @@ impl Generator for BoxGen {
         }
         if is(&["shelf", "cabinet"]) {
             num(ui, tx.t("box.shelves"), &mut o.shelves, 0.0, 20.0, 1.0, "");
+        }
+        if k == "kit" {
+            num(ui, tx.t("box.rows"), &mut o.rows, 1.0, 10.0, 1.0, "");
+            num(ui, tx.t("box.cols"), &mut o.cols, 1.0, 10.0, 1.0, "");
+            kit_cells(ui, tx, o);
         }
         if is(&["flex", "flexcup"]) {
             num(ui, tx.t("box.radius"), &mut o.radius, 2.0, MAX, 1.0, "mm");
@@ -334,7 +394,7 @@ mod tests {
         g.load(r#"{"lid":true,"type":"nonsense"}"#);
         assert_eq!(g.o.kind, "closed");
         let mut keys: Vec<String> = TYPES.iter().flat_map(|k| [format!("box.type.{k}"), format!("box.tdesc.{k}")]).collect();
-        keys.extend(["box.type", "box.w", "box.d", "box.h", "box.inner", "box.t", "box.finger", "box.nx", "box.ny", "box.overhang", "box.shelves", "box.radius", "box.sides",
+        keys.extend(["box.type", "box.w", "box.d", "box.h", "box.inner", "box.t", "box.finger", "box.nx", "box.ny", "box.overhang", "box.shelves", "box.rows", "box.cols", "box.cells", "box.cell.d", "box.cell.o", "box.cellsTip", "box.radius", "box.sides",
             "box.tool", "box.kerf", "box.info", "box.hint", "box.tooSmall", "box.done", "box.dice.minH", "box.dice.angle", "fbx.err.toolThick"].map(String::from));
         assert!(crate::gens::boxkit::missing(&keys).is_empty(), "{:?}", crate::gens::boxkit::missing(&keys));
     }

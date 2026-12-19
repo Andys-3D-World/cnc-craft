@@ -40,9 +40,16 @@ pub struct BoxOptions {
     pub sides: Option<f64>,
     #[serde(default)]
     pub tool: Option<f64>,
+    /// Baukasten: Reihen, Spalten und je Fach (von oben links, zeilenweise) 'd' = Schublade, 'o' = offen
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rows: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cols: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cells: Option<String>,
 }
 
-const BOX_TYPES: [&str; 26] = ["closed", "open", "lidbox", "slide", "tray", "traylid", "handle", "drawer", "shelf", "flex", "flexcup", "lantern", "coin", "tissue", "bird", "planter", "scoop", "hex", "dice", "cabinet", "pulltop", "hingetop", "hingeduo", "jewel", "money", "slidebook"];
+const BOX_TYPES: [&str; 27] = ["kit", "closed", "open", "lidbox", "slide", "tray", "traylid", "handle", "drawer", "shelf", "flex", "flexcup", "lantern", "coin", "tissue", "bird", "planter", "scoop", "hex", "dice", "cabinet", "pulltop", "hingetop", "hingeduo", "jewel", "money", "slidebook"];
 const LIDDED: [&str; 5] = ["closed", "lantern", "coin", "tissue", "bird"];
 const HINGED: [&str; 3] = ["hingetop", "hingeduo", "jewel"];
 
@@ -142,7 +149,7 @@ pub fn outer_size(o: &BoxOptions) -> (f64, f64, f64) {
     if HINGED.contains(&ty.as_str()) {
         return (o.w + 2.0 * t, o.d + 2.0 * t, o.h + 3.0 * t);
     }
-    if ty == "shelf" || ty == "cabinet" || ty == "slidebook" {
+    if ty == "shelf" || ty == "cabinet" || ty == "slidebook" || ty == "kit" {
         return (o.w + 2.0 * t, o.d + t, o.h + 2.0 * t);
     }
     (o.w + 2.0 * t, o.d + 2.0 * t, o.h + if LIDDED.contains(&ty.as_str()) { 2.0 } else { 1.0 } * t)
@@ -414,6 +421,9 @@ fn raw_panels(o: &BoxOptions) -> Vec<Panel> {
     }
     if ty == "cabinet" {
         return cabinet_panels(o);
+    }
+    if ty == "kit" {
+        return kit_panels(o);
     }
     if ty == "money" {
         return money_panels(o);
@@ -1117,6 +1127,70 @@ fn cabinet_panels(o: &BoxOptions) -> Vec<Panel> {
     panels
 }
 
+/// Baukasten: Reihen und Spalten (je 1 … 10)
+pub fn kit_grid(o: &BoxOptions) -> (usize, usize) {
+    let n = |v: Option<f64>| mx(1.0, mn(10.0, js_round(v.unwrap_or(2.0)))) as usize;
+    (n(o.rows), n(o.cols))
+}
+
+/// Baukasten: hat das Fach (Reihe von oben, Spalte von links) eine Schublade? Fehlt die Angabe: ja
+pub fn kit_drawer_at(o: &BoxOptions, row: usize, col: usize) -> bool {
+    let (_, cols) = kit_grid(o);
+    o.cells.as_deref().and_then(|c| c.chars().nth(row * cols + col)) != Some('o')
+}
+
+/// Baukasten: Regal mit Reihen und Spalten (Bretter und Zwischenwände stecken ineinander wie beim Tablett),
+/// in jedem gewählten Fach eine Schublade mit 1 mm Luft rundum (wie der Schrank)
+fn kit_panels(o: &BoxOptions) -> Vec<Panel> {
+    let (rows, cols) = kit_grid(o);
+    let t = mx(0.1, o.t);
+    let (w, d, h) = outer_size(&BoxOptions { kind: Some("kit".into()), ..o.clone() });
+    let rename = |n: &str| match n {
+        "bottom" => "shelfBack",
+        "front" | "back" => "shelfEnd",
+        "divX" => "shelf",
+        "divY" => "wall",
+        x => x,
+    }
+    .to_string();
+    let m = |v: V3| [v[0], -v[2], v[1]];
+    let tray = BoxOptions { inner: false, w, d: h, h: d, kind: Some("tray".into()), nx: Some((rows - 1) as f64), ny: Some((cols - 1) as f64), ..o.clone() };
+    let mut panels: Vec<Panel> = raw_panels(&tray).into_iter().map(|pn| Panel { name: rename(&pn.name), at: pn.at.map(|a| move_place(&a, &m, [0.0, d, 0.0])), ..pn }).collect();
+    let (wi, hi) = (w - 2.0 * t, h - 2.0 * t);
+    // Fach-Grenzen wie die Bretter (Mitte bei gleichen Abständen, halbe Brettstärke ab)
+    let edge = |i: usize, n: usize, l: f64| -> (f64, f64) {
+        let a = t + l * i as f64 / n as f64 + if i > 0 { t / 2.0 } else { 0.0 };
+        let b = t + l * (i + 1) as f64 / n as f64 - if i + 1 < n { t / 2.0 } else { 0.0 };
+        (a, b)
+    };
+    let c = 1.0;
+    let ident = |v: V3| v;
+    for r in 0..rows {
+        for col in 0..cols {
+            if !kit_drawer_at(o, rows - 1 - r, col) {
+                continue;
+            }
+            let (x0, x1) = edge(col, cols, wi);
+            let (z0, z1) = edge(r, rows, hi);
+            let (dw, dd, dh) = (x1 - x0 - 2.0 * c, d - 2.0 * t - c, z1 - z0 - c);
+            if mn(mn(dw, dd), dh) <= 3.0 * t {
+                continue;
+            }
+            let drawer = raw_panels(&BoxOptions { inner: false, kind: Some("drawer".into()), w: dw, d: dd, h: dh, overhang: Some(0.0), ..o.clone() });
+            let name = |n: &str| match n {
+                "bottom" => "drBottom",
+                "front" | "back" => "drEnd",
+                "left" | "right" => "drSide",
+                "blende" => "drPlate",
+                x => x,
+            }
+            .to_string();
+            panels.extend(drawer.into_iter().map(|pn| Panel { name: name(&pn.name), at: pn.at.map(|a| move_place(&a, &ident, [x0 + c, t, z0])), ..pn }));
+        }
+    }
+    panels
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -1261,6 +1335,41 @@ pub(crate) mod tests {
             x += step;
         }
         (twice, empty)
+    }
+
+    /// the kit: 2 × 3 grid, two open cells; drawers sit inside their cells and never inside a shelf, wall or other drawer
+    #[test]
+    fn kit_drawers_sit_in_their_cells() {
+        let o: BoxOptions = serde_json::from_value(serde_json::json!({ "w": 150, "d": 100, "h": 90, "inner": false, "t": 3, "finger": 9, "lid": false, "kerf": 0,
+            "type": "kit", "rows": 2, "cols": 3, "cells": "dodd" })).unwrap();
+        let ps = raw_panels(&o);
+        let n = |k: &str| ps.iter().filter(|p| p.name == k).count();
+        // top row: drawer, open, drawer; bottom row: drawer, (missing = drawer), drawer -> 5 drawers
+        assert_eq!(n("drPlate"), 5);
+        assert_eq!((n("shelf"), n("wall")), (1, 2));
+        let fixed: Vec<_> = ps.iter().filter(|p| !p.name.starts_with("dr")).map(|p| (p.pts.clone(), p.at.clone().unwrap())).collect();
+        let moving: Vec<_> = ps.iter().filter(|p| p.name.starts_with("dr")).map(|p| (p.pts.clone(), p.at.clone().unwrap())).collect();
+        let mut clash = vec![];
+        let mut x = 0.25;
+        while x < 150.0 {
+            let mut y = 0.25;
+            while y < 100.0 {
+                let mut z = 0.25;
+                while z < 90.0 {
+                    let (a, b) = (occupied(&fixed, 3.0, [x, y, z]), occupied(&moving, 3.0, [x, y, z]));
+                    if b > 1 || (a > 0 && b > 0) {
+                        clash.push([x, y, z]);
+                    }
+                    z += 2.0;
+                }
+                y += 2.0;
+            }
+            x += 2.0;
+        }
+        assert!(clash.is_empty(), "{} clashes, e.g. {:?}", clash.len(), clash.first());
+        // the open cell (top middle) is empty in front
+        assert_eq!(occupied(&moving, 3.0, [75.0, 20.0, 70.0]), 0);
+        assert!(occupied(&moving, 3.0, [25.0, 20.0, 70.0]) > 0 || occupied(&moving, 3.0, [25.0, 1.5, 70.0]) > 0);
     }
 
     #[test]
