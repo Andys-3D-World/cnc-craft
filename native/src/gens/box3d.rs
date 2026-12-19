@@ -65,6 +65,8 @@ struct Face {
     panel: usize,
     /// Lage der Punkte des äußeren Rings auf der Platte in mm (für die Oberfläche des Materials)
     uv: Vec<[f64; 2]>,
+    /// Richtung nach außen (Gravur liegt ein Stück davor, damit sie nicht mit der Fläche flimmert)
+    out: V3,
 }
 
 fn sub(a: V3, b: V3) -> V3 {
@@ -204,7 +206,7 @@ fn build(panels: &[Panel], t: f64, explode: f64, open: f64) -> (Vec<Face>, V3, f
                 let l = (b.x - a.x).hypot(b.y - a.y);
                 let uv = vec![[along, w.z0], [along + l, w.z0], [along + l, w.z1], [along, w.z1]];
                 along += l;
-                faces.push(Face { pts: vec![vec![[a.x, a.y, w.z0], [b.x, b.y, w.z0], [b.x, b.y, w.z1], [a.x, a.y, w.z1]]], marks: vec![], nrm: norm([b.y - a.y, a.x - b.x, 0.0]), edge: false, panel: pi, uv });
+                faces.push(Face { pts: vec![vec![[a.x, a.y, w.z0], [b.x, b.y, w.z0], [b.x, b.y, w.z1], [a.x, a.y, w.z1]]], marks: vec![], nrm: norm([b.y - a.y, a.x - b.x, 0.0]), edge: false, panel: pi, uv, out: [0.0; 3] });
             }
             continue;
         }
@@ -249,7 +251,7 @@ fn build(panels: &[Panel], t: f64, explode: f64, open: f64) -> (Vec<Face>, V3, f
         for s in [0.0, t].into_iter().filter(|_| faces_too) {
             let mine = (s > 0.0) == outside;
             let marks = p.marks.iter().filter(|_| mine).map(|r| r.iter().map(|q| w(if turned { lo + hi - q.x } else { q.x }, q.y, s)).collect()).collect();
-            faces.push(Face { marks, pts: rings.iter().map(|r| r.iter().map(|q| w(q.x, q.y, s)).collect()).collect(), nrm: n_now, edge: false, panel: pi, uv: p.pts.iter().map(|q| [q.x, q.y]).collect() });
+            faces.push(Face { marks, pts: rings.iter().map(|r| r.iter().map(|q| w(q.x, q.y, s)).collect()).collect(), nrm: n_now, edge: false, panel: pi, uv: p.pts.iter().map(|q| [q.x, q.y]).collect(), out: if s > 0.0 { n_now } else { scale(n_now, -1.0) } });
         }
         // Kanten (Stirnseiten) jeder Kontur
         for r in rings.iter().filter(|_| edges_too) {
@@ -258,7 +260,7 @@ fn build(panels: &[Panel], t: f64, explode: f64, open: f64) -> (Vec<Face>, V3, f
                 let (a, b) = (&r[i], &r[(i + 1) % m]);
                 let (a0, b0) = (w(a.x, a.y, 0.0), w(b.x, b.y, 0.0));
                 let (b1, a1) = (w(b.x, b.y, t), w(a.x, a.y, t));
-                faces.push(Face { marks: vec![], pts: vec![vec![a0, b0, b1, a1]], nrm: norm(cross(sub(b0, a0), n_now)), edge: true, panel: pi, uv: vec![] });
+                faces.push(Face { marks: vec![], pts: vec![vec![a0, b0, b1, a1]], nrm: norm(cross(sub(b0, a0), n_now)), edge: true, panel: pi, uv: vec![], out: [0.0; 3] });
             }
         }
     }
@@ -510,6 +512,8 @@ pub fn paint(p: &egui::Painter, rect: Rect, sc: &Scene3, cam: Cam) {
 /// (Textur, Seite in Punkten; eine Kachel = `TILE_MM`) wie in der Simulation (mattex.rs)
 #[derive(Clone, Debug)]
 pub struct Surf {
+    /// Kennung in der Materialliste
+    pub id: String,
     pub face: Color32,
     pub cut: Color32,
     pub area: Color32,
@@ -581,7 +585,7 @@ fn times(c: Color32, k: f32) -> Color32 {
 }
 
 /// Farbe `a` zu `t` Teilen in Richtung `b`
-fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
+pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
     let f = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
     Color32::from_rgb(f(a.r(), b.r()), f(a.g(), b.g()), f(a.b(), b.b()))
 }
@@ -591,7 +595,14 @@ fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
 pub fn paint_ex(p: &egui::Painter, rect: Rect, sc: &Scene3, cam: Cam, sel: Option<usize>, hover: Option<usize>, mat: Option<&Surf>) {
     let (w, h) = (rect.width().max(10.0) as f64, rect.height().max(10.0) as f64);
     let to = |q: [f64; 2]| Pos2::new(rect.min.x + q[0] as f32, rect.min.y + q[1] as f32);
-    // Boden zuerst: Schatten, dann Gitter
+    paint_floor(p, rect, sc, cam);
+    paint_faces(p, rect, sc, cam, sel, hover, mat, w, h, &to);
+}
+
+/// Boden: Schatten, dann Gitter
+pub fn paint_floor(p: &egui::Painter, rect: Rect, sc: &Scene3, cam: Cam) {
+    let (w, h) = (rect.width().max(10.0) as f64, rect.height().max(10.0) as f64);
+    let to = |q: [f64; 2]| Pos2::new(rect.min.x + q[0] as f32, rect.min.y + q[1] as f32);
     let (grid, shade) = sc.ground(cam, w, h);
     let mut m = egui::Mesh::default();
     for q in &shade {
@@ -608,6 +619,11 @@ pub fn paint_ex(p: &egui::Painter, rect: Rect, sc: &Scene3, cam: Cam, sel: Optio
         line(&mut lines, to(*a), to(*b), Stroke::new(1.0, Color32::from_rgba_unmultiplied(150, 150, 170, (f * 80.0) as u8)));
     }
     p.add(egui::Shape::mesh(lines));
+}
+
+/// Flächen von hinten nach vorne mit egui (wenn die Grafikkarte nicht geht)
+#[allow(clippy::too_many_arguments)]
+fn paint_faces(p: &egui::Painter, _rect: Rect, sc: &Scene3, cam: Cam, sel: Option<usize>, hover: Option<usize>, mat: Option<&Surf>, w: f64, h: f64, to: &dyn Fn([f64; 2]) -> Pos2) {
     let accent = crate::theme::ACCENT;
     let tex = mat.and_then(|m| m.level(sc.px_per_mm(cam, w, h)));
     // Schutz: zu viele Ecken sprengen den Puffer der Grafikkarte (256 MB) und beenden das Programm – dann nur ein Teil
@@ -672,6 +688,94 @@ pub fn paint_ex(p: &egui::Painter, rect: Rect, sc: &Scene3, cam: Cam, sel: Optio
         }
         p.add(egui::Shape::mesh(lines));
     }
+}
+
+// ------------------------------------------------------------------ auf der Grafikkarte (mit Tiefenpuffer)
+
+fn f3(c: Color32) -> [f32; 3] {
+    [c.r(), c.g(), c.b()].map(|v| v as f32 / 255.0)
+}
+
+impl Scene3 {
+    /// Kamera der Grafikkarten-Ansicht (sim3d), die genau so abbildet wie `project`
+    pub fn gpu_cam(&self, cam: Cam, w: f64, h: f64) -> crate::sim3d::Cam {
+        crate::sim3d::Cam {
+            yaw: cam.yaw as f32,
+            pitch: (std::f64::consts::FRAC_PI_2 - cam.elev) as f32,
+            scale: self.px_per_mm(cam, w, h) as f32,
+            pan: egui::Vec2::ZERO,
+            center: self.center.map(|v| v as f32),
+        }
+    }
+
+    /// Rand aller Flächen (min x, y, z, max x, y, z)
+    pub fn bounds6(&self) -> Option<[f64; 6]> {
+        let mut b = [f64::MAX, f64::MAX, f64::MAX, f64::MIN, f64::MIN, f64::MIN];
+        for q in self.faces.iter().flat_map(|f| f.pts.iter().flatten()) {
+            for k in 0..3 {
+                b[k] = b[k].min(q[k]);
+                b[k + 3] = b[k + 3].max(q[k]);
+            }
+        }
+        (b[0] <= b[3]).then_some(b)
+    }
+
+    /// Netz für die Grafikkarte, Teile: 0 Flächen, 1 Kanten, 2 Gravur, 3 Flächen der ausgewählten Platte.
+    /// `face`/`cut`/`area`/`selc` = Farben (bei „Normale Ansicht“; mit Material zählt dessen Aussehen)
+    pub fn gpu_mesh(&self, key: u64, sel: Option<usize>, face: Color32, cut: Color32, area: Color32, selc: Color32) -> crate::mesh3d::GpuMesh {
+        let mut parts: [Vec<crate::mesh3d::Vtx>; 4] = Default::default();
+        for f in &self.faces {
+            // Ebene der Fläche: Achsen e1, e2 in ihr
+            let Some(r0) = f.pts.first() else { continue };
+            let n = norm(f.nrm);
+            let Some(e1) = r0.windows(2).map(|w| sub(w[1], w[0])).find(|d| len(*d) > 1e-9).map(norm) else { continue };
+            let e2 = cross(n, e1);
+            let o = r0[0];
+            let dot = |a: V3, b: V3| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+            let flat = |ring: &Vec<V3>| -> Vec<[f64; 2]> { ring.iter().map(|q| [dot(sub(*q, o), e1), dot(sub(*q, o), e2)]).collect() };
+            let back = |q: [f64; 2]| add(o, add(scale(e1, q[0]), scale(e2, q[1])));
+            // Lage auf der Platte (mm) für die Maserung: aus den ersten Punkten (eben = affin)
+            let rings: Vec<Vec<[f64; 2]>> = f.pts.iter().map(flat).collect();
+            let uv_of = affine(&rings[0], &f.uv);
+            let (bucket, color) = if f.edge { (1, cut) } else if sel == Some(f.panel) { (3, selc) } else { (0, face) };
+            for t in super::look::even_odd(&rings.iter().map(|r| r.as_slice()).collect::<Vec<_>>()) {
+                for q in t {
+                    let uv = uv_of.as_ref().map_or([q[0] as f32, q[1] as f32], |a| a(q).map(|v| v as f32));
+                    parts[bucket].push(crate::mesh3d::Vtx { p: back(q).map(|v| v as f32), n: n.map(|v| v as f32), c: f3(color), uv });
+                }
+            }
+            if !f.marks.is_empty() {
+                let lift = scale(f.out, 0.04);
+                let mr: Vec<Vec<[f64; 2]>> = f.marks.iter().map(flat).collect();
+                for t in super::look::even_odd(&mr.iter().map(|r| r.as_slice()).collect::<Vec<_>>()) {
+                    for q in t {
+                        parts[2].push(crate::mesh3d::Vtx { p: add(back(q), lift).map(|v| v as f32), n: n.map(|v| v as f32), c: f3(area), uv: [0.0; 2] });
+                    }
+                }
+            }
+        }
+        let mut verts = vec![];
+        let mut list = vec![];
+        for p in parts {
+            list.push((verts.len() as u32, p.len() as u32));
+            verts.extend(p);
+        }
+        crate::mesh3d::GpuMesh { key, verts, parts: list, map: None }
+    }
+}
+
+/// Richtung zum Betrachter (Welt) für das Licht der Grafikkarte
+pub fn gpu_eye(cam: Cam) -> [f32; 3] {
+    let (cy, sy, ce, se) = (cam.yaw.cos(), cam.yaw.sin(), cam.elev.cos(), cam.elev.sin());
+    [(-ce * sy) as f32, (-ce * cy) as f32, se as f32]
+}
+
+/// Aussehen der vier Teile von `gpu_mesh`: mit Material wie die Simulation (Fläche, Schnittkante), sonst Farbe
+pub fn gpu_styles(mat: Option<&Surf>) -> Vec<crate::mesh3d::Style> {
+    use crate::mesh3d::Style;
+    let look = |kind: u8| mat.and_then(|m| crate::matlook::look(&m.id, kind, 0.0, 1.0, 0.0, 0.0)).map_or(Style::Plain, Style::Look);
+    let edge = mat.and_then(|m| crate::matlook::look(&m.id, 1, 0.0, 1.0, 0.0, 0.0)).map_or(Style::Plain, Style::Tinted);
+    vec![look(2), edge, Style::Plain, Style::Plain]
 }
 
 /// eine Strecke als Viereck

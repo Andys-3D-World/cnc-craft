@@ -751,6 +751,9 @@ pub struct GenWin {
     mat: String,
     /// Oberfläche des Materials als Texturen
     tiles: crate::matview::Tiles,
+    /// Bild der Grafikkarte (Nummer der Ansicht) und das zuletzt hochgeladene Netz (Schlüssel, Netz)
+    gid: u64,
+    gpu: Option<(String, std::sync::Arc<crate::mesh3d::GpuMesh>)>,
     /// Deckel und Schubladen offen (Ziel) und wie weit gerade (0 … 1, weich dorthin)
     open3: bool,
     open_k: f64,
@@ -850,6 +853,8 @@ impl GenWin {
             explode: 0.0,
             cam: box3d::Cam::default(),
             sel3: None,
+            gid: crate::mesh3d::new_id(),
+            gpu: None,
             open3: false,
             open_k: 0.0,
             mat,
@@ -1087,6 +1092,10 @@ impl GenWin {
             let lin = ui.ctx().animate_bool_with_time(egui::Id::unique("gen-open3"), self.open3, 0.7) as f64;
             self.open_k = lin * lin * (3.0 - 2.0 * lin);
             let mut movable = false;
+            // Netz für die Grafikkarte nur neu, wenn sich Kiste, Auswahl oder Material ändern
+            let gkey = format!("{i}|{}|{}|{}|{:?}|{}", self.key_of(i), self.open_k.to_bits(), self.explode.to_bits(), sel, self.mat);
+            let mut gpu = self.gpu.take();
+            let gid = self.gid;
             if let Some(sc) = self.scene3(i, c) {
                 let (w, h) = (area.width().max(10.0) as f64, area.height().max(10.0) as f64);
                 let at = |q: egui::Pos2| [(q.x - area.min.x) as f64, (q.y - area.min.y) as f64];
@@ -1099,7 +1108,29 @@ impl GenWin {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                 }
                 movable = sc.movable();
-                box3d::paint_ex(&p, area, sc, cam, sel, hover, mat.as_ref());
+                if crate::mesh3d::ready() {
+                    // mit Tiefenpuffer: jede Wand verdeckt sauber, was hinter ihr liegt
+                    box3d::paint_floor(&p, area, sc, cam);
+                    if gpu.as_ref().is_none_or(|g| g.0 != gkey) {
+                        let face = mat.as_ref().map_or(box3d::fill_of(false, 1.0), |m| m.face);
+                        // mit Material: Schnittkante = Maserung × (Brandfarbe / Grundfarbe), also dunkel wie beim Laser
+                        let ratio = |c: Color32, b: Color32| {
+                            let k = |x: u8, y: u8| ((x as f32 / (y as f32).max(1.0)).min(1.0) * 255.0) as u8;
+                            Color32::from_rgb(k(c.r(), b.r()), k(c.g(), b.g()), k(c.b(), b.b()))
+                        };
+                        let cut = mat.as_ref().map_or(box3d::fill_of(true, 0.3), |m| ratio(m.cut, m.face));
+                        let area_c = mat.as_ref().map_or(look::BURN, |m| m.area);
+                        let selc = box3d::mix(face, theme::ACCENT, 0.5);
+                        gpu = Some((gkey.clone(), std::sync::Arc::new(sc.gpu_mesh(crate::mesh3d::new_id(), sel, face, cut, area_c, selc))));
+                    }
+                    if let Some((_, mesh)) = &gpu {
+                        let gcam = sc.gpu_cam(cam, w, h);
+                        let f = crate::mesh3d::Frame { cam: &gcam, bounds: sc.bounds6(), model: crate::matlook::IDENTITY, eye: box3d::gpu_eye(cam) };
+                        crate::mesh3d::paint(&p, area, gid, mesh, &box3d::gpu_styles(mat.as_ref()), &f);
+                    }
+                } else {
+                    box3d::paint_ex(&p, area, sc, cam, sel, hover, mat.as_ref());
+                }
                 // Maß mit höchstens einer Nachkommastelle
                 let mm1 = |v: f64| format!("{:.1}", v).trim_end_matches(".0").to_string();
                 if let Some((name, w, h)) = sel.and_then(|k| sc.panel_info(k)) {
@@ -1115,6 +1146,7 @@ impl GenWin {
                 }
             }
             self.sel3 = sel;
+            self.gpu = gpu;
             self.explode_bar(ui, rect, tx, movable);
         } else {
             let surf = if three { self.surf(ui.ctx()) } else { None };
@@ -1167,7 +1199,7 @@ impl GenWin {
     fn surf(&mut self, ctx: &egui::Context) -> Option<box3d::Surf> {
         let m = crate::matview::by_id(&self.mat)?;
         let tex = self.tiles.levels(ctx, &m);
-        Some(box3d::Surf { face: rgb(m.base), cut: rgb(m.burn), area: rgb(m.burn), tex })
+        Some(box3d::Surf { id: m.id.clone(), face: rgb(m.base), cut: rgb(m.burn), area: rgb(m.burn), tex })
     }
 
     /// Material-Wahl rechts oben in der 3D-Ansicht: dieselbe Liste wie in der Simulation, nach Gruppen
