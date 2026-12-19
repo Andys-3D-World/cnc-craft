@@ -201,15 +201,13 @@ impl TextWin {
             };
             ui.label(RichText::new(info).color(MUTED));
             let ready = res.is_ok();
-            ui.separator();
-            ui.horizontal(|ui| {
-                if ui.button(tx.t("dlg.cancel")).clicked() {
-                    close = true;
-                }
-                if ui.add_enabled(ready, egui::Button::new(format!("✓ {}", tx.t("dlg.insert")))).clicked() {
-                    ok = true;
-                }
-            });
+            let (c, k) = crate::pagelook::footer(ui, &tx.t("dlg.cancel"), &format!("✓ {}", tx.t("dlg.insert")), ready, |_| {});
+            if c {
+                close = true;
+            }
+            if k {
+                ok = true;
+            }
         });
         if matches!(self.result.as_ref().map(|r| &r.1), Some(Err(Fail::Pending))) {
             ctx.request_repaint_after(std::time::Duration::from_millis(150));

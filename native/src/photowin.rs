@@ -216,19 +216,20 @@ impl App {
                     }
                 });
             });
-            ui.separator();
-            ui.horizontal(|ui| {
-                if ui.button(tx.t("dlg.close")).clicked() {
-                    act = Act::Close;
-                }
-                let ok = w.ready().is_some();
-                if ui.add_enabled(ok, egui::Button::new(egui::RichText::new(tx.t("c3d.load")).strong())).clicked() {
-                    act = Act::Load;
-                }
-                if ui.add_enabled(ok, egui::Button::new(tx.t("c3d.save"))).clicked() {
-                    act = Act::Save;
-                }
+            let ok = w.ready().is_some();
+            let mut save = false;
+            let (c, k) = crate::pagelook::footer(ui, &tx.t("dlg.close"), &tx.t("c3d.load"), ok, |ui| {
+                save = crate::pagelook::button(ui, &tx.t("c3d.save"), false, false, ok).clicked();
             });
+            if c {
+                act = Act::Close;
+            }
+            if k {
+                act = Act::Load;
+            }
+            if save {
+                act = Act::Save;
+            }
         });
         if !open {
             act = Act::Close;

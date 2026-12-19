@@ -283,15 +283,13 @@ pub fn eng_ui(ctx: &egui::Context, tx: &Texts, w: &mut EngWin) -> (Option<bool>,
                 });
             });
         });
-        ui.separator();
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui.add(egui::Button::new(egui::RichText::new(tx.t("eng.apply")).color(Color32::WHITE)).fill(theme::ACCENT)).clicked() {
-                act = Some(true);
-            }
-            if ui.button(tx.t("dlg.cancel")).clicked() {
-                act = Some(false);
-            }
-        });
+        let (c, k) = crate::pagelook::footer(ui, &tx.t("dlg.cancel"), &tx.t("eng.apply"), true, |_| {});
+        if k {
+            act = Some(true);
+        }
+        if c {
+            act = Some(false);
+        }
     });
     if !open || (act.is_none() && ctx.input(|i| i.key_pressed(egui::Key::Escape)) && !ctx.egui_wants_keyboard_input()) {
         act = Some(false);

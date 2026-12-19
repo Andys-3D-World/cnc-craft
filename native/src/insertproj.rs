@@ -9,9 +9,9 @@ use crate::livevars::{self, Var, Vars};
 use crate::patterns::ARR;
 use crate::project::{Project, MM_TO_PX};
 use crate::shapes::{self, Bounds};
-use crate::theme::{self, Btn, Slot};
+use crate::theme;
 use crate::{calc, App};
-use eframe::egui::{self, vec2, RichText};
+use eframe::egui::{self, RichText};
 use serde_json::{json, Value};
 use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
@@ -352,7 +352,7 @@ impl App {
 
     pub(crate) fn insert_window(&mut self, ctx: &egui::Context) {
         let Some(ask) = &mut self.ins_ask else { return };
-        let (tx, icons) = (&self.tx, &mut self.icons);
+        let tx = &self.tx;
         let (mut open, mut go) = (true, None);
         let name = ask.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
         theme::window(tx.t("nat.ins.title")).open(&mut open).collapsible(false).resizable(false).default_width(430.0).show(ctx, |ui| {
@@ -369,19 +369,17 @@ impl App {
             if ask.open {
                 ui.label(RichText::new(tx.t("nat.ins.openHint")).color(theme::MUTED));
             }
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                let w = if ask.open { 130.0 } else { 198.0 };
-                if theme::text_button(ui, icons, Btn::Secondary, Slot::Flow(vec2(w, 30.0)), None, &tx.t("dlg.cancel"), true).clicked() {
-                    go = Some(0);
-                }
-                if ask.open && theme::text_button(ui, icons, Btn::Secondary, Slot::Flow(vec2(w, 30.0)), Some("open"), &tx.t("nat.ins.open"), true).clicked() {
+            let (c, k) = crate::pagelook::footer(ui, &tx.t("dlg.cancel"), &tx.t("nat.ins.run"), true, |ui| {
+                if ask.open && crate::pagelook::button(ui, &tx.t("nat.ins.open"), false, false, true).clicked() {
                     go = Some(1);
                 }
-                if theme::text_button(ui, icons, Btn::Primary, Slot::Flow(vec2(w, 30.0)), Some("import"), &tx.t("nat.ins.run"), true).clicked() {
-                    go = Some(2);
-                }
             });
+            if c {
+                go = Some(0);
+            }
+            if k {
+                go = Some(2);
+            }
         });
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter)) {
             go = Some(2);

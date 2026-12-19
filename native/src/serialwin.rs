@@ -438,16 +438,14 @@ impl SerialWin {
                 ui.add(egui::Label::new(RichText::new(text).monospace().color(theme::MUTED)).wrap());
             });
             ui.add(egui::Label::new(RichText::new(tx.t("ser.hint")).color(theme::MUTED)).wrap());
-            ui.separator();
-            ui.horizontal(|ui| {
-                if ui.button(tx.t("dlg.cancel")).clicked() {
-                    act = Act::Close;
-                }
-                let n = total(&o, self.csv.as_ref());
-                if ui.add_enabled(n >= 1.0, egui::Button::new(format!("✓ {}", tx.t("ser.create")))).clicked() {
-                    act = Act::Create(o, n);
-                }
-            });
+            let n = total(&o, self.csv.as_ref());
+            let (c, k) = crate::pagelook::footer(ui, &tx.t("dlg.cancel"), &format!("✓ {}", tx.t("ser.create")), n >= 1.0, |_| {});
+            if c {
+                act = Act::Close;
+            }
+            if k {
+                act = Act::Create(o, n);
+            }
         });
         if !open || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             return Act::Close;

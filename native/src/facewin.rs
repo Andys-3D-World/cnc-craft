@@ -403,15 +403,13 @@ impl FaceWin {
             for i in 1..=(if self.f.spoil() { 3 } else { 4 }) {
                 ui.label(format!("{i}. {}", tx.t(&self.f.k(&format!("face.step{i}")))));
             }
-            ui.separator();
-            ui.horizontal(|ui| {
-                if ui.add_enabled(!sh.off, egui::Button::new(tx.t("c3d.load"))).clicked() {
-                    act = Act::Load;
-                }
-                if ui.button(tx.t("dlg.close")).clicked() {
-                    act = Act::Close;
-                }
-            });
+            let (c, k) = crate::pagelook::footer(ui, &tx.t("dlg.close"), &tx.t("c3d.load"), !sh.off, |_| {});
+            if k {
+                act = Act::Load;
+            }
+            if c {
+                act = Act::Close;
+            }
         });
         if !open {
             act = Act::Close;

@@ -573,15 +573,13 @@ impl App {
                 &[("n", n.to_string()), ("pts", n_pts.to_string()), ("w", crate::jsmath::to_fixed(wm, 1)), ("h", crate::jsmath::to_fixed(wm * h as f64 / w as f64, 1))],
             );
             ui.label(egui::RichText::new(info).color(MUTED).monospace());
-            ui.horizontal(|ui| {
-                if ui.button(tx.t("dlg.cancel")).clicked() {
-                    cancel = true;
-                }
-                let ok = ui.add_enabled(tw.ready().is_some(), egui::Button::new(format!("✓ {}", tx.t("dlg.insert"))));
-                if ok.clicked() {
-                    done = true;
-                }
-            });
+            let (c, k) = crate::pagelook::footer(ui, &tx.t("dlg.cancel"), &format!("✓ {}", tx.t("dlg.insert")), tw.ready().is_some(), |_| {});
+            if c {
+                cancel = true;
+            }
+            if k {
+                done = true;
+            }
         });
         if !open || cancel || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.iw.trace = None;

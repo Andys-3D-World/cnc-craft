@@ -222,15 +222,13 @@ impl StripsWin {
                 ui.end_row();
             });
             ui.add(egui::Label::new(RichText::new(tx.t("strips.hint")).color(theme::MUTED).small()).wrap());
-            ui.separator();
-            ui.horizontal(|ui| {
-                if ui.button(tx.t("dlg.cancel")).clicked() {
-                    close = true;
-                }
-                if ui.button(format!("✓ {}", tx.t("strips.run"))).clicked() || ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                    run = Some(self.read());
-                }
-            });
+            let (c, o) = crate::pagelook::footer(ui, &tx.t("dlg.cancel"), &tx.t("strips.run"), true, |_| {});
+            if c {
+                close = true;
+            }
+            if o || ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                run = Some(self.read());
+            }
         });
         if close || run.is_some() || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             open = false;

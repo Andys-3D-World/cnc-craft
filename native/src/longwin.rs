@@ -729,8 +729,7 @@ fn long_ui(ctx: &egui::Context, tx: &Texts, w: &mut LongWin) -> (Vec<Act>, bool)
                 }
             });
         });
-        ui.separator();
-        if ui.button(tx.t("dlg.close")).clicked() {
+        if crate::pagelook::footer(ui, &tx.t("dlg.close"), "", false, |_| {}).0 {
             shut = true;
         }
     });

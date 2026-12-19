@@ -98,10 +98,7 @@ impl App {
                 ui.label(RichText::new(l).color(WARNING));
             }
             ui.label(RichText::new(tx.t("glines.test")).color(MUTED));
-            ui.horizontal(|ui| {
-                save = ui.add_enabled(bad.is_empty(), egui::Button::new(tx.t("glines.save"))).clicked();
-                cancel = ui.button(tx.t("dlg.cancel")).clicked();
-            });
+            (cancel, save) = crate::pagelook::footer(ui, &tx.t("dlg.cancel"), &tx.t("glines.save"), bad.is_empty(), |_| {});
         });
         if save && bad.is_empty() {
             let old = Settings::load().get(KEY);

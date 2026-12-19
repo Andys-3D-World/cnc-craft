@@ -11,9 +11,9 @@ use crate::project::MM_TO_PX;
 use crate::settings::Settings;
 use crate::shapes::{self, Pt};
 use crate::stockgrid;
-use crate::theme::{self, Btn, Slot};
+use crate::theme;
 use crate::App;
-use eframe::egui::{self, vec2, RichText};
+use eframe::egui::{self, RichText};
 use serde_json::{json, Value};
 
 /// Belegte Fläche eines Satzes in Welt-Pixeln² (occupied_area in src-ui/edcmd.rs): Flächen der geschlossenen Pfade
@@ -271,7 +271,6 @@ impl App {
         let mut run = false;
         let mut cancel = false;
         let tx = &self.tx;
-        let icons = &mut self.icons;
         let d = &mut self.a2.dup;
         crate::theme::window(tx.t("dup.title")).open(&mut open).collapsible(false).resizable(false).default_width(360.0).show(ctx, |ui| {
             ui.label(RichText::new(tx.tv("dup.scope", &[("n", d.n.to_string())])).color(theme::MUTED));
@@ -308,15 +307,13 @@ impl App {
                     ui.label(RichText::new(tx.t("dup.nestHint")).small().color(theme::MUTED));
                 });
             });
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                if theme::text_button(ui, icons, Btn::Secondary, Slot::Flow(vec2(110.0, 30.0)), None, &tx.t("dlg.cancel"), true).clicked() {
-                    cancel = true;
-                }
-                if theme::text_button(ui, icons, Btn::Primary, Slot::Flow(vec2(200.0, 30.0)), Some("duplicate"), &tx.t("dup.run"), true).clicked() {
-                    run = true;
-                }
-            });
+            let (c, k) = crate::pagelook::footer(ui, &tx.t("dlg.cancel"), &tx.t("dup.run"), true, |_| {});
+            if c {
+                cancel = true;
+            }
+            if k {
+                run = true;
+            }
             if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                 run = true;
             }

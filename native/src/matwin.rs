@@ -510,24 +510,20 @@ impl App {
                     ui.add(egui::Label::new(format!("• {}", tx.t(&format!("mat.tip{i}")))).wrap());
                 }
             });
-            ui.horizontal(|ui| {
-                cancel = ui.button(tx.t("dlg.cancel")).clicked();
-                apply = ui.add_enabled(!off, egui::Button::new(RichText::new(format!("✔ {}", tx.t("mat.apply"))).strong())).clicked();
-            });
+            (cancel, apply) = crate::pagelook::footer(ui, &tx.t("dlg.cancel"), &format!("✔ {}", tx.t("mat.apply")), !off, |_| {});
         });
         if self.probe.matw.ask_replace {
             let mut answer = None;
             egui::Modal::new(egui::Id::unique("nat-mat-replace")).show(ctx, |ui| {
                 ui.set_max_width(420.0);
                 ui.add(egui::Label::new(self.tx.t("mat.confirmReplace")).wrap());
-                ui.horizontal(|ui| {
-                    if ui.button(self.tx.t("dlg.cancel")).clicked() {
-                        answer = Some(false);
-                    }
-                    if ui.button(format!("✔ {}", self.tx.t("mat.apply"))).clicked() {
-                        answer = Some(true);
-                    }
-                });
+                let (c, k) = crate::pagelook::footer(ui, &self.tx.t("dlg.cancel"), &format!("✔ {}", self.tx.t("mat.apply")), true, |_| {});
+                if c {
+                    answer = Some(false);
+                }
+                if k {
+                    answer = Some(true);
+                }
             });
             if let Some(a) = answer {
                 self.probe.matw.ask_replace = false;

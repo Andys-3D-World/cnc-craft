@@ -107,12 +107,9 @@ impl SlWin {
                 }
             });
             ui.label(egui::RichText::new(tx.t("sl.hint")).color(theme::MUTED));
-            ui.separator();
-            ui.horizontal(|ui| {
-                if ui.button(tx.t("dlg.close")).clicked() {
-                    close = true;
-                }
-            });
+            if crate::pagelook::footer(ui, &tx.t("dlg.close"), "", false, |_| {}).0 {
+                close = true;
+            }
         });
         let ins = pick.map(|i| insert_of(tx, &self.shapes[i], self.size, bed));
         if ins.is_some() || close || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {

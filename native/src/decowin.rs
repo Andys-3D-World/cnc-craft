@@ -417,15 +417,13 @@ impl Ridge {
                     }
                 });
             });
-            ui.separator();
-            ui.horizontal(|ui| {
-                if ui.add_enabled(depth > 0.05, egui::Button::new(egui::RichText::new(tx.t("deco.apply")).strong())).clicked() {
-                    act = RidgeAct::Apply(depth);
-                }
-                if ui.button(tx.t("dlg.cancel")).clicked() {
-                    act = RidgeAct::Close;
-                }
-            });
+            let (c, k) = crate::pagelook::footer(ui, &tx.t("dlg.cancel"), &tx.t("deco.apply"), depth > 0.05, |_| {});
+            if k {
+                act = RidgeAct::Apply(depth);
+            }
+            if c {
+                act = RidgeAct::Close;
+            }
         });
         // Werte merken wie das Fenster der App (bei jeder Änderung)
         let txt = self.o.to_string();
@@ -713,29 +711,31 @@ impl Mould {
                     }
                 });
             });
-            ui.separator();
-            ui.horizontal(|ui| {
-                let ok = self.ready().is_some();
-                let text = |me: &Self| me.ready().and_then(|r| mould_gcode(r, &me.job(), &me.tool(), &spindle(), tx));
-                if ui.add_enabled(ok, egui::Button::new(egui::RichText::new(tx.t("c3d.load")).strong())).clicked() {
-                    if let Some(g) = text(self) {
-                        act = MouldAct::Load(g);
-                    }
-                }
-                if ui.add_enabled(ok, egui::Button::new(tx.t("c3d.save"))).clicked() {
-                    if let Some(g) = text(self) {
-                        act = MouldAct::Save(g);
-                    }
-                }
-                if ui.add_enabled(ok, egui::Button::new(tx.t("nat.c3d.sim"))).on_hover_text(tx.t("nat.c3d.simTip")).clicked() {
-                    if let Some(g) = text(self) {
-                        act = MouldAct::Sim(g);
-                    }
-                }
-                if ui.button(tx.t("dlg.cancel")).clicked() {
-                    act = MouldAct::Close;
-                }
+            let ok = self.ready().is_some();
+            let text = |me: &Self| me.ready().and_then(|r| mould_gcode(r, &me.job(), &me.tool(), &spindle(), tx));
+            let (mut save, mut sim) = (false, false);
+            let (c, load) = crate::pagelook::footer(ui, &tx.t("dlg.cancel"), &tx.t("c3d.load"), ok, |ui| {
+                save = crate::pagelook::button(ui, &tx.t("c3d.save"), false, false, ok).clicked();
+                sim = crate::pagelook::button(ui, &tx.t("nat.c3d.sim"), false, false, ok).on_hover_text(tx.t("nat.c3d.simTip")).clicked();
             });
+            if load {
+                if let Some(g) = text(self) {
+                    act = MouldAct::Load(g);
+                }
+            }
+            if save {
+                if let Some(g) = text(self) {
+                    act = MouldAct::Save(g);
+                }
+            }
+            if sim {
+                if let Some(g) = text(self) {
+                    act = MouldAct::Sim(g);
+                }
+            }
+            if c {
+                act = MouldAct::Close;
+            }
         });
         let txt = self.o.to_string();
         if txt != self.saved {

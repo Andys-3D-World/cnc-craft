@@ -285,14 +285,13 @@ impl App {
             ui.set_max_width(360.0);
             ui.add(egui::Label::new(q).wrap());
             ui.add_space(10.0);
-            ui.horizontal(|ui| {
-                if ui.button(self.tx.t("dlg.cancel")).clicked() {
-                    done = Some(false);
-                }
-                if ui.button(self.tx.t("nat.yes")).clicked() {
-                    done = Some(true);
-                }
-            });
+            let (c, k) = crate::pagelook::footer(ui, &self.tx.t("dlg.cancel"), &self.tx.t("nat.yes"), true, |_| {});
+            if c {
+                done = Some(false);
+            }
+            if k {
+                done = Some(true);
+            }
         });
         if let Some(yes) = done {
             PAGE.with(|p| p.borrow_mut().ask = None);

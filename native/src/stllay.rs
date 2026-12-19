@@ -986,16 +986,14 @@ impl App {
             if !w.warn.is_empty() {
                 ui.label(egui::RichText::new(w.warn.join(" ")).color(WARNING));
             }
-            ui.separator();
-            ui.horizontal(|ui| {
-                let ok = w.res.as_ref().is_some_and(|l| !l.sheets.is_empty());
-                if ui.add_enabled(ok, egui::Button::new(egui::RichText::new(tx.t("stl.lay.place")).strong())).clicked() {
-                    place = true;
-                }
-                if ui.button(tx.t("dlg.cancel")).clicked() {
-                    close = true;
-                }
-            });
+            let ok = w.res.as_ref().is_some_and(|l| !l.sheets.is_empty());
+            let (c, k) = crate::pagelook::footer(ui, &tx.t("dlg.cancel"), &tx.t("stl.lay.place"), ok, |_| {});
+            if k {
+                place = true;
+            }
+            if c {
+                close = true;
+            }
         });
         if changed {
             self.layers_recompute(&mut w);

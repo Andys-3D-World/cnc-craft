@@ -550,14 +550,13 @@ pub fn seam_ui(ctx: &egui::Context, tx: &Texts, w: &SeamWin, p: &Project) -> (Ve
         if !text.is_empty() {
             ui.label(RichText::new(text).color(if warn { theme::WARNING } else { theme::MUTED }));
         }
-        ui.horizontal(|ui| {
-            if ui.button(tx.t("dlg.close")).clicked() {
-                shut = true;
-            }
-            if ui.button(format!("✓ {}", tx.t(if w.remake { "seam.remake" } else { "seam.make" }))).clicked() {
-                acts.push(Act::Make);
-            }
-        });
+        let (c, k) = crate::pagelook::footer(ui, &tx.t("dlg.close"), &format!("✓ {}", tx.t(if w.remake { "seam.remake" } else { "seam.make" })), true, |_| {});
+        if c {
+            shut = true;
+        }
+        if k {
+            acts.push(Act::Make);
+        }
     });
     // Frage
     if let Some(a) = &w.ask {

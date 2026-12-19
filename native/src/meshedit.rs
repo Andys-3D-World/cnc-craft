@@ -358,25 +358,24 @@ impl App {
                     ui.label(egui::RichText::new(tx.t("mesh.hint")).color(MUTED).small());
                 });
             });
-            ui.separator();
-            ui.horizontal(|ui| {
-                ui.add_enabled_ui(!busy, |ui| {
-                    if ui.button(egui::RichText::new(tx.t("mesh.use")).strong()).clicked() {
-                        act = Act::Use;
-                    }
-                    if ui.add_enabled(!w.undo.is_empty(), egui::Button::new(tx.t("mesh.undo"))).clicked() {
-                        w.undo(tx);
-                    }
-                    if ui.button(tx.t("mesh.save")).clicked() {
-                        act = Act::Save;
-                    }
-                });
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button(tx.t("dlg.cancel")).clicked() {
-                        act = Act::Close;
-                    }
-                });
+            let (mut save, mut undo) = (false, false);
+            let can_undo = !w.undo.is_empty();
+            let (c, k) = crate::pagelook::footer(ui, &tx.t("dlg.cancel"), &tx.t("mesh.use"), !busy, |ui| {
+                save = crate::pagelook::button(ui, &tx.t("mesh.save"), false, false, !busy).clicked();
+                undo = crate::pagelook::button(ui, &tx.t("mesh.undo"), false, false, !busy && can_undo).clicked();
             });
+            if k {
+                act = Act::Use;
+            }
+            if undo {
+                w.undo(tx);
+            }
+            if save {
+                act = Act::Save;
+            }
+            if c {
+                act = Act::Close;
+            }
         });
         if !open {
             act = Act::Close;

@@ -389,14 +389,13 @@ impl App {
                 ui.set_max_width(420.0);
                 ui.add(egui::Label::new(&text).wrap());
                 ui.add_space(10.0);
-                ui.horizontal(|ui| {
-                    if ui.button(self.tx.t("dlg.cancel")).clicked() {
-                        answer = Some((value.clone(), false));
-                    }
-                    if ui.button(RichText::new(self.tx.t("mat.apply")).strong()).clicked() {
-                        answer = Some((value.clone(), true));
-                    }
-                });
+                let (c, k) = crate::pagelook::footer(ui, &self.tx.t("dlg.cancel"), &self.tx.t("mat.apply"), true, |_| {});
+                if c {
+                    answer = Some((value.clone(), false));
+                }
+                if k {
+                    answer = Some((value.clone(), true));
+                }
             });
         }
         let todo = match answer {

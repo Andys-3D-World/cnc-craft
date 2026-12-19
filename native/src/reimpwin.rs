@@ -15,7 +15,7 @@ use crate::reimport;
 use crate::reimportapply;
 use crate::shapes;
 use crate::texts::Texts;
-use crate::theme::{self, Btn, Slot, MUTED, WARNING};
+use crate::theme::{self, MUTED, WARNING};
 use crate::App;
 use eframe::egui::{self, vec2, Color32, Pos2, Rect, RichText, Stroke};
 use serde_json::{json, Value};
@@ -592,17 +592,17 @@ impl App {
             crate::theme::window(self.tx.t("reimp.askTitle")).id(egui::Id::unique("reimport-ask")).open(&mut open).collapsible(false).resizable(false).default_width(440.0).anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(ctx, |ui| {
                 ui.label(self.tx.tv("reimp.askText", &[("name", name.clone())]));
                 ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    if ui.button(self.tx.t("dlg.cancel")).clicked() {
-                        answer = Some("cancel");
-                    }
-                    if ui.button(self.tx.t("reimp.askAgain")).clicked() {
+                let (c, k) = crate::pagelook::footer(ui, &self.tx.t("dlg.cancel"), &self.tx.t("reimp.askUpdate"), true, |ui| {
+                    if crate::pagelook::button(ui, &self.tx.t("reimp.askAgain"), false, false, true).clicked() {
                         answer = Some("again");
                     }
-                    if theme::text_button(ui, &mut self.icons, Btn::Primary, Slot::Flow(vec2(150.0, 26.0)), None, &self.tx.t("reimp.askUpdate"), true).clicked() {
-                        answer = Some("update");
-                    }
                 });
+                if c {
+                    answer = Some("cancel");
+                }
+                if k {
+                    answer = Some("update");
+                }
             });
             if !open || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
                 answer = Some("cancel");
@@ -628,8 +628,7 @@ impl App {
                         pick = Some(k.name.clone());
                     }
                 }
-                ui.add_space(6.0);
-                if ui.button(self.tx.t("dlg.cancel")).clicked() {
+                if crate::pagelook::footer(ui, &self.tx.t("dlg.cancel"), "", false, |_| {}).0 {
                     close = true;
                 }
             });
@@ -661,15 +660,14 @@ impl App {
             });
             ui.separator();
             ui.label(RichText::new(if work > 0 { self.tx.tv("reimp.will", &[("n", work.to_string())]) } else { self.tx.t("reimp.willNone") }).color(MUTED));
-            ui.horizontal(|ui| {
-                if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(110.0, 30.0)), None, &self.tx.t("dlg.cancel"), true).clicked() {
-                    close = true;
-                }
-                let ok = !(truthy(w.plan.get("different")) && work == 0);
-                if theme::text_button(ui, &mut self.icons, Btn::Primary, Slot::Flow(vec2(200.0, 30.0)), None, &format!("✓ {}", self.tx.t("reimp.apply")), ok).clicked() {
-                    run = true;
-                }
-            });
+            let ok = !(truthy(w.plan.get("different")) && work == 0);
+            let (c, k) = crate::pagelook::footer(ui, &self.tx.t("dlg.cancel"), &format!("✓ {}", self.tx.t("reimp.apply")), ok, |_| {});
+            if c {
+                close = true;
+            }
+            if k {
+                run = true;
+            }
         });
         if w.ask_different {
             let mut answer = None;
@@ -677,14 +675,13 @@ impl App {
                 ui.set_max_width(380.0);
                 ui.label(format!("⚠ {}", self.tx.t("reimp.differentConfirm")));
                 ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    if ui.button(self.tx.t("dlg.cancel")).clicked() {
-                        answer = Some(false);
-                    }
-                    if ui.button(self.tx.t("reimp.apply")).clicked() {
-                        answer = Some(true);
-                    }
-                });
+                let (c, k) = crate::pagelook::footer(ui, &self.tx.t("dlg.cancel"), &self.tx.t("reimp.apply"), true, |_| {});
+                if c {
+                    answer = Some(false);
+                }
+                if k {
+                    answer = Some(true);
+                }
             });
             match answer {
                 Some(true) => {

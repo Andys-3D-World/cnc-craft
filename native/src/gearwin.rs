@@ -399,25 +399,26 @@ impl GearWin {
                     this.side(ui, tx, &scene, &info, &warn, &done);
                 },
             );
-            ui.separator();
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let ok = r.as_ref().is_some_and(ok_of);
-                if crate::pagelook::button(ui, &format!("✓ {}", tx.t("gear.place")), true, false, ok).clicked() || (enter && ok) {
-                    if let Some(r) = r.clone() {
-                        let stamped = (!self.stamps.list.is_empty()).then(|| done.out.clone());
-                        let saved = stamp::with(Self::stored(&o), &self.stamps.list);
-                        placed = Some(Placed { o: o.clone(), r, stamped, saved });
-                        close = true;
-                    }
-                }
-                if crate::pagelook::button(ui, &tx.t("dlg.cancel"), false, false, true).clicked() {
+            let ok = r.as_ref().is_some_and(ok_of);
+            let mut reset = false;
+            let (c, k) = crate::pagelook::footer(ui, &tx.t("dlg.cancel"), &format!("✓ {}", tx.t("gear.place")), ok, |ui| {
+                reset = crate::pagelook::button(ui, &tx.t("eng.reset"), false, false, true).clicked();
+            });
+            if k || (enter && ok) {
+                if let Some(r) = r.clone() {
+                    let stamped = (!self.stamps.list.is_empty()).then(|| done.out.clone());
+                    let saved = stamp::with(Self::stored(&o), &self.stamps.list);
+                    placed = Some(Placed { o: o.clone(), r, stamped, saved });
                     close = true;
                 }
-                if crate::pagelook::button(ui, &tx.t("eng.reset"), false, false, true).clicked() {
-                    self.o = defaults();
-                    self.stamps.set(Vec::new());
-                }
-            });
+            }
+            if c {
+                close = true;
+            }
+            if reset {
+                self.o = defaults();
+                self.stamps.set(Vec::new());
+            }
         });
         if !open || close || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.open = false;

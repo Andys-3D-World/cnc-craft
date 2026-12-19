@@ -131,15 +131,13 @@ fn window(ctx: &egui::Context, tx: &Texts, title: &str, run_key: &str, can_run: 
     let (mut open, mut run, mut close) = (true, false, false);
     crate::theme::window(title).id(egui::Id::unique(("edwin", run_key))).open(&mut open).default_width(400.0).resizable(false).collapsible(false).show(ctx, |ui| {
         body(ui);
-        ui.separator();
-        ui.horizontal(|ui| {
-            if ui.add_enabled(can_run, egui::Button::new(format!("✓ {}", tx.t(run_key)))).clicked() {
-                run = true;
-            }
-            if ui.button(tx.t("dlg.cancel")).clicked() {
-                close = true;
-            }
-        });
+        let (c, k) = crate::pagelook::footer(ui, &tx.t("dlg.cancel"), &format!("✓ {}", tx.t(run_key)), can_run, |_| {});
+        if k {
+            run = true;
+        }
+        if c {
+            close = true;
+        }
     });
     let esc = ctx.input(|i| i.key_pressed(egui::Key::Escape)) && !ctx.egui_wants_keyboard_input();
     (run, !open || close || esc)

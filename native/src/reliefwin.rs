@@ -200,16 +200,14 @@ impl ReliefWin {
                     }
                 });
             });
-            ui.separator();
-            ui.horizontal(|ui| {
-                if ui.button(tx.t("dlg.close")).clicked() {
-                    act = Act::Close;
-                }
-                let label = if busy { tx.t("rlf.building") } else { no_icons(&tx.t("rlf.next")) };
-                if ui.add_enabled(!busy, egui::Button::new(egui::RichText::new(label).strong())).clicked() {
-                    act = Act::Next;
-                }
-            });
+            let label = if busy { tx.t("rlf.building") } else { no_icons(&tx.t("rlf.next")) };
+            let (c, k) = crate::pagelook::footer(ui, &tx.t("dlg.close"), &label, !busy, |_| {});
+            if c {
+                act = Act::Close;
+            }
+            if k {
+                act = Act::Next;
+            }
         });
         if !open {
             act = Act::Close;

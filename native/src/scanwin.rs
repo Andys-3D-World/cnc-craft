@@ -230,16 +230,14 @@ impl App {
                 });
                 ui.vertical(|ui| preview(ui, &mut w, tx));
             });
-            ui.separator();
-            ui.horizontal(|ui| {
-                if ui.button(tx.t("dlg.close")).clicked() {
-                    act = Act::Close;
-                }
-                let n = w.chosen().len();
-                if ui.add_enabled(n > 0, egui::Button::new(RichText::new(tx.t("dlg.insert")).strong())).clicked() {
-                    act = Act::Insert;
-                }
-            });
+            let n = w.chosen().len();
+            let (c, k) = crate::pagelook::footer(ui, &tx.t("dlg.close"), &tx.t("dlg.insert"), n > 0, |_| {});
+            if c {
+                act = Act::Close;
+            }
+            if k {
+                act = Act::Insert;
+            }
         });
         if !open {
             act = Act::Close;

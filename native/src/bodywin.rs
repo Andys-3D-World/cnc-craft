@@ -548,19 +548,18 @@ impl App {
                     ui.label(egui::RichText::new(&w.info).color(MUTED));
                 });
             });
-            ui.separator();
-            ui.horizontal(|ui| {
-                if ui.button(tx.t("dlg.close")).clicked() {
-                    close = true;
-                }
-                let none = w.tris.is_empty();
-                if ui.add_enabled(!none && mill, egui::Button::new(tx.t("body.mill"))).on_hover_text(tx.t("body.millTip")).clicked() {
+            let none = w.tris.is_empty();
+            let (c, k) = crate::pagelook::footer(ui, &tx.t("dlg.close"), &tx.t("body.save"), !none, |ui| {
+                if crate::pagelook::button(ui, &tx.t("body.mill"), false, false, !none && mill).on_hover_text(tx.t("body.millTip")).clicked() {
                     do_mill = true;
                 }
-                if ui.add_enabled(!none, egui::Button::new(egui::RichText::new(tx.t("body.save")).strong())).clicked() {
-                    save = true;
-                }
             });
+            if c {
+                close = true;
+            }
+            if k {
+                save = true;
+            }
         });
         if !edits.is_empty() {
             let s = self.project.shapes_mut();

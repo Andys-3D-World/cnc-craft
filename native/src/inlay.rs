@@ -131,14 +131,13 @@ impl App {
             let (dv, gv) = vals(&d.depth, &d.gap);
             ui.label(RichText::new(info(tx, dv, gv)).color(MUTED));
             ui.label(RichText::new(tx.t("inlay.howto")).color(MUTED));
-            ui.horizontal(|ui| {
-                if ui.button(tx.t("dlg.cancel")).clicked() {
-                    close = true;
-                }
-                if ui.button(format!("✔ {}", tx.t("inlay.create"))).clicked() {
-                    ok = true;
-                }
-            });
+            let (c, k) = crate::pagelook::footer(ui, &tx.t("dlg.cancel"), &format!("✔ {}", tx.t("inlay.create")), true, |_| {});
+            if c {
+                close = true;
+            }
+            if k {
+                ok = true;
+            }
         });
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             close = true;

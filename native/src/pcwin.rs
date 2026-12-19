@@ -245,15 +245,13 @@ impl PcWin {
             }
             ui.add_space(4.0);
             ui.add(egui::Label::new(RichText::new(&look.info).color(if look.warn { theme::WARNING } else { theme::MUTED })).wrap());
-            ui.separator();
-            ui.horizontal(|ui| {
-                if ui.button(format!("✓ {}", tx.t("pc.run"))).clicked() {
-                    act = Act::Run;
-                }
-                if ui.button(tx.t("dlg.cancel")).clicked() {
-                    act = Act::Close;
-                }
-            });
+            let (c, k) = crate::pagelook::footer(ui, &tx.t("dlg.cancel"), &format!("✓ {}", tx.t("pc.run")), true, |_| {});
+            if k {
+                act = Act::Run;
+            }
+            if c {
+                act = Act::Close;
+            }
         });
         if !open || (ctx.input(|i| i.key_pressed(egui::Key::Escape)) && !ctx.egui_wants_keyboard_input()) {
             return Act::Close;

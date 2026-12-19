@@ -205,8 +205,7 @@ impl NamesWin {
             if !self.msg.is_empty() {
                 ui.label(RichText::new(&self.msg).color(theme::WARNING));
             }
-            ui.separator();
-            if ui.button(tx.t("dlg.close")).clicked() {
+            if crate::pagelook::footer(ui, &tx.t("dlg.close"), "", false, |_| {}).0 {
                 close = true;
             }
         });

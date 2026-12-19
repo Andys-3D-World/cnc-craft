@@ -386,14 +386,13 @@ fn form_and_preview(ui: &mut egui::Ui, tx: &Texts, w: &mut PcbWin, bed: [f64; 2]
             let size = vec2(ui.available_width().max(300.0), (ui.available_height() - 120.0).max(300.0));
             preview(ui, w, size);
             info_lines(ui, tx, w, bed);
-            ui.horizontal(|ui| {
-                if ui.add_enabled(w.core.can_insert(w.busy()), egui::Button::new(RichText::new(tx.t("pcb.insert")).strong())).clicked() {
-                    act = Some(Act::Insert);
-                }
-                if ui.button(tx.t("dlg.cancel")).clicked() {
-                    act = Some(Act::Close);
-                }
-            });
+            let (c, o) = crate::pagelook::footer(ui, &tx.t("dlg.cancel"), &tx.t("pcb.insert"), w.core.can_insert(w.busy()), |_| {});
+            if o {
+                act = Some(Act::Insert);
+            }
+            if c {
+                act = Some(Act::Close);
+            }
         });
     });
     if recompute {

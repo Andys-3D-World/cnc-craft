@@ -531,27 +531,25 @@ impl NestWin {
             if self.mill {
                 ui.add(egui::Label::new(RichText::new(tx.t("nest.millHint")).color(theme::MUTED)).wrap());
             }
-            ui.separator();
-            ui.horizontal(|ui| {
-                if ui.button(tx.t("dlg.cancel")).clicked() {
-                    close = true;
-                }
-                if ui.button(format!("✓ {}", tx.t("nest.run"))).clicked() {
-                    // num0: parseFloat, sonst 0, nie unter 0
-                    let num0 = |s: &str| {
-                        let v = crate::rpanel::parse_float(s);
-                        if v.is_nan() {
-                            0.0
-                        } else {
-                            v.max(0.0)
-                        }
-                    };
-                    let mut o = self.o.clone();
-                    o.gap = num0(&self.gap_s);
-                    o.margin = num0(&self.margin_s);
-                    run = Some(o);
-                }
-            });
+            let (c, k) = crate::pagelook::footer(ui, &tx.t("dlg.cancel"), &format!("✓ {}", tx.t("nest.run")), true, |_| {});
+            if c {
+                close = true;
+            }
+            if k {
+                // num0: parseFloat, sonst 0, nie unter 0
+                let num0 = |s: &str| {
+                    let v = crate::rpanel::parse_float(s);
+                    if v.is_nan() {
+                        0.0
+                    } else {
+                        v.max(0.0)
+                    }
+                };
+                let mut o = self.o.clone();
+                o.gap = num0(&self.gap_s);
+                o.margin = num0(&self.margin_s);
+                run = Some(o);
+            }
         });
         if run.is_some() || close || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             open = false;

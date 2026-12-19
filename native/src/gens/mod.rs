@@ -1121,7 +1121,7 @@ impl GenWin {
         big_window(ctx, title, self.gens[i].key(), &mut open, |ui, body_h| {
             let desc = self.gens[i].desc_key().map(|d| tx.t(d));
             two_sides(ui, self.gens[i].key(), body_h, desc, self, |me, ui| me.fields(ui, i, c), |me, ui| me.side(ui, i, c));
-            ui.separator();
+            ui.add_space(6.0);
             ui.horizontal(|ui| {
                 ui.set_min_height(crate::pagelook::BTN_H);
                 // Vorlagen (nicht bei „Teile und eigene Generatoren“: dort sind Vorlagen die eigenen Generatoren)
@@ -1135,38 +1135,40 @@ impl GenWin {
                         self.stored.push((presets::STORE_KEY, self.presets.to_text()));
                     }
                 }
-                let done = self.result(i, c);
-                let out = &done.out;
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if crate::pagelook::button(ui, &format!("✓ {}", tx.t(ok_key)), true, false, out.ok()).clicked() || (enter && out.ok()) {
-                        let (kind, mut settings) = (self.gens[i].key(), self.save_of(i));
-                        let over = self.gens[i].over_image();
-                        if over.is_some() {
-                            settings = "null".into(); // forgetSettings: nicht als Lauf kennzeichnen
-                        }
-                        placed = Some(match self.gens[i].own_place(c) {
-                            Some(op) => Placed { shapes: Vec::new(), sources: Vec::new(), done: op.done.clone(), own: Some(op), kind, settings, over, edit },
-                            None => {
-                                let (mut shapes, sources) = {
-                                    let rule = self.gens[i].mark_rule();
-                                    let lay = if rule == MarkRule::Cut { Lay { cut: layer, mark: layer, eng: layer } } else { Lay { cut: layer, ..self.layers.pick(rule) } };
-                                    place_all_by(out, &self.gens[i].images(), c.bed, lay, self.fill.as_deref(), &|k| self.gens[i].group_prefix(k), seed)
-                                };
-                                stamp::layers(&mut shapes, &self.layers);
-                                Placed { shapes, sources, done: out.done.clone(), own: None, kind, settings, over, edit }
-                            }
-                        });
-                        close = true;
-                    }
-                    if crate::pagelook::button(ui, &tx.t("dlg.cancel"), false, false, true).clicked() {
-                        close = true;
-                    }
-                    if crate::pagelook::button(ui, &tx.t("eng.reset"), false, false, true).clicked() {
-                        self.gens[i].reset();
-                        self.stamps[i].set(Vec::new());
+            });
+            let done = self.result(i, c);
+            let out = &done.out;
+            let mut reset = false;
+            let (cancel, ok) = crate::pagelook::footer(ui, &tx.t("dlg.cancel"), &format!("✓ {}", tx.t(ok_key)), out.ok(), |ui| {
+                reset = crate::pagelook::button(ui, &tx.t("eng.reset"), false, false, true).clicked();
+            });
+            if ok || (enter && out.ok()) {
+                let (kind, mut settings) = (self.gens[i].key(), self.save_of(i));
+                let over = self.gens[i].over_image();
+                if over.is_some() {
+                    settings = "null".into(); // forgetSettings: nicht als Lauf kennzeichnen
+                }
+                placed = Some(match self.gens[i].own_place(c) {
+                    Some(op) => Placed { shapes: Vec::new(), sources: Vec::new(), done: op.done.clone(), own: Some(op), kind, settings, over, edit },
+                    None => {
+                        let (mut shapes, sources) = {
+                            let rule = self.gens[i].mark_rule();
+                            let lay = if rule == MarkRule::Cut { Lay { cut: layer, mark: layer, eng: layer } } else { Lay { cut: layer, ..self.layers.pick(rule) } };
+                            place_all_by(out, &self.gens[i].images(), c.bed, lay, self.fill.as_deref(), &|k| self.gens[i].group_prefix(k), seed)
+                        };
+                        stamp::layers(&mut shapes, &self.layers);
+                        Placed { shapes, sources, done: out.done.clone(), own: None, kind, settings, over, edit }
                     }
                 });
-            });
+                close = true;
+            }
+            if cancel {
+                close = true;
+            }
+            if reset {
+                self.gens[i].reset();
+                self.stamps[i].set(Vec::new());
+            }
         });
         if placed.is_some() {
             self.editing = None; // OK: die Werte des Laufs bleiben die zuletzt benutzten

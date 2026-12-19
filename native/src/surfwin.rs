@@ -174,15 +174,17 @@ impl SurfWin {
                     ui.add(egui::Label::new(RichText::new(tx.t("sp.hint")).font(theme::font(9.6, W::Regular)).color(MUTED)).wrap());
                 });
             });
-            ui.separator();
-            ui.horizontal(|ui| {
-                if ui.button(tx.t("dlg.cancel")).clicked() {
-                    act = Act::Close;
-                }
-                if ui.add(egui::Button::new(RichText::new(tx.t("sp.next")).strong().color(Color32::WHITE)).fill(ACCENT)).on_hover_text(tx.t("sp.nextTip")).clicked() {
-                    act = Act::Next;
-                }
+            // Hauptknopf mit eigenem Hinweistext: bleibt als „extra“, damit der Hinweis erhalten bleibt
+            let mut next = false;
+            let (c, _) = crate::pagelook::footer(ui, &tx.t("dlg.cancel"), "", false, |ui| {
+                next = crate::pagelook::button(ui, &tx.t("sp.next"), true, false, true).on_hover_text(tx.t("sp.nextTip")).clicked();
             });
+            if c {
+                act = Act::Close;
+            }
+            if next {
+                act = Act::Next;
+            }
         });
         if !open {
             act = Act::Close;

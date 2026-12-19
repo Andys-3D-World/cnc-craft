@@ -315,15 +315,13 @@ impl App {
             if changed {
                 w.rebuild(tx);
             }
-            ui.separator();
-            ui.horizontal(|ui| {
-                if ui.button(tx.t("dlg.close")).clicked() {
-                    close = true;
-                }
-                if ui.add_enabled(!w.shells.is_empty(), egui::Button::new(egui::RichText::new(crate::imgwin::no_icons(&tx.t("stl.save"))).strong())).clicked() {
-                    save = true;
-                }
-            });
+            let (c, k) = crate::pagelook::footer(ui, &tx.t("dlg.close"), &crate::imgwin::no_icons(&tx.t("stl.save")), !w.shells.is_empty(), |_| {});
+            if c {
+                close = true;
+            }
+            if k {
+                save = true;
+            }
         });
         if !open || close {
             return;

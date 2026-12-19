@@ -263,14 +263,13 @@ impl App {
         let mut answer = None;
         crate::theme::window(self.tx.t("gen.edit")).id(egui::Id::unique("nat-gen-edit-ask")).collapsible(false).resizable(false).show(ctx, |ui| {
             ui.label(&text);
-            ui.horizontal(|ui| {
-                if ui.button(self.tx.t("nat.yes")).clicked() {
-                    answer = Some(true);
-                }
-                if ui.button(self.tx.t("dlg.cancel")).clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-                    answer = Some(false);
-                }
-            });
+            let (c, k) = crate::pagelook::footer(ui, &self.tx.t("dlg.cancel"), &self.tx.t("nat.yes"), true, |_| {});
+            if k {
+                answer = Some(true);
+            }
+            if c || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                answer = Some(false);
+            }
         });
         if let Some(yes) = answer {
             EDIT.with(|e| e.borrow_mut().ask = None);

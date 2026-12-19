@@ -489,15 +489,13 @@ impl App {
                     pick.push((k.clone(), v));
                 }
             }
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                if ui.button(tx.t("dlg.cancel")).clicked() {
-                    cancel = true;
-                }
-                if ui.button(tx.t("ops.assignApply")).clicked() {
-                    ok = true;
-                }
-            });
+            let (c, k) = crate::pagelook::footer(ui, &tx.t("dlg.cancel"), &tx.t("ops.assignApply"), true, |_| {});
+            if c {
+                cancel = true;
+            }
+            if k {
+                ok = true;
+            }
         });
         let done = !open || cancel || ok;
         OPS.with(|s| s.borrow_mut().assign = if done { None } else { Some(pick.clone()) });
