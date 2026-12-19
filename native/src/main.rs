@@ -523,6 +523,8 @@ mod stlexport;
 #[path = "../../src-tauri/src/meshlayers.rs"]
 #[allow(dead_code)]
 mod meshlayers;
+#[path = "../../src-tauri/src/meshweave.rs"]
+mod meshweave;
 mod stllay;
 // 3D-Modell reparieren und bearbeiten (meshedit.rs), kleiner 3D-Betrachter (meshview.rs) – Rechnung meshfix.rs der App
 #[path = "../../src-tauri/src/meshfix.rs"]

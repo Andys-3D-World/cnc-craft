@@ -2,7 +2,12 @@
 //! Nummern, Anreiß-Linien, Passstiften, kleiner Vorschau und „Aufs Bett“. Gerechnet wird in src-tauri/src/meshlayers.rs
 //! (unverändert eingebunden). Eingefügt wird nur, gestartet wird nichts. Gemerkt wird in `cnc_craft_stl_layers`
 //! (nur trial-settings.json über natstore.rs).
+//!
+//! Dazu die Bauarten „Fächer“ und „Steck-Gitter“ (Rechnung src-tauri/src/meshweave.rs) mit Schlitzen zum Zusammenstecken
+//! und einer 3D-Vorschau des fertigen Modells (gens/box3d.rs).
+use crate::gens::box3d::{self, Cam, Scene3};
 use crate::meshlayers::{self, Layers, Opts, Pt};
+use crate::meshweave::{self, Kind, Weave, WOpts};
 use crate::modelcore::Model;
 use crate::stlslice::{self, View};
 use crate::texts::Texts;
@@ -23,22 +28,66 @@ pub struct LayOpts {
     pub numbers: bool,
     pub outline: bool,
     pub pins: bool,
+    /// Bauart: "stack" (gestapelt), "radial" (Fächer), "grid" (Steck-Gitter)
+    pub kind: String,
+    /// Steck-Gitter: Scheiben quer zu X und quer zu Y
+    pub grid_x: f64,
+    pub grid_y: f64,
+    /// Fächer: halbe Scheiben, Ringe, Drehung (Grad)
+    pub fan: f64,
+    pub rings: f64,
+    pub turn: f64,
+    /// Spiel im Schlitz (mm)
+    pub play: f64,
 }
+
+pub const KINDS: [&str; 3] = ["stack", "radial", "grid"];
 
 impl LayOpts {
     /// gemerkte Werte (Zahlen > 0, sonst Startwert)
     pub fn load(old: Option<&Value>) -> Self {
         let pos = |k: &str, d: f64| old.and_then(|o| o.get(k)).and_then(Value::as_f64).filter(|v| v.is_finite() && *v > 0.0).unwrap_or(d);
         let flag = |k: &str, d: bool| old.and_then(|o| o.get(k)).and_then(Value::as_bool).unwrap_or(d);
-        LayOpts { thick: pos("t", 3.0), pin_dia: pos("pin", 3.0), numbers: flag("numbers", true), outline: flag("outline", true), pins: flag("pins", false) }
+        let count = |k: &str, d: f64, lo: f64| pos(k, d).round().clamp(lo, meshweave::MAX_PLATES as f64);
+        let any = |k: &str, d: f64| old.and_then(|o| o.get(k)).and_then(Value::as_f64).filter(|v| v.is_finite()).unwrap_or(d);
+        let kind = old.and_then(|o| o.get("kind")).and_then(Value::as_str).filter(|k| KINDS.contains(k)).unwrap_or("stack").to_string();
+        LayOpts {
+            thick: pos("t", 3.0),
+            pin_dia: pos("pin", 3.0),
+            numbers: flag("numbers", true),
+            outline: flag("outline", true),
+            pins: flag("pins", false),
+            kind,
+            grid_x: count("gx", 5.0, 1.0),
+            grid_y: count("gy", 4.0, 1.0),
+            fan: count("fan", 8.0, 2.0),
+            rings: count("rings", 3.0, 1.0),
+            turn: any("turn", 0.0).clamp(-360.0, 360.0),
+            play: any("play", 0.1).clamp(0.0, 5.0),
+        }
     }
     pub fn stored_text(&self) -> String {
-        json!({ "t": crate::picture::jn(self.thick), "pin": crate::picture::jn(self.pin_dia), "numbers": self.numbers, "outline": self.outline, "pins": self.pins }).to_string()
+        let j = crate::picture::jn;
+        json!({ "t": j(self.thick), "pin": j(self.pin_dia), "numbers": self.numbers, "outline": self.outline, "pins": self.pins, "kind": self.kind,
+            "gx": j(self.grid_x), "gy": j(self.grid_y), "fan": j(self.fan), "rings": j(self.rings), "turn": j(self.turn), "play": j(self.play) })
+        .to_string()
+    }
+    /// Steckmodell statt gestapelter Schichten?
+    pub fn woven(&self) -> Option<Kind> {
+        match self.kind.as_str() {
+            "radial" => Some(Kind::Radial),
+            "grid" => Some(Kind::Grid),
+            _ => None,
+        }
     }
 }
 
 /// Rechnen: Platten oder Fehler-Text; dazu Info und Warnungen
 pub fn compute(m: &Model, vc: &View, scale: f64, o: &LayOpts, bed: [f64; 2], tx: &Texts) -> (Option<Layers>, String, Vec<String>) {
+    if o.woven().is_some() {
+        let (w, info, warn) = compute_woven(m, vc, scale, o, bed, tx);
+        return (w.map(|w| w.layers), info, warn);
+    }
     let r = meshlayers::layers(
         &m.welded,
         vc,
@@ -65,6 +114,78 @@ pub fn compute(m: &Model, vc: &View, scale: f64, o: &LayOpts, bed: [f64; 2], tx:
         }
         Err(e) => (None, String::new(), vec![tx.tv(&format!("stl.lay.err.{e}"), &[("n", meshlayers::MAX_LAYERS.to_string())])]),
     }
+}
+
+/// Fächer oder Steck-Gitter rechnen: Teile mit Lage im Modell, Info und Warnungen
+pub fn compute_woven(m: &Model, vc: &View, scale: f64, o: &LayOpts, bed: [f64; 2], tx: &Texts) -> (Option<Weave>, String, Vec<String>) {
+    let kind = o.woven().unwrap_or(Kind::Grid);
+    let (a, b) = match kind {
+        Kind::Grid => (o.grid_x, o.grid_y),
+        Kind::Radial => (o.fan, o.rings),
+    };
+    let wo = WOpts {
+        kind,
+        thickness: o.thick,
+        scale,
+        play: o.play,
+        count_a: a as usize,
+        count_b: b as usize,
+        turn: o.turn,
+        numbers: o.numbers,
+        bed_w: bed[0],
+        gap: 4.0,
+        margin: MARGIN,
+    };
+    let num = |v: f64| crate::jsmath::js_num(v);
+    match meshweave::weave(&m.welded, vc, &wo) {
+        Ok(r) => {
+            let l = &r.layers;
+            let info = tx.tv("stl.lay.infoW", &[("n", l.sheets.len().to_string()), ("s", r.slots.to_string()), ("w", num(l.w.ceil())), ("h", num(l.h.ceil()))]);
+            let mut w = vec![];
+            if l.too_wide || l.h > bed[1] - MARGIN + 1e-6 {
+                w.push(tx.tv("stl.lay.bed", &[("w", num(bed[0])), ("h", num(bed[1]))]));
+            }
+            if l.open > 0 {
+                w.push(tx.t("stl.lay.open"));
+            }
+            if r.loose > 0 {
+                w.push(tx.tv("stl.lay.loose", &[("n", r.loose.to_string())]));
+            }
+            (Some(r), info, w)
+        }
+        Err(e) => (None, String::new(), vec![tx.tv(&format!("stl.lay.err.{e}"), &[("n", meshweave::MAX_PLATES.to_string())])]),
+    }
+}
+
+/// 3D-Vorschau: jedes Teil an seinem Platz im Modell (Platten wie in gens/box3d.rs)
+pub fn scene_of(r: &Weave, thick: f64, explode: f64) -> Scene3 {
+    let pt = |q: &[f64; 2]| json!({ "x": q[0], "y": q[1] });
+    let panel = |rings: &[Vec<[f64; 2]>], at: &meshweave::Place, only: &str, pivot: [f64; 2]| {
+        let mut it = rings.iter();
+        let outer: Vec<Value> = it.next().map(|r| r.iter().map(pt).collect()).unwrap_or_default();
+        let holes: Vec<Vec<Value>> = it.map(|r| r.iter().map(pt).collect()).collect();
+        json!({ "pts": outer, "holes": holes, "at": { "o": at.o, "u": at.u, "v": at.v, "n": at.n }, "only": only, "pivot": pt(&pivot) })
+    };
+    let mut panels: Vec<Value> = vec![];
+    for p in &r.parts {
+        let Some(outer) = p.rings.first().filter(|o| !o.is_empty()) else { continue };
+        let pivot = outer.iter().fold([0.0, 0.0], |s, q| [s[0] + q[0], s[1] + q[1]]).map(|v| v / outer.len() as f64);
+        panels.push(panel(&p.rings, &p.at, "edges", pivot));
+        // Ober- und Unterseite feldweise; geht das Zerlegen schief, die ganze Fläche
+        let pieces: Vec<Vec<Vec<[f64; 2]>>> = p
+            .cells
+            .iter()
+            .filter_map(|c| crate::polyclip::run(crate::polyclip::Op::Intersection, &[vec![p.rings.clone()], vec![c.clone()]]).ok())
+            .flatten()
+            .collect();
+        if pieces.is_empty() {
+            panels.push(panel(&p.rings, &p.at, "faces", pivot));
+        }
+        for q in &pieces {
+            panels.push(panel(q, &p.at, "faces", pivot));
+        }
+    }
+    Scene3::new(&Value::Array(panels), thick, explode)
 }
 
 fn circle(c: Pt, r: f64) -> Vec<Pt> {
@@ -166,6 +287,12 @@ pub struct LayWin {
     res: Option<Layers>,
     info: String,
     warn: Vec<String>,
+    /// Steckmodell: 3D-Vorschau statt der Teile auf dem Bett
+    scene: Option<Scene3>,
+    woven: Option<Weave>,
+    show3d: bool,
+    explode: f64,
+    cam: Cam,
 }
 
 impl App {
@@ -176,12 +303,23 @@ impl App {
             Err(e) => return self.log(self.tx.tv("stl.loadError", &[("e", e)])),
         };
         let o = LayOpts::load(crate::settings::Settings::load().json(KEY).as_ref());
-        let mut w = LayWin { model: m, view: vc, scale, o, res: None, info: String::new(), warn: vec![] };
+        let mut w = LayWin { model: m, view: vc, scale, o, res: None, info: String::new(), warn: vec![], scene: None, woven: None, show3d: true, explode: 0.0, cam: Cam::default() };
         self.layers_recompute(&mut w);
         self.st.models.lay = Some(w);
     }
 
     fn layers_recompute(&self, w: &mut LayWin) {
+        w.scene = None;
+        w.woven = None;
+        if w.o.woven().is_some() {
+            let (r, info, warn) = compute_woven(&w.model, &w.view, w.scale, &w.o, self.project.bed, &self.tx);
+            w.scene = r.as_ref().map(|r| scene_of(r, w.o.thick, w.explode));
+            w.res = r.as_ref().map(|r| r.layers.clone());
+            w.woven = r;
+            w.info = info;
+            w.warn = warn;
+            return;
+        }
         let (r, info, warn) = compute(&w.model, &w.view, w.scale, &w.o, self.project.bed, &self.tx);
         w.res = r;
         w.info = info;
@@ -192,12 +330,14 @@ impl App {
         let Some(mut w) = self.st.models.lay.take() else { return };
         let tx = &self.tx;
         let mut open = true;
-        let (mut place, mut close, mut changed) = (false, false, false);
-        crate::theme::window(crate::imgwin::no_icons(&tx.t("stl.lay.title"))).id(egui::Id::unique("stl-layers-win")).open(&mut open).collapsible(false).default_width(760.0).show(ctx, |ui| {
-            ui.label(egui::RichText::new(tx.t("stl.lay.hint")).color(MUTED).small());
+        let (mut place, mut close, mut changed, mut rescene) = (false, false, false, false);
+        crate::theme::window(crate::imgwin::no_icons(&tx.t("stl.lay.title"))).id(egui::Id::unique("stl-layers-win")).open(&mut open).collapsible(false).default_width(800.0).show(ctx, |ui| {
+            if w.o.woven().is_none() {
+                ui.label(egui::RichText::new(tx.t("stl.lay.hint")).color(MUTED).small());
+            }
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
-                    ui.set_width(260.0);
+                    ui.set_width(300.0);
                     let ch = std::cell::Cell::new(false);
                     let num = |ui: &mut egui::Ui, v: &mut f64, label: &str| {
                         if let Some(n) = crate::reliefwin::num_row(ui, &tx.t(label), "", *v, 0.1, "mm") {
@@ -207,21 +347,96 @@ impl App {
                             }
                         }
                     };
-                    num(ui, &mut w.o.thick, "stl.lay.thick");
-                    for (v, k) in [(&mut w.o.numbers, "stl.lay.numbers"), (&mut w.o.outline, "stl.lay.outline"), (&mut w.o.pins, "stl.lay.pins")] {
-                        if ui.checkbox(v, tx.t(k)).changed() {
-                            changed = true;
+                    ui.label(egui::RichText::new(tx.t("stl.lay.kind")).color(MUTED).small());
+                    let items: Vec<(String, bool)> = KINDS.iter().map(|k| (tx.t(&format!("stl.lay.kind.{k}")), w.o.kind == *k)).collect();
+                    if let Some(i) = crate::pagelook::segmented(ui, &items) {
+                        if w.o.kind != KINDS[i] {
+                            w.o.kind = KINDS[i].to_string();
+                            ch.set(true);
                         }
                     }
-                    if w.o.pins {
-                        num(ui, &mut w.o.pin_dia, "stl.lay.pinDia");
+                    ui.label(egui::RichText::new(tx.t(&format!("stl.lay.kindTip.{}", w.o.kind))).color(MUTED).small());
+                    ui.add_space(4.0);
+                    num(ui, &mut w.o.thick, "stl.lay.thick");
+                    // ganze Zahl in Grenzen
+                    let count = |ui: &mut egui::Ui, v: &mut f64, label: &str, lo: f64| {
+                        if let Some(n) = crate::reliefwin::num_row(ui, &tx.t(label), "", *v, 1.0, "") {
+                            let n = n.round().clamp(lo, meshweave::MAX_PLATES as f64);
+                            if n.is_finite() && n != *v {
+                                *v = n;
+                                ch.set(true);
+                            }
+                        }
+                    };
+                    match w.o.woven() {
+                        None => {
+                            for (v, k) in [(&mut w.o.numbers, "stl.lay.numbers"), (&mut w.o.outline, "stl.lay.outline"), (&mut w.o.pins, "stl.lay.pins")] {
+                                if ui.checkbox(v, tx.t(k)).changed() {
+                                    changed = true;
+                                }
+                            }
+                            if w.o.pins {
+                                num(ui, &mut w.o.pin_dia, "stl.lay.pinDia");
+                            }
+                        }
+                        Some(k) => {
+                            match k {
+                                Kind::Grid => {
+                                    count(ui, &mut w.o.grid_x, "stl.lay.gridX", 1.0);
+                                    count(ui, &mut w.o.grid_y, "stl.lay.gridY", 1.0);
+                                }
+                                Kind::Radial => {
+                                    count(ui, &mut w.o.fan, "stl.lay.fan", 2.0);
+                                    count(ui, &mut w.o.rings, "stl.lay.rings", 1.0);
+                                    if let Some(n) = crate::reliefwin::num_row(ui, &tx.t("stl.lay.turn"), "", w.o.turn, 1.0, "°") {
+                                        if n.is_finite() {
+                                            w.o.turn = n.clamp(-360.0, 360.0);
+                                            ch.set(true);
+                                        }
+                                    }
+                                }
+                            }
+                            if let Some(n) = crate::reliefwin::num_row(ui, &tx.t("stl.lay.play"), &tx.t("stl.lay.playTip"), w.o.play, 0.05, "mm") {
+                                if n.is_finite() {
+                                    w.o.play = n.clamp(0.0, 5.0);
+                                    ch.set(true);
+                                }
+                            }
+                            if ui.checkbox(&mut w.o.numbers, tx.t("stl.lay.names")).changed() {
+                                changed = true;
+                            }
+                            ui.label(egui::RichText::new(tx.t(&format!("stl.lay.how.{}", w.o.kind))).color(MUTED).small());
+                        }
                     }
                     if ch.get() {
                         changed = true;
                     }
                 });
                 ui.vertical(|ui| {
-                    preview(ui, w.res.as_ref());
+                    if let Some(sc) = &w.scene {
+                        ui.horizontal(|ui| {
+                            ui.selectable_value(&mut w.show3d, true, tx.t("stl.lay.view3d"));
+                            ui.selectable_value(&mut w.show3d, false, tx.t("stl.lay.viewBed"));
+                            if w.show3d {
+                                ui.add_space(12.0);
+                                ui.label(egui::RichText::new(tx.t("stl.lay.explode")).color(MUTED).small());
+                                if ui.add(egui::Slider::new(&mut w.explode, 0.0..=1.0).show_value(false)).changed() {
+                                    rescene = true;
+                                }
+                            }
+                        });
+                        if w.show3d {
+                            let (rect, resp) = ui.allocate_exact_size(vec2(420.0, 300.0), Sense::click_and_drag());
+                            w.cam.input(&resp, ui);
+                            let p = ui.painter_at(rect);
+                            p.rect_filled(rect, 8.0, Color32::from_rgb(0x12, 0x12, 0x16));
+                            box3d::paint(&p, rect.shrink(6.0), sc, w.cam);
+                        } else {
+                            preview(ui, w.res.as_ref());
+                        }
+                    } else {
+                        preview(ui, w.res.as_ref());
+                    }
                     ui.label(egui::RichText::new(&w.info).color(TEXT).small());
                 });
             });
@@ -241,6 +456,9 @@ impl App {
         });
         if changed {
             self.layers_recompute(&mut w);
+        } else if rescene {
+            // nur auseinanderziehen: nicht neu schneiden
+            w.scene = w.woven.as_ref().map(|r| scene_of(r, w.o.thick, w.explode));
         }
         if !open || close {
             return;
@@ -281,7 +499,8 @@ impl App {
         let shapes = shapes_of(l, w.o.thick, w.o.pin_dia, &mode, cut.as_deref(), mark.as_deref(), &w.model.name, &mut self.seed);
         self.ed.add(&mut self.project, shapes);
         self.refresh(false);
-        self.log(self.tx.tv("stl.lay.done", &[("n", l.sheets.len().to_string()), ("t", crate::jsmath::js_num(w.o.thick))]));
+        let done = if w.o.woven().is_some() { "stl.lay.doneW" } else { "stl.lay.done" };
+        self.log(self.tx.tv(done, &[("n", l.sheets.len().to_string()), ("t", crate::jsmath::js_num(w.o.thick))]));
     }
 }
 
@@ -320,6 +539,44 @@ fn preview(ui: &mut egui::Ui, l: Option<&Layers>) {
 mod tests {
     use super::*;
     use crate::modelcore::{read, tests::{cube, stl_bytes}};
+
+    #[test]
+    fn woven_kinds_and_their_texts() {
+        let tx = Texts::new("en");
+        let tris = cube(0.0, 0.0, 0.0, 60.0, 40.0, 30.0);
+        let (m, _) = read(&tx, "c.stl", &stl_bytes(&tris)).unwrap();
+        let vc = stlslice::view_coords(&m.welded, "top").unwrap();
+        for kind in ["grid", "radial"] {
+            let o = LayOpts { kind: kind.into(), ..LayOpts::load(None) };
+            let (r, info, warn) = compute_woven(&m, &vc, 1.0, &o, [600.0, 400.0], &tx);
+            let r = r.unwrap_or_else(|| panic!("{kind}: {warn:?}"));
+            assert!(r.slots > 0 && warn.is_empty(), "{kind}: {info} {warn:?}");
+            assert!(!scene_of(&r, 3.0, 0.5).is_empty());
+            // the names go on the mark layer, the outlines are cut
+            let mut seed = 1;
+            let sh = shapes_of(&r.layers, 3.0, 3.0, "laser", Some("a"), Some("m"), "c.stl", &mut seed);
+            assert!(sh.iter().any(|s| s["isScore"] == true));
+            assert_eq!(sh.iter().filter(|s| s["millingMode"] == "outside").count(), r.layers.sheets.len());
+        }
+        let o = LayOpts { kind: "radial".into(), fan: 7.0, rings: 2.0, turn: 15.0, play: 0.2, grid_x: 3.0, ..LayOpts::load(None) };
+        assert_eq!(LayOpts::load(serde_json::from_str::<Value>(&o.stored_text()).ok().as_ref()), o);
+        // unknown kind falls back to stacked
+        assert_eq!(LayOpts::load(Some(&json!({ "kind": "x" }))).kind, "stack");
+        for (l, _) in crate::texts::LANGS {
+            let t = Texts::new(l);
+            for k in ["stl.lay.kind", "stl.lay.gridX", "stl.lay.gridY", "stl.lay.fan", "stl.lay.rings", "stl.lay.turn", "stl.lay.play", "stl.lay.playTip", "stl.lay.names", "stl.lay.view3d",
+                "stl.lay.viewBed", "stl.lay.explode", "stl.lay.infoW", "stl.lay.loose", "stl.lay.doneW", "stl.lay.err.count", "stl.lay.err.manyPlates", "stl.lay.err.empty", "stl.lay.err.clip"]
+            {
+                assert!(t.has(k), "{l} {k}");
+            }
+            for k in KINDS {
+                assert!(t.has(&format!("stl.lay.kind.{k}")) && t.has(&format!("stl.lay.kindTip.{k}")), "{l} {k}");
+            }
+            for k in ["radial", "grid"] {
+                assert!(t.has(&format!("stl.lay.how.{k}")), "{l} {k}");
+            }
+        }
+    }
 
     #[test]
     fn cube_in_layers() {

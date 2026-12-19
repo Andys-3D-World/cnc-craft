@@ -38,6 +38,8 @@ pub type Pt = [f64; 2];
 pub struct Sheet {
     /// Nummer ab 1, von unten nach oben
     pub no: usize,
+    /// Name statt der Nummer (Steckmodelle: „A3“, „B1“ – meshweave.rs); leer = Nummer
+    pub name: String,
     pub outers: Vec<Vec<Pt>>,
     pub holes: Vec<Vec<Pt>>,
     /// Anreiß-Linien: Umriss der nächsten Platte (offene Linien)
@@ -79,7 +81,7 @@ fn seg_dist(p: Pt, a: Pt, b: Pt) -> f64 {
     (p[0] - a[0] - t * dx).hypot(p[1] - a[1] - t * dy)
 }
 /// Abstand zum Rand; negativ = außerhalb des Materials
-fn clearance(p: Pt, s: &Sheet) -> f64 {
+pub fn clearance(p: Pt, s: &Sheet) -> f64 {
     let mut d = f64::INFINITY;
     for l in s.outers.iter().chain(&s.holes) {
         for i in 0..l.len() {
@@ -205,7 +207,7 @@ fn pin_places(sheets: &[Sheet], need: f64) -> Vec<Pt> {
 }
 
 /// Größte Lücke im Material: Mitte für die Nummer (Punkt mit dem größten Abstand zum Rand) und dieser Abstand
-fn label_spot(s: &Sheet) -> Option<(Pt, f64)> {
+pub fn label_spot(s: &Sheet) -> Option<(Pt, f64)> {
     let big = s.outers.iter().max_by(|a, b| area(a).abs().total_cmp(&area(b).abs()))?;
     let (mut x0, mut y0, mut x1, mut y1) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
     for p in big {
@@ -230,8 +232,8 @@ fn label_spot(s: &Sheet) -> Option<(Pt, f64)> {
     best.filter(|b| b.1 > 0.8)
 }
 
-fn number_lines(no: usize, at: Pt, room: f64) -> Vec<Vec<Pt>> {
-    let text = no.to_string();
+pub fn number_lines(text: &str, at: Pt, room: f64) -> Vec<Vec<Pt>> {
+    let text = text.to_string();
     let mut h = (room * 1.1).clamp(1.5, 8.0);
     let get = |h: f64| {
         trace(&TextParams {
@@ -325,7 +327,7 @@ pub fn layers(m: &Welded, vc: &View, o: &Opts) -> Result<Layers, String> {
     if o.numbers {
         for s in out.sheets.iter_mut() {
             if let Some((p, d)) = label_spot(s) {
-                s.number = number_lines(s.no, p, d);
+                s.number = number_lines(&s.no.to_string(), p, d);
             }
         }
     }
@@ -334,7 +336,7 @@ pub fn layers(m: &Welded, vc: &View, o: &Opts) -> Result<Layers, String> {
 }
 
 /// Platten in Reihen nebeneinander legen (von links unten)
-fn arrange(out: &mut Layers, o: &Opts) {
+pub fn arrange(out: &mut Layers, o: &Opts) {
     out.sheets.retain(|s| !s.outers.is_empty());
     let (mut x, mut y, mut row) = (o.margin, o.margin, 0.0f64);
     let limit = o.bed_w - o.margin;

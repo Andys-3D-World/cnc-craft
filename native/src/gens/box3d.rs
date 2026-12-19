@@ -44,6 +44,12 @@ struct Panel {
     at: Option<Place>,
     #[serde(default)]
     wrap: Option<Wrap>,
+    /// nur "faces" (Ober- und Unterseite) oder nur "edges" (Stirnseiten) – Steckmodelle malen ihre Flächen in Feldern
+    #[serde(default)]
+    only: Option<String>,
+    /// Bezugspunkt fürs Auseinanderziehen statt der Mitte der Punkte (alle Felder einer Platte gehen gemeinsam)
+    #[serde(default)]
+    pivot: Option<P>,
 }
 
 struct Face {
@@ -126,8 +132,10 @@ fn build(panels: &[Panel], t: f64, explode: f64) -> (Vec<Face>, V3, f64) {
         }
         // Verschiebung beim Auseinanderziehen: von der Kistenmitte zur Plattenmitte
         let n = p.pts.len() as f64;
-        let cx = p.pts.iter().fold(0.0, |s, q| s + q.x) / n;
-        let cy = p.pts.iter().fold(0.0, |s, q| s + q.y) / n;
+        let (cx, cy) = match &p.pivot {
+            Some(q) => (q.x, q.y),
+            None => (p.pts.iter().fold(0.0, |s, q| s + q.x) / n, p.pts.iter().fold(0.0, |s, q| s + q.y) / n),
+        };
         let dir = sub(world(at, cx, cy, t / 2.0), center);
         let dl = len(dir);
         let dl = if dl == 0.0 || dl.is_nan() { 1.0 } else { dl };
@@ -149,13 +157,18 @@ fn build(panels: &[Panel], t: f64, explode: f64) -> (Vec<Face>, V3, f64) {
         // umdrehen geht nur bei einer Platte, die links und rechts gleich ist – sonst käme die Gravur nach innen
         let same = rings.iter().flat_map(|r| r.iter()).all(|q| rings.iter().flat_map(|r| r.iter()).any(|r| (lo + hi - q.x - r.x).abs() < 0.05 && (q.y - r.y).abs() < 0.05));
         let (outside, turned) = if turned && !same { (!far, false) } else { (far, turned) };
-        for s in [0.0, t] {
+        let (faces_too, edges_too) = match p.only.as_deref() {
+            Some("faces") => (true, false),
+            Some("edges") => (false, true),
+            _ => (true, true),
+        };
+        for s in [0.0, t].into_iter().filter(|_| faces_too) {
             let mine = (s > 0.0) == outside;
             let marks = p.marks.iter().filter(|_| mine).map(|r| r.iter().map(|q| w(if turned { lo + hi - q.x } else { q.x }, q.y, s)).collect()).collect();
             faces.push(Face { marks, pts: rings.iter().map(|r| r.iter().map(|q| w(q.x, q.y, s)).collect()).collect(), nrm: at.n, edge: false });
         }
         // Kanten (Stirnseiten) jeder Kontur
-        for r in &rings {
+        for r in rings.iter().filter(|_| edges_too) {
             let m = r.len();
             for i in 0..m {
                 let (a, b) = (&r[i], &r[(i + 1) % m]);
@@ -302,11 +315,36 @@ pub fn paint(p: &egui::Painter, rect: Rect, sc: &Scene3, cam: Cam) {
         }
         p.add(egui::Shape::mesh(m));
         let stroke = if f.edge { Stroke::new(0.6, fill) } else { Stroke::new(0.8, Color32::from_rgba_unmultiplied(40, 22, 8, 140)) };
+        let mut lines = egui::Mesh::default();
         for r in &f.rings {
             if r.len() > 1 {
-                p.add(egui::Shape::closed_line(r.iter().map(|q| to(*q)).collect(), stroke));
+                let pts: Vec<Pos2> = r.iter().map(|q| to(*q)).collect();
+                outline(&mut lines, &pts, stroke);
             }
         }
+        p.add(egui::Shape::mesh(lines));
+    }
+}
+
+/// Umriss als einzelne Striche (je Kante ein Viereck): eine geschlossene Linie mit Gehrung zieht an sehr spitzen Ecken
+/// (schmale Schlitze, Platten fast von der Kante gesehen) lange Spitzen quer durchs Bild
+fn outline(m: &mut egui::Mesh, pts: &[Pos2], s: Stroke) {
+    let n = pts.len();
+    let hw = s.width / 2.0;
+    for i in 0..n {
+        let (a, b) = (pts[i], pts[(i + 1) % n]);
+        let d = b - a;
+        let l = d.length();
+        if !(l > 1e-3) {
+            continue;
+        }
+        let k = egui::vec2(-d.y, d.x) / l * hw;
+        let base = m.vertices.len() as u32;
+        for q in [a + k, b + k, b - k, a - k] {
+            m.colored_vertex(q, s.color);
+        }
+        m.add_triangle(base, base + 1, base + 2);
+        m.add_triangle(base, base + 2, base + 3);
     }
 }
 
