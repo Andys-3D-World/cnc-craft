@@ -235,6 +235,16 @@ pub fn simplify(pts: &[V3], tris: &[[usize; 3]], target: usize) -> (Vec<V3>, Vec
 
 // ---------------------------------------------------------------- 2. auffalten
 
+/// Umrisskasten [x0, y0, x1, y1]
+fn bbox(a: &[P2]) -> [f64; 4] {
+    a.iter().fold([f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY], |b, p| [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])])
+}
+/// Kästen überlappen (mit derselben Toleranz wie `overlap`)
+fn boxes_meet(a: &[f64; 4], b: &[f64; 4]) -> bool {
+    let eps = 1e-6;
+    a[0] < b[2] - eps && b[0] < a[2] - eps && a[1] < b[3] - eps && b[1] < a[3] - eps
+}
+
 /// zwei konvexe Vielecke überlappen innen (Trennachsen-Test; Berührung an Kanten zählt nicht)
 fn overlap(a: &[P2], b: &[P2]) -> bool {
     let eps = 1e-6;
@@ -405,6 +415,217 @@ pub fn unfold(p: &[V3], t: &[[usize; 3]]) -> Unfold {
     out
 }
 
+/// Laschen für alle aufgeschnittenen Kanten suchen: je Kante (Netz, Lasche, Fuß von, Fuß bis) oder None
+fn place_tabs(u: &Unfold, t: &[[usize; 3]], tab_h: f64) -> Vec<Option<(usize, Vec<P2>, P2, P2)>> {
+    let pos = |tri: usize, v: usize| u.flat[tri][t[tri].iter().position(|x| *x == v).unwrap_or(0)];
+    let third = |tri: usize, a: usize, b: usize| u.flat[tri][t[tri].iter().position(|x| *x != a && *x != b).unwrap_or(0)];
+    let mut members: Vec<Vec<usize>> = vec![vec![]; u.nets];
+    for (i, n) in u.net.iter().enumerate() {
+        members[*n].push(i);
+    }
+    let boxes: Vec<[f64; 4]> = u.flat.iter().map(|f| bbox(f)).collect();
+    let mut tabs: Vec<Vec<(Vec<P2>, [f64; 4])>> = vec![vec![]; u.nets];
+    let mut out = vec![];
+    for &(x, y, a, b) in &u.cuts {
+        let mut found = None;
+        // Lasche an einer Seite; überlappt sie etwas, die andere Seite, dann schmaler; dann nur über ein Stück an
+        // einem Ende (in einer engen Kerbe ist am offenen Ende noch Platz)
+        'try_all: for (f, t0, t1) in [(1.0, 0.0, 1.0), (0.6, 0.0, 1.0), (1.0, 0.45, 1.0), (1.0, 0.0, 0.55), (0.6, 0.45, 1.0), (0.6, 0.0, 0.55), (0.35, 0.0, 1.0), (0.35, 0.5, 1.0), (0.35, 0.0, 0.5)] {
+            for tri in [x, y] {
+                let n = u.net[tri];
+                let (pa, pb) = (pos(tri, a), pos(tri, b));
+                let at = |s: f64| [pa[0] + (pb[0] - pa[0]) * s, pa[1] + (pb[1] - pa[1]) * s];
+                let (pa, pb) = (at(t0), at(t1));
+                let tab = tab_at(pa, pb, third(tri, a, b), tab_h * f);
+                let tb = bbox(&tab);
+                let hits = members[n].iter().any(|i| *i != tri && boxes_meet(&boxes[*i], &tb) && overlap(&u.flat[*i], &tab)) || tabs[n].iter().any(|(q, qb)| boxes_meet(qb, &tb) && overlap(q, &tab));
+                if !hits {
+                    tabs[n].push((tab.clone(), tb));
+                    found = Some((n, tab, pa, pb));
+                    break 'try_all;
+                }
+            }
+        }
+        out.push(found);
+    }
+    out
+}
+
+/// Kante x–y liegt im selben Netz in einer zu engen Kerbe: das kleinere Teilstück, das nur eine der beiden Seiten
+/// enthält, wird ein eigenes Netz (die Falzkante zu ihm wird aufgeschnitten). Antwort: abgetrennt?
+fn detach(u: &mut Unfold, x: usize, y: usize) -> bool {
+    let n = u.net[x];
+    if u.net[y] != n {
+        return false;
+    }
+    let mut adj: HashMap<usize, Vec<(usize, usize)>> = HashMap::new();
+    for (k, f) in u.folds.iter().enumerate() {
+        if u.net[f.0] == n {
+            adj.entry(f.0).or_default().push((f.1, k));
+            adj.entry(f.1).or_default().push((f.0, k));
+        }
+    }
+    // Baum ab der kleinsten Nummer im Netz
+    let Some(root) = (0..u.net.len()).find(|i| u.net[*i] == n) else { return false };
+    let mut parent: HashMap<usize, (usize, usize)> = HashMap::new();
+    let mut children: HashMap<usize, Vec<usize>> = HashMap::new();
+    let mut seen = vec![false; u.net.len()];
+    seen[root] = true;
+    let mut stack = vec![root];
+    while let Some(v) = stack.pop() {
+        let mut next = adj.get(&v).cloned().unwrap_or_default();
+        next.sort_unstable();
+        for (w, k) in next {
+            if !seen[w] {
+                seen[w] = true;
+                parent.insert(w, (v, k));
+                children.entry(v).or_default().push(w);
+                stack.push(w);
+            }
+        }
+    }
+    let subtree = |top: usize| -> Vec<usize> {
+        let mut out = vec![top];
+        let mut i = 0;
+        while i < out.len() {
+            if let Some(c) = children.get(&out[i]) {
+                out.extend(c.iter().copied());
+            }
+            i += 1;
+        }
+        out
+    };
+    let mut best: Option<(usize, Vec<usize>)> = None;
+    for (v, other) in [(x, y), (y, x)] {
+        if v == root {
+            continue;
+        }
+        let sub = subtree(v);
+        if sub.contains(&other) {
+            continue;
+        }
+        if best.as_ref().is_none_or(|b| sub.len() < b.1.len()) {
+            best = Some((v, sub));
+        }
+    }
+    let Some((top, sub)) = best else { return false };
+    let Some(&(_, k)) = parent.get(&top) else { return false };
+    let id = u.nets;
+    u.nets += 1;
+    for v in sub {
+        u.net[v] = id;
+    }
+    let f = u.folds.remove(k);
+    u.cuts.push(f);
+    u.cuts.sort_unstable();
+    true
+}
+
+/// Netze neu durchnummerieren (ohne Lücken, Reihenfolge wie das erste Dreieck)
+fn compact(u: &mut Unfold) {
+    let mut map: HashMap<usize, usize> = HashMap::new();
+    for n in u.net.iter_mut() {
+        let k = map.len();
+        *n = *map.entry(*n).or_insert(k);
+    }
+    u.nets = map.len();
+}
+
+/// Kleine Netze an eine aufgeschnittene Kante eines anderen Netzes anlegen, wenn sie dort nichts überdecken und
+/// dadurch keine Lasche verloren geht. Kleinste zuerst
+fn merge_small(u: &mut Unfold, t: &[[usize; 3]], tab_h: f64, placed: &mut Vec<Option<(usize, Vec<P2>, P2, P2)>>) {
+    let missing = |pl: &[Option<(usize, Vec<P2>, P2, P2)>]| pl.iter().filter(|x| x.is_none()).count();
+    let mut miss = missing(placed);
+    let pos = |u: &Unfold, tri: usize, v: usize| u.flat[tri][t[tri].iter().position(|x| *x == v).unwrap_or(0)];
+    let third = |u: &Unfold, tri: usize, a: usize, b: usize| u.flat[tri][t[tri].iter().position(|x| *x != a && *x != b).unwrap_or(0)];
+    loop {
+        let mut size = vec![0usize; u.nets];
+        for n in &u.net {
+            size[*n] += 1;
+        }
+        // Kandidaten: (Größe des kleinen Netzes, Kante)
+        let mut cands: Vec<(usize, usize)> = u.cuts.iter().enumerate().filter(|(_, c)| u.net[c.0] != u.net[c.1]).map(|(k, c)| (size[u.net[c.0]].min(size[u.net[c.1]]), k)).collect();
+        cands.sort_unstable();
+        let mut done = false;
+        for (_, k) in cands {
+            let (x0, y0, a, b) = u.cuts[k];
+            // das kleinere Netz wandert
+            let (x, y) = if size[u.net[x0]] <= size[u.net[y0]] { (x0, y0) } else { (y0, x0) };
+            let (from, to) = (u.net[x], u.net[y]);
+            let (qa, qb, pa, pb) = (pos(u, x, a), pos(u, x, b), pos(u, y, a), pos(u, y, b));
+            let (dq, dp) = ([qb[0] - qa[0], qb[1] - qa[1]], [pb[0] - pa[0], pb[1] - pa[1]]);
+            let ang = dp[1].atan2(dp[0]) - dq[1].atan2(dq[0]);
+            let (sn, cs) = ang.sin_cos();
+            let mv = |q: P2| {
+                let (dx, dy) = (q[0] - qa[0], q[1] - qa[1]);
+                [pa[0] + dx * cs - dy * sn, pa[1] + dx * sn + dy * cs]
+            };
+            // muss auf der anderen Seite der Kante landen
+            let side = |q: P2| (pb[0] - pa[0]) * (q[1] - pa[1]) - (pb[1] - pa[1]) * (q[0] - pa[0]);
+            if side(mv(third(u, x, a, b))) * side(third(u, y, a, b)) >= 0.0 {
+                continue;
+            }
+            let moved: Vec<(usize, [P2; 3], [f64; 4])> = (0..t.len()).filter(|i| u.net[*i] == from).map(|i| {
+                let m = u.flat[i].map(mv);
+                (i, m, bbox(&m))
+            }).collect();
+            if (0..t.len()).any(|i| u.net[i] == to && {
+                let bi = bbox(&u.flat[i]);
+                moved.iter().any(|(_, m, mb)| boxes_meet(&bi, mb) && overlap(&u.flat[i], m))
+            }) {
+                continue;
+            }
+            let mut v = u.clone();
+            for (i, m, _) in &moved {
+                v.flat[*i] = *m;
+                v.net[*i] = to;
+            }
+            let c = v.cuts.remove(k);
+            v.folds.push(c);
+            v.folds.sort_unstable();
+            compact(&mut v);
+            let pl = place_tabs(&v, t, tab_h);
+            let m = missing(&pl);
+            if m <= miss {
+                *u = v;
+                *placed = pl;
+                miss = m;
+                done = true;
+                break;
+            }
+        }
+        if !done {
+            break;
+        }
+    }
+}
+
+/// auffalten und Laschen setzen; wo keine Lasche passt, Teilstücke abtrennen und kleine Netze wieder anlegen.
+/// Antwort: Netze und je aufgeschnittener Kante ihre Lasche (oder None)
+#[allow(clippy::type_complexity)]
+fn layout(p: &[V3], t: &[[usize; 3]], tab_h: f64) -> (Unfold, Vec<Option<(usize, Vec<P2>, P2, P2)>>) {
+    let mut u = unfold(p, t);
+    // Kanten in zu engen Kerben: Teilstücke abtrennen, bis jede Kante eine Lasche hat (oder nichts mehr geht)
+    let mut placed = if tab_h > 0.0 { place_tabs(&u, t, tab_h) } else { vec![None; u.cuts.len()] };
+    if tab_h > 0.0 {
+        for _ in 0..50 {
+            let missing: Vec<(usize, usize)> = u.cuts.iter().zip(&placed).filter(|(c, pl)| pl.is_none() && u.net[c.0] == u.net[c.1]).map(|(c, _)| (c.0, c.1)).collect();
+            let mut changed = false;
+            for (x, y) in missing {
+                changed |= detach(&mut u, x, y);
+            }
+            if !changed {
+                break;
+            }
+            placed = place_tabs(&u, t, tab_h);
+        }
+        compact(&mut u);
+        placed = place_tabs(&u, t, tab_h);
+        merge_small(&mut u, t, tab_h, &mut placed);
+    }
+    (u, placed)
+}
+
 // ---------------------------------------------------------------- 3. Bögen
 
 /// Faltnetz rechnen: count_a = Flächen höchstens, band = Breite der Laschen (0 = keine)
@@ -434,7 +655,8 @@ pub fn fold(m: &Welded, vc: &View, o: &WOpts) -> Result<Weave, String> {
     if t.is_empty() {
         return Err("empty".into());
     }
-    let u = unfold(&p, &t);
+    let tab_h = o.band.max(0.0);
+    let (u, placed) = layout(&p, &t, tab_h);
     let mut out = Weave::default();
     // 3D-Vorschau: jedes Dreieck an seinem Platz
     for (i, f) in t.iter().enumerate() {
@@ -468,7 +690,6 @@ pub fn fold(m: &Welded, vc: &View, o: &WOpts) -> Result<Weave, String> {
         }
         sheets[u.net[x]].marks.push(vec![pos(x, a), pos(x, b)]);
     }
-    let tab_h = o.band.max(0.0);
     let mut tabs: Vec<Vec<Vec<P2>>> = vec![vec![]; u.nets];
     let mut no_tab = 0;
     for (k, &(x, y, a, b)) in u.cuts.iter().enumerate() {
@@ -487,30 +708,28 @@ pub fn fold(m: &Welded, vc: &View, o: &WOpts) -> Result<Weave, String> {
         if tab_h <= 0.0 {
             continue;
         }
-        // Lasche an einer Seite; überlappt sie etwas, die andere Seite, dann schmaler versuchen
-        let mut done = false;
-        'try_all: for f in [1.0, 0.6, 0.35] {
-            for tri in [x, y] {
-                let n = u.net[tri];
-                let tab = tab_at(pos(tri, a), pos(tri, b), third(tri, a, b), tab_h * f);
-                let hits = (0..t.len()).any(|i| u.net[i] == n && i != tri && overlap(&u.flat[i], &tab)) || tabs[n].iter().any(|q| overlap(q, &tab));
-                if !hits {
-                    tabs[n].push(tab);
-                    // Falzlinie am Fuß der Lasche
-                    sheets[n].marks.push(vec![pos(tri, a), pos(tri, b)]);
-                    done = true;
-                    break 'try_all;
-                }
+        match &placed[k] {
+            Some((n, tab, pa, pb)) => {
+                tabs[*n].push(tab.clone());
+                // Falzlinie am Fuß der Lasche
+                sheets[*n].marks.push(vec![*pa, *pb]);
             }
-        }
-        if !done {
-            no_tab += 1;
+            None => no_tab += 1,
         }
     }
     for n in 0..u.nets {
         let mut list = std::mem::take(&mut faces[n]);
         list.extend(tabs[n].iter().map(|q| vec![vec![q.clone()]]));
-        let area = polyclip::run(Op::Union, &list).map_err(|_| "clip".to_string())?;
+        // auf ein feines Raster runden: Nachbarn haben sonst Punkte, die nur um Rechenrauschen abweichen
+        let mut area = Err(String::new());
+        for grid in [1e-4, 1e-3, 1e-2] {
+            let snapped: Vec<Multi> = list.iter().map(|m| m.iter().map(|p| p.iter().map(|r| r.iter().map(|q| [(q[0] / grid).round() * grid, (q[1] / grid).round() * grid]).collect()).collect()).collect()).collect();
+            area = polyclip::run(Op::Union, &snapped);
+            if area.is_ok() {
+                break;
+            }
+        }
+        let area = area.map_err(|_| "clip".to_string())?;
         for poly in area {
             let mut it = poly.into_iter();
             if let Some(o) = it.next() {
@@ -676,6 +895,52 @@ mod tests {
                 assert_eq!(x.marks, y.marks);
             }
         }
+    }
+
+    #[test]
+    fn every_cut_edge_gets_a_tab_and_nothing_overlaps() {
+        // a ball with many small faces has tight V-notches; small pieces are cut off and laid on again
+        let m = ball(40.0, 24, 32);
+        let pts: Vec<V3> = (0..m.x.len()).map(|i| [m.x[i], m.y[i], m.z[i]]).collect();
+        let tris: Vec<[usize; 3]> = m.tris.chunks_exact(3).map(|c| [c[0] as usize, c[1] as usize, c[2] as usize]).collect();
+        for faces in [120, 300] {
+            let (p, t) = simplify(&pts, &tris, faces);
+            let (u, placed) = layout(&p, &t, 5.0);
+            assert!(placed.iter().all(|x| x.is_some()), "{faces}");
+            assert_eq!(placed.len(), u.cuts.len());
+            // a tree per net, every edge folded or cut once
+            assert_eq!(u.folds.len(), t.len() - u.nets);
+            assert_eq!(u.folds.len() + u.cuts.len(), t.len() * 3 / 2);
+            // no triangle covers another or a tab of its net, no tab covers another
+            let tabs: Vec<(usize, &Vec<P2>)> = placed.iter().flatten().map(|(n, q, _, _)| (*n, q)).collect();
+            for i in 0..t.len() {
+                for j in i + 1..t.len() {
+                    if u.net[i] == u.net[j] {
+                        assert!(!overlap(&u.flat[i], &u.flat[j]), "{faces}: {i} {j}");
+                    }
+                }
+                for (n, q) in &tabs {
+                    if *n == u.net[i] && overlap(&u.flat[i], q) {
+                        // only the triangle the tab hangs on may touch it (shares the edge, no area)
+                        let shared = u.flat[i].iter().filter(|a| q.iter().any(|b| (a[0] - b[0]).hypot(a[1] - b[1]) < 1e-6)).count();
+                        panic!("{faces}: tab over triangle {i} ({shared} shared points)");
+                    }
+                }
+            }
+            for a in 0..tabs.len() {
+                for b in a + 1..tabs.len() {
+                    assert!(tabs[a].0 != tabs[b].0 || !overlap(tabs[a].1, tabs[b].1), "{faces}: tabs {a} {b}");
+                }
+            }
+            // triangles keep their size after being laid on again
+            for (i, f) in t.iter().enumerate() {
+                let a3 = len(cross(sub(p[f[1]], p[f[0]]), sub(p[f[2]], p[f[0]]))) / 2.0;
+                assert!((area(&u.flat[i]) - a3).abs() < 1e-6);
+            }
+        }
+        // 120 faces of this ball fit on one sheet with every tab
+        let (p, t) = simplify(&pts, &tris, 120);
+        assert_eq!(layout(&p, &t, 5.0).0.nets, 1);
     }
 
     #[test]
