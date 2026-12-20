@@ -192,6 +192,9 @@ mod shadowbox;
 mod layerorn;
 #[path = "../../src-tauri/src/layerscene.rs"]
 mod layerscene;
+#[path = "../../src-tauri/src/centreline.rs"]
+mod centreline;
+mod centrecmd;
 #[path = "../../src-tauri/src/familydeco.rs"]
 #[allow(dead_code)]
 mod familydeco;

@@ -1064,6 +1064,14 @@ fn join(runs: Vec<Run>, reach: f64, near: &Near2, tip_r: f64, tan: f64) -> Vec<R
 /// Bahnen auf der Mittellinie. `passes(tiefste Stelle)` nennt die Zustellungen (negativ, von oben nach unten), `from` ist der
 /// Ort des Fräsers davor, `back(z)` die Strecke, die in der Tiefe z einmal Abheben wert ist (mm).
 /// None = keine Mittellinie (dann die Ringe)
+/// Mittellinie der Fläche für den Befehl „Mittellinie“ (centreline.rs): Knoten [x, y, Abstand zum Rand], Linien
+/// (von, bis, Punkte) und einzelne Punkte (Kreise); nur die winzigen Äste angenäherter Bögen sind schon weg
+pub fn medial_lines(loops: &[Vec<P>]) -> Option<(Vec<P3>, Vec<(usize, usize, Vec<P3>)>, Vec<usize>)> {
+    let (g, _) = medial_axis(loops, 1.0)?;
+    let g = tidy(g, 1.0);
+    Some((g.nodes, g.edges.into_iter().map(|e| (e.a, e.b, e.pts)).collect(), g.dots))
+}
+
 pub fn center_paths(loops: &[Vec<P>], o: &VOptions, from: P, passes: &dyn Fn(f64) -> Vec<f64>, back: &dyn Fn(f64) -> f64) -> Option<Center> {
     let half = (o.angle.clamp(10.0, 170.0) / 2.0) * std::f64::consts::PI / 180.0;
     let tan = jsmath::tan(half);

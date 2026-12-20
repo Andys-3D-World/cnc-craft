@@ -16,7 +16,7 @@ pub const WORKS: &[&str] = &[
     "boolUnion", "boolSubtract", "boolIntersect", "splitByLine", "weldScore", "joinLines", "explode", "simplify", "dedupe", "reverseDir",
     "cutStart", "distributeH", "distributeV", "selectOpen", "selectSameLayer", "selectSameSize", "offset", "fillet", "dogbone", "thickness",
     "array", "copiesOnPath", "patternFill", "perforate", "shear", "scaleRef", "stretch", "splitParts", "centerFix", "heal", "stencilBridge",
-    "textOnPath", "textInShape", "tiles", "keepOut", "relief", "longBoard", "seamSplit", "stlExport", "view3d", "autoModes",
+    "textOnPath", "textInShape", "tiles", "keepOut", "relief", "longBoard", "seamSplit", "stlExport", "view3d", "autoModes", "centreLine",
 ];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -203,6 +203,7 @@ impl App {
             "distributeV" => self.edit_run(|s, sel, _| ec::distribute(s, sel, false)),
             "selectOpen" => self.edit_run(|s, sel, _| ec::select_open(s, sel)),
             "autoModes" => self.edit_run(|s, sel, _| crate::automode::apply(s, sel)),
+            "centreLine" => self.edit_run(crate::centrecmd::apply),
             "selectSameLayer" => self.edit_run(|s, sel, _| ec::select_same_layer(s, sel, &ctx)),
             "selectSameSize" => self.edit_run(|s, sel, _| ec::select_same_size(s, sel)),
             "splitParts" => self.edit_run(|s, sel, seed| ec::split_parts(s, sel, seed)),

@@ -221,6 +221,8 @@ mod shadowbox;
 mod layerorn;
 #[cfg(test)]
 mod layerscene;
+#[cfg(test)]
+mod centreline;
 mod shapebox;
 mod shapeops;
 mod rotarystock;
