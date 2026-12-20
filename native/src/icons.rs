@@ -53,6 +53,9 @@ const TEXT_IN_SHAPE: &str = r#"<path d="M12 21C5.5 16.5 2.5 12.8 2.5 8.8A5 5 0 0
 /// zwei gerade Enden, dazwischen eine geschwungene Kurve
 const BLEND: &str = r#"<path d="M3 19h4M17 5h4"/><path d="M7 19c6 0 4-14 10-14" stroke-dasharray="2.6 2.4"/><circle cx="7" cy="19" r="1.6"/><circle cx="17" cy="5" r="1.6"/>"#;
 
+/// drei Scheiben versetzt übereinander mit Aufhängeloch
+const LAYER_ORN: &str = r#"<circle cx="12" cy="13.5" r="7.5"/><path d="M7.2 19.3a7.5 7.5 0 0 0 9.6 0"/><path d="M5.6 17a7.5 7.5 0 0 0 12.8 0"/><circle cx="12" cy="13.5" r="4"/><circle cx="12" cy="3.6" r="1.6"/>"#;
+
 const HOLE_PATTERNS: &str = r#"<rect x="3.5" y="3.5" width="17" height="17" rx="2"/><circle cx="12" cy="12" r="4"/><circle cx="7" cy="7" r="1"/><circle cx="17" cy="7" r="1"/><circle cx="7" cy="17" r="1"/><circle cx="17" cy="17" r="1"/>"#;
 
 impl Icons {
@@ -67,6 +70,9 @@ impl Icons {
         }
         if name == "blend" {
             return self.paint_own(ctx, p, "blend", BLEND, 1.7, rect, tint);
+        }
+        if name == "layerOrnament" {
+            return self.paint_own(ctx, p, "layerOrnament", LAYER_ORN, 1.7, rect, tint);
         }
         if name == "holePatterns" {
             return self.paint_own(ctx, p, "holePatterns", HOLE_PATTERNS, 1.7, rect, tint);

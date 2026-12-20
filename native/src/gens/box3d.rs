@@ -53,6 +53,9 @@ struct Panel {
     /// Bezugspunkt fürs Auseinanderziehen statt der Mitte der Punkte (alle Felder einer Platte gehen gemeinsam)
     #[serde(default)]
     pivot: Option<P>,
+    /// Gravur immer auf der Oberseite (s = t, nicht gespiegelt) – Grundplatte des Schicht-Anhängers: der Himmel ist innen
+    #[serde(default, rename = "marksTop")]
+    marks_top: bool,
 }
 
 struct Face {
@@ -289,7 +292,7 @@ fn build(panels: &[Panel], t: f64, explode: f64, open: &[f64]) -> (Vec<Face>, V3
         let (lo, hi) = p.pts.iter().fold((f64::MAX, f64::MIN), |(l, h), q| (l.min(q.x), h.max(q.x)));
         // umdrehen geht nur bei einer Platte, die links und rechts gleich ist – sonst käme die Gravur nach innen
         let same = rings.iter().flat_map(|r| r.iter()).all(|q| rings.iter().flat_map(|r| r.iter()).any(|r| (lo + hi - q.x - r.x).abs() < 0.05 && (q.y - r.y).abs() < 0.05));
-        let (outside, turned) = if turned && !same { (!far, false) } else { (far, turned) };
+        let (outside, turned) = if p.marks_top { (true, false) } else if turned && !same { (!far, false) } else { (far, turned) };
         let (faces_too, edges_too) = match p.only.as_deref() {
             Some("faces") => (true, false),
             Some("edges") => (false, true),

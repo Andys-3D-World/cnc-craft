@@ -45,7 +45,7 @@ pub struct Job {
 }
 
 /// Himmel je Thema: Motive und Mond/Sonne (themeSky in themes.ts)
-fn theme_sky(theme: &str) -> (Vec<&'static str>, &'static str) {
+pub(crate) fn theme_sky(theme: &str) -> (Vec<&'static str>, &'static str) {
     match theme {
         "easter" | "spring" => (vec!["butterflies", "flowers"], "sun"),
         "halloween" => (vec!["bats", "stars"], "full"),

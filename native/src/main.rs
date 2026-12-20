@@ -184,6 +184,9 @@ mod slotparts;
 #[path = "../../src-tauri/src/shadowbox.rs"]
 #[allow(dead_code)]
 mod shadowbox;
+// Schicht-Anhänger: Rechnung in src-tauri (dort nur getestet)
+#[path = "../../src-tauri/src/layerorn.rs"]
+mod layerorn;
 #[path = "../../src-tauri/src/familydeco.rs"]
 #[allow(dead_code)]
 mod familydeco;

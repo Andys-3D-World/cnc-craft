@@ -43,6 +43,8 @@ fn job(id: &str) -> Option<Job> {
         "so-deco" => j("slotOrnament", "deco", r#"{"theme":"all","shape":"ball"}"#, View::Part(0)),
         "sb-shape" => j("shadowBox", "shape", r#"{"theme":"all"}"#, View::Stack),
         "sb-scene" => j("shadowBox", "scene", r#"{"theme":"all","shape":"arch"}"#, View::Stack),
+        "lo-shape" => j("layerOrnament", "shape", r#"{"theme":"all","layers":2,"scene":"none"}"#, View::Part(0)),
+        "lo-scene" => j("layerOrnament", "scene", r#"{"theme":"all","layers":2,"rim":"none"}"#, View::Part(1)),
         "ch-shape" => j("candyHolder", "shape", r#"{"theme":"all","build":"layers"}"#, View::Part(0)),
         "ch-topper" => j("candyHolder", "topper", r#"{"theme":"all","build":"layers"}"#, View::Part(0)),
         "ch-deco" => j("candyHolder", "deco", r#"{"theme":"all","build":"layers"}"#, View::Part(0)),

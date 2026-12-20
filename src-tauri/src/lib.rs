@@ -208,6 +208,9 @@ mod rotarysim;
 mod seamsplit;
 mod seasonshapes;
 mod shadowbox;
+// Schicht-Anhänger: rechnet im Fenster des eigenständigen Programms (native/), hier nur die Tests
+#[cfg(test)]
+mod layerorn;
 mod shapebox;
 mod shapeops;
 mod rotarystock;

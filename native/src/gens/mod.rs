@@ -39,6 +39,7 @@ pub mod puzzle;
 pub mod qr;
 pub mod scale;
 pub mod shadow_box;
+pub mod layer_orn;
 pub mod slot_orn;
 pub mod stamp;
 pub mod symbols;
@@ -396,6 +397,7 @@ pub fn all() -> Vec<Box<dyn Generator>> {
         Box::new(orn::Ornament::default()),
         Box::new(slot_orn::SlotOrnament::default()),
         Box::new(shadow_box::ShadowBox::default()),
+        Box::new(layer_orn::LayerOrnament::default()),
         Box::new(family::Family::default()),
         Box::new(letter_topper::LetterTopper::default()),
         Box::new(word_tiles::WordTiles::default()),
