@@ -34,7 +34,12 @@ test("mill G-code from WebAssembly: the same as the cargo fixtures (millgcode-ca
   for (const c of all) {
     const r = rustNow<{ gcode: string; warnings: { text: string }[]; threads: unknown[]; sectionTools: (number | null)[] }>("millgcode_make", { job: c.job });
     assert.ok(r, `${c.name}: no answer`);
-    const got = r.gcode.split("\n"), want = (c.gcode as string).split("\n");
+    const got = r.gcode.split("\n");
+    let want = (c.gcode as string).split("\n");
+    // Mittelgang nach den V-Carve-Ringen (flache Spitze, Issue #32) braucht die Mittellinie (boostvoronoi), die es im
+    // WebAssembly nicht gibt: dort fehlt dieser Block, der Rest muss gleich sein
+    const fin = want.indexOf("(gc.vfinish)");
+    if (fin >= 0 && !got.includes("(gc.vfinish)")) want = [...want.slice(0, fin), ...want.slice(fin + want.length - got.length)];
     assert.equal(got.length, want.length, `${c.name}: number of lines`);
     let n = 0;
     got.forEach((g, i) => {

@@ -25,7 +25,7 @@ use crate::milllead::{dist_to_path, lead_at_point, plan_lead, plan_lead_at_start
 use crate::startheight::{by_stage, resolve, sink, Found, Item as StartItem, Start};
 use crate::pocket::{pocket_paths, pocket_wall_paths, PocketPath};
 use crate::vcarve::{flat_reach, vcarve_paths, VOptions, CLEAR_OVERLAP};
-use crate::vcarveline::{center_paths, Center};
+use crate::vcarveline::{center_finish, center_paths, Center, Run};
 use crate::polyoffset::{offset_polygon, point_in_poly, polygon_area, simplify_polygon, simplify_polyline, P};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -35,6 +35,9 @@ const MM_TO_PIXEL: f64 = 2.0;
 const SAFE_Z: f64 = 5.0;
 /// V-Carve: so hoch (mm) über dem Material fährt der Stichel zur nächsten Bahn
 const CLEAR: f64 = 1.0;
+/// ab diesem Spitzen-Ø (mm) fährt der V-Stichel nach den Ringen einmal die Mitte entlang (Issue #32); darunter ist die Stufe
+/// schmaler als ein Haar
+const V_FINISH_TIP: f64 = 0.3;
 /// wie CAM_SIMPLIFY_MM in cam.ts
 const SIMPLIFY_MM: f64 = 0.005;
 /// wie ARC_TOL in shapeTransform.ts
@@ -2163,6 +2166,18 @@ impl Gen<'_> {
             }
             prev = lz;
         }
+        // flache Spitze: einmal die Mitte entlang, sonst bleiben dort, wo die Ringe enden, Stufen stehen (Issue #32)
+        if !plug && tool.tip_dia >= V_FINISH_TIP {
+            let (feed, plunge) = (self.feed_xy, self.plunge);
+            let back = |z: f64| feed * ((CLEAR - z) / mx(1.0, plunge) + (CLEAR - z) / 1000.0 + 0.005);
+            if let Some(runs) = center_finish(&loops, &o, [0.0, 0.0], &back) {
+                if !runs.is_empty() {
+                    let line = format!("{}\n", self.c("gc.vfinish", &[]));
+                    self.push(&line);
+                    self.center_runs(&runs);
+                }
+            }
+        }
         self.safe();
     }
 
@@ -2176,8 +2191,15 @@ impl Gen<'_> {
             self.w("gcw.vFlat", &[("n", self.n.to_string()), ("d", to_fixed(-c.deepest, 2))]);
         }
         self.passes = v_passes(c.deepest, self.step_z, allow);
+        let runs: Vec<Run> = c.passes.iter().flatten().cloned().collect();
+        self.center_runs(&runs);
+        self.safe();
+    }
+
+    /// Züge auf der Mittellinie fahren (X, Y und Z zugleich)
+    fn center_runs(&mut self, runs: &[Run]) {
         let feed = jsmath::js_round(self.feed_xy);
-        for run in c.passes.iter().flatten() {
+        for run in runs {
             let a = run.pts[0];
             let s = format!("G0 Z{}\nG0 X{} Y{}\n", f2(CLEAR), f3(a[0]), f3(a[1]));
             self.push(&s);
@@ -2200,7 +2222,6 @@ impl Gen<'_> {
                 last = to;
             }
         }
-        self.safe();
     }
 
     /// V-CARVE MIT FLACHEM BODEN (Issue #30): der Schaftfräser räumt vor dem V-Stichel den Teil aus, in dem der Stichel
@@ -4169,6 +4190,90 @@ mod tests {
         // mit Schaftfräser fährt der Stichel viel weniger
         assert!(v_len[1] < v_len[0] * 0.6 && v_len[3] < v_len[2] * 0.8, "{v_len:?}");
         eprintln!("V-bit cut length (rings, rings+clear, middle, middle+clear): {v_len:?}");
+    }
+
+    /// V-Carve mit flacher Spitze (Issue #32): wo die Ringe in der Mitte enden, blieben Stufen bis `step / tan` stehen
+    /// (runde Rippen). Mit dem Gang entlang der Mitte bleibt fast nichts stehen, und nirgends ist es tiefer als richtig
+    #[test]
+    fn flat_tip_vcarve_leaves_no_steps_in_the_middle() {
+        // Keil, der von 0 auf 12 mm breit wird, und ein Bogen-Streifen
+        let wedge = [[20.0, 20.0], [70.0, 26.0], [20.0, 32.0]];
+        let arc: Vec<[f64; 2]> = (0..=40).map(|k| { let a = k as f64 * 3.0f64.to_radians(); [45.0 + 14.0 * a.cos(), 45.0 + 14.0 * a.sin()] })
+            .chain((0..=40).rev().map(|k| { let a = k as f64 * 3.0f64.to_radians(); let r = 14.0 - 2.0 - 3.0 * (k as f64 / 40.0); [45.0 + r * a.cos(), 45.0 + r * a.sin()] })).collect();
+        let px = |l: &[[f64; 2]]| l.iter().map(|p| [p[0] * MM_TO_PIXEL, p[1] * MM_TO_PIXEL]).collect::<Vec<_>>();
+        let loops: Vec<Vec<P>> = vec![wedge.to_vec(), arc.clone()];
+        let half = (45.0f64).to_radians().tan();
+        let dist = |p: P, l: &[P]| -> f64 {
+            let mut d = f64::INFINITY;
+            for i in 0..l.len() {
+                let (a, b) = (l[i], l[(i + 1) % l.len()]);
+                let (vx, vy) = (b[0] - a[0], b[1] - a[1]);
+                let t = (((p[0] - a[0]) * vx + (p[1] - a[1]) * vy) / (vx * vx + vy * vy)).clamp(0.0, 1.0);
+                d = d.min(hypot2(p[0] - a[0] - t * vx, p[1] - a[1] - t * vy));
+            }
+            d
+        };
+        let (cell, x0, y0) = (0.05, 15.0, 15.0);
+        let (nx, ny) = ((60.0 / cell) as usize, (50.0 / cell) as usize);
+        let at = |i: usize, j: usize| [x0 + i as f64 * cell, y0 + j as f64 * cell];
+        for (tip, want_finish) in [(1.0, true), (0.2, false)] {
+            let tip_r = tip / 2.0;
+            let vbit = Tool { name: "V90".into(), cone: true, angle: 90.0, tip_dia: tip, diameter: 20.0, raw_diameter: 20.0, step_z: 2.0, ..tool() };
+            let shapes: Vec<Shape> = loops.iter().map(|l| { let mut s = square("vcarve"); (s.points, s.depth, s.tool) = (px(l), -8.0, Some(0)); s }).collect();
+            let mut j = job(shapes);
+            j.tools = vec![vbit];
+            j.texts.insert("gc.vfinish".into(), "--- finish ---".into());
+            let g = generate(&j).unwrap();
+            assert_eq!(g.contains("--- finish ---"), want_finish, "tip {tip}");
+            let mut h = vec![0.0f64; nx * ny];
+            let mut p = [0.0f64; 3];
+            for l in g.lines() {
+                let q = p;
+                for w in l.split_whitespace() {
+                    let v = |w: &str| w[1..].parse::<f64>().ok();
+                    match w.as_bytes()[0] { b'X' => p[0] = v(w).unwrap_or(p[0]), b'Y' => p[1] = v(w).unwrap_or(p[1]), b'Z' => p[2] = v(w).unwrap_or(p[2]), _ => {} }
+                }
+                if !l.starts_with("G1") || p[2].min(q[2]) >= 0.0 { continue; }
+                let seg = hypot2(hypot2(p[0] - q[0], p[1] - q[1]), p[2] - q[2]);
+                let n = (seg / (cell * 0.5)).ceil().max(1.0) as usize;
+                for k in 0..=n {
+                    let t = k as f64 / n as f64;
+                    let c = [q[0] + (p[0] - q[0]) * t, q[1] + (p[1] - q[1]) * t, q[2] + (p[2] - q[2]) * t];
+                    let reach = tip_r + (-c[2]) * half;
+                    let (i0, i1) = (((c[0] - reach - x0) / cell).floor().max(0.0) as usize, (((c[0] + reach - x0) / cell).ceil() as usize).min(nx - 1));
+                    let (j0, j1) = (((c[1] - reach - y0) / cell).floor().max(0.0) as usize, (((c[1] + reach - y0) / cell).ceil() as usize).min(ny - 1));
+                    for jj in j0..=j1 { for ii in i0..=i1 {
+                        let w = at(ii, jj);
+                        let z = c[2] + (hypot2(w[0] - c[0], w[1] - c[1]) - tip_r).max(0.0) / half;
+                        let k = jj * nx + ii;
+                        if z < h[k] { h[k] = z; }
+                    } }
+                }
+            }
+            // richtige Fläche bei flacher Spitze: tiefste Mitte im Umkreis tip_r, Tiefe (Abstand − tip_r) / tan
+            let dd: Vec<f64> = (0..nx * ny).map(|k| { let w = at(k % nx, k / nx); loops.iter().find(|l| point_in_poly(w[0], w[1], l)).map_or(f64::NEG_INFINITY, |l| dist(w, l)) }).collect();
+            let r = (tip_r / cell).round() as i64;
+            let (mut left, mut deep) = (0.0f64, 0.0f64);
+            for k in 0..nx * ny {
+                if dd[k] < 2.0 * cell { continue; }
+                let (i, jj) = ((k % nx) as i64, (k / nx) as i64);
+                let mut m = dd[k];
+                for b in -r..=r { for a in -r..=r {
+                    if a * a + b * b > r * r { continue; }
+                    let (x, y) = (i + a, jj + b);
+                    if x >= 0 && y >= 0 && (x as usize) < nx && (y as usize) < ny { m = m.max(dd[y as usize * nx + x as usize]); }
+                } }
+                let ideal = -((m - tip_r).max(0.0) / half).min(8.0);
+                left = left.max(h[k] - ideal);
+                deep = deep.max(ideal - h[k]);
+            }
+            eprintln!("tip {tip}: left {left:.3} mm, too deep {deep:.3} mm");
+            if want_finish {
+                assert!(left < 0.04, "material left {left:.3} mm");
+            }
+            // die Soll-Fläche ist auf dem Raster geschätzt (tiefste Mitte nur an Rasterpunkten): bis 0,7 Zellen zu flach
+            assert!(deep < 0.06, "too deep {deep:.3} mm (tip {tip})");
+        }
     }
 
     fn texts() -> HashMap<String, String> {

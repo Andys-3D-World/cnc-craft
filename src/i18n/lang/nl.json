@@ -5184,6 +5184,7 @@
   "mode.drill": "Boren",
   "mode.face": "Vlakken",
   "gc.vcarve": "--- Vorm {n}: V-Carve ({k} contouren) ---",
+  "gc.vfinish": "V-Carve: één keer door het midden (maakt de traptreden van de platte punt glad)",
   "gc.vplug": "--- Vorm {n}: inlegplug ({k} contouren) ---",
   "gcw.vNeedsVbit": "Vorm {n}: V-Carve/inleg heeft een V-frees met hoek nodig – kies die bij het gereedschap (overgeslagen).",
   "gcw.vEmpty": "Vorm {n}: geen V-Carve-banen – zijn de contouren gesloten?",

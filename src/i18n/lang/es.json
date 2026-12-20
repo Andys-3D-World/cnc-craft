@@ -5184,6 +5184,7 @@
   "mode.drill": "Taladrar",
   "mode.face": "Planeado",
   "gc.vcarve": "--- Forma {n}: V-Carve ({k} contornos) ---",
+  "gc.vfinish": "V-Carve: una pasada por el centro (alisa los escalones de la punta plana)",
   "gc.vplug": "--- Forma {n}: tapón de incrustación ({k} contornos) ---",
   "gcw.vNeedsVbit": "Forma {n}: V-Carve/incrustación necesita una broca en V con ángulo – elígela en la herramienta (omitida).",
   "gcw.vEmpty": "Forma {n}: sin trayectorias V-Carve – ¿están cerrados los contornos?",

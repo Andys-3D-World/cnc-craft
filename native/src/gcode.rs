@@ -1205,7 +1205,7 @@ impl Job<'_> {
         let (foreign, table) = (extra.foreign, extra.table);
         let st = self.settings;
         let tx = self.tx;
-        const TEXTS: [&str; 39] = ["gc.vclear", "gc.unitMm", "gc.absolute", "gc.safeZ", "gc.tool", "gc.spindleOn", "gc.spinUp", "gc.feed", "gc.shape", "gc.tab", "gc.ramp",
+        const TEXTS: [&str; 40] = ["gc.vclear", "gc.vfinish", "gc.unitMm", "gc.absolute", "gc.safeZ", "gc.tool", "gc.spindleOn", "gc.spinUp", "gc.feed", "gc.shape", "gc.tab", "gc.ramp",
             "gc.cutData", "gc.circleTooSmall", "gc.toolTooBig", "gc.spindleOff", "gc.park", "gc.end", "gc.toolList", "gc.toolListItem", "gc.toolChange", "gc.helix",
             "gc.finish", "gc.face", "gc.drill", "gc.peck", "gc.chamfer", "gc.thread", "gc.vcarve", "gc.vplug", "gc.skin", "gc.skinCutAll", "gc.skinCut", "gc.flute",
             "gc.trochoid", "gc.rest", "gc.restNone", "gc.toolLoad", "gc.start", "gc.knife"];

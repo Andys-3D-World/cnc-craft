@@ -5360,6 +5360,7 @@
   "mode.drill": "Bohren",
   "mode.face": "Planen",
   "gc.vcarve": "--- Form {n}: V-Carve ({k} Konturen) ---",
+  "gc.vfinish": "V-Carve: einmal die Mitte entlang (glättet die Stufen der flachen Spitze)",
   "gc.vplug": "--- Form {n}: Inlay-Stecker ({k} Konturen) ---",
   "gcw.vNeedsVbit": "Form {n}: V-Carve/Inlay braucht einen V-Stichel mit Winkel – im Werkzeug-Feld auswählen (übersprungen).",
   "gcw.vEmpty": "Form {n}: keine V-Carve-Bahnen – sind die Konturen geschlossen?",

@@ -5360,6 +5360,7 @@
   "mode.drill": "Drill",
   "mode.face": "Facing",
   "gc.vcarve": "--- Shape {n}: V-carve ({k} contours) ---",
+  "gc.vfinish": "V-carve: once along the middle (smooths the steps of the flat tip)",
   "gc.vplug": "--- Shape {n}: inlay plug ({k} contours) ---",
   "gcw.vNeedsVbit": "Shape {n}: V-carve/inlay needs a V-bit with an angle – choose one in the tool picker (skipped).",
   "gcw.vEmpty": "Shape {n}: no V-carve paths – are the contours closed?",

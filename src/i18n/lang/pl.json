@@ -5184,6 +5184,7 @@
   "mode.drill": "Wiercenie",
   "mode.face": "Planowanie",
   "gc.vcarve": "--- Kształt {n}: V-Carve ({k} konturów) ---",
+  "gc.vfinish": "V-Carve: jeden przejazd środkiem (wygładza stopnie płaskiego czubka)",
   "gc.vplug": "--- Kształt {n}: czop intarsji ({k} konturów) ---",
   "gcw.vNeedsVbit": "Kształt {n}: V-Carve/intarsja wymaga frezu V z kątem – wybierz go w narzędziu (pominięto).",
   "gcw.vEmpty": "Kształt {n}: brak ścieżek V-Carve – czy kontury są zamknięte?",

@@ -5184,6 +5184,7 @@
   "mode.drill": "Percer",
   "mode.face": "Surfaçage",
   "gc.vcarve": "--- Forme {n} : V-Carve ({k} contours) ---",
+  "gc.vfinish": "V-Carve : un passage au milieu (lisse les marches de la pointe plate)",
   "gc.vplug": "--- Forme {n} : bouchon d’incrustation ({k} contours) ---",
   "gcw.vNeedsVbit": "Forme {n} : V-Carve/incrustation nécessite une fraise en V avec angle – choisissez-la dans l’outil (ignorée).",
   "gcw.vEmpty": "Forme {n} : aucun parcours V-Carve – les contours sont-ils fermés ?",

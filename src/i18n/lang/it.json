@@ -5184,6 +5184,7 @@
   "mode.drill": "Forare",
   "mode.face": "Spianatura",
   "gc.vcarve": "--- Forma {n}: V-Carve ({k} contorni) ---",
+  "gc.vfinish": "V-Carve: una passata lungo il centro (leviga i gradini della punta piatta)",
   "gc.vplug": "--- Forma {n}: tassello intarsio ({k} contorni) ---",
   "gcw.vNeedsVbit": "Forma {n}: V-Carve/intarsio richiede una fresa a V con angolo – sceglila nell’utensile (saltata).",
   "gcw.vEmpty": "Forma {n}: nessun percorso V-Carve – i contorni sono chiusi?",

@@ -1189,6 +1189,50 @@ pub fn center_paths(loops: &[Vec<P>], o: &VOptions, from: P, passes: &dyn Fn(f64
     Some(out)
 }
 
+/// SCHLICHTGANG NACH DEN RINGEN (Issue #32): Die Ringe aus vcarve.rs liegen `step` auseinander, jeder auf seiner Tiefe. In
+/// der Mitte eines Strichs endet jeder tiefere Ring etwas früher. Bei spitzem Stichel trifft sich der Kegel von beiden
+/// Seiten genau auf der richtigen Tiefe, bei flacher Spitze aber bleibt dort, wo die Ringe enden, eine Stufe von bis zu
+/// `step / tan` stehen – runde Rippen alle paar Zehntel bis Millimeter. Dieser Gang fährt einmal die Mittellinie mit der
+/// richtigen Tiefe ab (nur wo der Strich schmaler als der flache Boden ist; den Boden räumen die Ringe flach) und nimmt
+/// die Stufen mit. Er schneidet höchstens diesen Rest, daher ohne Zustellungen. None = keine Mittellinie
+pub fn center_finish(loops: &[Vec<P>], o: &VOptions, from: P, back: &dyn Fn(f64) -> f64) -> Option<Vec<Run>> {
+    let half = (o.angle.clamp(10.0, 170.0) / 2.0) * std::f64::consts::PI / 180.0;
+    let tan = jsmath::tan(half);
+    let tip_r = o.tip_dia.max(0.0) / 2.0;
+    let cone_h = ((o.tool_dia.max(o.tip_dia + 0.1) / 2.0 - tip_r) / tan).max(0.1);
+    let max_d = o.max_depth.min(cone_h);
+    if !(max_d > 0.0) || o.outside {
+        return None;
+    }
+    let (g, _) = medial_axis(loops, tan)?;
+    let g = tidy(g, tan);
+    // nur die Mitte der Striche, die schmaler als der flache Boden sind
+    let r_flat = tip_r + max_d * tan;
+    let (mut g, above) = split_at(&g, r_flat);
+    let mut up = above.into_iter();
+    g.edges.retain(|_| !up.next().unwrap_or(true));
+    let low: Vec<usize> = g.dots.iter().copied().filter(|&n| g.nodes[n][2] <= r_flat + 1e-9).collect();
+    g.dots = low;
+    // Abstand zum Rand -> Tiefe; was über der Oberfläche liegt (Strich schmaler als die Spitze), fällt weg
+    let z_of = |p: &mut P3| p[2] = ((tip_r - p[2]) / tan).max(-max_d);
+    g.nodes.iter_mut().for_each(z_of);
+    for e in &mut g.edges {
+        e.pts.iter_mut().for_each(z_of);
+    }
+    let (mut s, up) = split_at(&g, 0.0);
+    let mut k = up.iter().zip(&s.edges).map(|(u, e)| !*u && e.pts.iter().any(|p| p[2] < -1e-6)).collect::<Vec<_>>().into_iter();
+    s.edges.retain(|_| k.next().unwrap());
+    s.dots.retain(|&n| g.nodes[n][2] < -1e-6);
+    let deepest = s.edges.iter().flat_map(|e| &e.pts).map(|p| p[2]).chain(s.dots.iter().map(|&n| s.nodes[n][2])).fold(0.0, f64::min);
+    if deepest > -1e-4 {
+        return Some(vec![]);
+    }
+    let near = Near2::new(loops, r_flat);
+    let mut pos = from;
+    let runs = walk(&s, &mut pos, back(deepest));
+    Some(join(runs, back(deepest), &near, tip_r, tan))
+}
+
 /// nicht tiefer als z: wo die Linie darunter geht, läuft sie auf z weiter (ohne überflüssige Punkte)
 fn clamp(pts: &[P3], z: f64) -> Vec<P3> {
     if pts.iter().all(|p| p[2] >= z) {
