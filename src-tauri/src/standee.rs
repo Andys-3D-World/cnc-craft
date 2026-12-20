@@ -160,8 +160,7 @@ fn ring_area(r: &[XY]) -> f64 {
     let n = r.len();
     (0..n).map(|i| r[i][0] * r[(i + 1) % n][1] - r[(i + 1) % n][0] * r[i][1]).sum::<f64>() / 2.0
 }
-/// Fläche (Löcher abgezogen) – nur für die Tests
-#[cfg_attr(not(test), allow(dead_code))]
+/// Fläche (Löcher abgezogen)
 pub fn area(m: &Multi) -> f64 {
     m.iter().map(|p| p.iter().enumerate().map(|(i, r)| if i == 0 { ring_area(r).abs() } else { -ring_area(r).abs() }).sum::<f64>()).sum()
 }
@@ -652,6 +651,47 @@ fn biggest_ring(m: &Multi) -> Option<Vec<XY>> {
     (r.len() >= 3).then_some(r)
 }
 
+/// Alles, was `m` auf dem Weg senkrecht nach oben bis `top` überstreicht (Weg des Fotos beim Einschieben)
+fn sweep_up(m: &Multi, top: f64) -> Multi {
+    let b = bounds(m);
+    if m.is_empty() || !(b.x1 > b.x0) {
+        return Vec::new();
+    }
+    let n = (((b.x1 - b.x0) / 0.3).ceil() as usize).clamp(8, 4000);
+    // tiefster Punkt jeder senkrechten Linie (None = dort keine Fläche)
+    let low: Vec<(f64, Option<f64>)> = (0..=n)
+        .map(|i| {
+            let x = b.x0 + (b.x1 - b.x0) * i as f64 / n as f64;
+            let mut y_min: Option<f64> = None;
+            for r in m.iter().flat_map(|p| p.first()) {
+                for k in 0..r.len() {
+                    let (p, q) = (r[k], r[(k + 1) % r.len()]);
+                    if (p[0] - x) * (q[0] - x) <= 0.0 && p[0] != q[0] {
+                        let y = p[1] + (q[1] - p[1]) * (x - p[0]) / (q[0] - p[0]);
+                        y_min = Some(y_min.map_or(y, |v: f64| v.min(y)));
+                    }
+                }
+            }
+            (x, y_min)
+        })
+        .collect();
+    let mut parts = vec![m.clone()];
+    let mut cur: Vec<XY> = Vec::new();
+    for (i, &(x, y)) in low.iter().enumerate() {
+        if let Some(y) = y {
+            cur.push([x, y]);
+        }
+        if (y.is_none() || i == low.len() - 1) && cur.len() >= 2 {
+            let (x0, x1) = (cur[0][0], cur[cur.len() - 1][0]);
+            cur.push([x1, top]);
+            cur.push([x0, top]);
+            parts.push(poly(std::mem::take(&mut cur)));
+        } else if y.is_none() {
+            cur.clear();
+        }
+    }
+    un(&parts)
+}
 fn pts_of(m: &Multi) -> impl Iterator<Item = &XY> {
     m.iter().flat_map(|p| p.iter().flat_map(|r| r.iter()))
 }
@@ -851,20 +891,21 @@ pub fn standee(o: &StandeeOptions, text: &OrnamentText) -> Standee {
     if n_layers > 1 && !opening.is_empty() {
         let lap = ((w - 2.5) / 2.0).clamp(1.0, 3.0);
         photo_tight = (w - 2.5) / 2.0 < 2.0;
-        let pic = grow(&opening, lap, false);
+        // Fenster fürs Foto: Öffnung des Rahmens und größere Löcher der Figur (z. B. in den Ringen),
+        // damit das Foto überall durchscheint; Abstand zum Außenrand bleibt
+        let min_hole = (area(&opening) * 0.01).max(40.0);
+        let holes: Multi = diff(&outer, &front).into_iter().filter(|p| ring_area(&p[0]).abs() >= min_hole).collect();
+        let window = un(&[opening.clone(), holes]);
+        let pic = inter(&grow(&window, lap, false), &inset(&outer, 2.5));
         let pb = bounds(&pic);
         photo = Some([pb.x1 - pb.x0, pb.y1 - pb.y0]);
         if n_layers == 3 {
-            let pocket = grow(&opening, lap + 0.5, false);
-            let kb = bounds(&pocket);
-            // Kanal nach oben erst ab der breitesten Stelle der Tasche: darunter würde er das Band seitlich durchtrennen
-            let widest = pocket.iter().flat_map(|p| p.first()).flat_map(|r| r.iter()).filter(|q| q[0] <= kb.x0 + 0.05 || q[0] >= kb.x1 - 0.05).map(|q| q[1]).fold(kb.y0, f64::max);
-            let chan = rect(kb.x0, widest, kb.x1, all_b.y1 + 20.0);
-            let mut middle = diff(&outer, &un(&[pocket, chan]));
-            // Stufen (Tannenbaum, Wolke) können über dem Kanal kleine Reste lassen: nur das U bleibt
-            if middle.len() > 1 {
-                middle = biggest(&middle);
-            }
+            let pocket = inter(&grow(&window, lap + 0.5, false), &inset(&outer, 2.0));
+            // alles, was das Foto beim Einschieben von oben überstreicht, ist frei
+            let mut middle = diff(&outer, &sweep_up(&pocket, all_b.y1 + 20.0));
+            // Reste neben Stufen (Tannenbaum, Wolke): nur ordentliche Stücke bleiben (werden mit verleimt)
+            let big = middle.iter().map(|p| ring_area(&p[0]).abs()).fold(0.0, f64::max);
+            middle.retain(|p| ring_area(&p[0]).abs() >= big * 0.25);
             layers.push(Piece { name: "middle", cut: middle, ..Default::default() });
         }
         layers.push(Piece { name: "back", cut: outer.clone(), lines: outline_lines(&pic), ..Default::default() });
@@ -1023,6 +1064,24 @@ mod tests {
             assert_eq!(r.layers.len(), 2);
             assert!((r.slot_w - (2.0 * o.t + o.play)).abs() < 1e-9);
         }
+    }
+
+    /// rings sticking out past the heart: the photo also shows inside the rings (not bare wood),
+    /// the photo still slides in from the top and stays inside the outline
+    #[test]
+    fn photo_reaches_into_the_figure() {
+        let photo_of = |fig: &str| {
+            let mut o = opts("heart", fig, "none");
+            o.photo = "slide".into();
+            let r = standee(&o, &OrnamentText::default());
+            assert!(r.layers[1].cut.iter().all(|p| p.len() == 1), "{fig}: middle pieces open at the top");
+            let outer = solid(&r.layers[0].cut);
+            assert!(r.layers[2].lines.iter().flat_map(|l| &l.pts).all(|q| in_region(&outer, q[0], q[1])));
+            r.photo.unwrap()
+        };
+        let plain = photo_of("none");
+        let rings = photo_of("rings");
+        assert!(rings[0] > plain[0] + 5.0, "{rings:?} {plain:?}");
     }
 
     #[test]
