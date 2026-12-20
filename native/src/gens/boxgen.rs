@@ -51,10 +51,15 @@ struct Opts {
     magnet: f64,
     /// Baukasten: Beschriftung der Schubladen, mit Komma getrennt, von oben links nach unten rechts
     labels: String,
+    /// … ihre Schrift, fett, größte Höhe (mm) und bei Umriss-Schriften Fläche („engrave“) oder Umriss („score“)
+    label_font: String,
+    label_bold: bool,
+    label_h: f64,
+    label_inner: String,
 }
 
 fn defaults() -> Opts {
-    Opts { w: 100.0, d: 80.0, h: 50.0, inner: false, t: 3.0, finger: 9.0, kerf: 0.1, kind: "closed".into(), nx: 1.0, ny: 2.0, overhang: 5.0, shelves: 2.0, radius: 15.0, sides: 6.0, tool: 0.0, rows: 3.0, cols: 2.0, cells: String::new(), rowsz: Vec::new(), colsz: Vec::new(), top: "none".into(), toph: 40.0, drx: 1.0, dry: 1.0, base: "none".into(), baseh: 15.0, magnet: 0.0, labels: String::new() }
+    Opts { w: 100.0, d: 80.0, h: 50.0, inner: false, t: 3.0, finger: 9.0, kerf: 0.1, kind: "closed".into(), nx: 1.0, ny: 2.0, overhang: 5.0, shelves: 2.0, radius: 15.0, sides: 6.0, tool: 0.0, rows: 3.0, cols: 2.0, cells: String::new(), rowsz: Vec::new(), colsz: Vec::new(), top: "none".into(), toph: 40.0, drx: 1.0, dry: 1.0, base: "none".into(), baseh: 15.0, magnet: 0.0, labels: String::new(), label_font: crate::textshape::SINGLE_LINE_FONT.into(), label_bold: false, label_h: 10.0, label_inner: "engrave".into() }
 }
 
 pub struct BoxGen {
@@ -102,6 +107,13 @@ impl Opts {
         }
         if !(o.toph.is_finite() && o.toph >= 0.0) {
             o.toph = 0.0;
+        }
+        o.label_h = if o.label_h.is_finite() { o.label_h.clamp(3.0, 30.0) } else { 10.0 };
+        if o.label_font.trim().is_empty() {
+            o.label_font = crate::textshape::SINGLE_LINE_FONT.into();
+        }
+        if !LABEL_INNERS.contains(&o.label_inner.as_str()) {
+            o.label_inner = "engrave".into();
         }
         if !KIT_BASES.contains(&o.base.as_str()) {
             o.base = "none".into();
@@ -170,10 +182,43 @@ fn magnet_warn(b: &Opts, ps: &[Panel], tx: &crate::texts::Texts) -> Vec<String> 
 /// so viele Zeichen fasst die Beschriftung der Schubladen
 const MAX_LABELS: usize = 400;
 
-/// Baukasten: Beschriftung je Schublade als Gravur (Einzellinien-Schrift) auf der Front, unter dem Griffloch, mittig;
-/// Reihenfolge der Fronten von oben links nach unten rechts. Ergebnis: Linien je Platte (Platten-Maße) und wie viele
-/// Texte keinen Platz fanden (unter 3 mm Schrifthöhe)
-fn drawer_labels(ps: &[Panel], labels: &str) -> (Vec<(usize, Vec<Vec<[f64; 2]>>)>, usize) {
+/// wie der Text einer Umriss-Schrift graviert wird (Texte orn.inner.*)
+const LABEL_INNERS: [&str; 2] = ["engrave", "score"];
+
+/// Beschriftung einer Schubladen-Front (Platten-Maße): Einzellinien-Schrift als offene Linien, Umriss-Schrift als Fläche
+struct LabelMark {
+    idx: usize,
+    lines: Vec<Vec<[f64; 2]>>,
+    area: crate::polyclip::Multi,
+}
+
+impl LabelMark {
+    /// Ringe für die 3D-Ansicht (gefüllt nach gerade/ungerade): Striche als schmale Streifen, Fläche wie sie ist,
+    /// bei „score“ der Umriss als Strich
+    fn rings3d(&self, inner: &str) -> Vec<Vec<[f64; 2]>> {
+        let mut out = if self.lines.is_empty() { vec![] } else { strokes(&self.lines, 0.3) };
+        let rings = self.area.iter().flatten();
+        if inner == "score" {
+            let closed: Vec<Vec<[f64; 2]>> = rings.map(|r| r.iter().chain(r.first()).copied().collect()).collect();
+            out.extend(strokes(&closed, 0.2));
+        } else {
+            out.extend(rings.cloned());
+        }
+        out
+    }
+}
+
+struct Labels {
+    marks: Vec<LabelMark>,
+    /// Texte ohne Platz (unter 3 mm Schrifthöhe)
+    small: usize,
+    /// die Schrift fehlt, Ersatzschrift genommen
+    missing: bool,
+}
+
+/// Baukasten: Beschriftung je Schublade als Gravur auf der Front, unter dem Griffloch, mittig, höchstens `label_h` hoch;
+/// Reihenfolge der Fronten von oben links nach unten rechts
+fn drawer_labels(ps: &[Panel], o: &Opts) -> Result<Labels, crate::fontlib::Fail> {
     let mut fronts: Vec<usize> = (0..ps.len()).filter(|&i| ps[i].name == "drPlate" && ps[i].at.is_some()).collect();
     let key = |i: &usize| ps[*i].at.as_ref().map(|a| (a.o[2], a.o[0])).unwrap_or_default();
     // oben zuerst (z groß), dann von links (x klein); kleine Rechen-Unterschiede zählen als gleiche Reihe
@@ -181,8 +226,8 @@ fn drawer_labels(ps: &[Panel], labels: &str) -> (Vec<(usize, Vec<Vec<[f64; 2]>>)
         let ((za, xa), (zb, xb)) = (key(a), key(b));
         if (za - zb).abs() > 0.5 { zb.total_cmp(&za) } else { xa.total_cmp(&xb) }
     });
-    let (mut out, mut small) = (Vec::new(), 0);
-    for (i, txt) in fronts.into_iter().zip(labels.split(',').map(str::trim)) {
+    let mut out = Labels { marks: Vec::new(), small: 0, missing: false };
+    for (i, txt) in fronts.into_iter().zip(o.labels.split(',').map(str::trim)) {
         if txt.is_empty() {
             continue;
         }
@@ -192,21 +237,35 @@ fn drawer_labels(ps: &[Panel], labels: &str) -> (Vec<(usize, Vec<Vec<[f64; 2]>>)
         let top = pn.holes.iter().flatten().flat_map(|h| h.iter().map(|q| q.y)).fold(pn.h, f64::min);
         let room = top - 2.0 * margin;
         let wide = pn.w - 4.0 * margin;
-        let p = crate::textshape::TextParams { text: txt.into(), font: crate::textshape::SINGLE_LINE_FONT.into(), height_mm: 10.0, align: "center".into(), line_spacing: 140.0, ..Default::default() };
-        let t = crate::textshape::trace(crate::textshape::FontSrc::SingleLine, &p).unwrap_or_default();
+        let p = crate::textshape::TextParams { height_mm: 10.0, ..crate::textshape::plate_params(txt, &o.label_font, o.label_bold, 140.0) };
+        let (t, missing) = crate::fontlib::trace(&p, true)?;
+        out.missing |= missing;
         if t.loops.is_empty() || t.width <= 0.0 || t.height <= 0.0 {
             continue;
         }
-        // höchstens 10 mm hoch, sonst so groß, wie Höhe und Breite erlauben
-        let k = (room / t.height).min(wide / t.width).min(1.0);
-        if !(k * 10.0 >= 3.0) {
-            small += 1;
+        // höchstens so hoch wie eingestellt (10 mm Schrift = Faktor 1), sonst so groß, wie Höhe und Breite erlauben
+        let k = (room / t.height).min(wide / t.width).min(o.label_h / 10.0);
+        if !(k * 10.0 >= 3.0 - 1e-9) {
+            out.small += 1;
             continue;
         }
         let (dx, dy) = (pn.w / 2.0 - k * t.width / 2.0, margin + room / 2.0 - k * t.height / 2.0);
-        out.push((i, t.loops.iter().map(|l| l.iter().map(|q| [dx + k * q[0], dy + k * q[1]]).collect()).collect()));
+        let place = |l: &Vec<[f64; 2]>| -> Vec<[f64; 2]> { l.iter().map(|q| [dx + k * q[0], dy + k * q[1]]).collect() };
+        let mut m = LabelMark { idx: i, lines: Vec::new(), area: Vec::new() };
+        if t.closed.iter().any(|c| !c) {
+            m.lines = t.loops.iter().filter(|l| l.len() >= 2).map(place).collect();
+        } else {
+            // Umrisse: Buchstaben mit Löchern (o, e …) über gerade/ungerade zu einer Fläche
+            let rings: Vec<crate::polyclip::Multi> = t.loops.iter().filter(|l| l.len() >= 3).map(|l| vec![vec![place(l)]]).collect();
+            m.area = match rings.len() {
+                0 => Vec::new(),
+                1 => rings.into_iter().flatten().collect(),
+                _ => crate::polyclip::run(crate::polyclip::Op::Xor, &rings).unwrap_or_default(),
+            };
+        }
+        out.marks.push(m);
     }
-    (out, small)
+    Ok(out)
 }
 
 /// offene Linien als schmale Vierecke (halbe Breite `hw`) – so zeigt die 3D-Ansicht eine Strich-Gravur
@@ -392,9 +451,9 @@ impl Generator for BoxGen {
         let mut v = serde_json::to_value(&ps).unwrap_or(json!([]));
         // Beschriftung der Schubladen: als schmale Streifen (Gravur) auf der Front
         if b.kind == "kit" {
-            for (i, lines) in drawer_labels(&ps, &b.labels).0 {
-                if let Some(pn) = v.get_mut(i) {
-                    pn["marks"] = json!(strokes(&lines, 0.3).iter().map(|r| r.iter().map(|q| json!({ "x": q[0], "y": q[1] })).collect::<Vec<_>>()).collect::<Vec<_>>());
+            for m in drawer_labels(&ps, &b).map(|l| l.marks).unwrap_or_default() {
+                if let Some(pn) = v.get_mut(m.idx) {
+                    pn["marks"] = json!(m.rings3d(&b.label_inner).iter().map(|r| r.iter().map(|q| json!({ "x": q[0], "y": q[1] })).collect::<Vec<_>>()).collect::<Vec<_>>());
                 }
             }
         }
@@ -438,6 +497,10 @@ impl Generator for BoxGen {
         take_num(&s, "baseh", &mut o.baseh, 0.0, f64::MAX);
         take_num(&s, "magnet", &mut o.magnet, 0.0, 30.0);
         take_text(&s, "labels", &mut o.labels, MAX_LABELS);
+        take_text(&s, "labelFont", &mut o.label_font, 100);
+        take_bool(&s, "labelBold", &mut o.label_bold);
+        take_num(&s, "labelH", &mut o.label_h, 3.0, 30.0);
+        take_enum(&s, "labelInner", &mut o.label_inner, &LABEL_INNERS);
         if let Some(c) = s.get("cells").and_then(Value::as_str) {
             o.cells = c.chars().filter(|c| matches!(c, 'd' | 'o' | 'l' | 'r')).take(100).collect();
         }
@@ -454,7 +517,7 @@ impl Generator for BoxGen {
         json!({
             "w": o.w, "d": o.d, "h": o.h, "inner": o.inner, "t": o.t, "finger": o.finger, "lid": LIDDED.contains(&o.kind.as_str()), "kerf": o.kerf,
             "type": o.kind, "nx": o.nx, "ny": o.ny, "overhang": o.overhang, "shelves": o.shelves, "radius": o.radius, "sides": o.sides, "tool": o.tool,
-            "rows": o.rows, "cols": o.cols, "cells": o.cells, "rowsz": o.rowsz, "colsz": o.colsz, "top": o.top, "toph": o.toph, "drx": o.drx, "dry": o.dry, "base": o.base, "baseh": o.baseh, "magnet": o.magnet, "labels": o.labels,
+            "rows": o.rows, "cols": o.cols, "cells": o.cells, "rowsz": o.rowsz, "colsz": o.colsz, "top": o.top, "toph": o.toph, "drx": o.drx, "dry": o.dry, "base": o.base, "baseh": o.baseh, "magnet": o.magnet, "labels": o.labels, "labelFont": o.label_font, "labelBold": o.label_bold, "labelH": o.label_h, "labelInner": o.label_inner,
         })
         .to_string()
     }
@@ -493,6 +556,16 @@ impl Generator for BoxGen {
             if o.cells.is_empty() || o.cells.contains('d') {
                 text(ui, tx.t("box.labels"), &mut o.labels, MAX_LABELS);
                 hint(ui, tx.t("box.labelsTip"));
+                if !o.labels.trim().is_empty() {
+                    ui.label(tx.t("text.font"));
+                    crate::textwin::font_combo(ui, tx, "bx-lf", &mut o.label_font);
+                    ui.end_row();
+                    num(ui, tx.t("box.labelH"), &mut o.label_h, 3.0, 30.0, 1.0, "mm");
+                    if o.label_font != crate::textshape::SINGLE_LINE_FONT {
+                        check(ui, tx.t("text.bold"), &mut o.label_bold);
+                        pick(ui, tx, "bx-li", tx.t("ch.inner"), &mut o.label_inner, &LABEL_INNERS, "orn.inner.");
+                    }
+                }
             }
             if o.cells.contains('l') || o.cells.contains('r') {
                 num(ui, tx.t("box.magnet"), &mut o.magnet, 0.0, 30.0, 1.0, "mm");
@@ -557,15 +630,25 @@ impl Generator for BoxGen {
         let mut parts = panel_parts(&ps, &tx.t("box.title"), c.bed[0]);
         let mut warn = magnet_warn(&b, &ps, tx);
         if b.kind == "kit" {
-            let (marks, small) = drawer_labels(&ps, &b.labels);
-            for (i, lines) in marks {
-                // dieselbe Verschiebung wie der Umriss der Platte
-                let (Some(q), Some(o)) = (parts[i].lines.first().and_then(|l| l.pts.first()), ps[i].pts.first()) else { continue };
-                let d = [q[0] - o.x, q[1] - o.y];
-                parts[i].lines.extend(lines.into_iter().map(|l| Line::open(l.iter().map(|q| [q[0] + d[0], q[1] + d[1]]).collect(), "engrave")));
-            }
-            if small > 0 {
-                warn.push(tx.tv("box.labelsSmall", &[("n", small.to_string())]));
+            match drawer_labels(&ps, &b) {
+                Ok(l) => {
+                    for m in &l.marks {
+                        // dieselbe Verschiebung wie der Umriss der Platte
+                        let (Some(q), Some(o)) = (parts[m.idx].lines.first().and_then(|l| l.pts.first()), ps[m.idx].pts.first()) else { continue };
+                        let d = [q[0] - o.x, q[1] - o.y];
+                        parts[m.idx].lines.extend(m.lines.iter().map(|l| Line::open(l.iter().map(|q| [q[0] + d[0], q[1] + d[1]]).collect(), "engrave")));
+                        let mode = if b.label_inner == "score" { "engrave" } else { "engraveArea" };
+                        parts[m.idx].lines.extend(super::boxkit::area_lines(&m.area, d).into_iter().map(|l| Line { mode, ..l }));
+                    }
+                    if l.small > 0 {
+                        warn.push(tx.tv("box.labelsSmall", &[("n", l.small.to_string())]));
+                    }
+                    if l.missing {
+                        warn.push(tx.tv("text.fontMissing", &[("font", b.label_font.clone()), ("fallback", crate::textshape::FALLBACK_FONT.into())]));
+                    }
+                }
+                Err(crate::fontlib::Fail::Load(e)) => warn.push(tx.tv("text.fontLoadError", &[("e", e)])),
+                Err(_) => warn.push(tx.t("nat.fontsMissing")),
             }
         }
         Out {
@@ -640,7 +723,8 @@ mod tests {
         let o = g.build(&ctx(&tx));
         assert!(o.warn.is_empty(), "{:?}", o.warn);
         let ps = box_panels(&g.o.norm().calc());
-        let (marks, small) = drawer_labels(&ps, &g.o.labels);
+        let l = drawer_labels(&ps, &g.o.norm()).unwrap();
+        let (marks, small): (Vec<(usize, Vec<Vec<[f64; 2]>>)>, usize) = (l.marks.iter().map(|m| (m.idx, m.lines.clone())).collect(), l.small);
         assert_eq!((marks.len(), small), (3, 0), "the empty entry leaves one drawer blank");
         // first label on the top left front, the last one on the bottom right front
         let at = |i: usize| ps[i].at.as_ref().unwrap().o;
@@ -672,6 +756,46 @@ mod tests {
         g.load(r#"{"type":"kit","rows":3,"cells":"dddddd","labels":"A very long label that cannot fit on such a low drawer front at all"}"#);
         let o = g.build(&ctx(&tx));
         assert_eq!(o.warn.len(), 1, "{:?}", o.warn);
+        // a smaller height limit makes the text smaller
+        let tall = |h: f64| {
+            let mut g = BoxGen::default();
+            g.load(&format!(r#"{{"type":"kit","w":160,"d":120,"h":120,"rows":2,"cols":2,"cells":"dddd","labels":"M3","labelH":{h}}}"#));
+            let b = g.o.norm();
+            let ps = box_panels(&b.calc());
+            let l = drawer_labels(&ps, &b).unwrap();
+            let ys: Vec<f64> = l.marks[0].lines.iter().flatten().map(|q| q[1]).collect();
+            ys.iter().cloned().fold(f64::MIN, f64::max) - ys.iter().cloned().fold(f64::MAX, f64::min)
+        };
+        let (h5, h10) = (tall(5.0), tall(10.0));
+        assert!((h10 / h5 - 2.0).abs() < 0.05, "{h5} {h10}");
+    }
+
+    /// an outline font gives a filled area (engraved as an area) or its outline (scored); bold and font are saved
+    #[test]
+    fn kit_drawer_labels_can_use_an_outline_font() {
+        let tx = Texts::new("en");
+        let mut g = BoxGen::default();
+        g.load(r#"{"type":"kit","w":160,"d":120,"h":120,"rows":2,"cols":2,"cells":"dddd","labels":"Bolts, Nuts","labelFont":"Open Sans","labelBold":true}"#);
+        let b = g.o.norm();
+        let ps = box_panels(&b.calc());
+        let l = drawer_labels(&ps, &b).unwrap();
+        assert_eq!(l.marks.len(), 2);
+        assert!(l.marks.iter().all(|m| m.lines.is_empty() && !m.area.is_empty()));
+        let o = g.build(&ctx(&tx));
+        let count = |o: &Out, mode: &str| o.parts.iter().flat_map(|p| &p.lines).filter(|l| l.mode == mode).count();
+        assert!(count(&o, "engraveArea") > 0 && count(&o, "engrave") == 0, "{:?}", o.warn);
+        // the area sits inside its front, below the grip
+        for m in &l.marks {
+            let pn = &ps[m.idx];
+            let grip = pn.holes.iter().flatten().flat_map(|h| h.iter().map(|q| q.y)).fold(f64::INFINITY, f64::min);
+            assert!(m.area.iter().flatten().flatten().all(|q| q[0] > 0.0 && q[0] < pn.w && q[1] > 0.0 && q[1] < grip));
+            assert!(!m.rings3d("engrave").is_empty() && !m.rings3d("score").is_empty());
+        }
+        g.o.label_inner = "score".into();
+        let o = g.build(&ctx(&tx));
+        assert!(count(&o, "engrave") > 0 && count(&o, "engraveArea") == 0);
+        let saved: Value = serde_json::from_str(&g.save()).unwrap();
+        assert_eq!((saved["labelFont"].as_str(), saved["labelBold"].as_bool(), saved["labelInner"].as_str()), (Some("Open Sans"), Some(true), Some("score")));
     }
 
     #[test]
@@ -682,7 +806,7 @@ mod tests {
         g.load(r#"{"lid":true,"type":"nonsense"}"#);
         assert_eq!(g.o.kind, "closed");
         let mut keys: Vec<String> = TYPES.iter().flat_map(|k| [format!("box.type.{k}"), format!("box.tdesc.{k}")]).collect();
-        keys.extend(["box.type", "box.w", "box.d", "box.h", "box.inner", "box.t", "box.finger", "box.nx", "box.ny", "box.overhang", "box.shelves", "box.rows", "box.cols", "box.cells", "box.cell.d", "box.cell.o", "box.cell.l", "box.cell.r", "box.rowsz", "box.colsz", "box.rowsMm", "box.colsMm", "box.top", "box.top.none", "box.top.hinge", "box.top.lift", "box.toph", "box.drx", "box.dry", "gen.3d.p.drDiv", "box.base", "box.base.none", "box.base.feet", "box.base.plinth", "box.baseh", "box.magnet", "box.magnetTip", "box.magnetSkip", "box.labels", "box.labelsTip", "box.labelsSmall", "gen.3d.p.kitFoot", "gen.3d.p.kitPlinth", "gen.3d.p.kitStop", "box.cellsTip", "box.radius", "box.sides",
+        keys.extend(["box.type", "box.w", "box.d", "box.h", "box.inner", "box.t", "box.finger", "box.nx", "box.ny", "box.overhang", "box.shelves", "box.rows", "box.cols", "box.cells", "box.cell.d", "box.cell.o", "box.cell.l", "box.cell.r", "box.rowsz", "box.colsz", "box.rowsMm", "box.colsMm", "box.top", "box.top.none", "box.top.hinge", "box.top.lift", "box.toph", "box.drx", "box.dry", "gen.3d.p.drDiv", "box.base", "box.base.none", "box.base.feet", "box.base.plinth", "box.baseh", "box.magnet", "box.magnetTip", "box.magnetSkip", "box.labels", "box.labelsTip", "box.labelsSmall", "box.labelH", "text.font", "text.bold", "ch.inner", "orn.inner.engrave", "orn.inner.score", "text.fontMissing", "text.fontLoadError", "nat.fontsMissing", "gen.3d.p.kitFoot", "gen.3d.p.kitPlinth", "gen.3d.p.kitStop", "box.cellsTip", "box.radius", "box.sides",
             "box.tool", "box.kerf", "box.info", "box.hint", "box.tooSmall", "box.done", "box.dice.minH", "box.dice.angle", "fbx.err.toolThick"].map(String::from));
         assert!(crate::gens::boxkit::missing(&keys).is_empty(), "{:?}", crate::gens::boxkit::missing(&keys));
     }
