@@ -406,6 +406,33 @@ fn kit_sizes(ui: &mut egui::Ui, tx: &crate::texts::Texts, o: &mut Opts) {
 }
 
 /// Baukasten: ein Knopf je Fach, so angeordnet wie vorne am Schrank; Klick wechselt Schublade ↔ offen
+/// fertige Baukasten-Beispiele (Texte box.ex.<name>, Beschriftung box.ex.<name>.labels)
+const KIT_EXAMPLES: [&str; 4] = ["screws", "spices", "charge", "doors"];
+
+/// Werte eines Beispiels (ohne Material: Stärke, Finger, Fräser, Schnittspalt bleiben wie eingestellt)
+fn kit_example(name: &str, tx: &crate::texts::Texts) -> Value {
+    let labels = |k: &str| tx.t(&format!("box.ex.{k}.labels"));
+    match name {
+        "screws" => json!({ "w": 240, "d": 150, "h": 200, "rows": 4, "cols": 3, "cells": "dddddddddddd", "labels": labels("screws"), "labelH": 8 }),
+        "spices" => json!({ "w": 300, "d": 90, "h": 220, "rows": 3, "cols": 2, "cells": "oooooo", "lip": 25, "hang": 8, "labels": labels("spices"), "labelH": 10 }),
+        "charge" => json!({ "w": 260, "d": 160, "h": 180, "rows": 2, "cols": 3, "cells": "oooddd", "cable": 14, "grip": "notch" }),
+        _ => json!({ "w": 200, "d": 160, "h": 240, "rows": 2, "cols": 2, "cells": "lrdd", "magnet": 6, "base": "feet", "baseh": 15, "grip": "knob", "knob": 4 }),
+    }
+}
+
+/// Beispiel laden: alles andere auf Anfang, Material wie eingestellt
+fn apply_example(o: &mut Opts, name: &str, tx: &crate::texts::Texts) {
+    let mut v = kit_example(name, tx);
+    v["type"] = json!("kit");
+    v["inner"] = json!(false);
+    for (k, x) in [("t", o.t), ("finger", o.finger), ("kerf", o.kerf), ("tool", o.tool)] {
+        v[k] = json!(x);
+    }
+    let mut g = BoxGen::default();
+    g.load(&v.to_string());
+    *o = g.o;
+}
+
 fn kit_cells(ui: &mut egui::Ui, tx: &crate::texts::Texts, o: &mut Opts) {
     let n = o.norm();
     let (rows, cols) = (n.rows as usize, n.cols as usize);
@@ -621,6 +648,23 @@ impl Generator for BoxGen {
             grip_fields(ui, tx, o);
         }
         if k == "kit" {
+            // fertige Beispiele: eine Zeile Knöpfe über beide Spalten
+            let pickd = super::form::wide(ui, "kit-examples", |ui| {
+                ui.add_space(2.0);
+                ui.label(egui::RichText::new(tx.t("box.ex")).size(11.5));
+                let mut pickd = None;
+                ui.horizontal_wrapped(|ui| {
+                    for e in KIT_EXAMPLES {
+                        if ui.button(tx.t(&format!("box.ex.{e}"))).on_hover_text(tx.t("box.exTip")).clicked() {
+                            pickd = Some(e);
+                        }
+                    }
+                });
+                pickd
+            });
+            if let Some(e) = pickd {
+                apply_example(o, e, tx);
+            }
             num(ui, tx.t("box.rows"), &mut o.rows, 1.0, 10.0, 1.0, "");
             num(ui, tx.t("box.cols"), &mut o.cols, 1.0, 10.0, 1.0, "");
             kit_cells(ui, tx, o);
@@ -1028,6 +1072,36 @@ mod tests {
         assert_eq!(serde_json::from_str::<Value>(&g.save()).unwrap()["lip"].as_f64(), Some(15.0));
     }
 
+    /// every example builds without warnings, keeps the material settings and uses what it is meant to show
+    #[test]
+    fn kit_examples_build_cleanly_and_keep_the_material() {
+        let tx = Texts::new("de");
+        for e in KIT_EXAMPLES {
+            let mut g = BoxGen::default();
+            g.load(r#"{"type":"closed","t":4,"finger":12,"kerf":0.15,"tool":0,"hang":5,"labels":"old"}"#);
+            apply_example(&mut g.o, e, &tx);
+            let b = g.o.norm();
+            assert_eq!(b.kind, "kit");
+            assert_eq!((b.t, b.finger, b.kerf), (4.0, 12.0, 0.15), "{e}");
+            let out = g.build(&ctx(&tx));
+            assert!(out.warn.is_empty(), "{e}: {:?}", out.warn);
+            let ps = box_panels(&b.calc());
+            let has = |n: &str| ps.iter().any(|p| p.name == n);
+            match e {
+                "screws" => assert_eq!(drawer_labels(&ps, &b).unwrap().marks.len(), 12),
+                "spices" => {
+                    assert_eq!(ps.iter().filter(|p| p.name == "kitLip").count(), 6);
+                    assert_eq!(drawer_labels(&ps, &b).unwrap().marks.len(), 6);
+                    assert!(b.hang > 0.0);
+                }
+                "charge" => {
+                    assert!(b.cable > 0.0 && b.labels.is_empty() && b.hang == 0.0, "old values are gone");
+                }
+                _ => assert!(has("kitStop") && has("kitFoot") && has("kitDoor")),
+            }
+        }
+    }
+
     /// lips of open cells are labelled too, in the same top-left-first order, above their tabs
     #[test]
     fn kit_lips_get_labels() {
@@ -1082,7 +1156,7 @@ mod tests {
         g.load(r#"{"lid":true,"type":"nonsense"}"#);
         assert_eq!(g.o.kind, "closed");
         let mut keys: Vec<String> = TYPES.iter().flat_map(|k| [format!("box.type.{k}"), format!("box.tdesc.{k}")]).collect();
-        keys.extend(["box.type", "box.w", "box.d", "box.h", "box.inner", "box.t", "box.finger", "box.nx", "box.ny", "box.overhang", "box.shelves", "box.rows", "box.cols", "box.cells", "box.cell.d", "box.cell.o", "box.cell.l", "box.cell.r", "box.rowsz", "box.colsz", "box.rowsMm", "box.colsMm", "box.top", "box.top.none", "box.top.hinge", "box.top.lift", "box.toph", "box.drx", "box.dry", "gen.3d.p.drDiv", "box.base", "box.base.none", "box.base.feet", "box.base.plinth", "box.baseh", "box.magnet", "box.magnetTip", "box.magnetSkip", "box.labels", "box.labelsTip", "box.labelsSmall", "box.labelH", "box.hang", "box.hangTip", "box.hangSkip", "box.grip", "box.grip.slot", "box.grip.notch", "box.grip.knob", "box.grip.none", "box.knob", "box.knobTip", "box.stack", "box.stackTip", "box.cable", "box.cableTip", "box.cableSkip", "box.lip", "box.lipTip", "box.lipSkip", "gen.sec.parts", "box.parts.show", "box.parts.sum", "box.parts.sheets", "gen.3d.p.kitLip", "gen.3d.p.kitPeg", "text.font", "text.bold", "ch.inner", "orn.inner.engrave", "orn.inner.score", "text.fontMissing", "text.fontLoadError", "nat.fontsMissing", "gen.3d.p.kitFoot", "gen.3d.p.kitPlinth", "gen.3d.p.kitStop", "box.cellsTip", "box.radius", "box.sides",
+        keys.extend(["box.type", "box.w", "box.d", "box.h", "box.inner", "box.t", "box.finger", "box.nx", "box.ny", "box.overhang", "box.shelves", "box.rows", "box.cols", "box.cells", "box.cell.d", "box.cell.o", "box.cell.l", "box.cell.r", "box.rowsz", "box.colsz", "box.rowsMm", "box.colsMm", "box.top", "box.top.none", "box.top.hinge", "box.top.lift", "box.toph", "box.drx", "box.dry", "gen.3d.p.drDiv", "box.base", "box.base.none", "box.base.feet", "box.base.plinth", "box.baseh", "box.magnet", "box.magnetTip", "box.magnetSkip", "box.labels", "box.labelsTip", "box.labelsSmall", "box.labelH", "box.hang", "box.hangTip", "box.hangSkip", "box.grip", "box.grip.slot", "box.grip.notch", "box.grip.knob", "box.grip.none", "box.knob", "box.knobTip", "box.stack", "box.stackTip", "box.cable", "box.cableTip", "box.cableSkip", "box.lip", "box.lipTip", "box.lipSkip", "gen.sec.parts", "box.parts.show", "box.ex", "box.exTip", "box.ex.screws", "box.ex.spices", "box.ex.charge", "box.ex.doors", "box.ex.screws.labels", "box.ex.spices.labels", "box.parts.sum", "box.parts.sheets", "gen.3d.p.kitLip", "gen.3d.p.kitPeg", "text.font", "text.bold", "ch.inner", "orn.inner.engrave", "orn.inner.score", "text.fontMissing", "text.fontLoadError", "nat.fontsMissing", "gen.3d.p.kitFoot", "gen.3d.p.kitPlinth", "gen.3d.p.kitStop", "box.cellsTip", "box.radius", "box.sides",
             "box.tool", "box.kerf", "box.info", "box.hint", "box.tooSmall", "box.done", "box.dice.minH", "box.dice.angle", "fbx.err.toolThick"].map(String::from));
         assert!(crate::gens::boxkit::missing(&keys).is_empty(), "{:?}", crate::gens::boxkit::missing(&keys));
     }
