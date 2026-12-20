@@ -192,6 +192,77 @@ pub fn set(text: &str, path: &str, value: &str) -> String {
     out
 }
 
+// ------------------------------------------------------------------ Achse als zweiter Motor
+
+/// letzte Zeile eines Eintrags samt seiner Kinder
+fn block_end(nodes: &[Node], n: &Node) -> usize {
+    let pre = format!("{}/", n.path);
+    nodes.iter().filter(|m| m.path.starts_with(&pre)).map(|m| m.line).max().unwrap_or(n.line)
+}
+
+/// Motoren einer Achse (`motor0`, `motor1` …)
+fn motors_of(nodes: &[Node], axis: &str) -> Vec<Node> {
+    let pre = format!("axes/{axis}/");
+    nodes.iter().filter(|n| n.path.strip_prefix(&pre).is_some_and(|r| r.starts_with("motor") && !r.contains('/'))).cloned().collect()
+}
+
+/// Kann Achse `from` (z. B. a) zweiter Motor von `to` (z. B. y) werden? `from` hat genau einen Motor, `to` genau einen
+pub fn can_be_motor_of(text: &str, from: &str, to: &str) -> bool {
+    let (f, t) = (from.to_ascii_lowercase(), to.to_ascii_lowercase());
+    if f == t {
+        return false;
+    }
+    let nodes = parse(text);
+    let one = |ax: &str| {
+        let m = motors_of(&nodes, ax);
+        m.len() == 1 && m[0].path.ends_with("/motor0")
+    };
+    one(&f) && one(&t)
+}
+
+/// Achse `from` auflösen und ihren Motor (mit Treiber und Endschaltern) als `motor1` unter Achse `to` einsetzen –
+/// z. B. A wird Y2. Der Abschnitt der alten Achse fällt weg, sonst steuerte FluidNC dieselben Anschlüsse zweimal.
+/// Alles andere bleibt Zeichen für Zeichen. None = geht nicht (siehe can_be_motor_of)
+pub fn axis_to_motor(text: &str, from: &str, to: &str) -> Option<String> {
+    if !can_be_motor_of(text, from, to) {
+        return None;
+    }
+    let (f, t) = (from.to_ascii_lowercase(), to.to_ascii_lowercase());
+    let nodes = parse(text);
+    let fa = nodes.iter().find(|n| n.path == format!("axes/{f}"))?;
+    let fm = motors_of(&nodes, &f).remove(0);
+    let tm = motors_of(&nodes, &t).remove(0);
+    let lines: Vec<&str> = text.split('\n').collect();
+    // Motor-Block neu einrücken und umbenennen
+    let (ms, me) = (fm.line, block_end(&nodes, &fm));
+    let mut moved: Vec<String> = vec![];
+    for (j, l) in lines[ms..=me].iter().enumerate() {
+        let ind = l.len() - l.trim_start_matches(' ').len();
+        if l.trim().is_empty() {
+            moved.push(l.to_string());
+            continue;
+        }
+        let ni = (ind + tm.indent).saturating_sub(fm.indent);
+        let mut nl = format!("{}{}", " ".repeat(ni), &l[ind..]);
+        if j == 0 {
+            nl = format!("{}motor1{}", " ".repeat(ni), &l[ind + fm.key.len()..]);
+        }
+        moved.push(nl);
+    }
+    let at = block_end(&nodes, &tm) + 1;
+    let (as_, ae) = (fa.line, block_end(&nodes, fa));
+    let mut out: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
+    // erst den hinteren Teil ändern, damit die vorderen Zeilennummern gelten
+    if at > ae {
+        out.splice(at..at, moved);
+        out.drain(as_..=ae);
+    } else {
+        out.drain(as_..=ae);
+        out.splice(at..at, moved);
+    }
+    Some(out.join("\n"))
+}
+
 // ------------------------------------------------------------------ Anschlüsse (Pins)
 
 /// Ein Anschluss wie `gpio.36:low:pu`
@@ -292,6 +363,38 @@ mod tests {
     use super::*;
 
     const CFG: &str = "board: PiBot V588\nname:  PiBot V588 IO Test YAML\n# comment\n\ni2c0:\n   scl_pin: gpio.13\nprobe:\n  pin: gpio.47:low   # touch plate\n  check_mode_start: true\naxes:\n  shared_stepper_disable_pin: NO_PIN\n  x:\n    steps_per_mm: 800.000\n    homing:\n      cycle: 2\n    motor0:\n      limit_neg_pin: gpio.42:low\n      standard_stepper:\n        step_pin: I2SO.2\n        direction_pin: I2SO.1\n  y:\n    steps_per_mm: 800.000\nLaser:\n  pwm_hz: 5000\n  speed_map: 0=0.000% 255=100.000%\n";
+
+    const TWO: &str = "axes:\n  x:\n    motor0:\n      limit_neg_pin: gpio.42:low\n  y:\n    steps_per_mm: 80\n    motor0:\n      limit_neg_pin: gpio.41:low\n      tmc_2209:\n        direction_pin: I2SO.4\n  z:\n    motor0:\n      limit_neg_pin: gpio.40\n  # A axis\n  a:\n    steps_per_mm: 80\n    motor0:\n      limit_neg_pin: gpio.37:low\n      standard_stepper:\n        step_pin: I2SO.13\n        direction_pin: I2SO.12\nprobe:\n  pin: gpio.47\n";
+
+    #[test]
+    fn axis_a_becomes_second_y_motor() {
+        assert!(can_be_motor_of(TWO, "a", "Y"));
+        assert!(!can_be_motor_of(TWO, "a", "a"));
+        let out = axis_to_motor(TWO, "a", "y").unwrap();
+        assert!(!has(&out, "axes/a"));
+        assert_eq!(get(&out, "axes/y/motor1/limit_neg_pin").as_deref(), Some("gpio.37:low"));
+        assert_eq!(get(&out, "axes/y/motor1/standard_stepper/step_pin").as_deref(), Some("I2SO.13"));
+        assert_eq!(get(&out, "axes/y/motor0/tmc_2209/direction_pin").as_deref(), Some("I2SO.4"));
+        assert_eq!(get(&out, "axes/z/motor0/limit_neg_pin").as_deref(), Some("gpio.40"));
+        assert_eq!(get(&out, "probe/pin").as_deref(), Some("gpio.47"));
+        assert!(out.contains("      tmc_2209:\n        direction_pin: I2SO.4\n    motor1:\n      limit_neg_pin: gpio.37:low\n"), "{out}");
+        assert!(out.contains("# A axis"), "comments stay");
+        // now Y has two motors: no second move
+        assert!(!can_be_motor_of(&out, "z", "y"));
+        assert!(axis_to_motor(&out, "z", "y").is_none());
+    }
+
+    #[test]
+    fn axis_before_target_and_other_indent() {
+        // moving X (above) into Z, and a target with 3-space steps
+        let t = "axes:\n   x:\n      motor0:\n         pulloff_mm: 1\n   z:\n      motor0:\n         pulloff_mm: 2\n";
+        let out = axis_to_motor(t, "x", "z").unwrap();
+        assert_eq!(out, "axes:\n   z:\n      motor0:\n         pulloff_mm: 2\n      motor1:\n         pulloff_mm: 1\n");
+        // CRLF stays
+        let crlf = t.replace('\n', "\r\n");
+        let o2 = axis_to_motor(&crlf, "x", "z").unwrap();
+        assert_eq!(o2, out.replace('\n', "\r\n"));
+    }
 
     #[test]
     fn reads_values_paths_and_children() {

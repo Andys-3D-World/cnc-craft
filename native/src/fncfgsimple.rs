@@ -231,6 +231,33 @@ pub fn show(ui: &mut egui::Ui, tx: &Texts, text: &mut String, st: &mut Simple, o
         c.num_row(ui, &format!("{ax}/max_travel_mm"), "fs.travel", "mm");
         c.flag_row(ui, &format!("{ax}/soft_limits"), "fs.soft", false);
 
+        // diese Achse als zweiten Motor einer anderen Achse nutzen (z. B. A → Y2), Endschalter zieht mit um
+        let me = c.st.axis.clone();
+        // nur zu X, Y, Z – und nicht von X oder Y aus (dort wäre der Knopf eher ein Versehen)
+        let xyz = |k: &str| matches!(k.to_ascii_lowercase().as_str(), "x" | "y" | "z");
+        let from_ok = !matches!(me.to_ascii_lowercase().as_str(), "x" | "y");
+        let targets: Vec<String> = list.iter().filter(|t| from_ok && xyz(t) && y::can_be_motor_of(c.text, &me, t)).cloned().collect();
+        if !targets.is_empty() {
+            let (l, h) = (tx.t("fs.asMotor"), tx.tv("fs.asMotorHint", &[("axis", me.to_ascii_uppercase())]));
+            let w = targets.len() as f32 * 44.0 + 10.0;
+            let mut pick = None;
+            look::set_row(ui, &l, &h, w, |ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                for t in targets.iter().rev() {
+                    if chip(ui, &format!("→ {}2", t.to_ascii_uppercase()), false, on).on_hover_text(tx.tv("fs.asMotorTip", &[("from", me.to_ascii_uppercase()), ("to", t.to_ascii_uppercase())])).clicked() {
+                        pick = Some(t.clone());
+                    }
+                }
+            });
+            if let Some(t) = pick {
+                if let Some(n) = y::axis_to_motor(c.text, &me, &t) {
+                    *c.text = n;
+                    c.st.bufs.clear();
+                    c.st.axis = t;
+                }
+            }
+        }
+
         // Referenzfahrt
         sub(ui, &tx.t("fs.home"));
         let mut cyc: Vec<(String, String)> = vec![("0".into(), tx.t("fs.off"))];
@@ -320,7 +347,7 @@ mod tests {
     fn texts_in_all_languages() {
         let keys = [
             "fs.view.simple", "fs.view.text", "fs.sec.machine", "fs.name", "fs.nameHint", "fs.mustHome", "fs.mustHomeHint", "fs.checkLimits",
-            "fs.checkLimitsHint", "fs.sec.axes", "fs.steps", "fs.stepsHint", "fs.rate", "fs.rateHint", "fs.acc", "fs.accHint", "fs.travel",
+            "fs.checkLimitsHint", "fs.asMotor", "fs.asMotorHint", "fs.asMotorTip", "fs.sec.axes", "fs.steps", "fs.stepsHint", "fs.rate", "fs.rateHint", "fs.acc", "fs.accHint", "fs.travel",
             "fs.travelHint", "fs.soft", "fs.softHint", "fs.home", "fs.cycle", "fs.cycleHint", "fs.off", "fs.dir", "fs.dirHint", "fs.minus", "fs.plus",
             "fs.mpos", "fs.mposHint", "fs.seek", "fs.seekHint", "fs.feed", "fs.feedHint", "fs.motor", "fs.motorN", "fs.reverse", "fs.reverseHint",
             "fs.runAmps", "fs.runAmpsHint", "fs.holdAmps", "fs.holdAmpsHint", "fs.micro", "fs.microHint", "fs.limNeg", "fs.limPos", "fs.limAll",
