@@ -77,6 +77,9 @@ pub struct BoxOptions {
     /// Schubladen: Ø des Lochs für die Knauf-Schraube (mm)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub knob: Option<f64>,
+    /// Baukasten: Ø eines Kabellochs unten in der Rückwand jedes Fachs ohne Schublade (0 / fehlt: keins)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cable: Option<f64>,
     /// Baukasten: stapelbar – zwei Schlitze oben und unten an derselben Stelle, dazu zwei Steckzapfen (nur ohne Aufsatz und Unterbau)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stack: Option<bool>,
@@ -1391,6 +1394,19 @@ fn kit_panels(o: &BoxOptions) -> Vec<Panel> {
             panels.extend(drawer.into_iter().map(|pn| Panel { name: name(&pn.name), at: pn.at.map(|a| move_place(&a, &ident, [x0 + c, t, z0])), ..pn }));
         }
     }
+    // Kabellöcher: in offenen Fächern und Türfächern unten mittig in der Rückwand (z. B. für Ladekabel)
+    if let Some(cd) = o.cable.filter(|v| v.is_finite() && *v >= 3.0) {
+        for r in 0..rows {
+            for col in 0..cols {
+                if kit_cell(o, rows - 1 - r, col) == 'd' {
+                    continue;
+                }
+                let (x0, x1) = edge(col, cols, wi, &fc);
+                let (z0, z1) = edge(r, rows, hi, &fr);
+                cable_hole(&mut panels, [x0, x1, z0, z1], d, t, cd / 2.0);
+            }
+        }
+    }
     // Stapeln: Schlitze in Deckel- und Bodenplatte mitten in der linken und rechten Spalte (eine Spalte: bei ¼ und ¾), quer zur
     // Front; die Zapfen (2 t hoch) stecken halb im Deckel des unteren und halb im Boden des oberen Kastens
     let plain = |k: &Option<String>| k.as_deref().is_none_or(|v| v == "none");
@@ -1419,6 +1435,35 @@ fn kit_panels(o: &BoxOptions) -> Vec<Panel> {
         join_top(&mut panels, top, [w / 2.0, d / 2.0, h - t / 2.0], h, t, mx(t, o.finger));
     }
     panels
+}
+
+/// Kabelloch (Halbmesser `cr`) unten mittig im Fach x0..x1 / z0..z1 der Rückwand; 3 mm Holz zum Fachboden und zu den
+/// Seiten, kein Treffer mit Löchern, die schon da sind (Schlitze, Schlüssellöcher). Passt es nicht: keins
+fn cable_hole(panels: &mut [Panel], [x0, x1, z0, z1]: [f64; 4], d: f64, t: f64, cr: f64) -> bool {
+    let (x, z) = ((x0 + x1) / 2.0, z0 + 3.0 + cr);
+    if 2.0 * cr + 6.0 > x1 - x0 || 2.0 * cr + 6.0 > z1 - z0 {
+        return false;
+    }
+    for pn in panels.iter_mut().filter(|pn| pn.name == "shelfBack") {
+        let Some(at) = pn.at else { continue };
+        let (lx, ly, sn) = local(&at, [x, d - t / 2.0, z]);
+        if !(sn > 0.0 && sn < t && lx - cr > 0.0 && lx + cr < pn.w && ly - cr > 0.0 && ly + cr < pn.h) {
+            continue;
+        }
+        let free = pn.holes.iter().flatten().all(|h| {
+            let (hx0, hx1) = h.iter().fold((f64::MAX, f64::MIN), |(a, b), q| (a.min(q.x), b.max(q.x)));
+            let (hy0, hy1) = h.iter().fold((f64::MAX, f64::MIN), |(a, b), q| (a.min(q.y), b.max(q.y)));
+            lx + cr + 1.0 < hx0 || lx - cr - 1.0 > hx1 || ly + cr + 1.0 < hy0 || ly - cr - 1.0 > hy1
+        });
+        if !free {
+            return false;
+        }
+        let mut holes = pn.holes.clone().unwrap_or_default();
+        holes.push(circle(lx, ly, cr, 32));
+        pn.holes = Some(holes);
+        return true;
+    }
+    false
 }
 
 /// so viel kürzer wird eine Schublade vor einem Schlüsselloch (Platz für den Schraubenkopf, mm)
@@ -2078,6 +2123,36 @@ pub(crate) mod tests {
             let ps = raw_panels(&BoxOptions { grip: Some("none".into()), ..base.clone() });
             assert!(get(&ps, "blende").holes.as_ref().is_none_or(|h| h.is_empty()));
         }
+    }
+
+    /// cable holes: one round hole low in the back of every open or door cell, none behind drawers, none that hits a slot
+    #[test]
+    fn kit_cable_holes_go_into_open_and_door_cells() {
+        let base: BoxOptions = serde_json::from_value(serde_json::json!({ "w": 200, "d": 120, "h": 160, "inner": false, "t": 3, "finger": 9, "lid": false,
+            "kerf": 0, "type": "kit", "rows": 2, "cols": 3, "cells": "dolrdo" })).unwrap();
+        let plain = raw_panels(&base);
+        assert_eq!(raw_panels(&BoxOptions { cable: Some(0.0), ..base.clone() }), plain);
+        let ps = raw_panels(&BoxOptions { cable: Some(10.0), ..base.clone() });
+        let back = |ps: &[Panel]| ps.iter().find(|p| p.name == "shelfBack").unwrap().clone();
+        let (b0, b1) = (back(&plain), back(&ps));
+        let new: Vec<&Vec<Pt2>> = b1.holes.iter().flatten().filter(|h| !b0.holes.iter().flatten().any(|o| o == *h)).collect();
+        // cells "dolrdo": four cells without a drawer
+        assert_eq!(new.len(), 4);
+        let at = b1.at.unwrap();
+        for h in &new {
+            let c: Vec<f64> = (0..3).map(|k| h.iter().map(|q| at.o[k] + at.u[k] * q.x + at.v[k] * q.y).sum::<f64>() / h.len() as f64).collect();
+            // low in its cell: the bottom row ends at about z = 80, the holes sit 3 mm above a shelf
+            let zb = if c[2] < 80.0 { 3.0 } else { 80.0 + 1.5 };
+            assert!(c[2] - 5.0 - zb > 2.0 && c[2] - 5.0 - zb < 5.0, "{c:?}");
+            for o in b0.holes.iter().flatten() {
+                let (ox0, ox1) = o.iter().fold((f64::MAX, f64::MIN), |(a, b), q| (a.min(q.x), b.max(q.x)));
+                let (oy0, oy1) = o.iter().fold((f64::MAX, f64::MIN), |(a, b), q| (a.min(q.y), b.max(q.y)));
+                assert!(h.iter().all(|q| q.x < ox0 || q.x > ox1 || q.y < oy0 || q.y > oy1), "cable hole hits a slot");
+            }
+        }
+        // too big for the cells: none
+        let ps = raw_panels(&BoxOptions { cable: Some(70.0), ..base.clone() });
+        assert_eq!(back(&ps).holes, b0.holes);
     }
 
     /// stacking: slots in the top and bottom plate at the same spots, and one peg per pair that fills both
