@@ -117,6 +117,9 @@ pub struct BoxOptions {
     /// Griff am abnehmbaren Deckel: „hole“ Griffloch, „bar“ Bügelgriff mit Zapfen, sonst keiner
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lid_grip: Option<String>,
+    /// Etikettenhalter außen auf dieser Wand („front“ oder „back“), sonst keiner
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card_on: Option<String>,
 }
 
 const BOX_TYPES: [&str; 27] = ["kit", "closed", "open", "lidbox", "slide", "tray", "traylid", "handle", "drawer", "shelf", "flex", "flexcup", "lantern", "coin", "tissue", "bird", "planter", "scoop", "hex", "dice", "cabinet", "pulltop", "hingetop", "hingeduo", "jewel", "money", "slidebook"];
@@ -413,6 +416,10 @@ fn add_pattern(ps: &mut [Panel], o: &BoxOptions) {
     let ends = if len("front").unwrap_or(0.0) <= len("left").unwrap_or(f64::MAX) { ["front", "back"] } else { ["left", "right"] };
     for pn in ps.iter_mut() {
         let n = pn.name.as_str();
+        // die Wand mit dem Etikettenhalter bleibt frei (der Halter deckt sie zu)
+        if o.card_on.as_deref() == Some(n) {
+            continue;
+        }
         let is_lid = lid && matches!(n, "top" | "hingeLid" | "slideLid");
         let is_wall = walls
             && match on {
@@ -853,6 +860,10 @@ fn raw_panels(o: &BoxOptions) -> Vec<Panel> {
         panels.extend(ramps);
     }
     panels.extend(insert_panels(o, &ty, w, d, h, t));
+    if BASE_KINDS.contains(&ty.as_str()) {
+        let card = card_holder(&panels, o, d, t);
+        panels.extend(card);
+    }
     if BASE_KINDS.contains(&ty.as_str()) {
         // Füße/Sockel: Abflusslöcher des Pflanzkastens, die näher als eine Brettstärke an ein Zapfenloch kämen, fallen weg
         let before = panels.iter().find(|p| p.name == "bottom").and_then(|p| p.holes.as_ref()).map_or(0, Vec::len);
@@ -1865,6 +1876,43 @@ fn kit_base(panels: &mut [Panel], o: &BoxOptions, w: f64, d: f64, t: f64) -> Vec
 /// Trennwände im Boden stecken – deren Schlitze könnten auf die Zapfen treffen
 pub const BASE_KINDS: [&str; 10] = ["closed", "open", "handle", "planter", "lidbox", "pulltop", "slide", "hingetop", "coin", "tissue"];
 
+/// Breite der Stege am Etikettenhalter (mm)
+pub const CARD_BAR: f64 = 6.0;
+
+/// Größe des Etikettenhalters auf einer Wand (Breite, Höhe), oder nichts, wenn die Wand zu klein ist
+pub fn card_size(wall_w: f64, wall_h: f64, t: f64) -> Option<(f64, f64)> {
+    let hw = mn(90.0, mn(mx(40.0, wall_w * 0.5), wall_w - 6.0 * t));
+    let hh = mn(35.0, (wall_h - 4.0 * t - 6.0) * 0.6);
+    (hw >= 30.0 && hh >= 18.0).then_some((hw, hh))
+}
+
+/// Etikettenhalter außen auf der Vorder- oder Rückwand: ein U-förmiges Abstandsstück (oben offen) und davor ein Rahmen mit
+/// Fenster; das Kärtchen wird von oben zwischen Wand und Rahmen geschoben. Oben 2 t + 3 mm unter der Wandkante, mittig.
+/// Liegt dort schon ein Loch in der Wand (Aufhängung, Kabel …): kein Halter
+fn card_holder(panels: &[Panel], o: &BoxOptions, d: f64, t: f64) -> Vec<Panel> {
+    let Some(name) = o.card_on.as_deref().filter(|n| matches!(*n, "front" | "back")) else { return vec![] };
+    let Some(wall) = panels.iter().find(|p| p.name == name) else { return vec![] };
+    let Some(at) = wall.at else { return vec![] };
+    let Some((hw, hh)) = card_size(wall.w, wall.h, t) else { return vec![] };
+    let b = CARD_BAR;
+    let (x0, y1) = ((wall.w - hw) / 2.0, wall.h - 2.0 * t - 3.0);
+    let y0 = y1 - hh;
+    let hit = wall.holes.iter().flatten().any(|hl| {
+        let (a, c) = hl.iter().fold(([f64::MAX; 2], [f64::MIN; 2]), |(a, c), q| ([a[0].min(q.x), a[1].min(q.y)], [c[0].max(q.x), c[1].max(q.y)]));
+        a[0] < x0 + hw + 2.0 && c[0] > x0 - 2.0 && a[1] < y1 + 2.0 && c[1] > y0 - 2.0
+    });
+    if hit {
+        return vec![];
+    }
+    let spacer = vec![p(0.0, 0.0), p(hw, 0.0), p(hw, hh), p(hw - b, hh), p(hw - b, b), p(b, b), p(b, hh), p(0.0, hh)];
+    let mut frame = panel("cardFrame", hw, hh, rect(0.0, 0.0, hw, hh));
+    frame.holes = Some(vec![rect(b + 2.0, b + 2.0, hw - b - 2.0, hh - 4.0)]);
+    // Wand vorne (y 0 … t): nach −y hinaus; Wand hinten (y d−t … d): nach +y hinaus
+    let (xs, zs) = (at.o[0] + x0, at.o[2] + y0);
+    let (ys, yf) = if at.o[1] < d / 2.0 { (at.o[1] - t, at.o[1] - 2.0 * t) } else { (at.o[1] + t, at.o[1] + 2.0 * t) };
+    vec![Panel { at: Some(across(xs, ys, zs)), ..panel("cardSpacer", hw, hh, spacer) }, Panel { at: Some(across(xs, yf, zs)), ..frame }]
+}
+
 /// Kufen oder Sockel unter der Platte `bottom` (unterste Platte, z 0 … t), siehe `kit_base`
 fn base_under(panels: &mut [Panel], o: &BoxOptions, w: f64, d: f64, t: f64, bottom: &str) -> Vec<Panel> {
     let kind = o.base.as_deref().unwrap_or("none");
@@ -2451,6 +2499,40 @@ pub(crate) mod tests {
         let width = |pn: &Panel| pn.pts.iter().map(|q| q.x).fold(f64::MIN, f64::max) - pn.pts.iter().map(|q| q.x).fold(f64::MAX, f64::min);
         assert!((width(&grown[2]) - width(&ps[2]) - 0.2).abs() < 0.01);
         assert!((width(&grown[0]) - width(&ps[0])).abs() < 1e-9);
+    }
+
+    /// card holder: spacer and frame stand outside the chosen wall, centred, below its top edge, and the pattern
+    /// leaves that wall alone
+    #[test]
+    fn card_holder_sits_outside_the_wall() {
+        let o = |kind: &str, on: &str| BoxOptions { w: 200.0, d: 120.0, h: 80.0, t: 3.0, finger: 10.0, kind: Some(kind.into()), lid: kind == "closed", card_on: Some(on.into()), pattern: Some("love".into()), pattern_on: Some("all".into()), ..Default::default() };
+        for kind in BASE_KINDS {
+            for on in ["front", "back"] {
+                let ps = box_panels(&o(kind, on));
+                let get = |n: &str| ps.iter().find(|p| p.name == n).unwrap_or_else(|| panic!("{kind}/{on}: no {n}"));
+                let (wall, sp, fr) = (get(on), get("cardSpacer"), get("cardFrame"));
+                let (wa, sa, fa) = (wall.at.unwrap(), sp.at.unwrap(), fr.at.unwrap());
+                let t = 3.0;
+                if on == "front" {
+                    assert!((sa.o[1] - (wa.o[1] - t)).abs() < 1e-9 && (fa.o[1] - (wa.o[1] - 2.0 * t)).abs() < 1e-9, "{kind}");
+                } else {
+                    assert!((sa.o[1] - (wa.o[1] + t)).abs() < 1e-9 && (fa.o[1] - (wa.o[1] + 2.0 * t)).abs() < 1e-9, "{kind}");
+                }
+                // centred and below the top edge
+                let mid = sa.o[0] + sp.w / 2.0;
+                assert!((mid - (wa.o[0] + wall.w / 2.0)).abs() < 0.5, "{kind}/{on}: not centred");
+                assert!(sa.o[2] + sp.h <= wa.o[2] + wall.h - 2.0 * t, "{kind}/{on}: above the edge");
+                assert!(sa.o[2] >= wa.o[2], "{kind}/{on}: below the wall");
+                assert_eq!(fr.holes.as_ref().map_or(0, Vec::len), 1);
+                // no pattern holes in the wall behind it
+                let plain = box_panels(&BoxOptions { card_on: None, pattern: None, ..o(kind, on) });
+                let n = |v: &[Panel]| v.iter().find(|p| p.name == on).unwrap().holes.as_ref().map_or(0, Vec::len);
+                assert_eq!(n(&ps), n(&plain), "{kind}/{on}: pattern in the covered wall");
+            }
+        }
+        // too low a box, or another type: nothing
+        assert!(!raw_panels(&BoxOptions { h: 25.0, ..o("open", "front") }).iter().any(|p| p.name == "cardFrame"));
+        assert!(!raw_panels(&o("tray", "front")).iter().any(|p| p.name == "cardFrame"));
     }
 
     /// lid grip: a finger hole through both lid plates, or a bar whose tabs sit in two slots of the outer lid plate
