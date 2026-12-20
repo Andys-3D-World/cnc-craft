@@ -43,6 +43,7 @@ pub fn shortcuts(i: &mut InputState) -> Vec<&'static str> {
         (cmd, Key::I, "importFile"),
         (cmd, Key::E, "exportVector"),
         (cmd, Key::O, "openProject"),
+        (cmd, Key::N, "newProject"),
         (cmd, Key::S, "saveProject"),
         (shift, Key::S, "saveProjectAs"),
         (cmd, Key::G, "group"),
@@ -193,6 +194,7 @@ mod tests {
             (Key::I, Some("importFile"), None),
             (Key::E, Some("exportVector"), None),
             (Key::O, Some("openProject"), None),
+            (Key::N, Some("newProject"), None),
         ] {
             assert_eq!(press(cmd, k).first().copied(), plain, "{k:?}");
             assert_eq!(press(shift, k).first().copied(), with_shift, "shift {k:?}");

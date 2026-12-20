@@ -222,6 +222,8 @@
   "tip.tool.measure": "Meten (M)",
   "tip.cmd.importFile": "Importeren: SVG, DXF, PDF, AI, PLT, STL, afbeeldingen, G-code (Ctrl+I) – of sleep een bestand op het venster",
   "tip.cmd.openProject": "Project openen (Ctrl+O)",
+  "tip.cmd.newProject": "Nieuw project (Ctrl+N)",
+  "proj.newDone": "Nieuw project aangemaakt.",
   "tip.cmd.insertProject": "Project invoegen: de vormen uit een ander projectbestand in deze tekening halen",
   "tip.cmd.saveProject": "Project opslaan (Ctrl+S)",
   "tip.cmd.undo": "Ongedaan maken (Ctrl+Z)",

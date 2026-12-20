@@ -26,6 +26,8 @@ const MAX_PROJECT: u64 = 512 * 1024 * 1024;
 pub enum Next {
     Close,
     Open(PathBuf),
+    /// neues, leeres Projekt
+    New,
 }
 
 pub struct Safe {
@@ -275,6 +277,30 @@ impl App {
             }
         }
     }
+    /// Neues Projekt: leere Zeichnung mit der Bettgröße von jetzt; bei ungespeicherten Änderungen erst fragen
+    pub(crate) fn new_project(&mut self) {
+        if self.dirty_now() {
+            self.safe.ask = Some(Next::New);
+        } else {
+            self.take_new();
+        }
+    }
+    fn take_new(&mut self) {
+        let [w, h] = self.project.bed;
+        let mut pr = Project::empty();
+        pr.bed = [w, h];
+        pr.data.insert("bed".into(), json!({ "w": w, "h": h }));
+        self.set_project(pr);
+        self.path = None;
+        self.safe.suggested = None;
+        self.mark_clean();
+        self.safe.started = true;
+        if self.safe.first_done && self.safe.recover.is_none() {
+            self.clear_backup();
+        }
+        self.a2.start.open = false;
+        self.log(self.tx.t("proj.newDone"));
+    }
     pub(crate) fn open_dialog(&mut self) {
         if let Some(p) = crate::filedlg::FileDialog::new().set_title(self.tx.t("proj.openTitle")).add_filter(self.tx.t("imp.fProject"), &["cncc"]).pick_file() {
             self.open_path(p);
@@ -459,6 +485,7 @@ impl App {
                 // das Ja zu den laufenden Maschinen galt nur für dieses Schließen
                 self.slots.quit_cancelled();
             }
+            Next::New if go => self.take_new(),
             Next::Open(p) if go => {
                 if let Some(pr) = self.read_project(&p) {
                     self.take_project(pr, p);

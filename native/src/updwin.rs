@@ -2,6 +2,7 @@
 //! gefunden hat. Geladen und installiert wird nur auf Klick, nie während eines Jobs; Texte aus dem Netz (Name und Text
 //! des Releases) werden nur als reiner Text gezeigt.
 use crate::a2::open_url;
+use crate::pagelook::{self as look, Note, Tone};
 use crate::theme::{self, Btn, Slot, ACCENT, MUTED, TEXT, W};
 use crate::updater;
 use crate::App;
@@ -85,111 +86,128 @@ impl App {
         let icons = &mut self.icons;
         let upd = &mut self.upd;
         let about = &mut self.about;
-        let h = |ui: &mut egui::Ui, s: String| ui.label(RichText::new(s).font(theme::font(11.0, W::Semi)).color(TEXT));
-        let small = |ui: &mut egui::Ui, s: String| ui.add(egui::Label::new(RichText::new(s).font(theme::font(9.4, W::Regular)).color(MUTED)).wrap());
+        let h = |ui: &mut egui::Ui, s: String| ui.label(RichText::new(s).font(theme::font(14.0, W::Bold)).color(TEXT));
+        let small = |ui: &mut egui::Ui, s: String| ui.add(egui::Label::new(RichText::new(s).font(theme::font(10.2, W::Regular)).color(MUTED)).wrap());
         let max_h = (ctx.content_rect().height() - 90.0).max(240.0);
-        crate::theme::window(tx.t("upd.aboutTip")).open(&mut open).collapsible(false).resizable(false).default_width(480.0).anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO).show(ctx, |ui| {
-            ui.set_width(480.0);
+        crate::theme::window(tx.t("upd.aboutTip")).open(&mut open).collapsible(false).resizable(false).default_width(540.0).anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO).show(ctx, |ui| {
+            ui.set_width(540.0);
             egui::ScrollArea::vertical().max_height(max_h).show(ui, |ui| {
-                ui.label(RichText::new(format!("CNC Craft – {}", tx.tv("upd.version", &[("v", updater::version())]))).font(theme::font(14.0, W::Bold)));
+                // Kopf: Name und Version, darunter System und Lizenz
+                h(ui, format!("CNC Craft – {}", tx.tv("upd.version", &[("v", updater::version())])));
                 small(ui, format!("{} {} · {} · {}", std::env::consts::OS, std::env::consts::ARCH, tx.t("about.license"), tx.t("about.noWarranty")));
-                small(ui, tx.t("about.privacy"));
-                ui.separator();
+                ui.add_space(12.0);
 
-                h(ui, tx.t("upd.title"));
-                ui.checkbox(&mut prefs.auto, tx.t("upd.auto"));
-                ui.checkbox(&mut prefs.betas, tx.t("upd.betas"));
                 let idle = !upd.busy() && upd.at_exit.is_none();
-                ui.horizontal(|ui| {
-                    check = theme::text_button(ui, icons, Btn::Secondary, Slot::Flow(vec2(210.0, 28.0)), None, &tx.t("upd.check"), idle).clicked();
-                    if theme::text_button(ui, icons, Btn::Secondary, Slot::Flow(vec2(120.0, 28.0)), None, &tx.t("upd.page"), true).clicked() {
-                        open_url(RELEASES);
+                look::section(ui, icons, "refresh", &tx.t("upd.title"), |ui| {
+                    look::set_row(ui, &tx.t("upd.auto"), "", 40.0, |ui| look::toggle(ui, &mut prefs.auto));
+                    look::set_row(ui, &tx.t("upd.betas"), "", 40.0, |ui| look::toggle(ui, &mut prefs.betas));
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        check = look::button_w(ui, &tx.t("upd.check"), Tone::Primary, idle, 0.0).clicked();
+                        if look::button_w(ui, &tx.t("upd.page"), Tone::Plain, true, 0.0).clicked() {
+                            open_url(RELEASES);
+                        }
+                    });
+                    let line = if upd.busy() && !upd.installing() { tx.t("upd.checking") } else { upd.status.clone() };
+                    if !line.is_empty() {
+                        ui.add_space(4.0);
+                        ui.add(egui::Label::new(RichText::new(line).font(theme::font(10.4, W::Regular)).color(TEXT)).wrap());
                     }
-                });
-                let line = if upd.busy() && !upd.installing() { tx.t("upd.checking") } else { upd.status.clone() };
-                if !line.is_empty() {
-                    ui.label(RichText::new(line).color(TEXT));
-                }
-                let found = upd.found.clone().filter(|f| f.newer);
-                if let Some((f, l)) = found.as_ref().and_then(|f| f.latest.as_ref().map(|l| (f, l))) {
-                    egui::Frame::NONE.stroke(egui::Stroke::new(1.0, ACCENT)).corner_radius(8).inner_margin(10).show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.label(RichText::new(if l.name.is_empty() { &l.tag } else { &l.name }).font(theme::font(11.5, W::Bold)).color(TEXT));
-                        small(ui, format!("{}{}", l.date, if l.beta { " · Beta" } else { "" }));
-                        egui::ScrollArea::vertical().id_salt("upd-notes").max_height(150.0).show(ui, |ui| {
-                            small(ui, l.body.clone());
-                        });
+                    let found = upd.found.clone().filter(|f| f.newer);
+                    if let Some((f, l)) = found.as_ref().and_then(|f| f.latest.as_ref().map(|l| (f, l))) {
                         ui.add_space(6.0);
-                        let direct = can && f.manifest.is_some();
-                        ui.horizontal_wrapped(|ui| {
-                            if direct {
-                                install = theme::text_button(ui, icons, Btn::Primary, Slot::Flow(vec2(170.0, 28.0)), None, &tx.t("upd.install"), idle).clicked();
-                            }
-                            match f.asset.as_ref().filter(|a| updater::own_url(&a.url)) {
-                                Some(a) => {
-                                    let t = format!("{} ({})", tx.t("upd.download"), updater::mb(a.size));
-                                    let kind = if direct { Btn::Secondary } else { Btn::Primary };
-                                    if theme::text_button(ui, icons, kind, Slot::Flow(vec2(200.0, 28.0)), None, &t, true).on_hover_text(&a.name).clicked() {
-                                        open_url(&a.url);
-                                        upd.note = tx.t("upd.after.dl");
+                        egui::Frame::NONE.fill(ACCENT.gamma_multiply(0.08)).stroke(egui::Stroke::new(1.0, ACCENT.gamma_multiply(0.6))).corner_radius(8).inner_margin(12).show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.label(RichText::new(if l.name.is_empty() { &l.tag } else { &l.name }).font(theme::font(12.0, W::Bold)).color(TEXT));
+                            small(ui, format!("{}{}", l.date, if l.beta { " · Beta" } else { "" }));
+                            egui::ScrollArea::vertical().id_salt("upd-notes").max_height(150.0).show(ui, |ui| {
+                                small(ui, l.body.clone());
+                            });
+                            ui.add_space(8.0);
+                            let direct = can && f.manifest.is_some();
+                            ui.horizontal_wrapped(|ui| {
+                                if direct {
+                                    install = look::button_w(ui, &tx.t("upd.install"), Tone::Primary, idle, 0.0).clicked();
+                                }
+                                match f.asset.as_ref().filter(|a| updater::own_url(&a.url)) {
+                                    Some(a) => {
+                                        let t = format!("{} ({})", tx.t("upd.download"), updater::mb(a.size));
+                                        let kind = if direct { Tone::Plain } else { Tone::Primary };
+                                        if look::button_w(ui, &t, kind, true, 0.0).on_hover_text(&a.name).clicked() {
+                                            open_url(&a.url);
+                                            upd.note = tx.t("upd.after.dl");
+                                        }
+                                    }
+                                    None => {
+                                        small(ui, tx.t("upd.noAsset"));
+                                        if look::button_w(ui, &tx.t("upd.page"), Tone::Plain, true, 0.0).clicked() {
+                                            open_url(safe_page(&l.page));
+                                        }
                                     }
                                 }
-                                None => {
-                                    small(ui, tx.t("upd.noAsset"));
-                                    if theme::text_button(ui, icons, Btn::Secondary, Slot::Flow(vec2(130.0, 28.0)), None, &tx.t("upd.page"), true).clicked() {
-                                        open_url(safe_page(&l.page));
-                                    }
-                                }
+                            });
+                            if ui.link(tx.t("upd.skip")).clicked() {
+                                skip = Some(l.tag.clone());
                             }
                         });
-                        if ui.link(tx.t("upd.skip")).clicked() {
-                            skip = Some(l.tag.clone());
-                        }
-                    });
-                }
-                if !upd.note.is_empty() {
-                    ui.add(egui::Label::new(RichText::new(&upd.note).color(TEXT)).wrap());
-                }
-
-                ui.separator();
-                h(ui, tx.t("store.title"));
-                small(ui, tx.t("store.info"));
-                if let Some(d) = crate::settings::app_dir() {
-                    small(ui, d.display().to_string());
-                }
-                ui.separator();
-                h(ui, tx.t("bug.aboutTitle"));
-                small(ui, tx.t("bug.aboutText"));
-                if theme::text_button(ui, icons, Btn::Secondary, Slot::Flow(vec2(200.0, 28.0)), None, &tx.t("bug.title"), true).clicked() {
-                    bug = true;
-                }
-                ui.separator();
-                h(ui, tx.t("about.support"));
-                small(ui, tx.t("about.supportText"));
-                if theme::text_button(ui, icons, Btn::Primary, Slot::Flow(vec2(240.0, 28.0)), Some("heart"), &tx.t("about.supportBtn"), true).clicked() {
-                    open_url(crate::a2::KOFI_URL);
-                }
-                ui.separator();
-                h(ui, tx.t("about.licTitle"));
-                small(ui, tx.t("about.licText"));
-                ui.horizontal_wrapped(|ui| {
-                    for (key, file) in LICENSES {
-                        let on = about.lic.as_ref().is_some_and(|l| l.0 == file);
-                        if ui.selectable_label(on, tx.t(key)).clicked() {
-                            about.lic = if on { None } else { Some((file, license(file).unwrap_or_else(|| vec![tx.t("about.licError")]))) };
-                        }
                     }
+                    if !upd.note.is_empty() {
+                        ui.add_space(6.0);
+                        look::bar_note(ui, Note::Info, &upd.note);
+                    }
+                    // Datenschutz: unter den Schaltern, auf die sich der Text bezieht
+                    ui.add_space(8.0);
+                    small(ui, tx.t("about.privacy"));
+                    ui.add_space(4.0);
                 });
-                if let Some((file, lines)) = &about.lic {
-                    let rh = 13.0;
-                    egui::ScrollArea::both().id_salt(*file).max_height(220.0).auto_shrink([false, true]).show_rows(ui, rh, lines.len(), |ui, rows| {
-                        for l in &lines[rows] {
-                            ui.add(egui::Label::new(RichText::new(l).monospace().size(9.0).color(MUTED)).extend());
+
+                look::section(ui, icons, "file", &tx.t("store.title"), |ui| {
+                    small(ui, tx.t("store.info"));
+                    if let Some(d) = crate::settings::app_dir() {
+                        ui.add_space(4.0);
+                        ui.add(egui::Label::new(RichText::new(d.display().to_string()).monospace().size(9.5).color(TEXT)).wrap());
+                    }
+                    ui.add_space(4.0);
+                });
+                look::section(ui, icons, "bug", &tx.t("bug.aboutTitle"), |ui| {
+                    small(ui, tx.t("bug.aboutText"));
+                    ui.add_space(6.0);
+                    bug = look::button_w(ui, &tx.t("bug.title"), Tone::Plain, true, 0.0).clicked();
+                    ui.add_space(4.0);
+                });
+                look::section(ui, icons, "heart", &tx.t("about.support"), |ui| {
+                    small(ui, tx.t("about.supportText"));
+                    ui.add_space(6.0);
+                    if look::button_w(ui, &tx.t("about.supportBtn"), Tone::Primary, true, 0.0).clicked() {
+                        open_url(crate::a2::KOFI_URL);
+                    }
+                    ui.add_space(4.0);
+                });
+                look::section(ui, icons, "books", &tx.t("about.licTitle"), |ui| {
+                    small(ui, tx.t("about.licText"));
+                    ui.add_space(6.0);
+                    ui.horizontal_wrapped(|ui| {
+                        for (key, file) in LICENSES {
+                            let on = about.lic.as_ref().is_some_and(|l| l.0 == file);
+                            if look::chip(ui, &tx.t(key), ACCENT, on, false).clicked() {
+                                about.lic = if on { None } else { Some((file, license(file).unwrap_or_else(|| vec![tx.t("about.licError")]))) };
+                            }
                         }
                     });
-                }
-                ui.separator();
-                gpu = theme::text_button(ui, icons, Btn::Secondary, Slot::Flow(vec2(200.0, 28.0)), Some("info"), &tx.t("nat.gpu"), true).clicked();
+                    if let Some((file, lines)) = &about.lic {
+                        ui.add_space(6.0);
+                        let rh = 13.0;
+                        egui::ScrollArea::both().id_salt(*file).max_height(220.0).auto_shrink([false, true]).show_rows(ui, rh, lines.len(), |ui, rows| {
+                            for l in &lines[rows] {
+                                ui.add(egui::Label::new(RichText::new(l).monospace().size(9.0).color(MUTED)).extend());
+                            }
+                        });
+                    }
+                    ui.add_space(4.0);
+                });
+                look::section(ui, icons, "monitor", &tx.t("nat.gpu"), |ui| {
+                    gpu = look::set_row(ui, &tx.t("nat.gpuList"), "", 140.0, |ui| look::button_w(ui, &tx.t("nat.gpu"), Tone::Plain, true, 0.0)).clicked();
+                });
             });
         });
         if prefs.auto != was.auto {

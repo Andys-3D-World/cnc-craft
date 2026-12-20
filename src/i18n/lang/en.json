@@ -222,6 +222,8 @@
   "tip.tool.measure": "Measure (M)",
   "tip.cmd.importFile": "Import: SVG, DXF, PDF, AI, PLT, STL, images, G-code (Ctrl+I) – or drop a file onto the window",
   "tip.cmd.openProject": "Open project (Ctrl+O)",
+  "tip.cmd.newProject": "New project (Ctrl+N)",
+  "proj.newDone": "New project started.",
   "tip.cmd.insertProject": "Insert project: bring the shapes of another project file into this drawing",
   "tip.cmd.saveProject": "Save project (Ctrl+S)",
   "tip.cmd.undo": "Undo (Ctrl+Z)",
