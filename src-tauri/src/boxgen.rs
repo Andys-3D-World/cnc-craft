@@ -71,6 +71,12 @@ pub struct BoxOptions {
     /// Baukasten: Ø der runden Magnete für die Türen (0 / fehlt: keine)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub magnet: Option<f64>,
+    /// Schubladen: Griff „slot“ (Griffloch, Standard), „notch“ (Mulde oben), „knob“ (Loch für einen Knauf), „none“
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grip: Option<String>,
+    /// Schubladen: Ø des Lochs für die Knauf-Schraube (mm)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub knob: Option<f64>,
     /// Baukasten: zum Aufhängen zwei Schlüssellöcher in der Rückwand, Ø des Schraubenkopfs (0 / fehlt: keine)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hang: Option<f64>,
@@ -571,7 +577,40 @@ fn raw_panels(o: &BoxOptions) -> Vec<Panel> {
         let ov = mx(0.0, o.overhang.unwrap_or(5.0));
         let (bw, bh) = (w + 2.0 * ov, h + ov);
         let (hl, hh) = (mn(bw * 0.35, 90.0), mn(25.0, bh * 0.25));
-        panels.push(Panel { holes: Some(if hl > hh * 1.5 { vec![slot(bw / 2.0, bh * 0.6, hl, hh)] } else { vec![] }), at: Some(across(-ov, -t, 0.0)), ..panel("blende", bw, bh, rect(0.0, 0.0, bw, bh)) });
+        let mut blende = Panel { holes: Some(vec![]), at: Some(across(-ov, -t, 0.0)), ..panel("blende", bw, bh, rect(0.0, 0.0, bw, bh)) };
+        // Griff: Mulde und Knaufloch gehen durch Front und Vorderwand (in der Mitte bei x = w/2), an den Schlitzen der
+        // Trennwände vorbei; das Griffloch bleibt wie immer nur in der Front
+        let fr = find(&mut panels, "front");
+        let busy = |x0: f64, x1: f64| fr.holes.iter().flatten().filter(|hl| hl.iter().any(|q| q.x > x0) && hl.iter().any(|q| q.x < x1)).flat_map(|hl| hl.iter().map(|q| q.y)).fold(f64::NEG_INFINITY, f64::max);
+        match o.grip.as_deref().unwrap_or("slot") {
+            "notch" => {
+                let r0 = mn(mn(15.0, w * 0.2), (h - 2.0 * t) * 0.5);
+                let r = mn(r0, h - busy(w / 2.0 - r0 - 1.0, w / 2.0 + r0 + 1.0) - 1.5);
+                if r > 4.0 {
+                    notch_r(fr, r);
+                    notch_u(&mut blende, r, bh - h);
+                }
+            }
+            "knob" => {
+                let kr = mx(0.5, o.knob.unwrap_or(4.0)) / 2.0;
+                let top = busy(w / 2.0 - kr - 1.0, w / 2.0 + kr + 1.0);
+                // über dem Schlitz einer Trennwand, wenn einer im Weg ist
+                let y = if top > bh * 0.6 - kr - 1.0 { mx(bh * 0.6, top + kr + 1.5) } else { bh * 0.6 };
+                if y + kr + 1.5 < mn(h, bh) {
+                    let mut hs = fr.holes.clone().unwrap_or_default();
+                    hs.push(circle(w / 2.0, y, kr, 24));
+                    fr.holes = Some(hs);
+                    blende.holes = Some(vec![circle(bw / 2.0, y, kr, 24)]);
+                }
+            }
+            "none" => {}
+            _ => {
+                if hl > hh * 1.5 {
+                    blende.holes = Some(vec![slot(bw / 2.0, bh * 0.6, hl, hh)]);
+                }
+            }
+        }
+        panels.push(blende);
     }
     if slide_ {
         let lh = hf - t;
@@ -706,13 +745,26 @@ fn raw_panels(o: &BoxOptions) -> Vec<Panel> {
 /// Halbrunde Griffmulde oben in der Mitte einer Platte mit glatter Oberkante
 fn front_notch(fr: &mut Panel, t: f64, max_r: f64) {
     let r = mn(mn(max_r, fr.w * 0.2), (fr.h - 2.0 * t) * 0.5);
+    notch_r(fr, r);
+}
+/// Mulde mit Halbmesser `r` mitten in die Oberkante (wenn eine gerade Oberkante da ist und r > 4 mm)
+fn notch_r(fr: &mut Panel, r: f64) {
+    notch_u(fr, r, 0.0);
+}
+/// wie `notch_r`, aber erst `extra` mm gerade nach unten (U-Form): so endet die Mulde einer höheren Front so tief wie die
+/// der Wand dahinter
+fn notch_u(fr: &mut Panel, r: f64, extra: f64) {
     let n = fr.pts.len();
     let i = (0..n).position(|k| (fr.pts[k].y - fr.h).abs() < 1e-9 && (fr.pts[(k + 1) % n].y - fr.h).abs() < 1e-9);
     if let (true, Some(i)) = (r > 4.0, i) {
-        let notch: Vec<Pt2> = (0..=24).map(|k| {
+        let mut notch: Vec<Pt2> = (0..=24).map(|k| {
             let a = (PI * k as f64) / 24.0;
-            p(fr.w / 2.0 + r * cos(a), fr.h - r * sin(a))
+            p(fr.w / 2.0 + r * cos(a), fr.h - extra - r * sin(a))
         }).collect();
+        if extra > 1e-9 {
+            notch.insert(0, p(fr.w / 2.0 + r, fr.h));
+            notch.push(p(fr.w / 2.0 - r, fr.h));
+        }
         fr.pts.splice(i + 1..i + 1, notch);
     }
 }
@@ -1959,6 +2011,48 @@ pub(crate) mod tests {
                 x += 0.83;
             }
             assert!(filled > 0);
+        }
+    }
+
+    /// drawer grips: a notch or a knob hole goes through the front plate and the front wall at the same spot and keeps clear
+    /// of divider slots; "none" leaves the front plain
+    #[test]
+    fn drawer_grips_go_through_front_and_wall() {
+        let world = |pn: &Panel, x: f64, y: f64| { let a = pn.at.unwrap(); [0, 1, 2].map(|k| a.o[k] + a.u[k] * x + a.v[k] * y) };
+        for (kind, extra) in [("drawer", serde_json::json!({})), ("drawer", serde_json::json!({ "drx": 2, "nx": 0, "ny": 1 })), ("kit", serde_json::json!({ "rows": 1, "cols": 1, "cells": "d", "drx": 2 }))] {
+            let mut j = serde_json::json!({ "w": 120, "d": 100, "h": 60, "inner": false, "t": 3, "finger": 9, "lid": false, "kerf": 0, "type": kind });
+            for (k, v) in extra.as_object().unwrap() {
+                j[k] = v.clone();
+            }
+            let base: BoxOptions = serde_json::from_value(j).unwrap();
+            let plain = raw_panels(&base);
+            assert_eq!(raw_panels(&BoxOptions { grip: Some("slot".into()), ..base.clone() }), plain, "{kind}: slot is the default");
+            let names = |n: &str| if kind == "kit" { if n == "front" { "drEnd" } else { "drPlate" } } else if n == "front" { "front" } else { "blende" };
+            let get = |ps: &[Panel], n: &str| -> Panel {
+                // the drawer's front wall is the one nearer to the front (smaller y)
+                ps.iter().filter(|p| p.name == names(n)).min_by(|a, b| a.at.unwrap().o[1].total_cmp(&b.at.unwrap().o[1])).unwrap().clone()
+            };
+            let slots_top = |fr: &Panel| fr.holes.iter().flatten().filter(|h| h.len() == 4).flat_map(|h| h.iter().map(|q| q.y)).fold(f64::NEG_INFINITY, f64::max);
+            // notch: both outlines get the same dip, below the top, above any divider slot
+            let ps = raw_panels(&BoxOptions { grip: Some("notch".into()), ..base.clone() });
+            let (fr, bl) = (get(&ps, "front"), get(&ps, "blende"));
+            // lowest outline point in the middle of the top edge
+            let dip = |pn: &Panel| pn.pts.iter().filter(|q| (q.x - pn.w / 2.0).abs() < 1.0 && q.y > pn.h / 2.0).map(|q| world(pn, q.x, q.y)[2]).fold(f64::MAX, f64::min);
+            let (zf, zb) = (dip(&fr), dip(&bl));
+            assert!(zf < 60.0 - 4.0 && (zf - zb).abs() < 1e-6, "{kind}: {zf} {zb}");
+            assert!(zf > slots_top(&fr) + 1.0, "{kind}: notch {zf} reaches a slot {}", slots_top(&fr));
+            assert!(bl.holes.as_ref().is_none_or(|h| h.is_empty()));
+            // knob: one round hole in each, at the same place in the world
+            let ps = raw_panels(&BoxOptions { grip: Some("knob".into()), knob: Some(5.0), ..base.clone() });
+            let (fr, bl) = (get(&ps, "front"), get(&ps, "blende"));
+            let round = |pn: &Panel| -> Vec<[f64; 3]> { pn.holes.iter().flatten().filter(|h| h.len() == 24).map(|h| { let (x, y) = (h.iter().map(|q| q.x).sum::<f64>() / 24.0, h.iter().map(|q| q.y).sum::<f64>() / 24.0); world(pn, x, y) }).collect() };
+            let (rf, rb) = (round(&fr), round(&bl));
+            assert_eq!((rf.len(), rb.len()), (1, 1), "{kind}");
+            assert!((rf[0][0] - rb[0][0]).abs() < 1e-6 && (rf[0][2] - rb[0][2]).abs() < 1e-6, "{kind}: {rf:?} {rb:?}");
+            assert!(rf[0][2] - 2.5 > slots_top(&fr) + 1.0 || slots_top(&fr) == f64::NEG_INFINITY || (rf[0][0] - world(&fr, fr.w / 2.0, 0.0)[0]).abs() > 3.0, "{kind}: knob hits a slot");
+            // none: a plain front
+            let ps = raw_panels(&BoxOptions { grip: Some("none".into()), ..base.clone() });
+            assert!(get(&ps, "blende").holes.as_ref().is_none_or(|h| h.is_empty()));
         }
     }
 
