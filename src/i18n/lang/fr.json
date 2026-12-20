@@ -206,6 +206,8 @@
   "rp.jog": "Déplacement manuel",
   "rp.console": "Console",
   "rp.consoleTip": "Afficher / masquer la console",
+  "rp.copyLog": "Copier toute la console",
+  "rp.copiedLog": "Console copiée dans le presse-papiers.",
   "rp.ready": "[Système] Prêt à se connecter...",
   "rp.cmdPh": "Saisir G-code / $$…",
   "rp.send": "Envoyer",

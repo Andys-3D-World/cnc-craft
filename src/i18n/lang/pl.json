@@ -206,6 +206,8 @@
   "rp.jog": "Ruch ręczny",
   "rp.console": "Konsola",
   "rp.consoleTip": "Pokaż / ukryj konsolę",
+  "rp.copyLog": "Kopiuj całą konsolę",
+  "rp.copiedLog": "Konsola skopiowana do schowka.",
   "rp.ready": "[System] Gotowy do połączenia...",
   "rp.cmdPh": "Wpisz G-code / $$…",
   "rp.send": "Wyślij",

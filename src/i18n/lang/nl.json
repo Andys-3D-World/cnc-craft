@@ -206,6 +206,8 @@
   "rp.jog": "Handmatig verplaatsen",
   "rp.console": "Console",
   "rp.consoleTip": "Console tonen / verbergen",
+  "rp.copyLog": "Hele console kopiëren",
+  "rp.copiedLog": "Console naar het klembord gekopieerd.",
   "rp.ready": "[Systeem] Klaar om te verbinden...",
   "rp.cmdPh": "G-code / $$ invoeren…",
   "rp.send": "Verzenden",

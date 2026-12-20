@@ -10,7 +10,7 @@ publish = false
 # src-tauri/src (#[path] in main.rs), Texte aus src/i18n/lang.
 
 [dependencies]
-eframe = { version = "0.38", default-features = false, features = ["wgpu", "default_fonts", "persistence", "wayland", "x11", "accesskit"] }
+eframe = { version = "0.38", default-features = false, features = ["wgpu", "default_fonts", "persistence", "wayland", "x11", "accesskit", "clipboard"] }
 bytemuck = { version = "1", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }
 # Reihenfolge der Felder wie in JavaScript (Projektdateien, Formen); Kommazahlen genau wie in src-tauri (G-Code)

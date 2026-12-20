@@ -247,12 +247,21 @@ impl<T: Read + Write> Session<T> {
         while Instant::now() < end {
             self.put(b"?")?;
             let step = Instant::now() + self.dur(500);
+            let mut booting = false;
             while let Some(l) = self.line(step) {
                 if let Some(s) = state_of(&l) {
+                    // „Starting“: das Board startet gerade (öffnet man den USB-Port, startet ein ESP32 oft neu) – abwarten
+                    if s == "Starting" {
+                        booting = true;
+                        continue;
+                    }
                     let s = s.to_string();
                     self.drain(150);
                     return Ok(s);
                 }
+            }
+            if booting {
+                std::thread::sleep(self.dur(200));
             }
         }
         Err("no status".into())
@@ -491,12 +500,14 @@ mod tests {
         nak: usize,
         restarted: bool,
         cmds: Vec<String>,
+        /// so viele Statusberichte zuerst `<Starting>` (Board startet nach dem Öffnen neu)
+        booting: usize,
     }
     impl Fake {
         fn new() -> Self {
             let mut files = BTreeMap::new();
             files.insert("/config.yaml".into(), b"board: Old\nname: Old\n\naxes:\n  x:\n    steps_per_mm: 80\n".to_vec());
-            Fake { files, out: Default::default(), inbuf: vec![], state: "Idle", xr: None, nak: 0, restarted: false, cmds: vec![] }
+            Fake { files, out: Default::default(), inbuf: vec![], state: "Idle", xr: None, nak: 0, restarted: false, cmds: vec![], booting: 0 }
         }
         fn say(&mut self, s: &str) {
             self.out.extend(s.bytes());
@@ -575,7 +586,13 @@ mod tests {
             }
             match b {
                 b'?' => {
-                    let s = format!("<{}|MPos:0.000,0.000,0.000|FS:0,0>", self.state);
+                    let st = if self.booting > 0 {
+                        self.booting -= 1;
+                        "Starting"
+                    } else {
+                        self.state
+                    };
+                    let s = format!("<{st}|MPos:0.000,0.000,0.000|FS:0,0>");
                     self.say(&s);
                 }
                 b'\n' => {
@@ -719,6 +736,69 @@ mod tests {
         assert!(same(&s.show("/cnccraft-test.yaml").unwrap(), &data));
         s.delete("/cnccraft-test.yaml").unwrap();
         println!("{}", s.log.join("\n"));
+    }
+
+    /// Nur von Hand am echten Board (wie oben): der ganze Schreib-Ablauf mehrmals mit neuem Öffnen wie in der App,
+    /// aber mit der Testdatei statt der config.yaml und ohne Tausch/Neustart. `CNC_FNC_LOOPS` = Durchläufe (Standard 5)
+    #[test]
+    #[ignore]
+    fn real_board_write_loop_test_file() {
+        let Ok(port) = std::env::var("CNC_FNC_PORT") else { return };
+        let loops: usize = std::env::var("CNC_FNC_LOOPS").ok().and_then(|v| v.parse().ok()).unwrap_or(5);
+        let mut fails = vec![];
+        for i in 0..loops {
+            let t0 = Instant::now();
+            let mut p = serialport::new(&port, 115_200).timeout(Duration::from_millis(20)).open().unwrap();
+            let _ = p.write_data_terminal_ready(false);
+            let _ = p.write_request_to_send(false);
+            std::thread::sleep(Duration::from_millis(400));
+            let mut s = Session::new(p);
+            let r = (|| -> Result<usize, String> {
+                let st = s.ready()?;
+                // wie write(): nur im Stillstand
+                if !standing(&st) {
+                    return Err(format!("state {st}"));
+                }
+                let name = s.config_name()?;
+                let old = s.show(&name)?;
+                let data = prepared(&format!("# CNC Craft test - safe to delete\n{old}"));
+                let n = s.xmodem("/cnccraft-test.yaml", data.as_bytes())?;
+                if n != data.len() {
+                    return Err(format!("xmodem: {n} of {}", data.len()));
+                }
+                if !same(&s.show("/cnccraft-test.yaml")?, &data) {
+                    return Err("check: differs".into());
+                }
+                s.delete("/cnccraft-test.yaml")?;
+                println!("state {st}");
+                Ok(n)
+            })();
+            println!("run {}: {:?} in {:.1} s", i + 1, r, t0.elapsed().as_secs_f64());
+            if r.is_err() {
+                println!("{}", s.log.iter().rev().take(25).rev().cloned().collect::<Vec<_>>().join("\n"));
+                let _ = s.delete("/cnccraft-test.yaml");
+                fails.push(i + 1);
+            }
+            drop(s);
+            std::thread::sleep(Duration::from_millis(300));
+        }
+        assert!(fails.is_empty(), "failed runs: {fails:?}");
+    }
+
+    #[test]
+    fn waits_while_the_board_is_starting() {
+        // opening the USB port restarts an ESP32: the first reports say Starting – writing must wait, not fail
+        let mut f = Fake::new();
+        f.booting = 3;
+        let w = write(&mut session(&mut f), "board: New\n", false).unwrap();
+        assert!(w.old.starts_with("board: Old"));
+        assert_eq!(f.files["/config.yaml"], b"board: New\n");
+        // still refused while really moving
+        let mut f = Fake::new();
+        f.booting = 2;
+        f.state = "Run";
+        assert!(write(&mut session(&mut f), "board: New\n", false).unwrap_err().contains("Run"));
+        assert!(f.files["/config.yaml"].starts_with(b"board: Old"));
     }
 
     #[test]

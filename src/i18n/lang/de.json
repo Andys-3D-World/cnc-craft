@@ -206,6 +206,8 @@
   "rp.jog": "Manuelle Fahrt",
   "rp.console": "Konsole",
   "rp.consoleTip": "Konsole ein-/ausklappen",
+  "rp.copyLog": "Ganze Konsole kopieren",
+  "rp.copiedLog": "Konsole in die Zwischenablage kopiert.",
   "rp.ready": "[System] Bereit für Verbindung...",
   "rp.cmdPh": "G-Code / $$ eingeben…",
   "rp.send": "Senden",

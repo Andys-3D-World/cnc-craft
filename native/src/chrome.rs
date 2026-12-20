@@ -594,6 +594,20 @@ impl App {
         let a = pos2(r.max.x - 14.0, cy);
         let tri = if self.st.console_open { vec![a + vec2(-3.5, -2.0), a + vec2(3.5, -2.0), a + vec2(0.0, 2.5)] } else { vec![a + vec2(-2.0, -3.5), a + vec2(-2.0, 3.5), a + vec2(2.5, 0.0)] };
         p.add(egui::Shape::convex_polygon(tri, col, Stroke::NONE));
+        // ganze Konsole in die Zwischenablage (markieren geht nur zeilenweise)
+        if self.st.console_open && !self.st.log.is_empty() {
+            let cr = Rect::from_center_size(pos2(r.max.x - 36.0, cy), Vec2::splat(20.0));
+            let cresp = ui.interact(cr, egui::Id::unique("console-copy"), Sense::click());
+            if cresp.hovered() {
+                p.rect_filled(cr, 4, Color32::from_white_alpha(14));
+                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            self.icons.paint(&ctx, &p, "copy", cr.shrink(4.0), if cresp.hovered() { MUTED } else { DIM });
+            if cresp.on_hover_text(self.tx.t("rp.copyLog")).clicked() {
+                ctx.copy_text(self.st.log.join("\n"));
+                self.log(self.tx.t("rp.copiedLog"));
+            }
+        }
         if resp.on_hover_text(self.tx.t("rp.consoleTip")).clicked() {
             self.st.console_open = !self.st.console_open;
             let v = if self.st.console_open { "0" } else { "1" };

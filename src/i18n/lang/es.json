@@ -206,6 +206,8 @@
   "rp.jog": "Movimiento manual",
   "rp.console": "Consola",
   "rp.consoleTip": "Mostrar / ocultar la consola",
+  "rp.copyLog": "Copiar toda la consola",
+  "rp.copiedLog": "Consola copiada al portapapeles.",
   "rp.ready": "[Sistema] Listo para conectar...",
   "rp.cmdPh": "Introducir G-code / $$…",
   "rp.send": "Enviar",

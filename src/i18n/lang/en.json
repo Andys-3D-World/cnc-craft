@@ -206,6 +206,8 @@
   "rp.jog": "Jog",
   "rp.console": "Console",
   "rp.consoleTip": "Show / hide console",
+  "rp.copyLog": "Copy the whole console",
+  "rp.copiedLog": "Console copied to the clipboard.",
   "rp.ready": "[System] Ready to connect...",
   "rp.cmdPh": "Enter G-code / $$…",
   "rp.send": "Send",
