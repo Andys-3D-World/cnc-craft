@@ -101,6 +101,9 @@ pub struct BoxOptions {
     pub pattern_web: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pattern_mid: Option<bool>,
+    /// eigene Form für das Thema „own“ (Umriss aus boxpattern::own_tile, Ø 1)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pattern_own: Option<Vec<[f64; 2]>>,
 }
 
 const BOX_TYPES: [&str; 27] = ["kit", "closed", "open", "lidbox", "slide", "tray", "traylid", "handle", "drawer", "shelf", "flex", "flexcup", "lantern", "coin", "tissue", "bird", "planter", "scoop", "hex", "dice", "cabinet", "pulltop", "hingetop", "hingeduo", "jewel", "money", "slidebook"];
@@ -376,7 +379,17 @@ pub fn pattern_spots(ty: &str) -> (bool, bool) {
 
 /// Lochmuster in Deckel und Wände (vor dem Schnittspalt, damit die Löcher wie alle anderen um kerf/2 kleiner werden)
 fn add_pattern(ps: &mut [Panel], o: &BoxOptions) {
-    let Some((tiles, centre)) = o.pattern.as_deref().and_then(crate::boxpattern::theme) else { return };
+    let (shapes, centre): (Vec<Vec<[f64; 2]>>, Vec<[f64; 2]>) = match o.pattern.as_deref() {
+        Some("own") => match o.pattern_own.as_ref().filter(|r| r.len() >= 3) {
+            Some(r) => (vec![r.clone()], r.clone()),
+            None => return,
+        },
+        Some(p) => match crate::boxpattern::theme(p) {
+            Some((tiles, c)) => (tiles.iter().filter_map(|i| crate::boxpattern::tile(i)).collect(), crate::boxpattern::tile(c).unwrap_or_default()),
+            None => return,
+        },
+        None => return,
+    };
     let (lid, walls) = pattern_spots(&type_of(o));
     let on = o.pattern_on.as_deref().unwrap_or("ends");
     let size = o.pattern_size.unwrap_or(12.0).clamp(4.0, 60.0);
@@ -399,8 +412,8 @@ fn add_pattern(ps: &mut [Panel], o: &BoxOptions) {
         }
         let flip = pn.at.is_some_and(|a| a.v[2] < -0.5);
         // großes Motiv auf dem Deckel; Kisten ohne Deckel bekommen es auf jede gemusterte Wand
-        let big = (mid && (is_lid || !lid)).then_some(centre);
-        let holes = crate::boxpattern::fill(pn, o.t, size, web, tiles, big, flip);
+        let big = (mid && (is_lid || !lid) && centre.len() >= 3).then_some(centre.as_slice());
+        let holes = crate::boxpattern::fill(pn, o.t, size, web, &shapes, big, flip);
         if !holes.is_empty() {
             pn.holes.get_or_insert_with(Vec::new).extend(holes);
         }

@@ -91,11 +91,36 @@ fn raw(id: &str) -> Option<Multi> {
     })
 }
 
+fn ring_area(r: &[XY]) -> f64 {
+    (0..r.len()).map(|i| { let (a, b) = (r[i], r[(i + 1) % r.len()]); a[0] * b[1] - b[0] * a[1] }).sum::<f64>().abs() / 2.0
+}
+
 /// Umriss einer Form: nur der äußere Ring der größten Fläche, um die Mitte des Umrisses, passt in einen Kreis mit Ø 1
 pub fn tile(id: &str) -> Option<Vec<XY>> {
-    let m = raw(id)?;
-    let area = |r: &Vec<XY>| (0..r.len()).map(|i| { let (a, b) = (r[i], r[(i + 1) % r.len()]); a[0] * b[1] - b[0] * a[1] }).sum::<f64>().abs() / 2.0;
-    let mut ring = m.iter().filter_map(|p| p.first()).max_by(|a, b| area(a).total_cmp(&area(b)))?.clone();
+    norm_outer(&raw(id)?)
+}
+
+/// eigenes Bild (Konturen aus einer SVG-Datei, y nach oben): alles vereinigt, davon der äußere Umriss des größten
+/// Stücks (innere Löcher fallen weg – sie würden beim Schneiden herausfallen). Dazu die Zahl der Stücke, damit das
+/// Fenster sagen kann, dass nur das größte genommen wurde. Höchstens 400 Punkte
+pub fn own_tile(rings: &[Vec<XY>]) -> Option<(Vec<XY>, usize)> {
+    let parts: Vec<Multi> = rings.iter().filter(|r| r.len() >= 3 && ring_area(r) > 0.0).map(|r| poly(r)).collect();
+    if parts.is_empty() {
+        return None;
+    }
+    let all = parts.iter().skip(1).try_fold(parts[0].clone(), |acc, p| polyclip::run(Op::Union, &[acc, p.clone()])).ok()?;
+    let pieces = all.iter().filter(|p| p.first().is_some_and(|r| ring_area(r) > 0.0)).count();
+    let mut ring = norm_outer(&all)?;
+    let k = ring.len().div_ceil(400);
+    if k > 1 {
+        ring = ring.iter().step_by(k).copied().collect();
+    }
+    Some((ring, pieces))
+}
+
+/// äußerer Ring der größten Fläche, mittig und auf einen Kreis mit Ø 1 gebracht
+fn norm_outer(m: &Multi) -> Option<Vec<XY>> {
+    let mut ring = m.iter().filter_map(|p| p.first()).max_by(|a, b| ring_area(a).total_cmp(&ring_area(b)))?.clone();
     if ring.len() > 1 && ring[0] == ring[ring.len() - 1] {
         ring.pop();
     }
@@ -131,9 +156,9 @@ fn inside(pts: &[Pt2], x: f64, y: f64) -> bool {
     c
 }
 
-/// Löcher für eine Platte (in deren Maßen). `flip`: Platte steht auf dem Kopf (Formen sonst verkehrt herum)
-pub fn fill(pn: &Panel, t: f64, size: f64, web: f64, tiles: &[&str], centre: Option<&str>, flip: bool) -> Vec<Vec<Pt2>> {
-    let shapes: Vec<Vec<XY>> = tiles.iter().filter_map(|id| tile(id)).collect();
+/// Löcher für eine Platte (in deren Maßen). `shapes`: Formen aus `tile`/`own_tile` (Ø 1), im Wechsel gesetzt.
+/// `flip`: Platte steht auf dem Kopf (Formen sonst verkehrt herum)
+pub fn fill(pn: &Panel, t: f64, size: f64, web: f64, shapes: &[Vec<XY>], centre: Option<&[XY]>, flip: bool) -> Vec<Vec<Pt2>> {
     if shapes.is_empty() || !(size > 0.0) || !(web > 0.0) || pn.pts.len() < 3 {
         return vec![];
     }
@@ -174,10 +199,10 @@ pub fn fill(pn: &Panel, t: f64, size: f64, web: f64, tiles: &[&str], centre: Opt
     // großes Motiv: 70 % der kürzeren Seite des Feldes, nur wenn dort nichts im Weg ist; die kleinen Formen
     // halten Abstand zu seinem Umriss (nicht zu einem Kreis drumherum – sonst bleibt viel Fläche leer)
     let mut big: Vec<Pt2> = vec![];
-    if let Some(c) = centre.and_then(tile) {
+    if let Some(c) = centre {
         let d = 0.7 * (ax1 - ax0).min(ay1 - ay0);
         if d >= 2.0 * size && free(cx, cy, d / 2.0) {
-            big = place(&c, cx, cy, d);
+            big = place(&c.to_vec(), cx, cy, d);
             out.push(big.clone());
         }
     }
@@ -218,6 +243,31 @@ pub fn fill(pn: &Panel, t: f64, size: f64, web: f64, tiles: &[&str], centre: Opt
 mod tests {
     use super::*;
 
+    fn shapes(ids: &[&str]) -> Vec<Vec<XY>> {
+        ids.iter().filter_map(|i| tile(i)).collect()
+    }
+
+    /// an own picture: the pieces are joined, only the outline of the biggest piece is kept (holes inside drop
+    /// out), centred and scaled to the circle of diameter 1
+    #[test]
+    fn own_picture_becomes_one_outline() {
+        let sq = |x: f64, y: f64, a: f64| vec![[x, y], [x + a, y], [x + a, y + a], [x, y + a]];
+        // two overlapping squares (one piece) with a hole inside, plus a small separate square
+        let (ring, pieces) = own_tile(&[sq(100.0, 100.0, 40.0), sq(130.0, 100.0, 40.0), sq(110.0, 110.0, 10.0), sq(300.0, 300.0, 5.0)]).unwrap();
+        assert_eq!(pieces, 2);
+        assert!(ring.iter().all(|q| q[0].hypot(q[1]) <= 0.5 + 1e-9));
+        let w = ring.iter().map(|q| q[0]).fold(f64::MIN, f64::max) - ring.iter().map(|q| q[0]).fold(f64::MAX, f64::min);
+        let h = ring.iter().map(|q| q[1]).fold(f64::MIN, f64::max) - ring.iter().map(|q| q[1]).fold(f64::MAX, f64::min);
+        assert!((w / h - 70.0 / 40.0).abs() < 1e-6, "{w} {h}");
+        assert!((ring_area(&ring) - w * h).abs() < 1e-6, "the inner hole must not cut into the outline");
+        // nothing usable
+        assert!(own_tile(&[]).is_none());
+        assert!(own_tile(&[vec![[0.0, 0.0], [1.0, 1.0]]]).is_none());
+        // many points are thinned out
+        let round: Vec<[f64; 2]> = (0..2000).map(|i| { let a = i as f64 / 2000.0 * 6.283185307179586; [a.cos(), a.sin()] }).collect();
+        assert!(own_tile(&[round]).unwrap().0.len() <= 400);
+    }
+
     fn rect_panel(w: f64, h: f64) -> Panel {
         Panel { name: "top".into(), w, h, pts: vec![Pt2 { x: 0.0, y: 0.0 }, Pt2 { x: w, y: 0.0 }, Pt2 { x: w, y: h }, Pt2 { x: 0.0, y: h }], holes: None, lines: None, at: None, wrap: None }
     }
@@ -242,7 +292,7 @@ mod tests {
         let (t, size, web) = (3.0, 10.0, 3.0);
         let mut pn = rect_panel(200.0, 120.0);
         pn.holes = Some(vec![vec![Pt2 { x: 20.0, y: 50.0 }, Pt2 { x: 40.0, y: 50.0 }, Pt2 { x: 40.0, y: 70.0 }, Pt2 { x: 20.0, y: 70.0 }]]);
-        let hs = fill(&pn, t, size, web, &["heart", "star"], None, false);
+        let hs = fill(&pn, t, size, web, &shapes(&["heart", "star"]), None, false);
         assert!(hs.len() > 40, "{}", hs.len());
         let m = 2.0 * t + web;
         let mid = |h: &Vec<Pt2>| { let n = h.len() as f64; [h.iter().map(|q| q.x).sum::<f64>() / n, h.iter().map(|q| q.y).sum::<f64>() / n] };
@@ -266,7 +316,7 @@ mod tests {
             }
         }
         // centre motif: one big hole in the middle, the small ones keep away from it
-        let with = fill(&rect_panel(200.0, 120.0), t, size, web, &["heart"], Some("heart"), false);
+        let with = fill(&rect_panel(200.0, 120.0), t, size, web, &shapes(&["heart"]), tile("heart").as_deref(), false);
         let big = with.iter().map(|h| h.iter().map(|q| q.x).fold(f64::MIN, f64::max) - h.iter().map(|q| q.x).fold(f64::MAX, f64::min)).fold(0.0, f64::max);
         assert!(big > 50.0, "{big}");
         let bi = with.iter().position(|h| h.len() > 50 && h.iter().map(|q| q.x).fold(f64::MIN, f64::max) - h.iter().map(|q| q.x).fold(f64::MAX, f64::min) > 50.0).unwrap();
@@ -280,6 +330,6 @@ mod tests {
         // the small shapes fill closer around the outline than a circle would allow
         assert!(with.len() > hs.len() / 2, "{} vs {}", with.len(), hs.len());
         // a panel too small for one shape gets nothing
-        assert!(fill(&rect_panel(20.0, 20.0), t, size, web, &["heart"], None, false).is_empty());
+        assert!(fill(&rect_panel(20.0, 20.0), t, size, web, &shapes(&["heart"]), None, false).is_empty());
     }
 }

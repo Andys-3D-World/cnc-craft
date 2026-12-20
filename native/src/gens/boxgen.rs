@@ -80,20 +80,55 @@ struct Opts {
     pat_size: f64,
     pat_web: f64,
     pat_mid: bool,
+    /// eigene Form (Thema „own“): Umriss aus einer SVG-Datei, mittig, Ø 1 (boxpattern::own_tile)
+    pat_own: Vec<[f64; 2]>,
 }
 
 fn defaults() -> Opts {
-    Opts { w: 100.0, d: 80.0, h: 50.0, inner: false, t: 3.0, finger: 9.0, kerf: 0.1, kind: "closed".into(), nx: 1.0, ny: 2.0, overhang: 5.0, shelves: 2.0, radius: 15.0, sides: 6.0, tool: 0.0, rows: 3.0, cols: 2.0, cells: String::new(), rowsz: Vec::new(), colsz: Vec::new(), top: "none".into(), toph: 40.0, drx: 1.0, dry: 1.0, base: "none".into(), baseh: 15.0, magnet: 0.0, labels: String::new(), label_font: crate::textshape::SINGLE_LINE_FONT.into(), label_bold: false, label_h: 10.0, label_inner: "engrave".into(), hang: 0.0, grip: "slot".into(), knob: 4.0, stack: false, cable: 0.0, lip: 0.0, lid_text: String::new(), lid_h: 15.0, lid_at: "lid".into(), fit: false, pat: "none".into(), pat_on: "ends".into(), pat_size: 12.0, pat_web: 3.0, pat_mid: true }
+    Opts { w: 100.0, d: 80.0, h: 50.0, inner: false, t: 3.0, finger: 9.0, kerf: 0.1, kind: "closed".into(), nx: 1.0, ny: 2.0, overhang: 5.0, shelves: 2.0, radius: 15.0, sides: 6.0, tool: 0.0, rows: 3.0, cols: 2.0, cells: String::new(), rowsz: Vec::new(), colsz: Vec::new(), top: "none".into(), toph: 40.0, drx: 1.0, dry: 1.0, base: "none".into(), baseh: 15.0, magnet: 0.0, labels: String::new(), label_font: crate::textshape::SINGLE_LINE_FONT.into(), label_bold: false, label_h: 10.0, label_inner: "engrave".into(), hang: 0.0, grip: "slot".into(), knob: 4.0, stack: false, cable: 0.0, lip: 0.0, lid_text: String::new(), lid_h: 15.0, lid_at: "lid".into(), fit: false, pat: "none".into(), pat_on: "ends".into(), pat_size: 12.0, pat_web: 3.0, pat_mid: true, pat_own: Vec::new() }
 }
 
 pub struct BoxGen {
     o: Opts,
+    /// Hinweis nach dem Laden eines eigenen Bildes (Textschlüssel, leer = keiner)
+    own_msg: &'static str,
 }
 
 impl Default for BoxGen {
     fn default() -> Self {
-        BoxGen { o: defaults() }
+        BoxGen { o: defaults(), own_msg: "" }
     }
+}
+
+/// gilt ein Thema als gewählt? „own“ nur mit geladenem Bild
+fn theme_ok(o: &Opts) -> bool {
+    if o.pat == "own" {
+        o.pat_own.len() >= 3
+    } else {
+        crate::boxpattern::theme(&o.pat).is_some()
+    }
+}
+
+/// eigenes Bild aus SVG-Konturen übernehmen; gibt den Hinweis zurück (leer = alles gut)
+fn set_own(o: &mut Opts, rings: &[Vec<[f64; 2]>]) -> &'static str {
+    match crate::boxpattern::own_tile(rings) {
+        Some((ring, pieces)) => {
+            o.pat_own = ring;
+            o.pat = "own".into();
+            if pieces > 1 { "box.patOwnPieces" } else { "" }
+        }
+        None => "box.patOwnNone",
+    }
+}
+
+/// SVG-Datei wählen und ihre Konturen lesen (None = abgebrochen)
+fn pick_svg() -> Option<Vec<Vec<[f64; 2]>>> {
+    let exts = crate::import::dialog_exts(&["svg"]);
+    let list: Vec<&str> = exts.iter().map(String::as_str).collect();
+    let p = crate::filedlg::FileDialog::new().add_filter("SVG", &list).pick_file()?;
+    let ok = std::fs::metadata(&p).is_ok_and(|m| m.len() <= crate::import::MAX_FILE);
+    let text = ok.then(|| std::fs::read(&p).ok()).flatten().map(|b| crate::import::decode_text(&b)).unwrap_or_default();
+    Some(super::name_gen::svg_rings(&text))
 }
 
 fn is_flex(ty: &str) -> bool {
@@ -163,7 +198,7 @@ impl Opts {
     /// wohin das Muster kommt, wenn eins gewählt ist und diese Art es kann (ohne Deckel: „Deckel“ heißt kurze Wände)
     fn pattern_on(&self) -> Option<String> {
         let (lid, walls) = pattern_spots(&self.kind);
-        if self.pat == "none" || crate::boxpattern::theme(&self.pat).is_none() || !(lid || walls) {
+        if self.pat == "none" || !theme_ok(self) || !(lid || walls) {
             return None;
         }
         Some(if !lid && self.pat_on == "lid" { "ends".into() } else { self.pat_on.clone() })
@@ -212,6 +247,7 @@ impl Opts {
             pattern_size: self.pattern_on().map(|_| self.pat_size),
             pattern_web: self.pattern_on().map(|_| self.pat_web),
             pattern_mid: self.pattern_on().map(|_| self.pat_mid),
+            pattern_own: (self.pattern_on().is_some() && self.pat == "own").then(|| self.pat_own.clone()),
         }
     }
 }
@@ -816,8 +852,19 @@ impl Generator for BoxGen {
         take_num(&s, "lidH", &mut o.lid_h, 3.0, 80.0);
         take_enum(&s, "lidAt", &mut o.lid_at, &ENGRAVE_AT);
         if let Some(p) = s.get("pattern").and_then(Value::as_str) {
-            if p == "none" || crate::boxpattern::theme(p).is_some() {
+            if p == "none" || p == "own" || crate::boxpattern::theme(p).is_some() {
                 o.pat = p.to_string();
+            }
+        }
+        if let Some(a) = s.get("patternOwn").and_then(Value::as_array) {
+            let ring: Vec<[f64; 2]> = a
+                .iter()
+                .filter_map(|q| Some([q.get(0)?.as_f64()?, q.get(1)?.as_f64()?]))
+                .filter(|q| q[0].is_finite() && q[1].is_finite() && q[0].hypot(q[1]) <= 0.51)
+                .take(400)
+                .collect();
+            if ring.len() >= 3 && ring.len() == a.len().min(400) {
+                o.pat_own = ring;
             }
         }
         take_enum(&s, "patternOn", &mut o.pat_on, &PATTERN_ON);
@@ -844,7 +891,7 @@ impl Generator for BoxGen {
         json!({
             "w": o.w, "d": o.d, "h": o.h, "inner": o.inner, "t": o.t, "finger": o.finger, "lid": LIDDED.contains(&o.kind.as_str()), "kerf": o.kerf,
             "type": o.kind, "nx": o.nx, "ny": o.ny, "overhang": o.overhang, "shelves": o.shelves, "radius": o.radius, "sides": o.sides, "tool": o.tool,
-            "rows": o.rows, "cols": o.cols, "cells": o.cells, "rowsz": o.rowsz, "colsz": o.colsz, "top": o.top, "toph": o.toph, "drx": o.drx, "dry": o.dry, "base": o.base, "baseh": o.baseh, "magnet": o.magnet, "labels": o.labels, "labelFont": o.label_font, "labelBold": o.label_bold, "labelH": o.label_h, "labelInner": o.label_inner, "hang": o.hang, "grip": o.grip, "knob": o.knob, "stack": o.stack, "cable": o.cable, "lip": o.lip, "lidText": o.lid_text, "lidH": o.lid_h, "lidAt": o.lid_at, "pattern": o.pat, "patternOn": o.pat_on, "patternSize": o.pat_size, "patternWeb": o.pat_web, "patternMid": o.pat_mid,
+            "rows": o.rows, "cols": o.cols, "cells": o.cells, "rowsz": o.rowsz, "colsz": o.colsz, "top": o.top, "toph": o.toph, "drx": o.drx, "dry": o.dry, "base": o.base, "baseh": o.baseh, "magnet": o.magnet, "labels": o.labels, "labelFont": o.label_font, "labelBold": o.label_bold, "labelH": o.label_h, "labelInner": o.label_inner, "hang": o.hang, "grip": o.grip, "knob": o.knob, "stack": o.stack, "cable": o.cable, "lip": o.lip, "lidText": o.lid_text, "lidH": o.lid_h, "lidAt": o.lid_at, "pattern": o.pat, "patternOn": o.pat_on, "patternSize": o.pat_size, "patternWeb": o.pat_web, "patternMid": o.pat_mid, "patternOwn": o.pat_own.iter().map(|q| [(q[0] * 1e4).round() / 1e4, (q[1] * 1e4).round() / 1e4]).collect::<Vec<_>>(),
         })
         .to_string()
     }
@@ -973,8 +1020,24 @@ impl Generator for BoxGen {
         let (pl, pw) = pattern_spots(&k);
         if pl || pw {
             super::form::card(ui, c.tx, "pattern");
-            let list: Vec<&str> = std::iter::once("none").chain(crate::boxpattern::THEMES.iter().map(|t| t.0)).collect();
-            pick(ui, tx, "bx-pat", tx.t("box.pat"), &mut o.pat, &list, "box.pat.");
+            let list: Vec<&str> = std::iter::once("none").chain(crate::boxpattern::THEMES.iter().map(|t| t.0)).chain(["own"]).collect();
+            if pick(ui, tx, "bx-pat", tx.t("box.pat"), &mut o.pat, &list, "box.pat.") {
+                self.own_msg = "";
+            }
+            if o.pat == "own" {
+                let load = super::form::wide(ui, "bx-own", |ui| ui.button(tx.t("box.patLoad")).on_hover_text(tx.t("box.patOwnTip")).clicked());
+                if load {
+                    if let Some(rings) = pick_svg() {
+                        self.own_msg = set_own(o, &rings);
+                    }
+                }
+                if o.pat_own.len() < 3 {
+                    hint(ui, tx.t("box.patOwnEmpty"));
+                }
+                if !self.own_msg.is_empty() {
+                    hint(ui, tx.t(self.own_msg));
+                }
+            }
             if o.pat != "none" {
                 let spots: &[&str] = match (pl, pw) {
                     (true, true) => &PATTERN_ON,
@@ -1469,6 +1532,40 @@ mod tests {
         assert_eq!(again.o.lid_at, "front");
     }
 
+    /// an own picture becomes the pattern, is saved with the box, and a file without a closed shape changes nothing
+    #[test]
+    fn own_picture_pattern_is_used_and_saved() {
+        let tx = Texts::new("de");
+        let mut g = BoxGen::default();
+        g.load(r#"{"type":"closed","w":200,"d":120,"h":90,"patternOn":"lid","patternSize":10}"#);
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100"><path d="M10 10 L90 10 L50 90 Z"/></svg>"#;
+        assert_eq!(set_own(&mut g.o, &crate::gens::name_gen::svg_rings(svg)), "");
+        assert!(g.build(&ctx(&tx)).warn.is_empty());
+        assert_eq!(g.o.pat, "own");
+        let holes = |g: &BoxGen| box_panels(&g.o.norm().calc()).iter().map(|p| p.holes.as_ref().map_or(0, Vec::len)).sum::<usize>();
+        assert!(holes(&g) > 20, "{}", holes(&g));
+        // saved and loaded again: same holes
+        let mut again = BoxGen::default();
+        again.load(&g.save());
+        assert_eq!(again.o.pat, "own");
+        assert_eq!(holes(&again), holes(&g));
+        // two separate pieces: only the biggest, with a hint
+        let two = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect x="0" y="0" width="40" height="40"/><rect x="60" y="60" width="10" height="10"/></svg>"#;
+        assert_eq!(set_own(&mut g.o, &crate::gens::name_gen::svg_rings(two)), "box.patOwnPieces");
+        // a file with only an open line: old shape stays, hint says why
+        let before = g.o.pat_own.clone();
+        let open = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path d="M0 0 L50 50" fill="none"/></svg>"#;
+        assert_eq!(set_own(&mut g.o, &crate::gens::name_gen::svg_rings(open)), "box.patOwnNone");
+        assert_eq!(g.o.pat_own, before);
+        // "own" without a picture: no pattern, no crash
+        let mut empty = BoxGen::default();
+        empty.load(r#"{"type":"closed","pattern":"own"}"#);
+        assert!(empty.o.norm().calc().pattern.is_none());
+        // broken points in a file are not taken
+        empty.load(r#"{"pattern":"own","patternOwn":[[0,0],[9,9],[0.1,0.2]]}"#);
+        assert!(empty.o.pat_own.is_empty());
+    }
+
     /// the pattern is saved, only reaches box types that can take it, falls back from "lid" to the walls on a box
     /// without a lid, and warns when nothing fits
     #[test]
@@ -1592,7 +1689,7 @@ mod tests {
         g.load(r#"{"lid":true,"type":"nonsense"}"#);
         assert_eq!(g.o.kind, "closed");
         let mut keys: Vec<String> = TYPES.iter().flat_map(|k| [format!("box.type.{k}"), format!("box.tdesc.{k}")]).collect();
-        keys.extend(["box.type", "box.w", "box.d", "box.h", "box.inner", "box.t", "box.finger", "box.nx", "box.ny", "box.overhang", "box.shelves", "box.rows", "box.cols", "box.cells", "box.cell.d", "box.cell.o", "box.cell.l", "box.cell.r", "box.rowsz", "box.colsz", "box.rowsMm", "box.colsMm", "box.top", "box.top.none", "box.top.hinge", "box.top.lift", "box.toph", "box.drx", "box.dry", "gen.3d.p.drDiv", "box.base", "box.base.none", "box.base.feet", "box.base.plinth", "box.baseh", "box.magnet", "box.magnetTip", "box.magnetSkip", "box.labels", "box.labelsTip", "box.labelsSmall", "box.labelH", "box.hang", "box.hangTip", "box.hangSkip", "box.grip", "box.grip.slot", "box.grip.notch", "box.grip.knob", "box.grip.none", "box.knob", "box.knobTip", "box.stack", "box.stackTip", "box.cable", "box.cableTip", "box.cableSkip", "box.lip", "box.lipTip", "box.lipSkip", "gen.sec.parts", "box.parts.show", "box.ex", "box.exTip", "box.ex.screws", "box.ex.spices", "box.ex.charge", "box.ex.doors", "box.ex.screws.labels", "box.ex.spices.labels", "box.lidText", "box.lidH", "box.lidSmall", "box.frontText", "box.engrave", "box.lidAt", "box.lidAt.lid", "box.lidAt.front", "box.frontSmall", "box.pat", "box.pat.none", "box.pat.love", "box.pat.clover", "box.pat.winter", "box.pat.christmas", "box.pat.spring", "box.pat.easter", "box.pat.summer", "box.pat.sea", "box.pat.autumn", "box.pat.halloween", "box.pat.birthday", "box.pat.night", "box.pat.forest", "box.pat.circles", "box.pat.honeycomb", "box.pat.diamonds", "box.patOn", "box.patOn.lid", "box.patOn.ends", "box.patOn.all", "box.patOn.walls.ends", "box.patOn.walls.all", "box.patSize", "box.patWeb", "box.patMid", "box.patTip", "box.patSkip", "box.fit", "box.fitTip", "box.fitPart", "box.fitInfo", "box.bed", "box.parts.sum", "box.parts.sheets", "gen.3d.p.kitLip", "gen.3d.p.kitPeg", "text.font", "text.bold", "ch.inner", "orn.inner.engrave", "orn.inner.score", "text.fontMissing", "text.fontLoadError", "nat.fontsMissing", "gen.3d.p.kitFoot", "gen.3d.p.kitPlinth", "gen.3d.p.kitStop", "box.cellsTip", "box.radius", "box.sides",
+        keys.extend(["box.type", "box.w", "box.d", "box.h", "box.inner", "box.t", "box.finger", "box.nx", "box.ny", "box.overhang", "box.shelves", "box.rows", "box.cols", "box.cells", "box.cell.d", "box.cell.o", "box.cell.l", "box.cell.r", "box.rowsz", "box.colsz", "box.rowsMm", "box.colsMm", "box.top", "box.top.none", "box.top.hinge", "box.top.lift", "box.toph", "box.drx", "box.dry", "gen.3d.p.drDiv", "box.base", "box.base.none", "box.base.feet", "box.base.plinth", "box.baseh", "box.magnet", "box.magnetTip", "box.magnetSkip", "box.labels", "box.labelsTip", "box.labelsSmall", "box.labelH", "box.hang", "box.hangTip", "box.hangSkip", "box.grip", "box.grip.slot", "box.grip.notch", "box.grip.knob", "box.grip.none", "box.knob", "box.knobTip", "box.stack", "box.stackTip", "box.cable", "box.cableTip", "box.cableSkip", "box.lip", "box.lipTip", "box.lipSkip", "gen.sec.parts", "box.parts.show", "box.ex", "box.exTip", "box.ex.screws", "box.ex.spices", "box.ex.charge", "box.ex.doors", "box.ex.screws.labels", "box.ex.spices.labels", "box.lidText", "box.lidH", "box.lidSmall", "box.frontText", "box.engrave", "box.lidAt", "box.lidAt.lid", "box.lidAt.front", "box.frontSmall", "box.pat", "box.pat.none", "box.pat.love", "box.pat.clover", "box.pat.winter", "box.pat.christmas", "box.pat.spring", "box.pat.easter", "box.pat.summer", "box.pat.sea", "box.pat.autumn", "box.pat.halloween", "box.pat.birthday", "box.pat.night", "box.pat.forest", "box.pat.circles", "box.pat.honeycomb", "box.pat.diamonds", "box.patOn", "box.patOn.lid", "box.patOn.ends", "box.patOn.all", "box.patOn.walls.ends", "box.patOn.walls.all", "box.pat.own", "box.patLoad", "box.patOwnTip", "box.patOwnEmpty", "box.patOwnNone", "box.patOwnPieces", "box.patSize", "box.patWeb", "box.patMid", "box.patTip", "box.patSkip", "box.fit", "box.fitTip", "box.fitPart", "box.fitInfo", "box.bed", "box.parts.sum", "box.parts.sheets", "gen.3d.p.kitLip", "gen.3d.p.kitPeg", "text.font", "text.bold", "ch.inner", "orn.inner.engrave", "orn.inner.score", "text.fontMissing", "text.fontLoadError", "nat.fontsMissing", "gen.3d.p.kitFoot", "gen.3d.p.kitPlinth", "gen.3d.p.kitStop", "box.cellsTip", "box.radius", "box.sides",
             "box.tool", "box.kerf", "box.info", "box.hint", "box.tooSmall", "box.done", "box.dice.minH", "box.dice.angle", "fbx.err.toolThick"].map(String::from));
         assert!(crate::gens::boxkit::missing(&keys).is_empty(), "{:?}", crate::gens::boxkit::missing(&keys));
     }
