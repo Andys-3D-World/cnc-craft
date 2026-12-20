@@ -37,10 +37,15 @@ struct Opts {
     rows: f64,
     cols: f64,
     cells: String,
+    /// Baukasten: Anteile je Reihe (von oben) und Spalte (von links), Aufsatz oben und dessen Höhe
+    rowsz: Vec<f64>,
+    colsz: Vec<f64>,
+    top: String,
+    toph: f64,
 }
 
 fn defaults() -> Opts {
-    Opts { w: 100.0, d: 80.0, h: 50.0, inner: false, t: 3.0, finger: 9.0, kerf: 0.1, kind: "closed".into(), nx: 1.0, ny: 2.0, overhang: 5.0, shelves: 2.0, radius: 15.0, sides: 6.0, tool: 0.0, rows: 3.0, cols: 2.0, cells: String::new() }
+    Opts { w: 100.0, d: 80.0, h: 50.0, inner: false, t: 3.0, finger: 9.0, kerf: 0.1, kind: "closed".into(), nx: 1.0, ny: 2.0, overhang: 5.0, shelves: 2.0, radius: 15.0, sides: 6.0, tool: 0.0, rows: 3.0, cols: 2.0, cells: String::new(), rowsz: Vec::new(), colsz: Vec::new(), top: "none".into(), toph: 40.0 }
 }
 
 pub struct BoxGen {
@@ -77,6 +82,18 @@ impl Opts {
         let mut cells: Vec<char> = o.cells.chars().map(|c| if matches!(c, 'o' | 'l' | 'r') { c } else { 'd' }).take(n).collect();
         cells.resize(n, 'd');
         o.cells = cells.into_iter().collect();
+        for (v, k) in [(&mut o.rowsz, o.rows as usize), (&mut o.colsz, o.cols as usize)] {
+            v.resize(k, 1.0);
+            for x in v.iter_mut() {
+                *x = if x.is_finite() { x.clamp(0.1, 10.0) } else { 1.0 };
+            }
+        }
+        if !KIT_TOPS.contains(&o.top.as_str()) {
+            o.top = "none".into();
+        }
+        if !(o.toph.is_finite() && o.toph >= 0.0) {
+            o.toph = 0.0;
+        }
         if is_flex(&o.kind) || o.kind == "money" {
             o.tool = 0.0;
         }
@@ -103,7 +120,47 @@ impl Opts {
             rows: Some(self.rows),
             cols: Some(self.cols),
             cells: Some(self.cells.clone()),
+            rowsz: Some(self.rowsz.clone()),
+            colsz: Some(self.colsz.clone()),
+            top: Some(self.top.clone()),
+            toph: Some(self.toph),
         }
+    }
+}
+
+/// Aufsatz oben auf dem Baukasten
+const KIT_TOPS: [&str; 3] = ["none", "hinge", "lift"];
+
+/// Baukasten: Anteil je Reihe und Spalte, darunter die Fächer innen in mm
+fn kit_sizes(ui: &mut egui::Ui, tx: &crate::texts::Texts, o: &mut Opts) {
+    let n = o.norm();
+    o.rowsz = n.rowsz.clone();
+    o.colsz = n.colsz.clone();
+    let (w, _, h) = outer_size(&n.calc());
+    let t = n.t;
+    // Fach innen: Anteil der inneren Länge minus halbe Brettstärke je innerer Grenze
+    let mm = |sizes: &[f64], l: f64| -> String {
+        let f = crate::boxgen::fracs(Some(sizes), sizes.len()).unwrap_or_else(|| vec![0.0, 1.0]);
+        let k = f.len() - 1;
+        (0..k)
+            .map(|i| {
+                let v = l * (f[i + 1] - f[i]) - if i > 0 { t / 2.0 } else { 0.0 } - if i + 1 < k { t / 2.0 } else { 0.0 };
+                js_num((v * 10.0).round() / 10.0)
+            })
+            .collect::<Vec<_>>()
+            .join(" · ")
+    };
+    if o.rowsz.len() > 1 {
+        for (i, v) in o.rowsz.iter_mut().enumerate() {
+            num(ui, tx.tv("box.rowsz", &[("n", (i + 1).to_string())]), v, 0.1, 10.0, 0.1, "");
+        }
+        hint(ui, tx.tv("box.rowsMm", &[("mm", mm(&o.rowsz, h - 2.0 * t))]));
+    }
+    if o.colsz.len() > 1 {
+        for (i, v) in o.colsz.iter_mut().enumerate() {
+            num(ui, tx.tv("box.colsz", &[("n", (i + 1).to_string())]), v, 0.1, 10.0, 0.1, "");
+        }
+        hint(ui, tx.tv("box.colsMm", &[("mm", mm(&o.colsz, w - 2.0 * t))]));
     }
 }
 
@@ -243,6 +300,13 @@ impl Generator for BoxGen {
         }
         take_num(&s, "rows", &mut o.rows, 1.0, 10.0);
         take_num(&s, "cols", &mut o.cols, 1.0, 10.0);
+        for (k, v) in [("rowsz", &mut o.rowsz), ("colsz", &mut o.colsz)] {
+            if let Some(a) = s.get(k).and_then(Value::as_array) {
+                *v = a.iter().take(10).map(|x| x.as_f64().filter(|x| x.is_finite()).unwrap_or(1.0)).collect();
+            }
+        }
+        take_enum(&s, "top", &mut o.top, &KIT_TOPS);
+        take_num(&s, "toph", &mut o.toph, 0.0, f64::MAX);
         if let Some(c) = s.get("cells").and_then(Value::as_str) {
             o.cells = c.chars().filter(|c| matches!(c, 'd' | 'o' | 'l' | 'r')).take(100).collect();
         }
@@ -259,7 +323,7 @@ impl Generator for BoxGen {
         json!({
             "w": o.w, "d": o.d, "h": o.h, "inner": o.inner, "t": o.t, "finger": o.finger, "lid": LIDDED.contains(&o.kind.as_str()), "kerf": o.kerf,
             "type": o.kind, "nx": o.nx, "ny": o.ny, "overhang": o.overhang, "shelves": o.shelves, "radius": o.radius, "sides": o.sides, "tool": o.tool,
-            "rows": o.rows, "cols": o.cols, "cells": o.cells,
+            "rows": o.rows, "cols": o.cols, "cells": o.cells, "rowsz": o.rowsz, "colsz": o.colsz, "top": o.top, "toph": o.toph,
         })
         .to_string()
     }
@@ -291,6 +355,11 @@ impl Generator for BoxGen {
             num(ui, tx.t("box.rows"), &mut o.rows, 1.0, 10.0, 1.0, "");
             num(ui, tx.t("box.cols"), &mut o.cols, 1.0, 10.0, 1.0, "");
             kit_cells(ui, tx, o);
+            kit_sizes(ui, tx, o);
+            pick(ui, tx, "bx-top", tx.t("box.top"), &mut o.top, &KIT_TOPS, "box.top.");
+            if o.top != "none" {
+                num(ui, tx.t("box.toph"), &mut o.toph, 0.0, MAX, 1.0, "mm");
+            }
         }
         if is(&["flex", "flexcup"]) {
             num(ui, tx.t("box.radius"), &mut o.radius, 2.0, MAX, 1.0, "mm");
@@ -323,7 +392,10 @@ impl Generator for BoxGen {
             };
             return Out { warn: vec![m], ..Default::default() };
         };
-        let (ow, od, oh) = outer_size(&b.calc());
+        let (ow, od, mut oh) = outer_size(&b.calc());
+        if b.kind == "kit" && ps.iter().any(|p| p.at.as_ref().is_some_and(|a| a.o[2] >= oh - 1e-6)) {
+            oh += b.toph;
+        }
         let mut info = tx.tv("box.info", &[("n", ps.len().to_string()), ("w", to_fixed(ow, 1)), ("d", to_fixed(od, 1)), ("h", to_fixed(oh, 1))]);
         if b.kind == "dice" {
             let ramps = ps.iter().filter(|p| p.name == "ramp").count();
@@ -401,7 +473,7 @@ mod tests {
         g.load(r#"{"lid":true,"type":"nonsense"}"#);
         assert_eq!(g.o.kind, "closed");
         let mut keys: Vec<String> = TYPES.iter().flat_map(|k| [format!("box.type.{k}"), format!("box.tdesc.{k}")]).collect();
-        keys.extend(["box.type", "box.w", "box.d", "box.h", "box.inner", "box.t", "box.finger", "box.nx", "box.ny", "box.overhang", "box.shelves", "box.rows", "box.cols", "box.cells", "box.cell.d", "box.cell.o", "box.cell.l", "box.cell.r", "box.cellsTip", "box.radius", "box.sides",
+        keys.extend(["box.type", "box.w", "box.d", "box.h", "box.inner", "box.t", "box.finger", "box.nx", "box.ny", "box.overhang", "box.shelves", "box.rows", "box.cols", "box.cells", "box.cell.d", "box.cell.o", "box.cell.l", "box.cell.r", "box.rowsz", "box.colsz", "box.rowsMm", "box.colsMm", "box.top", "box.top.none", "box.top.hinge", "box.top.lift", "box.toph", "box.cellsTip", "box.radius", "box.sides",
             "box.tool", "box.kerf", "box.info", "box.hint", "box.tooSmall", "box.done", "box.dice.minH", "box.dice.angle", "fbx.err.toolThick"].map(String::from));
         assert!(crate::gens::boxkit::missing(&keys).is_empty(), "{:?}", crate::gens::boxkit::missing(&keys));
     }

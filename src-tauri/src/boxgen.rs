@@ -48,6 +48,16 @@ pub struct BoxOptions {
     pub cols: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cells: Option<String>,
+    /// Baukasten: Anteile der Reihen (von oben) und Spalten (von links); fehlt oder passt die Anzahl nicht: gleich groß
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rowsz: Option<Vec<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colsz: Option<Vec<f64>>,
+    /// Baukasten: Aufsatz oben – "hinge" Kiste mit Klappdeckel, "lift" Kiste mit Stülpdeckel, sonst keiner; Höhe in mm
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub top: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub toph: Option<f64>,
 }
 
 const BOX_TYPES: [&str; 27] = ["kit", "closed", "open", "lidbox", "slide", "tray", "traylid", "handle", "drawer", "shelf", "flex", "flexcup", "lantern", "coin", "tissue", "bird", "planter", "scoop", "hex", "dice", "cabinet", "pulltop", "hingetop", "hingeduo", "jewel", "money", "slidebook"];
@@ -492,8 +502,15 @@ fn raw_panels(o: &BoxOptions) -> Vec<Panel> {
         let tab_h = mx(t, hd / 3.0);
         let tb = (hd - tab_h) / 2.0;
         let te = tb + tab_h;
-        let xs: Vec<f64> = (0..ny as usize).map(|i| (wi * (i + 1) as f64) / (ny + 1.0)).collect();
-        let ys: Vec<f64> = (0..nx as usize).map(|i| (di * (i + 1) as f64) / (nx + 1.0)).collect();
+        // eigene Anteile nur vom Baukasten (rowsz hier von y = 0 an); sonst gleiche Abstände wie immer
+        let xs: Vec<f64> = match fracs(o.colsz.as_deref(), ny as usize + 1) {
+            Some(f) => f[1..f.len() - 1].iter().map(|k| wi * k).collect(),
+            None => (0..ny as usize).map(|i| (wi * (i + 1) as f64) / (ny + 1.0)).collect(),
+        };
+        let ys: Vec<f64> = match fracs(o.rowsz.as_deref(), nx as usize + 1) {
+            Some(f) => f[1..f.len() - 1].iter().map(|k| di * k).collect(),
+            None => (0..nx as usize).map(|i| (di * (i + 1) as f64) / (nx + 1.0)).collect(),
+        };
         for n in ["left", "right"] {
             find(&mut panels, n).holes = Some(ys.iter().map(|&y| rect(t + y - t / 2.0, t + tb, t + y + t / 2.0, t + te)).collect());
         }
@@ -1128,6 +1145,20 @@ fn cabinet_panels(o: &BoxOptions) -> Vec<Panel> {
     panels
 }
 
+/// Grenzen aus Anteilen: 0, …, 1 (n + 1 Werte); None, wenn die Anzahl nicht passt
+pub fn fracs(sizes: Option<&[f64]>, n: usize) -> Option<Vec<f64>> {
+    let s = sizes.filter(|s| s.len() == n && n > 1)?;
+    let s: Vec<f64> = s.iter().map(|v| if v.is_finite() { mx(0.05, *v) } else { 1.0 }).collect();
+    let sum: f64 = s.iter().sum();
+    let mut out = vec![0.0];
+    let mut acc = 0.0;
+    for v in &s {
+        acc += v;
+        out.push(acc / sum);
+    }
+    Some(out)
+}
+
 /// Baukasten: Reihen und Spalten (je 1 … 10)
 pub fn kit_grid(o: &BoxOptions) -> (usize, usize) {
     let n = |v: Option<f64>| mx(1.0, mn(10.0, js_round(v.unwrap_or(2.0)))) as usize;
@@ -1175,13 +1206,20 @@ fn kit_panels(o: &BoxOptions) -> Vec<Panel> {
     }
     .to_string();
     let m = |v: V3| [v[0], -v[2], v[1]];
-    let tray = BoxOptions { inner: false, w, d: h, h: d, kind: Some("tray".into()), nx: Some((rows - 1) as f64), ny: Some((cols - 1) as f64), ..o.clone() };
+    // Reihen-Anteile kommen von oben; im liegenden Tablett zählt y von unten
+    let rowsz = o.rowsz.clone().map(|mut v| {
+        v.reverse();
+        v
+    });
+    let tray = BoxOptions { inner: false, w, d: h, h: d, kind: Some("tray".into()), nx: Some((rows - 1) as f64), ny: Some((cols - 1) as f64), rowsz: rowsz.clone(), ..o.clone() };
     let mut panels: Vec<Panel> = raw_panels(&tray).into_iter().map(|pn| Panel { name: rename(&pn.name), at: pn.at.map(|a| move_place(&a, &m, [0.0, d, 0.0])), ..pn }).collect();
     let (wi, hi) = (w - 2.0 * t, h - 2.0 * t);
     // Fach-Grenzen wie die Bretter (Mitte bei gleichen Abständen, halbe Brettstärke ab)
-    let edge = |i: usize, n: usize, l: f64| -> (f64, f64) {
-        let a = t + l * i as f64 / n as f64 + if i > 0 { t / 2.0 } else { 0.0 };
-        let b = t + l * (i + 1) as f64 / n as f64 - if i + 1 < n { t / 2.0 } else { 0.0 };
+    let (fr, fc) = (fracs(rowsz.as_deref(), rows), fracs(o.colsz.as_deref(), cols));
+    let edge = |i: usize, n: usize, l: f64, f: &Option<Vec<f64>>| -> (f64, f64) {
+        let at = |k: usize| f.as_ref().map_or(l * k as f64 / n as f64, |f| l * f[k]);
+        let a = t + at(i) + if i > 0 { t / 2.0 } else { 0.0 };
+        let b = t + at(i + 1) - if i + 1 < n { t / 2.0 } else { 0.0 };
         (a, b)
     };
     let c = 1.0;
@@ -1189,8 +1227,8 @@ fn kit_panels(o: &BoxOptions) -> Vec<Panel> {
     for r in 0..rows {
         for col in 0..cols {
             let cell = kit_cell(o, rows - 1 - r, col);
-            let (x0, x1) = edge(col, cols, wi);
-            let (z0, z1) = edge(r, rows, hi);
+            let (x0, x1) = edge(col, cols, wi, &fc);
+            let (z0, z1) = edge(r, rows, hi, &fr);
             if cell == 'l' || cell == 'r' {
                 // Tür hochkant im Fach, etwas zurückgesetzt (das Zapfenloch braucht Holz bis zur Vorderkante); Zapfen oben und
                 // unten in Brett darüber und darunter, wie beim Klappdeckel. Freie Kante 0,5 mm Luft
@@ -1237,7 +1275,29 @@ fn kit_panels(o: &BoxOptions) -> Vec<Panel> {
             panels.extend(drawer.into_iter().map(|pn| Panel { name: name(&pn.name), at: pn.at.map(|a| move_place(&a, &ident, [x0 + c, t, z0])), ..pn }));
         }
     }
+    panels.extend(kit_top(o, w, d, h));
     panels
+}
+
+/// Baukasten-Aufsatz: eigene Kiste (Klappdeckel oder Stülpdeckel) mit den Außenmaßen des Schranks, oben aufgeleimt.
+/// Zu niedrig für den Deckel: kein Aufsatz
+pub fn kit_top(o: &BoxOptions, w: f64, d: f64, h: f64) -> Vec<Panel> {
+    let kind = match o.top.as_deref() {
+        Some("hinge") => "hingetop",
+        Some("lift") => "lidbox",
+        _ => return vec![],
+    };
+    let th = o.toph.unwrap_or(40.0);
+    let b = BoxOptions { inner: false, w, d, h: th, kind: Some(kind.into()), lid: false, rowsz: None, colsz: None, top: None, ..o.clone() };
+    if !(th > 0.0 && mn(w, d) > 3.0 * b.t && th > if kind == "hingetop" { 6.0 * b.t } else { 3.0 * b.t }) {
+        return vec![];
+    }
+    let ps = raw_panels(&b);
+    if kind == "hingetop" && !ps.iter().any(|p| p.name == "hingeLid") {
+        return vec![];
+    }
+    let ident = |v: V3| v;
+    ps.into_iter().map(|pn| Panel { at: pn.at.map(|a| move_place(&a, &ident, [0.0, 0.0, h])), ..pn }).collect()
 }
 
 #[cfg(test)]
@@ -1419,6 +1479,44 @@ pub(crate) mod tests {
         // the open cell (top middle) is empty in front
         assert_eq!(occupied(&moving, 3.0, [75.0, 20.0, 70.0]), 0);
         assert!(occupied(&moving, 3.0, [25.0, 20.0, 70.0]) > 0 || occupied(&moving, 3.0, [25.0, 1.5, 70.0]) > 0);
+    }
+
+    /// rows and columns of their own size: shelf and wall sit where the shares say, a drawer fills its tall cell
+    #[test]
+    fn kit_rows_and_columns_follow_their_shares() {
+        let o: BoxOptions = serde_json::from_value(serde_json::json!({ "w": 106, "d": 80, "h": 106, "inner": false, "t": 3, "finger": 9, "lid": false, "kerf": 0,
+            "type": "kit", "rows": 2, "cols": 2, "cells": "dddd", "rowsz": [1, 3], "colsz": [3, 1] })).unwrap();
+        let ps = raw_panels(&o);
+        // inner 100 × 100: the shelf lies 3/4 up from the bottom, the wall 3/4 to the right
+        let shelf = ps.iter().find(|p| p.name == "shelf").unwrap().at.clone().unwrap();
+        assert!((shelf.o[2] + 1.5 - (3.0 + 75.0)).abs() < 1e-9 || (shelf.o[2] - 1.5 - (3.0 + 75.0)).abs() < 1e-9, "{:?}", shelf.o);
+        let wall = ps.iter().find(|p| p.name == "wall").unwrap().at.clone().unwrap();
+        assert!((wall.o[0] - (3.0 + 75.0 - 1.5)).abs() < 1e-9, "{:?}", wall.o);
+        // drawer heights: bottom row 75 - 1.5 - 1 = 72.5, top row 25 - 1.5 - 1 = 22.5
+        let mut hs: Vec<f64> = ps.iter().filter(|p| p.name == "drPlate").map(|p| p.h).collect();
+        hs.sort_by(f64::total_cmp);
+        hs.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+        assert_eq!(hs, vec![22.5, 72.5]);
+        // equal sizes give exactly the plain grid
+        let plain: BoxOptions = serde_json::from_value(serde_json::json!({ "w": 106, "d": 80, "h": 106, "inner": false, "t": 3, "finger": 9, "lid": false, "kerf": 0, "type": "kit", "rows": 2, "cols": 2 })).unwrap();
+        let same = BoxOptions { rowsz: Some(vec![2.0, 2.0]), colsz: Some(vec![5.0, 5.0]), ..plain.clone() };
+        let pts = |o: &BoxOptions| serde_json::to_value(raw_panels(o)).unwrap();
+        assert_eq!(pts(&plain), pts(&same));
+    }
+
+    /// the top box stands on the cabinet with the cabinet's footprint; too low for its lid: none
+    #[test]
+    fn kit_top_box_sits_on_the_cabinet() {
+        let base: BoxOptions = serde_json::from_value(serde_json::json!({ "w": 120, "d": 80, "h": 100, "inner": false, "t": 3, "finger": 9, "lid": false, "kerf": 0,
+            "type": "kit", "rows": 2, "cols": 2, "top": "hinge", "toph": 40 })).unwrap();
+        let ps = raw_panels(&base);
+        let lid = ps.iter().find(|p| p.name == "hingeLid").expect("hinged lid");
+        assert!(lid.at.as_ref().unwrap().o[2] > 100.0);
+        let lift = raw_panels(&BoxOptions { top: Some("lift".into()), ..base.clone() });
+        assert!(lift.iter().any(|p| p.name == "lidOuter") && lift.iter().any(|p| p.name == "lidInner"));
+        let low = raw_panels(&BoxOptions { toph: Some(10.0), ..base.clone() });
+        assert!(!low.iter().any(|p| p.name == "hingeLid"));
+        assert_eq!(low.len(), raw_panels(&BoxOptions { top: None, ..base.clone() }).len());
     }
 
     /// a door turns on two pins that sit in round holes of the plates above and below its cell
