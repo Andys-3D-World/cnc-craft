@@ -77,6 +77,9 @@ pub struct BoxOptions {
     /// Schubladen: Ø des Lochs für die Knauf-Schraube (mm)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub knob: Option<f64>,
+    /// Baukasten: stapelbar – zwei Schlitze oben und unten an derselben Stelle, dazu zwei Steckzapfen (nur ohne Aufsatz und Unterbau)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stack: Option<bool>,
     /// Baukasten: zum Aufhängen zwei Schlüssellöcher in der Rückwand, Ø des Schraubenkopfs (0 / fehlt: keine)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hang: Option<f64>,
@@ -1388,6 +1391,27 @@ fn kit_panels(o: &BoxOptions) -> Vec<Panel> {
             panels.extend(drawer.into_iter().map(|pn| Panel { name: name(&pn.name), at: pn.at.map(|a| move_place(&a, &ident, [x0 + c, t, z0])), ..pn }));
         }
     }
+    // Stapeln: Schlitze in Deckel- und Bodenplatte mitten in der linken und rechten Spalte (eine Spalte: bei ¼ und ¾), quer zur
+    // Front; die Zapfen (2 t hoch) stecken halb im Deckel des unteren und halb im Boden des oberen Kastens
+    let plain = |k: &Option<String>| k.as_deref().is_none_or(|v| v == "none");
+    if o.stack == Some(true) && plain(&o.top) && plain(&o.base) {
+        let l = mn(20.0, d / 4.0);
+        let xs: Vec<f64> = if cols == 1 {
+            let (x0, x1) = edge(0, 1, wi, &fc);
+            vec![x0 + (x1 - x0) / 4.0, x1 - (x1 - x0) / 4.0]
+        } else {
+            [0, cols - 1].iter().map(|&cl| { let (x0, x1) = edge(cl, cols, wi, &fc); (x0 + x1) / 2.0 }).collect()
+        };
+        let no = |_: &str| false;
+        for x in xs {
+            let (y0, y1) = (d / 2.0 - l / 2.0, d / 2.0 + l / 2.0);
+            let top = rect_hole_at(&mut panels, [x, d / 2.0, h - t / 2.0], [x - t / 2.0, y0, h - t], [x + t / 2.0, y1, h - t], t, &no);
+            let bot = rect_hole_at(&mut panels, [x, d / 2.0, t / 2.0], [x - t / 2.0, y0, 0.0], [x + t / 2.0, y1, 0.0], t, &no);
+            if top && bot {
+                panels.push(Panel { at: Some(along(x - t / 2.0, y0, h - t)), ..panel("kitPeg", l, 2.0 * t, rect(0.0, 0.0, l, 2.0 * t)) });
+            }
+        }
+    }
     let base = kit_base(&mut panels, o, w, d, t);
     panels.extend(base);
     let top = kit_top(o, w, d, h);
@@ -2053,6 +2077,66 @@ pub(crate) mod tests {
             // none: a plain front
             let ps = raw_panels(&BoxOptions { grip: Some("none".into()), ..base.clone() });
             assert!(get(&ps, "blende").holes.as_ref().is_none_or(|h| h.is_empty()));
+        }
+    }
+
+    /// stacking: slots in the top and bottom plate at the same spots, and one peg per pair that fills both
+    #[test]
+    fn kit_stacks_with_pegs() {
+        let t = 3.0;
+        for (cols, cells) in [(2, "dddd"), (1, "dd"), (3, "dddddd")] {
+            let base: BoxOptions = serde_json::from_value(serde_json::json!({ "w": 160, "d": 120, "h": 120, "inner": false, "t": t, "finger": 9, "lid": false,
+                "kerf": 0, "type": "kit", "rows": 2, "cols": cols, "cells": cells })).unwrap();
+            let plain = raw_panels(&base);
+            assert_eq!(raw_panels(&BoxOptions { stack: Some(false), ..base.clone() }), plain);
+            // with a box on top or feet below there is nothing to stack on
+            for o in [BoxOptions { stack: Some(true), top: Some("lift".into()), ..base.clone() }, BoxOptions { stack: Some(true), base: Some("feet".into()), ..base.clone() }] {
+                assert!(raw_panels(&o).iter().all(|p| p.name != "kitPeg"));
+            }
+            let ps = raw_panels(&BoxOptions { stack: Some(true), ..base.clone() });
+            let pegs: Vec<&Panel> = ps.iter().filter(|p| p.name == "kitPeg").collect();
+            assert_eq!(pegs.len(), 2, "{cols}");
+            // new rectangular holes: 2 in the top plate (z = h) and 2 in the bottom plate (z = 0), right above each other
+            let new_holes = |z: f64| -> Vec<(f64, f64, f64, f64)> {
+                let mut v = vec![];
+                for (a, b) in plain.iter().zip(&ps) {
+                    let at = b.at.unwrap();
+                    // a lying plate whose material spans z .. z ± t
+                    let zs = [at.o[2], at.o[2] + at.n[2] * t];
+                    if at.n[2].abs() < 0.5 || (zs[0].min(zs[1]) - (z - if z > 0.0 { t } else { 0.0 })).abs() > 1e-6 {
+                        continue;
+                    }
+                    let wd = |q: &Pt2| [0, 1].map(|k| at.o[k] + at.u[k] * q.x + at.v[k] * q.y);
+                    for hl in b.holes.iter().flatten().filter(|h| !a.holes.iter().flatten().any(|o| o == *h)) {
+                        let xs: Vec<f64> = hl.iter().map(|q| wd(q)[0]).collect();
+                        let ys: Vec<f64> = hl.iter().map(|q| wd(q)[1]).collect();
+                        v.push((xs.iter().cloned().fold(f64::MAX, f64::min), xs.iter().cloned().fold(f64::MIN, f64::max), ys.iter().cloned().fold(f64::MAX, f64::min), ys.iter().cloned().fold(f64::MIN, f64::max)));
+                    }
+                }
+                v.sort_by(|a, b| a.0.total_cmp(&b.0));
+                v
+            };
+            let (top, bot) = (new_holes(120.0), new_holes(0.0));
+            assert_eq!(top.len(), 2, "{cols}: {top:?}");
+            assert_eq!(top, bot);
+            // each peg stands in a top slot, t thick, sticking out t above the box
+            for (p, hl) in pegs.iter().zip(&top) {
+                let at = p.at.unwrap();
+                assert!((at.o[0] - hl.0).abs() < 1e-6 && (hl.1 - hl.0 - t).abs() < 1e-6 && (at.o[1] - hl.2).abs() < 1e-6 && (p.w - (hl.3 - hl.2)).abs() < 1e-6);
+                assert!((at.o[2] - (120.0 - t)).abs() < 1e-6 && (p.h - 2.0 * t).abs() < 1e-6);
+            }
+            // slots stay clear of the wall tabs that were there before
+            for (a, b) in plain.iter().zip(&ps) {
+                for hl in b.holes.iter().flatten().filter(|h| !a.holes.iter().flatten().any(|o| o == *h)) {
+                    let (x0, x1) = hl.iter().fold((f64::MAX, f64::MIN), |(u, v), q| (u.min(q.x), v.max(q.x)));
+                    let (y0, y1) = hl.iter().fold((f64::MAX, f64::MIN), |(u, v), q| (u.min(q.y), v.max(q.y)));
+                    for o in a.holes.iter().flatten() {
+                        let (ox0, ox1) = o.iter().fold((f64::MAX, f64::MIN), |(u, v), q| (u.min(q.x), v.max(q.x)));
+                        let (oy0, oy1) = o.iter().fold((f64::MAX, f64::MIN), |(u, v), q| (u.min(q.y), v.max(q.y)));
+                        assert!(x1 < ox0 || x0 > ox1 || y1 < oy0 || y0 > oy1, "slot hits a hole");
+                    }
+                }
+            }
         }
     }
 
