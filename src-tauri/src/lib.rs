@@ -199,6 +199,9 @@ mod landscape;
 mod lettertopper;
 mod nameconnect;
 mod ornament;
+// Deko-Aufsteller: Rechnung für das native Programm (hier nur die Tests)
+#[allow(dead_code)]
+mod standee;
 mod slotparts;
 mod smallparts;
 mod stencilbridge;

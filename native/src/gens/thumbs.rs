@@ -41,6 +41,11 @@ fn job(id: &str) -> Option<Job> {
         "orn-scene" => j("ornament", "scene", r#"{"theme":"all","text":"","size":80,"layers":2}"#, View::Stack),
         "so-shape" => j("slotOrnament", "shape", r#"{"theme":"all"}"#, View::Part(0)),
         "so-deco" => j("slotOrnament", "deco", r#"{"theme":"all","shape":"ball"}"#, View::Part(0)),
+        // null: Rahmen, Figur und Schmuck kommen aus dem Anlass
+        "ds-occ" => j("standee", "occasion", r#"{"text":"","photo":"none","frame":null,"figure":null,"deco":null}"#, View::Part(0)),
+        "ds-frame" => j("standee", "frame", r#"{"figure":"none","deco":"none","text":"","photo":"none"}"#, View::Part(0)),
+        "ds-fig" => j("standee", "figure", r#"{"frame":"circle","deco":"none","text":"","photo":"none"}"#, View::Part(0)),
+        "ds-deco" => j("standee", "deco", r#"{"frame":"circle","figure":"none","text":"","photo":"none","size":60}"#, View::Part(0)),
         "sb-shape" => j("shadowBox", "shape", r#"{"theme":"all"}"#, View::Stack),
         "sb-scene" => j("shadowBox", "scene", r#"{"theme":"all","shape":"arch"}"#, View::Stack),
         "lo-shape" => j("layerOrnament", "shape", r#"{"theme":"all","layers":2,"scene":"none"}"#, View::Part(0)),
@@ -285,8 +290,8 @@ fn paint(ui: &egui::Ui, key: (&str, &str), r: Rect) -> bool {
 mod tests {
     use super::*;
 
-    const IDS: [&str; 33] = [
-        "gr-kind", "gr-bore", "orn-shape", "orn-topper", "orn-deco", "orn-scene", "so-shape", "so-deco", "sb-shape", "sb-scene", "ch-shape", "ch-topper", "ch-deco", "fam-motif", "lt-shape", "lt-edge", "md-motif",
+    const IDS: [&str; 37] = [
+        "gr-kind", "gr-bore", "orn-shape", "orn-topper", "orn-deco", "orn-scene", "so-shape", "so-deco", "ds-occ", "ds-frame", "ds-fig", "ds-deco", "sb-shape", "sb-scene", "ch-shape", "ch-topper", "ch-deco", "fam-motif", "lt-shape", "lt-edge", "md-motif",
         "md-edge", "md-center", "vt-shape", "vt-pat", "pz-shape", "hg-pat", "sc-kind", "sp-shape", "sp-style", "bx-type", "bx-form", "bh-kind", "bh-edge", "bh-ent", "bh-hanger", "bh-base",
     ];
 

@@ -33,6 +33,7 @@ pub const ICONS: &[(&str, &str)] = &[
     ("surface", r#"<rect x="3" y="14" width="18" height="6" rx="1"/><path d="M5 11h14M5 8h14" stroke-dasharray="2 2"/><path d="M12 3v5M9.5 5.5 12 8l2.5-2.5"/>"#),
     ("mandala", r#"<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.4"/><path d="M12 9.600c-1.5-1.6-1.5-3.3 0-5 1.5 1.7 1.5 3.4 0 5zM12 14.400c1.5 1.6 1.5 3.3 0 5-1.5-1.7-1.5-3.4 0-5zM9.6 12c-1.6 1.5-3.3 1.5-5 0 1.7-1.5 3.4-1.5 5 0zM14.4 12c1.6-1.5 3.3-1.5 5 0-1.7 1.5-3.4 1.5-5 0z"/>"#),
     ("slotOrnament", r#"<path d="M12 2.5L18.5 13H15l4 7H5l4-7H5.5z"/><path d="M12 2.5V22"/>"#),
+    ("standee", r#"<path d="M12 16.5C8.2 13.6 5.5 11.4 5.5 8.6 5.5 6.6 7 5.3 8.8 5.3c1.4 0 2.5.8 3.2 2 .7-1.2 1.8-2 3.2-2 1.8 0 3.3 1.3 3.3 3.3 0 2.8-2.7 5-6.5 7.9z"/><path d="M3.5 19.5h17M7 16.8v2.7M17 16.8v2.7"/>"#),
     ("shadowBox", r#"<path d="M4 21V11a8 8 0 0 1 16 0v10z"/><path d="M4 17c3-2.5 5-2.5 8-1s5 1.5 8-1"/><circle cx="14.5" cy="9.5" r="1.8"/>"#),
     ("wordTiles", r#"<rect x="3" y="5" width="5.5" height="5.5" rx="1"/><rect x="9.250" y="5" width="5.5" height="5.5" rx="1"/><rect x="15.5" y="5" width="5.5" height="5.5" rx="1"/><rect x="9.250" y="13" width="5.5" height="5.5" rx="1"/>"#),
     ("puzzle", r#"<path d="M4 7h4.2a2.3 2.3 0 1 1 4.6 0H17v4.2a2.3 2.3 0 1 1 0 4.6V20h-4.2a2.3 2.3 0 1 0-4.6 0H4z"/>"#),
@@ -272,7 +273,7 @@ mod tests {
 
     #[test]
     fn table_is_complete_and_unique() {
-        assert_eq!(ICONS.len(), 234);
+        assert_eq!(ICONS.len(), 235);
         let mut names: Vec<&str> = ICONS.iter().map(|i| i.0).collect();
         names.sort();
         names.dedup();
@@ -282,6 +283,6 @@ mod tests {
         for (n, v) in ICONS {
             assert!(!v.is_empty() && v.starts_with('<') && v.ends_with('>'), "{n}");
         }
-        assert_eq!(all().as_object().unwrap().len(), 234);
+        assert_eq!(all().as_object().unwrap().len(), 235);
     }
 }

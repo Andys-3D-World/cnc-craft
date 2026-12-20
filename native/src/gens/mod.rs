@@ -42,6 +42,7 @@ pub mod shadow_box;
 pub mod layer_orn;
 pub mod slot_orn;
 pub mod stamp;
+pub mod standee;
 pub mod symbols;
 pub mod thumbs;
 pub mod tiles;
@@ -396,6 +397,7 @@ pub fn all() -> Vec<Box<dyn Generator>> {
         Box::new(smallpart::Small::new("frame")),
         Box::new(orn::Ornament::default()),
         Box::new(slot_orn::SlotOrnament::default()),
+        Box::new(standee::Standee3::default()),
         Box::new(shadow_box::ShadowBox::default()),
         Box::new(layer_orn::LayerOrnament::default()),
         Box::new(family::Family::default()),
