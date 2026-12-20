@@ -71,6 +71,9 @@ pub struct BoxOptions {
     /// Baukasten: Ø der runden Magnete für die Türen (0 / fehlt: keine)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub magnet: Option<f64>,
+    /// Baukasten: zum Aufhängen zwei Schlüssellöcher in der Rückwand, Ø des Schraubenkopfs (0 / fehlt: keine)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hang: Option<f64>,
 }
 
 const BOX_TYPES: [&str; 27] = ["kit", "closed", "open", "lidbox", "slide", "tray", "traylid", "handle", "drawer", "shelf", "flex", "flexcup", "lantern", "coin", "tissue", "bird", "planter", "scoop", "hex", "dice", "cabinet", "pulltop", "hingetop", "hingeduo", "jewel", "money", "slidebook"];
@@ -1245,6 +1248,21 @@ fn kit_panels(o: &BoxOptions) -> Vec<Panel> {
     };
     let c = 1.0;
     let ident = |v: V3| v;
+    // Aufhängung: Schlüssellöcher in der obersten Reihe, ganz links und ganz rechts (eine Spalte: beide im selben Fach)
+    let hang = o.hang.filter(|v| v.is_finite() && *v >= 3.0);
+    let hang_cells: Vec<(usize, usize)> = if hang.is_some() { vec![(rows - 1, 0), (rows - 1, cols - 1)] } else { vec![] };
+    if let Some(hd) = hang {
+        let (z0, z1) = edge(rows - 1, rows, hi, &fr);
+        let spots: Vec<f64> = if cols == 1 {
+            let (x0, x1) = edge(0, 1, wi, &fc);
+            vec![x0 + (x1 - x0) / 4.0, x1 - (x1 - x0) / 4.0]
+        } else {
+            [0, cols - 1].iter().map(|&cl| { let (x0, x1) = edge(cl, cols, wi, &fc); (x0 + x1) / 2.0 }).collect()
+        };
+        for x in spots {
+            keyhole(&mut panels, x, [z0, z1], d, t, hd);
+        }
+    }
     for r in 0..rows {
         for col in 0..cols {
             let cell = kit_cell(o, rows - 1 - r, col);
@@ -1283,7 +1301,9 @@ fn kit_panels(o: &BoxOptions) -> Vec<Panel> {
             if cell != 'd' {
                 continue;
             }
-            let (dw, dd, dh) = (x1 - x0 - 2.0 * c, d - 2.0 * t - c, z1 - z0 - c);
+            // hinter einem Schlüsselloch steht der Schraubenkopf in den Schrank: die Schublade dort ist kürzer
+            let behind = if hang_cells.contains(&(r, col)) { HANG_CLEAR } else { 0.0 };
+            let (dw, dd, dh) = (x1 - x0 - 2.0 * c, d - 2.0 * t - c - behind, z1 - z0 - c);
             if mn(mn(dw, dd), dh) <= 3.0 * t {
                 continue;
             }
@@ -1323,6 +1343,46 @@ fn kit_panels(o: &BoxOptions) -> Vec<Panel> {
         join_top(&mut panels, top, [w / 2.0, d / 2.0, h - t / 2.0], h, t, mx(t, o.finger));
     }
     panels
+}
+
+/// so viel kürzer wird eine Schublade vor einem Schlüsselloch (Platz für den Schraubenkopf, mm)
+const HANG_CLEAR: f64 = 6.0;
+
+/// Schlüsselloch in der Rückwand (hinten, y = d − t … d) bei x: unten rund für den Schraubenkopf (Ø `hd` + 1 mm), darüber
+/// ein Schlitz für den Schaft, oben 4 mm unter dem Fachboden darüber. Passt es nicht ins Fach (zwischen z0 und z1): keins
+fn keyhole(panels: &mut [Panel], x: f64, [z0, z1]: [f64; 2], d: f64, t: f64, hd: f64) -> bool {
+    let r = (hd + 1.0) / 2.0;
+    let sw = mx(3.0, hd * 0.5).min(2.0 * r - 1.0);
+    let len = 2.0 * r;
+    let top = z1 - 4.0;
+    let cz = top - sw / 2.0 - len;
+    if cz - r < z0 + 4.0 {
+        return false;
+    }
+    // Umriss in Welt (Ebene x/z): Kreis von oben links unten herum bis oben rechts, Schlitz hoch, oben rund, wieder runter
+    let y = d - t / 2.0;
+    let al = (sw / 2.0 / r).asin();
+    let mut pts: Vec<V3> = Vec::new();
+    for i in 0..=40 {
+        let a = PI / 2.0 + al + (2.0 * PI - 2.0 * al) * i as f64 / 40.0;
+        pts.push([x + r * cos(a), y, cz + r * sin(a)]);
+    }
+    for i in 0..=12 {
+        let a = PI * i as f64 / 12.0;
+        pts.push([x + sw / 2.0 * cos(a), y, top - sw / 2.0 + sw / 2.0 * sin(a)]);
+    }
+    for pn in panels.iter_mut().filter(|pn| pn.name == "shelfBack") {
+        let Some(at) = pn.at else { continue };
+        let (lx, ly, sn) = local(&at, [x, y, cz]);
+        if sn > 0.0 && sn < t && lx > 0.0 && lx < pn.w && ly > 0.0 && ly < pn.h {
+            let ring: Vec<Pt2> = pts.iter().map(|q| { let (a, b, _) = local(&at, *q); p(a, b) }).collect();
+            let mut holes = pn.holes.clone().unwrap_or_default();
+            holes.push(ring);
+            pn.holes = Some(holes);
+            return true;
+        }
+    }
+    false
 }
 
 /// Rechteck-Loch (Ecken `a`, `b` in Welt) in die Platte, die den Weltpunkt `q` enthält; false, wenn keine
@@ -1899,6 +1959,48 @@ pub(crate) mod tests {
                 x += 0.83;
             }
             assert!(filled > 0);
+        }
+    }
+
+    /// keyholes for hanging go into the back plate of the top row, open upwards, and the drawers in front of them get shorter
+    #[test]
+    fn kit_hangs_on_keyholes_in_the_back() {
+        let t = 3.0;
+        for (cols, cells) in [(2, "dddd"), (1, "dd"), (3, "dddddd")] {
+            let base: BoxOptions = serde_json::from_value(serde_json::json!({ "w": 160, "d": 120, "h": 120, "inner": false, "t": t, "finger": 9, "lid": false,
+                "kerf": 0, "type": "kit", "rows": 2, "cols": cols, "cells": cells })).unwrap();
+            let plain = raw_panels(&base);
+            assert_eq!(raw_panels(&BoxOptions { hang: Some(0.0), ..base.clone() }), plain);
+            let ps = raw_panels(&BoxOptions { hang: Some(8.0), ..base.clone() });
+            let back = |ps: &[Panel]| ps.iter().find(|p| p.name == "shelfBack").unwrap().clone();
+            let (b0, b1) = (back(&plain), back(&ps));
+            let new: Vec<&Vec<Pt2>> = b1.holes.iter().flatten().filter(|h| !b0.holes.iter().flatten().any(|o| o == *h)).collect();
+            assert_eq!(new.len(), 2, "{cols} columns");
+            let at = b1.at.unwrap();
+            let world = |q: &Pt2| [0, 1, 2].map(|k| at.o[k] + at.u[k] * q.x + at.v[k] * q.y);
+            for h in &new {
+                let zs: Vec<f64> = h.iter().map(|q| world(q)[2]).collect();
+                let (zl, zh) = (zs.iter().cloned().fold(f64::MAX, f64::min), zs.iter().cloned().fold(f64::MIN, f64::max));
+                // in the top row, below the top plate
+                assert!(zl > 60.0 && zh < 120.0 - t, "{zl} {zh}");
+                // wide at the bottom (head), narrow at the top (shank)
+                let width_at = |z: f64| { let xs: Vec<f64> = h.iter().map(world).filter(|w| (w[2] - z).abs() < 1.5).map(|w| w[0]).collect(); xs.iter().cloned().fold(f64::MIN, f64::max) - xs.iter().cloned().fold(f64::MAX, f64::min) };
+                assert!(width_at(zl + 4.5) > 7.0 && width_at(zh - 2.0) < 5.0, "{} {}", width_at(zl + 4.5), width_at(zh - 2.0));
+                // the hole lies in the plate's material and touches no other hole
+                assert!(h.iter().all(|q| q.x > 0.0 && q.x < b1.w && q.y > 0.0 && q.y < b1.h));
+                for o in b0.holes.iter().flatten() {
+                    let (ox0, ox1) = o.iter().fold((f64::MAX, f64::MIN), |(a, b), q| (a.min(q.x), b.max(q.x)));
+                    let (oy0, oy1) = o.iter().fold((f64::MAX, f64::MIN), |(a, b), q| (a.min(q.y), b.max(q.y)));
+                    assert!(h.iter().all(|q| q.x < ox0 - 1.0 || q.x > ox1 + 1.0 || q.y < oy0 - 1.0 || q.y > oy1 + 1.0), "keyhole hits a slot");
+                }
+            }
+            // drawers right in front of a keyhole are shorter, the others stay
+            // depth = size of the drawer bottom along y (front to back)
+            let depth = |ps: &[Panel]| -> Vec<f64> { ps.iter().filter(|p| p.name == "drBottom").map(|p| { let a = p.at.unwrap(); if a.u[1].abs() > 0.5 { p.w } else { p.h } }).collect() };
+            let (d0, d1) = (depth(&plain), depth(&ps));
+            assert!(d0.iter().zip(&d1).all(|(a, b)| (a - b).abs() < 1e-6 || (a - b - HANG_CLEAR).abs() < 0.5), "{d0:?} {d1:?}");
+            let shorter = d0.iter().zip(&d1).filter(|(a, b)| (*a - *b) > 1.0).count();
+            assert_eq!(shorter, if cols == 1 { 1 } else { 2 }, "{cols}: {d0:?} {d1:?}");
         }
     }
 
