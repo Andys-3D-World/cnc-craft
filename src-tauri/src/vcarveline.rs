@@ -16,7 +16,7 @@
 use crate::gcodesim::hypot2;
 use crate::jsmath;
 use crate::polyoffset::P;
-use crate::vcarve::VOptions;
+use crate::vcarve::{Reach, VOptions, CLEAR_OVERLAP};
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap};
 
@@ -1138,6 +1138,12 @@ pub fn center_paths(loops: &[Vec<P>], o: &VOptions, from: P, passes: &dyn Fn(f64
                 break;
             }
         }
+        // Boden schon mit dem Schaftfräser ausgeräumt (Issue #32): nur wo er nicht hinkam – die Ecken
+        if let Some(l) = o.flat_limit {
+            let zone: Vec<(Vec<P>, bool)> = cells.rings(r_flat + (l - CLEAR_OVERLAP).max(0.0))?.into_iter().map(|q| (q, true)).collect();
+            let reach = Reach::new(&zone, (l - 2.0 * CLEAR_OVERLAP).max(0.0));
+            floor = floor.into_iter().flat_map(|(k, q)| reach.rest(&q.pts, q.closed).into_iter().map(move |(pts, closed)| (k, Piece { pts, closed }))).collect();
+        }
         floor = no_crumbs(floor);
     }
     // Abstand zum Rand -> Tiefe (über der Oberfläche positiv: dort ist der Strich schmaler als die Spitze)
@@ -1167,7 +1173,15 @@ pub fn center_paths(loops: &[Vec<P>], o: &VOptions, from: P, passes: &dyn Fn(f64
         }
         let mut runs = walk(&s, &mut pos, back(lz));
         if flat && prev > -max_d + 1e-6 {
-            floor_runs(&floor, lz.max(-max_d), &mut runs, &mut pos);
+            if lz > -max_d + 1e-6 {
+                // Zwischen-Zustellung über dem Boden (Issue #32): ein Ring je `Zustellung · tan` Abstand reicht, der Grat
+                // dazwischen (höchstens eine halbe Zustellung) fällt mit der nächsten; Nummern neu, damit innen auf außen folgt
+                let m = (((tip_r * 2.0 + (prev - lz) * tan) / o.step.max(0.4 * tan)).floor() as usize).max(1);
+                let few: Vec<(usize, Piece)> = floor.iter().filter(|(k, _)| k % m == 0).map(|(k, q)| (k / m, Piece { pts: q.pts.clone(), closed: q.closed })).collect();
+                floor_runs(&few, lz, &mut runs, &mut pos);
+            } else {
+                floor_runs(&floor, lz.max(-max_d), &mut runs, &mut pos);
+            }
         }
         out.passes.push(join(runs, back(lz), &near, tip_r, tan));
         prev = lz;

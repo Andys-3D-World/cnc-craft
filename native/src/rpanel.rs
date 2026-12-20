@@ -779,10 +779,15 @@ fn field_id(name: &str) -> egui::Id {
 pub(crate) fn focused(ui: &egui::Ui, name: &str) -> bool {
     crate::calcnum::typing(ui, field_id(name))
 }
+/// Längenfelder der weiteren Bearbeitungen (opspanel.rs `ops-{i}-…`): Tiefe, Fasenbreite, Senkungs-Ø, Gewinde-Ø und
+/// -Steigung. Ihre Beschriftung nennt keine Einheit, darum hier – sonst nähme das Feld bei Zoll mm an (Issue #34)
+fn is_op_length(name: &str) -> bool {
+    name.strip_prefix("ops-").and_then(|r| r.split_once('-')).is_some_and(|(i, f)| i.parse::<usize>().is_ok() && matches!(f, "depth" | "cw" | "cd" | "td" | "tp"))
+}
 /// Textfeld; true = übernehmen (Enter oder Feld verlassen, nicht mit Escape)
 /// Steht das Feld in einer Zeile mit Einheit (oder ist es die Frästiefe), zeigt es bei Zoll Zoll; buf bleibt mm
 pub(crate) fn text_in(ui: &mut egui::Ui, name: &str, buf: &mut String, width: f32, enabled: bool, hint: &str) -> bool {
-    let kind = if name == "depth" { Some(crate::unitfld::Kind::Mm) } else { crate::unitfld::row_kind() };
+    let kind = if name == "depth" || is_op_length(name) { Some(crate::unitfld::Kind::Mm) } else { crate::unitfld::row_kind() };
     crate::unitfld::text_field(ui, field_id(name), buf, kind, |b| rpsect::field_w(b, width).hint_text(hint), enabled)
 }
 /// Frästiefe: Zahl, Rechnung oder Formel mit Variablen. Some(Text) = Formel an die Auswahl hängen
@@ -1537,6 +1542,16 @@ mod tests {
     fn rect(id: &str, x0: f64, y0: f64, x1: f64, y1: f64, mode: &str) -> Value {
         json!({ "id": id, "type": "polyline", "closed": true, "points": [{"x": x0, "y": y0}, {"x": x1, "y": y0}, {"x": x1, "y": y1}, {"x": x0, "y": y1}],
             "x": x0, "y": y0, "w": x1 - x0, "h": y1 - y0, "rotation": 0, "millingMode": mode, "millingDepth": -2 })
+    }
+
+    #[test]
+    fn op_lengths_follow_the_inch_setting() {
+        for n in ["ops-0-depth", "ops-3-cw", "ops-1-cd", "ops-2-td", "ops-0-tp"] {
+            assert!(is_op_length(n), "{n}");
+        }
+        for n in ["ops-0-tn", "ops-0-kind", "depth", "ops-x-depth", "finish"] {
+            assert!(!is_op_length(n), "{n}");
+        }
     }
 
     #[test]

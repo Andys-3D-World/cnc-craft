@@ -24,7 +24,7 @@ use crate::jsmath::{self, js_num, to_fixed};
 use crate::milllead::{dist_to_path, lead_at_point, plan_lead, plan_lead_at_start, LeadMove, LeadOpts, LeadPlan};
 use crate::startheight::{by_stage, resolve, sink, Found, Item as StartItem, Start};
 use crate::pocket::{pocket_paths, pocket_wall_paths, PocketPath};
-use crate::vcarve::{flat_reach, vcarve_paths, VOptions};
+use crate::vcarve::{flat_reach, vcarve_paths, VOptions, CLEAR_OVERLAP};
 use crate::vcarveline::{center_paths, Center};
 use crate::polyoffset::{offset_polygon, point_in_poly, polygon_area, simplify_polygon, simplify_polyline, P};
 use serde::{Deserialize, Serialize};
@@ -35,8 +35,6 @@ const MM_TO_PIXEL: f64 = 2.0;
 const SAFE_Z: f64 = 5.0;
 /// V-Carve: so hoch (mm) über dem Material fährt der Stichel zur nächsten Bahn
 const CLEAR: f64 = 1.0;
-/// V-Carve mit flachem Boden (Issue #30): so weit (mm) überlappt der Bodenstreifen des Stichels die Bahnen des Schaftfräsers
-const CLEAR_OVERLAP: f64 = 0.3;
 /// wie CAM_SIMPLIFY_MM in cam.ts
 const SIMPLIFY_MM: f64 = 0.005;
 /// wie ARC_TOL in shapeTransform.ts
@@ -1076,6 +1074,34 @@ fn v_passes(deepest: f64, step_z: f64, allow: f64) -> Vec<f64> {
     p.push(deepest);
     p
 }
+/// V-CARVE IN RINGEN, ZWISCHEN-ZUSTELLUNGEN (Issue #32): Ringe, die tiefer als diese Zustellung gingen, laufen alle auf
+/// derselben Ebene `lz`. Dort reicht ein Ring je `step_z · tan(halber Winkel)` Abstand: zwischen zwei Rillen bleibt ein
+/// Grat von höchstens einer halben Zustellung stehen, den die nächste Zustellung mitnimmt. Die letzte Zustellung und alle
+/// Ringe über `lz` (die Wände, auf ihrer eigenen Tiefe) bleiben vollständig. Antwort: soll Bahn k in dieser Zustellung laufen?
+fn rough_rings<'a>(paths: &'a [crate::vcarve::VPath], lz: f64, thin: bool, step_z: f64, o: &VOptions) -> impl Fn(usize) -> bool + 'a {
+    let tan = jsmath::tan((mx(10.0, mn(170.0, o.angle)) / 2.0) * std::f64::consts::PI / 180.0);
+    let gap = mx(o.step, mx(0.0, o.tip_dia) + step_z * tan);
+    let mut on = vec![true; paths.len()];
+    if thin && gap > o.step * 1.5 {
+        // Ringe nach Abstand: der erste auf der Ebene immer, dann erst wieder einer `gap` weiter innen
+        let mut last = f64::NEG_INFINITY;
+        let mut at = f64::NAN;
+        for (k, p) in paths.iter().enumerate() {
+            if p.z >= lz - 1e-6 {
+                continue;
+            }
+            if p.d != at {
+                if p.d - last >= gap - 1e-9 {
+                    last = p.d;
+                }
+                at = p.d;
+            }
+            on[k] = p.d == last;
+        }
+    }
+    move |k| on[k]
+}
+
 /// `from` = Z, bei dem der Schnitt anfängt (0 = Oberseite)
 pub(crate) fn depth_passes_from(target: f64, step_z: f64, from: f64) -> Vec<f64> {
     let mut passes = Vec::new();
@@ -2116,8 +2142,10 @@ impl Gen<'_> {
         }
         self.passes = v_passes(deepest, self.step_z, if plug { 0.0 } else { allow });
         let mut prev = 0.0;
-        for lz in self.passes.clone() {
-            for p in paths.iter().filter(|p| p.z < prev - 1e-6) {
+        let last = self.passes.len().saturating_sub(1);
+        for (i, lz) in self.passes.clone().into_iter().enumerate() {
+            let rough = rough_rings(&paths, lz, i < last, self.step_z, &o);
+            for p in paths.iter().enumerate().filter(|(k, p)| p.z < prev - 1e-6 && rough(*k)).map(|(_, p)| p) {
                 let z = mx(p.z, lz);
                 let s0 = p.pts[0];
                 let s = format!("G0 Z{}\nG0 X{} Y{}\n", f2(CLEAR), f3(s0[0]), f3(s0[1]));
@@ -4032,9 +4060,98 @@ mod tests {
             // Stichel: nur Wände und ein Streifen (1 + 2 + 0,3 Überlappung + ein Ring); ohne Schaftfräser bis in die Mitte
             let v = cuts(&with, "vcarve", None);
             assert!(!v.is_empty() && v.iter().all(|p| edge(*p) <= 3.3 + 0.45), "V-bit still clears the middle ({center})");
-            assert!(v.iter().any(|p| edge(*p) >= 3.0), "V-bit leaves a gap to the end mill ({center})");
+            // in den Ecken holt der Stichel, was der Schaftfräser nicht erreicht – an den geraden Wänden nicht mehr (Issue #32)
+            assert!(v.iter().any(|p| edge(*p) > 1.0 + 0.3), "V-bit leaves the corners to the end mill ({center})");
             assert!(cuts(&without, "vcarve", None).iter().any(|p| edge(*p) > 10.0));
         }
+    }
+
+    /// V-Carve mit und ohne flachen Boden, als Material gerechnet (Issue #32): Schaftfräser und Stichel tragen auf einem
+    /// Raster ab; danach darf nirgends mehr als 0,25 mm über der richtigen Fläche stehen bleiben (auch nicht in den
+    /// Innenecken, an die der Schaftfräser nicht kommt), und nirgends ist es tiefer. Der Stichel fährt dabei deutlich
+    /// weniger Weg als früher (in jeder Zustellung jeder Ring, am Boden auch dort, wo schon ausgeräumt war)
+    #[test]
+    fn vcarve_leaves_nothing_and_cuts_no_deeper() {
+        // L-Form 70 × 50 mm mit Loch, Innenecke bei (60, 40)
+        let mm = [[20.0, 20.0], [90.0, 20.0], [90.0, 40.0], [60.0, 40.0], [60.0, 70.0], [20.0, 70.0]];
+        let hole = [[30.0, 30.0], [30.0, 38.0], [42.0, 38.0], [42.0, 30.0]];
+        let px = |l: &[[f64; 2]]| l.iter().map(|p| [p[0] * MM_TO_PIXEL, p[1] * MM_TO_PIXEL]).collect::<Vec<_>>();
+        let loops: Vec<Vec<P>> = vec![mm.to_vec(), hole.to_vec()];
+        let (half, tip_r, depth, r_e) = ((22.5f64).to_radians().tan(), 0.1, 6.35, 3.175);
+        let vbit = Tool { name: "V45".into(), cone: true, angle: 45.0, tip_dia: 0.2, diameter: 12.7, raw_diameter: 12.7, step_z: 1.5, ..tool() };
+        let em = Tool { name: "E635".into(), diameter: 6.35, raw_diameter: 6.35, step_z: 2.0, ..tool() };
+        let dist = |p: P| -> f64 {
+            let mut d = f64::INFINITY;
+            for l in &loops {
+                for i in 0..l.len() {
+                    let (a, b) = (l[i], l[(i + 1) % l.len()]);
+                    let (vx, vy) = (b[0] - a[0], b[1] - a[1]);
+                    let t = (((p[0] - a[0]) * vx + (p[1] - a[1]) * vy) / (vx * vx + vy * vy)).clamp(0.0, 1.0);
+                    d = d.min(hypot2(p[0] - a[0] - t * vx, p[1] - a[1] - t * vy));
+                }
+            }
+            d
+        };
+        let inside = |p: P| point_in_poly(p[0], p[1], &loops[0]) && !point_in_poly(p[0], p[1], &loops[1]);
+        let cell = 0.25;
+        let (nx, ny) = ((80.0 / cell) as usize, (60.0 / cell) as usize);
+        let at = |i: usize, j: usize| [15.0 + i as f64 * cell, 15.0 + j as f64 * cell];
+        // richtige Fläche: V-Wand von der Kontur weg (die flache Spitze steht dort schon tip_r innen), Boden auf der Tiefe
+        let ideal: Vec<f64> = (0..nx * ny).map(|k| { let p = at(k % nx, k / nx); if inside(p) { -(dist(p) / half).min(depth) } else { 0.0 } }).collect();
+        let mut v_len = Vec::new();
+        for (clear, center) in [(None, false), (Some(0usize), false), (None, true), (Some(0), true)] {
+            let mut outer = square("vcarve");
+            (outer.points, outer.depth, outer.tool, outer.v_clear_tool, outer.v_center) = (px(&mm), -depth, Some(1), clear, center);
+            let mut inner = outer.clone();
+            inner.points = px(&hole);
+            let mut j = job(vec![outer, inner]);
+            j.tools = vec![em.clone(), vbit.clone()];
+            j.texts.insert("gc.vclear".into(), "--- clear {n} ---".into());
+            j.texts.insert("gc.vcarve".into(), "--- vcarve {n} ---".into());
+            let g = generate(&j).unwrap();
+            let mut h = vec![0.0f64; nx * ny];
+            let (mut p, mut cone, mut len) = ([0.0f64; 3], false, 0.0);
+            for l in g.lines() {
+                if l.contains("--- clear ") { cone = false; }
+                if l.contains("--- vcarve ") { cone = true; }
+                let q = p;
+                for w in l.split_whitespace() {
+                    let v = |w: &str| w[1..].parse::<f64>().ok();
+                    match w.as_bytes()[0] { b'X' => p[0] = v(w).unwrap_or(p[0]), b'Y' => p[1] = v(w).unwrap_or(p[1]), b'Z' => p[2] = v(w).unwrap_or(p[2]), _ => {} }
+                }
+                if !l.starts_with("G1") || p[2].min(q[2]) >= 0.0 { continue; }
+                let seg = hypot2(p[0] - q[0], p[1] - q[1]);
+                if cone { len += seg; }
+                let n = (seg / (cell * 0.5)).ceil().max(1.0) as usize;
+                for k in 0..=n {
+                    let t = k as f64 / n as f64;
+                    let c = [q[0] + (p[0] - q[0]) * t, q[1] + (p[1] - q[1]) * t, q[2] + (p[2] - q[2]) * t];
+                    let reach = if cone { tip_r + (-c[2]) * half } else { r_e };
+                    let (i0, i1) = (((c[0] - reach - 15.0) / cell).floor().max(0.0) as usize, (((c[0] + reach - 15.0) / cell).ceil() as usize).min(nx - 1));
+                    let (j0, j1) = (((c[1] - reach - 15.0) / cell).floor().max(0.0) as usize, (((c[1] + reach - 15.0) / cell).ceil() as usize).min(ny - 1));
+                    for jj in j0..=j1 { for ii in i0..=i1 {
+                        let w = at(ii, jj);
+                        let rho = hypot2(w[0] - c[0], w[1] - c[1]);
+                        let z = if cone { c[2] + (rho - tip_r).max(0.0) / half } else if rho <= r_e { c[2] } else { continue };
+                        let k = jj * nx + ii;
+                        if z < h[k] { h[k] = z; }
+                    } }
+                }
+            }
+            let (mut left, mut deep) = (0.0f64, 0.0f64);
+            for k in 0..nx * ny {
+                // Randzellen (Raster genau auf der Kante) auslassen
+                if dist(at(k % nx, k / nx)) < cell { continue; }
+                left = left.max(h[k] - ideal[k]);
+                deep = deep.max(ideal[k] - h[k]);
+            }
+            assert!(left < 0.25, "material left {left:.3} mm (clear {clear:?}, center {center})");
+            assert!(deep < 0.05, "too deep {deep:.3} mm (clear {clear:?}, center {center})");
+            v_len.push(len);
+        }
+        // mit Schaftfräser fährt der Stichel viel weniger
+        assert!(v_len[1] < v_len[0] * 0.6 && v_len[3] < v_len[2] * 0.8, "{v_len:?}");
+        eprintln!("V-bit cut length (rings, rings+clear, middle, middle+clear): {v_len:?}");
     }
 
     fn texts() -> HashMap<String, String> {

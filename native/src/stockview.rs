@@ -74,8 +74,8 @@ impl App {
             let quad = |x0: f64, y0: f64, x1: f64, y1: f64| [scr(x0, y0), scr(x1, y0), scr(x1, y1), scr(x0, y1)];
             if let Some(t) = &sh.tex {
                 let q = quad(pl.x, pl.y, pl.x + pl.cols as f64 * pl.cell, pl.y + pl.rows as f64 * pl.cell);
-                // Zeile 0 des Bilds = unten
-                let uv = [pos2(0.0, 1.0), pos2(1.0, 1.0), pos2(1.0, 0.0), pos2(0.0, 0.0)];
+                // Ecke (x0, y0) liegt unten auf dem Bildschirm und gehört zu Zeile 0 = oberste Bildzeile (v = 0) – Issue #33
+                let uv = [pos2(0.0, 0.0), pos2(1.0, 0.0), pos2(1.0, 1.0), pos2(0.0, 1.0)];
                 let mut m = egui::Mesh::with_texture(t.id());
                 for (c, u) in q.iter().zip(uv) {
                     m.vertices.push(egui::epaint::Vertex { pos: *c, uv: u, color: Color32::WHITE });

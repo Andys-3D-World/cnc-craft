@@ -22,6 +22,96 @@ pub struct VPath {
     pub closed: bool,
     /// Tiefe (negativ)
     pub z: f64,
+    /// Abstand des Rings zur Kontur (mm): Ringe gleicher Nummer liegen gleich weit innen
+    pub d: f64,
+}
+
+/// Überlappung (mm) zwischen dem, was der Schaftfräser beim flachen Boden ausräumt, und dem Streifen des Stichels
+pub const CLEAR_OVERLAP: f64 = 0.3;
+
+/// WAS DER SCHAFTFRÄSER SCHON AUSGERÄUMT HAT (Issue #32): seine Mitte lief bis an die Ränder der Zone `zone` (Abstand
+/// d_flat + Radius zur Kontur, dazu die Wandbahn daran entlang). Jeder Punkt höchstens `r` von diesen Rändern weg ist
+/// bis auf den Boden frei – dort muss der Stichel nicht mehr hin, nur in die Ecken, an die der Schaftfräser nicht kam.
+pub(crate) struct Reach {
+    grid: Grid,
+    seen: std::cell::RefCell<(Vec<u32>, u32, Vec<usize>)>,
+    r: f64,
+}
+
+impl Reach {
+    /// zone = Ränder der Zone (offen oder geschlossen), r = Radius des Schaftfräsers abzüglich Überlappung
+    pub(crate) fn new(zone: &[(Vec<P>, bool)], r: f64) -> Reach {
+        let mut segs = Vec::new();
+        for (li, (l, closed)) in zone.iter().enumerate() {
+            let n = l.len();
+            for i in 0..if *closed { n } else { n.saturating_sub(1) } {
+                segs.push(Seg { a: l[i], b: l[(i + 1) % n], id: (li, i) });
+            }
+        }
+        let n = segs.len();
+        Reach { grid: Grid::new(segs, mx(1.0, r)), seen: std::cell::RefCell::new((vec![0; n], 0, Vec::new())), r }
+    }
+    fn cleared(&self, p: P) -> bool {
+        let mut st = self.seen.borrow_mut();
+        let (seen, tag, near) = &mut *st;
+        *tag += 1;
+        self.grid.near(p, p, self.r + 0.01, seen, *tag, near);
+        near.iter().any(|&k| dist_seg(p, self.grid.segs[k].a, self.grid.segs[k].b) <= self.r)
+    }
+    /// Die Teile einer Bahn, die noch Material vor sich haben (je ein Stück Anlauf davor und danach)
+    pub(crate) fn rest(&self, pts: &[P], closed: bool) -> Vec<(Vec<P>, bool)> {
+        const SAMPLE: f64 = 0.5;
+        if self.grid.segs.is_empty() || pts.len() < 2 {
+            return vec![(pts.to_vec(), closed)];
+        }
+        // dicht genug abtasten, damit lange gerade Stücke an einer Ecke nicht ganz wegfallen
+        let mut dense: Vec<P> = vec![pts[0]];
+        let n = pts.len();
+        for i in 0..if closed { n } else { n - 1 } {
+            let (a, b) = (pts[i], pts[(i + 1) % n]);
+            let k = (hypot2(b[0] - a[0], b[1] - a[1]) / SAMPLE).ceil().max(1.0) as usize;
+            for j in 1..=k {
+                let t = j as f64 / k as f64;
+                dense.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+            }
+        }
+        if closed {
+            dense.pop();
+        }
+        let m = dense.len();
+        let keep: Vec<bool> = dense.iter().map(|&p| !self.cleared(p)).collect();
+        if keep.iter().all(|&k| k) {
+            return vec![(pts.to_vec(), closed)];
+        }
+        if !keep.iter().any(|&k| k) {
+            return vec![];
+        }
+        // mit je einem Nachbarn davor und danach
+        let wide: Vec<bool> = (0..m)
+            .map(|i| {
+                let prev = if i > 0 { keep[i - 1] } else { closed && keep[m - 1] };
+                let next = if i + 1 < m { keep[i + 1] } else { closed && keep[0] };
+                keep[i] || prev || next
+            })
+            .collect();
+        // bei einem Ring am ersten nicht behaltenen Punkt anfangen, damit kein Stück über den Anfang reicht
+        let start = if closed { (0..m).find(|&i| !wide[i]).unwrap_or(0) } else { 0 };
+        let mut out: Vec<(Vec<P>, bool)> = Vec::new();
+        let mut cur: Vec<P> = Vec::new();
+        for j in 0..m {
+            let i = (start + j) % m;
+            if wide[i] {
+                cur.push(dense[i]);
+            } else if !cur.is_empty() {
+                out.push((std::mem::take(&mut cur), false));
+            }
+        }
+        if !cur.is_empty() {
+            out.push((cur, false));
+        }
+        out.retain(|(q, _)| !q.is_empty());
+        out
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -309,9 +399,8 @@ pub fn vcarve_paths(loops: &[Vec<P>], o: &VOptions) -> (Vec<VPath>, bool) {
     let mut d = tip_r + step * 0.5;
     let d_end = if o.outside { mn(d_flat, o.outside_limit.unwrap_or(d_flat)) } else { o.flat_limit.map_or(f64::INFINITY, |l| d_flat + mx(0.0, l)) };
     let mut guard = 0;
-    while guard < 4000 && d <= d_end + 1e-9 {
-        guard += 1;
-        // Konturen in die Fläche hinein verschieben: Innen = mit der Orientierung, außen = dagegen
+    // Ring im Abstand d: Konturen in die Fläche hinein verschoben und auf das Stück gekürzt, das d von allen Konturen weg ist
+    let ring_at = |d: f64| -> Vec<Piece> {
         let mut rings: Vec<Vec<P>> = Vec::new();
         for l in &clean {
             let ccw = polygon_area(l) > 0.0;
@@ -328,7 +417,7 @@ pub fn vcarve_paths(loops: &[Vec<P>], o: &VOptions) -> (Vec<VPath>, bool) {
             rings.extend(offset_polygon(l, if left_in { toward_left } else { -toward_left }, 0.01));
         }
         if rings.is_empty() {
-            break;
+            return vec![];
         }
         let ring_grid = Grid::new(segs_of(&rings), mx(0.5, d));
         let tol = mn(step * 0.3, 0.05);
@@ -339,7 +428,16 @@ pub fn vcarve_paths(loops: &[Vec<P>], o: &VOptions) -> (Vec<VPath>, bool) {
         for (ri, r) in rings.iter().enumerate() {
             clipped.extend(clip_ring(r, ri, &ring_grid, &mut seen, &mut tag, &keep));
         }
-        let kept = chain(clipped);
+        chain(clipped)
+    };
+    // flacher Boden schon mit dem Schaftfräser ausgeräumt: Ränder seiner Zone (Abstand d_flat + Radius)
+    let reach = o.flat_limit.filter(|_| !o.outside).map(|l| {
+        let zone: Vec<(Vec<P>, bool)> = ring_at(d_flat + mx(0.0, l - CLEAR_OVERLAP)).into_iter().map(|k| (k.pts, k.closed)).collect();
+        Reach::new(&zone, mx(0.0, l - 2.0 * CLEAR_OVERLAP))
+    });
+    while guard < 4000 && d <= d_end + 1e-9 {
+        guard += 1;
+        let kept = ring_at(d);
         if kept.is_empty() {
             break;
         }
@@ -348,8 +446,15 @@ pub fn vcarve_paths(loops: &[Vec<P>], o: &VOptions) -> (Vec<VPath>, bool) {
             flat = true;
         }
         for k in kept {
-            if k.pts.len() >= 2 {
-                paths.push(VPath { pts: k.pts, closed: k.closed, z: -depth });
+            // auf dem Boden: nur wo der Schaftfräser nicht hinkam (Ecken)
+            let parts = match &reach {
+                Some(r) if d > d_flat + 1e-9 => r.rest(&k.pts, k.closed),
+                _ => vec![(k.pts, k.closed)],
+            };
+            for (pts, closed) in parts {
+                if pts.len() >= 2 {
+                    paths.push(VPath { pts, closed, z: -depth, d });
+                }
             }
         }
         d += if d >= d_flat { floor_step } else { step };
