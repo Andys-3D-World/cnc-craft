@@ -42,6 +42,7 @@
 - **Clearer 3D import window.** The other ways to use a model (3D milling, as a pocket, in layers, repair and edit) are now tiles with a symbol and a short explanation under "4. Or make something else from it"; "Cancel" sits on the left and the main button "Insert into work area" stands out on the right.
 
 **Fixed**
+- After disconnecting, the USB port stayed taken until CNC Craft was closed, so connecting again (and reading config.yaml on the $$ page) failed with "Unable to acquire exclusive lock on serial port". The connection and its safety watch held on to each other; the watch now only keeps a loose link to it. The phone view also lets go of the connection when it is switched off.
 - The machine settings ($$) page was titled "3D surface pattern": both used the same text key. The surface pattern window now has its own.
 - **Climb and conventional milling with a reversed spindle (M4)** ([#35](https://github.com/Andys-3D-World/cnc-craft/issues/35)). With "Reverse spindle direction" on, a chosen climb cut was really conventional and the other way round; the path now turns with the spindle. "Default" is unchanged. Not tried on a real machine yet.
 - **Stop right after a move by hand now really stops.** Clicking ■ (or the gamepad stop) just after "go to zero", a macro or any other G0 sent by hand, before the controller had reported that it was moving, only sent "jog cancel", which doesn't stop a G0. Now it sends feed hold and, once the machine stands, a reset – like during any other move. Lines that only set the zero (G10, G92) don't count as a move.

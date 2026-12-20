@@ -431,6 +431,75 @@ fn emotext_label_f(ui: &mut egui::Ui, text: &str, f: egui::FontId, c: egui::Colo
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    /// Port-Ersatz, der meldet, wann er geschlossen (fallen gelassen) wird
+    struct Port(Arc<AtomicBool>);
+    impl std::io::Write for Port {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    impl Drop for Port {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::SeqCst);
+        }
+    }
+    struct Quiet(Arc<AtomicBool>);
+    impl std::io::Read for Quiet {
+        fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+            std::thread::sleep(Duration::from_millis(5));
+            Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "t"))
+        }
+    }
+    impl Drop for Quiet {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::SeqCst);
+        }
+    }
+
+    /// After closing, the connection lets go of the port (it used to stay open until the program ended,
+    /// so reconnecting or reading config.yaml failed with "Unable to acquire exclusive lock")
+    #[test]
+    fn closing_frees_the_port() {
+        let (w, r) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
+        let mut link = crate::mach::Link::default();
+        link.attach(Box::new(Quiet(r.clone())), Box::new(Port(w.clone())));
+        assert!(link.connected());
+        link.close();
+        let end = std::time::Instant::now() + Duration::from_secs(3);
+        while !(w.load(Ordering::SeqCst) && r.load(Ordering::SeqCst)) && std::time::Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(w.load(Ordering::SeqCst), "writer still open");
+        assert!(r.load(Ordering::SeqCst), "reader still open");
+    }
+
+    /// Only by hand at the real board: `CNC_FNC_PORT=/dev/cu.… cargo test --release fncfgui -- --ignored --nocapture`.
+    /// Same path as the button: connect, close, read config.yaml on our own, connect again. Writes nothing
+    #[test]
+    #[ignore]
+    fn real_board_read_between_connections() {
+        let Ok(port) = std::env::var("CNC_FNC_PORT") else { return };
+        let mut link = crate::mach::Link::default();
+        link.connect(&port, 115_200, Arc::new(|| {})).unwrap();
+        std::thread::sleep(Duration::from_millis(1500));
+        link.close();
+        std::thread::sleep(Duration::from_millis(400));
+        let mut s = super::open(&port, 115_200).unwrap();
+        let (name, text) = crate::fncfg::read(&mut s).unwrap();
+        println!("{name}: {} lines", text.lines().count());
+        drop(s);
+        link.connect(&port, 115_200, Arc::new(|| {})).unwrap();
+        std::thread::sleep(Duration::from_millis(1500));
+        link.close_blocking();
+    }
+
     #[test]
     fn texts_in_all_languages() {
         let keys = [

@@ -113,6 +113,20 @@ struct Shared {
     jog_cancels: AtomicU64,
 }
 
+/// Lose Verbindung zu einer Maschine: hält den Port nicht offen (für Beobachter, die in den Meldungen der Verbindung
+/// selbst stecken – mit einem festen `Machine` hielten sich beide gegenseitig, und der Port bliebe nach dem Trennen belegt)
+#[derive(Clone)]
+#[allow(dead_code)] // nur das Probestück (native/src/probeio.rs)
+pub struct MachineRef(std::sync::Weak<Shared>);
+
+#[allow(dead_code)]
+impl MachineRef {
+    /// die Maschine, solange es sie noch gibt
+    pub fn get(&self) -> Option<Machine> {
+        self.0.upgrade().map(|sh| Machine { sh })
+    }
+}
+
 #[derive(Clone)]
 pub struct Machine {
     sh: Arc<Shared>,
@@ -168,6 +182,12 @@ fn jxyz(v: Option<[f64; 3]>) -> String {
 }
 
 impl Machine {
+    /// lose Verbindung (MachineRef), die den Port nicht offen hält
+    #[allow(dead_code)]
+    pub fn downgrade(&self) -> MachineRef {
+        MachineRef(Arc::downgrade(&self.sh))
+    }
+
     /// Startet die Hintergrund-Threads für einen geöffneten Port.
     pub fn start(mut reader: Box<dyn Read + Send>, writer: Box<dyn Write + Send>, emit: Emit) -> Machine {
         let sh = Arc::new(Shared {

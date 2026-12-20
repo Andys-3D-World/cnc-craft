@@ -97,8 +97,9 @@ struct Inner {
     /// Text-Antworten mitschreiben (WLAN-Seite fragt $I/[ESP…] still, wie `ask` in src-ui/wifih.rs); None = aus
     tap: Option<Vec<String>>,
     guard: Guard,
-    /// für den Wächter: Halt und Reset schicken
-    m: Option<Machine>,
+    /// für den Wächter: Halt und Reset schicken. Nur lose: die Verbindung trägt diesen Wächter in ihren Meldungen,
+    /// ein festes `Machine` hier hielte sie für immer am Leben (Port nach dem Trennen belegt bis zum Programmende)
+    m: Option<crate::machine::MachineRef>,
 }
 
 /// so viele Zeilen sammelt `tap` höchstens (grblHAL $ES/$ESG: einige hundert Einstellungen mit Beschreibungen)
@@ -119,7 +120,7 @@ fn xyz(v: &Value) -> Option<[f64; 3]> {
 impl Watch {
     pub fn attach(&self, m: Machine) {
         if let Ok(mut i) = self.inner.lock() {
-            i.m = Some(m);
+            i.m = Some(m.downgrade());
         }
     }
 
@@ -335,7 +336,7 @@ fn guard_report(i: &mut Inner) {
     }
     g.tripped = why;
     // Halt sofort, Reset erst, wenn der Halt raus ist
-    if let Some(m) = i.m.clone() {
+    if let Some(m) = i.m.as_ref().and_then(|m| m.get()) {
         std::thread::spawn(move || {
             if m.realtime(RT_HOLD).is_ok() {
                 let _ = m.realtime(RT_RESET);

@@ -118,6 +118,12 @@ impl App {
     /// jedes Bild: Verbindung für Pause/Stopp, Meldungen vom Handy
     pub(crate) fn phone_frame(&mut self) {
         if self.phone.info.is_none() {
+            // Handy-Ansicht aus: keine Verbindung festhalten (hielte sonst den Port nach dem Trennen belegt)
+            if let Ok(mut c) = CONN.lock() {
+                if !c.is_empty() {
+                    c.clear();
+                }
+            }
             return;
         }
         self.phone_conns();
