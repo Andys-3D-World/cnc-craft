@@ -1393,13 +1393,15 @@ mod tests {
     /// Board an eine Verbindung, warten bis der erste Bericht da ist
     fn setup(pos: [f64; 3], wco: [f64; 3], contact: Contact) -> (Link, Board) {
         let (b, rd, wr) = Board::start(pos, wco, contact);
+        // Kontakt als fester Körper: die gemessene Höhe hängt nicht an der Rechnerlast
+        b.sim.lock().unwrap().solid = true;
         let mut link = Link::default();
         link.attach(rd, wr);
         let t0 = Instant::now();
         let h = link.handle().unwrap();
         while link.watch.snap().reports == 0 {
             let _ = h.realtime(RT_STATUS);
-            assert!(t0.elapsed() < Duration::from_secs(3), "no status");
+            assert!(t0.elapsed() < Duration::from_secs(60), "no status");
             std::thread::sleep(Duration::from_millis(10));
         }
         (link, b)

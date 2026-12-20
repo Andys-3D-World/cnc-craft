@@ -28,6 +28,7 @@
 - **Gamepad stop does the same as the ■ button when no job runs.** During homing it did nothing (only a reset ends homing), and during a move or macro it only paused, so a macro went on afterwards. Now it ends homing with a reset, brings a move to a stop with feed hold and reset, and cancels a tool change or probing. With a job running it still pauses the job. Both not tried on a real machine yet – please try without a workpiece.
 - **Used area of the sheet shown upside down** ([#33](https://github.com/Andys-3D-World/cnc-craft/issues/33)). After a job the cut area was saved correctly but drawn mirrored top to bottom on the drawing.
 - **Extra operations ignored the inch setting** ([#34](https://github.com/Andys-3D-World/cnc-craft/issues/34)). The depth (and chamfer width, counterbore and thread sizes) of a second operation was always read in millimetres, so "-0.15" with inches meant 0.15 mm. These fields now follow the mm/inch setting; depths already typed in while on inches have to be entered again.
+- **Test suite: timing tests for tool change and probing no longer fail at random.** With the whole suite running, the fake controller in the tests sometimes moved the tool past the sensor before the test saw the contact, so a tool change measured the wrong height or stopped. In these tests the sensor and the plate now act as a solid body the tool stops at. Only the tests changed; what the program sends to a machine is the same.
 
 ## 0.6.5 Beta
 

@@ -65,6 +65,12 @@ pub struct Sim {
     /// so viel schneller als echt
     pub speed: f64,
     pub contact: Contact,
+    /// fester Körper: eine Fahrt, die in den Kontakt hineinfährt, bleibt genau an der Berührung stehen (wie ein Fräser auf
+    /// der Platte), bis Jog-Abbruch, Halt oder Reset sie beendet. So hängt die gemessene Höhe nicht davon ab, wie schnell
+    /// der Testrechner gerade die Statusberichte abholt. Fahrten, die schon im Kontakt beginnen, sind frei (Wegfahren)
+    pub solid: bool,
+    /// die laufende Fahrt steht an der Berührung (nur mit `solid`)
+    stuck: bool,
     /// Z-Richtung falsch ($3): Z− fährt nach oben
     pub invert_z: bool,
     pub settings: String,
@@ -112,6 +118,10 @@ impl Sim {
             return;
         }
         loop {
+            if self.stuck && self.cur.is_some() {
+                return;
+            }
+            self.stuck = false;
             if self.cur.is_none() {
                 match self.queue.pop_front() {
                     Some(m) => self.cur = Some((m, self.pos, Instant::now())),
@@ -128,20 +138,41 @@ impl Sim {
             let d = ((m.to[0] - from[0]).powi(2) + (m.to[1] - from[1]).powi(2) + (m.to[2] - from[2]).powi(2)).sqrt();
             let v = (m.feed / 60.0 * self.speed).max(1e-6);
             let s = t0.elapsed().as_secs_f64() * v;
-            if s >= d {
-                self.pos = m.to;
+            let done = s >= d;
+            let k = if done { 1.0 } else { s / d };
+            let next = [from[0] + (m.to[0] - from[0]) * k, from[1] + (m.to[1] - from[1]) * k, from[2] + (m.to[2] - from[2]) * k];
+            if self.solid && !(self.contact)(self.pos) && (self.contact)(next) {
+                self.pos = self.first_touch(self.pos, next);
+                self.stuck = true;
+                return;
+            }
+            self.pos = next;
+            if done {
                 self.cur = None;
                 continue;
             }
-            let k = s / d;
-            self.pos = [from[0] + (m.to[0] - from[0]) * k, from[1] + (m.to[1] - from[1]) * k, from[2] + (m.to[2] - from[2]) * k];
             return;
         }
+    }
+    /// erste Stelle mit Kontakt auf der Strecke a → b (a ohne, b mit Kontakt), durch Halbieren
+    fn first_touch(&self, a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+        let (mut lo, mut hi) = (0.0, 1.0);
+        let at = |k: f64| [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+        for _ in 0..60 {
+            let mid = (lo + hi) / 2.0;
+            if (self.contact)(at(mid)) {
+                hi = mid;
+            } else {
+                lo = mid;
+            }
+        }
+        at(hi)
     }
     /// Fahrt sofort anhalten (Abbremsen vernachlässigt)
     fn halt(&mut self) {
         self.advance();
         self.cur = None;
+        self.stuck = false;
         self.queue.clear();
     }
     fn line(&mut self, l: &str) -> String {
@@ -329,6 +360,8 @@ impl Board {
             // der Rechner bei GitHub (Windows) kommt bei zehnfachem Tempo mit dem Anhalten nicht nach
             speed: if cfg!(windows) { 2.0 } else { 10.0 },
             contact,
+            solid: false,
+            stuck: false,
             invert_z: false,
             settings: DEFAULT_SETTINGS.into(),
             homing: None,

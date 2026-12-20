@@ -442,13 +442,15 @@ mod tests {
 
     fn setup(contact: Contact) -> (Link, Board) {
         let (b, rd, wr) = Board::start([-100.0, -100.0, -5.0], [-200.0, -150.0, -40.0], contact);
+        // Kontakt als fester Körper: die gemessene Höhe hängt nicht an der Rechnerlast
+        b.sim.lock().unwrap().solid = true;
         let mut link = Link::default();
         link.attach(rd, wr);
         let t0 = Instant::now();
         let h = link.handle().unwrap();
         while link.watch.snap().reports == 0 {
             let _ = h.realtime(RT_STATUS);
-            assert!(t0.elapsed() < Duration::from_secs(3), "no status");
+            assert!(t0.elapsed() < Duration::from_secs(60), "no status");
             std::thread::sleep(Duration::from_millis(10));
         }
         (link, b)
@@ -462,7 +464,7 @@ mod tests {
             if link.tool_change.take().is_some() {
                 return;
             }
-            assert!(t0.elapsed() < Duration::from_secs(5), "no tool change");
+            assert!(t0.elapsed() < Duration::from_secs(60), "no tool change");
             std::thread::sleep(Duration::from_millis(5));
         }
     }
@@ -578,7 +580,7 @@ mod tests {
         let t0 = Instant::now();
         while link.last_done.is_none() {
             let _ = link.poll(&en());
-            assert!(t0.elapsed() < Duration::from_secs(10), "job does not end");
+            assert!(t0.elapsed() < Duration::from_secs(60), "job does not end");
             std::thread::sleep(Duration::from_millis(5));
         }
         assert_eq!(b.lines().last().map(String::as_str), Some("G1 X5 F600"));
