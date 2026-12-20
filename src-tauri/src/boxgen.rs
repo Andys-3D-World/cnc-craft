@@ -89,6 +89,18 @@ pub struct BoxOptions {
     /// Baukasten: zum Aufhängen zwei Schlüssellöcher in der Rückwand, Ø des Schraubenkopfs (0 / fehlt: keine)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hang: Option<f64>,
+    /// Lochmuster (Thema aus boxpattern::THEMES; fehlt: keins), wo („lid“ Deckel, „ends“ + kurze Wände, „all“ + alle
+    /// Wände), Größe einer Form und Steg (mm), großes Motiv in der Mitte
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pattern: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pattern_on: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pattern_size: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pattern_web: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pattern_mid: Option<bool>,
 }
 
 const BOX_TYPES: [&str; 27] = ["kit", "closed", "open", "lidbox", "slide", "tray", "traylid", "handle", "drawer", "shelf", "flex", "flexcup", "lantern", "coin", "tissue", "bird", "planter", "scoop", "hex", "dice", "cabinet", "pulltop", "hingetop", "hingeduo", "jewel", "money", "slidebook"];
@@ -346,7 +358,53 @@ pub fn fit_test_panels(t: f64, finger: f64, kerfs: &[f64], tool: f64) -> Vec<Pan
 }
 
 pub fn box_panels(o: &BoxOptions) -> Vec<Panel> {
-    finish_panels(raw_panels(o), o.kerf, o.tool.unwrap_or(0.0))
+    let mut ps = raw_panels(o);
+    add_pattern(&mut ps, o);
+    finish_panels(ps, o.kerf, o.tool.unwrap_or(0.0))
+}
+
+/// wohin ein Lochmuster darf: (Deckel, Wände). Nicht bei Deckeln mit Innenplatte (die deckt die Löcher zu), nicht bei
+/// Wänden mit Innenleisten (Schiebedeckel), Schubladen, Regalen, Biege- und Sonderkisten
+pub fn pattern_spots(ty: &str) -> (bool, bool) {
+    match ty {
+        "closed" | "hingetop" | "hingeduo" | "jewel" | "coin" => (true, true),
+        "slide" => (true, false),
+        "open" | "handle" | "planter" | "scoop" | "tray" | "traylid" | "lidbox" | "pulltop" | "tissue" => (false, true),
+        _ => (false, false),
+    }
+}
+
+/// Lochmuster in Deckel und Wände (vor dem Schnittspalt, damit die Löcher wie alle anderen um kerf/2 kleiner werden)
+fn add_pattern(ps: &mut [Panel], o: &BoxOptions) {
+    let Some((tiles, centre)) = o.pattern.as_deref().and_then(crate::boxpattern::theme) else { return };
+    let (lid, walls) = pattern_spots(&type_of(o));
+    let on = o.pattern_on.as_deref().unwrap_or("ends");
+    let size = o.pattern_size.unwrap_or(12.0).clamp(4.0, 60.0);
+    let web = o.pattern_web.unwrap_or(3.0).clamp(1.0, 20.0);
+    let mid = o.pattern_mid.unwrap_or(false);
+    // kurze Wände: das kürzere Paar
+    let len = |n: &str| ps.iter().find(|p| p.name == n).map(|p| p.w);
+    let ends = if len("front").unwrap_or(0.0) <= len("left").unwrap_or(f64::MAX) { ["front", "back"] } else { ["left", "right"] };
+    for pn in ps.iter_mut() {
+        let n = pn.name.as_str();
+        let is_lid = lid && matches!(n, "top" | "hingeLid" | "slideLid");
+        let is_wall = walls
+            && match on {
+                "all" => matches!(n, "front" | "back" | "left" | "right"),
+                "ends" => ends.contains(&n),
+                _ => false,
+            };
+        if !is_lid && !is_wall {
+            continue;
+        }
+        let flip = pn.at.is_some_and(|a| a.v[2] < -0.5);
+        // großes Motiv auf dem Deckel; Kisten ohne Deckel bekommen es auf jede gemusterte Wand
+        let big = (mid && (is_lid || !lid)).then_some(centre);
+        let holes = crate::boxpattern::fill(pn, o.t, size, web, tiles, big, flip);
+        if !holes.is_empty() {
+            pn.holes.get_or_insert_with(Vec::new).extend(holes);
+        }
+    }
 }
 
 /// Dogbones (Fräser Ø tool), dann Schnittspalt: Umriss um kerf/2 nach außen, Löcher um kerf/2 nach innen
@@ -2231,6 +2289,37 @@ pub(crate) mod tests {
         let width = |pn: &Panel| pn.pts.iter().map(|q| q.x).fold(f64::MIN, f64::max) - pn.pts.iter().map(|q| q.x).fold(f64::MAX, f64::min);
         assert!((width(&grown[2]) - width(&ps[2]) - 0.2).abs() < 0.01);
         assert!((width(&grown[0]) - width(&ps[0])).abs() < 1e-9);
+    }
+
+    /// a pattern goes into the lid and the short walls of a closed box, not into the long walls, and its holes
+    /// shrink by half the kerf like every other hole
+    #[test]
+    fn pattern_goes_into_lid_and_short_walls() {
+        let o = |kerf: f64, on: &str| BoxOptions { w: 200.0, d: 120.0, h: 90.0, t: 3.0, finger: 10.0, kerf, kind: Some("closed".into()), lid: true, pattern: Some("love".into()), pattern_on: Some(on.into()), pattern_size: Some(10.0), pattern_web: Some(3.0), pattern_mid: Some(true), ..Default::default() };
+        let plain = box_panels(&BoxOptions { pattern: None, ..o(0.0, "ends") });
+        let ps = box_panels(&o(0.0, "ends"));
+        let added = |n: &str, ps: &[Panel]| {
+            let count = |v: &[Panel]| v.iter().filter(|p| p.name == n).map(|p| p.holes.as_ref().map_or(0, Vec::len)).sum::<usize>();
+            count(ps) - count(&plain)
+        };
+        assert!(added("top", &ps) > 20, "{}", added("top", &ps));
+        assert!(added("left", &ps) > 5 && added("right", &ps) > 5);
+        assert_eq!(added("front", &ps) + added("back", &ps) + added("bottom", &ps), 0);
+        let all = box_panels(&o(0.0, "all"));
+        assert!(added("front", &all) > 5 && added("back", &all) > 5);
+        let only = box_panels(&o(0.0, "lid"));
+        assert_eq!(added("left", &only), 0);
+        // kerf: the same holes, each a little smaller
+        let cut = box_panels(&o(0.2, "ends"));
+        let area = |r: &Vec<Pt2>| (0..r.len()).map(|i| { let (a, b) = (r[i], r[(i + 1) % r.len()]); a.x * b.y - b.x * a.y }).sum::<f64>().abs() / 2.0;
+        let top = |v: &[Panel]| v.iter().find(|p| p.name == "top").unwrap().holes.clone().unwrap();
+        let (h0, h1) = (top(&ps), top(&cut));
+        assert_eq!(h0.len(), h1.len());
+        assert!(h0.iter().zip(&h1).all(|(a, b)| area(b) < area(a)));
+        // a box type without spots gets nothing
+        let shelf = box_panels(&BoxOptions { kind: Some("shelf".into()), ..o(0.0, "all") });
+        let shelf_plain = box_panels(&BoxOptions { kind: Some("shelf".into()), pattern: None, ..o(0.0, "all") });
+        assert_eq!(shelf, shelf_plain);
     }
 
     #[test]

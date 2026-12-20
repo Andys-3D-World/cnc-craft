@@ -116,6 +116,7 @@ mod relief;
 mod birdhouse;
 mod birthletter;
 mod boxgen;
+mod boxpattern;
 mod rotarywrap;
 mod controller;
 mod cycles;

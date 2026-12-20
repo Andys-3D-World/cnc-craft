@@ -99,6 +99,9 @@ mod polyoffset;
 #[path = "../../src-tauri/src/boxgen.rs"]
 #[allow(dead_code)]
 mod boxgen;
+#[path = "../../src-tauri/src/boxpattern.rs"]
+#[allow(dead_code)]
+mod boxpattern;
 #[path = "../../src-tauri/src/joints.rs"]
 #[allow(dead_code)]
 mod joints;
