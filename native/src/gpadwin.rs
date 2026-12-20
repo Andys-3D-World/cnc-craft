@@ -176,16 +176,14 @@ impl App {
         let r = match a {
             // stopNow: Werkzeugwechsel/Antasten abbrechen, Job anhalten, sonst Jog-Abbruch bzw. Halt
             "hold" => {
-                if self.tc.busy() || self.probe.busy() {
-                    self.link.stop()
-                } else if c.job_active {
+                if c.job_active && !(self.tc.busy() || self.probe.busy()) {
                     if c.job_paused { Ok(()) } else { self.link.pause() }
                 } else {
-                    match self.link.state.split(':').next().unwrap_or("") {
-                        "Jog" => self.link.jog_cancel(),
-                        "Run" => self.link.pause(),
-                        _ => Ok(()),
-                    }
+                    // ohne Job wie der Stopp-Knopf (link.stop): Referenzfahrt nur mit Reset, Fahrt/Makro Halt und Reset,
+                    // Jog-Abbruch beim Jog; Werkzeugwechsel/Antasten brechen ab. Früher: bei „Home“ gar nichts, bei „Run“
+                    // nur ein Halt, nach dem ein Makro weiterlief
+                    self.machine_stop();
+                    Ok(())
                 }
             }
             "pause" | "resume" => {

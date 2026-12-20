@@ -59,6 +59,31 @@ pub fn stop_plan_for(state: &str) -> &'static str {
     }
 }
 
+/// Zeile, die die Maschine fahren lässt (G0/G1/G2/G3 mit Achse, G28/G30): GRBL meldet „Run“ erst mit dem nächsten
+/// Zustandsbericht – bis dahin steht dort noch „Idle“
+pub fn moving_line(line: &str) -> bool {
+    let t = line.trim().to_ascii_uppercase();
+    if t.starts_with('$') || t.starts_with('[') {
+        return false;
+    }
+    let code = t.split(['(', ';']).next().unwrap_or("");
+    // Nullpunkt setzen und Werkzeuglänge nennen Achsen, fahren aber nicht
+    if ["G10", "G92", "G43"].iter().any(|g| code.contains(g)) {
+        return false;
+    }
+    code.contains(['X', 'Y', 'Z', 'A', 'B', 'C']) || code.contains("G28") || code.contains("G30")
+}
+
+/// Stopp ohne Job: wie `stop_plan_for`, aber eine eben geschickte Fahrt, die noch kein Zustandsbericht als „Run“ zeigt,
+/// zählt als fahrend (Halt, dann Reset) – sonst ginge nur der Jog-Abbruch hinaus, und ein G0 fährt weiter.
+/// `sent_ms`: wie lange die letzte Fahrzeile her ist; `report_ms`: wie lange danach der letzte Bericht kam (None = keiner)
+pub fn stop_plan_now(state: &str, sent_ms: Option<f64>, report_ms: Option<f64>) -> &'static str {
+    let plan = stop_plan_for(state);
+    let head = state.split(':').next().unwrap_or("");
+    let fresh = sent_ms.is_some_and(|ms| ms < 3000.0) && report_ms.is_none_or(|r| r < 400.0);
+    if plan == "none" && fresh && matches!(head, "" | "Idle") { "hold-reset" } else { plan }
+}
+
 /// nach dem Vorschub-Halt: steht die Maschine (oder ist die Wartezeit um)? (hold_settled in rules.rs)
 pub fn hold_settled(state: &str, waited_ms: f64, max_ms: f64) -> bool {
     state == "Hold:0" || (!state.starts_with("Hold") && !state.starts_with("Run")) || waited_ms >= max_ms
@@ -229,6 +254,8 @@ pub struct Link {
     /// zuletzt Pause gedrückt / zuletzt eine Handzeile in der Job-Pause geschickt (Handzeilen und Weiter in der Pause)
     pause_at: Cell<Option<Instant>>,
     hand_at: Cell<Option<Instant>>,
+    /// zuletzt eine Fahrzeile von Hand geschickt (G0 „zum Nullpunkt“, Makro …): für den Stopp vor dem nächsten Bericht
+    moved_at: Cell<Option<Instant>>,
 }
 
 impl Default for Link {
@@ -278,6 +305,7 @@ impl Default for Link {
             check_done: None,
             pause_at: Cell::new(None),
             hand_at: Cell::new(None),
+            moved_at: Cell::new(None),
         }
     }
 }
@@ -435,7 +463,7 @@ impl Link {
         self.opts = None;
         (self.info, self.info_new, self.info_due, self.info_asked) = (Default::default(), false, None, false);
         (self.inches, self.checking, self.check_done) = (false, false, None);
-        (self.pause_at, self.hand_at) = (Cell::new(None), Cell::new(None));
+        (self.pause_at, self.hand_at, self.moved_at) = (Cell::new(None), Cell::new(None), Cell::new(None));
         self.emitter(repaint)
     }
 
@@ -906,6 +934,9 @@ impl Link {
         let id = c.ctl().send_line(l.trim())?;
         if c.protocol() == "grbl" {
             self.watch.note_home_line(&l, id);
+            if moving_line(&l) {
+                self.moved_at.set(Some(Instant::now()));
+            }
         }
         // `$32` oder `$WiFi/Mode` allein: die Antwort ($32=…) in die Konsole (echoSettingReply in connw.rs)
         let t = l.trim();
@@ -991,8 +1022,16 @@ impl Link {
             });
             return Ok(());
         }
-        match stop_plan_for(&state) {
+        let sent = self.moved_at.get();
+        let report = sent.map(|t| self.last_status.and_then(|s| s.checked_duration_since(t)).map(|d| d.as_secs_f64() * 1000.0));
+        let plan = stop_plan_now(&state, sent.map(|t| t.elapsed().as_secs_f64() * 1000.0), report.flatten());
+        // eben geschickte Fahrt, Bericht steht noch auf „Idle“: erst einen frischen Bericht abwarten (Halt, dann Reset)
+        let min_ms = if plan == "hold-reset" && stop_plan_for(&state) != "hold-reset" { 500.0 } else { 0.0 };
+        match plan {
             "hold-reset" => {
+                if min_ms > 0.0 {
+                    m.realtime(RT_JOG_CANCEL)?;
+                }
                 m.realtime(RT_HOLD)?;
                 let (m2, st) = (m.clone(), self.shared_state.clone());
                 std::thread::spawn(move || {
@@ -1000,7 +1039,8 @@ impl Link {
                     loop {
                         std::thread::sleep(Duration::from_millis(50));
                         let s = st.lock().map(|s| s.clone()).unwrap_or_default();
-                        if hold_settled(&s, t0.elapsed().as_millis() as f64, 3000.0) {
+                        let ms = t0.elapsed().as_millis() as f64;
+                        if ms >= min_ms && hold_settled(&s, ms, 3000.0) {
                             break;
                         }
                     }
@@ -1047,7 +1087,7 @@ impl Link {
         let c = self.c()?;
         let ext = c.own_job().is_none();
         let n = c.ctl().start_job(lines)?;
-        (self.pause_at, self.hand_at) = (Cell::new(None), Cell::new(None));
+        (self.pause_at, self.hand_at, self.moved_at) = (Cell::new(None), Cell::new(None), Cell::new(None));
         if ext {
             self.ext_job.set(true);
         }
@@ -1219,6 +1259,20 @@ mod tests {
         assert_eq!(stop_plan_for("Home"), "reset");
         assert_eq!(stop_plan_for("Idle"), "none");
         assert_eq!(stop_plan_for("Alarm:1"), "none");
+        // eben geschickte Fahrt, noch kein neuer Bericht: Halt und Reset statt nur Jog-Abbruch
+        assert_eq!(stop_plan_now("Idle", Some(80.0), None), "hold-reset");
+        assert_eq!(stop_plan_now("Idle", Some(300.0), Some(150.0)), "hold-reset");
+        // ein Bericht lange nach der Zeile sagt „Idle“: die Fahrt ist fertig
+        assert_eq!(stop_plan_now("Idle", Some(2000.0), Some(1500.0)), "none");
+        assert_eq!(stop_plan_now("Idle", Some(5000.0), None), "none");
+        assert_eq!(stop_plan_now("Idle", None, None), "none");
+        // Alarm bleibt Alarm, die anderen Zustände wie gehabt
+        assert_eq!(stop_plan_now("Alarm:1", Some(50.0), None), "none");
+        assert_eq!(stop_plan_now("Run", Some(50.0), None), "hold-reset");
+        assert_eq!(stop_plan_now("Jog", Some(50.0), None), "jog-cancel");
+        assert!(moving_line("G0 X0 Y0") && moving_line("g1 z-1 f300") && moving_line("G28") && moving_line("G53 G0 Z-1"));
+        assert!(!moving_line("$H") && !moving_line("$J=G91 X1 F100") && !moving_line("G10 L20 P0 X0 Y0") && !moving_line("G92 Z0"));
+        assert!(!moving_line("M3 S1000") && !moving_line("G90") && !moving_line("(go to X0)"));
         assert!(hold_settled("Hold:0", 0.0, 3000.0));
         assert!(!hold_settled("Hold:1", 100.0, 3000.0));
         assert!(!hold_settled("Run", 100.0, 3000.0));

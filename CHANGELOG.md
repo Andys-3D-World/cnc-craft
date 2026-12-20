@@ -24,6 +24,8 @@
 - **Clearer 3D import window.** The other ways to use a model (3D milling, as a pocket, in layers, repair and edit) are now tiles with a symbol and a short explanation under "4. Or make something else from it"; "Cancel" sits on the left and the main button "Insert into work area" stands out on the right.
 
 **Fixed**
+- **Stop right after a move by hand now really stops.** Clicking ■ (or the gamepad stop) just after "go to zero", a macro or any other G0 sent by hand, before the controller had reported that it was moving, only sent "jog cancel", which doesn't stop a G0. Now it sends feed hold and, once the machine stands, a reset – like during any other move. Lines that only set the zero (G10, G92) don't count as a move.
+- **Gamepad stop does the same as the ■ button when no job runs.** During homing it did nothing (only a reset ends homing), and during a move or macro it only paused, so a macro went on afterwards. Now it ends homing with a reset, brings a move to a stop with feed hold and reset, and cancels a tool change or probing. With a job running it still pauses the job. Both not tried on a real machine yet – please try without a workpiece.
 - **Used area of the sheet shown upside down** ([#33](https://github.com/Andys-3D-World/cnc-craft/issues/33)). After a job the cut area was saved correctly but drawn mirrored top to bottom on the drawing.
 - **Extra operations ignored the inch setting** ([#34](https://github.com/Andys-3D-World/cnc-craft/issues/34)). The depth (and chamfer width, counterbore and thread sizes) of a second operation was always read in millimetres, so "-0.15" with inches meant 0.15 mm. These fields now follow the mm/inch setting; depths already typed in while on inches have to be entered again.
 

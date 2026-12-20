@@ -655,6 +655,32 @@ mod tests {
         assert!(!log.lock().unwrap().iter().any(|x| x.contains("sent.")));
     }
 
+    /// Stopp gleich nach einer Fahrzeile von Hand, bevor ein Bericht „Run“ zeigt: Halt, dann Reset – früher ging nur der
+    /// Jog-Abbruch hinaus, und der G0 fuhr weiter
+    #[test]
+    fn stop_right_after_a_rapid_holds_and_resets() {
+        let (l, b) = setup();
+        let tick = ticker(&l);
+        b.sim.lock().unwrap().speed = 1.0;
+        l.send("G0 X100").unwrap();
+        let shown = l.watch.snap().state;
+        l.stop().unwrap();
+        std::thread::sleep(Duration::from_millis(1200));
+        tick.store(false, Ordering::SeqCst);
+        let sent = b.lines();
+        assert_eq!(shown, "Idle", "{sent:?}");
+        let hold = sent.iter().position(|x| x == "<!>").expect("hold");
+        let reset = sent.iter().position(|x| x == "<0x18>").expect("reset");
+        assert!(hold < reset, "{sent:?}");
+        // nach einem Nullpunkt-Befehl (fährt nicht) bleibt es beim Jog-Abbruch
+        let (l, b) = setup();
+        l.send("G10 L20 P0 X0 Y0").unwrap();
+        l.stop().unwrap();
+        std::thread::sleep(Duration::from_millis(700));
+        let sent = b.lines();
+        assert!(!sent.iter().any(|x| x == "<!>" || x == "<0x18>"), "{sent:?}");
+    }
+
     /// Fehler in einer Zeile: Schluss, Meldung „n von total“
     #[test]
     fn alarm_or_error_ends_the_macro() {
