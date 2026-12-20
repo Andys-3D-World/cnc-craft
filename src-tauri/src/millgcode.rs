@@ -1713,8 +1713,9 @@ impl Gen<'_> {
             _ => None,
         };
         let dir = if side_inside.is_some() { shape.mill_dir.as_str() } else { "" };
-        // Vollkreis: ohne Vorgabe G2, sonst nach der Fräsrichtung
-        let cmd = match wants_ccw(side_inside.unwrap_or(false), dir) {
+        // Vollkreis nach der Fräsrichtung; ohne Vorgabe wie die Konturen: außen gegen, innen im Uhrzeigersinn (Gegenlauf,
+        // issue #35), auf der Linie G2
+        let cmd = match side_inside.map(|i| wants_ccw(i, dir).unwrap_or(!i)) {
             Some(true) => "G3",
             _ => "G2",
         };
@@ -2276,7 +2277,8 @@ impl Gen<'_> {
             if r <= 0.05 {
                 return self.too_big();
             }
-            let cmd = match wants_ccw(inside, dir) {
+            // ohne Vorgabe wie die Konturen: außen gegen, innen im Uhrzeigersinn (issue #35); auf der Linie G2
+            let cmd = match if side != 0.0 { Some(wants_ccw(inside, dir).unwrap_or(!inside)) } else { None } {
                 Some(true) => "G3",
                 _ => "G2",
             };
@@ -3367,6 +3369,21 @@ pub fn generate_full(job: &Job) -> Result<Output, String> {
             return Err("shape names a tool that is not in the job".into());
         }
     }
+    // Spindel läuft andersherum (M4): Gleich- und Gegenlauf tauschen die Bahnrichtung (issue #35)
+    let flipped;
+    let job = if job.spindle.trim() == "M4" && job.shapes.iter().any(|s| !s.mill_dir.is_empty()) {
+        flipped = Job { shapes: job.shapes.iter().cloned().map(|mut s| {
+            s.mill_dir = match s.mill_dir.as_str() {
+                "climb" => "conventional".into(),
+                "conventional" => "climb".into(),
+                o => o.into(),
+            };
+            s
+        }).collect(), ..job.clone() };
+        &flipped
+    } else {
+        job
+    };
     // das Innere von Buchstaben bleibt stehen, auch mit eigener Tiefe
     let (changed, v_own) = inner_islands(job);
     let with_islands;
@@ -4272,6 +4289,35 @@ mod tests {
         // Kreis Ø 20 mm bei (50, 30), Fräser 4 mm innen: Radius 8, Einstieg oben bei Y 38
         assert_eq!(g.matches("G2 X50.000 Y38.000 I0.000 J-8.000\n").count(), 2);
         assert!(g.contains("G0 X50.000 Y38.000\nG1 Z-1.50 F672\nF840\n"));
+    }
+
+    /// issue #35: ohne Vorgabe fräsen Kreise wie die Konturen im Gegenlauf (außen G3, innen G2), Gleichlauf dreht um;
+    /// bei umgekehrter Spindel (M4) tauschen Gleich- und Gegenlauf
+    #[test]
+    fn circle_direction_follows_climb_conventional_and_spindle() {
+        let arc = |mode: &str, dir: &str, spindle: &str| -> &'static str {
+            let c = Shape { kind: "circle".into(), x: 100.0, y: 60.0, w: 20.0, h: 20.0, points: vec![], closed: true, mode: mode.into(), depth: -2.0, mill_dir: dir.into(), cut: None, tab: None, parent_chain_id: None, tool: Some(0), ..Default::default() };
+            let mut j = job(vec![c]);
+            j.spindle = spindle.into();
+            let g = generate(&j).unwrap();
+            match (g.contains("\nG2 X"), g.contains("\nG3 X")) {
+                (true, false) => "G2",
+                (false, true) => "G3",
+                _ => panic!("{g}"),
+            }
+        };
+        assert_eq!(arc("outside", "", "M3"), "G3");
+        assert_eq!(arc("outside", "conventional", "M3"), "G3");
+        assert_eq!(arc("outside", "climb", "M3"), "G2");
+        assert_eq!(arc("inside", "", "M3"), "G2");
+        assert_eq!(arc("inside", "conventional", "M3"), "G2");
+        assert_eq!(arc("inside", "climb", "M3"), "G3");
+        assert_eq!(arc("on-line", "climb", "M3"), "G2");
+        // M4: Standard bleibt, gewählte Richtung dreht um
+        assert_eq!(arc("outside", "", "M4"), "G3");
+        assert_eq!(arc("outside", "climb", "M4"), "G3");
+        assert_eq!(arc("outside", "conventional", "M4"), "G2");
+        assert_eq!(arc("inside", "climb", "M4"), "G2");
     }
 
     #[test]

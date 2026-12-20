@@ -230,6 +230,13 @@ fn tro_fits(s: &Value) -> bool {
     let ty = s.get("type").and_then(Value::as_str).unwrap_or("");
     (m == "outside" || m == "inside") && (ty == "circle" || (ty == "polyline" && s.get("closed") == Some(&Value::Bool(true))))
 }
+/// Hat die Form eine Seite, auf der Gleich-/Gegenlauf wirkt? Nicht „auf der Linie“ und nicht offen (millgcode.rs)
+fn dir_fits(s: &Value) -> bool {
+    let m = s.get("millingMode").and_then(Value::as_str).filter(|m| !m.is_empty()).unwrap_or("outside");
+    let ty = s.get("type").and_then(Value::as_str).unwrap_or("");
+    let open = ty == "line" || (ty == "polyline" && !shapes::truthy(s.get("closed")));
+    m != "on-line" && !open
+}
 /// Fräsen neben der Linie: offene Linie oder Linienzug „auf der Linie“ (milljob.rs `side_path`; Bögen nicht)
 fn side_fits(s: &Value) -> bool {
     let ty = s.get("type").and_then(Value::as_str).unwrap_or("");
@@ -1229,7 +1236,10 @@ impl App {
             }
         }
         let dir_opts = vec![(String::new(), tx.t("rp.millDir.default")), ("climb".into(), tx.t("rp.millDir.climb")), ("conventional".into(), tx.t("rp.millDir.conventional"))];
-        if let Some(v) = row(ui, &tx.t("rp.millDir"), &tx.t("rp.millDirTip"), |ui| combo(ui, "mill-dir", &f.mill_dir, &dir_opts, 110.0, true)) {
+        // auf der Linie oder offen: keine Seite, Gleich-/Gegenlauf wirkt nicht (issue #35)
+        let dir_on = sel.is_empty() || sel.iter().any(|s| dir_fits(s));
+        let dir_tip = tx.t(if dir_on { "rp.millDirTip" } else { "rp.millDirNoSide" });
+        if let Some(v) = row(ui, &tx.t("rp.millDir"), &dir_tip, |ui| combo(ui, "mill-dir", &f.mill_dir, &dir_opts, 110.0, dir_on)) {
             f.mill_dir = v;
             todo.push(Edit::MillDir);
         }
