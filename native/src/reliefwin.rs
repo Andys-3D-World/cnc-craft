@@ -401,7 +401,7 @@ mod tests {
         // waves 200 x 150, 3 mm deep: crest in the middle stays at the top, a trough half a period away is 3 mm down
         let o = crate::surfpat::Opts { vary: 0.0, ..Default::default() };
         let (pw, ph) = crate::surfpat::pixels(&o, 1200);
-        let w = ReliefWin::from_heights("w".into(), crate::surfpat::render(&o, pw, ph), (pw, ph), [o.w, o.h, 3.0], ("sp.title", "sp.reliefHint"));
+        let w = ReliefWin::from_heights("w".into(), crate::surfpat::render(&o, pw, ph), (pw, ph), [o.w, o.h, 3.0], ("surf.title", "sp.reliefHint"));
         assert_eq!((w.o.n("w"), w.o.n("h"), w.o.n("depth"), w.o.b("invert")), (200.0, 150.0, 3.0, false));
         let b = rc::build(&w.o, &w.src, 81.0, false).unwrap();
         let f = &b.field;

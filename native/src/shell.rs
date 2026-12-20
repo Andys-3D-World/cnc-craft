@@ -318,11 +318,6 @@ impl App {
         (self.st.page != Page::Design && (self.link.connected() || self.plot.sending() || self.sg.demo.is_some())).then(|| 30.0 + text_w(ui, &self.tx.t("rp.stop"), theme::font(10.0, W::Semi)))
     }
 
-    /// freier Platz in der Kopfleiste zwischen den Seiten-Reitern und Stopp bzw. der Knopf-Gruppe rechts
-    pub(crate) fn header_free(&self, ui: &egui::Ui, r: Rect) -> f32 {
-        r.max.x - HDR_RIGHT - 10.0 - self.header_stop_w(ui).map_or(0.0, |w| w + 10.0) - self.page_tabs_end(ui, r)
-    }
-
     fn header(&mut self, ui: &mut egui::Ui, r: Rect) {
         let ctx = ui.ctx().clone();
         let p = ui.painter().clone();
@@ -344,35 +339,16 @@ impl App {
         let tf = theme::font(11.05, W::Semi);
         let tabs_end = self.page_tabs_end(ui, r);
         let well = Rect::from_min_max(pos2(r.min.x + 141.0, cy - 16.0), pos2(tabs_end + 0.5, cy + 16.0));
-        p.rect_filled(well, 10, BG_APP);
-        p.rect_stroke(well, 10, Stroke::new(1.0, BORDER_SUBTLE), StrokeKind::Inside);
+        crate::pagelook::seg_well(&p, well, BG_APP);
         let mut x = r.min.x + 145.0;
         for (pg, key, icon) in PAGE_TABS {
             let text = self.tx.t(key);
-            let w = 14.0 + 13.0 + 6.0 + text_w(ui, &text, tf.clone()) + 14.0;
+            let w = crate::pagelook::seg_w(text_w(ui, &text, tf.clone()), true);
             let tr = Rect::from_min_size(pos2(x, cy - 12.0), vec2(w, 24.0));
-            let resp = ui.allocate_rect(tr, Sense::click());
-            let on = pg == self.st.page;
-            if resp.clicked() {
+            if crate::pagelook::seg_tab(ui, &mut self.icons, tr, egui::Id::unique(("page-tab", key)), Some(icon), &text, pg == self.st.page).clicked() {
                 self.st.page = pg;
             }
-            if on {
-                p.rect_filled(tr, 7, ACCENT.gamma_multiply(0.2));
-                p.rect_stroke(tr, 7, Stroke::new(1.0, ACCENT.gamma_multiply(0.6)), StrokeKind::Inside);
-            } else if resp.hovered() {
-                p.rect_filled(tr, 7, Color32::from_white_alpha(10));
-            }
-            let col = if on || resp.hovered() { TEXT } else { MUTED };
-            let icol = if on { ACCENT_GLOW.to_opaque().lerp_to_gamma(ACCENT, 0.4) } else { col };
-            self.icons.paint(&ctx, &p, icon, Rect::from_min_size(pos2(x + 14.0, cy - 6.5), Vec2::splat(13.0)), icol);
-            p.text(pos2(x + 14.0 + 13.0 + 6.0, cy), Align2::LEFT_CENTER, text, tf.clone(), col);
             x += w + 3.5;
-        }
-        // Unterreiter von „Einrichten“ gleich dahinter, wenn der Platz reicht (sonst zeigt setup_page eine eigene Zeile)
-        if self.st.page == Page::Setup {
-            if let Some(pad) = self.setup_pad(ui, r) {
-                self.header_setup_nav(ui, x, r.min.y + 23.0, pad);
-            }
         }
         // rechte Seite: Knopf-Gruppe (Handbuch, Herz, Kamera, Info, Sonne, mm), Sprache, Verbindung
         let right = |dx: f32, w: f32| Rect::from_min_size(pos2(r.max.x - dx, r.min.y + 10.0), vec2(w, 26.0));

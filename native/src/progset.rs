@@ -101,20 +101,19 @@ impl App {
         let auto_was = auto;
         let mut upd = crate::updater::prefs(&Settings::load());
         let upd_was = upd;
-        ui.scope(|ui| {
-            {
-                ui.set_max_width(ui.available_width().min(720.0));
-                let tx = &self.tx;
-                crate::pagelook::h2(ui, &mut self.icons, Some("sliders"), &tx.t("nat.prog.tab"));
-                ui.add_space(8.0);
-                h3(ui, &tx.t("nat.prog.app"));
-                let lw = 230.0;
-                // Sprache
-                row(ui, &tx.t("nat.lang"), "", lw, |ui| {
+        {
+            let tx = &self.tx;
+            use crate::pagelook::{self as look, section, set_row, toggle};
+            look::h2(ui, &mut self.icons, Some("sliders"), &tx.t("nat.prog.tab"));
+            ui.add_space(6.0);
+            look::desc(ui, &tx.t("nat.prog.desc"));
+            ui.add_space(14.0);
+            // Aussehen: Sprache, Einheit (nur Anzeige und Eingabe), hell/dunkel
+            section(ui, &mut self.icons, "palette", &tx.t("nat.prog.sec.look"), |ui| {
+                set_row(ui, &tx.t("nat.lang"), "", 180.0, |ui| {
                     lang = crate::langpack::combo(ui, tx, "prog-lang", 170.0, None);
                 });
-                // Einheit (nur Anzeige und Eingabe), hell/dunkel
-                row(ui, &tx.t("unit.select"), &tx.t("unit.selectTip"), lw, |ui| {
+                set_row(ui, &tx.t("unit.select"), &tx.t("unit.selectTip"), 180.0, |ui| {
                     let mut inch = crate::unitfld::inch();
                     egui::ComboBox::from_id_salt("prog-unit").selected_text(tx.t(if inch { "unit.in" } else { "unit.mm" })).width(170.0).show_ui(ui, |ui| {
                         ui.selectable_value(&mut inch, false, tx.t("unit.mm"));
@@ -124,62 +123,46 @@ impl App {
                         unit = Some(inch);
                     }
                 });
-                row(ui, &tx.t("theme.tip"), "", lw, |ui| {
-                    ui.checkbox(&mut light, "");
-                });
-                // Verlaufsleiste, Rasterfang
-                row(ui, &tx.t("nat.prog.hist"), &tx.t("hist.bar"), lw, |ui| {
-                    ui.checkbox(&mut self.st.hist_shown, "");
-                });
-                row(ui, &tx.t("nat.prog.grid"), &tx.t("tip.snapGrid"), lw, |ui| {
-                    ui.checkbox(&mut self.st.snap_grid, "");
-                });
-                row(ui, &tx.t("nat.prog.gridStep"), &tx.t("tip.snapGrid"), lw, |ui| {
+                set_row(ui, &tx.t("nat.prog.light"), &tx.t("nat.prog.lightHint"), 40.0, |ui| toggle(ui, &mut light));
+            });
+            // Zeichnen: Verlaufsleiste, Rasterfang
+            section(ui, &mut self.icons, "grid", &tx.t("nat.prog.sec.draw"), |ui| {
+                set_row(ui, &tx.t("nat.prog.hist"), &tx.t("hist.bar"), 40.0, |ui| toggle(ui, &mut self.st.hist_shown));
+                set_row(ui, &tx.t("nat.prog.grid"), &tx.t("tip.snapGrid"), 40.0, |ui| toggle(ui, &mut self.st.snap_grid));
+                set_row(ui, &tx.t("nat.prog.gridStep"), "", 120.0, |ui| {
                     crate::unitfld::drag_len(ui, &mut self.st.grid_step, 0.1, 500.0, 0.1, 2, crate::unitfld::Kind::Mm, true);
                 });
-                row(ui, &tx.t("start.atStart"), "", lw, |ui| {
-                    ui.checkbox(&mut at_start, "");
+            });
+            // Start und Updates (updater.rs): nur suchen und melden, installiert wird immer erst auf Klick
+            section(ui, &mut self.icons, "rocket", &tx.t("nat.prog.sec.start"), |ui| {
+                set_row(ui, &tx.t("start.atStart"), &tx.t("nat.prog.startHint"), 40.0, |ui| toggle(ui, &mut at_start));
+                set_row(ui, &tx.t("upd.auto"), "", 40.0, |ui| toggle(ui, &mut upd.auto));
+                set_row(ui, &tx.t("upd.betas"), "", 40.0, |ui| toggle(ui, &mut upd.betas));
+            });
+            // beim Verbinden (connauto.rs): Bett lesen, Referenzfahrt nur nach Rückfrage
+            section(ui, &mut self.icons, "plug", &tx.t("nat.prog.sec.conn"), |ui| {
+                set_row(ui, &tx.t("conn.autoBed"), &tx.t("conn.autoBedTip"), 40.0, |ui| toggle(ui, &mut auto.0));
+                set_row(ui, &tx.t("conn.autoHome"), &tx.t("conn.autoHomeTip"), 40.0, |ui| toggle(ui, &mut auto.1));
+            });
+            // Maschine: gewählte Maschine, Nullpunkt als Ecke eines kleinen Betts
+            let saved = self.mset.saved.clone();
+            section(ui, &mut self.icons, "endmill", &tx.t("nat.prog.machine"), |ui| {
+                set_row(ui, &machprof::line(tx, saved.as_ref()), "", 170.0, |ui| {
+                    if look::button(ui, &tx.t("mw.open"), false, false, true).on_hover_text(tx.t("mw.openTip")).clicked() {
+                        open_wiz = true;
+                    }
                 });
-                // Updates (updater.rs): nur suchen und melden, installiert wird immer erst auf Klick
-                row(ui, &tx.t("upd.auto"), "", lw, |ui| {
-                    ui.checkbox(&mut upd.auto, "");
+                let cur = saved.as_ref().and_then(|s| s.get("origin")).and_then(Value::as_str).unwrap_or("bottom-left").to_string();
+                let hint = if saved.is_some() { tx.t("nat.prog.originHint") } else { tx.t("mw.none") };
+                set_row(ui, &tx.t("rp.origin"), &hint, 200.0, |ui| {
+                    origin = origin_pick(ui, tx, &cur, saved.is_some());
+                    if saved.is_some() {
+                        ui.add_space(4.0);
+                        ui.label(RichText::new(tx.t(machprof::origin_key(&cur))).color(TEXT).font(theme::font(11.0, W::Semi)));
+                    }
                 });
-                row(ui, &tx.t("upd.betas"), "", lw, |ui| {
-                    ui.checkbox(&mut upd.betas, "");
-                });
-                // beim Verbinden (connauto.rs): Bett lesen, Referenzfahrt nur nach Rückfrage
-                row(ui, &tx.t("conn.autoBed"), &tx.t("conn.autoBedTip"), lw, |ui| {
-                    ui.checkbox(&mut auto.0, "").on_hover_text(tx.t("conn.autoBedTip"));
-                });
-                row(ui, &tx.t("conn.autoHome"), &tx.t("conn.autoHomeTip"), lw, |ui| {
-                    ui.checkbox(&mut auto.1, "").on_hover_text(tx.t("conn.autoHomeTip"));
-                });
-
-                ui.add_space(14.0);
-                h3(ui, &tx.t("nat.prog.machine"));
-                let saved = self.mset.saved.clone();
-                ui.label(RichText::new(machprof::line(tx, saved.as_ref())).color(TEXT));
-                ui.add_space(4.0);
-                if ui.button(tx.t("mw.open")).on_hover_text(tx.t("mw.openTip")).clicked() {
-                    open_wiz = true;
-                }
-                ui.add_space(8.0);
-                row(ui, &tx.t("rp.origin"), "", lw, |ui| {
-                    let cur = saved.as_ref().and_then(|s| s.get("origin")).and_then(Value::as_str).unwrap_or("bottom-left").to_string();
-                    ui.add_enabled_ui(saved.is_some(), |ui| {
-                        ui.vertical(|ui| {
-                            for o in ORIGINS {
-                                if ui.radio(cur == o, tx.t(machprof::origin_key(o))).clicked() && cur != o {
-                                    origin = Some(o);
-                                }
-                            }
-                        });
-                    })
-                    .response
-                    .on_disabled_hover_text(tx.t("mw.none"));
-                });
-            }
-        });
+            });
+        }
         if let Some(l) = lang {
             self.lang_pick(l);
         }
@@ -210,28 +193,42 @@ impl App {
     }
 }
 
-/// Abschnitt wie .sp-card h3 (0,92 rem fett) mit Linie darüber
-fn h3(ui: &mut egui::Ui, s: &str) {
-    ui.add_space(6.0);
-    ui.separator();
-    ui.add_space(4.0);
-    ui.label(RichText::new(s).font(theme::font(12.0, W::Bold)).color(TEXT));
-    ui.add_space(6.0);
-}
-/// Zeile wie .te-row der App: Text links (0,82 rem), Feld dahinter
-fn row(ui: &mut egui::Ui, text: &str, tip: &str, w: f32, add: impl FnOnce(&mut egui::Ui)) {
-    ui.horizontal(|ui| {
-        let r = ui
-            .allocate_ui_with_layout(vec2(w, 24.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                ui.set_min_size(vec2(w, 24.0));
-                ui.add(egui::Label::new(RichText::new(text).color(TEXT).font(theme::font(10.66, W::Regular))).truncate())
-            })
-            .inner;
-        if !tip.is_empty() {
-            r.on_hover_text(tip);
+/// Nullpunkt wählen: kleines Bett mit vier Ecken, die gewählte in Akzentfarbe (ORIGINS in machprof.rs)
+fn origin_pick(ui: &mut egui::Ui, tx: &crate::texts::Texts, cur: &str, enabled: bool) -> Option<&'static str> {
+    let (r, _) = ui.allocate_exact_size(vec2(84.0, 54.0), egui::Sense::hover());
+    let p = ui.painter().clone();
+    let a = if enabled { 1.0 } else { 0.4 };
+    let bed = r.shrink(9.0);
+    p.rect_filled(bed, 4, theme::BG_PANEL2.gamma_multiply(a));
+    p.rect_stroke(bed, 4, egui::Stroke::new(1.0, theme::BORDER.gamma_multiply(a)), egui::StrokeKind::Inside);
+    let mut pick = None;
+    for o in ORIGINS {
+        let c = match o {
+            "bottom-left" => bed.left_bottom(),
+            "bottom-right" => bed.right_bottom(),
+            "top-left" => bed.left_top(),
+            _ => bed.right_top(),
+        };
+        let name = tx.t(machprof::origin_key(o));
+        let resp = ui.interact(egui::Rect::from_center_size(c, vec2(18.0, 18.0)), egui::Id::unique(("prog-origin", o)), if enabled { egui::Sense::click() } else { egui::Sense::hover() });
+        let on = cur == o;
+        let hover = enabled && resp.hovered();
+        if on {
+            p.circle_filled(c, 8.5, theme::ACCENT.gamma_multiply(0.25 * a));
+            p.circle_filled(c, 5.5, theme::ACCENT.gamma_multiply(a));
+        } else {
+            p.circle_filled(c, 5.0, theme::BG_INPUT);
+            p.circle_stroke(c, 5.0, egui::Stroke::new(1.3, if hover { theme::ACCENT } else { theme::MUTED }.gamma_multiply(a)));
         }
-        add(ui);
-    });
+        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, enabled, on, &name));
+        if hover {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        if resp.on_hover_text(&name).clicked() && enabled && !on {
+            pick = Some(o);
+        }
+    }
+    pick
 }
 #[cfg(test)]
 mod tests {
@@ -258,7 +255,7 @@ mod tests {
     fn page_texts_exist_in_every_language() {
         for (l, _) in LANGS {
             let tx = Texts::new(l);
-            for k in ["nat.lang", "unit.select", "unit.selectTip", "unit.mm", "theme.tip", "hist.bar", "tip.snapGrid", "start.atStart", "upd.auto", "upd.betas", "conn.autoBed", "conn.autoHome", "rp.origin", "mw.open", "mw.openTip"] {
+            for k in ["nat.lang", "unit.select", "unit.selectTip", "unit.mm", "theme.tip", "hist.bar", "tip.snapGrid", "start.atStart", "upd.auto", "upd.betas", "conn.autoBed", "conn.autoHome", "rp.origin", "mw.open", "mw.openTip", "nat.prog.desc", "nat.prog.sec.look", "nat.prog.sec.draw", "nat.prog.sec.start", "nat.prog.sec.conn", "nat.prog.light", "nat.prog.lightHint", "nat.prog.startHint", "nat.prog.originHint", "sp.title", "surf.title"] {
                 assert!(tx.has(k), "{l}: {k}");
             }
         }

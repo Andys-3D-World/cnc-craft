@@ -109,7 +109,7 @@ impl SurfWin {
         let mut open = true;
         let thumbs = self.thumbs(ctx);
         let prev = self.preview(ctx);
-        egui::Window::new(tx.t("sp.title")).id(egui::Id::unique("surfpat")).open(&mut open).resizable(false).collapsible(false).show(ctx, |ui| {
+        egui::Window::new(tx.t("surf.title")).id(egui::Id::unique("surfpat")).open(&mut open).resizable(false).collapsible(false).show(ctx, |ui| {
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
                     ui.set_width(300.0);
@@ -222,7 +222,7 @@ impl App {
                 let (pw, ph) = surfpat::pixels(&w.o, 1200);
                 let gray = surfpat::render(&w.o, pw, ph);
                 let name = self.tx.t(&format!("sp.k.{}", w.o.kind));
-                self.iw.relief = Some(crate::reliefwin::ReliefWin::from_heights(name, gray, (pw, ph), [w.o.w, w.o.h, w.depth], ("sp.title", "sp.reliefHint")));
+                self.iw.relief = Some(crate::reliefwin::ReliefWin::from_heights(name, gray, (pw, ph), [w.o.w, w.o.h, w.depth], ("surf.title", "sp.reliefHint")));
             }
         }
     }

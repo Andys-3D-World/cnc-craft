@@ -12,7 +12,7 @@ use crate::natstore::Store;
 use crate::settings::Settings;
 use crate::texts::Texts;
 use crate::theme::{self, W};
-use crate::theme::{ACCENT, BG_PANEL, DANGER, DIM, MUTED, TEXT};
+use crate::theme::{ACCENT, DANGER, DIM, MUTED, TEXT};
 use crate::App;
 use eframe::egui::{self, pos2, vec2, Color32, Rect, RichText, Sense, Stroke, StrokeKind, UiBuilder, Layout, Align};
 use serde::Deserialize;
@@ -581,18 +581,14 @@ pub fn split_body(w: f32, win_w: f32) -> (f32, Option<f32>) {
     (w - 14.0 - side, Some(side))
 }
 
-/// Unterreiter der Seite, in der Reihenfolge der App („Programm“ gibt es nur hier)
-pub const SUBS: [(Sub, &str); 4] = [(Sub::Calibrate, "nav.calibrate"), (Sub::Flash, "nav.flash"), (Sub::Wiring, "nav.wiring"), (Sub::Program, "nat.prog.tab")];
-/// Abstand der Unterreiter (.setup-nav gap) und Platz davor (Trennlinie)
-const SUB_GAP: f32 = 3.0;
-const SUB_LEAD: f32 = 21.0;
+/// Unterreiter der Seite, in der Reihenfolge der App („Programm“ gibt es nur hier): Seite, Text, Symbol
+pub const SUBS: [(Sub, &str, &str); 4] = [(Sub::Calibrate, "nav.calibrate", "gear"), (Sub::Flash, "nav.flash", "bolt"), (Sub::Wiring, "nav.wiring", "plug"), (Sub::Program, "nat.prog.tab", "sliders")];
+/// Höhe der Leiste mit den Unterreitern oben auf der Seite
+const NAV_H: f32 = 48.0;
 
-/// Passen die Unterreiter in die Kopfleiste? `free` = Platz zwischen den Seiten-Reitern und den Knöpfen rechts,
-/// `texts` = Breite ihrer Schriften. Ergebnis: Innenabstand je Reiter (9 wie in der App, eng 5); None = eigene Zeile
-pub fn nav_pad(free: f32, texts: &[f32]) -> Option<f32> {
-    let n = texts.len() as f32;
-    let base = SUB_LEAD + texts.iter().sum::<f32>() + SUB_GAP * (n - 1.0).max(0.0);
-    [9.0, 5.0].into_iter().find(|pad| base + 2.0 * pad * n <= free)
+/// Breite der Unterreiter-Gruppe (samt Rand innen); `texts` = Breite ihrer Schriften
+pub fn nav_width(texts: &[f32], icon: bool) -> f32 {
+    texts.iter().map(|w| crate::pagelook::seg_w(*w, icon)).sum::<f32>() + 3.0 * (texts.len() as f32 - 1.0).max(0.0) + 8.0
 }
 
 pub fn hex(c: &str) -> Color32 {
@@ -614,23 +610,16 @@ impl App {
             self.setup.w = Some(Wiring::load(&st));
             self.setup.own = Some(own);
         }
-        // Unterreiter stehen wie in der App in der Kopfleiste (shell.rs header); ist dort kein Platz: eine schmale Leiste oben
-        let area = if self.setup_pad(ui, r).is_some() {
-            r
-        } else {
-            let p = ui.painter().clone();
-            let bar = Rect::from_min_size(r.min, vec2(r.width(), 36.0));
-            p.rect_filled(bar, 0.0, BG_PANEL);
-            p.line_segment([bar.left_bottom(), bar.right_bottom()], Stroke::new(1.0, crate::theme::BORDER));
-            self.setup_nav(ui, pos2(bar.min.x + 14.0, bar.center().y), 9.0);
-            Rect::from_min_max(pos2(r.min.x, bar.max.y + 1.0), r.max)
-        };
+        // Unterreiter als eigene Schalter-Gruppe oben auf der Seite, mittig über der Karte
+        let bar = Rect::from_min_size(r.min, vec2(r.width(), NAV_H));
+        self.setup_nav(ui, bar);
+        let area = Rect::from_min_max(pos2(r.min.x, bar.max.y), r.max);
         // Karte wie .workshop-panel: $$ und Flashen .settings-panel (980, Abstand 16), Anschlussplan .wiring-panel (1400,
         // Innenabstand 20). Gerollt wird die ganze Seite, jede Unterseite für sich
         let (id, max_w, pad) = match self.setup.sub {
             Sub::Calibrate => ("setup-cal", 980.0, 24.0),
             Sub::Flash => ("setup-flash", 980.0, 24.0),
-            Sub::Program => ("setup-prog", 980.0, 24.0),
+            Sub::Program => ("setup-prog", 780.0, 24.0),
             Sub::Wiring => ("setup-wiring", 1400.0, 20.0),
         };
         crate::pagelook::scroll_card(ui, area, id, max_w, 16.0, pad, |ui| match self.setup.sub {
@@ -641,31 +630,26 @@ impl App {
         });
     }
 
-    /// Innenabstand der Unterreiter in der Kopfleiste (None = sie passen nicht hinein). `r` = Fläche über die ganze Breite
-    pub(crate) fn setup_pad(&self, ui: &egui::Ui, r: Rect) -> Option<f32> {
-        let free = self.header_free(ui, r);
-        let ws: Vec<f32> = SUBS.iter().map(|(_, k)| crate::shell::text_w(ui, &self.tx.t(k), crate::pagelook::setup_tab_font())).collect();
-        nav_pad(free, &ws)
-    }
-
-    /// Unterreiter ab `at` (linker Rand, Mitte der Höhe)
-    fn setup_nav(&mut self, ui: &egui::Ui, at: egui::Pos2, pad: f32) {
-        let mut x = at.x;
-        for (sub, key) in SUBS {
-            let (resp, w) = crate::pagelook::setup_tab(ui, pos2(x, at.y - 11.0), &self.tx.t(key), self.setup.sub == sub, pad);
-            if resp.clicked() {
-                self.setup.sub = sub;
-                crate::rpanel::store_keys(self, &[(crate::remember::KEY_SETUP, crate::remember::sub_key(sub).to_string())]);
+    /// Leiste mit den Unterreitern (Symbol + Name; ist es zu eng, nur die Namen)
+    fn setup_nav(&mut self, ui: &egui::Ui, bar: Rect) {
+        ui.painter().rect_filled(bar, 0.0, crate::theme::BG_APP);
+        let texts: Vec<String> = SUBS.iter().map(|(_, k, _)| self.tx.t(k)).collect();
+        let ws: Vec<f32> = texts.iter().map(|t| crate::shell::text_w(ui, t, crate::pagelook::seg_font())).collect();
+        let icon = nav_width(&ws, true) <= bar.width() - 28.0;
+        let well = Rect::from_center_size(pos2(bar.center().x, bar.min.y + 30.0), vec2(nav_width(&ws, icon), 32.0));
+        crate::pagelook::seg_well(ui.painter(), well, crate::theme::BG_PANEL);
+        let mut x = well.min.x + 4.0;
+        for ((sub, _, ic), (t, w)) in SUBS.iter().zip(texts.iter().zip(&ws)) {
+            let tw = crate::pagelook::seg_w(*w, icon);
+            let tr = Rect::from_min_size(pos2(x, well.center().y - 12.0), vec2(tw, 24.0));
+            let on = self.setup.sub == *sub;
+            let resp = crate::pagelook::seg_tab(ui, &mut self.icons, tr, egui::Id::unique(("setup-sub", *ic)), icon.then_some(*ic), t, on);
+            if resp.clicked() && !on {
+                self.setup.sub = *sub;
+                crate::rpanel::store_keys(self, &[(crate::remember::KEY_SETUP, crate::remember::sub_key(*sub).to_string())]);
             }
-            x += w + SUB_GAP;
+            x += tw + 3.0;
         }
-    }
-
-    /// Unterreiter in der Kopfleiste nach den Seiten-Reitern (Ende bei `x`), mit Trennlinie davor (.setup-nav)
-    pub(crate) fn header_setup_nav(&mut self, ui: &egui::Ui, x: f32, cy: f32, pad: f32) {
-        let lx = x + SUB_LEAD - 10.0;
-        ui.painter().line_segment([pos2(lx, cy - 13.0), pos2(lx, cy + 13.0)], Stroke::new(1.0, crate::theme::BORDER));
-        self.setup_nav(ui, pos2(x + SUB_LEAD, cy), pad);
     }
 
     fn wiring_view(&mut self, ui: &mut egui::Ui) {
@@ -1203,14 +1187,12 @@ mod tests {
     }
 
     #[test]
-    fn sub_tabs_go_into_the_header_when_they_fit() {
+    fn sub_tabs_fit_with_or_without_icons() {
         let ws = [90.0, 80.0, 70.0, 60.0];
-        // 21 davor + 300 Schrift + 3 × 3 Abstand = 330; je Reiter 2 × 9 bzw. 2 × 5 innen
-        assert_eq!(nav_pad(402.0, &ws), Some(9.0));
-        assert_eq!(nav_pad(401.0, &ws), Some(5.0));
-        assert_eq!(nav_pad(370.0, &ws), Some(5.0));
-        assert_eq!(nav_pad(369.0, &ws), None);
-        assert_eq!(nav_pad(-50.0, &ws), None);
+        // je Reiter 28 innen (+ 19 Symbol), 3 × 3 Abstand, 8 Rand
+        assert_eq!(nav_width(&ws, false), 300.0 + 4.0 * 28.0 + 9.0 + 8.0);
+        assert_eq!(nav_width(&ws, true), 300.0 + 4.0 * 47.0 + 9.0 + 8.0);
+        assert_eq!(SUBS.len(), 4);
     }
 
     #[test]

@@ -351,26 +351,135 @@ pub fn segmented_pad(ui: &mut egui::Ui, items: &[(String, bool)], pad: f32, h: f
     hit
 }
 
-pub fn setup_tab_font() -> egui::FontId {
-    theme::font(9.9, W::Semi)
+/// Schrift der Reiter in einer Schalter-Gruppe (Seiten-Reiter der Kopfleiste, Unterreiter von „Einrichten“)
+pub fn seg_font() -> egui::FontId {
+    theme::font(11.05, W::Semi)
 }
 
-/// Unterreiter von „Einrichten“ wie .setup-tab: kleine Knöpfe, gewählt mit Fläche bg-panel-2 und Rand
-/// `pad` = Innenabstand links/rechts (in der App 9, eng 5)
-pub fn setup_tab(ui: &egui::Ui, at: egui::Pos2, text: &str, on: bool, pad: f32) -> (Response, f32) {
-    let g = ui.painter().layout_no_wrap(text.to_string(), setup_tab_font(), TEXT);
-    let r = Rect::from_min_size(at, vec2(g.size().x + 2.0 * pad, 22.0));
-    let resp = ui.interact(r, ui.scope_id().with(("setup-tab", text)), Sense::click());
+/// Breite eines Reiters in der Schalter-Gruppe: Innenabstand, Symbol (wenn `icon`), Schrift
+pub fn seg_w(text_w: f32, icon: bool) -> f32 {
+    14.0 + if icon { 13.0 + 6.0 } else { 0.0 } + text_w + 14.0
+}
+
+/// Mulde einer Schalter-Gruppe (dunkel, Rundung 10)
+pub fn seg_well(p: &egui::Painter, r: Rect, fill: Color32) {
+    p.rect_filled(r, 10, fill);
+    p.rect_stroke(r, 10, Stroke::new(1.0, theme::BORDER_SUBTLE), StrokeKind::Inside);
+}
+
+/// Ein Reiter in der Mulde (24 hoch): gewählt mit Akzent-Fläche und Akzent-Symbol, überfahren mit einem Hauch
+pub fn seg_tab(ui: &egui::Ui, icons: &mut crate::icons::Icons, tr: Rect, id: egui::Id, icon: Option<&str>, text: &str, on: bool) -> Response {
+    let resp = ui.interact(tr, id, Sense::click());
     let p = ui.painter();
     if on {
-        p.rect_filled(r, 7, BG_PANEL2);
-        p.rect_stroke(r, 7, Stroke::new(1.0, BORDER), StrokeKind::Inside);
+        p.rect_filled(tr, 7, ACCENT.gamma_multiply(0.2));
+        p.rect_stroke(tr, 7, Stroke::new(1.0, ACCENT.gamma_multiply(0.6)), StrokeKind::Inside);
     } else if resp.hovered() {
-        p.rect_filled(r, 7, egui::Color32::from_white_alpha(10));
+        p.rect_filled(tr, 7, Color32::from_white_alpha(10));
     }
     let col = if on || resp.hovered() { TEXT } else { MUTED };
-    p.galley(pos2(r.center().x - g.size().x / 2.0, r.center().y - g.size().y / 2.0), g, col);
-    (resp, r.width())
+    let mut x = tr.min.x + 14.0;
+    if let Some(i) = icon {
+        let icol = if on { accent_text() } else { col };
+        icons.paint(ui.ctx(), p, i, Rect::from_min_size(pos2(x, tr.center().y - 6.5), vec2(13.0, 13.0)), icol);
+        x += 13.0 + 6.0;
+    }
+    p.text(pos2(x, tr.center().y), egui::Align2::LEFT_CENTER, text, seg_font(), col);
+    if resp.hovered() && !on {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    resp
+}
+
+/// helles Akzent-Violett für Symbole und Ziffern auf Akzent-Fläche
+pub fn accent_text() -> Color32 {
+    theme::ACCENT_GLOW.to_opaque().lerp_to_gamma(ACCENT, 0.4)
+}
+
+/// Kasten wie `card`, aber mit Nummer im Kreis vor dem Titel (Schritt 1, 2, 3 …)
+pub fn step_card<R>(ui: &mut egui::Ui, n: &str, title: &str, body: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    card(ui, "", |ui| {
+        let tw = (ui.available_width() - 30.0).max(60.0);
+        let g = emotext::layout(ui.painter(), title, &theme::font(12.0, W::Bold), TEXT, tw, None);
+        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), g.size().y.max(22.0)), Sense::hover());
+        let c = pos2(r.min.x + 11.0, r.min.y + 11.0);
+        let p = ui.painter();
+        p.circle_filled(c, 11.0, ACCENT.gamma_multiply(0.2));
+        p.circle_stroke(c, 10.5, Stroke::new(1.0, ACCENT.gamma_multiply(0.6)));
+        p.text(c, egui::Align2::CENTER_CENTER, n, theme::font(10.5, W::Bold), accent_text());
+        g.paint(ui.ctx(), p, pos2(r.min.x + 30.0, c.y - g.size().y.min(22.0) / 2.0), TEXT);
+        ui.add_space(8.0);
+        body(ui)
+    })
+}
+
+/// Abschnitt einer Einstellungs-Seite: Kasten mit Symbol und Überschrift, darin Zeilen (`set_row`)
+pub fn section<R>(ui: &mut egui::Ui, icons: &mut crate::icons::Icons, icon: &str, title: &str, body: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let out = egui::Frame::new()
+        .fill(BG_INPUT)
+        .stroke(Stroke::new(1.0, BORDER))
+        .corner_radius(CornerRadius::same(10))
+        .inner_margin(egui::Margin { left: 16, right: 16, top: 12, bottom: 8 })
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::hover());
+            let ib = Rect::from_min_size(pos2(r.min.x, r.center().y - 11.0), vec2(22.0, 22.0));
+            ui.painter().rect_filled(ib, 6, ACCENT.gamma_multiply(0.2));
+            icons.paint(ui.ctx(), ui.painter(), icon, ib.shrink(4.5), accent_text());
+            ui.painter().text(pos2(ib.max.x + 9.0, r.center().y), egui::Align2::LEFT_CENTER, title, theme::font(12.5, W::Bold), TEXT);
+            ui.add_space(6.0);
+            body(ui)
+        })
+        .inner;
+    ui.add_space(14.0);
+    out
+}
+
+/// Zeile in einem Abschnitt: Name (und gedämpfte Erklärung darunter) links, das Feld rechts (`ctrl_w` breit, mittig).
+/// Über jeder Zeile eine feine Linie
+pub fn set_row<R>(ui: &mut egui::Ui, label: &str, hint: &str, ctrl_w: f32, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let w = ui.available_width();
+    let (line, _) = ui.allocate_exact_size(vec2(w, 9.0), Sense::hover());
+    ui.painter().hline(line.x_range(), line.center().y, Stroke::new(1.0, theme::BORDER_SUBTLE));
+    let tw = (w - ctrl_w - 20.0).max(120.0);
+    let lg = emotext::layout(ui.painter(), label, &theme::font(11.5, W::Regular), TEXT, tw, None);
+    let hg = (!hint.is_empty()).then(|| emotext::layout(ui.painter(), hint, &theme::font(10.2, W::Regular), MUTED, tw, None));
+    let text_h = lg.size().y + hg.as_ref().map_or(0.0, |g| 3.0 + g.size().y);
+    let (r, _) = ui.allocate_exact_size(vec2(w, text_h.max(28.0) + 6.0), Sense::hover());
+    let mut y = r.center().y - text_h / 2.0;
+    let lh = lg.size().y;
+    lg.paint(ui.ctx(), ui.painter(), pos2(r.min.x, y), TEXT);
+    y += lh + 3.0;
+    if let Some(g) = hg {
+        g.paint(ui.ctx(), ui.painter(), pos2(r.min.x, y), MUTED);
+    }
+    let cr = Rect::from_min_max(pos2(r.max.x - ctrl_w, r.min.y), r.max);
+    ui.scope_builder(egui::UiBuilder::new().max_rect(cr).layout(egui::Layout::right_to_left(egui::Align::Center)), add).inner
+}
+
+/// Schalter an/aus (statt Häkchen): Akzent mit Knopf rechts = an
+pub fn toggle(ui: &mut egui::Ui, on: &mut bool) -> Response {
+    let (rect, mut resp) = ui.allocate_exact_size(vec2(34.0, 19.0), Sense::click());
+    if resp.clicked() {
+        *on = !*on;
+        resp.mark_changed();
+    }
+    let v = *on;
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, v, ""));
+    let t = ui.ctx().animate_bool(resp.id, *on);
+    let rad = rect.height() / 2.0;
+    let off = Color32::from_white_alpha(if resp.hovered() { 52 } else { 38 });
+    let track = if t <= 0.0 { off } else if t >= 1.0 { ACCENT } else { off.lerp_to_gamma(ACCENT, t) };
+    let p = ui.painter();
+    p.rect_filled(rect, rad, track);
+    let cx = egui::lerp((rect.left() + rad)..=(rect.right() - rad), t);
+    let c = pos2(cx, rect.center().y);
+    p.circle_filled(c + vec2(0.0, 1.0), rad - 2.5, Color32::from_black_alpha(50));
+    p.circle_filled(c, rad - 2.5, Color32::WHITE);
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    resp
 }
 
 /// Inhalt an eine Stelle setzen, die von seiner eigenen Größe abhängt (rechtsbündig, senkrecht mittig …): die Größe wird

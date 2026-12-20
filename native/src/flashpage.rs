@@ -1409,7 +1409,7 @@ impl App {
 
 /// Schritt als .sp-card mit „1 · Titel“ wie die App (pagelook.rs)
 fn step(ui: &mut egui::Ui, n: &str, title: &str, body: impl FnOnce(&mut egui::Ui)) {
-    crate::pagelook::card(ui, &format!("{n} · {title}"), body);
+    crate::pagelook::step_card(ui, n, title, body);
 }
 
 /// Aufklapp-Text (.fl-help): Titel 0,78 rem, Inhalt gedämpft
