@@ -23,6 +23,7 @@ pub struct Opts {
     pub occasion: String,
     pub frame: String,
     pub figure: String,
+    pub figure2: String,
     pub deco: String,
     pub mirror: bool,
     pub size: f64,
@@ -33,9 +34,12 @@ pub struct Opts {
     pub base: String,
     pub photo: String,
     pub text: String,
+    pub text2: String,
     pub font: String,
     pub bold: bool,
     pub text_at: String,
+    pub light: bool,
+    pub light_d: f64,
 }
 
 fn defaults() -> Opts {
@@ -44,6 +48,7 @@ fn defaults() -> Opts {
         occasion: "valentine".into(),
         frame: f.into(),
         figure: g.into(),
+        figure2: "none".into(),
         deco: d.into(),
         mirror: false,
         size: 150.0,
@@ -54,9 +59,13 @@ fn defaults() -> Opts {
         base: "2".into(),
         photo: "none".into(),
         text: String::new(),
+        text2: String::new(),
         font: "Pacifico".into(),
         bold: false,
         text_at: "base".into(),
+        light: false,
+        // übliche LED-Teelichter haben 38 mm
+        light_d: 39.0,
     }
 }
 
@@ -65,6 +74,7 @@ impl Opts {
         StandeeOptions {
             frame: self.frame.clone(),
             figure: self.figure.clone(),
+            figure2: self.figure2.clone(),
             deco: self.deco.clone(),
             size: self.size,
             frame_w: self.frame_w,
@@ -76,6 +86,7 @@ impl Opts {
             text_at: self.text_at.clone(),
             // Fräsen: Ecken der Schlitze frei bohren, sonst passen die eckigen Laschen nicht
             dogbone: if c.mode == "mill" { c.tool_d.unwrap_or(3.0) / 2.0 } else { 0.0 },
+            light: if self.light { self.light_d } else { 0.0 },
         }
     }
 }
@@ -180,6 +191,15 @@ impl Standee3 {
     fn text_of(&self, c: &Ctx, warn: &mut Vec<String>) -> crate::ornament::OrnamentText {
         trace(c.tx, self.o.text.trim(), &self.o.font, self.o.bold, 140.0, warn)
     }
+    /// zweite Zeile (Datum, Gruß), gleiche Schrift
+    fn sub_of(&self, c: &Ctx, warn: &mut Vec<String>) -> crate::ornament::OrnamentText {
+        trace(c.tx, self.o.text2.trim(), &self.o.font, self.o.bold, 140.0, warn)
+    }
+    fn calc_all(&self, c: &Ctx, warn: &mut Vec<String>) -> (Standee, crate::ornament::OrnamentText) {
+        let txt = self.text_of(c, warn);
+        let sub = self.sub_of(c, warn);
+        (standee(&self.o.calc(c), &txt, &sub), txt)
+    }
 }
 
 impl Generator for Standee3 {
@@ -223,6 +243,7 @@ impl Generator for Standee3 {
         (o.frame, o.figure, o.deco) = (f.into(), g.into(), d.into());
         take_enum(&s, "frame", &mut o.frame, &FRAMES);
         take_enum(&s, "figure", &mut o.figure, &FIGURES);
+        take_enum(&s, "figure2", &mut o.figure2, &FIGURES);
         take_enum(&s, "deco", &mut o.deco, &DECOS);
         take_bool(&s, "mirror", &mut o.mirror);
         take_num_clamped(&s, "size", &mut o.size, 40.0, 1000.0, true);
@@ -236,13 +257,16 @@ impl Generator for Standee3 {
         take_text(&s, "font", &mut o.font, 60);
         take_bool(&s, "bold", &mut o.bold);
         take_enum(&s, "textAt", &mut o.text_at, &TEXT_AT);
+        take_text(&s, "text2", &mut o.text2, 30);
+        take_bool(&s, "light", &mut o.light);
+        take_num_clamped(&s, "lightD", &mut o.light_d, 10.0, 120.0, true);
     }
     fn save(&self) -> String {
         let o = &self.o;
         json!({
             "occasion": o.occasion, "frame": o.frame, "figure": o.figure, "deco": o.deco, "mirror": o.mirror, "size": o.size,
             "frameW": o.frame_w, "details": o.details, "t": o.t, "play": o.play, "base": o.base, "photo": o.photo, "text": o.text,
-            "font": o.font, "bold": o.bold, "textAt": o.text_at,
+            "font": o.font, "bold": o.bold, "textAt": o.text_at, "figure2": o.figure2, "text2": o.text2, "light": o.light, "lightD": o.light_d,
         })
         .to_string()
     }
@@ -252,10 +276,12 @@ impl Generator for Standee3 {
         if pick(ui, tx, "ds-occ", tx.t("ds.occasion"), &mut o.occasion, &OCCASIONS, "ds.occ.") {
             let (f, g, d) = preset(&o.occasion);
             (o.frame, o.figure, o.deco) = (f.into(), g.into(), d.into());
+            o.figure2 = "none".into();
         }
         pick(ui, tx, "ds-frame", tx.t("ds.frame"), &mut o.frame, &FRAMES, "ds.frame.");
         pick(ui, tx, "ds-fig", tx.t("ds.figure"), &mut o.figure, &FIGURES, "ds.fig.");
-        if o.figure != "none" {
+        pick(ui, tx, "ds-fig2", tx.t("ds.figure2"), &mut o.figure2, &FIGURES, "ds.fig.");
+        if o.figure != "none" || o.figure2 != "none" {
             check(ui, tx.t("ds.mirror"), &mut o.mirror);
         }
         super::form::card(ui, tx, "deco");
@@ -269,15 +295,23 @@ impl Generator for Standee3 {
         num(ui, tx.t("ds.play"), &mut o.play, 0.0, 2.0, 0.05, "mm");
         pick(ui, tx, "ds-base", tx.t("ds.base"), &mut o.base, &BASES, "ds.base.");
         hint(ui, tx.t("ds.hint"));
+        check(ui, tx.t("ds.light"), &mut o.light);
+        if o.light {
+            num(ui, tx.t("ds.lightD"), &mut o.light_d, 10.0, 120.0, 0.5, "mm");
+            hint(ui, tx.t("ds.lightHint"));
+        }
         super::form::card(ui, tx, "pics");
         pick(ui, tx, "ds-photo", tx.t("ds.photo"), &mut o.photo, &PHOTOS, "ds.photo.");
         super::form::card(ui, tx, "text");
         super::deco_text(ui, tx, tx.t("ds.text"), &mut o.text, 30, &tx.t("ds.textPh"));
-        if !o.text.trim().is_empty() {
+        super::deco_text(ui, tx, tx.t("ds.text2"), &mut o.text2, 30, &tx.t("ds.text2Ph"));
+        if !o.text.trim().is_empty() || !o.text2.trim().is_empty() {
             ui.label(tx.t("text.font"));
             crate::textwin::font_combo(ui, tx, "ds", &mut o.font);
             ui.end_row();
             check(ui, tx.t("text.bold"), &mut o.bold);
+        }
+        if !o.text.trim().is_empty() {
             pick(ui, tx, "ds-textat", tx.t("ds.textAt"), &mut o.text_at, &TEXT_AT, "ds.textAt.");
         }
     }
@@ -289,15 +323,13 @@ impl Generator for Standee3 {
     }
     fn panels3d(&self, c: &Ctx) -> Option<(Value, f64)> {
         let mut warn = Vec::new();
-        let txt = self.text_of(c, &mut warn);
-        let r = standee(&self.o.calc(c), &txt);
+        let (r, _) = self.calc_all(c, &mut warn);
         Some((panels_of(&r, self.o.t), self.o.t))
     }
     fn build(&self, c: &Ctx) -> Out {
         let (tx, o) = (c.tx, &self.o);
         let mut warn = Vec::new();
-        let txt = self.text_of(c, &mut warn);
-        let r = standee(&o.calc(c), &txt);
+        let (r, txt) = self.calc_all(c, &mut warn);
         if r.layers.first().is_none_or(|l| l.cut.is_empty()) {
             return Out { warn, ..Default::default() };
         }
@@ -305,6 +337,9 @@ impl Generator for Standee3 {
         let mut info = vec![tx.tv("ds.info", &[("w", f(r.w)), ("h", f(r.h)), ("l", f(r.base_l)), ("d", f(r.base_d)), ("s", to_fixed(r.slot_w, 2))])];
         if let Some(p) = r.photo {
             info.push(tx.tv("ds.photoInfo", &[("w", f(p[0])), ("h", f(p[1]))]));
+        }
+        if let Some((_, d)) = r.light {
+            info.push(tx.tv("ds.lightInfo", &[("d", f(d))]));
         }
         if r.pieces > 1 {
             warn.push(tx.tv("ds.warn.pieces", &[("n", r.pieces.to_string())]));
@@ -405,7 +440,8 @@ mod tests {
     fn all_texts_exist() {
         let mut keys: Vec<String> = ["ds.title", "ds.desc", "orn.place", "ds.occasion", "ds.frame", "ds.figure", "ds.mirror", "ds.deco", "ds.details", "ds.size", "ds.frameW",
             "box.t", "ds.play", "ds.base", "ds.hint", "ds.photo", "ds.text", "ds.textPh", "text.font", "text.bold", "ds.textAt", "ds.view.hint", "ds.info", "ds.photoInfo",
-            "ds.warn.pieces", "ds.warn.dropped", "ds.warn.openFont", "ds.warn.deep", "ds.warn.photoTight", "ds.warn.textBase", "ds.done", "tip.cmd.standee"]
+            "ds.warn.pieces", "ds.warn.dropped", "ds.warn.openFont", "ds.warn.deep", "ds.warn.photoTight", "ds.warn.textBase", "ds.done", "ds.figure2", "ds.text2", "ds.text2Ph", "ds.light", "ds.lightD",
+            "ds.lightHint", "ds.lightInfo", "tip.cmd.standee"]
             .map(String::from)
             .to_vec();
         keys.extend(OCCASIONS.iter().map(|k| format!("ds.occ.{k}")));

@@ -45,6 +45,7 @@ fn job(id: &str) -> Option<Job> {
         "ds-occ" => j("standee", "occasion", r#"{"text":"","photo":"none","frame":null,"figure":null,"deco":null}"#, View::Part(0)),
         "ds-frame" => j("standee", "frame", r#"{"figure":"none","deco":"none","text":"","photo":"none"}"#, View::Part(0)),
         "ds-fig" => j("standee", "figure", r#"{"frame":"circle","deco":"none","text":"","photo":"none"}"#, View::Part(0)),
+        "ds-fig2" => j("standee", "figure2", r#"{"frame":"circle","figure":"none","deco":"none","text":"","photo":"none"}"#, View::Part(0)),
         "ds-deco" => j("standee", "deco", r#"{"frame":"circle","figure":"none","text":"","photo":"none","size":60}"#, View::Part(0)),
         "sb-shape" => j("shadowBox", "shape", r#"{"theme":"all"}"#, View::Stack),
         "sb-scene" => j("shadowBox", "scene", r#"{"theme":"all","shape":"arch"}"#, View::Stack),
@@ -290,8 +291,8 @@ fn paint(ui: &egui::Ui, key: (&str, &str), r: Rect) -> bool {
 mod tests {
     use super::*;
 
-    const IDS: [&str; 37] = [
-        "gr-kind", "gr-bore", "orn-shape", "orn-topper", "orn-deco", "orn-scene", "so-shape", "so-deco", "ds-occ", "ds-frame", "ds-fig", "ds-deco", "sb-shape", "sb-scene", "ch-shape", "ch-topper", "ch-deco", "fam-motif", "lt-shape", "lt-edge", "md-motif",
+    const IDS: [&str; 38] = [
+        "gr-kind", "gr-bore", "orn-shape", "orn-topper", "orn-deco", "orn-scene", "so-shape", "so-deco", "ds-occ", "ds-frame", "ds-fig", "ds-fig2", "ds-deco", "sb-shape", "sb-scene", "ch-shape", "ch-topper", "ch-deco", "fam-motif", "lt-shape", "lt-edge", "md-motif",
         "md-edge", "md-center", "vt-shape", "vt-pat", "pz-shape", "hg-pat", "sc-kind", "sp-shape", "sp-style", "bx-type", "bx-form", "bh-kind", "bh-edge", "bh-ent", "bh-hanger", "bh-base",
     ];
 

@@ -13,9 +13,11 @@ use crate::polyclip::{self, Multi, Op};
 use std::f64::consts::PI;
 
 /// Anlässe – jeder setzt Rahmen, Figur und Verzierung (danach frei änderbar)
-pub const OCCASIONS: [&str; 9] = ["valentine", "wedding", "birthday", "christmas", "easter", "mother", "father", "baby", "neutral"];
-pub const FRAMES: [&str; 8] = ["heart", "circle", "oval", "arch", "star", "tree", "egg", "cloud"];
-pub const FIGURES: [&str; 9] = ["none", "teddy", "bunny", "snowman", "cake", "rings", "pram", "flowers", "mug"];
+pub const OCCASIONS: [&str; 14] = [
+    "valentine", "wedding", "birthday", "christmas", "easter", "mother", "father", "baby", "school", "halloween", "home", "anniversary", "thanks", "neutral",
+];
+pub const FRAMES: [&str; 10] = ["heart", "circle", "oval", "arch", "star", "tree", "egg", "cloud", "house", "flower"];
+pub const FIGURES: [&str; 14] = ["none", "teddy", "bunny", "snowman", "cake", "rings", "pram", "flowers", "mug", "cone", "pumpkin", "key", "glasses", "gift"];
 pub const DECOS: [&str; 6] = ["none", "hearts", "stars", "flakes", "flowers", "eggs"];
 /// Foto im Rahmen: keins, hinten aufkleben (Rückwand), von oben einschieben (Zwischenlage + Rückwand)
 pub const PHOTOS: [&str; 3] = ["none", "glue", "slide"];
@@ -32,6 +34,11 @@ pub fn preset(occasion: &str) -> (&'static str, &'static str, &'static str) {
         "mother" => ("heart", "flowers", "hearts"),
         "father" => ("oval", "mug", "stars"),
         "baby" => ("cloud", "pram", "stars"),
+        "school" => ("arch", "cone", "stars"),
+        "halloween" => ("circle", "pumpkin", "stars"),
+        "home" => ("house", "key", "hearts"),
+        "anniversary" => ("heart", "glasses", "hearts"),
+        "thanks" => ("flower", "gift", "hearts"),
         "neutral" => ("circle", "none", "none"),
         _ => ("heart", "teddy", "hearts"),
     }
@@ -41,6 +48,8 @@ pub fn preset(occasion: &str) -> (&'static str, &'static str, &'static str) {
 pub struct StandeeOptions {
     pub frame: String,
     pub figure: String,
+    /// zweite Figur auf der anderen Seite ("none" = keine)
+    pub figure2: String,
     pub deco: String,
     /// Höhe des Rahmens in mm
     pub size: f64,
@@ -58,6 +67,8 @@ pub struct StandeeOptions {
     pub text_at: String,
     /// Fräsen: Ecken der Schlitze frei bohren (Radius in mm), 0 = aus
     pub dogbone: f64,
+    /// Loch für ein LED-Teelicht hinter dem Rahmen (Durchmesser in mm), 0 = keins
+    pub light: f64,
 }
 
 impl Default for StandeeOptions {
@@ -65,6 +76,7 @@ impl Default for StandeeOptions {
         StandeeOptions {
             frame: "heart".into(),
             figure: "teddy".into(),
+            figure2: "none".into(),
             deco: "hearts".into(),
             size: 150.0,
             frame_w: 8.0,
@@ -75,6 +87,7 @@ impl Default for StandeeOptions {
             mirror: false,
             text_at: "base".into(),
             dogbone: 0.0,
+            light: 0.0,
         }
     }
 }
@@ -119,6 +132,8 @@ pub struct Standee {
     pub photo_tight: bool,
     /// Name sollte in den Rahmen, passte dort aber nicht: liegt auf dem Sockel
     pub text_moved: bool,
+    /// Teelicht-Loch (Mitte, Durchmesser) in der oberen Sockel-Platte
+    pub light: Option<(XY, f64)>,
 }
 
 // ------------------------------------------------------------------ kleine Helfer
@@ -303,6 +318,17 @@ fn frame_raw(kind: &str, p: &Pen) -> Multi {
             p.disk(0.24, 0.66, 0.34),
             p.disk(-0.55, 0.44, 0.16),
         ]),
+        // Haus mit Satteldach und Schornstein
+        "house" => un(&[poly(vec![[-0.42, 0.0], [0.42, 0.0], [0.42, 0.58], [0.0, 1.0], [-0.42, 0.58]]), rect(0.2, 0.7, 0.32, 0.93)]),
+        // Blüte aus fünf runden Blättern
+        "flower" => {
+            let mut parts = vec![p.disk(0.0, 0.5, 0.3)];
+            for i in 0..5 {
+                let a = (90.0 + 72.0 * i as f64).to_radians();
+                parts.push(p.disk(0.29 * a.cos(), 0.5 + 0.29 * a.sin(), 0.21));
+            }
+            un(&parts)
+        }
         _ => p.heart(0.0, 0.5, 1.0),
     };
     to_unit(&m)
@@ -328,6 +354,11 @@ fn figure_raw(kind: &str, p: &Pen) -> (Multi, Multi) {
         "pram" => pram(p),
         "flowers" => flowers(p),
         "mug" => mug(p),
+        "cone" => cone(p),
+        "pumpkin" => pumpkin(p),
+        "key" => key(p),
+        "glasses" => glasses(p),
+        "gift" => gift(p),
         _ => (Vec::new(), Vec::new()),
     }
 }
@@ -563,6 +594,130 @@ fn mug(p: &Pen) -> (Multi, Multi) {
     (body, detail)
 }
 
+/// kleiner fünfzackiger Stern (Mitte, Außenradius)
+fn star5(cx: f64, cy: f64, r: f64) -> Multi {
+    poly((0..10)
+        .map(|i| {
+            let a = PI / 2.0 + i as f64 * PI / 5.0;
+            let rr = if i % 2 == 0 { r } else { r * 0.45 };
+            [cx + rr * a.cos(), cy + rr * a.sin()]
+        })
+        .collect())
+}
+/// um (cx, cy) drehen (Winkel im Bogenmaß)
+fn rotate(m: &Multi, cx: f64, cy: f64, a: f64) -> Multi {
+    let (c, s) = (a.cos(), a.sin());
+    map(m, &|[x, y]| [cx + (x - cx) * c - (y - cy) * s, cy + (x - cx) * s + (y - cy) * c])
+}
+
+/// Schultüte mit Krepp-Abschluss und Schleife
+fn cone(p: &Pen) -> (Multi, Multi) {
+    let body = un(&[
+        poly(vec![[-0.03, 0.0], [0.03, 0.0], [0.25, 0.74], [-0.25, 0.74]]),
+        // Krepp oben: läuft zum Band zusammen, darüber ein Zipfel, am Band eine Schleife
+        poly(vec![[-0.26, 0.73], [0.26, 0.73], [0.07, 0.93], [-0.07, 0.93]]),
+        poly(vec![[-0.06, 0.92], [0.06, 0.92], [0.12, 1.0], [-0.12, 1.0]]),
+        p.ellipse(-0.1, 0.93, 0.09, 0.035, 0.35),
+        p.ellipse(0.1, 0.93, 0.09, 0.035, -0.35),
+    ]);
+    let detail = un(&[
+        p.band(&[[-0.25, 0.74], [0.25, 0.74]], 0.02),
+        // „ABC“ aus Strichen
+        p.band(&[[-0.15, 0.5], [-0.115, 0.62], [-0.08, 0.5]], 0.018),
+        p.band(&[[-0.135, 0.55], [-0.095, 0.55]], 0.016),
+        p.band(&[[-0.04, 0.5], [-0.04, 0.62]], 0.018),
+        p.arc(-0.04, 0.59, 0.03, -90.0, 90.0, 0.016),
+        p.arc(-0.04, 0.53, 0.032, -90.0, 90.0, 0.016),
+        p.arc(0.085, 0.56, 0.055, 50.0, 310.0, 0.018),
+        p.band(&[[-0.12, 0.34], [0.14, 0.44]], 0.018),
+        star5(0.01, 0.24, 0.045),
+        p.disk(0.0, 0.93, 0.03),
+    ]);
+    (body, detail)
+}
+
+/// Kürbis mit Gesicht (Halloween)
+fn pumpkin(p: &Pen) -> (Multi, Multi) {
+    let body = un(&[
+        p.ellipse(-0.17, 0.35, 0.21, 0.33, 0.0),
+        p.ellipse(0.17, 0.35, 0.21, 0.33, 0.0),
+        p.ellipse(0.0, 0.36, 0.22, 0.36, 0.0),
+        p.band(&[[0.0, 0.66], [0.05, 0.84]], 0.08),
+        p.ellipse(0.14, 0.76, 0.09, 0.04, 0.45),
+    ]);
+    // unten gerade, damit er steht
+    let body = diff(&body, &rect(-1.0, -1.0, 1.0, 0.035));
+    let detail = un(&[
+        poly(vec![[-0.2, 0.42], [-0.08, 0.42], [-0.14, 0.53]]),
+        poly(vec![[0.08, 0.42], [0.2, 0.42], [0.14, 0.53]]),
+        poly(vec![[-0.035, 0.32], [0.035, 0.32], [0.0, 0.38]]),
+        poly(vec![[-0.24, 0.24], [-0.16, 0.16], [-0.1, 0.2], [-0.04, 0.13], [0.02, 0.19], [0.08, 0.13], [0.14, 0.2], [0.2, 0.15], [0.25, 0.24], [0.14, 0.19], [0.08, 0.22], [0.02, 0.2], [-0.04, 0.22], [-0.1, 0.24], [-0.16, 0.21]]),
+        p.arc(-0.2, 0.35, 0.24, 120.0, 240.0, 0.012),
+        p.arc(0.2, 0.35, 0.24, -60.0, 60.0, 0.012),
+    ]);
+    (body, detail)
+}
+
+/// Schlüssel mit Herz im Griff (neues Zuhause)
+fn key(p: &Pen) -> (Multi, Multi) {
+    let bow = diff(&p.disk(0.0, 0.79, 0.21), &p.heart(0.0, 0.79, 0.2));
+    let body = un(&[
+        bow,
+        rect(-0.05, 0.0, 0.05, 0.62),
+        rect(0.04, 0.03, 0.17, 0.1),
+        rect(0.04, 0.17, 0.14, 0.24),
+        rect(-0.09, 0.56, 0.09, 0.61),
+    ]);
+    let detail = un(&[p.band(&[[0.0, 0.1], [0.0, 0.5]], 0.014), p.arc(0.0, 0.79, 0.185, 200.0, 340.0, 0.012)]);
+    (body, detail)
+}
+
+/// zwei Sektgläser, die anstoßen (Jahrestag)
+fn glasses(p: &Pen) -> (Multi, Multi) {
+    let glass = |dx: f64, a: f64| -> (Multi, Multi) {
+        let b = un(&[
+            poly(vec![[-0.1, 0.42], [0.1, 0.42], [0.13, 0.98], [-0.13, 0.98]]),
+            p.ellipse(0.0, 0.42, 0.1, 0.07, 0.0),
+            rect(-0.03, 0.05, 0.03, 0.4),
+            p.ellipse(0.0, 0.05, 0.14, 0.04, 0.0),
+            rect(-0.14, 0.0, 0.14, 0.05),
+        ]);
+        let d = un(&[
+            p.band(&[[-0.11, 0.84], [0.11, 0.84]], 0.014),
+            p.disk(-0.03, 0.6, 0.016),
+            p.disk(0.03, 0.68, 0.014),
+            p.disk(-0.01, 0.76, 0.012),
+        ]);
+        let m = |x: &Multi| map(&rotate(x, 0.0, 0.0, a), &|[x, y]| [x + dx, y]);
+        (m(&b), m(&d))
+    };
+    // oben berühren sich die Kelche (Anstoßen), unten stehen die Füße auseinander
+    let (l, ld) = glass(-0.21, -0.15);
+    let (r, rd) = glass(0.21, 0.15);
+    // Funkeln über den Gläsern
+    let spark = star5(0.0, 1.0, 0.085);
+    let body = un(&[l, r, spark]);
+    (body, un(&[ld, rd]))
+}
+
+/// Geschenk mit Schleife (Danke)
+fn gift(p: &Pen) -> (Multi, Multi) {
+    let body = un(&[
+        rect(-0.3, 0.0, 0.3, 0.56),
+        rect(-0.34, 0.55, 0.34, 0.69),
+        p.ellipse(-0.13, 0.79, 0.14, 0.075, 0.45),
+        p.ellipse(0.13, 0.79, 0.14, 0.075, -0.45),
+        p.disk(0.0, 0.72, 0.055),
+    ]);
+    let detail = un(&[
+        rect(-0.045, 0.0, 0.045, 0.69),
+        p.band(&[[-0.34, 0.55], [0.34, 0.55]], 0.014),
+        p.ellipse(-0.14, 0.8, 0.07, 0.03, 0.45),
+        p.ellipse(0.14, 0.8, 0.07, 0.03, -0.45),
+    ]);
+    (body, detail)
+}
+
 /// Figur in Einheiten auf Höhe 1 (unten 0, Mitte 0) – Körper und Einzelheiten gleich bewegt
 fn figure_unit(kind: &str, p: &Pen) -> (Multi, Multi) {
     let (b, d) = figure_raw(kind, p);
@@ -697,7 +852,8 @@ fn pts_of(m: &Multi) -> impl Iterator<Item = &XY> {
 }
 
 /// alles rechnen. `text` = Schrift, wie sie aus dem Fenster kommt (Größe egal, wird eingepasst)
-pub fn standee(o: &StandeeOptions, text: &OrnamentText) -> Standee {
+/// `sub` = zweite Zeile (Datum, Gruß …), immer klein vorne auf dem Sockel
+pub fn standee(o: &StandeeOptions, text: &OrnamentText, sub: &OrnamentText) -> Standee {
     let h_frame = o.size.clamp(40.0, 1000.0);
     let w = o.frame_w.clamp(2.0, h_frame / 4.0);
     let t = o.t.clamp(0.5, 20.0);
@@ -709,30 +865,36 @@ pub fn standee(o: &StandeeOptions, text: &OrnamentText) -> Standee {
     let fw = fb.x1 - fb.x0;
     let opening = drop_small(inset(&frame, w), w * w);
     let band = diff(&frame, &opening);
-    // Figur: Höhe 62 % des Rahmens, unten auf der Standlinie, vorne links (oder rechts)
-    let fig_h = h_frame * 0.62;
-    let fpen = Pen { k: fig_h };
-    let (ub, ud) = figure_unit(&o.figure, &fpen);
-    let (ub, ud) = if o.mirror { (mirror_x(&ub), mirror_x(&ud)) } else { (ub, ud) };
-    let ubw = if ub.is_empty() { 0.0 } else { let b = bounds(&ub); b.x1 - b.x0 };
-    let side = if o.mirror { -1.0 } else { 1.0 };
-    let mut fig = Vec::new();
-    let mut fig_d = Vec::new();
+    // Figur: Höhe 62 % des Rahmens, unten auf der Standlinie, vorne links (oder rechts);
+    // eine zweite Figur (etwas kleiner) steht auf der anderen Seite
+    let mut fig: Multi = Vec::new();
+    let mut fig_d: Multi = Vec::new();
     let mut front = band.clone();
-    if !ub.is_empty() {
-        let fig_wmm = ubw * fig_h;
-        let mut cx = if o.mirror { fb.x1 - fig_wmm * 0.42 } else { fb.x0 + fig_wmm * 0.42 };
+    for (kind, left, hk) in [(o.figure.as_str(), !o.mirror, 0.62), (o.figure2.as_str(), o.mirror, 0.56)] {
+        let fig_h = h_frame * hk;
+        let (ub, ud) = figure_unit(kind, &Pen { k: fig_h });
+        if ub.is_empty() {
+            continue;
+        }
+        let (ub, ud) = if left { (ub, ud) } else { (mirror_x(&ub), mirror_x(&ud)) };
+        let fig_wmm = { let b = bounds(&ub); b.x1 - b.x0 } * fig_h;
+        let side = if left { 1.0 } else { -1.0 };
+        let mut cx = if left { fb.x0 + fig_wmm * 0.42 } else { fb.x1 - fig_wmm * 0.42 };
+        let before = front.clone();
+        let (mut one, mut one_d) = (Vec::new(), Vec::new());
         for _ in 0..14 {
             let at = |[x, y]: XY| [cx + x * fig_h, fb.y0 + y * fig_h];
-            fig = map(&ub, &at);
-            fig_d = map(&ud, &at);
-            front = un(&[band.clone(), fig.clone()]);
+            one = map(&ub, &at);
+            one_d = map(&ud, &at);
+            front = un(&[before.clone(), one.clone()]);
             if front.len() <= 1 {
                 break;
             }
             // noch nicht mit dem Rahmen verbunden: zur Mitte schieben
             cx += side * fw * 0.035;
         }
+        fig = un(&[fig, one]);
+        fig_d = un(&[fig_d, one_d]);
     }
     // Einzelheiten nur innen in der Figur (0,8 mm vom Rand)
     let detail_fig = if fig.is_empty() { Vec::new() } else { inter(&fig_d, &inset(&fig, 0.8)) };
@@ -917,10 +1079,24 @@ pub fn standee(o: &StandeeOptions, text: &OrnamentText) -> Standee {
     let margin = (h_frame * 0.08).max(10.0);
     let step = (h_frame * 0.025).max(3.0);
     let base_text = has_text && !on_frame;
+    let has_sub = !sub.area.is_empty() || !sub.lines.is_empty();
     let th = (h_frame * 0.075).max(7.0);
+    // zweite Zeile kleiner als der Name
+    let th2 = (th * 0.6).max(5.0);
     let mut d = (h_frame * 0.3).max(40.0);
-    if base_text {
-        d = d.max(2.0 * (slot_w / 2.0 + th + 6.0 + step));
+    let front_h = match (base_text, has_sub) {
+        (true, true) => th + 1.5 + th2,
+        (true, false) => th,
+        (false, true) => th2,
+        _ => 0.0,
+    };
+    if front_h > 0.0 {
+        d = d.max(2.0 * (slot_w / 2.0 + front_h + 6.0 + step));
+    }
+    // Teelicht hinter dem Rahmen: Platz hinter dem Schlitz (3 mm Rand zum Schlitz und zur Kante)
+    let light_d = if o.light > 0.0 { o.light.clamp(10.0, 120.0) } else { 0.0 };
+    if light_d > 0.0 {
+        d = d.max(2.0 * (slot_w / 2.0 + light_d + 6.0 + step));
     }
     let l = (ab.x1 - ab.x0) + 2.0 * margin;
     let xc = (ab.x0 + ab.x1) / 2.0;
@@ -929,14 +1105,44 @@ pub fn standee(o: &StandeeOptions, text: &OrnamentText) -> Standee {
     let (tl, td) = if two { (l - 2.0 * step, d - 2.0 * step) } else { (l, d) };
     let top_plate = diff(&round_box(xc - tl / 2.0, -td / 2.0, xc + tl / 2.0, td / 2.0, td * 0.45), &slots);
     let mut top = Piece { name: "baseTop", cut: top_plate, ..Default::default() };
-    if base_text {
+    if front_h > 0.0 {
         let r = td * 0.45;
         let bx = Bounds { x0: xc - tl / 2.0 + r * 0.7, y0: -td / 2.0 + 3.0, x1: xc + tl / 2.0 - r * 0.7, y1: -slot_w / 2.0 - 3.0 };
         if bx.x1 > bx.x0 && bx.y1 > bx.y0 {
-            let ft = fit_text(text, bx, 100.0);
-            top.text = ft.area;
-            top.lines = ft.lines;
+            // Name oben, zweite Zeile darunter im gleichen Verhältnis wie geplant
+            let k = (bx.y1 - bx.y0) / front_h;
+            let split = if base_text && has_sub { bx.y1 - th * k } else { bx.y0 };
+            let mut area = Vec::new();
+            let mut lines = Vec::new();
+            if base_text {
+                let ft = fit_text(text, Bounds { y0: split, ..bx }, 100.0);
+                area.push(ft.area);
+                lines.extend(ft.lines);
+            }
+            if has_sub {
+                let y1 = if base_text { split - 1.5 * k } else { bx.y1 };
+                // allein darf die zweite Zeile nicht höher als th2 werden (sonst riesiges Datum)
+                let mid = (bx.y0 + y1) / 2.0;
+                let half = ((y1 - bx.y0) / 2.0).min(th2 / 2.0);
+                let ft = fit_text(sub, Bounds { y0: mid - half, y1: mid + half, ..bx }, 100.0);
+                area.push(ft.area);
+                lines.extend(ft.lines);
+            }
+            top.text = un(&area);
+            top.lines = lines;
         }
+    }
+    // Teelicht-Loch in der oberen Platte, hinter dem Rahmen mittig unter der Öffnung
+    let mut light = None;
+    if light_d > 0.0 {
+        let rr = light_d / 2.0;
+        let ob = if opening.is_empty() { ab } else { bounds(&opening) };
+        let (lo, hi) = (xc - tl / 2.0 + td * 0.45 + rr, xc + tl / 2.0 - td * 0.45 - rr);
+        let cx = if lo < hi { ((ob.x0 + ob.x1) / 2.0).clamp(lo, hi) } else { xc };
+        let cy = slot_w / 2.0 + 3.0 + rr;
+        let hole = Pen { k: light_d }.disk(cx, cy, rr);
+        top.cut = diff(&top.cut, &hole);
+        light = Some(([cx, cy], light_d));
     }
     let mut base = Vec::new();
     if two {
@@ -959,12 +1165,18 @@ pub fn standee(o: &StandeeOptions, text: &OrnamentText) -> Standee {
         base_d: d,
         photo_tight,
         text_moved: has_text && o.text_at == "frame" && !on_frame,
+        light,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// most tests have no second line
+    fn standee(o: &StandeeOptions, text: &OrnamentText) -> Standee {
+        super::standee(o, text, &OrnamentText::default())
+    }
 
     fn is_closed(m: &Multi) -> bool {
         m.iter().all(|p| p.iter().all(|r| r.len() >= 4 && r[0] == r[r.len() - 1]))
@@ -1132,6 +1344,73 @@ mod tests {
         assert!(all_inside(&top.text, &top.cut));
         // in front of the slot (negative y = front)
         assert!(bounds(&top.text).y1 < -r.slot_w / 2.0);
+    }
+
+    /// a second figure stands on the other side, still one piece with the frame
+    #[test]
+    fn second_figure_on_the_other_side() {
+        let one = standee(&opts("heart", "teddy", "none"), &OrnamentText::default());
+        for g2 in FIGURES {
+            let mut o = opts("heart", "teddy", "none");
+            o.figure2 = g2.into();
+            let r = standee(&o, &OrnamentText::default());
+            assert_eq!(r.layers[0].cut.len(), 1, "teddy + {g2}");
+            assert!(all_inside(&r.layers[0].detail, &r.layers[0].cut), "teddy + {g2}");
+            if g2 != "none" {
+                // the details of the second figure lie right of the middle
+                let right: Multi = inter(&r.layers[0].detail, &rect(0.0, -1e3, 1e3, 1e3));
+                let before: Multi = inter(&one.layers[0].detail, &rect(0.0, -1e3, 1e3, 1e3));
+                assert!(area(&right) > area(&before) + 10.0, "teddy + {g2}");
+            }
+        }
+    }
+
+    /// LED tea light: a round hole behind the slot in the top plate, the bottom plate stays closed
+    #[test]
+    fn tea_light_hole_behind_the_frame() {
+        for f in FRAMES {
+            let mut o = opts(f, "teddy", "hearts");
+            o.light = 39.0;
+            let r = standee(&o, &OrnamentText::default());
+            let ([cx, cy], d) = r.light.expect("hole");
+            assert_eq!(d, 39.0);
+            let top = r.base.last().unwrap();
+            assert_eq!(top.cut[0].len() - 1, r.tabs.len() + 1, "{f}: slots + one hole");
+            // behind the slot with 3 mm wood in between, and fully inside the plate
+            assert!(cy - d / 2.0 >= r.slot_w / 2.0 + 2.9, "{f}");
+            let disk = Pen { k: d }.disk(cx, cy, d / 2.0 + 2.0);
+            assert!(all_inside(&disk, &solid(&top.cut)), "{f}: hole stays inside the plate");
+            assert!(area(&inter(&disk, &top.cut)) < area(&disk) * 0.6, "{f}: hole is really cut");
+            assert_eq!(r.base[0].cut[0].len(), 1, "{f}: bottom plate without holes");
+        }
+    }
+
+    /// second line (date): small, under the name, in front of the slot
+    #[test]
+    fn second_line_on_the_base() {
+        let word: Multi = (0..5).flat_map(|i| rect(i as f64 * 6.0, 0.0, i as f64 * 6.0 + 4.0, 8.0)).collect();
+        let date: Multi = (0..10).flat_map(|i| rect(i as f64 * 6.0, 0.0, i as f64 * 6.0 + 4.0, 8.0)).collect();
+        let name = OrnamentText { area: word, lines: Vec::new() };
+        let sub = OrnamentText { area: date, lines: Vec::new() };
+        let o = opts("circle", "teddy", "none");
+        // only the date: at most the small line height
+        let r = super::standee(&o, &OrnamentText::default(), &sub);
+        let top = r.base.last().unwrap();
+        let b = bounds(&top.text);
+        assert!(!top.text.is_empty() && b.y1 - b.y0 <= (150.0 * 0.075 * 0.6) + 1e-6, "{}", b.y1 - b.y0);
+        assert!(all_inside(&top.text, &top.cut) && b.y1 < -r.slot_w / 2.0);
+        // name and date: both on the base, the name above and bigger
+        let both = super::standee(&o, &name, &sub);
+        let top = both.base.last().unwrap();
+        let only_name = standee(&o, &name);
+        assert!(area(&top.text) > area(&only_name.base.last().unwrap().text), "date added");
+        assert!(all_inside(&top.text, &top.cut) && bounds(&top.text).y1 < -both.slot_w / 2.0);
+        assert!(both.base_d > only_name.base_d, "deeper base for two lines");
+        // name cut into the frame: the date still goes onto the base
+        let mut f = o.clone();
+        f.text_at = "frame".into();
+        let r = super::standee(&f, &name, &sub);
+        assert!(!r.text_moved && !r.base.last().unwrap().text.is_empty());
     }
 
     #[test]
