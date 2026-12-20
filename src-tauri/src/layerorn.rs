@@ -11,7 +11,8 @@
 
 use crate::gcodesim::{hypot2, mn, mx};
 use crate::jsmath::js_round;
-use crate::landscape::{scene, Rng, SceneOptions};
+use crate::landscape::{Rng, SceneOptions};
+use crate::layerscene::layer_scene;
 use crate::nameconnect::{bounds, clip_lines, grow, in_region, outline_lines, union, Bounds, ScoreLine, XY};
 use crate::ornament::{biggest, fit_text, hole_margin, motif, ornament_body, OrnamentOptions, OrnamentText};
 use crate::polyclip::{self, Multi, Op};
@@ -53,6 +54,18 @@ pub struct LayerOrnOptions {
     /// Passlöcher für Zahnstocher
     pub pins: bool,
     pub pin_d: f64,
+    /// sichtbare Flächen gravieren: "scenes" (Landschaft und Stufen der mittleren Schichten), "all" (dazu der Himmel der
+    /// Grundplatte – Sterne und Mond bleiben hell: hell auf dunkel), "edges" (nur ein Band entlang der Kanten), "none"
+    pub fill: String,
+    /// Name: "back" (graviert auf der Grundplatte), "banner" (graviert auf einem Band vorn), "cut" (Buchstaben vorn
+    /// stehen auf einem Steg im Fenster)
+    pub name_at: String,
+    /// eigener Umriss (Form "custom", aus der Zeichnung)
+    #[serde(skip)]
+    pub custom: Multi,
+    /// eigene Silhouette (Landschaft "own", aus der Zeichnung)
+    #[serde(skip)]
+    pub own: Multi,
 }
 
 impl Default for LayerOrnOptions {
@@ -75,6 +88,10 @@ impl Default for LayerOrnOptions {
             rim: "stars".into(),
             pins: false,
             pin_d: 1.5,
+            fill: "scenes".into(),
+            name_at: "back".into(),
+            custom: Vec::new(),
+            own: Vec::new(),
         }
     }
 }
@@ -178,6 +195,45 @@ fn along(ring: &[XY], count: usize) -> Vec<XY> {
     out
 }
 
+/// rechte Hälfte (von oben Mitte im Uhrzeigersinn nach unten Mitte) gespiegelt zu einem Ring
+fn mirrored(right: &[XY]) -> Vec<XY> {
+    let mut v = right.to_vec();
+    v.extend(right[1..right.len() - 1].iter().rev().map(|q| [-q[0], q[1]]));
+    v
+}
+
+/// Formen nur dieses Anhängers (Einheiten, unten bei y = 0): Haus, Laterne, Schneekugel
+pub fn own_outline(shape: &str) -> Option<Multi> {
+    match shape {
+        "house" => Some(poly(&mirrored(&[[0.0, 1.0], [0.52, 0.6], [0.43, 0.6], [0.43, 0.0], [0.0, 0.0]]))),
+        "lantern" => Some(poly(&mirrored(&[
+            [0.0, 1.0],
+            [0.09, 0.97],
+            [0.09, 0.92],
+            [0.3, 0.84],
+            [0.37, 0.78],
+            [0.3, 0.74],
+            [0.3, 0.16],
+            [0.37, 0.1],
+            [0.37, 0.0],
+            [0.0, 0.0],
+        ]))),
+        "globe" => union(&[disk([0.0, 0.57], 0.43), poly(&[[-0.37, 0.0], [0.37, 0.0], [0.3, 0.2], [-0.3, 0.2]])]).ok(),
+        _ => None,
+    }
+}
+
+/// eigene Silhouette in die Landschaft: höchstens 75 % der Fensterbreite und 55 % seiner Höhe, mittig, unten im Boden
+fn fit_own(own: &Multi, wb: &Bounds, wh: f64, ground: f64) -> Multi {
+    let b = bounds(own);
+    if empty(&b) {
+        return Vec::new();
+    }
+    let k = mn((wb.x1 - wb.x0) * 0.75 / (b.x1 - b.x0), wh * 0.55 / (b.y1 - b.y0));
+    let cx = (b.x0 + b.x1) / 2.0;
+    own.iter().map(|p| p.iter().map(|r| r.iter().map(|q| [(q[0] - cx) * k, ground + (q[1] - b.y0) * k]).collect()).collect()).collect()
+}
+
 /// größtes Stück behalten, die übrigen zählen
 fn keep_biggest(m: Multi, dropped: &mut usize) -> Multi {
     let m: Multi = m.into_iter().filter(|p| p.first().is_some_and(|r| ring_area(r) > 0.01)).collect();
@@ -197,8 +253,12 @@ pub fn layer_ornament(o: &LayerOrnOptions, text: &OrnamentText) -> Result<Value,
     let fw = mx(1.0, mn(if o.frame.is_nan() { 5.0 } else { o.frame }, size / 5.0));
     let step = mx(0.0, mn(if o.step.is_nan() { 0.0 } else { o.step }, size / 10.0));
     let t = mx(0.5, if o.t.is_nan() { 3.0 } else { o.t });
+    // eigener Umriss: aus der Zeichnung ("custom") oder Haus, Laterne, Schneekugel; fehlt die Zeichnung, eine Kugel
+    let custom_missing = o.shape == "custom" && o.custom.is_empty();
+    let custom_area = if o.shape == "custom" { (!o.custom.is_empty()).then(|| o.custom.clone()) } else { own_outline(&o.shape) };
     let base = OrnamentOptions {
-        shape: o.shape.clone(),
+        shape: if custom_area.is_some() || custom_missing { "ball".into() } else { o.shape.clone() },
+        custom_area,
         size,
         points: o.points,
         hanger: if o.hanger == "ring" { "ring".into() } else { "hole".into() },
@@ -262,18 +322,27 @@ pub fn layer_ornament(o: &LayerOrnOptions, text: &OrnamentText) -> Result<Value,
             let land_seed = (rng.next() * 1e6).floor() + 1.0;
             if !empty(&wb) {
                 let wh = wb.y1 - wb.y0;
-                let land = scene(&SceneOptions {
+                // eigene Silhouette: vorderste Landschafts-Schicht, alle übrigen nur Hügel
+                let own_here = kind == "own";
+                let (ground, hill) = (mx(wb0.y0 + wh0 * (0.06 + 0.26 * k), wb.y0 + wh * 0.05), wh0 * (0.035 + 0.03 * k));
+                let mut land = layer_scene(&SceneOptions {
                     x0: wb.x0 - 2.0,
                     x1: wb.x1 + 2.0,
                     bottom: wb.y0 - fr,
-                    base: mx(wb0.y0 + wh0 * (0.06 + 0.26 * k), wb.y0 + wh * 0.05),
-                    hill: wh0 * (0.035 + 0.03 * k),
+                    base: ground,
+                    hill,
                     item: wh0 * (0.30 - 0.13 * k),
-                    kind: kind.clone(),
+                    kind: if own_here { "hills".into() } else { kind.clone() },
                     seed: land_seed,
                     houses: Some(0.3 + 0.3 * k),
                 })?
                 .0;
+                if own_here && q == 0 && !o.own.is_empty() {
+                    let mine = fit_own(&o.own, &wb, wh, ground - hill - 0.5);
+                    if !mine.is_empty() {
+                        land = union(&[land, mine])?;
+                    }
+                }
                 let reach = inset(&plain, fr / 2.0)?;
                 let land_in = inter(land, &reach)?;
                 if !land_in.is_empty() {
@@ -288,6 +357,41 @@ pub fn layer_ornament(o: &LayerOrnOptions, text: &OrnamentText) -> Result<Value,
             layer = diff(layer, &pins)?;
         }
         fronts.push(layer);
+    }
+
+    // Name vorn: graviert auf einem Band oder als Buchstaben auf einem Steg (beide reichen bis in den Rahmen)
+    let mut text_fit = text.area.is_empty() && text.lines.is_empty();
+    let name_front = !text_fit && (o.name_at == "banner" || o.name_at == "cut");
+    let mut name_eng: Multi = Vec::new();
+    let mut name_lines: Vec<ScoreLine> = Vec::new();
+    if name_front {
+        let reach = inset(&plain, fw / 2.0)?;
+        let (yc, bh) = (wb0.y0 + wh0 * 0.2, wh0 * 0.2);
+        let lim = wb0.x1 - wb0.x0;
+        let tw = mn(half_width(&wins[0], yc - bh / 2.0, lim), half_width(&wins[0], yc + bh / 2.0, lim)) * 0.9;
+        if tw > 4.0 {
+            if o.name_at == "banner" {
+                let tx = fit_text(text, Bounds { x0: -tw, y0: yc - bh * 0.32, x1: tw, y1: yc + bh * 0.32 }, 100.0);
+                if !tx.area.is_empty() || !tx.lines.is_empty() {
+                    let band = inter(rect(wb0.x0 - fw, yc - bh / 2.0, wb0.x1 + fw, yc + bh / 2.0), &reach)?;
+                    fronts[0] = union(&[fronts[0].clone(), band])?;
+                    name_eng = tx.area;
+                    name_lines = tx.lines;
+                    text_fit = true;
+                }
+            } else if !text.area.is_empty() {
+                let only = OrnamentText { area: text.area.clone(), lines: Vec::new() };
+                let tx = fit_text(&only, Bounds { x0: -tw, y0: yc - bh / 2.0, x1: tw, y1: yc + bh / 2.0 }, 100.0);
+                if !tx.area.is_empty() {
+                    let tb = bounds(&tx.area);
+                    let bar_h = mx(2.0, (tb.y1 - tb.y0) * 0.25);
+                    let bar = inter(rect(wb0.x0 - fw, tb.y0 - bar_h * 0.3, wb0.x1 + fw, tb.y0 + bar_h * 0.7), &reach)?;
+                    let joined = union(&[fronts[0].clone(), bar, tx.area])?;
+                    fronts[0] = fill_close_holes(keep_biggest(diff(joined, &ob.hole)?, &mut dropped));
+                    text_fit = true;
+                }
+            }
+        }
     }
 
     // Zierrand auf dem vorderen Rahmen
@@ -336,7 +440,6 @@ pub fn layer_ornament(o: &LayerOrnOptions, text: &OrnamentText) -> Result<Value,
     let wbd = bounds(&deep);
     let mut back_engrave: Multi = Vec::new();
     let mut back_lines: Vec<ScoreLine> = Vec::new();
-    let mut text_fit = text.area.is_empty() && text.lines.is_empty();
     if !empty(&wbd) {
         let whd = wbd.y1 - wbd.y0;
         let (motifs, body) = theme_sky(if o.theme.is_empty() { "christmas" } else { &o.theme });
@@ -345,7 +448,7 @@ pub fn layer_ornament(o: &LayerOrnOptions, text: &OrnamentText) -> Result<Value,
         let sky_on = o.sky == "engrave" || o.sky == "cut";
         // Platz für den Namen: über der Landschaft, unter dem Mond
         let mut text_box: Option<[f64; 4]> = None;
-        if !text_fit {
+        if !text_fit && !name_front {
             let y0 = mx(wbd.y0 + whd * 0.4, if land_top.is_finite() { land_top + mx(1.5, whd * 0.03) } else { f64::NEG_INFINITY });
             let y_top = if sky_on { my - moon_r - whd * 0.03 } else { wbd.y1 - whd * 0.08 };
             let mut y1 = mn(y_top, y0 + whd * 0.28);
@@ -408,19 +511,55 @@ pub fn layer_ornament(o: &LayerOrnOptions, text: &OrnamentText) -> Result<Value,
     back = keep_biggest(back, &mut dropped);
     back_lines = clip_lines(&back_lines, &back, 0.2);
 
+    // sichtbare Flächen gravieren: was keine Schicht davor verdeckt (Stufen und Landschaft), vorn nur die Landschaft
+    // im Fenster; 0,3 mm Abstand zu den Schnittkanten
+    let mut fill_eng: Vec<Multi> = vec![Vec::new(); n - 1];
+    if o.fill == "scenes" || o.fill == "all" || o.fill == "edges" {
+        let band = mx(0.8, size * 0.015);
+        for j in 0..n - 1 {
+            let vis = if j == 0 {
+                if !(scene_js.contains(&0) && kind != "none") {
+                    continue;
+                }
+                inter(fronts[0].clone(), &wins[0])?
+            } else {
+                diff(fronts[j].clone(), &union(&fronts[..j])?)?
+            };
+            let vis = inset(&vis, 0.3)?;
+            fill_eng[j] = if o.fill == "edges" { diff(vis.clone(), &inset(&vis, band)?)? } else { vis };
+        }
+        // „alle“: der Himmel der Grundplatte wird graviert, Mond, Sterne und Name bleiben hell (hell auf dunkel)
+        if o.fill == "all" {
+            let vis = inset(&diff(back.clone(), &union(&fronts)?)?, 0.3)?;
+            let keep = if back_engrave.is_empty() { Vec::new() } else { grow(&back_engrave, 0.5, true) };
+            back_engrave = diff(vis, &keep)?;
+        }
+    }
+
     // hinten zuerst
     let mut layers: Vec<Multi> = vec![back];
     let mut engrave: Vec<Multi> = vec![back_engrave];
     let mut lines: Vec<Vec<ScoreLine>> = vec![back_lines];
     for j in (0..n - 1).rev() {
         layers.push(fronts[j].clone());
-        engrave.push(if j == 0 { front_engrave.clone() } else { Vec::new() });
-        lines.push(if j == 0 { front_lines.clone() } else { Vec::new() });
+        let mut e: Vec<Multi> = vec![fill_eng[j].clone()];
+        if j == 0 {
+            e.push(front_engrave.clone());
+            e.push(name_eng.clone());
+        }
+        e.retain(|m| !m.is_empty());
+        engrave.push(if e.len() > 1 { union(&e)? } else { e.pop().unwrap_or_default() });
+        let mut l = if j == 0 { front_lines.clone() } else { Vec::new() };
+        if j == 0 {
+            l.extend(clip_lines(&name_lines, &fronts[0], 0.2));
+        }
+        lines.push(l);
     }
     let deepest = if empty(&wbd) { 0.0 } else { wbd.y1 - wbd.y0 };
     Ok(json!({
         "layers": layers, "engrave": engrave, "lines": lines, "w": ob_b.x1 - ob_b.x0, "h": ob_b.y1 - ob_b.y0, "n": n, "t": t,
         "frame": fw, "step": step, "deepest": deepest, "pins": !pins.is_empty(), "textFit": text_fit, "dropped": dropped,
+        "customMissing": custom_missing, "ownMissing": kind == "own" && o.own.is_empty(),
     }))
 }
 
@@ -523,14 +662,16 @@ mod tests {
         let ls: Vec<Multi> = r["layers"].as_array().unwrap().iter().map(multi).collect();
         assert!(!e[0].is_empty(), "sky on the back plate");
         assert!(!e[3].is_empty(), "stars on the front frame");
-        assert!(e[1].is_empty() && e[2].is_empty());
+        // middle layers: their visible steps and scenes are engraved (default "scenes")
+        assert!(!e[1].is_empty() && !e[2].is_empty());
+        assert!(within(&e[1], &ls[1]).unwrap() && within(&e[2], &ls[2]).unwrap());
         assert!(within(&e[3], &ls[3]).unwrap());
         assert!(within(&e[0], &ls[0]).unwrap());
         // stars are mirror-symmetric around x = 0 on a ball (start at the lowest point)
         let b = bounds(&e[3]);
         assert!((b.x0 + b.x1).abs() < 0.5, "{b:?}");
         // cut sky: holes in the back plate instead of engraving
-        let c = run(&LayerOrnOptions { sky: "cut".into(), ..Default::default() });
+        let c = run(&LayerOrnOptions { sky: "cut".into(), fill: "none".into(), ..Default::default() });
         let back = multi(&c["layers"][0]);
         assert!(back[0].len() > 2, "stars cut out");
         assert!(multi(&c["engrave"][0]).is_empty());
@@ -592,5 +733,86 @@ mod tests {
             let b = bounds(&vec![p.clone()]);
             (b.x0 + b.x1).abs() < 0.5 && ((b.x1 - b.x0) / (b.y1 - b.y0) - 3.0).abs() < 0.05
         }));
+    }
+
+    #[test]
+    fn visible_parts_are_engraved_and_only_those() {
+        let get = |fill: &str| {
+            let r = run(&LayerOrnOptions { fill: fill.into(), ..Default::default() });
+            let e: Vec<Multi> = r["engrave"].as_array().unwrap().iter().map(multi).collect();
+            let ls: Vec<Multi> = r["layers"].as_array().unwrap().iter().map(multi).collect();
+            (e, ls)
+        };
+        let (none, _) = get("none");
+        assert!(none[1].is_empty() && none[2].is_empty());
+        let (sc, ls) = get("scenes");
+        // what is engraved on a middle layer is not hidden by any layer in front of it
+        for i in 1..3 {
+            let front_of: Vec<Multi> = ls[i + 1..].to_vec();
+            let cover = union(&front_of).unwrap();
+            let hidden = inter(sc[i].clone(), &cover).unwrap();
+            assert!(area(&hidden) < 0.5, "layer {i}: {} mm² hidden", area(&hidden));
+            assert!(area(&sc[i]) > 30.0, "layer {i}");
+        }
+        // edges: a band, less than the whole surface
+        let (ed, _) = get("edges");
+        assert!(area(&ed[1]) > 5.0 && area(&ed[1]) < area(&sc[1]) * 0.9);
+        // all: the sky gets engraved, the moon and stars stay light (much more area, but not over the motifs)
+        let (al, als) = get("all");
+        assert!(area(&al[0]) > area(&sc[0]) * 2.0, "{} vs {}", area(&al[0]), area(&sc[0]));
+        assert!(area(&inter(al[0].clone(), &sc[0]).unwrap()) < 1.0);
+        assert!(within(&al[0], &als[0]).unwrap());
+    }
+
+    #[test]
+    fn name_on_a_banner_or_cut_out_in_front() {
+        let text = OrnamentText { area: rect(0.0, 0.0, 30.0, 10.0), lines: Vec::new() };
+        let plain = layer_ornament(&LayerOrnOptions::default(), &text).unwrap();
+        let banner = layer_ornament(&LayerOrnOptions { name_at: "banner".into(), ..Default::default() }, &text).unwrap();
+        assert_eq!(banner["textFit"].as_bool(), Some(true));
+        let front = |r: &Value| multi(&r["layers"][3]);
+        // the band adds material to the front, the name is engraved on it (not on the back)
+        assert!(area(&front(&banner)) > area(&front(&plain)) + 100.0);
+        assert!(within(&multi(&banner["engrave"][3]), &front(&banner)).unwrap());
+        assert!(area(&multi(&banner["engrave"][0])) < area(&multi(&plain["engrave"][0])) - 50.0);
+        assert_eq!(front(&banner).len(), 1);
+        // cut: the letters stand on a bar in the window, still one piece with the frame
+        let cut = layer_ornament(&LayerOrnOptions { name_at: "cut".into(), ..Default::default() }, &text).unwrap();
+        assert_eq!(cut["textFit"].as_bool(), Some(true));
+        assert_eq!(front(&cut).len(), 1);
+        assert!(area(&front(&cut)) > area(&front(&plain)) + 100.0);
+        // no text: nothing changes
+        assert_eq!(run(&LayerOrnOptions { name_at: "cut".into(), ..Default::default() })["layers"], run(&LayerOrnOptions::default())["layers"]);
+    }
+
+    #[test]
+    fn own_shapes_own_outline_and_own_silhouette() {
+        for shape in ["house", "lantern", "globe"] {
+            let r = run(&LayerOrnOptions { shape: shape.into(), ..Default::default() });
+            let ls: Vec<Multi> = r["layers"].as_array().unwrap().iter().map(multi).collect();
+            assert!(ls.iter().all(|l| l.len() == 1), "{shape}");
+            assert!((r["h"].as_f64().unwrap() - 80.0).abs() < 1.0, "{shape}: {}", r["h"]);
+        }
+        // own outline from the drawing: a 60 × 50 rectangle becomes 80 mm high
+        let custom = vec![vec![vec![[0.0, 0.0], [60.0, 0.0], [60.0, 50.0], [0.0, 50.0], [0.0, 0.0]]]];
+        let r = run(&LayerOrnOptions { shape: "custom".into(), custom: custom.clone(), ..Default::default() });
+        assert!((r["w"].as_f64().unwrap() - 96.0).abs() < 1.0, "{}", r["w"]);
+        assert_eq!(r["customMissing"].as_bool(), Some(false));
+        let m = run(&LayerOrnOptions { shape: "custom".into(), ..Default::default() });
+        assert_eq!(m["customMissing"].as_bool(), Some(true));
+        // own silhouette in the front-most scene layer, the others only hills
+        let own = vec![vec![vec![[0.0, 0.0], [10.0, 0.0], [5.0, 20.0], [0.0, 0.0]]]];
+        let with = run(&LayerOrnOptions { scene: "own".into(), own, ..Default::default() });
+        let hills = run(&LayerOrnOptions { scene: "hills".into(), ..Default::default() });
+        assert_eq!(with["ownMissing"].as_bool(), Some(false));
+        let a = |r: &Value, i: usize| area(&multi(&r["layers"][i]));
+        assert!(a(&with, 2) > a(&hills, 2) + 50.0, "{} vs {}", a(&with, 2), a(&hills, 2));
+        assert_eq!(multi(&with["layers"][2]).len(), 1);
+        assert_eq!(run(&LayerOrnOptions { scene: "own".into(), ..Default::default() })["ownMissing"].as_bool(), Some(true));
+        // the new scenes work in the layers too
+        for kind in crate::layerscene::KINDS {
+            let r = run(&LayerOrnOptions { scene: kind.into(), ..Default::default() });
+            assert!(r["layers"].as_array().unwrap().iter().all(|l| multi(l).len() == 1), "{kind}");
+        }
     }
 }

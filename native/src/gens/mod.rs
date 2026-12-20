@@ -303,6 +303,9 @@ impl Layers {
         }
     }
 }
+/// gravierte Flächen in drei Stufen hell, mittel, dunkel (eigene Ebenen bzw. Tiefen beim Einfügen, genpost.rs)
+pub const TONE_MODES: [&str; 3] = ["engraveArea1", "engraveArea2", "engraveArea3"];
+
 /// Ebenen-Kennungen beim Einfügen: Schnitte, Ritzlinien (engrave/mark), gravierte Flächen (engraveArea)
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Lay<'a> {
@@ -664,12 +667,15 @@ pub fn place_all_by<'p>(out: &Out, imgs: &[ImgPlace], bed: XY, lay: Lay, fill: O
             }
             // „engrave“ = Ritzlinie wie in der App: auf der Linie, flach (-0,3 mm), als Gravur-Linie markiert;
             // „mark“ = feine Hilfslinie (-0,2 mm, sonst wie „engrave“; Plättchen-Ränder in wt_place);
-            // „engraveArea“ = gravierte Fläche (Text): Tasche, -0,5 mm (engrave() in src-ui/gens4.rs)
+            // „engraveArea“ = gravierte Fläche (Text): Tasche, -0,5 mm (engrave() in src-ui/gens4.rs);
+            // „engraveArea1“ … „engraveArea3“ = gravierte Fläche hell / mittel / dunkel (Schicht-Anhänger, genpost.rs)
             let engrave = l.mode == "engrave" || l.mode == "mark" || l.mode == stamp::LINE;
+            let tone = TONE_MODES.iter().position(|m| *m == l.mode).map(|t| t + 1);
             let (mode, depth) = match l.mode {
                 "engrave" => ("on-line", -0.3),
                 "mark" => ("on-line", -0.2),
                 "engraveArea" | stamp::FILL => ("pocket", -0.5),
+                m if tone.is_some() && m.starts_with("engraveArea") => ("pocket", -0.5),
                 stamp::LINE => ("on-line", -0.3),
                 m => (m, -2.0),
             };
@@ -690,8 +696,12 @@ pub fn place_all_by<'p>(out: &Out, imgs: &[ImgPlace], bed: XY, lay: Lay, fill: O
             let layer = match l.mode {
                 "engrave" | "mark" => lay.mark,
                 "engraveArea" => lay.eng,
+                _ if tone.is_some() => lay.eng,
                 _ => lay.cut,
             };
+            if let Some(t) = tone {
+                s["loTone"] = t.into();
+            }
             if let Some(l) = layer {
                 s["laserLayerId"] = l.into();
             }

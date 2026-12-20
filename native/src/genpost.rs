@@ -155,7 +155,44 @@ pub fn finish(mut made: Vec<Value>, kind: &str, settings: &str, mode: &str, proj
         let s: Value = serde_json::from_str(settings).unwrap_or(Value::Null);
         finish_fold(&mut made, &s, mode == "laser", project, tx, seed);
     }
+    if kind == "layerOrnament" && !made.is_empty() {
+        let s: Value = serde_json::from_str(settings).unwrap_or(Value::Null);
+        finish_tones(&mut made, &s, mode, project, tx, seed);
+    }
     made
+}
+
+// ------------------------------------------------------------------ Schicht-Anhänger
+
+/// Gravur in drei Stufen (`loTone` 1 hell, 2 mittel, 3 dunkel an den Formen): Laser – je Stufe eine Füll-Ebene
+/// „Gravur hell/mittel/dunkel“ mit der Leistung aus dem Fenster (`pow`, `engSpeed`); Fräsen – je Stufe die Tiefe
+/// (`depth`). Danach ist `loTone` wieder weg
+pub fn finish_tones(made: &mut [Value], settings: &Value, mode: &str, project: &mut Project, tx: &Texts, seed: &mut u64) {
+    let num = |k: &str, i: usize, d: f64| settings[k][i].as_f64().filter(|v| v.is_finite()).unwrap_or(d);
+    let speed = settings["engSpeed"].as_f64().filter(|v| v.is_finite() && *v > 0.0).unwrap_or(3000.0);
+    let mut ids: [Option<String>; 3] = Default::default();
+    for s in made.iter_mut() {
+        let Some(t) = s.get("loTone").and_then(Value::as_u64).filter(|t| (1..=3).contains(t)) else { continue };
+        let k = t as usize - 1;
+        if mode == "laser" {
+            if ids[k].is_none() {
+                let mut d = Map::new();
+                for (key, v) in [("mode", json!("fill")), ("power", json!(num("pow", k, [20.0, 40.0, 70.0][k]).clamp(1.0, 100.0))), ("speed", json!(speed)), ("passes", json!(1)), ("interval", json!(0.1))] {
+                    d.insert(key.into(), v);
+                }
+                let name = tx.tv("lo.toneLayer", &[("tone", tx.t(&format!("lo.tone.{t}")))]);
+                ids[k] = Some(project.ensure_layer(&name, &d, seed));
+            }
+            if let Some(id) = &ids[k] {
+                s["laserLayerId"] = id.clone().into();
+            }
+        } else if mode == "mill" {
+            s["millingDepth"] = json!(-num("depth", k, [0.3, 0.6, 1.0][k]).clamp(0.05, 10.0));
+        }
+        if let Some(m) = s.as_object_mut() {
+            m.remove("loTone");
+        }
+    }
 }
 
 // ------------------------------------------------------------------ Puzzle über einem Bild
@@ -390,4 +427,53 @@ mod tests {
         ed.undo(&mut p);
         assert_eq!(p.shapes(), &before[..]);
     }
+
+    #[test]
+    fn layered_ornament_shades_get_their_own_layers_or_depths() {
+        let tx = Texts::new("en");
+        let mut p = project(json!([]));
+        let mut seed = 3u64;
+        let made = vec![json!({ "id": "a", "loTone": 1 }), json!({ "id": "b", "loTone": 3 }), json!({ "id": "c", "loTone": 1 }), json!({ "id": "d" })];
+        let mut m = made.clone();
+        finish_tones(&mut m, &json!({ "pow": [15, 40, 80], "engSpeed": 2500 }), "laser", &mut p, &tx, &mut seed);
+        let layers = p.data["laserLayers"].as_array().unwrap().clone();
+        assert_eq!(layers.len(), 2);
+        assert_eq!(m[0]["laserLayerId"], m[2]["laserLayerId"]);
+        assert_ne!(m[0]["laserLayerId"], m[1]["laserLayerId"]);
+        assert!(m[3].get("laserLayerId").is_none());
+        assert!(m.iter().all(|s| s.get("loTone").is_none()));
+        let light = layers.iter().find(|l| l["id"] == m[0]["laserLayerId"]).unwrap();
+        assert_eq!(light["name"], tx.tv("lo.toneLayer", &[("tone", tx.t("lo.tone.1"))]));
+        assert_eq!((light["mode"].as_str(), light["power"].as_f64(), light["speed"].as_f64()), (Some("fill"), Some(15.0), Some(2500.0)));
+        // placing again uses the same layers (by name) with the new values
+        let mut m2 = made.clone();
+        finish_tones(&mut m2, &json!({ "pow": [25, 40, 80] }), "laser", &mut p, &tx, &mut seed);
+        assert_eq!(p.data["laserLayers"].as_array().unwrap().len(), 2);
+        assert_eq!(m2[0]["laserLayerId"], m[0]["laserLayerId"]);
+        // milling: depth per shade, default 0.3 / 0.6 / 1.0 mm
+        let mut m3 = made.clone();
+        finish_tones(&mut m3, &json!({}), "mill", &mut p, &tx, &mut seed);
+        assert_eq!((m3[0]["millingDepth"].as_f64(), m3[1]["millingDepth"].as_f64()), (Some(-0.3), Some(-1.0)));
+        assert!(m3[3].get("millingDepth").is_none());
+    }
+
+    #[test]
+    fn layered_ornament_lines_carry_their_shade_onto_the_bed() {
+        let tx = Texts::new("en");
+        let g = crate::gens::layer_orn::LayerOrnament::default();
+        let c = Ctx { tx: &tx, bed: [400.0, 300.0], mode: "laser", tool_d: None };
+        let out = g.build(&c);
+        let mut seed = 5u64;
+        let lay = Lay { cut: Some("cut"), mark: Some("mark"), eng: Some("fill") };
+        let made = place_all(&out, &[], c.bed, lay, None, "layerOrnament", &mut seed).0;
+        let toned: Vec<&Value> = made.iter().filter(|s| s.get("loTone").is_some()).collect();
+        assert!(!toned.is_empty());
+        assert!(toned.iter().all(|s| s["millingMode"] == "pocket" && s["laserLayerId"] == "fill"));
+        let mut p = project(json!([]));
+        let done = finish(made, "layerOrnament", &g.save(), "laser", &mut p, &tx, &mut seed);
+        assert!(done.iter().all(|s| s.get("loTone").is_none()));
+        // back dark, middle medium, front light: three engraving layers
+        assert_eq!(p.data["laserLayers"].as_array().unwrap().len(), 3);
+    }
 }
+

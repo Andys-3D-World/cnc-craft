@@ -190,6 +190,8 @@ mod shadowbox;
 // Schicht-Anhänger: Rechnung in src-tauri (dort nur getestet)
 #[path = "../../src-tauri/src/layerorn.rs"]
 mod layerorn;
+#[path = "../../src-tauri/src/layerscene.rs"]
+mod layerscene;
 #[path = "../../src-tauri/src/familydeco.rs"]
 #[allow(dead_code)]
 mod familydeco;

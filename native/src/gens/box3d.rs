@@ -56,6 +56,12 @@ struct Panel {
     /// Gravur immer auf der Oberseite (s = t, nicht gespiegelt) – Grundplatte des Schicht-Anhängers: der Himmel ist innen
     #[serde(default, rename = "marksTop")]
     marks_top: bool,
+    /// eigene Farbe der Fläche (Farbe je Schicht), mit Werkstoff als Farbe × Maserung
+    #[serde(default)]
+    tint: Option<[u8; 3]>,
+    /// Gravur so dunkel wie Fläche × Faktor (hell / mittel / dunkel)
+    #[serde(default, rename = "markK")]
+    mark_k: Option<f32>,
 }
 
 struct Face {
@@ -329,6 +335,8 @@ pub struct Scene3 {
     /// je Platte die Gruppe, die zusammen aufgeht (Deckel, Schublade), und deren Anzahl
     group: Vec<Option<usize>>,
     ngroups: usize,
+    /// je Platte eigene Farbe und Gravur-Faktor
+    paints: Vec<(Option<Color32>, Option<f32>)>,
 }
 
 /// eine Fläche im Blick: Stirnseite?, Licht 0 … 1, Ringe in Pixeln (von der Mitte der Fläche aus)
@@ -367,7 +375,8 @@ impl Scene3 {
                 (p.name.clone(), w, h)
             })
             .collect();
-        Scene3 { faces, center, radius: if radius == 0.0 || radius.is_nan() { 1.0 } else { radius }, bounds, names, group, ngroups }
+        let paints = ps.iter().map(|p| (p.tint.map(|c| Color32::from_rgb(c[0], c[1], c[2])), p.mark_k)).collect();
+        Scene3 { faces, center, radius: if radius == 0.0 || radius.is_nan() { 1.0 } else { radius }, bounds, names, group, ngroups, paints }
     }
 
     /// gibt es etwas zum Öffnen (Deckel, Schubladen)?
@@ -383,6 +392,11 @@ impl Scene3 {
     /// Gruppe (Deckel, Schublade), zu der die Platte gehört
     pub fn group_of(&self, panel: usize) -> Option<usize> {
         self.group.get(panel).copied().flatten()
+    }
+
+    /// eigene Farbe und Gravur-Faktor der Platte `i`
+    fn paint_of(&self, i: usize) -> (Option<Color32>, Option<f32>) {
+        self.paints.get(i).copied().unwrap_or((None, None))
     }
 
     /// Name, Breite und Höhe der Platte `i`
@@ -719,18 +733,22 @@ fn paint_faces(p: &egui::Painter, _rect: Rect, sc: &Scene3, cam: Cam, sel: Optio
             break;
         }
         budget -= need;
+        let (tint, mk) = sc.paint_of(f.panel);
         let mut fill = match mat {
+            _ if tint.is_some() && !f.edge => times(tint.unwrap_or(Color32::WHITE), 0.66 + 0.42 * f.shade as f32),
             Some(m) if f.edge => times(m.cut, 0.75 + 0.4 * f.shade as f32),
             Some(m) => times(m.face, 0.66 + 0.42 * f.shade as f32),
             None => fill_of(f.edge, f.shade),
         };
+        let base = tint.unwrap_or(mat.map_or(fill_of(false, 1.0), |m| m.face));
+        let mark_c = mk.map_or(mat.map_or(super::look::BURN, |m| m.area), |k| super::look::scaled(base, k));
         if sel == Some(f.panel) {
             fill = mix(fill, accent, if f.edge { 0.55 } else { 0.42 });
         } else if hover == Some(f.panel) {
             fill = times(fill, 1.12);
         }
         // Fläche mit Oberfläche des Materials: Textur × Licht
-        let surf = tex.filter(|_| !f.edge).and_then(|t| affine(&f.rings[0], &f.uv).map(|a| (t, a)));
+        let surf = tex.filter(|_| !f.edge && tint.is_none()).and_then(|t| affine(&f.rings[0], &f.uv).map(|a| (t, a)));
         if let Some((t, at)) = &surf {
             let lit = 0.66 + 0.42 * f.shade as f32;
             let mut m = egui::Mesh::with_texture(*t);
@@ -748,7 +766,7 @@ fn paint_faces(p: &egui::Painter, _rect: Rect, sc: &Scene3, cam: Cam, sel: Optio
         }
         let mut m = egui::Mesh::default();
         let body: &[Vec<[f64; 2]>] = if surf.is_some() { &[] } else { &f.rings };
-        for (list, color) in [(body, fill), (f.marks.as_slice(), mat.map_or(super::look::BURN, |m| m.area))] {
+        for (list, color) in [(body, fill), (f.marks.as_slice(), mark_c)] {
             if list.is_empty() {
                 continue;
             }
@@ -805,10 +823,11 @@ impl Scene3 {
         (b[0] <= b[3]).then_some(b)
     }
 
-    /// Netz für die Grafikkarte, Teile: 0 Flächen, 1 Kanten, 2 Gravur, 3 Flächen der ausgewählten Platte.
+    /// Netz für die Grafikkarte, Teile: 0 Flächen, 1 Kanten, 2 Gravur, 3 Flächen der ausgewählten Platte, 4 Flächen mit
+    /// eigener Farbe.
     /// `face`/`cut`/`area`/`selc` = Farben (bei „Normale Ansicht“; mit Material zählt dessen Aussehen)
     pub fn gpu_mesh(&self, key: u64, sel: Option<usize>, face: Color32, cut: Color32, area: Color32, selc: Color32) -> crate::mesh3d::GpuMesh {
-        let mut parts: [Vec<crate::mesh3d::Vtx>; 4] = Default::default();
+        let mut parts: [Vec<crate::mesh3d::Vtx>; 5] = Default::default();
         for f in &self.faces {
             // Ebene der Fläche: Achsen e1, e2 in ihr
             let Some(r0) = f.pts.first() else { continue };
@@ -822,7 +841,14 @@ impl Scene3 {
             // Lage auf der Platte (mm) für die Maserung: aus den ersten Punkten (eben = affin)
             let rings: Vec<Vec<[f64; 2]>> = f.pts.iter().map(flat).collect();
             let uv_of = affine(&rings[0], &f.uv);
-            let (bucket, color) = if f.edge { (1, cut) } else if sel == Some(f.panel) { (3, selc) } else { (0, face) };
+            let (tint, mk) = self.paint_of(f.panel);
+            let (bucket, color) = match tint {
+                _ if f.edge => (1, cut),
+                _ if sel == Some(f.panel) => (3, selc),
+                Some(c) => (4, c),
+                None => (0, face),
+            };
+            let mark_c = mk.map_or(area, |k| super::look::scaled(tint.unwrap_or(face), k));
             for t in super::look::even_odd(&rings.iter().map(|r| r.as_slice()).collect::<Vec<_>>()) {
                 for q in t {
                     let uv = uv_of.as_ref().map_or([q[0] as f32, q[1] as f32], |a| a(q).map(|v| v as f32));
@@ -834,7 +860,7 @@ impl Scene3 {
                 let mr: Vec<Vec<[f64; 2]>> = f.marks.iter().map(flat).collect();
                 for t in super::look::even_odd(&mr.iter().map(|r| r.as_slice()).collect::<Vec<_>>()) {
                     for q in t {
-                        parts[2].push(crate::mesh3d::Vtx { p: add(back(q), lift).map(|v| v as f32), n: n.map(|v| v as f32), c: f3(area), uv: [0.0; 2] });
+                        parts[2].push(crate::mesh3d::Vtx { p: add(back(q), lift).map(|v| v as f32), n: n.map(|v| v as f32), c: f3(mark_c), uv: [0.0; 2] });
                     }
                 }
             }
@@ -860,7 +886,8 @@ pub fn gpu_styles(mat: Option<&Surf>) -> Vec<crate::mesh3d::Style> {
     use crate::mesh3d::Style;
     let look = |kind: u8| mat.and_then(|m| crate::matlook::look(&m.id, kind, 0.0, 1.0, 0.0, 0.0)).map_or(Style::Plain, Style::Look);
     let edge = mat.and_then(|m| crate::matlook::look(&m.id, 1, 0.0, 1.0, 0.0, 0.0)).map_or(Style::Plain, Style::Tinted);
-    vec![look(2), edge, Style::Plain, Style::Plain]
+    let tinted = mat.and_then(|m| crate::matlook::look(&m.id, 2, 0.0, 1.0, 0.0, 0.0)).map_or(Style::Plain, Style::Tinted);
+    vec![look(2), edge, Style::Plain, Style::Plain, tinted]
 }
 
 /// eine Strecke als Viereck
@@ -921,6 +948,29 @@ mod tests {
     }
 
     /// engraved symbols sit on one side only: outside, or inside when the plate cannot be turned around
+    #[test]
+    fn own_colour_and_mark_shade_per_panel() {
+        let sq = json!([{ "x": 0, "y": 0 }, { "x": 10, "y": 0 }, { "x": 10, "y": 10 }, { "x": 0, "y": 10 }]);
+        let mk = json!([[{ "x": 2, "y": 2 }, { "x": 4, "y": 2 }, { "x": 4, "y": 4 }]]);
+        let at = |z: f64| json!({ "o": [0, 0, z], "u": [1, 0, 0], "v": [0, 1, 0], "n": [0, 0, 1] });
+        let ps = json!([
+            { "pts": sq, "marks": mk, "marksTop": true, "at": at(0.0), "tint": [200, 10, 10], "markK": 0.5 },
+            { "pts": sq, "at": at(3.0) },
+        ]);
+        let sc = Scene3::new(&ps, 3.0, 0.0);
+        let (face, area) = (Color32::from_rgb(100, 100, 100), Color32::from_rgb(1, 2, 3));
+        let m = sc.gpu_mesh(1, None, face, Color32::BLACK, area, Color32::WHITE);
+        assert_eq!(m.parts.len(), 5);
+        // the tinted panel's faces go to part 4 in its colour, the other one stays in part 0
+        assert!(m.parts[4].1 > 0 && m.parts[0].1 > 0);
+        let v4 = &m.verts[m.parts[4].0 as usize];
+        assert_eq!(v4.c, f3(Color32::from_rgb(200, 10, 10)));
+        // engraving: tint × 0.5
+        let v2 = &m.verts[m.parts[2].0 as usize];
+        assert_eq!(v2.c, f3(Color32::from_rgb(100, 5, 5)));
+        assert_eq!(gpu_styles(None).len(), 5);
+    }
+
     #[test]
     fn marks_go_to_the_side_they_end_up_on() {
         let side = |pts: Value, n: f64| {

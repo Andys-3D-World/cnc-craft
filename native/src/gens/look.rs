@@ -78,6 +78,10 @@ pub struct Look {
     pub backdrop: Option<(Color32, f64)>,
     /// Legende der Linien-Arten zeigen (aus, wo die Ebene über Schnitt oder Gravur entscheidet)
     pub legend: bool,
+    /// je Teil: Gravur so dunkel wie Fläche × Faktor (auch im Werkstoff; Schicht-Anhänger hell / mittel / dunkel)
+    pub area_k: Vec<f32>,
+    /// eigene Farben der Teile bleiben auch im Werkstoff (Farbe je Schicht)
+    pub keep_body: bool,
 }
 
 impl Default for Look {
@@ -88,7 +92,7 @@ impl Default for Look {
 
 impl Look {
     pub fn of(base: Paint) -> Self {
-        Look { base, parts: Vec::new(), dash: false, labels: None, backdrop: None, legend: true }
+        Look { base, parts: Vec::new(), dash: false, labels: None, backdrop: None, legend: true, area_k: Vec::new(), keep_body: false }
     }
     pub fn wood() -> Self {
         Look::of(Paint::wood())
@@ -109,15 +113,18 @@ impl Look {
     /// dieselbe Vorschau in einem Material: Teile mit Füllung bekommen dessen Fläche `face`, Kante `cut` und
     /// Gravur-Farbe `area` (Linien bleiben, damit Schnitt und Gravur unterscheidbar sind)
     pub fn in_mat(mut self, face: Color32, cut: Color32, area: Color32) -> Self {
-        let to = |p: &mut Paint| {
-            if p.body.is_some() {
-                p.body = Some(face);
+        let keep = self.keep_body;
+        let to = |p: &mut Paint, k: Option<f32>| {
+            if let Some(b) = p.body {
+                let body = if keep { b } else { face };
+                p.body = Some(body);
                 p.edge = cut;
-                p.area = area;
+                p.area = k.map_or(area, |k| scaled(body, k));
             }
         };
-        to(&mut self.base);
-        self.parts.iter_mut().for_each(to);
+        to(&mut self.base, None);
+        let ks = self.area_k.clone();
+        self.parts.iter_mut().enumerate().for_each(|(i, p)| to(p, ks.get(i).copied()));
         self
     }
     pub fn paint(&self, i: usize) -> Paint {
@@ -143,6 +150,7 @@ pub fn role(mode: &str, closed: bool) -> Role {
     match mode {
         "outside" | "inside" if closed => Role::Body,
         "engraveArea" | "pocket" | super::stamp::FILL if closed => Role::Area,
+        m if closed && super::TONE_MODES.contains(&m) => Role::Area,
         "engrave" | "mark" | super::stamp::LINE | "engraveArea" | "pocket" => Role::Mark,
         _ => Role::Line,
     }
@@ -479,6 +487,12 @@ pub fn outline(v: &[egui::Pos2], closed: bool, st: Stroke) -> Vec<egui::Shape> {
 pub fn biggest(parts: &[Part]) -> Option<usize> {
     let area = |p: &Part| bounds_of(p.lines.iter()).map(|b| (b[2] - b[0]) * (b[3] - b[1])).unwrap_or(0.0);
     (0..parts.len()).max_by(|&a, &b| area(&parts[a]).total_cmp(&area(&parts[b])))
+}
+
+/// Farbe × k (Gravur dunkler als die Fläche)
+pub fn scaled(c: Color32, k: f32) -> Color32 {
+    let f = |x: u8| (x as f32 * k).round().clamp(0.0, 255.0) as u8;
+    Color32::from_rgb(f(c.r()), f(c.g()), f(c.b()))
 }
 
 /// Farbe der Schicht i von n wie `shade` der Schattenbox in der App (vorne hell, hinten dunkler)
