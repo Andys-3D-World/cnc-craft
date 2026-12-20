@@ -2,7 +2,7 @@
 //! panels_to_bed), Rechnung `box_panels()` aus src-tauri/src/boxgen.rs. 3D-Ansicht der fertigen Kiste: gens/box3d.rs.
 use super::boxkit::{hint, panel_parts};
 use super::{check, num, pick, take_bool, take_enum, take_num, take_text, text, Ctx, Generator, Layout, Line, Out};
-use crate::boxgen::{box_panels, dice_angle, dice_min_height, outer_size, BoxOptions, Panel};
+use crate::boxgen::{box_panels, dice_angle, dice_min_height, fit_kerfs, fit_test_panels, outer_size, BoxOptions, Panel};
 use crate::jsmath::{js_num, js_round, to_fixed};
 use eframe::egui;
 use serde_json::{json, Value};
@@ -70,10 +70,12 @@ struct Opts {
     /// Gravur auf dem Deckel (Arten in LID_KINDS) und ihre größte Schrifthöhe
     lid_text: String,
     lid_h: f64,
+    /// statt der Kiste nur das Probestück für die Passung (wird nicht gespeichert)
+    fit: bool,
 }
 
 fn defaults() -> Opts {
-    Opts { w: 100.0, d: 80.0, h: 50.0, inner: false, t: 3.0, finger: 9.0, kerf: 0.1, kind: "closed".into(), nx: 1.0, ny: 2.0, overhang: 5.0, shelves: 2.0, radius: 15.0, sides: 6.0, tool: 0.0, rows: 3.0, cols: 2.0, cells: String::new(), rowsz: Vec::new(), colsz: Vec::new(), top: "none".into(), toph: 40.0, drx: 1.0, dry: 1.0, base: "none".into(), baseh: 15.0, magnet: 0.0, labels: String::new(), label_font: crate::textshape::SINGLE_LINE_FONT.into(), label_bold: false, label_h: 10.0, label_inner: "engrave".into(), hang: 0.0, grip: "slot".into(), knob: 4.0, stack: false, cable: 0.0, lip: 0.0, lid_text: String::new(), lid_h: 15.0 }
+    Opts { w: 100.0, d: 80.0, h: 50.0, inner: false, t: 3.0, finger: 9.0, kerf: 0.1, kind: "closed".into(), nx: 1.0, ny: 2.0, overhang: 5.0, shelves: 2.0, radius: 15.0, sides: 6.0, tool: 0.0, rows: 3.0, cols: 2.0, cells: String::new(), rowsz: Vec::new(), colsz: Vec::new(), top: "none".into(), toph: 40.0, drx: 1.0, dry: 1.0, base: "none".into(), baseh: 15.0, magnet: 0.0, labels: String::new(), label_font: crate::textshape::SINGLE_LINE_FONT.into(), label_bold: false, label_h: 10.0, label_inner: "engrave".into(), hang: 0.0, grip: "slot".into(), knob: 4.0, stack: false, cable: 0.0, lip: 0.0, lid_text: String::new(), lid_h: 15.0, fit: false }
 }
 
 pub struct BoxGen {
@@ -238,6 +240,58 @@ fn grip_fields(ui: &mut egui::Ui, tx: &crate::texts::Texts, o: &mut Opts) {
     if o.grip == "knob" {
         num(ui, tx.t("box.knob"), &mut o.knob, 2.0, 12.0, 0.5, "mm");
         hint(ui, tx.t("box.knobTip"));
+    }
+}
+
+/// Gravuren in die fertigen Teile: dieselbe Verschiebung wie der Umriss der Platte
+fn engrave_marks(parts: &mut [super::Part], ps: &[Panel], marks: &[LabelMark], inner: &str) {
+    for m in marks {
+        let (Some(q), Some(o)) = (parts[m.idx].lines.first().and_then(|l| l.pts.first()), ps[m.idx].pts.first()) else { continue };
+        let d = [q[0] - o.x, q[1] - o.y];
+        parts[m.idx].lines.extend(m.lines.iter().map(|l| Line::open(l.iter().map(|q| [q[0] + d[0], q[1] + d[1]]).collect(), "engrave")));
+        let mode = if inner == "score" { "engrave" } else { "engraveArea" };
+        parts[m.idx].lines.extend(super::boxkit::area_lines(&m.area, d).into_iter().map(|l| Line { mode, ..l }));
+    }
+}
+
+/// Schnittspalt als Gravur auf jeder stehenden Platte des Probestücks (über der Zinkenreihe); zweiter Wert: Schrift fehlte
+fn fit_labels(ps: &[Panel], b: &Opts, kerfs: &[f64; 3]) -> Result<(Vec<LabelMark>, bool), crate::fontlib::Fail> {
+    let mut missing = false;
+    let mut out = vec![];
+    for (n, i) in (0..ps.len()).filter(|&i| ps[i].name == "fitA").enumerate() {
+        let pn = &ps[i];
+        let txt = to_fixed(kerfs[n.min(2)], 2);
+        if let Some(m) = fit_label(i, &txt, b, [3.0, pn.w - 3.0, b.t + 3.0, pn.h - 3.0], 8.0, &mut missing)? {
+            out.push(m);
+        }
+    }
+    Ok((out, missing))
+}
+
+/// Probestück statt der Kiste: drei Ecken mit verschiedenem Schnittspalt, der Wert steht darauf
+fn fit_build(b: &Opts, c: &Ctx) -> Out {
+    let tx = c.tx;
+    let kerfs = fit_kerfs(b.kerf);
+    let ps = fit_test_panels(b.t, b.finger, &kerfs, b.tool);
+    let mut parts = panel_parts(&ps, &tx.t("box.fitPart"), c.bed[0]);
+    let mut warn = vec![];
+    match fit_labels(&ps, b, &kerfs) {
+        Ok((marks, missing)) => {
+            engrave_marks(&mut parts, &ps, &marks, &b.label_inner);
+            if missing {
+                warn.push(tx.tv("text.fontMissing", &[("font", b.label_font.clone()), ("fallback", crate::textshape::FALLBACK_FONT.into())]));
+            }
+        }
+        Err(crate::fontlib::Fail::Load(e)) => warn.push(tx.tv("text.fontLoadError", &[("e", e)])),
+        Err(_) => warn.push(tx.t("nat.fontsMissing")),
+    }
+    let k = |i: usize| to_fixed(kerfs[i], 2);
+    Out {
+        parts,
+        layout: Layout::Keep,
+        info: vec![tx.tv("box.fitInfo", &[("a", k(0)), ("b", k(1)), ("c", k(2))])],
+        warn,
+        done: tx.tv("box.done", &[("n", ps.len().to_string())]),
     }
 }
 
@@ -615,6 +669,17 @@ impl Generator for BoxGen {
     /// fertige Kiste ohne Schnittspalt (der ist zu klein zum Sehen), nur wenn die Platten stimmen – wie boxw.rs
     fn panels3d(&self, _c: &Ctx) -> Option<(Value, f64)> {
         let b = self.o.norm();
+        if b.fit {
+            let ps = fit_test_panels(b.t, b.finger, &[0.0; 3], b.tool);
+            let mut v = serde_json::to_value(&ps).unwrap_or(json!([]));
+            // flach ohne Schnittspalt gezeigt, beschriftet mit den echten Werten
+            for m in fit_labels(&ps, &b, &fit_kerfs(b.kerf)).map(|l| l.0).unwrap_or_default() {
+                if let Some(pn) = v.get_mut(m.idx) {
+                    pn["marks"] = json!(m.rings3d(&b.label_inner).iter().map(|r| r.iter().map(|q| json!({ "x": q[0], "y": q[1] })).collect::<Vec<_>>()).collect::<Vec<_>>());
+                }
+            }
+            return Some((v, b.t));
+        }
         let ok = valid_sizes(&b) && valid_panels(&b, &box_panels(&b.calc()));
         let flat = Opts { kerf: 0.0, ..b.clone() };
         let ps = if ok { box_panels(&flat.calc()) } else { vec![] };
@@ -628,6 +693,10 @@ impl Generator for BoxGen {
             }
         }
         Some((v, b.t))
+    }
+    /// das Probestück wird nicht gespeichert, muss aber neu rechnen lassen
+    fn cache_key(&self) -> String {
+        format!("{}{}", self.save(), if self.o.fit { "|fit" } else { "" })
     }
     fn store_key(&self) -> &'static str {
         "cnc_craft_box"
@@ -821,6 +890,10 @@ impl Generator for BoxGen {
             num(ui, tx.t("box.tool"), &mut o.tool, 0.0, MAX, 0.5, "mm");
         }
         num(ui, tx.t("box.kerf"), &mut o.kerf, 0.0, MAX, 0.01, "mm");
+        if k != "money" {
+            check(ui, tx.t("box.fit"), &mut o.fit);
+            hint(ui, tx.t("box.fitTip"));
+        }
         // Teileliste: eingeklappt; gerechnet wird nur, wenn sie offen ist
         super::form::card(ui, c.tx, "parts");
         // über beide Spalten des Rasters (sonst rutscht die nächste Karte daneben)
@@ -851,6 +924,9 @@ impl Generator for BoxGen {
     }
     fn build(&self, c: &Ctx) -> Out {
         let (tx, b) = (c.tx, self.o.norm());
+        if b.fit {
+            return fit_build(&b, c);
+        }
         let ps = if valid_sizes(&b) { Some(box_panels(&b.calc())).filter(|ps| valid_panels(&b, ps)) } else { None };
         let Some(ps) = ps else {
             // Würfelturm: meist fehlt nur Höhe – sagen, wie viel (bei Innenmaßen ohne den Boden)
@@ -906,14 +982,7 @@ impl Generator for BoxGen {
         if b.kind == "kit" || lid_panel(&ps, &b).is_some() {
             match drawer_labels(&ps, &b) {
                 Ok(l) => {
-                    for m in &l.marks {
-                        // dieselbe Verschiebung wie der Umriss der Platte
-                        let (Some(q), Some(o)) = (parts[m.idx].lines.first().and_then(|l| l.pts.first()), ps[m.idx].pts.first()) else { continue };
-                        let d = [q[0] - o.x, q[1] - o.y];
-                        parts[m.idx].lines.extend(m.lines.iter().map(|l| Line::open(l.iter().map(|q| [q[0] + d[0], q[1] + d[1]]).collect(), "engrave")));
-                        let mode = if b.label_inner == "score" { "engrave" } else { "engraveArea" };
-                        parts[m.idx].lines.extend(super::boxkit::area_lines(&m.area, d).into_iter().map(|l| Line { mode, ..l }));
-                    }
+                    engrave_marks(&mut parts, &ps, &l.marks, &b.label_inner);
                     if l.small > 0 {
                         warn.push(tx.tv("box.labelsSmall", &[("n", l.small.to_string())]));
                     }
@@ -1231,6 +1300,30 @@ mod tests {
         assert!(g.build(&ctx(&tx)).warn.iter().any(|w| w == &tx.t("box.lidSmall")));
     }
 
+    /// the fit test replaces the box: three corners (six plates), each upright plate carries its kerf as engraving,
+    /// and the setting is not saved (the next opening shows the box again)
+    #[test]
+    fn fit_test_replaces_the_box_and_is_not_saved() {
+        let tx = Texts::new("de");
+        let mut g = BoxGen::default();
+        g.load(r#"{"type":"closed","kerf":0.15}"#);
+        let before = g.cache_key();
+        g.o.fit = true;
+        assert_ne!(g.cache_key(), before, "ticking it must rebuild the preview");
+        let out = g.build(&ctx(&tx));
+        assert!(out.warn.is_empty(), "{:?}", out.warn);
+        assert_eq!(out.parts.len(), 6);
+        assert!(out.info[0].contains("0.10") && out.info[0].contains("0.15") && out.info[0].contains("0.20"), "{}", out.info[0]);
+        let engraved = out.parts.iter().filter(|p| p.lines.iter().any(|l| l.mode == "engrave" || l.mode == "engraveArea")).count();
+        assert_eq!(engraved, 3);
+        let (v, _) = g.panels3d(&ctx(&tx)).unwrap();
+        assert_eq!(v.as_array().unwrap().len(), 6);
+        assert_eq!(v.as_array().unwrap().iter().filter(|p| p.get("marks").is_some()).count(), 3);
+        let mut again = BoxGen::default();
+        again.load(&g.save());
+        assert!(!again.o.fit);
+    }
+
     /// lips of open cells are labelled too, in the same top-left-first order, above their tabs
     #[test]
     fn kit_lips_get_labels() {
@@ -1285,7 +1378,7 @@ mod tests {
         g.load(r#"{"lid":true,"type":"nonsense"}"#);
         assert_eq!(g.o.kind, "closed");
         let mut keys: Vec<String> = TYPES.iter().flat_map(|k| [format!("box.type.{k}"), format!("box.tdesc.{k}")]).collect();
-        keys.extend(["box.type", "box.w", "box.d", "box.h", "box.inner", "box.t", "box.finger", "box.nx", "box.ny", "box.overhang", "box.shelves", "box.rows", "box.cols", "box.cells", "box.cell.d", "box.cell.o", "box.cell.l", "box.cell.r", "box.rowsz", "box.colsz", "box.rowsMm", "box.colsMm", "box.top", "box.top.none", "box.top.hinge", "box.top.lift", "box.toph", "box.drx", "box.dry", "gen.3d.p.drDiv", "box.base", "box.base.none", "box.base.feet", "box.base.plinth", "box.baseh", "box.magnet", "box.magnetTip", "box.magnetSkip", "box.labels", "box.labelsTip", "box.labelsSmall", "box.labelH", "box.hang", "box.hangTip", "box.hangSkip", "box.grip", "box.grip.slot", "box.grip.notch", "box.grip.knob", "box.grip.none", "box.knob", "box.knobTip", "box.stack", "box.stackTip", "box.cable", "box.cableTip", "box.cableSkip", "box.lip", "box.lipTip", "box.lipSkip", "gen.sec.parts", "box.parts.show", "box.ex", "box.exTip", "box.ex.screws", "box.ex.spices", "box.ex.charge", "box.ex.doors", "box.ex.screws.labels", "box.ex.spices.labels", "box.lidText", "box.lidH", "box.lidSmall", "box.parts.sum", "box.parts.sheets", "gen.3d.p.kitLip", "gen.3d.p.kitPeg", "text.font", "text.bold", "ch.inner", "orn.inner.engrave", "orn.inner.score", "text.fontMissing", "text.fontLoadError", "nat.fontsMissing", "gen.3d.p.kitFoot", "gen.3d.p.kitPlinth", "gen.3d.p.kitStop", "box.cellsTip", "box.radius", "box.sides",
+        keys.extend(["box.type", "box.w", "box.d", "box.h", "box.inner", "box.t", "box.finger", "box.nx", "box.ny", "box.overhang", "box.shelves", "box.rows", "box.cols", "box.cells", "box.cell.d", "box.cell.o", "box.cell.l", "box.cell.r", "box.rowsz", "box.colsz", "box.rowsMm", "box.colsMm", "box.top", "box.top.none", "box.top.hinge", "box.top.lift", "box.toph", "box.drx", "box.dry", "gen.3d.p.drDiv", "box.base", "box.base.none", "box.base.feet", "box.base.plinth", "box.baseh", "box.magnet", "box.magnetTip", "box.magnetSkip", "box.labels", "box.labelsTip", "box.labelsSmall", "box.labelH", "box.hang", "box.hangTip", "box.hangSkip", "box.grip", "box.grip.slot", "box.grip.notch", "box.grip.knob", "box.grip.none", "box.knob", "box.knobTip", "box.stack", "box.stackTip", "box.cable", "box.cableTip", "box.cableSkip", "box.lip", "box.lipTip", "box.lipSkip", "gen.sec.parts", "box.parts.show", "box.ex", "box.exTip", "box.ex.screws", "box.ex.spices", "box.ex.charge", "box.ex.doors", "box.ex.screws.labels", "box.ex.spices.labels", "box.lidText", "box.lidH", "box.lidSmall", "box.fit", "box.fitTip", "box.fitPart", "box.fitInfo", "box.parts.sum", "box.parts.sheets", "gen.3d.p.kitLip", "gen.3d.p.kitPeg", "text.font", "text.bold", "ch.inner", "orn.inner.engrave", "orn.inner.score", "text.fontMissing", "text.fontLoadError", "nat.fontsMissing", "gen.3d.p.kitFoot", "gen.3d.p.kitPlinth", "gen.3d.p.kitStop", "box.cellsTip", "box.radius", "box.sides",
             "box.tool", "box.kerf", "box.info", "box.hint", "box.tooSmall", "box.done", "box.dice.minH", "box.dice.angle", "fbx.err.toolThick"].map(String::from));
         assert!(crate::gens::boxkit::missing(&keys).is_empty(), "{:?}", crate::gens::boxkit::missing(&keys));
     }

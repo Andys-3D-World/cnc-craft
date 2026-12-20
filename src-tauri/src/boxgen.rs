@@ -321,6 +321,30 @@ pub fn outline(w: f64, h: f64, t: f64, bottom: &[Seg], right: &[Seg], top: &[Seg
     out
 }
 
+/// Schnittspalte für das Probestück: der eingestellte, 0,05 mm weniger und mehr (nie unter 0)
+pub fn fit_kerfs(kerf: f64) -> [f64; 3] {
+    let lo = (kerf - 0.05).max(0.0);
+    [lo, lo + 0.05, lo + 0.1].map(|k| (k * 1000.0).round() / 1000.0)
+}
+
+/// Probestück für die Passung: je Schnittspalt eine Ecke aus zwei Platten mit denselben Zinken wie die Kiste
+/// (Brettstärke, Zinkenbreite, Fräser). „fitA“ steht, „fitB“ liegt; im 3D zusammengesteckt nebeneinander
+pub fn fit_test_panels(t: f64, finger: f64, kerfs: &[f64], tool: f64) -> Vec<Panel> {
+    let l = 3.0 * finger.max(t) + 2.0 * t;
+    let (ha, hb) = ((3.0 * t + 16.0).max(25.0), (2.0 * t + 12.0).max(20.0));
+    let plain = |len: f64| vec![sg(0.0, len, true)];
+    let mut out = vec![];
+    for (i, &k) in kerfs.iter().enumerate() {
+        let x = i as f64 * (l + 15.0);
+        let mut a = panel("fitA", l, ha, outline(l, ha, t, &profile(l, t, finger, false, false, true), &plain(ha), &plain(l), &plain(ha)));
+        a.at = Some(across(x, 0.0, 0.0));
+        let mut b = panel("fitB", l, hb, outline(l, hb, t, &profile(l, t, finger, true, true, true), &plain(hb), &plain(l), &plain(hb)));
+        b.at = Some(flat(x, 0.0, 0.0));
+        out.extend(finish_panels(vec![a, b], k, tool));
+    }
+    out
+}
+
 pub fn box_panels(o: &BoxOptions) -> Vec<Panel> {
     finish_panels(raw_panels(o), o.kerf, o.tool.unwrap_or(0.0))
 }
@@ -2186,6 +2210,29 @@ pub(crate) mod tests {
     }
 
     /// lips: one low plate at the front of every open cell, standing on the shelf below with two tabs in new slots
+    /// the fit test: three corners, each pair meshes like the box walls (tabs of one fill the gaps of the other),
+    /// and each pair is grown by its own kerf
+    #[test]
+    fn fit_test_pairs_mesh_and_take_their_own_kerf() {
+        assert_eq!(fit_kerfs(0.15), [0.1, 0.15, 0.2]);
+        assert_eq!(fit_kerfs(0.0), [0.0, 0.05, 0.1]);
+        let (t, f) = (3.0, 10.0);
+        let ps = fit_test_panels(t, f, &[0.0, 0.0, 0.0], 0.0);
+        assert_eq!(ps.len(), 6);
+        let l = 3.0 * f + 2.0 * t;
+        // along the joint edge (y = 0 of both): where A reaches the edge, B is set back by t, and the other way round
+        let reach = |pn: &Panel, x: f64| pn.pts.iter().zip(pn.pts.iter().cycle().skip(1)).any(|(a, b)| a.y.abs() < 1e-9 && b.y.abs() < 1e-9 && a.x.min(b.x) < x && a.x.max(b.x) > x);
+        for k in 0..30 {
+            let x = (k as f64 + 0.37) * l / 30.0;
+            assert_ne!(reach(&ps[0], x), reach(&ps[1], x), "x = {x}");
+        }
+        // kerf: the second pair is 0.2 mm wider when cut with a 0.2 kerf
+        let grown = fit_test_panels(t, f, &[0.0, 0.2, 0.0], 0.0);
+        let width = |pn: &Panel| pn.pts.iter().map(|q| q.x).fold(f64::MIN, f64::max) - pn.pts.iter().map(|q| q.x).fold(f64::MAX, f64::min);
+        assert!((width(&grown[2]) - width(&ps[2]) - 0.2).abs() < 0.01);
+        assert!((width(&grown[0]) - width(&ps[0])).abs() < 1e-9);
+    }
+
     #[test]
     fn kit_open_cells_get_a_lip() {
         let t = 3.0;
