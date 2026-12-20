@@ -80,6 +80,9 @@ pub struct BoxOptions {
     /// Baukasten: Ø eines Kabellochs unten in der Rückwand jedes Fachs ohne Schublade (0 / fehlt: keins)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cable: Option<f64>,
+    /// Baukasten: Höhe einer Leiste vorne an offenen Fächern (0 / fehlt: keine)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lip: Option<f64>,
     /// Baukasten: stapelbar – zwei Schlitze oben und unten an derselben Stelle, dazu zwei Steckzapfen (nur ohne Aufsatz und Unterbau)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stack: Option<bool>,
@@ -1394,6 +1397,21 @@ fn kit_panels(o: &BoxOptions) -> Vec<Panel> {
             panels.extend(drawer.into_iter().map(|pn| Panel { name: name(&pn.name), at: pn.at.map(|a| move_place(&a, &ident, [x0 + c, t, z0])), ..pn }));
         }
     }
+    // Leisten vorne an offenen Fächern
+    if let Some(lh) = o.lip.filter(|v| v.is_finite() && *v >= 3.0) {
+        for r in 0..rows {
+            for col in 0..cols {
+                if kit_cell(o, rows - 1 - r, col) != 'o' {
+                    continue;
+                }
+                let (x0, x1) = edge(col, cols, wi, &fc);
+                let (z0, z1) = edge(r, rows, hi, &fr);
+                if let Some(lp) = kit_lip(&mut panels, [x0, x1, z0, z1], t, lh) {
+                    panels.push(lp);
+                }
+            }
+        }
+    }
     // Kabellöcher: in offenen Fächern und Türfächern unten mittig in der Rückwand (z. B. für Ladekabel)
     if let Some(cd) = o.cable.filter(|v| v.is_finite() && *v >= 3.0) {
         for r in 0..rows {
@@ -1437,6 +1455,53 @@ fn kit_panels(o: &BoxOptions) -> Vec<Panel> {
     panels
 }
 
+/// freie Stelle für ein neues Loch (Rechteck lx0..lx1 × ly0..ly1 in Platten-Koordinaten): 1 mm Abstand zu allen Löchern
+fn hole_free(pn: &Panel, [lx0, lx1, ly0, ly1]: [f64; 4]) -> bool {
+    lx0 > 0.0 && lx1 < pn.w && ly0 > 0.0 && ly1 < pn.h && pn.holes.iter().flatten().all(|h| {
+        let (hx0, hx1) = h.iter().fold((f64::MAX, f64::MIN), |(a, b), q| (a.min(q.x), b.max(q.x)));
+        let (hy0, hy1) = h.iter().fold((f64::MAX, f64::MIN), |(a, b), q| (a.min(q.y), b.max(q.y)));
+        lx1 + 1.0 < hx0 || lx0 - 1.0 > hx1 || ly1 + 1.0 < hy0 || ly0 - 1.0 > hy1
+    })
+}
+
+/// Leiste vorne im offenen Fach x0..x1 / z0..z1: steht `t` hinter der Vorderkante auf dem Brett darunter, 0,5 mm Luft zu den
+/// Wänden, mit zwei Zapfen (bei ¼ und ¾) in Schlitzen dieses Bretts. Höchstens halb so hoch wie das Fach; ist kein Platz für
+/// die Schlitze (andere Löcher im Weg): keine
+fn kit_lip(panels: &mut [Panel], [x0, x1, z0, z1]: [f64; 4], t: f64, lh: f64) -> Option<Panel> {
+    let lw = x1 - x0 - 1.0;
+    let lh = mn(lh, (z1 - z0) / 2.0);
+    let tl = mn(15.0, lw / 5.0);
+    if lw < 4.0 * t || lh < 3.0 || tl < t {
+        return None;
+    }
+    let mids = [lw / 4.0, 3.0 * lw / 4.0];
+    let (zp, ox) = (z0 - t / 2.0, x0 + 0.5);
+    // das Brett darunter: die liegende Platte, die den Punkt mitten unter der Leiste enthält
+    let idx = panels.iter().position(|pn| {
+        let Some(at) = pn.at else { return false };
+        let (lx, ly, sn) = local(&at, [ox + lw / 2.0, 1.5 * t, zp]);
+        at.n[2].abs() > 0.5 && sn > 0.0 && sn < t && lx > 0.0 && lx < pn.w && ly > 0.0 && ly < pn.h
+    })?;
+    let at = panels[idx].at?;
+    let boxes: Vec<[f64; 4]> = mids.iter().map(|&m| {
+        let (a, b) = (local(&at, [ox + m - tl / 2.0, t, zp]), local(&at, [ox + m + tl / 2.0, 2.0 * t, zp]));
+        [mn(a.0, b.0), mx(a.0, b.0), mn(a.1, b.1), mx(a.1, b.1)]
+    }).collect();
+    if !boxes.iter().all(|b| hole_free(&panels[idx], *b)) {
+        return None;
+    }
+    let mut holes = panels[idx].holes.clone().unwrap_or_default();
+    holes.extend(boxes.iter().map(|b| rect(b[0], b[2], b[1], b[3])));
+    panels[idx].holes = Some(holes);
+    // Umriss: Zapfen unten (y 0..t), die Leiste selbst von t bis t + lh
+    let mut pts = vec![p(0.0, t)];
+    for m in mids {
+        pts.extend([p(m - tl / 2.0, t), p(m - tl / 2.0, 0.0), p(m + tl / 2.0, 0.0), p(m + tl / 2.0, t)]);
+    }
+    pts.extend([p(lw, t), p(lw, t + lh), p(0.0, t + lh)]);
+    Some(Panel { at: Some(across(ox, t, z0 - t)), ..panel("kitLip", lw, t + lh, pts) })
+}
+
 /// Kabelloch (Halbmesser `cr`) unten mittig im Fach x0..x1 / z0..z1 der Rückwand; 3 mm Holz zum Fachboden und zu den
 /// Seiten, kein Treffer mit Löchern, die schon da sind (Schlitze, Schlüssellöcher). Passt es nicht: keins
 fn cable_hole(panels: &mut [Panel], [x0, x1, z0, z1]: [f64; 4], d: f64, t: f64, cr: f64) -> bool {
@@ -1447,15 +1512,10 @@ fn cable_hole(panels: &mut [Panel], [x0, x1, z0, z1]: [f64; 4], d: f64, t: f64, 
     for pn in panels.iter_mut().filter(|pn| pn.name == "shelfBack") {
         let Some(at) = pn.at else { continue };
         let (lx, ly, sn) = local(&at, [x, d - t / 2.0, z]);
-        if !(sn > 0.0 && sn < t && lx - cr > 0.0 && lx + cr < pn.w && ly - cr > 0.0 && ly + cr < pn.h) {
+        if !(sn > 0.0 && sn < t && lx > 0.0 && lx < pn.w && ly > 0.0 && ly < pn.h) {
             continue;
         }
-        let free = pn.holes.iter().flatten().all(|h| {
-            let (hx0, hx1) = h.iter().fold((f64::MAX, f64::MIN), |(a, b), q| (a.min(q.x), b.max(q.x)));
-            let (hy0, hy1) = h.iter().fold((f64::MAX, f64::MIN), |(a, b), q| (a.min(q.y), b.max(q.y)));
-            lx + cr + 1.0 < hx0 || lx - cr - 1.0 > hx1 || ly + cr + 1.0 < hy0 || ly - cr - 1.0 > hy1
-        });
-        if !free {
+        if !hole_free(pn, [lx - cr, lx + cr, ly - cr, ly + cr]) {
             return false;
         }
         let mut holes = pn.holes.clone().unwrap_or_default();
@@ -2122,6 +2182,52 @@ pub(crate) mod tests {
             // none: a plain front
             let ps = raw_panels(&BoxOptions { grip: Some("none".into()), ..base.clone() });
             assert!(get(&ps, "blende").holes.as_ref().is_none_or(|h| h.is_empty()));
+        }
+    }
+
+    /// lips: one low plate at the front of every open cell, standing on the shelf below with two tabs in new slots
+    #[test]
+    fn kit_open_cells_get_a_lip() {
+        let t = 3.0;
+        let base: BoxOptions = serde_json::from_value(serde_json::json!({ "w": 200, "d": 120, "h": 160, "inner": false, "t": t, "finger": 9, "lid": false,
+            "kerf": 0, "type": "kit", "rows": 2, "cols": 3, "cells": "dolood" })).unwrap();
+        let plain = raw_panels(&base);
+        assert_eq!(raw_panels(&BoxOptions { lip: Some(0.0), ..base.clone() }), plain);
+        let ps = raw_panels(&BoxOptions { lip: Some(20.0), ..base.clone() });
+        let lips: Vec<&Panel> = ps.iter().filter(|p| p.name == "kitLip").collect();
+        assert_eq!(lips.len(), 3, "three open cells");
+        let world = |pn: &Panel, q: &Pt2| { let a = pn.at.unwrap(); [0, 1, 2].map(|k| a.o[k] + a.u[k] * q.x + a.v[k] * q.y) };
+        // every tab lies inside a new slot of a lying plate, the slots touch no old hole
+        let mut slots: Vec<[f64; 4]> = vec![];
+        for (a, b) in plain.iter().zip(&ps) {
+            for hl in b.holes.iter().flatten().filter(|h| !a.holes.iter().flatten().any(|o| o == *h)) {
+                let w: Vec<[f64; 3]> = hl.iter().map(|q| world(b, q)).collect();
+                slots.push([w.iter().map(|v| v[0]).fold(f64::MAX, f64::min), w.iter().map(|v| v[0]).fold(f64::MIN, f64::max), w.iter().map(|v| v[1]).fold(f64::MAX, f64::min), w.iter().map(|v| v[1]).fold(f64::MIN, f64::max)]);
+                assert!(b.at.unwrap().n[2].abs() > 0.5);
+                for o in a.holes.iter().flatten() {
+                    let (ox0, ox1) = o.iter().fold((f64::MAX, f64::MIN), |(u, v), q| (u.min(q.x), v.max(q.x)));
+                    let (oy0, oy1) = o.iter().fold((f64::MAX, f64::MIN), |(u, v), q| (u.min(q.y), v.max(q.y)));
+                    assert!(hl.iter().all(|q| q.x < ox0 || q.x > ox1 || q.y < oy0 || q.y > oy1), "slot hits a hole");
+                }
+            }
+        }
+        assert_eq!(slots.len(), 6);
+        for l in &lips {
+            let bottom: Vec<[f64; 3]> = l.pts.iter().filter(|q| q.y.abs() < 1e-9).map(|q| world(l, q)).collect();
+            assert_eq!(bottom.len(), 4, "two tabs");
+            for pair in bottom.chunks(2) {
+                let (xa, xb) = (pair[0][0].min(pair[1][0]), pair[0][0].max(pair[1][0]));
+                assert!(slots.iter().any(|s| (s[0] - xa).abs() < 1e-6 && (s[1] - xb).abs() < 1e-6 && (s[2] - t).abs() < 1e-6 && (s[3] - 2.0 * t).abs() < 1e-6), "tab {xa}..{xb} has no slot");
+            }
+            // the lip stands 20 mm above the shelf
+            let top = l.pts.iter().map(|q| world(l, q)[2]).fold(f64::MIN, f64::max);
+            let foot = bottom[0][2];
+            assert!((top - foot - t - 20.0).abs() < 1e-6);
+        }
+        // at most half as high as the cell
+        let ps = raw_panels(&BoxOptions { lip: Some(200.0), ..base.clone() });
+        for l in ps.iter().filter(|p| p.name == "kitLip") {
+            assert!(l.h - t < 80.0 / 2.0 + 1e-6, "{}", l.h);
         }
     }
 

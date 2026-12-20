@@ -65,10 +65,12 @@ struct Opts {
     stack: bool,
     /// Baukasten: Kabelloch Ø in der Rückwand der Fächer ohne Schublade (0 = keins)
     cable: f64,
+    /// Baukasten: Höhe der Leiste vorne an offenen Fächern (0 = keine)
+    lip: f64,
 }
 
 fn defaults() -> Opts {
-    Opts { w: 100.0, d: 80.0, h: 50.0, inner: false, t: 3.0, finger: 9.0, kerf: 0.1, kind: "closed".into(), nx: 1.0, ny: 2.0, overhang: 5.0, shelves: 2.0, radius: 15.0, sides: 6.0, tool: 0.0, rows: 3.0, cols: 2.0, cells: String::new(), rowsz: Vec::new(), colsz: Vec::new(), top: "none".into(), toph: 40.0, drx: 1.0, dry: 1.0, base: "none".into(), baseh: 15.0, magnet: 0.0, labels: String::new(), label_font: crate::textshape::SINGLE_LINE_FONT.into(), label_bold: false, label_h: 10.0, label_inner: "engrave".into(), hang: 0.0, grip: "slot".into(), knob: 4.0, stack: false, cable: 0.0 }
+    Opts { w: 100.0, d: 80.0, h: 50.0, inner: false, t: 3.0, finger: 9.0, kerf: 0.1, kind: "closed".into(), nx: 1.0, ny: 2.0, overhang: 5.0, shelves: 2.0, radius: 15.0, sides: 6.0, tool: 0.0, rows: 3.0, cols: 2.0, cells: String::new(), rowsz: Vec::new(), colsz: Vec::new(), top: "none".into(), toph: 40.0, drx: 1.0, dry: 1.0, base: "none".into(), baseh: 15.0, magnet: 0.0, labels: String::new(), label_font: crate::textshape::SINGLE_LINE_FONT.into(), label_bold: false, label_h: 10.0, label_inner: "engrave".into(), hang: 0.0, grip: "slot".into(), knob: 4.0, stack: false, cable: 0.0, lip: 0.0 }
 }
 
 pub struct BoxGen {
@@ -131,7 +133,7 @@ impl Opts {
         if !KIT_BASES.contains(&o.base.as_str()) {
             o.base = "none".into();
         }
-        for v in [&mut o.baseh, &mut o.magnet, &mut o.hang, &mut o.cable] {
+        for v in [&mut o.baseh, &mut o.magnet, &mut o.hang, &mut o.cable, &mut o.lip] {
             if !(v.is_finite() && *v >= 0.0) {
                 *v = 0.0;
             }
@@ -177,6 +179,7 @@ impl Opts {
             magnet: (self.kind == "kit").then_some(self.magnet),
             hang: (self.kind == "kit").then_some(self.hang),
             cable: (self.kind == "kit").then_some(self.cable),
+            lip: (self.kind == "kit").then_some(self.lip),
             stack: (self.kind == "kit" && self.stack && self.top == "none" && self.base == "none").then_some(true),
             // Griff nur, wo es Schubladen gibt; das Griffloch ist der Standard und bleibt ohne Angabe
             grip: (DRAWER_KINDS.contains(&self.kind.as_str()) && self.grip != "slot").then(|| self.grip.clone()),
@@ -532,6 +535,7 @@ impl Generator for BoxGen {
         take_num(&s, "magnet", &mut o.magnet, 0.0, 30.0);
         take_num(&s, "hang", &mut o.hang, 0.0, 16.0);
         take_num(&s, "cable", &mut o.cable, 0.0, 40.0);
+        take_num(&s, "lip", &mut o.lip, 0.0, 100.0);
         take_enum(&s, "grip", &mut o.grip, &GRIPS);
         take_bool(&s, "stack", &mut o.stack);
         take_num(&s, "knob", &mut o.knob, 2.0, 12.0);
@@ -556,7 +560,7 @@ impl Generator for BoxGen {
         json!({
             "w": o.w, "d": o.d, "h": o.h, "inner": o.inner, "t": o.t, "finger": o.finger, "lid": LIDDED.contains(&o.kind.as_str()), "kerf": o.kerf,
             "type": o.kind, "nx": o.nx, "ny": o.ny, "overhang": o.overhang, "shelves": o.shelves, "radius": o.radius, "sides": o.sides, "tool": o.tool,
-            "rows": o.rows, "cols": o.cols, "cells": o.cells, "rowsz": o.rowsz, "colsz": o.colsz, "top": o.top, "toph": o.toph, "drx": o.drx, "dry": o.dry, "base": o.base, "baseh": o.baseh, "magnet": o.magnet, "labels": o.labels, "labelFont": o.label_font, "labelBold": o.label_bold, "labelH": o.label_h, "labelInner": o.label_inner, "hang": o.hang, "grip": o.grip, "knob": o.knob, "stack": o.stack, "cable": o.cable,
+            "rows": o.rows, "cols": o.cols, "cells": o.cells, "rowsz": o.rowsz, "colsz": o.colsz, "top": o.top, "toph": o.toph, "drx": o.drx, "dry": o.dry, "base": o.base, "baseh": o.baseh, "magnet": o.magnet, "labels": o.labels, "labelFont": o.label_font, "labelBold": o.label_bold, "labelH": o.label_h, "labelInner": o.label_inner, "hang": o.hang, "grip": o.grip, "knob": o.knob, "stack": o.stack, "cable": o.cable, "lip": o.lip,
         })
         .to_string()
     }
@@ -614,6 +618,12 @@ impl Generator for BoxGen {
                 num(ui, tx.t("box.magnet"), &mut o.magnet, 0.0, 30.0, 1.0, "mm");
                 if o.magnet > 0.0 {
                     hint(ui, tx.t("box.magnetTip"));
+                }
+            }
+            if o.cells.contains('o') {
+                num(ui, tx.t("box.lip"), &mut o.lip, 0.0, 100.0, 1.0, "mm");
+                if o.lip > 0.0 {
+                    hint(ui, tx.t("box.lipTip"));
                 }
             }
             if o.cells.chars().any(|c| c != 'd') {
@@ -689,6 +699,13 @@ impl Generator for BoxGen {
         }
         let mut parts = panel_parts(&ps, &tx.t("box.title"), c.bed[0]);
         let mut warn = magnet_warn(&b, &ps, tx);
+        // Leisten: eine je offenem Fach – sagen, wenn eine nicht gepasst hat
+        if b.kind == "kit" && b.lip > 0.0 {
+            let want = (0..b.rows as usize * b.cols as usize).filter(|&i| b.cells.chars().nth(i) == Some('o')).count();
+            if ps.iter().filter(|p| p.name == "kitLip").count() < want {
+                warn.push(tx.t("box.lipSkip"));
+            }
+        }
         // Kabellöcher: eins je Fach ohne Schublade – sagen, wenn eins nicht gepasst hat
         if b.kind == "kit" && b.cable > 0.0 {
             let holes = |ps: &[Panel]| ps.iter().filter(|p| p.name == "shelfBack").map(|p| p.holes.as_ref().map_or(0, Vec::len)).sum::<usize>();
@@ -943,6 +960,18 @@ mod tests {
         assert!(o.warn.iter().any(|w| w == &tx.t("box.cableSkip")), "{:?}", o.warn);
     }
 
+    /// lips are saved and reach every open cell
+    #[test]
+    fn kit_lips_are_saved() {
+        let tx = Texts::new("en");
+        let mut g = BoxGen::default();
+        g.load(r#"{"type":"kit","w":200,"d":120,"h":160,"rows":2,"cols":3,"cells":"dolood","lip":15}"#);
+        let o = g.build(&ctx(&tx));
+        assert!(o.warn.is_empty(), "{:?}", o.warn);
+        assert_eq!(box_panels(&g.o.norm().calc()).iter().filter(|p| p.name == "kitLip").count(), 3);
+        assert_eq!(serde_json::from_str::<Value>(&g.save()).unwrap()["lip"].as_f64(), Some(15.0));
+    }
+
     #[test]
     fn old_lid_flag_picks_the_type_and_texts_exist() {
         let mut g = BoxGen::default();
@@ -951,7 +980,7 @@ mod tests {
         g.load(r#"{"lid":true,"type":"nonsense"}"#);
         assert_eq!(g.o.kind, "closed");
         let mut keys: Vec<String> = TYPES.iter().flat_map(|k| [format!("box.type.{k}"), format!("box.tdesc.{k}")]).collect();
-        keys.extend(["box.type", "box.w", "box.d", "box.h", "box.inner", "box.t", "box.finger", "box.nx", "box.ny", "box.overhang", "box.shelves", "box.rows", "box.cols", "box.cells", "box.cell.d", "box.cell.o", "box.cell.l", "box.cell.r", "box.rowsz", "box.colsz", "box.rowsMm", "box.colsMm", "box.top", "box.top.none", "box.top.hinge", "box.top.lift", "box.toph", "box.drx", "box.dry", "gen.3d.p.drDiv", "box.base", "box.base.none", "box.base.feet", "box.base.plinth", "box.baseh", "box.magnet", "box.magnetTip", "box.magnetSkip", "box.labels", "box.labelsTip", "box.labelsSmall", "box.labelH", "box.hang", "box.hangTip", "box.hangSkip", "box.grip", "box.grip.slot", "box.grip.notch", "box.grip.knob", "box.grip.none", "box.knob", "box.knobTip", "box.stack", "box.stackTip", "box.cable", "box.cableTip", "box.cableSkip", "gen.3d.p.kitPeg", "text.font", "text.bold", "ch.inner", "orn.inner.engrave", "orn.inner.score", "text.fontMissing", "text.fontLoadError", "nat.fontsMissing", "gen.3d.p.kitFoot", "gen.3d.p.kitPlinth", "gen.3d.p.kitStop", "box.cellsTip", "box.radius", "box.sides",
+        keys.extend(["box.type", "box.w", "box.d", "box.h", "box.inner", "box.t", "box.finger", "box.nx", "box.ny", "box.overhang", "box.shelves", "box.rows", "box.cols", "box.cells", "box.cell.d", "box.cell.o", "box.cell.l", "box.cell.r", "box.rowsz", "box.colsz", "box.rowsMm", "box.colsMm", "box.top", "box.top.none", "box.top.hinge", "box.top.lift", "box.toph", "box.drx", "box.dry", "gen.3d.p.drDiv", "box.base", "box.base.none", "box.base.feet", "box.base.plinth", "box.baseh", "box.magnet", "box.magnetTip", "box.magnetSkip", "box.labels", "box.labelsTip", "box.labelsSmall", "box.labelH", "box.hang", "box.hangTip", "box.hangSkip", "box.grip", "box.grip.slot", "box.grip.notch", "box.grip.knob", "box.grip.none", "box.knob", "box.knobTip", "box.stack", "box.stackTip", "box.cable", "box.cableTip", "box.cableSkip", "box.lip", "box.lipTip", "box.lipSkip", "gen.3d.p.kitLip", "gen.3d.p.kitPeg", "text.font", "text.bold", "ch.inner", "orn.inner.engrave", "orn.inner.score", "text.fontMissing", "text.fontLoadError", "nat.fontsMissing", "gen.3d.p.kitFoot", "gen.3d.p.kitPlinth", "gen.3d.p.kitStop", "box.cellsTip", "box.radius", "box.sides",
             "box.tool", "box.kerf", "box.info", "box.hint", "box.tooSmall", "box.done", "box.dice.minH", "box.dice.angle", "fbx.err.toolThick"].map(String::from));
         assert!(crate::gens::boxkit::missing(&keys).is_empty(), "{:?}", crate::gens::boxkit::missing(&keys));
     }
