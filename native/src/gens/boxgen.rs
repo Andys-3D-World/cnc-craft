@@ -45,10 +45,14 @@ struct Opts {
     /// Baukasten: Fächer je Schublade nebeneinander und von vorne nach hinten (1 = keine Trennwand)
     drx: f64,
     dry: f64,
+    /// Baukasten: unten Kufen / Sockel und deren Höhe, Magnet-Ø für Türen (0 = keiner)
+    base: String,
+    baseh: f64,
+    magnet: f64,
 }
 
 fn defaults() -> Opts {
-    Opts { w: 100.0, d: 80.0, h: 50.0, inner: false, t: 3.0, finger: 9.0, kerf: 0.1, kind: "closed".into(), nx: 1.0, ny: 2.0, overhang: 5.0, shelves: 2.0, radius: 15.0, sides: 6.0, tool: 0.0, rows: 3.0, cols: 2.0, cells: String::new(), rowsz: Vec::new(), colsz: Vec::new(), top: "none".into(), toph: 40.0, drx: 1.0, dry: 1.0 }
+    Opts { w: 100.0, d: 80.0, h: 50.0, inner: false, t: 3.0, finger: 9.0, kerf: 0.1, kind: "closed".into(), nx: 1.0, ny: 2.0, overhang: 5.0, shelves: 2.0, radius: 15.0, sides: 6.0, tool: 0.0, rows: 3.0, cols: 2.0, cells: String::new(), rowsz: Vec::new(), colsz: Vec::new(), top: "none".into(), toph: 40.0, drx: 1.0, dry: 1.0, base: "none".into(), baseh: 15.0, magnet: 0.0 }
 }
 
 pub struct BoxGen {
@@ -97,6 +101,14 @@ impl Opts {
         if !(o.toph.is_finite() && o.toph >= 0.0) {
             o.toph = 0.0;
         }
+        if !KIT_BASES.contains(&o.base.as_str()) {
+            o.base = "none".into();
+        }
+        for v in [&mut o.baseh, &mut o.magnet] {
+            if !(v.is_finite() && *v >= 0.0) {
+                *v = 0.0;
+            }
+        }
         for v in [&mut o.drx, &mut o.dry] {
             *v = 1f64.max(6f64.min(js_round(if v.is_finite() { *v } else { 1.0 })));
         }
@@ -133,12 +145,28 @@ impl Opts {
             // nur der Baukasten teilt seine Schubladen; eine einzelne Schublade bleibt wie sie ist
             drx: (self.kind == "kit").then_some(self.drx),
             dry: (self.kind == "kit").then_some(self.dry),
+            base: (self.kind == "kit").then(|| self.base.clone()),
+            baseh: (self.kind == "kit").then_some(self.baseh),
+            magnet: (self.kind == "kit").then_some(self.magnet),
         }
     }
 }
 
 /// Aufsatz oben auf dem Baukasten
 const KIT_TOPS: [&str; 3] = ["none", "hinge", "lift"];
+/// Baukasten: Türen, in deren Fach kein Magnet passt (zu klein) – sagen statt still weglassen
+fn magnet_warn(b: &Opts, ps: &[Panel], tx: &crate::texts::Texts) -> Vec<String> {
+    let doors = ps.iter().filter(|p| p.name == "kitDoor").count();
+    let stops = ps.iter().filter(|p| p.name == "kitStop").count();
+    if b.kind == "kit" && b.magnet > 0.0 && stops < doors {
+        vec![tx.tv("box.magnetSkip", &[("n", (doors - stops).to_string())])]
+    } else {
+        vec![]
+    }
+}
+
+/// unter dem Baukasten
+const KIT_BASES: [&str; 3] = ["none", "feet", "plinth"];
 
 /// Baukasten: Anteil je Reihe und Spalte, darunter die Fächer innen in mm
 fn kit_sizes(ui: &mut egui::Ui, tx: &crate::texts::Texts, o: &mut Opts) {
@@ -318,6 +346,9 @@ impl Generator for BoxGen {
         take_num(&s, "toph", &mut o.toph, 0.0, f64::MAX);
         take_num(&s, "drx", &mut o.drx, 1.0, 6.0);
         take_num(&s, "dry", &mut o.dry, 1.0, 6.0);
+        take_enum(&s, "base", &mut o.base, &KIT_BASES);
+        take_num(&s, "baseh", &mut o.baseh, 0.0, f64::MAX);
+        take_num(&s, "magnet", &mut o.magnet, 0.0, 30.0);
         if let Some(c) = s.get("cells").and_then(Value::as_str) {
             o.cells = c.chars().filter(|c| matches!(c, 'd' | 'o' | 'l' | 'r')).take(100).collect();
         }
@@ -334,7 +365,7 @@ impl Generator for BoxGen {
         json!({
             "w": o.w, "d": o.d, "h": o.h, "inner": o.inner, "t": o.t, "finger": o.finger, "lid": LIDDED.contains(&o.kind.as_str()), "kerf": o.kerf,
             "type": o.kind, "nx": o.nx, "ny": o.ny, "overhang": o.overhang, "shelves": o.shelves, "radius": o.radius, "sides": o.sides, "tool": o.tool,
-            "rows": o.rows, "cols": o.cols, "cells": o.cells, "rowsz": o.rowsz, "colsz": o.colsz, "top": o.top, "toph": o.toph, "drx": o.drx, "dry": o.dry,
+            "rows": o.rows, "cols": o.cols, "cells": o.cells, "rowsz": o.rowsz, "colsz": o.colsz, "top": o.top, "toph": o.toph, "drx": o.drx, "dry": o.dry, "base": o.base, "baseh": o.baseh, "magnet": o.magnet,
         })
         .to_string()
     }
@@ -370,10 +401,20 @@ impl Generator for BoxGen {
                 num(ui, tx.t("box.drx"), &mut o.drx, 1.0, 6.0, 1.0, "");
                 num(ui, tx.t("box.dry"), &mut o.dry, 1.0, 6.0, 1.0, "");
             }
+            if o.cells.contains('l') || o.cells.contains('r') {
+                num(ui, tx.t("box.magnet"), &mut o.magnet, 0.0, 30.0, 1.0, "mm");
+                if o.magnet > 0.0 {
+                    hint(ui, tx.t("box.magnetTip"));
+                }
+            }
             kit_sizes(ui, tx, o);
             pick(ui, tx, "bx-top", tx.t("box.top"), &mut o.top, &KIT_TOPS, "box.top.");
             if o.top != "none" {
                 num(ui, tx.t("box.toph"), &mut o.toph, 0.0, MAX, 1.0, "mm");
+            }
+            pick(ui, tx, "bx-base", tx.t("box.base"), &mut o.base, &KIT_BASES, "box.base.");
+            if o.base != "none" {
+                num(ui, tx.t("box.baseh"), &mut o.baseh, 0.0, MAX, 1.0, "mm");
             }
         }
         if is(&["flex", "flexcup"]) {
@@ -411,6 +452,9 @@ impl Generator for BoxGen {
         if b.kind == "kit" && ps.iter().any(|p| p.at.as_ref().is_some_and(|a| a.o[2] >= oh - 1e-6)) {
             oh += b.toph;
         }
+        if b.kind == "kit" && ps.iter().any(|p| p.at.as_ref().is_some_and(|a| a.o[2] < -1e-6)) {
+            oh += b.baseh;
+        }
         let mut info = tx.tv("box.info", &[("n", ps.len().to_string()), ("w", to_fixed(ow, 1)), ("d", to_fixed(od, 1)), ("h", to_fixed(oh, 1))]);
         if b.kind == "dice" {
             let ramps = ps.iter().filter(|p| p.name == "ramp").count();
@@ -422,7 +466,7 @@ impl Generator for BoxGen {
             // die Platten bleiben, wie sie in Reihen gerechnet sind (die App legt sie ab (10, 10) hin, hier in die Bettmitte)
             layout: Layout::Keep,
             info: vec![info, tx.t("box.hint")],
-            warn: Vec::new(),
+            warn: magnet_warn(&b, &ps, tx),
             done: tx.tv("box.done", &[("n", ps.len().to_string())]),
         }
     }
@@ -488,7 +532,7 @@ mod tests {
         g.load(r#"{"lid":true,"type":"nonsense"}"#);
         assert_eq!(g.o.kind, "closed");
         let mut keys: Vec<String> = TYPES.iter().flat_map(|k| [format!("box.type.{k}"), format!("box.tdesc.{k}")]).collect();
-        keys.extend(["box.type", "box.w", "box.d", "box.h", "box.inner", "box.t", "box.finger", "box.nx", "box.ny", "box.overhang", "box.shelves", "box.rows", "box.cols", "box.cells", "box.cell.d", "box.cell.o", "box.cell.l", "box.cell.r", "box.rowsz", "box.colsz", "box.rowsMm", "box.colsMm", "box.top", "box.top.none", "box.top.hinge", "box.top.lift", "box.toph", "box.drx", "box.dry", "gen.3d.p.drDiv", "box.cellsTip", "box.radius", "box.sides",
+        keys.extend(["box.type", "box.w", "box.d", "box.h", "box.inner", "box.t", "box.finger", "box.nx", "box.ny", "box.overhang", "box.shelves", "box.rows", "box.cols", "box.cells", "box.cell.d", "box.cell.o", "box.cell.l", "box.cell.r", "box.rowsz", "box.colsz", "box.rowsMm", "box.colsMm", "box.top", "box.top.none", "box.top.hinge", "box.top.lift", "box.toph", "box.drx", "box.dry", "gen.3d.p.drDiv", "box.base", "box.base.none", "box.base.feet", "box.base.plinth", "box.baseh", "box.magnet", "box.magnetTip", "box.magnetSkip", "gen.3d.p.kitFoot", "gen.3d.p.kitPlinth", "gen.3d.p.kitStop", "box.cellsTip", "box.radius", "box.sides",
             "box.tool", "box.kerf", "box.info", "box.hint", "box.tooSmall", "box.done", "box.dice.minH", "box.dice.angle", "fbx.err.toolThick"].map(String::from));
         assert!(crate::gens::boxkit::missing(&keys).is_empty(), "{:?}", crate::gens::boxkit::missing(&keys));
     }

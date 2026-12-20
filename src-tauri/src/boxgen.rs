@@ -63,6 +63,14 @@ pub struct BoxOptions {
     pub drx: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dry: Option<f64>,
+    /// Baukasten: unten "feet" Kufen mit Füßen, "plinth" Sockel, sonst nichts; Höhe in mm
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub baseh: Option<f64>,
+    /// Baukasten: Ø der runden Magnete für die Türen (0 / fehlt: keine)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub magnet: Option<f64>,
 }
 
 const BOX_TYPES: [&str; 27] = ["kit", "closed", "open", "lidbox", "slide", "tray", "traylid", "handle", "drawer", "shelf", "flex", "flexcup", "lantern", "coin", "tissue", "bird", "planter", "scoop", "hex", "dice", "cabinet", "pulltop", "hingetop", "hingeduo", "jewel", "money", "slidebook"];
@@ -1265,6 +1273,9 @@ fn kit_panels(o: &BoxOptions) -> Vec<Panel> {
                     let fixed = |n: &str| n.starts_with("dr") || n == "kitDoor";
                     hole_at(&mut panels, [ax, s0 + t / 2.0, z0 - t / 2.0], t, hr, &fixed);
                     hole_at(&mut panels, [ax, s0 + t / 2.0, z1 + t / 2.0], t, hr, &fixed);
+                    if let Some(stop) = kit_magnet(&mut panels, &mut door, o, cell, [x0, x1, z0, z1], s0, t, gr) {
+                        panels.push(stop);
+                    }
                     panels.push(door);
                 }
                 continue;
@@ -1305,11 +1316,135 @@ fn kit_panels(o: &BoxOptions) -> Vec<Panel> {
             panels.extend(drawer.into_iter().map(|pn| Panel { name: name(&pn.name), at: pn.at.map(|a| move_place(&a, &ident, [x0 + c, t, z0])), ..pn }));
         }
     }
+    let base = kit_base(&mut panels, o, w, d, t);
+    panels.extend(base);
     let top = kit_top(o, w, d, h);
     if !top.is_empty() {
         join_top(&mut panels, top, [w / 2.0, d / 2.0, h - t / 2.0], h, t, mx(t, o.finger));
     }
     panels
+}
+
+/// Rechteck-Loch (Ecken `a`, `b` in Welt) in die Platte, die den Weltpunkt `q` enthält; false, wenn keine
+fn rect_hole_at(panels: &mut [Panel], q: V3, a: V3, b: V3, t: f64, skip: &dyn Fn(&str) -> bool) -> bool {
+    for pn in panels.iter_mut().filter(|pn| !skip(&pn.name)) {
+        let Some(at) = pn.at else { continue };
+        let (x, y, sn) = local(&at, q);
+        if sn > 0.0 && sn < t && x > 0.0 && x < pn.w && y > 0.0 && y < pn.h {
+            let ((ax, ay, _), (bx, by, _)) = (local(&at, a), local(&at, b));
+            let mut holes = pn.holes.clone().unwrap_or_default();
+            holes.push(rect(mn(ax, bx), mn(ay, by), mx(ax, bx), mx(ay, by)));
+            pn.holes = Some(holes);
+            return true;
+        }
+    }
+    false
+}
+
+/// Baukasten-Tür mit Magnet: Loch nahe der freien Kante und ein kleiner Anschlag direkt hinter der geschlossenen Tür, mit
+/// Zapfen durch die Wand daneben, darin das Gegenloch. Freie Kante links: über dem Griffloch, rechts: darunter – so kommen sich
+/// zwei Anschläge an derselben Zwischenwand nicht in die Quere. Passt es nicht ins Fach: kein Magnet
+#[allow(clippy::too_many_arguments)]
+fn kit_magnet(panels: &mut [Panel], door: &mut Panel, o: &BoxOptions, cell: char, [x0, x1, z0, z1]: [f64; 4], s0: f64, t: f64, gr: f64) -> Option<Panel> {
+    let md = o.magnet.unwrap_or(0.0);
+    if !(md.is_finite() && md >= 2.0) {
+        return None;
+    }
+    // freie Kante: bei 'r' (Scharnier rechts) links an x0, sonst rechts an x1; dir zeigt ins Fach
+    // Abstand von der Fachmitte: am Griffloch vorbei (sonst ein Sechstel der Höhe)
+    let zm = (z0 + z1) / 2.0;
+    let dz = if gr > 2.0 { gr + md / 2.0 + 1.5 } else { mx(md / 2.0 + 1.0, (z1 - z0) / 6.0) };
+    let (xw, dir, zc) = if cell == 'r' { (x0, 1.0, zm + dz) } else { (x1, -1.0, zm - dz) };
+    let hs = md + 4.0;
+    let ws = md + 6.0;
+    if !(zc - hs / 2.0 > z0 + 1.0 && zc + hs / 2.0 < z1 - 1.0 && ws + 2.0 * t < x1 - x0) {
+        return None;
+    }
+    let ly = 0.5 + md / 2.0 + 2.5;
+    // Schlitz für den Zapfen in der Wand neben der freien Kante
+    let (ya, yb) = (s0 + t, s0 + 2.0 * t);
+    let fixed = |n: &str| n.starts_with("dr") || n == "kitDoor" || n == "kitStop";
+    let slot = rect_hole_at(panels, [xw - dir * t / 2.0, (ya + yb) / 2.0, zc], [xw - dir * t, ya, zc - hs / 4.0], [xw, yb, zc + hs / 4.0], t, &fixed);
+    if !slot {
+        return None;
+    }
+    let mut holes = door.holes.clone().unwrap_or_default();
+    holes.push(circle(zc - (z0 - t), ly - 0.5, md / 2.0, 32));
+    door.holes = Some(holes);
+    // Anschlag: x von der Zapfenspitze (in der Wand) ins Fach, y von unten
+    let pts = vec![p(0.0, hs / 4.0), p(t, hs / 4.0), p(t, 0.0), p(t + ws, 0.0), p(t + ws, hs), p(t, hs), p(t, 3.0 * hs / 4.0), p(0.0, 3.0 * hs / 4.0)];
+    let mut stop = panel("kitStop", t + ws, hs, pts);
+    stop.holes = Some(vec![circle(t + ly, hs / 2.0, md / 2.0, 32)]);
+    stop.at = Some(Place { o: [xw - dir * t, ya, zc - hs / 2.0], u: [dir, 0.0, 0.0], v: EZ, n: EY });
+    Some(stop)
+}
+
+/// Baukasten unten: zwei Kufen mit Füßen (Bogen dazwischen) oder ein Sockel-Rahmen, 4 Brettstärken eingerückt, mit Zapfen
+/// von unten im Schrankboden. Zu niedrig (unter 2 Brettstärken): nichts
+fn kit_base(panels: &mut [Panel], o: &BoxOptions, w: f64, d: f64, t: f64) -> Vec<Panel> {
+    let kind = o.base.as_deref().unwrap_or("none");
+    let bh = o.baseh.unwrap_or(15.0);
+    let e = 4.0 * t;
+    let (lw, ld) = (w - 2.0 * e, d - 2.0 * e);
+    if !(matches!(kind, "feet" | "plinth") && bh.is_finite() && bh >= 2.0 * t && mn(lw, ld) > 6.0 * t) {
+        return vec![];
+    }
+    // Schrankboden: das Endbrett unten (z 0 … t)
+    let Some(bi) = panels.iter().position(|pn| {
+        pn.name == "shelfEnd"
+            && pn.at.as_ref().is_some_and(|at| {
+                let (x, y, sn) = local(at, [w / 2.0, d / 2.0, t / 2.0]);
+                sn > 0.0 && sn < t && x > 0.0 && x < pn.w && y > 0.0 && y < pn.h
+            })
+    }) else {
+        return vec![];
+    };
+    // Zapfen oben an einer Platte (Oberkante y = c): einer in der Mitte oder zwei bei 1/4 und 3/4, je ein Loch im Schrankboden
+    let mut tabs = |pn: &mut Panel, lo: f64, hi: f64, c: f64| {
+        let l = hi - lo;
+        let tl = mn(20.0, l / 4.0);
+        let at = pn.at.expect("platziert");
+        let centres: Vec<f64> = if l > 6.0 * tl { vec![lo + l / 4.0, lo + 3.0 * l / 4.0] } else { vec![lo + l / 2.0] };
+        for m in centres {
+            let (a, b) = (m - tl / 2.0, m + tl / 2.0);
+            let world = |sx: f64, k: f64| [0, 1, 2].map(|i| at.o[i] + at.u[i] * sx + at.v[i] * c + at.n[i] * k + EZ[i] * t / 2.0);
+            let bat = panels[bi].at.expect("platziert");
+            let ((ax, ay, _), (bx, by, _)) = (local(&bat, world(a, 0.0)), local(&bat, world(b, t)));
+            if bump(&mut pn.pts, true, c, a, b, c + t) {
+                let bp = &mut panels[bi];
+                let mut holes = bp.holes.clone().unwrap_or_default();
+                holes.push(rect(mn(ax, bx), mn(ay, by), mx(ax, bx), mx(ay, by)));
+                bp.holes = Some(holes);
+            }
+        }
+    };
+    let mut out = vec![];
+    if kind == "feet" {
+        // Kufe von vorne nach hinten, Bogen unten zwischen den Füßen
+        let fw = mn(ld * 0.2, mx(3.0 * t, 20.0));
+        let ah = bh - mx(2.0 * t, bh * 0.4);
+        for x in [e, w - e - t] {
+            let pts = if ah >= t && ld - 2.0 * fw > 2.0 * t {
+                vec![p(0.0, 0.0), p(fw, 0.0), p(fw, ah), p(ld - fw, ah), p(ld - fw, 0.0), p(ld, 0.0), p(ld, bh), p(0.0, bh)]
+            } else {
+                rect(0.0, 0.0, ld, bh)
+            };
+            let mut ft = Panel { at: Some(along(x, e, -bh)), ..panel("kitFoot", ld, bh, pts) };
+            tabs(&mut ft, 0.0, ld, bh);
+            out.push(ft);
+        }
+    } else {
+        // Sockel: offene Kiste ohne Boden, ihre Wände beginnen über dem abgeschnittenen Bodenstreifen
+        let frame = raw_panels(&BoxOptions { inner: false, w: lw, d: ld, h: bh + t, kind: Some("open".into()), lid: false, nx: None, ny: None, rowsz: None, colsz: None, drx: None, dry: None, base: None, top: None, ..o.clone() });
+        let ident = |v: V3| v;
+        for pn in frame.into_iter().filter(|pn| pn.name != "bottom") {
+            let mut pn = Panel { name: "kitPlinth".into(), pts: clip_below(&pn.pts, t), at: pn.at.map(|a| move_place(&a, &ident, [e, e, -bh - t])), ..pn };
+            let l = pn.w;
+            tabs(&mut pn, t, l - t, bh + t);
+            out.push(pn);
+        }
+    }
+    out
 }
 
 /// Baukasten-Aufsatz: Kiste (Klappdeckel oder Stülpdeckel) mit den Außenmaßen des Schranks, aber ohne eigenen Boden –
@@ -1711,6 +1846,109 @@ pub(crate) mod tests {
         let low = raw_panels(&BoxOptions { toph: Some(10.0), ..base.clone() });
         assert!(!low.iter().any(|p| p.name == "hingeLid"));
         assert_eq!(low.len(), raw_panels(&BoxOptions { top: None, ..base.clone() }).len());
+    }
+
+    /// plates whose material is at the world point q (holes left out)
+    fn owners_at(ps: &[Panel], q: V3, t: f64) -> Vec<usize> {
+        (0..ps.len())
+            .filter(|&i| {
+                let pn = &ps[i];
+                let Some(at) = &pn.at else { return false };
+                let (x, y, s) = local(at, q);
+                s > 0.0 && s < t && inside(&pn.pts, x, y) && !pn.holes.iter().flatten().any(|hl| inside(hl, x, y))
+            })
+            .collect()
+    }
+
+    /// feet or a plinth stand under the cabinet; their tabs go up into holes of the cabinet bottom and nothing overlaps there
+    #[test]
+    fn kit_stands_on_feet_or_a_plinth() {
+        let (w, d, t) = (160.0, 120.0, 3.0);
+        let base: BoxOptions = serde_json::from_value(serde_json::json!({ "w": w, "d": d, "h": 100, "inner": false, "t": t, "finger": 9, "lid": false,
+            "kerf": 0, "type": "kit", "rows": 2, "cols": 2, "cells": "dddd" })).unwrap();
+        let plain = raw_panels(&base);
+        assert_eq!(raw_panels(&BoxOptions { base: Some("none".into()), ..base.clone() }), plain);
+        // too low for its tabs: nothing
+        assert_eq!(raw_panels(&BoxOptions { base: Some("feet".into()), baseh: Some(4.0), ..base.clone() }), plain);
+        for (kind, name, n) in [("feet", "kitFoot", 2), ("plinth", "kitPlinth", 4)] {
+            let ps = raw_panels(&BoxOptions { base: Some(kind.into()), baseh: Some(20.0), ..base.clone() });
+            let feet: Vec<usize> = (0..ps.len()).filter(|&i| ps[i].name == name).collect();
+            assert_eq!(feet.len(), n, "{kind}");
+            let world = |at: &Place, q: &Pt2| [0, 1, 2].map(|k| at.o[k] + at.u[k] * q.x + at.v[k] * q.y + at.n[k] * t / 2.0);
+            let zs: Vec<f64> = feet.iter().flat_map(|&i| ps[i].pts.iter().map(|q| world(ps[i].at.as_ref().unwrap(), q)[2]).collect::<Vec<_>>()).collect();
+            assert!((zs.iter().cloned().fold(f64::INFINITY, f64::min) + 20.0).abs() < 1e-9, "{kind}: stands 20 mm low");
+            assert!((zs.iter().cloned().fold(f64::NEG_INFINITY, f64::max) - t).abs() < 1e-9, "{kind}: tabs reach through the bottom");
+            // in the bottom layer every point belongs to at most one plate, and the tabs fill their holes
+            let (mut y, mut tabs) = (0.37, 0);
+            while y < d {
+                let mut x = 0.29;
+                while x < w {
+                    let own = owners_at(&ps, [x, y, 0.43 * t], t);
+                    assert!(own.len() <= 1, "{kind}: [{x}, {y}] belongs to {own:?}");
+                    tabs += own.iter().filter(|i| feet.contains(i)).count();
+                    x += 0.83;
+                }
+                y += 0.79;
+            }
+            assert!(tabs > 0, "{kind}: no tab in the bottom");
+            // without the base the same points belong to the bottom plate
+            let mut x = 0.29;
+            let mut filled = 0;
+            while x < w {
+                filled += usize::from(owners_at(&ps, [x, 4.0 * t + t / 2.0, 0.43 * t], t).len() == 1);
+                x += 0.83;
+            }
+            assert!(filled > 0);
+        }
+    }
+
+    /// a door with a magnet: a hole near its free edge and a stop right behind it with the matching hole, held by a tab
+    /// through the wall beside it; two stops on one column wall sit at different heights
+    #[test]
+    fn kit_doors_get_magnet_stops() {
+        let t = 3.0;
+        let base: BoxOptions = serde_json::from_value(serde_json::json!({ "w": 160, "d": 120, "h": 120, "inner": false, "t": t, "finger": 9, "lid": false,
+            "kerf": 0, "type": "kit", "rows": 1, "cols": 2, "cells": "lr" })).unwrap();
+        assert!(!raw_panels(&base).iter().any(|p| p.name == "kitStop"));
+        let ps = raw_panels(&BoxOptions { magnet: Some(8.0), ..base.clone() });
+        let stops: Vec<usize> = (0..ps.len()).filter(|&i| ps[i].name == "kitStop").collect();
+        assert_eq!(stops.len(), 2);
+        let centre = |pn: &Panel, hl: &Vec<Pt2>| {
+            let at = pn.at.as_ref().unwrap();
+            let (cx, cy) = (hl.iter().map(|q| q.x).sum::<f64>() / hl.len() as f64, hl.iter().map(|q| q.y).sum::<f64>() / hl.len() as f64);
+            [0, 1, 2].map(|k| at.o[k] + at.u[k] * cx + at.v[k] * cy)
+        };
+        let door_magnets: Vec<V3> = ps.iter().filter(|p| p.name == "kitDoor").flat_map(|p| p.holes.iter().flatten().filter(|h| h.len() == 32 && (h[0].x - h[16].x).abs() < 8.0 + 1e-6).map(move |h| centre(p, h))).collect();
+        assert_eq!(door_magnets.len(), 2, "one magnet hole per door");
+        let mut heights = vec![];
+        for &i in &stops {
+            let st = &ps[i];
+            let m = centre(st, &st.holes.as_ref().unwrap()[0]);
+            // the door's magnet sits right in front of the stop's magnet
+            assert!(door_magnets.iter().any(|q| (q[0] - m[0]).abs() < 1e-6 && (q[2] - m[2]).abs() < 1e-6), "stop magnet {m:?} has no partner");
+            heights.push(m[2]);
+            // the tab is in the wall: its middle belongs only to the stop
+            let at = st.at.as_ref().unwrap();
+            let q = [0, 1, 2].map(|k| at.o[k] + at.u[k] * t / 2.0 + at.v[k] * st.h / 2.0 + at.n[k] * t / 2.0);
+            assert_eq!(owners_at(&ps, q, t), vec![i], "tab of stop {i}");
+            // the stop body overlaps nothing (the closed door sits in front of it, the wall beside it)
+            for (fx, fy) in [(0.1, 0.1), (0.5, 0.2), (0.9, 0.9), (0.95, 0.5), (0.3, 0.8)] {
+                let (x, y) = (t + (st.w - t) * fx, st.h * fy);
+                if st.holes.as_ref().unwrap().iter().any(|hl| inside(hl, x, y)) {
+                    continue;
+                }
+                let q = [0, 1, 2].map(|k| at.o[k] + at.u[k] * x + at.v[k] * y + at.n[k] * t / 2.0);
+                assert_eq!(owners_at(&ps, q, t), vec![i], "stop {i} at ({x}, {y})");
+            }
+        }
+        assert!((heights[0] - heights[1]).abs() > 8.0, "{heights:?}");
+        // a small cell (3 rows in 120 mm) still takes 8 mm magnets beside the finger hole; a tiny one takes none
+        let small: BoxOptions = serde_json::from_value(serde_json::json!({ "w": 100, "d": 80, "h": 120, "inner": false, "t": t, "finger": 9, "lid": false,
+            "kerf": 0, "type": "kit", "rows": 3, "cols": 2, "cells": "ddddlr", "magnet": 8 })).unwrap();
+        assert_eq!(raw_panels(&small).iter().filter(|p| p.name == "kitStop").count(), 2);
+        let tiny = raw_panels(&BoxOptions { magnet: Some(20.0), ..small.clone() });
+        assert_eq!(tiny.iter().filter(|p| p.name == "kitStop").count(), 0);
+        assert!(tiny.iter().filter(|p| p.name == "kitDoor").all(|d| d.holes.as_ref().is_none_or(|h| h.len() == 1)));
     }
 
     /// drawers of the kit can be split into compartments; the dividers stand inside their drawer and slot into its walls
