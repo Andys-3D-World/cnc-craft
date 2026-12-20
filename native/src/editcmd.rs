@@ -582,6 +582,12 @@ pub fn effective_direction(s: &Value, machine: &str) -> (bool, bool, bool) {
     if machine == "plasma" && side {
         ccw = mode == "inside";
     }
+    // auf der Linie mit Gleich-/Gegenlauf: wie außen (millgcode.rs, Issue #35)
+    if machine == "mill" && mode == "on-line" {
+        if let Some(md @ ("climb" | "conventional")) = s.get("millDir").and_then(|v| v.as_str()) {
+            ccw = md == "conventional";
+        }
+    }
     if machine == "mill" && side {
         ccw = match s.get("millDir").and_then(|v| v.as_str()) {
             Some(md @ ("climb" | "conventional")) => (mode == "inside") == (md == "climb"),

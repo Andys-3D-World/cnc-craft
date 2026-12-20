@@ -1717,8 +1717,9 @@ impl Gen<'_> {
         };
         let dir = if side_inside.is_some() { shape.mill_dir.as_str() } else { "" };
         // Vollkreis nach der Fräsrichtung; ohne Vorgabe wie die Konturen: außen gegen, innen im Uhrzeigersinn (Gegenlauf,
-        // issue #35), auf der Linie G2
-        let cmd = match side_inside.map(|i| wants_ccw(i, dir).unwrap_or(!i)) {
+        // issue #35), auf der Linie G2 – mit Gleich-/Gegenlauf dort wie außen (das Innere ist das Teil, z. B. Schaum)
+        let line_dir = if mode == "on-line" { wants_ccw(false, &shape.mill_dir) } else { None };
+        let cmd = match side_inside.map(|i| wants_ccw(i, dir).unwrap_or(!i)).or(line_dir) {
             Some(true) => "G3",
             _ => "G2",
         };
@@ -2612,6 +2613,9 @@ impl Gen<'_> {
             return self.mill_path(&pts, shape.closed);
         }
         if !shape.closed || mode == "on-line" {
+            // geschlossen auf der Linie mit Gleich-/Gegenlauf: Richtung wie außen (Issue #35, z. B. Schaum); Richtung und
+            // Startpunkt von Hand gewinnen weiter (apply_cut)
+            let pts = if shape.closed && pts.len() >= 3 { orient_loop(pts, false, &shape.mill_dir) } else { pts };
             return self.mill_path(&apply_cut(pts, shape.closed, shape), shape.closed);
         }
         // Schlichtgang: erst mit Aufmaß schruppen, danach die Kontur auf Maß
@@ -4417,12 +4421,45 @@ mod tests {
         assert_eq!(arc("inside", "", "M3"), "G2");
         assert_eq!(arc("inside", "conventional", "M3"), "G2");
         assert_eq!(arc("inside", "climb", "M3"), "G3");
+        assert_eq!(arc("on-line", "", "M3"), "G2");
+        // auf der Linie mit Vorgabe: wie außen (Issue #35)
         assert_eq!(arc("on-line", "climb", "M3"), "G2");
+        assert_eq!(arc("on-line", "conventional", "M3"), "G3");
+        assert_eq!(arc("on-line", "conventional", "M4"), "G2");
         // M4: Standard bleibt, gewählte Richtung dreht um
         assert_eq!(arc("outside", "", "M4"), "G3");
         assert_eq!(arc("outside", "climb", "M4"), "G3");
         assert_eq!(arc("outside", "conventional", "M4"), "G2");
         assert_eq!(arc("inside", "climb", "M4"), "G2");
+    }
+
+    /// geschlossen auf der Linie: Gleich-/Gegenlauf läuft wie außen (Issue #35); ohne Vorgabe bleibt die gezeichnete Richtung
+    #[test]
+    fn on_the_line_follows_climb_and_conventional_like_outside() {
+        // Drehsinn der ersten Runde (Fläche der G1-Punkte > 0 = gegen den Uhrzeigersinn)
+        let turn = |mode: &str, dir: &str, spindle: &str, flip: bool| -> bool {
+            let mut sq = square(mode);
+            sq.mill_dir = dir.into();
+            if flip {
+                sq.points.reverse();
+            }
+            let mut j = job(vec![sq]);
+            j.spindle = spindle.into();
+            let g = generate(&j).unwrap();
+            let pts: Vec<P> = g.lines().filter(|l| l.starts_with("G1 X")).take(5).map(|l| {
+                let v = |k: char| l.split(' ').find(|w| w.starts_with(k)).and_then(|w| w[1..].parse::<f64>().ok()).unwrap();
+                [v('X'), v('Y')]
+            }).collect();
+            polygon_area(&pts) > 0.0
+        };
+        for flip in [false, true] {
+            for (dir, spindle) in [("climb", "M3"), ("conventional", "M3"), ("climb", "M4"), ("conventional", "M4")] {
+                assert_eq!(turn("on-line", dir, spindle, flip), turn("outside", dir, spindle, flip), "{dir} {spindle} {flip}");
+            }
+            assert_ne!(turn("on-line", "climb", "M3", flip), turn("on-line", "conventional", "M3", flip));
+        }
+        // ohne Vorgabe: wie gezeichnet
+        assert_ne!(turn("on-line", "", "M3", false), turn("on-line", "", "M3", true));
     }
 
     #[test]
