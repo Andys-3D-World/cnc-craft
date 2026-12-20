@@ -682,6 +682,8 @@
   "box.hang": "Suspension : Ø de la tête de vis (0 = aucune)",
   "box.hangTip": "Deux trous en forme de serrure en haut du fond : visser dans le mur en laissant dépasser la tête de 4–5 mm, poser le meuble avec la partie ronde dessus et le tirer vers le bas. Les tiroirs devant sont raccourcis de 6 mm pour laisser la place à la tête. Pour un contenu lourd, chevilles et vis à grosse tête.",
   "box.hangSkip": "Le compartiment du haut est trop bas pour les trous de suspension : rendre cette rangée plus haute ou choisir une tête de vis plus petite.",
+  "box.hangTipBox": "Deux trous de serrure en haut de la paroi arrière : vissez les vis dans le mur pour que la tête dépasse de 4–5 mm, posez la boîte avec la partie ronde dessus et tirez vers le bas. Un insert est raccourci de 6 mm à l'arrière pour laisser la place aux têtes. Pour un contenu lourd, utilisez des chevilles et des vis à grosse tête.",
+  "box.hangSkipBox": "La boîte est trop basse pour les trous de serrure – rendez-la plus haute ou choisissez une tête de vis plus petite.",
   "box.grip": "Poignée des tiroirs",
   "box.grip.slot": "Trou de préhension",
   "box.grip.notch": "Encoche en haut",

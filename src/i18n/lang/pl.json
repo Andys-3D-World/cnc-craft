@@ -682,6 +682,8 @@
   "box.hang": "Zawieszenie: Ø łba wkrętu (0 = brak)",
   "box.hangTip": "Dwa otwory na wkręty u góry tylnej ścianki: wkręć wkręty w ścianę tak, by łeb wystawał 4–5 mm, nałóż szafkę okrągłą częścią i pociągnij w dół. Szuflady przed nimi są 6 mm krótsze, żeby łeb się zmieścił. Przy ciężkiej zawartości użyj kołków i wkrętów z dużym łbem.",
   "box.hangSkip": "Górna przegródka jest za niska na otwory – zrób ten rząd wyższy albo wybierz mniejszy łeb wkrętu.",
+  "box.hangTipBox": "Dwa otwory w kształcie dziurki od klucza u góry tylnej ściany: wkręć wkręty w ścianę tak, by łeb wystawał 4–5 mm, nałóż pudełko okrągłą częścią na łby i pociągnij w dół. Wkładka jest z tyłu krótsza o 6 mm, żeby zmieściły się łby. Przy ciężkiej zawartości użyj kołków i wkrętów z dużym łbem.",
+  "box.hangSkipBox": "Pudełko jest za niskie na otwory do zawieszenia – zrób je wyższe albo wybierz mniejszy łeb wkrętu.",
   "box.grip": "Uchwyt szuflad",
   "box.grip.slot": "Otwór na palec",
   "box.grip.notch": "Wycięcie u góry",

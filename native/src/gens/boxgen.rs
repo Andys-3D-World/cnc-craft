@@ -248,7 +248,7 @@ impl Opts {
             base: (self.kind == "kit" || BASE_KINDS.contains(&self.kind.as_str())).then(|| self.base.clone()),
             baseh: (self.kind == "kit" || BASE_KINDS.contains(&self.kind.as_str())).then_some(self.baseh),
             magnet: (self.kind == "kit").then_some(self.magnet),
-            hang: (self.kind == "kit").then_some(self.hang),
+            hang: (self.kind == "kit" || BASE_KINDS.contains(&self.kind.as_str())).then_some(self.hang),
             cable: (self.kind == "kit").then_some(self.cable),
             lip: (self.kind == "kit").then_some(self.lip),
             stack: (self.kind == "kit" && self.stack && self.top == "none" && self.base == "none").then_some(true),
@@ -1053,6 +1053,10 @@ impl Generator for BoxGen {
             pick(ui, tx, "bx-lgrip", tx.t("box.lidGrip"), &mut o.lid_grip, &LID_GRIPS, "box.lidGrip.");
         }
         if BASE_KINDS.contains(&k.as_str()) {
+            num(ui, tx.t("box.hang"), &mut o.hang, 0.0, 16.0, 0.5, "mm");
+            if o.hang > 0.0 {
+                hint(ui, tx.t("box.hangTipBox"));
+            }
             check(ui, tx.t("box.card"), &mut o.card);
             if o.card {
                 let ps = box_panels(&o.norm().calc());
@@ -1188,6 +1192,12 @@ impl Generator for BoxGen {
         }
         let mut parts = panel_parts(&ps, &tx.t("box.title"), c.bed[0]);
         let mut warn = magnet_warn(&b, &ps, tx);
+        if BASE_KINDS.contains(&b.kind.as_str()) && b.hang >= 3.0 {
+            let holes = |ps: &[Panel]| ps.iter().filter(|p| p.name == "back").map(|p| p.holes.as_ref().map_or(0, Vec::len)).sum::<usize>();
+            if holes(&ps).saturating_sub(holes(&box_panels(&Opts { hang: 0.0, ..b.clone() }.calc()))) < 2 {
+                warn.push(tx.t("box.hangSkipBox"));
+            }
+        }
         if b.card && BASE_KINDS.contains(&b.kind.as_str()) && !ps.iter().any(|p| p.name == "cardFrame") {
             warn.push(tx.t("box.cardSkip"));
         }
@@ -1654,6 +1664,24 @@ mod tests {
         assert!(empty.o.pat_own.is_empty());
     }
 
+    /// hanging an ordinary box: passed on, saved, warns when the box is too low; the label holder then moves to the front
+    #[test]
+    fn ordinary_box_hangs_and_warns_when_too_low() {
+        let tx = Texts::new("de");
+        let mut g = BoxGen::default();
+        g.load(r#"{"type":"open","w":200,"d":120,"h":80,"hang":8}"#);
+        assert_eq!(g.o.norm().calc().hang, Some(8.0));
+        let out = g.build(&ctx(&tx));
+        assert!(out.warn.is_empty(), "{:?}", out.warn);
+        let mut again = BoxGen::default();
+        again.load(&g.save());
+        assert_eq!(again.o.hang, 8.0);
+        g.load(r#"{"type":"open","w":200,"d":120,"h":18,"hang":8}"#);
+        assert!(g.build(&ctx(&tx)).warn.iter().any(|w| w == &tx.t("box.hangSkipBox")));
+        g.load(r#"{"type":"tray","hang":8}"#);
+        assert!(g.o.norm().calc().hang.is_none());
+    }
+
     /// card holder: saved, on the front, on the back when the engraving takes the front, warning when the box is too low
     #[test]
     fn card_holder_moves_away_from_a_front_engraving() {
@@ -1870,7 +1898,7 @@ mod tests {
         g.load(r#"{"lid":true,"type":"nonsense"}"#);
         assert_eq!(g.o.kind, "closed");
         let mut keys: Vec<String> = TYPES.iter().flat_map(|k| [format!("box.type.{k}"), format!("box.tdesc.{k}")]).collect();
-        keys.extend(["box.type", "box.w", "box.d", "box.h", "box.inner", "box.t", "box.finger", "box.nx", "box.ny", "box.overhang", "box.shelves", "box.rows", "box.cols", "box.cells", "box.cell.d", "box.cell.o", "box.cell.l", "box.cell.r", "box.rowsz", "box.colsz", "box.rowsMm", "box.colsMm", "box.top", "box.top.none", "box.top.hinge", "box.top.lift", "box.toph", "box.drx", "box.dry", "gen.3d.p.drDiv", "box.base", "box.base.none", "box.base.feet", "box.base.plinth", "box.baseh", "box.magnet", "box.magnetTip", "box.magnetSkip", "box.labels", "box.labelsTip", "box.labelsSmall", "box.labelH", "box.hang", "box.hangTip", "box.hangSkip", "box.grip", "box.grip.slot", "box.grip.notch", "box.grip.knob", "box.grip.none", "box.knob", "box.knobTip", "box.stack", "box.stackTip", "box.cable", "box.cableTip", "box.cableSkip", "box.lip", "box.lipTip", "box.lipSkip", "gen.sec.parts", "box.parts.show", "box.ex", "box.exTip", "box.ex.screws", "box.ex.spices", "box.ex.charge", "box.ex.doors", "box.ex.screws.labels", "box.ex.spices.labels", "box.lidText", "box.lidH", "box.lidSmall", "box.frontText", "box.engrave", "box.lidAt", "box.lidAt.lid", "box.lidAt.front", "box.frontSmall", "box.pat", "box.pat.none", "box.pat.love", "box.pat.clover", "box.pat.winter", "box.pat.christmas", "box.pat.spring", "box.pat.easter", "box.pat.summer", "box.pat.sea", "box.pat.autumn", "box.pat.halloween", "box.pat.birthday", "box.pat.night", "box.pat.forest", "box.pat.circles", "box.pat.honeycomb", "box.pat.diamonds", "box.patOn", "box.patOn.lid", "box.patOn.ends", "box.patOn.all", "box.patOn.walls.ends", "box.patOn.walls.all", "box.pat.own", "box.patLoad", "box.patOwnTip", "box.patOwnEmpty", "box.patOwnNone", "box.patOwnPieces", "gen.sec.insert", "box.insCols", "box.insRows", "box.insH", "box.insTip", "box.insSkip", "gen.3d.p.insX", "gen.3d.p.insY", "box.lidGrip", "box.lidGrip.none", "box.lidGrip.hole", "box.lidGrip.bar", "gen.3d.p.lidHandle", "box.card", "box.cardTip", "box.cardSkip", "gen.3d.p.cardSpacer", "gen.3d.p.cardFrame", "box.patSize", "box.patWeb", "box.patMid", "box.patTip", "box.patSkip", "box.fit", "box.fitTip", "box.fitPart", "box.fitInfo", "box.bed", "box.parts.sum", "box.parts.sheets", "gen.3d.p.kitLip", "gen.3d.p.kitPeg", "text.font", "text.bold", "ch.inner", "orn.inner.engrave", "orn.inner.score", "text.fontMissing", "text.fontLoadError", "nat.fontsMissing", "gen.3d.p.kitFoot", "gen.3d.p.kitPlinth", "gen.3d.p.kitStop", "box.cellsTip", "box.radius", "box.sides",
+        keys.extend(["box.type", "box.w", "box.d", "box.h", "box.inner", "box.t", "box.finger", "box.nx", "box.ny", "box.overhang", "box.shelves", "box.rows", "box.cols", "box.cells", "box.cell.d", "box.cell.o", "box.cell.l", "box.cell.r", "box.rowsz", "box.colsz", "box.rowsMm", "box.colsMm", "box.top", "box.top.none", "box.top.hinge", "box.top.lift", "box.toph", "box.drx", "box.dry", "gen.3d.p.drDiv", "box.base", "box.base.none", "box.base.feet", "box.base.plinth", "box.baseh", "box.magnet", "box.magnetTip", "box.magnetSkip", "box.labels", "box.labelsTip", "box.labelsSmall", "box.labelH", "box.hang", "box.hangTip", "box.hangSkip", "box.grip", "box.grip.slot", "box.grip.notch", "box.grip.knob", "box.grip.none", "box.knob", "box.knobTip", "box.stack", "box.stackTip", "box.cable", "box.cableTip", "box.cableSkip", "box.lip", "box.lipTip", "box.lipSkip", "gen.sec.parts", "box.parts.show", "box.ex", "box.exTip", "box.ex.screws", "box.ex.spices", "box.ex.charge", "box.ex.doors", "box.ex.screws.labels", "box.ex.spices.labels", "box.lidText", "box.lidH", "box.lidSmall", "box.frontText", "box.engrave", "box.lidAt", "box.lidAt.lid", "box.lidAt.front", "box.frontSmall", "box.pat", "box.pat.none", "box.pat.love", "box.pat.clover", "box.pat.winter", "box.pat.christmas", "box.pat.spring", "box.pat.easter", "box.pat.summer", "box.pat.sea", "box.pat.autumn", "box.pat.halloween", "box.pat.birthday", "box.pat.night", "box.pat.forest", "box.pat.circles", "box.pat.honeycomb", "box.pat.diamonds", "box.patOn", "box.patOn.lid", "box.patOn.ends", "box.patOn.all", "box.patOn.walls.ends", "box.patOn.walls.all", "box.pat.own", "box.patLoad", "box.patOwnTip", "box.patOwnEmpty", "box.patOwnNone", "box.patOwnPieces", "gen.sec.insert", "box.insCols", "box.insRows", "box.insH", "box.insTip", "box.insSkip", "gen.3d.p.insX", "gen.3d.p.insY", "box.lidGrip", "box.lidGrip.none", "box.lidGrip.hole", "box.lidGrip.bar", "gen.3d.p.lidHandle", "box.card", "box.cardTip", "box.hangTipBox", "box.hangSkipBox", "box.cardSkip", "gen.3d.p.cardSpacer", "gen.3d.p.cardFrame", "box.patSize", "box.patWeb", "box.patMid", "box.patTip", "box.patSkip", "box.fit", "box.fitTip", "box.fitPart", "box.fitInfo", "box.bed", "box.parts.sum", "box.parts.sheets", "gen.3d.p.kitLip", "gen.3d.p.kitPeg", "text.font", "text.bold", "ch.inner", "orn.inner.engrave", "orn.inner.score", "text.fontMissing", "text.fontLoadError", "nat.fontsMissing", "gen.3d.p.kitFoot", "gen.3d.p.kitPlinth", "gen.3d.p.kitStop", "box.cellsTip", "box.radius", "box.sides",
             "box.tool", "box.kerf", "box.info", "box.hint", "box.tooSmall", "box.done", "box.dice.minH", "box.dice.angle", "fbx.err.toolThick"].map(String::from));
         assert!(crate::gens::boxkit::missing(&keys).is_empty(), "{:?}", crate::gens::boxkit::missing(&keys));
     }

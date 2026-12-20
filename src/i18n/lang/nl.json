@@ -682,6 +682,8 @@
   "box.hang": "Ophangen: Ø schroefkop (0 = geen)",
   "box.hangTip": "Twee sleutelgaten bovenin de achterwand: schroeven in de muur draaien zodat de kop 4–5 mm uitsteekt, het kastje met het ronde deel erover zetten en naar beneden trekken. De laatjes ervoor worden 6 mm korter zodat de kop ruimte heeft. Voor zware inhoud pluggen en schroeven met een grote kop gebruiken.",
   "box.hangSkip": "Het bovenste vak is te laag voor de sleutelgaten – maak die rij hoger of kies een kleinere schroefkop.",
+  "box.hangTipBox": "Twee sleutelgaten bovenin de achterwand: draai de schroeven zo in de muur dat de kop 4–5 mm uitsteekt, zet de doos met het ronde deel erover en trek hem naar beneden. Een inzet wordt achteraan 6 mm korter zodat de koppen ruimte hebben. Gebruik voor zware inhoud pluggen en schroeven met een grote kop.",
+  "box.hangSkipBox": "De doos is te laag voor de sleutelgaten – maak hem hoger of kies een kleinere schroefkop.",
   "box.grip": "Greep van de laatjes",
   "box.grip.slot": "Greepgat",
   "box.grip.notch": "Uitsparing boven",

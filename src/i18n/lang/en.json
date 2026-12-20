@@ -682,6 +682,8 @@
   "box.hang": "Hanging: screw head Ø (0 = none)",
   "box.hangTip": "Two keyholes at the top of the back: drive screws into the wall so the head stands out 4–5 mm, put the cabinet over them with the round part and pull it down. The drawers in front become 6 mm shorter so the head has room. For heavy contents use wall plugs and screws with a large head.",
   "box.hangSkip": "The top compartment is too low for the keyholes – make that row taller or choose a smaller screw head.",
+  "box.hangTipBox": "Two keyholes high up in the back wall: drive the screws into the wall so the heads stick out 4–5 mm, put the box on with the round part over them and pull it down. An insert gets 6 mm shorter at the back to leave room for the heads. For heavy contents use wall plugs and screws with large heads.",
+  "box.hangSkipBox": "The box is too low for the keyholes – make it taller or choose a smaller screw head.",
   "box.grip": "Drawer grip",
   "box.grip.slot": "Grip hole",
   "box.grip.notch": "Notch at the top",

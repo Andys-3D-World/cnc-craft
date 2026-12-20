@@ -682,6 +682,8 @@
   "box.hang": "Aufhängung: Schraubenkopf Ø (0 = keine)",
   "box.hangTip": "Zwei Schlüssellöcher oben in der Rückwand: Schrauben in die Wand drehen, dass der Kopf 4–5 mm heraussteht, Schrank mit dem runden Teil darüber setzen und nach unten ziehen. Die Schubladen davor werden 6 mm kürzer, damit der Kopf Platz hat. Für schwere Füllung lieber Dübel und Schrauben mit großem Kopf.",
   "box.hangSkip": "Das oberste Fach ist zu niedrig für die Schlüssellöcher – Reihe höher machen oder kleineren Schraubenkopf wählen.",
+  "box.hangTipBox": "Zwei Schlüssellöcher oben in der Rückwand: Schrauben so in die Wand drehen, dass der Kopf 4–5 mm heraussteht, Kiste mit dem runden Teil darüber setzen und nach unten ziehen. Ein Einsatz wird hinten 6 mm kürzer, damit die Köpfe Platz haben. Für schwere Füllung Dübel und Schrauben mit großem Kopf nehmen.",
+  "box.hangSkipBox": "Die Kiste ist zu niedrig für die Schlüssellöcher – Kiste höher machen oder kleineren Schraubenkopf wählen.",
   "box.grip": "Griff der Schubladen",
   "box.grip.slot": "Griffloch",
   "box.grip.notch": "Mulde oben",

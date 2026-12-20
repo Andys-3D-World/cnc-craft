@@ -861,6 +861,13 @@ fn raw_panels(o: &BoxOptions) -> Vec<Panel> {
     }
     panels.extend(insert_panels(o, &ty, w, d, h, t));
     if BASE_KINDS.contains(&ty.as_str()) {
+        // Aufhängung: zwei Schlüssellöcher oben in der Rückwand, bei einem und drei Vierteln der Innenbreite
+        if let Some(hd) = hang_of(o) {
+            let wi = w - 2.0 * t;
+            for x in [t + wi / 4.0, w - t - wi / 4.0] {
+                keyhole(&mut panels, x, [t, h - t], d, t, hd, "back");
+            }
+        }
         let card = card_holder(&panels, o, d, t);
         panels.extend(card);
     }
@@ -967,7 +974,9 @@ fn insert_panels(o: &BoxOptions, ty: &str, w: f64, d: f64, h: f64, t: f64) -> Ve
         Some(v) if v > 0.0 => mn(v, room - 0.5),
         _ => room - 0.5,
     };
-    let (lx, ly) = (w - 2.0 * t - 2.0 * c, d - 2.0 * t - 2.0 * c);
+    // Aufhängung: die Schraubenköpfe stehen hinten in die Kiste, der Einsatz wird dort 6 mm kürzer
+    let head = if hang_of(o).is_some() { 6.0 } else { 0.0 };
+    let (lx, ly) = (w - 2.0 * t - 2.0 * c, d - 2.0 * t - 2.0 * c - head);
     if hh < 3.0 * t || lx < 6.0 * t || ly < 6.0 * t {
         return vec![];
     }
@@ -1567,7 +1576,7 @@ fn kit_panels(o: &BoxOptions) -> Vec<Panel> {
             [0, cols - 1].iter().map(|&cl| { let (x0, x1) = edge(cl, cols, wi, &fc); (x0 + x1) / 2.0 }).collect()
         };
         for x in spots {
-            keyhole(&mut panels, x, [z0, z1], d, t, hd);
+            keyhole(&mut panels, x, [z0, z1], d, t, hd, "shelfBack");
         }
     }
     for r in 0..rows {
@@ -1777,7 +1786,7 @@ const HANG_CLEAR: f64 = 6.0;
 
 /// Schlüsselloch in der Rückwand (hinten, y = d − t … d) bei x: unten rund für den Schraubenkopf (Ø `hd` + 1 mm), darüber
 /// ein Schlitz für den Schaft, oben 4 mm unter dem Fachboden darüber. Passt es nicht ins Fach (zwischen z0 und z1): keins
-fn keyhole(panels: &mut [Panel], x: f64, [z0, z1]: [f64; 2], d: f64, t: f64, hd: f64) -> bool {
+fn keyhole(panels: &mut [Panel], x: f64, [z0, z1]: [f64; 2], d: f64, t: f64, hd: f64, wall: &str) -> bool {
     let r = (hd + 1.0) / 2.0;
     let sw = mx(3.0, hd * 0.5).min(2.0 * r - 1.0);
     let len = 2.0 * r;
@@ -1798,7 +1807,7 @@ fn keyhole(panels: &mut [Panel], x: f64, [z0, z1]: [f64; 2], d: f64, t: f64, hd:
         let a = PI * i as f64 / 12.0;
         pts.push([x + sw / 2.0 * cos(a), y, top - sw / 2.0 + sw / 2.0 * sin(a)]);
     }
-    for pn in panels.iter_mut().filter(|pn| pn.name == "shelfBack") {
+    for pn in panels.iter_mut().filter(|pn| pn.name == wall) {
         let Some(at) = pn.at else { continue };
         let (lx, ly, sn) = local(&at, [x, y, cz]);
         if sn > 0.0 && sn < t && lx > 0.0 && lx < pn.w && ly > 0.0 && ly < pn.h {
@@ -1875,6 +1884,11 @@ fn kit_base(panels: &mut [Panel], o: &BoxOptions, w: f64, d: f64, t: f64) -> Vec
 /// Kisten, die unten Kufen mit Füßen oder einen Sockel bekommen können (wie der Baukasten). Nicht bei Kisten, deren
 /// Trennwände im Boden stecken – deren Schlitze könnten auf die Zapfen treffen
 pub const BASE_KINDS: [&str; 10] = ["closed", "open", "handle", "planter", "lidbox", "pulltop", "slide", "hingetop", "coin", "tissue"];
+
+/// Schraubenkopf-Ø der Aufhängung, wenn sie gewählt ist (ab 3 mm)
+fn hang_of(o: &BoxOptions) -> Option<f64> {
+    o.hang.filter(|v| v.is_finite() && *v >= 3.0)
+}
 
 /// Breite der Stege am Etikettenhalter (mm)
 pub const CARD_BAR: f64 = 6.0;
@@ -2499,6 +2513,40 @@ pub(crate) mod tests {
         let width = |pn: &Panel| pn.pts.iter().map(|q| q.x).fold(f64::MIN, f64::max) - pn.pts.iter().map(|q| q.x).fold(f64::MAX, f64::min);
         assert!((width(&grown[2]) - width(&ps[2]) - 0.2).abs() < 0.01);
         assert!((width(&grown[0]) - width(&ps[0])).abs() < 1e-9);
+    }
+
+    /// ordinary boxes hang on two keyholes high up in the back wall; an insert gets shorter at the back for the heads
+    #[test]
+    fn ordinary_boxes_hang_on_keyholes() {
+        let t = 3.0;
+        let o = |kind: &str, hang: f64| BoxOptions { w: 200.0, d: 120.0, h: 80.0, t, finger: 10.0, kind: Some(kind.into()), lid: kind == "closed", hang: Some(hang), ..Default::default() };
+        for kind in BASE_KINDS {
+            let plain = raw_panels(&o(kind, 0.0));
+            let ps = raw_panels(&o(kind, 8.0));
+            let back = |v: &[Panel]| v.iter().find(|p| p.name == "back").unwrap().clone();
+            let (b0, b1) = (back(&plain), back(&ps));
+            let new: Vec<&Vec<Pt2>> = b1.holes.iter().flatten().filter(|h| !b0.holes.iter().flatten().any(|o| o == *h)).collect();
+            assert_eq!(new.len(), 2, "{kind}");
+            for h in &new {
+                // inside the plate, above the middle, below the top edge with its fingers
+                assert!(h.iter().all(|q| q.x > 2.0 * t && q.x < b1.w - 2.0 * t && q.y > b1.h / 2.0 && q.y < b1.h - t - 3.0), "{kind}");
+            }
+            // only the back changes
+            for (a, b) in plain.iter().zip(&ps) {
+                if a.name != "back" {
+                    assert_eq!(a, b, "{kind}: {}", a.name);
+                }
+            }
+        }
+        // the insert leaves 6 mm for the screw heads at the back
+        let ins = |hang: f64| {
+            let ps = raw_panels(&BoxOptions { ins_cols: Some(3.0), ins_rows: Some(2.0), ..o("open", hang) });
+            ps.iter().filter(|p| p.name == "insY").map(|p| p.w).fold(0.0, f64::max)
+        };
+        assert!((ins(0.0) - ins(8.0) - 6.0).abs() < 1e-9);
+        // too low: no keyholes
+        let low = raw_panels(&BoxOptions { h: 20.0, ..o("open", 8.0) });
+        assert!(low.iter().find(|p| p.name == "back").unwrap().holes.is_none());
     }
 
     /// card holder: spacer and frame stand outside the chosen wall, centred, below its top edge, and the pattern

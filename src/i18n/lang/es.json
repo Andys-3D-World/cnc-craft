@@ -682,6 +682,8 @@
   "box.hang": "Colgar: Ø de la cabeza del tornillo (0 = no)",
   "box.hangTip": "Dos agujeros de cerradura arriba en la trasera: atornilla en la pared dejando la cabeza 4–5 mm fuera, coloca el mueble con la parte redonda encima y tira hacia abajo. Los cajones de delante son 6 mm más cortos para que quepa la cabeza. Para contenidos pesados usa tacos y tornillos de cabeza grande.",
   "box.hangSkip": "El compartimento superior es demasiado bajo para los agujeros: haz esa fila más alta o elige una cabeza de tornillo más pequeña.",
+  "box.hangTipBox": "Dos ojos de cerradura arriba en la pared trasera: atornilla los tornillos en la pared de modo que la cabeza sobresalga 4–5 mm, coloca la caja con la parte redonda encima y tira hacia abajo. Un inserto se acorta 6 mm por detrás para dejar sitio a las cabezas. Para contenido pesado usa tacos y tornillos de cabeza grande.",
+  "box.hangSkipBox": "La caja es demasiado baja para los ojos de cerradura: hazla más alta o elige una cabeza de tornillo más pequeña.",
   "box.grip": "Tirador de los cajones",
   "box.grip.slot": "Agujero para el dedo",
   "box.grip.notch": "Muesca arriba",

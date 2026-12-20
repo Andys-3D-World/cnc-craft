@@ -682,6 +682,8 @@
   "box.hang": "Appendere: Ø testa della vite (0 = no)",
   "box.hangTip": "Due fori a serratura in alto nel retro: avvitare nel muro lasciando sporgere la testa di 4–5 mm, appoggiare il mobile con la parte tonda sopra e tirarlo giù. I cassetti davanti diventano 6 mm più corti per lasciare spazio alla testa. Per contenuti pesanti usare tasselli e viti a testa larga.",
   "box.hangSkip": "Lo scomparto superiore è troppo basso per i fori: rendi più alta quella fila o scegli una testa di vite più piccola.",
+  "box.hangTipBox": "Due asole a buco di serratura in alto nella parete posteriore: avvita le viti nel muro in modo che la testa sporga di 4–5 mm, appoggia la scatola con la parte rotonda sopra e tirala verso il basso. Un inserto diventa più corto di 6 mm sul retro per lasciare spazio alle teste. Per contenuti pesanti usa tasselli e viti a testa larga.",
+  "box.hangSkipBox": "La scatola è troppo bassa per le asole – rendila più alta o scegli una testa di vite più piccola.",
   "box.grip": "Maniglia dei cassetti",
   "box.grip.slot": "Foro per le dita",
   "box.grip.notch": "Incavo in alto",
