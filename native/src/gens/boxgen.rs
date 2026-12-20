@@ -277,8 +277,12 @@ struct Labels {
 /// Baukasten: Beschriftung je Schublade als Gravur auf der Front, unter dem Griffloch, mittig, höchstens `label_h` hoch;
 /// Reihenfolge der Fronten von oben links nach unten rechts
 fn drawer_labels(ps: &[Panel], o: &Opts) -> Result<Labels, crate::fontlib::Fail> {
-    let mut fronts: Vec<usize> = (0..ps.len()).filter(|&i| ps[i].name == "drPlate" && ps[i].at.is_some()).collect();
-    let key = |i: &usize| ps[*i].at.as_ref().map(|a| (a.o[2], a.o[0])).unwrap_or_default();
+    // Schubladenfronten und Leisten offener Fächer (beide liegen wie die Front: Schrift außen richtig herum)
+    let lip = |i: usize| ps[i].name == "kitLip";
+    let mut fronts: Vec<usize> = (0..ps.len()).filter(|&i| (ps[i].name == "drPlate" || lip(i)) && ps[i].at.is_some()).collect();
+    // Höhe des Fachbodens: die Leiste beginnt eine Brettstärke tiefer (ihre Zapfen stecken im Brett)
+    let foot = |i: usize| if lip(i) { ps[i].pts.iter().map(|q| q.y).filter(|y| *y > 1e-6).fold(f64::MAX, f64::min) } else { 0.0 };
+    let key = |i: &usize| ps[*i].at.as_ref().map(|a| (a.o[2] + foot(*i), a.o[0])).unwrap_or_default();
     // oben zuerst (z groß), dann von links (x klein); kleine Rechen-Unterschiede zählen als gleiche Reihe
     fronts.sort_by(|a, b| {
         let ((za, xa), (zb, xb)) = (key(a), key(b));
@@ -293,9 +297,11 @@ fn drawer_labels(ps: &[Panel], o: &Opts) -> Result<Labels, crate::fontlib::Fail>
         let margin = 2.5;
         // Platz unter dem Griffloch (ohne Griffloch: die ganze Front)
         // (eine Mulde oben steckt im Umriss: dessen Punkte zwischen Unter- und Oberkante)
-        let dip = pn.pts.iter().filter(|q| q.y > 1e-6 && q.y < pn.h - 1e-6 && q.x > 1e-6 && q.x < pn.w - 1e-6).map(|q| q.y);
+        // (bei der Leiste: über den Zapfen bis zur Oberkante)
+        let lo = foot(i);
+        let dip = pn.pts.iter().filter(|q| q.y > lo + 1e-6 && q.y < pn.h - 1e-6 && q.x > 1e-6 && q.x < pn.w - 1e-6).map(|q| q.y);
         let top = pn.holes.iter().flatten().flat_map(|h| h.iter().map(|q| q.y)).chain(dip).fold(pn.h, f64::min);
-        let room = top - 2.0 * margin;
+        let room = top - lo - 2.0 * margin;
         let wide = pn.w - 4.0 * margin;
         let p = crate::textshape::TextParams { height_mm: 10.0, ..crate::textshape::plate_params(txt, &o.label_font, o.label_bold, 140.0) };
         let (t, missing) = crate::fontlib::trace(&p, true)?;
@@ -309,7 +315,7 @@ fn drawer_labels(ps: &[Panel], o: &Opts) -> Result<Labels, crate::fontlib::Fail>
             out.small += 1;
             continue;
         }
-        let (dx, dy) = (pn.w / 2.0 - k * t.width / 2.0, margin + room / 2.0 - k * t.height / 2.0);
+        let (dx, dy) = (pn.w / 2.0 - k * t.width / 2.0, lo + margin + room / 2.0 - k * t.height / 2.0);
         let place = |l: &Vec<[f64; 2]>| -> Vec<[f64; 2]> { l.iter().map(|q| [dx + k * q[0], dy + k * q[1]]).collect() };
         let mut m = LabelMark { idx: i, lines: Vec::new(), area: Vec::new() };
         if t.closed.iter().any(|c| !c) {
@@ -623,7 +629,7 @@ impl Generator for BoxGen {
                 num(ui, tx.t("box.dry"), &mut o.dry, 1.0, 6.0, 1.0, "");
                 grip_fields(ui, tx, o);
             }
-            if o.cells.is_empty() || o.cells.contains('d') {
+            if o.cells.is_empty() || o.cells.contains('d') || (o.lip > 0.0 && o.cells.contains('o')) {
                 text(ui, tx.t("box.labels"), &mut o.labels, MAX_LABELS);
                 hint(ui, tx.t("box.labelsTip"));
                 if !o.labels.trim().is_empty() {
@@ -1020,6 +1026,27 @@ mod tests {
         assert!(o.warn.is_empty(), "{:?}", o.warn);
         assert_eq!(box_panels(&g.o.norm().calc()).iter().filter(|p| p.name == "kitLip").count(), 3);
         assert_eq!(serde_json::from_str::<Value>(&g.save()).unwrap()["lip"].as_f64(), Some(15.0));
+    }
+
+    /// lips of open cells are labelled too, in the same top-left-first order, above their tabs
+    #[test]
+    fn kit_lips_get_labels() {
+        let mut g = BoxGen::default();
+        // 2 × 2: top row drawer, open; bottom row open, drawer
+        g.load(r#"{"type":"kit","w":200,"d":120,"h":160,"rows":2,"cols":2,"cells":"dood","lip":20,"labels":"A, B, C, D"}"#);
+        let b = g.o.norm();
+        let ps = box_panels(&b.calc());
+        let l = drawer_labels(&ps, &b).unwrap();
+        assert_eq!(l.marks.len(), 4);
+        let names: Vec<&str> = l.marks.iter().map(|m| ps[m.idx].name.as_str()).collect();
+        assert_eq!(names, ["drPlate", "kitLip", "kitLip", "drPlate"]);
+        // the second label sits on the top-right lip, the third on the bottom-left one
+        let x = |m: &LabelMark| ps[m.idx].at.unwrap().o[0];
+        assert!(x(&l.marks[1]) > x(&l.marks[2]));
+        for m in l.marks.iter().filter(|m| ps[m.idx].name == "kitLip") {
+            let pn = &ps[m.idx];
+            assert!(m.lines.iter().flatten().all(|q| q[1] > 3.0 && q[1] < pn.h && q[0] > 0.0 && q[0] < pn.w), "label above the tabs, inside the lip");
+        }
     }
 
     /// the parts list groups equal parts, keeps every panel and names each kind once per size
