@@ -72,9 +72,9 @@ use serde_json::{json, Value};
 use std::sync::OnceLock;
 
 /// Alle Bauteile (Reihenfolge der Knöpfe)
-pub const COMPS: [&str; 21] = ["psu", "motors", "extdrv", "limits", "probe", "laser", "rotary", "spindle", "vevorSp", "modbus", "plasma", "air", "estop", "door", "display", "io", "latheAxes", "lathe", "latheHand", "atc", "atcDiy"];
+pub const COMPS: [&str; 22] = ["psu", "motors", "extdrv", "limits", "dualY", "probe", "laser", "rotary", "spindle", "vevorSp", "modbus", "plasma", "air", "estop", "door", "display", "io", "latheAxes", "lathe", "latheHand", "atc", "atcDiy"];
 /// "modbus" (Umrichter über RS485), "display" (Bildschirm), "io" (weitere Ein-/Ausgänge) … gibt es nur bei Boards, die es eintragen – sonst erscheint der Knopf nicht
-pub const OPTIONAL_COMPS: [&str; 9] = ["vevorSp", "modbus", "display", "io", "latheAxes", "lathe", "latheHand", "atc", "atcDiy"];
+pub const OPTIONAL_COMPS: [&str; 10] = ["dualY", "vevorSp", "modbus", "display", "io", "latheAxes", "lathe", "latheHand", "atc", "atcDiy"];
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Helfer für die Tabellen
@@ -1908,6 +1908,18 @@ fn pibot_ultra_hookups() -> Value {
   h["modbus"] = modbus_hookup(json!([{ "k": "wr.n.pu.mb" }]));
   h["display"] = oled_hookup("13", "14", json!([]));
   h["rotary"] = rotary_a("FluidNC", json!(["axes/a/steps_per_mm", "axes/a/max_rate_mm_per_min", "axes/a/acceleration_mm_per_sec2", "axes/a/motor0/standard_stepper:"]), "ma", "A");
+  // Zweiter Y-Motor (Y2) am Treiber A, eigener Endschalter an A− (IO37): FluidNC fährt beim Referenzieren jede Seite bis zu
+  // ihrem Schalter und richtet so das Portal gerade aus (motor1 unter y, Pins wie A in der Test-YAML von PiBot)
+  h["dualY"] = json!({
+    "comp": "dualY",
+    "parts": [motor_part("Y", "my", "bottom"), motor_part("Y2", "ma", "bottom"), switch_part("Y", "ly", "S", "G", "right"), switch_part("Y2", "la", "S", "G", "right")],
+    "steps": [{ "k": "wr.s.y2.mot", "p": { "conn": "A" } }, { "k": "wr.s.y2.lim", "p": { "sig": "A− IO37", "y": "Y− IO40", "gnd": "GND" } },
+      { "k": "wr.s.y2.yaml" }, { "k": "wr.s.y2.dir" }, { "k": "wr.s.y2.home" }],
+    "notes": [{ "k": "wr.n.y2.rot" }, { "k": "wr.n.pu.lim" }],
+    "pro": [{ "k": "wr.p.y2.pull" }],
+    "settings": ["axes/a: remove (A pins now drive Y2)", "axes/y/motor0/limit_neg_pin: gpio.40:low", "axes/y/motor1:", "limit_neg_pin: gpio.37:low", "hard_limits: true",
+      "pulloff_mm: 1.000", "standard_stepper:", "step_pin: I2SO.13", "direction_pin: I2SO.12", "disable_pin: I2SO.15"]
+  });
   // EXTRA IO: IO10 / IO15 als Schaltausgänge (M64/M65 P0/P1 in der Test-YAML) – Relais-Modul
   h["io"] = json!({
     "comp": "io",
