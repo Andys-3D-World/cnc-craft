@@ -201,6 +201,29 @@ fn magnet_warn(b: &Opts, ps: &[Panel], tx: &crate::texts::Texts) -> Vec<String> 
     }
 }
 
+/// eine Zeile der Teileliste: gleiche Teile (Name und Maß auf 0,1 mm) zusammengefasst, Maß mit dem längeren zuerst
+#[derive(Debug, PartialEq)]
+struct Part {
+    name: String,
+    w: f64,
+    h: f64,
+    n: usize,
+}
+
+/// Teileliste in der Reihenfolge, in der die Teile zuerst vorkommen
+fn parts_list(ps: &[Panel]) -> Vec<Part> {
+    let mut out: Vec<Part> = Vec::new();
+    for pn in ps {
+        let r = |v: f64| (v * 10.0).round() / 10.0;
+        let (w, h) = (r(pn.w.max(pn.h)), r(pn.w.min(pn.h)));
+        match out.iter_mut().find(|q| q.name == pn.name && q.w == w && q.h == h) {
+            Some(q) => q.n += 1,
+            None => out.push(Part { name: pn.name.clone(), w, h, n: 1 }),
+        }
+    }
+    out
+}
+
 /// Griffe der Schubladen (Texte box.grip.*)
 const GRIPS: [&str; 4] = ["slot", "notch", "knob", "none"];
 /// Arten mit Schubladen
@@ -668,6 +691,33 @@ impl Generator for BoxGen {
             num(ui, tx.t("box.tool"), &mut o.tool, 0.0, MAX, 0.5, "mm");
         }
         num(ui, tx.t("box.kerf"), &mut o.kerf, 0.0, MAX, 0.01, "mm");
+        // Teileliste: eingeklappt; gerechnet wird nur, wenn sie offen ist
+        super::form::card(ui, c.tx, "parts");
+        // über beide Spalten des Rasters (sonst rutscht die nächste Karte daneben)
+        super::form::wide(ui, "bx-parts", |ui| egui::CollapsingHeader::new(tx.t("box.parts.show")).id_salt("bx-parts").default_open(false).show(ui, |ui| {
+            let b = o.norm();
+            if !valid_sizes(&b) {
+                return;
+            }
+            let ps = box_panels(&b.calc());
+            let list = parts_list(&ps);
+            let mm1 = |v: f64| format!("{v:.1}").trim_end_matches(".0").to_string();
+            // je Zeile ein Text, der umbricht (eine Tabelle würde die Spalte breiter machen)
+            for (i, pt) in list.iter().enumerate() {
+                let key = format!("gen.3d.p.{}", pt.name);
+                let shown = tx.t(&key);
+                let shown = if shown == key { tx.tv("gen.3d.part", &[("n", (i + 1).to_string())]) } else { shown };
+                ui.add(egui::Label::new(format!("{} × {shown} · {} × {} mm", pt.n, mm1(pt.w), mm1(pt.h))).wrap());
+            }
+            let area: f64 = list.iter().map(|pt| pt.n as f64 * pt.w * pt.h).sum();
+            let bed = c.bed[0] * c.bed[1];
+            let mut sum = tx.tv("box.parts.sum", &[("n", ps.len().to_string()), ("a", format!("{:.2}", area / 1e6))]);
+            if bed > 0.0 {
+                sum.push_str(" · ");
+                sum.push_str(&tx.tv("box.parts.sheets", &[("n", ((area / bed).ceil() as usize).max(1).to_string()), ("w", to_fixed(c.bed[0], 0)), ("h", to_fixed(c.bed[1], 0))]));
+            }
+            ui.add(egui::Label::new(egui::RichText::new(sum).size(11.0).color(crate::theme::MUTED)).wrap());
+        }));
     }
     fn build(&self, c: &Ctx) -> Out {
         let (tx, b) = (c.tx, self.o.norm());
@@ -972,6 +1022,31 @@ mod tests {
         assert_eq!(serde_json::from_str::<Value>(&g.save()).unwrap()["lip"].as_f64(), Some(15.0));
     }
 
+    /// the parts list groups equal parts, keeps every panel and names each kind once per size
+    #[test]
+    fn parts_list_groups_equal_parts() {
+        let o = BoxGen::default().o.norm();
+        let ps = box_panels(&o.calc());
+        let list = parts_list(&ps);
+        assert_eq!(list.iter().map(|p| p.n).sum::<usize>(), ps.len());
+        assert!(list.iter().all(|p| p.w >= p.h));
+        // a kit with six equal drawers: every drawer part comes six times (or a multiple)
+        let mut g = BoxGen::default();
+        g.load(r#"{"type":"kit","rows":3,"cols":2,"cells":"dddddd"}"#);
+        let ps = box_panels(&g.o.norm().calc());
+        let list = parts_list(&ps);
+        assert_eq!(list.iter().map(|p| p.n).sum::<usize>(), ps.len());
+        // six fronts; the middle row is a little lower (a shelf on both sides), so two sizes
+        let fronts: Vec<&Part> = list.iter().filter(|p| p.name == "drPlate").collect();
+        assert_eq!(fronts.iter().map(|p| p.n).sum::<usize>(), 6);
+        assert_eq!(fronts.len(), 2);
+        // the same name with another size is its own row
+        let mut two = ps.clone();
+        two[0].w += 5.0;
+        assert_eq!(parts_list(&two).iter().map(|p| p.n).sum::<usize>(), ps.len());
+        assert!(parts_list(&two).len() >= list.len());
+    }
+
     #[test]
     fn old_lid_flag_picks_the_type_and_texts_exist() {
         let mut g = BoxGen::default();
@@ -980,7 +1055,7 @@ mod tests {
         g.load(r#"{"lid":true,"type":"nonsense"}"#);
         assert_eq!(g.o.kind, "closed");
         let mut keys: Vec<String> = TYPES.iter().flat_map(|k| [format!("box.type.{k}"), format!("box.tdesc.{k}")]).collect();
-        keys.extend(["box.type", "box.w", "box.d", "box.h", "box.inner", "box.t", "box.finger", "box.nx", "box.ny", "box.overhang", "box.shelves", "box.rows", "box.cols", "box.cells", "box.cell.d", "box.cell.o", "box.cell.l", "box.cell.r", "box.rowsz", "box.colsz", "box.rowsMm", "box.colsMm", "box.top", "box.top.none", "box.top.hinge", "box.top.lift", "box.toph", "box.drx", "box.dry", "gen.3d.p.drDiv", "box.base", "box.base.none", "box.base.feet", "box.base.plinth", "box.baseh", "box.magnet", "box.magnetTip", "box.magnetSkip", "box.labels", "box.labelsTip", "box.labelsSmall", "box.labelH", "box.hang", "box.hangTip", "box.hangSkip", "box.grip", "box.grip.slot", "box.grip.notch", "box.grip.knob", "box.grip.none", "box.knob", "box.knobTip", "box.stack", "box.stackTip", "box.cable", "box.cableTip", "box.cableSkip", "box.lip", "box.lipTip", "box.lipSkip", "gen.3d.p.kitLip", "gen.3d.p.kitPeg", "text.font", "text.bold", "ch.inner", "orn.inner.engrave", "orn.inner.score", "text.fontMissing", "text.fontLoadError", "nat.fontsMissing", "gen.3d.p.kitFoot", "gen.3d.p.kitPlinth", "gen.3d.p.kitStop", "box.cellsTip", "box.radius", "box.sides",
+        keys.extend(["box.type", "box.w", "box.d", "box.h", "box.inner", "box.t", "box.finger", "box.nx", "box.ny", "box.overhang", "box.shelves", "box.rows", "box.cols", "box.cells", "box.cell.d", "box.cell.o", "box.cell.l", "box.cell.r", "box.rowsz", "box.colsz", "box.rowsMm", "box.colsMm", "box.top", "box.top.none", "box.top.hinge", "box.top.lift", "box.toph", "box.drx", "box.dry", "gen.3d.p.drDiv", "box.base", "box.base.none", "box.base.feet", "box.base.plinth", "box.baseh", "box.magnet", "box.magnetTip", "box.magnetSkip", "box.labels", "box.labelsTip", "box.labelsSmall", "box.labelH", "box.hang", "box.hangTip", "box.hangSkip", "box.grip", "box.grip.slot", "box.grip.notch", "box.grip.knob", "box.grip.none", "box.knob", "box.knobTip", "box.stack", "box.stackTip", "box.cable", "box.cableTip", "box.cableSkip", "box.lip", "box.lipTip", "box.lipSkip", "gen.sec.parts", "box.parts.show", "box.parts.sum", "box.parts.sheets", "gen.3d.p.kitLip", "gen.3d.p.kitPeg", "text.font", "text.bold", "ch.inner", "orn.inner.engrave", "orn.inner.score", "text.fontMissing", "text.fontLoadError", "nat.fontsMissing", "gen.3d.p.kitFoot", "gen.3d.p.kitPlinth", "gen.3d.p.kitStop", "box.cellsTip", "box.radius", "box.sides",
             "box.tool", "box.kerf", "box.info", "box.hint", "box.tooSmall", "box.done", "box.dice.minH", "box.dice.angle", "fbx.err.toolThick"].map(String::from));
         assert!(crate::gens::boxkit::missing(&keys).is_empty(), "{:?}", crate::gens::boxkit::missing(&keys));
     }
