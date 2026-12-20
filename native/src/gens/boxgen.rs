@@ -42,10 +42,13 @@ struct Opts {
     colsz: Vec<f64>,
     top: String,
     toph: f64,
+    /// Baukasten: Fächer je Schublade nebeneinander und von vorne nach hinten (1 = keine Trennwand)
+    drx: f64,
+    dry: f64,
 }
 
 fn defaults() -> Opts {
-    Opts { w: 100.0, d: 80.0, h: 50.0, inner: false, t: 3.0, finger: 9.0, kerf: 0.1, kind: "closed".into(), nx: 1.0, ny: 2.0, overhang: 5.0, shelves: 2.0, radius: 15.0, sides: 6.0, tool: 0.0, rows: 3.0, cols: 2.0, cells: String::new(), rowsz: Vec::new(), colsz: Vec::new(), top: "none".into(), toph: 40.0 }
+    Opts { w: 100.0, d: 80.0, h: 50.0, inner: false, t: 3.0, finger: 9.0, kerf: 0.1, kind: "closed".into(), nx: 1.0, ny: 2.0, overhang: 5.0, shelves: 2.0, radius: 15.0, sides: 6.0, tool: 0.0, rows: 3.0, cols: 2.0, cells: String::new(), rowsz: Vec::new(), colsz: Vec::new(), top: "none".into(), toph: 40.0, drx: 1.0, dry: 1.0 }
 }
 
 pub struct BoxGen {
@@ -94,6 +97,9 @@ impl Opts {
         if !(o.toph.is_finite() && o.toph >= 0.0) {
             o.toph = 0.0;
         }
+        for v in [&mut o.drx, &mut o.dry] {
+            *v = 1f64.max(6f64.min(js_round(if v.is_finite() { *v } else { 1.0 })));
+        }
         if is_flex(&o.kind) || o.kind == "money" {
             o.tool = 0.0;
         }
@@ -124,6 +130,9 @@ impl Opts {
             colsz: Some(self.colsz.clone()),
             top: Some(self.top.clone()),
             toph: Some(self.toph),
+            // nur der Baukasten teilt seine Schubladen; eine einzelne Schublade bleibt wie sie ist
+            drx: (self.kind == "kit").then_some(self.drx),
+            dry: (self.kind == "kit").then_some(self.dry),
         }
     }
 }
@@ -307,6 +316,8 @@ impl Generator for BoxGen {
         }
         take_enum(&s, "top", &mut o.top, &KIT_TOPS);
         take_num(&s, "toph", &mut o.toph, 0.0, f64::MAX);
+        take_num(&s, "drx", &mut o.drx, 1.0, 6.0);
+        take_num(&s, "dry", &mut o.dry, 1.0, 6.0);
         if let Some(c) = s.get("cells").and_then(Value::as_str) {
             o.cells = c.chars().filter(|c| matches!(c, 'd' | 'o' | 'l' | 'r')).take(100).collect();
         }
@@ -323,7 +334,7 @@ impl Generator for BoxGen {
         json!({
             "w": o.w, "d": o.d, "h": o.h, "inner": o.inner, "t": o.t, "finger": o.finger, "lid": LIDDED.contains(&o.kind.as_str()), "kerf": o.kerf,
             "type": o.kind, "nx": o.nx, "ny": o.ny, "overhang": o.overhang, "shelves": o.shelves, "radius": o.radius, "sides": o.sides, "tool": o.tool,
-            "rows": o.rows, "cols": o.cols, "cells": o.cells, "rowsz": o.rowsz, "colsz": o.colsz, "top": o.top, "toph": o.toph,
+            "rows": o.rows, "cols": o.cols, "cells": o.cells, "rowsz": o.rowsz, "colsz": o.colsz, "top": o.top, "toph": o.toph, "drx": o.drx, "dry": o.dry,
         })
         .to_string()
     }
@@ -355,6 +366,10 @@ impl Generator for BoxGen {
             num(ui, tx.t("box.rows"), &mut o.rows, 1.0, 10.0, 1.0, "");
             num(ui, tx.t("box.cols"), &mut o.cols, 1.0, 10.0, 1.0, "");
             kit_cells(ui, tx, o);
+            if o.cells.is_empty() || o.cells.contains('d') {
+                num(ui, tx.t("box.drx"), &mut o.drx, 1.0, 6.0, 1.0, "");
+                num(ui, tx.t("box.dry"), &mut o.dry, 1.0, 6.0, 1.0, "");
+            }
             kit_sizes(ui, tx, o);
             pick(ui, tx, "bx-top", tx.t("box.top"), &mut o.top, &KIT_TOPS, "box.top.");
             if o.top != "none" {
@@ -473,7 +488,7 @@ mod tests {
         g.load(r#"{"lid":true,"type":"nonsense"}"#);
         assert_eq!(g.o.kind, "closed");
         let mut keys: Vec<String> = TYPES.iter().flat_map(|k| [format!("box.type.{k}"), format!("box.tdesc.{k}")]).collect();
-        keys.extend(["box.type", "box.w", "box.d", "box.h", "box.inner", "box.t", "box.finger", "box.nx", "box.ny", "box.overhang", "box.shelves", "box.rows", "box.cols", "box.cells", "box.cell.d", "box.cell.o", "box.cell.l", "box.cell.r", "box.rowsz", "box.colsz", "box.rowsMm", "box.colsMm", "box.top", "box.top.none", "box.top.hinge", "box.top.lift", "box.toph", "box.cellsTip", "box.radius", "box.sides",
+        keys.extend(["box.type", "box.w", "box.d", "box.h", "box.inner", "box.t", "box.finger", "box.nx", "box.ny", "box.overhang", "box.shelves", "box.rows", "box.cols", "box.cells", "box.cell.d", "box.cell.o", "box.cell.l", "box.cell.r", "box.rowsz", "box.colsz", "box.rowsMm", "box.colsMm", "box.top", "box.top.none", "box.top.hinge", "box.top.lift", "box.toph", "box.drx", "box.dry", "gen.3d.p.drDiv", "box.cellsTip", "box.radius", "box.sides",
             "box.tool", "box.kerf", "box.info", "box.hint", "box.tooSmall", "box.done", "box.dice.minH", "box.dice.angle", "fbx.err.toolThick"].map(String::from));
         assert!(crate::gens::boxkit::missing(&keys).is_empty(), "{:?}", crate::gens::boxkit::missing(&keys));
     }

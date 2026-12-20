@@ -160,13 +160,13 @@ fn motion(p: &Panel, at: &Place, t: f64, lo: V3, hi: V3) -> Move {
         }
         "slideLid" => Move::Shift(scale(norm(at.v), -0.85 * size(|q| q.y))),
         "lidOuter" | "lidInner" => Move::Shift([0.0, 0.0, 0.55 * (hi[2] - lo[2]) + 2.0 * t]),
-        "drBottom" | "drEnd" | "drSide" | "drPlate" => Move::Shift([0.0, -0.7 * (hi[1] - lo[1]), 0.0]),
+        "drBottom" | "drEnd" | "drSide" | "drDiv" | "drPlate" => Move::Shift([0.0, -0.7 * (hi[1] - lo[1]), 0.0]),
         _ => Move::Still,
     }
 }
 
 /// Gruppen, die zusammen aufgehen: jeder Klappdeckel und Schiebedeckel für sich, Stülpdeckel außen + innen zusammen,
-/// je Schrank-Schublade ihre Platten (sie kommen nacheinander: 1 Boden, 2 Stirnseiten, 2 Seiten, 1 Blende)
+/// je Schrank-Schublade ihre Platten (sie kommen nacheinander: 1 Boden, 2 Stirnseiten, 2 Seiten, beliebig viele Trennwände, 1 Blende)
 fn groups(ps: &[Panel], t: f64) -> (Vec<Option<usize>>, usize) {
     let mut out = Vec::with_capacity(ps.len());
     let mut n = 0;
@@ -184,7 +184,11 @@ fn groups(ps: &[Panel], t: f64) -> (Vec<Option<usize>>, usize) {
                 n - 1
             }),
             name if name.starts_with("dr") => {
-                let most = if matches!(name, "drEnd" | "drSide") { 2 } else { 1 };
+                let most = match name {
+                    "drEnd" | "drSide" => 2,
+                    "drDiv" => usize::MAX,
+                    _ => 1,
+                };
                 let full = drawer.as_ref().is_none_or(|(_, c)| c.get(name).copied().unwrap_or(0) >= most);
                 if full {
                     drawer = Some((n, Default::default()));
@@ -975,24 +979,26 @@ mod tests {
         assert!((ymin + 17.0).abs() < 1e-9);
     }
 
-    /// every cabinet drawer is its own group; two lid halves of a lift-off lid share one; the rest stays fixed
+    /// every cabinet drawer is its own group (with its dividers); two lid halves of a lift-off lid share one; the rest stays fixed
     #[test]
     fn drawers_and_lids_open_one_by_one() {
         let sq = json!([{ "x": 0, "y": 0 }, { "x": 30, "y": 0 }, { "x": 30, "y": 20 }, { "x": 0, "y": 20 }]);
         let at = json!({ "o": [0, 0, 0], "u": [1, 0, 0], "v": [0, 1, 0], "n": [0, 0, 1] });
-        let names = ["left", "drBottom", "drEnd", "drEnd", "drSide", "drSide", "drPlate", "drBottom", "drEnd", "drEnd", "drSide", "drSide", "drPlate", "lidOuter", "lidInner"];
+        let names = ["left", "drBottom", "drEnd", "drEnd", "drSide", "drSide", "drDiv", "drDiv", "drDiv", "drPlate", "drBottom", "drEnd", "drEnd", "drSide", "drSide", "drPlate", "lidOuter", "lidInner"];
         let ps = Value::Array(names.iter().map(|n| json!({ "name": n, "pts": sq, "at": at })).collect());
         let sc = Scene3::new_open(&ps, 2.0, 0.0, &[0.0, 1.0, 0.0]);
         assert_eq!(sc.groups(), 3);
         let g: Vec<Option<usize>> = (0..names.len()).map(|i| sc.group_of(i)).collect();
         assert_eq!(g[0], None);
-        assert!(g[1..7].iter().all(|x| *x == Some(0)));
-        assert!(g[7..13].iter().all(|x| *x == Some(1)));
-        assert_eq!((g[13], g[14]), (Some(2), Some(2)));
+        // the dividers of the first drawer go with it
+        assert!(g[1..10].iter().all(|x| *x == Some(0)));
+        assert!(g[10..16].iter().all(|x| *x == Some(1)));
+        assert_eq!((g[16], g[17]), (Some(2), Some(2)));
         // only the second drawer moved out (towards -y)
         let ymin = |panel: usize| sc.faces.iter().filter(|f| f.panel == panel).flat_map(|f| f.pts.iter().flatten()).fold(f64::MAX, |m, q| m.min(q[1]));
         assert!(ymin(1) > -1e-9);
-        assert!(ymin(7) < -1.0);
+        assert!(ymin(7) > -1e-9);
+        assert!(ymin(10) < -1.0);
     }
 
     /// a click picks the plate nearest to the eye at that point, not the one whose middle is nearest:

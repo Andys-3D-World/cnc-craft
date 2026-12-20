@@ -58,6 +58,11 @@ pub struct BoxOptions {
     pub top: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub toph: Option<f64>,
+    /// Baukasten: Fächer je Schublade nebeneinander (drx) und von vorne nach hinten (dry), je 1 … 6; fehlt: keine Trennwände
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drx: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dry: Option<f64>,
 }
 
 const BOX_TYPES: [&str; 27] = ["kit", "closed", "open", "lidbox", "slide", "tray", "traylid", "handle", "drawer", "shelf", "flex", "flexcup", "lantern", "coin", "tissue", "bird", "planter", "scoop", "hex", "dice", "cabinet", "pulltop", "hingetop", "hingeduo", "jewel", "money", "slidebook"];
@@ -494,7 +499,9 @@ fn raw_panels(o: &BoxOptions) -> Vec<Panel> {
     find(&mut panels, "right").at = Some(along(w - t, 0.0, 0.0));
 
     let (wi, di, hi) = (w - 2.0 * t, d - 2.0 * t, h - t);
-    if ty == "tray" || ty == "traylid" || ty == "jewel" || ty == "hingeduo" {
+    // Baukasten-Schublade mit Fächern: Trennwände wie beim Tablett (nur wenn der Baukasten sie verlangt)
+    let drawer_div = ty == "drawer" && (o.drx.unwrap_or(1.0) > 1.0 || o.dry.unwrap_or(1.0) > 1.0);
+    if ty == "tray" || ty == "traylid" || ty == "jewel" || ty == "hingeduo" || drawer_div {
         let duo = ty == "hingeduo";
         let nx = if duo { 1.0 } else { mx(0.0, mn(20.0, js_round(o.nx.unwrap_or(1.0)))) };
         let ny = if duo { 0.0 } else { mx(0.0, mn(20.0, js_round(o.ny.unwrap_or(1.0)))) };
@@ -1165,6 +1172,12 @@ pub fn kit_grid(o: &BoxOptions) -> (usize, usize) {
     (n(o.rows), n(o.cols))
 }
 
+/// Baukasten: Fächer je Schublade (nebeneinander, von vorne nach hinten), je 1 … 6
+pub fn kit_drawer_parts(o: &BoxOptions) -> (usize, usize) {
+    let n = |v: Option<f64>| mx(1.0, mn(6.0, js_round(v.unwrap_or(1.0)))) as usize;
+    (n(o.drx), n(o.dry))
+}
+
 /// Baukasten: was im Fach (Reihe von oben, Spalte von links) ist: 'd' Schublade (auch wenn nichts angegeben),
 /// 'o' offen, 'l' / 'r' Tür mit Scharnier links / rechts
 pub fn kit_cell(o: &BoxOptions, row: usize, col: usize) -> char {
@@ -1263,12 +1276,29 @@ fn kit_panels(o: &BoxOptions) -> Vec<Panel> {
             if mn(mn(dw, dd), dh) <= 3.0 * t {
                 continue;
             }
-            let drawer = raw_panels(&BoxOptions { inner: false, kind: Some("drawer".into()), w: dw, d: dd, h: dh, overhang: Some(0.0), ..o.clone() });
+            let (fx, fy) = kit_drawer_parts(o);
+            let div = if fx > 1 || fy > 1 { (Some(fx as f64), Some(fy as f64)) } else { (None, None) };
+            let drawer = raw_panels(&BoxOptions {
+                inner: false,
+                kind: Some("drawer".into()),
+                w: dw,
+                d: dd,
+                h: dh,
+                overhang: Some(0.0),
+                nx: Some((fy - 1) as f64),
+                ny: Some((fx - 1) as f64),
+                rowsz: None,
+                colsz: None,
+                drx: div.0,
+                dry: div.1,
+                ..o.clone()
+            });
             let name = |n: &str| match n {
                 "bottom" => "drBottom",
                 "front" | "back" => "drEnd",
                 "left" | "right" => "drSide",
                 "blende" => "drPlate",
+                "divX" | "divY" => "drDiv",
                 x => x,
             }
             .to_string();
@@ -1681,6 +1711,38 @@ pub(crate) mod tests {
         let low = raw_panels(&BoxOptions { toph: Some(10.0), ..base.clone() });
         assert!(!low.iter().any(|p| p.name == "hingeLid"));
         assert_eq!(low.len(), raw_panels(&BoxOptions { top: None, ..base.clone() }).len());
+    }
+
+    /// drawers of the kit can be split into compartments; the dividers stand inside their drawer and slot into its walls
+    #[test]
+    fn kit_drawers_get_dividers() {
+        let base: BoxOptions = serde_json::from_value(serde_json::json!({ "w": 160, "d": 120, "h": 100, "inner": false, "t": 3, "finger": 9, "lid": false,
+            "kerf": 0, "type": "kit", "rows": 2, "cols": 2, "cells": "dddo" })).unwrap();
+        let plain = raw_panels(&base);
+        assert!(!plain.iter().any(|p| p.name == "drDiv"));
+        // one compartment each way is the same as no setting at all
+        assert_eq!(raw_panels(&BoxOptions { drx: Some(1.0), dry: Some(1.0), ..base.clone() }), plain);
+        let ps = raw_panels(&BoxOptions { drx: Some(3.0), dry: Some(2.0), ..base.clone() });
+        let divs: Vec<&Panel> = ps.iter().filter(|p| p.name == "drDiv").collect();
+        // three drawers, each with 2 dividers side by side and 1 from front to back
+        assert_eq!(divs.len(), 9);
+        let world = |at: &Place, q: &Pt2, s: f64| [0, 1, 2].map(|k| at.o[k] + at.u[k] * q.x + at.v[k] * q.y + at.n[k] * s);
+        let bottoms: Vec<&Panel> = ps.iter().filter(|p| p.name == "drBottom").collect();
+        assert_eq!(bottoms.len(), 3);
+        for d in divs {
+            let at = d.at.as_ref().unwrap();
+            let pts: Vec<V3> = d.pts.iter().map(|q| world(at, q, 1.5)).collect();
+            let inside_one = bottoms.iter().any(|b| {
+                let bat = b.at.as_ref().unwrap();
+                let corners: Vec<V3> = b.pts.iter().map(|q| world(bat, q, 0.0)).collect();
+                let lo = |k: usize| corners.iter().map(|c| c[k]).fold(f64::INFINITY, f64::min);
+                let hi = |k: usize| corners.iter().map(|c| c[k]).fold(f64::NEG_INFINITY, f64::max);
+                pts.iter().all(|q| q[0] >= lo(0) - 1e-6 && q[0] <= hi(0) + 1e-6 && q[1] >= lo(1) - 1e-6 && q[1] <= hi(1) + 1e-6 && q[2] >= lo(2) + 3.0 - 1e-6)
+            });
+            assert!(inside_one, "divider {pts:?} is not inside a drawer");
+        }
+        // the drawer walls got the slots for the divider tabs
+        assert!(ps.iter().filter(|p| p.name == "drSide" || p.name == "drEnd").all(|p| p.holes.as_ref().is_some_and(|h| !h.is_empty())));
     }
 
     /// the cabinet top is also the floor of the top box: every point of its edge strips belongs to exactly one plate
