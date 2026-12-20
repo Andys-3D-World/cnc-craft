@@ -850,6 +850,25 @@ fn raw_panels(o: &BoxOptions) -> Vec<Panel> {
         panels.extend(ramps);
     }
     panels.extend(insert_panels(o, &ty, w, d, h, t));
+    if BASE_KINDS.contains(&ty.as_str()) {
+        // Füße/Sockel: Abflusslöcher des Pflanzkastens, die näher als eine Brettstärke an ein Zapfenloch kämen, fallen weg
+        let before = panels.iter().find(|p| p.name == "bottom").and_then(|p| p.holes.as_ref()).map_or(0, Vec::len);
+        let base = base_under(&mut panels, o, w, d, t, "bottom");
+        if !base.is_empty() {
+            let bot = find(&mut panels, "bottom");
+            if let Some(hs) = bot.holes.as_mut() {
+                let bb = |h: &Vec<Pt2>| h.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, q| [b[0].min(q.x), b[1].min(q.y), b[2].max(q.x), b[3].max(q.y)]);
+                let tabs: Vec<[f64; 4]> = hs[before..].iter().map(bb).collect();
+                let near = |a: [f64; 4]| tabs.iter().any(|b| a[0] < b[2] + t && b[0] < a[2] + t && a[1] < b[3] + t && b[1] < a[3] + t);
+                let mut k = 0;
+                hs.retain(|h| {
+                    k += 1;
+                    k > before || !near(bb(h))
+                });
+            }
+        }
+        panels.extend(base);
+    }
     if ty == "lidbox" || ty == "traylid" || ty == "pulltop" {
         let c = 0.2;
         panels.push(Panel { at: Some(flat(0.0, 0.0, h)), ..panel("lidOuter", w, d, rect(0.0, 0.0, w, d)) });
@@ -1786,6 +1805,15 @@ fn kit_magnet(panels: &mut [Panel], door: &mut Panel, o: &BoxOptions, cell: char
 /// Baukasten unten: zwei Kufen mit Füßen (Bogen dazwischen) oder ein Sockel-Rahmen, 4 Brettstärken eingerückt, mit Zapfen
 /// von unten im Schrankboden. Zu niedrig (unter 2 Brettstärken): nichts
 fn kit_base(panels: &mut [Panel], o: &BoxOptions, w: f64, d: f64, t: f64) -> Vec<Panel> {
+    base_under(panels, o, w, d, t, "shelfEnd")
+}
+
+/// Kisten, die unten Kufen mit Füßen oder einen Sockel bekommen können (wie der Baukasten). Nicht bei Kisten, deren
+/// Trennwände im Boden stecken – deren Schlitze könnten auf die Zapfen treffen
+pub const BASE_KINDS: [&str; 10] = ["closed", "open", "handle", "planter", "lidbox", "pulltop", "slide", "hingetop", "coin", "tissue"];
+
+/// Kufen oder Sockel unter der Platte `bottom` (unterste Platte, z 0 … t), siehe `kit_base`
+fn base_under(panels: &mut [Panel], o: &BoxOptions, w: f64, d: f64, t: f64, bottom: &str) -> Vec<Panel> {
     let kind = o.base.as_deref().unwrap_or("none");
     let bh = o.baseh.unwrap_or(15.0);
     let e = 4.0 * t;
@@ -1795,7 +1823,7 @@ fn kit_base(panels: &mut [Panel], o: &BoxOptions, w: f64, d: f64, t: f64) -> Vec
     }
     // Schrankboden: das Endbrett unten (z 0 … t)
     let Some(bi) = panels.iter().position(|pn| {
-        pn.name == "shelfEnd"
+        pn.name == bottom
             && pn.at.as_ref().is_some_and(|at| {
                 let (x, y, sn) = local(at, [w / 2.0, d / 2.0, t / 2.0]);
                 sn > 0.0 && sn < t && x > 0.0 && x < pn.w && y > 0.0 && y < pn.h
@@ -2370,6 +2398,37 @@ pub(crate) mod tests {
         let width = |pn: &Panel| pn.pts.iter().map(|q| q.x).fold(f64::MIN, f64::max) - pn.pts.iter().map(|q| q.x).fold(f64::MAX, f64::min);
         assert!((width(&grown[2]) - width(&ps[2]) - 0.2).abs() < 0.01);
         assert!((width(&grown[0]) - width(&ps[0])).abs() < 1e-9);
+    }
+
+    /// feet and plinth also under ordinary boxes: they sit under the bottom with their tabs in it, and the drain
+    /// holes of a planter give way to the tab holes
+    #[test]
+    fn ordinary_boxes_get_feet_or_a_plinth() {
+        let o = |kind: &str, base: &str| BoxOptions { w: 200.0, d: 120.0, h: 80.0, t: 3.0, finger: 10.0, kind: Some(kind.into()), lid: kind == "closed", base: Some(base.into()), baseh: Some(20.0), ..Default::default() };
+        for kind in BASE_KINDS {
+            let plain = raw_panels(&o(kind, "none"));
+            for (base, name, n) in [("feet", "kitFoot", 2), ("plinth", "kitPlinth", 4)] {
+                let ps = raw_panels(&o(kind, base));
+                let parts: Vec<&Panel> = ps.iter().filter(|p| p.name == name).collect();
+                assert_eq!(parts.len(), n, "{kind}/{base}");
+                assert!(parts.iter().all(|p| p.at.unwrap().o[2] < 0.0), "{kind}/{base}: below the box");
+                let holes = |v: &[Panel]| v.iter().find(|p| p.name == "bottom").unwrap().holes.as_ref().map_or(0, Vec::len);
+                assert!(holes(&ps) + if kind == "planter" { 8 } else { 0 } > holes(&plain), "{kind}/{base}: no tab holes");
+                // no two holes in the bottom come closer than a board thickness
+                let bot = ps.iter().find(|p| p.name == "bottom").unwrap();
+                let bb = |h: &Vec<Pt2>| h.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, q| [b[0].min(q.x), b[1].min(q.y), b[2].max(q.x), b[3].max(q.y)]);
+                let hs: Vec<[f64; 4]> = bot.holes.iter().flatten().map(bb).collect();
+                for i in 0..hs.len() {
+                    for j in i + 1..hs.len() {
+                        let (a, b) = (hs[i], hs[j]);
+                        let g = 3.0 - 1e-6;
+                        assert!(!(a[0] < b[2] + g && b[0] < a[2] + g && a[1] < b[3] + g && b[1] < a[3] + g), "{kind}/{base}: holes closer than a board thickness");
+                    }
+                }
+            }
+        }
+        // a box type with dividers in the bottom gets nothing
+        assert!(!raw_panels(&o("tray", "feet")).iter().any(|p| p.name == "kitFoot"));
     }
 
     /// the loose insert: pieces cross at half height, the slots line up, everything stays inside the box with

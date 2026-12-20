@@ -2,7 +2,7 @@
 //! panels_to_bed), Rechnung `box_panels()` aus src-tauri/src/boxgen.rs. 3D-Ansicht der fertigen Kiste: gens/box3d.rs.
 use super::boxkit::{hint, panel_parts};
 use super::{check, num, pick, take_bool, take_enum, take_num, take_text, text, Ctx, Generator, Layout, Line, Out};
-use crate::boxgen::{box_panels, dice_angle, dice_min_height, fit_kerfs, fit_test_panels, outer_size, pattern_spots, insert_room, BoxOptions, Panel};
+use crate::boxgen::{box_panels, dice_angle, dice_min_height, fit_kerfs, fit_test_panels, outer_size, pattern_spots, insert_room, BoxOptions, Panel, BASE_KINDS};
 use crate::jsmath::{js_num, js_round, to_fixed};
 use eframe::egui;
 use serde_json::{json, Value};
@@ -241,8 +241,8 @@ impl Opts {
             // nur der Baukasten teilt seine Schubladen; eine einzelne Schublade bleibt wie sie ist
             drx: (self.kind == "kit").then_some(self.drx),
             dry: (self.kind == "kit").then_some(self.dry),
-            base: (self.kind == "kit").then(|| self.base.clone()),
-            baseh: (self.kind == "kit").then_some(self.baseh),
+            base: (self.kind == "kit" || BASE_KINDS.contains(&self.kind.as_str())).then(|| self.base.clone()),
+            baseh: (self.kind == "kit" || BASE_KINDS.contains(&self.kind.as_str())).then_some(self.baseh),
             magnet: (self.kind == "kit").then_some(self.magnet),
             hang: (self.kind == "kit").then_some(self.hang),
             cable: (self.kind == "kit").then_some(self.cable),
@@ -1034,6 +1034,12 @@ impl Generator for BoxGen {
         if k == "hex" {
             num(ui, tx.t("box.sides"), &mut o.sides, 3.0, 12.0, 1.0, "");
         }
+        if BASE_KINDS.contains(&k.as_str()) {
+            pick(ui, tx, "bx-base", tx.t("box.base"), &mut o.base, &KIT_BASES, "box.base.");
+            if o.base != "none" {
+                num(ui, tx.t("box.baseh"), &mut o.baseh, 0.0, MAX, 1.0, "mm");
+            }
+        }
         if insert_room(&k, 100.0, 3.0).is_some() {
             super::form::card(ui, c.tx, "insert");
             num(ui, tx.t("box.insCols"), &mut o.ins_cols, 1.0, 10.0, 1.0, "");
@@ -1617,6 +1623,26 @@ mod tests {
         // broken points in a file are not taken
         empty.load(r#"{"pattern":"own","patternOwn":[[0,0],[9,9],[0.1,0.2]]}"#);
         assert!(empty.o.pat_own.is_empty());
+    }
+
+    /// feet under an ordinary box: offered, saved, built without warnings and shown below the box in 3D
+    #[test]
+    fn ordinary_box_with_feet_builds_cleanly() {
+        let tx = Texts::new("de");
+        let mut g = BoxGen::default();
+        for kind in BASE_KINDS {
+            g.load(&format!(r#"{{"type":"{kind}","w":180,"d":120,"h":80,"base":"feet","baseh":18}}"#));
+            assert_eq!(g.o.norm().calc().base.as_deref(), Some("feet"), "{kind}");
+            let out = g.build(&ctx(&tx));
+            assert!(out.warn.is_empty(), "{kind}: {:?}", out.warn);
+            assert!(box_panels(&g.o.norm().calc()).iter().any(|p| p.name == "kitFoot"), "{kind}");
+        }
+        let mut again = BoxGen::default();
+        again.load(&g.save());
+        assert_eq!((again.o.base.as_str(), again.o.baseh), ("feet", 18.0));
+        // a type without it: not passed on
+        g.load(r#"{"type":"tray","base":"feet"}"#);
+        assert!(g.o.norm().calc().base.is_none());
     }
 
     /// the insert is saved, builds without warnings, only reaches box types with room for it, and warns when the
