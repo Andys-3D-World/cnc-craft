@@ -13,6 +13,9 @@ use std::path::PathBuf;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+/// gemerkte Ansicht der Einstellungsdatei: "simple" (Standard) oder "text"
+const VIEW_KEY: &str = "cnc_craft_fluidnc_cfg_view";
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Kind {
     Read,
@@ -50,6 +53,10 @@ pub struct FnCfg {
     status: Option<(String, bool)>,
     /// zuletzt FluidNC verbunden: Karte bleibt beim kurzen Trennen sichtbar
     seen: bool,
+    /// Ansicht „Als Text“ statt der einfachen Ansicht
+    text_view: bool,
+    simple: crate::fncfgsimple::Simple,
+    view_loaded: bool,
 }
 
 impl FnCfg {
@@ -260,6 +267,12 @@ impl App {
         let changed = self.sp.fc.changed();
         let issues = fncfg::issues(&self.sp.fc.text);
         let mut act: Option<&str> = None;
+        // zuletzt gewählte Ansicht (einfach / als Text) einmal laden
+        if !self.sp.fc.view_loaded {
+            self.sp.fc.view_loaded = true;
+            self.sp.fc.text_view = crate::settings::Settings::load().get(VIEW_KEY).as_deref() == Some("text");
+        }
+        let mut view_pick: Option<bool> = None;
         let title = if self.sp.fc.name.is_empty() { "config.yaml".to_string() } else { self.sp.fc.name.trim_start_matches('/').to_string() };
         look::section(ui, &mut self.icons, "file", &tx.tv("fc.title", &[("name", title)]), |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
@@ -309,17 +322,36 @@ impl App {
                 }
                 let lines = self.sp.fc.text.lines().count();
                 let info = if changed { tx.tv("fc.changed", &[("n", lines.to_string())]) } else { tx.tv("fc.unchanged", &[("n", lines.to_string())]) };
-                emotext_label(ui, &info, if changed { theme::WARNING } else { MUTED });
-                ui.add_space(6.0);
-                egui::ScrollArea::vertical().id_salt("fc-edit").max_height(460.0).show(ui, |ui| {
-                    ui.add_enabled(
-                        !busy,
-                        egui::TextEdit::multiline(&mut self.sp.fc.text).font(theme::mono(11.5)).code_editor().desired_width(f32::INFINITY).desired_rows(18).lock_focus(true),
-                    );
+                // Ansicht: einfach (Felder und Schalter) oder die ganze Datei als Text
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    for (tv, k) in [(false, "fs.view.simple"), (true, "fs.view.text")] {
+                        if crate::fncfgsimple::chip(ui, &tx.t(k), self.sp.fc.text_view == tv, true).clicked() && self.sp.fc.text_view != tv {
+                            self.sp.fc.text_view = tv;
+                            view_pick = Some(tv);
+                        }
+                    }
+                    ui.add_space(10.0);
+                    emotext_label(ui, &info, if changed { theme::WARNING } else { MUTED });
                 });
+                ui.add_space(8.0);
+                if self.sp.fc.text_view {
+                    egui::ScrollArea::vertical().id_salt("fc-edit").max_height(460.0).show(ui, |ui| {
+                        ui.add_enabled(
+                            !busy,
+                            egui::TextEdit::multiline(&mut self.sp.fc.text).font(theme::mono(11.5)).code_editor().desired_width(f32::INFINITY).desired_rows(18).lock_focus(true),
+                        );
+                    });
+                } else {
+                    let fc = &mut self.sp.fc;
+                    crate::fncfgsimple::show(ui, &tx, &mut fc.text, &mut fc.simple, !busy);
+                }
             }
         });
         ui.add_space(10.0);
+        if let Some(tv) = view_pick {
+            crate::rpanel::store_keys(self, &[(VIEW_KEY, if tv { "text" } else { "simple" }.to_string())]);
+        }
         match act {
             Some("read") => {
                 if changed {
