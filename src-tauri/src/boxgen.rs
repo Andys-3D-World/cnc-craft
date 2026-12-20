@@ -107,6 +107,13 @@ pub struct BoxOptions {
     /// Platte mit Gravur und die Höhe des Streifens, den das Muster dort für die Schrift freilässt
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pattern_keep: Option<(String, f64)>,
+    /// loser Einsatz mit Fächern: Fächer nebeneinander (x) und hintereinander (y), Höhe (0 / fehlt: bis unter den Deckel)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ins_cols: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ins_rows: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ins_h: Option<f64>,
 }
 
 const BOX_TYPES: [&str; 27] = ["kit", "closed", "open", "lidbox", "slide", "tray", "traylid", "handle", "drawer", "shelf", "flex", "flexcup", "lantern", "coin", "tissue", "bird", "planter", "scoop", "hex", "dice", "cabinet", "pulltop", "hingetop", "hingeduo", "jewel", "money", "slidebook"];
@@ -842,12 +849,69 @@ fn raw_panels(o: &BoxOptions) -> Vec<Panel> {
         let ramps = dice_ramps(&mut panels, t, f);
         panels.extend(ramps);
     }
+    panels.extend(insert_panels(o, &ty, w, d, h, t));
     if ty == "lidbox" || ty == "traylid" || ty == "pulltop" {
         let c = 0.2;
         panels.push(Panel { at: Some(flat(0.0, 0.0, h)), ..panel("lidOuter", w, d, rect(0.0, 0.0, w, d)) });
         panels.push(Panel { at: Some(flat(t + c, t + c, h - t)), ..panel("lidInner", wi - 2.0 * c, di - 2.0 * c, rect(0.0, 0.0, wi - 2.0 * c, di - 2.0 * c)) });
     }
     panels
+}
+
+/// Kisten, in die ein loser Einsatz passt, und die Höhe über dem Boden bis unter den Deckel. Nicht bei Klappdeckeln
+/// (der Deckel schwenkt hinten in die Kiste) und nicht bei Kisten mit eigenen Wänden innen
+pub fn insert_room(ty: &str, h: f64, t: f64) -> Option<f64> {
+    Some(match ty {
+        "closed" | "lidbox" | "pulltop" => h - 2.0 * t,
+        "open" => h - t,
+        // der Schiebedeckel läuft über die niedrigere Front
+        "slide" => h - 4.0 * t - 0.3,
+        _ => return None,
+    })
+}
+
+/// loser Einsatz mit Fächern zum Hineinstellen: Trennwände, die sich über Kreuz halb ineinanderstecken (die längs
+/// geschlitzt von oben, die quer von unten). Gibt es nur in einer Richtung Fächer, halten zwei Stege an den Enden
+/// die Trennwände aufrecht. Ringsum 0,5 mm Luft zu den Wänden
+fn insert_panels(o: &BoxOptions, ty: &str, w: f64, d: f64, h: f64, t: f64) -> Vec<Panel> {
+    let n = |v: Option<f64>| mx(1.0, mn(10.0, js_round(v.unwrap_or(1.0)))) as usize;
+    let (cols, rows) = (n(o.ins_cols), n(o.ins_rows));
+    let Some(room) = insert_room(ty, h, t) else { return vec![] };
+    if cols < 2 && rows < 2 {
+        return vec![];
+    }
+    let c = 0.5;
+    let hh = match o.ins_h {
+        Some(v) if v > 0.0 => mn(v, room - 0.5),
+        _ => room - 0.5,
+    };
+    let (lx, ly) = (w - 2.0 * t - 2.0 * c, d - 2.0 * t - 2.0 * c);
+    if hh < 3.0 * t || lx < 6.0 * t || ly < 6.0 * t {
+        return vec![];
+    }
+    let split = |l: f64, k: usize| -> Vec<f64> { if k > 1 { (1..k).map(|i| l * i as f64 / k as f64).collect() } else { vec![1.5 * t, l - 1.5 * t] } };
+    let (xs, ys) = (split(lx, cols), split(ly, rows));
+    let (half, s) = (hh / 2.0, t / 2.0);
+    let mut out = vec![];
+    // längs (entlang X): Schlitze von oben an den Stellen der Querwände
+    let mut px = vec![p(0.0, 0.0), p(lx, 0.0), p(lx, hh)];
+    for &x in xs.iter().rev() {
+        px.extend([p(x + s, hh), p(x + s, half), p(x - s, half), p(x - s, hh)]);
+    }
+    px.push(p(0.0, hh));
+    for &y in &ys {
+        out.push(Panel { at: Some(across(t + c, t + c + y - s, t)), ..panel("insX", lx, hh, px.clone()) });
+    }
+    // quer (entlang Y): Schlitze von unten
+    let mut py = vec![p(0.0, 0.0)];
+    for &y in &ys {
+        py.extend([p(y - s, 0.0), p(y - s, half), p(y + s, half), p(y + s, 0.0)]);
+    }
+    py.extend([p(ly, 0.0), p(ly, hh), p(0.0, hh)]);
+    for &x in &xs {
+        out.push(Panel { at: Some(along(t + c + x - s, t + c, t)), ..panel("insY", ly, hh, py.clone()) });
+    }
+    out
 }
 
 /// Halbrunde Griffmulde oben in der Mitte einer Platte mit glatter Oberkante
@@ -2306,6 +2370,47 @@ pub(crate) mod tests {
         let width = |pn: &Panel| pn.pts.iter().map(|q| q.x).fold(f64::MIN, f64::max) - pn.pts.iter().map(|q| q.x).fold(f64::MAX, f64::min);
         assert!((width(&grown[2]) - width(&ps[2]) - 0.2).abs() < 0.01);
         assert!((width(&grown[0]) - width(&ps[0])).abs() < 1e-9);
+    }
+
+    /// the loose insert: pieces cross at half height, the slots line up, everything stays inside the box with
+    /// clearance and below the lid; one direction only gets two end rails; boxes with a hinged lid get none
+    #[test]
+    fn insert_pieces_cross_and_fit_inside() {
+        let o = |kind: &str, cols: f64, rows: f64| BoxOptions { w: 200.0, d: 120.0, h: 80.0, t: 3.0, finger: 10.0, kind: Some(kind.into()), lid: kind == "closed", ins_cols: Some(cols), ins_rows: Some(rows), ..Default::default() };
+        let count = |ps: &[Panel], n: &str| ps.iter().filter(|p| p.name == n).count();
+        let ps = raw_panels(&o("closed", 4.0, 3.0));
+        assert_eq!((count(&ps, "insY"), count(&ps, "insX")), (3, 2));
+        let room = insert_room("closed", 80.0, 3.0).unwrap();
+        for pn in ps.iter().filter(|p| p.name.starts_with("ins")) {
+            let a = pn.at.unwrap();
+            // inside the walls with 0.5 mm air, standing on the bottom, below the lid
+            let (x0, y0) = (a.o[0], a.o[1]);
+            let (x1, y1) = (x0 + a.u[0] * pn.w + a.n[0] * 3.0, y0 + a.u[1] * pn.w + a.n[1] * 3.0);
+            assert!(x0 >= 3.5 - 1e-9 && y0 >= 3.5 - 1e-9 && x1 <= 196.5 + 1e-9 && y1 <= 116.5 + 1e-9, "{} {x0} {y0} {x1} {y1}", pn.name);
+            assert_eq!(a.o[2], 3.0);
+            assert!(pn.h <= room - 0.5 + 1e-9);
+            // slots reach exactly half the height
+            let ys: Vec<f64> = pn.pts.iter().map(|q| q.y).filter(|y| *y > 1e-9 && *y < pn.h - 1e-9).collect();
+            assert!(!ys.is_empty() && ys.iter().all(|y| (y - pn.h / 2.0).abs() < 1e-9), "{}", pn.name);
+        }
+        // every crossing: the slot of the long piece sits where the cross piece stands (and the other way round)
+        let long = ps.iter().find(|p| p.name == "insX").unwrap();
+        for cross in ps.iter().filter(|p| p.name == "insY") {
+            let x = cross.at.unwrap().o[0] - long.at.unwrap().o[0];
+            assert!(long.pts.iter().any(|q| (q.x - x).abs() < 1e-9 && (q.y - long.h / 2.0).abs() < 1e-9), "no slot at {x}");
+        }
+        // one direction only: two rails hold the dividers
+        let one = raw_panels(&o("open", 3.0, 1.0));
+        assert_eq!((count(&one, "insY"), count(&one, "insX")), (2, 2));
+        // no insert asked, or a box type without room for one
+        assert_eq!(count(&raw_panels(&o("closed", 1.0, 1.0)), "insX"), 0);
+        assert_eq!(count(&raw_panels(&o("hingetop", 3.0, 3.0)), "insX"), 0);
+        assert_eq!(count(&raw_panels(&o("tray", 3.0, 3.0)), "insX"), 0);
+        // own height is kept, too high is cut back
+        let low = raw_panels(&BoxOptions { ins_h: Some(30.0), ..o("closed", 2.0, 2.0) });
+        assert!(low.iter().filter(|p| p.name.starts_with("ins")).all(|p| (p.h - 30.0).abs() < 1e-9));
+        let high = raw_panels(&BoxOptions { ins_h: Some(500.0), ..o("closed", 2.0, 2.0) });
+        assert!(high.iter().filter(|p| p.name.starts_with("ins")).all(|p| (p.h - (room - 0.5)).abs() < 1e-9));
     }
 
     /// a pattern goes into the lid and the short walls of a closed box, not into the long walls, and its holes
