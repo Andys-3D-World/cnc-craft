@@ -868,6 +868,20 @@ fn raw_panels(o: &BoxOptions) -> Vec<Panel> {
                 keyhole(&mut panels, x, [t, h - t], d, t, hd, "back");
             }
         }
+        if stack_rim(o, &ty) {
+            // Stapelrahmen: zwei flache Rahmen unter dem Boden, 0,5 mm kleiner als die Öffnung der Kiste darunter
+            let c = 0.5;
+            let (fw, fd) = (w - 2.0 * t - 2.0 * c, d - 2.0 * t - 2.0 * c);
+            let b = mn(10.0, mn(fw, fd) / 4.0);
+            if b >= 2.0 * t {
+                for k in 1..=2 {
+                    let mut rim = panel("stackRim", fw, fd, rect(0.0, 0.0, fw, fd));
+                    rim.holes = Some(vec![rect(b, b, fw - b, fd - b)]);
+                    rim.at = Some(flat(t + c, t + c, -t * k as f64));
+                    panels.push(rim);
+                }
+            }
+        }
         let card = card_holder(&panels, o, d, t);
         panels.extend(card);
     }
@@ -970,6 +984,8 @@ fn insert_panels(o: &BoxOptions, ty: &str, w: f64, d: f64, h: f64, t: f64) -> Ve
         return vec![];
     }
     let c = 0.5;
+    // gestapelt: der Rahmen der Kiste darüber reicht 2 t tief herein
+    let room = if stack_rim(o, ty) { room - 2.0 * t - 0.5 } else { room };
     let hh = match o.ins_h {
         Some(v) if v > 0.0 => mn(v, room - 0.5),
         _ => room - 0.5,
@@ -1885,6 +1901,11 @@ fn kit_base(panels: &mut [Panel], o: &BoxOptions, w: f64, d: f64, t: f64) -> Vec
 /// Trennwände im Boden stecken – deren Schlitze könnten auf die Zapfen treffen
 pub const BASE_KINDS: [&str; 10] = ["closed", "open", "handle", "planter", "lidbox", "pulltop", "slide", "hingetop", "coin", "tissue"];
 
+/// offene Kiste stapelbar (Rahmen unter dem Boden)? Nur ohne Füße/Sockel
+fn stack_rim(o: &BoxOptions, ty: &str) -> bool {
+    o.stack == Some(true) && matches!(ty, "open" | "handle") && o.base.as_deref().is_none_or(|b| b == "none")
+}
+
 /// Schraubenkopf-Ø der Aufhängung, wenn sie gewählt ist (ab 3 mm)
 fn hang_of(o: &BoxOptions) -> Option<f64> {
     o.hang.filter(|v| v.is_finite() && *v >= 3.0)
@@ -2513,6 +2534,41 @@ pub(crate) mod tests {
         let width = |pn: &Panel| pn.pts.iter().map(|q| q.x).fold(f64::MIN, f64::max) - pn.pts.iter().map(|q| q.x).fold(f64::MAX, f64::min);
         assert!((width(&grown[2]) - width(&ps[2]) - 0.2).abs() < 0.01);
         assert!((width(&grown[0]) - width(&ps[0])).abs() < 1e-9);
+    }
+
+    /// open boxes stack: two flat frames under the bottom fit into the opening of the box below with 0.5 mm air; an
+    /// insert stays below them
+    #[test]
+    fn open_boxes_stack_on_a_rim() {
+        let t = 3.0;
+        let o = |kind: &str| BoxOptions { w: 200.0, d: 120.0, h: 80.0, t, finger: 10.0, kind: Some(kind.into()), lid: false, stack: Some(true), ..Default::default() };
+        for kind in ["open", "handle"] {
+            let ps = raw_panels(&o(kind));
+            let rims: Vec<&Panel> = ps.iter().filter(|p| p.name == "stackRim").collect();
+            assert_eq!(rims.len(), 2, "{kind}");
+            let mut zs: Vec<f64> = rims.iter().map(|p| p.at.unwrap().o[2]).collect();
+            zs.sort_by(f64::total_cmp);
+            assert_eq!(zs, vec![-2.0 * t, -t]);
+            for r in &rims {
+                let a = r.at.unwrap();
+                // inside the walls of the box below, 0.5 mm air on each side
+                assert!((a.o[0] - (t + 0.5)).abs() < 1e-9 && (a.o[0] + r.w - (200.0 - t - 0.5)).abs() < 1e-9);
+                assert!((a.o[1] - (t + 0.5)).abs() < 1e-9 && (a.o[1] + r.h - (120.0 - t - 0.5)).abs() < 1e-9);
+                assert_eq!(r.holes.as_ref().unwrap().len(), 1);
+            }
+            // the rest of the box does not change
+            let plain = raw_panels(&BoxOptions { stack: None, ..o(kind) });
+            assert_eq!(plain[..], ps[..plain.len()]);
+        }
+        // not with feet, not on a box with a lid
+        assert!(!raw_panels(&BoxOptions { base: Some("feet".into()), ..o("open") }).iter().any(|p| p.name == "stackRim"));
+        assert!(!raw_panels(&BoxOptions { lid: true, ..o("closed") }).iter().any(|p| p.name == "stackRim"));
+        // an insert keeps out of the rim of the box above: 2 t + 0.5 lower
+        let ins = |stack: bool| {
+            let ps = raw_panels(&BoxOptions { stack: Some(stack), ins_cols: Some(3.0), ..o("open") });
+            ps.iter().find(|p| p.name == "insX").unwrap().h
+        };
+        assert!((ins(false) - ins(true) - (2.0 * t + 0.5)).abs() < 1e-9);
     }
 
     /// ordinary boxes hang on two keyholes high up in the back wall; an insert gets shorter at the back for the heads
