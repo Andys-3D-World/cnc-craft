@@ -1275,12 +1275,15 @@ fn kit_panels(o: &BoxOptions) -> Vec<Panel> {
             panels.extend(drawer.into_iter().map(|pn| Panel { name: name(&pn.name), at: pn.at.map(|a| move_place(&a, &ident, [x0 + c, t, z0])), ..pn }));
         }
     }
-    panels.extend(kit_top(o, w, d, h));
+    let top = kit_top(o, w, d, h);
+    if !top.is_empty() {
+        join_top(&mut panels, top, [w / 2.0, d / 2.0, h - t / 2.0], h, t, mx(t, o.finger));
+    }
     panels
 }
 
-/// Baukasten-Aufsatz: eigene Kiste (Klappdeckel oder Stülpdeckel) mit den Außenmaßen des Schranks, oben aufgeleimt.
-/// Zu niedrig für den Deckel: kein Aufsatz
+/// Baukasten-Aufsatz: Kiste (Klappdeckel oder Stülpdeckel) mit den Außenmaßen des Schranks, aber ohne eigenen Boden –
+/// ihre Wände beginnen eine Brettstärke tiefer und stehen im Schrankdeckel (siehe `join_top`). Zu niedrig für den Deckel: kein Aufsatz
 pub fn kit_top(o: &BoxOptions, w: f64, d: f64, h: f64) -> Vec<Panel> {
     let kind = match o.top.as_deref() {
         Some("hinge") => "hingetop",
@@ -1288,8 +1291,9 @@ pub fn kit_top(o: &BoxOptions, w: f64, d: f64, h: f64) -> Vec<Panel> {
         _ => return vec![],
     };
     let th = o.toph.unwrap_or(40.0);
-    let b = BoxOptions { inner: false, w, d, h: th, kind: Some(kind.into()), lid: false, rowsz: None, colsz: None, top: None, ..o.clone() };
-    if !(th > 0.0 && mn(w, d) > 3.0 * b.t && th > if kind == "hingetop" { 6.0 * b.t } else { 3.0 * b.t }) {
+    let t = mx(0.1, o.t);
+    let b = BoxOptions { inner: false, w, d, h: th + t, kind: Some(kind.into()), lid: false, rowsz: None, colsz: None, top: None, ..o.clone() };
+    if !(th > 0.0 && mn(w, d) > 3.0 * t && th > if kind == "hingetop" { 6.0 * t } else { 3.0 * t }) {
         return vec![];
     }
     let ps = raw_panels(&b);
@@ -1297,7 +1301,167 @@ pub fn kit_top(o: &BoxOptions, w: f64, d: f64, h: f64) -> Vec<Panel> {
         return vec![];
     }
     let ident = |v: V3| v;
-    ps.into_iter().map(|pn| Panel { at: pn.at.map(|a| move_place(&a, &ident, [0.0, 0.0, h])), ..pn }).collect()
+    ps.into_iter().filter(|pn| pn.name != "bottom").map(|pn| Panel { at: pn.at.map(|a| move_place(&a, &ident, [0.0, 0.0, h - t])), ..pn }).collect()
+}
+
+fn dot3(a: V3, b: V3) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+/// Platten-Koordinaten (x, y, Tiefe) eines Weltpunkts
+fn local(at: &Place, q: V3) -> (f64, f64, f64) {
+    let d = [q[0] - at.o[0], q[1] - at.o[1], q[2] - at.o[2]];
+    (dot3(d, at.u), dot3(d, at.v), dot3(d, at.n))
+}
+
+/// Punkt im Umriss (Strahl-Test, Löcher zählen nicht)
+fn inside(pts: &[Pt2], x: f64, y: f64) -> bool {
+    let n = pts.len();
+    let mut c = false;
+    for i in 0..n {
+        let (a, b) = (pts[i], pts[(i + n - 1) % n]);
+        if (a.y > y) != (b.y > y) && x < a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y) {
+            c = !c;
+        }
+    }
+    c
+}
+
+/// Doppelte Punkte und Punkte mitten auf einer Geraden weg
+fn tidy(pts: Vec<Pt2>) -> Vec<Pt2> {
+    let mut v: Vec<Pt2> = vec![];
+    for q in pts {
+        if v.last().is_none_or(|l| (l.x - q.x).abs() > 1e-9 || (l.y - q.y).abs() > 1e-9) {
+            v.push(q);
+        }
+    }
+    while v.len() > 1 && (v[0].x - v[v.len() - 1].x).abs() < 1e-9 && (v[0].y - v[v.len() - 1].y).abs() < 1e-9 {
+        v.pop();
+    }
+    loop {
+        let n = v.len();
+        let i = (0..n).position(|i| {
+            let (a, q, b) = (v[(i + n - 1) % n], v[i], v[(i + 1) % n]);
+            ((q.x - a.x) * (b.y - q.y) - (q.y - a.y) * (b.x - q.x)).abs() < 1e-9
+        });
+        match i {
+            Some(i) if n > 3 => {
+                v.remove(i);
+            }
+            _ => return v,
+        }
+    }
+}
+
+/// Umriss unterhalb von y = c abschneiden (Sutherland-Hodgman; der Rest oben hängt zusammen)
+fn clip_below(pts: &[Pt2], c: f64) -> Vec<Pt2> {
+    let n = pts.len();
+    let mut out = vec![];
+    for i in 0..n {
+        let (a, b) = (pts[i], pts[(i + 1) % n]);
+        let (ia, ib) = (a.y >= c - 1e-9, b.y >= c - 1e-9);
+        if ia {
+            out.push(a);
+        }
+        if ia != ib {
+            out.push(p(a.x + (b.x - a.x) * (c - a.y) / (b.y - a.y), c));
+        }
+    }
+    tidy(out)
+}
+
+/// Stück der Kante auf der Linie (waagrecht y = c, sonst x = c) von a bis b nach c2 verschieben – Zapfen oder Ausschnitt.
+/// false, wenn keine Kante das Stück ganz enthält
+fn bump(pts: &mut Vec<Pt2>, horiz: bool, c: f64, a: f64, b: f64, c2: f64) -> bool {
+    let split = |q: Pt2| if horiz { (q.x, q.y) } else { (q.y, q.x) };
+    let mk = |s: f64, k: f64| if horiz { p(s, k) } else { p(k, s) };
+    let n = pts.len();
+    for i in 0..n {
+        let ((pa, qa), (pb, qb)) = (split(pts[i]), split(pts[(i + 1) % n]));
+        if (qa - c).abs() > 1e-6 || (qb - c).abs() > 1e-6 || mn(pa, pb) > a - 1e-6 || mx(pa, pb) < b + 1e-6 {
+            continue;
+        }
+        let ins = if pa < pb { [mk(a, c), mk(a, c2), mk(b, c2), mk(b, c)] } else { [mk(b, c), mk(b, c2), mk(a, c2), mk(a, c)] };
+        pts.splice(i + 1..i + 1, ins);
+        return true;
+    }
+    false
+}
+
+/// Ein Brett für Schrank und Aufsatz: der Schrankdeckel (Platte am Punkt `mid`) ist zugleich Boden des Aufsatzes.
+/// In seinen Randstreifen greifen schon die Zinken der Schrankwände von unten; die Wände des Aufsatzes stecken von oben
+/// mit je einem Zapfen im mittleren Drittel jedes Deckel-Zinkens (bei langen Kanten mehrere). So halten alle drei Teile
+fn join_top(panels: &mut Vec<Panel>, top: Vec<Panel>, mid: V3, h: f64, t: f64, f: f64) {
+    let si = panels.iter().position(|pn| {
+        pn.name == "shelfEnd" && pn.at.as_ref().is_some_and(|at| {
+            let (x, y, s) = local(at, mid);
+            s > 0.0 && s < t && x > 0.0 && x < pn.w && y > 0.0 && y < pn.h
+        })
+    });
+    let Some(si) = si else {
+        panels.extend(top);
+        return;
+    };
+    let sat = panels[si].at.unwrap();
+    let (sw, sh) = (panels[si].w, panels[si].h);
+    for mut wall in top {
+        let Some(at) = wall.at else {
+            panels.push(wall);
+            continue;
+        };
+        let stands = matches!(wall.name.as_str(), "front" | "back" | "left" | "right") && (dot3(at.v, EZ) - 1.0).abs() < 1e-9 && (at.o[2] - (h - t)).abs() < 1e-6;
+        if !stands {
+            panels.push(wall);
+            continue;
+        }
+        wall.pts = clip_below(&wall.pts, t);
+        let world = |s: f64, k: f64| [0, 1, 2].map(|i| at.o[i] + at.u[i] * s + at.n[i] * k + at.v[i] * t / 2.0);
+        // Stücke der Kante, in denen der Deckel bis außen reicht (seine Zinken), ohne die Ecken
+        let (lo, hi) = (t + 1e-3, wall.w - t - 1e-3);
+        let step = 0.05;
+        let mut runs: Vec<(f64, f64)> = vec![];
+        let mut s = lo;
+        let mut start: Option<f64> = None;
+        while s <= hi + 1e-9 {
+            let (x, y, _) = local(&sat, world(s, t / 2.0));
+            let inn = inside(&panels[si].pts, x, y);
+            match (inn, start) {
+                (true, None) => start = Some(s),
+                (false, Some(a)) => {
+                    runs.push((a, s - step));
+                    start = None;
+                }
+                _ => {}
+            }
+            s += step;
+        }
+        if let Some(a) = start {
+            runs.push((a, hi));
+        }
+        for (a, b) in runs {
+            let l = b - a;
+            let k = mx(1.0, js_round(l / (3.0 * f)));
+            for i in 0..k as usize {
+                let (s1, s2) = (a + l * (3 * i + 1) as f64 / (3.0 * k), a + l * (3 * i + 2) as f64 / (3.0 * k));
+                if s2 - s1 < 1.0 {
+                    continue;
+                }
+                // Ausschnitt im Deckel: Linie am Rand (Wand-Außenseite) bis eine Brettstärke nach innen
+                let (o1, i1, o2) = (local(&sat, world(s1, 0.0)), local(&sat, world(s1, t)), local(&sat, world(s2, 0.0)));
+                let horiz = (o1.0 - o2.0).abs() > (o1.1 - o2.1).abs();
+                let (c, c2, ea, eb) = if horiz { (o1.1, i1.1, o1.0, o2.0) } else { (o1.0, i1.0, o1.1, o2.1) };
+                let edge = if horiz { sh } else { sw };
+                let (c, c2) = if c.abs() < 1e-6 || (c - edge).abs() < 1e-6 { (c, c2) } else { (c2, c) };
+                let mut wp = wall.pts.clone();
+                let mut sp = panels[si].pts.clone();
+                if bump(&mut wp, true, t, s1, s2, 0.0) && bump(&mut sp, horiz, c, mn(ea, eb), mx(ea, eb), c2) {
+                    wall.pts = wp;
+                    panels[si].pts = sp;
+                }
+            }
+        }
+        panels.push(wall);
+    }
 }
 
 #[cfg(test)]
@@ -1517,6 +1681,55 @@ pub(crate) mod tests {
         let low = raw_panels(&BoxOptions { toph: Some(10.0), ..base.clone() });
         assert!(!low.iter().any(|p| p.name == "hingeLid"));
         assert_eq!(low.len(), raw_panels(&BoxOptions { top: None, ..base.clone() }).len());
+    }
+
+    /// the cabinet top is also the floor of the top box: every point of its edge strips belongs to exactly one plate
+    /// (the top itself, a cabinet wall from below or a top-box wall from above), and each of the three takes part
+    #[test]
+    fn kit_top_box_shares_one_plate_with_the_cabinet() {
+        let (w, d, h) = (120.0, 80.0, 100.0);
+        for (top, t, finger) in [("hinge", 3.0, 9.0), ("lift", 3.0, 9.0), ("hinge", 6.0, 6.0), ("lift", 4.0, 30.0)] {
+            let o: BoxOptions = serde_json::from_value(serde_json::json!({ "w": w, "d": d, "h": h, "inner": false, "t": t, "finger": finger, "lid": false,
+                "kerf": 0, "type": "kit", "rows": 2, "cols": 2, "cells": "lrdo", "top": top, "toph": 40 })).unwrap();
+            let ps = raw_panels(&o);
+            assert!(!ps.iter().any(|p| p.name == "bottom"), "{top}: the top box has no floor of its own");
+            let owners = |q: V3| -> Vec<usize> {
+                (0..ps.len())
+                    .filter(|&i| {
+                        let pn = &ps[i];
+                        let Some(at) = &pn.at else { return false };
+                        let (x, y, s) = local(at, q);
+                        s > 0.0 && s < t && inside(&pn.pts, x, y) && !pn.holes.iter().flatten().any(|hl| inside(hl, x, y))
+                    })
+                    .collect()
+            };
+            let z = h - 0.43 * t;
+            // (start, direction along the edge, length, direction into the plate)
+            let strips: [(V3, V3, f64, V3); 4] = [
+                ([0.0, t, z], EY, d - 2.0 * t, EX),
+                ([w, t, z], EY, d - 2.0 * t, [-1.0, 0.0, 0.0]),
+                ([t, d, z], EX, w - 2.0 * t, [0.0, -1.0, 0.0]),
+                ([t, 0.0, z], EX, w - 2.0 * t, EY),
+            ];
+            let shared = owners([w * 0.3, d * 0.6, z]);
+            assert_eq!(shared.len(), 1);
+            for (k, (a, dir, len, inw)) in strips.iter().enumerate() {
+                let mut seen = std::collections::BTreeSet::new();
+                let mut s = 0.0137;
+                while s < *len {
+                    for depth in [0.31 * t, 0.77 * t] {
+                        let q = [0, 1, 2].map(|i| a[i] + dir[i] * s + inw[i] * depth);
+                        let own = owners(q);
+                        assert_eq!(own.len(), 1, "{top}, edge {k}: {q:?} belongs to {:?}", own.iter().map(|&i| &ps[i].name).collect::<Vec<_>>());
+                        seen.insert(own[0]);
+                    }
+                    s += 0.29;
+                }
+                assert!(seen.contains(&shared[0]), "{top}, edge {k}: the shared plate reaches the edge");
+                // three parts on the walled edges, two on the open front (shared plate and the top box front)
+                assert_eq!(seen.len(), if k == 3 { 2 } else { 3 }, "{top}, edge {k}: {:?}", seen.iter().map(|&i| &ps[i].name).collect::<Vec<_>>());
+            }
+        }
     }
 
     /// a door turns on two pins that sit in round holes of the plates above and below its cell
