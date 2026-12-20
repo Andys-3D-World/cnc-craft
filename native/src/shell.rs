@@ -179,6 +179,9 @@ impl UiState {
 }
 
 /// Seiten-Reiter der Kopfleiste: Seite, Text, Symbol
+/// linkes Ende des rechten Blocks der Kopfleiste (Knopf-Gruppe … Verbindung), Abstand vom rechten Rand
+const HDR_RIGHT: f32 = 468.0;
+
 const PAGE_TABS: [(Page, &str, &str); 4] = [(Page::Design, "nav.cam", "palette"), (Page::Sim, "nav.sim", "clap"), (Page::Library, "nav.library", "books"), (Page::Setup, "nav.setup", "gear")];
 
 /// Hinweis aufteilen wie die Aufklapp-Listen der App: Name bis „ – “, „: “ oder „ (“; Taste aus der Klammer
@@ -315,9 +318,9 @@ impl App {
         (self.st.page != Page::Design && (self.link.connected() || self.plot.sending() || self.sg.demo.is_some())).then(|| 30.0 + text_w(ui, &self.tx.t("rp.stop"), theme::font(10.0, W::Semi)))
     }
 
-    /// freier Platz in der Kopfleiste zwischen den Seiten-Reitern und Stopp bzw. Handbuch-Knopf
+    /// freier Platz in der Kopfleiste zwischen den Seiten-Reitern und Stopp bzw. der Knopf-Gruppe rechts
     pub(crate) fn header_free(&self, ui: &egui::Ui, r: Rect) -> f32 {
-        r.max.x - 481.0 - 10.0 - self.header_stop_w(ui).map_or(0.0, |w| w + 10.0) - self.page_tabs_end(ui, r)
+        r.max.x - HDR_RIGHT - 10.0 - self.header_stop_w(ui).map_or(0.0, |w| w + 10.0) - self.page_tabs_end(ui, r)
     }
 
     fn header(&mut self, ui: &mut egui::Ui, r: Rect) {
@@ -325,35 +328,44 @@ impl App {
         let p = ui.painter().clone();
         p.rect_filled(r, 0.0, BG_PANEL);
         p.line_segment([r.left_bottom(), r.right_bottom()], Stroke::new(1.0, BORDER));
-        // Marke
-        self.icons.paint(&ctx, &p, "endmill", Rect::from_min_size(r.min + vec2(14.0, 13.0), Vec2::splat(20.0)), ACCENT_GLOW.gamma_multiply(1.0).to_opaque().lerp_to_gamma(ACCENT, 0.7));
+        let cy = r.center().y;
+        // Marke: Fräser-Symbol weiß auf einem Akzent-Kästchen, daneben „CNC Craft“
+        let mark = Rect::from_min_size(pos2(r.min.x + 12.0, cy - 14.0), Vec2::splat(28.0));
+        p.rect_filled(mark, 8, ACCENT);
+        p.rect_stroke(mark, 8, Stroke::new(1.0, Color32::from_white_alpha(28)), StrokeKind::Inside);
+        self.icons.paint(&ctx, &p, "endmill", Rect::from_center_size(mark.center(), Vec2::splat(17.0)), Color32::WHITE);
         let f = theme::font(15.0, W::Bold);
         let g1 = p.layout_no_wrap("CNC".into(), f.clone(), TEXT);
         let w1 = g1.size().x;
-        let y = r.center().y - g1.size().y / 2.0;
-        p.galley(pos2(r.min.x + 41.0, y), g1, TEXT);
-        p.galley(pos2(r.min.x + 41.0 + w1 + 3.0, y), p.layout_no_wrap("Craft".into(), f, ACCENT), ACCENT);
-        // Seiten-Reiter: Entwurf, Simulation, Bibliothek, Einrichten
+        let y = cy - g1.size().y / 2.0;
+        p.galley(pos2(r.min.x + 48.0, y), g1, TEXT);
+        p.galley(pos2(r.min.x + 48.0 + w1 + 3.0, y), p.layout_no_wrap("Craft".into(), f, ACCENT), ACCENT);
+        // Seiten-Reiter als Schalter-Gruppe: dunkle Mulde, gewählte Seite mit Akzent-Fläche (Entwurf … Einrichten)
         let tf = theme::font(11.05, W::Semi);
+        let tabs_end = self.page_tabs_end(ui, r);
+        let well = Rect::from_min_max(pos2(r.min.x + 141.0, cy - 16.0), pos2(tabs_end + 0.5, cy + 16.0));
+        p.rect_filled(well, 10, BG_APP);
+        p.rect_stroke(well, 10, Stroke::new(1.0, BORDER_SUBTLE), StrokeKind::Inside);
         let mut x = r.min.x + 145.0;
         for (pg, key, icon) in PAGE_TABS {
             let text = self.tx.t(key);
             let w = 14.0 + 13.0 + 6.0 + text_w(ui, &text, tf.clone()) + 14.0;
-            let tr = Rect::from_min_size(pos2(x, r.min.y), vec2(w, 45.0));
+            let tr = Rect::from_min_size(pos2(x, cy - 12.0), vec2(w, 24.0));
             let resp = ui.allocate_rect(tr, Sense::click());
             let on = pg == self.st.page;
             if resp.clicked() {
                 self.st.page = pg;
             }
-            let col = if on || resp.hovered() { TEXT } else { MUTED };
-            self.icons.paint(&ctx, &p, icon, Rect::from_min_size(pos2(x + 14.0, r.min.y + 16.0), Vec2::splat(13.0)), col);
-            p.text(pos2(x + 14.0 + 13.0 + 6.0, tr.center().y), Align2::LEFT_CENTER, text, tf.clone(), col);
             if on {
-                let a = pos2(tr.min.x + 12.0, tr.max.y - 1.25);
-                let b = pos2(tr.max.x - 12.0, tr.max.y - 1.25);
-                p.line_segment([a, b], Stroke::new(6.0, ACCENT.gamma_multiply(0.18)));
-                p.line_segment([a, b], Stroke::new(2.5, ACCENT));
+                p.rect_filled(tr, 7, ACCENT.gamma_multiply(0.2));
+                p.rect_stroke(tr, 7, Stroke::new(1.0, ACCENT.gamma_multiply(0.6)), StrokeKind::Inside);
+            } else if resp.hovered() {
+                p.rect_filled(tr, 7, Color32::from_white_alpha(10));
             }
+            let col = if on || resp.hovered() { TEXT } else { MUTED };
+            let icol = if on { ACCENT_GLOW.to_opaque().lerp_to_gamma(ACCENT, 0.4) } else { col };
+            self.icons.paint(&ctx, &p, icon, Rect::from_min_size(pos2(x + 14.0, cy - 6.5), Vec2::splat(13.0)), icol);
+            p.text(pos2(x + 14.0 + 13.0 + 6.0, cy), Align2::LEFT_CENTER, text, tf.clone(), col);
             x += w + 3.5;
         }
         // Unterreiter von „Einrichten“ gleich dahinter, wenn der Platz reicht (sonst zeigt setup_page eine eigene Zeile)
@@ -362,14 +374,17 @@ impl App {
                 self.header_setup_nav(ui, x, r.min.y + 23.0, pad);
             }
         }
-        // rechte Seite
+        // rechte Seite: Knopf-Gruppe (Handbuch, Herz, Kamera, Info, Sonne, mm), Sprache, Verbindung
         let right = |dx: f32, w: f32| Rect::from_min_size(pos2(r.max.x - dx, r.min.y + 10.0), vec2(w, 26.0));
-        let tips = [("heart", 447.0, "support.btnTip", Some(theme::HEART), 12.0), ("camera", 413.0, "cam.btnTip", None, 14.0), ("sun", 345.0, "theme.tip", None, 14.0)];
+        let group = Rect::from_min_max(pos2(r.max.x - HDR_RIGHT, cy - 15.0), pos2(r.max.x - 290.0, cy + 15.0));
+        p.rect_filled(group, 15, BG_APP);
+        p.rect_stroke(group, 15, Stroke::new(1.0, BORDER_SUBTLE), StrokeKind::Inside);
+        let tips = [("heart", 436.0, "support.btnTip", Some(theme::HEART), 12.0), ("camera", 408.0, "cam.btnTip", None, 14.0), ("sun", 352.0, "theme.tip", None, 14.0)];
         for (icon, dx, tip, tint, size) in tips {
             // Herz (Unterstützen), Kamera (Fenster) und Sonne (hell/dunkel), a2.rs
             let works = true;
             let on = (icon == "heart" && self.a2.support) || (icon == "sun" && self.a2.light) || (icon == "camera" && self.a2.camera);
-            let resp = theme::icon_button(ui, &mut self.icons, Look::Round, Slot::At(right(dx, 26.0)), icon, size, on, works, tint);
+            let resp = theme::icon_button(ui, &mut self.icons, Look::Ghost, Slot::At(right(dx, 26.0)), icon, size, on, works, tint);
             let resp = if works { resp.on_hover_text(self.tx.t(tip)) } else { resp.on_hover_text(self.not_yet(tip)) };
             match icon {
                 "heart" => self.support_popup(&resp),
@@ -378,16 +393,20 @@ impl App {
                 _ => {}
             }
         }
-        let info = theme::icon_button(ui, &mut self.icons, Look::Round, Slot::At(right(379.0, 26.0)), "info", 14.0, self.a2.about, true, None);
+        let info = theme::icon_button(ui, &mut self.icons, Look::Ghost, Slot::At(right(380.0, 26.0)), "info", 14.0, self.a2.about, true, None);
         if info.on_hover_text(self.tx.t("upd.aboutTip")).clicked() {
             self.a2.about = !self.a2.about;
         }
-        // Handbuch „?“ (handbook.rs), links neben dem Herz; Stopp und freier Platz rechnen ab hier (header_free)
-        let qr = right(481.0, 26.0);
+        // Handbuch „?“ (handbook.rs), vorn in der Gruppe; Stopp und freier Platz rechnen ab der Gruppe (header_free)
+        let qr = right(HDR_RIGHT - 4.0, 26.0);
         {
             let resp = ui.allocate_rect(qr, Sense::click());
             let on = self.a2.hb.open;
-            p.rect_stroke(qr, 13, Stroke::new(1.0, if resp.hovered() || on { MUTED } else { BORDER }), StrokeKind::Inside);
+            if on {
+                p.rect_filled(qr, 13, ACCENT_GLOW);
+            } else if resp.hovered() {
+                p.rect_filled(qr, 13, Color32::from_white_alpha(16));
+            }
             p.text(qr.center(), Align2::CENTER_CENTER, "?", theme::font(12.5, W::Bold), if resp.hovered() || on { TEXT } else { MUTED });
             if resp.on_hover_text(self.tx.t("hb.btnTip")).clicked() {
                 if on {
@@ -397,31 +416,42 @@ impl App {
                 }
             }
         }
-        // Einheit (mm/Zoll): nur Anzeige
-        let mm = right(311.0, 30.0);
+        // Einheit (mm/Zoll): Klick schaltet um
+        let mm = right(324.0, 30.0);
         let resp = ui.allocate_rect(mm, Sense::click());
-        p.rect_stroke(mm, 13, Stroke::new(1.0, if resp.hovered() { ACCENT } else { BORDER }), StrokeKind::Inside);
-        p.text(mm.center(), Align2::CENTER_CENTER, crate::unitfld::unit(), theme::font(9.36, W::Bold), MUTED);
+        if resp.hovered() {
+            p.rect_filled(mm, 13, Color32::from_white_alpha(16));
+        }
+        p.text(mm.center(), Align2::CENTER_CENTER, crate::unitfld::unit(), theme::font(9.36, W::Bold), if resp.hovered() { TEXT } else { MUTED });
         let inch = crate::unitfld::inch();
         if resp.on_hover_text(self.tx.t(if inch { "unit.tipIn" } else { "unit.tipMm" })).clicked() {
             self.unit_choose(!inch);
         }
         // Sprache
-        self.icons.paint(&ctx, &p, "globe", Rect::from_min_size(pos2(r.max.x - 273.0, r.min.y + 15.0), Vec2::splat(16.0)), MUTED);
-        let lr = right(253.0, 170.0);
+        self.icons.paint(&ctx, &p, "globe", Rect::from_min_size(pos2(r.max.x - 282.0, cy - 8.0), Vec2::splat(16.0)), MUTED);
+        let lr = right(262.0, 150.0);
         ui.scope_builder(UiBuilder::new().max_rect(lr), |ui| {
             ui.spacing_mut().interact_size.y = 26.0;
-            if let Some(p) = crate::langpack::combo(ui, &self.tx, "lang", 170.0 - 16.0, Some(theme::font(9.75, W::Regular))) {
+            ui.spacing_mut().icon_width = 9.0;
+            // rund wie die Knopf-Gruppe daneben (nur der Knopf; die offene Liste behält ihren Stil)
+            let w = &mut ui.visuals_mut().widgets;
+            for (st, line) in [(&mut w.inactive, BORDER_SUBTLE), (&mut w.hovered, BORDER), (&mut w.active, BORDER), (&mut w.open, BORDER)] {
+                st.corner_radius = 13.into();
+                st.bg_fill = BG_APP;
+                st.weak_bg_fill = BG_APP;
+                st.bg_stroke = Stroke::new(1.0, line);
+            }
+            if let Some(p) = crate::langpack::combo(ui, &self.tx, "lang", 150.0 - 16.0, Some(theme::font(9.75, W::Regular))) {
                 self.lang_pick(p);
             }
         });
         // Stopp oben (#header-stop der App): auf den Seiten ohne rechtes Feld, solange eine Maschine verbunden ist oder
         // an den Plotter gesendet wird – tut dasselbe wie Stopp in der Job-Leiste (machine-safety: Stopp immer erreichbar)
-        let mut left = r.max.x - 457.0;
+        let mut left = r.max.x - HDR_RIGHT - 10.0;
         if let Some(w) = self.header_stop_w(ui) {
             left -= w + 8.0;
             let t = self.tx.t("rp.stop");
-            let sr = Rect::from_min_size(pos2(r.max.x - 481.0 - 10.0 - w, r.min.y + 10.0), vec2(w, 26.0));
+            let sr = Rect::from_min_size(pos2(r.max.x - HDR_RIGHT - 10.0 - w, r.min.y + 10.0), vec2(w, 26.0));
             let resp = theme::text_button(ui, &mut self.icons, Btn::Danger, Slot::At(sr), Some("stop"), &t, true).on_hover_text(self.tx.t("rp.stopTip"));
             if crate::press::now(&resp) {
                 self.stop_click(&ctx);
@@ -429,12 +459,22 @@ impl App {
         }
         // neue Version gefunden: Knopf links daneben (updwin.rs)
         self.upd_pill(ui, left, r.min.y + 10.0);
-        // Verbindung: Punkt und Text rechts bündig (der Text ist je nach Zustand und Sprache verschieden lang)
+        // Verbindung als Abzeichen rechts bündig: Punkt und Text (je nach Zustand und Sprache verschieden lang)
         let on = self.link.connected();
-        let g = p.layout_no_wrap(self.tx.t(if on { "nav.online" } else { "nav.offline" }), theme::font(10.14, W::Semi), MUTED);
-        let tx0 = (r.max.x - 12.0 - g.size().x).min(r.max.x - 49.0);
-        p.circle_filled(pos2(tx0 - 12.0, r.min.y + 23.0), 4.0, if on { SUCCESS } else { DIM });
-        p.galley(pos2(tx0, r.min.y + 23.0 - g.size().y / 2.0), g, MUTED);
+        let g = p.layout_no_wrap(self.tx.t(if on { "nav.online" } else { "nav.offline" }), theme::font(10.14, W::Semi), if on { TEXT } else { MUTED });
+        let bw = (g.size().x + 30.0).min(100.0);
+        let badge = Rect::from_min_size(pos2(r.max.x - 10.0 - bw, cy - 12.0), vec2(bw, 24.0));
+        if on {
+            p.rect_filled(badge, 12, SUCCESS.gamma_multiply(0.14));
+            p.rect_stroke(badge, 12, Stroke::new(1.0, SUCCESS.gamma_multiply(0.5)), StrokeKind::Inside);
+            p.circle_filled(pos2(badge.min.x + 13.0, cy), 6.5, SUCCESS.gamma_multiply(0.25));
+        } else {
+            p.rect_filled(badge, 12, BG_APP);
+            p.rect_stroke(badge, 12, Stroke::new(1.0, BORDER_SUBTLE), StrokeKind::Inside);
+        }
+        p.circle_filled(pos2(badge.min.x + 13.0, cy), 3.5, if on { SUCCESS } else { DIM });
+        let col = if on { TEXT } else { MUTED };
+        p.galley(pos2(badge.min.x + 22.0, cy - g.size().y / 2.0), g, col);
     }
 
     // ------------------------------------------------------------------ linke Leiste

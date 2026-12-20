@@ -196,8 +196,8 @@ pub enum Look {
     Strip,
     /// .btn-cmd in der oberen Leiste: ohne Rand, beim Überfahren Fläche
     Cmd,
-    /// .about-btn oben rechts: rund, Rand
-    Round,
+    /// Symbol in der Knopf-Gruppe der Kopfleiste: rund, ohne Rand; Überfahren = Hauch, an = Akzent-Fläche
+    Ghost,
 }
 
 /// Wo ein Knopf hinkommt (feste Stelle, wie die Maße der App)
@@ -228,7 +228,8 @@ pub fn icon_button(ui: &mut egui::Ui, icons: &mut Icons, look: Look, slot: Slot,
         Look::Strip => (if hover { Color32::from_rgb(0x2e, 0x2e, 0x39) } else { BG_PANEL2 }, if hover { MUTED } else { BORDER }, 8),
         Look::Cmd if on => (ACCENT_GLOW, ACCENT, 5),
         Look::Cmd => (if hover { BG_PANEL2 } else { Color32::TRANSPARENT }, if hover { BORDER } else { Color32::TRANSPARENT }, 5),
-        Look::Round => (Color32::TRANSPARENT, if hover { MUTED } else { BORDER }, (size.y / 2.0) as u8),
+        Look::Ghost if on => (ACCENT_GLOW, Color32::TRANSPARENT, (size.y / 2.0) as u8),
+        Look::Ghost => (if hover { Color32::from_white_alpha(16) } else { Color32::TRANSPARENT }, Color32::TRANSPARENT, (size.y / 2.0) as u8),
     };
     let r = if resp.is_pointer_button_down_on() && enabled { rect.shrink(rect.width() * 0.025) } else { rect };
     p.rect_filled(r, radius, fill);
@@ -236,8 +237,8 @@ pub fn icon_button(ui: &mut egui::Ui, icons: &mut Icons, look: Look, slot: Slot,
         p.rect_stroke(r, radius, Stroke::new(1.0, stroke), StrokeKind::Inside);
     }
     let mut col = tint.unwrap_or(match look {
-        Look::Round if hover => TEXT,
-        Look::Round => MUTED,
+        Look::Ghost if hover || on => TEXT,
+        Look::Ghost => MUTED,
         _ => TEXT,
     });
     if !enabled {

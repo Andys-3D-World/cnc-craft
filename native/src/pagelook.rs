@@ -363,8 +363,10 @@ pub fn setup_tab(ui: &egui::Ui, at: egui::Pos2, text: &str, on: bool, pad: f32) 
     let resp = ui.interact(r, ui.scope_id().with(("setup-tab", text)), Sense::click());
     let p = ui.painter();
     if on {
-        p.rect_filled(r, 5, BG_PANEL2);
-        p.rect_stroke(r, 5, Stroke::new(1.0, BORDER), StrokeKind::Inside);
+        p.rect_filled(r, 7, BG_PANEL2);
+        p.rect_stroke(r, 7, Stroke::new(1.0, BORDER), StrokeKind::Inside);
+    } else if resp.hovered() {
+        p.rect_filled(r, 7, egui::Color32::from_white_alpha(10));
     }
     let col = if on || resp.hovered() { TEXT } else { MUTED };
     p.galley(pos2(r.center().x - g.size().x / 2.0, r.center().y - g.size().y / 2.0), g, col);
