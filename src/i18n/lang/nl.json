@@ -716,6 +716,7 @@
   "box.fitTip": "In plaats van de doos drie kleine hoeken met dezelfde vingers: snedebreedte 0,05 mm minder, zoals ingesteld en 0,05 mm meer. De waarde staat erop gegraveerd. Vul bovenaan de waarde in die strak zonder hamer past en haal dit vinkje weer weg.",
   "box.fitPart": "Proefstuk",
   "box.fitInfo": "Proefstuk: drie hoeken met snedebreedte {a}, {b} en {c} mm. Steek elke hoek in elkaar en neem de waarde die strak zonder hamer past.",
+  "box.bed": "{n} plaat/platen passen ook gedraaid niet op het bed ({w} × {h} mm); de grootste is {a} × {b} mm – maak de doos kleiner of deel de plaat.",
   "gen.3d.p.kitLip": "Rand",
   "gen.3d.p.kitPeg": "Pen",
   "box.cellsTip": "Klik om rond te gaan: lade, open vak, deur met scharnier links, deur met scharnier rechts.",

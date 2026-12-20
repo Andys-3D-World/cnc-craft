@@ -716,6 +716,7 @@
   "box.fitTip": "Al posto della scatola, tre piccoli angoli con gli stessi denti: kerf 0,05 mm in meno, come impostato e 0,05 mm in più. Il valore è inciso su ciascuno. Inserisci sopra il valore che entra stretto senza martello e togli di nuovo questa spunta.",
   "box.fitPart": "Pezzo di prova",
   "box.fitInfo": "Pezzo di prova: tre angoli con kerf {a}, {b} e {c} mm. Monta ciascuno e scegli il valore che entra stretto senza martello.",
+  "box.bed": "{n} pannello/i non entrano nel piano ({w} × {h} mm) nemmeno ruotati; il più grande è {a} × {b} mm: rimpicciolisci la scatola o dividi il pannello.",
   "gen.3d.p.kitLip": "Bordo",
   "gen.3d.p.kitPeg": "Perno",
   "box.cellsTip": "Clic per passare in giro: cassetto, vano aperto, anta con cerniera a sinistra, anta con cerniera a destra.",

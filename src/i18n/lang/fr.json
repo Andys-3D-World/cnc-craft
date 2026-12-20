@@ -716,6 +716,7 @@
   "box.fitTip": "Au lieu de la boîte, trois petits coins avec les mêmes doigts : saignée 0,05 mm de moins, comme réglée et 0,05 mm de plus. La valeur est gravée sur chacun. Reporte en haut la valeur qui s'emboîte serré sans marteau, puis décoche cette case.",
   "box.fitPart": "Pièce d'essai",
   "box.fitInfo": "Pièce d'essai : trois coins avec une saignée de {a}, {b} et {c} mm. Assemble chacun et garde la valeur qui s'emboîte serré sans marteau.",
+  "box.bed": "{n} plaque(s) ne tiennent pas sur le plateau ({w} × {h} mm) même tournées ; la plus grande fait {a} × {b} mm – réduis la boîte ou découpe la plaque.",
   "gen.3d.p.kitLip": "Rebord",
   "gen.3d.p.kitPeg": "Tenon",
   "box.cellsTip": "Cliquez pour passer de l’un à l’autre : tiroir, case ouverte, porte charnière à gauche, porte charnière à droite.",

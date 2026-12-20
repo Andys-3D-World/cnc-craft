@@ -716,6 +716,7 @@
   "box.fitTip": "Statt der Kiste drei kleine Ecken mit denselben Zinken: Schnittspalt 0,05 mm weniger, wie eingestellt und 0,05 mm mehr. Der Wert ist eingraviert. Den Wert, der stramm ohne Hammer passt, oben eintragen und den Haken wieder wegnehmen.",
   "box.fitPart": "Probestück",
   "box.fitInfo": "Probestück: drei Ecken mit Schnittspalt {a}, {b} und {c} mm. Jede zusammenstecken und den Wert nehmen, der stramm ohne Hammer passt.",
+  "box.bed": "{n} Platte(n) passen auch gedreht nicht aufs Bett ({w} × {h} mm), die größte ist {a} × {b} mm – Kiste kleiner machen oder die Platte teilen.",
   "gen.3d.p.kitLip": "Leiste",
   "gen.3d.p.kitPeg": "Steckzapfen",
   "box.cellsTip": "Klick wechselt reihum: Schublade, offenes Fach, Tür mit Scharnier links, Tür mit Scharnier rechts.",

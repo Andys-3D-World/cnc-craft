@@ -716,6 +716,7 @@
   "box.fitTip": "Instead of the box, three small corners with the same fingers: kerf 0.05 mm less, as set and 0.05 mm more. The value is engraved on each. Enter the value that fits tight without a hammer above and untick this again.",
   "box.fitPart": "Test piece",
   "box.fitInfo": "Test piece: three corners with kerf {a}, {b} and {c} mm. Put each together and take the value that fits tight without a hammer.",
+  "box.bed": "{n} plate(s) do not fit the bed ({w} × {h} mm) even when turned; the biggest is {a} × {b} mm – make the box smaller or split the plate.",
   "gen.3d.p.kitLip": "Lip",
   "gen.3d.p.kitPeg": "Peg",
   "box.cellsTip": "Click to go round: drawer, open compartment, door hinged left, door hinged right.",

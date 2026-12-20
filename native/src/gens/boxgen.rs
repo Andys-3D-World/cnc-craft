@@ -243,6 +243,28 @@ fn grip_fields(ui: &mut egui::Ui, tx: &crate::texts::Texts, o: &mut Opts) {
     }
 }
 
+/// Platten, die auch gedreht nicht aufs Bett passen (Maße mit Schnittspalt): Anzahl und die größte (lang × kurz)
+fn off_bed(ps: &[Panel], bed: [f64; 2]) -> Option<(usize, [f64; 2])> {
+    if !(bed[0] > 0.0 && bed[1] > 0.0) {
+        return None;
+    }
+    let (bl, bs) = (bed[0].max(bed[1]) + 0.01, bed[0].min(bed[1]) + 0.01);
+    let mut n = 0;
+    let mut big = [0.0f64; 2];
+    for pn in ps {
+        let span = |f: fn(&crate::boxgen::Pt2) -> f64| pn.pts.iter().map(f).fold(f64::MIN, f64::max) - pn.pts.iter().map(f).fold(f64::MAX, f64::min);
+        let (w, h) = (span(|q| q.x), span(|q| q.y));
+        let (l, s) = (w.max(h), w.min(h));
+        if l > bl || s > bs {
+            n += 1;
+            if l * s > big[0] * big[1] {
+                big = [l, s];
+            }
+        }
+    }
+    (n > 0).then_some((n, big))
+}
+
 /// Gravuren in die fertigen Teile: dieselbe Verschiebung wie der Umriss der Platte
 fn engrave_marks(parts: &mut [super::Part], ps: &[Panel], marks: &[LabelMark], inner: &str) {
     for m in marks {
@@ -955,6 +977,9 @@ impl Generator for BoxGen {
         }
         let mut parts = panel_parts(&ps, &tx.t("box.title"), c.bed[0]);
         let mut warn = magnet_warn(&b, &ps, tx);
+        if let Some((n, [a, z])) = off_bed(&ps, c.bed) {
+            warn.push(tx.tv("box.bed", &[("n", n.to_string()), ("w", to_fixed(c.bed[0], 0)), ("h", to_fixed(c.bed[1], 0)), ("a", to_fixed(a, 1)), ("b", to_fixed(z, 1))]));
+        }
         // Leisten: eine je offenem Fach – sagen, wenn eine nicht gepasst hat
         if b.kind == "kit" && b.lip > 0.0 {
             let want = (0..b.rows as usize * b.cols as usize).filter(|&i| b.cells.chars().nth(i) == Some('o')).count();
@@ -1324,6 +1349,26 @@ mod tests {
         assert!(!again.o.fit);
     }
 
+    /// plates that do not fit the bed even when turned are counted and the biggest is named; turning counts as fitting
+    #[test]
+    fn plates_bigger_than_the_bed_warn() {
+        let tx = Texts::new("de");
+        let mut g = BoxGen::default();
+        g.load(r#"{"type":"shelf","w":300,"d":150,"h":600}"#);
+        let c = |bed| Ctx { tx: &tx, bed, mode: "laser", tool_d: None };
+        // 600 mm sides on a 400 × 400 bed: both sides and the back are too long
+        let out = g.build(&c([400.0, 400.0]));
+        let w = out.warn.iter().find(|w| w.contains("600")).unwrap_or_else(|| panic!("{:?}", out.warn));
+        assert!(w.contains("400 × 400"), "{w}");
+        let ps = box_panels(&g.o.norm().calc());
+        let (n, big) = off_bed(&ps, [400.0, 400.0]).unwrap();
+        assert_eq!(n, ps.iter().filter(|p| p.w.max(p.h) > 400.0).count());
+        assert!(big[0] >= 600.0);
+        // a 320 × 700 bed takes every plate when turned (the 300 × 600 back too, kerf included): no warning
+        assert!(off_bed(&ps, [700.0, 320.0]).is_none());
+        assert!(!g.build(&c([700.0, 320.0])).warn.iter().any(|w| w.contains("Bett")));
+    }
+
     /// lips of open cells are labelled too, in the same top-left-first order, above their tabs
     #[test]
     fn kit_lips_get_labels() {
@@ -1378,7 +1423,7 @@ mod tests {
         g.load(r#"{"lid":true,"type":"nonsense"}"#);
         assert_eq!(g.o.kind, "closed");
         let mut keys: Vec<String> = TYPES.iter().flat_map(|k| [format!("box.type.{k}"), format!("box.tdesc.{k}")]).collect();
-        keys.extend(["box.type", "box.w", "box.d", "box.h", "box.inner", "box.t", "box.finger", "box.nx", "box.ny", "box.overhang", "box.shelves", "box.rows", "box.cols", "box.cells", "box.cell.d", "box.cell.o", "box.cell.l", "box.cell.r", "box.rowsz", "box.colsz", "box.rowsMm", "box.colsMm", "box.top", "box.top.none", "box.top.hinge", "box.top.lift", "box.toph", "box.drx", "box.dry", "gen.3d.p.drDiv", "box.base", "box.base.none", "box.base.feet", "box.base.plinth", "box.baseh", "box.magnet", "box.magnetTip", "box.magnetSkip", "box.labels", "box.labelsTip", "box.labelsSmall", "box.labelH", "box.hang", "box.hangTip", "box.hangSkip", "box.grip", "box.grip.slot", "box.grip.notch", "box.grip.knob", "box.grip.none", "box.knob", "box.knobTip", "box.stack", "box.stackTip", "box.cable", "box.cableTip", "box.cableSkip", "box.lip", "box.lipTip", "box.lipSkip", "gen.sec.parts", "box.parts.show", "box.ex", "box.exTip", "box.ex.screws", "box.ex.spices", "box.ex.charge", "box.ex.doors", "box.ex.screws.labels", "box.ex.spices.labels", "box.lidText", "box.lidH", "box.lidSmall", "box.fit", "box.fitTip", "box.fitPart", "box.fitInfo", "box.parts.sum", "box.parts.sheets", "gen.3d.p.kitLip", "gen.3d.p.kitPeg", "text.font", "text.bold", "ch.inner", "orn.inner.engrave", "orn.inner.score", "text.fontMissing", "text.fontLoadError", "nat.fontsMissing", "gen.3d.p.kitFoot", "gen.3d.p.kitPlinth", "gen.3d.p.kitStop", "box.cellsTip", "box.radius", "box.sides",
+        keys.extend(["box.type", "box.w", "box.d", "box.h", "box.inner", "box.t", "box.finger", "box.nx", "box.ny", "box.overhang", "box.shelves", "box.rows", "box.cols", "box.cells", "box.cell.d", "box.cell.o", "box.cell.l", "box.cell.r", "box.rowsz", "box.colsz", "box.rowsMm", "box.colsMm", "box.top", "box.top.none", "box.top.hinge", "box.top.lift", "box.toph", "box.drx", "box.dry", "gen.3d.p.drDiv", "box.base", "box.base.none", "box.base.feet", "box.base.plinth", "box.baseh", "box.magnet", "box.magnetTip", "box.magnetSkip", "box.labels", "box.labelsTip", "box.labelsSmall", "box.labelH", "box.hang", "box.hangTip", "box.hangSkip", "box.grip", "box.grip.slot", "box.grip.notch", "box.grip.knob", "box.grip.none", "box.knob", "box.knobTip", "box.stack", "box.stackTip", "box.cable", "box.cableTip", "box.cableSkip", "box.lip", "box.lipTip", "box.lipSkip", "gen.sec.parts", "box.parts.show", "box.ex", "box.exTip", "box.ex.screws", "box.ex.spices", "box.ex.charge", "box.ex.doors", "box.ex.screws.labels", "box.ex.spices.labels", "box.lidText", "box.lidH", "box.lidSmall", "box.fit", "box.fitTip", "box.fitPart", "box.fitInfo", "box.bed", "box.parts.sum", "box.parts.sheets", "gen.3d.p.kitLip", "gen.3d.p.kitPeg", "text.font", "text.bold", "ch.inner", "orn.inner.engrave", "orn.inner.score", "text.fontMissing", "text.fontLoadError", "nat.fontsMissing", "gen.3d.p.kitFoot", "gen.3d.p.kitPlinth", "gen.3d.p.kitStop", "box.cellsTip", "box.radius", "box.sides",
             "box.tool", "box.kerf", "box.info", "box.hint", "box.tooSmall", "box.done", "box.dice.minH", "box.dice.angle", "fbx.err.toolThick"].map(String::from));
         assert!(crate::gens::boxkit::missing(&keys).is_empty(), "{:?}", crate::gens::boxkit::missing(&keys));
     }
