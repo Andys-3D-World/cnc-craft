@@ -316,6 +316,8 @@ mod pocket;
 #[path = "../../src-tauri/src/rotarywrap.rs"]
 #[allow(dead_code)]
 mod rotarywrap;
+#[path = "../../src-tauri/src/fncfg.rs"]
+mod fncfg;
 #[path = "../../src-tauri/src/spindlestart.rs"]
 #[allow(dead_code)]
 mod spindlestart;
@@ -905,6 +907,7 @@ mod setuptab;
 // Aussehen der Seiten Bibliothek/Einrichten wie die App (Karte, Knöpfe, Hinweise)
 mod pagelook;
 // Paket B6: Einstellungen ($$), Board flashen, WLAN (setpage.rs, flashpage.rs, wifipage.rs)
+mod fncfgui;
 mod setpage;
 // Seite „Board flashen“ (flashpw.rs/flashw.rs/flinsp.rs + Befehle flash_firmware/flash_zip aus lib.rs)
 mod flashpage;

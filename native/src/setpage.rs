@@ -480,6 +480,8 @@ pub struct SetPage {
     /// grblHAL-Beschreibungen (einmal je Verbindung geholt)
     pub hal: Option<crate::sphal::HalData>,
     hal_tried: bool,
+    /// FluidNC: config.yaml bearbeiten (fncfgui.rs)
+    pub fc: crate::fncfgui::FnCfg,
 }
 impl Default for SetPage {
     fn default() -> Self {
@@ -498,6 +500,7 @@ impl Default for SetPage {
             was_connected: false,
             hal: None,
             hal_tried: false,
+            fc: Default::default(),
         }
     }
 }
@@ -553,6 +556,7 @@ impl App {
 
     /// jedes Bild: Meldungen, Ende, Verbinden/Trennen
     pub fn sp_poll(&mut self, ctx: &egui::Context) {
+        self.fc_poll(ctx);
         let connected = self.link.connected();
         if !connected && self.sp.was_connected {
             // getrennt: Änderungen gehörten zur alten Verbindung
@@ -794,6 +798,7 @@ impl App {
             look::box_note(ui, look::Note::Warn, &tx.raw("sp.fluidnc"));
             ui.add_space(10.0);
         }
+        self.fc_card(ui, &fw);
         let v = View { settings: &self.link.settings, edits: &self.sp.edits, fw: &fw };
         if v.is_hal() && have {
             let loaded = self.sp.hal.as_ref().is_some_and(|h| h.loaded());

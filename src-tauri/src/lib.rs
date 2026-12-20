@@ -44,6 +44,8 @@ mod imgraster;
 mod pocket;
 mod arcfit;
 mod gcodefinish;
+#[allow(dead_code)] // nur das Probestück (native/src/fncfgui.rs) liest und schreibt die FluidNC-Datei
+mod fncfg;
 #[allow(dead_code)] // KEY und fix_resume_pre braucht nur das Fenster (src-ui/spindlew.rs)
 mod spindlestart;
 #[allow(dead_code)]
