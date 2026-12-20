@@ -248,6 +248,8 @@ impl Opts {
             pattern_web: self.pattern_on().map(|_| self.pat_web),
             pattern_mid: self.pattern_on().map(|_| self.pat_mid),
             pattern_own: (self.pattern_on().is_some() && self.pat == "own").then(|| self.pat_own.clone()),
+            // Gravur auf einer gemusterten Platte: dort einen Streifen für die Schrift freilassen (Schrift + Rand)
+            pattern_keep: self.pattern_on().and_then(|_| (!self.lid_text.trim().is_empty()).then(|| engrave_target(self)).flatten()).map(|(_, n)| (n.to_string(), self.lid_h + 6.0)),
         }
     }
 }
@@ -1530,6 +1532,30 @@ mod tests {
         let mut again = BoxGen::default();
         again.load(&g.save());
         assert_eq!(again.o.lid_at, "front");
+    }
+
+    /// an engraving on a patterned plate gets a free band: the text fits, no hole cuts through it
+    #[test]
+    fn engraving_keeps_its_room_in_the_pattern() {
+        let tx = Texts::new("de");
+        let mut g = BoxGen::default();
+        for (kind, at, on) in [("closed", "lid", "lid"), ("closed", "front", "all"), ("planter", "front", "all"), ("hingetop", "lid", "lid")] {
+            g.load(&format!(r#"{{"type":"{kind}","w":200,"d":130,"h":90,"pattern":"love","patternOn":"{on}","patternSize":10,"lidText":"Anna","lidH":15,"lidAt":"{at}"}}"#));
+            let out = g.build(&ctx(&tx));
+            assert!(out.warn.is_empty(), "{kind}/{at}: {:?}", out.warn);
+            let ps = box_panels(&g.o.norm().calc());
+            let i = lid_panel(&ps, &g.o).unwrap();
+            let pn = &ps[i];
+            let n = pn.holes.as_ref().map_or(0, Vec::len);
+            assert!(n > 10, "{kind}/{at}: pattern gone ({n})");
+            let labels = drawer_labels(&ps, &g.o).unwrap();
+            let m = labels.marks.iter().find(|m| m.idx == i).unwrap_or_else(|| panic!("{kind}/{at}: no text"));
+            let (y0, y1) = m.lines.iter().flatten().chain(m.area.iter().flatten().flatten()).fold((f64::MAX, f64::MIN), |(a, b), q| (a.min(q[1]), b.max(q[1])));
+            for h in pn.holes.iter().flatten() {
+                let (a, b) = h.iter().fold((f64::MAX, f64::MIN), |(a, b), q| (a.min(q.y), b.max(q.y)));
+                assert!(b < y0 || a > y1, "{kind}/{at}: a hole cuts through the text");
+            }
+        }
     }
 
     /// an own picture becomes the pattern, is saved with the box, and a file without a closed shape changes nothing

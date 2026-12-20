@@ -104,6 +104,9 @@ pub struct BoxOptions {
     /// eigene Form für das Thema „own“ (Umriss aus boxpattern::own_tile, Ø 1)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pattern_own: Option<Vec<[f64; 2]>>,
+    /// Platte mit Gravur und die Höhe des Streifens, den das Muster dort für die Schrift freilässt
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pattern_keep: Option<(String, f64)>,
 }
 
 const BOX_TYPES: [&str; 27] = ["kit", "closed", "open", "lidbox", "slide", "tray", "traylid", "handle", "drawer", "shelf", "flex", "flexcup", "lantern", "coin", "tissue", "bird", "planter", "scoop", "hex", "dice", "cabinet", "pulltop", "hingetop", "hingeduo", "jewel", "money", "slidebook"];
@@ -413,7 +416,8 @@ fn add_pattern(ps: &mut [Panel], o: &BoxOptions) {
         let flip = pn.at.is_some_and(|a| a.v[2] < -0.5);
         // großes Motiv auf dem Deckel; Kisten ohne Deckel bekommen es auf jede gemusterte Wand
         let big = (mid && (is_lid || !lid) && centre.len() >= 3).then_some(centre.as_slice());
-        let holes = crate::boxpattern::fill(pn, o.t, size, web, &shapes, big, flip);
+        let keep = o.pattern_keep.as_ref().filter(|k| k.0 == pn.name).map(|k| k.1);
+        let holes = crate::boxpattern::fill(pn, o.t, size, web, &shapes, big, flip, keep);
         if !holes.is_empty() {
             pn.holes.get_or_insert_with(Vec::new).extend(holes);
         }

@@ -157,8 +157,9 @@ fn inside(pts: &[Pt2], x: f64, y: f64) -> bool {
 }
 
 /// Löcher für eine Platte (in deren Maßen). `shapes`: Formen aus `tile`/`own_tile` (Ø 1), im Wechsel gesetzt.
-/// `flip`: Platte steht auf dem Kopf (Formen sonst verkehrt herum)
-pub fn fill(pn: &Panel, t: f64, size: f64, web: f64, shapes: &[Vec<XY>], centre: Option<&[XY]>, flip: bool) -> Vec<Vec<Pt2>> {
+/// `flip`: Platte steht auf dem Kopf (Formen sonst verkehrt herum). `keep`: so hoch bleibt ein Streifen quer durch
+/// die Mitte frei (für eine Gravur); dann gibt es kein großes Motiv
+pub fn fill(pn: &Panel, t: f64, size: f64, web: f64, shapes: &[Vec<XY>], centre: Option<&[XY]>, flip: bool, keep: Option<f64>) -> Vec<Vec<Pt2>> {
     if shapes.is_empty() || !(size > 0.0) || !(web > 0.0) || pn.pts.len() < 3 {
         return vec![];
     }
@@ -179,6 +180,10 @@ pub fn fill(pn: &Panel, t: f64, size: f64, web: f64, shapes: &[Vec<XY>], centre:
             true => [b[0], hb[1], b[2], hb[3]],
             false => hb,
         });
+    }
+    if let Some(k) = keep.filter(|k| *k > 0.0) {
+        let cy = (b[1] + b[3]) / 2.0;
+        boxes.push([b[0], cy - k / 2.0, b[2], cy + k / 2.0]);
     }
     let corners: Vec<XY> = pn.pts.iter().filter(|q| q.x > ax0 && q.x < ax1 && q.y > ay0 && q.y < ay1).map(|q| [q.x, q.y]).collect();
     let free = |x: f64, y: f64, r: f64| -> bool {
@@ -292,7 +297,7 @@ mod tests {
         let (t, size, web) = (3.0, 10.0, 3.0);
         let mut pn = rect_panel(200.0, 120.0);
         pn.holes = Some(vec![vec![Pt2 { x: 20.0, y: 50.0 }, Pt2 { x: 40.0, y: 50.0 }, Pt2 { x: 40.0, y: 70.0 }, Pt2 { x: 20.0, y: 70.0 }]]);
-        let hs = fill(&pn, t, size, web, &shapes(&["heart", "star"]), None, false);
+        let hs = fill(&pn, t, size, web, &shapes(&["heart", "star"]), None, false, None);
         assert!(hs.len() > 40, "{}", hs.len());
         let m = 2.0 * t + web;
         let mid = |h: &Vec<Pt2>| { let n = h.len() as f64; [h.iter().map(|q| q.x).sum::<f64>() / n, h.iter().map(|q| q.y).sum::<f64>() / n] };
@@ -316,7 +321,7 @@ mod tests {
             }
         }
         // centre motif: one big hole in the middle, the small ones keep away from it
-        let with = fill(&rect_panel(200.0, 120.0), t, size, web, &shapes(&["heart"]), tile("heart").as_deref(), false);
+        let with = fill(&rect_panel(200.0, 120.0), t, size, web, &shapes(&["heart"]), tile("heart").as_deref(), false, None);
         let big = with.iter().map(|h| h.iter().map(|q| q.x).fold(f64::MIN, f64::max) - h.iter().map(|q| q.x).fold(f64::MAX, f64::min)).fold(0.0, f64::max);
         assert!(big > 50.0, "{big}");
         let bi = with.iter().position(|h| h.len() > 50 && h.iter().map(|q| q.x).fold(f64::MIN, f64::max) - h.iter().map(|q| q.x).fold(f64::MAX, f64::min) > 50.0).unwrap();
@@ -329,7 +334,13 @@ mod tests {
         }
         // the small shapes fill closer around the outline than a circle would allow
         assert!(with.len() > hs.len() / 2, "{} vs {}", with.len(), hs.len());
+        // a band kept free for an engraving: no hole reaches into it (plus the web), and no big motif
+        let kept = fill(&rect_panel(200.0, 120.0), t, size, web, &shapes(&["heart"]), tile("heart").as_deref(), false, Some(20.0));
+        assert!(kept.len() > 30);
+        for h in &kept {
+            assert!(h.iter().all(|q| q.y <= 50.0 - web + 1e-6) || h.iter().all(|q| q.y >= 70.0 + web - 1e-6), "a hole reaches into the band");
+        }
         // a panel too small for one shape gets nothing
-        assert!(fill(&rect_panel(20.0, 20.0), t, size, web, &shapes(&["heart"]), None, false).is_empty());
+        assert!(fill(&rect_panel(20.0, 20.0), t, size, web, &shapes(&["heart"]), None, false, None).is_empty());
     }
 }
