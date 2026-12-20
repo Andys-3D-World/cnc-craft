@@ -114,6 +114,9 @@ pub struct BoxOptions {
     pub ins_rows: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ins_h: Option<f64>,
+    /// Griff am abnehmbaren Deckel: „hole“ Griffloch, „bar“ Bügelgriff mit Zapfen, sonst keiner
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lid_grip: Option<String>,
 }
 
 const BOX_TYPES: [&str; 27] = ["kit", "closed", "open", "lidbox", "slide", "tray", "traylid", "handle", "drawer", "shelf", "flex", "flexcup", "lantern", "coin", "tissue", "bird", "planter", "scoop", "hex", "dice", "cabinet", "pulltop", "hingetop", "hingeduo", "jewel", "money", "slidebook"];
@@ -873,8 +876,57 @@ fn raw_panels(o: &BoxOptions) -> Vec<Panel> {
         let c = 0.2;
         panels.push(Panel { at: Some(flat(0.0, 0.0, h)), ..panel("lidOuter", w, d, rect(0.0, 0.0, w, d)) });
         panels.push(Panel { at: Some(flat(t + c, t + c, h - t)), ..panel("lidInner", wi - 2.0 * c, di - 2.0 * c, rect(0.0, 0.0, wi - 2.0 * c, di - 2.0 * c)) });
+        add_lid_grip(&mut panels, o, t);
     }
     panels
+}
+
+/// Griff auf dem abnehmbaren Deckel (Platten lidOuter + lidInner, beide mittig): Griffloch durch beide Platten oder ein
+/// Bügel quer zur Breite, der mit zwei Zapfen in Schlitzen der Deckelplatte steckt (die Innenplatte darunter deckt sie ab)
+fn add_lid_grip(panels: &mut Vec<Panel>, o: &BoxOptions, t: f64) {
+    let grip = o.lid_grip.as_deref().unwrap_or("none");
+    let Some(oi) = panels.iter().position(|p| p.name == "lidOuter") else { return };
+    let (lw, ld) = (panels[oi].w, panels[oi].h);
+    let Some(at) = panels[oi].at else { return };
+    match grip {
+        "hole" => {
+            let r = mn(12.0, mn(lw, ld) / 6.0);
+            if r < 6.0 {
+                return;
+            }
+            for pn in panels.iter_mut().filter(|p| p.name == "lidOuter" || p.name == "lidInner") {
+                let (cx, cy) = (pn.w / 2.0, pn.h / 2.0);
+                pn.holes.get_or_insert_with(Vec::new).push(circle(cx, cy, r, 48));
+            }
+        }
+        "bar" => {
+            // Bügel: Länge 35 % der Breite (40 … 100 mm), Beine mit Zapfen, Öffnung für die Finger darunter
+            let l = mn(mn(100.0, lw - 8.0 * t), mx(40.0, lw * 0.35));
+            let leg = mx(2.0 * t, 10.0);
+            let hh = mx(22.0, 4.0 * t + 12.0);
+            let top = mx(2.0 * t, 8.0);
+            if l < 2.0 * leg + 20.0 || ld < 6.0 * t {
+                return;
+            }
+            let tl = leg * 0.6;
+            let (ta, tb) = (leg / 2.0 - tl / 2.0, leg / 2.0 + tl / 2.0);
+            let (sa, sb) = (l - leg / 2.0 - tl / 2.0, l - leg / 2.0 + tl / 2.0);
+            let r = mn(6.0, (hh - top) / 2.0);
+            let mut pts = vec![p(0.0, t), p(ta, t), p(ta, 0.0), p(tb, 0.0), p(tb, t), p(leg, t), p(leg, t + hh - top), p(l - leg, t + hh - top), p(l - leg, t), p(sa, t), p(sa, 0.0), p(sb, 0.0), p(sb, t), p(l, t)];
+            // obere Ecken rund
+            for (cx, a0) in [(l - r, 0.0), (r, PI / 2.0)] {
+                for k in 0..=8 {
+                    let a = a0 + PI / 2.0 * k as f64 / 8.0;
+                    pts.push(p(cx + r * cos(a), t + hh - r + r * sin(a)));
+                }
+            }
+            let x0 = (lw - l) / 2.0;
+            let y0 = ld / 2.0 - t / 2.0;
+            panels[oi].holes.get_or_insert_with(Vec::new).extend([rect(x0 + ta, y0, x0 + tb, y0 + t), rect(x0 + sa, y0, x0 + sb, y0 + t)]);
+            panels.push(Panel { at: Some(across(at.o[0] + x0, at.o[1] + y0, at.o[2])), ..panel("lidHandle", l, t + hh, pts) });
+        }
+        _ => {}
+    }
 }
 
 /// Kisten, in die ein loser Einsatz passt, und die Höhe über dem Boden bis unter den Deckel. Nicht bei Klappdeckeln
@@ -1208,6 +1260,7 @@ fn flex_panels(o: &BoxOptions) -> Vec<Panel> {
         let iw = w - 2.0 * (t + rw) - 2.0 * c;
         let id = d - 2.0 * (t + rw) - 2.0 * c;
         panels.push(Panel { at: Some(flat(t + rw + c, t + rw + c, h - t)), ..panel("lidInner", iw, id, round_rect(0.0, 0.0, iw, id, mx(0.5, r - t - rw - c), None)) });
+        add_lid_grip(&mut panels, o, t);
     }
     panels
 }
@@ -2398,6 +2451,35 @@ pub(crate) mod tests {
         let width = |pn: &Panel| pn.pts.iter().map(|q| q.x).fold(f64::MIN, f64::max) - pn.pts.iter().map(|q| q.x).fold(f64::MAX, f64::min);
         assert!((width(&grown[2]) - width(&ps[2]) - 0.2).abs() < 0.01);
         assert!((width(&grown[0]) - width(&ps[0])).abs() < 1e-9);
+    }
+
+    /// lid grip: a finger hole through both lid plates, or a bar whose tabs sit in two slots of the outer lid plate
+    #[test]
+    fn lift_off_lids_get_a_grip() {
+        let o = |kind: &str, grip: &str| BoxOptions { w: 180.0, d: 120.0, h: 70.0, t: 3.0, finger: 10.0, kind: Some(kind.into()), lid_grip: Some(grip.into()), ..Default::default() };
+        for kind in ["lidbox", "traylid", "pulltop", "flex"] {
+            let plain = raw_panels(&o(kind, "none"));
+            let holes = |v: &[Panel], n: &str| v.iter().find(|p| p.name == n).unwrap().holes.as_ref().map_or(0, Vec::len);
+            let hole = raw_panels(&o(kind, "hole"));
+            assert_eq!(holes(&hole, "lidOuter"), holes(&plain, "lidOuter") + 1, "{kind}");
+            assert_eq!(holes(&hole, "lidInner"), holes(&plain, "lidInner") + 1, "{kind}");
+            let bar = raw_panels(&o(kind, "bar"));
+            assert_eq!(holes(&bar, "lidOuter"), holes(&plain, "lidOuter") + 2, "{kind}");
+            let lid = bar.iter().find(|p| p.name == "lidOuter").unwrap();
+            let hd = bar.iter().find(|p| p.name == "lidHandle").unwrap_or_else(|| panic!("{kind}: no handle"));
+            let (la, ha) = (lid.at.unwrap(), hd.at.unwrap());
+            // standing on the lid, tabs exactly through it, centred, inside its outline
+            assert_eq!(ha.o[2], la.o[2]);
+            assert!((ha.o[0] - la.o[0] + hd.w / 2.0 - lid.w / 2.0).abs() < 1e-9);
+            let tabs: Vec<f64> = hd.pts.iter().filter(|q| q.y.abs() < 1e-9).map(|q| q.x).collect();
+            for sl in &lid.holes.as_ref().unwrap()[lid.holes.as_ref().unwrap().len() - 2..] {
+                let (a, b) = sl.iter().fold((f64::MAX, f64::MIN), |(a, b), q| (a.min(q.x), b.max(q.x)));
+                let (a, b) = (a - (ha.o[0] - la.o[0]), b - (ha.o[0] - la.o[0]));
+                assert!(tabs.iter().any(|x| (x - a).abs() < 1e-9) && tabs.iter().any(|x| (x - b).abs() < 1e-9), "{kind}: slot and tab differ");
+            }
+        }
+        // other boxes: nothing
+        assert!(!raw_panels(&o("closed", "bar")).iter().any(|p| p.name == "lidHandle"));
     }
 
     /// feet and plinth also under ordinary boxes: they sit under the bottom with their tabs in it, and the drain
