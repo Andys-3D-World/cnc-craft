@@ -104,6 +104,7 @@ pub mod millmode;
 #[path = "../src-tauri/src/rotarysim.rs"] pub mod rotarysim;
 #[path = "../src-tauri/src/genrun.rs"] pub mod genrun;
 #[path = "../src-tauri/src/boxgen.rs"] pub mod boxgen;
+#[path = "../src-tauri/src/boxpattern.rs"] pub mod boxpattern;
 #[path = "../src-tauri/src/joints.rs"] pub mod joints;
 #[path = "../src-tauri/src/slotparts.rs"] pub mod slotparts;
 #[path = "../src-tauri/src/birdhouse.rs"] pub mod birdhouse;
