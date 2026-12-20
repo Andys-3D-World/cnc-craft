@@ -209,6 +209,41 @@ fn drawer_labels(ps: &[Panel], labels: &str) -> (Vec<(usize, Vec<Vec<[f64; 2]>>)
     (out, small)
 }
 
+/// offene Linien als schmale Vierecke (halbe Breite `hw`) – so zeigt die 3D-Ansicht eine Strich-Gravur
+fn strokes(lines: &[Vec<[f64; 2]>], hw: f64) -> Vec<Vec<[f64; 2]>> {
+    let mut out = Vec::new();
+    for l in lines {
+        for s in l.windows(2) {
+            let (a, b) = (s[0], s[1]);
+            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+            let len = dx.hypot(dy);
+            if !(len > 1e-9) {
+                continue;
+            }
+            // etwas über die Enden hinaus, damit Knicke geschlossen wirken
+            let (ux, uy) = (dx / len * hw, dy / len * hw);
+            let (nx, ny) = (-uy, ux);
+            out.push(vec![[a[0] - ux + nx, a[1] - uy + ny], [b[0] + ux + nx, b[1] + uy + ny], [b[0] + ux - nx, b[1] + uy - ny], [a[0] - ux - nx, a[1] - uy - ny]]);
+        }
+    }
+    // zu einer Fläche vereinigen: die 3D-Ansicht füllt nach gerade/ungerade, Überlappungen würden sonst zu Lücken
+    let geoms: Vec<crate::polyclip::Multi> = out.iter().map(|q| vec![vec![q.iter().chain(q.first()).copied().collect()]]).collect();
+    match crate::polyclip::run(crate::polyclip::Op::Union, &geoms) {
+        Ok(m) => m
+            .into_iter()
+            .flatten()
+            .map(|mut r| {
+                if r.len() > 1 && r.first() == r.last() {
+                    r.pop();
+                }
+                r
+            })
+            .filter(|r| r.len() >= 3)
+            .collect(),
+        Err(_) => out,
+    }
+}
+
 /// unter dem Baukasten
 const KIT_BASES: [&str; 3] = ["none", "feet", "plinth"];
 
@@ -353,8 +388,17 @@ impl Generator for BoxGen {
         let b = self.o.norm();
         let ok = valid_sizes(&b) && valid_panels(&b, &box_panels(&b.calc()));
         let flat = Opts { kerf: 0.0, ..b.clone() };
-        let ps = if ok { serde_json::to_value(box_panels(&flat.calc())).unwrap_or(json!([])) } else { json!([]) };
-        Some((ps, b.t))
+        let ps = if ok { box_panels(&flat.calc()) } else { vec![] };
+        let mut v = serde_json::to_value(&ps).unwrap_or(json!([]));
+        // Beschriftung der Schubladen: als schmale Streifen (Gravur) auf der Front
+        if b.kind == "kit" {
+            for (i, lines) in drawer_labels(&ps, &b.labels).0 {
+                if let Some(pn) = v.get_mut(i) {
+                    pn["marks"] = json!(strokes(&lines, 0.3).iter().map(|r| r.iter().map(|q| json!({ "x": q[0], "y": q[1] })).collect::<Vec<_>>()).collect::<Vec<_>>());
+                }
+            }
+        }
+        Some((v, b.t))
     }
     fn store_key(&self) -> &'static str {
         "cnc_craft_box"
@@ -609,6 +653,17 @@ mod tests {
                 assert!(q[0] > 0.0 && q[0] < pn.w && q[1] > 0.0 && q[1] < grip, "{q:?} on {}×{} below {grip}", pn.w, pn.h);
             }
         }
+        // the 3D view gets the same text as thin strokes on those fronts
+        let (v, _) = g.panels3d(&ctx(&tx)).unwrap();
+        let with: Vec<usize> = (0..v.as_array().unwrap().len()).filter(|&i| v[i].get("marks").is_some_and(|m| m.as_array().is_some_and(|a| !a.is_empty()))).collect();
+        let mut want: Vec<usize> = marks.iter().map(|m| m.0).collect();
+        want.sort();
+        assert_eq!(with, want);
+        assert!(!super::super::box3d::Scene3::new(&v, 3.0, 0.0).is_empty());
+        // the strokes are one clean area: no two rings of a label cross (an even-odd fill would leave gaps)
+        let st = strokes(&marks[0].1, 0.3);
+        let quads: usize = marks[0].1.iter().map(|l| l.len().saturating_sub(1)).sum();
+        assert!(!st.is_empty() && st.len() < quads, "{} rings from {quads} pieces", st.len());
         let engraved = |o: &Out| o.parts.iter().flat_map(|p| &p.lines).filter(|l| l.mode == "engrave").count();
         assert!(engraved(&o) > 0);
         // without labels nothing is engraved; a text too long for its front is reported
