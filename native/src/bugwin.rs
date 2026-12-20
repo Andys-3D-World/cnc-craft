@@ -4,6 +4,11 @@
 //!
 //! Von hier wird nichts abgeschickt: „Auf GitHub öffnen“ öffnet nur den Browser mit der ausgefüllten Seite „Neues Issue“,
 //! „Kopieren“ legt den Bericht in die Zwischenablage. Absenden tut der Nutzer selbst auf GitHub.
+//!
+//! Haken „Projekt beilegen“: Zeichnung und geladener G-Code kommen als Zip in den Download-Ordner, der Ordner geht mit der
+//! Datei markiert auf, und das Feld „Files“ auf GitHub sagt, dass man sie hineinziehen soll. Hochladen kann ein Link nicht
+//! (GitHub nimmt Anhänge nur im Browser an) – auch hier schickt das Programm selbst nichts ab.
+use std::path::{Path, PathBuf};
 use crate::bugrep::{self, BugInfo, BugReport};
 use crate::pagelook::{self, Tone};
 use crate::texts::Texts;
@@ -13,6 +18,9 @@ use eframe::egui::{self, vec2, RichText};
 
 /// so lang darf die Adresse sein: Windows nimmt beim Öffnen nur gut 2000 Zeichen
 const MAX_URL: usize = if cfg!(windows) { 2000 } else { bugrep::MAX_URL };
+
+/// Name der Zip im Download-Ordner (wird jedes Mal überschrieben)
+pub const ZIP_NAME: &str = "cnc-craft-bug-report.zip";
 
 #[derive(Default)]
 pub struct BugWin {
@@ -28,6 +36,92 @@ pub struct BugWin {
     bad: [bool; 2],
     status: String,
     focus: bool,
+    /// Projekt und G-Code als Zip beilegen
+    zip: bool,
+}
+
+/// Zip (Deflate) aus (Name, Inhalt); nur ASCII-Namen, kleine Dateien (< 4 GB, kein Zip64)
+pub fn make_zip(files: &[(&str, &[u8])]) -> Vec<u8> {
+    use flate2::{write::DeflateEncoder, Compression, Crc};
+    use std::io::Write;
+    let (mut out, mut dir) = (Vec::new(), Vec::new());
+    let le16 = |v: &mut Vec<u8>, x: u16| v.extend_from_slice(&x.to_le_bytes());
+    let le32 = |v: &mut Vec<u8>, x: u32| v.extend_from_slice(&x.to_le_bytes());
+    for (name, data) in files {
+        let mut crc = Crc::new();
+        crc.update(data);
+        let mut e = DeflateEncoder::new(Vec::new(), Compression::best());
+        let _ = e.write_all(data);
+        let packed = e.finish().unwrap_or_default();
+        let at = out.len() as u32;
+        // feste Zeit 1.1.2026 0:00 (DOS-Format), damit gleiche Inhalte gleiche Bytes geben
+        let (time, date) = (0u16, ((2026 - 1980) << 9 | 1 << 5 | 1) as u16);
+        let head = |v: &mut Vec<u8>, central: bool| {
+            le32(v, if central { 0x02014b50 } else { 0x04034b50 });
+            if central {
+                le16(v, 20);
+            }
+            for x in [20u16, 0, 8, time, date] {
+                le16(v, x);
+            }
+            for x in [crc.sum(), packed.len() as u32, data.len() as u32] {
+                le32(v, x);
+            }
+            le16(v, name.len() as u16);
+            le16(v, 0);
+        };
+        head(&mut out, false);
+        out.extend_from_slice(name.as_bytes());
+        out.extend_from_slice(&packed);
+        head(&mut dir, true);
+        for x in [0u16, 0, 0] {
+            le16(&mut dir, x);
+        }
+        le32(&mut dir, 0);
+        le32(&mut dir, at);
+        dir.extend_from_slice(name.as_bytes());
+    }
+    let at = out.len() as u32;
+    let n = files.len() as u16;
+    out.extend_from_slice(&dir);
+    le32(&mut out, 0x06054b50);
+    for x in [0u16, 0, n, n] {
+        le16(&mut out, x);
+    }
+    le32(&mut out, dir.len() as u32);
+    le32(&mut out, at);
+    le16(&mut out, 0);
+    out
+}
+
+/// Download-Ordner (sonst Benutzerordner, sonst Temp)
+fn downloads() -> PathBuf {
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from).filter(|h| h.is_absolute());
+    match home {
+        Some(h) if h.join("Downloads").is_dir() => h.join("Downloads"),
+        Some(h) if h.is_dir() => h,
+        _ => std::env::temp_dir(),
+    }
+}
+
+/// Ordner öffnen und die Datei darin markieren
+fn reveal(p: &Path) {
+    #[cfg(target_os = "macos")]
+    let r = std::process::Command::new("open").arg("-R").arg(p).spawn();
+    #[cfg(target_os = "windows")]
+    let r = {
+        let mut a = std::ffi::OsString::from("/select,");
+        a.push(p);
+        std::process::Command::new("explorer").arg(a).spawn()
+    };
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let r = std::process::Command::new("xdg-open").arg(p.parent().unwrap_or(p)).spawn();
+    let _ = r;
+}
+
+/// Text für ein Feld der GitHub-Adresse (alles außer A–Z a–z 0–9 - _ . ~ als %XX)
+fn url_text(s: &str) -> String {
+    s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }
 
 /// `tcp://…` oder eine IP → "net", sonst "usb"; nicht verbunden = ""
@@ -47,7 +141,7 @@ pub fn connection(connected: bool, target: &str) -> &'static str {
 impl BugWin {
     pub fn new(info: BugInfo, log: &[String]) -> BugWin {
         let lines = bugrep::console_tail(log, 50);
-        BugWin { con: !lines.is_empty(), lines, info, sys: true, mach: true, focus: true, ..Default::default() }
+        BugWin { con: !lines.is_empty(), lines, info, sys: true, mach: true, focus: true, zip: true, ..Default::default() }
     }
 
     /// Felder → Bericht (make_report)
@@ -64,12 +158,13 @@ impl BugWin {
     }
 
     /// Adresse der GitHub-Seite; None = Titel oder Beschreibung fehlt (rot markiert)
-    fn url(&mut self) -> Option<(String, bool)> {
+    /// `room`: so viel Platz bleibt frei (für das Feld „Files“ mit dem Zip-Hinweis)
+    fn url(&mut self, room: usize) -> Option<(String, bool)> {
         self.bad = [bugrep::is_blank(&self.r.title), bugrep::is_blank(&self.r.what)];
         if self.bad[0] || self.bad[1] {
             return None;
         }
-        Some(bugrep::issue_url(&self.report(), MAX_URL))
+        Some(bugrep::issue_url(&self.report(), MAX_URL - room))
     }
 }
 
@@ -84,6 +179,19 @@ fn pick(ui: &mut egui::Ui, tx: &Texts, id: &str, key: &str, n: usize, v: &mut Op
 }
 
 impl App {
+    /// Zip mit Projekt (und geladenem G-Code) in den Download-Ordner; gibt den Pfad zurück
+    fn bug_zip(&self) -> Result<PathBuf, String> {
+        let proj = self.project_text();
+        let gcode = self.runner.job.as_ref().map(|j| j.lines.join("\n") + "\n");
+        let mut files: Vec<(&str, &[u8])> = vec![("project.cncc", proj.as_bytes())];
+        if let Some(g) = &gcode {
+            files.push(("program.nc", g.as_bytes()));
+        }
+        let p = downloads().join(ZIP_NAME);
+        crate::projsafe::write_atomic(&p, &make_zip(&files))?;
+        Ok(p)
+    }
+
     pub(crate) fn bug_open(&mut self) {
         let last = crate::boardinfo::last_seen(&crate::settings::Settings::load());
         let text = |k: &str| last.as_ref().and_then(|v| v[k].as_str()).unwrap_or("").to_string();
@@ -162,6 +270,10 @@ impl App {
                     }
                 });
                 ui.add_enabled(!w.lines.is_empty(), egui::Checkbox::new(&mut w.con, tx.tv("bug.console", &[("n", w.lines.len().to_string())])));
+                ui.checkbox(&mut w.zip, tx.t("bug.zip"));
+                if w.zip {
+                    note(ui, tx.tv("bug.zipNote", &[("name", ZIP_NAME.to_string())]));
+                }
                 egui::CollapsingHeader::new(RichText::new(tx.t("bug.preview")).font(small.clone())).id_salt("bug-prev").default_open(true).show(ui, |ui| {
                     let mut md = bugrep::report_markdown(&w.report());
                     ui.add(egui::TextEdit::multiline(&mut md).font(theme::mono(9.4)).desired_width(full - 20.0).interactive(false));
@@ -187,8 +299,10 @@ impl App {
             ctx.copy_text(bugrep::report_markdown(&w.report()));
             w.status = tx.t("bug.copied");
         }
+        let mut go = None;
         if open {
-            match w.url() {
+            // Hinweis im Feld „Files“: höchstens gut 200 Zeichen, %-kodiert bis zu 9 je Zeichen
+            match w.url(if w.zip { 900 } else { 0 }) {
                 None => w.status = tx.t("bug.need"),
                 Some((url, full)) => {
                     // passt nicht alles in die Adresse: kompletter Bericht liegt in der Zwischenablage
@@ -197,10 +311,31 @@ impl App {
                         w.status = tx.t("bug.tooLong");
                     }
                     close |= full;
-                    crate::a2::open_url(&url);
-                    self.log(self.tx.t("bug.log"));
+                    go = Some((url, w.zip));
                 }
             }
+        }
+        if let Some((mut url, zip)) = go {
+            if zip {
+                match self.bug_zip() {
+                    Ok(p) => {
+                        url += "&files=";
+                        url += &url_text(&self.tx.tv("bug.zipField", &[("name", ZIP_NAME.to_string())]));
+                        reveal(&p);
+                        self.log(self.tx.tv("bug.zipDone", &[("name", ZIP_NAME.to_string())]));
+                    }
+                    Err(e) => {
+                        let t = self.tx.tv("bug.zipFail", &[("err", e)]);
+                        self.log(t.clone());
+                        if let Some(w) = self.rest.bug.as_mut() {
+                            w.status = t;
+                        }
+                        close = false;
+                    }
+                }
+            }
+            crate::a2::open_url(&url);
+            self.log(self.tx.t("bug.log"));
         }
         if close {
             self.rest.bug = None;
@@ -225,7 +360,7 @@ mod tests {
     fn nothing_private_leaves_the_program() {
         let mut w = win();
         let md = bugrep::report_markdown(&w.report());
-        let (url, full) = w.url().unwrap();
+        let (url, full) = w.url(0).unwrap();
         for s in ["192.168", "10.0.0.5", "geheim123", "MeinNetz", "max"] {
             assert!(!md.contains(s), "{s}: {md}");
             assert!(!url.contains(s), "{s}: {url}");
@@ -244,8 +379,48 @@ mod tests {
         let md = bugrep::report_markdown(&w.report());
         assert!(!md.contains("0.1.2") && !md.contains("MKS") && !md.contains("Console"), "{md}");
         w.r.what = "  ".into();
-        assert!(w.url().is_none());
+        assert!(w.url(0).is_none());
         assert_eq!(w.bad, [false, true]);
+    }
+
+    /// Zip von Hand zurücklesen: Kopf, Prüfsumme, Inhalt, Verzeichnis
+    #[test]
+    fn zip_reads_back() {
+        use std::io::Read;
+        let big = "G1 X1 Y2\n".repeat(5000);
+        let files: [(&str, &[u8]); 2] = [("project.cncc", b"{\"format\":\"cnc-craft-project\"}"), ("program.nc", big.as_bytes())];
+        let z = make_zip(&files);
+        assert!(z.len() < big.len() / 10, "packt nicht: {}", z.len());
+        assert_eq!(z, make_zip(&files), "gleiche Bytes bei gleichem Inhalt");
+        let u16_at = |i: usize| u16::from_le_bytes([z[i], z[i + 1]]) as usize;
+        let u32_at = |i: usize| u32::from_le_bytes([z[i], z[i + 1], z[i + 2], z[i + 3]]) as usize;
+        let end = z.len() - 22;
+        assert_eq!(u32_at(end), 0x06054b50);
+        assert_eq!(u16_at(end + 10), 2);
+        let mut c = u32_at(end + 16);
+        for (name, data) in files {
+            assert_eq!(u32_at(c), 0x02014b50);
+            let at = u32_at(c + 42);
+            assert_eq!(&z[c + 46..c + 46 + u16_at(c + 28)], name.as_bytes());
+            assert_eq!(u32_at(at), 0x04034b50);
+            assert_eq!(u16_at(at + 8), 8);
+            let start = at + 30 + u16_at(at + 26) + u16_at(at + 28);
+            let mut got = vec![];
+            flate2::read::DeflateDecoder::new(&z[start..start + u32_at(at + 18)]).read_to_end(&mut got).unwrap();
+            assert_eq!(got, data);
+            let mut crc = flate2::Crc::new();
+            crc.update(data);
+            assert_eq!(u32_at(at + 14), crc.sum() as usize);
+            assert_eq!(u32_at(at + 22), data.len());
+            c += 46 + name.len();
+        }
+    }
+
+    #[test]
+    fn field_text_is_safe_in_the_address() {
+        let t = url_text("Bitte „cnc-craft-bug-report.zip“ hier & rein? #1");
+        assert!(t.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.~%".contains(&b)), "{t}");
+        assert!(t.starts_with("Bitte%20%E2%80%9Ecnc-craft-bug-report.zip"));
     }
 
     #[test]
@@ -266,7 +441,7 @@ mod tests {
             for i in 0..bugrep::SEVERITIES.len() {
                 assert!(tx.has(&format!("bug.sev.{i}")), "{l} {i}");
             }
-            for k in ["bug.intro", "bug.need", "bug.tooLong", "bug.copied", "bug.privacy", "bug.github", "bug.preview", "bug.attach", "bug.log", "lang.load", "lang.template", "support.milestone", "support.toastText", "support.never"] {
+            for k in ["bug.zip", "bug.zipNote", "bug.zipField", "bug.zipDone", "bug.zipFail", "bug.intro", "bug.need", "bug.tooLong", "bug.copied", "bug.privacy", "bug.github", "bug.preview", "bug.attach", "bug.log", "lang.load", "lang.template", "support.milestone", "support.toastText", "support.never"] {
                 assert!(tx.has(k), "{l} {k}");
             }
         }
