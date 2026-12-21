@@ -142,6 +142,9 @@ pub struct BoxOptions {
     /// Stehsammler: Griffloch oben im hohen Rücken
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file_grip: Option<bool>,
+    /// Schatzkiste: Höhe des runden Deckels in % der ganzen Höhe (fehlt: 40 %)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chest_lid: Option<f64>,
 }
 
 /// Stehsammler (niedrige Seite hinten) und Sichtlagerkasten (niedrige Seite vorne): Höhe der niedrigen Seite (Außenmaß),
@@ -182,6 +185,7 @@ fn side_cut(pts: &[Pt2], corner: Pt2, a: Pt2, b: Pt2, curve: bool) -> Vec<Pt2> {
     out
 }
 
+#[cfg(test)]
 /// Höhe der Schnittkante einer Seite an der Stelle y (0 = vorne, d = hinten): beim Stehsammler vom hohen Rücken (vorne)
 /// zur niedrigen Seite (hinten), beim Sichtlagerkasten von der niedrigen Front zur hohen Rückwand
 pub fn file_cut_height(o: &BoxOptions, y: f64) -> f64 {
@@ -234,7 +238,7 @@ fn drawer_grip(o: &BoxOptions, w: f64, h: f64, t: f64) -> Option<(f64, f64, bool
     }
 }
 
-const BOX_TYPES: [&str; 29] = ["kit", "closed", "open", "lidbox", "slide", "tray", "traylid", "handle", "drawer", "shelf", "flex", "flexcup", "lantern", "coin", "tissue", "bird", "planter", "scoop", "hex", "dice", "cabinet", "pulltop", "hingetop", "hingeduo", "jewel", "money", "slidebook", "file", "bin"];
+const BOX_TYPES: [&str; 30] = ["kit", "closed", "open", "lidbox", "slide", "tray", "traylid", "handle", "drawer", "shelf", "flex", "flexcup", "lantern", "coin", "tissue", "bird", "planter", "scoop", "hex", "dice", "cabinet", "pulltop", "hingetop", "hingeduo", "jewel", "money", "slidebook", "file", "bin", "chest"];
 const LIDDED: [&str; 5] = ["closed", "lantern", "coin", "tissue", "bird"];
 const HINGED: [&str; 3] = ["hingetop", "hingeduo", "jewel"];
 
@@ -273,6 +277,9 @@ pub struct Wrap {
     pub lp: Vec<Pt2>,
     pub z0: f64,
     pub z1: f64,
+    /// quer gebogen (Deckel der Schatzkiste): `loop` ist ein offener Weg in (y, z), gestreckt entlang x von z0 bis z1
+    #[serde(rename = "alongX", skip_serializing_if = "std::ops::Not::not")]
+    pub along_x: bool,
 }
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct Panel {
@@ -774,6 +781,9 @@ fn raw_panels(o: &BoxOptions) -> Vec<Panel> {
     }
     if ty == "slidebook" {
         return book_panels(o);
+    }
+    if ty == "chest" {
+        return chest_panels(o);
     }
     if ty == "shelf" {
         let (w, d, h) = outer_size(o);
@@ -1412,6 +1422,125 @@ fn ear_holes(panels: &mut [Panel], ys: &[f64], h: f64, t: f64, kerf: f64) {
     }
 }
 
+/// Schatzkiste: Maße des runden Deckels
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Chest {
+    /// Höhe der Kiste unten (Außenmaß)
+    pub hb: f64,
+    /// gerades Stück des Deckels vorne und hinten, darüber der Bogen
+    pub rim: f64,
+    /// Höhe des Bogens (höchstens halbe Tiefe: dann ein Halbkreis)
+    pub rise: f64,
+    /// Radius des Scharnier-Auges hinten unten am Deckel
+    pub knuckle: f64,
+    /// Bohrung im Auge für den Stift
+    pub hole: f64,
+}
+
+/// Bohrung für den eckigen Stift (Dicke × Dicke) der Schatzkiste: er dreht sich darin wie der Zapfen des Klappdeckels
+pub fn chest_hole_d(t: f64, kerf: f64) -> f64 {
+    hypot2(t, t + kerf) + 0.3 + kerf
+}
+
+pub fn chest_dims(o: &BoxOptions) -> Chest {
+    let t = mx(0.1, o.t);
+    let (_, d, h) = outer_size(o);
+    let hole = chest_hole_d(t, o.kerf);
+    let knuckle = mx(5.0, hole / 2.0 + 2.5);
+    let rim_min = 2.0 * knuckle + mx(t, 3.0);
+    let pct = o.chest_lid.filter(|v| v.is_finite()).unwrap_or(40.0).clamp(15.0, 70.0);
+    let lid = mn(mx(h * pct / 100.0, rim_min + 2.0 * t), h - (3.0 * t + 4.0));
+    let rise = mn(d / 2.0, lid - rim_min);
+    Chest { hb: h - lid, rim: lid - rise, rise, knuckle, hole }
+}
+
+/// Punkt auf dem Deckelbogen (Halbellipse über der Tiefe d, Halbachsen a quer und b hoch), k = 0 vorne … 1 hinten
+fn chest_arc(d: f64, a: f64, b: f64, y0: f64, k: f64) -> Pt2 {
+    p(d / 2.0 - a * cos(PI * k), y0 + b * sin(PI * k))
+}
+
+/// Schatzkiste: unten eine offene Kiste, oben ein runder Deckel aus zwei Seitenteilen und einem Biegestreifen. Er dreht
+/// sich hinten um zwei eckige Stifte: Sie stecken fest in Laschen außen an den Seitenwänden und drehen sich in runden
+/// Augen der Deckel-Seitenteile. Die Achse liegt hinten über der Kante – so taucht beim Öffnen nichts in die Kiste ein
+fn chest_panels(o: &BoxOptions) -> Vec<Panel> {
+    let t = mx(0.1, o.t);
+    let f = mx(t, o.finger);
+    let (w, d, _) = outer_size(o);
+    let Chest { hb, rim, rise, knuckle: r, hole } = chest_dims(o);
+    let mut panels = raw_panels(&BoxOptions { kind: Some("open".into()), inner: false, w, d, h: hb, ..o.clone() });
+    if rise < 2.0 * t || hb < 3.0 * t + 4.0 || w < 6.0 * t || d < 2.0 * r + 4.0 * t {
+        return panels;
+    }
+    let n = 48;
+    // Seitenteile: innen am Biegestreifen, Zapfen vorne durch den Streifen, hinten unten das Auge mit dem Stiftloch
+    let tabs = tabs_on(rim, t, f);
+    let mut cap = vec![p(t, 0.0), p(d, 0.0)];
+    for k in 1..=24 {
+        let a = -PI / 2.0 + PI * k as f64 / 24.0;
+        cap.push(p(d + r * cos(a), r + r * sin(a)));
+    }
+    cap.push(p(d - t, 2.0 * r));
+    for k in 0..=n {
+        cap.push(chest_arc(d, d / 2.0 - t, rise - t, rim, 1.0 - k as f64 / n as f64));
+    }
+    for [a, b] in tabs.iter().rev() {
+        cap.extend([p(t, *b), p(0.0, *b), p(0.0, *a), p(t, *a)]);
+    }
+    for x in [0.0, w - t] {
+        let at = Place { o: [x, 0.0, hb], u: EY, v: EZ, n: EX };
+        panels.push(Panel { holes: Some(vec![circle(d, r, hole / 2.0, 32)]), at: Some(at), ..panel("chestCap", d + r, rim + rise - t, cap.clone()) });
+    }
+    // Biegestreifen: vorne gerade hoch, über den Bogen (Mitte der Dicke), hinten gerade herunter
+    let (am, bm) = (d / 2.0 - t / 2.0, rise - t / 2.0);
+    let mut mid = vec![p(t / 2.0, hb), p(t / 2.0, hb + rim)];
+    let mut arc = 0.0;
+    let steps = 400;
+    for k in 1..=steps {
+        let (q0, q1) = (chest_arc(d, am, bm, rim, (k - 1) as f64 / steps as f64), chest_arc(d, am, bm, rim, k as f64 / steps as f64));
+        arc += hypot2(q1.x - q0.x, q1.y - q0.y);
+    }
+    for k in 1..n {
+        let q = chest_arc(d, am, bm, hb + rim, k as f64 / n as f64);
+        mid.push(q);
+    }
+    mid.extend([p(d - t / 2.0, hb + rim), p(d - t / 2.0, hb)]);
+    let len = 2.0 * rim + arc;
+    let e0 = len - 2.0 * r;
+    let mut strip = vec![p(0.0, 0.0)];
+    for [a, b] in &tabs {
+        strip.extend([p(*a, 0.0), p(*a, t), p(*b, t), p(*b, 0.0)]);
+    }
+    strip.extend([p(e0, 0.0), p(e0, t), p(len, t), p(len, w - t), p(e0, w - t), p(e0, w)]);
+    for [a, b] in tabs.iter().rev() {
+        strip.extend([p(*b, w), p(*b, w - t), p(*a, w - t), p(*a, w)]);
+    }
+    strip.push(p(0.0, w));
+    let m = mn(t, rim - 2.0 * r);
+    let lines = flex_cuts(rim - m, arc + 2.0 * m, 0.0, w, t);
+    panels.push(Panel { lines: Some(lines), wrap: Some(Wrap { lp: mid, z0: 0.0, z1: w, along_x: true }), ..panel("chestLid", len, w, strip) });
+    // Laschen außen an den Seitenwänden: unten angeleimt, oben das Gegenstück zum Auge mit einem eckigen Loch für den Stift
+    let lg = mn(mx(3.0 * r, 20.0), mx(r, hb - t));
+    let wc = mn(mx(3.0 * r, 20.0), d / 2.0);
+    // eigene Ecke unten vorne (wc vor der Rückseite, lg unter der Kante); die Achse liegt dort bei (wc, lg + r)
+    let mut cheek = vec![p(0.0, 0.0), p(wc, 0.0), p(wc, lg)];
+    for k in 1..=36 {
+        let a = -PI / 2.0 + 1.5 * PI * k as f64 / 36.0;
+        cheek.push(p(wc + r * cos(a), lg + r + r * sin(a)));
+    }
+    cheek.push(p(0.0, lg + r));
+    for x in [-t, w] {
+        let at = Place { o: [x, d - wc, hb - lg], u: EY, v: EZ, n: EX };
+        let sq = rect(wc - t / 2.0, lg + r - t / 2.0, wc + t / 2.0, lg + r + t / 2.0);
+        panels.push(Panel { holes: Some(vec![sq]), at: Some(at), ..panel("chestCheek", wc + r, lg + 2.0 * r, cheek.clone()) });
+    }
+    // Stifte: Dicke × Dicke, so lang wie Lasche und Seitenteil zusammen
+    for x in [-t, w - t] {
+        let at = Place { o: [x, d - t / 2.0, hb + r - t / 2.0], u: EX, v: EY, n: EZ };
+        panels.push(Panel { at: Some(at), ..panel("chestPeg", 2.0 * t, t, rect(0.0, 0.0, 2.0 * t, t)) });
+    }
+    panels
+}
+
 fn money_panels(o: &BoxOptions) -> Vec<Panel> {
     let t = mx(0.1, o.t);
     let m = money_rim(t);
@@ -1619,7 +1748,7 @@ fn flex_panels(o: &BoxOptions) -> Vec<Panel> {
         let (q, nq) = (pts[i], pts[(i + 1) % n]);
         hypot2(q.x - nq.x, q.y - nq.y) > 1e-6
     }).map(|i| pts[i]).collect();
-    panels.push(Panel { lines: Some(lines), wrap: Some(Wrap { lp: round_rect(t / 2.0, t / 2.0, w - t / 2.0, d - t / 2.0, r - t / 2.0, None), z0: 0.0, z1: h }), ..panel("flexWall", len + kd, h, clean) });
+    panels.push(Panel { lines: Some(lines), wrap: Some(Wrap { lp: round_rect(t / 2.0, t / 2.0, w - t / 2.0, d - t / 2.0, r - t / 2.0, None), z0: 0.0, z1: h, along_x: false }), ..panel("flexWall", len + kd, h, clean) });
     if o.kind.as_deref() != Some("flexcup") {
         panels.push(Panel { at: Some(flat(0.0, 0.0, h)), ..panel("lidOuter", w, d, round_rect(0.0, 0.0, w, d, r, None)) });
         let iw = w - 2.0 * (t + rw) - 2.0 * c;
@@ -2727,6 +2856,89 @@ pub(crate) mod tests {
         // the default low front is half the height
         let ps = raw_panels(&BoxOptions { file_low: Some(30.0), ..o(None) });
         assert_eq!(ps.iter().find(|p| p.name == "front").unwrap().h, 36.0);
+    }
+
+    /// Treasure chest: an open box under a round lid (two caps, one bent strip). The lid turns on two square pegs behind
+    /// the back edge: at no angle up to 100° does any part of the lid enter the box, the cheeks or the pegs
+    #[test]
+    fn chest_lid_opens_without_touching_the_box() {
+        let o = BoxOptions { w: 160.0, d: 100.0, h: 120.0, t: 3.0, finger: 10.0, kind: Some("chest".into()), ..Default::default() };
+        let c = chest_dims(&o);
+        assert_eq!((c.hb, c.rim, c.rise, c.knuckle), (72.0, 13.0, 35.0, 5.0));
+        assert!(c.hole > hypot2(3.0, 3.0) + 0.29, "the square peg must turn in the round hole");
+        let ps = raw_panels(&o);
+        let count = |n: &str| ps.iter().filter(|p| p.name == n).count();
+        assert_eq!([count("front"), count("back"), count("left"), count("right"), count("bottom")], [1; 5]);
+        assert_eq!([count("chestCap"), count("chestLid"), count("chestCheek"), count("chestPeg")], [2, 1, 2, 2]);
+        assert_eq!(ps.iter().find(|p| p.name == "front").unwrap().h, 72.0);
+        // the strip: as long as its bent middle line, notches where the caps' tabs come through
+        let strip = ps.iter().find(|p| p.name == "chestLid").unwrap();
+        let wr = strip.wrap.as_ref().unwrap();
+        assert!(wr.along_x && wr.z1 == 160.0);
+        let path: f64 = wr.lp.windows(2).map(|q| hypot2(q[1].x - q[0].x, q[1].y - q[0].y)).sum();
+        assert!((path - strip.w).abs() < 0.3, "strip {} vs path {path}", strip.w);
+        assert!((wr.lp.iter().fold(0.0, |m: f64, q| m.max(q.y)) + 1.5 - 120.0).abs() < 1e-9, "the lid reaches the full height");
+        let cap = ps.iter().find(|p| p.name == "chestCap").unwrap();
+        let tabs = tabs_on(c.rim, 3.0, 10.0);
+        assert!(!tabs.is_empty());
+        for [a, b] in &tabs {
+            assert!(cap.pts.contains(&p(0.0, *a)) && cap.pts.contains(&p(0.0, *b)));
+            for y in [0.0, 3.0, 157.0, 160.0] {
+                assert!(strip.pts.contains(&p(*a, y)) && strip.pts.contains(&p(*b, y)), "notch {a}…{b} at {y}");
+            }
+        }
+        let lines = strip.lines.as_ref().unwrap();
+        assert!(lines.len() > 20);
+        assert!(lines.iter().flatten().all(|q| q.x >= c.rim - 3.0 - 1e-9 && q.x <= strip.w - c.rim + 3.0 + 1e-9), "bend cuts only over the arc");
+        // every hole and peg sits on the same axis behind the top of the back
+        let axis = [1.5, 100.0, 77.0];
+        let world = |a: &Place, x: f64, y: f64, s: f64| [0, 1, 2].map(|k| a.o[k] + a.u[k] * x + a.v[k] * y + a.n[k] * s);
+        let centre = |r: &[Pt2]| (r.iter().map(|q| q.x).sum::<f64>() / r.len() as f64, r.iter().map(|q| q.y).sum::<f64>() / r.len() as f64);
+        for pn in ps.iter().filter(|p| matches!(p.name.as_str(), "chestCap" | "chestCheek" | "chestPeg")) {
+            let (x, y) = centre(pn.holes.as_ref().map_or(&pn.pts, |h| &h[0]));
+            let q = world(pn.at.as_ref().unwrap(), x, y, 1.5);
+            assert!((q[1] - axis[1]).abs() < 1e-6 && (q[2] - axis[2]).abs() < 1e-6, "{} off the axis: {q:?}", pn.name);
+        }
+        // turn the lid (caps sampled inside, strip on both faces) and look for anything else in the way
+        let fixed: Vec<(Vec<Pt2>, Place)> = ps.iter().filter(|p| !matches!(p.name.as_str(), "chestCap" | "chestLid")).filter_map(|p| p.at.map(|a| (p.pts.clone(), a))).collect();
+        let mut lid: Vec<[f64; 3]> = vec![];
+        for pn in ps.iter().filter(|p| p.name == "chestCap") {
+            let at = pn.at.unwrap();
+            let hole = &pn.holes.as_ref().unwrap()[0];
+            for i in 0..=110 {
+                for j in 0..=50 {
+                    let (x, y) = (i as f64, j as f64);
+                    if inside(&pn.pts, x, y) && !inside(hole, x, y) {
+                        lid.push(world(&at, x, y, 1.5));
+                    }
+                }
+            }
+        }
+        for k in 0..wr.lp.len() - 1 {
+            let (a, b) = (wr.lp[k], wr.lp[k + 1]);
+            let l = hypot2(b.x - a.x, b.y - a.y);
+            let nrm = [(b.y - a.y) / l, -(b.x - a.x) / l];
+            for side in [-1.4, 1.4] {
+                let (y, z) = (a.x + nrm[0] * side, a.y.max(72.05) + nrm[1] * side);
+                for x in [0.5, 2.5, 40.0, 80.0, 157.5, 159.5] {
+                    lid.push([x, y, z]);
+                }
+            }
+        }
+        for deg in (0..=100).step_by(5) {
+            let th = (deg as f64).to_radians();
+            for q in &lid {
+                let (y, z) = (q[1] - axis[1], q[2] - axis[2]);
+                let r = [q[0], axis[1] + y * th.cos() + z * th.sin(), axis[2] + z * th.cos() - y * th.sin()];
+                assert_eq!(occupied(&fixed, 3.0, r), 0, "lid at {deg}° runs into something at {r:?}");
+            }
+        }
+        // too shallow for an arc over the hinge: only the box is left, the window then says it is too small
+        let flat_ = raw_panels(&BoxOptions { d: 20.0, ..o.clone() });
+        assert!(!flat_.iter().any(|p| p.name.starts_with("chest")));
+        // the lid height follows the setting and leaves the box at least 3 t + 4 high
+        assert_eq!(chest_dims(&BoxOptions { chest_lid: Some(25.0), ..o.clone() }).hb, 90.0);
+        assert_eq!(chest_dims(&BoxOptions { chest_lid: Some(70.0), ..o.clone() }).rise, 50.0);
     }
 
     #[test]

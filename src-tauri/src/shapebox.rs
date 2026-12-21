@@ -462,7 +462,7 @@ fn flex_wall(lp: &[P], hw: f64, t: f64, finger: f64, ring: f64) -> Option<(Panel
     for &yc in knobs.iter().rev() {
         pts.extend([[0.0, yc + nw / 2.0], [kd, yc + hwk / 2.0], [kd, yc - hwk / 2.0], [0.0, yc - nw / 2.0]]);
     }
-    let panel = Panel { lines: Some(lines), wrap: Some(Wrap { lp: pts2(&arc.pts), z0: 0.0, z1: h }), ..new_panel("flexWall", l + kd, h, pts2(&pts)) };
+    let panel = Panel { lines: Some(lines), wrap: Some(Wrap { lp: pts2(&arc.pts), z0: 0.0, z1: h, along_x: false }), ..new_panel("flexWall", l + kd, h, pts2(&pts)) };
     let tab_len: Vec<f64> = tabs.iter().map(|&[a, b]| b - a).collect();
     let info = info_json(&arc.pts, l, &tab_len, &slot_len);
     Some((panel, slots, info))

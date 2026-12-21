@@ -29,6 +29,20 @@ struct Wrap {
     ring: Vec<P>,
     z0: f64,
     z1: f64,
+    /// quer gebogen (Deckel der Schatzkiste): `ring` ist ein offener Weg in (y, z), gestreckt entlang x von z0 bis z1
+    #[serde(default, rename = "alongX")]
+    along_x: bool,
+}
+
+impl Wrap {
+    /// Punkt `q` des Wegs an der Stelle `s` (Höhe bzw. bei quer gebogen x)
+    fn at(&self, q: &P, s: f64) -> V3 {
+        if self.along_x { [s, q.x, q.y] } else { [q.x, q.y, s] }
+    }
+    /// Abschnitte des Wegs: ein Ring ist geschlossen, quer gebogen ist er offen
+    fn segments(&self) -> usize {
+        if self.along_x { self.ring.len().saturating_sub(1) } else { self.ring.len() }
+    }
 }
 
 #[derive(Deserialize)]
@@ -167,6 +181,19 @@ fn motion(p: &Panel, at: &Place, t: f64, lo: V3, hi: V3) -> Move {
             let ok = if p.name == "kitDoor" { moved[1] <= far[1] } else { moved[2] >= far[2] };
             Move::Turn { a, dir, ang: if ok { ang } else { -ang } }
         }
+        "chestCap" => {
+            // Schatzkiste: um das Stiftloch im Auge hinten, die Vorderkante geht hoch
+            let Some(hole) = p.holes.as_ref().and_then(|h| h.first()).filter(|h| !h.is_empty()) else {
+                return Move::Still;
+            };
+            let k = hole.len() as f64;
+            let (cx, cy) = (hole.iter().map(|q| q.x).sum::<f64>() / k, hole.iter().map(|q| q.y).sum::<f64>() / k);
+            let (a, dir) = (world(at, cx, cy, t / 2.0), norm(at.n));
+            let far = world(at, 0.0, 0.0, t / 2.0);
+            let ang = 1.75;
+            let ok = add(a, rot(sub(far, a), dir, ang))[2] >= far[2];
+            Move::Turn { a, dir, ang: if ok { ang } else { -ang } }
+        }
         "slideLid" => Move::Shift(scale(norm(at.v), -0.85 * size(|q| q.y))),
         "lidOuter" | "lidInner" => Move::Shift([0.0, 0.0, 0.55 * (hi[2] - lo[2]) + 2.0 * t]),
         "drBottom" | "drEnd" | "drSide" | "drDiv" | "drPlate" => Move::Shift([0.0, -0.7 * (hi[1] - lo[1]), 0.0]),
@@ -181,14 +208,19 @@ fn groups(ps: &[Panel], t: f64) -> (Vec<Option<usize>>, usize) {
     let mut n = 0;
     let mut lid: Option<usize> = None;
     let mut drawer: Option<(usize, std::collections::HashMap<String, usize>)> = None;
+    let mut chest: Option<usize> = None;
     for p in ps {
-        let moves = p.at.as_ref().is_some_and(|a| motion(p, a, t, [0.0; 3], [1.0; 3]) != Move::Still);
+        let moves = p.name == "chestLid" || p.at.as_ref().is_some_and(|a| motion(p, a, t, [0.0; 3], [1.0; 3]) != Move::Still);
         if !moves {
             out.push(None);
             continue;
         }
         let g = match p.name.as_str() {
             "lidOuter" | "lidInner" => *lid.get_or_insert_with(|| {
+                n += 1;
+                n - 1
+            }),
+            "chestCap" | "chestLid" => *chest.get_or_insert_with(|| {
                 n += 1;
                 n - 1
             }),
@@ -239,8 +271,8 @@ fn build(panels: &[Panel], t: f64, explode: f64, open: &[f64]) -> (Vec<Face>, V3
         }
         if let Some(w) = &p.wrap {
             for q in &w.ring {
-                take([q.x, q.y, w.z0]);
-                take([q.x, q.y, w.z1]);
+                take(w.at(q, w.z0));
+                take(w.at(q, w.z1));
             }
         }
     }
@@ -250,18 +282,29 @@ fn build(panels: &[Panel], t: f64, explode: f64, open: &[f64]) -> (Vec<Face>, V3
     let center = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0, (lo[2] + hi[2]) / 2.0];
     let size = len(sub(hi, lo)) / 2.0;
 
+    // der Biegestreifen des Schatzkisten-Deckels dreht sich mit den Seitenteilen
+    let chest = panels.iter().find(|p| p.name == "chestCap").and_then(|p| p.at.as_ref().map(|a| motion(p, a, t, lo, hi)));
     let mut faces = vec![];
     for (pi, p) in panels.iter().enumerate() {
         if let Some(w) = &p.wrap {
             // gebogene Wand: nur die Fläche (ohne Biegeschnitte)
             let n = w.ring.len();
+            let open = group[pi].and_then(|g| open.get(g)).copied().unwrap_or(0.0);
+            let mv = match chest {
+                Some(m) if p.name == "chestLid" && open > 0.0 => m,
+                _ => Move::Still,
+            };
             let mut along = 0.0;
-            for i in 0..n {
+            for i in 0..w.segments() {
                 let (a, b) = (&w.ring[i], &w.ring[(i + 1) % n]);
                 let l = (b.x - a.x).hypot(b.y - a.y);
                 let uv = vec![[along, w.z0], [along + l, w.z0], [along + l, w.z1], [along, w.z1]];
                 along += l;
-                faces.push(Face { pts: vec![vec![[a.x, a.y, w.z0], [b.x, b.y, w.z0], [b.x, b.y, w.z1], [a.x, a.y, w.z1]]], marks: vec![], nrm: norm([b.y - a.y, a.x - b.x, 0.0]), edge: false, panel: pi, uv, out: [0.0; 3] });
+                // nach außen: der Ring läuft links herum (Normale rechts), der quer gebogene Weg von vorne über oben
+                // nach hinten (Normale links)
+                let nrm = if w.along_x { [0.0, a.y - b.y, b.x - a.x] } else { [b.y - a.y, a.x - b.x, 0.0] };
+                let pts = [w.at(a, w.z0), w.at(b, w.z0), w.at(b, w.z1), w.at(a, w.z1)].map(|v| mv.at(v, open));
+                faces.push(Face { pts: vec![pts.to_vec()], marks: vec![], nrm: norm(mv.dir(nrm, open)), edge: false, panel: pi, uv, out: [0.0; 3] });
             }
             continue;
         }
@@ -377,6 +420,12 @@ impl Scene3 {
             .collect();
         let paints = ps.iter().map(|p| (p.tint.map(|c| Color32::from_rgb(c[0], c[1], c[2])), p.mark_k)).collect();
         Scene3 { faces, center, radius: if radius == 0.0 || radius.is_nan() { 1.0 } else { radius }, bounds, names, group, ngroups, paints }
+    }
+
+    /// höchster Punkt der Flächen einer Platte (für Tests)
+    #[cfg(test)]
+    pub fn top_of(&self, panel: usize) -> f64 {
+        self.faces.iter().filter(|f| f.panel == panel).flat_map(|f| f.pts.iter().flatten()).fold(f64::MIN, |m, v| m.max(v[2]))
     }
 
     /// gibt es etwas zum Öffnen (Deckel, Schubladen)?
