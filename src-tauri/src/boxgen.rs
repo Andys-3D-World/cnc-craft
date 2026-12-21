@@ -126,6 +126,12 @@ pub struct BoxOptions {
     /// Front der Schubladen: „single“ nur die Vorderwand (ohne aufgeleimte Blende), sonst doppelt
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dr_front: Option<String>,
+    /// Sichtfenster im Deckel: Rand um das Fenster in mm (fehlt: keins), dazu eine Scheibe aus Acryl
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window: Option<f64>,
+    /// Sichtfenster: so hoch bleibt vorne auf dem Deckel ein Streifen für eine Gravur frei (das Fenster rückt nach hinten)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window_text: Option<f64>,
 }
 
 /// Luft der Schubladen rundum (Schrank, Baukasten): 0,2 … 5 mm, ohne Angabe 1 mm
@@ -481,6 +487,10 @@ fn add_pattern(ps: &mut [Panel], o: &BoxOptions) {
     // Löcher im äußeren Deckel (Welt-Koordinaten), die auch durch die Innenplatte gehen
     let mut lid_world: Vec<Vec<V3>> = vec![];
     let ps_inner: Option<(Place, Vec<Pt2>)> = ps.iter().find(|p| p.name == "lidInner").and_then(|p| p.at.map(|a| (a, p.pts.clone())));
+    // Löcher der Innenplatte (Aussparung für die Sichtscheibe): Musterlöcher halten Abstand dazu
+    let bbox = |h: &[Pt2]| h.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, q| [b[0].min(q.x), b[1].min(q.y), b[2].max(q.x), b[3].max(q.y)]);
+    let inner_holes: Vec<[f64; 4]> = ps.iter().filter(|p| p.name == "lidInner").flat_map(|p| p.holes.iter().flatten().map(|h| bbox(h))).collect();
+    let has_window = ps.iter().any(|p| p.name == "windowPane");
     for pn in ps.iter_mut() {
         let name = pn.name.clone();
         let n = name.as_str();
@@ -520,6 +530,10 @@ fn add_pattern(ps: &mut [Panel], o: &BoxOptions) {
         // großes Motiv auf dem Deckel; Kisten ohne Deckel bekommen es auf jede gemusterte Wand
         let big = (mid && (is_lid || !lid) && ce.len() >= 3).then_some(ce.as_slice());
         let keep = o.pattern_keep.as_ref().filter(|k| k.0 == pn.name).map(|k| k.1);
+        // Deckel mit Sichtfenster und Gravur: die Schrift steht vorne unter dem Fenster, das Muster bliebe nur daneben
+        if is_lid && has_window && keep.is_some() {
+            continue;
+        }
         let mut holes = crate::boxpattern::fill(pn, o.t, size, web, &sh, big, flip, keep);
         // Deckel aus zwei Platten: nur Löcher, die auch ganz in der Innenplatte liegen, und die dort auch hinein
         if n == "lidOuter" {
@@ -527,7 +541,9 @@ fn add_pattern(ps: &mut [Panel], o: &BoxOptions) {
             let w = |q: &Pt2| [0, 1, 2].map(|k| a.o[k] + a.u[k] * q.x + a.v[k] * q.y);
             holes.retain(|h| {
                 let loc: Vec<Pt2> = h.iter().map(|q| { let (x, y, _) = local(&inner.0, w(q)); p(x, y) }).collect();
-                clear_inside(&inner.1, &loc, web)
+                let b = bbox(&loc);
+                let apart = |ib: &[f64; 4]| (ib[0] - b[2]).max(b[0] - ib[2]).max(ib[1] - b[3]).max(b[1] - ib[3]) >= web;
+                clear_inside(&inner.1, &loc, web) && inner_holes.iter().all(apart)
             });
             lid_world.extend(holes.iter().map(|h| h.iter().map(w).collect::<Vec<V3>>()));
         }
@@ -1047,15 +1063,76 @@ fn raw_panels(o: &BoxOptions) -> Vec<Panel> {
         let c = 0.2;
         panels.push(Panel { at: Some(flat(0.0, 0.0, h)), ..panel("lidOuter", w, d, rect(0.0, 0.0, w, d)) });
         panels.push(Panel { at: Some(flat(t + c, t + c, h - t)), ..panel("lidInner", wi - 2.0 * c, di - 2.0 * c, rect(0.0, 0.0, wi - 2.0 * c, di - 2.0 * c)) });
+    }
+    add_window(&mut panels, o, &ty, t);
+    if ty == "lidbox" || ty == "traylid" || ty == "pulltop" {
         add_lid_grip(&mut panels, o, t);
     }
     panels
+}
+
+/// Kisten, die ein Sichtfenster im Deckel bekommen können (beim Baukasten der Aufsatz mit Stülpdeckel)
+pub const WINDOW_KINDS: [&str; 4] = ["closed", "lidbox", "traylid", "pulltop"];
+
+/// Sichtfenster: Öffnung x0 … x1, y0 … y1 im Deckel (vorne ist y = 0), Eckenradius und wie weit die Scheibe unter den Rand reicht
+struct Win {
+    x0: f64,
+    y0: f64,
+    x1: f64,
+    y1: f64,
+    r: f64,
+    lip: f64,
+}
+
+/// Maße des Sichtfensters in einem Deckel W × D, wenn es passt
+fn window_plan(o: &BoxOptions, ty: &str, w: f64, d: f64, t: f64) -> Option<Win> {
+    let rim = o.window.filter(|v| v.is_finite() && *v > 0.0)?;
+    if !WINDOW_KINDS.contains(&ty) {
+        return None;
+    }
+    let keep = o.window_text.filter(|v| v.is_finite() && *v > 0.0).unwrap_or(0.0);
+    // Die Scheibe reicht bis 4 mm unter den Rand. Beim festen Deckel bleibt 1 mm Luft zur Wand, bei zwei Deckelplatten
+    // von der Innenplatte ringsum mindestens 3 mm
+    let lip = mn(4.0, rim - t - if ty == "closed" { 1.0 } else { 3.4 });
+    let (x0, y0, x1, y1) = (rim, rim + keep, w - rim, d - rim);
+    if lip < 2.0 || x1 - x0 < 10.0 || y1 - y0 < 10.0 {
+        return None;
+    }
+    // runde Ecken: schöner, und der Fräser kommt hinein
+    let r = mx(3.0, o.tool.unwrap_or(0.0) / 2.0 + 0.5);
+    Some(Win { x0, y0, x1, y1, r, lip })
+}
+
+/// Sichtfenster: Loch im Deckel, darunter die Scheibe – beim festen Deckel von unten angeklebt, bei zwei Deckelplatten
+/// in einer Aussparung der Innenplatte (0,2 mm Luft ringsum)
+fn add_window(panels: &mut Vec<Panel>, o: &BoxOptions, ty: &str, t: f64) {
+    let lid = if ty == "closed" { "top" } else { "lidOuter" };
+    let Some(li) = panels.iter().position(|p| p.name == lid) else { return };
+    let (lw, ld) = (panels[li].w, panels[li].h);
+    let Some(at) = panels[li].at else { return };
+    let Some(wn) = window_plan(o, ty, lw, ld, t) else { return };
+    panels[li].holes.get_or_insert_with(Vec::new).push(round_rect(wn.x0, wn.y0, wn.x1, wn.y1, wn.r, None));
+    let (px0, py0, px1, py1) = (wn.x0 - wn.lip, wn.y0 - wn.lip, wn.x1 + wn.lip, wn.y1 + wn.lip);
+    let pr = wn.r + wn.lip;
+    if ty != "closed" {
+        let c = 0.2;
+        let Some(inner) = panels.iter_mut().find(|p| p.name == "lidInner") else { return };
+        let Some(ia) = inner.at else { return };
+        let (dx, dy) = (ia.o[0] - at.o[0], ia.o[1] - at.o[1]);
+        inner.holes.get_or_insert_with(Vec::new).push(round_rect(px0 - c - dx, py0 - c - dy, px1 + c - dx, py1 + c - dy, pr + c, None));
+    }
+    let (pw, pd) = (px1 - px0, py1 - py0);
+    panels.push(Panel { at: Some(flat(at.o[0] + px0, at.o[1] + py0, at.o[2] - t)), ..panel("windowPane", pw, pd, round_rect(0.0, 0.0, pw, pd, pr, None)) });
 }
 
 /// Griff auf dem abnehmbaren Deckel (Platten lidOuter + lidInner, beide mittig): Griffloch durch beide Platten oder ein
 /// Bügel quer zur Breite, der mit zwei Zapfen in Schlitzen der Deckelplatte steckt (die Innenplatte darunter deckt sie ab)
 fn add_lid_grip(panels: &mut Vec<Panel>, o: &BoxOptions, t: f64) {
     let grip = o.lid_grip.as_deref().unwrap_or("none");
+    // mit Sichtfenster ist in der Mitte kein Platz für einen Griff
+    if panels.iter().any(|p| p.name == "windowPane") {
+        return;
+    }
     let Some(oi) = panels.iter().position(|p| p.name == "lidOuter") else { return };
     let (lw, ld) = (panels[oi].w, panels[oi].h);
     let Some(at) = panels[oi].at else { return };
@@ -1127,6 +1204,8 @@ fn insert_panels(o: &BoxOptions, ty: &str, w: f64, d: f64, h: f64, t: f64) -> Ve
     let c = 0.5;
     // gestapelt: der Rahmen der Kiste darüber reicht 2 t tief herein
     let room = if stack_rim(o, ty) { room - 2.0 * t - 0.5 } else { room };
+    // fester Deckel mit Sichtfenster: die Scheibe hängt eine Brettstärke tief unter dem Deckel
+    let room = if ty == "closed" && window_plan(o, ty, w, d, t).is_some() { room - t } else { room };
     let hh = match o.ins_h {
         Some(v) if v > 0.0 => mn(v, room - 0.5),
         _ => room - 0.5,
@@ -3033,6 +3112,69 @@ pub(crate) mod tests {
         let hex = |on: &str| box_panels(&BoxOptions { pattern_on: Some(on.into()), ..pat(serde_json::json!({ "type": "hex", "w": 200, "d": 200, "h": 120, "sides": 6 })) });
         let walls = |ps: &[Panel]| ps.iter().filter(|p| p.name == "hexWall").filter(|p| p.holes.as_ref().is_some_and(|h| h.len() > 3)).count();
         assert_eq!((walls(&hex("ends")), walls(&hex("all"))), (3, 6));
+    }
+
+    /// a viewing window in the lid: the hole, the pane under it (glued under a fixed lid, in a cut-out of the inner plate
+    /// of a two-plate lid), room for an engraving in front, no grip, and nothing on lids that cannot take one
+    #[test]
+    fn window_in_the_lid_with_a_pane() {
+        let o = |v: serde_json::Value| -> BoxOptions {
+            let mut b = serde_json::json!({ "w": 200, "d": 150, "h": 80, "inner": false, "t": 3, "finger": 9, "lid": false, "kerf": 0, "window": 15 });
+            for (k, x) in v.as_object().unwrap() {
+                b[k] = x.clone();
+            }
+            serde_json::from_value(b).unwrap()
+        };
+        let bb = |h: &[Pt2]| h.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, q| [b[0].min(q.x), b[1].min(q.y), b[2].max(q.x), b[3].max(q.y)]);
+        let near = |a: [f64; 4], b: [f64; 4]| (0..4).all(|i| (a[i] - b[i]).abs() < 1e-6);
+        let find = |v: &[Panel], k: &str| v.iter().find(|p| p.name == k).cloned().unwrap();
+        // fixed lid: window 15 mm from the edges, pane 4 mm bigger all round, right under the lid and clear of the walls
+        let ps = raw_panels(&o(serde_json::json!({ "type": "closed", "lid": true })));
+        assert!(near(bb(&find(&ps, "top").holes.unwrap()[0]), [15.0, 15.0, 185.0, 135.0]));
+        let pane = find(&ps, "windowPane");
+        assert_eq!((pane.w, pane.h), (178.0, 128.0));
+        assert_eq!(pane.at.unwrap().o, [11.0, 11.0, 74.0]);
+        // two-plate lids: the pane lies in a cut-out of the inner plate with 0.2 mm air, at least 3 mm of the plate stay
+        for ty in ["lidbox", "traylid", "pulltop"] {
+            let ps = raw_panels(&o(serde_json::json!({ "type": ty, "lidGrip": "hole" })));
+            assert_eq!(find(&ps, "lidOuter").holes.unwrap().len(), 1, "{ty}: the window, no grip hole");
+            let inner = find(&ps, "lidInner");
+            let cut = bb(&inner.holes.as_ref().unwrap()[0]);
+            let (ia, pane) = (inner.at.unwrap(), find(&ps, "windowPane"));
+            let pa = pane.at.unwrap();
+            assert!((pa.o[2] - ia.o[2]).abs() < 1e-9, "{ty}");
+            assert!(near([cut[0] + ia.o[0], cut[1] + ia.o[1], cut[2] + ia.o[0], cut[3] + ia.o[1]], [pa.o[0] - 0.2, pa.o[1] - 0.2, pa.o[0] + pane.w + 0.2, pa.o[1] + pane.h + 0.2]), "{ty}");
+            assert!(cut[0].min(cut[1]).min(inner.w - cut[2]).min(inner.h - cut[3]) >= 3.0 - 1e-9, "{ty}");
+        }
+        // an engraving in front: the window moves back
+        let ps = raw_panels(&o(serde_json::json!({ "type": "lidbox", "windowText": 16 })));
+        assert!(near(bb(&find(&ps, "lidOuter").holes.unwrap()[0]), [15.0, 31.0, 185.0, 135.0]));
+        // no window: rim too narrow for the pane, lids that swing or slide, no lid, no rim
+        let has = |v: serde_json::Value| raw_panels(&o(v)).iter().any(|p| p.name == "windowPane");
+        assert!(!has(serde_json::json!({ "type": "lidbox", "window": 8 })));
+        assert!(!has(serde_json::json!({ "type": "hingetop" })));
+        assert!(!has(serde_json::json!({ "type": "slide" })));
+        assert!(!has(serde_json::json!({ "type": "open" })));
+        assert!(!has(serde_json::json!({ "type": "closed", "lid": true, "window": null })));
+        // a kit takes it in its top box with the lift-off lid
+        let kit = |top: &str| has(serde_json::json!({ "type": "kit", "h": 240, "rows": 2, "cols": 1, "cells": "dd", "top": top, "toph": 60 }));
+        assert!(kit("lift") && !kit("hinge"));
+        // an insert under a fixed lid stays clear of the pane
+        let ins = |w: Option<f64>| raw_panels(&BoxOptions { window: w, ins_cols: Some(2.0), ..o(serde_json::json!({ "type": "closed", "lid": true })) }).iter().filter(|p| p.name.starts_with("ins")).map(|p| p.h).fold(0.0, f64::max);
+        assert!(ins(None) > 0.0 && (ins(None) - ins(Some(15.0)) - 3.0).abs() < 1e-9);
+        // a pattern in a wide frame keeps away from the cut-out of the inner plate; with an engraving the lid stays plain
+        let pat = o(serde_json::json!({ "type": "lidbox", "window": 40, "pattern": "love", "patternOn": "lid", "patternSize": 10, "patternWeb": 3 }));
+        let ps = box_panels(&pat);
+        let inner = find(&ps, "lidInner");
+        let hs = inner.holes.unwrap();
+        assert!(hs.len() > 1, "the frame gets a pattern");
+        let cut = bb(&hs[0]);
+        for h in &hs[1..] {
+            let b = bb(h);
+            assert!((cut[0] - b[2]).max(b[0] - cut[2]).max(cut[1] - b[3]).max(b[1] - cut[3]) >= 3.0 - 1e-6);
+        }
+        let ps = box_panels(&BoxOptions { window_text: Some(16.0), pattern_keep: Some(("lidOuter".into(), 16.0)), ..pat.clone() });
+        assert_eq!(find(&ps, "lidOuter").holes.unwrap().len(), 1);
     }
 
     /// a pattern goes into the lid and the short walls of a closed box, not into the long walls, and its holes
