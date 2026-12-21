@@ -556,7 +556,7 @@ impl NgWin {
         }
         let miss = ngcalc::missing_inputs(&self.g, n);
         if !miss.is_empty() {
-            let ports: Vec<String> = miss.iter().map(|m| tx.t(&format!("ng.port.{m}"))).collect();
+            let ports: Vec<String> = miss.iter().map(|m| port_label(tx, &n.kind, m)).collect();
             return (format!("⚠ {}", tx.tv("ng.ui.connect", &[("port", ports.join(", "))])), true);
         }
         let (shapes, image, value) = self.shown(&n.id);
@@ -887,7 +887,7 @@ impl NgWin {
             for (i, (name, kind)) in d.all_inputs().iter().enumerate() {
                 let c = self.pin(origin, n, false, i);
                 p.circle_filled(c, 5.0 * z, port_color(kind));
-                p.text(c + vec2(9.0 * z, 0.0), egui::Align2::LEFT_CENTER, tx.t(&format!("ng.port.{name}")), small.clone(), MUTED);
+                p.text(c + vec2(9.0 * z, 0.0), egui::Align2::LEFT_CENTER, port_label(tx, &n.kind, name), small.clone(), MUTED);
                 if pointer.is_some_and(|q| q.distance(c) < 9.0 * z.max(0.7)) {
                     hover_pin = Some((n.id.clone(), false, name.clone(), kind.clone()));
                 }
@@ -895,7 +895,7 @@ impl NgWin {
             for (i, o) in d.outputs.iter().enumerate() {
                 let c = self.pin(origin, n, true, i);
                 p.circle_filled(c, 5.0 * z, port_color(&o.kind));
-                p.text(c - vec2(9.0 * z, 0.0), egui::Align2::RIGHT_CENTER, tx.t(&format!("ng.port.{}", o.name)), small.clone(), MUTED);
+                p.text(c - vec2(9.0 * z, 0.0), egui::Align2::RIGHT_CENTER, port_label(tx, &n.kind, &o.name), small.clone(), MUTED);
                 if pointer.is_some_and(|q| q.distance(c) < 9.0 * z.max(0.7)) {
                     hover_pin = Some((n.id.clone(), true, o.name.clone(), o.kind.clone()));
                 }
@@ -1051,7 +1051,7 @@ impl NgWin {
         let mut set: Option<(String, Value, bool)> = None; // (Schlüssel, Wert, Tippen)
         for q in d.params.iter().filter(|q| shown.contains(&q.key)) {
             let v = n.params.get(&q.key).cloned().unwrap_or(Value::Null);
-            let label = if q.label.is_empty() { tx.t(&format!("ng.p.{}", q.key)) } else { tx.t(&q.label) };
+            let label = param_label(tx, q);
             match q.kind.as_str() {
                 "button" => {
                     let cnt = n.params.get("shapes").and_then(|s| s.as_array()).map_or(0, |a| a.len());
@@ -1146,6 +1146,20 @@ impl NgWin {
             n.params.insert("shapes".into(), json!(shapes));
         }
         self.changed();
+    }
+}
+
+/// Beschriftung einer Einstellung
+fn param_label(tx: &Texts, q: &ParamDef) -> String {
+    if q.label.is_empty() { tx.t(&format!("ng.p.{}", q.key)) } else { tx.t(&q.label) }
+}
+/// Beschriftung eines Anschlusses. Zahlen-Eingänge gehören zu einer Einstellung und heißen wie sie (port_label in ngw.rs)
+fn port_label(tx: &Texts, kind: &str, name: &str) -> String {
+    let d = ngcalc::def(kind);
+    match d.filter(|d| !d.inputs.iter().chain(&d.outputs).any(|p| p.name == name)).and_then(|d| d.params.iter().find(|q| q.key == name)) {
+        // am Knoten ist wenig Platz: ohne „(mm, …)“
+        Some(q) => param_label(tx, q).split(" (").next().unwrap_or_default().to_string(),
+        None => tx.t(&format!("ng.port.{name}")),
     }
 }
 
@@ -1339,5 +1353,29 @@ impl crate::App {
         let msg = if placed > 0 { self.tx.tv("ng.applied", &[("n", placed.to_string())]) } else { self.tx.t("ng.nothing") };
         self.log(msg);
         self.refresh(false);
+    }
+}
+
+#[cfg(test)]
+mod label_tests {
+    use super::*;
+
+    /// every port and setting of every node has a real text, never the bare key
+    #[test]
+    fn ports_and_settings_have_texts_in_every_language() {
+        for (l, _) in crate::texts::LANGS {
+            let tx = Texts::new(l);
+            for d in ngcalc::defs() {
+                for name in d.all_inputs().into_iter().map(|p| p.0).chain(d.outputs.iter().map(|p| p.name.clone())) {
+                    let t = port_label(&tx, &d.kind, &name);
+                    assert!(!t.is_empty() && !t.starts_with("ng."), "{l} {} {name}: {t}", d.kind);
+                }
+                // "data" (shapes taken from the bed) is never shown as a field
+                for q in d.params.iter().filter(|q| !matches!(q.kind.as_str(), "button" | "data")) {
+                    let t = param_label(&tx, q);
+                    assert!(!t.is_empty() && !t.starts_with("ng."), "{l} {} {}: {t}", d.kind, q.key);
+                }
+            }
+        }
     }
 }
