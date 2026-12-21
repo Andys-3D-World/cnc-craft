@@ -10,6 +10,7 @@
 //!    `"scroll": 600` rollt die Felder links nach unten
 //!  - `{"bed": "mill"}` neues Bett dieser Art und dorthin, `{"bed": 1}` zurück zu Bett 1
 //!  - `{"nodes": "mandalaSet"}`, `{"wiring": {"board": …, "comp": …}}`, `{"material": "slate"}`, `{"image": "bild.png"}`, `{"relief": "tiefe.tif"}` (Fenster Relief),
+//!    `{"colors": "mug", "set": {"n": 5, "stacked": true, "apart": true}, "insert": true}` Bild farbig nachzeichnen,
 //!    `{"lathe": 0.7}` (3D, Stelle 0 … 1), `{"menu": "edit"}`, `{"manual": "boxkit"}` (Seite des Handbuchs), `{"window": "cost"}` oder
 //!    `"jobcheck"`,
 //!    `{"none": true}` (nichts ausgewählt)
@@ -104,6 +105,19 @@ impl App {
         } else if let Some(f) = text("image") {
             let b = std::fs::read(f).map_err(|e| e.to_string())?;
             self.insert_engrave_image(ctx, "landscape.png", &b);
+        } else if s["pickImage"] == true {
+            // die Wahl „Was soll mit dem Bild geschehen?“
+            self.import_image("logo.png".into(), crate::samplewin::png("mug"));
+        } else if let Some(f) = text("colors") {
+            // Bild farbig nachzeichnen; "sample" = eigenes Beispielbild
+            let b = if f == "mug" { crate::samplewin::png("mug") } else { std::fs::read(f).map_err(|e| e.to_string())? };
+            self.open_colors("logo.png".into(), &b);
+            if let Some(w) = &mut self.iw.colors {
+                w.look(&s["set"]);
+            }
+            if s["insert"] == true {
+                self.insert_colors();
+            }
         } else if let Some(f) = text("relief") {
             let d = crate::depthimg::read(&std::fs::read(f).map_err(|e| e.to_string())?).map_err(|e| e.text(&self.tx))?;
             let name = f.rsplit(['/', '\\']).next().unwrap_or(f);

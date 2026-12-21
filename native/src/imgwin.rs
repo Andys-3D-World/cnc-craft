@@ -273,6 +273,8 @@ pub struct ImgWin {
     /// Bild-Datei, für die gefragt wird: gravieren oder nachzeichnen
     choose: Option<(String, Arc<Vec<u8>>)>,
     trace: Option<TraceWin>,
+    /// Bild farbig nachzeichnen (colorwin.rs)
+    pub(crate) colors: Option<crate::colorwin::ColorWin>,
     /// Fenster „Bildgravur“ (engwin.rs)
     eng: Option<crate::engwin::EngWin>,
     /// Relief, Foto mit dem V-Stichel (reliefwin.rs, photowin.rs); das Relief öffnet danach modelwin.rs
@@ -403,6 +405,7 @@ impl App {
     pub(crate) fn image_windows(&mut self, ctx: &egui::Context) {
         self.choose_window(ctx);
         self.trace_window(ctx);
+        self.colors_window(ctx);
         self.eng_window(ctx);
         self.relief_windows(ctx);
         self.mix_window(ctx);
@@ -423,7 +426,7 @@ impl App {
             // dieselben Wahlen wie die App (imguse_open in src-ui/askw.rs): gravieren, nachzeichnen, bei der Fräse Relief und
             // V-Stichel; als Kacheln mit Symbol und kurzer Erklärung
             let mut ways: Vec<(&str, &str, String, String)> = vec![];
-            for (key, icon) in [("engrave", "laser"), ("trace", "pen"), ("edges", "image")] {
+            for (key, icon) in [("engrave", "laser"), ("trace", "pen"), ("colors", "palette"), ("edges", "image")] {
                 ways.push((key, icon, no_icons(&tx.t(&format!("img.{key}"))), tx.t(&format!("img.{key}D"))));
             }
             // Foto eines Teils auf dem Blatt mit den Marken (scanwin.rs)
@@ -456,6 +459,7 @@ impl App {
                 self.scan_open();
                 self.scan_photo(name, &bytes);
             }
+            "colors" => self.open_colors(name, &bytes),
             "trace" | "edges" => match picture::decode(&bytes) {
                 Ok(img) => self.iw.trace = Some(TraceWin::with_edges(name, &img, how == "edges")),
                 Err(f) => self.image_fail(&name, &f),
@@ -464,7 +468,7 @@ impl App {
         }
     }
 
-    fn image_fail(&mut self, name: &str, f: &Fail) {
+    pub(crate) fn image_fail(&mut self, name: &str, f: &Fail) {
         let m = format!("{} {}: {}", self.tx.t("imp.error"), name, f.text(&self.tx));
         self.log(m);
     }

@@ -26,7 +26,7 @@ T = {
   heroalt="CNC Craft with a drawing and router toolpaths",
   fh="Everything from drawing to the finished part", fl="Draw or import, create toolpaths, check the simulation and send the job – without switching between programs.",
   feats=[
-   ("✏️", "Design &amp; import", "Draw shapes, text and Bézier curves or import SVG, DXF, PDF, PLT, images and 3D models (STL, 3MF, OBJ, STEP)."),
+   ("✏️", "Design &amp; import", "Draw shapes, text and Bézier curves or import SVG, DXF, PDF, PLT, images and 3D models (STL, 3MF, OBJ, STEP). Trace pictures, every colour as its own shape."),
    ("🖼️", "Image engraving", "Photos for the laser: 14 engraving styles (photo, lines, dot screen, newspaper, spiral …), auto enhance, remove background."),
    ("🧩", "32 generators", "Ready-made projects in one click: 34 kinds of boxes with finger joints – from a cabinet with drawers and doors to a treasure chest –, standing decorations and layered ornaments for every occasion, photo frames, gears, living hinges, wood joints, shelves, slat walls, puzzles, names, birdhouses, mandalas, word tiles, vent grilles, QR codes and more. With a 3D view in real materials: lids, doors and drawers open with a click."),
    ("🦕", "Kits from 3D models", "Turn an STL into slot-together ribs, stacked layers, a wall picture or papercraft to cut out and fold."),
@@ -118,7 +118,7 @@ T = {
   heroalt="CNC Craft mit Zeichnung und Fräsbahnen",
   fh="Alles von der Zeichnung bis zum fertigen Teil", fl="Zeichnen oder importieren, Bahnen erzeugen, Simulation prüfen und den Job senden – ohne zwischen Programmen zu wechseln.",
   feats=[
-   ("✏️", "Zeichnen &amp; Importieren", "Formen, Text und Bézier-Kurven zeichnen oder SVG, DXF, PDF, PLT, Bilder und 3D-Modelle (STL, 3MF, OBJ, STEP) laden."),
+   ("✏️", "Zeichnen &amp; Importieren", "Formen, Text und Bézier-Kurven zeichnen oder SVG, DXF, PDF, PLT, Bilder und 3D-Modelle (STL, 3MF, OBJ, STEP) laden. Bilder nachzeichnen, jede Farbe als eigene Form."),
    ("🖼️", "Bildgravur", "Fotos für den Laser: 14 Gravurtypen (Foto, Linien, Punktraster, Zeitung, Spirale …), automatisch verbessern, Hintergrund entfernen."),
    ("🧩", "32 Generatoren", "Fertige Projekte mit einem Klick: 34 Arten von Kisten mit Fingerzinken – vom Schrank mit Schubladen und Türen bis zur Schatzkiste –, Deko-Aufsteller und Schicht-Anhänger für jeden Anlass, Bilderrahmen, Zahnräder, Biegescharniere, Holzverbindungen, Regale, Lamellen-Wände, Puzzles, Namen, Vogelhäuser, Mandalas, Wort-Kacheln, Lüftungsgitter, QR-Codes und mehr. Mit 3D-Ansicht in echten Materialien: Deckel, Türen und Schubladen gehen per Klick auf."),
    ("🦕", "Bausätze aus 3D-Modellen", "Aus einer STL-Datei werden Steck-Rippen, gestapelte Schichten, ein Wandbild oder ein Faltnetz zum Ausschneiden und Falten."),

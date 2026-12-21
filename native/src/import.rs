@@ -57,6 +57,28 @@ pub fn from_trace(tx: &Texts, paths: Vec<(Vec<[f64; 2]>, bool)>, info: String, n
     build(tx, Res { paths, circles: Vec::new(), texts: Vec::new(), warnings: Vec::new(), info }, name, true, bed, seed)
 }
 
+/// Farbig nachgezeichnetes Bild (mm, Y nach oben): je Farbe eine Liste von Umrissen (Punkte, ist ein Loch). Jede Farbe wird für
+/// sich in Teile gruppiert (Umriss mit seinen Löchern)
+pub fn from_colors(colors: &[Vec<(Vec<[f64; 2]>, bool)>], name: &str, seed: &mut u64) -> Vec<Vec<Value>> {
+    let source: String = name.chars().take(120).collect();
+    colors
+        .iter()
+        .map(|rings| {
+            let mut made: Vec<Value> = rings
+                .iter()
+                .map(|(pts, hole)| {
+                    let px: Vec<shapes::Pt> = pts.iter().map(|p| shapes::Pt { x: p[0] * MM_TO_PX, y: p[1] * MM_TO_PX }).collect();
+                    let mut s = polyline(seed, &px, true, if *hole { "inside" } else { "outside" });
+                    s["source"] = source.clone().into();
+                    s
+                })
+                .collect();
+            assign_parts(&mut made, seed);
+            made
+        })
+        .collect()
+}
+
 /// Endung klein, ohne Punkt (`name.split(".").pop().toLowerCase()`)
 pub fn ext_of(name: &str) -> String {
     name.rsplit('.').next().unwrap_or("").to_lowercase()

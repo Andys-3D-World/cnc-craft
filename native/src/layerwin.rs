@@ -34,7 +34,7 @@ impl App {
         self.lay.open = !self.lay.open;
     }
 
-    fn layer_nth(&self, n: usize) -> String {
+    pub(crate) fn layer_nth(&self, n: usize) -> String {
         self.tx.tv("nat.dl.nth", &[("n", n.to_string())])
     }
 

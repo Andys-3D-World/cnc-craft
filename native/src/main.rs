@@ -437,6 +437,9 @@ mod imgraster;
 #[path = "../../src-wasm/imgextra.rs"]
 #[allow(dead_code)]
 mod imgextra;
+// Bild farbig nachzeichnen: jede Farbe eine eigene Form
+#[path = "../../src-tauri/src/colortrace.rs"]
+mod colortrace;
 #[path = "../../src-tauri/src/imagetrace.rs"]
 #[allow(dead_code)]
 mod imagetrace;
@@ -790,6 +793,7 @@ mod facewin;
 mod shapelibwin;
 mod imgview;
 mod imgwin;
+mod colorwin;
 mod mach;
 mod machtab;
 // Frequenzumrichter (Modbus RTU/TCP) im Reiter Maschine → Werkzeug: Verbindung und Register aus der App (vfd.rs, modbus.rs),

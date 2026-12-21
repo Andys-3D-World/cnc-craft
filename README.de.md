@@ -36,7 +36,7 @@ Die Bilder zeigen den aktuellen Entwicklungsstand.
 - In jedem Zahlenfeld rechnen (`100/3`) und Maßen einen Namen geben
 - 3D-Modelle: reparieren, durchschneiden, Körper verbinden oder abziehen, oder daraus Steck-Rippen, gestapelte
   Schichten, Wandbilder oder Faltnetze machen
-- Import von SVG, DXF, PDF, PLT und Bildern (Umriss oder Mittellinie nachzeichnen), 3D-Modelle als STL, 3MF, OBJ und STEP –
+- Import von SVG, DXF, PDF, PLT und Bildern (Umriss, Mittellinie oder jede Farbe als eigene Form nachzeichnen), 3D-Modelle als STL, 3MF, OBJ und STEP –
   große Dateien werden im Hintergrund gelesen; geänderte Zeichnung neu einlesen, alle Einstellungen der Formen bleiben
 - Großes Teil in Stücke mit Fugen teilen (Puzzle, Finger oder stumpf) – Fräse, Laser und Plasma
 - Lange Platten in Abschnitten fräsen und an Passstiften weiterschieben (Fräse)

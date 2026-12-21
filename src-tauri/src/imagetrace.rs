@@ -271,7 +271,7 @@ fn perp(p: Pt, a: Pt, b: Pt) -> f64 {
     hypot2(p.x - a.x - t * dx, p.y - a.y - t * dy)
 }
 
-fn dp(pts: &[Pt], tol: f64) -> Vec<Pt> {
+pub fn dp(pts: &[Pt], tol: f64) -> Vec<Pt> {
     if pts.len() < 3 {
         return pts.to_vec();
     }

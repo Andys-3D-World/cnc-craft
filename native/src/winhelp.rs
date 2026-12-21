@@ -20,6 +20,7 @@ const WINDOWS: &[(&str, &str)] = &[
     ("dup-win", "patterns"),
     ("img-choose", "images"),
     ("img-trace", "images"),
+    ("img-colors", "images"),
     ("nat-to-image", "images"),
     ("samplepics", "images"),
     ("photo-scan", "photopart"),

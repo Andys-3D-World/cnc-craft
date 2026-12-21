@@ -34,7 +34,7 @@ The pictures show the current development version.
   more with sliders – each is a short template you can change, save and pass on as a file
 - Calculate in every number field (`100/3`) and give sizes a name
 - 3D models: repair, cut in two, join or subtract bodies, or turn them into slot-together ribs, stacked layers, wall pictures or papercraft
-- Import SVG, DXF, PDF, PLT and images (trace outlines or centerlines), 3D models as STL, 3MF, OBJ and STEP – big files
+- Import SVG, DXF, PDF, PLT and images (trace outlines, centerlines or every colour as its own shape), 3D models as STL, 3MF, OBJ and STEP – big files
   are read in background threads; re-import a changed drawing and keep all settings of its shapes
 - Split a large part into pieces with joints (puzzle knobs, fingers or butt joint) – router, laser and plasma
 - Mill long boards in sections and move them along on locating pins (router)
