@@ -3,6 +3,7 @@
 //! 8 Bildschirm-Punkte) entfernt ihn. Hatte die Form automatische Stege, werden die zuerst als selbst gesetzte übernommen.
 //! Die Stellen sind Anteile 0…1 entlang der Kontur (`tabPts`, `tabMode: "manual"`) – dieselben Felder wie in der App,
 //! G-Code und Vorschau rechnen damit wie dort. Jeder Klick ist ein Rückgängig-Schritt.
+//! Ziehen = ein gerader Strich: überall, wo er eine Kontur kreuzt, die ausgeschnitten wird, entsteht ein Steg (`stroke`).
 //! Ein: Knopf „Stege mit der Maus setzen“ im Unter-Reiter „Haltestege“; aus: Knopf nochmal, Escape oder ein anderes Werkzeug.
 use crate::edit::{self, Editor, Tool};
 use crate::gcodesim::hypot2;
@@ -20,11 +21,14 @@ const MARK: Color32 = Color32::from_rgb(0xff, 0x9f, 0x43);
 
 thread_local! {
     static ON: Cell<bool> = const { Cell::new(false) };
+    /// Strich, der gerade gezogen wird: Anfang und Ende (Welt-Pixel)
+    static LINE: Cell<Option<[[f64; 2]; 2]>> = const { Cell::new(None) };
 }
 pub fn on() -> bool {
     ON.with(Cell::get)
 }
 pub fn set_on(v: bool) {
+    LINE.with(|c| c.set(None));
     ON.with(|c| c.set(v));
 }
 
@@ -102,6 +106,30 @@ fn field(s: &str, d: f64) -> f64 {
 /// `tab_w`/`tab_h` = Felder „Steglänge“/„Steghöhe“ der Seite. false = keine geschlossene Kontur (nichts geändert)
 pub fn place_tab(s: &mut Value, p: [f64; 2], near: f64, tab_w: &str, tab_h: &str) -> bool {
     let Some(ring) = outline(s) else { return false };
+    by_hand(s, tab_w, tab_h);
+    let cum = cumulative(&ring);
+    let l = cum[cum.len() - 1];
+    let f = project(&ring, &cum, Pt { x: p[0], y: p[1] }).0 / l;
+    let tol = (num(s, "tabLen") * crate::project::MM_TO_PX / 2.0 + near) / l;
+    let mut pts: Vec<Value> = s.get("tabPts").and_then(Value::as_array).cloned().unwrap_or_default();
+    match pts.iter().position(|x| apart(x, f) <= tol) {
+        Some(i) => {
+            pts.remove(i);
+        }
+        None => pts.push(crate::rpanel::jn(f)),
+    }
+    s["tabPts"] = Value::Array(pts);
+    true
+}
+
+/// Abstand zweier Stellen auf dem Ring (0 … 0,5)
+fn apart(x: &Value, f: f64) -> f64 {
+    let d = (num(&json!({ "v": x }), "v") - f).abs();
+    d.min(1.0 - d)
+}
+
+/// Maße ergänzen und automatische Stege als selbst gesetzte übernehmen
+fn by_hand(s: &mut Value, tab_w: &str, tab_h: &str) {
     if !(num(s, "tabLen") > 0.0) {
         s["tabLen"] = crate::rpanel::jn(field(tab_w, 5.0));
     }
@@ -114,23 +142,65 @@ pub fn place_tab(s: &mut Value, p: [f64; 2], near: f64, tab_w: &str, tab_h: &str
         s["tabPts"] = json!(auto_fractions(crate::jsmath::js_round(tn)).into_iter().map(crate::rpanel::jn).collect::<Vec<_>>());
         s["tabMode"] = json!("manual");
     }
-    let cum = cumulative(&ring);
+}
+
+/// Stellen (0…1), an denen die Strecke a–b den Ring kreuzt
+pub fn crossings(ring: &[Pt], a: [f64; 2], b: [f64; 2]) -> Vec<f64> {
+    let cum = cumulative(ring);
     let l = cum[cum.len() - 1];
-    let f = project(&ring, &cum, Pt { x: p[0], y: p[1] }).0 / l;
-    let tol = (num(s, "tabLen") * crate::project::MM_TO_PX / 2.0 + near) / l;
-    let mut pts: Vec<Value> = s.get("tabPts").and_then(Value::as_array).cloned().unwrap_or_default();
-    let hit = pts.iter().position(|x| {
-        let d = (num(&json!({ "v": x }), "v") - f).abs();
-        d.min(1.0 - d) <= tol
-    });
-    match hit {
-        Some(i) => {
-            pts.remove(i);
-        }
-        None => pts.push(crate::rpanel::jn(f)),
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let side = |p: &Pt| dx * (p.y - a[1]) - dy * (p.x - a[0]);
+    let mut out = vec![];
+    if !(l > 0.0) {
+        return out;
     }
+    for i in 0..ring.len() {
+        let (p, q) = (&ring[i], &ring[(i + 1) % ring.len()]);
+        let (u, v) = (side(p), side(q));
+        // eine Ecke genau auf dem Strich zählt einmal
+        if (u >= 0.0) == (v >= 0.0) {
+            continue;
+        }
+        let t = u / (u - v);
+        let (x, y) = (p.x + (q.x - p.x) * t, p.y + (q.y - p.y) * t);
+        let along = ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy);
+        if (0.0..=1.0).contains(&along) {
+            out.push((cum[i] + (cum[i + 1] - cum[i]) * t) / l);
+        }
+    }
+    out
+}
+
+/// Strich a–b über die Form: an jeder Kreuzung ein Steg. Wo schon einer steht (oder zwei übereinander lägen), kommt
+/// keiner dazu; entfernt wird nie. Gibt die Zahl der neuen Stege
+pub fn stroke(s: &mut Value, a: [f64; 2], b: [f64; 2], near: f64, tab_w: &str, tab_h: &str) -> usize {
+    let Some(ring) = outline(s) else { return 0 };
+    let hits = crossings(&ring, a, b);
+    if hits.is_empty() {
+        return 0;
+    }
+    by_hand(s, tab_w, tab_h);
+    let cum = cumulative(&ring);
+    let tol = (num(s, "tabLen") * crate::project::MM_TO_PX + near) / cum[cum.len() - 1];
+    let mut pts: Vec<Value> = s.get("tabPts").and_then(Value::as_array).cloned().unwrap_or_default();
+    let old = pts.len();
+    for f in hits {
+        if pts.iter().all(|x| apart(x, f) > tol) {
+            pts.push(crate::rpanel::jn(f));
+        }
+    }
+    let n = pts.len() - old;
     s["tabPts"] = Value::Array(pts);
-    true
+    n
+}
+
+/// Wird diese Form ausgeschnitten? Fräse: nur außen/innen (sonst zählen Stege nicht); Laser: keine Füll-Ebene
+fn cut_out(s: &Value, mode: &str, fill: &[String]) -> bool {
+    match mode {
+        "mill" => matches!(s["millingMode"].as_str(), Some("outside" | "inside")),
+        "laser" => !fill.iter().any(|f| s["laserLayerId"].as_str().unwrap_or("") == f),
+        _ => true,
+    }
 }
 
 /// Stellen der Stege einer Form (selbst gesetzt oder automatisch), als Punkte auf der Kontur
@@ -168,8 +238,8 @@ impl App {
         if resp.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
         }
-        if !resp.clicked() {
-            return !resp.dragged();
+        if self.tab_stroke(ui, resp, vr) || !resp.clicked() {
+            return true;
         }
         let Some(pos) = resp.interact_pointer_pos() else { return true };
         let scale = self.view.scale.max(1e-6) as f64;
@@ -188,10 +258,66 @@ impl App {
         true
     }
 
+    /// Strich ziehen; true = der Klick gehört dem Strich
+    fn tab_stroke(&mut self, ui: &egui::Ui, resp: &Response, vr: Rect) -> bool {
+        let left = egui::PointerButton::Primary;
+        let at = |p: egui::Pos2| self.view.to_world(vr, p);
+        if resp.drag_started_by(left) {
+            LINE.with(|c| c.set(ui.input(|i| i.pointer.press_origin()).map(|p| [at(p), at(p)])));
+        }
+        let Some([a, mut b]) = LINE.with(Cell::get) else { return false };
+        if let Some(p) = resp.interact_pointer_pos() {
+            b = at(p);
+            LINE.with(|c| c.set(Some([a, b])));
+        }
+        if resp.dragged_by(left) {
+            return true;
+        }
+        LINE.with(|c| c.set(None));
+        let near = NEAR_PX / self.view.scale.max(1e-6) as f64;
+        self.tab_line(a, b, near);
+        true
+    }
+
+    pub(crate) fn tab_line(&mut self, a: [f64; 2], b: [f64; 2], near: f64) {
+        let mode = self.project.bed_mode(self.project.active).to_string();
+        let fill: Vec<String> = if mode == "laser" {
+            let (layers, active) = self.rp_layers();
+            let fills = |l: &&Value| l["mode"] == "fill";
+            // ohne eigene Ebene gilt die Standard-Ebene: dafür steht ""
+            let std = layers.get(active.unwrap_or(0)).filter(fills).map(|_| String::new());
+            layers.iter().filter(fills).filter_map(|l| l["id"].as_str().map(str::to_string)).chain(std).collect()
+        } else {
+            vec![]
+        };
+        let open = crate::drawlayers::open(self.project.shapes());
+        let (tw, th) = crate::rpanel::tab_fields();
+        let hit = |s: &Value| cut_out(s, &mode, &fill) && outline(s).is_some_and(|r| !crossings(&r, a, b).is_empty());
+        let todo: Vec<usize> = open.into_iter().filter(|&i| hit(&self.project.shapes()[i]) && !crate::project::is_keep_out(&self.project.shapes()[i])).collect();
+        if todo.is_empty() {
+            return self.log(self.tx.t("rp.tabsLineNone"));
+        }
+        let mut n = 0;
+        Editor::change(&mut self.ed, &mut self.project, |shapes, sel, _| {
+            sel.clear();
+            for &i in &todo {
+                n += stroke(&mut shapes[i], a, b, near, &tw, &th);
+                sel.insert(i);
+            }
+        });
+        self.log(self.tx.tv("rp.tabsLineDone", &[("n", n.to_string()), ("m", todo.len().to_string())]));
+        self.refresh(false);
+    }
+
     /// Stege der ausgewählten Formen als Punkte zeigen, solange das Werkzeug an ist
     pub(crate) fn tab_overlay(&self, p: &egui::Painter, vr: Rect) {
         if !on() || self.a2.mat_view.is_some() {
             return;
+        }
+        if let Some(l) = LINE.with(Cell::get) {
+            let [a, b] = l.map(|q| self.view.to_screen(vr, q[0] as f32, q[1] as f32));
+            p.line_segment([a, b], Stroke::new(3.5, Color32::from_black_alpha(120)));
+            p.line_segment([a, b], Stroke::new(1.8, MARK));
         }
         for s in self.ed.selected(&self.project) {
             for m in marks(s) {
@@ -220,6 +346,35 @@ mod tests {
         let mut open = json!({ "type": "polyline", "closed": false, "points": [{"x": 0, "y": 0}, {"x": 10, "y": 0}] });
         assert!(!place_tab(&mut open, [5.0, 0.0], 4.0, "", ""));
         assert_eq!(marks(&s).len(), 2);
+    }
+
+    #[test]
+    fn a_stroke_sets_one_tab_per_crossing() {
+        let sq = |x: f64| json!({ "type": "polyline", "closed": true, "millingMode": "outside", "points": [{"x": x, "y": 0}, {"x": x + 100.0, "y": 0}, {"x": x + 100.0, "y": 100}, {"x": x, "y": 100}] });
+        let mut s = sq(0.0);
+        // quer durch: links und rechts je einer, genau in der Mitte der Seiten
+        assert_eq!(stroke(&mut s, [-10.0, 50.0], [110.0, 50.0], 4.0, "5", "2"), 2);
+        let mut at: Vec<_> = marks(&s).iter().map(|p| (p.x.round(), p.y.round())).collect();
+        at.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        assert_eq!(at, [(0.0, 50.0), (100.0, 50.0)]);
+        // derselbe Strich nochmal: nichts dazu, nichts weg
+        assert_eq!(stroke(&mut s, [-10.0, 51.0], [110.0, 51.0], 4.0, "5", "2"), 0);
+        assert_eq!(s["tabPts"].as_array().unwrap().len(), 2);
+        // endet innen: nur eine Kreuzung; daneben: keine und die Form bleibt unberührt
+        let mut s = sq(0.0);
+        assert_eq!(stroke(&mut s, [-10.0, 50.0], [50.0, 50.0], 4.0, "", ""), 1);
+        let mut s = sq(200.0);
+        assert_eq!(stroke(&mut s, [-10.0, 50.0], [110.0, 50.0], 4.0, "", ""), 0);
+        assert!(s.get("tabMode").is_none());
+        // genau durch zwei Ecken: zwei Stege, nicht vier; automatische Stege bleiben
+        let mut s = sq(0.0);
+        s["tabN"] = json!(2);
+        assert_eq!(stroke(&mut s, [-10.0, -10.0], [110.0, 110.0], 1.0, "5", ""), 2);
+        assert_eq!(s["tabPts"].as_array().unwrap().len(), 4);
+        assert!(crossings(&outline(&s).unwrap(), [5.0, 5.0], [5.0, 5.0]).is_empty());
+        let fill = ["F".to_string()];
+        assert!(cut_out(&sq(0.0), "mill", &[]) && !cut_out(&json!({ "millingMode": "pocket" }), "mill", &[]));
+        assert!(!cut_out(&json!({ "laserLayerId": "F" }), "laser", &fill) && cut_out(&json!({ "laserLayerId": "C" }), "laser", &fill));
     }
 
     /// Zwilling: tests/fixtures/tabtool-twins.json aus node native/tests/tabtool-fixtures.ts

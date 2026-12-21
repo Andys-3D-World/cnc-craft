@@ -4,6 +4,7 @@
 //! das Fenster 3D-Fräsen wie beim einfachen Relief. Gespeichert wird im Projekt; es startet nichts an der Maschine.
 use crate::meshview::MeshView;
 use crate::reliefcam::{self as rc, Preset};
+use crate::reliefform::{self as rf, Kind};
 use crate::reliefmix::{self as rm, Cache, Gray, Mix, Mode, Part, Src};
 use crate::reliefwin::{num_row, relief_scene};
 use crate::settings::Settings;
@@ -15,6 +16,8 @@ use eframe::egui::{self, pos2, vec2, Color32, ColorImage, CursorIcon, Pos2, Rect
 use serde_json::Value;
 use std::sync::mpsc;
 
+/// Breite einer neuen Leiste (mm)
+const BAND: f64 = 10.0;
 const STAGE: egui::Vec2 = vec2(560.0, 470.0);
 
 #[derive(Clone, Copy, PartialEq)]
@@ -49,6 +52,7 @@ enum Act {
     Next,
     File,
     Selection,
+    Form(Kind),
 }
 
 /// Werte als Text, ohne die großen Bilder (nur Vergleich)
@@ -56,12 +60,7 @@ fn key(m: &Mix) -> String {
     use std::fmt::Write;
     let mut s = format!("{} {} {} {}", m.w, m.h, m.base, m.detail);
     for p in &m.parts {
-        let at = match &p.src {
-            Src::Gray(g) => std::sync::Arc::as_ptr(g) as usize,
-            Src::Loops(l) => std::sync::Arc::as_ptr(l) as usize,
-            _ => 0,
-        };
-        let _ = write!(s, "|{} {} {at} {:?}", p.name, p.src.kind(), (p.on, p.mode, [p.x, p.y, p.w, p.h, p.rot, p.height, p.lift], [p.smooth, p.cutoff, p.fade, p.edge, p.band], p.mirror, p.keep, p.invert, &p.profile));
+        let _ = write!(s, "|{} {} {} {:?} {:?}", p.name, p.src.kind(), p.src.at(), p.form, (p.on, p.mode, [p.x, p.y, p.w, p.h, p.rot, p.height, p.lift], [p.smooth, p.cutoff, p.fade, p.edge, p.band], p.mirror, p.keep, p.invert, &p.profile));
     }
     s
 }
@@ -117,6 +116,11 @@ impl MixWin {
             (p.w, p.h) = ((p.w * k * 100.0).round() / 100.0, (p.h * k * 100.0).round() / 100.0);
             if p.src.is_gray() && p.smooth == 0.0 {
                 p.height = (p.height * k * 100.0).round() / 100.0;
+            }
+            if matches!(p.src, Src::Form(_)) {
+                p.height = (p.height * k * 100.0).round() / 100.0;
+                p.band = (p.band * k).max(0.5);
+                p.form.pitch = (p.form.pitch * k).max(0.5);
             }
             p.height = p.height.clamp(rm::HEIGHT.0, rm::HEIGHT.1);
         }
@@ -221,6 +225,16 @@ impl MixWin {
                     self.add(p, tx);
                 }
             }
+            ui.menu_button(format!("+ {}", tx.t("rmx.form")), |ui| {
+                for (k, n) in rf::KINDS {
+                    if ui.button(tx.t(&format!("rmx.f.{n}"))).on_hover_text(tx.t(&format!("rmx.f.{n}Tip"))).clicked() {
+                        *act = Act::Form(k);
+                        ui.close();
+                    }
+                }
+            })
+            .response
+            .on_hover_text(tx.t("rmx.formTip"));
         });
         if let Some(n) = &self.note {
             ui.add(egui::Label::new(RichText::new(n).color(WARNING)).wrap());
@@ -461,6 +475,39 @@ fn values(ui: &mut egui::Ui, tx: &Texts, p: &mut Part) {
         row(ui, "rlf.smooth", "rlf.smoothTip", &mut p.smooth, 0.0, 50.0, 0.1, "mm");
         row(ui, "rlf.cutoff", "rlf.cutoffTip", &mut p.cutoff, 0.0, 0.95, 0.05, "");
         row(ui, "rmx.fade", "rmx.fadeTip", &mut p.fade, 0.0, 500.0, 0.5, "mm");
+    } else if let Src::Form(f) = &p.src {
+        let f = f.clone();
+        let o = &mut p.form;
+        let list = |ui: &mut egui::Ui, id: &str, v: &mut String, l: &[&str]| {
+            let k: Vec<String> = l.iter().map(|n| format!("rmx.f.{id}.{n}")).collect();
+            let l: Vec<(&str, &str)> = l.iter().zip(&k).map(|(a, b)| (*a, b.as_str())).collect();
+            choice(ui, tx, id, &format!("rmx.f.{id}"), v, &l);
+        };
+        let rail = matches!(f.kind, Kind::Rail | Kind::Two);
+        if rail && o.pattern != "braid" {
+            list(ui, "section", &mut o.section, &rf::SECTIONS[..if f.has_own() { 6 } else { 5 }]);
+        }
+        if f.kind == Kind::Rail {
+            // die Linie bleibt, wo sie ist: das Teil wächst mit
+            let old = p.band;
+            row(ui, "rmx.band", "", &mut p.band, 0.5, 500.0, 0.5, "mm");
+            p.w = (p.w + p.band - old).clamp(rm::SIZE.0, rm::SIZE.1);
+            p.h = (p.h + p.band - old).clamp(rm::SIZE.0, rm::SIZE.1);
+        }
+        if rail && f.has_ends() {
+            list(ui, "ends", &mut o.ends, &rf::ENDS);
+        }
+        if f.kind != Kind::Bowl {
+            list(ui, "pattern", &mut o.pattern, &rf::PATTERNS[..if rail { 3 } else { 2 }]);
+            if o.pattern != "none" {
+                row(ui, "rmx.f.pitch", "rmx.f.pitchTip", &mut o.pitch, 0.5, 5000.0, 1.0, "mm");
+            }
+        }
+        if f.kind == Kind::Two {
+            ui.checkbox(&mut o.follow, tx.t("rmx.f.follow")).on_hover_text(tx.t("rmx.f.followTip"));
+        }
+        ui.checkbox(&mut o.swap, tx.t("rmx.f.swap")).on_hover_text(tx.t("rmx.f.swapTip"));
+        row(ui, "rlf.smooth", "rlf.vSmoothTip", &mut p.smooth, 0.0, 50.0, 0.1, "mm");
     } else {
         choice(ui, tx, "profile", "rlf.profile", &mut p.profile, &[("round", "rlf.profile.round"), ("slope", "rlf.profile.slope"), ("dome", "rlf.profile.dome")]);
         row(ui, "rlf.vWidth", "rlf.vWidthTip", &mut p.edge, 0.0, 500.0, 0.1, "mm");
@@ -568,6 +615,32 @@ impl App {
         }
     }
 
+    /// Die in der Zeichnung gewählten Linien werden eine 3D-Form
+    fn mix_form(&mut self, w: &mut MixWin, kind: Kind) {
+        let mut lines = vec![];
+        for s in self.ed.selected(&self.project).iter().filter(|s| s["type"] != "image") {
+            let closed = crate::shapes::is_closed_shape(s);
+            for p in crate::shapes::shape_to_paths(s) {
+                let k = crate::project::MM_TO_PX;
+                lines.push(rf::Line { pts: p.pts.iter().map(|q| relief::VPt { x: q.x / k, y: q.y / k }).collect(), closed: closed || p.closed });
+            }
+        }
+        match rf::make(kind, &lines, BAND) {
+            Ok(m) => {
+                let own = m.form.has_own();
+                let n = rf::KINDS.iter().find(|k| k.0 == kind).map_or("rail", |k| k.1);
+                let mut p = Part::new(self.tx.t(&format!("rmx.f.{n}Name")), Src::Form(std::sync::Arc::new(m.form)), m.w, m.h);
+                (p.band, p.rot, p.height) = (BAND, (m.rot * 100.0).round() / 100.0, m.height.unwrap_or(4.0));
+                p.form.pitch = if kind == Kind::Column { (m.w / 6.0).round().max(1.0) } else { 2.0 * BAND };
+                if own {
+                    p.form.section = "own".into();
+                }
+                w.add(p, &self.tx);
+            }
+            Err(k) => w.note = Some(self.tx.t(k)),
+        }
+    }
+
     /// jedes Bild
     pub(crate) fn mix_window(&mut self, ctx: &egui::Context) {
         let Some(mut w) = self.iw.mix.take() else { return };
@@ -600,6 +673,7 @@ impl App {
             }
             Act::File => self.mix_files(&mut w),
             Act::Selection => self.mix_selection(&mut w),
+            Act::Form(k) => self.mix_form(&mut w, k),
         }
         self.iw.mix = Some(w);
     }
@@ -637,6 +711,16 @@ impl App {
         }
         if s["selection"] == true {
             self.mix_selection(&mut w);
+        }
+        if let Some(k) = rf::KINDS.iter().find(|k| s["form"] == k.1) {
+            self.mix_form(&mut w, k.0);
+            if let (Some(p), Some(o)) = (w.m.parts.last_mut(), s["opts"].as_object()) {
+                for (k, v) in [("section", &mut p.form.section), ("ends", &mut p.form.ends), ("pattern", &mut p.form.pattern)] {
+                    if let Some(t) = o.get(k).and_then(Value::as_str) {
+                        *v = t.into();
+                    }
+                }
+            }
         }
         w.three = s["three"] == true;
         w.sel = s["sel"].as_u64().map(|i| i as usize).or(w.sel);

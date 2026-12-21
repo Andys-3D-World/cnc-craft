@@ -8,6 +8,7 @@
 //!  - `Cut`: wird eingegraben
 //! Außerhalb eines Teils (Höhe 0) ändert es nie etwas. Gespeichert wird die Zusammenstellung im Projekt (`KEY`).
 use crate::relief::{self, HeightField, ImageReliefOpts, VPt, VectorReliefOpts};
+use crate::reliefform::{self as rf, Form};
 use base64::Engine;
 use serde_json::{json, Map, Value};
 use std::io::Cursor;
@@ -80,6 +81,8 @@ pub enum Src {
     Rect,
     Oval,
     Frame,
+    /// 3D-Form aus Linien (reliefform.rs)
+    Form(Arc<Form>),
 }
 
 impl Src {
@@ -103,16 +106,18 @@ impl Src {
             Src::Rect => "rect",
             Src::Oval => "oval",
             Src::Frame => "frame",
+            Src::Form(_) => "form",
         }
     }
     pub fn is_gray(&self) -> bool {
         matches!(self, Src::Gray(_))
     }
     /// Adresse des Inhalts: Bilder und Konturen ändern sich nie, nur welche es sind
-    fn at(&self) -> usize {
+    pub fn at(&self) -> usize {
         match self {
             Src::Gray(g) => Arc::as_ptr(g) as usize,
             Src::Loops(l) => Arc::as_ptr(l) as usize,
+            Src::Form(f) => Arc::as_ptr(f) as usize,
             _ => 0,
         }
     }
@@ -153,6 +158,8 @@ pub struct Part {
     pub profile: String,
     pub edge: f64,
     pub band: f64,
+    /// 3D-Form: Querschnitt, Enden, Muster
+    pub form: rf::Opts,
 }
 
 impl Part {
@@ -180,6 +187,7 @@ impl Part {
             profile: "round".into(),
             edge: 1.5,
             band: 8.0,
+            form: rf::Opts::default(),
         }
     }
     /// Punkt der Fläche → Lage im Teil (Mitte = 0, vor Drehung und Spiegeln)
@@ -213,7 +221,7 @@ impl Part {
     }
     /// Wovon das eigene Höhenfeld abhängt (nicht von Lage, Drehung und Art des Zusammensetzens)
     fn key(&self, cell: f64) -> String {
-        format!("{:?}", (self.src.kind(), self.src.at(), [self.w, self.h, self.height, self.smooth, self.cutoff, self.fade, self.edge, self.band, cell], self.invert, &self.profile))
+        format!("{:?}", (self.src.kind(), self.src.at(), [self.w, self.h, self.height, self.smooth, self.cutoff, self.fade, self.edge, self.band, cell], self.invert, &self.profile, &self.form))
     }
 }
 
@@ -265,7 +273,7 @@ fn box_loop(w: f64, h: f64) -> Vec<VPt> {
 /// Konturen eines Teils in mm, Mitte = 0
 pub fn outline(p: &Part) -> Vec<Vec<VPt>> {
     match &p.src {
-        Src::Gray(_) | Src::Rect => vec![box_loop(p.w, p.h)],
+        Src::Gray(_) | Src::Rect | Src::Form(_) => vec![box_loop(p.w, p.h)],
         Src::Oval => vec![(0..180).map(|i| (i as f64 * 2.0).to_radians()).map(|a| VPt { x: a.cos() * p.w / 2.0, y: a.sin() * p.h / 2.0 }).collect()],
         Src::Frame => {
             let b = p.band.max(0.1);
@@ -306,6 +314,12 @@ fn part_field(p: &Part, cell: f64) -> Option<Field> {
                 return None;
             }
             (f, -p.w / 2.0, -p.h / 2.0)
+        }
+        Src::Form(f) => {
+            let (mut f, x0, y0) = f.field(&p.form, p.w, p.h, p.height, p.band, cell)?;
+            let (dx, dy) = (f.w / (f.nx - 1) as f64, f.h / (f.ny - 1) as f64);
+            relief::blur(&mut f.z, f.nx, f.ny, p.smooth / dx, p.smooth / dy);
+            (f, x0, y0)
         }
         _ => {
             // ein schmaler Streifen ringsum bleibt 0, damit die Kante genau auf der Kontur endet
@@ -407,6 +421,11 @@ pub fn save(m: &Mix) -> Value {
                     o["exact"] = json!(g.exact);
                 }
                 Src::Loops(l) => o["loops"] = json!(l.iter().map(|q| q.iter().flat_map(|v| [v.x, v.y]).collect::<Vec<f64>>()).collect::<Vec<_>>()),
+                Src::Form(f) => {
+                    let q = &p.form;
+                    o["form"] = f.save();
+                    o["opts"] = json!({ "section": q.section, "ends": q.ends, "pattern": q.pattern, "pitch": q.pitch, "follow": q.follow, "swap": q.swap });
+                }
                 _ => {}
             }
             o
@@ -440,6 +459,7 @@ pub fn load(v: &Value) -> Option<(Mix, usize)> {
             "rect" => Some(Src::Rect),
             "oval" => Some(Src::Oval),
             "frame" => Some(Src::Frame),
+            "form" => q.get("form").and_then(Form::load).map(|f| Src::Form(Arc::new(f))),
             _ => None,
         };
         let Some(src) = src else { continue };
@@ -462,6 +482,16 @@ pub fn load(v: &Value) -> Option<(Mix, usize)> {
         }
         if PROFILES.contains(&s("profile")) {
             p.profile = s("profile").into();
+        }
+        if let Some(o) = q.get("opts").and_then(Value::as_object) {
+            let d = &mut p.form;
+            for (k, f, l) in [("section", &mut d.section, &rf::SECTIONS[..]), ("ends", &mut d.ends, &rf::ENDS), ("pattern", &mut d.pattern, &rf::PATTERNS)] {
+                if let Some(v) = l.iter().find(|v| o.get(k).is_some_and(|x| x == **v)) {
+                    *f = v.to_string();
+                }
+            }
+            d.pitch = num(o, "pitch", d.pitch, (0.5, 5000.0));
+            (d.follow, d.swap) = (o.get("follow") != Some(&Value::Bool(false)), o.get("swap") == Some(&Value::Bool(true)));
         }
         m.parts.push(p);
     }
@@ -635,6 +665,21 @@ mod tests {
         assert_eq!((lost, n.parts[0].name.as_str(), save(&n).to_string()), (0, "Bild1", text));
         let z = |m: &Mix| build(m, 150.0, &mut Cache::default()).unwrap().field.z;
         assert_eq!(z(&m), z(&n));
+    }
+
+    #[test]
+    fn a_form_from_lines_is_a_part() {
+        let l = rf::Line { pts: vec![VPt { x: 0.0, y: 0.0 }, VPt { x: 60.0, y: 0.0 }], closed: false };
+        let f = rf::make(rf::Kind::Rail, &[l], 10.0).unwrap();
+        let mut p = Part::new("Leiste".into(), Src::Form(Arc::new(f.form)), f.w, f.h);
+        (p.x, p.y, p.band, p.height) = (50.0, 50.0, 10.0, 4.0);
+        (p.form.section, p.form.pitch, p.form.follow) = ("flat".into(), 33.0, false);
+        let m = mix(vec![plate(90.0, 90.0, 2.0, Mode::Add), p]);
+        near(at(&m, 50.0, 50.0), 6.0);
+        near(at(&m, 50.0, 70.0), 2.0);
+        let text = save(&m).to_string();
+        let (n, lost) = load(&serde_json::from_str(&text).unwrap()).unwrap();
+        assert_eq!((lost, &n.parts[1].form, save(&n).to_string()), (0, &m.parts[1].form, text));
     }
 
     #[test]

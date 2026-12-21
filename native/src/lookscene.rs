@@ -52,6 +52,9 @@ impl App {
         let text = |k: &str| s[k].as_str();
         if let Some(m) = text("mode") {
             self.set_machine_mode(m);
+        } else if let Some(v) = s["tabLine"].as_array().map(|a| a.iter().filter_map(Value::as_f64).map(|v| v * crate::project::MM_TO_PX).collect::<Vec<_>>()).filter(|v| v.len() == 4) {
+            crate::tabtool::set_on(true);
+            self.tab_line([v[0], v[1]], [v[2], v[3]], 1.0);
         } else if let Some(t) = text("tool") {
             self.mcp_call(t, &s["args"])?;
         } else if let Some(g) = text("gen") {

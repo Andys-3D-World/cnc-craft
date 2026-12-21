@@ -1080,7 +1080,7 @@ impl App {
         self.ruler_overlay(ui.ctx(), &p, vr);
         let hint = if let Some(h) = self.guide_hint() {
             h
-        } else if self.ed.tool == Tool::Constrain { self.con_hint() } else { self.dt_hint() };
+        } else if self.ed.tool == Tool::Constrain { self.con_hint() } else if crate::tabtool::on() { self.tx.t("hint.tab") } else { self.dt_hint() };
         self.status_bar(&p, vr, hint);
         if !self.st.hist_shown {
             let br = Rect::from_min_size(pos2(vr.max.x - 30.0, vr.max.y - crate::chrome::STATUS_H - 28.0), Vec2::splat(22.0));

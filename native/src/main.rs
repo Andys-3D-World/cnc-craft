@@ -493,6 +493,7 @@ mod facing;
 mod photocalc;
 mod photowin;
 mod reliefcam;
+mod reliefform;
 mod reliefmix;
 mod reliefmixwin;
 mod reliefwin;
