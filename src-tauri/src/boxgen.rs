@@ -157,6 +157,12 @@ pub struct BoxOptions {
     /// Tablett zum Herausnehmen als zweite Etage (fehlt: keins)
     #[serde(default)]
     pub lift: Option<LiftOpts>,
+    /// Tragegriffe an den Seiten: „hole“ Grifflöcher, „bar“ aufgesetzte Bügel, sonst keine
+    #[serde(default)]
+    pub side_grip: Option<String>,
+    /// so viel bleibt an den Seiten vorne und hinten frei von Griffen (nur intern: Laschen der Schatzkiste)
+    #[serde(skip)]
+    pub side_free: Option<f64>,
 }
 
 /// Stehsammler (niedrige Seite hinten) und Sichtlagerkasten (niedrige Seite vorne): Höhe der niedrigen Seite (Außenmaß),
@@ -1162,12 +1168,27 @@ fn raw_panels(o: &BoxOptions) -> Vec<Panel> {
     }
     panels.extend(insert_panels(o, &ty, w, d, h, t));
     panels.extend(lift_panels(o, &ty, w, d, h, t));
+    add_side_grips(&mut panels, o, &ty, w, d, h, t);
     if BASE_KINDS.contains(&ty.as_str()) {
         // Aufhängung: zwei Schlüssellöcher oben in der Rückwand, bei einem und drei Vierteln der Innenbreite
         if let Some(hd) = hang_of(o) {
             let wi = w - 2.0 * t;
             for x in [t + wi / 4.0, w - t - wi / 4.0] {
-                keyhole(&mut panels, x, [t, h - t], d, t, hd, "back");
+                if !slide_ {
+                    keyhole(&mut panels, x, [t, h - t], d, t, hd, "back");
+                    continue;
+                }
+                // Schiebedeckel: unter der Deckelnut, und die zweite Platte innen macht dem Schraubenkopf Platz
+                let r = (hd + 1.0) / 2.0;
+                if !keyhole(&mut panels, x, [t, hf - r + 2.0], d, t, hd, "back") {
+                    continue;
+                }
+                let zs: Vec<f64> = find(&mut panels, "back").holes.as_ref().and_then(|h| h.last()).map_or(vec![], |h| h.iter().map(|q| q.y).collect());
+                let (z0, z1) = (zs.iter().cloned().fold(f64::MAX, f64::min) - 0.5, zs.iter().cloned().fold(f64::MIN, f64::max) + r - 1.0);
+                if let Some(pn) = panels.iter_mut().find(|p| p.name == "linerBack") {
+                    let (lx, lz) = pn.at.map_or((0.0, 0.0), |a| (a.o[0], a.o[2]));
+                    pn.holes.get_or_insert_with(Vec::new).push(round_rect(x - r - 0.5 - lx, z0 - lz, x + r + 0.5 - lx, z1 - lz, r, None));
+                }
             }
         }
         if ty == "case" {
@@ -1286,6 +1307,101 @@ fn add_window(panels: &mut Vec<Panel>, o: &BoxOptions, ty: &str, t: f64) {
     panels.push(Panel { at: Some(flat(at.o[0] + px0, at.o[1] + py0, at.o[2] - t)), ..panel("windowPane", pw, pd, round_rect(0.0, 0.0, pw, pd, pr, None)) });
 }
 
+/// Bügelgriff, liegend gezeichnet: unten zwei Zapfen (y 0 … t), darüber die Beine (Breite `leg`) und der Steg (Höhe
+/// `top`), zusammen `hh` hoch. Dazu die Stellen der Zapfen
+fn bow(l: f64, leg: f64, hh: f64, top: f64, t: f64) -> (Vec<Pt2>, [[f64; 2]; 2]) {
+    let tl = leg * 0.6;
+    let (ta, tb) = (leg / 2.0 - tl / 2.0, leg / 2.0 + tl / 2.0);
+    let (sa, sb) = (l - leg / 2.0 - tl / 2.0, l - leg / 2.0 + tl / 2.0);
+    let r = mn(6.0, (hh - top) / 2.0);
+    let mut pts = vec![p(0.0, t), p(ta, t), p(ta, 0.0), p(tb, 0.0), p(tb, t), p(leg, t), p(leg, t + hh - top), p(l - leg, t + hh - top), p(l - leg, t), p(sa, t), p(sa, 0.0), p(sb, 0.0), p(sb, t), p(l, t)];
+    // obere Ecken rund
+    for (cx, a0) in [(l - r, 0.0), (r, PI / 2.0)] {
+        for k in 0..=8 {
+            let a = a0 + PI / 2.0 * k as f64 / 8.0;
+            pts.push(p(cx + r * cos(a), t + hh - r + r * sin(a)));
+        }
+    }
+    (pts, [[ta, tb], [sa, sb]])
+}
+
+/// Kisten, die Tragegriffe an den Seiten bekommen können
+pub const SIDE_GRIP_KINDS: [&str; 7] = ["closed", "open", "lidbox", "pulltop", "slide", "hingetop", "chest"];
+
+/// Tragegriff an einer Seitenwand (in der Mitte der Tiefe)
+#[derive(Clone, Debug, PartialEq)]
+pub enum SideGrip {
+    /// Griffloch: Länge, Höhe und Unterkante über dem Boden der Kiste
+    Hole { len: f64, h: f64, z0: f64 },
+    /// Bügel: Länge, Beinbreite, wie weit er heraussteht, Stegbreite, Platten übereinander und Unterkante
+    Bar { len: f64, leg: f64, out: f64, top: f64, n: usize, z0: f64 },
+}
+
+/// Maße der Tragegriffe; None: keine gewählt oder kein Platz
+pub fn side_grip_plan(o: &BoxOptions) -> Option<SideGrip> {
+    let b = room_box(o).filter(|_| SIDE_GRIP_KINDS.contains(&type_of(o).as_str()))?;
+    let (w, d, h) = outer_size(&b);
+    side_grip_in(&b, &type_of(&b), w, d, h, mx(0.1, o.t))
+}
+
+fn side_grip_in(o: &BoxOptions, ty: &str, w: f64, d: f64, h: f64, t: f64) -> Option<SideGrip> {
+    let kind = o.side_grip.as_deref().filter(|_| SIDE_GRIP_KINDS.contains(&ty))?;
+    // so weit reicht der freie Raum innen nach oben (unter Deckel, Leisten und Rahmen)
+    let up = t + free_height(o, ty, w, d, h, t)?;
+    let wide = d - 2.0 * mx(o.side_free.unwrap_or(0.0), t + 10.0);
+    match kind {
+        "hole" => {
+            // ein Tablett liegt direkt dahinter – da kommt keine Hand hinein
+            if lift_in(o, ty, w, d, h, t).is_some() {
+                return None;
+            }
+            let z1 = mn(h - mx(10.0, 2.0 * t + 4.0), up - 2.0);
+            let hg = mn(28.0, z1 - 2.0 * t - 10.0);
+            let len = mn(95.0, wide);
+            (len >= 60.0 && hg >= 20.0).then_some(SideGrip::Hole { len, h: hg, z0: z1 - hg })
+        }
+        "bar" => {
+            // dünnes Holz: mehrere Platten aufeinander, zusammen mindestens 6 mm
+            let n = mn(4.0, mx(1.0, (6.0 / t - 1e-9).ceil())) as usize;
+            let leg = mx(14.0, 2.0 * t);
+            let len = mn(85.0 + 2.0 * leg, wide);
+            let thick = n as f64 * t;
+            let z1 = mn(h - mx(12.0, 2.0 * t + 4.0), up - 2.0);
+            (len - 2.0 * leg >= 55.0 && z1 - thick >= 2.0 * t + 6.0).then_some(SideGrip::Bar { len, leg, out: 36.0, top: 10.0, n, z0: z1 - thick })
+        }
+        _ => None,
+    }
+}
+
+/// Tragegriffe in bzw. an die beiden Seitenwände
+fn add_side_grips(panels: &mut Vec<Panel>, o: &BoxOptions, ty: &str, w: f64, d: f64, h: f64, t: f64) {
+    match side_grip_in(o, ty, w, d, h, t) {
+        Some(SideGrip::Hole { len, h: hg, z0 }) => {
+            for n in ["left", "right"] {
+                find(panels, n).holes.get_or_insert_with(Vec::new).push(slot(d / 2.0, z0 + hg / 2.0, len, hg));
+            }
+            // Schiebedeckel: innen liegt an jeder Seite noch eine Platte, das Loch geht auch dort hindurch
+            for pn in panels.iter_mut().filter(|p| p.name == "linerSide") {
+                let Some(at) = pn.at else { continue };
+                let hl = slot(d / 2.0, z0 + hg / 2.0, len, hg).iter().map(|q| local(&at, [at.o[0], q.x, q.y])).map(|(x, y, _)| p(x, y)).collect();
+                pn.holes.get_or_insert_with(Vec::new).push(hl);
+            }
+        }
+        Some(SideGrip::Bar { len, leg, out, top, n, z0 }) => {
+            let (pts, tabs) = bow(len, leg, out, top, t);
+            let y0 = (d - len) / 2.0;
+            for (name, x, v) in [("left", t, [-1.0, 0.0, 0.0]), ("right", w - t, EX)] {
+                find(panels, name).holes.get_or_insert_with(Vec::new).extend(tabs.map(|[a, b]| rect(y0 + a, z0, y0 + b, z0 + n as f64 * t)));
+                for k in 0..n {
+                    let at = Place { o: [x, y0, z0 + k as f64 * t], u: EY, v, n: EZ };
+                    panels.push(Panel { at: Some(at), ..panel("sideHandle", len, t + out, pts.clone()) });
+                }
+            }
+        }
+        None => {}
+    }
+}
+
 /// Griff auf dem abnehmbaren Deckel (Platten lidOuter + lidInner, beide mittig): Griffloch durch beide Platten oder ein
 /// Bügel quer zur Breite, der mit zwei Zapfen in Schlitzen der Deckelplatte steckt (die Innenplatte darunter deckt sie ab)
 fn add_lid_grip(panels: &mut Vec<Panel>, o: &BoxOptions, t: f64) {
@@ -1317,18 +1433,7 @@ fn add_lid_grip(panels: &mut Vec<Panel>, o: &BoxOptions, t: f64) {
             if l < 2.0 * leg + 20.0 || ld < 6.0 * t {
                 return;
             }
-            let tl = leg * 0.6;
-            let (ta, tb) = (leg / 2.0 - tl / 2.0, leg / 2.0 + tl / 2.0);
-            let (sa, sb) = (l - leg / 2.0 - tl / 2.0, l - leg / 2.0 + tl / 2.0);
-            let r = mn(6.0, (hh - top) / 2.0);
-            let mut pts = vec![p(0.0, t), p(ta, t), p(ta, 0.0), p(tb, 0.0), p(tb, t), p(leg, t), p(leg, t + hh - top), p(l - leg, t + hh - top), p(l - leg, t), p(sa, t), p(sa, 0.0), p(sb, 0.0), p(sb, t), p(l, t)];
-            // obere Ecken rund
-            for (cx, a0) in [(l - r, 0.0), (r, PI / 2.0)] {
-                for k in 0..=8 {
-                    let a = a0 + PI / 2.0 * k as f64 / 8.0;
-                    pts.push(p(cx + r * cos(a), t + hh - r + r * sin(a)));
-                }
-            }
+            let (pts, [[ta, tb], [sa, sb]]) = bow(l, leg, hh, top, t);
             let x0 = (lw - l) / 2.0;
             let y0 = ld / 2.0 - t / 2.0;
             panels[oi].holes.get_or_insert_with(Vec::new).extend([rect(x0 + ta, y0, x0 + tb, y0 + t), rect(x0 + sa, y0, x0 + sb, y0 + t)]);
@@ -1366,7 +1471,7 @@ fn free_height(o: &BoxOptions, ty: &str, w: f64, d: f64, h: f64, t: f64) -> Opti
 fn room_box(o: &BoxOptions) -> Option<BoxOptions> {
     let (w, d, _) = outer_size(o);
     match type_of(o).as_str() {
-        "chest" => Some(BoxOptions { kind: Some("open".into()), inner: false, w, d, h: chest_dims(o).hb, ..o.clone() }),
+        "chest" => Some(BoxOptions { kind: Some("open".into()), inner: false, w, d, h: chest_dims(o).hb, side_free: Some(cheek_w(chest_dims(o).knuckle, d) + 3.0), ..o.clone() }),
         "kit" => top_box(o, w, d),
         _ => Some(o.clone()),
     }
@@ -1543,21 +1648,28 @@ fn insert_panels(o: &BoxOptions, ty: &str, w: f64, d: f64, h: f64, t: f64) -> Ve
     let c = INS_AIR;
     // unter dem Tablett: nur bis an seinen Boden, links und rechts stehen seine Auflagen
     let lift = lift_in(o, ty, w, d, h, t);
-    let side = lift.as_ref().map_or(0.0, |l| l.side);
+    let liner = ins_liner(ty, t);
+    let side = lift.as_ref().map_or(liner, |l| l.side);
     let room = lift.map_or(room, |l| l.under);
+    // Grifflöcher in den Seiten: der Einsatz endet darunter, sonst stoßen die Finger an seine Wände
+    let room = match side_grip_in(o, ty, w, d, h, t) {
+        Some(SideGrip::Hole { z0, .. }) => mn(room, z0 - t - 1.5),
+        _ => room,
+    };
     let hh = match o.ins_h {
         Some(v) if v > 0.0 => mn(v, room - 0.5),
         _ => room - 0.5,
     };
     // Aufhängung: die Schraubenköpfe stehen hinten in die Kiste, der Einsatz wird dort 6 mm kürzer
-    let (lx, ly) = (w - 2.0 * t - 2.0 * side - 2.0 * c, d - 2.0 * t - 2.0 * c - ins_head(o));
+    let (di, head) = (d - 2.0 * t - liner, mx(0.0, ins_head(o) - liner));
+    let (lx, ly) = (w - 2.0 * t - 2.0 * side - 2.0 * c, di - 2.0 * c - head);
     if hh < 3.0 * t || lx < 6.0 * t || ly < 6.0 * t {
         return vec![];
     }
     let own = o.walls.as_ref();
     let axis = |l: f64, len: f64, k: usize, mm: Option<&Vec<f64>>| insert_axis(l, len, k, t, mm).0;
     let xs = axis(w - 2.0 * t - 2.0 * side, lx, cols, own.map(|w| &w.x));
-    let ys = axis(d - 2.0 * t, ly, rows, own.map(|w| &w.y));
+    let ys = axis(di, ly, rows, own.map(|w| &w.y));
     // weglassen geht nur, wenn es in beiden Richtungen Fächer gibt (sonst sind die Wände der zweiten Richtung Stege)
     let here = cell_walls(own.filter(|_| cols > 1 && rows > 1).map_or("", |w| w.off.as_str()), xs.len() + 1, ys.len() + 1);
     let s = t / 2.0;
@@ -1581,6 +1693,10 @@ fn insert_panels(o: &BoxOptions, ty: &str, w: f64, d: f64, h: f64, t: f64) -> Ve
 
 /// Luft zwischen dem losen Einsatz und den Wänden (mm)
 const INS_AIR: f64 = 0.5;
+/// Schiebedeckel: innen links, rechts und hinten steht noch eine Platte, so viel enger ist es dort
+fn ins_liner(ty: &str, t: f64) -> f64 {
+    if ty == "slide" { t } else { 0.0 }
+}
 /// so viel kürzer ist der Einsatz hinten, wenn dort Schraubenköpfe hereinstehen (Aufhängung)
 fn ins_head(o: &BoxOptions) -> f64 {
     if hang_of(o).is_some() { 6.0 } else { 0.0 }
@@ -1838,8 +1954,9 @@ pub fn cell_plan(o: &BoxOptions) -> Option<CellPlan> {
     }
     // der Einsatz steht im Unterteil bzw. im Aufsatz, unter einem Tablett zwischen dessen Auflagen
     let room = room_box(o)?;
-    let head = ins_head(&room);
-    let w = w - 2.0 * lift_plan(o).map_or(0.0, |l| l.side);
+    let liner = ins_liner(&type_of(&room), t);
+    let (d, head) = (d - liner, mx(0.0, ins_head(&room) - liner));
+    let w = w - 2.0 * lift_plan(o).map_or(liner, |l| l.side);
     // ohne Fächer in einer Richtung stehen dort nur Stege: im Plan keine Wand
     let axis = |l: f64, head: f64, k: usize, mm: &Vec<f64>| {
         let (c, fit) = insert_axis(l, l - 2.0 * INS_AIR - head, k, t, Some(mm));
@@ -1960,6 +2077,11 @@ pub fn chest_dims(o: &BoxOptions) -> Chest {
     Chest { hb: h - lid, rim: lid - rise, rise, knuckle, hole }
 }
 
+/// Breite der Laschen außen an den Seiten der Schatzkiste (Knöchel-Radius r, Tiefe d)
+fn cheek_w(r: f64, d: f64) -> f64 {
+    mn(mx(3.0 * r, 20.0), d / 2.0)
+}
+
 /// Punkt auf dem Deckelbogen (Halbellipse über der Tiefe d, Halbachsen a quer und b hoch), k = 0 vorne … 1 hinten
 fn chest_arc(d: f64, a: f64, b: f64, y0: f64, k: f64) -> Pt2 {
     p(d / 2.0 - a * cos(PI * k), y0 + b * sin(PI * k))
@@ -1973,7 +2095,7 @@ fn chest_panels(o: &BoxOptions) -> Vec<Panel> {
     let f = mx(t, o.finger);
     let (w, d, _) = outer_size(o);
     let Chest { hb, rim, rise, knuckle: r, hole } = chest_dims(o);
-    let mut panels = raw_panels(&BoxOptions { kind: Some("open".into()), inner: false, w, d, h: hb, ..o.clone() });
+    let mut panels = raw_panels(&BoxOptions { kind: Some("open".into()), inner: false, w, d, h: hb, side_free: Some(cheek_w(r, d) + 3.0), ..o.clone() });
     if rise < 2.0 * t || hb < 3.0 * t + 4.0 || w < 6.0 * t || d < 2.0 * r + 4.0 * t {
         return panels;
     }
@@ -2026,7 +2148,7 @@ fn chest_panels(o: &BoxOptions) -> Vec<Panel> {
     panels.push(Panel { lines: Some(lines), wrap: Some(Wrap { lp: mid, z0: 0.0, z1: w, along_x: true }), ..panel("chestLid", len, w, strip) });
     // Laschen außen an den Seitenwänden: unten angeleimt, oben das Gegenstück zum Auge mit einem eckigen Loch für den Stift
     let lg = mn(mx(3.0 * r, 20.0), mx(r, hb - t));
-    let wc = mn(mx(3.0 * r, 20.0), d / 2.0);
+    let wc = cheek_w(r, d);
     // eigene Ecke unten vorne (wc vor der Rückseite, lg unter der Kante); die Achse liegt dort bei (wc, lg + r)
     let mut cheek = vec![p(0.0, 0.0), p(wc, 0.0), p(wc, lg)];
     for k in 1..=36 {
@@ -3518,7 +3640,7 @@ fn top_box(o: &BoxOptions, w: f64, d: f64) -> Option<BoxOptions> {
         return None;
     }
     // Füße, Aufhängung, Stapeln und Etikett gehören zum Schrank, nicht zum Aufsatz; Einsatz und Tablett darf er haben
-    Some(BoxOptions { inner: false, w, d, h: th + t, kind: Some(kind.into()), lid: false, rowsz: None, colsz: None, top: None, base: None, hang: None, stack: None, card_on: None, ..o.clone() })
+    Some(BoxOptions { inner: false, w, d, h: th + t, kind: Some(kind.into()), lid: false, rowsz: None, colsz: None, top: None, base: None, hang: None, stack: None, card_on: None, side_grip: None, ..o.clone() })
 }
 
 /// Baukasten-Aufsatz: Kiste (Klappdeckel oder Stülpdeckel) mit den Außenmaßen des Schranks, aber ohne eigenen Boden –
@@ -4735,9 +4857,9 @@ pub(crate) mod tests {
                 // inside the plate, above the middle, below the top edge with its fingers
                 assert!(h.iter().all(|q| q.x > 2.0 * t && q.x < b1.w - 2.0 * t && q.y > b1.h / 2.0 && q.y < b1.h - t - 3.0), "{kind}");
             }
-            // only the back changes
+            // only the back changes (and the second plate in front of it in the box with the sliding lid)
             for (a, b) in plain.iter().zip(&ps) {
-                if a.name != "back" {
+                if a.name != "back" && a.name != "linerBack" {
                     assert_eq!(a, b, "{kind}: {}", a.name);
                 }
             }
@@ -4971,6 +5093,137 @@ pub(crate) mod tests {
     }
 
     /// the top box of the kit takes a loose insert; feet, keyholes and stacking belong to the cabinet only
+    /// sliding lid: the second plates inside take room – the insert stands between them (0.5 mm air), and the plate at the
+    /// back has an opening for the screw heads behind each keyhole
+    #[test]
+    fn sliding_lid_box_leaves_room_for_insert_and_screws() {
+        let o = BoxOptions { w: 200.0, d: 120.0, h: 90.0, t: 3.0, finger: 10.0, kind: Some("slide".into()), ins_cols: Some(3.0), ins_rows: Some(2.0), hang: Some(8.0), ..Default::default() };
+        for o in [BoxOptions { hang: None, ..o.clone() }, o] {
+            let ps = raw_panels(&o);
+            for z in (0..61).map(|i| 90.0 * (i as f64 + 0.37) / 61.0) {
+                for y in (0..121).map(|i| 120.0 * (i as f64 + 0.37) / 121.0) {
+                    for x in (0..161).map(|i| 200.0 * (i as f64 + 0.37) / 161.0) {
+                        let own = owners_at(&ps, [x, y, z], 3.0);
+                        assert!(own.len() <= 1, "{:?} share {x:.1} {y:.1} {z:.1}", own.iter().map(|&i| &ps[i].name).collect::<Vec<_>>());
+                    }
+                }
+            }
+            let long = ps.iter().find(|p| p.name == "insX").unwrap();
+            assert!((long.at.unwrap().o[0] - 6.5).abs() < 1e-9 && (long.w - 187.0).abs() < 1e-9);
+            let pl = cell_plan(&o).unwrap();
+            assert!((pl.w - 188.0).abs() < 1e-9 && (pl.d - 111.0).abs() < 1e-9);
+        }
+        let ps = raw_panels(&BoxOptions { w: 200.0, d: 120.0, h: 90.0, t: 3.0, finger: 10.0, kind: Some("slide".into()), hang: Some(8.0), ..Default::default() });
+        let back = ps.iter().find(|p| p.name == "back").unwrap().clone();
+        let holes = back.holes.clone().unwrap();
+        assert_eq!(holes.len(), 2);
+        for h in holes {
+            let (x, top) = (h.iter().map(|q| q.x).sum::<f64>() / h.len() as f64, h.iter().map(|q| q.y).fold(f64::MIN, f64::max));
+            let low = h.iter().map(|q| q.y).fold(f64::MAX, f64::min);
+            // the head (8 mm) moves from the round hole up to the end of the slot without touching anything 6 mm deep
+            for k in 0..=20 {
+                let z = low + 4.5 + (top - 2.0 - low - 4.5) * k as f64 / 20.0;
+                for a in 0..24 {
+                    let a = a as f64 * PI / 12.0;
+                    for y in [113.9, 115.5, 116.9] {
+                        let own = owners_at(&ps, [x + 4.0 * a.cos(), y, z + 4.0 * a.sin()], 3.0);
+                        assert!(own.is_empty(), "screw head hits {}", ps[own[0]].name);
+                    }
+                }
+            }
+        }
+    }
+
+    /// carrying grips: they fit every box they are offered for, nothing overlaps (also with insert and tray) and a hand gets in
+    #[test]
+    fn side_grips_fit_and_leave_room_for_the_hand() {
+        let step = |b: f64, a: f64, k: usize| (0..k).map(move |i| a + (b - a) * (i as f64 + 0.37) / k as f64);
+        for kind in SIDE_GRIP_KINDS {
+            for (t, grip, extra) in [(3.0, "hole", ""), (3.0, "hole", "ins"), (3.0, "bar", "ins"), (3.0, "bar", "lift"), (6.0, "hole", "ins"), (6.0, "bar", ""), (1.5, "bar", "")] {
+                let o = BoxOptions { w: 220.0, d: 170.0, h: if kind == "chest" { 200.0 } else { 120.0 }, t, finger: 10.0, lid: kind == "closed", kind: Some(kind.into()), side_grip: Some(grip.into()),
+                    ins_cols: (extra != "").then_some(3.0), ins_rows: (extra != "").then_some(2.0), lift: (extra == "lift").then(LiftOpts::default), ..Default::default() };
+                let tag = format!("{kind} t{t} {grip} {extra}");
+                let g = side_grip_plan(&o).unwrap_or_else(|| panic!("{tag}: no grip"));
+                let ps = raw_panels(&o);
+                let bare = raw_panels(&BoxOptions { side_grip: None, ..o.clone() });
+                let holes = |v: &[Panel], n: &str| v.iter().find(|p| p.name == n).unwrap().holes.clone().unwrap_or_default();
+                let count = |n: &str| ps.iter().filter(|p| p.name == n).count();
+                for z in step(o.h, -1.0, 53) {
+                    for y in step(o.d, -t, 67) {
+                        for x in step(o.w + 45.0, -45.0, 101) {
+                            let own = owners_at(&ps, [x, y, z], t);
+                            assert!(own.len() <= 1, "{tag}: {:?} share {x:.1} {y:.1} {z:.1}", own.iter().map(|&i| &ps[i].name).collect::<Vec<_>>());
+                        }
+                    }
+                }
+                for n in ["left", "right"] {
+                    let (hs, old) = (holes(&ps, n), holes(&bare, n));
+                    let new: Vec<_> = hs.iter().filter(|h| !old.contains(h)).collect();
+                    assert_eq!((new.len(), hs.len() - old.len()), if grip == "hole" { (1, 1) } else { (2, 2) }, "{tag}");
+                    let pn = ps.iter().find(|p| p.name == n).unwrap();
+                    assert!(new.iter().all(|h| clear_inside(&pn.pts, h, 4.0)), "{tag}: too near the edge of {n}");
+                }
+                match g {
+                    SideGrip::Hole { len, h, z0 } => {
+                        assert!(len >= 60.0 && h >= 20.0, "{tag}");
+                        // 25 mm behind the hole there is nothing in the way
+                        for (x0, x1) in [(-10.0, 25.0 + t), (o.w - 25.0 - t, o.w + 10.0)] {
+                            for x in step(x1, x0, 40) {
+                                for y in step(o.d / 2.0 + len / 2.0 - h / 2.0, o.d / 2.0 - len / 2.0 + h / 2.0, 60) {
+                                    for z in step(z0 + h - 0.5, z0 + 0.5, 12) {
+                                        let own = owners_at(&ps, [x, y, z], t);
+                                        assert!(own.is_empty(), "{tag}: {} in the way", ps[own[0]].name);
+                                    }
+                                }
+                            }
+                        }
+                        assert_eq!(count("insX"), (extra == "ins") as usize, "{tag}");
+                    }
+                    SideGrip::Bar { n, .. } => {
+                        assert!(n as f64 * t >= 6.0 - 1e-9, "{tag}");
+                        assert_eq!(count("sideHandle"), 2 * n, "{tag}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// no grip where it does not fit, on other kinds, or behind a tray; the box is then the same as without
+    #[test]
+    fn side_grips_are_left_out_where_there_is_no_room() {
+        let base = |kind: &str, d: f64, h: f64| BoxOptions { w: 200.0, d, h, t: 3.0, finger: 9.0, lid: kind == "closed", kind: Some(kind.into()), rows: Some(2.0), cols: Some(2.0), top: Some("hinge".into()), ..Default::default() };
+        let same = |o: BoxOptions, grip: &str| {
+            let g = BoxOptions { side_grip: Some(grip.into()), ..o.clone() };
+            side_grip_plan(&g).is_none() && raw_panels(&g) == raw_panels(&o)
+        };
+        for grip in ["hole", "bar", "nonsense"] {
+            for ty in BOX_TYPES.iter().filter(|k| !SIDE_GRIP_KINDS.contains(k)) {
+                assert!(same(base(ty, 150.0, 120.0), grip), "{ty} {grip}");
+            }
+            assert!(same(base("open", 70.0, 120.0), grip) && same(base("closed", 150.0, 25.0), grip), "{grip}");
+        }
+        let tray = BoxOptions { lift: Some(LiftOpts::default()), ..base("lidbox", 150.0, 120.0) };
+        assert!(same(tray.clone(), "hole"));
+        assert!(side_grip_plan(&BoxOptions { side_grip: Some("bar".into()), ..tray }).is_some());
+    }
+
+    /// a hole pattern on the sides keeps clear of the grips
+    #[test]
+    fn side_grips_and_pattern_keep_apart() {
+        for grip in ["hole", "bar"] {
+            let o = BoxOptions { w: 220.0, d: 180.0, h: 130.0, t: 3.0, finger: 9.0, kind: Some("lidbox".into()), side_grip: Some(grip.into()), pattern: Some("circles".into()), pattern_on: Some("all".into()), pattern_size: Some(8.0), pattern_web: Some(3.0), ..Default::default() };
+            let k = if grip == "hole" { 1 } else { 2 };
+            let hs = box_panels(&o).iter().find(|p| p.name == "left").unwrap().holes.clone().unwrap();
+            assert!(hs.len() > 10);
+            let bb = |h: &Vec<Pt2>| h.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, q| [b[0].min(q.x), b[1].min(q.y), b[2].max(q.x), b[3].max(q.y)]);
+            for a in hs[..k].iter().map(bb) {
+                for b in hs[k..].iter().map(bb) {
+                    assert!((a[0] - b[2]).max(b[0] - a[2]).max(a[1] - b[3]).max(b[1] - a[3]) >= 1.0, "{grip}");
+                }
+            }
+        }
+    }
+
     /// the lift-out tray: nothing overlaps, the compartments are equal, it stays under the lid and goes straight up and out
     /// (the hinged lid stands open at a right angle); the loose insert below stands between the supports
     #[test]
