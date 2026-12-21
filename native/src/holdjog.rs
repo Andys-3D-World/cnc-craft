@@ -634,6 +634,11 @@ mod tests {
         c.focused = false;
         run(&mut core, &link, &mut io, &c, t0, 60, &tx);
         assert!(!core.driving && core.held.is_none());
+        // gesendet ist schon; das Schein-Board (eigener Faden) liest es bei hoher Last etwas später
+        let sent = Instant::now();
+        while !b.lines().contains(&"<0x85>".to_string()) && sent.elapsed() < Duration::from_secs(2) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
         assert!(b.lines().contains(&"<0x85>".to_string()));
         assert!(io.logs.contains(&tx.tv("hj.stopped", &[("why", tx.t("hj.why.focus"))])), "{:?}", io.logs);
         // Fokus wieder da: fährt nicht von selbst weiter
