@@ -250,6 +250,11 @@ impl App {
                 p
             }
         };
+        self.save_to(path).is_ok()
+    }
+
+    /// Projekt in genau diese Datei schreiben, sie ist danach die Datei des Projekts
+    pub(crate) fn save_to(&mut self, path: PathBuf) -> Result<(), String> {
         match write_atomic(&path, self.project_text().as_bytes()) {
             Ok(()) => {
                 self.recent_note(&path);
@@ -258,11 +263,11 @@ impl App {
                 self.safe.suggested = None;
                 self.mark_clean();
                 self.clear_backup();
-                true
+                Ok(())
             }
             Err(e) => {
-                self.log(self.tx.tv("proj.saveError", &[("e", e)]));
-                false
+                self.log(self.tx.tv("proj.saveError", &[("e", e.clone())]));
+                Err(e)
             }
         }
     }

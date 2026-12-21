@@ -629,7 +629,8 @@ impl App {
                 self.setup.sub = match b {
                     "cal" => crate::setuptab::Sub::Calibrate,
                     "flash" => crate::setuptab::Sub::Flash,
-                    "prog" => crate::setuptab::Sub::Program,
+                    // „mcp“: die Karte KI-Zugriff unten auf der Seite (mcp.rs rollt hin)
+                    "prog" | "mcp" => crate::setuptab::Sub::Program,
                     _ => crate::setuptab::Sub::Wiring,
                 };
             }

@@ -163,6 +163,8 @@ impl App {
                 });
             });
         }
+        // Zugriff für Claude auf den Entwurf, ab Werk aus (mcp.rs)
+        self.mcp_section(ui);
         if let Some(l) = lang {
             self.lang_pick(l);
         }

@@ -1021,6 +1021,10 @@ mod updwin;
 mod updatefiles;
 mod textshape;
 mod textwin;
+mod mcp;
+mod mcpbridge;
+mod mcpdraw;
+mod mcptools;
 mod slots;
 mod toolpic;
 mod theme;
@@ -1069,6 +1073,11 @@ fn window_look(v: egui::ViewportBuilder) -> egui::ViewportBuilder {
 }
 
 fn main() -> eframe::Result {
+    // Brücke für Claude: kein Fenster, nur stdin/stdout (mcpbridge.rs)
+    if std::env::args().nth(1).as_deref() == Some("--mcp") {
+        mcpbridge::run();
+        return Ok(());
+    }
     let wanted = gpu::load_choice();
     let options = eframe::NativeOptions {
         viewport: window_look(egui::ViewportBuilder::default().with_title("CNC Craft").with_inner_size([1440.0, 900.0]).with_min_inner_size([980.0, 600.0])),
@@ -1203,6 +1212,8 @@ struct App {
     safe: projsafe::Safe,
     mirror: projlib::Mirror,
     beds: bedtools::BedTools,
+    /// Zugriff für Claude auf den Entwurf, ab Werk aus (mcp.rs)
+    mcp: mcp::Mcp,
 }
 
 impl App {
@@ -1293,6 +1304,7 @@ impl App {
             safe: Default::default(),
             mirror: Default::default(),
             beds: Default::default(),
+            mcp: Default::default(),
         };
         app.take_over(get(gens::oldapp::MARK).is_some());
         app.dt_init();
@@ -1313,6 +1325,7 @@ impl App {
             app.refresh(true);
         }
         app.look_show();
+        app.mcp_start(&cc.egui_ctx);
         app
     }
 
@@ -1546,6 +1559,7 @@ impl eframe::App for App {
         if ctx.input(|i| i.viewport().visible()) == Some(false) {
             self.hidden_poll(ctx);
         }
+        self.mcp_poll(ctx);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {

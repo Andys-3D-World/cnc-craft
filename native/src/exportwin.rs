@@ -145,20 +145,25 @@ pub fn entries(tx: &Texts, n_sel: usize) -> Vec<(Option<String>, Vec<(&'static s
 
 impl App {
     /// Auswahl bzw. alles im gewählten Format speichern (export_drawing)
-    pub(crate) fn export_drawing(&mut self, format: &str, all: bool) {
+    /// Inhalt der Datei, übersprungene Bilder und Anzahl der Formen; None = nichts zu exportieren
+    pub(crate) fn export_data(&self, format: &str, all: bool) -> Option<(String, u32, usize)> {
         let st = Settings::load();
         let lib = Job { project: &self.project, settings: &st, tx: &self.tx, grbl: None }.libraries();
         let sel: Vec<usize> = self.ed.sel.iter().copied().collect();
         let list = shapes_for(self.project.shapes(), &lib.bed, &sel, all);
         let mode = self.project.bed_mode(self.project.active).to_string();
         let raw = items(&list, &mode, &lib.layers, lib.layer);
-        let Some((data, skipped)) = write(&raw, format) else { return self.log(self.tx.t("exp.empty")) };
+        write(&raw, format).map(|(data, skipped)| (data, skipped, list.len()))
+    }
+
+    pub(crate) fn export_drawing(&mut self, format: &str, all: bool) {
+        let Some((data, skipped, n)) = self.export_data(format, all) else { return self.log(self.tx.t("exp.empty")) };
         let name = format_name(format);
         let d = crate::filedlg::FileDialog::new().set_title(self.tx.tv("exp.saveTitle", &[("fmt", name.into())])).add_filter(name, &[format]).set_file_name(format!("cnc-craft.{format}"));
         let Some(p) = d.save_file() else { return };
         match std::fs::write(&p, data.as_bytes()) {
             Ok(()) => {
-                let m = self.tx.tv("exp.saved", &[("n", list.len().to_string()), ("p", p.display().to_string())]);
+                let m = self.tx.tv("exp.saved", &[("n", n.to_string()), ("p", p.display().to_string())]);
                 self.log(m);
                 if skipped > 0 {
                     let m = self.tx.tv("exp.skippedImages", &[("n", skipped.to_string()), ("fmt", name.into())]);

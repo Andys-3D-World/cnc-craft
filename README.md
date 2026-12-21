@@ -41,6 +41,8 @@ The pictures were taken with the version before; the program looks almost the sa
 - Tool magazine with places (automatic not tested yet)
 - Lathe (first stage, not tried on a real lathe yet): facing, roughing, finishing, grooves, drilling, parting off
 - 3D view of the finished parts, node graph for reusable workflows
+- AI access (off by default): Claude can draw, use the generators and the node graph in the running program over MCP –
+  designs only, never the machine. Switch and setup: Set up → Program
 
 **Router (CAM)**
 - Tool library like in Estlcam (end mills, ball, V-bits, chamfer, drills, thread mills …), Fusion 360 tool import,

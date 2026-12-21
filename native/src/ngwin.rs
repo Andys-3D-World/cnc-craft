@@ -540,7 +540,7 @@ impl NgWin {
     }
 
     /// Zeile unter der Vorschau: (Text, Warnung)
-    fn status(&self, n: &GNode, tx: &Texts) -> (String, bool) {
+    pub(crate) fn status(&self, n: &GNode, tx: &Texts) -> (String, bool) {
         let Some(r) = self.res.get(&n.id) else { return ("…".into(), false) };
         if let Some(e) = &r.error {
             return (format!("⚠ {}", tx.tv("ng.error", &[("e", e.clone())])), true);
@@ -1190,7 +1190,7 @@ impl crate::App {
         self.project.data.get("laserLayers").and_then(|v| v.as_array()).into_iter().flatten().filter_map(|l| Some((l.get("id")?.as_str()?.to_string(), l.get("name").and_then(|n| n.as_str()).unwrap_or("").to_string()))).collect()
     }
 
-    fn ng_eval(&mut self, w: &mut NgWin, force: bool) {
+    pub(crate) fn ng_eval(&mut self, w: &mut NgWin, force: bool) {
         if !w.needs_eval() {
             return;
         }
@@ -1237,6 +1237,23 @@ impl crate::App {
         self.ex.ng = Some(w);
     }
 
+    /// Graph von außen (MCP) in den Knoten-Editor legen, damit der Nutzer ihn weiter ändern kann. Ein eigener Graph des
+    /// Nutzers bleibt stehen: ersetzt wird nur der leere Startpunkt oder der zuletzt so eingelegte. true = eingelegt
+    pub(crate) fn ng_adopt(&mut self, w: &mut NgWin, last: Option<&str>) -> bool {
+        if self.ex.ng.is_some() {
+            return false; // Fenster offen: nichts unter der Maus austauschen
+        }
+        let store = crate::natstore::Store::load();
+        let mut seed = 1;
+        let now = initial_graph(&self.project, store.get(ngcalc::KEY), &mut seed);
+        if !ngcalc::is_default(&now) && last.is_none_or(|l| serde_json::to_string(&now).ok().as_deref() != Some(l)) {
+            return false;
+        }
+        w.saved.clear();
+        self.ng_remember(w);
+        true
+    }
+
     /// Graph merken: im Projekt (wenn mehr als der Startpunkt) und in trial-settings.json
     fn ng_remember(&mut self, w: &mut NgWin) {
         let Some(text) = w.take_changed_text() else { return };
@@ -1251,7 +1268,7 @@ impl crate::App {
     }
 
     /// Ergebnis der Ausgabe-Knoten aufs Bett legen (place in ngview.rs)
-    fn ng_place(&mut self, w: &mut NgWin) {
+    pub(crate) fn ng_place(&mut self, w: &mut NgWin) {
         let outs: Vec<String> = w.g.nodes.iter().filter(|n| n.kind == "output").map(|n| n.id.clone()).collect();
         if outs.is_empty() {
             self.log(self.tx.t("ng.noOutput"));

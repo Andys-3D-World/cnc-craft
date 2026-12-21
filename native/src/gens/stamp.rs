@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// Feld in den gespeicherten Werten
-const FIELD: &str = "stamps";
+pub const FIELD: &str = "stamps";
 /// so viel bleibt zwischen Ausschnitt und Rand stehen (mm)
 const BRIDGE: f64 = 1.5;
 pub const MODES: [&str; 3] = ["fill", "line", "cut"];

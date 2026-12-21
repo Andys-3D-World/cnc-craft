@@ -716,7 +716,7 @@ impl App {
 const STRIP_H: f32 = 25.0;
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::fakegrbl::Board;
     use std::sync::{Mutex, MutexGuard};
@@ -725,13 +725,13 @@ mod tests {
     /// Das ganze Programm teilt sich Einstellungen und statische Felder: immer nur ein Test zugleich
     static ONE: Mutex<()> = Mutex::new(());
 
-    struct T {
-        app: App,
-        ctx: egui::Context,
+    pub(crate) struct T {
+        pub(crate) app: App,
+        pub(crate) ctx: egui::Context,
         _one: MutexGuard<'static, ()>,
     }
 
-    fn app() -> T {
+    pub(crate) fn app() -> T {
         app_with(|_| {})
     }
     fn app_with(set: impl FnOnce(&mut crate::natstore::Store)) -> T {
@@ -767,7 +767,7 @@ mod tests {
             self.until("time", |_| t0.elapsed() > Duration::from_millis(ms));
         }
         /// Schein-Board an der ausgewählten Maschine
-        fn connect(&mut self, name: &str) -> Board {
+        pub(crate) fn connect(&mut self, name: &str) -> Board {
             let (b, rd, wr) = Board::start([-280.0, -180.0, -5.0], [-290.0, -190.0, -20.0], Box::new(|_| false));
             self.app.link.attach(rd, wr);
             self.app.link.target = name.into();
@@ -784,7 +784,7 @@ mod tests {
             assert_eq!((self.app.slots.n, self.app.slots.bg.len()), (2, 1));
             (a, b)
         }
-        fn job(&mut self, text: &str) {
+        pub(crate) fn job(&mut self, text: &str) {
             let inp = crate::run::LoadIn { text, name: "x", mode: "mill", print: String::new(), s_max: 1000.0, spin: Default::default(), rotary: false };
             assert!(self.app.runner.load(&mut self.app.link, inp, &self.app.tx).1.is_some());
             let j = self.app.runner.job.as_ref().unwrap();
@@ -800,7 +800,7 @@ mod tests {
         }
     }
 
-    const LONG: &str = "G21 G90\nG1 X200 F100\nG1 X10\nM5";
+    pub(crate) const LONG: &str = "G21 G90\nG1 X200 F100\nG1 X10\nM5";
 
     #[test]
     fn why_a_switch_is_forbidden() {

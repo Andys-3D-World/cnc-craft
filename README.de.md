@@ -42,6 +42,8 @@ Die Bilder stammen aus der Version davor; das Programm sieht fast gleich aus.
 - Werkzeugmagazin mit Plätzen (automatisch noch ungetestet)
 - Drehbank (erste Stufe, noch an keiner echten Drehbank getestet): Planen, Schruppen, Schlichten, Einstiche, Bohren, Abstechen
 - 3D-Ansicht der fertigen Teile, Node-Graph für wiederverwendbare Abläufe
+- KI-Zugriff (ab Werk aus): Claude kann im laufenden Programm zeichnen, Generatoren und den Knoten-Editor benutzen (über MCP) –
+  nur Entwürfe, nie die Maschine. Schalter und Anleitung: Einrichten → Programm
 
 **Fräse (CAM)**
 - Werkzeug-Bibliothek wie in Estlcam (Schaft-, Kugel-, V-, Fasenfräser, Bohrer, Gewindefräser …), Import von

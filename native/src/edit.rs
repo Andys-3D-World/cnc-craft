@@ -209,6 +209,56 @@ impl Editor {
         self.pos = self.steps.len();
     }
 
+    /// Verlauf beiseitelegen: was danach kommt, wird mit `squash` zu höchstens EINEM Schritt (ein Aufruf über MCP)
+    pub fn set_aside(&mut self) -> (Vec<Step>, usize) {
+        (std::mem::take(&mut self.steps), std::mem::take(&mut self.pos))
+    }
+    /// alles seit `set_aside` vergessen (der Aufruf ist gescheitert, die Zeichnung ist wieder wie vorher)
+    pub fn reset_steps(&mut self) {
+        self.steps.clear();
+        self.pos = 0;
+    }
+    /// alten Verlauf zurück; was seit `set_aside` dazukam, als ein Schritt hinten dran
+    pub fn squash(&mut self, old: (Vec<Step>, usize)) {
+        let mut new = std::mem::take(&mut self.steps);
+        new.truncate(self.pos);
+        (self.steps, self.pos) = old;
+        let Some(last) = new.last() else { return };
+        let (bed, back) = (last.bed, last.back);
+        let one = if new.len() == 1 { new.pop() } else { None }.unwrap_or_else(|| {
+            let mut beds: Vec<(usize, Vec<Value>, Vec<Value>)> = Vec::new();
+            let mut data: Vec<(&'static str, Option<Value>, Option<Value>)> = Vec::new();
+            for s in new {
+                for (b, was, now) in std::iter::once((s.bed, s.before, s.after)).chain(s.others) {
+                    match beds.iter_mut().find(|x| x.0 == b) {
+                        Some(x) => x.2 = now,
+                        None => beds.push((b, was, now)),
+                    }
+                }
+                for (k, was, now) in s.data {
+                    match data.iter_mut().find(|x| x.0 == k) {
+                        Some(x) => x.2 = now,
+                        None => data.push((k, was, now)),
+                    }
+                }
+            }
+            let text = |i: usize| {
+                let all: Vec<&Value> = beds.iter().flat_map(|b| if i == 0 { &b.1 } else { &b.2 }).collect();
+                histkind::snap(&serde_json::to_string(&all).unwrap_or_default())
+            };
+            let ch = histkind::classify(&text(0), &text(1));
+            let (before, after) = beds.iter().position(|b| b.0 == bed).map(|i| beds.remove(i)).map(|b| (b.1, b.2)).unwrap_or_default();
+            beds.retain(|b| b.1 != b.2);
+            Step { bed, back, before, after, kind: ch.kind, n: ch.n, others: beds, data }
+        });
+        self.steps.truncate(self.pos);
+        self.steps.push(one);
+        if self.steps.len() > MAX_STEPS {
+            self.steps.remove(0);
+        }
+        self.pos = self.steps.len();
+    }
+
     /// Maße haben Formen ohne eigenen Schritt bewegt (measure.rs): Kopien der Muster mitnehmen
     pub fn refresh_patterns(&mut self, p: &mut Project, before: Option<&[Value]>) {
         let bed = p.active;

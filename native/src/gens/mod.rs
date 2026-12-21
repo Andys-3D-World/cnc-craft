@@ -554,8 +554,28 @@ pub fn random_seed() -> f64 {
 
 // ------------------------------------------------------------------ gespeicherte Werte lesen
 
+thread_local! {
+    /// Mitschrift der `take_…`: welche Werte ein Generator liest und in welchen Grenzen (nur solange `limits_of` läuft)
+    static SEEN: std::cell::RefCell<Option<Vec<(String, Value)>>> = const { std::cell::RefCell::new(None) };
+}
+fn seen(k: &str, what: impl FnOnce() -> Value) {
+    SEEN.with(|s| {
+        if let Some(l) = s.borrow_mut().as_mut().filter(|l| !l.iter().any(|(n, _)| n == k)) {
+            l.push((k.to_string(), what()));
+        }
+    });
+}
+/// Grenzen und Auswahllisten der Werte eines Generators (Name, `{min, max}` oder `{options}`), soweit er sie mit `take_…` liest
+pub fn limits_of(g: &mut dyn Generator) -> Vec<(String, Value)> {
+    SEEN.with(|s| *s.borrow_mut() = Some(Vec::new()));
+    let now = g.save();
+    g.load(&now);
+    SEEN.with(|s| s.borrow_mut().take()).unwrap_or_default()
+}
+
 /// Zahl aus gespeicherten Werten, nur wenn sie stimmt (endlich und im Bereich)
 pub fn take_num(s: &Value, k: &str, v: &mut f64, min: f64, max: f64) {
+    seen(k, || json!({ "min": min, "max": max }));
     if let Some(x) = s.get(k).and_then(|x| x.as_f64()).filter(|x| x.is_finite() && *x >= min && *x <= max) {
         *v = x;
     }
@@ -563,11 +583,13 @@ pub fn take_num(s: &Value, k: &str, v: &mut f64, min: f64, max: f64) {
 /// wie `take_nums` der App: nur endlich und `>= 0` (bei `positive` `> 0`) wird übernommen, danach klemmt das Fenster auf
 /// seine Grenzen (`num(…, min, max)`) – hier gleich beim Lesen
 pub fn take_num_clamped(s: &Value, k: &str, v: &mut f64, min: f64, max: f64, positive: bool) {
+    seen(k, || json!({ "min": min, "max": max }));
     if let Some(x) = s.get(k).and_then(|x| x.as_f64()).filter(|x| x.is_finite() && if positive { *x > 0.0 } else { *x >= 0.0 }) {
         *v = x.clamp(min, max);
     }
 }
 pub fn take_enum(s: &Value, k: &str, v: &mut String, list: &[&str]) {
+    seen(k, || json!({ "options": list }));
     if let Some(x) = s.get(k).and_then(|x| x.as_str()).filter(|x| list.contains(x)) {
         *v = x.to_string();
     }
@@ -1284,6 +1306,40 @@ impl GenWin {
         form::slider(&mut bar, id, &mut self.explode, 0.0, 1.0, 0.05, w);
     }
 
+    /// „Aufs Bett“: die fertigen Formen des Generators `i` (Fenster und MCP, mcptools.rs)
+    fn placed_of(&self, i: usize, c: &Ctx, layer: Option<&str>, out: &Out, edit: bool, seed: &mut u64) -> Placed {
+        let (kind, mut settings) = (self.gens[i].key(), self.save_of(i));
+        let over = self.gens[i].over_image();
+        if over.is_some() {
+            settings = "null".into(); // forgetSettings: nicht als Lauf kennzeichnen
+        }
+        match self.gens[i].own_place(c) {
+            Some(op) => Placed { shapes: Vec::new(), sources: Vec::new(), done: op.done.clone(), own: Some(op), kind, settings, over, edit },
+            None => {
+                let (mut shapes, sources) = {
+                    let rule = self.gens[i].mark_rule();
+                    let lay = if rule == MarkRule::Cut { Lay { cut: layer, mark: layer, eng: layer } } else { Lay { cut: layer, ..self.layers.pick(rule) } };
+                    place_all_by(out, &self.gens[i].images(), c.bed, lay, self.fill.as_deref(), &|k| self.gens[i].group_prefix(k), seed)
+                };
+                stamp::layers(&mut shapes, &self.layers);
+                Placed { shapes, sources, done: out.done.clone(), own: None, kind, settings, over, edit }
+            }
+        }
+    }
+
+    /// Generator ohne Fenster rechnen (MCP): Werte `settings` über den Vorgaben. Rechnung, Formen und die Werte, die
+    /// wirklich gelten (Falsches fällt wie beim Laden auf die Vorgabe zurück). None = kein solcher Generator
+    pub fn run_headless(&mut self, key: &str, settings: &str, c: &Ctx, layer: Option<&str>, seed: &mut u64) -> Option<(Out, Placed, String)> {
+        let i = self.gens.iter().position(|g| g.key() == key)?;
+        self.gens[i].machine(self.no_z);
+        self.gens[i].edit_images(&[]);
+        self.tell_around(i);
+        self.load_into(i, settings);
+        let done = self.result(i, c);
+        let p = self.placed_of(i, c, layer, &done.out, false, seed);
+        Some((done.out.clone(), p, self.save_of(i)))
+    }
+
     pub fn ui(&mut self, ctx: &egui::Context, c: &Ctx, layer: Option<&str>, seed: &mut u64) -> Option<Placed> {
         let i = self.open?;
         self.gens[i].machine(self.no_z);
@@ -1324,23 +1380,7 @@ impl GenWin {
                 reset = crate::pagelook::button(ui, &tx.t("eng.reset"), false, false, true).clicked();
             });
             if ok || (enter && out.ok()) {
-                let (kind, mut settings) = (self.gens[i].key(), self.save_of(i));
-                let over = self.gens[i].over_image();
-                if over.is_some() {
-                    settings = "null".into(); // forgetSettings: nicht als Lauf kennzeichnen
-                }
-                placed = Some(match self.gens[i].own_place(c) {
-                    Some(op) => Placed { shapes: Vec::new(), sources: Vec::new(), done: op.done.clone(), own: Some(op), kind, settings, over, edit },
-                    None => {
-                        let (mut shapes, sources) = {
-                            let rule = self.gens[i].mark_rule();
-                            let lay = if rule == MarkRule::Cut { Lay { cut: layer, mark: layer, eng: layer } } else { Lay { cut: layer, ..self.layers.pick(rule) } };
-                            place_all_by(out, &self.gens[i].images(), c.bed, lay, self.fill.as_deref(), &|k| self.gens[i].group_prefix(k), seed)
-                        };
-                        stamp::layers(&mut shapes, &self.layers);
-                        Placed { shapes, sources, done: out.done.clone(), own: None, kind, settings, over, edit }
-                    }
-                });
+                placed = Some(self.placed_of(i, c, layer, out, edit, seed));
                 close = true;
             }
             if cancel {

@@ -619,7 +619,7 @@ impl crate::App {
         self.nest_run(o, w.has_container && w.inside);
     }
 
-    fn nest_run(&mut self, o: Opts, inside: bool) {
+    pub(crate) fn nest_run(&mut self, o: Opts, inside: bool) {
         let st = crate::settings::Settings::load();
         let mode = self.nest_mode();
         let lib = crate::gcode::Job { project: &self.project, settings: &st, tx: &self.tx, grbl: None }.libraries();
