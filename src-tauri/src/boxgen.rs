@@ -154,6 +154,9 @@ pub struct BoxOptions {
     /// Flaschen- und Werkzeugträger: Griff und Fächer (fehlt: Vorgaben)
     #[serde(default)]
     pub caddy: Option<CaddyOpts>,
+    /// Tablett zum Herausnehmen als zweite Etage (fehlt: keins)
+    #[serde(default)]
+    pub lift: Option<LiftOpts>,
 }
 
 /// Stehsammler (niedrige Seite hinten) und Sichtlagerkasten (niedrige Seite vorne): Höhe der niedrigen Seite (Außenmaß),
@@ -574,10 +577,11 @@ fn add_pattern(ps: &mut [Panel], o: &BoxOptions) {
     let bbox = |h: &[Pt2]| h.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, q| [b[0].min(q.x), b[1].min(q.y), b[2].max(q.x), b[3].max(q.y)]);
     let inner_holes: Vec<[f64; 4]> = ps.iter().filter(|p| p.name == "lidInner").flat_map(|p| p.holes.iter().flatten().map(|h| bbox(h))).collect();
     let has_window = ps.iter().any(|p| p.name == "windowPane");
-    // Schatzkiste: die Laschen außen an den Seiten (Welt-Koordinaten) – dahinter bleibt die Wand frei, dort wird geleimt
+    // Schatzkiste: die Laschen außen an den Seiten, Tablett: seine Auflagen innen (Welt-Koordinaten) – dahinter bleibt
+    // die Wand frei, dort wird geleimt
     let cheeks: Vec<Vec<V3>> = ps
         .iter()
-        .filter(|p| p.name == "chestCheek")
+        .filter(|p| p.name == "chestCheek" || p.name == "liftRail")
         .filter_map(|p| p.at.map(|a| p.pts.iter().map(|q| [0, 1, 2].map(|k| a.o[k] + a.u[k] * q.x + a.v[k] * q.y)).collect()))
         .collect();
     for pn in ps.iter_mut() {
@@ -1157,6 +1161,7 @@ fn raw_panels(o: &BoxOptions) -> Vec<Panel> {
         panels.extend(ramps);
     }
     panels.extend(insert_panels(o, &ty, w, d, h, t));
+    panels.extend(lift_panels(o, &ty, w, d, h, t));
     if BASE_KINDS.contains(&ty.as_str()) {
         // Aufhängung: zwei Schlüssellöcher oben in der Rückwand, bei einem und drei Vierteln der Innenbreite
         if let Some(hd) = hang_of(o) {
@@ -1347,33 +1352,211 @@ pub fn insert_room(ty: &str, h: f64, t: f64) -> Option<f64> {
     })
 }
 
+/// wie `insert_room`, aber ohne das, was oben hereinragt
+fn free_height(o: &BoxOptions, ty: &str, w: f64, d: f64, h: f64, t: f64) -> Option<f64> {
+    let room = insert_room(ty, h, t)?;
+    // gestapelt: der Rahmen der Kiste darüber reicht 2 t tief herein
+    let room = if stack_rim(o, ty) { room - 2.0 * t - 0.5 } else { room };
+    // fester Deckel mit Sichtfenster: die Scheibe hängt eine Brettstärke tief unter dem Deckel
+    Some(if ty == "closed" && window_plan(o, ty, w, d, t).is_some() { room - t } else { room })
+}
+
+/// die Kiste, in der Einsatz und Tablett stehen: bei der Schatzkiste ihr Unterteil, beim Baukasten der Aufsatz (None:
+/// keiner gewählt), sonst die Kiste selbst
+fn room_box(o: &BoxOptions) -> Option<BoxOptions> {
+    let (w, d, _) = outer_size(o);
+    match type_of(o).as_str() {
+        "chest" => Some(BoxOptions { kind: Some("open".into()), inner: false, w, d, h: chest_dims(o).hb, ..o.clone() }),
+        "kit" => top_box(o, w, d),
+        _ => Some(o.clone()),
+    }
+}
+
+// ------------------------------------------------------------------ Tablett zum Herausnehmen (zweite Etage)
+
+/// Kisten, in die ein Tablett zum Herausnehmen passt: oben offen oder mit einem Deckel, der den Weg frei macht. Nicht die
+/// Kiste mit festem Deckel und nicht der Schiebedeckel (dessen Leisten machen die Öffnung enger)
+pub const LIFT_KINDS: [&str; 4] = ["open", "lidbox", "pulltop", "hingetop"];
+/// ganz, halb (hinten; verschiebbar) oder zwei halbe hintereinander
+pub const LIFT_SIZES: [&str; 3] = ["full", "half", "two"];
+/// so viel bleibt unter dem Tablett mindestens frei (mm)
+const LIFT_UNDER: f64 = 10.0;
+
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct LiftOpts {
+    /// eins von `LIFT_SIZES`
+    pub size: String,
+    /// Außenhöhe (mm); ist die Kiste zu niedrig dafür, wird es flacher
+    pub h: f64,
+    /// Fächer nebeneinander und hintereinander, je Tablett
+    pub cols: f64,
+    pub rows: f64,
+    /// Griffloch in der mittleren Trennwand
+    pub grip: bool,
+}
+impl Default for LiftOpts {
+    fn default() -> Self {
+        LiftOpts { size: "full".into(), h: 30.0, cols: 3.0, rows: 2.0, grip: true }
+    }
+}
+
+/// Grifflöcher: in diesen Wänden (`across` = quer, sonst nach hinten) in diesen Fächern, Länge und Höhe
+#[derive(Clone, Debug, PartialEq)]
+pub struct LiftGrip {
+    pub across: bool,
+    pub walls: Vec<usize>,
+    pub cells: Vec<usize>,
+    pub len: f64,
+    pub h: f64,
+}
+
+/// Maße des Tabletts
+#[derive(Clone, Debug, PartialEq)]
+pub struct LiftPlan {
+    /// Außenmaße eines Tabletts
+    pub w: f64,
+    pub d: f64,
+    pub h: f64,
+    /// freie Höhe darunter = Höhe der Auflagen
+    pub under: f64,
+    /// Dicke der Auflagen je Seite (dünnes Holz: mehrere Platten, damit das Tablett sicher aufliegt)
+    pub side: f64,
+    /// Vorderkante jedes Tabletts, von der Innenseite der Vorderwand
+    pub ys: Vec<f64>,
+    pub cols: usize,
+    pub rows: usize,
+    /// ein Fach innen: Breite und Tiefe
+    pub cell: [f64; 2],
+    pub grip: Option<LiftGrip>,
+}
+
+/// Maße des Tabletts in dieser Kiste (Baukasten: im Aufsatz); None: keins gewählt oder es passt nicht
+pub fn lift_plan(o: &BoxOptions) -> Option<LiftPlan> {
+    let b = room_box(o)?;
+    let (w, d, h) = outer_size(&b);
+    lift_in(&b, &type_of(&b), w, d, h, mx(0.1, o.t))
+}
+
+fn lift_in(o: &BoxOptions, ty: &str, w: f64, d: f64, h: f64, t: f64) -> Option<LiftPlan> {
+    let l = o.lift.as_ref().filter(|_| LIFT_KINDS.contains(&ty))?;
+    let room = free_height(o, ty, w, d, h, t)?;
+    let c = INS_AIR;
+    let n = |v: f64| if v.is_finite() { js_round(v).clamp(1.0, 10.0) as usize } else { 1 };
+    let (cols, rows) = (n(l.cols), n(l.rows));
+    // Klappdeckel: aufgeklappt steht er vor der Rückwand – das Tablett bleibt davor, sonst ginge es nicht heraus
+    let back = mx(ins_head(o), if ty == "hingetop" { 3.0 * t + hinge_axis(t).2 } else { 0.0 });
+    let (tw, all) = (w - 2.0 * t - 2.0 * c, d - 2.0 * t - 2.0 * c - back);
+    let half = (all - c) / 2.0;
+    let (td, ys) = match l.size.as_str() {
+        "half" => (half, vec![2.0 * c + half]),
+        "two" => (half, vec![c, 2.0 * c + half]),
+        _ => (all, vec![c]),
+    };
+    let th = mn(if l.h.is_finite() { l.h } else { 30.0 }, room - c - LIFT_UNDER);
+    let cell = [(tw - (cols + 1) as f64 * t) / cols as f64, (td - (rows + 1) as f64 * t) / rows as f64];
+    if th < mx(12.0, 4.0 * t) || mn(cell[0], cell[1]) < mx(8.0, 2.0 * t) || mn(tw, td) < mx(30.0, 6.0 * t) {
+        return None;
+    }
+    // mindestens 3 mm Auflage: bei dünnem Holz zwei oder drei Platten je Seite
+    let side = mn(3.0, mx(1.0, (3.0 / t - 1e-9).ceil())) * t;
+    let grip = if l.grip { lift_grip(cols, rows, cell, th - t, t) } else { None };
+    Some(LiftPlan { w: tw, d: td, h: th, under: room - c - th, side, ys, cols, rows, cell, grip })
+}
+
+/// Grifflöcher in den mittleren Trennwänden (Höhe `hw`), jeweils im mittleren Fach – bei gerader Anzahl in den beiden
+/// mittleren. Am liebsten dort, wo eine Wand genau in der Mitte steht, dann hängt das Tablett gerade
+fn lift_grip(cols: usize, rows: usize, cell: [f64; 2], hw: f64, t: f64) -> Option<LiftGrip> {
+    let mids = |n: usize| if n % 2 == 1 { vec![n / 2] } else { vec![n / 2 - 1, n / 2] };
+    let mut order = [(true, rows - 1, cols, cell), (false, cols - 1, rows, [cell[1], cell[0]])];
+    order.sort_by_key(|a| a.1 % 2 == 0);
+    order.into_iter().find_map(|(across, walls, cells, [along, beside])| {
+        let len = mn(60.0, along - 2.0 * mx(6.0, t));
+        let h = mn(mn(18.0, hw - mx(7.0, 2.0 * t) - mx(4.0, t)), len / 1.2);
+        // Platz für die Finger: im Loch und daneben im Fach
+        (walls > 0 && len >= 20.0 && h >= 12.0 && beside >= 15.0).then(|| LiftGrip { across, walls: mids(walls), cells: mids(cells), len, h })
+    })
+}
+
+/// Tablett mit gleich großen Fächern auf zwei Auflagen: Platten, die innen links und rechts auf dem Boden stehen und an die
+/// Wände geleimt werden (so muss man keine Höhe anzeichnen)
+fn lift_panels(o: &BoxOptions, ty: &str, w: f64, d: f64, h: f64, t: f64) -> Vec<Panel> {
+    let Some(pl) = lift_in(o, ty, w, d, h, t) else { return vec![] };
+    let mut out = vec![];
+    let long = d - 2.0 * t - 0.5;
+    for k in 0..js_round(pl.side / t) as usize {
+        for x in [t + k as f64 * t, w - 2.0 * t - k as f64 * t] {
+            out.push(Panel { at: Some(along(x, t + 0.25, t)), ..panel("liftRail", long, pl.under, rect(0.0, 0.0, long, pl.under)) });
+        }
+    }
+    let tray = BoxOptions {
+        inner: false,
+        w: pl.w,
+        d: pl.d,
+        h: pl.h,
+        kind: Some("tray".into()),
+        nx: Some((pl.rows - 1) as f64),
+        ny: Some((pl.cols - 1) as f64),
+        colsz: even_cells(pl.cols, pl.cell[0], t),
+        rowsz: even_cells(pl.rows, pl.cell[1], t),
+        walls: None,
+        lift: None,
+        ..o.clone()
+    };
+    let mut one = raw_panels(&tray);
+    if let Some(g) = &pl.grip {
+        let hw = pl.h - t;
+        let wide = if g.across { pl.cell[0] } else { pl.cell[1] };
+        for (_, pn) in one.iter_mut().filter(|p| p.name == if g.across { "divX" } else { "divY" }).enumerate().filter(|(i, _)| g.walls.contains(i)) {
+            let mid = |i: usize| t + i as f64 * (wide + t) + wide / 2.0;
+            pn.holes = Some(g.cells.iter().map(|&i| slot(mid(i), hw - mx(7.0, 2.0 * t) - g.h / 2.0, g.len, g.h)).collect());
+        }
+    }
+    let name = |n: &str| match n {
+        "bottom" => "ltBottom",
+        "front" | "back" => "ltEnd",
+        "left" | "right" => "ltSide",
+        _ => "ltDiv",
+    };
+    for y in &pl.ys {
+        out.extend(one.iter().map(|pn| Panel { name: name(&pn.name).into(), at: pn.at.map(|a| move_place(&a, &|v| v, [t + INS_AIR, t + y, t + pl.under])), ..pn.clone() }));
+    }
+    out
+}
+
+/// Anteile für `n` innen gleich große Fächer: die Trennwände sitzen dafür nicht in gleichen Abständen, denn am Rand
+/// zählt nur ihre halbe Stärke
+fn even_cells(n: usize, cell: f64, t: f64) -> Option<Vec<f64>> {
+    (n > 1 && cell > 0.0).then(|| (0..n).map(|i| cell + if i == 0 || i + 1 == n { t / 2.0 } else { t }).collect())
+}
+
 /// loser Einsatz mit Fächern zum Hineinstellen: Trennwände, die sich über Kreuz halb ineinanderstecken (die längs
 /// geschlitzt von oben, die quer von unten). Gibt es nur in einer Richtung Fächer, halten zwei Stege an den Enden
 /// die Trennwände aufrecht. Ringsum 0,5 mm Luft zu den Wänden
 fn insert_panels(o: &BoxOptions, ty: &str, w: f64, d: f64, h: f64, t: f64) -> Vec<Panel> {
     let n = |v: Option<f64>| mx(1.0, mn(10.0, js_round(v.unwrap_or(1.0)))) as usize;
     let (cols, rows) = (n(o.ins_cols), n(o.ins_rows));
-    let Some(room) = insert_room(ty, h, t) else { return vec![] };
+    let Some(room) = free_height(o, ty, w, d, h, t) else { return vec![] };
     if cols < 2 && rows < 2 {
         return vec![];
     }
     let c = INS_AIR;
-    // gestapelt: der Rahmen der Kiste darüber reicht 2 t tief herein
-    let room = if stack_rim(o, ty) { room - 2.0 * t - 0.5 } else { room };
-    // fester Deckel mit Sichtfenster: die Scheibe hängt eine Brettstärke tief unter dem Deckel
-    let room = if ty == "closed" && window_plan(o, ty, w, d, t).is_some() { room - t } else { room };
+    // unter dem Tablett: nur bis an seinen Boden, links und rechts stehen seine Auflagen
+    let lift = lift_in(o, ty, w, d, h, t);
+    let side = lift.as_ref().map_or(0.0, |l| l.side);
+    let room = lift.map_or(room, |l| l.under);
     let hh = match o.ins_h {
         Some(v) if v > 0.0 => mn(v, room - 0.5),
         _ => room - 0.5,
     };
     // Aufhängung: die Schraubenköpfe stehen hinten in die Kiste, der Einsatz wird dort 6 mm kürzer
-    let (lx, ly) = (w - 2.0 * t - 2.0 * c, d - 2.0 * t - 2.0 * c - ins_head(o));
+    let (lx, ly) = (w - 2.0 * t - 2.0 * side - 2.0 * c, d - 2.0 * t - 2.0 * c - ins_head(o));
     if hh < 3.0 * t || lx < 6.0 * t || ly < 6.0 * t {
         return vec![];
     }
     let own = o.walls.as_ref();
     let axis = |l: f64, len: f64, k: usize, mm: Option<&Vec<f64>>| insert_axis(l, len, k, t, mm).0;
-    let xs = axis(w - 2.0 * t, lx, cols, own.map(|w| &w.x));
+    let xs = axis(w - 2.0 * t - 2.0 * side, lx, cols, own.map(|w| &w.x));
     let ys = axis(d - 2.0 * t, ly, rows, own.map(|w| &w.y));
     // weglassen geht nur, wenn es in beiden Richtungen Fächer gibt (sonst sind die Wände der zweiten Richtung Stege)
     let here = cell_walls(own.filter(|_| cols > 1 && rows > 1).map_or("", |w| w.off.as_str()), xs.len() + 1, ys.len() + 1);
@@ -1383,14 +1566,14 @@ fn insert_panels(o: &BoxOptions, ty: &str, w: f64, d: f64, h: f64, t: f64) -> Ve
     for (j, &y) in ys.iter().enumerate() {
         let line = WallLine { l: lx, cuts: &xs, t, hh, base: 0.0, tabs: [None; 2], from_top: true };
         for (org, w, pts) in line.pieces(&here.h[j], &|i| here.has_v(i, j)) {
-            out.push(Panel { at: Some(across(t + INS_AIR + org, t + INS_AIR + y - s, t)), ..panel("insX", w, hh, pts) });
+            out.push(Panel { at: Some(across(t + side + INS_AIR + org, t + INS_AIR + y - s, t)), ..panel("insX", w, hh, pts) });
         }
     }
     // quer (entlang Y): Schlitze von unten
     for (i, &x) in xs.iter().enumerate() {
         let line = WallLine { l: ly, cuts: &ys, t, hh, base: 0.0, tabs: [None; 2], from_top: false };
         for (org, w, pts) in line.pieces(&here.v[i], &|j| here.has_h(j, i)) {
-            out.push(Panel { at: Some(along(t + INS_AIR + x - s, t + INS_AIR + org, t)), ..panel("insY", w, hh, pts) });
+            out.push(Panel { at: Some(along(t + side + INS_AIR + x - s, t + INS_AIR + org, t)), ..panel("insY", w, hh, pts) });
         }
     }
     out
@@ -1653,12 +1836,16 @@ pub fn cell_plan(o: &BoxOptions) -> Option<CellPlan> {
     if cols < 2 && rows < 2 {
         return None;
     }
+    // der Einsatz steht im Unterteil bzw. im Aufsatz, unter einem Tablett zwischen dessen Auflagen
+    let room = room_box(o)?;
+    let head = ins_head(&room);
+    let w = w - 2.0 * lift_plan(o).map_or(0.0, |l| l.side);
     // ohne Fächer in einer Richtung stehen dort nur Stege: im Plan keine Wand
     let axis = |l: f64, head: f64, k: usize, mm: &Vec<f64>| {
         let (c, fit) = insert_axis(l, l - 2.0 * INS_AIR - head, k, t, Some(mm));
         (if k > 1 { c.iter().map(|x| x + INS_AIR).collect() } else { vec![] }, fit)
     };
-    let ((xs, fx), (ys, fy)): ((Vec<f64>, bool), (Vec<f64>, bool)) = (axis(w, 0.0, cols, &own.x), axis(d, ins_head(o), rows, &own.y));
+    let ((xs, fx), (ys, fy)): ((Vec<f64>, bool), (Vec<f64>, bool)) = (axis(w, 0.0, cols, &own.x), axis(d, head, rows, &own.y));
     Some(CellPlan { w, d, t, xs, ys, walls: cell_walls(&own.off, cols, rows), fit: [fx, fy], fixed: false })
 }
 impl CellPlan {
@@ -2293,8 +2480,6 @@ fn caddy_panels(o: &BoxOptions) -> Vec<Panel> {
     let pl = caddy_plan(o);
     let t = mx(0.1, o.t);
     let (w, d, h) = outer_size(o);
-    // alle Fächer gleich groß: die Trennwände sitzen nicht in gleichen Abständen, denn am Rand zählt nur ihre halbe Stärke
-    let share = |n: usize, cell: f64| -> Option<Vec<f64>> { (n > 1 && cell > 0.0).then(|| (0..n).map(|i| cell + if i == 0 || i + 1 == n { t / 2.0 } else { t }).collect()) };
     let tray = BoxOptions {
         inner: false,
         w,
@@ -2303,8 +2488,8 @@ fn caddy_panels(o: &BoxOptions) -> Vec<Panel> {
         kind: Some("tray".into()),
         nx: Some((pl.rows - 1) as f64),
         ny: Some((pl.cols - 1) as f64),
-        colsz: share(pl.cols, pl.cell[0]),
-        rowsz: share(pl.rows, pl.cell[1]),
+        colsz: even_cells(pl.cols, pl.cell[0], t),
+        rowsz: even_cells(pl.rows, pl.cell[1], t),
         walls: None,
         ..o.clone()
     };
@@ -3320,23 +3505,29 @@ fn base_under(panels: &mut [Panel], o: &BoxOptions, w: f64, d: f64, t: f64, bott
     out
 }
 
-/// Baukasten-Aufsatz: Kiste (Klappdeckel oder Stülpdeckel) mit den Außenmaßen des Schranks, aber ohne eigenen Boden –
-/// ihre Wände beginnen eine Brettstärke tiefer und stehen im Schrankdeckel (siehe `join_top`). Zu niedrig für den Deckel: kein Aufsatz
-pub fn kit_top(o: &BoxOptions, w: f64, d: f64, h: f64) -> Vec<Panel> {
+/// Baukasten-Aufsatz als eigene Kiste (mit Boden); None: keiner gewählt oder zu niedrig für den Deckel
+fn top_box(o: &BoxOptions, w: f64, d: f64) -> Option<BoxOptions> {
     let kind = match o.top.as_deref() {
         Some("hinge") => "hingetop",
         Some("lift") => "lidbox",
-        _ => return vec![],
+        _ => return None,
     };
     let th = o.toph.unwrap_or(40.0);
     let t = mx(0.1, o.t);
-    // Füße, Aufhängung, Stapeln und Etikett gehören zum Schrank, nicht zum Aufsatz; einen losen Einsatz darf er haben
-    let b = BoxOptions { inner: false, w, d, h: th + t, kind: Some(kind.into()), lid: false, rowsz: None, colsz: None, top: None, base: None, hang: None, stack: None, card_on: None, ..o.clone() };
     if !(th > 0.0 && mn(w, d) > 3.0 * t && th > if kind == "hingetop" { 6.0 * t } else { 3.0 * t }) {
-        return vec![];
+        return None;
     }
+    // Füße, Aufhängung, Stapeln und Etikett gehören zum Schrank, nicht zum Aufsatz; Einsatz und Tablett darf er haben
+    Some(BoxOptions { inner: false, w, d, h: th + t, kind: Some(kind.into()), lid: false, rowsz: None, colsz: None, top: None, base: None, hang: None, stack: None, card_on: None, ..o.clone() })
+}
+
+/// Baukasten-Aufsatz: Kiste (Klappdeckel oder Stülpdeckel) mit den Außenmaßen des Schranks, aber ohne eigenen Boden –
+/// ihre Wände beginnen eine Brettstärke tiefer und stehen im Schrankdeckel (siehe `join_top`). Zu niedrig für den Deckel: kein Aufsatz
+pub fn kit_top(o: &BoxOptions, w: f64, d: f64, h: f64) -> Vec<Panel> {
+    let Some(b) = top_box(o, w, d) else { return vec![] };
+    let t = mx(0.1, o.t);
     let ps = raw_panels(&b);
-    if kind == "hingetop" && !ps.iter().any(|p| p.name == "hingeLid") {
+    if b.kind.as_deref() == Some("hingetop") && !ps.iter().any(|p| p.name == "hingeLid") {
         return vec![];
     }
     let ident = |v: V3| v;
@@ -4780,6 +4971,159 @@ pub(crate) mod tests {
     }
 
     /// the top box of the kit takes a loose insert; feet, keyholes and stacking belong to the cabinet only
+    /// the lift-out tray: nothing overlaps, the compartments are equal, it stays under the lid and goes straight up and out
+    /// (the hinged lid stands open at a right angle); the loose insert below stands between the supports
+    #[test]
+    fn lift_out_tray_fits_and_comes_out() {
+        let names = |ps: &[Panel], own: &[usize]| own.iter().map(|&i| ps[i].name.clone()).collect::<Vec<_>>();
+        let step = |b: f64, k: usize| (0..k).map(move |i| b * (i as f64 + 0.37) / k as f64);
+        for (kind, w, d, h, t) in [("open", 200.0, 140.0, 80.0, 3.0), ("lidbox", 180.0, 120.0, 70.0, 3.0), ("pulltop", 160.0, 130.0, 90.0, 4.0), ("hingetop", 200.0, 150.0, 90.0, 3.0), ("open", 120.0, 90.0, 60.0, 1.5)] {
+            for (size, cols, rows) in [("full", 3.0, 2.0), ("half", 2.0, 1.0), ("two", 4.0, 1.0), ("full", 1.0, 1.0)] {
+                let tag = format!("{kind} t{t} {size} {cols}x{rows}");
+                let o = BoxOptions { w, d, h, t, finger: 9.0, kind: Some(kind.into()), ins_cols: Some(3.0), ins_rows: Some(2.0), hang: (kind == "open").then_some(8.0),
+                    lift: Some(LiftOpts { size: size.into(), cols, rows, h: 27.0, ..Default::default() }), ..Default::default() };
+                let pl = lift_plan(&o).unwrap_or_else(|| panic!("{tag}: does not fit"));
+                let ps = raw_panels(&o);
+                let count = |n: &str| ps.iter().filter(|p| p.name == n).count();
+                let k = pl.ys.len();
+                assert_eq!(k, if size == "two" { 2 } else { 1 }, "{tag}");
+                assert_eq!([count("ltBottom"), count("ltEnd"), count("ltSide"), count("ltDiv")], [k, 2 * k, 2 * k, k * (cols + rows - 2.0) as usize], "{tag}");
+                assert_eq!(count("liftRail"), if t < 3.0 { 4 } else { 2 }, "{tag}");
+                assert!(count("insX") == 1 && count("insY") == 2, "{tag}");
+                // the plan of the insert counts the room between the supports
+                assert!((cell_plan(&o).unwrap().w - (w - 2.0 * t - 2.0 * pl.side)).abs() < 1e-9, "{tag}");
+                for z in step(h, 31) {
+                    for y in step(d, 71) {
+                        for x in step(w, 83) {
+                            let own = owners_at(&ps, [x, y, z], t);
+                            assert!(own.len() <= 1, "{tag}: {:?} share {x:.1} {y:.1} {z:.1}", names(&ps, &own));
+                        }
+                    }
+                }
+                // equal compartments: free width and depth measured from wall to wall
+                let z = t + pl.under + t + 3.0;
+                let free = |a: V3, dir: usize| {
+                    let go = |s: f64| (0..4000).map(|i| i as f64 * 0.05).take_while(|u| { let mut q = a; q[dir] += s * u; owners_at(&ps, q, t).is_empty() }).last().unwrap_or(0.0);
+                    go(1.0) + go(-1.0)
+                };
+                for y0 in &pl.ys {
+                    for r in 0..rows as usize {
+                        for c in 0..cols as usize {
+                            let q = [t + INS_AIR + t + c as f64 * (pl.cell[0] + t) + pl.cell[0] / 2.0, t + y0 + t + r as f64 * (pl.cell[1] + t) + pl.cell[1] / 2.0, z];
+                            assert!((free(q, 0) - pl.cell[0]).abs() < 0.11 && (free(q, 1) - pl.cell[1]).abs() < 0.11, "{tag}: cell {c} {r} is {} x {}, not {:?}", free(q, 0), free(q, 1), pl.cell);
+                        }
+                    }
+                }
+                // it lies on both supports, at least 1.9 mm deep even when it is pushed to one side
+                assert!(pl.side - 2.0 * INS_AIR >= 1.9, "{tag}");
+                // up and out: without the loose lid, the hinged one stands upright on its axis
+                let mut open: Vec<Panel> = ps.iter().filter(|p| !matches!(p.name.as_str(), "lidOuter" | "lidInner")).cloned().collect();
+                for lid in open.iter_mut().filter(|p| p.name == "hingeLid") {
+                    let ye = d - t - hinge_axis(t).2 - hinge_axis(t).0;
+                    lid.at = Some(Place { o: [0.0, ye - t / 2.0, h - 1.5 * t + ye], u: EX, v: [0.0, 0.0, -1.0], n: EY });
+                }
+                let (tray, rest): (Vec<Panel>, Vec<Panel>) = open.into_iter().partition(|p| p.name.starts_with("lt"));
+                for up in (0..14).map(|i| i as f64 * h / 13.0) {
+                    let now: Vec<Panel> = tray.iter().map(|p| Panel { at: p.at.map(|a| move_place(&a, &|v| v, [0.0, 0.0, up])), ..p.clone() }).chain(rest.iter().cloned()).collect();
+                    for z in step(2.0 * h, 41) {
+                        for y in step(d, 61) {
+                            for x in step(w, 47) {
+                                let own = owners_at(&now, [x, y, z], t);
+                                assert!(own.len() <= 1, "{tag} raised {up:.0}: {:?} share {x:.1} {y:.1} {z:.1}", names(&now, &own));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// finger holes of the tray: in the wall in the middle when there is one, wood all around, room for the fingers
+    #[test]
+    fn lift_out_tray_has_a_grip_where_it_fits() {
+        let o = |size: &str, cols: f64, rows: f64, h: f64| BoxOptions { w: 220.0, d: 160.0, h: 100.0, t: 3.0, finger: 9.0, kind: Some("lidbox".into()), lift: Some(LiftOpts { size: size.into(), cols, rows, h, grip: true }), ..Default::default() };
+        let g = |a: &str, c: f64, r: f64, h: f64| lift_plan(&o(a, c, r, h)).unwrap().grip.map(|g| (g.across, g.walls, g.cells));
+        assert_eq!(g("full", 3.0, 2.0, 30.0), Some((true, vec![0], vec![1])));
+        assert_eq!(g("full", 4.0, 2.0, 30.0), Some((true, vec![0], vec![1, 2])));
+        // two walls across, one back: the one back stands in the middle
+        assert_eq!(g("full", 2.0, 3.0, 30.0), Some((false, vec![0], vec![1])));
+        // no wall in the middle at all: the two beside it
+        assert_eq!(g("full", 3.0, 3.0, 30.0), Some((true, vec![0, 1], vec![1])));
+        assert_eq!(g("full", 1.0, 1.0, 30.0), None);
+        assert_eq!(g("full", 3.0, 2.0, 24.0), None, "too low for fingers");
+        // many narrow compartments: the hole goes into the walls that have long ones beside them
+        assert_eq!(g("full", 9.0, 2.0, 30.0), Some((false, vec![3, 4], vec![0, 1])));
+        assert_eq!(g("full", 10.0, 6.0, 30.0), None, "compartments too narrow for fingers");
+        for (size, c, r, h) in [("full", 3.0, 2.0, 30.0), ("full", 4.0, 2.0, 40.0), ("two", 2.0, 1.0, 30.0), ("half", 2.0, 2.0, 35.0), ("full", 3.0, 3.0, 30.0)] {
+            let q = o(size, c, r, h);
+            let pl = lift_plan(&q).unwrap();
+            let g = pl.grip.clone().unwrap();
+            assert!(g.len >= 20.0 && g.h >= 12.0 && g.len >= g.h);
+            let ps = raw_panels(&q);
+            let with: Vec<&Panel> = ps.iter().filter(|p| p.name == "ltDiv" && p.holes.is_some()).collect();
+            assert_eq!(with.len(), g.walls.len() * pl.ys.len(), "{size} {c} {r}");
+            for pn in with {
+                let hs = pn.holes.as_ref().unwrap();
+                assert_eq!(hs.len(), g.cells.len());
+                assert!(hs.iter().all(|h| clear_inside(&pn.pts, h, 4.0 - 1e-6)), "{size} {c} {r}: hole too near the edge");
+                // together they sit in the middle
+                let xs: Vec<f64> = hs.iter().flatten().map(|q| q.x).collect();
+                let mid = (xs.iter().cloned().fold(f64::MAX, f64::min) + xs.iter().cloned().fold(f64::MIN, f64::max)) / 2.0;
+                assert!((mid - pn.w / 2.0).abs() < 1e-6, "{size} {c} {r}: {mid} of {}", pn.w);
+            }
+        }
+    }
+
+    /// no tray where none can go in or out, a flatter one in a low box, and none at all when nothing is left below
+    #[test]
+    fn lift_out_tray_only_where_it_makes_sense() {
+        let lift = Some(LiftOpts::default());
+        let base = |kind: &str, h: f64| BoxOptions { w: 200.0, d: 140.0, h, t: 3.0, finger: 9.0, lid: kind == "closed", kind: Some(kind.into()), ins_cols: Some(2.0), ins_rows: Some(2.0), ..Default::default() };
+        for ty in BOX_TYPES.iter().filter(|k| !LIFT_KINDS.contains(k) && !matches!(**k, "kit" | "chest")) {
+            assert!(lift_plan(&BoxOptions { lift: lift.clone(), ..base(ty, 90.0) }).is_none(), "{ty}");
+            assert!(raw_panels(&BoxOptions { lift: lift.clone(), ..base(ty, 90.0) }) == raw_panels(&base(ty, 90.0)), "{ty}");
+        }
+        let low = lift_plan(&BoxOptions { lift: lift.clone(), ..base("open", 40.0) }).unwrap();
+        assert!((low.h - 26.5).abs() < 1e-9 && (low.under - 10.0).abs() < 1e-9);
+        let flat = BoxOptions { lift: lift.clone(), ..base("open", 24.0) };
+        assert!(lift_plan(&flat).is_none() && raw_panels(&flat) == raw_panels(&base("open", 24.0)));
+        let bad = |l: LiftOpts| lift_plan(&BoxOptions { lift: Some(l), ..base("open", 90.0) });
+        let z = LiftOpts::default;
+        assert!(bad(LiftOpts { cols: f64::NAN, h: f64::NAN, ..z() }).is_some_and(|p| p.cols == 1 && p.h == 30.0));
+        assert!(bad(LiftOpts { rows: 10.0, size: "two".into(), ..z() }).is_none(), "compartments too small");
+        assert!(bad(LiftOpts { h: -5.0, ..z() }).is_none());
+        // the chest: in the lower box; the kit: in the box on top, the cabinet stays as it is
+        let chest = BoxOptions { lift: lift.clone(), ..base("chest", 150.0) };
+        let (pl, c) = (lift_plan(&chest).unwrap(), chest_dims(&chest));
+        assert!((pl.under + pl.h + 0.5 + 3.0 - c.hb).abs() < 1e-9);
+        assert!(raw_panels(&chest).iter().filter(|p| p.name.starts_with("lt")).all(|p| p.at.unwrap().o[2] < c.hb));
+        let kit: BoxOptions = serde_json::from_value(serde_json::json!({ "w": 200, "d": 160, "h": 240, "inner": false, "t": 3, "finger": 9, "lid": false, "kerf": 0,
+            "type": "kit", "rows": 2, "cols": 2, "cells": "dddd", "top": "hinge", "toph": 60, "hang": 8, "lift": { "size": "two", "rows": 1 } })).unwrap();
+        let ps = raw_panels(&kit);
+        let own: Vec<&Panel> = ps.iter().filter(|p| p.name.starts_with("lt") || p.name == "liftRail").collect();
+        assert_eq!(own.len(), 2 + 2 * (5 + 2));
+        assert!(own.iter().all(|p| p.at.unwrap().o[2] >= 240.0 - 1e-9));
+        let others: Vec<Panel> = ps.iter().filter(|p| !(p.name.starts_with("lt") || p.name == "liftRail")).cloned().collect();
+        assert!(others == raw_panels(&BoxOptions { lift: None, ..kit.clone() }));
+        assert!(lift_plan(&BoxOptions { top: None, ..kit.clone() }).is_none());
+        assert!(lift_plan(&kit).is_some());
+    }
+
+    /// a hole pattern keeps clear of the supports, they are glued to the side walls
+    #[test]
+    fn lift_out_tray_keeps_the_pattern_off_its_supports() {
+        let o = BoxOptions { w: 200.0, d: 140.0, h: 110.0, t: 3.0, finger: 9.0, kind: Some("lidbox".into()), pattern: Some("circles".into()), pattern_on: Some("all".into()), pattern_size: Some(8.0), pattern_web: Some(3.0), ..Default::default() };
+        let holes = |o: &BoxOptions, n: &str| box_panels(o).iter().find(|p| p.name == n).unwrap().holes.clone().unwrap_or_default();
+        let with = BoxOptions { lift: Some(LiftOpts::default()), ..o.clone() };
+        let under = lift_plan(&with).unwrap().under;
+        for n in ["left", "right"] {
+            let hs = holes(&with, n);
+            assert!(!hs.is_empty() && hs.len() < holes(&o, n).len(), "{n}: {} of {}", hs.len(), holes(&o, n).len());
+            assert!(hs.iter().flatten().all(|q| q.y > 3.0 + under), "{n}: hole behind the support");
+        }
+        assert_eq!(holes(&with, "front"), holes(&o, "front"));
+    }
+
     #[test]
     fn kit_top_box_takes_an_insert_without_feet() {
         let base: BoxOptions = serde_json::from_value(serde_json::json!({ "w": 200, "d": 160, "h": 240, "inner": false, "t": 3, "finger": 9, "lid": false,

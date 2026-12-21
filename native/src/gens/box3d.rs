@@ -163,7 +163,7 @@ impl Move {
 }
 
 /// Bewegung einer Platte: Klappdeckel drehen um ihren Zapfen (vordere Kante geht hoch), Schiebedeckel gleiten nach
-/// vorne heraus, Stülpdeckel heben sich, Schubladen im Schrank fahren nach vorne heraus
+/// vorne heraus, Stülpdeckel und Tablett heben sich, Schubladen im Schrank fahren nach vorne heraus
 fn motion(p: &Panel, at: &Place, t: f64, lo: V3, hi: V3) -> Move {
     let size = |f: fn(&P) -> f64| p.pts.iter().map(f).fold(f64::MIN, f64::max) - p.pts.iter().map(f).fold(f64::MAX, f64::min);
     match p.name.as_str() {
@@ -199,18 +199,22 @@ fn motion(p: &Panel, at: &Place, t: f64, lo: V3, hi: V3) -> Move {
         }
         "slideLid" => Move::Shift(scale(norm(at.v), -0.85 * size(|q| q.y))),
         "lidOuter" | "lidInner" | "caseLid" => Move::Shift([0.0, 0.0, 0.55 * (hi[2] - lo[2]) + 2.0 * t]),
+        // Tablett: gerade nach oben, bis kurz unter den angehobenen Deckel
+        "ltBottom" | "ltEnd" | "ltSide" | "ltDiv" => Move::Shift([0.0, 0.0, 0.5 * (hi[2] - lo[2])]),
         "drBottom" | "drEnd" | "drSide" | "drDiv" | "drPlate" => Move::Shift([0.0, -0.7 * (hi[1] - lo[1]), 0.0]),
         _ => Move::Still,
     }
 }
 
 /// Gruppen, die zusammen aufgehen: jeder Klappdeckel und Schiebedeckel für sich, Stülpdeckel außen + innen zusammen,
-/// je Schrank-Schublade ihre Platten (sie kommen nacheinander: 1 Boden, 2 Stirnseiten, 2 Seiten, beliebig viele Trennwände, 1 Blende)
+/// je Schrank-Schublade und je Tablett ihre Platten (sie kommen nacheinander: 1 Boden, 2 Stirnseiten, 2 Seiten, beliebig
+/// viele Trennwände, 1 Blende)
 fn groups(ps: &[Panel], t: f64) -> (Vec<Option<usize>>, usize) {
     let mut out = Vec::with_capacity(ps.len());
     let mut n = 0;
     let mut lid: Option<usize> = None;
-    let mut drawer: Option<(usize, std::collections::HashMap<String, usize>)> = None;
+    // die Schublade und das Tablett, deren Platten gerade kommen
+    let mut trays: [Option<(usize, std::collections::HashMap<String, usize>)>; 2] = [None, None];
     let mut chest: Option<usize> = None;
     for p in ps {
         let moves = p.name == "chestLid" || p.at.as_ref().is_some_and(|a| motion(p, a, t, [0.0; 3], [1.0; 3]) != Move::Still);
@@ -227,15 +231,16 @@ fn groups(ps: &[Panel], t: f64) -> (Vec<Option<usize>>, usize) {
                 n += 1;
                 n - 1
             }),
-            name if name.starts_with("dr") => {
-                let most = match name {
-                    "drEnd" | "drSide" => 2,
-                    "drDiv" => usize::MAX,
+            name if name.starts_with("dr") || name.starts_with("lt") => {
+                let drawer = &mut trays[name.starts_with("lt") as usize];
+                let most = match &name[2..] {
+                    "End" | "Side" => 2,
+                    "Div" => usize::MAX,
                     _ => 1,
                 };
                 let full = drawer.as_ref().is_none_or(|(_, c)| c.get(name).copied().unwrap_or(0) >= most);
                 if full {
-                    drawer = Some((n, Default::default()));
+                    *drawer = Some((n, Default::default()));
                     n += 1;
                 }
                 let (g, c) = drawer.as_mut().expect("eben gesetzt");
@@ -1132,16 +1137,19 @@ mod tests {
     fn drawers_and_lids_open_one_by_one() {
         let sq = json!([{ "x": 0, "y": 0 }, { "x": 30, "y": 0 }, { "x": 30, "y": 20 }, { "x": 0, "y": 20 }]);
         let at = json!({ "o": [0, 0, 0], "u": [1, 0, 0], "v": [0, 1, 0], "n": [0, 0, 1] });
-        let names = ["left", "drBottom", "drEnd", "drEnd", "drSide", "drSide", "drDiv", "drDiv", "drDiv", "drPlate", "drBottom", "drEnd", "drEnd", "drSide", "drSide", "drPlate", "lidOuter", "lidInner"];
+        let names = ["left", "drBottom", "drEnd", "drEnd", "drSide", "drSide", "drDiv", "drDiv", "drDiv", "drPlate", "drBottom", "drEnd", "drEnd", "drSide", "drSide", "drPlate", "lidOuter", "lidInner", "liftRail", "ltBottom", "ltEnd", "ltEnd", "ltSide", "ltSide", "ltDiv", "ltBottom", "ltEnd", "ltEnd", "ltSide", "ltSide"];
         let ps = Value::Array(names.iter().map(|n| json!({ "name": n, "pts": sq, "at": at })).collect());
         let sc = Scene3::new_open(&ps, 2.0, 0.0, &[0.0, 1.0, 0.0]);
-        assert_eq!(sc.groups(), 3);
+        assert_eq!(sc.groups(), 5);
         let g: Vec<Option<usize>> = (0..names.len()).map(|i| sc.group_of(i)).collect();
         assert_eq!(g[0], None);
         // the dividers of the first drawer go with it
         assert!(g[1..10].iter().all(|x| *x == Some(0)));
         assert!(g[10..16].iter().all(|x| *x == Some(1)));
         assert_eq!((g[16], g[17]), (Some(2), Some(2)));
+        // two lift-out trays: each for itself, their supports stay where they are
+        assert_eq!(g[18], None);
+        assert!(g[19..25].iter().all(|x| *x == Some(3)) && g[25..30].iter().all(|x| *x == Some(4)));
         // only the second drawer moved out (towards -y)
         let ymin = |panel: usize| sc.faces.iter().filter(|f| f.panel == panel).flat_map(|f| f.pts.iter().flatten()).fold(f64::MAX, |m, q| m.min(q[1]));
         assert!(ymin(1) > -1e-9);

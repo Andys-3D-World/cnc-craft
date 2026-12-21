@@ -2,7 +2,7 @@
 //! panels_to_bed), Rechnung `box_panels()` aus src-tauri/src/boxgen.rs. 3D-Ansicht der fertigen Kiste: gens/box3d.rs.
 use super::boxkit::{hint, panel_parts};
 use super::{check, choose, num, pick, take_bool, take_enum, take_num, take_text, text, Ctx, Generator, Layout, Line, Out};
-use crate::boxgen::{box_panels, dice_angle, dice_min_height, fit_kerfs, fit_test_panels, outer_size, pattern_cab, pattern_spots, insert_room, BoxOptions, Panel, BASE_KINDS, CARD_BAR, WINDOW_KINDS, file_low, chest_dims, case_board, case_missing, case_screws, CaseOpts, CASE_FANS, CASE_WALLS, caddy_plan, CaddyOpts, cell_plan, CELL_KINDS};
+use crate::boxgen::{box_panels, dice_angle, dice_min_height, fit_kerfs, fit_test_panels, outer_size, pattern_cab, pattern_spots, insert_room, BoxOptions, Panel, BASE_KINDS, CARD_BAR, WINDOW_KINDS, file_low, chest_dims, case_board, case_missing, case_screws, CaseOpts, CASE_FANS, CASE_WALLS, caddy_plan, CaddyOpts, cell_plan, CELL_KINDS, lift_plan, LiftOpts, LIFT_KINDS, LIFT_SIZES};
 use crate::jsmath::{js_num, js_round, to_fixed};
 use eframe::egui;
 use serde_json::{json, Value};
@@ -88,6 +88,9 @@ struct Opts {
     ins_h: f64,
     /// Fächer selbst eingeteilt: eigene Größen, weggelassene Wandstücke (gens/cellplan.rs)
     cells_own: super::cellplan::Cells,
+    /// Tablett zum Herausnehmen: none / full / half / two, dazu Höhe, Fächer und Griffloch (Größe steht hier, nicht in `lift`)
+    lift_size: String,
+    lift: LiftOpts,
     /// Griff am abnehmbaren Deckel: none / hole / bar
     lid_grip: String,
     /// Etikettenhalter außen auf der Vorderwand (bei einer Gravur vorne auf der Rückwand)
@@ -113,6 +116,9 @@ struct Opts {
     caddy: CaddyOpts,
 }
 
+/// Tablett zum Herausnehmen (Texte box.lift.*)
+const LIFTS: [&str; 4] = ["none", LIFT_SIZES[0], LIFT_SIZES[1], LIFT_SIZES[2]];
+
 /// Träger: Griff als Brett oder Rundstab (Texte box.caddyGrip.*)
 const CADDY_GRIPS: [&str; 2] = ["board", "rod"];
 /// fertige Träger (Texte box.caddyEx.<name>)
@@ -125,7 +131,7 @@ const CASE_FAN_ON: [&str; 5] = ["lid", "back", "left", "right", "front"];
 const CASE_PLUG_ON: [&str; 5] = ["none", "back", "left", "right", "front"];
 
 fn defaults() -> Opts {
-    Opts { w: 100.0, d: 80.0, h: 50.0, inner: false, t: 3.0, finger: 9.0, kerf: 0.1, kind: "closed".into(), nx: 1.0, ny: 2.0, overhang: 5.0, shelves: 2.0, radius: 15.0, sides: 6.0, tool: 0.0, rows: 3.0, cols: 2.0, cells: String::new(), rowsz: Vec::new(), colsz: Vec::new(), top: "none".into(), toph: 40.0, drx: 1.0, dry: 1.0, base: "none".into(), baseh: 15.0, magnet: 0.0, labels: String::new(), label_font: crate::textshape::SINGLE_LINE_FONT.into(), label_bold: false, label_h: 10.0, label_inner: "engrave".into(), hang: 0.0, grip: "slot".into(), knob: 4.0, stack: false, cable: 0.0, lip: 0.0, lid_text: String::new(), lid_h: 15.0, lid_at: "lid".into(), fit: false, pat: "none".into(), pat_on: "ends".into(), pat_size: 12.0, pat_web: 3.0, pat_mid: true, pat_own: Vec::new(), ins_cols: 1.0, ins_rows: 1.0, ins_h: 0.0, cells_own: Default::default(), lid_grip: "none".into(), card: false, dr_gap: 1.0, dr_front: "double".into(), win: false, win_rim: 15.0, file_low: 35.0, file_cut: "curve".into(), file_grip: true, bin_low: 50.0, bin_cut: "straight".into(), chest_lid: 40.0, case: CaseOpts::default(), caddy: CaddyOpts::default() }
+    Opts { w: 100.0, d: 80.0, h: 50.0, inner: false, t: 3.0, finger: 9.0, kerf: 0.1, kind: "closed".into(), nx: 1.0, ny: 2.0, overhang: 5.0, shelves: 2.0, radius: 15.0, sides: 6.0, tool: 0.0, rows: 3.0, cols: 2.0, cells: String::new(), rowsz: Vec::new(), colsz: Vec::new(), top: "none".into(), toph: 40.0, drx: 1.0, dry: 1.0, base: "none".into(), baseh: 15.0, magnet: 0.0, labels: String::new(), label_font: crate::textshape::SINGLE_LINE_FONT.into(), label_bold: false, label_h: 10.0, label_inner: "engrave".into(), hang: 0.0, grip: "slot".into(), knob: 4.0, stack: false, cable: 0.0, lip: 0.0, lid_text: String::new(), lid_h: 15.0, lid_at: "lid".into(), fit: false, pat: "none".into(), pat_on: "ends".into(), pat_size: 12.0, pat_web: 3.0, pat_mid: true, pat_own: Vec::new(), ins_cols: 1.0, ins_rows: 1.0, ins_h: 0.0, cells_own: Default::default(), lift_size: "none".into(), lift: LiftOpts::default(), lid_grip: "none".into(), card: false, dr_gap: 1.0, dr_front: "double".into(), win: false, win_rim: 15.0, file_low: 35.0, file_cut: "curve".into(), file_grip: true, bin_low: 50.0, bin_cut: "straight".into(), chest_lid: 40.0, case: CaseOpts::default(), caddy: CaddyOpts::default() }
 }
 
 pub struct BoxGen {
@@ -244,6 +250,14 @@ impl Opts {
                 *v = d;
             }
         }
+        if !LIFTS.contains(&o.lift_size.as_str()) {
+            o.lift_size = "none".into();
+        }
+        let (c, z) = (&mut o.lift, LiftOpts::default());
+        for (v, lo, hi, d) in [(&mut c.h, 5.0, 500.0, z.h), (&mut c.cols, 1.0, 10.0, z.cols), (&mut c.rows, 1.0, 10.0, z.rows)] {
+            *v = if v.is_finite() { v.clamp(lo, hi) } else { d };
+        }
+        (c.cols, c.rows) = (js_round(c.cols), js_round(c.rows));
         let (c, z) = (&mut o.caddy, CaddyOpts::default());
         for (v, lo, hi, d) in [(&mut c.cols, 1.0, 8.0, z.cols), (&mut c.rows, 1.0, 4.0, z.rows), (&mut c.up, 0.0, 1000.0, z.up), (&mut c.rod, 4.0, 60.0, z.rod)] {
             *v = if v.is_finite() { v.clamp(lo, hi) } else { d };
@@ -328,6 +342,14 @@ impl Opts {
         insert_room(k, 100.0, 3.0).map(|_| k)
     }
 
+    /// kann hier ein Tablett zum Herausnehmen hinein? (dort, wo auch ein Einsatz steht und der Deckel den Weg frei macht)
+    fn lift_kind(&self) -> bool {
+        self.insert_kind().is_some_and(|k| LIFT_KINDS.contains(&k))
+    }
+    fn has_lift(&self) -> bool {
+        self.lift_kind() && self.lift_size != "none"
+    }
+
     /// wohin ein Muster darf (wie boxgen::pattern_spots); die Schublade mit einfacher Front hat keine Blende dafür
     fn pattern_spots(&self) -> (bool, bool) {
         if self.kind == "drawer" && self.dr_front == "single" {
@@ -387,6 +409,7 @@ impl Opts {
             ins_rows: self.has_insert().then_some(self.ins_rows),
             ins_h: (self.has_insert() && self.ins_h > 0.0).then_some(self.ins_h),
             walls: self.cells_own.calc().filter(|_| self.has_cells()),
+            lift: self.has_lift().then(|| LiftOpts { size: self.lift_size.clone(), ..self.lift.clone() }),
             // Stehsammler: immer auf den hohen Rücken (vorne) – eine Gravur steht dort neben dem Halter
             // Stehsammler und Sichtlagerkasten: immer vorne (Rücken bzw. Front) – eine Gravur steht dort neben dem Halter
             card_on: (self.card && (BASE_KINDS.contains(&self.kind.as_str()) || self.slanted())).then(|| {
@@ -898,6 +921,33 @@ fn caddy_example(o: &mut Opts, name: &str) {
     }
 }
 
+/// Tablett zum Herausnehmen: ganz, halb oder zwei halbe, Höhe, Fächer und Griffloch; darunter die Maße, die herauskommen
+fn lift_fields(ui: &mut egui::Ui, tx: &crate::texts::Texts, o: &mut Opts) {
+    super::form::card(ui, tx, "lift");
+    if o.kind == "kit" {
+        hint(ui, tx.t("box.liftTipKit"));
+    }
+    pick(ui, tx, "bx-lift", tx.t("box.lift"), &mut o.lift_size, &LIFTS, "box.lift.");
+    if o.lift_size == "none" {
+        hint(ui, tx.t("box.liftWhat"));
+        return;
+    }
+    let l = &mut o.lift;
+    num(ui, tx.t("box.liftH"), &mut l.h, 5.0, 500.0, 1.0, "mm");
+    num(ui, tx.t("box.insCols"), &mut l.cols, 1.0, 10.0, 1.0, "");
+    num(ui, tx.t("box.insRows"), &mut l.rows, 1.0, 10.0, 1.0, "");
+    check(ui, tx.t("box.liftGrip"), &mut l.grip);
+    let n = o.norm();
+    if let Some(pl) = valid_sizes(&n).then(|| lift_plan(&n.calc())).flatten() {
+        let mm = |v: f64| to_fixed(v, 1);
+        hint(ui, tx.tv("box.liftInfo", &[("w", mm(pl.w)), ("d", mm(pl.d)), ("h", mm(pl.h)), ("a", mm(pl.cell[0])), ("b", mm(pl.cell[1])), ("u", mm(pl.under))]));
+    }
+    hint(ui, tx.t("box.liftTip"));
+    if o.insert_kind() == Some("hingetop") {
+        hint(ui, tx.t("box.liftTipHinge"));
+    }
+}
+
 /// Plan der Fächer zum Anklicken (nur bei gültigen Maßen)
 fn cell_fields(ui: &mut egui::Ui, tx: &crate::texts::Texts, o: &mut Opts) {
     let n = o.norm();
@@ -1246,6 +1296,11 @@ impl Generator for BoxGen {
         take_num(&s, "insRows", &mut o.ins_rows, 1.0, 10.0);
         take_num(&s, "insH", &mut o.ins_h, 0.0, 1000.0);
         o.cells_own.load(&s);
+        take_enum(&s, "lift", &mut o.lift_size, &LIFTS);
+        take_num(&s, "liftH", &mut o.lift.h, 5.0, 500.0);
+        take_num(&s, "liftCols", &mut o.lift.cols, 1.0, 10.0);
+        take_num(&s, "liftRows", &mut o.lift.rows, 1.0, 10.0);
+        take_bool(&s, "liftGrip", &mut o.lift.grip);
         take_enum(&s, "lidGrip", &mut o.lid_grip, &LID_GRIPS);
         take_bool(&s, "card", &mut o.card);
         take_num(&s, "drGap", &mut o.dr_gap, 0.2, 5.0);
@@ -1322,7 +1377,7 @@ impl Generator for BoxGen {
         let mut v = json!({
             "w": o.w, "d": o.d, "h": o.h, "inner": o.inner, "t": o.t, "finger": o.finger, "lid": LIDDED.contains(&o.kind.as_str()), "kerf": o.kerf,
             "type": o.kind, "nx": o.nx, "ny": o.ny, "overhang": o.overhang, "shelves": o.shelves, "radius": o.radius, "sides": o.sides, "tool": o.tool,
-            "rows": o.rows, "cols": o.cols, "cells": o.cells, "rowsz": o.rowsz, "colsz": o.colsz, "top": o.top, "toph": o.toph, "drx": o.drx, "dry": o.dry, "base": o.base, "baseh": o.baseh, "magnet": o.magnet, "labels": o.labels, "labelFont": o.label_font, "labelBold": o.label_bold, "labelH": o.label_h, "labelInner": o.label_inner, "hang": o.hang, "grip": o.grip, "knob": o.knob, "stack": o.stack, "cable": o.cable, "lip": o.lip, "lidText": o.lid_text, "lidH": o.lid_h, "lidAt": o.lid_at, "insCols": o.ins_cols, "insRows": o.ins_rows, "insH": o.ins_h, "lidGrip": o.lid_grip, "card": o.card, "drGap": o.dr_gap, "drFront": o.dr_front, "window": o.win, "windowRim": o.win_rim, "fileLow": o.file_low, "fileCut": o.file_cut, "fileGrip": o.file_grip, "binLow": o.bin_low, "binCut": o.bin_cut, "chestLid": o.chest_lid,
+            "rows": o.rows, "cols": o.cols, "cells": o.cells, "rowsz": o.rowsz, "colsz": o.colsz, "top": o.top, "toph": o.toph, "drx": o.drx, "dry": o.dry, "base": o.base, "baseh": o.baseh, "magnet": o.magnet, "labels": o.labels, "labelFont": o.label_font, "labelBold": o.label_bold, "labelH": o.label_h, "labelInner": o.label_inner, "hang": o.hang, "grip": o.grip, "knob": o.knob, "stack": o.stack, "cable": o.cable, "lip": o.lip, "lidText": o.lid_text, "lidH": o.lid_h, "lidAt": o.lid_at, "insCols": o.ins_cols, "insRows": o.ins_rows, "insH": o.ins_h, "lift": o.lift_size, "liftH": o.lift.h, "liftCols": o.lift.cols, "liftRows": o.lift.rows, "liftGrip": o.lift.grip, "lidGrip": o.lid_grip, "card": o.card, "drGap": o.dr_gap, "drFront": o.dr_front, "window": o.win, "windowRim": o.win_rim, "fileLow": o.file_low, "fileCut": o.file_cut, "fileGrip": o.file_grip, "binLow": o.bin_low, "binCut": o.bin_cut, "chestLid": o.chest_lid,
             "caseScrew": o.case.screw, "caseBoard": o.case.board, "caseOwnX": o.case.own_x, "caseOwnY": o.case.own_y, "caseOwnD": o.case.own_d, "caseDx": o.case.dx, "caseDy": o.case.dy, "caseTurn": o.case.turn,
             "caseFan": o.case.fan, "caseFanOn": o.case.fan_on, "caseGrill": o.case.grill, "caseCables": o.case.cables, "caseCableD": o.case.cable_d, "caseCableOn": o.case.cable_on,
             "casePlugOn": o.case.plug_on, "casePlugW": o.case.plug_w, "casePlugH": o.case.plug_h, "casePlugX": o.case.plug_x, "casePlugZ": o.case.plug_z, "caseVents": o.case.vents,
@@ -1549,6 +1604,9 @@ impl Generator for BoxGen {
             }
             hint(ui, tx.t("box.insTip"));
         }
+        if o.lift_kind() {
+            lift_fields(ui, tx, o);
+        }
         let (pl, pw) = o.pattern_spots();
         if pl || pw {
             super::form::card(ui, c.tx, "pattern");
@@ -1691,6 +1749,13 @@ impl Generator for BoxGen {
         }
         if b.has_window() && !ps.iter().any(|p| p.name == "windowPane") {
             warn.push(tx.t("box.windowSkip"));
+        }
+        if b.has_lift() {
+            match lift_plan(&b.calc()) {
+                None => warn.push(tx.t("box.liftSkip")),
+                Some(pl) if b.lift.grip && pl.grip.is_none() => warn.push(tx.t("box.liftGripSkip")),
+                _ => {}
+            }
         }
         if b.has_insert() && !ps.iter().any(|p| p.name == "insX") {
             warn.push(tx.t("box.insSkip"));
@@ -2265,6 +2330,45 @@ mod tests {
         assert!(start.build(&ctx(&tx)).parts.is_empty());
     }
 
+    /// the lift-out tray: saved, built where it can come out, named in the 3D view, and said when it does not fit
+    #[test]
+    fn lift_out_tray_is_saved_built_and_named() {
+        let tx = Texts::new("de");
+        let mut g = BoxGen::default();
+        let n = |g: &BoxGen| box_panels(&g.o.norm().calc()).iter().filter(|p| p.name == "ltBottom").count();
+        g.load(r#"{"type":"hingetop","w":220,"d":160,"h":100,"insCols":3,"insRows":2,"lift":"two","liftH":32,"liftCols":2,"liftRows":1,"liftGrip":true}"#);
+        assert_eq!(n(&g), 2);
+        assert!(g.build(&ctx(&tx)).warn.is_empty(), "{:?}", g.build(&ctx(&tx)).warn);
+        let mut again = BoxGen::default();
+        again.load(&g.save());
+        assert!(again.o.lift == g.o.lift && again.o.lift_size == "two" && box_panels(&again.o.norm().calc()) == box_panels(&g.o.norm().calc()));
+        for p in box_panels(&g.o.norm().calc()) {
+            let k = format!("gen.3d.p.{}", p.name);
+            assert_ne!(tx.t(&k), k);
+        }
+        // no wall for a finger hole, then no room for the tray at all
+        g.load(r#"{"type":"hingetop","liftCols":1}"#);
+        assert_eq!(g.build(&ctx(&tx)).warn, vec![tx.t("box.liftGripSkip")]);
+        g.load(r#"{"type":"hingetop","liftGrip":false}"#);
+        assert!(g.build(&ctx(&tx)).warn.is_empty());
+        g.load(r#"{"type":"open","h":25,"insCols":1,"insRows":1}"#);
+        assert_eq!((n(&g), g.build(&ctx(&tx)).warn), (0, vec![tx.t("box.liftSkip")]));
+        // a fixed or a sliding lid: the setting stays, but nothing is built and nothing is said
+        for kind in ["closed", "slide", "tray", "case"] {
+            g.load(&format!(r#"{{"type":"{kind}","h":100}}"#));
+            assert!(!g.o.lift_kind() && n(&g) == 0 && g.o.lift_size == "two" && g.build(&ctx(&tx)).warn.is_empty(), "{kind}");
+        }
+        // the kit only with a box on top, the chest in its lower box
+        g.load(r#"{"type":"kit","h":240,"top":"none"}"#);
+        assert_eq!(n(&g), 0);
+        g.load(r#"{"type":"kit","top":"lift","toph":60}"#);
+        assert_eq!(n(&g), 2);
+        g.load(r#"{"type":"chest","h":160}"#);
+        assert_eq!(n(&g), 2);
+        g.load(r#"{"type":"open","lift":"nonsense","liftH":1e9,"liftCols":0}"#);
+        assert!(g.o.lift_size == "two" && g.o.norm().lift.h <= 500.0 && g.o.norm().lift.cols >= 1.0);
+    }
+
     /// own compartments: saved, built and warned about; only where the kind has walls to move
     #[test]
     fn own_compartments_reach_the_panels() {
@@ -2785,6 +2889,8 @@ mod tests {
             keys.extend(l.iter().map(|k| format!("{p}.{k}")));
         }
         keys.extend(["gen.sec.cells", "box.cellFront", "box.cellTip", "box.cellTipOne", "box.cellReset", "box.cellOwn", "box.cellX", "box.cellY", "box.cellRest", "box.cellSkip", "box.cellAlone", "box.cellSlides"].map(String::from));
+        keys.extend(LIFTS.iter().map(|k| format!("box.lift.{k}")));
+        keys.extend(["gen.sec.lift", "box.lift", "box.liftH", "box.liftGrip", "box.liftInfo", "box.liftTip", "box.liftTipKit", "box.liftTipHinge", "box.liftWhat", "box.liftSkip", "box.liftGripSkip", "gen.3d.p.ltBottom", "gen.3d.p.ltEnd", "gen.3d.p.ltSide", "gen.3d.p.ltDiv", "gen.3d.p.liftRail"].map(String::from));
         keys.extend(["gen.sec.caddy", "gen.3d.p.caddyBoard", "gen.3d.p.gripPad", "gen.3d.p.caddyRod", "box.caddyExTip", "box.caddyGrip", "box.caddyUp", "box.caddyRod", "box.caddyPads", "box.caddyCols", "box.caddyRows", "box.caddyCell", "box.caddyRodTip", "box.caddyBottles", "box.caddyTip"].map(String::from));
         keys.extend(["gen.sec.case", "gen.sec.openings", "gen.3d.p.caseLid", "box.caseScrew", "box.caseScrewTip", "box.caseWoodTip", "box.caseMillTip", "box.caseBoard", "box.caseOwnX", "box.caseOwnY", "box.caseOwnD", "box.caseTurn", "box.caseDx", "box.caseDy", "box.caseGap", "box.caseGapOwn", "box.caseUsb", "box.caseBoardTip", "box.caseBoardSkip", "box.caseFan", "box.caseFan.none", "box.caseFanOn", "box.caseGrill", "box.caseFanTip", "box.caseFanSkip", "box.caseCables", "box.caseCableD", "box.caseCableOn", "box.caseCableSkip", "box.casePlugOn", "box.casePlugW", "box.casePlugH", "box.casePlugX", "box.casePlugZ", "box.casePlugTip", "box.casePlugSkip", "box.caseVents", "box.caseVentsSkip", "box.caseVoltage"].map(String::from));
         assert!(crate::gens::boxkit::missing(&keys).is_empty(), "{:?}", crate::gens::boxkit::missing(&keys));
