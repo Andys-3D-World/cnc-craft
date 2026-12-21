@@ -64,6 +64,7 @@ const WINDOWS: &[(&str, &str)] = &[
     ("nat-start-checklist", "run"),
     ("nat-chkrun", "run"),
     ("nat-jobcheck", "jobcheck"),
+    ("nat-sdcard", "sdcard"),
     ("place-dlg", "jog"),
     ("nat-magazine", "toolchange"),
     ("nat-tc-float", "toolchange"),

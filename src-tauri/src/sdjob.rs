@@ -35,12 +35,18 @@ pub fn file_text(lines: &[String]) -> Result<(String, usize), String> {
     Ok((out, n))
 }
 
-/// The line that starts the file, for the firmware the board reported
+/// The line that starts our file, for the firmware the board reported
+#[allow(dead_code)] // the native program starts files with other names too (run_line_of)
 pub fn run_line(firmware: &str) -> String {
+    run_line_of(firmware, FILE)
+}
+
+/// The line that starts the file `path` ("/name.nc", only names sdfiles.rs `startable` lets through)
+pub fn run_line_of(firmware: &str, path: &str) -> String {
     let f = firmware.to_lowercase();
-    if f.contains("grblhal") { format!("$F={FILE}") }
-    else if f.contains("fluidnc") { format!("$SD/Run={FILE}") }
-    else { format!("[ESP220]{FILE}") } // Grbl_ESP32 and the MKS boards
+    if f.contains("grblhal") { format!("$F={path}") }
+    else if f.contains("fluidnc") { format!("$SD/Run={path}") }
+    else { format!("[ESP220]{path}") } // Grbl_ESP32 and the MKS boards
 }
 
 /// Host of a network target ("tcp://192.168.1.20:23" -> "192.168.1.20"); None for a USB port
@@ -54,23 +60,26 @@ pub fn host_of(target: &str) -> Option<String> {
 }
 
 /// The form the web interfaces of all three firmwares send: directory, size and file
-fn form(body: &[u8]) -> Vec<u8> {
+fn form(file: &str, body: &[u8]) -> Vec<u8> {
     let mut o = Vec::with_capacity(body.len() + 600);
     let mut field = |name: &str, value: &str| {
         o.extend_from_slice(format!("--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n").as_bytes());
     };
-    field("path", "/");
+    field("path", match file.rfind('/') { Some(i) if i > 0 => &file[..i], _ => "/" });
     // the board compares this size with what has arrived on the card
-    field(&format!("{FILE}S"), &body.len().to_string());
-    o.extend_from_slice(format!("--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"myfile[]\"; filename=\"{FILE}\"\r\nContent-Type: application/octet-stream\r\n\r\n").as_bytes());
+    field(&format!("{file}S"), &body.len().to_string());
+    o.extend_from_slice(format!("--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"myfile[]\"; filename=\"{file}\"\r\nContent-Type: application/octet-stream\r\n\r\n").as_bytes());
     o.extend_from_slice(body);
     o.extend_from_slice(format!("\r\n--{BOUNDARY}--\r\n").as_bytes());
     o
 }
 
-struct Answer {
-    code: u16,
-    body: Vec<u8>,
+pub struct Answer {
+    pub code: u16,
+    pub body: Vec<u8>,
+    /// everything the board announced has arrived (false = the line broke in the middle)
+    #[allow(dead_code)] // the native program (sdfiles.rs)
+    pub whole: bool,
 }
 
 fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
@@ -91,30 +100,42 @@ fn dechunk(data: &[u8]) -> Vec<u8> {
     out
 }
 
-fn request(host: &str, port: u16, head: &str, body: &[u8], wait: Duration, progress: &dyn Fn(usize)) -> Result<Answer, String> {
+/// One request to the board's web interface. `sent` hears the bytes sent, `got` (arrived, announced), and `cancel` is asked
+/// at least five times a second: true ends it at once with "cancelled" (the connection is closed).
+#[allow(clippy::too_many_arguments)]
+pub fn request(host: &str, port: u16, head: &str, body: &[u8], wait: Duration, sent_fn: &dyn Fn(usize), got: &dyn Fn(usize, usize), cancel: &dyn Fn() -> bool) -> Result<Answer, String> {
     let addr = (host, port).to_socket_addrs().map_err(|e| e.to_string())?.next().ok_or("bad-url")?;
     let mut s = TcpStream::connect_timeout(&addr, Duration::from_secs(5)).map_err(|e| e.to_string())?;
     let _ = s.set_nodelay(true);
-    let _ = s.set_write_timeout(Some(SILENCE));
+    let _ = s.set_write_timeout(Some(Duration::from_millis(200)));
     let _ = s.set_read_timeout(Some(Duration::from_millis(200)));
+    let waiting = |e: &std::io::Error| matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted);
     s.write_all(head.as_bytes()).map_err(|e| e.to_string())?;
-    let mut sent = 0;
-    for c in body.chunks(4096) {
-        // a board that refuses the file closes the line in the middle: its answer is read below
-        if let Err(e) = s.write_all(c) {
-            if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) { return Err("no-answer".into()); }
-            break;
+    let (mut sent, mut last) = (0, Instant::now());
+    while sent < body.len() {
+        if cancel() { return Err("cancelled".into()); }
+        match s.write(&body[sent..(sent + 4096).min(body.len())]) {
+            Ok(n) if n > 0 => {
+                sent += n;
+                last = Instant::now();
+                sent_fn(sent);
+            }
+            Err(e) if waiting(&e) => {
+                if last.elapsed() > SILENCE { return Err("no-answer".into()); }
+            }
+            // a board that refuses the file closes the line in the middle: its answer is read below
+            _ => break,
         }
-        sent += c.len();
-        progress(sent);
     }
-    let (mut buf, mut chunk, mut last) = (Vec::new(), [0u8; 16384], Instant::now());
+    let (mut buf, mut chunk) = (Vec::new(), [0u8; 16384]);
+    last = Instant::now();
     let mut want: Option<(usize, usize)> = None; // (start of the body, its length)
     loop {
+        if cancel() { return Err("cancelled".into()); }
         match s.read(&mut chunk) {
             Ok(0) => break,
             Ok(n) => { buf.extend_from_slice(&chunk[..n]); last = Instant::now(); }
-            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted) => {
+            Err(e) if waiting(&e) => {
                 if last.elapsed() > wait { break; }
             }
             Err(_) => break,
@@ -126,25 +147,48 @@ fn request(host: &str, port: u16, head: &str, body: &[u8], wait: Duration, progr
                 want = Some((h + 4, len.unwrap_or(usize::MAX)));
             }
         }
-        if want.is_some_and(|(h, n)| n != usize::MAX && buf.len() >= h + n) || buf.len() > MAX_ANSWER { break; }
+        if let Some((h, n)) = want {
+            got(buf.len() - h, if n == usize::MAX { 0 } else { n });
+            if n != usize::MAX && buf.len() >= h.saturating_add(n) { break; }
+        }
+        if buf.len() > MAX_ANSWER { break; }
     }
     let (h, n) = want.ok_or(if sent < body.len() { "broken" } else { "no-answer" })?;
     let head = String::from_utf8_lossy(&buf[..h]).to_string();
     let code = head.lines().next().and_then(|l| l.split_whitespace().nth(1)).and_then(|c| c.parse().ok()).unwrap_or(0);
     let raw = &buf[h..buf.len().min(h.saturating_add(n))];
     let chunked = head.to_lowercase().lines().any(|l| l.starts_with("transfer-encoding:") && l.contains("chunked"));
-    Ok(Answer { code, body: if chunked { dechunk(raw) } else { raw.to_vec() } })
+    let whole = if chunked { raw.ends_with(b"0\r\n\r\n") } else { n == usize::MAX || raw.len() == n };
+    Ok(Answer { code, body: if chunked { dechunk(raw) } else { raw.to_vec() }, whole })
+}
+
+/// A path for an address: every part percent-encoded, the slashes stay
+pub fn enc_path(path: &str) -> String {
+    path.split('/').map(crate::camfetch::url_encode).collect::<Vec<_>>().join("/")
+}
+
+/// GET without a body
+pub fn get(host: &str, port: u16, path: &str, got: &dyn Fn(usize, usize), cancel: &dyn Fn() -> bool) -> Result<Answer, String> {
+    let head = format!("GET {path} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: CNC-Craft\r\nAccept: */*\r\nConnection: close\r\n\r\n");
+    request(host, port, &head, &[], SILENCE, &|_| {}, got, cancel)
 }
 
 /// Write the text to the card. Ok(true) = read back and identical, Ok(false) = the board took it but does not let it be read back.
+#[allow(dead_code)] // the native program writes other names too (upload_as)
 pub fn upload(host: &str, port: u16, text: &str, progress: &dyn Fn(usize, usize)) -> Result<bool, String> {
-    let body = form(text.as_bytes());
+    upload_as(host, port, FILE, text.as_bytes(), progress, &|| false)
+}
+
+/// The same with a name of its own ("/folder/name.nc", no characters that mean something in a form or an address:
+/// sdfiles.rs `new_name`). `cancel` ends it at once; what is then left on the card is up to the firmware.
+pub fn upload_as(host: &str, port: u16, file: &str, text: &[u8], progress: &dyn Fn(usize, usize), cancel: &dyn Fn() -> bool) -> Result<bool, String> {
+    let body = form(file, text);
     let head = format!(
         "POST /upload HTTP/1.1\r\nHost: {host}\r\nUser-Agent: CNC-Craft\r\nAccept: */*\r\nConnection: close\r\nContent-Type: multipart/form-data; boundary={BOUNDARY}\r\nContent-Length: {}\r\n\r\n",
         body.len()
     );
     // the board answers with a list of the card, which takes a while with many files
-    let a = request(host, port, &head, &body, SILENCE, &|n| progress(n, body.len()))?;
+    let a = request(host, port, &head, &body, SILENCE, &|n| progress(n, body.len()), &|_, _| {}, cancel)?;
     match a.code {
         200..=299 => {}
         401 | 403 => return Err("auth".into()),
@@ -159,10 +203,13 @@ pub fn upload(host: &str, port: u16, text: &str, progress: &dyn Fn(usize, usize)
     }
     // read it back: Grbl_ESP32 and the MKS boards call the card /SD/, FluidNC and grblHAL /sd/
     for dir in ["/SD", "/sd"] {
-        let head = format!("GET {dir}{FILE} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: CNC-Craft\r\nAccept: */*\r\nConnection: close\r\n\r\n");
-        let Ok(a) = request(host, port, &head, &[], SILENCE, &|_| {}) else { continue };
+        let a = match get(host, port, &format!("{dir}{}", enc_path(file)), &|_, _| {}, cancel) {
+            Ok(a) => a,
+            Err(e) if e == "cancelled" => return Err(e),
+            Err(_) => continue,
+        };
         if a.code != 200 { continue; }
-        if a.body == text.as_bytes() { return Ok(true); }
+        if a.body == text { return Ok(true); }
         // a page ("not found", sign-in) instead of the file says nothing about the file
         if a.body.iter().find(|b| !b.is_ascii_whitespace()) == Some(&b'<') { continue; }
         return Err("verify".into());

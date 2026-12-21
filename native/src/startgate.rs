@@ -124,6 +124,10 @@ impl App {
         }
     }
 
+    /// eine Frage vor dem Start ist noch offen
+    pub(crate) fn sg_asking(&self) -> bool {
+        self.sg.ask.is_some()
+    }
     fn job_id(&self) -> Option<u64> {
         self.runner.job.as_ref().map(|j| j.id)
     }

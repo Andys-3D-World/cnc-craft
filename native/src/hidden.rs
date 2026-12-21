@@ -27,6 +27,7 @@ impl App {
         self.places_poll();
         self.jt_poll();
         self.sg_tick(ctx);
+        self.card_tick(ctx);
         // Stopp vom Handy (phonewin.rs)
         self.phone_frame();
         if self.hold_active() {

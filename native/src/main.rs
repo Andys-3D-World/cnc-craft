@@ -890,6 +890,9 @@ mod watchwin;
 #[path = "../../src-tauri/src/sdjob.rs"]
 mod sdjob;
 mod sdcard;
+// Dateien auf der Karte: Protokoll (sdfiles.rs) und Fenster (sdwin.rs)
+mod sdfiles;
+mod sdwin;
 #[path = "../../src-tauri/src/remote.rs"]
 #[allow(dead_code)]
 mod remote;
@@ -1178,6 +1181,7 @@ struct App {
     jt: jobtools::JobToolsUi,
     /// Fragen vor dem Start, Vorführung, Prüf-Lauf (startgate.rs)
     sg: startgate::StartUi,
+    sd: sdwin::SdWin,
     /// Werkzeugwechsel (tctab.rs)
     tc: tctab::TcUi,
     /// Seite „Bibliothek“ (libtab.rs)
@@ -1297,6 +1301,7 @@ impl App {
             pins: pintab::PinUi::default(),
             jt: jobtools::JobToolsUi::default(),
             sg: startgate::StartUi::default(),
+            sd: sdwin::SdWin::default(),
             tc: tctab::TcUi::default(),
             lib: libtab::LibTab::default(),
             sync: natsync::SyncState::default(),

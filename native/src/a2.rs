@@ -129,6 +129,7 @@ impl App {
                 }
                 "flash" => self.show_flash_page(),
                 "handbook" => self.handbook_open(),
+                "sdcard" => self.sd_open(),
                 _ => {}
             }
             return;

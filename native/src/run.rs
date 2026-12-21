@@ -652,6 +652,12 @@ pub struct Runner {
     pub conn_opts: Option<crate::protos::ConnOpts>,
     /// Schreiben auf die SD-Karte läuft (Meldung des Fadens, sdcard.rs)
     pub card_rx: Option<Receiver<String>>,
+    /// Platz auf der Karte für das nächste Schreiben (None = /cnccraft.nc)
+    pub card_dest: Option<crate::sdcard::Dest>,
+    /// der Dateimanager arbeitet mit der Karte (sdwin.rs)
+    pub card_files: bool,
+    /// Anschluss der Weboberfläche, 0 = 80
+    pub card_web: u16,
     /// Prüf-Lauf `$C` wird eingeschaltet (chkrun.rs): Antwort des Fadens; dazu die Original-Zeile jeder gesendeten
     pub check_rx: Option<Receiver<Result<usize, String>>>,
     pub check_origin: Vec<usize>,

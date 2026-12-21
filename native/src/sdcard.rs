@@ -8,6 +8,7 @@
 //! NICHT an einer echten Maschine ausprobiert (sdjob.rs nur mit Schein-Board).
 use crate::mach::Link;
 use crate::run::Runner;
+use crate::sdfiles::{self, Card, Fw};
 use crate::sdjob;
 use crate::texts::Texts;
 use crate::theme::{self, Btn, Slot, MUTED};
@@ -29,8 +30,39 @@ pub enum To {
     Check,
 }
 
-/// Was zuletzt auf die Karte kam: Verbindung, Prüfsumme, Zeilen (CARD_FILE in lib.rs)
-static CARD_FILE: Mutex<Option<(String, u64, usize)>> = Mutex::new(None);
+/// Welche Datei auf der Karte genau der geladene Job ist – geschrieben oder von dort geholt (CARD_FILE in lib.rs)
+#[derive(Debug, Clone, PartialEq)]
+pub struct OnCard {
+    /// Verbindung, für die das gilt
+    pub target: String,
+    /// Pfad für die Startzeile („/cnccraft.nc“, bei grblHAL samt Einhängepunkt)
+    pub path: String,
+    pub sum: u64,
+    pub lines: usize,
+}
+static CARD_FILE: Mutex<Option<OnCard>> = Mutex::new(None);
+
+/// „Von der Karte starten“ gilt ab jetzt für diese Datei
+pub fn set_file(f: Option<OnCard>) {
+    *CARD_FILE.lock().unwrap_or_else(|e| e.into_inner()) = f;
+}
+pub fn the_file() -> Option<OnCard> {
+    CARD_FILE.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+/// Datei gelöscht, ersetzt oder umbenannt: von dort startet nichts mehr
+pub fn forget(target: &str, path: &str) {
+    if the_file().is_some_and(|f| f.target == target && crate::sdfiles::same(&f.path, path)) {
+        set_file(None);
+    }
+}
+
+/// Wohin „Job auf die Karte schreiben“ schreibt, wenn der Dateimanager einen anderen Platz gewählt hat
+#[derive(Debug, Clone, PartialEq)]
+pub struct Dest {
+    pub base: String,
+    pub dir: String,
+    pub name: String,
+}
 
 pub fn checksum(s: &str) -> u64 {
     use std::hash::{Hash, Hasher};
@@ -41,7 +73,11 @@ pub fn checksum(s: &str) -> u64 {
 
 /// Text zu dem, was Board oder Karte antworteten (card_why)
 pub fn why(e: &str, tx: &Texts) -> String {
-    let (k, v) = e.split_once(':').unwrap_or((e, ""));
+    // der angefangene Teil ließ sich nicht wegräumen
+    if let Some(e) = e.strip_suffix("+rest") {
+        return format!("{} {}", why(e, tx), tx.t("card.err.rest"));
+    }
+    let (k, v) = e.split_once(':').or_else(|| e.strip_prefix("http-").map(|c| ("http", c))).unwrap_or((e, ""));
     let key = format!("card.err.{k}");
     if tx.has_key(&key) {
         return tx.tv(&key, &[("v", v.to_string())]);
@@ -49,6 +85,9 @@ pub fn why(e: &str, tx: &Texts) -> String {
     let key = format!("m.why.{e}");
     if tx.has_key(&key) {
         tx.t(&key)
+    } else if e.contains("os error") {
+        // keine Verbindung zur Weboberfläche: der Satz des Systems allein hilft niemandem
+        tx.t("card.err.no-answer")
     } else {
         e.to_string()
     }
@@ -80,23 +119,25 @@ impl Runner {
         match to {
             To::Machine | To::Check => vec![],
             To::CardWrite => {
-                if let Ok(mut f) = CARD_FILE.lock() {
-                    *f = None;
-                }
+                set_file(None);
+                let dest = self.card_dest.take().unwrap_or(Dest { base: String::new(), dir: "/".into(), name: sdjob::FILE.trim_start_matches('/').into() });
                 if let Err(e) = m.begin_upload() {
                     return failed(&e);
                 }
+                let (stops, epoch) = (link.stop_counter(), link.stops());
+                let fw = Fw::of(link.firmware.as_deref().unwrap_or(""));
+                let mut card = Card { host, port: self.card_port(), fw, base: dest.base.clone() };
                 let sum = checksum(&text);
                 let (otx, rx) = channel::<String>();
                 let t2 = Texts::new(&tx.lang);
                 std::thread::spawn(move || {
-                    let done = sdjob::upload(&host, 80, &text, &|_, _| {});
+                    // Stopp und Trennen brechen auch das Schreiben ab
+                    let off = || stops.load(std::sync::atomic::Ordering::SeqCst) != epoch;
+                    let done = sdfiles::write(&mut card, &dest.dir, &dest.name, text.as_bytes(), &|_, _| {}, &off);
                     m.end_upload();
                     let msg = match done {
                         Ok(proven) => {
-                            if let Ok(mut f) = CARD_FILE.lock() {
-                                *f = Some((target, sum, n));
-                            }
+                            set_file(Some(OnCard { target, path: format!("{}{}", dest.base, sdfiles::join(&dest.dir, &dest.name)), sum, lines: n }));
                             t2.t(if proven { "card.written" } else { "card.writtenBlind" })
                         }
                         Err(e) => t2.tv("card.failed", &[("e", why(&e, &t2))]),
@@ -107,12 +148,11 @@ impl Runner {
                 vec![tx.t("card.writing")]
             }
             To::CardRun => {
-                let there = CARD_FILE.lock().ok().and_then(|f| f.clone());
-                if there != Some((target, checksum(&text), n)) {
+                let Some(there) = the_file().filter(|f| f.target == target && f.sum == checksum(&text) && f.lines == n && sdfiles::startable(&f.path)) else {
                     return failed("changed");
-                }
+                };
                 let fw = link.firmware.clone().unwrap_or_default();
-                match m.run_card(&sdjob::run_line(&fw), n) {
+                match m.run_card(&sdjob::run_line_of(&fw, &there.path), n) {
                     Ok(()) => {
                         self.started = Some(job_id);
                         self.runs += 1;
@@ -135,8 +175,13 @@ impl Runner {
         }
         out
     }
+    /// Wird gerade mit der Karte gearbeitet (Job schreiben oder Dateimanager)?
     pub fn card_writing(&self) -> bool {
-        self.card_rx.is_some()
+        self.card_rx.is_some() || self.card_files
+    }
+    /// Weboberfläche des Boards (nur die Tests nehmen einen anderen Anschluss)
+    pub(crate) fn card_port(&self) -> u16 {
+        if self.card_web == 0 { 80 } else { self.card_web }
     }
 }
 
@@ -159,8 +204,14 @@ impl App {
         let write = theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::At(rw), Some("export"), &tx.t("card.write"), !busy).on_hover_text(tx.t("card.writeTip")).clicked();
         let (rr, _) = ui.allocate_exact_size(vec2(w, 28.0), egui::Sense::hover());
         let run = theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::At(rr), Some("play"), &tx.t("card.run"), !busy).on_hover_text(tx.t("card.runTip")).clicked();
+        let (rf, _) = ui.allocate_exact_size(vec2(w, 28.0), egui::Sense::hover());
+        let files = theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::At(rf), Some("file"), &tx.t("sd.open"), true).on_hover_text(tx.t("sd.openTip")).clicked();
         ui.add(egui::Label::new(RichText::new(tx.t("card.hint")).font(theme::font(9.2, theme::W::Regular)).color(MUTED)).wrap());
+        if files {
+            self.sd_open();
+        }
         if (write || run) && !busy {
+            self.runner.card_dest = None;
             self.card_click(if run { To::CardRun } else { To::CardWrite });
         }
     }
@@ -175,15 +226,22 @@ impl App {
         self.go_from(crate::startgate::Go::Card(to), false);
     }
 
-    /// jedes Bild: Ergebnis des Schreibens
     pub(crate) fn card_frame(&mut self, ctx: &egui::Context) {
+        self.card_tick(ctx);
+        self.sd_frame(ctx);
+    }
+
+    /// jedes Bild, auch bei verdecktem Fenster (hidden.rs): Ergebnis des Schreibens und des Dateimanagers
+    pub(crate) fn card_tick(&mut self, ctx: &egui::Context) {
         if self.runner.card_writing() {
             ctx.request_repaint_after(std::time::Duration::from_millis(200));
         }
         let out = self.runner.card_poll();
         for l in out {
+            self.sd_job_written(&l);
             self.log(l);
         }
+        self.sd_tick(ctx);
     }
 }
 
@@ -227,6 +285,8 @@ mod tests {
     /// Ohne WLAN-Verbindung: nichts (USB-Ziel); gestartet wird nur genau der geschriebene Job
     #[test]
     fn run_only_the_job_written_before() {
+        // „die Datei auf der Karte“ gilt für das ganze Programm: nicht neben den Tests von sdwin.rs
+        let _one = crate::slots::tests::app();
         let tx = Texts::new("en");
         let (mut link, b) = setup();
         assert_eq!(card_why(&link, false), Some("card.needWifi"));
@@ -237,9 +297,7 @@ mod tests {
         assert_eq!(out, vec![tx.tv("card.failed", &[("e", tx.t("card.err.no-wifi"))])]);
         link.target = "tcp://127.0.0.1:23".into();
         // noch nichts geschrieben: „changed“, nichts gesendet
-        if let Ok(mut f) = CARD_FILE.lock() {
-            *f = None;
-        }
+        set_file(None);
         let out = r.card_fire(&mut link, To::CardRun, 1, &lines, &tx);
         assert_eq!(out, vec![tx.tv("card.failed", &[("e", tx.t("card.err.changed"))])]);
         // Werkzeugwechsel: nie auf die Karte
@@ -250,9 +308,7 @@ mod tests {
         assert!(b.lines().is_empty(), "{:?}", b.lines());
         // der geschriebene Job (wie card_upload ihn merkt): genau die Startzeile der Firmware
         let (text, n) = sdjob::file_text(&lines).unwrap();
-        if let Ok(mut f) = CARD_FILE.lock() {
-            *f = Some(("tcp://127.0.0.1:23".into(), checksum(&text), n));
-        }
+        set_file(Some(OnCard { target: "tcp://127.0.0.1:23".into(), path: sdjob::FILE.into(), sum: checksum(&text), lines: n }));
         // ein anderer Job (eine Zeile mehr) startet nicht
         let mut other = lines.clone();
         other.push("G0 X2".into());
@@ -262,8 +318,6 @@ mod tests {
         assert_eq!(out, vec![tx.tv("card.started", &[("n", "3".into())])], "{:?}", b.lines());
         std::thread::sleep(Duration::from_millis(80));
         assert_eq!(b.lines(), vec![sdjob::run_line(link.firmware.as_deref().unwrap_or(""))]);
-        if let Ok(mut f) = CARD_FILE.lock() {
-            *f = None;
-        }
+        set_file(None);
     }
 }
