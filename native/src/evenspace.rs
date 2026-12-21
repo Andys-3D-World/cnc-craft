@@ -48,7 +48,7 @@ pub fn frames(list: &[Value], taken: impl Fn(usize) -> bool) -> Vec<Frame> {
     let mut out: Vec<Frame> = Vec::new();
     let mut groups: HashMap<&str, usize> = HashMap::new();
     for (i, s) in list.iter().enumerate() {
-        if taken(i) || crate::project::is_back(s) {
+        if taken(i) || crate::project::not_shown(s) {
             continue;
         }
         let Some(f) = shapes::shape_bounds(s).map(|b| frame(&b)).filter(|f| f.iter().flatten().all(|v| v.is_finite())) else { continue };

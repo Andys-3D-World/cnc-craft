@@ -626,7 +626,7 @@ impl crate::App {
         let n = self.project.shapes().len();
         let sel: Vec<usize> = crate::edit::Editor::with_groups(&self.project, &self.ed.sel).into_iter().filter(|&i| i < n).collect();
         // was verschachtelt wird: die Auswahl, sonst alles
-        let list: Vec<usize> = if sel.is_empty() { (0..n).collect() } else { sel.clone() };
+        let list: Vec<usize> = if sel.is_empty() { crate::drawlayers::open(self.project.shapes()) } else { sel.clone() };
         let cw = |ix: &[usize]| {
             let l: Vec<&Value> = ix.iter().filter_map(|&i| lib.bed.get(i)).collect();
             crate::stripswin::cut_width(&l, &mode, &lib)

@@ -4,7 +4,7 @@
 //! liegt) wechselt dorthin; liegt eine gezogene Auswahl mit ihrer Mitte auf einem anderen Bett, kommt sie dorthin (ganze
 //! Gruppen, ein Rückgängig-Schritt). Ein geteiltes Bett (`split`) zeigt nur sich selbst. Im Entwurf in 3D keine anderen
 //! Betten (wie die App). Die Linien der anderen Betten werden nur neu gebaut, wenn sich dort etwas geändert hat.
-use crate::project::{self, is_back, Project, Seg, MM_TO_PX};
+use crate::project::{self, not_shown, Project, Seg, MM_TO_PX};
 use crate::theme::{self, W};
 use crate::view2d::OtherBed;
 use crate::App;
@@ -56,7 +56,7 @@ pub fn all_bounds(n: usize, active: usize, bed: [f64; 2], active_split: bool) ->
 /// Teile zählen: eine Gruppe = ein Teil (parts: `groupId || id`); nur die gezeigte Seite
 pub fn parts(shapes: &[Value]) -> usize {
     let mut seen: HashSet<String> = HashSet::new();
-    for s in shapes.iter().filter(|s| !is_back(s)) {
+    for s in shapes.iter().filter(|s| !not_shown(s)) {
         let g = s.get("groupId").filter(|g| truthy(g)).or_else(|| s.get("id"));
         seen.insert(match g {
             Some(Value::String(t)) => t.clone(),
@@ -179,7 +179,7 @@ pub fn others_cached(p: &Project, light: bool, memo: &mut Vec<Option<BedLines>>)
         let key = bed_key(p, i, line);
         if memo[i].as_ref().is_none_or(|m| m.key != key) {
             let mut own = Vec::new();
-            for s in p.beds[i].iter().filter(|s| !is_back(s)) {
+            for s in p.beds[i].iter().filter(|s| !not_shown(s)) {
                 let from = own.len();
                 project::shape_segments(s, line, &mut own);
                 for g in &mut own[from..] {
@@ -291,7 +291,7 @@ impl App {
         } else {
             [0.0, 0.0, p.bed[0] * MM_TO_PX, p.bed[1] * MM_TO_PX]
         };
-        let shown: Vec<Value> = p.shapes().iter().filter(|s| !is_back(s)).cloned().collect();
+        let shown: Vec<Value> = p.shapes().iter().filter(|s| !not_shown(s)).cloned().collect();
         let b = match crate::shapes::group_bounds(&shown) {
             Some(s) if [s.min_x, s.min_y, s.max_x, s.max_y].iter().all(|v| v.is_finite()) => [b[0].min(s.min_x), b[1].min(s.min_y), b[2].max(s.max_x), b[3].max(s.max_y)],
             _ => b,
@@ -381,7 +381,7 @@ impl App {
         }
         let Some(i) = bed_at(w[0], w[1], n, a, self.project.bed).filter(|&i| i != a) else { return false };
         let tol = 4.0 / self.view.scale.max(1e-6) as f64;
-        let on_shape = self.project.shapes().iter().filter(|s| !is_back(s)).filter_map(crate::shapes::shape_bounds).any(|b| {
+        let on_shape = self.project.shapes().iter().filter(|s| !not_shown(s)).filter_map(crate::shapes::shape_bounds).any(|b| {
             w[0] >= b.min_x - tol && w[0] <= b.max_x + tol && w[1] >= b.min_y - tol && w[1] <= b.max_y + tol
         });
         if on_shape {

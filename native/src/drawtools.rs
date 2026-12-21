@@ -462,7 +462,7 @@ pub fn snap_point(list: &[Value], wx: f64, wy: f64, radius: f64, snap_objects: b
         }
         for s in list {
             let id = s.get("id").and_then(Value::as_str).unwrap_or("");
-            if exclude.contains(&id) {
+            if exclude.contains(&id) || crate::drawlayers::hidden(s) {
                 continue;
             }
             let Some(bb) = shapes::shape_bounds(s) else { continue };

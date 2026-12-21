@@ -275,7 +275,7 @@ pub fn date_text(secs: u64, lang: &str) -> String {
 /// Formen der gezeigten Seite mit umgehängten Kennungen (state.shapes der App) und die Listen dazu
 fn shown_list(p: &Project, st: &Settings, tx: &Texts) -> (crate::gcode::Libraries, Vec<Value>) {
     let lib = Job { project: p, settings: st, tx, grbl: None }.libraries();
-    let list = lib.bed.iter().filter(|s| !crate::project::is_back(s)).cloned().collect();
+    let list = lib.bed.iter().filter(|s| crate::drawlayers::made(s)).cloned().collect();
     (lib, list)
 }
 

@@ -55,7 +55,7 @@ const EXTRAS: Board = &[
 ];
 pub(crate) const EDIT: Board = &[
     ("outline", ORANGE, &["offset", "fillet", "heal", "thickness", "dogbone", "centerFix"]),
-    ("parts", PINK, &["array", "copiesOnPath", "patternFill", "tiles", "seamSplit", "longBoard", "splitParts", "relief", "keepOut"]),
+    ("parts", PINK, &["drawLayers", "array", "copiesOnPath", "patternFill", "tiles", "seamSplit", "longBoard", "splitParts", "relief", "keepOut"]),
     ("paths", ACCENT, &["joinLines", "explode", "textOnPath", "textInShape", "centreLine", "simplify", "perforate", "stencilBridge", "dedupe", "cutStart", "reverseDir"]),
 ];
 /// Befehle, die das Probestück schon kann
@@ -920,6 +920,7 @@ impl App {
         self.cl_overlay(&p, vr);
         self.cl_bar(ui, vr);
         self.typed_box(ui.ctx());
+        self.layers_chip(ui, vr);
     }
 
     fn select_input(&mut self, resp: &Response, vr: Rect, mods: Modifiers, origin: Option<Pos2>, tol: f64) {

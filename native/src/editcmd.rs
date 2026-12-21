@@ -465,7 +465,7 @@ pub fn pieces_from_spans(shape: &Value, path: &trim::Path, spans: &[trim::Span],
 
 /// Formen für „doppelte Linien“: Auswahl, sonst das ganze Bett; ohne Bilder und mit Kontur
 pub fn dedupe_scope(shapes: &[Value], sel: &Sel) -> Vec<usize> {
-    let from: Vec<usize> = if sel.is_empty() { (0..shapes.len()).collect() } else { sel.iter().copied().collect() };
+    let from: Vec<usize> = if sel.is_empty() { crate::drawlayers::open(shapes) } else { sel.iter().copied().collect() };
     from.into_iter().filter(|&i| ty(&shapes[i]) != "image" && first_path(&shapes[i]).is_some_and(|p| p.pts.len() >= 2)).collect()
 }
 struct Dupes {
@@ -908,7 +908,7 @@ pub fn fillet(shapes: &mut [Value], sel: &mut Sel, r_mm: f64, chamfer: bool) -> 
 
 /// Formen für Dogbones und Materialstärke: Auswahl (sonst alle) ohne Bilder; None = keine geschlossene Kontur dabei
 pub fn fix_source(shapes: &[Value], sel: &Sel) -> Option<Vec<usize>> {
-    let from: Vec<usize> = if sel.is_empty() { (0..shapes.len()).collect() } else { sel.iter().copied().collect() };
+    let from: Vec<usize> = if sel.is_empty() { crate::drawlayers::open(shapes) } else { sel.iter().copied().collect() };
     let src: Vec<usize> = from.into_iter().filter(|&i| ty(&shapes[i]) != "image").collect();
     let closed = |s: &Value| (ty(s) == "polyline" && truthy(s.get("closed"))) || ty(s) == "rect";
     src.iter().any(|&i| closed(&shapes[i])).then_some(src)
@@ -1460,7 +1460,7 @@ pub fn stretch(shapes: &mut [Value], a: Pt, b: Pt, dx: f64, dy: f64) -> Vec<Msg>
 
 /// Teile erkennen: jede Kontur mit ihren Löchern wird eine eigene Gruppe (Auswahl, sonst alle)
 pub fn split_parts(shapes: &mut [Value], sel: &mut Sel, seed: &mut u64) -> Vec<Msg> {
-    let idx: Vec<usize> = if sel.is_empty() { (0..shapes.len()).collect() } else { sel.iter().copied().collect() };
+    let idx: Vec<usize> = if sel.is_empty() { crate::drawlayers::open(shapes) } else { sel.iter().copied().collect() };
     let mut list: Vec<Value> = idx.iter().map(|&i| shapes[i].clone()).collect();
     let n = crate::import::assign_parts(&mut list, seed);
     for (k, &i) in idx.iter().enumerate() {

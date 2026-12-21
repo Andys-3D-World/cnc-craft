@@ -133,7 +133,7 @@ impl SeamWin {
             log.push(tx.t("seam.noTwoSided"));
             return log;
         }
-        if p.shapes().iter().all(crate::project::is_back) {
+        if p.shapes().iter().all(crate::project::not_shown) {
             log.push(tx.t("seam.empty"));
             return log;
         }

@@ -98,7 +98,7 @@ pub fn place(all: &mut [Value], lib_all: &[Value], mine: &[usize], o: &Opts, env
         .enumerate()
         .map(|(i, s)| {
             // Rückseite (zweiseitig): in der App gar nicht in state.shapes
-            if crate::project::is_back(&all_back[i]) || truthy(s.get("foldLine")) || (mode == "plasma" && s_of(s, "plasmaOp") == "skip") {
+            if crate::project::not_shown(&all_back[i]) || truthy(s.get("foldLine")) || (mode == "plasma" && s_of(s, "plasmaOp") == "skip") {
                 return "none";
             }
             let me = mine.contains(&i);

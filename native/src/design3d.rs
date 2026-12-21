@@ -670,7 +670,7 @@ fn depth_of(s: &Value) -> f64 {
 
 /// Szene aus den gezeigten Formen (Stellen im Bett wie ed.sel)
 pub fn build_scene(mode: &str, bed: [f64; 2], shapes: &[Value], sel: &std::collections::BTreeSet<usize>, plate: Option<&crate::stockplate::Plate>, rgb: [u8; 3]) -> Scene {
-    let shown: Vec<&Value> = shapes.iter().filter(|s| !project::is_back(s)).collect();
+    let shown: Vec<&Value> = shapes.iter().filter(|s| !project::not_shown(s)).collect();
     let t = thickness(mode, plate.map_or(0.0, |p| if p.thick.is_finite() { p.thick } else { 0.0 }), &shown);
     let mill = mode == "mill";
     let block = match plate.filter(|p| p.own && p.w > 0.0 && p.h > 0.0) {
@@ -682,7 +682,7 @@ pub fn build_scene(mode: &str, bed: [f64; 2], shapes: &[Value], sel: &std::colle
     };
     let mut walls = Vec::new();
     for (i, s) in shapes.iter().enumerate() {
-        if project::is_back(s) || s.get("type").and_then(Value::as_str) == Some("image") {
+        if project::not_shown(s) || s.get("type").and_then(Value::as_str) == Some("image") {
             continue;
         }
         let ko = project::is_keep_out(s);

@@ -59,7 +59,7 @@ pub fn suggest(list: &[Value], idx: &[usize]) -> Vec<(usize, &'static str)> {
 
 /// Befehl „Bearbeitung vorschlagen“: Auswahl (sonst alles) bekommt ihre Fräsart; Meldung mit den Zahlen
 pub fn apply(list: &mut [Value], sel: &mut Sel) -> Vec<Msg> {
-    let idx: Vec<usize> = if sel.is_empty() { (0..list.len()).collect() } else { sel.iter().copied().collect() };
+    let idx: Vec<usize> = if sel.is_empty() { crate::drawlayers::open(list) } else { sel.iter().copied().collect() };
     let plan = suggest(list, &idx);
     if plan.is_empty() {
         return vec![Msg::new("auto.none")];

@@ -33,6 +33,7 @@ pub const CHAPTERS: &[Chapter] = &[
             p("photopart", "photoScan"),
             p("arrange", "nest"),
             p("bigparts", ""),
+            p("layers", "drawLayers"),
             p("beds", ""),
             p("vars", "dimNames"),
             p("view3d", "view3d"),

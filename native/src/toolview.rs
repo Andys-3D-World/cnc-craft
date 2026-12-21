@@ -73,7 +73,7 @@ impl Tools {
 pub fn band(tools: &Tools, mode: &str, s: &Value) -> Option<(f64, Color32)> {
     // Bilder, Sperrzonen und „nicht fräsen“ haben keine Fräserbreite (lookOf in view2dRust.ts)
     let on = |k: &str| s.get(k).is_some_and(|v| !v.is_null() && v.as_bool() != Some(false));
-    if s.get("type").and_then(Value::as_str) == Some("image") || on("keepOut") || on("noMill") {
+    if s.get("type").and_then(Value::as_str) == Some("image") || on("keepOut") || on("noMill") || crate::drawlayers::hidden(s) || crate::drawlayers::off(s) {
         return None;
     }
     match mode {

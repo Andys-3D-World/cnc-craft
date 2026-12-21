@@ -108,7 +108,7 @@ The pictures show the current development version.
   inductive NPN/PNP sensors, rotary, displays and VFD wiring
 
 **Everything else**
-- Manual inside the program (F1): 90 pages with pictures in 7 languages, with a search; a “?” in the windows opens the
+- Manual inside the program (F1): 91 pages with pictures in 7 languages, with a search; a “?” in the windows opens the
   right page (from the next version on)
 - Ask to save before closing, autosave and crash recovery, report a bug from inside the app
 - Libraries for tools, laser layers and plasma cuts with export/import, full backup and workshop sync between two computers
@@ -178,7 +178,7 @@ sudo usermod -aG uucp $USER        # Arch, CachyOS, Manjaro
 | ![Shape tools](docs/screenshots/en/10-shape-tools.png) <br> **Shape tools** – booleans, dimensions, Bézier curves | ![Several beds](docs/screenshots/en/11-beds.png) <br> **Several beds** – one project, each bed with its own machine type |
 | ![Design in 3D](docs/screenshots/en/12-design-3d.png) <br> **Design in 3D** – draw on the material, with the milled result | ![Lathe](docs/screenshots/en/13-lathe.png) <br> **Lathe** (first stage, not tried on a real lathe yet) |
 | ![Node graph](docs/screenshots/en/14-node-graph.png) <br> **Node graph** – reusable workflows | ![Boxes in 3D](docs/screenshots/en/15-boxes-3d.png) <br> **Box generator** – a treasure chest, opened with a click |
-| ![Standing decoration](docs/screenshots/en/16-standing-decoration.png) <br> **Standing decorations** – 14 occasions, with your own names | ![Manual](docs/screenshots/en/17-manual.png) <br> **Manual** – 90 pages with pictures, in the program |
+| ![Standing decoration](docs/screenshots/en/16-standing-decoration.png) <br> **Standing decorations** – 14 occasions, with your own names | ![Manual](docs/screenshots/en/17-manual.png) <br> **Manual** – 91 pages with pictures, in the program |
 
 Download: [Releases](https://github.com/Andys-3D-World/cnc-craft/releases) · What changed: [CHANGELOG.md](CHANGELOG.md)
 

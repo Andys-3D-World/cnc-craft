@@ -8,7 +8,7 @@
 //! - keine Fräserbreite, Haltestege und Sperrzonen-Farben (die App zeigt dann nur Oberfläche und Formen).
 //! Gewählt wird mit derselben Kennung wie in der App (`cnc_craft_material_view`, "off" = normale Ansicht); gemerkt wird sie
 //! in der Datei des Probestücks (natstore.rs). Nur Anzeige – am G-Code ändert sich nichts.
-use crate::project::{is_back, Seg, MM_TO_PX};
+use crate::project::{not_shown, Seg, MM_TO_PX};
 use crate::shapes::shape_to_paths;
 use eframe::egui;
 use serde_json::Value;
@@ -208,7 +208,7 @@ pub struct Built {
 pub fn build(shapes: &[Value], mode: &str, layers: &[Value], active: Option<usize>, m: &Mat) -> Built {
     let mut b = Built::default();
     let mut groups: Vec<(String, [u8; 4], Vec<Vec<[f64; 2]>>)> = Vec::new();
-    for s in shapes.iter().filter(|s| !is_back(s)) {
+    for s in shapes.iter().filter(|s| !not_shown(s)) {
         let lk = look(s, mode, layers, active, m);
         if lk.w <= 0.0 && lk.fill.is_none() {
             continue;

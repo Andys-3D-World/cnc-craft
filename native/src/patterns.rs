@@ -29,7 +29,7 @@ const FIELDS: [&str; 8] = ["cols", "rows", "gapX", "gapY", "count", "total", "cx
 /// steht nur am Original: Maße, Bedingungen, Formeln, Verknüpfung, Generator
 const SOURCE_ONLY: [&str; 10] = ["fx", "cons", "gcons", "dims", "lineDims", "link", "linkFrame", "gen", "ngOut", "from3d"];
 /// zählt beim Vergleich Kopie ↔ Original nicht
-const IDS: [&str; 3] = ["id", "groupId", ARR];
+const IDS: [&str; 7] = ["id", "groupId", ARR, "drawLayer", "dlHidden", "dlLocked", "dlOff"];
 /// so genau muss eine Kopie passen (Welt-Pixel)
 const SAME: f64 = 0.002;
 
@@ -308,7 +308,7 @@ fn strip(s: &mut Value) {
         o.shift_remove(ARR);
     }
 }
-fn members(list: &[Value], id: &str) -> Vec<usize> {
+pub fn members(list: &[Value], id: &str) -> Vec<usize> {
     (0..list.len()).filter(|&i| pat_id(&list[i]) == Some(id)).collect()
 }
 fn sources(list: &[Value], id: &str) -> Vec<usize> {

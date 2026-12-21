@@ -5,7 +5,7 @@
 //! bd_set_split in src-ui/bedst.rs). Geteilt wird in den Modulen der App (splitpieces.rs, seamsplit.rs, splitbeam.rs).
 //! Zwilling: `tests/seam-fixtures.ts` → `tests/fixtures/seam-twins.json`.
 use crate::gcode::{Job, Libraries};
-use crate::project::{is_back, Project};
+use crate::project::{not_shown, Project};
 use crate::settings::Settings;
 use crate::shapes::{self, Pt};
 use crate::texts::Texts;
@@ -122,7 +122,7 @@ impl Kit {
         let bed = std::mem::take(&mut lib.bed);
         let (mut shapes, mut at) = (Vec::new(), Vec::new());
         for (i, s) in bed.into_iter().enumerate() {
-            if !is_back(&s) {
+            if !not_shown(&s) {
                 shapes.push(s);
                 at.push(i);
             }

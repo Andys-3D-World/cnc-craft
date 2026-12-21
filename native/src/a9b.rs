@@ -135,7 +135,7 @@ impl App {
         let is_l = crate::linkedcopies::is_linked;
         // Teile in der Reihenfolge, in der sie zuerst vorkommen
         let mut units: Vec<(String, Vec<serde_json::Value>, bool)> = Vec::new();
-        for s in list {
+        for s in list.iter().filter(|s| !crate::drawlayers::hidden(s)) {
             let copy = is_l(s);
             let orig = refs.contains(&id(s));
             if !copy && !orig {

@@ -5,7 +5,7 @@
 //! Wie in der App wird die Vorder- oder die Rückseite gezeigt (Knöpfe „Vorderseite“/„Rückseite“, bedst.rs show_side); die andere
 //! liegt blass und gespiegelt darunter. Im Speicher trägt die verdeckte Seite `side: "back"` (project.rs show_side).
 //! Die Einstellung steht am Bett (`twoSided`), wie in der Projektdatei der App. Hier wird nichts an die Maschine geschickt.
-use crate::project::is_back;
+use crate::project::{not_shown, on_back};
 use crate::shapes::{self, Bounds};
 use crate::texts::Texts;
 use crate::theme::{self, MUTED, WARNING};
@@ -90,7 +90,7 @@ pub fn apply_setup(p: &mut crate::project::Project, next: Option<&Setup>) {
         if a.0 != b.0 || (a.1 - b.1).abs() > 1e-9 {
             // die echte Rückseite: verdeckt, solange die Vorderseite gezeigt wird, sonst die gezeigten Formen
             let back = p.back_shown(p.active);
-            for s in p.shapes_mut().iter_mut().filter(|s| is_back(s) != back) {
+            for s in p.shapes_mut().iter_mut().filter(|s| on_back(s) != back) {
                 remap_back_shape(s, old, next);
             }
         }
@@ -121,7 +121,7 @@ impl Ask {
     /// beide Seiten des aktiven Bettes (echte Vorder- und Rückseite, egal welche gezeigt wird) – auch fürs Einrichteblatt
     pub fn for_project(p: &crate::project::Project, st: &crate::settings::Settings, tx: &Texts) -> Self {
         let (lib, active, bed_all) = crate::gcode::Job { project: p, settings: st, tx, grbl: None }.tool_library();
-        let shown: Vec<Value> = bed_all.iter().filter(|s| !is_back(s)).cloned().collect();
+        let shown: Vec<Value> = bed_all.iter().filter(|s| crate::drawlayers::made(s)).cloned().collect();
         let hidden = crate::gcodesteps::back_shapes(&bed_all);
         let mut a = if p.back_shown(p.active) { Ask::new(hidden, shown, p.bed, lib, active) } else { Ask::new(shown, hidden, p.bed, lib, active) };
         a.side = view_side(p);
@@ -193,8 +193,8 @@ pub fn part_count(list: &[&Value]) -> usize {
 
 /// Statuszeile im Reiter Fräsen (refresh in twoh.rs); back = die Rückseite wird gezeigt
 pub fn status(tx: &Texts, s: Option<&Setup>, shapes: &[Value], back_shown: bool) -> String {
-    let shown: Vec<&Value> = shapes.iter().filter(|s| !is_back(s)).collect();
-    let hidden: Vec<&Value> = shapes.iter().filter(|s| is_back(s)).collect();
+    let shown: Vec<&Value> = shapes.iter().filter(|s| !on_back(s)).collect();
+    let hidden: Vec<&Value> = shapes.iter().filter(|s| on_back(s)).collect();
     let (front, back) = if back_shown { (&hidden, &shown) } else { (&shown, &hidden) };
     match s.filter(|s| s.on) {
         None => {
@@ -237,7 +237,7 @@ pub fn to_back(list: &mut Vec<Value>, sel: &mut std::collections::BTreeSet<usize
     }
     let groups: HashSet<String> = sel.iter().filter_map(|&i| list.get(i)).filter_map(|x| x.get("groupId").filter(|g| shapes::truthy(Some(g))).map(|g| g.to_string())).collect();
     let picked: Vec<usize> = (0..list.len())
-        .filter(|&i| !is_back(&list[i]) && (sel.contains(&i) || list[i].get("groupId").filter(|g| shapes::truthy(Some(g))).is_some_and(|g| groups.contains(&g.to_string()))))
+        .filter(|&i| !not_shown(&list[i]) && (sel.contains(&i) || list[i].get("groupId").filter(|g| shapes::truthy(Some(g))).is_some_and(|g| groups.contains(&g.to_string()))))
         .collect();
     let all: Vec<Value> = picked.iter().map(|&i| list[i].clone()).collect();
     let mut copies = if mv { all.clone() } else { crate::editcmd::make_copies(&all, seed) };
@@ -535,7 +535,7 @@ impl App {
         let cur = match &before {
             Some(b) => b.clone(),
             None => {
-                let front: Vec<Value> = self.project.shapes().iter().filter(|s| !is_back(s)).cloned().collect();
+                let front: Vec<Value> = self.project.shapes().iter().filter(|s| !not_shown(s)).cloned().collect();
                 let s = first_setup(&front, self.project.bed, &ask);
                 apply_setup(&mut self.project, Some(&s));
                 s
@@ -715,7 +715,7 @@ impl App {
         let ask = if changed || fit || auto || add || del.is_some() || ok { Some(Ask::of(self)) } else { None };
         if let Some(ask) = &ask {
             if fit {
-                let front: Vec<Value> = self.project.shapes().iter().filter(|s| !is_back(s)).cloned().collect();
+                let front: Vec<Value> = self.project.shapes().iter().filter(|s| !not_shown(s)).cloned().collect();
                 fit_stock(&mut d.cur, shapes::group_bounds(&front), self.project.bed);
                 // wie in der App: „Einpassen“ ändert das Rohteil vor dem Vergleich – die Stifte wandern dabei nicht mit
                 line_before = line_of(&d.cur);
@@ -775,7 +775,7 @@ impl App {
         // andere Seite: blass und gestrichelt
         let ghost = if light { Color32::from_rgba_unmultiplied(60, 90, 160, 115) } else { Color32::from_rgba_unmultiplied(130, 170, 255, 102) };
         let mut segs = vec![];
-        for b in self.project.shapes().iter().filter(|x| is_back(x)) {
+        for b in self.project.shapes().iter().filter(|x| on_back(x) && !crate::drawlayers::hidden(x)) {
             let mut c = b.clone();
             mirror_shape(&mut c, &s);
             crate::project::shape_segments(&c, [255; 4], &mut segs);
@@ -855,7 +855,7 @@ mod twins {
             assert_eq!(status(&tx, Some(&setup), project.shapes(), true), c["status"].as_str().unwrap(), "{name}: status");
             // durchfräsen auf der Rückseite (Ask wie Ask::of mit der gezeigten Rückseite)
             let (lib, active, bed_all) = crate::gcode::Job { project: &project, settings: &settings, tx: &tx, grbl: None }.tool_library();
-            let shown: Vec<Value> = bed_all.iter().filter(|s| !is_back(s)).cloned().collect();
+            let shown: Vec<Value> = bed_all.iter().filter(|s| !not_shown(s)).cloned().collect();
             let mut ask = Ask::new(crate::gcodesteps::back_shapes(&bed_all), shown.clone(), project.bed, lib, active);
             ask.side = "back";
             let ids: Vec<&str> = c["through"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
@@ -888,7 +888,7 @@ mod twins {
         let mut ed = crate::edit::Editor::new(7);
         assert!(p.show_side(true));
         // gezeigt: b1 ohne „side“, f1 verdeckt
-        assert_eq!(p.shapes().iter().filter(|s| !is_back(s)).map(|s| s["id"].as_str().unwrap()).collect::<Vec<_>>(), vec!["b1"]);
+        assert_eq!(p.shapes().iter().filter(|s| !not_shown(s)).map(|s| s["id"].as_str().unwrap()).collect::<Vec<_>>(), vec!["b1"]);
         assert_eq!(p.file_order(0)[0].get("side"), None);
         assert_eq!(p.file_order(0)[1]["side"], "back");
         // b1 auf der Rückseite verschieben (ein Schritt), dann auf die Vorderseite verschieben
@@ -909,7 +909,7 @@ mod twins {
         assert!(saved["beds"][0].get("__nativeBackShown").is_none());
         // zur Vorderseite: dort liegen jetzt beide
         assert!(p.show_side(false));
-        assert_eq!(p.shapes().iter().filter(|s| !is_back(s)).count(), 2);
+        assert_eq!(p.shapes().iter().filter(|s| !not_shown(s)).count(), 2);
         // Rückgängig bringt die Ansicht des Schritts mit (Rückseite) und die Formen von damals
         assert!(ed.undo(&mut p));
         assert!(p.back_shown(0));
@@ -922,7 +922,7 @@ mod twins {
         // neu geöffnet: immer die Vorderseite
         let again = Project::parse(&p.to_text()).ok().unwrap();
         assert!(!again.back_shown(0));
-        assert_eq!(again.shapes().iter().filter(|s| !is_back(s)).count(), 1);
+        assert_eq!(again.shapes().iter().filter(|s| !not_shown(s)).count(), 1);
     }
 
     /// ZWILLING: Einrichten, Statuszeile, Warnungen, Spiegeln, Umlegen, durchfräsen und Verschieben wie die App
@@ -939,7 +939,7 @@ mod twins {
             crate::unitfld::load(&settings);
             let tx = Texts::new(c["lang"].as_str().unwrap());
             let (lib, active, bed_all) = crate::gcode::Job { project: &project, settings: &settings, tx: &tx, grbl: None }.tool_library();
-            let front: Vec<Value> = bed_all.iter().filter(|s| !is_back(s)).cloned().collect();
+            let front: Vec<Value> = bed_all.iter().filter(|s| !not_shown(s)).cloned().collect();
             let back = crate::gcodesteps::back_shapes(&bed_all);
             let ask = Ask::new(front.clone(), back.clone(), project.bed, lib, active);
             let first = first_setup(&front, project.bed, &ask);
@@ -983,14 +983,14 @@ mod twins {
                     // verschieben auf die Rückseite (die ganze Liste des Betts wie im Probestück: Rückseite mit side)
                     let mv = ids("move");
                     let mut list = bed_all.clone();
-                    let mut sel: std::collections::BTreeSet<usize> = (0..list.len()).filter(|&i| !is_back(&list[i]) && mv.iter().any(|p| list[i]["id"] == json!(p))).collect();
+                    let mut sel: std::collections::BTreeSet<usize> = (0..list.len()).filter(|&i| !not_shown(&list[i]) && mv.iter().any(|p| list[i]["id"] == json!(p))).collect();
                     let n_before = list.len();
                     let mut seed = 1;
                     let log = to_back(&mut list, &mut sel, &mut seed, on, true, "back", &tx);
                     let want = &c["moved"];
                     assert_eq!(log, want["log"].as_str().unwrap(), "{name}: move message");
                     if want.get("front").is_some() {
-                        let front_now: Vec<Value> = list.iter().filter(|x| !is_back(x)).cloned().collect();
+                        let front_now: Vec<Value> = list.iter().filter(|x| !not_shown(x)).cloned().collect();
                         assert_eq!(norm(&front_now), want["front"], "{name}: front after moving");
                         let nb = want["back"].as_array().unwrap().len();
                         assert_eq!(list.len(), n_before, "{name}: moved, not copied");

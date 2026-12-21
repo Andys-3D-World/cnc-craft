@@ -74,7 +74,9 @@ impl Project {
                 b.shift_remove(BACK_SHOWN);
             }
         }
-        Ok(Project { bed, data, beds, active, split })
+        let mut p = Project { bed, data, beds, active, split };
+        crate::drawlayers::restamp(&mut p);
+        Ok(p)
     }
 
     /// die Formen des aktiven Betts
@@ -119,7 +121,7 @@ impl Project {
             .map(|i| {
                 let e = self.bed_entry(i);
                 let name = e.and_then(|b| b.get("name")).and_then(|v| v.as_str()).unwrap_or("").chars().take(40).collect();
-                let n = self.beds[i].iter().filter(|s| !is_back(s)).count();
+                let n = self.beds[i].iter().filter(|s| !on_back(s)).count();
                 let done = e.and_then(|b| b.get("done")).and_then(|v| v.as_bool()) == Some(true);
                 BedInfo { name, n, mode: self.bed_mode(i).to_string(), done }
             })
@@ -411,8 +413,13 @@ pub fn flip_sides(list: &mut [Value]) {
 }
 
 /// Liegt die Form auf der verdeckten Seite? (ohne Rückseiten-Ansicht: auf der Rückseite)
-pub fn is_back(s: &Value) -> bool {
+pub fn on_back(s: &Value) -> bool {
     s.get("side").and_then(|v| v.as_str()) == Some("back")
+}
+
+/// Wird die Form gerade nicht gezeigt? Verdeckte Seite oder ausgeblendete Zeichen-Ebene (drawlayers.rs)
+pub fn not_shown(s: &Value) -> bool {
+    on_back(s) || crate::drawlayers::hidden(s)
 }
 
 /// Formen auf die Betten verteilen (wie load_beds in src-ui/bedst.rs: passt die Liste nicht, ist alles ein Bett)
@@ -486,7 +493,7 @@ pub fn to_segments(shapes: &[Value], look: &crate::linelook::LineLook) -> (Vec<S
     let mut out = Vec::new();
     let mut boxes = 0;
     for s in shapes {
-        if is_back(s) {
+        if not_shown(s) {
             continue;
         }
         // Sperrzonen zeichnet view2d.rs gestrichelt und leicht rot gefüllt (keep_zones), ohne die Farbe des Fräs-Modus
@@ -531,7 +538,7 @@ pub struct Zone {
 /// einen Pfad, die Schablone der App mit Gerade/Ungerade gibt dann dieselbe Fläche)
 pub fn keep_zones(shapes: &[Value]) -> Vec<Zone> {
     let mut out = Vec::new();
-    for s in shapes.iter().filter(|s| is_keep_out(s) && !is_back(s)) {
+    for s in shapes.iter().filter(|s| is_keep_out(s) && !not_shown(s)) {
         let (mut lines, mut tris) = (Vec::new(), Vec::new());
         for p in shape_to_paths(s) {
             let pts: Vec<[f64; 2]> = p.pts.iter().filter(|q| q.x.is_finite() && q.y.is_finite()).map(|q| [q.x, q.y]).collect();

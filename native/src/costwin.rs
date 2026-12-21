@@ -9,7 +9,7 @@ use crate::gcodelint::js_trim;
 use crate::importdxf::parse_float;
 use crate::jobtext::{js_number, js_string};
 use crate::jsmath::{js_num, js_round, to_fixed};
-use crate::project::{is_back, Project};
+use crate::project::Project;
 use crate::settings::Settings;
 use crate::texts::{plain, Texts};
 use crate::{calcops, gcodesim, shapes, App};
@@ -562,7 +562,7 @@ pub fn stock(st: &Settings, mode: &str, bed: usize, bed_mm: [f64; 2]) -> (f64, f
 
 /// Formen der Vorderseite des aktiven Bettes (state.shapes)
 pub fn front(p: &Project) -> Vec<Value> {
-    p.shapes().iter().filter(|s| !is_back(s)).cloned().collect()
+    p.shapes().iter().filter(|s| crate::drawlayers::made(s)).cloned().collect()
 }
 
 /// Fläche der Teile: Umriss aller Formen + 5 mm Rand ringsum (m²); Bilder und Sperrzonen zählen nicht
@@ -592,7 +592,7 @@ pub fn guess(p: &Project, st: &Settings, tx: &Texts) -> String {
         return String::new();
     }
     let lib = Job { project: p, settings: st, tx, grbl: None }.libraries();
-    let list: Vec<Value> = lib.bed.iter().filter(|s| !is_back(s)).cloned().collect();
+    let list: Vec<Value> = lib.bed.iter().filter(|s| crate::drawlayers::made(s)).cloned().collect();
     for l in layers_used(&lib.layers, lib.layer, &list) {
         let mut parts = vec![];
         if shapes::truthy(l.get("material")) {

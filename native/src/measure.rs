@@ -402,7 +402,7 @@ pub fn pick_for_dim(list: &[Value], p: [f64; 2], hit: Option<usize>) -> Option<u
     }
     let mut best = None;
     let mut ba = f64::INFINITY;
-    for (i, s) in list.iter().enumerate() {
+    for (i, s) in list.iter().enumerate().filter(|(_, s)| !crate::drawlayers::frozen(s)) {
         let Some(path) = shapes::shape_to_paths(s).into_iter().find(|q| q.closed && q.pts.len() >= 3) else { continue };
         if !shapes::point_in_path(p[0], p[1], &path.pts) {
             continue;
@@ -658,7 +658,7 @@ impl App {
             p.line_segment([pa, pb], st);
             arrows(pa, pb, col);
         };
-        for s in list {
+        for s in list.iter().filter(|s| !crate::drawlayers::hidden(s)) {
             let sid = s_str(s, "id").to_string();
             for (i, d) in arr(s, "lineDims").iter().enumerate() {
                 if !points_ok(s, d) {

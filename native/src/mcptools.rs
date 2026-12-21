@@ -216,6 +216,11 @@ fn shape_json(v: &Value, points: bool) -> Value {
             m.insert(name.into(), t.into());
         }
     }
+    for (on, name) in [(crate::drawlayers::hidden(v), "hidden"), (crate::drawlayers::frozen(v), "locked"), (crate::drawlayers::off(v), "not_made")] {
+        if on {
+            m.insert(name.into(), true.into());
+        }
+    }
     if let Some(t) = v.get("textData").and_then(|t| s(t, "text")) {
         m.insert("text".into(), t.into());
     }
@@ -810,6 +815,9 @@ impl App {
         let mut set = BTreeSet::new();
         for id in list {
             let i = self.project.shapes().iter().position(|x| x["id"] == *id).ok_or_else(|| format!("there is no shape {id} on the active bed"))?;
+            if crate::drawlayers::frozen(&self.project.shapes()[i]) {
+                return Err(format!("shape {id} is on a hidden or locked drawing layer"));
+            }
             set.insert(i);
         }
         if some && set.is_empty() {
@@ -877,7 +885,7 @@ impl App {
                 [-pad, -pad, bed[0] + 2.0 * pad, bed[1] + 2.0 * pad]
             }
         };
-        let shown: Vec<(&Value, [u8; 4])> = list.iter().map(|x| (x, look.color(x))).collect();
+        let shown: Vec<(&Value, [u8; 4])> = list.iter().filter(|x| !crate::drawlayers::hidden(x)).map(|x| (x, look.color(x))).collect();
         let png = mcpdraw::png(&shown, bed, area, within(a, "width", 1000.0, 200.0, 1600.0)? as u32).ok_or("the picture could not be made")?;
         let r = |v: f64| (v * 10.0).round() / 10.0;
         Ok(json!({ "png": png, "shapes": shown.len(), "shown_area": { "x": r(area[0]), "y": r(area[1]), "width": r(area[2]), "height": r(area[3]) },

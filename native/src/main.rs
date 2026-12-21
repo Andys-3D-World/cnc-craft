@@ -620,6 +620,8 @@ mod curvetools;
 mod blendcurve;
 // Bezugspunkt für Lage und Größe
 mod refpoint;
+mod drawlayers;
+mod layerwin;
 mod drawtools;
 mod genpost;
 mod imgcut;
@@ -1197,6 +1199,8 @@ struct App {
     ins_ask: Option<insertproj::Ask>,
     /// Fenster der Extras-Tafel (extras.rs)
     ex: extras::ExWin,
+    /// Fenster „Zeichen-Ebenen“
+    lay: layerwin::LayerWin,
     /// Maschinen-Assistent, gemerkte Maschine, Seite „Programm“ (mwizwin.rs, progset.rs)
     mset: mwizwin::MachSet,
     /// Paket A9: Platine, Bild-Helfer, Plätze, Werkstatt … (a9.rs)
@@ -1300,6 +1304,7 @@ impl App {
             a2: a2::A2::new(),
             ins_ask: None,
             ex: extras::ExWin::default(),
+            lay: layerwin::LayerWin::default(),
             mset: mwizwin::MachSet::default(),
             a9: a9::A9::default(),
             a9b: a9b::A9b::new(),
@@ -1681,6 +1686,7 @@ impl eframe::App for App {
         self.model_windows(&ctx);
         self.job_windows(&ctx);
         self.extras_windows(&ctx);
+        self.layers_frame(&ctx);
         self.a9_windows(&ctx);
         self.a9b_windows(&ctx);
         self.a11b_windows(&ctx);

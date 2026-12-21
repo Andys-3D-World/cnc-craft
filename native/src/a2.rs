@@ -20,7 +20,7 @@ pub const KOFI_URL: &str = "https://ko-fi.com/andys3dworld";
 const SPONSORS_URL: &str = "https://github.com/sponsors/Andys-3D-World";
 
 /// Befehle, die dieses Paket ausführt
-pub const OWN: [&str; 11] = ["cmdSearch", "cmdLine", "duplicateDialog", "duplicate", "cut", "toFront", "toBack", "placeFree", "recentProjects", "editGenerator", "testCardRead"];
+pub const OWN: [&str; 12] = ["drawLayers", "cmdSearch", "cmdLine", "duplicateDialog", "duplicate", "cut", "toFront", "toBack", "placeFree", "recentProjects", "editGenerator", "testCardRead"];
 
 #[derive(Default)]
 pub struct A2 {
@@ -81,6 +81,8 @@ impl App {
     /// Befehle dieses Pakets; false = nicht von hier
     pub(crate) fn a2_own(&mut self, name: &str) -> bool {
         match name {
+            "drawLayers" => self.layers_toggle(),
+            n if n.starts_with("dlayer:") => self.put_on_layer(&n[7..]),
             "cmdSearch" => self.search_open(),
             "cmdLine" => self.cl_toggle(),
             "duplicateDialog" => self.dup_open(),

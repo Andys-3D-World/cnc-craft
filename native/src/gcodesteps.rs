@@ -297,7 +297,7 @@ pub fn two_sided(setup: &Value, front: &[Value], back: &[Value], side: &str, bed
 /// Formen der verdeckten Seite des Bettes so, wie die App sie hält (load_beds: „side“ entfernt); ohne Rückseiten-Ansicht die Rückseite
 pub fn back_shapes(all: &[Value]) -> Vec<Value> {
     all.iter()
-        .filter(|s| crate::project::is_back(s))
+        .filter(|s| crate::project::on_back(s) && !crate::drawlayers::hidden(s) && !crate::drawlayers::off(s))
         .map(|s| {
             let mut s = s.clone();
             if let Some(o) = s.as_object_mut() {

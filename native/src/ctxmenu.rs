@@ -158,6 +158,7 @@ impl App {
             self.it("cm.reverseDir", "reverseDir", None, false),
         ]);
         out.extend(self.layer_entries(&sel));
+        out.extend(self.draw_layer_entries());
         out.push(Entry::Sep);
         out.push(self.export_entries(false, self.tx.tv("cm.exportSel", &[("n", n.to_string())]), false));
         out

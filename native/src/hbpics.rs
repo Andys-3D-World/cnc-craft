@@ -56,6 +56,7 @@ static PICS: &[(&str, Pic)] = &[
     ("nesting", Pic::Art(160.0, include_str!("hbart/nesting.svg"), &[])),
     ("photopart", Pic::Art(148.0, include_str!("hbart/photopart.svg"), &[])),
     ("beds", Pic::Art(146.0, include_str!("hbart/beds.svg"), &[(106.7, 126.0, "mode.mill"), (320.0, 126.0, "mode.laser"), (533.3, 126.0, "mode.plasma")])),
+    ("layers", Pic::Art(140.0, include_str!("hbart/layers.svg"), &[(80.0, 120.0, "nat.dl.pic.1"), (240.0, 120.0, "nat.dl.pic.2"), (400.0, 120.0, "nat.dl.pic.3"), (560.0, 120.0, "nat.dl.pic.4")])),
     ("seams", Pic::Art(122.0, include_str!("hbart/seams.svg"), &[(106.7, 102.0, "seam.joint.puzzle"), (320.0, 102.0, "seam.joint.finger"), (533.3, 102.0, "seam.joint.butt")])),
     ("nodes", Pic::Art(166.0, include_str!("hbart/nodes.svg"), &[])),
     ("modes", Pic::Art(140.0, include_str!("hbart/modes.svg"), &[(80.0, 120.0, "rp.modeOutside"), (240.0, 120.0, "rp.modeInside"), (400.0, 120.0, "rp.modeOnLine"), (560.0, 120.0, "rp.modePocket")])),

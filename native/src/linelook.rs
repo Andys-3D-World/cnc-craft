@@ -2,7 +2,7 @@
 //! Laser = Farbe der Laser-Ebene der Form (eigene, sonst Standard, sonst die erste), Füll-Ebenen dazu als leicht
 //! durchsichtige Fläche, gerade/ungerade je Ebene; Drehbank = eine eigene Farbe; sonst die Farbe der Fräs-Art.
 //! Nur Anzeige – am G-Code ändert sich nichts. Die Materialansicht (matview.rs) hat ihr eigenes Aussehen.
-use crate::project::{is_back, is_keep_out, mode_color, Project};
+use crate::project::{is_keep_out, mode_color, Project};
 use crate::settings::Settings;
 use crate::shapes::{shape_to_paths, truthy};
 use serde_json::Value;
@@ -89,6 +89,10 @@ impl LineLook {
 
     /// Linienfarbe einer Form
     pub fn color(&self, s: &Value) -> [u8; 4] {
+        // Zeichen-Ebene „nur Zeichnung“: grau, egal welche Bahn-Art
+        if crate::drawlayers::off(s) {
+            return SKETCH;
+        }
         match self {
             Self::Mode => mode_color(s.get("millingMode").and_then(Value::as_str).unwrap_or("")),
             Self::Laser(_) | Self::Lathe(_) if truthy(s.get("noMill")) => SKETCH,
@@ -109,7 +113,7 @@ impl LineLook {
         let Self::Laser(l) = self else { return out };
         let mut per: Vec<Vec<[f32; 2]>> = vec![Vec::new(); l.list.len()];
         for s in shapes {
-            let skip = is_back(s) || is_keep_out(s) || truthy(s.get("noMill")) || s.get("type").and_then(Value::as_str) == Some("image");
+            let skip = !crate::drawlayers::made(s) || is_keep_out(s) || truthy(s.get("noMill")) || s.get("type").and_then(Value::as_str) == Some("image");
             let Some(i) = l.of(s).filter(|&i| !skip && l.list[i].1) else { continue };
             for p in shape_to_paths(s).iter().filter(|p| p.closed) {
                 let pts: Vec<[f32; 2]> = p.pts.iter().filter(|q| q.x.is_finite() && q.y.is_finite()).map(|q| [q.x as f32, q.y as f32]).collect();

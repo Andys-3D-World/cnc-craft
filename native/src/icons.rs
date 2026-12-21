@@ -75,6 +75,9 @@ const BLEND: &str = r#"<path d="M3 19h4M17 5h4"/><path d="M7 19c6 0 4-14 10-14" 
 /// drei Scheiben versetzt übereinander mit Aufhängeloch
 const LAYER_ORN: &str = r#"<circle cx="12" cy="13.5" r="7.5"/><path d="M7.2 19.3a7.5 7.5 0 0 0 9.6 0"/><path d="M5.6 17a7.5 7.5 0 0 0 12.8 0"/><circle cx="12" cy="13.5" r="4"/><circle cx="12" cy="3.6" r="1.6"/>"#;
 
+/// zwei Blätter übereinander und ein Auge
+const DRAW_LAYERS: &str = r#"<path d="M12 3l9 4.5-9 4.5-9-4.5z"/><path d="M3 12l5 2.5"/><path d="M9.5 18s2.2-3.6 5.8-3.6S21 18 21 18s-2.2 3.6-5.7 3.6S9.5 18 9.5 18z"/><circle cx="15.3" cy="18" r="1.2"/>"#;
+
 const HOLE_PATTERNS: &str = r#"<rect x="3.5" y="3.5" width="17" height="17" rx="2"/><circle cx="12" cy="12" r="4"/><circle cx="7" cy="7" r="1"/><circle cx="17" cy="7" r="1"/><circle cx="7" cy="17" r="1"/><circle cx="17" cy="17" r="1"/>"#;
 
 impl Icons {
@@ -95,6 +98,9 @@ impl Icons {
         }
         if name == "layerOrnament" {
             return self.paint_own(ctx, p, "layerOrnament", LAYER_ORN, 1.7, rect, tint);
+        }
+        if name == "drawLayers" {
+            return self.paint_own(ctx, p, "drawLayers", DRAW_LAYERS, 1.7, rect, tint);
         }
         if name == "holePatterns" {
             return self.paint_own(ctx, p, "holePatterns", HOLE_PATTERNS, 1.7, rect, tint);

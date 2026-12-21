@@ -6,7 +6,7 @@
 use crate::costwin::layer_for;
 use crate::gcode::Job;
 use crate::jobtext::{js_number, js_string};
-use crate::project::is_back;
+use crate::project::not_shown;
 use crate::settings::Settings;
 use crate::shapes::{self, truthy};
 use crate::texts::Texts;
@@ -130,7 +130,7 @@ pub fn write(raw: &[Value], format: &str) -> Option<(String, u32)> {
 /// Formen und ihre Export-Elemente: Auswahl (sel, ohne Auswahl oder all: alles), Vorderseite des aktiven Bettes
 pub fn shapes_for(app_shapes: &[Value], lib_bed: &[Value], sel: &[usize], all: bool) -> Vec<Value> {
     let pick: Vec<usize> = if !all && !sel.is_empty() { sel.to_vec() } else { (0..app_shapes.len()).collect() };
-    pick.into_iter().filter(|&i| app_shapes.get(i).is_some_and(|s| !is_back(s))).filter_map(|i| lib_bed.get(i).cloned()).collect()
+    pick.into_iter().filter(|&i| app_shapes.get(i).is_some_and(|s| !not_shown(s))).filter_map(|i| lib_bed.get(i).cloned()).collect()
 }
 
 /// Was das Menü zeigt: Einträge (Format, alles?) mit Beschriftung

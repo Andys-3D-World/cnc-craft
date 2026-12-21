@@ -16,7 +16,7 @@ const WORKS: [&str; 12] = ["undo", "redo", "copy", "paste", "delete", "selectAll
 const PATHS: [&str; 7] = ["part", "hole", "engrave", "pocket", "vcarve", "drill", "face"];
 
 pub fn works(name: &str) -> bool {
-    WORKS.contains(&name) || ["layer:", "pathmode:", "export:"].iter().any(|p| name.starts_with(p))
+    WORKS.contains(&name) || ["layer:", "dlayer:", "pathmode:", "export:"].iter().any(|p| name.starts_with(p))
 }
 
 /// Taste mit genau diesen Zusatztasten gedrückt? Nimmt das Ereignis heraus (`consume_key` lässt zusätzliche Umschalt- und

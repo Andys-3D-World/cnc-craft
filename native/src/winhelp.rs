@@ -13,6 +13,7 @@ const WINDOWS: &[(&str, &str)] = &[
     ("nat-export", "files"),
     ("insert-project", "files"),
     ("dim-names", "vars"),
+    ("draw-layers", "layers"),
     ("native-text-window", "text"),
     ("native-font-test", "text"),
     ("serial-win", "text"),

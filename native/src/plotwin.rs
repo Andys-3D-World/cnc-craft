@@ -14,7 +14,6 @@ use crate::rpsect;
 use crate::jobtext::js_string;
 use crate::jsmath::{js_round, to_fixed};
 use crate::lathewin::parse_float;
-use crate::project::is_back;
 use crate::settings::Settings;
 use crate::texts::{plain, Texts};
 use crate::theme::{self, Btn, Slot};
@@ -251,10 +250,10 @@ fn store(key: &str, text: String) -> Result<(), String> {
 impl App {
     fn plot_shapes(&mut self) -> Option<Vec<Value>> {
         if self.plot.only() {
-            let sel: Vec<Value> = self.ed.selected(&self.project).into_iter().cloned().collect();
+            let sel: Vec<Value> = self.ed.selected(&self.project).into_iter().filter(|s| crate::drawlayers::made(s)).cloned().collect();
             return (!sel.is_empty()).then_some(sel);
         }
-        Some(self.project.shapes().iter().filter(|s| !is_back(s)).cloned().collect())
+        Some(self.project.shapes().iter().filter(|s| crate::drawlayers::made(s)).cloned().collect())
     }
 
     /// Rust rechnen lassen (calc): Ergebnis-Zeilen, Vorschau; None = nichts (Grund steht in den Zeilen)
@@ -277,7 +276,12 @@ impl App {
                 return None;
             }
         };
-        let (lines, bad) = result_lines(&out, images, &self.tx);
+        let (mut lines, bad) = result_lines(&out, images, &self.tx);
+        // Teile auf ausgeblendeten oder „nur Zeichnung“-Ebenen fehlen: hier genauso sagen wie bei den anderen Maschinen
+        let left = crate::drawlayers::left_out(self.project.shapes());
+        if left > 0 && !self.plot.only() {
+            lines.push(format!("⚠ {}", self.tx.tv("nat.dl.leftOut", &[("n", left.to_string())])));
+        }
         self.plot.result = lines;
         self.plot.bad = bad;
         self.plot.shown = Some(Shown { out: out.clone() });

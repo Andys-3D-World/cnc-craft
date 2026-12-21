@@ -258,7 +258,7 @@ impl ImgCache {
                 continue;
             }
             srcs.push(s["img"].get("src").and_then(Value::as_str).map(src_key).unwrap_or(0));
-            if crate::project::is_back(s) {
+            if crate::project::not_shown(s) {
                 continue;
             }
             let Some(corners) = corners(s) else { continue };

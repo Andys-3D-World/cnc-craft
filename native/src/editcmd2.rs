@@ -49,7 +49,7 @@ pub fn healable(s: &Value) -> bool {
 
 /// offene Pfade der Auswahl (sonst des ganzen Betts) in Zeichen-Reihenfolge; zweiter Wert: aus der Auswahl
 pub fn heal_scope(shapes: &[Value], sel: &Sel) -> (Vec<usize>, bool) {
-    let from: Vec<usize> = if sel.is_empty() { (0..shapes.len()).collect() } else { sel.iter().copied().collect() };
+    let from: Vec<usize> = if sel.is_empty() { crate::drawlayers::open(shapes) } else { sel.iter().copied().collect() };
     (from.into_iter().filter(|&i| healable(&shapes[i])).collect(), !sel.is_empty())
 }
 
@@ -150,7 +150,7 @@ pub struct StbSrc {
 
 /// nur einfache geschlossene Konturen (eine Form = eine Kontur); Bilder und Faltlinien nicht. None = weniger als zwei
 pub fn stencil_source(shapes: &[Value], sel: &Sel) -> Option<StbSrc> {
-    let from: Vec<usize> = if sel.is_empty() { (0..shapes.len()).collect() } else { sel.iter().copied().collect() };
+    let from: Vec<usize> = if sel.is_empty() { crate::drawlayers::open(shapes) } else { sel.iter().copied().collect() };
     let mut src = StbSrc { ids: Vec::new(), loops: Vec::new() };
     for i in from {
         let s = &shapes[i];

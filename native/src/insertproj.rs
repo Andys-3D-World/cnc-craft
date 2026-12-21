@@ -338,9 +338,11 @@ impl App {
         let mut new = fresh(&pr.beds[0], &mut self.seed);
         let own = livevars::parse(self.project.data.get(livevars::VARS));
         let vars = take_vars(&mut new, &own, &other);
+        let first = self.tx.tv("nat.dl.nth", &[("n", "1".into())]);
+        let layers = crate::drawlayers::bring(&mut new, &crate::drawlayers::of(&pr), &crate::drawlayers::of(&self.project), &first, &mut self.seed);
         let d = spot(self.project.shapes(), &new, self.project.bed);
         let n = new.len();
-        self.ed.insert_set(&mut self.project, new, d, vars.list.as_deref());
+        self.ed.insert_set(&mut self.project, new, d, vars.list.as_deref(), layers.as_deref());
         self.refresh(false);
         let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
         self.log(self.tx.tv("nat.ins.done", &[("name", name), ("n", n.to_string())]));
@@ -498,7 +500,7 @@ mod tests {
         let was = p.data.clone();
         let mut new = vec![rect("n", 20.0, 20.0, 100.0, 60.0)];
         new[0]["fx"] = json!({ "w": "breite" });
-        ed.insert_set(&mut p, new, [100.0, 0.0], Some(&[var("breite", "50")]));
+        ed.insert_set(&mut p, new, [100.0, 0.0], Some(&[var("breite", "50")]), None);
         assert_eq!((p.shapes().len(), ed.sel.iter().copied().collect::<Vec<_>>()), (2, vec![1]));
         assert_eq!((p.shapes()[1]["x"].as_f64(), &p.shapes()[1]["fx"]["w"]), (Some(120.0), &json!("breite")));
         assert!(p.data.contains_key(livevars::VARS));
@@ -528,7 +530,7 @@ mod tests {
         let mut p = Project::empty();
         let mut ed = Editor::new(9);
         ed.add(&mut p, vec![rect("a", 0.0, 0.0, 300.0, 5.0)]);
-        ed.insert_set(&mut p, fresh(&file, &mut seed), [40.0, 60.0], None);
+        ed.insert_set(&mut p, fresh(&file, &mut seed), [40.0, 60.0], None, None);
         assert!(ed.notes.is_empty(), "{:?}", ed.notes);
         crate::measure::solve(p.shapes_mut());
         let got = &p.shapes()[1..];

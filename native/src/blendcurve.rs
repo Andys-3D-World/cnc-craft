@@ -231,7 +231,7 @@ pub fn apply(list: &mut Vec<Value>, sel: &mut BTreeSet<usize>, seed: &mut u64, i
 /// Ende in der Nähe: (Form, hinteres Ende?, Punkt)
 pub fn end_near(list: &[Value], at: P, tol: f64) -> Option<(usize, bool, P)> {
     let mut best: Option<(f64, usize, bool, P)> = None;
-    for (i, s) in list.iter().enumerate().filter(|(_, s)| ec::is_open_line(s)) {
+    for (i, s) in list.iter().enumerate().filter(|(_, s)| ec::is_open_line(s) && !crate::drawlayers::frozen(s)) {
         for (back, p) in ends_of(s) {
             let d = len(sub(p, at));
             // bei Gleichstand gewinnt die zuletzt gezeichnete

@@ -11,7 +11,6 @@
 use crate::gcode::js_roundtrip;
 use crate::jobtext::{ascii, fill, js_number, js_string};
 use crate::jsmath::{js_num, js_round, to_fixed};
-use crate::project::is_back;
 use crate::settings::Settings;
 use crate::texts::{plain, Texts};
 use crate::{gcodeother, lathe, latheset, theme, App};
@@ -1155,7 +1154,7 @@ impl LatheWin {
 impl App {
     /// Aktive Formen (Vorderseite), wie das Fenster sie nimmt
     fn lathe_shapes(&self) -> Vec<Value> {
-        self.project.shapes().iter().filter(|s| !is_back(s)).cloned().collect()
+        self.project.shapes().iter().filter(|s| crate::drawlayers::made(s)).cloned().collect()
     }
 
     /// Dreh-Fenster öffnen (lathe_dialog_open)
@@ -1410,7 +1409,7 @@ mod tests {
         let settings: HashMap<String, String> = c["settings"].as_object().unwrap().iter().map(|(k, v)| (k.clone(), v.as_str().unwrap().to_string())).collect();
         let st = Settings::from_map(settings);
         let project = Project::parse(&c["project"].to_string()).ok().unwrap();
-        let shapes: Vec<Value> = project.shapes().iter().filter(|s| !is_back(s)).cloned().collect();
+        let shapes: Vec<Value> = project.shapes().iter().filter(|s| !crate::project::not_shown(s)).cloned().collect();
         (Lt::open(&st, &tx), tx, shapes, st)
     }
     fn act(l: &mut Lt, a: &[Value], shapes: &[Value], tx: &Texts) -> Vec<String> {

@@ -183,7 +183,7 @@ pub fn place(raw: f64, targets: &[f64], px_per_mm: f64, grid: Option<f64>, inch:
 fn targets(p: &Project, vert: bool) -> Vec<f64> {
     let bed = if vert { p.bed[0] } else { p.bed[1] };
     let mut out = vec![0.0, bed / 2.0, bed];
-    for b in p.shapes().iter().filter(|s| !crate::project::is_back(s)).filter_map(shapes::shape_bounds) {
+    for b in p.shapes().iter().filter(|s| !crate::project::not_shown(s)).filter_map(shapes::shape_bounds) {
         let (lo, hi) = if vert { (b.min_x, b.max_x) } else { (b.min_y, b.max_y) };
         out.extend([lo, (lo + hi) / 2.0, hi].map(|v| v / MM_TO_PX));
     }

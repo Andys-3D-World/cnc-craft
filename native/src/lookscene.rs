@@ -93,6 +93,8 @@ impl App {
             self.cost_open();
         } else if text("window") == Some("jobcheck") {
             self.check_design();
+        } else if text("window") == Some("layers") {
+            self.layers_scene(&s["set"]);
         } else if let Some(m) = text("material") {
             self.mat_set(m);
         } else if let Some(f) = text("image") {

@@ -253,7 +253,8 @@ impl App {
         let bed = if lib.bed.len() == self.project.shapes().len() { lib.bed.clone() } else { self.project.shapes().to_vec() };
         let sel: Vec<Value> = self.ed.sel.iter().filter_map(|&i| bed.get(i).cloned()).collect();
         let has_sel = !sel.is_empty();
-        let list = if has_sel { sel } else { bed };
+        let mut list = if has_sel { sel } else { bed };
+        list.retain(|s| !crate::drawlayers::hidden(s) && !crate::drawlayers::off(s));
         let mode = self.project.bed_mode(self.project.active).to_string();
         let layer = |s: &Value| crate::costwin::layer_for(&lib.layers, lib.layer, s).cloned();
         let gs = groups(&mode, &list, &layer, st.json(KEY).as_ref(), &self.tx);

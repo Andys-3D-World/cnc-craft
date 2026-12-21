@@ -216,13 +216,15 @@ pub fn apply_rigid(s: &mut Value, m: &Mat) {
 
 /// `fx` = Formeln (native/src/livevars.rs): nur das Original rechnet, die Kopie folgt ihm. `arr` = Muster (native/src/patterns.rs)
 const OWN: [&str; 8] = ["id", "groupId", "link", "linkFrame", "gen", "ngOut", "fx", "arr"];
+/// Zeichen-Ebene (native/src/drawlayers.rs): jede Kopie behält ihre eigene
+const LAYER: [&str; 4] = ["drawLayer", "dlHidden", "dlLocked", "dlOff"];
 const GEOM: [&str; 13] = ["type", "points", "closed", "x", "y", "w", "h", "midX", "midY", "bez", "textPath", "rotation", "cutDir"];
 
 /// Alle Einstellungen einer Form als vergleichbarer Text
 pub fn settings_key(s: &Value) -> String {
     let empty = Map::new();
     let o = s.as_object().unwrap_or(&empty);
-    let mut keys: Vec<&String> = o.keys().filter(|k| !OWN.contains(&k.as_str()) && !GEOM.contains(&k.as_str())).collect();
+    let mut keys: Vec<&String> = o.keys().filter(|k| !OWN.contains(&k.as_str()) && !LAYER.contains(&k.as_str()) && !GEOM.contains(&k.as_str())).collect();
     keys.sort_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
     let mut parts: Vec<String> = keys.iter().map(|k| format!("[{},{}]", serde_json::to_string(k).unwrap(), js_json(&o[*k]))).collect();
     if s.get("type").and_then(|t| t.as_str()) == Some("circle") {
@@ -282,6 +284,12 @@ pub fn materialize(src: &Value, copy: &mut Value, m: &Mat) {
         }
         if truthy(copy.get("groupId")) {
             o.insert("groupId".into(), copy["groupId"].clone());
+        }
+        for k in LAYER {
+            match copy.get(k) {
+                Some(v) => drop(o.insert(k.into(), v.clone())),
+                None => drop(o.shift_remove(k)),
+            }
         }
     }
     apply_rigid(&mut n, &compose(m, &invert(&frame_of(src))));

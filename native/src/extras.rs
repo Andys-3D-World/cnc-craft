@@ -241,7 +241,7 @@ impl App {
         let lib = crate::gcode::Job { project: &self.project, settings: &st, tx: &self.tx, grbl: None }.libraries();
         let sheet = stripswin::sheet(&st, &mode, self.project.active, self.project.bed);
         let n = self.project.shapes().len();
-        let mine: Vec<usize> = if self.ed.sel.is_empty() { (0..n).collect() } else { self.ed.sel.iter().copied().filter(|&i| i < n).collect() };
+        let mine: Vec<usize> = if self.ed.sel.is_empty() { crate::drawlayers::open(self.project.shapes()) } else { self.ed.sel.iter().copied().filter(|&i| i < n).collect() };
         let mut msgs = Vec::new();
         self.ed.change(&mut self.project, |all, _, _| {
             let env = stripswin::Env { mode: &mode, lib: &lib, sheet };

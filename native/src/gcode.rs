@@ -15,7 +15,7 @@
 //! Bilder, die nur die Zeichenfläche des Browsers genau so liest (JPEG, durchsichtig, Farbprofil, Bildmaske), und
 //! Drehbank/Plotter für „Zur Maschine“ und die Simulation (make). Vergleich mit der App: Test unten gegen
 //! tests/fixtures/gcode-twins.json (gcode-fixtures.ts).
-use crate::project::{is_back, Project, MM_TO_PX};
+use crate::project::{Project, MM_TO_PX};
 use crate::settings::Settings;
 use crate::texts::Texts;
 use crate::{cutdata, gcodefinish, gcodelines, jobtext, jsmath, keepout, lasergcode, laserjob, layercuts, magazine, millgcode, milljob};
@@ -819,9 +819,14 @@ impl Job<'_> {
         cuts.merge(layer_incoming(p.file_list("plasmaCuts"), "plasma"), "plasma", "P", &mut all, &["plasmaCutId"]);
         let start: usize = p.beds[..p.active].iter().map(Vec::len).sum();
         let bed_all = &all[start..start + p.beds[p.active].len()];
-        let view: Vec<Value> = bed_all.iter().filter(|s| !is_back(s)).cloned().collect();
+        let view: Vec<Value> = bed_all.iter().filter(|s| crate::drawlayers::made(s)).cloned().collect();
+        // Zeichen-Ebenen: was deshalb nicht gefertigt wird, steht bei jedem Auftrag in den Hinweisen
+        let left_out = crate::drawlayers::left_out(bed_all);
+        let left_note = (left_out > 0).then(|| tp(self.tx, "nat.dl.leftOut", &[("n", left_out.to_string())]));
         if other {
-            return Ok(if mode == "lathe" { gcodeother::lathe(&view, st, self.tx) } else { gcodeother::plotter_gcode(&view, p.bed, st, self.tx) });
+            let mut made = if mode == "lathe" { gcodeother::lathe(&view, st, self.tx) } else { gcodeother::plotter_gcode(&view, p.bed, st, self.tx) };
+            made.warnings.extend(left_note);
+            return Ok(made);
         }
         // zweiseitig: das Programm der gezeigten Seite, vorn mit Passstiften, dazu das Zwiebelhaut-Material
         let two = match &setup {
@@ -1072,6 +1077,7 @@ impl Job<'_> {
             made.warnings.push(tp(self.tx, "stock.skipped", &[("n", n_skipped.to_string())]));
         }
         made.gcode = g;
+        made.warnings.extend(left_note);
         // Fräse: ein Programm ohne einen einzigen Schnitt ist kein Job (z. B. V-Carve ohne V-Stichel). Sonst öffnet sich eine
         // leere Simulation und der Grund steht nur im Protokoll (Issue #28)
         let empty = mill && made.gcode.as_deref().is_some_and(|t| !cuts_anything(t));
@@ -1478,7 +1484,7 @@ mod tests {
             let mode = project.bed_mode(project.active).to_string();
             // Plotter: derselbe Auftrag für plotter.rs wie im Fenster; die Datei ist dann dessen Text (nur als G-Code-Format)
             if let Some((want, images)) = &c.plot {
-                let view: Vec<Value> = project.shapes().iter().filter(|s| !is_back(s)).cloned().collect();
+                let view: Vec<Value> = project.shapes().iter().filter(|s| !crate::project::not_shown(s)).cloned().collect();
                 let (got, n) = gcodeother::plotter_job(&view, project.bed, &settings, &tx);
                 if (&got, n) != (want, *images) {
                     bad.push(format!("{}: plotter job differs ({n} / app {images} images)", c.name));

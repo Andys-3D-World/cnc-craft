@@ -5,7 +5,8 @@
 use crate::histkind::{self, Kind};
 use crate::guides;
 use crate::livevars::{self, Vars};
-use crate::project::{is_back, Project};
+use crate::project::{not_shown, Project};
+use crate::drawlayers;
 use crate::shapes::{self, Bounds, Pt};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
@@ -165,6 +166,7 @@ impl Editor {
         // verknüpfte Kopien nachziehen, bevor es ein Schritt wird (wie checkpoint in src-ui/histst.rs)
         self.notes.extend(crate::linked::sync_after(p, &before));
         self.sync_patterns(p, p.active, &before);
+        drawlayers::settle(p, p.active, &before);
         let after = p.shapes().to_vec();
         let text = |v: &[Value]| serde_json::to_string(v).unwrap_or_default();
         let ch = histkind::classify(&histkind::snap(&text(&before)), &histkind::snap(&text(&after)));
@@ -187,6 +189,7 @@ impl Editor {
         for k in (0..p.beds.len()).filter(|&k| k != active) {
             if p.beds[k] != was(k) {
                 self.sync_patterns(p, k, &was(k));
+                drawlayers::settle(p, k, &was(k));
             }
         }
         let others: Vec<(usize, Vec<Value>, Vec<Value>)> = (0..p.beds.len()).filter(|&k| k != active && p.beds[k] != was(k)).map(|k| (k, was(k), p.beds[k].clone())).collect();
@@ -197,6 +200,7 @@ impl Editor {
         let here = was(active);
         self.notes.extend(crate::linked::sync_after(p, &here));
         self.sync_patterns(p, active, &here);
+        drawlayers::settle(p, active, &here);
         let text = |v: &[Value]| serde_json::to_string(v).unwrap_or_default();
         let all_before: Vec<Value> = (0..p.beds.len()).flat_map(was).collect();
         let all_after: Vec<Value> = p.beds.iter().flatten().cloned().collect();
@@ -392,8 +396,52 @@ impl Editor {
     pub(crate) fn change(&mut self, p: &mut Project, f: impl FnOnce(&mut Vec<Value>, &mut BTreeSet<usize>, &mut u64)) {
         let before = p.shapes().to_vec();
         f(p.shapes_mut(), &mut self.sel, &mut self.seed);
+        // ausgeblendete und gesperrte Ebenen (drawlayers.rs) ändert kein Befehl
+        let kept = drawlayers::guard(&before, p.shapes_mut());
+        if kept > 0 {
+            self.notes.push(crate::editcmd::Msg::nums("nat.dl.kept", &[("n", kept as f64)]));
+        }
         self.sel.retain(|&i| i < p.shapes().len());
         self.record(p, before);
+        self.prune(p);
+    }
+
+    /// Ausgeblendetes und Gesperrtes aus der Auswahl nehmen (auch jedes Bild, für Befehle, die selbst auswählen)
+    pub fn prune(&mut self, p: &Project) {
+        self.sel.retain(|&i| p.shapes().get(i).is_none_or(|s| !drawlayers::frozen(s)));
+    }
+
+    /// Zeichen-Ebenen des Projekts ersetzen. Ein Schritt
+    pub fn set_layers(&mut self, p: &mut Project, list: &[drawlayers::Layer]) {
+        self.layer_step(p, |_, _| list.to_vec());
+    }
+
+    /// Ebenen aus DXF/SVG übernehmen. Ein Schritt
+    pub fn file_layers(&mut self, p: &mut Project, first: &str) {
+        self.layer_step(p, |p, seed| drawlayers::from_file(p, first, seed));
+    }
+
+    fn layer_step(&mut self, p: &mut Project, f: impl FnOnce(&mut Project, &mut u64) -> Vec<drawlayers::Layer>) {
+        let was = p.data.get(drawlayers::KEY).cloned();
+        let before = p.beds.clone();
+        let list = f(p, &mut self.seed);
+        drawlayers::replace(p, &list);
+        let now = p.data.get(drawlayers::KEY).cloned();
+        let recorded = p.beds != before;
+        if !recorded && was == now {
+            return;
+        }
+        self.record_beds(p, before);
+        if !recorded {
+            self.push_empty(p);
+        }
+        self.steps[self.pos - 1].data.push((drawlayers::KEY, was, now));
+        self.prune(p);
+    }
+
+    /// Auswahl auf eine Ebene legen
+    pub fn to_layer(&mut self, p: &mut Project, id: &str) {
+        self.change(p, |shapes, sel, _| drawlayers::put(shapes, sel, id));
     }
 
     pub fn can_undo(&self) -> bool {
@@ -442,6 +490,9 @@ impl Editor {
             put_data(p, k, was);
         }
         crate::linked::refresh_shown(p);
+        if s.data.iter().any(|d| d.0 == drawlayers::KEY) {
+            drawlayers::restamp(p);
+        }
         self.sel.clear();
         true
     }
@@ -459,6 +510,9 @@ impl Editor {
             put_data(p, k, now);
         }
         crate::linked::refresh_shown(p);
+        if s.data.iter().any(|d| d.0 == drawlayers::KEY) {
+            drawlayers::restamp(p);
+        }
         self.pos += 1;
         self.sel.clear();
         true
@@ -478,7 +532,7 @@ impl Editor {
         let mut out = set.clone();
         if !groups.is_empty() {
             for (i, s) in p.shapes().iter().enumerate() {
-                if s.get("groupId").and_then(|g| g.as_str()).is_some_and(|g| groups.contains(g)) && !is_back(s) {
+                if s.get("groupId").and_then(|g| g.as_str()).is_some_and(|g| groups.contains(g)) && !untouchable(s) {
                     out.insert(i);
                 }
             }
@@ -513,7 +567,7 @@ impl Editor {
         let inside = b[0] >= a[0];
         let mut got = BTreeSet::new();
         for (i, s) in p.shapes().iter().enumerate() {
-            if is_back(s) {
+            if untouchable(s) {
                 continue;
             }
             let Some(sb) = shapes::shape_bounds(s) else { continue };
@@ -534,7 +588,7 @@ impl Editor {
     }
 
     pub fn select_all(&mut self, p: &Project) {
-        self.sel = p.shapes().iter().enumerate().filter(|(_, s)| !is_back(s)).map(|(i, _)| i).collect();
+        self.sel = p.shapes().iter().enumerate().filter(|(_, s)| !untouchable(s)).map(|(i, _)| i).collect();
     }
 
     pub fn selected<'a>(&self, p: &'a Project) -> Vec<&'a Value> {
@@ -818,7 +872,7 @@ impl Editor {
     }
 
     /// Formen aus einer anderen Datei (insertproj.rs) einfügen und um `d` verschieben, mit den neuen Variablen. Ein Schritt
-    pub fn insert_set(&mut self, p: &mut Project, new: Vec<Value>, d: [f64; 2], vars: Option<&[livevars::Var]>) {
+    pub fn insert_set(&mut self, p: &mut Project, new: Vec<Value>, d: [f64; 2], vars: Option<&[livevars::Var]>, layers: Option<&[drawlayers::Layer]>) {
         if new.is_empty() {
             return;
         }
@@ -827,6 +881,12 @@ impl Editor {
         if let Some(v) = vars {
             livevars::store(&mut p.data, v);
         }
+        let lay = p.data.get(drawlayers::KEY).cloned();
+        if let Some(l) = layers {
+            // bisher ohne Ebenen: die vorhandenen Formen aller Betten bekommen ihre dazu – ein eigener Schritt davor
+            self.set_layers(p, l);
+        }
+        let before = if lay.is_none() && layers.is_some() { p.shapes().to_vec() } else { before };
         let n = before.len();
         p.shapes_mut().extend(new);
         self.sel = (n..p.shapes().len()).collect();
@@ -861,6 +921,11 @@ impl Editor {
             *sel = (start..shapes.len()).collect();
         });
     }
+}
+
+/// weder zu sehen noch zu ändern: verdeckte Seite, ausgeblendete oder gesperrte Ebene
+fn untouchable(s: &Value) -> bool {
+    not_shown(s) || drawlayers::frozen(s)
 }
 
 /// Feld der Datei (Variablen, Hilfslinien) setzen; None = kein Feld
@@ -1012,7 +1077,7 @@ pub fn hit(p: &Project, x: f64, y: f64, tol: f64) -> Option<usize> {
     let mut best = None;
     let mut best_d = tol;
     for (i, s) in p.shapes().iter().enumerate() {
-        if is_back(s) {
+        if untouchable(s) {
             continue;
         }
         let Some(b) = shapes::shape_bounds(s) else { continue };
