@@ -2,7 +2,7 @@
 //! panels_to_bed), Rechnung `box_panels()` aus src-tauri/src/boxgen.rs. 3D-Ansicht der fertigen Kiste: gens/box3d.rs.
 use super::boxkit::{hint, panel_parts};
 use super::{check, num, pick, take_bool, take_enum, take_num, take_text, text, Ctx, Generator, Layout, Line, Out};
-use crate::boxgen::{box_panels, dice_angle, dice_min_height, fit_kerfs, fit_test_panels, outer_size, pattern_spots, insert_room, BoxOptions, Panel, BASE_KINDS, CARD_BAR};
+use crate::boxgen::{box_panels, dice_angle, dice_min_height, fit_kerfs, fit_test_panels, outer_size, pattern_cab, pattern_spots, insert_room, BoxOptions, Panel, BASE_KINDS, CARD_BAR};
 use crate::jsmath::{js_num, js_round, to_fixed};
 use eframe::egui;
 use serde_json::{json, Value};
@@ -90,10 +90,13 @@ struct Opts {
     lid_grip: String,
     /// Etikettenhalter außen auf der Vorderwand (bei einer Gravur vorne auf der Rückwand)
     card: bool,
+    /// Schubladen: Luft rundum (mm) und Front (double = mit Blende, single = nur die Vorderwand)
+    dr_gap: f64,
+    dr_front: String,
 }
 
 fn defaults() -> Opts {
-    Opts { w: 100.0, d: 80.0, h: 50.0, inner: false, t: 3.0, finger: 9.0, kerf: 0.1, kind: "closed".into(), nx: 1.0, ny: 2.0, overhang: 5.0, shelves: 2.0, radius: 15.0, sides: 6.0, tool: 0.0, rows: 3.0, cols: 2.0, cells: String::new(), rowsz: Vec::new(), colsz: Vec::new(), top: "none".into(), toph: 40.0, drx: 1.0, dry: 1.0, base: "none".into(), baseh: 15.0, magnet: 0.0, labels: String::new(), label_font: crate::textshape::SINGLE_LINE_FONT.into(), label_bold: false, label_h: 10.0, label_inner: "engrave".into(), hang: 0.0, grip: "slot".into(), knob: 4.0, stack: false, cable: 0.0, lip: 0.0, lid_text: String::new(), lid_h: 15.0, lid_at: "lid".into(), fit: false, pat: "none".into(), pat_on: "ends".into(), pat_size: 12.0, pat_web: 3.0, pat_mid: true, pat_own: Vec::new(), ins_cols: 1.0, ins_rows: 1.0, ins_h: 0.0, lid_grip: "none".into(), card: false }
+    Opts { w: 100.0, d: 80.0, h: 50.0, inner: false, t: 3.0, finger: 9.0, kerf: 0.1, kind: "closed".into(), nx: 1.0, ny: 2.0, overhang: 5.0, shelves: 2.0, radius: 15.0, sides: 6.0, tool: 0.0, rows: 3.0, cols: 2.0, cells: String::new(), rowsz: Vec::new(), colsz: Vec::new(), top: "none".into(), toph: 40.0, drx: 1.0, dry: 1.0, base: "none".into(), baseh: 15.0, magnet: 0.0, labels: String::new(), label_font: crate::textshape::SINGLE_LINE_FONT.into(), label_bold: false, label_h: 10.0, label_inner: "engrave".into(), hang: 0.0, grip: "slot".into(), knob: 4.0, stack: false, cable: 0.0, lip: 0.0, lid_text: String::new(), lid_h: 15.0, lid_at: "lid".into(), fit: false, pat: "none".into(), pat_on: "ends".into(), pat_size: 12.0, pat_web: 3.0, pat_mid: true, pat_own: Vec::new(), ins_cols: 1.0, ins_rows: 1.0, ins_h: 0.0, lid_grip: "none".into(), card: false, dr_gap: 1.0, dr_front: "double".into() }
 }
 
 pub struct BoxGen {
@@ -182,6 +185,10 @@ impl Opts {
         if !GRIPS.contains(&o.grip.as_str()) {
             o.grip = "slot".into();
         }
+        if !DR_FRONTS.contains(&o.dr_front.as_str()) {
+            o.dr_front = "double".into();
+        }
+        o.dr_gap = if o.dr_gap.is_finite() { o.dr_gap.clamp(0.2, 5.0) } else { 1.0 };
         o.knob = if o.knob.is_finite() { o.knob.clamp(2.0, 12.0) } else { 4.0 };
         o.lid_h = if o.lid_h.is_finite() { o.lid_h.clamp(3.0, 80.0) } else { 15.0 };
         if !LABEL_INNERS.contains(&o.label_inner.as_str()) {
@@ -205,7 +212,7 @@ impl Opts {
     }
     /// wohin das Muster kommt, wenn eins gewählt ist und diese Art es kann (ohne Deckel: „Deckel“ heißt kurze Wände)
     fn pattern_on(&self) -> Option<String> {
-        let (lid, walls) = pattern_spots(&self.kind);
+        let (lid, walls) = self.pattern_spots();
         if self.pat == "none" || !theme_ok(self) || !(lid || walls) {
             return None;
         }
@@ -214,7 +221,29 @@ impl Opts {
 
     /// Einsatz mit Fächern gewählt und bei dieser Art möglich?
     fn has_insert(&self) -> bool {
-        insert_room(&self.kind, 100.0, 3.0).is_some() && (self.ins_cols > 1.0 || self.ins_rows > 1.0)
+        self.insert_kind().is_some() && (self.ins_cols > 1.0 || self.ins_rows > 1.0)
+    }
+
+    /// die Kiste, in die ein loser Einsatz kommt: diese Art – beim Baukasten der Aufsatz oben
+    fn insert_kind(&self) -> Option<&'static str> {
+        let k = if self.kind == "kit" {
+            match self.top.as_str() {
+                "hinge" => "hingetop",
+                "lift" => "lidbox",
+                _ => return None,
+            }
+        } else {
+            TYPES.iter().copied().find(|t| *t == self.kind)?
+        };
+        insert_room(k, 100.0, 3.0).map(|_| k)
+    }
+
+    /// wohin ein Muster darf (wie boxgen::pattern_spots); die Schublade mit einfacher Front hat keine Blende dafür
+    fn pattern_spots(&self) -> (bool, bool) {
+        if self.kind == "drawer" && self.dr_front == "single" {
+            return (false, false);
+        }
+        pattern_spots(&self.kind)
     }
 
     fn calc(&self) -> BoxOptions {
@@ -255,6 +284,9 @@ impl Opts {
             // Griff nur, wo es Schubladen gibt; das Griffloch ist der Standard und bleibt ohne Angabe
             grip: (DRAWER_KINDS.contains(&self.kind.as_str()) && self.grip != "slot").then(|| self.grip.clone()),
             knob: (DRAWER_KINDS.contains(&self.kind.as_str()) && self.grip == "knob").then_some(self.knob),
+            // Luft nur bei Schrank und Baukasten (die einzelne Schublade hat keinen Schrank um sich); 1 mm und doppelt bleiben ohne Angabe
+            dr_gap: (matches!(self.kind.as_str(), "cabinet" | "kit") && (self.dr_gap - 1.0).abs() > 1e-9).then_some(self.dr_gap),
+            dr_front: (DRAWER_KINDS.contains(&self.kind.as_str()) && self.dr_front == "single").then(|| self.dr_front.clone()),
             pattern: self.pattern_on().map(|_| self.pat.clone()),
             pattern_on: self.pattern_on(),
             pattern_size: self.pattern_on().map(|_| self.pat_size),
@@ -316,7 +348,18 @@ const GRIPS: [&str; 4] = ["slot", "notch", "knob", "none"];
 /// Arten mit Schubladen
 const DRAWER_KINDS: [&str; 3] = ["drawer", "cabinet", "kit"];
 
+/// Front der Schubladen (Texte box.drFront.*)
+const DR_FRONTS: [&str; 2] = ["double", "single"];
+
 fn grip_fields(ui: &mut egui::Ui, tx: &crate::texts::Texts, o: &mut Opts) {
+    pick(ui, tx, "bx-drf", tx.t("box.drFront"), &mut o.dr_front, &DR_FRONTS, "box.drFront.");
+    if o.dr_front == "single" {
+        hint(ui, tx.t("box.drFrontTip"));
+    }
+    if o.kind != "drawer" {
+        num(ui, tx.t("box.drGap"), &mut o.dr_gap, 0.2, 5.0, 0.1, "mm");
+        hint(ui, tx.t("box.drGapTip"));
+    }
     pick(ui, tx, "bx-grip", tx.t("box.grip"), &mut o.grip, &GRIPS, "box.grip.");
     if o.grip == "knob" {
         num(ui, tx.t("box.knob"), &mut o.knob, 2.0, 12.0, 0.5, "mm");
@@ -463,7 +506,9 @@ struct Labels {
 fn drawer_labels(ps: &[Panel], o: &Opts) -> Result<Labels, crate::fontlib::Fail> {
     // Schubladenfronten und Leisten offener Fächer (beide liegen wie die Front: Schrift außen richtig herum)
     let lip = |i: usize| ps[i].name == "kitLip";
-    let mut fronts: Vec<usize> = (0..ps.len()).filter(|&i| (ps[i].name == "drPlate" || lip(i)) && ps[i].at.is_some()).collect();
+    // einfache Front: die Vorderwand der Schublade (sie steht vorne bündig, y = 0); ihre Zinken bleiben frei
+    let wall = |i: usize| o.dr_front == "single" && ps[i].name == "drEnd" && ps[i].at.is_some_and(|a| a.o[1].abs() < 1e-6);
+    let mut fronts: Vec<usize> = (0..ps.len()).filter(|&i| (ps[i].name == "drPlate" || lip(i) || wall(i)) && ps[i].at.is_some()).collect();
     // Höhe des Fachbodens: die Leiste beginnt eine Brettstärke tiefer (ihre Zapfen stecken im Brett)
     let foot = |i: usize| if lip(i) { ps[i].pts.iter().map(|q| q.y).filter(|y| *y > 1e-6).fold(f64::MAX, f64::min) } else { 0.0 };
     let key = |i: &usize| ps[*i].at.as_ref().map(|a| (a.o[2] + foot(*i), a.o[0])).unwrap_or_default();
@@ -483,11 +528,11 @@ fn drawer_labels(ps: &[Panel], o: &Opts) -> Result<Labels, crate::fontlib::Fail>
         let margin = 2.5;
         // Platz unter dem Griffloch (ohne Griffloch: die ganze Front)
         // (eine Mulde oben steckt im Umriss: dessen Punkte zwischen Unter- und Oberkante)
-        // (bei der Leiste: über den Zapfen bis zur Oberkante)
-        let lo = foot(i);
-        let dip = pn.pts.iter().filter(|q| q.y > lo + 1e-6 && q.y < pn.h - 1e-6 && q.x > 1e-6 && q.x < pn.w - 1e-6).map(|q| q.y);
+        // (bei der Leiste: über den Zapfen bis zur Oberkante; bei der Vorderwand: innerhalb der Zinken)
+        let (lo, side) = if wall(i) { (o.t, o.t) } else { (foot(i), 0.0) };
+        let dip = pn.pts.iter().filter(|q| q.y > lo + 1e-6 && q.y < pn.h - 1e-6 && q.x > side + 1e-6 && q.x < pn.w - side - 1e-6).map(|q| q.y);
         let top = pn.holes.iter().flatten().flat_map(|h| h.iter().map(|q| q.y)).chain(dip).fold(pn.h, f64::min);
-        match fit_label(i, txt, o, [2.0 * margin, pn.w - 2.0 * margin, lo + margin, top - margin], o.label_h, &mut out.missing)? {
+        match fit_label(i, txt, o, [side + 2.0 * margin, pn.w - side - 2.0 * margin, lo + margin, top - margin], o.label_h, &mut out.missing)? {
             Some(m) => out.marks.push(m),
             None => out.small += 1,
         }
@@ -559,6 +604,10 @@ fn engrave_spots(kind: &str) -> Vec<&'static str> {
 fn engrave_target(o: &Opts) -> Option<(&'static str, &'static str)> {
     let spots = engrave_spots(&o.kind);
     let at = spots.iter().find(|a| **a == o.lid_at).or(spots.first())?;
+    // Schublade mit einfacher Front: die Vorderwand statt der Blende
+    if o.kind == "drawer" && o.dr_front == "single" && *at == "front" {
+        return Some(("front", "front"));
+    }
     let list: &[(&str, &str)] = if *at == "lid" { &LID_KINDS } else { &FRONT_KINDS };
     list.iter().find(|(k, _)| *k == o.kind).map(|(_, n)| (*at, *n))
 }
@@ -782,7 +831,7 @@ fn valid_panels(b: &Opts, ps: &[Panel]) -> bool {
     if ty == "dice" && ps.iter().filter(|p| p.name == "ramp").count() < 2 {
         return false;
     }
-    if (ty == "cabinet" || ty == "slidebook") && !has("drPlate") {
+    if (ty == "cabinet" && !has("drPlate") && !has("drEnd")) || (ty == "slidebook" && !has("drPlate")) {
         return false;
     }
     true
@@ -882,6 +931,8 @@ impl Generator for BoxGen {
         take_num(&s, "insH", &mut o.ins_h, 0.0, 1000.0);
         take_enum(&s, "lidGrip", &mut o.lid_grip, &LID_GRIPS);
         take_bool(&s, "card", &mut o.card);
+        take_num(&s, "drGap", &mut o.dr_gap, 0.2, 5.0);
+        take_enum(&s, "drFront", &mut o.dr_front, &DR_FRONTS);
         take_enum(&s, "lidAt", &mut o.lid_at, &ENGRAVE_AT);
         if let Some(p) = s.get("pattern").and_then(Value::as_str) {
             if p == "none" || p == "own" || crate::boxpattern::theme(p).is_some() {
@@ -923,7 +974,7 @@ impl Generator for BoxGen {
         json!({
             "w": o.w, "d": o.d, "h": o.h, "inner": o.inner, "t": o.t, "finger": o.finger, "lid": LIDDED.contains(&o.kind.as_str()), "kerf": o.kerf,
             "type": o.kind, "nx": o.nx, "ny": o.ny, "overhang": o.overhang, "shelves": o.shelves, "radius": o.radius, "sides": o.sides, "tool": o.tool,
-            "rows": o.rows, "cols": o.cols, "cells": o.cells, "rowsz": o.rowsz, "colsz": o.colsz, "top": o.top, "toph": o.toph, "drx": o.drx, "dry": o.dry, "base": o.base, "baseh": o.baseh, "magnet": o.magnet, "labels": o.labels, "labelFont": o.label_font, "labelBold": o.label_bold, "labelH": o.label_h, "labelInner": o.label_inner, "hang": o.hang, "grip": o.grip, "knob": o.knob, "stack": o.stack, "cable": o.cable, "lip": o.lip, "lidText": o.lid_text, "lidH": o.lid_h, "lidAt": o.lid_at, "insCols": o.ins_cols, "insRows": o.ins_rows, "insH": o.ins_h, "lidGrip": o.lid_grip, "card": o.card, "pattern": o.pat, "patternOn": o.pat_on, "patternSize": o.pat_size, "patternWeb": o.pat_web, "patternMid": o.pat_mid, "patternOwn": o.pat_own.iter().map(|q| [(q[0] * 1e4).round() / 1e4, (q[1] * 1e4).round() / 1e4]).collect::<Vec<_>>(),
+            "rows": o.rows, "cols": o.cols, "cells": o.cells, "rowsz": o.rowsz, "colsz": o.colsz, "top": o.top, "toph": o.toph, "drx": o.drx, "dry": o.dry, "base": o.base, "baseh": o.baseh, "magnet": o.magnet, "labels": o.labels, "labelFont": o.label_font, "labelBold": o.label_bold, "labelH": o.label_h, "labelInner": o.label_inner, "hang": o.hang, "grip": o.grip, "knob": o.knob, "stack": o.stack, "cable": o.cable, "lip": o.lip, "lidText": o.lid_text, "lidH": o.lid_h, "lidAt": o.lid_at, "insCols": o.ins_cols, "insRows": o.ins_rows, "insH": o.ins_h, "lidGrip": o.lid_grip, "card": o.card, "drGap": o.dr_gap, "drFront": o.dr_front, "pattern": o.pat, "patternOn": o.pat_on, "patternSize": o.pat_size, "patternWeb": o.pat_web, "patternMid": o.pat_mid, "patternOwn": o.pat_own.iter().map(|q| [(q[0] * 1e4).round() / 1e4, (q[1] * 1e4).round() / 1e4]).collect::<Vec<_>>(),
         })
         .to_string()
     }
@@ -1077,8 +1128,11 @@ impl Generator for BoxGen {
                 }
             }
         }
-        if insert_room(&k, 100.0, 3.0).is_some() {
+        if o.insert_kind().is_some() {
             super::form::card(ui, c.tx, "insert");
+            if k == "kit" {
+                hint(ui, tx.t("box.insTipKit"));
+            }
             num(ui, tx.t("box.insCols"), &mut o.ins_cols, 1.0, 10.0, 1.0, "");
             num(ui, tx.t("box.insRows"), &mut o.ins_rows, 1.0, 10.0, 1.0, "");
             if o.ins_cols > 1.0 || o.ins_rows > 1.0 {
@@ -1086,7 +1140,7 @@ impl Generator for BoxGen {
             }
             hint(ui, tx.t("box.insTip"));
         }
-        let (pl, pw) = pattern_spots(&k);
+        let (pl, pw) = o.pattern_spots();
         if pl || pw {
             super::form::card(ui, c.tx, "pattern");
             let list: Vec<&str> = std::iter::once("none").chain(crate::boxpattern::THEMES.iter().map(|t| t.0)).chain(["own"]).collect();
@@ -1117,7 +1171,8 @@ impl Generator for BoxGen {
                     if !spots.contains(&o.pat_on.as_str()) {
                         o.pat_on = "ends".into();
                     }
-                    pick(ui, tx, "bx-pon", tx.t("box.patOn"), &mut o.pat_on, spots, if pl { "box.patOn." } else { "box.patOn.walls." });
+                    let texts = if pattern_cab(&k) { "box.patOn.cab." } else if pl { "box.patOn." } else { "box.patOn.walls." };
+                    pick(ui, tx, "bx-pon", tx.t("box.patOn"), &mut o.pat_on, spots, texts);
                 }
                 num(ui, tx.t("box.patSize"), &mut o.pat_size, 4.0, 60.0, 1.0, "mm");
                 num(ui, tx.t("box.patWeb"), &mut o.pat_web, 1.0, 20.0, 0.5, "mm");
@@ -1323,6 +1378,53 @@ mod tests {
         g.load(r#"{"w":5,"d":5,"h":5}"#);
         let o = g.build(&ctx(&tx));
         assert!(o.parts.is_empty() && o.warn.len() == 1);
+    }
+
+    /// drawer air and front are saved, reach the calculation only where they mean something, and a single front
+    /// carries the drawer labels on the front wall
+    #[test]
+    fn drawer_air_and_front_are_saved_and_labelled() {
+        let tx = Texts::new("de");
+        let mut g = BoxGen::default();
+        g.load(r#"{"type":"kit","w":160,"d":120,"h":120,"rows":2,"cols":2,"cells":"dddd","drGap":2.5,"drFront":"single","labels":"M3, M4"}"#);
+        let b = g.o.norm();
+        assert_eq!((b.calc().dr_gap, b.calc().dr_front.as_deref()), (Some(2.5), Some("single")));
+        let saved = g.save();
+        let mut h = BoxGen::default();
+        h.load(&saved);
+        assert_eq!((h.o.dr_gap, h.o.dr_front.as_str()), (2.5, "single"));
+        let out = g.build(&ctx(&tx));
+        assert!(out.warn.is_empty(), "{:?}", out.warn);
+        let ps = box_panels(&b.calc());
+        assert!(!ps.iter().any(|p| p.name == "drPlate"));
+        let labels = drawer_labels(&ps, &b).unwrap();
+        assert_eq!(labels.marks.len(), 2);
+        assert!(labels.marks.iter().all(|m| ps[m.idx].name == "drEnd"));
+        // defaults and the single drawer: nothing extra is sent
+        g.reset();
+        g.load(r#"{"type":"kit"}"#);
+        assert_eq!((g.o.norm().calc().dr_gap, g.o.norm().calc().dr_front), (None, None));
+        g.load(r#"{"type":"drawer","drGap":3,"drFront":"single"}"#);
+        assert_eq!((g.o.norm().calc().dr_gap, g.o.norm().calc().dr_front.as_deref()), (None, Some("single")));
+        // nonsense is cleaned up
+        g.reset();
+        g.load(r#"{"type":"cabinet","drGap":99,"drFront":"triple"}"#);
+        assert_eq!((g.o.norm().dr_gap, g.o.norm().dr_front.as_str()), (1.0, "double"));
+        assert!(g.build(&ctx(&tx)).warn.is_empty());
+    }
+
+    /// the kit offers the loose insert only with a top box, and builds it there
+    #[test]
+    fn kit_insert_goes_into_the_top_box() {
+        let tx = Texts::new("de");
+        let mut g = BoxGen::default();
+        g.load(r#"{"type":"kit","w":200,"d":160,"h":240,"top":"none","insCols":3}"#);
+        assert_eq!(g.o.norm().calc().ins_cols, None);
+        g.load(r#"{"type":"kit","w":200,"d":160,"h":240,"top":"lift","toph":60,"insCols":3,"insRows":2}"#);
+        assert_eq!(g.o.norm().calc().ins_cols, Some(3.0));
+        let out = g.build(&ctx(&tx));
+        assert!(!out.warn.iter().any(|w| w == &tx.t("box.insSkip")));
+        assert!(box_panels(&g.o.norm().calc()).iter().any(|p| p.name == "insX"));
     }
 
     /// drawer labels are engraved on the drawer fronts, top left first, below the grip hole and inside the front
@@ -1792,8 +1894,8 @@ mod tests {
         assert_eq!(ps.iter().filter(|p| p.name.starts_with("ins")).count(), 4);
         // the 3D view shows them
         assert!(g.panels3d(&ctx(&tx)).is_some());
-        // a type with a hinged lid: nothing, no warning
-        g.load(r#"{"type":"hingetop","insCols":3}"#);
+        // a type with fixed walls inside: nothing, no warning
+        g.load(r#"{"type":"jewel","insCols":3}"#);
         assert!(g.o.norm().calc().ins_cols.is_none());
         assert!(g.build(&ctx(&tx)).warn.is_empty());
         // much too flat for an insert: warning
@@ -1818,9 +1920,11 @@ mod tests {
         // open box has no lid: "lid" means the short walls
         g.load(r#"{"type":"open","pattern":"love","patternOn":"lid"}"#);
         assert_eq!(g.o.norm().calc().pattern_on.as_deref(), Some("ends"));
-        // shelf can't take a pattern
-        g.load(r#"{"type":"shelf","pattern":"love"}"#);
+        // the bendy cup can't take a pattern (its wall is the bending strip), a shelf now can
+        g.load(r#"{"type":"flexcup","pattern":"love"}"#);
         assert!(g.o.norm().calc().pattern.is_none());
+        g.load(r#"{"type":"shelf","pattern":"love"}"#);
+        assert!(g.o.norm().calc().pattern.is_some());
         // shapes far too big for a small box: warning
         g.load(r#"{"type":"closed","w":60,"d":50,"h":40,"pattern":"love","patternOn":"lid","patternSize":40}"#);
         assert!(g.build(&ctx(&tx)).warn.iter().any(|w| w == &tx.t("box.patSkip")));
@@ -1924,7 +2028,7 @@ mod tests {
         g.load(r#"{"lid":true,"type":"nonsense"}"#);
         assert_eq!(g.o.kind, "closed");
         let mut keys: Vec<String> = TYPES.iter().flat_map(|k| [format!("box.type.{k}"), format!("box.tdesc.{k}")]).collect();
-        keys.extend(["box.type", "box.w", "box.d", "box.h", "box.inner", "box.t", "box.finger", "box.nx", "box.ny", "box.overhang", "box.shelves", "box.rows", "box.cols", "box.cells", "box.cell.d", "box.cell.o", "box.cell.l", "box.cell.r", "box.rowsz", "box.colsz", "box.rowsMm", "box.colsMm", "box.top", "box.top.none", "box.top.hinge", "box.top.lift", "box.toph", "box.drx", "box.dry", "gen.3d.p.drDiv", "box.base", "box.base.none", "box.base.feet", "box.base.plinth", "box.baseh", "box.magnet", "box.magnetTip", "box.magnetSkip", "box.labels", "box.labelsTip", "box.labelsSmall", "box.labelH", "box.hang", "box.hangTip", "box.hangSkip", "box.grip", "box.grip.slot", "box.grip.notch", "box.grip.knob", "box.grip.none", "box.knob", "box.knobTip", "box.stack", "box.stackTip", "box.cable", "box.cableTip", "box.cableSkip", "box.lip", "box.lipTip", "box.lipSkip", "gen.sec.parts", "box.parts.show", "box.ex", "box.exTip", "box.ex.screws", "box.ex.spices", "box.ex.charge", "box.ex.doors", "box.ex.screws.labels", "box.ex.spices.labels", "box.lidText", "box.lidH", "box.lidSmall", "box.frontText", "box.engrave", "box.lidAt", "box.lidAt.lid", "box.lidAt.front", "box.frontSmall", "box.pat", "box.pat.none", "box.pat.love", "box.pat.clover", "box.pat.winter", "box.pat.christmas", "box.pat.spring", "box.pat.easter", "box.pat.summer", "box.pat.sea", "box.pat.autumn", "box.pat.halloween", "box.pat.birthday", "box.pat.night", "box.pat.forest", "box.pat.circles", "box.pat.honeycomb", "box.pat.diamonds", "box.patOn", "box.patOn.lid", "box.patOn.ends", "box.patOn.all", "box.patOn.walls.ends", "box.patOn.walls.all", "box.pat.own", "box.patLoad", "box.patOwnTip", "box.patOwnEmpty", "box.patOwnNone", "box.patOwnPieces", "gen.sec.insert", "box.insCols", "box.insRows", "box.insH", "box.insTip", "box.insSkip", "gen.3d.p.insX", "gen.3d.p.insY", "box.lidGrip", "box.lidGrip.none", "box.lidGrip.hole", "box.lidGrip.bar", "gen.3d.p.lidHandle", "box.card", "box.cardTip", "box.hangTipBox", "box.hangSkipBox", "box.stackBox", "box.stackBoxTip", "gen.3d.p.stackRim", "box.cardSkip", "gen.3d.p.cardSpacer", "gen.3d.p.cardFrame", "box.patSize", "box.patWeb", "box.patMid", "box.patTip", "box.patSkip", "box.fit", "box.fitTip", "box.fitPart", "box.fitInfo", "box.bed", "box.parts.sum", "box.parts.sheets", "gen.3d.p.kitLip", "gen.3d.p.kitPeg", "text.font", "text.bold", "ch.inner", "orn.inner.engrave", "orn.inner.score", "text.fontMissing", "text.fontLoadError", "nat.fontsMissing", "gen.3d.p.kitFoot", "gen.3d.p.kitPlinth", "gen.3d.p.kitStop", "box.cellsTip", "box.radius", "box.sides",
+        keys.extend(["box.type", "box.w", "box.d", "box.h", "box.inner", "box.t", "box.finger", "box.nx", "box.ny", "box.overhang", "box.shelves", "box.rows", "box.cols", "box.cells", "box.cell.d", "box.cell.o", "box.cell.l", "box.cell.r", "box.rowsz", "box.colsz", "box.rowsMm", "box.colsMm", "box.top", "box.top.none", "box.top.hinge", "box.top.lift", "box.toph", "box.drx", "box.dry", "gen.3d.p.drDiv", "box.base", "box.base.none", "box.base.feet", "box.base.plinth", "box.baseh", "box.magnet", "box.magnetTip", "box.magnetSkip", "box.labels", "box.labelsTip", "box.labelsSmall", "box.labelH", "box.hang", "box.hangTip", "box.hangSkip", "box.grip", "box.grip.slot", "box.grip.notch", "box.grip.knob", "box.grip.none", "box.knob", "box.knobTip", "box.stack", "box.stackTip", "box.cable", "box.cableTip", "box.cableSkip", "box.lip", "box.lipTip", "box.lipSkip", "gen.sec.parts", "box.parts.show", "box.ex", "box.exTip", "box.ex.screws", "box.ex.spices", "box.ex.charge", "box.ex.doors", "box.ex.screws.labels", "box.ex.spices.labels", "box.lidText", "box.lidH", "box.lidSmall", "box.frontText", "box.engrave", "box.lidAt", "box.lidAt.lid", "box.lidAt.front", "box.frontSmall", "box.pat", "box.pat.none", "box.pat.love", "box.pat.clover", "box.pat.winter", "box.pat.christmas", "box.pat.spring", "box.pat.easter", "box.pat.summer", "box.pat.sea", "box.pat.autumn", "box.pat.halloween", "box.pat.birthday", "box.pat.night", "box.pat.forest", "box.pat.circles", "box.pat.honeycomb", "box.pat.diamonds", "box.patOn", "box.patOn.lid", "box.patOn.ends", "box.patOn.all", "box.patOn.walls.ends", "box.patOn.walls.all", "box.pat.own", "box.patLoad", "box.patOwnTip", "box.patOwnEmpty", "box.patOwnNone", "box.patOwnPieces", "gen.sec.insert", "box.insCols", "box.insRows", "box.insH", "box.insTip", "box.insSkip", "box.insTipKit", "box.drFront", "box.drFront.double", "box.drFront.single", "box.drFrontTip", "box.drGap", "box.drGapTip", "box.patOn.cab.lid", "box.patOn.cab.ends", "box.patOn.cab.all", "gen.3d.p.insX", "gen.3d.p.insY", "box.lidGrip", "box.lidGrip.none", "box.lidGrip.hole", "box.lidGrip.bar", "gen.3d.p.lidHandle", "box.card", "box.cardTip", "box.hangTipBox", "box.hangSkipBox", "box.stackBox", "box.stackBoxTip", "gen.3d.p.stackRim", "box.cardSkip", "gen.3d.p.cardSpacer", "gen.3d.p.cardFrame", "box.patSize", "box.patWeb", "box.patMid", "box.patTip", "box.patSkip", "box.fit", "box.fitTip", "box.fitPart", "box.fitInfo", "box.bed", "box.parts.sum", "box.parts.sheets", "gen.3d.p.kitLip", "gen.3d.p.kitPeg", "text.font", "text.bold", "ch.inner", "orn.inner.engrave", "orn.inner.score", "text.fontMissing", "text.fontLoadError", "nat.fontsMissing", "gen.3d.p.kitFoot", "gen.3d.p.kitPlinth", "gen.3d.p.kitStop", "box.cellsTip", "box.radius", "box.sides",
             "box.tool", "box.kerf", "box.info", "box.hint", "box.tooSmall", "box.done", "box.dice.minH", "box.dice.angle", "fbx.err.toolThick"].map(String::from));
         assert!(crate::gens::boxkit::missing(&keys).is_empty(), "{:?}", crate::gens::boxkit::missing(&keys));
     }

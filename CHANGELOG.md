@@ -2,6 +2,16 @@
 
 ## Next version (unreleased)
 
+**New**
+- Box generator: the air around the drawers of the kit and the cabinet can be set (0.2–5 mm, 1 mm as before), e.g. more for thick plywood or painted parts.
+- Box generator: drawers (single drawer, cabinet, kit) can have a single front – only the front wall, without the extra front plate glued on. The drawer then starts at the front edge and is one board deeper; grip hole, notch or knob hole and the drawer labels go onto the front wall. Dividers then only slot into the back wall and are glued at the front, so the front shows no slots.
+- Box generator: the top box of the kit and boxes with a hinged lid can take a loose insert with compartments. Under a hinged lid the insert stays low enough for the lid to swing in.
+- Box generator: cut-out patterns for more box types – on the kit, the shelf and the cabinet "top", "top + sides" or "top, sides, back + doors" (never the drawers or the floor); through both plates of a two-plate lid (lift-off lid, tray with lid, pull-off lid, flex box, hex box) at the same spots; on the lantern walls instead of the arch window; on every other wall of the hex box; on the drawer front plate, the bird house, the dice box, the tissue box and the flex box lid. Doors get the motif upright.
+
+**Fixed**
+- Box generator: dividers in a drawer no longer stand behind the grip. With a notch or a knob hole the dividers stay lower than the grip, so the notch keeps its full size with two or more compartments side by side; with a grip hole only in the front plate, the divider slots in the front wall move below it, so no slot shows through the hole.
+- Box generator: the top box of the kit no longer gets the cabinet's feet, keyholes or stacking parts.
+
 ## 0.6.6 Beta
 
 **New**
