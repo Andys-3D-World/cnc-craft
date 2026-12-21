@@ -290,6 +290,8 @@ pub struct Link {
     pub last_done: Option<(usize, usize)>,
     /// der zuletzt beendete Job wurde abgebrochen (Fortsetzen schlägt dann die Zeile davor vor)
     pub last_aborted: bool,
+    /// so viele M3/M4 hat das Board in diesem Job abgelehnt (Laser/Spindel ging dort nicht an; platejob.rs)
+    pub refused_on: usize,
     /// der Job steht an einem Werkzeugwechsel (M6/M0/M1; machine-job-toolchange): Hinweis, Werkzeug, M6? – tcio.rs holt ihn
     pub tool_change: Option<(String, Option<u32>, bool)>,
     /// letzter Halt (M6/M0/M1), den der Job erreicht hat: Nummer der gesendeten Zeile, bleibt nach dem Job stehen. Davor
@@ -358,6 +360,7 @@ impl Default for Link {
             probing: Arc::new(AtomicBool::new(false)),
             last_done: None,
             last_aborted: false,
+            refused_on: 0,
             tool_change: None,
             change_at: None,
             ext: Value::Null,
@@ -873,6 +876,9 @@ impl Link {
                 }
                 "machine-job-error" => {
                     let line: String = v["line"].as_str().unwrap_or("").chars().take(80).collect();
+                    if crate::run::has_m3_m4(&crate::run::without_comments(&line)) {
+                        self.refused_on += 1;
+                    }
                     let n = v["index"].as_u64().map(|i| (i + 1).to_string()).unwrap_or_else(|| "?".into());
                     out.push(tx.tv("m.jobError", &[("n", n), ("line", line), ("code", num(&v["code"])), ("text", err_text(&v["code"]))]));
                 }
@@ -1192,6 +1198,7 @@ impl Link {
             self.ext_job.set(true);
         }
         self.last_done = None;
+        self.refused_on = 0;
         self.change_at = None;
         Ok(n)
     }

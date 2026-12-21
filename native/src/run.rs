@@ -23,6 +23,8 @@
 //!      gewählt, aber nicht sicher eingestellt → wcs.notSure; anderes als G54 → Hinweis wcs.jobIn (eigener Faden,
 //!      wcs_sync in probeio.rs)
 //!  8. Laser-Modus ($32=1) an Fräse/Drehbank mit M3/M4 → stream.laserModeMill
+//!  8b. Laser-Job an FluidNC: kein Laser aktiv ($32=0) → stream.fncNoLaser; S bei 100 % passt nicht ($30) →
+//!      stream.fncSMax / stream.fncSHigh (fluid_laser)
 //!  9. A-Achse an einer Steuerung ohne A (Ruida/K40/Marlin; bei GRBL nie) → rot.aBlocked
 //! 10. Werkzeugwechsel (M6, M0/M1): der Job hält dort an, tcio.rs/tctab.rs führen durch den Wechsel (wie die App).
 //!     Werkzeugmagazin (Reihe, M6 im Job): jedes Werkzeug braucht einen Platz und die Reihe muss fahren dürfen
@@ -137,6 +139,8 @@ pub struct Loaded {
     pub marks: Vec<(usize, String)>,
     /// Werkzeug vor dem ersten Wechsel, wie es im Kopf des Programms steht („6 mm Fräser, Ø 6 mm“); leer = unbekannt
     pub first_tool: String,
+    /// S-Wert bei 100 % beim Laden (Laser-Einstellungen); gilt für Jobs aus der Zeichnung
+    pub s_max: f64,
 }
 
 impl Loaded {
@@ -237,7 +241,7 @@ pub fn laser_mode_refused(mode: &str, s32: Option<&str>, lines: &[String]) -> bo
 }
 
 /// Kommentare weg wie `l.replace(/\([^)]*\)/g, "").replace(/;.*$/, "")`
-fn without_comments(l: &str) -> String {
+pub(crate) fn without_comments(l: &str) -> String {
     let c: Vec<char> = l.chars().collect();
     let mut out = String::new();
     let mut i = 0;
@@ -252,6 +256,43 @@ fn without_comments(l: &str) -> String {
         i += 1;
     }
     out.split(';').next().unwrap_or("").to_string()
+}
+
+/// Zahlen hinter einem Buchstaben („M6 T1“, 'M' → 6); Kommentare und $-/[-Zeilen zählen nicht
+fn word_values(line: &str, letter: char) -> Vec<f64> {
+    let t = without_comments(line).to_ascii_uppercase();
+    if t.trim_start().starts_with(['$', '[']) {
+        return vec![];
+    }
+    t.split(letter).skip(1).map(|r| parse_float(r.trim_start())).filter(|v| v.is_finite()).collect()
+}
+
+/// Laser-Job an FluidNC: Das Board kann mehrere Spindeln und Laser haben, aktiv ist nach dem Einschalten die mit
+/// Werkzeugnummer 0. FluidNC meldet zur aktiven $32 (1 = Laser) und $30 (S bei 100 %, aus speed_map). Schaltet das
+/// Programm vor dem ersten M3/M4 selbst um (M6, M61), sagen die Werte nichts. None = in Ordnung oder unbekannt
+fn fluid_laser(job: &Loaded, settings: &HashMap<String, String>, tx: &Texts) -> Option<String> {
+    let on = job.lines.iter().position(|l| has_m3_m4(&without_comments(l)))?;
+    if job.mode != "laser" || job.lines[..=on].iter().any(|l| word_values(l, 'M').iter().any(|&m| m == 6.0 || m == 61.0)) {
+        return None;
+    }
+    let get = |k: &str| settings.get(k).map(|v| parse_float(v)).filter(|v| v.is_finite());
+    if get("$32") == Some(0.0) {
+        return Some(tx.tv("stream.fncNoLaser", &[("tool", tx.t("fs.tool"))]));
+    }
+    let board = get("$30").filter(|v| *v > 0.0)?;
+    let say = |k: &str, job: f64| {
+        let n = crate::jsmath::js_num;
+        Some(tx.tv(k, &[("board", n(board)), ("job", n(job)), ("map", tx.t("fs.speedMap")), ("smax", tx.t("laser.sMax"))]))
+    };
+    if job.print.is_empty() {
+        // aus einer Datei: wofür sie gerechnet ist, weiß niemand – nur Werte, die das Board abschneiden würde
+        let top = job.lines.iter().flat_map(|l| word_values(l, 'S')).fold(0.0, f64::max);
+        return if top > board + 0.5 { say("stream.fncSHigh", top) } else { None };
+    }
+    if (job.s_max - board).abs() > 0.5 {
+        return say("stream.fncSMax", job.s_max);
+    }
+    None
 }
 
 /// G-Code mit A-Achse an eine Steuerung ohne A? (aAxisRefused in src/rotary.ts: nur Ruida, K40, Marlin) → Name
@@ -370,6 +411,11 @@ pub fn before_limits(f: &Facts, tx: &Texts) -> Verdict {
     };
     if grbl && laser_mode_refused(&job.mode, settings.get("$32").map(String::as_str), &job.lines) {
         return no(tx.t("stream.laserModeMill"));
+    }
+    if grbl && f.firmware.is_some_and(|w| w.starts_with("FluidNC")) {
+        if let Some(why) = fluid_laser(job, settings, tx) {
+            return no(why);
+        }
     }
     if let Some(fw) = a_axis_refused(f.protocol, &job.lines) {
         return no(tx.tv("rot.aBlocked", &[("fw", fw.to_string())]));
@@ -877,7 +923,7 @@ impl Runner {
         marks.extend(lines.iter().enumerate().filter_map(|(i, l)| Some((i, tool_stop(l)?))));
         marks.sort_by_key(|m| m.0);
         let first_tool = first_tool_of(&text);
-        self.job = Some(Loaded { id: self.next, name: inp.name.to_string(), mode: inp.mode.to_string(), lines, send, print: inp.print, spin: inp.spin, origin, marks, first_tool });
+        self.job = Some(Loaded { id: self.next, name: inp.name.to_string(), mode: inp.mode.to_string(), lines, send, print: inp.print, spin: inp.spin, origin, marks, first_tool, s_max: inp.s_max });
         (out, Some(text))
     }
 
@@ -1339,7 +1385,7 @@ mod tests {
     }
     fn job(mode: &str, text: &str) -> Loaded {
         let l = job_lines(text);
-        Loaded { id: 1, name: "x".into(), mode: mode.into(), send: l.clone(), lines: l, print: "p".into(), spin: Default::default(), first_tool: String::new(), origin: None, marks: vec![] }
+        Loaded { id: 1, name: "x".into(), mode: mode.into(), send: l.clone(), lines: l, print: "p".into(), spin: Default::default(), first_tool: String::new(), origin: None, marks: vec![], s_max: 1000.0 }
     }
     fn settings(kv: &[(&str, &str)]) -> HashMap<String, String> {
         kv.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
@@ -1416,6 +1462,41 @@ mod tests {
         assert_eq!(before_limits(&facts(&j, None), &tx), Verdict::Go);
         // 8 Laser-Modus an der Fräse
         assert_eq!(refused(before_limits(&facts(&j, Some(&laser_on)), &tx)), tx.t("stream.laserModeMill"));
+    }
+
+    /// FluidNC mit mehreren Spindeln: Laser-Job nur, wenn ein Laser aktiv ist und S bei 100 % passt
+    #[test]
+    fn fluidnc_laser_job_needs_the_laser_and_the_same_s_max() {
+        const G: &str = "G21 (mm)\nG90\nM4 S0 (Laser)\nG0 X1\nG1 X5 S200 F1000\nM5";
+        for (l, _) in LANGS {
+            let tx = Texts::new(l);
+            let go = |j: &Loaded, fw: &str, kv: &[(&str, &str)]| before_limits(&Facts { firmware: Some(fw), ..facts(j, Some(&settings(kv))) }, &tx);
+            let fnc = "FluidNC v4.0.3";
+            let j = job("laser", G);
+            // PWM-Spindel aktiv (Andreas' PiBot): $32=0
+            let why = refused(go(&j, fnc, &[("$32", "0"), ("$30", "10000")]));
+            assert!(why.contains(&tx.t("fs.tool")) && why.contains("$32=0") && !why.contains('{'), "{why}");
+            assert_eq!(go(&j, fnc, &[("$32", "1"), ("$30", "1000")]), Verdict::Go);
+            // Laser aktiv, aber 100 % schon bei S255: auch wenn der Job selbst nur S200 nutzt
+            let why = refused(go(&j, fnc, &[("$32", "1"), ("$30", "255")]));
+            assert!(why.contains("S255") && why.contains("S1000") && why.contains(&tx.t("laser.sMax")) && why.contains(&tx.t("fs.speedMap")) && !why.contains('{'), "{why}");
+            // zu schwach passt auch nicht
+            assert!(matches!(go(&j, fnc, &[("$32", "1"), ("$30", "10000")]), Verdict::Refuse(_)));
+            // aus einer Datei: nur, was abgeschnitten würde
+            let file = |t: &str| Loaded { print: String::new(), ..job("laser", t) };
+            assert_eq!(go(&file(G), fnc, &[("$32", "1"), ("$30", "255")]), Verdict::Go);
+            let why = refused(go(&file(&G.replace("S200", "S800")), fnc, &[("$32", "1"), ("$30", "255")]));
+            assert!(why.contains("S255") && why.contains("S800") && !why.contains('{'), "{why}");
+            // das Programm schaltet selbst um; ein M6 im Kommentar oder danach zählt nicht
+            assert_eq!(go(&file(&format!("T1 M6\n{G}")), fnc, &[("$32", "0"), ("$30", "10000")]), Verdict::Go);
+            assert_eq!(go(&file(&format!("M61 Q1\n{G}")), fnc, &[("$32", "0")]), Verdict::Go);
+            assert!(matches!(go(&file(&format!("G4 P0 (M6 T1)\n{G}\nM6 T1")), fnc, &[("$32", "0")]), Verdict::Refuse(_)));
+            // unbekannte Werte, andere Steuerung, Fräse, kein M3/M4: wie bisher
+            assert_eq!(go(&j, fnc, &[]), Verdict::Go);
+            assert_eq!(go(&j, "GRBL 1.1h", &[("$32", "0"), ("$30", "255")]), Verdict::Go);
+            assert_eq!(go(&job("mill", G), fnc, &[("$32", "0"), ("$30", "255")]), Verdict::Go);
+            assert_eq!(go(&job("laser", "G0 X1"), fnc, &[("$32", "0")]), Verdict::Go);
+        }
     }
 
     #[test]

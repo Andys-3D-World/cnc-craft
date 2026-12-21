@@ -64,6 +64,14 @@ pub fn job_end(done: bool, finished: bool, aborted: bool, connected: bool, line:
     }
 }
 
+/// Laser/Spindel nie an? Das Board hat jedes M3/M4 bis Zeile `up_to` (None = Ende) abgelehnt – dann ist nichts geschnitten.
+/// Ohne M3/M4 im Programm (von Hand eingeschaltet) weiß es niemand: false
+pub fn never_on(lines: &[String], up_to: Option<usize>, refused: usize) -> bool {
+    let n = up_to.unwrap_or(lines.len()).min(lines.len());
+    let on = lines[..n].iter().filter(|l| crate::run::has_m3_m4(&crate::run::without_comments(l))).count();
+    on > 0 && refused >= on
+}
+
 /// was eingetragen werden soll
 struct Mark {
     text: String,
@@ -145,6 +153,9 @@ impl App {
             _ => return,
         };
         let Some(job) = self.runner.job.as_ref().filter(|j| j.id == live.job && has_plate(&j.mode) && !j.lines.is_empty()) else { return };
+        if never_on(&job.lines, up_to, self.link.refused_on) {
+            return;
+        }
         let label = if job.name.is_empty() { "Job".to_string() } else { job.name.clone() };
         let mark = Mark {
             text: job.lines.join("\n"),
@@ -332,6 +343,20 @@ mod tests {
     const G: &str = "G0 X10 Y10\nG1 Z-1 F300\nG1 X60 Y10 F500\nG1 X60 Y60\nG1 X10 Y60\nG1 X10 Y10\n";
     fn mark(up_to: Option<usize>) -> Mark {
         Mark { text: G.into(), label: "x".into(), mode: "mill".into(), bed: 0, width: 3.0, up_to, total: 6 }
+    }
+
+    /// M4 abgelehnt (FluidNC, falsche Spindel aktiv): der Laser war nie an, die Platte bleibt frei
+    #[test]
+    fn refused_laser_leaves_the_plate_alone() {
+        let l: Vec<String> = ["G21", "G90", "M4 S0 (dynamic)", "G0 X1", "G1 X9 S500 F900", "M5", "M3 S100", "G1 X20"].iter().map(|s| s.to_string()).collect();
+        assert!(never_on(&l, Some(5), 1));
+        assert!(!never_on(&l, Some(5), 0));
+        // das zweite Einschalten hat geklappt
+        assert!(!never_on(&l, None, 1));
+        assert!(never_on(&l, None, 2));
+        assert!(never_on(&l, Some(99), 2));
+        // kein M3/M4 (auch nicht im Kommentar): unbekannt
+        assert!(!never_on(&["G1 X1 (M3)".to_string()], None, 1));
     }
 
     #[test]
