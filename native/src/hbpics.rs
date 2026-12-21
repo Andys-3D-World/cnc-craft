@@ -279,6 +279,17 @@ static PICS: &[(&str, Pic)] = &[
         ]),
     ),
     (
+        "slatwall",
+        Pic::Gens(3, 1.0, &[
+            c("slatWall", r#"{"back":"none","n":16,"t":10}"#, Solid, "sw.pat.wave"),
+            c("slatWall", r#"{"back":"none","n":16,"t":10,"pattern":"dunes"}"#, Solid, "sw.pat.dunes"),
+            c("slatWall", r#"{"back":"none","n":16,"t":10,"pattern":"rings","shape":"oval"}"#, Solid, "sw.pat.rings"),
+            c("slatWall", r#"{"back":"none","n":16,"t":10,"pattern":"dome"}"#, Solid, "sw.pat.dome"),
+            c("slatWall", r#"{"back":"none","n":16,"t":10,"pattern":"random","shape":"arch","waves":2}"#, Solid, "sw.pat.random"),
+            c("slatWall", r#"{"back":"none","n":16,"t":10,"dir":"flat","pattern":"drops"}"#, Solid, "sw.pat.drops"),
+        ]),
+    ),
+    (
         "family",
         Pic::Gens(3, 0.9, &[
             c("family", r#"{"layout":"branch"}"#, Flat, "fam.layout.branch"),

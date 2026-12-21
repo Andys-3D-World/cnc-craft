@@ -47,6 +47,8 @@ fn job(id: &str) -> Option<Job> {
         "ds-fig" => j("standee", "figure", r#"{"frame":"circle","deco":"none","text":"","photo":"none"}"#, View::Part(0)),
         "ds-fig2" => j("standee", "figure2", r#"{"frame":"circle","figure":"none","deco":"none","text":"","photo":"none"}"#, View::Part(0)),
         "ds-deco" => j("standee", "deco", r#"{"frame":"circle","figure":"none","text":"","photo":"none","size":60}"#, View::Part(0)),
+        "sw-pattern" => j("slatWall", "pattern", r#"{"w":300,"h":300,"n":14,"t":8,"dMin":15,"dMax":70,"back":"none"}"#, View::Solid),
+        "sw-shape" => j("slatWall", "shape", r#"{"w":300,"h":300,"n":14,"t":8,"dMin":15,"dMax":50,"back":"none"}"#, View::Solid),
         "sb-shape" => j("shadowBox", "shape", r#"{"theme":"all"}"#, View::Stack),
         "sb-scene" => j("shadowBox", "scene", r#"{"theme":"all","shape":"arch"}"#, View::Stack),
         "lo-shape" => j("layerOrnament", "shape", r#"{"theme":"all","layers":2,"scene":"none","fill":"none"}"#, View::Part(0)),
@@ -149,8 +151,7 @@ fn flat_svg(out: &Out, view: View) -> String {
     s
 }
 /// Kiste von schräg oben
-fn solid_svg(panels: &Value, t: f64) -> String {
-    let cam = box3d::Cam::default();
+fn solid_svg(panels: &Value, t: f64, cam: box3d::Cam) -> String {
     let mut s = String::new();
     for f in box3d::Scene3::new(panels, t, 0.0).project(cam.yaw, cam.elev, 1.12, 100.0, 100.0) {
         let mut d = String::new();
@@ -187,7 +188,7 @@ fn picture(g: Option<&mut Box<dyn super::Generator>>, c: &Ctx, j: &Job, value: &
     g.load(&v.to_string());
     let body = if j.view == View::Solid {
         let (ps, t) = g.panels3d(c)?;
-        solid_svg(&ps, t)
+        solid_svg(&ps, t, g.cam3d())
     } else {
         flat_svg(&g.build(c), j.view)
     };
@@ -220,7 +221,7 @@ pub fn shot(key: &str, json: &str, view: View, aspect: f32, px: u32) -> Option<C
         g.load(&v.to_string());
         if view == View::Solid {
             let (ps, t) = g.panels3d(&c)?;
-            solid_svg(&ps, t)
+            solid_svg(&ps, t, g.cam3d())
         } else {
             let mut out = g.build(&c);
             if key == "layerOrnament" {
@@ -337,9 +338,9 @@ fn paint(ui: &egui::Ui, key: (&str, &str), r: Rect) -> bool {
 mod tests {
     use super::*;
 
-    const IDS: [&str; 38] = [
+    const IDS: [&str; 40] = [
         "gr-kind", "gr-bore", "orn-shape", "orn-topper", "orn-deco", "orn-scene", "so-shape", "so-deco", "ds-occ", "ds-frame", "ds-fig", "ds-fig2", "ds-deco", "sb-shape", "sb-scene", "ch-shape", "ch-topper", "ch-deco", "fam-motif", "lt-shape", "lt-edge", "md-motif",
-        "md-edge", "md-center", "vt-shape", "vt-pat", "pz-shape", "hg-pat", "sc-kind", "sp-shape", "sp-style", "bx-type", "bx-form", "bh-kind", "bh-edge", "bh-ent", "bh-hanger", "bh-base",
+        "md-edge", "md-center", "vt-shape", "vt-pat", "pz-shape", "hg-pat", "sc-kind", "sp-shape", "sp-style", "bx-type", "bx-form", "bh-kind", "bh-edge", "bh-ent", "bh-hanger", "bh-base", "sw-pattern", "sw-shape",
     ];
 
     /// Opens the fields of every generator (all themes) and waits for the pictures: each choice in the table is really

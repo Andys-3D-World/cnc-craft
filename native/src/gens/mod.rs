@@ -41,6 +41,7 @@ pub mod qr;
 pub mod scale;
 pub mod shadow_box;
 pub mod layer_orn;
+pub mod slat_wall;
 pub mod slot_orn;
 pub mod stamp;
 pub mod standee;
@@ -238,6 +239,10 @@ pub trait Generator {
     fn hint3d(&self) -> &'static str {
         "box.view.hint"
     }
+    /// Blick beim Öffnen und nach einem Doppelklick
+    fn cam3d(&self) -> box3d::Cam {
+        box3d::Cam::default()
+    }
     /// Farben der Vorschau wie im Fenster der App (Standard: Holz)
     fn look(&self, _c: &Ctx, _out: &Out) -> look::Look {
         look::Look::wood()
@@ -402,6 +407,7 @@ pub fn all() -> Vec<Box<dyn Generator>> {
         Box::new(orn::Ornament::default()),
         Box::new(slot_orn::SlotOrnament::default()),
         Box::new(standee::Standee3::default()),
+        Box::new(slat_wall::SlatWallGen::default()),
         Box::new(shadow_box::ShadowBox::default()),
         Box::new(layer_orn::LayerOrnament::default()),
         Box::new(family::Family::default()),
@@ -1044,7 +1050,7 @@ impl GenWin {
     /// neues Fenster: 3D-Ansicht wieder von vorne (Blick und „Auseinander“ wie beim Öffnen in der App)
     fn fresh_view(&mut self) {
         self.explode = 0.0;
-        self.cam = box3d::Cam::default();
+        self.cam = self.open.map_or_else(box3d::Cam::default, |i| self.gens[i].cam3d());
         self.sel3 = None;
         self.open3.clear();
         self.open_k.clear();
@@ -1155,6 +1161,9 @@ impl GenWin {
             // Klick (ohne Ziehen) = Platte auswählen, Klick daneben = Auswahl weg
             let mut cam = self.cam;
             cam.input(&resp, ui);
+            if resp.double_clicked() {
+                cam = self.gens[i].cam3d();
+            }
             self.cam = cam;
             let area = Rect::from_min_max(rect.min + Vec2::new(10.0, 46.0), rect.max - Vec2::new(10.0, 46.0));
             let mut sel = self.sel3;

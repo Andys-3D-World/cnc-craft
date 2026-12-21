@@ -109,6 +109,7 @@ GALLERY = {
     "foldbox": ("foldBox", {}, {"mat": "cardboard"}), "gear": ("gear", {}, {}),
     "hinge": ("hinge", {}, {}), "joint": ("joint", {}, {"mat": "oak"}), "scale": ("scale", {}, {"mat": "brass"}), "vent": ("vent", {}, {"mat": "stainless"}),
     "puzzle": ("puzzle", {}, {}), "qrcode": ("qrCode", {}, {"mat": "laminate"}), "keychain": ("keychain", {"text": "Mia"}, {"mat": "leather"}),
+    "slatwall": ("slatWall", {"pattern": "dunes", "n": 30}, {"mat": "oak"}),
     "label": ("label", {"text": "CNC 1"}, {"mat": "acrylBlack"}),
 }
 

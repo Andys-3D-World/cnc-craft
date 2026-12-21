@@ -18,7 +18,7 @@ pub const CMDS: &[&str] = &[
     "keepOut", "joinLines", "explode", "textOnPath", "textInShape", "centreLine", "simplify", "perforate", "stencilBridge", "dedupe", "cutStart", "reverseDir", "imageMask", "imageSplit", "toImage",
     "rotateLeft", "rotateRight", "mirrorH", "mirrorV", "shear", "scaleRef", "stretch", "alignLeft", "alignCenterH", "alignRight", "alignTop", "alignCenterV",
     "alignBottom", "distributeH", "distributeV", "zoomFit", "extrude", "boxgen", "shapeBox", "foldBox", "birdhouse", "candyHolder", "shelf", "divider", "nameGen",
-    "ornament", "family", "letterTopper", "wordTiles", "birth", "shadowBox", "layerOrnament", "slotOrnament", "standee", "mandala", "puzzle", "keychain", "frame", "gear", "hinge", "joint",
+    "ornament", "family", "letterTopper", "wordTiles", "birth", "shadowBox", "layerOrnament", "slotOrnament", "standee", "slatWall", "mandala", "puzzle", "keychain", "frame", "gear", "hinge", "joint",
     "scale", "vent", "holePatterns", "own", "qrCode", "label", "nest", "strips", "surface", "shapeLib", "serial", "dimNames", "nodeGraph", "printCut", "photoScan", "samplePics", "fontTest", "texture", "surfPattern", "ridge",
     "moulding", "materialTest", "testCard", "view3d", "stlExport",
 ];

@@ -61,6 +61,7 @@ pub const CHAPTERS: &[Chapter] = &[
             p("layerorn", "layerOrnament"),
             p("shadowbox", "shadowBox"),
             p("standee", "standee"),
+            p("slatwall", "slatWall"),
             p("family", "family"),
             p("topper", "letterTopper"),
             p("tiles", "wordTiles"),
