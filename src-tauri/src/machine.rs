@@ -1570,7 +1570,12 @@ mod tests {
         let done = wait_for(&ev, "machine-job-done", 5).expect("stopped");
         assert!(done.contains("\"aborted\":true") && done.contains("stopped"), "{done}");
         assert!(!m.has_job());
-        // feed hold first, then the reset that closes the file
+        // feed hold first, then the reset that closes the file (sent before "done"; the simulated board reads it in its own
+        // thread, under load a little later)
+        let sent = Instant::now();
+        while log.lock().unwrap().last().is_none_or(|l| l != "reset") && sent.elapsed() < Duration::from_secs(2) {
+            thread::sleep(Duration::from_millis(5));
+        }
         assert_eq!(log.lock().unwrap()[1..], ["!".to_string(), "~".to_string(), "!".to_string(), "reset".to_string()]);
         m.shutdown();
     }
