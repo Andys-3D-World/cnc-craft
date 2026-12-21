@@ -65,7 +65,7 @@ impl Puzzle {
     }
 
     fn pick_picture(&mut self) {
-        let exts: Vec<String> = crate::import::dialog_exts(&["png", "jpg", "jpeg", "bmp", "gif", "webp"]);
+        let exts: Vec<String> = crate::import::dialog_exts(&["png", "jpg", "jpeg", "bmp", "gif", "webp", "tif", "tiff"]);
         let list: Vec<&str> = exts.iter().map(String::as_str).collect();
         let Some(p) = crate::filedlg::FileDialog::new().add_filter("", &list).pick_file() else { return };
         let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();

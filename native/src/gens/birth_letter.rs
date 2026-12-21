@@ -464,7 +464,7 @@ impl Default for BirthLetter {
 impl BirthLetter {
     /// Bild an Platz `slot` (oder hinten dran) aus einer Datei; die Stelle zählt wie vorher vor dem Lesen
     fn pick_picture(&mut self, slot: usize) {
-        let exts: Vec<String> = crate::import::dialog_exts(&["png", "jpg", "jpeg", "webp", "gif", "bmp", "svg"]);
+        let exts: Vec<String> = crate::import::dialog_exts(&["png", "jpg", "jpeg", "webp", "gif", "bmp", "tif", "tiff", "svg"]);
         let list: Vec<&str> = exts.iter().map(String::as_str).collect();
         let Some(p) = crate::filedlg::FileDialog::new().add_filter("", &list).pick_file() else { return };
         let i = slot.min(self.pics.len());

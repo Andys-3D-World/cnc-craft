@@ -11,7 +11,7 @@ use crate::settings::Settings;
 use crate::texts::Texts;
 use crate::theme::{MUTED, TEXT, WARNING};
 use crate::view3dwin::Built;
-use crate::{gcode, picture, relief, App};
+use crate::{gcode, relief, App};
 use eframe::egui;
 use serde_json::Value;
 use std::sync::{mpsc, Arc};
@@ -65,6 +65,8 @@ pub struct ReliefWin {
     src: Arc<Src>,
     title: &'static str,
     hint: &'static str,
+    /// so viele verschiedene Höhen stecken in der Bilddatei
+    tones: Option<usize>,
     o: ReliefOpts,
     /// Vorschau: Schlüssel der Werte, Feld, flach?
     prev: Option<(String, relief::HeightField, bool)>,
@@ -87,6 +89,7 @@ impl ReliefWin {
             src: Arc::new(src),
             title,
             hint,
+            tones: None,
             o,
             prev: None,
             scene: Built::default(),
@@ -96,15 +99,16 @@ impl ReliefWin {
             busy: None,
         }
     }
-    /// Bild (Grauwerte 0…1 wie toGray/255) und die kleine Kopie für die Vorschau
-    pub fn from_image(name: String, img: &picture::Rgba) -> Self {
-        let (g, w, h, _) = crate::imgwin::trace_gray(img);
-        let gray: Vec<f32> = g.iter().map(|v| (*v as f64 / 255.0) as f32).collect();
+    /// Bild (Grauwerte 0…1) und die kleine Kopie für die Vorschau
+    pub fn from_image(name: String, d: crate::depthimg::Depth) -> Self {
+        let (gray, w, h) = (d.gray, d.w, d.h);
         let k = 1f64.min(480.0 / w.max(h) as f64);
         let pw = 2f64.max(crate::jsmath::js_round(w as f64 * k)) as usize;
         let ph = 2f64.max(crate::jsmath::js_round(h as f64 * k)) as usize;
         let small = relief::resample_gray(&gray, w, h, pw, ph);
-        ReliefWin::new(name, Src::Image { gray, w, h, small, pw, ph }, "rlf.titleImage", "rlf.honest")
+        let mut win = ReliefWin::new(name, Src::Image { gray, w, h, small, pw, ph, exact: d.fine }, "rlf.titleImage", "rlf.honest");
+        win.tones = Some(d.tones);
+        win
     }
     /// 3D-Modell als Vertiefung: Oberseite als Graubild, Maße und Tiefe vom Modell, „Umkehren“ an (Modell fräst sich ein)
     pub fn from_model(name: String, pos: &[f32]) -> Option<Self> {
@@ -120,7 +124,7 @@ impl ReliefWin {
         let pw = 2f64.max(crate::jsmath::js_round(w as f64 * k)) as usize;
         let ph = 2f64.max(crate::jsmath::js_round(h as f64 * k)) as usize;
         let small = relief::resample_gray(&gray, w, h, pw, ph);
-        let mut win = ReliefWin::new(name, Src::Image { gray, w, h, small, pw, ph }, title, hint);
+        let mut win = ReliefWin::new(name, Src::Image { gray, w, h, small, pw, ph, exact: false }, title, hint);
         let r2 = |v: f64| (v * 100.0).round() / 100.0;
         for (k, v) in [("w", r2(size[0])), ("h", r2(size[1])), ("depth", r2(size[2]).clamp(0.01, 200.0))] {
             win.o.set(k, serde_json::json!(v));
@@ -191,6 +195,11 @@ impl ReliefWin {
                     if let Some((_, f, flat)) = &w.prev {
                         let (text, _) = rc::size_info(&w.o, &w.src, f, tx);
                         ui.label(egui::RichText::new(text).color(TEXT));
+                        if let Some(n) = w.tones.filter(|n| *n > 1 && !*flat) {
+                            let step = w.o.n("depth") / (n - 1) as f64;
+                            let text = tx.tv("rlf.tones", &[("n", n.to_string()), ("s", step_text(step))]);
+                            ui.add(egui::Label::new(egui::RichText::new(text).color(MUTED)).wrap()).on_hover_text(tx.t("rlf.tonesTip"));
+                        }
                         if *flat {
                             ui.label(egui::RichText::new(tx.t("rlf.flat")).color(WARNING));
                         }
@@ -214,6 +223,12 @@ impl ReliefWin {
         }
         act
     }
+}
+
+/// Höhe einer Stufe: drei Stellen, ganz kleine mit einer Ziffer (0.0002)
+fn step_text(mm: f64) -> String {
+    let k = if mm >= 0.001 || mm <= 0.0 { 1000.0 } else { 10f64.powf(-mm.log10().floor()) };
+    crate::jsmath::js_num((mm * k).round() / k)
 }
 
 enum Act {
@@ -395,6 +410,11 @@ fn pick(ui: &mut egui::Ui, tx: &Texts, w: &mut ReliefWin, key: &str, label: &str
 mod tests {
     use super::*;
 
+    #[test]
+    fn height_of_a_step() {
+        assert_eq!([5.0 / 255.0, 0.0011, 5.0 / 30690.0, 20.0 / 65535.0, 0.0].map(step_text), ["0.02", "0.001", "0.0002", "0.0003", "0"]);
+    }
+
     /// a 3D surface pattern goes into the relief window as a ready height picture
     #[test]
     fn surface_pattern_as_relief() {
@@ -433,7 +453,7 @@ mod tests {
     fn the_window_draws_and_builds_in_the_background() {
         let (w0, h0) = (40usize, 30usize);
         let gray: Vec<f32> = (0..w0 * h0).map(|i| (i % w0) as f32 / (w0 - 1) as f32).collect();
-        let src = Src::Image { small: gray.clone(), gray, w: w0, h: h0, pw: w0, ph: h0 };
+        let src = Src::Image { small: gray.clone(), gray, w: w0, h: h0, pw: w0, ph: h0, exact: false };
         let mut w = ReliefWin::new("bild.png".into(), src, "rlf.titleImage", "rlf.honest");
         w.o = ReliefOpts::load(None);
         w.o.set("w", 40.into());

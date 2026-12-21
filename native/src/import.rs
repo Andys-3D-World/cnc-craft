@@ -25,7 +25,7 @@ pub const MAX_FILE: u64 = 256 * 1024 * 1024;
 
 pub const VECTOR: [&str; 7] = ["svg", "dxf", "pdf", "ai", "plt", "hpgl", "hpg"];
 pub const GCODE: [&str; 6] = ["nc", "gcode", "gc", "tap", "ngc", "cnc"];
-pub const IMAGE: [&str; 7] = ["png", "jpg", "jpeg", "bmp", "gif", "webp", "avif"];
+pub const IMAGE: [&str; 9] = ["png", "jpg", "jpeg", "bmp", "gif", "webp", "avif", "tif", "tiff"];
 const MODEL: [&str; 5] = ["stl", "3mf", "obj", "step", "stp"];
 const PCB: [&str; 17] = ["gbr", "ger", "gtl", "gbl", "gko", "gm1", "gm3", "gml", "cmp", "sol", "pho", "drl", "xln", "exc", "drd", "zip", "txt"];
 
@@ -667,7 +667,7 @@ mod tests {
         let tx = Texts::new("en");
         let mut seed = 1;
         // Bilder liest picture.rs (der Aufrufer fragt vorher: gravieren oder nachzeichnen)
-        assert!(is_image("a.PNG") && is_image("b.webp") && !is_image("c.svg"));
+        assert!(is_image("a.PNG") && is_image("b.webp") && is_image("tiefe.TIFF") && !is_image("c.svg"));
         assert_eq!(import(&tx, "a.stl", b"x", BED, &mut seed).err(), Some(tx.t("nat.notYet")));
         assert_eq!(import(&tx, "a.dwg", b"x", BED, &mut seed).err(), Some(tx.t("imp.errDwg")));
         assert!(import(&tx, "a.xyz", b"x", BED, &mut seed).is_err());

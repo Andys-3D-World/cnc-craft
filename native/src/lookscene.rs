@@ -9,7 +9,7 @@
 //!  - `{"open": "boxgen", "set": …, "view3d": true, "opened": true, "explode": 0.4, "mat": "oak"}`  Fenster eines Generators,
 //!    `"scroll": 600` rollt die Felder links nach unten
 //!  - `{"bed": "mill"}` neues Bett dieser Art und dorthin, `{"bed": 1}` zurück zu Bett 1
-//!  - `{"nodes": "mandalaSet"}`, `{"wiring": {"board": …, "comp": …}}`, `{"material": "slate"}`, `{"image": "bild.png"}`,
+//!  - `{"nodes": "mandalaSet"}`, `{"wiring": {"board": …, "comp": …}}`, `{"material": "slate"}`, `{"image": "bild.png"}`, `{"relief": "tiefe.tif"}` (Fenster Relief),
 //!    `{"lathe": 0.7}` (3D, Stelle 0 … 1), `{"menu": "edit"}`, `{"manual": "boxkit"}` (Seite des Handbuchs), `{"window": "cost"}` oder
 //!    `"jobcheck"`,
 //!    `{"none": true}` (nichts ausgewählt)
@@ -98,6 +98,10 @@ impl App {
         } else if let Some(f) = text("image") {
             let b = std::fs::read(f).map_err(|e| e.to_string())?;
             self.insert_engrave_image(ctx, "landscape.png", &b);
+        } else if let Some(f) = text("relief") {
+            let d = crate::depthimg::read(&std::fs::read(f).map_err(|e| e.to_string())?).map_err(|e| e.text(&self.tx))?;
+            let name = f.rsplit(['/', '\\']).next().unwrap_or(f);
+            self.iw.relief = Some(crate::reliefwin::ReliefWin::from_image(name.into(), d));
         } else if let Some(at) = s["lathe"].as_f64() {
             self.lathe_open();
             self.lathe.look(at);

@@ -1,5 +1,5 @@
 //! BILDER im Probestück – dasselbe wie src/raster/imageShape.ts + dither.ts + burnImage.ts der App, ohne Browser:
-//! - Datei lesen (PNG, JPG, BMP, GIF, WebP) mit dem `image`-Paket statt der Webansicht; EXIF-Drehung wird angewandt
+//! - Datei lesen (PNG, JPG, BMP, GIF, WebP, TIFF) mit dem `image`-Paket statt der Webansicht; EXIF-Drehung wird angewandt
 //!   (wie im Browser), Durchsichtiges kommt auf Weiß (Zeichenfläche mit weißem Grund), verkleinert auf höchstens 1600 Punkte
 //! - Bild-Form wie createImageShape: vier Ecken (img_geo „load“/„place“ aus src-wasm/imgextra.rs), `img` mit `src` als
 //!   Daten-URL (PNG bis 1 Mio. Punkte, sonst JPEG 92 %), Gravurtyp „Foto“, automatisch verbessert (imgextra::auto_adjust)
@@ -31,6 +31,8 @@ pub enum Fail {
     Broken,
     /// AVIF kann das Probestück nicht lesen
     Avif,
+    /// diese Art TIFF (z. B. JPEG im TIFF, Farbtabelle) geht nicht
+    TiffKind,
 }
 
 impl Fail {
@@ -39,6 +41,7 @@ impl Fail {
             Fail::TooBig(w, h) => tx.tv("nat.img.tooBig", &[("w", w.to_string()), ("h", h.to_string()), ("max", (MAX_PIXELS / 1_000_000).to_string())]),
             Fail::Broken => tx.t("nat.img.broken"),
             Fail::Avif => tx.t("imp.avifNo"),
+            Fail::TiffKind => tx.t("nat.img.tiffKind"),
         }
     }
 }
@@ -53,21 +56,36 @@ pub struct Rgba {
 
 /// Datei entschlüsseln, EXIF-Drehung anwenden. Größe wird vor dem Entpacken geprüft.
 pub fn decode(bytes: &[u8]) -> Result<Rgba, Fail> {
+    let rgba = open(bytes)?.into_rgba8();
+    Ok(Rgba { w: rgba.width(), h: rgba.height(), px: rgba.into_raw() })
+}
+
+/// Wie `decode`, aber mit allen Bits der Datei (16 Bit je Punkt für Tiefenkarten, depthimg.rs)
+pub fn open(bytes: &[u8]) -> Result<image::DynamicImage, Fail> {
     use image::ImageDecoder;
     // AVIF (ftyp…avif) kann das Probestück nicht lesen (der AVIF-Teil des Pakets braucht eine C-Bibliothek)
     if bytes.get(4..12).is_some_and(|b| b == b"ftypavif" || b == b"ftypavis") {
         return Err(Fail::Avif);
     }
     let mut r = image::ImageReader::new(Cursor::new(bytes)).with_guessed_format().map_err(|_| Fail::Broken)?;
-    if r.format().is_none() {
-        return Err(Fail::Broken);
+    let Some(format) = r.format() else { return Err(Fail::Broken) };
+    let tiff = format == image::ImageFormat::Tiff;
+    // Höhen als Kommazahlen oder mit Vorzeichen kennt das image-Paket nicht
+    if tiff {
+        if let Some(h) = crate::depthimg::tiff_heights(bytes)? {
+            return Ok(h);
+        }
     }
     let mut lim = image::Limits::default();
     lim.max_image_width = Some(MAX_SIDE);
     lim.max_image_height = Some(MAX_SIDE);
     lim.max_alloc = Some(MAX_PIXELS * 4 + (64 << 20));
     r.limits(lim);
-    let mut dec = r.into_decoder().map_err(|e| too_big_or_broken(&e, None))?;
+    let fail = |e: &image::ImageError, wh| match e {
+        image::ImageError::Unsupported(_) if tiff => Fail::TiffKind,
+        _ => too_big_or_broken(e, wh),
+    };
+    let mut dec = r.into_decoder().map_err(|e| fail(&e, None))?;
     let (w, h) = dec.dimensions();
     if w == 0 || h == 0 {
         return Err(Fail::Broken);
@@ -75,11 +93,13 @@ pub fn decode(bytes: &[u8]) -> Result<Rgba, Fail> {
     if w > MAX_SIDE || h > MAX_SIDE || w as u64 * h as u64 > MAX_PIXELS {
         return Err(Fail::TooBig(w, h));
     }
-    let orient = dec.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
-    let mut img = image::DynamicImage::from_decoder(dec).map_err(|e| too_big_or_broken(&e, Some((w, h))))?;
+    let mut orient = dec.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
+    if tiff {
+        orient = crate::depthimg::tiff_turn(bytes);
+    }
+    let mut img = image::DynamicImage::from_decoder(dec).map_err(|e| fail(&e, Some((w, h))))?;
     img.apply_orientation(orient);
-    let rgba = img.into_rgba8();
-    Ok(Rgba { w: rgba.width(), h: rgba.height(), px: rgba.into_raw() })
+    Ok(img)
 }
 
 fn too_big_or_broken(e: &image::ImageError, wh: Option<(u32, u32)>) -> Fail {

@@ -810,6 +810,7 @@ mod checkwin;
 mod cmdgate;
 mod connhelp;
 mod demojob;
+mod depthimg;
 mod filedlg;
 mod hidden;
 mod jobstale;

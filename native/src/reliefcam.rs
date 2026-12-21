@@ -97,7 +97,8 @@ pub fn detail_cells(k: &str) -> Option<f64> {
 #[derive(Clone)]
 pub enum Src {
     /// Grauwerte 0…1 (Zeile 0 oben) und eine kleine Kopie für die Vorschau
-    Image { gray: Vec<f32>, w: usize, h: usize, small: Vec<f32>, pw: usize, ph: usize },
+    /// (`exact` = Tiefenkarte mit feinen Stufen: hellster und dunkelster Punkt zählen genau)
+    Image { gray: Vec<f32>, w: usize, h: usize, small: Vec<f32>, pw: usize, ph: usize, exact: bool },
     /// geschlossene Konturen in mm (Y nach oben) und ihr Rahmen
     Vector { loops: Vec<Vec<VPt>>, b: [f64; 4] },
 }
@@ -263,7 +264,7 @@ pub fn keep_on(o: &mut ReliefOpts, src: &Src) {
     }
 }
 
-fn image_opts(o: &ReliefOpts, long: f64) -> relief::ImageReliefOpts {
+fn image_opts(o: &ReliefOpts, long: f64, exact: bool) -> relief::ImageReliefOpts {
     let (nx, ny) = relief::grid_for(o.n("w"), o.n("h"), long);
     relief::ImageReliefOpts {
         w: o.n("w"),
@@ -281,6 +282,7 @@ fn image_opts(o: &ReliefOpts, long: f64) -> relief::ImageReliefOpts {
         sharpen: o.n("sharpen"),
         steps: o.n("steps"),
         cutoff: o.n("cutoff"),
+        exact,
     }
 }
 fn vector_opts(o: &ReliefOpts, long: f64) -> relief::VectorReliefOpts {
@@ -298,9 +300,9 @@ pub struct Built {
 /// Höhenfeld mit `long` Zellen auf der längsten Seite; die Vorschau nimmt die kleine Kopie des Bildes
 pub fn build(o: &ReliefOpts, src: &Src, long: f64, preview: bool) -> Option<Built> {
     match src {
-        Src::Image { gray, w, h, small, pw, ph } => {
+        Src::Image { gray, w, h, small, pw, ph, exact } => {
             let (g, sw, sh) = if preview { (small, *pw, *ph) } else { (gray, *w, *h) };
-            let (field, flat) = relief::gray_to_field(g, sw, sh, &image_opts(o, long));
+            let (field, flat) = relief::gray_to_field(g, sw, sh, &image_opts(o, long, *exact));
             Some(Built { field, x0: 0.0, y0: 0.0, flat })
         }
         Src::Vector { loops, .. } => relief::loops_to_field(loops, &vector_opts(o, long)).map(|(field, x0, y0, flat)| Built { field, x0, y0, flat }),
@@ -636,7 +638,7 @@ mod tests {
         let (w, h) = (30usize, 20usize);
         let gray: Vec<f32> = (0..w * h).map(|i| (i % w) as f32 / (w - 1) as f32).collect();
         let small = relief::resample_gray(&gray, w, h, w, h);
-        let src = Src::Image { gray, w, h, small, pw: w, ph: h };
+        let src = Src::Image { gray, w, h, small, pw: w, ph: h, exact: false };
         let mut o = ReliefOpts::load(None);
         start(&mut o, &src);
         assert_eq!((o.n("w"), o.n("h")), (100.0, 66.67));
@@ -693,7 +695,7 @@ mod tests {
         let (w, h) = (12usize, 8usize);
         let gray: Vec<f32> = (0..w * h).map(|i| if (i % w) > 3 && (i % w) < 8 && i / w > 2 && i / w < 6 { 1.0 } else { 0.0 }).collect();
         let small = gray.clone();
-        let src = Src::Image { gray, w, h, small, pw: w, ph: h };
+        let src = Src::Image { gray, w, h, small, pw: w, ph: h, exact: false };
         let mut o = ReliefOpts::load(None);
         o.set("w", json!(24));
         o.set("h", json!(16));
@@ -855,7 +857,7 @@ mod twins {
                 let pw = 2f64.max(js_round(w as f64 * k)) as usize;
                 let ph = 2f64.max(js_round(h as f64 * k)) as usize;
                 let small = relief::resample_gray(&gray, w, h, pw, ph);
-                Src::Image { gray, w, h, small, pw, ph }
+                Src::Image { gray, w, h, small, pw, ph, exact: false }
             } else {
                 let loops: Vec<Vec<VPt>> = serde_json::from_value(c["loops"].clone()).unwrap();
                 let b = loop_bounds(&loops);

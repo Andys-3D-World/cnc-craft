@@ -293,7 +293,7 @@ impl ImgWin {
 // Nachzeichnen (src-ui/tracew.rs)
 // =====================================================================
 
-const TRACE_SIDE: f64 = 2000.0;
+pub const TRACE_SIDE: f64 = 2000.0;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct TraceOpts {
@@ -444,8 +444,8 @@ impl App {
         self.iw.choose = None;
         match how {
             "engrave" => self.insert_engrave_image(ctx, &name, &bytes),
-            "relief" => match picture::decode(&bytes) {
-                Ok(img) => self.iw.relief = Some(crate::reliefwin::ReliefWin::from_image(name, &img)),
+            "relief" => match crate::depthimg::read(&bytes) {
+                Ok(d) => self.iw.relief = Some(crate::reliefwin::ReliefWin::from_image(name, d)),
                 Err(f) => self.image_fail(&name, &f),
             },
             "vcarve" => self.open_photo(name, &bytes),

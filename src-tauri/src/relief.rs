@@ -284,6 +284,9 @@ pub struct ImageReliefOpts {
     /// Hintergrund ausblenden (0 = aus, sonst 0…0,95): alles unter dieser Helligkeit bleibt ganz unten
     #[serde(default)]
     pub cutoff: f64,
+    /// Tiefenkarte: der hellste und der dunkelste Punkt gelten genau, sonst zählen je 0,2 % der Fläche nicht mit
+    #[serde(default)]
+    pub exact: bool,
 }
 
 /// Grauwerte auf nx × ny Knoten bringen: beim Verkleinern mitteln, sonst weich zwischen den Pixeln
@@ -380,8 +383,12 @@ pub fn gray_to_field(gray: &[f32], sw: usize, sh: usize, o: &ImageReliefOpts) ->
             *v = mx(0.0, mn(1.0, *v as f64 + k * (*v as f64 - *s as f64))) as f32;
         }
     }
-    let (lo, hi) = levels(&t);
-    let mut flat = hi - lo < 2.0 / 1024.0 + 1e-6;
+    let (lo, hi) = if o.exact {
+        t.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), &v| (mn(a, v as f64), mx(b, v as f64)))
+    } else {
+        levels(&t)
+    };
+    let mut flat = if o.exact { hi - lo < 1e-5 } else { hi - lo < 2.0 / 1024.0 + 1e-6 };
     let g = 1.0 / mx(0.05, o.gamma);
     let c = mx(0.05, o.contrast);
     for v in t.iter_mut() {
@@ -885,7 +892,7 @@ mod tests {
     fn sharpen_steps_and_cutoff() {
         let (w, h) = (40usize, 30usize);
         let gray: Vec<f32> = (0..w * h).map(|i| (i % w) as f32 / (w - 1) as f32).collect();
-        let base = ImageReliefOpts { w: 40.0, h: 30.0, nx: 41, ny: 31, depth: 5.0, invert: false, smooth: 0.0, contrast: 1.0, gamma: 1.0, border: 0.0, fade: 0.0, fade_to: "top".into(), sharpen: 0.0, steps: 0.0, cutoff: 0.0 };
+        let base = ImageReliefOpts { w: 40.0, h: 30.0, nx: 41, ny: 31, depth: 5.0, invert: false, smooth: 0.0, contrast: 1.0, gamma: 1.0, border: 0.0, fade: 0.0, fade_to: "top".into(), sharpen: 0.0, steps: 0.0, cutoff: 0.0, exact: false };
         let (plain, _) = gray_to_field(&gray, w, h, &base);
         let (stepped, _) = gray_to_field(&gray, w, h, &ImageReliefOpts { steps: 4.0, ..base.clone() });
         let mut levels: Vec<i64> = stepped.z.iter().map(|z| (*z as f64 * 1000.0).round() as i64).collect();

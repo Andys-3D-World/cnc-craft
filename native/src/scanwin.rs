@@ -247,7 +247,7 @@ impl App {
             Act::Close => return self.scan_keep(&w),
             Act::Pdf => self.scan_pdf(&PAPERS[w.paper]),
             Act::Open => {
-                let exts = crate::import::dialog_exts(&["png", "jpg", "jpeg", "webp", "bmp"]);
+                let exts = crate::import::dialog_exts(&["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff"]);
                 if let Some(p) = crate::filedlg::FileDialog::new().set_title(self.tx.t("nat.scan.open")).add_filter(self.tx.t("nat.scan.open"), &exts).pick_file() {
                     let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                     self.iw.scan = Some(w);

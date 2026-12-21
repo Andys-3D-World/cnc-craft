@@ -1102,7 +1102,7 @@ mod tests {
             json!({ "id": "b3", "name": "Ball 3", "type": "ball", "diameter": 3, "stepZ": 1 }),
         ];
         let gray: Vec<f32> = (0..600).map(|i| (i % 30) as f32 / 29.0).collect();
-        let src = rc::Src::Image { small: gray.clone(), gray, w: 30, h: 20, pw: 30, ph: 20 };
+        let src = rc::Src::Image { small: gray.clone(), gray, w: 30, h: 20, pw: 30, ph: 20, exact: false };
         let mut o = rc::ReliefOpts::load(None);
         o.set("detail", json!("low"));
         let p = rc::preset(&o, &src).unwrap();
