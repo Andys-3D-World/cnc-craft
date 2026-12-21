@@ -89,7 +89,7 @@ impl App {
         let h = |ui: &mut egui::Ui, s: String| ui.label(RichText::new(s).font(theme::font(14.0, W::Bold)).color(TEXT));
         let small = |ui: &mut egui::Ui, s: String| ui.add(egui::Label::new(RichText::new(s).font(theme::font(10.2, W::Regular)).color(MUTED)).wrap());
         let max_h = (ctx.content_rect().height() - 90.0).max(240.0);
-        crate::theme::window(tx.t("upd.aboutTip")).open(&mut open).collapsible(false).resizable(false).default_width(540.0).anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO).show(ctx, |ui| {
+        crate::theme::window(tx.t("upd.aboutTip")).id(egui::Id::unique("about-win")).open(&mut open).collapsible(false).resizable(false).default_width(540.0).anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO).show(ctx, |ui| {
             ui.set_width(540.0);
             egui::ScrollArea::vertical().max_height(max_h).show(ui, |ui| {
                 // Kopf: Name und Version, darunter System und Lizenz

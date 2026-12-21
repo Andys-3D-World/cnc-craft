@@ -34,6 +34,8 @@ pub struct A2 {
     pub about: bool,
     /// Handbuch (handbook.rs)
     pub hb: crate::handbook::Handbook,
+    /// „?“ in den Fenstern (winhelp.rs)
+    pub win_help: crate::winhelp::WinHelp,
     /// Kamera-Fenster (Knopf 📷 oben rechts, camera_toggle in camtech.rs)
     pub camera: bool,
     /// helles Thema (cnc_craft_theme = "light")
@@ -178,6 +180,7 @@ impl App {
         self.handbook_window(ctx);
         self.camera_window(ctx);
         self.search_window(ctx);
+        self.window_help(ctx);
         if self.a2.light {
             crate::lighttheme::recolor(ctx);
         }

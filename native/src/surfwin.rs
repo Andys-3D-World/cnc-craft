@@ -109,7 +109,7 @@ impl SurfWin {
         let mut open = true;
         let thumbs = self.thumbs(ctx);
         let prev = self.preview(ctx);
-        egui::Window::new(tx.t("surf.title")).id(egui::Id::unique("surfpat")).open(&mut open).resizable(false).collapsible(false).show(ctx, |ui| {
+        crate::theme::window(tx.t("surf.title")).id(egui::Id::unique("surfpat")).open(&mut open).resizable(false).collapsible(false).show(ctx, |ui| {
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
                     ui.set_width(300.0);

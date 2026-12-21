@@ -11,7 +11,7 @@ use std::sync::{Mutex, OnceLock};
 
 /// was aufs Bild kommt
 #[derive(Clone, Copy, PartialEq)]
-enum View {
+pub enum View {
     /// alle Teile, wie sie liegen
     Flat,
     /// nur das Teil mit dieser Nummer
@@ -192,6 +192,52 @@ fn picture(g: Option<&mut Box<dyn super::Generator>>, c: &Ctx, j: &Job, value: &
         flat_svg(&g.build(c), j.view)
     };
     to_image(&body)
+}
+/// Bild eines Generators mit eigenen Werten (Handbuch, hbpics.rs): `json` liegt über den Vorgaben. `aspect` = Höhe durch
+/// Breite, `px` = Breite in Bildpunkten
+pub fn shot(key: &str, json: &str, view: View, aspect: f32, px: u32) -> Option<ColorImage> {
+    let body = if key == "gear" {
+        // die Zahnräder haben ihr eigenes Fenster
+        let v: Value = serde_json::from_str(json).ok()?;
+        let (f, x) = v.as_object()?.iter().next()?;
+        flat_svg(&crate::gearwin::sample(f, x.as_str()?), view)
+    } else {
+        let tx = crate::texts::Texts::new("en");
+        // schmales Bett: flache Teile liegen dann in mehreren Reihen
+        let bed = match key {
+            "boxgen" if view == View::Flat => [330.0, 1000.0],
+            "divider" => [640.0, 1000.0],
+            "shelf" => [2000.0, 2000.0],
+            _ => [1000.0, 1000.0],
+        };
+        let c = Ctx { tx: &tx, bed, mode: "laser", tool_d: None };
+        let mut g = super::all().into_iter().find(|g| g.key() == key)?;
+        g.reset();
+        let mut v: Value = serde_json::from_str(&g.save()).ok()?;
+        if let (Some(o), Ok(Value::Object(b))) = (v.as_object_mut(), serde_json::from_str(json)) {
+            o.extend(b);
+        }
+        g.load(&v.to_string());
+        if view == View::Solid {
+            let (ps, t) = g.panels3d(&c)?;
+            solid_svg(&ps, t)
+        } else {
+            let mut out = g.build(&c);
+            if key == "layerOrnament" {
+                out.parts.reverse(); // hier kommt die hinterste Schicht zuerst
+            }
+            if key == "qrCode" {
+                // die Felder des Codes als Flächen, nicht nur als Umriss
+                out.parts.iter_mut().flat_map(|p| &mut p.lines).for_each(|l| l.mode = "outside".into());
+            }
+            flat_svg(&out, view)
+        }
+    };
+    if !body.contains('M') {
+        return None;
+    }
+    let svg = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100">{body}</svg>"#);
+    crate::icons::raster_fit(&svg, 0.03, px, (px as f32 * aspect).round() as u32)
 }
 fn to_image(body: &str) -> Option<ColorImage> {
     if !body.contains('M') {

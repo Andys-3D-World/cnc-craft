@@ -355,7 +355,7 @@ impl App {
         let tx = &self.tx;
         let (mut open, mut go) = (true, None);
         let name = ask.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-        theme::window(tx.t("nat.ins.title")).open(&mut open).collapsible(false).resizable(false).default_width(430.0).show(ctx, |ui| {
+        theme::window(tx.t("nat.ins.title")).id(egui::Id::unique("insert-project")).open(&mut open).collapsible(false).resizable(false).default_width(430.0).show(ctx, |ui| {
             ui.label(RichText::new(name).strong());
             ui.add_space(4.0);
             if ask.beds.len() > 1 {

@@ -1,25 +1,75 @@
 //! HANDBUCH IM PROGRAMM: Seiten zum Nachlesen mit Suche (Knopf „?“ oben rechts, F1, Befehlssuche „Handbuch“).
 //! Die Seiten stehen in den Sprachdateien als `hb.<seite>.title` und `hb.<seite>.body`. Einfache Schreibweise im Text:
-//! `## Überschrift`, `- Aufzählung`, `**fett**`, leere Zeile = neuer Absatz. Suchen wie die Befehlssuche: Kleinschreibung
-//! ohne Akzente, alle Wörter müssen vorkommen, Treffer im Titel zählen mehr.
-use crate::cmdsearch::fold_text;
+//! `## Überschrift`, `- Aufzählung`, `1. Schritt`, `**fett**`, leere Zeile = neuer Absatz, `![name]` = Bild (hbpics.rs),
+//! `[[schlüssel]]` = Name aus dem Programm, `{{schlüssel}}` = Text aus dem Programm. Suchen wie die Befehlssuche:
+//! Kleinschreibung ohne Akzente, alle Wörter müssen vorkommen, Treffer im Titel zählen mehr. Kapitel: hbpages.rs.
+use crate::cmdsearch::{fold_text, label_of};
+use crate::hbpages::{self, CHAPTERS};
+use crate::hbpics::{marker, Pics};
+use crate::imgwin::no_icons;
+use crate::texts::Texts;
 use crate::theme::{self, ACCENT, BG_INPUT, BORDER, MUTED, TEXT, W};
+use crate::shell::Page;
 use crate::App;
 use eframe::egui::{self, text::LayoutJob, vec2, Align, Color32, Key, Layout, Modifiers, TextFormat};
-
-/// Seiten in der Reihenfolge des Inhaltsverzeichnisses
-pub const PAGES: [&str; 18] = [
-    "start", "screen", "keys", "draw", "edit", "files", "generators", "mill", "laser", "plasma", "relief", "sim", "connect", "run", "library",
-    "setup", "safety", "trouble",
-];
 
 #[derive(Default)]
 pub struct Handbook {
     pub open: bool,
-    page: usize,
+    pub(crate) page: usize,
     query: String,
     /// beim nächsten Bild das Suchfeld wählen
     focus: bool,
+    /// Kapitel, die von Hand aufgeklappt sind (das Kapitel der offenen Seite ist es immer)
+    unfolded: Vec<usize>,
+    /// Liste zur offenen Seite rollen
+    scroll: bool,
+    /// fertige Texte: Sprache, Seiten (Titel, Text)
+    texts: Option<(String, Vec<(String, String)>)>,
+    pics: Pics,
+    /// Bild vom Programm, das gerade groß gezeigt wird
+    big: Option<String>,
+}
+
+/// Name eines Knopfs oder Felds, wie er im Programm steht: ohne Symbole, Doppelpunkt und „…“. Von einem Hinweis der
+/// Leiste („Name: Erklärung (Taste)“) nur der Name.
+pub fn name_text(tx: &Texts, key: &str) -> String {
+    let t = tx.t(key);
+    let t = if key.starts_with("tip.") || key.starts_with("fly.") { label_of(&t).0 } else { t };
+    no_icons(&t).trim_end_matches([':', '…', ' ']).trim_end_matches("...").to_string()
+}
+/// Name im Satz: ohne Klammer am Ende („Schnittspalt / Kerf (mm)“) und ohne Zusatz („Aufhängung: Schraubenkopf Ø (0 = keine)“)
+fn short_name(tx: &Texts, key: &str) -> String {
+    let n = name_text(tx, key);
+    let n = match n.find(" (") {
+        Some(i) if i > 2 && n.ends_with(')') => &n[..i],
+        _ => &n,
+    };
+    n.split(": ").next().unwrap_or(n).trim_end_matches([' ', ':', 'Ø']).to_string()
+}
+/// `[[schlüssel]]` wird der Name aus dem Programm (fett), `{{schlüssel}}` der ganze Text dahinter. So stimmen die Namen in
+/// jeder Sprache immer mit den Knöpfen überein.
+fn fill_in(tx: &Texts, body: &str) -> String {
+    let mut out = String::with_capacity(body.len() + 200);
+    let mut rest = body;
+    loop {
+        let next = ["[[", "{{"].iter().filter_map(|m| rest.find(m).map(|i| (i, *m))).min();
+        let Some((i, m)) = next else { break };
+        let end = if m == "[[" { "]]" } else { "}}" };
+        let Some(j) = rest[i..].find(end) else { break };
+        let key = &rest[i + 2..i + j];
+        out.push_str(&rest[..i]);
+        if m == "[[" {
+            out.push_str("**");
+            out.push_str(&short_name(tx, key));
+            out.push_str("**");
+        } else {
+            out.push_str(&no_icons(&tx.t(key)));
+        }
+        rest = &rest[i + j + 2..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// Ein Treffer: Seite, Punkte, Ausschnitt um die erste Fundstelle
@@ -32,7 +82,7 @@ pub struct Hit {
 
 /// Markierungen (`## `, `- `, `**`) für Suche und Ausschnitt entfernen
 fn plain(body: &str) -> String {
-    body.lines().map(|l| l.trim_start_matches("## ").trim_start_matches("- ").replace("**", "")).collect::<Vec<_>>().join(" ")
+    body.lines().filter(|l| marker(l).is_none()).map(|l| l.trim_start_matches("## ").trim_start_matches("- ").replace("**", "")).collect::<Vec<_>>().join(" ")
 }
 
 /// Alle Wörter der Suche müssen im Titel oder im Text vorkommen. Sortiert: meiste Punkte zuerst, sonst Reihenfolge der Seiten
@@ -91,20 +141,34 @@ fn rich(line: &str, size: f32, col: Color32) -> LayoutJob {
     job
 }
 
-/// Text einer Seite zeigen (in einer Spalte von oben nach unten)
-fn show_body(ui: &mut egui::Ui, body: &str) {
+/// Zeile „3. Text“: Nummer und Rest
+fn step(line: &str) -> Option<(&str, &str)> {
+    let (n, rest) = line.split_once(". ")?;
+    (!n.is_empty() && n.len() <= 2 && n.bytes().all(|b| b.is_ascii_digit())).then_some((n, rest))
+}
+
+/// Text einer Seite zeigen (in einer Spalte von oben nach unten); zurück kommt ein angeklicktes Bild
+fn show_body(ui: &mut egui::Ui, tx: &Texts, pics: &mut Pics, body: &str, w: f32) -> Option<String> {
     let col = TEXT.gamma_multiply(0.88);
+    let mut hit = None;
     for block in body.split("\n\n") {
         for line in block.lines() {
             let line = line.trim_end();
-            if let Some(h) = line.strip_prefix("## ") {
+            if let Some(name) = marker(line) {
+                if pics.show(ui, tx, name, w) {
+                    hit = Some(name.to_string());
+                }
+            } else if let Some(h) = line.strip_prefix("## ") {
                 ui.add_space(8.0);
-                ui.label(egui::RichText::new(h).font(theme::font(13.5, W::Bold)).color(TEXT));
+                ui.label(egui::RichText::new(h.replace("**", "")).font(theme::font(13.5, W::Bold)).color(TEXT));
                 ui.add_space(2.0);
-            } else if let Some(b) = line.strip_prefix("- ") {
+            } else if let Some((mark, b)) = line.strip_prefix("- ").map(|b| ("•", b)).or_else(|| step(line)) {
                 ui.horizontal_top(|ui| {
                     ui.add_space(4.0);
-                    ui.label(egui::RichText::new("•").font(theme::font(12.0, W::Bold)).color(ACCENT));
+                    // Nummern stehen in einer Spalte untereinander
+                    let slot = if mark == "•" { 8.0 } else { 16.0 };
+                    let (r, _) = ui.allocate_exact_size(vec2(slot, 16.0), egui::Sense::hover());
+                    ui.painter().text(egui::pos2(r.max.x, r.min.y), egui::Align2::RIGHT_TOP, mark, theme::font(12.0, W::Bold), ACCENT);
                     ui.add_space(2.0);
                     ui.add(egui::Label::new(rich(b, 11.6, col)).wrap());
                 });
@@ -115,13 +179,11 @@ fn show_body(ui: &mut egui::Ui, body: &str) {
         }
         ui.add_space(8.0);
     }
+    hit
 }
 
-/// Kapitel des Inhaltsverzeichnisses: Text und erste Seite (Nummer in PAGES)
-const CHAPTERS: [(&str, usize); 5] = [("hb.ch.basics", 0), ("hb.ch.design", 3), ("hb.ch.ops", 7), ("hb.ch.machine", 12), ("hb.ch.help", 16)];
-
 /// Breite des Inhaltsverzeichnisses und größte Breite des Textes (lesbar wie eine Buchseite)
-const LIST_W: f32 = 220.0;
+const LIST_W: f32 = 230.0;
 const TEXT_W: f32 = 640.0;
 
 impl App {
@@ -131,32 +193,46 @@ impl App {
         self.a2.hb.focus = true;
     }
 
-    fn handbook_pages(&self) -> Vec<(String, String)> {
-        PAGES.iter().map(|p| (self.tx.t(&format!("hb.{p}.title")), self.tx.t(&format!("hb.{p}.body")))).collect()
+    /// Handbuch auf einer bestimmten Seite öffnen („?“ in den Fenstern)
+    pub(crate) fn handbook_open_at(&mut self, ctx: &egui::Context, id: &str) {
+        if let Some(k) = hbpages::index(id) {
+            self.a2.hb.open = true;
+            self.a2.hb.query.clear();
+            self.a2.hb.go(k);
+            ctx.move_to_top(egui::LayerId::new(egui::Order::Middle, egui::Id::unique("handbook")));
+        }
     }
 
     pub(crate) fn handbook_window(&mut self, ctx: &egui::Context) {
-        // F1 öffnet und schließt das Handbuch, überall
+        // F1 öffnet und schließt das Handbuch, überall; ist ein Fenster offen, gleich auf dessen Seite
         if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F1)) {
             if self.a2.hb.open {
                 self.a2.hb.open = false;
             } else {
                 self.handbook_open();
+                if let Some(p) = self.top_window_page(ctx) {
+                    self.handbook_open_at(ctx, p);
+                }
             }
         }
         if !self.a2.hb.open {
             return;
         }
-        let pages = self.handbook_pages();
-        let chapters: Vec<(String, usize)> = CHAPTERS.iter().map(|(k, p)| (self.tx.t(k), *p)).collect();
         let tx = &self.tx;
         let hb = &mut self.a2.hb;
+        if hb.texts.as_ref().is_none_or(|(l, _)| *l != tx.lang) {
+            hb.texts = Some((tx.lang.clone(), texts_of(tx)));
+        }
+        let Some((_, pages)) = hb.texts.take() else { return };
         let mut open = true;
+        let mut run = None;
         let screen = ctx.content_rect().size();
         let size = vec2((LIST_W + TEXT_W + 60.0).min(screen.x - 40.0), 620f32.min(screen.y - 80.0));
         egui::Window::new(tx.t("hb.title"))
             .id(egui::Id::unique("handbook"))
             .open(&mut open)
+            .pivot(egui::Align2::CENTER_CENTER)
+            .default_pos(ctx.content_rect().center())
             .default_size(size)
             .min_size(vec2(520.0, 340.0))
             .resizable(true)
@@ -189,17 +265,34 @@ impl App {
                     egui::ScrollArea::vertical().id_salt("hb-list").auto_shrink([false, false]).show(ui, |ui| {
                         ui.set_width(LIST_W - 12.0);
                         if hb.query.trim().is_empty() {
-                            for (k, (title, _)) in pages.iter().enumerate() {
-                                if let Some((ch, _)) = chapters.iter().find(|c| c.1 == k) {
-                                    ui.add_space(if k == 0 { 0.0 } else { 8.0 });
-                                    ui.label(egui::RichText::new(ch.to_uppercase()).font(theme::font(8.8, W::Bold)).color(MUTED));
-                                    ui.add_space(2.0);
+                            let mine = hbpages::chapter_of(hb.page);
+                            let scroll = std::mem::take(&mut hb.scroll);
+                            let mut k = 0;
+                            for (n, ch) in CHAPTERS.iter().enumerate() {
+                                let unfolded = n == mine || hb.unfolded.contains(&n);
+                                ui.add_space(if n == 0 { 0.0 } else { 6.0 });
+                                if chapter_row(ui, &tx.t(ch.name), ch.pages.len(), unfolded).clicked() {
+                                    if n == mine {
+                                        // das Kapitel der offenen Seite bleibt offen; ein Klick geht auf seine erste Seite
+                                        picked = Some(k);
+                                    } else if unfolded {
+                                        hb.unfolded.retain(|x| *x != n);
+                                    } else {
+                                        hb.unfolded.push(n);
+                                    }
                                 }
-                                let on = k == hb.page;
-                                let t = egui::RichText::new(title).font(theme::font(11.0, if on { W::Bold } else { W::Regular })).color(if on { TEXT } else { TEXT.gamma_multiply(0.8) });
-                                if ui.add_sized([LIST_W - 14.0, 22.0], egui::Button::selectable(on, t).right_text("").frame_when_inactive(false)).clicked() {
-                                    picked = Some(k);
+                                for (i, _) in ch.pages.iter().enumerate().filter(|_| unfolded) {
+                                    let on = k + i == hb.page;
+                                    let t = egui::RichText::new(&pages[k + i].0).font(theme::font(11.0, if on { W::Bold } else { W::Regular })).color(if on { TEXT } else { TEXT.gamma_multiply(0.8) });
+                                    let r = ui.add_sized([LIST_W - 14.0, 21.0], egui::Button::selectable(on, t).right_text("").frame_when_inactive(false).truncate());
+                                    if on && scroll {
+                                        r.scroll_to_me(None);
+                                    }
+                                    if r.clicked() {
+                                        picked = Some(k + i);
+                                    }
                                 }
+                                k += ch.pages.len();
                             }
                         } else if hits.is_empty() {
                             ui.label(egui::RichText::new(tx.t("hb.none")).color(MUTED));
@@ -217,7 +310,7 @@ impl App {
                     });
                 });
                 if let Some(k) = picked {
-                    hb.page = k;
+                    hb.go(k);
                 }
                 // Trennlinie
                 let x = left.max.x + 10.0;
@@ -230,15 +323,21 @@ impl App {
                         ui.set_max_width(w);
                         let k = hb.page.min(pages.len() - 1);
                         let (title, body) = &pages[k];
-                        if let Some((ch, _)) = chapters.iter().rev().find(|c| c.1 <= k) {
-                            ui.label(egui::RichText::new(ch.to_uppercase()).font(theme::font(8.8, W::Bold)).color(ACCENT));
-                        }
-                        ui.label(egui::RichText::new(title).font(theme::font(19.0, W::Bold)).color(TEXT));
+                        ui.label(egui::RichText::new(tx.t(CHAPTERS[hbpages::chapter_of(k)].name).to_uppercase()).font(theme::font(8.8, W::Bold)).color(ACCENT));
+                        ui.allocate_ui_with_layout(vec2(w, 26.0), Layout::right_to_left(Align::Center), |ui| {
+                            let act = hbpages::all().nth(k).map_or("", |p| p.open);
+                            if !act.is_empty() && crate::pagelook::button(ui, &tx.t("hb.open"), false, false, true).clicked() {
+                                run = Some(act);
+                            }
+                            ui.with_layout(Layout::left_to_right(Align::Center), |ui| ui.add(egui::Label::new(egui::RichText::new(title).font(theme::font(19.0, W::Bold)).color(TEXT)).truncate()));
+                        });
                         ui.add_space(6.0);
                         let y = ui.cursor().top();
                         ui.painter().hline(ui.cursor().left()..=ui.cursor().left() + w, y, egui::Stroke::new(1.0, BORDER));
                         ui.add_space(12.0);
-                        show_body(ui, body);
+                        if let Some(name) = show_body(ui, tx, &mut hb.pics, body, w) {
+                            hb.big = Some(name);
+                        }
                         // Zurück / Weiter wie im Buch
                         ui.add_space(4.0);
                         let y = ui.cursor().top();
@@ -246,11 +345,11 @@ impl App {
                         ui.add_space(8.0);
                         ui.allocate_ui_with_layout(vec2(w, 24.0), Layout::left_to_right(Align::Center), |ui| {
                             if k > 0 && ui.button(format!("← {}", pages[k - 1].0)).clicked() {
-                                hb.page = k - 1;
+                                hb.go(k - 1);
                             }
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 if k + 1 < pages.len() && ui.button(format!("{} →", pages[k + 1].0)).clicked() {
-                                    hb.page = k + 1;
+                                    hb.go(k + 1);
                                 }
                                 ui.label(egui::RichText::new(format!("{} / {}", k + 1, pages.len())).font(theme::font(9.6, W::Regular)).color(MUTED));
                             });
@@ -261,10 +360,49 @@ impl App {
                 // die ganze Fläche gehört dem Fenster (sonst schrumpft es auf den Inhalt)
                 ui.expand_to_include_rect(full);
             });
+        if hb.big.as_deref().is_some_and(|n| !hb.pics.big(ctx, tx, n)) {
+            hb.big = None;
+        }
+        hb.texts = Some((tx.lang.clone(), pages));
         if !open {
-            self.a2.hb.open = false;
+            hb.open = false;
+        }
+        if let Some(act) = run {
+            // die Werkzeuge gehören zur Entwurfs-Seite
+            if !act.contains(':') {
+                self.st.page = Page::Design;
+            }
+            self.run_action(ctx, act);
         }
     }
+}
+
+impl Handbook {
+    /// zu einer Seite blättern
+    fn go(&mut self, k: usize) {
+        self.page = k;
+        self.scroll = true;
+        self.pics.tidy();
+    }
+}
+
+/// Titel und fertiger Text aller Seiten
+fn texts_of(tx: &Texts) -> Vec<(String, String)> {
+    hbpages::all().map(|p| (fill_in(tx, &tx.t(&format!("hb.{}.title", p.id))).replace("**", ""), fill_in(tx, &tx.t(&format!("hb.{}.body", p.id))))).collect()
+}
+
+/// Kapitel im Inhaltsverzeichnis: Dreieck, Name, Zahl der Seiten
+fn chapter_row(ui: &mut egui::Ui, name: &str, n: usize, unfolded: bool) -> egui::Response {
+    let (r, resp) = ui.allocate_exact_size(vec2(LIST_W - 14.0, 22.0), egui::Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+    let col = if resp.hovered() { TEXT } else { MUTED };
+    let p = ui.painter();
+    let c = egui::pos2(r.min.x + 6.0, r.center().y);
+    let tri = if unfolded { [[-3.5, -2.0], [3.5, -2.0], [0.0, 3.0]] } else { [[-2.0, -3.5], [3.0, 0.0], [-2.0, 3.5]] };
+    p.add(egui::Shape::convex_polygon(tri.iter().map(|q| c + vec2(q[0], q[1])).collect(), col, egui::Stroke::NONE));
+    p.text(egui::pos2(r.min.x + 16.0, r.center().y), egui::Align2::LEFT_CENTER, name.to_uppercase(), theme::font(8.8, W::Bold), col);
+    p.text(egui::pos2(r.max.x - 4.0, r.center().y), egui::Align2::RIGHT_CENTER, n.to_string(), theme::font(8.8, W::Regular), MUTED);
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 #[cfg(test)]
@@ -308,10 +446,10 @@ mod tests {
         for lang in ["de", "en", "fr", "es", "it", "nl", "pl"] {
             let p = format!("{}/../src/i18n/lang/{lang}.json", env!("CARGO_MANIFEST_DIR"));
             let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
-            for k in ["hb.title", "hb.searchPh", "hb.none", "hb.btnTip", "hb.ch.basics", "hb.ch.design", "hb.ch.ops", "hb.ch.machine", "hb.ch.help"] {
+            for k in ["hb.title", "hb.searchPh", "hb.none", "hb.btnTip", "hb.open"].into_iter().chain(CHAPTERS.iter().map(|c| c.name)) {
                 assert!(v[k].as_str().is_some_and(|s| !s.is_empty()), "{lang} {k}");
             }
-            for page in PAGES {
+            for page in hbpages::all().map(|p| p.id) {
                 for part in ["title", "body"] {
                     let k = format!("hb.{page}.{part}");
                     assert!(v[&k].as_str().is_some_and(|s| s.len() > 3), "{lang} {k}");
@@ -319,5 +457,77 @@ mod tests {
                 assert!(!v[&format!("hb.{page}.body")].as_str().unwrap().contains('<'), "{lang} {page}: no HTML");
             }
         }
+    }
+
+    /// marks of a page: pictures, program texts, headings, bullets and steps
+    fn marks(body: &str) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for l in body.lines() {
+            if let Some(m) = marker(l) {
+                out.push(format!("![{m}]"));
+            } else if l.starts_with("## ") {
+                out.push("##".into());
+            } else if l.starts_with("- ") {
+                out.push("-".into());
+            } else if step(l).is_some() {
+                out.push("1.".into());
+            }
+        }
+        // die Reihenfolge der Namen im Satz darf je Sprache anders sein
+        let mut keys: Vec<String> = Vec::new();
+        for (a, z) in [("[[", "]]"), ("{{", "}}")] {
+            keys.extend(body.split(a).skip(1).filter_map(|r| r.split_once(z)).map(|(k, _)| format!("{a}{k}")));
+        }
+        keys.sort();
+        out.extend(keys);
+        out
+    }
+
+    /// Every language has the same pictures, headings, steps and program names on a page as the English one; every named
+    /// program text and picture exists, and bold marks come in pairs.
+    #[test]
+    fn the_same_marks_in_every_language() {
+        let en = Texts::new("en");
+        for lang in ["de", "en", "fr", "es", "it", "nl", "pl"] {
+            let tx = Texts::new(lang);
+            for p in hbpages::all() {
+                let k = format!("hb.{}.body", p.id);
+                let (body, want) = (tx.t(&k), marks(&en.t(&k)));
+                assert_eq!(marks(&body), want, "{lang} {k}");
+                for m in &want {
+                    if let Some(key) = m.strip_prefix("[[").or_else(|| m.strip_prefix("{{")) {
+                        assert!(tx.has_key(key), "{lang} {k}: no text {key}");
+                        assert!(!name_text(&tx, key).is_empty(), "{lang} {k}: {key} is empty");
+                    }
+                    if let Some(pic) = marker(m) {
+                        assert!(crate::hbpics::pic(pic).is_some(), "{k}: no picture {pic}");
+                    }
+                }
+                let full = fill_in(&tx, &body);
+                for l in full.lines() {
+                    assert!(l.matches("**").count() % 2 == 0 && !l.contains("****"), "{lang} {k}: bold marks in: {l}");
+                }
+                assert!(!full.contains("[[") && !full.contains("{{") && !full.contains("]]") && !full.contains("}}"), "{lang} {k}: open mark");
+            }
+        }
+    }
+
+    /// the button "open" of a page runs something that exists
+    #[test]
+    fn every_open_button_works() {
+        for p in hbpages::all().filter(|p| !p.open.is_empty()) {
+            let known = crate::cmdsearch::CMDS.contains(&p.open) || crate::cmdsearch::EXTRAS.iter().any(|(a, _)| *a == p.open);
+            assert!(known, "{}: {}", p.id, p.open);
+        }
+    }
+
+    #[test]
+    fn names_come_from_the_program() {
+        let tx = Texts::new("de");
+        assert_eq!(fill_in(&tx, "Mit [[tip.cmd.undo]] zurück, {{box.type.open}}."), "Mit **Rückgängig** zurück, Offene Kiste.");
+        assert_eq!(step("12. Los"), Some(("12", "Los")));
+        assert_eq!(step("a. Los"), None);
+        assert_eq!(hbpages::chapter_of(0), 0);
+        assert_eq!(hbpages::chapter_of(hbpages::all().count() - 1), CHAPTERS.len() - 1);
     }
 }

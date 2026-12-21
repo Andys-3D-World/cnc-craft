@@ -1,0 +1,645 @@
+//! BILDER IM HANDBUCH (handbook.rs): Eine Zeile `![name]` im Text einer Seite zeigt das Bild `name` aus dieser Tabelle.
+//! Drei Arten, und keine braucht viel Platz:
+//! - `Gens`: echte Teile aus den Generatoren, wie die Auswahl-Bilder (gens/thumbs.rs) beim Anzeigen gerechnet. Sie passen
+//!   immer zum Programm und zu jeder Sprache; die Namen darunter sind Texte des Programms.
+//! - `Art`: kleine Zeichnungen (hbart/*.svg, 640 breit), Beschriftung als Texte des Programms darüber gelegt.
+//! - `Shot`: Bilder vom Programm (hbart/*.webp), auf Deutsch und Englisch.
+//! Gerechnet und ausgepackt wird neben dem Fenster in einem eigenen Faden, nur für die Seite, die gerade offen ist.
+use crate::gens::thumbs::{self, View};
+use crate::texts::Texts;
+use crate::theme::{self, BG_INPUT, BORDER, MUTED, TEXT, W};
+use eframe::egui::{self, vec2, Color32, ColorImage, Rect, Sense, Stroke, StrokeKind};
+use std::collections::HashMap;
+use std::sync::mpsc::{channel, Receiver, Sender};
+
+/// ein gerechnetes Bild: Generator, Werte (über den Vorgaben), Ansicht, Text darunter ("" = keiner)
+pub struct Cell(pub &'static str, pub &'static str, pub View, pub &'static str);
+
+pub enum Pic {
+    /// Bilder nebeneinander: Spalten, Höhe durch Breite
+    Gens(usize, f32, &'static [Cell]),
+    /// Liste: links das Bild, rechts Name und Erklärung (Textschlüssel); leerer Generator = Zwischenüberschrift
+    List(&'static [(Cell, &'static str)]),
+    /// Zeichnung 640 breit: Höhe, SVG, Beschriftungen (Mitte x, y, Textschlüssel); höchstens zwei Zeilen je Text
+    Art(f32, &'static str, &'static [(f32, f32, &'static str)]),
+    /// Bild vom Programm: Deutsch, Englisch
+    #[allow(dead_code)]
+    Shot(&'static [u8], &'static [u8]),
+}
+
+use View::{Flat, Part, Solid, Stack};
+
+const fn c(gen: &'static str, json: &'static str, view: View, label: &'static str) -> Cell {
+    Cell(gen, json, view, label)
+}
+
+macro_rules! box_type {
+    ($k:literal, $json:literal) => {
+        (Cell("boxgen", $json, Solid, concat!("box.type.", $k)), concat!("box.tdesc.", $k))
+    };
+}
+const fn head(key: &'static str) -> (Cell, &'static str) {
+    (Cell("", "", Flat, key), "")
+}
+
+/// alle Bilder nach Namen
+static PICS: &[(&str, Pic)] = &[
+    // ---- Zeichnungen
+    ("flow", Pic::Art(134.0, include_str!("hbart/flow.svg"), &[(64.0, 114.0, "nav.cam"), (192.0, 114.0, "hb.l.op"), (320.0, 114.0, "nav.sim"), (448.0, 114.0, "rp.origin"), (576.0, 114.0, "rp.start")])),
+    ("shapes", Pic::Art(116.0, include_str!("hbart/shapes.svg"), &[(40.0, 96.0, "tip.tool.line"), (120.0, 96.0, "tip.tool.rect"), (200.0, 96.0, "tip.tool.circle"), (280.0, 96.0, "tip.tool.ellipse"), (360.0, 96.0, "tip.tool.polygon"), (440.0, 96.0, "tip.tool.star"), (520.0, 96.0, "tip.tool.slot"), (600.0, 96.0, "tip.tool.ring")])),
+    ("snaps", Pic::Art(132.0, include_str!("hbart/snaps.svg"), &[(53.3, 112.0, "snap.point"), (160.0, 112.0, "snap.mid"), (266.7, 112.0, "snap.center"), (373.3, 112.0, "snap.int"), (480.0, 112.0, "snap.perp"), (586.7, 112.0, "snap.tan")])),
+    ("bools", Pic::Art(128.0, include_str!("hbart/bools.svg"), &[(80.0, 108.0, "tip.cmd.boolUnion"), (240.0, 108.0, "tip.cmd.boolSubtract"), (400.0, 108.0, "tip.cmd.boolIntersect"), (560.0, 108.0, "tip.cmd.splitByLine")])),
+    ("corners", Pic::Art(128.0, include_str!("hbart/corners.svg"), &[(80.0, 108.0, "ops.filletRound"), (240.0, 108.0, "ops.kind.chamfer"), (400.0, 108.0, "tip.cmd.dogbone"), (560.0, 108.0, "tip.cmd.offset")])),
+    ("texts", Pic::Art(136.0, include_str!("hbart/texts.svg"), &[(80.0, 116.0, "tip.cmd.textOnPath"), (240.0, 116.0, "tip.cmd.textInShape"), (400.0, 116.0, "tip.cmd.centreLine"), (560.0, 116.0, "text.cat.stencil")])),
+    ("copies", Pic::Art(128.0, include_str!("hbart/copies.svg"), &[(80.0, 108.0, "array.grid"), (240.0, 108.0, "array.polar"), (400.0, 108.0, "tip.cmd.copiesOnPath"), (560.0, 108.0, "tip.cmd.patternFill")])),
+    ("cleanup", Pic::Art(138.0, include_str!("hbart/cleanup.svg"), &[(80.0, 118.0, "tip.cmd.heal"), (240.0, 118.0, "tip.cmd.joinLines"), (400.0, 118.0, "tip.cmd.dedupe"), (560.0, 118.0, "tip.cmd.simplify")])),
+    ("nesting", Pic::Art(160.0, include_str!("hbart/nesting.svg"), &[])),
+    ("photopart", Pic::Art(148.0, include_str!("hbart/photopart.svg"), &[])),
+    ("beds", Pic::Art(146.0, include_str!("hbart/beds.svg"), &[(106.7, 126.0, "mode.mill"), (320.0, 126.0, "mode.laser"), (533.3, 126.0, "mode.plasma")])),
+    ("seams", Pic::Art(122.0, include_str!("hbart/seams.svg"), &[(106.7, 102.0, "seam.joint.puzzle"), (320.0, 102.0, "seam.joint.finger"), (533.3, 102.0, "seam.joint.butt")])),
+    ("nodes", Pic::Art(166.0, include_str!("hbart/nodes.svg"), &[])),
+    ("modes", Pic::Art(140.0, include_str!("hbart/modes.svg"), &[(80.0, 120.0, "rp.modeOutside"), (240.0, 120.0, "rp.modeInside"), (400.0, 120.0, "rp.modeOnLine"), (560.0, 120.0, "rp.modePocket")])),
+    ("depth", Pic::Art(182.0, include_str!("hbart/depth.svg"), &[(143.0, 162.0, "lib.colStepz"), (401.0, 162.0, "rp.tabsTitle"), (559.0, 162.0, "rp.skin")])),
+    ("pockets", Pic::Art(134.0, include_str!("hbart/pockets.svg"), &[(106.7, 114.0, "rp.pocketParallel"), (320.0, 114.0, "rp.pocketContour"), (533.3, 114.0, "rp.pocketAdaptive")])),
+    ("vcarve", Pic::Art(186.0, include_str!("hbart/vcarve.svg"), &[(140.0, 166.0, "rp.modeVcarve"), (433.0, 166.0, "rp.inlay")])),
+    ("leads", Pic::Art(152.0, include_str!("hbart/leads.svg"), &[(160.0, 132.0, "rp.modeOutside"), (450.0, 132.0, "rp.modeInside")])),
+    ("laserkinds", Pic::Art(136.0, include_str!("hbart/laserkinds.svg"), &[(80.0, 116.0, "laser.mode.line"), (240.0, 116.0, "laser.mode.fill"), (400.0, 116.0, "laser.mode.fill+line"), (560.0, 116.0, "eng.title")])),
+    ("rough", Pic::Art(164.0, include_str!("hbart/rough.svg"), &[(160.0, 144.0, "c3d.rough"), (480.0, 144.0, "c3d.finish")])),
+    ("twosided", Pic::Art(150.0, include_str!("hbart/twosided.svg"), &[(108.0, 130.0, "two.front"), (532.0, 130.0, "two.back")])),
+    ("rotary", Pic::Art(142.0, include_str!("hbart/rotary.svg"), &[])),
+    ("lathe", Pic::Art(156.0, include_str!("hbart/lathe.svg"), &[])),
+    ("zero", Pic::Art(184.0, include_str!("hbart/zero.svg"), &[])),
+    ("probe", Pic::Art(178.0, include_str!("hbart/probe.svg"), &[(109.0, 158.0, "pr.plateTitle"), (356.0, 158.0, "xyp.kind.outer"), (536.0, 158.0, "xyp.kind.hole")])),
+    ("heightmap", Pic::Art(176.0, include_str!("hbart/heightmap.svg"), &[])),
+    ("cutters", Pic::Art(146.0, include_str!("hbart/cutters.svg"), &[(53.3, 126.0, "tl.type.endmill"), (160.0, 126.0, "tl.type.ball"), (266.7, 126.0, "tl.type.vbit"), (373.3, 126.0, "tl.type.taper"), (480.0, 126.0, "tl.type.drill"), (586.7, 126.0, "tl.type.facemill")])),
+    ("knife", Pic::Art(160.0, include_str!("hbart/knife.svg"), &[(160.0, 140.0, "plt.knifeOffset"), (456.0, 140.0, "plt.swivel")])),
+    (
+        "gens",
+        Pic::Gens(
+            4,
+            1.0,
+            &[
+                c("boxgen", r#"{"type":"chest","w":150,"d":100,"h":110}"#, Solid, "box.title"),
+                c("shapeBox", r#"{"kind":"heart"}"#, Solid, "fbx.title"),
+                c("birdhouse", "{}", Solid, "bh.title"),
+                c("gear", r#"{"kind":"spur"}"#, Flat, "gear.title"),
+                c("mandala", r#"{"rings":4}"#, Flat, "mand.title"),
+                c("ornament", r#"{"theme":"all","shape":"ball","deco":"stars","text":""}"#, Part(0), "orn.title"),
+                c("standee", r#"{"text":""}"#, Part(0), "ds.title"),
+                c("puzzle", r#"{"w":100,"h":80,"cols":5,"rows":4}"#, Flat, "pz.title"),
+            ],
+        ),
+    ),
+    (
+        "box",
+        Pic::Gens(2, 0.72, &[c("boxgen", r#"{"w":140,"d":100,"h":70}"#, Solid, "box.view.3d"), c("boxgen", r#"{"w":140,"d":100,"h":70}"#, Flat, "box.view.flat")]),
+    ),
+    (
+        "boxtypes",
+        Pic::List(&[
+            head("box.group.plain"),
+            box_type!("closed", r#"{"type":"closed","h":80}"#),
+            box_type!("open", r#"{"type":"open","h":80}"#),
+            box_type!("handle", r#"{"type":"handle","h":80}"#),
+            box_type!("planter", r#"{"type":"planter","h":80}"#),
+            box_type!("scoop", r#"{"type":"scoop","h":80}"#),
+            box_type!("file", r#"{"type":"file","w":90,"d":180,"h":230}"#),
+            box_type!("bin", r#"{"type":"bin","w":100,"d":160,"h":100}"#),
+            head("box.group.lids"),
+            box_type!("lidbox", r#"{"type":"lidbox","h":80}"#),
+            box_type!("pulltop", r#"{"type":"pulltop","h":80}"#),
+            box_type!("slide", r#"{"type":"slide","h":80}"#),
+            box_type!("hingetop", r#"{"type":"hingetop","h":80}"#),
+            box_type!("hingeduo", r#"{"type":"hingeduo","h":80}"#),
+            box_type!("chest", r#"{"type":"chest","w":150,"d":100,"h":110}"#),
+            head("box.group.inside"),
+            box_type!("tray", r#"{"type":"tray","h":50}"#),
+            box_type!("traylid", r#"{"type":"traylid","h":50}"#),
+            box_type!("jewel", r#"{"type":"jewel","h":60}"#),
+            box_type!("drawer", r#"{"type":"drawer","h":60}"#),
+            box_type!("cabinet", r#"{"type":"cabinet","w":160,"d":100,"h":160}"#),
+            box_type!("kit", r#"{"type":"kit","w":260,"d":140,"h":220,"rows":3,"cols":2,"cells":"ddodlr"}"#),
+            box_type!("shelf", r#"{"type":"shelf","w":160,"d":80,"h":160}"#),
+            box_type!("slidebook", r#"{"type":"slidebook","w":120,"d":160,"h":45}"#),
+            head("box.group.round"),
+            box_type!("flex", r#"{"type":"flex","h":60}"#),
+            box_type!("flexcup", r#"{"type":"flexcup","w":80,"d":80,"h":100}"#),
+            box_type!("hex", r#"{"type":"hex","h":80}"#),
+            head("box.group.special"),
+            box_type!("lantern", r#"{"type":"lantern","w":100,"d":100,"h":140}"#),
+            box_type!("coin", r#"{"type":"coin","h":90}"#),
+            box_type!("tissue", r#"{"type":"tissue","w":230,"d":120,"h":80}"#),
+            box_type!("bird", r#"{"type":"bird","w":120,"d":120,"h":200}"#),
+            box_type!("dice", r#"{"type":"dice","w":90,"d":90,"h":200}"#),
+            box_type!("money", r#"{"type":"money","w":170,"d":90}"#),
+        ]),
+    ),
+    (
+        "boxextra",
+        Pic::Gens(
+            4,
+            0.9,
+            &[
+                c("boxgen", r#"{"type":"closed","w":140,"d":100,"h":70,"pattern":"winter","patternOn":"all"}"#, Solid, "box.pat"),
+                c("boxgen", r#"{"type":"closed","w":140,"d":100,"h":70,"window":true,"windowRim":14}"#, Solid, "box.window"),
+                c("boxgen", r#"{"type":"open","w":150,"d":110,"h":60,"insCols":3,"insRows":2}"#, Solid, "gen.sec.insert"),
+                c("boxgen", r#"{"type":"lidbox","w":140,"d":100,"h":70,"lidGrip":"bar"}"#, Solid, "box.lidGrip"),
+                c("boxgen", r#"{"type":"open","w":140,"d":100,"h":70,"base":"feet"}"#, Solid, "box.base.feet"),
+                c("boxgen", r#"{"type":"open","w":140,"d":100,"h":70,"base":"plinth"}"#, Solid, "box.base.plinth"),
+                c("boxgen", r#"{"type":"open","w":140,"d":100,"h":70,"card":true}"#, Solid, "box.card"),
+                c("boxgen", r#"{"type":"closed","w":140,"d":100,"h":70,"pattern":"love","patternOn":"lid"}"#, Solid, "box.patMid"),
+            ],
+        ),
+    ),
+    (
+        "boxkit",
+        Pic::Gens(
+            3,
+            1.0,
+            &[
+                c("boxgen", r#"{"type":"kit","w":260,"d":140,"h":260,"rows":4,"cols":3,"cells":"dddddddddddd"}"#, Solid, "box.ex.screws"),
+                c("boxgen", r#"{"type":"kit","w":260,"d":120,"h":240,"rows":3,"cols":2,"cells":"oooooo","lip":20}"#, Solid, "box.ex.spices"),
+                c("boxgen", r#"{"type":"kit","w":260,"d":140,"h":260,"rows":2,"cols":2,"cells":"ddlr","base":"plinth","top":"hinge","toph":60}"#, Solid, "box.ex.doors"),
+            ],
+        ),
+    ),
+    (
+        "shapebox",
+        Pic::Gens(
+            4,
+            0.9,
+            &[
+                c("shapeBox", r#"{"kind":"heart"}"#, Solid, "orn.shape.heart"),
+                c("shapeBox", r#"{"kind":"star","w":150,"d":150}"#, Solid, "orn.shape.star"),
+                c("shapeBox", r#"{"kind":"hexagon"}"#, Solid, "fbx.shape.hexagon"),
+                c("shapeBox", r#"{"kind":"oval"}"#, Solid, "fbx.shape.oval"),
+            ],
+        ),
+    ),
+    ("foldbox", Pic::Gens(2, 1.0, &[c("foldBox", r#"{"style":"tuck"}"#, Flat, "fold.style.tuck"), c("foldBox", r#"{"style":"tray","width":100,"depth":70,"height":30}"#, Flat, "fold.style.tray")])),
+    ("divider", Pic::Gens(2, 0.8, &[c("divider", r#"{"cols":4,"rows":3,"outer":"none"}"#, Flat, "div.outer.none"), c("divider", r#"{"cols":4,"rows":3,"outer":"tray"}"#, Flat, "div.outer.tray")])),
+    ("shelf", Pic::Gens(1, 0.6, &[c("shelf", "{}", Flat, "")])),
+    (
+        "birdhouse",
+        Pic::Gens(
+            4,
+            1.1,
+            &[
+                c("birdhouse", "{}", Solid, "bh.kind.nest"),
+                c("birdhouse", r#"{"kind":"ornament"}"#, Solid, "bh.kind.ornament"),
+                c("birdhouse", r#"{"kind":"ornament","ornament":{"kind":"ornament","w":40.0,"d":34.0,"h":32.0,"t":3.0,"finger":8.0,"kerf":0.1,"pitch":45.0,"overhang":4.0,"hole":16.0,"perch":false,"drain":false,"vent":false,"hang":false,"door":false,"entrance":"heart","hanger":"heart","base":"round","frame":true,"baseMargin":5.0,"roofTabs":true,"roofEdge":"waves","edgeCount":0.0}}"#, Solid, "bh.entrance.heart"),
+                c("birdhouse", r#"{"kind":"ornament","ornament":{"kind":"ornament","w":40.0,"d":34.0,"h":32.0,"t":3.0,"finger":8.0,"kerf":0.1,"pitch":50.0,"overhang":4.0,"hole":16.0,"perch":false,"drain":false,"vent":false,"hang":false,"door":false,"entrance":"star","hanger":"star","base":"flower","frame":true,"baseMargin":6.0,"roofTabs":true,"roofEdge":"points","edgeCount":0.0}}"#, Solid, "bh.entrance.star"),
+            ],
+        ),
+    ),
+    (
+        "candy",
+        Pic::Gens(3, 1.0, &[
+            c("candyHolder", r#"{"theme":"all","build":"layers","shape":"heart"}"#, Part(0), "ch.build.layers"),
+            c("candyHolder", r#"{"theme":"all","build":"layers","shape":"ball","topper":"bow","count":1}"#, Part(0), "orn.topper.bow"),
+            c("candyHolder", r#"{"theme":"all","build":"flex","shape":"ball"}"#, Flat, "ch.build.flex"),
+        ]),
+    ),
+    (
+        "ornament",
+        Pic::Gens(4, 1.0, &[
+            c("ornament", r#"{"theme":"all","shape":"ball","deco":"stars","border":true,"text":""}"#, Part(0), "orn.shape.ball"),
+            c("ornament", r#"{"theme":"all","shape":"tree","text":"","deco":"flakes"}"#, Part(0), "orn.shape.tree"),
+            c("ornament", r#"{"theme":"all","shape":"egg","text":"","deco":"flowers"}"#, Part(0), "orn.shape.egg"),
+            c("ornament", r#"{"theme":"all","shape":"pumpkin","text":"","deco":"bats"}"#, Part(0), "orn.shape.pumpkin"),
+            c("ornament", r#"{"theme":"all","shape":"heart","text":"Anna"}"#, Part(0), "orn.inner.engrave"),
+            c("ornament", r#"{"theme":"all","shape":"ball","text":"Ben","inner":"band"}"#, Part(0), "orn.inner.band"),
+            c("ornament", r#"{"theme":"all","shape":"bell","text":"","layers":2,"scene":"village"}"#, Stack, "orn.layers.2"),
+            c("ornament", r#"{"theme":"all","shape":"ball","text":"","topper":"bow","deco":"dots"}"#, Part(0), "orn.topper"),
+        ]),
+    ),
+    (
+        "slotorn",
+        Pic::Gens(4, 1.0, &[
+            c("slotOrnament", r#"{"theme":"all","shape":"snowflake"}"#, Part(0), "orn.shape.snowflake"),
+            c("slotOrnament", r#"{"theme":"all","shape":"tree"}"#, Part(0), "orn.shape.tree"),
+            c("slotOrnament", r#"{"theme":"all","shape":"star"}"#, Part(0), "orn.shape.star"),
+            c("slotOrnament", r#"{"theme":"all","shape":"tree"}"#, Flat, "so.create"),
+        ]),
+    ),
+    (
+        "layerorn",
+        Pic::Gens(4, 1.0, &[
+            c("layerOrnament", r#"{"theme":"all","shape":"ball","scene":"village"}"#, Stack, "orn.scene.village"),
+            c("layerOrnament", r#"{"theme":"all","shape":"globe","scene":"snowmen"}"#, Stack, "lo.scene.snowmen"),
+            c("layerOrnament", r#"{"theme":"all","shape":"egg","scene":"bunnies"}"#, Stack, "lo.scene.bunnies"),
+            c("layerOrnament", r#"{"theme":"all","shape":"arch","scene":"beach"}"#, Stack, "lo.scene.beach"),
+        ]),
+    ),
+    (
+        "shadowbox",
+        Pic::Gens(4, 1.1, &[
+            c("shadowBox", r#"{"theme":"all","shape":"arch","scene":"village"}"#, Stack, "orn.scene.village"),
+            c("shadowBox", r#"{"theme":"all","shape":"tree","scene":"gifts"}"#, Stack, "orn.scene.gifts"),
+            c("shadowBox", r#"{"theme":"all","shape":"arch","scene":"summer"}"#, Stack, "orn.scene.summer"),
+            c("shadowBox", r#"{"theme":"all","shape":"arch","scene":"halloween"}"#, Stack, "orn.scene.halloween"),
+        ]),
+    ),
+    (
+        "standee",
+        Pic::Gens(5, 1.0, &[
+            c("standee", r#"{"occasion":"valentine","frame":null,"figure":null,"deco":null}"#, Part(0), "ds.occ.valentine"),
+            c("standee", r#"{"occasion":"wedding","frame":null,"figure":null,"deco":null}"#, Part(0), "ds.occ.wedding"),
+            c("standee", r#"{"occasion":"birthday","frame":null,"figure":null,"deco":null}"#, Part(0), "ds.occ.birthday"),
+            c("standee", r#"{"occasion":"christmas","frame":null,"figure":null,"deco":null}"#, Part(0), "ds.occ.christmas"),
+            c("standee", r#"{"occasion":"easter","frame":null,"figure":null,"deco":null}"#, Part(0), "ds.occ.easter"),
+            c("standee", r#"{"occasion":"baby","frame":null,"figure":null,"deco":null}"#, Part(0), "ds.occ.baby"),
+            c("standee", r#"{"occasion":"school","frame":null,"figure":null,"deco":null}"#, Part(0), "ds.occ.school"),
+            c("standee", r#"{"occasion":"halloween","frame":null,"figure":null,"deco":null}"#, Part(0), "ds.occ.halloween"),
+            c("standee", r#"{"occasion":"home","frame":null,"figure":null,"deco":null}"#, Part(0), "ds.occ.home"),
+            c("standee", r#"{"occasion":"anniversary","frame":null,"figure":null,"deco":null}"#, Part(0), "ds.occ.anniversary"),
+        ]),
+    ),
+    (
+        "family",
+        Pic::Gens(3, 0.9, &[
+            c("family", r#"{"layout":"branch"}"#, Flat, "fam.layout.branch"),
+            c("family", r#"{"layout":"joined","motif":"heart"}"#, Flat, "fam.layout.joined"),
+            c("family", r#"{"layout":"tree","size":160}"#, Flat, "fam.layout.tree"),
+        ]),
+    ),
+    (
+        "topper",
+        Pic::Gens(4, 1.3, &[
+            c("letterTopper", r#"{"text":"M"}"#, Flat, "lt.mount.stick"),
+            c("letterTopper", r#"{"text":"7","shape":"circle","edge":"spikes","w":60}"#, Flat, "lt.edge.spikes"),
+            c("letterTopper", r#"{"text":"L","shape":"heart","edge":"plain","w":60,"mount":"hole"}"#, Flat, "lt.mount.hole"),
+            c("letterTopper", r#"{"text":"B","shape":"hexagon","edge":"beads","w":60,"mount":"garland"}"#, Flat, "lt.mount.garland"),
+        ]),
+    ),
+    ("tiles", Pic::Gens(1, 0.4, &[c("wordTiles", r#"{"words":"Emma\nMax\nMila","line1":"Familie","line2":"2026"}"#, Flat, "")])),
+    (
+        "names",
+        Pic::Gens(2, 0.42, &[
+            c("nameGen", r#"{"text":"Emma","connect":"baseline"}"#, Flat, "ng.con.baseline"),
+            c("nameGen", r#"{"text":"Emma","connect":"outline","syms":[]}"#, Flat, "ng.con.outline"),
+        ]),
+    ),
+    ("birth", Pic::Gens(2, 1.0, &[c("birth", r#"{"name":"Milo"}"#, Flat, ""), c("birth", r#"{"name":"Anna","motifs":["flower","butterfly"]}"#, Flat, "")])),
+    (
+        "mandala",
+        Pic::Gens(4, 1.0, &[
+            c("mandala", r#"{"edge":"petals","center":"flower"}"#, Flat, "mand.edge.petals"),
+            c("mandala", r#"{"edge":"zigzag","center":"star","motif":"diamond"}"#, Flat, "mand.edge.zigzag"),
+            c("mandala", r#"{"edge":"lace","center":"dots","motif":"drop"}"#, Flat, "mand.edge.lace"),
+            c("mandala", r#"{"edge":"round","center":"hole","motif":"arch"}"#, Flat, "mand.edge.round"),
+        ]),
+    ),
+    (
+        "puzzle",
+        Pic::Gens(4, 0.85, &[
+            c("puzzle", r#"{"w":100,"h":80,"cols":5,"rows":4,"shape":"rect"}"#, Flat, "pz.shape.rect"),
+            c("puzzle", r#"{"w":100,"h":80,"cols":5,"rows":4,"shape":"rounded"}"#, Flat, "pz.shape.rounded"),
+            c("puzzle", r#"{"w":100,"h":80,"cols":5,"rows":4,"shape":"oval"}"#, Flat, "pz.shape.oval"),
+            c("puzzle", r#"{"w":100,"h":85,"cols":5,"rows":4,"shape":"heart"}"#, Flat, "pz.shape.heart"),
+        ]),
+    ),
+    (
+        "gear",
+        Pic::Gens(4, 1.0, &[
+            c("gear", r#"{"kind":"spur"}"#, Flat, "gear.kind.spur"),
+            c("gear", r#"{"kind":"rack"}"#, Flat, "gear.kind.rack"),
+            c("gear", r#"{"kind":"pulley"}"#, Flat, "gear.kind.pulley"),
+            c("gear", r#"{"kind":"sprocket"}"#, Flat, "gear.kind.sprocket"),
+        ]),
+    ),
+    (
+        "hinge",
+        Pic::Gens(3, 0.85, &[
+            c("hinge", r#"{"pattern":"lines","width":50,"height":40,"length":34,"spacing":3,"cut":12}"#, Flat, "hinge.pattern.lines"),
+            c("hinge", r#"{"pattern":"wave","width":50,"height":40,"length":34,"spacing":3,"cut":12}"#, Flat, "hinge.pattern.wave"),
+            c("hinge", r#"{"pattern":"slots","width":50,"height":40,"length":34,"spacing":3,"cut":12}"#, Flat, "hinge.pattern.slots"),
+        ]),
+    ),
+    (
+        "joint",
+        Pic::Gens(2, 0.6, &[
+            c("joint", r#"{"kind":"finger","tool":4}"#, Flat, "joint.kind.finger"),
+            c("joint", r#"{"kind":"dovetail"}"#, Flat, "joint.kind.dovetail"),
+        ]),
+    ),
+    (
+        "vent",
+        Pic::Gens(4, 1.0, &[
+            c("vent", r#"{"width":80,"height":80,"pattern":"hex","size":9}"#, Flat, "vent.pattern.hex"),
+            c("vent", r#"{"width":80,"height":80,"pattern":"round","shape":"circle","size":7}"#, Flat, "vent.pattern.round"),
+            c("vent", r#"{"width":80,"height":80,"pattern":"square","size":8}"#, Flat, "vent.pattern.square"),
+            c("vent", r#"{"width":80,"height":80,"pattern":"slot","size":6}"#, Flat, "vent.pattern.slot"),
+        ]),
+    ),
+    (
+        "scale",
+        Pic::Gens(3, 0.9, &[
+            c("scale", r#"{"kind":"clock"}"#, Flat, "scale.kind.clock"),
+            c("scale", r#"{"kind":"protractor"}"#, Flat, "scale.kind.protractor"),
+            c("scale", r#"{"kind":"ruler","length":80}"#, Flat, "scale.kind.ruler"),
+        ]),
+    ),
+    (
+        "qr",
+        Pic::Gens(3, 0.9, &[
+            c("qrCode", "{}", Flat, "qr.kind.qr"),
+            c("qrCode", r#"{"kind":"code128","text":"CNC-2026","size":50,"height":25}"#, Flat, "qr.kind.code128"),
+            c("qrCode", r#"{"kind":"ean13","text":"400638133393","size":45,"height":25}"#, Flat, "qr.kind.ean13"),
+        ]),
+    ),
+    (
+        "small",
+        Pic::Gens(3, 0.8, &[
+            c("label", r#"{"text":"Werkstatt"}"#, Flat, "tip.cmd.label"),
+            c("keychain", r#"{"text":"Anna"}"#, Flat, "tip.cmd.keychain"),
+            c("frame", r#"{"photoW":60,"photoH":80,"style":"petals"}"#, Part(0), "tip.cmd.frame"),
+        ]),
+    ),
+    (
+        "ownparts",
+        Pic::Gens(4, 0.9, &[
+            c("own", r#"{"id":"boltcircle"}"#, Flat, "tpl.part.boltcircle"),
+            c("own", r#"{"id":"corners"}"#, Flat, "tpl.part.corners"),
+            c("own", r#"{"id":"panel"}"#, Flat, "tpl.part.panel"),
+            c("own", r#"{"id":"polyframe"}"#, Flat, "tpl.part.polyframe"),
+            c("own", r#"{"id":"slot"}"#, Flat, "tpl.part.slot"),
+            c("own", r#"{"id":"belt"}"#, Flat, "tpl.part.belt"),
+            c("own", r#"{"id":"wheel"}"#, Flat, "tpl.part.wheel"),
+            c("own", r#"{"id":"clamp"}"#, Flat, "tpl.part.clamp"),
+            c("own", r#"{"id":"clamp2"}"#, Flat, "tpl.part.clamp2"),
+            c("own", r#"{"id":"tongue"}"#, Flat, "tpl.part.tongue"),
+            c("own", r#"{"id":"dome"}"#, Flat, "tpl.part.dome"),
+            c("own", r#"{"id":"archwindow"}"#, Flat, "tpl.part.archwindow"),
+            c("own", r#"{"id":"scurve"}"#, Flat, "tpl.part.scurve"),
+            c("own", r#"{"id":"spiral"}"#, Flat, "tpl.part.spiral"),
+            c("own", r#"{"id":"board"}"#, Flat, "tpl.part.board"),
+            c("own", r#"{"id":"ratchet"}"#, Flat, "tpl.part.ratchet"),
+            c("own", r#"{"id":"camclamp"}"#, Flat, "tpl.part.camclamp"),
+            c("own", r#"{"id":"bowtie"}"#, Flat, "tpl.part.bowtie"),
+            c("own", r#"{"id":"track"}"#, Flat, "tpl.part.track"),
+            c("own", r#"{"id":"maze"}"#, Flat, "tpl.part.maze"),
+            c("own", r#"{"id":"spiro"}"#, Flat, "tpl.part.spiro"),
+            c("own", r#"{"id":"clockgear"}"#, Flat, "tpl.part.clockgear"),
+            c("own", r#"{"id":"escapement"}"#, Flat, "tpl.part.escapement"),
+            c("own", r#"{"id":"mounts"}"#, Flat, "tpl.part.mounts"),
+        ]),
+    ),
+];
+
+/// Bild zu einem Namen
+#[cfg(test)]
+pub fn pic(name: &str) -> Option<&'static Pic> {
+    PICS.iter().find(|(n, _)| *n == name).map(|(_, p)| p)
+}
+/// Name in einer Zeile `![name]`
+pub fn marker(line: &str) -> Option<&str> {
+    line.trim().strip_prefix("![")?.strip_suffix(']')
+}
+
+/// Höchstzahl gehaltener Texturen; darüber wird beim Blättern aufgeräumt
+const KEEP: usize = 90;
+
+type Key = (&'static str, usize);
+/// Fertige Bilder und laufende Aufträge (`None` = wird gerechnet, `Some(None)` = kein Bild)
+pub struct Pics {
+    tex: HashMap<Key, Option<Option<egui::TextureHandle>>>,
+    send: Sender<(Key, Option<ColorImage>)>,
+    get: Receiver<(Key, Option<ColorImage>)>,
+}
+impl Default for Pics {
+    fn default() -> Self {
+        let (send, get) = channel();
+        Pics { tex: HashMap::new(), send, get }
+    }
+}
+
+fn webp(bytes: &[u8]) -> Option<ColorImage> {
+    let img = image::load_from_memory_with_format(bytes, image::ImageFormat::WebP).ok()?.to_rgba8();
+    let size = [img.width() as usize, img.height() as usize];
+    Some(ColorImage::from_rgba_unmultiplied(size, img.as_raw()))
+}
+/// Zeichnung mit ihren Grundfarben (Linien hell, Flächen Holz und Metall)
+fn art(h: f32, svg: &str, w: u32) -> Option<ColorImage> {
+    crate::icons::raster_rect(svg, 640.0, w, (w as f32 * h / 640.0).round() as u32)
+}
+/// Platz für eine Beschriftung: bis zur Mitte zwischen ihr und der nächsten auf gleicher Höhe, sonst bis zum Rand
+fn label_width(labels: &[(f32, f32, &str)], i: usize) -> f32 {
+    let (x, y, _) = labels[i];
+    let near = labels.iter().enumerate().filter(|(k, l)| *k != i && (l.1 - y).abs() < 30.0).map(|(_, l)| (l.0 - x).abs());
+    near.fold(2.0 * x.min(640.0 - x), f32::min) - 8.0
+}
+
+impl Pics {
+    /// beim Wechsel der Seite: alte Bilder loslassen, wenn es zu viele werden
+    pub fn tidy(&mut self) {
+        if self.tex.len() > KEEP {
+            self.tex.retain(|_, t| t.is_none());
+        }
+    }
+    /// fehlende Bilder in einem eigenen Faden rechnen
+    fn order(&mut self, ctx: &egui::Context, jobs: Vec<(Key, Box<dyn FnOnce() -> Option<ColorImage> + Send>)>) {
+        let jobs: Vec<_> = jobs.into_iter().filter(|(k, _)| !self.tex.contains_key(k)).collect();
+        if jobs.is_empty() {
+            return;
+        }
+        for (k, _) in &jobs {
+            self.tex.insert(*k, None);
+        }
+        let (send, ctx) = (self.send.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            for (k, f) in jobs {
+                let img = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or(None);
+                if send.send((k, img)).is_err() {
+                    return;
+                }
+                ctx.request_repaint();
+            }
+        });
+    }
+    fn receive(&mut self, ctx: &egui::Context) {
+        while let Ok((k, img)) = self.get.try_recv() {
+            let t = img.map(|i| ctx.load_texture(format!("hb-{}-{}", k.0, k.1), i, egui::TextureOptions::LINEAR));
+            self.tex.insert(k, Some(t));
+        }
+    }
+    fn paint(&self, p: &egui::Painter, k: Key, r: Rect) {
+        if let Some(Some(Some(t))) = self.tex.get(&k) {
+            p.image(t.id(), r, Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)), Color32::WHITE);
+        }
+    }
+
+    /// Bild `name` in der Breite `w` zeigen; `true` = angeklickt (Bilder vom Programm: groß zeigen)
+    pub fn show(&mut self, ui: &mut egui::Ui, tx: &Texts, name: &str, w: f32) -> bool {
+        let Some((id, pic)) = PICS.iter().find(|(n, _)| *n == name).map(|(n, p)| (*n, p)) else { return false };
+        let ctx = ui.ctx().clone();
+        self.receive(&ctx);
+        let sharp = ctx.pixels_per_point().clamp(1.0, 2.0);
+        ui.add_space(4.0);
+        let mut hit = false;
+        match pic {
+            Pic::Gens(cols, aspect, cells) => {
+                const GAP: f32 = 8.0;
+                let side = ((w - (*cols as f32 - 1.0) * GAP) / *cols as f32).floor();
+                let named = cells.iter().any(|c| !c.3.is_empty());
+                let (iw, ih) = (side - 12.0, (side - 12.0) * aspect);
+                let px = (iw * sharp).round() as u32;
+                self.order(&ctx, cells.iter().enumerate().map(|(i, c)| ((id, i), cell_job(c, *aspect, px))).collect());
+                for (row, chunk) in cells.chunks(*cols).enumerate() {
+                    // Höhe der Namen: die höchste der Reihe
+                    let names: Vec<_> = chunk.iter().map(|c| ui.painter().layout(name_of(tx, c.3), theme::font(9.8, W::Regular), MUTED, side - 8.0)).collect();
+                    let nh = names.iter().map(|g| g.size().y).fold(0.0, f32::max);
+                    let h = ih + 12.0 + if named { nh + 6.0 } else { 0.0 };
+                    let (r, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
+                    for (i, g) in names.into_iter().enumerate() {
+                        let card = Rect::from_min_size(r.min + vec2(i as f32 * (side + GAP), 0.0), vec2(side, h));
+                        ui.painter().rect(card, 7, BG_INPUT, Stroke::new(1.0, BORDER), StrokeKind::Inside);
+                        self.paint(ui.painter(), (id, row * cols + i), Rect::from_min_size(card.min + vec2(6.0, 6.0), vec2(iw, ih)));
+                        let at = egui::pos2(card.center().x - g.size().x / 2.0, card.max.y - 5.0 - nh);
+                        ui.painter().galley(at, g, MUTED);
+                    }
+                    ui.add_space(GAP);
+                }
+            }
+            Pic::List(rows) => {
+                const SIDE: f32 = 104.0;
+                let px = (SIDE * sharp).round() as u32;
+                self.order(&ctx, rows.iter().enumerate().filter(|(_, r)| !r.0 .0.is_empty()).map(|(i, r)| ((id, i), cell_job(&r.0, 1.0, px))).collect());
+                for (i, (c, text)) in rows.iter().enumerate() {
+                    if c.0.is_empty() {
+                        ui.add_space(8.0);
+                        ui.label(egui::RichText::new(name_of(tx, c.3)).font(theme::font(13.5, W::Bold)).color(TEXT));
+                        ui.add_space(4.0);
+                        continue;
+                    }
+                    let tw = w - SIDE - 34.0;
+                    let head = ui.painter().layout(name_of(tx, c.3), theme::font(12.0, W::Bold), TEXT, tw);
+                    let body = ui.painter().layout(tx.t(text), theme::font(11.2, W::Regular), TEXT.gamma_multiply(0.85), tw);
+                    let h = (head.size().y + 3.0 + body.size().y + 16.0).max(SIDE + 12.0);
+                    let (r, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
+                    ui.painter().rect(r, 7, BG_INPUT, Stroke::new(1.0, BORDER), StrokeKind::Inside);
+                    self.paint(ui.painter(), (id, i), Rect::from_min_size(egui::pos2(r.min.x + 6.0, r.center().y - SIDE / 2.0), vec2(SIDE, SIDE)));
+                    let x = r.min.x + SIDE + 22.0;
+                    let y = r.center().y - (head.size().y + 3.0 + body.size().y) / 2.0;
+                    let hh = head.size().y;
+                    ui.painter().galley(egui::pos2(x, y), head, TEXT);
+                    ui.painter().galley(egui::pos2(x, y + hh + 3.0), body, TEXT);
+                    ui.add_space(6.0);
+                }
+            }
+            Pic::Art(h, body, labels) => {
+                let (h, body) = (*h, *body);
+                let px = (w * sharp).round() as u32;
+                self.order(&ctx, vec![((id, 0), Box::new(move || art(h, body, px)))]);
+                let k = w / 640.0;
+                let (r, _) = ui.allocate_exact_size(vec2(w, h * k), Sense::hover());
+                ui.painter().rect(r, 7, BG_INPUT, Stroke::new(1.0, BORDER), StrokeKind::Inside);
+                self.paint(ui.painter(), (id, 0), r);
+                for (i, (x, y, key)) in labels.iter().enumerate() {
+                    let mut job = egui::text::LayoutJob::simple(name_of(tx, key), theme::font(10.4, W::Semi), TEXT, label_width(labels, i) * k);
+                    job.halign = egui::Align::Center;
+                    let g = ui.painter().layout_job(job);
+                    ui.painter().galley(r.min + vec2(*x, *y) * k - vec2(0.0, g.size().y / 2.0), g, TEXT);
+                }
+                ui.add_space(4.0);
+            }
+            Pic::Shot(de, en) => {
+                let german = tx.lang == "de";
+                let bytes: &'static [u8] = if german { de } else { en };
+                let k = (id, german as usize);
+                self.order(&ctx, vec![(k, Box::new(move || webp(bytes)))]);
+                let aspect = match self.tex.get(&k) {
+                    Some(Some(Some(t))) => t.resolution()[1] as f32 / t.resolution()[0].max(1) as f32,
+                    _ => 0.62,
+                };
+                let (r, resp) = ui.allocate_exact_size(vec2(w, w * aspect), Sense::click());
+                self.paint(ui.painter(), k, r);
+                ui.painter().rect_stroke(r, 4, Stroke::new(1.0, BORDER), StrokeKind::Inside);
+                hit = resp.on_hover_cursor(egui::CursorIcon::ZoomIn).clicked();
+                ui.add_space(4.0);
+            }
+        }
+        ui.add_space(4.0);
+        hit
+    }
+    /// Bild vom Programm so groß wie möglich über allem; `false` = zumachen
+    pub fn big(&mut self, ctx: &egui::Context, tx: &Texts, name: &str) -> bool {
+        let Some(id) = PICS.iter().find(|(n, _)| *n == name).map(|(n, _)| *n) else { return false };
+        let Some(Some(Some(t))) = self.tex.get(&(id, (tx.lang == "de") as usize)) else { return false };
+        let room = ctx.content_rect().size() * 0.94;
+        let s = t.resolution_vec2();
+        let k = (room.x / s.x).min(room.y / s.y);
+        let out = egui::Modal::new(egui::Id::unique("handbook-big")).frame(egui::Frame::NONE).show(ctx, |ui| {
+            let (r, resp) = ui.allocate_exact_size(s * k, Sense::click());
+            ui.painter().image(t.id(), r, Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)), Color32::WHITE);
+            resp.on_hover_cursor(egui::CursorIcon::ZoomOut).clicked()
+        });
+        !(out.inner || out.should_close())
+    }
+}
+
+/// Text unter einem Bild: ohne Symbole; von einem Hinweis („Name: Erklärung“) nur der Name
+fn name_of(tx: &Texts, key: &str) -> String {
+    if key.is_empty() {
+        return String::new();
+    }
+    super::handbook::name_text(tx, key)
+}
+fn cell_job(c: &'static Cell, aspect: f32, px: u32) -> Box<dyn FnOnce() -> Option<ColorImage> + Send> {
+    Box::new(move || thumbs::shot(c.0, c.1, c.2, aspect, px))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// every text under a picture exists, and every picture really shows something
+    #[test]
+    fn every_picture_can_be_drawn() {
+        let tx = Texts::new("en");
+        let (tx, check_tx) = (&tx, &tx);
+        let check = |name: &str, c: &'static Cell, aspect: f32| {
+            assert!(c.3.is_empty() || check_tx.has_key(c.3), "{name}: text {}", c.3);
+            if !c.0.is_empty() {
+                let img = thumbs::shot(c.0, c.1, c.2, aspect, 96).unwrap_or_else(|| panic!("{name}: no picture for {} {}", c.0, c.1));
+                assert!(img.pixels().iter().filter(|p| p.a() > 60).count() > 60, "{name}: {} {} is empty", c.0, c.1);
+            }
+        };
+        std::thread::scope(|s| {
+            for (name, p) in PICS {
+                let check = &check;
+                s.spawn(move || match p {
+                    Pic::Gens(cols, aspect, cells) => {
+                        assert!(*cols > 0 && cells.len() >= *cols, "{name}: not even one full row");
+                        cells.iter().for_each(|c| check(name, c, *aspect));
+                    }
+                    Pic::List(rows) => rows.iter().for_each(|(c, t)| {
+                        assert!(t.is_empty() || tx.has_key(t), "{name}: text {t}");
+                        check(name, c, 1.0);
+                    }),
+                    Pic::Art(h, body, labels) => {
+                        let img = art(*h, body, 320).unwrap_or_else(|| panic!("{name}: broken drawing"));
+                        assert!(img.pixels().iter().filter(|p| p.a() > 60).count() > 300, "{name}: empty drawing");
+                        for (x, y, k) in *labels {
+                            assert!(tx.has_key(k), "{name}: text {k}");
+                            assert!((0.0..=640.0).contains(x) && (0.0..=*h).contains(y), "{name}: {k} lies outside");
+                        }
+                    }
+                    Pic::Shot(de, en) => {
+                        for b in [de, en] {
+                            assert!(webp(b).is_some_and(|i| i.resolution()[0] >= 640), "{name}: broken picture");
+                            assert!(b.len() < 160_000, "{name}: {} bytes", b.len());
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    #[test]
+    fn markers() {
+        assert_eq!(marker("![box]"), Some("box"));
+        assert_eq!(marker("Text ![box]"), None);
+        assert!(pic("box").is_some() && pic("nix").is_none());
+    }
+}

@@ -39,7 +39,7 @@ impl SampleWin {
         }
         let mut pick = None;
         let mut open = true;
-        egui::Window::new(tx.t("smp.title")).id(egui::Id::unique("samplepics")).open(&mut open).resizable(false).collapsible(false).show(ctx, |ui| {
+        crate::theme::window(tx.t("smp.title")).id(egui::Id::unique("samplepics")).open(&mut open).resizable(false).collapsible(false).show(ctx, |ui| {
             ui.label(RichText::new(tx.t("smp.intro")).color(MUTED));
             ui.add_space(8.0);
             ui.horizontal_top(|ui| {

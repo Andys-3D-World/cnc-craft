@@ -599,7 +599,7 @@ impl App {
         let mut del: Option<usize> = None;
         let mut open = true;
         let (tools, active) = { let a = Ask::of(self); (a.lib, a.active) };
-        egui::Window::new(crate::imgwin::no_icons(&tx.t("two.title"))).id(egui::Id::unique("two-sided-panel")).open(&mut open).collapsible(false).default_width(360.0).show(ctx, |ui| {
+        crate::theme::window(tx.t("two.title")).id(egui::Id::unique("two-sided-panel")).open(&mut open).collapsible(false).default_width(360.0).show(ctx, |ui| {
             let c = &mut d.cur;
             changed |= ui.checkbox(&mut c.on, tx.t("two.on")).changed();
             ui.horizontal(|ui| {

@@ -639,6 +639,10 @@ mod langpack;
 mod supporttip;
 mod bugwin;
 mod handbook;
+mod winhelp;
+/// Seiten und Bilder des Handbuchs
+mod hbpages;
+mod hbpics;
 mod surfwin;
 mod samplewin;
 #[path = "../../src-ui/bugrep.rs"]

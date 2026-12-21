@@ -37,11 +37,27 @@ pub fn raster_w(body: &str, px: u32, width: f32) -> Option<ColorImage> {
 
 /// ganzes SVG mit der Kantenlänge `side` auf `px` Bildpunkte
 pub fn raster_svg(svg: &str, side: f32, px: u32) -> Option<ColorImage> {
+    raster_rect(svg, side, px, px)
+}
+/// ganzes SVG mit der Breite `side` auf `w` × `h` Bildpunkte
+pub fn raster_rect(svg: &str, side: f32, w: u32, h: u32) -> Option<ColorImage> {
     let tree = resvg::usvg::Tree::from_str(svg, &resvg::usvg::Options::default()).ok()?;
-    let mut pm = resvg::tiny_skia::Pixmap::new(px, px)?;
-    let s = px as f32 / side;
+    let mut pm = resvg::tiny_skia::Pixmap::new(w, h)?;
+    let s = w as f32 / side;
     resvg::render(&tree, resvg::tiny_skia::Transform::from_scale(s, s), &mut pm.as_mut());
-    Some(ColorImage::from_rgba_premultiplied([px as usize, px as usize], pm.data()))
+    Some(ColorImage::from_rgba_premultiplied([w as usize, h as usize], pm.data()))
+}
+
+/// SVG so groß wie möglich ins Bild `w` × `h`: Der Inhalt bestimmt den Ausschnitt, `rim` = freier Rand (Anteil der Breite)
+pub fn raster_fit(svg: &str, rim: f32, w: u32, h: u32) -> Option<ColorImage> {
+    let tree = resvg::usvg::Tree::from_str(svg, &resvg::usvg::Options::default()).ok()?;
+    let mut pm = resvg::tiny_skia::Pixmap::new(w, h)?;
+    let b = tree.root().abs_stroke_bounding_box();
+    let (w1, h1, rim) = (w as f32, h as f32, rim * w as f32);
+    let s = ((w1 - 2.0 * rim) / b.width().max(1e-3)).min((h1 - 2.0 * rim) / b.height().max(1e-3));
+    let t = resvg::tiny_skia::Transform::from_scale(s, s).post_translate((w1 - b.width() * s) / 2.0 - b.x() * s, (h1 - b.height() * s) / 2.0 - b.y() * s);
+    resvg::render(&tree, t, &mut pm.as_mut());
+    Some(ColorImage::from_rgba_premultiplied([w as usize, h as usize], pm.data()))
 }
 
 /// Blatt mit vier Marken und einem Teil darauf
