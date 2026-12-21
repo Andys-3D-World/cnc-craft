@@ -9500,7 +9500,7 @@
   "nat.ok": "OK",
   "nat.fontsMissing": "Bundled fonts not found (folder public/fonts). Please reinstall CNC Craft – system fonts still work.",
   "nat.simOpenTip": "Load a G-code file and play it here. It is only shown and never sent to a machine.",
-  "nat.simTooBig": "{name} is larger than {mb} MB – too big for the simulation.",
+  "nat.simTooBig": "Too big for the simulation: {name} (more than {mb} MB)",
   "nat.simEdCycle": "Drilling cycles (G81–G89) cannot be put into a running job. Stop the job first, then apply the change.",
   "nat.notYet": "This is not available here.",
   "nat.run.reload": "Not started – press “To machine” again to load the current drawing.",

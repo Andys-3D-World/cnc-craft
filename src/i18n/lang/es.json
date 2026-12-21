@@ -9500,7 +9500,7 @@
   "nat.ok": "Aceptar",
   "nat.fontsMissing": "No se encontraron las fuentes incluidas (carpeta public/fonts). Vuelve a instalar CNC Craft; las fuentes del sistema funcionan igualmente.",
   "nat.simOpenTip": "Cargar un archivo de G-code y reproducirlo aquí. Solo se muestra y nunca se envía a una máquina.",
-  "nat.simTooBig": "{name} supera {mb} MB: demasiado grande para la simulación.",
+  "nat.simTooBig": "Demasiado grande para la simulación: {name} (más de {mb} MB)",
   "nat.simEdCycle": "Los ciclos de taladrado (G81–G89) no se pueden insertar en un trabajo en marcha. Detén primero el trabajo y luego aplica el cambio.",
   "nat.notYet": "Esto no está disponible aquí.",
   "nat.run.reload": "No iniciado: pulsa de nuevo «A la máquina» para cargar el dibujo actual.",

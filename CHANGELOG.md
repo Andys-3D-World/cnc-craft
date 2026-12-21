@@ -49,6 +49,7 @@
 - Box generator: a hole pattern in the slanted sides of the parts bin and the magazine file no longer cuts across the edge.
 - Numbers and text stand in the middle of their input fields again (they sat too high in many windows).
 - Generators: what you open in the 3D view (lid, doors, drawers) stays inside the picture – the view grows with it. The windows no longer reach over the edge of a small program window.
+- **Simulation of very large jobs.** Big photos on the laser give millions of lines of G-code, and the simulation refused everything over 64 MB. The limit is now 256 MB (about 17 million lines), every move is drawn, and the window stays usable while the program is read. The check of the job before the start covers such jobs too; before, it was skipped without a word. A job with 8.6 million lines takes about 6 seconds to read and 3 GB of memory. The message for a job that is still too big reads properly now.
 - Simulation: with the material shown, the axes at the zero point lie on top of it. Before, the sheet covered them and only a single letter was left.
 - Turning: tick boxes, tools and number fields stand in straight columns.
 - Light theme: text on a selected (violet) button is white instead of dark, for example in the shape library, in lists and in the direction buttons of the nesting window. The wiring diagram keeps its dark background and its real colours, the names in the heads of the nodes and the values of the 3D surface patterns can be read again.

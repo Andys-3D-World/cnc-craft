@@ -667,7 +667,7 @@ impl App {
             "cam3d" => self.look_cam3d(b),
             // Fenster eines Befehls (nur Öffnen; verbunden ist beim Start nichts)
             "cmd" if !b.is_empty() => self.command(b),
-            // „sim.iso“/„sim.top“: Blickrichtung; CNC_NATIVE_MACHINE=0: ohne Maschine; CNC_NATIVE_TIME=Sekunden: Stelle des Ablaufs
+            // „sim.iso“/„sim.top“: Blickrichtung; CNC_NATIVE_MACHINE=0: ohne Maschine; CNC_NATIVE_MATERIAL=0: nur Bahnen; CNC_NATIVE_TIME=Sekunden: Stelle des Ablaufs
             "sim" => {
                 if !self.project.shapes().is_empty() {
                     for (_, l) in self.simulate_gcode().lines {

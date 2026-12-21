@@ -9500,7 +9500,7 @@
   "nat.ok": "OK",
   "nat.fontsMissing": "Mitgelieferte Schriften nicht gefunden (Ordner public/fonts). Bitte CNC Craft neu installieren – Systemschriften gehen trotzdem.",
   "nat.simOpenTip": "G-Code-Datei laden und hier abspielen. Sie wird nur angezeigt und nie an eine Maschine geschickt.",
-  "nat.simTooBig": "{name} ist größer als {mb} MB – zu groß für die Simulation.",
+  "nat.simTooBig": "Zu groß für die Simulation: {name} (mehr als {mb} MB)",
   "nat.simEdCycle": "Bohrzyklen (G81–G89) lassen sich nicht in einen laufenden Job einsetzen. Job anhalten bzw. stoppen, dann übernehmen.",
   "nat.notYet": "Das geht hier nicht.",
   "nat.run.reload": "Nicht gestartet – bitte noch einmal „Zur Maschine“ drücken, dann ist die aktuelle Zeichnung geladen.",

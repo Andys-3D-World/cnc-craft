@@ -9500,7 +9500,7 @@
   "nat.ok": "OK",
   "nat.fontsMissing": "Font inclusi non trovati (cartella public/fonts). Reinstalla CNC Craft – i font di sistema funzionano comunque.",
   "nat.simOpenTip": "Carica un file G-code e riproducilo qui. Viene solo mostrato e mai inviato a una macchina.",
-  "nat.simTooBig": "{name} supera {mb} MB: troppo grande per la simulazione.",
+  "nat.simTooBig": "Troppo grande per la simulazione: {name} (più di {mb} MB)",
   "nat.simEdCycle": "I cicli di foratura (G81–G89) non si possono inserire in un lavoro in corso. Ferma prima il lavoro, poi applica la modifica.",
   "nat.notYet": "Questo non è disponibile qui.",
   "nat.run.reload": "Non avviato – premi di nuovo «Alla macchina» per caricare il disegno attuale.",

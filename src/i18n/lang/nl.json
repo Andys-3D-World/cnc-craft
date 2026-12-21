@@ -9500,7 +9500,7 @@
   "nat.ok": "OK",
   "nat.fontsMissing": "Meegeleverde lettertypen niet gevonden (map public/fonts). Installeer CNC Craft opnieuw – systeemlettertypen werken wel.",
   "nat.simOpenTip": "G-code-bestand laden en hier afspelen. Het wordt alleen getoond en nooit naar een machine gestuurd.",
-  "nat.simTooBig": "{name} is groter dan {mb} MB – te groot voor de simulatie.",
+  "nat.simTooBig": "Te groot voor de simulatie: {name} (meer dan {mb} MB)",
   "nat.simEdCycle": "Boorcycli (G81–G89) kunnen niet in een lopende job worden gezet. Stop eerst de job en pas daarna de wijziging toe.",
   "nat.notYet": "Dit is hier niet beschikbaar.",
   "nat.run.reload": "Niet gestart – druk nog een keer op „Naar machine” om de huidige tekening te laden.",

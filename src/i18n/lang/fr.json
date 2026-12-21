@@ -9500,7 +9500,7 @@
   "nat.ok": "OK",
   "nat.fontsMissing": "Polices fournies introuvables (dossier public/fonts). Réinstallez CNC Craft – les polices du système fonctionnent quand même.",
   "nat.simOpenTip": "Charger un fichier G-code et le lire ici. Il est seulement affiché et jamais envoyé à une machine.",
-  "nat.simTooBig": "{name} dépasse {mb} Mo – trop volumineux pour la simulation.",
+  "nat.simTooBig": "Trop volumineux pour la simulation : {name} (plus de {mb} Mo)",
   "nat.simEdCycle": "Les cycles de perçage (G81–G89) ne peuvent pas être insérés dans une tâche en cours. Arrêtez d'abord la tâche, puis appliquez la modification.",
   "nat.notYet": "Cela n’est pas disponible ici.",
   "nat.run.reload": "Non démarré – appuyez à nouveau sur « Vers la machine » pour charger le dessin actuel.",

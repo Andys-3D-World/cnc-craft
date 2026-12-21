@@ -32,8 +32,9 @@ pub const STORE_KEY: &str = "sim";
 /// Abspiel-Tempo wie in der App (SPEEDS in src-ui/simw.rs), ab Werk 10×
 pub const SPEEDS: [f64; 9] = [1.0, 2.0, 5.0, 10.0, 25.0, 50.0, 100.0, 250.0, 1000.0];
 const DEFAULT_SPEED: f64 = 10.0;
-/// größte G-Code-Datei für die Simulation
-pub(crate) const MAX_TEXT: u64 = 64 * 1024 * 1024;
+/// größter G-Code für Simulation und Prüfung: ein großes Foto auf dem Laser hat schnell über 100 MB (8,6 Mio. Zeilen =
+/// 129 MB brauchen rund 2,5 GB Arbeitsspeicher)
+pub(crate) const MAX_TEXT: u64 = 256 * 1024 * 1024;
 /// Endungen im Dateidialog und beim Hineinziehen auf diese Seite
 pub const EXTS: [&str; 7] = ["nc", "gcode", "gc", "ngc", "tap", "txt", "cnc"];
 const ROW_H: f32 = 17.0;
@@ -69,6 +70,16 @@ pub struct Loaded {
     pub cmd: Vec<u32>,
 }
 
+/// Alles, was die Seite zu einem Programm braucht – fertig gerechnet im eigenen Faden, damit das Fenster nicht stehen bleibt
+struct Ready {
+    l: Loaded,
+    rprog: crate::rules::Prog,
+    halts: Vec<f64>,
+    sect: Vec<i32>,
+    cp: Option<Arc<crate::simcarve::Prog>>,
+    mat: Mat,
+}
+
 struct Data {
     name: String,
     source: Source,
@@ -77,6 +88,8 @@ struct Data {
     prog: Arc<Program>,
     rot: Option<simmatview::RotInfo>,
     cmd: Vec<u32>,
+    /// dasselbe Programm für den Materialabtrag (None = keine Bewegung)
+    cp: Option<Arc<crate::simcarve::Prog>>,
 }
 
 /// Material-Ansicht: Auftrag, Rechner im eigenen Faden, Netz des letzten Stands
@@ -91,7 +104,7 @@ struct Mat {
 }
 
 struct Pending {
-    rx: mpsc::Receiver<Loaded>,
+    rx: mpsc::Receiver<Ready>,
     name: String,
     source: Source,
     /// neu gelesen nach dem Bearbeiten: Stelle, Auswahl und Ansicht bleiben (set_draft / cnc-job-patched)
@@ -447,6 +460,9 @@ impl SimTab {
         if let Ok(m) = std::env::var("CNC_NATIVE_MACHINE") {
             self.show_machine = m != "0";
         }
+        if let Ok(m) = std::env::var("CNC_NATIVE_MATERIAL") {
+            self.show_material = m != "0";
+        }
     }
 
     /// mit gespeicherten Werten (Ansicht, Eilgänge, Tempo); falsche Werte → ab Werk
@@ -690,8 +706,11 @@ impl App {
         let mode = self.project.bed_mode(self.project.active).to_string();
         let rot = crate::rpjob::rotary_load(&crate::settings::Settings::load());
         let plan = simmatview::rot_plan(&rot, &mode, source == Source::Job);
+        let carve = self.carve_in(&crate::settings::Settings::load());
+        // eine eingetippte Dicke gilt nur nach dem Bearbeiten weiter
+        let over = if keep { parse_thick(&self.sim.thick_text) } else { None };
         let spawned = std::thread::Builder::new().name("sim-parse".into()).spawn(move || {
-            let _ = tx.send(build(text, plan.as_ref()));
+            let _ = tx.send(ready(build(text, plan.as_ref()), &carve, over, ctx.clone()));
             if let Some(c) = ctx {
                 c.request_repaint();
             }
@@ -752,7 +771,7 @@ impl App {
             Err(mpsc::TryRecvError::Disconnected) => None,
         };
         let Some(pd) = self.sim.pending.take() else { return };
-        let Some(l) = got else {
+        let Some(Ready { l, rprog, halts, sect, cp, mat }) = got else {
             let m = format!("{} {}", self.tx.t("imp.error"), pd.name);
             self.log(m);
             return;
@@ -761,12 +780,10 @@ impl App {
         let notes = l.prog.notes.len();
         self.sim.view.set_program(Some(l.prog.clone()));
         let s = &mut self.sim;
-        s.rprog = Some(simextra::rules_prog(&l.prog, l.starts.len()));
-        s.halts = simextra::halts_of(&l.text);
-        s.sect = crate::simcarve::tool_sections(l.text.split('\n').map(|x| x.strip_suffix('\r').unwrap_or(x)));
+        (s.rprog, s.halts, s.sect, s.mat) = (Some(rprog), halts, sect, mat);
         s.breaks = Vec::new(); // Zeilen verschieben sich beim Bearbeiten
         let total = l.prog.total_time;
-        s.data = Some(Data { name: pd.name.clone(), source: pd.source, text: l.text, starts: l.starts, prog: l.prog, rot: l.rot, cmd: l.cmd });
+        s.data = Some(Data { name: pd.name.clone(), source: pd.source, text: l.text, starts: l.starts, prog: l.prog, rot: l.rot, cmd: l.cmd, cp });
         if pd.keep {
             // nach dem Bearbeiten: Stelle, Auswahl, Messpunkte und Dicke bleiben
             s.time = s.time.min(total);
@@ -785,7 +802,6 @@ impl App {
         if let Some(l) = self.sim.seek_line.take().filter(|_| pd.source == Source::Job) {
             self.sim.jump_to_line(l, true);
         }
-        self.sim_rebuild_carve();
         if pd.source == Source::File && !pd.keep {
             self.log(self.tx.tv("nat.opened", &[("name", pd.name)]));
         }
@@ -1678,17 +1694,9 @@ impl App {
     pub(crate) fn sim_rebuild_carve(&mut self) {
         self.sim.mat = Mat::default();
         let Some(d) = self.sim.data.as_ref() else { return };
-        let p = &*d.prog;
-        if p.x0.is_empty() {
-            return;
-        }
-        let Some(setup) = self.carve_in(&crate::settings::Settings::load()).setup(p, d.rot.as_ref(), &d.text) else { return };
-        let over = parse_thick(&self.sim.thick_text);
-        let thick = over.unwrap_or(setup.auto);
-        let cp = Arc::new(simmatview::carve_prog(p, &d.text, d.rot.as_ref()));
-        let cyl = d.rot.as_ref().map(simmatview::cyl_of);
-        let carver = simmatview::Carver::start(cp, simmatview::opts(&setup, thick), cyl, setup.look.clone(), self.sim.ctx.clone());
-        self.sim.mat = Mat { setup: Some(setup), carver, mesh: None, snap: None, thick };
+        let Some(cp) = d.cp.clone() else { return };
+        let carve = self.carve_in(&crate::settings::Settings::load());
+        self.sim.mat = mat_start(&carve, cp, &d.prog, d.rot.as_ref(), &d.text, parse_thick(&self.sim.thick_text), self.sim.ctx.clone());
     }
 
     /// jedes Bild: Ziel setzen (Stelle der Simulation; noch nicht gestartet = alles) und neuen Stand abholen
@@ -1775,6 +1783,28 @@ impl App {
 }
 
 /// Dicke aus dem Feld (höchstens 160 mm, wie das Feld der App); leer, 0 oder falsch = automatisch
+/// Materialabtrag aufsetzen; `over` = eingetippte Dicke
+fn mat_start(carve: &CarveIn, cp: Arc<crate::simcarve::Prog>, p: &Program, rot: Option<&simmatview::RotInfo>, text: &str, over: Option<f64>, ctx: Option<egui::Context>) -> Mat {
+    let Some(setup) = carve.setup(p, rot, text) else { return Mat::default() };
+    let thick = over.unwrap_or(setup.auto);
+    let carver = simmatview::Carver::start(cp, simmatview::opts(&setup, thick), rot.map(simmatview::cyl_of), setup.look.clone(), ctx);
+    Mat { setup: Some(setup), carver, mesh: None, snap: None, thick }
+}
+
+/// Rest der Rechnung nach dem Lesen (läuft im selben Faden wie `build`)
+fn ready(l: Loaded, carve: &CarveIn, over: Option<f64>, ctx: Option<egui::Context>) -> Ready {
+    let cp = (!l.prog.x0.is_empty()).then(|| Arc::new(simmatview::carve_prog(&l.prog, &l.text, l.rot.as_ref())));
+    let mat = cp.clone().map(|cp| mat_start(carve, cp, &l.prog, l.rot.as_ref(), &l.text, over, ctx)).unwrap_or_default();
+    Ready {
+        rprog: simextra::rules_prog(&l.prog, l.starts.len()),
+        halts: simextra::halts_of(&l.text),
+        sect: crate::simcarve::tool_sections(l.text.split('\n').map(|x| x.strip_suffix('\r').unwrap_or(x))),
+        cp,
+        mat,
+        l,
+    }
+}
+
 fn parse_thick(s: &str) -> Option<f64> {
     let v = crate::rpanel::parse_float(s.trim());
     (v > 0.0).then(|| v.min(160.0))
@@ -1958,6 +1988,55 @@ mod tests {
         let planned = build("G1 X100 F6000".into(), None);
         assert!(planned.prog.total_time > plain.total_time);
         assert!(App::sim_is_gcode(Path::new("/x/teil.NC")) && App::sim_is_gcode(Path::new("a.gcode")) && !App::sim_is_gcode(Path::new("a.svg")));
+    }
+
+    /// Nur zum Messen: CNC_BIG=datei.cncc cargo test --release big_file_times -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn big_file_times() {
+        let rss = || {
+            let o = std::process::Command::new("ps").args(["-o", "rss=", "-p", &std::process::id().to_string()]).output().unwrap();
+            String::from_utf8_lossy(&o.stdout).trim().parse::<u64>().unwrap_or(0) / 1024
+        };
+        let mut t = std::time::Instant::now();
+        let mut lap = |what: &str| {
+            eprintln!("{what}: {:.0} ms, {} MB", t.elapsed().as_secs_f64() * 1e3, rss());
+            t = std::time::Instant::now();
+        };
+        let text = std::fs::read_to_string(std::env::var("CNC_BIG").unwrap()).unwrap();
+        let p = crate::project::Project::parse(&text).ok().unwrap();
+        let (st, tx) = (crate::settings::Settings::from_map(Default::default()), Texts::new("de"));
+        let made = crate::gcode::Job { project: &p, settings: &st, tx: &tx, grbl: None }.make().ok().unwrap();
+        let g = made.gcode.unwrap();
+        lap("gcode");
+        eprintln!("text {} MB, {} lines", g.len() >> 20, g.matches('\n').count());
+        eprintln!("{}", g.lines().skip(20).take(30).collect::<Vec<_>>().join(" | "));
+        let l = build(g, None);
+        lap("build");
+        eprintln!("{} moves, {} s, bounds {:?}", l.prog.x0.len(), l.prog.total_time, l.prog.bounds);
+        let r = ready(l, &CarveIn::flat("laser", vec![], [0.0, 0.0, p.bed[0], p.bed[1], 3.0]), None, None);
+        lap("ready");
+        assert!(r.mat.carver.is_some() && r.cp.is_some_and(|c| c.n == r.l.prog.x0.len()) && r.sect.len() > r.l.starts.len());
+        eprintln!("{} moves, {} halts", r.rprog.n, r.halts.len());
+        let lines: Vec<String> = r.l.text.lines().map(str::to_string).collect();
+        lap("lines");
+        let found = crate::jobwins::check_file_lines(&lines, "laser", 1000.0);
+        lap("check_file_lines");
+        drop(lines);
+        let i = crate::jobcheck::Input {
+            text: r.l.text.clone(),
+            carve: CarveIn::flat("laser", vec![], [0.0, 0.0, p.bed[0], p.bed[1], 3.0]),
+            rot: None,
+            bed: p.bed,
+            own: true,
+            deep: String::new(),
+            warnings: vec![],
+            nut: vec![],
+            cutting: crate::jobcheck::Cutting { material: "softwood".into(), rec: Default::default(), spindle_w: 0.0, max_rpm: 0.0 },
+        };
+        let done = crate::jobcheck::run(&i, &Default::default(), &Default::default());
+        lap("job check");
+        eprintln!("{} findings, checked: {}", found.len(), done.is_some());
     }
 
     #[test]

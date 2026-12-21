@@ -12,6 +12,8 @@ pub struct Found {
     prog: Option<Arc<Program>>,
     /// Funde der Datei: Zeile (0-basiert), Regel
     issues: Vec<(u32, String)>,
+    /// die Prüfung läuft noch
+    rx: Option<mpsc::Receiver<Vec<(u32, String)>>>,
     /// „Rohteil Ø …“ zum Drehbank-Programm
     lathe: String,
     /// so heißt die Fremddatei, die gerade der Job ist (Kennung des Ladens); eigener G-Code wird nicht geprüft
@@ -34,6 +36,9 @@ pub fn lathe_text(st: &Settings, tx: &crate::texts::Texts) -> String {
 impl App {
     /// einmal je Programm: Funde und Rohteil-Text
     fn sim_found(&mut self) {
+        if let Some(rows) = self.rest.found.rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            (self.rest.found.issues, self.rest.found.rx) = (rows, None);
+        }
         let Some(d) = &self.sim.data else { return };
         if self.rest.found.prog.as_ref().is_some_and(|p| Arc::ptr_eq(p, &d.prog)) {
             return;
@@ -42,17 +47,30 @@ impl App {
         let mode = self.project.bed_mode(self.project.active).to_string();
         let job = self.runner.job.as_ref().filter(|j| d.source == Source::Job && self.rest.found.file_job == Some(j.id) && d.text.split('\n').eq(j.lines.iter().map(String::as_str)));
         let s_max = crate::gcode::laser_s_max(&st, &self.tx);
-        let issues = match (d.source, job) {
-            (Source::File, _) => {
-                let lines: Vec<String> = d.text.lines().map(str::to_string).collect();
-                issue_rows(&crate::jobwins::check_file_lines(&lines, &mode, s_max))
-            }
-            (_, Some(j)) => issue_rows(&crate::jobwins::check_file_lines(&j.lines, &j.mode, s_max)),
-            _ => vec![],
+        // ein Job aus einer Datei ist hier Zeile für Zeile derselbe Text
+        let check = match (d.source, job) {
+            (Source::File, _) => Some(mode),
+            (_, Some(j)) => Some(j.mode.clone()),
+            _ => None,
         };
+        // im eigenen Faden: bei Millionen Zeilen dauert das Sekunden
+        let rx = check.and_then(|mode| {
+            let (tx, rx) = mpsc::channel();
+            let (text, ctx) = (d.text.clone(), self.sim.ctx.clone());
+            let run = move || {
+                let lines: Vec<String> = text.lines().map(str::to_string).collect();
+                drop(text);
+                let _ = tx.send(issue_rows(&crate::jobwins::check_file_lines(&lines, &mode, s_max)));
+                if let Some(c) = ctx {
+                    c.request_repaint();
+                }
+            };
+            std::thread::Builder::new().name("sim-found".into()).spawn(run).ok().map(|_| rx)
+        });
         let f = &mut self.rest.found;
         f.prog = Some(d.prog.clone());
-        f.issues = issues;
+        f.issues = vec![];
+        f.rx = rx;
         f.lathe = lathe_text(&st, &self.tx);
     }
 

@@ -58,8 +58,7 @@ struct Uniforms {
     rot: [f32; 4],
     scale: f32,
     ppp: f32,
-    /// Bewegungen davor gelten als gefahren
-    cur: u32,
+    _unused: u32,
     /// 1 = gestartet, 2 = Eilgänge zeigen
     flags: u32,
     /// Tiefen-Bereich der Schnitte (cutMinZ, cutMaxZ)
@@ -73,7 +72,7 @@ struct Uniforms {
 const SHADER: &str = r#"
 struct U {
   canvas: vec2<f32>, origin: vec2<f32>, center: vec4<f32>, rot: vec4<f32>,
-  scale: f32, ppp: f32, cur: u32, flags: u32, zr: vec2<f32>, pad: vec2<f32>,
+  scale: f32, ppp: f32, unused: u32, flags: u32, zr: vec2<f32>, pad: vec2<f32>,
   colors: array<vec4<f32>, 8>, rapid: vec4<f32>, travel: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> u: U;
@@ -91,13 +90,13 @@ fn proj(p: vec3<f32>) -> vec2<f32> {
   let y = (d.x * u.rot.y + d.y * u.rot.x) * u.rot.z + d.z * u.rot.w;
   return vec2<f32>(u.origin.x + x * u.scale, u.origin.y - y * u.scale);
 }
-// Ecken 0..5 = Eilgänge/Leerfahrten, 6..11 = Schnitte (so reicht ein Satz Werte für beide Durchgänge)
+// Ecken 0..5 = Eilgänge/Leerfahrten, 6..11 = Schnitte, 12..23 dasselbe für schon Gefahrenes (so reicht ein Satz Werte)
 @vertex
-fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32, @location(0) p0: vec3<f32>, @location(1) p1: vec3<f32>,
+fn vs(@builtin(vertex_index) vi: u32, @location(0) p0: vec3<f32>, @location(1) p1: vec3<f32>,
       @location(2) kind: u32, @location(3) depth: f32) -> VOut {
   var o: VOut;
   let cut = kind == 1u;
-  let cut_pass = vi >= 6u;
+  let cut_pass = vi % 12u >= 6u;
   let rapids = (u.flags & 2u) != 0u;
   if (cut != cut_pass || (!cut && !rapids)) {
     o.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0);
@@ -108,7 +107,7 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32, @locatio
     o.dash = 0.0;
     return o;
   }
-  let done = ii < u.cur;
+  let done = vi >= 12u;
   let started = (u.flags & 1u) != 0u;
   var alpha = 1.0;
   if (!done) { alpha = select(0.9, 0.28, started); }
@@ -164,8 +163,9 @@ struct Gpu {
     pipeline: wgpu::RenderPipeline,
     ubuf: wgpu::Buffer,
     bind: wgpu::BindGroup,
-    inst: Option<wgpu::Buffer>,
-    count: u32,
+    /// Bewegungen in Stücken zu `chunk` (das letzte kürzer): ein Puffer fasst nicht beliebig viel
+    inst: Vec<(wgpu::Buffer, u32)>,
+    chunk: u32,
     version: u64,
 }
 
@@ -224,15 +224,24 @@ pub fn init(rs: &egui_wgpu::RenderState) {
         layout: &bgl,
         entries: &[wgpu::BindGroupEntry { binding: 0, resource: ubuf.as_entire_binding() }],
     });
-    rs.renderer.write().callback_resources.insert(Gpu { pipeline, ubuf, bind, inst: None, count: 0, version: u64::MAX });
+    rs.renderer.write().callback_resources.insert(Gpu { pipeline, ubuf, bind, inst: Vec::new(), chunk: CHUNK as u32, version: u64::MAX });
 }
 
-/// Bewegungen für die Grafikkarte (höchstens `max`): Anfang, Ende, Art, Tiefe (tiefster Punkt der Bewegung)
-fn instances(p: &Program, max: usize) -> Vec<Inst> {
-    let n = p.x0.len().min(p.x1.len()).min(p.y0.len()).min(p.y1.len()).min(p.z0.len()).min(p.z1.len()).min(p.kind.len()).min(max);
-    (0..n)
+/// so viele Bewegungen liegen höchstens in einem Puffer (128 MB; große Fotos haben viele Millionen)
+const CHUNK: usize = 4 << 20;
+
+/// Bewegungen `from`.. für die Grafikkarte (höchstens `max`): Anfang, Ende, Art, Tiefe (tiefster Punkt der Bewegung)
+fn instances(p: &Program, from: usize, max: usize) -> Vec<Inst> {
+    let n = p.x0.len().min(p.x1.len()).min(p.y0.len()).min(p.y1.len()).min(p.z0.len()).min(p.z1.len()).min(p.kind.len());
+    (from.min(n)..n.min(from.saturating_add(max)))
         .map(|i| Inst { p0: [p.x0[i], p.y0[i], p.z0[i]], p1: [p.x1[i], p.y1[i], p.z1[i]], kind: p.kind[i] as u32, depth: p.z0[i].min(p.z1[i]) })
         .collect()
+}
+
+/// Teil von `from..to`, der in das Stück ab `start` mit `count` Bewegungen fällt, gezählt ab dessen Anfang
+fn part(from: u32, to: u32, start: u32, count: u32) -> Option<(u32, u32)> {
+    let (a, b) = (from.max(start), to.min(start.saturating_add(count)));
+    (a < b).then(|| (a - start, b - start))
 }
 
 /// Ein Bild: das Programm (hochgeladen nur, wenn es neu ist), die Lage und welche Bewegungen gefahren sind
@@ -255,10 +264,11 @@ impl egui_wgpu::CallbackTrait for Paint {
     ) -> Vec<wgpu::CommandBuffer> {
         let Some(g) = res.get_mut::<Gpu>() else { return Vec::new() };
         if g.version != self.version {
-            // neues Programm: einmal hochladen (so viele, wie in einen Puffer passen)
-            let max = (device.limits().max_buffer_size / std::mem::size_of::<Inst>() as u64).min(u32::MAX as u64) as usize;
-            let data = self.prog.as_deref().map(|p| instances(p, max)).unwrap_or_default();
-            g.inst = (!data.is_empty()).then(|| {
+            // neues Programm: einmal hochladen, in Stücken, die in einen Puffer passen
+            let chunk = ((device.limits().max_buffer_size / std::mem::size_of::<Inst>() as u64) as usize).clamp(1, CHUNK);
+            g.inst.clear();
+            g.chunk = chunk as u32;
+            while let Some(data) = self.prog.as_deref().map(|p| instances(p, g.inst.len() * chunk, chunk)).filter(|d| !d.is_empty()) {
                 let buf = device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some("sim3d moves"),
                     size: (data.len() * std::mem::size_of::<Inst>()) as u64,
@@ -266,9 +276,8 @@ impl egui_wgpu::CallbackTrait for Paint {
                     mapped_at_creation: false,
                 });
                 queue.write_buffer(&buf, 0, bytemuck::cast_slice(&data));
-                buf
-            });
-            g.count = data.len() as u32;
+                g.inst.push((buf, data.len() as u32));
+            }
             g.version = self.version;
         }
         queue.write_buffer(&g.ubuf, 0, bytemuck::bytes_of(&self.u));
@@ -277,15 +286,17 @@ impl egui_wgpu::CallbackTrait for Paint {
 
     fn paint(&self, _info: egui::PaintCallbackInfo, pass: &mut wgpu::RenderPass<'static>, res: &egui_wgpu::CallbackResources) {
         let Some(g) = res.get::<Gpu>() else { return };
-        let Some(inst) = &g.inst else { return };
         pass.set_pipeline(&g.pipeline);
         pass.set_bind_group(0, &g.bind, &[]);
-        pass.set_vertex_buffer(0, inst.slice(..));
-        for (from, to) in self.ranges {
-            let to = to.min(g.count);
-            if to > from {
-                pass.draw(0..6, from..to);
-                pass.draw(6..12, from..to);
+        // erst alles Kommende, dann alles Gefahrene; je Teil erst Eilgänge, dann Schnitte
+        for (first, (from, to)) in [0, 12].into_iter().zip(self.ranges) {
+            for corner in [first, first + 6] {
+                for (k, (buf, count)) in g.inst.iter().enumerate() {
+                    if let Some((a, b)) = part(from, to, k as u32 * g.chunk, *count) {
+                        pass.set_vertex_buffer(0, buf.slice(..));
+                        pass.draw(corner..corner + 6, a..b);
+                    }
+                }
             }
         }
     }
@@ -756,7 +767,7 @@ impl View3d {
             rot: [self.cam.yaw.cos(), self.cam.yaw.sin(), self.cam.pitch.cos(), self.cam.pitch.sin()],
             scale: self.cam.scale * ppp,
             ppp,
-            cur,
+            _unused: 0,
             flags: u32::from(sc.cur.is_some()) | if self.show_rapids { 2 } else { 0 },
             zr: [prog.cut_min_z as f32, prog.cut_max_z as f32],
             _pad: [0.0; 2],
@@ -990,10 +1001,14 @@ mod tests {
     #[test]
     fn upload_takes_every_move_once_with_its_depth() {
         let p = gcodesim::parse("G0 Z5\nG1 Z-2 F100\nG1 X10\n", &Default::default());
-        let v = instances(&p, usize::MAX);
+        let v = instances(&p, 0, usize::MAX);
         assert_eq!(v.len(), p.x0.len());
         let last = v.last().unwrap();
         assert_eq!((last.p1[0], last.depth), (10.0, -2.0));
-        assert_eq!(instances(&p, 1).len(), 1);
+        assert_eq!(instances(&p, 0, 1).len(), 1);
+        // in Stücken geht keine Bewegung verloren und keine kommt doppelt
+        let parts: Vec<Inst> = (0..).map(|k| instances(&p, k * 2, 2)).take_while(|c| !c.is_empty()).flatten().collect();
+        assert_eq!(bytemuck::cast_slice::<Inst, u8>(&parts), bytemuck::cast_slice::<Inst, u8>(&v));
+        assert_eq!((part(3, 9, 0, 4), part(3, 9, 4, 4), part(3, 9, 8, 4), part(3, 9, 12, 4)), (Some((3, 4)), Some((0, 4)), Some((0, 1)), None));
     }
 }
