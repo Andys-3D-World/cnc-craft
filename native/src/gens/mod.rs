@@ -19,6 +19,7 @@ pub mod boxkit;
 pub mod form;
 pub mod stage;
 pub mod candy_holder;
+mod cellplan;
 pub mod divider;
 pub mod family;
 pub mod fold_box;

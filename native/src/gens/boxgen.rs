@@ -2,7 +2,7 @@
 //! panels_to_bed), Rechnung `box_panels()` aus src-tauri/src/boxgen.rs. 3D-Ansicht der fertigen Kiste: gens/box3d.rs.
 use super::boxkit::{hint, panel_parts};
 use super::{check, choose, num, pick, take_bool, take_enum, take_num, take_text, text, Ctx, Generator, Layout, Line, Out};
-use crate::boxgen::{box_panels, dice_angle, dice_min_height, fit_kerfs, fit_test_panels, outer_size, pattern_cab, pattern_spots, insert_room, BoxOptions, Panel, BASE_KINDS, CARD_BAR, WINDOW_KINDS, file_low, chest_dims, case_board, case_missing, case_screws, CaseOpts, CASE_FANS, CASE_WALLS, caddy_plan, CaddyOpts};
+use crate::boxgen::{box_panels, dice_angle, dice_min_height, fit_kerfs, fit_test_panels, outer_size, pattern_cab, pattern_spots, insert_room, BoxOptions, Panel, BASE_KINDS, CARD_BAR, WINDOW_KINDS, file_low, chest_dims, case_board, case_missing, case_screws, CaseOpts, CASE_FANS, CASE_WALLS, caddy_plan, CaddyOpts, cell_plan, CELL_KINDS};
 use crate::jsmath::{js_num, js_round, to_fixed};
 use eframe::egui;
 use serde_json::{json, Value};
@@ -86,6 +86,8 @@ struct Opts {
     ins_cols: f64,
     ins_rows: f64,
     ins_h: f64,
+    /// Fächer selbst eingeteilt: eigene Größen, weggelassene Wandstücke (gens/cellplan.rs)
+    cells_own: super::cellplan::Cells,
     /// Griff am abnehmbaren Deckel: none / hole / bar
     lid_grip: String,
     /// Etikettenhalter außen auf der Vorderwand (bei einer Gravur vorne auf der Rückwand)
@@ -123,7 +125,7 @@ const CASE_FAN_ON: [&str; 5] = ["lid", "back", "left", "right", "front"];
 const CASE_PLUG_ON: [&str; 5] = ["none", "back", "left", "right", "front"];
 
 fn defaults() -> Opts {
-    Opts { w: 100.0, d: 80.0, h: 50.0, inner: false, t: 3.0, finger: 9.0, kerf: 0.1, kind: "closed".into(), nx: 1.0, ny: 2.0, overhang: 5.0, shelves: 2.0, radius: 15.0, sides: 6.0, tool: 0.0, rows: 3.0, cols: 2.0, cells: String::new(), rowsz: Vec::new(), colsz: Vec::new(), top: "none".into(), toph: 40.0, drx: 1.0, dry: 1.0, base: "none".into(), baseh: 15.0, magnet: 0.0, labels: String::new(), label_font: crate::textshape::SINGLE_LINE_FONT.into(), label_bold: false, label_h: 10.0, label_inner: "engrave".into(), hang: 0.0, grip: "slot".into(), knob: 4.0, stack: false, cable: 0.0, lip: 0.0, lid_text: String::new(), lid_h: 15.0, lid_at: "lid".into(), fit: false, pat: "none".into(), pat_on: "ends".into(), pat_size: 12.0, pat_web: 3.0, pat_mid: true, pat_own: Vec::new(), ins_cols: 1.0, ins_rows: 1.0, ins_h: 0.0, lid_grip: "none".into(), card: false, dr_gap: 1.0, dr_front: "double".into(), win: false, win_rim: 15.0, file_low: 35.0, file_cut: "curve".into(), file_grip: true, bin_low: 50.0, bin_cut: "straight".into(), chest_lid: 40.0, case: CaseOpts::default(), caddy: CaddyOpts::default() }
+    Opts { w: 100.0, d: 80.0, h: 50.0, inner: false, t: 3.0, finger: 9.0, kerf: 0.1, kind: "closed".into(), nx: 1.0, ny: 2.0, overhang: 5.0, shelves: 2.0, radius: 15.0, sides: 6.0, tool: 0.0, rows: 3.0, cols: 2.0, cells: String::new(), rowsz: Vec::new(), colsz: Vec::new(), top: "none".into(), toph: 40.0, drx: 1.0, dry: 1.0, base: "none".into(), baseh: 15.0, magnet: 0.0, labels: String::new(), label_font: crate::textshape::SINGLE_LINE_FONT.into(), label_bold: false, label_h: 10.0, label_inner: "engrave".into(), hang: 0.0, grip: "slot".into(), knob: 4.0, stack: false, cable: 0.0, lip: 0.0, lid_text: String::new(), lid_h: 15.0, lid_at: "lid".into(), fit: false, pat: "none".into(), pat_on: "ends".into(), pat_size: 12.0, pat_web: 3.0, pat_mid: true, pat_own: Vec::new(), ins_cols: 1.0, ins_rows: 1.0, ins_h: 0.0, cells_own: Default::default(), lid_grip: "none".into(), card: false, dr_gap: 1.0, dr_front: "double".into(), win: false, win_rim: 15.0, file_low: 35.0, file_cut: "curve".into(), file_grip: true, bin_low: 50.0, bin_cut: "straight".into(), chest_lid: 40.0, case: CaseOpts::default(), caddy: CaddyOpts::default() }
 }
 
 pub struct BoxGen {
@@ -304,6 +306,11 @@ impl Opts {
         self.insert_kind().is_some() && (self.ins_cols > 1.0 || self.ins_rows > 1.0)
     }
 
+    /// Fächer, die man selbst einteilen kann (feste Wände oder loser Einsatz)?
+    fn has_cells(&self) -> bool {
+        CELL_KINDS.contains(&self.kind.as_str()) || self.has_insert()
+    }
+
     /// die Kiste, in die ein loser Einsatz kommt: diese Art – beim Baukasten der Aufsatz oben
     fn insert_kind(&self) -> Option<&'static str> {
         let k = if self.kind == "kit" {
@@ -379,6 +386,7 @@ impl Opts {
             ins_cols: self.has_insert().then_some(self.ins_cols),
             ins_rows: self.has_insert().then_some(self.ins_rows),
             ins_h: (self.has_insert() && self.ins_h > 0.0).then_some(self.ins_h),
+            walls: self.cells_own.calc().filter(|_| self.has_cells()),
             // Stehsammler: immer auf den hohen Rücken (vorne) – eine Gravur steht dort neben dem Halter
             // Stehsammler und Sichtlagerkasten: immer vorne (Rücken bzw. Front) – eine Gravur steht dort neben dem Halter
             card_on: (self.card && (BASE_KINDS.contains(&self.kind.as_str()) || self.slanted())).then(|| {
@@ -890,6 +898,14 @@ fn caddy_example(o: &mut Opts, name: &str) {
     }
 }
 
+/// Plan der Fächer zum Anklicken (nur bei gültigen Maßen)
+fn cell_fields(ui: &mut egui::Ui, tx: &crate::texts::Texts, o: &mut Opts) {
+    let n = o.norm();
+    if let Some(pl) = (n.has_cells() && valid_sizes(&n)).then(|| cell_plan(&n.calc())).flatten() {
+        o.cells_own.fields(ui, tx, &pl);
+    }
+}
+
 /// Flaschen- und Werkzeugträger: Beispiele, Griff, Fächer
 fn caddy_fields(ui: &mut egui::Ui, tx: &crate::texts::Texts, o: &mut Opts) {
     super::form::card(ui, tx, "caddy");
@@ -1229,6 +1245,7 @@ impl Generator for BoxGen {
         take_num(&s, "insCols", &mut o.ins_cols, 1.0, 10.0);
         take_num(&s, "insRows", &mut o.ins_rows, 1.0, 10.0);
         take_num(&s, "insH", &mut o.ins_h, 0.0, 1000.0);
+        o.cells_own.load(&s);
         take_enum(&s, "lidGrip", &mut o.lid_grip, &LID_GRIPS);
         take_bool(&s, "card", &mut o.card);
         take_num(&s, "drGap", &mut o.dr_gap, 0.2, 5.0);
@@ -1302,7 +1319,7 @@ impl Generator for BoxGen {
     }
     fn save(&self) -> String {
         let o = self.o.norm();
-        json!({
+        let mut v = json!({
             "w": o.w, "d": o.d, "h": o.h, "inner": o.inner, "t": o.t, "finger": o.finger, "lid": LIDDED.contains(&o.kind.as_str()), "kerf": o.kerf,
             "type": o.kind, "nx": o.nx, "ny": o.ny, "overhang": o.overhang, "shelves": o.shelves, "radius": o.radius, "sides": o.sides, "tool": o.tool,
             "rows": o.rows, "cols": o.cols, "cells": o.cells, "rowsz": o.rowsz, "colsz": o.colsz, "top": o.top, "toph": o.toph, "drx": o.drx, "dry": o.dry, "base": o.base, "baseh": o.baseh, "magnet": o.magnet, "labels": o.labels, "labelFont": o.label_font, "labelBold": o.label_bold, "labelH": o.label_h, "labelInner": o.label_inner, "hang": o.hang, "grip": o.grip, "knob": o.knob, "stack": o.stack, "cable": o.cable, "lip": o.lip, "lidText": o.lid_text, "lidH": o.lid_h, "lidAt": o.lid_at, "insCols": o.ins_cols, "insRows": o.ins_rows, "insH": o.ins_h, "lidGrip": o.lid_grip, "card": o.card, "drGap": o.dr_gap, "drFront": o.dr_front, "window": o.win, "windowRim": o.win_rim, "fileLow": o.file_low, "fileCut": o.file_cut, "fileGrip": o.file_grip, "binLow": o.bin_low, "binCut": o.bin_cut, "chestLid": o.chest_lid,
@@ -1310,8 +1327,9 @@ impl Generator for BoxGen {
             "caseFan": o.case.fan, "caseFanOn": o.case.fan_on, "caseGrill": o.case.grill, "caseCables": o.case.cables, "caseCableD": o.case.cable_d, "caseCableOn": o.case.cable_on,
             "casePlugOn": o.case.plug_on, "casePlugW": o.case.plug_w, "casePlugH": o.case.plug_h, "casePlugX": o.case.plug_x, "casePlugZ": o.case.plug_z, "caseVents": o.case.vents,
             "caddyGrip": o.caddy.grip, "caddyCols": o.caddy.cols, "caddyRows": o.caddy.rows, "caddyUp": o.caddy.up, "caddyRod": o.caddy.rod, "caddyPads": o.caddy.pads, "pattern": o.pat, "patternOn": o.pat_on, "patternSize": o.pat_size, "patternWeb": o.pat_web, "patternMid": o.pat_mid, "patternOwn": o.pat_own.iter().map(|q| [(q[0] * 1e4).round() / 1e4, (q[1] * 1e4).round() / 1e4]).collect::<Vec<_>>(),
-        })
-        .to_string()
+        });
+        o.cells_own.save(&mut v);
+        v.to_string()
     }
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
         let (tx, o) = (c.tx, &mut self.o);
@@ -1327,10 +1345,6 @@ impl Generator for BoxGen {
         }
         num(ui, tx.t("box.h"), &mut o.h, 0.0, MAX, 1.0, "mm");
         check(ui, tx.t("box.inner"), &mut o.inner);
-        if is(&["tray", "traylid", "jewel"]) {
-            num(ui, tx.t("box.nx"), &mut o.nx, 0.0, 1000.0, 1.0, "");
-            num(ui, tx.t("box.ny"), &mut o.ny, 0.0, 1000.0, 1.0, "");
-        }
         if is(&["drawer", "slidebook"]) {
             num(ui, tx.t("box.overhang"), &mut o.overhang, 0.0, MAX, 1.0, "mm");
         }
@@ -1516,6 +1530,12 @@ impl Generator for BoxGen {
         if k == "caddy" {
             caddy_fields(ui, tx, o);
         }
+        if CELL_KINDS.contains(&k.as_str()) {
+            super::form::card(ui, c.tx, "cells");
+            num(ui, tx.t("box.nx"), &mut o.nx, 0.0, 20.0, 1.0, "");
+            num(ui, tx.t("box.ny"), &mut o.ny, 0.0, 20.0, 1.0, "");
+            cell_fields(ui, tx, o);
+        }
         if o.insert_kind().is_some() {
             super::form::card(ui, c.tx, "insert");
             if k == "kit" {
@@ -1525,6 +1545,7 @@ impl Generator for BoxGen {
             num(ui, tx.t("box.insRows"), &mut o.ins_rows, 1.0, 10.0, 1.0, "");
             if o.ins_cols > 1.0 || o.ins_rows > 1.0 {
                 num(ui, tx.t("box.insH"), &mut o.ins_h, 0.0, MAX, 1.0, "mm");
+                cell_fields(ui, tx, o);
             }
             hint(ui, tx.t("box.insTip"));
         }
@@ -1673,6 +1694,8 @@ impl Generator for BoxGen {
         }
         if b.has_insert() && !ps.iter().any(|p| p.name == "insX") {
             warn.push(tx.t("box.insSkip"));
+        } else if let Some(pl) = b.has_cells().then(|| cell_plan(&b.calc())).flatten() {
+            warn.extend(b.cells_own.warnings(tx, &pl));
         }
         if b.pattern_on().is_some() {
             let count = |v: &[Panel]| v.iter().map(|p| p.holes.as_ref().map_or(0, Vec::len)).sum::<usize>();
@@ -2242,6 +2265,38 @@ mod tests {
         assert!(start.build(&ctx(&tx)).parts.is_empty());
     }
 
+    /// own compartments: saved, built and warned about; only where the kind has walls to move
+    #[test]
+    fn own_compartments_reach_the_panels() {
+        let tx = Texts::new("en");
+        let mut g = BoxGen::default();
+        let n = |g: &BoxGen, name: &str| box_panels(&g.o.norm().calc()).iter().filter(|p| p.name == name).count();
+        g.load(r#"{"type":"tray","w":200,"d":120,"h":40,"nx":1,"ny":2,"cellOwn":true,"cellX":[60,0,0],"cellY":[],"wallsOff":"h1.2"}"#);
+        assert_eq!((n(&g, "divX"), n(&g, "divY")), (2, 2));
+        assert!(g.build(&ctx(&tx)).warn.is_empty());
+        let mut again = BoxGen::default();
+        again.load(&g.save());
+        assert!(again.o.cells_own == g.o.cells_own && box_panels(&again.o.norm().calc()) == box_panels(&g.o.norm().calc()));
+        // sizes that do not fit: equal cells and a warning
+        g.load(r#"{"type":"tray","cellX":[190,0,0]}"#);
+        assert_eq!(g.build(&ctx(&tx)).warn, vec![tx.t("box.cellSkip")]);
+        // the loose insert: one left-out piece makes a T that can slide, one lonely wall falls over
+        g.load(r#"{"type":"open","h":60,"insCols":2,"insRows":2,"cellOwn":false,"wallsOff":"v1.2"}"#);
+        assert_eq!((n(&g, "insX"), n(&g, "insY")), (1, 1));
+        assert_eq!(g.build(&ctx(&tx)).warn, vec![tx.t("box.cellSlides")]);
+        g.load(r#"{"type":"open","wallsOff":"v1.1 v1.2"}"#);
+        assert_eq!(g.build(&ctx(&tx)).warn, vec![tx.tv("box.cellAlone", &[("n", "1".into())])]);
+        // a kind without own compartments: the drawers of the kit keep their walls
+        g.load(r#"{"type":"kit","w":200,"d":160,"h":240,"drx":2,"dry":2}"#);
+        assert!(g.o.norm().calc().walls.is_none());
+        // the kit with a chest on top: the insert may be divided, the cabinet stays as it is
+        g.load(r#"{"type":"kit","top":"lift","toph":60,"insCols":3,"insRows":2,"wallsOff":"v1.1","cellOwn":true,"cellX":[30,0,0]}"#);
+        let cab = |ps: Vec<Panel>| ps.into_iter().filter(|p| !p.name.starts_with("ins")).collect::<Vec<_>>();
+        let with = box_panels(&g.o.norm().calc());
+        assert_eq!(with.iter().filter(|p| p.name == "insY").count(), 2);
+        assert!(cab(with) == cab(box_panels(&BoxOptions { walls: None, ..g.o.norm().calc() })));
+    }
+
     /// the carrier: settings survive saving, the examples hold their bottles (size + 5 mm, hand hole above the bottle), the
     /// rod is only in the 3D view, and nonsense gives no box
     #[test]
@@ -2729,6 +2784,7 @@ mod tests {
         for (p, l) in [("box.caddyGrip", &CADDY_GRIPS[..]), ("box.caddyEx", &CADDY_EXAMPLES[..])] {
             keys.extend(l.iter().map(|k| format!("{p}.{k}")));
         }
+        keys.extend(["gen.sec.cells", "box.cellFront", "box.cellTip", "box.cellTipOne", "box.cellReset", "box.cellOwn", "box.cellX", "box.cellY", "box.cellRest", "box.cellSkip", "box.cellAlone", "box.cellSlides"].map(String::from));
         keys.extend(["gen.sec.caddy", "gen.3d.p.caddyBoard", "gen.3d.p.gripPad", "gen.3d.p.caddyRod", "box.caddyExTip", "box.caddyGrip", "box.caddyUp", "box.caddyRod", "box.caddyPads", "box.caddyCols", "box.caddyRows", "box.caddyCell", "box.caddyRodTip", "box.caddyBottles", "box.caddyTip"].map(String::from));
         keys.extend(["gen.sec.case", "gen.sec.openings", "gen.3d.p.caseLid", "box.caseScrew", "box.caseScrewTip", "box.caseWoodTip", "box.caseMillTip", "box.caseBoard", "box.caseOwnX", "box.caseOwnY", "box.caseOwnD", "box.caseTurn", "box.caseDx", "box.caseDy", "box.caseGap", "box.caseGapOwn", "box.caseUsb", "box.caseBoardTip", "box.caseBoardSkip", "box.caseFan", "box.caseFan.none", "box.caseFanOn", "box.caseGrill", "box.caseFanTip", "box.caseFanSkip", "box.caseCables", "box.caseCableD", "box.caseCableOn", "box.caseCableSkip", "box.casePlugOn", "box.casePlugW", "box.casePlugH", "box.casePlugX", "box.casePlugZ", "box.casePlugTip", "box.casePlugSkip", "box.caseVents", "box.caseVentsSkip", "box.caseVoltage"].map(String::from));
         assert!(crate::gens::boxkit::missing(&keys).is_empty(), "{:?}", crate::gens::boxkit::missing(&keys));

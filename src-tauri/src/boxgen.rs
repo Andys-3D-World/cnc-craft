@@ -114,6 +114,9 @@ pub struct BoxOptions {
     pub ins_rows: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ins_h: Option<f64>,
+    /// eigene Fachgrößen und weggelassene Wandstücke (Sortierkasten, Schmuckkästchen, loser Einsatz); fehlt: gleich große Fächer
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub walls: Option<WallOpts>,
     /// Griff am abnehmbaren Deckel: „hole“ Griffloch, „bar“ Bügelgriff mit Zapfen, sonst keiner
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lid_grip: Option<String>,
@@ -833,7 +836,7 @@ fn raw_panels(o: &BoxOptions) -> Vec<Panel> {
         }
         .to_string();
         let m = |v: V3| [v[0], -v[2], v[1]];
-        let inner = BoxOptions { inner: false, w, d: h, h: d, kind: Some("tray".into()), nx: Some(o.shelves.unwrap_or(2.0)), ny: Some(0.0), ..o.clone() };
+        let inner = BoxOptions { inner: false, w, d: h, h: d, kind: Some("tray".into()), nx: Some(o.shelves.unwrap_or(2.0)), ny: Some(0.0), walls: None, ..o.clone() };
         return raw_panels(&inner).into_iter().map(|pn| Panel { name: rename(&pn.name), at: pn.at.map(|a| move_place(&a, &m, [0.0, d, 0.0])), ..pn }).collect();
     }
     let lid = LIDDED.contains(&ty.as_str());
@@ -912,15 +915,21 @@ fn raw_panels(o: &BoxOptions) -> Vec<Panel> {
         let duo = ty == "hingeduo";
         let nx = if duo { 1.0 } else { mx(0.0, mn(20.0, js_round(o.nx.unwrap_or(1.0)))) };
         let ny = if duo { 0.0 } else { mx(0.0, mn(20.0, js_round(o.ny.unwrap_or(1.0)))) };
+        // eigene Größen in mm und weggelassene Stücke nur bei den Arten mit Fächern im Kasten (nicht in Schubladen)
+        let own = o.walls.as_ref().filter(|_| !duo && !drawer_div);
         // eigene Anteile nur vom Baukasten (rowsz hier von y = 0 an); sonst gleiche Abstände wie immer
-        let xs: Vec<f64> = match fracs(o.colsz.as_deref(), ny as usize + 1) {
-            Some(f) => f[1..f.len() - 1].iter().map(|k| wi * k).collect(),
-            None => (0..ny as usize).map(|i| (wi * (i + 1) as f64) / (ny + 1.0)).collect(),
+        let centres = |l: f64, n: usize, mm: Option<&Vec<f64>>, share: Option<&[f64]>| -> Vec<f64> {
+            if let Some(v) = mm.and_then(|mm| cell_sizes(l, t, n, mm)) {
+                return cell_centres(&v, t);
+            }
+            match fracs(share, n) {
+                Some(f) => f[1..f.len() - 1].iter().map(|k| l * k).collect(),
+                None => (0..n - 1).map(|i| (l * (i + 1) as f64) / n as f64).collect(),
+            }
         };
-        let ys: Vec<f64> = match fracs(o.rowsz.as_deref(), nx as usize + 1) {
-            Some(f) => f[1..f.len() - 1].iter().map(|k| di * k).collect(),
-            None => (0..nx as usize).map(|i| (di * (i + 1) as f64) / (nx + 1.0)).collect(),
-        };
+        let xs = centres(wi, ny as usize + 1, own.map(|w| &w.x), o.colsz.as_deref());
+        let ys = centres(di, nx as usize + 1, own.map(|w| &w.y), o.rowsz.as_deref());
+        let here = cell_walls(own.map_or("", |w| w.off.as_str()), xs.len() + 1, ys.len() + 1);
         let mut hd = if ty == "traylid" { hi - t } else if duo { hi - 2.0 * t } else if ty == "jewel" { h - 2.5 * t - hinge_axis(t).1 - 1.0 } else { hi };
         // Schublade: steht eine Längswand hinter dem Griff, bleiben die Trennwände unter ihm (niedriger). Geht der Griff nur
         // durch die Blende (oder ist für niedrigere Wände kein Platz), rutscht nur ihr vorderer Zapfen unter den Griff oder
@@ -948,37 +957,24 @@ fn raw_panels(o: &BoxOptions) -> Vec<Panel> {
             Some(l) if te > l => (l - tab_h >= 0.5).then_some((l - tab_h, l)),
             _ => Some((tb, te)),
         };
-        for n in ["left", "right"] {
-            find(&mut panels, n).holes = Some(ys.iter().map(|&y| rect(t + y - t / 2.0, t + tb, t + y + t / 2.0, t + te)).collect());
+        // Schlitze in den Wänden nur dort, wo ein Stück ankommt
+        for (n, k) in [("left", 0), ("right", xs.len())] {
+            find(&mut panels, n).holes = Some(ys.iter().zip(&here.h).filter(|(_, s)| s[k]).map(|(&y, _)| rect(t + y - t / 2.0, t + tb, t + y + t / 2.0, t + te)).collect());
         }
-        for (n, tab) in [("front", front_tab), ("back", Some((tb, te)))] {
-            find(&mut panels, n).holes = Some(tab.map_or(vec![], |(a, b)| xs.iter().map(|&x| rect(t + x - t / 2.0, t + a, t + x + t / 2.0, t + b)).collect()));
+        for (n, k, tab) in [("front", 0, front_tab), ("back", ys.len(), Some((tb, te)))] {
+            find(&mut panels, n).holes = Some(tab.map_or(vec![], |(a, b)| xs.iter().zip(&here.v).filter(|(_, s)| s[k]).map(|(&x, _)| rect(t + x - t / 2.0, t + a, t + x + t / 2.0, t + b)).collect()));
         }
-        // `front`: Zapfen am Anfang der Platte (bei den Längswänden vorne), None = keiner
-        let divider = |l: f64, cuts: &[f64], from_top: bool, name: &str, front: Option<(f64, f64)>| -> Panel {
-            let mut pts = vec![p(t, 0.0)];
-            if !from_top {
-                for &c in cuts {
-                    pts.extend([p(t + c - t / 2.0, 0.0), p(t + c - t / 2.0, hd / 2.0), p(t + c + t / 2.0, hd / 2.0), p(t + c + t / 2.0, 0.0)]);
-                }
+        for (j, &y) in ys.iter().enumerate() {
+            let line = WallLine { l: wi, cuts: &xs, t, hh: hd, base: t, tabs: [Some((tb, te)); 2], from_top: true };
+            for (org, w, pts) in line.pieces(&here.h[j], &|i| here.has_v(i, j)) {
+                panels.push(Panel { at: Some(across(t + org, t + y - t / 2.0, t)), ..panel("divX", w, hd, pts) });
             }
-            pts.extend([p(l + t, 0.0), p(l + t, tb), p(l + 2.0 * t, tb), p(l + 2.0 * t, te), p(l + t, te), p(l + t, hd)]);
-            if from_top {
-                for &c in cuts.iter().rev() {
-                    pts.extend([p(t + c + t / 2.0, hd), p(t + c + t / 2.0, hd / 2.0), p(t + c - t / 2.0, hd / 2.0), p(t + c - t / 2.0, hd)]);
-                }
-            }
-            pts.push(p(t, hd));
-            if let Some((a, b)) = front {
-                pts.extend([p(t, b), p(0.0, b), p(0.0, a), p(t, a)]);
-            }
-            panel(name, l + 2.0 * t, hd, pts)
-        };
-        for &y in &ys {
-            panels.push(Panel { at: Some(across(0.0, t + y - t / 2.0, t)), ..divider(wi, &xs, true, "divX", Some((tb, te))) });
         }
-        for &x in &xs {
-            panels.push(Panel { at: Some(along(t + x - t / 2.0, 0.0, t)), ..divider(di, &ys, false, "divY", front_tab) });
+        for (i, &x) in xs.iter().enumerate() {
+            let line = WallLine { l: di, cuts: &ys, t, hh: hd, base: t, tabs: [front_tab, Some((tb, te))], from_top: false };
+            for (org, w, pts) in line.pieces(&here.v[i], &|j| here.has_h(j, i)) {
+                panels.push(Panel { at: Some(along(t + x - t / 2.0, t + org, t)), ..panel("divY", w, hd, pts) });
+            }
         }
     }
     if ty == "handle" {
@@ -1361,7 +1357,7 @@ fn insert_panels(o: &BoxOptions, ty: &str, w: f64, d: f64, h: f64, t: f64) -> Ve
     if cols < 2 && rows < 2 {
         return vec![];
     }
-    let c = 0.5;
+    let c = INS_AIR;
     // gestapelt: der Rahmen der Kiste darüber reicht 2 t tief herein
     let room = if stack_rim(o, ty) { room - 2.0 * t - 0.5 } else { room };
     // fester Deckel mit Sichtfenster: die Scheibe hängt eine Brettstärke tief unter dem Deckel
@@ -1371,34 +1367,316 @@ fn insert_panels(o: &BoxOptions, ty: &str, w: f64, d: f64, h: f64, t: f64) -> Ve
         _ => room - 0.5,
     };
     // Aufhängung: die Schraubenköpfe stehen hinten in die Kiste, der Einsatz wird dort 6 mm kürzer
-    let head = if hang_of(o).is_some() { 6.0 } else { 0.0 };
-    let (lx, ly) = (w - 2.0 * t - 2.0 * c, d - 2.0 * t - 2.0 * c - head);
+    let (lx, ly) = (w - 2.0 * t - 2.0 * c, d - 2.0 * t - 2.0 * c - ins_head(o));
     if hh < 3.0 * t || lx < 6.0 * t || ly < 6.0 * t {
         return vec![];
     }
-    let split = |l: f64, k: usize| -> Vec<f64> { if k > 1 { (1..k).map(|i| l * i as f64 / k as f64).collect() } else { vec![1.5 * t, l - 1.5 * t] } };
-    let (xs, ys) = (split(lx, cols), split(ly, rows));
-    let (half, s) = (hh / 2.0, t / 2.0);
+    let own = o.walls.as_ref();
+    let axis = |l: f64, len: f64, k: usize, mm: Option<&Vec<f64>>| insert_axis(l, len, k, t, mm).0;
+    let xs = axis(w - 2.0 * t, lx, cols, own.map(|w| &w.x));
+    let ys = axis(d - 2.0 * t, ly, rows, own.map(|w| &w.y));
+    // weglassen geht nur, wenn es in beiden Richtungen Fächer gibt (sonst sind die Wände der zweiten Richtung Stege)
+    let here = cell_walls(own.filter(|_| cols > 1 && rows > 1).map_or("", |w| w.off.as_str()), xs.len() + 1, ys.len() + 1);
+    let s = t / 2.0;
     let mut out = vec![];
     // längs (entlang X): Schlitze von oben an den Stellen der Querwände
-    let mut px = vec![p(0.0, 0.0), p(lx, 0.0), p(lx, hh)];
-    for &x in xs.iter().rev() {
-        px.extend([p(x + s, hh), p(x + s, half), p(x - s, half), p(x - s, hh)]);
-    }
-    px.push(p(0.0, hh));
-    for &y in &ys {
-        out.push(Panel { at: Some(across(t + c, t + c + y - s, t)), ..panel("insX", lx, hh, px.clone()) });
+    for (j, &y) in ys.iter().enumerate() {
+        let line = WallLine { l: lx, cuts: &xs, t, hh, base: 0.0, tabs: [None; 2], from_top: true };
+        for (org, w, pts) in line.pieces(&here.h[j], &|i| here.has_v(i, j)) {
+            out.push(Panel { at: Some(across(t + INS_AIR + org, t + INS_AIR + y - s, t)), ..panel("insX", w, hh, pts) });
+        }
     }
     // quer (entlang Y): Schlitze von unten
-    let mut py = vec![p(0.0, 0.0)];
-    for &y in &ys {
-        py.extend([p(y - s, 0.0), p(y - s, half), p(y + s, half), p(y + s, 0.0)]);
-    }
-    py.extend([p(ly, 0.0), p(ly, hh), p(0.0, hh)]);
-    for &x in &xs {
-        out.push(Panel { at: Some(along(t + c + x - s, t + c, t)), ..panel("insY", ly, hh, py.clone()) });
+    for (i, &x) in xs.iter().enumerate() {
+        let line = WallLine { l: ly, cuts: &ys, t, hh, base: 0.0, tabs: [None; 2], from_top: false };
+        for (org, w, pts) in line.pieces(&here.v[i], &|j| here.has_h(j, i)) {
+            out.push(Panel { at: Some(along(t + INS_AIR + x - s, t + INS_AIR + org, t)), ..panel("insY", w, hh, pts) });
+        }
     }
     out
+}
+
+/// Luft zwischen dem losen Einsatz und den Wänden (mm)
+const INS_AIR: f64 = 0.5;
+/// so viel kürzer ist der Einsatz hinten, wenn dort Schraubenköpfe hereinstehen (Aufhängung)
+fn ins_head(o: &BoxOptions) -> f64 {
+    if hang_of(o).is_some() { 6.0 } else { 0.0 }
+}
+/// Mitten der Wände des Einsatzes in einer Richtung (vom Anfang des Einsatzes) und ob eigene Größen gepasst haben:
+/// `l` Innenmaß der Kiste, `len` Länge des Einsatzes, `k` Fächer
+fn insert_axis(l: f64, len: f64, k: usize, t: f64, mm: Option<&Vec<f64>>) -> (Vec<f64>, bool) {
+    let asked = k > 1 && mm.is_some_and(|m| m.iter().take(k).any(|v| *v > 0.0));
+    let own = mm.and_then(|m| cell_sizes(l, t, k, m)).map(|v| cell_centres(&v, t).iter().map(|x| x - INS_AIR).collect::<Vec<f64>>());
+    match own.filter(|c| c.first().is_some_and(|a| a - t / 2.0 > 1.0) && c.last().is_some_and(|b| b + t / 2.0 < len - 1.0)) {
+        Some(c) => (c, true),
+        None if k > 1 => ((1..k).map(|i| len * i as f64 / k as f64).collect(), !asked),
+        None => (vec![1.5 * t, len - 1.5 * t], !asked),
+    }
+}
+
+// ------------------------------------------------------------------ Fächer: eigene Größen, Wandstücke weglassen
+
+/// Einteilung der Fächer: Größen in mm von links (`x`) und von vorne (`y`), 0 = teilt sich den Rest; `off` = weggelassene
+/// Wandstücke „v1.2“ (1. Wand von links, 2. Fach von vorne) und „h1.3“ (1. Wand von vorne, 3. Fach von links)
+#[derive(Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct WallOpts {
+    pub x: Vec<f64>,
+    pub y: Vec<f64>,
+    pub off: String,
+}
+
+/// Größen aller `n` Fächer zwischen zwei Wänden mit dem Abstand `l`: die eigenen aus `mm`, alle mit 0 teilen sich den
+/// Rest. Sind alle vergeben, bekommt das letzte den Rest. None: keine eigene Größe da, oder es passt nicht
+pub fn cell_sizes(l: f64, t: f64, n: usize, mm: &[f64]) -> Option<Vec<f64>> {
+    let mut v: Vec<f64> = (0..n).map(|i| mm.get(i).copied().filter(|v| v.is_finite() && *v > 0.0).unwrap_or(0.0)).collect();
+    if n < 2 || v.iter().all(|v| *v == 0.0) {
+        return None;
+    }
+    if v.iter().all(|v| *v > 0.0) {
+        v[n - 1] = 0.0;
+    }
+    let free = v.iter().filter(|v| **v == 0.0).count();
+    let each = (l - (n - 1) as f64 * t - v.iter().sum::<f64>()) / free as f64;
+    for c in v.iter_mut().filter(|c| **c == 0.0) {
+        *c = each;
+    }
+    v.iter().all(|c| *c >= min_cell(t) - 1e-9).then_some(v)
+}
+/// kleinstes Fach: so breit, dass zwischen zwei Schlitzen genug Holz bleibt
+pub fn min_cell(t: f64) -> f64 {
+    mx(3.0, t)
+}
+/// Mitten der Wände zwischen den Fächern, von der Innenwand aus
+fn cell_centres(sizes: &[f64], t: f64) -> Vec<f64> {
+    let mut at = 0.0;
+    sizes[..sizes.len() - 1]
+        .iter()
+        .map(|c| {
+            at += c + t;
+            at - t / 2.0
+        })
+        .collect()
+}
+
+/// welche Wandstücke stehen: `v[i][r]` = Wand i (nach hinten, von links gezählt) neben Reihe r (von vorne), `h[j][c]` =
+/// Wand j (quer, von vorne gezählt) in Spalte c (von links)
+#[derive(Clone, Debug, PartialEq)]
+pub struct CellWalls {
+    pub v: Vec<Vec<bool>>,
+    pub h: Vec<Vec<bool>>,
+}
+/// Stücke aus `WallOpts::off`. Gibt es nur in einer Richtung Fächer, wird nichts weggelassen (dann lieber ein Fach weniger)
+pub fn cell_walls(off: &str, cols: usize, rows: usize) -> CellWalls {
+    let mut w = CellWalls { v: vec![vec![true; rows]; cols - 1], h: vec![vec![true; cols]; rows - 1] };
+    if cols > 1 && rows > 1 {
+        for tok in off.split_whitespace() {
+            let Some((line, cell)) = tok.get(1..).and_then(|x| x.split_once('.')) else { continue };
+            let (Ok(a), Ok(b)) = (line.parse::<usize>(), cell.parse::<usize>()) else { continue };
+            let side = match tok.as_bytes()[0] {
+                b'v' => &mut w.v,
+                b'h' => &mut w.h,
+                _ => continue,
+            };
+            if let Some(c) = side.get_mut(a.wrapping_sub(1)).and_then(|l| l.get_mut(b.wrapping_sub(1))) {
+                *c = false;
+            }
+        }
+    }
+    w
+}
+impl CellWalls {
+    /// kommt an der Kreuzung (Wand i nach hinten, Wand j quer) ein Stück der Wand i / der Wand j an?
+    fn has_v(&self, i: usize, j: usize) -> bool {
+        self.v[i][j] || self.v[i][j + 1]
+    }
+    fn has_h(&self, j: usize, i: usize) -> bool {
+        self.h[j][i] || self.h[j][i + 1]
+    }
+    /// Halt der Wände. `fixed`: sie stecken in den Kastenwänden. `alone` = Stücke, die umfallen können: bei festen Wänden
+    /// ohne Verbindung zum Kasten, beim losen Einsatz ohne Querwand. `slides`: der Einsatz berührt nicht alle vier Seiten
+    pub fn hold(&self, fixed: bool) -> WallHold {
+        let (cols, rows) = (self.v.len() + 1, self.h.len() + 1);
+        // Stücke: quer?, Wand, erstes und letztes Fach
+        let mut ps: Vec<(bool, usize, usize, usize)> = vec![];
+        for (across, lines) in [(true, &self.h), (false, &self.v)] {
+            for (k, l) in lines.iter().enumerate() {
+                ps.extend(runs(l).into_iter().map(|(a, b)| (across, k, a, b)));
+            }
+        }
+        let mut group: Vec<usize> = (0..ps.len()).collect();
+        for x in 0..ps.len() {
+            for y in 0..ps.len() {
+                let ((true, j, a, b), (false, i, c, d)) = (ps[x], ps[y]) else { continue };
+                if a <= i + 1 && i <= b && c <= j + 1 && j <= d {
+                    let (from, to) = (group[x], group[y]);
+                    group.iter_mut().filter(|g| **g == from).for_each(|g| *g = to);
+                }
+            }
+        }
+        let mut out = WallHold::default();
+        for g in 0..ps.len() {
+            let part: Vec<_> = ps.iter().zip(&group).filter(|(_, k)| **k == g).map(|(p, _)| *p).collect();
+            if part.is_empty() {
+                continue;
+            }
+            let ends = |across: bool, last: usize| [part.iter().any(|p| p.0 == across && p.2 == 0), part.iter().any(|p| p.0 == across && p.3 == last)];
+            let sides = [ends(true, cols - 1), ends(false, rows - 1)].concat();
+            if fixed && !sides.contains(&true) || !fixed && part.len() == 1 {
+                out.alone += part.len();
+            } else if !fixed && sides.contains(&false) {
+                out.slides = true;
+            }
+        }
+        out
+    }
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct WallHold {
+    pub alone: usize,
+    pub slides: bool,
+}
+/// zusammenhängende Stücke einer Wand: erstes und letztes Fach
+fn runs(here: &[bool]) -> Vec<(usize, usize)> {
+    let mut out: Vec<(usize, usize)> = vec![];
+    for (k, _) in here.iter().enumerate().filter(|(_, h)| **h) {
+        match out.last_mut() {
+            Some(r) if r.1 + 1 == k => r.1 = k,
+            _ => out.push((k, k)),
+        }
+    }
+    out
+}
+
+/// eine Fachwand mit Schlitzen an den Kreuzungen `cuts`: `l` Länge zwischen den Kastenwänden, `hh` Höhe, `base` Länge der
+/// Zapfen in den Kastenwänden (0 = keine), `tabs` ihre Höhe vorne/links und hinten/rechts, `from_top` = Schlitze von oben
+struct WallLine<'a> {
+    l: f64,
+    cuts: &'a [f64],
+    t: f64,
+    hh: f64,
+    base: f64,
+    tabs: [Option<(f64, f64)>; 2],
+    from_top: bool,
+}
+impl WallLine<'_> {
+    /// die Stücke der Wand: Anfang (von der Kastenwand aus), Breite, Umriss. Endet ein Stück an einer Querwand, greift es
+    /// mit halber Höhe in ihren Schlitz und schließt auf ihrer anderen Seite bündig ab
+    fn pieces(&self, here: &[bool], cross: &dyn Fn(usize) -> bool) -> Vec<(f64, f64, Vec<Pt2>)> {
+        let (t, hh, half, n) = (self.t, self.hh, self.hh / 2.0, self.cuts.len());
+        runs(here)
+            .into_iter()
+            .map(|(a, b)| {
+                let (first, last) = (a == 0, b == n);
+                let org = if first { -self.base } else { self.cuts[a - 1] - t / 2.0 };
+                let off = if first { self.base } else { -org };
+                let edge = |k: usize| (off + self.cuts[k] - t / 2.0, off + self.cuts[k] + t / 2.0);
+                // Anfang und Ende unten / oben: an einer Querwand reicht nur die Hälfte bis zu ihrer anderen Seite
+                let ends = |near: f64, far: f64, joint: bool| match (joint, self.from_top) {
+                    (false, _) => (far, far),
+                    (true, true) => (far, near),
+                    (true, false) => (near, far),
+                };
+                let (xl, xu) = if first { (off, off) } else { ends(edge(a - 1).1, 0.0, cross(a - 1)) };
+                let (wl, wu, w) = if last {
+                    let e = off + self.l;
+                    (e, e, if first { self.l + 2.0 * self.base } else { e + self.base })
+                } else {
+                    let (x0, x1) = edge(b);
+                    let (lo, up) = ends(x0, x1, cross(b));
+                    (lo, up, x1)
+                };
+                let cut = |k: usize, y: f64| {
+                    let (x0, x1) = edge(k);
+                    [p(x0, y), p(x0, half), p(x1, half), p(x1, y)]
+                };
+                let inside = || (a..b).filter(|&k| cross(k));
+                let mut pts = vec![p(xl, 0.0)];
+                if !self.from_top {
+                    pts.extend(inside().flat_map(|k| cut(k, 0.0)));
+                }
+                pts.push(p(wl, 0.0));
+                match self.tabs[1] {
+                    Some((lo, hi)) if last => pts.extend([p(wl, lo), p(w, lo), p(w, hi), p(wl, hi)]),
+                    _ if wl != wu => pts.extend([p(wl, half), p(wu, half)]),
+                    _ => {}
+                }
+                pts.push(p(wu, hh));
+                if self.from_top {
+                    pts.extend(inside().collect::<Vec<_>>().into_iter().rev().flat_map(|k| cut(k, hh).into_iter().rev()));
+                }
+                pts.push(p(xu, hh));
+                match self.tabs[0] {
+                    Some((lo, hi)) if first => pts.extend([p(xl, hi), p(0.0, hi), p(0.0, lo), p(xl, lo)]),
+                    _ if xl != xu => pts.extend([p(xu, half), p(xl, half)]),
+                    _ => {}
+                }
+                (org, w, pts)
+            })
+            .collect()
+    }
+}
+
+/// Plan der Fächer für das Fenster (von oben gesehen, vorne ist y = 0): Innenmaß, Mitten der Wände, was steht und ob die
+/// eigenen Größen gepasst haben. None: diese Art hat keine Fächer, die man selbst einteilen kann
+#[derive(Clone, Debug)]
+pub struct CellPlan {
+    pub w: f64,
+    pub d: f64,
+    pub t: f64,
+    pub xs: Vec<f64>,
+    pub ys: Vec<f64>,
+    pub walls: CellWalls,
+    pub fit: [bool; 2],
+    /// feste Wände (sonst loser Einsatz)
+    pub fixed: bool,
+}
+/// Kisten mit festen Fachwänden, die man selbst einteilen kann
+pub const CELL_KINDS: [&str; 3] = ["tray", "traylid", "jewel"];
+pub fn cell_plan(o: &BoxOptions) -> Option<CellPlan> {
+    let t = mx(0.1, o.t);
+    let (w, d, _) = outer_size(o);
+    let (w, d) = (w - 2.0 * t, d - 2.0 * t);
+    let own = o.walls.clone().unwrap_or_default();
+    if CELL_KINDS.contains(&type_of(o).as_str()) {
+        let n = |v: Option<f64>| mx(0.0, mn(20.0, js_round(v.unwrap_or(1.0)))) as usize + 1;
+        let (cols, rows) = (n(o.ny), n(o.nx));
+        let axis = |l: f64, n: usize, mm: &[f64]| match cell_sizes(l, t, n, mm) {
+            Some(v) => (cell_centres(&v, t), true),
+            None => ((1..n).map(|i| l * i as f64 / n as f64).collect(), n < 2 || !mm.iter().take(n).any(|v| *v > 0.0)),
+        };
+        let ((xs, fx), (ys, fy)) = (axis(w, cols, &own.x), axis(d, rows, &own.y));
+        return Some(CellPlan { w, d, t, xs, ys, walls: cell_walls(&own.off, cols, rows), fit: [fx, fy], fixed: true });
+    }
+    let n = |v: Option<f64>| mx(1.0, mn(10.0, js_round(v.unwrap_or(1.0)))) as usize;
+    let (cols, rows) = (n(o.ins_cols), n(o.ins_rows));
+    if cols < 2 && rows < 2 {
+        return None;
+    }
+    // ohne Fächer in einer Richtung stehen dort nur Stege: im Plan keine Wand
+    let axis = |l: f64, head: f64, k: usize, mm: &Vec<f64>| {
+        let (c, fit) = insert_axis(l, l - 2.0 * INS_AIR - head, k, t, Some(mm));
+        (if k > 1 { c.iter().map(|x| x + INS_AIR).collect() } else { vec![] }, fit)
+    };
+    let ((xs, fx), (ys, fy)): ((Vec<f64>, bool), (Vec<f64>, bool)) = (axis(w, 0.0, cols, &own.x), axis(d, ins_head(o), rows, &own.y));
+    Some(CellPlan { w, d, t, xs, ys, walls: cell_walls(&own.off, cols, rows), fit: [fx, fy], fixed: false })
+}
+impl CellPlan {
+    /// lichte Größe der Fächer in einer Richtung (0 = von links, 1 = von vorne)
+    pub fn sizes(&self, axis: usize) -> Vec<f64> {
+        let (l, c) = if axis == 0 { (self.w, &self.xs) } else { (self.d, &self.ys) };
+        let mut at = 0.0;
+        let mut out: Vec<f64> = c
+            .iter()
+            .map(|x| {
+                let v = x - self.t / 2.0 - at;
+                at = x + self.t / 2.0;
+                v
+            })
+            .collect();
+        out.push(l - at);
+        out
+    }
 }
 
 /// Halbrunde Griffmulde oben in der Mitte einer Platte mit glatter Oberkante
@@ -2027,6 +2305,7 @@ fn caddy_panels(o: &BoxOptions) -> Vec<Panel> {
         ny: Some((pl.cols - 1) as f64),
         colsz: share(pl.cols, pl.cell[0]),
         rowsz: share(pl.rows, pl.cell[1]),
+        walls: None,
         ..o.clone()
     };
     let mut ps = raw_panels(&tray);
@@ -2581,7 +2860,7 @@ fn kit_panels(o: &BoxOptions) -> Vec<Panel> {
         v.reverse();
         v
     });
-    let tray = BoxOptions { inner: false, w, d: h, h: d, kind: Some("tray".into()), nx: Some((rows - 1) as f64), ny: Some((cols - 1) as f64), rowsz: rowsz.clone(), ..o.clone() };
+    let tray = BoxOptions { inner: false, w, d: h, h: d, kind: Some("tray".into()), nx: Some((rows - 1) as f64), ny: Some((cols - 1) as f64), rowsz: rowsz.clone(), walls: None, ..o.clone() };
     let mut panels: Vec<Panel> = raw_panels(&tray).into_iter().map(|pn| Panel { name: rename(&pn.name), at: pn.at.map(|a| move_place(&a, &m, [0.0, d, 0.0])), ..pn }).collect();
     let (wi, hi) = (w - 2.0 * t, h - 2.0 * t);
     // Fach-Grenzen wie die Bretter (Mitte bei gleichen Abständen, halbe Brettstärke ab)
@@ -3614,6 +3893,138 @@ pub(crate) mod tests {
                 }
             }
         }
+    }
+
+    /// own cell sizes and left-out wall pieces: every piece stands where the plan says, reaches the far side of the wall it
+    /// ends at, never shares a place with another part, and the outer walls only have slots where a piece arrives
+    #[test]
+    fn cells_with_own_sizes_and_left_out_walls() {
+        let t = 3.0;
+        let kinds = [("tray", 100.0), ("traylid", 60.0), ("jewel", 70.0), ("open", 60.0), ("closed", 60.0)];
+        for (kind, h) in kinds {
+            for (off, x, y) in [
+                ("", vec![], vec![]),
+                ("", vec![40.0, 0.0, 25.0], vec![0.0, 30.0]),
+                ("v1.1", vec![40.0], vec![]),
+                ("h1.2 h1.3", vec![], vec![20.0]),
+                ("v1.2 h1.1", vec![], vec![]),
+                ("v2.1 h2.3 v1.3 h1.1 h2.2", vec![30.0, 50.0, 40.0], vec![]),
+                ("v9.1 h1.7 x1.1 v 1.1 v0.0 hä.1", vec![], vec![]),
+            ] {
+                let (cols, rows) = (3usize, 3usize);
+                let fixed = CELL_KINDS.contains(&kind);
+                let k = |v: usize| Some(v as f64 - if fixed { 1.0 } else { 0.0 });
+                let o = BoxOptions { w: 180.0, d: 130.0, h, t, finger: 10.0, kind: Some(kind.into()), lid: LIDDED.contains(&kind),
+                    nx: if fixed { k(rows) } else { None }, ny: if fixed { k(cols) } else { None }, ins_cols: if fixed { None } else { k(cols) }, ins_rows: if fixed { None } else { k(rows) },
+                    walls: Some(WallOpts { x: x.clone(), y: y.clone(), off: off.into() }), ..Default::default() };
+                let tag = format!("{kind} {off} {x:?} {y:?}");
+                let ps = raw_panels(&o);
+                let pl = cell_plan(&o).unwrap();
+                assert_eq!((pl.xs.len(), pl.ys.len(), pl.fixed, pl.fit), (2, 2, fixed, [true, true]), "{tag}");
+                let (across, back) = if fixed { ("divX", "divY") } else { ("insX", "insY") };
+                let want = |lines: &[Vec<bool>]| lines.iter().map(|l| runs(l).len()).sum::<usize>();
+                let n = |name: &str| ps.iter().filter(|p| p.name == name).count();
+                assert_eq!((n(across), n(back)), (want(&pl.walls.h), want(&pl.walls.v)), "{tag}");
+                // own sizes are met, the others share the rest
+                for (axis, mm) in [(0, &x), (1, &y)] {
+                    let got = pl.sizes(axis);
+                    let full = [pl.w, pl.d][axis];
+                    assert!((got.iter().sum::<f64>() + 2.0 * t - full).abs() < 1e-9, "{tag}");
+                    for (i, v) in mm.iter().enumerate().filter(|(i, v)| **v > 0.0 && (*i < 2 || mm.contains(&0.0))) {
+                        assert!((got[i] - v).abs() < 1e-9, "{tag}: cell {i} is {got:?}");
+                    }
+                }
+                let hh = ps.iter().find(|p| p.name == across || p.name == back).unwrap().h;
+                let name = |q: V3| owners_at(&ps, q, t).first().map(|i| ps[*i].name.clone()).unwrap_or_default();
+                let mid = |c: &[f64], full: f64, i: usize| {
+                    let at = [&[-t / 2.0], c, &[full + t / 2.0]].concat();
+                    t + (at[i] + at[i + 1]) / 2.0
+                };
+                for i in 0..2 {
+                    for r in 0..rows {
+                        let q = name([t + pl.xs[i] + 0.1, mid(&pl.ys, pl.d, r), t + hh * 0.6]);
+                        assert_eq!(q, if pl.walls.v[i][r] { back } else { "" }, "{tag}: v{}.{}", i + 1, r + 1);
+                    }
+                    for c in 0..cols {
+                        let q = name([mid(&pl.xs, pl.w, c), t + pl.ys[i] + 0.1, t + hh * 0.6]);
+                        assert_eq!(q, if pl.walls.h[i][c] { across } else { "" }, "{tag}: h{}.{}", i + 1, c + 1);
+                    }
+                    // every crossing: full of wood, the piece across is below, the other one above – up to the far faces
+                    for j in 0..2 {
+                        let (v, l) = (pl.walls.has_v(i, j), pl.walls.has_h(j, i));
+                        for (dx, dy) in [(-1.4, -1.4), (1.4, -1.4), (-1.4, 1.4), (1.4, 1.4)] {
+                            let at = |z: f64| name([t + pl.xs[i] + dx, t + pl.ys[j] + dy, t + z]);
+                            let (low, high) = match (v, l) {
+                                (true, true) => (across, back),
+                                (true, false) => (back, back),
+                                (false, true) => (across, across),
+                                _ => ("", ""),
+                            };
+                            assert_eq!((at(hh * 0.2).as_str(), at(hh * 0.8).as_str()), (low, high), "{tag}: crossing {i} {j}");
+                        }
+                    }
+                }
+                let step = |b: f64, k: usize| (0..k).map(move |i| b * (i as f64 + 0.37) / k as f64);
+                for z in step(h, 23) {
+                    for y in step(130.0, 89) {
+                        for x in step(180.0, 121) {
+                            let own = owners_at(&ps, [x, y, z], t);
+                            assert!(own.len() <= 1, "{tag}: {:?} share {x:.1} {y:.1} {z:.1}", own.iter().map(|i| &ps[*i].name).collect::<Vec<_>>());
+                        }
+                    }
+                }
+                if fixed {
+                    // (without the holes for the hinge)
+                    let bare = raw_panels(&BoxOptions { nx: Some(0.0), ny: Some(0.0), walls: None, ..o.clone() });
+                    let holes = |ps: &[Panel], n: &str| ps.iter().find(|p| p.name == n).unwrap().holes.as_ref().map_or(0, Vec::len);
+                    let slots = |n: &str| holes(&ps, n) - holes(&bare, n);
+                    let ends = |l: &[Vec<bool>], k: usize| l.iter().filter(|s| s[k]).count();
+                    assert_eq!([slots("left"), slots("right"), slots("front"), slots("back")], [ends(&pl.walls.h, 0), ends(&pl.walls.h, 2), ends(&pl.walls.v, 0), ends(&pl.walls.v, 2)], "{tag}");
+                }
+                for pn in ps.iter().filter(|p| p.name == across || p.name == back) {
+                    let b = pn.pts.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, q| [b[0].min(q.x), b[1].min(q.y), b[2].max(q.x), b[3].max(q.y)]);
+                    assert!(b[0].abs() < 1e-9 && b[1].abs() < 1e-9 && (b[2] - pn.w).abs() < 1e-9 && (b[3] - pn.h).abs() < 1e-9, "{tag}: {} {b:?} {} {}", pn.name, pn.w, pn.h);
+                }
+            }
+        }
+    }
+
+    /// sizes that do not fit fall back to equal cells and say so; one direction only keeps all walls; the hold of the walls
+    #[test]
+    fn cell_limits_and_hold() {
+        assert_eq!(cell_sizes(100.0, 3.0, 3, &[20.0]), Some(vec![20.0, 37.0, 37.0]));
+        assert_eq!(cell_sizes(100.0, 3.0, 3, &[20.0, 30.0, 99.0]), Some(vec![20.0, 30.0, 44.0]));
+        assert_eq!(cell_sizes(100.0, 3.0, 3, &[60.0, 32.0]), None);
+        assert_eq!(cell_sizes(100.0, 3.0, 3, &[2.0]), None);
+        assert_eq!(cell_sizes(100.0, 3.0, 3, &[0.0, f64::NAN, -4.0]), None);
+        assert_eq!(cell_sizes(100.0, 3.0, 1, &[20.0]), None);
+        let tray = |x: Vec<f64>, off: &str, nx: f64| BoxOptions { w: 100.0, d: 80.0, h: 40.0, t: 3.0, finger: 9.0, kind: Some("tray".into()), nx: Some(nx), ny: Some(2.0), walls: Some(WallOpts { x, y: vec![], off: off.into() }), ..Default::default() };
+        let plain = |nx: f64| raw_panels(&BoxOptions { walls: None, ..tray(vec![], "", nx) });
+        let too_big = tray(vec![90.0], "", 1.0);
+        assert_eq!((cell_plan(&too_big).unwrap().fit, raw_panels(&too_big)), ([false, true], plain(1.0)));
+        // only one direction: nothing can be left out
+        assert_eq!(raw_panels(&tray(vec![], "v1.1", 0.0)), plain(0.0));
+        // a hung box: the insert is shorter at the back, a cell there must be deeper than the screw heads
+        let ins = |y: Vec<f64>| BoxOptions { w: 100.0, d: 80.0, h: 60.0, t: 3.0, finger: 9.0, kind: Some("open".into()), hang: Some(8.0), ins_cols: Some(2.0), ins_rows: Some(2.0), walls: Some(WallOpts { x: vec![], y, off: String::new() }), ..Default::default() };
+        assert_eq!(cell_plan(&ins(vec![0.0, 20.0])).unwrap().fit, [true, true]);
+        assert_eq!(cell_plan(&ins(vec![0.0, 5.0])).unwrap().fit, [true, false]);
+        assert!(cell_plan(&BoxOptions { ins_cols: None, ins_rows: None, ..ins(vec![]) }).is_none());
+
+        let hold = |off: &str, fixed: bool| cell_walls(off, 3, 3).hold(fixed);
+        let h = |alone: usize, slides: bool| WallHold { alone, slides };
+        assert_eq!((hold("", true), hold("", false)), (h(0, false), h(0, false)));
+        // a T: fixed walls hold it, the loose one can slide away from the bar
+        let tee = "h1.1 h1.2 h1.3 v1.1 v1.2 v1.3 v2.2 v2.3";
+        assert_eq!(cell_walls(tee, 3, 3).hold(true), h(0, false));
+        assert_eq!(cell_walls(tee, 3, 3).hold(false), h(2, false), "bar and stub do not meet");
+        let tee = "h2.1 h2.2 h2.3 v1.1 v1.2 v1.3 v2.2 v2.3";
+        assert_eq!((hold(tee, true), hold(tee, false)), (h(0, false), h(0, true)));
+        // a short piece in the middle that meets nothing
+        let lone = "h1.1 h1.3 h2.1 h2.2 h2.3 v1.1 v1.2 v1.3 v2.1 v2.2 v2.3";
+        assert_eq!((hold(lone, true), hold(lone, false)), (h(1, false), h(1, false)));
+        // a ring in the middle: stands by itself, but is not joined to the box
+        let ring = "v1.1 v1.3 v2.1 v2.3 h1.1 h1.3 h2.1 h2.3";
+        assert_eq!((hold(ring, true), hold(ring, false)), (h(4, false), h(0, true)));
     }
 
     /// the grip pads lie on the board, around the hole, the rod hole is a little larger than the rod; whatever has no room
