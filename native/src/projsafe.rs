@@ -352,6 +352,8 @@ impl App {
     }
     fn set_project(&mut self, pr: Project) {
         self.project = pr;
+        // gehört zum alten Projekt und darf nicht ins neue geschrieben werden
+        self.iw.mix = None;
         crate::linked::clean_project(&mut self.project);
         // in einem anderen Programm geänderte Maße: Formeln, die nicht mehr passen, lösen (livevars.rs)
         let vars = crate::livevars::Vars::of(&self.project);

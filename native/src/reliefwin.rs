@@ -48,7 +48,7 @@ pub(crate) fn warn_lines(ui: &mut egui::Ui, w: &[String]) {
 }
 
 /// Bild der Vorschau (view_mesh in rlfh.rs): Unterkante bei 0, Oberfläche und Seitenwände mit eigenem Aussehen
-fn relief_scene(f: &relief::HeightField, thick: f64, mat: &str) -> Built {
+pub(crate) fn relief_scene(f: &relief::HeightField, thick: f64, mat: &str) -> Built {
     let p = relief::preview_tris(f, -thick);
     let top = (f.nx - 1) * (f.ny - 1) * 18;
     let tris = |q: &[f32]| -> Vec<T> { q.chunks_exact(9).map(|c| [0, 3, 6].map(|k| [c[k] as f64, c[k + 1] as f64, c[k + 2] as f64 + thick])).collect() };
@@ -210,7 +210,11 @@ impl ReliefWin {
                 });
             });
             let label = if busy { tx.t("rlf.building") } else { no_icons(&tx.t("rlf.next")) };
-            let (c, k) = crate::pagelook::footer(ui, &tx.t("dlg.close"), &label, !busy, |_| {});
+            let (c, k) = crate::pagelook::footer(ui, &tx.t("dlg.close"), &label, !busy, |ui| {
+                if crate::pagelook::button(ui, &tx.t("rmx.take"), false, false, !busy && w.prev.as_ref().is_some_and(|p| !p.2)).on_hover_text(tx.t("rmx.takeTip")).clicked() {
+                    act = Act::Take;
+                }
+            });
             if c {
                 act = Act::Close;
             }
@@ -235,6 +239,8 @@ enum Act {
     None,
     Close,
     Next,
+    /// als Teil in „Relief zusammensetzen“
+    Take,
 }
 
 impl App {
@@ -277,6 +283,14 @@ impl App {
         match act {
             // eine laufende Rechnung endet von selbst, ihr Ergebnis verfällt mit dem Fenster
             Act::Close => return w.keep(),
+            Act::Take => {
+                // das volle Raster, wie es hier steht (Bild höchstens reliefmix::SIDE Punkte)
+                if let Some(b) = rc::build(&w.o, &w.src, w.o.cells(), false) {
+                    if self.mix_take(&w.name, &b.field) {
+                        return w.keep();
+                    }
+                }
+            }
             // flach: der Hinweis steht schon da, es geht nicht weiter
             Act::Next if w.prev.as_ref().is_none_or(|p| !p.2) => {
                 w.keep();

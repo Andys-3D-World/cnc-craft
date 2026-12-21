@@ -43,6 +43,7 @@ const WINDOWS: &[(&str, &str)] = &[
     ("print-cut", "laser"),
     ("nat-card-read", "lasertest"),
     ("relief-win", "relief"),
+    ("relief-mix", "reliefmix"),
     ("surfpat", "relief"),
     ("stl-win", "relief"),
     ("stl-layers-win", "relief"),

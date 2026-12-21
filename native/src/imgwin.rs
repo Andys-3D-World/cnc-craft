@@ -277,6 +277,8 @@ pub struct ImgWin {
     eng: Option<crate::engwin::EngWin>,
     /// Relief, Foto mit dem V-Stichel (reliefwin.rs, photowin.rs); das Relief öffnet danach modelwin.rs
     pub(crate) relief: Option<crate::reliefwin::ReliefWin>,
+    /// Relief aus mehreren Teilen (reliefmixwin.rs)
+    pub(crate) mix: Option<crate::reliefmixwin::MixWin>,
     pub(crate) photo: Option<crate::photowin::PhotoWin>,
     /// Teil vom Foto (scanwin.rs)
     pub(crate) scan: Option<crate::scanwin::ScanWin>,
@@ -403,6 +405,7 @@ impl App {
         self.trace_window(ctx);
         self.eng_window(ctx);
         self.relief_windows(ctx);
+        self.mix_window(ctx);
         self.photo_window(ctx);
         self.scan_window(ctx);
     }

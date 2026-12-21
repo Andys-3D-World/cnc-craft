@@ -95,6 +95,8 @@ impl App {
             self.check_design();
         } else if text("window") == Some("layers") {
             self.layers_scene(&s["set"]);
+        } else if text("window") == Some("reliefmix") {
+            self.mix_scene(&s["set"]);
         } else if let Some(m) = text("material") {
             self.mat_set(m);
         } else if let Some(f) = text("image") {

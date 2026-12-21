@@ -75,6 +75,9 @@ const BLEND: &str = r#"<path d="M3 19h4M17 5h4"/><path d="M7 19c6 0 4-14 10-14" 
 /// drei Scheiben versetzt übereinander mit Aufhängeloch
 const LAYER_ORN: &str = r#"<circle cx="12" cy="13.5" r="7.5"/><path d="M7.2 19.3a7.5 7.5 0 0 0 9.6 0"/><path d="M5.6 17a7.5 7.5 0 0 0 12.8 0"/><circle cx="12" cy="13.5" r="4"/><circle cx="12" cy="3.6" r="1.6"/>"#;
 
+/// Relief: zwei Berge und ein Teil, das darauf gesetzt wird
+const RELIEF_MIX: &str = r#"<path d="M3 20h18"/><path d="M4 20c1.5-6 3-8 5-8s3 3 4.500 3 2-2 3.500-2 2.500 3 3.500 7"/><rect x="11" y="3" width="6" height="4.500" rx="1"/><path d="M14 7.500v3.500M12.500 9.500l1.500 1.500 1.500-1.500"/>"#;
+
 /// zwei Blätter übereinander und ein Auge
 const DRAW_LAYERS: &str = r#"<path d="M12 3l9 4.5-9 4.5-9-4.5z"/><path d="M3 12l5 2.5"/><path d="M9.5 18s2.2-3.6 5.8-3.6S21 18 21 18s-2.2 3.6-5.7 3.6S9.5 18 9.5 18z"/><circle cx="15.3" cy="18" r="1.2"/>"#;
 
@@ -98,6 +101,9 @@ impl Icons {
         }
         if name == "layerOrnament" {
             return self.paint_own(ctx, p, "layerOrnament", LAYER_ORN, 1.7, rect, tint);
+        }
+        if name == "reliefMix" {
+            return self.paint_own(ctx, p, "reliefMix", RELIEF_MIX, 1.7, rect, tint);
         }
         if name == "drawLayers" {
             return self.paint_own(ctx, p, "drawLayers", DRAW_LAYERS, 1.7, rect, tint);

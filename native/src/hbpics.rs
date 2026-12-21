@@ -66,6 +66,7 @@ static PICS: &[(&str, Pic)] = &[
     ("leads", Pic::Art(152.0, include_str!("hbart/leads.svg"), &[(160.0, 132.0, "rp.modeOutside"), (450.0, 132.0, "rp.modeInside")])),
     ("laserkinds", Pic::Art(136.0, include_str!("hbart/laserkinds.svg"), &[(80.0, 116.0, "laser.mode.line"), (240.0, 116.0, "laser.mode.fill"), (400.0, 116.0, "laser.mode.fill+line"), (560.0, 116.0, "eng.title")])),
     ("rough", Pic::Art(164.0, include_str!("hbart/rough.svg"), &[(160.0, 144.0, "c3d.rough"), (480.0, 144.0, "c3d.finish")])),
+    ("reliefmix", Pic::Art(150.0, include_str!("hbart/reliefmix.svg"), &[(106.7, 130.0, "rmx.mode.add"), (320.0, 130.0, "rmx.mode.max"), (533.3, 130.0, "rmx.mode.cut")])),
     ("twosided", Pic::Art(150.0, include_str!("hbart/twosided.svg"), &[(108.0, 130.0, "two.front"), (532.0, 130.0, "two.back")])),
     ("rotary", Pic::Art(142.0, include_str!("hbart/rotary.svg"), &[])),
     ("lathe", Pic::Art(156.0, include_str!("hbart/lathe.svg"), &[])),

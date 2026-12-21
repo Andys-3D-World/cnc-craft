@@ -14,7 +14,7 @@ pub const TOOLS: [&str; 23] =
 pub const CMDS: &[&str] = &[
     "newProject", "importFile", "reimport", "openProject", "insertProject", "recentProjects", "saveProject", "exportVector", "cmdLine", "undo", "redo", "copy", "paste", "duplicateDialog", "delete",
     "selectAll", "selectOpen", "selectSameLayer", "selectSameSize", "autoModes", "group", "ungroup", "boolUnion", "boolSubtract", "boolIntersect", "splitByLine", "weldScore",
-    "offset", "fillet", "heal", "thickness", "dogbone", "centerFix", "drawLayers", "array", "copiesOnPath", "patternFill", "tiles", "seamSplit", "longBoard", "splitParts", "relief",
+    "offset", "fillet", "heal", "thickness", "dogbone", "centerFix", "drawLayers", "array", "copiesOnPath", "patternFill", "tiles", "seamSplit", "longBoard", "splitParts", "relief", "reliefMix",
     "keepOut", "joinLines", "explode", "textOnPath", "textInShape", "centreLine", "simplify", "perforate", "stencilBridge", "dedupe", "cutStart", "reverseDir", "imageMask", "imageSplit", "toImage",
     "rotateLeft", "rotateRight", "mirrorH", "mirrorV", "shear", "scaleRef", "stretch", "alignLeft", "alignCenterH", "alignRight", "alignTop", "alignCenterV",
     "alignBottom", "distributeH", "distributeV", "zoomFit", "extrude", "boxgen", "shapeBox", "foldBox", "birdhouse", "candyHolder", "shelf", "divider", "nameGen",

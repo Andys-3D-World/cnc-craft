@@ -5,7 +5,7 @@ use crate::{facewin, nameswin, pcwin, serialwin, shapelibwin, stripswin, App};
 use eframe::egui;
 
 /// Einträge der Extras-Tafel, die hier (nicht über `gens`) bedienbar sind
-pub const WORKS: &[&str] = &["shapeLib", "surface", "strips", "dimNames", "serial", "printCut", "nest", "texture", "ridge", "moulding", "fontTest", "nodeGraph", "photoScan", "surfPattern", "samplePics"];
+pub const WORKS: &[&str] = &["reliefMix", "shapeLib", "surface", "strips", "dimNames", "serial", "printCut", "nest", "texture", "ridge", "moulding", "fontTest", "nodeGraph", "photoScan", "surfPattern", "samplePics"];
 
 /// Zustand der Fenster
 #[derive(Default)]
@@ -70,6 +70,7 @@ impl App {
             "nest" => self.nest_open(),
             // 3D-Oberflächenmuster (surfwin.rs): Höhenbild → Relief-Fenster
             "surfPattern" => self.surf_open(),
+            "reliefMix" => drop(self.mix_open()),
             // Beispielbilder zum Ausprobieren (samplewin.rs) → Wahl wie beim Öffnen eines Bildes
             "samplePics" => self.samples_open(),
             // Teil vom Foto (scanwin.rs): Umriss eines echten Teils in echter Größe

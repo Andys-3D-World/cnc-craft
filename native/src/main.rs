@@ -490,6 +490,8 @@ mod facing;
 mod photocalc;
 mod photowin;
 mod reliefcam;
+mod reliefmix;
+mod reliefmixwin;
 mod reliefwin;
 mod rpanel;
 // Material/Fräs-Profil auf die Auswahl anwenden (Reiter „Objekt“, wie src-ui/mprofw.rs)

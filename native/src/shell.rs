@@ -55,7 +55,7 @@ const EXTRAS: Board = &[
 ];
 pub(crate) const EDIT: Board = &[
     ("outline", ORANGE, &["offset", "fillet", "heal", "thickness", "dogbone", "centerFix"]),
-    ("parts", PINK, &["drawLayers", "array", "copiesOnPath", "patternFill", "tiles", "seamSplit", "longBoard", "splitParts", "relief", "keepOut"]),
+    ("parts", PINK, &["drawLayers", "array", "copiesOnPath", "patternFill", "tiles", "seamSplit", "longBoard", "splitParts", "relief", "reliefMix", "keepOut"]),
     ("paths", ACCENT, &["joinLines", "explode", "textOnPath", "textInShape", "centreLine", "simplify", "perforate", "stencilBridge", "dedupe", "cutStart", "reverseDir"]),
 ];
 /// Befehle, die das Probestück schon kann
