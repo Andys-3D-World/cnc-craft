@@ -195,7 +195,7 @@ fn motion(p: &Panel, at: &Place, t: f64, lo: V3, hi: V3) -> Move {
             Move::Turn { a, dir, ang: if ok { ang } else { -ang } }
         }
         "slideLid" => Move::Shift(scale(norm(at.v), -0.85 * size(|q| q.y))),
-        "lidOuter" | "lidInner" => Move::Shift([0.0, 0.0, 0.55 * (hi[2] - lo[2]) + 2.0 * t]),
+        "lidOuter" | "lidInner" | "caseLid" => Move::Shift([0.0, 0.0, 0.55 * (hi[2] - lo[2]) + 2.0 * t]),
         "drBottom" | "drEnd" | "drSide" | "drDiv" | "drPlate" => Move::Shift([0.0, -0.7 * (hi[1] - lo[1]), 0.0]),
         _ => Move::Still,
     }

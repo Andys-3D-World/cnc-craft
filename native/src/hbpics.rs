@@ -112,6 +112,7 @@ static PICS: &[(&str, Pic)] = &[
             box_type!("hingetop", r#"{"type":"hingetop","h":80}"#),
             box_type!("hingeduo", r#"{"type":"hingeduo","h":80}"#),
             box_type!("chest", r#"{"type":"chest","w":150,"d":100,"h":110}"#),
+            box_type!("case", r#"{"type":"case","w":120,"d":90,"h":60,"caseFan":60}"#),
             head("box.group.inside"),
             box_type!("tray", r#"{"type":"tray","h":50}"#),
             box_type!("traylid", r#"{"type":"traylid","h":50}"#),
@@ -148,6 +149,17 @@ static PICS: &[(&str, Pic)] = &[
                 c("boxgen", r#"{"type":"open","w":140,"d":100,"h":70,"base":"plinth"}"#, Solid, "box.base.plinth"),
                 c("boxgen", r#"{"type":"open","w":140,"d":100,"h":70,"card":true}"#, Solid, "box.card"),
                 c("boxgen", r#"{"type":"closed","w":140,"d":100,"h":70,"pattern":"love","patternOn":"lid"}"#, Solid, "box.patMid"),
+            ],
+        ),
+    ),
+    (
+        "boxcase",
+        Pic::Gens(
+            2,
+            0.72,
+            &[
+                c("boxgen", r#"{"type":"case","w":140,"d":100,"h":60,"caseFan":60,"casePlugOn":"front","casePlugX":-35}"#, Solid, "box.type.case"),
+                c("boxgen", r#"{"type":"case","w":140,"d":100,"h":60,"caseFan":60,"casePlugOn":"front","casePlugX":-35}"#, Flat, "box.view.flat"),
             ],
         ),
     ),

@@ -6,7 +6,8 @@
 //!  - `{"mode": "laser"}`                Maschinen-Art des Betts
 //!  - `{"tool": "add_shapes", "args": …}` ein Werkzeug aus mcptools.rs (nur Entwurf)
 //!  - `{"gen": "gear", "set": …, "w": 110, "x": 25, "y": 95}`  Generator aufs Bett, Breite und linke untere Ecke in mm
-//!  - `{"open": "boxgen", "set": …, "view3d": true, "opened": true, "explode": 0.4, "mat": "oak"}`  Fenster eines Generators
+//!  - `{"open": "boxgen", "set": …, "view3d": true, "opened": true, "explode": 0.4, "mat": "oak"}`  Fenster eines Generators,
+//!    `"scroll": 600` rollt die Felder links nach unten
 //!  - `{"bed": "mill"}` neues Bett dieser Art und dorthin, `{"bed": 1}` zurück zu Bett 1
 //!  - `{"nodes": "mandalaSet"}`, `{"wiring": {"board": …, "comp": …}}`, `{"material": "slate"}`, `{"image": "bild.png"}`,
 //!    `{"lathe": 0.7}` (3D, Stelle 0 … 1), `{"menu": "edit"}`, `{"manual": "boxkit"}` (Seite des Handbuchs), `{"window": "cost"}`,

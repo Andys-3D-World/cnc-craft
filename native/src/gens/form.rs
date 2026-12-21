@@ -78,6 +78,8 @@ fn icon(key: &str) -> &'static str {
         "template" => "shapeLib",
         "symbols" => "heart",
         "insert" => "grid",
+        "case" => "screw",
+        "openings" => "hole",
         "parts" => "clipboard",
         _ => "sliders",
     }

@@ -21,8 +21,8 @@ Die Bilder zeigen den aktuellen Entwicklungsstand.
   Strecken, Ecken- und Versatz-Werkzeuge
 - Formen-Bibliothek, QR-Codes, Strichcodes, Seriennummern und variabler Text
 - Mehrere Betten pro Projekt (wie Druckplatten im Slicer), jedes mit eigener Maschinenart
-- **Generatoren:** Boxen mit Fingerzinken (30 Arten – vom Schrank mit Schubladen und Türen bis zu Schatzkiste,
-  Stehsammler und Sichtlagerkasten), Puzzles, Deko-Aufsteller für 14 Anlässe mit eigenen Namen, Schicht-Anhänger,
+- **Generatoren:** Boxen mit Fingerzinken (31 Arten – vom Schrank mit Schubladen und Türen bis zu Schatzkiste,
+  Sichtlagerkasten und Elektronik-Gehäuse), Puzzles, Deko-Aufsteller für 14 Anlässe mit eigenen Namen, Schicht-Anhänger,
   Deko-Anhänger für jede Jahreszeit
   (Weihnachten, Ostern, Halloween, Frühling, Sommer, Herbst, Liebe – auch zweilagig mit Landschaft),
   3D-Steckanhänger, Wort-Kachel-Anhänger, Schattenboxen / Lichterbögen mit LED-Ausschnitten und Ständer, Buchstaben-Topper,
@@ -114,7 +114,7 @@ Die Bilder zeigen den aktuellen Entwicklungsstand.
   induktiven NPN/PNP-Sensoren, Drehachse, Displays und Frequenzumrichter
 
 **Und sonst**
-- Handbuch im Programm (F1): 88 Seiten mit Bildern in 7 Sprachen, mit Suche; ein „?“ in den Fenstern öffnet die
+- Handbuch im Programm (F1): 89 Seiten mit Bildern in 7 Sprachen, mit Suche; ein „?“ in den Fenstern öffnet die
   passende Seite (ab der nächsten Version)
 - Nachfragen vor dem Schließen, automatisches Sichern und Wiederherstellen nach Absturz, Fehler direkt aus dem
   Programm melden
@@ -187,7 +187,7 @@ sudo usermod -aG uucp $USER        # Arch, CachyOS, Manjaro
 | ![Formen-Werkzeuge](docs/screenshots/10-formen.png) <br> **Formen-Werkzeuge** – Verschmelzen, Maße, Bézier-Kurven | ![Mehrere Betten](docs/screenshots/11-betten.png) <br> **Mehrere Betten** – ein Projekt, jedes Bett mit eigener Maschinenart |
 | ![Entwurf in 3D](docs/screenshots/12-entwurf-3d.png) <br> **Entwurf in 3D** – auf dem Material zeichnen, mit Fräsergebnis | ![Drehbank](docs/screenshots/13-drehbank.png) <br> **Drehbank** (erste Stufe, noch an keiner echten Drehbank getestet) |
 | ![Knoten-Editor](docs/screenshots/14-knoten.png) <br> **Knoten-Editor** – wiederverwendbare Abläufe | ![Kisten in 3D](docs/screenshots/15-kisten-3d.png) <br> **Box-Generator** – eine Schatzkiste, per Klick geöffnet |
-| ![Deko-Aufsteller](docs/screenshots/16-aufsteller.png) <br> **Deko-Aufsteller** – 14 Anlässe, mit eigenen Namen | ![Handbuch](docs/screenshots/17-handbuch.png) <br> **Handbuch** – 88 Seiten mit Bildern, im Programm |
+| ![Deko-Aufsteller](docs/screenshots/16-aufsteller.png) <br> **Deko-Aufsteller** – 14 Anlässe, mit eigenen Namen | ![Handbuch](docs/screenshots/17-handbuch.png) <br> **Handbuch** – 89 Seiten mit Bildern, im Programm |
 
 Download: [Releases](https://github.com/Andys-3D-World/cnc-craft/releases) · Was sich geändert hat: [CHANGELOG.md](CHANGELOG.md)
 

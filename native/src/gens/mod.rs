@@ -830,13 +830,21 @@ pub fn big_window(ctx: &egui::Context, title: String, id: &str, open: &mut bool,
         body(ui, (h - FOOT_H).max(200.0));
     });
 }
+/// Nur für Bilder (Szene `scroll`): so weit sind die Felder links nach unten gerollt
+static LOOK_SCROLL: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
 /// Karten mit den Feldern links (rollen für sich), große Fläche rechts
 pub fn two_sides<T>(ui: &mut egui::Ui, id: &str, body_h: f32, desc: Option<String>, t: &mut T, fields: impl FnOnce(&mut T, &mut egui::Ui), side: impl FnOnce(&mut T, &mut egui::Ui)) {
     ui.horizontal_top(|ui| {
         let left = form::SIDE + 14.0;
         ui.allocate_ui_with_layout(Vec2::new(left, body_h), egui::Layout::top_down(egui::Align::Min), |ui| {
             ui.set_min_size(Vec2::new(left, body_h));
-            egui::ScrollArea::vertical().id_salt(("gen-scroll", id)).max_height(body_h).auto_shrink(false).show(ui, |ui| {
+            let mut area = egui::ScrollArea::vertical().id_salt(("gen-scroll", id)).max_height(body_h).auto_shrink(false);
+            let down = LOOK_SCROLL.load(std::sync::atomic::Ordering::Relaxed);
+            if down > 0 {
+                area = area.vertical_scroll_offset(down as f32);
+            }
+            area.show(ui, |ui| {
                 if let Some(d) = desc {
                     ui.set_max_width(form::SIDE);
                     ui.add(egui::Label::new(egui::RichText::new(d).color(theme::MUTED).size(12.0)).wrap());
@@ -1010,6 +1018,7 @@ impl GenWin {
         self.flat3 = s["view3d"].as_bool().unwrap_or(self.flat3);
         self.explode = s["explode"].as_f64().unwrap_or(0.0);
         self.look_open = s["opened"].as_bool().unwrap_or(false);
+        LOOK_SCROLL.store(s["scroll"].as_u64().unwrap_or(0) as u32, std::sync::atomic::Ordering::Relaxed);
         if let Some(m) = s["mat"].as_str() {
             self.mat = m.into();
         }

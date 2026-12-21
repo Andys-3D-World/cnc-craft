@@ -574,7 +574,7 @@ const GEAR: &str = "gear";
 /// Hinweise zu Werten, die man am Namen nicht erkennt
 fn hint(key: &str) -> &'static str {
     match key {
-        "boxgen" => "type = kind of box; w, d, h = width, depth, height in mm (outside, or inside with inner: true); t = material thickness; finger = width of the fingers; kerf = width of the cut (makes joints tighter); nx, ny = compartments; sides and radius for round and many-sided boxes; tool = cutter diameter for dogbones (0 = laser). The other values belong to single types.",
+        "boxgen" => "type = kind of box; w, d, h = width, depth, height in mm (outside, or inside with inner: true); t = material thickness; finger = width of the fingers; kerf = width of the cut (makes joints tighter); nx, ny = compartments; sides and radius for round and many-sided boxes; tool = cutter diameter for dogbones (0 = laser). type \"case\" = electronics enclosure: caseBoard = none, uno, nano, pi, zero or own (caseOwnX, caseOwnY = hole spacing), caseScrew = m3, m4 or wood, caseFan = 0, 40, 60, 80, 92, 120 or 140, places = lid, back, left, right, front. The other values belong to single types.",
         "gear" => "module or belt/chain sets the tooth size, teeth the number; boreD = shaft; pair: true adds the second gear (teeth2).",
         "own" => "A collection of parts with a small formula language; \"what\" picks the part.",
         _ => "",

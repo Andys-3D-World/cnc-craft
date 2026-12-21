@@ -48,6 +48,7 @@ pub const CHAPTERS: &[Chapter] = &[
             p("boxtypes", "boxgen"),
             p("boxextra", "boxgen"),
             p("boxkit", "boxgen"),
+            p("boxcase", "boxgen"),
             p("shapebox", "shapeBox"),
             p("foldbox", "foldBox"),
             p("divider", "divider"),

@@ -1,7 +1,7 @@
 //! BOX-GENERATOR – Zwilling von `src/box.ts` (boxPanels, outerSize, profile, outline, merge, tabsOn, flexCuts,
 //! finishPanels mit Dogbones und Schnittspalt, diceMinHeight, diceAngle, cabinetDrawer, hingeAxis, hingeHoleD).
 //!
-//! Kiste mit Fingerzinken in 26 Arten (geschlossen, offen, Sortierkasten, Schublade, Schiebedeckel, Regal, rund mit
+//! Kiste mit Fingerzinken in 31 Arten (geschlossen, offen, Sortierkasten, Schublade, Schiebedeckel, Regal, rund mit
 //! Biegescharnier, Laterne, Spardose, Vogelhaus, Vieleck, Würfelturm, Schubladenschrank, Klappdeckel, Geldgeschenk,
 //! Buch …). Folgt dem TypeScript Zeile für Zeile; Schnittspalt über polyoffset.rs (Zwilling von polyOffset.ts).
 //! Nur Vergleich: welche Platten eingefügt werden, bestimmt weiter das Fenster (boxGen.ts).
@@ -145,6 +145,9 @@ pub struct BoxOptions {
     /// Schatzkiste: Höhe des runden Deckels in % der ganzen Höhe (fehlt: 40 %)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chest_lid: Option<f64>,
+    /// Elektronik-Gehäuse: Schrauben, Platine und Öffnungen (fehlt: Vorgaben)
+    #[serde(default)]
+    pub case: Option<CaseOpts>,
 }
 
 /// Stehsammler (niedrige Seite hinten) und Sichtlagerkasten (niedrige Seite vorne): Höhe der niedrigen Seite (Außenmaß),
@@ -238,7 +241,7 @@ fn drawer_grip(o: &BoxOptions, w: f64, h: f64, t: f64) -> Option<(f64, f64, bool
     }
 }
 
-const BOX_TYPES: [&str; 30] = ["kit", "closed", "open", "lidbox", "slide", "tray", "traylid", "handle", "drawer", "shelf", "flex", "flexcup", "lantern", "coin", "tissue", "bird", "planter", "scoop", "hex", "dice", "cabinet", "pulltop", "hingetop", "hingeduo", "jewel", "money", "slidebook", "file", "bin", "chest"];
+const BOX_TYPES: [&str; 31] = ["kit", "closed", "open", "lidbox", "slide", "tray", "traylid", "handle", "drawer", "shelf", "flex", "flexcup", "lantern", "coin", "tissue", "bird", "planter", "scoop", "hex", "dice", "cabinet", "pulltop", "hingetop", "hingeduo", "jewel", "money", "slidebook", "file", "bin", "chest", "case"];
 const LIDDED: [&str; 5] = ["closed", "lantern", "coin", "tissue", "bird"];
 const HINGED: [&str; 3] = ["hingetop", "hingeduo", "jewel"];
 
@@ -507,7 +510,7 @@ pub fn box_panels(o: &BoxOptions) -> Vec<Panel> {
 /// (die Wand ist das Biegeband), bei der Spardose (Münzen fielen heraus) und bei der Buch-Kiste
 pub fn pattern_spots(ty: &str) -> (bool, bool) {
     match ty {
-        "closed" | "hingetop" | "hingeduo" | "jewel" | "coin" | "lidbox" | "traylid" | "pulltop" | "tissue" | "lantern" | "hex" | "kit" | "shelf" | "cabinet" | "chest" => (true, true),
+        "closed" | "hingetop" | "hingeduo" | "jewel" | "coin" | "lidbox" | "traylid" | "pulltop" | "tissue" | "lantern" | "hex" | "kit" | "shelf" | "cabinet" | "chest" | "case" => (true, true),
         "slide" | "flex" | "drawer" => (true, false),
         "open" | "handle" | "planter" | "scoop" | "tray" | "bird" | "dice" | "file" | "bin" => (false, true),
         _ => (false, false),
@@ -580,7 +583,7 @@ fn add_pattern(ps: &mut [Panel], o: &BoxOptions) {
         }
         let is_lid = lid
             && match n {
-                "top" | "hingeLid" | "slideLid" | "lidOuter" | "blende" | "chestCap" => true,
+                "top" | "hingeLid" | "slideLid" | "lidOuter" | "blende" | "chestCap" | "caseLid" => true,
                 "shelfEnd" => cab && !top_box && pn.at.is_some_and(|a| a.o[2] >= top_z - 1e-6),
                 _ => false,
             };
@@ -1156,6 +1159,9 @@ fn raw_panels(o: &BoxOptions) -> Vec<Panel> {
                 keyhole(&mut panels, x, [t, h - t], d, t, hd, "back");
             }
         }
+        if ty == "case" {
+            case_extras(&mut panels, &with(&ty), w, d, h, t);
+        }
         if stack_rim(o, &ty) {
             // Stapelrahmen: zwei flache Rahmen unter dem Boden, 0,5 mm kleiner als die Öffnung der Kiste darunter
             let c = 0.5;
@@ -1564,6 +1570,335 @@ fn chest_panels(o: &BoxOptions) -> Vec<Panel> {
         panels.push(Panel { at: Some(at), ..panel("chestPeg", 2.0 * t, t, rect(0.0, 0.0, 2.0 * t, t)) });
     }
     panels
+}
+
+/// Elektronik-Gehäuse: alles, was es zusätzlich zur Kiste gibt (Maße in mm)
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CaseOpts {
+    /// Schrauben im Deckel: „m3“ und „m4“ mit einer Mutter in der Wand, „wood“ Holzschrauben in die Wandkante
+    pub screw: String,
+    /// Platine: „none“, eine aus `CASE_BOARDS` oder „own“ (eigenes Lochbild: Abstände und Loch-Ø)
+    pub board: String,
+    pub own_x: f64,
+    pub own_y: f64,
+    pub own_d: f64,
+    /// Platine aus der Mitte nach rechts und nach hinten geschoben, von oben gesehen links herum gedreht (Grad)
+    pub dx: f64,
+    pub dy: f64,
+    pub turn: f64,
+    /// Lüfter: Kantenlänge (0 = keiner), wohin („lid“ oder eine Wand), mit ausgeschnittenem Schutzgitter
+    pub fan: f64,
+    pub fan_on: String,
+    pub grill: bool,
+    /// runde Kabellöcher nebeneinander: Anzahl, Ø und Wand
+    pub cables: f64,
+    pub cable_d: f64,
+    pub cable_on: String,
+    /// eckige Öffnung für Stecker: Wand („none“ = keine), Breite, Höhe, von der Mitte nach rechts (von außen gesehen),
+    /// Unterkante über dem Boden innen
+    pub plug_on: String,
+    pub plug_w: f64,
+    pub plug_h: f64,
+    pub plug_x: f64,
+    pub plug_z: f64,
+    /// Lüftungsschlitze in den Seiten
+    pub vents: bool,
+}
+
+impl Default for CaseOpts {
+    fn default() -> Self {
+        CaseOpts { screw: "m3".into(), board: "uno".into(), own_x: 80.0, own_y: 60.0, own_d: 3.2, dx: 0.0, dy: 0.0, turn: 0.0, fan: 0.0, fan_on: "lid".into(), grill: true, cables: 1.0, cable_d: 8.0, cable_on: "back".into(), plug_on: "none".into(), plug_w: 14.0, plug_h: 12.0, plug_x: 0.0, plug_z: 5.0, vents: true }
+    }
+}
+
+/// eine bekannte Platine: Größe, Loch-Ø im Gehäuse und Löcher von der linken vorderen Ecke aus (Bauteile oben)
+pub struct CaseBoard {
+    pub id: &'static str,
+    pub w: f64,
+    pub h: f64,
+    pub d: f64,
+    pub at: [[f64; 2]; 4],
+}
+
+/// Maße wie bei den fertigen Lochbildern (parts/mounts.txt, dort stehen die Quellen); im Test verglichen
+pub const CASE_BOARDS: [CaseBoard; 4] = [
+    CaseBoard { id: "uno", w: 68.58, h: 53.34, d: 3.2, at: [[13.97, 2.54], [66.04, 7.62], [15.24, 50.8], [66.04, 35.56]] },
+    CaseBoard { id: "nano", w: 43.2, h: 18.0, d: 1.8, at: [[1.28, 1.38], [41.92, 1.38], [1.28, 16.62], [41.92, 16.62]] },
+    CaseBoard { id: "pi", w: 85.0, h: 56.0, d: 2.7, at: [[3.5, 3.5], [61.5, 3.5], [3.5, 52.5], [61.5, 52.5]] },
+    CaseBoard { id: "zero", w: 65.0, h: 30.0, d: 2.7, at: [[3.5, 3.5], [61.5, 3.5], [3.5, 26.5], [61.5, 26.5]] },
+];
+
+/// Lüfter: Kantenlänge, Lochabstand, Öffnung (wie parts/mounts.txt)
+pub const CASE_FANS: [[f64; 3]; 6] = [[40.0, 32.0, 38.0], [60.0, 50.0, 57.0], [80.0, 71.5, 76.0], [92.0, 82.5, 88.0], [120.0, 105.0, 115.0], [140.0, 124.5, 135.0]];
+const FAN_HOLE: f64 = 4.5;
+pub const CASE_WALLS: [&str; 4] = ["back", "left", "right", "front"];
+
+/// Lage der Platine im Gehäuse, von oben gesehen in Außenmaßen: Löcher, ihr Ø und der Platz `[x0, y0, x1, y1]`
+/// (bei eigenen Abständen nur das Rechteck durch die Lochmitten)
+#[derive(Clone, Debug, PartialEq)]
+pub struct CaseSpot {
+    pub holes: Vec<[f64; 2]>,
+    pub d: f64,
+    pub rect: [f64; 4],
+}
+
+pub fn case_board(o: &BoxOptions) -> Option<CaseSpot> {
+    let c = o.case.clone().unwrap_or_default();
+    let (bw, bh, hd, at) = if c.board == "own" {
+        if !(c.own_x > 0.0 && c.own_y > 0.0 && c.own_d > 0.0) {
+            return None;
+        }
+        (c.own_x, c.own_y, c.own_d, [[0.0, 0.0], [c.own_x, 0.0], [0.0, c.own_y], [c.own_x, c.own_y]])
+    } else {
+        let b = CASE_BOARDS.iter().find(|b| b.id == c.board)?;
+        (b.w, b.h, b.d, b.at)
+    };
+    let (w, d, _) = outer_size(o);
+    let (mx_, my) = (w / 2.0 + c.dx, d / 2.0 + c.dy);
+    let quarter = js_round(c.turn / 90.0).rem_euclid(4.0) as i64;
+    let spin = |x: f64, y: f64| match quarter {
+        1 => [mx_ - y, my + x],
+        2 => [mx_ - x, my - y],
+        3 => [mx_ + y, my - x],
+        _ => [mx_ + x, my + y],
+    };
+    let holes = at.iter().map(|q| spin(q[0] - bw / 2.0, q[1] - bh / 2.0)).collect();
+    let (a, b) = (spin(-bw / 2.0, -bh / 2.0), spin(bw / 2.0, bh / 2.0));
+    Some(CaseSpot { holes, d: hd, rect: [mn(a[0], b[0]), mn(a[1], b[1]), mx(a[0], b[0]), mx(a[1], b[1])] })
+}
+
+/// Schrauben des Deckels: sie stehen über den Seitenwänden (Wandmitte), der Deckel ragt dafür links und rechts über
+#[derive(Clone, Debug, PartialEq)]
+pub struct CaseScrews {
+    /// Stellen entlang der Tiefe, je Seitenwand
+    pub at: Vec<f64>,
+    /// Überstand des Deckels links und rechts, Loch im Deckel
+    pub over: f64,
+    pub hole: f64,
+    /// Länge der Schraube
+    pub len: f64,
+    /// Schlitz in der Wand: Breite für die Schraube und Tiefe; für die Mutter Breite, obere Kante unter dem Rand und Höhe
+    pub slot: Option<[f64; 5]>,
+}
+
+/// Schrauben, Schlitze und Überstand, oder nichts, wenn die Seitenwände dafür zu kurz oder zu niedrig sind
+pub fn case_screws(o: &BoxOptions) -> Option<CaseScrews> {
+    let t = mx(0.1, o.t);
+    let tool = mx(0.0, o.tool.unwrap_or(0.0));
+    let (_, d, h) = outer_size(o);
+    let c = o.case.clone().unwrap_or_default();
+    // Gewinde, Loch, Überstand, Schlitz, Mutter (Schlüsselweite, Höhe, DIN 934), Halt unter dem Deckel
+    let (hole, over, sw, nut, nh, grab): (f64, f64, f64, f64, f64, f64) = match c.screw.as_str() {
+        "m4" => (4.5, 5.0, 4.2, 7.0, 3.2, 10.0),
+        "wood" => (3.4, 4.0, 0.0, 0.0, 0.0, 12.0),
+        _ => (3.4, 4.0, 3.2, 5.5, 2.4, 8.0),
+    };
+    let len = [10.0, 12.0, 16.0, 20.0, 25.0, 30.0, 35.0, 40.0, 50.0].into_iter().find(|l| *l >= t + grab)?;
+    // gefräst sind die Ecken des Schlitzes rund: der Schlitz wird breiter, damit die Mutter trotzdem oben anliegt
+    let nw = if nut > 0.0 { nut + 0.1 + tool } else { 0.0 };
+    let deep = if nut > 0.0 { len - t + 1.0 + tool / 2.0 } else { len - t };
+    let slot = (nut > 0.0).then(|| [mx(sw, if tool > 0.0 { tool + 0.1 } else { 0.0 }), deep, nw, len - t - nh - 1.5, mx(nh + 0.2, if tool > 0.0 { tool + 0.1 } else { 0.0 })]);
+    if h < deep + 2.0 * t + 4.0 {
+        return None;
+    }
+    let half = mx(nw, 6.0) / 2.0;
+    let e = mx(t + half + 3.0, mn(25.0, d * 0.2));
+    let room = d - 2.0 * e;
+    let at = if room >= 2.0 * half + 6.0 {
+        let n = (room / 150.0).ceil();
+        (0..=n as usize).map(|i| e + room * i as f64 / n).collect()
+    } else if d >= 2.0 * (t + half + 3.0) {
+        vec![d / 2.0]
+    } else {
+        return None;
+    };
+    Some(CaseScrews { at, over, hole, len, slot })
+}
+
+/// Schlitz mit Quertasche in die gerade Oberkante `y = top` schneiden (Mitte x): Schraube von oben, Mutter von der Seite
+fn nut_slot(pts: &mut Vec<Pt2>, top: f64, x: f64, [sw, deep, nw, n0, nh]: [f64; 5]) -> bool {
+    let (a, b, na, nb) = (x - sw / 2.0, x + sw / 2.0, x - nw / 2.0, x + nw / 2.0);
+    let n = pts.len();
+    for i in 0..n {
+        let (q, r) = (pts[i], pts[(i + 1) % n]);
+        if (q.y - top).abs() > 1e-6 || (r.y - top).abs() > 1e-6 || mn(q.x, r.x) > na || mx(q.x, r.x) < nb {
+            continue;
+        }
+        let (y0, y1, yd) = (top - n0, top - n0 - nh, top - deep);
+        let mut ins = vec![p(a, top), p(a, y0), p(na, y0), p(na, y1), p(a, y1), p(a, yd), p(b, yd), p(b, y1), p(nb, y1), p(nb, y0), p(b, y0), p(b, top)];
+        if q.x > r.x {
+            ins.reverse();
+        }
+        pts.splice(i + 1..i + 1, ins);
+        return true;
+    }
+    false
+}
+
+/// Ausschnitte zusammen in eine Platte, wenn sie im Feld `room` liegen, andere Löcher 2 mm und der Rand 1,5 mm weg sind
+fn case_cut(pn: &mut Panel, room: [f64; 4], cuts: Vec<Vec<Pt2>>) -> bool {
+    let b = cuts.iter().flatten().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, q| [b[0].min(q.x), b[1].min(q.y), b[2].max(q.x), b[3].max(q.y)]);
+    let ok = b[0] >= room[0] && b[1] >= room[1] && b[2] <= room[2] && b[3] <= room[3] && hole_free(pn, [b[0] - 1.0, b[2] + 1.0, b[1] - 1.0, b[3] + 1.0]) && cuts.iter().all(|h| clear_inside(&pn.pts, h, 1.5));
+    if ok {
+        pn.holes.get_or_insert_with(Vec::new).extend(cuts);
+    }
+    ok
+}
+
+/// Schutzgitter: Ringe aus je vier Bogenschlitzen (Öffnung ≤ 5 mm) um eine volle Mitte, vier Stege nach außen
+fn fan_grill(cx: f64, cy: f64, r: f64, tool: f64) -> Vec<Vec<Pt2>> {
+    let web = 2.5;
+    let spoke = 3.5;
+    let hub = mx(6.0, r * 0.2);
+    let n = mx(1.0, ((r - hub + web) / (mx(5.0, tool + 0.3) + web)).floor());
+    let gap = (r - hub + web) / n - web;
+    let mut out = vec![];
+    for k in 0..n as usize {
+        let r0 = hub + k as f64 * (gap + web);
+        let r1 = r0 + gap;
+        let off = |r: f64| (spoke / 2.0 / r).asin();
+        for s in 0..4 {
+            let base = PI / 4.0 + s as f64 * PI / 2.0;
+            let m = 14;
+            let arc = |r: f64, back: bool| -> Vec<Pt2> {
+                let (a, b) = (base + off(r), base + PI / 2.0 - off(r));
+                (0..=m)
+                    .map(|i| {
+                        let i = if back { m - i } else { i };
+                        let an = a + (b - a) * i as f64 / m as f64;
+                        p(cx + r * cos(an), cy + r * sin(an))
+                    })
+                    .collect()
+            };
+            out.push([arc(r1, false), arc(r0, true)].concat());
+        }
+    }
+    out
+}
+
+/// was im Elektronik-Gehäuse keinen Platz hatte
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CaseMiss {
+    pub board: bool,
+    pub fan: bool,
+    pub cables: usize,
+    pub plug: bool,
+    pub vents: bool,
+}
+
+/// … nachgerechnet für die Hinweise im Fenster
+pub fn case_missing(o: &BoxOptions) -> CaseMiss {
+    let t = mx(0.1, o.t);
+    let (w, d, h) = outer_size(o);
+    let mut ps = raw_panels(&BoxOptions { inner: false, w, d, h, kind: Some("open".into()), base: None, card_on: None, stack: None, ins_cols: None, ins_rows: None, ..o.clone() });
+    let mut miss = case_extras(&mut ps, o, w, d, h, t);
+    // Bohrungen der Platine am fertigen Boden zählen: auch Füße und Sockel können eine verdrängen
+    if let Some(b) = case_board(o) {
+        let all = raw_panels(o);
+        let mid: Vec<[f64; 2]> = all.iter().filter(|p| p.name == "bottom").flat_map(|p| p.holes.iter().flatten()).map(|hl| {
+            let n = hl.len().max(1) as f64;
+            [hl.iter().map(|q| q.x).sum::<f64>() / n, hl.iter().map(|q| q.y).sum::<f64>() / n]
+        }).collect();
+        miss.board = b.holes.iter().any(|q| !mid.iter().any(|m| hypot2(m[0] - q[0], m[1] - q[1]) < 1e-3));
+    }
+    miss
+}
+
+/// Elektronik-Gehäuse: Deckel zum Anschrauben, Schlitze für die Muttern und alle Öffnungen. Was nicht passt, fehlt
+fn case_extras(panels: &mut Vec<Panel>, o: &BoxOptions, w: f64, d: f64, h: f64, t: f64) -> CaseMiss {
+    let mut miss = CaseMiss::default();
+    let c = o.case.clone().unwrap_or_default();
+    let tool = mx(0.0, o.tool.unwrap_or(0.0));
+    let Some(sc) = case_screws(o) else { return miss };
+    let lw = w + 2.0 * sc.over;
+    let mut lid = Panel { at: Some(flat(-sc.over, 0.0, h)), ..panel("caseLid", lw, d, round_rect(0.0, 0.0, lw, d, 3.0, None)) };
+    lid.holes = Some(sc.at.iter().flat_map(|&y| [sc.over + t / 2.0, lw - sc.over - t / 2.0].map(|x| circle(x, y, sc.hole / 2.0, 32))).collect());
+    if let Some(s) = sc.slot {
+        for n in ["left", "right"] {
+            let pn = find(panels, n);
+            for &y in &sc.at {
+                nut_slot(&mut pn.pts, h, y, s);
+            }
+        }
+    }
+    // Feld im Deckel und in den Wänden, hinter dem innen Platz ist (nicht über Wänden und Boden)
+    let lid_room = [sc.over + t + 1.0, t + 1.0, lw - sc.over - t - 1.0, d - t - 1.0];
+    let wall = |pn: &Panel| [t + 1.0, t + 1.0, pn.w - t - 1.0, pn.h - 1.5];
+    if CASE_WALLS.contains(&c.plug_on.as_str()) && c.plug_w > 0.0 && c.plug_h > 0.0 {
+        let pn = find(panels, &c.plug_on);
+        // rechts von außen gesehen: hinten und links läuft die Platte andersherum
+        let k = if matches!(c.plug_on.as_str(), "back" | "left") { -1.0 } else { 1.0 };
+        let (x, y) = (pn.w / 2.0 + k * c.plug_x, t + c.plug_z);
+        let room = wall(pn);
+        miss.plug = !case_cut(pn, room, vec![rect(x - c.plug_w / 2.0, y, x + c.plug_w / 2.0, y + c.plug_h)]);
+    }
+    // die nächste freie Stelle neben x (höchstens `far` weit weg)
+    let near = |x: f64, far: f64| (0..=(far / 2.0) as i64).flat_map(move |i| [x - 2.0 * i as f64, x + 2.0 * i as f64]);
+    if let Some([size, sp, op]) = CASE_FANS.iter().copied().find(|f| f[0] == c.fan) {
+        let cuts = |x: f64, y: f64| {
+            let mut v = if c.grill { fan_grill(x, y, op / 2.0, tool) } else { vec![circle(x, y, op / 2.0, 96)] };
+            v.extend([[-1.0, -1.0], [1.0, -1.0], [-1.0, 1.0], [1.0, 1.0]].map(|[i, j]| circle(x + i * sp / 2.0, y + j * sp / 2.0, FAN_HOLE / 2.0, 24)));
+            v
+        };
+        let fits = |x: f64, y: f64, r: [f64; 4]| x - size / 2.0 >= r[0] && x + size / 2.0 <= r[2] && y - size / 2.0 >= r[1] && y + size / 2.0 <= r[3];
+        if CASE_WALLS.contains(&c.fan_on.as_str()) {
+            let pn = find(panels, &c.fan_on);
+            let room = wall(pn);
+            let y = (room[1] + room[3]) / 2.0;
+            miss.fan = !near(pn.w / 2.0, pn.w / 2.0).any(|x| fits(x, y, room) && case_cut(pn, room, cuts(x, y)));
+        } else {
+            miss.fan = !(fits(lw / 2.0, d / 2.0, lid_room) && case_cut(&mut lid, lid_room, cuts(lw / 2.0, d / 2.0)));
+        }
+    }
+    if c.cables >= 1.0 && c.cable_d > 0.0 && CASE_WALLS.contains(&c.cable_on.as_str()) {
+        let n = mn(12.0, js_round(c.cables));
+        let r = c.cable_d / 2.0;
+        let pn = find(panels, &c.cable_on);
+        let room = wall(pn);
+        let step = pn.w / (n + 1.0);
+        for i in 1..=n as usize {
+            if !near(step * i as f64, step / 2.0).any(|x| case_cut(pn, room, vec![circle(x, t + r + 6.0, r, 48)])) {
+                miss.cables += 1;
+            }
+        }
+    }
+    if c.vents {
+        let sw = mx(3.0, tool + 0.2);
+        let pitch = sw + 5.0;
+        let len = mn(45.0, (h - t) * 0.45);
+        miss.vents = true;
+        for n in ["left", "right"] {
+            let pn = find(panels, n);
+            let field = pn.w - 2.0 * t - 12.0 - sw;
+            if field < 0.0 || len < 2.0 * sw {
+                continue;
+            }
+            let k = (field / pitch).floor();
+            let room = wall(pn);
+            for i in 0..=k as usize {
+                let x = pn.w / 2.0 + (i as f64 - k / 2.0) * pitch;
+                // stehender Schlitz: der liegende mit vertauschten Achsen (Reihenfolge umgedreht, damit die Richtung bleibt)
+                let v: Vec<Pt2> = slot(t + (h - t) / 2.0, x, len, sw).iter().rev().map(|q| p(q.y, q.x)).collect();
+                if case_cut(pn, room, vec![v]) {
+                    miss.vents = false;
+                }
+            }
+        }
+    }
+    if let Some(b) = case_board(o) {
+        let bot = find(panels, "bottom");
+        let r = b.d / 2.0;
+        // die ganze Platine muss zwischen die Wände passen, sonst keine Bohrung
+        let pad = if c.board == "own" { r + 1.0 } else { 0.5 };
+        if b.rect[0] - pad >= t && b.rect[1] - pad >= t && b.rect[2] + pad <= w - t && b.rect[3] + pad <= d - t {
+            for q in &b.holes {
+                case_cut(bot, [t, t, w - t, d - t], vec![circle(q[0], q[1], r, 32)]);
+            }
+        }
+    }
+    panels.push(lid);
+    miss
 }
 
 fn money_panels(o: &BoxOptions) -> Vec<Panel> {
@@ -2387,7 +2722,7 @@ fn kit_base(panels: &mut [Panel], o: &BoxOptions, w: f64, d: f64, t: f64) -> Vec
 
 /// Kisten, die unten Kufen mit Füßen oder einen Sockel bekommen können (wie der Baukasten). Nicht bei Kisten, deren
 /// Trennwände im Boden stecken – deren Schlitze könnten auf die Zapfen treffen
-pub const BASE_KINDS: [&str; 10] = ["closed", "open", "handle", "planter", "lidbox", "pulltop", "slide", "hingetop", "coin", "tissue"];
+pub const BASE_KINDS: [&str; 11] = ["closed", "open", "handle", "planter", "lidbox", "pulltop", "slide", "hingetop", "coin", "tissue", "case"];
 
 /// offene Kiste stapelbar (Rahmen unter dem Boden)? Nur ohne Füße/Sockel
 fn stack_rim(o: &BoxOptions, ty: &str) -> bool {
@@ -3021,6 +3356,162 @@ pub(crate) mod tests {
         // without the chest parts (too shallow) nothing breaks
         let flat = box_panels(&BoxOptions { d: 20.0, ..o.clone() });
         assert!(!flat.iter().any(|p| p.name == "chestCap"));
+    }
+    /// electronics enclosure: a real M3 screw and its nut, put in from the hole in the lid, touch no material, and the nut
+    /// is held on both sides; the lid lies on the walls and only stands out left and right
+    #[test]
+    fn case_screws_and_nuts_have_room() {
+        let o = |t: f64, screw: &str, tool: f64| BoxOptions { w: 160.0, d: 110.0, h: 60.0, t, finger: 9.0, tool: Some(tool), kind: Some("case".into()), case: Some(CaseOpts { screw: screw.into(), ..Default::default() }), ..Default::default() };
+        for (t, screw, tool) in [(3.0, "m3", 0.0), (4.0, "m3", 0.0), (6.0, "m3", 0.0), (6.0, "m3", 3.175), (3.0, "m4", 0.0), (8.0, "m4", 4.0)] {
+            let o = o(t, screw, tool);
+            let ps = raw_panels(&o);
+            let sc = case_screws(&o).unwrap();
+            let lid = ps.iter().find(|p| p.name == "caseLid").unwrap();
+            let la = lid.at.unwrap();
+            assert_eq!((la.o, lid.w, lid.h), ([-sc.over, 0.0, 60.0], 160.0 + 2.0 * sc.over, 110.0));
+            let (dia, af, high) = if screw == "m4" { (4.0, 7.0, 3.2) } else { (3.0, 5.5, 2.4) };
+            assert_eq!(lid.holes.as_ref().unwrap().iter().filter(|h| h.len() == 32).count(), 2 * sc.at.len());
+            assert_eq!(sc.at.len(), 2);
+            for x in [t / 2.0, 160.0 - t / 2.0] {
+                for &y in &sc.at {
+                    // shank from the top of the lid to its end
+                    let end = 60.0 + t - sc.len;
+                    for k in 0..=60 {
+                        let z = 60.0 + t - 0.001 - (sc.len - 0.002) * k as f64 / 60.0;
+                        for e in [-dia / 2.0, 0.0, dia / 2.0] {
+                            assert!(owners_at(&ps, [x, y + e, z], t).is_empty(), "{screw} t {t}: screw in the wood at {z}");
+                        }
+                    }
+                    assert!(!owners_at(&ps, [x, y, end - 1.5 - tool], t).is_empty(), "wood below the slot");
+                    // nut: directly below the upper edge of its slot, the screw goes right through it
+                    let top = 60.0 - sc.slot.unwrap()[3];
+                    assert!(top - high > end, "{screw} t {t}: screw too short for the nut");
+                    assert!(!owners_at(&ps, [x, y + af / 2.0 - 0.1, top + 0.05], t).is_empty(), "nut has nothing to pull against");
+                    for e in [-af / 2.0, 0.0, af / 2.0] {
+                        for z in [top - 0.01, top - high] {
+                            assert!(owners_at(&ps, [x, y + e, z], t).is_empty(), "{screw} t {t}: nut in the wood");
+                        }
+                    }
+                    // laser cut: the sides hold the nut, it can't turn
+                    if tool == 0.0 {
+                        assert!(!owners_at(&ps, [x, y + af / 2.0 + 0.3, top - high / 2.0], t).is_empty());
+                    }
+                }
+            }
+            // every hole in the lid keeps at least 3 mm of wood to its edge
+            for h in lid.holes.iter().flatten() {
+                assert!(clear_inside(&lid.pts, h, 3.0), "{screw} t {t}");
+            }
+        }
+        // wood screws: holes in the lid, no slots
+        let w = o(6.0, "wood", 0.0);
+        let plain = raw_panels(&BoxOptions { kind: Some("open".into()), ..w.clone() });
+        let ps = raw_panels(&w);
+        assert_eq!(ps.iter().find(|p| p.name == "left").unwrap().pts, plain.iter().find(|p| p.name == "left").unwrap().pts);
+        // long side walls get more screws, very short ones just one, flat boxes no lid at all
+        let n = |d: f64, h: f64| case_screws(&BoxOptions { d, h, ..o(3.0, "m3", 0.0) }).map(|s| s.at.len());
+        assert_eq!((n(400.0, 60.0), n(30.0, 60.0), n(28.0, 60.0), n(17.0, 60.0), n(110.0, 18.0)), (Some(4), Some(2), Some(1), None, None));
+        assert!(!raw_panels(&BoxOptions { h: 18.0, ..o(3.0, "m3", 0.0) }).iter().any(|p| p.name == "caseLid"));
+    }
+
+    /// the board sits where the window says: holes in the bottom at the sizes of the drawing, turned and moved; whatever
+    /// does not fit is reported and left out
+    #[test]
+    fn case_board_and_openings() {
+        let c0 = CaseOpts { cables: 0.0, vents: false, board: "none".into(), ..Default::default() };
+        let o = |c: CaseOpts| BoxOptions { w: 160.0, d: 120.0, h: 80.0, t: 3.0, finger: 9.0, kind: Some("case".into()), case: Some(c), ..Default::default() };
+        let holes = |o: &BoxOptions, n: &str| raw_panels(o).iter().find(|p| p.name == n).unwrap().holes.clone().unwrap_or_default();
+        let mid = |h: &Vec<Pt2>| {
+            let n = h.len() as f64;
+            [h.iter().map(|q| q.x).sum::<f64>() / n, h.iter().map(|q| q.y).sum::<f64>() / n]
+        };
+        let near = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]) < 1e-6;
+        for b in &CASE_BOARDS {
+            let oo = o(CaseOpts { board: b.id.into(), dx: 10.0, dy: -5.0, ..c0.clone() });
+            let hs = holes(&oo, "bottom");
+            assert_eq!(hs.len(), 4, "{}", b.id);
+            // from the front left corner of the board
+            let corner = [80.0 + 10.0 - b.w / 2.0, 60.0 - 5.0 - b.h / 2.0];
+            assert!(hs.iter().zip(b.at).all(|(h, q)| near(mid(h), [corner[0] + q[0], corner[1] + q[1]])), "{}", b.id);
+            assert_eq!(case_missing(&oo), CaseMiss::default());
+        }
+        // Uno turned once to the left: its left edge (USB) points to the front
+        let turned = case_board(&o(CaseOpts { board: "uno".into(), turn: 90.0, ..c0.clone() })).unwrap();
+        let usb = [turned.holes[0], turned.holes[2]];
+        assert!(usb.iter().all(|q| q[1] < 60.0 - 15.0), "{usb:?}");
+        assert!((turned.rect[2] - turned.rect[0] - 53.34).abs() < 1e-9 && (turned.rect[3] - turned.rect[1] - 68.58).abs() < 1e-9);
+        // own spacing; too far to the side it is left out completely and reported
+        let own = CaseOpts { board: "own".into(), own_x: 100.0, own_y: 70.0, own_d: 4.0, ..c0.clone() };
+        assert_eq!(holes(&o(own.clone()), "bottom").len(), 4);
+        let far = o(CaseOpts { dx: 30.0, ..own });
+        assert!(holes(&far, "bottom").is_empty() && case_missing(&far).board);
+        // fan: guard rings or one opening, four screw holes, in the lid and in every wall
+        for on in ["lid", "back", "left", "right", "front"] {
+            let f = |fan: f64, grill: bool| o(CaseOpts { fan, fan_on: on.into(), grill, ..c0.clone() });
+            let plate = if on == "lid" { "caseLid" } else { on };
+            let base = if on == "lid" { 4 } else { 0 };
+            assert_eq!(holes(&f(60.0, false), plate).len(), base + 5, "{on}");
+            let g = holes(&f(60.0, true), plate);
+            assert!(g.len() > base + 8, "{on}");
+            // no ring slot is wider than about 7.5 mm, and the slots don't touch each other
+            for h in &g[base..g.len() - 4] {
+                let c = mid(&g[g.len() - 4]);
+                let c = [c[0] + 25.0, c[1] + 25.0];
+                let r = h.iter().map(|q| (q.x - c[0]).hypot(q.y - c[1])).fold((f64::MAX, 0.0), |(a, b): (f64, f64), v| (a.min(v), b.max(v)));
+                assert!(r.1 - r.0 < 7.6 && r.1 < 28.6, "{on}: {r:?}");
+            }
+            assert!(!case_missing(&f(60.0, true)).fan);
+            let big = f(120.0, true);
+            assert!(case_missing(&big).fan && holes(&big, plate).len() == base, "{on}");
+        }
+        // plug: seen from outside, "to the right" is mirrored on the back and the left wall
+        for (on, dir) in [("front", 1.0), ("right", 1.0), ("back", -1.0), ("left", -1.0)] {
+            let oo = o(CaseOpts { plug_on: on.into(), plug_w: 12.0, plug_h: 10.0, plug_x: 20.0, plug_z: 6.0, ..c0.clone() });
+            let hs = holes(&oo, on);
+            let w = if matches!(on, "left" | "right") { 120.0 } else { 160.0 };
+            assert!(hs.len() == 1 && near(mid(&hs[0]), [w / 2.0 + dir * 20.0, 3.0 + 6.0 + 5.0]), "{on}");
+        }
+        assert!(case_missing(&o(CaseOpts { plug_on: "front".into(), plug_z: 80.0, ..c0.clone() })).plug);
+        // cables: all in one row, none over another; too many are counted
+        let cab = |n: f64, d: f64| o(CaseOpts { cables: n, cable_d: d, ..c0.clone() });
+        assert_eq!(holes(&cab(5.0, 12.0), "back").len(), 5);
+        let many = cab(12.0, 20.0);
+        assert_eq!(holes(&many, "back").len() + case_missing(&many).cables, 12);
+        assert!(case_missing(&many).cables > 0);
+    }
+
+    /// everything at once, also with feet, key holes, pattern and card holder: no opening touches another one or the
+    /// finger joints, and holes for the board pushed out by the feet are reported
+    #[test]
+    fn case_with_everything_stays_clear() {
+        let c = CaseOpts { fan: 40.0, fan_on: "left".into(), cables: 3.0, cable_d: 12.0, plug_on: "right".into(), ..Default::default() };
+        let o = |base: &str, tool: f64, t: f64| BoxOptions { w: 170.0, d: 130.0, h: 80.0, t, finger: 9.0, tool: Some(tool), kind: Some("case".into()), base: Some(base.into()), baseh: Some(20.0), hang: Some(8.0), pattern: Some("circles".into()), pattern_on: Some("lid".into()), case: Some(c.clone()), ..Default::default() };
+        for (t, tool) in [(3.0, 0.0), (6.0, 3.175)] {
+            for base in ["none", "feet", "plinth"] {
+                let oo = o(base, tool, t);
+                let ps = raw_panels(&oo);
+                let miss = case_missing(&oo);
+                assert_eq!((miss.fan, miss.cables, miss.plug, miss.vents), (false, 0, false, false), "{t} {base}");
+                for p in ps.iter().filter(|p| ["left", "right", "front", "back", "bottom", "caseLid"].contains(&p.name.as_str())) {
+                    let hs = p.holes.clone().unwrap_or_default();
+                    for (i, a) in hs.iter().enumerate() {
+                        let tab = p.name == "bottom" && a.len() == 4;
+                        assert!(tab || clear_inside(&p.pts, a, 1.4), "{t} {base} {}: hole {i} at the edge", p.name);
+                        assert!(hs.iter().enumerate().all(|(j, b)| i == j || !b.iter().any(|q| inside(a, q.x, q.y))), "{t} {base} {}: hole {i} in another one", p.name);
+                    }
+                }
+                let bottom = ps.iter().find(|p| p.name == "bottom").unwrap();
+                let board = bottom.holes.iter().flatten().filter(|h| h.len() == 32).count();
+                assert_eq!(miss.board, board < 4, "{t} {base}");
+                // finished plates (dogbones, kerf) keep every hole
+                let done = box_panels(&BoxOptions { kerf: 0.15, ..oo.clone() });
+                let n = |v: &[Panel], n: &str| v.iter().find(|p| p.name == n).unwrap().holes.as_ref().map_or(0, Vec::len);
+                for name in ["left", "right", "back", "bottom"] {
+                    assert_eq!(n(&done, name), n(&ps, name), "{t} {base} {name}");
+                }
+                assert!(n(&done, "caseLid") > n(&ps, "caseLid"), "pattern in the lid");
+            }
+        }
     }
 
     #[test]
