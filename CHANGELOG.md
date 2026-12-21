@@ -2,6 +2,8 @@
 
 ## Next version (unreleased)
 
+## 0.6.6 Beta
+
 **New**
 - **New project.** The File menu has "New project" at the top (also Ctrl+N / ⌘N and the command search). It starts an empty drawing with the current bed size; unsaved changes are asked about first (Save / Don't save / Cancel), as when opening another project. No restart needed any more for a fresh start.
 - **Bug report: attach the project with one tick.** The "Report a bug" window has a new tick box (on by default), "Attach my project and the loaded G-code". When you open GitHub, CNC Craft saves `cnc-craft-bug-report.zip` (project + G-code) in your Downloads folder, opens the folder with the file selected and fills the "Files" field on GitHub with a note to drag it in. Nothing is uploaded by CNC Craft itself – GitHub only takes attachments you drop in the browser.

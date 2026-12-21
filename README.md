@@ -6,7 +6,7 @@ Free, open-source software for **laser engravers, CNC routers and plasma cutters
 as a first stage, lathes) – design, CAM and machine control in one app, so you no longer switch between three programs.
 Runs on macOS, Windows and Linux. Written in Rust, drawn by the graphics card, without a web view.
 
-**Status: 0.6.5 Beta** – a program of its own without a web view since 0.6.0. Please test, report bugs, and try machines without a workpiece / at low power first.
+**Status: 0.6.6 Beta** – a program of its own without a web view since 0.6.0. Please test, report bugs, and try machines without a workpiece / at low power first.
 The pictures were taken with the version before; the program looks almost the same.
 
 ![CNC Craft – drawing and toolpaths](docs/screenshots/en/01-design-router.png)
