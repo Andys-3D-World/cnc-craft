@@ -132,10 +132,11 @@ pub struct BoxOptions {
     /// Sichtfenster: so hoch bleibt vorne auf dem Deckel ein Streifen für eine Gravur frei (das Fenster rückt nach hinten)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub window_text: Option<f64>,
-    /// Stehsammler: Höhe der niedrigen Seite (hinten) in % der Höhe (fehlt: 35 %)
+    /// Stehsammler und Sichtlagerkasten: Höhe der niedrigen Seite in % der Höhe (fehlt: 35 % bzw. 50 %)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file_low: Option<f64>,
-    /// Stehsammler: Schnitt der Seitenwände, „straight“ gerade, sonst geschwungen
+    /// Stehsammler und Sichtlagerkasten: Schnitt der Seitenwände, „straight“ gerade, „curve“ geschwungen (fehlt: der
+    /// Stehsammler geschwungen, der Sichtlagerkasten gerade)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file_cut: Option<String>,
     /// Stehsammler: Griffloch oben im hohen Rücken
@@ -143,40 +144,61 @@ pub struct BoxOptions {
     pub file_grip: Option<bool>,
 }
 
-/// Stehsammler: Höhe der niedrigen Seite hinten (Außenmaß), mindestens so hoch, dass ihre Zinken Platz haben
+/// Stehsammler (niedrige Seite hinten) und Sichtlagerkasten (niedrige Seite vorne): Höhe der niedrigen Seite (Außenmaß),
+/// mindestens so hoch, dass ihre Zinken Platz haben
 pub fn file_low(o: &BoxOptions, h: f64, t: f64) -> f64 {
-    let pct = o.file_low.filter(|v| v.is_finite()).unwrap_or(35.0).clamp(10.0, 90.0);
+    let def = if type_of(o) == "bin" { 50.0 } else { 35.0 };
+    let pct = o.file_low.filter(|v| v.is_finite()).unwrap_or(def).clamp(10.0, 90.0);
     mn(mx(h * pct / 100.0, mn(4.0 * t + 2.0, h - t)), h - t)
 }
 
-/// Stehsammler: Seitenwand von der niedrigen Seite (hinten, x = d, Höhe hb) bis zum hohen Rücken (vorne, x = t, Höhe h)
-/// schneiden – gerade oder geschwungen (an beiden Enden waagrecht). Der Umriss hat dort die Ecken (d, hb), (d, h), (t, h);
-/// die mittlere fällt weg, dazwischen kommt der Bogen
-fn file_side_cut(pts: &[Pt2], d: f64, h: f64, hb: f64, t: f64, curve: bool) -> Vec<Pt2> {
-    let near = |q: &Pt2, x: f64, y: f64| (q.x - x).abs() < 1e-6 && (q.y - y).abs() < 1e-6;
-    let Some(i) = pts.iter().position(|q| near(q, d, h)) else { return pts.to_vec() };
+/// geschwungener Schnitt der Seitenwände? Ohne Angabe: der Stehsammler ja, der Sichtlagerkasten nein
+fn side_curve(o: &BoxOptions) -> bool {
+    match o.file_cut.as_deref() {
+        Some("straight") => false,
+        Some("curve") => true,
+        _ => type_of(o) != "bin",
+    }
+}
+
+/// Seitenwand schräg schneiden: die Ecke `corner` des Umrisses fällt weg, von ihrem Vorgänger `a` zu ihrem Nachfolger `b`
+/// geht es gerade oder geschwungen (an beiden Enden waagrecht). Stimmen die Nachbarn nicht, bleibt der Umriss
+fn side_cut(pts: &[Pt2], corner: Pt2, a: Pt2, b: Pt2, curve: bool) -> Vec<Pt2> {
+    let near = |q: &Pt2, r: Pt2| (q.x - r.x).abs() < 1e-6 && (q.y - r.y).abs() < 1e-6;
+    let n = pts.len();
+    let Some(i) = pts.iter().position(|q| near(q, corner)) else { return pts.to_vec() };
+    if !near(&pts[(i + n - 1) % n], a) || !near(&pts[(i + 1) % n], b) {
+        return pts.to_vec();
+    }
     let mut out = pts[..i].to_vec();
     if curve {
-        let n = 24;
-        for k in 1..n {
-            let s = k as f64 / n as f64;
-            out.push(p(d - s * (d - t), hb + (h - hb) * (1.0 - cos(PI * s)) / 2.0));
+        let k_n = 24;
+        for k in 1..k_n {
+            let s = k as f64 / k_n as f64;
+            out.push(p(a.x + s * (b.x - a.x), a.y + (b.y - a.y) * (1.0 - cos(PI * s)) / 2.0));
         }
     }
     out.extend_from_slice(&pts[i + 1..]);
     out
 }
 
-/// Höhe der Schnittkante einer Stehsammler-Seite an der Stelle y (0 = vorne am Rücken, d = hinten)
+/// Höhe der Schnittkante einer Seite an der Stelle y (0 = vorne, d = hinten): beim Stehsammler vom hohen Rücken (vorne)
+/// zur niedrigen Seite (hinten), beim Sichtlagerkasten von der niedrigen Front zur hohen Rückwand
 pub fn file_cut_height(o: &BoxOptions, y: f64) -> f64 {
     let t = mx(0.1, o.t);
     let (_, d, h) = outer_size(o);
-    let hb = file_low(o, h, t);
+    let lo = file_low(o, h, t);
+    let ease = |s: f64| if side_curve(o) { (1.0 - cos(PI * s)) / 2.0 } else { s };
+    if type_of(o) == "bin" {
+        // von hinten (s = 0, Höhe h bei y = d − t) nach vorne (s = 1, Höhe lo bei y = 0)
+        let s = ((d - t - y) / (d - t)).clamp(0.0, 1.0);
+        return h + (lo - h) * ease(s);
+    }
     if y <= t {
         return h;
     }
     let s = ((d - y) / (d - t)).clamp(0.0, 1.0);
-    if o.file_cut.as_deref() == Some("straight") { hb + (h - hb) * s } else { hb + (h - hb) * (1.0 - cos(PI * s)) / 2.0 }
+    lo + (h - lo) * ease(s)
 }
 
 /// Luft der Schubladen rundum (Schrank, Baukasten): 0,2 … 5 mm, ohne Angabe 1 mm
@@ -212,7 +234,7 @@ fn drawer_grip(o: &BoxOptions, w: f64, h: f64, t: f64) -> Option<(f64, f64, bool
     }
 }
 
-const BOX_TYPES: [&str; 28] = ["kit", "closed", "open", "lidbox", "slide", "tray", "traylid", "handle", "drawer", "shelf", "flex", "flexcup", "lantern", "coin", "tissue", "bird", "planter", "scoop", "hex", "dice", "cabinet", "pulltop", "hingetop", "hingeduo", "jewel", "money", "slidebook", "file"];
+const BOX_TYPES: [&str; 29] = ["kit", "closed", "open", "lidbox", "slide", "tray", "traylid", "handle", "drawer", "shelf", "flex", "flexcup", "lantern", "coin", "tissue", "bird", "planter", "scoop", "hex", "dice", "cabinet", "pulltop", "hingetop", "hingeduo", "jewel", "money", "slidebook", "file", "bin"];
 const LIDDED: [&str; 5] = ["closed", "lantern", "coin", "tissue", "bird"];
 const HINGED: [&str; 3] = ["hingetop", "hingeduo", "jewel"];
 
@@ -480,7 +502,7 @@ pub fn pattern_spots(ty: &str) -> (bool, bool) {
     match ty {
         "closed" | "hingetop" | "hingeduo" | "jewel" | "coin" | "lidbox" | "traylid" | "pulltop" | "tissue" | "lantern" | "hex" | "kit" | "shelf" | "cabinet" => (true, true),
         "slide" | "flex" | "drawer" => (true, false),
-        "open" | "handle" | "planter" | "scoop" | "tray" | "bird" | "dice" | "file" => (false, true),
+        "open" | "handle" | "planter" | "scoop" | "tray" | "bird" | "dice" | "file" | "bin" => (false, true),
         _ => (false, false),
     }
 }
@@ -782,8 +804,10 @@ fn raw_panels(o: &BoxOptions) -> Vec<Panel> {
     let slide_ = ty == "slide";
     let c = 0.3;
     let swing = ty == "hingetop" || ty == "jewel";
-    let low_front = slide_ || swing;
-    let hf = if slide_ { h - 3.0 * t - c } else if swing { h - 2.0 * t } else { h };
+    // Sichtlagerkasten: vorne niedrig zum Hineingreifen, hinten hoch, die Seiten schräg geschnitten
+    let bin = ty == "bin";
+    let low_front = slide_ || swing || bin;
+    let hf = if slide_ { h - 3.0 * t - c } else if swing { h - 2.0 * t } else if bin { file_low(o, h, t) } else { h };
     // Stehsammler: vorne der hohe Rücken (im Regal sichtbar), hinten die niedrige Seite; die Seiten werden schräg geschnitten
     let file = ty == "file";
     let hb = if file { file_low(o, h, t) } else { h };
@@ -805,12 +829,14 @@ fn raw_panels(o: &BoxOptions) -> Vec<Panel> {
     let lr = |name: &str| panel(name, d, h, outline(d, h, t, &pr(d, false, true, true), &back_edge, &top_edge, &front_edge));
     panels.push(lr("left"));
     panels.push(lr("right"));
-    if file {
-        let curve = o.file_cut.as_deref() != Some("straight");
+    if file || bin {
+        let (corner, a, b) = if file { (p(d, h), p(d, hb), p(t, h)) } else { (p(0.0, h), p(d - t, h), p(0.0, hf)) };
         for n in ["left", "right"] {
             let pn = find(&mut panels, n);
-            pn.pts = file_side_cut(&pn.pts, d, h, hb, t, curve);
+            pn.pts = side_cut(&pn.pts, corner, a, b, side_curve(o));
         }
+    }
+    if file {
         // Griffloch oben im Rücken: ein Langloch, bei schmalem Rücken ein rundes Loch, sonst keins
         if o.file_grip == Some(true) {
             let wi = w - 2.0 * t;
@@ -1112,7 +1138,14 @@ fn raw_panels(o: &BoxOptions) -> Vec<Panel> {
         let card = card_holder(&panels, o, d, t);
         panels.extend(card);
     }
-    if ty == "file" {
+    if ty == "file" || ty == "bin" {
+        // Sichtlagerkasten: zwei Schlüssellöcher oben in der hohen Rückwand
+        if let Some(hd) = hang_of(o).filter(|_| ty == "bin") {
+            let wi = w - 2.0 * t;
+            for x in [t + wi / 4.0, w - t - wi / 4.0] {
+                keyhole(&mut panels, x, [t, h - t], d, t, hd, "back");
+            }
+        }
         let card = card_holder(&panels, o, d, t);
         panels.extend(card);
     }
@@ -2651,6 +2684,49 @@ pub(crate) mod tests {
         }
         let tiny = BoxOptions { h: 20.0, file_low: Some(10.0), ..o("curve", false, false) };
         assert_eq!(raw_panels(&tiny).iter().find(|p| p.name == "back").unwrap().h, 14.0);
+    }
+
+    /// Sichtlagerkasten: vorne niedrig, hinten hoch, die Seiten ohne Angabe gerade geschnitten; die Platten füllen die Schale
+    /// bis zur Schnittkante genau einmal; Schlüssellöcher hinten, Etikettenhalter vorne
+    #[test]
+    fn parts_bin_has_a_low_front_and_hangs() {
+        let o = |cut: Option<&str>| BoxOptions {
+            w: 120.0, d: 200.0, h: 120.0, t: 3.0, finger: 10.0, kind: Some("bin".into()), file_cut: cut.map(Into::into),
+            hang: Some(8.0), card_on: Some("front".into()), ..Default::default()
+        };
+        let mut sizes = vec![];
+        for cut in [None, Some("curve")] {
+            let b = o(cut);
+            let ps = raw_panels(&b);
+            let get = |n: &str| ps.iter().find(|p| p.name == n).unwrap_or_else(|| panic!("{cut:?}: no {n}"));
+            assert_eq!((get("front").h, get("back").h), (60.0, 120.0), "{cut:?}");
+            let side = get("left");
+            assert!(side.pts.iter().all(|q| q.y <= file_cut_height(&b, q.x) + 1e-6), "{cut:?}: side above the cut");
+            assert!(side.pts.iter().any(|q| q.x.abs() < 1e-6 && (q.y - 60.0).abs() < 1e-6), "{cut:?}");
+            assert!(side.pts.iter().any(|q| (q.x - 197.0).abs() < 1e-6 && (q.y - 120.0).abs() < 1e-6), "{cut:?}");
+            sizes.push(side.pts.len());
+            let placed: Vec<(Vec<Pt2>, Place)> = ps.iter().filter(|p| !p.name.starts_with("card")).filter_map(|p| p.at.map(|a| (p.pts.clone(), a))).collect();
+            let (twice, empty) = shell_check(&placed, 3.0, 120.0, 200.0, 120.0, false, 2.0);
+            assert!(twice.is_empty(), "{cut:?}: twice at {:?}", &twice[..twice.len().min(5)]);
+            for q in &empty {
+                let top = if q[1] < 3.0 && q[0] > 3.0 && q[0] < 117.0 { 60.0 } else { file_cut_height(&b, q[1]) };
+                assert!(q[2] > top - 0.6, "{cut:?}: gap below the cut at {q:?}");
+            }
+            for (y, z) in [(20.0, 110.0), (100.0, 115.0)] {
+                if z > file_cut_height(&b, y) + 1.0 {
+                    assert_eq!(occupied(&placed, 3.0, [1.5, y, z]), 0, "{cut:?}: side above the cut at y {y}");
+                }
+            }
+            // keyholes in the tall back, the label holder on the outside of the low front
+            assert_eq!(get("back").holes.as_ref().map_or(0, Vec::len), 2, "{cut:?}");
+            let frame = get("cardFrame");
+            let at = frame.at.unwrap();
+            assert!(at.o[1] < 0.0 && at.o[2] + frame.h < 60.0, "{cut:?}: label holder not on the front");
+        }
+        assert!(sizes[1] > sizes[0] + 20, "the straight cut is the default, the curve has more points");
+        // the default low front is half the height
+        let ps = raw_panels(&BoxOptions { file_low: Some(30.0), ..o(None) });
+        assert_eq!(ps.iter().find(|p| p.name == "front").unwrap().h, 36.0);
     }
 
     #[test]
