@@ -197,6 +197,8 @@ fn motion(p: &Panel, at: &Place, t: f64, lo: V3, hi: V3) -> Move {
             let ok = add(a, rot(sub(far, a), dir, ang))[2] >= far[2];
             Move::Turn { a, dir, ang: if ok { ang } else { -ang } }
         }
+        // Stift des Verschlusses: seitlich herausgezogen
+        "lockPin" => Move::Shift(scale(norm(at.u), -1.6 * size(|q| q.x))),
         "slideLid" => Move::Shift(scale(norm(at.v), -0.85 * size(|q| q.y))),
         "lidOuter" | "lidInner" | "caseLid" => Move::Shift([0.0, 0.0, 0.55 * (hi[2] - lo[2]) + 2.0 * t]),
         // Tablett: gerade nach oben, bis kurz unter den angehobenen Deckel
@@ -218,7 +220,7 @@ fn groups(ps: &[Panel], t: f64) -> (Vec<Option<usize>>, usize) {
     let mut chest: Option<usize> = None;
     for p in ps {
         let moves = p.name == "chestLid" || p.at.as_ref().is_some_and(|a| motion(p, a, t, [0.0; 3], [1.0; 3]) != Move::Still);
-        if !moves {
+        if !moves || p.name == "lockPin" {
             out.push(None);
             continue;
         }
@@ -253,6 +255,11 @@ fn groups(ps: &[Panel], t: f64) -> (Vec<Option<usize>>, usize) {
             }
         };
         out.push(Some(g));
+    }
+    // Verschluss: die Lasche am Deckel und der Stift gehen mit dem Deckel
+    let lid = ps.iter().position(|p| p.name == "chestCap" || p.name == "hingeLid").and_then(|i| out[i]);
+    for (g, _) in out.iter_mut().zip(ps).filter(|(_, p)| p.name == "lockLid" || p.name == "lockPin") {
+        *g = lid;
     }
     (out, n)
 }
@@ -291,7 +298,8 @@ fn build(panels: &[Panel], t: f64, explode: f64, open: &[f64]) -> (Vec<Face>, V3
     let size = len(sub(hi, lo)) / 2.0;
 
     // der Biegestreifen des Schatzkisten-Deckels dreht sich mit den Seitenteilen
-    let chest = panels.iter().find(|p| p.name == "chestCap").and_then(|p| p.at.as_ref().map(|a| motion(p, a, t, lo, hi)));
+    // (ebenso die Lasche des Verschlusses, auch am Klappdeckel)
+    let chest = panels.iter().find(|p| p.name == "chestCap" || p.name == "hingeLid").and_then(|p| p.at.as_ref().map(|a| motion(p, a, t, lo, hi)));
     let mut faces = vec![];
     for (pi, p) in panels.iter().enumerate() {
         if let Some(w) = &p.wrap {
@@ -337,7 +345,11 @@ fn build(panels: &[Panel], t: f64, explode: f64, open: &[f64]) -> (Vec<Face>, V3
         let dl = if dl == 0.0 || dl.is_nan() { 1.0 } else { dl };
         let off = if explode > 0.0 { dir.map(|v| (v / dl) * explode * size * 0.6) } else { [0.0; 3] };
         let open = group[pi].and_then(|g| open.get(g)).copied().unwrap_or(0.0);
-        let mv = if open > 0.0 { motion(p, at, t, lo, hi) } else { Move::Still };
+        let mv = match chest {
+            _ if open <= 0.0 => Move::Still,
+            Some(m) if p.name == "lockLid" => m,
+            _ => motion(p, at, t, lo, hi),
+        };
         let w = |x: f64, y: f64, s: f64| {
             let v = mv.at(world(at, x, y, s), open);
             [v[0] + off[0], v[1] + off[1], v[2] + off[2]]
@@ -999,6 +1011,29 @@ fn outline(m: &mut egui::Mesh, pts: &[Pos2], s: Stroke) {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// the closure: the ear on the lid turns with the lid, the pin comes out, the ear on the box stays
+    #[test]
+    fn lock_opens_with_the_lid() {
+        for kind in ["hingetop", "chest"] {
+            let o: crate::boxgen::BoxOptions = serde_json::from_value(json!({ "w": 160, "d": 120, "h": 150, "t": 3, "finger": 10, "kerf": 0, "lid": false, "inner": false, "type": kind, "lock": 6 })).unwrap();
+            let raw = crate::boxgen::box_panels(&o);
+            let ps: Vec<Panel> = serde_json::from_value(serde_json::to_value(&raw).unwrap()).unwrap();
+            let (g, n) = groups(&ps, 3.0);
+            assert_eq!(n, 1, "{kind}");
+            let of = |name: &str| ps.iter().position(|p| p.name == name).unwrap();
+            assert_eq!((g[of("lockLid")], g[of("lockPin")], g[of("lockBase")]), (Some(0), Some(0), None));
+            let mid = |name: &str, open: f64| {
+                let (f, ..) = build(&ps, 3.0, 0.0, &[open]);
+                let v: Vec<V3> = f.iter().filter(|f| f.panel == of(name)).flat_map(|f| f.pts[0].clone()).collect();
+                [0, 1, 2].map(|k| v.iter().map(|q| q[k]).sum::<f64>() / v.len() as f64)
+            };
+            assert_eq!(mid("lockBase", 0.0), mid("lockBase", 1.0));
+            assert!(mid("lockLid", 1.0)[2] > mid("lockLid", 0.0)[2] + 60.0, "{kind}");
+            let (a, b) = (mid("lockPin", 0.0), mid("lockPin", 1.0));
+            assert!(b[0] < a[0] - 20.0 && (b[2] - a[2]).abs() < 1e-9, "{kind}");
+        }
+    }
 
     /// Würfel aus einer liegenden Platte: zwei Flächen + vier Stirnseiten, Licht und Lage wie die Rechnung der App
     #[test]

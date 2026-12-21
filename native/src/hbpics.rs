@@ -149,6 +149,7 @@ static PICS: &[(&str, Pic)] = &[
                 c("boxgen", r#"{"type":"open","w":170,"d":120,"h":70,"lift":"half","liftH":30,"liftCols":3,"liftRows":2}"#, Solid, "gen.sec.lift"),
                 c("boxgen", r#"{"type":"lidbox","w":140,"d":100,"h":70,"lidGrip":"bar"}"#, Solid, "box.lidGrip"),
                 c("boxgen", r#"{"type":"closed","w":170,"d":130,"h":80,"sideGrip":"bar"}"#, Solid, "box.sideGrip"),
+                c("boxgen", r#"{"type":"chest","w":160,"d":110,"h":120,"lock":6}"#, Solid, "gen.3d.p.lockBase"),
                 c("boxgen", r#"{"type":"open","w":140,"d":100,"h":70,"base":"feet"}"#, Solid, "box.base.feet"),
                 c("boxgen", r#"{"type":"open","w":140,"d":100,"h":70,"base":"plinth"}"#, Solid, "box.base.plinth"),
                 c("boxgen", r#"{"type":"open","w":140,"d":100,"h":70,"card":true}"#, Solid, "box.card"),

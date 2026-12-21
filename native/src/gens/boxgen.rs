@@ -2,7 +2,7 @@
 //! panels_to_bed), Rechnung `box_panels()` aus src-tauri/src/boxgen.rs. 3D-Ansicht der fertigen Kiste: gens/box3d.rs.
 use super::boxkit::{hint, panel_parts};
 use super::{check, choose, num, pick, take_bool, take_enum, take_num, take_text, text, Ctx, Generator, Layout, Line, Out};
-use crate::boxgen::{box_panels, dice_angle, dice_min_height, fit_kerfs, fit_test_panels, outer_size, pattern_cab, pattern_spots, insert_room, BoxOptions, Panel, BASE_KINDS, CARD_BAR, WINDOW_KINDS, file_low, chest_dims, case_board, case_missing, case_screws, CaseOpts, CASE_FANS, CASE_WALLS, caddy_plan, CaddyOpts, cell_plan, CELL_KINDS, lift_plan, LiftOpts, LIFT_KINDS, LIFT_SIZES, side_grip_plan, SideGrip, SIDE_GRIP_KINDS};
+use crate::boxgen::{box_panels, dice_angle, dice_min_height, fit_kerfs, fit_test_panels, outer_size, pattern_cab, pattern_spots, insert_room, BoxOptions, Panel, BASE_KINDS, CARD_BAR, WINDOW_KINDS, file_low, chest_dims, case_board, case_missing, case_screws, CaseOpts, CASE_FANS, CASE_WALLS, caddy_plan, CaddyOpts, cell_plan, CELL_KINDS, lift_plan, LiftOpts, LIFT_KINDS, LIFT_SIZES, side_grip_plan, SideGrip, SIDE_GRIP_KINDS, lock_out, lock_plan, LOCK_KINDS};
 use crate::jsmath::{js_num, js_round, to_fixed};
 use eframe::egui;
 use serde_json::{json, Value};
@@ -93,6 +93,8 @@ struct Opts {
     lift: LiftOpts,
     /// Griff am abnehmbaren Deckel: none / hole / bar
     lid_grip: String,
+    /// Verschluss vorne: Ø von Schlossbügel oder Stift (0 = keiner)
+    lock: f64,
     /// Tragegriffe an den Seiten (SIDE_GRIPS)
     side_grip: String,
     /// Etikettenhalter außen auf der Vorderwand (bei einer Gravur vorne auf der Rückwand)
@@ -133,7 +135,7 @@ const CASE_FAN_ON: [&str; 5] = ["lid", "back", "left", "right", "front"];
 const CASE_PLUG_ON: [&str; 5] = ["none", "back", "left", "right", "front"];
 
 fn defaults() -> Opts {
-    Opts { w: 100.0, d: 80.0, h: 50.0, inner: false, t: 3.0, finger: 9.0, kerf: 0.1, kind: "closed".into(), nx: 1.0, ny: 2.0, overhang: 5.0, shelves: 2.0, radius: 15.0, sides: 6.0, tool: 0.0, rows: 3.0, cols: 2.0, cells: String::new(), rowsz: Vec::new(), colsz: Vec::new(), top: "none".into(), toph: 40.0, drx: 1.0, dry: 1.0, base: "none".into(), baseh: 15.0, magnet: 0.0, labels: String::new(), label_font: crate::textshape::SINGLE_LINE_FONT.into(), label_bold: false, label_h: 10.0, label_inner: "engrave".into(), hang: 0.0, grip: "slot".into(), knob: 4.0, stack: false, cable: 0.0, lip: 0.0, lid_text: String::new(), lid_h: 15.0, lid_at: "lid".into(), fit: false, pat: "none".into(), pat_on: "ends".into(), pat_size: 12.0, pat_web: 3.0, pat_mid: true, pat_own: Vec::new(), ins_cols: 1.0, ins_rows: 1.0, ins_h: 0.0, cells_own: Default::default(), lift_size: "none".into(), lift: LiftOpts::default(), side_grip: "none".into(), lid_grip: "none".into(), card: false, dr_gap: 1.0, dr_front: "double".into(), win: false, win_rim: 15.0, file_low: 35.0, file_cut: "curve".into(), file_grip: true, bin_low: 50.0, bin_cut: "straight".into(), chest_lid: 40.0, case: CaseOpts::default(), caddy: CaddyOpts::default() }
+    Opts { w: 100.0, d: 80.0, h: 50.0, inner: false, t: 3.0, finger: 9.0, kerf: 0.1, kind: "closed".into(), nx: 1.0, ny: 2.0, overhang: 5.0, shelves: 2.0, radius: 15.0, sides: 6.0, tool: 0.0, rows: 3.0, cols: 2.0, cells: String::new(), rowsz: Vec::new(), colsz: Vec::new(), top: "none".into(), toph: 40.0, drx: 1.0, dry: 1.0, base: "none".into(), baseh: 15.0, magnet: 0.0, labels: String::new(), label_font: crate::textshape::SINGLE_LINE_FONT.into(), label_bold: false, label_h: 10.0, label_inner: "engrave".into(), hang: 0.0, grip: "slot".into(), knob: 4.0, stack: false, cable: 0.0, lip: 0.0, lid_text: String::new(), lid_h: 15.0, lid_at: "lid".into(), fit: false, pat: "none".into(), pat_on: "ends".into(), pat_size: 12.0, pat_web: 3.0, pat_mid: true, pat_own: Vec::new(), ins_cols: 1.0, ins_rows: 1.0, ins_h: 0.0, cells_own: Default::default(), lift_size: "none".into(), lift: LiftOpts::default(), side_grip: "none".into(), lock: 0.0, lid_grip: "none".into(), card: false, dr_gap: 1.0, dr_front: "double".into(), win: false, win_rim: 15.0, file_low: 35.0, file_cut: "curve".into(), file_grip: true, bin_low: 50.0, bin_cut: "straight".into(), chest_lid: 40.0, case: CaseOpts::default(), caddy: CaddyOpts::default() }
 }
 
 pub struct BoxGen {
@@ -283,7 +285,7 @@ impl Opts {
         if !KIT_BASES.contains(&o.base.as_str()) {
             o.base = "none".into();
         }
-        for v in [&mut o.baseh, &mut o.magnet, &mut o.hang, &mut o.cable, &mut o.lip] {
+        for v in [&mut o.baseh, &mut o.magnet, &mut o.hang, &mut o.lock, &mut o.cable, &mut o.lip] {
             if !(v.is_finite() && *v >= 0.0) {
                 *v = 0.0;
             }
@@ -428,6 +430,8 @@ impl Opts {
             lid_grip: (GRIP_LIDS.contains(&self.kind.as_str()) && self.lid_grip != "none" && !self.has_window()).then(|| self.lid_grip.clone()),
             side_grip: self.has_side_grip().then(|| self.side_grip.clone()),
             side_free: None,
+            lid_top: None,
+            lock: LOCK_KINDS.contains(&self.kind.as_str()).then_some(self.lock),
             window: self.has_window().then_some(self.win_rim),
             // Gravur auf dem Deckel mit Fenster: vorne bleibt ein Streifen für die Schrift frei (Schrift + Rand)
             window_text: (self.has_window() && !self.lid_text.trim().is_empty() && engrave_target(self).is_some_and(|t| t.0 == "lid")).then_some(self.lid_h + 6.0),
@@ -1296,6 +1300,7 @@ impl Generator for BoxGen {
         take_num(&s, "baseh", &mut o.baseh, 0.0, f64::MAX);
         take_num(&s, "magnet", &mut o.magnet, 0.0, 30.0);
         take_num(&s, "hang", &mut o.hang, 0.0, 16.0);
+        take_num(&s, "lock", &mut o.lock, 0.0, 12.0);
         take_num(&s, "cable", &mut o.cable, 0.0, 40.0);
         take_num(&s, "lip", &mut o.lip, 0.0, 100.0);
         take_enum(&s, "grip", &mut o.grip, &GRIPS);
@@ -1390,7 +1395,7 @@ impl Generator for BoxGen {
         let mut v = json!({
             "w": o.w, "d": o.d, "h": o.h, "inner": o.inner, "t": o.t, "finger": o.finger, "lid": LIDDED.contains(&o.kind.as_str()), "kerf": o.kerf,
             "type": o.kind, "nx": o.nx, "ny": o.ny, "overhang": o.overhang, "shelves": o.shelves, "radius": o.radius, "sides": o.sides, "tool": o.tool,
-            "rows": o.rows, "cols": o.cols, "cells": o.cells, "rowsz": o.rowsz, "colsz": o.colsz, "top": o.top, "toph": o.toph, "drx": o.drx, "dry": o.dry, "base": o.base, "baseh": o.baseh, "magnet": o.magnet, "labels": o.labels, "labelFont": o.label_font, "labelBold": o.label_bold, "labelH": o.label_h, "labelInner": o.label_inner, "hang": o.hang, "grip": o.grip, "knob": o.knob, "stack": o.stack, "cable": o.cable, "lip": o.lip, "lidText": o.lid_text, "lidH": o.lid_h, "lidAt": o.lid_at, "insCols": o.ins_cols, "insRows": o.ins_rows, "insH": o.ins_h, "lift": o.lift_size, "liftH": o.lift.h, "liftCols": o.lift.cols, "liftRows": o.lift.rows, "liftGrip": o.lift.grip, "sideGrip": o.side_grip, "lidGrip": o.lid_grip, "card": o.card, "drGap": o.dr_gap, "drFront": o.dr_front, "window": o.win, "windowRim": o.win_rim, "fileLow": o.file_low, "fileCut": o.file_cut, "fileGrip": o.file_grip, "binLow": o.bin_low, "binCut": o.bin_cut, "chestLid": o.chest_lid,
+            "rows": o.rows, "cols": o.cols, "cells": o.cells, "rowsz": o.rowsz, "colsz": o.colsz, "top": o.top, "toph": o.toph, "drx": o.drx, "dry": o.dry, "base": o.base, "baseh": o.baseh, "magnet": o.magnet, "labels": o.labels, "labelFont": o.label_font, "labelBold": o.label_bold, "labelH": o.label_h, "labelInner": o.label_inner, "hang": o.hang, "grip": o.grip, "knob": o.knob, "stack": o.stack, "cable": o.cable, "lip": o.lip, "lidText": o.lid_text, "lidH": o.lid_h, "lidAt": o.lid_at, "insCols": o.ins_cols, "insRows": o.ins_rows, "insH": o.ins_h, "lift": o.lift_size, "liftH": o.lift.h, "liftCols": o.lift.cols, "liftRows": o.lift.rows, "liftGrip": o.lift.grip, "sideGrip": o.side_grip, "lock": o.lock, "lidGrip": o.lid_grip, "card": o.card, "drGap": o.dr_gap, "drFront": o.dr_front, "window": o.win, "windowRim": o.win_rim, "fileLow": o.file_low, "fileCut": o.file_cut, "fileGrip": o.file_grip, "binLow": o.bin_low, "binCut": o.bin_cut, "chestLid": o.chest_lid,
             "caseScrew": o.case.screw, "caseBoard": o.case.board, "caseOwnX": o.case.own_x, "caseOwnY": o.case.own_y, "caseOwnD": o.case.own_d, "caseDx": o.case.dx, "caseDy": o.case.dy, "caseTurn": o.case.turn,
             "caseFan": o.case.fan, "caseFanOn": o.case.fan_on, "caseGrill": o.case.grill, "caseCables": o.case.cables, "caseCableD": o.case.cable_d, "caseCableOn": o.case.cable_on,
             "casePlugOn": o.case.plug_on, "casePlugW": o.case.plug_w, "casePlugH": o.case.plug_h, "casePlugX": o.case.plug_x, "casePlugZ": o.case.plug_z, "caseVents": o.case.vents,
@@ -1534,6 +1539,13 @@ impl Generator for BoxGen {
                 Some(SideGrip::Hole { .. }) if n.has_insert() => hint(ui, tx.t("box.sideGripTipIns")),
                 Some(SideGrip::Bar { out, n, .. }) => hint(ui, tx.tv("box.sideGripTipBar", &[("n", n.to_string()), ("mm", to_fixed(out, 0))])),
                 _ => {}
+            }
+        }
+        if LOCK_KINDS.contains(&k.as_str()) {
+            num(ui, tx.t("box.lock"), &mut o.lock, 0.0, 12.0, 0.5, "mm");
+            let n = o.norm();
+            if let Some(l) = valid_sizes(&n).then(|| lock_plan(&n.calc())).flatten() {
+                hint(ui, tx.tv(if l.pin.is_some() { "box.lockTipPin" } else { "box.lockTip" }, &[("mm", to_fixed(lock_out(&l), 0))]));
             }
         }
         if k == "file" {
@@ -1771,6 +1783,9 @@ impl Generator for BoxGen {
         }
         if b.has_window() && !ps.iter().any(|p| p.name == "windowPane") {
             warn.push(tx.t("box.windowSkip"));
+        }
+        if LOCK_KINDS.contains(&b.kind.as_str()) && b.lock >= 3.0 && lock_plan(&b.calc()).is_none() {
+            warn.push(tx.t("box.lockSkip"));
         }
         if b.has_side_grip() && side_grip_plan(&b.calc()).is_none() {
             let tray = b.side_grip == "hole" && lift_plan(&b.calc()).is_some();
@@ -2354,6 +2369,35 @@ mod tests {
         assert!(w.contains(&tx.t("box.caseBoardSkip")) && w.contains(&tx.t("box.caseFanSkip")), "{w:?}");
         start.load(r#"{"type":"case","w":100,"d":80,"h":15}"#);
         assert!(start.build(&ctx(&tx)).parts.is_empty());
+    }
+
+    /// the closure in front: saved, built, named, and said when it does not fit
+    #[test]
+    fn lock_is_saved_built_and_named() {
+        let tx = Texts::new("de");
+        let mut g = BoxGen::default();
+        let parts = |g: &BoxGen| box_panels(&g.o.norm().calc()).iter().filter(|p| p.name.starts_with("lock")).count();
+        for kind in LOCK_KINDS {
+            g.load(&format!(r#"{{"type":"{kind}","w":200,"d":150,"h":160,"lock":6,"card":true,"insCols":2,"insRows":2,"sideGrip":"bar","lidText":"Anna"}}"#));
+            assert!(g.build(&ctx(&tx)).warn.is_empty(), "{kind}: {:?}", g.build(&ctx(&tx)).warn);
+            assert_eq!(parts(&g), 3, "{kind}");
+            let mut again = BoxGen::default();
+            again.load(&g.save());
+            assert!(box_panels(&again.o.norm().calc()) == box_panels(&g.o.norm().calc()));
+            g.load(&format!(r#"{{"type":"{kind}","lock":3,"t":4}}"#));
+            assert_eq!(parts(&g), 2, "no pin of 4 mm wood in a 4 mm hole");
+            g.load(&format!(r#"{{"type":"{kind}","lock":0,"t":3}}"#));
+            assert_eq!(parts(&g), 0);
+        }
+        for n in ["lockBase", "lockLid", "lockPin"] {
+            assert_ne!(tx.t(&format!("gen.3d.p.{n}")), format!("gen.3d.p.{n}"));
+        }
+        let mut g = BoxGen::default();
+        g.load(r#"{"type":"hingetop","w":100,"d":80,"h":24,"lock":6}"#);
+        assert_eq!((parts(&g), g.build(&ctx(&tx)).warn), (0, vec![tx.t("box.lockSkip")]));
+        // other kinds: kept, but not built and not mentioned
+        g.load(r#"{"type":"closed","h":60}"#);
+        assert!(g.o.lock == 6.0 && parts(&g) == 0 && g.build(&ctx(&tx)).warn.is_empty());
     }
 
     /// carrying grips on the sides: saved, built, named, and said when they do not fit
@@ -2946,6 +2990,7 @@ mod tests {
         }
         keys.extend(["gen.sec.cells", "box.cellFront", "box.cellTip", "box.cellTipOne", "box.cellReset", "box.cellOwn", "box.cellX", "box.cellY", "box.cellRest", "box.cellSkip", "box.cellAlone", "box.cellSlides"].map(String::from));
         keys.extend(LIFTS.iter().map(|k| format!("box.lift.{k}")));
+        keys.extend(["box.lock", "box.lockTip", "box.lockTipPin", "box.lockSkip", "gen.3d.p.lockBase", "gen.3d.p.lockLid", "gen.3d.p.lockPin"].map(String::from));
         keys.extend(SIDE_GRIPS.iter().map(|k| format!("box.sideGrip.{k}")));
         keys.extend(["box.sideGrip", "box.sideGripTipIns", "box.sideGripTipBar", "box.sideGripSkip", "box.sideGripTray", "gen.3d.p.sideHandle"].map(String::from));
         keys.extend(["gen.sec.lift", "box.lift", "box.liftH", "box.liftGrip", "box.liftInfo", "box.liftTip", "box.liftTipKit", "box.liftTipHinge", "box.liftWhat", "box.liftSkip", "box.liftGripSkip", "gen.3d.p.ltBottom", "gen.3d.p.ltEnd", "gen.3d.p.ltSide", "gen.3d.p.ltDiv", "gen.3d.p.liftRail"].map(String::from));

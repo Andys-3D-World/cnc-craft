@@ -163,6 +163,12 @@ pub struct BoxOptions {
     /// so viel bleibt an den Seiten vorne und hinten frei von Griffen (nur intern: Laschen der Schatzkiste)
     #[serde(skip)]
     pub side_free: Option<f64>,
+    /// nur innen: Gesamthöhe der Schatzkiste, wenn ihr Unterteil gebaut wird
+    #[serde(skip)]
+    pub lid_top: Option<f64>,
+    /// Verschluss vorne (LOCK_KINDS): Ø von Schlossbügel oder Stift in mm, 0 = keiner
+    #[serde(default)]
+    pub lock: Option<f64>,
 }
 
 /// Stehsammler (niedrige Seite hinten) und Sichtlagerkasten (niedrige Seite vorne): Höhe der niedrigen Seite (Außenmaß),
@@ -1139,7 +1145,9 @@ fn raw_panels(o: &BoxOptions) -> Vec<Panel> {
     if ty == "scoop" {
         front_notch(find(&mut panels, "front"), t, 25.0);
     }
-    if ty == "pulltop" || swing {
+    let locked = lock_in(o, &ty, w, d, h, t);
+    // mit Verschluss hebt man den Deckel an der Lasche an
+    if ty == "pulltop" || (swing && locked.is_none()) {
         front_notch(find(&mut panels, "front"), t, 14.0);
     }
     if swing {
@@ -1169,6 +1177,9 @@ fn raw_panels(o: &BoxOptions) -> Vec<Panel> {
     panels.extend(insert_panels(o, &ty, w, d, h, t));
     panels.extend(lift_panels(o, &ty, w, d, h, t));
     add_side_grips(&mut panels, o, &ty, w, d, h, t);
+    if let Some(l) = &locked {
+        add_lock(&mut panels, l, w, t);
+    }
     if BASE_KINDS.contains(&ty.as_str()) {
         // Aufhängung: zwei Schlüssellöcher oben in der Rückwand, bei einem und drei Vierteln der Innenbreite
         if let Some(hd) = hang_of(o) {
@@ -1440,6 +1451,113 @@ fn add_lid_grip(panels: &mut Vec<Panel>, o: &BoxOptions, t: f64) {
             panels.push(Panel { at: Some(across(at.o[0] + x0, at.o[1] + y0, at.o[2])), ..panel("lidHandle", l, t + hh, pts) });
         }
         _ => {}
+    }
+}
+
+/// Kisten mit einem Verschluss vorne
+pub const LOCK_KINDS: [&str; 2] = ["hingetop", "chest"];
+/// halbe Luft zwischen den beiden Laschen
+const LOCK_AIR: f64 = 0.25;
+
+/// Verschluss: zwei Laschen vorne in der Mitte, eine an der Front, eine am Deckel. Geschlossen stehen sie nebeneinander,
+/// durch beide Löcher geht ein Schloss oder ein Stift
+pub struct Lock {
+    /// Fuge zwischen Kiste und Deckel = Höhe der Löcher
+    z: f64,
+    /// Loch-Radius, Abstand der Lochmitte von der Front, Radius der Rundung außen
+    r: f64,
+    y: f64,
+    round: f64,
+    /// Zapfen in der Front und im Deckel: Abstand von der Kante und Länge
+    base: [f64; 2],
+    lid: [f64; 2],
+    chest: bool,
+    /// Breite des mitgeschnittenen Stifts, wenn einer ins Loch passt
+    pub pin: Option<f64>,
+}
+
+/// wie weit der Verschluss vorne heraussteht (mm)
+pub fn lock_out(l: &Lock) -> f64 {
+    l.y + l.round
+}
+
+/// Verschluss, wenn einer gewählt ist und passt
+pub fn lock_plan(o: &BoxOptions) -> Option<Lock> {
+    let t = mx(0.1, o.t);
+    let (w, d, h) = outer_size(o);
+    lock_in(o, &type_of(o), w, d, h, t)
+}
+/// `ty` „open“ mit `side_free` ist das Unterteil der Schatzkiste
+fn lock_in(o: &BoxOptions, ty: &str, w: f64, d: f64, h: f64, t: f64) -> Option<Lock> {
+    let dia = o.lock.filter(|v| v.is_finite() && *v >= 3.0)?.min(12.0);
+    let chest = ty == "chest" || (ty == "open" && o.side_free.is_some());
+    if !chest && ty != "hingetop" {
+        return None;
+    }
+    let (z, e, room) = if chest {
+        // im geraden Stück des Streifens, vor den Biegeschnitten
+        let c = chest_dims(&BoxOptions { kind: Some("chest".into()), ..o.clone() });
+        let c = if ty == "chest" { c } else { chest_dims(&BoxOptions { kind: Some("chest".into()), inner: false, w, d, h: o.lid_top?, ..o.clone() }) };
+        if c.rise < 2.0 * t || d < 2.0 * c.knuckle + 4.0 * t {
+            return None;
+        }
+        let e = mx(3.0, t);
+        (c.hb, e, c.rim - mn(t, c.rim - 2.0 * c.knuckle) - 1.0 - e)
+    } else {
+        (h - 2.0 * t, mx(4.0, t), (d - t) / 3.0)
+    };
+    let be = mx(4.0, t);
+    let base = mn(14.0, z - 2.0 * t - be - 4.0);
+    let lid = mn(14.0, room);
+    let r = (dia + 1.0) / 2.0;
+    let dp = dia + 0.6;
+    let width = if dp > t { (dp * dp - t * t).sqrt() } else { 0.0 };
+    (base >= 5.0 && lid >= 5.0 && w >= 40.0).then_some(Lock { z, r, y: 4.0 + r, round: r + mx(4.0, t), base: [be, base], lid: [e, lid], chest, pin: (width >= 2.5).then_some(width) })
+}
+
+/// Umriss der Lasche an der Front in Welt-Koordinaten (y, z): Zapfen in der Wand, oben und außen rund um das Loch
+fn lock_ear(l: &Lock, [e, len]: [f64; 2], t: f64) -> Vec<Pt2> {
+    let z = l.z;
+    let mut v = vec![p(0.0, z - e - len - 2.0), p(0.0, z - e - len), p(t, z - e - len), p(t, z - e), p(0.0, z - e), p(0.0, z - 0.5), p(-0.5, z - 0.5), p(-0.5, z + l.round)];
+    v.extend((0..=24).map(|k| PI / 2.0 + 0.75 * PI * k as f64 / 24.0).map(|a| p(-l.y + l.round * cos(a), z + l.round * sin(a))));
+    v
+}
+/// Lasche am Klappdeckel: liegt auf dem Deckel, steckt dort mit einem Zapfen und greift vorne über die Kante nach unten
+fn lock_hook(l: &Lock, t: f64) -> Vec<Pt2> {
+    let ([e, len], z, top) = (l.lid, l.z, l.z + t);
+    let hh = mx(8.0, 2.0 * t);
+    let out = l.y + l.round;
+    let mut v = vec![p(-0.5, z - l.round), p(-0.5, top), p(e, top), p(e, z), p(e + len, z), p(e + len, top), p(e + len + 2.0, top), p(e + len + 2.0, top + 3.0), p(e + len - 3.0, top + hh), p(6.0 - out, top + hh), p(-out, top + hh - 6.0)];
+    v.extend((0..=16).map(|k| PI + 0.5 * PI * k as f64 / 16.0).map(|a| p(-l.y + l.round * cos(a), z + l.round * sin(a))));
+    v
+}
+/// Platte senkrecht zur Breite bei `x` aus einem Umriss in Welt-Koordinaten (y, z), mit dem Loch
+fn lock_panel(name: &str, x: f64, pts: Vec<Pt2>, l: &Lock) -> Panel {
+    let lo = pts.iter().fold([f64::MAX; 2], |a, q| [mn(a[0], q.x), mn(a[1], q.y)]);
+    let hi = pts.iter().fold([f64::MIN; 2], |a, q| [mx(a[0], q.x), mx(a[1], q.y)]);
+    let at = Place { o: [x, lo[0], lo[1]], u: EY, v: EZ, n: EX };
+    let own = pts.iter().map(|q| p(q.x - lo[0], q.y - lo[1])).collect();
+    Panel { holes: Some(vec![circle(-l.y - lo[0], l.z - lo[1], l.r, 32)]), at: Some(at), ..panel(name, hi[0] - lo[0], hi[1] - lo[1], own) }
+}
+/// Lasche an der Front, Stift und beim Klappdeckel die Lasche am Deckel
+fn add_lock(panels: &mut Vec<Panel>, l: &Lock, w: f64, t: f64) {
+    let (xa, xb) = (w / 2.0 - LOCK_AIR - t, w / 2.0 + LOCK_AIR);
+    let z1 = l.z - l.base[0];
+    let fr = find(panels, "front");
+    fr.holes.get_or_insert_with(Vec::new).push(rect(xa, z1 - l.base[1], xa + t, z1));
+    panels.push(lock_panel("lockBase", xa, lock_ear(l, l.base, t), l));
+    if !l.chest {
+        if let Some(lid) = panels.iter_mut().find(|q| q.name == "hingeLid") {
+            lid.holes.get_or_insert_with(Vec::new).push(rect(xb, l.lid[0], xb + t, l.lid[0] + l.lid[1]));
+            panels.push(lock_panel("lockLid", xb, lock_hook(l, t), l));
+        }
+    }
+    if let Some(wd) = l.pin {
+        let (head, hw) = (10.0, l.r + 2.5);
+        let len = 2.0 * (t + LOCK_AIR) + 8.0;
+        let c = (wd / 2.0 - 1.0).max(0.5);
+        let pts = vec![p(0.0, 0.0), p(head, 0.0), p(head, hw - wd / 2.0), p(head + len - 2.0, hw - wd / 2.0), p(head + len, hw - c), p(head + len, hw + c), p(head + len - 2.0, hw + wd / 2.0), p(head, hw + wd / 2.0), p(head, 2.0 * hw), p(0.0, 2.0 * hw)];
+        panels.push(Panel { at: Some(flat(xa - head, -l.y - hw, l.z - t / 2.0)), ..panel("lockPin", head + len, 2.0 * hw, pts) });
     }
 }
 
@@ -2093,9 +2211,9 @@ fn chest_arc(d: f64, a: f64, b: f64, y0: f64, k: f64) -> Pt2 {
 fn chest_panels(o: &BoxOptions) -> Vec<Panel> {
     let t = mx(0.1, o.t);
     let f = mx(t, o.finger);
-    let (w, d, _) = outer_size(o);
+    let (w, d, h) = outer_size(o);
     let Chest { hb, rim, rise, knuckle: r, hole } = chest_dims(o);
-    let mut panels = raw_panels(&BoxOptions { kind: Some("open".into()), inner: false, w, d, h: hb, side_free: Some(cheek_w(r, d) + 3.0), ..o.clone() });
+    let mut panels = raw_panels(&BoxOptions { lid_top: Some(h), kind: Some("open".into()), inner: false, w, d, h: hb, side_free: Some(cheek_w(r, d) + 3.0), ..o.clone() });
     if rise < 2.0 * t || hb < 3.0 * t + 4.0 || w < 6.0 * t || d < 2.0 * r + 4.0 * t {
         return panels;
     }
@@ -2146,6 +2264,15 @@ fn chest_panels(o: &BoxOptions) -> Vec<Panel> {
     let m = mn(t, rim - 2.0 * r);
     let lines = flex_cuts(rim - m, arc + 2.0 * m, 0.0, w, t);
     panels.push(Panel { lines: Some(lines), wrap: Some(Wrap { lp: mid, z0: 0.0, z1: w, along_x: true }), ..panel("chestLid", len, w, strip) });
+    // Verschluss: die Lasche am Deckel steckt vorne im geraden Stück des Streifens (die an der Kiste hat raw_panels gesetzt)
+    if let Some(l) = lock_plan(o) {
+        let x = w / 2.0 + LOCK_AIR;
+        if let Some(sp) = panels.iter_mut().find(|q| q.name == "chestLid") {
+            sp.holes.get_or_insert_with(Vec::new).push(rect(l.lid[0], x, l.lid[0] + l.lid[1], x + t));
+        }
+        let pts = lock_ear(&l, l.lid, t).iter().rev().map(|q| p(q.x, 2.0 * l.z - q.y)).collect();
+        panels.push(lock_panel("lockLid", x, pts, &l));
+    }
     // Laschen außen an den Seitenwänden: unten angeleimt, oben das Gegenstück zum Auge mit einem eckigen Loch für den Stift
     let lg = mn(mx(3.0 * r, 20.0), mx(r, hb - t));
     let wc = cheek_w(r, d);
@@ -3533,8 +3660,8 @@ fn card_holder(panels: &[Panel], o: &BoxOptions, d: f64, t: f64) -> Vec<Panel> {
     let Some((hw, hh)) = card_size(wall.w, wall.h, t) else { return vec![] };
     let b = CARD_BAR;
     let (x0, mut y1) = ((wall.w - hw) / 2.0, wall.h - 2.0 * t - 3.0);
-    // Stehsammler: unter dem Griffloch im Rücken
-    if type_of(o) == "file" {
+    // Stehsammler: unter dem Griffloch im Rücken, sonst unter dem Verschluss
+    if type_of(o) == "file" || (name == "front" && panels.iter().any(|p| p.name == "lockBase")) {
         let low = wall.holes.iter().flatten().filter(|hl| hl.iter().any(|q| q.x < x0 + hw + 2.0) && hl.iter().any(|q| q.x > x0 - 2.0)).flat_map(|hl| hl.iter().map(|q| q.y)).fold(f64::MAX, f64::min);
         if low < f64::MAX {
             y1 = mn(y1, low - 4.0);
@@ -3640,7 +3767,7 @@ fn top_box(o: &BoxOptions, w: f64, d: f64) -> Option<BoxOptions> {
         return None;
     }
     // Füße, Aufhängung, Stapeln und Etikett gehören zum Schrank, nicht zum Aufsatz; Einsatz und Tablett darf er haben
-    Some(BoxOptions { inner: false, w, d, h: th + t, kind: Some(kind.into()), lid: false, rowsz: None, colsz: None, top: None, base: None, hang: None, stack: None, card_on: None, side_grip: None, ..o.clone() })
+    Some(BoxOptions { inner: false, w, d, h: th + t, kind: Some(kind.into()), lid: false, rowsz: None, colsz: None, top: None, base: None, hang: None, stack: None, card_on: None, side_grip: None, lock: None, ..o.clone() })
 }
 
 /// Baukasten-Aufsatz: Kiste (Klappdeckel oder Stülpdeckel) mit den Außenmaßen des Schranks, aber ohne eigenen Boden –
@@ -5131,6 +5258,115 @@ pub(crate) mod tests {
                     }
                 }
             }
+        }
+    }
+
+    /// the closure: both ears and the pin fit without touching anything, the holes are in one line, and the lid with its
+    /// ear opens past the ear on the box
+    #[test]
+    fn lock_ears_meet_and_let_the_lid_open() {
+        for (kind, t, dia) in [("hingetop", 3.0, 6.0), ("hingetop", 6.0, 8.0), ("hingetop", 4.0, 3.0), ("chest", 3.0, 6.0), ("chest", 6.0, 10.0), ("chest", 4.0, 3.0)] {
+            let o = BoxOptions { w: 160.0, d: 120.0, h: if kind == "chest" { 170.0 } else { 100.0 }, t, finger: 12.0, kind: Some(kind.into()), lock: Some(dia), ..Default::default() };
+            let l = lock_plan(&o).unwrap();
+            let ps = raw_panels(&o);
+            let get = |n: &str| ps.iter().find(|p| p.name == n);
+            let (base, lid) = (get("lockBase").unwrap(), get("lockLid").unwrap());
+            for q in [base, lid] {
+                assert!(pinched(&q.pts).is_none());
+                let area: f64 = (0..q.pts.len()).map(|i| { let (a, b) = (q.pts[i], q.pts[(i + 1) % q.pts.len()]); a.x * b.y - b.x * a.y }).sum();
+                assert!(area > 0.0, "{kind} {}: turned the wrong way", q.name);
+                // the hole keeps at least 4 mm wood around it
+                let h = &q.holes.as_ref().unwrap()[0];
+                for a in h {
+                    for i in 0..q.pts.len() {
+                        let (b, c) = (q.pts[i], q.pts[(i + 1) % q.pts.len()]);
+                        let k = (((a.x - b.x) * (c.x - b.x) + (a.y - b.y) * (c.y - b.y)) / hypot2(c.x - b.x, c.y - b.y).powi(2)).clamp(0.0, 1.0);
+                        assert!(hypot2(a.x - b.x - k * (c.x - b.x), a.y - b.y - k * (c.y - b.y)) >= 3.45, "{kind} {}: thin wood at the hole", q.name);
+                    }
+                }
+            }
+            assert_eq!(get("lockPin").is_some(), dia > 4.0, "{kind} {dia}");
+            // the strip of the chest is bent: its front piece as a flat plate standing on the front wall
+            let c = chest_dims(&o);
+            let mut solid: Vec<Panel> = ps.iter().filter(|p| p.name != "chestLid").cloned().collect();
+            if let Some(sp) = get("chestLid") {
+                let slot = sp.holes.as_ref().unwrap()[0].iter().map(|q| p(q.y - t, q.x)).collect::<Vec<_>>();
+                assert!(slot.iter().all(|q| q.y >= 3.0 - 1e-9 && q.y <= c.rim - 0.9));
+                let first = sp.lines.as_ref().unwrap().iter().flatten().fold(f64::MAX, |m: f64, q| m.min(q.x));
+                assert!(slot.iter().all(|q| q.y <= first - 0.9), "slot reaches the bend cuts");
+                solid.push(Panel { holes: Some(vec![slot]), at: Some(across(t, 0.0, c.hb)), ..panel("rim", 160.0 - 2.0 * t, c.rim, rect(0.0, 0.0, 160.0 - 2.0 * t, c.rim)) });
+            }
+            let z = l.z;
+            for i in 0..=60 {
+                for j in 0..=90 {
+                    for k in 0..=110 {
+                        let q = [80.0 - 15.0 + 0.5 * i as f64 + 0.13, -30.0 + 0.63 * j as f64 + 0.11, z - 35.0 + 0.61 * k as f64 + 0.07];
+                        let own = owners_at(&solid, q, t);
+                        assert!(own.len() < 2, "{kind} t{t}: {:?} share {q:?}", own.iter().map(|&i| &solid[i].name).collect::<Vec<_>>());
+                    }
+                }
+            }
+            // tenons fill their slots
+            for (q, x) in [(base, 80.0 - LOCK_AIR - t / 2.0), (lid, 80.0 + LOCK_AIR + t / 2.0)] {
+                let v = if q.name == "lockBase" { [x, t / 2.0, z - l.base[0] - l.base[1] / 2.0] } else if kind == "chest" { [x, t / 2.0, z + l.lid[0] + l.lid[1] / 2.0] } else { [x, l.lid[0] + l.lid[1] / 2.0, z + t / 2.0] };
+                assert_eq!(owners_at(&solid, v, t).iter().map(|&i| solid[i].name.as_str()).collect::<Vec<_>>(), [q.name.as_str()], "{kind}");
+            }
+            // opening, pin pulled out
+            let axis = if kind == "chest" { [120.0 , c.hb + c.knuckle] } else { let (a, _, gap, _) = hinge_axis(t); [120.0 - t - gap - a, 100.0 - 1.5 * t] };
+            let still: Vec<Panel> = solid.iter().filter(|p| !matches!(p.name.as_str(), "lockLid" | "lockPin" | "hingeLid" | "chestCap" | "rim" | "chestPeg")).cloned().collect();
+            let at = lid.at.unwrap();
+            for deg in (0..=100).step_by(2) {
+                let th = (deg as f64).to_radians();
+                for i in 0..=(lid.w * 1.3) as usize {
+                    for j in 0..=(lid.h * 1.3) as usize {
+                        let (x, y) = (i as f64 / 1.3 + 0.05, j as f64 / 1.3 + 0.05);
+                        if !inside(&lid.pts, x, y) {
+                            continue;
+                        }
+                        let (a, b) = (at.o[1] + x - axis[0], at.o[2] + y - axis[1]);
+                        for s in [0.05, t - 0.05] {
+                            let q = [at.o[0] + s, axis[0] + a * th.cos() + b * th.sin(), axis[1] + b * th.cos() - a * th.sin()];
+                            let own = owners_at(&still, q, t);
+                            assert!(own.is_empty(), "{kind} t{t} {deg}°: ear hits {} at {q:?}", still[own[0]].name);
+                        }
+                    }
+                }
+            }
+            // nothing else changes, except the notch in the front of the hinged lid
+            let bare = raw_panels(&BoxOptions { lock: None, ..o.clone() });
+            for a in &bare {
+                if !matches!(a.name.as_str(), "front" | "hingeLid" | "chestLid") {
+                    assert!(ps.contains(a), "{kind}: {}", a.name);
+                }
+            }
+        }
+    }
+
+    /// no closure where there is no room or no lid for it; the label holder moves below it
+    #[test]
+    fn lock_only_where_it_fits() {
+        let o = |kind: &str, h: f64| BoxOptions { w: 160.0, d: 120.0, h, t: 3.0, finger: 10.0, kind: Some(kind.into()), lock: Some(6.0), ..Default::default() };
+        for kind in ["open", "closed", "lidbox", "hingeduo", "slide", "tray", "kit"] {
+            assert!(lock_plan(&o(kind, 100.0)).is_none(), "{kind}");
+            assert!(!raw_panels(&o(kind, 100.0)).iter().any(|p| p.name.starts_with("lock")), "{kind}");
+        }
+        assert!(lock_plan(&o("hingetop", 24.0)).is_none());
+        assert!(raw_panels(&o("hingetop", 24.0)) == raw_panels(&BoxOptions { lock: None, ..o("hingetop", 24.0) }));
+        let kit = raw_panels(&BoxOptions { top: Some("hinge".into()), h: 200.0, ..o("kit", 200.0) });
+        assert!(!kit.iter().any(|p| p.name.starts_with("lock")));
+        for kind in LOCK_KINDS {
+            let ps = raw_panels(&BoxOptions { card_on: Some("front".into()), ..o(kind, 190.0) });
+            let find = |n: &str| ps.iter().find(|p| p.name == n).unwrap_or_else(|| panic!("{kind}: no {n}"));
+            let (card, ear) = (find("cardFrame"), find("lockBase"));
+            assert!(card.at.unwrap().o[2] + card.h < ear.at.unwrap().o[2], "{kind}");
+        }
+        // hole patterns keep off the slots
+        for kind in LOCK_KINDS {
+            let ps = box_panels(&BoxOptions { pattern: Some("circles".into()), pattern_on: Some("all".into()), pattern_size: Some(8.0), ..o(kind, 190.0) });
+            let hs = ps.iter().find(|p| p.name == "front").unwrap().holes.clone().unwrap();
+            let bb = |h: &Vec<Pt2>| h.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, q| [b[0].min(q.x), b[1].min(q.y), b[2].max(q.x), b[3].max(q.y)]);
+            let a = bb(&hs[0]);
+            assert!(hs.len() > 10 && hs[1..].iter().map(bb).all(|b| (a[0] - b[2]).max(b[0] - a[2]).max(a[1] - b[3]).max(b[1] - a[3]) >= 1.0), "{kind}");
         }
     }
 
