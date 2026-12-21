@@ -21,8 +21,8 @@ The pictures show the current development version.
   corner and offset tools
 - Shape library, QR codes, barcodes, serial numbers and variable text
 - Several beds per project (like build plates in a slicer), each with its own machine type
-- **Generators:** boxes with finger joints (31 types – from a cabinet with drawers and doors to a treasure chest, a
-  parts bin and an electronics enclosure), jigsaw puzzles, standing decorations for 14 occasions with your own names, layered
+- **Generators:** boxes with finger joints (32 types – from a cabinet with drawers and doors to a treasure chest, a
+  parts bin, an electronics enclosure and a bottle carrier), jigsaw puzzles, standing decorations for 14 occasions with your own names, layered
   ornaments, decoration ornaments for every season (also with two layers and a landscape), 3D slot
   ornaments, word tile ornaments, shadow boxes / light arches with LED cut-outs and stand, letter
   toppers, birth letters (name, date and birth data with own pictures), birdhouses, mandalas, one-piece names with

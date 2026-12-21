@@ -115,6 +115,7 @@ static PICS: &[(&str, Pic)] = &[
             box_type!("case", r#"{"type":"case","w":120,"d":90,"h":60,"caseFan":60}"#),
             head("box.group.inside"),
             box_type!("tray", r#"{"type":"tray","h":50}"#),
+            box_type!("caddy", r#"{"type":"caddy","w":180,"d":120,"h":80}"#),
             box_type!("traylid", r#"{"type":"traylid","h":50}"#),
             box_type!("jewel", r#"{"type":"jewel","h":60}"#),
             box_type!("drawer", r#"{"type":"drawer","h":60}"#),

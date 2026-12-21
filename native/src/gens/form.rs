@@ -80,6 +80,7 @@ fn icon(key: &str) -> &'static str {
         "insert" => "grid",
         "case" => "screw",
         "openings" => "hole",
+        "caddy" => "grid",
         "parts" => "clipboard",
         _ => "sliders",
     }

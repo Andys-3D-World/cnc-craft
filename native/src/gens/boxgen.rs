@@ -1,15 +1,15 @@
-//! KISTEN-GENERATOR (Fingerzinken, 31 Arten) – Felder, Vorgaben und Grenzen wie src-ui/boxw.rs + gens3.rs (box_def, box_load,
+//! KISTEN-GENERATOR (Fingerzinken, 32 Arten) – Felder, Vorgaben und Grenzen wie src-ui/boxw.rs + gens3.rs (box_def, box_load,
 //! panels_to_bed), Rechnung `box_panels()` aus src-tauri/src/boxgen.rs. 3D-Ansicht der fertigen Kiste: gens/box3d.rs.
 use super::boxkit::{hint, panel_parts};
 use super::{check, choose, num, pick, take_bool, take_enum, take_num, take_text, text, Ctx, Generator, Layout, Line, Out};
-use crate::boxgen::{box_panels, dice_angle, dice_min_height, fit_kerfs, fit_test_panels, outer_size, pattern_cab, pattern_spots, insert_room, BoxOptions, Panel, BASE_KINDS, CARD_BAR, WINDOW_KINDS, file_low, chest_dims, case_board, case_missing, case_screws, CaseOpts, CASE_FANS, CASE_WALLS};
+use crate::boxgen::{box_panels, dice_angle, dice_min_height, fit_kerfs, fit_test_panels, outer_size, pattern_cab, pattern_spots, insert_room, BoxOptions, Panel, BASE_KINDS, CARD_BAR, WINDOW_KINDS, file_low, chest_dims, case_board, case_missing, case_screws, CaseOpts, CASE_FANS, CASE_WALLS, caddy_plan, CaddyOpts};
 use crate::jsmath::{js_num, js_round, to_fixed};
 use eframe::egui;
 use serde_json::{json, Value};
 
 /// Arten in der Reihenfolge der Gruppen (BOX_GROUPS in box.ts: plain, lids, inside, round, special)
-const TYPES: [&str; 31] = [
-    "closed", "open", "handle", "planter", "scoop", "file", "bin", "lidbox", "pulltop", "slide", "hingetop", "hingeduo", "chest", "case", "tray", "traylid", "jewel", "drawer", "cabinet", "kit", "shelf",
+const TYPES: [&str; 32] = [
+    "closed", "open", "handle", "planter", "scoop", "file", "bin", "lidbox", "pulltop", "slide", "hingetop", "hingeduo", "chest", "case", "tray", "caddy", "traylid", "jewel", "drawer", "cabinet", "kit", "shelf",
     "slidebook", "flex", "flexcup", "hex", "lantern", "coin", "tissue", "bird", "dice", "money",
 ];
 /// Arten mit Deckel (`lid` im Ergebnis)
@@ -107,7 +107,14 @@ struct Opts {
     chest_lid: f64,
     /// Elektronik-Gehäuse: Schrauben, Platine und Öffnungen
     case: CaseOpts,
+    /// Flaschen- und Werkzeugträger: Griff und Fächer
+    caddy: CaddyOpts,
 }
+
+/// Träger: Griff als Brett oder Rundstab (Texte box.caddyGrip.*)
+const CADDY_GRIPS: [&str; 2] = ["board", "rod"];
+/// fertige Träger (Texte box.caddyEx.<name>)
+const CADDY_EXAMPLES: [&str; 3] = ["beer05", "beer033", "tools"];
 
 /// Elektronik-Gehäuse: Schrauben, Platinen und Stellen für den Lüfter (Texte box.caseScrew.*, box.caseBoard.*, box.caseOn.*)
 const CASE_SCREWS: [&str; 3] = ["m3", "m4", "wood"];
@@ -116,7 +123,7 @@ const CASE_FAN_ON: [&str; 5] = ["lid", "back", "left", "right", "front"];
 const CASE_PLUG_ON: [&str; 5] = ["none", "back", "left", "right", "front"];
 
 fn defaults() -> Opts {
-    Opts { w: 100.0, d: 80.0, h: 50.0, inner: false, t: 3.0, finger: 9.0, kerf: 0.1, kind: "closed".into(), nx: 1.0, ny: 2.0, overhang: 5.0, shelves: 2.0, radius: 15.0, sides: 6.0, tool: 0.0, rows: 3.0, cols: 2.0, cells: String::new(), rowsz: Vec::new(), colsz: Vec::new(), top: "none".into(), toph: 40.0, drx: 1.0, dry: 1.0, base: "none".into(), baseh: 15.0, magnet: 0.0, labels: String::new(), label_font: crate::textshape::SINGLE_LINE_FONT.into(), label_bold: false, label_h: 10.0, label_inner: "engrave".into(), hang: 0.0, grip: "slot".into(), knob: 4.0, stack: false, cable: 0.0, lip: 0.0, lid_text: String::new(), lid_h: 15.0, lid_at: "lid".into(), fit: false, pat: "none".into(), pat_on: "ends".into(), pat_size: 12.0, pat_web: 3.0, pat_mid: true, pat_own: Vec::new(), ins_cols: 1.0, ins_rows: 1.0, ins_h: 0.0, lid_grip: "none".into(), card: false, dr_gap: 1.0, dr_front: "double".into(), win: false, win_rim: 15.0, file_low: 35.0, file_cut: "curve".into(), file_grip: true, bin_low: 50.0, bin_cut: "straight".into(), chest_lid: 40.0, case: CaseOpts::default() }
+    Opts { w: 100.0, d: 80.0, h: 50.0, inner: false, t: 3.0, finger: 9.0, kerf: 0.1, kind: "closed".into(), nx: 1.0, ny: 2.0, overhang: 5.0, shelves: 2.0, radius: 15.0, sides: 6.0, tool: 0.0, rows: 3.0, cols: 2.0, cells: String::new(), rowsz: Vec::new(), colsz: Vec::new(), top: "none".into(), toph: 40.0, drx: 1.0, dry: 1.0, base: "none".into(), baseh: 15.0, magnet: 0.0, labels: String::new(), label_font: crate::textshape::SINGLE_LINE_FONT.into(), label_bold: false, label_h: 10.0, label_inner: "engrave".into(), hang: 0.0, grip: "slot".into(), knob: 4.0, stack: false, cable: 0.0, lip: 0.0, lid_text: String::new(), lid_h: 15.0, lid_at: "lid".into(), fit: false, pat: "none".into(), pat_on: "ends".into(), pat_size: 12.0, pat_web: 3.0, pat_mid: true, pat_own: Vec::new(), ins_cols: 1.0, ins_rows: 1.0, ins_h: 0.0, lid_grip: "none".into(), card: false, dr_gap: 1.0, dr_front: "double".into(), win: false, win_rim: 15.0, file_low: 35.0, file_cut: "curve".into(), file_grip: true, bin_low: 50.0, bin_cut: "straight".into(), chest_lid: 40.0, case: CaseOpts::default(), caddy: CaddyOpts::default() }
 }
 
 pub struct BoxGen {
@@ -234,6 +241,15 @@ impl Opts {
             if !list.contains(&v.as_str()) {
                 *v = d;
             }
+        }
+        let (c, z) = (&mut o.caddy, CaddyOpts::default());
+        for (v, lo, hi, d) in [(&mut c.cols, 1.0, 8.0, z.cols), (&mut c.rows, 1.0, 4.0, z.rows), (&mut c.up, 0.0, 1000.0, z.up), (&mut c.rod, 4.0, 60.0, z.rod)] {
+            *v = if v.is_finite() { v.clamp(lo, hi) } else { d };
+        }
+        c.cols = js_round(c.cols);
+        c.rows = js_round(c.rows);
+        if !CADDY_GRIPS.contains(&c.grip.as_str()) {
+            c.grip = z.grip;
         }
         if !FILE_CUTS.contains(&o.bin_cut.as_str()) {
             o.bin_cut = "straight".into();
@@ -387,6 +403,7 @@ impl Opts {
             file_grip: (self.kind == "file").then_some(self.file_grip),
             chest_lid: (self.kind == "chest").then_some(self.chest_lid),
             case: (self.kind == "case").then(|| self.case.clone()),
+            caddy: (self.kind == "caddy").then(|| self.caddy.clone()),
             // Gravur auf einer gemusterten Platte: dort einen Streifen für die Schrift freilassen (Schrift + Rand)
             pattern_keep: self.pattern_on().and_then(|_| (!self.lid_text.trim().is_empty()).then(|| engrave_target(self)).flatten()).map(|(_, n)| (n.to_string(), self.lid_h + 6.0)),
         }
@@ -675,11 +692,11 @@ const LID_KINDS: [(&str, &str); 11] = [
 
 /// Kistenarten, deren Vorderwand mit der Laser-Seite außen liegt (geprüft im Test), und deren Name; Schrank, Baukasten
 /// und Buchbox haben die Beschriftung der Schubladen, das Regal ist vorne offen, die Laterne vorne fast ganz Fenster
-const FRONT_KINDS: [(&str, &str); 22] = [
+const FRONT_KINDS: [(&str, &str); 23] = [
     ("closed", "front"), ("open", "front"), ("handle", "front"), ("planter", "front"), ("scoop", "front"), ("lidbox", "front"),
     ("pulltop", "front"), ("slide", "front"), ("hingetop", "front"), ("hingeduo", "front"), ("tray", "front"), ("traylid", "front"),
     ("jewel", "front"), ("drawer", "blende"), ("coin", "front"), ("tissue", "front"), ("bird", "front"), ("dice", "front"),
-    ("file", "front"), ("bin", "front"), ("chest", "front"), ("case", "front"),
+    ("file", "front"), ("bin", "front"), ("chest", "front"), ("case", "front"), ("caddy", "front"),
 ];
 const ENGRAVE_AT: [&str; 2] = ["lid", "front"];
 
@@ -855,6 +872,83 @@ fn apply_example(o: &mut Opts, name: &str, tx: &crate::texts::Texts) {
     *o = g.o;
 }
 
+/// fertiger Träger: Maße nach den Flaschen (Fach = Ø + 5 mm, Griffloch über der Flasche), Material wie eingestellt.
+/// Mehrweg-Flaschen laut Liste der VLB Berlin (Jan. 2025): 0,5 l bis 270 mm hoch und Ø 67,5–70,5, 0,33 l bis 238 mm und Ø 61–63
+fn caddy_example(o: &mut Opts, name: &str) {
+    let z = CaddyOpts::default();
+    let bottles = |o: &mut Opts, cell: f64, h: f64, up: f64| {
+        (o.inner, o.w, o.d, o.h) = (true, 3.0 * cell + 2.0 * o.t, 2.0 * cell + o.t, h);
+        o.caddy = CaddyOpts { up, ..z.clone() };
+    };
+    match name {
+        "beer05" => bottles(o, 76.0, 110.0, 205.0),
+        "beer033" => bottles(o, 68.0, 100.0, 185.0),
+        _ => {
+            (o.inner, o.w, o.d, o.h) = (false, 360.0, 200.0, 100.0);
+            o.caddy = CaddyOpts { grip: "rod".into(), cols: 2.0, rows: 2.0, up: 130.0, rod: 25.0, ..z };
+        }
+    }
+}
+
+/// Flaschen- und Werkzeugträger: Beispiele, Griff, Fächer
+fn caddy_fields(ui: &mut egui::Ui, tx: &crate::texts::Texts, o: &mut Opts) {
+    super::form::card(ui, tx, "caddy");
+    let pickd = super::form::wide(ui, "caddy-examples", |ui| {
+        ui.add_space(2.0);
+        ui.label(egui::RichText::new(tx.t("box.ex")).size(11.5));
+        let mut pickd = None;
+        ui.horizontal_wrapped(|ui| {
+            for e in CADDY_EXAMPLES {
+                if ui.button(tx.t(&format!("box.caddyEx.{e}"))).on_hover_text(tx.t("box.caddyExTip")).clicked() {
+                    pickd = Some(e);
+                }
+            }
+        });
+        pickd
+    });
+    if let Some(e) = pickd {
+        caddy_example(o, e);
+    }
+    let c = &mut o.caddy;
+    pick(ui, tx, "bx-cagr", tx.t("box.caddyGrip"), &mut c.grip, &CADDY_GRIPS, "box.caddyGrip.");
+    num(ui, tx.t("box.caddyUp"), &mut c.up, 0.0, 1000.0, 5.0, "mm");
+    if c.grip == "rod" {
+        num(ui, tx.t("box.caddyRod"), &mut c.rod, 4.0, 60.0, 1.0, "mm");
+    } else {
+        check(ui, tx.t("box.caddyPads"), &mut c.pads);
+    }
+    num(ui, tx.t("box.caddyCols"), &mut c.cols, 1.0, 8.0, 1.0, "");
+    if c.grip == "rod" {
+        num(ui, tx.t("box.caddyRows"), &mut c.rows, 1.0, 4.0, 1.0, "");
+    }
+    let n = o.norm();
+    let b = n.calc();
+    let pl = caddy_plan(&b);
+    if valid_sizes(&n) {
+        hint(ui, tx.tv("box.caddyCell", &[("n", (pl.cols * pl.rows).to_string()), ("w", to_fixed(pl.cell[0], 1)), ("d", to_fixed(pl.cell[1], 1)), ("h", to_fixed(pl.top, 0))]));
+        if let Some([rod, ..]) = pl.rod {
+            hint(ui, tx.tv("box.caddyRodTip", &[("d", js_num(rod)), ("l", to_fixed(outer_size(&b).0, 0))]));
+        }
+    }
+    if o.caddy.grip != "rod" {
+        hint(ui, tx.t("box.caddyBottles"));
+    }
+    hint(ui, tx.t("box.caddyTip"));
+}
+
+/// Rundstab des Trägers für die 3D-Ansicht (kein Teil der Platten): von Außenseite zu Außenseite
+fn caddy_rod3d(b: &BoxOptions) -> Option<Value> {
+    let [rod, z, _] = caddy_plan(b).rod?;
+    let (w, d, _) = outer_size(b);
+    // rechts herum und geschlossen: so zeigen die Flächen nach außen; eigene Holzfarbe (er kommt nicht aus der Platte)
+    // und an beiden Enden 0,2 mm länger, damit man seine Stirn in der Seitenwand sieht
+    let ring: Vec<Value> = (0..=36).map(|i| {
+        let a = -(i as f64) * std::f64::consts::PI / 18.0;
+        json!({ "x": d / 2.0 + rod / 2.0 * a.cos(), "y": z + rod / 2.0 * a.sin() })
+    }).collect();
+    Some(json!({ "name": "caddyRod", "w": w, "h": rod, "pts": [], "tint": [205, 160, 104], "wrap": { "loop": ring, "z0": -0.2, "z1": w + 0.2, "alongX": true, "caps": true } }))
+}
+
 /// auf welcher Seite der USB-Anschluss liegt (von oben gesehen, nach dem Drehen); nur wo die Zeichnung ihn zeigt
 fn case_usb(c: &CaseOpts) -> Option<&'static str> {
     let first = match c.board.as_str() {
@@ -991,6 +1085,13 @@ fn valid_sizes(b: &Opts) -> bool {
     if ty == "jewel" && hh < 9.0 * b.t + 3.0 {
         return false;
     }
+    if ty == "caddy" {
+        // Fächer ab 10 mm, Griff mit Platz (Griffloch bzw. Rundstab)
+        let pl = caddy_plan(&b.calc());
+        if hh < 6.0 * b.t || pl.cell[0].min(pl.cell[1]) < 10.0 || (pl.hole.is_none() && pl.rod.is_none()) {
+            return false;
+        }
+    }
     if ty == "slide" && hh < 6.0 * b.t + 2.0 {
         return false;
     }
@@ -1069,6 +1170,9 @@ impl Generator for BoxGen {
                     pn["marks"] = json!(m.rings3d(&b.label_inner).iter().map(|r| r.iter().map(|q| json!({ "x": q[0], "y": q[1] })).collect::<Vec<_>>()).collect::<Vec<_>>());
                 }
             }
+        }
+        if let Some(rod) = (ok && b.kind == "caddy").then(|| caddy_rod3d(&flat.calc())).flatten() {
+            v.as_array_mut()?.push(rod);
         }
         Some((v, b.t))
     }
@@ -1153,6 +1257,13 @@ impl Generator for BoxGen {
         take_enum(&s, "caseCableOn", &mut c.cable_on, &CASE_WALLS);
         take_enum(&s, "casePlugOn", &mut c.plug_on, &CASE_PLUG_ON);
         take_bool(&s, "caseVents", &mut c.vents);
+        let c = &mut o.caddy;
+        take_enum(&s, "caddyGrip", &mut c.grip, &CADDY_GRIPS);
+        take_num(&s, "caddyCols", &mut c.cols, 1.0, 8.0);
+        take_num(&s, "caddyRows", &mut c.rows, 1.0, 4.0);
+        take_num(&s, "caddyUp", &mut c.up, 0.0, 1000.0);
+        take_num(&s, "caddyRod", &mut c.rod, 4.0, 60.0);
+        take_bool(&s, "caddyPads", &mut c.pads);
         take_enum(&s, "lidAt", &mut o.lid_at, &ENGRAVE_AT);
         if let Some(p) = s.get("pattern").and_then(Value::as_str) {
             if p == "none" || p == "own" || crate::boxpattern::theme(p).is_some() {
@@ -1197,7 +1308,8 @@ impl Generator for BoxGen {
             "rows": o.rows, "cols": o.cols, "cells": o.cells, "rowsz": o.rowsz, "colsz": o.colsz, "top": o.top, "toph": o.toph, "drx": o.drx, "dry": o.dry, "base": o.base, "baseh": o.baseh, "magnet": o.magnet, "labels": o.labels, "labelFont": o.label_font, "labelBold": o.label_bold, "labelH": o.label_h, "labelInner": o.label_inner, "hang": o.hang, "grip": o.grip, "knob": o.knob, "stack": o.stack, "cable": o.cable, "lip": o.lip, "lidText": o.lid_text, "lidH": o.lid_h, "lidAt": o.lid_at, "insCols": o.ins_cols, "insRows": o.ins_rows, "insH": o.ins_h, "lidGrip": o.lid_grip, "card": o.card, "drGap": o.dr_gap, "drFront": o.dr_front, "window": o.win, "windowRim": o.win_rim, "fileLow": o.file_low, "fileCut": o.file_cut, "fileGrip": o.file_grip, "binLow": o.bin_low, "binCut": o.bin_cut, "chestLid": o.chest_lid,
             "caseScrew": o.case.screw, "caseBoard": o.case.board, "caseOwnX": o.case.own_x, "caseOwnY": o.case.own_y, "caseOwnD": o.case.own_d, "caseDx": o.case.dx, "caseDy": o.case.dy, "caseTurn": o.case.turn,
             "caseFan": o.case.fan, "caseFanOn": o.case.fan_on, "caseGrill": o.case.grill, "caseCables": o.case.cables, "caseCableD": o.case.cable_d, "caseCableOn": o.case.cable_on,
-            "casePlugOn": o.case.plug_on, "casePlugW": o.case.plug_w, "casePlugH": o.case.plug_h, "casePlugX": o.case.plug_x, "casePlugZ": o.case.plug_z, "caseVents": o.case.vents, "pattern": o.pat, "patternOn": o.pat_on, "patternSize": o.pat_size, "patternWeb": o.pat_web, "patternMid": o.pat_mid, "patternOwn": o.pat_own.iter().map(|q| [(q[0] * 1e4).round() / 1e4, (q[1] * 1e4).round() / 1e4]).collect::<Vec<_>>(),
+            "casePlugOn": o.case.plug_on, "casePlugW": o.case.plug_w, "casePlugH": o.case.plug_h, "casePlugX": o.case.plug_x, "casePlugZ": o.case.plug_z, "caseVents": o.case.vents,
+            "caddyGrip": o.caddy.grip, "caddyCols": o.caddy.cols, "caddyRows": o.caddy.rows, "caddyUp": o.caddy.up, "caddyRod": o.caddy.rod, "caddyPads": o.caddy.pads, "pattern": o.pat, "patternOn": o.pat_on, "patternSize": o.pat_size, "patternWeb": o.pat_web, "patternMid": o.pat_mid, "patternOwn": o.pat_own.iter().map(|q| [(q[0] * 1e4).round() / 1e4, (q[1] * 1e4).round() / 1e4]).collect::<Vec<_>>(),
         })
         .to_string()
     }
@@ -1401,6 +1513,9 @@ impl Generator for BoxGen {
         if k == "case" {
             case_fields(ui, tx, o);
         }
+        if k == "caddy" {
+            caddy_fields(ui, tx, o);
+        }
         if o.insert_kind().is_some() {
             super::form::card(ui, c.tx, "insert");
             if k == "kit" {
@@ -1518,6 +1633,9 @@ impl Generator for BoxGen {
         }
         if b.kind == "kit" && ps.iter().any(|p| p.at.as_ref().is_some_and(|a| a.o[2] < -1e-6)) {
             oh += b.baseh;
+        }
+        if b.kind == "caddy" {
+            oh = caddy_plan(&b.calc()).top;
         }
         let mut info = tx.tv("box.info", &[("n", ps.len().to_string()), ("w", to_fixed(ow, 1)), ("d", to_fixed(od, 1)), ("h", to_fixed(oh, 1))]);
         if b.kind == "dice" {
@@ -2124,6 +2242,54 @@ mod tests {
         assert!(start.build(&ctx(&tx)).parts.is_empty());
     }
 
+    /// the carrier: settings survive saving, the examples hold their bottles (size + 5 mm, hand hole above the bottle), the
+    /// rod is only in the 3D view, and nonsense gives no box
+    #[test]
+    fn caddy_is_saved_built_and_fits_the_bottles() {
+        let tx = Texts::new("de");
+        let mut g = BoxGen::default();
+        g.load(r#"{"type":"caddy","w":300,"d":180,"h":90,"caddyGrip":"rod","caddyCols":3,"caddyRows":2,"caddyUp":140,"caddyRod":22,"caddyPads":false,"lidText":"PROST","pattern":"circles","patternOn":"ends"}"#);
+        let mut again = BoxGen::default();
+        again.load(&g.save());
+        assert_eq!(again.o.caddy, CaddyOpts { grip: "rod".into(), cols: 3.0, rows: 2.0, up: 140.0, rod: 22.0, pads: false });
+        assert_eq!(g.o.norm().calc().caddy, Some(again.o.caddy.clone()));
+        assert_eq!(Opts { kind: "tray".into(), ..g.o.clone() }.norm().calc().caddy, None);
+        let out = g.build(&ctx(&tx));
+        assert!(out.warn.is_empty() && out.info[0].contains("230.0"), "{:?} {:?}", out.warn, out.info);
+        assert!(out.parts.iter().any(|p| p.lines.iter().any(|l| l.mode == "engrave")), "engraving at the front");
+        // the rod: an extra part of the 3D view only, from side to side, at the height of the holes
+        let (v, t) = g.panels3d(&ctx(&tx)).unwrap();
+        let n = v.as_array().unwrap().len();
+        assert_eq!(n, out.parts.len() + 1);
+        assert_eq!(v[n - 1]["name"], "caddyRod");
+        let sc = super::super::box3d::Scene3::new(&v, t, 0.0);
+        let hole = caddy_plan(&g.o.norm().calc()).rod.unwrap()[1];
+        assert!((sc.top_of(n - 1) - hole - 11.0).abs() < 1e-6 && !sc.movable(), "{}", sc.top_of(n - 1));
+        // examples for 3 and 6 mm material: every bottle of the list goes in, the hand hole starts above it
+        for (name, bottle, thick) in [("beer05", 270.0, 70.5), ("beer033", 238.0, 63.0)] {
+            for t in [3.0, 6.0] {
+                let mut o = Opts { t, kind: "caddy".into(), ..defaults() };
+                caddy_example(&mut o, name);
+                let b = o.norm();
+                let pl = caddy_plan(&b.calc());
+                assert!((pl.cols, pl.rows) == (3, 2) && pl.cell.iter().all(|c| *c >= thick + 4.9), "{name}: {pl:?}");
+                let [_, hg, z] = pl.hole.unwrap();
+                assert!(z - hg / 2.0 >= t + bottle, "{name} {t}: hand hole at {}", z - hg / 2.0);
+                g.o = o;
+                assert!(g.build(&ctx(&tx)).warn.is_empty(), "{name}: {:?}", g.build(&ctx(&tx)).warn);
+            }
+        }
+        caddy_example(&mut g.o, "tools");
+        assert!(g.build(&ctx(&tx)).warn.is_empty(), "{:?}", g.build(&ctx(&tx)).warn);
+        // the start values fit into the default box; too many compartments or too narrow: no box, and it says so
+        for (set, ok) in [(r#"{"type":"caddy"}"#, true), (r#"{"type":"caddy","caddyCols":8}"#, false), (r#"{"type":"caddy","w":70}"#, false), (r#"{"type":"caddy","caddyGrip":"rod","d":30}"#, false), (r#"{"type":"caddy","caddyGrip":"x","caddyRod":900,"caddyCols":2.4}"#, true)] {
+            let mut g = BoxGen::default();
+            g.load(set);
+            let out = g.build(&ctx(&tx));
+            assert_eq!((out.parts.is_empty(), out.warn.is_empty()), (!ok, ok), "{set}: {:?}", out.warn);
+        }
+    }
+
     /// the boards and fans of the enclosure have the sizes of the ready hole patterns (parts/mounts.txt)
     #[test]
     fn case_boards_match_the_hole_patterns() {
@@ -2560,6 +2726,10 @@ mod tests {
         for (p, l) in [("box.caseScrew", &CASE_SCREWS[..]), ("box.caseBoard", &CASE_BOARD_IDS[..]), ("box.caseOn", &CASE_FAN_ON[..]), ("box.caseOn", &CASE_PLUG_ON[..])] {
             keys.extend(l.iter().map(|k| format!("{p}.{k}")));
         }
+        for (p, l) in [("box.caddyGrip", &CADDY_GRIPS[..]), ("box.caddyEx", &CADDY_EXAMPLES[..])] {
+            keys.extend(l.iter().map(|k| format!("{p}.{k}")));
+        }
+        keys.extend(["gen.sec.caddy", "gen.3d.p.caddyBoard", "gen.3d.p.gripPad", "gen.3d.p.caddyRod", "box.caddyExTip", "box.caddyGrip", "box.caddyUp", "box.caddyRod", "box.caddyPads", "box.caddyCols", "box.caddyRows", "box.caddyCell", "box.caddyRodTip", "box.caddyBottles", "box.caddyTip"].map(String::from));
         keys.extend(["gen.sec.case", "gen.sec.openings", "gen.3d.p.caseLid", "box.caseScrew", "box.caseScrewTip", "box.caseWoodTip", "box.caseMillTip", "box.caseBoard", "box.caseOwnX", "box.caseOwnY", "box.caseOwnD", "box.caseTurn", "box.caseDx", "box.caseDy", "box.caseGap", "box.caseGapOwn", "box.caseUsb", "box.caseBoardTip", "box.caseBoardSkip", "box.caseFan", "box.caseFan.none", "box.caseFanOn", "box.caseGrill", "box.caseFanTip", "box.caseFanSkip", "box.caseCables", "box.caseCableD", "box.caseCableOn", "box.caseCableSkip", "box.casePlugOn", "box.casePlugW", "box.casePlugH", "box.casePlugX", "box.casePlugZ", "box.casePlugTip", "box.casePlugSkip", "box.caseVents", "box.caseVentsSkip", "box.caseVoltage"].map(String::from));
         assert!(crate::gens::boxkit::missing(&keys).is_empty(), "{:?}", crate::gens::boxkit::missing(&keys));
     }

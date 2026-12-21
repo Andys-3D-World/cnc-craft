@@ -67,7 +67,7 @@ fn job(id: &str) -> Option<Job> {
         "sc-kind" => j("scale", "kind", "{}", View::Flat),
         "sp-shape" => j("keychain", "shape", r#"{"text":"","width":40,"height":26}"#, View::Flat),
         "sp-style" => j("frame", "style", r#"{"photoW":60,"photoH":80}"#, View::Part(0)),
-        "bx-type" => j("boxgen", "type", r#"{"h":80}"#, View::Solid),
+        "bx-type" => j("boxgen", "type", r#"{"h":80,"caddyUp":60}"#, View::Solid),
         "bx-form" => j("shapeBox", "kind", r#"{"w":220,"h":90}"#, View::Solid),
         "bh-kind" => j("birdhouse", "kind", "{}", View::Solid),
         "bh-edge" => j("birdhouse", "ornament.roofEdge", BIRD, View::Part(6)),

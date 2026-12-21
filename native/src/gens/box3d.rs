@@ -32,6 +32,9 @@ struct Wrap {
     /// quer gebogen (Deckel der Schatzkiste): `ring` ist ein offener Weg in (y, z), gestreckt entlang x von z0 bis z1
     #[serde(default, rename = "alongX")]
     along_x: bool,
+    /// voller Stab statt Blech: beide Enden sind zu (Rundstab des Trägers; `ring` ist dann geschlossen gegeben)
+    #[serde(default)]
+    caps: bool,
 }
 
 impl Wrap {
@@ -305,6 +308,12 @@ fn build(panels: &[Panel], t: f64, explode: f64, open: &[f64]) -> (Vec<Face>, V3
                 let nrm = if w.along_x { [0.0, a.y - b.y, b.x - a.x] } else { [b.y - a.y, a.x - b.x, 0.0] };
                 let pts = [w.at(a, w.z0), w.at(b, w.z0), w.at(b, w.z1), w.at(a, w.z1)].map(|v| mv.at(v, open));
                 faces.push(Face { pts: vec![pts.to_vec()], marks: vec![], nrm: norm(mv.dir(nrm, open)), edge: false, panel: pi, uv, out: [0.0; 3] });
+            }
+            if w.caps && w.along_x {
+                for (s, x) in [(w.z0, -1.0), (w.z1, 1.0)] {
+                    let uv = w.ring.iter().map(|q| [q.x, q.y]).collect();
+                    faces.push(Face { pts: vec![w.ring.iter().map(|q| w.at(q, s)).collect()], marks: vec![], nrm: [x, 0.0, 0.0], edge: false, panel: pi, uv, out: [0.0; 3] });
+                }
             }
             continue;
         }

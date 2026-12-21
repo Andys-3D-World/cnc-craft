@@ -1,7 +1,7 @@
 //! BOX-GENERATOR – Zwilling von `src/box.ts` (boxPanels, outerSize, profile, outline, merge, tabsOn, flexCuts,
 //! finishPanels mit Dogbones und Schnittspalt, diceMinHeight, diceAngle, cabinetDrawer, hingeAxis, hingeHoleD).
 //!
-//! Kiste mit Fingerzinken in 31 Arten (geschlossen, offen, Sortierkasten, Schublade, Schiebedeckel, Regal, rund mit
+//! Kiste mit Fingerzinken in 32 Arten (geschlossen, offen, Sortierkasten, Schublade, Schiebedeckel, Regal, rund mit
 //! Biegescharnier, Laterne, Spardose, Vogelhaus, Vieleck, Würfelturm, Schubladenschrank, Klappdeckel, Geldgeschenk,
 //! Buch …). Folgt dem TypeScript Zeile für Zeile; Schnittspalt über polyoffset.rs (Zwilling von polyOffset.ts).
 //! Nur Vergleich: welche Platten eingefügt werden, bestimmt weiter das Fenster (boxGen.ts).
@@ -148,6 +148,9 @@ pub struct BoxOptions {
     /// Elektronik-Gehäuse: Schrauben, Platine und Öffnungen (fehlt: Vorgaben)
     #[serde(default)]
     pub case: Option<CaseOpts>,
+    /// Flaschen- und Werkzeugträger: Griff und Fächer (fehlt: Vorgaben)
+    #[serde(default)]
+    pub caddy: Option<CaddyOpts>,
 }
 
 /// Stehsammler (niedrige Seite hinten) und Sichtlagerkasten (niedrige Seite vorne): Höhe der niedrigen Seite (Außenmaß),
@@ -241,7 +244,7 @@ fn drawer_grip(o: &BoxOptions, w: f64, h: f64, t: f64) -> Option<(f64, f64, bool
     }
 }
 
-const BOX_TYPES: [&str; 31] = ["kit", "closed", "open", "lidbox", "slide", "tray", "traylid", "handle", "drawer", "shelf", "flex", "flexcup", "lantern", "coin", "tissue", "bird", "planter", "scoop", "hex", "dice", "cabinet", "pulltop", "hingetop", "hingeduo", "jewel", "money", "slidebook", "file", "bin", "chest", "case"];
+const BOX_TYPES: [&str; 32] = ["kit", "closed", "open", "lidbox", "slide", "tray", "traylid", "handle", "drawer", "shelf", "flex", "flexcup", "lantern", "coin", "tissue", "bird", "planter", "scoop", "hex", "dice", "cabinet", "pulltop", "hingetop", "hingeduo", "jewel", "money", "slidebook", "file", "bin", "chest", "case", "caddy"];
 const LIDDED: [&str; 5] = ["closed", "lantern", "coin", "tissue", "bird"];
 const HINGED: [&str; 3] = ["hingetop", "hingeduo", "jewel"];
 
@@ -512,7 +515,7 @@ pub fn pattern_spots(ty: &str) -> (bool, bool) {
     match ty {
         "closed" | "hingetop" | "hingeduo" | "jewel" | "coin" | "lidbox" | "traylid" | "pulltop" | "tissue" | "lantern" | "hex" | "kit" | "shelf" | "cabinet" | "chest" | "case" => (true, true),
         "slide" | "flex" | "drawer" => (true, false),
-        "open" | "handle" | "planter" | "scoop" | "tray" | "bird" | "dice" | "file" | "bin" => (false, true),
+        "open" | "handle" | "planter" | "scoop" | "tray" | "bird" | "dice" | "file" | "bin" | "caddy" => (false, true),
         _ => (false, false),
     }
 }
@@ -621,6 +624,10 @@ fn add_pattern(ps: &mut [Panel], o: &BoxOptions) {
         let mut holes = crate::boxpattern::fill(probe.as_ref().unwrap_or(pn), o.t, size, web, &sh, big, flip, keep);
         // Seitenteil des runden Deckels: der gebogene Streifen ist rundherum aufgeleimt, die Löcher halten Abstand zum Rand
         if n == "chestCap" {
+            holes.retain(|h| clear_inside(&pn.pts, h, web));
+        }
+        // schräg geschnittene Seiten: kein Loch reicht über die Schräge
+        if matches!(ty.as_str(), "file" | "bin" | "caddy") && matches!(n, "left" | "right") {
             holes.retain(|h| clear_inside(&pn.pts, h, web));
         }
         // Deckel aus zwei Platten: nur Löcher, die auch ganz in der Innenplatte liegen, und die dort auch hinein
@@ -812,6 +819,9 @@ fn raw_panels(o: &BoxOptions) -> Vec<Panel> {
     }
     if ty == "chest" {
         return chest_panels(o);
+    }
+    if ty == "caddy" {
+        return caddy_panels(o);
     }
     if ty == "shelf" {
         let (w, d, h) = outer_size(o);
@@ -1899,6 +1909,189 @@ fn case_extras(panels: &mut Vec<Panel>, o: &BoxOptions, w: f64, d: f64, h: f64, 
     }
     panels.push(lid);
     miss
+}
+
+/// Flaschen- und Werkzeugträger (Art „caddy“): offene Kiste mit Fächern und hohem Griff – ein Brett in der Mitte mit
+/// Griffloch, oder ein Rundstab zwischen zwei spitz zulaufenden Seitenwänden
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct CaddyOpts {
+    /// Griff: "board" Brett, "rod" Rundstab
+    pub grip: String,
+    /// Fächer nebeneinander, beim Rundstab auch hintereinander (beim Brett immer zwei Reihen)
+    pub cols: f64,
+    pub rows: f64,
+    /// so weit steht der Griff über dem Rand der Kiste (mm)
+    pub up: f64,
+    /// Ø des Rundstabs (mm)
+    pub rod: f64,
+    /// Brett: zwei aufgeleimte Platten machen den Griff dicker
+    pub pads: bool,
+}
+impl Default for CaddyOpts {
+    fn default() -> Self {
+        CaddyOpts { grip: "board".into(), cols: 3.0, rows: 1.0, up: 120.0, rod: 20.0, pads: true }
+    }
+}
+
+/// Maße des Trägers, die auch das Fenster zeigt
+#[derive(Clone, Debug, PartialEq)]
+pub struct CaddyPlan {
+    pub cols: usize,
+    pub rows: usize,
+    /// ein Fach innen (x, y)
+    pub cell: [f64; 2],
+    /// ganze Höhe mit Griff
+    pub top: f64,
+    /// Griffloch im Brett: Länge, Höhe, Mitte (z); None = kein Platz oder Rundstab
+    pub hole: Option<[f64; 3]>,
+    /// Rundstab: Ø, Mitte (z), Radius der Rundung ringsum; None = kein Platz oder Brett
+    pub rod: Option<[f64; 3]>,
+}
+
+/// Rand der aufgeleimten Griffplatten um das Griffloch
+const PAD_RIM: f64 = 12.0;
+
+pub fn caddy_plan(o: &BoxOptions) -> CaddyPlan {
+    let k = o.caddy.clone().unwrap_or_default();
+    let t = mx(0.1, o.t);
+    let (w, d, h) = outer_size(o);
+    let n = |v: f64, max: f64| if v.is_finite() { js_round(v).clamp(1.0, max) } else { 1.0 };
+    let board = k.grip != "rod";
+    let (cols, rows) = (n(k.cols, 8.0), if board { 2.0 } else { n(k.rows, 4.0) });
+    let cell = [(w - 2.0 * t - (cols - 1.0) * t) / cols, (d - 2.0 * t - (rows - 1.0) * t) / rows];
+    let up = if k.up.is_finite() { k.up.clamp(0.0, 1000.0) } else { 120.0 };
+    let mut out = CaddyPlan { cols: cols as usize, rows: rows as usize, cell, top: h, hole: None, rod: None };
+    if board {
+        // Griffloch: Platz für eine Hand, darüber ein Steg, darunter Luft bis über die Trennwände (auch für die Griffplatten)
+        let (hg, strap) = (28.0, mx(15.0, 2.0 * t));
+        let up = mx(up, strap + hg + PAD_RIM + 3.0);
+        out.top = h + up;
+        let len = mn(110.0, w - 2.0 * t - 40.0);
+        if len >= 1.5 * hg {
+            out.hole = Some([len, hg, out.top - strap - hg / 2.0]);
+        }
+    } else {
+        let rod = if k.rod.is_finite() { k.rod.clamp(4.0, 60.0) } else { 20.0 };
+        let r = mn(rod / 2.0 + mx(10.0, 2.0 * t), (d - 2.0 * t) / 2.0);
+        if r >= rod / 2.0 + 5.0 {
+            let up = mx(up, r + rod / 2.0 + 10.0);
+            out.top = h + up;
+            out.rod = Some([rod, out.top - r, r]);
+        }
+    }
+    out
+}
+
+/// Umriss von `b` (rechts) nach `a` (links) oben herum, straff über die Kreise (Mitte, Radius) gespannt; ohne `a` und `b`
+fn taut_over(a: Pt2, b: Pt2, circles: &[(f64, f64, f64)]) -> Vec<Pt2> {
+    let mut q = vec![a, b];
+    for &(cx, cy, r) in circles {
+        q.extend((0..=36).map(|i| { let an = PI * i as f64 / 36.0; p(cx + r * cos(an), cy + r * sin(an)) }));
+    }
+    q.sort_by(|m, n| m.x.total_cmp(&n.x).then(m.y.total_cmp(&n.y)));
+    let side = |list: &mut dyn Iterator<Item = Pt2>| {
+        let mut out: Vec<Pt2> = vec![];
+        for c in list {
+            while out.len() >= 2 {
+                let (m, n) = (out[out.len() - 2], out[out.len() - 1]);
+                if (n.x - m.x) * (c.y - n.y) - (n.y - m.y) * (c.x - n.x) > 1e-9 {
+                    break;
+                }
+                out.pop();
+            }
+            out.push(c);
+        }
+        out
+    };
+    // von rechts nach links (gegen den Uhrzeiger) ist die obere Hälfte der Hülle
+    let up = side(&mut q.iter().rev().copied());
+    let near = |m: &Pt2, n: Pt2| (m.x - n.x).hypot(m.y - n.y) < 1e-6;
+    up.into_iter().filter(|c| !near(c, a) && !near(c, b)).collect()
+}
+
+fn caddy_panels(o: &BoxOptions) -> Vec<Panel> {
+    let k = o.caddy.clone().unwrap_or_default();
+    let pl = caddy_plan(o);
+    let t = mx(0.1, o.t);
+    let (w, d, h) = outer_size(o);
+    // alle Fächer gleich groß: die Trennwände sitzen nicht in gleichen Abständen, denn am Rand zählt nur ihre halbe Stärke
+    let share = |n: usize, cell: f64| -> Option<Vec<f64>> { (n > 1 && cell > 0.0).then(|| (0..n).map(|i| cell + if i == 0 || i + 1 == n { t / 2.0 } else { t }).collect()) };
+    let tray = BoxOptions {
+        inner: false,
+        w,
+        d,
+        h,
+        kind: Some("tray".into()),
+        nx: Some((pl.rows - 1) as f64),
+        ny: Some((pl.cols - 1) as f64),
+        colsz: share(pl.cols, pl.cell[0]),
+        rowsz: share(pl.rows, pl.cell[1]),
+        ..o.clone()
+    };
+    let mut ps = raw_panels(&tray);
+    if k.grip == "rod" {
+        let Some([rod, z, r]) = pl.rod else { return ps };
+        for n in ["left", "right"] {
+            let pn = find(&mut ps, n);
+            // die Oberkante (von hinten nach vorne) wird zum Giebel um den Rundstab
+            let m = pn.pts.len();
+            let Some(i) = (0..m).find(|&i| (pn.pts[i].y - h).abs() < 1e-9 && (pn.pts[(i + 1) % m].y - h).abs() < 1e-9) else { continue };
+            let gable = taut_over(pn.pts[(i + 1) % m], pn.pts[i], &[(d / 2.0, z, r)]);
+            pn.pts.splice(i + 1..i + 1, gable);
+            pn.h = pl.top;
+            pn.holes.get_or_insert_with(Vec::new).push(circle(d / 2.0, z, rod / 2.0 + 0.1, 48));
+        }
+        return ps;
+    }
+    // Griffbrett statt der Trennwand längs: es steckt von oben über den Querwänden und mit Zapfen in Seiten und Boden
+    let hd = h - t;
+    let tab_h = mx(t, hd / 3.0);
+    let (tb, te) = (t + (hd - tab_h) / 2.0, t + (hd + tab_h) / 2.0);
+    let (x0, x1, ym) = (t, w - t, d / 2.0);
+    let mut pts: Vec<Pt2> = vec![];
+    let mut feet = vec![];
+    let mut a = x0;
+    for i in 0..pl.cols {
+        let b = if i + 1 < pl.cols { a + pl.cell[0] } else { x1 };
+        pts.push(p(a, t));
+        if b - a >= 6.0 * t {
+            let (m, half) = ((a + b) / 2.0, mn((b - a) / 3.0, 30.0) / 2.0);
+            pts.extend([p(m - half, t), p(m - half, 0.0), p(m + half, 0.0), p(m + half, t)]);
+            feet.push(rect(m - half, ym - t / 2.0, m + half, ym + t / 2.0));
+        }
+        pts.push(p(b, t));
+        if i + 1 < pl.cols {
+            pts.extend([p(b, t + hd / 2.0), p(b + t, t + hd / 2.0)]);
+        }
+        a = b + t;
+    }
+    pts.extend([p(x1, tb), p(w, tb), p(w, te), p(x1, te), p(x1, h)]);
+    // oben: ein Bügel mit runden Ecken, etwas breiter als das Griffloch
+    let half = mn(pl.hole.map_or(40.0, |q| q[0] / 2.0) + 18.0, (x1 - x0) / 2.0);
+    let r = mn(20.0, half);
+    pts.extend(taut_over(p(x0, h), p(x1, h), &[(w / 2.0 - half + r, pl.top - r, r), (w / 2.0 + half - r, pl.top - r, r)]));
+    pts.extend([p(x0, h), p(x0, te), p(0.0, te), p(0.0, tb), p(x0, tb)]);
+    let hole = pl.hole.map(|[len, hg, z]| slot(w / 2.0, z, len, hg));
+    let board = Panel { holes: Some(hole.iter().cloned().collect()), at: Some(across(0.0, ym - t / 2.0, 0.0)), ..panel("caddyBoard", w, pl.top, pts) };
+    find(&mut ps, "bottom").holes = Some(feet);
+    let i = ps.iter().position(|q| q.name == "divX").unwrap_or(ps.len());
+    if i < ps.len() {
+        ps[i] = board;
+    } else {
+        ps.push(board);
+    }
+    // die Querwände sind dafür von oben geschlitzt
+    for pn in ps.iter_mut().filter(|q| q.name == "divY") {
+        pn.pts = pn.pts.iter().rev().map(|q| p(q.x, hd - q.y)).collect();
+    }
+    if let Some([len, hg, z]) = pl.hole.filter(|_| k.pads) {
+        let (pw, ph) = (len + 2.0 * PAD_RIM, hg + 2.0 * PAD_RIM);
+        for y in [ym - 1.5 * t, ym + t / 2.0] {
+            ps.push(Panel { holes: Some(vec![slot(pw / 2.0, ph / 2.0, len, hg)]), at: Some(across(w / 2.0 - pw / 2.0, y, z - ph / 2.0)), ..panel("gripPad", pw, ph, slot(pw / 2.0, ph / 2.0, pw, ph)) });
+        }
+    }
+    ps
 }
 
 fn money_panels(o: &BoxOptions) -> Vec<Panel> {
@@ -3357,6 +3550,121 @@ pub(crate) mod tests {
         let flat = box_panels(&BoxOptions { d: 20.0, ..o.clone() });
         assert!(!flat.iter().any(|p| p.name == "chestCap"));
     }
+    /// bottle and tool carrier: every joint is filled by exactly one part (the board crosses the cross walls from above and
+    /// has feet in the bottom), all cells are equally large, and the grip stays above the walls
+    #[test]
+    fn caddy_parts_fit_together() {
+        let t = 3.0;
+        for (grip, cols, rows, inner) in [("board", 3.0, 1.0, true), ("board", 1.0, 1.0, false), ("board", 4.0, 1.0, false), ("rod", 2.0, 2.0, false), ("rod", 1.0, 1.0, false), ("rod", 3.0, 1.0, false)] {
+            let o = BoxOptions { w: 240.0, d: 150.0, h: 100.0, inner, t, finger: 10.0, kind: Some("caddy".into()), caddy: Some(CaddyOpts { grip: grip.into(), cols, rows, ..Default::default() }), ..Default::default() };
+            let tag = format!("{grip} {cols}x{rows}");
+            let ps = raw_panels(&o);
+            let pl = caddy_plan(&o);
+            let (w, d, h) = outer_size(&o);
+            assert_eq!(pl.rows, if grip == "board" { 2 } else { rows as usize }, "{tag}");
+            let n = |name: &str| ps.iter().filter(|p| p.name == name).count();
+            let cross = cols as usize - 1;
+            assert_eq!((n("divY"), n("caddyBoard"), n("gripPad"), n("divX")), if grip == "board" { (cross, 1, 2, 0) } else { (cross, 0, 0, rows as usize - 1) }, "{tag}");
+            // never two parts in the same place (a fine grid through the whole carrier)
+            let step = |a: f64, b: f64, k: usize| (0..k).map(move |i| a + (b - a) * (i as f64 + 0.37) / k as f64);
+            for z in step(0.0, pl.top, 61) {
+                for y in step(0.0, d, 61) {
+                    for x in step(0.0, w, 97) {
+                        let own = owners_at(&ps, [x, y, z], t);
+                        assert!(own.len() <= 1, "{tag}: {:?} share {x:.1} {y:.1} {z:.1}", own.iter().map(|i| &ps[*i].name).collect::<Vec<_>>());
+                    }
+                }
+            }
+            // the joints are full: tabs of the walls in the sides, feet of the board in the bottom
+            let mid = |i: usize| t + i as f64 * (pl.cell[0] + t) + pl.cell[0] / 2.0;
+            let name = |q: V3| owners_at(&ps, q, t).first().map(|i| ps[*i].name.clone()).unwrap_or_default();
+            if grip == "board" {
+                for x in [t / 2.0, w - t / 2.0] {
+                    assert_eq!(name([x, d / 2.0 + 0.1, t + (h - t) / 2.0]), "caddyBoard", "{tag}");
+                }
+                for i in 0..pl.cols {
+                    assert_eq!(name([mid(i), d / 2.0 + 0.1, t / 2.0]), "caddyBoard", "{tag}: foot {i}");
+                }
+                // at a crossing the board is on top, the cross wall below
+                for i in 1..pl.cols {
+                    let x = t + i as f64 * (pl.cell[0] + t) - t / 2.0;
+                    assert_eq!((name([x, d / 2.0 + 0.1, t + 2.0]), name([x, d / 2.0 + 0.1, h - 2.0])), ("divY".into(), "caddyBoard".into()), "{tag}");
+                }
+            }
+            // equal cells: the middle of each is free, its walls are where the plan says
+            for i in 0..pl.cols {
+                for j in 0..pl.rows {
+                    let y = t + j as f64 * (pl.cell[1] + t);
+                    let x = mid(i) - pl.cell[0] / 2.0;
+                    for q in [[x + 0.05, y + 0.05], [x + pl.cell[0] - 0.05, y + pl.cell[1] - 0.05]] {
+                        assert_eq!(name([q[0], q[1], t + 5.0]), "", "{tag}: cell {i} {j}");
+                    }
+                    assert_ne!(name([x - 0.05, y + 4.0, t + 5.0]), "", "{tag}: wall left of cell {i} {j}");
+                    assert_ne!(name([x + 4.0, y - 0.05, t + 5.0]), "", "{tag}: wall before cell {i} {j}");
+                }
+            }
+            // the grip: hole or rod well above the walls, the plates inside their size
+            let low = pl.hole.map(|q| q[2] - q[1] / 2.0).or(pl.rod.map(|q| q[1] - q[0] / 2.0)).unwrap();
+            assert!(low > h + 9.0, "{tag}: {low}");
+            for pn in &ps {
+                let b = pn.pts.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, q| [b[0].min(q.x), b[1].min(q.y), b[2].max(q.x), b[3].max(q.y)]);
+                assert!(b[0].abs() < 1e-6 && b[1].abs() < 1e-6 && (b[2] - pn.w).abs() < 1e-6 && (b[3] - pn.h).abs() < 1e-6, "{tag}: {} {b:?}", pn.name);
+                for hl in pn.holes.iter().flatten().filter(|_| ["caddyBoard", "gripPad"].contains(&pn.name.as_str())) {
+                    assert!(clear_inside(&pn.pts, hl, 11.9), "{tag}: {} hole near the edge", pn.name);
+                }
+            }
+        }
+    }
+
+    /// the grip pads lie on the board, around the hole, the rod hole is a little larger than the rod; whatever has no room
+    /// gives no grip
+    #[test]
+    fn caddy_grip_and_limits() {
+        let o = |k: CaddyOpts, w: f64, d: f64| BoxOptions { w, d, h: 100.0, t: 3.0, finger: 10.0, kind: Some("caddy".into()), caddy: Some(k), ..Default::default() };
+        let c = CaddyOpts::default();
+        let ps = raw_panels(&o(c.clone(), 240.0, 160.0));
+        let board = ps.iter().find(|p| p.name == "caddyBoard").unwrap();
+        for pad in ps.iter().filter(|p| p.name == "gripPad") {
+            let at = pad.at.unwrap();
+            assert!(pad.pts.iter().all(|q| inside(&board.pts, q.x + at.o[0], q.y + at.o[2])), "pad stands over the board");
+            let (a, b) = (&pad.holes.as_ref().unwrap()[0], &board.holes.as_ref().unwrap()[0]);
+            assert!(a.iter().zip(b).all(|(m, n)| (m.x + at.o[0] - n.x).hypot(m.y + at.o[2] - n.y) < 1e-6));
+            assert!(at.o[2] > 100.0, "pad above the cross walls");
+        }
+        assert_eq!(raw_panels(&o(CaddyOpts { pads: false, ..c.clone() }, 240.0, 160.0)).len(), ps.len() - 2);
+        // too narrow for a hand
+        assert_eq!(caddy_plan(&o(c.clone(), 80.0, 160.0)).hole, None);
+        // a low grip is raised until hole and pads are above the walls
+        assert!((caddy_plan(&o(CaddyOpts { up: 0.0, ..c.clone() }, 240.0, 160.0)).top - 158.0).abs() < 1e-9);
+        let rod = CaddyOpts { grip: "rod".into(), rod: 25.0, ..c };
+        let ps = raw_panels(&o(rod.clone(), 240.0, 160.0));
+        for n in ["left", "right"] {
+            let pn = ps.iter().find(|p| p.name == n).unwrap();
+            let hl = pn.holes.as_ref().unwrap().iter().max_by(|a, b| a[0].y.total_cmp(&b[0].y)).unwrap();
+            let dia = hl.iter().map(|q| q.x).fold(f64::MIN, f64::max) - hl.iter().map(|q| q.x).fold(f64::MAX, f64::min);
+            assert!((dia - 25.2).abs() < 0.01 && clear_inside(&pn.pts, hl, 9.8), "{n}: {dia}");
+        }
+        assert_eq!(caddy_plan(&o(rod, 240.0, 40.0)).rod, None);
+    }
+
+    /// patterns never cross a slanted edge: gables of the carrier, sides of the bin and the magazine file
+    #[test]
+    fn patterns_stay_inside_slanted_sides() {
+        for kind in ["caddy", "bin", "file"] {
+            for cut in ["straight", "curve"] {
+                let o = BoxOptions { w: 200.0, d: 200.0, h: 200.0, t: 3.0, finger: 10.0, kind: Some(kind.into()), file_cut: Some(cut.into()), caddy: Some(CaddyOpts { grip: "rod".into(), ..Default::default() }),
+                    pattern: Some("circles".into()), pattern_on: Some("all".into()), pattern_size: Some(14.0), pattern_web: Some(4.0), ..Default::default() };
+                let ps = box_panels(&o);
+                for pn in ps.iter().filter(|p| p.name == "left" || p.name == "right") {
+                    let hs = pn.holes.as_ref().unwrap();
+                    assert!(hs.len() > 10, "{kind} {cut}: {}", hs.len());
+                    let round: Vec<_> = hs.iter().filter(|h| h.len() > 8).collect();
+                    assert!(round.iter().all(|h| clear_inside(&pn.pts, h, 3.9)), "{kind} {cut}: a hole reaches the edge");
+                }
+            }
+        }
+    }
+
     /// electronics enclosure: a real M3 screw and its nut, put in from the hole in the lid, touch no material, and the nut
     /// is held on both sides; the lid lies on the walls and only stands out left and right
     #[test]
