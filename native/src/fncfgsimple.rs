@@ -195,8 +195,19 @@ impl Ctx<'_> {
     }
 }
 
+/// `key` nach dem Einschalten aktiv machen; ein Laser bekommt dabei gleich den S-Wert von CNC Craft als 100 %
+fn choose_active(text: &str, key: &str, s_max: f64) -> Option<String> {
+    let t = y::activate(text, key)?;
+    if y::is_laser(key) {
+        // nicht lesbare Zuordnung: bleibt stehen, der Start eines Jobs prüft $30 ohnehin
+        return Some(y::fit_laser(&t, key, s_max).unwrap_or(t));
+    }
+    Some(t)
+}
+
 /// Die einfache Ansicht zeichnen. `on`: Felder bedienbar (nicht während Lesen/Schreiben)
-pub fn show(ui: &mut egui::Ui, tx: &Texts, text: &mut String, st: &mut Simple, on: bool) {
+/// `s_max`: S-Wert, den CNC Craft beim Laser als 100 % rechnet
+pub fn show(ui: &mut egui::Ui, tx: &Texts, text: &mut String, st: &mut Simple, on: bool, s_max: f64) {
     let mut c = Ctx { tx, text, st, on };
     ui.spacing_mut().item_spacing.y = 0.0;
 
@@ -310,8 +321,41 @@ pub fn show(ui: &mut egui::Ui, tx: &Texts, text: &mut String, st: &mut Simple, o
         c.flag_row(ui, "probe/hard_stop", "fs.hardStop", false);
     }
 
+    // ---- Welche Spindel bzw. welcher Laser gilt nach dem Einschalten? (Werkzeugnummer 0)
+    let spindles = y::spindles(c.text);
+    if spindles.len() > 1 {
+        sub(ui, &tx.t("fs.active"));
+        // nur für Bilder der Karte (pagelook::look_show)
+        if std::env::var("CNC_NATIVE_SHOW").is_ok_and(|v| v == "setup.fnc") {
+            ui.scroll_to_cursor(Some(egui::Align::TOP));
+        }
+        let now = y::active_spindle(c.text);
+        let mut pick = None;
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+            for s in &spindles {
+                let is = now.as_ref() == Some(s);
+                if chip(ui, s, is, on).clicked() && !is {
+                    pick = Some(s.clone());
+                }
+            }
+        });
+        ui.add_space(6.0);
+        crate::emotext::label_lh(ui, &tx.t("fs.activeHint"), theme::font(10.2, W::Regular), MUTED, 1.45);
+        ui.add_space(6.0);
+        if now.is_none() {
+            look::bar_note(ui, look::Note::Warn, &tx.t("fs.activeUnclear"));
+        } else if now.as_deref().is_some_and(y::is_laser) {
+            look::bar_note(ui, look::Note::Warn, &tx.t("fs.activeLaser"));
+        }
+        if let Some(t) = pick.and_then(|k| choose_active(c.text, &k, s_max)) {
+            *c.text = t;
+            c.st.bufs.clear();
+        }
+    }
+
     // ---- Spindel und Laser
-    for s in y::spindles(c.text) {
+    for s in spindles {
         let sp = s.to_ascii_lowercase();
         sub(ui, &tx.tv("fs.sec.spindle", &[("name", s.clone())]));
         c.num_row(ui, &format!("{sp}/tool_num"), "fs.tool", "");
@@ -320,6 +364,20 @@ pub fn show(ui: &mut egui::Ui, tx: &Texts, text: &mut String, st: &mut Simple, o
         c.num_row(ui, &format!("{sp}/pwm_hz"), "fs.pwmHz", "Hz");
         c.flag_row(ui, &format!("{sp}/off_on_alarm"), "fs.offAlarm", false);
         c.text_row(ui, &format!("{sp}/speed_map"), "fs.speedMap", 240.0);
+        // Laser: 100 % am Board und in CNC Craft bei verschiedenen S-Werten → umrechnen anbieten
+        if let Some(top) = y::laser_top(c.text, &sp).filter(|t| y::is_laser(&s) && (t - s_max).abs() > 0.5) {
+            let n = crate::jsmath::js_num;
+            ui.add_space(6.0);
+            look::bar_note(ui, look::Note::Warn, &tx.tv("fs.fitHint", &[("board", n(top)), ("smax", n(s_max))]));
+            ui.add_space(6.0);
+            if look::button_tone(ui, &tx.tv("fs.fit", &[("smax", n(s_max))]), look::Tone::Plain, on).clicked() {
+                if let Some(t) = y::fit_laser(c.text, &sp, s_max) {
+                    *c.text = t;
+                    c.st.bufs.clear();
+                }
+            }
+            ui.add_space(4.0);
+        }
     }
 
     // ---- Kühlmittel
@@ -344,6 +402,18 @@ mod tests {
     }
 
     #[test]
+    fn choosing_the_laser_also_sets_its_s_value() {
+        let t = "pwm:\n  tool_num: 0\n  speed_map: 0=0% 10000=100%\nLaser:\n  tool_num: 1\n  speed_map: 0=0% 255=100%\n";
+        let l = choose_active(t, "Laser", 1000.0).unwrap();
+        assert_eq!(l, "pwm:\n  tool_num: 1\n  speed_map: 0=0% 10000=100%\nLaser:\n  tool_num: 0\n  speed_map: 0=0% 1000=100%\n");
+        // back to the router spindle: its own speed map is never touched
+        assert_eq!(choose_active(&l, "pwm", 1000.0).unwrap(), l.replace("tool_num: 1", "tool_num: X").replace("tool_num: 0", "tool_num: 1").replace("tool_num: X", "tool_num: 0"));
+        // a map nobody can read stays, but the laser becomes active
+        let b = choose_active(&t.replace("0=0% 255=100%", "abc"), "Laser", 1000.0).unwrap();
+        assert!(b.contains("speed_map: abc") && y::active_spindle(&b).as_deref() == Some("Laser"));
+    }
+
+    #[test]
     fn texts_in_all_languages() {
         let keys = [
             "fs.view.simple", "fs.view.text", "fs.sec.machine", "fs.name", "fs.nameHint", "fs.mustHome", "fs.mustHomeHint", "fs.checkLimits",
@@ -355,7 +425,7 @@ mod tests {
             "fs.sec.probe", "fs.probePin", "fs.probePinHint", "fs.toolsetter", "fs.toolsetterHint", "fs.checkStart", "fs.checkStartHint",
             "fs.hardStop", "fs.hardStopHint", "fs.sec.spindle", "fs.tool", "fs.toolHint", "fs.spinup", "fs.spinupHint", "fs.spindown",
             "fs.spindownHint", "fs.pwmHz", "fs.pwmHzHint", "fs.offAlarm", "fs.offAlarmHint", "fs.speedMap", "fs.speedMapHint", "fs.sec.coolant",
-            "fs.flood", "fs.mist", "fs.coolHint", "fs.coolDelay", "fs.coolDelayHint", "fs.more", "fs.bad",
+            "fs.active", "fs.activeHint", "fs.activeUnclear", "fs.activeLaser", "fs.fit", "fs.fitHint", "fs.roHint", "fs.flood", "fs.mist", "fs.coolHint", "fs.coolDelay", "fs.coolDelayHint", "fs.more", "fs.bad",
         ];
         for lang in ["de", "en", "fr", "es", "it", "nl", "pl"] {
             let p = format!("{}/../src/i18n/lang/{lang}.json", env!("CARGO_MANIFEST_DIR"));

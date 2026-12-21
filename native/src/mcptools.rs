@@ -1277,6 +1277,8 @@ mod tests {
             }
         }
         for src in [include_str!("mcptools.rs"), include_str!("mcp.rs"), include_str!("mcpdraw.rs"), include_str!("mcpbridge.rs")] {
+            // a checkout on Windows may have \r\n
+            let src = src.replace("\r\n", "\n");
             let code = src.split("#[cfg(test)]\nmod tests").next().unwrap();
             for w in ["self.link", "self.runner", "self.slots", "self.plot", "self.probe", "self.tc", "self.sp.", "self.fl.", "self.wf.", "store_keys", "start_job", "mode_taken", "ui_command", "edit_command", "a2_command"] {
                 assert!(!code.contains(w), "{w}");

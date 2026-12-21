@@ -401,7 +401,9 @@ mod tests {
         assert_eq!(t.join().unwrap(), "{\"text\":\"ok\"}\n");
         drop(s);
         assert!(link_in(&d).is_none(), "the key file is gone");
-        assert!(TcpStream::connect_timeout(&at, Duration::from_millis(500)).is_err());
+        // the waiting thread closes the port a moment later; until then nobody gets an answer
+        let closed = (0..60).any(|_| TcpStream::connect_timeout(&at, Duration::from_millis(500)).is_err() || { std::thread::sleep(Duration::from_millis(50)); false });
+        assert!(closed);
     }
 
     #[test]

@@ -277,7 +277,7 @@ fn fluid_laser(job: &Loaded, settings: &HashMap<String, String>, tx: &Texts) -> 
     }
     let get = |k: &str| settings.get(k).map(|v| parse_float(v)).filter(|v| v.is_finite());
     if get("$32") == Some(0.0) {
-        return Some(tx.tv("stream.fncNoLaser", &[("tool", tx.t("fs.tool"))]));
+        return Some(tx.tv("stream.fncNoLaser", &[("active", tx.t("fs.active"))]));
     }
     let board = get("$30").filter(|v| *v > 0.0)?;
     let say = |k: &str, job: f64| {
@@ -1475,7 +1475,7 @@ mod tests {
             let j = job("laser", G);
             // PWM-Spindel aktiv (Andreas' PiBot): $32=0
             let why = refused(go(&j, fnc, &[("$32", "0"), ("$30", "10000")]));
-            assert!(why.contains(&tx.t("fs.tool")) && why.contains("$32=0") && !why.contains('{'), "{why}");
+            assert!(why.contains(&tx.t("fs.active")) && why.contains("$32=0") && !why.contains('{'), "{why}");
             assert_eq!(go(&j, fnc, &[("$32", "1"), ("$30", "1000")]), Verdict::Go);
             // Laser aktiv, aber 100 % schon bei S255: auch wenn der Job selbst nur S200 nutzt
             let why = refused(go(&j, fnc, &[("$32", "1"), ("$30", "255")]));

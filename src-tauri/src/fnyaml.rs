@@ -347,15 +347,100 @@ pub fn driver_of(text: &str, motor: &str) -> Option<String> {
     children(text, &m).into_iter().find(|k| has(text, &format!("{m}/{}/direction_pin", k.to_ascii_lowercase()))).map(|k| format!("{m}/{}", k.to_ascii_lowercase()))
 }
 
-/// Spindel- und Laser-Abschnitte, die FluidNC kennt (Namen wie in FluidNC/src/Spindles)
-pub const SPINDLES: [&str; 17] = [
+/// Spindel- und Laser-Abschnitte, die FluidNC kennt (Namen wie in FluidNC/src/Spindles, Stand v4.0.3, dazu ältere)
+pub const SPINDLES: [&str; 24] = [
     "pwm", "laser", "10v", "relay", "besc", "dac", "hbridge", "modbusvfd", "huanyang", "h2a", "h100", "yl620", "nowforever", "siemens_v20",
-    "danfoss", "dummy", "onoff",
+    "danfoss", "dummy", "onoff", "siemensv20", "danfossvlt2800", "deltams300", "folinnbd600", "mollomg70", "plasmaspindle", "nospindle",
 ];
 
 /// vorhandene Spindel-Abschnitte (Schlüssel wie in der Datei)
 pub fn spindles(text: &str) -> Vec<String> {
     children(text, "").into_iter().filter(|k| SPINDLES.contains(&k.to_ascii_lowercase().as_str())).collect()
+}
+
+// ------------------------------------------------------------------ Was ist nach dem Einschalten aktiv?
+
+/// Werkzeugnummer eines Spindel-Abschnitts (fehlt sie, gilt bei FluidNC 0)
+fn tool_num(text: &str, key: &str) -> u32 {
+    get(text, &format!("{key}/tool_num")).and_then(|v| v.trim().parse().ok()).unwrap_or(0)
+}
+
+/// Spindel bzw. Laser, den FluidNC nach dem Einschalten benutzt: die kleinste Werkzeugnummer (FluidNC macht 0 daraus).
+/// None = keiner da oder mehrere mit derselben Nummer (welche dann gewinnt, ist nicht festgelegt)
+pub fn active_spindle(text: &str) -> Option<String> {
+    let all: Vec<(u32, String)> = spindles(text).into_iter().map(|k| (tool_num(text, &k), k)).collect();
+    let low = all.iter().map(|a| a.0).min()?;
+    let mut hit = all.into_iter().filter(|a| a.0 == low);
+    let first = hit.next()?;
+    hit.next().is_none().then_some(first.1)
+}
+
+/// `key` nach dem Einschalten aktiv machen: er bekommt Werkzeugnummer 0, jeder andere eine eigene. Wer schon eine
+/// eigene Nummer hat, behält sie; wer 0 oder eine doppelte hatte, bekommt die alte Nummer von `key` oder die nächste freie.
+/// None = den Abschnitt gibt es nicht
+pub fn activate(text: &str, key: &str) -> Option<String> {
+    let all = spindles(text);
+    let me = all.iter().find(|k| k.eq_ignore_ascii_case(key))?.clone();
+    let mine = tool_num(text, &me);
+    let mut used = vec![0];
+    let mut need = vec![];
+    for k in all.iter().filter(|k| **k != me) {
+        let n = tool_num(text, k);
+        if used.contains(&n) {
+            need.push(k);
+        } else {
+            used.push(n);
+        }
+    }
+    let mut out = set(text, &format!("{me}/tool_num"), "0");
+    for k in need {
+        let n = if used.contains(&mine) { (1..).find(|n| !used.contains(n))? } else { mine };
+        used.push(n);
+        out = set(&out, &format!("{k}/tool_num"), &n.to_string());
+    }
+    Some(out)
+}
+
+/// Ist der Abschnitt ein Laser? Nur für ihn meldet FluidNC $32=1
+pub fn is_laser(key: &str) -> bool {
+    key.eq_ignore_ascii_case("laser")
+}
+
+/// Einträge einer speed_map: (S, Prozent wie geschrieben)
+fn map_entries(map: &str) -> Option<Vec<(f64, String)>> {
+    let v: Option<Vec<_>> = map
+        .split_whitespace()
+        .map(|e| {
+            let (s, p) = e.split_once('=')?;
+            p.trim_end_matches('%').parse::<f64>().ok()?;
+            Some((s.parse::<f64>().ok().filter(|s| s.is_finite() && *s >= 0.0)?, p.to_string()))
+        })
+        .collect();
+    v.filter(|v| !v.is_empty())
+}
+
+/// höchster S-Wert des Lasers, wie FluidNC ihn als $30 meldet (ohne speed_map: 255). None = nicht lesbar
+pub fn laser_top(text: &str, key: &str) -> Option<f64> {
+    match get(text, &format!("{key}/speed_map")).filter(|m| !m.is_empty()) {
+        Some(m) => map_entries(&m)?.iter().map(|e| e.0).reduce(f64::max).filter(|t| *t > 0.0),
+        None => Some(255.0),
+    }
+}
+
+/// speed_map des Lasers so umrechnen, dass der höchste S-Wert `s_max` ist. Die Prozentwerte bleiben, wie sie sind –
+/// eine Begrenzung (z. B. höchstens 60 %) bleibt also erhalten. None = nicht lesbar oder kein brauchbarer Wert
+pub fn fit_laser(text: &str, key: &str, s_max: f64) -> Option<String> {
+    let want = s_max.round();
+    if !(want.is_finite() && want >= 1.0) || !has(text, key) {
+        return None;
+    }
+    let top = laser_top(text, key)?;
+    let path = format!("{key}/speed_map");
+    let map = match get(text, &path).filter(|m| !m.is_empty()) {
+        Some(m) => map_entries(&m)?.iter().map(|(s, p)| format!("{}={p}", (s * want / top).round())).collect::<Vec<_>>().join(" "),
+        None => format!("0=0.000% {want}=100.000%"),
+    };
+    Some(set(text, &path, &map))
 }
 
 #[cfg(test)]
@@ -490,5 +575,59 @@ mod tests {
         let t2 = set(&t, "axes/c/motor0/standard_stepper/direction_pin", "I2SO.12:low");
         assert_eq!(get(&t2, "axes/c/motor0/standard_stepper/direction_pin").as_deref(), Some("I2SO.12:low"));
         assert_eq!(get(&t2, "axes/b/motor0/standard_stepper/direction_pin").as_deref(), Some("I2SO.12"));
+    }
+
+    /// like Andreas' PiBot V588: four outputs, PWM active, the laser is tool 1 with 255 = 100 %
+    const FOUR: &str = "name: t\npwm:\n  tool_num: 0   # router\n  speed_map: 0=0.000% 10000=100.000%\nLaser:\n  tool_num: 1\n  speed_map: 0=0.000% 255=100.000%\n10V:\n  tool_num: 2\nModbusVFD:\n  tool_num: 3\n";
+
+    #[test]
+    fn laser_becomes_active_and_the_numbers_swap() {
+        assert_eq!(active_spindle(FOUR).as_deref(), Some("pwm"));
+        let t = activate(FOUR, "laser").unwrap();
+        assert_eq!(t, FOUR.replace("tool_num: 1", "tool_num: X").replace("tool_num: 0 ", "tool_num: 1 ").replace("tool_num: X", "tool_num: 0"));
+        assert_eq!(active_spindle(&t).as_deref(), Some("Laser"));
+        // and back again: the same file as before
+        assert_eq!(activate(&t, "pwm").unwrap(), FOUR);
+        assert_eq!(activate(FOUR, "pwm").unwrap(), FOUR, "already active: nothing changes");
+        assert_eq!(activate(FOUR, "huanyang"), None);
+        assert_eq!(activate("name: x\n", "laser"), None);
+    }
+
+    #[test]
+    fn missing_and_double_numbers_become_unique() {
+        // no numbers at all: FluidNC counts them all as 0, so nobody can tell which one wins
+        let t = "pwm:\n  pwm_hz: 5000\nLaser:\n  pwm_hz: 5000\nPlasmaSpindle:\n  output_pin: gpio.4\n10V:\n  tool_num: 2\n";
+        assert_eq!(active_spindle(t), None);
+        let a = activate(t, "Laser").unwrap();
+        assert_eq!(active_spindle(&a).as_deref(), Some("Laser"));
+        let nums: Vec<u32> = spindles(&a).iter().map(|k| tool_num(&a, k)).collect();
+        assert_eq!(nums, [1, 0, 3, 2]);
+        // two others share a number: only the second one moves
+        let d = activate("pwm:\n  tool_num: 5\nrelay:\n  tool_num: 5\nlaser:\n  tool_num: 7\n", "laser").unwrap();
+        assert_eq!(d, "pwm:\n  tool_num: 5\nrelay:\n  tool_num: 7\nlaser:\n  tool_num: 0\n");
+        // the smallest number is active even without a 0
+        assert_eq!(active_spindle("pwm:\n  tool_num: 5\nlaser:\n  tool_num: 7\n").as_deref(), Some("pwm"));
+    }
+
+    #[test]
+    fn laser_map_fits_the_s_value_and_keeps_a_power_limit() {
+        assert_eq!(laser_top(FOUR, "laser"), Some(255.0));
+        let t = fit_laser(FOUR, "laser", 1000.0).unwrap();
+        assert_eq!(get(&t, "laser/speed_map").as_deref(), Some("0=0.000% 1000=100.000%"));
+        assert_eq!(get(&t, "pwm/speed_map").as_deref(), Some("0=0.000% 10000=100.000%"), "only the laser");
+        // a limit of 60 % and a point in between stay
+        let l = "laser:\n  speed_map: 0=0% 50=10.5% 200=60%\n";
+        assert_eq!(get(&fit_laser(l, "laser", 1000.0).unwrap(), "laser/speed_map").as_deref(), Some("0=0% 250=10.5% 1000=60%"));
+        // without an entry FluidNC uses 255
+        let n = "laser:\n  pwm_hz: 5000\n";
+        assert_eq!(laser_top(n, "laser"), Some(255.0));
+        assert_eq!(get(&fit_laser(n, "laser", 1000.0).unwrap(), "laser/speed_map").as_deref(), Some("0=0.000% 1000=100.000%"));
+        // not readable or useless: hands off
+        for bad in ["laser:\n  speed_map: abc\n", "laser:\n  speed_map: 0=0%\n", "laser:\n  speed_map: 0=0% 255\n"] {
+            assert_eq!(fit_laser(bad, "laser", 1000.0), None, "{bad}");
+        }
+        assert_eq!(fit_laser(FOUR, "laser", 0.0), None);
+        assert_eq!(fit_laser(FOUR, "laser", f64::NAN), None);
+        assert_eq!(fit_laser("name: x\n", "laser", 1000.0), None);
     }
 }

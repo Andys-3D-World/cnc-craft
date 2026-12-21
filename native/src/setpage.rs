@@ -355,6 +355,11 @@ pub fn run_read(io: &Pio) -> Done {
     Done::Read { ok: a.ok }
 }
 
+/// FluidNC zeigt $32 und $30 nur an (Fehler 162, nur lesbar): sie folgen der aktiven Spindel aus der config.yaml
+fn fluid_shown_only(key: &str, code: i64) -> bool {
+    code == 162 && matches!(key, "$32" | "$30")
+}
+
 /// Änderungen schreiben (write_all): je Wert `$n=v`, dann zurücklesen; Werte ohne Antwort zählen, wenn sie danach stimmen
 pub fn run_write(io: &Pio, edits: &BTreeMap<String, String>) -> Done {
     let keys = sort_keys(edits.keys().cloned().collect());
@@ -374,6 +379,9 @@ pub fn run_write(io: &Pio, edits: &BTreeMap<String, String>) -> Done {
         } else if r.code > 0 {
             failed += 1;
             io.log(io.tx.tv("sp.writeFailed", &[("key", key.clone()), ("v", v), ("text", err_of(&io.tx, r.code))]));
+            if fluid_shown_only(&key, r.code) {
+                io.log(io.tx.tv("fs.roHint", &[("key", key), ("active", io.tx.t("fs.active"))]));
+            }
         } else {
             unsure.push((key, v));
         }
@@ -1429,6 +1437,12 @@ mod tests {
         assert_eq!(link.settings.get("$32").map(String::as_str), Some("1"));
         assert_eq!(link.settings.get("$130").map(String::as_str), Some("310"));
         assert!(log.lock().unwrap().iter().any(|l| l == "[$$] 3 written, 0 failed."), "{:?}", log.lock().unwrap());
+    }
+
+    #[test]
+    fn read_only_laser_mode_points_to_the_config_card() {
+        assert!(fluid_shown_only("$32", 162) && fluid_shown_only("$30", 162));
+        assert!(!fluid_shown_only("$32", 3) && !fluid_shown_only("$110", 162));
     }
 
     #[test]

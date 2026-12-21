@@ -113,6 +113,13 @@ fn issue_text(tx: &Texts, i: &Issue) -> String {
 }
 
 impl App {
+    /// `CNC_NATIVE_SHOW=setup.fnc`: die Karte ohne Board zeigen, mit der Datei aus CNC_NATIVE_YAML (nur zum Ansehen)
+    pub(crate) fn fc_look(&mut self) {
+        let Some(t) = std::env::var("CNC_NATIVE_YAML").ok().and_then(|p| std::fs::read_to_string(p).ok()) else { return };
+        let fc = &mut self.sp.fc;
+        (fc.seen, fc.name, fc.orig, fc.text) = (true, "/config.yaml".into(), t.clone(), t);
+    }
+
     /// Warum gerade nicht? None = es geht
     fn fc_blocked(&self) -> Option<String> {
         let tx = &self.tx;
@@ -343,8 +350,9 @@ impl App {
                         );
                     });
                 } else {
+                    let s_max = crate::gcode::laser_s_max(&crate::settings::Settings::load(), &tx);
                     let fc = &mut self.sp.fc;
-                    crate::fncfgsimple::show(ui, &tx, &mut fc.text, &mut fc.simple, !busy);
+                    crate::fncfgsimple::show(ui, &tx, &mut fc.text, &mut fc.simple, !busy, s_max);
                 }
             }
         });

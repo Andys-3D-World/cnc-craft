@@ -634,6 +634,11 @@ impl App {
                 self.st.page = crate::shell::Page::Setup;
                 self.setup.sub = match b {
                     "cal" => crate::setuptab::Sub::Calibrate,
+                    // Karte config.yaml mit der Datei aus CNC_NATIVE_YAML (ohne Board)
+                    "fnc" => {
+                        self.fc_look();
+                        crate::setuptab::Sub::Calibrate
+                    }
                     "flash" => crate::setuptab::Sub::Flash,
                     // „mcp“: die Karte KI-Zugriff unten auf der Seite (mcp.rs rollt hin)
                     "prog" | "mcp" => crate::setuptab::Sub::Program,
