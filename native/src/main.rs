@@ -640,6 +640,7 @@ mod langpack;
 mod supporttip;
 mod bugwin;
 mod handbook;
+mod openfile;
 mod winhelp;
 /// Seiten und Bilder des Handbuchs
 mod hbpages;
@@ -1083,6 +1084,12 @@ fn main() -> eframe::Result {
         mcpbridge::run();
         return Ok(());
     }
+    let file = std::env::args_os().nth(1).map(|a| openfile::from_arg(&a));
+    // Windows/Linux: läuft das Programm schon, öffnet es die Datei
+    if openfile::hand_over(file.as_deref()) {
+        return Ok(());
+    }
+    openfile::hook();
     let wanted = gpu::load_choice();
     let options = eframe::NativeOptions {
         viewport: window_look(egui::ViewportBuilder::default().with_title("CNC Craft").with_inner_size([1440.0, 900.0]).with_min_inner_size([980.0, 600.0])),
@@ -1101,7 +1108,6 @@ fn main() -> eframe::Result {
         },
         ..Default::default()
     };
-    let file = std::env::args().nth(1).map(PathBuf::from);
     eframe::run_native(gpu::APP_ID, options, Box::new(move |cc| Ok(Box::new(App::new(cc, wanted, file)))))
 }
 
@@ -1318,7 +1324,7 @@ impl App {
         app.mw_restore();
         if let Some(n) = std::env::var("CNC_NATIVE_BENCH").ok().and_then(|v| v.parse::<usize>().ok()) {
             app.bench_fill(n);
-        } else if let Some(f) = file {
+        } else if let Some(f) = App::file_at_start(&cc.egui_ctx, file) {
             if App::sim_is_gcode(&f) {
                 // G-Code-Datei beim Start: gleich in die Simulation (nur ansehen)
                 app.sim_open_path(f);
@@ -1573,6 +1579,7 @@ impl eframe::App for App {
             self.hidden_poll(ctx);
         }
         self.mcp_poll(ctx);
+        self.files_poll(ctx);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {

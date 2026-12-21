@@ -23,6 +23,24 @@
       "../public/occt/license.occt.txt": "public/occt/license.occt.txt",
       "../public/occt/license.occt-import-js.txt": "public/occt/license.occt-import-js.txt"
     },
+    "fileAssociations": [
+      {
+        "ext": ["cncc"],
+        "name": "CNC Craft Project",
+        "description": "CNC Craft Project",
+        "role": "Editor",
+        "rank": "Owner",
+        "mimeType": "application/x-cnc-craft-project",
+        "exportedType": {
+          "identifier": "com.andys3dworld.cnc-craft.project",
+          "conformsTo": ["public.data", "public.content"]
+        }
+      }
+    ],
+    "linux": {
+      "deb": { "files": { "/usr/share/mime/packages/cnc-craft.xml": "linux/cnc-craft-mime.xml" } },
+      "rpm": { "files": { "/usr/share/mime/packages/cnc-craft.xml": "linux/cnc-craft-mime.xml" } }
+    },
     "macOS": {
       "minimumSystemVersion": "10.15",
       "signingIdentity": "-",

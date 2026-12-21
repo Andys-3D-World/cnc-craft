@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Linux: macht die Endung .cncc bekannt; geöffnet wird sie über MimeType= im Menü-Eintrag (tauri.conf.json) -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-cnc-craft-project">
+    <comment>CNC Craft project</comment>
+    <comment xml:lang="de">CNC-Craft-Projekt</comment>
+    <glob pattern="*.cncc"/>
+  </mime-type>
+</mime-info>

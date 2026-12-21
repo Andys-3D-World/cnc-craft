@@ -229,6 +229,11 @@ impl App {
         title(&self.st.base_title, name.as_deref(), self.safe.dirty, &self.tx.t("proj.untitled"))
     }
 
+    /// erstes Bild vorbei (vorher gilt noch nichts als geändert)?
+    pub(crate) fn safe_ready(&self) -> bool {
+        self.safe.first_done || self.safe_off()
+    }
+
     /// wird gerade gefragt? (dann ruhen die Tasten der Zeichenfläche und die Startseite)
     pub(crate) fn safe_asking(&self) -> bool {
         self.safe.ask.is_some() || self.safe.recover.is_some()

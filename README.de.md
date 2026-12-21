@@ -141,7 +141,7 @@ Die Datei für dein System gibt es beim [neuesten Release](https://github.com/An
 aus *Downloads*, tragen CNC Craft ins Programm-Menü ein und geben ihm ein Symbol:
 
 ```bash
-mkdir -p ~/Applications ~/.local/share/applications ~/.local/share/icons
+mkdir -p ~/Applications ~/.local/share/applications ~/.local/share/icons ~/.local/share/mime/packages
 mv ~/Downloads/CNC.Craft_*_amd64.AppImage ~/Applications/CNC-Craft.AppImage
 chmod +x ~/Applications/CNC-Craft.AppImage
 curl -L -o ~/.local/share/icons/cnc-craft.png https://raw.githubusercontent.com/Andys-3D-World/cnc-craft/main/src-tauri/icons/128x128.png
@@ -150,14 +150,17 @@ cat > ~/.local/share/applications/cnc-craft.desktop <<EOT
 Type=Application
 Name=CNC Craft
 Comment=Laser, CNC-Fräse und Plasma – Design, CAM und Maschinensteuerung
-Exec=$HOME/Applications/CNC-Craft.AppImage
+Exec=$HOME/Applications/CNC-Craft.AppImage %f
+MimeType=application/x-cnc-craft-project;
 Icon=$HOME/.local/share/icons/cnc-craft.png
 Categories=Graphics;Engineering;
 Terminal=false
 EOT
+curl -L -o ~/.local/share/mime/packages/cnc-craft.xml https://raw.githubusercontent.com/Andys-3D-World/cnc-craft/main/native/linux/cnc-craft-mime.xml
+update-mime-database ~/.local/share/mime; update-desktop-database ~/.local/share/applications
 ```
 
-Jetzt steht CNC Craft im Programm-Menü (KDE, GNOME …). Startet die AppImage nicht, FUSE 2 installieren
+Jetzt steht CNC Craft im Programm-Menü (KDE, GNOME …), und ein Doppelklick öffnet `.cncc`-Projekte. Startet die AppImage nicht, FUSE 2 installieren
 (Debian/Ubuntu: `sudo apt install libfuse2`, Arch/CachyOS: `sudo pacman -S fuse2`).
 Entfernen: `~/Applications/CNC-Craft.AppImage` und `~/.local/share/applications/cnc-craft.desktop` löschen.
 
