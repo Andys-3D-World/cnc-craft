@@ -507,7 +507,7 @@ pub fn box_panels(o: &BoxOptions) -> Vec<Panel> {
 /// (die Wand ist das Biegeband), bei der Spardose (Münzen fielen heraus) und bei der Buch-Kiste
 pub fn pattern_spots(ty: &str) -> (bool, bool) {
     match ty {
-        "closed" | "hingetop" | "hingeduo" | "jewel" | "coin" | "lidbox" | "traylid" | "pulltop" | "tissue" | "lantern" | "hex" | "kit" | "shelf" | "cabinet" => (true, true),
+        "closed" | "hingetop" | "hingeduo" | "jewel" | "coin" | "lidbox" | "traylid" | "pulltop" | "tissue" | "lantern" | "hex" | "kit" | "shelf" | "cabinet" | "chest" => (true, true),
         "slide" | "flex" | "drawer" => (true, false),
         "open" | "handle" | "planter" | "scoop" | "tray" | "bird" | "dice" | "file" | "bin" => (false, true),
         _ => (false, false),
@@ -565,6 +565,12 @@ fn add_pattern(ps: &mut [Panel], o: &BoxOptions) {
     let bbox = |h: &[Pt2]| h.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, q| [b[0].min(q.x), b[1].min(q.y), b[2].max(q.x), b[3].max(q.y)]);
     let inner_holes: Vec<[f64; 4]> = ps.iter().filter(|p| p.name == "lidInner").flat_map(|p| p.holes.iter().flatten().map(|h| bbox(h))).collect();
     let has_window = ps.iter().any(|p| p.name == "windowPane");
+    // Schatzkiste: die Laschen außen an den Seiten (Welt-Koordinaten) – dahinter bleibt die Wand frei, dort wird geleimt
+    let cheeks: Vec<Vec<V3>> = ps
+        .iter()
+        .filter(|p| p.name == "chestCheek")
+        .filter_map(|p| p.at.map(|a| p.pts.iter().map(|q| [0, 1, 2].map(|k| a.o[k] + a.u[k] * q.x + a.v[k] * q.y)).collect()))
+        .collect();
     for pn in ps.iter_mut() {
         let name = pn.name.clone();
         let n = name.as_str();
@@ -574,7 +580,7 @@ fn add_pattern(ps: &mut [Panel], o: &BoxOptions) {
         }
         let is_lid = lid
             && match n {
-                "top" | "hingeLid" | "slideLid" | "lidOuter" | "blende" => true,
+                "top" | "hingeLid" | "slideLid" | "lidOuter" | "blende" | "chestCap" => true,
                 "shelfEnd" => cab && !top_box && pn.at.is_some_and(|a| a.o[2] >= top_z - 1e-6),
                 _ => false,
             };
@@ -608,7 +614,12 @@ fn add_pattern(ps: &mut [Panel], o: &BoxOptions) {
         if is_lid && has_window && keep.is_some() {
             continue;
         }
-        let mut holes = crate::boxpattern::fill(pn, o.t, size, web, &sh, big, flip, keep);
+        let probe = (!cheeks.is_empty()).then(|| behind_cheeks(pn, &cheeks, o.t));
+        let mut holes = crate::boxpattern::fill(probe.as_ref().unwrap_or(pn), o.t, size, web, &sh, big, flip, keep);
+        // Seitenteil des runden Deckels: der gebogene Streifen ist rundherum aufgeleimt, die Löcher halten Abstand zum Rand
+        if n == "chestCap" {
+            holes.retain(|h| clear_inside(&pn.pts, h, web));
+        }
         // Deckel aus zwei Platten: nur Löcher, die auch ganz in der Innenplatte liegen, und die dort auch hinein
         if n == "lidOuter" {
             let (Some(a), Some(inner)) = (pn.at, ps_inner.as_ref()) else { continue };
@@ -632,6 +643,20 @@ fn add_pattern(ps: &mut [Panel], o: &BoxOptions) {
             pn.holes.get_or_insert_with(Vec::new).extend(hs);
         }
     }
+}
+
+/// die Platte mit den Umrissen der Laschen, die außen dicht an ihr liegen, als Hindernisse für das Lochmuster
+fn behind_cheeks(pn: &Panel, cheeks: &[Vec<V3>], t: f64) -> Panel {
+    let mut probe = pn.clone();
+    let Some(at) = pn.at else { return probe };
+    for c in cheeks {
+        let loc: Vec<(f64, f64, f64)> = c.iter().map(|&q| local(&at, q)).collect();
+        if loc.iter().all(|q| q.2.abs() <= 2.0 * t + 1e-6) {
+            let b = loc.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, q| [b[0].min(q.0), b[1].min(q.1), b[2].max(q.0), b[3].max(q.1)]);
+            probe.holes.get_or_insert_with(Vec::new).push(rect(b[0], b[1], b[2], b[3]));
+        }
+    }
+    probe
 }
 
 /// Dogbones (Fräser Ø tool), dann Schnittspalt: Umriss um kerf/2 nach außen, Löcher um kerf/2 nach innen
@@ -2939,6 +2964,63 @@ pub(crate) mod tests {
         // the lid height follows the setting and leaves the box at least 3 t + 4 high
         assert_eq!(chest_dims(&BoxOptions { chest_lid: Some(25.0), ..o.clone() }).hb, 90.0);
         assert_eq!(chest_dims(&BoxOptions { chest_lid: Some(70.0), ..o.clone() }).rise, 50.0);
+    }
+
+    /// treasure chest: a pattern goes into the walls and both lid sides, keeps clear of the cheeks (glued there) and
+    /// of the lid edge (the strip is glued along it); an insert stands in the lower box below its rim; feet go under it
+    #[test]
+    fn chest_takes_pattern_insert_and_feet() {
+        let o = BoxOptions { w: 200.0, d: 120.0, h: 150.0, t: 3.0, finger: 10.0, kerf: 0.0, kind: Some("chest".into()), pattern: Some("love".into()), pattern_on: Some("all".into()), pattern_size: Some(10.0), pattern_web: Some(3.0), ..Default::default() };
+        let c = chest_dims(&o);
+        let ps = box_panels(&o);
+        let count = |n: &str| ps.iter().filter(|p| p.name == n).map(|p| p.holes.as_ref().map_or(0, Vec::len)).collect::<Vec<_>>();
+        for n in ["front", "back", "left", "right"] {
+            assert!(count(n)[0] >= 4, "{n}: {:?}", count(n));
+        }
+        // one hinge hole plus the pattern in each lid side, all clear of the edge
+        assert!(count("chestCap").iter().all(|&k| k >= 3), "{:?}", count("chestCap"));
+        for cap in ps.iter().filter(|p| p.name == "chestCap") {
+            for h in cap.holes.iter().flatten().skip(1) {
+                assert!(clear_inside(&cap.pts, h, 3.0 - 1e-6), "pattern hole touches the lid edge");
+            }
+        }
+        // no pattern hole behind a cheek (in the side walls and lid sides)
+        let world = |a: &Place, q: &Pt2| [0, 1, 2].map(|k| a.o[k] + a.u[k] * q.x + a.v[k] * q.y);
+        let cheeks: Vec<[f64; 4]> = ps
+            .iter()
+            .filter(|p| p.name == "chestCheek")
+            .map(|p| p.pts.iter().map(|q| world(&p.at.unwrap(), q)).fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, v| [b[0].min(v[1]), b[1].min(v[2]), b[2].max(v[1]), b[3].max(v[2])]))
+            .collect();
+        assert_eq!(cheeks.len(), 2);
+        let mut side_holes = 0;
+        for pn in ps.iter().filter(|p| matches!(p.name.as_str(), "left" | "right" | "chestCap")) {
+            let a = pn.at.unwrap();
+            let first = if pn.name == "chestCap" { 1 } else { 0 };
+            for h in pn.holes.iter().flatten().skip(first) {
+                side_holes += 1;
+                for q in h {
+                    let v = world(&a, q);
+                    for b in &cheeks {
+                        let out = (b[0] - v[1]).max(v[1] - b[2]).max(b[1] - v[2]).max(v[2] - b[3]);
+                        assert!(out >= 3.0 - 1e-6, "{} hole at y {:.1} z {:.1} behind a cheek", pn.name, v[1], v[2]);
+                    }
+                }
+            }
+        }
+        assert!(side_holes > 10);
+        // insert with compartments: stands on the bottom, its top stays below the rim of the lower box
+        let ins = box_panels(&BoxOptions { ins_cols: Some(3.0), ins_rows: Some(2.0), pattern: None, ..o.clone() });
+        let parts: Vec<&Panel> = ins.iter().filter(|p| p.name == "insX" || p.name == "insY").collect();
+        assert_eq!(parts.len(), 3);
+        let top = parts.iter().flat_map(|p| p.pts.iter().map(|q| world(&p.at.unwrap(), q)[2])).fold(f64::MIN, f64::max);
+        assert!(top <= c.hb - 0.5 + 1e-6 && top > c.hb - 5.0, "insert top {top}, rim {}", c.hb);
+        // feet under the bottom
+        let feet = box_panels(&BoxOptions { base: Some("feet".into()), baseh: Some(15.0), pattern: None, ..o.clone() });
+        let low = feet.iter().filter(|p| p.name == "kitFoot").flat_map(|p| p.pts.iter().map(|q| world(&p.at.unwrap(), q)[2])).fold(f64::MAX, f64::min);
+        assert!((low + 15.0).abs() < 1e-6, "feet reach down to {low}");
+        // without the chest parts (too shallow) nothing breaks
+        let flat = box_panels(&BoxOptions { d: 20.0, ..o.clone() });
+        assert!(!flat.iter().any(|p| p.name == "chestCap"));
     }
 
     #[test]
