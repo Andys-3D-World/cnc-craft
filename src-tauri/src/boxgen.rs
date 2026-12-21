@@ -154,6 +154,9 @@ pub struct BoxOptions {
     /// Flaschen- und Werkzeugträger: Griff und Fächer (fehlt: Vorgaben)
     #[serde(default)]
     pub caddy: Option<CaddyOpts>,
+    /// Stufen-Organizer: Reihen und Fächer (fehlt: Vorgaben)
+    #[serde(default)]
+    pub steps: Option<StepOpts>,
     /// Tablett zum Herausnehmen als zweite Etage (fehlt: keins)
     #[serde(default)]
     pub lift: Option<LiftOpts>,
@@ -265,7 +268,7 @@ fn drawer_grip(o: &BoxOptions, w: f64, h: f64, t: f64) -> Option<(f64, f64, bool
     }
 }
 
-const BOX_TYPES: [&str; 32] = ["kit", "closed", "open", "lidbox", "slide", "tray", "traylid", "handle", "drawer", "shelf", "flex", "flexcup", "lantern", "coin", "tissue", "bird", "planter", "scoop", "hex", "dice", "cabinet", "pulltop", "hingetop", "hingeduo", "jewel", "money", "slidebook", "file", "bin", "chest", "case", "caddy"];
+const BOX_TYPES: [&str; 33] = ["kit", "closed", "open", "lidbox", "slide", "tray", "traylid", "handle", "drawer", "shelf", "flex", "flexcup", "lantern", "coin", "tissue", "bird", "planter", "scoop", "hex", "dice", "cabinet", "pulltop", "hingetop", "hingeduo", "jewel", "money", "slidebook", "file", "bin", "chest", "case", "caddy", "steps"];
 const LIDDED: [&str; 5] = ["closed", "lantern", "coin", "tissue", "bird"];
 const HINGED: [&str; 3] = ["hingetop", "hingeduo", "jewel"];
 
@@ -536,7 +539,7 @@ pub fn pattern_spots(ty: &str) -> (bool, bool) {
     match ty {
         "closed" | "hingetop" | "hingeduo" | "jewel" | "coin" | "lidbox" | "traylid" | "pulltop" | "tissue" | "lantern" | "hex" | "kit" | "shelf" | "cabinet" | "chest" | "case" => (true, true),
         "slide" | "flex" | "drawer" => (true, false),
-        "open" | "handle" | "planter" | "scoop" | "tray" | "bird" | "dice" | "file" | "bin" | "caddy" => (false, true),
+        "open" | "handle" | "planter" | "scoop" | "tray" | "bird" | "dice" | "file" | "bin" | "caddy" | "steps" => (false, true),
         _ => (false, false),
     }
 }
@@ -649,7 +652,7 @@ fn add_pattern(ps: &mut [Panel], o: &BoxOptions) {
             holes.retain(|h| clear_inside(&pn.pts, h, web));
         }
         // schräg geschnittene Seiten: kein Loch reicht über die Schräge
-        if matches!(ty.as_str(), "file" | "bin" | "caddy") && matches!(n, "left" | "right") {
+        if matches!(ty.as_str(), "file" | "bin" | "caddy" | "steps") && matches!(n, "left" | "right") {
             holes.retain(|h| clear_inside(&pn.pts, h, web));
         }
         // Deckel aus zwei Platten: nur Löcher, die auch ganz in der Innenplatte liegen, und die dort auch hinein
@@ -844,6 +847,9 @@ fn raw_panels(o: &BoxOptions) -> Vec<Panel> {
     }
     if ty == "caddy" {
         return caddy_panels(o);
+    }
+    if ty == "steps" {
+        return steps_panels(o);
     }
     if ty == "shelf" {
         let (w, d, h) = outer_size(o);
@@ -2813,6 +2819,104 @@ fn taut_over(a: Pt2, b: Pt2, circles: &[(f64, f64, f64)]) -> Vec<Pt2> {
     let up = side(&mut q.iter().rev().copied());
     let near = |m: &Pt2, n: Pt2| (m.x - n.x).hypot(m.y - n.y) < 1e-6;
     up.into_iter().filter(|c| !near(c, a) && !near(c, b)).collect()
+}
+
+/// Stufen-Organizer: Reihen hintereinander, jede höher als die davor
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct StepOpts {
+    /// Anzahl der Reihen (2 … 5)
+    pub rows: f64,
+    /// Höhe der vorderen Reihe in % der ganzen Höhe
+    pub low: f64,
+    /// Fächer je Reihe, die vordere zuerst
+    pub cols: [f64; 5],
+}
+impl Default for StepOpts {
+    fn default() -> Self {
+        StepOpts { rows: 3.0, low: 45.0, cols: [2.0, 3.0, 4.0, 4.0, 4.0] }
+    }
+}
+pub struct StepPlan {
+    /// je Reihe, vorne zuerst: Fächer, Höhe der Wände über dem Tisch, Breite eines Fachs
+    pub rows: Vec<(usize, f64, f64)>,
+    /// Tiefe eines Fachs
+    pub depth: f64,
+}
+pub fn steps_plan(o: &BoxOptions) -> StepPlan {
+    let k = o.steps.clone().unwrap_or_default();
+    let t = mx(0.1, o.t);
+    let (w, d, h) = outer_size(o);
+    let whole = |v: f64, lo: f64, hi: f64| if v.is_finite() { js_round(v).clamp(lo, hi) } else { lo };
+    let n = whole(k.rows, 2.0, 5.0) as usize;
+    let pct = if k.low.is_finite() { k.low.clamp(10.0, 90.0) } else { 45.0 };
+    // die Front muss hoch genug für ihre Zinken sein und niedriger als die Rückwand
+    let lo = mn(mx(h * pct / 100.0, 4.0 * t + 2.0), 0.9 * h);
+    let rows = (0..n)
+        .map(|i| {
+            let c = whole(k.cols[i], 1.0, 12.0);
+            (c as usize, lo + (h - lo) * i as f64 / (n - 1) as f64, (w - 2.0 * t - (c - 1.0) * t) / c)
+        })
+        .collect();
+    StepPlan { rows, depth: (d - 2.0 * t - (n - 1) as f64 * t) / n as f64 }
+}
+
+fn steps_panels(o: &BoxOptions) -> Vec<Panel> {
+    let pl = steps_plan(o);
+    let t = mx(0.1, o.t);
+    let (w, d, h) = outer_size(o);
+    let n = pl.rows.len();
+    let lo = pl.rows[0].1;
+    // Gehäuse wie beim Sichtlagerkasten, die Seiten in Stufen statt schräg
+    let body = BoxOptions { inner: false, w, d, h, kind: Some("bin".into()), file_low: Some(100.0 * lo / h), file_cut: Some("straight".into()), hang: None, card_on: None, ..o.clone() };
+    let mut ps = raw_panels(&body);
+    // Anfang der Reihe i; die Zwischenwand i steht davor
+    let start = |i: usize| t + i as f64 * (pl.depth + t);
+    let near = |q: &Pt2, x: f64, y: f64| (q.x - x).abs() < 1e-6 && (q.y - y).abs() < 1e-6;
+    // Zapfen der Zwischenwände in den Seiten: in der Mitte der niedrigeren Reihe davor
+    let side_tab = |i: usize| { let m = pl.rows[i - 1].1 - t; (t + 0.3 * m, t + 0.7 * m) };
+    for name in ["left", "right"] {
+        let pn = find(&mut ps, name);
+        if let Some(i) = pn.pts.iter().position(|q| near(q, d - t, h)) {
+            let stairs: Vec<Pt2> = (1..n).rev().flat_map(|i| { let y = start(i) - t; [p(y, pl.rows[i].1), p(y, pl.rows[i - 1].1)] }).collect();
+            pn.pts.splice(i + 1..i + 1, stairs);
+        }
+        pn.holes = Some((1..n).map(|i| { let (a, b) = side_tab(i); rect(start(i) - t, a, start(i), b) }).collect());
+    }
+    // Trennwände einer Reihe: ihre vorderen Zapfen sitzen in der Wand davor unten, die hinteren in der Wand dahinter oben –
+    // so treffen sich die Zapfen zweier Reihen in derselben Wand nie. Maße über dem Boden
+    let front_tab = |i: usize| { let m = pl.rows[i.max(1) - 1].1 - t; (0.12 * m, 0.4 * m) };
+    let back_tab = |i: usize| { let m = pl.rows[i].1 - t; (0.6 * m, 0.88 * m) };
+    let xs = |i: usize| { let (c, _, cw) = pl.rows[i]; (1..c).map(move |k| t + k as f64 * cw + (k - 1) as f64 * t) };
+    let slots = |i: usize, (a, b): (f64, f64)| -> Vec<Vec<Pt2>> { xs(i).map(|x| rect(x, t + a, x + t, t + b)).collect() };
+    find(&mut ps, "front").holes = Some(slots(0, front_tab(0)));
+    find(&mut ps, "back").holes = Some(slots(n - 1, back_tab(n - 1)));
+    let wi = w - 2.0 * t;
+    let foot = mn(wi / 5.0, 25.0);
+    let feet = [t + wi * 0.25 - foot / 2.0, t + wi * 0.75 - foot / 2.0];
+    find(&mut ps, "bottom").holes = Some((1..n).flat_map(|i| feet.map(|x| rect(x, start(i) - t, x + foot, start(i)))).collect());
+    for i in 1..n {
+        let hh = pl.rows[i].1;
+        let (a, b) = side_tab(i);
+        let mut pts = vec![p(t, t)];
+        for x in feet {
+            pts.extend([p(x, t), p(x, 0.0), p(x + foot, 0.0), p(x + foot, t)]);
+        }
+        pts.extend([p(w - t, t), p(w - t, a), p(w, a), p(w, b), p(w - t, b), p(w - t, hh), p(t, hh), p(t, b), p(0.0, b), p(0.0, a), p(t, a)]);
+        let mut holes = slots(i, front_tab(i));
+        holes.extend(slots(i - 1, back_tab(i - 1)));
+        ps.push(Panel { holes: Some(holes), at: Some(across(0.0, start(i) - t, 0.0)), ..panel("stepWall", w, hh, pts) });
+    }
+    for i in 0..n {
+        let hh = pl.rows[i].1 - t;
+        let ((a, b), (e, f)) = (front_tab(i), back_tab(i));
+        let (y0, y1) = (t, t + pl.depth);
+        let pts = vec![p(y0, 0.0), p(y1, 0.0), p(y1, e), p(y1 + t, e), p(y1 + t, f), p(y1, f), p(y1, hh), p(y0, hh), p(y0, b), p(0.0, b), p(0.0, a), p(y0, a)];
+        for x in xs(i) {
+            ps.push(Panel { at: Some(along(x, start(i) - t, t)), ..panel("stepDiv", y1 + t, hh, pts.clone()) });
+        }
+    }
+    ps
 }
 
 fn caddy_panels(o: &BoxOptions) -> Vec<Panel> {
@@ -5350,6 +5454,59 @@ pub(crate) mod tests {
                 }
             }
         }
+    }
+
+    /// the organizer in steps: every row higher than the one in front, no two parts in the same place, every tab in a
+    /// slot, wood under every step and nothing above it, and every compartment free
+    #[test]
+    fn steps_rise_to_the_back_and_fit_together() {
+        for (rows, low, cols, t, inner) in [(3.0, 45.0, [2.0, 3.0, 4.0, 4.0, 4.0], 3.0, false), (2.0, 10.0, [1.0, 1.0, 9.0, 9.0, 9.0], 3.0, true), (5.0, 90.0, [4.0; 5], 4.0, false), (4.0, 60.0, [1.0, 6.0, 1.0, 5.0, 2.0], 6.0, false)] {
+            let o = BoxOptions { w: 220.0, d: 140.0, h: 110.0, inner, t, finger: 12.0, kind: Some("steps".into()), steps: Some(StepOpts { rows, low, cols }), ..Default::default() };
+            let tag = format!("{rows} {low} {t}");
+            let (w, d, h) = outer_size(&o);
+            let pl = steps_plan(&o);
+            let n = rows as usize;
+            assert_eq!(pl.rows.len(), n, "{tag}");
+            assert!(pl.rows.windows(2).all(|a| a[1].1 > a[0].1 + 1.0) && (pl.rows[n - 1].1 - h).abs() < 1e-9, "{tag}");
+            let ps = raw_panels(&o);
+            let count = |name: &str| ps.iter().filter(|p| p.name == name).count();
+            let divs: usize = pl.rows.iter().map(|r| r.0 - 1).sum();
+            assert_eq!((count("stepWall"), count("stepDiv"), ps.len()), (n - 1, divs, 5 + n - 1 + divs), "{tag}");
+            for pn in &ps {
+                assert!(pinched(&pn.pts).is_none(), "{tag}: {} pinched", pn.name);
+                assert!(pn.pts.iter().all(|q| q.x > -1e-9 && q.x < pn.w + 1e-9 && q.y > -1e-9 && q.y < pn.h + 1e-9), "{tag}: {}", pn.name);
+                // wood of at least 1.5 mm between two slots of a wall
+                let bb: Vec<[f64; 4]> = pn.holes.iter().flatten().map(|h| h.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, q| [b[0].min(q.x), b[1].min(q.y), b[2].max(q.x), b[3].max(q.y)])).collect();
+                for (i, a) in bb.iter().enumerate() {
+                    for b in &bb[..i] {
+                        assert!((a[0] - b[2]).max(b[0] - a[2]).max(a[1] - b[3]).max(b[1] - a[3]) > 1.5, "{tag}: slots of {} touch", pn.name);
+                    }
+                }
+            }
+            let start = |i: usize| t + i as f64 * (pl.depth + t);
+            for k in 0..60 {
+                let z = h * (k as f64 + 0.37) / 60.0;
+                for j in 0..90 {
+                    let y = d * (j as f64 + 0.37) / 90.0;
+                    // the row this place belongs to: the wall in front of a row counts as that row
+                    let row = (0..n).rev().find(|&i| i == 0 || y > start(i) - t).unwrap();
+                    let top = if y > d - t { h } else { pl.rows[row].1 };
+                    for i in 0..130 {
+                        let x = w * (i as f64 + 0.37) / 130.0;
+                        let own = owners_at(&ps, [x, y, z], t);
+                        assert!(own.len() < 2, "{tag}: {:?} share {:?}", own.iter().map(|&i| &ps[i].name).collect::<Vec<_>>(), [x, y, z]);
+                        let (c, _, cw) = pl.rows[row];
+                        let cell = (x - t).rem_euclid(cw + t);
+                        let free = z > t && x > t && x < w - t && cell < cw && c > 0 && y > start(row) && y < start(row) + pl.depth;
+                        assert_eq!(own.is_empty(), free || z > top, "{tag}: at {:?}: {:?}", [x, y, z], own.first().map(|&i| &ps[i].name));
+                    }
+                }
+            }
+        }
+        // odd values are put right
+        let o = BoxOptions { w: 220.0, d: 140.0, h: 110.0, t: 3.0, finger: 12.0, kind: Some("steps".into()), steps: Some(StepOpts { rows: f64::NAN, low: f64::NAN, cols: [f64::NAN; 5] }), ..Default::default() };
+        assert_eq!(steps_plan(&o).rows.iter().map(|r| r.0).collect::<Vec<_>>(), [1, 1]);
+        assert_eq!(raw_panels(&o).len(), 6);
     }
 
     /// the insert with holes: nothing overlaps, a rod stands on the floor through both plates up to the lid without touching

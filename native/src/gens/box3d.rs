@@ -403,8 +403,8 @@ fn build(panels: &[Panel], t: f64, explode: f64, open: &[f64]) -> (Vec<Face>, V3
     (faces, center, len(sub(b, a)) / 2.0 * (1.0 + explode * 0.6), [lo, hi])
 }
 
-/// Teile, die lose in der Kiste stehen (Einsatz mit Fächern oder Löchern)
-const INNER: [&str; 4] = ["insX", "insY", "rackPlate", "rackSide"];
+/// Teile, die in der Kiste stehen (Einsatz mit Fächern oder Löchern, Wände des Stufen-Organizers)
+const INNER: [&str; 6] = ["insX", "insY", "rackPlate", "rackSide", "stepWall", "stepDiv"];
 
 /// fertige Flächen einer Kiste (Box3dScene der App)
 pub struct Scene3 {
@@ -635,6 +635,19 @@ impl Scene3 {
         if let Some(i) = list.iter().position(|(f, vp, ..)| wall(f, level(vp))) {
             let late = list.split_off(i);
             let (inner, rest): (Vec<_>, Vec<_>) = late.into_iter().partition(|(f, ..)| INNER.contains(&name(f)));
+            // Stufen-Organizer: Reihe für Reihe von hinten nach vorne, sonst schienen die Trennwände durch die Zwischenwände
+            let step = |f: &Face| name(f).starts_with("step");
+            let (mut steps, far): (Vec<_>, Vec<_>) = list.into_iter().partition(|(f, ..)| step(f));
+            let (more, inner): (Vec<_>, Vec<_>) = inner.into_iter().partition(|(f, ..)| step(f));
+            steps.extend(more);
+            let row = |f: &Face| {
+                let of = self.faces.iter().filter(|g| g.panel == f.panel).flat_map(|g| g.pts.iter().flatten());
+                let (n, y) = of.fold((0.0, 0.0), |(n, y), q| (n + 1.0, y + q[1]));
+                y / f64::max(n, 1.0) * cy
+            };
+            steps.sort_by_cached_key(|(f, ..)| std::cmp::Reverse((row(f) * 100.0).round() as i64));
+            list = far;
+            list.extend(steps);
             list.extend(inner);
             list.extend(rest);
         }
@@ -1029,6 +1042,22 @@ fn outline(m: &mut egui::Mesh, pts: &[Pos2], s: Stroke) {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// the organizer in steps is painted row by row from the back: a divider never over the wall in front of it
+    #[test]
+    fn steps_are_painted_row_by_row() {
+        let o: crate::boxgen::BoxOptions = serde_json::from_value(json!({ "w": 200, "d": 130, "h": 110, "t": 3, "finger": 10, "kerf": 0, "lid": false, "inner": false, "type": "steps" })).unwrap();
+        let ps = crate::boxgen::box_panels(&o);
+        let sc = Scene3::new(&serde_json::to_value(&ps).unwrap(), 3.0, 0.0);
+        let all = sc.project(-0.6, 0.55, 1.0, 100.0, 100.0);
+        assert_eq!(all.len(), sc.faces.len());
+        let ys: Vec<f64> = all.iter().filter(|f| ps[f.panel].name.starts_with("step")).map(|f| { let p = &ps[f.panel]; p.at.unwrap().o[1] + if p.name == "stepDiv" { p.w / 2.0 } else { 1.5 } }).collect();
+        assert!(ys.len() > 50 && ys.windows(2).all(|a| a[0] >= a[1] - 0.2), "{ys:?}");
+        let last = all.iter().rposition(|f| ps[f.panel].name.starts_with("step")).unwrap();
+        for (n, k) in [("front", 2), ("right", 2), ("back", 0), ("left", 0), ("bottom", 0)] {
+            assert_eq!(all[last..].iter().filter(|f| ps[f.panel].name == n && !f.edge).count(), k, "{n}");
+        }
+    }
 
     /// in the simple pictures nothing of the insert is painted over the walls on the near side
     #[test]
