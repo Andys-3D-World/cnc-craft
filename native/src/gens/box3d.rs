@@ -403,6 +403,9 @@ fn build(panels: &[Panel], t: f64, explode: f64, open: &[f64]) -> (Vec<Face>, V3
     (faces, center, len(sub(b, a)) / 2.0 * (1.0 + explode * 0.6), [lo, hi])
 }
 
+/// Teile, die lose in der Kiste stehen (Einsatz mit Fächern oder Löchern)
+const INNER: [&str; 4] = ["insX", "insY", "rackPlate", "rackSide"];
+
 /// fertige Flächen einer Kiste (Box3dScene der App)
 pub struct Scene3 {
     faces: Vec<Face>,
@@ -620,6 +623,21 @@ impl Scene3 {
             .collect();
         // weiter weg zuerst; gleich weit: Reihenfolge bleibt (stabil wie sort im Fenster)
         list.sort_by(|a, b| b.2.partial_cmp(&a.2).unwrap_or(std::cmp::Ordering::Equal));
+        // Was innen steht, kommt vor die Wände auf der Seite des Betrachters: nach der Tiefe allein landeten kleine
+        // Kanten (Löcher, Zapfen) des Einsatzes auf der Vorderwand
+        let name = |f: &Face| self.names.get(f.panel).map_or("", |n| n.0.as_str());
+        let wall = |f: &Face, d: f64| elev >= 0.0 && d < 0.0 && !f.edge && matches!(name(f), "front" | "back" | "left" | "right");
+        let level = |vp: &[Vec<V3>]| {
+            // Tiefe ohne den Anteil der Höhe: liegt die Wand vor der Mitte der Kiste?
+            let (n, sum) = vp.iter().flatten().fold((0.0, 0.0), |(n, s), q| (n + 1.0, s + q[1] * se + q[2] * ce));
+            sum / f64::max(n, 1.0)
+        };
+        if let Some(i) = list.iter().position(|(f, vp, ..)| wall(f, level(vp))) {
+            let late = list.split_off(i);
+            let (inner, rest): (Vec<_>, Vec<_>) = late.into_iter().partition(|(f, ..)| INNER.contains(&name(f)));
+            list.extend(inner);
+            list.extend(rest);
+        }
         let px = |r: Vec<V3>| -> Vec<[f64; 2]> { r.into_iter().map(|q| [w / 2.0 + q[0] * s, h / 2.0 - q[1] * s]).collect() };
         list.into_iter()
             .map(|(f, vp, _, shade)| Shown { edge: f.edge, shade, panel: f.panel, uv: f.uv.clone(), rings: vp.into_iter().map(px).collect(), marks: f.marks.iter().map(|r| px(r.iter().map(|q| view(*q)).collect())).collect() })
@@ -1011,6 +1029,28 @@ fn outline(m: &mut egui::Mesh, pts: &[Pos2], s: Stroke) {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// in the simple pictures nothing of the insert is painted over the walls on the near side
+    #[test]
+    fn inserts_stay_behind_the_near_walls() {
+        for more in [json!({ "rack": [14, 6, 45] }), json!({ "insCols": 3, "insRows": 2 })] {
+            let mut o = json!({ "w": 150, "d": 110, "h": 60, "t": 3, "finger": 10, "kerf": 0, "lid": false, "inner": false, "type": "open" });
+            o.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            let o: crate::boxgen::BoxOptions = serde_json::from_value(o).unwrap();
+            let ps = serde_json::to_value(crate::boxgen::box_panels(&o)).unwrap();
+            let sc = Scene3::new(&ps, 3.0, 0.0);
+            let all = sc.project(-0.6, 0.55, 1.0, 100.0, 100.0);
+            assert_eq!(all.len(), sc.faces.len());
+            let name = |f: &Shown| sc.names[f.panel].0.as_str();
+            let last = all.iter().rposition(|f| INNER.contains(&name(f))).unwrap();
+            for n in ["front", "right"] {
+                assert_eq!(all[last..].iter().filter(|f| name(f) == n && !f.edge).count(), 2, "{n}");
+            }
+            for n in ["back", "left", "bottom"] {
+                assert_eq!(all[last..].iter().filter(|f| name(f) == n && !f.edge).count(), 0, "{n}");
+            }
+        }
+    }
 
     /// the closure: the ear on the lid turns with the lid, the pin comes out, the ear on the box stays
     #[test]

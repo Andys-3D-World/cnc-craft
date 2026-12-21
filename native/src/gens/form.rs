@@ -77,7 +77,7 @@ fn icon(key: &str) -> &'static str {
         "grid" => "grid",
         "template" => "shapeLib",
         "symbols" => "heart",
-        "insert" => "grid",
+        "insert" | "inlay" => "grid",
         "case" => "screw",
         "openings" => "hole",
         "caddy" => "grid",

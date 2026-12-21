@@ -166,6 +166,9 @@ pub struct BoxOptions {
     /// nur innen: Gesamthöhe der Schatzkiste, wenn ihr Unterteil gebaut wird
     #[serde(skip)]
     pub lid_top: Option<f64>,
+    /// Einsatz mit Löchern statt Fächern: Loch-Ø, Steg dazwischen und Höhe (0 = von selbst) in mm
+    #[serde(default)]
+    pub rack: Option<[f64; 3]>,
     /// Verschluss vorne (LOCK_KINDS): Ø von Schlossbügel oder Stift in mm, 0 = keiner
     #[serde(default)]
     pub lock: Option<f64>,
@@ -1174,7 +1177,10 @@ fn raw_panels(o: &BoxOptions) -> Vec<Panel> {
         let ramps = dice_ramps(&mut panels, t, f);
         panels.extend(ramps);
     }
-    panels.extend(insert_panels(o, &ty, w, d, h, t));
+    match rack_in(o, &ty, w, d, h, t) {
+        Some(r) => panels.extend(rack_panels(&r, t)),
+        None => panels.extend(insert_panels(o, &ty, w, d, h, t)),
+    }
     panels.extend(lift_panels(o, &ty, w, d, h, t));
     add_side_grips(&mut panels, o, &ty, w, d, h, t);
     if let Some(l) = &locked {
@@ -1759,28 +1765,14 @@ fn even_cells(n: usize, cell: f64, t: f64) -> Option<Vec<f64>> {
 fn insert_panels(o: &BoxOptions, ty: &str, w: f64, d: f64, h: f64, t: f64) -> Vec<Panel> {
     let n = |v: Option<f64>| mx(1.0, mn(10.0, js_round(v.unwrap_or(1.0)))) as usize;
     let (cols, rows) = (n(o.ins_cols), n(o.ins_rows));
-    let Some(room) = free_height(o, ty, w, d, h, t) else { return vec![] };
     if cols < 2 && rows < 2 {
         return vec![];
     }
-    let c = INS_AIR;
-    // unter dem Tablett: nur bis an seinen Boden, links und rechts stehen seine Auflagen
-    let lift = lift_in(o, ty, w, d, h, t);
-    let liner = ins_liner(ty, t);
-    let side = lift.as_ref().map_or(liner, |l| l.side);
-    let room = lift.map_or(room, |l| l.under);
-    // Grifflöcher in den Seiten: der Einsatz endet darunter, sonst stoßen die Finger an seine Wände
-    let room = match side_grip_in(o, ty, w, d, h, t) {
-        Some(SideGrip::Hole { z0, .. }) => mn(room, z0 - t - 1.5),
-        _ => room,
-    };
+    let Some(InsSpace { side, room, di, lx, ly, .. }) = ins_space(o, ty, w, d, h, t) else { return vec![] };
     let hh = match o.ins_h {
         Some(v) if v > 0.0 => mn(v, room - 0.5),
         _ => room - 0.5,
     };
-    // Aufhängung: die Schraubenköpfe stehen hinten in die Kiste, der Einsatz wird dort 6 mm kürzer
-    let (di, head) = (d - 2.0 * t - liner, mx(0.0, ins_head(o) - liner));
-    let (lx, ly) = (w - 2.0 * t - 2.0 * side - 2.0 * c, di - 2.0 * c - head);
     if hh < 3.0 * t || lx < 6.0 * t || ly < 6.0 * t {
         return vec![];
     }
@@ -1805,6 +1797,105 @@ fn insert_panels(o: &BoxOptions, ty: &str, w: f64, d: f64, h: f64, t: f64) -> Ve
         for (org, w, pts) in line.pieces(&here.v[i], &|j| here.has_h(j, i)) {
             out.push(Panel { at: Some(along(t + side + INS_AIR + x - s, t + INS_AIR + org, t)), ..panel("insY", w, hh, pts) });
         }
+    }
+    out
+}
+
+/// der Platz für einen losen Einsatz in der Kiste
+struct InsSpace {
+    /// so viel steht links und rechts schon innen (Auflagen des Tabletts, Platten beim Schiebedeckel)
+    side: f64,
+    /// Höhe über dem Boden, bis zu der der Einsatz reichen darf
+    room: f64,
+    /// Höhe über dem Boden, die über dem Einsatz frei ist (bis zum Deckel oder Tablett)
+    clear: f64,
+    /// Innentiefe ohne die Platte hinten beim Schiebedeckel
+    di: f64,
+    /// Größe des Einsatzes
+    lx: f64,
+    ly: f64,
+}
+fn ins_space(o: &BoxOptions, ty: &str, w: f64, d: f64, h: f64, t: f64) -> Option<InsSpace> {
+    let room = free_height(o, ty, w, d, h, t)?;
+    let c = INS_AIR;
+    // unter dem Tablett: nur bis an seinen Boden, links und rechts stehen seine Auflagen
+    let lift = lift_in(o, ty, w, d, h, t);
+    let liner = ins_liner(ty, t);
+    let side = lift.as_ref().map_or(liner, |l| l.side);
+    let clear = lift.map_or(room, |l| l.under);
+    // Grifflöcher in den Seiten: der Einsatz endet darunter, sonst stoßen die Finger an seine Wände
+    let room = match side_grip_in(o, ty, w, d, h, t) {
+        Some(SideGrip::Hole { z0, .. }) => mn(clear, z0 - t - 1.5),
+        _ => clear,
+    };
+    // Aufhängung: die Schraubenköpfe stehen hinten in die Kiste, der Einsatz wird dort 6 mm kürzer
+    let (di, head) = (d - 2.0 * t - liner, mx(0.0, ins_head(o) - liner));
+    Some(InsSpace { side, room, clear, di, lx: w - 2.0 * t - 2.0 * side - 2.0 * c, ly: di - 2.0 * c - head })
+}
+
+/// Einsatz mit Löchern: zwei gleiche Lochplatten übereinander, links und rechts je eine Seitenplatte. Was hineingesteckt
+/// wird, steht auf dem Boden der Kiste und wird oben und unten gerade gehalten
+pub struct Rack {
+    /// Löcher nebeneinander und hintereinander, Loch-Ø
+    pub cols: usize,
+    pub rows: usize,
+    pub dia: f64,
+    /// Höhe des Einsatzes
+    pub h: f64,
+    /// so lang dürfen die Teile höchstens sein (Boden bis Deckel oder Tablett; None: oben offen)
+    pub long: Option<f64>,
+    side: f64,
+    lx: f64,
+    ly: f64,
+    /// Unterkanten der beiden Lochplatten über dem Boden
+    z: [f64; 2],
+}
+pub fn rack_plan(o: &BoxOptions) -> Option<Rack> {
+    let b = room_box(o)?;
+    let (w, d, h) = outer_size(&b);
+    rack_in(&b, &type_of(&b), w, d, h, mx(0.1, o.t))
+}
+fn rack_in(o: &BoxOptions, ty: &str, w: f64, d: f64, h: f64, t: f64) -> Option<Rack> {
+    let [dia, web, tall] = o.rack.filter(|r| r.iter().all(|v| v.is_finite()) && r[0] >= 2.0)?;
+    let web = mx(1.5, web);
+    let sp = ins_space(o, ty, w, d, h, t)?;
+    let top = sp.room - 0.5;
+    // von selbst: gut die Hälfte der Höhe, damit die Teile zum Greifen herausstehen
+    let hh = if tall > 0.0 { mn(tall, top) } else { mn(top, mx(4.0 * t + 14.0, mn(45.0, 0.6 * top))) };
+    // unten und über der oberen Platte bleibt Holz neben den Schlitzen, dazwischen mindestens 8 mm Abstand
+    let e = mx(t, 3.0);
+    let z = [e, hh - e - t];
+    let n = |l: f64| mn(30.0, ((l - web) / (dia + web) + 1e-9).floor());
+    let (nx, ny) = (n(sp.lx - 2.0 * t), n(sp.ly));
+    // oben offen (auch das Unterteil der Schatzkiste: der runde Deckel ist innen höher)
+    let lidded = ty != "open" || stack_rim(o, ty) || lift_in(o, ty, w, d, h, t).is_some();
+    (z[1] - z[0] - t >= 8.0 && nx >= 1.0 && ny >= 1.0 && sp.ly >= 20.0).then(|| Rack { cols: nx as usize, rows: ny as usize, dia, h: hh, long: lidded.then_some(sp.clear), side: sp.side, lx: sp.lx, ly: sp.ly, z })
+}
+fn rack_panels(r: &Rack, t: f64) -> Vec<Panel> {
+    let Rack { side, lx, ly, dia, .. } = *r;
+    let wi = lx - 2.0 * t;
+    let (x0, y0) = (t + side + INS_AIR, t + INS_AIR);
+    // Zapfen links und rechts an den Lochplatten
+    let n = mx(2.0, (ly / 60.0).round()) as usize;
+    let tw = mn(12.0, ly / 5.0);
+    let tabs: Vec<[f64; 2]> = (0..n).map(|k| ly * (k as f64 + 0.5) / n as f64).map(|c| [c - tw / 2.0, c + tw / 2.0]).collect();
+    let mut pts = vec![p(t, 0.0), p(t + wi, 0.0)];
+    for [a, b] in &tabs {
+        pts.extend([p(t + wi, *a), p(lx, *a), p(lx, *b), p(t + wi, *b)]);
+    }
+    pts.extend([p(t + wi, ly), p(t, ly)]);
+    for [a, b] in tabs.iter().rev() {
+        pts.extend([p(t, *b), p(0.0, *b), p(0.0, *a), p(t, *a)]);
+    }
+    // Löcher mit überall gleichen Stegen
+    let at = |l: f64, n: usize| { let g = (l - n as f64 * dia) / (n as f64 + 1.0); move |i: usize| g + dia / 2.0 + i as f64 * (dia + g) };
+    let (cx, cy) = (at(wi, r.cols), at(ly, r.rows));
+    let seg = if dia < 12.0 { 32 } else { 64 };
+    let holes: Vec<Vec<Pt2>> = (0..r.rows).flat_map(|j| (0..r.cols).map(move |i| (i, j))).map(|(i, j)| circle(t + cx(i), cy(j), dia / 2.0, seg)).collect();
+    let mut out: Vec<Panel> = r.z.iter().map(|z| Panel { holes: Some(holes.clone()), at: Some(flat(x0, y0, t + z)), ..panel("rackPlate", lx, ly, pts.clone()) }).collect();
+    let slots: Vec<Vec<Pt2>> = r.z.iter().flat_map(|z| tabs.iter().map(move |[a, b]| rect(*a, *z, *b, z + t))).collect();
+    for x in [x0, x0 + lx - t] {
+        out.push(Panel { holes: Some(slots.clone()), at: Some(along(x, y0, t)), ..panel("rackSide", ly, r.h, rect(0.0, 0.0, ly, r.h)) });
     }
     out
 }
@@ -5259,6 +5350,68 @@ pub(crate) mod tests {
                 }
             }
         }
+    }
+
+    /// the insert with holes: nothing overlaps, a rod stands on the floor through both plates up to the lid without touching
+    /// anything, and there is wood between the holes everywhere
+    #[test]
+    fn rack_holds_rods_upright() {
+        for kind in ["open", "closed", "lidbox", "pulltop", "hingetop", "slide", "chest", "kit"] {
+            for (t, dia, web, extra) in [(3.0, 8.0, 4.0, 0), (4.0, 14.9, 3.0, 1), (3.0, 3.5, 6.0, 2)] {
+                let lift = LiftOpts { size: "full".into(), h: 25.0, ..Default::default() };
+                let o = BoxOptions { w: 180.0, d: 120.0, h: if matches!(kind, "chest" | "kit") { 220.0 } else { 110.0 }, t, finger: 10.0, lid: kind == "closed", kind: Some(kind.into()), top: (kind == "kit").then(|| "lift".into()), toph: (kind == "kit").then_some(80.0),
+                    rack: Some([dia, web, 0.0]), ins_cols: Some(3.0), hang: (extra == 1).then_some(8.0), side_grip: (extra == 1).then(|| "hole".into()), lift: (extra == 2).then_some(lift), ..Default::default() };
+                let r = rack_plan(&o).unwrap_or_else(|| panic!("{kind} {t}: no room"));
+                let ps = raw_panels(&o);
+                let plates: Vec<&Panel> = ps.iter().filter(|p| p.name == "rackPlate").collect();
+                assert_eq!((plates.len(), ps.iter().filter(|p| p.name == "rackSide").count()), (2, 2), "{kind}");
+                assert!(!ps.iter().any(|p| p.name == "insX"), "holes instead of compartments");
+                assert_eq!(plates[0].holes.as_ref().unwrap().len(), r.cols * r.rows);
+                assert_eq!(plates[0].holes, plates[1].holes);
+                let solid: Vec<Panel> = ps.iter().filter(|p| p.wrap.is_none()).cloned().collect();
+                let a = plates[0].at.unwrap().o;
+                let floor = a[2] - r.z[0];
+                for k in 0..45 {
+                    let z = floor - t + (r.h + 2.0 * t) * (k as f64 + 0.37) / 45.0;
+                    for j in 0..100 {
+                        for i in 0..150 {
+                            let q = [180.0 * (i as f64 + 0.37) / 150.0, 120.0 * (j as f64 + 0.37) / 100.0, z];
+                            let own = owners_at(&solid, q, t);
+                            assert!(own.len() < 2, "{kind} t{t}: {:?} share {q:?}", own.iter().map(|&i| &solid[i].name).collect::<Vec<_>>());
+                        }
+                    }
+                }
+                let up = r.long.unwrap_or(r.h + 10.0);
+                let hs = plates[0].holes.as_ref().unwrap();
+                for h in hs {
+                    let n = h.len() as f64;
+                    let (cx, cy) = (h.iter().map(|q| q.x).sum::<f64>() / n, h.iter().map(|q| q.y).sum::<f64>() / n);
+                    for k in 0..30 {
+                        let z = floor + up * (k as f64 + 0.5) / 30.0;
+                        for b in 0..8 {
+                            let b = b as f64 * PI / 4.0;
+                            let q = [a[0] + cx + (dia / 2.0 - 0.1) * b.cos(), a[1] + cy + (dia / 2.0 - 0.1) * b.sin(), z];
+                            let own = owners_at(&solid, q, t);
+                            assert!(own.is_empty(), "{kind} t{t}: rod hits {} at {q:?}", solid[own[0]].name);
+                        }
+                    }
+                    for g in hs.iter().filter(|g| !std::ptr::eq(*g, h)) {
+                        let (gx, gy) = (g.iter().map(|q| q.x).sum::<f64>() / n, g.iter().map(|q| q.y).sum::<f64>() / n);
+                        assert!(hypot2(gx - cx, gy - cy) >= dia + web - 1e-6);
+                    }
+                    assert!(cx - dia / 2.0 >= t + web - 1e-6 && cx + dia / 2.0 <= plates[0].w - t - web + 1e-6);
+                    assert!(cy - dia / 2.0 >= web - 1e-6 && cy + dia / 2.0 <= plates[0].h - web + 1e-6);
+                }
+            }
+        }
+        // too low, too big a hole, or a box without room for an insert: nothing, and then the compartments as before
+        let o = BoxOptions { w: 120.0, d: 80.0, h: 60.0, t: 3.0, finger: 10.0, kind: Some("open".into()), ins_cols: Some(3.0), ..Default::default() };
+        for (kind, h, dia) in [("open", 20.0, 8.0), ("open", 60.0, 90.0), ("tray", 60.0, 8.0), ("open", 60.0, 0.0)] {
+            let b = BoxOptions { kind: Some(kind.into()), h, ..o.clone() };
+            assert!(raw_panels(&BoxOptions { rack: Some([dia, 4.0, 0.0]), ..b.clone() }) == raw_panels(&b), "{kind} {h} {dia}");
+        }
+        assert_eq!(rack_plan(&BoxOptions { rack: Some([8.0, 4.0, 33.0]), ..o.clone() }).unwrap().h, 33.0);
+        assert!(rack_plan(&BoxOptions { rack: Some([8.0, 4.0, 0.0]), ..o }).unwrap().long.is_none());
     }
 
     /// the closure: both ears and the pin fit without touching anything, the holes are in one line, and the lid with its
