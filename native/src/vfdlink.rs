@@ -177,9 +177,21 @@ mod tests {
         assert!(matches!(wait(&l), Reply::Dir("stop", Ok(()))));
         l.send(Cmd::Status, Box::new(|| {}));
         assert!(matches!(wait(&l), Reply::Status(Ok(_))));
+        // der große Stopp hält den Umrichter mit an, auch wenn keine Steuerung verbunden ist
+        l.send(Cmd::Dir("fwd"), Box::new(|| {}));
+        assert!(matches!(wait(&l), Reply::Dir("fwd", Ok(()))));
+        let mut t = crate::slots::tests::app();
+        t.app.vfd.connected = true;
+        t.app.machine_stop();
+        let t0 = std::time::Instant::now();
+        while dev.lock().unwrap().writes.last() != Some(&(0x2000, 0x01)) {
+            assert!(t0.elapsed() < Duration::from_secs(5), "{:?}", dev.lock().unwrap().writes);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        t.app.vfd.connected = false;
         l.send(Cmd::Disconnect, Box::new(|| {}));
         assert!(matches!(wait(&l), Reply::Disconnected));
-        assert_eq!(dev.lock().unwrap().writes, vec![(0x2001, 20000), (0x2000, 0x12), (0x2000, 0x01), (0x2000, 0x01)]);
+        assert_eq!(dev.lock().unwrap().writes, vec![(0x2001, 20000), (0x2000, 0x12), (0x2000, 0x01), (0x2000, 0x12), (0x2000, 0x01), (0x2000, 0x01)]);
         // danach wieder ohne Verbindung
         l.send(Cmd::Speed(1000.0), Box::new(|| {}));
         assert!(matches!(wait(&l), Reply::Speed(_, Err(_))));

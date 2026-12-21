@@ -476,7 +476,7 @@ impl Pio {
     /// sendAndWait (machine.ts): Zeile schicken, auf "ok"/"error" mit derselben Nummer warten
     pub fn send_and_wait(&self, line: &str, timeout_ms: f64, quiet: bool) -> Ack {
         if !quiet {
-            self.log(format!("> {line}"));
+            self.log(format!("> {}", crate::mach::mask_typed(line)));
         }
         let flush0 = self.w.inner.lock().map(|i| i.flushes).unwrap_or(0);
         // Kommt der Stopp genau jetzt, geht die Zeile nicht mehr hinaus. Aufräum-Zeilen nach einem Stopp sind erlaubt

@@ -468,7 +468,7 @@ impl App {
 
     /// Bild als Gravur-Form einfügen (insert_engrave_image), den Objekt-Reiter zeigen und wie die App gleich das
     /// Fenster „Bildgravur“ öffnen
-    fn insert_engrave_image(&mut self, ctx: &egui::Context, name: &str, bytes: &[u8]) {
+    pub(crate) fn insert_engrave_image(&mut self, ctx: &egui::Context, name: &str, bytes: &[u8]) {
         let w = 100f64.min(20f64.max(self.project.bed[0] / 2.0 - 10.0));
         let made = picture::load(bytes, picture::MAX_PX).and_then(|l| picture::create_shape(name, &l, w, 10.0, 10.0, &mut self.ed.seed));
         let (mut shape, src) = match made {

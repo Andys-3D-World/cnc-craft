@@ -242,7 +242,7 @@ impl Generator for LetterTopper {
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
         let (tx, o) = (c.tx, &mut self.o);
         super::form::card(ui, c.tx, "text");
-        super::form::wide(ui, "text", |ui| ui.add(egui::TextEdit::singleline(&mut o.text).char_limit(80).font(egui::FontId::proportional(16.0)).desired_width(super::form::FULL)));
+        super::form::wide(ui, "text", |ui| ui.add(crate::theme::line(&mut o.text).char_limit(80).font(egui::FontId::proportional(16.0)).desired_width(super::form::FULL)));
         ui.label("");
         ui.horizontal(|ui| {
             super::say_menu(ui, tx, &mut o.text, 80);

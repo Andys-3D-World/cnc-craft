@@ -631,7 +631,7 @@ impl App {
             ui.add_space(6.0);
             egui::Grid::new("place-grid").num_columns(2).spacing(vec2(8.0, 5.0)).show(ui, |ui| {
                 ui.label(tx.t("place.name"));
-                ui.add(egui::TextEdit::singleline(&mut d.name).char_limit(40).desired_width(220.0));
+                ui.add(crate::theme::line(&mut d.name).char_limit(40).desired_width(220.0));
                 ui.end_row();
                 ui.label(tx.t("place.kind"));
                 egui::ComboBox::from_id_salt("pl-kind").selected_text(tx.t(&format!("place.kind.{}", d.kind))).show_ui(ui, |ui| {
@@ -660,10 +660,10 @@ impl App {
             });
             egui::Grid::new("place-grid2").num_columns(2).spacing(vec2(8.0, 5.0)).show(ui, |ui| {
                 ui.label(tx.t("place.x"));
-                ui.add(egui::TextEdit::singleline(&mut d.x).desired_width(110.0));
+                ui.add(crate::theme::line(&mut d.x).desired_width(110.0));
                 ui.end_row();
                 ui.label(tx.t("place.y"));
-                ui.add(egui::TextEdit::singleline(&mut d.y).desired_width(110.0));
+                ui.add(crate::theme::line(&mut d.y).desired_width(110.0));
                 ui.end_row();
                 ui.label(tx.t("place.wcs"));
                 let shown = if d.wcs.is_empty() { tx.t("place.wcsActive") } else { d.wcs.clone() };
@@ -683,7 +683,7 @@ impl App {
                     ui.end_row();
                     for (i, k) in ["place.jawW", "place.jawD", "place.jawOff", "place.jawZ"].iter().enumerate() {
                         ui.label(tx.t(k));
-                        ui.add(egui::TextEdit::singleline(&mut d.jaw[i]).desired_width(110.0));
+                        ui.add(crate::theme::line(&mut d.jaw[i]).desired_width(110.0));
                         ui.end_row();
                     }
                 }

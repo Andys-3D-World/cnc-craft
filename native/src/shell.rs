@@ -1381,7 +1381,7 @@ impl App {
         if !livevars::editing(ui, id) {
             self.st.fields[k] = shown.clone();
         }
-        let resp = livevars::field(ui, id, &mut self.st.fields[k], fx.as_deref(), vars, &self.tx, |b| egui::TextEdit::singleline(b).desired_width(50.0).min_size(vec2(0.0, crate::rpsect::FIELD_H)).font(theme::mono(10.14)).align(egui::Align2::CENTER_CENTER).margin(vec2(6.0, 4.0)));
+        let resp = livevars::field(ui, id, &mut self.st.fields[k], fx.as_deref(), vars, &self.tx, |b| crate::theme::line(b).desired_width(50.0).min_size(vec2(0.0, crate::rpsect::FIELD_H)).font(theme::mono(10.14)).align(egui::Align2::CENTER_CENTER).margin(vec2(6.0, 4.0)));
         if !resp.lost_focus() || ui.input(|i| i.key_pressed(Key::Escape)) {
             return None;
         }
@@ -1417,7 +1417,7 @@ impl App {
         if !focused {
             self.st.fields[k] = if len { crate::unitfld::to_field(&mm_text) } else { mm_text.clone() };
         }
-        let mut te = egui::TextEdit::singleline(&mut self.st.fields[k]).id(id).desired_width(width).min_size(vec2(0.0, crate::rpsect::FIELD_H)).font(theme::mono(10.14)).align(egui::Align2::CENTER_CENTER).margin(vec2(6.0, 4.0));
+        let mut te = crate::theme::line(&mut self.st.fields[k]).id(id).desired_width(width).min_size(vec2(0.0, crate::rpsect::FIELD_H)).font(theme::mono(10.14)).align(egui::Align2::CENTER_CENTER).margin(vec2(6.0, 4.0));
         if warn {
             te = te.text_color(WARNING);
         }

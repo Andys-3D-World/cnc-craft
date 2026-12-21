@@ -426,10 +426,18 @@ impl App {
         crate::vfdlink::stop_on_exit(self.vfd.connected || self.vfd.busy);
     }
 
-    /// Abschnitt „Frequenzumrichter (Modbus)“ – nur Fräse (only-mill)
+    /// Der große Stopp hält auch die Spindel am Umrichter an – sie hängt an keiner Leitung der Steuerung, deren Reset sie
+    /// sonst ausschaltet
+    pub(crate) fn vfd_halt(&self) {
+        if self.vfd.connected {
+            self.vfd.link.send(Cmd::Dir("stop"), Box::new(|| {}));
+        }
+    }
+
+    /// Abschnitt „Frequenzumrichter (Modbus)“ – nur Fräse (only-mill); solange er verbunden ist, bleibt sein Stopp überall
     pub fn vfd_section(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
-        if self.project.bed_mode(self.project.active) != "mill" {
+        if self.project.bed_mode(self.project.active) != "mill" && !self.vfd.connected {
             return;
         }
         let t = self.tx.t("vfd.title");
@@ -520,7 +528,7 @@ impl App {
         } else {
             label(ui, &tx.t("vfd.host"), &tx.t("vfd.hostTip"));
             let mut h = self.vfd.b("host");
-            let r = ui.add_enabled(!locked, egui::TextEdit::singleline(&mut h).hint_text("192.168.1.60:502").desired_width(w - 8.0)).on_hover_text(tx.t("vfd.hostTip"));
+            let r = ui.add_enabled(!locked, crate::theme::line(&mut h).hint_text("192.168.1.60:502").desired_width(w - 8.0)).on_hover_text(tx.t("vfd.hostTip"));
             self.vfd.buf.insert("host".into(), json!(h));
             if r.lost_focus() {
                 let v = crate::wifiplan::js_trim(&h).to_string();
@@ -576,7 +584,7 @@ impl App {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(tx.t("vfd.rpm")).font(theme::font(9.6, W::Regular)).color(TEXT)).on_hover_text(tx.t("vfd.rpmTip"));
                 let mut v = self.vfd.b("rpm");
-                let r = ui.add(egui::TextEdit::singleline(&mut v).desired_width(80.0)).on_hover_text(tx.t("vfd.rpmTip"));
+                let r = ui.add(crate::theme::line(&mut v).desired_width(80.0)).on_hover_text(tx.t("vfd.rpmTip"));
                 self.vfd.buf.insert("rpm".into(), json!(v));
                 if r.lost_focus() {
                     let n = vfdui::field("vfd-rpm", &v, f(self.vfd.sv("maxRpm")));
@@ -625,7 +633,7 @@ impl App {
     fn vfd_num(&mut self, ui: &mut egui::Ui, tx: &crate::texts::Texts, k: &str, id: &str, lk: &str, tip: &str, locked: bool) -> bool {
         label(ui, &tx.t(lk), &tx.t(tip));
         let mut v = self.vfd.b(k);
-        let r = ui.add_enabled(!locked, egui::TextEdit::singleline(&mut v).desired_width(ui.available_width())).on_hover_text(tx.t(tip));
+        let r = ui.add_enabled(!locked, crate::theme::line(&mut v).desired_width(ui.available_width())).on_hover_text(tx.t(tip));
         self.vfd.buf.insert(k.into(), json!(v));
         if r.lost_focus() {
             let n = vfdui::field(id, &v, f(self.vfd.sv("maxRpm")));
@@ -656,7 +664,7 @@ impl App {
                 label(ui, &tx.t(lk), &tx.t(tip));
                 let key = format!("r.{k}");
                 let mut v = self.vfd.b(&key);
-                let r = ui.add_enabled(edit, egui::TextEdit::singleline(&mut v).hint_text(if k.ends_with("Reg") && (k == "actualReg" || k == "faultReg") { "–" } else { "" }).desired_width(ui.available_width())).on_hover_text(tx.t(tip));
+                let r = ui.add_enabled(edit, crate::theme::line(&mut v).hint_text(if k.ends_with("Reg") && (k == "actualReg" || k == "faultReg") { "–" } else { "" }).desired_width(ui.available_width())).on_hover_text(tx.t(tip));
                 self.vfd.buf.insert(key, json!(v));
                 if r.lost_focus() {
                     changed = true;
@@ -728,7 +736,7 @@ impl App {
             label(&mut c[0], &tx.t(lk), &tx.t(tip));
             let key = format!("r.{k}");
             let mut v = self.vfd.b(&key);
-            let r = c[0].add_enabled(edit, egui::TextEdit::singleline(&mut v).hint_text("–").desired_width(c[0].available_width())).on_hover_text(tx.t(tip));
+            let r = c[0].add_enabled(edit, crate::theme::line(&mut v).hint_text("–").desired_width(c[0].available_width())).on_hover_text(tx.t(tip));
             self.vfd.buf.insert(key, json!(v));
             changed |= r.lost_focus();
             label(&mut c[1], &tx.t("vfd.r.read"), &tx.t("vfd.r.readTip"));

@@ -362,7 +362,7 @@ fn wiz_ui(ctx: &egui::Context, tx: &crate::texts::Texts, w: &mut Wiz, connected:
         ui.add_space(4.0);
         ui.label(RichText::new(tx.t("mw.intro")).color(MUTED).font(theme::font(9.6, W::Regular)));
         let mut q = w.filter.clone();
-        let r = ui.add(egui::TextEdit::singleline(&mut q).id(egui::Id::unique("mw-search")).hint_text(tx.t("mw.search")).desired_width(f32::INFINITY));
+        let r = ui.add(crate::theme::line(&mut q).id(egui::Id::unique("mw-search")).hint_text(tx.t("mw.search")).desired_width(f32::INFINITY));
         if r.changed() {
             act = Some(Act::Search(q));
         }
@@ -412,17 +412,17 @@ fn wiz_ui(ctx: &egui::Context, tx: &crate::texts::Texts, w: &mut Wiz, connected:
         let f = &mut w.f;
         ui.horizontal(|ui| {
             label_w(ui, &tx.t("mw.area"), lw);
-            let r = ui.add(egui::TextEdit::singleline(&mut f.w).desired_width(70.0));
+            let r = ui.add(crate::theme::line(&mut f.w).desired_width(70.0));
             crate::calcnum::leave(&mut f.w, &r);
             ui.label("×");
-            let r = ui.add(egui::TextEdit::singleline(&mut f.h).desired_width(70.0));
+            let r = ui.add(crate::theme::line(&mut f.h).desired_width(70.0));
             crate::calcnum::leave(&mut f.h, &r);
             ui.label("mm");
         });
         if !laser {
             ui.horizontal(|ui| {
                 label_w(ui, &tx.t("mw.zTravel"), lw);
-                let r = ui.add(egui::TextEdit::singleline(&mut f.z).desired_width(70.0));
+                let r = ui.add(crate::theme::line(&mut f.z).desired_width(70.0));
                 crate::calcnum::leave(&mut f.z, &r);
                 ui.label("mm");
             });
@@ -439,7 +439,7 @@ fn wiz_ui(ctx: &egui::Context, tx: &crate::texts::Texts, w: &mut Wiz, connected:
         if laser {
             ui.horizontal(|ui| {
                 label_w(ui, &tx.t("mw.sMax"), lw);
-                let r = ui.add(egui::TextEdit::singleline(&mut f.s_max).desired_width(70.0)).on_hover_text(tx.t("laser.sMaxTip"));
+                let r = ui.add(crate::theme::line(&mut f.s_max).desired_width(70.0)).on_hover_text(tx.t("laser.sMaxTip"));
                 crate::calcnum::leave(&mut f.s_max, &r);
             });
             ui.horizontal(|ui| {

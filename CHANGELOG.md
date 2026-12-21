@@ -16,10 +16,33 @@
 - Box generator: a new box type, the magazine file ("Stehsammler"), for magazines, booklets and leaflets. The tall spine is the front (on the shelf it faces you), the back is low (35 % of the height by default, 10–90 % can be set), and the side walls are cut between them in a curve or straight. The spine gets a grip hole near the top (a round hole on a narrow spine), optionally a label holder below it and an engraving beside the holder; the side walls can take a cut-out pattern. Not cut on a real machine yet.
 - Box generator: cut-out patterns for more box types – on the kit, the shelf and the cabinet "top", "top + sides" or "top, sides, back + doors" (never the drawers or the floor); through both plates of a two-plate lid (lift-off lid, tray with lid, pull-off lid, flex box, hex box) at the same spots; on the lantern walls instead of the arch window; on every other wall of the hex box; on the drawer front plate, the bird house, the dice box, the tissue box and the flex box lid. Doors get the motif upright.
 
+**Improved**
+- **Licences and privacy text checked.** The list of included software (ⓘ → Licences) is complete again: 650 packages with their licence texts, including the fonts and icons inside other packages. The privacy text now covers AI access.
+- AI access: one call can't make the program slow any more – too many copies, sizes far beyond the bed and very fine perforations are refused with a reason, and long calculations report that they are still running.
+
 **Fixed**
+- **Stop reaches Marlin and Ruida at once.** On Marlin, Stop waited until the board had answered the running line; it now goes out right away (`M410`, then `M5`), past the running line. On Ruida, Stop also ends a move by hand, lines still waiting are dropped, and Stop is repeated until the controller confirms it. If it never does, the program says so in red: switch the machine off then. Tested with simulated controllers only, not on a real Marlin or Ruida machine.
+- **Safer Stop, Pause and disconnecting on GRBL.** After an error in a job line the machine now holds (like Pause) instead of finishing the moves already in its buffer. Resume does nothing while a Stop is still braking, and a second press of Stop waits until the machine stands still, so the position is not lost. Disconnecting switches a spindle, laser or coolant off that was switched on by hand (`M9`, `M5`), also when the machine stands still. A macro that ends with an error switches off what it had switched on. The new cases are tested with a simulated board only; please try Stop without a workpiece first.
+- **Frame checks the machine limits first.** It refuses to run while the machine is moving, or when a corner lies outside the travel of the machine.
+- **Spindle inverter over Modbus stops too.** Stop, "Stop all" and Stop on the phone also stop the inverter, and its controls stay visible as long as it is connected, whatever the bed type. Tested with a simulated inverter only.
+- **Phone view:** Pause and Stop work with every controller, not only GRBL.
+- Numbers and text stand in the middle of their input fields again (they sat too high in many windows).
+- Generators: what you open in the 3D view (lid, doors, drawers) stays inside the picture – the view grows with it. The windows no longer reach over the edge of a small program window.
+- Simulation: with the material shown, the axes at the zero point lie on top of it. Before, the sheet covered them and only a single letter was left.
+- Turning: tick boxes, tools and number fields stand in straight columns.
+- Light theme: text on a selected (violet) button is white instead of dark, for example in the shape library, in lists and in the direction buttons of the nesting window. The wiring diagram keeps its dark background and its real colours, the names in the heads of the nodes and the values of the 3D surface patterns can be read again.
+- Image engraving: the window is only as high as its content again. It reached over the top and bottom edge of the program, so the title and the buttons were cut off.
+- Nesting: the chosen starting point shows its dot (it had the colour of the button in both themes).
+- 3D view of the design: the size of the selection stands on its own small background, and the depth handle shows arrows instead of an empty sign. The titles of "Surface pattern" and "Moulding" no longer start with an empty sign either.
+- Several beds: "1 part" instead of "1 parts" above a bed. Moving by hand: the steps read 0.1 / 1 / 10 / 100, with the unit on the button next to them.
 - Node editor: the number inputs of the nodes (diameter, position, size …) show their name again instead of an internal key such as `ng.port.x`.
 - Box generator: dividers in a drawer no longer stand behind the grip. With a notch or a knob hole the dividers stay lower than the grip, so the notch keeps its full size with two or more compartments side by side; with a grip hole only in the front plate, the divider slots in the front wall move below it, so no slot shows through the hole.
 - Box generator: the top box of the kit no longer gets the cabinet's feet, keyholes or stacking parts.
+
+**Security**
+- **AI access never changes the power or speed of a laser layer you have set.** A generator run by the AI could set a layer of the same name back to its default values. Shapes sent along with a node graph are refused, because they could carry their own laser power.
+- Passwords typed into the console (Wi-Fi, web interface) are shown as dots there.
+- Updated libraries with known security problems: wasmtime (reads STEP files) and vite (only used to build the old version).
 
 ## 0.6.6 Beta
 

@@ -230,7 +230,7 @@ impl App {
                     ui.label(RichText::new(tx.t(k)).font(small.clone()).color(if bad { DANGER } else { TEXT }));
                 };
                 name(ui, "bug.f.title", w.bad[0]);
-                let r = ui.add(egui::TextEdit::singleline(&mut w.r.title).char_limit(200).hint_text(tx.t("bug.ph.title")).desired_width(full));
+                let r = ui.add(crate::theme::line(&mut w.r.title).char_limit(200).hint_text(tx.t("bug.ph.title")).desired_width(full));
                 if r.changed() {
                     w.bad[0] = false;
                 }

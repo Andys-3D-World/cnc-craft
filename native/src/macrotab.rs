@@ -13,7 +13,7 @@ use crate::spindle::SpUi;
 use crate::jogkeys::KeyJog;
 use crate::texts::Texts;
 use crate::theme::{self, Btn, Slot, W};
-use crate::theme::{MUTED, TEXT, WARNING};
+use crate::theme::{MUTED, TEXT};
 use crate::App;
 use eframe::egui::{self, vec2, RichText};
 use serde_json::{json, Value};
@@ -350,7 +350,7 @@ impl App {
         // darunter Werkstatt-Geräte und überwachter Ordner (watchwin.rs)
         self.machine_extra_rest(ui);
         ui.add_space(8.0);
-        ui.add(egui::Label::new(RichText::new(self.tx.t("nat.machUntested")).font(theme::font(9.1, W::Regular)).color(WARNING)).wrap());
+        self.note_untested(ui);
     }
 
     fn macro_body(&mut self, ui: &mut egui::Ui) {
@@ -440,7 +440,7 @@ impl App {
             egui::ScrollArea::vertical().max_height(380.0).show(ui, |ui| {
                 for (i, r) in ed.rows.iter_mut().enumerate() {
                     ui.horizontal(|ui| {
-                        ui.add(egui::TextEdit::singleline(&mut r.name).char_limit(macros::MACRO_NAME_MAX).hint_text(tx.t("macro.namePh")).desired_width(220.0));
+                        ui.add(crate::theme::line(&mut r.name).char_limit(macros::MACRO_NAME_MAX).hint_text(tx.t("macro.namePh")).desired_width(220.0));
                         // Symbol wählen: Raster aus Symbolen, der gewählte steht im Feld
                         let shown = if r.icon.is_empty() { tx.t("macro.iconNone") } else { String::new() };
                         let combo = egui::ComboBox::from_id_salt(("macro-icon", i)).selected_text(shown).width(60.0).show_ui(ui, |ui| {

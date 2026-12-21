@@ -295,6 +295,8 @@ mod tests {
         link.start_job(lines("M3 S500\nG1 X10 F600\nG1 X20\nG1 X30\nM5")).unwrap();
         until("first move", &|| f.sent().iter().any(|l| l == "G1 X10 F600"));
         link.stop().unwrap();
+        // sofort, an der laufenden Fahrt vorbei: ihr „ok“ steht noch aus
+        until("M410 while the move still runs", &|| f.sent().ends_with(&["M410".to_string(), "M5".to_string()]));
         f.hold.store(false, Ordering::SeqCst);
         let out = wait(&mut link, "aborted", &|l| l.last_done.is_some());
         assert!(link.last_aborted, "{out:?}");
@@ -313,6 +315,31 @@ mod tests {
         link.pause().unwrap();
         std::thread::sleep(Duration::from_millis(100));
         assert_eq!(f.sent()[n..], ["M410", "M5", "M410", "M5", "M410", "M5"]);
+        no_realtime(&f);
+        link.close_blocking();
+    }
+
+    /// Handy-Ansicht: Pause und Stopp gehen auch an Marlin, mit und ohne Job, nie als GRBL-Byte
+    #[test]
+    fn marlin_from_the_phone() {
+        use crate::{phonewin::act_on, remote::Act};
+        let (mut link, f) = marlin(true);
+        let conn = link.any_handle().unwrap();
+        f.hold.store(true, Ordering::SeqCst);
+        link.start_job(lines("M3 S500\nG1 X10 F600\nG1 X20\nM5")).unwrap();
+        until("first move", &|| f.sent().iter().any(|l| l == "G1 X10 F600"));
+        act_on(Act::Pause, "m", &conn);
+        f.hold.store(false, Ordering::SeqCst);
+        until("laser off", &|| f.sent().ends_with(&["M5".to_string()]));
+        assert!(!f.sent().iter().any(|l| l == "G1 X20"), "{:?}", f.sent());
+        act_on(Act::Stop, "m", &conn);
+        let _ = wait(&mut link, "aborted", &|l| l.last_done.is_some());
+        until("stopped", &|| f.sent().ends_with(&["M410".to_string(), "M5".to_string()]));
+        let n = f.sent().len();
+        act_on(Act::Stop, "m", &conn);
+        until("quickstop without a job", &|| f.sent().len() == n + 2);
+        assert_eq!(f.sent()[n..], ["M410", "M5"]);
+        assert!(!f.sent().iter().any(|l| l == "G1 X20"));
         no_realtime(&f);
         link.close_blocking();
     }

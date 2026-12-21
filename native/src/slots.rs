@@ -499,6 +499,8 @@ impl App {
         if self.link.connected() {
             n += 1;
             self.stop_click(ctx);
+        } else {
+            self.vfd_halt();
         }
         self.log(self.tx.tv("ms.stopped", &[("n", n.to_string())]));
     }

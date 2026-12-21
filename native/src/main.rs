@@ -192,6 +192,7 @@ mod shadowbox;
 mod layerorn;
 #[path = "../../src-tauri/src/layerscene.rs"]
 mod layerscene;
+mod lookscene;
 #[path = "../../src-tauri/src/centreline.rs"]
 mod centreline;
 mod centrecmd;
@@ -1328,6 +1329,7 @@ impl App {
         } else {
             app.refresh(true);
         }
+        app.look_scene(&cc.egui_ctx);
         app.look_show();
         app.mcp_start(&cc.egui_ctx);
         app
@@ -1556,6 +1558,13 @@ impl App {
 }
 
 impl eframe::App for App {
+    /// Bilder machen (pagelook.rs): Maus und Tasten zählen nicht, sonst verschiebt eine zufällige Bewegung das Bild
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, input: &mut egui::RawInput) {
+        if crate::pagelook::shot_path().is_some() {
+            input.events.clear();
+        }
+    }
+
     /// läuft auch, wenn das Fenster verdeckt oder klein gemacht ist – dann ruht `ui` (hidden.rs)
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         // Schließen, solange eine Maschine arbeitet: erst fragen (slots.rs)

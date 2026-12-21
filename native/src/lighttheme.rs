@@ -13,7 +13,7 @@ const fn rgb(c: u32) -> [u8; 3] {
 }
 
 /// dunkle Farbe → helle Farbe (Paare aus styles.css)
-const PAIRS: [([u8; 3], [u8; 3]); 26] = [
+const PAIRS: [([u8; 3], [u8; 3]); 27] = [
     (rgb(0x17171c), rgb(0xeceef2)), // bg-app
     (rgb(0x1f1f26), rgb(0xffffff)), // bg-panel
     (rgb(0x26262f), rgb(0xf3f4f7)), // bg-panel-2
@@ -32,6 +32,7 @@ const PAIRS: [([u8; 3], [u8; 3]); 26] = [
     (rgb(0x101014), rgb(0xe4e4ea)), // canvas
     (rgb(0x16161c), rgb(0xfbfbfd)), // bed
     (rgb(0x6d6d7c), rgb(0x6a6a78)), // label
+    (rgb(0xc9ced6), rgb(0x5c5f6c)), // Beschriftung auf den Platten (gens/look.rs, BOX_LABEL)
     (rgb(0x0d0d11), rgb(0xffffff)), // Hinweis-Fläche
     (rgb(0x3a3a46), rgb(0xcfd2da)), // Hinweis-Rand
     (rgb(0xffd000), rgb(0xc98500)), // Vorschau der Kurven-Werkzeuge
@@ -93,7 +94,33 @@ fn is_rail(r: &epaint::RectShape) -> bool {
 
 fn many_colors(g: &egui::Galley) -> bool {
     let s = &g.job.sections;
-    s.len() > 1 && s.iter().any(|x| x.format.color != s[0].format.color)
+    // markierter Text in einem Feld ist weiß auf Akzentfarbe, der Rest nicht
+    (s.len() > 1 && s.iter().any(|x| x.format.color != s[0].format.color)) || g.rows.iter().any(|r| r.row.visuals.mesh.vertices.iter().any(|v| v.color == crate::theme::ON_ACCENT))
+}
+
+/// Was dunkel bleibt (Anschlussbild): Ebene und Bereich der gemalten Formen
+type Kept = Vec<(LayerId, usize, usize)>;
+fn kept_id() -> egui::Id {
+    egui::Id::unique("light-kept")
+}
+
+/// Wo die nächste Form dieser Ebene hinkommt (Anfang für `keep`)
+pub fn mark(ctx: &egui::Context, layer: LayerId) -> usize {
+    ctx.graphics(|g| g.get(layer).map_or(0, |l| l.next_idx().0))
+}
+
+/// Alles, was seit `from` in dieser Ebene gemalt wurde, behält im hellen Thema seine Farben
+pub fn keep(ctx: &egui::Context, layer: LayerId, from: usize) {
+    let to = mark(ctx, layer);
+    ctx.data_mut(|d| d.get_temp_mut_or_default::<Kept>(kept_id()).push((layer, from, to)));
+}
+
+/// Am Ende jedes Bildes: im hellen Thema umfärben
+pub fn finish(ctx: &egui::Context, light: bool) {
+    let kept = ctx.data_mut(|d| d.remove_temp::<Kept>(kept_id())).unwrap_or_default();
+    if light {
+        recolor(ctx, &kept);
+    }
 }
 
 fn stroke(s: &mut epaint::Stroke) {
@@ -125,6 +152,10 @@ fn shape(s: &mut egui::Shape) {
         }
         S::Rect(r) => {
             r.fill = if is_rail(r) { Color32::from_rgba_unmultiplied(RAIL[0], RAIL[1], RAIL[2], r.fill.a()) } else { map(r.fill) };
+            // Rand eines aktiven Felds: weiß auf Weiß wäre unsichtbar
+            if r.stroke.color == crate::theme::ON_ACCENT {
+                r.stroke.color = crate::theme::ACCENT;
+            }
             stroke(&mut r.stroke);
         }
         S::Text(t) if many_colors(&t.galley) && t.override_text_color.is_none() => {
@@ -178,8 +209,8 @@ fn shape(s: &mut egui::Shape) {
     }
 }
 
-/// Am Ende des Bildes: alles Gemalte umfärben
-pub fn recolor(ctx: &egui::Context) {
+/// Alles Gemalte umfärben, außer `kept`
+fn recolor(ctx: &egui::Context, kept: &Kept) {
     let mut ids: Vec<LayerId> = ctx.memory(|m| m.layer_ids().collect());
     ids.push(LayerId::background());
     ids.sort_by_key(|l| (l.order as u8, l.id.value()));
@@ -188,7 +219,7 @@ pub fn recolor(ctx: &egui::Context) {
         for l in ids {
             let Some(list) = g.get_mut(l) else { continue };
             let n = list.next_idx().0;
-            for i in 0..n {
+            for i in (0..n).filter(|i| !kept.iter().any(|(k, a, b)| *k == l && (*a..*b).contains(i))) {
                 list.mutate_shape(egui::layers::ShapeIdx(i), |c| shape(&mut c.shape));
             }
         }
@@ -216,6 +247,50 @@ mod tests {
         // durchsichtige Akzentfarbe behält die Deckkraft
         let glow = map(theme::ACCENT_GLOW).to_srgba_unmultiplied();
         assert_eq!(glow[3], 89);
+    }
+
+    #[test]
+    fn selected_text_is_white_and_the_focus_frame_is_visible() {
+        use crate::theme::ON_ACCENT;
+        assert_eq!(map(ON_ACCENT), ON_ACCENT);
+        let mut s = egui::Shape::Rect(epaint::RectShape::stroke(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(80.0, 24.0)), 5.0, egui::Stroke::new(1.0, ON_ACCENT), egui::StrokeKind::Inside));
+        shape(&mut s);
+        let egui::Shape::Rect(r) = s else { panic!() };
+        assert_eq!(r.stroke.color, map(theme::ACCENT));
+    }
+
+    #[test]
+    fn kept_shapes_stay_dark() {
+        let ctx = egui::Context::default();
+        let layer = LayerId::background();
+        let r = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(9.0, 9.0));
+        let fills = |light: bool| {
+            let mut out = vec![];
+            let _ = ctx.run_ui(Default::default(), |ui| {
+                let ctx = ui.ctx().clone();
+                let p = ctx.layer_painter(layer);
+                let first = p.rect_filled(r, 0, theme::BG_PANEL);
+                let from = mark(&ctx, layer);
+                p.rect_filled(r, 0, theme::BG_PANEL);
+                keep(&ctx, layer, from);
+                p.rect_filled(r, 0, theme::BG_PANEL);
+                finish(&ctx, light);
+                ctx.graphics_mut(|g| {
+                    let l = g.entry(layer);
+                    for i in 0..3 {
+                        l.mutate_shape(egui::layers::ShapeIdx(first.0 + i), |c| {
+                            if let egui::Shape::Rect(r) = &c.shape {
+                                out.push(r.fill);
+                            }
+                        });
+                    }
+                });
+            });
+            out
+        };
+        let (dark, white) = (theme::BG_PANEL, Color32::WHITE);
+        assert_eq!(fills(false), [dark; 3]);
+        assert_eq!(fills(true), [white, dark, white]);
     }
 
     #[test]

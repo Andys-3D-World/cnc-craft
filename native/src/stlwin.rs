@@ -340,7 +340,7 @@ impl App {
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label("%");
-                    let r = ui.add(egui::TextEdit::singleline(&mut w.scale).desired_width(56.0));
+                    let r = ui.add(crate::theme::line(&mut w.scale).desired_width(56.0));
                     crate::calcnum::leave(&mut w.scale, &r);
                     ui.label(tx.t("stl.scale"));
                 });

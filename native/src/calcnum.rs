@@ -183,7 +183,7 @@ mod tests {
                     if !typing(ui, id) {
                         buf[i] = v[i].clone();
                     }
-                    let r = ui.add(egui::TextEdit::singleline(&mut buf[i]).id(id));
+                    let r = ui.add(crate::theme::line(&mut buf[i]).id(id));
                     rects[i] = r.rect;
                     if r.lost_focus() {
                         v[i] = buf[i].clone();

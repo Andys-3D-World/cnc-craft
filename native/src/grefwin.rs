@@ -140,7 +140,7 @@ pub fn show(ctx: &egui::Context, tx: &Texts, w: &mut GrefWin) -> bool {
         .default_height(520.0)
         .show(ctx, |ui| {
             ui.label(RichText::new(tx.t("gref.hint")).font(theme::font(9.8, W::Regular)).color(MUTED));
-            let r = ui.add(egui::TextEdit::singleline(&mut w.q).hint_text(tx.t("gref.search")).desired_width(f32::INFINITY));
+            let r = ui.add(crate::theme::line(&mut w.q).hint_text(tx.t("gref.search")).desired_width(f32::INFINITY));
             if !w.focused {
                 r.request_focus();
                 w.focused = true;

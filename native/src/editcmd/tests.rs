@@ -648,6 +648,19 @@ fn perforate_a_line() {
     assert_eq!(sel, (0..4).collect());
 }
 
+/// Millionen Stücke werden abgelehnt, ohne sie erst anzulegen
+#[test]
+fn perforate_far_too_fine_is_refused_at_once() {
+    let mut p = proj(&[line("l", [0.0, 0.0], [1e9 * MM, 0.0])]);
+    let mut ed = ed_with(&[0]);
+    let t0 = std::time::Instant::now();
+    assert!(perforate_count(p.shapes(), &ed.sel, 0.1, 0.05) > MAX_PIECES);
+    let (m, _) = run(&mut p, &mut ed, |s, sel, seed| perforate(s, sel, seed, 0.1, 0.05));
+    assert_eq!(keys(&m), ["perf.tooMany"]);
+    assert_eq!(p.shapes().len(), 1);
+    assert!(t0.elapsed().as_secs() < 2);
+}
+
 #[test]
 fn shear_scale_stretch() {
     let mut p = proj(&[rect("r", 0.0, 0.0, 20.0, 20.0)]);

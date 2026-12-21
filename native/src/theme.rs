@@ -20,6 +20,9 @@ pub const SUCCESS: Color32 = Color32::from_rgb(0x34, 0xd1, 0x7b);
 pub const TEXT: Color32 = Color32::from_rgb(0xe6, 0xe6, 0xee);
 pub const MUTED: Color32 = Color32::from_rgb(0x8d, 0x8d, 0x9c);
 pub const DIM: Color32 = Color32::from_rgb(0x5b, 0x5b, 0x6a);
+/// Schrift und Zeichen auf der Akzentfarbe (Ausgewähltes): in beiden Themen weiß. Ein Hauch neben reinem Weiß, damit das helle
+/// Thema (lighttheme.rs) den Rand eines aktiven Felds erkennt: egui malt ihn in derselben Farbe
+pub const ON_ACCENT: Color32 = Color32::from_rgb(255, 255, 254);
 pub const HEART: Color32 = Color32::from_rgb(0xe8, 0x44, 0x5a);
 /// Farben der Spalten in den Aufklapp-Tafeln (.fly-col-* in styles.css)
 pub const FLY_ORANGE: Color32 = Color32::from_rgb(0xf0, 0x8c, 0x00);
@@ -161,7 +164,7 @@ pub fn apply(ctx: &egui::Context) {
         v.faint_bg_color = BG_PANEL2;
         v.hyperlink_color = ACCENT_HOVER;
         v.selection.bg_fill = ACCENT;
-        v.selection.stroke = Stroke::new(1.0, TEXT);
+        v.selection.stroke = Stroke::new(1.0, ON_ACCENT);
         v.text_cursor.stroke = Stroke::new(1.5, ACCENT_HOVER);
         v.warn_fg_color = WARNING;
         v.error_fg_color = DANGER;
@@ -312,6 +315,23 @@ pub fn set_middle(ctx: &egui::Context) {
 /// (viele fehlen in den Schriften und wären dort ein Ersatz-Zeichen). Links bleibt Platz für das „?“ (winhelp.rs)
 pub fn window<'a>(title: impl Into<String>) -> egui::Window<'a> {
     egui::Window::new((egui::Atom::custom(egui::IdSalt::new("win-help"), Vec2::splat(crate::winhelp::SIZE)), crate::imgwin::no_icons(&title.into()))).pivot(egui::Align2::CENTER_CENTER).default_pos(MIDDLE.with(std::cell::Cell::get))
+}
+
+/// Platz für die Trennlinie zwischen zwei Spalten in `horizontal_top`; gibt die Lage für [`column_line`] zurück.
+/// `ui.separator()` geht dort nicht: es nimmt die ganze freie Höhe und zieht das Fenster über den Rand hinaus
+pub fn column_gap(ui: &mut egui::Ui) -> f32 {
+    ui.allocate_exact_size(Vec2::new(9.0, 1.0), egui::Sense::hover()).0.center().x
+}
+
+/// Trennlinie, so hoch wie die höhere der beiden Spalten – nach beiden Spalten rufen
+pub fn column_line(ui: &egui::Ui, x: f32) {
+    ui.painter().vline(x, ui.min_rect().y_range(), Stroke::new(1.0, BORDER_SUBTLE));
+}
+
+/// Einzeiliges Textfeld, Schrift in der Mitte der Höhe: der Stil von egui 0.38 setzt sie sonst nach oben. Ein eigenes
+/// `.align(…)` dahinter gilt weiter
+pub fn line(text: &mut dyn egui::TextBuffer) -> egui::TextEdit<'_> {
+    egui::TextEdit::singleline(text).align(egui::Align2::LEFT_CENTER)
 }
 
 #[cfg(test)]

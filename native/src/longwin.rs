@@ -677,7 +677,7 @@ fn long_ui(ctx: &egui::Context, tx: &Texts, w: &mut LongWin) -> (Vec<Act>, bool)
                             lr.on_hover_text(tx.t(tip));
                         }
                         let Some(v) = vals.get_mut(i) else { continue };
-                        let r = ui.add_sized([110.0, 20.0], egui::TextEdit::singleline(v));
+                        let r = ui.add_sized([110.0, 20.0], crate::theme::line(v));
                         if crate::calcnum::live(v, &r).is_some() {
                             if let Some(s) = l.input(id, v, tx) {
                                 acts.push(Act::Keep(s));

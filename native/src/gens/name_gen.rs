@@ -557,7 +557,7 @@ impl Generator for NameGen {
         let o = &mut self.o;
         form::card(ui, tx, "text");
         // der Name groß über beide Spalten
-        form::wide(ui, "name", |ui| ui.add(egui::TextEdit::singleline(&mut o.text).char_limit(60).font(egui::FontId::proportional(18.0)).desired_width(form::FULL)));
+        form::wide(ui, "name", |ui| ui.add(crate::theme::line(&mut o.text).char_limit(60).font(egui::FontId::proportional(18.0)).desired_width(form::FULL)));
         ui.label(tx.t("text.font"));
         crate::textwin::font_combo(ui, tx, "ng-font", &mut o.font);
         ui.end_row();

@@ -722,16 +722,22 @@ impl View3d {
             p.line_segment([corners[k], corners[(k + 1) % 4]], edge);
         }
         let ax = 10f32.max(step * 2.0);
-        for (k, col) in crate::viewcube::AXIS_COLORS.into_iter().enumerate() {
-            let mut d = [0.0; 3];
-            d[k] = ax;
-            let (o, tip) = (at([0.0; 3]), at(d));
-            p.line_segment([o, tip], Stroke::new(2.0, col));
-            // Buchstabe hinter der Spitze, nur wenn der Strich auf dem Bildschirm lang genug ist
-            let v = tip - o;
-            if v.length() > 8.0 {
-                p.text(tip + v / v.length() * 8.0, egui::Align2::CENTER_CENTER, ["X", "Y", "Z"][k], crate::theme::font(12.0, crate::theme::W::Bold), col);
+        let axes = || {
+            for (k, col) in crate::viewcube::AXIS_COLORS.into_iter().enumerate() {
+                let mut d = [0.0; 3];
+                d[k] = ax;
+                let (o, tip) = (at([0.0; 3]), at(d));
+                p.line_segment([o, tip], Stroke::new(2.0, col));
+                // Buchstabe hinter der Spitze, nur wenn der Strich auf dem Bildschirm lang genug ist
+                let v = tip - o;
+                if v.length() > 8.0 {
+                    p.text(tip + v / v.length() * 8.0, egui::Align2::CENTER_CENTER, ["X", "Y", "Z"][k], crate::theme::font(12.0, crate::theme::W::Bold), col);
+                }
             }
+        };
+        // mit Material liegen sie darüber: Platte und Maschine deckten sie sonst zu, und nur einzelne Buchstaben blieben stehen
+        if sc.material.is_none() {
+            axes();
         }
         let Some(prog) = self.prog.as_ref().filter(|p| !p.x0.is_empty()) else { return };
         let n = prog.x0.len();
@@ -787,6 +793,7 @@ impl View3d {
                 }
                 None => m.paint(&p, &at_m, view, &depth, r),
             }
+            axes();
         } else {
             p.add(egui_wgpu::Callback::new_paint_callback(r, Paint { prog: Some(prog.clone()), version: self.version, u, ranges }));
         }

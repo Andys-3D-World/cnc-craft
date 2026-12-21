@@ -19,12 +19,12 @@
 use crate::App;
 use eframe::egui;
 use serde_json::{json, Value};
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const SWITCH: &str = "mcp.json";
@@ -33,6 +33,10 @@ const LINK: &str = "mcp-link.json";
 pub const MAX_LINE: u64 = 32 * 1024 * 1024;
 /// so lange darf ein Auftrag auf die Oberfläche warten; danach wird er auch nicht mehr ausgeführt
 const WAIT: Duration = Duration::from_secs(90);
+/// so oft nachsehen, ob die Link-Datei noch da ist
+const WATCH: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 3 });
+/// so lange darf das Hereinkommen eines Auftrags dauern
+const READ: Duration = Duration::from_secs(10);
 /// so viele Verbindungen zugleich
 const MAX_CONN: usize = 8;
 
@@ -74,6 +78,8 @@ pub struct Req {
     pub tool: String,
     pub args: Value,
     until: Instant,
+    /// das Programm hat angefangen (dann nicht noch einmal schicken)
+    begun: Arc<AtomicBool>,
     reply: Sender<Value>,
 }
 
@@ -83,6 +89,8 @@ pub struct Server {
     token: String,
     file: PathBuf,
     stop: Arc<AtomicBool>,
+    /// Schreiben und Löschen der Link-Datei nie zugleich
+    filing: Arc<Mutex<()>>,
     rx: Receiver<Req>,
 }
 
@@ -96,7 +104,8 @@ impl Server {
         let port = l.local_addr().map_err(e)?.port();
         let file = d.join(LINK);
         std::fs::create_dir_all(d).map_err(e)?;
-        write_private(&file, &json!({ "port": port, "token": token }).to_string()).map_err(e)?;
+        let text = json!({ "port": port, "token": token }).to_string();
+        write_private(&file, &text).map_err(e)?;
         let (tx, rx) = channel();
         let stop = Arc::new(AtomicBool::new(false));
         let (off, tok, wake) = (stop.clone(), token.clone(), Arc::new(wake));
@@ -118,12 +127,28 @@ impl Server {
                 });
             }
         });
-        Ok(Server { port, token, file, stop, rx })
+        let filing = Arc::new(Mutex::new(()));
+        // zwei Programmfenster teilen sich die Datei: hat das andere sie beim Beenden gelöscht (oder ist es abgestürzt),
+        // schreibt dieses sie wieder
+        let (off, lock, dir, at, own) = (stop.clone(), filing.clone(), d.to_path_buf(), file.clone(), token.clone());
+        std::thread::spawn(move || loop {
+            std::thread::sleep(WATCH);
+            let _one = lock.lock().unwrap_or_else(|e| e.into_inner());
+            if off.load(Ordering::SeqCst) {
+                break;
+            }
+            let there = link_in(&dir).is_some_and(|(to, t)| t == own || TcpStream::connect_timeout(&to, Duration::from_millis(300)).is_ok());
+            if !there {
+                let _ = write_private(&at, &text);
+            }
+        });
+        Ok(Server { port, token, file, stop, filing, rx })
     }
 }
 
 impl Drop for Server {
     fn drop(&mut self) {
+        let _one = self.filing.lock().unwrap_or_else(|e| e.into_inner());
         self.stop.store(true, Ordering::SeqCst);
         // den wartenden Faden wecken, damit der Port frei wird
         let _ = TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, self.port)), Duration::from_millis(200));
@@ -139,26 +164,48 @@ fn same(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0, |x, (p, q)| x | (p ^ q)) == 0
 }
 
+/// erste Zeile, alles zusammen bis zur Frist (tröpfelnde Verbindungen halten keinen Platz besetzt)
+fn read_line_until(s: &mut TcpStream, until: Instant) -> std::io::Result<Vec<u8>> {
+    let (mut line, mut buf) = (Vec::new(), [0u8; 65536]);
+    loop {
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() || line.len() as u64 > MAX_LINE {
+            return Err(std::io::ErrorKind::TimedOut.into());
+        }
+        s.set_read_timeout(Some(left))?;
+        let n = s.read(&mut buf)?;
+        let end = buf[..n].iter().position(|b| *b == b'\n');
+        line.extend_from_slice(&buf[..end.unwrap_or(n)]);
+        if n == 0 || end.is_some() {
+            return Ok(line);
+        }
+    }
+}
+
 /// eine Verbindung = ein Aufruf. Ohne richtigen Schlüssel: zu, ohne ein Wort
 fn serve(mut s: TcpStream, token: &str, tx: &Sender<Req>, wake: &(dyn Fn() + Send + Sync), off: &AtomicBool) -> std::io::Result<()> {
-    s.set_read_timeout(Some(Duration::from_secs(10)))?;
     s.set_write_timeout(Some(Duration::from_secs(10)))?;
-    let mut line = String::new();
-    BufReader::new(s.try_clone()?.take(MAX_LINE)).read_line(&mut line)?;
-    let v: Value = serde_json::from_str(&line).unwrap_or(Value::Null);
+    let v: Value = serde_json::from_slice(&read_line_until(&mut s, Instant::now() + READ)?).unwrap_or(Value::Null);
     if !v["token"].as_str().is_some_and(|t| same(t, token)) {
         return Ok(());
     }
     let (reply, back) = channel();
-    let req = Req { tool: v["tool"].as_str().unwrap_or("").to_string(), args: v["args"].clone(), until: Instant::now() + WAIT, reply };
+    let begun = Arc::new(AtomicBool::new(false));
+    let req = Req { tool: v["tool"].as_str().unwrap_or("").to_string(), args: v["args"].clone(), until: Instant::now() + WAIT, begun: begun.clone(), reply };
     let mut out = json!({ "error": "CNC Craft did not answer in time. A dialog may be open in the app, or it is busy." });
     if !off.load(Ordering::SeqCst) && tx.send(req).is_ok() {
         wake();
         if let Ok(v) = back.recv_timeout(WAIT) {
             out = v;
+        } else if begun.load(Ordering::SeqCst) {
+            out = json!({ "error": "CNC Craft is still working on this call and will finish it. Do not send it again; look at the drawing with get_drawing a little later." });
         }
     }
-    s.write_all(out.to_string().as_bytes())?;
+    let mut out = out.to_string();
+    if out.len() as u64 >= MAX_LINE {
+        out = json!({ "error": "The answer is too large. Ask for less at once (offset, limit, ids)." }).to_string();
+    }
+    s.write_all(out.as_bytes())?;
     s.write_all(b"\n")
 }
 
@@ -172,6 +219,8 @@ pub struct Mcp {
     pub err: Option<String>,
     /// zuletzt in den Knoten-Editor gelegter Graph (mcptools.rs)
     pub graph: Option<String>,
+    /// Änderung bei verdecktem Fenster, noch nicht gesichert
+    unsaved: bool,
     /// Zeile „kopiert“ hinter einem der beiden Knöpfe, bis wann
     pub copied: Option<(u8, Instant)>,
 }
@@ -225,6 +274,11 @@ impl App {
     /// wartende Aufträge ausführen, höchstens einen je Bild (dazwischen reagiert das Fenster). Läuft in `logic`, also auch bei
     /// verdecktem Fenster
     pub(crate) fn mcp_poll(&mut self, ctx: &egui::Context) {
+        // bei verdecktem Fenster ruht `ui` und damit das automatische Sichern
+        let hidden = ctx.input(|i| i.viewport().visible()) == Some(false);
+        if self.mcp.unsaved {
+            self.mcp.unsaved = hidden && !self.safe_hidden(ctx, false);
+        }
         let Some(srv) = &self.mcp.srv else { return };
         let Some(r) = self.mcp.next.take().or_else(|| srv.rx.try_recv().ok()) else { return };
         // weitere Aufträge im nächsten Bild
@@ -237,11 +291,13 @@ impl App {
             self.mcp.next = Some(r);
             return;
         }
+        r.begun.store(true, Ordering::SeqCst);
         let v = match self.mcp_call(&r.tool, &r.args) {
             Ok(a) => json!({ "text": a.text, "png": a.png }),
             Err(e) => json!({ "error": e }),
         };
         let _ = r.reply.send(v);
+        self.mcp.unsaved = hidden && !self.safe_hidden(ctx, true);
     }
 
     /// Abschnitt in Einrichten → Programm
@@ -355,6 +411,24 @@ mod tests {
         let b = Server::start(&d, || {}).unwrap();
         drop(a);
         assert_eq!(link_in(&d).unwrap().1, b.token);
+    }
+
+    /// another copy of the program that ends takes the file with it: the one still running writes it again
+    #[test]
+    fn the_key_file_comes_back() {
+        let d = tmp("back");
+        let a = Server::start(&d, || {}).unwrap();
+        let mine = link_in(&d).unwrap();
+        let wait = |ok: &dyn Fn() -> bool| (0..80).any(|_| ok() || { std::thread::sleep(Duration::from_millis(50)); false });
+        std::fs::remove_file(d.join(LINK)).unwrap();
+        assert!(wait(&|| link_in(&d).as_ref() == Some(&mine)), "missing file");
+        let b = Server::start(&d, || {}).unwrap();
+        assert_ne!(link_in(&d).unwrap().1, mine.1);
+        drop(b);
+        assert!(wait(&|| link_in(&d).as_ref() == Some(&mine)), "file of a program that has ended");
+        drop(a);
+        std::thread::sleep(WATCH + Duration::from_millis(300));
+        assert!(link_in(&d).is_none(), "nobody writes it after switching off");
     }
 
     #[test]

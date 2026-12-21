@@ -229,7 +229,7 @@ impl PcWin {
                     for (j, axis) in ["X", "Y"].iter().enumerate() {
                         ui.label(*axis);
                         let buf = &mut self.f[k * 2 + j];
-                        let r = ui.add(egui::TextEdit::singleline(buf).desired_width(80.0));
+                        let r = ui.add(crate::theme::line(buf).desired_width(80.0));
                         if r.lost_focus() {
                             *buf = crate::calcnum::resolve(buf);
                         }

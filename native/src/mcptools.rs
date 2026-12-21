@@ -444,12 +444,15 @@ fn shape_cmd(name: &str, p: &Value, (list, sel, seed): Out, ctx: &ec::Ctx) -> Re
                 cx: f(p, "cx")?.unwrap_or(c.0),
                 cy: f(p, "cy")?.unwrap_or(c.1),
             };
-            ok(o.cols * o.rows <= MAX_SHAPES as f64, "too many copies")?;
+            let n = if o.kind == "polar" { o.count } else { o.cols * o.rows };
+            ok(n * sel.len() as f64 <= MAX_SHAPES as f64, "too many copies")?;
             crate::patterns::create(list, sel, seed, &o)
         }
         "copies_on_path" => {
             shape(ec::path_and_parts(list, sel).is_some())?;
-            crate::patterns::create_path(list, sel, seed, within(p, "count", 8.0, 1.0, 1000.0)?.round(), yes(p, "rotate", true), yes(p, "remove_path", true))
+            let n = within(p, "count", 8.0, 1.0, 1000.0)?.round();
+            ok(n * sel.len() as f64 <= MAX_SHAPES as f64, "too many copies")?;
+            crate::patterns::create_path(list, sel, seed, n, yes(p, "rotate", true), yes(p, "remove_path", true))
         }
         "pattern_fill" => {
             ok(sel.len() >= 2, "needs a closed shape and a small one")?;
@@ -493,6 +496,7 @@ fn shape_cmd(name: &str, p: &Value, (list, sel, seed): Out, ctx: &ec::Ctx) -> Re
         "scale" => {
             let k = pos(p, "factor")?;
             let b = shapes::group_bounds(&ec::picked(list, sel)).ok_or("nothing to scale")?;
+            ok((b.max_x - b.min_x).max(b.max_y - b.min_y) * k <= MAX_MM * K, "the result would be too large")?;
             ec::scale(list, sel, Pt { x: (b.min_x + b.max_x) / 2.0, y: (b.min_y + b.max_y) / 2.0 }, k)
         }
         "shear" => {
@@ -642,15 +646,21 @@ impl App {
             return Err("A machine is working or a start is being prepared. Designs can be changed again when it has finished.".into());
         }
         if d.kind == Kind::Read {
+            if yes(a, "points", false) && self.motion_now() {
+                return Err("A machine is working or a start is being prepared. The points can be read again when it has finished.".into());
+            }
             return self.guarded(name, a).map(|v| Answer { text: v.to_string(), png: None });
         }
         let undo = matches!(name, "undo" | "redo");
-        let (was, sel, lines) = (self.project.clone(), self.ed.sel.clone(), self.st.log.clone());
+        let (mut was, sel, lines) = (self.project.clone(), self.ed.sel.clone(), self.st.log.clone());
         let old = (!undo).then(|| self.ed.set_aside());
         let r = self.guarded(name, a);
         if r.is_err() && !undo {
-            self.project = was;
+            std::mem::swap(&mut self.project, &mut was);
             self.ed.reset_steps();
+        }
+        if !undo && r.is_ok() {
+            self.keep_layers(&was);
         }
         if let Some(old) = old {
             self.ed.squash(old);
@@ -673,6 +683,18 @@ impl App {
                     self.log(self.tx.tv("nat.mcp.did", &[("what", name.to_string())]));
                 }
                 Ok(Answer { text: v.to_string(), png })
+            }
+        }
+    }
+
+    /// Leistung und Tempo stellt nur der Nutzer ein: Ebenen, die es vorher gab, bleiben, wie sie waren (Generatoren setzen
+    /// gleichnamige Ebenen sonst auf ihre Vorgaben); neue dürfen dazukommen
+    fn keep_layers(&mut self, was: &Project) {
+        let old = was.data.get("laserLayers").and_then(Value::as_array);
+        let Some(now) = self.project.data.get_mut("laserLayers").and_then(Value::as_array_mut) else { return };
+        for o in old.into_iter().flatten() {
+            if let Some(l) = now.iter_mut().find(|l| l["id"] == o["id"]) {
+                *l = o.clone();
             }
         }
     }
@@ -1138,7 +1160,16 @@ impl App {
                             o.insert(k.into(), json!(v));
                         }
                     }
+                    // übernommene Formen kommen nur aus der Zeichnung (shape_ids): mitgeschickte könnten eigene Laser-Leistung
+                    // oder Fräs-Werte tragen
+                    let data = o.get("type").and_then(Value::as_str).and_then(ngcalc::def).into_iter().flat_map(|d| &d.params).filter(|p| p.kind == "data");
+                    let data: Vec<String> = data.map(|p| p.key.clone()).collect();
                     let p = o.entry("params").or_insert_with(|| json!({}));
+                    for k in data {
+                        if p.as_object_mut().and_then(|p| p.shift_remove(&k)).is_some_and(|v| v.is_array() || v.is_object()) {
+                            lost.push(format!("node {}: params.{k} (use params.shape_ids with shapes of the drawing)", i + 1));
+                        }
+                    }
                     if let Some(ids) = p.as_object_mut().and_then(|p| p.shift_remove("shape_ids")) {
                         self.t_pick(&json!({ "ids": ids }), true)?;
                         let sel: Vec<Value> = self.ed.selected(&self.project).into_iter().cloned().collect();
@@ -1476,6 +1507,49 @@ mod tests {
         let mine = t.app.project.data["nodeGraph"].clone();
         let r = ask(&mut t, "run_node_graph", json!({ "template": ngcalc::recipes()[0].id }));
         assert_eq!((&r["in_node_editor"], &t.app.project.data["nodeGraph"]), (&json!(false), &mine));
+    }
+
+    /// a generator run over the connection never changes the power or speed of a layer the user has set
+    #[test]
+    fn laser_layers_of_the_user_stay() {
+        let mut t = app();
+        t.app.project.data.insert("machineMode".into(), json!("laser"));
+        let go = json!({ "generator": "layerOrnament" });
+        ask(&mut t, "run_generator", go.clone());
+        let layers = |t: &T| t.app.project.data["laserLayers"].as_array().unwrap().clone();
+        assert!(layers(&t).len() > 1);
+        for l in t.app.project.data["laserLayers"].as_array_mut().unwrap() {
+            (l["power"], l["speed"]) = (json!(7), json!(1234));
+        }
+        let mine = layers(&t);
+        ask(&mut t, "run_generator", go);
+        let now = layers(&t);
+        for l in &mine {
+            assert!(now.contains(l), "{l} became {:?}", now.iter().find(|n| n["id"] == l["id"]));
+        }
+    }
+
+    /// shapes sent along with a graph could carry their own laser power: only shapes of the drawing count
+    #[test]
+    fn node_graphs_take_no_shapes_from_outside() {
+        let mut t = app();
+        let evil = json!([{ "id": "x", "type": "rect", "x": 0, "y": 0, "width": 20, "height": 20, "laserOverride": { "power": 100 } }]);
+        let g = json!({ "nodes": [{ "id": "a", "type": "source", "params": { "shapes": evil } }, { "id": "r", "type": "rect" }, { "id": "o", "type": "output" }],
+            "links": [{ "from": "r", "out": "shapes", "to": "o", "inp": "shapes" }] });
+        let r = ask(&mut t, "run_node_graph", json!({ "graph": g }));
+        assert!(r["dropped"].to_string().contains("params.shapes"), "{r}");
+        assert!(!json!([t.app.project.beds, t.app.project.data["nodeGraph"]]).to_string().contains("laserOverride"));
+    }
+
+    /// limits count every copy, also of several shapes, and the size of the result
+    #[test]
+    fn limits_hold_for_several_shapes() {
+        let mut t = app();
+        let id = rects(&mut t, &[[0.0, 0.0, 5.0, 5.0], [10.0, 0.0, 5.0, 5.0], [20.0, 0.0, 5.0, 5.0]]);
+        let before = t.app.project.beds.clone();
+        assert_eq!(no(&mut t, "run_command", json!({ "command": "array", "ids": id, "params": { "cols": 30, "rows": 30 } })), "too many copies");
+        assert_eq!(no(&mut t, "run_command", json!({ "command": "scale", "ids": id, "params": { "factor": 9e4 } })), "the result would be too large");
+        assert_eq!(t.app.project.beds, before);
     }
 
     /// parts that do not fit go to further beds; the whole thing is one step, and earlier steps stay

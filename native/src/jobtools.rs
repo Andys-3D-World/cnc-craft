@@ -9,7 +9,7 @@
 //! fährt Zeile für Zeile mit Antwort-Warten im eigenen Faden (probeio.rs `Pio`) – ein Stopp, Reset oder Trennen
 //! beendet ihn (die nächste Zeile geht nicht mehr hinaus). Marlin, Ruida und K40: `frame_seq_other`, ohne M5 wie in der App.
 use crate::jsmath::to_fixed;
-use crate::probeio::{Pio, Watch};
+use crate::probeio::{limits_for, LimitHere, Pio, Watch};
 use crate::protos::Conn;
 use crate::settings::Settings;
 use crate::texts::Texts;
@@ -267,6 +267,12 @@ pub fn frame_lines(b: &Bounds, a_axis: bool, along_y: bool) -> Vec<String> {
         .collect()
 }
 
+/// Die Ecken des Rahmens im Maschinenraum (für die Prüfung der Grenzen); mit Drehachse zählt nur die gerade Achse
+pub fn frame_corners(b: &Bounds, a_axis: bool, along_y: bool, mpos: [f64; 3], wpos: [f64; 3]) -> Vec<[Option<f64>; 3]> {
+    let (ox, oy) = (mpos[0] - wpos[0], mpos[1] - wpos[1]);
+    [(b.x0, b.y0), (b.x1, b.y0), (b.x1, b.y1), (b.x0, b.y1)].iter().map(|(x, y)| [(!a_axis || !along_y).then_some(x + ox), (!a_axis || along_y).then_some(y + oy), None]).collect()
+}
+
 /// Ablauf des Rahmens im eigenen Faden (GRBL): Spindel/Laser aus, dann die Ecken; false = abgebrochen.
 /// Vor jeder Zeile: gestoppt (Stopp, Reset, Trennen)? Dann geht nichts mehr hinaus.
 pub fn frame_seq(io: &Pio, m9: bool, lines: &[String]) -> bool {
@@ -438,6 +444,18 @@ impl App {
             self.log(self.tx.t("frame.empty"));
             return;
         };
+        // nie neben einem anderen Ablauf (Antasten, Makro, Werkzeugwechsel, Testschuss) und nur aus dem Stillstand
+        if let Some(t) = self.busy_text() {
+            self.log(t);
+            return;
+        }
+        if self.link.is_grbl() {
+            let st = self.link.watch.snap().state;
+            if !st.is_empty() && st != "Idle" {
+                self.log(self.tx.tv("m.jogNotIdle", &[("s", self.state_text())]));
+                return;
+            }
+        }
         self.log(self.tx.tv("frame.start", &[("w", r2(b.x1 - b.x0)), ("h", r2(b.y1 - b.y0)), ("label", label)]));
         let st = Settings::load();
         // Umrichter am Kühlmittel-Ausgang (Fräse, spindlestart.rs): auch M9, sonst läuft die Spindel weiter
@@ -449,6 +467,18 @@ impl App {
         if !self.link.is_grbl() {
             self.frame_other(ctx, pts);
             return;
+        }
+        // jede Ecke gegen die Maschinengrenzen, bevor etwas fährt (wie beim Antasten und beim Start)
+        let s = self.link.watch.snap();
+        let here = LimitHere { settings: &self.link.settings, mpos: s.mpos, wpos: s.wpos, home_lost: self.link.home_lost() };
+        if s.reports > 0 {
+            match limits_for(&frame_corners(&b, a_axis, along_y, s.mpos, s.wpos), &here, &self.tx) {
+                Ok(warn) => warn.into_iter().for_each(|w| self.log(w)),
+                Err(e) => {
+                    self.log(e);
+                    return;
+                }
+            }
         }
         self.jt_spawn(ctx, move |io| {
             frame_seq(io, m9, &pts);
@@ -730,6 +760,22 @@ mod tests {
         link.stop().unwrap();
         assert!(!frame_seq(&io, false, &lines));
         assert!(b.log.lock().unwrap().iter().all(|l| l.starts_with('<')), "{:?}", b.log.lock().unwrap());
+    }
+
+    /// Ecken im Maschinenraum: Nullpunkt dazu, und mit Drehachse nur die gerade Achse. Zu weit = es fährt nichts
+    #[test]
+    fn frame_corners_meet_the_machine_limits() {
+        let b = Bounds { x0: 0.0, y0: 0.0, x1: 100.0, y1: 50.0 };
+        let (mpos, wpos) = ([-250.0, -150.0, -1.0], [10.0, 0.0, 0.0]);
+        let c = frame_corners(&b, false, false, mpos, wpos);
+        assert_eq!((c.len(), c[0], c[2]), (4, [Some(-260.0), Some(-150.0), None], [Some(-160.0), Some(-100.0), None]));
+        assert_eq!(frame_corners(&b, true, true, mpos, wpos)[2], [None, Some(-100.0), None]);
+        assert_eq!(frame_corners(&b, true, false, mpos, wpos)[2], [Some(-160.0), None, None]);
+        let settings = [("$130", "300"), ("$131", "200"), ("$132", "80"), ("$22", "1"), ("$23", "0"), ("$27", "1")].map(|(k, v)| (k.to_string(), v.to_string())).into();
+        let t = Texts::new("en");
+        let fits = |wpos: [f64; 3]| limits_for(&frame_corners(&b, false, false, mpos, wpos), &LimitHere { settings: &settings, mpos, wpos, home_lost: false }, &t).is_ok();
+        assert!(fits(wpos));
+        assert!(!fits([80.0, 0.0, 0.0]), "links über den Rand");
     }
 
     #[test]

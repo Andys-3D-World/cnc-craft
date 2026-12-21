@@ -122,7 +122,7 @@ impl App {
             for (key, buf) in [("inlay.depth", &mut d.depth), ("inlay.gap", &mut d.gap)] {
                 ui.horizontal(|ui| {
                     ui.label(crate::unitfld::label(&tx.t(key)));
-                    let r = ui.add(egui::TextEdit::singleline(buf).desired_width(70.0));
+                    let r = ui.add(crate::theme::line(buf).desired_width(70.0));
                     if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                         ok = true;
                     }

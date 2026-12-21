@@ -422,6 +422,9 @@ impl Machine {
             }
         }
         if let Some((idx, c)) = job_error {
+            // Anhalten wie bei der Pause: sonst führe die Maschine noch alles, was schon in ihrem Puffer steht, und ein Laser
+            // mit M3 brennte danach im Stand weiter. „Weiter“ hebt den Halt wieder auf
+            let _ = self.write_raw(&[RT_HOLD]);
             let text = self.job_line(idx);
             self.emit("machine-job-error", format!("{{\"index\":{},\"code\":{},\"line\":{}}}", idx, c, jstr(&text)));
         } else if manual {
@@ -620,6 +623,13 @@ impl Machine {
         inner.job.as_ref().map(|j| j.next + PATCH_MARGIN)
     }
 
+    /// Bremst die Maschine gerade nach einem Halt (Hold:1)? Dann noch nicht zurücksetzen
+    #[allow(dead_code)] // nur das native Programm fragt danach
+    pub fn braking(&self) -> bool {
+        let i = self.sh.inner.lock().unwrap();
+        i.state == "Hold" && i.sub == Some(1)
+    }
+
     pub fn pause_job(&self) -> Result<(), String> {
         {
             let mut inner = self.sh.inner.lock().unwrap();
@@ -644,6 +654,8 @@ impl Machine {
                 return Ok(());
             }
             let job = inner.job.as_mut().ok_or("no job")?;
+            // Stopp läuft schon (die Maschine bremst noch): ein „~“ ließe sie wieder losfahren
+            if job.stopping { return Ok(()); }
             was_tool_change = job.tool_change.is_some() && job.tc_announced;
             // Pause kurz vor einem Werkzeugwechsel: die letzten Bahnen davor laufen weiter, der Wechsel bleibt vorgemerkt
             // und hält danach wie sonst an (Issue #26: vorher ging „Weiter“ hier nicht, die Maschine blieb stehen)
@@ -1274,6 +1286,9 @@ mod tests {
         assert!(err.contains("\"code\":20"), "{}", err);
         assert!(err.contains("X3.123"));
         thread::sleep(Duration::from_millis(400));
+        // die Maschine hält an und fährt nicht noch alles aus ihrem Puffer
+        let last = ev.lock().unwrap().iter().rev().find(|(n, _)| n == "machine-status").map(|(_, j)| j.clone()).unwrap();
+        assert!(last.contains("\"Hold\""), "{}", last);
         assert!(wait_for(&ev, "machine-job-done", 1).is_none(), "paused job must not finish");
         assert!(m.send_line("$X").is_ok(), "manual commands allowed while paused");
         m.resume_job().unwrap();
@@ -1297,6 +1312,24 @@ mod tests {
         // nach Stopp ist die Zählung leer -> neue Befehle gehen sofort
         thread::sleep(Duration::from_millis(100));
         assert!(m.send_line("$$").is_ok());
+        m.shutdown();
+    }
+
+    /// „Weiter“ gleich nach dem Stopp: kein „~“, die Maschine bremst zu Ende und wird zurückgesetzt
+    #[test]
+    fn resume_during_a_stop_does_nothing() {
+        let (r, w) = spawn_board(Board { max_used: Arc::new(Mutex::new(0)), received: Arc::new(Mutex::new(Vec::new())), error_on: None, silent_on: None });
+        let (emit, ev) = collect();
+        let m = Machine::start(r, w, emit);
+        wait_for(&ev, "machine-status", 2).unwrap();
+        m.start_job(job(5000)).unwrap();
+        thread::sleep(Duration::from_millis(150));
+        let t0 = Instant::now();
+        m.stop_job().unwrap();
+        m.resume_job().unwrap();
+        let done = wait_for(&ev, "machine-job-done", 5).expect("done");
+        assert!(done.contains("\"aborted\":true"), "{}", done);
+        assert!(t0.elapsed() < Duration::from_millis(1500), "der Halt wurde aufgehoben: {:?}", t0.elapsed());
         m.shutdown();
     }
 

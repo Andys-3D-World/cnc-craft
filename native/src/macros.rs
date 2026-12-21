@@ -14,6 +14,7 @@ use crate::jobtext::js_string;
 use crate::macrocalc::{self, CalcErr, Step, Vars};
 use crate::probeio::Pio;
 use serde_json::{json, Value};
+use std::cell::Cell;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -406,9 +407,17 @@ pub fn run(io: &Pio, name: &str, lines: &[String], vars: &Mutex<Vars>) -> Ran {
     let total = lines.len();
     io.log(io.tx.tv("macro.start", &[("name", name.to_string()), ("n", total.to_string())]));
     let mut done = 0usize;
+    // was das Makro selbst eingeschaltet hat: endet es mit einem Fehler, bleibt das nicht ohne Aufsicht an
+    let (tool, cool) = (Cell::new(false), Cell::new(false));
     let stopped = |done: usize| {
         if io.stopped() {
             return Ran::Cancelled;
+        }
+        // M9 zuerst: am Kühlmittel-Ausgang kann ein Umrichter hängen
+        for (on, l) in [(cool.get(), "M9"), (tool.get(), "M5")] {
+            if on && io.connected() && !io.m.has_job() {
+                send(io, l);
+            }
         }
         io.log(io.tx.tv("macro.stopped", &[("n", done.to_string()), ("total", total.to_string())]));
         Ran::Stopped
@@ -433,6 +442,13 @@ pub fn run(io: &Pio, name: &str, lines: &[String], vars: &Mutex<Vars>) -> Ran {
         }
         if !may_go(io) {
             return stopped(done);
+        }
+        // vor dem Senden gemerkt: kommt keine Antwort, kann die Zeile trotzdem gewirkt haben
+        if let Some(on) = crate::mach::tool_switch(&out) {
+            tool.set(on);
+        }
+        if let Some(on) = crate::mach::coolant_switch(&out) {
+            cool.set(on);
         }
         if !send(io, &out) {
             return stopped(done);
@@ -679,6 +695,24 @@ mod tests {
         std::thread::sleep(Duration::from_millis(700));
         let sent = b.lines();
         assert!(!sent.iter().any(|x| x == "<!>" || x == "<0x18>"), "{sent:?}");
+    }
+
+    /// Ein Makro, das nach „Spindel an“ an einem Fehler endet, schaltet wieder aus, was es eingeschaltet hat
+    #[test]
+    fn a_failed_macro_switches_off_what_it_switched_on() {
+        let sent = |text: &str| {
+            let (l, b) = setup();
+            let tick = ticker(&l);
+            b.sim.lock().unwrap().canned.push(("G99".into(), "error:20\r\n".into()));
+            let (io, _) = pio(&l);
+            let r = run(&io, "S", &macro_lines(text), &Mutex::new(Vars::new()));
+            tick.store(false, Ordering::SeqCst);
+            (r, b.lines().into_iter().filter(|x| !x.starts_with('<')).collect::<Vec<_>>())
+        };
+        assert_eq!(sent("M3 S1000\nM8\nG99\nG0 X5"), (Ran::Stopped, ["M3 S1000", "M8", "G99", "M9", "M5"].map(String::from).to_vec()));
+        assert_eq!(sent("M3 S1000\nM5\nG99"), (Ran::Stopped, ["M3 S1000", "M5", "G99"].map(String::from).to_vec()));
+        // läuft es durch, bleibt die Spindel an, wie es im Makro steht
+        assert_eq!(sent("M3 S1000"), (Ran::Done, vec!["M3 S1000".to_string()]));
     }
 
     /// Fehler in einer Zeile: Schluss, Meldung „n von total“

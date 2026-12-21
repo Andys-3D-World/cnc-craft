@@ -791,7 +791,7 @@ impl App {
         let mut esc = false;
         ui.scope_builder(egui::UiBuilder::new().max_rect(ir), |ui| {
             ui.visuals_mut().extreme_bg_color = BG_INPUT;
-            let te = egui::TextEdit::singleline(&mut self.a2.cl.input).hint_text(ph).desired_width(ir.width()).font(theme::mono(10.4)).id(egui::Id::unique("cl-input"));
+            let te = crate::theme::line(&mut self.a2.cl.input).hint_text(ph).desired_width(ir.width()).font(theme::mono(10.4)).id(egui::Id::unique("cl-input"));
             let resp = ui.add(te).on_hover_text(tip);
             if self.a2.cl.focus {
                 resp.request_focus();

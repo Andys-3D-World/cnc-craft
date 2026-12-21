@@ -99,8 +99,17 @@ impl Conn {
         self.ctl().resume_job()
     }
 
+    /// Ist der Stopp vor dem Trennen schon bei der Maschine? GRBL und K40 sagen es nicht: dort gilt die ganze Wartezeit
+    pub fn stop_arrived(&self) -> bool {
+        match self {
+            Conn::Marlin(m) => !m.stop_pending(),
+            Conn::Ruida(m) => !m.stop_pending(),
+            _ => false,
+        }
+    }
+
     /// Vor dem Trennen/Beenden: laufenden Job sicher anhalten (stop_for_close in lib.rs). Gibt zurück, wie lange
-    /// gewartet werden muss, bis der Halt angekommen ist.
+    /// höchstens gewartet werden muss, bis der Halt angekommen ist (`Link::shut`, eher fertig mit `stop_arrived`).
     pub fn stop_for_close(&self) -> Duration {
         match self {
             // GRBL: Vorschub-Halt, abbremsen lassen, dann Soft-Reset – max. 2,5 s
@@ -110,12 +119,12 @@ impl Conn {
             }
             Conn::Marlin(m) if m.has_job() => {
                 let _ = m.stop_job();
-                Duration::from_millis(300)
+                STOP_WAIT
             }
             // Ruida/K40 melden keinen Job-Zustand nach außen: Stopp schadet im Leerlauf nicht
             Conn::Ruida(m) => {
                 let _ = m.stop_job();
-                Duration::from_millis(400)
+                STOP_WAIT
             }
             Conn::K40(m) => {
                 let _ = m.stop_job();
@@ -125,6 +134,9 @@ impl Conn {
         }
     }
 }
+
+/// So lange wartet das Trennen höchstens, bis Marlin oder Ruida den Stopp bestätigt haben
+pub const STOP_WAIT: Duration = Duration::from_secs(5);
 
 /// Werte für die Ruida-/K40-Umrechnung (ruidaOptions der App, Anbieter in src/ui/machineWizard.ts):
 /// Bett aus den Feldern (sonst der gemerkten Maschine, sonst 600 × 400), Nullpunkt der gemerkten Maschine

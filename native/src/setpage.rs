@@ -822,7 +822,7 @@ impl App {
                     ui.set_row_height(look::BTN_H);
                     let f = theme::font(10.4, W::Regular);
                     let num = |ui: &mut egui::Ui, s: &mut String, hint: &str| {
-                        ui.add(egui::TextEdit::singleline(s).desired_width(72.0).font(theme::mono(10.4)).align(egui::Align2::RIGHT_CENTER).hint_text(hint));
+                        ui.add(crate::theme::line(s).desired_width(72.0).font(theme::mono(10.4)).align(egui::Align2::RIGHT_CENTER).hint_text(hint));
                         emotext::line(ui, "mm", theme::font(10.4, W::Regular), TEXT);
                         ui.add_space(7.0);
                     };
@@ -1219,7 +1219,7 @@ fn field_inner(ui: &mut egui::Ui, tx: &Texts, v: &View, bufs: &mut HashMap<Strin
         // .sp-input: Mono, rechtsbündig (Texte links)
         let w = width.min(ui.available_width()) - 8.0;
         let al = if left { egui::Align2::LEFT_CENTER } else { egui::Align2::RIGHT_CENTER };
-        let mut r = ui.add(egui::TextEdit::singleline(&mut s).password(secret).desired_width(w).font(theme::mono(10.4)).align(al).id(egui::Id::unique(("sp-f", key))));
+        let mut r = ui.add(crate::theme::line(&mut s).password(secret).desired_width(w).font(theme::mono(10.4)).align(al).id(egui::Id::unique(("sp-f", key))));
         if !tip.is_empty() {
             r = r.on_hover_text(tx.t(tip));
         }

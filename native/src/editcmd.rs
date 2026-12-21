@@ -1268,13 +1268,26 @@ fn perforated(s: &Value, cut_mm: f64, gap_mm: f64) -> Vec<Vec<trim::Pt>> {
     let (cut, gap) = (cut_mm.max(0.1) * mm(), gap_mm.max(0.05) * mm());
     shapes::shape_to_paths(s).iter().flat_map(|q| pathops::perforate(&tpts(&q.pts), q.closed, cut, gap)).collect()
 }
+/// ungefähre Zahl der Stücke, nur aus den Längen (Millionen Stücke gar nicht erst anlegen)
+fn perforate_guess(shapes: &[Value], list: &[usize], cut_mm: f64, gap_mm: f64) -> f64 {
+    let step = cut_mm.max(0.1) + gap_mm.max(0.05);
+    let len = |q: &[Pt]| q.windows(2).map(|w| (w[1].x - w[0].x).hypot(w[1].y - w[0].y)).sum::<f64>();
+    list.iter().map(|&i| shapes::shape_to_paths(&shapes[i]).iter().map(|q| len(&q.pts)).sum::<f64>()).sum::<f64>() / mm() / step
+}
 pub fn perforate_count(shapes: &[Value], sel: &Sel, cut_mm: f64, gap_mm: f64) -> usize {
+    let n = perforate_guess(shapes, &perforate_list(shapes, sel), cut_mm, gap_mm);
+    if n > 3.0 * MAX_PIECES as f64 {
+        return n as usize;
+    }
     perforate_list(shapes, sel).iter().map(|&i| perforated(&shapes[i], cut_mm, gap_mm).len()).sum()
 }
 pub fn perforate(shapes: &mut Vec<Value>, sel: &mut Sel, seed: &mut u64, cut_mm: f64, gap_mm: f64) -> Vec<Msg> {
     let list = perforate_list(shapes, sel);
     if list.is_empty() {
         return one("perf.selectFirst");
+    }
+    if perforate_guess(shapes, &list, cut_mm, gap_mm) > 3.0 * MAX_PIECES as f64 {
+        return vec![Msg::nums("perf.tooMany", &[("max", MAX_PIECES as f64)])];
     }
     let all: Vec<(Value, Vec<Vec<trim::Pt>>)> = list.iter().map(|&i| (shapes[i].clone(), perforated(&shapes[i], cut_mm, gap_mm))).collect();
     if all.iter().map(|(_, p)| p.len()).sum::<usize>() > MAX_PIECES {

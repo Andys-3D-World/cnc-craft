@@ -205,7 +205,7 @@ impl TexWin {
         let mut act = Act::None;
         let mut open = true;
         let w = width(self.tool(), self.mill, self.o.depth);
-        crate::theme::window(format!("▦ {}", tx.t("deco.texture"))).id(egui::Id::unique("native-texture")).open(&mut open).collapsible(false).resizable(true).default_width(620.0).show(ctx, |ui| {
+        crate::theme::window(tx.t("deco.texture")).id(egui::Id::unique("native-texture")).open(&mut open).collapsible(false).resizable(true).default_width(620.0).show(ctx, |ui| {
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
                     ui.set_width(240.0);
@@ -222,7 +222,7 @@ impl TexWin {
                             if let Some(t) = tip {
                                 r.on_hover_text(t);
                             }
-                            let r = ui.add(egui::TextEdit::singleline(buf).desired_width(80.0));
+                            let r = ui.add(crate::theme::line(buf).desired_width(80.0));
                             let v = crate::calcnum::live(buf, &r);
                             ui.end_row();
                             v.map(|t| crate::rpanel::parse_float(&t)).filter(|v| v.is_finite() && *v >= lo && *v <= hi)

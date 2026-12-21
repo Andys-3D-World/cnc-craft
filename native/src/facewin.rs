@@ -352,7 +352,7 @@ impl FaceWin {
                         l.on_hover_text(tx.t(tip));
                     }
                     ui.horizontal(|ui| {
-                        let r = ui.add(egui::TextEdit::singleline(&mut me.texts[i]).desired_width(90.0));
+                        let r = ui.add(crate::theme::line(&mut me.texts[i]).desired_width(90.0));
                         if let Some(raw) = crate::calcnum::live(&mut me.texts[i], &r) {
                             me.f.input(id, &raw);
                             // Zustellung folgt dem Abtrag: Feld nachziehen

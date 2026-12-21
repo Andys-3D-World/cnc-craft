@@ -20,7 +20,7 @@ test("machine profiles and brands", () => {
 test("icons (names in the same order, every svg body the same)", () => {
   const got = table("icons");
   // icons added since the fixture was written
-  for (const name of ["own", "dimNames", "strips"]) {
+  for (const name of ["own", "dimNames", "strips", "standee", "surfPattern", "samplePics"]) {
     assert.match(got[name], /^<(path|circle|rect)/);
     delete got[name];
   }

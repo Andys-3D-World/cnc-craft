@@ -398,7 +398,7 @@ impl NgWin {
         let area = egui::Area::new(egui::Id::unique("ng-quick")).order(egui::Order::Foreground).fixed_pos(pos).show(ctx, |ui| {
             egui::Frame::popup(ui.style()).show(ui, |ui| {
                 ui.set_width(250.0);
-                let r = ui.add(egui::TextEdit::singleline(&mut q.text).hint_text(tx.t("ng.ui.search")).desired_width(240.0));
+                let r = ui.add(crate::theme::line(&mut q.text).hint_text(tx.t("ng.ui.search")).desired_width(240.0));
                 if q.focus {
                     r.request_focus();
                     q.focus = false;
@@ -717,7 +717,7 @@ impl NgWin {
                 store_own(&self.own);
             }
             ui.horizontal(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut self.tpl_name).hint_text(tx.t("ng.tpl.namePh")).char_limit(80).desired_width(200.0));
+                ui.add(crate::theme::line(&mut self.tpl_name).hint_text(tx.t("ng.tpl.namePh")).char_limit(80).desired_width(200.0));
                 let name = self.tpl_name.trim().to_string();
                 if ui.add_enabled(!name.is_empty(), egui::Button::new(tx.t("ng.tpl.save"))).clicked() {
                     ngcalc::save_recipe(&mut self.own, &name, &self.g);
@@ -761,7 +761,7 @@ impl NgWin {
 
     fn palette(&mut self, ui: &mut egui::Ui, tx: &Texts, h: f32) {
         ui.set_width(180.0);
-        let r = ui.add(egui::TextEdit::singleline(&mut self.search).hint_text(tx.t("ng.ui.search")).desired_width(176.0));
+        let r = ui.add(crate::theme::line(&mut self.search).hint_text(tx.t("ng.ui.search")).desired_width(176.0));
         if std::mem::take(&mut self.focus_search) {
             r.request_focus();
         }
@@ -880,9 +880,9 @@ impl NgWin {
             p.rect_filled(head, 6.0 * z, cat_color(&d.cat));
             p.rect_stroke(r, 6.0 * z, Stroke::new(if sel { 2.0 } else { 1.0 }, if sel { Color32::from_rgb(0xff, 0xd4, 0x3b) } else { Color32::from_rgb(0x3a, 0x3a, 0x46) }), egui::StrokeKind::Inside);
             let font = egui::FontId::proportional(12.0 * z);
-            p.text(head.left_center() + vec2(6.0 * z, 0.0), egui::Align2::LEFT_CENTER, tx.t(&format!("ng.n.{}", n.kind)), font.clone(), TEXT);
+            p.text(head.left_center() + vec2(6.0 * z, 0.0), egui::Align2::LEFT_CENTER, tx.t(&format!("ng.n.{}", n.kind)), font.clone(), crate::theme::ON_ACCENT);
             let del = Rect::from_center_size(head.right_center() - vec2(11.0 * z, 0.0), vec2(16.0, 16.0) * z);
-            p.text(del.center(), egui::Align2::CENTER_CENTER, "×", font.clone(), MUTED);
+            p.text(del.center(), egui::Align2::CENTER_CENTER, "×", font.clone(), Color32::from_rgb(0xc8, 0xc8, 0xd2));
             let small = egui::FontId::proportional(11.0 * z);
             for (i, (name, kind)) in d.all_inputs().iter().enumerate() {
                 let c = self.pin(origin, n, false, i);
@@ -905,7 +905,10 @@ impl NgWin {
             if z > 0.45 {
                 self.draw_preview(&p, thumb, &n.id);
                 let (st, warn) = self.status(n, tx);
-                p.text(pos2(r.min.x + 6.0 * z, thumb.max.y + 3.0 * z), egui::Align2::LEFT_TOP, st, small.clone(), if warn { WARNING } else { MUTED });
+                // nicht breiter als der Knoten; der ganze Satz steht rechts, wenn der Knoten ausgewählt ist
+                let mut job = egui::text::LayoutJob::simple_singleline(st, small.clone(), if warn { WARNING } else { MUTED });
+                job.wrap = egui::text::TextWrapping::truncate_at_width(thumb.width());
+                p.galley(pos2(r.min.x + 6.0 * z, thumb.max.y + 3.0 * z), p.layout_job(job), MUTED);
             }
             if let Some(q) = pointer.filter(|q| r.contains(*q)) {
                 hover_node = Some(n.id.clone());
@@ -1198,6 +1201,14 @@ impl crate::App {
         let g = initial_graph(&self.project, store.get(ngcalc::KEY), &mut seed);
         let own_raw = store.get(ngcalc::TPL_KEY).map(String::from).or_else(|| st.get(ngcalc::TPL_KEY));
         self.ex.ng = Some(NgWin::new(g, ngcalc::own_recipes(own_raw.as_deref()), seed));
+    }
+
+    /// Szene für ein Bild: Vorlage im offenen Fenster (lookscene.rs)
+    pub(crate) fn ng_look(&mut self, tpl: &str) {
+        if let Some(w) = self.ex.ng.as_mut() {
+            let g = ngcalc::recipe_graph(tpl, &mut w.seed);
+            w.load(g, "", &self.tx);
+        }
     }
 
     fn ng_layers(&self) -> Vec<(String, String)> {

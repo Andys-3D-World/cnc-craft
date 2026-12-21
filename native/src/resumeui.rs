@@ -56,7 +56,7 @@ impl App {
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
                     ui.label(tx.t("res.line"));
-                    let r = ui.add(egui::TextEdit::singleline(&mut d.buf).desired_width(80.0));
+                    let r = ui.add(crate::theme::line(&mut d.buf).desired_width(80.0));
                     if r.lost_focus() {
                         pick = Some(run::resume_line_of(total, &d.buf));
                     }

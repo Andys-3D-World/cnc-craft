@@ -1678,6 +1678,8 @@ pub fn draw_ui(ui: &mut egui::Ui, r: Rect, sc: &Scene, zoom: &mut Zoom, tx: &Tex
     if zoom.base != sc.vb {
         *zoom = Zoom { base: sc.vb, cur: sc.vb };
     }
+    // die Zeichnung bleibt auch im hellen Thema dunkel: Farben von Board und Kabeln wie in echt
+    let from = crate::lighttheme::mark(ui.ctx(), ui.layer_id());
     let p = ui.painter().with_clip_rect(r);
     p.rect(r, 12, css("#0f1215"), Stroke::new(1.0, BORDER), StrokeKind::Inside);
     // Hinweis oben links, Knöpfe oben rechts (wr-zoom-hint, wr-zoom)
@@ -1771,6 +1773,7 @@ pub fn draw_ui(ui: &mut egui::Ui, r: Rect, sc: &Scene, zoom: &mut Zoom, tx: &Tex
             };
         }
     }
+    crate::lighttheme::keep(ui.ctx(), ui.layer_id(), from);
     picked
 }
 

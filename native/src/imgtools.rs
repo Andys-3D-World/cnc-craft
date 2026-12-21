@@ -432,14 +432,14 @@ fn to_image_ui(ui: &mut egui::Ui, tx: &Texts, w: &mut ToImgWin, picked: &[Value]
     let mut run = false;
     egui::Grid::new("toimg-form").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
         ui.label(tx.t("toimg.dpi"));
-        let r = ui.add_sized([90.0, 20.0], egui::TextEdit::singleline(&mut w.dpi_t));
+        let r = ui.add_sized([90.0, 20.0], crate::theme::line(&mut w.dpi_t));
         if crate::calcnum::live(&mut w.dpi_t, &r).is_some() {
             w.o.dpi = crate::jobtext::js_number(Some(&json!(w.dpi_t.trim())));
             w.dirty = true;
         }
         ui.end_row();
         ui.label(tx.t("toimg.stroke"));
-        let r = ui.add_sized([90.0, 20.0], egui::TextEdit::singleline(&mut w.stroke_t));
+        let r = ui.add_sized([90.0, 20.0], crate::theme::line(&mut w.stroke_t));
         if crate::calcnum::live(&mut w.stroke_t, &r).is_some() {
             w.o.stroke = crate::jobtext::js_number(Some(&json!(w.stroke_t.trim())));
             w.dirty = true;

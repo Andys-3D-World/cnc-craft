@@ -313,7 +313,7 @@ impl Generator for Own {
             super::form::wide(ui, "source", |ui| ui.add(egui::TextEdit::multiline(&mut self.src).code_editor().desired_rows(14).desired_width(super::form::FULL)));
             self.src = self.src.chars().take(parttpl::MAX_TEXT).collect();
             super::form::wide(ui, "files", |ui| ui.horizontal_wrapped(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut self.name).hint_text(tx.t("tpl.name")).char_limit(MAX_NAME).desired_width(110.0));
+                ui.add(crate::theme::line(&mut self.name).hint_text(tx.t("tpl.name")).char_limit(MAX_NAME).desired_width(110.0));
                 if ui.button(tx.t("tpl.save")).clicked() {
                     self.save_own(tx);
                 }

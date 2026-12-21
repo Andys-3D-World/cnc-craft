@@ -72,7 +72,7 @@ impl Ctx<'_> {
         let mut buf = self.st.bufs.get(path).cloned().unwrap_or_else(|| cur.clone());
         let bad = !ok(&buf);
         let font = if mono { theme::mono(11.0) } else { theme::font(11.0, W::Regular) };
-        let mut te = egui::TextEdit::singleline(&mut buf).id_salt(("fs", path)).desired_width(w).font(font);
+        let mut te = crate::theme::line(&mut buf).id_salt(("fs", path)).desired_width(w).font(font);
         if bad {
             te = te.text_color(DANGER);
         }
@@ -149,7 +149,7 @@ impl Ctx<'_> {
             let key = format!("{path}#base");
             let mut buf = self.st.bufs.get(&key).cloned().unwrap_or_else(|| if pin.none() { "NO_PIN".into() } else { pin.base.clone() });
             let bad = !y::pin_ok(&buf);
-            let mut te = egui::TextEdit::singleline(&mut buf).id_salt(("fs", &key)).desired_width(96.0).font(theme::mono(11.0));
+            let mut te = crate::theme::line(&mut buf).id_salt(("fs", &key)).desired_width(96.0).font(theme::mono(11.0));
             if bad {
                 te = te.text_color(DANGER);
             }

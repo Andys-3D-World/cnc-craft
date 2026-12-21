@@ -618,7 +618,7 @@ impl Generator for BirthLetter {
         num(ui, tx.t("birth.nameSize"), &mut o.name_size, 5.0, 40.0, 1.0, "%");
         super::form::card(ui, c.tx, "shape");
         ui.label(tx.t("birth.letter"));
-        super::form::right(ui, |ui| ui.add_sized([60.0, super::form::FIELD_H], egui::TextEdit::singleline(&mut o.letter).char_limit(1).hint_text(tx.t("birth.letterAuto"))));
+        super::form::right(ui, |ui| ui.add_sized([60.0, super::form::FIELD_H], crate::theme::line(&mut o.letter).char_limit(1).hint_text(tx.t("birth.letterAuto"))));
         ui.end_row();
         ui.label(tx.t("birth.letterFont"));
         crate::textwin::font_combo(ui, tx, "bl-letter", &mut o.letter_font);
@@ -628,11 +628,11 @@ impl Generator for BirthLetter {
         num(ui, tx.t("birth.margin"), &mut o.margin, 1.0, 50.0, 0.5, "mm");
         super::form::card(ui, c.tx, "data");
         ui.label(tx.t("birth.date"));
-        ui.add_sized([super::form::COL, super::form::FIELD_H], egui::TextEdit::singleline(&mut o.date).char_limit(10).hint_text(tx.t("nat.date.iso")));
+        ui.add_sized([super::form::COL, super::form::FIELD_H], crate::theme::line(&mut o.date).char_limit(10).hint_text(tx.t("nat.date.iso")));
         ui.end_row();
         for (k, ph, v) in [("birth.time", "birth.timePh", &mut o.time), ("birth.length", "birth.lengthPh", &mut o.length), ("birth.weight", "birth.weightPh", &mut o.weight)] {
             ui.label(tx.t(k));
-            ui.add_sized([super::form::COL, super::form::FIELD_H], egui::TextEdit::singleline(v).char_limit(40).hint_text(tx.t(ph)));
+            ui.add_sized([super::form::COL, super::form::FIELD_H], crate::theme::line(v).char_limit(40).hint_text(tx.t(ph)));
             ui.end_row();
         }
         check(ui, tx.t("birth.feet"), &mut o.feet);

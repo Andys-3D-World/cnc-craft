@@ -1185,7 +1185,7 @@ impl App {
         let Some(mut a) = self.con.ask.take() else { return false };
         let mut done = None;
         egui::Area::new(egui::Id::unique("con-edit")).order(egui::Order::Foreground).fixed_pos(a.at + vec2(12.0, -10.0)).show(ui.ctx(), |ui| {
-            let r = ui.add(egui::TextEdit::singleline(&mut a.text).desired_width(90.0).font(FontId::monospace(12.0)));
+            let r = ui.add(crate::theme::line(&mut a.text).desired_width(90.0).font(FontId::monospace(12.0)));
             if !a.focused {
                 r.request_focus();
             }

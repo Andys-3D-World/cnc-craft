@@ -495,7 +495,13 @@ impl App {
         }
         let f = |v: f64| crate::unitfld::fmt_len(v / MM_TO_PX, 2.0);
         let text = format!("{} × {} {}", f(b.max_x - b.min_x), f(b.max_y - b.min_y), crate::unitfld::unit());
-        p.text(at("sw") + vec2(0.0, 8.0), egui::Align2::LEFT_TOP, text, crate::theme::mono(11.0), SELECT);
+        let g = p.layout_no_wrap(text, crate::theme::mono(11.0), SELECT);
+        let to = at("sw") + vec2(0.0, 8.0);
+        if self.view.d3.is_some() {
+            // in 3D liegt der Text oft auf dem Werkstück: grün auf Holz ist sonst kaum zu lesen
+            p.rect_filled(Rect::from_min_size(to, g.size()).expand2(vec2(5.0, 2.0)), 5, crate::theme::CANVAS_BG.gamma_multiply(0.85));
+        }
+        p.galley(to, g, SELECT);
     }
 
     // ------------------------------------------------------------------ Pfeiltasten

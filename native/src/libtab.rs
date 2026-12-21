@@ -629,7 +629,7 @@ impl App {
                 }
             });
             ui.add_space(4.0);
-            ui.add(egui::TextEdit::singleline(&mut self.lib.search).hint_text(tx.t("tl.searchPh").trim_start_matches("🔍 ")).desired_width(f32::INFINITY));
+            ui.add(crate::theme::line(&mut self.lib.search).hint_text(tx.t("tl.searchPh").trim_start_matches("🔍 ")).desired_width(f32::INFINITY));
             if types.len() > 1 {
                 ui.add_space(4.0);
                 ui.horizontal_wrapped(|ui| {
@@ -1243,7 +1243,7 @@ fn lib_settings(lib: &mut LibTab, icons: &mut crate::icons::Icons, tx: &Texts, u
             changed |= combo_row(ui, "lib-tset-router", &tx.t("tl.set.router"), &tx.t("tl.set.routerTip"), &mut s, "router", rt);
             if text(&s, "router") == "own" {
                 let mut dl = text(&s, "dial").to_string();
-                if te_row(ui, &tx.t("tl.set.dial"), &tx.t("tl.set.dialTip"), 150.0, |ui| ui.add(egui::TextEdit::singleline(&mut dl).hint_text("10000, 12000, 17000 …").desired_width(150.0)).changed()) {
+                if te_row(ui, &tx.t("tl.set.dial"), &tx.t("tl.set.dialTip"), 150.0, |ui| ui.add(crate::theme::line(&mut dl).hint_text("10000, 12000, 17000 …").desired_width(150.0)).changed()) {
                     s["dial"] = json!(dl);
                     changed = true;
                 }
@@ -1292,7 +1292,7 @@ fn lib_settings(lib: &mut LibTab, icons: &mut crate::icons::Icons, tx: &Texts, u
             changed |= num_row_in(ui, &tx.t("laser.kerf"), &tx.t("laser.kerfTip"), &mut s, "kerf", "mm", 0.01, Some((0.0, 2.0)));
             // Versatz hin/zurück: „Geschwindigkeit:mm, …“
             let shown = lib.scan_text.get_or_insert_with(|| s["scanOffsets"].as_array().map(|a| a.iter().map(|p| format!("{}:{}", js(num(p, "speed")), js(num(p, "mm")))).collect::<Vec<_>>().join(", ")).unwrap_or_default());
-            let lost = te_row(ui, &tx.t("laser.scan"), &tx.t("laser.scanTip"), 130.0, |ui| ui.add(egui::TextEdit::singleline(shown).desired_width(130.0).hint_text("1000:0.05, 3000:0.1")).lost_focus());
+            let lost = te_row(ui, &tx.t("laser.scan"), &tx.t("laser.scanTip"), 130.0, |ui| ui.add(crate::theme::line(shown).desired_width(130.0).hint_text("1000:0.05, 3000:0.1")).lost_focus());
             if lost {
                 let parsed: Value = serde_json::from_value::<crate::layercuts::Job>(json!({ "op": "scanParse", "text": shown.clone() })).map(|j| crate::layercuts::run(&j)).unwrap_or(json!([]));
                 s["scanOffsets"] = parsed;
@@ -1791,7 +1791,7 @@ fn wide_row(ui: &mut egui::Ui, label: &str, d: &mut Value, key: &str, hint: &str
     let w = (ui.available_width() - 130.0).clamp(120.0, max_w);
     let mut s = text(d, key).to_string();
     let ch = te_row(ui, label, "", w, |ui| {
-        let edit = if multi { egui::TextEdit::multiline(&mut s).desired_rows(2) } else { egui::TextEdit::singleline(&mut s) };
+        let edit = if multi { egui::TextEdit::multiline(&mut s).desired_rows(2) } else { crate::theme::line(&mut s) };
         ui.add(edit.hint_text(hint).desired_width(w)).changed()
     });
     if ch {
@@ -1837,7 +1837,7 @@ fn text_row(ui: &mut egui::Ui, id: &str, label: &str, d: &mut Value, key: &str, 
     let mut s = text(d, key).to_string();
     let extra = if suggest.is_empty() { 0.0 } else { 38.0 };
     let ch = te_row(ui, label, "", 180.0 + extra, |ui| {
-        let mut ch = ui.add(egui::TextEdit::singleline(&mut s).hint_text(hint).desired_width(180.0)).changed();
+        let mut ch = ui.add(crate::theme::line(&mut s).hint_text(hint).desired_width(180.0)).changed();
         if !suggest.is_empty() {
             ui.spacing_mut().item_spacing.x = 4.0;
             egui::ComboBox::from_id_salt(id).selected_text("").width(8.0).show_ui(ui, |ui| {
@@ -2107,7 +2107,7 @@ fn tool_form(ui: &mut egui::Ui, d: &mut Value, is_new: bool, last_auto: &mut Opt
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 5.0;
                         let mut s = text(d, "_real").to_string();
-                        let edit = egui::TextEdit::singleline(&mut s).hint_text(crate::unitfld::to_field(&js(num(d, "diameter")))).align(egui::Align2::RIGHT_CENTER).desired_width(90.0);
+                        let edit = crate::theme::line(&mut s).hint_text(crate::unitfld::to_field(&js(num(d, "diameter")))).align(egui::Align2::CENTER_CENTER).desired_width(90.0);
                         if ui.add(edit).on_hover_text(plain(&tx.t("tl.realDiaTip"))).changed() {
                             d["_real"] = json!(s);
                             let (real, dia) = (real_now(d), num(d, "diameter"));

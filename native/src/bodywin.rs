@@ -499,7 +499,7 @@ impl App {
                                     for (slot, key, label, val) in [(0u8, "z0", "body.from", &r.z0), (1, "h", "body.h", &r.h)] {
                                         ui.label(tx.t(label));
                                         let t = w.edits.entry((e.owner, e.k, slot)).or_insert_with(|| val.clone());
-                                        let resp = ui.add(egui::TextEdit::singleline(t).desired_width(64.0));
+                                        let resp = ui.add(crate::theme::line(t).desired_width(64.0));
                                         if resp.changed() {
                                             let text = t.clone();
                                             edits.push(Box::new(move |s| {
@@ -524,7 +524,7 @@ impl App {
                                     let t = w.edits.entry((e.owner, e.k, 2)).or_insert_with(|| r.esize.clone());
                                     let mut size_changed = false;
                                     if !kind.is_empty() {
-                                        let resp = ui.add(egui::TextEdit::singleline(t).desired_width(54.0));
+                                        let resp = ui.add(crate::theme::line(t).desired_width(54.0));
                                         size_changed = resp.changed();
                                         ui.label(egui::RichText::new("mm").color(MUTED));
                                     }

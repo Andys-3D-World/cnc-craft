@@ -569,7 +569,7 @@ impl App {
                     if let Some((row, buf, focus)) = input.as_mut().filter(|x| x.0 == i) {
                         let _ = row;
                         let tr = Rect::from_min_max(pos2(rect.min.x + 52.0, rect.min.y), rect.max);
-                        let te = egui::TextEdit::singleline(buf).font(theme::mono(10.2)).desired_width(tr.width()).margin(egui::Margin::symmetric(3, 0));
+                        let te = crate::theme::line(buf).font(theme::mono(10.2)).desired_width(tr.width()).margin(egui::Margin::symmetric(3, 0));
                         let r = ui.put(tr, te);
                         if *focus {
                             r.request_focus();

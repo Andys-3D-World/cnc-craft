@@ -201,7 +201,7 @@ impl App {
         });
         ui.horizontal(|ui| {
             let bw = 70.0;
-            ui.add(egui::TextEdit::singleline(&mut name).char_limit(60).hint_text(tx.t("rem.namePh")).desired_width(ui.available_width() - bw - 8.0));
+            ui.add(crate::theme::line(&mut name).char_limit(60).hint_text(tx.t("rem.namePh")).desired_width(ui.available_width() - bw - 8.0));
             if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(bw, 24.0)), None, &tx.t("rem.save"), true).on_hover_text(tx.t("rem.saveTip")).clicked() {
                 act = Some(Act::RemSave(name.trim().to_string()));
             }

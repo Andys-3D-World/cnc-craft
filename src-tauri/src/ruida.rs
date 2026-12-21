@@ -25,7 +25,7 @@ use crate::machine::{jstr, Emit};
 use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::net::{SocketAddr, ToSocketAddrs, UdpSocket};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -59,6 +59,8 @@ pub const UDP_LISTEN: u16 = 40200;
 
 /// Größe eines Datenpakets beim Senden eines Auftrags (MeerK40t: ~1000)
 const CHUNK: usize = 1000;
+/// So oft wird ein unbestätigter Stopp wiederholt, bevor er als „nicht angekommen“ gilt
+const STOP_TRIES: usize = 4;
 
 // ---------------------------------------------------------------------
 // Verschlüsselung („swizzle“) und Zahlen
@@ -729,6 +731,18 @@ pub fn manual_from_line(line: &str) -> Result<Manual, String> {
 // Laufende Verbindung (Hintergrund-Thread)
 // ---------------------------------------------------------------------
 
+/// Stopp (D8 01) schicken, bis die Steuerung ihn bestätigt – `transact` wartet je Versuch rund eine Sekunde auf die Antwort
+fn send_stop(s: &mut Session) -> Result<(), String> {
+    let mut last = String::new();
+    for _ in 0..STOP_TRIES {
+        match s.transact(&[0xD8, 0x01], false) {
+            Ok(_) => return Ok(()),
+            Err(e) => last = e,
+        }
+    }
+    Err(last)
+}
+
 enum Cmd {
     Line(u64, Manual),
     Job(Vec<(Vec<u8>, usize)>, usize),
@@ -746,6 +760,7 @@ struct JobState {
     paused: bool,
     seen_running: bool,
     idle_reads: u32,
+    stop_failed: bool, // Stopp gedrückt, aber nicht bestätigt: nichts mehr hochladen, am Ende gilt er als abgebrochen
 }
 
 struct Shared {
@@ -754,6 +769,7 @@ struct Shared {
     next_id: AtomicU64,
     opt: Mutex<RdOptions>,
     busy: AtomicBool, // Job läuft
+    stops: AtomicUsize, // Stopps, die der Faden noch nicht erledigt hat: solange fährt nichts Neues, Warten bricht ab
 }
 
 #[derive(Clone)]
@@ -769,7 +785,7 @@ impl Ruida {
         let mut opt = opt;
         opt.magic = magic;
         let (tx, rx) = channel();
-        let sh = Arc::new(Shared { tx: Mutex::new(tx), alive: AtomicBool::new(true), next_id: AtomicU64::new(1), opt: Mutex::new(opt.clone()), busy: AtomicBool::new(false) });
+        let sh = Arc::new(Shared { tx: Mutex::new(tx), alive: AtomicBool::new(true), next_id: AtomicU64::new(1), opt: Mutex::new(opt.clone()), busy: AtomicBool::new(false), stops: AtomicUsize::new(0) });
         let card = session.get_mem(MEM_CARD_ID).ok();
         let bed_x = session.get_mem(MEM_BED_X).ok();
         let bed_y = session.get_mem(MEM_BED_Y).ok();
@@ -821,7 +837,7 @@ impl Ruida {
         match byte {
             b'!' => self.post(Cmd::Pause),
             b'~' => self.post(Cmd::Resume),
-            0x18 => self.post(Cmd::Stop),
+            0x18 => self.stop_job(),
             _ => Ok(()), // Overrides / Status gibt es so bei Ruida nicht
         }
     }
@@ -839,7 +855,16 @@ impl Ruida {
 
     pub fn pause_job(&self) -> Result<(), String> { self.post(Cmd::Pause) }
     pub fn resume_job(&self) -> Result<(), String> { self.post(Cmd::Resume) }
-    pub fn stop_job(&self) -> Result<(), String> { self.post(Cmd::Stop) }
+    pub fn stop_job(&self) -> Result<(), String> {
+        self.sh.stops.fetch_add(1, Ordering::SeqCst);
+        let r = self.post(Cmd::Stop);
+        if r.is_err() { self.sh.stops.fetch_sub(1, Ordering::SeqCst); }
+        r
+    }
+
+    /// Ist ein Stopp noch nicht bei der Steuerung? (Trennen und Beenden warten darauf)
+    pub fn stop_pending(&self) -> bool { self.is_alive() && self.stop_wanted() }
+    fn stop_wanted(&self) -> bool { self.sh.stops.load(Ordering::SeqCst) > 0 }
 
     // ------------------------------------------------------------------
 
@@ -883,15 +908,29 @@ impl Ruida {
                         }
                     }
                     Cmd::Stop => {
-                        let _ = s.transact(&[0xD8, 0x01], false);
+                        let sent = send_stop(&mut s);
+                        self.sh.stops.fetch_sub(1, Ordering::SeqCst);
+                        if let Err(e) = sent {
+                            // Nicht angekommen: die Steuerung fährt vielleicht weiter – der Auftrag bleibt „läuft“, und du erfährst es
+                            emit("machine-stop-failed", format!("{{\"reason\":{}}}", jstr(&e)));
+                            if let Some(j) = job.as_mut() {
+                                j.stop_failed = true;
+                                j.packets.clear();
+                                j.upload_done.get_or_insert_with(Instant::now);
+                            }
+                            if fail(&mut fails, &e, &emit) { break 'outer; }
+                            continue;
+                        }
                         if let Some(j) = job.take() {
                             emit("machine-job-done", format!("{{\"aborted\":true,\"reason\":\"stopped\",\"acked\":{},\"sent\":{},\"total\":{},\"errors\":0}}", j.sent_line, j.sent_line, j.total));
                         }
                         self.sh.busy.store(false, Ordering::SeqCst);
                     }
                     Cmd::Job(packets, total) => {
-                        job = Some(JobState { packets: packets.into(), total, sent_line: 0, upload_done: None, paused: false, seen_running: false, idle_reads: 0 });
+                        job = Some(JobState { packets: packets.into(), total, sent_line: 0, upload_done: None, paused: false, seen_running: false, idle_reads: 0, stop_failed: false });
                     }
+                    // vor dem Stopp eingereiht, aber noch nicht dran: fährt nicht mehr los
+                    Cmd::Line(id, _) if self.stop_wanted() => emit("machine-line", format!("{{\"kind\":\"timeout\",\"id\":{}}}", id)),
                     Cmd::Line(id, m) => {
                         let res: Result<(), String> = match m {
                             Manual::Nothing => Ok(()),
@@ -911,8 +950,10 @@ impl Ruida {
                                 if r.is_ok() {
                                     let t0 = Instant::now();
                                     let mut still = 0;
-                                    while t0.elapsed() < Duration::from_secs(30) {
+                                    // ein Stopp beendet das Warten: er ist der nächste Befehl und geht dann sofort hinaus
+                                    while t0.elapsed() < Duration::from_secs(30) && !self.stop_wanted() {
                                         thread::sleep(Duration::from_millis(80));
+                                        if self.stop_wanted() || !self.is_alive() { break; }
                                         let mut near = false;
                                         if let (Ok(a), Ok(b)) = (s.get_mem(MEM_X), s.get_mem(MEM_Y)) {
                                             nx = a; ny = b;
@@ -992,25 +1033,27 @@ impl Ruida {
             }
             // ---- Auftrag fertig? ----
             if which == MEM_STATUS {
-                let mut finished: Option<usize> = None;
+                let mut finished: Option<(usize, bool)> = None;
                 if let Some(j) = job.as_mut() {
                     if let Some(t0) = j.upload_done {
                         let running = status & (ST_MOVING | ST_JOB_RUNNING) != 0;
                         if running { j.seen_running = true; j.idle_reads = 0; }
                         else if !j.paused { j.idle_reads += 1; }
                         if !j.paused && j.idle_reads >= 3 && (j.seen_running || t0.elapsed() > Duration::from_secs(4)) {
-                            finished = Some(j.total);
+                            finished = Some((j.total, j.stop_failed));
                         }
                     }
                 }
-                if let Some(total) = finished {
+                if let Some((total, aborted)) = finished {
                     job = None;
                     self.sh.busy.store(false, Ordering::SeqCst);
-                    emit("machine-job-done", format!("{{\"aborted\":false,\"reason\":\"done\",\"acked\":{},\"sent\":{},\"total\":{},\"errors\":0}}", total, total, total));
+                    emit("machine-job-done", format!("{{\"aborted\":{},\"reason\":\"{}\",\"acked\":{},\"sent\":{},\"total\":{},\"errors\":0}}", aborted, if aborted { "stopped" } else { "done" }, total, total, total));
                 }
             }
             thread::sleep(Duration::from_millis(60));
         }
+        // getrennt, bevor der letzte Stopp dran war: er geht noch hinaus
+        if self.stop_wanted() { let _ = send_stop(&mut s); }
         self.sh.alive.store(false, Ordering::SeqCst);
         self.sh.busy.store(false, Ordering::SeqCst);
     }
@@ -1138,6 +1181,8 @@ mod tests {
         pub received: Arc<Mutex<Vec<Vec<u8>>>>,
         drop_next_ack: bool,
         status: i64,
+        /// so viele Stopps (D8 01) bleiben ohne Antwort
+        deaf_stops: usize,
     }
 
     impl Link for FakeCtl {
@@ -1154,6 +1199,7 @@ mod tests {
                 l.unswizzle(data)
             };
             self.received.lock().unwrap().push(body.clone());
+            if body == [0xD8, 0x01] && self.deaf_stops > 0 { self.deaf_stops -= 1; return Ok(()); }
             if self.udp {
                 if self.drop_next_ack { self.drop_next_ack = false; self.inbox.push_back(l.swizzle(&[NAK])); return Ok(()); }
                 self.inbox.push_back(l.swizzle(&[ACK]));
@@ -1185,7 +1231,7 @@ mod tests {
 
     fn fake(magic: u8, udp: bool) -> (FakeCtl, Arc<Mutex<Vec<Vec<u8>>>>) {
         let rec = Arc::new(Mutex::new(Vec::new()));
-        (FakeCtl { magic, udp, inbox: VecDeque::new(), received: rec.clone(), drop_next_ack: false, status: 0 }, rec)
+        (FakeCtl { magic, udp, inbox: VecDeque::new(), received: rec.clone(), drop_next_ack: false, status: 0, deaf_stops: 0 }, rec)
     }
 
     #[test]
@@ -1212,6 +1258,62 @@ mod tests {
         let mut s = Session::new(Box::new(f), 0x88);
         assert_eq!(s.probe(0x88).unwrap(), 0x88);
         assert_eq!(s.get_mem(MEM_Y).unwrap(), 50_000);
+    }
+
+    fn start_fake(f: FakeCtl) -> (Ruida, Arc<Mutex<Vec<(String, String)>>>) {
+        let events: Arc<Mutex<Vec<(String, String)>>> = Arc::new(Mutex::new(Vec::new()));
+        let ev = events.clone();
+        let emit: Emit = Arc::new(move |n: &str, j: String| ev.lock().unwrap().push((n.to_string(), j)));
+        (Ruida::start(Box::new(f), RdOptions::default(), emit).unwrap(), events)
+    }
+    fn until(secs: u64, ok: impl Fn() -> bool) -> bool {
+        let t0 = Instant::now();
+        while t0.elapsed() < Duration::from_secs(secs) {
+            if ok() { return true; }
+            thread::sleep(Duration::from_millis(10));
+        }
+        false
+    }
+
+    /// Handfahrt, die nie ankommt: der Stopp wartet nicht auf ihr Ende, und die nächste eingereihte Fahrt fällt weg
+    #[test]
+    fn stop_ends_a_hand_move_at_once() {
+        let (mut f, rec) = fake(0x88, true);
+        f.status = ST_MOVING;
+        let (r, ev) = start_fake(f);
+        let moves = || rec.lock().unwrap().iter().filter(|b| b.len() == 13 && b[0] == 0xD9 && b[1] == 0x10).count();
+        r.send_line("G90 G0 X500 Y300").unwrap();
+        let second = r.send_line("G90 G0 X10 Y10").unwrap();
+        assert!(until(3, || moves() == 1));
+        let t0 = Instant::now();
+        r.stop_job().unwrap();
+        assert!(until(3, || rec.lock().unwrap().iter().any(|b| b == &vec![0xD8, 0x01])));
+        assert!(t0.elapsed() < Duration::from_secs(2), "{:?}", t0.elapsed());
+        assert!(until(2, || !r.stop_pending()));
+        assert!(until(2, || ev.lock().unwrap().iter().any(|(n, j)| n == "machine-line" && j == &format!("{{\"kind\":\"timeout\",\"id\":{}}}", second))));
+        assert_eq!(moves(), 1, "die zweite Fahrt geht nicht mehr los");
+        r.shutdown();
+    }
+
+    /// Ein Stopp ohne Antwort wird wiederholt; bleibt sie ganz aus, gilt der Auftrag nicht als angehalten
+    #[test]
+    fn stop_is_repeated_until_the_controller_answers() {
+        let run = |deaf: usize| {
+            let (mut f, rec) = fake(0x88, true);
+            f.status = ST_MOVING;
+            f.deaf_stops = deaf;
+            let (r, ev) = start_fake(f);
+            r.start_job(g(&["M4", "G0 X10 Y10", "G1 X50 F1200 S500"])).unwrap();
+            r.stop_job().unwrap();
+            assert!(until(20, || !r.stop_pending()));
+            let has = |n: &str| ev.lock().unwrap().iter().any(|(k, _)| k == n);
+            let stops = rec.lock().unwrap().iter().filter(|b| *b == &vec![0xD8, 0x01]).count();
+            let out = (stops, until(1, || has("machine-job-done")), has("machine-stop-failed"), r.send_line("G0 X1").is_err());
+            r.shutdown();
+            out
+        };
+        assert_eq!(run(2), (3, true, false, false));
+        assert_eq!(run(STOP_TRIES), (STOP_TRIES, false, true, true), "der Auftrag bleibt „läuft“");
     }
 
     #[test]

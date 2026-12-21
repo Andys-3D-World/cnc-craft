@@ -649,7 +649,7 @@ impl App {
                 });
                 if w.mode != "cylinder" && w.mode != "cylCarve" {
                     ui.label(tx.t("v3d.thick"));
-                    let r = ui.add(egui::TextEdit::singleline(&mut w.thick).desired_width(60.0));
+                    let r = ui.add(crate::theme::line(&mut w.thick).desired_width(60.0));
                     if r.lost_focus() {
                         let x = crate::jobtext::js_number(Some(&json!(w.thick.trim().replace(',', "."))));
                         if x > 0.0 {

@@ -66,7 +66,11 @@ pub fn forward(tool: &str, args: &Value) -> Result<Value, String> {
     s.write_all(format!("{}\n", json!({ "token": token, "tool": tool, "args": args })).as_bytes()).map_err(e)?;
     let mut line = String::new();
     BufReader::new(s.take(mcp::MAX_LINE)).read_line(&mut line).map_err(e)?;
-    serde_json::from_str(&line).map_err(|_| OFF.to_string())
+    match serde_json::from_str(&line) {
+        Ok(v) => Ok(v),
+        Err(_) if line.is_empty() => Err(OFF.into()),
+        Err(_) => Err("The answer of CNC Craft was cut off or too large. Ask for less at once.".into()),
+    }
 }
 
 /// bis Claude die Leitung schließt

@@ -304,7 +304,7 @@ impl App {
         let buf = self.probe.camv.url.get_or_insert_with(|| url_now.clone());
         let mut apply = false;
         ui.horizontal(|ui| {
-            let r = ui.add(egui::TextEdit::singleline(buf).hint_text("http://…").desired_width(ui.available_width() - 40.0));
+            let r = ui.add(crate::theme::line(buf).hint_text("http://…").desired_width(ui.available_width() - 40.0));
             let r = r.on_hover_text(self.tx.t("cam.urlTip"));
             apply |= r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             apply |= ui.button("OK").clicked();
@@ -896,7 +896,7 @@ impl App {
                 egui::Grid::new("nat-cw-mark").num_columns(3).show(ui, |ui| {
                     for (i, (k, unit)) in [("laser.power", "%"), ("laser.speed", "mm/min"), ("camw.size", "mm")].iter().enumerate() {
                         ui.label(tx.t(k));
-                        ui.add(egui::TextEdit::singleline(&mut a.mark[i]).desired_width(60.0));
+                        ui.add(crate::theme::line(&mut a.mark[i]).desired_width(60.0));
                         ui.label(*unit);
                         ui.end_row();
                     }
@@ -927,7 +927,7 @@ impl App {
                         ui.label("");
                     } else {
                         for k in 0..2 {
-                            let r = ui.add(egui::TextEdit::singleline(&mut a.pt_bufs[i][k]).desired_width(52.0));
+                            let r = ui.add(crate::theme::line(&mut a.pt_bufs[i][k]).desired_width(52.0));
                             if r.lost_focus() || r.changed() {
                                 let v = crate::rpanel::parse_float(&a.pt_bufs[i][k]);
                                 a.manual_pts[i][k] = if v.is_nan() { 0.0 } else { v };

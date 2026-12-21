@@ -495,7 +495,7 @@ pub fn deco_text(ui: &mut egui::Ui, tx: &Texts, label: String, v: &mut String, m
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
         let bw = form::FIELD_H + 4.0;
-        changed |= ui.add_sized([form::COL - bw - 4.0, form::FIELD_H], egui::TextEdit::singleline(v).char_limit(max).hint_text(hint)).changed();
+        changed |= ui.add_sized([form::COL - bw - 4.0, form::FIELD_H], crate::theme::line(v).char_limit(max).hint_text(hint)).changed();
         changed |= say_menu(ui, tx, v, max);
     });
     ui.end_row();
@@ -540,7 +540,7 @@ pub fn say_menu(ui: &mut egui::Ui, tx: &Texts, v: &mut String, max: usize) -> bo
 
 pub fn text(ui: &mut egui::Ui, label: String, v: &mut String, max: usize) -> bool {
     ui.label(label);
-    let r = ui.add_sized([form::COL, form::FIELD_H], egui::TextEdit::singleline(v).char_limit(max)).changed();
+    let r = ui.add_sized([form::COL, form::FIELD_H], crate::theme::line(v).char_limit(max)).changed();
     ui.end_row();
     r
 }
@@ -792,6 +792,8 @@ pub struct GenWin {
     gpu: Option<(String, std::sync::Arc<crate::mesh3d::GpuMesh>)>,
     /// Deckel und Schubladen offen (Ziel) und wie weit gerade (0 … 1, weich dorthin)
     open3: Vec<bool>,
+    /// Szene für ein Bild: gleich alles offen
+    look_open: bool,
     open_k: Vec<f64>,
     /// angeklickte Platte in der 3D-Ansicht (Akzentfarbe, Name und Maße oben links)
     sel3: Option<usize>,
@@ -822,7 +824,7 @@ const FOOT_H: f32 = 50.0;
 /// Fenster fast so groß wie das Programm; `body` bekommt die Höhe zwischen Titel und Knopf-Reihe
 pub fn big_window(ctx: &egui::Context, title: String, id: &str, open: &mut bool, body: impl FnOnce(&mut egui::Ui, f32)) {
     let screen = ctx.content_rect();
-    let (w, h) = ((screen.width() - 72.0).clamp(form::SIDE + 280.0, 1680.0), (screen.height() - 104.0).clamp(300.0, 1040.0));
+    let (w, h) = ((screen.width() - 72.0).clamp(form::SIDE + 280.0, 1680.0), (screen.height() - 136.0).clamp(300.0, 1040.0));
     crate::theme::window(title).id(egui::Id::unique(("gen", id))).open(open).resizable(false).collapsible(false).show(ctx, |ui| {
         ui.set_width(w);
         body(ui, (h - FOOT_H).max(200.0));
@@ -892,6 +894,7 @@ impl GenWin {
             gid: crate::mesh3d::new_id(),
             gpu: None,
             open3: Vec::new(),
+            look_open: false,
             open_k: Vec::new(),
             mat,
             tiles: Default::default(),
@@ -991,6 +994,28 @@ impl GenWin {
             self.tell_around(i);
         }
         self.open.is_some()
+    }
+
+    /// Szene für ein Bild (lookscene.rs): das offene Fenster mit Werten, in 3D, offen, auseinander, Material
+    pub fn look(&mut self, s: &Value) {
+        let Some(i) = self.open else { return };
+        if let Some(set) = s["set"].as_object() {
+            let mut v: Value = serde_json::from_str(&self.save_of(i)).unwrap_or_default();
+            for (k, x) in set {
+                v[k] = x.clone();
+            }
+            self.load_into(i, &v.to_string());
+        }
+        self.view3d = s["view3d"].as_bool().unwrap_or(self.view3d);
+        self.flat3 = s["view3d"].as_bool().unwrap_or(self.flat3);
+        self.explode = s["explode"].as_f64().unwrap_or(0.0);
+        self.look_open = s["opened"].as_bool().unwrap_or(false);
+        if let Some(m) = s["mat"].as_str() {
+            self.mat = m.into();
+        }
+        if let Some(t) = s["turn"].as_array() {
+            (self.cam.yaw, self.cam.elev) = (t[0].as_f64().unwrap_or(-0.6), t[1].as_f64().unwrap_or(0.55));
+        }
     }
 
     /// Fenster mit den Werten eines Laufs öffnen (Bearbeiten, genedit.rs); false = kein solcher Generator
@@ -1127,7 +1152,7 @@ impl GenWin {
             // Öffnen/Schließen weich (gleich schnell hin und zurück, sanft anfahren und bremsen)
             // je Deckel/Schublade eine eigene Bewegung; Anzahl aus dem zuletzt gebauten Bild
             let n = self.s3.as_ref().map_or(0, |s| s.3.groups());
-            self.open3.resize(n, false);
+            self.open3.resize(n, self.look_open);
             self.open_k = (0..n)
                 .map(|g| {
                     let lin = ui.ctx().animate_bool_with_time(egui::Id::unique(("gen-open3", g)), self.open3[g], 0.7) as f64;

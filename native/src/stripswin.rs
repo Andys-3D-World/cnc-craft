@@ -207,17 +207,17 @@ impl StripsWin {
             ui.label(RichText::new(scope).color(theme::MUTED));
             egui::Grid::new("strips-grid").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
                 ui.label(tx.t("strips.width")).on_hover_text(tx.t("strips.widthTip"));
-                let r = ui.add(egui::TextEdit::singleline(&mut self.texts[0]).desired_width(90.0));
+                let r = ui.add(crate::theme::line(&mut self.texts[0]).desired_width(90.0));
                 crate::calcnum::leave(&mut self.texts[0], &r);
                 ui.end_row();
                 if self.mode == "mill" {
                     ui.label(tx.t("strips.height")).on_hover_text(tx.t("strips.heightTip"));
-                    let r = ui.add(egui::TextEdit::singleline(&mut self.texts[1]).desired_width(90.0));
+                    let r = ui.add(crate::theme::line(&mut self.texts[1]).desired_width(90.0));
                 crate::calcnum::leave(&mut self.texts[1], &r);
                     ui.end_row();
                 }
                 ui.label(tx.t("strips.count"));
-                let r = ui.add(egui::TextEdit::singleline(&mut self.texts[2]).desired_width(90.0));
+                let r = ui.add(crate::theme::line(&mut self.texts[2]).desired_width(90.0));
                 crate::calcnum::leave(&mut self.texts[2], &r);
                 ui.end_row();
             });

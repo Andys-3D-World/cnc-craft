@@ -736,7 +736,7 @@ mod tests {
                 if !editing(ui, id) {
                     buf = "20".into();
                 }
-                field(ui, id, &mut buf, Some("b*2"), &v, &tx, |b| egui::TextEdit::singleline(b));
+                field(ui, id, &mut buf, Some("b*2"), &v, &tx, |b| crate::theme::line(b));
             });
             buf.clone()
         };

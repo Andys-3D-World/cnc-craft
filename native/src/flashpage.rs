@@ -1132,7 +1132,7 @@ impl App {
                     ui.add_space(6.0);
                     label(ui, &tx.t("fl.info.offset"), theme::font(9.1, W::Regular), MUTED);
                     ui.add_space(2.0);
-                    let r = ui.add_enabled(!busy, egui::TextEdit::singleline(&mut self.fl.offset_buf).desired_width(102.0).font(theme::mono(10.4))).on_hover_text(tx.t("fl.offsetTip"));
+                    let r = ui.add_enabled(!busy, crate::theme::line(&mut self.fl.offset_buf).desired_width(102.0).font(theme::mono(10.4))).on_hover_text(tx.t("fl.offsetTip"));
                     if r.lost_focus() {
                         act = Some("offset");
                     }

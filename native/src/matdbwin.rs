@@ -416,7 +416,7 @@ pub fn open() {
 /// Rückgabe: Text zum Übernehmen
 fn cell(ui: &mut egui::Ui, buf: &mut HashMap<String, String>, key: String, shown: String, width: f32, hint: &str) -> Option<String> {
     let mut s = buf.get(&key).cloned().unwrap_or(shown);
-    let mut te = egui::TextEdit::singleline(&mut s).desired_width(width);
+    let mut te = crate::theme::line(&mut s).desired_width(width);
     if !hint.is_empty() {
         te = te.hint_text(hint);
     }

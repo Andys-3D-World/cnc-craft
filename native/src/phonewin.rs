@@ -8,6 +8,7 @@
 //! NICHT an einer echten Maschine ausprobiert.
 use crate::rpsect;
 use crate::machine::Machine;
+use crate::protos::Conn;
 use crate::remote::{self, Act};
 use crate::theme::MUTED;
 use crate::App;
@@ -21,7 +22,7 @@ pub const ID: &str = "m";
 
 /// die Verbindungen aller Maschinen, an die Pause/Stopp gehen (Kennung, Steuerung; jedes Bild neu gesetzt) und der Weg
 /// zurück zur Oberfläche
-static CONN: Mutex<Vec<(String, Machine)>> = Mutex::new(Vec::new());
+static CONN: Mutex<Vec<(String, Conn)>> = Mutex::new(Vec::new());
 static BACK: Mutex<Option<(Sender<Act>, Box<dyn Fn() + Send>)>> = Mutex::new(None);
 
 #[derive(Default)]
@@ -34,18 +35,30 @@ pub struct PhoneUi {
 fn act(a: Act) {
     let all = CONN.lock().map(|c| c.clone()).unwrap_or_default();
     // alle Maschinen, wie remote_act in lib.rs: die Seite hat nur einen Stopp, und der muss überall ankommen
-    for (id, m) in all {
-        match a {
-            Act::Pause => {
-                let _ = m.pause_job();
-            }
-            Act::Stop => halt(&id, &m),
-        }
+    for (id, c) in all {
+        act_on(a, &id, &c);
     }
     if let Ok(b) = BACK.lock() {
         if let Some((tx, repaint)) = b.as_ref() {
             let _ = tx.send(a);
             repaint();
+        }
+    }
+}
+
+/// Pause oder Stopp an eine Maschine, egal welche Steuerung
+pub(crate) fn act_on(a: Act, id: &str, c: &Conn) {
+    match (a, c) {
+        (Act::Pause, c) => {
+            let _ = c.ctl().pause_job();
+        }
+        (Act::Stop, Conn::Grbl(m)) => halt(id, m),
+        // Marlin ohne Job: Schnellstopp statt „kein Job“ (wie Link::stop)
+        (Act::Stop, Conn::Marlin(m)) if !m.has_job() => {
+            let _ = m.realtime(0x18);
+        }
+        (Act::Stop, c) => {
+            let _ = c.ctl().stop_job();
         }
     }
 }
@@ -60,7 +73,8 @@ fn halt_in(id: &str, m: &Machine, state: &str) {
         return;
     }
     match state {
-        "Run" => {
+        // zweiter Druck, während sie noch bremst: zu Ende bremsen lassen (ein Reset jetzt kostete die Position)
+        s if s == "Run" || m.braking() => {
             let _ = m.realtime(0x21);
             let (m, id) = (m.clone(), id.to_string());
             std::thread::spawn(move || {
@@ -111,7 +125,7 @@ impl App {
 
     fn phone_conns(&self) {
         if let Ok(mut c) = CONN.lock() {
-            *c = std::iter::once(&self.link).chain(self.slots.bg.iter().map(|m| &m.link)).filter_map(|l| Some((l.id.clone(), l.handle()?))).collect();
+            *c = std::iter::once(&self.link).chain(self.slots.bg.iter().map(|m| &m.link)).filter_map(|l| Some((l.id.clone(), l.any_handle()?))).collect();
         }
     }
 
@@ -132,6 +146,7 @@ impl App {
             if a == Act::Stop {
                 // die Maschine bekam den Stopp schon (act); hier endet, was im Fenster läuft (wie btn-job-stop der App)
                 let _ = self.link.stop();
+                self.vfd_halt();
                 for m in &self.slots.bg {
                     let _ = m.link.stop(); // nicht verbunden: nichts anzuhalten
                 }

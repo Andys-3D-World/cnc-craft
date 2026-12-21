@@ -16,7 +16,7 @@
 //! Ruida Stopp D8 01, K40 „I“), weil Stopp immer etwas tun muss (Fahrt, Referenzfahrt). Ruida/K40 verbinden im eigenen
 //! Faden (die Steuerung wird erst gefragt, ob sie antwortet); ein Stopp oder Trennen solange verwirft die Verbindung.
 use crate::machine::{Emit, Machine, RT_HOLD, RT_JOG_CANCEL, RT_RESET, RT_RESUME};
-use crate::protos::{self, Conn, ConnOpts};
+use crate::protos::{self, Conn, ConnOpts, STOP_WAIT};
 use crate::probeio::Watch;
 use crate::jsmath::{js_num, to_fixed};
 use crate::serial;
@@ -46,6 +46,71 @@ pub fn mask_secrets(line: &str) -> String {
         return line.to_string();
     }
     format!("{}{}••••••••", &line[..=eq], &rest[..lead])
+}
+
+/// Eingetippte oder in einem Makro stehende Zeile für die Konsole: Passwörter verdeckt (`$54=…`, `$Sta/Password=…`,
+/// `[ESP101]…`, `[ESP401]P=54 T=S V=…`, `pwd=…`)
+pub fn mask_typed(line: &str) -> String {
+    let t = line.trim();
+    let up = t.to_ascii_uppercase();
+    if ["[ESP101]", "[ESP106]", "[ESP401]", "[ESP550]", "[ESP555]"].iter().any(|c| up.starts_with(c)) && t.len() > 8 {
+        return format!("{}••••••••", &t[..8]);
+    }
+    if let Some(i) = up.find("PWD=") {
+        return format!("{}••••••••", &t[..i + 4]);
+    }
+    if let Some((k, v)) = t.split_once('=') {
+        let k2 = k.trim().to_ascii_lowercase();
+        let named = ["password", "passwort", "pass", "psk"].iter().any(|w| k2.ends_with(w));
+        if !v.trim().is_empty() && k2.starts_with('$') && (named || SECRET_SETTINGS.contains(&k2.as_str()) || ["$52", "$54"].contains(&k2.as_str())) {
+            return format!("{k}=••••••••");
+        }
+    }
+    line.to_string()
+}
+
+/// Schaltet diese Zeile Spindel, Laser oder Brenner ein (Some(true)) oder aus (Some(false))? Das letzte Wort zählt
+pub fn tool_switch(line: &str) -> Option<bool> {
+    m_switch(line, [3.0, 4.0], 5.0)
+}
+/// dasselbe für Nebel und Kühlmittel (auch der Umrichter an diesem Ausgang)
+pub fn coolant_switch(line: &str) -> Option<bool> {
+    m_switch(line, [7.0, 8.0], 9.0)
+}
+fn m_switch(line: &str, on: [f64; 2], off: f64) -> Option<bool> {
+    let up = line.trim().to_ascii_uppercase();
+    if up.starts_with(['$', '[']) {
+        return None;
+    }
+    let code: String = up.split(['(', ';']).next().unwrap_or("").chars().filter(|c| !c.is_whitespace()).collect();
+    let (b, mut out) = (code.as_bytes(), None);
+    for i in 0..b.len() {
+        if b[i] == b'M' {
+            let n: String = code[i + 1..].chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
+            match n.parse::<f64>() {
+                Ok(v) if on.contains(&v) => out = Some(true),
+                // M2 und M30 beenden ein Programm und schalten alles aus
+                Ok(v) if v == off || v == 2.0 || v == 30.0 => out = Some(false),
+                _ => {}
+            }
+        }
+    }
+    out
+}
+
+/// Vor dem Trennen im Stillstand: was noch an ist, geht aus. `acc` = Zubehör laut Steuerung („S“/„C“ Spindel oder Laser,
+/// „F“/„M“ Kühlung, None = unbekannt), `by_hand` = von Hand eingeschaltet. Der Umrichter am Kühlmittel-Ausgang läuft über
+/// „F“, darum M9 vor M5
+pub fn off_for_close(acc: Option<&str>, by_hand: bool) -> Vec<&'static str> {
+    let has = |c: [char; 2]| acc.is_some_and(|a| a.contains(c));
+    let mut out = vec![];
+    if has(['F', 'M']) {
+        out.push("M9");
+    }
+    if by_hand || has(['S', 'C']) {
+        out.push("M5");
+    }
+    out
 }
 
 /// was der Stopp-Knopf ohne Job schickt (stop_plan_for in src-tauri/src/rules.rs / src/stopPlan.ts)
@@ -81,7 +146,8 @@ pub fn stop_plan_now(state: &str, sent_ms: Option<f64>, report_ms: Option<f64>) 
     let plan = stop_plan_for(state);
     let head = state.split(':').next().unwrap_or("");
     let fresh = sent_ms.is_some_and(|ms| ms < 3000.0) && report_ms.is_none_or(|r| r < 400.0);
-    if plan == "none" && fresh && matches!(head, "" | "Idle") { "hold-reset" } else { plan }
+    // zweiter Stopp, während sie noch bremst (Hold:1): zu Ende bremsen lassen – ein Reset jetzt kostete die Position
+    if (plan == "none" && fresh && matches!(head, "" | "Idle")) || state == "Hold:1" { "hold-reset" } else { plan }
 }
 
 /// nach dem Vorschub-Halt: steht die Maschine (oder ist die Wartezeit um)? (hold_settled in rules.rs)
@@ -256,6 +322,10 @@ pub struct Link {
     hand_at: Cell<Option<Instant>>,
     /// zuletzt eine Fahrzeile von Hand geschickt (G0 „zum Nullpunkt“, Makro …): für den Stopp vor dem nächsten Bericht
     moved_at: Cell<Option<Instant>>,
+    /// Spindel, Laser oder Brenner von Hand eingeschaltet (Knopf, Konsole): beim Trennen geht das wieder aus
+    tool_on: Cell<bool>,
+    /// Stopp ohne Job: die Maschine bremst, gleich kommt der Reset – bis dahin geht kein „Weiter“ hinaus
+    braking: Arc<AtomicBool>,
 }
 
 impl Default for Link {
@@ -306,6 +376,8 @@ impl Default for Link {
             pause_at: Cell::new(None),
             hand_at: Cell::new(None),
             moved_at: Cell::new(None),
+            tool_on: Cell::new(false),
+            braking: Arc::new(AtomicBool::new(false)),
         }
     }
 }
@@ -454,6 +526,7 @@ impl Link {
         (self.tx, self.rx) = (tx, rx);
         self.shared_state = Arc::new(Mutex::new(String::new()));
         self.watch = Arc::new(Watch::default());
+        self.tool_on.set(false);
         (self.mpos, self.wpos, self.feed, self.spindle, self.firmware, self.alarm, self.last_status) = (None, None, None, None, None, None, None);
         (self.read, self.last_done, self.ext) = (None, None, Value::Null);
         self.ov = [100.0; 3];
@@ -624,6 +697,17 @@ impl Link {
         let ms = match state.split(':').next().unwrap_or("") {
             // Halt, abbremsen lassen (höchstens 3 s), Reset
             _ if matches!(c, Conn::Grbl(_)) && (self.probing.load(Ordering::SeqCst) || self.checking) => 3200,
+            // Marlin: der Stopp gilt erst, wenn das Board ihn bestätigt hat (`shut` wartet dann nicht länger)
+            "Run" if matches!(c, Conn::Marlin(_)) => STOP_WAIT.as_millis() as u64,
+            _ if matches!(c, Conn::Marlin(_)) && self.tool_on.get() => STOP_WAIT.as_millis() as u64,
+            // steht, aber Spindel oder Laser läuft noch: ausschalten, nichts bleibt ohne Aufsicht an
+            "Idle" if matches!(c, Conn::Grbl(_)) => {
+                let off = off_for_close(self.watch.snap().acc.as_deref(), self.tool_on.get());
+                for l in &off {
+                    let _ = c.send_line(l);
+                }
+                return Duration::from_millis(if off.is_empty() { 0 } else { 300 });
+            }
             "Run" if matches!(c, Conn::Grbl(_)) => 3200,
             "Run" | "Jog" | "Home" | "Hold" => 300,
             _ => return Duration::ZERO,
@@ -644,7 +728,10 @@ impl Link {
 
     /// Beenden, zweiter Teil: warten, bis der Halt überall angekommen ist, dann alle Verbindungen schließen
     pub fn shut(all: Vec<(Conn, Duration)>) {
-        std::thread::sleep(all.iter().map(|c| c.1).max().unwrap_or_default());
+        let t0 = Instant::now();
+        while all.iter().any(|(c, d)| t0.elapsed() < *d && !c.stop_arrived()) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
         for (c, _) in all {
             c.shutdown();
         }
@@ -789,6 +876,8 @@ impl Link {
                     let n = v["index"].as_u64().map(|i| (i + 1).to_string()).unwrap_or_else(|| "?".into());
                     out.push(tx.tv("m.jobError", &[("n", n), ("line", line), ("code", num(&v["code"])), ("text", err_text(&v["code"]))]));
                 }
+                // Ruida: der Stopp wurde nicht bestätigt – laut sagen, die Maschine fährt vielleicht noch
+                "machine-stop-failed" => out.push(tx.t("m.stopFailed")),
                 "machine-job-toolchange" => {
                     if let Some(j) = self.job.as_mut() {
                         j.paused = true;
@@ -932,6 +1021,9 @@ impl Link {
         }
         let l: String = line.chars().filter(|c| !c.is_control()).take(250).collect();
         let id = c.ctl().send_line(l.trim())?;
+        if let Some(on) = tool_switch(&l) {
+            self.tool_on.set(on);
+        }
         if c.protocol() == "grbl" {
             self.watch.note_home_line(&l, id);
             if moving_line(&l) {
@@ -1008,7 +1100,8 @@ impl Link {
             // Stopp nichts mehr (stops)
             m.realtime(RT_HOLD)?;
             m.realtime(RT_JOG_CANCEL)?;
-            let (m2, st) = (m.clone(), self.shared_state.clone());
+            let (m2, st, braking) = (m.clone(), self.shared_state.clone(), self.braking.clone());
+            braking.store(true, Ordering::SeqCst);
             std::thread::spawn(move || {
                 let t0 = Instant::now();
                 loop {
@@ -1019,6 +1112,7 @@ impl Link {
                     }
                 }
                 let _ = m2.realtime(RT_RESET);
+                braking.store(false, Ordering::SeqCst);
             });
             return Ok(());
         }
@@ -1026,14 +1120,15 @@ impl Link {
         let report = sent.map(|t| self.last_status.and_then(|s| s.checked_duration_since(t)).map(|d| d.as_secs_f64() * 1000.0));
         let plan = stop_plan_now(&state, sent.map(|t| t.elapsed().as_secs_f64() * 1000.0), report.flatten());
         // eben geschickte Fahrt, Bericht steht noch auf „Idle“: erst einen frischen Bericht abwarten (Halt, dann Reset)
-        let min_ms = if plan == "hold-reset" && stop_plan_for(&state) != "hold-reset" { 500.0 } else { 0.0 };
+        let min_ms = if plan == "hold-reset" && stop_plan_for(&state) == "none" { 500.0 } else { 0.0 };
         match plan {
             "hold-reset" => {
                 if min_ms > 0.0 {
                     m.realtime(RT_JOG_CANCEL)?;
                 }
                 m.realtime(RT_HOLD)?;
-                let (m2, st) = (m.clone(), self.shared_state.clone());
+                let (m2, st, braking) = (m.clone(), self.shared_state.clone(), self.braking.clone());
+                braking.store(true, Ordering::SeqCst);
                 std::thread::spawn(move || {
                     let t0 = Instant::now();
                     loop {
@@ -1045,6 +1140,7 @@ impl Link {
                         }
                     }
                     let _ = m2.realtime(RT_RESET);
+                    braking.store(false, Ordering::SeqCst);
                 });
                 Ok(())
             }
@@ -1076,6 +1172,10 @@ impl Link {
             }
             c.ctl().resume_job()
         } else if let Conn::Grbl(m) = c {
+            // Stopp gedrückt, sie bremst noch: „~“ ließe sie wieder losfahren
+            if self.braking.load(Ordering::SeqCst) {
+                return Ok(());
+            }
             m.realtime(RT_RESUME)
         } else {
             Ok(())
@@ -1268,6 +1368,9 @@ mod tests {
         assert_eq!(stop_plan_now("Idle", None, None), "none");
         // Alarm bleibt Alarm, die anderen Zustände wie gehabt
         assert_eq!(stop_plan_now("Alarm:1", Some(50.0), None), "none");
+        // zweiter Druck, solange sie noch bremst: wieder erst zu Ende bremsen; steht sie (Hold:0), gleich zurücksetzen
+        assert_eq!(stop_plan_now("Hold:1", None, None), "hold-reset");
+        assert_eq!(stop_plan_now("Hold:0", None, None), "reset");
         assert_eq!(stop_plan_now("Run", Some(50.0), None), "hold-reset");
         assert_eq!(stop_plan_now("Jog", Some(50.0), None), "jog-cancel");
         assert!(moving_line("G0 X0 Y0") && moving_line("g1 z-1 f300") && moving_line("G28") && moving_line("G53 G0 Z-1"));
@@ -1278,6 +1381,55 @@ mod tests {
         assert!(!hold_settled("Run", 100.0, 3000.0));
         assert!(hold_settled("Run", 3000.0, 3000.0));
         assert!(hold_settled("Idle", 0.0, 3000.0));
+    }
+
+    #[test]
+    fn typed_passwords_stay_hidden() {
+        for (l, want) in [
+            ("$54=geheim", "$54=••••••••"), ("$Sta/Password=geheim", "$Sta/Password=••••••••"), ("$WiFi/PSK=geheim", "$WiFi/PSK=••••••••"),
+            ("[ESP401]P=54 T=S V=geheim", "[ESP401]••••••••"), ("[ESP101]geheim", "[ESP101]••••••••"), ("[ESP800] pwd=geheim", "[ESP800] pwd=••••••••"), ("$331=geheim", "$331=••••••••"),
+        ] {
+            assert_eq!(mask_typed(l), want);
+        }
+        for l in ["$130=300", "$H", "G0 X10 (pass=1)", "[ESP444]RESTART", "$54", "%x=5"] {
+            assert_eq!(mask_typed(l), l);
+        }
+    }
+
+    #[test]
+    fn what_goes_off_before_disconnecting() {
+        assert_eq!((tool_switch("M3 S500"), tool_switch("g1x5m05"), tool_switch("G0 X30"), tool_switch("M30")), (Some(true), Some(false), None, Some(false)));
+        assert_eq!((tool_switch("$M3"), tool_switch("G1 X1 (M3)"), tool_switch("M5 M4")), (None, None, Some(true)));
+        assert_eq!((coolant_switch("M8"), coolant_switch("M9"), coolant_switch("M80")), (Some(true), Some(false), None));
+        assert!(off_for_close(Some(""), false).is_empty() && off_for_close(None, false).is_empty());
+        assert_eq!(off_for_close(Some("S"), false), ["M5"]);
+        assert_eq!(off_for_close(Some("SF"), true), ["M9", "M5"]);
+        assert_eq!(off_for_close(None, true), ["M5"]);
+    }
+
+    /// Spindel oder Laser von Hand an, Maschine steht, dann trennen: erst aus, dann zu
+    #[test]
+    fn disconnecting_switches_the_tool_off() {
+        use crate::fakegrbl::Board;
+        let run = |cmds: &[&str]| {
+            let (b, r, w) = Board::start([0.0; 3], [0.0; 3], Box::new(|_| false));
+            let mut l = Link::default();
+            l.attach(r, w);
+            let t0 = Instant::now();
+            while l.watch.snap().state != "Idle" && t0.elapsed() < Duration::from_secs(3) {
+                let _ = l.handle().map(|m| m.realtime(b'?'));
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            for c in cmds {
+                l.send(c).unwrap();
+            }
+            std::thread::sleep(Duration::from_millis(60));
+            l.close_blocking();
+            b.lines().into_iter().filter(|x| !x.starts_with('<')).collect::<Vec<_>>()
+        };
+        assert_eq!(run(&["M3 S1000"]), ["M3 S1000", "M5"]);
+        assert_eq!(run(&["M3 S1000", "M5"]), ["M3 S1000", "M5"]);
+        assert!(run(&[]).is_empty());
     }
 
     #[test]

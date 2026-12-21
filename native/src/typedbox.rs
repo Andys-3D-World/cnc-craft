@@ -143,7 +143,7 @@ impl App {
                     ui.horizontal(|ui| {
                         ui.add_sized(vec2(52.0, 20.0), egui::Label::new(RichText::new(self.tx.t(ty.caps[i])).font(theme::font(10.0, W::Regular)).color(theme::MUTED)));
                         let bad = ty.value(i, inch).is_some_and(|v| !v.is_finite());
-                        let mut te = egui::TextEdit::singleline(&mut ty.text[i]).id(id(i)).desired_width(70.0).font(theme::mono(11.0)).lock_focus(true);
+                        let mut te = crate::theme::line(&mut ty.text[i]).id(id(i)).desired_width(70.0).font(theme::mono(11.0)).lock_focus(true);
                         if bad {
                             te = te.text_color(theme::DANGER);
                         }

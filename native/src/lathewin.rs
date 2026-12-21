@@ -660,7 +660,7 @@ fn num_edit(ui: &mut egui::Ui, bufs: &mut HashMap<String, String>, id: &str, val
     if !focused {
         *b = val.to_string();
     }
-    let mut te = egui::TextEdit::singleline(b).id(eid).desired_width(w);
+    let mut te = crate::theme::line(b).id(eid).desired_width(w);
     if bad {
         te = te.text_color(theme::WARNING);
     }
@@ -706,7 +706,11 @@ fn lathe_ui(ctx: &egui::Context, tx: &Texts, w: &mut LatheWin, shapes: &[Value])
                                 r.on_hover_text(t(tip));
                             }
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                ui.label(RichText::new(crate::unitfld::shown_unit(unit)).color(theme::MUTED));
+                                // Einheiten gleich breit, damit die Felder untereinander stehen
+                                ui.allocate_ui_with_layout(egui::vec2(34.0, 18.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                                    ui.set_min_width(34.0);
+                                    ui.label(RichText::new(crate::unitfld::shown_unit(unit)).color(theme::MUTED));
+                                });
                                 // mm zeigt bei Zoll Zoll (unitfld.rs), das Feld der Drehbank bleibt mm
                                 let len = crate::unitfld::Kind::parse(unit).is_some() && crate::unitfld::inch();
                                 let mm = l.field_val(k);
@@ -887,7 +891,12 @@ fn lathe_ui(ctx: &egui::Context, tx: &Texts, w: &mut LatheWin, shapes: &[Value])
                     for (i, o) in rows.iter().enumerate() {
                         ui.horizontal_wrapped(|ui| {
                             let mut on = o.on;
-                            if ui.add_sized([150.0, 18.0], egui::Checkbox::new(&mut on, &o.label)).changed() {
+                            // Häkchen untereinander, das Werkzeug dahinter in einer Spalte
+                            let hit = ui.allocate_ui_with_layout(egui::vec2(150.0, 18.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                                ui.set_min_width(150.0);
+                                ui.checkbox(&mut on, &o.label).changed()
+                            });
+                            if hit.inner {
                                 changed |= l.op_on(i, on);
                             }
                             let opts: Vec<(String, String)> = o.tools.iter().map(|(id, lb, _)| (id.clone(), lb.clone())).collect();
@@ -930,7 +939,7 @@ fn lathe_ui(ctx: &egui::Context, tx: &Texts, w: &mut LatheWin, shapes: &[Value])
                                     if !focused {
                                         *b = x.name.clone();
                                     }
-                                    let r = ui.add(egui::TextEdit::singleline(b).id(eid).desired_width(130.0).char_limit(60));
+                                    let r = ui.add(crate::theme::line(b).id(eid).desired_width(130.0).char_limit(60));
                                     (r.changed().then(|| b.clone()), ())
                                 };
                                 if let Some(v) = ch {
@@ -1129,6 +1138,16 @@ fn draw(l: &mut Lt, p: &egui::Painter, rect: Rect) {
             let d = if s_of(&tl, "hand") == "L" { -1.0 } else { 1.0 };
             let pts = vec![at(x(tz), y(tr)), at(x(tz), y(tr) - 8.0 * k), at(x(tz + d * 7.0), y(tr) - 8.0 * k), at(x(tz + d * w), y(tr))];
             p.add(egui::Shape::convex_polygon(pts, yel, Stroke::NONE));
+        }
+    }
+}
+
+impl LatheWin {
+    /// Szene für ein Bild: in 3D an der Stelle 0 … 1 (lookscene.rs)
+    pub(crate) fn look(&mut self, at: f64) {
+        self.on3d = true;
+        if let Some(l) = &mut self.lt {
+            l.pos = (l.total() as f64 * at.clamp(0.0, 1.0)) as usize;
         }
     }
 }

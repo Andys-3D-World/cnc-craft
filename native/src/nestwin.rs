@@ -457,13 +457,13 @@ impl NestWin {
             ui.label(RichText::new(scope).color(theme::MUTED));
             egui::Grid::new("nest-grid").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
                 ui.label(tx.t("nest.gap"));
-                let r = ui.add_enabled(!self.o.share, egui::TextEdit::singleline(&mut self.gap_s).desired_width(90.0));
+                let r = ui.add_enabled(!self.o.share, crate::theme::line(&mut self.gap_s).desired_width(90.0));
                 if r.lost_focus() {
                     self.gap_s = crate::calcnum::resolve(&self.gap_s);
                 }
                 ui.end_row();
                 ui.label(tx.t("nest.margin"));
-                let r = ui.add(egui::TextEdit::singleline(&mut self.margin_s).desired_width(90.0));
+                let r = ui.add(crate::theme::line(&mut self.margin_s).desired_width(90.0));
                 if r.lost_focus() {
                     self.margin_s = crate::calcnum::resolve(&self.margin_s);
                 }
@@ -494,7 +494,7 @@ impl NestWin {
                     egui::Grid::new("nest-anchors").spacing([4.0, 4.0]).show(ui, |ui| {
                         for (i, a) in ANCHORS.iter().enumerate() {
                             let on = self.o.anchor == *a;
-                            let b = egui::Button::new(RichText::new("●").color(if on { theme::ACCENT } else { theme::MUTED })).min_size(egui::vec2(28.0, 28.0)).selected(on);
+                            let b = egui::Button::new(RichText::new("●").color(if on { theme::ON_ACCENT } else { theme::MUTED })).min_size(egui::vec2(28.0, 28.0)).selected(on);
                             if ui.add(b).on_hover_text(tx.t(&format!("nest.a.{a}"))).clicked() {
                                 self.o.anchor = a.to_string();
                                 fix_dir(&mut self.o);

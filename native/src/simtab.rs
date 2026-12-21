@@ -871,11 +871,12 @@ impl App {
             ctx.request_repaint();
         }
         s.last_t = Some(now);
-        // nur für Test-Bilder: `CNC_NATIVE_TIME` = Stelle des Ablaufs in Sekunden
-        static LOOK_T: std::sync::OnceLock<Option<f64>> = std::sync::OnceLock::new();
-        if let Some(t) = *LOOK_T.get_or_init(|| std::env::var("CNC_NATIVE_TIME").ok().and_then(|v| v.parse().ok())) {
+        // nur für Bilder: `CNC_NATIVE_TIME` = Stelle des Ablaufs in Sekunden oder in Prozent („62%“)
+        static LOOK_T: std::sync::OnceLock<Option<(f64, bool)>> = std::sync::OnceLock::new();
+        let read = || std::env::var("CNC_NATIVE_TIME").ok().and_then(|v| Some((v.trim_end_matches('%').parse().ok()?, v.ends_with('%'))));
+        if let Some((t, part)) = *LOOK_T.get_or_init(read) {
             if !s.started && s.prog().is_some() {
-                s.seek(t);
+                s.seek(if part { s.total() * t / 100.0 } else { t });
             }
         }
         if s.pending.is_some() {
@@ -984,7 +985,7 @@ impl App {
             if has_mat {
                 if show_mat && !cyl_mill {
                     ui.label(RichText::new("mm").font(small.clone()).color(MUTED));
-                    let r = ui.add(egui::TextEdit::singleline(&mut thick).hint_text(auto_s.clone()).desired_width(40.0).font(theme::font(10.0, W::Regular)).margin(vec2(5.0, 3.0)));
+                    let r = ui.add(crate::theme::line(&mut thick).hint_text(auto_s.clone()).desired_width(40.0).font(theme::font(10.0, W::Regular)).margin(vec2(5.0, 3.0)));
                     if r.lost_focus() {
                         thick = crate::calcnum::resolve(&thick);
                         thick_done = true;

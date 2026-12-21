@@ -851,7 +851,7 @@ impl App {
             .and_then(|b| project(cam, v, (b.min_x + b.max_x) / 2.0 / MM, (b.min_y + b.max_y) / 2.0 / MM, first_depth));
         let mut busy = self.view.d3.as_ref().is_some_and(|d| d.drag != 0);
         if let Some((hx, hy)) = at {
-            let text = format!("↕ {}", crate::curvetools::fmt_len_u(-first_depth));
+            let text = format!("↑↓ {}", crate::curvetools::fmt_len_u(-first_depth));
             let hf = theme::font(10.4, theme::W::Regular);
             let tw = crate::shell::text_w(ui, &text, hf.clone());
             let hr = Rect::from_center_size(vr.min + vec2(hx as f32, hy as f32 + 6.0 + 11.0), vec2(tw + 18.0, 22.0));

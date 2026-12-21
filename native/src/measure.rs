@@ -574,7 +574,7 @@ impl App {
         let at = at.unwrap_or_else(|| ui.max_rect().center());
         let mut done = None;
         egui::Area::new(egui::Id::unique("dim-edit")).order(egui::Order::Foreground).fixed_pos(at).show(ui.ctx(), |ui| {
-            let r = ui.add(egui::TextEdit::singleline(&mut text).desired_width(90.0).font(FontId::monospace(12.0)));
+            let r = ui.add(crate::theme::line(&mut text).desired_width(90.0).font(FontId::monospace(12.0)));
             if !focused {
                 r.request_focus();
             }

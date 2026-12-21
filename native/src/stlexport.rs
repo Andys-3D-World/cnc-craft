@@ -298,7 +298,7 @@ impl App {
                                     }
                                 }
                             });
-                            let r = ui.add_enabled(g.kind != "skip", egui::TextEdit::singleline(&mut g.text).desired_width(64.0));
+                            let r = ui.add_enabled(g.kind != "skip", crate::theme::line(&mut g.text).desired_width(64.0));
                             if crate::calcnum::live(&mut g.text, &r).is_some() {
                                 changed = true;
                             }

@@ -375,6 +375,7 @@ impl App {
             if i == 1 {
                 let resp = btn(self, ui, &mut x, y, "offset", "fly.edit", true, false);
                 theme::fly_tri(ui, resp.rect);
+                crate::lookscene::menu(ui.ctx(), &resp);
                 egui::Popup::menu(&resp).align(RectAlign::BOTTOM_START).gap(4.0).frame(fly_frame()).show(|ui| self.board(ui, EDIT));
             }
             let resp = btn(self, ui, &mut x, y, icon, fly, true, false);
@@ -636,7 +637,7 @@ impl App {
         let id = egui::Id::unique("console-cmd");
         let te = ui.put(
             ir,
-            egui::TextEdit::singleline(&mut self.st.cmd).id(id).font(theme::mono(10.4)).margin(vec2(8.0, 5.0)).hint_text(egui::RichText::new(self.tx.t("rp.cmdPh")).font(theme::mono(10.4)).color(DIM)),
+            crate::theme::line(&mut self.st.cmd).id(id).font(theme::mono(10.4)).margin(vec2(8.0, 5.0)).hint_text(egui::RichText::new(self.tx.t("rp.cmdPh")).font(theme::mono(10.4)).color(DIM)),
         );
         let enter = te.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
         let click = theme::text_button(ui, &mut self.icons, Btn::Primary, Slot::At(br), None, &self.tx.t("rp.send"), true).clicked();
@@ -671,7 +672,7 @@ impl App {
         }
         self.st.cmd.clear();
         if !self.link.connected() {
-            self.log(format!("> {cmd}"));
+            self.log(format!("> {}", crate::mach::mask_typed(&cmd)));
             self.log(self.tx.t("m.demoCmd"));
             return;
         }
@@ -699,7 +700,7 @@ pub fn tb_num(ui: &mut egui::Ui, id: &str, r: Rect, val: f64, buf: &mut String, 
         *buf = js_num(val);
     }
     let resp = ui
-        .put(r, egui::TextEdit::singleline(buf).id(id).font(theme::mono(9.75)).align(egui::Align2::CENTER_CENTER).margin(vec2(4.0, 2.0)))
+        .put(r, crate::theme::line(buf).id(id).font(theme::mono(9.75)).align(egui::Align2::CENTER_CENTER).margin(vec2(4.0, 2.0)))
         .on_hover_text(tip);
     if resp.lost_focus() && !ui.input(|i| i.key_pressed(Key::Escape)) {
         return crate::calcnum::eval(buf).filter(|v| v.is_finite() && *v > 0.0);

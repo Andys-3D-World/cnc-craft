@@ -271,7 +271,7 @@ pub fn eng_ui(ctx: &egui::Context, tx: &Texts, w: &mut EngWin) -> (Option<bool>,
                 }
                 ui.label(egui::RichText::new(tx.t("eng.hint")).color(MUTED).size(10.0));
             });
-            ui.separator();
+            let line = theme::column_gap(ui);
             ui.vertical(|ui| {
                 ui.set_width(340.0);
                 egui::ScrollArea::vertical().id_salt("eng-right").max_height(VIEW.y + 70.0).show(ui, |ui| {
@@ -282,6 +282,7 @@ pub fn eng_ui(ctx: &egui::Context, tx: &Texts, w: &mut EngWin) -> (Option<bool>,
                     logs.extend(log);
                 });
             });
+            theme::column_line(ui, line);
         });
         let (c, k) = crate::pagelook::footer(ui, &tx.t("dlg.cancel"), &tx.t("eng.apply"), true, |_| {});
         if k {
@@ -385,6 +386,9 @@ mod tests {
         let (gw, gh, _) = picture::grid(&w.shape, &w.img).unwrap();
         assert_eq!(w.shown().map(|b| (b.gw, b.gh)), Some((gw, gh)));
         assert!(w.orig.is_some());
+        // Titel und Knöpfe passen ins Programm-Fenster (die Trennlinie zog es früher auf die volle Höhe)
+        let r = ctx.memory(|m| m.area_rect(egui::Id::unique("eng-window"))).unwrap();
+        assert!(r.height() > VIEW.y && r.height() < 640.0, "{r:?}");
         // Ergebnis gleich der Rechnung der Ansicht auf dem Bett (gleiche Form, gleiche Einstellungen)
         assert_eq!(w.shown().unwrap().burn, picture::burn_with(&source, &p.shapes()[1]).unwrap().burn);
         // andere Einstellung: neu gerechnet

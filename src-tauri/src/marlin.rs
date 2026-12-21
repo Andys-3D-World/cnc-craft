@@ -26,6 +26,8 @@ use std::time::{Duration, Instant};
 
 /// Wie lange eine Zeile ohne Lebenszeichen auf "ok" warten darf
 const ACK_TIMEOUT: Duration = Duration::from_secs(30);
+/// Mehr unbestätigte Schnellstopps schickt wiederholtes Drücken nicht (Empfangspuffer von Marlin: 128 Zeichen)
+const STOP_ACKS_MAX: u8 = 8;
 /// Position während eines Jobs etwa so oft abfragen
 const POS_EVERY_JOB: Duration = Duration::from_millis(1000);
 const POS_EVERY_IDLE: Duration = Duration::from_millis(400);
@@ -269,6 +271,7 @@ struct Job {
 struct Inner {
     queue: VecDeque<(String, Who)>, // wartet aufs Senden (Handbefehle haben Vorrang vor Job-Zeilen)
     inflight: Option<(Who, Instant)>,
+    stop_acks: u8,                  // so viele "ok" gehören noch zu einem Schnellstopp (M410 + M5 gingen an der Reihe vorbei)
     last_alive: Instant,
     unknown: Option<String>,        // "Unknown command" vor dem nächsten "ok"
     job: Option<Job>,
@@ -302,7 +305,7 @@ impl Marlin {
         let sh = Arc::new(Shared {
             writer: Mutex::new(writer),
             inner: Mutex::new(Inner {
-                queue: VecDeque::new(), inflight: None, last_alive: now, unknown: None, job: None,
+                queue: VecDeque::new(), inflight: None, stop_acks: 0, last_alive: now, unknown: None, job: None,
                 pos: [0.0; 3], last_pos_req: now, welcomed: false, halted: false, next_id: 1, feed_ov: 100,
                 last_progress: now, motion: 0,
             }),
@@ -376,6 +379,8 @@ impl Marlin {
             match inner.job.as_ref() {
                 Some(j) if j.paused || j.tool_change.is_some() => if j.tc_announced { "Idle" } else { "Hold" },
                 Some(_) => "Run",
+                // Schnellstopp noch nicht bestätigt: die Maschine steht noch nicht sicher
+                None if inner.stop_acks > 0 => "Run",
                 // Handbefehl unterwegs (z. B. Joggen) = fährt; M114/M400 zählen nicht
                 None => if matches!(inner.inflight, Some((Who::Manual(_), _))) || inner.queue.iter().any(|q| matches!(q.1, Who::Manual(_))) { "Run" } else { "Idle" },
             }
@@ -423,6 +428,7 @@ impl Marlin {
                 if line == "start" {
                     // Board hat neu gestartet: alles Offene ist verloren
                     inner.inflight = None;
+                    inner.stop_acks = 0;
                     inner.queue.clear();
                     inner.halted = false;
                 }
@@ -450,6 +456,11 @@ impl Marlin {
             inner.last_alive = Instant::now();
             let unknown = inner.unknown.take();
             let who = inner.inflight.take().map(|w| w.0);
+            // Antworten kommen der Reihe nach: erst die Zeile, die beim Stopp unterwegs war, dann M410 und M5
+            if who.is_none() && inner.stop_acks > 0 {
+                inner.stop_acks -= 1;
+                if inner.stop_acks == 0 { out.push(("machine-status".into(), self.status_json(&inner))); }
+            }
             match who {
                 Some(Who::Manual(id)) => match unknown {
                     None => out.push(("machine-line".into(), format!("{{\"kind\":\"ok\",\"id\":{}}}", id))),
@@ -513,7 +524,7 @@ impl Marlin {
         let mut write_fail = false;
         {
             let mut inner = self.sh.inner.lock().unwrap();
-            if inner.inflight.is_some() { return; }
+            if inner.inflight.is_some() || inner.stop_acks > 0 { return; }
             // 1) Warteschlange (Handbefehle, interne Befehle)
             let next: Option<(String, Who)> = if let Some(q) = inner.queue.pop_front() {
                 Some(q)
@@ -596,8 +607,14 @@ impl Marlin {
 
     fn tick(&self) {
         let mut lost: Option<Who> = None;
+        let mut stop_lost = false;
         {
             let mut inner = self.sh.inner.lock().unwrap();
+            if inner.inflight.is_none() && inner.stop_acks > 0 && inner.last_alive.elapsed() > ACK_TIMEOUT {
+                inner.stop_acks = 0;
+                inner.last_alive = Instant::now();
+                stop_lost = true;
+            }
             if let Some((who, _)) = inner.inflight {
                 if inner.last_alive.elapsed() > ACK_TIMEOUT {
                     inner.inflight = None;
@@ -606,10 +623,13 @@ impl Marlin {
                 }
             }
         }
+        if stop_lost { self.emit("machine-line", "{\"kind\":\"text\",\"text\":\"⚠ M410 / M5: no answer\"}".into()); }
         match lost {
             Some(Who::Manual(id)) => self.emit("machine-line", format!("{{\"kind\":\"timeout\",\"id\":{}}}", id)),
             Some(Who::Job(idx) | Who::Part(idx)) => {
                 if let Some(j) = self.sh.inner.lock().unwrap().job.as_mut() { j.paused = true; }
+                // wie bei der Pause: der Laser bleibt nicht im Stand an
+                if self.sh.laser { self.enqueue("M5".into(), Who::Internal, true); }
                 self.emit("machine-job-error", format!("{{\"index\":{},\"code\":-3,\"line\":\"timeout\"}}", idx));
             }
             _ => {}
@@ -705,19 +725,35 @@ impl Marlin {
         }
     }
 
-    /// Schnellstopp: Warteschlange leeren, M410 (stoppt sofort, wenn Marlin den Notfall-Parser hat), Laser/Spindel aus
-    /// (Ping-Pong: Marlin hat höchstens die gerade laufende Zeile – M410 ist sofort die nächste)
+    /// Schnellstopp: Warteschlange leeren, M410 (stoppt sofort, wenn Marlin den Notfall-Parser hat), Laser/Spindel aus.
+    /// Beides geht SOFORT auf die Leitung, auch wenn die laufende Zeile noch nicht bestätigt ist: der Notfall-Parser liest
+    /// M410 schon beim Empfang, und eine lange Fahrt ließe den Stopp sonst bis zu ihrem Ende warten. Es bleibt bei höchstens
+    /// drei Zeilen im Board (Marlin hat Platz für vier); ihre "ok" zählt `stop_acks`, bis dahin geht nichts Neues hinaus
     fn quickstop(&self) {
+        let mut write_fail = false;
         let dropped: Vec<u64> = {
             let mut inner = self.sh.inner.lock().unwrap();
             let ids = inner.queue.iter().filter_map(|q| if let Who::Manual(id) = q.1 { Some(id) } else { None }).collect();
             inner.queue.clear();
-            inner.queue.push_back(("M410".into(), Who::Internal));
-            inner.queue.push_back(("M5".into(), Who::Internal));
+            if inner.stop_acks <= STOP_ACKS_MAX {
+                if self.write_line("M410") && self.write_line("M5") {
+                    inner.stop_acks += 2;
+                    inner.last_alive = Instant::now();
+                } else {
+                    write_fail = true;
+                }
+            }
             ids
         };
         for id in dropped { self.emit("machine-line", format!("{{\"kind\":\"timeout\",\"id\":{}}}", id)); }
-        self.pump();
+        if write_fail && self.sh.alive.swap(false, Ordering::SeqCst) {
+            self.emit("machine-disconnected", "{\"reason\":\"write failed\"}".into());
+        }
+    }
+
+    /// Ist ein Schnellstopp noch nicht bestätigt? (Trennen und Beenden warten darauf, siehe `stop_for_close`)
+    pub fn stop_pending(&self) -> bool {
+        self.is_alive() && self.sh.inner.lock().unwrap().stop_acks > 0
     }
 
     pub fn start_job(&self, raw_lines: Vec<String>) -> Result<usize, String> {
@@ -1086,6 +1122,52 @@ mod tests {
         assert!(wait_for(&ev, "machine-job-done", "\"aborted\":true", 2).is_some());
         thread::sleep(Duration::from_millis(100));
         assert!(rec.lock().unwrap().iter().any(|l| l == "M410"));
+        m.shutdown();
+    }
+
+    /// Board, das eine Fahrt lange nicht bestätigt: der Stopp darf nicht darauf warten
+    #[test]
+    fn stop_goes_out_past_the_running_line() {
+        let (to_tx, to_rx) = channel::<u8>();
+        let (from_tx, from_rx) = channel::<u8>();
+        let m_rec = Arc::new(Mutex::new(Vec::<String>::new()));
+        let rec = m_rec.clone();
+        thread::spawn(move || {
+            let send = |s: &str| for b in s.bytes() { let _ = from_tx.send(b); };
+            send("start\necho:Marlin 2.1.2.1\n");
+            let (mut line, mut waiting) = (Vec::new(), 0);
+            while let Ok(b) = to_rx.recv() {
+                if b != b'\n' { line.push(b); continue; }
+                let l = String::from_utf8_lossy(&line).to_string();
+                line.clear();
+                rec.lock().unwrap().push(l.clone());
+                if l.starts_with("G1 X900") {
+                    waiting += 1; // fährt minutenlang, noch kein "ok"
+                } else if l == "M410" {
+                    for _ in 0..waiting { send("ok\n"); } // die abgebrochene Fahrt wird zuerst bestätigt
+                    waiting = 0;
+                    send("ok\n");
+                } else {
+                    send("ok\n");
+                }
+            }
+        });
+        let (emit, ev) = collect();
+        let m = Marlin::start(Box::new(FakeReader { rx: from_rx }), Box::new(FakeWriter { tx: to_tx }), true, emit);
+        wait_for(&ev, "machine-welcome", "2.1.2.1", 2).unwrap();
+        m.start_job(vec!["M3 S500".into(), "G1 X900 F100".into(), "G1 X0 F100".into()]).unwrap();
+        let on_way = || m_rec.lock().unwrap().iter().any(|l| l.starts_with("G1 X900"));
+        for _ in 0..200 { if on_way() { break; } thread::sleep(Duration::from_millis(10)); }
+        assert!(on_way());
+        m.stop_job().unwrap();
+        for _ in 0..100 { if !m.stop_pending() { break; } thread::sleep(Duration::from_millis(10)); }
+        assert!(!m.stop_pending(), "alle Antworten gezählt");
+        // danach geht wieder eine Zeile, und genau ihre Antwort kommt an
+        let id = m.send_line("G4 P1").unwrap();
+        assert!(wait_for(&ev, "machine-line", &format!("\"kind\":\"ok\",\"id\":{}", id), 3).is_some());
+        let r: Vec<String> = m_rec.lock().unwrap().iter().filter(|l| *l != "M114" && *l != "M115").cloned().collect();
+        let at = r.iter().position(|l| l.starts_with("G1 X900")).unwrap();
+        assert_eq!(r[at + 1..at + 4], ["M410".to_string(), "M5".into(), "G4 S1".into()], "{:?}", r);
         m.shutdown();
     }
 

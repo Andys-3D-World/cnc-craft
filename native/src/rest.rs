@@ -25,7 +25,7 @@ pub struct Rest {
 
 impl App {
     pub(crate) fn rest_windows(&mut self, ctx: &egui::Context) {
-        if !std::mem::replace(&mut self.rest.started, true) && std::env::var_os("CNC_NATIVE_SHOW").is_none() {
+        if !std::mem::replace(&mut self.rest.started, true) && std::env::var_os("CNC_NATIVE_SHOW").or_else(|| std::env::var_os("CNC_NATIVE_SCENE")).is_none() {
             self.setup.sub = crate::remember::sub_of(crate::settings::Settings::load().get(crate::remember::KEY_SETUP).as_deref());
         }
         self.rack_frame();

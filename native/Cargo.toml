@@ -3,10 +3,10 @@ name = "cnc-craft-native"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
-description = "CNC Craft without a web view: window and drawing in Rust (egui + wgpu) – trial piece"
+description = "CNC Craft – free software for laser engravers, CNC routers and plasma cutters (egui + wgpu)"
 publish = false
 
-# Probestück (12.12.2026): läuft neben der Tauri-App. Pakete: `npm run native:pack` (tools/native-pack.mjs, tauri.conf.json). Rechnungen kommen unverändert aus
+# Das Programm seit 0.6.0 (ohne Web-Ansicht). Pakete: `npm run native:pack` (tools/native-pack.mjs, tauri.conf.json). Rechnungen kommen unverändert aus
 # src-tauri/src (#[path] in main.rs), Texte aus src/i18n/lang.
 
 [dependencies]

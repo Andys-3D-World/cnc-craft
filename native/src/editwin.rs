@@ -128,8 +128,12 @@ impl EdWin {
 
 /// Fenster im Stil der App: Inhalt, unten „✓ …“ und „Abbrechen“. Antwort: (ausführen, schließen)
 fn window(ctx: &egui::Context, tx: &Texts, title: &str, run_key: &str, can_run: bool, body: impl FnOnce(&mut egui::Ui)) -> (bool, bool) {
+    window_of(ctx, tx, run_key, title, run_key, can_run, body)
+}
+/// … mit eigener Kennung, wenn zwei Fenster denselben Knopf haben (winhelp.rs)
+fn window_of(ctx: &egui::Context, tx: &Texts, id: &str, title: &str, run_key: &str, can_run: bool, body: impl FnOnce(&mut egui::Ui)) -> (bool, bool) {
     let (mut open, mut run, mut close) = (true, false, false);
-    crate::theme::window(title).id(egui::Id::unique(("edwin", run_key))).open(&mut open).default_width(400.0).resizable(false).collapsible(false).show(ctx, |ui| {
+    crate::theme::window(title).id(egui::Id::unique(("edwin", id))).open(&mut open).default_width(400.0).resizable(false).collapsible(false).show(ctx, |ui| {
         body(ui);
         let (c, k) = crate::pagelook::footer(ui, &tx.t("dlg.cancel"), &format!("✓ {}", tx.t(run_key)), can_run, |_| {});
         if k {
@@ -800,7 +804,7 @@ fn win_scale(ctx: &egui::Context, tx: &Texts, w: &mut EdWin, shapes: &[Value], s
     let _ = shapes;
     let title = crate::shell::split_tip(&tx.t("tip.cmd.scaleRef")).0;
     let mut pick_base = false;
-    let r = window(ctx, tx, &title, "eng.apply", w.scale_f > 0.0 && !sel.is_empty(), |ui| {
+    let r = window_of(ctx, tx, "scaleRef", &title, "eng.apply", w.scale_f > 0.0 && !sel.is_empty(), |ui| {
         grid(ui, "scale", |ui| {
             num(ui, tx.t("cl.scaleFactor"), &mut w.scale_f, 0.0001, 10000.0, 0.01, "");
             ui.label(tx.t("cl.base"));

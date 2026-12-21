@@ -118,7 +118,7 @@ impl Presets {
         }
         let mut store = false;
         if self.naming {
-            let r = ui.add(egui::TextEdit::singleline(&mut self.name).hint_text(tx.t("gen.preset.name")).char_limit(MAX_NAME).desired_width(120.0));
+            let r = ui.add(crate::theme::line(&mut self.name).hint_text(tx.t("gen.preset.name")).char_limit(MAX_NAME).desired_width(120.0));
             if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                 store = true;
             }

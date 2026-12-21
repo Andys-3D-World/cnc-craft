@@ -507,7 +507,7 @@ impl App {
                 });
                 ui.end_row();
                 ui.label(tx.t("sync.device"));
-                let r = ui.add(egui::TextEdit::singleline(&mut self.sync.name_edit).hint_text(tx.t("sync.devicePh")).char_limit(40).desired_width(240.0));
+                let r = ui.add(crate::theme::line(&mut self.sync.name_edit).hint_text(tx.t("sync.devicePh")).char_limit(40).desired_width(240.0));
                 if r.lost_focus() && clean_name(&self.sync.name_edit) != c.name {
                     set_name = Some(self.sync.name_edit.clone());
                 }

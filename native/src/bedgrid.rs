@@ -314,7 +314,8 @@ impl App {
     /// Text über einem Bett ohne Zeichen: Name · Art · n Teile (bed_label)
     fn grid_label(&self, i: usize, n: usize) -> String {
         let mode = self.project.bed_mode(i).to_string();
-        format!("{} · {} · {}", self.bed_label(i), self.tx.t(&format!("mode.{mode}")), self.tx.tv("bed.parts", &[("n", n.to_string())]))
+        let count = if n == 1 { self.tx.t("bed.part1") } else { self.tx.tv("bed.parts", &[("n", n.to_string())]) };
+        format!("{} · {} · {count}", self.bed_label(i), self.tx.t(&format!("mode.{mode}")))
     }
 
     /// Namen über allen Betten (über allem, links an der oberen Kante, 8 Punkte darüber); „✓ “ wenn fertig, dann das Zeichen der Art
@@ -577,7 +578,7 @@ mod tests {
     fn label_texts_exist() {
         for (lang, _) in crate::texts::LANGS {
             let tx = crate::texts::Texts::new(lang);
-            for k in ["bed.parts", "bed.moved", "bed.name"] {
+            for k in ["bed.part1", "bed.parts", "bed.moved", "bed.name"] {
                 assert!(tx.has(k), "{lang}: {k}");
             }
         }

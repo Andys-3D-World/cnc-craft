@@ -336,7 +336,7 @@ impl FontTest {
             ui.label(RichText::new(tx.t("ft.desc")).color(MUTED));
             ui.horizontal(|ui| {
                 ui.label(tx.t("ft.sampleLabel"));
-                ui.add(egui::TextEdit::singleline(&mut self.o.text).char_limit(60).desired_width(260.0));
+                ui.add(crate::theme::line(&mut self.o.text).char_limit(60).desired_width(260.0));
                 ui.label(tx.t("ft.cols"));
                 ui.add(egui::DragValue::new(&mut self.o.cols).range(1.0..=6.0).speed(0.05).max_decimals(0));
                 ui.label(tx.t("ft.size"));
@@ -344,7 +344,7 @@ impl FontTest {
                 ui.checkbox(&mut self.o.filled, tx.t("ft.filled"));
             });
             ui.horizontal(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut self.search).hint_text(tx.t("text.fontSearch")).desired_width(200.0));
+                ui.add(crate::theme::line(&mut self.search).hint_text(tx.t("text.fontSearch")).desired_width(200.0));
                 ui.checkbox(&mut self.o.pl, tx.t("ft.polish"));
                 if ui.button(format!("+ {}", tx.t("ft.add"))).on_hover_text(tx.t("ft.addTip")).clicked() {
                     if let Some(m) = self.add_fonts(tx) {

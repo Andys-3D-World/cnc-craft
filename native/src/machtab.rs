@@ -24,9 +24,9 @@ use std::sync::Arc;
 pub const NET: &str = "net";
 const BAUDS: [u32; 5] = [115200, 250000, 230400, 57600, 9600];
 /// Schritte der Pfeile in mm (jogStepsMm in src/units.ts)
-const STEPS: [(f64, &str); 4] = [(0.1, "0.1"), (1.0, "1mm"), (10.0, "10mm"), (100.0, "100")];
+const STEPS: [(f64, &str); 4] = [(0.1, "0.1"), (1.0, "1"), (10.0, "10"), (100.0, "100")];
 /// bei Zoll: 0.001 / 0.01 / 0.1 / 1 in, gerechnet und geschickt wird weiter in mm
-const STEPS_IN: [(f64, &str); 4] = [(0.0254, "0.001"), (0.254, "0.01"), (2.54, "0.1in"), (25.4, "1in")];
+const STEPS_IN: [(f64, &str); 4] = [(0.0254, "0.001"), (0.254, "0.01"), (2.54, "0.1"), (25.4, "1")];
 const LEVELS: [&str; 3] = ["slow", "medium", "fast"];
 /// Tempo-Stufen ab Werk (default_prefs in jogrules.rs), Regler 50 … 5000 mm/min
 const FEEDS: [f64; 3] = [200.0, 1000.0, 3000.0];
@@ -345,6 +345,7 @@ impl App {
 
     /// Stopp (Job-Leiste): tut immer etwas, was zum Zustand passt
     pub fn machine_stop(&mut self) {
+        self.vfd_halt();
         // Vorführung ohne Maschine: nur sie beenden, gesendet wurde nie etwas
         if self.demo_stop() && !self.link.connected() {
             return;
@@ -618,7 +619,7 @@ impl App {
         }
     }
 
-    fn note_untested(&self, ui: &mut egui::Ui) {
+    pub(crate) fn note_untested(&self, ui: &mut egui::Ui) {
         let w = ui.available_width();
         let g = ui.painter().layout(self.tx.t("nat.machUntested"), theme::font(9.8, W::Regular), WARNING, w - 20.0);
         let (r, _) = ui.allocate_exact_size(vec2(w, g.size().y + 16.0), Sense::hover());
@@ -1385,7 +1386,7 @@ mod tests {
         }
         m.custom.clear();
         // Umschalten: nie ein größerer Sprung; zurück ebenso
-        assert_eq!(m.steps(true)[2].1, "0.1in");
+        assert_eq!(m.steps(true)[2].1, "0.1");
         assert_eq!(m.step, 2.54);
         m.steps(false);
         assert_eq!(m.step, 1.0);

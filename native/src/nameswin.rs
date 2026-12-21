@@ -93,7 +93,7 @@ impl NamesWin {
                     ui.label(&v.name);
                     let id = egui::Id::unique(("var-expr", v.name.as_str()));
                     let mut buf = if livevars::editing(ui, id) { self.vedit.get(&v.name).cloned().unwrap_or_default() } else { v.expr.clone() };
-                    let r = ui.add(egui::TextEdit::singleline(&mut buf).id(id).char_limit(200).desired_width(170.0).min_size(egui::vec2(190.0, 0.0)));
+                    let r = ui.add(crate::theme::line(&mut buf).id(id).char_limit(200).desired_width(170.0).min_size(egui::vec2(190.0, 0.0)));
                     livevars::note_editing(ui, id, &r);
                     if r.lost_focus() && !ui.input(|i| i.key_pressed(egui::Key::Escape)) && buf.trim() != v.expr {
                         match livevars::put_var(&vars.list, &v.name, &buf) {
@@ -122,9 +122,9 @@ impl NamesWin {
             });
         });
         ui.horizontal(|ui| {
-            ui.add(egui::TextEdit::singleline(&mut self.vname).char_limit(24).hint_text(tx.t("nat.var.name")).desired_width(120.0));
+            ui.add(crate::theme::line(&mut self.vname).char_limit(24).hint_text(tx.t("nat.var.name")).desired_width(120.0));
             ui.label("=");
-            let r = ui.add(egui::TextEdit::singleline(&mut self.vexpr).char_limit(200).hint_text(tx.t("nat.var.expr")).desired_width(170.0));
+            let r = ui.add(crate::theme::line(&mut self.vexpr).char_limit(200).hint_text(tx.t("nat.var.expr")).desired_width(170.0));
             let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             if ui.button(format!("+ {}", tx.t("calc.add"))).clicked() || enter {
                 match new_var(&vars.list, &self.vname, &self.vexpr, tx) {
@@ -162,7 +162,7 @@ impl NamesWin {
                     for k in keys {
                         ui.label(&k);
                         let e = self.edit.entry(k.clone()).or_default();
-                        let r = ui.add(egui::TextEdit::singleline(e).desired_width(110.0));
+                        let r = ui.add(crate::theme::line(e).desired_width(110.0));
                         // wie „change“ am Zahlenfeld: beim Verlassen übernehmen, wenn es eine Zahl ist
                         if r.lost_focus() {
                             if let Some(v) = crate::calcnum::work(e, &self.list).filter(|w| w.0.is_none()).map(|w| w.1) {
@@ -185,9 +185,9 @@ impl NamesWin {
                 changed = true;
             }
             ui.horizontal(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut self.name).char_limit(24).hint_text(tx.t("calc.name")).desired_width(120.0));
+                ui.add(crate::theme::line(&mut self.name).char_limit(24).hint_text(tx.t("calc.name")).desired_width(120.0));
                 ui.label("=");
-                let r = ui.add(egui::TextEdit::singleline(&mut self.value).char_limit(60).hint_text(tx.t("calc.value")).desired_width(140.0));
+                let r = ui.add(crate::theme::line(&mut self.value).char_limit(60).hint_text(tx.t("calc.value")).desired_width(140.0));
                 let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                 if ui.button(format!("+ {}", tx.t("calc.add"))).clicked() || enter {
                     match add(&mut self.list, &self.name, &self.value, tx) {

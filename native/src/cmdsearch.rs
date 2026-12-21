@@ -206,7 +206,7 @@ impl App {
         egui::Area::new(egui::Id::unique("cmdk")).order(egui::Order::Tooltip).fixed_pos(at).show(ctx, |ui| {
             egui::Frame::new().fill(BG_PANEL).stroke(Stroke::new(1.0, BORDER)).corner_radius(12).inner_margin(8).shadow(egui::Shadow { offset: [0, 12], blur: 32, spread: 0, color: Color32::from_black_alpha(140) }).show(ui, |ui| {
                 ui.set_width(w - 16.0);
-                let te = egui::TextEdit::singleline(&mut s.query).hint_text(ph).desired_width(f32::INFINITY).font(theme::font(12.0, W::Regular)).margin(vec2(10.0, 8.0));
+                let te = crate::theme::line(&mut s.query).hint_text(ph).desired_width(f32::INFINITY).font(theme::font(12.0, W::Regular)).margin(vec2(10.0, 8.0));
                 let r = ui.add(te);
                 if s.focus {
                     r.request_focus();

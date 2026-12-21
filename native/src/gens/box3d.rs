@@ -363,7 +363,18 @@ fn build(panels: &[Panel], t: f64, explode: f64, open: &[f64]) -> (Vec<Face>, V3
             }
         }
     }
-    (faces, center, size * (1.0 + explode * 0.6), [lo, hi])
+    // was offen steht, gehört mit ins Bild (weich, denn die Bewegung ist weich); geschlossen bleibt alles, wie es war
+    let (mut a, mut b) = (lo, hi);
+    if open.iter().any(|k| *k > 0.0) {
+        for q in faces.iter().filter(|_| explode <= 0.0).flat_map(|f| f.pts.iter().flatten()) {
+            for k in 0..3 {
+                a[k] = a[k].min(q[k] + t);
+                b[k] = b[k].max(q[k] - t);
+            }
+        }
+    }
+    let center = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0, (a[2] + b[2]) / 2.0];
+    (faces, center, len(sub(b, a)) / 2.0 * (1.0 + explode * 0.6), [lo, hi])
 }
 
 /// fertige Flächen einer Kiste (Box3dScene der App)
@@ -420,6 +431,12 @@ impl Scene3 {
             .collect();
         let paints = ps.iter().map(|p| (p.tint.map(|c| Color32::from_rgb(c[0], c[1], c[2])), p.mark_k)).collect();
         Scene3 { faces, center, radius: if radius == 0.0 || radius.is_nan() { 1.0 } else { radius }, bounds, names, group, ngroups, paints }
+    }
+
+    /// Mitte und halbe Diagonale des Bildausschnitts (für Tests)
+    #[cfg(test)]
+    pub fn view_ball(&self) -> (V3, f64) {
+        (self.center, self.radius)
     }
 
     /// höchster Punkt der Flächen einer Platte (für Tests)
@@ -1079,6 +1096,26 @@ mod tests {
         let slide = Scene3::new_open(&json!([{ "name": "slideLid", "pts": sq, "at": flat(0.0) }]), 2.0, 0.0, &[1.0]);
         let ymin = slide.faces.iter().flat_map(|f| f.pts.iter().flatten()).fold(f64::MAX, |m, q| m.min(q[1]));
         assert!((ymin + 17.0).abs() < 1e-9);
+    }
+
+    /// an open lid stays inside the picture: the view grows with it, softly from the closed state on
+    #[test]
+    fn the_view_grows_with_what_is_open() {
+        let flat = |z: f64| json!({ "o": [0, 0, z], "u": [1, 0, 0], "v": [0, 1, 0], "n": [0, 0, 1] });
+        let sq = json!([{ "x": 0, "y": 0 }, { "x": 30, "y": 0 }, { "x": 30, "y": 20 }, { "x": 0, "y": 20 }]);
+        let ps = json!([{ "name": "hingeLid", "pts": sq, "at": flat(20.0) }, { "name": "bottom", "pts": sq, "at": flat(0.0) }]);
+        let at = |k: f64| Scene3::new_open(&ps, 2.0, 0.0, &[k]);
+        let (c0, r0) = at(0.0).view_ball();
+        // the first tiny step changes nothing by a jump
+        let (c1, r1) = at(1e-6).view_ball();
+        assert!((r1 - r0).abs() < 1e-3 && c0.iter().zip(&c1).all(|(a, b)| (a - b).abs() < 1e-3));
+        let open = at(1.0);
+        let (c, r) = open.view_ball();
+        assert!(r > r0);
+        // every point lies in the ball around the middle (t = tolerance of the plate thickness)
+        for q in open.faces.iter().flat_map(|f| f.pts.iter().flatten()) {
+            assert!(len(sub(*q, c)) <= r + 2.0 * 3f64.sqrt(), "{q:?}");
+        }
     }
 
     /// every cabinet drawer is its own group (with its dividers); two lid halves of a lift-off lid share one; the rest stays fixed

@@ -245,7 +245,7 @@ impl App {
                 let mut picked = None;
                 ui.scope_builder(egui::UiBuilder::new().max_rect(left).layout(Layout::top_down(Align::LEFT)), |ui| {
                     let resp = ui.add(
-                        egui::TextEdit::singleline(&mut hb.query)
+                        crate::theme::line(&mut hb.query)
                             .desired_width(LIST_W - 8.0)
                             .hint_text(egui::RichText::new(tx.t("hb.searchPh")).color(MUTED))
                             .background_color(BG_INPUT),

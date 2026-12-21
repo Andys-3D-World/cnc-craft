@@ -394,6 +394,19 @@ impl App {
         self.autosave(ctx);
     }
 
+    /// Änderungen über den KI-Zugriff sichern, solange das Fenster verdeckt ist und `ui` ruht (mcp.rs). `look` = eben geändert;
+    /// true = nichts mehr offen
+    pub(crate) fn safe_hidden(&mut self, ctx: &egui::Context, look: bool) -> bool {
+        if !self.safe.first_done || self.safe_off() {
+            return true;
+        }
+        if look {
+            self.dirty_now();
+        }
+        self.autosave(ctx);
+        !self.safe.dirty || self.safe.recover.is_some() || (self.safe.writing.is_none() && self.safe.auto_sum == Some(self.safe.sum))
+    }
+
     fn autosave(&mut self, ctx: &egui::Context) {
         if let Some(rx) = &self.safe.writing {
             match rx.try_recv() {

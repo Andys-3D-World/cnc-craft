@@ -338,6 +338,11 @@ impl GearWin {
         GearWin { open: false, o: load(saved), last: None, view: Default::default(), three: false, stamps, done: None }
     }
 
+    /// Bilder (lookscene.rs): in 3D zeigen
+    pub fn look(&mut self, three: bool) {
+        self.three = three;
+    }
+
     /// Räder mit Symbolen (nur neu, wenn sich Werte oder Symbole geändert haben)
     fn stamped(&mut self, tx: &Texts, o: &Opts, r: Option<&Value>) -> Rc<stamp::Done> {
         let key = format!("{}{}", serde_json::to_string(o).unwrap_or_default(), self.stamps.cache_key());

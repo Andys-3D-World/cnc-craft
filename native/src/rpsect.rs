@@ -101,7 +101,7 @@ pub fn conn_seen(connected: bool) {
 
 // ------------------------------------------------------------------ Abschnitt
 
-/// Kleines Dreieck „▾“, zu = nach rechts bzw. (hinter dem Text) ebenso gedreht
+/// Kleines Dreieck „▾“ vor der Überschrift, zu = nach rechts
 fn arrow(p: &egui::Painter, c: Pos2, k: f32, open: bool, col: Color32) {
     let pts = if open { [vec2(-3.4, -2.0), vec2(3.4, -2.0), vec2(0.0, 2.2)] } else { [vec2(-2.0, -3.4), vec2(2.2, 0.0), vec2(-2.0, 3.4)] };
     p.add(egui::Shape::convex_polygon(pts.iter().map(|v| c + *v * k).collect(), col, Stroke::NONE));
@@ -129,7 +129,6 @@ fn head(ui: &mut egui::Ui, key: &str, title: &str) -> bool {
     job.wrap = egui::text::TextWrapping::truncate_at_width(w - 40.0);
     let g = p.layout_job(job);
     let gx = r.min.x + 20.0;
-    arrow(p, pos2(gx + g.size().x + 11.0, y), 0.9, open, col);
     p.galley(pos2(gx, y - g.size().y / 2.0), g, col);
     if resp.clicked() {
         set_open(key, !open, true);
@@ -333,11 +332,11 @@ pub fn field(buf: &mut String) -> egui::TextEdit<'_> {
     field_w(buf, 72.0)
 }
 pub fn field_w(buf: &mut String, width: f32) -> egui::TextEdit<'_> {
-    egui::TextEdit::singleline(buf).desired_width(width).min_size(vec2(0.0, FIELD_H)).font(theme::mono(ROW)).align(Align2::CENTER_CENTER).margin(vec2(6.0, 4.0))
+    crate::theme::line(buf).desired_width(width).min_size(vec2(0.0, FIELD_H)).font(theme::mono(ROW)).align(Align2::CENTER_CENTER).margin(vec2(6.0, 4.0))
 }
 /// Textfeld links ausgerichtet (Adresse, Name)
 pub fn text_w(buf: &mut String, width: f32) -> egui::TextEdit<'_> {
-    egui::TextEdit::singleline(buf).desired_width(width).min_size(vec2(0.0, FIELD_H)).font(theme::mono(ROW)).align(Align2::LEFT_CENTER).margin(vec2(6.0, 4.0))
+    crate::theme::line(buf).desired_width(width).min_size(vec2(0.0, FIELD_H)).font(theme::mono(ROW)).align(Align2::LEFT_CENTER).margin(vec2(6.0, 4.0))
 }
 
 /// Auswahlliste mit dem Doppelpfeil der App statt des egui-Dreiecks; zu langer Text wird abgeschnitten
@@ -432,7 +431,8 @@ pub fn slider_look(ui: &mut egui::Ui, width: f32) {
     s.visuals.selection.bg_fill = ACCENT;
     for v in [&mut s.visuals.widgets.inactive, &mut s.visuals.widgets.hovered, &mut s.visuals.widgets.active] {
         v.bg_fill = Color32::from_rgb(0x3a, 0x3a, 0x44);
-        v.fg_stroke = Stroke::new(0.0, Color32::WHITE);
+        // ohne Rand am Griff; die Farbe ist die der Zahl daneben (muss im hellen Thema mit umgefärbt werden)
+        v.fg_stroke = Stroke::new(0.0, theme::TEXT);
     }
     s.visuals.widgets.inactive.bg_fill = Color32::from_rgb(0x9a, 0x9a, 0xa6);
     s.visuals.widgets.hovered.bg_fill = Color32::from_rgb(0xc4, 0xc4, 0xce);

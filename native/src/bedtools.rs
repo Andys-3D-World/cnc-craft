@@ -111,7 +111,7 @@ impl App {
     pub(crate) fn bed_rename_field(&mut self, ui: &mut egui::Ui, r: Rect) {
         let Some((i, mut text, started)) = self.beds.rename.take() else { return };
         let id = egui::Id::unique("bed-rename");
-        let edit = egui::TextEdit::singleline(&mut text).id(id).char_limit(MAX_NAME).font(theme::font(10.14, W::Regular)).text_color(TEXT).margin(vec2(6.0, 2.0));
+        let edit = crate::theme::line(&mut text).id(id).char_limit(MAX_NAME).font(theme::font(10.14, W::Regular)).text_color(TEXT).margin(vec2(6.0, 2.0));
         let resp = ui.put(r, edit);
         if !started {
             resp.request_focus();

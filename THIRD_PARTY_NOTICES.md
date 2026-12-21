@@ -140,21 +140,33 @@ The complete list of all Rust crates and npm packages in the program, with their
 
 | Library | Licence |
 |---|---|
-| Tauri (incl. plugins dialog, fs, opener, updater) | MIT or Apache-2.0 |
-| Leptos (windows and panels, compiled to WebAssembly) | MIT |
-| wasm-bindgen, wasm-bindgen-futures, js-sys, web-sys (incl. the generated loader script of the WebAssembly part) | MIT or Apache-2.0 |
-| serde, serde_json, flate2, rayon, tokio, ttf-parser, unicode-normalization | MIT or Apache-2.0 / MIT |
+| egui, eframe, epaint, egui-wgpu (window and controls) | MIT or Apache-2.0 |
+| Fonts built into egui: Hack, Noto Emoji, Ubuntu Light, emoji-icon-font, egui icons | MIT + Bitstream Vera / OFL-1.1 / UFL-1.0 / MIT |
+| winit (window), wgpu and naga (graphics card) | Apache-2.0 / MIT or Apache-2.0 |
+| accesskit (screen readers) | MIT or Apache-2.0 / Apache-2.0 |
+| rfd (file dialogs) | MIT |
+| resvg, usvg, tiny-skia (symbols and small pictures) | MIT or Apache-2.0 / BSD-3-Clause |
+| image, moxcms, pxfm (read and write pictures) | MIT or Apache-2.0 / BSD-3-Clause or Apache-2.0 |
+| boostvoronoi (centre line for V-carving, Rust version of Boost.Polygon) | BSL-1.0 |
+| wasmtime and cranelift (run the STEP importer) | Apache-2.0 with LLVM exception |
+| ureq, rustls, webpki-roots, minisign-verify (updates) | MIT or Apache-2.0 / Apache-2.0, ISC or MIT / CDLA-Permissive-2.0 / MIT |
+| ring, aws-lc-rs, aws-lc-sys (encryption for the updates, contain parts of BoringSSL and fiat-crypto) | Apache-2.0, ISC, MIT, BSD-3-Clause |
+| objc2 and Apple framework crates (macOS), windows (Windows), wayland-client, x11rb, zbus (Linux) | MIT or Zlib or Apache-2.0 / MIT or Apache-2.0 / MIT |
+| nokhwa (USB cameras on Windows and Linux) | Apache-2.0 |
+| serde, serde_json, flate2, rayon, tokio, ttf-parser, unicode-normalization, tar, base64 | MIT or Apache-2.0 / MIT |
+| brotli-decompressor (unpacks WOFF2 fonts) | BSD-3-Clause / MIT |
 | libm (mathematical functions, derived from musl / FreeBSD msun) | MIT |
-| gilrs (gamepads) | Apache-2.0 or MIT |
+| gilrs (gamepads, with the SDL game controller database) | Apache-2.0 or MIT / Zlib |
 | Rust standard library | MIT or Apache-2.0 |
 | serialport | MPL-2.0 |
-| cssparser, selectors, dtoa-short, option-ext (via Tauri) | MPL-2.0 |
-| ICU4X crates (icu_*, zerovec, …, via Tauri) | Unicode-3.0 |
 | rusb | MIT |
 | libusb (compiled in from the sources vendored by rusb/libusb1-sys) | LGPL-2.1-or-later |
 | polygon-clipping 0.15.7 with splaytree and robust-predicates (translated to Rust, see below) | MIT / MIT / Unlicense |
 | earcut 3.0.2 (translated to Rust, see below) | ISC |
-| Vite, TypeScript, lightningcss (build tools only, not part of the program) | MIT / Apache-2.0 / MPL-2.0 |
+
+Only in the older version with a web view (up to 0.5.2), which can still be built from this source code: Tauri with its
+plugins (MIT or Apache-2.0), Leptos (MIT), wasm-bindgen, js-sys and web-sys (MIT or Apache-2.0), cssparser, selectors,
+dtoa-short and option-ext (MPL-2.0), ICU4X crates (Unicode-3.0). Vite, TypeScript and lightningcss are build tools only.
 
 libusb is linked statically. occt-import-js and Open CASCADE are included as separate files in `public/occt/`.
 Because the complete source code of CNC Craft is public, anyone can rebuild the program with a modified libusb,

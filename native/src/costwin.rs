@@ -669,7 +669,7 @@ impl App {
                     ui.set_width(330.0);
                     self::fields(ui, tx, &mut w, &cur);
                 });
-                ui.separator();
+                let line = crate::theme::column_gap(ui);
                 ui.vertical(|ui| {
                     ui.set_min_width(260.0);
                     if let Some(out) = &w.out {
@@ -678,6 +678,7 @@ impl App {
                         }
                     }
                 });
+                crate::theme::column_line(ui, line);
             });
             ui.label(RichText::new(tx.t("cost.hint")).color(crate::theme::MUTED));
             ui.horizontal(|ui| {
@@ -742,7 +743,7 @@ fn fields(ui: &mut egui::Ui, tx: &Texts, w: &mut CostWin, cur: &str) {
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.label(RichText::new(unit).color(crate::theme::MUTED));
-                let r = ui.add(egui::TextEdit::singleline(v).desired_width(70.0));
+                let r = ui.add(crate::theme::line(v).desired_width(70.0));
                 crate::calcnum::leave(v, &r);
             });
         });
@@ -787,7 +788,7 @@ fn fields(ui: &mut egui::Ui, tx: &Texts, w: &mut CostWin, cur: &str) {
     }
     if w.f.mat.is_empty() {
         ui.horizontal(|ui| {
-            ui.add(egui::TextEdit::singleline(&mut w.f.mat_name).char_limit(60).hint_text(tx.t("cost.matNamePh")).desired_width(240.0));
+            ui.add(crate::theme::line(&mut w.f.mat_name).char_limit(60).hint_text(tx.t("cost.matNamePh")).desired_width(240.0));
             if ui.button("+").on_hover_text(tx.t("cost.matAddTip")).clicked() {
                 if let Some(name) = add_price(&mut w.prices, &w.f.mat_name, &w.f.nums[1]) {
                     w.f.mat = name;
@@ -820,10 +821,10 @@ fn fields(ui: &mut egui::Ui, tx: &Texts, w: &mut CostWin, cur: &str) {
         for i in 0..3 {
             ui.horizontal(|ui| {
                 ui.label(tx.t("cost.tierFrom"));
-                let r = ui.add(egui::TextEdit::singleline(&mut w.f.tq[i]).desired_width(50.0));
+                let r = ui.add(crate::theme::line(&mut w.f.tq[i]).desired_width(50.0));
                 crate::calcnum::leave(&mut w.f.tq[i], &r);
                 ui.label(RichText::new(tx.t("cost.pcs")).color(crate::theme::MUTED));
-                let r = ui.add(egui::TextEdit::singleline(&mut w.f.tm[i]).desired_width(44.0));
+                let r = ui.add(crate::theme::line(&mut w.f.tm[i]).desired_width(44.0));
                 crate::calcnum::leave(&mut w.f.tm[i], &r);
                 ui.label(RichText::new("%").color(crate::theme::MUTED));
             });
@@ -831,7 +832,7 @@ fn fields(ui: &mut egui::Ui, tx: &Texts, w: &mut CostWin, cur: &str) {
     }
     ui.horizontal(|ui| {
         ui.label(tx.t("cost.currency"));
-        ui.add(egui::TextEdit::singleline(&mut w.f.cur).char_limit(4).desired_width(50.0));
+        ui.add(crate::theme::line(&mut w.f.cur).char_limit(4).desired_width(50.0));
     });
 }
 

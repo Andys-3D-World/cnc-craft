@@ -421,7 +421,7 @@ impl SerialWin {
                     }
                     ui.label(tx.t(key));
                     ui.horizontal(|ui| {
-                        let r = ui.add(egui::TextEdit::singleline(&mut self.fields[i]).desired_width(90.0));
+                        let r = ui.add(crate::theme::line(&mut self.fields[i]).desired_width(90.0));
                         if r.lost_focus() {
                             self.fields[i] = crate::calcnum::resolve(&self.fields[i]);
                         }

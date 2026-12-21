@@ -181,9 +181,7 @@ impl App {
         self.camera_window(ctx);
         self.search_window(ctx);
         self.window_help(ctx);
-        if self.a2.light {
-            crate::lighttheme::recolor(ctx);
-        }
+        crate::lighttheme::finish(ctx, self.a2.light);
     }
 
     /// Sonne: hell / dunkel

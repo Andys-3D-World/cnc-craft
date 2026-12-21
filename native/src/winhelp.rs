@@ -88,6 +88,7 @@ const EDIT: &[(&str, &str)] = &[
     ("pathcopy.run", "patterns"),
     ("pat.run", "patterns"),
     ("shear.title", "edit"),
+    ("scaleRef", "edit"),
 ];
 /// Fenster aus editwin2.rs: Kennung ("edwin2", Befehl)
 const EDIT2: &[(&str, &str)] = &[("heal", "cleanup"), ("stencil", "text"), ("textOnPath", "text"), ("textInShape", "text"), ("tiles", "bigparts"), ("keepOut", "arrange")];

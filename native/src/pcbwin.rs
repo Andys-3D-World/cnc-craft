@@ -295,9 +295,9 @@ fn form_and_preview(ui: &mut egui::Ui, tx: &Texts, w: &mut PcbWin, bed: [f64; 2]
                     let len = crate::unitfld::Kind::parse(unit).filter(|_| crate::unitfld::inch());
                     let take = if len.is_some() {
                         let id = egui::Id::unique(("pcb-num", k));
-                        crate::unitfld::text_field(ui, id, &mut w.texts[i], len, |s| egui::TextEdit::singleline(s).desired_width(72.0), true)
+                        crate::unitfld::text_field(ui, id, &mut w.texts[i], len, |s| crate::theme::line(s).desired_width(72.0), true)
                     } else {
-                        let r = ui.add_sized([80.0, 20.0], egui::TextEdit::singleline(&mut w.texts[i]));
+                        let r = ui.add_sized([80.0, 20.0], crate::theme::line(&mut w.texts[i]));
                         crate::calcnum::live(&mut w.texts[i], &r).is_some()
                     };
                     if take {

@@ -196,7 +196,7 @@ impl App {
             if !focused {
                 *b = js_num(cur);
             }
-            let r = ui.add(egui::TextEdit::singleline(b).id(id).desired_width(80.0));
+            let r = ui.add(crate::theme::line(b).id(id).desired_width(80.0));
             if r.lost_focus() {
                 commit = Some(b.clone());
             }
@@ -303,7 +303,7 @@ impl App {
                                 if !focused {
                                     *b = if s.set { js_num(v) } else { String::new() };
                                 }
-                                let r = ui.add(egui::TextEdit::singleline(b).id(id).desired_width(70.0));
+                                let r = ui.add(crate::theme::line(b).id(id).desired_width(70.0));
                                 if r.lost_focus() && !busy {
                                     let val = crate::importdxf::parse_float(b.trim());
                                     if val.is_finite() {
@@ -391,7 +391,7 @@ impl App {
                         if !focused {
                             *b = cur.clone();
                         }
-                        let r = ui.add(egui::TextEdit::singleline(b).id(id).hint_text(if key == "open" { "M64 P0" } else { "M65 P0" }).desired_width(110.0));
+                        let r = ui.add(crate::theme::line(b).id(id).hint_text(if key == "open" { "M64 P0" } else { "M65 P0" }).desired_width(110.0));
                         if r.lost_focus() && !busy {
                             let cl = magazine::clean_output(Some(&serde_json::json!(b.clone())));
                             if !b.trim().is_empty() && cl.is_empty() {

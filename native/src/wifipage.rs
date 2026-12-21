@@ -838,7 +838,7 @@ impl App {
                 ui.radio_value(&mut self.wf.form.sta, false, RichText::new(tx.t("wifi.ap")).font(theme::font(10.66, W::Regular)));
             });
             row(ui, &tx.t("wifi.ssid"), &mut |ui| {
-                ui.add(egui::TextEdit::singleline(&mut self.wf.form.ssid).desired_width(184.0).font(mono.clone()).char_limit(64));
+                ui.add(crate::theme::line(&mut self.wf.form.ssid).desired_width(184.0).font(mono.clone()).char_limit(64));
                 if button_w(ui, "📶", Tone::Plain, !busy && fw != "none" && self.link.connected(), 34.0).on_hover_text(tx.t("wifi.scanTip")).clicked() {
                     act = Some("scan");
                 }
@@ -849,7 +849,7 @@ impl App {
                 self.wf.focus_pw = true;
             }
             row(ui, &tx.t("wifi.pw"), &mut |ui| {
-                let r = ui.add(egui::TextEdit::singleline(&mut self.wf.form.pw).password(!self.wf.show_pw).desired_width(184.0).font(mono.clone()).char_limit(80));
+                let r = ui.add(crate::theme::line(&mut self.wf.form.pw).password(!self.wf.show_pw).desired_width(184.0).font(mono.clone()).char_limit(80));
                 if std::mem::take(&mut self.wf.focus_pw) {
                     r.request_focus();
                 }
@@ -901,7 +901,7 @@ impl App {
                 label(ui, &tx.t(n), small.clone(), MUTED);
             }
             row(ui, &tx.t("wifi.name"), &mut |ui| {
-                ui.add(egui::TextEdit::singleline(&mut self.wf.form.name).hint_text(tx.t("wifi.namePh")).desired_width(222.0).font(mono.clone()).char_limit(64)).on_hover_text(tx.t("wifi.nameTip"));
+                ui.add(crate::theme::line(&mut self.wf.form.name).hint_text(tx.t("wifi.namePh")).desired_width(222.0).font(mono.clone()).char_limit(64)).on_hover_text(tx.t("wifi.nameTip"));
             });
             if !slug.is_empty() {
                 let pre = if slug != self.wf.form.name.trim() { format!("{} ", tx.tv("wifi.nameAs", &[("h", slug.clone())])) } else { String::new() };
@@ -948,7 +948,7 @@ impl App {
             }
             if plan.route == "web" && plan.error.is_empty() {
                 row(ui, &tx.t("wifi.host"), &mut |ui| {
-                    ui.add(egui::TextEdit::singleline(&mut self.wf.form.host).hint_text(BOARD_AP_IP).desired_width(184.0).font(mono.clone()).char_limit(64));
+                    ui.add(crate::theme::line(&mut self.wf.form.host).hint_text(BOARD_AP_IP).desired_width(184.0).font(mono.clone()).char_limit(64));
                     if button_w(ui, "🔎", Tone::Plain, self.wf.ping_job.is_none(), 34.0).on_hover_text(tx.t("wifi.pingTip")).clicked() {
                         act = Some("ping");
                     }

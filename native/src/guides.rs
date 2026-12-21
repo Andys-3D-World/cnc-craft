@@ -429,7 +429,7 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.label(if g.vert { "X" } else { "Y" });
                     let fx = vars.is_formula(&e.text);
-                    let te = egui::TextEdit::singleline(&mut e.text).id(egui::Id::unique("guide-edit-text")).char_limit(200).desired_width(130.0);
+                    let te = crate::theme::line(&mut e.text).id(egui::Id::unique("guide-edit-text")).char_limit(200).desired_width(130.0);
                     let r = ui.add(te);
                     if !e.focused {
                         r.request_focus();

@@ -1,0 +1,109 @@
+//! SZENEN FÜR BILDER (Webseite, README, Handbuch): `CNC_NATIVE_SCENE=szene.json` baut beim Start eine Zeichnung auf und öffnet
+//! das passende Fenster; `CNC_NATIVE_SHOT` (pagelook.rs) schreibt danach das Bild. So entstehen alle Bilder jederzeit neu
+//! und immer gleich, ohne Maus und ohne fremde Dateien. Beispiele: tools/website/shots.py.
+//!
+//! Die Datei ist eine Liste von Schritten, je einer dieser Schlüssel:
+//!  - `{"mode": "laser"}`                Maschinen-Art des Betts
+//!  - `{"tool": "add_shapes", "args": …}` ein Werkzeug aus mcptools.rs (nur Entwurf)
+//!  - `{"gen": "gear", "set": …, "w": 110, "x": 25, "y": 95}`  Generator aufs Bett, Breite und linke untere Ecke in mm
+//!  - `{"open": "boxgen", "set": …, "view3d": true, "opened": true, "explode": 0.4, "mat": "oak"}`  Fenster eines Generators
+//!  - `{"bed": "mill"}` neues Bett dieser Art und dorthin, `{"bed": 1}` zurück zu Bett 1
+//!  - `{"nodes": "mandalaSet"}`, `{"wiring": {"board": …, "comp": …}}`, `{"material": "slate"}`, `{"image": "bild.png"}`,
+//!    `{"lathe": 0.7}` (3D, Stelle 0 … 1), `{"menu": "edit"}`, `{"manual": "boxkit"}` (Seite des Handbuchs), `{"window": "cost"}`,
+//!    `{"none": true}` (nichts ausgewählt)
+//!
+//! Hier wird nie verbunden, gesendet oder gestartet.
+use crate::App;
+use eframe::egui;
+use serde_json::{json, Value};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+static MENU: AtomicBool = AtomicBool::new(false);
+
+/// Menü „Bearbeiten“ einmal aufklappen (Szene `menu`)
+pub fn menu(ctx: &egui::Context, r: &egui::Response) {
+    if MENU.swap(false, Ordering::Relaxed) {
+        egui::Popup::open_id(ctx, egui::Popup::default_response_id(r));
+    }
+}
+
+impl App {
+    pub(crate) fn look_scene(&mut self, ctx: &egui::Context) {
+        let Some(p) = std::env::var_os("CNC_NATIVE_SCENE") else { return };
+        let steps = std::fs::read_to_string(&p).map_err(|e| e.to_string()).and_then(|t| serde_json::from_str::<Vec<Value>>(&t).map_err(|e| e.to_string()));
+        match steps {
+            Ok(l) => {
+                for s in l {
+                    if let Err(e) = self.look_step(ctx, &s) {
+                        eprintln!("scene {s}: {e}");
+                    }
+                }
+            }
+            Err(e) => eprintln!("scene: {e}"),
+        }
+        self.st.log.clear();
+        self.refresh(true);
+    }
+
+    fn look_step(&mut self, ctx: &egui::Context, s: &Value) -> Result<(), String> {
+        let text = |k: &str| s[k].as_str();
+        if let Some(m) = text("mode") {
+            self.set_machine_mode(m);
+        } else if let Some(t) = text("tool") {
+            self.mcp_call(t, &s["args"])?;
+        } else if let Some(g) = text("gen") {
+            self.mcp_call("run_generator", &json!({ "generator": g, "settings": s["set"] }))?;
+            let ids: Vec<Value> = self.ed.selected(&self.project).iter().map(|x| x["id"].clone()).collect();
+            let mut a = json!({ "ids": ids });
+            for (k, to) in [("w", "width"), ("x", "x"), ("y", "y")] {
+                if s[k].is_number() {
+                    a[to] = s[k].clone();
+                }
+            }
+            self.mcp_call("change_shapes", &a)?;
+        } else if let Some(g) = text("open") {
+            self.command(g);
+            self.gens.look(s);
+            self.gear.look(s["view3d"].as_bool() == Some(true));
+        } else if let Some(id) = text("manual") {
+            self.handbook_open_at(ctx, id);
+        } else if let Some(m) = text("bed") {
+            let i = self.project.add_bed();
+            self.bed_switch(i);
+            self.set_machine_mode(m);
+        } else if let Some(n) = s["bed"].as_u64() {
+            self.bed_switch((n as usize).saturating_sub(1).min(self.project.beds.len() - 1));
+        } else if let Some(t) = text("nodes") {
+            self.mcp_call("run_node_graph", &json!({ "template": t, "only_check": true }))?;
+            self.ng_open();
+            self.ng_look(t);
+        } else if s["wiring"].is_object() {
+            let st = crate::settings::Settings::load();
+            let mut w = crate::setuptab::Wiring::load(&st);
+            for (k, f) in [("board", &mut w.board), ("comp", &mut w.comp), ("level", &mut w.level)] {
+                if let Some(v) = s["wiring"][k].as_str() {
+                    *f = v.into();
+                }
+            }
+            self.st.page = crate::shell::Page::Setup;
+            self.setup.look_wiring(w);
+        } else if text("window") == Some("cost") {
+            self.cost_open();
+        } else if let Some(m) = text("material") {
+            self.mat_set(m);
+        } else if let Some(f) = text("image") {
+            let b = std::fs::read(f).map_err(|e| e.to_string())?;
+            self.insert_engrave_image(ctx, "landscape.png", &b);
+        } else if let Some(at) = s["lathe"].as_f64() {
+            self.lathe_open();
+            self.lathe.look(at);
+        } else if s["menu"].is_string() {
+            MENU.store(true, Ordering::Relaxed);
+        } else if s["none"].is_boolean() {
+            self.ed.sel.clear();
+        } else {
+            return Err("unknown step".into());
+        }
+        Ok(())
+    }
+}

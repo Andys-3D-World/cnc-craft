@@ -226,9 +226,9 @@ impl App {
                 note(ui, tx.t("tcard.readDesc"));
                 ui.horizontal(|ui| {
                     ui.label(tx.t("tcard.material"));
-                    ui.add(egui::TextEdit::singleline(&mut w.material).char_limit(60).desired_width(200.0));
+                    ui.add(crate::theme::line(&mut w.material).char_limit(60).desired_width(200.0));
                     ui.label(tx.t("tcard.thickness"));
-                    ui.add(egui::TextEdit::singleline(&mut w.thickness).desired_width(50.0));
+                    ui.add(crate::theme::line(&mut w.thickness).desired_width(50.0));
                     ui.label(crate::unitfld::unit());
                 });
                 let th = w.th();

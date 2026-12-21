@@ -279,7 +279,7 @@ pub fn font_list(ui: &mut egui::Ui, tx: &Texts, id: &str, font: &mut String, sea
         if ui.small_button("↻").on_hover_text(tx.t("text.fontRefresh")).clicked() {
             fontlib::refresh_system();
         }
-        ui.add(egui::TextEdit::singleline(search).hint_text(tx.t("text.fontSearch")).desired_width(f32::INFINITY));
+        ui.add(crate::theme::line(search).hint_text(tx.t("text.fontSearch")).desired_width(f32::INFINITY));
     });
     if fontlib::root().is_none() {
         ui.label(RichText::new(tx.t("nat.fontsMissing")).color(WARNING).small());

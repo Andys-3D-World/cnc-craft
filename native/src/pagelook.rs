@@ -231,6 +231,12 @@ pub fn footer(ui: &mut egui::Ui, cancel: &str, ok: &str, ok_enabled: bool, extra
     (c, o)
 }
 
+/// Datei für ein Bild des Fensters (`CNC_NATIVE_SHOT`), sonst nichts
+pub fn shot_path() -> Option<&'static std::ffi::OsString> {
+    static PATH: std::sync::OnceLock<Option<std::ffi::OsString>> = std::sync::OnceLock::new();
+    PATH.get_or_init(|| std::env::var_os("CNC_NATIVE_SHOT")).as_ref()
+}
+
 /// Kasten wie .sp-card: Fläche bg-input, Rand, Rundung 8, Innenabstand 12/14, Überschrift h3
 pub fn card<R>(ui: &mut egui::Ui, title: &str, body: impl FnOnce(&mut egui::Ui) -> R) -> R {
     let out = egui::Frame::new()
@@ -694,8 +700,7 @@ impl App {
                 *n = (t, Causes::new());
             }
         }
-        static PATH: std::sync::OnceLock<Option<std::ffi::OsString>> = std::sync::OnceLock::new();
-        let Some(path) = PATH.get_or_init(|| std::env::var_os("CNC_NATIVE_SHOT")) else { return };
+        let Some(path) = shot_path() else { return };
         ctx.request_repaint();
         let wait = std::env::var("CNC_NATIVE_SHOT_AFTER").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0);
         static ONCE: std::sync::Once = std::sync::Once::new();

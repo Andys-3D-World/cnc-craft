@@ -571,6 +571,13 @@ pub struct SetupTab {
     zoom: wiredraw::Zoom,
 }
 
+impl SetupTab {
+    /// Szene für ein Bild (lookscene.rs)
+    pub(crate) fn look_wiring(&mut self, w: Wiring) {
+        (self.sub, self.w) = (Sub::Wiring, Some(w));
+    }
+}
+
 /// Breite von Zeichnung und Text unter den Bauteil-Knöpfen: 62 % und 38 % (mind. 280), 14 Abstand (.wr-body);
 /// bis 1000 Punkte Fensterbreite steht der Text unter der Zeichnung (dann `None`)
 pub fn split_body(w: f32, win_w: f32) -> (f32, Option<f32>) {
