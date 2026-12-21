@@ -83,8 +83,9 @@ h2 { font-size: clamp(26px, 3.6vw, 36px); margin: 0 0 10px; letter-spacing: -.01
 .shots figcaption b { color: var(--text); }
 .gens { grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr)); }
 .gens figure { margin: 0; padding: 14px; text-align: center; }
-.gens img { width: 100%; height: 130px; object-fit: contain; }
+.gens img { width: 100%; height: auto; aspect-ratio: 640 / 420; border-radius: 8px; }
 .gens figcaption { margin-top: 8px; font-size: 15px; font-weight: 600; }
+@media (max-width: 480px) { .gens { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } .gens figure { padding: 8px; } .gens figcaption { font-size: 14px; overflow-wrap: anywhere; } }
 .news { grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); }
 .news figure { margin: 0; padding: 10px; text-align: center; }
 .news img { width: 100%; height: auto; aspect-ratio: 640 / 420; object-fit: contain; border-radius: 8px; }

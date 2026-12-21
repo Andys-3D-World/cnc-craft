@@ -1,13 +1,14 @@
-# CNC Craft – turns the raw screenshots of tools/website/screens.sh into all pictures of the README and the website
-# Usage:  python3 tools/website/pictures.py <dir with de/ and en/ from screens.sh>
+# CNC Craft – turns the raw screenshots of tools/website/shots.py into all pictures of the README and the website
+# Usage:  python3 tools/website/pictures.py <dir with de/, en/ and gen/ from shots.py> [gen]
 # Writes docs/screenshots/ (PNG, 1800 wide), docs/assets/img/<de|en>/ (WebP in three sizes), docs/assets/img/new/ (cut-outs
-# for "New in …") and docs/assets/og-*.png (preview picture for links). Needs only Google Chrome (macOS), without a window.
-import base64, json, os, re, subprocess, sys, tempfile
+# for "New in …"), docs/assets/img/gen/ (generators, cut to their 3D view) and docs/assets/og-*.png (preview picture for links). Needs only Google Chrome (macOS), without a window.
+import base64, glob, json, os, re, subprocess, sys, tempfile
 
 SRC = os.path.abspath(sys.argv[1])
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-# scene in screens.js → file name (German, English)
+SIZE = (2880, 1800)  # raw pictures (window of 1440 x 900 points on a Retina screen); smaller ones from another screen are scaled
+# scene in shots.py → file name (German, English)
 NAMES = {
     "design": ("01-design-fraese", "01-design-router"), "simulation": ("02-simulation", "02-simulation"),
     "laser": ("03-laser", "03-laser"), "plasma": ("04-plasma", "04-plasma"), "wiring": ("05-anschluesse", "05-wiring"),
@@ -15,10 +16,14 @@ NAMES = {
     "engrave": ("08-bildgravur", "08-image-engraving"), "material": ("09-materialansicht", "09-material-view"),
     "tools": ("10-formen", "10-shape-tools"), "beds": ("11-betten", "11-beds"), "design3d": ("12-entwurf-3d", "12-design-3d"),
     "lathe": ("13-drehbank", "13-lathe"), "nodes": ("14-knoten", "14-node-graph"),
+    "box": ("15-kisten-3d", "15-boxes-3d"), "standee": ("16-aufsteller", "16-standing-decoration"), "manual": ("17-handbuch", "17-manual"),
 }
-# cut-outs for "New in …": scene, name (with -de/-en if there is text in it), x, y, width in the 3600 x 2250 picture
-CUTS = [("simulation", "sim-mill", 0, 234, 2718, False), ("design3d", "design-3d", 360, 540, 2232, False),
-        ("lathe", "lathe", 1584, 537, 925, False), ("nodes", "nodes", 684, 468, 2052, True), ("beds", "beds", 108, 468, 2628, True)]
+# cut-outs for "New in …": scene, name (with -de/-en if there is text in it), x, y, width in the raw picture
+CUTS = [("simulation", "sim-mill", 0, 215, 2070, False), ("cabinet", "cabinet", 1015, 135, 1800, True), ("standee", "standee", 1015, 135, 1800, True),
+        ("manual", "manual", 505, 325, 1870, True), ("nodes", "nodes", 680, 690, 1290, True), ("beds", "beds", 100, 380, 1990, True)]
+# 3D view of the generator windows: x, y, width (same shape as the website shows them, 640 x 420)
+STAGE = (1081, 240, 1660)
+STAGES = {"gear": (1081, 285, 1660), "shapebox": (1131, 246, 1560)}  # other window heights
 OG = {
     "en": ("Laser · CNC · Plasma", "Design, CAM & machine control<br>in one free app", ["Free & open source", "macOS · Windows · Linux"]),
     "de": ("Laser · CNC · Plasma", "Design, CAM & Steuerung<br>in einem kostenlosen Programm", ["Kostenlos & Open Source", "macOS · Windows · Linux"]),
@@ -37,10 +42,10 @@ def chrome(html, *args):
 def convert(png, jobs):
     """jobs: [(file, mime, quality, x, y, w, h, out width, out height)] – cut out and scale down in steps, so it stays sharp"""
     js = """<!doctype html><img id=i src="file://%s"><pre id=o></pre><script>
-onload=()=>{const out=[];for(const [f,m,q,x,y,w,h,W,H] of %s){let c=document.createElement('canvas');c.width=w;c.height=h;
-c.getContext('2d').drawImage(i,x,y,w,h,0,0,w,h);while(c.width>W){const n=Math.max(W,Math.ceil(c.width/2)),d=document.createElement('canvas');
+onload=()=>{const out=[];const k=i.naturalWidth/%d;for(const [f,m,q,x,y,w,h,W,H] of %s){let c=document.createElement('canvas');
+c.width=Math.max(W,Math.round(w*k));c.height=Math.max(H,Math.round(h*k));const o=c.getContext('2d');o.imageSmoothingQuality='high';o.drawImage(i,x*k,y*k,w*k,h*k,0,0,c.width,c.height);while(c.width>W){const n=Math.max(W,Math.ceil(c.width/2)),d=document.createElement('canvas');
 d.width=n;d.height=n===W?H:Math.round(c.height*n/c.width);const g=d.getContext('2d');g.imageSmoothingQuality='high';
-g.drawImage(c,0,0,d.width,d.height);c=d;}out.push(c.toDataURL(m,q));}o.textContent=out.join('|');}</script>""" % (png, json.dumps(jobs))
+g.drawImage(c,0,0,d.width,d.height);c=d;}out.push(c.toDataURL(m,q));}o.textContent=out.join('|');}</script>""" % (png, SIZE[0], json.dumps(jobs))
     data = re.search(r"<pre id=\"o\">(.*?)</pre>", chrome(js, "--dump-dom"), re.S).group(1).split("|")
     for job, url in zip(jobs, data):
         assert url.startswith("data:" + job[1]), (png, url[:40])
@@ -48,17 +53,25 @@ g.drawImage(c,0,0,d.width,d.height);c=d;}out.push(c.toDataURL(m,q));}o.textConte
         open(job[0], "wb").write(base64.b64decode(url.split(",", 1)[1]))
 
 
-for k, lang in enumerate(("de", "en")):
+def cuts(scene, lang):
+    return [(f"{ROOT}/docs/assets/img/new/{f}{'-' + lang if text else ''}.jpg", "image/jpeg", 0.85, x, y, w, round(w * 420 / 640), 640, 420)
+            for s, f, x, y, w, text in CUTS if s == scene and (text or lang == "en")]
+
+
+only = sys.argv[2:]  # e.g. "gen": only the generators
+for png in sorted(glob.glob(f"{SRC}/gen/g-*.png")):
+    x, y, w = STAGES.get(os.path.basename(png)[2:-4], STAGE)
+    convert(png, [(f"{ROOT}/docs/assets/img/gen/{os.path.basename(png)[2:-4]}.webp", "image/webp", 0.85, x, y, w, round(w * 420 / 640), 640, 420)])
+for k, lang in enumerate(() if only == ["gen"] else ("de", "en")):
     for scene, names in NAMES.items():
         raw, n = f"{SRC}/{lang}/{scene}.png", names[k]
         shots = f"{ROOT}/docs/screenshots/" + ("en/" if lang == "en" else "")
-        jobs = [(f"{shots}{n}.png", "image/png", 1, 0, 0, 3600, 2250, 1800, 1125)]
-        jobs += [(f"{ROOT}/docs/assets/img/{lang}/{n}-{w}.webp", "image/webp", 0.82, 0, 0, 3600, 2250, w, w * 5 // 8) for w in (480, 960, 1800)]
-        for s, f, x, y, w, text in CUTS:
-            if s == scene and (text or lang == "en"):
-                jobs.append((f"{ROOT}/docs/assets/img/new/{f}{'-' + lang if text else ''}.jpg", "image/jpeg", 0.85, x, y, w, round(w * 420 / 640), 640, 420))
-        convert(raw, jobs)
+        jobs = [(f"{shots}{n}.png", "image/png", 1, 0, 0, *SIZE, 1800, 1125)]
+        jobs += [(f"{ROOT}/docs/assets/img/{lang}/{n}-{w}.webp", "image/webp", 0.82, 0, 0, *SIZE, w, w * 5 // 8) for w in (480, 960, 1800)]
+        convert(raw, jobs + cuts(scene, lang))
         print(lang, n)
+    for scene in {c[0] for c in CUTS} - set(NAMES):
+        convert(f"{SRC}/{lang}/{scene}.png", cuts(scene, lang))
     sub, text, chips = OG[lang]
     html = f"""<!doctype html><meta charset=utf-8><style>
 *{{margin:0;box-sizing:border-box}}body{{width:1280px;height:640px;overflow:hidden;position:relative;color:#fff;font-family:"Avenir Next",sans-serif;

@@ -7,7 +7,7 @@ die Drehbank) – Design, CAM und Maschinensteuerung in einem, kein Wechseln meh
 Läuft auf macOS, Windows und Linux. In Rust geschrieben, gezeichnet von der Grafikkarte, ohne Web-Ansicht.
 
 **Status: 0.6.6 Beta** – seit 0.6.0 ein eigenes Programm ohne Web-Ansicht. Bitte testen, Fehler melden, und Maschinen zuerst ohne Werkstück / mit wenig Leistung ausprobieren.
-Die Bilder stammen aus der Version davor; das Programm sieht fast gleich aus.
+Die Bilder zeigen den aktuellen Entwicklungsstand.
 
 ![CNC Craft – Zeichnen und Fräsbahnen](docs/screenshots/01-design-fraese.png)
 
@@ -21,18 +21,21 @@ Die Bilder stammen aus der Version davor; das Programm sieht fast gleich aus.
   Strecken, Ecken- und Versatz-Werkzeuge
 - Formen-Bibliothek, QR-Codes, Strichcodes, Seriennummern und variabler Text
 - Mehrere Betten pro Projekt (wie Druckplatten im Slicer), jedes mit eigener Maschinenart
-- **Generatoren:** Boxen mit Fingerzinken (20 Arten, mit 3D-Ansicht), Puzzles, Deko-Anhänger für jede Jahreszeit
+- **Generatoren:** Boxen mit Fingerzinken (30 Arten – vom Schrank mit Schubladen und Türen bis zu Schatzkiste,
+  Stehsammler und Sichtlagerkasten), Puzzles, Deko-Aufsteller für 14 Anlässe mit eigenen Namen, Schicht-Anhänger,
+  Deko-Anhänger für jede Jahreszeit
   (Weihnachten, Ostern, Halloween, Frühling, Sommer, Herbst, Liebe – auch zweilagig mit Landschaft),
   3D-Steckanhänger, Wort-Kachel-Anhänger, Schattenboxen / Lichterbögen mit LED-Ausschnitten und Ständer, Buchstaben-Topper,
   Geburtsbuchstaben (Name, Datum und Geburtsdaten mit eigenen Bildern), Vogelhäuser, Mandalas, Namen aus einem Stück
   mit Symbolen, Zahnräder (Stirnräder, Zahnstangen, Riemenscheiben, Kettenräder – mit Bohrung und Passfedernut),
   Flex-Scharniere, Lineale und Zifferblätter, Holzverbindungen (Fingerzinken, Schwalbenschwanz), Steckregale,
-  Lüftungsgitter, Schilder, Schlüsselanhänger und dreilagige Bilderrahmen
+  Lüftungsgitter, Schilder, Schlüsselanhänger und dreilagige Bilderrahmen für jede Jahreszeit – alle mit 3D-Ansicht in
+  echten Materialien, Deckel, Türen und Schubladen gehen per Klick auf
 - **Teile und eigene Generatoren:** Lochkreis, Frontplatte, Riemenform, Speichenrad, Rohrschelle, Bogenfenster und mehr
   mit Reglern – jedes ist eine kurze Vorlage, die du ändern, speichern und als Datei weitergeben kannst
 - In jedem Zahlenfeld rechnen (`100/3`) und Maßen einen Namen geben
-- 3D-Modelle: reparieren, durchschneiden, Körper verbinden oder abziehen, oder in Schichten zum Ausschneiden und
-  Aufeinanderkleben zerlegen
+- 3D-Modelle: reparieren, durchschneiden, Körper verbinden oder abziehen, oder daraus Steck-Rippen, gestapelte
+  Schichten, Wandbilder oder Faltnetze machen
 - Import von SVG, DXF, PDF, PLT und Bildern (Umriss oder Mittellinie nachzeichnen), 3D-Modelle als STL, 3MF, OBJ und STEP –
   große Dateien werden im Hintergrund gelesen; geänderte Zeichnung neu einlesen, alle Einstellungen der Formen bleiben
 - Großes Teil in Stücke mit Fugen teilen (Puzzle, Finger oder stumpf) – Fräse, Laser und Plasma
@@ -111,6 +114,8 @@ Die Bilder stammen aus der Version davor; das Programm sieht fast gleich aus.
   induktiven NPN/PNP-Sensoren, Drehachse, Displays und Frequenzumrichter
 
 **Und sonst**
+- Handbuch im Programm (F1): 88 Seiten mit Bildern in 7 Sprachen, mit Suche; ein „?“ in den Fenstern öffnet die
+  passende Seite (ab der nächsten Version)
 - Nachfragen vor dem Schließen, automatisches Sichern und Wiederherstellen nach Absturz, Fehler direkt aus dem
   Programm melden
 - Bibliotheken für Werkzeuge, Laser-Ebenen und Plasma-Schnitte mit Export/Import, Komplett-Sicherung und
@@ -178,7 +183,8 @@ sudo usermod -aG uucp $USER        # Arch, CachyOS, Manjaro
 | ![Bildgravur](docs/screenshots/08-bildgravur.png) <br> **Bildgravur** – Fotos mit Vorher/Nachher-Vorschau | ![Materialansicht](docs/screenshots/09-materialansicht.png) <br> **Materialansicht** – Ergebnis auf Holz, Schiefer oder Acryl |
 | ![Formen-Werkzeuge](docs/screenshots/10-formen.png) <br> **Formen-Werkzeuge** – Verschmelzen, Maße, Bézier-Kurven | ![Mehrere Betten](docs/screenshots/11-betten.png) <br> **Mehrere Betten** – ein Projekt, jedes Bett mit eigener Maschinenart |
 | ![Entwurf in 3D](docs/screenshots/12-entwurf-3d.png) <br> **Entwurf in 3D** – auf dem Material zeichnen, mit Fräsergebnis | ![Drehbank](docs/screenshots/13-drehbank.png) <br> **Drehbank** (erste Stufe, noch an keiner echten Drehbank getestet) |
-| ![Knoten-Editor](docs/screenshots/14-knoten.png) <br> **Knoten-Editor** – wiederverwendbare Abläufe | |
+| ![Knoten-Editor](docs/screenshots/14-knoten.png) <br> **Knoten-Editor** – wiederverwendbare Abläufe | ![Kisten in 3D](docs/screenshots/15-kisten-3d.png) <br> **Box-Generator** – eine Schatzkiste, per Klick geöffnet |
+| ![Deko-Aufsteller](docs/screenshots/16-aufsteller.png) <br> **Deko-Aufsteller** – 14 Anlässe, mit eigenen Namen | ![Handbuch](docs/screenshots/17-handbuch.png) <br> **Handbuch** – 88 Seiten mit Bildern, im Programm |
 
 Download: [Releases](https://github.com/Andys-3D-World/cnc-craft/releases) · Was sich geändert hat: [CHANGELOG.md](CHANGELOG.md)
 
@@ -271,6 +277,9 @@ CNC Craft sammelt keine Daten und hat keine Telemetrie. Das sind die Netzwerk-Ve
   Geräten in deinem lokalen Netzwerk und nur, wenn du das auslöst.
 - **Handy-Ansicht:** nur solange du sie eingeschaltet hast, bietet CNC Craft Geräten im Heimnetz eine kleine Seite an
   (mit Code, nicht verschlüsselt). Den Port (8470–8479) nie ins Internet freigeben.
+- **KI-Zugriff (MCP):** ab Werk aus. Schaltest du ihn ein, kann ein KI-Programm auf deinem Rechner (z. B. Claude) die
+  Zeichnung lesen und ändern. CNC Craft lauscht dabei nur auf deinem eigenen Rechner; das KI-Programm schickt das Gelesene
+  aber meist an seinen Anbieter.
 - **Update installieren:** nur wenn du auf „Jetzt aktualisieren“ klickst, wird die neue Version von GitHub geladen.
 - **Smarte Werkstatt und Werkstatt-Sync:** nur wenn du sie einrichtest (Shelly, Tasmota, Home Assistant …, Sync-Ordner).
 - **Links** (Firmware-Downloads, Hilfe, Fehler melden) öffnen sich nur auf Klick in deinem Browser.
@@ -291,7 +300,7 @@ eigenen Schlüssel des Projekts unterschrieben. Sobald die Signierung läuft, gi
 - **Committers and reviewers:** [Andys-3D-World](https://github.com/Andys-3D-World) (Andreas Piaszek)
 - **Approvers:** [Andys-3D-World](https://github.com/Andys-3D-World) (Andreas Piaszek)
 - Signiert werden nur Programme, die automatisch aus dem Quellcode dieses Repositorys gebaut wurden
-  (GitHub Actions, `.github/workflows/release.yml`). Jede Veröffentlichung wird vorher von Hand freigegeben.
+  (GitHub Actions, `.github/workflows/native-release.yml`). Jede Veröffentlichung wird vorher von Hand freigegeben.
 - Alle Beteiligten nutzen Zwei-Faktor-Anmeldung bei GitHub und SignPath.
 
 **Privacy policy (English):** This program will not transfer any information to other networked systems unless
