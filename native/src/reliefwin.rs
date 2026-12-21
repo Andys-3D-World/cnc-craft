@@ -343,7 +343,7 @@ impl App {
         }
         match loaded {
             Some(t) => {
-                self.on_job_loaded(name, &t);
+                self.on_job_loaded(name, t);
                 true
             }
             None => false,

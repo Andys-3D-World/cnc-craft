@@ -418,7 +418,7 @@ mod tests {
             }
         }
         let p = crate::gcodesim::parse(&t, &crate::gcodesim::Options::default());
-        let p = Arc::new(crate::simmatview::carve_prog(&p, &t, None));
+        let p = Arc::new(crate::simmatview::carve_prog(&p, &Arc::new(t.to_string()), None));
         let o: Opts = serde_json::from_value(serde_json::json!({ "kind": "mill", "thickness": 3.0, "tools": [{ "type": kind, "diameter": 4, "angle": 90 }] })).unwrap();
         let mut l = Live::create(p.clone(), &o).unwrap();
         l.set_fine(true);
@@ -476,7 +476,7 @@ mod tests {
     fn sharp_corners_are_found() {
         let t = "G0 Z5\nG0 X8 Y8\nG1 Z-3 F300\nG1 X32\nG1 Y27\nG1 X8\nG1 Y8\nG0 Z5\n";
         let p = crate::gcodesim::parse(t, &crate::gcodesim::Options::default());
-        let p = Arc::new(crate::simmatview::carve_prog(&p, t, None));
+        let p = Arc::new(crate::simmatview::carve_prog(&p, &Arc::new(t.to_string()), None));
         let o: Opts = serde_json::from_value(serde_json::json!({ "kind": "mill", "thickness": 3.0, "tools": [{ "type": "endmill", "diameter": 4 }] })).unwrap();
         let l = Live::create(p.clone(), &o).unwrap();
         let mut c = Cuts::new(&l, 0.25);
@@ -503,7 +503,7 @@ mod tests {
         let (bx, by) = (tip - 25.0 * h.cos(), 25.0 * h.sin());
         let t = format!("G0 Z5\nG0 X{bx:.4} Y{:.4}\nG1 Z-3 F300\nG1 X{tip:.4} Y20\nG1 X{bx:.4} Y{:.4}\nG0 Z5\n", 20.0 + by, 20.0 - by);
         let p = crate::gcodesim::parse(&t, &crate::gcodesim::Options::default());
-        let p = Arc::new(crate::simmatview::carve_prog(&p, &t, None));
+        let p = Arc::new(crate::simmatview::carve_prog(&p, &Arc::new(t.to_string()), None));
         let o: Opts = serde_json::from_value(serde_json::json!({ "kind": "mill", "thickness": 3.0, "tools": [{ "type": "endmill", "diameter": 4 }] })).unwrap();
         let l = Live::create(p.clone(), &o).unwrap();
         let mut c = Cuts::new(&l, 0.15);

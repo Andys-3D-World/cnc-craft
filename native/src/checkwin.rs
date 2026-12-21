@@ -131,7 +131,7 @@ pub fn summary(g: Gate, tx: &Texts) -> (String, Color32) {
 
 impl App {
     /// Prüfung in einem eigenen Faden anfangen; None = diese Art wird nicht geprüft
-    fn check_run(&self, job: Option<u64>, name: &str, text: String, own: bool, warnings: Vec<String>, nut: Vec<String>) -> Option<Check> {
+    fn check_run(&self, job: Option<u64>, name: &str, text: Arc<String>, own: bool, warnings: Vec<String>, nut: Vec<String>) -> Option<Check> {
         let mode = self.project.bed_mode(self.project.active).to_string();
         if !checked(&mode) || text.len() as u64 > crate::simtab::MAX_TEXT {
             return None;
@@ -143,9 +143,8 @@ impl App {
         let num = |k: &str| ts[k].as_f64().unwrap_or(0.0);
         let material = ts["material"].as_str().unwrap_or("softwood").to_string();
         let rec = carve.tools.iter().filter_map(|t| Some((t["id"].as_str()?.to_string(), libs.calc_cut(t, &material)))).collect();
-        let text = Arc::new(text);
         let input = jobcheck::Input {
-            text: text.to_string(),
+            text: text.clone(),
             carve,
             rot: crate::simmatview::rot_plan(&crate::rpjob::rotary_load(&st), &mode, true),
             bed: self.project.bed,
@@ -168,11 +167,11 @@ impl App {
     }
 
     /// Den eben geladenen Job prüfen
-    pub(crate) fn check_job(&mut self, name: &str, text: &str, own: bool, warnings: Vec<String>, nut: Vec<String>) {
+    pub(crate) fn check_job(&mut self, name: &str, text: Arc<String>, own: bool, warnings: Vec<String>, nut: Vec<String>) {
         let job = self.runner.job.as_ref().map(|j| j.id);
         // die alte zuerst beenden, dann neu anfangen
         (self.sg.check, self.sg.check_free) = (None, None);
-        self.sg.check = self.check_run(job, name, text.to_string(), own, warnings, nut);
+        self.sg.check = self.check_run(job, name, text, own, warnings, nut);
     }
 
     /// Vor dem Start: Jobs aus Fenstern, die selbst laden (lange Platte, Relief …), werden spätestens hier geprüft
@@ -183,7 +182,7 @@ impl App {
         }
         let (name, text) = (j.name.clone(), j.lines.join("\n"));
         let nut = self.sg.nut.as_ref().filter(|n| n.0 == j.id).map(|n| n.1.clone()).unwrap_or_default();
-        self.check_job(&name, &text, false, vec![], nut);
+        self.check_job(&name, Arc::new(text), false, vec![], nut);
     }
 
     /// Stand der Prüfung für den geladenen Job
@@ -207,7 +206,7 @@ impl App {
         self.sg.check_free = None;
         if self.sg.check.as_ref().is_none_or(|c| *c.text != text) {
             let name = self.tx.t("sim.currentDesign");
-            self.sg.check_free = self.check_run(None, &name, text, true, warnings, nut);
+            self.sg.check_free = self.check_run(None, &name, Arc::new(text), true, warnings, nut);
             if self.sg.check_free.is_none() {
                 return vec![(true, self.tx.t("jc.sum.none"))];
             }
@@ -266,7 +265,7 @@ impl App {
             ui.add_space(6.0);
             close = theme::text_button(ui, icons, Btn::Secondary, Slot::Flow(egui::vec2(110.0, 28.0)), None, &tx.t("dlg.close"), true).clicked();
         });
-        let picked = show.map(|l| (l, c.name.clone(), c.text.to_string()));
+        let picked = show.map(|l| (l, c.name.clone(), c.text.clone()));
         if close || !open {
             self.sg.check_open = false;
         }

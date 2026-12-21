@@ -359,7 +359,7 @@ impl App {
     /// Der geladene Job, sonst der G-Code der Zeichnung: (Zeilen, Name) oder die Meldung, warum es keinen gibt
     fn jt_current(&self) -> Result<(Vec<String>, String), String> {
         if let Some(j) = self.runner.job.as_ref().filter(|j| !j.lines.is_empty()) {
-            return Ok((j.lines.clone(), j.name.clone()));
+            return Ok((j.lines.to_vec(), j.name.clone()));
         }
         let st = Settings::load();
         let grbl = self.link.connected().then_some(&self.link.settings);

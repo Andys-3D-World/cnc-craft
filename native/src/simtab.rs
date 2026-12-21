@@ -62,7 +62,7 @@ pub enum Source {
 
 /// Fertig gelesenes Programm: Text, Anfang jeder Zeile, Bewegungen (Drehachse: gewickelt)
 pub struct Loaded {
-    pub text: String,
+    pub text: Arc<String>,
     pub starts: Vec<u32>,
     pub prog: Arc<Program>,
     pub rot: Option<simmatview::RotInfo>,
@@ -83,7 +83,7 @@ struct Ready {
 struct Data {
     name: String,
     source: Source,
-    text: String,
+    text: Arc<String>,
     starts: Vec<u32>,
     prog: Arc<Program>,
     rot: Option<simmatview::RotInfo>,
@@ -186,7 +186,8 @@ pub fn options() -> gcodesim::Options {
 }
 
 /// G-Code lesen (läuft im eigenen Faden); Drehachse: um das Teil wickeln (finishSim in simulation.ts)
-pub fn build(text: String, rot: Option<&simmatview::RotPlan>) -> Loaded {
+pub fn build(text: impl Into<Arc<String>>, rot: Option<&simmatview::RotPlan>) -> Loaded {
+    let text = text.into();
     let starts = line_starts(&text);
     let cmd = live::command_lines(&text);
     let (p, rot) = simmatview::wrap(gcodesim::parse(&text, &options()), rot);
@@ -663,7 +664,8 @@ impl App {
     /// G-Code von außen (z. B. aus dem Auftrag-Reiter) in die Simulation geben – nur anzeigen, nie zur Maschine.
     /// Die Seite zeigt man danach mit `self.st.page = shell::Page::Sim`.
     /// Noch ohne Aufrufer: der Auftrag-Reiter (G-Code aus der Zeichnung) kommt in einem eigenen Schritt.
-    pub fn sim_load_text(&mut self, name: &str, text: String) {
+    pub fn sim_load_text(&mut self, name: &str, text: impl Into<Arc<String>>) {
+        let text = text.into();
         if text.len() as u64 > MAX_TEXT {
             self.sim_too_big(name);
             return;
@@ -693,14 +695,14 @@ impl App {
     }
 
     /// Lesen im eigenen Faden; das Ergebnis holt sim_poll ab
-    fn sim_start_load(&mut self, name: &str, text: String, source: Source) {
+    fn sim_start_load(&mut self, name: &str, text: impl Into<Arc<String>>, source: Source) {
         // neues Programm: offene Bearbeitung gehört zum alten Text (cnc-job-loaded)
         self.sim_ed_close();
-        self.sim_start_parse(name, text, source, false);
+        self.sim_start_parse(name, text.into(), source, false);
     }
 
     /// Lesen im eigenen Faden; `keep` = nach dem Bearbeiten (Stelle bleibt)
-    fn sim_start_parse(&mut self, name: &str, text: String, source: Source, keep: bool) {
+    fn sim_start_parse(&mut self, name: &str, text: Arc<String>, source: Source, keep: bool) {
         let (tx, rx) = mpsc::channel();
         let ctx = self.sim.ctx.clone();
         let mode = self.project.bed_mode(self.project.active).to_string();
@@ -1978,14 +1980,14 @@ mod tests {
 
     #[test]
     fn loading_builds_lines_and_moves_and_notes() {
-        let l = build("G0 X1\nG54.1 P2\n#1=5\nG1 X2 F100".into(), None);
+        let l = build("G0 X1\nG54.1 P2\n#1=5\nG1 X2 F100".to_string(), None);
         assert_eq!(l.starts.len(), 4);
         assert!(!l.prog.t0.is_empty());
         let kinds: Vec<&str> = l.prog.notes.iter().map(|n| n.kind.as_str()).collect();
         assert!(kinds.contains(&"expr"), "{kinds:?}");
         // mit Beschleunigung gerechnet (wie die App ohne gelesene Maschine)
         let plain = gcodesim::parse("G1 X100 F6000", &Default::default());
-        let planned = build("G1 X100 F6000".into(), None);
+        let planned = build("G1 X100 F6000".to_string(), None);
         assert!(planned.prog.total_time > plain.total_time);
         assert!(App::sim_is_gcode(Path::new("/x/teil.NC")) && App::sim_is_gcode(Path::new("a.gcode")) && !App::sim_is_gcode(Path::new("a.svg")));
     }
@@ -1995,12 +1997,13 @@ mod tests {
     #[ignore]
     fn big_file_times() {
         let rss = || {
-            let o = std::process::Command::new("ps").args(["-o", "rss=", "-p", &std::process::id().to_string()]).output().unwrap();
-            String::from_utf8_lossy(&o.stdout).trim().parse::<u64>().unwrap_or(0) / 1024
+            // „vmmap“ zählt auch, was macOS gerade gepackt hat (rss nicht)
+            let o = std::process::Command::new("sh").args(["-c", &format!("vmmap -summary {} | sed -n 's/^Physical footprint: *//p'", std::process::id())]).output().unwrap();
+            String::from_utf8_lossy(&o.stdout).trim().to_string()
         };
         let mut t = std::time::Instant::now();
         let mut lap = |what: &str| {
-            eprintln!("{what}: {:.0} ms, {} MB", t.elapsed().as_secs_f64() * 1e3, rss());
+            eprintln!("{what}: {:.0} ms, {}", t.elapsed().as_secs_f64() * 1e3, rss());
             t = std::time::Instant::now();
         };
         let text = std::fs::read_to_string(std::env::var("CNC_BIG").unwrap()).unwrap();

@@ -800,7 +800,7 @@ impl App {
             self.log(m);
         }
         if let Some(t) = loaded {
-            self.on_job_loaded(&label, &t);
+            self.on_job_loaded(&label, t);
             self.log(plain(&self.tx.tv("long.loaded", &[("name", label.clone())])));
         }
     }

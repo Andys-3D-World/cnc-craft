@@ -49,20 +49,24 @@ pub struct Note {
     pub count: u32,
 }
 
+/// Spalte eines Programms (ein Wert je Bewegung): Simulation, Abspielen und Materialabtrag benutzen dieselben Daten, ein
+/// `clone` kopiert nichts. Bei Millionen Bewegungen wären das sonst mehrere Gigabyte
+pub type Col<T> = std::sync::Arc<Vec<T>>;
+
 #[derive(Debug, Default)]
 pub struct Program {
-    pub x0: Vec<f32>,
-    pub y0: Vec<f32>,
-    pub z0: Vec<f32>,
-    pub x1: Vec<f32>,
-    pub y1: Vec<f32>,
-    pub z1: Vec<f32>,
-    pub kind: Vec<u8>,
-    pub line: Vec<u32>,
-    pub t0: Vec<f64>,
-    pub dur: Vec<f32>,
+    pub x0: Col<f32>,
+    pub y0: Col<f32>,
+    pub z0: Col<f32>,
+    pub x1: Col<f32>,
+    pub y1: Col<f32>,
+    pub z1: Col<f32>,
+    pub kind: Col<u8>,
+    pub line: Col<u32>,
+    pub t0: Col<f64>,
+    pub dur: Col<f32>,
     /// nur mit Beschleunigung: Dauer ohne Rampen
-    pub dur_plain: Option<Vec<f32>>,
+    pub dur_plain: Option<Col<f32>>,
     pub total_time: f64,
     pub cut_length: f64,
     pub rapid_length: f64,
@@ -1046,6 +1050,9 @@ pub fn parse(text: &str, opts: &Options) -> Program {
             lim,
         )
     });
+    // nur für die Planung nötig
+    (mv.rate_of, mv.len_of, mv.stop_of) = (vec![], vec![], vec![]);
+    (mv.dwell_of, mv.arc_r_of, mv.arc_in_of) = (vec![], vec![], vec![]);
     let mut t0 = vec![0.0f64; n];
     let mut t = 0.0f64;
     for i in 0..n {
@@ -1086,14 +1093,20 @@ pub fn parse(text: &str, opts: &Options) -> Program {
         cut_max_z = max[2];
     }
 
-    let f32s = |v: &[f64]| v.iter().map(|&x| x as f32).collect::<Vec<f32>>();
+    // jede Spalte wird gleich nach dem Umwandeln frei. Mit `iter`, nicht `into_iter`: das nähme den doppelt so großen
+    // Platz der f64 weiter
+    let f32s = |v: Vec<f64>| Col::new(v.iter().map(|&x| x as f32).collect::<Vec<f32>>());
+    let (dur, dur_plain) = match planned {
+        Some(p) => (f32s(p), Some(f32s(mv.dur))),
+        None => (f32s(mv.dur), None),
+    };
     Program {
-        x0: f32s(&mv.x0), y0: f32s(&mv.y0), z0: f32s(&mv.z0), x1: f32s(&mv.x1), y1: f32s(&mv.y1), z1: f32s(&mv.z1),
-        kind: mv.kind,
-        line: mv.line,
-        t0,
-        dur: f32s(planned.as_deref().unwrap_or(&mv.dur[..])),
-        dur_plain: planned.as_ref().map(|_| f32s(&mv.dur)),
+        x0: f32s(mv.x0), y0: f32s(mv.y0), z0: f32s(mv.z0), x1: f32s(mv.x1), y1: f32s(mv.y1), z1: f32s(mv.z1),
+        kind: mv.kind.into(),
+        line: mv.line.into(),
+        t0: t0.into(),
+        dur,
+        dur_plain,
         total_time: t,
         cut_length: mv.cut_length,
         rapid_length: mv.rapid_length,
@@ -1101,7 +1114,7 @@ pub fn parse(text: &str, opts: &Options) -> Program {
         cut_min_z,
         cut_max_z,
         notes: notes.list(),
-        a: if has_a { Some((f32s(&mv.a0), f32s(&mv.a1))) } else { None },
+        a: if has_a { Some((f32s(mv.a0).to_vec(), f32s(mv.a1).to_vec())) } else { None },
     }
 }
 
@@ -1122,7 +1135,7 @@ pub fn encode(p: &Program) -> Vec<u8> {
     for v in [p.total_time, p.cut_length, p.rapid_length, b[0], b[1], b[2], b[3], b[4], b[5], p.cut_min_z, p.cut_max_z] {
         out.extend_from_slice(&v.to_le_bytes());
     }
-    for v in &p.t0 {
+    for v in p.t0.iter() {
         out.extend_from_slice(&v.to_le_bytes());
     }
     let mut f32s = |v: &[f32]| v.iter().for_each(|x| out.extend_from_slice(&x.to_le_bytes()));
@@ -1136,7 +1149,7 @@ pub fn encode(p: &Program) -> Vec<u8> {
         f32s(a0);
         f32s(a1);
     }
-    for v in &p.line {
+    for v in p.line.iter() {
         out.extend_from_slice(&v.to_le_bytes());
     }
     out.extend_from_slice(&p.kind);
@@ -1162,7 +1175,7 @@ mod tests {
     #[test]
     fn straight_move_time_and_kind() {
         let p = plain(&["G1 X100 F600"]);
-        assert_eq!(p.kind, vec![MOVE_CUT]);
+        assert_eq!(*p.kind, vec![MOVE_CUT]);
         near(p.total_time, 10.0, 1e-9);
         assert!(p.dur_plain.is_none());
     }
@@ -1170,16 +1183,16 @@ mod tests {
     #[test]
     fn tool_off_is_travel_and_rapid_is_rapid() {
         let p = plain(&["M3 S1000", "G0 X10", "G1 X20 F600", "M5", "G1 X30"]);
-        assert_eq!(p.kind, vec![MOVE_RAPID, MOVE_CUT, MOVE_TRAVEL]);
-        assert_eq!(p.line, vec![1, 2, 4]);
+        assert_eq!(*p.kind, vec![MOVE_RAPID, MOVE_CUT, MOVE_TRAVEL]);
+        assert_eq!(*p.line, vec![1, 2, 4]);
     }
 
     #[test]
     fn comments_and_numbers_like_typescript() {
         // nicht geschlossene Klammer = Rest ist Kommentar; "12." ist 12; Wort ohne Zahl zählt nicht
         let p = plain(&["G1 X12. Y-.5 (to here", "G1 X ; nothing", "G1X+3(a)Y1;Z9"]);
-        assert_eq!(p.x1, vec![12.0, 3.0]);
-        assert_eq!(p.y1, vec![-0.5, 1.0]);
+        assert_eq!(*p.x1, vec![12.0, 3.0]);
+        assert_eq!(*p.y1, vec![-0.5, 1.0]);
     }
 
     #[test]

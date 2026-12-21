@@ -19,7 +19,7 @@ pub struct Built {
     /// Fingerabdruck, mit dem er als passend gilt (gleich dem des geladenen Jobs)
     pub print: String,
     /// G-Code, wie er gebaut wurde
-    pub text: String,
+    pub text: std::sync::Arc<String>,
     /// der Nutzer wollte die alte Fassung trotzdem: für diesen neueren G-Code fragt niemand noch einmal
     pub accepted: Option<String>,
     /// Zweiseitig: gebaut für die Rückseite (verglichen wird immer mit dieser Seite)
@@ -41,7 +41,7 @@ impl Built {
             return now;
         }
         match again() {
-            Some(g) if g == self.text || Some(&g) == self.accepted.as_ref() => self.print.clone(),
+            Some(g) if g == *self.text || Some(&g) == self.accepted.as_ref() => self.print.clone(),
             _ => now,
         }
     }
@@ -81,7 +81,7 @@ mod tests {
     use super::*;
 
     fn b() -> Built {
-        Built { id: 1, print: "P0".into(), text: "G1 X1".into(), accepted: None, back: None, first_tool: None }
+        Built { id: 1, print: "P0".into(), text: "G1 X1".to_string().into(), accepted: None, back: None, first_tool: None }
     }
 
     #[test]

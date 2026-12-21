@@ -114,10 +114,10 @@ pub fn example(id: &str) -> Option<Vec<String>> {
 pub fn rules_prog(p: &Program, lines_len: usize) -> rules::Prog {
     rules::Prog {
         n: p.x0.len(),
-        line: p.line.iter().map(|&l| l as f64).collect(),
-        t0: p.t0.clone(),
-        dur: p.dur.iter().map(|&d| d as f64).collect(),
-        kind: p.kind.iter().map(|&k| k as f64).collect(),
+        line: rules::Nums::U32(p.line.clone()),
+        t0: rules::Nums::F64(p.t0.clone()),
+        dur: rules::Nums::F32(p.dur.clone()),
+        kind: rules::Nums::U8(p.kind.clone()),
         total: p.total_time,
         lines_len,
     }

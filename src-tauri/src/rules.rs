@@ -122,20 +122,39 @@ pub fn halt_lines_of<'a>(lines: impl Iterator<Item = &'a str>) -> Vec<usize> {
         .collect()
 }
 
+#[allow(dead_code)] // die schmalen Spalten nutzt nur das Programm (native)
+/// Zahlen je Bewegung: aus dem Fenster als f64, im Programm dieselben Spalten wie die Simulation (keine zweite Kopie)
+pub enum Nums {
+    F64(crate::gcodesim::Col<f64>),
+    F32(crate::gcodesim::Col<f32>),
+    U32(crate::gcodesim::Col<u32>),
+    U8(crate::gcodesim::Col<u8>),
+}
+impl Nums {
+    fn get(&self, i: usize) -> Option<f64> {
+        match self {
+            Nums::F64(v) => v.get(i).copied(),
+            Nums::F32(v) => v.get(i).map(|&x| x as f64),
+            Nums::U32(v) => v.get(i).map(|&x| x as f64),
+            Nums::U8(v) => v.get(i).map(|&x| x as f64),
+        }
+    }
+}
+
 /// das Programm der Simulation, so wie das Fenster es hat (Bewegungen: Zeile, Start, Dauer, Art)
 pub struct Prog {
     pub n: usize,
-    pub line: Vec<f64>,
-    pub t0: Vec<f64>,
-    pub dur: Vec<f64>,
-    pub kind: Vec<f64>,
+    pub line: Nums,
+    pub t0: Nums,
+    pub dur: Nums,
+    pub kind: Nums,
     pub total: f64,
     pub lines_len: usize,
 }
 
 impl Prog {
     fn from(v: &Value) -> Prog {
-        let nums = |k: &str| -> Vec<f64> { v.get(k).and_then(|x| x.as_array()).map(|a| a.iter().map(|x| x.as_f64().unwrap_or(f64::NAN)).collect()).unwrap_or_default() };
+        let nums = |k: &str| -> Nums { Nums::F64(v.get(k).and_then(|x| x.as_array()).map(|a| a.iter().map(|x| x.as_f64().unwrap_or(f64::NAN)).collect::<Vec<f64>>()).unwrap_or_default().into()) };
         Prog {
             n: v.get("n").and_then(|x| x.as_u64()).unwrap_or(0) as usize,
             line: nums("line"),
@@ -147,10 +166,10 @@ impl Prog {
         }
     }
     fn line_at(&self, i: usize) -> f64 {
-        self.line.get(i).copied().unwrap_or(f64::NAN)
+        self.line.get(i).unwrap_or(f64::NAN)
     }
     fn t0_at(&self, i: usize) -> f64 {
-        self.t0.get(i).copied().unwrap_or(f64::NAN)
+        self.t0.get(i).unwrap_or(f64::NAN)
     }
     /// moveAtTime: −1 ohne Bewegungen
     fn move_at_time(&self, t: f64) -> isize {
@@ -252,7 +271,7 @@ pub fn step_line(p: &Prog, now: f64, dir: f64) -> f64 {
         while i + 1 < p.n && p.line_at(i + 1) == l {
             i += 1;
         }
-        let d = p.dur.get(i).copied().unwrap_or(f64::NAN);
+        let d = p.dur.get(i).unwrap_or(f64::NAN);
         return crate::gcodesim::mx(p.t0_at(i), p.t0_at(i) + d - 1e-6);
     }
     let first = p.first_move_of_line(p.line_at(i));
@@ -266,8 +285,8 @@ pub fn step_line(p: &Prog, now: f64, dir: f64) -> f64 {
 pub fn scaled_time(p: &Prog, factor: f64) -> f64 {
     let mut rapid = 0.0;
     for i in 0..p.n {
-        if p.kind.get(i).copied() == Some(0.0) {
-            rapid += p.dur.get(i).copied().unwrap_or(f64::NAN);
+        if p.kind.get(i) == Some(0.0) {
+            rapid += p.dur.get(i).unwrap_or(f64::NAN);
         }
     }
     rapid + (p.total - rapid) / crate::gcodesim::mx(0.01, factor)

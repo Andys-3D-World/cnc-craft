@@ -74,7 +74,7 @@ pub struct Cutting {
 }
 
 pub struct Input {
-    pub text: String,
+    pub text: Arc<String>,
     pub carve: CarveIn,
     pub rot: Option<RotPlan>,
     pub bed: [f64; 2],
@@ -426,7 +426,7 @@ mod tests {
     }
     fn input(text: &str, thick: f64) -> Input {
         Input {
-            text: text.into(),
+            text: Arc::new(text.into()),
             carve: CarveIn::flat("mill", vec![tool(6.0)], [0.0, 0.0, 200.0, 200.0, thick]),
             rot: None,
             bed: [300.0, 200.0],

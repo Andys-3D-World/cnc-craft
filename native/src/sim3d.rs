@@ -272,10 +272,12 @@ impl egui_wgpu::CallbackTrait for Paint {
                 let buf = device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some("sim3d moves"),
                     size: (data.len() * std::mem::size_of::<Inst>()) as u64,
-                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
+                    usage: wgpu::BufferUsages::VERTEX,
+                    // gleich hineinschreiben: write_buffer hielte eine zweite Kopie
+                    mapped_at_creation: true,
                 });
-                queue.write_buffer(&buf, 0, bytemuck::cast_slice(&data));
+                buf.slice(..).get_mapped_range_mut().map(|mut m| m.copy_from_slice(bytemuck::cast_slice(&data))).ok();
+                buf.unmap();
                 g.inst.push((buf, data.len() as u32));
             }
             g.version = self.version;

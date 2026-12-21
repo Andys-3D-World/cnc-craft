@@ -46,6 +46,7 @@ use crate::texts::Texts;
 use crate::cycles;
 use crate::jobresume;
 use serde_json::{json, Value};
+use std::sync::Arc;
 use std::collections::HashMap;
 use std::sync::mpsc::{channel, Receiver};
 use std::thread::JoinHandle;
@@ -125,9 +126,9 @@ pub struct Loaded {
     /// Maschinen-Art, für die er gemacht ist (mill, laser, plasma)
     pub mode: String,
     /// Zeilen wie geladen (loadedLines der App)
-    pub lines: Vec<String>,
-    /// was gesendet wird: Bohrzyklen in G0/G1 umgewandelt (cycles.rs), sonst dieselben Zeilen
-    pub send: Vec<String>,
+    pub lines: Arc<Vec<String>>,
+    /// was gesendet wird: Bohrzyklen in G0/G1 umgewandelt (cycles.rs), sonst dieselben Zeilen (nicht noch einmal kopiert)
+    pub send: Arc<Vec<String>>,
     /// Zeichnung beim Laden (fingerprint); leer = aus einer Datei geladen (gehört zu keiner Zeichnung)
     pub print: String,
     /// Umrichter über M8 (Fräse) – Fortsetzen passt den Vorspann daran an (spindlew::resume_pre)
@@ -179,7 +180,7 @@ pub fn lint_warning(text: &str, mode: &str, s_max: f64, tx: &Texts) -> Option<St
 }
 
 /// Bohrzyklen umwandeln (Start in src-ui/jobrun.rs): Ok(Zeilen zum Senden, Hinweise) oder Err(Meldung)
-pub fn expand_cycles(lines: &[String], tx: &Texts) -> Result<(Vec<String>, Vec<String>), String> {
+pub fn expand_cycles(lines: &[String], tx: &Texts) -> Result<(Option<Vec<String>>, Vec<String>), String> {
     match cycles::expand(lines) {
         Ok(e) => {
             let mut notes = vec![];
@@ -189,7 +190,7 @@ pub fn expand_cycles(lines: &[String], tx: &Texts) -> Result<(Vec<String>, Vec<S
             if e.changed && e.taps > 0 {
                 notes.push(tx.tv("cyc.tapWarn", &[("n", e.taps.to_string())]));
             }
-            Ok((if e.changed { e.lines } else { lines.to_vec() }, notes))
+            Ok((e.changed.then_some(e.lines), notes))
         }
         Err(es) => {
             // "Zeilenindex:Grund"
@@ -820,7 +821,7 @@ pub fn resumed(job: &Loaded, from: usize, wcs: &str, tx: &Texts) -> Result<Resum
     let ident = |n: usize| -> Vec<usize> { (0..n).collect() };
     let base_origin = job.origin.clone().unwrap_or_else(|| ident(job.send.len()));
     if from == 0 {
-        return Ok(Resumed { send: job.send.clone(), origin: base_origin, pre: 0 });
+        return Ok(Resumed { send: job.send.to_vec(), origin: base_origin, pre: 0 });
     }
     let at = match &job.origin {
         Some(o) => o.iter().position(|v| *v >= from).unwrap_or(0),
@@ -906,6 +907,8 @@ impl Runner {
                 return (out, None);
             }
         };
+        let lines = Arc::new(lines);
+        let send = send.map_or_else(|| lines.clone(), Arc::new);
         self.next += 1;
         out.push(tx.tv("stream.loaded", &[("n", lines.len().to_string())]));
         out.extend(notes);
@@ -1284,8 +1287,8 @@ impl Runner {
             *o = crate::simedit::patched_origin(o, from, a, next.len());
         }
         job.marks = crate::simedit::shift_marks(&job.marks, a, del, n_ins, next.len());
-        job.send = next.clone();
-        job.lines = next;
+        job.lines = Arc::new(next);
+        job.send = job.lines.clone();
         Ok(Some(a))
     }
 
@@ -1385,7 +1388,7 @@ mod tests {
     }
     fn job(mode: &str, text: &str) -> Loaded {
         let l = job_lines(text);
-        Loaded { id: 1, name: "x".into(), mode: mode.into(), send: l.clone(), lines: l, print: "p".into(), spin: Default::default(), first_tool: String::new(), origin: None, marks: vec![], s_max: 1000.0 }
+        Loaded { id: 1, name: "x".into(), mode: mode.into(), send: Arc::new(l.clone()), lines: Arc::new(l), print: "p".into(), spin: Default::default(), first_tool: String::new(), origin: None, marks: vec![], s_max: 1000.0 }
     }
     fn settings(kv: &[(&str, &str)]) -> HashMap<String, String> {
         kv.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
@@ -1555,11 +1558,12 @@ mod tests {
     fn drill_cycles_are_expanded_or_refused() {
         let tx = en();
         let (send, notes) = expand_cycles(&lines("G90 G21\nG0 Z10\nG98 G81 X5 Y6 Z-3 R2 F100\nX15\nG80"), &tx).unwrap();
+        let send = send.unwrap();
         assert!(send.contains(&"G1 Z-3 F100".to_string()) && !send.iter().any(|l| l.contains("G81")), "{send:?}");
         assert_eq!(notes, vec![tx.tv("cyc.expanded", &[("n", "2".into()), ("lines", send.len().to_string())])]);
         // ohne Zyklen unverändert, ohne Hinweis
         let plain = lines("G0 X1\nG1 X2 F100");
-        assert_eq!(expand_cycles(&plain, &tx).unwrap(), (plain.clone(), vec![]));
+        assert_eq!(expand_cycles(&plain, &tx).unwrap(), (None, vec![]));
         // abgelehnt: Meldung mit Zeile und Grund
         let e = expand_cycles(&lines("G0 Z10\nG91 G81 X1 Y1 Z-1 R1 F50"), &tx).unwrap_err();
         assert!(e.contains("2") && e.contains(&tx.t("cyc.err.incremental")), "{e}");
@@ -1997,10 +2001,10 @@ mod tests {
         assert_eq!(*res.origin.last().unwrap(), 5);
         // von vorn: alles, ohne Vorspann
         let all = resumed(&job, 0, "", &tx).ok().unwrap();
-        assert_eq!((all.send, all.pre), (job.send.clone(), 0));
+        assert_eq!((all.send, all.pre), (job.send.to_vec(), 0));
         // Fortsetzen nach einem Versatz: abgelehnt mit dem Text der App
         let mut j2 = job.clone();
-        j2.lines = lines("G21 G90\nG92 X0\nG1 X5 F100\nG1 X6");
+        j2.lines = lines("G21 G90\nG92 X0\nG1 X5 F100\nG1 X6").into();
         j2.send = j2.lines.clone();
         j2.origin = None;
         let e = resumed(&j2, 2, "", &tx).err().unwrap();

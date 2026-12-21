@@ -63,19 +63,22 @@ impl App {
         let (out, loaded) = self.runner.load(&mut self.link, inp, &self.tx);
         self.log_all(out);
         if let Some(t) = loaded {
-            self.built_now(print, text.clone(), first);
+            // fast immer derselbe Text (nur mit Umrichter über M8 nicht): dann genügt er einmal
+            let t = std::sync::Arc::new(t);
+            let made_text = if *t == text { t.clone() } else { std::sync::Arc::new(text) };
+            self.built_now(print, made_text, first);
             self.sg.nut = self.runner.job.as_ref().map(|j| (j.id, made.nut.clone()));
-            self.check_job(&name, &t, true, made.warnings, made.nut);
+            self.check_job(&name, t.clone(), true, made.warnings, made.nut);
             self.two_job_loaded();
-            self.on_job_loaded(&name, &t);
+            self.on_job_loaded(&name, t);
             self.st.page = crate::shell::Page::Sim;
         }
     }
 
     /// Nach jedem Laden (Name, G-Code wie geladen): die Simulation zeigt ihn (wie in der App), ohne die Seite zu wechseln.
     /// Die Simulation schickt nie etwas an die Maschine.
-    pub fn on_job_loaded(&mut self, name: &str, text: &str) {
-        self.sim_load_text(name, text.to_string());
+    pub fn on_job_loaded(&mut self, name: &str, text: impl Into<std::sync::Arc<String>>) {
+        self.sim_load_text(name, text);
     }
 
     /// Warum Start gerade grau ist (Text für den Hinweis), None = Start geht

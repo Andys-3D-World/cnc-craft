@@ -121,7 +121,7 @@ impl App {
     fn sim_ed_reparse(&mut self, lines: &[String]) {
         let Some(d) = self.sim.data.as_ref() else { return };
         let (name, source) = (d.name.clone(), d.source);
-        self.sim_start_parse(&name, lines.join("\n"), source, true);
+        self.sim_start_parse(&name, Arc::new(lines.join("\n")), source, true);
     }
 
     /// nach jeder Änderung: Auswahl hervorheben, neu lesen und zeichnen, Meldung weg

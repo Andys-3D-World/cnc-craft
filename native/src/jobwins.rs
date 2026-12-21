@@ -125,8 +125,9 @@ impl App {
                 self.log(w);
             }
         }
-        self.check_job(&name, &t, false, vec![], vec![]);
-        self.on_job_loaded(&name, &t);
+        let t = std::sync::Arc::new(t);
+        self.check_job(&name, t.clone(), false, vec![], vec![]);
+        self.on_job_loaded(&name, t);
         true
     }
 

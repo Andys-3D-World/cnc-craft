@@ -87,19 +87,19 @@ pub fn wrap(p: Program, plan: Option<&RotPlan>) -> (Program, Option<RotInfo>) {
     let n = p.x0.len();
     let rp = rotarysim::Prog {
         n,
-        x0: p.x0.clone(),
-        y0: p.y0.clone(),
-        z0: p.z0.clone(),
-        x1: p.x1.clone(),
-        y1: p.y1.clone(),
-        z1: p.z1.clone(),
+        x0: p.x0.to_vec(),
+        y0: p.y0.to_vec(),
+        z0: p.z0.to_vec(),
+        x1: p.x1.to_vec(),
+        y1: p.y1.to_vec(),
+        z1: p.z1.to_vec(),
         a0: p.a.as_ref().map(|a| a.0.clone()),
         a1: p.a.as_ref().map(|a| a.1.clone()),
-        kind: p.kind.clone(),
-        line: p.line.clone(),
-        t0: p.t0.clone(),
-        dur: p.dur.clone(),
-        dur_plain: p.dur_plain.clone(),
+        kind: p.kind.to_vec(),
+        line: p.line.to_vec(),
+        t0: p.t0.to_vec(),
+        dur: p.dur.to_vec(),
+        dur_plain: p.dur_plain.as_ref().map(|d| d.to_vec()),
     };
     let w = rotarysim::wrap_sim_program(&rp, plan.r, mode_a, &plan.opts);
     let b = &w.bounds;
@@ -119,17 +119,17 @@ pub fn wrap(p: Program, plan: Option<&RotPlan>) -> (Program, Option<RotInfo>) {
         raster: w.raster.map(|r| [r.x0, r.y0, r.z0, r.x1, r.y1, r.z1]),
     };
     let out = Program {
-        x0: w.x0,
-        y0: w.y0,
-        z0: w.z0,
-        x1: w.x1,
-        y1: w.y1,
-        z1: w.z1,
-        kind: w.kind,
-        line: w.line,
-        t0: w.t0,
-        dur: w.dur,
-        dur_plain: w.dur_plain,
+        x0: w.x0.into(),
+        y0: w.y0.into(),
+        z0: w.z0.into(),
+        x1: w.x1.into(),
+        y1: w.y1.into(),
+        z1: w.z1.into(),
+        kind: w.kind.into(),
+        line: w.line.into(),
+        t0: w.t0.into(),
+        dur: w.dur.into(),
+        dur_plain: w.dur_plain.map(Into::into),
         total_time: p.total_time,
         cut_length: p.cut_length,
         rapid_length: p.rapid_length,
@@ -306,8 +306,7 @@ pub fn opts(s: &Setup, thickness: f64) -> Opts {
 }
 
 /// Programm für simcarve (Zeilen ohne \r am Ende)
-pub fn carve_prog(p: &Program, text: &str, rot: Option<&RotInfo>) -> simcarve::Prog {
-    let lines: Vec<String> = text.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l).to_string()).collect();
+pub fn carve_prog(p: &Program, text: &Arc<String>, rot: Option<&RotInfo>) -> simcarve::Prog {
     simcarve::Prog {
         n: p.x0.len(),
         x0: p.x0.clone(),
@@ -320,7 +319,7 @@ pub fn carve_prog(p: &Program, text: &str, rot: Option<&RotInfo>) -> simcarve::P
         line: p.line.clone(),
         dur: p.dur.clone(),
         dur_plain: p.dur_plain.clone(),
-        lines,
+        lines: simcarve::Lines(text.clone()),
         rotary: rot.map(|r| simcarve::Rot { r: r.r, along_y: r.along_y, stock: r.stock.clone(), raster: r.raster.clone(), face: r.face.clone() }),
     }
 }
@@ -708,7 +707,7 @@ mod tests {
             plate: [0.0, 0.0, 300.0, 300.0, 0.0], two_sided: None, skin_stock: None, layer_thick: None, cut_thick: None, cut_kerf: None, s_max: None, look: look(None, false) };
         let s = setup(&p, None, &i).unwrap();
         assert_eq!(s.kind, "mill");
-        let cp = Arc::new(carve_prog(&p, text, None));
+        let cp = Arc::new(carve_prog(&p, &Arc::new(text.to_string()), None));
         let o = opts(&s, s.auto);
         // dasselbe Ergebnis wie simcarve::run der App (Zusammenfassung des Fensters)
         let mut live = Live::create(cp.clone(), &o).unwrap();

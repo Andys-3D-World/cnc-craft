@@ -791,7 +791,7 @@ pub(crate) mod tests {
             assert!(self.app.runner.load(&mut self.app.link, inp, &self.app.tx).1.is_some());
             let j = self.app.runner.job.as_ref().unwrap();
             self.app.runner.started = Some(j.id);
-            self.app.link.start_job(j.send.clone()).unwrap();
+            self.app.link.start_job(j.send.to_vec()).unwrap();
             self.until("job runs", |a| a.link.job.is_some() && a.link.state == "Run");
         }
         fn bg(&self, n: usize) -> &Mach {

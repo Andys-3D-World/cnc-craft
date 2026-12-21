@@ -266,7 +266,7 @@ mod tests {
 
     #[test]
     fn job_lines_and_text_lines() {
-        let l = build(TWICE.into(), None);
+        let l = build(TWICE.to_string(), None);
         assert_eq!(l.cmd, vec![1, 2, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14]);
         assert_eq!((text_line(&l.cmd, 0, 12), text_line(&l.cmd, 7, 12), text_line(&l.cmd, 12, 12)), (1, 10, 15));
         // andere Zählung (Prozent): anteilig
@@ -280,7 +280,7 @@ mod tests {
 
     #[test]
     fn follows_the_position_not_the_buffer() {
-        let l = build(TWICE.into(), None);
+        let l = build(TWICE.to_string(), None);
         let p = &*l.prog;
         let mut v = Live::default();
         // die Steuerung hat schon beide Durchgänge, die Maschine ist erst im ersten
@@ -299,7 +299,7 @@ mod tests {
 
     #[test]
     fn never_ahead_of_what_the_board_has() {
-        let l = build(TWICE.into(), None);
+        let l = build(TWICE.to_string(), None);
         let p = &*l.prog;
         let mut v = Live::default();
         // Grenze: Zeile 5 (G1 X100) ist die nächste, die noch fehlt
@@ -313,7 +313,7 @@ mod tests {
 
     #[test]
     fn position_that_fits_nowhere_shows_the_buffer_line() {
-        let l = build(TWICE.into(), None);
+        let l = build(TWICE.to_string(), None);
         let p = &*l.prog;
         let mut v = Live::default();
         v.measure(p, [40.0, 40.0, 3.0], 7, 0, 0.0, true);

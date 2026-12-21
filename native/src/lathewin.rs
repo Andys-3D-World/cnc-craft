@@ -1252,7 +1252,7 @@ impl App {
             self.log(m);
         }
         if let Some(t) = loaded {
-            self.on_job_loaded(&name, &t);
+            self.on_job_loaded(&name, t);
             self.log(self.tx.t("lathe.loaded"));
         }
     }

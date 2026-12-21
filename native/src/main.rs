@@ -1034,6 +1034,8 @@ mod updwin;
 mod updatefiles;
 mod textshape;
 mod textwin;
+#[cfg(target_os = "macos")]
+mod memback;
 mod mcp;
 mod mcpbridge;
 mod mcpdraw;
@@ -1084,6 +1086,10 @@ fn window_look(v: egui::ViewportBuilder) -> egui::ViewportBuilder {
     // Linux: so findet der Schreibtisch den Menü-Eintrag zum Fenster (StartupWMClass im Paket) und damit das Symbol
     if cfg!(target_os = "linux") { v.with_app_id("cnc-craft") } else { v }
 }
+
+#[cfg(target_os = "macos")]
+#[global_allocator]
+static MEMORY: memback::Memory = memback::Memory;
 
 fn main() -> eframe::Result {
     // Brücke für Claude: kein Fenster, nur stdin/stdout (mcpbridge.rs)

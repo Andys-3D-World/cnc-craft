@@ -145,11 +145,10 @@ pub fn tool_height(t: Option<&ToolGeom>, r: f64) -> f64 {
 }
 
 /// Laserleistung je Zeile (S modal, 0…1); ohne S überall 1
-pub fn line_power(lines: &[String], s_max: f64) -> Vec<f32> {
+pub fn line_power<'a>(lines: impl Iterator<Item = &'a str>, s_max: f64) -> Vec<f32> {
     let max = mx(1.0, s_max);
     let mut s = -1.0;
     lines
-        .iter()
         .map(|l| {
             // Kommentare weg: (…) geschlossen, ; bis zum Ende
             let c: Vec<char> = l.chars().collect();
@@ -250,19 +249,30 @@ fn exact_kernel(t: Option<&ToolGeom>, c: f64) -> Kernel {
 // Programm und Auftrag
 // ---------------------------------------------------------------------
 
+use crate::gcodesim::Col;
+
+/// G-Code des Programms: ein gemeinsamer Text statt eines Textes je Zeile
+#[derive(Clone)]
+pub struct Lines(pub std::sync::Arc<String>);
+impl Lines {
+    pub fn iter(&self) -> impl Iterator<Item = &str> {
+        self.0.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l))
+    }
+}
+
 pub struct Prog {
     pub n: usize,
-    pub x0: Vec<f32>,
-    pub y0: Vec<f32>,
-    pub z0: Vec<f32>,
-    pub x1: Vec<f32>,
-    pub y1: Vec<f32>,
-    pub z1: Vec<f32>,
-    pub kind: Vec<u8>,
-    pub line: Vec<u32>,
-    pub dur: Vec<f32>,
-    pub dur_plain: Option<Vec<f32>>,
-    pub lines: Vec<String>,
+    pub x0: Col<f32>,
+    pub y0: Col<f32>,
+    pub z0: Col<f32>,
+    pub x1: Col<f32>,
+    pub y1: Col<f32>,
+    pub z1: Col<f32>,
+    pub kind: Col<u8>,
+    pub line: Col<u32>,
+    pub dur: Col<f32>,
+    pub dur_plain: Option<Col<f32>>,
+    pub lines: Lines,
     pub rotary: Option<Rot>,
 }
 pub struct Rot {
@@ -303,12 +313,12 @@ pub struct Opts {
 }
 
 struct Moves {
-    x0: Vec<f32>,
-    y0: Vec<f32>,
-    z0: Vec<f32>,
-    x1: Vec<f32>,
-    y1: Vec<f32>,
-    z1: Vec<f32>,
+    x0: Col<f32>,
+    y0: Col<f32>,
+    z0: Col<f32>,
+    x1: Col<f32>,
+    y1: Col<f32>,
+    z1: Col<f32>,
 }
 
 /// Bewegungen im Raster-System (rasterMoves)
@@ -340,15 +350,18 @@ fn raster_moves(p: &Prog) -> Moves {
         return Moves { x0: p.x0.clone(), y0: p.y0.clone(), z0: p.z0.clone(), x1: p.x1.clone(), y1: p.y1.clone(), z1: p.z1.clone() };
     };
     if let Some(q) = &rot.raster {
-        return Moves { x0: q[0].clone(), y0: q[1].clone(), z0: q[2].clone(), x1: q[3].clone(), y1: q[4].clone(), z1: q[5].clone() };
+        return Moves { x0: q[0].clone().into(), y0: q[1].clone().into(), z0: q[2].clone().into(), x1: q[3].clone().into(), y1: q[4].clone().into(), z1: q[5].clone().into() };
     }
     let n = p.n;
-    let mut mv = Moves { x0: vec![0.0; n], y0: vec![0.0; n], z0: vec![0.0; n], x1: vec![0.0; n], y1: vec![0.0; n], z1: vec![0.0; n] };
+    let mut c: [Vec<f32>; 6] = std::array::from_fn(|_| vec![0.0; n]);
     for m in 0..n {
         let q = unroll([p.x0[m], p.y0[m], p.z0[m], p.x1[m], p.y1[m], p.z1[m]], rot.r, rot.along_y);
-        (mv.x0[m], mv.y0[m], mv.z0[m], mv.x1[m], mv.y1[m], mv.z1[m]) = (q[0], q[1], q[2], q[3], q[4], q[5]);
+        for (v, q) in c.iter_mut().zip(q) {
+            v[m] = q;
+        }
     }
-    mv
+    let [x0, y0, z0, x1, y1, z1] = c.map(Col::new);
+    Moves { x0, y0, z0, x1, y1, z1 }
 }
 
 /// eine gewickelte Bewegung zurück auf die Abwicklung: x = entlang der Achse, y = Winkel × R (stetig), z = Abstand − R
@@ -562,7 +575,7 @@ impl Live {
     /// LiveCarve.create: None = nichts zu fräsen
     pub fn create(p: std::sync::Arc<Prog>, o: &Opts) -> Option<Live> {
         let kind = kind_of(o);
-        let sect = tool_sections(p.lines.iter().map(|l| l.as_str()));
+        let sect = tool_sections(p.lines.iter());
         let tools: Vec<Option<ToolGeom>> = if o.tools.is_empty() { vec![None] } else { o.tools.clone() };
         let tool_idx = |m: usize| -> usize {
             let s = sect.get(p.line[m] as usize).copied().unwrap_or(0) as usize;
@@ -579,7 +592,7 @@ impl Live {
             _ => vec![],
         };
         let cone = rot.filter(|r| r.stock.shape == "cone").map(|r| r.stock.clone());
-        let pow = if kind == Kind::Laser { Some(line_power(&p.lines, o.s_max.unwrap_or(1000.0))) } else { None };
+        let pow = if kind == Kind::Laser { Some(line_power(p.lines.iter(), o.s_max.unwrap_or(1000.0))) } else { None };
         let stroke = if kind == Kind::Laser { strokes(&p, &g) } else { vec![] };
         let cyl = p.rotary.is_some();
         Some(Live {
@@ -1085,10 +1098,12 @@ pub fn split_body(body: &[u8]) -> Result<(Head, Prog), String> {
     let fc = if face { Some(f32s().into_iter().map(|v| v as i16).collect()) } else { None };
     let rotary = head.rotary.as_ref().map(|r| Rot { r: r.r, along_y: r.along.as_deref() == Some("y"), stock: r.stock.clone(), raster: rast, face: fc });
     let lines = match head.lines_bytes {
-        Some(k) => std::str::from_utf8(&body[at..at + k]).map_err(|e| e.to_string())?.split('\n').map(String::from).collect(),
-        None => head.lines.clone(),
+        Some(k) => std::str::from_utf8(&body[at..at + k]).map_err(|e| e.to_string())?.to_string(),
+        None => head.lines.join("\n"),
     };
-    Ok((head, Prog { n, x0, y0, z0, x1, y1, z1, kind, line, dur, dur_plain, lines, rotary }))
+    let lines = Lines(lines.into());
+    let [x0, y0, z0, x1, y1, z1, dur] = [x0, y0, z0, x1, y1, z1, dur].map(Col::new);
+    Ok((head, Prog { n, x0, y0, z0, x1, y1, z1, kind: kind.into(), line: line.into(), dur, dur_plain: dur_plain.map(Col::new), lines, rotary }))
 }
 
 fn fnv(bytes: impl Iterator<Item = u8>) -> u64 {
@@ -1362,17 +1377,17 @@ mod tests {
     fn engrave(pieces: usize, big: bool) -> Live {
         // groß: so breit, dass das Raster grob wird wie bei einer Bildgravur über die ganze Platte
         let (lines_n, w, step, feed) = (30usize, if big { 590.0f32 } else { 10.0 }, 0.1f32, 3000.0f32);
-        let mut p = Prog { n: 0, x0: vec![], y0: vec![], z0: vec![], x1: vec![], y1: vec![], z1: vec![], kind: vec![], line: vec![], dur: vec![], dur_plain: None, lines: vec!["G1 S500".into()], rotary: None };
+        let mut p = Prog { n: 0, x0: Col::default(), y0: Col::default(), z0: Col::default(), x1: Col::default(), y1: Col::default(), z1: Col::default(), kind: Col::default(), line: Col::default(), dur: Col::default(), dur_plain: None, lines: Lines("G1 S500".to_string().into()), rotary: None };
         let push = |p: &mut Prog, a: [f32; 2], b: [f32; 2], kind: u8| {
-            p.x0.push(a[0]);
-            p.y0.push(a[1]);
-            p.z0.push(0.0);
-            p.x1.push(b[0]);
-            p.y1.push(b[1]);
-            p.z1.push(0.0);
-            p.kind.push(kind);
-            p.line.push(0);
-            p.dur.push(((b[0] - a[0]).hypot(b[1] - a[1]) / feed) * 60.0);
+            Col::make_mut(&mut p.x0).push(a[0]);
+            Col::make_mut(&mut p.y0).push(a[1]);
+            Col::make_mut(&mut p.z0).push(0.0);
+            Col::make_mut(&mut p.x1).push(b[0]);
+            Col::make_mut(&mut p.y1).push(b[1]);
+            Col::make_mut(&mut p.z1).push(0.0);
+            Col::make_mut(&mut p.kind).push(kind);
+            Col::make_mut(&mut p.line).push(0);
+            Col::make_mut(&mut p.dur).push(((b[0] - a[0]).hypot(b[1] - a[1]) / feed) * 60.0);
             p.n += 1;
         };
         for k in 0..lines_n {
@@ -1447,7 +1462,7 @@ mod tests {
             let body = b64(c["body"].as_str().unwrap());
             let (head, p) = split_body(&body).unwrap();
             // das Raster fürs Fenster (ohne das Programm zu kopieren) und die Abschnitte je Zeile
-            let sect = tool_sections(p.lines.iter().map(|l| l.as_str()));
+            let sect = tool_sections(p.lines.iter());
             let g = grid_of(&body).unwrap();
             assert_eq!(g.is_none(), c["want"].is_null(), "{}", c["name"]);
             if let Some((g, s)) = g {
@@ -1459,7 +1474,7 @@ mod tests {
             same(&run(&head, p), &c["want"], &format!("{}", c["name"]));
         }
         let lines: Vec<String> = ["S100", "G1 X1", "s 50 (S9)", "S.5", "S12.", "M3 S", "S-5 S7", "(S3) ; S4", "S1e3", "x", "S 2000 F10"].iter().map(|s| s.to_string()).collect();
-        assert_eq!(line_power(&lines, 1000.0), vec![0.1, 0.1, 0.05, 0.0005, 0.012, 0.012, 0.007, 0.007, 0.001, 0.001, 1.0]);
+        assert_eq!(line_power(lines.iter().map(|l| l.as_str()), 1000.0), vec![0.1, 0.1, 0.05, 0.0005, 0.012, 0.012, 0.007, 0.007, 0.001, 0.001, 1.0]);
         println!("{} live carves the same as simCarve.ts", cases.len());
     }
 

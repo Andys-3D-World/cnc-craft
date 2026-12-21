@@ -139,7 +139,7 @@ impl App {
     }
 
     /// Nach „Zur Maschine“: merken, woraus der Job gebaut wurde
-    pub(crate) fn built_now(&mut self, print: String, text: String, first: Option<u32>) {
+    pub(crate) fn built_now(&mut self, print: String, text: std::sync::Arc<String>, first: Option<u32>) {
         let Some(id) = self.job_id() else { return };
         let st = Settings::load();
         let first_tool = first.and_then(|n| {
@@ -207,8 +207,8 @@ impl App {
             match go {
                 Go::Card(_) => self.log(self.tx.t("conn.connectFirst")),
                 _ if self.link.connecting() => self.log(self.tx.t("conn.connectFirst")),
-                Go::Start => self.demo_start(total, 0),
-                Go::Resume(n) => self.demo_start(total, n),
+                Go::Start => self.demo_start(total.to_vec(), 0),
+                Go::Resume(n) => self.demo_start(total.to_vec(), n),
             }
             return;
         }
