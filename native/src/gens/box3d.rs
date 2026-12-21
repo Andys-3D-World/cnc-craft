@@ -403,8 +403,8 @@ fn build(panels: &[Panel], t: f64, explode: f64, open: &[f64]) -> (Vec<Face>, V3
     (faces, center, len(sub(b, a)) / 2.0 * (1.0 + explode * 0.6), [lo, hi])
 }
 
-/// Teile, die in der Kiste stehen (Einsatz mit Fächern oder Löchern, Wände des Stufen-Organizers)
-const INNER: [&str; 6] = ["insX", "insY", "rackPlate", "rackSide", "stepWall", "stepDiv"];
+/// Teile, die in der Kiste stehen (Einsatz mit Fächern oder Löchern, Wände von Stufen-Organizer und Spender)
+const INNER: [&str; 9] = ["insX", "insY", "rackPlate", "rackSide", "stepWall", "stepDiv", "feedRamp", "feedDiv", "feedFront"];
 
 /// fertige Flächen einer Kiste (Box3dScene der App)
 pub struct Scene3 {
@@ -636,11 +636,15 @@ impl Scene3 {
             let late = list.split_off(i);
             let (inner, rest): (Vec<_>, Vec<_>) = late.into_iter().partition(|(f, ..)| INNER.contains(&name(f)));
             // Stufen-Organizer: Reihe für Reihe von hinten nach vorne, sonst schienen die Trennwände durch die Zwischenwände
-            let step = |f: &Face| name(f).starts_with("step");
+            // (beim Spender: erst die Rampe, dann die Trennwände, davor die Wand des Vorrats)
+            let step = |f: &Face| name(f).starts_with("step") || name(f).starts_with("feed");
             let (mut steps, far): (Vec<_>, Vec<_>) = list.into_iter().partition(|(f, ..)| step(f));
             let (more, inner): (Vec<_>, Vec<_>) = inner.into_iter().partition(|(f, ..)| step(f));
             steps.extend(more);
             let row = |f: &Face| {
+                if let Some(k) = ["feedFront", "feedDiv", "feedRamp"].iter().position(|n| *n == name(f)) {
+                    return k as f64 * cy.signum();
+                }
                 let of = self.faces.iter().filter(|g| g.panel == f.panel).flat_map(|g| g.pts.iter().flatten());
                 let (n, y) = of.fold((0.0, 0.0), |(n, y), q| (n + 1.0, y + q[1]));
                 y / f64::max(n, 1.0) * cy

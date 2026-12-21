@@ -1,15 +1,15 @@
-//! KISTEN-GENERATOR (Fingerzinken, 33 Arten) – Felder, Vorgaben und Grenzen wie src-ui/boxw.rs + gens3.rs (box_def, box_load,
+//! KISTEN-GENERATOR (Fingerzinken, 34 Arten) – Felder, Vorgaben und Grenzen wie src-ui/boxw.rs + gens3.rs (box_def, box_load,
 //! panels_to_bed), Rechnung `box_panels()` aus src-tauri/src/boxgen.rs. 3D-Ansicht der fertigen Kiste: gens/box3d.rs.
 use super::boxkit::{hint, panel_parts};
 use super::{check, choose, num, pick, take_bool, take_enum, take_num, take_text, text, Ctx, Generator, Layout, Line, Out};
-use crate::boxgen::{box_panels, dice_angle, dice_min_height, fit_kerfs, fit_test_panels, outer_size, pattern_cab, pattern_spots, insert_room, BoxOptions, Panel, BASE_KINDS, CARD_BAR, WINDOW_KINDS, file_low, chest_dims, case_board, case_missing, case_screws, CaseOpts, CASE_FANS, CASE_WALLS, caddy_plan, CaddyOpts, cell_plan, CELL_KINDS, lift_plan, LiftOpts, LIFT_KINDS, LIFT_SIZES, side_grip_plan, SideGrip, SIDE_GRIP_KINDS, lock_out, lock_plan, LOCK_KINDS, rack_plan, steps_plan, StepOpts};
+use crate::boxgen::{box_panels, dice_angle, dice_min_height, fit_kerfs, fit_test_panels, outer_size, pattern_cab, pattern_spots, insert_room, BoxOptions, Panel, BASE_KINDS, CARD_BAR, WINDOW_KINDS, file_low, chest_dims, case_board, case_missing, case_screws, CaseOpts, CASE_FANS, CASE_WALLS, caddy_plan, CaddyOpts, cell_plan, CELL_KINDS, lift_plan, LiftOpts, LIFT_KINDS, LIFT_SIZES, side_grip_plan, SideGrip, SIDE_GRIP_KINDS, lock_out, lock_plan, LOCK_KINDS, rack_plan, steps_plan, StepOpts, feeder_plan, FeederOpts};
 use crate::jsmath::{js_num, js_round, to_fixed};
 use eframe::egui;
 use serde_json::{json, Value};
 
 /// Arten in der Reihenfolge der Gruppen (BOX_GROUPS in box.ts: plain, lids, inside, round, special)
-const TYPES: [&str; 33] = [
-    "closed", "open", "handle", "planter", "scoop", "file", "bin", "lidbox", "pulltop", "slide", "hingetop", "hingeduo", "chest", "case", "tray", "caddy", "steps", "traylid", "jewel", "drawer", "cabinet", "kit", "shelf",
+const TYPES: [&str; 34] = [
+    "closed", "open", "handle", "planter", "scoop", "file", "bin", "lidbox", "pulltop", "slide", "hingetop", "hingeduo", "chest", "case", "tray", "caddy", "steps", "feeder", "traylid", "jewel", "drawer", "cabinet", "kit", "shelf",
     "slidebook", "flex", "flexcup", "hex", "lantern", "coin", "tissue", "bird", "dice", "money",
 ];
 /// Arten mit Deckel (`lid` im Ergebnis)
@@ -123,7 +123,11 @@ struct Opts {
     caddy: CaddyOpts,
     /// Stufen-Organizer: Reihen und Fächer
     steps: StepOpts,
+    /// Spender: Kammern, Schale, Rampe
+    feeder: FeederOpts,
 }
+/// fertige Spender (Texte box.feedEx.<name>)
+const FEED_EXAMPLES: [&str; 3] = ["sweets", "screws", "aa"];
 /// fertige Stufen-Organizer (Texte box.stepEx.<name>)
 const STEP_EXAMPLES: [&str; 2] = ["desk", "tools"];
 
@@ -142,7 +146,7 @@ const CASE_FAN_ON: [&str; 5] = ["lid", "back", "left", "right", "front"];
 const CASE_PLUG_ON: [&str; 5] = ["none", "back", "left", "right", "front"];
 
 fn defaults() -> Opts {
-    Opts { w: 100.0, d: 80.0, h: 50.0, inner: false, t: 3.0, finger: 9.0, kerf: 0.1, kind: "closed".into(), nx: 1.0, ny: 2.0, overhang: 5.0, shelves: 2.0, radius: 15.0, sides: 6.0, tool: 0.0, rows: 3.0, cols: 2.0, cells: String::new(), rowsz: Vec::new(), colsz: Vec::new(), top: "none".into(), toph: 40.0, drx: 1.0, dry: 1.0, base: "none".into(), baseh: 15.0, magnet: 0.0, labels: String::new(), label_font: crate::textshape::SINGLE_LINE_FONT.into(), label_bold: false, label_h: 10.0, label_inner: "engrave".into(), hang: 0.0, grip: "slot".into(), knob: 4.0, stack: false, cable: 0.0, lip: 0.0, lid_text: String::new(), lid_h: 15.0, lid_at: "lid".into(), fit: false, pat: "none".into(), pat_on: "ends".into(), pat_size: 12.0, pat_web: 3.0, pat_mid: true, pat_own: Vec::new(), ins_cols: 1.0, ins_rows: 1.0, ins_h: 0.0, ins_what: "cells".into(), rack: [8.5, 4.0, 0.0], cells_own: Default::default(), lift_size: "none".into(), lift: LiftOpts::default(), side_grip: "none".into(), lock: 0.0, lid_grip: "none".into(), card: false, dr_gap: 1.0, dr_front: "double".into(), win: false, win_rim: 15.0, file_low: 35.0, file_cut: "curve".into(), file_grip: true, bin_low: 50.0, bin_cut: "straight".into(), chest_lid: 40.0, case: CaseOpts::default(), caddy: CaddyOpts::default(), steps: StepOpts::default() }
+    Opts { w: 100.0, d: 80.0, h: 50.0, inner: false, t: 3.0, finger: 9.0, kerf: 0.1, kind: "closed".into(), nx: 1.0, ny: 2.0, overhang: 5.0, shelves: 2.0, radius: 15.0, sides: 6.0, tool: 0.0, rows: 3.0, cols: 2.0, cells: String::new(), rowsz: Vec::new(), colsz: Vec::new(), top: "none".into(), toph: 40.0, drx: 1.0, dry: 1.0, base: "none".into(), baseh: 15.0, magnet: 0.0, labels: String::new(), label_font: crate::textshape::SINGLE_LINE_FONT.into(), label_bold: false, label_h: 10.0, label_inner: "engrave".into(), hang: 0.0, grip: "slot".into(), knob: 4.0, stack: false, cable: 0.0, lip: 0.0, lid_text: String::new(), lid_h: 15.0, lid_at: "lid".into(), fit: false, pat: "none".into(), pat_on: "ends".into(), pat_size: 12.0, pat_web: 3.0, pat_mid: true, pat_own: Vec::new(), ins_cols: 1.0, ins_rows: 1.0, ins_h: 0.0, ins_what: "cells".into(), rack: [8.5, 4.0, 0.0], cells_own: Default::default(), lift_size: "none".into(), lift: LiftOpts::default(), side_grip: "none".into(), lock: 0.0, lid_grip: "none".into(), card: false, dr_gap: 1.0, dr_front: "double".into(), win: false, win_rim: 15.0, file_low: 35.0, file_cut: "curve".into(), file_grip: true, bin_low: 50.0, bin_cut: "straight".into(), chest_lid: 40.0, case: CaseOpts::default(), caddy: CaddyOpts::default(), steps: StepOpts::default(), feeder: FeederOpts::default() }
 }
 
 pub struct BoxGen {
@@ -293,6 +297,11 @@ impl Opts {
         for (v, d) in c.cols.iter_mut().zip(z.cols) {
             *v = whole(*v, 1.0, 12.0, d);
         }
+        let (c, z) = (&mut o.feeder, FeederOpts::default());
+        c.cols = whole(c.cols, 1.0, 6.0, z.cols);
+        for (v, lo, hi, d) in [(&mut c.tray, 10.0, 300.0, z.tray), (&mut c.lip, 5.0, 300.0, z.lip), (&mut c.gap, 5.0, 150.0, z.gap), (&mut c.angle, 20.0, 50.0, z.angle)] {
+            *v = if v.is_finite() { v.clamp(lo, hi) } else { d };
+        }
         if !FILE_CUTS.contains(&o.bin_cut.as_str()) {
             o.bin_cut = "straight".into();
         }
@@ -423,7 +432,7 @@ impl Opts {
             base: self.has_base().then(|| self.base.clone()),
             baseh: self.has_base().then_some(self.baseh),
             magnet: (self.kind == "kit").then_some(self.magnet),
-            hang: (self.kind == "kit" || self.kind == "bin" || BASE_KINDS.contains(&self.kind.as_str())).then_some(self.hang),
+            hang: (self.kind == "kit" || self.kind == "bin" || self.kind == "feeder" || BASE_KINDS.contains(&self.kind.as_str())).then_some(self.hang),
             cable: (self.kind == "kit").then_some(self.cable),
             lip: (self.kind == "kit").then_some(self.lip),
             stack: (((self.kind == "kit" && self.top == "none") || matches!(self.kind.as_str(), "open" | "handle")) && self.stack && self.base == "none").then_some(true),
@@ -475,6 +484,7 @@ impl Opts {
             case: (self.kind == "case").then(|| self.case.clone()),
             caddy: (self.kind == "caddy").then(|| self.caddy.clone()),
             steps: (self.kind == "steps").then(|| self.steps.clone()),
+            feeder: (self.kind == "feeder").then(|| self.feeder.clone()),
             // Gravur auf einer gemusterten Platte: dort einen Streifen für die Schrift freilassen (Schrift + Rand)
             pattern_keep: self.pattern_on().and_then(|_| (!self.lid_text.trim().is_empty()).then(|| engrave_target(self)).flatten()).map(|(_, n)| (n.to_string(), self.lid_h + 6.0)),
         }
@@ -618,7 +628,7 @@ fn fit_build(b: &Opts, c: &Ctx) -> Out {
 }
 
 /// Kisten mit abnehmbarem Deckel (lidOuter) und die Griffe dafür
-const GRIP_LIDS: [&str; 4] = ["lidbox", "traylid", "pulltop", "flex"];
+const GRIP_LIDS: [&str; 5] = ["lidbox", "traylid", "pulltop", "flex", "feeder"];
 const LID_GRIPS: [&str; 3] = ["none", "hole", "bar"];
 /// loser Einsatz: Fächer oder Löcher (Texte box.insWhat.*)
 const INS_WHATS: [&str; 2] = ["cells", "holes"];
@@ -767,11 +777,12 @@ const LID_KINDS: [(&str, &str); 11] = [
 
 /// Kistenarten, deren Vorderwand mit der Laser-Seite außen liegt (geprüft im Test), und deren Name; Schrank, Baukasten
 /// und Buchbox haben die Beschriftung der Schubladen, das Regal ist vorne offen, die Laterne vorne fast ganz Fenster
-const FRONT_KINDS: [(&str, &str); 24] = [
+const FRONT_KINDS: [(&str, &str); 25] = [
     ("closed", "front"), ("open", "front"), ("handle", "front"), ("planter", "front"), ("scoop", "front"), ("lidbox", "front"),
     ("pulltop", "front"), ("slide", "front"), ("hingetop", "front"), ("hingeduo", "front"), ("tray", "front"), ("traylid", "front"),
     ("jewel", "front"), ("drawer", "blende"), ("coin", "front"), ("tissue", "front"), ("bird", "front"), ("dice", "front"),
     ("file", "front"), ("bin", "front"), ("chest", "front"), ("case", "front"), ("caddy", "front"), ("steps", "front"),
+    ("feeder", "feedFront"),
 ];
 const ENGRAVE_AT: [&str; 2] = ["lid", "front"];
 
@@ -1012,6 +1023,57 @@ fn step_example(o: &mut Opts, name: &str) {
     }
 }
 
+/// fertiger Spender: Maße, Kammern und Rampe, Material wie eingestellt
+fn feed_example(o: &mut Opts, name: &str) {
+    o.inner = false;
+    let z = |cols, tray, lip, gap, angle| FeederOpts { cols, tray, lip, gap, angle, lid: true };
+    match name {
+        "sweets" => {
+            (o.w, o.d, o.h) = (100.0, 150.0, 190.0);
+            o.feeder = z(1.0, 45.0, 28.0, 35.0, 35.0);
+        }
+        "screws" => {
+            (o.w, o.d, o.h) = (240.0, 130.0, 160.0);
+            o.feeder = z(4.0, 45.0, 28.0, 25.0, 40.0);
+        }
+        // Mignonzellen (14,5 × 50,5 mm) liegen quer und rollen nach vorne
+        _ => {
+            (o.w, o.d, o.h) = (53.0 + 2.0 * o.t, 110.0, 160.0);
+            o.feeder = z(1.0, 35.0, 28.0, 22.0, 25.0);
+        }
+    }
+}
+
+/// Spender: Beispiele, Kammern, Schale, Öffnung, Rampe, Deckel
+fn feed_fields(ui: &mut egui::Ui, tx: &crate::texts::Texts, o: &mut Opts) {
+    super::form::card(ui, tx, "feeder");
+    let pickd = super::form::wide(ui, "feed-examples", |ui| {
+        ui.add_space(2.0);
+        ui.label(egui::RichText::new(tx.t("box.ex")).size(11.5));
+        ui.horizontal_wrapped(|ui| FEED_EXAMPLES.into_iter().filter(|e| ui.button(tx.t(&format!("box.feedEx.{e}"))).on_hover_text(tx.t("box.feedExTip")).clicked()).last()).inner
+    });
+    if let Some(e) = pickd {
+        feed_example(o, e);
+    }
+    let c = &mut o.feeder;
+    num(ui, tx.t("box.feedCols"), &mut c.cols, 1.0, 6.0, 1.0, "");
+    num(ui, tx.t("box.feedTray"), &mut c.tray, 10.0, 300.0, 1.0, "mm");
+    num(ui, tx.t("box.feedLip"), &mut c.lip, 5.0, 300.0, 1.0, "mm");
+    num(ui, tx.t("box.feedGap"), &mut c.gap, 5.0, 150.0, 1.0, "mm");
+    num(ui, tx.t("box.feedAngle"), &mut c.angle, 20.0, 50.0, 1.0, "°");
+    check(ui, tx.t("box.feedLid"), &mut c.lid);
+    let n = o.norm();
+    if valid_sizes(&n) {
+        let pl = feeder_plan(&n.calc());
+        hint(ui, tx.tv("box.feedInfo", &[("w", to_fixed(pl.cw, 1)), ("ml", to_fixed(pl.ml, 0))]));
+    }
+    hint(ui, tx.t("box.feedTip"));
+    num(ui, tx.t("box.hang"), &mut o.hang, 0.0, 16.0, 0.5, "mm");
+    if o.hang > 0.0 {
+        hint(ui, tx.t("box.hangTipBox"));
+    }
+}
+
 /// Stufen-Organizer: Beispiele, Reihen, Höhe vorne und Fächer je Reihe
 fn step_fields(ui: &mut egui::Ui, tx: &crate::texts::Texts, o: &mut Opts) {
     super::form::card(ui, tx, "steps");
@@ -1241,6 +1303,9 @@ fn valid_sizes(b: &Opts) -> bool {
             return false;
         }
     }
+    if ty == "feeder" && !feeder_plan(&b.calc()).ok {
+        return false;
+    }
     if ty == "steps" {
         // Fächer ab 10 mm breit und tief
         let pl = steps_plan(&b.calc());
@@ -1431,6 +1496,13 @@ impl Generator for BoxGen {
         for (i, v) in c.cols.iter_mut().enumerate() {
             take_num(&s, &format!("stepCols{}", i + 1), v, 1.0, 12.0);
         }
+        let c = &mut o.feeder;
+        for (k, v, lo, hi) in [("feedCols", &mut c.cols, 1.0, 6.0), ("feedTray", &mut c.tray, 10.0, 300.0), ("feedLip", &mut c.lip, 5.0, 300.0), ("feedGap", &mut c.gap, 5.0, 150.0), ("feedAngle", &mut c.angle, 20.0, 50.0)] {
+            take_num(&s, k, v, lo, hi);
+        }
+        if let Some(v) = s["feedLid"].as_bool() {
+            c.lid = v;
+        }
         let c = &mut o.caddy;
         take_enum(&s, "caddyGrip", &mut c.grip, &CADDY_GRIPS);
         take_num(&s, "caddyCols", &mut c.cols, 1.0, 8.0);
@@ -1483,7 +1555,7 @@ impl Generator for BoxGen {
             "caseScrew": o.case.screw, "caseBoard": o.case.board, "caseOwnX": o.case.own_x, "caseOwnY": o.case.own_y, "caseOwnD": o.case.own_d, "caseDx": o.case.dx, "caseDy": o.case.dy, "caseTurn": o.case.turn,
             "caseFan": o.case.fan, "caseFanOn": o.case.fan_on, "caseGrill": o.case.grill, "caseCables": o.case.cables, "caseCableD": o.case.cable_d, "caseCableOn": o.case.cable_on,
             "casePlugOn": o.case.plug_on, "casePlugW": o.case.plug_w, "casePlugH": o.case.plug_h, "casePlugX": o.case.plug_x, "casePlugZ": o.case.plug_z, "caseVents": o.case.vents,
-            "stepRows": o.steps.rows, "stepLow": o.steps.low, "stepCols1": o.steps.cols[0], "stepCols2": o.steps.cols[1], "stepCols3": o.steps.cols[2], "stepCols4": o.steps.cols[3], "stepCols5": o.steps.cols[4], "caddyGrip": o.caddy.grip, "caddyCols": o.caddy.cols, "caddyRows": o.caddy.rows, "caddyUp": o.caddy.up, "caddyRod": o.caddy.rod, "caddyPads": o.caddy.pads, "pattern": o.pat, "patternOn": o.pat_on, "patternSize": o.pat_size, "patternWeb": o.pat_web, "patternMid": o.pat_mid, "patternOwn": o.pat_own.iter().map(|q| [(q[0] * 1e4).round() / 1e4, (q[1] * 1e4).round() / 1e4]).collect::<Vec<_>>(),
+            "feedCols": o.feeder.cols, "feedTray": o.feeder.tray, "feedLip": o.feeder.lip, "feedGap": o.feeder.gap, "feedAngle": o.feeder.angle, "feedLid": o.feeder.lid, "stepRows": o.steps.rows, "stepLow": o.steps.low, "stepCols1": o.steps.cols[0], "stepCols2": o.steps.cols[1], "stepCols3": o.steps.cols[2], "stepCols4": o.steps.cols[3], "stepCols5": o.steps.cols[4], "caddyGrip": o.caddy.grip, "caddyCols": o.caddy.cols, "caddyRows": o.caddy.rows, "caddyUp": o.caddy.up, "caddyRod": o.caddy.rod, "caddyPads": o.caddy.pads, "pattern": o.pat, "patternOn": o.pat_on, "patternSize": o.pat_size, "patternWeb": o.pat_web, "patternMid": o.pat_mid, "patternOwn": o.pat_own.iter().map(|q| [(q[0] * 1e4).round() / 1e4, (q[1] * 1e4).round() / 1e4]).collect::<Vec<_>>(),
         });
         o.cells_own.save(&mut v);
         v.to_string()
@@ -1613,7 +1685,7 @@ impl Generator for BoxGen {
                 hint(ui, tx.t("box.windowTip"));
             }
         }
-        if GRIP_LIDS.contains(&k.as_str()) && !o.has_window() {
+        if GRIP_LIDS.contains(&k.as_str()) && !o.has_window() && (k != "feeder" || o.feeder.lid) {
             pick(ui, tx, "bx-lgrip", tx.t("box.lidGrip"), &mut o.lid_grip, &LID_GRIPS, "box.lidGrip.");
         }
         if SIDE_GRIP_KINDS.contains(&k.as_str()) {
@@ -1702,6 +1774,9 @@ impl Generator for BoxGen {
         }
         if k == "steps" {
             step_fields(ui, tx, o);
+        }
+        if k == "feeder" {
+            feed_fields(ui, tx, o);
         }
         if k == "caddy" {
             caddy_fields(ui, tx, o);
@@ -1831,9 +1906,13 @@ impl Generator for BoxGen {
         }
         let ps = if valid_sizes(&b) { Some(box_panels(&b.calc())).filter(|ps| valid_panels(&b, ps)) } else { None };
         let Some(ps) = ps else {
-            // Würfelturm: meist fehlt nur Höhe – sagen, wie viel (bei Innenmaßen ohne den Boden)
-            let need = if b.kind == "dice" { dice_min_height(&b.calc()) - if b.inner { b.t } else { 0.0 } } else { 0.0 };
-            let m = if need > b.h {
+            // Würfelturm und Spender: meist fehlt nur Höhe – sagen, wie viel (bei Innenmaßen ohne den Boden)
+            let floor = if b.inner { b.t } else { 0.0 };
+            let need = if b.kind == "dice" { dice_min_height(&b.calc()) - floor } else { 0.0 };
+            let feed = if b.kind == "feeder" && b.t > 0.0 { feeder_plan(&b.calc()).min_h - floor } else { 0.0 };
+            let m = if feed > b.h {
+                tx.tv("box.feedMinH", &[("h", js_num(feed))])
+            } else if need > b.h {
                 tx.tv("box.dice.minH", &[("h", js_num(need))])
             } else if b.tool > 0.67 * b.t {
                 tx.t("fbx.err.toolThick")
@@ -1860,9 +1939,11 @@ impl Generator for BoxGen {
         }
         let mut parts = panel_parts(&ps, &tx.t("box.title"), c.bed[0]);
         let mut warn = magnet_warn(&b, &ps, tx);
-        if (BASE_KINDS.contains(&b.kind.as_str()) || b.kind == "bin") && b.hang >= 3.0 {
+        if (BASE_KINDS.contains(&b.kind.as_str()) || matches!(b.kind.as_str(), "bin" | "feeder")) && b.hang >= 3.0 {
             let holes = |ps: &[Panel]| ps.iter().filter(|p| p.name == "back").map(|p| p.holes.as_ref().map_or(0, Vec::len)).sum::<usize>();
-            if holes(&ps).saturating_sub(holes(&box_panels(&Opts { hang: 0.0, ..b.clone() }.calc()))) < 2 {
+            // ohne Lochmuster zählen: neben den Schlüssellöchern fallen Löcher des Musters weg
+            let with = |hang: f64| holes(&box_panels(&Opts { hang, pat: "none".into(), ..b.clone() }.calc()));
+            if with(b.hang).saturating_sub(with(0.0)) < 2 {
                 warn.push(tx.t("box.hangSkipBox"));
             }
         }
@@ -2683,6 +2764,57 @@ mod tests {
         }
     }
 
+    /// the dispenser: saved, built, engraved at the front of the store, all examples fit, and too low says how high
+    #[test]
+    fn feeder_is_saved_and_built() {
+        let tx = Texts::new("de");
+        let mut g = BoxGen::default();
+        g.load(r#"{"type":"feeder","w":200,"d":140,"h":190,"feedCols":3,"feedTray":40,"feedLip":30,"feedGap":26,"feedAngle":38,"feedLid":false,"hang":8,"lidText":"SCHRAUBEN","lidH":10,"pattern":"circles","patternOn":"all"}"#);
+        let mut again = BoxGen::default();
+        again.load(&g.save());
+        assert_eq!(again.o.feeder, FeederOpts { cols: 3.0, tray: 40.0, lip: 30.0, gap: 26.0, angle: 38.0, lid: false });
+        assert_eq!(g.o.norm().calc().feeder, Some(again.o.feeder.clone()));
+        assert_eq!(Opts { kind: "tray".into(), ..g.o.clone() }.norm().calc().feeder, None);
+        let out = g.build(&ctx(&tx));
+        assert!(out.warn.is_empty(), "{:?}", out.warn);
+        assert_eq!(out.parts.len(), 5 + 1 + 1 + 2);
+        assert!(out.parts.iter().any(|p| p.lines.iter().any(|l| l.mode == "engrave")), "engraving at the front");
+        // a pattern next to the keyholes gives no false warning, also for the older kinds
+        for kind in ["closed", "open", "bin"] {
+            let mut g = BoxGen::default();
+            g.load(&format!(r#"{{"type":"{kind}","w":200,"d":140,"h":190,"hang":8,"pattern":"circles","patternOn":"all"}}"#));
+            assert!(g.build(&ctx(&tx)).warn.is_empty(), "{kind}");
+        }
+        for name in FEED_EXAMPLES {
+            for t in [3.0, 4.0, 6.0] {
+                for grip in LID_GRIPS {
+                    g.o = Opts { t, kind: "feeder".into(), lid_grip: grip.into(), ..defaults() };
+                    feed_example(&mut g.o, name);
+                    let out = g.build(&ctx(&tx));
+                    assert!(out.warn.is_empty() && !out.parts.is_empty(), "{name} {t} {grip}: {:?}", out.warn);
+                }
+            }
+        }
+        // batteries: 50.5 mm long, 14.5 mm thick
+        let pl = feeder_plan(&g.o.norm().calc());
+        assert!(pl.cw > 51.5 && pl.cw < 55.0 && g.o.feeder.gap > 1.4 * 14.5, "{}", pl.cw);
+        for (set, ok) in [(r#"{"type":"feeder"}"#, true), (r#"{"type":"feeder","feedCols":9}"#, true), (r#"{"type":"feeder","feedTray":60}"#, false), (r#"{"type":"feeder","w":30,"feedCols":6}"#, false)] {
+            let mut g = BoxGen::default();
+            g.load(set);
+            let out = g.build(&ctx(&tx));
+            assert_eq!((out.parts.is_empty(), out.warn.is_empty()), (!ok, ok), "{set}: {:?}", out.warn);
+        }
+        for inner in [false, true] {
+            let mut g = BoxGen::default();
+            g.load(&format!(r#"{{"type":"feeder","d":150,"h":60,"inner":{inner}}}"#));
+            let out = g.build(&ctx(&tx));
+            let h: f64 = out.warn[0].split("mindestens ").nth(1).unwrap().split(' ').next().unwrap().replace(',', ".").parse().unwrap();
+            assert!(h > 60.0 && out.parts.is_empty());
+            g.o.h = h;
+            assert!(!g.build(&ctx(&tx)).parts.is_empty(), "{inner} {h}");
+        }
+    }
+
     /// the organizer in steps: saved, built, engraved at the front, both examples fit, and too small says so
     #[test]
     fn steps_are_saved_and_built() {
@@ -3169,6 +3301,8 @@ mod tests {
         keys.extend(SIDE_GRIPS.iter().map(|k| format!("box.sideGrip.{k}")));
         keys.extend(["box.sideGrip", "box.sideGripTipIns", "box.sideGripTipBar", "box.sideGripSkip", "box.sideGripTray", "gen.3d.p.sideHandle"].map(String::from));
         keys.extend(["gen.sec.lift", "box.lift", "box.liftH", "box.liftGrip", "box.liftInfo", "box.liftTip", "box.liftTipKit", "box.liftTipHinge", "box.liftWhat", "box.liftSkip", "box.liftGripSkip", "gen.3d.p.ltBottom", "gen.3d.p.ltEnd", "gen.3d.p.ltSide", "gen.3d.p.ltDiv", "gen.3d.p.liftRail"].map(String::from));
+        keys.extend(FEED_EXAMPLES.iter().map(|k| format!("box.feedEx.{k}")));
+        keys.extend(["gen.sec.feeder", "gen.3d.p.feedRamp", "gen.3d.p.feedFront", "gen.3d.p.feedDiv", "box.feedExTip", "box.feedCols", "box.feedTray", "box.feedLip", "box.feedGap", "box.feedAngle", "box.feedLid", "box.feedInfo", "box.feedTip", "box.feedMinH"].map(String::from));
         keys.extend(STEP_EXAMPLES.iter().map(|k| format!("box.stepEx.{k}")));
         keys.extend(["gen.sec.steps", "gen.3d.p.stepWall", "gen.3d.p.stepDiv", "box.stepExTip", "box.stepRows", "box.stepLow", "box.stepCols1", "box.stepCols", "box.stepInfo", "box.stepTip"].map(String::from));
         keys.extend(["gen.sec.caddy", "gen.3d.p.caddyBoard", "gen.3d.p.gripPad", "gen.3d.p.caddyRod", "box.caddyExTip", "box.caddyGrip", "box.caddyUp", "box.caddyRod", "box.caddyPads", "box.caddyCols", "box.caddyRows", "box.caddyCell", "box.caddyRodTip", "box.caddyBottles", "box.caddyTip"].map(String::from));

@@ -21,7 +21,7 @@ Die Bilder zeigen den aktuellen Entwicklungsstand.
   Strecken, Ecken- und Versatz-Werkzeuge
 - Formen-Bibliothek, QR-Codes, Strichcodes, Seriennummern und variabler Text
 - Mehrere Betten pro Projekt (wie Druckplatten im Slicer), jedes mit eigener Maschinenart
-- **Generatoren:** Boxen mit Fingerzinken (33 Arten – vom Schrank mit Schubladen und Türen bis zu Schatzkiste,
+- **Generatoren:** Boxen mit Fingerzinken (34 Arten – vom Schrank mit Schubladen und Türen bis zu Schatzkiste,
   Sichtlagerkasten, Elektronik-Gehäuse und Flaschenträger), Puzzles, Deko-Aufsteller für 14 Anlässe mit eigenen Namen, Schicht-Anhänger,
   Deko-Anhänger für jede Jahreszeit
   (Weihnachten, Ostern, Halloween, Frühling, Sommer, Herbst, Liebe – auch zweilagig mit Landschaft),

@@ -157,6 +157,9 @@ pub struct BoxOptions {
     /// Stufen-Organizer: Reihen und Fächer (fehlt: Vorgaben)
     #[serde(default)]
     pub steps: Option<StepOpts>,
+    /// Spender: Kammern, Schale, Rampe (fehlt: Vorgaben)
+    #[serde(default)]
+    pub feeder: Option<FeederOpts>,
     /// Tablett zum Herausnehmen als zweite Etage (fehlt: keins)
     #[serde(default)]
     pub lift: Option<LiftOpts>,
@@ -268,7 +271,7 @@ fn drawer_grip(o: &BoxOptions, w: f64, h: f64, t: f64) -> Option<(f64, f64, bool
     }
 }
 
-const BOX_TYPES: [&str; 33] = ["kit", "closed", "open", "lidbox", "slide", "tray", "traylid", "handle", "drawer", "shelf", "flex", "flexcup", "lantern", "coin", "tissue", "bird", "planter", "scoop", "hex", "dice", "cabinet", "pulltop", "hingetop", "hingeduo", "jewel", "money", "slidebook", "file", "bin", "chest", "case", "caddy", "steps"];
+const BOX_TYPES: [&str; 34] = ["kit", "closed", "open", "lidbox", "slide", "tray", "traylid", "handle", "drawer", "shelf", "flex", "flexcup", "lantern", "coin", "tissue", "bird", "planter", "scoop", "hex", "dice", "cabinet", "pulltop", "hingetop", "hingeduo", "jewel", "money", "slidebook", "file", "bin", "chest", "case", "caddy", "steps", "feeder"];
 const LIDDED: [&str; 5] = ["closed", "lantern", "coin", "tissue", "bird"];
 const HINGED: [&str; 3] = ["hingetop", "hingeduo", "jewel"];
 
@@ -539,7 +542,7 @@ pub fn pattern_spots(ty: &str) -> (bool, bool) {
     match ty {
         "closed" | "hingetop" | "hingeduo" | "jewel" | "coin" | "lidbox" | "traylid" | "pulltop" | "tissue" | "lantern" | "hex" | "kit" | "shelf" | "cabinet" | "chest" | "case" => (true, true),
         "slide" | "flex" | "drawer" => (true, false),
-        "open" | "handle" | "planter" | "scoop" | "tray" | "bird" | "dice" | "file" | "bin" | "caddy" | "steps" => (false, true),
+        "open" | "handle" | "planter" | "scoop" | "tray" | "bird" | "dice" | "file" | "bin" | "caddy" | "steps" | "feeder" => (false, true),
         _ => (false, false),
     }
 }
@@ -652,7 +655,7 @@ fn add_pattern(ps: &mut [Panel], o: &BoxOptions) {
             holes.retain(|h| clear_inside(&pn.pts, h, web));
         }
         // schräg geschnittene Seiten: kein Loch reicht über die Schräge
-        if matches!(ty.as_str(), "file" | "bin" | "caddy" | "steps") && matches!(n, "left" | "right") {
+        if matches!(ty.as_str(), "file" | "bin" | "caddy" | "steps" | "feeder") && matches!(n, "left" | "right") {
             holes.retain(|h| clear_inside(&pn.pts, h, web));
         }
         // Deckel aus zwei Platten: nur Löcher, die auch ganz in der Innenplatte liegen, und die dort auch hinein
@@ -850,6 +853,9 @@ fn raw_panels(o: &BoxOptions) -> Vec<Panel> {
     }
     if ty == "steps" {
         return steps_panels(o);
+    }
+    if ty == "feeder" {
+        return feeder_panels(o);
     }
     if ty == "shelf" {
         let (w, d, h) = outer_size(o);
@@ -1443,7 +1449,12 @@ fn add_lid_grip(panels: &mut Vec<Panel>, o: &BoxOptions, t: f64) {
                 return;
             }
             for pn in panels.iter_mut().filter(|p| p.name == "lidOuter" || p.name == "lidInner") {
-                let (cx, cy) = (pn.w / 2.0, pn.h / 2.0);
+                // beim Spender liegt die Innenplatte nicht mittig: das Loch kommt trotzdem genau unter das der Deckelplatte
+                let off = |k: usize, c: f64, half: f64| match pn.at {
+                    Some(a) if (at.o[k] + half - a.o[k] - c).abs() > 1e-6 => at.o[k] + half - a.o[k],
+                    _ => c,
+                };
+                let (cx, cy) = (off(0, pn.w / 2.0, lw / 2.0), off(1, pn.h / 2.0, ld / 2.0));
                 pn.holes.get_or_insert_with(Vec::new).push(circle(cx, cy, r, 48));
             }
         }
@@ -2861,6 +2872,158 @@ pub fn steps_plan(o: &BoxOptions) -> StepPlan {
     StepPlan { rows, depth: (d - 2.0 * t - (n - 1) as f64 * t) / n as f64 }
 }
 
+/// Spender: Vorrat oben, schräge Rampe, vorne eine Schale zum Herausnehmen
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct FeederOpts {
+    /// Kammern nebeneinander (1 … 6)
+    pub cols: f64,
+    /// Tiefe der Schale vorne, innen (mm)
+    pub tray: f64,
+    /// Höhe der Front (mm über dem Tisch)
+    pub lip: f64,
+    /// lichte Öffnung zwischen Rampe und Vorderwand des Vorrats (mm)
+    pub gap: f64,
+    /// Neigung der Rampe in Grad (20 … 50)
+    pub angle: f64,
+    /// Deckel zum Abheben
+    pub lid: bool,
+}
+impl Default for FeederOpts {
+    fn default() -> Self {
+        FeederOpts { cols: 1.0, tray: 25.0, lip: 15.0, gap: 18.0, angle: 30.0, lid: true }
+    }
+}
+/// Maße des Spenders; Höhen über dem Tisch, Tiefen ab der Vorderkante
+pub struct FeederPlan {
+    pub cols: usize,
+    /// Breite einer Kammer
+    pub cw: f64,
+    /// Inhalt einer Kammer (ml), ohne Schale
+    pub ml: f64,
+    /// so hoch muss die Kiste außen mindestens sein
+    pub min_h: f64,
+    /// passt alles?
+    pub ok: bool,
+    /// Vorderseite der Vorratswand, davor Holz der Seiten für deren Schlitze
+    wall: f64,
+    edge: f64,
+    lip: f64,
+    tan: f64,
+    cos: f64,
+    /// Unterkante der Vorratswand, Oberkante der Trennwände
+    low: f64,
+    top: f64,
+}
+impl FeederPlan {
+    /// Mittellinie der Rampe bei der Tiefe y
+    fn mid(&self, y: f64, t: f64) -> f64 {
+        1.5 * t + 0.3 + (y - self.wall) * self.tan
+    }
+    /// Oberseite der Rampe bei der Tiefe y
+    fn over(&self, y: f64, t: f64) -> f64 {
+        self.mid(y, t) + t / 2.0 / self.cos
+    }
+}
+pub fn feeder_plan(o: &BoxOptions) -> FeederPlan {
+    let (k, z) = (o.feeder.clone().unwrap_or_default(), FeederOpts::default());
+    let t = mx(0.1, o.t);
+    let (w, d, h) = outer_size(o);
+    let num = |v: f64, lo: f64, hi: f64, d: f64| if v.is_finite() { v.clamp(lo, hi) } else { d };
+    let cols = js_round(num(k.cols, 1.0, 6.0, 1.0));
+    let a = num(k.angle, 20.0, 50.0, z.angle) * PI / 180.0;
+    let wall = t + num(k.tray, 10.0, 300.0, z.tray);
+    let mut pl = FeederPlan {
+        cols: cols as usize,
+        cw: (w - 2.0 * t - (cols - 1.0) * t) / cols,
+        ml: 0.0,
+        min_h: 0.0,
+        ok: false,
+        wall,
+        edge: wall - mx(t, 5.0),
+        lip: 0.0,
+        tan: jsmath::tan(a),
+        cos: cos(a),
+        low: 0.0,
+        top: if k.lid { h - t - 0.2 } else { h },
+    };
+    pl.low = pl.over(wall + t, t) + num(k.gap, 5.0, 150.0, z.gap) / pl.cos;
+    // die Front braucht Platz für ihre Zinken; höher als die Öffnung nur, wenn es nicht anders geht
+    pl.lip = mx(mn(num(k.lip, 5.0, 300.0, z.lip), pl.low), mx(4.0 * t + 2.0, 0.1 * h));
+    let back = pl.over(d - t, t);
+    pl.min_h = mx(pl.low + mx(4.0 * t + 2.0, 14.0), back + mx(3.0 * t, 8.0) + (h - pl.top)).ceil();
+    let room = d - 2.0 * t - (wall + t);
+    pl.ok = pl.cw >= 10.0 && room >= 10.0 && h >= pl.min_h - 1e-9 && pl.lip < 0.9 * h && pl.edge > t;
+    let depth = room + t;
+    pl.ml = mx(0.0, depth * (pl.top - (pl.over(wall + t, t) + back) / 2.0) * pl.cw / 1000.0);
+    pl
+}
+
+fn feeder_panels(o: &BoxOptions) -> Vec<Panel> {
+    let pl = feeder_plan(o);
+    let t = mx(0.1, o.t);
+    let f = mx(t, o.finger);
+    let (w, d, h) = outer_size(o);
+    // Gehäuse wie beim Sichtlagerkasten, die Seiten: hinter der Schale voll hoch, davor schräg zur Front hinunter
+    let body = BoxOptions { inner: false, w, d, h, kind: Some("bin".into()), file_low: Some(100.0 * pl.lip / h), file_cut: Some("straight".into()), hang: None, card_on: None, ..o.clone() };
+    let mut ps = raw_panels(&body);
+    if !pl.ok {
+        return ps;
+    }
+    let (s, lid) = (pl.wall, pl.top < h);
+    let (ramp, mut slots) = ramp_plate("feedRamp", p(d - t, pl.mid(d - t, t)), p(s, pl.mid(s, t)), w - 2.0 * t, t, f);
+    // Zapfen der Vorratswand in den Seiten
+    let hw = h - pl.low;
+    let (a, b) = (pl.low + 0.25 * hw, pl.low + 0.75 * hw);
+    slots.push(rect(s, a, s + t, b));
+    for name in ["left", "right"] {
+        let pn = find(&mut ps, name);
+        if let Some(i) = pn.pts.iter().position(|q| (q.x - (d - t)).abs() < 1e-6 && (q.y - h).abs() < 1e-6) {
+            pn.pts.splice(i + 1..i + 1, [p(pl.edge, h), p(pl.edge, mx(pl.lip, pl.low))]);
+        }
+        pn.holes = Some(slots.clone());
+    }
+    // Trennwände: stehen in der Schale auf dem Boden, dahinter auf der Rampe; mit der Vorratswand über Kreuz gesteckt
+    let xs: Vec<f64> = (1..pl.cols).map(|k| t + k as f64 * pl.cw + (k - 1) as f64 * t).collect();
+    let lap = (pl.low + pl.top) / 2.0;
+    let (r0, r1) = (pl.over(s, t) + 0.2, pl.over(d - t, t) + 0.2);
+    let ftab = (t + 0.3 * (pl.lip - t), t + 0.7 * (pl.lip - t));
+    let btab = (r1 + 0.3 * (pl.top - r1), r1 + 0.7 * (pl.top - r1));
+    find(&mut ps, "front").holes = Some(xs.iter().map(|&x| rect(x, ftab.0, x + t, ftab.1)).collect());
+    find(&mut ps, "back").holes = Some(xs.iter().map(|&x| rect(x, btab.0, x + t, btab.1)).collect());
+    let mut pts = vec![p(t, 0.0)];
+    for &x in &xs {
+        pts.extend([p(x, 0.0), p(x, lap - pl.low), p(x + t, lap - pl.low), p(x + t, 0.0)]);
+    }
+    pts.extend([p(w - t, 0.0), p(w - t, a - pl.low), p(w, a - pl.low), p(w, b - pl.low), p(w - t, b - pl.low), p(w - t, hw), p(t, hw), p(t, b - pl.low), p(0.0, b - pl.low), p(0.0, a - pl.low), p(t, a - pl.low)]);
+    ps.push(ramp);
+    for &x in &xs {
+        let side = [
+            p(t, t), p(s, t), p(s, r0), p(d - t, r1), p(d - t, btab.0), p(d, btab.0), p(d, btab.1), p(d - t, btab.1), p(d - t, pl.top), p(s + t, pl.top), p(s + t, lap), p(s, lap),
+            p(s, mx(pl.low, pl.lip)), p(t, pl.lip), p(t, ftab.1), p(0.0, ftab.1), p(0.0, ftab.0), p(t, ftab.0),
+        ];
+        ps.push(Panel { at: Some(along(x, 0.0, t)), ..panel("feedDiv", d, pl.top - t, side.iter().map(|q| p(q.x, q.y - t)).collect()) });
+    }
+    ps.push(Panel { at: Some(across(0.0, s, pl.low)), ..panel("feedFront", w, hw, pts) });
+    // Aufhängung: ein Schlüsselloch in der Mitte der ersten und der letzten Kammer, bei einer Kammer bei 1/4 und 3/4
+    if let Some(hd) = hang_of(o) {
+        let q = if pl.cols > 1 { pl.cw / 2.0 } else { pl.cw / 4.0 };
+        if q > hd / 2.0 + 3.0 {
+            for x in [t + q, w - t - q] {
+                keyhole(&mut ps, x, [r1, if lid { h - t } else { h }], d, t, hd, "back");
+            }
+        }
+    }
+    if lid {
+        let c = 0.2;
+        let (iw, id) = (w - 2.0 * t - 2.0 * c, d - 2.0 * t - s - 2.0 * c);
+        ps.push(Panel { at: Some(flat(0.0, pl.edge, h)), ..panel("lidOuter", w, d - pl.edge, rect(0.0, 0.0, w, d - pl.edge)) });
+        ps.push(Panel { at: Some(flat(t + c, s + t + c, h - t)), ..panel("lidInner", iw, id, rect(0.0, 0.0, iw, id)) });
+        add_lid_grip(&mut ps, o, t);
+    }
+    ps
+}
+
 fn steps_panels(o: &BoxOptions) -> Vec<Panel> {
     let pl = steps_plan(o);
     let t = mx(0.1, o.t);
@@ -3267,6 +3430,32 @@ pub fn dice_angle(o: &BoxOptions) -> f64 {
     dice_levels(t, d - 2.0 * t, h).deg
 }
 
+/// schräge Platte zwischen den Seitenwänden, Mittellinie von `pp` nach `q` (Seitenansicht), innen `wi` breit; dazu die
+/// Schlitze in den Seiten
+fn ramp_plate(name: &str, pp: Pt2, q: Pt2, wi: f64, t: f64, f: f64) -> (Panel, Vec<Vec<Pt2>>) {
+    let l = hypot2(q.x - pp.x, q.y - pp.y);
+    let (ux, uy) = ((q.x - pp.x) / l, (q.y - pp.y) / l);
+    let d0 = (t / 2.0) * (uy / ux).abs() + 0.25;
+    let lr = l - 2.0 * d0;
+    let tabs = tabs_on(lr, t, f);
+    let mut slots: Vec<Vec<Pt2>> = vec![];
+    for [a, b] in &tabs {
+        slots.push([[*a, -1.0], [*b, -1.0], [*b, 1.0], [*a, 1.0]].iter().map(|&[s, n]| p(pp.x + ux * (d0 + s) - uy * n * t / 2.0, pp.y + uy * (d0 + s) + ux * n * t / 2.0)).collect());
+    }
+    let mut pts = vec![p(0.0, t)];
+    for [a, b] in &tabs {
+        pts.extend([p(*a, t), p(*a, 0.0), p(*b, 0.0), p(*b, t)]);
+    }
+    pts.extend([p(lr, t), p(lr, t + wi)]);
+    for [a, b] in tabs.iter().rev() {
+        pts.extend([p(*b, t + wi), p(*b, wi + 2.0 * t), p(*a, wi + 2.0 * t), p(*a, t + wi)]);
+    }
+    pts.push(p(0.0, t + wi));
+    let sx = pp.x + ux * d0 + uy * t / 2.0;
+    let sz = pp.y + uy * d0 - ux * t / 2.0;
+    (Panel { at: Some(Place { o: [0.0, sx, sz], u: [0.0, ux, uy], v: EX, n: [0.0, -uy, ux] }), ..panel(name, lr, wi + 2.0 * t, pts) }, slots)
+}
+
 fn dice_ramps(panels: &mut [Panel], t: f64, f: f64) -> Vec<Panel> {
     let w = find(panels, "front").w;
     let (d, h) = {
@@ -3288,26 +3477,9 @@ fn dice_ramps(panels: &mut [Panel], t: f64, f: f64) -> Vec<Panel> {
         if mx(pp.y, q.y) + t / 2.0 > h - 2.0 {
             continue;
         }
-        let l = hypot2(q.x - pp.x, q.y - pp.y);
-        let (ux, uy) = ((q.x - pp.x) / l, (q.y - pp.y) / l);
-        let d0 = (t / 2.0) * (uy / ux).abs() + 0.25;
-        let lr = l - 2.0 * d0;
-        let tabs = tabs_on(lr, t, f);
-        for [a, b] in &tabs {
-            slots.push([[*a, -1.0], [*b, -1.0], [*b, 1.0], [*a, 1.0]].iter().map(|&[s, n]| p(pp.x + ux * (d0 + s) - uy * n * t / 2.0, pp.y + uy * (d0 + s) + ux * n * t / 2.0)).collect());
-        }
-        let mut pts = vec![p(0.0, t)];
-        for [a, b] in &tabs {
-            pts.extend([p(*a, t), p(*a, 0.0), p(*b, 0.0), p(*b, t)]);
-        }
-        pts.extend([p(lr, t), p(lr, t + wi)]);
-        for [a, b] in tabs.iter().rev() {
-            pts.extend([p(*b, t + wi), p(*b, wi + 2.0 * t), p(*a, wi + 2.0 * t), p(*a, t + wi)]);
-        }
-        pts.push(p(0.0, t + wi));
-        let sx = pp.x + ux * d0 + uy * t / 2.0;
-        let sz = pp.y + uy * d0 - ux * t / 2.0;
-        ramps.push(Panel { at: Some(Place { o: [0.0, sx, sz], u: [0.0, ux, uy], v: EX, n: [0.0, -uy, ux] }), ..panel("ramp", lr, wi + 2.0 * t, pts) });
+        let (ramp, sl) = ramp_plate("ramp", pp, q, wi, t, f);
+        slots.extend(sl);
+        ramps.push(ramp);
     }
     find(panels, "left").holes = Some(slots.clone());
     find(panels, "right").holes = Some(slots);
@@ -5454,6 +5626,83 @@ pub(crate) mod tests {
                 }
             }
         }
+    }
+
+    /// the dispenser: no two parts in the same place, every tab in a slot, the opening as wide as set, every chamber free
+    /// from the lid down to the tray and closed to its neighbour
+    #[test]
+    fn feeder_parts_fit_and_let_things_slide() {
+        for (cols, tray, lip, gap, angle, lid, grip, t, inner) in [
+            (1.0, 25.0, 15.0, 18.0, 30.0, true, "hole", 3.0, false),
+            (3.0, 40.0, 25.0, 25.0, 40.0, false, "none", 3.0, false),
+            (4.0, 30.0, 60.0, 12.0, 20.0, true, "bar", 4.0, true),
+            (2.0, 35.0, 5.0, 30.0, 50.0, true, "none", 6.0, false),
+        ] {
+            let o = BoxOptions { w: 200.0, d: 130.0, h: 170.0, inner, t, finger: 10.0, kind: Some("feeder".into()), lid_grip: Some(grip.into()), hang: Some(8.0),
+                feeder: Some(FeederOpts { cols, tray, lip, gap, angle, lid }), ..Default::default() };
+            let tag = format!("{cols} {gap} {angle} {t}");
+            let (w, d, h) = outer_size(&o);
+            let pl = feeder_plan(&o);
+            assert!(pl.ok && pl.ml > 0.0, "{tag}");
+            let ps = raw_panels(&o);
+            let count = |name: &str| ps.iter().filter(|p| p.name == name).count();
+            assert_eq!((count("feedRamp"), count("feedFront"), count("feedDiv"), count("lidOuter"), count("lidInner")), (1, 1, cols as usize - 1, lid as usize, lid as usize), "{tag}");
+            assert_eq!(ps.iter().find(|p| p.name == "back").unwrap().holes.iter().flatten().count(), cols as usize - 1 + 2, "{tag}: keyholes");
+            for pn in &ps {
+                assert!(pinched(&pn.pts).is_none(), "{tag}: {} pinched", pn.name);
+                assert!(pn.pts.iter().all(|q| q.x > -1e-9 && q.x < pn.w + 1e-9 && q.y > -1e-9 && q.y < pn.h + 1e-9), "{tag}: {}", pn.name);
+                // every slot lies in the wood of its plate, at least 1.5 mm from the edge
+                assert!(pn.holes.iter().flatten().all(|hl| clear_inside(&pn.pts, hl, 1.5)), "{tag}: slot at the edge of {}", pn.name);
+                let Some(at) = pn.at else { continue };
+                // … and something sits in it
+                if matches!(pn.name.as_str(), "left" | "right" | "front") {
+                    for hl in pn.holes.iter().flatten() {
+                        let m = hl.iter().fold([0.0; 2], |m, q| [m[0] + q.x / hl.len() as f64, m[1] + q.y / hl.len() as f64]);
+                        let q = [0, 1, 2].map(|k| at.o[k] + at.u[k] * m[0] + at.v[k] * m[1] + at.n[k] * t / 2.0);
+                        assert_eq!(owners_at(&ps, q, t).len(), 1, "{tag}: empty slot in {}", pn.name);
+                    }
+                }
+            }
+            // the clear opening: from the inner lower edge of the wall square to the ramp
+            let (y, z) = (pl.wall + t, pl.low);
+            assert!(((z - pl.over(y, t)) * pl.cos - gap).abs() < 1e-9, "{tag}");
+            for k in 0..75 {
+                let z = (h + t) * (k as f64 + 0.37) / 75.0;
+                for j in 0..90 {
+                    let y = d * (j as f64 + 0.37) / 90.0;
+                    for i in 0..110 {
+                        let x = w * (i as f64 + 0.37) / 110.0;
+                        let own = owners_at(&ps, [x, y, z], t);
+                        assert!(own.len() < 2, "{tag}: {:?} share {:?}", own.iter().map(|&i| &ps[i].name).collect::<Vec<_>>(), [x, y, z]);
+                        let cell = (x - t).rem_euclid(pl.cw + t);
+                        let within = x > t && x < w - t && y > t && y < d - t;
+                        let wall = y > pl.wall && y < pl.wall + t && z > pl.low;
+                        let floor = if y < pl.wall { t } else { pl.over(y, t) };
+                        if within && cell < pl.cw && !wall && z > floor && z < pl.top {
+                            assert!(own.is_empty(), "{tag}: {} in the way at {:?}", ps[own[0]].name, [x, y, z]);
+                        }
+                        // the wall between two chambers has no gap a thing could slip through (0.2 mm play above the ramp)
+                        let roof = if y < pl.wall { pl.lip } else { pl.top };
+                        if within && cell > pl.cw && z > floor + 0.3 && z < roof {
+                            assert_eq!(own.len(), 1, "{tag}: hole between the chambers at {:?}", [x, y, z]);
+                        }
+                    }
+                }
+            }
+            // both lid holes above each other
+            if grip == "hole" {
+                let mids: Vec<[f64; 2]> = ps.iter().filter(|p| p.name.starts_with("lid")).map(|p| { let (a, c) = (p.at.unwrap(), &p.holes.as_ref().unwrap()[0]); let n = c.len() as f64; [a.o[0] + c.iter().map(|q| q.x).sum::<f64>() / n, a.o[1] + c.iter().map(|q| q.y).sum::<f64>() / n] }).collect();
+                assert!((mids[0][0] - mids[1][0]).abs() < 1e-6 && (mids[0][1] - mids[1][1]).abs() < 1e-6, "{tag}: {mids:?}");
+            }
+        }
+        // too low: says how high it must be, and that height is enough
+        let low = BoxOptions { w: 100.0, d: 150.0, h: 60.0, t: 3.0, finger: 9.0, kind: Some("feeder".into()), ..Default::default() };
+        let need = feeder_plan(&low).min_h;
+        assert!(!feeder_plan(&low).ok && need > 60.0);
+        assert!(feeder_plan(&BoxOptions { h: need, ..low.clone() }).ok);
+        assert_eq!(raw_panels(&low).len(), 5);
+        let odd = BoxOptions { h: 200.0, feeder: Some(FeederOpts { cols: f64::NAN, tray: f64::NAN, lip: f64::NAN, gap: f64::NAN, angle: f64::NAN, lid: true }), ..low };
+        assert!(feeder_plan(&odd).ok);
     }
 
     /// the organizer in steps: every row higher than the one in front, no two parts in the same place, every tab in a
