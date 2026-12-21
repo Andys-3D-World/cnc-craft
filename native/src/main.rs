@@ -805,6 +805,8 @@ mod vfdtab;
 mod pintab;
 // Position & Job: Rahmen abfahren, Auftrag hier starten (wie src-ui/jobtoolw.rs)
 mod chkrun;
+mod jobcheck;
+mod checkwin;
 mod cmdgate;
 mod connhelp;
 mod demojob;

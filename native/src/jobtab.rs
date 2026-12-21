@@ -69,6 +69,12 @@ impl App {
         if row(ui, &mut self.icons, "play", &t, true).on_hover_text(self.tx.t("rp.simulateTip")).clicked() {
             shown = self.simulate_gcode();
         }
+        if crate::checkwin::checked(mode) {
+            let t = self.tx.t("jc.btn");
+            if row(ui, &mut self.icons, "check", &t, true).on_hover_text(self.tx.t("jc.btnTip")).clicked() {
+                shown.lines = self.check_design();
+            }
+        }
         let t = self.tx.t("cost.button");
         if row(ui, &mut self.icons, "cost", &t, true).on_hover_text(self.tx.t("cost.tip")).clicked() {
             self.cost_open();

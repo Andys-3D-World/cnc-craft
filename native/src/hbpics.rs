@@ -68,6 +68,7 @@ static PICS: &[(&str, Pic)] = &[
     ("twosided", Pic::Art(150.0, include_str!("hbart/twosided.svg"), &[(108.0, 130.0, "two.front"), (532.0, 130.0, "two.back")])),
     ("rotary", Pic::Art(142.0, include_str!("hbart/rotary.svg"), &[])),
     ("lathe", Pic::Art(156.0, include_str!("hbart/lathe.svg"), &[])),
+    ("jobcheck", Pic::Art(150.0, include_str!("hbart/jobcheck.svg"), &[(80.0, 130.0, "jc.pic.1"), (240.0, 130.0, "jc.pic.2"), (400.0, 130.0, "jc.pic.3"), (560.0, 130.0, "jc.pic.4")])),
     ("zero", Pic::Art(184.0, include_str!("hbart/zero.svg"), &[])),
     ("probe", Pic::Art(178.0, include_str!("hbart/probe.svg"), &[(109.0, 158.0, "pr.plateTitle"), (356.0, 158.0, "xyp.kind.outer"), (536.0, 158.0, "xyp.kind.hole")])),
     ("heightmap", Pic::Art(176.0, include_str!("hbart/heightmap.svg"), &[])),

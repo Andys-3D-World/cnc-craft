@@ -125,6 +125,7 @@ impl App {
                 self.log(w);
             }
         }
+        self.check_job(&name, &t, false, vec![], vec![]);
         self.on_job_loaded(&name, &t);
         true
     }

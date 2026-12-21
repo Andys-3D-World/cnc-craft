@@ -4,6 +4,7 @@
 //! - „Start“ prüft (run.rs), liest dabei `$$` ohne zu warten und zeigt danach die Start-Checkliste. Die Liste ist ein
 //!   gewöhnliches Fenster, kein sperrendes: Stopp und Trennen bleiben erreichbar und beenden den Start.
 //! Nicht an einer echten Maschine ausprobiert.
+use crate::checkwin::Gate;
 use crate::gcode::{self, Job};
 use crate::run::{self, LoadIn, Pending, Phase};
 use crate::settings::Settings;
@@ -63,7 +64,8 @@ impl App {
         self.log_all(out);
         if let Some(t) = loaded {
             self.built_now(print, text.clone(), first);
-            self.sg.nut = self.runner.job.as_ref().map(|j| (j.id, made.nut));
+            self.sg.nut = self.runner.job.as_ref().map(|j| (j.id, made.nut.clone()));
+            self.check_job(&name, &t, true, made.warnings, made.nut);
             self.two_job_loaded();
             self.on_job_loaded(&name, &t);
             self.st.page = crate::shell::Page::Sim;
@@ -191,13 +193,21 @@ impl App {
             Some(Pending { phase: Phase::Checklist { .. }, .. }) => vec![],
             _ => return,
         };
+        let gate = self.check_gate();
+        if matches!(gate, Gate::Running(_)) {
+            ctx.request_repaint_after(Duration::from_millis(200));
+        }
         let tx = &self.tx;
         let Some(Pending { phase: Phase::Checklist { kind, ticks }, job, .. }) = self.runner.pending.as_mut() else { return };
         let items = run::checklist_items(kind);
-        let nut = self.sg.nut.as_ref().filter(|n| n.0 == *job).map(|n| n.1.as_slice()).unwrap_or_default();
+        // die Spannmutter steht mit im Ergebnis der Prüfung; bis es da ist, hier
+        let known = matches!(gate, Gate::Found { .. } | Gate::Clean);
+        let nut = self.sg.nut.as_ref().filter(|n| n.0 == *job && !known).map(|n| n.1.as_slice()).unwrap_or_default();
         let off_id = egui::Id::unique("nat-start-checklist-off");
         let mut off: bool = ctx.data(|d| d.get_temp(off_id)).unwrap_or(false);
-        let (mut open, mut go, mut cancel) = (true, false, false);
+        let (mut open, mut go, mut cancel, mut view) = (true, false, false, false);
+        let check = self.sg.check.as_mut().filter(|c| c.job == Some(*job));
+        let (mut ack, report) = check.as_ref().map_or((false, None), |c| (c.ack, c.report.as_ref()));
         crate::theme::window(tx.t(&format!("scl.title.{kind}")))
             .id(egui::Id::unique("nat-start-checklist"))
             .open(&mut open)
@@ -222,6 +232,10 @@ impl App {
                     ui.add(egui::Label::new(egui::RichText::new(format!("⚠ {w}")).color(crate::theme::DANGER)).wrap());
                     ui.add_space(4.0);
                 }
+                if gate != Gate::Unknown {
+                    view = crate::checkwin::start_row(ui, gate, &mut ack, report, tx);
+                    ui.add_space(6.0);
+                }
                 for (i, item) in items.iter().enumerate() {
                     if let Some(t) = ticks.get_mut(i) {
                         ui.checkbox(t, plain(&tx.t(&format!("scl.{kind}.{item}"))));
@@ -231,11 +245,17 @@ impl App {
                 ui.checkbox(&mut off, egui::RichText::new(plain(&tx.t("scl.off"))).size(11.0).color(crate::theme::MUTED));
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    let all = ticks.iter().all(|t| *t);
+                    let all = ticks.iter().all(|t| *t) && (ack || !gate.ask());
                     go = ui.add_enabled(all, egui::Button::new(tx.t("scl.start"))).clicked();
                     cancel = ui.button(tx.t("dlg.cancel")).clicked();
                 });
             });
+        if let Some(c) = check {
+            c.ack = ack;
+        }
+        if view {
+            self.check_show();
+        }
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             cancel = true;
         }

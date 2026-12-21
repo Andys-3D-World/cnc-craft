@@ -113,6 +113,11 @@ impl App {
                 "toMachine" => self.to_machine(),
                 "simulate" => self.job_act(ctx, "simulate"),
                 "saveGcode" => self.job_act(ctx, "gcodeSave"),
+                "jobcheck" => {
+                    for (_, l) in self.check_design() {
+                        self.log(l);
+                    }
+                }
                 "cost" => self.cost_open(),
                 "loadGcode" => self.load_gcode_file(),
                 "machines" => self.mw_open(false),

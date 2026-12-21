@@ -33,7 +33,7 @@ pub const STORE_KEY: &str = "sim";
 pub const SPEEDS: [f64; 9] = [1.0, 2.0, 5.0, 10.0, 25.0, 50.0, 100.0, 250.0, 1000.0];
 const DEFAULT_SPEED: f64 = 10.0;
 /// größte G-Code-Datei für die Simulation
-pub const MAX_TEXT: u64 = 64 * 1024 * 1024;
+pub(crate) const MAX_TEXT: u64 = 64 * 1024 * 1024;
 /// Endungen im Dateidialog und beim Hineinziehen auf diese Seite
 pub const EXTS: [&str; 7] = ["nc", "gcode", "gc", "ngc", "tap", "txt", "cnc"];
 const ROW_H: f32 = 17.0;
@@ -118,7 +118,7 @@ pub struct SimTab {
     scroll_to: Option<usize>,
     /// sichtbare Zeilen der Liste im letzten Bild
     visible: (usize, usize),
-    ctx: Option<egui::Context>,
+    pub(crate) ctx: Option<egui::Context>,
     /// Material zeigen (sonst nur Bahnen), wird gespeichert (cnc_craft_sim_material in der App)
     pub show_material: bool,
     /// eingetippte Dicke (leer = automatisch); gilt für die Sitzung
@@ -1574,19 +1574,71 @@ fn plate_for_sim(p: [f64; 5], own: bool, bed: [f64; 2]) -> [f64; 5] {
     [0.0, 0.0, bed[0], bed[1], p[4]]
 }
 
-impl App {
-    /// Materialabtrag für das aktuelle Programm neu aufsetzen (Fräse, Laser, Plasma – auch um die Drehachse)
-    pub(crate) fn sim_rebuild_carve(&mut self) {
-        self.sim.mat = Mat::default();
-        let Some(d) = self.sim.data.as_ref() else { return };
-        let mode = self.project.bed_mode(self.project.active).to_string();
-        let st = crate::settings::Settings::load();
-        let p = &*d.prog;
-        if p.x0.is_empty() {
-            return;
+/// Eigene Kopie von allem, was `simmatview::setup` außer dem Programm wissen will – darf in einen anderen Faden
+pub(crate) struct CarveIn {
+    pub mode: String,
+    pub tools: Vec<Value>,
+    tool_active: Option<usize>,
+    nut: crate::stickout::Nut,
+    tpls: Vec<String>,
+    skin_texts: [Vec<String>; 2],
+    plate: [f64; 5],
+    two_sided: Option<f64>,
+    layer_thick: Option<f64>,
+    cut_thick: Option<f64>,
+    cut_kerf: Option<f64>,
+    s_max: Option<f64>,
+    look: simmatview::Look,
+}
+impl CarveIn {
+    /// flache Platte ohne Einstellungen (Tests)
+    #[cfg(test)]
+    pub(crate) fn flat(mode: &str, tools: Vec<Value>, plate: [f64; 5]) -> CarveIn {
+        CarveIn { mode: mode.into(), tool_active: (!tools.is_empty()).then_some(0), tools, nut: Default::default(), tpls: vec![], skin_texts: Default::default(), plate, two_sided: None,
+            layer_thick: None, cut_thick: None, cut_kerf: None, s_max: Some(1000.0), look: simmatview::look(None, false) }
+    }
+    /// Zwiebelhaut: Materialdicke laut Programm
+    fn skin_stock(&self, text: &str) -> Option<f64> {
+        let comments: Vec<Value> = text.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l)).filter(|l| l.starts_with('(')).map(|l| json!(l)).collect();
+        if comments.is_empty() {
+            return None;
         }
-        let lines: Vec<&str> = d.text.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l)).collect();
-        let job = crate::gcode::Job { project: &self.project, settings: &st, tx: &self.tx, grbl: None };
+        crate::onionskin::skin_from_gcode(&comments, &self.skin_texts[0], &self.skin_texts[1]).get("stock").and_then(Value::as_f64)
+    }
+    /// Materialdicke, die der Nutzer angegeben hat (None = geraten)
+    pub(crate) fn thickness(&self, text: &str) -> Option<f64> {
+        self.two_sided.or(Some(self.plate[4]).filter(|t| *t > 0.0)).or_else(|| self.skin_stock(text))
+    }
+    pub(crate) fn s_max(&self) -> Option<f64> {
+        self.s_max
+    }
+    pub(crate) fn setup(&self, p: &Program, rot: Option<&simmatview::RotInfo>, text: &str) -> Option<simmatview::Setup> {
+        let lines: Vec<&str> = text.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l)).collect();
+        let inp = simmatview::SetupIn {
+            mode: &self.mode,
+            lines: &lines,
+            tool_lib: &self.tools,
+            tool_active: self.tool_active,
+            nut: self.nut.clone(),
+            tpls: &self.tpls,
+            plate: self.plate,
+            two_sided: self.two_sided,
+            skin_stock: self.skin_stock(text),
+            layer_thick: self.layer_thick,
+            cut_thick: self.cut_thick,
+            cut_kerf: self.cut_kerf,
+            s_max: self.s_max,
+            look: self.look.clone(),
+        };
+        simmatview::setup(p, rot, &inp)
+    }
+}
+
+impl App {
+    /// Was der Materialabtrag aus Einstellungen und Projekt braucht (Simulation und Prüfung vor dem Start, jobcheck.rs)
+    pub(crate) fn carve_in(&self, st: &crate::settings::Settings) -> CarveIn {
+        let mode = self.project.bed_mode(self.project.active).to_string();
+        let job = crate::gcode::Job { project: &self.project, settings: st, tx: &self.tx, grbl: None };
         let lib = job.libraries();
         let bed = self.project.active;
         let raw_plate = st.get(&format!("cnc_craft_stock_{mode}{}", if bed > 0 { format!("_bed{bed}") } else { String::new() }));
@@ -1602,35 +1654,35 @@ impl App {
         } else {
             None
         };
-        let comments: Vec<Value> = lines.iter().filter(|l| l.starts_with('(')).map(|l| json!(l)).collect();
-        let skin = if comments.is_empty() {
-            None
-        } else {
-            let sk = crate::onionskin::skin_from_gcode(&comments, &all_texts(&self.tx, "gc.skin"), &all_texts(&self.tx, "gc.skinCut"));
-            sk.get("stock").and_then(Value::as_f64)
-        };
-        let tpls: Vec<String> = ["gc.tool", "gc.toolChange"].iter().flat_map(|k| all_builtin(k)).map(|s| crate::jobtext::ascii(&s).to_lowercase()).collect();
         let num = |v: Option<&Value>| v.map(|v| crate::jobtext::js_number(Some(v)));
         let layer = lib.layer.and_then(|i| lib.layers.get(i));
         let cut = lib.cut.and_then(|i| lib.cuts.get(i));
-        let look = simmatview::look(st.get("cnc_craft_material_view").as_deref(), mode == "plasma");
-        let inp = simmatview::SetupIn {
-            mode: &mode,
-            lines: &lines,
-            tool_lib: &lib.tools,
-            tool_active: lib.tool,
-            nut: crate::stickout::load(&st),
-            tpls: &tpls,
+        CarveIn {
+            nut: crate::stickout::load(st),
+            tpls: ["gc.tool", "gc.toolChange"].iter().flat_map(|k| all_builtin(k)).map(|s| crate::jobtext::ascii(&s).to_lowercase()).collect(),
+            skin_texts: [all_texts(&self.tx, "gc.skin"), all_texts(&self.tx, "gc.skinCut")],
             plate,
             two_sided: two,
-            skin_stock: skin,
             layer_thick: num(layer.and_then(|l| l.get("thickness"))),
             cut_thick: num(cut.and_then(|c| c.get("thickness"))),
             cut_kerf: num(cut.and_then(|c| c.get("kerf"))),
             s_max: num(lib.laser.get("sMax")),
-            look,
-        };
-        let Some(setup) = simmatview::setup(p, d.rot.as_ref(), &inp) else { return };
+            look: simmatview::look(st.get("cnc_craft_material_view").as_deref(), mode == "plasma"),
+            tool_active: lib.tool,
+            tools: lib.tools,
+            mode,
+        }
+    }
+
+    /// Materialabtrag für das aktuelle Programm neu aufsetzen (Fräse, Laser, Plasma – auch um die Drehachse)
+    pub(crate) fn sim_rebuild_carve(&mut self) {
+        self.sim.mat = Mat::default();
+        let Some(d) = self.sim.data.as_ref() else { return };
+        let p = &*d.prog;
+        if p.x0.is_empty() {
+            return;
+        }
+        let Some(setup) = self.carve_in(&crate::settings::Settings::load()).setup(p, d.rot.as_ref(), &d.text) else { return };
         let over = parse_thick(&self.sim.thick_text);
         let thick = over.unwrap_or(setup.auto);
         let cp = Arc::new(simmatview::carve_prog(p, &d.text, d.rot.as_ref()));

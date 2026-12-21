@@ -32,6 +32,8 @@ enum What {
     Hand { go: Go, text: String, sure: bool },
     /// erstes Werkzeug holen (Platz)
     First { n: f64, text: String },
+    /// die Prüfung hat eine Gefahr gefunden oder läuft noch, und die Start-Checkliste (die das sonst zeigt) ist aus
+    Check { go: Go, hand: bool },
     /// trennen, obwohl etwas läuft
     Disconnect,
     /// falsches oder altes Bett eines geteilten Teils
@@ -54,6 +56,11 @@ pub struct StartUi {
     pub built: Option<Built>,
     /// Job und seine Hinweise, dass die Spannmutter ans Material kommen kann (stickout.rs)
     pub nut: Option<(u64, Vec<String>)>,
+    /// Prüfung des Auftrags (checkwin.rs) und ob ihr Fenster offen ist
+    pub check: Option<crate::checkwin::Check>,
+    pub check_open: bool,
+    /// Prüfung der Zeichnung auf Knopfdruck; das Fenster zeigt sie statt der des Jobs. Den Start kümmert sie nicht
+    pub check_free: Option<crate::checkwin::Check>,
     ask: Option<Ask>,
     pub demo: Option<Demo>,
     /// Ergebnis des Prüf-Laufs (chkrun.rs)
@@ -71,7 +78,7 @@ pub struct StartUi {
 impl StartUi {
     /// Maschine geht in den Hintergrund (slots.rs): offene Fragen und Berichte sind zu
     pub fn park(&mut self) {
-        (self.ask, self.report) = (None, None);
+        (self.ask, self.report, self.check_open) = (None, None, false);
     }
 }
 
@@ -205,6 +212,16 @@ impl App {
             }
             return;
         }
+        // Prüfung des Auftrags: ohne Start-Checkliste muss eine Gefahr hier bestätigt werden
+        let checklist = Settings::load().get(run::CHECKLIST_KEY);
+        if go == Go::Start {
+            self.check_need();
+            let ack = self.sg.check.as_ref().is_some_and(|c| c.ack);
+            if run::checklist(&mode, checklist.as_deref()).is_none() && self.check_gate().stops() && !ack {
+                self.ask_now(What::Check { go, hand });
+                return;
+            }
+        }
         // Werkzeugmagazin (magazine_allows): nur Fräse an einer GRBL-Steuerung; die Karte kennt keinen Werkzeugwechsel
         self.runner.rack_on = None;
         if matches!(go, Go::Start | Go::Resume(_)) && mode == "mill" && self.link.is_grbl() && !hand {
@@ -232,7 +249,6 @@ impl App {
             }
         }
         self.runner.conn_opts = self.conn_opts_now();
-        let checklist = Settings::load().get(run::CHECKLIST_KEY);
         let now = Instant::now();
         let out = match go {
             Go::Start => self.runner.click(&mut self.link, &print, checklist, now, &self.tx),
@@ -248,7 +264,9 @@ impl App {
         if crate::filedlg::take_refused() {
             self.log(self.tx.t("nat.dlg.motion"));
         }
+        self.check_poll();
         self.ask_frame(ctx);
+        self.check_window(ctx);
         if self.sg.split_ok && !self.two_asking() {
             self.sg.split_ok = false;
         }
@@ -326,6 +344,13 @@ impl App {
             }
             What::Hand { text, .. } => (t("mag.title"), text.clone(), vec![cancel(), (t("mag.byHand"), false)], 0),
             What::First { text, .. } => (t("mag.title"), text.clone(), vec![(t("dlg.cancel"), false), (t("mag.firstGet"), true)], 0),
+            What::Check { .. } => {
+                let g = self.check_gate();
+                if matches!(g, crate::checkwin::Gate::Running(_)) {
+                    ctx.request_repaint_after(Duration::from_millis(200));
+                }
+                (t("jc.title"), crate::checkwin::summary(g, &self.tx).0, vec![cancel(), (t("jc.view"), false), (t("jc.anyway"), false)], 0)
+            }
             What::Disconnect => (t("m.disconnect"), plain(&t("nat.disc.ask")), vec![cancel(), (t("m.disconnect"), false)], 0),
             What::Split { ask, .. } => (ask.title.clone(), ask.text.clone(), vec![cancel(), (ask.go.clone(), false)], 0),
         };
@@ -356,6 +381,16 @@ impl App {
             What::First { n, .. } => {
                 self.atc_manual("get", n, ctx);
                 self.sg.getting = self.tc.busy().then_some(n);
+            }
+            What::Check { go, hand } => {
+                if hit == 1 {
+                    self.check_show();
+                    return;
+                }
+                if let Some(c) = self.sg.check.as_mut() {
+                    c.ack = true;
+                }
+                self.go_from(go, hand);
             }
             What::Disconnect => self.disconnect_now(),
             What::Split { .. } => {

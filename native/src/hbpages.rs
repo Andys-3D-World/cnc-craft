@@ -104,6 +104,7 @@ pub const CHAPTERS: &[Chapter] = &[
             p("connect", "x:machines"),
             p("wifi", ""),
             p("jog", ""),
+            p("jobcheck", "x:jobcheck"),
             p("run", ""),
             p("probe", ""),
             p("toolchange", ""),

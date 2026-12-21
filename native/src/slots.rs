@@ -752,7 +752,7 @@ pub(crate) mod tests {
 
     impl T {
         /// Bilder mit verdecktem Fenster (hidden.rs), bis `done` gilt
-        fn until(&mut self, what: &str, done: impl Fn(&App) -> bool) {
+        pub(crate) fn until(&mut self, what: &str, done: impl Fn(&App) -> bool) {
             let t0 = Instant::now();
             loop {
                 let (app, ctx) = (&mut self.app, self.ctx.clone());
@@ -764,7 +764,7 @@ pub(crate) mod tests {
                 std::thread::sleep(Duration::from_millis(4));
             }
         }
-        fn run_for(&mut self, ms: u64) {
+        pub(crate) fn run_for(&mut self, ms: u64) {
             let t0 = Instant::now();
             self.until("time", |_| t0.elapsed() > Duration::from_millis(ms));
         }

@@ -10,7 +10,8 @@
 //!    `"scroll": 600` rollt die Felder links nach unten
 //!  - `{"bed": "mill"}` neues Bett dieser Art und dorthin, `{"bed": 1}` zurück zu Bett 1
 //!  - `{"nodes": "mandalaSet"}`, `{"wiring": {"board": …, "comp": …}}`, `{"material": "slate"}`, `{"image": "bild.png"}`,
-//!    `{"lathe": 0.7}` (3D, Stelle 0 … 1), `{"menu": "edit"}`, `{"manual": "boxkit"}` (Seite des Handbuchs), `{"window": "cost"}`,
+//!    `{"lathe": 0.7}` (3D, Stelle 0 … 1), `{"menu": "edit"}`, `{"manual": "boxkit"}` (Seite des Handbuchs), `{"window": "cost"}` oder
+//!    `"jobcheck"`,
 //!    `{"none": true}` (nichts ausgewählt)
 //!
 //! Hier wird nie verbunden, gesendet oder gestartet.
@@ -90,6 +91,8 @@ impl App {
             self.setup.look_wiring(w);
         } else if text("window") == Some("cost") {
             self.cost_open();
+        } else if text("window") == Some("jobcheck") {
+            self.check_design();
         } else if let Some(m) = text("material") {
             self.mat_set(m);
         } else if let Some(f) = text("image") {
