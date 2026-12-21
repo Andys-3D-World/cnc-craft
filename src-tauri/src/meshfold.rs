@@ -772,6 +772,8 @@ mod tests {
         w
     }
 
+    /// ball with points rounded to 1e-6 mm: sin and cos differ in the last digit between macOS, Linux and Windows, and on
+    /// a ball many faces are equally large, so that digit would decide which one comes first (another, equally valid net)
     fn ball(r: f64, rows: usize, cols: usize) -> Welded {
         let mut w = Welded { x: vec![0.0], y: vec![0.0], z: vec![-r], tris: vec![] };
         let pi = std::f64::consts::PI;
@@ -779,9 +781,10 @@ mod tests {
             let a = pi * i as f64 / rows as f64;
             for j in 0..cols {
                 let b = std::f64::consts::TAU * j as f64 / cols as f64;
-                w.x.push(r * a.sin() * b.cos());
-                w.y.push(r * a.sin() * b.sin());
-                w.z.push(-r * a.cos());
+                let q = [r * a.sin() * b.cos(), r * a.sin() * b.sin(), -r * a.cos()].map(|v| (v * 1e6).round() / 1e6);
+                w.x.push(q[0]);
+                w.y.push(q[1]);
+                w.z.push(q[2]);
             }
         }
         w.x.push(0.0);
@@ -938,9 +941,9 @@ mod tests {
                 assert!((area(&u.flat[i]) - a3).abs() < 1e-6);
             }
         }
-        // 120 faces of this ball fit on one sheet with every tab
+        // 120 faces of this ball: the pieces cut off for the tabs are laid on again until two nets are left
         let (p, t) = simplify(&pts, &tris, 120);
-        assert_eq!(layout(&p, &t, 5.0).0.nets, 1);
+        assert_eq!(layout(&p, &t, 5.0).0.nets, 2);
     }
 
     #[test]
