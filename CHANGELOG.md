@@ -4,6 +4,8 @@
 
 **New**
 - **Round-over bits and rounded edges** (issue #37). The tool library has a new type "Round-over bit" with diameter, radius, height of the rounding and tip diameter, for the usual bits with a flat tip as well as for pointed ones. Enter the sizes from the package: on pointed bits the rounding is often lower than the radius (12.7 mm, R 6.35, only 4 mm high), then the height counts. The picture of the bit, the simulation and the collision check show its real curve. Pointed bits cut decorative grooves with "On line". The new operation "Round the edge" (Object tab, "Tabs & more", "Add operation") rounds the outline of a part or the edge of a hole: the depth comes from the bit, and a suitable bit from the library is picked by itself. Without a round-over bit the shape is skipped with a warning. Not tried on a real machine yet.
+- **Simulation: from tool to tool** (issue #38). Two new buttons in the player jump to the previous and to the next tool of the job, and next to them stands which tool is in use, e.g. "2/3". "Resume from here" then starts exactly at that tool change, so the machine asks for the tool first. Useful when a job has to be stopped and changed halfway.
+- **Machine control on the simulation page** (issue #38). The column on the right now has "Connection", "Jog" and "Status & position" from the Machine tab, with the same checks. "Jog" and "Status & position" show up once a machine is connected. Every part, and the info box too, folds up with a click and stays that way. The job with Start, Pause and Stop is now at the very top and never scrolls away; below it you see the last message of the console. The arrow keys keep stepping through the simulation on this page and never move the machine. Tried with a simulated board only, not yet on a real machine.
 
 **Improved**
 - Simulation: the middle of a groove cut with a pointed V-bit is a straight line now, also close up. Where a chamfer or a rounding ends at the wall of a cut-out, the edge no longer looks torn, also when a pointed bit runs right along that wall.
@@ -11,6 +13,7 @@
 
 **Fixed**
 - **Licences checked from top to bottom.** The list of the built-in libraries (ⓘ → "Licences") only had the parts of the Mac version; 161 libraries that only the Windows and the Linux version use were missing and are now in it. Added as well: the exception that belongs to the licence of Open CASCADE (STEP import), the full text of the MPL-2.0, and a note that the QR codes are calculated after the library by Project Nayuki (MIT). Links to the source code of the STEP import work again. The Linux AppImage now has the licence text of every Ubuntu library inside it. All libraries, fonts and the GRBL firmware fit the GPL-3.0-or-later of CNC Craft; from now on making a release stops if a library with an unsuitable licence is added.
+- Machine tab, connecting over the network: the hint shows the search symbol now instead of an empty box.
 
 ## 0.6.7 Beta
 

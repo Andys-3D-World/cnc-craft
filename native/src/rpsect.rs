@@ -92,17 +92,30 @@ pub fn begin_page() {
     SEEN.with(|s| s.set(false));
 }
 
-/// Nach dem Trennen „Verbindung“ aufklappen, nicht gemerkt (rpwire.rs); jedes Bild gefragt
+/// „Verbindung“ auf der Simulations-Seite (simmach.rs): eigener Zustand, dort ist weniger Platz
+pub const SIM_CONN: &str = "sim.sec.conn";
+
+/// Nach dem Trennen „Verbindung“ aufklappen, nicht gemerkt (rpwire.rs); jedes Bild gefragt. In der Simulation klappt sie
+/// nach dem Verbinden zu: dann braucht man die Pfeile
 pub fn conn_seen(connected: bool) {
-    if WAS_CONNECTED.with(|w| w.replace(connected)) && !connected {
+    let was = WAS_CONNECTED.with(|w| w.replace(connected));
+    if was && !connected {
         set_open("rp.connection", true, false);
     }
+    if was != connected {
+        set_open(SIM_CONN, !connected, false);
+    }
+}
+
+/// Ist dieser Abschnitt offen?
+pub fn is_open(key: &str) -> bool {
+    with(|s| s.is_open(key))
 }
 
 // ------------------------------------------------------------------ Abschnitt
 
 /// Kleines Dreieck „▾“ vor der Überschrift, zu = nach rechts
-fn arrow(p: &egui::Painter, c: Pos2, k: f32, open: bool, col: Color32) {
+pub(crate) fn arrow(p: &egui::Painter, c: Pos2, k: f32, open: bool, col: Color32) {
     let pts = if open { [vec2(-3.4, -2.0), vec2(3.4, -2.0), vec2(0.0, 2.2)] } else { [vec2(-2.0, -3.4), vec2(2.2, 0.0), vec2(-2.0, 3.4)] };
     p.add(egui::Shape::convex_polygon(pts.iter().map(|v| c + *v * k).collect(), col, Stroke::NONE));
 }
@@ -173,7 +186,7 @@ pub fn card<R>(ui: &mut egui::Ui, body: impl FnOnce(&mut egui::Ui) -> R) -> R {
 }
 
 /// Abstände und Schrift der Felder in einem Abschnitt
-fn look(ui: &mut egui::Ui) {
+pub(crate) fn look(ui: &mut egui::Ui) {
     let s = ui.style_mut();
     s.spacing.item_spacing = vec2(6.0, 6.0);
     s.text_styles.insert(egui::TextStyle::Body, theme::font(ROW, W::Regular));
@@ -228,7 +241,13 @@ pub fn rule(ui: &mut egui::Ui) {
 
 /// Hinweiszeile .tool-scope
 pub fn hint(ui: &mut egui::Ui, text: &str, col: Color32) {
-    ui.add(egui::Label::new(RichText::new(crate::texts::plain(text)).font(theme::font(9.1, W::Regular)).color(col)).wrap());
+    let (t, f) = (crate::texts::plain(text), theme::font(9.1, W::Regular));
+    // Emojis hat die Schrift nicht (📡 im Hinweis zum Netzwerk): als Symbol malen
+    if t.chars().any(|c| c >= '\u{1f000}') {
+        crate::emotext::label(ui, &t, f, col);
+        return;
+    }
+    ui.add(egui::Label::new(RichText::new(t).font(f).color(col)).wrap());
 }
 
 // ------------------------------------------------------------------ Zeilen

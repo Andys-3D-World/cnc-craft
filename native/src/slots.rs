@@ -1246,6 +1246,97 @@ pub(crate) mod tests {
         }
     }
 
+    use crate::shell::Page;
+
+    /// Rechte Spalte der Simulation, so hoch wie ein Fenster mit 850 Punkten
+    fn side(a: &mut App, ui: &mut egui::Ui) {
+        a.st.page = Page::Sim;
+        a.sim_side(ui, egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(340.0, 850.0)));
+    }
+
+    /// Issue 38: die Pfeile auf der Simulations-Seite fahren wie im Maschinen-Reiter – ein Schritt je Druck, gehalten bis
+    /// zum Loslassen oder Verlassen, und sofort Schluss, wenn die Seite wechselt
+    #[test]
+    fn jogging_from_the_simulation_page() {
+        let mut t = app();
+        let b = t.connect("/dev/cu.a");
+        let jogs = |l: &[String]| l.iter().filter(|l| l.starts_with("$J=")).count();
+        t.app.mui.hold = false;
+        let (l, _) = long_press(&mut t, &b, "X+", false, side);
+        assert_eq!(jogs(&l), 1, "{l:?}");
+        t.app.mui.hold = true;
+        // Seite nach 1 s verlassen, die Maus bleibt gedrückt
+        let away: fn(&mut App, &mut egui::Ui) = |a, ui| {
+            if ui.input(|i| i.time) < 1.0 {
+                side(a, ui);
+            }
+        };
+        for (leave, draw, end) in [(false, side as fn(&mut App, &mut egui::Ui), 1.7), (true, side, 1.4), (false, away, 1.0)] {
+            let (l, off) = long_press(&mut t, &b, "X+", leave, draw);
+            assert!(jogs(&l) >= 5, "{l:?}");
+            assert!(off >= end - 0.01 && off < end + 0.45, "{off} {end}");
+            let stop = l.iter().position(|l| l == "<0x85>").unwrap();
+            assert_eq!(jogs(&l[stop..]), 0, "{l:?}");
+        }
+    }
+
+    /// Ein Bild mit der rechten Spalte der Simulation (Höhe `h`) oder den Pfeilen des Maschinen-Reiters und diesen Tasten
+    fn frame(t: &mut T, h: Option<f32>, key: Option<(egui::Key, bool)>) -> egui::FullOutput {
+        let area = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(340.0, h.unwrap_or(850.0)));
+        let events = key.map(|(key, pressed)| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::NONE }).into_iter().collect();
+        let app = &mut t.app;
+        app.st.page = if h.is_some() { Page::Sim } else { Page::Design };
+        t.ctx.run_ui(egui::RawInput { screen_rect: Some(area), events, ..Default::default() }, |ui| {
+            let ctx = ui.ctx().clone();
+            app.machine_poll(&ctx);
+            app.keyjog_poll(&ctx);
+            app.holdjog_poll(&ctx);
+            if h.is_some() { app.sim_side(ui, area) } else { app.jog_body(ui) }
+        })
+    }
+
+    /// Die Pfeiltasten gehören auf der Simulations-Seite dem Abspieler: sie fahren dort nie, auch wenn „Mit der Tastatur
+    /// fahren“ im Maschinen-Reiter eingeschaltet war
+    #[test]
+    fn arrow_keys_never_move_the_machine_from_the_simulation_page() {
+        let mut t = app();
+        let b = t.connect("/dev/cu.a");
+        t.app.mui.hold = false;
+        let moved = |t: &mut T, h: Option<f32>| {
+            (t.app.b3.keys.on, t.app.b3.hold.key) = (true, None);
+            let before = b.lines().len();
+            for k in [None, None, Some((egui::Key::ArrowRight, true)), None, Some((egui::Key::ArrowRight, false))] {
+                frame(t, h, k);
+                std::thread::sleep(Duration::from_millis(60));
+            }
+            b.lines()[before..].iter().any(|l| l.starts_with("$J="))
+        };
+        assert!(!moved(&mut t, Some(850.0)));
+        assert!(moved(&mut t, None), "{:?}", t.app.st.log);
+    }
+
+    /// Stopp steht auf der Simulations-Seite immer ganz oben im Bild, verbunden oder nicht, auch im kleinsten Fenster
+    #[test]
+    fn stop_never_scrolls_away_on_the_simulation_page() {
+        let mut t = app();
+        let label = t.app.tx.t("rp.stop");
+        let at = |t: &mut T, h: f32| {
+            frame(t, Some(h), None);
+            let out = frame(t, Some(h), None);
+            let r = out.shapes.iter().find_map(|c| match &c.shape {
+                egui::Shape::Text(x) if x.galley.text() == label => Some((x.visual_bounding_rect(), c.clip_rect)),
+                _ => None,
+            });
+            let (r, clip) = r.expect("no stop button");
+            assert!(clip.contains_rect(r) && r.max.y < 110.0, "{r:?} {clip:?}");
+            r.center()
+        };
+        let free = at(&mut t, 850.0);
+        assert_eq!(at(&mut t, 554.0), free);
+        let _b = t.connect("/dev/cu.a");
+        assert_eq!((at(&mut t, 850.0), at(&mut t, 554.0)), (free, free));
+    }
+
     /// Testschuss: bleibt an, solange gedrückt wird, endet beim Loslassen oder Verlassen und an der Zeitgrenze
     #[test]
     fn test_fire_lasts_until_release_or_the_limit() {

@@ -22,6 +22,12 @@ pub mod find;
 // Dem laufenden Job folgen (Lage der Maschine in der Simulation)
 #[path = "simlive.rs"]
 pub mod live;
+// Von Werkzeug zu Werkzeug springen
+#[path = "simtool.rs"]
+pub mod tools;
+// Rechte Spalte: Job, Maschine (Verbindung, Fahren, Status), Info
+#[path = "simmach.rs"]
+mod mach;
 use eframe::egui::text::{LayoutJob, TextFormat};
 use eframe::egui::{self, pos2, vec2, Align, Align2, Color32, Key, Layout, Modifiers, Pos2, Rect, Response, RichText, Sense, Stroke, StrokeKind, UiBuilder};
 use serde_json::{json, Value};
@@ -45,6 +51,9 @@ const EPS: f64 = 1e-5;
 /// Zeichen „eine Zeile zurück/vor“ (◂| und |▸ in der App)
 const ICO_STEP_BACK: &str = r#"<path d="M16 6l-6 6 6 6"/><path d="M7 6v12"/>"#;
 const ICO_STEP_FWD: &str = r#"<path d="M8 6l6 6-6 6"/><path d="M17 6v12"/>"#;
+/// „voriges/nächstes Werkzeug“: Pfeil und ein Fräser
+const ICO_TOOL_BACK: &str = r#"<path d="M9 6l-6 6 6 6"/><path d="M14 3h6v9l-3 3-3-3z"/><path d="M17 15v6"/>"#;
+const ICO_TOOL_FWD: &str = r#"<path d="M15 6l6 6-6 6"/><path d="M4 3h6v9l-3 3-3-3z"/><path d="M7 15v6"/>"#;
 const CUR_BG: Color32 = Color32::from_rgba_unmultiplied_const(109, 74, 255, 77);
 const DONE_TEXT: Color32 = Color32::from_rgb(0x6f, 0x73, 0x85);
 const HI_TEXT: Color32 = Color32::from_rgb(0xff, 0xe5, 0x8a);
@@ -76,6 +85,7 @@ struct Ready {
     rprog: crate::rules::Prog,
     halts: Vec<f64>,
     sect: Vec<i32>,
+    tools: Vec<tools::ToolAt>,
     cp: Option<Arc<crate::simcarve::Prog>>,
     mat: Mat,
 }
@@ -153,6 +163,12 @@ pub struct SimTab {
     rprog: Option<crate::rules::Prog>,
     /// Fräser je Zeile (tool_sections)
     sect: Vec<i32>,
+    /// Anfang jedes Werkzeugs (Knöpfe „voriges/nächstes Werkzeug“)
+    tools: Vec<tools::ToolAt>,
+    /// eben zu diesem Werkzeugwechsel gesprungen: (Zeile, Zeit der Simulation)
+    tool_at: Option<(u32, f64)>,
+    /// Höhe der G-Code-Liste im letzten Bild (simmach.rs)
+    code_h: f32,
     /// Messen: gesetzte Punkte
     mpts: Vec<simextra::MPoint>,
     /// Maschine in der Material-Ansicht zeigen (cnc_craft_sim_machine in der App), wird gespeichert
@@ -505,6 +521,9 @@ impl SimTab {
             breaks: Vec::new(),
             rprog: None,
             sect: Vec::new(),
+            tools: Vec::new(),
+            tool_at: None,
+            code_h: 0.0,
             mpts: Vec::new(),
             show_machine,
             rig: crate::simrig::Rig::default(),
@@ -558,6 +577,7 @@ impl SimTab {
         let i = first_move_of_line(p, line);
         let t = if i < p.t0.len() { move_end(p, i) } else { p.total_time };
         self.hi_line = Some(line);
+        self.tool_at = None;
         self.playing = false;
         self.seek(t);
         if scroll {
@@ -776,7 +796,7 @@ impl App {
             Err(mpsc::TryRecvError::Disconnected) => None,
         };
         let Some(pd) = self.sim.pending.take() else { return };
-        let Some(Ready { l, rprog, halts, sect, cp, mat }) = got else {
+        let Some(Ready { l, rprog, halts, sect, tools, cp, mat }) = got else {
             let m = format!("{} {}", self.tx.t("imp.error"), pd.name);
             self.log(m);
             return;
@@ -785,7 +805,7 @@ impl App {
         let notes = l.prog.notes.len();
         self.sim.view.set_program(Some(l.prog.clone()));
         let s = &mut self.sim;
-        (s.rprog, s.halts, s.sect, s.mat) = (Some(rprog), halts, sect, mat);
+        (s.rprog, s.halts, s.sect, s.tools, s.tool_at, s.mat) = (Some(rprog), halts, sect, tools, None, mat);
         s.breaks = Vec::new(); // Zeilen verschieben sich beim Bearbeiten
         let total = l.prog.total_time;
         s.data = Some(Data { name: pd.name.clone(), source: pd.source, text: l.text, starts: l.starts, prog: l.prog, rot: l.rot, cmd: l.cmd, cp });
@@ -1356,6 +1376,15 @@ impl App {
         let mut t = self.sim.time;
         let tx = &self.tx;
         let icons = &mut self.icons;
+        // Werkzeuge: Ziel der beiden Knöpfe und „2/3“ (nur, wenn das Programm wechselt)
+        let tools = &self.sim.tools;
+        let tool_no = tools::tool_now(tools, t);
+        let tool_tip = |key: &str, n: Option<usize>| {
+            let Some(at) = n.map(|n| (n, &tools[n])) else { return tx.t(if tools.len() < 2 { "sim.oneTool" } else { key }) };
+            let which = tx.tv("sim.toolOf", &[("n", (at.0 + 1).to_string()), ("total", tools.len().to_string())]);
+            let note = if at.1.note.is_empty() { String::new() } else { format!("\n{}", at.1.note) };
+            format!("{}\n{which}{note}", tx.t(key))
+        };
         #[derive(Clone, Copy)]
         enum Act {
             Start,
@@ -1363,6 +1392,7 @@ impl App {
             End,
             Seek(f64),
             Line(i32),
+            Tool(usize),
         }
         let mut act = None;
         let small = theme::font(9.6, W::Regular);
@@ -1372,12 +1402,24 @@ impl App {
             if sim_btn(ui, icons, Face::Icon("prev"), false, false, has).on_hover_text(tx.t("sim.toStartTip")).clicked() {
                 act = Some(Act::Start);
             }
+            let to = tools::step_tool(tools, t, -1);
+            if sim_btn(ui, icons, Face::Own("simToolBack", ICO_TOOL_BACK), false, false, has && to.is_some()).on_hover_text(tool_tip("sim.prevToolTip", to)).clicked() {
+                act = to.map(Act::Tool);
+            }
             let icon = if playing { "pause" } else { "play" };
             if sim_btn(ui, icons, Face::Icon(icon), false, true, has).on_hover_text(tx.t("sim.playTip")).clicked() {
                 act = Some(Act::Toggle);
             }
+            let to = tools::step_tool(tools, t, 1);
+            if sim_btn(ui, icons, Face::Own("simToolFwd", ICO_TOOL_FWD), false, false, has && to.is_some()).on_hover_text(tool_tip("sim.nextToolTip", to)).clicked() {
+                act = to.map(Act::Tool);
+            }
             if sim_btn(ui, icons, Face::Icon("next"), false, false, has).on_hover_text(tx.t("sim.toEndTip")).clicked() {
                 act = Some(Act::End);
+            }
+            if tools.len() > 1 {
+                let r = ui.label(RichText::new(format!("{}/{}", tool_no + 1, tools.len())).font(theme::mono(10.0)).color(MUTED));
+                r.on_hover_text(tool_tip("sim.toolNow", Some(tool_no)));
             }
             // Abspiel-Tempo (Auswahl wie die App)
             egui::ComboBox::from_id_salt("sim-speed")
@@ -1440,19 +1482,9 @@ impl App {
                     s.seek(t);
                 }
             }
+            Some(Act::Tool(n)) => s.jump_to_tool(n),
             None => {}
         }
-    }
-
-    fn sim_side(&mut self, ui: &mut egui::Ui, r: Rect) {
-        ui.scope_builder(UiBuilder::new().max_rect(r.shrink(8.0)).layout(Layout::top_down(Align::Min)), |ui| {
-            ui.spacing_mut().item_spacing.y = 8.0;
-            self.sim_info_box(ui);
-            self.sim_notes_box(ui);
-            self.sim_warn_box(ui);
-            self.sim_job_box(ui);
-            self.sim_code_box(ui);
-        });
     }
 
     /// Kasten „Job“ (wie .sim-job in simw.rs): übernehmen, Start/Pause/Stopp wie die Job-Leiste, Fortsetzen ab hier
@@ -1486,9 +1518,6 @@ impl App {
         sim_box(ui, &tx.t("sim.job"), "", DIM, |ui| {
             let w = ui.available_width();
             ui.spacing_mut().item_spacing = vec2(4.0, 6.0);
-            if to_job && theme::text_button(ui, icons, Btn::Secondary, Slot::Flow(vec2(w, 26.0)), Some("import"), &tx.t("sim.toJob"), true).on_hover_text(tx.t("sim.toJobTip")).clicked() {
-                click = Some("rocket");
-            }
             ui.horizontal(|ui| {
                 let bw = (w - 8.0) / 3.0;
                 let r = theme::text_button(ui, icons, Btn::Primary, Slot::Flow(vec2(bw, 26.0)), Some("play"), &tx.t("rp.start"), start_live);
@@ -1508,11 +1537,17 @@ impl App {
                     click = Some("stop");
                 }
             });
+            // unter Start/Pause/Stopp: so bleibt Stopp an derselben Stelle, mit und ohne Programm
+            if to_job && theme::text_button(ui, icons, Btn::Secondary, Slot::Flow(vec2(w, 26.0)), Some("import"), &tx.t("sim.toJob"), true).on_hover_text(tx.t("sim.toJobTip")).clicked() {
+                click = Some("rocket");
+            }
             let r = theme::text_button(ui, icons, Btn::Secondary, Slot::Flow(vec2(w, 26.0)), Some("next"), &tx.t("res.simBtn"), resume_live);
             if resume_live && r.on_hover_text(tx.t("res.simTip")).clicked() {
                 click = Some("next");
             }
             ui.label(RichText::new(state).font(theme::mono(9.4)).color(MUTED));
+            // die Konsole gibt es auf dieser Seite nicht: ihre letzte Zeile (warum etwas nicht geht, Fehler der Steuerung)
+            mach::last_message(ui, &self.st.log);
         });
         match click {
             Some("rocket") => self.to_machine(),
@@ -1535,7 +1570,7 @@ impl App {
         }
         self.resume_click();
         let Some(d) = self.sim.data.as_ref() else { return };
-        let line = self.sim.hi_line.or_else(|| self.sim.cur_line());
+        let line = self.sim.at_tool().or(self.sim.hi_line).or_else(|| self.sim.cur_line());
         let (Some(line), Some(dlg), Some(job)) = (line, self.runner.resume.as_mut(), self.runner.job.as_ref()) else { return };
         // Zeilen des Jobs sind nur die mit Befehl (run::job_lines): Zeile der Simulation → Zeile des Jobs
         let idx = (0..line as usize).filter(|&i| crate::run::has_command(line_of(&d.text, &d.starts, i).trim())).count();
@@ -1553,7 +1588,10 @@ impl App {
         let prog = self.sim.prog();
         let text = self.sim.data.as_ref().map_or("", |d| d.text.as_str());
         let rot = self.sim.data.as_ref().and_then(|d| d.rot.as_ref());
-        sim_box(ui, &tx.t("sim.info"), "", DIM, |ui| {
+        let time = prog.map_or(String::new(), |p| fmt_time(p.total_time));
+        mach::fold(ui, "sim.info", &tx.t("sim.info"), &time, |ui| {
+            // eng: die Zeilen teilen sich die Spalte mit der Maschine
+            (ui.spacing_mut().item_spacing.y, ui.spacing_mut().interact_size.y) = (4.0, 15.0);
             let Some(p) = prog else {
                 let k = if pending { "sim.preparing" } else { "sim.noProgram" };
                 ui.label(RichText::new(tx.t(k)).font(theme::font(9.4, W::Regular)).color(DIM));
@@ -1808,6 +1846,7 @@ fn ready(l: Loaded, carve: &CarveIn, over: Option<f64>, ctx: Option<egui::Contex
         rprog: simextra::rules_prog(&l.prog, l.starts.len()),
         halts: simextra::halts_of(&l.text),
         sect: crate::simcarve::tool_sections(l.text.split('\n').map(|x| x.strip_suffix('\r').unwrap_or(x))),
+        tools: tools::tools_of(&l.prog, l.text.split('\n')),
         cp,
         mat,
         l,
@@ -2055,7 +2094,7 @@ mod tests {
         let mut keys = vec![
             "nav.sim", "sim.noProgram", "sim.preparing", "sim.emptyHint", "sim.viewTop", "sim.viewTopTip", "sim.view3d", "sim.view3dTip", "sim.viewFront", "sim.viewFrontTip",
             "sim.fitTip", "sim.showRapids", "sim.legendCut", "sim.legendRapid", "sim.legendTravel", "sim.toStartTip", "sim.playTip", "sim.toEndTip", "sim.speedTip",
-            "sim.prevTip", "sim.nextTip", "sim.info", "sim.estTime", "sim.timeBasis", "sim.timeBasis.default", "sim.cutLength", "sim.rapidLength", "sim.moves", "sim.estNote",
+            "sim.prevTip", "sim.nextTip", "sim.prevToolTip", "sim.nextToolTip", "sim.toolNow", "sim.toolOf", "sim.oneTool", "sim.info", "sim.estTime", "sim.timeBasis", "sim.timeBasis.default", "sim.cutLength", "sim.rapidLength", "sim.moves", "sim.estNote",
             "sim.outOfBed", "sim.noteTitle", "sim.warnLine", "sim.noteLog", "sim.code", "sim.lineOf", "sim.lines", "sim.sourceDesign", "stream.dlgTitle", "nat.opened",
             "nat.errOpen", "nat.simOpenTip", "nat.simTooBig", "imp.error",
         ];

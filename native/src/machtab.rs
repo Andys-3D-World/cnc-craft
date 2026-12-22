@@ -463,7 +463,7 @@ impl App {
         self.note_untested(ui);
     }
 
-    fn connect_body(&mut self, ui: &mut egui::Ui) {
+    pub(crate) fn connect_body(&mut self, ui: &mut egui::Ui) {
         self.slots_ui(ui);
         let w = ui.available_width();
         let proto = self.saved_proto();
@@ -864,7 +864,7 @@ impl App {
     }
 
     /// Fenster der USB-Suche: Hinweis, Suchen/Abbrechen, Funde mit „Verbinden“
-    fn usb_window(&mut self, ctx: &egui::Context) {
+    pub(crate) fn usb_window(&mut self, ctx: &egui::Context) {
         if !self.mui.usb_open {
             return;
         }
@@ -1008,7 +1008,9 @@ impl App {
             crate::unitfld::text_field(ui, id, &mut self.mui.custom, Some(crate::unitfld::Kind::Mm), |b| rpsect::field_w(b, 36.0).hint_text(hint).char_limit(12), true);
         });
         self.hold_toggle(ui);
-        if !only_xy {
+        // Simulations-Seite: dort gehören die Pfeiltasten immer dem Abspieler, nie der Maschine (die Tasten fahren nur,
+        // solange dieser Haken gezeichnet wird)
+        if !only_xy && self.st.page != crate::shell::Page::Sim {
             self.keyjog_toggle(ui);
         }
         // Pfeile (3 × 3) und Z; im Haltemodus fährt ein Knopf, solange die Maus auf ihm gedrückt bleibt
@@ -1112,7 +1114,7 @@ impl App {
     }
 
     /// Status & Position: Lage der Maschine, Eingänge, Knöpfe, Koordinatensystem
-    fn status_body(&mut self, ui: &mut egui::Ui) {
+    pub(crate) fn status_body(&mut self, ui: &mut egui::Ui) {
         if let Some(m) = self.link.mpos {
             let t = self.tx.tv("m.mpos", &[("x", fmt_mm(m[0])), ("y", fmt_mm(m[1])), ("z", fmt_mm(m[2]))]);
             ui.label(egui::RichText::new(t).font(theme::mono(9.1)).color(MUTED));
