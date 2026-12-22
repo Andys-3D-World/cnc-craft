@@ -506,7 +506,7 @@ dependencies = [
 
 [[package]]
 name = "cnc-craft"
-version = "0.6.6"
+version = "0.6.7"
 dependencies = [
  "boostvoronoi",
  "flate2",
