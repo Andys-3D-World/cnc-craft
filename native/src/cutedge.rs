@@ -245,7 +245,13 @@ impl Cuts {
 
     /// genaue Höhe der gefrästen Fläche bei (x, y); None = dort hat kein Fräser geschnitten
     pub fn height(&self, x: f64, y: f64) -> Option<f64> {
+        self.deepest(x, y).map(|b| b.0)
+    }
+
+    /// Höhe bei (x, y) und der Fräser, der sie geschnitten hat
+    fn deepest(&self, x: f64, y: f64) -> Option<(f64, u32)> {
         let mut best: Option<f64> = None;
+        let mut tool = 0;
         for s in self.near(x, y) {
             let (za, zb) = (s.a[2], s.b[2]);
             if best.is_some_and(|b| za.min(zb) >= b) {
@@ -297,9 +303,28 @@ impl Cuts {
             };
             if best.is_none_or(|b| z < b) {
                 best = Some(z);
+                tool = s.tool as u32;
             }
         }
-        best.filter(|z| *z < 0.0)
+        best.filter(|z| *z < 0.0).map(|z| (z, tool))
+    }
+
+    /// genaue Richtung einer Schräge vom V-Fräser, bis an ihren Rand; None = dort hat ein anderer Fräser geschnitten.
+    /// Kugeln lassen feine Rillen: dafür ist `normal` mit größerem Abstand da
+    pub fn face(&self, x: f64, y: f64) -> Option<[f32; 3]> {
+        let (z, t) = self.deepest(x, y)?;
+        if !matches!(self.tools[t as usize].f, Profile::Cone { .. }) {
+            return None;
+        }
+        let d = 0.05;
+        // am Rand nur nach der Seite rechnen, auf der es weitergeht (die steilere)
+        let g = |a: f64, b: f64| {
+            let (p, m) = (self.height(x + a, y + b).unwrap_or(0.0) - z, z - self.height(x - a, y - b).unwrap_or(0.0));
+            (if p.abs() > m.abs() { p } else { m }) / d
+        };
+        let g = [g(d, 0.0), g(0.0, d)];
+        let l = (g[0] * g[0] + g[1] * g[1] + 1.0).sqrt();
+        Some([(-g[0] / l) as f32, (-g[1] / l) as f32, (1.0 / l) as f32])
     }
 
     /// Richtung der gefrästen Fläche bei (x, y) nach oben

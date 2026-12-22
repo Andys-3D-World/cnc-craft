@@ -372,7 +372,9 @@ fn fs(i: VOut) -> @location(0) vec4<f32> {
     // 90-Grad-Fräser: 0,707 – nicht genau auf die Grenze legen, sonst flimmert die Schräge
     if (abs(n.z) > 0.68) {
       let a = (m0.rg - 0.50196) * 2.0;
-      n = normalize(vec3<f32>(a, sqrt(max(1.0 - dot(a, a), 0.04))));
+      // am Rand einer Schräge zählt die Richtung des Netzes (steht hinter dem Weg im Platz der Farbe)
+      let keep = select(0.0, clamp(i.c.z, 0.0, 1.0), mode < 1.5);
+      n = normalize(mix(normalize(vec3<f32>(a, sqrt(max(1.0 - dot(a, a), 0.04)))), n, keep));
     } else {
       // Wand: oben so hell wie die Kante, nach unten dunkler
       let down = pt.lk.y - i.p.z;
