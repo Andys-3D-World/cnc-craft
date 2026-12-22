@@ -1492,6 +1492,42 @@ mod tests {
         }
     }
 
+    /// The G-code of every generator with its default values, for the mill, laser and plasma, has nothing the check would warn
+    /// about. A rule must never fire on correct G-code, so a new rule, generator or milling mode shows up here first.
+    #[test]
+    fn gcode_of_every_generator_is_clean() {
+        let st = crate::settings::Settings::from_map(Default::default());
+        let tx = crate::texts::Texts::new("en");
+        let (mut found, mut made) = (vec![], [0; 3]);
+        for (i, mode) in ["mill", "laser", "plasma"].into_iter().enumerate() {
+            let mut t = app();
+            t.app.project.data.insert("machineMode".into(), json!(mode));
+            for g in ask(&mut t, "list_generators", json!({})).as_array().unwrap() {
+                let key = g["generator"].as_str().unwrap();
+                // birthLetter and puzzle need a picture first (see above)
+                if t.app.mcp_call("run_generator", &json!({ "generator": key })).is_err() {
+                    continue;
+                }
+                assert_eq!(t.app.project.bed_mode(t.app.project.active), mode);
+                let job = crate::gcode::Job { project: &t.app.project, settings: &st, tx: &tx, grbl: None };
+                let m = job.make().unwrap_or_else(|r| panic!("{mode} {key}: refused {r:?}"));
+                if let Some(code) = &m.gcode {
+                    made[i] += 1;
+                    let o = json!({ "kind": mode, "sMax": crate::gcode::s_max_now(&t.app.project, &st, &tx, None), "knife": crate::run::knife_text(&tx) });
+                    let l = crate::gcodelint::lint_gcode(code, &serde_json::from_value(o).unwrap());
+                    if let Some(f) = l.as_array().unwrap().first() {
+                        found.push(format!("{mode} {key}: {} findings, first {f}", l.as_array().unwrap().len()));
+                    }
+                }
+                t.app.ed.undo(&mut t.app.project);
+                t.app.ed.reset_steps();
+                assert!(t.app.project.shapes().is_empty(), "{mode} {key}");
+            }
+        }
+        assert!(found.is_empty(), "{}", found.join("\n"));
+        assert!(made.iter().all(|n| *n >= 26), "G-code for {made:?} generators");
+    }
+
     #[test]
     fn node_graphs() {
         let mut t = app();
