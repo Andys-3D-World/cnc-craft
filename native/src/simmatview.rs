@@ -27,6 +27,9 @@ use std::time::{Duration, Instant};
 /// Dreiecke: sind es mehr als TILTED_MAX Zellen, gilt SHOW_LOW. Das Licht kommt in beiden Fällen aus dem vollen Raster
 const SHOW_MAX: usize = 1024;
 const SHOW_LOW: usize = 640;
+/// mit V-Fräser oder Kugel zählt jede Zelle an der Schräge: lange Platten dürfen feiner sein, insgesamt aber nicht mehr Zellen
+const SHOW_FINE: usize = 2048;
+const CELLS_MAX: usize = 1_100_000;
 const TILTED_MAX: usize = 420_000;
 /// Schwelle „durchgeschnitten“ beim Plasma (PLASMA_CUT × 0,99 in simCarveGlRust.ts)
 const PLASMA_CUT: f64 = 100.0 * 0.99;
@@ -407,8 +410,7 @@ impl Cyl {
     }
 }
 
-fn downsample(l: &Live, kind: u8, cyl: Option<&Cyl>, field: Option<&Field>, version: u64) -> Snap {
-    let s = shrink(l, kind, cyl, if kind == 0 && cyl.is_none() { SHOW_MAX } else { SHOW_LOW }, version);
+pub(crate) fn downsample(l: &Live, kind: u8, cyl: Option<&Cyl>, field: Option<&Field>, version: u64) -> Snap {
     let tilted = |s: &Snap| {
         let mut n = 0;
         for bj in (0..s.ny).step_by(8) {
@@ -422,7 +424,29 @@ fn downsample(l: &Live, kind: u8, cyl: Option<&Cyl>, field: Option<&Field>, vers
         }
         n
     };
-    let mut s = if kind == 0 && cyl.is_none() && tilted(&s) > TILTED_MAX { shrink(l, kind, cyl, SHOW_LOW, version) } else { s };
+    let mut s = if kind != 0 || cyl.is_some() {
+        shrink(l, kind, cyl, SHOW_LOW, version)
+    } else {
+        let sloped = l.cutters().iter().any(|(f, _)| !matches!(f, crate::carvesim::Profile::Flat { .. }));
+        let mut most = SHOW_MAX;
+        while sloped && most < SHOW_FINE {
+            let d = l.nx.max(l.ny).div_ceil(most + 256);
+            if l.nx.div_ceil(d) * l.ny.div_ceil(d) > CELLS_MAX {
+                break;
+            }
+            most += 256;
+        }
+        let mut s = shrink(l, kind, cyl, most, version);
+        for next in [SHOW_MAX, SHOW_LOW] {
+            if tilted(&s) <= TILTED_MAX {
+                break;
+            }
+            if next < most {
+                s = shrink(l, kind, cyl, next, version);
+            }
+        }
+        s
+    };
     if cyl.is_none() {
         s.map = Some(Arc::new(match (kind, field) {
             (2, Some(f)) => cutfield::plasma_map(f),

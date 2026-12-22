@@ -238,6 +238,35 @@ pub fn edges(h: &[f32], nx: usize, ny: usize, cell: f64, step: f64) -> Vec<Optio
     out
 }
 
+/// Das verkleinerte Raster nennt je Zelle die tiefste Stelle. An einer Schräge (V-Fräser, Kugel) liegt die bis zu eine Zelle
+/// daneben, und die Kante wird zur Säge (Issue #36): dort gilt die genaue Höhe in der Mitte der Zelle. Böden und Löcher
+/// behalten ihre Tiefe, sonst fehlen schmale Nuten
+fn true_heights(s: &Snap, h: &[f32], q: &Cuts) -> Vec<f32> {
+    let (nx, ny) = (s.nx, s.ny);
+    let rows = ny.div_ceil(std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(1, 8)).max(1);
+    let under = (-s.t + 0.02) as f32;
+    let at = |k: usize| {
+        let (i, j, z) = (k % nx, k / nx, h[k]);
+        if z >= 0.0 || z <= under {
+            return z;
+        }
+        let around = (j.saturating_sub(1)..(j + 2).min(ny)).flat_map(|b| (i.saturating_sub(1)..(i + 2).min(nx)).map(move |a| b * nx + a));
+        if around.filter(|n| (h[*n] - z).abs() < 1e-3).count() > 3 {
+            return z;
+        }
+        let (x, y) = (s.x0 + (i as f64 + 0.5) * s.cell, s.y0 + (j as f64 + 0.5) * s.cell);
+        if q.busy(x, y) { z } else { (q.height(x, y).unwrap_or(0.0).min(0.0) as f32).max(z) }
+    };
+    let mut out = vec![0f32; nx * ny];
+    std::thread::scope(|sc| {
+        for (b, part) in out.chunks_mut(rows * nx).enumerate() {
+            let at = &at;
+            sc.spawn(move || part.iter_mut().enumerate().for_each(|(k, v)| *v = at(b * rows * nx + k)));
+        }
+    });
+    out
+}
+
 /// Kanten aus den gefahrenen Bahnen: jeder Punkt an einer Stufe rückt auf den Rand der Fräserspur in halber Höhe der Stufe.
 /// An jeder spitzen Ecke sitzt danach genau ein Punkt oben und einer unten auf der Spitze, ebenso dort, wo ein Steg an der
 /// Wand endet – sonst wäre die Ecke abgeschnitten
@@ -296,6 +325,20 @@ fn exact_edges(s: &Snap, h: &[f32], step: f64, q: &Cuts) -> Vec<Option<Edge>> {
                             let z = q.height(x, y).filter(|z| (z - z0 as f64).abs() < down.max(up))?;
                             Some(Edge { sh: [0.0; 2], ang: 0.0, tip: false, wall: false, z: Some(z), n: Some(q.normal(x, y, 1.6 * s.cell).or_else(|| q.normal(x, y, 0.8 * s.cell))?) })
                         };
+                        let edge = |sh: [f64; 2], n: [f64; 2], wall: bool, z: Option<f64>, f: Option<P3>| {
+                            Some(Edge { sh: [sh[0] / s.cell, sh[1] / s.cell], ang: (n[1].atan2(n[0]) / TAU + 0.5).rem_euclid(1.0), tip: false, wall, z, n: f })
+                        };
+                        // Fläche neben einer Schräge (V-Fräser, Kugel): der Punkt rückt auf die Linie, an der die Schräge
+                        // anfängt – oben gleich unter der eigenen Höhe, unten gleich darüber
+                        let crease = || -> Option<Edge> {
+                            if q.flat_only || down.min(up) >= 0.011 {
+                                return None;
+                            }
+                            let z = z0 as f64 + if down > up { -(0.25 * down).min(0.03) } else { (0.25 * up).min(0.03) };
+                            let (sh, n) = q.snap(x, y, z, 1.45 * s.cell)?;
+                            let d = 0.3 * s.cell * if down > up { -1.0 } else { 1.0 };
+                            edge(sh, n, false, None, q.normal(x + sh[0] + n[0] * d, y + sh[1] + n[1] * d, 0.2 * s.cell))
+                        };
                         if down.max(up) <= step {
                             // Loch, das an einer Schräge endet: sein Rand ist die Linie, an der die Schräge unten ankommt
                             if z0 as f64 <= under && up > 0.011 {
@@ -303,7 +346,7 @@ fn exact_edges(s: &Snap, h: &[f32], step: f64, q: &Cuts) -> Vec<Option<Edge>> {
                                     *e = Some(Edge { sh: [sh[0] / s.cell, sh[1] / s.cell], ang: 0.0, tip: false, wall: false, z: Some(under - 1e-4), n: None });
                                 }
                             } else if !q.flat_only {
-                                *e = slope();
+                                *e = crease().or_else(slope);
                             }
                             continue;
                         }
@@ -312,9 +355,6 @@ fn exact_edges(s: &Snap, h: &[f32], step: f64, q: &Cuts) -> Vec<Option<Edge>> {
                             if let Some(at) = at {
                                 pins.push((at, kind, (at[0] - x).hypot(at[1] - y), k));
                             }
-                        };
-                        let edge = |sh: [f64; 2], n: [f64; 2], wall: bool, z: Option<f64>, f: Option<P3>| {
-                            Some(Edge { sh: [sh[0] / s.cell, sh[1] / s.cell], ang: (n[1].atan2(n[0]) / TAU + 0.5).rem_euclid(1.0), tip: false, wall, z, n: f })
                         };
                         // Rand gleich unter der Höhe z und die Fläche, die davor liegt
                         let rim = |z: f64, gap: f64| -> Option<([f64; 2], [f64; 2], f64, Option<P3>)> {
@@ -382,7 +422,7 @@ fn exact_edges(s: &Snap, h: &[f32], step: f64, q: &Cuts) -> Vec<Option<Edge>> {
                             }
                             pin(q.far_corner(x, y, z, most), 0);
                         } else {
-                            *e = slope();
+                            *e = crease().or_else(slope);
                         }
                     }
                     pins
@@ -485,12 +525,16 @@ impl Mesh {
         let cyl = s.cyl.is_some();
         let mill = s.kind == 0;
         let t = s.t;
-        let hgt: Vec<f32> = if mill { s.v.iter().map(|v| v.max(-t as f32)).collect() } else { vec![0.0; nx * ny] };
+        let mut hgt: Vec<f32> = if mill { s.v.iter().map(|v| v.max(-t as f32)).collect() } else { vec![0.0; nx * ny] };
+        let cuts = cuts.filter(|q| mill && !cyl && q.known());
+        // volles Raster: die Höhen stimmen schon
+        if let Some(q) = cuts.filter(|q| !q.flat_only && s.cell > 1.5 * s.full.2) {
+            hgt = true_heights(s, &hgt, q);
+        }
         let wrap = |j: i64| if cyl { j.rem_euclid(ny as i64) } else { j.clamp(0, ny as i64 - 1) };
         let hat = |i: i64, j: i64| hgt[wrap(j) as usize * nx + i.clamp(0, nx as i64 - 1) as usize] as f64;
         // Schwelle „Stufe“: 3 Zellen wie die App, höchstens 0,5 mm (verkleinertes Raster)
         let mut step = (3.0 * s.cell).min(0.5).max(0.7 * s.cell);
-        let cuts = cuts.filter(|q| mill && !cyl && q.known());
         // nur gerade Schaftfräser: auch die kleinen Stufen der einzelnen Durchgänge sind Kanten
         if cuts.is_some_and(|q| q.flat_only) {
             step = step.min(1.1 * s.cell);
@@ -811,6 +855,7 @@ impl Mesh {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::{json, Value};
 
     fn snap(nx: usize, ny: usize, v: Vec<f32>, kind: u8) -> Snap {
         Snap { kind, nx, ny, x0: 0.0, y0: 0.0, cell: 0.25, t: 3.0, cut: 1.5, v, full: (nx, ny, 0.25), warnings: vec![], cyl: None, plate: None, map: None, version: 1 }
@@ -848,5 +893,48 @@ mod tests {
         let m = Mesh::build(&snap(nx, ny, v, 1), &lk);
         let x16 = 16.5 * 0.25;
         assert!(m.top.iter().flatten().all(|v| (v.p[0] - x16 as f32).abs() > 0.05));
+    }
+
+    /// größter und mittlerer Abstand (mm) zwischen gezeigter und echter Fläche neben schrägen Nuten auf einer großen Platte
+    fn bevel_error(tools: Value, code: &str) -> (f64, f64) {
+        let p = crate::gcodesim::parse(code, &crate::gcodesim::Options::default());
+        let p = Arc::new(crate::simmatview::carve_prog(&p, &Arc::new(code.to_string()), None));
+        let o = serde_json::from_value(json!({ "kind": "mill", "thickness": 6.0, "stock": { "x": 0, "y": 0, "w": 630, "h": 630 }, "tools": tools })).unwrap();
+        let mut l = crate::simcarve::Live::create(p.clone(), &o).unwrap();
+        l.set_fine(true);
+        l.run_to(p.n, 0.0);
+        let s = crate::simmatview::downsample(&l, 0, None, None, 1);
+        assert!(s.cell > 0.5 && s.nx * s.ny < 1_100_000, "{}", s.cell);
+        let mut q = Cuts::new(&l, s.cell);
+        q.advance(&l, &p, (0, 0.0), (p.n, 0.0));
+        let m = Mesh::build_exact(&s, &crate::simmatview::look(None, false), Some(&q));
+        let (mut most, mut sum, mut n) = (0.0f64, 0.0, 0.0);
+        for t in &m.top {
+            let p = t.map(|v| v.p.map(f64::from));
+            let area = ((p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[1][1] - p[0][1]) * (p[2][0] - p[0][0])).abs() / 2.0;
+            if area > 4.0 {
+                continue;
+            }
+            for w in [[1.0 / 3.0; 3], [0.6, 0.2, 0.2], [0.2, 0.6, 0.2], [0.2, 0.2, 0.6]] {
+                let at = [0, 1, 2].map(|k| w[0] * p[0][k] + w[1] * p[1][k] + w[2] * p[2][k]);
+                let e = (at[2] - q.height(at[0], at[1]).unwrap_or(0.0)).abs();
+                most = most.max(e);
+                sum += e * area;
+                n += area;
+            }
+        }
+        (most, sum / n)
+    }
+
+    /// Issue #36: schräge Nuten mit dem V-Fräser waren auf großen Platten zackig (Zelle 0,8 mm)
+    #[test]
+    fn bevels_on_a_big_plate_are_smooth() {
+        let v = json!([{ "type": "vbit", "diameter": 6.35, "angle": 60, "tipDia": 0.94 }]);
+        for (a, z) in [(23.0f64, 2.9), (0.0, 2.9), (53.0, 2.9), (66.5, 1.5), (45.0, 0.8)] {
+            let (s, c) = a.to_radians().sin_cos();
+            let code = format!("M3 S1000\nG0 Z5\nG0 X5 Y5\nG1 Z-1 F300\nG0 Z5\nG0 X625 Y190\nG1 Z-1\nG0 Z5\nG0 X100.3 Y40.2\nG1 Z-{z} F300\nG1 X{:.3} Y{:.3}\nG0 Z5\n", 100.3 + 100.0 * c, 40.2 + 100.0 * s);
+            let e = bevel_error(v.clone(), &code);
+            assert!(e.0 < 0.34 && e.1 < 0.003, "{a} {z}: {e:?}");
+        }
     }
 }
