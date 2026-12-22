@@ -29,6 +29,7 @@ body:
         - Windows 10
         - Linux (AppImage)
         - Linux (.deb / .rpm)
+        - Linux (Flatpak)
     validations:
       required: true
 

@@ -46,7 +46,7 @@ jobs:
           Code Signing Policy: https://github.com/Andys-3D-World/cnc-craft#code-signing-policy · Privacy: https://github.com/Andys-3D-World/cnc-craft/blob/main/PRIVACY.md
 
           macOS: .dmg öffnen und CNC Craft in „Programme“ ziehen. Beim ersten Start meldet macOS „nicht verifiziert“:
-          Systemeinstellungen → Datenschutz & Sicherheit → „Trotzdem öffnen“.
+          Systemeinstellungen → Datenschutz & Sicherheit → „Dennoch öffnen“.
           Windows: …-setup.exe ausführen (SmartScreen: „Weitere Informationen“ → „Trotzdem ausführen“).
           Linux: .AppImage ausführbar machen und starten, oder .deb installieren. Anleitung (ins Menü eintragen, serielle Ports): README → „Installieren“. Serielle Ports: Gruppe „dialout“ (Arch/CachyOS: „uucp“).
           BODY

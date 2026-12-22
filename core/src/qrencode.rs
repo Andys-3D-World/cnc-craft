@@ -1,4 +1,6 @@
-//! QR-CODE – Zwilling von `encodeQr` und `qrOutlines` in `src/editor/qrcode.ts` (eigener Encoder nach ISO/IEC 18004).
+//! QR-CODE nach ISO/IEC 18004 – Zwilling von `encodeQr` und `qrOutlines` in `src/editor/qrcode.ts`.
+//! The encoder follows the "QR Code generator library", Copyright (c) Project Nayuki (MIT License),
+//! https://www.nayuki.io/page/qr-code-generator-library – see THIRD_PARTY_NOTICES.md. The outlines are our own.
 //!
 //! Byte-Modus (UTF-8), Fehlerkorrektur L/M/Q/H, kleinste passende Version 1–40, alle 8 Masken probiert, die mit den
 //! wenigsten Strafpunkten gewinnt. `qr_outlines` macht aus den dunklen Modulen geschlossene Umrisse (Löcher inklusive).

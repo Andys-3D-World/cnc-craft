@@ -5,6 +5,9 @@
 **Improved**
 - The source code is tidied up. The old program up to 0.5.2 (Tauri, TypeScript), which has not been part of the downloads since 0.6.0, is gone from the project; its calculations and machine connections now have their own folder, `core/`. Nothing changes in the program. The old source code stays available under the git tag `before-tauri-cleanup`.
 
+**Fixed**
+- **Licences checked from top to bottom.** The list of the built-in libraries (ⓘ → "Licences") only had the parts of the Mac version; 161 libraries that only the Windows and the Linux version use were missing and are now in it. Added as well: the exception that belongs to the licence of Open CASCADE (STEP import), the full text of the MPL-2.0, and a note that the QR codes are calculated after the library by Project Nayuki (MIT). Links to the source code of the STEP import work again. All libraries, fonts and the GRBL firmware fit the GPL-3.0-or-later of CNC Craft; from now on making a release stops if a library with an unsuitable licence is added.
+
 ## 0.6.7 Beta
 
 **New**

@@ -21,6 +21,7 @@
       "../public/occt/occt-import-js.wasm": "public/occt/occt-import-js.wasm",
       "../public/occt/README.md": "public/occt/README.md",
       "../public/occt/license.occt.txt": "public/occt/license.occt.txt",
+      "../public/occt/license.occt-exception.txt": "public/occt/license.occt-exception.txt",
       "../public/occt/license.occt-import-js.txt": "public/occt/license.occt-import-js.txt"
     },
     "fileAssociations": [

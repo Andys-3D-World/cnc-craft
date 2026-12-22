@@ -21,13 +21,7 @@ This recipe is **not** meant for Flathub: their rules do not allow recipes writt
   the website then needs the source "Deploy from a branch", `main`, `/docs`.
 - To check the key: run the workflow "Flatpak" by hand with "sign". It publishes nothing.
 
-The next release is the first one with a Flatpak. The button on the website shows up by itself; add the section below to the READMEs.
-
-## Text for the README (once a release has it)
-
-> **Flatpak (one click, updates by itself):** open <https://andys-3d-world.github.io/cnc-craft/flatpak/cnc-craft.flatpakref> with the software app, or in a terminal:
-> `flatpak install --user https://andys-3d-world.github.io/cnc-craft/flatpak/cnc-craft.flatpakref`
-> The USB connection needs the group "dialout" / "uucp" here too.
+0.6.7 was the first release with a Flatpak. How to install it is in the README and on the website.
 
 ## Not tried yet
 

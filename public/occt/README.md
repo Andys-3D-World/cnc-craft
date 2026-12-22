@@ -1,9 +1,9 @@
-# OpenCascade für STEP-Import
+# Open CASCADE for the STEP import
 
-`occt-import-js.wasm` stammt unverändert aus
-[occt-import-js](https://github.com/kovacsv/occt-import-js) (Version 0.0.24) und enthält
-[Open CASCADE Technology](https://www.opencascade.com). Beide stehen unter der
-GNU LGPL 2.1 (siehe `license.occt-import-js.txt` und `license.occt.txt`).
+`occt-import-js.wasm` is the unmodified file from [occt-import-js](https://github.com/kovacsv/occt-import-js)
+(version 0.0.24) and contains [Open CASCADE Technology](https://www.opencascade.com) 7.6.1. Both are under the GNU LGPL 2.1:
+`license.occt-import-js.txt`, `license.occt.txt` and the additional exception in `license.occt-exception.txt`.
+Links to the source code are in `THIRD_PARTY_NOTICES.md`.
 
-Die Datei wird zur Laufzeit geladen (nicht in das Programm einkompiliert) und kann durch eine andere
-Version derselben Bibliothek ersetzt werden. Was sonst das JavaScript daneben macht, steht in `native/src/stepocct.rs`.
+The program loads this file while it runs (it is not compiled in), so it can be replaced with another version of the same
+library. What the JavaScript next to it normally does is in `native/src/stepocct.rs`.

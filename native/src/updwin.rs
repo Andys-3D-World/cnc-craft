@@ -266,6 +266,11 @@ mod tests {
         for (_, f) in LICENSES {
             assert!(license(f).is_some_and(|l| l.len() > 20), "{f}");
         }
+        // the list is for all three systems, not only for the one it was made on (tools/licenses/generate.py)
+        let libs = license("THIRD_PARTY_LICENSES.txt").unwrap();
+        for name in ["objc2 ", "windows ", "windows-sys ", "wayland-client ", "x11rb ", "zbus ", "nokhwa ", "serialport ", "libusb ", "Rust standard library"] {
+            assert!(libs.iter().any(|l| l.starts_with(&format!("  - {name}"))), "{name} is missing in the list of licences");
+        }
         assert_eq!(safe_page("https://evil.example/x"), RELEASES);
         assert_eq!(safe_page(&format!("{RELEASES}/tag/v1")), format!("{RELEASES}/tag/v1"));
     }
