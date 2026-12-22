@@ -363,7 +363,9 @@ fn fs(i: VOut) -> @location(0) vec4<f32> {
   // ---- Karte über die Platte
   // gefräst: an der Kante auf der eigenen Seite lesen (Weg steht im Platz der Farbe), an der Wand davor
   let own = select(vec2<f32>(0.0), i.c.xy, mode < 1.5 && mk > 0.5 && mk < 1.5);
-  let q = (i.p.xy + select(own, n.xy * 0.5, abs(n.z) < 0.68) - pt.mv.xy) * pt.mv.zw;
+  // steile Schräge (V- oder Abrundfräser): bei sich selbst lesen, davor liegt oft schon das Loch mit seinem Schatten
+  let ahead = mix(n.xy * 0.5, own, select(0.0, smoothstep(0.1, 0.3, abs(n.z)), mode < 1.5 && mk > 0.5 && mk < 1.5));
+  let q = (i.p.xy + select(own, ahead, abs(n.z) < 0.68) - pt.mv.xy) * pt.mv.zw;
   let md = fwidth(i.p.xy) * pt.mv.zw;
   let m0 = textureSampleGrad(map, msamp, q, vec2<f32>(md.x, 0.0), vec2<f32>(0.0, md.y));
   if (mk > 0.5 && mk < 1.5) {

@@ -174,6 +174,11 @@ pub fn sanitize_tool(x: &Value) -> Value {
     // der Bogen eines Abrundfräsers kann flacher sein als ein Viertelkreis: Radius größer als der halbe Ø
     let corner_max = if ty == "roundover" { diameter * 5.0 } else { diameter / 2.0 };
     t.insert("cornerR".into(), json!(mn(num0(g("cornerR"), d.corner), corner_max)));
+    // Höhe der Rundung: nur, wenn eingetragen
+    let round_h = num0(g("roundH"), 0.0);
+    if round_h > 0.0 && ty == "roundover" {
+        t.insert("roundH".into(), json!(mn(round_h, diameter * 5.0)));
+    }
     if ty == "threadmill" {
         t.insert("pitch".into(), json!(mn(10.0, mx(0.2, num(g("pitch"), d.pitch.unwrap_or(1.0))))));
         let single = if g("type").and_then(|v| v.as_str()) == Some("threadmill") { g("threadSingle") == Some(&Value::Bool(true)) } else { true };

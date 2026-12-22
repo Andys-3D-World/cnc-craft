@@ -22,6 +22,8 @@ pub struct Geom {
     pub angle: f64,
     pub tip_dia: f64,
     pub corner_r: f64,
+    /// Abrundfräser: Höhe der Rundung (NaN oder 0 = aus dem Radius)
+    pub round_h: f64,
     pub pitch: f64,
     pub thread_single: bool,
     pub neck_dia: f64,
@@ -32,7 +34,7 @@ impl Geom {
         let f = |k: &str| g.get(k).and_then(|v| v.as_f64()).unwrap_or(f64::NAN);
         let kind = g.get("type").and_then(|v| v.as_str()).unwrap_or("").to_string();
         // Abrundfräser: die flache Spitze ergibt sich, wenn sie nicht (oder zu klein) eingetragen ist
-        let tip_dia = if kind == roundbit::KIND { 2.0 * RoundBit::new(f("diameter"), f("tipDia"), f("cornerR")).tip } else { f("tipDia") };
+        let tip_dia = if kind == roundbit::KIND { 2.0 * RoundBit::new(f("diameter"), f("tipDia"), f("cornerR"), f("roundH")).tip } else { f("tipDia") };
         Geom {
             kind,
             diameter: f("diameter"),
@@ -42,6 +44,7 @@ impl Geom {
             angle: f("angle"),
             tip_dia,
             corner_r: f("cornerR"),
+            round_h: f("roundH"),
             pitch: f("pitch"),
             thread_single: g
                 .get("threadSingle")
@@ -57,7 +60,7 @@ impl Geom {
         self.round_bit().height(d)
     }
     fn round_bit(&self) -> RoundBit {
-        RoundBit::new(self.diameter, self.tip_dia, self.corner_r)
+        RoundBit::new(self.diameter, self.tip_dia, self.corner_r, self.round_h)
     }
 }
 
@@ -137,11 +140,10 @@ pub fn cutter_profile(g: &Geom) -> (Vec<P>, f64) {
             if b.tip > 1e-6 {
                 pts.push([b.tip, 0.0]);
             }
-            // gleiche Winkelschritte auf dem Bogen, vom Rand der Spitze bis nach oben
-            let a0 = (b.w() / mx(b.cr, 1e-9)).min(1.0).asin();
-            for i in 1..=12 {
-                let x = if i == 12 { r } else { r - b.cr * sin(a0 * (1.0 - i as f64 / 12.0)) };
-                pts.push([x, b.height(x)]);
+            pts.extend(b.arc(12));
+            // niedriger als der Bogen mit diesem Radius breit wäre: außen ein waagrechter Rand
+            if r > b.tip + b.w() + 1e-6 {
+                pts.push([r, b.h]);
             }
             top = mx(top, b.h);
             if top > b.h + 1e-6 {
@@ -252,6 +254,7 @@ mod tests {
             angle: 90.0,
             tip_dia: 0.2,
             corner_r: 1.0,
+            round_h: f64::NAN,
             pitch: f64::NAN,
             thread_single: false,
             neck_dia: f64::NAN,

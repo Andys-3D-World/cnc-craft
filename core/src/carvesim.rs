@@ -27,6 +27,9 @@ pub struct Tool {
     pub tip_dia: Option<f64>,
     #[serde(default)]
     pub corner_r: Option<f64>,
+    /// Abrundfräser: Höhe der Rundung, wenn eingetragen
+    #[serde(default)]
+    pub round_h: Option<f64>,
 }
 
 #[derive(Deserialize, Clone, Debug, Default)]
@@ -107,7 +110,7 @@ pub(crate) fn profile(tool: Option<&Tool>) -> Profile {
         }
         roundbit::KIND => {
             let v = |f: fn(&Tool) -> Option<f64>| tool.and_then(f).unwrap_or(0.0);
-            Profile::Round { r, bit: RoundBit::new(2.0 * r, v(|t| t.tip_dia), v(|t| t.corner_r)) }
+            Profile::Round { r, bit: RoundBit::new(2.0 * r, v(|t| t.tip_dia), v(|t| t.corner_r), v(|t| t.round_h)) }
         }
         _ => Profile::Flat { r },
     }

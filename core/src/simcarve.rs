@@ -77,6 +77,8 @@ pub struct ToolGeom {
     #[serde(default, deserialize_with = "opt_num")]
     pub corner_r: Option<f64>,
     #[serde(default, deserialize_with = "opt_num")]
+    pub round_h: Option<f64>,
+    #[serde(default, deserialize_with = "opt_num")]
     pub shank_dia: Option<f64>,
     #[serde(default, deserialize_with = "opt_num")]
     pub flute_len: Option<f64>,
@@ -91,7 +93,7 @@ pub struct ToolGeom {
 }
 impl ToolGeom {
     fn ctool(&self) -> CTool {
-        CTool { kind: self.kind.clone(), diameter: self.diameter, angle: self.angle, tip_dia: self.tip_dia, corner_r: self.corner_r }
+        CTool { kind: self.kind.clone(), diameter: self.diameter, angle: self.angle, tip_dia: self.tip_dia, corner_r: self.corner_r, round_h: self.round_h }
     }
 }
 /// a || b (0, NaN und fehlend zählen als nicht angegeben)

@@ -137,6 +137,9 @@ pub fn switch_type(d: &mut Value, ty: &str, is_new: bool) {
         }
     }
     d["fluteLen"] = t["fluteLen"].clone();
+    if let Some(o) = d.as_object_mut() {
+        o.remove("roundH");
+    }
     // beim Schleppmesser gibt es kein Feld für den Ø (nur die Dicke der Klinge fürs Bild)
     if ty == "dragknife" {
         d["diameter"] = t["diameter"].clone();
@@ -2155,14 +2158,19 @@ fn tool_form(ui: &mut egui::Ui, d: &mut Value, is_new: bool, last_auto: &mut Opt
             }
             if round {
                 num_row(ui, &tx.t("tl.g.round"), &tx.t("tl.roundTip"), d, "cornerR", "mm", 0.1);
+                num_row(ui, &tx.t("tl.g.roundH"), &tx.t("tl.roundHTip"), d, "roundH", "mm", 0.1);
             }
             if matches!(ty.as_str(), "vbit" | "chamfer" | "taper" | "roundover") {
                 num_row(ui, &tx.t("tl.g.tip"), &tx.t("tl.tipTip"), d, "tipDia", "mm", 0.05);
             }
-            // was daraus wird: die Höhe steht oft auf der Packung, so fällt ein Zahlendreher auf
+            // was daraus wird: die Höhe steht oft auf der Packung, passt sie nicht, gehört sie ins Feld darüber
             if let Some(b) = crate::roundbit::RoundBit::of(d) {
                 let mm = |v: f64| crate::unitfld::fmt_len_u(v, 2.0);
-                small_note(ui, &tx.tv("tl.roundNote", &[("w", mm(b.w())), ("h", mm(b.h)), ("t", mm(2.0 * b.tip))]), MUTED);
+                let mut s = tx.tv("tl.roundNote", &[("w", mm(b.w())), ("h", mm(b.h)), ("t", mm(2.0 * b.tip))]);
+                if !(num(d, "roundH") > 0.0) {
+                    s = format!("{s} {}", tx.t("tl.roundCheck"));
+                }
+                small_note(ui, &s, MUTED);
             }
             if ty == "taper" {
                 small_note(ui, &tx.t("tl.taperHint"), MUTED);
@@ -2585,7 +2593,15 @@ mod tests {
         assert_eq!((num(&t, "stepZ"), num(&t, "feedrate"), num(&t, "rpm"), num(&t, "plungeFeed"), num(&t, "rampAngle")), (1.5, 1000.0, 15000.0, 300.0, 3.0));
         // Art wechseln: neues Werkzeug bekommt alle Maße der Art, ein gespeichertes behält Ø und Länge
         let mut n = t.clone();
+        // Höhe der Rundung: bleibt beim Abrundfräser, auch nach dem Speichern, und geht mit einer anderen Art weg
+        n["type"] = json!("roundover");
+        n["roundH"] = json!(4);
+        assert_eq!(num(&Libs::sanitize(Kind::Tools, &n).unwrap(), "roundH"), 4.0);
         switch_type(&mut n, "ball", true);
+        assert!(n.get("roundH").is_none());
+        n["roundH"] = json!(4);
+        assert!(Libs::sanitize(Kind::Tools, &n).unwrap().get("roundH").is_none());
+        n.as_object_mut().unwrap().remove("roundH");
         assert_eq!((num(&n, "diameter"), num(&n, "shankDia"), num(&n, "angle")), (3.0, 3.175, 0.0));
         let mut old = t;
         switch_type(&mut old, "ball", false);

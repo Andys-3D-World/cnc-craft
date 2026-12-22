@@ -1345,6 +1345,16 @@ mod tests {
         assert!(part(json!({ "diameter": 12, "cornerR": 6, "tipDia": 0 })).ends_with("J-15.000"));
     }
 
+    /// Höhe von der Packung eingetragen: so tief fährt der Fräser, nicht so tief wie der Radius
+    #[test]
+    fn round_edge_goes_as_deep_as_the_height_on_the_package() {
+        let sq = json!({ "id": "q", "type": "polyline", "closed": true, "x": 20, "y": 20, "w": 80, "h": 80, "points": [{ "x": 20, "y": 20 }, { "x": 100, "y": 20 }, { "x": 100, "y": 100 }, { "x": 20, "y": 100 }], "millingMode": "outside", "millingDepth": -10, "toolId": "t1" });
+        for (h, z) in [(json!(4), -4.0), (json!(0), -6.35)] {
+            let cuts = round_cuts(round_args(sq.clone(), json!({ "diameter": 12.7, "cornerR": 6.35, "roundH": h, "tipDia": 0 })));
+            assert!(!cuts.is_empty() && cuts.iter().all(|c| c.0[2] == z && c.1[2] == z), "{h} {cuts:?}");
+        }
+    }
+
     /// Die Prüfung beim Laden („Zur Maschine“) meldet nichts – an Quadrat, Loch, offener Linie und Bogen, flach und spitz
     #[test]
     fn round_edge_gives_clean_gcode() {
@@ -1356,7 +1366,7 @@ mod tests {
         ];
         let o: crate::gcodelint::LintOptions = serde_json::from_value(json!({ "kind": "mill" })).unwrap();
         for s in shapes {
-            for bit in [json!({ "diameter": 12, "cornerR": 3, "tipDia": 0 }), json!({ "diameter": 12, "cornerR": 6.6, "tipDia": 0 })] {
+            for bit in [json!({ "diameter": 12, "cornerR": 3, "tipDia": 0 }), json!({ "diameter": 12, "cornerR": 6.6, "tipDia": 0 }), json!({ "diameter": 12.7, "cornerR": 6.35, "roundH": 4, "tipDia": 0 })] {
                 for dir in ["", "climb", "conventional"] {
                     let mut a = round_args(s.clone(), bit.clone());
                     a["shapes"][0]["ops"][0]["millDir"] = json!(dir);

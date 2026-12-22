@@ -251,9 +251,14 @@ impl Cuts {
 
     /// Höhe bei (x, y) und der Fräser, der sie geschnitten hat
     fn deepest(&self, x: f64, y: f64) -> Option<(f64, u32)> {
+        self.deepest_of(x, y, None)
+    }
+
+    /// wie oben, mit `only` nur die Bahnen dieses Fräsers
+    fn deepest_of(&self, x: f64, y: f64, only: Option<u32>) -> Option<(f64, u32)> {
         let mut best: Option<f64> = None;
         let mut tool = 0;
-        for s in self.near(x, y) {
+        for s in self.near(x, y).filter(|s| only.is_none_or(|t| s.tool as u32 == t)) {
             let (za, zb) = (s.a[2], s.b[2]);
             if best.is_some_and(|b| za.min(zb) >= b) {
                 continue;
@@ -351,9 +356,11 @@ impl Cuts {
             return None;
         }
         let d = 0.05;
+        // nur die Spur dieses Fräsers: gleich neben einer Wand (ein anderer war tiefer) käme sonst deren Richtung heraus
+        let h = |x: f64, y: f64| self.deepest_of(x, y, Some(t)).map_or(0.0, |b| b.0);
         // am Rand nur nach der Seite rechnen, auf der es weitergeht (die steilere)
         let g = |a: f64, b: f64| {
-            let (p, m) = (self.height(x + a, y + b).unwrap_or(0.0) - z, z - self.height(x - a, y - b).unwrap_or(0.0));
+            let (p, m) = (h(x + a, y + b) - z, z - h(x - a, y - b));
             (if p.abs() > m.abs() { p } else { m }) / d
         };
         let g = [g(d, 0.0), g(0.0, d)];
@@ -442,13 +449,23 @@ impl Cuts {
         let (mut px, mut py) = (x, y);
         let mut dir = [0.0, 0.0];
         // in Ecken liegt der nächste Rand an einer anderen Bahn: ein paar Mal nachrücken
-        for k in 0..4 {
+        let (mut k, mut end) = (0, 4);
+        while k < end {
             let (d, n) = self.dist(px, py, z)?;
             if d.abs() > most {
                 return None;
             }
             if k > 0 && d.abs() < 1e-4 {
                 break;
+            }
+            k += 1;
+            // dahinter läuft noch eine Bahn, ihr näherer Rand liegt aber zurück in der ersten Spur (spitzer Fräser genau auf der
+            // Wand): weiter in dieselbe Richtung, bis auf ihre andere Seite
+            if k > 1 && d < 0.0 && end < 8 && n[0] * dir[0] + n[1] * dir[1] < -0.3 {
+                end += 1;
+                px -= d * dir[0];
+                py -= d * dir[1];
+                continue;
             }
             dir = n;
             px -= d * n[0];

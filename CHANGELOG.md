@@ -3,10 +3,10 @@
 ## Next version (unreleased)
 
 **New**
-- **Round-over bits and rounded edges** (issue #37). The tool library has a new type "Round-over bit" with diameter, radius and tip diameter, for the usual bits with a flat tip as well as for pointed ones. The picture of the bit, the simulation and the collision check show its real curve. Pointed bits cut decorative grooves with "On line". The new operation "Round the edge" (Object tab, "Tabs & more", "Add operation") rounds the outline of a part or the edge of a hole: the depth comes from the bit, and a suitable bit from the library is picked by itself. Without a round-over bit the shape is skipped with a warning. Not tried on a real machine yet.
+- **Round-over bits and rounded edges** (issue #37). The tool library has a new type "Round-over bit" with diameter, radius, height of the rounding and tip diameter, for the usual bits with a flat tip as well as for pointed ones. Enter the sizes from the package: on pointed bits the rounding is often lower than the radius (12.7 mm, R 6.35, only 4 mm high), then the height counts. The picture of the bit, the simulation and the collision check show its real curve. Pointed bits cut decorative grooves with "On line". The new operation "Round the edge" (Object tab, "Tabs & more", "Add operation") rounds the outline of a part or the edge of a hole: the depth comes from the bit, and a suitable bit from the library is picked by itself. Without a round-over bit the shape is skipped with a warning. Not tried on a real machine yet.
 
 **Improved**
-- Simulation: the middle of a groove cut with a pointed V-bit is a straight line now, also close up. Where a chamfer or a rounding ends at the wall of a cut-out, the edge no longer looks torn.
+- Simulation: the middle of a groove cut with a pointed V-bit is a straight line now, also close up. Where a chamfer or a rounding ends at the wall of a cut-out, the edge no longer looks torn, also when a pointed bit runs right along that wall.
 - The source code is tidied up. The old program up to 0.5.2 (Tauri, TypeScript), which has not been part of the downloads since 0.6.0, is gone from the project; its calculations and machine connections now have their own folder, `core/`. Nothing changes in the program. The old source code stays available under the git tag `before-tauri-cleanup`.
 
 **Fixed**

@@ -1126,4 +1126,65 @@ mod tests {
         }
         assert!(n > 100, "{n}");
     }
+
+    /// Punkte der gezeigten Fläche, die neben der echten liegen: näher als `near` mm kommt dort keine Höhe in Frage, die passt.
+    /// An einer Wand passt alles zwischen oben und unten
+    fn stray(m: &Mesh, q: &Cuts, t: f64, near: f64, tol: f64) -> Vec<[f64; 3]> {
+        let mut out = vec![];
+        for v in m.top.iter().flatten() {
+            let p = v.p.map(f64::from);
+            let (mut lo, mut hi) = (f64::MAX, f64::MIN);
+            for (r, k) in [(0.0, 1), (near / 2.0, 8), (near, 16)] {
+                for i in 0..k {
+                    let a = TAU * i as f64 / k as f64;
+                    let z = q.height(p[0] + r * a.cos(), p[1] + r * a.sin()).unwrap_or(0.0).max(-t);
+                    lo = lo.min(z);
+                    hi = hi.max(z);
+                }
+            }
+            if p[2] < lo - tol || p[2] > hi + tol {
+                out.push([p[0], p[1], p[2]]);
+            }
+        }
+        out
+    }
+
+    /// Spitzer Fräser fährt genau auf der Wand entlang („Kante abrunden“ an einem Loch, Issue #37): keine Zacken, keine Stifte
+    #[test]
+    fn a_pointed_bit_right_on_the_wall_leaves_a_clean_edge() {
+        let ring = |r: f64, z: f64| format!("G0 X{:.4} Y100.2\nG1 Z-{z} F300\nG2 X{:.4} Y100.2 I-{r:.4} J0\nG0 Z5\n", 300.3 + r, 300.3 + r);
+        for tool in [json!({ "type": "roundover", "diameter": 12.7, "cornerR": 6.35, "roundH": 4, "tipDia": 0 }), json!({ "type": "vbit", "diameter": 12, "angle": 90, "tipDia": 0 })] {
+            let code = format!("M3 S1000\nG0 Z5\n{}{}M5\nM6 T2\nM3 S1000\nG0 Z5\n{}", ring(16.0, 3.0), ring(16.0, 6.5), ring(18.0, 4.0));
+            let (s, m, q) = big_plate(json!([{ "type": "endmill", "diameter": 4 }, tool.clone()]), &code, 195);
+            assert!(s.cell < 0.1);
+            let bad = stray(&m, &q, 6.0, 0.03, 0.1);
+            assert!(bad.is_empty(), "{tool}: {} {:?}", bad.len(), &bad[..bad.len().min(5)]);
+            // Licht: die Wand des Lochs schaut zur Mitte, die des Kerns nach außen (vorher über 900 Stück verkehrt herum)
+            let (mut walls, mut wrong) = (0, 0);
+            for t in &m.top {
+                let g = [0, 1].map(|k| f64::from(t[0].p[k] + t[1].p[k] + t[2].p[k]) / 3.0 - [300.3, 100.2][k]);
+                let r = g[0].hypot(g[1]);
+                let out = if (r - 18.0).abs() < 0.12 { -1.0 } else { 1.0 };
+                let f = norm(cross(sub(t[1].p, t[0].p), sub(t[2].p, t[0].p)));
+                if ((r - 18.0).abs() < 0.12 || (r - 14.0).abs() < 0.12) && f[2].abs() < 0.3 {
+                    walls += 1;
+                    wrong += i32::from(t.iter().any(|v| out * (f64::from(v.n[0]) * g[0] + f64::from(v.n[1]) * g[1]) / r < 0.7));
+                }
+            }
+            assert!(walls > 5000 && wrong < 5, "{tool}: {wrong} of {walls}");
+            // die Fläche gleich neben der Wand hat ihr eigenes Licht, nicht das der Wand (sonst ein dunkler, gezackter Rand)
+            for (a, b) in [(18.0, 18.35), (13.65, 13.95)] {
+                let (mut all, mut wrong) = (0, 0);
+                for t in &m.top {
+                    let r = (f64::from(t[0].p[0] + t[1].p[0] + t[2].p[0]) / 3.0 - 300.3).hypot(f64::from(t[0].p[1] + t[1].p[1] + t[2].p[1]) / 3.0 - 100.2);
+                    if r > a && r < b {
+                        let f = norm(cross(sub(t[1].p, t[0].p), sub(t[2].p, t[0].p)));
+                        all += 1;
+                        wrong += i32::from(t.iter().any(|v| (v.n[2] - f[2]).abs() > 0.2));
+                    }
+                }
+                assert!(all > 1000 && wrong < 5, "{tool} {a}: {wrong} of {all}");
+            }
+        }
+    }
 }
