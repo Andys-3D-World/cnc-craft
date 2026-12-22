@@ -2,6 +2,8 @@
 //! Gilt für alle Ansichten gleich: Entwurf in 3D (design3d.rs), Simulation (sim3d.rs) und die kleinen Betrachter
 //! (meshview.rs). Winkel wie in sim3d.rs: `yaw` um die Hochachse, `tilt` 0 = von oben, 90° = von vorne, 180° = von unten.
 //! Eine Seite hat 3 × 3 Felder: Mitte = Seite, Rand = Kante, Ecke = Ecke. Die Schrift liegt auf den Seiten und kippt mit.
+//! X, Y und Z laufen als farbige Pfeile an den Kanten des Würfels entlang, immer an einer Kante am Umriss: so verdeckt der
+//! Würfel keinen Pfeil und kein Pfeil die Schrift.
 use crate::theme;
 use eframe::egui::{self, epaint, pos2, vec2, Color32, Id, Mesh, Pos2, Rect, Sense, Shape, Stroke, Vec2};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
@@ -9,9 +11,10 @@ use std::sync::Arc;
 
 type V3 = [f32; 3];
 
-/// halbe Kantenlänge (Punkte) und Fläche für den Würfel
+/// halbe Kantenlänge (Punkte), Fläche zum Anfassen und Platz mit den Pfeilen der Achsen
 const HALF: f32 = 23.0;
-pub const SIZE: f32 = 84.0;
+const SIZE: f32 = 84.0;
+const ROOM: f32 = 124.0;
 /// ab diesem Anteil einer Seite beginnen Kante und Ecke
 const RIM: f32 = 0.56;
 /// Dauer des Schwenks (s) und Drehen je Punkt beim Ziehen
@@ -150,7 +153,7 @@ pub fn show(ui: &mut egui::Ui, area: Rect, corner: Pos2, now: (f32, f32), tilt: 
         return None;
     }
     let id = ui.scope_id().with("viewcube");
-    let r = Rect::from_min_size(pos2(corner.x - SIZE, corner.y), Vec2::splat(SIZE));
+    let r = Rect::from_center_size(pos2(corner.x - ROOM / 2.0, corner.y + ROOM / 2.0), Vec2::splat(SIZE));
     let labels = ui.ctx().data(|d| d.get_temp::<Labels>(Id::unique("viewcube-labels")));
     let resp = ui.interact(r, id, Sense::click_and_drag());
     let time = ui.input(|i| i.time);
@@ -218,7 +221,7 @@ pub fn show(ui: &mut egui::Ui, area: Rect, corner: Pos2, now: (f32, f32), tilt: 
             face_text(ui, &p, &l.t[f], c, rot.px(FACES[f].1), rot.px(FACES[f].2));
         }
     }
-    triad(&p, &rot, pos2(r.center().x, r.max.y + TRIAD_GAP));
+    paint_axes(&p, &rot, r.center());
     if hot.is_some() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     } else if resp.dragged() {
@@ -230,42 +233,103 @@ pub fn show(ui: &mut egui::Ui, area: Rect, corner: Pos2, now: (f32, f32), tilt: 
     new
 }
 
-/// Achsenkreuz unter dem Würfel: Abstand zum Würfel, Länge eines Pfeils (Punkte)
-const TRIAD_GAP: f32 = 34.0;
-const TRIAD_LEN: f32 = 24.0;
+/// So weit reicht ein Pfeil (−1 … 1 = Kante des Würfels), kürzester Pfeil und Abstand des Buchstabens (Punkte)
+const REACH: f32 = 1.4;
+const SHORT: f32 = 6.0;
+const LETTER: f32 = 10.0;
+/// so viel Luft soll ein Buchstabe zu den anderen Achsen haben (Punkte)
+const CLEAR: f32 = 9.5;
 /// Farben wie die Achsen am Nullpunkt der Simulation (sim3d.rs)
 pub const AXIS_COLORS: [Color32; 3] = [Color32::from_rgb(0xff, 0x57, 0x57), Color32::from_rgb(0x34, 0xd1, 0x7b), Color32::from_rgb(0x37, 0xa6, 0xff)];
 
-/// Pfeile der Achsen auf dem Bildschirm (Punkte, nach unten = größer) und wie weit sie zum Betrachter zeigen
-fn triad_dirs(rot: &Rot) -> [(Vec2, f32); 3] {
-    std::array::from_fn(|k| {
-        let mut v = [0.0; 3];
-        v[k] = 1.0;
-        let q = rot.at(v);
-        (vec2(q[0], -q[1]) * TRIAD_LEN, q[2])
-    })
+/// Pfeil einer Achse auf dem Bildschirm, von der Mitte des Würfels aus (Punkte, nach unten = größer)
+#[derive(Clone, Copy, Debug)]
+struct Axis {
+    from: Vec2,
+    tip: Vec2,
+    letter: Vec2,
 }
 
-/// X, Y, Z als farbige Pfeile mit Buchstaben; was vom Betrachter weg zeigt, kommt zuerst und blasser
-fn triad(p: &egui::Painter, rot: &Rot, c: Pos2) {
-    let dirs = triad_dirs(rot);
-    let mut order = [0usize, 1, 2];
-    order.sort_by(|a, b| dirs[*a].1.total_cmp(&dirs[*b].1));
-    for k in order {
-        let (d, depth) = dirs[k];
-        let col = if depth < -0.05 { AXIS_COLORS[k].gamma_multiply(0.55) } else { AXIS_COLORS[k] };
-        let len = d.length();
-        if len > 3.0 {
-            p.line_segment([c, c + d], Stroke::new(2.0, col));
-            let (u, n) = (d / len, d.rot90() / len);
-            let tip = c + d;
+/// Abstand eines Punkts von einem Pfeil samt Buchstabe
+fn gap(a: &Axis, q: Vec2) -> f32 {
+    let d = a.letter - a.from;
+    let t = if d == Vec2::ZERO { 0.0 } else { ((q - a.from).dot(d) / d.length_sq()).clamp(0.0, 1.0) };
+    (a.from + d * t - q).length()
+}
+
+/// Buchstabe nach außen schieben (weg von der Mitte, quer zum Pfeil), bis er neben dem Würfel steht
+fn beside(rot: &Rot, q: Vec2, out: Vec2) -> Vec2 {
+    let o = out.normalized();
+    (0..12).map(|k| q + o * k as f32).find(|q| hit(rot, *q - o * 5.0).is_none()).unwrap_or(q)
+}
+
+/// Wo X, Y und Z liegen. Jede Achse hat vier gleiche Kanten; genommen wird eine am Umriss (genau eine ihrer zwei Seiten ist
+/// zu sehen): X und Y am liebsten die untere, Z die linke, aber nie so, dass zwei Achsen sich überdecken. Zeigt eine Achse
+/// auf den Betrachter, bleibt nur ihr Buchstabe an einer Ecke
+fn axes(rot: &Rot) -> [Axis; 3] {
+    let seen = |k: usize, s: f32| rot.at(std::array::from_fn(|i| if i == k { s } else { 0.0 }))[2] > 0.02;
+    // je Achse: Pfeile zur Auswahl mit ihrer Vorliebe
+    let found: [Vec<(Axis, f32)>; 3] = std::array::from_fn(|k| {
+        let (i, j) = ([1, 0, 0][k], [2, 2, 1][k]);
+        let edges = [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)].map(|(a, b)| {
+            let end = |t: f32| {
+                let mut v = [t; 3];
+                (v[i], v[j]) = (a, b);
+                rot.px(v)
+            };
+            (end(-1.0), end(REACH), end(0.0), seen(i, a) != seen(j, b))
+        });
+        let arrows: Vec<(Axis, f32)> = edges
+            .iter()
+            .filter(|e| e.3 && (e.1 - e.0).length() > SHORT)
+            .map(|&(from, tip, m, _)| {
+                let u = (tip - from).normalized();
+                let letter = beside(rot, tip + u * LETTER, m - u * m.dot(u));
+                // die kleine Zugabe entscheidet bei gleicher Höhe: links
+                (Axis { from, tip, letter }, if k == 2 { -m.x } else { m.y - 0.2 * m.x })
+            })
+            .collect();
+        if !arrows.is_empty() {
+            return arrows;
+        }
+        edges
+            .iter()
+            .map(|e| {
+                let q = beside(rot, e.2 + e.2.normalized() * LETTER, e.2);
+                (Axis { from: q, tip: q, letter: q }, 0.3 * q.y - 0.1 * q.x)
+            })
+            .collect()
+    });
+    let mut best = (f32::NEG_INFINITY, [found[0][0].0, found[1][0].0, found[2][0].0]);
+    for x in &found[0] {
+        for y in &found[1] {
+            for z in &found[2] {
+                let a = [x.0, y.0, z.0];
+                // Platz um jeden Buchstaben; mehr als nötig zählt nicht
+                let room = (0..3).flat_map(|k| [(k, (k + 1) % 3), (k, (k + 2) % 3)]).map(|(k, m)| gap(&a[m], a[k].letter)).fold(CLEAR, f32::min);
+                let score = room * 100.0 + x.1 + y.1 + z.1;
+                if score > best.0 {
+                    best = (score, a);
+                }
+            }
+        }
+    }
+    best.1
+}
+
+/// X, Y, Z als farbige Pfeile mit Buchstaben; `c` = Mitte des Würfels
+fn paint_axes(p: &egui::Painter, rot: &Rot, c: Pos2) {
+    for (k, a) in axes(rot).into_iter().enumerate() {
+        let col = AXIS_COLORS[k];
+        let d = a.tip - a.from;
+        if d != Vec2::ZERO {
+            let u = d.normalized();
+            let (n, tip) = (u.rot90(), c + a.tip);
+            p.line_segment([c + a.from, tip], Stroke::new(2.0, col));
             p.add(Shape::convex_polygon(vec![tip + u * 3.0, tip - u * 4.0 + n * 3.5, tip - u * 4.0 - n * 3.5], col, Stroke::NONE));
         }
-        // Buchstabe hinter der Spitze; zeigt die Achse genau auf den Betrachter, steht er neben dem Punkt
-        let at = if len > 3.0 { c + d + d / len * 9.0 } else { c + vec2(9.0, -9.0) };
-        p.text(at, egui::Align2::CENTER_CENTER, ["X", "Y", "Z"][k], theme::font(13.0, theme::W::Bold), col);
+        p.text(c + a.letter, egui::Align2::CENTER_CENTER, ["X", "Y", "Z"][k], theme::font(13.0, theme::W::Bold), col);
     }
-    p.circle_filled(c, 2.5, theme::LABEL);
 }
 
 /// Schrift flach auf eine Seite legen: `u`/`v` = halbe Seite nach rechts und nach oben auf dem Bildschirm
@@ -299,14 +363,45 @@ mod tests {
 
     /// from above X points right and Y up the screen, Z at the viewer; from the front Z points up
     #[test]
-    fn axis_cross_follows_the_view() {
-        let top = triad_dirs(&Rot::new(0.0, 0.0));
-        assert!(top[0].0.x > 20.0 && top[0].0.y.abs() < 1e-3);
-        assert!(top[1].0.y < -20.0 && top[1].0.x.abs() < 1e-3);
-        assert!(top[2].0.length() < 1e-3 && top[2].1 > 0.99);
-        let front = triad_dirs(&Rot::new(0.0, FRAC_PI_2));
-        assert!(front[2].0.y < -20.0, "Z up");
-        assert!(front[1].1 < -0.99, "Y away from the viewer");
+    fn axes_follow_the_view() {
+        let dir = |a: &Axis| a.tip - a.from;
+        let top = axes(&Rot::new(0.0, 0.0));
+        assert!(dir(&top[0]).x > 40.0 && dir(&top[0]).y.abs() < 1e-3);
+        assert!(dir(&top[1]).y < -40.0 && dir(&top[1]).x.abs() < 1e-3);
+        assert_eq!(dir(&top[2]), Vec2::ZERO);
+        // beide beginnen vorne links, dort steht auch das Z
+        assert!((top[0].from - vec2(-HALF, HALF)).length() < 1e-3 && (top[1].from - vec2(-HALF, HALF)).length() < 1e-3);
+        assert!(top[2].letter.x < -HALF && top[2].letter.y > HALF);
+        let front = axes(&Rot::new(0.0, FRAC_PI_2));
+        assert!(dir(&front[0]).x > 40.0 && dir(&front[2]).y < -40.0, "X right, Z up");
+        assert_eq!(dir(&front[1]), Vec2::ZERO);
+    }
+
+    /// aus jeder Richtung: alle drei Buchstaben im Platz des Würfels, nie auf dem Würfel, nie auf einer anderen Achse
+    #[test]
+    fn axis_letters_stay_readable_from_everywhere() {
+        let (mut far, mut tight) = (0.0f32, f32::INFINITY);
+        for y in 0..=180 {
+            for t in 0..=90 {
+                let rot = Rot::new((y as f32 - 90.0) * PI / 90.0, t as f32 * PI / 90.0);
+                let a = axes(&rot);
+                for k in 0..3 {
+                    let q = a[k].letter;
+                    far = far.max(q.x.abs()).max(q.y.abs());
+                    assert_eq!(hit(&rot, q), None, "auf dem Würfel {y} {t} {k}");
+                    // der Pfeil zeigt wirklich in Richtung seiner Achse
+                    let mut v = [0.0; 3];
+                    v[k] = 1.0;
+                    let (d, e) = (a[k].tip - a[k].from, rot.px(v));
+                    assert!(d == Vec2::ZERO || (d - e * (1.0 + REACH)).length() < 1e-2);
+                    for m in [(k + 1) % 3, (k + 2) % 3] {
+                        tight = tight.min(gap(&a[m], q));
+                    }
+                }
+            }
+        }
+        assert!(far + 6.0 <= ROOM / 2.0, "braucht {far}");
+        assert!(tight >= 8.0, "zu eng: {tight}");
     }
 
     fn near(a: f32, b: f32) {
