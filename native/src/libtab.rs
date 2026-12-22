@@ -11,7 +11,7 @@ use crate::settings::Settings;
 use crate::texts::{plain, Texts};
 use crate::theme::{self, Btn, Slot, W};
 use crate::theme::{ACCENT, BG_INPUT, BG_PANEL, BORDER, DANGER, DIM, MUTED, SUCCESS, TEXT, WARNING};
-use crate::App;
+use crate::{toolmats, App};
 use eframe::egui::{self, pos2, vec2, Align, Color32, Layout, Rect, RichText, Sense, Stroke, StrokeKind, UiBuilder};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
@@ -58,8 +58,14 @@ pub struct LibTab {
     list_h: f32,
     list_top: f32,
     set_h: f32,
+    /// Fräser: dieser Kasten ist zugeklappt (dann nur Überschrift und Material, die Liste hat mehr Platz)
+    set_closed: bool,
     /// Drehbank: Fenster „Gängige Werkzeuge“ offen (Nummern der schon übernommenen Vorlagen)
     lathe_pre: Option<BTreeSet<usize>>,
+    /// Fräser: Filter nach Material. None = wie das eingestellte Material, sonst eine Gruppe (toolmats.rs) oder "all"
+    mat_filter: Option<String>,
+    /// Fräser: Fenster „Gängige Fräser“
+    cat: crate::catalogwin::Cat,
 }
 
 /// Symbol einer Bibliothek (Emoji der App: 🪛 🔦 🔥 🔩)
@@ -271,6 +277,13 @@ impl LibTab {
         }
     }
 
+    /// Nur zum Ansehen (pagelook.rs): Fenster „Gängige Fräser“ gleich offen
+    pub fn look_catalog(&mut self, material: &str) {
+        if !material.is_empty() {
+            self.cat.show(material);
+        }
+    }
+
     fn ensure(&mut self, tx: &Texts) {
         if self.libs.is_none() {
             let own = Store::load();
@@ -285,6 +298,7 @@ impl LibTab {
             if self.filter.is_empty() {
                 // Filter und zugeklappte Gruppen vom letzten Mal (remember.rs)
                 self.filter = crate::remember::filter(st.get(crate::remember::KEY_FILTER).as_deref());
+                self.set_closed = st.get(crate::remember::KEY_SET).as_deref() == Some("1");
                 self.closed = crate::remember::closed(st.json(crate::remember::KEY_CLOSED).as_ref());
             }
             self.st = Some(st);
@@ -407,6 +421,7 @@ impl App {
         }
         self.lib_editor(ui, right.shrink2(vec2(14.0, 12.0)), view);
         self.lathe_presets(ui.ctx());
+        self.mill_catalog(ui.ctx());
         self.lib_dialogs(ui.ctx(), view);
         self.lib_presets(ui.ctx());
     }
@@ -591,7 +606,18 @@ impl App {
         let Some(l) = &self.lib.libs else { return Rect::from_min_size(r.min, egui::Vec2::ZERO) };
         let tools = l.tools.items.clone();
         let def = l.tools.active_id();
-        let types: Vec<&str> = libdata::TOOL_TYPES.iter().copied().filter(|t| tools.iter().any(|x| text(x, "type") == *t)).collect();
+        let sel = self.lib.sel[0].clone().filter(|s| tools.iter().any(|x| id_of(x) == s)).or(def.clone());
+        // Material: was dafür nicht angehakt ist, fehlt in der Liste – nur nicht das gewählte Werkzeug
+        let material = text(&l.tools.settings, "material").to_string();
+        let mf: Option<String> = match self.lib.mat_filter.as_deref() {
+            None => toolmats::group_of(&material).map(str::to_string),
+            Some("all") => None,
+            Some(g) => Some(g.to_string()),
+        };
+        let pool: Vec<&Value> = tools.iter().filter(|x| mf.as_deref().is_none_or(|g| toolmats::fits(x, g)) || Some(id_of(x)) == sel.as_deref()).collect();
+        let hidden = tools.len() - pool.len();
+        let can_suggest = tools.iter().any(|t| libdata::no_mats(t) && !toolmats::suggest(t).is_empty());
+        let types: Vec<&str> = libdata::TOOL_TYPES.iter().copied().filter(|t| pool.iter().any(|x| text(x, "type") == *t)).collect();
         if self.lib.filter != "all" && !types.contains(&self.lib.filter.as_str()) {
             self.lib.filter = "all".into();
         }
@@ -599,11 +625,10 @@ impl App {
         let all = filter == "all";
         let grouped = all && types.len() > 1;
         let number = |id: &str| tools.iter().position(|x| id_of(x) == id).map_or(0, |i| i + 1);
-        let mut vis: Vec<&Value> = tools.iter().filter(|x| (all || text(x, "type") == filter) && matches_search(x, number(id_of(x)), &self.lib.search, tx)).collect();
+        let mut vis: Vec<&Value> = pool.iter().copied().filter(|x| (all || text(x, "type") == filter) && matches_search(x, number(id_of(x)), &self.lib.search, tx)).collect();
         if grouped {
             vis = types.iter().flat_map(|t| vis.iter().copied().filter(|x| text(x, "type") == *t).collect::<Vec<_>>()).collect();
         }
-        let sel = self.lib.sel[0].clone().filter(|s| tools.iter().any(|x| id_of(x) == s)).or(def.clone());
         let is_new = matches!(&self.lib.draft, Some((Kind::Tools, id, _)) if id.is_empty());
         // Nachbar für ▲▼ in der sichtbaren Liste (in Gruppen nur innerhalb derselben Art)
         let neighbor = |dir: i64| -> Option<String> {
@@ -636,7 +661,36 @@ impl App {
                 }
             });
             ui.add_space(4.0);
+            // fertige Fräser je Material (catalogwin.rs), an derselben Stelle wie die Vorlagen der anderen Bibliotheken
+            if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(r.width(), 26.0)), Some("clipboard"), &tx.t("tl.cat.title"), true).on_hover_text(tx.t("tl.cat.tip")).clicked() {
+                act = Some(("cat", String::new()));
+            }
+            ui.add_space(4.0);
             ui.add(crate::theme::line(&mut self.lib.search).hint_text(tx.t("tl.searchPh").trim_start_matches("🔍 ")).desired_width(f32::INFINITY));
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+                if crate::catalogwin::chip(ui, mf.is_none(), None, &tx.t("tl.filterAll")).on_hover_text(tx.t("tl.grpAllTip")).clicked() {
+                    act = Some(("mat", "all".into()));
+                }
+                for g in toolmats::GROUPS {
+                    if crate::catalogwin::chip(ui, mf.as_deref() == Some(g), Some(g), &crate::catalogwin::group_name(g, tx)).on_hover_text(tx.t("tl.grpTip")).clicked() {
+                        act = Some(("mat", g.into()));
+                    }
+                }
+                // dahinter in derselben Zeile: wie viele fehlen, und der Vorschlag für Fräser ohne Haken
+                let f = theme::font(9.1, W::Regular);
+                if hidden > 0 {
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(tx.tv("tl.mats.hidden", &[("n", hidden.to_string())])).font(f.clone()).color(MUTED)).on_hover_text(tx.t("tl.mats.hiddenTip"));
+                }
+                if can_suggest {
+                    ui.add_space(4.0);
+                    if ui.link(RichText::new(tx.t("tl.mats.suggest")).font(f)).on_hover_text(plain(&tx.t("tl.mats.suggestTip"))).clicked() {
+                        act = Some(("suggest", String::new()));
+                    }
+                }
+            });
             if types.len() > 1 {
                 ui.add_space(4.0);
                 ui.horizontal_wrapped(|ui| {
@@ -646,11 +700,11 @@ impl App {
                         let resp = if f == "all" { resp } else { resp.on_hover_text(tx.t("tl.filterTip")) };
                         resp.clicked()
                     };
-                    if chip(ui, "all", tx.t("tl.filterAll"), tools.len()) {
+                    if chip(ui, "all", tx.t("tl.filterAll"), pool.len()) {
                         act = Some(("filter", "all".into()));
                     }
                     for t in &types {
-                        let n = tools.iter().filter(|x| text(x, "type") == *t).count();
+                        let n = pool.iter().filter(|x| text(x, "type") == *t).count();
                         if chip(ui, t, tx.t(&format!("tl.type.{t}")), n) {
                             act = Some(("filter", t.to_string()));
                         }
@@ -727,7 +781,7 @@ impl App {
                 crate::rpanel::store_keys(self, &[(crate::remember::KEY_FILTER, arg.clone())]);
                 // gewähltes Werkzeug passt nicht zum Filter: das erste passende zeigen
                 if arg != "all" && !is_new && sel.as_ref().and_then(|s| tools.iter().find(|x| id_of(x) == s)).is_some_and(|x| text(x, "type") != arg) {
-                    self.lib.sel[0] = tools.iter().find(|x| text(x, "type") == arg).map(|x| id_of(x).to_string());
+                    self.lib.sel[0] = pool.iter().find(|x| text(x, "type") == arg).map(|x| id_of(x).to_string());
                     self.lib.draft = None;
                 }
                 if is_new {
@@ -736,6 +790,30 @@ impl App {
                             switch_type(d, &arg, true);
                         }
                     }
+                }
+            }
+            "mat" => {
+                // gewähltes Werkzeug ist für etwas anderes: das erste passende zeigen
+                if arg != "all" && !is_new && sel.as_ref().and_then(|s| tools.iter().find(|x| id_of(x) == s)).is_some_and(|x| !toolmats::fits(x, &arg)) {
+                    if let Some(x) = tools.iter().find(|x| toolmats::fits(x, &arg)) {
+                        self.lib.sel[0] = Some(id_of(x).to_string());
+                        self.lib.draft = None;
+                    }
+                }
+                self.lib.mat_filter = Some(arg);
+            }
+            "cat" => self.lib.cat.show(&material),
+            "suggest" => {
+                if let Some(l) = &mut self.lib.libs {
+                    let (n, open) = l.suggest_mats();
+                    // ein gerade geändertes Werkzeug behält seine Änderungen und bekommt nur die neuen Haken
+                    if let Some((Kind::Tools, id, d)) = &mut self.lib.draft {
+                        if let Some(t) = l.tools.get(id).filter(|_| libdata::no_mats(d)) {
+                            d["mats"] = json!(toolmats::clean(t.get("mats")));
+                        }
+                    }
+                    self.lib.msg = Some((self.tx.tv("tl.mats.done", &[("n", n.to_string()), ("open", open.to_string())]), false));
+                    self.lib.keep(Kind::Tools, &self.tx);
                 }
             }
             "group" => {
@@ -931,6 +1009,21 @@ impl App {
             self.lib.draft = None;
             self.lib.keep(Kind::Lathe, &self.tx);
         }
+    }
+
+    /// Fenster „Gängige Fräser“; ein neuer Fräser wird gewählt, gespeichert und bleibt in der Liste zu sehen
+    fn mill_catalog(&mut self, ctx: &egui::Context) {
+        let Some(libs) = &mut self.lib.libs else { return };
+        let Some(id) = self.lib.cat.window(ctx, libs, &mut self.icons, &self.tx) else { return };
+        let ty = libs.tools.get(&id).map(|t| text(t, "type").to_string()).unwrap_or_default();
+        if self.lib.filter != ty {
+            self.lib.filter = "all".into();
+        }
+        self.lib.mat_filter = Some(self.lib.cat.group().to_string());
+        self.lib.sel[0] = Some(id);
+        self.lib.draft = None;
+        self.lib.bad = None;
+        self.lib.keep(Kind::Tools, &self.tx);
     }
 
     /// Fenster „Gängige Werkzeuge“ (open_lathe_presets in lathelib.rs): je Gruppe Knöpfe „+ Name“, übernommene zeigen ✓
@@ -1139,6 +1232,11 @@ impl App {
                     .height()
             })
             .inner;
+        if act == Some("fold") {
+            self.lib.set_closed = !self.lib.set_closed;
+            crate::rpanel::store_keys(self, &[(crate::remember::KEY_SET, if self.lib.set_closed { "1" } else { "" }.to_string())]);
+            return h;
+        }
         self.lib_act(k, act);
         h
     }
@@ -1225,10 +1323,19 @@ impl App {
 }
 
 /// Überschrift des Einstellungs-Kastens (.tlp-settings h4: 0,85 rem fett, ⚙ davor)
-fn h4(ui: &mut egui::Ui, icons: &mut crate::icons::Icons, text: &str) {
+/// Überschrift, die den Kasten auf- und zuklappt (Dreieck rechts)
+fn h4_fold(ui: &mut egui::Ui, icons: &mut crate::icons::Icons, text: &str, closed: bool) -> egui::Response {
+    let r = h4(ui, icons, text);
+    let resp = ui.interact(r, ui.scope_id().with("h4-fold"), Sense::click());
+    let col = if resp.hovered() { TEXT } else { MUTED };
+    ui.painter().text(pos2(r.max.x - 4.0, r.center().y), egui::Align2::RIGHT_CENTER, if closed { "▸" } else { "▾" }, theme::font(15.0, W::Semi), col);
+    resp
+}
+fn h4(ui: &mut egui::Ui, icons: &mut crate::icons::Icons, text: &str) -> Rect {
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 18.0), Sense::hover());
     icons.paint(ui.ctx(), ui.painter(), "sliders", Rect::from_center_size(pos2(r.min.x + 6.0, r.center().y), egui::Vec2::splat(12.0)), TEXT);
     ui.painter().text(pos2(r.min.x + 17.0, r.center().y), egui::Align2::LEFT_CENTER, text, theme::font(11.05, W::Bold), TEXT);
+    r
 }
 
 /// Einstellungen der Bibliothek (Kasten links unter der Liste)
@@ -1237,22 +1344,27 @@ fn lib_settings(lib: &mut LibTab, icons: &mut crate::icons::Icons, tx: &Texts, u
     let mats: Vec<(String, String)> = l.materials.iter().map(|m| (text(m, "id").to_string(), l.material_name(text(m, "id"), tx))).collect();
     match k {
         Kind::Tools => {
-            h4(ui, icons, &tx.t("tl.settings"));
+            let closed = lib.set_closed;
+            if h4_fold(ui, icons, &tx.t("tl.settings"), closed).on_hover_text(tx.t("tl.set.foldTip")).clicked() {
+                *act = Some("fold");
+            }
             let mut s = l.tools.settings.clone();
             let mut changed = false;
-            changed |= num_row(ui, &tx.t("tl.set.maxRpm"), &tx.t("tl.set.maxRpmTip"), &mut s, "maxRpm", &tx.t("unit.rpm"), 500.0);
-            changed |= num_row(ui, &tx.t("tl.set.minRpm"), &tx.t("tl.set.minRpmTip"), &mut s, "minRpm", &tx.t("unit.rpm"), 500.0);
-            changed |= num_row(ui, &tx.t("tl.set.maxFeed"), &tx.t("tl.set.maxFeedTip"), &mut s, "maxFeed", "mm/min", 50.0);
-            changed |= num_row(ui, &tx.t("tl.set.spindle"), &tx.t("tl.set.spindleTip"), &mut s, "spindleW", "W", 50.0);
-            let rig = libdata::RIGIDITIES.iter().map(|r| (r.to_string(), tx.t(&format!("tl.rigid.{r}")))).collect();
-            changed |= combo_row(ui, "lib-tset-rigid", &tx.t("tl.set.rigid"), &tx.t("tl.set.rigidTip"), &mut s, "rigid", rig);
-            let rt = libdata::ROUTER_MODELS.iter().map(|r| (r.to_string(), tx.t(&format!("tl.router.{r}")))).collect();
-            changed |= combo_row(ui, "lib-tset-router", &tx.t("tl.set.router"), &tx.t("tl.set.routerTip"), &mut s, "router", rt);
-            if text(&s, "router") == "own" {
-                let mut dl = text(&s, "dial").to_string();
-                if te_row(ui, &tx.t("tl.set.dial"), &tx.t("tl.set.dialTip"), 150.0, |ui| ui.add(crate::theme::line(&mut dl).hint_text("10000, 12000, 17000 …").desired_width(150.0)).changed()) {
-                    s["dial"] = json!(dl);
-                    changed = true;
+            if !closed {
+                changed |= num_row(ui, &tx.t("tl.set.maxRpm"), &tx.t("tl.set.maxRpmTip"), &mut s, "maxRpm", &tx.t("unit.rpm"), 500.0);
+                changed |= num_row(ui, &tx.t("tl.set.minRpm"), &tx.t("tl.set.minRpmTip"), &mut s, "minRpm", &tx.t("unit.rpm"), 500.0);
+                changed |= num_row(ui, &tx.t("tl.set.maxFeed"), &tx.t("tl.set.maxFeedTip"), &mut s, "maxFeed", "mm/min", 50.0);
+                changed |= num_row(ui, &tx.t("tl.set.spindle"), &tx.t("tl.set.spindleTip"), &mut s, "spindleW", "W", 50.0);
+                let rig = libdata::RIGIDITIES.iter().map(|r| (r.to_string(), tx.t(&format!("tl.rigid.{r}")))).collect();
+                changed |= combo_row(ui, "lib-tset-rigid", &tx.t("tl.set.rigid"), &tx.t("tl.set.rigidTip"), &mut s, "rigid", rig);
+                let rt = libdata::ROUTER_MODELS.iter().map(|r| (r.to_string(), tx.t(&format!("tl.router.{r}")))).collect();
+                changed |= combo_row(ui, "lib-tset-router", &tx.t("tl.set.router"), &tx.t("tl.set.routerTip"), &mut s, "router", rt);
+                if text(&s, "router") == "own" {
+                    let mut dl = text(&s, "dial").to_string();
+                    if te_row(ui, &tx.t("tl.set.dial"), &tx.t("tl.set.dialTip"), 150.0, |ui| ui.add(crate::theme::line(&mut dl).hint_text("10000, 12000, 17000 …").desired_width(150.0)).changed()) {
+                        s["dial"] = json!(dl);
+                        changed = true;
+                    }
                 }
             }
             // Material mit 📚 daneben (Material-Datenbank)
@@ -1270,11 +1382,16 @@ fn lib_settings(lib: &mut LibTab, icons: &mut crate::icons::Icons, tx: &Texts, u
             });
             if m != text(&s, "material") {
                 s["material"] = json!(m);
+                // der Filter der Liste folgt wieder dem Material
+                lib.mat_filter = None;
                 changed = true;
             }
             if changed {
                 l.set_settings(Kind::Tools, &s);
                 *act = Some("settings");
+            }
+            if closed {
+                return;
             }
             let n = l.tools.items.len();
             if theme::text_button(ui, icons, Btn::Secondary, Slot::Flow(vec2(ui.available_width(), 28.0)), Some("calc"), &tx.t("tl.set.all"), n > 0).on_hover_text(tx.t("tl.set.allTip")).clicked() {
@@ -1368,11 +1485,20 @@ impl App {
         // Alle Werkzeuge neu rechnen?
         if self.lib.ask_all {
             let mut close = false;
-            let (mat, n) = self.lib.libs.as_ref().map(|l| (text(&l.tools.settings, "material").to_string(), l.tools.items.len())).unwrap_or_default();
+            let mat = self.lib.libs.as_ref().map(|l| text(&l.tools.settings, "material").to_string()).unwrap_or_default();
+            // für ein anderes Material angehakt: bleiben, wie sie sind (recalc_all)
+            let (n, skip) = self.lib.libs.as_ref().map_or((0, 0), |l| {
+                let skip = l.tools.items.iter().filter(|t| toolmats::wrong_for(t, &mat)).count();
+                (l.tools.items.len() - skip, skip)
+            });
             let name = self.lib.libs.as_ref().map(|l| l.material_name(&mat, tx)).unwrap_or_default();
             egui::Modal::new(egui::Id::unique("lib-all")).show(ctx, |ui| {
                 ui.set_max_width(400.0);
                 ui.add(egui::Label::new(tx.tv("tl.set.allConfirm", &[("mat", name.clone()), ("n", n.to_string())])).wrap());
+                if skip > 0 {
+                    ui.add_space(4.0);
+                    ui.add(egui::Label::new(RichText::new(tx.tv("tl.set.allSkip", &[("n", skip.to_string())])).color(MUTED)).wrap());
+                }
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
                     if ui.button(tx.t("dlg.cancel")).clicked() {
@@ -1637,6 +1763,7 @@ fn tool_row(ui: &mut egui::Ui, icons: &mut crate::icons::Icons, on: bool, is_def
     p.rect_stroke(r, 8, Stroke::new(ew, edge), StrokeKind::Inside);
     let geo = crate::toolpic::side(tl, 22.0, 44.0, false, "");
     crate::toolpic::paint_side(p, pos2(r.min.x + 9.0, r.center().y - 22.0), &geo, Some(color), TEXT, MUTED);
+    crate::catalogwin::dots(p, r, tl);
     let x0 = r.min.x + 9.0 + 22.0 + 8.0;
     let tw = (r.max.x - x0 - 30.0).max(20.0);
     let nf = theme::font(10.66, W::Regular);
@@ -1954,6 +2081,24 @@ fn te_main(ui: &mut egui::Ui, min_w: f32, preview: impl FnOnce(&mut egui::Ui), f
     }
 }
 
+/// Haken „Geeignet für“ (toolmats.rs); ohne Haken steht darunter, was das heißt
+fn mats_row(ui: &mut egui::Ui, d: &mut Value, tx: &Texts) {
+    let now = toolmats::clean(d.get("mats"));
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(14.0, 4.0);
+        for g in toolmats::GROUPS {
+            let mut on = now.contains(&g);
+            if ui.checkbox(&mut on, crate::catalogwin::group_name(g, tx)).on_hover_text(plain(&tx.t("tl.g.matsTip"))).changed() {
+                // leere Liste statt Feld weg: sonst bliebe beim Speichern der alte Wert
+                d["mats"] = json!(toolmats::GROUPS.into_iter().filter(|x| if *x == g { on } else { now.contains(x) }).collect::<Vec<_>>());
+            }
+        }
+    });
+    if now.is_empty() {
+        small_note(ui, &tx.t("tl.mats.none"), MUTED);
+    }
+}
+
 /// Bild eines Werkzeugs der Art mit ihren typischen Maßen (typeGeom in toolLibrary.ts)
 fn type_geom(ty: &str, defs: &Value) -> Value {
     let mut g = defs.get(ty).cloned().unwrap_or(Value::Null);
@@ -2212,6 +2357,9 @@ fn tool_form(ui: &mut egui::Ui, d: &mut Value, is_new: bool, last_auto: &mut Opt
             let coats = libdata::COATINGS.iter().map(|c| (c.to_string(), if *c == "none" { tx.t("tl.coat.none") } else { libdata::coating_label(c).to_string() })).collect();
             combo_row(ui, "lib-coat", &tx.t("tl.g.coating"), &tx.t("tl.coatTip"), d, "coating", coats);
         });
+        if !knife {
+            fieldset(ui, &tx.t("tl.g.mats"), |ui| mats_row(ui, d, tx));
+        }
         fieldset(ui, &tx.t("tl.cutting"), |ui| {
             if !knife {
                 num_row(ui, &tx.t("tool.rpm"), "", d, "rpm", &tx.t("unit.rpm"), 500.0);
@@ -2584,6 +2732,90 @@ fn lathe_form(ui: &mut egui::Ui, d: &mut Value, st: Option<&Settings>, tx: &Text
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Texte im Bild mit ihrer Stelle, in der Reihenfolge des Zeichnens; verdeckte (abgeschnittene) zählen nicht
+    fn texts_at(s: &egui::Shape, clip: Rect, out: &mut Vec<(String, egui::Pos2)>) {
+        match s {
+            egui::Shape::Vec(v) => v.iter().for_each(|s| texts_at(s, clip, out)),
+            egui::Shape::Text(t) => {
+                let c = Rect::from_min_size(t.pos, t.galley.size()).center();
+                if clip.contains(c) {
+                    out.push((t.galley.text().to_string(), c));
+                }
+            }
+            _ => {}
+        }
+    }
+    type T = crate::slots::tests::T;
+    fn page(t: &mut T, events: Vec<egui::Event>) -> Vec<(String, egui::Pos2)> {
+        let r = Rect::from_min_size(pos2(0.0, 0.0), vec2(1500.0, 1000.0));
+        let app = &mut t.app;
+        let out = t.ctx.run_ui(egui::RawInput { screen_rect: Some(r), events, ..Default::default() }, |ui| app.lib_page(ui, r));
+        let mut v = vec![];
+        out.shapes.iter().for_each(|c| texts_at(&c.shape, c.clip_rect, &mut v));
+        v
+    }
+    /// Klick auf einen Text: der erste im Bild (Liste) oder der letzte (Editor, Fenster davor)
+    fn click(t: &mut T, what: &str, last: bool) {
+        page(t, vec![]);
+        let v = page(t, vec![]);
+        let mut hits = v.iter().filter(|x| x.0 == what);
+        let pos = if last { hits.next_back() } else { hits.next() }.unwrap_or_else(|| panic!("{what}: {:?}", v.iter().map(|x| &x.0).collect::<Vec<_>>())).1;
+        let b = |pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        page(t, vec![egui::Event::PointerMoved(pos)]);
+        page(t, vec![b(true)]);
+        page(t, vec![b(false)]);
+        page(t, vec![]);
+    }
+    fn shows(t: &mut T, what: &str) -> bool {
+        page(t, vec![]).iter().any(|x| x.0 == what)
+    }
+
+    #[test]
+    fn filter_by_material_and_ready_cutters_with_the_mouse() {
+        let mut t = crate::slots::tests::app();
+        page(&mut t, vec![]);
+        let tools = |t: &T| t.app.lib.libs.as_ref().unwrap().tools.items.clone();
+        let start = tools(&t).len();
+        // Fenster auf, Alu, Einschneider 6 mm übernehmen
+        click(&mut t, "Common bits", false);
+        assert!(t.app.lib.cat.open);
+        click(&mut t, "Aluminium", true);
+        assert_eq!(t.app.lib.cat.group(), "alu");
+        click(&mut t, "+ 6 mm", false);
+        let list = tools(&t);
+        let new = list.last().unwrap().clone();
+        assert_eq!(list.len(), start + 1);
+        assert_eq!((new["mats"].clone(), new["flutes"].clone(), num(&new, "diameter")), (json!(["alu", "brass"]), json!(1), 6.0));
+        assert_eq!((t.app.lib.sel[0].as_deref(), t.app.lib.mat_filter.as_deref()), (Some(id_of(&new)), Some("alu")));
+        assert!(shows(&mut t, "✓ 6 mm"));
+        // ein zweiter Klick auf denselben legt keinen doppelten an
+        click(&mut t, "✓ 6 mm", false);
+        assert_eq!(tools(&t).len(), start + 1);
+        click(&mut t, "Close", true);
+        assert!(!t.app.lib.cat.open);
+        // gespeichert: nach einem Neustart noch da
+        let saved: Value = serde_json::from_str(Store::load().get("cnc_craft_tool_library").unwrap()).unwrap();
+        assert!(saved.as_array().unwrap().iter().any(|x| x["id"] == new["id"] && x["mats"] == new["mats"]), "{saved}");
+        // Holz: der Alu-Fräser verschwindet, die Auswahl geht auf einen passenden; „Alle“ zeigt ihn wieder
+        let name = text(&new, "name").to_string();
+        click(&mut t, "Wood", false);
+        assert_ne!(t.app.lib.sel[0].as_deref(), Some(id_of(&new)));
+        assert!(shows(&mut t, "1 hidden"));
+        click(&mut t, "All", false);
+        assert!(!shows(&mut t, "1 hidden"));
+        // Haken im Editor: erst im Entwurf
+        t.app.lib.sel[0] = Some(id_of(&new).to_string());
+        t.app.lib.draft = None;
+        click(&mut t, "Steel", true);
+        assert!(matches!(&t.app.lib.draft, Some((Kind::Tools, id, d)) if id == id_of(&new) && d["mats"] == json!(["alu", "brass", "steel"])), "{name} {:?}", t.app.lib.draft);
+        // Kasten darunter zu und wieder auf; das Material bleibt zu sehen
+        click(&mut t, "Tool settings", false);
+        assert!(t.app.lib.set_closed && !shows(&mut t, "Calculate all tools") && shows(&mut t, "Material"));
+        assert_eq!(Store::load().get(crate::remember::KEY_SET).as_deref(), Some("1"));
+        click(&mut t, "Tool settings", false);
+        assert!(!t.app.lib.set_closed && shows(&mut t, "Calculate all tools"));
+    }
 
     #[test]
     fn a_new_tool_starts_like_in_the_app() {

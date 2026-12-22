@@ -17,7 +17,7 @@ use crate::settings::{self, Settings};
 use crate::texts::Texts;
 use crate::theme::{self, Btn, Slot, W};
 use crate::theme::{ACCENT, ACCENT_GLOW, BG_INPUT, BG_PANEL2, BORDER, MUTED, TEXT, WARNING};
-use crate::{editcmd, editcmd2, jsmath, millmode, onionskin, pathops, rpsect, shapes, App};
+use crate::{catalogwin, editcmd, editcmd2, jsmath, millmode, onionskin, pathops, rpsect, shapes, toolmats, App};
 use eframe::egui::{self, pos2, vec2, Align, Align2, Layout, Rect, RichText, Sense, Stroke, StrokeKind, Vec2};
 use serde_json::{json, Value};
 use std::cell::RefCell;
@@ -980,8 +980,14 @@ impl App {
         } else {
             (def.map(|i| libdata::id_of(&tools[i]).to_string()).unwrap_or_default(), def)
         };
-        for i in 0..tools.len() {
+        // Material der Bibliothek: Fräser, die für etwas anderes angehakt sind, stehen hinten und sagen, wofür
+        let material = c.settings.json("cnc_craft_tool_settings").and_then(|s| s["material"].as_str().map(str::to_string)).unwrap_or_else(|| "softwood".into());
+        let (other, fit): (Vec<usize>, Vec<usize>) = (0..tools.len()).partition(|&i| toolmats::wrong_for(&tools[i], &material));
+        for &i in &fit {
             opts.push((libdata::id_of(&tools[i]).to_string(), tool_label(&tools, i)));
+        }
+        for &i in &other {
+            opts.push((libdata::id_of(&tools[i]).to_string(), format!("{} ({})", tool_label(&tools, i), catalogwin::ticks_text(&tools[i], &self.tx))));
         }
         let n_sel = sel.len();
         let rest_value = (!sel.is_empty()).then(|| {
@@ -1020,6 +1026,10 @@ impl App {
         });
         let info = shown.map_or_else(|| self.tx.t("tool.mixedInfo"), |i| tool_info(&tools[i], &self.tx));
         ui.add(egui::Label::new(RichText::new(info).font(theme::font(9.4, W::Regular)).color(MUTED)).wrap());
+        if let Some(i) = shown.filter(|i| other.contains(i)) {
+            let s = self.tx.tv("tl.mats.wrong", &[("for", catalogwin::ticks_text(&tools[i], &self.tx)), ("mat", self.tx.t(&format!("tl.mat.{material}")))]);
+            ui.add(egui::Label::new(RichText::new(format!("⚠ {s}")).font(theme::font(9.4, W::Regular)).color(theme::WARNING)).wrap());
+        }
         let mut rest_pick = None;
         if let Some(rv) = &rest_value {
             let mut ropts = vec![];

@@ -629,7 +629,11 @@ impl App {
         let (a, b) = v.split_once('.').unwrap_or((v.as_str(), ""));
         let n: usize = b.parse().unwrap_or(0);
         match a {
-            "lib" => self.st.page = crate::shell::Page::Library,
+            // „lib.alu“: dazu das Fenster „Gängige Fräser“ für dieses Material
+            "lib" => {
+                self.st.page = crate::shell::Page::Library;
+                self.lib.look_catalog(b);
+            }
             "setup" => {
                 self.st.page = crate::shell::Page::Setup;
                 self.setup.sub = match b {

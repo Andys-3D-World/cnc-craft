@@ -88,6 +88,10 @@ pub const LAYER_COLORS: [&str; 12] = ["#ff4040", "#3d8bff", "#2ecc71", "#ffb020"
 /// Farben der Werkzeuge nach Nummer (TOOL_COLORS in toolLibrary.ts)
 pub const TOOL_COLORS: [&str; 8] = ["#ff9f43", "#c084fc", "#f472b6", "#a3e635", "#e2b882", "#94a3b8", "#818cf8", "#fda4af"];
 pub const TOOL_TYPES: [&str; 14] = ["endmill", "ball", "bullnose", "vbit", "chamfer", "roundover", "countersink", "drill", "spotdrill", "reamer", "facemill", "threadmill", "taper", "dragknife"];
+/// noch keinem Material zugeordnet (ein Schleppmesser fräst nicht und zählt nicht mit)
+pub fn no_mats(t: &Value) -> bool {
+    !is_knife(t) && crate::toolmats::clean(t.get("mats")).is_empty()
+}
 /// Schleppmesser: wird gezogen, die Spindel bleibt aus
 pub fn is_knife(t: &Value) -> bool {
     text(t, "type") == "dragknife"
@@ -537,6 +541,21 @@ impl Libs {
         cut_data(json!({ "op": "calc", "tool": tool, "materials": self.materials, "material": material,
             "st": { "minRpm": st["minRpm"], "maxRpm": st["maxRpm"], "maxFeed": st["maxFeed"], "rigid": st["rigid"] } }))
     }
+    /// Grenzen der Maschine aus den Einstellungen (für millcatalog.rs)
+    pub fn limits(&self) -> cutdata::Limits {
+        let s = |k: &str| self.tools.settings[k].clone();
+        cutdata::Limits { min_rpm: s("minRpm"), max_rpm: s("maxRpm"), max_feed: s("maxFeed"), rigid: s("rigid") }
+    }
+    /// Fräser ohne Material-Haken, bei denen klar ist, wofür sie sind: Haken setzen. (gesetzt, offen geblieben)
+    pub fn suggest_mats(&mut self) -> (usize, usize) {
+        let open: Vec<(String, Vec<&str>)> = self.tools.items.iter().filter(|t| no_mats(t)).map(|t| (id_of(t).to_string(), crate::toolmats::suggest(t))).collect();
+        let mut n = 0;
+        for (id, m) in open.iter().filter(|x| !x.1.is_empty()) {
+            self.update(Kind::Tools, id, &json!({ "mats": m }));
+            n += 1;
+        }
+        (n, open.len() - n)
+    }
     /// Typische Maße je Art (TYPE_DEFAULTS)
     pub fn type_defaults() -> Value {
         cut_data(json!({ "op": "types" }))
@@ -551,12 +570,13 @@ impl Libs {
             _ => tx.t(&format!("tl.mat.{id}")),
         }
     }
-    /// Alle Werkzeuge für ein Material neu rechnen (Knopf „alle neu berechnen“)
+    /// Alle Werkzeuge für ein Material neu rechnen (Knopf „alle neu berechnen“). Was für etwas anderes angehakt ist,
+    /// bleibt: ein Alu-Fräser soll keine Holzwerte bekommen
     pub fn recalc_all(&mut self, material: &str) {
         let ids: Vec<String> = self.tools.items.iter().map(|x| id_of(x).to_string()).collect();
         for id in ids {
             // ein Schleppmesser fräst nicht: seine Werte bleiben
-            let Some(tl) = self.tools.get(&id).cloned().filter(|t| !is_knife(t)) else { continue };
+            let Some(tl) = self.tools.get(&id).cloned().filter(|t| !is_knife(t) && !crate::toolmats::wrong_for(t, material)) else { continue };
             let r = self.calc_cut(&tl, material);
             let d = json!({ "rpm": r["rpm"], "feedrate": r["feedrate"], "plungeFeed": r["plungeFeed"], "stepZ": r["stepZ"] });
             self.update(Kind::Tools, &id, &d);
@@ -1107,6 +1127,36 @@ mod tests {
     }
 
     /// Sicherung: eine Datei der App wird gelesen, dieselben Teile kommen wieder heraus
+    #[test]
+    fn material_ticks_are_suggested_saved_and_respected() {
+        let mut l = fresh(&[]);
+        let start = l.tools.items.len();
+        let mut add = |name: &str, extra: Value| {
+            let id = l.add(Kind::Tools, &spread(&json!({ "name": name, "type": "endmill", "diameter": 6, "flutes": 3, "rpm": 9999, "feedrate": 777 }), &extra)).unwrap();
+            assert!(l.tools.get(&id).unwrap().get("mats").is_none(), "{name}");
+            id
+        };
+        let (alu, open) = (add("Alu 6 mm", json!({})), add("Fräser 6 mm", json!({})));
+        let before = l.tools.items.iter().filter(|t| no_mats(t)).count();
+        let (n, left) = l.suggest_mats();
+        assert_eq!(n + left, before);
+        assert_eq!(l.tools.items.len(), start + 2);
+        assert_eq!(l.tools.get(&alu).unwrap()["mats"], json!(["alu"]));
+        // unklar: bleibt offen und damit überall zu sehen
+        assert!(no_mats(l.tools.get(&open).unwrap()));
+        // zweites Mal: nichts mehr zu tun
+        assert_eq!(l.suggest_mats(), (0, left));
+        // „alle berechnen“ für Holz lässt den Alu-Fräser in Ruhe, der offene wird gerechnet
+        l.recalc_all("softwood");
+        assert_eq!(l.tools.get(&alu).unwrap()["rpm"], json!(9999));
+        assert_ne!(l.tools.get(&open).unwrap()["rpm"], json!(9999));
+        l.recalc_all("alu");
+        assert_ne!(l.tools.get(&alu).unwrap()["rpm"], json!(9999));
+        // Haken wieder weg: das Feld verschwindet aus der Datei
+        l.update(Kind::Tools, &alu, &json!({ "mats": [] }));
+        assert!(l.tools.get(&alu).unwrap().get("mats").is_none());
+    }
+
     #[test]
     fn backup_file_round_trip_in_the_format_of_the_app() {
         let tx = Texts::new("en");

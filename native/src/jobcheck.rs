@@ -256,6 +256,10 @@ fn load_notes(p: &Program, i: &Input, tools: &[Option<Value>], sect: &[i32]) -> 
         if c.max_rpm > 0.0 && rpm > c.max_rpm {
             out.push(key("jc.load.rpm", vec![("tool", name.clone()), ("rpm", js_num(rpm)), ("max", js_num(c.max_rpm))]));
         }
+        // Fräser ausdrücklich für ein anderes Material angehakt (toolmats.rs); checkwin.rs setzt die Namen ein
+        if crate::toolmats::wrong_for(t, &c.material) {
+            out.push(key("jc.load.mat", vec![("tool", name.clone()), ("mat", c.material.clone()), ("for", crate::toolmats::clean(t.get("mats")).join(","))]));
+        }
         let Some(rec) = c.rec.iter().find(|r| Some(r.0.as_str()) == t["id"].as_str()).map(|r| &r.1) else { continue };
         let mut used = t.clone();
         (used["rpm"], used["feedrate"]) = (json!(rpm), json!(feed));
@@ -539,6 +543,14 @@ mod tests {
         assert_eq!(says(square(-6.0, false).replace("F1200", "F120")), ["load.warn.rub"]);
         assert_eq!(says(square(-6.0, false).replace("F1200", "F3000")), ["load.warn.fast"]);
         assert!(says(square(-6.0, false).replace("S12000", "S40000")).contains(&"jc.load.rpm"));
+        // Haken für ein anderes Material als das eingestellte (Weichholz); passender oder kein Haken sagt nichts
+        for (mats, want) in [(json!(["alu", "brass"]), 1), (json!(["wood"]), 0), (json!([]), 0)] {
+            let mut i = input(&square(-6.0, false), 12.0);
+            i.carve.tools[0]["mats"] = mats;
+            let load = check(&i).items.into_iter().find(|i| i.id == "load").unwrap();
+            assert_eq!(load.notes.len(), want, "{load:?}");
+            assert!(load.notes.iter().all(|n| matches!(&n.say, Say::Key("jc.load.mat", p) if p[2].1 == "alu,brass")), "{load:?}");
+        }
         // fremder G-Code: Werkzeug unbekannt, also keine Aussage
         let mut i = input(&square(-6.0, false), 12.0);
         i.own = false;

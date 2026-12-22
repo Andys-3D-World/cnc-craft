@@ -204,6 +204,11 @@ pub fn sanitize_tool(x: &Value) -> Value {
     t.insert("wearOffset".into(), json!(if wo.is_finite() { mx(-1.0, mn(mn(1.0, diameter / 2.0), wo)) } else { 0.0 }));
     t.insert("toolMat".into(), json!(if g("toolMat").and_then(|v| v.as_str()) == Some("hss") { "hss" } else { "carbide" }));
     t.insert("coating".into(), json!(str_in(g("coating"), &COATINGS).unwrap_or_else(|| "none".into())));
+    // Haken „Geeignet für“ (toolmats.rs): nur, wenn einer gesetzt ist
+    let mats = crate::toolmats::clean(g("mats"));
+    if !mats.is_empty() {
+        t.insert("mats".into(), json!(mats));
+    }
     t.insert("notes".into(), json!(g("notes").and_then(|v| v.as_str()).map(|s| slice16(s, 500)).unwrap_or_default()));
     // syncFields
     let up = js_round(plus(g("updated")));

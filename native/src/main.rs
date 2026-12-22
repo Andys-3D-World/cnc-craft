@@ -248,6 +248,10 @@ mod arcfit;
 #[path = "../../core/src/cutdata.rs"]
 #[allow(dead_code)]
 mod cutdata;
+#[path = "../../core/src/toolmats.rs"]
+mod toolmats;
+#[path = "../../core/src/millcatalog.rs"]
+mod millcatalog;
 #[path = "../../core/src/cutorder.rs"]
 #[allow(dead_code)]
 mod cutorder;
@@ -929,6 +933,7 @@ mod lathewin;
 mod plotwin;
 mod libdata;
 mod libpresets;
+mod catalogwin;
 mod libpics;
 mod libtab;
 mod longwin;

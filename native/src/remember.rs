@@ -8,6 +8,8 @@ use std::collections::BTreeSet;
 
 pub const KEY_FILTER: &str = "cnc_craft_tool_filter";
 pub const KEY_CLOSED: &str = "cnc_craft_tool_groups_closed";
+/// Kasten „Werkzeug-Einstellungen“ unter der Liste zugeklappt ("1")
+pub const KEY_SET: &str = "cnc_craft_tool_settings_closed";
 pub const KEY_ADV: &str = "cnc_craft_mill_advanced";
 pub const KEY_SETUP: &str = "cnc_craft_setup_tab";
 pub const KEY_REF: &str = "cnc_craft_camera_ref";

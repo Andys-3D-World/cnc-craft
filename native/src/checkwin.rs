@@ -107,6 +107,15 @@ pub fn look(s: State) -> (Color32, &'static str, &'static str) {
 fn note_text(n: &Note, tx: &Texts) -> String {
     match &n.say {
         Say::Text(t) => plain(t),
+        // Kennungen von Material und Haken → Namen
+        Say::Key(k @ "jc.load.mat", p) => {
+            let named = p.iter().map(|(n, v)| (*n, match *n {
+                "mat" => tx.t(&format!("tl.mat.{v}")),
+                "for" => v.split(',').map(|g| crate::catalogwin::group_name(g, tx)).collect::<Vec<_>>().join(", "),
+                _ => v.clone(),
+            }));
+            tx.tv(k, &named.collect::<Vec<_>>())
+        }
         Say::Key(k, p) => {
             let t = tx.tv(k, p);
             // die Hinweise zu den Schnittwerten kennen nur das Werkzeug aus der Bibliothek: hier davor, um welches es geht
