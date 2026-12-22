@@ -178,6 +178,15 @@ libusb is linked statically. occt-import-js and Open CASCADE are included as sep
 Because the complete source code of CNC Craft is public, anyone can rebuild the program with a modified libusb,
 occt-import-js or Open CASCADE (LGPL-2.1 section 6).
 
+## Libraries inside the Linux AppImage
+
+Only the AppImage also carries ready-made, unmodified libraries of Ubuntu 22.04 (GTK, GLib, Pango, Cairo, GnuTLS and what they
+need; most of them LGPL, MIT or similar). The packing tool adds them, CNC Craft itself does not use GTK. The licence text of each
+library is inside the AppImage under `usr/share/doc/<package>/copyright`, the full texts of the licences under
+`usr/share/common-licenses/`; `CNC-Craft.AppImage --appimage-extract` unpacks both. The source code of every package is at
+`https://packages.ubuntu.com/jammy/<package>` (“Download Source Package”); on request we also send it (opening an issue in the repository is
+enough). The `.deb`, `.rpm` and Flatpak packages do not contain these libraries.
+
 ## Code written after other open-source projects
 
 ### Machine drivers

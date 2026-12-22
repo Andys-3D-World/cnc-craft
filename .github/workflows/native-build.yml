@@ -73,7 +73,15 @@ jobs:
         run: |
           A=$(ls "$PWD"/out/*.AppImage); chmod +x "$A"; mkdir -p "$RUNNER_TEMP/ai"; cd "$RUNNER_TEMP/ai"; "$A" --appimage-extract > /dev/null
           echo "Bibliotheken:"; find squashfs-root -name '*.so*' | sort
-          echo "Lizenztexte:"; find squashfs-root -path '*share/doc*' -type f | sort
+          echo "Lizenztexte:"; find squashfs-root \( -path '*share/doc*' -o -path '*common-licenses*' \) -type f | sort
+          # zu jeder Bibliothek muss der Lizenztext ihres Ubuntu-Pakets dabei sein (sonst tools/native-pack.mjs ergänzen)
+          miss=0
+          for l in $(find squashfs-root -name '*.so*' -printf '%f\n' | sort -u); do
+            ok=0; p=$(dpkg -S "*/$l*" 2>/dev/null | cut -d: -f1 | sort -u | tr '\n' ' ')
+            for x in $p; do if [ -e "squashfs-root/usr/share/doc/$x/copyright" ]; then ok=1; fi; done
+            if [ $ok = 0 ]; then echo "ohne Lizenztext: $l ($p)"; miss=1; fi
+          done
+          exit $miss
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: cnc-craft-native-${{ matrix.name }}

@@ -33,7 +33,15 @@ const out = join(base, "release"); // hier sucht das Pack-Werkzeug
 const exe = win ? ".exe" : "";
 mkdirSync(out, { recursive: true });
 copyFileSync(join(base, "dist", `cnc-craft-native${exe}`), join(out, `cnc-craft${exe}`));
-const extra = process.env.TAURI_SIGNING_PRIVATE_KEY ? [] : ["--config", JSON.stringify({ bundle: { createUpdaterArtifacts: false } })];
+const bundle = process.env.TAURI_SIGNING_PRIVATE_KEY ? {} : { createUpdaterArtifacts: false };
+if (process.platform === "linux") {
+  // Die AppImage enthält fertige Bibliotheken von Ubuntu (GTK …, legt das Pack-Werkzeug immer dazu) mit ihren Lizenztexten.
+  // Bei diesen Paketen findet es den Text nicht; dazu die vollen Texte, auf die die anderen nur verweisen.
+  const doc = ["libcap2", "libdbus-1-3", "libkeyutils1", "liblzma5", "libpcre3", "libselinux1", "libproxy1v5", "dconf-gsettings-backend", "glib-networking"].map((p) => `/usr/share/doc/${p}/copyright`);
+  const full = ["Apache-2.0", "GFDL-1.3", "GPL-2", "GPL-3", "LGPL-2", "LGPL-2.1", "LGPL-3", "MPL-1.1", "MPL-2.0"].map((l) => `/usr/share/common-licenses/${l}`);
+  bundle.linux = { appimage: { files: Object.fromEntries([...doc, ...full].filter((f) => existsSync(f)).map((f) => [f, f])) } };
+}
+const extra = Object.keys(bundle).length ? ["--config", JSON.stringify({ bundle })] : [];
 const tauri = (a) => run(process.execPath, [join(root, "node_modules", "@tauri-apps", "cli", "tauri.js"), ...a]);
 tauri(["bundle", ...extra, ...args]);
 
