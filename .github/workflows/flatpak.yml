@@ -11,6 +11,10 @@ on:
         description: Release, z. B. v0.6.6-beta (leer = neuestes)
         required: false
         type: string
+      sign:
+        description: mit dem echten Schlüssel unterschreiben (Prüfung des Schlüssels, veröffentlicht nichts)
+        default: false
+        type: boolean
   workflow_call:
     inputs:
       artifact:
