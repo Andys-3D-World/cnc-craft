@@ -1,5 +1,5 @@
-# Writes tests/fixtures/rotarywrap-cases.json.gz: shared cases for src/rotaryWrap.ts and src-tauri/src/rotarywrap.rs.
-# Run:  python3 tests/fixtures/rotarywrap-make.py   then   UPDATE_FIXTURES=1 npm test   then   cd src-tauri && cargo test rotarywrap
+# Writes tests/fixtures/rotarywrap-cases.json.gz: cases for core/src/rotarywrap.rs.
+# Run:  python3 tests/fixtures/rotarywrap-make.py   then add the expected results of new cases (rotarywrap-expected.json.gz) and   npm test -- rotarywrap
 import json, gzip, random, math, os
 REPO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 STOCK = {"shape": "round", "diameter": 40, "width": 40, "height": 30, "sides": 6, "flats": 40, "d0": 30, "d1": 50, "coneLen": 120}

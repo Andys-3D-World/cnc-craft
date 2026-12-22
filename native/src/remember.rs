@@ -20,7 +20,7 @@ pub fn closed(saved: Option<&Value>) -> BTreeSet<String> {
     saved.and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).filter(|s| crate::libdata::TOOL_TYPES.contains(s)).map(str::to_string).collect()).unwrap_or_default()
 }
 
-/// Reiter unter „Einrichten“ mit den Kennungen der App (data-tab in index.html); „Programm“ gibt es nur hier
+/// Reiter unter „Einrichten“ mit den gespeicherten Kennungen (dieselben wie vor 0.6.0, damit alte Einstellungen weiter gelten)
 const TABS: [(Sub, &str); 4] = [(Sub::Calibrate, "tab-calibrate"), (Sub::Flash, "tab-flash"), (Sub::Wiring, "tab-wiring"), (Sub::Program, "nat-program")];
 pub fn sub_key(s: Sub) -> &'static str {
     TABS.iter().find(|x| x.0 == s).map_or("", |x| x.1)
@@ -75,11 +75,8 @@ mod tests {
         assert_eq!(filter(Some("<b>")), "all");
         assert_eq!(filter(None), "all");
         assert_eq!(closed(Some(&json!(["vbit", "x", 3]))).into_iter().collect::<Vec<_>>(), ["vbit"]);
-        for (s, k) in TABS {
+        for (s, _) in TABS {
             assert_eq!(sub_of(Some(sub_key(s))), s);
-            if s != Sub::Program {
-                assert!(include_str!("../../index.html").contains(&format!("data-tab=\"{k}\"")), "{k}");
-            }
         }
         assert_eq!(sub_of(None), Sub::Calibrate);
     }

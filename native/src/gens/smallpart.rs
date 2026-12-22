@@ -1,5 +1,5 @@
 //! ETIKETT, SCHLÜSSELANHÄNGER, FOTORAHMEN – Felder und Vorgaben wie src-ui/sp.rs (FIELDS), Teile wie `build` aus
-//! src-tauri/src/smallparts.rs, Lage wie sp_place in src-ui/gens4.rs (`row_layout`: nebeneinander, mittig, bei zu wenig
+//! core/src/smallparts.rs, Lage wie sp_place in src-ui/gens4.rs (`row_layout`: nebeneinander, mittig, bei zu wenig
 //! Platz in mehreren Reihen). Text zum Gravieren (Etikett, Anhänger) wie sp.rs: 10 mm hoch, mittig, Zeilenabstand 140 %,
 //! nie fett (fontlib.rs/textshape.rs statt des Nachzeichnens der App), ins Textfeld jedes Teils eingepasst (ornament.rs
 //! fitText); geschlossene Umrisse als Fläche (Tasche, -0,5 mm), die Einzellinien-Schrift als Ritzlinien.
@@ -375,7 +375,7 @@ mod tests {
             let want = &c["want"];
             // was die App heute rechnet: smallparts.rs (wasm) mit den Werten des Fensters – Punkt für Punkt.
             // Die Aufnahme stammt noch aus smallParts.ts; Rust weicht davon höchstens um 1e-9 ab (LOOSE, wie
-            // same_small_parts_as_typescript in src-tauri/src/smallparts.rs)
+            // same_small_parts_as_typescript in core/src/smallparts.rs)
             let now = build(&Job { kind: kind.to_string(), v: g.values() }).unwrap();
             let cuts: Vec<Multi> = now["parts"].as_array().unwrap().iter().map(|p| serde_json::from_value(p["cut"].clone()).unwrap()).collect();
             let rec: Vec<Multi> = want["parts"].as_array().unwrap().iter().map(|p| serde_json::from_value(p["cut"].clone()).unwrap()).collect();

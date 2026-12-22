@@ -1,7 +1,7 @@
 //! FREQUENZUMRICHTER (Modbus) IM REITER MASCHINE → WERKZEUG – wie src-ui/vfdw.rs der App (nur Fräse):
 //! Einstellungen laden/merken (`cnc_craft_vfd`, gelesen aus der App + eigene Werte, geschrieben nur in die Datei des
 //! Probestücks), Registerkarte (eigenes Profil bearbeitbar), Felder prüfen, Ports, Verbinden/Trennen, Ist-Drehzahl und
-//! Störung jede Sekunde. Felder, Fehlertexte und Anzeige rechnet src-wasm/vfdui.rs (wie in der App), die Verbindung
+//! Störung jede Sekunde. Felder, Fehlertexte und Anzeige rechnet core/src/vfdui.rs (wie in der App), die Verbindung
 //! vfd.rs der App über vfdlink.rs.
 //!
 //! Sicherheit (nichts an einem echten Umrichter ausprobiert): Verbinden schreibt kein Register; vorwärts/rückwärts nur

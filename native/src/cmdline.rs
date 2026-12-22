@@ -1,7 +1,7 @@
 //! BEFEHLSZEILE (wie in AutoCAD) WIE IN DER APP – src-ui/cmdl.rs mit der Hülle src-ui/cmdlhost.rs. Enter auf der leeren
 //! Zeichenfläche oder der Knopf in der Werkzeugleiste öffnet sie. Befehl tippen (L, REC, C, M …), dann Punkte tippen
 //! oder klicken. Das Lesen der Eingabe (Befehlswörter, Punkte, Längen, Winkel, Rechnungen) kommt unverändert aus der App
-//! (src-tauri/src/inputs.rs, Auftrag „cmdLine“). Befehle, die einen Knopf auslösen, gehen über App::command – dieselben
+//! (core/src/inputs.rs, Auftrag „cmdLine“). Befehle, die einen Knopf auslösen, gehen über App::command – dieselben
 //! Befehle wie Leiste und Menü. Zeichenbefehle, die das Probestück noch nicht hat, melden „noch nicht im Probestück“.
 use crate::edit::{self, Tool};
 use crate::editcmd as ec;

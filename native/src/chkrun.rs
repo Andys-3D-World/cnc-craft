@@ -1,4 +1,4 @@
-//! PRÜF-LAUF IN DER STEUERUNG (`$C`, src-tauri/src/checkmode.rs) – Texte und Ergebnis (src-ui/chkrun.rs): eine Zeile in der
+//! PRÜF-LAUF IN DER STEUERUNG (`$C`, core/src/checkmode.rs) – Texte und Ergebnis (src-ui/chkrun.rs): eine Zeile in der
 //! Konsole und ein Fenster mit allen Fehlern; ein Klick auf einen Fehler zeigt die Zeile in der Simulation. Der Start läuft
 //! durch dieselben Prüfungen wie jeder Job (startgate.rs, run.rs); es fährt nichts, und Stopp beendet ihn.
 use crate::texts::{plain, Texts};

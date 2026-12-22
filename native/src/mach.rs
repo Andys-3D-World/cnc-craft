@@ -1,4 +1,4 @@
-//! MASCHINE (GRBL-Familie) IM PROBESTÜCK: dieselbe Verbindung wie die App (machine.rs, serial.rs aus src-tauri/src),
+//! MASCHINE (GRBL-Familie) IM PROBESTÜCK: dieselbe Verbindung wie die App (machine.rs, serial.rs aus core/src),
 //! nur der Teil von lib.rs, der dort an Tauri hängt, steht hier neu: Ereignisse kommen über einen Kanal statt `emit`.
 //!
 //! Sicherheitsregeln (wie in der App, siehe .claude/skills/machine-safety):
@@ -113,7 +113,7 @@ pub fn off_for_close(acc: Option<&str>, by_hand: bool) -> Vec<&'static str> {
     out
 }
 
-/// was der Stopp-Knopf ohne Job schickt (stop_plan_for in src-tauri/src/rules.rs / src/stopPlan.ts)
+/// was der Stopp-Knopf ohne Job schickt (stop_plan_for in core/src/rules.rs / src/stopPlan.ts)
 pub fn stop_plan_for(state: &str) -> &'static str {
     match state.split(':').next().unwrap_or("") {
         "Run" => "hold-reset",
@@ -570,7 +570,7 @@ impl Link {
 
     /// verbinden: USB-Port oder "tcp://host:port" (WLAN/Netz). Eine alte Verbindung wird vorher sicher beendet.
     pub fn connect(&mut self, target: &str, baud: u32, repaint: Arc<dyn Fn() + Send + Sync>) -> Result<(), String> {
-        // an diesem Anschluss sendet gerade der Plotter-Bereich (wie connect in src-tauri/src/lib.rs)
+        // an diesem Anschluss sendet gerade der Plotter-Bereich (wie connect in core/src/lib.rs)
         if crate::plotsend::busy_port().as_deref() == Some(target) {
             return Err("already-connected".into());
         }
@@ -1273,7 +1273,7 @@ impl Drop for Link {
     }
 }
 
-/// clampJog (src-tauri/src/cameraoffset.rs): X/Y-Schritt so kürzen, dass die Lage im Bett bleibt; steht sie schon
+/// clampJog (core/src/cameraoffset.rs): X/Y-Schritt so kürzen, dass die Lage im Bett bleibt; steht sie schon
 /// draußen, geht es nur zurück. Gibt den Schritt und die gekürzten Achsen.
 pub fn clamp_jog(pos: [f64; 3], delta: [f64; 3], bed_w: f64, bed_h: f64) -> ([f64; 3], Vec<usize>) {
     let mut out = delta;

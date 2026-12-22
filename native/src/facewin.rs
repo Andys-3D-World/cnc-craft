@@ -1,5 +1,5 @@
 //! PLANFRÄSEN im Probestück (Extras → „Opferplatte planen“) – Ablauf wie src-ui/facingh.rs, Fenster wie src-ui/facew.rs.
-//! Fläche, Tiefe, Werkzeug wählen, „Als Auftrag laden“. Bahn und Programm rechnet src-wasm/facing.rs (unverändert
+//! Fläche, Tiefe, Werkzeug wählen, „Als Auftrag laden“. Bahn und Programm rechnet core/src/facing.rs (unverändert
 //! eingebunden). Geladen wird nur – gestartet wird an der Maschine wie jeder Auftrag mit eigenem Klick.
 use crate::facing;
 use crate::jobtext::{ascii, js_string};
@@ -425,7 +425,7 @@ mod tests {
     use crate::settings::Settings;
 
     fn cases() -> Vec<Value> {
-        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/facing-twins.json")).expect("facing-twins.json – node native/tests/facing-fixtures.ts");
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/facing-twins.json")).expect("recorded results in native/tests/fixtures");
         serde_json::from_str(&text).unwrap()
     }
 

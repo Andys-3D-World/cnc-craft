@@ -1,5 +1,5 @@
 //! GEBURTSBUCHSTABE – Felder, Vorgaben und Grenzen wie src-ui/birth.rs (read(), DEF) + gens5.rs (bl_def, bl_load, bl_init,
-//! bl_place). Aufteilung, Symbole und Motive aus src-tauri/src/birthletter.rs, „dicker machen“ mit joints.rs (offset_area).
+//! bl_place). Aufteilung, Symbole und Motive aus core/src/birthletter.rs, „dicker machen“ mit joints.rs (offset_area).
 //! `needed`, `normalize`, `into` und `build` stehen in birth.rs (Leptos-Datei, hier nicht einzubinden) und sind unten
 //! Zeile für Zeile übernommen.
 //! Schrift wie trace_area/trace_line der App (10 mm; Name und Buchstabe mittig 140 %, Daten als Einzellinie links 170 %),

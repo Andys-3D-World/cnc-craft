@@ -1,5 +1,5 @@
 //! LINEAL / WINKELMESSER / ZIFFERBLATT – Felder und Vorgaben wie src-ui/scale.rs + gens1.rs (scale_def, scale_load,
-//! scale_place), Rechnung `scale()` aus src-tauri/src/generators.rs. Die Zahlen setzt die Einzellinien-Schrift
+//! scale_place), Rechnung `scale()` aus core/src/generators.rs. Die Zahlen setzt die Einzellinien-Schrift
 //! (singleline.rs, dieselbe Rechnung wie traceSingleLine der App).
 use super::{num, pick, take_enum, take_num_clamped, Ctx, Generator, Layout, Line, Out, Part, XY};
 use crate::generators::{scale, ScaleOptions};

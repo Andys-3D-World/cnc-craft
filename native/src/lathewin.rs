@@ -1383,7 +1383,7 @@ mod tests {
     use crate::project::Project;
 
     fn cases() -> Vec<Value> {
-        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/lathe-twins.json")).expect("lathe-twins.json – node native/tests/lathe-fixtures.ts");
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/lathe-twins.json")).expect("recorded results in native/tests/fixtures");
         serde_json::from_str(&text).unwrap()
     }
     fn digest(a: &[Option<f64>]) -> Value {

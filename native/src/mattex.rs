@@ -1,7 +1,7 @@
 //! OBERFLÄCHEN DER MATERIALIEN FÜR DIE 3D-ANSICHTEN – feine, nahtlos wiederholbare Kacheln aus Rauschen gerechnet:
 //! Holz mit Jahresringen, Fasern und Poren, Kork aus Körnern, gebürstetes und gewalztes Metall, Granit, Leder …
 //! Eine Kachel ist 2048 × 2048 Punkte = 200 mm (0,1 mm je Punkt); rgb = Farbe, a = Höhe der Oberfläche (0,5 = eben) für
-//! das Licht. Im Mittel hat jede Kachel genau die Grundfarbe des Materials (src-wasm/mattable.rs), damit Farben und
+//! das Licht. Im Mittel hat jede Kachel genau die Grundfarbe des Materials (core/src/mattable.rs), damit Farben und
 //! gefräste Stellen stimmen. Nur Anzeige – nichts geht an die Maschine.
 use crate::matlook::MatInfo;
 

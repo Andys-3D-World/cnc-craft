@@ -1,6 +1,6 @@
 //! G-CODE NACHSCHLAGEN IM PROBESTÜCK – wie das Fenster src-ui/gref.rs der App (Knopf 📚 im G-Code-Kasten der
 //! Simulation): alle Befehle nach Gruppen, Suche nach Befehl („g01“ findet auch G1) oder Text, Angabe, ob GRBL sie
-//! kennt. Die Liste kommt unverändert aus src-wasm/gcoderef.rs, die Texte aus „gref.*“.
+//! kennt. Die Liste kommt unverändert aus core/src/gcoderef.rs, die Texte aus „gref.*“.
 //! Dazu die Erklärung zu einem Wort einer G-Code-Zeile (refFor/refTip in src/gcodeRef.ts, src/ui/gcodeRefDialog.ts):
 //! die Liste der Simulation zeigt sie beim Zeigen auf das Wort. Nur Anzeige – nichts geht an die Maschine.
 use crate::texts::Texts;

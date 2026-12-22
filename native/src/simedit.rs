@@ -20,7 +20,7 @@ pub const MAX_UNDO: usize = 200;
 /// Grenze, wenn ein laufender Job hier gar nicht geändert werden kann (in der App ∞)
 pub const LOCKED_ALL: usize = usize::MAX;
 
-/// Bausteine zum Einfügen (SNIPPETS in src/sim/examples.ts). Zahlen sind Platzhalter: nach dem Einfügen prüfen
+/// Bausteine zum Einfügen. Zahlen sind Platzhalter: nach dem Einfügen prüfen
 pub const SNIPPETS: [(&str, &[&str]); 6] = [
     ("head", &["G21 G90 G17", "G0 Z5", "M3 S12000", "G4 P3"]),
     ("lift", &["G0 Z5"]),
@@ -493,15 +493,16 @@ mod tests {
         assert_eq!(SNIPPETS.len(), 6);
     }
 
-    /// Bausteine genau wie SNIPPETS in src/sim/examples.ts
+    /// Bausteine: jede Zeile ist ein Befehl, und wo das Werkzeug weg soll, hebt die erste Zeile zuerst an
     #[test]
-    fn snippets_like_the_app() {
-        let ts = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../src/sim/examples.ts")).unwrap();
-        let part = &ts[ts.find("export const SNIPPETS").unwrap()..];
+    fn snippets_are_commands_and_lift_first() {
         for (id, lines) in SNIPPETS {
-            let quoted: Vec<String> = lines.iter().map(|l| format!("\"{l}\"")).collect();
-            let want = format!("{{ id: \"{id}\", lines: [{}] }}", quoted.join(", "));
-            assert!(part.contains(&want), "{want}");
+            assert!(!lines.is_empty() && lines.iter().all(|l| has_command(l) && clean_input(l) == *l), "{id}");
+            if ["lift", "tool", "end"].contains(&id) {
+                assert!(lines[0].starts_with("G0 Z") && !lines[0].contains('-'), "{id}");
+            }
         }
+        let ids: std::collections::BTreeSet<&str> = SNIPPETS.iter().map(|s| s.0).collect();
+        assert_eq!(ids.len(), SNIPPETS.len());
     }
 }

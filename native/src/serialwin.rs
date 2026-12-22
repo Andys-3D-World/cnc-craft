@@ -1,6 +1,6 @@
 //! SERIENNUMMERN / VARIABLER TEXT im Probestück (Extras → „Seriennummern / CSV“) – Fenster wie src-ui/serialw.rs,
 //! Kopien wie src-ui/serialrun.rs. Die Auswahl ist die Vorlage: Texte (textData) und QR-/Strichcodes (qrData) dürfen
-//! Platzhalter enthalten ({n}, {Spalte}, {1} …). Lesen der CSV, Platzhalter und Werte: src-wasm/serialtext.rs (unverändert
+//! Platzhalter enthalten ({n}, {Spalte}, {1} …). Lesen der CSV, Platzhalter und Werte: core/src/serialtext.rs (unverändert
 //! eingebunden). Texte werden mit ihrer Schrift neu gezeichnet (fontlib.rs), Codes mit qrencode.rs/barcode.rs.
 //! Nur Formen, nichts an der Maschine. Werte gemerkt unter `cnc_craft_serial` (nur im Probestück gespeichert).
 use crate::jsmath::{js_num, js_round};

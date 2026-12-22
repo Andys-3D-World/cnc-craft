@@ -1,5 +1,5 @@
 //! FALTSCHACHTEL (Karton für Laser/Plotter) – Felder, Vorgaben und Grenzen wie src-ui/fold.rs + gens2.rs (fold_def, fold_load,
-//! fold_place), Rechnung `fold_box()` aus src-tauri/src/foldbox.rs.
+//! fold_place), Rechnung `fold_box()` aus core/src/foldbox.rs.
 //! Falz-Ebene („FOLD-SCORE“/„FOLD-PERF“) und die Tiefen für die Fräse (Kontur ganz durch, Falz flach) setzt genpost.rs.
 use super::boxkit::msg;
 use super::{check, num, pick, take_bool, take_enum, take_num, Ctx, Generator, Layout, Line, Out, Part};

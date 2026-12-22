@@ -1,5 +1,5 @@
 //! PRALINEN-HALTER (Faltstreifen oder Schichten) – Felder, Vorgaben und Grenzen wie src-ui/ch.rs + gens4.rs (ch_load, ch_place),
-//! Rechnung `candy_holder()`, `candy_settings()`, `suggest_size()` aus src-tauri/src/candyholder.rs, Themen aus src-ui/themes.rs.
+//! Rechnung `candy_holder()`, `candy_settings()`, `suggest_size()` aus core/src/candyholder.rs, Themen aus core/src/themes.rs.
 //! Text (Name, zweite Zeile) wie trace_orn der App: 10 mm, mittig, Zeilenabstand 140 %, Schrift über fontlib.rs/textshape.rs
 //! (die App zeichnet ihn im Browser nach – die Linien weichen leicht ab); Gravur als Fläche (Tasche, -0,5 mm), Linien als
 //! Ritzlinien. Vorschau wie das Fenster der App: Schichten (Front, Mitte × Anzahl, Rückwand, gestrichelt die Füllung) bzw.

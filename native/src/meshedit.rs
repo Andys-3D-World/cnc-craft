@@ -1,6 +1,6 @@
 //! FENSTER „3D-MODELL REPARIEREN UND BEARBEITEN“ im Probestück – wie src-ui/mesheditw.rs: Lücken schließen, drehen,
 //! spiegeln, in zwei Teile schneiden, einen Körper oder ein zweites Modell anfügen, abziehen oder die Schnittmenge
-//! nehmen, als STL speichern. Gerechnet wird in src-tauri/src/meshfix.rs (unverändert eingebunden), im Hintergrund.
+//! nehmen, als STL speichern. Gerechnet wird in core/src/meshfix.rs (unverändert eingebunden), im Hintergrund.
 //! „Übernehmen“ öffnet das Import-Fenster (stlwin.rs) mit dem neuen Modell (wie reopen in stlins.rs).
 //! Nur Anzeige und Datei – an die Maschine geht nichts.
 use crate::meshfix::{self as mf, Op, T, V};

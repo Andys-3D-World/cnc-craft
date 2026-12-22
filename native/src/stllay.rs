@@ -1,9 +1,9 @@
 //! 3D-MODELL IN SCHICHTEN im Probestück – wie src-ui/stllayw.rs: Fenster aus dem 3D-Import (stlwin.rs) mit Materialdicke,
-//! Nummern, Anreiß-Linien, Passstiften, kleiner Vorschau und „Aufs Bett“. Gerechnet wird in src-tauri/src/meshlayers.rs
+//! Nummern, Anreiß-Linien, Passstiften, kleiner Vorschau und „Aufs Bett“. Gerechnet wird in core/src/meshlayers.rs
 //! (unverändert eingebunden). Eingefügt wird nur, gestartet wird nichts. Gemerkt wird in `cnc_craft_stl_layers`
 //! (nur trial-settings.json über natstore.rs).
 //!
-//! Dazu die Bauarten „Fächer“ und „Steck-Gitter“ (Rechnung src-tauri/src/meshweave.rs) mit Schlitzen zum Zusammenstecken
+//! Dazu die Bauarten „Fächer“ und „Steck-Gitter“ (Rechnung core/src/meshweave.rs) mit Schlitzen zum Zusammenstecken
 //! und einer 3D-Vorschau des fertigen Modells (gens/box3d.rs).
 use crate::gens::box3d::{self, Cam, Scene3};
 use crate::meshlayers::{self, Layers, Opts, Pt};

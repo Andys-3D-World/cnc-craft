@@ -1,6 +1,6 @@
 //! MASCHINE UND WERKZEUG IN DER MATERIAL-ANSICHT DER SIMULATION – wie MaterialRendererRust in src/sim/simCarveGlRust.ts
 //! und render() in src-ui/simmat.rs der App:
-//! - Bett mit Nuten, Spannpratzen aus den Sperrzonen, Portal und Schlitten: `machine_part` aus src-ui/machmesh.rs
+//! - Bett mit Nuten, Spannpratzen aus den Sperrzonen, Portal und Schlitten: `machine_part` aus core/src/machmesh.rs
 //!   (hier unverändert eingebunden, mit seinem Zwillings-Test gegen die Fixture der App),
 //! - Fräser mit Schaft, Spannmutter und Spindel aus `toolmesh.rs` (Umriss der Schneide wie toolMesh in
 //!   simCarveGlRust.ts: 15 Punkte, Höhe aus simcarve.rs `tool_height`), Laserkopf bzw. Brenner mit Strahl/Lichtbogen,

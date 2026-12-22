@@ -2,7 +2,7 @@
 //! - Relief (src-ui/rlfh.rs): Werte, Vorgaben und Merken, kleines Raster für die Vorschau, volles Raster für „Weiter“.
 //!   Das Höhenfeld rechnet `relief.rs` der App (unverändert eingebunden)
 //! - 3D-Fräsen: Werkzeug-Hilfen, die Warnungen fürs Relief (relief_warnings in c3dh.rs) und das Programm aus
-//!   `src-wasm/gcode3d.rs` (wie gcode3d / packGcode3d in cam3d.ts) samt eigenen Zeilen und Umrichter über M8 (withOwnLines,
+//!   `core/src/gcode3d.rs` (wie gcode3d / packGcode3d in cam3d.ts) samt eigenen Zeilen und Umrichter über M8 (withOwnLines,
 //!   gcodefinish.rs). Werte und Auftrag rechnet modelcam.rs – für Modell und Relief derselbe Weg
 //! Zwillings-Test gegen die App: `tests/fixtures/relief-photo-twins.json` (native/tests/relief-photo-fixtures.ts).
 use crate::gcode::js_roundtrip;
@@ -746,7 +746,7 @@ mod twins {
     use crate::settings::Settings;
 
     fn cases() -> Vec<Value> {
-        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/relief-photo-twins.json")).expect("node native/tests/relief-photo-fixtures.ts");
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/relief-photo-twins.json")).expect("recorded results in native/tests/fixtures");
         serde_json::from_str(&text).unwrap()
     }
     fn settings(c: &Value) -> Settings {

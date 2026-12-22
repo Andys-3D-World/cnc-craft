@@ -38,13 +38,8 @@ promo/
 .claude/skills/
 skills-lock.json
 
-# WebAssembly (scripts/buildWasm.mjs baut es bei npm run dev/build)
-src-wasm/target
-src-ui/target
-tools/ui-bindgen/target
+# Rust-Bau
 native/target
-src/uiGen/
-public/wasm/
 
 # Flatpak: Arbeitsordner von tools/flatpak/build.sh
 native/flatpak/work/

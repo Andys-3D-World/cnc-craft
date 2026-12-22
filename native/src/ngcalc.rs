@@ -1,6 +1,6 @@
 //! KNOTENGRAPH im Probestück – der lebende Graph ohne Oberfläche, wie src/nodes/graph.ts, nodeDefs.ts, nodeRust.ts,
 //! nodeUtil.ts und graphStore.ts der App. Was es an Knoten gibt, die Regeln der Leitungen und jeden einzelnen Knoten
-//! rechnen dieselben Rust-Teile wie in der App (src-wasm/nodedefs.rs, noderules.rs, src-tauri/src/nodegraph.rs);
+//! rechnen dieselben Rust-Teile wie in der App (core/src/nodedefs.rs, noderules.rs, core/src/nodegraph.rs);
 //! hier stehen nur die Teile, die in der App das Fenster macht: Reihenfolge abarbeiten, Ergebnisse merken, Kopien legen,
 //! Text in Umriss-Schriften, Verschachteln, Rückgängig und das Speichern. Nichts geht an die Maschine.
 use crate::shapes::{group_bounds, rotate_shape, translate_shape};
@@ -809,11 +809,37 @@ mod tests {
         }
     }
 
+    /// Eine Vorlagen-Datei, wie 0.4.8 sie geschrieben hat (jede Knoten-Art von damals): alles bleibt und rechnet ohne Fehler
+    #[test]
+    fn template_file_of_0_4_8_still_works() {
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/fixtures/nodegraph-0.4.8.cncgraph")).unwrap();
+        let raw: Value = serde_json::from_str(&text).unwrap();
+        let (name, g) = parse_recipe_file(&text).unwrap();
+        let old = raw["graph"]["nodes"].as_array().unwrap();
+        assert_eq!((name.as_str(), g.nodes.len(), g.links.len()), ("Alles aus 0.4.8", old.len(), raw["graph"]["links"].as_array().unwrap().len()));
+        for o in old {
+            let n = g.node(o["id"].as_str().unwrap()).unwrap();
+            assert_eq!(n.kind, o["type"].as_str().unwrap());
+            for (k, v) in o["params"].as_object().unwrap() {
+                let same = match (v.as_f64(), n.params[k].as_f64()) {
+                    (Some(a), Some(b)) => a == b,
+                    _ => &n.params[k] == v,
+                };
+                assert!(same, "{}.{k}", n.kind);
+            }
+        }
+        let res = env_eval(&g);
+        for n in &g.nodes {
+            assert!(res[&n.id].error.is_none(), "{}: {:?}", n.kind, res[&n.id].error);
+        }
+        assert!(parse_recipe_file("kaputt").is_none() && parse_recipe_file(r#"{"format":"anders","graph":{}}"#).is_none());
+    }
+
     /// Jeder Knoten (Ergebnis, Hinweis, Fehler) und „Aufs Bett“ genau wie graph.ts/nodeRust.ts der App
     /// (native/tests/ng-fixtures.ts); nur die Kennungen werden nummeriert (sie sind in beiden zufällig)
     #[test]
     fn same_graph_results_as_the_app() {
-        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/ng-twins.json")).expect("node native/tests/ng-fixtures.ts");
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/ng-twins.json")).expect("recorded results in native/tests/fixtures");
         let all: Vec<Value> = serde_json::from_str(&text).unwrap();
         assert!(all.len() >= 12);
         let mut bad = vec![];

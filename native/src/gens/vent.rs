@@ -1,5 +1,5 @@
 //! LÜFTUNGSGITTER / LOCHMUSTER – Felder und Vorgaben wie src-ui/vent.rs + gens1.rs (vent_def, vent_load, vent_place),
-//! Rechnung `vent()` aus src-tauri/src/generators.rs.
+//! Rechnung `vent()` aus core/src/generators.rs.
 use super::{check, num, pick, take_bool, take_enum, take_num, Ctx, Generator, Line, Out, Part};
 use crate::generators::{vent, VentOptions};
 use crate::jsmath::to_fixed;

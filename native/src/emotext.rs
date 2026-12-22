@@ -1,5 +1,5 @@
-//! TEXT MIT DEN EIGENEN SYMBOLEN DER APP: Emojis werden beim Anzeigen durch die Symbole aus src-wasm/icons.rs ersetzt –
-//! wie src-ui/emojih.rs, mit derselben Zuordnung (src-wasm/emojimap.rs, unverändert eingebunden). Dazu `<b>` fett und
+//! TEXT MIT DEN EIGENEN SYMBOLEN DER APP: Emojis werden beim Anzeigen durch die Symbole aus core/src/icons.rs ersetzt –
+//! wie src-ui/emojih.rs, mit derselben Zuordnung (core/src/emojimap.rs, unverändert eingebunden). Dazu `<b>` fett und
 //! `<br>` als Zeilenumbruch (mehr erlaubt safeText in der App nicht). Zeichen, die keine Schrift hat, bekommen einen
 //! Ersatz (nie ein leeres Kästchen). Fremder Text (Dateinamen, Board-Meldungen) ist hier nur Text: im schlimmsten Fall
 //! wird ein Stück davon fett.

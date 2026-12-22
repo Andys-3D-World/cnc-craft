@@ -7,15 +7,15 @@ description = "CNC Craft – free software for laser engravers, CNC routers and 
 publish = false
 
 # Das Programm seit 0.6.0 (ohne Web-Ansicht). Pakete: `npm run native:pack` (tools/native-pack.mjs, tauri.conf.json). Rechnungen kommen unverändert aus
-# src-tauri/src (#[path] in main.rs), Texte aus src/i18n/lang.
+# core/src (#[path] in main.rs), Texte aus src/i18n/lang.
 
 [dependencies]
 eframe = { version = "0.38", default-features = false, features = ["wgpu", "default_fonts", "persistence", "wayland", "x11", "accesskit", "clipboard"] }
 bytemuck = { version = "1", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }
-# Reihenfolge der Felder wie in JavaScript (Projektdateien, Formen); Kommazahlen genau wie in src-tauri (G-Code)
+# Reihenfolge der Felder wie in JavaScript (Projektdateien, Formen); Kommazahlen genau wie in den Aufzeichnungen der Tests (G-Code)
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
-# G-Code-Kommentare ohne Akzente und Text-Vergleich (jobtext.rs, editmath.rs – wie src-tauri)
+# G-Code-Kommentare ohne Akzente und Text-Vergleich (jobtext.rs, editmath.rs)
 unicode-normalization = "0.1"
 rfd = "0.18"
 pollster = "1"
@@ -27,17 +27,17 @@ tar = { version = "0.4", default-features = false }
 libm = "0.2"
 # V-Carve auf der Mittellinie (vcarveline.rs): Voronoi-Diagramm von Kanten, reines Rust, BSL-1.0
 boostvoronoi = "0.12"
-# Symbole der App (src-wasm/icons.rs, SVG) als Bilder; ohne Text und Systemschriften
+# Symbole der App (core/src/icons.rs, SVG) als Bilder; ohne Text und Systemschriften
 resvg = { version = "0.48", default-features = false }
-# PDF-Import: Streams entpacken (importpdf.rs aus src-tauri/src)
+# PDF-Import: Streams entpacken (importpdf.rs aus core/src)
 flate2 = "1"
 # Maschine über USB (serial.rs der App)
 serialport = "4"
-# Schneideplotter als USB-Drucker (plotsend.rs der App, gleiche Version wie src-tauri)
+# Schneideplotter als USB-Drucker (plotsend.rs)
 rusb = { version = "0.9", features = ["vendored"] }
-# Text-Werkzeug: Umrisse der Buchstaben aus der Schrift (gleiche Version wie src-tauri, dort fonts.rs)
+# Text-Werkzeug: Umrisse der Buchstaben aus der Schrift (fontlib.rs, textshape.rs)
 ttf-parser = "0.25"
-# WOFF2-Schriften auspacken (woff.rs): reines Rust, BSD-3-Clause/MIT, gleiche Version wie in src-tauri
+# WOFF2-Schriften auspacken (woff.rs): reines Rust, BSD-3-Clause/MIT
 brotli-decompressor = "6"
 
 # Bilder: Dateien lesen (PNG, JPG, BMP, GIF, WebP, TIFF) und als Daten-URL speichern (picture.rs); Rechnung imgraster.rs wie die App
@@ -46,11 +46,11 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 tiff = "0.11"
 base64 = "0.22"
 rayon = "1"
-# Gamepad lesen (gamepad.rs der App, gleiche Version wie src-tauri)
+# Gamepad lesen (gamepad.rs)
 gilrs = "0.11"
-# Handy-Ansicht: Code und Sitzung (remote.rs der App, gleiche Version wie src-tauri)
+# Handy-Ansicht: Code und Sitzung (remote.rs)
 getrandom = "0.3"
-# Frequenzumrichter per Modbus (modbus.rs, vfd.rs der App): dieselben tokio-Teile wie src-tauri
+# Frequenzumrichter per Modbus (modbus.rs, vfd.rs)
 tokio = { version = "1", features = ["net", "time", "io-util", "rt", "sync"] }
 # STEP-Dateien: führt public/occt/occt-import-js.wasm (OpenCascade) aus (stepocct.rs, wasmeh.rs); nur das Nötigste.
 # „gc“ gehört zu den Ausnahmen (exnref). sha2: Prüfsumme des gemerkten Codes

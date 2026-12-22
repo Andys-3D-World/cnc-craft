@@ -1,4 +1,4 @@
-//! BILD DES FRÄSERS IM WERKZEUG-EDITOR – wie die Linien-Zeichnung der App (src-wasm/toolsvg.rs, Umriss toolprofile.rs):
+//! BILD DES FRÄSERS IM WERKZEUG-EDITOR – wie die Linien-Zeichnung der App (core/src/toolsvg.rs, Umriss toolprofile.rs):
 //! Seitenansicht maßstäblich (Schaft, Schneiden mit Spiral-Richtung, Spitze je Art, Bemaßung Ø / Schneidenlänge /
 //! Gesamtlänge / Schaft / Winkel) und Ansicht von unten (Kreis mit N Schneiden). Erst rechnen (`side`, `end`: dieselben
 //! Punkte wie im SVG der App, im Test Zahl für Zahl verglichen), dann mit dem egui-Maler zeichnen (`paint_side`, `paint_end`).

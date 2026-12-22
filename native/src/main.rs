@@ -1,16 +1,11 @@
-//! CNC CRAFT OHNE WEB-ANSICHT – PROBESTÜCK (12.12.2026: weg von Tauri, alles in Rust, die
-//! Grafikkarte nutzen). Läuft NEBEN der Tauri-App und wird nicht mit ausgeliefert. Zeigt, wie es ginge:
-//! - Fenster und Bedienung mit egui, gezeichnet über wgpu (Metal, DirectX 12, Vulkan) auf der stärksten Grafikkarte
-//!   oder einer gewählten (auch eGPU),
-//! - das Hauptfenster wie die App (shell.rs, Farben/Schrift/Symbole aus theme.rs und icons.rs): Kopfleiste, Werkzeuge
-//!   links, Befehlsleiste, Betten, Verlauf, rechtes Feld; was noch fehlt, ist grau mit Hinweis,
-//! - die 2D-Ansicht einer .cncc-Projektdatei auf der Grafikkarte (view2d.rs) mit Auswählen, Verschieben, Zeichnen,
-//!   Rückgängig, Kopieren, Drehen, Ausrichten (edit.rs),
-//! - ein Fenster der App nachgebaut: der Zahnrad-Generator (gearwin.rs),
-//! - „G-Code speichern“ im Reiter Auftrag (jobtab.rs, gcode.rs) für Fräse, Laser, Plasma, Drehbank und Plotter: derselbe G-Code wie die App,
-//!   mit Werkzeugen und Einstellungen aus ihrer settings.json (settings.rs, nur gelesen). Was es noch nicht genauso kann
-//!   (Bilder als JPEG oder mit Maske; Drehbank und Plotter nur als Datei, nie „Zur Maschine“), gibt keinen G-Code.
-//! Rechnungen und Texte kommen unverändert aus der App: src-tauri/src (hier mit #[path] eingebunden) und src/i18n/lang.
+//! CNC CRAFT – das Programm (seit 0.6.0): ganz in Rust, Fenster und Bedienung mit egui, gezeichnet über wgpu (Metal, DirectX 12,
+//! Vulkan) auf der stärksten oder einer gewählten Grafikkarte.
+//! - Hauptfenster: shell.rs, Farben/Schrift/Symbole aus theme.rs und icons.rs; 2D-Ansicht: view2d.rs, bearbeiten: edit.rs
+//! - G-Code: gcode.rs und jobtab.rs, Maschine: mach.rs
+//! - Rechnungen ohne Oberfläche (Geometrie, G-Code, Einlesen, Maschinen-Verbindung) liegen in core/src und sind hier mit #[path]
+//!   eingebunden, die Texte in src/i18n/lang.
+//! Kommentare wie „wie in der App“, „laserCam.ts“ oder „src-ui/…“ meinen das alte Programm bis 0.5.2 (Tauri, TypeScript). Es steht nicht
+//! mehr im Projekt; anschauen: Git-Markierung `before-tauri-cleanup`.
 //!
 //! Start: `npm run native` (oder `cd native && cargo run --release -- [Datei.cncc]`).
 //! Messen: `CNC_NATIVE_BENCH=400000 cargo run --release` legt 400 000 Linienstücke an, verschiebt die Ansicht 300 Bilder lang
@@ -21,475 +16,475 @@
 #![recursion_limit = "512"]
 
 // Rechner und Bildschirm wach halten, solange ein Job läuft (wakejob.rs)
-#[path = "../../src-tauri/src/awake.rs"]
+#[path = "../../core/src/awake.rs"]
 mod awake;
 // Flächen in Dreiecke (Sperrzonen in view2d.rs, Shield-Umriss in wiredraw.rs)
-#[path = "../../src-tauri/src/earcut.rs"]
+#[path = "../../core/src/earcut.rs"]
 #[allow(dead_code)]
 mod earcut;
-#[path = "../../src-tauri/src/gcodesim.rs"]
+#[path = "../../core/src/gcodesim.rs"]
 #[allow(dead_code)]
 mod gcodesim;
-#[path = "../../src-tauri/src/jsmath.rs"]
+#[path = "../../core/src/jsmath.rs"]
 #[allow(dead_code)]
 mod jsmath;
-#[path = "../../src-tauri/src/shapes.rs"]
+#[path = "../../core/src/shapes.rs"]
 #[allow(dead_code)]
 mod shapes;
-#[path = "../../src-tauri/src/polyclip.rs"]
+#[path = "../../core/src/polyclip.rs"]
 #[allow(dead_code)]
 mod polyclip;
 // Maschine (GRBL-Familie): Verbindung, Job, Stopp wie in der App
-#[path = "../../src-tauri/src/machine.rs"]
+#[path = "../../core/src/machine.rs"]
 #[allow(dead_code)]
 mod machine;
-#[path = "../../src-tauri/src/grbl.rs"]
+#[path = "../../core/src/grbl.rs"]
 #[allow(dead_code)]
 mod grbl;
-#[path = "../../src-tauri/src/checkmode.rs"]
+#[path = "../../core/src/checkmode.rs"]
 #[allow(dead_code)]
 mod checkmode;
-#[path = "../../src-tauri/src/serial.rs"]
+#[path = "../../core/src/serial.rs"]
 #[allow(dead_code)]
 mod serial;
-#[path = "../../src-tauri/src/marlin.rs"]
+#[path = "../../core/src/marlin.rs"]
 #[allow(dead_code)]
 mod marlin;
-#[path = "../../src-tauri/src/ruida.rs"]
+#[path = "../../core/src/ruida.rs"]
 #[allow(dead_code)]
 mod ruida;
 // Marlin, Ruida, K40, 📡-Suche und USB-Suche: Verbindungen und Suchen unverändert aus der App (protos.rs, connfind.rs)
-#[path = "../../src-tauri/src/k40.rs"]
+#[path = "../../core/src/k40.rs"]
 #[allow(dead_code)]
 mod k40;
-#[path = "../../src-tauri/src/usb_k40.rs"]
+#[path = "../../core/src/usb_k40.rs"]
 #[allow(dead_code)]
 mod usb_k40;
-#[path = "../../src-tauri/src/controller.rs"]
+#[path = "../../core/src/controller.rs"]
 #[allow(dead_code)]
 mod controller;
-#[path = "../../src-tauri/src/netscan.rs"]
+#[path = "../../core/src/netscan.rs"]
 #[allow(dead_code)]
 mod netscan;
-#[path = "../../src-tauri/src/portscan.rs"]
+#[path = "../../core/src/portscan.rs"]
 #[allow(dead_code)]
 mod portscan;
 mod protos;
 mod connfind;
 #[cfg(test)]
 mod fakeproto;
-#[path = "../../src-tauri/src/flash.rs"]
+#[path = "../../core/src/flash.rs"]
 #[allow(dead_code)]
 mod flash;
-#[path = "../../src-tauri/src/elfimg.rs"]
+#[path = "../../core/src/elfimg.rs"]
 #[allow(dead_code)]
 mod elfimg;
-#[path = "../../src-tauri/src/fwzip.rs"]
+#[path = "../../core/src/fwzip.rs"]
 #[allow(dead_code)]
 mod fwzip;
-#[path = "../../src-tauri/src/generators.rs"]
+#[path = "../../core/src/generators.rs"]
 #[allow(dead_code)]
 mod generators;
-#[path = "../../src-tauri/src/geargen.rs"]
+#[path = "../../core/src/geargen.rs"]
 #[allow(dead_code)]
 mod geargen;
-#[path = "../../src-tauri/src/polyoffset.rs"]
+#[path = "../../core/src/polyoffset.rs"]
 #[allow(dead_code)]
 mod polyoffset;
-#[path = "../../src-tauri/src/boxgen.rs"]
+#[path = "../../core/src/boxgen.rs"]
 #[allow(dead_code)]
 mod boxgen;
-#[path = "../../src-tauri/src/boxpattern.rs"]
+#[path = "../../core/src/boxpattern.rs"]
 #[allow(dead_code)]
 mod boxpattern;
-#[path = "../../src-tauri/src/joints.rs"]
+#[path = "../../core/src/joints.rs"]
 #[allow(dead_code)]
 mod joints;
-#[path = "../../src-tauri/src/nameconnect.rs"]
+#[path = "../../core/src/nameconnect.rs"]
 #[allow(dead_code)]
 mod nameconnect;
-#[path = "../../src-tauri/src/seasonshapes.rs"]
+#[path = "../../core/src/seasonshapes.rs"]
 #[allow(dead_code)]
 mod seasonshapes;
-#[path = "../../src-tauri/src/landscape.rs"]
+#[path = "../../core/src/landscape.rs"]
 #[allow(dead_code)]
 mod landscape;
 // Werkstatt & Technik (Scharnier, Verbindung, Maßstab, QR, Puzzle, eigene Teile): Rechnungen aus der App
-#[path = "../../src-tauri/src/puzzle.rs"]
+#[path = "../../core/src/puzzle.rs"]
 #[allow(dead_code)]
 mod puzzle;
-#[path = "../../src-tauri/src/qrencode.rs"]
+#[path = "../../core/src/qrencode.rs"]
 #[allow(dead_code)]
 mod qrencode;
-#[path = "../../src-tauri/src/barcode.rs"]
+#[path = "../../core/src/barcode.rs"]
 #[allow(dead_code)]
 mod barcode;
-#[path = "../../src-tauri/src/parttpl.rs"]
+#[path = "../../core/src/parttpl.rs"]
 #[allow(dead_code)]
 mod parttpl;
-#[path = "../../src-tauri/src/calc.rs"]
+#[path = "../../core/src/calc.rs"]
 #[allow(dead_code)]
 mod calc;
-#[path = "../../src-tauri/src/singleline.rs"]
+#[path = "../../core/src/singleline.rs"]
 #[allow(dead_code)]
 mod singleline;
-#[path = "../../src-tauri/src/gcodelint.rs"]
+#[path = "../../core/src/gcodelint.rs"]
 #[allow(dead_code)]
 mod gcodelint;
-#[path = "../../src-tauri/src/textwrap.rs"]
+#[path = "../../core/src/textwrap.rs"]
 #[allow(dead_code)]
 mod textwrap;
-#[path = "../../src-tauri/src/importdxf.rs"]
+#[path = "../../core/src/importdxf.rs"]
 #[allow(dead_code)]
 mod importdxf;
-#[path = "../../src-tauri/src/importsvg.rs"]
+#[path = "../../core/src/importsvg.rs"]
 #[allow(dead_code)]
 mod importsvg;
-#[path = "../../src-tauri/src/importplt.rs"]
+#[path = "../../core/src/importplt.rs"]
 #[allow(dead_code)]
 mod importplt;
-#[path = "../../src-tauri/src/ornament.rs"]
+#[path = "../../core/src/ornament.rs"]
 #[allow(dead_code)]
 mod ornament;
-#[path = "../../src-tauri/src/shapebox.rs"]
+#[path = "../../core/src/shapebox.rs"]
 #[allow(dead_code)]
 mod shapebox;
-#[path = "../../src-tauri/src/foldbox.rs"]
+#[path = "../../core/src/foldbox.rs"]
 #[allow(dead_code)]
 mod foldbox;
-#[path = "../../src-tauri/src/birdhouse.rs"]
+#[path = "../../core/src/birdhouse.rs"]
 #[allow(dead_code)]
 mod birdhouse;
-#[path = "../../src-tauri/src/candyholder.rs"]
+#[path = "../../core/src/candyholder.rs"]
 #[allow(dead_code)]
 mod candyholder;
 // Text-Generatoren (Buchstaben-Stecker, Wortplättchen, Geburtsbuchstabe): Rechnungen aus der App
-#[path = "../../src-tauri/src/lettertopper.rs"]
+#[path = "../../core/src/lettertopper.rs"]
 #[allow(dead_code)]
 mod lettertopper;
-#[path = "../../src-tauri/src/wordtiles.rs"]
+#[path = "../../core/src/wordtiles.rs"]
 #[allow(dead_code)]
 mod wordtiles;
-#[path = "../../src-tauri/src/birthletter.rs"]
+#[path = "../../core/src/birthletter.rs"]
 #[allow(dead_code)]
 mod birthletter;
 // Namen-Generator: Symbole aus der Formen-Bibliothek und die eigenen Namen-Symbole der App
-#[path = "../../src-wasm/shapelib.rs"]
+#[path = "../../core/src/shapelib.rs"]
 #[allow(dead_code)]
 mod shapelib;
-#[path = "../../src-wasm/nameicons.rs"]
+#[path = "../../core/src/nameicons.rs"]
 #[allow(dead_code)]
 mod nameicons;
-#[path = "../../src-tauri/src/slotparts.rs"]
+#[path = "../../core/src/slotparts.rs"]
 #[allow(dead_code)]
 mod slotparts;
 // Deko (Schattenbox, Familien-Schmuck, Testkarte): Rechnungen aus der App
-#[path = "../../src-tauri/src/shadowbox.rs"]
+#[path = "../../core/src/shadowbox.rs"]
 #[allow(dead_code)]
 mod shadowbox;
-// Schicht-Anhänger: Rechnung in src-tauri (dort nur getestet)
-#[path = "../../src-tauri/src/layerorn.rs"]
+// Schicht-Anhänger: Rechnung in core/src
+#[path = "../../core/src/layerorn.rs"]
 mod layerorn;
-#[path = "../../src-tauri/src/layerscene.rs"]
+#[path = "../../core/src/layerscene.rs"]
 mod layerscene;
 mod lookscene;
-#[path = "../../src-tauri/src/centreline.rs"]
+#[path = "../../core/src/centreline.rs"]
 mod centreline;
 mod centrecmd;
-#[path = "../../src-tauri/src/familydeco.rs"]
+#[path = "../../core/src/familydeco.rs"]
 #[allow(dead_code)]
 mod familydeco;
-#[path = "../../src-tauri/src/testcard.rs"]
+#[path = "../../core/src/testcard.rs"]
 #[allow(dead_code)]
 mod testcard;
-#[path = "../../src-ui/themes.rs"]
+#[path = "../../core/src/themes.rs"]
 #[allow(dead_code)]
 mod themes;
-#[path = "../../src-tauri/src/smallparts.rs"]
+#[path = "../../core/src/smallparts.rs"]
 #[allow(dead_code)]
 mod smallparts;
-#[path = "../../src-wasm/icons.rs"]
+#[path = "../../core/src/icons.rs"]
 #[allow(dead_code)]
 mod appicons;
-#[path = "../../src-wasm/emojimap.rs"]
+#[path = "../../core/src/emojimap.rs"]
 #[allow(dead_code)]
 mod emojimap;
 // Texte mit den Symbolen der App statt Emojis
 mod emotext;
-#[path = "../../src-ui/histkind.rs"]
+#[path = "../../core/src/histkind.rs"]
 #[allow(dead_code)]
 mod histkind;
 // Einlesen von Dateien (Import): dieselben Leser wie die App
-#[path = "../../src-tauri/src/importpdf.rs"]
+#[path = "../../core/src/importpdf.rs"]
 #[allow(dead_code)]
 mod importpdf;
-#[path = "../../src-wasm/svgdoc.rs"]
+#[path = "../../core/src/svgdoc.rs"]
 #[allow(dead_code)]
 mod svgdoc;
-#[path = "../../src-wasm/importjoin.rs"]
+#[path = "../../core/src/importjoin.rs"]
 #[allow(dead_code)]
 mod importjoin;
 // Teile erkennen (jedes Teil eine Gruppe) wie nach dem Import in der App
-#[path = "../../src-tauri/src/trim.rs"]
+#[path = "../../core/src/trim.rs"]
 #[allow(dead_code)]
 mod trim;
-#[path = "../../src-tauri/src/jobtext.rs"]
+#[path = "../../core/src/jobtext.rs"]
 #[allow(dead_code)]
 mod jobtext;
-#[path = "../../src-tauri/src/editmath.rs"]
+#[path = "../../core/src/editmath.rs"]
 #[allow(dead_code)]
 mod editmath;
 // Zeichen-Werkzeuge: Fang (Schnitt, Lot, Tangente), Ecke/Verlängern, Bedingungen lösen
-#[path = "../../src-tauri/src/snapgeom.rs"]
+#[path = "../../core/src/snapgeom.rs"]
 #[allow(dead_code)]
 mod snapgeom;
-#[path = "../../src-tauri/src/sketchsolve.rs"]
+#[path = "../../core/src/sketchsolve.rs"]
 #[allow(dead_code)]
 mod sketchsolve;
 // G-Code (Auftrag-Reiter, gcode.rs): dieselben Rechnungen wie die App – Auftrag bauen, G-Code, Schritte danach
-#[path = "../../src-tauri/src/arcfit.rs"]
+#[path = "../../core/src/arcfit.rs"]
 #[allow(dead_code)]
 mod arcfit;
-#[path = "../../src-tauri/src/cutdata.rs"]
+#[path = "../../core/src/cutdata.rs"]
 #[allow(dead_code)]
 mod cutdata;
-#[path = "../../src-tauri/src/cutorder.rs"]
+#[path = "../../core/src/cutorder.rs"]
 #[allow(dead_code)]
 mod cutorder;
-#[path = "../../src-tauri/src/cutplan.rs"]
+#[path = "../../core/src/cutplan.rs"]
 #[allow(dead_code)]
 mod cutplan;
-#[path = "../../src-tauri/src/feedadapt.rs"]
+#[path = "../../core/src/feedadapt.rs"]
 #[allow(dead_code)]
 mod feedadapt;
-#[path = "../../src-tauri/src/gcodefinish.rs"]
+#[path = "../../core/src/gcodefinish.rs"]
 #[allow(dead_code)]
 mod gcodefinish;
-#[path = "../../src-tauri/src/gcodelines.rs"]
+#[path = "../../core/src/gcodelines.rs"]
 #[allow(dead_code)]
 mod gcodelines;
-#[path = "../../src-tauri/src/inputs.rs"]
+#[path = "../../core/src/inputs.rs"]
 #[allow(dead_code)]
 mod inputs;
-#[path = "../../src-tauri/src/keepout.rs"]
+#[path = "../../core/src/keepout.rs"]
 #[allow(dead_code)]
 mod keepout;
-#[path = "../../src-tauri/src/lasergcode.rs"]
+#[path = "../../core/src/lasergcode.rs"]
 #[allow(dead_code)]
 mod lasergcode;
-#[path = "../../src-tauri/src/laserjob.rs"]
+#[path = "../../core/src/laserjob.rs"]
 #[allow(dead_code)]
 mod laserjob;
-#[path = "../../src-tauri/src/layercuts.rs"]
+#[path = "../../core/src/layercuts.rs"]
 #[allow(dead_code)]
 mod layercuts;
-#[path = "../../src-tauri/src/magazine.rs"]
+#[path = "../../core/src/magazine.rs"]
 #[allow(dead_code)]
 mod magazine;
-#[path = "../../src-tauri/src/dragknife.rs"]
+#[path = "../../core/src/dragknife.rs"]
 mod dragknife;
-#[path = "../../src-tauri/src/millgcode.rs"]
+#[path = "../../core/src/millgcode.rs"]
 #[allow(dead_code)]
 mod millgcode;
-#[path = "../../src-tauri/src/milljob.rs"]
+#[path = "../../core/src/milljob.rs"]
 #[allow(dead_code)]
 mod milljob;
-#[path = "../../src-tauri/src/milllead.rs"]
+#[path = "../../core/src/milllead.rs"]
 #[allow(dead_code)]
 mod milllead;
-#[path = "../../src-wasm/millmode.rs"]
+#[path = "../../core/src/millmode.rs"]
 mod millmode;
-#[path = "../../src-tauri/src/onionskin.rs"]
+#[path = "../../core/src/onionskin.rs"]
 #[allow(dead_code)]
 mod onionskin;
-#[path = "../../src-tauri/src/pathops.rs"]
+#[path = "../../core/src/pathops.rs"]
 #[allow(dead_code)]
 mod pathops;
-#[path = "../../src-tauri/src/plasmagcode.rs"]
+#[path = "../../core/src/plasmagcode.rs"]
 #[allow(dead_code)]
 mod plasmagcode;
-#[path = "../../src-tauri/src/plasmajob.rs"]
+#[path = "../../core/src/plasmajob.rs"]
 #[allow(dead_code)]
 mod plasmajob;
-#[path = "../../src-tauri/src/plasmaspot.rs"]
+#[path = "../../core/src/plasmaspot.rs"]
 #[allow(dead_code)]
 mod plasmaspot;
-#[path = "../../src-tauri/src/pocket.rs"]
+#[path = "../../core/src/pocket.rs"]
 #[allow(dead_code)]
 mod pocket;
-#[path = "../../src-tauri/src/pocketlink.rs"]
+#[path = "../../core/src/pocketlink.rs"]
 mod pocketlink;
-#[path = "../../src-tauri/src/rotarywrap.rs"]
+#[path = "../../core/src/rotarywrap.rs"]
 #[allow(dead_code)]
 mod rotarywrap;
-#[path = "../../src-tauri/src/fncfg.rs"]
+#[path = "../../core/src/fncfg.rs"]
 mod fncfg;
-#[path = "../../src-tauri/src/fnyaml.rs"]
+#[path = "../../core/src/fnyaml.rs"]
 #[allow(dead_code)]
 mod fnyaml;
-#[path = "../../src-tauri/src/spindlestart.rs"]
+#[path = "../../core/src/spindlestart.rs"]
 #[allow(dead_code)]
 mod spindlestart;
-#[path = "../../src-tauri/src/toolgroups.rs"]
+#[path = "../../core/src/toolgroups.rs"]
 mod toolgroups;
-#[path = "../../src-tauri/src/startheight.rs"]
+#[path = "../../core/src/startheight.rs"]
 #[allow(dead_code)]
 mod startheight;
-#[path = "../../src-tauri/src/stockgrid.rs"]
+#[path = "../../core/src/stockgrid.rs"]
 #[allow(dead_code)]
 mod stockgrid;
-#[path = "../../src-tauri/src/twosided.rs"]
+#[path = "../../core/src/twosided.rs"]
 #[allow(dead_code)]
 mod twosided;
-#[path = "../../src-tauri/src/vcarveline.rs"]
+#[path = "../../core/src/vcarveline.rs"]
 #[allow(dead_code)]
 mod vcarveline;
-#[path = "../../src-tauri/src/vcarve.rs"]
+#[path = "../../core/src/vcarve.rs"]
 #[allow(dead_code)]
 mod vcarve;
 // Bearbeiten-Befehle (editcmd.rs): dieselben Rechnungen wie die App
-#[path = "../../src-tauri/src/shapeops.rs"]
+#[path = "../../core/src/shapeops.rs"]
 #[allow(dead_code)]
 mod shapeops;
-#[path = "../../src-tauri/src/offsetopen.rs"]
+#[path = "../../core/src/offsetopen.rs"]
 #[allow(dead_code)]
 mod offsetopen;
-#[path = "../../src-tauri/src/layoutops.rs"]
+#[path = "../../core/src/layoutops.rs"]
 #[allow(dead_code)]
 mod layoutops;
-#[path = "../../src-tauri/src/editops.rs"]
+#[path = "../../core/src/editops.rs"]
 #[allow(dead_code)]
 mod editops;
-#[path = "../../src-tauri/src/stencilbridge.rs"]
+#[path = "../../core/src/stencilbridge.rs"]
 #[allow(dead_code)]
 mod stencilbridge;
 // Start im Probestück (run.rs): Bohrzyklen umwandeln, Maschinengrenzen prüfen
-#[path = "../../src-tauri/src/cycles.rs"]
+#[path = "../../core/src/cycles.rs"]
 #[allow(dead_code)]
 mod cycles;
 // Job fortsetzen ab einer Zeile (run.rs, runui.rs): Vorspann und Sprungmarken
-#[path = "../../src-tauri/src/jobresume.rs"]
+#[path = "../../core/src/jobresume.rs"]
 #[allow(dead_code)]
 mod jobresume;
-#[path = "../../src-tauri/src/softlimits.rs"]
+#[path = "../../core/src/softlimits.rs"]
 #[allow(dead_code)]
 mod softlimits;
 // Bibliothek (libdata.rs): Drehmeißel, Fusion-360-Bibliotheken, ZIP – dieselben Rechnungen wie die App
-#[path = "../../src-tauri/src/lathe.rs"]
+#[path = "../../core/src/lathe.rs"]
 #[allow(dead_code)]
 mod lathe;
-#[path = "../../src-wasm/latheset.rs"]
+#[path = "../../core/src/latheset.rs"]
 #[allow(dead_code)]
 mod latheset;
 // Drehteil in 3D (lathe3d.rs): Materialstand und Netze (lathesim.rs), Futter/Reitstock/Meißel (lathemesh.rs der App)
-#[path = "../../src-tauri/src/lathesim.rs"]
+#[path = "../../core/src/lathesim.rs"]
 #[allow(dead_code)]
 mod lathesim;
-#[path = "../../src-tauri/src/toolmesh.rs"]
+#[path = "../../core/src/toolmesh.rs"]
 #[allow(dead_code)]
 mod toolmesh;
-#[path = "../../src-ui/lathemesh.rs"]
+#[path = "../../core/src/lathemesh.rs"]
 #[allow(dead_code)]
 mod lathemesh;
 mod lathe3d;
-#[path = "../../src-tauri/src/fusiontools.rs"]
+#[path = "../../core/src/fusiontools.rs"]
 #[allow(dead_code)]
 mod fusiontools;
-#[path = "../../src-wasm/zipread.rs"]
+#[path = "../../core/src/zipread.rs"]
 #[allow(dead_code)]
 mod zipread;
-#[path = "../../src-wasm/lathepresets.rs"]
+#[path = "../../core/src/lathepresets.rs"]
 #[allow(dead_code)]
 mod lathepresets;
 // Einrichten → Anschlüsse (setuptab.rs): Boards und Anschlusspläne der App
-#[path = "../../src-ui/boards.rs"]
+#[path = "../../core/src/boards.rs"]
 #[allow(dead_code)]
 mod boards;
 // Einrichten → Programm, Maschinen-Assistent (progset.rs, machprof.rs, mwizwin.rs): Maschinen-Profile der App
-#[path = "../../src-wasm/profiles.rs"]
+#[path = "../../core/src/profiles.rs"]
 mod profiles;
 mod machprof;
 mod mwizwin;
 mod progset;
 // gespeicherte G-Code-Datei für andere Steuerungen (Post-Prozessor) und die Rückprüfung
-#[path = "../../src-tauri/src/postproc.rs"]
+#[path = "../../core/src/postproc.rs"]
 #[allow(dead_code)]
 mod postproc;
-#[path = "../../src-tauri/src/pathcheck.rs"]
+#[path = "../../core/src/pathcheck.rs"]
 #[allow(dead_code)]
 mod pathcheck;
-#[path = "../../src-wasm/posts.rs"]
+#[path = "../../core/src/posts.rs"]
 #[allow(dead_code)]
 mod posts;
-#[path = "../../src-tauri/src/toolsplit.rs"]
+#[path = "../../core/src/toolsplit.rs"]
 #[allow(dead_code)]
 mod toolsplit;
 // Drehachse und zweiseitig fräsen im G-Code
-#[path = "../../src-tauri/src/rotarystock.rs"]
+#[path = "../../core/src/rotarystock.rs"]
 #[allow(dead_code)]
 mod rotarystock;
-#[path = "../../src-tauri/src/twosidedjob.rs"]
+#[path = "../../core/src/twosidedjob.rs"]
 #[allow(dead_code)]
 mod twosidedjob;
 
 // Bilder (picture.rs): Gravur-Rechnung, Bild-Rechnungen des Fensters und Nachzeichnen wie die App
-#[path = "../../src-tauri/src/imgraster.rs"]
+#[path = "../../core/src/imgraster.rs"]
 #[allow(dead_code)]
 mod imgraster;
-#[path = "../../src-wasm/imgextra.rs"]
+#[path = "../../core/src/imgextra.rs"]
 #[allow(dead_code)]
 mod imgextra;
 // Bild farbig nachzeichnen: jede Farbe eine eigene Form
-#[path = "../../src-tauri/src/colortrace.rs"]
+#[path = "../../core/src/colortrace.rs"]
 mod colortrace;
-#[path = "../../src-tauri/src/imagetrace.rs"]
+#[path = "../../core/src/imagetrace.rs"]
 #[allow(dead_code)]
 mod imagetrace;
 
 // Bibliothek (libtab.rs): Bild des Fräsers, Belastung, Material-Vorlagen für Laser und Plasma – wie die App
-#[path = "../../src-wasm/toolprofile.rs"]
+#[path = "../../core/src/toolprofile.rs"]
 #[allow(dead_code)]
 mod toolprofile;
 #[cfg(test)]
-#[path = "../../src-wasm/toolsvg.rs"]
+#[path = "../../core/src/toolsvg.rs"]
 #[allow(dead_code)]
 mod toolsvg;
-#[path = "../../src-tauri/src/calcops.rs"]
+#[path = "../../core/src/calcops.rs"]
 #[allow(dead_code)]
 mod calcops;
-#[path = "../../src-tauri/src/heightmap.rs"]
+#[path = "../../core/src/heightmap.rs"]
 #[allow(dead_code)]
 mod heightmap;
-#[path = "../../src-tauri/src/rules.rs"]
+#[path = "../../core/src/rules.rs"]
 #[allow(dead_code)]
 mod rules;
-#[path = "../../src-wasm/laserpresets.rs"]
+#[path = "../../core/src/laserpresets.rs"]
 #[allow(dead_code)]
 mod laserpresets;
-#[path = "../../src-wasm/plasmapresets.rs"]
+#[path = "../../core/src/plasmapresets.rs"]
 #[allow(dead_code)]
 mod plasmapresets;
 // Relief und 3D-Fräsen, Foto mit dem V-Stichel (reliefcam.rs, photocalc.rs): Rechnungen der App unverändert
-#[path = "../../src-tauri/src/surfpat.rs"]
+#[path = "../../core/src/surfpat.rs"]
 mod surfpat;
-#[path = "../../src-tauri/src/samplepics.rs"]
+#[path = "../../core/src/samplepics.rs"]
 mod samplepics;
-#[path = "../../src-tauri/src/relief.rs"]
+#[path = "../../core/src/relief.rs"]
 #[allow(dead_code)]
 mod relief;
-#[path = "../../src-tauri/src/cam3d.rs"]
+#[path = "../../core/src/cam3d.rs"]
 #[allow(dead_code)]
 mod cam3d;
-#[path = "../../src-tauri/src/twoside3d.rs"]
+#[path = "../../core/src/twoside3d.rs"]
 #[allow(dead_code)]
 mod twoside3d;
-#[path = "../../src-wasm/gcode3d.rs"]
+#[path = "../../core/src/gcode3d.rs"]
 #[allow(dead_code)]
 mod gcode3d;
-#[path = "../../src-tauri/src/photovcarve.rs"]
+#[path = "../../core/src/photovcarve.rs"]
 #[allow(dead_code)]
 mod photovcarve;
-#[path = "../../src-wasm/facing.rs"]
+#[path = "../../core/src/facing.rs"]
 #[allow(dead_code)]
 mod facing;
 mod photocalc;
@@ -505,13 +500,13 @@ mod mprof;
 // Material-Datenbank und eigene Fräs-Profile (matdb.rs der App)
 mod matdbwin;
 // 3D-Modelle: STL/3MF/OBJ lesen, schneiden, erkennen (modelcore.rs, stlwin.rs) – Rechnungen der App unverändert
-#[path = "../../src-tauri/src/stlslice.rs"]
+#[path = "../../core/src/stlslice.rs"]
 #[allow(dead_code)]
 mod stlslice;
-#[path = "../../src-tauri/src/meshimport.rs"]
+#[path = "../../core/src/meshimport.rs"]
 #[allow(dead_code)]
 mod meshimport;
-#[path = "../../src-wasm/stlshade.rs"]
+#[path = "../../core/src/stlshade.rs"]
 #[allow(dead_code)]
 mod stlshade;
 mod modelcore;
@@ -520,48 +515,48 @@ mod stlwin;
 mod stepjob;
 mod stepocct;
 mod wasmeh;
-#[path = "../../src-tauri/src/undercut.rs"]
+#[path = "../../core/src/undercut.rs"]
 #[allow(dead_code)]
 mod undercut;
 mod modelcam;
 // 3D-Fräsen eines Modells: Drehachse (rotary3d.rs), Flächen anklicken (facepick.rs) – Rechnungen der App unverändert
-#[path = "../../src-tauri/src/rotary3d.rs"]
+#[path = "../../core/src/rotary3d.rs"]
 #[allow(dead_code)]
 mod rotary3d;
-#[path = "../../src-tauri/src/facepick.rs"]
+#[path = "../../core/src/facepick.rs"]
 #[allow(dead_code)]
 mod facepick;
 mod modelrot;
 mod modelview;
 mod modelwin;
 // STL für den 3D-Druck (stlexport.rs): Körper und Datei rechnen die Module der App
-#[path = "../../src-tauri/src/body3d.rs"]
+#[path = "../../core/src/body3d.rs"]
 #[allow(dead_code)]
 mod body3d;
-#[path = "../../src-tauri/src/solid.rs"]
+#[path = "../../core/src/solid.rs"]
 #[allow(dead_code)]
 mod solid;
-#[path = "../../src-wasm/shellout.rs"]
+#[path = "../../core/src/shellout.rs"]
 #[allow(dead_code)]
 mod shellout;
 mod stlexport;
-#[path = "../../src-tauri/src/meshlayers.rs"]
+#[path = "../../core/src/meshlayers.rs"]
 #[allow(dead_code)]
 mod meshlayers;
-#[path = "../../src-tauri/src/meshweave.rs"]
+#[path = "../../core/src/meshweave.rs"]
 mod meshweave;
 // Faltnetz (Bastelbogen) aus einem 3D-Modell
-#[path = "../../src-tauri/src/meshfold.rs"]
+#[path = "../../core/src/meshfold.rs"]
 mod meshfold;
 // Deko-Aufsteller (Silhouette mit Lasche im Sockel)
-#[path = "../../src-tauri/src/standee.rs"]
+#[path = "../../core/src/standee.rs"]
 mod standee;
 // Lamellen-Wand (Wandverkleidung aus geformten Lamellen auf einer Rückwand)
-#[path = "../../src-tauri/src/slatwall.rs"]
+#[path = "../../core/src/slatwall.rs"]
 mod slatwall;
 mod stllay;
 // 3D-Modell reparieren und bearbeiten (meshedit.rs), kleiner 3D-Betrachter (meshview.rs) – Rechnung meshfix.rs der App
-#[path = "../../src-tauri/src/meshfix.rs"]
+#[path = "../../core/src/meshfix.rs"]
 #[allow(dead_code)]
 mod meshfix;
 mod meshview;
@@ -578,47 +573,47 @@ mod rpjob;
 mod rpsect;
 
 // Lange Platte: fertiges Fräsprogramm in Abschnitte mit Passstiften teilen (longwin.rs)
-#[path = "../../src-tauri/src/longboard.rs"]
+#[path = "../../core/src/longboard.rs"]
 #[allow(dead_code)]
 mod longboard;
 // Großes Teil in Stücke teilen (seamcore.rs, seamwin.rs)
-#[path = "../../src-tauri/src/seamsplit.rs"]
+#[path = "../../core/src/seamsplit.rs"]
 #[allow(dead_code)]
 mod seamsplit;
-#[path = "../../src-tauri/src/splitpieces.rs"]
+#[path = "../../core/src/splitpieces.rs"]
 #[allow(dead_code)]
 mod splitpieces;
-#[path = "../../src-tauri/src/splitbeam.rs"]
+#[path = "../../core/src/splitbeam.rs"]
 #[allow(dead_code)]
 mod splitbeam;
-#[path = "../../src-tauri/src/genrun.rs"]
+#[path = "../../core/src/genrun.rs"]
 #[allow(dead_code)]
 mod genrun;
-#[path = "../../src-tauri/src/genresult.rs"]
+#[path = "../../core/src/genresult.rs"]
 #[allow(dead_code)]
 mod genresult;
-#[path = "../../src-tauri/src/linkedcopies.rs"]
+#[path = "../../core/src/linkedcopies.rs"]
 #[allow(dead_code)]
 mod linkedcopies;
-#[path = "../../src-tauri/src/plotter.rs"]
+#[path = "../../core/src/plotter.rs"]
 #[allow(dead_code)]
 mod plotter;
-#[path = "../../src-wasm/plotset.rs"]
+#[path = "../../core/src/plotset.rs"]
 #[allow(dead_code)]
 mod plotset;
 // Senden an einen Schneideplotter (USB-Drucker oder serieller Port) – unverändert aus der App
-#[path = "../../src-tauri/src/plotsend.rs"]
+#[path = "../../core/src/plotsend.rs"]
 #[allow(dead_code)]
 mod plotsend;
 
 // Reiter „Auftrag“: Kosten, eigene Zeilen, Einrichteblatt, Export (costwin.rs, glineswin.rs, sheetwin.rs, exportwin.rs)
-#[path = "../../src-tauri/src/setupsheet.rs"]
+#[path = "../../core/src/setupsheet.rs"]
 #[allow(dead_code)]
 mod setupsheet;
-#[path = "../../src-tauri/src/sheetpage.rs"]
+#[path = "../../core/src/sheetpage.rs"]
 #[allow(dead_code)]
 mod sheetpage;
-#[path = "../../src-tauri/src/vexport.rs"]
+#[path = "../../core/src/vexport.rs"]
 #[allow(dead_code)]
 mod vexport;
 mod costwin;
@@ -663,7 +658,7 @@ mod hbpages;
 mod hbpics;
 mod surfwin;
 mod samplewin;
-#[path = "../../src-ui/bugrep.rs"]
+#[path = "../../core/src/bugrep.rs"]
 mod bugrep;
 mod wifiscan;
 mod cmdline;
@@ -677,23 +672,23 @@ mod linelook;
 mod startpage;
 mod toolview;
 // Platine fräsen (pcbcore.rs, pcbwin.rs): Lesen, Platine, Isolationsbahnen – dieselben Rechnungen wie die App
-#[path = "../../src-tauri/src/pcbparse.rs"]
+#[path = "../../core/src/pcbparse.rs"]
 #[allow(dead_code)]
 mod pcbparse;
-#[path = "../../src-tauri/src/pcbiso.rs"]
+#[path = "../../core/src/pcbiso.rs"]
 #[allow(dead_code)]
 mod pcbiso;
-#[path = "../../src-tauri/src/pcbjob.rs"]
+#[path = "../../core/src/pcbjob.rs"]
 #[allow(dead_code)]
 mod pcbjob;
 mod pcbcore;
 mod pcbwin;
 mod imgtools;
 // Werkstatt-Geräte mit dem Job schalten (workshopwin.rs) – Rechnung und Senden der App
-#[path = "../../src-tauri/src/camfetch.rs"]
+#[path = "../../core/src/camfetch.rs"]
 #[allow(dead_code)]
 mod camfetch;
-#[path = "../../src-tauri/src/workshop.rs"]
+#[path = "../../core/src/workshop.rs"]
 #[allow(dead_code)]
 mod workshop;
 mod workshopwin;
@@ -701,16 +696,16 @@ mod a9;
 mod a9b;
 mod linked;
 // mm/Zoll: Rechnen und Lesen getippter Längen wie die App (unitfld.rs)
-#[path = "../../src-tauri/src/units.rs"]
+#[path = "../../core/src/units.rs"]
 #[allow(dead_code)]
 mod units;
 mod unitfld;
 mod unittpl;
 // Zeichnung neu einlesen (reimpwin.rs): Plan und Ausführen wie die App
-#[path = "../../src-tauri/src/reimport.rs"]
+#[path = "../../core/src/reimport.rs"]
 #[allow(dead_code)]
 mod reimport;
-#[path = "../../src-tauri/src/reimportapply.rs"]
+#[path = "../../core/src/reimportapply.rs"]
 #[allow(dead_code)]
 mod reimportapply;
 mod reimpwin;
@@ -726,16 +721,16 @@ mod gcodeimage;
 mod gcodeother;
 mod gcodesteps;
 // Text-Werkzeug: Systemschriften (nur gefundene Dateien) und die Tabelle der mitgelieferten Schriften
-#[path = "../../src-tauri/src/fonts.rs"]
+#[path = "../../core/src/fonts.rs"]
 #[allow(dead_code)]
 mod fonts;
-#[path = "../../src-wasm/fonttable.rs"]
+#[path = "../../core/src/fonttable.rs"]
 #[allow(dead_code)]
 mod fonttable;
 
 mod fontlib;
 // eigene Schriften: Aufbewahren wie die App, im Ordner des Probestücks (userfonts.rs)
-#[path = "../../src-tauri/src/user_fonts.rs"]
+#[path = "../../core/src/user_fonts.rs"]
 #[allow(dead_code)]
 mod user_fonts;
 mod userfonts;
@@ -751,35 +746,35 @@ mod extras;
 mod decowin;
 mod fonttest;
 // Extras → Knoten-Editor: Knoten-Tabelle, Regeln und Knoten aus der App
-#[path = "../../src-wasm/nodedefs.rs"]
+#[path = "../../core/src/nodedefs.rs"]
 #[allow(dead_code)]
 mod nodedefs;
-#[path = "../../src-wasm/noderules.rs"]
+#[path = "../../core/src/noderules.rs"]
 #[allow(dead_code)]
 mod noderules;
-#[path = "../../src-tauri/src/nodegraph.rs"]
+#[path = "../../core/src/nodegraph.rs"]
 #[allow(dead_code)]
 mod nodegraph;
 mod ngcalc;
 mod ngwin;
 // Extras → Verbindungsstege: Stege und Zusammenschieben aus der App (joinstrips.rs braucht nest.rs)
-#[path = "../../src-tauri/src/joinstrips.rs"]
+#[path = "../../core/src/joinstrips.rs"]
 #[allow(dead_code)]
 mod joinstrips;
-#[path = "../../src-tauri/src/nest.rs"]
+#[path = "../../core/src/nest.rs"]
 #[allow(dead_code)]
 mod nest;
-#[path = "../../src-wasm/nestprep.rs"]
+#[path = "../../core/src/nestprep.rs"]
 #[allow(dead_code)]
 mod nestprep;
-#[path = "../../src-tauri/src/bedmode.rs"]
+#[path = "../../core/src/bedmode.rs"]
 #[allow(dead_code)]
 mod bedmode;
 mod nestwin;
-#[path = "../../src-tauri/src/carvesim.rs"]
+#[path = "../../core/src/carvesim.rs"]
 #[allow(dead_code)]
 mod carvesim;
-#[path = "../../src-tauri/src/deco.rs"]
+#[path = "../../core/src/deco.rs"]
 #[allow(dead_code)]
 mod deco;
 mod texwin;
@@ -787,10 +782,10 @@ mod stripswin;
 mod nameswin;
 mod calcnum;
 // Extras → Seriennummern: Platzhalter und CSV aus der App (serialtext.rs braucht js_trim aus wifiplan.rs)
-#[path = "../../src-wasm/serialtext.rs"]
+#[path = "../../core/src/serialtext.rs"]
 #[allow(dead_code)]
 mod serialtext;
-#[path = "../../src-wasm/wifiplan.rs"]
+#[path = "../../core/src/wifiplan.rs"]
 #[allow(dead_code)]
 mod wifiplan;
 mod serialwin;
@@ -803,17 +798,17 @@ mod colorwin;
 mod mach;
 mod machtab;
 // Frequenzumrichter (Modbus RTU/TCP) im Reiter Maschine → Werkzeug: Verbindung und Register aus der App (vfd.rs, modbus.rs),
-// Felder/Anzeige aus src-wasm/vfdui.rs (braucht rightpanel.rs für die Vorlage), Ablauf vfdlink.rs, Abschnitt vfdtab.rs
-#[path = "../../src-tauri/src/modbus.rs"]
+// Felder/Anzeige aus core/src/vfdui.rs (braucht rightpanel.rs für die Vorlage), Ablauf vfdlink.rs, Abschnitt vfdtab.rs
+#[path = "../../core/src/modbus.rs"]
 #[allow(dead_code)]
 mod modbus;
-#[path = "../../src-tauri/src/vfd.rs"]
+#[path = "../../core/src/vfd.rs"]
 #[allow(dead_code)]
 mod vfd;
-#[path = "../../src-wasm/rightpanel.rs"]
+#[path = "../../core/src/rightpanel.rs"]
 #[allow(dead_code)]
 mod rightpanel;
-#[path = "../../src-wasm/vfdui.rs"]
+#[path = "../../core/src/vfdui.rs"]
 #[allow(dead_code)]
 mod vfdui;
 mod vfdlink;
@@ -837,33 +832,33 @@ mod startgate;
 mod steplimit;
 mod stickout;
 // Antasten, X/Y antasten, Koordinatensysteme, Kamera-Nullpunkt, Nullfahrt (probeio.rs, probetab.rs) – Rechnungen der App
-#[path = "../../src-tauri/src/xyprobe.rs"]
+#[path = "../../core/src/xyprobe.rs"]
 mod xyprobe;
-#[path = "../../src-tauri/src/cameraoffset.rs"]
+#[path = "../../core/src/cameraoffset.rs"]
 #[allow(dead_code)]
 mod cameraoffset;
 // Kamera: Bild der IP-Kamera, Fadenkreuz, Ausrichten (camcore.rs Rechnung, camwin.rs Fenster) – Mathematik der App
-#[path = "../../src-tauri/src/cameramath.rs"]
+#[path = "../../core/src/cameramath.rs"]
 #[allow(dead_code)]
 mod cameramath;
 mod camcore;
 mod camwin;
 // Video aufnehmen (MJPEG-AVI in reinem Rust) und Material erkennen (materialdetect.rs der App)
 mod camrec;
-#[path = "../../src-tauri/src/materialdetect.rs"]
+#[path = "../../core/src/materialdetect.rs"]
 #[allow(dead_code)]
 mod materialdetect;
 mod matwin;
 // USB-Kamera (nokhwa) und Kamerabild unter der Zeichnung
 mod camunder;
 mod usbcam;
-#[path = "../../src-wasm/tcread.rs"]
+#[path = "../../core/src/tcread.rs"]
 #[allow(dead_code)]
 mod tcread;
-#[path = "../../src-wasm/camwin.rs"]
+#[path = "../../core/src/camwin.rs"]
 #[allow(dead_code)]
 mod camcalc;
-#[path = "../../src-ui/zerohome.rs"]
+#[path = "../../core/src/zerohome.rs"]
 mod zerohome;
 mod probeio;
 mod probetab;
@@ -874,48 +869,48 @@ mod tcmag;
 mod magwin;
 mod boardinfo;
 mod sphal;
-#[path = "../../src-tauri/src/halinfo.rs"]
+#[path = "../../core/src/halinfo.rs"]
 #[allow(dead_code)]
 mod halinfo;
 mod tctab;
 // Paket B4: feste Spannplätze (places.rs der App, placeswin.rs)
-#[path = "../../src-tauri/src/places.rs"]
+#[path = "../../core/src/places.rs"]
 #[allow(dead_code)]
 mod places;
 mod placeswin;
 // Paket B4: Gamepad-Fahren (gamepad.rs + jogrules.rs der App, gpadio.rs Takt, gpadwin.rs Abschnitt)
-#[path = "../../src-tauri/src/gamepad.rs"]
+#[path = "../../core/src/gamepad.rs"]
 mod gamepad;
-#[path = "../../src-tauri/src/jogrules.rs"]
+#[path = "../../core/src/jogrules.rs"]
 #[allow(dead_code)]
 mod jogrules;
 mod gpadio;
 mod gpadwin;
 // Paket B4: überwachter Ordner (watchdir.rs der App, watchwin.rs) und Reiter Maschine → Extras
-#[path = "../../src-tauri/src/watchdir.rs"]
+#[path = "../../core/src/watchdir.rs"]
 #[allow(dead_code)]
 mod watchdir;
 mod watchwin;
 // Paket B4: Job auf der SD-Karte des Boards (sdjob.rs der App, sdcard.rs)
-#[path = "../../src-tauri/src/sdjob.rs"]
+#[path = "../../core/src/sdjob.rs"]
 mod sdjob;
 mod sdcard;
 // Dateien auf der Karte: Protokoll (sdfiles.rs) und Fenster (sdwin.rs)
 mod sdfiles;
 mod sdwin;
-#[path = "../../src-tauri/src/remote.rs"]
+#[path = "../../core/src/remote.rs"]
 #[allow(dead_code)]
 mod remote;
 mod phonewin;
-#[path = "../../src-wasm/toolnote.rs"]
+#[path = "../../core/src/toolnote.rs"]
 #[allow(dead_code)]
 mod toolnote;
 #[cfg(test)]
 mod fakegrbl;
 // Paket B3: Makros, Spindel/Laser-Test, Tastatur-Fahren und Achsen A–C (macros.rs, macrotab.rs, spindle.rs, jogkeys.rs)
-#[path = "../../src-ui/macrocalc.rs"]
+#[path = "../../core/src/macrocalc.rs"]
 mod macrocalc;
-#[path = "../../src-wasm/laserfire.rs"]
+#[path = "../../core/src/laserfire.rs"]
 #[allow(dead_code)]
 mod laserfire;
 mod macros;
@@ -957,10 +952,10 @@ mod bedtools;
 mod projlib;
 mod projsafe;
 // Werkstatt-Sync (sync.rs/synch.rs/lsync.rs der App): Abgleich libsync.rs, Sicherung über store.rs
-#[path = "../../src-tauri/src/store.rs"]
+#[path = "../../core/src/store.rs"]
 #[allow(dead_code)]
 mod store;
-#[path = "../../src-tauri/src/libsync.rs"]
+#[path = "../../core/src/libsync.rs"]
 #[allow(dead_code)]
 mod libsync;
 mod natsync;
@@ -987,7 +982,7 @@ mod simmatview;
 mod simrig;
 mod stockmesh;
 // Maschine in der Material-Ansicht der Simulation (Bett, Pratzen, Portal, Laserkopf, Brenner)
-#[path = "../../src-ui/machmesh.rs"]
+#[path = "../../core/src/machmesh.rs"]
 #[allow(dead_code)]
 mod machmesh;
 // 3D-Netze mit Material auf der Grafikkarte (Tiefenpuffer, Maserung): mesh3d.rs, Rechnungen matlook.rs
@@ -1006,39 +1001,39 @@ mod inlay;
 mod opspanel;
 mod stockview;
 mod tabtool;
-#[path = "../../src-tauri/src/remnants.rs"]
+#[path = "../../core/src/remnants.rs"]
 #[allow(dead_code)]
 mod remnants;
-#[path = "../../src-tauri/src/simcarve.rs"]
+#[path = "../../core/src/simcarve.rs"]
 #[allow(dead_code)]
 mod simcarve;
-#[path = "../../src-tauri/src/rotarysim.rs"]
+#[path = "../../core/src/rotarysim.rs"]
 #[allow(dead_code)]
 mod rotarysim;
-#[path = "../../src-wasm/carvetools.rs"]
+#[path = "../../core/src/carvetools.rs"]
 #[allow(dead_code)]
 mod carvetools;
 mod matview;
-#[path = "../../src-wasm/mattable.rs"]
+#[path = "../../core/src/mattable.rs"]
 #[allow(dead_code)]
 mod mattable;
 // 3D-Ansicht (view3dwin.rs): Körper, rundes Teil und Fräsergebnis wie die App
-#[path = "../../src-wasm/partsmesh.rs"]
+#[path = "../../core/src/partsmesh.rs"]
 #[allow(dead_code)]
 mod partsmesh;
-#[path = "../../src-wasm/carvemesh.rs"]
+#[path = "../../core/src/carvemesh.rs"]
 #[allow(dead_code)]
 mod carvemesh;
-#[path = "../../src-wasm/carvescene.rs"]
+#[path = "../../core/src/carvescene.rs"]
 #[allow(dead_code)]
 mod carvescene;
 mod view3dwin;
 // Würfel zum Drehen der 3D-Ansichten
 mod viewcube;
 mod simtab;
-// Simulation: G-Code bearbeiten (simw.rs/jobrun.rs der App) und G-Code nachschlagen (Liste aus src-wasm/gcoderef.rs)
+// Simulation: G-Code bearbeiten (simw.rs/jobrun.rs der App) und G-Code nachschlagen (Liste aus core/src/gcoderef.rs)
 mod simedit;
-#[path = "../../src-wasm/gcoderef.rs"]
+#[path = "../../core/src/gcoderef.rs"]
 mod gcoderef;
 mod grefwin;
 mod connauto;
@@ -1046,7 +1041,7 @@ mod texts;
 /// Updates ohne Tauri; die Kopie der AppImage ist derselbe Code wie in der App
 mod updater;
 mod updwin;
-#[path = "../../src-tauri/src/updatefiles.rs"]
+#[path = "../../core/src/updatefiles.rs"]
 mod updatefiles;
 mod textshape;
 mod textwin;
@@ -1094,7 +1089,7 @@ fn program_icon(exe: &std::path::Path) -> egui::IconData {
     if cfg!(target_os = "macos") && exe.to_string_lossy().contains(".app/Contents/MacOS/") {
         return egui::IconData::default();
     }
-    eframe::icon_data::from_png_bytes(include_bytes!("../../src-tauri/icons/icon.png")).unwrap_or_default()
+    eframe::icon_data::from_png_bytes(include_bytes!("../icons/icon.png")).unwrap_or_default()
 }
 
 fn window_look(v: egui::ViewportBuilder) -> egui::ViewportBuilder {

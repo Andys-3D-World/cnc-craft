@@ -1,6 +1,6 @@
-//! RECHTES FELD, REITER „OBJEKT“ WIE IN DER APP (src-wasm/rightpanel.rs o-edit / o-more, src-wasm/panels.rs):
+//! RECHTES FELD, REITER „OBJEKT“ WIE IN DER APP (core/src/rightpanel.rs o-edit / o-more, src-wasm/panels.rs):
 //! - Fräse: Werkzeug der Auswahl bzw. Standard-Werkzeug mit Restmaterial-Werkzeug (src-ui/toolpkw.rs), Bahn-Korrektur
-//!   (src/offsetModes.ts mit src-wasm/millmode.rs, offene Linien werden vorher verbunden wie dort), Frästiefe, Starthöhe und
+//!   (src/offsetModes.ts mit core/src/millmode.rs, offene Linien werden vorher verbunden wie dort), Frästiefe, Starthöhe und
 //!   „Erweitert“ (Schlichtgang, Fräsrichtung, An-/Wegfahren, Trochoidal, Flöte – src-ui/propin.rs),
 //! - Laser: Liste der Laser-Ebenen (src-ui/laserw.rs, layerh.rs), Plasma: Schnitte, Bearbeitung (src-ui/plasmaw.rs) und
 //!   die vier Bahn-Knöpfe,
@@ -1765,7 +1765,7 @@ mod tests {
     #[test]
     fn same_fields_and_gcode_as_the_app_panel() {
         use std::collections::HashMap;
-        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/rpanel-twins.json")).expect("rpanel-twins.json – node native/tests/rpanel-fixtures.ts");
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/rpanel-twins.json")).expect("recorded results in native/tests/fixtures");
         let cases: Vec<Value> = serde_json::from_str(&text).unwrap();
         assert!(cases.len() >= 8, "{} cases", cases.len());
         let mut bad = vec![];

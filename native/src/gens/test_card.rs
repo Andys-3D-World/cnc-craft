@@ -1,5 +1,5 @@
 //! LASER-TESTKARTE – Felder, Vorgaben, Grenzen und Hinweise wie das Fenster src-ui/tc.rs, Laden/Prüfen/Einfügen wie
-//! src-ui/gens2.rs (clean_card, valid_card, layer_data, tc_insert_card), Rechnung `build_card()` aus src-tauri/src/testcard.rs.
+//! src-ui/gens2.rs (clean_card, valid_card, layer_data, tc_insert_card), Rechnung `build_card()` aus core/src/testcard.rs.
 //! Einfügen wie die App: um 10 mm nach rechts und oben, alle Formen eine Gruppe „tcard-…“, je Rolle eine Laser-Ebene
 //! (gleicher Name -> Werte gesetzt, sonst angelegt: `Project::ensure_layer`), jede Form mit ihren eigenen Werten
 //! (`laserOverride`) und Feld-Lage (`cardCell`). Texte in Einlinien-Schrift (singleline.rs, wie traceSingleLine) und
@@ -500,7 +500,7 @@ mod tests {
     /// Zwilling: labelLoops aus src/materialGrid.ts (tests/fixtures/labelloops-twins.json, node tests/labelloops-fixtures.ts) – Bit für Bit
     #[test]
     fn label_loops_like_typescript() {
-        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/labelloops-twins.json")).expect("labelloops-twins.json – node native/tests/labelloops-fixtures.ts");
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/labelloops-twins.json")).expect("recorded results in native/tests/fixtures");
         let cases: Vec<LbCase> = serde_json::from_str(&text).unwrap();
         assert!(cases.len() >= 30, "too few cases: {}", cases.len());
         let xy = |q: &Value| [q["x"].as_f64().unwrap(), q["y"].as_f64().unwrap()];

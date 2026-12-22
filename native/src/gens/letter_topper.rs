@@ -1,5 +1,5 @@
 //! BUCHSTABEN-STECKER – Felder, Vorgaben und Grenzen wie src-ui/lt.rs (read(), DEF) + gens4.rs (lt_def, lt_load, lt_place),
-//! Rechnung `run()` aus src-tauri/src/lettertopper.rs. Jedes Zeichen (oder der ganze Text) wird wie trace_plain der App
+//! Rechnung `run()` aus core/src/lettertopper.rs. Jedes Zeichen (oder der ganze Text) wird wie trace_plain der App
 //! nachgezeichnet (10 mm, mittig, Zeilenabstand 140 %), hier über fontlib.rs/textshape.rs statt im Browser – die Linien
 //! der Buchstaben weichen deshalb leicht ab; alles danach (Einpassen, Rahmen, Lage) ist dieselbe Rechnung.
 //! Lage wie lt_place: in Reihen ab (10 | 10) mm, 5 mm Abstand, Umbruch vor dem rechten Rand (Bettbreite − 10), jeder

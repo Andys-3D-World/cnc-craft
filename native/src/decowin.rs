@@ -885,7 +885,7 @@ mod twins {
     /// Fenster, Bahnen, Programm und gespeicherte Datei Zeichen für Zeichen wie die App (native/tests/deco-fixtures.ts)
     #[test]
     fn same_ridge_and_moulding_as_the_app() {
-        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/deco-twins.json")).expect("node native/tests/deco-fixtures.ts");
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/deco-twins.json")).expect("recorded results in native/tests/fixtures");
         let all: Vec<Value> = serde_json::from_str(&text).unwrap();
         assert!(all.len() >= 9);
         let mut bad: Vec<String> = vec![];

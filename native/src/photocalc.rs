@@ -3,7 +3,7 @@
 //! - Bild aufbereiten wie `compute` dort: Raster der Linien (resample_gray aus relief.rs), dann Dunkelheit, Umkehren,
 //!   Kontrast und Gamma
 //! - Bahnen und G-Code-Zeilen rechnet `photovcarve.rs` der App (unverändert eingebunden), das ganze Programm schreibt
-//!   `wrap` aus `src-wasm/facing.rs` wie `photoGcode` in `src/ui/photoVcarveDialog.ts` (gc_wrap)
+//!   `wrap` aus `core/src/facing.rs` wie `photoGcode` in `src/ui/photoVcarveDialog.ts` (gc_wrap)
 //! - Hinweise und Warnungen wie `shown` in photow.rs
 //! Zwillings-Test gegen die App: `tests/fixtures/relief-photo-twins.json` (native/tests/relief-photo-fixtures.ts).
 use crate::gcode::js_roundtrip;

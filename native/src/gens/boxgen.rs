@@ -1,5 +1,5 @@
 //! KISTEN-GENERATOR (Fingerzinken, 34 Arten) – Felder, Vorgaben und Grenzen wie src-ui/boxw.rs + gens3.rs (box_def, box_load,
-//! panels_to_bed), Rechnung `box_panels()` aus src-tauri/src/boxgen.rs. 3D-Ansicht der fertigen Kiste: gens/box3d.rs.
+//! panels_to_bed), Rechnung `box_panels()` aus core/src/boxgen.rs. 3D-Ansicht der fertigen Kiste: gens/box3d.rs.
 use super::boxkit::{hint, panel_parts};
 use super::{check, choose, num, pick, take_bool, take_enum, take_num, take_text, text, Ctx, Generator, Layout, Line, Out};
 use crate::boxgen::{box_panels, dice_angle, dice_min_height, fit_kerfs, fit_test_panels, outer_size, pattern_cab, pattern_spots, insert_room, BoxOptions, Panel, BASE_KINDS, CARD_BAR, WINDOW_KINDS, file_low, chest_dims, case_board, case_missing, case_screws, CaseOpts, CASE_FANS, CASE_WALLS, caddy_plan, CaddyOpts, cell_plan, CELL_KINDS, lift_plan, LiftOpts, LIFT_KINDS, LIFT_SIZES, side_grip_plan, SideGrip, SIDE_GRIP_KINDS, lock_out, lock_plan, LOCK_KINDS, rack_plan, steps_plan, StepOpts, feeder_plan, FeederOpts};
@@ -2858,7 +2858,7 @@ mod tests {
     /// the boards and fans of the enclosure have the sizes of the ready hole patterns (parts/mounts.txt)
     #[test]
     fn case_boards_match_the_hole_patterns() {
-        let src = include_str!("../../../src-tauri/src/parts/mounts.txt");
+        let src = include_str!("../../../core/src/parts/mounts.txt");
         let mids = |dev: f64, dia: f64| -> Vec<[f64; 2]> {
             let o = crate::parttpl::run(src, &[("dev".to_string(), dev)].into_iter().collect(), &|_, _| vec![]);
             let bb = |s: &Vec<[f64; 2]>| s.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, q| [b[0].min(q[0]), b[1].min(q[1]), b[2].max(q[0]), b[3].max(q[1])]);

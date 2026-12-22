@@ -82,6 +82,6 @@ b,.s{{color:#8b6cff}}.s{{font-size:40px;margin-top:36px}}.t{{font-size:35px;line
 .r{{position:absolute;border-radius:14px;border:2px solid #4b4470;box-shadow:0 20px 50px #000a}}</style>
 <img class=r style="width:760px;left:780px;top:52px" src="file://{ROOT}/docs/screenshots/{'en/' if lang == 'en' else ''}{NAMES['simulation'][k]}.png">
 <img class=r style="width:640px;left:690px;top:300px" src="file://{ROOT}/docs/screenshots/{'en/' if lang == 'en' else ''}{NAMES['design'][k]}.png">
-<div class=l><div class=b><img src="file://{ROOT}/src-tauri/icons/128x128@2x.png"><span>CNC <b>Craft</b></span></div><div class=s>{sub}</div><div class=t>{text}</div>
+<div class=l><div class=b><img src="file://{ROOT}/native/icons/128x128@2x.png"><span>CNC <b>Craft</b></span></div><div class=s>{sub}</div><div class=t>{text}</div>
 <div class=c>{''.join(f'<span>{c}</span>' for c in chips)}</div><div class=p>GRBL · grblHAL · FluidNC · Marlin · Ruida · K40</div><div class=p>github.com/Andys-3D-World/cnc-craft</div></div>"""
     chrome(html, "--window-size=1280,640", f"--screenshot={ROOT}/docs/assets/og-{lang}.png")

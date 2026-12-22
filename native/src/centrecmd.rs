@@ -1,5 +1,5 @@
 //! BEFEHL „MITTELLINIE“: die ausgewählten geschlossenen Formen (z. B. ein Text in einer normalen Schrift) werden durch die
-//! Linie in der Mitte ihrer Striche ersetzt (Rechnung: src-tauri/src/centreline.rs). Die Linien fräsen „auf der Linie“,
+//! Linie in der Mitte ihrer Striche ersetzt (Rechnung: core/src/centreline.rs). Die Linien fräsen „auf der Linie“,
 //! Punkte (i-Punkte, kleine Kreise) werden Bohrungen mit dem Halbmesser des Punkts. Jede Gruppe (z. B. ein Text) wird für
 //! sich gerechnet, alle Formen ohne Gruppe zusammen – innen liegende Umrisse sind dann Löcher (gerade/ungerade).
 //! Offene Linien bleiben, wie sie sind. Ein Schritt rückgängig (Strg+Z bringt die Umrisse zurück).

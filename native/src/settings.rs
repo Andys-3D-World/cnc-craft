@@ -1,6 +1,6 @@
 //! EINSTELLUNGEN DER NORMALEN APP – nur lesen, nie schreiben.
 //!
-//! Die App spiegelt ihren localStorage in eine Datei (src-tauri/src/store.rs): `settings.json` im App-Datenordner
+//! Die App spiegelt ihren localStorage in eine Datei (core/src/store.rs): `settings.json` im App-Datenordner
 //! (Kennung `com.andys3dworld.cnc-craft`), Aufbau `{format, version, saved, data: {Schlüssel: Text}}`. Werkzeuge,
 //! Laser-Ebenen, Plasma-Schnitte, Arc Fitting … liegen dort unter denselben Schlüsseln wie im localStorage
 //! (`cnc_craft_tool_library` …). Fehlt die Datei, gelten die Werte ab Werk (wie bei einer frischen App).

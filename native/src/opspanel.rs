@@ -547,7 +547,7 @@ mod tests {
         use crate::gcode::Job;
         use crate::settings::Settings;
         use std::collections::HashMap;
-        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/ops-twins.json")).expect("ops-twins.json – node native/tests/ops-fixtures.ts");
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/ops-twins.json")).expect("recorded results in native/tests/fixtures");
         let cases: Vec<Value> = serde_json::from_str(&text).unwrap();
         assert!(cases.len() >= 3);
         let mut bad = vec![];

@@ -1,5 +1,5 @@
 //! SEITE „BOARD FLASHEN“ IM PROBESTÜCK – wie src-ui/flashpw.rs (Ablauf), src-ui/flashw.rs (Seite), src-ui/flinsp.rs
-//! (Datei prüfen) und die Befehle flash_firmware / flash_zip / elf_inspect / fw_zip_inspect in src-tauri/src/lib.rs.
+//! (Datei prüfen) und die Befehle flash_firmware / flash_zip / elf_inspect / fw_zip_inspect in core/src/lib.rs.
 //! Geflasht wird mit flash.rs, elfimg.rs und fwzip.rs der App (ohne esptool/avrdude, unverändert eingebunden).
 //!
 //! Sicherheit wie in der App:
@@ -29,7 +29,7 @@ use std::thread::JoinHandle;
 
 const MB: f64 = 1048576.0;
 /// mitgelieferte GRBL-1.1h-Datei (GRBL_HEX in lib.rs)
-pub const GRBL_HEX: &str = include_str!("../../src-tauri/firmware/grbl_v1.1h.20190825.hex");
+pub const GRBL_HEX: &str = include_str!("../../core/firmware/grbl_v1.1h.20190825.hex");
 pub const BACKUP_KEY: &str = "cnc_craft_settings_backup";
 pub const BOARD_KEY: &str = "cnc_craft_flash_board";
 

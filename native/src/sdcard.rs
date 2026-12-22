@@ -1,5 +1,5 @@
 //! JOB AUF DER SD-KARTE DES BOARDS IM PROBESTÜCK – wie jr_card / start(To::CardWrite | To::CardRun) in src-ui/jobrun.rs
-//! und card_upload / card_run in src-tauri/src/lib.rs; Datei, Hochladen und Startzeile aus src-tauri/src/sdjob.rs
+//! und card_upload / card_run in core/src/lib.rs; Datei, Hochladen und Startzeile aus core/src/sdjob.rs
 //! (unverändert eingebunden).
 //!
 //! Beide Knöpfe laufen durch den gewöhnlichen Start (run.rs): `$$` lesen, Koordinatensystem, Grenzen, Stopp seit dem

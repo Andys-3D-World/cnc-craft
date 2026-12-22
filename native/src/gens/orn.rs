@@ -1,5 +1,5 @@
 //! DEKO-ANHÄNGER – Felder, Vorgaben und Grenzen wie src-ui/orn.rs + gens3.rs (orn_def, orn_load, orn_place, orn_insert),
-//! Rechnung `ornament()` aus src-tauri/src/ornament.rs, Themen aus src-ui/themes.rs.
+//! Rechnung `ornament()` aus core/src/ornament.rs, Themen aus core/src/themes.rs.
 //! Name und zweite Zeile wie trace_orn der App (10 mm, mittig, Zeilenabstand 140 %, bei zwei/drei Schichten 185 %), Schrift
 //! über fontlib.rs/textshape.rs (die App zeichnet sie im Browser nach – die Text-Linien weichen leicht ab).
 //! Aufs Bett wie orn_place: Anhänger in die Bettmitte (Schnitt + Gravur-Fläche + Ritzlinien eine Gruppe), Name als eigene

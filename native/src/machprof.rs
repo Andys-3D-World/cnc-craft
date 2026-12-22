@@ -1,4 +1,4 @@
-//! MASCHINEN-PROFILE UND -ASSISTENT: RECHNUNG WIE IN DER APP (src-ui/mwflow.rs, Tabellen aus src-wasm/profiles.rs).
+//! MASCHINEN-PROFILE UND -ASSISTENT: RECHNUNG WIE IN DER APP (src-ui/mwflow.rs, Tabellen aus core/src/profiles.rs).
 //!
 //! Gemerkte Maschine je Art (`cnc_craft_machine_profile_<art>`, alte Einzel-Speicherung `cnc_craft_machine_profile`
 //! nur, wenn die Art passt) lesen und prüfen wie `load_r`, welche Marken und Modelle im Assistenten passen
@@ -27,7 +27,7 @@ fn table(v: Result<Value, String>) -> Vec<Value> {
         _ => vec![],
     }
 }
-/// Alle Profile (src-wasm/profiles.rs, dieselbe Tabelle wie die App)
+/// Alle Profile (core/src/profiles.rs, dieselbe Tabelle wie die App)
 pub fn profiles() -> &'static [Value] {
     static P: OnceLock<Vec<Value>> = OnceLock::new();
     P.get_or_init(|| table(crate::profiles::profiles()))

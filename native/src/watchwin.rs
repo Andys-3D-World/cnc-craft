@@ -1,5 +1,5 @@
 //! ÜBERWACHTER ORDNER IM PROBESTÜCK (Maschine → Extras) – wie src-ui/extras.rs (watch_show, watch_list, watch_load) mit
-//! src-tauri/src/watchdir.rs unverändert eingebunden: Liste der G-Code-Dateien eines Ordners, neueste zuerst, alle 4 s neu.
+//! core/src/watchdir.rs unverändert eingebunden: Liste der G-Code-Dateien eines Ordners, neueste zuerst, alle 4 s neu.
 //! Ein Klick lädt die Datei als Job (wie „G-Code laden“) – es startet nichts. Dateien werden nur gelesen, nie geändert.
 //!
 //! Anders als die App: der Ordner steht in trial-settings.json (Schlüssel KEY), nicht in watch.json der App.

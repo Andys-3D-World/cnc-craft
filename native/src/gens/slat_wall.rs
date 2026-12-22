@@ -1,4 +1,4 @@
-//! LAMELLEN-WAND – Fenster zur Rechnung `slat_wall()` aus src-tauri/src/slatwall.rs: Größe, Form, Muster, Lamellen,
+//! LAMELLEN-WAND – Fenster zur Rechnung `slat_wall()` aus core/src/slatwall.rs: Größe, Form, Muster, Lamellen,
 //! Rückwand (Platte, Leisten oder ohne), Teilung nach dem Bett. Aufs Bett: erst die Lamellen in Reihen, dann die Rückwand;
 //! mit „Was einfügen“ getrennt, weil beide oft aus verschieden dickem Material sind. 3D-Ansicht: die fertige Wand.
 use super::boxkit::{area_lines, hint};

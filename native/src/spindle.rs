@@ -1,7 +1,7 @@
 //! SPINDEL / LASER-TESTSCHUSS / BRENNER-TEST IM PROBESTÜCK (Reiter „Maschine → Werkzeug“) – wie src-ui/spindlew.rs mit
 //! src/ui/spindlePanel.ts der App: Drehzahl, Richtung (mit „Drehrichtung umkehren“, rules.rs), Umrichter über M8 und
 //! Wartezeit nach dem Spindelstart (spindlestart.rs), Spindel im pausierten Job über die Echtzeit-Bytes, Laser-Testschuss
-//! (S-Wert und Zeilen aus src-wasm/laserfire.rs), Brenner-Test und Pilotzündung. Override-Regler und THC: ovpanel.rs.
+//! (S-Wert und Zeilen aus core/src/laserfire.rs), Brenner-Test und Pilotzündung. Override-Regler und THC: ovpanel.rs.
 //!
 //! SICHERHEIT (.claude/skills/machine-safety) – nicht an einer echten Maschine ausprobiert:
 //!  - Feuern nur, solange die Maus auf dem Knopf gedrückt bleibt: aus beim Loslassen, beim Verlassen des Knopfs, wenn das
@@ -885,7 +885,7 @@ mod tests {
         assert_eq!(on_lines("M4", 500.0, false, true), ["M4 S500", "M8"]);
         assert_eq!(off_lines(false), ["M5"]);
         assert_eq!(off_lines(true), ["M9", "M5"]);
-        // Testschuss: S und Zeilen aus src-wasm/laserfire.rs (eingebunden)
+        // Testschuss: S und Zeilen aus core/src/laserfire.rs (eingebunden)
         assert_eq!(laserfire::fire_lines(laserfire::test_s(1.0, 1000.0), true), ["G1 F100", "M3 S10"]);
         assert_eq!(laserfire::fire_lines(laserfire::test_s(1.0, 1000.0), false), ["M3 S10"]);
     }

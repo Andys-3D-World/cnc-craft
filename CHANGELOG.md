@@ -2,6 +2,9 @@
 
 ## Next version (unreleased)
 
+**Improved**
+- The source code is tidied up. The old program up to 0.5.2 (Tauri, TypeScript), which has not been part of the downloads since 0.6.0, is gone from the project; its calculations and machine connections now have their own folder, `core/`. Nothing changes in the program. The old source code stays available under the git tag `before-tauri-cleanup`.
+
 ## 0.6.7 Beta
 
 **New**

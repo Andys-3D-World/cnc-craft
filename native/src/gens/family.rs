@@ -1,5 +1,5 @@
 //! FAMILIEN-SCHMUCK – Felder, Vorgaben und Grenzen wie src-ui/fam.rs + gens2.rs (fam_def, fam_load, fam_place),
-//! Rechnung `family_deco()` aus src-tauri/src/familydeco.rs. Jeder Name wie trace_orn der App (10 mm, mittig, 140 %),
+//! Rechnung `family_deco()` aus core/src/familydeco.rs. Jeder Name wie trace_orn der App (10 mm, mittig, 140 %),
 //! Schrift über fontlib.rs/textshape.rs (die Text-Linien weichen leicht von der App ab).
 //! Aufs Bett wie fam_place: alle Teile zusammen in die Bettmitte (wie in der Vorschau aufgehängt), jedes Teil eine Gruppe
 //! (Schnitt, Gravur als Fläche, Ritzlinien).

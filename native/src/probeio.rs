@@ -1,7 +1,7 @@
 //! ANTASTEN UND NULLPUNKTE IM PROBESTÜCK – die Abläufe, die die Maschine fahren, im eigenen Faden.
 //!
 //! Gleiche Zeilen in gleicher Reihenfolge wie die App: Grundbausteine und Wächter aus src-ui/pseq.rs, Tasterplatte und
-//! Werkzeuglängensensor aus src-ui/probeh.rs, X/Y antasten über src-tauri/src/xyprobe.rs (hier unverändert eingebunden,
+//! Werkzeuglängensensor aus src-ui/probeh.rs, X/Y antasten über core/src/xyprobe.rs (hier unverändert eingebunden,
 //! `Io` für die echte Verbindung wie `Machine` in pseq.rs) mit dem Ablauf aus src-ui/xyph.rs, Kamera-Nullpunkt aus
 //! src-ui/camzerow.rs (Fahrt-Plan nur aus cameraoffset.rs), Nullfahrt aus src-ui/connw.rs (zerohome.rs),
 //! Koordinatensystem aus src-ui/wcssync.rs. Gewartet wird hier blockierend statt mit Promises.

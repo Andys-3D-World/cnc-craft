@@ -476,7 +476,7 @@ mod tests {
     use crate::linkedcopies::js_json as J;
 
     fn twins() -> Vec<Value> {
-        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/pcb-twins.json")).expect("pcb-twins.json – node native/tests/pcb-fixtures.ts");
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/pcb-twins.json")).expect("recorded results in native/tests/fixtures");
         serde_json::from_str(&text).unwrap()
     }
 

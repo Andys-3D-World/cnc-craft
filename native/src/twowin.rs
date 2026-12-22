@@ -834,7 +834,7 @@ mod twins {
     /// die Statuszeile (tests/fixtures/two-back-twins.json aus native/tests/two-back-fixtures.ts)
     #[test]
     fn two_back_view_like_the_app() {
-        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/two-back-twins.json")).expect("two-back-twins.json – node native/tests/two-back-fixtures.ts");
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/two-back-twins.json")).expect("recorded results in native/tests/fixtures");
         let cases: Vec<Value> = serde_json::from_str(&text).unwrap();
         assert!(cases.len() >= 4);
         for c in &cases {
@@ -929,7 +929,7 @@ mod twins {
     /// (tests/fixtures/two-twins.json aus native/tests/two-fixtures.ts)
     #[test]
     fn two_sided_like_the_app() {
-        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/two-twins.json")).expect("two-twins.json – node native/tests/two-fixtures.ts");
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/two-twins.json")).expect("recorded results in native/tests/fixtures");
         let cases: Vec<Value> = serde_json::from_str(&text).unwrap();
         assert!(cases.len() >= 7);
         for c in &cases {

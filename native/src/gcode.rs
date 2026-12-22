@@ -146,7 +146,7 @@ impl PostSetting {
 /// generateGcodeFull die Werte für seinen Lauf fest (cam.ts, withRunSettings). Das Probestück macht dieselbe Datei (Zwillinge).
 const POST_CTX_REACHES_JOB: bool = true;
 
-/// Alle Steuerungen (POSTS, src-wasm/posts.rs) in der Reihenfolge der Auswahl
+/// Alle Steuerungen (POSTS, core/src/posts.rs) in der Reihenfolge der Auswahl
 pub fn post_list() -> Vec<Value> {
     posts::posts().ok().and_then(|v| v.as_array().cloned()).unwrap_or_default()
 }
@@ -1490,7 +1490,7 @@ mod tests {
         plot: Option<(Value, usize)>,
     }
     fn twins() -> Vec<Twin> {
-        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/gcode-twins.json")).expect("gcode-twins.json – node native/tests/gcode-fixtures.ts");
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/gcode-twins.json")).expect("recorded results in native/tests/fixtures");
         let all: Vec<Value> = serde_json::from_str(&text).unwrap();
         all.into_iter()
             .map(|c| {

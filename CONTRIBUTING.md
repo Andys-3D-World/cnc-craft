@@ -16,20 +16,18 @@ Where things are:
 | Folder | What |
 |---|---|
 | `native/` | The program: windows, panels, drawing, machine state and the Stop paths |
-| `src-tauri/src/` | Machine connections, flashing, files and the calculations (geometry, G-code, import), shared with `native/` |
-| `src-wasm/`, `src-ui/` | More shared calculations, and the windows of the program up to 0.5.2 (Leptos, WebAssembly) |
-| `src/` | TypeScript of the program up to 0.5.2 |
+| `core/src/` | Everything without a window: machine connections, flashing, files and the calculations (geometry, G-code, import). `native/src/main.rs` takes these files in with `#[path]` |
 | `src/i18n/lang/` | All texts in 7 languages |
+| `tests/fixtures/`, `native/tests/fixtures/` | Recorded results the tests compare with, mostly from the program up to 0.5.2 |
 
-New code should be Rust where possible; calculations come with `cargo test` tests.
+New code is Rust; calculations come with `cargo test` tests. Many comments still name files of the program up to 0.5.2
+(Tauri, TypeScript: `laserCam.ts`, `src-ui/…`). It was removed after 0.6.7; the git tag `before-tauri-cleanup` has the
+last state with it.
 
 Before you open a pull request:
 
 ```bash
-npx tsc --noEmit          # types
-npm test                  # JavaScript tests
-npm run test:rust         # Rust tests (src-tauri, src-ui, src-wasm)
-(cd native && cargo test --release)   # tests of the program
+npm test        # all tests: cd native && cargo test --release
 ```
 
 Rules that keep the project in shape:
@@ -38,9 +36,8 @@ Rules that keep the project in shape:
 - Every new or changed text goes into **all 7 language files** with the same key, and the UI uses `t("key")` –
   never hard-coded text.
 - Add a line to `CHANGELOG.md` under "Next version (unreleased)" (groups: New / Improved / Fixed / Security).
-- Never put text from outside (board answers, file names, imported files, Wi-Fi names) into `innerHTML` without
-  `esc(...)`.
-- Do not remove the safe stop when disconnecting during a job (`stop_for_close` in `native/src/protos.rs`, `close_current()` in `src-tauri/src/lib.rs`).
+- Never write Wi-Fi passwords to the console or the log.
+- Do not remove the safe stop when disconnecting during a job (`stop_for_close` in `native/src/protos.rs`).
 - Code or data from another project: only with a GPL-3.0 compatible licence, and add it to
   [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). After adding a library run `python3 tools/licenses/generate.py`.
 - Keep pull requests small and focused – one feature or fix per pull request.

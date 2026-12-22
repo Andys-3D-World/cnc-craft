@@ -1,9 +1,9 @@
 //! BILDER im Probestück – dasselbe wie src/raster/imageShape.ts + dither.ts + burnImage.ts der App, ohne Browser:
 //! - Datei lesen (PNG, JPG, BMP, GIF, WebP, TIFF) mit dem `image`-Paket statt der Webansicht; EXIF-Drehung wird angewandt
 //!   (wie im Browser), Durchsichtiges kommt auf Weiß (Zeichenfläche mit weißem Grund), verkleinert auf höchstens 1600 Punkte
-//! - Bild-Form wie createImageShape: vier Ecken (img_geo „load“/„place“ aus src-wasm/imgextra.rs), `img` mit `src` als
+//! - Bild-Form wie createImageShape: vier Ecken (img_geo „load“/„place“ aus core/src/imgextra.rs), `img` mit `src` als
 //!   Daten-URL (PNG bis 1 Mio. Punkte, sonst JPEG 92 %), Gravurtyp „Foto“, automatisch verbessert (imgextra::auto_adjust)
-//! - Rastern genau wie die App: Graustufen (imgextra::to_gray) → imgraster::run (src-tauri/src/imgraster.rs) → Maske
+//! - Rastern genau wie die App: Graustufen (imgextra::to_gray) → imgraster::run (core/src/imgraster.rs) → Maske
 //! Gleich wie die App: alles ab den Bildpunkten (Graustufen, Raster, Einstellungen, Felder der Form). Abweichen kann nur,
 //! was der Browser selbst macht: Verkleinern beim Einfügen (hier Dreiecksfilter), JPEG-Entschlüsselung (±1 an
 //! einzelnen Punkten), Farbprofile (ICC wird hier nicht umgerechnet), Kantenpunkte der Maske (hier Mitte des Punkts).

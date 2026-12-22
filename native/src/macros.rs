@@ -1,7 +1,7 @@
 //! MAKROS IM PROBESTÜCK – Rechnung und Ablauf ohne Fenster (das Fenster ist macrotab.rs).
 //!
 //! Wie die App: Liste, Prüfen, Einlesen und Sichern wie src/macros.ts (Zwilling: tests/fixtures/macro-twins.json aus
-//! native/tests/macro-fixtures.ts), Rechnen in Zeilen mit src-ui/macrocalc.rs (unverändert eingebunden), der Ablauf wie
+//! native/tests/macro-fixtures.ts), Rechnen in Zeilen mit core/src/macrocalc.rs (unverändert eingebunden), der Ablauf wie
 //! src-ui/macrun.rs, Makros nach Ereignissen wie src-ui/macroev.rs. Gewartet wird hier blockierend im eigenen Faden.
 //!
 //! SICHERHEIT (.claude/skills/machine-safety) – nicht an einer echten Maschine ausprobiert:
@@ -45,7 +45,7 @@ pub struct Macro {
     pub icon: String,
 }
 
-/// Symbole, die ein Makro tragen darf (Namen aus src-wasm/icons.rs)
+/// Symbole, die ein Makro tragen darf (Namen aus core/src/icons.rs)
 pub const MACRO_ICONS: [&str; 28] = [
     "home", "play", "target", "compass", "pin", "arrowUp", "arrowDown", "refresh", "laser", "flame", "endmill", "wrench", "screw", "magnet",
     "drop", "wind", "bolt", "plug", "bulb", "thermo", "camera", "check", "warning", "lock", "bell", "door", "star", "sparkle",
@@ -521,7 +521,7 @@ mod tests {
     /// Fälle aus native/tests/macro-fixtures.ts (src/macros.ts der App)
     #[test]
     fn twins_of_macros_ts() {
-        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/macro-twins.json")).expect("macro-twins.json – node native/tests/macro-fixtures.ts");
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/macro-twins.json")).expect("recorded results in native/tests/fixtures");
         let f: Value = serde_json::from_str(&text).unwrap();
         let mut n = 0;
         for c in f["lines"].as_array().unwrap() {

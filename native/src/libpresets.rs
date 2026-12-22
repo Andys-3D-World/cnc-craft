@@ -1,8 +1,8 @@
 //! MATERIAL-VORLAGEN FÜR LASER UND PLASMA – wie src-ui/presetsh.rs (Abläufe) und src-ui/presets.rs (Fenster) der App.
 //! Laser: Laserart + Watt wählen, je Material/Dicke/Arbeit mit „Hinzufügen“ eine Ebene mit Startwerten anlegen (Gravur-Ebenen
 //! vor die Schneide-Ebenen). Plasma: Geräteklasse wählen, je Material und Blechdicke einen Schnitt anlegen. Oben jeweils
-//! „Meine Vorlagen“ (ownPresets.ts). Die Vorlagen selbst kommen unverändert aus src-wasm/laserpresets.rs und plasmapresets.rs,
-//! die Umrechnung auf den eigenen Laser aus src-tauri/src/rules.rs (`preset_values`).
+//! „Meine Vorlagen“ (ownPresets.ts). Die Vorlagen selbst kommen unverändert aus core/src/laserpresets.rs und plasmapresets.rs,
+//! die Umrechnung auf den eigenen Laser aus core/src/rules.rs (`preset_values`).
 //! Gemerkt wird (Laserart/Watt, Geräteklasse, eigene Vorlagen) nur in der Datei des Probestücks (natstore.rs).
 
 use crate::icons::Icons;

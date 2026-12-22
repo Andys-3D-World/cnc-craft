@@ -660,19 +660,6 @@ mod tests {
         Ctx { tx, bed: [600.0, 400.0], mode: "laser", tool_d: None }
     }
 
-    /// Ausschnitt von src-ui/name.rs, der in name_calc.rs kopiert ist
-    fn app_slice() -> String {
-        let app = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../src-ui/name.rs")).unwrap();
-        let a = app.find("type XY = [f64; 2];").unwrap();
-        let b = app.find("/// previewSvg() aus nameGen.ts").unwrap();
-        app[a..b].to_string()
-    }
-
-    #[test]
-    fn calc_is_the_app_code() {
-        assert_eq!(include_str!("name_calc.rs"), app_slice(), "name_calc.rs weicht von src-ui/name.rs ab – neu kopieren");
-    }
-
     #[test]
     fn defaults_limits_and_old_values() {
         let mut g = NameGen::default();

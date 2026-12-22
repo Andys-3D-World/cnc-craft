@@ -1,5 +1,5 @@
 //! GENERATOREN IM PROBESTÜCK: ein gemeinsames Fenster (Felder links, Vorschau rechts, Hinweise, „Aufs Bett“) für jeden
-//! Generator, der `Generator` erfüllt. Die Rechnung kommt unverändert aus `src-tauri/src/` (dieselbe wie in der App),
+//! Generator, der `Generator` erfüllt. Die Rechnung kommt unverändert aus `core/src/` (dieselbe wie in der App),
 //! hier stehen nur die Felder, die Vorgaben und wie das Ergebnis zu Formen wird.
 //!
 //! Neuen Generator einbauen:

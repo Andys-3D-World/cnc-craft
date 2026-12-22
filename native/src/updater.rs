@@ -1,5 +1,5 @@
 //! UPDATES OHNE TAURI – dieselben Releases, dieselbe latest.json und derselbe Schlüssel wie bisher (src-ui/updw.rs,
-//! src-tauri/src/update.rs). Ablauf: Releases über die GitHub-API lesen (höchstens einmal am Tag von selbst oder per
+//! core/src/update.rs). Ablauf: Releases über die GitHub-API lesen (höchstens einmal am Tag von selbst oder per
 //! Knopf) → neuere Version zeigen → auf Klick laden, UNTERSCHRIFT PRÜFEN, dann erst installieren:
 //!   - macOS: die laufende „CNC Craft.app“ ersetzen (alte erst zur Seite, bei einem Fehler zurück)
 //!   - Windows: das geprüfte Setup beim Beenden starten (es ersetzt das Programm und startet es neu)
@@ -30,15 +30,13 @@ const DAY_MS: f64 = 20.0 * 3600.0 * 1000.0;
 const MAX_FILE: u64 = 600 * 1024 * 1024;
 const MAX_JSON: u64 = 8 * 1024 * 1024;
 
-fn conf() -> Value {
-    serde_json::from_str(include_str!("../../src-tauri/tauri.conf.json")).unwrap_or_default()
-}
-/// Version des Programms (tauri.conf.json – dort wird sie beim Release erhöht)
+/// Version des Programms (package.json – dort wird sie beim Release erhöht, das Packen nimmt dieselbe)
 pub fn version() -> String {
-    conf()["version"].as_str().unwrap_or("0.0.0").to_string()
+    serde_json::from_str::<Value>(include_str!("../../package.json")).unwrap_or_default()["version"].as_str().unwrap_or("0.0.0").to_string()
 }
+/// Öffentlicher Teil des Update-Schlüssels (native/tauri.conf.json, damit unterschreibt auch das Packen)
 fn pubkey() -> String {
-    conf().pointer("/plugins/updater/pubkey").and_then(Value::as_str).unwrap_or_default().to_string()
+    serde_json::from_str::<Value>(include_str!("../tauri.conf.json")).unwrap_or_default().pointer("/plugins/updater/pubkey").and_then(Value::as_str).unwrap_or_default().to_string()
 }
 
 // ------------------------------------------------------------------ Versionen und Dateien (wie updw.rs)

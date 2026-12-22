@@ -1,4 +1,4 @@
-//! DEKO-AUFSTELLER – Fenster zur Rechnung `standee()` aus src-tauri/src/standee.rs: Anlass (setzt Rahmen, Figur,
+//! DEKO-AUFSTELLER – Fenster zur Rechnung `standee()` aus core/src/standee.rs: Anlass (setzt Rahmen, Figur,
 //! Verzierung), Größe, Material und Passung, Foto im Rahmen, Name (Schrift über fontlib.rs/textshape.rs wie beim
 //! Deko-Anhänger), Sockel aus ein oder zwei Platten. Aufs Bett: oben die Lagen des Aufstellers nebeneinander, darunter
 //! die Sockel-Platten, alles zusammen in der Bettmitte; jedes Teil eine Gruppe.

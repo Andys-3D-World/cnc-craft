@@ -1,5 +1,5 @@
 //! STARTSEITE MIT DEN ZULETZT BENUTZTEN PROJEKTEN WIE IN DER APP – src-ui/starth.rs (Ablauf), menuw.rs mount_start_page
-//! (Bild) und src-tauri/src/recent.rs (Liste: nur absolute Pfade auf .cncc, die neuesten zuerst, höchstens 12).
+//! (Bild) und core/src/recent.rs (Liste: nur absolute Pfade auf .cncc, die neuesten zuerst, höchstens 12).
 //! Beim Start nur, wenn es Projekte gibt, die Zeichnung leer ist und „Beim Start zeigen“ an ist (cnc_craft_start_page);
 //! über „Datei → Zuletzt benutzt“ jederzeit. Die Liste des Probestücks steht nur in trial-settings.json (natstore,
 //! Schlüssel nat_recent_projects), nie in der recent.json der App. Vorschaubild: die Linien der Datei selbst.

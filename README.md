@@ -136,7 +136,7 @@ to the app menu and give it an icon:
 mkdir -p ~/Applications ~/.local/share/applications ~/.local/share/icons ~/.local/share/mime/packages
 mv ~/Downloads/CNC.Craft_*_amd64.AppImage ~/Applications/CNC-Craft.AppImage
 chmod +x ~/Applications/CNC-Craft.AppImage
-curl -L -o ~/.local/share/icons/cnc-craft.png https://raw.githubusercontent.com/Andys-3D-World/cnc-craft/main/src-tauri/icons/128x128.png
+curl -L -o ~/.local/share/icons/cnc-craft.png https://raw.githubusercontent.com/Andys-3D-World/cnc-craft/main/native/icons/128x128.png
 cat > ~/.local/share/applications/cnc-craft.desktop <<EOT
 [Desktop Entry]
 Type=Application
@@ -237,10 +237,9 @@ npm run native         # build and start
 npm run native:pack    # build the installer
 ```
 
-The program is in `native/`; it shares calculations with `src-tauri/src/`, `src-ui/` and `src-wasm/`. The finished files
-end up in `native/target/release/bundle/`. The program up to 0.5.2 (Tauri, with a web view) can still be built with
-`npm run tauri dev`; it needs the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) and
-`rustup target add wasm32-unknown-unknown`.
+The program is in `native/`, its calculations and machine connections are in `core/`. The finished files end up in
+`native/target/release/bundle/`. Node.js and the Tauri command-line tool only make the packages; the program itself contains
+neither. The source code of the old program up to 0.5.2 is under the git tag `before-tauri-cleanup`.
 
 Installers for all systems are built by the GitHub Action `.github/workflows/native-release.yml`
 (“Actions” tab → “Release bauen (nativ)” → “Run workflow”). The result appears as a draft under “Releases”.
@@ -252,7 +251,7 @@ CNC Craft is free software: you may use, share and modify it under the terms of 
 Copyright © 2026 Andys 3D World.
 
 Parts of other projects (all open source) are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), and the full
-licence texts of all built-in libraries are in the app: ⓘ → “Licences”. Included are the GRBL firmware (`src-tauri/firmware/`, GPLv3) and the STEP import with
+licence texts of all built-in libraries are in the app: ⓘ → “Licences”. Included are the GRBL firmware (`core/firmware/`, GPLv3) and the STEP import with
 [occt-import-js](https://github.com/kovacsv/occt-import-js) and [Open CASCADE Technology](https://www.opencascade.com)
 (`public/occt/`, LGPL 2.1), plus 112 free fonts for the text tool (`public/fonts/`, SIL Open Font License 1.1 or
 Apache 2.0, licence texts next to the files). Some files are Rust translations of open-source libraries or were written

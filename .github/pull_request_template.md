@@ -8,6 +8,6 @@
 
 ## Checklist
 
-- [ ] `npx tsc --noEmit` and `npm test` pass (and `cargo test` if Rust changed)
+- [ ] `npm test` passes
 - [ ] New texts are in all 7 files in `src/i18n/lang/`
 - [ ] Line added to `CHANGELOG.md` under "Next version (unreleased)"

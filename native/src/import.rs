@@ -601,6 +601,68 @@ mod tests {
     }
 
     /// DXF: ein geschlossenes Rechteck 40 × 30 mm (LWPOLYLINE) und ein Kreis r 5 darin
+    /// SVG-Datei lesen und zusammenfassen wie in der Aufzeichnung: Prüfsumme über alle Punkte (6 Stellen), Meldungen, Angaben
+    fn svg_summary(tx: &Texts, text: &str) -> Value {
+        let fnv = |s: &str| s.encode_utf16().fold(0x811c_9dc5u32, |h, c| (h ^ c as u32).wrapping_mul(0x0100_0193));
+        let f = |v: f64| crate::jsmath::to_fixed(if v == 0.0 { 0.0 } else { v }, 6);
+        let r = match read_svg(tx, text) {
+            Ok(r) => r,
+            Err(e) => return json!({ "error": e }),
+        };
+        let from = |o: &Origin| (json!(o.keys), json!(o.layer));
+        json!({
+            "paths": r.paths.iter().map(|(p, closed, o)| {
+                let (keys, layer) = from(o);
+                let all: Vec<String> = p.iter().map(|q| format!("{},{}", f(q[0]), f(q[1]))).collect();
+                json!({ "n": p.len(), "closed": closed, "keys": keys, "layer": layer, "h": fnv(&all.join(";")) })
+            }).collect::<Vec<_>>(),
+            "circles": r.circles.iter().map(|(c, o)| {
+                let (keys, layer) = from(o);
+                json!({ "c": format!("{},{},{}", f(c[0]), f(c[1]), f(c[2])), "keys": keys, "layer": layer })
+            }).collect::<Vec<_>>(),
+            "warnings": r.warnings,
+            "info": r.info,
+        })
+    }
+
+    /// Aufgezeichnet vom früheren Leser im Browser: Einheiten und viewBox, Transformationen, Ebenen (Inkscape), <use> und <symbol>,
+    /// doppelte Kennungen, Schleifen und „Bomben“ aus <use>, Entitäten (Illustrator), kaputtes XML in vielen Formen
+    #[test]
+    fn svg_files_read_as_recorded() {
+        use std::io::Read;
+        let f = std::fs::File::open(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/fixtures/svgdoc-pinned.json.gz")).unwrap();
+        let mut text = String::new();
+        flate2::read::GzDecoder::new(f).read_to_string(&mut text).unwrap();
+        let fix: Value = serde_json::from_str(&text).unwrap();
+        let tx = Texts::new(fix["lang"].as_str().unwrap());
+        let cases = fix["cases"].as_array().unwrap();
+        assert!(cases.len() >= 70);
+        for c in cases {
+            assert_eq!(svg_summary(&tx, c["text"].as_str().unwrap()), c["want"], "{}", c["name"]);
+        }
+    }
+
+    #[test]
+    fn svg_entities_deep_nesting_and_big_files() {
+        let tx = Texts::new("en");
+        let svg = |inner: &str| format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm" viewBox="0 0 10 10">{inner}</svg>"#);
+        let count = |text: &str, what: &str| svg_summary(&tx, text)[what].as_array().map(Vec::len);
+        // eine Entität mit Elementen darin gehört zur Datei
+        assert_eq!(count(&format!(r#"<!DOCTYPE svg [<!ENTITY dot "<circle cx='1' cy='1' r='1'/>">]>{}"#, svg("&dot;&dot;")), "circles"), Some(2));
+        // „billion laughs“: abgelehnt statt den Speicher zu füllen
+        let mut dt = format!(r#"<!ENTITY a0 "{}">"#, "x".repeat(100));
+        for i in 1..10 {
+            dt += &format!(r#"<!ENTITY a{i} "{}">"#, format!("&a{};", i - 1).repeat(10));
+        }
+        assert!(svg_summary(&tx, &format!("<!DOCTYPE svg [{dt}]>{}", svg(r#"<g id="&a9;"/>"#)))["error"].is_string());
+        // viel tiefer verschachtelt als jede Zeichnung: kein Absturz, die Formen darüber bleiben
+        assert_eq!(count(&svg(&format!(r#"{}<circle r="1"/>{}<circle r="2"/>"#, "<g>".repeat(5000), "</g>".repeat(5000))), "circles"), Some(1));
+        assert_eq!(count(&svg(&r#"<path d="M0 0 L1 1"/>"#.repeat(20000)), "paths"), Some(20000));
+        // fremde DTD: unbekannte Entitäten fallen weg wie im Browser
+        let dtd = r#"<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">"#;
+        assert!(svg_summary(&tx, &format!("{dtd}{}", svg("<title>a&nbsp;b</title>")))["error"].is_null());
+    }
+
     #[test]
     fn dxf() {
         let text = "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n\
@@ -743,7 +805,7 @@ mod tests {
     /// denselben festen Ersatz auf beiden Seiten – Lesen, Formatierung, Lage, Drehung, Gruppen, Herkunft und Meldungen exakt
     #[test]
     fn dxf_text_like_the_app() {
-        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/dxf-text-twins.json")).expect("dxf-text-twins.json – node native/tests/dxf-text-fixtures.ts");
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/dxf-text-twins.json")).expect("recorded results in native/tests/fixtures");
         let cases: Vec<Value> = serde_json::from_str(&text).unwrap();
         assert!(cases.len() >= 6, "{} cases", cases.len());
         let mut bad = vec![];

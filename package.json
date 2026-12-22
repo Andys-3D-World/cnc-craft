@@ -5,27 +5,11 @@
   "license": "GPL-3.0-or-later",
   "type": "module",
   "scripts": {
-    "dev": "node scripts/buildWasm.mjs && node scripts/buildUi.mjs && vite",
-    "build": "node scripts/buildWasm.mjs --strict && node scripts/buildUi.mjs --strict && tsc && vite build",
-    "build:wasm": "node scripts/buildWasm.mjs",
-    "build:ui": "node scripts/buildUi.mjs",
-    "preview": "vite preview",
-    "test": "node scripts/buildWasm.mjs --strict && node --test tests/",
-    "test:rust": "cd src-tauri && cargo test --quiet && cd ../src-ui && cargo test --quiet && cd ../src-wasm && cargo test --quiet",
-    "tauri": "tauri",
     "native": "cd native && cargo run --release --",
-    "native:pack": "node tools/native-pack.mjs"
-  },
-  "dependencies": {
-    "@tauri-apps/api": "^2",
-    "@tauri-apps/plugin-dialog": "^2.8.2",
-    "@tauri-apps/plugin-fs": "^2.7.0",
-    "@tauri-apps/plugin-opener": "^2"
+    "native:pack": "node tools/native-pack.mjs",
+    "test": "cd native && cargo test --release"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "^2",
-    "polygon-clipping": "0.15.7",
-    "typescript": "~6.0.3",
-    "vite": "^8.0.16"
+    "@tauri-apps/cli": "^2"
   }
 }

@@ -441,7 +441,7 @@ mod tests {
     /// Zwilling: Liste, Text, Frage und cutData nach jedem Schritt und der G-Code am Ende wie die App (mprof-fixtures.ts)
     #[test]
     fn same_choices_values_and_gcode_as_the_app_picker() {
-        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/mprof-twins.json")).expect("mprof-twins.json – node native/tests/mprof-fixtures.ts");
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/mprof-twins.json")).expect("recorded results in native/tests/fixtures");
         let cases: Vec<Value> = serde_json::from_str(&text).unwrap();
         assert!(cases.len() >= 3, "{} cases", cases.len());
         let mut bad = vec![];

@@ -1,6 +1,6 @@
 //! MATERIAL-TESTRASTER (Extras → Materialtest, Laser) – Felder, Vorgaben, Grenzen und Hinweise wie src-ui/mtestw.rs,
 //! Einfügen (Ebenen anlegen, Felder mit eigenen Werten, Beschriftung) wie src-ui/mtinsert.rs. Das Raster samt
-//! Beschriftung rechnet `material_test()` aus src-tauri/src/testcard.rs (dieselbe Rechnung wie die App, dort mit
+//! Beschriftung rechnet `material_test()` aus core/src/testcard.rs (dieselbe Rechnung wie die App, dort mit
 //! Zwillings-Test gegen TypeScript). Nichts geht an die Maschine.
 use super::{check, num, pick, Ctx, Generator, Line, OwnPlace, OwnShape, Out, Part, XY};
 use crate::jsmath::{js_num, to_fixed};

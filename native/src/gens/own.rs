@@ -1,5 +1,5 @@
 //! TEILE UND EIGENE GENERATOREN – Fenster und „Aufs Bett“ wie src-ui/ownw.rs: die eingebauten Teile (Lochkreis,
-//! Riemenform … = `src-tauri/src/parts/*.txt`) und eigene Vorlagen laufen alle durch `parttpl::run`. Regler kommen aus der
+//! Riemenform … = `core/src/parts/*.txt`) und eigene Vorlagen laufen alle durch `parttpl::run`. Regler kommen aus der
 //! Vorlage. Eigene Vorlagen liegen hier im gespeicherten Wert des Generators (Anzahl und Länge begrenzt wie in der App).
 //! „Aus Datei …“ / „Als Datei …“ wie openOwnDialog in src/editor/ventGen.ts (.ccpart, reiner Text).
 use super::{Ctx, Generator, Layout, Line, Out, Part};

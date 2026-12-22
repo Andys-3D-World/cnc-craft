@@ -1,4 +1,4 @@
-//! SCHICHT-ANHÄNGER – Fenster zu `layer_ornament()` aus src-tauri/src/layerorn.rs: 2 bis 5 gleich große Schichten (hinten
+//! SCHICHT-ANHÄNGER – Fenster zu `layer_ornament()` aus core/src/layerorn.rs: 2 bis 5 gleich große Schichten (hinten
 //! Grundplatte mit Himmel, dazwischen Fenster mit Landschaft, vorne Rahmen mit Zierrand), Aufhängeloch durch alle.
 //! Name wie die Schattenbox (185 % Zeilenabstand, Schrift über fontlib.rs/textshape.rs): graviert auf der Grundplatte,
 //! auf einem Band vorn oder als Buchstaben vorn. Mehrere Namen = eine Reihe gleicher Anhänger.

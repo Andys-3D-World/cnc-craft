@@ -1,5 +1,5 @@
 //! FLEX-SCHARNIER – Felder und Vorgaben wie src-ui/hinge.rs + gens1.rs (hinge_def, hinge_load, hinge_place),
-//! Rechnung `living_hinge()` und `suggest_for_thickness()` aus src-tauri/src/generators.rs.
+//! Rechnung `living_hinge()` und `suggest_for_thickness()` aus core/src/generators.rs.
 use super::{check, num, pick, take_bool, take_enum, take_num_clamped, Ctx, Generator, Layout, Line, Out, Part};
 use crate::generators::{living_hinge, suggest_for_thickness, HingeOptions};
 use crate::jsmath::to_fixed;

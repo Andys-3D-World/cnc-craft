@@ -1,4 +1,4 @@
-//! RECHTES FELD, REITER „AUFTRAG“ › „EINSTELLUNGEN“ UND „MATERIAL“ WIE IN DER APP (src-wasm/rightpanel.rs c-settings /
+//! RECHTES FELD, REITER „AUFTRAG“ › „EINSTELLUNGEN“ UND „MATERIAL“ WIE IN DER APP (core/src/rightpanel.rs c-settings /
 //! c-material, src-wasm/panels.rs):
 //! - Laser-Einstellungen (src-ui/laserw.rs), Plasma-Einstellungen und Höhenregelung (src-ui/plasmaw.rs), beide über die
 //!   Rechnung der App (libdata.rs `set_settings` = setLaserSettings / setPlasmaSettings),

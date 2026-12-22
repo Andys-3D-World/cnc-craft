@@ -1,5 +1,5 @@
 //! MANDALA – Felder und Vorgaben wie src-ui/mandala.rs + gens1.rs (mand_def, mand_load, mand_insert), Rechnung
-//! `mandala()` aus src-tauri/src/generators.rs. Das fertige Mandala kommt links unten aufs Bett (10 mm Rand).
+//! `mandala()` aus core/src/generators.rs. Das fertige Mandala kommt links unten aufs Bett (10 mm Rand).
 use super::{check, num, pick, random_seed, take_bool, take_enum, take_num_clamped, Ctx, Generator, Layout, Line, Out, Part, XY};
 use crate::generators::{mandala, MandalaOptions};
 use eframe::egui;

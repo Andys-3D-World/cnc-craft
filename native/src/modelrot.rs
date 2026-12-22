@@ -410,7 +410,7 @@ mod twins {
 
     #[test]
     fn model_rot_like_the_app() {
-        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/model-rot-twins.json")).expect("node native/tests/model-rot-fixtures.ts");
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/model-rot-twins.json")).expect("recorded results in native/tests/fixtures");
         let all: Vec<Value> = serde_json::from_str(&text).unwrap();
         assert!(all.len() >= 4);
         let mut bad: Vec<String> = vec![];

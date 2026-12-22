@@ -1,5 +1,5 @@
 //! GEDRÜCKT HALTEN ZUM FAHREN IM PROBESTÜCK – wie src-ui/hjog.rs (hj_press, hj_tick, drive) mit src/holdJog.ts
-//! (endHold, stopDrive, sendCancel, holdRelease). Regeln und Rechnungen unverändert aus src-tauri/src/jogrules.rs
+//! (endHold, stopDrive, sendCancel, holdRelease). Regeln und Rechnungen unverändert aus core/src/jogrules.rs
 //! (hold_block, hold_action, should_retry_cancel, hold_velocity, ahead_ms, travel_box, jog_bed, plan_hold_step).
 //!
 //! Mit „Fahren, solange gedrückt“ (Haken unter den Pfeilen) fährt ein Pfeil-Knopf oder eine Pfeiltaste (jogkeys.rs),

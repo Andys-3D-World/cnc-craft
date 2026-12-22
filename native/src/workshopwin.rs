@@ -1,6 +1,6 @@
 //! SMARTE WERKSTATT im Probestück (Reiter „Maschine“ → Verbinden, unten): Geräte an smarten Steckdosen (Absaugung,
 //! Kompressor …) gehen mit dem Job an und nach dem Nachlauf aus – wie src-ui/workh.rs (Ablauf) und src-ui/wsw.rs (Liste).
-//! Geschaltet wird mit src-tauri/src/workshop.rs der App, unverändert eingebunden (eigene Threads, kurze Zeitlimits;
+//! Geschaltet wird mit core/src/workshop.rs der App, unverändert eingebunden (eigene Threads, kurze Zeitlimits;
 //! Fehler stören den Job nie). Job-Start und -Ende liest das Probestück an der Verbindung (mach.rs: Job da / weg),
 //! wie die App bei „machine-job-done“ und „machine-disconnected“.
 //! Gespeichert wird unter `cnc_craft_workshop_devices` nur in trial-settings.json (natstore.rs). Adressen, Schlüssel

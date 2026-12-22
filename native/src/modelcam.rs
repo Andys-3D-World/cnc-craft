@@ -2,7 +2,7 @@
 //! Startwerte aus dem Modell (cam3d_open), gemerkte Werte (`cnc_craft_cam3d`, dieselbe Einstellung wie die App), Eingaben mit
 //! ihren Grenzen, Warnungen (zu dick, Schneidenlänge, Hinterschnitt, zwei Seiten), der Auftrag an `cam3d.rs` samt
 //! Restbearbeitung (rest) und – von beiden Seiten – die Seite aus `twoside3d.rs` mit Haltestegen und Passstift-Löchern.
-//! Der G-Code kommt wie beim Relief aus `src-wasm/gcode3d.rs` (reliefcam::gcode).
+//! Der G-Code kommt wie beim Relief aus `core/src/gcode3d.rs` (reliefcam::gcode).
 //! Dazu wie in der App: nur gewählte Flächen (Dreiecks-Nummern aus dem 3D-Bild, facepick.rs), Gravieren der gewählten
 //! Formen der Zeichnung auf die geschlichtete Fläche (cam3dmore.rs) und die Drehachse (rundum / mehrere Seiten: modelrot.rs).
 //! Neu gegenüber der App: das fertige Teil mit Haltestegen aus der Platte schneiden (cam3dcut.rs).
@@ -896,7 +896,7 @@ mod twins {
 
     #[test]
     fn model_cam_like_the_app() {
-        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/model-cam-twins.json")).expect("node native/tests/model-cam-fixtures.ts");
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/model-cam-twins.json")).expect("recorded results in native/tests/fixtures");
         let all: Vec<Value> = serde_json::from_str(&text).unwrap();
         assert!(all.len() >= 9);
         let mut bad: Vec<String> = vec![];

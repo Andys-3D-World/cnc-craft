@@ -1,6 +1,6 @@
 //! MASCHINE-REITER IM PROBESTÜCK: Verbinden (USB oder Netz), Fahren, Status & Position – GRBL-Familie, Marlin, Ruida
 //! und K40 (welches, sagt die gewählte Maschine wie isRuidaMachine/isMarlinMachine/isK40Machine der App).
-//! Aufbau wie in der App (src-wasm/rightpanel.rs, src-ui/connw.rs). Die Verbindung selbst ist mach.rs, die Suchen
+//! Aufbau wie in der App (core/src/rightpanel.rs, src-ui/connw.rs). Die Verbindung selbst ist mach.rs, die Suchen
 //! (📡 Netzwerk, USB) connfind.rs.
 //!
 //! Sicherheit (.claude/skills/machine-safety): Stopp steht in der Job-Leiste über den Reitern und ist immer sichtbar.
@@ -1135,7 +1135,7 @@ impl App {
         let proto = self.proto_now();
         let lathe = self.project.bed_mode(self.project.active) == "lathe";
         let mut clicked: Option<&str> = None;
-        // (Kennung, Symbol, Text, Hinweis) – Symbole aus src-wasm/icons.rs statt der Emojis der App (die Schrift hat keine)
+        // (Kennung, Symbol, Text, Hinweis) – Symbole aus core/src/icons.rs statt der Emojis der App (die Schrift hat keine)
         let all = [
             ("unlock", "unlock", self.tx.t("m.unlock"), "m.unlockTip"),
             ("home", "home", self.tx.t("m.home"), "m.homeTip"),

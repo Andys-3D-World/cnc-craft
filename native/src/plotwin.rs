@@ -1,5 +1,5 @@
 //! PLOTTER im Probestück – der Plotter-Bereich im Reiter „Auftrag“ wie in der App (Felder src-ui/plotw.rs, Ablauf
-//! src-ui/plotph.rs, Senden src-ui/pltsend.rs + plotter_send in src-tauri/src/lib.rs), der Stift im Reiter „Objekt“ und
+//! src-ui/plotph.rs, Senden src-ui/pltsend.rs + plotter_send in core/src/lib.rs), der Stift im Reiter „Objekt“ und
 //! die Vorschau auf der Zeichenfläche (Messerweg orange, Stift oben gestrichelt).
 //!
 //! Die Datei rechnet plotter.rs (unverändert eingebunden), den Auftrag plotset.rs (ebenso). Einstellungen stehen in der

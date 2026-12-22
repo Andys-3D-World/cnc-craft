@@ -1,5 +1,5 @@
 //! 3D-STECKANHÄNGER – Felder, Vorgaben und Grenzen wie src-ui/slot.rs + gens4.rs (so_def, so_load, so_place),
-//! Rechnung `slot_ornament()` aus src-tauri/src/ornament.rs, Themen aus src-ui/themes.rs.
+//! Rechnung `slot_ornament()` aus core/src/ornament.rs, Themen aus core/src/themes.rs.
 //! Aufs Bett wie so_place: Teil A und B nebeneinander (6 mm Abstand) in die Bettmitte, beide auf der Höhe von Teil A
 //! mittig; je Teil eine Gruppe (Schnitt + Zierlinien als Ritzlinien).
 use super::boxkit::{area_lines, hint};

@@ -1,5 +1,5 @@
 //! FORMBOX (Kiste in beliebiger Form) – Felder, Vorgaben und Grenzen wie src-ui/fbx.rs + gens3.rs (sbx_def, sbx_load, sbx_insert),
-//! Rechnung `shape_outline()`, `sized_area()`, `shape_box()` aus src-tauri/src/shapebox.rs.
+//! Rechnung `shape_outline()`, `sized_area()`, `shape_box()` aus core/src/shapebox.rs.
 //! „Buchstabe oder Ziffer“ wie letter_area (100 mm hoch, Schrift über fontlib.rs; Einzellinien-Schrift hat keine Fläche),
 //! „Eigene Form“ aus der Auswahl beim Öffnen (around.rs) oder der gespeicherten Form.
 use super::boxkit::{panel_parts, panels_of};

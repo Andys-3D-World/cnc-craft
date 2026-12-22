@@ -1,6 +1,6 @@
 //! GAMEPAD-FAHREN IM PROBESTÜCK – Takt wie src-ui/gpad.rs (gpad_tick, drive, run, retry_cancel) und src/gamepad.ts
-//! (stopDrive, sendCancel, stopAndDisarm). Regeln und Rechnungen unverändert aus src-tauri/src/jogrules.rs, Lesen des
-//! Controllers aus src-tauri/src/gamepad.rs (gilrs) – beide hier eingebunden.
+//! (stopDrive, sendCancel, stopAndDisarm). Regeln und Rechnungen unverändert aus core/src/jogrules.rs, Lesen des
+//! Controllers aus core/src/gamepad.rs (gilrs) – beide hier eingebunden.
 //!
 //! Der Takt läuft in einem eigenen Faden (alle 50 ms, TICK_MS der App), nicht im Bild-Takt: hängt die Oberfläche,
 //! wird ihr Stand („Fenster vorn“, offene Rückfrage, Job …) zu alt und zählt wie „Fenster nicht vorn“ – die Fahrt hält an.

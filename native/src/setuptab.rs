@@ -4,7 +4,7 @@
 //! Anschlüsse: Board wählen (nach Hersteller), Einsteiger/Profi, Bauteil wählen; daneben Übersicht bzw. Plan des Bauteils
 //! links als Zeichnung (wiredraw.rs: Platine, Stecker, Pins, Bauteile, Kabel wie wiringpw.rs), rechts als Text: Hinweise,
 //! Sensor- und Mikroschritt-Wahl, Schritte (Einsteiger) bzw. Pin-Tabelle und Profi-Hinweise (Profi), Einstellungen,
-//! Teileliste, Prüfen. Die Daten kommen unverändert aus src-ui/boards.rs. Die Wahl wird wie in der App unter
+//! Teileliste, Prüfen. Die Daten kommen unverändert aus core/src/boards.rs. Die Wahl wird wie in der App unter
 //! cnc_craft_wiring_* gemerkt – nur in der Datei des Probestücks (natstore.rs).
 use crate::boards;
 use crate::wiredraw;

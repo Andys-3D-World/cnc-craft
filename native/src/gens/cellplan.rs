@@ -1,6 +1,6 @@
 //! FÄCHER SELBST EINTEILEN (Sortierkasten, Schmuckkästchen, loser Einsatz): kleiner Plan von oben. Ein Klick nimmt ein
 //! Wandstück weg oder setzt es wieder ein, Ziehen verschiebt die ganze Wand; dazu Felder für genaue Größen in mm.
-//! Rechnung: `cell_plan()` in src-tauri/src/boxgen.rs.
+//! Rechnung: `cell_plan()` in core/src/boxgen.rs.
 use super::boxkit::hint;
 use super::{check, num, take_bool, take_text};
 use crate::boxgen::{min_cell, CellPlan, WallOpts};

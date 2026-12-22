@@ -13,9 +13,9 @@ rm -rf "$W"; mkdir -p "$W/pkg"
 dpkg-deb -x "$DEB" "$W/pkg"
 cp "$F/cnc-craft.sh" "$F/$ID.desktop" "$ROOT/LICENSE" "$W/"
 cp "$ROOT/native/linux/cnc-craft-mime.xml" "$W/mime.xml"
-cp "$ROOT/src-tauri/icons/icon.png" "$W/icon-512.png"
-cp "$ROOT/src-tauri/icons/128x128.png" "$W/icon-128.png"
-cp "$ROOT/src-tauri/icons/app-icon.svg" "$W/icon.svg"
+cp "$ROOT/native/icons/icon.png" "$W/icon-512.png"
+cp "$ROOT/native/icons/128x128.png" "$W/icon-128.png"
+cp "$ROOT/native/icons/app-icon.svg" "$W/icon.svg"
 sed -e "s/@VERSION@/$VERSION/" -e "s/@DATE@/$(date -u +%F)/" "$F/metainfo.xml.in" > "$W/metainfo.xml"
 SIGN=(); [ -z "$KEY" ] || SIGN=(--gpg-sign="$KEY")
 flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo

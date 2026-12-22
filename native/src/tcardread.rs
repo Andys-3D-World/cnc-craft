@@ -1,7 +1,7 @@
 //! TESTKARTE ABLESEN – Fenster wie src-ui/tcw.rs, Ablauf wie src-ui/tcreadh.rs: bestes Feld je Bereich anklicken, Werte als
 //! eigene Laser-Vorlage speichern, Schnittbreite und Versatz hin/zurück nach Rückfrage in die Laser-Einstellungen (die
 //! Schnittbreite auch in Box, Trennwände und Vogelhaus). Alles kommt aus den Formen der Karte (`cardCell`,
-//! `laserOverride`), gelesen und beschriftet von src-wasm/tcread.rs. Gespeichert wird nur in der Datei des Probestücks;
+//! `laserOverride`), gelesen und beschriftet von core/src/tcread.rs. Gespeichert wird nur in der Datei des Probestücks;
 //! an die Maschine geht nichts.
 use crate::jsmath::js_num;
 use crate::libpresets::{new_own_id, own_add, own_key, own_list};

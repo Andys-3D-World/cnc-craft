@@ -384,7 +384,7 @@ mod tests {
         use crate::settings::Settings;
         use crate::texts::Texts;
         use std::collections::HashMap;
-        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/tabtool-twins.json")).expect("tabtool-twins.json – node native/tests/tabtool-fixtures.ts");
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/tabtool-twins.json")).expect("recorded results in native/tests/fixtures");
         let cases: Vec<Value> = serde_json::from_str(&text).unwrap();
         assert!(cases.len() >= 2);
         let mut bad = vec![];

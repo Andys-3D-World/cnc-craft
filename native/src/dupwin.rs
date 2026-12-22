@@ -1,7 +1,7 @@
 //! DUPLIZIEREN WIE IN DER APP – Fenster „Duplizieren“ (src-ui/cmdw.rs dup_open), das Kopieren dahinter (duplicate_many in
 //! src-ui/edcmd.rs) und die kleinen Befehle des Rechtsklick-Menüs, die nur Formen umstellen: Duplizieren (Strg+D),
 //! Ausschneiden, ganz nach vorn/hinten (reorder) und „Auf freie Stelle“ (stock_place in src-ui/stockh.rs, die Suche
-//! selbst in src-tauri/src/stockgrid.rs). Kopien macht make_copies aus editcmd.rs (wie makeCopies der App).
+//! selbst in core/src/stockgrid.rs). Kopien macht make_copies aus editcmd.rs (wie makeCopies der App).
 //! Verknüpfte Kopien wie die App (linked.rs, Haken gemerkt unter cnc_craft_dup_linked); „Danach automatisch
 //! verschachteln“ wie die App mit nestwin::nest_sets (Sätze: Original + Kopien übereinander, nestShapesAsync mit sets).
 use crate::editcmd::{self as ec, Msg, Sel};
@@ -407,7 +407,7 @@ mod tests {
     /// Zwilling: dieselben Kopien und dieselbe Anzahl wie die App (native/tests/dup-fixtures.ts)
     #[test]
     fn duplicate_twins_like_the_app() {
-        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/dup-twins.json")).expect("dup-twins.json – node native/tests/dup-fixtures.ts");
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/dup-twins.json")).expect("recorded results in native/tests/fixtures");
         let cases: Vec<Value> = serde_json::from_str(&text).unwrap();
         assert!(cases.len() >= 4);
         for c in &cases {

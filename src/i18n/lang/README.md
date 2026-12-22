@@ -20,12 +20,11 @@ Jede Sprache ist eine JSON-Datei: `de.json`, `en.json`, `fr.json` …
 „Übersetzungs-Vorlage speichern…“ wählen, Datei übersetzen, `_code`/`_name`
 anpassen und über „Sprachpaket laden…“ einlesen.
 
-**Fest einbauen:** Datei hier ablegen und in `src/i18n/i18n.ts` importieren
-und in `BUILTIN` eintragen.
+**Fest einbauen:** Datei hier ablegen und in `native/src/texts.rs` eintragen.
 
 ---
 
 Every language is one JSON file. Keep the `{placeholders}` unchanged.
 Missing keys fall back to English. Use "Save translation template…" in the
 language menu to get a file with all texts, translate it and load it with
-"Load language pack…" – or add it here and register it in `src/i18n/i18n.ts`.
+"Load language pack…" – or add it here and register it in `native/src/texts.rs`.

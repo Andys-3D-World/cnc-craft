@@ -1,6 +1,6 @@
 //! FORMEN-BIBLIOTHEK im Probestück – wie src-ui/slw.rs (Fenster) und src/editor/shapeLibrary.ts (Einfügen, Größe merken).
 //! Reiter wählen, Form anklicken = einfügen (in gewählter Breite mitten aufs Bett). Formen, Vorschaubilder und die
-//! SVG-Datei zum Einfügen kommen unverändert aus src-wasm/shapelib.rs; eingelesen wird die Datei wie jeder SVG-Import
+//! SVG-Datei zum Einfügen kommen unverändert aus core/src/shapelib.rs; eingelesen wird die Datei wie jeder SVG-Import
 //! (import.rs). Nichts geht an die Maschine.
 use crate::shapelib::{self, Shape, CATS};
 use crate::texts::Texts;

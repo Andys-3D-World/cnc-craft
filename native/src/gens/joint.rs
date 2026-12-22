@@ -1,5 +1,5 @@
 //! HOLZVERBINDUNG (Fingerzinken, Schwalbenschwanz) – Felder und Vorgaben wie src-ui/joint.rs + gens1.rs
-//! (joint_def, joint_load, joint_place), Rechnung `joint()` aus src-tauri/src/joints.rs.
+//! (joint_def, joint_load, joint_place), Rechnung `joint()` aus core/src/joints.rs.
 use super::{num, pick, take_enum, take_num_clamped, Ctx, Generator, Layout, Line, Out, Part, XY};
 use crate::jsmath::to_fixed;
 use crate::joints::{joint, JointOptions};

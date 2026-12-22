@@ -1,5 +1,5 @@
-# Writes tests/fixtures/keepout-cases.json: shared cases for src/keepOut.ts and src-tauri/src/keepout.rs.
-# Run:  python3 tests/fixtures/keepout-make.py   then   UPDATE_FIXTURES=1 npm test   then   cd src-tauri && cargo test keepout
+# Writes tests/fixtures/keepout-cases.json: cases for core/src/keepout.rs.
+# Run:  python3 tests/fixtures/keepout-make.py   then add the expected results of new cases (keepout-expected.json) and   npm test -- keepout
 import json, gzip, random, math
 import os
 REPO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")

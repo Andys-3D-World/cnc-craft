@@ -1,5 +1,5 @@
 //! STECKREGAL (Seitenteile und Böden zum Zusammenstecken) – Felder, Vorgaben und Grenzen wie src-ui/shelf.rs + gens1.rs
-//! (shelf_def, shelf_load, shelf_place), Rechnung `shelf()` aus src-tauri/src/slotparts.rs. Teile in Reihen wie `layout_parts`.
+//! (shelf_def, shelf_load, shelf_place), Rechnung `shelf()` aus core/src/slotparts.rs. Teile in Reihen wie `layout_parts`.
 use super::boxkit::area_lines;
 use super::{check, num, pick, take_bool, take_enum, take_num, Ctx, Generator, Layout, Out, Part};
 use crate::jsmath::to_fixed;

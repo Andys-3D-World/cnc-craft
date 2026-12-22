@@ -1,10 +1,14 @@
 # Release des NATIVEN Programms (native/, ohne Tauri im Programm) für macOS, Windows und Linux – als Entwurf,
-# mit denselben Dateinamen, derselben Kennung und derselben latest.json wie release.yml. Bestehende Installationen
-# bekommen es dadurch als normales Update. Der alte Weg (release.yml, Tauri-App) bleibt daneben bestehen.
+# mit denselben Dateinamen, derselben Kennung und derselben latest.json wie bis 0.5.2. Bestehende Installationen
+# bekommen es dadurch als normales Update.
 #
 # Ab 0.6.0 der normale Weg (Entscheidung Andreas, 16.12.2026). Es entsteht nur ein Entwurf.
-# Starten: GitHub → Actions → "Release bauen (nativ)" → "Run workflow". Version: package.json / tauri.conf.json.
-# Fremde Aktionen sind auf einen festen Commit festgenagelt (Begründung in release.yml).
+# Starten: GitHub → Actions → "Release bauen (nativ)" → "Run workflow". Version: package.json.
+#
+# Fremde Aktionen ("uses:") sind auf einen festen Commit festgenagelt, nicht auf "v4" oder "stable": so ein Name kann jederzeit
+# auf anderen Code zeigen (z. B. nach einem gekaperten Konto), ein Commit nicht. Dieser Workflow hat den Update-Schlüssel in der
+# Hand – deshalb läuft hier nur geprüfter Code. Neuere Version nehmen: Commit der Version beim Hersteller nachschlagen
+# (gh api repos/<name>/commits/<version> --jq .sha), eintragen und die Version dahinter als Kommentar.
 name: Release bauen (nativ)
 
 on:
@@ -27,7 +31,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          V=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          V=$(node -p "require('./package.json').version")
           TAG="v$V-beta"
           # schon veröffentlicht? Dann erst die Version erhöhen – nie über ein fertiges Release bauen
           if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --silent 2>/dev/null; then

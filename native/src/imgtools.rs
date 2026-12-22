@@ -1,7 +1,7 @@
 //! BILD-HELFER im Probestück (Leiste „Bild“): Bildmaske, Bild teilen, In Bild umwandeln – wie image_mask/image_split in
 //! src-ui/edcmd.rs und open_to_image_dialog/paint_vectors in src-ui/edtools.rs der App.
-//! Lage im Bild (u, v), Schnitte und Stücke rechnet src-wasm/imgextra.rs (img_geo „uv“, „cuts“, „piece“), die Bildgröße
-//! fürs Umwandeln src-tauri/src/inputs.rs (raster_plan) – beides unverändert eingebunden. Bildpunkte malt hier resvg/tiny-skia
+//! Lage im Bild (u, v), Schnitte und Stücke rechnet core/src/imgextra.rs (img_geo „uv“, „cuts“, „piece“), die Bildgröße
+//! fürs Umwandeln core/src/inputs.rs (raster_plan) – beides unverändert eingebunden. Bildpunkte malt hier resvg/tiny-skia
 //! statt der Leinwand des Browsers: die Bilder selbst sind deshalb nicht Punkt für Punkt gleich (LOOSE: `src`), alles
 //! andere (Ecken, Maske, Größe, Felder) schon (Zwilling `tests/fixtures/a9-twins.json`).
 use crate::picture::{self, Rgba};
@@ -486,7 +486,7 @@ mod tests {
     use crate::linkedcopies::js_json as J;
 
     fn twins() -> Value {
-        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/a9-twins.json")).expect("a9-twins.json – node native/tests/a9-fixtures.ts");
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/a9-twins.json")).expect("recorded results in native/tests/fixtures");
         serde_json::from_str(&text).unwrap()
     }
 

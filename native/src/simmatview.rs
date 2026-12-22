@@ -6,7 +6,7 @@
 //! - Materialdicke ohne Angabe wie auto_thickness in src-ui/simw.rs (hier abgeschrieben, Test unten), Rohteil-Dicke,
 //!   zweiseitig, Zwiebelhaut, Laser-Ebene / Plasma-Schnitt,
 //! - Drehachse: die Bahnen werden mit `rotarysim.rs` der App um das Teil gewickelt (finishSim in simulation.ts),
-//! - Aussehen: Birke (Laser/Fräse) bzw. Stahlblech (Plasma) oder die gewählte Material-Ansicht (src-wasm/mattable.rs).
+//! - Aussehen: Birke (Laser/Fräse) bzw. Stahlblech (Plasma) oder die gewählte Material-Ansicht (core/src/mattable.rs).
 //! Gezeichnet wird ein verkleinertes Raster mit geglätteten Rändern wie die App (stockmesh.rs) – auf der Grafikkarte mit
 //! Tiefenpuffer und Maserung des Materials (mesh3d.rs), sonst von hinten nach vorn gemalt. Die Zahlen (Raster, Warnungen) sind die der App.
 //! Nur Anzeige – nichts geht an die Maschine.

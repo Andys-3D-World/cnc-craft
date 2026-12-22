@@ -1,5 +1,5 @@
 //! PUZZLE – Felder und Vorgaben wie src-ui/pz.rs + gens5.rs (pz_def, pz_load, pz_insert), Rechnung `puzzle()` aus
-//! src-tauri/src/puzzle.rs. Mit Bild wie die App: „Bild laden …“, Höhe nach dem Seitenverhältnis, Bild auf die Füll-Ebene,
+//! core/src/puzzle.rs. Mit Bild wie die App: „Bild laden …“, Höhe nach dem Seitenverhältnis, Bild auf die Füll-Ebene,
 //! „Nur im Puzzle gravieren“ = Puzzle-Umriss als Maske (pz_insert in src-ui/gens5.rs); beim Bearbeiten kommt das Bild des
 //! alten Laufs wieder (editImages). „Über die Auswahl“: Größe und Lage der Auswahl beim Öffnen (around.rs); liegt darin
 //! genau ein Bild, bekommt es den Puzzle-Umriss als Maske (genpost.rs).

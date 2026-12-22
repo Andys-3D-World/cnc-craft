@@ -1,6 +1,6 @@
 //! WERKZEUGMAGAZIN IM PROBESTÜCK – Ablegen und Holen wie src-ui/tcflow.rs der App (up_to, step_text, atc_run, atc_swap,
 //! tcf_atc_manual/atc_manual_run), Speicher wie src/magazineStore.ts (je Maschinen-Profil „id|name“), Start-Prüfung
-//! wie magazine_allows in src-ui/startchkw.rs. Die Fahrschritte plant nur src-tauri/src/magazine.rs (gemountet).
+//! wie magazine_allows in src-ui/startchkw.rs. Die Fahrschritte plant nur core/src/magazine.rs (gemountet).
 //!
 //! Gespeichert wird NUR in die eigene Datei des Probestücks (trial-settings.json über natstore.rs), Schlüssel
 //! `cnc_craft_magazine` wie in der App – die settings.json der App bleibt unberührt.

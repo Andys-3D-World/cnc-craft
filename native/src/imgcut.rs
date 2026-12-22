@@ -1,5 +1,5 @@
 //! BILDER BEIM TEILEN ZUSCHNEIDEN: Kacheln (run_tiles in src-ui/edcmd.rs) und „Großes Teil teilen“ (crop_images in
-//! src-ui/splitjob.rs, cropImage in src/raster/imageShape.ts). Lage und Ausschnitt rechnet src-wasm/imgextra.rs wie in der
+//! src-ui/splitjob.rs, cropImage in src/raster/imageShape.ts). Lage und Ausschnitt rechnet core/src/imgextra.rs wie in der
 //! App, die Bildpunkte schneidet imgtools.rs. Lässt sich ein Bild nicht lesen, bleibt es ganz.
 use crate::editcmd::Msg;
 use crate::imgtools::{decode_src, piece, split, uvs};

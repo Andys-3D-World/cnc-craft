@@ -274,7 +274,7 @@ mod tests {
     /// Zwilling: dieselbe Entscheidung wie autoHomeStep der App (native/tests/connauto-fixtures.ts)
     #[test]
     fn home_step_twins_like_the_app() {
-        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/connauto-twins.json")).expect("connauto-twins.json – node native/tests/connauto-fixtures.ts");
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/connauto-twins.json")).expect("recorded results in native/tests/fixtures");
         let cases: Vec<Value> = serde_json::from_str(&text).unwrap();
         assert_eq!(cases.len(), 1056);
         for c in &cases {

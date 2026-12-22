@@ -3,7 +3,7 @@
 //! und als Lauf gekennzeichnet (`gen` an jeder Form: Kennung, Art, Einstellungen, Merkmale – genrun.rs tag_run).
 //! Rechtsklick „Mit Generator bearbeiten“ öffnet dasselbe Fenster mit den Werten des Laufs (vorher die Warnung, was von
 //! Hand geändert wurde, check_run); OK ersetzt die alten Teile durch die neuen an derselben Stelle (ein Rückgängig-Schritt,
-//! carry_settings + replace_run + tag_run wie editNow). Rechnungen aus src-tauri/src/genrun.rs und genresult.rs.
+//! carry_settings + replace_run + tag_run wie editNow). Rechnungen aus core/src/genrun.rs und genresult.rs.
 use crate::genresult::{clean_points, min_web_for, outside_bed, thinnest_web};
 use crate::genrun::{carry_settings, check_run, read_gen, replace_run, role_of, tag_run};
 use crate::jsmath::{js_num, to_fixed};

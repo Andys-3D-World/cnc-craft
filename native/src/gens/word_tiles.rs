@@ -1,5 +1,5 @@
 //! WORTPLÄTTCHEN-ANHÄNGER – Felder, Vorgaben und Grenzen wie src-ui/wt.rs (read(), DEF) + gens4.rs (wt_def, wt_load,
-//! wt_place), Anordnung und Platten aus src-tauri/src/wordtiles.rs (`run`). Die Gravuren der Plättchen und des Fußteils
+//! wt_place), Anordnung und Platten aus core/src/wordtiles.rs (`run`). Die Gravuren der Plättchen und des Fußteils
 //! (Punkt-Tabellen, `wanted`, `marks`, `tile_outline`) stehen in wt.rs, einer Leptos-Datei, die hier nicht eingebunden werden
 //! kann – sie sind unten Zeile für Zeile übernommen (nur reine Rechnung mit fit_text/motif/round_rect aus ornament.rs).
 //! Texte wie trace_plain der App (10 mm, mittig, 140 %), hier aus der Schriftdatei (fontlib.rs) statt im Browser.

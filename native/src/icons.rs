@@ -1,4 +1,4 @@
-//! SYMBOLE DER APP (src-wasm/icons.rs, hier unverändert eingebunden): 24 × 24, Linien 1,7, runde Enden – wie `icon()` in
+//! SYMBOLE DER APP (core/src/icons.rs, hier unverändert eingebunden): 24 × 24, Linien 1,7, runde Enden – wie `icon()` in
 //! src/ui/icons.ts. Jedes Symbol wird einmal je Größe in weiß gerastert (resvg) und beim Zeichnen eingefärbt.
 use crate::appicons::ICONS;
 #[cfg(test)]

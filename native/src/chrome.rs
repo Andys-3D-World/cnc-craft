@@ -1,4 +1,4 @@
-//! RAHMEN DES HAUPTFENSTERS WIE IN DER APP (src/styles.css, src-wasm/panels.rs, src-wasm/rightpanel.rs, src-ui/resizew.rs,
+//! RAHMEN DES HAUPTFENSTERS WIE IN DER APP (src/styles.css, src-wasm/panels.rs, core/src/rightpanel.rs, src-ui/resizew.rs,
 //! src-ui/rpwire.rs, src-ui/ovdraw.rs): Befehlsleiste als umbrechende Gruppen (.editor-toolbar, flex-wrap), Breite des
 //! rechten Felds und Höhe der Konsole (gemerkt wie in der App: cnc_craft_panel_w_cam, cnc_craft_console_h,
 //! cnc_craft_console_collapsed – gelesen aus der App, geschrieben nur in die Datei des Probestücks), Konsole mit
@@ -102,10 +102,9 @@ pub(crate) const EDIT_MENUS: [(&str, &str, &[&str]); 4] = [
     ("alignCenterH", "fly.align", &["alignLeft", "alignCenterH", "alignRight", "alignTop", "alignCenterV", "alignBottom", "distributeH", "distributeV"]),
 ];
 
-/// Grundtitel der App (tauri.conf.json → app.windows[0].title)
+/// Grundtitel des Fensters, z. B. „CNC Craft 0.6.7 Beta“
 pub fn base_title() -> String {
-    let conf: serde_json::Value = serde_json::from_str(include_str!("../../src-tauri/tauri.conf.json")).unwrap_or_default();
-    conf.pointer("/app/windows/0/title").and_then(|v| v.as_str()).unwrap_or("CNC Craft").to_string()
+    format!("CNC Craft {} Beta", crate::updater::version())
 }
 
 /// Kästchen wie in der App (macOS, dunkel): an = Haken auf dunklem Feld, aus = Rahmen

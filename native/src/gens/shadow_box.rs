@@ -1,5 +1,5 @@
 //! SCHATTENBOX / LICHTBOGEN – Felder, Vorgaben und Grenzen wie src-ui/sb.rs + gens4.rs (sb_def, sb_load, sb_place),
-//! Rechnung `shadow_box()` aus src-tauri/src/shadowbox.rs, Themen aus src-ui/themes.rs.
+//! Rechnung `shadow_box()` aus core/src/shadowbox.rs, Themen aus core/src/themes.rs.
 //! Text wie trace_orn der App mit 185 % Zeilenabstand (Schrift über fontlib.rs/textshape.rs – die Text-Linien weichen
 //! leicht ab). Aufs Bett wie sb_place: Schichten, Grundplatte (mit Himmel-Gravur und Linien), Fuß in einer Reihe ab
 //! (10, 10) mm, 8 mm Abstand, umbrechen vor dem rechten Rand (5 mm); jedes Teil eine Gruppe.

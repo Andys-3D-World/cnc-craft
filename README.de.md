@@ -144,7 +144,7 @@ aus *Downloads*, tragen CNC Craft ins Programm-Menü ein und geben ihm ein Symbo
 mkdir -p ~/Applications ~/.local/share/applications ~/.local/share/icons ~/.local/share/mime/packages
 mv ~/Downloads/CNC.Craft_*_amd64.AppImage ~/Applications/CNC-Craft.AppImage
 chmod +x ~/Applications/CNC-Craft.AppImage
-curl -L -o ~/.local/share/icons/cnc-craft.png https://raw.githubusercontent.com/Andys-3D-World/cnc-craft/main/src-tauri/icons/128x128.png
+curl -L -o ~/.local/share/icons/cnc-craft.png https://raw.githubusercontent.com/Andys-3D-World/cnc-craft/main/native/icons/128x128.png
 cat > ~/.local/share/applications/cnc-craft.desktop <<EOT
 [Desktop Entry]
 Type=Application
@@ -247,10 +247,9 @@ npm run native         # bauen und starten
 npm run native:pack    # Installationsdatei bauen
 ```
 
-Das Programm liegt in `native/` und teilt sich Rechnungen mit `src-tauri/src/`, `src-ui/` und `src-wasm/`. Die fertigen
-Dateien liegen danach in `native/target/release/bundle/`. Das Programm bis 0.5.2 (Tauri, mit Web-Ansicht) lässt sich weiter
-mit `npm run tauri dev` bauen; es braucht die [Tauri-Voraussetzungen](https://v2.tauri.app/start/prerequisites/) und
-`rustup target add wasm32-unknown-unknown`.
+Das Programm liegt in `native/`, seine Rechnungen und Maschinen-Verbindungen in `core/`. Die fertigen Dateien liegen danach
+in `native/target/release/bundle/`. Node.js und das Kommandozeilen-Werkzeug von Tauri packen nur die Installationsdateien; im
+Programm selbst steckt beides nicht. Der Quelltext des alten Programms bis 0.5.2 steht unter der Git-Markierung `before-tauri-cleanup`.
 
 Installationsdateien für alle Systeme baut die GitHub-Action `.github/workflows/native-release.yml`
 (Reiter „Actions“ → „Release bauen (nativ)“ → „Run workflow“). Das Ergebnis landet als Entwurf unter „Releases“.
@@ -262,7 +261,7 @@ CNC Craft ist freie Software: Du darfst es benutzen, weitergeben und verändern 
 Copyright © 2026 Andys 3D World.
 
 Teile anderer Projekte (alle Open Source) stehen in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), die vollen
-Lizenztexte aller eingebauten Bibliotheken im Programm unter ⓘ → „Lizenzen“. Enthalten sind die GRBL-Firmware (`src-tauri/firmware/`, GPLv3) und der STEP-Import mit
+Lizenztexte aller eingebauten Bibliotheken im Programm unter ⓘ → „Lizenzen“. Enthalten sind die GRBL-Firmware (`core/firmware/`, GPLv3) und der STEP-Import mit
 [occt-import-js](https://github.com/kovacsv/occt-import-js) und [Open CASCADE Technology](https://www.opencascade.com)
 (`public/occt/`, LGPL 2.1), dazu 112 freie Schriften für das Text-Werkzeug (`public/fonts/`, SIL Open Font License 1.1
 oder Apache 2.0, Lizenztexte neben den Dateien). Einige Dateien sind Rust-Übersetzungen von Open-Source-Bibliotheken oder

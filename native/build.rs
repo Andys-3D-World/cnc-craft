@@ -8,7 +8,7 @@ fn main() {
         // "version": "0.5.2" – ohne JSON-Bibliothek, es ist der erste Eintrag mit diesem Namen
         let ver = pkg.split("\"version\"").nth(1).and_then(|r| r.split('"').nth(1)).unwrap_or("0.0.0").to_string();
         let mut r = winresource::WindowsResource::new();
-        r.set_icon("../src-tauri/icons/icon.ico").set("ProductName", "CNC Craft").set("FileDescription", "CNC Craft").set("CompanyName", "Andys 3D World");
+        r.set_icon("../native/icons/icon.ico").set("ProductName", "CNC Craft").set("FileDescription", "CNC Craft").set("CompanyName", "Andys 3D World");
         r.set("FileVersion", &ver).set("ProductVersion", &ver);
         r.compile().expect("Windows resources");
     }

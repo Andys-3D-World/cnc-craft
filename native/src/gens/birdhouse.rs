@@ -1,5 +1,5 @@
 //! VOGELHAUS (Nistkasten und Deko-Häuschen) – Felder, Vorgaben und Grenzen wie src-ui/bh.rs + gens2.rs (bh_def, bh_clean, bh_load,
-//! bh_insert), Rechnung aus src-tauri/src/birdhouse.rs. Jede Art merkt sich ihre eigenen Werte. Ohne 3D-Ansicht.
+//! bh_insert), Rechnung aus core/src/birdhouse.rs. Jede Art merkt sich ihre eigenen Werte. Ohne 3D-Ansicht.
 use super::boxkit::{hint, panel_parts};
 use super::{check, num, pick, take_bool, take_enum, take_num, Ctx, Generator, Layout, Out};
 use crate::birdhouse::{bird_problem, birdhouse_panels, birdhouse_size, hole_floor, BirdhouseOptions};

@@ -1,6 +1,6 @@
 //! INLAY (Fräse, V-Stichel) WIE IN DER APP (src-ui/fixw.rs `inlay_open`, src/editor/inlay.ts): aus den gewählten
 //! geschlossenen Formen wird die V-Carve-Tasche, dazu gespiegelte Stecker rechts daneben. Gerechnet wird mit der Rechnung
-//! der App (src-tauri/src/rules.rs `inlay_parts`); Tiefe und Leimspalt wie dort gemerkt (`cnc_craft_inlay`, hier in der
+//! der App (core/src/rules.rs `inlay_parts`); Tiefe und Leimspalt wie dort gemerkt (`cnc_craft_inlay`, hier in der
 //! Datei des Probestücks). Ein Rückgängig-Schritt; danach sind die Stecker ausgewählt.
 use crate::edit::{new_id, Editor};
 use crate::jsmath::to_fixed;
@@ -181,7 +181,7 @@ mod tests {
     fn same_inlay_and_gcode_as_the_app() {
         use crate::gcode::Job;
         use std::collections::HashMap;
-        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/inlay-twins.json")).expect("inlay-twins.json – node native/tests/inlay-fixtures.ts");
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/inlay-twins.json")).expect("recorded results in native/tests/fixtures");
         let cases: Vec<Value> = serde_json::from_str(&text).unwrap();
         assert!(cases.len() >= 2);
         let mut bad = vec![];

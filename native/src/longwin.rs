@@ -1,7 +1,7 @@
 //! LANGE PLATTE (Fräse) im Probestück – wie src-ui/longh.rs (Ablauf) und src-ui/long.rs (Fenster) der App.
 //!
 //! Das fertige Programm der Zeichnung wird in Abschnitte geteilt; nach jedem Abschnitt wird die Platte um einen festen
-//! Weg verschoben, zwei Passstifte im Opferbrett halten sie genau. Geteilt wird mit src-tauri/src/longboard.rs
+//! Weg verschoben, zwei Passstifte im Opferbrett halten sie genau. Geteilt wird mit core/src/longboard.rs
 //! (unverändert eingebunden); hier: Startwerte (Stifte, Verschub, Werkzeug für die Löcher), Hinweise, die Teilprogramme
 //! mit Kopf, Stiftlöchern und Ende, das Bild, Laden als Auftrag und Speichern (auch für eine andere Steuerung).
 //! Jeder Abschnitt wird einzeln geladen oder gespeichert; gestartet wird nichts, die Zeichnung bleibt unverändert.
@@ -855,7 +855,7 @@ mod tests {
     }
 
     fn cases() -> Vec<Value> {
-        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/longboard-twins.json")).expect("longboard-twins.json – node native/tests/longboard-fixtures.ts");
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/longboard-twins.json")).expect("recorded results in native/tests/fixtures");
         serde_json::from_str(&text).unwrap()
     }
     fn open_case(c: &Value) -> (Result<Long, String>, Texts, Settings) {

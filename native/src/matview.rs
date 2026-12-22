@@ -20,7 +20,7 @@ pub const TILE_WORLD: f64 = 200.0 * MM_TO_PX;
 /// Gruppen der Auswahl-Liste (MATERIAL_GROUPS)
 pub const GROUPS: [&str; 4] = ["wood", "plastic", "metal", "other"];
 
-/// Material aus der Tabelle (src-wasm/mattable.rs)
+/// Material aus der Tabelle (core/src/mattable.rs)
 #[derive(Clone, Debug, PartialEq)]
 pub struct Mat {
     /// Nummer in der Liste (= Kachel von matlook.rs)

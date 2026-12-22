@@ -1,5 +1,5 @@
 //! MEHRERE MASCHINEN GLEICHZEITIG – wie `selectMachine` / `newMachineSlot` in src/machine.ts, die Maschinen-Liste in
-//! src-wasm/connlist.rs und `MACHINES` / `close_slots` in src-tauri/src/lib.rs.
+//! src-wasm/connlist.rs und `MACHINES` / `close_slots` in core/src/lib.rs.
 //!
 //! Aufbau: Das Programm kennt weiter genau EINE ausgewählte Maschine – sie steht in den Feldern, die es immer gab (`link`,
 //! `runner`, `tc` …). Jede weitere wartet als ganzer Platz (`Mach`) in `Slots::bg`. Auswählen tauscht die Plätze, sonst

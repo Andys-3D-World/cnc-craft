@@ -1,6 +1,6 @@
 //! VERSCHACHTELN im Probestück (Extras → „Verschachteln“) – Fenster wie nest_open in src-ui/cmdw.rs, Ablauf wie
 //! open_nest_dialog / after_nest / spill_to_beds in src-ui/edcmd.rs, Schritte wie src/editor/nest.ts:
-//! Teile bilden und alles drumherum rechnet src-wasm/nestprep.rs, die Plätze sucht src-tauri/src/nest.rs (beide unverändert
+//! Teile bilden und alles drumherum rechnet core/src/nestprep.rs, die Plätze sucht core/src/nest.rs (beide unverändert
 //! eingebunden). Die App zeichnet die Raster der Teile auf einem Canvas des Fensters; hier zeichnet sie tiny-skia (aus resvg)
 //! mit denselben Schritten: Fläche (gerade/ungerade bei „Löcher nutzen“), Kästen für Bilder, Rand mit runden Enden in der
 //! Breite des Abstands, belegt ist jede Zelle mit Deckung > 0. Kantenglättung (Antialiasing) kann am Rand einer Zelle

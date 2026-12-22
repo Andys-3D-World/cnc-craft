@@ -1,5 +1,5 @@
 //! WERKZEUGREIHE IM ENTWURF (rackView.ts, drawingZero.ts, rack in src-ui/deco.rs und src-ui/d3.rs): Plätze und fester
-//! Längensensor in 2D und 3D, Reihe als Sperrzone einfügen. Rechnung: src-tauri/src/magazine.rs (rack_look, rack_box).
+//! Längensensor in 2D und 3D, Reihe als Sperrzone einfügen. Rechnung: core/src/magazine.rs (rack_look, rack_box).
 //!
 //! Wo der Nullpunkt der Zeichnung auf der Maschine liegt: verbunden und referenziert der wirkliche, sonst der gewählte
 //! Spannplatz, sonst der zuletzt gesehene (`cnc_craft_last_zero`, je Maschine, nur in der eigenen Datei). Hier fährt nichts.

@@ -1,8 +1,8 @@
 //! SCHRIFTEN FÜR DAS TEXT-WERKZEUG (Probestück) – wie resolveFont in src/editor/fonts.ts:
-//! 1. die 112 mitgelieferten freien Schriften (Tabelle aus src-wasm/fonttable.rs, Dateien in public/fonts/<name>/ mit
+//! 1. die 112 mitgelieferten freien Schriften (Tabelle aus core/src/fonttable.rs, Dateien in public/fonts/<name>/ mit
 //!    ihrer Lizenz daneben). Sie werden zur Laufzeit aus dem Ordner des Programms gelesen (nicht ins Programm eingebaut,
 //!    16 MB): gesucht wird von der Programmdatei und vom aktuellen Ordner aus nach oben,
-//! 2. Systemschriften über src-tauri/src/fonts.rs – nur Dateien, die es selbst beim Durchsuchen gefunden hat,
+//! 2. Systemschriften über core/src/fonts.rs – nur Dateien, die es selbst beim Durchsuchen gefunden hat,
 //! 3. „Relief SingleLine“ steckt in singleline.rs,
 //! 4. eigene Schriftdateien (userfonts.rs) – vor den Systemschriften.
 //! Fehlt die gewünschte Schrift, kommt die Ersatzschrift (Open Sans) und `missing` ist gesetzt.

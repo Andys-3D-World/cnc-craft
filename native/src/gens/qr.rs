@@ -1,5 +1,5 @@
 //! QR-CODE / STRICHCODE – Felder und Vorgaben wie src-ui/qrw.rs, Formen wie src-ui/qrshapes.rs (code_shapes), Rechnung
-//! aus src-tauri/src/qrencode.rs und barcode.rs. Der Code wird als geschlossene Umrisse „auf der Linie“ eingefügt, die
+//! aus core/src/qrencode.rs und barcode.rs. Der Code wird als geschlossene Umrisse „auf der Linie“ eingefügt, die
 //! linke untere Ecke 10 mm vom Bettrand.
 use super::{pick, take_enum, take_num, take_text, Ctx, Generator, Layout, Line, Out, Part, XY};
 use crate::barcode;

@@ -1,7 +1,7 @@
 //! BEARBEITEN wie in der App: auswählen (Klick, Rahmen, Gruppen), verschieben, löschen, kopieren/einfügen, gruppieren,
 //! drehen/spiegeln, ausrichten, Maße und Bahn-Art ändern, neue Formen (Linie, Rechteck, Kreis, Ellipse) – mit Rückgängig.
-//! Die Rechnungen an den Formen kommen aus der App (src-tauri/src/shapes.rs), die Art eines Schritts für die
-//! Verlauf-Leiste aus src-ui/histkind.rs. Formen sind Welt-Pixel (mm × 2, Y nach oben) wie in der Datei.
+//! Die Rechnungen an den Formen kommen aus der App (core/src/shapes.rs), die Art eines Schritts für die
+//! Verlauf-Leiste aus core/src/histkind.rs. Formen sind Welt-Pixel (mm × 2, Y nach oben) wie in der Datei.
 use crate::histkind::{self, Kind};
 use crate::guides;
 use crate::livevars::{self, Vars};

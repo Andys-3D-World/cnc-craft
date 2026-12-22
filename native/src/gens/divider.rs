@@ -1,5 +1,5 @@
 //! FÄCHER-EINSATZ (Teiler für Kisten und Schubladen) – Felder, Vorgaben und Grenzen wie src-ui/dv.rs + gens2.rs (div_def, div_load,
-//! div_insert), Rechnung `divider()` aus src-tauri/src/slotparts.rs. Teile in Reihen wie `layout_parts` (Abstand: der Fräser muss
+//! div_insert), Rechnung `divider()` aus core/src/slotparts.rs. Teile in Reihen wie `layout_parts` (Abstand: der Fräser muss
 //! durchpassen). „Maße der letzten Box“: Innenmaße und Material aus den gespeicherten Werten des Kisten-Generators.
 use super::boxkit::{area_lines, msg};
 use super::{num, pick, take_bool, take_enum, take_num, take_text, Ctx, Generator, Layout, Out, Part};

@@ -1,5 +1,5 @@
 //! HANDY-ANSICHT IM PROBESTÜCK (Maschine → Verbinden) – wie rem_* in src-ui/extras.rs und remote_act / remote_halt in
-//! src-tauri/src/lib.rs. Server, Code, Sitzung und Seite unverändert aus src-tauri/src/remote.rs (eingebunden).
+//! core/src/lib.rs. Server, Code, Sitzung und Seite unverändert aus core/src/remote.rs (eingebunden).
 //!
 //! SICHERHEIT (.claude/skills/machine-safety): nach jedem Programmstart AUS (nichts wird gespeichert), nur im Heimnetz,
 //! Port 8470–8479, Code + Sitzung. Die Seite kann nur Pause und Stopp – nie Start, Weiter oder Fahren. Stopp wirkt sofort

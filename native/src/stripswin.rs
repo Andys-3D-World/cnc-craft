@@ -1,6 +1,6 @@
 //! VERBINDUNGSSTEGE im Probestück (Extras → „Verbindungsstege“) – Ablauf wie open_strips_dialog, strip_options,
 //! place_strips und cut_width in src-ui/edcmd.rs, Fenster wie strips_open in src-ui/cmdw.rs. Wo die Stege hinkommen,
-//! rechnet src-tauri/src/joinstrips.rs (unverändert eingebunden); hier: Werte, Rollen der Formen, Schnittbreite, Platte,
+//! rechnet core/src/joinstrips.rs (unverändert eingebunden); hier: Werte, Rollen der Formen, Schnittbreite, Platte,
 //! und die Stege als Haltestege der Formen (tabMode „manual“). Nichts geht an die Maschine.
 use crate::editcmd::Msg;
 use crate::gcode::Libraries;
@@ -243,7 +243,7 @@ mod tests {
     use crate::project::Project;
 
     fn cases() -> Vec<Value> {
-        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/strips-twins.json")).expect("strips-twins.json – node native/tests/strips-fixtures.ts");
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/strips-twins.json")).expect("recorded results in native/tests/fixtures");
         serde_json::from_str(&text).unwrap()
     }
 

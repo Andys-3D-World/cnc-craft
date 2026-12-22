@@ -1,4 +1,4 @@
-//! VERBINDUNGSARTEN IM PROBESTÜCK: GRBL-Familie, Marlin, Ruida, K40 – wie `Conn` in src-tauri/src/lib.rs.
+//! VERBINDUNGSARTEN IM PROBESTÜCK: GRBL-Familie, Marlin, Ruida, K40 – wie `Conn` in core/src/lib.rs.
 //! Die Steuerungen selbst sind die Module der App (machine.rs, marlin.rs, ruida.rs, k40.rs, über controller.rs
 //! aufgerufen); hier steht nur, was lib.rs dazwischen tut: Optionen für Ruida/K40 (`rd_options`, `k40_options`),
 //! der Halt vor dem Trennen (`stop_for_close`) und welches Protokoll die gewählte Maschine spricht.

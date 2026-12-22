@@ -1,5 +1,5 @@
 //! VERKNÜPFTE KOPIEN IM PROBESTÜCK – wie src-ui/linkedw.rs (Verdrahtung) und src/editor/linkRust.ts (Platzhalter).
-//! Die Rechnung ist die der App (src-tauri/src/linkedcopies.rs, unverändert eingebunden): Abgleich nach jedem
+//! Die Rechnung ist die der App (core/src/linkedcopies.rs, unverändert eingebunden): Abgleich nach jedem
 //! Rückgängig-Schritt (Editor::record), Auffrischen nach Rückgängig/Wiederholen, die Befehle (verknüpft duplizieren,
 //! Original wählen, Familie wählen, lösen), die Sperre fürs Punkte-Werkzeug und die Markierung auf der Zeichenfläche
 //! (Ketten-Abzeichen, gestrichelter Umriss der Familie).
