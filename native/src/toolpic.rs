@@ -48,7 +48,7 @@ impl Tool {
         Tool { flutes: mx(1.0, mn(12.0, js_round(num("flutes")))), helix: v.get("helix").and_then(Value::as_str).unwrap_or("").into(), g, cut, all, top, total, cone }
     }
     fn conical(&self) -> bool {
-        matches!(self.g.kind.as_str(), "vbit" | "chamfer" | "countersink")
+        matches!(self.g.kind.as_str(), "vbit" | "chamfer" | "countersink" | "roundover")
     }
     /// Was das Foto zeigt (`picture` in toolsvg.rs): Schneiden bis oben an die Nuten, dann der Rest bis zum Schaftende
     fn photo(&self, v: &Value, view: &'static str, frame: [f64; 4], at: [f64; 4]) -> Option<Photo> {
@@ -216,6 +216,7 @@ pub fn side(v: &Value, w: f64, h: f64, with_dims: bool, shank: &str) -> SideGeo 
     let r = g.diameter / 2.0;
     let conical = t.conical();
     let taper = g.kind == "taper";
+    let round = g.kind == "roundover";
     let tip = g.tip_dia / 2.0;
     let fmt = |v: f64| crate::jsmath::js_num(js_round(v * 1000.0) / 1000.0);
 
@@ -246,7 +247,7 @@ pub fn side(v: &Value, w: f64, h: f64, with_dims: bool, shank: &str) -> SideGeo 
             dims.push(Dim::Text { at: [x(g.shank_dia / 2.0) + 6.0, y(total) + 12.0], anchor: Anchor::Start, text: format!("{shank} Ø {}", fmt(g.shank_dia)), angle: false });
         }
         // Winkel
-        if conical || taper || g.kind == "drill" || g.kind == "spotdrill" {
+        if (conical && !round) || taper || g.kind == "drill" || g.kind == "spotdrill" {
             dims.push(Dim::Text { at: [cx, y(t.cone * 0.5) + 4.0], anchor: Anchor::Middle, text: format!("{}°", fmt(g.angle)), angle: true });
         }
         if g.kind == "threadmill" {
@@ -257,6 +258,10 @@ pub fn side(v: &Value, w: f64, h: f64, with_dims: bool, shank: &str) -> SideGeo 
                 format!("P{} · {}°", fmt(if some(g.pitch) { g.pitch } else { 1.0 }), fmt(g.angle))
             };
             dims.push(Dim::Text { at: [x(r) + 6.0, y(top) - 8.0], anchor: Anchor::Start, text: lbl, angle: true });
+        }
+        if round && g.corner_r > 0.0 {
+            // unter die Maßlinie der Schneidenlänge: neben dem Bogen ist kein Platz
+            dims.push(Dim::Text { at: [xl + 5.0, y(0.0) + 13.0], anchor: Anchor::Start, text: format!("R{}", fmt(g.corner_r)), angle: false });
         }
         if g.kind == "bullnose" && g.corner_r > 0.0 {
             dims.push(Dim::Text { at: [x(r) + 4.0, y(0.0) - 2.0], anchor: Anchor::Start, text: format!("R{}", fmt(g.corner_r)), angle: true });
@@ -272,7 +277,9 @@ pub fn side(v: &Value, w: f64, h: f64, with_dims: bool, shank: &str) -> SideGeo 
         while i < fl {
             let xr = cos((i + 0.5) / fl * PI);
             if !(xr.abs() > 0.97) {
-                line((if conical || taper { tip } else { r }) * xr, 0.0, r * xr, top);
+                // Abrundfräser: senkrecht über dem Bogen, eine schräge Linie läge neben der gewölbten Schneide
+                let (x0, y0) = if round { (r, g.edge_height(r * xr.abs())) } else { (if conical || taper { tip } else { r }, 0.0) };
+                line(x0 * xr, y0, r * xr, top);
             }
             i += 1.0;
         }

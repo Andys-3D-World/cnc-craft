@@ -656,7 +656,7 @@ impl App {
                 let label = |t: &Value| {
                     let ty = t["type"].as_str().unwrap_or("");
                     let dia = t["diameter"].as_f64().unwrap_or(f64::NAN);
-                    let cut = if crate::libdata::CONE_TYPES.contains(&ty) || ty == "taper" { dia } else { 0.01f64.max(dia - t["wearOffset"].as_f64().unwrap_or(0.0)) };
+                    let cut = if crate::libdata::CONE_TYPES.contains(&ty) || ty == "taper" || ty == "roundover" { dia } else { 0.01f64.max(dia - t["wearOffset"].as_f64().unwrap_or(0.0)) };
                     format!("{} (Ø {})", t["name"].as_str().unwrap_or(""), crate::jsmath::js_num(cut))
                 };
                 let cur_name = c.pin_tool_id.as_ref().and_then(|id| tools.iter().find(|t| t["id"].as_str() == Some(id))).map(label).unwrap_or_else(|| std_name.clone());

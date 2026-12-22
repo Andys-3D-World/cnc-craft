@@ -137,7 +137,7 @@ fn starts_code(s: &str, codes: &[&str]) -> bool {
 /// cutDiameter in toolLibrary.ts
 fn cut_diameter(t: &Value) -> f64 {
     let d = num(t, "diameter");
-    if ["vbit", "chamfer", "countersink", "drill", "spotdrill", "taper"].contains(&s_of(t, "type")) {
+    if ["vbit", "chamfer", "countersink", "drill", "spotdrill", "taper", "roundover"].contains(&s_of(t, "type")) {
         return d;
     }
     let wear = t.get("wearOffset").and_then(Value::as_f64).filter(|w| *w != 0.0 && !w.is_nan()).unwrap_or(0.0);

@@ -45,7 +45,7 @@ fn jv(v: f64) -> Value {
 
 /// Schneidendurchmesser (cutDiameter)
 pub fn cut_diameter(t: &Value) -> f64 {
-    if CONE_TYPES.contains(&ty(t)) || ty(t) == "taper" {
+    if CONE_TYPES.contains(&ty(t)) || matches!(ty(t), "taper" | "roundover") {
         return num(t, "diameter");
     }
     let wear = or(num(t, "wearOffset"), 0.0);

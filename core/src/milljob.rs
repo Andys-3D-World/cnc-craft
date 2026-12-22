@@ -18,16 +18,17 @@ use crate::shapes;
 use serde_json::{json, Map, Value};
 
 use crate::millgcode::JOB_VERSION;
+use crate::roundbit;
 const PX: f64 = 2.0;
 
-const MODES: [&str; 11] = [
-    "outside", "inside", "on-line", "pocket", "drill", "face", "chamfer", "thread", "cbore", "vcarve", "vplug",
+const MODES: [&str; 12] = [
+    "outside", "inside", "on-line", "pocket", "drill", "face", "chamfer", "thread", "cbore", "vcarve", "vplug", "roundover",
 ];
-const OP_KINDS: [&str; 10] = [
-    "outside", "inside", "pocket", "on-line", "vcarve", "drill", "chamfer", "thread", "face", "cbore",
+const OP_KINDS: [&str; 11] = [
+    "outside", "inside", "pocket", "on-line", "vcarve", "drill", "chamfer", "roundover", "thread", "face", "cbore",
 ];
 /// Werkzeugarten, die nicht für Konturen mit Fräser-Versatz und Taschen taugen (Hinweis gcw.toolType in cam.ts)
-const NO_CONTOUR: [&str; 7] = ["vbit", "drill", "spotdrill", "reamer", "countersink", "threadmill", "taper"];
+const NO_CONTOUR: [&str; 8] = ["vbit", "drill", "spotdrill", "reamer", "countersink", "threadmill", "taper", "roundover"];
 /// CONE_TYPES (toolLibrary.ts)
 /// Schleppmesser (dragknife.rs)
 pub(crate) const KNIFE: &str = "dragknife";
@@ -543,7 +544,7 @@ pub(crate) fn type_of(t: &Value) -> &str {
 /// cutDiameter (toolLibrary.ts)
 fn cut_diameter(t: &Value, ok: &mut bool) -> Value {
     let ty = type_of(t);
-    if CONE_TYPES.contains(&ty) || ty == "taper" {
+    if CONE_TYPES.contains(&ty) || matches!(ty, "taper" | "roundover") {
         return get(t, "diameter").map_or(Value::Null, |v| raw(v, ok));
     }
     let wear = if tr(get(t, "wearOffset")) { jn(get(t, "wearOffset")) } else { 0.0 };
@@ -636,7 +637,7 @@ pub fn run(a: &Value) -> Result<Value, String> {
             return Ok(json!({ "no": "polyline without points" }));
         }
         // Startpunkt/Richtung von Hand: Kreis, Bogen und Linie als Linienzug (Punkte von hier)
-        let cut_set = has_cut_setting(s) && matches!(mode, "on-line" | "outside" | "inside" | "chamfer");
+        let cut_set = has_cut_setting(s) && matches!(mode, "on-line" | "outside" | "inside" | "chamfer" | "roundover");
         let cut_points = if cut_set && ty != "polyline" {
             let mut copy = json_clone(s);
             jsmath::with_window(|| shapes::convert_to_polyline(&mut copy));
@@ -748,8 +749,8 @@ pub fn run(a: &Value) -> Result<Value, String> {
         } else {
             Value::Null
         };
-        // Fase oder Flöte an einem Bogen: die Bahn als Punkte in mm
-        let paths = if (mode == "chamfer" || !flute.is_null()) && ty == "arc" {
+        // Fase, runde Kante oder Flöte an einem Bogen: die Bahn als Punkte in mm
+        let paths = if (matches!(mode, "chamfer" | "roundover") || !flute.is_null()) && ty == "arc" {
             json!(paths_of(s)
                 .iter()
                 .map(|q| json!({ "pts": q.pts.iter().map(|p| json!([n(p.x / 2.0, &mut ok), n(p.y / 2.0, &mut ok)])).collect::<Vec<_>>(), "closed": q.closed }))
@@ -1080,7 +1081,9 @@ pub fn run(a: &Value) -> Result<Value, String> {
     for &ti in &tools {
         let t = lib.t(ti);
         let ty = type_of(t);
-        let cone = CONE_TYPES.contains(&ty);
+        // der Abrundfräser verhält sich wie ein Kegel (kein schräges Eintauchen, nicht trochoidal), hat aber keinen Winkel
+        let round = roundbit::RoundBit::of(t);
+        let cone = CONE_TYPES.contains(&ty) || ty == roundbit::KIND;
         let dial = if foreign { Value::Null } else { router_dial(st, get(t, "rpm")) };
         let ra = if cone {
             0.0
@@ -1143,7 +1146,10 @@ pub fn run(a: &Value) -> Result<Value, String> {
         m.insert("reamer".into(), json!(ty == "reamer"));
         m.insert("noTro".into(), json!(cone || matches!(ty, "reamer" | "threadmill" | "taper")));
         m.insert("cone".into(), json!(cone));
-        m.insert("angle".into(), n(or(get(t, "angle"), 0.0), &mut ok));
+        m.insert("angle".into(), if ty == roundbit::KIND { json!(0) } else { n(or(get(t, "angle"), 0.0), &mut ok) });
+        if let Some(b) = round {
+            m.insert("round".into(), json!({ "tip": b.tip, "r": b.cr, "h": b.h }));
+        }
         m.insert("tipDia".into(), or_raw(get(t, "tipDia"), 0.0, &mut ok));
         m.insert(
             "chamferTan".into(),
@@ -1286,6 +1292,95 @@ mod tests {
         assert_eq!(job["tools"].as_array().unwrap().len(), 2);
         assert_eq!(job["tools"][1]["typeText"], "V-Fräser");
         assert_eq!(r["toolIdx"], json!([0, 1]));
+    }
+
+    /// Auftrag mit einem Fräser und einem Abrundfräser dahinter; `ops` bekommt „Kante abrunden“
+    fn round_args(shape: Value, bit: Value) -> Value {
+        let mut s = shape;
+        s["ops"] = json!([{ "kind": "roundover", "toolId": "r" }]);
+        let mut a = args(json!([s]));
+        let mut b = json!({ "id": "r", "name": "R", "type": "roundover", "shankDia": 6, "stepZ": 10, "feedrate": 800, "rpm": 12000, "plunge": 300 });
+        b.as_object_mut().unwrap().extend(bit.as_object().unwrap().clone());
+        a["lib"].as_array_mut().unwrap().push(b);
+        a["libLen"] = json!(3);
+        a["changes"] = json!(["M0 ", "M0 ", "M0 ", "M0 "]);
+        a["texts"] = json!({ "gc.roundover": "round {n} R{r}" });
+        a
+    }
+    /// Teil des Abrundfräsers im G-Code
+    fn round_part(a: Value) -> String {
+        let g = gcode(a);
+        let at = g.find("round 1 R").unwrap_or_else(|| g.find("round ").unwrap_or_else(|| panic!("no rounding:\n{g}")));
+        g[at..].split("M5").next().unwrap().to_string()
+    }
+    /// Schnittwege des Abrundfräsers, ohne Eintauchen
+    fn round_cuts(a: Value) -> Vec<([f64; 3], [f64; 3])> {
+        moves(&round_part(a)).into_iter().filter(|m| !m.0 && (m.1[0] != m.2[0] || m.1[1] != m.2[1])).map(|m| (m.1, m.2)).collect()
+    }
+
+    /// Issue #37: „Kante abrunden“ – die Tiefe kommt vom Fräser, die flache Spitze läuft an der Wand entlang
+    #[test]
+    fn round_edge_depth_and_distance_come_from_the_bit() {
+        // Quadrat 40 × 40 mm (80 px) außen, Ø 12 R3: Spitze Ø 6 → Mitte 3 mm neben der Wand, 3 mm tief
+        let sq = json!({ "id": "q", "type": "polyline", "closed": true, "x": 20, "y": 20, "w": 80, "h": 80, "points": [{ "x": 20, "y": 20 }, { "x": 100, "y": 20 }, { "x": 100, "y": 100 }, { "x": 20, "y": 100 }], "millingMode": "outside", "millingDepth": -10, "toolId": "t1" });
+        let r = run(&round_args(sq.clone(), json!({ "diameter": 12, "cornerR": 3, "tipDia": 0 }))).unwrap();
+        let t = r["job"]["tools"].as_array().unwrap().last().unwrap().clone();
+        assert_eq!((t["round"].clone(), t["cone"].clone(), t["angle"].clone()), (json!({ "tip": 3.0, "r": 3.0, "h": 3.0 }), json!(true), json!(0)));
+        assert!(r["job"]["tools"][0].get("round").is_none(), "other bits stay as they were");
+        let cuts = round_cuts(round_args(sq, json!({ "diameter": 12, "cornerR": 3, "tipDia": 0 })));
+        assert!(!cuts.is_empty() && cuts.iter().all(|c| c.0[2] == -3.0 && c.1[2] == -3.0), "{cuts:?}");
+        let (x0, x1) = cuts.iter().flat_map(|c| [c.0[0], c.1[0]]).fold((f64::MAX, f64::MIN), |a, v| (a.0.min(v), a.1.max(v)));
+        assert!((x1 - x0 - 46.0).abs() < 0.03, "{x0} {x1}");
+    }
+
+    #[test]
+    fn round_edge_of_a_hole_stays_inside_and_a_pointed_bit_runs_on_the_edge() {
+        // Loch Ø 30 mm: die Mitte läuft auf Ø 24 (Spitze Ø 6)
+        let c = json!({ "id": "c", "type": "circle", "x": 60, "y": 60, "w": 30, "h": 30, "millingMode": "inside", "millingDepth": -10, "toolId": "t1" });
+        let part = |bit: Value| {
+            round_part(round_args(c.clone(), bit)).lines().find(|l| l.starts_with("G2") || l.starts_with("G3")).expect("circle").to_string()
+        };
+        assert!(part(json!({ "diameter": 12, "cornerR": 3, "tipDia": 0 })).ends_with("J-12.000"), "{}", part(json!({ "diameter": 12, "cornerR": 3, "tipDia": 0 })));
+        // spitz: genau auf der Kante
+        assert!(part(json!({ "diameter": 12, "cornerR": 6, "tipDia": 0 })).ends_with("J-15.000"));
+    }
+
+    /// Die Prüfung beim Laden („Zur Maschine“) meldet nichts – an Quadrat, Loch, offener Linie und Bogen, flach und spitz
+    #[test]
+    fn round_edge_gives_clean_gcode() {
+        let shapes = [
+            json!({ "id": "q", "type": "polyline", "closed": true, "x": 20, "y": 20, "w": 80, "h": 80, "points": [{ "x": 20, "y": 20 }, { "x": 100, "y": 20 }, { "x": 100, "y": 100 }, { "x": 20, "y": 100 }], "millingMode": "outside", "millingDepth": -10, "toolId": "t1" }),
+            json!({ "id": "c", "type": "circle", "x": 60, "y": 60, "w": 30, "h": 30, "millingMode": "inside", "millingDepth": -10, "toolId": "t1" }),
+            json!({ "id": "l", "type": "line", "x": 20, "y": 20, "w": 80, "h": 30, "millingMode": "on-line", "millingDepth": -2, "toolId": "t1" }),
+            json!({ "id": "a", "type": "arc", "x": 60, "y": 60, "w": 30, "h": 30, "startAngle": 0, "endAngle": 90, "millingMode": "on-line", "millingDepth": -2, "toolId": "t1" }),
+        ];
+        let o: crate::gcodelint::LintOptions = serde_json::from_value(json!({ "kind": "mill" })).unwrap();
+        for s in shapes {
+            for bit in [json!({ "diameter": 12, "cornerR": 3, "tipDia": 0 }), json!({ "diameter": 12, "cornerR": 6.6, "tipDia": 0 })] {
+                for dir in ["", "climb", "conventional"] {
+                    let mut a = round_args(s.clone(), bit.clone());
+                    a["shapes"][0]["ops"][0]["millDir"] = json!(dir);
+                    let out = generated(&run(&a).unwrap());
+                    let found = crate::gcodelint::lint_gcode(&out.gcode, &o);
+                    assert!(found.as_array().is_some_and(Vec::is_empty) && out.warnings.is_empty(), "{s} {bit} {dir}: {found:?} {:?}\n{}", out.warnings.iter().map(|w| &w.key).collect::<Vec<_>>(), out.gcode);
+                    moves(&out.gcode);
+                    assert!(out.gcode.contains("round "), "{s}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn round_edge_needs_a_round_over_bit() {
+        let mut s = json!({ "id": "c", "type": "circle", "x": 60, "y": 60, "w": 30, "h": 30, "millingMode": "inside", "millingDepth": -5, "toolId": "t1" });
+        s["ops"] = json!([{ "kind": "roundover", "toolId": "t2" }]);
+        let out = generated(&run(&args(json!([s]))).unwrap());
+        assert!(out.warnings.iter().any(|w| w.key == "gcw.roundTool"), "{:?}", out.warnings.iter().map(|w| &w.key).collect::<Vec<_>>());
+        // und umgekehrt: Ausschneiden mit dem Abrundfräser warnt wie beim V-Fräser
+        let mut a = round_args(json!({ "id": "q", "type": "polyline", "closed": true, "x": 20, "y": 20, "w": 80, "h": 80, "points": [{ "x": 20, "y": 20 }, { "x": 100, "y": 20 }, { "x": 100, "y": 100 }, { "x": 20, "y": 100 }], "millingMode": "outside", "millingDepth": -3, "toolId": "r" }), json!({ "diameter": 12, "cornerR": 3 }));
+        a["shapes"][0].as_object_mut().unwrap().remove("ops");
+        let out = generated(&run(&a).unwrap());
+        assert!(out.warnings.iter().any(|w| w.key == "gcw.toolType"), "{:?}", out.warnings.iter().map(|w| &w.key).collect::<Vec<_>>());
     }
 
     /// G-Code eines Auftrags (leere Texte: nur die Befehle zählen)

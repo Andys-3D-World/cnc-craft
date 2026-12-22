@@ -6,6 +6,7 @@
 
 use crate::gcodesim::{mn, mx};
 use crate::jsmath::{cos, sin, tan};
+use crate::roundbit::{self, RoundBit};
 use serde_json::{json, Value};
 use std::f64::consts::PI;
 
@@ -29,14 +30,17 @@ pub struct Geom {
 impl Geom {
     pub fn from_json(g: &Value) -> Geom {
         let f = |k: &str| g.get(k).and_then(|v| v.as_f64()).unwrap_or(f64::NAN);
+        let kind = g.get("type").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        // Abrundfräser: die flache Spitze ergibt sich, wenn sie nicht (oder zu klein) eingetragen ist
+        let tip_dia = if kind == roundbit::KIND { 2.0 * RoundBit::new(f("diameter"), f("tipDia"), f("cornerR")).tip } else { f("tipDia") };
         Geom {
-            kind: g.get("type").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+            kind,
             diameter: f("diameter"),
             shank_dia: f("shankDia"),
             flute_len: f("fluteLen"),
             length: f("length"),
             angle: f("angle"),
-            tip_dia: f("tipDia"),
+            tip_dia,
             corner_r: f("cornerR"),
             pitch: f("pitch"),
             thread_single: g
@@ -47,6 +51,13 @@ impl Geom {
     }
     fn conical(&self) -> bool {
         matches!(self.kind.as_str(), "vbit" | "chamfer" | "countersink")
+    }
+    /// Abrundfräser: Höhe der Schneide über der Spitze im Abstand d
+    pub fn edge_height(&self, d: f64) -> f64 {
+        self.round_bit().height(d)
+    }
+    fn round_bit(&self) -> RoundBit {
+        RoundBit::new(self.diameter, self.tip_dia, self.corner_r)
     }
 }
 
@@ -72,7 +83,7 @@ pub fn taper_height(g: &Geom, r: f64) -> f64 {
     }
 }
 
-/// Höhe des kegeligen Teils bei V/Fase/Senker/Bohrer/konisch (mm)
+/// Höhe des kegeligen Teils bei V/Fase/Senker/Bohrer/konisch, der Rundung beim Abrundfräser (mm)
 pub fn cone_height(g: &Geom) -> f64 {
     let r = g.diameter / 2.0;
     let half = mx(1.0, mn(179.0, g.angle)) / 2.0 * PI / 180.0;
@@ -82,6 +93,7 @@ pub fn cone_height(g: &Geom) -> f64 {
     match g.kind.as_str() {
         "drill" | "spotdrill" => r / tan(half),
         "taper" => taper_height(g, r),
+        roundbit::KIND => g.round_bit().h,
         _ => 0.0,
     }
 }
@@ -116,6 +128,23 @@ pub fn cutter_profile(g: &Geom) -> (Vec<P>, f64) {
             pts.extend([[0.0, 0.0], [g.tip_dia / 2.0, 0.0], [r, h]]);
             top = mx(top, h);
             if top > h + 1e-6 {
+                pts.push([r, top]);
+            }
+        }
+        roundbit::KIND => {
+            let b = g.round_bit();
+            pts.push([0.0, 0.0]);
+            if b.tip > 1e-6 {
+                pts.push([b.tip, 0.0]);
+            }
+            // gleiche Winkelschritte auf dem Bogen, vom Rand der Spitze bis nach oben
+            let a0 = (b.w() / mx(b.cr, 1e-9)).min(1.0).asin();
+            for i in 1..=12 {
+                let x = if i == 12 { r } else { r - b.cr * sin(a0 * (1.0 - i as f64 / 12.0)) };
+                pts.push([x, b.height(x)]);
+            }
+            top = mx(top, b.h);
+            if top > b.h + 1e-6 {
                 pts.push([r, top]);
             }
         }
@@ -181,7 +210,7 @@ pub fn full_profile(g: &Geom) -> (Vec<P>, Vec<P>, f64, f64) {
     let single = g.kind == "threadmill" && g.thread_single;
     let neck = if (r - rs).abs() < 1e-6 {
         0.0
-    } else if g.conical() && r > rs {
+    } else if (g.conical() || g.kind == roundbit::KIND) && r > rs {
         0.6
     } else {
         mn((r - rs).abs() * 0.8, 4.0)

@@ -566,7 +566,7 @@ fn cuts_anything(text: &str) -> bool {
 
 /// Dickster Fräser der Formen (widest in cam.ts): Werkzeug der Form, sonst das gewählte, sonst das erste; ohne 3 mm
 fn widest(used: &[Value], tools: &Lib) -> f64 {
-    const CONE: [&str; 6] = ["vbit", "chamfer", "countersink", "drill", "spotdrill", "taper"];
+    const CONE: [&str; 7] = ["vbit", "chamfer", "countersink", "drill", "spotdrill", "taper", "roundover"];
     let mut m = 0.0f64;
     for s in used {
         let tl = tools.get(str_of(s, "toolId")).or_else(|| tools.active.map(|i| &tools.items[i])).or(tools.items.first());
@@ -1245,12 +1245,12 @@ impl Job<'_> {
         let (foreign, table) = (extra.foreign, extra.table);
         let st = self.settings;
         let tx = self.tx;
-        const TEXTS: [&str; 40] = ["gc.vclear", "gc.vfinish", "gc.unitMm", "gc.absolute", "gc.safeZ", "gc.tool", "gc.spindleOn", "gc.spinUp", "gc.feed", "gc.shape", "gc.tab", "gc.ramp",
+        const TEXTS: [&str; 41] = ["gc.roundover", "gc.vclear", "gc.vfinish", "gc.unitMm", "gc.absolute", "gc.safeZ", "gc.tool", "gc.spindleOn", "gc.spinUp", "gc.feed", "gc.shape", "gc.tab", "gc.ramp",
             "gc.cutData", "gc.circleTooSmall", "gc.toolTooBig", "gc.spindleOff", "gc.park", "gc.end", "gc.toolList", "gc.toolListItem", "gc.toolChange", "gc.helix",
             "gc.finish", "gc.face", "gc.drill", "gc.peck", "gc.chamfer", "gc.thread", "gc.vcarve", "gc.vplug", "gc.skin", "gc.skinCutAll", "gc.skinCut", "gc.flute",
             "gc.trochoid", "gc.rest", "gc.restNone", "gc.toolLoad", "gc.start", "gc.knife"];
         const TEXTS_UI: [&str; 4] = ["gc.threadIn", "gc.threadOut", "gc.threadLeft", "gc.threadRight"];
-        const NO_CONTOUR: [&str; 7] = ["vbit", "drill", "spotdrill", "reamer", "countersink", "threadmill", "taper"];
+        const NO_CONTOUR: [&str; 8] = ["vbit", "drill", "spotdrill", "reamer", "countersink", "threadmill", "taper", "roundover"];
         // Einstellungen des Werkzeug-Rechners (toolSettings): Werte ab Werk, darüber das Gespeicherte
         let mut tool_settings = json!({ "minRpm": 0, "maxRpm": 24000, "maxFeed": 3000, "spindleW": 0, "material": "softwood", "rigid": "normal", "router": "none", "dial": "" });
         if let Some(Value::Object(o)) = stored(st, "cnc_craft_tool_settings") {

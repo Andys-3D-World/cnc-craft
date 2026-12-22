@@ -110,9 +110,20 @@ pub struct Tool {
     /// tan(halber Winkel), vom Fenster gerechnet (wie ramp_tan)
     #[serde(default)]
     pub chamfer_tan: f64,
+    /// Abrundfräser (roundbit.rs): nur damit geht „Kante abrunden“
+    #[serde(default)]
+    pub round: Option<Round>,
     /// Gewindefräser: Steigung des Werkzeugs (0 = Einzahn); None = kein Gewindefräser
     #[serde(default)]
     pub thread_pitch: Option<f64>,
+}
+
+/// Rundung eines Abrundfräsers in mm: Radius der flachen Spitze, Radius der Rundung, Höhe (= Tiefe beim Abrunden)
+#[derive(Deserialize, Clone, Copy, Debug)]
+pub struct Round {
+    pub tip: f64,
+    pub r: f64,
+    pub h: f64,
 }
 
 /// Gewinde an einem Kreis (millThread in cam.ts)
@@ -2306,6 +2317,20 @@ impl Gen<'_> {
         if o + w > tool.raw_diameter / 2.0 + 1e-6 {
             return self.w("gcw.chamferWide", &[("n", self.n.to_string()), ("w", js_num(w)), ("d", js_num(tool.raw_diameter))]);
         }
+        self.mill_edge(shape, h, o);
+    }
+
+    /// KANTE ABRUNDEN mit einem Abrundfräser (Issue #37): die Tiefe ist die Höhe seiner Rundung, der Rand der flachen Spitze
+    /// läuft an der Wand entlang. Damit ragt er nirgends weiter ins Teil als die Rundung breit ist
+    fn mill_round(&mut self, shape: &Shape) {
+        match self.tool.and_then(|t| t.round) {
+            Some(b) => self.mill_edge(shape, b.h, b.tip),
+            None => self.wn("gcw.roundTool"),
+        }
+    }
+
+    /// An der Kante entlang, `h` mm tief, die Mitte des Fräsers `o` mm neben der Kante (Fase und runde Kante)
+    fn mill_edge(&mut self, shape: &Shape, h: f64, o: f64) {
         self.passes = depth_passes(-h, self.step_z);
         let side = shape.chamfer_side;
         let dir = if side != 0.0 { shape.mill_dir.as_str() } else { "" };
@@ -3220,7 +3245,7 @@ fn order(job: &Job, mut idx: Vec<usize>, from: &mut P, turned: &mut HashSet<usiz
         "pocket" => 1.0,
         "vcarve" | "vplug" => 1.5,
         "on-line" => 2.0,
-        "chamfer" => 2.5,
+        "chamfer" | "roundover" => 2.5,
         _ => 3.0,
     };
     idx.sort_by(|&a, &b| priority(&shapes[a].mode).partial_cmp(&priority(&shapes[b].mode)).unwrap());
@@ -3454,7 +3479,7 @@ pub fn generate_full(job: &Job) -> Result<Output, String> {
         return Err("no shapes".into());
     }
     for s in &job.shapes {
-        if !matches!(s.kind.as_str(), "polyline" | "circle" | "line" | "arc") || !matches!(s.mode.as_str(), "outside" | "inside" | "on-line" | "pocket" | "drill" | "face" | "chamfer" | "thread" | "cbore" | "vcarve" | "vplug") {
+        if !matches!(s.kind.as_str(), "polyline" | "circle" | "line" | "arc") || !matches!(s.mode.as_str(), "outside" | "inside" | "on-line" | "pocket" | "drill" | "face" | "chamfer" | "roundover" | "thread" | "cbore" | "vcarve" | "vplug") {
             return Err(format!("shape {} / {} is not in this stage", s.kind, s.mode));
         }
         if s.tool.is_some_and(|t| t >= job.tools.len()) {
@@ -3540,7 +3565,7 @@ pub fn generate_full(job: &Job) -> Result<Output, String> {
             let feed_before = g.feed_xy;
             let adapts = job.feed_adapt.is_some() && !g.tool.is_some_and(|t| t.no_tro || t.knife.is_some()) && (k >= job.shapes.len() || {
                 let sh = &job.shapes[k];
-                sh.tro.is_none() && sh.flute.is_none() && !matches!(sh.mode.as_str(), "drill" | "vcarve" | "vplug" | "chamfer" | "face") && !(sh.mode == "pocket" && job.pocket_strategy == "adaptive")
+                sh.tro.is_none() && sh.flute.is_none() && !matches!(sh.mode.as_str(), "drill" | "vcarve" | "vplug" | "chamfer" | "roundover" | "face") && !(sh.mode == "pocket" && job.pocket_strategy == "adaptive")
             });
             'shape: {
             // Startpunkt/Richtung von Hand, die hier nicht wirken oder über Gleich-/Gegenlauf gewinnen (cutReady in cam.ts)
@@ -3796,6 +3821,13 @@ pub fn generate_full(job: &Job) -> Result<Output, String> {
                 let line = format!("\n{}\n", g.c("gc.chamfer", &[("n", form_counter.to_string()), ("w", js_num(w))]));
                 g.push(&line);
                 g.mill_chamfer(shape);
+                break 'shape;
+            }
+            if mode == "roundover" {
+                let r = g.tool.and_then(|t| t.round).map_or(0.0, |b| b.r);
+                let line = format!("\n{}\n", g.c("gc.roundover", &[("n", form_counter.to_string()), ("r", js_num(r))]));
+                g.push(&line);
+                g.mill_round(shape);
                 break 'shape;
             }
             if mode == "thread" {

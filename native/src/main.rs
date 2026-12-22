@@ -771,6 +771,8 @@ mod nestprep;
 #[allow(dead_code)]
 mod bedmode;
 mod nestwin;
+#[path = "../../core/src/roundbit.rs"]
+mod roundbit;
 #[path = "../../core/src/carvesim.rs"]
 #[allow(dead_code)]
 mod carvesim;

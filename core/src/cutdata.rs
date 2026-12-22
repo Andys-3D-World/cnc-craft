@@ -13,7 +13,7 @@ use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use std::f64::consts::PI;
 
-const TOOL_TYPES: [&str; 13] = ["endmill", "ball", "bullnose", "vbit", "chamfer", "countersink", "drill", "spotdrill", "reamer", "facemill", "threadmill", "taper", "dragknife"];
+const TOOL_TYPES: [&str; 14] = ["endmill", "ball", "bullnose", "vbit", "chamfer", "roundover", "countersink", "drill", "spotdrill", "reamer", "facemill", "threadmill", "taper", "dragknife"];
 const HELIX: [&str; 4] = ["up", "down", "compression", "straight"];
 const COATINGS: [&str; 8] = ["none", "tin", "tialn", "altin", "alcrn", "crn", "zrn", "dlc"];
 const DEFAULT_PLUNGE: f64 = 300.0;
@@ -42,6 +42,8 @@ fn type_default(t: &str) -> Def {
         "bullnose" => def(6.0, 6.0, 15.0, 50.0, 4.0, "up", 0.0, 0.0, 1.0),
         "vbit" => def(6.0, 6.0, 0.0, 40.0, 2.0, "straight", 60.0, 0.2, 0.0),
         "chamfer" => def(12.0, 6.0, 0.0, 50.0, 2.0, "straight", 90.0, 1.0, 0.0),
+        // spitz mit Viertelkreis wie im Issue #37; mit kleinerem Radius ergibt sich die flache Spitze von selbst
+        "roundover" => def(12.0, 6.0, 0.0, 45.0, 2.0, "straight", 0.0, 0.0, 6.0),
         "countersink" => def(12.0, 6.0, 0.0, 45.0, 3.0, "straight", 90.0, 0.0, 0.0),
         "drill" => def(3.0, 3.0, 20.0, 61.0, 2.0, "up", 118.0, 0.0, 0.0),
         "spotdrill" => def(6.0, 6.0, 10.0, 50.0, 2.0, "straight", 90.0, 0.0, 0.0),
@@ -169,7 +171,9 @@ pub fn sanitize_tool(x: &Value) -> Value {
     t.insert("helix".into(), json!(helix));
     t.insert("angle".into(), json!(mx(0.0, mn(179.0, num0(g("angle"), d.angle)))));
     t.insert("tipDia".into(), json!(mn(num0(g("tipDia"), d.tip), diameter)));
-    t.insert("cornerR".into(), json!(mn(num0(g("cornerR"), d.corner), diameter / 2.0)));
+    // der Bogen eines Abrundfräsers kann flacher sein als ein Viertelkreis: Radius größer als der halbe Ø
+    let corner_max = if ty == "roundover" { diameter * 5.0 } else { diameter / 2.0 };
+    t.insert("cornerR".into(), json!(mn(num0(g("cornerR"), d.corner), corner_max)));
     if ty == "threadmill" {
         t.insert("pitch".into(), json!(mn(10.0, mx(0.2, num(g("pitch"), d.pitch.unwrap_or(1.0))))));
         let single = if g("type").and_then(|v| v.as_str()) == Some("threadmill") { g("threadSingle") == Some(&Value::Bool(true)) } else { true };
@@ -360,7 +364,7 @@ pub fn calc_cut_data(tool: &Value, materials: &[Value], material_id: &Value, st:
     let tg = |k: &str| tool.get(k);
     let ty = tg("type").and_then(|v| v.as_str()).unwrap_or("");
     let hss = tg("toolMat").and_then(|v| v.as_str()) == Some("hss");
-    let conical = matches!(ty, "vbit" | "chamfer" | "countersink");
+    let conical = matches!(ty, "vbit" | "chamfer" | "countersink" | "roundover");
     let (dia, tip) = (plus(tg("diameter")), plus(tg("tipDia")));
     let d_eff = mx(0.2, if ty == "taper" { (mn(tip, dia) * 2.0 + dia) / 3.0 } else if conical { mx(tip, dia * 0.5) } else { dia });
     let vc = mv("vc") * if hss { 0.35 } else { 1.0 };
@@ -537,7 +541,7 @@ fn clamp_cut(v: &Value, tool: &Value, st: &Limits) -> (f64, f64, f64, f64, bool)
     }
     let mut step_z = mx(0.05, plus(v.get("stepZ")));
     let ty = tool.get("type").and_then(|t| t.as_str()).unwrap_or("");
-    let conical = matches!(ty, "vbit" | "chamfer" | "countersink");
+    let conical = matches!(ty, "vbit" | "chamfer" | "countersink" | "roundover");
     let flute_len = plus(tool.get("fluteLen"));
     if flute_len > 0.0 && !conical && step_z > flute_len {
         step_z = flute_len;

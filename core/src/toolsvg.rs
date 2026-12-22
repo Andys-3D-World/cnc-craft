@@ -55,7 +55,7 @@ impl Tool {
         Tool { flutes: mx(1.0, mn(12.0, js_round(num("flutes")))), helix: v.get("helix").and_then(Value::as_str).unwrap_or("").into(), g, cut, all, top, total, cone }
     }
     fn conical(&self) -> bool {
-        matches!(self.g.kind.as_str(), "vbit" | "chamfer" | "countersink")
+        matches!(self.g.kind.as_str(), "vbit" | "chamfer" | "countersink" | "roundover")
     }
     /// Was das Bild zeigt: Schneiden bis oben an die Nuten, dann der Rest bis zum Schaftende, auf Wunsch der Farbring
     fn picture(&self, ring: Option<&str>, view: &str, frame: [f64; 4], w: f64, h: f64, attrs: String) -> Value {
@@ -119,6 +119,7 @@ pub fn side(v: &Value, o: &Side) -> Value {
     let r = g.diameter / 2.0;
     let conical = t.conical();
     let taper = g.kind == "taper";
+    let round = g.kind == "roundover";
     let tip = g.tip_dia / 2.0;
 
     // Bemaßung
@@ -158,7 +159,7 @@ pub fn side(v: &Value, o: &Side) -> Value {
             dims += &format!("<text x=\"{}\" y=\"{}\">{} Ø {}</text>", n(x(g.shank_dia / 2.0) + 6.0), n(y(total) + 12.0), o.shank, fmt(g.shank_dia));
         }
         // Winkel
-        if conical || taper || g.kind == "drill" || g.kind == "spotdrill" {
+        if (conical && !round) || taper || g.kind == "drill" || g.kind == "spotdrill" {
             dims += &format!("<text x=\"{}\" y=\"{}\" text-anchor=\"middle\" class=\"tg-angle\">{}°</text>", n(cx), n(y(t.cone * 0.5) + 4.0), fmt(g.angle));
         }
         if g.kind == "threadmill" {
@@ -170,6 +171,10 @@ pub fn side(v: &Value, o: &Side) -> Value {
                 format!("P{} · {}°", fmt(if some(g.pitch) { g.pitch } else { 1.0 }), fmt(g.angle))
             };
             dims += &format!("<text x=\"{}\" y=\"{}\" class=\"tg-angle\">{lbl}</text>", n(x(r) + 6.0), n(y(top) - 8.0));
+        }
+        if round && g.corner_r > 0.0 {
+            // unter die Maßlinie der Schneidenlänge: neben dem Bogen ist kein Platz
+            dims += &format!("<text x=\"{}\" y=\"{}\">R{}</text>", n(xl + 5.0), n(y(0.0) + 13.0), fmt(g.corner_r));
         }
         if g.kind == "bullnose" && g.corner_r > 0.0 {
             dims += &format!("<text x=\"{}\" y=\"{}\" class=\"tg-angle\">R{}</text>", n(x(r) + 4.0), n(y(0.0) - 2.0), fmt(g.corner_r));
@@ -186,7 +191,9 @@ pub fn side(v: &Value, o: &Side) -> Value {
         while i < fl {
             let xr = cos((i + 0.5) / fl * PI);
             if !(xr.abs() > 0.97) {
-                stripes += &line((if conical || taper { tip } else { r }) * xr, 0.0, r * xr, top);
+                // Abrundfräser: senkrecht über dem Bogen, eine schräge Linie läge neben der gewölbten Schneide
+                let (x0, y0) = if round { (r, g.edge_height(r * xr.abs())) } else { (if conical || taper { tip } else { r }, 0.0) };
+                stripes += &line(x0 * xr, y0, r * xr, top);
             }
             i += 1.0;
         }

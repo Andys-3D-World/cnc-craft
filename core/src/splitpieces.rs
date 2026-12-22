@@ -794,7 +794,7 @@ pub fn split(job: &Job) -> Value {
                 }
                 continue;
             }
-            if v.mode == "chamfer" {
+            if v.mode == "chamfer" || v.mode == "roundover" {
                 lost_chamfer += 1;
                 continue;
             }

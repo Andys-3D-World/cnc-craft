@@ -17,11 +17,11 @@ use std::cell::RefCell;
 use std::collections::BTreeSet;
 
 /// Arten der Bearbeitungen (milljob.rs OP_KINDS, opsh.rs)
-pub const OP_KINDS: [&str; 10] = ["outside", "inside", "pocket", "on-line", "vcarve", "drill", "chamfer", "thread", "face", "cbore"];
+pub const OP_KINDS: [&str; 11] = ["outside", "inside", "pocket", "on-line", "vcarve", "drill", "chamfer", "roundover", "thread", "face", "cbore"];
 /// Senkungen für Zylinderkopfschrauben (DIN 912): Name, Ø nach DIN 974-1 Reihe 1, Tiefe = Kopfhöhe + 0,4 mm Luft (opsh.rs)
 pub const SCREWS: [(&str, f64, f64); 7] = [("M3", 6.5, 3.4), ("M4", 8.0, 4.4), ("M5", 10.0, 5.4), ("M6", 11.0, 6.4), ("M8", 15.0, 8.4), ("M10", 18.0, 10.4), ("M12", 20.0, 12.4)];
 /// Arten, bei denen die Fräsrichtung etwas bedeutet (Gewinde läuft immer im Gleichlauf)
-const DIR_KINDS: [&str; 4] = ["outside", "inside", "pocket", "chamfer"];
+const DIR_KINDS: [&str; 5] = ["outside", "inside", "pocket", "chamfer", "roundover"];
 const KEEP: &str = "__keep__";
 
 // ------------------------------------------------------------------ Rechnung (ohne Fenster, getestet)
@@ -136,7 +136,8 @@ pub fn display(o: &Value, tool_ids: &[String]) -> RowIn {
 /// eine Zeile lesen (opsw.rs read_rows): Felder der angezeigten Art; sonst bleibt der bisherige Wert (`prev`)
 pub fn read_row(r: &RowIn, prev: &Value) -> Value {
     let shown = r.shown.as_str();
-    let has_depth = shown != "chamfer";
+    // Fase und runde Kante haben kein Tiefenfeld: die Tiefe ergibt sich aus dem Fräser
+    let has_depth = !matches!(shown, "chamfer" | "roundover");
     let pf = |on: bool, s: &str| if on { parse_float(s) } else { f64::NAN };
     let p = |k: &str| prev.get(k).filter(|v| !v.is_null()).cloned();
     let kind = if r.kind.is_empty() { "chamfer".to_string() } else { r.kind.clone() };
@@ -172,6 +173,15 @@ pub fn read_row(r: &RowIn, prev: &Value) -> Value {
         o.insert("cboreD".into(), if cd.is_finite() && cd > 0.0 { jn(cd) } else { p("cboreD").unwrap_or(jn(SCREWS[2].1)) });
     }
     Value::Object(o)
+}
+/// Werkzeug für „Kante abrunden“: None = das jetzige passt schon (oder es gibt keinen Abrundfräser), sonst der erste passende
+fn round_tool(tools: &[Value], now: &str, active: Option<usize>) -> Option<String> {
+    let fits = |t: &Value| crate::roundbit::RoundBit::of(t).is_some();
+    let cur = tools.iter().find(|t| libdata::id_of(t) == now).or_else(|| active.and_then(|k| tools.get(k)));
+    if cur.is_some_and(fits) {
+        return None;
+    }
+    tools.iter().find(|t| fits(t)).map(|t| libdata::id_of(t).to_string())
 }
 /// alle Zeilen lesen (bisherige Werte = Bearbeitungen der ersten Ziel-Form)
 pub fn read_rows(rows: &[RowIn], prev: &[Value]) -> Vec<Value> {
@@ -376,6 +386,8 @@ impl App {
             tool_opts.push((tool_ids[i].clone(), tool_label(&tools, i)));
         }
         let dir_opts: Vec<(String, String)> = ["", "climb", "conventional"].iter().map(|d| (d.to_string(), tx.t(&format!("rp.millDir.{}", if d.is_empty() { "default" } else { d })))).collect();
+        // „Standard“ = das gewählte Werkzeug
+        let active = self.rp_tool_for(&Value::Null, &tools);
         let n_rows = st.rows.len();
         for i in 0..n_rows {
             let (r_top, _) = ui.allocate_exact_size(vec2(w, 1.0), egui::Sense::hover());
@@ -385,6 +397,12 @@ impl App {
                 ui.label(RichText::new(format!("{}.", i + 2)).font(theme::font(10.0, W::Bold)).color(TEXT));
                 if let Some(v) = combo(ui, &format!("ops-{i}-kind"), &r.kind, &kind_opts, ui.available_width() - 28.0, true) {
                     r.kind = v.clone();
+                    // Kante abrunden geht nur mit einem Abrundfräser: den ersten der Bibliothek gleich eintragen
+                    if v == "roundover" {
+                        if let Some(id) = round_tool(&tools, &r.tool, active) {
+                            r.tool = id;
+                        }
+                    }
                     todo = Some(if v == "cbore" { Act::Cbore(i) } else { Act::Change });
                 }
                 if theme::icon_button(ui, &mut self.icons, theme::Look::Strip, Slot::Flow(vec2(22.0, 22.0)), "xmark", 11.0, false, true, None).on_hover_text(tx.t("ops.delTip")).clicked() {
@@ -401,6 +419,14 @@ impl App {
             let mut changed = false;
             match r.shown.as_str() {
                 "chamfer" => changed |= num(ui, "ops.cw", "ops.cwTip", "cw", &mut r.cw),
+                "roundover" => {
+                    let t = tools.iter().find(|t| libdata::id_of(t) == r.tool).or_else(|| active.and_then(|k| tools.get(k)));
+                    let (text, col) = match t.and_then(crate::roundbit::RoundBit::of) {
+                        Some(b) => (tx.tv("ops.roundInfo", &[("r", crate::unitfld::fmt_len_u(b.cr, 2.0)), ("h", crate::unitfld::fmt_len_u(b.h, 2.0))]), MUTED),
+                        None => (tx.t("ops.roundPick"), theme::WARNING),
+                    };
+                    ui.add(egui::Label::new(RichText::new(text).font(theme::font(9.2, W::Regular)).color(col)).wrap());
+                }
                 "thread" => {
                     changed |= num(ui, "ops.threadLen", "ops.threadLenTip", "depth", &mut r.depth);
                     changed |= num(ui, "ops.threadD", "ops.threadDTip", "td", &mut r.td);
@@ -539,6 +565,22 @@ mod tests {
         r.kind = "chamfer".into();
         let o = read_row(&r, &prev);
         assert_eq!(o, json!({ "kind": "chamfer", "depth": 0, "chamferW": 1 }));
+    }
+
+    /// Issue #37: ohne passenden Fräser wird der erste Abrundfräser genommen, ein passender bleibt
+    #[test]
+    fn round_edge_picks_a_round_over_bit() {
+        let t = |id: &str, ty: &str, r: f64| json!({ "id": id, "type": ty, "diameter": 12, "cornerR": r });
+        let tools = [t("a", "endmill", 0.0), t("b", "roundover", 3.0), t("c", "roundover", 6.0)];
+        assert_eq!(round_tool(&tools, "", Some(0)).as_deref(), Some("b"));
+        assert_eq!(round_tool(&tools, "", None).as_deref(), Some("b"));
+        assert_eq!(round_tool(&tools, "a", Some(2)).as_deref(), Some("b"));
+        assert_eq!(round_tool(&tools, "c", Some(0)), None);
+        assert_eq!(round_tool(&tools, "", Some(2)), None);
+        assert_eq!(round_tool(&tools[..1], "", Some(0)), None);
+        // die Tiefe steht nicht in der Zeile, die alte bleibt gespeichert
+        let r = RowIn { kind: "roundover".into(), ..display(&json!({ "kind": "chamfer", "depth": -2, "chamferW": 1 }), &[]) };
+        assert_eq!(read_row(&r, &json!({ "kind": "chamfer", "depth": -2, "chamferW": 1 }))["kind"], "roundover");
     }
 
     /// Zwilling: tests/fixtures/ops-twins.json aus node native/tests/ops-fixtures.ts

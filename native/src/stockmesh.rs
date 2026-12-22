@@ -367,6 +367,16 @@ fn exact_edges(s: &Snap, h: &[f32], step: f64, q: &Cuts) -> Vec<Option<Edge>> {
                             };
                             fold(up, 1.0).or_else(|| fold(down, -1.0))
                         };
+                        // spitzer Fräser: in der Mitte der Rille treffen sich beide Schrägen in einer Linie
+                        let valley = || -> Option<Edge> {
+                            if q.flat_only || z0 >= 0.0 || up < 0.3 * s.cell {
+                                return None;
+                            }
+                            let (sh, n, z) = q.valley(x, y, s.cell, 0.5 * s.cell)?;
+                            // genau auf der Linie: ein winziger Weg, damit das Licht weiß, dass hier eine Kante ist
+                            let sh = if sh == [0.0; 2] { n.map(|v| v * 1e-6) } else { sh };
+                            edge(sh, n, false, Some(z), None)
+                        };
                         if down.max(up) <= step {
                             // Loch, das an einer Schräge endet: sein Rand ist die Linie, an der die Schräge unten ankommt
                             if z0 as f64 <= under && up > 0.011 {
@@ -374,7 +384,7 @@ fn exact_edges(s: &Snap, h: &[f32], step: f64, q: &Cuts) -> Vec<Option<Edge>> {
                                     *e = Some(Edge { sh: [sh[0] / s.cell, sh[1] / s.cell], ang: 0.0, tip: false, wall: false, z: Some(under - 1e-4), n: None, fold: true });
                                 }
                             } else if !q.flat_only {
-                                *e = crease().or_else(slope);
+                                *e = valley().or_else(crease).or_else(slope);
                             }
                             continue;
                         }
@@ -411,7 +421,7 @@ fn exact_edges(s: &Snap, h: &[f32], step: f64, q: &Cuts) -> Vec<Option<Edge>> {
                             continue;
                         }
                         // Kante neben einer Schräge: der Rand in halber Höhe, wenn die Fläche dort wirklich springt
-                        let jump = |z: f32, gap: f64| -> Option<([f64; 2], [f64; 2], f64, Option<P3>)> {
+                        let jump = |z: f32, gap: f64| -> Option<([f64; 2], [f64; 2], [f64; 2], Option<P3>)> {
                             if gap <= step {
                                 return None;
                             }
@@ -426,13 +436,16 @@ fn exact_edges(s: &Snap, h: &[f32], step: f64, q: &Cuts) -> Vec<Option<Edge>> {
                                 return None;
                             }
                             let [a, b] = at(0.3 * s.cell);
-                            Some((sh, n, foot, q.normal(a, b, 0.2 * s.cell)))
+                            Some((sh, n, [foot, head], q.normal(a, b, 0.2 * s.cell)))
                         };
                         let (wd, wu) = (jump(lo, down), jump(hi, up));
                         if wd.is_some() || wu.is_some() {
                             let top = wd.is_some() && (down > up || wu.is_none());
-                            if let Some((sh, n, foot, f)) = if top { wd } else { wu } {
-                                *e = edge(sh, n, true, (!top).then_some(foot), f.filter(|_| !top));
+                            if let Some((sh, n, [foot, head], f)) = if top { wd } else { wu } {
+                                // endet oben eine Schräge an der Wand, gilt ihre Höhe dort – nicht die von der Stelle daneben
+                                let above = Some(head).filter(|h| (h - z0 as f64).abs() > 0.02);
+                                let light = if top { above.and_then(|_| q.face(x + sh[0] + 0.03 * n[0], y + sh[1] + 0.03 * n[1])) } else { f };
+                                *e = edge(sh, n, true, if top { above } else { Some(foot) }, light);
                             }
                             pin(q.corner(x, y, lev(if top { lo } else { hi }, 0.5), 2.0 * most), u8::from(!top));
                             if wd.is_some() && wu.is_some() {
@@ -442,7 +455,7 @@ fn exact_edges(s: &Snap, h: &[f32], step: f64, q: &Cuts) -> Vec<Option<Edge>> {
                             if let Some((sh, n)) = q.snap(x, y, under + 0.002, 1.3 * s.cell) {
                                 *e = edge(sh, n, false, Some(under - 1e-4), None);
                             }
-                        } else if down > step && up < 0.3 * down {
+                        } else if down > step && up < 0.3 * down && !(z0 < 0.0 && q.round(x, y)) {
                             // Oberkante einer Schräge (V-Fräser, Kugel, Rampe): der Rand liegt gleich unter der eigenen Höhe
                             let z = lev(lo, (0.05 / down).min(0.25));
                             if let Some((sh, n)) = q.snap(x, y, z, 1.3 * s.cell) {
@@ -450,7 +463,7 @@ fn exact_edges(s: &Snap, h: &[f32], step: f64, q: &Cuts) -> Vec<Option<Edge>> {
                             }
                             pin(q.far_corner(x, y, z, most), 0);
                         } else {
-                            *e = crease().or_else(slope);
+                            *e = valley().or_else(crease).or_else(slope);
                         }
                     }
                     pins
@@ -692,6 +705,15 @@ impl Mesh {
                     let fnv = norm(cross(sub(tv[1].p, tv[0].p), sub(tv[2].p, tv[0].p)));
                     let all = tri.iter().all(|&x| is_edge[q[x]]);
                     let exact = cuts.is_some();
+                    // steiles Stück einer Rundung (Abrundfräser): keine Wand, jeder Punkt hat dort seine genaue Richtung
+                    let own = |x: usize| ed[q[x]].and_then(|e| e.n).filter(|n| n[2] < 0.95 && n[0] * fnv[0] + n[1] * fnv[1] + n[2] * fnv[2] > 0.6);
+                    if let ([Some(a), Some(b), Some(c)], true) = (tri.map(own), exact && fnv[2].abs() < 0.5) {
+                        for (v, n) in tv.iter_mut().zip([a, b, c]) {
+                            (v.n, v.own) = (n, 1.0);
+                        }
+                        clip_tri(tv, top);
+                        continue;
+                    }
                     for (m, v) in tv.iter_mut().enumerate() {
                         // an einer Schräge behalten die Punkte daneben ihr glattes Licht
                         if exact && fnv[2].abs() >= 0.25 {
@@ -1038,5 +1060,70 @@ mod tests {
             }
         }
         assert!(slopes > 1000 && feet > 300, "{slopes} {feet}");
+    }
+
+    /// Abrundfräser (Issue #37): die gezeigte Fläche liegt auf dem Viertelkreis, spitz wie mit flacher Spitze
+    #[test]
+    fn a_rounded_edge_lies_on_the_circle() {
+        for (tool, cut) in [(json!({ "type": "roundover", "diameter": 12, "cornerR": 3, "tipDia": 6 }), 3.0), (json!({ "type": "roundover", "diameter": 9, "cornerR": 5, "tipDia": 0 }), 2.0)] {
+            for a in [0.0f64, 23.0, 53.0] {
+                let (s, c) = a.to_radians().sin_cos();
+                let code = format!("M3 S1000\nG0 Z5\nG0 X5 Y5\nG1 Z-1 F300\nG0 Z5\nG0 X625 Y190\nG1 Z-1\nG0 Z5\nG0 X100.3 Y40.2\nG1 Z-{cut} F300\nG1 X{:.3} Y{:.3}\nG0 Z5\n", 100.3 + 100.0 * c, 40.2 + 100.0 * s);
+                // grobe Zellen (0,8 mm): am steilen Fuß ist die gezeigte Fläche eine Sehne, im Mittel stimmt sie
+                let e = bevel_error(json!([tool.clone()]), &code);
+                assert!(e.0 < 0.8 && e.1 < 0.02, "{tool} {a}: {e:?}");
+                // die Rechnung selbst: genau auf dem Bogen
+                let (_, _, q) = big_plate(json!([tool.clone()]), &code, 630);
+                let b = crate::roundbit::RoundBit::of(&tool).unwrap();
+                for k in 0..=20 {
+                    let d = b.r * k as f64 / 20.0 * 0.999;
+                    let (x, y) = (100.3 + 50.0 * c - d * s, 40.2 + 50.0 * s + d * c);
+                    let z = q.height(x, y).unwrap_or(0.0);
+                    assert!((z - (b.height(d) - cut).min(0.0)).abs() < 0.01, "{tool} {a} {d}: {z}");
+                }
+            }
+        }
+    }
+
+    /// Rille mit spitzem Fräser: die tiefste Linie ist gerade und liegt auf der Bahn (vorher ein Zickzack im Raster)
+    #[test]
+    fn the_middle_of_a_pointed_groove_is_a_line() {
+        for tool in [json!({ "type": "vbit", "diameter": 12, "angle": 90, "tipDia": 0 }), json!({ "type": "roundover", "diameter": 12, "cornerR": 6.6, "tipDia": 0 })] {
+            for a in [0.0f64, 23.0, 45.0, 66.5] {
+                let (sn, cs) = a.to_radians().sin_cos();
+                let code = format!("M3 S1000\nG0 Z5\nG0 X100.3 Y40.2\nG1 Z-2.5 F300\nG1 X{:.4} Y{:.4}\nG0 Z5\n", 100.3 + 100.0 * cs, 40.2 + 100.0 * sn);
+                let (s, m, _) = big_plate(json!([tool.clone()]), &code, 195);
+                let (mut on, mut deep) = (0, 0);
+                for v in m.top.iter().flatten() {
+                    let (x, y) = (v.p[0] as f64 - 100.3, v.p[1] as f64 - 40.2);
+                    let (u, w) = (x * cs + y * sn, y * cs - x * sn);
+                    if (5.0..95.0).contains(&u) && w.abs() < 0.3 * s.cell {
+                        deep += 1;
+                        on += i32::from(w.abs() < 1e-3 && (v.p[2] as f64 + 2.5).abs() < 1e-3);
+                    }
+                }
+                assert!(on > 300 && on == deep, "{tool} {a}: {on} of {deep}");
+            }
+        }
+    }
+
+    /// Rundung oben, darunter eine senkrechte Wand: die Oberkante der Wand liegt überall gleich hoch (vorher gezackt)
+    #[test]
+    fn a_rounding_above_a_wall_ends_in_a_straight_edge() {
+        // Rundung R3 mit Spitze Ø 6, danach der Fräser Ø 4 an derselben Wand bis durch
+        let (sn, cs) = 23.0f64.to_radians().sin_cos();
+        let at = |u: f64, v: f64| format!("X{:.4} Y{:.4}", 150.0 + u * cs - v * sn, 40.0 + u * sn + v * cs);
+        let code = format!("M3 S1000\nG0 Z5\nG0 {}\nG1 Z-3 F300\nG1 {}\nG0 Z5\nM5\nM6 T2\nM3 S1000\nG0 {}\nG1 Z-5.5\nG1 {}\nG0 Z5\n", at(0.0, 3.0), at(100.0, 3.0), at(0.0, 2.0), at(100.0, 2.0));
+        let (_, m, _) = big_plate(json!([{ "type": "roundover", "diameter": 12, "cornerR": 3, "tipDia": 6 }, { "type": "endmill", "diameter": 4 }]), &code, 195);
+        let mut n = 0;
+        for v in m.top.iter().flatten() {
+            let (x, y) = (v.p[0] as f64 - 150.0, v.p[1] as f64 - 40.0);
+            let (u, w) = (x * cs + y * sn, y * cs - x * sn);
+            if (5.0..95.0).contains(&u) && w.abs() < 5e-3 && v.p[2] > -5.0 {
+                n += 1;
+                assert!((v.p[2] + 3.0).abs() < 0.15, "{u} {w} {}", v.p[2]);
+            }
+        }
+        assert!(n > 100, "{n}");
     }
 }

@@ -35,7 +35,7 @@ fn tx(key: &str, p: Option<Value>) -> Value {
 /// cutDiameter (toolLibrary.ts) als Zahl
 fn cut_dia(t: &Value) -> f64 {
     let ty = type_of(t);
-    if CONE_TYPES.contains(&ty) || ty == "taper" {
+    if CONE_TYPES.contains(&ty) || matches!(ty, "taper" | "roundover") {
         return jn(get(t, "diameter"));
     }
     let wear = if tr(get(t, "wearOffset")) { jn(get(t, "wearOffset")) } else { 0.0 };
@@ -124,7 +124,7 @@ fn cuts_of(front: &[Value], back: &[Value], s: &Setup, lib: &Lib) -> Result<Vec<
         for (i, e) in all.iter().enumerate() {
             let mode_v = mode_of(e);
             let mode = mode_v.as_str().unwrap_or("\u{1}");
-            if matches!(mode, "chamfer" | "thread" | "cbore") {
+            if matches!(mode, "chamfer" | "roundover" | "thread" | "cbore") {
                 continue;
             }
             let paths = paths_of(e);

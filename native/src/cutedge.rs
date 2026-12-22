@@ -36,6 +36,7 @@ impl Cutter {
         match self.f {
             Profile::Ball { r } => return (up * (2.0 * r - up)).max(0.0).sqrt(),
             Profile::Cone { tr, k, .. } => return (tr + up / k).min(self.r),
+            Profile::Round { bit, .. } => return bit.radius(up),
             _ => {}
         }
         let (mut lo, mut hi) = (0.0, self.r);
@@ -309,11 +310,44 @@ impl Cuts {
         best.filter(|z| *z < 0.0).map(|z| (z, tool))
     }
 
-    /// genaue Richtung einer Schräge vom V-Fräser, bis an ihren Rand; None = dort hat ein anderer Fräser geschnitten.
+    /// hat hier ein Abrundfräser geschnitten?
+    pub fn round(&self, x: f64, y: f64) -> bool {
+        self.deepest(x, y).is_some_and(|(_, t)| matches!(self.tools[t as usize].f, Profile::Round { .. }))
+    }
+
+    /// Mitte einer Rille mit spitzem Fräser (Spitze schmaler als `tip`): dort treffen sich beide Schrägen. Gibt den Weg dorthin,
+    /// die Richtung quer zur Bahn und die Höhe; None = weiter weg als `most` oder ein anderer Fräser war tiefer
+    pub fn valley(&self, x: f64, y: f64, tip: f64, most: f64) -> Option<([f64; 2], [f64; 2], f64)> {
+        let mut best: Option<(f64, [f64; 2], [f64; 2], f64)> = None;
+        for s in self.near(x, y) {
+            let sharp = match self.tools[s.tool as usize].f {
+                Profile::Cone { tr, .. } => 2.0 * tr < tip,
+                Profile::Round { bit, .. } => 2.0 * bit.tip < tip,
+                _ => false,
+            };
+            let d = [s.b[0] - s.a[0], s.b[1] - s.a[1]];
+            let l2 = d[0] * d[0] + d[1] * d[1];
+            if !sharp || l2 < 1e-12 {
+                continue;
+            }
+            let t = (((x - s.a[0]) * d[0] + (y - s.a[1]) * d[1]) / l2).clamp(0.0, 1.0);
+            let (z, sh) = (s.a[2] + (s.b[2] - s.a[2]) * t, [s.a[0] + d[0] * t - x, s.a[1] + d[1] * t - y]);
+            let l = sh[0].hypot(sh[1]);
+            // mehrere Durchgänge auf derselben Bahn: der tiefste
+            if z < 0.0 && l < most && best.is_none_or(|b| l < b.0 - 1e-6 || l < b.0 + 1e-6 && z < b.3) {
+                let w = l2.sqrt();
+                best = Some((l, sh, [-d[1] / w, d[0] / w], z));
+            }
+        }
+        let (_, sh, n, z) = best?;
+        (self.height(x + sh[0], y + sh[1])? > z - 1e-3).then_some((sh, n, z))
+    }
+
+    /// genaue Richtung einer Schräge vom V- oder Abrundfräser, bis an ihren Rand; None = dort hat ein anderer Fräser geschnitten.
     /// Kugeln lassen feine Rillen: dafür ist `normal` mit größerem Abstand da
     pub fn face(&self, x: f64, y: f64) -> Option<[f32; 3]> {
         let (z, t) = self.deepest(x, y)?;
-        if !matches!(self.tools[t as usize].f, Profile::Cone { .. }) {
+        if !matches!(self.tools[t as usize].f, Profile::Cone { .. } | Profile::Round { .. }) {
             return None;
         }
         let d = 0.05;

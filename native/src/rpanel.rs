@@ -763,6 +763,9 @@ fn tool_info(t: &Value, tx: &Texts) -> String {
     if ty == "taper" {
         s.push_str(&format!(" · R{}", libdata::fmt(libdata::num(t, "tipDia") / 2.0)));
     }
+    if ty == "roundover" {
+        s.push_str(&format!(" · R{}", f("cornerR")));
+    }
     if ty == "threadmill" {
         if t.get("threadSingle") == Some(&json!(true)) {
             s.push_str(&format!(" · {}", tx.t("tl.single")));

@@ -191,7 +191,7 @@ pub fn cutter_look(tl: Option<&Tool>, r: f64, flute_len: f64) -> Look {
     match kind {
         "drill" => return Look { flutes: flutes.max(2.0), core: 0.34, rate: helix(28.0), split: None },
         "spotdrill" => return straight(flutes.max(2.0), 0.42),
-        "vbit" | "chamfer" | "countersink" => return straight(flutes, 0.55),
+        "vbit" | "chamfer" | "countersink" | "roundover" => return straight(flutes, 0.55),
         "reamer" => return straight(flutes, 0.84),
         "facemill" => return straight(flutes, 0.82),
         "threadmill" => return straight(flutes, 0.62),

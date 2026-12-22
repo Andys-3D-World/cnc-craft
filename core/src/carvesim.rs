@@ -8,6 +8,7 @@
 //! Nur Anzeige – nichts hiervon geht an die Maschine.
 
 use crate::gcodesim::{self, hypot2, hypot3, js_space, mn, mx, word_char};
+use crate::roundbit::{self, RoundBit};
 use serde::Deserialize;
 
 const MAX_CELLS: f64 = 5_000_000.0;
@@ -61,6 +62,7 @@ pub(crate) enum Profile {
     Bull { r: f64, cr: f64, flat: f64 },
     Cone { r: f64, tr: f64, k: f64 },
     Taper { r: f64, dia: f64, tip_dia: f64, angle: f64 },
+    Round { r: f64, bit: RoundBit },
 }
 
 fn radius(tool: Option<&Tool>) -> f64 {
@@ -102,6 +104,10 @@ pub(crate) fn profile(tool: Option<&Tool>) -> Profile {
             let t = tool.unwrap();
             let nan = f64::NAN;
             Profile::Taper { r, dia: t.diameter.unwrap_or(nan), tip_dia: t.tip_dia.unwrap_or(nan), angle: t.angle.unwrap_or(nan) }
+        }
+        roundbit::KIND => {
+            let v = |f: fn(&Tool) -> Option<f64>| tool.and_then(f).unwrap_or(0.0);
+            Profile::Round { r, bit: RoundBit::new(2.0 * r, v(|t| t.tip_dia), v(|t| t.corner_r)) }
         }
         _ => Profile::Flat { r },
     }
@@ -148,6 +154,13 @@ impl Profile {
                     inf
                 } else {
                     taper_height(dia, tip_dia, angle, d)
+                }
+            }
+            Profile::Round { r, bit } => {
+                if d > r {
+                    inf
+                } else {
+                    bit.height(d)
                 }
             }
         }

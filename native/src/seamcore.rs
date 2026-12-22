@@ -505,7 +505,7 @@ fn modes_with(own: &str) -> Vec<String> {
 /// cutDiameter in toolLibrary.ts
 pub fn cut_diameter(t: &Value) -> f64 {
     let d = twosided::js_to_number(t.get("diameter"));
-    if ["vbit", "chamfer", "countersink", "drill", "spotdrill", "taper"].contains(&s_of(t, "type").unwrap_or("")) {
+    if ["vbit", "chamfer", "countersink", "drill", "spotdrill", "taper", "roundover"].contains(&s_of(t, "type").unwrap_or("")) {
         return d;
     }
     let w = t.get("wearOffset").filter(|v| truthy(Some(v))).map(|v| twosided::js_to_number(Some(v))).unwrap_or(0.0);

@@ -158,8 +158,11 @@ pub fn bad_tool_field(d: &Value) -> Option<&'static str> {
         return Some("wear");
     }
     let ty = text(d, "type");
-    if ["vbit", "chamfer", "taper"].contains(&ty) && !(num(d, "tipDia") < dia) {
+    if ["vbit", "chamfer", "taper", "roundover"].contains(&ty) && !(num(d, "tipDia") < dia) {
         return Some("tip");
+    }
+    if ty == "roundover" && crate::roundbit::RoundBit::of(d).is_none() {
+        return Some("round");
     }
     let a = num(d, "angle");
     if (libdata::CONE_TYPES.contains(&ty) || ty == "threadmill") && !(10.0..=170.0).contains(&a) {
@@ -187,6 +190,7 @@ fn bad_label(f: &str) -> &'static str {
         "real" => "tl.g.realDia",
         "tip" => "tl.g.tip",
         "angle" => "tl.g.angle",
+        "round" => "tl.g.round",
         "speed" => "laser.speed",
         "knifeOff" => "nat.knife.offset",
         "knifeLift" => "nat.knife.lift",
@@ -2073,6 +2077,7 @@ fn tool_form(ui: &mut egui::Ui, d: &mut Value, is_new: bool, last_auto: &mut Opt
     let cone = libdata::CONE_TYPES.contains(&ty.as_str());
     // Schleppmesser: nur was es wirklich braucht
     let knife = ty == "dragknife";
+    let round = ty == "roundover";
     let single = ty == "threadmill" && d.get("threadSingle") == Some(&Value::Bool(true));
     // Bild links neben den Feldern (te-preview), bei schmalem Fenster darüber
     let mut snap = d.clone();
@@ -2085,7 +2090,7 @@ fn tool_form(ui: &mut egui::Ui, d: &mut Value, is_new: bool, last_auto: &mut Opt
             }
             // Schaft-Ø zieht mit, solange er gleich groß war
             let after = num(d, "diameter");
-            if after != before && after > 0.0 && !matches!(ty.as_str(), "vbit" | "chamfer" | "countersink" | "facemill" | "taper") && (num(d, "shankDia") - before).abs() < 1e-6 {
+            if after != before && after > 0.0 && !matches!(ty.as_str(), "vbit" | "chamfer" | "countersink" | "facemill" | "taper" | "roundover") && (num(d, "shankDia") - before).abs() < 1e-6 {
                 d["shankDia"] = libdata::js_json(json!(after));
             }
             // Gemessener Ø und Verschleiß hängen zusammen: Verschleiß = Nenn-Ø − gemessener Ø (on_input in tooled.rs)
@@ -2102,7 +2107,7 @@ fn tool_form(ui: &mut egui::Ui, d: &mut Value, is_new: bool, last_auto: &mut Opt
                 num_row(ui, &tx.t("nat.knife.lift"), &tx.t("nat.knife.liftTip"), d, "knifeLift", "mm", 0.05);
                 small_note(ui, &tx.t("nat.knife.hint"), theme::WARNING);
             }
-            if !(cone || ty == "taper" || knife) {
+            if !(cone || ty == "taper" || knife || round) {
                 te_row(ui, &tx.t("tl.g.realDia"), &tx.t("tl.realDiaTip"), NUM_W, |ui| {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 5.0;
@@ -2148,8 +2153,16 @@ fn tool_form(ui: &mut egui::Ui, d: &mut Value, is_new: bool, last_auto: &mut Opt
                     num_row(ui, &tx.t("tl.g.pitch"), &tx.t("tl.pitchTip"), d, "pitch", "mm", 0.05);
                 }
             }
-            if matches!(ty.as_str(), "vbit" | "chamfer" | "taper") {
+            if round {
+                num_row(ui, &tx.t("tl.g.round"), &tx.t("tl.roundTip"), d, "cornerR", "mm", 0.1);
+            }
+            if matches!(ty.as_str(), "vbit" | "chamfer" | "taper" | "roundover") {
                 num_row(ui, &tx.t("tl.g.tip"), &tx.t("tl.tipTip"), d, "tipDia", "mm", 0.05);
+            }
+            // was daraus wird: die Höhe steht oft auf der Packung, so fällt ein Zahlendreher auf
+            if let Some(b) = crate::roundbit::RoundBit::of(d) {
+                let mm = |v: f64| crate::unitfld::fmt_len_u(v, 2.0);
+                small_note(ui, &tx.tv("tl.roundNote", &[("w", mm(b.w())), ("h", mm(b.h)), ("t", mm(2.0 * b.tip))]), MUTED);
             }
             if ty == "taper" {
                 small_note(ui, &tx.t("tl.taperHint"), MUTED);
@@ -2179,7 +2192,7 @@ fn tool_form(ui: &mut egui::Ui, d: &mut Value, is_new: bool, last_auto: &mut Opt
                     d["flutes"] = libdata::js_json(json!(z));
                 }
             });
-            if !(cone && ty != "drill") {
+            if !(cone && ty != "drill" || round) {
                 let helix = ["up", "down", "compression", "straight"].iter().map(|h| (h.to_string(), tx.t(&format!("tl.helix.{h}")))).collect();
                 combo_row(ui, "lib-helix", &tx.t("tl.g.helix"), &tx.t("tl.helixTip"), d, "helix", helix);
             }
@@ -2591,6 +2604,9 @@ mod tests {
         assert_eq!(bad_tool_field(&json!({ "name": "x", "type": "vbit", "diameter": 3, "tipDia": 0.2, "angle": 5 })), Some("angle"));
         assert_eq!(bad_tool_field(&json!({ "name": "x", "type": "taper", "diameter": 3, "tipDia": 1, "angle": 70 })), Some("angle"));
         assert_eq!(bad_tool_field(&json!({ "name": "x", "type": "threadmill", "diameter": 6, "angle": 60, "pitch": 20 })), Some("pitch"));
+        assert_eq!(bad_tool_field(&json!({ "name": "x", "type": "roundover", "diameter": 12, "cornerR": 8, "tipDia": 0 })), None);
+        assert_eq!(bad_tool_field(&json!({ "name": "x", "type": "roundover", "diameter": 12, "cornerR": 0, "tipDia": 0 })), Some("round"));
+        assert_eq!(bad_tool_field(&json!({ "name": "x", "type": "roundover", "diameter": 12, "cornerR": 3, "tipDia": 12 })), Some("tip"));
     }
 
     #[test]
