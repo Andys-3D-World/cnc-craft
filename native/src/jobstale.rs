@@ -24,6 +24,8 @@ pub struct Built {
     pub accepted: Option<String>,
     /// Zweiseitig: gebaut für die Rückseite (verglichen wird immer mit dieser Seite)
     pub back: Option<bool>,
+    /// Fräsen + Laser: gebaut für Schritt 2 (verglichen wird immer mit diesem Schritt)
+    pub step2: bool,
     /// Kennung des ersten Werkzeugs (Magazin, firstTool der App)
     pub first_tool: Option<String>,
 }
@@ -58,8 +60,13 @@ impl Now<'_> {
     /// G-Code von jetzt (für die Seite, für die der Job gebaut ist)
     pub fn gcode(&self, b: &Built, st: &Settings) -> Option<String> {
         let mut turned = None;
-        if let Some(back) = b.back.filter(|b| *b != self.project.back_shown(self.project.active)) {
+        if b.step2 != self.project.laser_step() {
             let mut p = self.project.clone();
+            p.set_laser_step(b.step2);
+            turned = Some(p);
+        }
+        if let Some(back) = b.back.filter(|b| *b != self.project.back_shown(self.project.active)) {
+            let mut p = turned.take().unwrap_or_else(|| self.project.clone());
             p.show_side(back);
             turned = Some(p);
         }
@@ -81,7 +88,7 @@ mod tests {
     use super::*;
 
     fn b() -> Built {
-        Built { id: 1, print: "P0".into(), text: "G1 X1".to_string().into(), accepted: None, back: None, first_tool: None }
+        Built { id: 1, print: "P0".into(), text: "G1 X1".to_string().into(), accepted: None, back: None, step2: false, first_tool: None }
     }
 
     #[test]

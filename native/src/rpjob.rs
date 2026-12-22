@@ -431,11 +431,14 @@ impl App {
         let mode = self.project.bed_mode(self.project.active).to_string();
         // Rohteil (rpstock.rs), feste Spannplätze (placeswin.rs), zweiseitig fräsen (twowin.rs)
         if mode != "lathe" && mode != "plotter" {
-            self.rp_stock(ui, &mode);
+            // die Platte gehört zum Bett, auch wenn es gerade Schritt 2 zeigt
+            let base = self.project.machine_mode(self.project.active).to_string();
+            self.rp_stock(ui, &base);
             self.places_section(ui);
-        }
-        if mode == "mill" {
-            self.two_section(ui);
+            if base == "mill" {
+                self.two_section(ui);
+                self.step_section(ui);
+            }
         }
         if mode == "plasma" || mode == "lathe" || mode == "plotter" {
             return;

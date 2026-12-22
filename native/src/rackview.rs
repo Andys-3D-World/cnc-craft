@@ -113,7 +113,7 @@ impl App {
 
     /// jedes Bild: Nullpunkt merken, Lage der Reihe alle halbe Sekunde frisch
     pub(crate) fn rack_frame(&mut self) {
-        let mill = self.project.bed_mode(self.project.active) == "mill";
+        let mill = self.project.machine_mode(self.project.active) == "mill";
         if let Some(z) = self.zero_live().filter(|_| mill) {
             let target = self.link.target.clone();
             if !self.rest.rack.seen.as_ref().is_some_and(|(t, o)| *t == target && close(o, &z)) {

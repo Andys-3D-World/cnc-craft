@@ -883,7 +883,7 @@ impl App {
     }
 
     /// Änderung an der Auswahl als ein Schritt, danach neu zeichnen
-    fn rp_change(&mut self, f: impl FnOnce(&mut Vec<Value>, &mut BTreeSet<usize>, &mut u64)) {
+    pub(crate) fn rp_change(&mut self, f: impl FnOnce(&mut Vec<Value>, &mut BTreeSet<usize>, &mut u64)) {
         Editor::change(&mut self.ed, &mut self.project, f);
         self.refresh(false);
     }
@@ -1320,7 +1320,8 @@ impl App {
         let of = |s: &Value| -> Option<usize> { s.get(key).and_then(Value::as_str).and_then(|id| items.iter().position(|x| libdata::id_of(x) == id)).or(active).or((!items.is_empty()).then_some(0)) };
         let sel_used: BTreeSet<Option<usize>> = self.rp_selected().iter().map(|s| of(s)).collect();
         let mut counts = vec![0usize; items.len()];
-        for s in self.project.shapes() {
+        // Schritt 2 „Lasern“ einer Fräse: die gefrästen Formen gehören zu keiner Laser-Ebene
+        for s in self.project.shapes().iter().filter(|s| crate::laserstep::here(&self.project, s)) {
             if let Some(i) = of(s) {
                 counts[i] += 1;
             }

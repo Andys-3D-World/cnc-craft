@@ -588,7 +588,7 @@ fn for_rust(s: &Value) -> Value {
 
 impl crate::App {
     fn nest_mode(&self) -> String {
-        self.project.bed_mode(self.project.active).to_string()
+        self.project.machine_mode(self.project.active).to_string()
     }
 
     /// Extras → Verschachteln: Fenster öffnen
@@ -692,7 +692,7 @@ impl crate::App {
         self.ed.tool = tool;
         while !left.is_empty() && guard < 100 {
             let cur = self.project.active;
-            let modes: Vec<String> = (0..self.project.infos().len()).map(|i| self.project.bed_mode(i).to_string()).collect();
+            let modes: Vec<String> = (0..self.project.infos().len()).map(|i| self.project.machine_mode(i).to_string()).collect();
             let target = crate::bedmode::next_same(&modes, cur).unwrap_or_else(|| {
                 let m = modes[cur].clone();
                 let i = self.project.add_bed();
@@ -709,7 +709,7 @@ impl crate::App {
             let idx = ids_at(self.project.shapes(), &left);
             self.project.move_to_bed(&idx, target);
             self.project.set_active(target);
-            let mode = self.project.bed_mode(target).to_string();
+            let mode = self.project.machine_mode(target).to_string();
             let only = ids_at(self.project.shapes(), &left);
             let margin = st.json("cnc_craft_stock_options").and_then(|v| v.get("margin").and_then(Value::as_f64)).filter(|m| m.is_finite() && *m >= 0.0).unwrap_or(2.0);
             let clear = |mem: &[&Value]| 2.0 * mem.iter().map(|s| crate::dupwin::tool_radius(&st, &mode, s)).fold(0.0, f64::max) + margin;

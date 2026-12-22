@@ -68,6 +68,7 @@ static PICS: &[(&str, Pic)] = &[
     ("rough", Pic::Art(164.0, include_str!("hbart/rough.svg"), &[(160.0, 144.0, "c3d.rough"), (480.0, 144.0, "c3d.finish")])),
     ("reliefmix", Pic::Art(150.0, include_str!("hbart/reliefmix.svg"), &[(106.7, 130.0, "rmx.mode.add"), (320.0, 130.0, "rmx.mode.max"), (533.3, 130.0, "rmx.mode.cut")])),
     ("formlines", Pic::Art(150.0, include_str!("hbart/formlines.svg"), &[(80.0, 134.0, "rmx.f.railName"), (240.0, 134.0, "rmx.f.twoName"), (400.0, 134.0, "rmx.f.columnName"), (560.0, 134.0, "rmx.f.bowlName")])),
+    ("millaser", Pic::Art(150.0, include_str!("hbart/millaser.svg"), &[(150.0, 134.0, "lst.step1"), (490.0, 134.0, "lst.step2")])),
     ("twosided", Pic::Art(150.0, include_str!("hbart/twosided.svg"), &[(108.0, 130.0, "two.front"), (532.0, 130.0, "two.back")])),
     ("rotary", Pic::Art(142.0, include_str!("hbart/rotary.svg"), &[])),
     ("lathe", Pic::Art(156.0, include_str!("hbart/lathe.svg"), &[])),

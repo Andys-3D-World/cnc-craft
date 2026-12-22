@@ -313,7 +313,7 @@ impl App {
 
     /// Text über einem Bett ohne Zeichen: Name · Art · n Teile (bed_label)
     fn grid_label(&self, i: usize, n: usize) -> String {
-        let mode = self.project.bed_mode(i).to_string();
+        let mode = self.project.machine_mode(i).to_string();
         let count = if n == 1 { self.tx.t("bed.part1") } else { self.tx.tv("bed.parts", &[("n", n.to_string())]) };
         format!("{} · {} · {count}", self.bed_label(i), self.tx.t(&format!("mode.{mode}")))
     }
@@ -346,7 +346,7 @@ impl App {
             if done {
                 x = p.text(pos2(x, base.y), Align2::LEFT_BOTTOM, "✓ ", f.clone(), c).max.x;
             }
-            let icon = crate::shell::mode_icon(self.project.bed_mode(i));
+            let icon = crate::shell::mode_icon(self.project.machine_mode(i));
             self.icons.paint(ctx, p, icon, Rect::from_min_size(pos2(x, base.y - 11.0), Vec2::splat(10.0)), c);
             // erst ganz (Name · Art · Teile), dann nur der Name, dann gekürzt mit „…“
             let left = base.x + room - (x + 14.0);

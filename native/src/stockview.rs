@@ -41,7 +41,7 @@ thread_local! {
 impl App {
     /// unter den Formen malen (shell.rs canvas)
     pub(crate) fn stock_overlay(&self, ctx: &egui::Context, p: &egui::Painter, vr: Rect) {
-        let mode = self.project.bed_mode(self.project.active);
+        let mode = self.project.machine_mode(self.project.active);
         if !matches!(mode, "mill" | "laser" | "plasma") {
             return;
         }

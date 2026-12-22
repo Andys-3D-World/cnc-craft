@@ -37,6 +37,8 @@ pub struct Layers {
     /// Kennung an der Form → Stelle in der Liste
     ids: HashMap<String, usize>,
     active: usize,
+    /// Fräs-Bett in Schritt 2 (laserstep.rs): nur die Formen für den Laser tragen Ebenen-Farben
+    pub step2: bool,
 }
 
 /// `#rgb` / `#rrggbb` → Farbe
@@ -63,7 +65,7 @@ impl Layers {
         ids.extend(moved);
         let fill = |l: &Value| matches!(l.get("mode").and_then(Value::as_str), Some("fill" | "fill+line"));
         let list: Vec<_> = layers.iter().map(|l| (css(l.get("color")).unwrap_or(LASER_DEFAULT), fill(l))).collect();
-        Layers { active: active.filter(|&a| a < list.len()).unwrap_or(0), list, ids }
+        Layers { active: active.filter(|&a| a < list.len()).unwrap_or(0), list, ids, step2: false }
     }
 
     /// Ebene einer Form (layerForShape)
@@ -94,8 +96,10 @@ impl LineLook {
             return SKETCH;
         }
         match self {
+            Self::Mode if crate::laserstep::flag(s) => crate::laserstep::COLOR,
+            Self::Laser(l) if crate::laserstep::not_here(l.step2, "laser", s) => SKETCH,
             Self::Mode => mode_color(s.get("millingMode").and_then(Value::as_str).unwrap_or("")),
-            Self::Laser(_) | Self::Lathe(_) if truthy(s.get("noMill")) => SKETCH,
+            Self::Lathe(_) if truthy(s.get("noMill")) => SKETCH,
             Self::Lathe(c) => *c,
             Self::Laser(l) => l.of(s).map_or(LASER_DEFAULT, |i| l.list[i].0),
         }
@@ -113,7 +117,7 @@ impl LineLook {
         let Self::Laser(l) = self else { return out };
         let mut per: Vec<Vec<[f32; 2]>> = vec![Vec::new(); l.list.len()];
         for s in shapes {
-            let skip = !crate::drawlayers::made(s) || is_keep_out(s) || truthy(s.get("noMill")) || s.get("type").and_then(Value::as_str) == Some("image");
+            let skip = !crate::drawlayers::made(s) || is_keep_out(s) || crate::laserstep::not_here(l.step2, "laser", s) || s.get("type").and_then(Value::as_str) == Some("image");
             let Some(i) = l.of(s).filter(|&i| !skip && l.list[i].1) else { continue };
             for p in shape_to_paths(s).iter().filter(|p| p.closed) {
                 let pts: Vec<[f32; 2]> = p.pts.iter().filter(|q| q.x.is_finite() && q.y.is_finite()).map(|q| [q.x as f32, q.y as f32]).collect();
@@ -159,7 +163,7 @@ impl crate::App {
         match self.project.bed_mode(self.project.active) {
             "laser" => {
                 let (layers, active, renamed) = crate::gcode::Job { project: &self.project, settings: &st, tx: &self.tx, grbl: None }.laser_layers();
-                LineLook::Laser(Layers::new(&layers, active, &renamed))
+                LineLook::Laser(Layers { step2: self.project.laser_step(), ..Layers::new(&layers, active, &renamed) })
             }
             "lathe" => LineLook::lathe(self.a2.light),
             _ => LineLook::Mode,

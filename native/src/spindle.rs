@@ -372,6 +372,12 @@ impl App {
         }
     }
 
+    /// Spindel der Fräse aus, auch in Schritt 2 (laserstepui.rs), wo dieser Reiter den Laser zeigt
+    pub(crate) fn mill_off_lines(&mut self) -> Vec<String> {
+        self.sp_load();
+        off_lines(self.b3.sp.mill.m8)
+    }
+
     fn spindle_running(&self) -> bool {
         match self.acc() {
             Some(a) if self.grbl() => a.contains('S') || a.contains('C'),
@@ -443,6 +449,11 @@ impl App {
             self.log(self.tx.t("m.unlockFirst"));
             return;
         }
+        // Im Laser-Modus wäre „Spindel an“ ein Strahl, der im Stand mit voller Leistung brennt
+        if self.grbl() && self.mode() == "mill" && crate::laserstep::tool_now(&self.link.settings) == crate::laserstep::Tool::Laser {
+            self.log(self.tx.t("lst.no.spindle"));
+            return;
+        }
         let mut rpm = pf_or(&self.b3.sp.rpm, 0.0).round();
         let max = self.max_spindle();
         if rpm <= 0.0 || rpm.is_nan() {
@@ -501,6 +512,11 @@ impl App {
         let st = self.link.watch.snap().state;
         if !st.is_empty() && st != "Idle" {
             self.log(self.tx.tv("m.jogNotIdle", &[("s", st)]));
+            return;
+        }
+        // Fräs-Bett in Schritt 2: Ohne Laser-Modus ginge der Schuss an die Spindel, sie liefe an
+        if what == Fire::Laser && self.project.laser_step() && crate::laserstep::tool_now(&self.link.settings) != crate::laserstep::Tool::Laser {
+            self.log(self.tx.t("lst.no.fire"));
             return;
         }
         if lines.is_empty() {

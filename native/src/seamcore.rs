@@ -755,7 +755,7 @@ pub fn apply_pieces(p: &mut Project, id: &str, list: Vec<(String, Vec<Value>)>) 
     let a = p.active;
     let own = p.bed_entry(a).and_then(|b| b.get("name")).and_then(Value::as_str).filter(|n| !n.is_empty()).map(|n| cut16(n, 30));
     let prefix = own.map(|n| format!("{n} ")).unwrap_or_default();
-    let mode = p.bed_mode(a).to_string();
+    let mode = p.machine_mode(a).to_string();
     let n = list.len();
     let names: Vec<String> = list.iter().map(|(n, _)| n.clone()).collect();
     for (name, mut shapes) in list {

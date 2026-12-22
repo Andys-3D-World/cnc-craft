@@ -664,6 +664,10 @@ pub fn thickness(mode: &str, plate_thick: f64, shapes: &[&Value]) -> f64 {
     }
 }
 fn depth_of(s: &Value) -> f64 {
+    // der Laser schneidet hier nichts aus
+    if crate::laserstep::flag(s) {
+        return 0.0;
+    }
     let n = crate::jobtext::js_number(s.get("millingDepth"));
     if n.is_finite() { n } else { 0.0 }
 }
@@ -700,7 +704,7 @@ pub fn build_scene(mode: &str, bed: [f64; 2], shapes: &[Value], sel: &std::colle
         } else if on {
             [0x34, 0xd1, 0x7b]
         } else {
-            let c = project::mode_color(mode_s);
+            let c = if crate::laserstep::flag(s) { crate::laserstep::COLOR } else { project::mode_color(mode_s) };
             [c[0], c[1], c[2]]
         };
         let ps = crate::shapes::shape_to_paths(s);
@@ -723,7 +727,7 @@ impl App {
     }
 
     fn d3_allowed(&self) -> bool {
-        let mode = self.project.bed_mode(self.project.active).to_string();
+        let mode = self.project.machine_mode(self.project.active).to_string();
         can_show(&mode, crate::gcodesteps::Rotary::load(&Settings::load()).on)
     }
 
@@ -755,7 +759,7 @@ impl App {
         if !self.d3_on() {
             return;
         }
-        let mode = self.project.bed_mode(self.project.active).to_string();
+        let mode = self.project.machine_mode(self.project.active).to_string();
         if mode == "lathe" {
             self.d3_close();
             return;
@@ -789,7 +793,7 @@ impl App {
             return vec![];
         }
         let shapes = self.project.shapes();
-        self.ed.sel.iter().copied().filter(|&i| shapes.get(i).is_some_and(|s| !project::is_keep_out(s) && s.get("type").and_then(Value::as_str) != Some("image"))).collect()
+        self.ed.sel.iter().copied().filter(|&i| shapes.get(i).is_some_and(|s| !project::is_keep_out(s) && !crate::laserstep::flag(s) && s.get("type").and_then(Value::as_str) != Some("image"))).collect()
     }
 
     /// nach View::ui: Leiste (oben / 3D / vorn), Hinweis und Tiefen-Griff. true = die Maus gehört gerade dem 3D

@@ -14,6 +14,8 @@
 //!    `{"lathe": 0.7}` (3D, Stelle 0 … 1), `{"menu": "edit"}`, `{"manual": "boxkit"}` (Seite des Handbuchs), `{"window": "cost"}` oder
 //!    `"jobcheck"`,
 //!    `{"none": true}` (nichts ausgewählt)
+//!  - `{"byLaser": [2, 3], "step": 2, "panel": [1, 1], "sim": true}` Fräsen + Laser: Formen für den Laser, gezeigter Schritt,
+//!    Reiter rechts (Seite, Unter-Reiter), Simulation
 //!
 //! Hier wird nie verbunden, gesendet oder gestartet.
 use crate::App;
@@ -128,6 +130,19 @@ impl App {
         } else if let Some(at) = s["lathe"].as_f64() {
             self.lathe_open();
             self.lathe.look(at);
+        } else if let Some(l) = s["byLaser"].as_array() {
+            self.ed.sel = l.iter().filter_map(Value::as_u64).map(|i| i as usize).collect();
+            self.rp_change(|shapes, sel, _| {
+                crate::laserstep::mark(shapes, sel, true);
+            });
+            self.project.set_laser_step(s["step"] == 2);
+            if let (Some(a), Some(b)) = (s["panel"][0].as_u64(), s["panel"][1].as_u64()) {
+                self.st.rp_tab = (a as usize).min(2);
+                self.st.rp_sub[self.st.rp_tab] = (b as usize).min(2);
+            }
+            if s["sim"] == true {
+                self.simulate_gcode();
+            }
         } else if s["menu"].is_string() {
             MENU.store(true, Ordering::Relaxed);
         } else if s["none"].is_boolean() {

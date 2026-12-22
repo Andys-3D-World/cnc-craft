@@ -787,7 +787,7 @@ pub(crate) mod tests {
             (a, b)
         }
         pub(crate) fn job(&mut self, text: &str) {
-            let inp = crate::run::LoadIn { text, name: "x", mode: "mill", print: String::new(), s_max: 1000.0, spin: Default::default(), rotary: false };
+            let inp = crate::run::LoadIn { text, name: "x", mode: "mill", print: String::new(), s_max: 1000.0, spin: Default::default(), rotary: false, step: 0 };
             assert!(self.app.runner.load(&mut self.app.link, inp, &self.app.tx).1.is_some());
             let j = self.app.runner.job.as_ref().unwrap();
             self.app.runner.started = Some(j.id);

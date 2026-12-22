@@ -311,7 +311,8 @@ pub fn run(i: &Input, stop: &AtomicBool, done: &AtomicU32) -> Option<Report> {
     let bed = match rot {
         Some(_) => skip("bed", "jc.skip.rotary"),
         None => {
-            let b = &p.bounds;
+            // Laser-Kopf neben der Spindel: im Bett bleiben muss die Maschine, nicht der Laserpunkt
+            let b = &crate::laserstep::spindle_bounds(&p.bounds, &i.text);
             let out = b.iter().all(|v| v.is_finite()) && crate::simtab::out_of_bed(b, i.bed);
             let n = vec![("x0", mm(b[0])), ("x1", mm(b[3])), ("y0", mm(b[1])), ("y1", mm(b[4])), ("w", mm(i.bed[0])), ("h", mm(i.bed[1]))];
             item("bed", State::Warn, if out { vec![key("jc.bed.out", n)] } else { vec![] })

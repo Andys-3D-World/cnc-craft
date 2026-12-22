@@ -275,7 +275,7 @@ pub fn date_text(secs: u64, lang: &str) -> String {
 /// Formen der gezeigten Seite mit umgehängten Kennungen (state.shapes der App) und die Listen dazu
 fn shown_list(p: &Project, st: &Settings, tx: &Texts) -> (crate::gcode::Libraries, Vec<Value>) {
     let lib = Job { project: p, settings: st, tx, grbl: None }.libraries();
-    let list = lib.bed.iter().filter(|s| crate::drawlayers::made(s)).cloned().collect();
+    let list = lib.bed.iter().filter(|s| crate::drawlayers::made(s) && crate::laserstep::here(p, s) && (p.laser_step() || !crate::laserstep::flag(s))).cloned().collect();
     (lib, list)
 }
 
@@ -526,7 +526,7 @@ pub fn sheet_data_with(p: &Project, st: &Settings, tx: &Texts, loaded: Option<Lo
     let machine = m.settings.map(|s| (s, m.firmware));
     let (opts, source) = motion(st, machine);
     let info = program_info(&lines, &zones, None, &opts, tx);
-    let (sw, sh, thick) = stock(st, &mode, p.active, p.bed);
+    let (sw, sh, thick) = stock(st, p.machine_mode(p.active), p.active, p.bed);
     let deep = 0f64.max(-info.prog.cut_min_z).max(info.skin_stock);
     if two.is_none() {
         warnings.extend(limit_report(&lines, m, tx));

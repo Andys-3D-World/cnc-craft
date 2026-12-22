@@ -209,7 +209,8 @@ pub fn build(shapes: &[Value], mode: &str, layers: &[Value], active: Option<usiz
     let mut b = Built::default();
     let mut groups: Vec<(String, [u8; 4], Vec<Vec<[f64; 2]>>)> = Vec::new();
     for s in shapes.iter().filter(|s| !not_shown(s)) {
-        let lk = look(s, mode, layers, active, m);
+        // Fräsen + Laser: was der Laser macht, sieht in beiden Schritten gelasert aus
+        let lk = look(s, if crate::laserstep::flag(s) { "laser" } else { mode }, layers, active, m);
         if lk.w <= 0.0 && lk.fill.is_none() {
             continue;
         }
@@ -298,8 +299,8 @@ impl crate::App {
     /// Zeichnung im Material-Aussehen (None = normale Ansicht)
     pub(crate) fn mat_build(&self) -> Option<Built> {
         let m = self.mat_now()?;
-        let mode = self.project.bed_mode(self.project.active);
-        let (layers, active) = if mode == "laser" {
+        let mode = self.project.machine_mode(self.project.active);
+        let (layers, active) = if mode == "laser" || self.project.shapes().iter().any(crate::laserstep::flag) {
             let st = crate::settings::Settings::load();
             let lib = crate::gcode::Job { project: &self.project, settings: &st, tx: &self.tx, grbl: None }.libraries();
             (lib.layers, lib.layer)

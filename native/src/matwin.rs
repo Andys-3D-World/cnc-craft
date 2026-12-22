@@ -342,7 +342,7 @@ impl App {
     }
 
     fn mat_apply(&mut self, confirmed: bool) {
-        let mode = self.project.bed_mode(self.project.active).to_string();
+        let mode = self.project.machine_mode(self.project.active).to_string();
         let (bed_i, bed_mm) = (self.project.active, self.project.bed);
         let st = crate::settings::Settings::load();
         let Some(old) = Plate::load(&st, &mode, bed_i, bed_mm) else { return };

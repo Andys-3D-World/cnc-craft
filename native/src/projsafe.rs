@@ -111,7 +111,7 @@ pub fn checksum(p: &Project) -> u64 {
         let l = p.file_order(i);
         l.len().hash(&mut h);
         l.iter().for_each(|s| mix(s, &mut h));
-        p.bed_mode(i).hash(&mut h);
+        p.machine_mode(i).hash(&mut h);
         for (k, v) in p.bed_entry(i).and_then(Value::as_object).into_iter().flatten() {
             let plain = v == &Value::Bool(false) || v.as_str() == Some("") || v.is_null();
             if !plain && !k.starts_with("__native") && k != "n" && k != "mode" {

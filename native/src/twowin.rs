@@ -524,7 +524,7 @@ impl App {
 
     /// Setup nur, wenn Zweiseitig gilt (activeSetup: Fräse, keine Drehachse)
     pub(crate) fn two_active(&self) -> Option<Setup> {
-        let mill = self.project.bed_mode(self.project.active) == "mill";
+        let mill = self.project.machine_mode(self.project.active) == "mill";
         let rot = crate::gcodesteps::Rotary::load(&crate::settings::Settings::load()).on;
         bed_setup(&self.project).filter(|s| s.on && mill && !rot)
     }

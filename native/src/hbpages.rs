@@ -88,6 +88,7 @@ pub const CHAPTERS: &[Chapter] = &[
             p("relief", ""),
             p("reliefmix", "reliefMix"),
             p("twosided", ""),
+            p("millaser", ""),
             p("surface", "surface"),
             p("laser", ""),
             p("engrave", ""),

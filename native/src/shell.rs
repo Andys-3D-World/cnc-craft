@@ -1179,7 +1179,7 @@ impl App {
         // .machine-switch / .job-bar: 8 Rand links und rechts
         let inner = Rect::from_min_max(pos2(r.min.x + 8.0, r.min.y), pos2(r.max.x - 8.0, r.max.y));
         // Maschinen-Umschalter (Art des aktiven Betts; wechseln stellt die dazu gemerkte Maschine ein – mwizwin.rs)
-        let mode = self.project.bed_mode(self.project.active).to_string();
+        let mode = self.project.machine_mode(self.project.active).to_string();
         let bw = (inner.width() - 16.0) / 5.0;
         for (i, m) in MODES.iter().enumerate() {
             let br = Rect::from_min_size(pos2(inner.min.x + i as f32 * (bw + 4.0), r.min.y + 6.0), vec2(bw, 36.0));
@@ -1279,6 +1279,8 @@ impl App {
         }
         // andere Maschinen, die gerade arbeiten: je eine Zeile mit eigenem Stopp (slots.rs). Keine = alles wie immer
         let y = y + self.bg_strip(ui, pos2(inner.min.x, y + 62.0), inner.width());
+        // Fräsen + Laser: die zwei Schritte (laserstepui.rs). Ohne Formen für den Laser fehlt die Zeile
+        let y = y + self.step_strip(ui, pos2(inner.min.x, y + 62.0), inner.width());
         // Reiter
         p.line_segment([pos2(r.min.x, y + 65.5), pos2(r.max.x, y + 65.5)], Stroke::new(1.0, BORDER));
         let ty = y + 66.0;
@@ -1509,9 +1511,15 @@ impl App {
         if self.ed.sel.is_empty() {
             return;
         }
+        // Fräs-Bett: macht das der Laser in Schritt 2? (laserstepui.rs)
+        let by_laser = self.step_check(ui);
         // ein Bild: Einstellungen der Bildgravur (imgwin.rs)
         if self.image_selected() {
             self.image_section(ui);
+            return;
+        }
+        if by_laser && !self.project.laser_step() {
+            crate::rpjob::hint(ui, &self.tx.t("lst.setThere"));
             return;
         }
         // Werkzeug, Bahn-Korrektur und Fräs-Werte bzw. Plasma-Knöpfe (rpanel.rs)

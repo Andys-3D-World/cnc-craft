@@ -56,10 +56,10 @@ impl App {
         }
         let mode = self.project.bed_mode(self.project.active).to_string();
         let spin = if mode == "mill" { spindlestart::stored(st.get(spindlestart::KEY).as_deref()) } else { spindlestart::Setting::default() };
-        let name = self.two_design_label();
+        let name = self.step_label(self.two_design_label());
         let print = crate::jobstale::print_of(&self.project, &st);
         let first = made.section_tools.first().and_then(|t| t.as_ref()).map(|t| t.0);
-        let inp = LoadIn { text: &text, name: &name, mode: &mode, print: print.clone(), s_max: gcode::laser_s_max(&st, &self.tx), spin, rotary: crate::gcodesteps::Rotary::load(&st).on };
+        let inp = LoadIn { text: &text, name: &name, mode: &mode, print: print.clone(), s_max: gcode::s_max_now(&self.project, &st, &self.tx, self.link.connected().then_some(&self.link.settings)), spin, rotary: crate::gcodesteps::Rotary::load(&st).on, step: self.step_now() };
         let (out, loaded) = self.runner.load(&mut self.link, inp, &self.tx);
         self.log_all(out);
         if let Some(t) = loaded {
@@ -192,7 +192,7 @@ impl App {
     /// (`cnc_craft_start_checklist` = "0"; wieder an unter Auftrag → Ausgabe → Vor dem Start, jobout.rs).
     fn checklist(&mut self, ctx: &egui::Context) {
         let first = match self.runner.pending.as_ref() {
-            Some(Pending { phase: Phase::Checklist { kind, .. }, job, .. }) if kind == "mill" => self.first_box(ctx, *job),
+            Some(Pending { phase: Phase::Checklist { kind, .. }, job, .. }) if kind.starts_with("mill") => self.first_box(ctx, *job),
             Some(Pending { phase: Phase::Checklist { .. }, .. }) => vec![],
             _ => return,
         };
@@ -241,11 +241,13 @@ impl App {
                 }
                 for (i, item) in items.iter().enumerate() {
                     if let Some(t) = ticks.get_mut(i) {
-                        ui.checkbox(t, plain(&tx.t(&format!("scl.{kind}.{item}"))));
+                        ui.checkbox(t, plain(&tx.t(&run::checklist_key(kind, item))));
                     }
                 }
                 ui.add_space(4.0);
-                ui.checkbox(&mut off, egui::RichText::new(plain(&tx.t("scl.off"))).size(11.0).color(crate::theme::MUTED));
+                if run::checklist_optional(kind) {
+                    ui.checkbox(&mut off, egui::RichText::new(plain(&tx.t("scl.off"))).size(11.0).color(crate::theme::MUTED));
+                }
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     let all = ticks.iter().all(|t| *t) && (ack || !gate.ask());

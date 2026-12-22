@@ -142,12 +142,23 @@ pub struct Loaded {
     pub first_tool: String,
     /// S-Wert bei 100 % beim Laden (Laser-Einstellungen); gilt für Jobs aus der Zeichnung
     pub s_max: f64,
+    /// Fräsen + Laser (laserstep.rs): 1 = Fräsen, der Laser kommt noch; 2 = Lasern; 0 = ein gewöhnlicher Job
+    pub step: u8,
 }
 
 impl Loaded {
     /// Zeichnung seit dem Laden geändert? Ein Job aus einer Datei ist es nie (okToStart der App prüft nur gebaute Jobs)
     pub fn stale(&self, print: &str) -> bool {
         !self.print.is_empty() && self.print != print
+    }
+
+    /// Welche Start-Checkliste (checklist_items)
+    pub fn list_kind(&self) -> &str {
+        match self.step {
+            1 => "millStep",
+            2 => "laserStep",
+            _ => &self.mode,
+        }
     }
 }
 
@@ -164,6 +175,8 @@ pub struct LoadIn<'a> {
     pub spin: spindlestart::Setting,
     /// Drehachse an: keine Prüfung des G-Codes (Z und Bahnen bedeuten dort etwas anderes, wie warn_if_suspicious)
     pub rotary: bool,
+    /// Fräsen + Laser: Loaded::step
+    pub step: u8,
 }
 
 /// Der Kommentar vor einem Schleppmesser, wie er im G-Code steht: dort ist die Spindel mit Absicht aus (gcodelint.rs)
@@ -408,6 +421,10 @@ pub fn before_limits(f: &Facts, tx: &Texts) -> Verdict {
     if grbl && f.state.split(':').next() != Some("Idle") {
         return no(tx.tv("nat.run.notIdle", &[("s", state_name(f.state, tx))]));
     }
+    // Schritt 2 „Lasern“ an der Fräse: nur, wo sich der Laser-Modus prüfen lässt
+    if job.step == 2 && !grbl {
+        return no(tx.t("lst.no.grbl"));
+    }
     // Marlin/Ruida/K40: nichts zu lesen – die Regeln danach gleich (ohne Einstellungen)
     let empty = HashMap::new();
     let settings = match f.settings {
@@ -417,6 +434,12 @@ pub fn before_limits(f: &Facts, tx: &Texts) -> Verdict {
     };
     if grbl && laser_mode_refused(&job.mode, settings.get("$32").map(String::as_str), &job.lines) {
         return no(tx.t("stream.laserModeMill"));
+    }
+    if job.step == 2 {
+        if let Some((k, board, max)) = crate::laserstep::refused(settings, job.s_max) {
+            let n = crate::jsmath::js_num;
+            return no(tx.tv(k, &[("board", n(board)), ("job", n(max))]));
+        }
     }
     if grbl && f.firmware.is_some_and(|w| w.starts_with("FluidNC")) {
         if let Some(why) = fluid_laser(job, settings, tx) {
@@ -525,14 +548,32 @@ pub fn checklist_items(kind: &str) -> &'static [&'static str] {
         "mill" => &["clamp", "zero", "tool", "clear", "dust"],
         "laser" => &["focus", "air", "fume", "lid", "material"],
         "plasma" => &["ground", "air", "fire"],
+        // Fräsen + Laser: beide Werkzeuge sitzen an der Maschine, das andere muss aus und aus dem Weg sein
+        "millStep" => &["laserAway", "clamp", "zero", "tool", "clear", "dust"],
+        "laserStep" => &["spindleOff", "goggles", "focus", "air", "fume", "material"],
         _ => &[],
     }
+}
+
+/// Text-Schlüssel eines Punkts: Die beiden Schritte haben eigene Punkte und sonst die der Fräse bzw. des Lasers
+pub fn checklist_key(kind: &str, item: &str) -> String {
+    match (kind, item) {
+        (_, "laserAway" | "spindleOff" | "goggles") => format!("scl.step.{item}"),
+        ("millStep", _) => format!("scl.mill.{item}"),
+        ("laserStep", _) => format!("scl.laser.{item}"),
+        _ => format!("scl.{kind}.{item}"),
+    }
+}
+
+/// Lässt sich die Liste abschalten? Zwischen Fräsen und Lasern nicht: Dort wird jedes Mal umgebaut
+pub fn checklist_optional(kind: &str) -> bool {
+    !matches!(kind, "millStep" | "laserStep")
 }
 
 /// Liste zeigen? Nur mit Punkten für diese Art und wenn die Einstellung nicht "0" ist (on_value in startlist.rs)
 pub fn checklist(kind: &str, setting: Option<&str>) -> Option<&'static [&'static str]> {
     let items = checklist_items(kind);
-    (!items.is_empty() && setting != Some("0")).then_some(items)
+    (!items.is_empty() && (setting != Some("0") || !checklist_optional(kind))).then_some(items)
 }
 
 // ------------------------------------------------------------------ der Ablauf
@@ -937,7 +978,7 @@ impl Runner {
         marks.extend(lines.iter().enumerate().filter_map(|(i, l)| Some((i, tool_stop(l)?))));
         marks.sort_by_key(|m| m.0);
         let first_tool = first_tool_of(&text);
-        self.job = Some(Loaded { id: self.next, name: inp.name.to_string(), mode: inp.mode.to_string(), lines, send, print: inp.print, spin: inp.spin, origin, marks, first_tool, s_max: inp.s_max });
+        self.job = Some(Loaded { id: self.next, name: inp.name.to_string(), mode: inp.mode.to_string(), lines, send, print: inp.print, spin: inp.spin, origin, marks, first_tool, s_max: inp.s_max, step: inp.step });
         (out, Some(text))
     }
 
@@ -1138,9 +1179,9 @@ impl Runner {
     fn ask_list(&mut self, link: &mut Link, p: Pending, print: &str, tx: &Texts) -> Vec<String> {
         let Some(job) = self.job.as_ref().filter(|j| j.id == p.job) else { return vec![tx.t("scl.cancelled")] };
         let moves = matches!(p.to, crate::sdcard::To::Machine | crate::sdcard::To::CardRun);
-        match checklist(&job.mode, p.checklist.as_deref()).filter(|_| p.from == 0 && moves) {
+        match checklist(job.list_kind(), p.checklist.as_deref()).filter(|_| p.from == 0 && moves) {
             Some(items) => {
-                let phase = Phase::Checklist { kind: job.mode.clone(), ticks: vec![false; items.len()] };
+                let phase = Phase::Checklist { kind: job.list_kind().to_string(), ticks: vec![false; items.len()] };
                 self.pending = Some(Pending { phase, ..p });
                 vec![]
             }
@@ -1399,7 +1440,7 @@ mod tests {
     }
     fn job(mode: &str, text: &str) -> Loaded {
         let l = job_lines(text);
-        Loaded { id: 1, name: "x".into(), mode: mode.into(), send: Arc::new(l.clone()), lines: Arc::new(l), print: "p".into(), spin: Default::default(), first_tool: String::new(), origin: None, marks: vec![], s_max: 1000.0 }
+        Loaded { id: 1, name: "x".into(), mode: mode.into(), send: Arc::new(l.clone()), lines: Arc::new(l), print: "p".into(), spin: Default::default(), first_tool: String::new(), origin: None, marks: vec![], s_max: 1000.0, step: 0 }
     }
     fn settings(kv: &[(&str, &str)]) -> HashMap<String, String> {
         kv.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
@@ -1476,6 +1517,51 @@ mod tests {
         assert_eq!(before_limits(&facts(&j, None), &tx), Verdict::Go);
         // 8 Laser-Modus an der Fräse
         assert_eq!(refused(before_limits(&facts(&j, Some(&laser_on)), &tx)), tx.t("stream.laserModeMill"));
+    }
+
+    /// Fräsen + Laser, Schritt 2: nur wenn die Steuerung den Laser-Modus und denselben S-Höchstwert meldet
+    #[test]
+    fn laser_step_on_a_router_needs_a_confirmed_laser_mode() {
+        const G: &str = "G21\nG90\nM4 S0\nG0 X1\nG1 X5 S200 F1000\nM5";
+        for (l, _) in LANGS {
+            let tx = Texts::new(l);
+            let j = Loaded { step: 2, ..job("laser", G) };
+            let go = |fw: &str, kv: &[(&str, &str)]| before_limits(&Facts { firmware: Some(fw), ..facts(&j, Some(&settings(kv))) }, &tx);
+            for fw in ["GRBL 1.1h", "grblHAL 1.1f", "FluidNC v4.0.3"] {
+                assert_eq!(go(fw, &[("$32", "1"), ("$30", "1000")]), Verdict::Go, "{fw}");
+                let why = refused(go(fw, &[("$32", "0"), ("$30", "1000")]));
+                assert_eq!(why, tx.t("lst.no.mode"), "{fw}");
+                assert_eq!(refused(go(fw, &[("$30", "1000")])), tx.t("lst.no.unknown"));
+                let why = refused(go(fw, &[("$32", "1"), ("$30", "24000")]));
+                assert!(why.contains("24000") && why.contains("1000") && !why.contains('{'), "{why}");
+            }
+            // Marlin, Ruida, K40: dort lässt sich der Laser-Modus nicht prüfen
+            for p in ["marlin", "ruida", "k40"] {
+                let f = Facts { firmware: Some("Marlin 2.1"), protocol: p, ..facts(&j, None) };
+                assert_eq!(refused(before_limits(&f, &tx)), tx.t("lst.no.grbl"), "{p}");
+            }
+            // Schritt 1 ist ein gewöhnlicher Fräs-Job: mit Laser-Modus startet er nicht
+            let m = Loaded { step: 1, ..job("mill", G) };
+            assert_eq!(refused(before_limits(&facts(&m, Some(&settings(&[("$32", "1")]))), &tx)), tx.t("stream.laserModeMill"));
+        }
+    }
+
+    /// Die Liste zwischen Fräsen und Lasern kommt immer, auch wenn sie sonst abgeschaltet ist
+    #[test]
+    fn step_checklists_cannot_be_switched_off() {
+        for (step, kind, own) in [(1, "millStep", "laserAway"), (2, "laserStep", "spindleOff")] {
+            let j = Loaded { step, ..job(if step == 1 { "mill" } else { "laser" }, "G0 X1") };
+            assert_eq!(j.list_kind(), kind);
+            let items = checklist(kind, Some("0")).unwrap();
+            assert_eq!((items.len(), items[0]), (6, own));
+            for (l, _) in LANGS {
+                let tx = Texts::new(l);
+                assert!(tx.has_key(&format!("scl.title.{kind}")));
+                assert!(items.iter().all(|i| tx.has_key(&checklist_key(kind, i))), "{l}");
+            }
+        }
+        assert_eq!(job("mill", "G0 X1").list_kind(), "mill");
+        assert_eq!(checklist_key("mill", "tool"), "scl.mill.tool");
     }
 
     /// FluidNC mit mehreren Spindeln: Laser-Job nur, wenn ein Laser aktiv ist und S bei 100 % passt
@@ -1671,7 +1757,7 @@ mod tests {
         let tx = en();
         let mut link = Link::default();
         let mut r = Runner::default();
-        let inp = |t| LoadIn { text: t, name: "x", mode: "mill", print: "p".into(), s_max: 1000.0, spin: spindlestart::Setting::default(), rotary: false };
+        let inp = |t| LoadIn { text: t, name: "x", mode: "mill", print: "p".into(), s_max: 1000.0, spin: spindlestart::Setting::default(), rotary: false, step: 0 };
         let (out, text) = r.load(&mut link, inp("G21 G90\nG0 Z10\nG98 G81 X5 Y6 Z-3 R2 F100\nG80"), &tx);
         assert!(text.is_some() && r.job.is_some(), "{out:?}");
         // die Prüfung meldet den Zyklus (Eilfahrt ins Material) – nur ein Hinweis; geladen, Zyklus umgewandelt
@@ -1811,7 +1897,7 @@ mod tests {
         link.attach(rd, wr);
         let mut r = Runner::default();
         frames(&mut r, &mut link, &tx, &|_, l| l.state == "Idle" && l.firmware.is_some() && l.wpos.is_some());
-        let inp = LoadIn { text: JOB, name: "x", mode: "mill", print: "p".into(), s_max: 1000.0, spin: spindlestart::Setting::default(), rotary: false };
+        let inp = LoadIn { text: JOB, name: "x", mode: "mill", print: "p".into(), s_max: 1000.0, spin: spindlestart::Setting::default(), rotary: false, step: 0 };
         assert!(r.load(&mut link, inp, &tx).1.is_some());
         assert!(r.click(&mut link, "p", None, Instant::now(), &tx).is_empty());
         let out = frames(&mut r, &mut link, &tx, &|r, _| !r.busy());
@@ -1839,7 +1925,7 @@ mod tests {
         frames(&mut r, &mut link, &tx, &|_, l| l.state == "Idle" && l.firmware.is_some() && l.wpos.is_some());
         let job_sent = || got.lock().unwrap().iter().any(|l| l.starts_with("G0 X10"));
         let read = || got.lock().unwrap().iter().any(|l| l == "$$");
-        let inp = LoadIn { text: JOB, name: "x", mode: "lathe", print: "p".into(), s_max: 1000.0, spin: spindlestart::Setting::default(), rotary: false };
+        let inp = LoadIn { text: JOB, name: "x", mode: "lathe", print: "p".into(), s_max: 1000.0, spin: spindlestart::Setting::default(), rotary: false, step: 0 };
         assert!(r.load(&mut link, inp, &tx).1.is_some());
         // Klick: nur die Frage
         assert!(r.click(&mut link, "p", None, Instant::now(), &tx).is_empty());
@@ -1878,7 +1964,7 @@ mod tests {
         let job_sent = || got.lock().unwrap().iter().any(|l| l.starts_with("G0 X10"));
 
         // Laden schickt nichts
-        let inp = LoadIn { text: JOB, name: "x", mode: "mill", print: "p".into(), s_max: 1000.0, spin: spindlestart::Setting::default(), rotary: false };
+        let inp = LoadIn { text: JOB, name: "x", mode: "mill", print: "p".into(), s_max: 1000.0, spin: spindlestart::Setting::default(), rotary: false, step: 0 };
         let (out, text) = r.load(&mut link, inp, &tx);
         assert!(text.is_some(), "{out:?}");
         std::thread::sleep(Duration::from_millis(100));
@@ -1962,7 +2048,7 @@ mod tests {
         let mut r = Runner::default();
         frames(&mut r, &mut link, &tx, &|_, l| l.state == "Idle" && l.firmware.is_some() && l.wpos.is_some());
         link.watch.note_manual_line("G55");
-        let inp = LoadIn { text: JOB, name: "x", mode: "mill", print: "p".into(), s_max: 1000.0, spin: spindlestart::Setting::default(), rotary: false };
+        let inp = LoadIn { text: JOB, name: "x", mode: "mill", print: "p".into(), s_max: 1000.0, spin: spindlestart::Setting::default(), rotary: false, step: 0 };
         assert!(r.load(&mut link, inp, &tx).1.is_some());
         assert!(r.click(&mut link, "p", Some("0".into()), Instant::now(), &tx).is_empty());
         let out = frames(&mut r, &mut link, &tx, &|r, l| !r.busy() && l.last_done.is_some());
@@ -1997,7 +2083,7 @@ mod tests {
         let text = "G90 G21\nG0 Z10\nG98 G81 X5 Y6 Z-3 R2 F100\nX15\nG80\nG0 X0 Y0";
         let mut r = Runner::default();
         let mut link = Link::default();
-        let inp = LoadIn { text, name: "x", mode: "mill", print: "p".into(), s_max: 1000.0, spin: spindlestart::Setting::default(), rotary: false };
+        let inp = LoadIn { text, name: "x", mode: "mill", print: "p".into(), s_max: 1000.0, spin: spindlestart::Setting::default(), rotary: false, step: 0 };
         assert!(r.load(&mut link, inp, &tx).1.is_some());
         let job = r.job.clone().unwrap();
         let o = job.origin.clone().expect("expanded");
@@ -2033,7 +2119,7 @@ mod tests {
         link.attach(rd, wr);
         let mut r = Runner::default();
         frames(&mut r, &mut link, &tx, &|_, l| l.state == "Idle" && l.firmware.is_some() && l.wpos.is_some());
-        let inp = LoadIn { text: JOB, name: "x", mode: "mill", print: "p".into(), s_max: 1000.0, spin: spindlestart::Setting::default(), rotary: false };
+        let inp = LoadIn { text: JOB, name: "x", mode: "mill", print: "p".into(), s_max: 1000.0, spin: spindlestart::Setting::default(), rotary: false, step: 0 };
         assert!(r.load(&mut link, inp, &tx).1.is_some());
         // Stopp direkt nach dem Klick: nichts vom Job
         assert!(r.resume_click(&mut link, "p", 5, Instant::now(), &tx).is_empty());
@@ -2059,7 +2145,7 @@ mod tests {
         // Drehbank: nie
         let mut r = Runner::default();
         let mut link = Link::default();
-        let inp = LoadIn { text: JOB, name: "x", mode: "lathe", print: "p".into(), s_max: 1000.0, spin: spindlestart::Setting::default(), rotary: false };
+        let inp = LoadIn { text: JOB, name: "x", mode: "lathe", print: "p".into(), s_max: 1000.0, spin: spindlestart::Setting::default(), rotary: false, step: 0 };
         assert!(r.load(&mut link, inp, &tx).1.is_some());
         assert_eq!(r.resume_click(&mut link, "p", 5, Instant::now(), &tx), vec![tx.t("lathe.noResume")]);
         assert_eq!(r.resume_open(&link, &tx).err(), Some(tx.t("lathe.noResume")));
@@ -2082,7 +2168,7 @@ mod tests {
         link.attach(rd, wr);
         let mut r = Runner::default();
         frames(&mut r, &mut link, &tx, &|_, l| l.state == "Idle" && l.firmware.is_some() && l.wpos.is_some());
-        let inp = LoadIn { text: &g, name: "x", mode: "mill", print: "p".into(), s_max: 1000.0, spin: spindlestart::Setting::default(), rotary: false };
+        let inp = LoadIn { text: &g, name: "x", mode: "mill", print: "p".into(), s_max: 1000.0, spin: spindlestart::Setting::default(), rotary: false, step: 0 };
         assert!(r.load(&mut link, inp, &tx).1.is_some());
         let job = r.job.clone().unwrap();
         assert_eq!(job.marks, vec![(m0, "TOOL CHANGE 2: insert V-bit, diameter 3.0 mm, re-zero Z".to_string())]);
@@ -2130,7 +2216,7 @@ mod tests {
         let mut r = Runner::default();
         let mut link = Link::default();
         let text = "G21 G90\nG1 X1 F100\nM6 T2\nG1 X2\nM0 (Re-measure tool - thermal drift)\nG1 X3\nG1 X4";
-        let inp = LoadIn { text, name: "x", mode: "mill", print: "p".into(), s_max: 1000.0, spin: spindlestart::Setting::default(), rotary: false };
+        let inp = LoadIn { text, name: "x", mode: "mill", print: "p".into(), s_max: 1000.0, spin: spindlestart::Setting::default(), rotary: false, step: 0 };
         assert!(r.load(&mut link, inp, &tx).1.is_some());
         let job = r.job.clone().unwrap();
         assert_eq!(job.marks, vec![(2, "M6 T2".to_string())]);

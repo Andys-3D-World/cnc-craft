@@ -21,6 +21,8 @@ pub struct Project {
     pub active: usize,
     /// die Datei hatte eine passende Bett-Liste: beim Speichern Anzahl und aktives Bett zurückschreiben
     split: bool,
+    /// das aktive Fräs-Bett zeigt Schritt 2 „Lasern“ (laserstep.rs) – nur im Speicher, nie in der Datei
+    step2: bool,
 }
 
 /// Ein Linienstück in Welt-Pixeln mit Farbe (RGBA)
@@ -52,7 +54,7 @@ impl Project {
         data.insert("version".into(), 1.into());
         data.insert("bed".into(), json!({ "w": 300, "h": 300 }));
         data.insert("shapes".into(), json!([]));
-        Project { bed: [300.0, 300.0], data, beds: vec![Vec::new()], active: 0, split: false }
+        Project { bed: [300.0, 300.0], data, beds: vec![Vec::new()], active: 0, split: false, step2: false }
     }
 
     pub fn parse(text: &str) -> Result<Self, LoadError> {
@@ -74,7 +76,7 @@ impl Project {
                 b.shift_remove(BACK_SHOWN);
             }
         }
-        let mut p = Project { bed, data, beds, active, split };
+        let mut p = Project { bed, data, beds, active, split, step2: false };
         crate::drawlayers::restamp(&mut p);
         Ok(p)
     }
@@ -90,6 +92,8 @@ impl Project {
 
     pub fn set_active(&mut self, i: usize) {
         if i < self.beds.len() {
+            // ein anderes Bett zeigt immer zuerst seinen ersten Schritt
+            self.step2 &= i == self.active;
             self.active = i;
         }
     }
@@ -99,8 +103,25 @@ impl Project {
         self.data.get("machineMode").and_then(|m| m.as_str()).filter(|m| MODES.contains(m)).unwrap_or("mill")
     }
 
-    /// Maschinen-Art eines Betts (eigene, sonst die der Datei)
+    /// Als was ein Bett gerade arbeitet: seine Maschinen-Art; ein Fräs-Bett in Schritt 2 (laser_step) arbeitet wie ein Laser
     pub fn bed_mode(&self, i: usize) -> &str {
+        if i == self.active && self.laser_step() { "laser" } else { self.machine_mode(i) }
+    }
+
+    /// Zeigt das aktive Fräs-Bett Schritt 2 „Lasern“?
+    pub fn laser_step(&self) -> bool {
+        self.step2 && self.machine_mode(self.active) == "mill"
+    }
+
+    /// Schritt zeigen (false = 1 Fräsen, true = 2 Lasern); nur an einem Fräs-Bett. true = es hat sich etwas geändert
+    pub fn set_laser_step(&mut self, on: bool) -> bool {
+        let was = self.laser_step();
+        self.step2 = on && self.machine_mode(self.active) == "mill";
+        self.laser_step() != was
+    }
+
+    /// Maschinen-Art eines Betts (eigene, sonst die der Datei) – unabhängig vom gezeigten Schritt: Maschine, Platte, Datei
+    pub fn machine_mode(&self, i: usize) -> &str {
         self.bed_entry(i).and_then(|b| b.get("mode")).and_then(|m| m.as_str()).filter(|m| MODES.contains(m)).unwrap_or_else(|| self.file_mode())
     }
 
@@ -123,7 +144,7 @@ impl Project {
                 let name = e.and_then(|b| b.get("name")).and_then(|v| v.as_str()).unwrap_or("").chars().take(40).collect();
                 let n = self.beds[i].iter().filter(|s| !on_back(s)).count();
                 let done = e.and_then(|b| b.get("done")).and_then(|v| v.as_bool()) == Some(true);
-                BedInfo { name, n, mode: self.bed_mode(i).to_string(), done }
+                BedInfo { name, n, mode: self.machine_mode(i).to_string(), done }
             })
             .collect()
     }
@@ -146,7 +167,7 @@ impl Project {
 
     /// neues leeres Bett mit der Art des aktiven (add_bed in src-ui/bedst.rs); gibt seine Nummer
     pub fn add_bed(&mut self) -> usize {
-        let mode = self.bed_mode(self.active).to_string();
+        let mode = self.machine_mode(self.active).to_string();
         self.ensure_bed_list();
         self.beds.push(Vec::new());
         if let Some(Value::Array(list)) = self.data.get_mut("beds") {
@@ -188,6 +209,7 @@ impl Project {
                 list.remove(i);
             }
         }
+        self.step2 &= i != self.active;
         if i < self.active || self.active >= self.beds.len() {
             self.active = self.active.saturating_sub(1);
         }

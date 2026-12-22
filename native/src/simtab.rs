@@ -190,7 +190,10 @@ pub fn build(text: impl Into<Arc<String>>, rot: Option<&simmatview::RotPlan>) ->
     let text = text.into();
     let starts = line_starts(&text);
     let cmd = live::command_lines(&text);
-    let (p, rot) = simmatview::wrap(gcodesim::parse(&text, &options()), rot);
+    let mut p = gcodesim::parse(&text, &options());
+    // Fräse mit Laser-Kopf daneben (laserstep.rs): zeigen, wo der Laserpunkt ist
+    crate::laserstep::show_dot(&mut p, crate::laserstep::note_of(&text));
+    let (p, rot) = simmatview::wrap(p, rot);
     Loaded { text, starts, prog: Arc::new(p), rot, cmd }
 }
 
@@ -1215,8 +1218,10 @@ impl App {
         };
         self.sim.rig.set_tool(kind, tool.as_ref());
         if self.sim.show_machine {
-            let zones = if kind == "mill" { crate::gcode::keep_zones(self.project.shapes()) } else { Vec::new() };
-            self.sim.rig.set_env(kind, self.project.bed, sn.t, &zones);
+            // Schritt 2 „Lasern“ einer Fräse: das Rohteil liegt weiter auf ihrem Tisch, nicht auf Waben
+            let table = if kind == "laser" && self.project.laser_step() { "mill" } else { kind };
+            let zones = if table == "mill" { crate::gcode::keep_zones(self.project.shapes()) } else { Vec::new() };
+            self.sim.rig.set_env(table, self.project.bed, sn.t, &zones);
         }
         // Fräser dreht sich beim Abspielen (gut 1 Umdrehung je Sekunde, nur fürs Auge)
         let t = self.sim.ctx.as_ref().map_or(0.0, |c| c.input(|i| i.time));
@@ -1546,6 +1551,7 @@ impl App {
         let lathe = self.project.bed_mode(self.project.active) == "lathe";
         let pending = self.sim.pending.is_some();
         let prog = self.sim.prog();
+        let text = self.sim.data.as_ref().map_or("", |d| d.text.as_str());
         let rot = self.sim.data.as_ref().and_then(|d| d.rot.as_ref());
         sim_box(ui, &tx.t("sim.info"), "", DIM, |ui| {
             let Some(p) = prog else {
@@ -1573,7 +1579,8 @@ impl App {
             info_row(ui, &tx.t("sim.moves"), &p.t0.len().to_string());
             ui.add(egui::Label::new(RichText::new(tx.t("sim.estNote")).font(theme::font(8.8, W::Regular)).color(DIM)).wrap());
             // Drehen: X ist der Radius und Z läuft ins Minus – das Bett sagt dazu nichts
-            if !lathe && rot.is_none() && out_of_bed(&b, bed) {
+            // Laser-Kopf neben der Spindel: im Bett bleiben muss die Maschine, nicht der Laserpunkt
+            if !lathe && rot.is_none() && out_of_bed(&crate::laserstep::spindle_bounds(&b, text), bed) {
                 ui.add(egui::Label::new(RichText::new(format!("⚠ {}", tx.t("sim.outOfBed"))).font(theme::font(9.6, W::Semi)).color(WARNING)).wrap());
             }
         });
@@ -1659,7 +1666,7 @@ impl App {
         let job = crate::gcode::Job { project: &self.project, settings: st, tx: &self.tx, grbl: None };
         let lib = job.libraries();
         let bed = self.project.active;
-        let raw_plate = st.get(&format!("cnc_craft_stock_{mode}{}", if bed > 0 { format!("_bed{bed}") } else { String::new() }));
+        let raw_plate = st.get(&crate::stockplate::key(self.project.machine_mode(bed), bed));
         let plate = match raw_plate.map(|r| crate::stockgrid::plate_read(&r, 20)) {
             Some(v) if v.get("w").and_then(Value::as_f64).is_some() => {
                 let n = |k: &str| v.get(k).and_then(Value::as_f64).unwrap_or(0.0);
@@ -1684,7 +1691,7 @@ impl App {
             layer_thick: num(layer.and_then(|l| l.get("thickness"))),
             cut_thick: num(cut.and_then(|c| c.get("thickness"))),
             cut_kerf: num(cut.and_then(|c| c.get("kerf"))),
-            s_max: num(lib.laser.get("sMax")),
+            s_max: if mode == "laser" { Some(crate::gcode::s_max_now(&self.project, st, &self.tx, self.link.connected().then_some(&self.link.settings))) } else { num(lib.laser.get("sMax")) },
             look: simmatview::look(st.get("cnc_craft_material_view").as_deref(), mode == "plasma"),
             tool_active: lib.tool,
             tools: lib.tools,

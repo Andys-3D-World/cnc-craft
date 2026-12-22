@@ -75,7 +75,7 @@ pub fn machine_line_text(tx: &crate::texts::Texts, sv: &Value) -> String {
 
 impl App {
     pub(crate) fn cur_mode(&self) -> String {
-        self.project.bed_mode(self.project.active).to_string()
+        self.project.machine_mode(self.project.active).to_string()
     }
 
     fn set_bed_size(&mut self, w: f64, h: f64) {

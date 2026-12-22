@@ -152,7 +152,7 @@ impl App {
             End::Aborted(n) => Some(n),
             _ => return,
         };
-        let Some(job) = self.runner.job.as_ref().filter(|j| j.id == live.job && has_plate(&j.mode) && !j.lines.is_empty()) else { return };
+        let Some(job) = self.runner.job.as_ref().filter(|j| j.id == live.job && has_plate(&j.mode) && !j.lines.is_empty() && j.step != 2) else { return };
         if never_on(&job.lines, up_to, self.link.refused_on) {
             return;
         }

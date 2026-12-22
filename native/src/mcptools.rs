@@ -216,7 +216,7 @@ fn shape_json(v: &Value, points: bool) -> Value {
             m.insert(name.into(), t.into());
         }
     }
-    for (on, name) in [(crate::drawlayers::hidden(v), "hidden"), (crate::drawlayers::frozen(v), "locked"), (crate::drawlayers::off(v), "not_made")] {
+    for (on, name) in [(crate::drawlayers::hidden(v), "hidden"), (crate::drawlayers::frozen(v), "locked"), (crate::drawlayers::off(v), "not_made"), (crate::laserstep::flag(v), "with_laser")] {
         if on {
             m.insert(name.into(), true.into());
         }

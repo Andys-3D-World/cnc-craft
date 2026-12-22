@@ -284,7 +284,7 @@ impl App {
                     d.msg = self.tx.t(&format!("place.why.{why}"));
                     return;
                 }
-                let mode = self.project.bed_mode(self.project.active).to_string();
+                let mode = self.project.machine_mode(self.project.active).to_string();
                 let stock = stock_rect(&st, &mode, self.project.active, self.project.bed);
                 let pos = if from_pos {
                     self.link.mpos.map(|m| XY { x: m[0], y: m[1] })

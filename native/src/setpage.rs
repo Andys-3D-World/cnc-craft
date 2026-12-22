@@ -336,6 +336,8 @@ pub enum Done {
     Wizard { wrote: Vec<(String, String)> },
     /// Rechner-Fahrt geschickt
     Move,
+    /// Fräsen + Laser umgestellt und neu gelesen (laserstepui.rs)
+    Step { ok: bool },
     /// grblHAL-Antworten auf $EG/$ES/$ESG
     Hal(Vec<String>),
 }
@@ -527,12 +529,12 @@ impl App {
         self.link.connected() && !self.link.has_job() && !self.probe.busy() && !self.runner.busy() && !self.b3.mac.running() && !self.sp.busy()
     }
 
-    fn sp_fw(&self) -> (String, String) {
+    pub(crate) fn sp_fw(&self) -> (String, String) {
         fw_parts(self.link.firmware.as_deref())
     }
 
     /// einen Ablauf im eigenen Faden starten
-    fn sp_spawn(&mut self, f: impl FnOnce(&Pio, &AtomicBool, &AtomicBool) -> Done + Send + 'static) -> bool {
+    pub(crate) fn sp_spawn(&mut self, f: impl FnOnce(&Pio, &AtomicBool, &AtomicBool) -> Done + Send + 'static) -> bool {
         if !self.sp_free() {
             if self.link.has_job() {
                 self.log(self.tx.t("m.why.job running"));
@@ -649,6 +651,7 @@ impl App {
                 }
             }
             Done::Move => {}
+            Done::Step { ok } => self.step_switched(ok),
             Done::Hal(lines) => {
                 let h = crate::sphal::HalData::from_lines(&lines);
                 let n = h.settings.len();

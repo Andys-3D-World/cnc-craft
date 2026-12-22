@@ -459,7 +459,7 @@ impl App {
         self.log(self.tx.tv("frame.start", &[("w", r2(b.x1 - b.x0)), ("h", r2(b.y1 - b.y0)), ("label", label)]));
         let st = Settings::load();
         // Umrichter am Kühlmittel-Ausgang (Fräse, spindlestart.rs): auch M9, sonst läuft die Spindel weiter
-        let m9 = mode == "mill" && crate::spindlestart::stored(st.get(crate::spindlestart::KEY).as_deref()).m8;
+        let m9 = self.project.machine_mode(self.project.active) == "mill" && crate::spindlestart::stored(st.get(crate::spindlestart::KEY).as_deref()).m8;
         let rot = crate::rpjob::rotary_load(&st);
         let a_axis = crate::shapes::truthy(rot.get("on")) && rot["axis"].as_str() == Some("a") && mode != "plasma" && mode != "lathe";
         let along_y = rot["along"].as_str() == Some("y");
@@ -527,6 +527,11 @@ impl App {
             self.log(self.tx.t("m.why.job running"));
             return;
         }
+        // Fräsen + Laser: Schritt 2 hat den Nullpunkt von Schritt 1, sonst passen beide nicht zusammen
+        if self.project.laser_step() || self.runner.job.as_ref().is_some_and(|j| j.step == 2) {
+            self.log(self.tx.t("lst.jobHere"));
+            return;
+        }
         // Zweiseitig, Rückseite: X/Y-Null bleibt von der Vorderseite
         if self.two_back_blocks() {
             self.log(self.tx.t("two.jobHereBack"));
@@ -546,7 +551,7 @@ impl App {
         };
         let anchor = st.get(JOB_ANCHOR_KEY).filter(|v| ANCHORS.contains(&v.as_str())).unwrap_or_else(|| "bl".into());
         let hint = self.tx.tv("jobhere.hint", &[("w", r2(b.x1 - b.x0)), ("h", r2(b.y1 - b.y0)), ("label", label)]);
-        let sheet = sheet_bounds(&st, &mode, self.project.active, self.project.bed);
+        let sheet = sheet_bounds(&st, self.project.machine_mode(self.project.active), self.project.active, self.project.bed);
         let on_sheet = crate::natstore::Store::load().get(JOB_REF_KEY) == Some("sheet");
         self.jt.here = Some(HereWin { job: b, sheet, on_sheet, b: if on_sheet { sheet } else { b }, anchor, hint, laser, err: String::new() });
     }

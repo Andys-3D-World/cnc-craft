@@ -336,6 +336,7 @@ impl App {
             s_max: gcode::laser_s_max(&st, &self.tx),
             spin,
             rotary: crate::gcodesteps::Rotary::load(&st).on,
+            step: 0,
         };
         let (out, loaded) = self.runner.load(&mut self.link, inp, &self.tx);
         for l in out {

@@ -151,7 +151,7 @@ impl App {
             tools.get((n as usize).checked_sub(1)?)?["id"].as_str().map(String::from)
         });
         let back = self.two_active().map(|_| self.project.back_shown(self.project.active));
-        self.sg.built = Some(Built { id, print, text, accepted: None, back, first_tool });
+        self.sg.built = Some(Built { id, print, text, accepted: None, back, step2: self.project.laser_step(), first_tool });
     }
 
     /// „Alte Version starten“: der Job gilt für den Stand von jetzt als passend, bis sich wieder etwas ändert
@@ -196,7 +196,13 @@ impl App {
             self.log(self.tx.t("stream.noGcode"));
             return;
         };
-        let (mode, send, total) = (job.mode.clone(), job.send.clone(), job.lines.clone());
+        let (mode, send, total, step, list) = (job.mode.clone(), job.send.clone(), job.lines.clone(), job.step, job.list_kind().to_string());
+        // Fräsen + Laser: gestartet wird nur der Schritt, den man gerade sieht
+        if step > 0 && (step == 2) != self.project.laser_step() {
+            let name = |s: u8| self.tx.t(&format!("lst.step{s}"));
+            self.log(self.tx.tv("lst.otherStep", &[("loaded", name(step)), ("shown", name(3 - step))]));
+            return;
+        }
         if go == Go::Card(To::Check) && !(self.link.connected() && run::grbl_family(self.link.firmware.as_deref(), self.link.last_status.is_some()) && self.link.is_grbl()) {
             self.log(self.tx.t("chk.needGrbl"));
             return;
@@ -221,7 +227,7 @@ impl App {
         if go == Go::Start {
             self.check_need();
             let ack = self.sg.check.as_ref().is_some_and(|c| c.ack);
-            if run::checklist(&mode, checklist.as_deref()).is_none() && self.check_gate().stops() && !ack {
+            if run::checklist(&list, checklist.as_deref()).is_none() && self.check_gate().stops() && !ack {
                 self.ask_now(What::Check { go, hand });
                 return;
             }
@@ -309,9 +315,17 @@ impl App {
         if conn && self.sg.demo.take().is_some() {
             self.log(self.tx.t("stream.aborted"));
         }
-        // Zweiseitig: Vorderseite fertig – sagen, was als Nächstes kommt. Mehr passiert nicht
+        // ein Schritt ist fertig – sagen, was als Nächstes kommt. Mehr passiert nicht
         let fin = self.link.finished;
-        if fin > std::mem::replace(&mut self.sg.finished, fin) && self.runner.started.is_some() && self.runner.started == self.job_id() && self.two_loaded_side() == Some("front") {
+        let done = fin > std::mem::replace(&mut self.sg.finished, fin) && self.runner.started.is_some() && self.runner.started == self.job_id();
+        let step = self.runner.job.as_ref().map_or(0, |j| j.step);
+        if done && step == 1 {
+            self.log(self.tx.t("lst.millDone"));
+        } else if done && step == 2 {
+            self.log(self.tx.t("lst.laserDone"));
+        }
+        // Zweiseitig: Vorderseite fertig (mit Laser erst nach dessen Schritt)
+        if done && step != 1 && self.two_loaded_side() == Some("front") {
             if let Some(s) = self.two_active() {
                 self.log(self.tx.tv("two.frontDone", &[("turn", crate::twowin::turn_name(&self.tx, &s))]));
             }
@@ -510,7 +524,7 @@ mod tests {
         s.lines().map(String::from).collect()
     }
     fn load(r: &mut Runner, link: &mut Link, text: &str) {
-        let inp = LoadIn { text, name: "x", mode: "mill", print: "p".into(), s_max: 1000.0, spin: Default::default(), rotary: false };
+        let inp = LoadIn { text, name: "x", mode: "mill", print: "p".into(), s_max: 1000.0, spin: Default::default(), rotary: false, step: 0 };
         assert!(r.load(link, inp, &en()).1.is_some());
     }
     fn frames(r: &mut Runner, link: &mut Link, done: impl Fn(&Runner, &Link) -> bool) -> Vec<String> {

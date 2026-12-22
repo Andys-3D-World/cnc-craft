@@ -802,10 +802,18 @@ impl Job<'_> {
         } else {
             (false, false)
         };
+        // Fräs-Bett in Schritt 2 (laserstep.rs): ein Laser-Programm nur aus den Formen für den Laser
+        let step2 = p.laser_step();
+        let head = if step2 { crate::laserstep::Head::load(st) } else { Default::default() };
         // Drehachse (rotary.ts): Laser und Fräse rechnen Y um, Plasma nicht
         let rot = gcodesteps::Rotary::load(st);
         let rotary_on = rot.on;
         let wraps = rotary_on && !plasma && !flat;
+        if step2 && rotary_on {
+            // der Versatz neben der Spindel stimmt auf einem gedrehten Teil nicht
+            let t = self.t("lst.noRotary");
+            return Ok(Made { none: t.clone(), warnings: vec![t], ..Default::default() });
+        }
         // zweiseitig: Bett-Einstellung, nur Fräse ohne Drehachse (activeSetup in twoSidedJob.ts)
         let setup = if mill && !rotary_on { p.bed_entry(p.active).and_then(|b| b.get("twoSided")).and_then(twosided::clean_setup).filter(|s| s.on) } else { None };
 
@@ -822,7 +830,7 @@ impl Job<'_> {
         let view: Vec<Value> = bed_all.iter().filter(|s| crate::drawlayers::made(s)).cloned().collect();
         // Zeichen-Ebenen: was deshalb nicht gefertigt wird, steht bei jedem Auftrag in den Hinweisen
         let left_out = crate::drawlayers::left_out(bed_all);
-        let left_note = (left_out > 0).then(|| tp(self.tx, "nat.dl.leftOut", &[("n", left_out.to_string())]));
+        let left_note = (left_out > 0 && !step2).then(|| tp(self.tx, "nat.dl.leftOut", &[("n", left_out.to_string())]));
         if other {
             let mut made = if mode == "lathe" { gcodeother::lathe(&view, st, self.tx) } else { gcodeother::plotter_gcode(&view, p.bed, st, self.tx) };
             made.warnings.extend(left_note);
@@ -851,13 +859,15 @@ impl Job<'_> {
 
         // Sperrzonen werden nie geschnitten; beim Fräsen ohne Drehachse heben sie Eilfahrten an (zonesFromShapes)
         let zones: Vec<Value> = if mill && !rotary_on { keep_zones(&view) } else { vec![] };
-        let shapes: Vec<Value> = view.iter().filter(|s| !truthy(s.get("keepOut")) && !truthy(s.get("noMill"))).cloned().collect();
+        let shapes: Vec<Value> = view.iter().filter(|s| !truthy(s.get("keepOut")) && !crate::laserstep::not_here(step2, &mode, s)).cloned().collect();
+        let for_laser = if mill { crate::laserstep::counts(&view).1 } else { 0 };
 
         // ---- verbrauchte Fläche (Material-Platte)
         let opts = stored(st, "cnc_craft_stock_options").filter(Value::is_object).unwrap_or(json!({}));
         let margin = Some(jobtext::js_number(opts.get("margin"))).filter(|m| m.is_finite() && *m >= 0.0).unwrap_or(2.0);
         let skip_used = opts.get("skipUsed").and_then(Value::as_bool).unwrap_or(true);
-        let plate = plate(st, &mode, p.active);
+        // Schritt 2: Die Platte ist an dieser Stelle schon gefräst, das ist hier kein Fehler
+        let plate = if step2 { None } else { plate(st, &mode, p.active) };
         let used_area = plate.as_ref().is_some_and(Plate::has_used);
         let radius = |s: &Value| -> f64 {
             if laser {
@@ -965,6 +975,7 @@ impl Job<'_> {
             json!({ "boxes": boxes, "stock": { "x": pl.grid.x, "y": pl.grid.y, "w": pl.w, "h": pl.h } })
         });
         if let Some(inner_g) = g.take() {
+            let inner_g = if step2 { crate::laserstep::shifted(&inner_g, head.off, &notes[0], &notes[1]) } else { inner_g };
             let arc = stored(st, "cnc_craft_arc_fit").filter(Value::is_object).unwrap_or(json!({}));
             let arc_on = mill && !rotary_on && arc.get("on") == Some(&Value::Bool(true));
             let tol = Some(jobtext::js_number(arc.get("tol"))).filter(|t| t.is_finite() && *t > 0.0).map_or(0.01, |t| t.clamp(0.001, 0.1));
@@ -1061,6 +1072,15 @@ impl Job<'_> {
                 made.nut = crate::stickout::job_warnings(code, &by, self.tx);
                 made.warnings.extend(made.nut.iter().cloned());
             }
+            // Luft (M8) schaltet bei einem Umrichter am Kühlmittel-Ausgang die Spindel ein (spindlestart.rs)
+            let m8 = || crate::spindlestart::stored(st.get(crate::spindlestart::KEY).as_deref()).m8;
+            if step2 && g.as_deref().is_some_and(crate::laserstep::switches_m8) && m8() {
+                let t = self.t("lst.airSpindle");
+                return Ok(Made { none: t.clone(), warnings: vec![t], ..Default::default() });
+            }
+            if g.is_some() && head.off != [0.0, 0.0] {
+                made.notes.push(tp(self.tx, "lst.offIn", &[("x", num_s(head.off[0])), ("y", num_s(head.off[1]))]));
+            }
             if g.is_some() {
                 match &own {
                     Some(Ok(_)) => made.notes.push(self.t("glines.in")),
@@ -1078,6 +1098,9 @@ impl Job<'_> {
         }
         made.gcode = g;
         made.warnings.extend(left_note);
+        if for_laser > 0 {
+            made.notes.push(tp(self.tx, "lst.later", &[("n", for_laser.to_string())]));
+        }
         // Fräse: ein Programm ohne einen einzigen Schnitt ist kein Job (z. B. V-Carve ohne V-Stichel). Sonst öffnet sich eine
         // leere Simulation und der Grund steht nur im Protokoll (Issue #28)
         let empty = mill && made.gcode.as_deref().is_some_and(|t| !cuts_anything(t));
@@ -1085,7 +1108,15 @@ impl Job<'_> {
             made.gcode = None;
         }
         if made.gcode.is_none() {
-            let why = if empty { "gc.noCuts" } else { "gcw.noObjects" };
+            let why = if empty {
+                "gc.noCuts"
+            } else if step2 {
+                "lst.nothing"
+            } else if for_laser > 0 {
+                "lst.onlyLaser"
+            } else {
+                "gcw.noObjects"
+            };
             made.none = if all_skipped { self.t("stock.allSkipped") } else { made.warnings.first().cloned().unwrap_or_else(|| self.t(why)) };
         }
         Ok(made)
@@ -1106,6 +1137,9 @@ impl Job<'_> {
                 "cornerAccel": 1000, "cornerMin": 20, "kerf": 0, "scanOffsets": [] });
             if let Some(s) = stored(st, "cnc_craft_laser_settings").filter(|_| !layers.reset) {
                 settings = assign(settings, layer_cuts(json!({ "op": "laserSet", "s": s, "load": true })));
+            }
+            if p.laser_step() {
+                settings["sMax"] = json!(s_max_now(p, st, tx, self.grbl));
             }
             const TEXTS: [&str; 21] = ["gc.unitMm", "gc.absolute", "lgc.header", "lgc.m4", "lgc.m3", "lgc.zUp", "lgc.airOn", "lgc.pass", "lgc.fill", "gc.orderOpt",
                 "lgc.zDown", "lgc.leadIn", "gc.tab", "lgc.zBack", "lgc.airOff", "lgc.laserOff", "gc.park", "gc.end", "gc.avoid", "lgc.layer", "lgc.image"];
@@ -1355,6 +1389,12 @@ pub fn laser_s_max(st: &Settings, tx: &Texts) -> f64 {
     settings["sMax"].as_f64().filter(|v| v.is_finite() && *v > 0.0).unwrap_or(1000.0)
 }
 
+/// S-Höchstwert für ein Laser-Programm aus der Zeichnung. In Schritt 2 (laserstep.rs) gilt der, den die Steuerung im
+/// Laser-Modus meldet ($30): Sie gehört zur Fräse, die Laser-Einstellungen können von einer anderen Maschine sein
+pub fn s_max_now(p: &Project, st: &Settings, tx: &Texts, grbl: Option<&std::collections::HashMap<String, String>>) -> f64 {
+    grbl.filter(|_| p.laser_step()).and_then(crate::laserstep::board_max).unwrap_or_else(|| laser_s_max(st, tx))
+}
+
 /// laserSettings.dynamic der App (Kreuze zum Ausrichten der Kamera, camwin.rs); None = kein Wahrheitswert gespeichert
 pub fn laser_dynamic(st: &Settings, tx: &Texts) -> Option<bool> {
     let mut settings = json!({ "dynamic": true });
@@ -1366,8 +1406,14 @@ pub fn laser_dynamic(st: &Settings, tx: &Texts) -> Option<bool> {
 
 /// Vorgeschlagener Dateiname (gcode_file_name in src-ui/bedst.rs): ein Bett „cnc-auftrag.gcode“, sonst mit dem Bett-Namen
 pub fn file_name(p: &Project, tx: &Texts) -> String {
+    // Fräsen + Laser: zwei Dateien, in der Reihenfolge der Schritte
+    let step = match (p.laser_step(), crate::laserstep::counts(p.shapes()).1) {
+        (true, _) => "-2-laser",
+        (false, n) if n > 0 && p.machine_mode(p.active) == "mill" => "-1-mill",
+        _ => "",
+    };
     if p.beds.len() < 2 {
-        return "cnc-auftrag.gcode".into();
+        return format!("cnc-auftrag{step}.gcode");
     }
     let own = p.bed_entry(p.active).and_then(|b| b.get("name")).and_then(Value::as_str).filter(|n| !n.is_empty());
     let name = own.map(|n| n.chars().take(40).collect::<String>()).unwrap_or_else(|| tp(tx, "bed.name", &[("n", (p.active + 1).to_string())]));
@@ -1385,7 +1431,7 @@ pub fn file_name(p: &Project, tx: &Texts) -> String {
     }
     let s = s.trim_matches('-');
     let n = if s.is_empty() { (p.active + 1).to_string() } else { s.to_string() };
-    format!("cnc-auftrag-{n}.gcode")
+    format!("cnc-auftrag-{n}{step}.gcode")
 }
 
 /// Endungen im Speichern-Dialog (postExtensions: GRBL)
@@ -1616,6 +1662,72 @@ mod tests {
 
     /// Reihenfolge der Werkzeuge von Hand (toolorder.rs) im G-Code – auch wenn die Datei ihre Werkzeuge mitbringt und eine
     /// Kennung in der Bibliothek schon vergeben ist
+    /// Fräsen + Laser: Schritt 1 ist genau das Programm ohne die Laser-Formen, Schritt 2 nur deren Laser-Programm
+    #[test]
+    fn milling_and_laser_are_two_programs() {
+        let tx = Texts::new("en");
+        let rect = |id: &str, x: f64, more: &str| format!(r#"{{"id":"{id}","type":"polyline","points":[{{"x":{x},"y":0}},{{"x":{},"y":0}},{{"x":{},"y":60}}],"closed":true,"x":{x},"y":0,"w":60,"h":60,"millingMode":"on-line","millingDepth":-3{more}}}"#, x + 60.0, x + 60.0);
+        let file = |shapes: &[String]| Project::parse(&format!(r#"{{"format":"cnc-craft-project","machineMode":"mill","shapes":[{}]}}"#, shapes.join(","))).ok().unwrap();
+        let both = file(&[rect("m", 0.0, ""), rect("l", 100.0, r#","laserPart":true,"noMill":true"#)]);
+        let only = file(&[rect("m", 0.0, "")]);
+        let st = |kv: &[(&str, &str)]| Settings::from_map(kv.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect());
+        let make = |p: &Project, s: &Settings, grbl: Option<&std::collections::HashMap<String, String>>| Job { project: p, settings: s, tx: &tx, grbl }.make().ok().unwrap();
+        let plain = st(&[]);
+        let mill = make(&both, &plain, None);
+        assert_eq!(mill.gcode, make(&only, &plain, None).gcode);
+        assert!(mill.notes.contains(&tx.tv("lst.later", &[("n", "1".into())])), "{:?}", mill.notes);
+
+        let mut p = both.clone();
+        assert!(p.set_laser_step(true) && p.bed_mode(0) == "laser" && p.machine_mode(0) == "mill");
+        let g = make(&p, &plain, None).gcode.unwrap();
+        // X 100 px = 50 mm … 80 mm; kein Z, keine Spindel-Drehzahl der Fräse
+        let xs: Vec<f64> = g.lines().filter(|l| l.starts_with("G1")).filter_map(|l| l.split_whitespace().find_map(|w| w.strip_prefix('X')?.parse().ok())).collect();
+        assert!(!xs.is_empty() && xs.iter().all(|x| (49.0..=81.0).contains(x)), "{xs:?}");
+        assert!(!g.lines().any(|l| l.starts_with('G') && l.contains('Z')), "{g}");
+        // Versatz: jede Bewegung 40 mm weiter links, geparkt wird trotzdem auf X0 Y0
+        let off = make(&p, &st(&[(crate::laserstep::KEY, r#"{"x":40,"y":-5}"#)]), None);
+        let h = off.gcode.unwrap();
+        assert_eq!(crate::laserstep::note_of(&h), [40.0, -5.0]);
+        let ys: Vec<f64> = h.lines().filter(|l| l.starts_with("G1")).filter_map(|l| l.split_whitespace().find_map(|w| w.strip_prefix('X')?.parse().ok())).collect();
+        assert_eq!(ys.len(), xs.len());
+        assert!(ys.iter().zip(&xs).all(|(a, b)| (a + 40.0 - b).abs() < 0.0011), "{ys:?} {xs:?}");
+        assert!(h.lines().rev().take(4).any(|l| l.starts_with("G0 X0 Y0")), "{h}");
+        // volle Leistung wie die Steuerung im Laser-Modus sie meldet
+        let board = |s32: &str| [("$32", s32), ("$30", "255")].iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<std::collections::HashMap<_, _>>();
+        let top = |b: &std::collections::HashMap<String, String>| s_max_now(&p, &plain, &tx, Some(b));
+        assert_eq!((top(&board("1")), top(&board("0"))), (255.0, 1000.0));
+        assert_eq!(s_max_now(&both, &plain, &tx, Some(&board("1"))), 1000.0);
+
+        // Drehachse: kein Programm. Der Schritt steht nie in der Datei
+        let r = make(&p, &st(&[("cnc_craft_rotary", r#"{"on":true,"axis":"a","dia":50}"#)]), None);
+        assert!(r.gcode.is_none() && r.none == tx.t("lst.noRotary"), "{}", r.none);
+        assert_eq!(p.to_text_with(Default::default()).replace(char::is_whitespace, ""), both.to_text_with(Default::default()).replace(char::is_whitespace, ""));
+        assert_eq!((file_name(&both, &tx), file_name(&p, &tx), file_name(&only, &tx)), ("cnc-auftrag-1-mill.gcode".into(), "cnc-auftrag-2-laser.gcode".into(), "cnc-auftrag.gcode".into()));
+        // Bett gewechselt: wieder Schritt 1
+        p.add_bed();
+        p.set_active(1);
+        p.set_active(0);
+        assert!(!p.laser_step());
+    }
+
+    /// Luft über M8 würde bei einem Umrichter am Kühlmittel-Ausgang die Spindel einschalten: kein Programm
+    #[test]
+    fn laser_step_never_switches_the_spindle_on_with_the_air() {
+        let tx = Texts::new("en");
+        let mut p = Project::parse(r#"{"format":"cnc-craft-project","machineMode":"mill","shapes":[{"id":"l","type":"polyline","points":[{"x":0,"y":0},{"x":60,"y":0}],"closed":false,"x":0,"y":0,"w":60,"h":0,"laserPart":true,"noMill":true}]}"#).ok().unwrap();
+        p.set_laser_step(true);
+        let layer = |air: bool| format!(r#"[{{"id":"a","name":"A","mode":"line","power":20,"speed":1000,"passes":1,"air":{air}}}]"#);
+        let make = |air: bool, m8: bool| {
+            let m = serde_json::to_string(&crate::spindlestart::Setting { m8, wait: 2.0 }).unwrap();
+            let st = Settings::from_map([("cnc_craft_laser_layers".to_string(), layer(air)), (crate::spindlestart::KEY.to_string(), m)].into_iter().collect());
+            Job { project: &p, settings: &st, tx: &tx, grbl: None }.make().ok().unwrap()
+        };
+        assert!(make(true, false).gcode.is_some_and(|g| crate::laserstep::switches_m8(&g)));
+        assert!(make(false, true).gcode.is_some());
+        let r = make(true, true);
+        assert!(r.gcode.is_none() && r.none == tx.t("lst.airSpindle"));
+    }
+
     #[test]
     fn collet_nut_warning_for_the_deep_tool_only() {
         let tx = Texts::new("en");

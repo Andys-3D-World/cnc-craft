@@ -592,7 +592,7 @@ pub fn guess(p: &Project, st: &Settings, tx: &Texts) -> String {
         return String::new();
     }
     let lib = Job { project: p, settings: st, tx, grbl: None }.libraries();
-    let list: Vec<Value> = lib.bed.iter().filter(|s| crate::drawlayers::made(s)).cloned().collect();
+    let list: Vec<Value> = lib.bed.iter().filter(|s| crate::drawlayers::made(s) && crate::laserstep::here(p, s)).cloned().collect();
     for l in layers_used(&lib.layers, lib.layer, &list) {
         let mut parts = vec![];
         if shapes::truthy(l.get("material")) {
@@ -639,7 +639,7 @@ impl App {
         let list = front(&self.project);
         let pm = parts_m2(&list);
         let g = guess(&self.project, &st, &self.tx);
-        let mode = self.project.bed_mode(self.project.active).to_string();
+        let mode = self.project.machine_mode(self.project.active).to_string();
         let (w, h, _) = stock(&st, &mode, self.project.active, self.project.bed);
         let o = window_init(st.get(KEY).as_deref(), &g);
         self.jw.cost = Some(CostWin { f: Fields::of(&o, &g), prices: o.prices.clone(), time_s, parts_m2: pm, sheet_wh: (w, h), out: None, last: None });

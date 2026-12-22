@@ -72,7 +72,7 @@ impl App {
 
     /// Wechsel zu Bett i würde mitten im Auftrag den Maschinen-Typ ändern (dann steht der Grund in der Konsole)
     pub(crate) fn bed_blocked(&mut self, i: usize) -> bool {
-        let m = self.project.bed_mode(i).to_string();
+        let m = self.project.machine_mode(i).to_string();
         let running = self.link.has_job() || self.plot.sending();
         if m == self.cur_mode() || !running {
             return false;

@@ -570,6 +570,9 @@ mod meshedit;
 mod bodywin;
 // zweiseitig fräsen: Einrichten, Rückseite, durchfräsen, prüfen (twowin.rs)
 mod twowin;
+// Fräsen und Lasern in einem Auftrag: Regeln und Bedienung
+mod laserstep;
+mod laserstepui;
 mod a6b;
 mod rpjob;
 mod rpsect;

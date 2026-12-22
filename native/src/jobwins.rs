@@ -112,7 +112,7 @@ impl App {
         let s_max = crate::gcode::laser_s_max(&st, &self.tx);
         // Fingerabdruck leer: eine Datei gehört zu keiner Zeichnung (die App fragt dann nie „Zeichnung geändert“);
         // „rotary“ schaltet nur die Prüfung des eigenen G-Codes ab – fremde Dateien prüft check_file_lines darunter
-        let inp = crate::run::LoadIn { text: &text, name: &name, mode: &mode, print: String::new(), s_max, spin, rotary: true };
+        let inp = crate::run::LoadIn { text: &text, name: &name, mode: &mode, print: String::new(), s_max, spin, rotary: true, step: 0 };
         let (out, loaded) = self.runner.load(&mut self.link, inp, &self.tx);
         for l in out {
             self.log(l);

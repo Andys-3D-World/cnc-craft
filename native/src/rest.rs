@@ -21,6 +21,8 @@ pub struct Rest {
     pub tip: crate::supporttip::Tip,
     /// Werkzeugreihe in der Zeichnung
     pub rack: crate::rackview::Rack,
+    /// Fräsen + Laser: Felder und Messen des Laser-Kopfs (laserstepui.rs)
+    pub step: crate::laserstepui::StepUi,
 }
 
 impl App {
