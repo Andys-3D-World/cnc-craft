@@ -12,16 +12,16 @@ This recipe is **not** meant for Flathub: their rules do not allow recipes writt
 | `.github/workflows/flatpak.yml` | both of them on GitHub, by hand or from `native-build.yml` / `native-release.yml` |
 | `.github/workflows/pages.yml` | publishes the website together with the package source |
 
-## Switching it on (once)
+## Switched on since 22 December 2026
 
-Until then nothing changes: releases are made without a Flatpak and the website comes straight from `docs/`.
+- Signing key: Ed25519, only for this package, fingerprint `F09F90C13B51341D2BD6F0EEF47A9309FB434BA8`. The private part is the secret
+  `FLATPAK_GPG_KEY` (base64) and needs a safe backup. If it is lost, installed copies no longer accept updates.
+- Settings → Pages → Source is "GitHub Actions": `pages.yml` publishes the website on every change in `docs/` and after every release.
+- The variable `FLATPAK` = `on` (Settings → Secrets and variables → Actions → Variables). Any other value makes releases without a Flatpak;
+  the website then needs the source "Deploy from a branch", `main`, `/docs`.
+- To check the key: run the workflow "Flatpak" by hand with "sign". It publishes nothing.
 
-1. Signing key: a GPG key only for this package. The private part goes into the secret `FLATPAK_GPG_KEY` (base64) and into a safe backup.
-   If it is lost, installed copies no longer accept updates.
-2. Settings → Pages → Source: "GitHub Actions".
-3. Settings → Secrets and variables → Actions → Variables: `FLATPAK` = `on`.
-4. Run the workflow "Webseite und Flatpak-Quelle" once and check the website.
-5. The next release then has the Flatpak. The button on the website shows up by itself; add the section below to the READMEs.
+The next release is the first one with a Flatpak. The button on the website shows up by itself; add the section below to the READMEs.
 
 ## Text for the README (once a release has it)
 
