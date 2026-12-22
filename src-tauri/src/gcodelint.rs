@@ -26,6 +26,10 @@ pub struct LintOptions {
     s_max: Option<f64>,
     #[serde(rename = "maxLine", default)]
     max_line: Option<f64>,
+    /// Kommentar, der im Programm vor einem Schleppmesser steht (gc.knife über ascii): ab da bleibt die Spindel mit Absicht
+    /// aus, bis sie wieder eingeschaltet oder das Werkzeug gewechselt wird. Ohne Angabe wie im TypeScript
+    #[serde(default)]
+    knife: Option<String>,
 }
 
 struct Issue {
@@ -177,6 +181,8 @@ pub fn lint_gcode(code: &str, o: &LintOptions) -> Value {
     let max_line = o.max_line.unwrap_or(80.0);
     let s_max = o.s_max.unwrap_or(1000.0);
     let kind = o.kind.as_str();
+    let knife = o.knife.as_deref().filter(|k| !k.trim().is_empty());
+    let mut blade = false;
     let (mut x, mut y, mut z): (Option<f64>, Option<f64>, Option<f64>) = (None, None, None);
     let mut motion = "";
     let (mut feed, mut on, mut s, mut relative, mut cut, mut ever_on, mut ended, mut inch) = (0.0, false, 0.0, false, false, false, false, false);
@@ -238,6 +244,9 @@ pub fn lint_gcode(code: &str, o: &LintOptions) -> Value {
             add(&mut out, "not-ascii", n, raw);
         }
         let paren = raw.contains('(') || raw.contains(')');
+        if knife.is_some_and(|k| raw.contains(k)) {
+            blade = true;
+        }
         let bare = strip_semicolon(&strip_parens(raw)).to_ascii_lowercase();
         if raw.contains("undefined") || raw.contains("NaN") || raw.contains("Infinity") || raw.contains("[object")
             || bare.contains("undefined") || bare.contains("nan") || bare.contains("infinity") || bare.contains("null")
@@ -332,6 +341,10 @@ pub fn lint_gcode(code: &str, o: &LintOptions) -> Value {
             if has_m(3.0) || has_m(4.0) {
                 on = true;
                 ever_on = true;
+                blade = false;
+            }
+            if has_m(6.0) {
+                blade = false;
             }
             if has_m(5.0) {
                 on = false;
@@ -376,7 +389,7 @@ pub fn lint_gcode(code: &str, o: &LintOptions) -> Value {
                 add(&mut out, "cut-without-feed", n, raw);
             }
             if kind == "mill" {
-                if nz.is_some_and(|v| v < 0.0) && !on {
+                if nz.is_some_and(|v| v < 0.0) && !on && !blade {
                     add(&mut out, "cut-spindle-off", n, raw);
                 }
             } else if kind == "lathe" {
@@ -495,6 +508,29 @@ mod tests {
     use crate::ornament::exact_diff;
     use flate2::read::GzDecoder;
     use std::io::Read;
+
+    /// Schleppmesser (Issue #36): die Spindel bleibt dort mit Absicht aus – kein Hinweis, bis wieder ein Fräser dran ist
+    #[test]
+    fn drag_knife_cuts_with_the_spindle_off() {
+        let rules = |code: &str, knife: &str| -> Vec<String> {
+            let o: LintOptions = serde_json::from_value(json!({ "kind": "mill", "knife": knife })).unwrap();
+            lint_gcode(code, &o).as_array().unwrap().iter().map(|i| format!("{}:{}", i["rule"].as_str().unwrap(), i["line"])).collect()
+        };
+        const KNIFE: &str = "drag knife - spindle stays off";
+        let cut = "G0 X1 Y1\nG1 Z-0.3 F500\nG1 X20\nG0 Z5\n";
+        let only = format!("G21\nG90\nG0 Z5\nM5 (spindle off)\n({KNIFE})\n{cut}M5\nM30");
+        assert!(rules(&only, KNIFE).is_empty(), "{:?}", rules(&only, KNIFE));
+        // ohne die Angabe wie bisher; ein leerer Text zählt nicht als Schleppmesser
+        for k in ["", " "] {
+            let r = rules(&only, k);
+            assert!(r.len() == 2 && r.contains(&"cut-spindle-off:7".to_string()) && r.contains(&"cut-spindle-off:8".to_string()), "{r:?}");
+        }
+        // Fräser, dann Messer, dann wieder ein Fräser, bei dem die Spindel fehlt: nur der letzte wird gemeldet
+        let mixed = format!("G21\nG90\nG0 Z5\nM3 S9000\n{cut}M5\nM0 (change)\nM5\n({KNIFE})\n{cut}M3 S9000\n{cut}M5\n{cut}M30");
+        assert!(rules(&mixed, KNIFE).iter().all(|r| r.starts_with("cut-spindle-off:")) && rules(&mixed, KNIFE).len() == 2, "{:?}", rules(&mixed, KNIFE));
+        let m6 = format!("G21\nG90\nG0 Z5\nM3 S9000\n{cut}M5\n({KNIFE})\n{cut}M6 T2\n{cut}M30");
+        assert_eq!(rules(&m6, KNIFE).len(), 2);
+    }
 
     #[test]
     fn kind_of_a_machine() {

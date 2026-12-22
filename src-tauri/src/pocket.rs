@@ -24,7 +24,7 @@ pub struct PocketPath {
     pub helix: Option<[f64; 3]>,
 }
 
-type Edge = (P, P);
+pub(crate) type Edge = (P, P);
 
 // ---- Fräsrichtung (millDir.ts) ----
 
@@ -134,9 +134,9 @@ fn clip(pts: &[P], closed: bool, edges: &[Edge], keep: &dyn Fn(P) -> bool) -> Ve
 }
 
 /// Wand und Inseln mit ihren Prüfungen (was im TypeScript die Funktionen inWall / inIsl sind)
-struct Zone {
-    wall: Vec<Vec<P>>,
-    isl: Vec<Vec<P>>,
+pub(crate) struct Zone {
+    pub(crate) wall: Vec<Vec<P>>,
+    pub(crate) isl: Vec<Vec<P>>,
 }
 
 impl Zone {
@@ -148,7 +148,7 @@ impl Zone {
         self.isl.iter().enumerate().any(|(k, i)| Some(k) != skip && point_in_poly(p[0], p[1], i))
     }
     /// Wand ohne die Stücke in Inseln, dann die Inseln ohne Stücke außerhalb der Wand
-    fn finish(&self) -> Vec<PocketPath> {
+    pub(crate) fn finish(&self) -> Vec<PocketPath> {
         let mut out = Vec::new();
         let isl_edges = edges_of(&self.isl);
         for w in &self.wall {
@@ -162,7 +162,7 @@ impl Zone {
     }
 }
 
-fn zone(outer: &[P], islands: &[Vec<P>], r: f64, dir: &str) -> Zone {
+pub(crate) fn zone(outer: &[P], islands: &[Vec<P>], r: f64, dir: &str) -> Zone {
     Zone {
         wall: offset_polygon(outer, -r, 0.01).into_iter().map(|l| orient_loop(l, true, dir)).collect(),
         isl: islands.iter().flat_map(|i| offset_polygon(i, r, 0.01)).map(|l| orient_loop(l, false, dir)).collect(),

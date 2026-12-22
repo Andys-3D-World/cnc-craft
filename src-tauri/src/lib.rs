@@ -42,6 +42,7 @@ mod vcarve;
 mod vcarveline;
 mod imgraster;
 mod pocket;
+mod pocketlink;
 mod arcfit;
 mod gcodefinish;
 #[allow(dead_code)] // nur das Probestück (native/src/fncfgui.rs) liest und schreibt die FluidNC-Datei

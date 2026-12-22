@@ -317,6 +317,8 @@ mod plasmaspot;
 #[path = "../../src-tauri/src/pocket.rs"]
 #[allow(dead_code)]
 mod pocket;
+#[path = "../../src-tauri/src/pocketlink.rs"]
+mod pocketlink;
 #[path = "../../src-tauri/src/rotarywrap.rs"]
 #[allow(dead_code)]
 mod rotarywrap;

@@ -168,6 +168,7 @@ pub mod millmode;
 #[path = "../src-tauri/src/splitpieces.rs"] pub mod splitpieces;
 #[path = "../src-tauri/src/milllead.rs"] pub mod milllead;
 #[path = "../src-tauri/src/pocket.rs"] pub mod pocket;
+#[path = "../src-tauri/src/pocketlink.rs"] pub mod pocketlink;
 #[path = "../src-tauri/src/vcarve.rs"] pub mod vcarve;
 #[path = "../src-tauri/src/vcarveline.rs"] pub mod vcarveline;
 #[path = "../src-tauri/src/dragknife.rs"] pub mod dragknife;

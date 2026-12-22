@@ -241,7 +241,7 @@ pub fn posted_text(neutral: &str, p: &ActivePost, tx: &Texts, log: &mut Vec<Stri
         log.push(format!("{} {msg}", tx.raw("log.error")));
         return None;
     }
-    if let Ok(o) = serde_json::from_value::<crate::gcodelint::LintOptions>(json!({ "kind": "mill" })) {
+    if let Ok(o) = serde_json::from_value::<crate::gcodelint::LintOptions>(json!({ "kind": "mill", "knife": crate::run::knife_text(tx) })) {
         let issues = crate::gcodelint::lint_gcode(&r.gcode, &o);
         if let Some(first) = issues.as_array().and_then(|a| a.first()) {
             let n = issues.as_array().map_or(0, Vec::len);

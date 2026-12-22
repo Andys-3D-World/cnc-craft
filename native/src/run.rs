@@ -166,9 +166,14 @@ pub struct LoadIn<'a> {
     pub rotary: bool,
 }
 
+/// Der Kommentar vor einem Schleppmesser, wie er im G-Code steht: dort ist die Spindel mit Absicht aus (gcodelint.rs)
+pub fn knife_text(tx: &Texts) -> String {
+    crate::jobtext::ascii(&tx.raw("gc.knife"))
+}
+
 /// Prüfung des fertigen G-Codes (warn_if_suspicious in src-ui/jobflow.rs): nur ein Hinweis, nie ein Start
 pub fn lint_warning(text: &str, mode: &str, s_max: f64, tx: &Texts) -> Option<String> {
-    let o: gcodelint::LintOptions = serde_json::from_value(json!({ "kind": gcodelint::lint_kind_of(mode), "sMax": s_max })).ok()?;
+    let o: gcodelint::LintOptions = serde_json::from_value(json!({ "kind": gcodelint::lint_kind_of(mode), "sMax": s_max, "knife": knife_text(tx) })).ok()?;
     let list = gcodelint::lint_gcode(text, &o);
     let all = list.as_array()?;
     let f = all.first()?;

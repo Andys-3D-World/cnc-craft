@@ -2033,6 +2033,7 @@ mod tests {
             bed: p.bed,
             own: true,
             deep: String::new(),
+            knife: String::new(),
             warnings: vec![],
             nut: vec![],
             cutting: crate::jobcheck::Cutting { material: "softwood".into(), rec: Default::default(), spindle_w: 0.0, max_rpm: 0.0 },

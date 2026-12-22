@@ -85,6 +85,8 @@ pub struct Input {
     pub nut: Vec<String>,
     /// Anfang des Hinweises „zu tief“ (stock.tooDeep) in der Sprache des Programms
     pub deep: String,
+    /// Kommentar vor einem Schleppmesser im G-Code (run::knife_text): dort ist die Spindel mit Absicht aus
+    pub knife: String,
     pub cutting: Cutting,
 }
 
@@ -281,7 +283,7 @@ fn load_notes(p: &Program, i: &Input, tools: &[Option<Value>], sect: &[i32]) -> 
 
 fn lint_item(i: &Input) -> Item {
     let s_max = i.carve.s_max();
-    let o = serde_json::from_value(json!({ "kind": gcodelint::lint_kind_of(&i.carve.mode), "sMax": s_max }));
+    let o = serde_json::from_value(json!({ "kind": gcodelint::lint_kind_of(&i.carve.mode), "sMax": s_max, "knife": i.knife }));
     let list = match o {
         Ok(o) => gcodelint::lint_gcode(&i.text, &o),
         Err(_) => return skip("lint", "jc.skip.error"),
@@ -433,6 +435,7 @@ mod tests {
             own: true,
             warnings: vec![],
             nut: vec![],
+            knife: crate::run::knife_text(&Texts::new("en")),
             deep: Texts::new("en").raw("stock.tooDeep").split('{').next().unwrap().into(),
             cutting: Cutting { material: "softwood".into(), rec: vec![("a".into(), json!({ "fz": 0.05, "stepZ": 3 }))], spindle_w: 0.0, max_rpm: 24000.0 },
         }

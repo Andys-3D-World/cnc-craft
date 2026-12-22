@@ -149,6 +149,7 @@ impl App {
             rot: crate::simmatview::rot_plan(&crate::rpjob::rotary_load(&st), &mode, true),
             bed: self.project.bed,
             own,
+            knife: crate::run::knife_text(&self.tx),
             deep: self.tx.raw("stock.tooDeep").split('{').next().unwrap_or("").to_string(),
             warnings,
             nut,

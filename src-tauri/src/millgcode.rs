@@ -23,7 +23,8 @@ use crate::gcodesim::{hypot2, hypot3, mn, mx};
 use crate::jsmath::{self, js_num, to_fixed};
 use crate::milllead::{dist_to_path, lead_at_point, plan_lead, plan_lead_at_start, LeadMove, LeadOpts, LeadPlan};
 use crate::startheight::{by_stage, resolve, sink, Found, Item as StartItem, Start};
-use crate::pocket::{pocket_paths, pocket_wall_paths, PocketPath};
+use crate::pocket::{pocket_paths, pocket_wall_paths, zone, PocketPath};
+use crate::pocketlink::{self, Region};
 use crate::vcarve::{flat_reach, vcarve_paths, VOptions, CLEAR_OVERLAP};
 use crate::vcarveline::{center_finish, center_paths, Center, Run};
 use crate::polyoffset::{offset_polygon, point_in_poly, polygon_area, simplify_polygon, simplify_polyline, P};
@@ -2248,24 +2249,40 @@ impl Gen<'_> {
         let step = mx(0.05, self.tool_radius * 2.0 * 0.4);
         let strategy = if job.pocket_strategy == "spiral" { "spiral" } else { "linear" };
         let dir = job.shapes[list[0]].mill_dir.as_str();
-        let mut paths: Vec<PocketPath> = Vec::new();
+        self.passes = depth_passes(-max_d, self.step_z);
+        let passes = self.passes.clone();
+        let extra = self.detour(passes.first().copied().unwrap_or(0.0));
+        // je Fläche ein Plan (pocketlink.rs): zwischen den Flächen wird immer abgehoben
+        let mut plans: Vec<pocketlink::Plan> = Vec::new();
         for i in (0..loops.len()).filter(|&i| level[i] % 2 == 0) {
             let isl: Vec<Vec<P>> = (0..loops.len()).filter(|&j| level[j] == level[i] + 1 && inside(j, i)).map(|j| loops[j].clone()).collect();
             // gedachter Radius: eigener + Abstand, ab dem der Boden flach ist – die Bahnen bleiben so weit von den Wänden weg
-            paths.extend(pocket_paths(&loops[i], &isl, self.tool_radius + d_flat, step, strategy, dir).0);
+            let r = self.tool_radius + d_flat;
+            let paths = pocket_paths(&loops[i], &isl, r, step, strategy, dir).0;
+            if !paths.is_empty() {
+                let walls = pocket_wall_paths(&loops[i], &isl, r, dir).len();
+                plans.push(pocketlink::plan(paths, walls, &Region::new(zone(&loops[i], &isl, r, dir)), strategy, step, self.tool_radius * 2.0, extra));
+            }
         }
-        if paths.is_empty() {
+        if plans.is_empty() {
             return self.wn("gcw.vClearNarrow");
         }
-        self.passes = depth_passes(-max_d, self.step_z);
-        let passes = self.passes.clone();
+        let one = plans.len() == 1;
         for (i, &z) in passes.iter().enumerate() {
             let prev_z = if i > 0 { passes[i - 1] } else { 0.0 };
-            for p in &paths {
-                let s = p.pts[0];
-                self.safe();
-                self.g0(s);
-                self.plunge_to(&p.pts, p.closed, prev_z, z, f64::INFINITY);
+            for (plan, n) in plans.iter().flat_map(|p| (0..p.steps.len()).map(move |n| (p, n))) {
+                let (p, s) = (&plan.steps[n].path, plan.steps[n].path.pts[0]);
+                let link = if n > 0 { plan.steps[n].link.as_ref() } else if i > 0 && one { plan.again.as_ref() } else { None };
+                match link {
+                    Some(l) => l.iter().for_each(|q| self.g1(*q)),
+                    None => {
+                        self.safe();
+                        self.g0(s);
+                    }
+                }
+                if n == 0 || link.is_none() {
+                    self.plunge_to(&p.pts, p.closed, prev_z, z, f64::INFINITY);
+                }
                 for q in &p.pts[1..] {
                     self.g1(*q);
                 }
@@ -2443,7 +2460,14 @@ impl Gen<'_> {
         self.push(&out);
     }
 
-    /// TASCHE: je Tiefe alle Bahnen; zwischen den Bahnen abheben. Adaptiv taucht schraubenförmig ein (Helix).
+    /// so viel Umweg auf Frästiefe (mm) statt abheben, versetzen und neu eintauchen
+    fn detour(&self, z: f64) -> f64 {
+        let up_down = (SAFE_Z - z) * self.feed_xy / mx(self.plunge, 1.0);
+        mx(self.tool_radius * 6.0, if up_down.is_finite() { mn(up_down, 500.0) } else { 0.0 })
+    }
+
+    /// TASCHE: je Tiefe alle Bahnen; dazwischen unten bleiben, wenn der Weg in der Tasche frei ist (pocketlink.rs, Issue #36),
+    /// sonst abheben. Adaptiv taucht schraubenförmig ein (Helix).
     fn mill_pocket(&mut self, k: usize, outer: &[P]) {
         let pi = std::f64::consts::PI;
         let job = self.job;
@@ -2470,11 +2494,24 @@ impl Gen<'_> {
             return self.too_big();
         }
         let passes = self.passes.clone();
+        let extra = self.detour(passes.first().copied().unwrap_or(0.0));
+        let region = Region::new(zone(outer, &islands, self.tool_radius + allow, dir));
+        let walls = pocket_wall_paths(outer, &islands, self.tool_radius + allow, dir).len();
+        let plan = pocketlink::plan(paths, walls, &region, strategy, step, self.tool_radius * 2.0, extra);
         for (i, &z) in passes.iter().enumerate() {
             let prev_z = if i > 0 { passes[i - 1] } else { 0.0 };
-            for p in &paths {
-                let s = p.pts[0];
-                if let Some([hx, hy, hr]) = p.helix {
+            for (n, st) in plan.steps.iter().enumerate() {
+                let (p, s) = (&st.path, st.path.pts[0]);
+                // unten bleiben: zur nächsten Bahn, oder am Ende einer Tiefe zurück zum Anfang (dort ist schon alles frei)
+                let link = if n > 0 { st.link.as_ref() } else if i > 0 { plan.again.as_ref() } else { None };
+                if let Some(l) = link {
+                    for q in l {
+                        self.g1(*q);
+                    }
+                    if n == 0 {
+                        self.plunge_to(&p.pts, p.closed, prev_z, z, f64::INFINITY);
+                    }
+                } else if let Some([hx, hy, hr]) = p.helix {
                     // schraubenförmig in neues Material (von der letzten Tiefe aus), unten eine volle Runde
                     let per_rev = mx(0.05, mn(self.step_z, 2.0 * pi * hr * job.helix_tan));
                     let revs = mx(1.0, ((prev_z + 0.5 - z) / per_rev).ceil());
@@ -2507,27 +2544,52 @@ impl Gen<'_> {
                 }
             }
         }
-        self.safe();
-        if allow > 0.0 {
+        if !(allow > 0.0) {
+            self.safe();
+        } else {
             // Schlichtgang: nur die Endtiefe, an der Wand entlang; eintauchen auf der Schrupp-Bahn (dort ist schon alles frei)
             let line = format!("{}\n", self.c("gc.finish", &[]));
             self.push(&line);
             let z = passes[passes.len() - 1];
             self.passes = vec![z];
             let keep = self.finish_feed_on(&job.shapes[k]);
-            for w in pocket_wall_paths(outer, &islands, self.tool_radius, dir) {
-                if w.pts.len() < 2 {
-                    continue;
+            let paths: Vec<PocketPath> = plan.steps.into_iter().map(|s| s.path).collect();
+            // hier steht der Fräser noch auf Endtiefe (None = oben)
+            let mut at = paths.last().map(|p| if p.closed { p.pts[0] } else { p.pts[p.pts.len() - 1] });
+            let mut left: Vec<PocketPath> = pocket_wall_paths(outer, &islands, self.tool_radius, dir).into_iter().filter(|w| w.pts.len() >= 2).collect();
+            while !left.is_empty() {
+                // als Nächstes die Wand mit dem kürzesten Weg; keine erreichbar: abheben und der Reihe nach
+                let mut next = (0, left[0].clone(), nearest_on(&paths, left[0].pts[0]), None);
+                let mut best = f64::INFINITY;
+                for (i, w) in left.iter().enumerate() {
+                    let Some(a) = at else { break };
+                    let w = pocketlink::start_near(w, a);
+                    let entry = nearest_on(&paths, w.pts[0]);
+                    if let Some(l) = entry.and_then(|e| region.link(a, e, extra)) {
+                        let len = pocketlink::length(a, &l);
+                        if len < best {
+                            best = len;
+                            next = (i, w, entry, Some(l));
+                        }
+                    }
                 }
+                let (i, w, entry, link) = next;
+                left.remove(i);
                 let start = w.pts[0];
-                let entry = nearest_on(&paths, start);
-                self.safe();
-                self.g0(entry.unwrap_or(start));
-                if entry.is_some() {
-                    let line = format!("G1 Z{} F{}\nG1 X{} Y{} F{}\n", f3(z), js_num(self.plunge), f3(start[0]), f3(start[1]), js_num(self.feed_xy));
-                    self.push(&line);
+                if let Some(l) = link {
+                    for q in l {
+                        self.g1(q);
+                    }
+                    self.g1(start);
                 } else {
-                    self.plunge_to(&w.pts, w.closed, 0.0, z, f64::INFINITY);
+                    self.safe();
+                    self.g0(entry.unwrap_or(start));
+                    if entry.is_some() {
+                        let line = format!("G1 Z{} F{}\nG1 X{} Y{} F{}\n", f3(z), js_num(self.plunge), f3(start[0]), f3(start[1]), js_num(self.feed_xy));
+                        self.push(&line);
+                    } else {
+                        self.plunge_to(&w.pts, w.closed, 0.0, z, f64::INFINITY);
+                    }
                 }
                 for q in &w.pts[1..] {
                     self.g1(*q);
@@ -2535,8 +2597,13 @@ impl Gen<'_> {
                 if w.closed {
                     self.g1(start);
                 }
-                self.safe();
+                // zurück in den freien Bereich, von dort geht es zur nächsten Wand
+                at = if w.closed { entry } else { nearest_on(&paths, w.pts[w.pts.len() - 1]) }.filter(|_| !left.is_empty());
+                if let Some(e) = at {
+                    self.g1(e);
+                }
             }
+            self.safe();
             self.finish_feed_off(keep);
         }
     }
