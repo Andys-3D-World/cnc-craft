@@ -10849,5 +10849,6 @@
   "col.layerName": "Kleur {n} {c}",
   "col.many": "Heel veel punten – de afbeelding is waarschijnlijk een foto. Neem minder kleuren of zet vlekken en gladheid hoger.",
   "col.done": "[Afbeelding] in kleur overgetrokken: {n} kleuren, {s} omtrekken, {w} mm breed",
-  "col.over": "Zoals in de afbeelding liggen er lijnen op elkaar. Maak de kleuren bij het snijden één voor één of leg ze los op het bed, anders wordt er dubbel gesneden."
+  "col.over": "Zoals in de afbeelding liggen er lijnen op elkaar. Maak de kleuren bij het snijden één voor één of leg ze los op het bed, anders wordt er dubbel gesneden.",
+  "upd.flatpak": "Je gebruikt CNC Craft als Flatpak: de update komt via de software-app van je systeem. Of in een terminal: {c}"
 }

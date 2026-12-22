@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.andys_3d_world.cnc-craft</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>CNC Craft</name>
+  <summary>Design, CAM and machine control for laser, CNC router and plasma</summary>
+  <summary xml:lang="de">Design, CAM und Maschinensteuerung für Laser, CNC-Fräse und Plasma</summary>
+  <developer id="io.github.andys_3d_world"><name>Andys 3D World</name></developer>
+  <description>
+    <p>Draw a part, create the G-code and run the machine – in one program for laser, CNC router and plasma cutter.</p>
+    <p xml:lang="de">Teil zeichnen, G-Code erzeugen und die Maschine steuern – in einem Programm für Laser, CNC-Fräse und Plasma.</p>
+    <ul>
+      <li>Import SVG, DXF, PDF, pictures and 3D models</li>
+      <li xml:lang="de">SVG, DXF, PDF, Bilder und 3D-Modelle laden</li>
+      <li>Generators for boxes, gears, signs and many other parts</li>
+      <li xml:lang="de">Generatoren für Kisten, Zahnräder, Schilder und viele andere Teile</li>
+      <li>3D simulation of the job before the start</li>
+      <li xml:lang="de">3D-Simulation des Auftrags vor dem Start</li>
+      <li>GRBL, grblHAL, FluidNC, Marlin, Ruida and K40 controllers</li>
+      <li xml:lang="de">Steuerungen mit GRBL, grblHAL, FluidNC, Marlin, Ruida und K40</li>
+    </ul>
+    <p>This is beta software. Never leave a running machine unattended; every machine needs a real emergency stop switch.</p>
+    <p xml:lang="de">Das ist Beta-Software. Eine laufende Maschine nie allein lassen; jede Maschine braucht einen echten Not-Aus-Schalter.</p>
+  </description>
+  <launchable type="desktop-id">io.github.andys_3d_world.cnc-craft.desktop</launchable>
+  <url type="homepage">https://andys-3d-world.github.io/cnc-craft/</url>
+  <url type="bugtracker">https://github.com/Andys-3D-World/cnc-craft/issues</url>
+  <url type="vcs-browser">https://github.com/Andys-3D-World/cnc-craft</url>
+  <screenshots>
+    <screenshot type="default"><image>https://raw.githubusercontent.com/Andys-3D-World/cnc-craft/main/docs/screenshots/en/01-design-router.png</image><caption>Design</caption></screenshot>
+    <screenshot><image>https://raw.githubusercontent.com/Andys-3D-World/cnc-craft/main/docs/screenshots/en/02-simulation.png</image><caption>Simulation</caption></screenshot>
+    <screenshot><image>https://raw.githubusercontent.com/Andys-3D-World/cnc-craft/main/docs/screenshots/en/03-laser.png</image><caption>Laser</caption></screenshot>
+    <screenshot><image>https://raw.githubusercontent.com/Andys-3D-World/cnc-craft/main/docs/screenshots/en/15-boxes-3d.png</image><caption>Box generator</caption></screenshot>
+  </screenshots>
+  <provides><mediatype>application/x-cnc-craft-project</mediatype></provides>
+  <content_rating type="oars-1.1"/>
+  <releases><release version="@VERSION@" date="@DATE@"/></releases>
+</component>

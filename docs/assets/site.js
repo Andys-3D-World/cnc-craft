@@ -29,6 +29,10 @@
       var u = urls[el.getAttribute("data-asset")];
       if (u) el.href = u;
     });
+    // Flatpak: Knopf erst zeigen, wenn die Version eins hat (dann liegt auch die Paketquelle auf dieser Webseite)
+    if ((rel.assets || []).some(function (a) { return a.name === "flatpak-repo.tar"; })) {
+      document.querySelectorAll("[data-flatpak]").forEach(function (el) { el.hidden = false; });
+    }
     var v = String(rel.tag_name || "").replace(/^v/, "");
     document.querySelectorAll("[data-version]").forEach(function (el) { el.textContent = v; });
     var main = document.getElementById("dl-main");

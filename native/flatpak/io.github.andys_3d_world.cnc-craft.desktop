@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Name=CNC Craft
+Comment=Design, CAM and machine control for laser, CNC router and plasma
+Comment[de]=Design, CAM und Maschinensteuerung für Laser, CNC-Fräse und Plasma
+Comment[fr]=Conception, FAO et pilotage de machine pour laser, fraiseuse CNC et plasma
+Comment[es]=Diseño, CAM y control de máquina para láser, fresadora CNC y plasma
+Comment[it]=Disegno, CAM e controllo macchina per laser, fresa CNC e plasma
+Comment[nl]=Ontwerp, CAM en machinebesturing voor laser, CNC-frees en plasma
+Comment[pl]=Projektowanie, CAM i sterowanie maszyną dla lasera, frezarki CNC i plazmy
+Exec=cnc-craft %f
+Icon=io.github.andys_3d_world.cnc-craft
+StartupWMClass=io.github.andys_3d_world.cnc-craft
+MimeType=application/x-cnc-craft-project;
+Categories=Graphics;Engineering;
+Keywords=CNC;laser;G-code;GRBL;CAM;router;plasma;
+Terminal=false

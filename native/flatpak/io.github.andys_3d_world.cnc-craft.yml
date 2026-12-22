@@ -1,0 +1,38 @@
+# CNC Craft als Flatpak – eigenes Paket, nicht für Flathub (dort darf eine KI die Bauanleitung nicht schreiben).
+# Gebaut wird aus dem fertigen .deb des Releases: Im Flatpak steckt genau dasselbe geprüfte Programm.
+# Aufruf: tools/flatpak/build.sh (legt den Inhalt des .deb nach native/flatpak/pkg)
+id: io.github.andys_3d_world.cnc-craft
+runtime: org.freedesktop.Platform
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+command: cnc-craft
+finish-args:
+  - --share=ipc
+  - --share=network # Maschine im WLAN, IP-Kamera, Suche nach neuen Versionen
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=all # Grafikkarte, serielle Ports (USB), Schneideplotter, Gamepad, Kamera
+  - --filesystem=/run/udev:ro # Namen der USB-Geräte
+  - --filesystem=home # Projekte, überwachter Ordner; Einstellungen gemeinsam mit AppImage und .deb (cnc-craft.sh)
+  - --filesystem=/media # USB-Sticks und SD-Karten
+  - --filesystem=/run/media
+build-options:
+  no-debuginfo: true
+  strip: false
+modules:
+  - name: cnc-craft
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 pkg/usr/bin/cnc-craft /app/bin/cnc-craft-bin
+      - install -Dm755 cnc-craft.sh /app/bin/cnc-craft
+      - mkdir -p /app/lib && cp -r "pkg/usr/lib/CNC Craft" "/app/lib/CNC Craft"
+      - install -Dm644 icon-512.png /app/share/icons/hicolor/512x512/apps/$FLATPAK_ID.png
+      - install -Dm644 icon-128.png /app/share/icons/hicolor/128x128/apps/$FLATPAK_ID.png
+      - install -Dm644 icon.svg /app/share/icons/hicolor/scalable/apps/$FLATPAK_ID.svg
+      - install -Dm644 $FLATPAK_ID.desktop -t /app/share/applications
+      - install -Dm644 mime.xml /app/share/mime/packages/$FLATPAK_ID.xml
+      - install -Dm644 metainfo.xml /app/share/metainfo/$FLATPAK_ID.metainfo.xml
+      - install -Dm644 LICENSE -t /app/share/licenses/$FLATPAK_ID
+    sources:
+      - type: dir
+        path: work

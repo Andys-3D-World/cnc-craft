@@ -1100,7 +1100,7 @@ fn program_icon(exe: &std::path::Path) -> egui::IconData {
 fn window_look(v: egui::ViewportBuilder) -> egui::ViewportBuilder {
     let v = v.with_icon(program_icon(&std::env::current_exe().unwrap_or_default()));
     // Linux: so findet der Schreibtisch den Menü-Eintrag zum Fenster (StartupWMClass im Paket) und damit das Symbol
-    if cfg!(target_os = "linux") { v.with_app_id("cnc-craft") } else { v }
+    if cfg!(target_os = "linux") { v.with_app_id(updater::flatpak().unwrap_or_else(|| "cnc-craft".into())) } else { v }
 }
 
 #[cfg(target_os = "macos")]

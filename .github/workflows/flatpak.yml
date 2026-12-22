@@ -1,0 +1,93 @@
+# Flatpak aus dem fertigen .deb bauen, einrichten und zur Probe starten (tools/flatpak).
+#  - von Hand: GitHub → Actions → „Flatpak“ → „Run workflow“: nimmt das .deb einer veröffentlichten Version, nur zum Ausprobieren
+#  - gerufen von native-build.yml (Test) und native-release.yml (unterschrieben, für die Paketquelle)
+# Ergebnis: Artifact „flatpak“ mit der .flatpak-Datei, flatpak-repo.tar (Paketquelle) und Bildern vom Start.
+name: Flatpak
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release, z. B. v0.6.6-beta (leer = neuestes)
+        required: false
+        type: string
+  workflow_call:
+    inputs:
+      artifact:
+        description: Artifact dieses Laufs, in dem das .deb liegt
+        required: true
+        type: string
+      sign:
+        description: mit dem Schlüssel des Projekts unterschreiben
+        default: false
+        type: boolean
+    secrets:
+      FLATPAK_GPG_KEY:
+        required: false
+  push:
+    branches: [flatpak-trial]
+
+permissions:
+  contents: read
+
+jobs:
+  flatpak:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Werkzeuge
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder xvfb appstream desktop-file-utils
+          # Ubuntu sperrt sonst die Sandbox für Programme ohne eigenes Profil
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: .deb dieses Laufs
+        if: inputs.artifact != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: ${{ inputs.artifact }}
+          path: deb
+      - name: .deb einer veröffentlichten Version
+        if: inputs.artifact == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          [ -n "$TAG" ] || TAG=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=10" --jq '[.[] | select(.draft | not)][0].tag_name')
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p '*.deb' -D deb
+      - name: Schlüssel (zum Ausprobieren ein Wegwerf-Schlüssel)
+        if: ${{ !inputs.sign }}
+        run: |
+          gpg --batch --passphrase '' --quick-gen-key "CNC Craft test build" ed25519 sign 1d
+          echo "KEY=$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr/ {print $10; exit}')" >> "$GITHUB_ENV"
+      - name: Schlüssel des Projekts
+        if: inputs.sign
+        env:
+          FLATPAK_GPG_KEY: ${{ secrets.FLATPAK_GPG_KEY }}
+        run: |
+          [ -n "$FLATPAK_GPG_KEY" ] || { echo "::error::The secret FLATPAK_GPG_KEY is missing"; exit 1; }
+          printf '%s' "$FLATPAK_GPG_KEY" | base64 -d | gpg --batch --import
+          echo "KEY=$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr/ {print $10; exit}')" >> "$GITHUB_ENV"
+      - name: Bauen
+        run: |
+          DEB=$(find deb -name '*.deb'); V=$(dpkg-deb -f "$DEB" Version)
+          dbus-run-session -- tools/flatpak/build.sh "$DEB" "$V" out "$KEY"
+      - name: Menü-Eintrag und Beschreibung prüfen
+        run: |
+          desktop-file-validate native/flatpak/*.desktop
+          appstreamcli validate --no-net native/flatpak/work/metainfo.xml
+      - name: Einrichten und starten
+        run: dbus-run-session -- tools/flatpak/check.sh out shots
+      - name: Paketquelle einpacken
+        run: tar -cf flatpak-repo.tar -C out repo cnc-craft.flatpakref && ls -la flatpak-repo.tar
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: always()
+        with:
+          name: flatpak
+          path: |
+            out/*.flatpak
+            flatpak-repo.tar
+            shots/
+          retention-days: 7

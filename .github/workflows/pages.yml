@@ -1,0 +1,64 @@
+# Webseite (docs/) zusammen mit der Flatpak-Paketquelle veröffentlichen:
+#   https://andys-3d-world.github.io/cnc-craft/          Webseite
+#   https://andys-3d-world.github.io/cnc-craft/flatpak/  Paketquelle aus flatpak-repo.tar des neuesten Releases
+# Läuft nur, wenn die Variable FLATPAK auf „on“ steht (Settings → Secrets and variables → Actions → Variables) und als
+# Quelle der Pages „GitHub Actions“ gewählt ist. Bis dahin kommt die Webseite wie bisher direkt aus dem Ordner docs/.
+name: Webseite und Flatpak-Quelle
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["docs/**", ".github/workflows/pages.yml"]
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  # Pages nimmt nur Läufe von main an, ein Release läuft aber auf seinem Tag: dort nur den Lauf auf main anstoßen
+  again-on-main:
+    if: vars.FLATPAK == 'on' && github.event_name == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --ref main -R "$GITHUB_REPOSITORY"
+
+  deploy:
+    if: vars.FLATPAK == 'on' && github.event_name != 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Paketquelle des neuesten Releases dazulegen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" --jq '[.[] | select((.draft | not) and any(.assets[]; .name == "flatpak-repo.tar"))][0].tag_name // ""')
+          if [ -z "$TAG" ]; then echo "No release with a Flatpak yet: website only"; exit 0; fi
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p flatpak-repo.tar
+          mkdir docs/flatpak && tar -xf flatpak-repo.tar -C docs/flatpak
+          test -f docs/flatpak/repo/summary && test -f docs/flatpak/repo/summary.sig && grep -q '^GPGKey=' docs/flatpak/cnc-craft.flatpakref
+          echo "Flatpak from $TAG"
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d  # v6.0.0
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf  # v5.0.1
+        with:
+          path: docs
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346  # v5.0.1
+        id: deploy

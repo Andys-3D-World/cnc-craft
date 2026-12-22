@@ -82,6 +82,7 @@ impl App {
         let (mut open, mut gpu, mut check, mut install, mut skip) = (true, false, false, false, None);
         let blocked = self.upd_blocked();
         let can = updater::target().is_some();
+        let box_id = updater::flatpak();
         let tx = &self.tx;
         let icons = &mut self.icons;
         let upd = &mut self.upd;
@@ -125,7 +126,14 @@ impl App {
                             });
                             ui.add_space(8.0);
                             let direct = can && f.manifest.is_some();
+                            if let Some(id) = &box_id {
+                                small(ui, tx.tv("upd.flatpak", &[("c", format!("flatpak update {id}"))]));
+                                ui.add_space(4.0);
+                            }
                             ui.horizontal_wrapped(|ui| {
+                                if box_id.is_some() {
+                                    return;
+                                }
                                 if direct {
                                     install = look::button_w(ui, &tx.t("upd.install"), Tone::Primary, idle, 0.0).clicked();
                                 }

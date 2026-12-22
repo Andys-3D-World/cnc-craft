@@ -123,6 +123,48 @@ jobs:
               --data-binary "@$f" "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$ID/assets?name=$n" > /dev/null
             echo "uploaded $n"
           done
+      - name: .deb für das Flatpak
+        if: matrix.platform == 'ubuntu-22.04'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: linux-deb
+          path: out/*.deb
+          retention-days: 7
+
+  # Flatpak aus demselben .deb, unterschrieben. Erst wenn die Variable FLATPAK auf „on“ steht (siehe pages.yml);
+  # geht hier etwas schief, bleiben die anderen Dateien heil
+  flatpak:
+    needs: build
+    if: vars.FLATPAK == 'on'
+    uses: ./.github/workflows/flatpak.yml
+    with:
+      artifact: linux-deb
+      sign: true
+    secrets:
+      FLATPAK_GPG_KEY: ${{ secrets.FLATPAK_GPG_KEY }}
+
+  flatpak-upload:
+    needs: [create-release, flatpak]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: flatpak
+      - name: In den Entwurf laden
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ID: ${{ needs.create-release.outputs.release_id }}
+        run: |
+          for f in out/*.flatpak flatpak-repo.tar; do
+            n=$(basename "$f")
+            OLD=$(gh api "repos/$GITHUB_REPOSITORY/releases/$ID" --jq ".assets[] | select(.name == \"$n\") | .id")
+            if [ -n "$OLD" ]; then gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$OLD"; fi
+            curl -sSf --retry 3 -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: application/octet-stream" \
+              --data-binary "@$f" "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$ID/assets?name=$n" > /dev/null
+            echo "uploaded $n"
+          done
 
   # latest.json aus den Unterschriften zusammenstellen (Aufbau wie von tauri-action: daraus liest jede Version das Update)
   manifest:
@@ -169,7 +211,9 @@ jobs:
   # Prüft am Ende, ob der Entwurf vollständig ist: alle Dateien da, latest.json mit jedem System,
   # jede Adresse in latest.json zeigt auf eine Datei in genau diesem Entwurf. Sonst wird der Lauf rot.
   check-release:
-    needs: [create-release, manifest]
+    needs: [create-release, manifest, flatpak-upload]
+    # ohne Flatpak (Variable aus) wird flatpak-upload übersprungen
+    if: ${{ !cancelled() && needs.manifest.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       # Entwürfe sieht GitHub nur mit Schreibrecht (mit „read“: 403, so bei 0.4.5). Geschrieben wird hier nichts
@@ -179,13 +223,14 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ID: ${{ needs.create-release.outputs.release_id }}
+          FLATPAK: ${{ vars.FLATPAK }}
         run: |
           gh api "repos/$GITHUB_REPOSITORY/releases/$ID" > release.json
           LJ=$(jq -r '.assets[] | select(.name == "latest.json") | .id' release.json)
           [ -n "$LJ" ] || { echo "::error::latest.json is missing"; exit 1; }
           gh api "repos/$GITHUB_REPOSITORY/releases/assets/$LJ" -H "Accept: application/octet-stream" > latest.json
           python3 - <<'PY'
-          import json, sys
+          import json, os, sys
           rel = json.load(open("release.json")); lj = json.load(open("latest.json"))
           ids = {str(a["id"]): a["name"] for a in rel["assets"]}
           names = set(ids.values())
@@ -197,7 +242,7 @@ jobs:
               name = ids.get(aid) or (aid if aid in names else None)  # asset id or file name in the address
               if not name: bad.append(f"{p}: {v['url']} is not a file of this draft")
               elif name + ".sig" not in names: bad.append(f"{p}: {name} has no .sig")
-          for ext in (".dmg", ".AppImage", ".deb", ".rpm", "-setup.exe", ".msi"):
+          for ext in (".dmg", ".AppImage", ".deb", ".rpm", "-setup.exe", ".msi") + ((".flatpak", "flatpak-repo.tar") if os.environ["FLATPAK"] == "on" else ()):
               if not any(n.endswith(ext) for n in names): bad.append(f"no {ext} file")
           if sum(n.endswith(".dmg") for n in names) < 2: bad.append("expected two .dmg files (Apple chip + Intel)")
           for b in bad: print("::error::" + b)

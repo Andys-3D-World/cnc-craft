@@ -5,6 +5,8 @@
 # Bilder: docs/assets/img/<de|en>/<name>-<480|960|1800>.webp (tools/website/shots.py, dann pictures.py)
 import json, sys
 OUT = sys.argv[1]
+# Knopf für Linux: bleibt versteckt, bis das neueste Release ein Flatpak hat (site.js); Paketquelle: .github/workflows/pages.yml
+FLATPAK = '<a data-flatpak hidden href="/cnc-craft/flatpak/cnc-craft.flatpakref">⬇ {}</a>'
 SITE = "https://andys-3d-world.github.io/cnc-craft/"
 GH = "https://github.com/Andys-3D-World/cnc-craft"
 REL = GH + "/releases/latest"
@@ -84,6 +86,7 @@ T = {
             ("16-standing-decoration", "Standing decorations", "14 occasions, with your own names"),
             ("17-manual", "Manual", "94 pages with pictures, in the program")],
   dh="Download", dlead='Free for everyone. Latest version: <b data-version>see GitHub</b>. All files and older versions are on <a href="' + GH + '/releases">GitHub Releases</a>.',
+  flatpak="Flatpak – one click, updates by itself",
   dcards=[("🍎 macOS", [("mac-arm", "Apple chip (M1–M4) · .dmg"), ("mac-intel", "Intel · .dmg")], "Not signed by Apple yet: on first start right-click the app → “Open”, or System Settings → Privacy &amp; Security → “Open Anyway”."),
           ("🪟 Windows", [("win", "Installer · .exe"), ("win-msi", "Installer · .msi")], "If Windows SmartScreen warns: “More info” → “Run anyway”."),
           ("🐧 Linux", [("appimage", "AppImage"), ("deb", "Debian/Ubuntu · .deb"), ("rpm", "Fedora/openSUSE · .rpm")], "AppImage: make it executable and start it.")],
@@ -177,6 +180,7 @@ T = {
             ("16-aufsteller", "Deko-Aufsteller", "14 Anlässe, mit eigenen Namen"),
             ("17-handbuch", "Handbuch", "94 Seiten mit Bildern, im Programm")],
   dh="Download", dlead='Kostenlos für alle. Neueste Version: <b data-version>siehe GitHub</b>. Alle Dateien und ältere Versionen gibt es unter <a href="' + GH + '/releases">GitHub Releases</a>.',
+  flatpak="Flatpak – ein Klick, Updates von selbst",
   dcards=[("🍎 macOS", [("mac-arm", "Apple-Chip (M1–M4) · .dmg"), ("mac-intel", "Intel · .dmg")], "Noch nicht von Apple signiert: beim ersten Start Rechtsklick auf das Programm → „Öffnen“, oder Systemeinstellungen → Datenschutz &amp; Sicherheit → „Dennoch öffnen“."),
           ("🪟 Windows", [("win", "Installation · .exe"), ("win-msi", "Installation · .msi")], "Wenn Windows SmartScreen warnt: „Weitere Informationen“ → „Trotzdem ausführen“."),
           ("🐧 Linux", [("appimage", "AppImage"), ("deb", "Debian/Ubuntu · .deb"), ("rpm", "Fedora/openSUSE · .rpm")], "AppImage: ausführbar machen und starten.")],
@@ -225,7 +229,7 @@ def page(lang):
     shots = "\n".join("      <figure>" + pic(f, f"CNC Craft – {h}: {c}", "(max-width: 700px) calc(100vw - 32px), 540px", lazy) + f"<figcaption><b>{h}</b> – {c}</figcaption></figure>"
                       for f, h, c in t["shotlist"][1:])
     dcards = "\n".join(
-        f'      <div class="card"><h3>{h}</h3>' + "".join(f'<a data-asset="{k}" href="{REL}">⬇ {lab}</a>' for k, lab in links) + f'<div class="hint">{hint}</div></div>'
+        f'      <div class="card"><h3>{h}</h3>' + (FLATPAK.format(t["flatpak"]) if "Linux" in h else "") + "".join(f'<a data-asset="{k}" href="{REL}">⬇ {lab}</a>' for k, lab in links) + f'<div class="hint">{hint}</div></div>'
         for h, links, hint in t["dcards"])
     faq = "\n".join(f'      <details class="card"><summary><b>{q}</b></summary><p style="margin-top:8px">{a}</p></details>' for q, a in t["faq"])
     safety = "".join(f"<li>{x}</li>" for x in t["safety"][1])

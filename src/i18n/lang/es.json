@@ -10849,5 +10849,6 @@
   "col.layerName": "Color {n} {c}",
   "col.many": "Muchísimos puntos: la imagen es probablemente una foto. Usa menos colores o sube las motas y el suavizado.",
   "col.done": "[Imagen] trazada en color: {n} colores, {s} contornos, {w} mm de ancho",
-  "col.over": "Colocadas como en la imagen, hay líneas superpuestas. Para cortar, haz los colores uno a uno o colócalos separados en la mesa; si no, se corta dos veces."
+  "col.over": "Colocadas como en la imagen, hay líneas superpuestas. Para cortar, haz los colores uno a uno o colócalos separados en la mesa; si no, se corta dos veces.",
+  "upd.flatpak": "Usas CNC Craft como Flatpak: la actualización llega por la aplicación de software de tu sistema. O en un terminal: {c}"
 }

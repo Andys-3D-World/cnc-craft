@@ -98,6 +98,7 @@ h2 { font-size: clamp(26px, 3.6vw, 36px); margin: 0 0 10px; letter-spacing: -.01
 /* Download-Liste */
 .dl-grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); }
 .dl-grid .card a { display: block; padding: 6px 0; font-weight: 600; }
+.dl-grid .card a[hidden] { display: none; }
 .dl-grid .card .hint { font-size: 13px; color: var(--muted); margin-top: 8px; }
 
 /* Vergleich */

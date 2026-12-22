@@ -68,3 +68,11 @@ jobs:
           name: cnc-craft-native-${{ matrix.name }}
           path: out/
           retention-days: 7
+
+  # dasselbe .deb als Flatpak, zur Probe eingerichtet und gestartet
+  flatpak:
+    needs: build
+    if: ${{ !cancelled() }}
+    uses: ./.github/workflows/flatpak.yml
+    with:
+      artifact: cnc-craft-native-linux

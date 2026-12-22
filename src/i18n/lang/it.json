@@ -10849,5 +10849,6 @@
   "col.layerName": "Colore {n} {c}",
   "col.many": "Moltissimi punti: l'immagine è probabilmente una foto. Usa meno colori o aumenta macchie e levigatura.",
   "col.done": "[Immagine] ricalcata a colori: {n} colori, {s} contorni, larga {w} mm",
-  "col.over": "Disposte come nell’immagine, alcune linee si sovrappongono. Per tagliare, realizza i colori uno alla volta o disponili separati sul piano, altrimenti si taglia due volte."
+  "col.over": "Disposte come nell’immagine, alcune linee si sovrappongono. Per tagliare, realizza i colori uno alla volta o disponili separati sul piano, altrimenti si taglia due volte.",
+  "upd.flatpak": "Usi CNC Craft come Flatpak: l’aggiornamento arriva dall’app Software del tuo sistema. Oppure in un terminale: {c}"
 }

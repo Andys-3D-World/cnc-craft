@@ -10849,5 +10849,6 @@
   "col.layerName": "Couleur {n} {c}",
   "col.many": "Beaucoup de points – l'image est sans doute une photo. Prenez moins de couleurs ou augmentez taches et lissage.",
   "col.done": "[Image] vectorisée en couleur : {n} couleurs, {s} contours, {w} mm de large",
-  "col.over": "Placées comme dans l'image, des lignes se superposent. Pour découper, fabriquez les couleurs une par une ou séparez-les sur le plateau, sinon des lignes sont coupées deux fois."
+  "col.over": "Placées comme dans l'image, des lignes se superposent. Pour découper, fabriquez les couleurs une par une ou séparez-les sur le plateau, sinon des lignes sont coupées deux fois.",
+  "upd.flatpak": "Vous utilisez CNC Craft en Flatpak : la mise à jour arrive par la logithèque de votre système. Ou dans un terminal : {c}"
 }

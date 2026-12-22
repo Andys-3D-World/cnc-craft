@@ -230,19 +230,27 @@ impl Mcp {
     }
 }
 
-/// Programm-Datei für die Einrichtung in Claude (AppImage: die Datei selbst, nicht ihr entpackter Inhalt)
+/// Befehl für die Einrichtung in Claude (AppImage: die Datei selbst, nicht ihr entpackter Inhalt; Flatpak: über `flatpak run`,
+/// die Datei darin gibt es außerhalb nicht)
+fn command() -> Vec<String> {
+    match crate::updater::flatpak() {
+        Some(id) => ["flatpak", "run", &id].map(String::from).to_vec(),
+        None => vec![exe()],
+    }
+}
 fn exe() -> String {
     let p = std::env::var_os("APPIMAGE").map(PathBuf::from).or_else(|| std::env::current_exe().ok()).unwrap_or_default();
     p.to_string_lossy().into_owned()
 }
 /// Zeile für das Terminal (Claude Code)
-pub fn code_line(exe: &str) -> String {
-    let q = if cfg!(windows) { format!("\"{exe}\"") } else { format!("'{}'", exe.replace('\'', "'\\''")) };
-    format!("claude mcp add --scope user cnc-craft -- {q} --mcp")
+pub fn code_line(cmd: &[String]) -> String {
+    let q = |a: &String| if cfg!(windows) { format!("\"{a}\"") } else { format!("'{}'", a.replace('\'', "'\\''")) };
+    format!("claude mcp add --scope user cnc-craft -- {} --mcp", cmd.iter().map(q).collect::<Vec<_>>().join(" "))
 }
 /// Eintrag für claude_desktop_config.json (Claude Desktop)
-pub fn desktop_text(exe: &str) -> String {
-    serde_json::to_string_pretty(&json!({ "mcpServers": { "cnc-craft": { "command": exe, "args": ["--mcp"] } } })).unwrap_or_default()
+pub fn desktop_text(cmd: &[String]) -> String {
+    let args: Vec<&str> = cmd.iter().skip(1).map(String::as_str).chain(["--mcp"]).collect();
+    serde_json::to_string_pretty(&json!({ "mcpServers": { "cnc-craft": { "command": cmd.first(), "args": args } } })).unwrap_or_default()
 }
 
 impl App {
@@ -335,7 +343,7 @@ impl App {
             ui.scroll_to_cursor(Some(egui::Align::BOTTOM));
         }
         if let Some(n) = copy {
-            ui.ctx().copy_text(if n == 0 { code_line(&exe()) } else { desktop_text(&exe()) });
+            ui.ctx().copy_text(if n == 0 { code_line(&command()) } else { desktop_text(&command()) });
             self.mcp.copied = Some((n, now + Duration::from_secs(3)));
         }
         if on != was {
@@ -436,10 +444,17 @@ mod tests {
     #[test]
     fn setup_texts_for_claude() {
         if !cfg!(windows) {
-            assert_eq!(code_line("/Applications/CNC Craft.app/x"), "claude mcp add --scope user cnc-craft -- '/Applications/CNC Craft.app/x' --mcp");
-            assert!(code_line("/a'b").contains("'/a'\\''b'"));
+            assert_eq!(code_line(&["/Applications/CNC Craft.app/x".into()]), "claude mcp add --scope user cnc-craft -- '/Applications/CNC Craft.app/x' --mcp");
+            assert!(code_line(&["/a'b".into()]).contains("'/a'\\''b'"));
         }
-        let v: Value = serde_json::from_str(&desktop_text("C:\\x y\\c.exe")).unwrap();
+        // Flatpak: der Befehl besteht aus mehreren Teilen
+        let run = ["flatpak", "run", "io.github.x.cnc-craft"].map(String::from);
+        let v: Value = serde_json::from_str(&desktop_text(&run)).unwrap();
+        assert_eq!(v["mcpServers"]["cnc-craft"], json!({ "command": "flatpak", "args": ["run", "io.github.x.cnc-craft", "--mcp"] }));
+        if !cfg!(windows) {
+            assert!(code_line(&run).ends_with("-- 'flatpak' 'run' 'io.github.x.cnc-craft' --mcp"));
+        }
+        let v: Value = serde_json::from_str(&desktop_text(&["C:\\x y\\c.exe".into()])).unwrap();
         assert_eq!(v["mcpServers"]["cnc-craft"], json!({ "command": "C:\\x y\\c.exe", "args": ["--mcp"] }));
     }
 

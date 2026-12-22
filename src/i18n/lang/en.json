@@ -10849,5 +10849,6 @@
   "col.layerName": "Colour {n} {c}",
   "col.many": "A lot of points – the picture is probably a photo. Use fewer colours, or raise specks and smoothing.",
   "col.done": "[Picture] traced in colour: {n} colours, {s} outlines, {w} mm wide",
-  "col.over": "Placed as in the picture, lines lie on top of each other. For cutting, make the colours one by one or place them apart on the bed, otherwise lines are cut twice."
+  "col.over": "Placed as in the picture, lines lie on top of each other. For cutting, make the colours one by one or place them apart on the bed, otherwise lines are cut twice.",
+  "upd.flatpak": "You are using CNC Craft as a Flatpak: the update comes through the software app of your system. Or in a terminal: {c}"
 }

@@ -10849,5 +10849,6 @@
   "col.layerName": "Farbe {n} {c}",
   "col.many": "Sehr viele Punkte – das Bild ist wohl ein Foto. Weniger Farben nehmen oder Flecken und Glättung höher stellen.",
   "col.done": "[Bild] farbig nachgezeichnet: {n} Farben, {s} Umrisse, {w} mm breit",
-  "col.over": "Wie im Bild liegen Linien aufeinander. Zum Schneiden die Farben einzeln fertigen oder getrennt aufs Bett legen, sonst wird doppelt geschnitten."
+  "col.over": "Wie im Bild liegen Linien aufeinander. Zum Schneiden die Farben einzeln fertigen oder getrennt aufs Bett legen, sonst wird doppelt geschnitten.",
+  "upd.flatpak": "Du nutzt CNC Craft als Flatpak: Das Update kommt über die Software-App deines Systems. Oder im Terminal: {c}"
 }

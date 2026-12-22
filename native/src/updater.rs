@@ -4,7 +4,8 @@
 //!   - macOS: die laufende „CNC Craft.app“ ersetzen (alte erst zur Seite, bei einem Fehler zurück)
 //!   - Windows: das geprüfte Setup beim Beenden starten (es ersetzt das Programm und startet es neu)
 //!   - Linux: die .AppImage ersetzen, die bisherige bleibt als Kopie daneben (updatefiles.rs)
-//! Läuft das Programm nicht aus einer Installation (Entwicklung, .deb), gibt es nur „Herunterladen“.
+//! Läuft das Programm nicht aus einer Installation (Entwicklung, .deb), gibt es nur „Herunterladen“. Im Flatpak kommen
+//! Updates über die Software-App des Systems; hier steht dann nur, dass es eine neue Version gibt.
 //! Installiert wird nie von selbst und nie während eines Jobs; das Beenden geht den normalen Weg (Speichern-Frage,
 //! Maschine sicher anhalten in on_exit).
 use crate::natstore::Store;
@@ -298,6 +299,13 @@ fn mac_bundle(exe: &Path) -> Option<PathBuf> {
     let ok = exe.parent()?.ends_with("Contents/MacOS") && app.extension().is_some_and(|e| e == "app");
     // direkt aus dem Download gestartet: macOS führt eine schreibgeschützte Kopie aus – die lässt sich nicht ersetzen
     (ok && !exe.to_string_lossy().contains("/AppTranslocation/") && !exe.starts_with("/Volumes")).then(|| app.to_path_buf())
+}
+
+/// Kennung, wenn das Programm als Flatpak läuft (native/flatpak). Die Variable allein genügt nicht: sie bliebe auch gesetzt,
+/// wenn ein anderes Flatpak (z. B. ein Terminal) die AppImage startet
+pub fn flatpak() -> Option<String> {
+    let id = std::env::var("FLATPAK_ID").ok()?;
+    (id.ends_with("cnc-craft") && Path::new("/.flatpak-info").exists()).then_some(id)
 }
 
 pub fn target() -> Option<Target> {

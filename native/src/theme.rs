@@ -71,6 +71,9 @@ fn system_fonts() -> (Vec<(String, FontData)>, Vec<String>, Vec<String>, Vec<Str
         "/usr/share/fonts/noto/NotoSans-Regular.ttf",
         "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
         "/usr/share/fonts/TTF/DejaVuSans.ttf",
+        // Flatpak (Laufzeit von freedesktop.org) und Fedora
+        "/usr/share/fonts/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf",
     ]);
     if let Some(bytes) = regular {
         let bytes: Arc<[u8]> = bytes.into();
@@ -93,6 +96,8 @@ fn system_fonts() -> (Vec<(String, FontData)>, Vec<String>, Vec<String>, Vec<Str
                 "/usr/share/fonts/noto/NotoSans-Bold.ttf",
                 "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
                 "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
+                "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf",
+                "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans-Bold.ttf",
             ]) {
                 data.push(("ui-bold".to_string(), FontData::from_owned(b)));
                 bold.push("ui-bold".to_string());
@@ -107,6 +112,8 @@ fn system_fonts() -> (Vec<(String, FontData)>, Vec<String>, Vec<String>, Vec<Str
         "C:\\Windows\\Fonts\\consola.ttf",
         "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
         "/usr/share/fonts/TTF/DejaVuSansMono.ttf",
+        "/usr/share/fonts/dejavu/DejaVuSansMono.ttf",
+        "/usr/share/fonts/dejavu-sans-mono-fonts/DejaVuSansMono.ttf",
     ]) {
         data.push(("mono".to_string(), FontData::from_owned(b)));
         mono.push("mono".to_string());
@@ -114,7 +121,7 @@ fn system_fonts() -> (Vec<(String, FontData)>, Vec<String>, Vec<String>, Vec<Str
     // Zeichen wie ✓ ③ ◀, die Segoe UI (Windows) und Noto Sans (Linux) nicht haben: als letzte Reserve eine Symbolschrift.
     // reg steht auch hinter der halbfetten und fetten Schrift (apply)
     if cfg!(not(target_os = "macos")) {
-        if let Some(b) = read(&["C:\\Windows\\Fonts\\seguisym.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/TTF/DejaVuSans.ttf", "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf"]) {
+        if let Some(b) = read(&["C:\\Windows\\Fonts\\seguisym.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/TTF/DejaVuSans.ttf", "/usr/share/fonts/dejavu/DejaVuSans.ttf", "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf"]) {
             data.push(("symbols".to_string(), FontData::from_owned(b)));
             reg.push("symbols".to_string());
             mono.push("symbols".to_string());

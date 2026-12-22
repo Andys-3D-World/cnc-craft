@@ -10849,5 +10849,6 @@
   "col.layerName": "Kolor {n} {c}",
   "col.many": "Bardzo dużo punktów – obraz to pewnie zdjęcie. Użyj mniej kolorów albo zwiększ plamki i wygładzanie.",
   "col.done": "[Obraz] obrysowano w kolorze: {n} kolorów, {s} konturów, szerokość {w} mm",
-  "col.over": "Ułożone jak na obrazie linie leżą na sobie. Do cięcia wykonuj kolory po kolei albo ułóż je osobno na stole, inaczej linie będą cięte dwa razy."
+  "col.over": "Ułożone jak na obrazie linie leżą na sobie. Do cięcia wykonuj kolory po kolei albo ułóż je osobno na stole, inaczej linie będą cięte dwa razy.",
+  "upd.flatpak": "Używasz CNC Craft jako Flatpak: aktualizacja przyjdzie przez aplikację z oprogramowaniem w systemie. Albo w terminalu: {c}"
 }

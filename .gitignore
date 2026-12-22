@@ -45,3 +45,6 @@ tools/ui-bindgen/target
 native/target
 src/uiGen/
 public/wasm/
+
+# Flatpak: Arbeitsordner von tools/flatpak/build.sh
+native/flatpak/work/
