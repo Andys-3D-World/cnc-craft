@@ -756,7 +756,9 @@ impl Live {
             }
         }
         let line = self.p.line[m] as f64;
-        if removed > TOUCH && mk != MOVE_CUT {
+        // Schleppmesser: dort steht die Spindel mit Absicht (Issue #36); ein Eilgang im Material bleibt ein Fehler
+        let knife = || self.tools[ti].as_ref().is_some_and(|t| t.kind.as_deref() == Some("dragknife"));
+        if removed > TOUCH && mk != MOVE_CUT && (mk == MOVE_RAPID || !knife()) {
             self.warn(line, if mk == MOVE_RAPID { "rapid" } else { "spindleOff" });
         }
         if shank {

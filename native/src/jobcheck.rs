@@ -356,7 +356,10 @@ pub fn run(i: &Input, stop: &AtomicBool, done: &AtomicU32) -> Option<Report> {
                 items.push(item("rapid", State::Bad, of("rapid").into_iter().map(|l| at("sim.warn.rapid", l)).collect()));
                 let off: Vec<Note> = of("spindleOff").into_iter().map(|l| at("sim.warn.spindleOff", l)).collect();
                 let on = |l: &str| crate::toolsplit::words(l).iter().any(|w| w.0 == 'M' && (w.1 == 3.0 || w.1 == 4.0));
-                items.push(if off.is_empty() && !i.text.lines().any(on) {
+                // nur ein Schleppmesser: da gehört die Spindel aus
+                let used = || setup.tools.iter().flatten();
+                let blade = used().next().is_some() && used().all(|t| t["type"] == "dragknife");
+                items.push(if off.is_empty() && !blade && !i.text.lines().any(on) {
                     // Oberfräse mit eigenem Schalter: davon weiß der G-Code nichts
                     item("spindle", State::Warn, vec![key("jc.spindle.none", vec![])])
                 } else {
@@ -457,6 +460,26 @@ mod tests {
         let r = check(&input(&square(-6.0, false), 12.0));
         assert!(r.items.iter().all(|i| i.state == State::Ok), "{r:?}");
         assert_eq!(r.items.iter().map(|i| i.id).collect::<Vec<_>>(), IDS.to_vec());
+    }
+
+    /// Schleppmesser (Issue #36): Spindel aus ist richtig; mit einem Fräser bleibt es ein Fehler
+    #[test]
+    fn a_drag_knife_needs_no_spindle() {
+        let knife = crate::run::knife_text(&Texts::new("en"));
+        let text = square(-6.0, false).replace("M3 S12000", &format!("M5\n({knife})"));
+        let mut i = input(&text, 12.0);
+        assert_eq!(state(&check(&i), "spindle"), State::Bad);
+        i.carve.tools[0]["type"] = json!("dragknife");
+        let r = check(&i);
+        assert_eq!((state(&r, "spindle"), state(&r, "lint")), (State::Ok, State::Ok), "{r:?}");
+        // Eilgang mit dem Messer im Material bleibt ein Fehler
+        let mut i = input(&text.replace("G1 Y100", "G0 Y100"), 12.0);
+        i.carve.tools[0]["type"] = json!("dragknife");
+        assert_eq!(state(&check(&i), "rapid"), State::Bad);
+        // kein M3 im ganzen Programm: „von Hand einschalten“ steht beim Messer nicht
+        let mut i = input(&text.replace("M5\n", ""), 12.0);
+        i.carve.tools[0]["type"] = json!("dragknife");
+        assert_eq!(state(&check(&i), "spindle"), State::Ok);
     }
 
     /// Durch das Material: ohne Steg lose, mit Steg nicht; die Größe stimmt
