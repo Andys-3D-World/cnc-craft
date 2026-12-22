@@ -2815,6 +2815,17 @@ mod tests {
         assert_eq!(Store::load().get(crate::remember::KEY_SET).as_deref(), Some("1"));
         click(&mut t, "Tool settings", false);
         assert!(!t.app.lib.set_closed && shows(&mut t, "Calculate all tools"));
+        // Alle berechnen (Weichholz) und bestätigen: dünner Fräser bekommt höchstens den Zahnvorschub des Anbieters
+        // (Ø 3, 1 Schneide: 24000 × 0,032 = 768), der Alu-Fräser bleibt; danach warnt die Belastung nicht
+        let alu = t.app.lib.libs.as_ref().unwrap().tools.get(id_of(&new)).unwrap().clone();
+        click(&mut t, "Calculate all tools", false);
+        click(&mut t, "Calculate all tools", true);
+        let list = tools(&t);
+        let t1 = list.iter().find(|x| x["id"] == "t1").unwrap();
+        assert_eq!((num(t1, "diameter"), num(t1, "rpm"), num(t1, "feedrate"), num(t1, "plungeFeed"), num(t1, "stepZ")), (3.0, 24000.0, 770.0, 230.0, 3.0));
+        assert_eq!(list.iter().find(|x| x["id"] == new["id"]), Some(&alu));
+        let load = crate::toolpic::cut_load(t1, "softwood", &t.app.lib.libs.as_ref().unwrap().calc_cut(t1, "softwood"), 800.0, 24000.0);
+        assert_eq!(load["warn"], json!([]), "{load}");
     }
 
     #[test]

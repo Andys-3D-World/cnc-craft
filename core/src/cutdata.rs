@@ -367,8 +367,46 @@ pub fn rigid_k(r: &Value) -> (f64, f64) {
     }
 }
 
+/// Höchster Zahnvorschub laut Anbieter (`millcatalog::max_fz`) für Fräser mit runder Schneide. Nur, solange der
+/// Zahnvorschub des Materials die Vorgabe ist: eigene Werte und eigene Materialien gelten so, wie sie eingetragen sind
+fn fz_cap(m: Option<&Value>, ty: &str, flutes: f64, d_eff: f64) -> Option<f64> {
+    if !matches!(ty, "endmill" | "ball" | "bullnose" | "taper") {
+        return None;
+    }
+    let m = m?;
+    let b = BUILTIN.iter().find(|b| m["id"] == b.0)?;
+    let same = |k: &str, v: f64| (plus(m.get(k)) - v).abs() < 1e-12;
+    if same("fzK", b.2) && same("fzMax", b.3) { crate::millcatalog::max_fz(b.0, flutes, d_eff) } else { None }
+}
+
 /// calcCutData: Vorschlag für Drehzahl, Vorschub, Eintauchen, Zustellung und Zahnvorschub
 pub fn calc_cut_data(tool: &Value, materials: &[Value], material_id: &Value, st: &Limits) -> Value {
+    #[cfg(test)]
+    if OLD.get() {
+        return calc_with(tool, materials, material_id, st, false);
+    }
+    calc_with(tool, materials, material_id, st, true)
+}
+#[cfg(test)]
+thread_local!(static OLD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+/// Nur für Tests, die Zahl für Zahl mit Aufzeichnungen des alten Programms vergleichen: solange der Rückgabewert lebt, ohne
+/// die Höchstwerte des Anbieters rechnen. Was sie ändern, prüft `thin_cutters_stay_below_the_supplier_table`
+#[cfg(test)]
+#[must_use]
+pub fn like_the_old_program() -> OldGuard {
+    OLD.set(true);
+    OldGuard
+}
+#[cfg(test)]
+pub struct OldGuard;
+#[cfg(test)]
+impl Drop for OldGuard {
+    fn drop(&mut self) {
+        OLD.set(false);
+    }
+}
+/// `capped` = false: Rechnung des alten Programms ohne die Höchstwerte des Anbieters (Vorlage der Tests)
+fn calc_with(tool: &Value, materials: &[Value], material_id: &Value, st: &Limits, capped: bool) -> Value {
     let m = materials.iter().find(|m| m.get("id") == Some(material_id)).or(materials.first());
     let mv = |k: &str| plus(m.and_then(|m| m.get(k)));
     let tg = |k: &str| tool.get(k);
@@ -391,9 +429,12 @@ pub fn calc_cut_data(tool: &Value, materials: &[Value], material_id: &Value, st:
         limited = true;
     }
     let (rk_ap, rk_fz) = rigid_k(&st.rigid);
-    let fz = mx(0.004, mn(mv("fzMax"), mx(0.005, mv("fzK") * d_eff)) * if hss { 0.8 } else { 1.0 } * rk_fz);
     let flutes = if truthy(tg("flutes")) { plus(tg("flutes")) } else { 1.0 };
     let z = mx(1.0, js_round(flutes));
+    let own = mn(mv("fzMax"), mx(0.005, mv("fzK") * d_eff));
+    let top = if capped { fz_cap(m, ty, z, d_eff) } else { None };
+    let real = |v: f64| mx(0.004, v * if hss { 0.8 } else { 1.0 } * rk_fz);
+    let (fz, fz_hi) = (real(top.map_or(own, |t| mn(own, t))), real(own));
     let mut feed = rpm * z * fz;
     let max_feed = if max_feed0 > 0.0 { max_feed0 } else { 3000.0 };
     if feed > max_feed {
@@ -425,10 +466,15 @@ pub fn calc_cut_data(tool: &Value, materials: &[Value], material_id: &Value, st:
     let plunge = if matches!(ty, "drill" | "spotdrill" | "reamer") { feed * 0.5 } else { feed * 0.3 };
     let r = |v: f64, s: f64| js_round(v / s) * s;
     let sz = js_round(step_z * 20.0) / 20.0;
-    json!({
+    let mut out = json!({
         "rpm": r(rpm, 100.0), "feedrate": mx(10.0, r(feed, 10.0)), "plungeFeed": mx(20.0, r(plunge, 10.0)),
         "stepZ": if sz == 0.0 || sz.is_nan() { 0.05 } else { sz }, "fz": js_round(fz * 10000.0) / 10000.0, "limited": limited
-    })
+    });
+    // Der Vorschlag ist vorsichtig, die Warnung „zu viel Vorschub“ (calcops.rs) bleibt an der Grenze des Materials
+    if fz < fz_hi {
+        out["fzHi"] = json!(js_round(fz_hi * 10000.0) / 10000.0);
+    }
+    out
 }
 
 // =====================================================================
@@ -729,6 +775,51 @@ mod tests {
         assert_eq!(run(&job(json!(null))), json!({ "vc": 500.0, "fzK": 0.02, "fzMax": 0.2, "ap": 0.6 }));
     }
 
+    /// Höchstwerte des Anbieters: Holz und Kunststoff, nur Fräser mit runder Schneide, nur die Vorgabe des Programms
+    #[test]
+    fn thin_cutters_stay_below_the_supplier_table() {
+        let st = |rigid: &str| Limits { min_rpm: json!(0), max_rpm: json!(24000), max_feed: json!(100000), rigid: json!(rigid) };
+        let mats = load_materials(&Value::Null);
+        let t = |ty: &str, d: f64, z: u32| json!({ "type": ty, "diameter": d, "tipDia": 0, "flutes": z, "fluteLen": 20 });
+        let fz = |t: &Value, m: &[Value], id: &str, r: &str| calc_cut_data(t, m, &json!(id), &st(r))["fz"].as_f64().unwrap();
+        // von Hand aus der Tabelle: Ø 3 Weichholz 0,032 (vorher 0,075), 3,175 wie 3, Hartholz Ø 6 0,062 (vorher 0,108)
+        assert_eq!(fz(&t("endmill", 3.0, 2), &mats, "softwood", "normal"), 0.032);
+        assert_eq!(fz(&t("endmill", 3.175, 2), &mats, "mdf", "normal"), 0.032);
+        assert_eq!(fz(&t("ball", 6.0, 2), &mats, "hardwood", "normal"), 0.062);
+        // Kunststoff: Einschneider und Mehrschneider haben eigene Tabellen
+        assert_eq!((fz(&t("endmill", 3.0, 1), &mats, "pom", "normal"), fz(&t("endmill", 3.0, 2), &mats, "pom", "normal")), (0.03, 0.025));
+        // unter 1 mm im gleichen Verhältnis, über 12 mm greift wieder die Vorgabe des Materials
+        assert_eq!((fz(&t("endmill", 0.5, 2), &mats, "softwood", "normal"), fz(&t("endmill", 16.0, 2), &mats, "softwood", "normal")), (0.008, 0.25));
+        // wenig steife Maschine: noch weniger
+        assert_eq!(fz(&t("endmill", 6.0, 2), &mats, "softwood", "weak"), 0.0568);
+        // Drehzahl und Zustellung bleiben, der Vorschub ist Drehzahl × Schneiden × Zahnvorschub
+        let c = calc_cut_data(&t("endmill", 3.0, 1), &mats, &json!("softwood"), &st("normal"));
+        assert_eq!((c["rpm"].as_f64(), c["feedrate"].as_f64(), c["stepZ"].as_f64()), (Some(24000.0), Some(770.0), Some(3.0)));
+        // ein dickerer Fräser bekommt nie weniger
+        for id in ["softwood", "hardwood", "mdf", "plywood", "acrylic", "softplastic", "pom", "hdpe"] {
+            for z in [1, 2] {
+                let l: Vec<f64> = (2..80).map(|i| fz(&t("endmill", i as f64 * 0.25, z), &mats, id, "normal")).collect();
+                assert!(l.windows(2).all(|w| w[0] <= w[1]), "{id} {z}: {l:?}");
+            }
+        }
+        // die Warnung „zu viel“ kennt weiter die Grenze des Materials; ohne Begrenzung fehlt das Feld
+        assert_eq!(calc_cut_data(&t("endmill", 3.0, 2), &mats, &json!("softwood"), &st("normal"))["fzHi"], json!(0.075));
+        assert!(calc_cut_data(&t("endmill", 3.0, 2), &mats, &json!("alu"), &st("normal")).get("fzHi").is_none());
+        // unverändert: andere Arten, andere Materialien, eigene Werte
+        let old = |t: &Value, m: &[Value], id: &str| calc_with(t, m, &json!(id), &st("normal"), false)["fz"].as_f64().unwrap();
+        for ty in ["vbit", "chamfer", "drill", "facemill", "threadmill", "roundover"] {
+            assert_eq!(fz(&t(ty, 6.0, 2), &mats, "softwood", "normal"), old(&t(ty, 6.0, 2), &mats, "softwood"), "{ty}");
+        }
+        for id in ["foam", "pcb", "alu", "brass", "copper", "steel", "stainless", "composite"] {
+            assert_eq!(fz(&t("endmill", 3.0, 2), &mats, id, "normal"), old(&t("endmill", 3.0, 2), &mats, id), "{id}");
+        }
+        let own = load_materials(&json!({ "edits": { "softwood": { "vc": 600, "fzK": 0.03, "fzMax": 0.25, "ap": 1 }, "mdf": { "vc": 300, "fzK": 0.022, "fzMax": 0.22, "ap": 1 } },
+            "custom": [{ "id": "c_1", "name": "Oak", "vc": 500, "fzK": 0.02, "fzMax": 0.2, "ap": 0.5 }] }));
+        assert_eq!((fz(&t("endmill", 3.0, 2), &own, "softwood", "normal"), fz(&t("endmill", 3.0, 2), &own, "c_1", "normal")), (0.09, 0.06));
+        // nur die Schnittgeschwindigkeit geändert: der Zahnvorschub ist noch die Vorgabe, also begrenzt
+        assert_eq!(fz(&t("endmill", 3.0, 2), &own, "mdf", "normal"), 0.032);
+    }
+
     #[test]
     fn same_cut_data_as_typescript() {
         let f = std::fs::File::open(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/fixtures/cutdata-cases.json.gz")).unwrap();
@@ -739,7 +830,18 @@ mod tests {
         let mut bad = Vec::new();
         for c in &cases {
             let job: Job = serde_json::from_value(c.job.clone()).unwrap_or_else(|e| panic!("{}: {e}", c.name));
-            if let Some(d) = exact_diff(&run(&job), &c.want, "") {
+            // Rechner: genau die alte Rechnung, und mit den Höchstwerten des Anbieters nie mehr Vorschub als sie
+            let got = match &job {
+                Job::Calc { tool, materials, material, st } => {
+                    let (old, new) = (calc_with(tool, materials, material, st, false), run(&job));
+                    let n = |v: &Value, k: &str| v[k].as_f64().unwrap();
+                    assert!(["feedrate", "plungeFeed", "fz"].iter().all(|k| n(&new, k) <= n(&old, k)), "{}: {new} / {old}", c.name);
+                    assert!(["rpm", "stepZ"].iter().all(|k| new[k] == old[k]), "{}: {new} / {old}", c.name);
+                    old
+                }
+                _ => run(&job),
+            };
+            if let Some(d) = exact_diff(&got, &c.want, "") {
                 bad.push(format!("{}: {d}", c.name));
             }
         }

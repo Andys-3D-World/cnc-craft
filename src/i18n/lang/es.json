@@ -4001,7 +4001,7 @@
   "matdb.desc": "Valores iniciales para la calculadora de corte (fresas de metal duro). Ajusta los materiales incluidos a tu máquina y añade los tuyos. La calculadora usa estos valores para cada herramienta.",
   "matdb.name": "Material",
   "matdb.vcTip": "Velocidad de corte en el filo (m/min). De ahí sale la velocidad: n = vc × 1000 / (π × Ø).",
-  "matdb.fzKTip": "Avance por diente como parte del Ø: fz = factor × Ø (mm por filo). Avance = velocidad × filos × fz.",
+  "matdb.fzKTip": "Avance por diente como parte del Ø: fz = factor × Ø (mm por filo). Avance = velocidad × filos × fz. Con fresas rectas, esféricas y cónicas en madera y plástico, la calculadora toma como máximo el valor de tabla de un proveedor de fresas. Si cambias el valor aquí, vale el tuyo.",
   "matdb.fzMaxTip": "Avance por diente máximo (mm por filo) – limita fresas grandes.",
   "matdb.ap": "Profundidad",
   "matdb.apTip": "Profundidad por pasada como parte del Ø (0,5 = medio Ø).",

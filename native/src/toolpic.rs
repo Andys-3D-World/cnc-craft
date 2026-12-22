@@ -602,7 +602,7 @@ fn loc_w(v: f64, lang: &str) -> String {
 /// oder fehlende Schnittwerte)
 pub fn cut_load(tool: &Value, material: &str, rec: &Value, spindle_w: f64, max_rpm: f64) -> Value {
     let job = json!({ "op": "cutLoad", "tool": { "type": tool["type"], "diameter": tool["diameter"], "flutes": tool["flutes"], "fluteLen": tool["fluteLen"],
-        "rpm": tool["rpm"], "feedrate": tool["feedrate"], "stepZ": tool["stepZ"] }, "material": material, "rec": { "fz": rec["fz"], "stepZ": rec["stepZ"] },
+        "rpm": tool["rpm"], "feedrate": tool["feedrate"], "stepZ": tool["stepZ"] }, "material": material, "rec": { "fz": rec["fz"], "stepZ": rec["stepZ"], "fzHi": rec["fzHi"].as_f64().unwrap_or(0.0) },
         "spindleW": spindle_w, "maxRpm": max_rpm });
     match serde_json::from_value::<crate::calcops::Job>(job) {
         Ok(j) => crate::calcops::run(&j),

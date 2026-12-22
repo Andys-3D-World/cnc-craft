@@ -4001,7 +4001,7 @@
   "matdb.desc": "Wartości startowe dla kalkulatora skrawania (frezy z węglików). Dopasuj wbudowane materiały do swojej maszyny i dodaj własne. Kalkulator używa tych wartości dla każdego narzędzia.",
   "matdb.name": "Materiał",
   "matdb.vcTip": "Prędkość skrawania na ostrzu (m/min). Z niej wynikają obroty: n = vc × 1000 / (π × Ø).",
-  "matdb.fzKTip": "Posuw na ząb jako część Ø: fz = współczynnik × Ø (mm na ostrze). Posuw = obroty × ostrza × fz.",
+  "matdb.fzKTip": "Posuw na ząb jako część Ø: fz = współczynnik × Ø (mm na ostrze). Posuw = obroty × ostrza × fz. Dla frezów palcowych, kulistych i stożkowych w drewnie i tworzywach kalkulator bierze najwyżej wartość z tabeli dostawcy frezów. Jeśli zmienisz wartość tutaj, liczy się twoja.",
   "matdb.fzMaxTip": "Największy posuw na ząb (mm na ostrze) – ogranicza duże frezy.",
   "matdb.ap": "Zagłębienie",
   "matdb.apTip": "Zagłębienie na przejście jako część Ø (0,5 = pół Ø).",

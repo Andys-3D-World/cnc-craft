@@ -4177,7 +4177,7 @@
   "matdb.desc": "Startwerte für den Schnittdaten-Rechner (Hartmetall-Fräser). Eingebaute Materialien kannst du an deine Maschine anpassen, eigene kommen dazu. Der Rechner nimmt diese Werte für jedes Werkzeug.",
   "matdb.name": "Material",
   "matdb.vcTip": "Schnittgeschwindigkeit an der Schneide (m/min). Daraus wird die Drehzahl: n = vc × 1000 / (π × Ø).",
-  "matdb.fzKTip": "Zahnvorschub als Anteil vom Fräser-Ø: fz = Faktor × Ø (mm je Schneide). Vorschub = Drehzahl × Schneiden × fz.",
+  "matdb.fzKTip": "Zahnvorschub als Anteil vom Fräser-Ø: fz = Faktor × Ø (mm je Schneide). Vorschub = Drehzahl × Schneiden × fz. Bei Schaft-, Kugel- und Konusfräsern in Holz und Kunststoff nimmt der Rechner höchstens den Tabellenwert eines Fräser-Anbieters. Änderst du den Wert hier, gilt deiner.",
   "matdb.fzMaxTip": "Höchster Zahnvorschub (mm je Schneide) – bremst große Fräser.",
   "matdb.ap": "Zustellung",
   "matdb.apTip": "Zustellung je Durchgang als Anteil vom Ø (0,5 = halber Ø).",

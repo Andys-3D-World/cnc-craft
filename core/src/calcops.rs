@@ -205,6 +205,9 @@ pub struct Rec {
     #[serde(rename = "stepZ")]
     #[serde(default = "nan", deserialize_with = "num")]
     step_z: f64,
+    /// Zahnvorschub ohne die Höchstwerte des Anbieters (cutdata.rs, `fzHi`): Grenze für „zu viel“; fehlt er, gilt fz
+    #[serde(default, rename = "fzHi")]
+    fz_hi: f64,
 }
 
 /// Ergebnis wie `cutLoad` (fz, q, watt, avail, warn) oder null
@@ -226,7 +229,7 @@ pub fn cut_load(tl: &LoadTool, material: &str, rec: &Rec, spindle_w: f64, max_rp
     if rec.fz > 0.0 && fz < rec.fz * 0.4 {
         warn.push("rub");
     }
-    if rec.fz > 0.0 && fz > rec.fz * 2.0 {
+    if rec.fz > 0.0 && fz > mx(rec.fz, rec.fz_hi) * 2.0 {
         warn.push("fast");
     }
     if rec.step_z > 0.0 && tl.step_z > rec.step_z * 2.0 {

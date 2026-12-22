@@ -25,6 +25,22 @@ const ALU_N: Fz = &[(1.0, 0.008), (3.0, 0.01), (4.0, 0.015), (5.0, 0.02), (6.0, 
 const STEEL: Fz = &[(1.0, 0.01), (4.0, 0.015), (6.0, 0.03), (8.0, 0.04), (10.0, 0.05), (12.0, 0.06)];
 const STAINLESS: Fz = &[(1.0, 0.005), (4.0, 0.01), (6.0, 0.018), (8.0, 0.022), (10.0, 0.025), (12.0, 0.035)];
 
+/// Höchster Zahnvorschub des Anbieters für den Rechner (cutdata.rs), nur Holz und Kunststoff; None = keine Angabe.
+/// Unter und über der Tabelle im gleichen Verhältnis zum Ø weiter. Alu, Messing und Stahl: dort rechnet der Rechner
+/// ohnehin vorsichtig, für Schaum, Platinen und Verbundstoff nennt der Anbieter nichts
+pub fn max_fz(material: &str, flutes: f64, d: f64) -> Option<f64> {
+    let t = match material {
+        "softwood" | "mdf" => WOOD_SOFT,
+        "hardwood" | "plywood" => WOOD_HARD,
+        "acrylic" | "softplastic" | "pom" | "hdpe" if flutes < 2.0 => PLASTIC_1,
+        "acrylic" | "softplastic" | "pom" | "hdpe" => PLASTIC_N,
+        _ => return None,
+    };
+    let (first, last) = (t[0], t[t.len() - 1]);
+    let r = if d < first.0 { first } else { *t.iter().rev().find(|r| r.0 <= d + 1e-9)? };
+    Some(if d < first.0 || d > last.0 { r.1 * d / r.0 } else { r.1 })
+}
+
 /// Welche Tabelle zu welchem Fräser gehört
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Data {

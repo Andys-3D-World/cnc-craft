@@ -543,6 +543,12 @@ mod tests {
         assert_eq!(says(square(-6.0, false).replace("F1200", "F120")), ["load.warn.rub"]);
         assert_eq!(says(square(-6.0, false).replace("F1200", "F3000")), ["load.warn.fast"]);
         assert!(says(square(-6.0, false).replace("S12000", "S40000")).contains(&"jc.load.rpm"));
+        // Vorschlag begrenzt (fzHi): „zu viel“ erst über dem Doppelten der Grenze des Materials, „zu wenig“ am Vorschlag
+        for (fz, want) in [(0.0667, None), (0.16, Some("fast")), (0.02, None), (0.012, Some("rub"))] {
+            let t = json!({ "type": "endmill", "diameter": 3, "flutes": 1, "fluteLen": 12, "rpm": 10000, "feedrate": fz * 10000.0, "stepZ": 1 });
+            let l = crate::toolpic::cut_load(&t, "softwood", &json!({ "fz": 0.032, "fzHi": 0.075, "stepZ": 3 }), 0.0, 24000.0);
+            assert_eq!(l["warn"].as_array().unwrap().first().and_then(Value::as_str), want, "{fz}: {l}");
+        }
         // Haken für ein anderes Material als das eingestellte (Weichholz); passender oder kein Haken sagt nichts
         for (mats, want) in [(json!(["alu", "brass"]), 1), (json!(["wood"]), 0), (json!([]), 0)] {
             let mut i = input(&square(-6.0, false), 12.0);

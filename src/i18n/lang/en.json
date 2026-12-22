@@ -4177,7 +4177,7 @@
   "matdb.desc": "Starting values for the cutting data calculator (carbide cutters). Adjust the built-in materials to your machine and add your own. The calculator uses these values for every tool.",
   "matdb.name": "Material",
   "matdb.vcTip": "Cutting speed at the edge (m/min). The spindle speed follows: n = vc × 1000 / (π × Ø).",
-  "matdb.fzKTip": "Feed per tooth as a share of the cutter Ø: fz = factor × Ø (mm per flute). Feed = speed × flutes × fz.",
+  "matdb.fzKTip": "Feed per tooth as a share of the cutter Ø: fz = factor × Ø (mm per flute). Feed = speed × flutes × fz. For end mills, ball nose and tapered bits in wood and plastic the calculator takes at most the table value of a cutter supplier. If you change the value here, yours counts.",
   "matdb.fzMaxTip": "Highest feed per tooth (mm per flute) – limits big cutters.",
   "matdb.ap": "Step down",
   "matdb.apTip": "Step down per pass as a share of Ø (0.5 = half the Ø).",

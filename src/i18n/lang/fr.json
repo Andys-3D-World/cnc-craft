@@ -4001,7 +4001,7 @@
   "matdb.desc": "Valeurs de départ pour le calculateur de coupe (fraises carbure). Adaptez les matériaux intégrés à votre machine et ajoutez les vôtres. Le calculateur utilise ces valeurs pour chaque outil.",
   "matdb.name": "Matériau",
   "matdb.vcTip": "Vitesse de coupe à l'arête (m/min). La vitesse de broche en découle : n = vc × 1000 / (π × Ø).",
-  "matdb.fzKTip": "Avance par dent en part du Ø : fz = facteur × Ø (mm par dent). Avance = vitesse × dents × fz.",
+  "matdb.fzKTip": "Avance par dent en part du Ø : fz = facteur × Ø (mm par dent). Avance = vitesse × dents × fz. Pour les fraises droites, hémisphériques et coniques dans le bois et le plastique, le calculateur prend au plus la valeur du tableau d'un fournisseur de fraises. Si tu modifies la valeur ici, c'est la tienne qui compte.",
   "matdb.fzMaxTip": "Avance par dent maximale (mm par dent) – limite les grosses fraises.",
   "matdb.ap": "Passe",
   "matdb.apTip": "Passe par passage en part du Ø (0,5 = moitié du Ø).",

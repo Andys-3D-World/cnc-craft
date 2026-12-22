@@ -4001,7 +4001,7 @@
   "matdb.desc": "Valori di partenza per il calcolatore di taglio (frese in metallo duro). Adatta i materiali inclusi alla tua macchina e aggiungine di tuoi. Il calcolatore usa questi valori per ogni utensile.",
   "matdb.name": "Materiale",
   "matdb.vcTip": "Velocità di taglio sul tagliente (m/min). Ne deriva il numero di giri: n = vc × 1000 / (π × Ø).",
-  "matdb.fzKTip": "Avanzamento per dente come quota del Ø: fz = fattore × Ø (mm per tagliente). Avanzamento = giri × taglienti × fz.",
+  "matdb.fzKTip": "Avanzamento per dente come quota del Ø: fz = fattore × Ø (mm per tagliente). Avanzamento = giri × taglienti × fz. Per frese a candela, sferiche e coniche in legno e plastica il calcolatore usa al massimo il valore di tabella di un fornitore di frese. Se cambi il valore qui, vale il tuo.",
   "matdb.fzMaxTip": "Avanzamento per dente massimo (mm per tagliente) – limita le frese grandi.",
   "matdb.ap": "Passata",
   "matdb.apTip": "Passata in profondità come quota del Ø (0,5 = metà Ø).",

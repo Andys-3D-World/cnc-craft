@@ -707,6 +707,7 @@ mod tests {
     /// „geändert“, Namen, Beispiel-Spalte und der Rechner für jedes Werkzeug in jedem Material nach jedem Schritt
     #[test]
     fn same_lists_saved_state_and_cut_data_as_the_app_window() {
+        let _old = crate::cutdata::like_the_old_program();
         let raw = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/matdb-twins.json")).expect("recorded results in native/tests/fixtures");
         let cases: Vec<Value> = serde_json::from_str(&raw).unwrap();
         assert_eq!(cases.len(), 2);
