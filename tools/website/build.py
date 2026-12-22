@@ -51,11 +51,11 @@ T = {
    ("📶", "Wi-Fi setup", "Find machines on the network and set up the board's Wi-Fi right from the app."),
    ("⚙️", "Board tools", "Machine settings ($$) explained in plain words, flash firmware (ESP32, Arduino, grblHAL .zip) and wiring diagrams with jumpers, DIP switches and external drivers."),
    ("♻️", "Remnant sheets", "Used areas are remembered – parts placed on them are not cut again."),
-   ("📖", "Manual inside", "94 pages with pictures in 7 languages, with a search. A “?” in the windows opens the right page." + SOON["en"]),
-   ("🤖", "AI access – optional", "Claude can draw in the running program: shapes, generators, node graphs. Designs only, never the machine, and off until you switch it on." + SOON["en"]),
+   ("📖", "Manual inside", "94 pages with pictures in 7 languages, with a search. A “?” in the windows opens the right page."),
+   ("🤖", "AI access – optional", "Claude can draw in the running program: shapes, generators, node graphs. Designs only, never the machine, and off until you switch it on."),
    ("🔒", "Private", "No telemetry, no account, no cloud. Your drawings stay on your computer – only the AI access, if you switch it on, passes drawings on."),
    ("🔄", "Updates in the app", "One click to update – signed updates straight from GitHub.")],
-  nh="New in 0.6", nl='Since 0.6 CNC Craft is a program of its own: written in Rust and drawn by the graphics card, without a web view. 0.6.6 brought a cabinet kit with drawers and doors, standing decorations and layered ornaments for every occasion, curve ribs, wall pictures and papercraft from 3D models, and editing the FluidNC config.yaml. <b>Coming next:</b> a manual with pictures, a treasure chest, a magazine file and a parts bin in the box generator, a more reliable Stop on Marlin and Ruida, and the optional AI access. It is a beta: a plasma cutter and a router on a Mac were tried for real, everything else on a machine only against simulated boards. Please test without a workpiece first. Older versions are under <a href="' + GH + '/releases">Releases</a>.',
+  nh="New in 0.6", nl='Since 0.6 CNC Craft is a program of its own: written in Rust and drawn by the graphics card, without a web view. 0.6.7 brings files on the SD card in the board, a check of every job before the start, drawing layers, reliefs from several parts, tracing pictures in colour, a slat wall, milling and laser in one job, a manual with pictures, the optional AI access, a Flatpak for Linux, many new box types and a more reliable Stop on Marlin and Ruida. It is a beta: a plasma cutter and a router on a Mac were tried for real, everything else on a machine only against simulated boards. Please test without a workpiece first. Older versions are under <a href="' + GH + '/releases">Releases</a>.',
   news=[("new/cabinet-en.jpg", "Cabinet kit: drawers and doors open with a click"), ("new/standee-en.jpg", "Standing decorations with your own names"),
         ("new/manual-en.jpg", "The manual inside the program"), ("new/sim-mill.jpg", "Simulation: the machine moves and the material is milled away"),
         ("new/nodes-en.jpg", "Node graph for reusable workflows"), ("new/beds-en.jpg", "Each bed with its own machine type")],
@@ -144,11 +144,11 @@ T = {
    ("📶", "WLAN einrichten", "Maschinen im Netzwerk finden und das WLAN des Boards direkt aus dem Programm einrichten."),
    ("⚙️", "Board-Werkzeuge", "Maschinen-Einstellungen ($$) verständlich erklärt, Firmware flashen (ESP32, Arduino, grblHAL-.zip) und Anschlusspläne mit Jumpern, DIP-Schaltern und externen Treibern."),
    ("♻️", "Restplatten", "Verbrauchte Flächen werden gemerkt – Teile darauf werden nicht noch einmal geschnitten."),
-   ("📖", "Handbuch im Programm", "94 Seiten mit Bildern in 7 Sprachen, mit Suche. Ein „?“ in den Fenstern öffnet die passende Seite." + SOON["de"]),
-   ("🤖", "KI-Zugriff – wenn du willst", "Claude kann im laufenden Programm zeichnen: Formen, Generatoren, Knoten-Abläufe. Nur Entwürfe, nie die Maschine, und aus, bis du ihn einschaltest." + SOON["de"]),
+   ("📖", "Handbuch im Programm", "94 Seiten mit Bildern in 7 Sprachen, mit Suche. Ein „?“ in den Fenstern öffnet die passende Seite."),
+   ("🤖", "KI-Zugriff – wenn du willst", "Claude kann im laufenden Programm zeichnen: Formen, Generatoren, Knoten-Abläufe. Nur Entwürfe, nie die Maschine, und aus, bis du ihn einschaltest."),
    ("🔒", "Privat", "Keine Telemetrie, kein Konto, keine Cloud. Deine Zeichnungen bleiben auf deinem Rechner – nur der KI-Zugriff gibt Zeichnungen weiter, wenn du ihn einschaltest."),
    ("🔄", "Updates im Programm", "Ein Klick zum Aktualisieren – unterschriebene Updates direkt von GitHub.")],
-  nh="Neu in 0.6", nl='Seit 0.6 ist CNC Craft ein eigenes Programm: in Rust geschrieben und von der Grafikkarte gezeichnet, ohne Web-Ansicht. 0.6.6 brachte einen Schrank-Baukasten mit Schubladen und Türen, Deko-Aufsteller und Schicht-Anhänger für jeden Anlass, Kurven-Rippen, Wandbilder und Faltnetze aus 3D-Modellen und das Bearbeiten der config.yaml von FluidNC. <b>Als Nächstes kommen:</b> ein Handbuch mit Bildern, eine Schatzkiste, ein Stehsammler und ein Sichtlagerkasten im Box-Generator, ein zuverlässigerer Stopp bei Marlin und Ruida und der KI-Zugriff, den man einschalten kann. Es ist eine Beta: An echten Maschinen ausprobiert sind ein Plasmaschneider und eine Fräse am Mac, alles andere nur an simulierten Boards. Bitte zuerst ohne Werkstück testen. Ältere Versionen gibt es unter <a href="' + GH + '/releases">Releases</a>.',
+  nh="Neu in 0.6", nl='Seit 0.6 ist CNC Craft ein eigenes Programm: in Rust geschrieben und von der Grafikkarte gezeichnet, ohne Web-Ansicht. 0.6.7 bringt Dateien auf der SD-Karte im Board, eine Prüfung jedes Auftrags vor dem Start, Zeichen-Ebenen, Reliefs aus mehreren Teilen, Bilder in Farbe nachzeichnen, eine Lamellen-Wand, Fräsen und Lasern in einem Auftrag, ein Handbuch mit Bildern, den KI-Zugriff zum Einschalten, ein Flatpak für Linux, viele neue Kistenarten und einen zuverlässigeren Stopp bei Marlin und Ruida. Es ist eine Beta: An echten Maschinen ausprobiert sind ein Plasmaschneider und eine Fräse am Mac, alles andere nur an simulierten Boards. Bitte zuerst ohne Werkstück testen. Ältere Versionen gibt es unter <a href="' + GH + '/releases">Releases</a>.',
   news=[("new/cabinet-de.jpg", "Schrank-Baukasten: Schubladen und Türen gehen per Klick auf"), ("new/standee-de.jpg", "Deko-Aufsteller mit eigenen Namen"),
         ("new/manual-de.jpg", "Das Handbuch im Programm"), ("new/sim-mill.jpg", "Simulation: die Maschine fährt und fräst das Material weg"),
         ("new/nodes-de.jpg", "Knoten-Editor für wiederverwendbare Abläufe"), ("new/beds-de.jpg", "Jedes Bett mit eigener Maschinenart")],
@@ -292,7 +292,7 @@ def page(lang):
       <a id="dl-main" class="btn primary" href="#download" data-mac="{t["dlmac"]}" data-win="{t["dlwin"]}" data-linux="{t["dllinux"]}">⬇ <span>{t["dl"]}</span></a>
       <a class="btn" href="{GH}">{t["gh"]}</a>
     </div>
-    <div class="dl-note">{t["note"]} <span data-version>0.6.6</span> <span id="dl-os-note" data-mac="{t["notemac"]}" data-win="{t["notewin"]}" data-linux="{t["notelinux"]}"></span></div>
+    <div class="dl-note">{t["note"]} <span data-version>0.6.7</span> <span id="dl-os-note" data-mac="{t["notemac"]}" data-win="{t["notewin"]}" data-linux="{t["notelinux"]}"></span></div>
     {pic(first[0], t["heroalt"], "(max-width: 1072px) calc(100vw - 32px), 1040px", ' class="hero-shot" fetchpriority="high"')}
   </div>
 </div>

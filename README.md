@@ -109,7 +109,7 @@ The pictures show the current development version.
 
 **Everything else**
 - Manual inside the program (F1): 94 pages with pictures in 7 languages, with a search; a “?” in the windows opens the
-  right page (from the next version on)
+  right page
 - Ask to save before closing, autosave and crash recovery, report a bug from inside the app
 - Libraries for tools, laser layers and plasma cuts with export/import, full backup and workshop sync between two computers
 - All settings are also saved to a file and survive updates; update right from the app (signed)
@@ -155,6 +155,10 @@ update-mime-database ~/.local/share/mime; update-desktop-database ~/.local/share
 CNC Craft is now in the app menu (KDE, GNOME …), and a double click opens `.cncc` project files. If the AppImage does not start, install FUSE 2
 (Debian/Ubuntu: `sudo apt install libfuse2`, Arch/CachyOS: `sudo pacman -S fuse2`).
 To remove it: delete `~/Applications/CNC-Craft.AppImage` and `~/.local/share/applications/cnc-craft.desktop`.
+
+**Flatpak (one click, updates by itself):** open <https://andys-3d-world.github.io/cnc-craft/flatpak/cnc-craft.flatpakref> with the software app, or in a terminal:
+`flatpak install --user https://andys-3d-world.github.io/cnc-craft/flatpak/cnc-craft.flatpakref`
+The USB connection needs the group "dialout" / "uucp" here too (see below).
 
 **Debian / Ubuntu / Mint (.deb):** `sudo apt install ~/Downloads/CNC.Craft_*_amd64.deb`
 **Fedora (.rpm):** `sudo dnf install ~/Downloads/CNC.Craft-*.x86_64.rpm` · **openSUSE:** `sudo zypper install ~/Downloads/CNC.Craft-*.x86_64.rpm`
