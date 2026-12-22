@@ -37,7 +37,11 @@ const bundle = process.env.TAURI_SIGNING_PRIVATE_KEY ? {} : { createUpdaterArtif
 if (process.platform === "linux") {
   // Die AppImage enthält fertige Bibliotheken von Ubuntu (GTK …, legt das Pack-Werkzeug immer dazu) mit ihren Lizenztexten.
   // Bei diesen Paketen findet es den Text nicht; dazu die vollen Texte, auf die die anderen nur verweisen.
-  const doc = ["libcap2", "libdbus-1-3", "libkeyutils1", "liblzma5", "libpcre3", "libselinux1", "libproxy1v5", "dconf-gsettings-backend", "glib-networking"].map((p) => `/usr/share/doc/${p}/copyright`);
+  const pkgs = ["libcap2", "libdbus-1-3", "libkeyutils1", "liblzma5", "libpcre3", "libselinux1", "libproxy1v5", "librsvg2-common", "dconf-gsettings-backend", "glib-networking"];
+  // die GTK-Einstellungen (gschema.xml) nimmt es von allen Paketen des Rechners mit
+  const owners = spawnSync("dpkg", ["-S", "/usr/share/glib-2.0/schemas/*.gschema.xml"], { encoding: "utf8" }).stdout ?? "";
+  for (const line of owners.split("\n")) for (const p of line.includes(": /") ? line.split(": /")[0].split(", ") : []) pkgs.push(p.split(":")[0]);
+  const doc = [...new Set(pkgs)].map((p) => `/usr/share/doc/${p}/copyright`);
   const full = ["Apache-2.0", "GFDL-1.3", "GPL-2", "GPL-3", "LGPL-2", "LGPL-2.1", "LGPL-3", "MPL-1.1", "MPL-2.0"].map((l) => `/usr/share/common-licenses/${l}`);
   bundle.linux = { appimage: { files: Object.fromEntries([...doc, ...full].filter((f) => existsSync(f)).map((f) => [f, f])) } };
 }

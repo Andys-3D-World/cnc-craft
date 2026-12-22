@@ -76,7 +76,7 @@ jobs:
           echo "Lizenztexte:"; find squashfs-root \( -path '*share/doc*' -o -path '*common-licenses*' \) -type f | sort
           # zu jeder Bibliothek muss der Lizenztext ihres Ubuntu-Pakets dabei sein (sonst tools/native-pack.mjs ergänzen)
           miss=0
-          for l in $(find squashfs-root -name '*.so*' -printf '%f\n' | sort -u); do
+          for l in $(find squashfs-root \( -name '*.so' -o -name '*.so.*' -o -name '*.gschema.xml' \) -printf '%f\n' | sort -u); do
             ok=0; p=$(dpkg -S "*/$l*" 2>/dev/null | cut -d: -f1 | sort -u | tr '\n' ' ')
             for x in $p; do if [ -e "squashfs-root/usr/share/doc/$x/copyright" ]; then ok=1; fi; done
             if [ $ok = 0 ]; then echo "ohne Lizenztext: $l ($p)"; miss=1; fi
