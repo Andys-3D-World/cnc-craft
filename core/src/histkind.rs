@@ -13,9 +13,9 @@ use serde_json::{Map, Value};
 use std::collections::HashMap;
 
 /// Felder, die Lage und Gestalt einer Form beschreiben (Text- und QR-Inhalt bestimmen die Gestalt mit)
-const GEO: [&str; 16] = [
+const GEO: [&str; 17] = [
     "type", "x", "y", "w", "h", "midX", "midY", "rotation", "points", "closed", "bez", "textPath", "linkFrame", "cropMm",
-    "textData", "qrData",
+    "textData", "qrData", "warp",
 ];
 /// Gestalt-Felder, deren Änderung allein noch keine neue Gestalt ist (gedreht bzw. als Kopie mitgeführt)
 const TURN: [&str; 2] = ["rotation", "linkFrame"];

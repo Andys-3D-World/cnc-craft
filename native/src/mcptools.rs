@@ -409,6 +409,7 @@ const COMMANDS: &[(&str, &str, &str)] = &[
     ("place_free", "Move the parts to a free place on the sheet", ""),
     ("text_on_path", "Text along a curve: select one curve", "text, height mm (20), font, bold, italic, side: above | below, anchor: start | center | end, offset mm (0), flip (false), delete_path (false)"),
     ("text_in_shape", "Fill a closed shape with text", "text, font, bold, italic, height mm (without it: as large as possible), margin mm (2), align: fill | center | left | right, repeat (false), delete_shape (false)"),
+    ("warp", "Bend text or shapes; the result stays editable. For fill and along select the closed shape, the line or the two lines too", "kind: arc | arch | wave | wedge | bulge | twist | fill | along (arc), arc: angle degrees (120, minus = downwards); arch: arch % of the height (50), archEdge: both | top | bottom | mirror; wave: wave % (25), waves (1), shift % (0), waveEdge like archEdge; wedge: wedge % (40), dir: up | side | base; bulge: bulge % (60); twist: twist degrees (60); fill: margin mm (2), ends % (30); along: sit: on | mid | under, gap mm (0), fit (false), align: start | center | end, flip (false); delete_shape (false)"),
     ("stencil_bridges", "Bridges for loose middle pieces of a stencil", "width mm (2), count 1-4 (1)"),
 ];
 
@@ -556,6 +557,24 @@ fn shape_cmd(name: &str, p: &Value, (list, sel, seed): Out, ctx: &ec::Ctx) -> Re
             let d = tf::run(&init.rings, &v, true).map_err(|e| font_error(&e))?;
             let (note, _) = tf::info(&d, &v.text.font);
             let mut m = tf::apply(list, sel, seed, &init, &v, &d).map_err(|_| "the text does not fit into the shape")?;
+            m.push(note);
+            m
+        }
+        "warp" => {
+            use crate::{warp, warpgeo};
+            let kind = one_of(p, "kind", &warpgeo::KINDS, "arc")?;
+            let (init, mut v) = warp::from_selection(list, sel, &warpgeo::Opts::default()).map_err(|_| "select text or shapes (no pictures)")?;
+            // was schon verbogen ist, behält seine Werte, bis hier andere stehen
+            v.o = v.o.read(&p.clone()).read(&json!({ "kind": kind }));
+            v.del = yes(p, "delete_shape", false);
+            let d = warp::run(&init, &v, &|t| crate::fontlib::trace(t, true)).map_err(|e| match e {
+                warp::Stop::Font(e) => font_error(&e),
+                warp::Stop::Why("wp.needShape") => "select a closed shape or two lines too".into(),
+                warp::Stop::Why("wp.needLine") => "select a line or a closed shape too".into(),
+                warp::Stop::Why(_) => "the shape is too small".into(),
+            })?;
+            let note = warp::info(&d, init.skipped).0;
+            let mut m = warp::apply(list, sel, seed, &init, &v, &d);
             m.push(note);
             m
         }
@@ -1431,6 +1450,7 @@ mod tests {
                 "shear" => (json!(two), json!({ "x_degrees": 10 })),
                 "text_on_path" => (json!([line]), json!({ "text": "Hello" })),
                 "text_in_shape" => (json!([two[0]]), json!({ "text": "Hello" })),
+                "warp" => (json!([two[0], line]), json!({ "kind": "along", "sit": "mid" })),
                 "stencil_bridges" => (json!([two[0], small]), json!({})),
                 "ungroup" | "to_path" | "simplify" | "heal" | "explode" | "fillet" | "dogbone" | "offset" | "duplicate" | "array" | "toolpath" | "fill_copies" => (json!([two[0]]), json!({})),
                 _ => (json!(two), json!({})),

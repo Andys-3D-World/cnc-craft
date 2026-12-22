@@ -318,17 +318,15 @@ pub fn group_bounds(shapes: &[Value]) -> Option<Bounds> {
 // VERÄNDERN
 // =====================================================================
 
-/// Bézier-Knoten samt Tangenten und die Kurve von Text auf Pfad mitbewegen (neue Punkte: nur x und y)
+/// Bézier-Knoten samt Tangenten, die Kurve von Text auf Pfad und die Merkpunkte einer Verbiegung (native/src/warp.rs)
+/// mitbewegen (neue Punkte: nur x und y)
 fn map_bez_nodes(s: &mut Value, f: &dyn Fn(Pt) -> Pt) {
     let Some(m) = s.as_object_mut() else { return };
-    if truthy(m.get("textPath")) {
-        if let Some(Value::Object(tp)) = m.get("textPath") {
-            let mut tp = tp.clone();
-            if let Some(Value::Array(pts)) = tp.get("pts") {
-                let mapped: Vec<Value> = pts.iter().map(|p| pt_json(f(pt_of(p)))).collect();
-                tp.insert("pts".into(), Value::Array(mapped));
+    for key in ["textPath", "warp"] {
+        if let Some(Value::Array(pts)) = m.get_mut(key).and_then(|t| t.get_mut("pts")) {
+            for p in pts.iter_mut() {
+                *p = pt_json(f(pt_of(p)));
             }
-            m.insert("textPath".into(), Value::Object(tp));
         }
     }
     if !truthy(m.get("bez")) {

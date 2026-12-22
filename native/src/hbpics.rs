@@ -51,6 +51,7 @@ static PICS: &[(&str, Pic)] = &[
     ("bools", Pic::Art(128.0, include_str!("hbart/bools.svg"), &[(80.0, 108.0, "tip.cmd.boolUnion"), (240.0, 108.0, "tip.cmd.boolSubtract"), (400.0, 108.0, "tip.cmd.boolIntersect"), (560.0, 108.0, "tip.cmd.splitByLine")])),
     ("corners", Pic::Art(128.0, include_str!("hbart/corners.svg"), &[(80.0, 108.0, "ops.filletRound"), (240.0, 108.0, "ops.kind.chamfer"), (400.0, 108.0, "tip.cmd.dogbone"), (560.0, 108.0, "tip.cmd.offset")])),
     ("texts", Pic::Art(136.0, include_str!("hbart/texts.svg"), &[(80.0, 116.0, "tip.cmd.textOnPath"), (240.0, 116.0, "tip.cmd.textInShape"), (400.0, 116.0, "tip.cmd.centreLine"), (560.0, 116.0, "text.cat.stencil")])),
+    ("warp", Pic::Art(220.0, include_str!("hbart/warp.svg"), &[(80.0, 92.0, "wp.k.arc"), (240.0, 92.0, "wp.k.arch"), (400.0, 92.0, "wp.k.wave"), (560.0, 92.0, "wp.k.wedge"), (80.0, 202.0, "wp.k.bulge"), (240.0, 202.0, "wp.k.twist"), (400.0, 202.0, "wp.k.fill"), (560.0, 202.0, "wp.k.along")])),
     ("copies", Pic::Art(128.0, include_str!("hbart/copies.svg"), &[(80.0, 108.0, "array.grid"), (240.0, 108.0, "array.polar"), (400.0, 108.0, "tip.cmd.copiesOnPath"), (560.0, 108.0, "tip.cmd.patternFill")])),
     ("cleanup", Pic::Art(138.0, include_str!("hbart/cleanup.svg"), &[(80.0, 118.0, "tip.cmd.heal"), (240.0, 118.0, "tip.cmd.joinLines"), (400.0, 118.0, "tip.cmd.dedupe"), (560.0, 118.0, "tip.cmd.simplify")])),
     ("nesting", Pic::Art(160.0, include_str!("hbart/nesting.svg"), &[])),

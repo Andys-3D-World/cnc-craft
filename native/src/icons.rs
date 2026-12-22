@@ -66,6 +66,9 @@ const PHOTO_SCAN: &str = r#"<path d="M3 7V3h4M17 3h4v4M21 17v4h-4M7 21H3v-4"/><p
 /// Herz mit Textreihen
 const TEXT_IN_SHAPE: &str = r#"<path d="M12 21C5.5 16.5 2.5 12.8 2.5 8.8A5 5 0 0 1 12 6.6a5 5 0 0 1 9.5 2.2c0 4-3 7.7-9.5 12.2z"/><path d="M6.5 9.8h11M7.8 13h8.4M10.3 16.2h3.4"/>"#;
 
+/// drei Balken, die einem Bogen folgen, darunter der Bogen
+const WARP: &str = r#"<path d="M3 19c4.5-6 13.5-6 18 0"/><path d="M5.6 13.2L2.8 9.6l3.4-2.7 2.7 4M10.2 10.6L9.7 5h4.6l-.5 5.6M15.1 10.9l2.7-4 3.4 2.7-2.8 3.6"/>"#;
+
 /// Umriss eines L mit gestrichelter Linie in der Mitte
 const CENTRE_LINE: &str = r#"<path d="M4 3h6v12h10v6H4z"/><path d="M7 5v13h11" stroke-dasharray="2.2 2"/>"#;
 
@@ -92,6 +95,9 @@ impl Icons {
         }
         if name == "textInShape" {
             return self.paint_own(ctx, p, "textInShape", TEXT_IN_SHAPE, 1.7, rect, tint);
+        }
+        if name == "warp" {
+            return self.paint_own(ctx, p, "warp", WARP, 1.7, rect, tint);
         }
         if name == "centreLine" {
             return self.paint_own(ctx, p, "centreLine", CENTRE_LINE, 1.7, rect, tint);

@@ -56,7 +56,7 @@ const EXTRAS: Board = &[
 pub(crate) const EDIT: Board = &[
     ("outline", ORANGE, &["offset", "fillet", "heal", "thickness", "dogbone", "centerFix"]),
     ("parts", PINK, &["drawLayers", "array", "copiesOnPath", "patternFill", "tiles", "seamSplit", "longBoard", "splitParts", "relief", "reliefMix", "keepOut"]),
-    ("paths", ACCENT, &["joinLines", "explode", "textOnPath", "textInShape", "centreLine", "simplify", "perforate", "stencilBridge", "dedupe", "cutStart", "reverseDir"]),
+    ("paths", ACCENT, &["joinLines", "explode", "textOnPath", "textInShape", "warp", "centreLine", "simplify", "perforate", "stencilBridge", "dedupe", "cutStart", "reverseDir"]),
 ];
 /// Befehle, die das Probestück schon kann
 const WORKING: [&str; 19] =
@@ -950,7 +950,7 @@ impl App {
             if let Some(pos) = resp.interact_pointer_pos() {
                 let a = world(self, pos);
                 if let Some(i) = edit::hit(&self.project, a[0], a[1], tol) {
-                    if self.qr_edit(i) || self.open_engrave(&resp.ctx, i) {
+                    if self.warp_edit(i) || self.qr_edit(i) || self.open_engrave(&resp.ctx, i) {
                     } else if !self.text_edit(i) && !self.text_in_shape_edit(i) {
                         self.text_on_path_edit(i);
                     }

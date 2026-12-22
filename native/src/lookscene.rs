@@ -11,7 +11,7 @@
 //!  - `{"bed": "mill"}` neues Bett dieser Art und dorthin, `{"bed": 1}` zurück zu Bett 1
 //!  - `{"nodes": "mandalaSet"}`, `{"wiring": {"board": …, "comp": …}}`, `{"material": "slate"}`, `{"image": "bild.png"}`, `{"relief": "tiefe.tif"}` (Fenster Relief),
 //!    `{"colors": "mug", "set": {"n": 5, "stacked": true, "apart": true}, "insert": true}` Bild farbig nachzeichnen,
-//!    `{"lathe": 0.7}` (3D, Stelle 0 … 1), `{"menu": "edit"}`, `{"manual": "boxkit"}` (Seite des Handbuchs), `{"window": "cost"}` oder
+//!    `{"lathe": 0.7}` (3D, Stelle 0 … 1), `{"menu": "edit"}`, `{"manual": "boxkit", "scroll": 400}` (Seite des Handbuchs), `{"window": "cost"}` oder
 //!    `"jobcheck"`,
 //!    `{"none": true}` (nichts ausgewählt)
 //!  - `{"byLaser": [2, 3], "step": 2, "panel": [1, 1], "sim": true}` Fräsen + Laser: Formen für den Laser, gezeigter Schritt,
@@ -71,10 +71,12 @@ impl App {
             self.mcp_call("change_shapes", &a)?;
         } else if let Some(g) = text("open") {
             self.command(g);
+            self.warp_look(&s["set"]);
             self.gens.look(s);
             self.gear.look(s["view3d"].as_bool() == Some(true));
         } else if let Some(id) = text("manual") {
             self.handbook_open_at(ctx, id);
+            self.a2.hb.down = s["scroll"].as_f64().map(|y| y as f32);
         } else if let Some(m) = text("bed") {
             let i = self.project.add_bed();
             self.bed_switch(i);

@@ -96,7 +96,7 @@ const EDIT: &[(&str, &str)] = &[
     ("scaleRef", "edit"),
 ];
 /// Fenster aus editwin2.rs: Kennung ("edwin2", Befehl)
-const EDIT2: &[(&str, &str)] = &[("heal", "cleanup"), ("stencil", "text"), ("textOnPath", "text"), ("textInShape", "text"), ("tiles", "bigparts"), ("keepOut", "arrange")];
+const EDIT2: &[(&str, &str)] = &[("heal", "cleanup"), ("stencil", "text"), ("textOnPath", "text"), ("textInShape", "text"), ("warp", "text"), ("tiles", "bigparts"), ("keepOut", "arrange")];
 /// Generatoren, deren Seite sie nicht selbst mit „Öffnen“ aufmacht
 const GENS: &[(&str, &str)] = &[("keychain", "small"), ("frame", "small"), ("testCard", "lasertest"), ("materialTest", "lasertest")];
 /// Fenster, die sich zuklappen lassen: links oben sitzt schon das Dreieck

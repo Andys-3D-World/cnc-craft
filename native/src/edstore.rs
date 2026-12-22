@@ -23,6 +23,7 @@ pub const KEYS: &[(&str, &str)] = &[
     ("stencilBridge", "cnc_craft_stencil"),
     ("tiles", "cnc_craft_tiles"),
     ("textInShape", "cnc_craft_text_fill"),
+    ("warp", "cnc_craft_warp"),
     ("heal", "cnc_craft_heal_tol"),
     ("keepOut", "cnc_craft_keepout_defaults"),
 ];
@@ -125,6 +126,7 @@ pub fn recall(w: &mut EdWin, name: &str, st: &Settings, bed: [f64; 2]) {
             put(&v, "spacing", &mut o.spacing, 50.0, 1000.0);
             put_s(&v, "align", &mut o.align, &crate::textfill::ALIGNS);
         }
+        "warp" => w.more.wp_o = w.more.wp_o.clone().read(&v),
         "tiles" => {
             let mut o = w.more.tile.clone().unwrap_or(TileOpts { w: bed[0], h: bed[1], beds: true, marks: true });
             put(&v, "w", &mut o.w, 5.0, 100000.0);
@@ -166,6 +168,7 @@ pub fn stored(w: &EdWin, name: &str, old: Option<Value>) -> Option<(&'static str
             let o = &w.more.tf_o;
             json!({ "auto": o.auto, "repeat": o.repeat, "margin": o.margin, "spacing": o.spacing, "align": o.align })
         }
+        "warp" => w.more.wp_o.to_json(),
         "tiles" => {
             let o = w.more.tile.as_ref()?;
             json!({ "w": o.w, "h": o.h, "beds": o.beds, "marks": o.marks })
@@ -226,6 +229,7 @@ mod tests {
         a.more.tile = Some(TileOpts { w: 120.0, h: 80.0, beds: false, marks: true });
         a.more.ko_last = Some((12.0, 2.0));
         a.more.tf_o = crate::textfill::Opts { auto: false, repeat: true, margin: 3.0, spacing: 120.0, align: "left".into() };
+        a.more.wp_o = crate::warpgeo::Opts { kind: "wave".into(), waves: 3.0, wave_edge: "top".into(), gap: -2.0, fit: true, ..Default::default() };
         for (name, key) in KEYS {
             let (k, text) = stored(&a, name, None).unwrap();
             assert_eq!(k, *key);

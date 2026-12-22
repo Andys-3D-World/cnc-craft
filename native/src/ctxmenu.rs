@@ -151,6 +151,7 @@ impl App {
             self.it("cm.toImage", "toImage", None, !sel.iter().any(|s| ty(s) != "image")),
             self.it("cm.textOnPath", "textOnPath", None, n < 1),
             self.it("cm.textInShape", "textInShape", None, n < 1),
+            self.it("cm.warp", "warp", None, n < 1),
             self.it("cm.centreLine", "centreLine", None, n < 1),
             self.it("cm.simplify", "simplify", None, !sel.iter().any(|s| ty(s) == "polyline")),
             self.it("cm.dedupe", "dedupe", None, false),

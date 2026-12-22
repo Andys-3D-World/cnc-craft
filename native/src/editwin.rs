@@ -16,7 +16,7 @@ pub const WORKS: &[&str] = &[
     "boolUnion", "boolSubtract", "boolIntersect", "splitByLine", "weldScore", "joinLines", "explode", "simplify", "dedupe", "reverseDir",
     "cutStart", "distributeH", "distributeV", "selectOpen", "selectSameLayer", "selectSameSize", "offset", "fillet", "dogbone", "thickness",
     "array", "copiesOnPath", "patternFill", "perforate", "shear", "scaleRef", "stretch", "splitParts", "centerFix", "heal", "stencilBridge",
-    "textOnPath", "textInShape", "tiles", "keepOut", "relief", "longBoard", "seamSplit", "stlExport", "view3d", "autoModes", "centreLine",
+    "textOnPath", "textInShape", "warp", "tiles", "keepOut", "relief", "longBoard", "seamSplit", "stlExport", "view3d", "autoModes", "centreLine",
 ];
 
 #[derive(Clone, Copy, PartialEq, Debug)]

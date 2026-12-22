@@ -467,6 +467,8 @@ mod plasmapresets;
 // Relief und 3D-Fräsen, Foto mit dem V-Stichel (reliefcam.rs, photocalc.rs): Rechnungen der App unverändert
 #[path = "../../core/src/surfpat.rs"]
 mod surfpat;
+#[path = "../../core/src/warpgeo.rs"]
+mod warpgeo;
 #[path = "../../core/src/samplepics.rs"]
 mod samplepics;
 #[path = "../../core/src/relief.rs"]
@@ -970,6 +972,8 @@ mod stepcut;
 mod guides;
 mod evenspace;
 mod textfill;
+mod warp;
+mod warpwin;
 mod patterns;
 mod livevars;
 mod toolorder;

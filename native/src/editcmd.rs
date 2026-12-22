@@ -90,7 +90,7 @@ pub(crate) fn first_path(s: &Value) -> Option<shapes::Path> {
 pub(crate) fn tpts(pts: &[Pt]) -> Vec<trim::Pt> {
     pts.iter().map(|q| trim::Pt { x: q.x, y: q.y }).collect()
 }
-fn pts_value(pts: &[Pt]) -> Value {
+pub(crate) fn pts_value(pts: &[Pt]) -> Value {
     Value::Array(pts.iter().map(|q| json!({ "x": q.x, "y": q.y })).collect())
 }
 fn xy(v: &Value) -> Pt {
@@ -267,7 +267,7 @@ pub(crate) fn as_polyline(like: &Value, pts: &[Pt], closed: bool, seed: &mut u64
         o.insert("type".into(), "polyline".into());
         o.insert("points".into(), pts_value(pts));
         o.insert("closed".into(), closed.into());
-        for k in ["midX", "midY", "bez", "tabPts", "gcons", "feat3d", "textData", "radius"] {
+        for k in ["midX", "midY", "bez", "tabPts", "gcons", "feat3d", "textData", "radius", "warp"] {
             o.shift_remove(k);
         }
         if o.get("tabMode").and_then(|v| v.as_str()) == Some("manual") {

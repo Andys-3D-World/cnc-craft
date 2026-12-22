@@ -29,6 +29,8 @@ pub struct Handbook {
     pics: Pics,
     /// Bild vom Programm, das gerade groß gezeigt wird
     big: Option<String>,
+    /// Seite so weit nach unten gerollt (nur für Bilder, lookscene.rs)
+    pub(crate) down: Option<f32>,
 }
 
 /// Name eines Knopfs oder Felds, wie er im Programm steht: ohne Symbole, Doppelpunkt und „…“. Von einem Hinweis der
@@ -318,7 +320,9 @@ impl App {
                 // ---- rechts: die Seite, lesbar breit, mit Zurück/Weiter
                 let right = egui::Rect::from_min_max(egui::pos2(x + 14.0, full.min.y), full.max);
                 ui.scope_builder(egui::UiBuilder::new().max_rect(right).layout(Layout::top_down(Align::LEFT)), |ui| {
-                    egui::ScrollArea::vertical().id_salt(("hb-page", hb.page)).auto_shrink([false, false]).show(ui, |ui| {
+                    let page = egui::ScrollArea::vertical().id_salt(("hb-page", hb.page)).auto_shrink([false, false]);
+                    let page = if let Some(y) = hb.down { page.vertical_scroll_offset(y) } else { page };
+                    page.show(ui, |ui| {
                         let w = ui.available_width().min(TEXT_W);
                         ui.set_max_width(w);
                         let k = hb.page.min(pages.len() - 1);

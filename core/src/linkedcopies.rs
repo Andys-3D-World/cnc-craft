@@ -218,7 +218,7 @@ pub fn apply_rigid(s: &mut Value, m: &Mat) {
 const OWN: [&str; 8] = ["id", "groupId", "link", "linkFrame", "gen", "ngOut", "fx", "arr"];
 /// Zeichen-Ebene (native/src/drawlayers.rs): jede Kopie behält ihre eigene
 const LAYER: [&str; 4] = ["drawLayer", "dlHidden", "dlLocked", "dlOff"];
-const GEOM: [&str; 13] = ["type", "points", "closed", "x", "y", "w", "h", "midX", "midY", "bez", "textPath", "rotation", "cutDir"];
+const GEOM: [&str; 14] = ["type", "points", "closed", "x", "y", "w", "h", "midX", "midY", "bez", "textPath", "rotation", "cutDir", "warp"];
 
 /// Alle Einstellungen einer Form als vergleichbarer Text
 pub fn settings_key(s: &Value) -> String {

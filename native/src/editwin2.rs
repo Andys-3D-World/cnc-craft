@@ -15,7 +15,7 @@ use eframe::egui::{self, Color32, RichText, Stroke};
 use serde_json::Value;
 
 /// Befehle aus diesem Teil (WORKS in editwin.rs nimmt sie mit)
-pub const WORKS2: &[&str] = &["heal", "stencilBridge", "textOnPath", "textInShape", "tiles", "keepOut"];
+pub const WORKS2: &[&str] = &["heal", "stencilBridge", "textOnPath", "textInShape", "warp", "tiles", "keepOut"];
 
 /// Vektoren schließen
 struct HealWin {
@@ -65,7 +65,7 @@ struct KoWin {
 pub struct EdWin2 {
     pub(crate) open: Option<&'static str>,
     /// Bett, auf dem das Fenster aufging (anderes Bett oder anderes Projekt = Fenster zu)
-    bed: usize,
+    pub(crate) bed: usize,
     heal: Option<HealWin>,
     pub(crate) heal_tol: f64,
     stb: Option<StbWin>,
@@ -73,6 +73,9 @@ pub struct EdWin2 {
     tp: Option<TpWin>,
     tf: Option<TfWin>,
     pub(crate) tf_o: tf::Opts,
+    /// Verbiegen (warpwin.rs)
+    pub(crate) wp: Option<crate::warpwin::WarpWin>,
+    pub(crate) wp_o: crate::warpgeo::Opts,
     pub(crate) tile: Option<TileOpts>,
     ko: Option<KoWin>,
     /// zuletzt übernommene Höhe und Luft (cnc_craft_keepout_defaults)
@@ -81,7 +84,7 @@ pub struct EdWin2 {
 
 impl EdWin2 {
     pub fn new() -> Self {
-        EdWin2 { open: None, bed: 0, heal: None, heal_tol: e2::HEAL_TOL, stb: None, stb_o: StbOpts::default(), tp: None, tf: None, tf_o: tf::Opts::default(), tile: None, ko: None, ko_last: None }
+        EdWin2 { open: None, bed: 0, heal: None, heal_tol: e2::HEAL_TOL, stb: None, stb_o: StbOpts::default(), tp: None, tf: None, tf_o: tf::Opts::default(), wp: None, wp_o: Default::default(), tile: None, ko: None, ko_last: None }
     }
 }
 
@@ -156,6 +159,14 @@ impl App {
                     return true;
                 }
             },
+            "warp" => match crate::warp::from_selection(shapes, sel, &w.wp_o) {
+                Ok((init, f)) => w.wp = Some(crate::warpwin::WarpWin::new(init, f)),
+                Err(m) => {
+                    let s = msg(&self.tx, &m);
+                    self.log(s);
+                    return true;
+                }
+            },
             "keepOut" => {
                 let usable: Vec<usize> = sel.iter().copied().filter(|&i| shapes.get(i).is_some_and(crate::shapes::is_closed_shape)).collect();
                 if usable.is_empty() {
@@ -217,6 +228,7 @@ impl App {
             "stencilBridge" => self.win_stencil(ctx),
             "textOnPath" => self.win_text_on_path(ctx),
             "textInShape" => self.win_text_in_shape(ctx),
+            "warp" => self.win_warp(ctx),
             "tiles" => self.win_tiles(ctx),
             "keepOut" => self.win_keep_out(ctx),
             _ => true,
@@ -228,6 +240,7 @@ impl App {
             w.stb = None;
             w.tp = None;
             w.tf = None;
+            w.wp = None;
             w.ko = None;
         }
     }
@@ -241,6 +254,7 @@ impl App {
             Some("stencilBridge") => w.stb.as_ref().is_some_and(|s| s.src.ids.iter().all(has)),
             Some("textOnPath") => w.tp.as_ref().is_some_and(|t| t.init.old.iter().all(has) && t.init.curve.as_ref().is_none_or(has)),
             Some("textInShape") => w.tf.as_ref().is_some_and(|t| t.init.old.iter().chain(&t.init.outline).all(has)),
+            Some("warp") => w.wp.as_ref().is_some_and(|t| t.init.ids().all(has)),
             Some("heal") => w.heal.as_ref().is_some_and(|h| h.locked || h.ids.iter().all(has)),
             Some("tiles") => true,
             Some("keepOut") => w.ko.as_ref().is_some_and(|k| k.ids.iter().all(has)),
@@ -439,6 +453,7 @@ impl App {
                     p.add(if *closed { egui::Shape::closed_line(pts, st) } else { egui::Shape::line(pts, st) });
                 }
             }
+            Some("warp") => self.warp_overlay(p, vr),
             _ => {}
         }
     }

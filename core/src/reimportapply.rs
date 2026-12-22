@@ -18,7 +18,7 @@ use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 
-const GEOMETRY: [&str; 12] = ["type", "points", "closed", "x", "y", "w", "h", "midX", "midY", "rotation", "bez", "textPath"];
+const GEOMETRY: [&str; 13] = ["type", "points", "closed", "x", "y", "w", "h", "midX", "midY", "rotation", "bez", "textPath", "warp"];
 
 fn truthy(v: Option<&Value>) -> bool {
     match v {
