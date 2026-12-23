@@ -8,13 +8,18 @@
 //!   ohne Karte), die App-Datei bleibt unberührt.
 //! - Beim Start eines Jobs (run.rs): Z an die gemessene Oberfläche anpassen – heightmap.rs der App unverändert
 //!   (compensate), nur Fräse mit GRBL; was nicht sicher umzurechnen ist, verweigert den Start (wie jobrun.rs).
+//! - Neuer als die App: Messpunkte, die nicht zu ihren Nachbarn passen (heightmap.rs `doubts`), misst map_seq am Ende noch
+//!   einmal (Haken „mcheck“, ab 3 × 3 Punkten); `again_seq` misst nur sie neu, ohne die ganze Karte; runde Fläche (`smooth`).
 //!
 //! SICHERHEIT (.claude/skills/machine-safety) – NICHT an einer echten Maschine ausprobiert:
 //!  - Z fährt nur beim Antasten selbst nach unten (Suchweg: erster Punkt wie eingestellt, danach Abstand + 5 mm);
-//!    zwischen den Punkten nur hoch, dann X/Y.
+//!    zwischen den Punkten nur hoch, dann X/Y. Beim zweiten Messen geht es vorher über den höchsten gemessenen Punkt +
+//!    Abstand, und nie tiefer als 5 mm unter den tiefsten gemessenen Punkt.
+//!  - `again_seq` startet nur über dem ersten Punkt der Karte, misst ihn zuerst als Bezug und ändert den Nullpunkt nicht.
 //!  - Ein gestoppter Ablauf bleibt gestoppt (Stopp-Zähler in Pio::step), „Abtasten stoppen“ endet vor dem nächsten Punkt
 //!    und fährt nur noch nach oben.
 //!  - Vor dem Fahren: Raster und Suchweg gegen die Maschinengrenzen (probetab.rs, limits_for).
+use crate::heightmap::{doubts, Doubt};
 use crate::jsmath::{js_num, to_fixed};
 use crate::probeio::{Pio, ProbeSet};
 use crate::texts::Texts;
@@ -38,6 +43,10 @@ pub struct Map {
     pub ny: usize,
     pub z: Vec<f64>,
     pub date: String,
+    /// runde Fläche durch die Punkte (alte Karten: nein, sie rechnen wie immer)
+    pub smooth: bool,
+    /// zweimal gemessen und trotzdem auffällig
+    pub again: Vec<usize>,
 }
 
 impl Map {
@@ -52,18 +61,47 @@ impl Map {
             return None;
         }
         let date = m.get("date").and_then(Value::as_str).unwrap_or("").to_string();
-        Some(Map { x0, y0, dx, dy, nx, ny, z, date })
+        let smooth = m.get("smooth").and_then(Value::as_bool).unwrap_or(false);
+        let again = m.get("again").and_then(Value::as_array).map_or(vec![], |a| a.iter().filter_map(Value::as_u64).map(|v| v as usize).filter(|&v| v < nx * ny).collect());
+        Some(Map { x0, y0, dx, dy, nx, ny, z, date, smooth, again })
     }
     pub fn to_json(&self) -> Value {
-        json!({ "x0": self.x0, "y0": self.y0, "dx": self.dx, "dy": self.dy, "nx": self.nx, "ny": self.ny, "z": self.z, "date": self.date })
+        json!({ "x0": self.x0, "y0": self.y0, "dx": self.dx, "dy": self.dy, "nx": self.nx, "ny": self.ny, "z": self.z, "date": self.date, "smooth": self.smooth, "again": self.again })
     }
     /// heightRange: kleinste/größte Höhe
     pub fn range(&self) -> (f64, f64) {
         self.z.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), &v| (a.min(v), b.max(v)))
     }
-    fn for_rust(&self) -> crate::heightmap::HeightMap {
-        crate::heightmap::HeightMap { x0: self.x0, y0: self.y0, dx: self.dx, dy: self.dy, nx: self.nx as f64, ny: self.ny as f64, z: self.z.clone() }
+    pub fn for_rust(&self) -> crate::heightmap::HeightMap {
+        crate::heightmap::HeightMap { x0: self.x0, y0: self.y0, dx: self.dx, dy: self.dy, nx: self.nx as f64, ny: self.ny as f64, z: self.z.clone(), smooth: self.smooth }
     }
+    /// Messpunkte, die nicht zu ihren Nachbarn passen (der schlimmste zuerst)
+    pub fn doubts(&self) -> Vec<Doubt> {
+        doubts(self.nx, self.ny, &self.z)
+    }
+    /// X/Y eines Punkts in Werkstück-Koordinaten
+    pub fn place(&self, at: usize) -> (f64, f64) {
+        (self.x0 + (at % self.nx) as f64 * self.dx, self.y0 + (at / self.nx) as f64 * self.dy)
+    }
+    /// auffällige Punkte durch die Höhe ersetzt, die ihre Nachbarn erwarten lassen
+    pub fn filled(&self) -> Map {
+        let mut m = self.clone();
+        for d in self.doubts() {
+            m.z[d.at] = round4(d.expected);
+            m.again.retain(|&a| a != d.at);
+        }
+        m
+    }
+}
+
+/// Nummer eines Punkts in der Reihenfolge des Messens (Schlangenlinie), wie in der Konsole
+pub fn number(nx: usize, at: usize) -> usize {
+    let (i, j) = (at % nx, at / nx);
+    j * nx + if j % 2 == 1 { nx - 1 - i } else { i } + 1
+}
+
+fn round4(v: f64) -> f64 {
+    to_fixed(v, 4).parse::<f64>().unwrap_or(f64::NAN)
 }
 
 /// initHeightMap: Karte und ob sie beim Senden gilt (nur mit Karte)
@@ -98,6 +136,10 @@ pub fn for_start(send: &[String], map: Option<&Map>, on: bool, mode: &str, grbl:
             let mut said = vec![tx.tv("hm.applied", &[("min", to_fixed(min, 2)), ("max", to_fixed(max, 2)), ("n", c.lines.len().to_string())])];
             if c.outside > 0 {
                 said.push(tx.tv("hm.outside", &[("n", c.outside.to_string())]));
+            }
+            let odd = m.doubts().len();
+            if odd > 0 {
+                said.push(tx.tv("hm.doubtLeft", &[("n", odd.to_string())]));
             }
             Ok(Some(ForStart { lines: c.lines, origin: c.origin, said }))
         }
@@ -159,6 +201,172 @@ fn jmax(a: f64, b: f64) -> f64 {
     }
 }
 
+/// Wo der Fräser steht (Spalte, Zeile) und die höchste gemessene Stelle (Maschinen-Z)
+struct Walk {
+    ci: f64,
+    cj: f64,
+    top: f64,
+}
+
+/// (nx, ny, dx, dy, hop) wie in `grid`
+type Grid = (f64, f64, f64, f64, f64);
+
+fn zm(io: &Pio) -> f64 {
+    io.snap().mpos[2]
+}
+
+/// Auffällige Punkte ein zweites Mal messen: `z` sind Maschinen-Höhen, der nähere Wert an dem der Nachbarn gilt. Vor jeder
+/// Fahrt in X/Y steht Z über dem höchsten gemessenen Punkt + Abstand. Klappt ein Punkt nicht, bleibt sein erster Wert, und
+/// es wird nicht weiter gemessen. `rezero` = am ersten Punkt Z = 0 neu setzen, wenn dort der neue Wert gilt.
+/// Some(gemessene Punkte), None = abgebrochen oder angehalten
+fn recheck(io: &Pio, s: &ProbeSet, g: Grid, z: &mut [f64], w: &mut Walk, rezero: bool, cancelled: &dyn Fn() -> bool) -> Option<Vec<usize>> {
+    let tx = &io.tx;
+    let (nx, ny, dx, dy, hop) = g;
+    let mut todo = doubts(nx as usize, ny as usize, z);
+    todo.sort_by_key(|d| number(nx as usize, d.at));
+    let mut done = vec![];
+    if todo.is_empty() {
+        return Some(done);
+    }
+    io.log(tx.tv("hm.recheck", &[("n", todo.len().to_string())]));
+    let low = z.iter().copied().fold(f64::INFINITY, f64::min);
+    let z0 = z[0];
+    for d in todo {
+        if cancelled() {
+            io.log(tx.t("hm.cancelled"));
+            up(io, jmax(0.0, w.top + hop - zm(io)), false);
+            return None;
+        }
+        if !up(io, jmax(0.0, w.top + hop - zm(io)), true) {
+            return None;
+        }
+        let (fi, fj) = ((d.at % nx as usize) as f64, (d.at / nx as usize) as f64);
+        if !move_xy(io, (fi - w.ci) * dx, (fj - w.cj) * dy) {
+            return None;
+        }
+        (w.ci, w.cj) = (fi, fj);
+        let first = z[d.at];
+        let bottom = d.expected.min(first).max(low) - 5.0;
+        let k = number(nx as usize, d.at).to_string();
+        let Some(second) = io.touch_at(s, jmax(1.0, zm(io) - bottom), true) else {
+            // Stopp, Alarm, getrennt: Schluss. Sonst (kein oder wackeliger Kontakt) hoch und mit den ersten Werten weiter
+            if io.stopped() || !io.connected() || io.state() == "Alarm" || !up(io, hop, true) {
+                return None;
+            }
+            io.log(tx.tv("hm.recheckFail", &[("k", k)]));
+            break;
+        };
+        let take = (second - d.expected).abs() < (first - d.expected).abs();
+        if take {
+            if d.at == 0 && rezero && !io.step("G10 L20 P0 Z0", 10000.0) {
+                return None;
+            }
+            z[d.at] = second;
+        }
+        w.top = jmax(w.top, second);
+        done.push(d.at);
+        io.log(tx.tv("hm.recheckPoint", &[("k", k), ("a", to_fixed(first - z0, 3)), ("b", to_fixed(second - z0, 3)), ("z", to_fixed(z[d.at] - z0, 3))]));
+        if !up(io, hop, true) {
+            return None;
+        }
+    }
+    Some(done)
+}
+
+/// zurück zum ersten Punkt – vorher über den höchsten gemessenen Punkt
+fn go_back(io: &Pio, g: Grid, w: &Walk) -> bool {
+    up(io, jmax(0.0, w.top + g.4 - zm(io)), false) && move_xy(io, -w.ci * g.2, -w.cj * g.3)
+}
+
+/// Karte aus Maschinen-Höhen; `zero` = Maschinen-Z, das in der Karte 0 ist; `twice` = zweimal gemessene Punkte
+fn finish(io: &Pio, m: Map, z: &[f64], zero: f64, twice: &[usize]) -> Map {
+    let mut m = Map { z: z.iter().map(|v| round4(v - zero)).collect(), date: crate::project::now_iso(), ..m };
+    let odd = m.doubts();
+    m.again = odd.iter().map(|d| d.at).filter(|a| twice.contains(a)).collect();
+    if !odd.is_empty() {
+        io.log(io.tx.tv("hm.doubtLeft", &[("n", odd.len().to_string())]));
+    }
+    m
+}
+
+/// Steht der Fräser über dem ersten Punkt der Karte (auf 1 mm)?
+pub fn at_first(m: &Map, wpos: [f64; 3]) -> bool {
+    (wpos[0] - m.x0).abs() <= 1.0 && (wpos[1] - m.y0).abs() <= 1.0
+}
+
+/// Raster einer vorhandenen Karte, `hop` wie eingestellt
+pub fn grid_of(m: &Map, s: &ProbeSet) -> Grid {
+    (m.nx as f64, m.ny as f64, m.dx, m.dy, crate::probeio::LIFT_MAX.min(1f64.max(s.get("hop"))))
+}
+
+/// Nur die auffälligen Punkte einer Karte neu messen. Der Fräser steht über dem ersten Punkt, ein paar mm hoch. Der erste
+/// Punkt gibt den Bezug (ist er selbst auffällig, der nächste gute); der Nullpunkt bleibt, wie er ist
+pub fn again_seq(io: &Pio, s: &ProbeSet, m: &Map, cancelled: &dyn Fn() -> bool) -> Option<Map> {
+    let tx = &io.tx;
+    io.fresh_status();
+    io.fresh_status();
+    if !at_first(m, io.snap().wpos) {
+        io.log(tx.tv("hm.againWhere", &[("x", to_fixed(m.x0, 1)), ("y", to_fixed(m.y0, 1))]));
+        return None;
+    }
+    let g = grid_of(m, s);
+    let hop = g.4;
+    let odd: Vec<usize> = m.doubts().iter().map(|d| d.at).collect();
+    if odd.is_empty() {
+        return None;
+    }
+    let (min, max) = m.range();
+    let spread = max - min;
+    let failed = |at: usize| {
+        let (x, y) = m.place(at);
+        io.log(tx.tv("hm.failedAt", &[("k", number(m.nx, at).to_string()), ("x", to_fixed(x, 1)), ("y", to_fixed(y, 1))]));
+        up(io, hop, true);
+    };
+    io.log(tx.t("hm.againStart"));
+    let Some(z0) = io.touch_at(s, jmax(1.0, s.get("travel")), true) else {
+        failed(0);
+        return None;
+    };
+    // so hoch, dass auch der höchste gemessene Punkt sicher darunter liegt
+    if !up(io, hop + spread, true) {
+        return None;
+    }
+    let mut w = Walk { ci: 0.0, cj: 0.0, top: z0 };
+    let base = if odd.contains(&0) {
+        let far = |at: usize| (at % m.nx).pow(2) + (at / m.nx).pow(2);
+        let near = (0..m.z.len()).filter(|a| !odd.contains(a)).min_by_key(|&a| far(a))?;
+        if cancelled() {
+            io.log(tx.t("hm.cancelled"));
+            return None;
+        }
+        (w.ci, w.cj) = ((near % m.nx) as f64, (near / m.nx) as f64);
+        if !move_xy(io, w.ci * m.dx, w.cj * m.dy) {
+            return None;
+        }
+        let Some(zr) = io.touch_at(s, hop + 2.0 * spread + 5.0, true) else {
+            failed(near);
+            return None;
+        };
+        w.top = jmax(w.top, zr);
+        if !up(io, hop + spread, true) {
+            return None;
+        }
+        zr - m.z[near]
+    } else {
+        z0 - m.z[0]
+    };
+    let mut z: Vec<f64> = m.z.iter().map(|v| v + base).collect();
+    w.top = jmax(w.top, max + base);
+    let twice = recheck(io, s, g, &mut z, &mut w, false, cancelled)?;
+    if !go_back(io, g, &w) {
+        return None;
+    }
+    let new = finish(io, m.clone(), &z, base, &twice);
+    let (min, max) = new.range();
+    io.log(tx.tv("hm.againDone", &[("n", twice.len().to_string()), ("min", to_fixed(min, 3)), ("max", to_fixed(max, 3))]));
+    Some(new)
+}
+
 /// Oberfläche abtasten; `cancelled` wird vor jedem Punkt gefragt. Some(Karte) = fertig (noch nicht gespeichert)
 #[allow(clippy::too_many_arguments)]
 pub fn map_seq(io: &Pio, s: &ProbeSet, nx: f64, ny: f64, dx: f64, dy: f64, hop: f64, cancelled: &dyn Fn() -> bool) -> Option<Map> {
@@ -173,7 +381,6 @@ pub fn map_seq(io: &Pio, s: &ProbeSet, nx: f64, ny: f64, dx: f64, dy: f64, hop: 
     let mut z = vec![f64::NAN; n as usize];
     let (mut ci, mut cj, mut k, mut top) = (0.0f64, 0.0f64, 0.0f64, f64::NEG_INFINITY);
     let (nxi, nyi) = (nx as i64, ny as i64);
-    let zm = |io: &Pio| io.snap().mpos[2];
     for j in 0..nyi {
         // Schlangenlinie
         let cols: Vec<i64> = (0..nxi).map(|i| if j % 2 != 0 { nxi - 1 - i } else { i }).collect();
@@ -212,16 +419,14 @@ pub fn map_seq(io: &Pio, s: &ProbeSet, nx: f64, ny: f64, dx: f64, dy: f64, hop: 
             }
         }
     }
-    // zurück zum ersten Punkt – vorher über den höchsten gemessenen Punkt
-    if !up(io, jmax(0.0, top + hop - zm(io)), false) {
+    let g = (nx, ny, dx, dy, hop);
+    let mut w = Walk { ci, cj, top };
+    let twice = if s.get("mcheck") != 0.0 { recheck(io, s, g, &mut z, &mut w, s.get("mzero") != 0.0, cancelled)? } else { vec![] };
+    if !go_back(io, g, &w) {
         return None;
     }
-    if !move_xy(io, -ci * dx, -cj * dy) {
-        return None;
-    }
-    let z0 = z[0];
-    let zs: Vec<f64> = z.iter().map(|v| to_fixed(v - z0, 4).parse::<f64>().unwrap_or(f64::NAN)).collect();
-    let m = Map { x0: ox, y0: oy, dx, dy, nx: nx as usize, ny: ny as usize, z: zs, date: crate::project::now_iso() };
+    let empty = Map { x0: ox, y0: oy, dx, dy, nx: nx as usize, ny: ny as usize, z: vec![], date: String::new(), smooth: s.get("msmooth") != 0.0, again: vec![] };
+    let m = finish(io, empty, &z, z[0], &twice);
     let (min, max) = m.range();
     io.log(tx.tv("hm.done", &[("n", js_num(n)), ("min", to_fixed(min, 3)), ("max", to_fixed(max, 3))]));
     let spread = max - min;
@@ -304,6 +509,12 @@ mod tests {
         }
         (link, b)
     }
+    /// wie `setup`, aber fünfmal so schnell: mit dem festen Körper bleiben die Höhen genau
+    fn quick(pos: [f64; 3], wco: [f64; 3], contact: crate::fakegrbl::Contact) -> (Link, Board) {
+        let (link, b) = setup(pos, wco, contact);
+        b.sim.lock().unwrap().speed *= 5.0;
+        (link, b)
+    }
 
     fn pio(link: &Link) -> (Pio, Arc<Mutex<Vec<String>>>) {
         let out = Arc::new(Mutex::new(vec![]));
@@ -366,6 +577,176 @@ mod tests {
         // wieder am ersten Punkt
         let p = b.pos();
         assert!((p[0] + 100.0).abs() < 1e-6 && (p[1] + 100.0).abs() < 1e-6, "{p:?}");
+    }
+
+    /// Oberfläche flach auf −20, an EINER Stelle (Maschinen-X/Y) liegt ein Span: 1,5 mm höher, solange `there` gilt
+    fn chip(x: f64, y: f64, there: Arc<AtomicBool>) -> crate::fakegrbl::Contact {
+        Box::new(move |p: [f64; 3]| {
+            let on = (p[0] - x).abs() < 0.5 && (p[1] - y).abs() < 0.5 && there.load(Ordering::SeqCst);
+            p[2] <= if on { -18.5 } else { -20.0 }
+        })
+    }
+    /// 3 × 3 Punkte auf 20 × 20 mm ab (−100, −100)
+    fn nine() -> ProbeSet {
+        let mut s = ProbeSet::load(None);
+        for (k, v) in [("mx", 20.0), ("my", 20.0), ("mnx", 3.0), ("mny", 3.0), ("hop", 2.0), ("travel", 10.0), ("slow", 30.0)] {
+            s.set(k, v);
+        }
+        s
+    }
+    fn close(a: &[f64], b: &[f64]) -> bool {
+        a.len() == b.len() && a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.02)
+    }
+
+    /// Ein Span an der Mitte ist beim zweiten Messen weg: der zweite Wert gilt. Vor der Fahrt dorthin steht Z über dem
+    /// höchsten Punkt + Abstand, gesucht wird höchstens bis 5 mm unter die Oberfläche, der Nullpunkt bleibt
+    #[test]
+    fn a_doubtful_point_is_measured_again_and_the_better_value_counts() {
+        let there = Arc::new(AtomicBool::new(true));
+        let (link, b) = quick([-100.0, -100.0, -15.0], [-110.0, -105.0, -40.0], chip(-90.0, -90.0, there.clone()));
+        let (mut io, out) = pio(&link);
+        let s = nine();
+        let g = grid(&s).unwrap();
+        let n = std::cell::Cell::new(0);
+        // vor dem 10. Messen (= dem zweiten Mal in der Mitte) ist der Span weg
+        let m = guarded(&mut io, |io| {
+            map_seq(io, &s, g.0, g.1, g.2, g.3, g.4, &|| {
+                n.set(n.get() + 1);
+                if n.get() == 10 {
+                    there.store(false, Ordering::SeqCst);
+                }
+                false
+            })
+        })
+        .expect("map");
+        assert_eq!(n.get(), 10);
+        assert!(close(&m.z, &[0.0; 9]), "{:?}", m.z);
+        assert!(m.doubts().is_empty() && m.again.is_empty() && m.smooth);
+        let lines = b.lines();
+        assert_eq!(lines.iter().filter(|l| l.starts_with("G10")).count(), 1, "{lines:?}");
+        // nach dem letzten Punkt (rechts hinten): hoch über den Span + 2, dann zur Mitte, dort suchen
+        let at = lines.iter().rposition(|l| l == "$J=G91 G21 X-10.000 Y-10.000 F1000").unwrap();
+        let back = lines.iter().position(|l| l == "$J=G91 G21 X-10.000 Y-10.000 F1000").unwrap();
+        assert!(back < at, "to the middle and home from there: {lines:?}");
+        assert!(lines[back - 1].starts_with("$J=G91 G21 Z1.5"), "{lines:?}");
+        // Suchweg: von −16,5 bis −25
+        let down: f64 = lines[back + 1].strip_prefix("$J=G91 G21 Z-").and_then(|l| l.strip_suffix(" F150")).unwrap().parse().unwrap();
+        assert!((down - 8.5).abs() < 0.05, "{down}");
+        let log = out.lock().unwrap().clone();
+        assert!(log.contains(&en().tv("hm.recheck", &[("n", "1".into())])), "{log:?}");
+        assert!(!log.iter().any(|l| l.contains('⚠')), "{log:?}");
+        let p = b.pos();
+        assert!((p[0] + 100.0).abs() < 1e-6 && (p[1] + 100.0).abs() < 1e-6 && p[2] > -19.0, "{p:?}");
+    }
+
+    /// Liegt der Span noch da, bleibt der Wert stehen und auffällig. „Neu messen“ geht danach nur über dem ersten Punkt,
+    /// misst nur dort und an der auffälligen Stelle und ändert den Nullpunkt nicht
+    #[test]
+    fn only_the_doubtful_points_can_be_measured_again_later() {
+        let there = Arc::new(AtomicBool::new(true));
+        let (link, b) = quick([-100.0, -100.0, -15.0], [-110.0, -105.0, -40.0], chip(-90.0, -90.0, there.clone()));
+        let (mut io, out) = pio(&link);
+        let s = nine();
+        let g = grid(&s).unwrap();
+        let m = guarded(&mut io, |io| map_seq(io, &s, g.0, g.1, g.2, g.3, g.4, &|| false)).expect("map");
+        assert!((m.z[4] - 1.5).abs() < 0.02, "{:?}", m.z);
+        assert_eq!((m.doubts().len(), m.doubts()[0].at, m.again.clone()), (1, 4, vec![4]));
+        assert_eq!(number(3, 4), 5);
+        assert!(out.lock().unwrap().contains(&en().tv("hm.doubtLeft", &[("n", "1".into())])));
+        assert_eq!(Map::from_json(&m.to_json()), Some(m.clone()));
+        // aus den Nachbarn berechnen
+        let f = m.filled();
+        assert!(close(&f.z, &[0.0; 9]) && f.again.is_empty() && f.doubts().is_empty());
+        // Span weggenommen: neu messen
+        there.store(false, Ordering::SeqCst);
+        let from = b.lines().len();
+        let r = guarded(&mut io, |io| again_seq(io, &s, &m, &|| false)).expect("again");
+        assert!(close(&r.z, &[0.0; 9]), "{:?}", r.z);
+        assert!(r.doubts().is_empty() && r.again.is_empty() && r.smooth);
+        assert_eq!((r.x0, r.y0, r.dx, r.nx), (m.x0, m.y0, m.dx, m.nx));
+        let lines = b.lines()[from..].to_vec();
+        assert!(lines.iter().all(|l| !l.starts_with("G10")), "{lines:?}");
+        let xy: Vec<&String> = lines.iter().filter(|l| l.contains(" X")).collect();
+        assert_eq!(xy, ["$J=G91 G21 X10.000 Y10.000 F1000", "$J=G91 G21 X-10.000 Y-10.000 F1000"]);
+        assert_eq!(lines.iter().filter(|l| l.ends_with("F150")).count(), 2, "{lines:?}");
+        // daneben stehend: keine Fahrt
+        let far = Map { x0: m.x0 + 5.0, ..m.clone() };
+        let from = b.lines().len();
+        assert!(guarded(&mut io, |io| again_seq(io, &s, &far, &|| false)).is_none());
+        assert!(b.lines()[from..].iter().all(|l| l == "G90"), "{:?}", &b.lines()[from..]);
+        assert!(out.lock().unwrap().contains(&en().tv("hm.againWhere", &[("x", to_fixed(far.x0, 1)), ("y", to_fixed(far.y0, 1))])));
+    }
+
+    /// Der ERSTE Punkt war falsch: beim zweiten Messen wird Z = 0 dort neu gesetzt, die ganze Karte stimmt
+    #[test]
+    fn a_wrong_first_point_sets_z_zero_again() {
+        let there = Arc::new(AtomicBool::new(true));
+        let (link, b) = quick([-100.0, -100.0, -15.0], [-110.0, -105.0, -40.0], chip(-100.0, -100.0, there.clone()));
+        let (mut io, _) = pio(&link);
+        let s = nine();
+        let g = grid(&s).unwrap();
+        let t = there.clone();
+        let first_done = std::cell::Cell::new(0);
+        let m = guarded(&mut io, |io| {
+            map_seq(io, &s, g.0, g.1, g.2, g.3, g.4, &|| {
+                first_done.set(first_done.get() + 1);
+                if first_done.get() == 2 {
+                    t.store(false, Ordering::SeqCst);
+                }
+                false
+            })
+        })
+        .expect("map");
+        assert!(close(&m.z, &[0.0; 9]), "{:?}", m.z);
+        assert_eq!(b.lines().iter().filter(|l| *l == "G10 L20 P0 Z0").count(), 2);
+        // Z = 0 liegt jetzt auf der Oberfläche
+        assert!((b.wco()[2] + 20.0).abs() < 0.02, "{:?}", b.wco());
+        // dieselbe falsche Stelle, später neu gemessen: Bezug ist der nächste gute Punkt, der Nullpunkt bleibt
+        let mut wrong = m.clone();
+        wrong.z = m.z.iter().enumerate().map(|(k, v)| if k == 0 { 0.0 } else { v - 1.5 }).collect();
+        assert_eq!(wrong.doubts()[0].at, 0);
+        let from = b.lines().len();
+        let r = guarded(&mut io, |io| again_seq(io, &s, &wrong, &|| false)).expect("again");
+        assert!(close(&r.z, &[-1.5; 9]), "{:?}", r.z);
+        assert!(b.lines()[from..].iter().all(|l| !l.starts_with("G10")));
+    }
+
+    /// Kein Kontakt beim zweiten Messen (Kabel ab): nach oben, zurück, die ersten Werte bleiben. Abbrechen: keine Karte
+    fn second_time_fails(cancel: bool) {
+        let there = Arc::new(AtomicBool::new(true));
+        let dead = Arc::new(AtomicBool::new(false));
+        let (chip, d) = (chip(-90.0, -90.0, there), dead.clone());
+        let (link, b) = quick([-100.0, -100.0, -15.0], [-110.0, -105.0, -40.0], Box::new(move |p: [f64; 3]| !d.load(Ordering::SeqCst) && chip(p)));
+        let (mut io, out) = pio(&link);
+        let s = nine();
+        let g = grid(&s).unwrap();
+        let n = std::cell::Cell::new(0);
+        let m = guarded(&mut io, |io| {
+            map_seq(io, &s, g.0, g.1, g.2, g.3, g.4, &|| {
+                n.set(n.get() + 1);
+                dead.store(n.get() == 10, Ordering::SeqCst);
+                cancel && n.get() == 10
+            })
+        });
+        let log = out.lock().unwrap().clone();
+        let p = b.pos();
+        assert!(p[2] > -18.0, "Z is up again: {p:?}");
+        if cancel {
+            assert!(m.is_none() && log.contains(&en().t("hm.cancelled")), "{log:?}");
+            return;
+        }
+        let m = m.expect("map");
+        assert!((m.z[4] - 1.5).abs() < 0.02 && m.again.is_empty() && m.doubts().len() == 1, "{m:?}");
+        assert!(log.contains(&en().tv("hm.recheckFail", &[("k", "5".into())])), "{log:?}");
+        assert!((p[0] + 100.0).abs() < 1e-6 && (p[1] + 100.0).abs() < 1e-6, "{p:?}");
+    }
+    #[test]
+    fn a_failed_second_measurement_keeps_the_first_values() {
+        second_time_fails(false);
+    }
+    #[test]
+    fn cancel_during_the_second_measurement_saves_no_map() {
+        second_time_fails(true);
     }
 
     /// Stopp mitten im Abtasten: Halt, Jog-Abbruch, Reset – danach keine Zeile mehr, keine Karte
@@ -437,7 +818,7 @@ mod tests {
                     assert_eq!(json!(r.lines), want["lines"], "{name}: lines");
                     assert_eq!(json!(r.origin), want["origin"], "{name}: origin");
                     let out = want["outside"].as_u64().unwrap();
-                    assert_eq!(r.said.len(), 1 + usize::from(out > 0), "{name}");
+                    assert_eq!(r.said.len(), 1 + usize::from(out > 0) + usize::from(!m.doubts().is_empty()), "{name}");
                     if out > 0 {
                         assert_eq!(r.said[1], tx.tv("hm.outside", &[("n", out.to_string())]), "{name}");
                     }
@@ -464,6 +845,8 @@ mod tests {
         let ok = json!({"x0": 1.5, "y0": 2, "dx": 10, "dy": 5, "nx": 2, "ny": 2, "z": [0, 0.1, -0.2, 0.05], "date": "2026-12-14T10:00:00.000Z"});
         let m = Map::from_json(&ok).unwrap();
         assert_eq!(Map::from_json(&m.to_json()), Some(m.clone()));
+        // alte Karten: gerade Stücke wie bisher
+        assert!(!m.smooth && m.again.is_empty() && !m.for_rust().smooth);
         assert_eq!(m.range(), (-0.2, 0.1));
         for bad in [json!({"nx": 1}), json!(null), { let mut b = ok.clone(); b["nx"] = json!(2.5); b }, { let mut b = ok.clone(); b["z"] = json!([0, 1]); b },
             { let mut b = ok.clone(); b["dx"] = json!(0); b }, { let mut b = ok.clone(); b["nx"] = json!(51); b["z"] = json!(vec![0; 102]); b }] {

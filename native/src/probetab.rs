@@ -38,18 +38,26 @@ pub enum Act {
     Lathe(char, f64),
     /// Höhenkarte (hmap.rs): Punkte X/Y, Abstand X/Y, Abstand nach oben
     Map(f64, f64, f64, f64, f64),
+    /// nur die auffälligen Punkte der Höhenkarte neu messen
+    MapAgain,
     /// „Höhenkarte löschen“ (fährt nichts, nur die Frage davor)
     MapClear,
+    /// auffällige Punkte aus den Nachbarn berechnen (fährt nichts, nur die Frage davor)
+    MapFill,
 }
 
 impl Act {
     /// fährt es? Dann erst $$ lesen und die Grenzen prüfen
     fn moves(&self) -> bool {
-        matches!(self, Act::Plate | Act::Sensor(_) | Act::Xy | Act::CamDrive | Act::Map(..))
+        matches!(self, Act::Plate | Act::Sensor(_) | Act::Xy | Act::CamDrive | Act::Map(..) | Act::MapAgain)
     }
     /// Antasten: Stopp hält an und setzt danach zurück
     fn probing(&self) -> bool {
-        matches!(self, Act::Plate | Act::Sensor(_) | Act::Xy | Act::Map(..))
+        matches!(self, Act::Plate | Act::Sensor(_) | Act::Xy | Act::Map(..) | Act::MapAgain)
+    }
+    /// tastet die Höhenkarte ab („Abtasten stoppen“ gilt dafür)
+    fn mapping(&self) -> bool {
+        matches!(self, Act::Map(..) | Act::MapAgain)
     }
 }
 
@@ -216,6 +224,46 @@ fn small(ui: &mut egui::Ui, text: String, color: Color32) {
     ui.add(egui::Label::new(RichText::new(text).font(theme::font(9.1, W::Regular)).color(color)).wrap());
 }
 
+/// Kleine Farbkarte: blau = tief, rot = hoch; Y nach oben wie auf der Maschine. Gezeigt wird die Fläche, mit der gerechnet
+/// wird (gerade Stücke oder rund), darauf die Messpunkte; auffällige haben einen Ring
+fn hmap_picture(ui: &mut egui::Ui, m: &crate::hmap::Map, odd: &[crate::heightmap::Doubt]) {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 84.0), Sense::hover());
+    let (min, max) = m.range();
+    let span = if max - min == 0.0 || (max - min).is_nan() { 1.0 } else { max - min };
+    let hm = m.for_rust();
+    let (w, h) = ((m.nx - 1) as f64 * m.dx, (m.ny - 1) as f64 * m.dy);
+    let inner = rect.shrink(7.0);
+    let place = |x: f64, y: f64| egui::pos2(inner.left() + (x / w) as f32 * inner.width(), inner.bottom() - (y / h) as f32 * inner.height());
+    // Farbnetz über das ganze Feld; am Rand gilt die Höhe des nächsten Punkts
+    const COLS: u32 = 60;
+    const ROWS: u32 = 20;
+    let mut mesh = egui::Mesh::default();
+    for b in 0..=ROWS {
+        for a in 0..=COLS {
+            let p = rect.min + vec2(rect.width() * a as f32 / COLS as f32, rect.height() * b as f32 / ROWS as f32);
+            let x = m.x0 + ((p.x - inner.left()) / inner.width()) as f64 * w;
+            let y = m.y0 + ((inner.bottom() - p.y) / inner.height()) as f64 * h;
+            let c = crate::hmap::colour(((crate::heightmap::height_at(&hm, x, y) - min) / span).clamp(0.0, 1.0));
+            mesh.colored_vertex(p, Color32::from_rgb(c[0], c[1], c[2]));
+            if a > 0 && b > 0 {
+                let k = b * (COLS + 1) + a;
+                mesh.add_triangle(k, k - 1, k - COLS - 1);
+                mesh.add_triangle(k - 1, k - COLS - 2, k - COLS - 1);
+            }
+        }
+    }
+    let p = ui.painter();
+    p.add(mesh);
+    for at in 0..m.z.len() {
+        p.circle_filled(place((at % m.nx) as f64 * m.dx, (at / m.nx) as f64 * m.dy), 1.3, Color32::from_white_alpha(170));
+    }
+    for d in odd {
+        let c = place((d.at % m.nx) as f64 * m.dx, (d.at / m.nx) as f64 * m.dy);
+        p.circle_stroke(c, 5.0, Stroke::new(3.5, Color32::from_black_alpha(170)));
+        p.circle_stroke(c, 5.0, Stroke::new(1.8, Color32::WHITE));
+    }
+}
+
 impl App {
     // ------------------------------------------------------------------ jedes Bild
 
@@ -242,7 +290,7 @@ impl App {
                     self.probe.xy.dir = o.dir;
                     self.probe.sides = sides;
                 }
-                Ok(Out::Map(m)) => self.hmap_done(m),
+                Ok(Out::Map(m)) => self.hmap_done(m, r.act == Act::MapAgain),
                 Ok(Out::Done(ok)) => {
                     if r.act == Act::WcsSync {
                         self.probe.wcs_failed = if ok { 0 } else { self.probe.wcs_failed + 1 };
@@ -349,8 +397,7 @@ impl App {
 
     /// Einstellungen sind gelesen: noch einmal prüfen, Grenzen, dann fahren
     fn probe_go(&mut self, act: Act, ctx: &egui::Context) {
-        let probe_open = matches!(act, Act::Plate | Act::Sensor(_) | Act::Xy | Act::Map(..));
-        if !self.probe_ready(probe_open) {
+        if !self.probe_ready(act.probing()) {
             return;
         }
         let s = self.link.watch.snap();
@@ -364,6 +411,10 @@ impl App {
             }
             Act::Xy => probeio::xy_envelope(&self.probe.xy, m),
             Act::Map(nx, ny, dx, dy, hop) => crate::hmap::envelope(&self.probe.set, (*nx, *ny, *dx, *dy, *hop), m),
+            Act::MapAgain => {
+                let Some(map) = self.hmap_here(s.wpos) else { return };
+                crate::hmap::envelope(&self.probe.set, crate::hmap::grid_of(&map, &self.probe.set), m)
+            }
             _ => vec![],
         };
         if !points.is_empty() {
@@ -402,6 +453,7 @@ impl App {
             self.probe.xy_result = self.tx.t("xyp.running");
         }
         let set = self.probe.set.clone();
+        let map = if act == Act::MapAgain { crate::hmap::load(&crate::settings::Settings::load()).0 } else { None };
         let (mut xy, mut sides) = (self.probe.xy.clone(), self.probe.sides.clone());
         let cam = CamIn {
             ox: self.probe.off.0.unwrap_or(f64::NAN),
@@ -430,6 +482,10 @@ impl App {
                     let stop = || cancel.load(Ordering::SeqCst);
                     Out::Map(probeio::guarded(&mut io, |io| crate::hmap::map_seq(io, &set, nx, ny, dx, dy, hop, &stop)))
                 }
+                Act::MapAgain => {
+                    let stop = || cancel.load(Ordering::SeqCst);
+                    Out::Map(map.and_then(|m| probeio::guarded(&mut io, |io| crate::hmap::again_seq(io, &set, &m, &stop))))
+                }
                 Act::CamStay => Out::Done(probeio::cam_send_zero(&io, &crate::cameraoffset::zero_at_crosshair_command(cam.ox, cam.oy))),
                 Act::CamDrive => {
                     let check = |plan: &Value, m: [f64; 3], w: [f64; 3]| {
@@ -449,7 +505,7 @@ impl App {
                     let locked = || io.m.has_job() || io.state() != "Idle";
                     Out::Done(probeio::wcs_sync(&io, &locked))
                 }
-                Act::MapClear => Out::Done(true),
+                Act::MapClear | Act::MapFill => Out::Done(true),
                 Act::Lathe(axis, val) => {
                     let a = io.send_and_wait(&format!("G21 G10 L20 P0 {axis}{}", to_fixed(val, 3)), 4000.0, true);
                     io.log(if a.ok { io.tx.tv("lathe.zeroDone", &[("a", axis.to_string()), ("v", to_fixed(val, 3))]) } else { io.tx.t("lathe.zeroFailed") });
@@ -472,14 +528,22 @@ impl App {
                     if ui.button(self.tx.t("dlg.cancel")).clicked() {
                         close = true;
                     }
-                    // „Höhenkarte löschen“ fährt nichts
-                    let clear = act == Act::MapClear;
-                    if ui.button(RichText::new(self.tx.t(if clear { "hm.clear" } else { "rp.start" })).strong()).clicked() {
+                    // „Höhenkarte löschen“ und „Aus den Nachbarn berechnen“ fahren nichts
+                    let label = match act {
+                        Act::MapClear => "hm.clear",
+                        Act::MapFill => "hm.fill",
+                        _ => "rp.start",
+                    };
+                    if ui.button(RichText::new(self.tx.t(label)).strong()).clicked() {
                         close = true;
-                        if clear {
-                            self.hmap_store(None, false);
-                        } else {
-                            self.probe_begin(act.clone(), ctx);
+                        match act {
+                            Act::MapClear => self.hmap_store(None, false),
+                            Act::MapFill => {
+                                if let (Some(m), on) = crate::hmap::load(&crate::settings::Settings::load()) {
+                                    self.hmap_store(Some(&m.filled()), on);
+                                }
+                            }
+                            _ => self.probe_begin(act.clone(), ctx),
                         }
                     }
                 });
@@ -636,12 +700,14 @@ impl App {
         for (k, l, t) in [("mx", "hm.mx", "hm.mxTip"), ("my", "hm.my", "hm.myTip"), ("mnx", "hm.mnx", "hm.mnxTip"), ("mny", "hm.mny", "hm.mnyTip"), ("hop", "hm.hop", "hm.hopTip")] {
             self.probe_field(ui, k, l, t);
         }
-        let mut mz = self.probe.set.get("mzero") != 0.0;
-        if rpsect::check(ui, &self.tx.t("hm.mzero"), &mut mz, true).on_hover_text(self.tx.t("hm.mzeroTip")).changed() {
-            self.probe.set.set("mzero", if mz { 1.0 } else { 0.0 });
-            self.probe_save();
+        for (k, l, t) in [("mzero", "hm.mzero", "hm.mzeroTip"), ("mcheck", "hm.check", "hm.checkTip")] {
+            let mut on = self.probe.set.get(k) != 0.0;
+            if rpsect::check(ui, &self.tx.t(l), &mut on, true).on_hover_text(self.tx.t(t)).changed() {
+                self.probe.set.set(k, if on { 1.0 } else { 0.0 });
+                self.probe_save();
+            }
         }
-        let running = self.probe.running.as_ref().is_some_and(|r| matches!(r.act, Act::Map(..)));
+        let running = self.probe.running.as_ref().is_some_and(|r| r.act.mapping());
         let w = ui.available_width();
         // während des Abtastens = „Abtasten stoppen“ (endet vor dem nächsten Punkt; Stopp in der Job-Leiste hält sofort an)
         let can = running || (self.link.connected() && !self.probe.busy() && !self.link.has_job());
@@ -654,19 +720,10 @@ impl App {
         match &map {
             None => small(ui, self.tx.t("hm.none"), MUTED),
             Some(m) => {
-                // kleine Farbkarte: blau = tief, rot = hoch; Y nach oben wie auf der Maschine
-                let (rect, _) = ui.allocate_exact_size(vec2(w, 70.0), Sense::hover());
-                let (min, max) = m.range();
-                let span = if max - min == 0.0 || (max - min).is_nan() { 1.0 } else { max - min };
-                let (cw, ch) = (rect.width() / m.nx as f32, rect.height() / m.ny as f32);
-                for j in 0..m.ny {
-                    for i in 0..m.nx {
-                        let c = crate::hmap::colour((m.z[j * m.nx + i] - min) / span);
-                        let r = egui::Rect::from_min_size(rect.min + vec2(i as f32 * cw, rect.height() - (j as f32 + 1.0) * ch), vec2(cw + 0.5, ch + 0.5));
-                        ui.painter().rect_filled(r, 0, Color32::from_rgb(c[0], c[1], c[2]));
-                    }
-                }
+                let odd = m.doubts();
+                hmap_picture(ui, m, &odd);
                 small(ui, crate::hmap::info(m, &self.tx), MUTED);
+                self.hmap_odd(ui, m, &odd, can && !running);
             }
         }
         let mut use_it = on;
@@ -674,9 +731,57 @@ impl App {
         if r.changed() {
             self.hmap_store(map.as_ref(), use_it);
         }
+        // runde Fläche: gilt für die Karte hier und für die nächste
+        let mut round = map.as_ref().map_or(self.probe.set.get("msmooth") != 0.0, |m| m.smooth);
+        if rpsect::check(ui, &self.tx.t("hm.smooth"), &mut round, !running).on_hover_text(self.tx.t("hm.smoothTip")).changed() {
+            self.probe.set.set("msmooth", if round { 1.0 } else { 0.0 });
+            self.probe_save();
+            if let Some(m) = &map {
+                self.hmap_store(Some(&crate::hmap::Map { smooth: round, ..m.clone() }), use_it);
+            }
+        }
         if rpsect::wide(ui, &mut self.icons, Some("delete"), &self.tx.t("hm.clear"), map.is_some() && !running).clicked() {
             self.probe.confirm = Some((self.tx.t("hm.clearConfirm"), Act::MapClear));
         }
+    }
+
+    /// Auffällige Punkte: welche, wie weit daneben, und was man tun kann (`can` = Maschine frei und verbunden)
+    fn hmap_odd(&mut self, ui: &mut egui::Ui, m: &crate::hmap::Map, odd: &[crate::heightmap::Doubt], can: bool) {
+        if odd.is_empty() {
+            return;
+        }
+        for d in odd.iter().take(3) {
+            let (x, y) = m.place(d.at);
+            let k = if d.off > 0.0 { "hm.doubtHigh" } else { "hm.doubtLow" };
+            let mut t = self.tx.tv(k, &[("k", crate::hmap::number(m.nx, d.at).to_string()), ("x", to_fixed(x, 1)), ("y", to_fixed(y, 1)), ("d", to_fixed(d.off.abs(), 2))]);
+            if m.again.contains(&d.at) {
+                t = format!("{t} {}", self.tx.t("hm.doubtTwice"));
+            }
+            small(ui, t, WARNING);
+        }
+        if odd.len() > 3 {
+            small(ui, self.tx.tv("hm.doubtMore", &[("n", (odd.len() - 3).to_string())]), WARNING);
+        }
+        small(ui, self.tx.t("hm.doubtHint"), MUTED);
+        if rpsect::wide(ui, &mut self.icons, Some("surface"), &self.tx.t("hm.again"), can).on_hover_text(self.tx.t("hm.againTip")).clicked()
+            && self.probe_ready(true)
+            && self.hmap_here(self.link.watch.snap().wpos).is_some()
+        {
+            self.probe.confirm = Some((self.tx.tv("hm.againConfirm", &[("n", odd.len().to_string())]), Act::MapAgain));
+        }
+        if rpsect::wide(ui, &mut self.icons, None, &self.tx.t("hm.fill"), !self.probe.busy()).on_hover_text(self.tx.t("hm.fillTip")).clicked() {
+            self.probe.confirm = Some((self.tx.t("hm.fillConfirm"), Act::MapFill));
+        }
+    }
+
+    /// Die Karte, wenn der Fräser über ihrem ersten Punkt steht; sonst sagt die Konsole, wohin er muss
+    fn hmap_here(&mut self, wpos: [f64; 3]) -> Option<crate::hmap::Map> {
+        let m = crate::hmap::load(&crate::settings::Settings::load()).0?;
+        if crate::hmap::at_first(&m, wpos) {
+            return Some(m);
+        }
+        self.log(self.tx.tv("hm.againWhere", &[("x", to_fixed(m.x0, 1)), ("y", to_fixed(m.y0, 1))]));
+        None
     }
 
     /// Klick auf „Oberfläche abtasten“ / „Abtasten stoppen“ (pr-map-go in probew.rs)
@@ -694,14 +799,19 @@ impl App {
             return;
         };
         let s = &self.probe.set;
-        let q = self.tx.tv("hm.confirm", &[("n", js_num(g.0 * g.1)), ("w", js_num(s.get("mx"))), ("h", js_num(s.get("my"))), ("hop", js_num(g.4))]);
+        let mut q = self.tx.tv("hm.confirm", &[("n", js_num(g.0 * g.1)), ("w", js_num(s.get("mx"))), ("h", js_num(s.get("my"))), ("hop", js_num(g.4))]);
+        if s.get("mcheck") != 0.0 && g.0 > 2.0 && g.1 > 2.0 {
+            q = format!("{q}\n\n{}", self.tx.t("hm.confirmCheck"));
+        }
         self.probe.confirm = Some((q, Act::Map(g.0, g.1, g.2, g.3, g.4)));
     }
 
-    /// Abtasten fertig: neue Karte speichern und einschalten (setHeightMap + setHeightMapEnabled(true))
-    fn hmap_done(&mut self, m: Option<crate::hmap::Map>) {
+    /// Abtasten fertig: neue Karte speichern und einschalten (setHeightMap + setHeightMapEnabled(true)). Nur einzelne Punkte
+    /// neu gemessen: ob sie beim Senden gilt, bleibt wie eingestellt
+    fn hmap_done(&mut self, m: Option<crate::hmap::Map>, again: bool) {
         if let Some(m) = m {
-            self.hmap_store(Some(&m), true);
+            let on = !again || crate::hmap::load(&crate::settings::Settings::load()).1;
+            self.hmap_store(Some(&m), on);
         }
     }
 
@@ -1197,7 +1307,9 @@ mod tests {
             "camz.dlg.outside", "camz.dlg.okStay", "camz.dlg.okDrive", "camz.log.done", "camz.log.failed", "camz.log.moved", "camz.log.notArrived",
             "camz.warn.unset", "camz.warn.zero", "camz.why.notConnected", "camz.why.notGrbl", "camz.why.job", "camz.why.alarm", "camz.why.busy",
             "camz.why.notIdle", "lim.notHomed", "lim.noSettings", "lim.unknownPos", "lim.over", "lim.span", "scl.cancelled", "rp.start", "dlg.cancel",
-            "nat.pr.limits", "nat.camz.unsafe",
+            "nat.pr.limits", "nat.camz.unsafe", "hm.check", "hm.checkTip", "hm.smooth", "hm.smoothTip", "hm.confirmCheck", "hm.recheck", "hm.recheckPoint",
+            "hm.recheckFail", "hm.doubtLeft", "hm.doubtHigh", "hm.doubtLow", "hm.doubtTwice", "hm.doubtMore", "hm.doubtHint", "hm.again", "hm.againTip",
+            "hm.againConfirm", "hm.againWhere", "hm.againStart", "hm.againDone", "hm.fill", "hm.fillTip", "hm.fillConfirm",
         ];
         for k in ["outer", "inner", "edge", "hole", "part"] {
             for l in LANGS {

@@ -16,14 +16,21 @@
 //!    `{"none": true}` (nichts ausgewählt)
 //!  - `{"byLaser": [2, 3], "step": 2, "panel": [1, 1], "sim": true}` Fräsen + Laser: Formen für den Laser, gezeigter Schritt,
 //!    Reiter rechts (Seite, Unter-Reiter), Simulation
+//!  - `{"panel": [2, 2], "scroll": 900}` nur der Reiter rechts, 900 nach unten gerollt
 //!
 //! Hier wird nie verbunden, gesendet oder gestartet.
 use crate::App;
 use eframe::egui;
 use serde_json::{json, Value};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 static MENU: AtomicBool = AtomicBool::new(false);
+static PANEL: AtomicU32 = AtomicU32::new(0);
+
+/// so weit soll der Reiter rechts nach unten rollen (Szene `panel`), nur in einem Bild
+pub fn panel_scroll() -> Option<f32> {
+    Some(PANEL.swap(0, Ordering::Relaxed)).filter(|&v| v > 0).map(|v| v as f32)
+}
 
 /// Menü „Bearbeiten“ einmal aufklappen (Szene `menu`)
 pub fn menu(ctx: &egui::Context, r: &egui::Response) {
@@ -147,6 +154,10 @@ impl App {
             if s["sim"] == true {
                 self.simulate_gcode();
             }
+        } else if let (Some(a), Some(b)) = (s["panel"][0].as_u64(), s["panel"][1].as_u64()) {
+            self.st.rp_tab = (a as usize).min(2);
+            self.st.rp_sub[self.st.rp_tab] = (b as usize).min(3);
+            PANEL.store(s["scroll"].as_u64().unwrap_or(0) as u32, Ordering::Relaxed);
         } else if s["menu"].is_string() {
             MENU.store(true, Ordering::Relaxed);
         } else if s["none"].is_boolean() {

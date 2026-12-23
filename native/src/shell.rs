@@ -1338,7 +1338,11 @@ impl App {
             if tab == 2 {
                 self.dro(ui);
             }
-            egui::ScrollArea::vertical().id_salt("rp-body").auto_shrink([false, false]).show(ui, |ui| {
+            let mut area = egui::ScrollArea::vertical().id_salt("rp-body").auto_shrink([false, false]);
+            if let Some(y) = crate::lookscene::panel_scroll() {
+                area = area.vertical_scroll_offset(y);
+            }
+            area.show(ui, |ui| {
                 ui.set_width(body.width() - 8.0);
                 crate::rpsect::begin_page();
                 match (tab, self.st.rp_sub[tab]) {

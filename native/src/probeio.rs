@@ -356,11 +356,13 @@ fn fx(v: f64, d: usize) -> String {
 
 /// Einstellungen des Antastens (cnc_craft_probe, src/probe.ts): alle Schlüssel mit Standard, Zahlen wie `Number(x)`
 pub const PROBE_KEY: &str = "cnc_craft_probe";
-pub const PROBE_DEF: [(&str, f64); 29] = [
+pub const PROBE_DEF: [(&str, f64); 31] = [
     ("plate", 20.0), ("sx", 0.0), ("sy", 0.0), ("sensorH", 30.0), ("material", 10.0), ("travel", 50.0), ("fast", 200.0), ("slow", 25.0),
     ("lift", 10.0), ("sensorSet", 0.0), ("mx", 100.0), ("my", 100.0), ("mnx", 5.0), ("mny", 5.0), ("hop", 3.0), ("mzero", 1.0),
     ("tcMode", 0.0), ("tcSafe", -2.0), ("tcLift", 0.0), ("tcWorkZ", 40.0), ("tcSz", -2.0), ("tcTravel", 80.0), ("tcPos", 0.0), ("tcX", 0.0),
     ("tcY", 0.0), ("tcFeed", 1500.0), ("tcM6", 0.0), ("drOn", 0.0), ("drMin", 60.0),
+    // Höhenkarte: auffällige Punkte noch einmal messen, runde Fläche
+    ("mcheck", 1.0), ("msmooth", 1.0),
 ];
 
 #[derive(Clone, Debug, PartialEq)]
