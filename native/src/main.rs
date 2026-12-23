@@ -217,6 +217,8 @@ mod emotext;
 #[allow(dead_code)]
 mod histkind;
 // Einlesen von Dateien (Import): dieselben Leser wie die App
+#[path = "../../core/src/importeps.rs"]
+mod importeps;
 #[path = "../../core/src/importpdf.rs"]
 #[allow(dead_code)]
 mod importpdf;

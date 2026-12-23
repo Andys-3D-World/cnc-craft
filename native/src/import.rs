@@ -1,6 +1,6 @@
 //! DATEI-IMPORT im Probestück – dasselbe wie die Import-Zentrale der App (src-ui/impmgr.rs, build_shapes/insert_result),
 //! nur ohne Fenster: Bytes oder Text hinein, fertige Formen (Welt-Pixel, mm × 2, Y nach oben) und Meldungen heraus.
-//! - Leser: DXF (importdxf.rs), SVG (svgdoc.rs), PDF/AI (importpdf.rs), HPGL/PLT und G-Code (importplt.rs) – unverändert aus der App
+//! - Leser: DXF (importdxf.rs), SVG (svgdoc.rs), PDF/AI (importpdf.rs), EPS (importeps.rs), HPGL/PLT und G-Code (importplt.rs) – unverändert aus der App
 //! - Linien zu Konturen verbinden (importjoin.rs, Toleranz 0,01 mm), Außen/Innen nach Verschachtelung (G-Code: „auf der Linie“),
 //!   jedes Teil eine Gruppe (editmath.rs, Teile erkennen), liegt etwas außerhalb des Betts: alles nach X10/Y10
 //! - Bilder liest picture.rs, 3D-Modelle stlwin.rs (auch beim Neu-Einlesen), Platinen pcbwin.rs – der Aufrufer leitet
@@ -14,7 +14,7 @@ use crate::importjoin::{self, ImpPath, Origin};
 use crate::modelcore::EXTS as MODEL;
 use crate::texts::Texts;
 use crate::textshape::{TextParams, Traced};
-use crate::{editmath, importdxf, importpdf, importplt, shapes, svgdoc};
+use crate::{editmath, importdxf, importeps, importpdf, importplt, shapes, svgdoc};
 use serde_json::{json, Value};
 
 /// Welt-Pixel je Millimeter (MM_TO_PIXEL der App)
@@ -24,7 +24,7 @@ const JOIN_TOL: f64 = 0.01;
 /// größte Datei, die das Probestück einliest (die App hat keine feste Grenze; das hier schützt vor Speicherüberlauf)
 pub const MAX_FILE: u64 = 256 * 1024 * 1024;
 
-pub const VECTOR: [&str; 7] = ["svg", "dxf", "pdf", "ai", "plt", "hpgl", "hpg"];
+pub const VECTOR: [&str; 9] = ["svg", "dxf", "pdf", "ai", "eps", "ps", "plt", "hpgl", "hpg"];
 pub const GCODE: [&str; 6] = ["nc", "gcode", "gc", "tap", "ngc", "cnc"];
 pub const IMAGE: [&str; 9] = ["png", "jpg", "jpeg", "bmp", "gif", "webp", "avif", "tif", "tiff"];
 const PCB: [&str; 17] = ["gbr", "ger", "gtl", "gbl", "gko", "gm1", "gm3", "gml", "cmp", "sol", "pho", "drl", "xln", "exc", "drd", "zip", "txt"];
@@ -199,7 +199,8 @@ fn read_svg(tx: &Texts, text: &str) -> Result<Res, String> {
 fn read_pdf(tx: &Texts, bytes: &[u8]) -> Result<Res, String> {
     let p = importpdf::parse_pdf(bytes);
     match p.kind {
-        "postscript" => return Err(tx.t("pdf.errPostscript")),
+        // alte .ai-Datei: PostScript wie in einer EPS
+        "postscript" => return read_eps(tx, bytes),
         "notpdf" => return Err(tx.t("pdf.errNotPdf")),
         _ => {}
     }
@@ -218,6 +219,28 @@ fn read_pdf(tx: &Texts, bytes: &[u8]) -> Result<Res, String> {
     }
     Ok(Res {
         info: tx.tv("pdf.info", &[("n", p.paths.len().to_string())]),
+        paths: p.paths.iter().map(|q| (to_pts(&q.pts), q.closed, Origin::default())).collect(),
+        circles: vec![],
+        texts: Vec::new(),
+        warnings,
+    })
+}
+
+/// EPS, PS und alte AI-Dateien. Manche Programme schreiben ein PDF mit der Endung .eps
+fn read_eps(tx: &Texts, bytes: &[u8]) -> Result<Res, String> {
+    if bytes.starts_with(b"%PDF") {
+        return read_pdf(tx, bytes);
+    }
+    let p = importeps::parse_eps(bytes);
+    if !p.ps {
+        return Err(tx.t("eps.errNot"));
+    }
+    if p.paths.is_empty() {
+        return Err(tx.t(if p.cut { "eps.errBig" } else if p.images > 0 { "eps.errPicture" } else { "eps.errNone" }));
+    }
+    let warnings = [(p.cut, "eps.cut"), (p.texts > 0, "eps.text"), (p.images > 0, "eps.picture"), (p.pages, "eps.pages")].iter().filter(|w| w.0).map(|w| tx.raw(w.1).to_string()).collect();
+    Ok(Res {
+        info: tx.tv("eps.info", &[("n", p.paths.len().to_string())]),
         paths: p.paths.iter().map(|q| (to_pts(&q.pts), q.closed, Origin::default())).collect(),
         circles: vec![],
         texts: Vec::new(),
@@ -540,6 +563,7 @@ pub fn read_for_reimport(tx: &Texts, source: &str, name: &str, bytes: &[u8], see
         "svg" => read_svg(tx, &decode_text(bytes))?,
         "dxf" => read_dxf(tx, &decode_text(bytes))?,
         "pdf" | "ai" => read_pdf(tx, bytes)?,
+        "eps" | "ps" => read_eps(tx, bytes)?,
         _ => read_plot(tx, &decode_text(bytes), false),
     };
     let warnings = res.warnings.clone();
@@ -562,6 +586,7 @@ fn import_traced(tx: &Texts, name: &str, bytes: &[u8], bed: [f64; 2], seed: &mut
             "svg" => read_svg(tx, &decode_text(bytes))?,
             "dxf" => read_dxf(tx, &decode_text(bytes))?,
             "pdf" | "ai" => read_pdf(tx, bytes)?,
+        "eps" | "ps" => read_eps(tx, bytes)?,
             _ => read_plot(tx, &decode_text(bytes), false),
         }
     } else if GCODE.contains(&e) {
@@ -570,8 +595,6 @@ fn import_traced(tx: &Texts, name: &str, bytes: &[u8], bed: [f64; 2], seed: &mut
         return Err(tx.t("nat.notYet"));
     } else if e == "dwg" {
         return Err(tx.t("imp.errDwg"));
-    } else if e == "eps" {
-        return Err(tx.t("imp.errEps"));
     } else {
         return Err(tx.tv("imp.errType", &[("ext", ext.clone())]));
     };
@@ -598,6 +621,25 @@ mod tests {
     }
     fn near(a: f64, b: f64) -> bool {
         (a - b).abs() < 1e-6
+    }
+
+    /// EPS: Größe in mm, Loch im Teil wird innen geschnitten, Hinweise und Absagen; auch .ai als PostScript und ein PDF mit falscher Endung
+    #[test]
+    fn eps_becomes_shapes() {
+        let ps = b"%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 300 300\n/b { 4 2 roll moveto dup 0 exch rlineto exch 0 rlineto neg 0 exch rlineto closepath stroke } def\n72 72 144 72 b 100 90 20 20 b /Courier findfont 9 scalefont setfont 0 0 moveto (x) show showpage";
+        for n in ["a.eps", "a.PS", "a.ai"] {
+            let o = run(n, ps);
+            assert_eq!(o.shapes.len(), 2, "{n}");
+            let b = pts(&o.shapes[0]).iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, p| [b[0].min(p.0), b[1].min(p.1), b[2].max(p.0), b[3].max(p.1)]);
+            assert!(near((b[2] - b[0]) / 2.0, 50.8) && near((b[3] - b[1]) / 2.0, 25.4), "{b:?}");
+            assert_eq!((o.shapes[0]["millingMode"].as_str(), o.shapes[1]["millingMode"].as_str()), (Some("outside"), Some("inside")));
+            assert!(o.lines.iter().any(|l| l.contains(&Texts::new("en").t("eps.text"))), "{:?}", o.lines);
+        }
+        let tx = Texts::new("en");
+        let err = |n: &str, b: &[u8]| import(&tx, n, b, BED, &mut 1).err();
+        assert_eq!(err("a.eps", b"hello"), Some(tx.t("eps.errNot")));
+        assert_eq!(err("a.eps", b"%!PS\n(x) show"), Some(tx.t("eps.errNone")));
+        assert_eq!(err("a.eps", b"%PDF-1.4"), Some(tx.t("pdf.errNoVectors")));
     }
 
     /// DXF: ein geschlossenes Rechteck 40 × 30 mm (LWPOLYLINE) und ein Kreis r 5 darin

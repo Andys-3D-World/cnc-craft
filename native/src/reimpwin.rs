@@ -28,7 +28,7 @@ const COL_UNCLEAR: Color32 = Color32::from_rgb(0xb4, 0x8c, 0xff);
 const COL_EDITED: Color32 = Color32::from_rgb(0x8a, 0x8a, 0x99);
 const MAX_ROWS: usize = 80;
 /// „Zeichnung neu einlesen“ geht mit diesen Formaten (REIMPORT_EXTENSIONS: Vektor + 3D-Modelle)
-pub const REIMPORT_EXTENSIONS: [&str; 15] = ["svg", "dxf", "pdf", "ai", "plt", "hpgl", "hpg", "stl", "3mf", "obj", "ply", "glb", "gltf", "step", "stp"];
+pub const REIMPORT_EXTENSIONS: [&str; 17] = ["svg", "dxf", "pdf", "ai", "eps", "ps", "plt", "hpgl", "hpg", "stl", "3mf", "obj", "ply", "glb", "gltf", "step", "stp"];
 
 fn ext_of(n: &str) -> String {
     n.rsplit('.').next().unwrap_or("").to_lowercase()
