@@ -146,6 +146,7 @@ impl App {
         self.turn_window(ctx);
         self.warm_window(ctx);
         self.upkeep_window(ctx);
+        self.live_window(ctx);
         self.tex_window(ctx);
         self.surf_window(ctx);
         self.samples_window(ctx);

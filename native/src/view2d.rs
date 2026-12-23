@@ -572,6 +572,18 @@ impl View {
         }
     }
 
+    /// eine Stelle (mm) in die Mitte holen, rundherum etwa `mm` Millimeter zeigen
+    pub(crate) fn look_at(&mut self, at: [f64; 2], mm: f64) {
+        let k = crate::project::MM_TO_PX;
+        let r = self.rect.size();
+        if self.d3.is_some() || !(r.x > 50.0 && r.y > 50.0) || !at.iter().all(|v| v.is_finite()) {
+            return;
+        }
+        self.scale = r.x.min(r.y) / (mm.max(1.0) * k) as f32;
+        self.off = r / 2.0 - Vec2::new((at[0] * k) as f32, self.bed[1] - (at[1] * k) as f32) * self.scale;
+        self.fit = false;
+    }
+
     /// Zeichenfläche: Mausrad/zwei Finger zoomen um den Mauszeiger; Ziehen verschiebt die Ansicht, wenn `pan`
     /// (Hand-Werkzeug) oder mit der mittleren Taste. Gibt die Antwort für Auswählen und Zeichnen zurück.
     pub fn ui(&mut self, ui: &mut egui::Ui, pan: bool) -> egui::Response {

@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<LightBurnProject AppVersion="0.9.24" FormatVersion="0" MaterialHeight="0" MirrorX="False" MirrorY="False">
+    <CutSetting type="Cut">
+        <index Value="0"/>
+        <name Value="Outline"/>
+        <maxPower Value="80"/>
+        <speed Value="5"/>
+        <kerf Value="0.1"/>
+        <numPasses Value="2"/>
+        <priority Value="2"/>
+    </CutSetting>
+    <CutSetting type="Scan">
+        <index Value="1"/>
+        <name Value="C01"/>
+        <maxPower Value="25"/>
+        <speed Value="150"/>
+        <interval Value="0.08"/>
+        <priority Value="0"/>
+    </CutSetting>
+    <CutSetting type="Scan+Cut">
+        <index Value="2"/>
+        <name Value="C02"/>
+        <maxPower Value="40"/>
+        <speed Value="20"/>
+        <priority Value="1"/>
+        <somethingNew Value="7"/>
+    </CutSetting>
+    <Shape Type="Rect" CutIndex="0" W="100" H="60" Cr="0">
+        <XForm>1 0 0 1 60 40</XForm>
+    </Shape>
+    <Shape Type="Ellipse" CutIndex="1" Rx="8" Ry="8">
+        <XForm>1 0 0 1 30 40</XForm>
+    </Shape>
+    <Shape Type="Path" CutIndex="2">
+        <XForm>1 0 0 1 80 40</XForm>
+        <V vx="-10" vy="-5" c0x="1" c1x="1"/>
+        <V vx="10" vy="-5" c0x="10" c0y="5" c1x="1"/>
+        <V vx="10" vy="5" c0x="1" c1x="10" c1y="0"/>
+        <V vx="-10" vy="5" c0x="1" c1x="1"/>
+        <P T="L" p0="0" p1="1"/>
+        <P T="B" p0="1" p1="2"/>
+        <P T="L" p0="2" p1="3"/>
+        <P T="L" p0="3" p1="0"/>
+    </Shape>
+    <Shape Type="Group">
+        <XForm>0 1 -1 0 60 40</XForm>
+        <Children>
+            <Shape Type="Rect" CutIndex="1" W="6" H="2" Cr="0">
+                <XForm>1 0 0 1 10 0</XForm>
+            </Shape>
+            <Shape Type="Path" CutIndex="0">
+                <XForm>1 0 0 1 0 0</XForm>
+                <V vx="0" vy="0" c0x="1" c1x="1"/>
+                <V vx="4" vy="0" c0x="1" c1x="1"/>
+                <V vx="4" vy="3" c0x="1" c1x="1"/>
+                <P T="L" p0="0" p1="1"/>
+                <P T="L" p0="1" p1="2"/>
+            </Shape>
+        </Children>
+    </Shape>
+    <Shape Type="Text" CutIndex="1" Font="Arial,-1,100,5,50,0,0,0,0,0" H="10" LS="0" LnS="0" Ah="1" Av="1" Str="A1">
+        <XForm>1 0 0 1 60 20</XForm>
+    </Shape>
+    <SomethingNew Value="1"/>
+    <Shape Type="Hologram" CutIndex="1"/>
+</LightBurnProject>

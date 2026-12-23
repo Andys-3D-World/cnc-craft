@@ -132,6 +132,11 @@ pub fn laser_sanitize(x: &Value) -> Value {
     m.insert("leadIn".into(), json!(num(g("leadIn"), 0.0, 0.0, 20.0)));
     m.insert("overcut".into(), json!(num(g("overcut"), 0.0, 0.0, 20.0)));
     m.insert("zStep".into(), json!(clean_z_step(g("zStep"))));
+    // Ausgleich der Schnittbreite: nur gespeichert, wenn er an ist
+    let k = js_round(num(g("kerfOff"), 0.0, -2.0, 2.0) * 1000.0) / 1000.0;
+    if k != 0.0 {
+        m.insert("kerfOff".into(), json!(k));
+    }
     m.insert("material".into(), json!(text(g("material"), 60)));
     m.insert("thickness".into(), json!(num(g("thickness"), 0.0, 0.0, 200.0)));
     m.insert("notes".into(), json!(text(g("notes"), 500)));
@@ -185,6 +190,8 @@ pub fn effective_layer(l: &Value, o: Option<&Value>) -> Value {
     m.insert("fillSpeed".into(), json!(speed));
     m.insert("interval".into(), json!(interval));
     m.insert("zStep".into(), json!(0));
+    // die Karte misst die Schnittbreite, deshalb ohne Ausgleich
+    m.shift_remove("kerfOff");
     // Testkarte: nur, was wirklich gesetzt ist (Number.isFinite ohne Umwandlung)
     let real = |k: &str| o.get(k).and_then(|v| if v.is_number() { v.as_f64() } else { None }).filter(|v| v.is_finite());
     let mut tail = String::new();
@@ -359,7 +366,7 @@ fn plasma_defaults(names: &[String; 3]) -> Vec<Value> {
 fn same_entries(kind: &str, own: &[Value], inc: &[Value]) -> Vec<i64> {
     // gleich · bis auf 1e-6 gleich · gleich, wobei fehlend und 0 dasselbe sind
     let (exact, near, or_zero): (&[&str], &[&str], &[&str]) = match kind {
-        "laser" => (&["name", "mode", "power", "speed", "passes", "fillKind", "overcut", "zStep"], &[], &[]),
+        "laser" => (&["name", "mode", "power", "speed", "passes", "fillKind", "overcut", "zStep", "kerfOff"], &[], &[]),
         "plasma" => (&["name", "speed", "kerf", "pierceDelay", "leadOut"], &[], &[]),
         "tools" => (&["name", "type", "flutes", "feedrate", "rpm"], &["diameter", "stepZ"], &[]),
         _ => (&["name", "feedrate", "rpm", "stepZ"], &[], &["plungeFeed", "diameter"]),

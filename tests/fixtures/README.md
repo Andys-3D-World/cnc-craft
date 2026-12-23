@@ -20,6 +20,8 @@ workpiece.**
   file next to them is the result; new cases need new expected results, checked by hand.
 - `laserfire-pinned.json.gz`: over 18000 S values and commands of the laser test fire.
 - `rotarystock-cases.json.gz`: shapes of the stock on the rotary axis.
+- `lightburn-shapes.lbrn` and `.lbrn2`: hand-written small files in the format of LightBurn (old and new way of storing
+  points) with the same drawing: layers, rectangle, circle, curve, group, text and unknown parts. Not saved by LightBurn.
 - Files a test can write again itself (`UPDATE_FIXTURES=1 cargo test --release <name>` in `native/`): `carvesim-sample.bin`,
   `gcodesim-sample.bin`, `plotter-sample.gcode`.
 

@@ -190,6 +190,7 @@ impl App {
             }
         }
         self.dup_window(ctx);
+        self.lbrn_frame(ctx);
         self.insert_window(ctx);
         self.start_window(ctx);
         self.about_window(ctx);

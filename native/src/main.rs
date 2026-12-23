@@ -222,6 +222,8 @@ mod importeps;
 #[path = "../../core/src/importpdf.rs"]
 #[allow(dead_code)]
 mod importpdf;
+#[path = "../../core/src/lbrn.rs"]
+mod lbrn;
 #[path = "../../core/src/svgdoc.rs"]
 #[allow(dead_code)]
 mod svgdoc;
@@ -502,6 +504,8 @@ mod twoside3d;
 #[path = "../../core/src/gcode3d.rs"]
 #[allow(dead_code)]
 mod gcode3d;
+#[path = "../../core/src/photolines.rs"]
+mod photolines;
 #[path = "../../core/src/photovcarve.rs"]
 #[allow(dead_code)]
 mod photovcarve;
@@ -598,6 +602,9 @@ mod warmwin;
 #[path = "../../core/src/upkeep.rs"]
 mod upkeep;
 mod upkeepwin;
+#[path = "../../core/src/livevals.rs"]
+mod livevals;
+mod livewin;
 // Lamellen-Wand (Wandverkleidung aus geformten Lamellen auf einer Rückwand)
 #[path = "../../core/src/slatwall.rs"]
 mod slatwall;
@@ -681,6 +688,7 @@ mod layerwin;
 mod drawtools;
 mod genpost;
 mod imgcut;
+mod lbrnopen;
 mod insertproj;
 mod edstore;
 mod selgrip;
@@ -846,6 +854,7 @@ mod shapelibwin;
 mod imgview;
 mod imgwin;
 mod colorwin;
+mod plinewin;
 mod mach;
 mod machtab;
 // Frequenzumrichter (Modbus RTU/TCP) im Reiter Maschine → Werkzeug: Verbindung und Register aus der App (vfd.rs, modbus.rs),
@@ -869,6 +878,12 @@ mod pintab;
 // Position & Job: Rahmen abfahren, Auftrag hier starten (wie src-ui/jobtoolw.rs)
 mod chkrun;
 mod jobcheck;
+#[path = "../../core/src/cutout.rs"]
+mod cutout;
+mod cutoutwin;
+#[path = "../../core/src/drawcheck.rs"]
+mod drawcheck;
+mod drawlook;
 mod checkwin;
 mod cmdgate;
 mod connhelp;
@@ -1283,9 +1298,11 @@ struct App {
     a2: a2::A2,
     /// Fenster „Projekt einfügen“ (insertproj.rs)
     ins_ask: Option<insertproj::Ask>,
+    lbrn: lbrnopen::Reading,
     /// Fenster der Extras-Tafel (extras.rs)
     ex: extras::ExWin,
     upkeep: upkeepwin::Upkeep,
+    live: livewin::Live,
     /// Ansicht für Touch-Bildschirme (touchwin.rs)
     touch: touchwin::Touch,
     /// Fenster „Zeichen-Ebenen“
@@ -1393,8 +1410,10 @@ impl App {
             con: contool::ConState::default(),
             a2: a2::A2::new(),
             ins_ask: None,
+            lbrn: Default::default(),
             ex: extras::ExWin::default(),
             upkeep: upkeepwin::Upkeep::default(),
+            live: livewin::Live::default(),
             touch: touchwin::Touch::default(),
             lay: layerwin::LayerWin::default(),
             mset: mwizwin::MachSet::default(),
@@ -1467,7 +1486,7 @@ impl App {
         let gcode = import::dialog_exts(&import::GCODE);
         let image = import::dialog_exts(&import::IMAGE);
         let model = import::dialog_exts(&modelcore::EXTS);
-        let all: Vec<String> = vector.iter().chain(&image).chain(&model).chain(&gcode).cloned().chain(import::dialog_exts(&["cncc"])).collect();
+        let all: Vec<String> = vector.iter().chain(&image).chain(&model).chain(&gcode).cloned().chain(import::dialog_exts(&["cncc", "lbrn2", "lbrn"])).collect();
         fn list(v: &[String]) -> Vec<&str> {
             v.iter().map(String::as_str).collect()
         }
@@ -1479,16 +1498,17 @@ impl App {
             .add_filter(self.tx.t("stl.dlgFilter"), &list(&model))
             .add_filter(self.tx.t("rp.gcode"), &list(&gcode))
             .add_filter(self.tx.t("imp.fProject"), &["cncc", "CNCC"])
+            .add_filter(self.tx.t("lb.filter"), &list(&import::dialog_exts(&lbrnopen::EXTS)))
             .pick_files();
         for p in files.unwrap_or_default() {
             self.import_path(p);
         }
     }
 
-    /// Eine Datei einlesen (Dialog oder Ziehen ins Fenster): .cncc öffnet das Projekt, sonst werden Formen eingefügt
+    /// Eine Datei einlesen (Dialog oder Ziehen ins Fenster): .cncc und LightBurn-Dateien öffnen das Projekt, sonst werden Formen eingefügt
     fn import_path(&mut self, p: PathBuf) {
         let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-        if import::ext_of(&name) == "cncc" {
+        if import::ext_of(&name) == "cncc" || lbrnopen::is_file(&name) {
             // liegt schon etwas auf den Betten: einfügen oder öffnen? (insertproj.rs)
             if self.project.beds.iter().all(Vec::is_empty) {
                 self.open_path(p);

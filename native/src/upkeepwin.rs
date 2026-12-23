@@ -166,29 +166,46 @@ fn seen(l: &Link, r: &Runner) -> Seen {
     }
 }
 
-/// Fräser im Programm: ab welcher Zeile welcher, aus den Kommentaren „Werkzeug: …“ und „WERKZEUGWECHSEL …“ (jede Sprache).
-/// Steht derselbe in der Bibliothek, zählt er unter seiner Kennung, sonst unter Name und Durchmesser
-pub fn tools_of(lines: &[String], lib: &[Value]) -> Vec<Tool> {
+/// Kommentare im Programm, die einen Fräser nennen („Werkzeug: …“, „WERKZEUGWECHSEL …“, jede Sprache), mit der Zeile des
+/// Jobs, ab der sie gelten. Gezählt werden wie im Job (run::job_lines) nur Zeilen mit Befehl
+pub fn tool_notes(text: &str) -> Vec<(usize, String)> {
+    let mut n = 0;
+    let mut out: Vec<(usize, String)> = vec![];
+    for l in text.lines().map(str::trim) {
+        let own = crate::run::has_command(l);
+        if l.contains('(') {
+            let note = crate::grbl::comment_of(l);
+            if crate::toolnote::parse_note(note.trim(), &note_forms()).is_some() {
+                out.push((n, note.trim().to_string()));
+            }
+        }
+        n += own as usize;
+    }
+    out
+}
+
+fn note_forms() -> Vec<&'static str> {
     static TPL: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
     let tpls = TPL.get_or_init(|| {
         let of = |k: &'static str| crate::texts::LANGS.iter().map(move |(l, _)| crate::jobtext::ascii(&Texts::new(l).t(k)));
         of("gc.tool").chain(of("gc.toolChange")).chain(of("gc.toolLoad")).collect()
     });
-    let tpls: Vec<&str> = tpls.iter().map(String::as_str).collect();
+    tpls.iter().map(String::as_str).collect()
+}
+
+/// Fräser im Programm: ab welcher Zeile welcher, aus den Kommentaren von `tool_notes`.
+/// Steht derselbe in der Bibliothek, zählt er unter seiner Kennung, sonst unter Name und Durchmesser
+pub fn tools_of(notes: &[(usize, String)], lib: &[Value]) -> Vec<Tool> {
     let mut out: Vec<Tool> = vec![];
-    for (i, l) in lines.iter().enumerate() {
-        if !l.contains('(') {
-            continue;
-        }
-        let note = crate::grbl::comment_of(l);
-        let Some((name, d)) = crate::toolnote::parse_note(note.trim(), &tpls) else { continue };
+    for (i, note) in notes {
+        let Some((name, d)) = crate::toolnote::parse_note(note, &note_forms()) else { continue };
         let d = d.unwrap_or(0.0);
         let mine = lib.iter().find(|t| {
             crate::jobtext::ascii(t["name"].as_str().unwrap_or("")).trim() == name.trim() && (t["diameter"].as_f64().unwrap_or(0.0) - d).abs() < 0.06
         });
         let t = match mine.and_then(|t| Some((t["id"].as_str()?, t))) {
-            Some((id, t)) => Tool { from: i, key: id.into(), name: t["name"].as_str().unwrap_or("").into(), d: t["diameter"].as_f64().unwrap_or(d) },
-            None => Tool { from: i, key: format!("|{name}|{d}"), name, d },
+            Some((id, t)) => Tool { from: *i, key: id.into(), name: t["name"].as_str().unwrap_or("").into(), d: t["diameter"].as_f64().unwrap_or(d) },
+            None => Tool { from: *i, key: format!("|{name}|{d}"), name, d },
         };
         if out.last().is_none_or(|o| o.key != t.key) {
             out.push(t);
@@ -228,7 +245,7 @@ impl App {
         let job = r.job.as_ref().filter(|j| r.started == Some(j.id) && !l.job.as_ref().is_some_and(|j| j.found));
         let tools = job.filter(|j| j.mode == "mill").map(|j| {
             let st = Settings::load();
-            tools_of(&j.lines, &crate::gcode::Job { project: &self.project, settings: &st, tx: &self.tx, grbl: None }.tools_now())
+            tools_of(&j.tools, &crate::gcode::Job { project: &self.project, settings: &st, tx: &self.tx, grbl: None }.tools_now())
         });
         Start { who, job: job.map_or_else(|| self.tx.t("upk.card"), |j| j.name.clone()), at: now(), tools: tools.unwrap_or_default() }
     }
@@ -350,7 +367,7 @@ impl App {
         }
         let st = Settings::load();
         let lib = crate::gcode::Job { project: &self.project, settings: &st, tx: &self.tx, grbl: None }.tools_now();
-        tools_of(&j.lines, &lib).into_iter().map(|t| t.key).collect()
+        tools_of(&j.tools, &lib).into_iter().map(|t| t.key).collect()
     }
 
     /// Maschine → Extras: Stunden und der Knopf zum Fenster
@@ -887,8 +904,11 @@ mod tests {
                 c("gc.tool", "2", "Fremder", "8.0"),
                 format!("T2 M6 {}", c("gc.toolLoad", "3", "6 mm", "6.4")),
             ];
-            let t = tools_of(&lines, &lib);
-            assert_eq!(t.iter().map(|t| (t.from, t.key.as_str())).collect::<Vec<_>>(), [(2, "t3"), (4, "|Fremder|8"), (6, "t6")], "{l}");
+            // reine Kommentar-Zeilen kommen nicht in den Auftrag, zählen aber: Der erste Fräser steht nur dort
+            let text = lines.join("\n");
+            let t = tools_of(&tool_notes(&text), &lib);
+            assert_eq!(t.iter().map(|t| (t.from, t.key.as_str())).collect::<Vec<_>>(), [(1, "t3"), (2, "|Fremder|8"), (3, "t6")], "{l}");
+            assert_eq!(crate::run::job_lines(&text).len(), 4, "{l}");
             assert_eq!(t[0].name, "3 mm Schaftfräser");
         }
     }

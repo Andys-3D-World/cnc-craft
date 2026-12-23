@@ -140,6 +140,74 @@ fn share(paths: &mut Vec<(f64, Value)>) {
     let mut left = left.into_iter();
     paths.retain(|_| left.next().flatten().is_none_or(|l| !l.is_empty()));
 }
+/// AUSGLEICH DER SCHNITTBREITE (`kerfOff` der Ebene, mm je Seite): eine geschlossene Linie, die in keiner oder in zwei, vier …
+/// anderen liegt, ist die Außenkante eines Teils und wandert nach außen, ein Loch nach innen. Gezählt werden die geschnittenen
+/// Linien aller Ebenen, weil Löcher oft auf einer eigenen liegen
+struct Nest(Vec<([f64; 4], Vec<shapes::Pt>)>);
+
+/// x0 y0 x1 y1
+fn frame(pts: &[shapes::Pt]) -> [f64; 4] {
+    pts.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, p| [b[0].min(p.x), b[1].min(p.y), b[2].max(p.x), b[3].max(p.y)])
+}
+
+impl Nest {
+    fn new(shapes_in: &[(&Value, bool)]) -> Self {
+        let line = |v: &&(&Value, bool)| v.1 && !truthy(get(v.0, "foldLine")) && get(v.0, "type").and_then(|t| t.as_str()) != Some("image");
+        let mut l: Vec<([f64; 4], Vec<shapes::Pt>)> = shapes_in
+            .iter()
+            .filter(line)
+            .flat_map(|(s, _)| crate::jsmath::with_window(|| shapes::shape_to_paths(s)))
+            .filter(|p| p.closed && p.pts.len() > 2)
+            .map(|p| (frame(&p.pts), p.pts))
+            .collect();
+        // liegt dieselbe Linie zweimal da, zählt sie nur einmal
+        l.sort_by(|a, b| a.0[0].total_cmp(&b.0[0]));
+        let e = 0.01 * PX;
+        let area = |p: &[shapes::Pt]| polygon_area(&p.iter().map(|q| [q.x, q.y]).collect::<Vec<_>>()).abs();
+        let mut one: Vec<([f64; 4], Vec<shapes::Pt>)> = Vec::with_capacity(l.len());
+        for x in l {
+            let near = |o: &&([f64; 4], Vec<shapes::Pt>)| x.0[0] - o.0[0] <= e;
+            let twin = |o: &([f64; 4], Vec<shapes::Pt>)| (0..4).all(|i| (o.0[i] - x.0[i]).abs() <= e) && (area(&o.1) - area(&x.1)).abs() <= e * (x.0[2] - x.0[0] + x.0[3] - x.0[1]);
+            if !one.iter().rev().take_while(near).any(twin) {
+                one.push(x);
+            }
+        }
+        Nest(one)
+    }
+
+    /// liegt die Kontur (Welt-Pixel) in einem Loch-Rang?
+    fn hole(&self, pts: &[shapes::Pt]) -> bool {
+        let b = frame(pts);
+        let e = 0.01 * PX;
+        let inside = |(o, q): &&([f64; 4], Vec<shapes::Pt>)| {
+            // dieselbe Linie auf zwei Ebenen umschließt sich nicht
+            let larger = o[2] - o[0] > b[2] - b[0] + e || o[3] - o[1] > b[3] - b[1] + e;
+            larger && o[0] <= b[0] + e && o[1] <= b[1] + e && o[2] >= b[2] - e && o[3] >= b[3] - e && shapes::point_in_path(pts[0].x, pts[0].y, q)
+        };
+        self.0.iter().filter(inside).count() % 2 == 1
+    }
+}
+
+/// Kontur (mm) um `d` nach außen, Umlaufsinn wie vorher. Zu klein dafür: sie bleibt, wie sie ist
+fn grown(pts: &[Pt], d: f64) -> Vec<Vec<Pt>> {
+    let mut p: Vec<[f64; 2]> = pts.iter().map(|q| [q.x, q.y]).collect();
+    if p.len() > 1 && p[0] == p[p.len() - 1] {
+        p.pop();
+    }
+    let cw = polygon_area(&p) < 0.0;
+    let loops = crate::polyoffset::offset_polygon(&p, d, 0.005);
+    if loops.is_empty() {
+        return vec![pts.to_vec()];
+    }
+    let back = |mut l: Vec<[f64; 2]>| {
+        if cw {
+            l.reverse();
+        }
+        l.iter().map(|q| Pt { x: q[0], y: q[1] }).collect()
+    };
+    loops.into_iter().map(back).collect()
+}
+
 /// how close two lines have to lie to count as the same cut (mm)
 const SHARE_TOL: f64 = 0.05;
 
@@ -196,6 +264,13 @@ pub fn run(a: &Value) -> Result<Value, String> {
         order = plain_l.into_iter().chain(card).collect();
     }
 
+    let kerf_of = |l: &Value| js_number(get(l, "kerfOff").or(Some(&json!(0)))).clamp(-2.0, 2.0);
+    let is_line = |l: &Value| get(l, "mode").and_then(|m| m.as_str()).is_some_and(|m| m == "line" || m == "fill+line");
+    let nest = order.iter().any(|g| is_line(&g.0) && kerf_of(&g.0) != 0.0).then(|| {
+        let all: Vec<(&Value, bool)> = order.iter().flat_map(|g| g.1.iter().map(|s| (s.1, is_line(&g.0)))).collect();
+        Nest::new(&all)
+    });
+
     let mut out_layers = vec![];
     let mut blob_order = vec![];
     let mut offset: f64 = 0.0;
@@ -247,11 +322,25 @@ pub fn run(a: &Value) -> Result<Value, String> {
                 raws.push((s, p.closed, raw, shape_cut_data(s)));
             }
         }
-        let rust_closed: Vec<Value> = raws
+        // je Linie: ihre Punkte und zu welcher geschlossenen Kontur sie gehört (der Ausgleich kann eine Kontur teilen)
+        let kerf = kerf_of(layer);
+        let lines: Vec<(Vec<Pt>, usize)> = raws
             .iter()
             .filter(|r| r.1)
-            .map(|r| json!({ "pts": plain(&r.2), "cut": r.3 }))
+            .enumerate()
+            .flat_map(|(i, r)| {
+                let l = match &nest {
+                    Some(n) if has_line && kerf != 0.0 && !truthy(get(r.0, "foldLine")) => {
+                        let px: Vec<shapes::Pt> = r.2.iter().map(|q| shapes::Pt { x: q.x * PX, y: q.y * PX }).collect();
+                        grown(&r.2, if n.hole(&px) { -kerf } else { kerf })
+                    }
+                    _ => vec![r.2.clone()],
+                };
+                l.into_iter().map(move |p| (p, i))
+            })
             .collect();
+        let cuts: Vec<&Value> = raws.iter().filter(|r| r.1).map(|r| &r.3).collect();
+        let rust_closed: Vec<Value> = lines.iter().map(|(p, i)| json!({ "pts": plain(p), "cut": cuts[*i] })).collect();
         let rust_open: Vec<Value> = raws
             .iter()
             .filter(|r| !r.1)
@@ -279,7 +368,7 @@ pub fn run(a: &Value) -> Result<Value, String> {
             let input = json!({ "leadIn": lg("leadIn"), "closed": rust_closed, "open": rust_open });
             let parsed: cutplan::LaserIn = serde_json::from_value(input.clone()).map_err(|e| format!("laserPlan: {e}"))?;
             let r = cutplan::laser_plan(&parsed);
-            if r.closed.len() != closed.len() {
+            if r.closed.len() != lines.len() {
                 return Err("laserPlan: no usable answer".into());
             }
             start_in_tab = r.start_in_tab;
@@ -289,8 +378,9 @@ pub fn run(a: &Value) -> Result<Value, String> {
             let mut plans: Vec<(f64, Value)> = r
                 .closed
                 .iter()
-                .zip(&closed)
-                .map(|(p, (pts, s))| {
+                .zip(&lines)
+                .map(|(p, (_, i))| {
+                    let (pts, s) = &closed[*i];
                     let area = polygon_area(&pts.iter().map(|q| [q.x, q.y]).collect::<Vec<_>>()).abs();
                     let runs = p.runs.as_ref().map(|rs| rs.iter().map(|r| xy_list(r, &mut ok)).collect::<Vec<_>>());
                     let lead = p.lead.as_ref().map(|q| xy(q, &mut ok));
@@ -401,6 +491,37 @@ mod tests {
         json!({ "shapes": shapes, "layers": [layer("L1", "line"), layer("L2", "fill")], "active": null,
                 "settings": { "sMax": 1000, "dynamic": true, "avoidCut": false, "optimizeOrder": true, "cornerPower": false, "scanOffsets": [] },
                 "tmm": { "lgc.layer": "Ebene {i}: {name} ({mode}) {p}% F{f} x{x}", "gc.end": "Ende" }, "t": { "laser.mode.line": "Linie" }, "warnTexts": {} })
+    }
+
+    #[test]
+    fn the_cut_width_is_made_up_for_outside_and_in_holes() {
+        let on = |mut s: Value, l: &str| {
+            s["laserLayerId"] = json!(l);
+            s
+        };
+        let size = |p: &Value| {
+            let v = |i: usize| p["pts"].as_array().unwrap().iter().map(|q| q[i].as_f64().unwrap()).fold((f64::MAX, f64::MIN), |a, x| (a.0.min(x), a.1.max(x)));
+            [v(0).0, v(1).0, v(0).1, v(1).1].map(|x| (x * 1000.0).round() / 1000.0)
+        };
+        // Loch auf eigener Ebene, darin wieder ein Teil; dieselbe Außenlinie liegt doppelt da
+        let shapes = vec![on(rect(0.0, 0.0, 50.0, 50.0), "L1"), on(rect(10.0, 10.0, 40.0, 40.0), "L3"), on(rect(20.0, 20.0, 30.0, 30.0), "L1"), on(rect(0.0, 0.0, 50.0, 50.0), "L3")];
+        let mut a = args(shapes);
+        a["layers"] = json!([layer("L1", "line"), layer("L3", "line"), layer("L2", "fill")]);
+        let before = run(&a).unwrap();
+        a["layers"][0]["kerfOff"] = json!(0);
+        assert_eq!(run(&a).unwrap(), before);
+        a["layers"][0]["kerfOff"] = json!(0.1);
+        a["layers"][1]["kerfOff"] = json!(0.1);
+        let r = run(&a).unwrap();
+        let p = |l: usize, i: usize| size(&r["job"]["layers"][l]["paths"][i]);
+        assert_eq!((p(0, 0), p(0, 1)), ([19.9, 19.9, 30.1, 30.1], [-0.1, -0.1, 50.1, 50.1]));
+        assert_eq!((p(1, 0), p(1, 1)), ([10.1, 10.1, 39.9, 39.9], [-0.1, -0.1, 50.1, 50.1]));
+        // nur eine Ebene mit Ausgleich: die andere bleibt, wie sie ist
+        a["layers"][0]["kerfOff"] = json!(0);
+        let r = run(&a).unwrap();
+        assert_eq!(size(&r["job"]["layers"][0]["paths"][1]), [0.0, 0.0, 50.0, 50.0]);
+        // Loch schmaler als der Strahl: bleibt auf seiner Linie
+        assert_eq!(grown(&[Pt { x: 0.0, y: 0.0 }, Pt { x: 0.1, y: 0.0 }, Pt { x: 0.1, y: 0.1 }, Pt { x: 0.0, y: 0.1 }], -0.2).len(), 1);
     }
 
     #[test]

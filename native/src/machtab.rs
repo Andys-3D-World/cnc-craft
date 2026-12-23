@@ -297,6 +297,8 @@ impl App {
         self.slots_tick();
         // Laufzeiten mitzählen (upkeepwin.rs)
         self.upkeep_tick();
+        // verstellte Werte merken (livewin.rs)
+        self.live_tick();
         self.pin_poll(ctx);
         self.vfd_poll(ctx);
         // Job zu Ende: Plasma-Einstiche zählen (a11b.rs)

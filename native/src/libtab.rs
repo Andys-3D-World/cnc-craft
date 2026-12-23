@@ -577,7 +577,7 @@ impl App {
         let tx = &self.tx;
         let title = if kinds.len() == 1 { tx.t(&format!("lib.io.importTitle.{}", kinds[0].id())) } else { tx.t("lib.io.restoreTitle") };
         let mut d = crate::filedlg::FileDialog::new().set_title(title);
-        d = if kinds.contains(&Kind::Tools) { d.add_filter(tx.t("lib.io.filterFusion"), &["json", "tools", "vtdb"]) } else { d.add_filter(tx.t("lib.io.filter"), &["json"]) };
+        d = if kinds.contains(&Kind::Tools) { d.add_filter(tx.t("lib.io.filterFusion"), &["json", "tools", "vtdb"]) } else if kinds == [Kind::Laser] { d.add_filter(tx.t("lb.library"), &["json", "clb"]) } else { d.add_filter(tx.t("lib.io.filter"), &["json"]) };
         if let Some(p) = d.pick_file() {
             self.lib_import_file(kinds, &p);
         }
@@ -593,7 +593,12 @@ impl App {
             l.parse_vectric(&bytes)
         } else {
             let text = if fusion_zip { libdata::unzip_json(&bytes) } else { String::from_utf8(bytes).ok() };
-            text.ok_or(()).and_then(|t| l.parse_file(&t))
+            // Material-Bibliothek aus LightBurn (.clb)
+            let clb = text.as_deref().filter(|t| t.trim_start_matches('\u{feff}').trim_start().starts_with('<')).map(crate::lbrnopen::library);
+            match clb {
+                Some(d) => d.ok_or(()).map(|data| libdata::LibFile { data, fusion_skipped: 0, vectric: None }),
+                None => text.ok_or(()).and_then(|t| l.parse_file(&t)),
+            }
         };
         let f = match parsed {
             Ok(f) => f,
@@ -2539,6 +2544,7 @@ fn laser_fields(ui: &mut egui::Ui, d: &mut Value, tx: &Texts) {
         if mode != "fill" {
             num_row_in(ui, &tx.t("laser.leadIn"), &tx.t("laser.leadInTip"), d, "leadIn", "mm", 0.5, Some((0.0, f64::INFINITY)));
             num_row_in(ui, &tx.t("laser.overcut"), &tx.t("laser.overcutTip"), d, "overcut", "mm", 0.5, Some((0.0, f64::INFINITY)));
+            num_row_in(ui, &tx.t("laser.kerfOff"), &tx.t("laser.kerfOffTip"), d, "kerfOff", "mm", 0.01, Some((-2.0, 2.0)));
             num_row_in(ui, &tx.t("laser.zStep"), &tx.t("laser.zStepTip"), d, "zStep", "mm", 0.1, Some((0.0, f64::INFINITY)));
         }
     });

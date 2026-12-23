@@ -140,6 +140,9 @@ pub struct Loaded {
     pub marks: Vec<(usize, String)>,
     /// Werkzeug vor dem ersten Wechsel, wie es im Kopf des Programms steht („6 mm Fräser, Ø 6 mm“); leer = unbekannt
     pub first_tool: String,
+    /// alle Kommentare, die einen Fräser nennen: (ab dieser Zeile im Job, Kommentar). Auch die aus reinen
+    /// Kommentar-Zeilen, die in `lines` nicht mehr stehen
+    pub tools: Vec<(usize, String)>,
     /// S-Wert bei 100 % beim Laden (Laser-Einstellungen); gilt für Jobs aus der Zeichnung
     pub s_max: f64,
     /// Fräsen + Laser (laserstep.rs): 1 = Fräsen, der Laser kommt noch; 2 = Lasern; 0 = ein gewöhnlicher Job
@@ -997,7 +1000,8 @@ impl Runner {
         marks.extend(lines.iter().enumerate().filter_map(|(i, l)| Some((i, tool_stop(l)?))));
         marks.sort_by_key(|m| m.0);
         let first_tool = first_tool_of(&text);
-        self.job = Some(Loaded { id: self.next, name: inp.name.to_string(), mode: inp.mode.to_string(), lines, send, print: inp.print, spin: inp.spin, origin, marks, first_tool, s_max: inp.s_max, step: inp.step, rotary: inp.rotary, about: crate::laserstep::note_of(&text).map(|v| 0.0 - v) });
+        let tools = if inp.mode == "mill" { crate::upkeepwin::tool_notes(&text) } else { vec![] };
+        self.job = Some(Loaded { tools, id: self.next, name: inp.name.to_string(), mode: inp.mode.to_string(), lines, send, print: inp.print, spin: inp.spin, origin, marks, first_tool, s_max: inp.s_max, step: inp.step, rotary: inp.rotary, about: crate::laserstep::note_of(&text).map(|v| 0.0 - v) });
         (out, Some(text))
     }
 
@@ -1522,7 +1526,7 @@ mod tests {
     }
     fn job(mode: &str, text: &str) -> Loaded {
         let l = job_lines(text);
-        Loaded { id: 1, name: "x".into(), mode: mode.into(), send: Arc::new(l.clone()), lines: Arc::new(l), print: "p".into(), spin: Default::default(), first_tool: String::new(), origin: None, marks: vec![], s_max: 1000.0, step: 0, rotary: false, about: [0.0; 2] }
+        Loaded { tools: vec![], id: 1, name: "x".into(), mode: mode.into(), send: Arc::new(l.clone()), lines: Arc::new(l), print: "p".into(), spin: Default::default(), first_tool: String::new(), origin: None, marks: vec![], s_max: 1000.0, step: 0, rotary: false, about: [0.0; 2] }
     }
     fn settings(kv: &[(&str, &str)]) -> HashMap<String, String> {
         kv.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()

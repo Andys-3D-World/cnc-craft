@@ -11,6 +11,9 @@
 //!  - `{"bed": "mill"}` neues Bett dieser Art und dorthin, `{"bed": 1}` zurück zu Bett 1
 //!  - `{"nodes": "mandalaSet"}`, `{"wiring": {"board": …, "comp": …}}`, `{"material": "slate"}`, `{"image": "bild.png"}`, `{"relief": "tiefe.tif"}` (Fenster Relief),
 //!    `{"colors": "mug", "set": {"n": 5, "stacked": true, "apart": true}, "insert": true}` Bild farbig nachzeichnen,
+//!    `{"cutOut": "bild.png", "cutTool": "lasso", "auto": true}` Bild freistellen,
+//!    `{"liveAsk": true}` Frage nach dem Auftrag, ob verstellte Werte bleiben (livewin.rs),
+//!    `{"photoLines": "bild.png", "set": {"kind": "single", "w": 120}, "insert": true}` Foto als Linien,
 //!    `{"lathe": 0.7}` (3D, Stelle 0 … 1; mit `"flat": true` in 2D, `"down": 300` gerollt), `{"latheLib": "l5"}` (Bibliothek Drehbank, Werkzeug; "" = „Gängige Werkzeuge“), `{"menu": "edit"}`, `{"manual": "boxkit", "scroll": 400}` (Seite des Handbuchs), `{"window": "cost"}` oder
 //!    `"jobcheck"`,
 //!    `{"none": true}` (nichts ausgewählt)
@@ -133,6 +136,23 @@ impl App {
             }
             if s["insert"] == true {
                 self.insert_colors();
+            }
+        } else if let Some(f) = text("photoLines") {
+            let b = if f == "mug" { crate::samplewin::png("mug") } else { std::fs::read(f).map_err(|e| e.to_string())? };
+            self.open_photo_lines("photo.png".into(), &b);
+            if let Some(w) = &mut self.iw.lines {
+                w.look(&s["set"]);
+            }
+            if s["insert"] == true {
+                self.insert_photo_lines();
+            }
+        } else if s["liveAsk"] == true {
+            self.live_look();
+        } else if let Some(f) = text("cutOut") {
+            let b = if f == "mug" { crate::samplewin::png("mug") } else { std::fs::read(f).map_err(|e| e.to_string())? };
+            self.open_cut_out("photo.png".into(), std::sync::Arc::new(b), crate::cutoutwin::To::Choose);
+            if let Some(w) = &mut self.iw.cut {
+                w.look(text("cutTool").unwrap_or("wand"), s["auto"] == true);
             }
         } else if let Some(f) = text("relief") {
             let d = crate::depthimg::read(&std::fs::read(f).map_err(|e| e.to_string())?).map_err(|e| e.text(&self.tx))?;

@@ -18,7 +18,7 @@ static WAITING: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 static CTX: OnceLock<egui::Context> = OnceLock::new();
 
 fn is_project(p: &Path) -> bool {
-    p.file_name().is_some_and(|n| import::ext_of(&n.to_string_lossy()) == "cncc")
+    p.file_name().is_some_and(|n| import::ext_of(&n.to_string_lossy()) == "cncc" || crate::lbrnopen::is_file(&n.to_string_lossy()))
 }
 
 /// von mehreren Projekten nur das erste

@@ -1596,7 +1596,7 @@ impl App {
             todo.push("paste");
         }
         for t in todo {
-            if matches!(t, "undo" | "redo") && self.mix_step(t == "undo") {
+            if matches!(t, "undo" | "redo") && (self.cut_step(t == "undo") || self.mix_step(t == "undo")) {
                 continue;
             }
             if (t == "delete" || t == "enter") && (self.cv_key(t) || self.con_key(t) || self.ms_key(t)) {

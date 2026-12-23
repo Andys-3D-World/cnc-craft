@@ -21,6 +21,9 @@ pub struct Check {
     pub report: Option<Report>,
     /// die Rechnung ist ohne Ergebnis ausgestiegen
     failed: bool,
+    /// Prüfung der Zeichnung (drawlook.rs); nur bei Aufträgen aus der Zeichnung
+    draw_rx: Option<mpsc::Receiver<crate::drawlook::Look>>,
+    draw: Option<crate::drawlook::Look>,
     /// „gelesen“ in der Start-Checkliste bzw. „Trotzdem weiter“
     pub ack: bool,
     stop: Arc<AtomicBool>,
@@ -54,7 +57,17 @@ impl Gate {
 }
 
 impl Check {
-    fn poll(&mut self) {
+    /// Antwort: Die Prüfung der Zeichnung ist gerade fertig geworden
+    fn poll(&mut self) -> bool {
+        let got = self.draw_rx.as_ref().and_then(|rx| rx.try_recv().ok());
+        let new = got.is_some();
+        if new {
+            (self.draw, self.draw_rx) = (got, None);
+        }
+        self.poll_job();
+        new
+    }
+    fn poll_job(&mut self) {
         if self.report.is_some() || self.failed {
             return;
         }
@@ -84,7 +97,7 @@ impl Check {
     #[cfg(test)]
     pub(crate) fn with(job: u64, report: Option<Report>) -> (Check, mpsc::Sender<Option<Report>>) {
         let (tx, rx) = mpsc::channel();
-        (Check { job: Some(job), name: String::new(), text: Arc::default(), rx, report, failed: false, ack: false, stop: Arc::default(), done: Arc::default() }, tx)
+        (Check { job: Some(job), name: String::new(), text: Arc::default(), rx, report, failed: false, draw_rx: None, draw: None, ack: false, stop: Arc::default(), done: Arc::default() }, tx)
     }
 }
 
@@ -164,16 +177,23 @@ impl App {
             nut,
             cutting: jobcheck::Cutting { material, rec, spindle_w: num("spindleW"), max_rpm: num("maxRpm") },
         };
+        let ask = if own { self.draw_ask(&st, input.carve.thickness(&text)) } else { None };
+        let (dtx, draw_rx) = mpsc::channel();
         let (tx, rx) = mpsc::channel();
         let (stop, done) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicU32::new(0)));
         let (s, d, ctx) = (stop.clone(), done.clone(), self.sim.ctx.clone());
         let ok = std::thread::Builder::new().name("job-check".into()).spawn(move || {
+            // die Zeichnung zuerst: das geht schnell, der Materialabtrag dauert
+            if let Some(a) = &ask {
+                let _ = dtx.send(crate::drawlook::run(a));
+            }
+            drop(dtx);
             let _ = tx.send(jobcheck::run(&input, &s, &d));
             if let Some(c) = ctx {
                 c.request_repaint();
             }
         });
-        ok.ok().map(|_| Check { job, name: name.to_string(), text, rx, report: None, failed: false, ack: false, stop, done })
+        ok.ok().map(|_| Check { job, name: name.to_string(), text, rx, report: None, failed: false, draw_rx: own.then_some(draw_rx), draw: None, ack: false, stop, done })
     }
 
     /// Den eben geladenen Job prüfen
@@ -232,8 +252,13 @@ impl App {
     }
 
     pub(crate) fn check_poll(&mut self) {
-        for c in [self.sg.check.as_mut(), self.sg.check_free.as_mut()].into_iter().flatten() {
+        if let Some(c) = self.sg.check_free.as_mut() {
             c.poll();
+        }
+        // geht der Auftrag zur Maschine, steht es auch in der Konsole
+        let said = self.sg.check.as_mut().and_then(|c| if c.poll() { crate::drawlook::note(c.draw.as_ref()?, &self.tx) } else { None });
+        if let Some(t) = said {
+            self.log(t);
         }
     }
 
@@ -249,9 +274,13 @@ impl App {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }
         let (tx, icons) = (&self.tx, &mut self.icons);
-        let (mut open, mut close, mut show) = (true, false, None);
+        let (mut open, mut close, mut show, mut place) = (true, false, None, None);
         theme::window(tx.t("jc.title")).id(egui::Id::unique("nat-jobcheck")).open(&mut open).collapsible(false).default_width(540.0).show(ctx, |ui| {
-            let (s, col) = summary(c.gate(), tx);
+            let (mut s, mut col) = summary(c.gate(), tx);
+            let seen = c.draw.as_ref().and_then(|d| d.list.as_ref()).map_or(0, |l| l.len());
+            if c.gate() == Gate::Clean && seen > 0 {
+                (s, col) = (tx.tv("dc.sum", &[("n", seen.to_string())]), WARNING);
+            }
             ui.add(egui::Label::new(RichText::new(s).font(theme::font(13.0, W::Semi)).color(col)).wrap());
             let skipped = c.report.as_ref().map_or(0, |r| r.count(State::Skip));
             if skipped > 0 {
@@ -271,13 +300,21 @@ impl App {
                         show = Some(l);
                     }
                 }
+                if let Some(d) = &c.draw {
+                    ui.separator();
+                    place = crate::drawlook::rows(ui, d, tx);
+                }
             });
             ui.add_space(6.0);
             close = theme::text_button(ui, icons, Btn::Secondary, Slot::Flow(egui::vec2(110.0, 28.0)), None, &tx.t("dlg.close"), true).clicked();
         });
+        let place = place.and_then(|k| c.draw.as_ref()?.list.as_ref()?.get(k).cloned());
         let picked = show.map(|l| (l, c.name.clone(), c.text.clone()));
         if close || !open {
             self.sg.check_open = false;
+        }
+        if let Some((f, ids)) = place {
+            self.draw_show(&f, &ids);
         }
         if let Some((l, name, text)) = picked {
             self.sim_load_text(&name, text);

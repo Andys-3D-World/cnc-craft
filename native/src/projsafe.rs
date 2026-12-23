@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 
 const AUTOSAVE: Duration = Duration::from_secs(90);
 /// wie store.rs: größer ist keine Sicherung – und kein Projekt, das hier geöffnet wird
-const MAX_PROJECT: u64 = 512 * 1024 * 1024;
+pub(crate) const MAX_PROJECT: u64 = 512 * 1024 * 1024;
 
 /// Was nach der Frage weitergeht
 #[derive(Clone, Debug, PartialEq)]
@@ -56,6 +56,8 @@ pub struct Safe {
     recover: Option<(String, u64)>,
     /// vorgeschlagener Pfad (aus der Sicherung), bis gespeichert ist
     suggested: Option<PathBuf>,
+    /// Meldungen zur zuletzt gelesenen LightBurn-Datei; gezeigt werden sie erst, wenn sie wirklich geöffnet ist
+    notes: Vec<String>,
 }
 
 impl Default for Safe {
@@ -75,6 +77,7 @@ impl Default for Safe {
             close_ok: false,
             recover: None,
             suggested: None,
+            notes: Vec::new(),
         }
     }
 }
@@ -338,8 +341,16 @@ impl App {
 
     /// Projekt öffnen: lesen und prüfen, bei ungespeicherten Änderungen erst fragen (load_project_text)
     pub(crate) fn open_path(&mut self, p: PathBuf) {
+        // aus LightBurn: erst im Hintergrund lesen, dann kommt der Aufruf noch einmal
+        if crate::lbrnopen::is_file(&leaf(&p)) && !self.lbrn.is_ready(&p) {
+            return self.lbrn_start(p, crate::lbrnopen::Goal::Open);
+        }
         if let Some(pr) = self.read_project(&p) {
             if self.dirty_now() {
+                if crate::lbrnopen::is_file(&leaf(&p)) {
+                    let notes = std::mem::take(&mut self.safe.notes);
+                    self.lbrn.put(p.clone(), pr, notes);
+                }
                 self.safe.ask = Some(Next::Open(p));
             } else {
                 self.take_project(pr, p);
@@ -396,11 +407,25 @@ impl App {
         self.log(self.tx.t("ex.note"));
     }
     pub(crate) fn open_dialog(&mut self) {
-        if let Some(p) = crate::filedlg::FileDialog::new().set_title(self.tx.t("proj.openTitle")).add_filter(self.tx.t("imp.fProject"), &["cncc"]).pick_file() {
+        if let Some(p) = crate::filedlg::FileDialog::new().set_title(self.tx.t("proj.openTitle")).add_filter(self.tx.t("lb.projects"), &["cncc", "lbrn2", "lbrn"]).pick_file() {
             self.open_path(p);
         }
     }
+    /// Meldungen aus read_project zeigen (nach dem Öffnen oder Einfügen)
+    pub(crate) fn read_notes(&mut self) {
+        for l in self.take_notes() {
+            self.log(l);
+        }
+    }
+    pub(crate) fn take_notes(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.safe.notes)
+    }
     pub(crate) fn read_project(&mut self, p: &Path) -> Option<Project> {
+        self.safe.notes.clear();
+        if let Some((pr, notes)) = self.lbrn.take(p) {
+            self.safe.notes = notes;
+            return Some(pr);
+        }
         let r = match std::fs::metadata(p) {
             Ok(m) if m.len() > MAX_PROJECT => Err(self.tx.t("svg.errTooBig")),
             Ok(_) => std::fs::read_to_string(p).map_err(|e| e.to_string()),
@@ -424,10 +449,17 @@ impl App {
     }
     fn take_project(&mut self, pr: Project, p: PathBuf) {
         self.set_project(pr);
-        self.recent_note(&p);
-        self.opened_note(leaf(&p));
-        self.path = Some(p);
-        self.safe.suggested = None;
+        if crate::lbrnopen::is_file(&leaf(&p)) {
+            // fremde Datei: nie überschreiben, beim Speichern daneben eine .cncc vorschlagen
+            self.path = None;
+            self.safe.suggested = Some(p.with_extension("cncc"));
+            self.read_notes();
+        } else {
+            self.recent_note(&p);
+            self.opened_note(leaf(&p));
+            self.path = Some(p);
+            self.safe.suggested = None;
+        }
         self.mark_clean();
         self.safe.started = true;
         if self.safe.first_done && self.safe.recover.is_none() {
@@ -604,6 +636,7 @@ impl App {
                     self.take_project(pr, p);
                 }
             }
+            Next::Open(_) => self.lbrn.forget(),
             _ => {}
         }
     }

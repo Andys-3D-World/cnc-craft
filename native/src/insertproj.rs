@@ -312,13 +312,16 @@ pub struct Ask {
 impl App {
     /// Befehl „Projekt einfügen“
     pub(crate) fn insert_dialog(&mut self) {
-        if let Some(p) = crate::filedlg::FileDialog::new().set_title(self.tx.t("nat.ins.title")).add_filter(self.tx.t("imp.fProject"), &["cncc"]).pick_file() {
+        if let Some(p) = crate::filedlg::FileDialog::new().set_title(self.tx.t("nat.ins.title")).add_filter(self.tx.t("lb.projects"), &["cncc", "lbrn2", "lbrn"]).pick_file() {
             self.insert_path(p, false);
         }
     }
 
     /// Datei lesen; bei mehreren gefüllten Betten oder `open` erst fragen
     pub(crate) fn insert_path(&mut self, path: PathBuf, open: bool) {
+        if crate::lbrnopen::is_file(&path.to_string_lossy()) && !self.lbrn.is_ready(&path) {
+            return self.lbrn_start(path, crate::lbrnopen::Goal::Insert(open));
+        }
         let Some(pr) = self.read_project(&path) else { return };
         let beds: Vec<(usize, String, usize)> = pr
             .infos()
@@ -379,6 +382,7 @@ impl App {
         self.refresh(false);
         let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
         self.log(self.tx.tv("nat.ins.done", &[("name", name), ("n", n.to_string())]));
+        self.read_notes();
         if !vars.renamed.is_empty() {
             let l: Vec<String> = vars.renamed.iter().map(|(a, b)| format!("{a} → {b}")).collect();
             self.log(self.tx.tv("nat.ins.renamed", &[("list", l.join(", "))]));
@@ -425,7 +429,14 @@ impl App {
         let Some(go) = go else { return };
         let Some(ask) = self.ins_ask.take() else { return };
         match go {
-            1 => self.open_path(ask.path),
+            1 => {
+                if crate::lbrnopen::is_file(&ask.path.to_string_lossy()) {
+                    // schon gelesen: nicht noch einmal
+                    let notes = self.take_notes();
+                    self.lbrn.put(ask.path.clone(), ask.pr, notes);
+                }
+                self.open_path(ask.path);
+            }
             2 => self.insert_run(ask),
             _ => {}
         }

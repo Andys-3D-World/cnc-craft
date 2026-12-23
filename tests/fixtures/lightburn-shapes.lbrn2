@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<LightBurnProject AppVersion="1.0.00" FormatVersion="1" MaterialHeight="0" MirrorX="False" MirrorY="False">
+    <CutSetting type="Cut">
+        <index Value="0"/>
+        <name Value="Outline"/>
+        <maxPower Value="80"/>
+        <speed Value="5"/>
+        <kerf Value="0.1"/>
+        <numPasses Value="2"/>
+        <priority Value="2"/>
+    </CutSetting>
+    <CutSetting type="Scan">
+        <index Value="1"/>
+        <name Value="C01"/>
+        <maxPower Value="25"/>
+        <speed Value="150"/>
+        <interval Value="0.08"/>
+        <priority Value="0"/>
+    </CutSetting>
+    <CutSetting type="Scan+Cut">
+        <index Value="2"/>
+        <name Value="C02"/>
+        <maxPower Value="40"/>
+        <speed Value="20"/>
+        <priority Value="1"/>
+        <somethingNew Value="7"/>
+    </CutSetting>
+    <Shape Type="Rect" CutIndex="0" W="100" H="60" Cr="0">
+        <XForm>1 0 0 1 60 40</XForm>
+    </Shape>
+    <Shape Type="Ellipse" CutIndex="1" Rx="8" Ry="8">
+        <XForm>1 0 0 1 30 40</XForm>
+    </Shape>
+    <Shape Type="Path" CutIndex="2">
+        <XForm>1 0 0 1 80 40</XForm>
+        <VertList>V-10 -5c0x1c1x1V10 -5c0x10c0y5c1x1V10 5c0x1c1x10c1y0V-10 5c0x1c1x1</VertList>
+        <PrimList>L0 1B1 2L2 3L3 0</PrimList>
+    </Shape>
+    <Shape Type="Group">
+        <XForm>0 1 -1 0 60 40</XForm>
+        <Children>
+            <Shape Type="Rect" CutIndex="1" W="6" H="2" Cr="0">
+                <XForm>1 0 0 1 10 0</XForm>
+            </Shape>
+            <Shape Type="Path" CutIndex="0">
+                <XForm>1 0 0 1 0 0</XForm>
+                <VertList>V0 0V4 0V4 3</VertList>
+                <PrimList>LineOpen</PrimList>
+            </Shape>
+        </Children>
+    </Shape>
+    <Shape Type="Text" CutIndex="1" Font="Arial,-1,100,5,50,0,0,0,0,0" H="10" LS="0" LnS="0" Ah="1" Av="1" Str="A1">
+        <XForm>1 0 0 1 60 20</XForm>
+    </Shape>
+    <SomethingNew Value="1"/>
+    <Shape Type="Hologram" CutIndex="1"/>
+</LightBurnProject>

@@ -21,6 +21,8 @@ const WINDOWS: &[(&str, &str)] = &[
     ("img-choose", "images"),
     ("img-trace", "images"),
     ("img-colors", "images"),
+    ("photo-lines", "images"),
+    ("cut-out", "images"),
     ("nat-to-image", "images"),
     ("samplepics", "images"),
     ("photo-scan", "photopart"),

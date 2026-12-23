@@ -291,7 +291,7 @@ impl Closed {
 }
 
 /// Verschachtelungstiefe je geschlossener Kontur/Kreis: Schlüssel (false = Pfad, true = Kreis) und Nummer → Tiefe
-fn depths(paths: &[(Vec<[f64; 2]>, bool)], circles: &[[f64; 3]]) -> std::collections::HashMap<(bool, usize), f64> {
+pub(crate) fn depths(paths: &[(Vec<[f64; 2]>, bool)], circles: &[[f64; 3]]) -> std::collections::HashMap<(bool, usize), f64> {
     let mut closed: Vec<(bool, Closed)> = Vec::new();
     for (idx, (pts, cl)) in paths.iter().enumerate() {
         if !*cl || pts.len() < 3 {

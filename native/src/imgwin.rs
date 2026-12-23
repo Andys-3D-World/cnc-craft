@@ -272,9 +272,15 @@ pub struct Small {
 pub struct ImgWin {
     /// Bild-Datei, für die gefragt wird: gravieren oder nachzeichnen
     choose: Option<(String, Arc<Vec<u8>>)>,
+    /// das Bild ist schon freigestellt
+    cut_done: bool,
+    /// Bild freistellen (cutoutwin.rs)
+    pub(crate) cut: Option<crate::cutoutwin::CutWin>,
     trace: Option<TraceWin>,
     /// Bild farbig nachzeichnen (colorwin.rs)
     pub(crate) colors: Option<crate::colorwin::ColorWin>,
+    /// Foto als Linien (plinewin.rs)
+    pub(crate) lines: Option<crate::plinewin::LineWin>,
     /// Fenster „Bildgravur“ (engwin.rs)
     eng: Option<crate::engwin::EngWin>,
     /// Relief, Foto mit dem V-Stichel (reliefwin.rs, photowin.rs); das Relief öffnet danach modelwin.rs
@@ -289,7 +295,12 @@ pub struct ImgWin {
 impl ImgWin {
     /// Bild-Datei angekommen: fragen, was damit geschehen soll
     pub fn ask(&mut self, name: String, bytes: Vec<u8>) {
-        self.choose = Some((name, Arc::new(bytes)));
+        self.ask_again(name, Arc::new(bytes), false);
+    }
+    /// zurück vom Freistellen
+    pub fn ask_again(&mut self, name: String, bytes: Arc<Vec<u8>>, cut_done: bool) {
+        self.choose = Some((name, bytes));
+        self.cut_done = cut_done;
     }
 }
 
@@ -404,8 +415,10 @@ impl App {
     /// Fenster „Bild einfügen“, „Bild nachzeichnen“ und „Bildgravur“
     pub(crate) fn image_windows(&mut self, ctx: &egui::Context) {
         self.choose_window(ctx);
+        self.cut_out_window(ctx);
         self.trace_window(ctx);
         self.colors_window(ctx);
+        self.photo_lines_window(ctx);
         self.eng_window(ctx);
         self.relief_windows(ctx);
         self.mix_window(ctx);
@@ -421,12 +434,17 @@ impl App {
         let tx = &self.tx;
         let icons = &mut self.icons;
         crate::theme::window(no_icons(&tx.t("img.choose"))).id(egui::Id::unique("img-choose")).open(&mut open).collapsible(false).resizable(false).default_width(520.0).show(ctx, |ui| {
-            ui.label(egui::RichText::new(crate::simtab::clean_line(&name)).color(MUTED).monospace());
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new(crate::simtab::clean_line(&name)).color(MUTED).monospace());
+                if self.iw.cut_done {
+                    ui.label(egui::RichText::new(format!("✓ {}", tx.t("cot.ready"))).color(SUCCESS));
+                }
+            });
             ui.add_space(6.0);
             // dieselben Wahlen wie die App (imguse_open in src-ui/askw.rs): gravieren, nachzeichnen, bei der Fräse Relief und
             // V-Stichel; als Kacheln mit Symbol und kurzer Erklärung
             let mut ways: Vec<(&str, &str, String, String)> = vec![];
-            for (key, icon) in [("engrave", "laser"), ("trace", "pen"), ("colors", "palette"), ("edges", "image")] {
+            for (key, icon) in [("engrave", "laser"), ("trace", "pen"), ("colors", "palette"), ("edges", "image"), ("lines", "spiral")] {
                 ways.push((key, icon, no_icons(&tx.t(&format!("img.{key}"))), tx.t(&format!("img.{key}D"))));
             }
             // Foto eines Teils auf dem Blatt mit den Marken (scanwin.rs)
@@ -439,7 +457,12 @@ impl App {
             if let Some(i) = crate::pagelook::choice_grid(ui, icons, &items, 230.0) {
                 pick = Some(ways[i].0);
             }
-            if crate::pagelook::footer(ui, &tx.t("dlg.cancel"), "", false, |_| {}).0 {
+            let cut = |ui: &mut egui::Ui| {
+                if crate::pagelook::button_w(ui, &tx.t("cot.open"), crate::pagelook::Tone::Plain, true, 150.0).on_hover_text(tx.t("cot.openTip")).clicked() {
+                    pick = Some("cut");
+                }
+            };
+            if crate::pagelook::footer(ui, &tx.t("dlg.cancel"), "", false, cut).0 {
                 pick = Some("");
             }
         });
@@ -450,7 +473,9 @@ impl App {
         self.iw.choose = None;
         match how {
             "engrave" => self.insert_engrave_image(ctx, &name, &bytes),
-            "relief" => match crate::depthimg::read(&bytes) {
+            "cut" => self.open_cut_out(name, bytes, crate::cutoutwin::To::Choose),
+            // freigestellt: der entfernte Hintergrund liegt unten, nicht oben
+            "relief" => match crate::depthimg::read(self.iw.cut_done.then(|| crate::cutoutwin::on_black(&bytes)).flatten().as_ref().unwrap_or(&bytes)) {
                 Ok(d) => self.iw.relief = Some(crate::reliefwin::ReliefWin::from_image(name, d)),
                 Err(f) => self.image_fail(&name, &f),
             },
@@ -460,6 +485,7 @@ impl App {
                 self.scan_photo(name, &bytes);
             }
             "colors" => self.open_colors(name, &bytes),
+            "lines" => self.open_photo_lines(name, &bytes),
             "trace" | "edges" => match picture::decode(&bytes) {
                 Ok(img) => self.iw.trace = Some(TraceWin::with_edges(name, &img, how == "edges")),
                 Err(f) => self.image_fail(&name, &f),
@@ -644,6 +670,9 @@ impl App {
         if ui.add(egui::Button::new(format!("{}…", no_icons(&tx.t("eng.title")))).min_size(vec2(ui.available_width(), 26.0))).clicked() {
             let ctx = ui.ctx().clone();
             self.open_engrave(&ctx, i);
+        }
+        if ui.add(egui::Button::new(self.tx.t("cot.open")).min_size(vec2(ui.available_width(), 26.0))).on_hover_text(self.tx.t("cot.openTip")).clicked() {
+            self.cut_out_shape(i);
         }
     }
 
