@@ -482,6 +482,8 @@ fn shrink(l: &Live, kind: u8, cyl: Option<&Cyl>, most: usize, version: u64) -> S
 /// Rechnet im eigenen Faden bis zur verlangten Stelle; das Fenster holt den letzten Stand ab
 pub struct Carver {
     tx: mpsc::Sender<(usize, f64)>,
+    /// Schnittansicht (simcut.rs): gilt fürs nächste Netz
+    section: Arc<Mutex<Option<crate::simcut::Section>>>,
     out: Arc<Mutex<Option<(Arc<Snap>, Arc<Mesh>)>>>,
     busy: Arc<AtomicBool>,
     progress: Arc<Mutex<f64>>,
@@ -521,6 +523,8 @@ impl Carver {
         let progress = Arc::new(Mutex::new(0.0));
         let stop = Arc::new(AtomicBool::new(false));
         let (o2, b2, p2, s2) = (out.clone(), busy.clone(), progress.clone(), stop.clone());
+        let section = Arc::new(Mutex::new(None::<crate::simcut::Section>));
+        let sec = section.clone();
         let n = p.n;
         let spawned = std::thread::Builder::new().name("sim-carve".into()).spawn(move || {
             let mut live = first;
@@ -529,7 +533,10 @@ impl Carver {
             // Raster verkleinern und Netz bauen gehört hierher, damit das Fenster flüssig bleibt. Ergebnis: Dauer
             let publish = |l: &Live, f: Option<&Field>, q: Option<&Cuts>, v: u64| {
                 let t0 = Instant::now();
-                let s = downsample(l, kind, cyl.as_ref(), f, v);
+                let mut s = downsample(l, kind, cyl.as_ref(), f, v);
+                if let Some(c) = sec.lock().ok().and_then(|g| *g) {
+                    s = c.cut(s);
+                }
                 let m = Mesh::build_exact(&s, &look, q);
                 if std::env::var_os("CNC_NATIVE_TIMES").is_some() {
                     eprintln!("material {v}: {:.0} ms, {} x {} of {} x {}", t0.elapsed().as_secs_f64() * 1e3, s.nx, s.ny, l.nx, l.ny);
@@ -616,7 +623,7 @@ impl Carver {
             }
         });
         spawned.ok()?;
-        Some(Carver { tx, out, busy, progress, stop, last: None })
+        Some(Carver { tx, section, out, busy, progress, stop, last: None })
     }
 
     /// Abtrag bis Bewegung i zum Anteil u (i = n: alles)
@@ -626,6 +633,16 @@ impl Carver {
         }
         self.last = Some((i, u));
         let _ = self.tx.send((i, u));
+    }
+
+    /// an dieser Ebene aufschneiden (None = ganzes Teil); rechnet nur das Netz neu
+    pub fn set_section(&mut self, s: Option<crate::simcut::Section>) {
+        if let Ok(mut g) = self.section.lock() {
+            *g = s;
+        }
+        if let Some(t) = self.last {
+            let _ = self.tx.send(t);
+        }
     }
 
     #[cfg(test)]

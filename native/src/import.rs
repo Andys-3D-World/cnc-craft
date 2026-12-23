@@ -25,6 +25,8 @@ const JOIN_TOL: f64 = 0.01;
 pub const MAX_FILE: u64 = 256 * 1024 * 1024;
 
 pub const VECTOR: [&str; 9] = ["svg", "dxf", "pdf", "ai", "eps", "ps", "plt", "hpgl", "hpg"];
+/// so groß wird eine Bohrung aus G-Code gezeichnet (mm, Radius); gebohrt wird die Mitte
+const BORE_R: f64 = 1.5;
 pub const GCODE: [&str; 6] = ["nc", "gcode", "gc", "tap", "ngc", "cnc"];
 pub const IMAGE: [&str; 9] = ["png", "jpg", "jpeg", "bmp", "gif", "webp", "avif", "tif", "tiff"];
 const PCB: [&str; 17] = ["gbr", "ger", "gtl", "gbl", "gko", "gm1", "gm3", "gml", "cmp", "sol", "pho", "drl", "xln", "exc", "drd", "zip", "txt"];
@@ -248,6 +250,33 @@ fn read_eps(tx: &Texts, bytes: &[u8]) -> Result<Res, String> {
     })
 }
 
+/// G-Code als Formen (gcodeshapes.rs): Tiefe in der Herkunft („layer“, siehe build_in), Bohrungen als Kreise mit Radius 0
+fn read_gcode(tx: &Texts, text: &str) -> Res {
+    let f = crate::gcodeshapes::read(text);
+    if f.paths.is_empty() && f.circles.is_empty() && f.holes.is_empty() {
+        return read_plot(tx, text, true);
+    }
+    let deep = |z: f64| Origin { keys: None, layer: (z < -1e-6).then(|| crate::jsmath::to_fixed(z, 3)) };
+    let mut warnings = vec![tx.t("gcodeImp.warn")];
+    if f.sloped > 0 {
+        warnings.push(tx.tv("gcodeImp.sloped", &[("n", f.sloped.to_string())]));
+    }
+    if !f.holes.is_empty() {
+        warnings.push(tx.tv("gcodeImp.holes", &[("n", f.holes.len().to_string())]));
+    }
+    if f.too_many {
+        warnings.push(tx.t("gcodeImp.many"));
+    }
+    let n = f.paths.len() + f.circles.len() + f.holes.len();
+    Res {
+        info: tx.tv("gcodeImp.made", &[("n", n.to_string()), ("runs", (f.runs + f.holes.len()).to_string())]),
+        paths: f.paths.into_iter().map(|p| (p.pts, p.closed, deep(p.z))).collect(),
+        circles: f.circles.into_iter().map(|(c, r, z)| ([c[0], c[1], r], deep(z))).chain(f.holes.into_iter().map(|(c, z)| ([c[0], c[1], 0.0], deep(z)))).collect(),
+        texts: Vec::new(),
+        warnings,
+    }
+}
+
 fn read_plot(tx: &Texts, text: &str, gcode: bool) -> Res {
     let p = if gcode { importplt::parse_gcode(text) } else { importplt::parse_hpgl(text) };
     let mut warnings = Vec::new();
@@ -443,11 +472,12 @@ fn build_in(tx: &Texts, res: Res, name: &str, auto_modes: bool, bed: [f64; 2], s
     }
     // verbinden (Punkte ohne Zahl fallen dabei weg), Kreise ohne Zahl lassen wir gleich weg
     let raw: Vec<ImpPath> = res.paths.iter().map(|(pts, closed, o)| ImpPath { pts: pts.clone(), closed: *closed, origin: o.clone() }).collect();
-    let joined = importjoin::join(&raw, JOIN_TOL);
+    // G-Code: die Bahnen sind schon verbunden, und Stücke mit anderer Tiefe dürfen nicht zusammenwachsen
+    let joined = if auto_modes { importjoin::join(&raw, JOIN_TOL) } else { raw.into_iter().filter(|p| p.pts.iter().flatten().all(|v| v.is_finite())).collect() };
     let origins: Vec<Origin> = joined.iter().map(|p| p.origin.clone()).collect();
     let paths: Vec<(Vec<[f64; 2]>, bool)> = joined.into_iter().map(|p| (p.pts, p.closed)).collect();
     let (circles, circle_from): (Vec<[f64; 3]>, Vec<Origin>) =
-        res.circles.iter().filter(|(c, _)| c.iter().all(|v| v.is_finite()) && c[2] > 0.0).map(|(c, o)| (*c, o.clone())).unzip();
+        res.circles.iter().filter(|(c, _)| c.iter().all(|v| v.is_finite()) && (c[2] > 0.0 || !auto_modes)).map(|(c, o)| (*c, o.clone())).unzip();
 
     let (mut min_x, mut min_y, mut max_x, mut max_y) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
     for p in paths.iter().flat_map(|(pts, _)| pts).chain(text_paths.iter().flat_map(|t| &t.pts)) {
@@ -487,6 +517,11 @@ fn build_in(tx: &Texts, res: Res, name: &str, auto_modes: bool, bed: [f64; 2], s
             crate::reimport::stamp_import(s, to_file.as_ref(), &origin_meta(r, keys, layer));
         }
     };
+    let deepen = |s: &mut Value, z: &Option<String>| {
+        if let Some(z) = z.as_ref().filter(|_| !auto_modes).and_then(|z| z.parse::<f64>().ok()) {
+            s["millingDepth"] = z.into();
+        }
+    };
     let mut made: Vec<Value> = Vec::new();
     for (idx, (pts, closed)) in paths.iter().enumerate() {
         if pts.len() < 2 {
@@ -495,12 +530,16 @@ fn build_in(tx: &Texts, res: Res, name: &str, auto_modes: bool, bed: [f64; 2], s
         let mode = if *closed { mode_for(false, idx) } else { "on-line" };
         let mut s = polyline(seed, &px(pts), *closed, mode);
         s["source"] = source.clone().into();
+        deepen(&mut s, &origins[idx].layer);
         stamp(&mut s, &origins[idx].keys, &origins[idx].layer);
         made.push(s);
     }
     for (idx, c) in circles.iter().enumerate() {
-        let mut s = circle(seed, (c[0] + dx) * MM_TO_PX, (c[1] + dy) * MM_TO_PX, c[2] * MM_TO_PX);
-        s["millingMode"] = mode_for(true, idx).into();
+        // Radius 0 = Bohrung aus G-Code: Der Durchmesser steht nicht im Programm
+        let bore = c[2] == 0.0;
+        let mut s = circle(seed, (c[0] + dx) * MM_TO_PX, (c[1] + dy) * MM_TO_PX, if bore { BORE_R } else { c[2] } * MM_TO_PX);
+        s["millingMode"] = if bore { "drill" } else { mode_for(true, idx) }.into();
+        deepen(&mut s, &circle_from[idx].layer);
         s["source"] = source.clone().into();
         stamp(&mut s, &circle_from[idx].keys, &circle_from[idx].layer);
         made.push(s);
@@ -590,7 +629,7 @@ fn import_traced(tx: &Texts, name: &str, bytes: &[u8], bed: [f64; 2], seed: &mut
             _ => read_plot(tx, &decode_text(bytes), false),
         }
     } else if GCODE.contains(&e) {
-        read_plot(tx, &decode_text(bytes), true)
+        read_gcode(tx, &decode_text(bytes))
     } else if IMAGE.contains(&e) || MODEL.contains(&e) || PCB.contains(&e) {
         return Err(tx.t("nat.notYet"));
     } else if e == "dwg" {
@@ -786,6 +825,21 @@ mod tests {
         let p = pts(&o.shapes[0]);
         assert!(p.iter().any(|&(x, y)| near(x, 20.0) && near(y, 20.0)), "{p:?}"); // (-5,-5) mm + Verschiebung (15,15) = 10 mm = 20 px
         assert!(o.lines.iter().any(|l| l.contains("(moved to X10/Y10)")), "{:?}", o.lines);
+    }
+
+    #[test]
+    fn gcode_keeps_depths_circles_and_holes() {
+        // Kreis r 5 um (30, 20) 2 tief, Bohrung bei (60, 20) 4 tief, offene Linie 1 tief, die genau am Kreis-Anfang endet
+        let o = run("part.nc", b"G21 G90 G17\nM3 S1000\nG0 Z5\nG0 X35 Y20\nG1 Z-2 F100\nG3 X35 Y20 I-5 J0\nG0 Z5\nG0 X60\nG1 Z-4\nG0 Z5\nG0 X80 Y20\nG1 Z-1\nG1 X90\nG0 Z5\nM5\n");
+        let get = |m: &str, t: &str| o.shapes.iter().find(|s| s["millingMode"] == m && s["type"] == t).unwrap_or_else(|| panic!("{m} {t}: {:?}", o.shapes));
+        assert_eq!(o.shapes.len(), 3, "{:?}", o.lines);
+        let c = get("on-line", "circle");
+        assert_eq!(c["millingDepth"].as_f64(), Some(-2.0));
+        let b = get("drill", "circle");
+        assert_eq!(b["millingDepth"].as_f64(), Some(-4.0));
+        let l = o.shapes.iter().find(|s| s["type"] != "circle").unwrap();
+        assert_eq!((l["millingDepth"].as_f64(), l["millingMode"].as_str()), (Some(-1.0), Some("on-line")));
+        assert!(o.lines.iter().any(|l| l.contains("3 shape(s)")), "{:?}", o.lines);
     }
 
     #[test]

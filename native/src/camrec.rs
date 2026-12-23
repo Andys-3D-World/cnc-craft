@@ -138,6 +138,12 @@ pub struct Recorder {
     tx: Option<Sender<Arc<Frame>>>,
     job: Option<JoinHandle<Result<(PathBuf, usize), String>>>,
     pub started: Instant,
+    /// Zeitraffer: Takt der Bilder (lapse.rs); None = gewöhnliches Video
+    pub beat: Option<crate::lapse::Beat>,
+    /// Zeitraffer: nach einem Bild gefragt (Zähler des Feeds, Zeit)
+    pub asked: Option<(u64, f64)>,
+    /// so viele Bilder sind unterwegs in die Datei
+    pub shots: usize,
     /// zuletzt geschicktes Bild (Zähler des Feeds)
     pub last_gen: u64,
 }
@@ -148,8 +154,8 @@ fn temp_path() -> PathBuf {
 }
 
 impl Recorder {
-    /// Aufnahme anfangen; Fehler als Text (für cam.recFailed)
-    pub fn start(gen: u64) -> Result<Recorder, String> {
+    /// Aufnahme anfangen; Fehler als Text (für cam.recFailed). `every` = Zeitraffer: Sekunden von Bild zu Bild
+    pub fn start(gen: u64, every: Option<f64>) -> Result<Recorder, String> {
         let path = temp_path();
         let file = File::create(&path).map_err(|e| e.to_string())?;
         let (tx, rx): (Sender<Arc<Frame>>, Receiver<Arc<Frame>>) = channel();
@@ -183,12 +189,13 @@ impl Recorder {
             }
             let Some(a) = avi else { return fail(&path, "no frames".into()) };
             let n = a.frames();
-            match a.finish(started.elapsed().as_secs_f64()) {
+            let secs = if every.is_some() { n as f64 / crate::lapse::FPS } else { started.elapsed().as_secs_f64() };
+            match a.finish(secs) {
                 Ok(_) => Ok((path, n)),
                 Err(e) => fail(&path, e.to_string()),
             }
         });
-        Ok(Recorder { tx: Some(tx), job: Some(job), started, last_gen: gen })
+        Ok(Recorder { tx: Some(tx), job: Some(job), started, beat: every.map(crate::lapse::Beat::new), asked: None, shots: 0, last_gen: gen })
     }
     /// neues Bild der Kamera; false = Aufnahme ist von selbst zu Ende (Datei voll / Fehler)
     pub fn push(&mut self, f: Arc<Frame>, gen: u64) -> bool {
@@ -196,6 +203,7 @@ impl Recorder {
             return true;
         }
         self.last_gen = gen;
+        self.shots += 1;
         self.tx.as_ref().is_some_and(|t| t.send(f).is_ok())
     }
     /// Sekunden seit dem Start
@@ -215,10 +223,10 @@ pub fn clock(secs: u64) -> String {
 }
 
 /// Dateiname wie die App (cnc-craft-video-<Zeit>), Endung avi
-pub fn file_name() -> String {
+pub fn file_name(lapse: bool) -> String {
     let (date, created) = crate::libtab::today();
     let time: String = created.get(11..19).unwrap_or("").chars().filter(|c| *c != ':').collect();
-    format!("cnc-craft-video-{date}-{time}.avi")
+    format!("cnc-craft-{}-{date}-{time}.avi", if lapse { "timelapse" } else { "video" })
 }
 
 #[cfg(test)]
@@ -270,7 +278,7 @@ mod tests {
 
     #[test]
     fn recorder_writes_a_file_in_its_thread() {
-        let mut r = Recorder::start(0).unwrap();
+        let mut r = Recorder::start(0, None).unwrap();
         for g in 1..=3 {
             assert!(r.push(Arc::new(frame(16, 16, g as u8 * 50)), g));
         }
@@ -282,8 +290,25 @@ mod tests {
         assert_eq!(&b[0..4], b"RIFF");
         let _ = std::fs::remove_file(p);
         assert_eq!(clock(75), "⏺ 1:15");
-        assert!(file_name().starts_with("cnc-craft-video-") && file_name().ends_with(".avi"));
+        assert!(file_name(false).starts_with("cnc-craft-video-") && file_name(false).ends_with(".avi"));
+        assert!(file_name(true).starts_with("cnc-craft-timelapse-"));
         // ohne Bilder: Fehler, keine Datei bleibt liegen
-        assert!(Recorder::start(0).unwrap().stop().is_err());
+        assert!(Recorder::start(0, None).unwrap().stop().is_err());
+    }
+
+    /// time lapse: ten pictures make 0.4 s of video, no matter how long the job took
+    #[test]
+    fn a_time_lapse_plays_at_25_pictures_a_second() {
+        let mut r = Recorder::start(0, Some(5.0)).unwrap();
+        for g in 1..=10 {
+            assert!(r.push(Arc::new(frame(16, 8, g as u8 * 20)), g));
+        }
+        assert_eq!(r.shots, 10);
+        let (p, n) = r.stop().unwrap();
+        let b = std::fs::read(&p).unwrap();
+        let _ = std::fs::remove_file(&p);
+        // Mikrosekunden je Bild im Kopf (avih, erstes Feld): 1/25 s
+        let at = b.windows(4).position(|w| w == b"avih").unwrap() + 8;
+        assert_eq!((n, u32::from_le_bytes(b[at..at + 4].try_into().unwrap())), (10, 40_000));
     }
 }

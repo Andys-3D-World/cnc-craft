@@ -40,6 +40,8 @@ impl App {
         }
         let t = self.tx.t("rp.gcode");
         rpsect::show(ui, "rp.gcode", &t, false, |ui| self.gcode_section(ui, &mode));
+        // Aufträge nacheinander (joblistui.rs)
+        self.joblist_section(ui);
         // SD-Karte des Boards (sdcard.rs): nur mit einer Maschine im WLAN
         self.card_section(ui);
         // Vor dem Start (not-cut not-lathe) und Werkzeuge im Auftrag (only-mill) – jobout.rs

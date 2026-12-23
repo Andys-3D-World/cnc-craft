@@ -25,6 +25,8 @@ mod earcut;
 #[path = "../../core/src/gcodesim.rs"]
 #[allow(dead_code)]
 mod gcodesim;
+#[path = "../../core/src/gcodeshapes.rs"]
+mod gcodeshapes;
 #[path = "../../core/src/jsmath.rs"]
 #[allow(dead_code)]
 mod jsmath;
@@ -617,6 +619,10 @@ mod warmwin;
 #[path = "../../core/src/upkeep.rs"]
 mod upkeep;
 mod upkeepwin;
+// Aufträge, die nacheinander dran sind (joblistui.rs)
+#[path = "../../core/src/joblist.rs"]
+mod joblist;
+mod joblistui;
 #[path = "../../core/src/livevals.rs"]
 mod livevals;
 mod livewin;
@@ -931,6 +937,8 @@ mod camcore;
 mod camwin;
 // Video aufnehmen (MJPEG-AVI in reinem Rust) und Material erkennen (materialdetect.rs der App)
 mod camrec;
+#[path = "../../core/src/lapse.rs"]
+mod lapse;
 #[path = "../../core/src/materialdetect.rs"]
 #[allow(dead_code)]
 mod materialdetect;
@@ -1067,6 +1075,7 @@ mod bedgrid;
 mod chrome;
 mod sim3d;
 mod simextra;
+mod simcut;
 mod simmatview;
 mod simrig;
 mod stockmesh;
@@ -1317,6 +1326,8 @@ struct App {
     /// Fenster der Extras-Tafel (extras.rs)
     ex: extras::ExWin,
     upkeep: upkeepwin::Upkeep,
+    /// Auftragsliste (joblistui.rs)
+    jl: joblistui::JobList,
     live: livewin::Live,
     /// Ansicht für Touch-Bildschirme (touchwin.rs)
     touch: touchwin::Touch,
@@ -1428,6 +1439,7 @@ impl App {
             lbrn: Default::default(),
             ex: extras::ExWin::default(),
             upkeep: upkeepwin::Upkeep::default(),
+            jl: Default::default(),
             live: livewin::Live::default(),
             touch: touchwin::Touch::default(),
             lay: layerwin::LayerWin::default(),
@@ -1867,6 +1879,8 @@ impl eframe::App for App {
         self.close_all_blocking();
         // Spindel am Umrichter (Modbus) ebenfalls anhalten, wie vfd::stop_blocking der App
         self.vfd_on_exit();
+        // Zeitraffer eines Auftrags fertig machen (camwin.rs)
+        self.lapse_exit();
         // letzte Minuten buchen (upkeepwin.rs)
         self.upkeep_exit();
         // erst wenn die Maschine steht: nicht gespeicherte Änderungen sichern

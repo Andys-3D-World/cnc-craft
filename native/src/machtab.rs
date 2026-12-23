@@ -297,6 +297,10 @@ impl App {
         self.slots_tick();
         // Laufzeiten mitzählen (upkeepwin.rs)
         self.upkeep_tick();
+        // Auftrag aus der Liste fertig? (joblistui.rs)
+        self.jl_tick();
+        // Zeitraffer der Kamera (camwin.rs)
+        self.lapse_tick(ctx);
         // verstellte Werte merken (livewin.rs)
         self.live_tick();
         self.pin_poll(ctx);

@@ -111,6 +111,8 @@ struct Mat {
     snap: Option<Arc<simmatview::Snap>>,
     /// Dicke, mit der gerechnet wird
     thick: f64,
+    /// Schnitt, mit dem das Netz gerechnet wurde (simcut.rs)
+    section: Option<crate::simcut::Section>,
 }
 
 struct Pending {
@@ -144,6 +146,8 @@ pub struct SimTab {
     pub(crate) ctx: Option<egui::Context>,
     /// Material zeigen (sonst nur Bahnen), wird gespeichert (cnc_craft_sim_material in der App)
     pub show_material: bool,
+    /// Schnittansicht: Ebene, None = ganzes Teil
+    pub(crate) section: Option<crate::simcut::Section>,
     /// eingetippte Dicke (leer = automatisch); gilt für die Sitzung
     thick_text: String,
     mat: Mat,
@@ -472,6 +476,10 @@ fn tok_color(t: Tok) -> Option<Color32> {
 }
 
 impl SimTab {
+    /// das zuletzt gezeigte Material (für die Schnittansicht, simcut.rs)
+    pub(crate) fn mat_snap(&self) -> Option<Arc<crate::simmatview::Snap>> {
+        self.mat.snap.clone()
+    }
     /// Start eines Test-Bilds (pagelook.rs): Blickrichtung, `CNC_NATIVE_MACHINE=0` = ohne Maschine
     pub(crate) fn look_start(&mut self, view: &str) {
         if let Some(p) = Preset::from_key(view) {
@@ -494,6 +502,7 @@ impl SimTab {
         let show_material = v["material"].as_bool().unwrap_or(true);
         let show_machine = v["machine"].as_bool().unwrap_or(true);
         SimTab {
+            section: None,
             view: View3d::new(preset, rapids),
             speed,
             data: None,
@@ -1018,6 +1027,8 @@ impl App {
         let auto_s = self.sim.mat.setup.as_ref().map_or(String::new(), |s| crate::jsmath::js_num(s.auto));
         let mut thick = self.sim.thick_text.clone();
         let (mut thick_done, mut set_mat) = (false, None);
+        let can_cut = self.sim.mat.setup.as_ref().is_some_and(|s| s.kind == "mill") && !cyl_mill;
+        let mut cutting = self.sim.section.is_some();
         let tx = &self.tx;
         let icons = &mut self.icons;
         let small = theme::font(9.6, W::Regular);
@@ -1032,6 +1043,12 @@ impl App {
                         thick_done = true;
                     }
                     ui.label(RichText::new(tx.t("sim.thick")).font(small.clone()).color(MUTED)).on_hover_text(tx.t("sim.thickTip"));
+                    ui.add_space(4.0);
+                }
+                if show_mat && can_cut {
+                    if sim_btn(ui, icons, Face::Text(&tx.t("sct.btn")), cutting, false, true).on_hover_text(tx.t("sct.btnTip")).clicked() {
+                        cutting = !cutting;
+                    }
                     ui.add_space(4.0);
                 }
                 if show_mat {
@@ -1087,6 +1104,9 @@ impl App {
         self.sim.view.show_rapids = rapids;
         self.sim.show_machine = machine;
         self.sim.thick_text = thick;
+        if cutting != self.sim.section.is_some() {
+            self.sim.section = cutting.then(Default::default);
+        }
         if thick_done {
             let want = parse_thick(&self.sim.thick_text);
             let cur = self.sim.mat.setup.as_ref().map(|s| want.unwrap_or(s.auto));
@@ -1207,6 +1227,7 @@ impl App {
         }
         if has_mat {
             self.sim_mat_legend(ui, r);
+            self.sim_cut_box(ui, r);
         } else if self.sim.prog().is_some() {
             sim3d::legend(ui, r, &self.tx.t("sim.legendCut"), &self.tx.t("sim.legendRapid"), &self.tx.t("sim.legendTravel"));
         } else {
@@ -1754,8 +1775,13 @@ impl App {
             _ => None,
         };
         let show = self.sim.show_material;
+        let section = self.sim.section;
         let m = &mut self.sim.mat;
         let Some(c) = m.carver.as_mut() else { return };
+        if m.section != section {
+            m.section = section;
+            c.set_section(section);
+        }
         if !show {
             return;
         }
@@ -1835,7 +1861,7 @@ fn mat_start(carve: &CarveIn, cp: Arc<crate::simcarve::Prog>, p: &Program, rot: 
     let Some(setup) = carve.setup(p, rot, text) else { return Mat::default() };
     let thick = over.unwrap_or(setup.auto);
     let carver = simmatview::Carver::start(cp, simmatview::opts(&setup, thick), rot.map(simmatview::cyl_of), setup.look.clone(), ctx);
-    Mat { setup: Some(setup), carver, mesh: None, snap: None, thick }
+    Mat { setup: Some(setup), carver, mesh: None, snap: None, thick, section: None }
 }
 
 /// Rest der Rechnung nach dem Lesen (läuft im selben Faden wie `build`)

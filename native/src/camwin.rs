@@ -76,6 +76,8 @@ pub struct CamUi {
     shown: Option<std::time::Instant>,
     /// laufende Videoaufnahme (camrec.rs)
     pub(crate) rec: Option<crate::camrec::Recorder>,
+    /// Zeitraffer bei jedem Auftrag (lapse.rs)
+    auto: crate::lapse::Auto,
 }
 
 impl CamUi {
@@ -90,6 +92,10 @@ fn small_text(ui: &mut egui::Ui, t: String, c: Color32) {
 }
 
 /// Bild als PNG, wie angezeigt: 180° = in X und Y gespiegelt, dazu ggf. noch in X (take_photo in camtech.rs)
+/// Länge des Zeitraffers aus `n` Bildern
+fn secs_text(n: usize) -> String {
+    format!("{:.1}", n as f64 / crate::lapse::FPS)
+}
 fn png_as_shown(f: &Frame, rot: bool, mir: bool) -> Result<Vec<u8>, String> {
     let mut img = image::RgbaImage::from_raw(f.w as u32, f.h as u32, f.rgba.clone()).ok_or("size")?;
     if rot != mir {
@@ -197,7 +203,7 @@ impl App {
         }
         // Videoaufnahme: jedes neue Bild in den Faden; Kamera weg oder Datei voll → anhalten und speichern
         let mut rec_end = false;
-        if let Some(r) = c.rec.as_mut() {
+        if let Some(r) = c.rec.as_mut().filter(|r| r.beat.is_none()) {
             ctx.request_repaint_after(Duration::from_millis(500));
             match c.feed.frame.clone() {
                 Some(f) if c.feed.is_usb() => rec_end = !r.push(f, c.feed.gen),
@@ -246,22 +252,168 @@ impl App {
         if self.probe.camv.rec.is_some() {
             return self.cam_rec_stop();
         }
-        match crate::camrec::Recorder::start(self.probe.camv.feed.gen.saturating_sub(1)) {
+        let lapse = truthy(&self.probe.cam, "lapse").then(|| crate::lapse::every(&self.probe.cam));
+        self.cam_rec_start(lapse);
+    }
+    fn cam_rec_start(&mut self, every: Option<f64>) {
+        match crate::camrec::Recorder::start(self.probe.camv.feed.gen.saturating_sub(1), every) {
             Ok(r) => {
                 self.probe.camv.rec = Some(r);
-                self.log(self.tx.t("cam.recStarted"));
+                self.log(self.tx.t(if every.is_some() { "cam.lapseStarted" } else { "cam.recStarted" }));
             }
             Err(e) => self.log(self.tx.tv("cam.recFailed", &[("e", e)])),
         }
     }
+
+    // ------------------------------------------------------------------ Zeitraffer
+
+    /// jedes Bild, auch mit verdecktem Fenster (machine_tick): Aufnahme mit dem Auftrag anfangen und beenden, im Takt ein
+    /// Bild holen. Schaut den Maschinen nur zu
+    pub(crate) fn lapse_tick(&mut self, ctx: &egui::Context) {
+        let (mut jobs, mut held) = (vec![], vec![]);
+        for (n, l) in std::iter::once((self.slots.n, &self.link)).chain(self.slots.bg.iter().map(|b| (b.watch().0, b.watch().1))) {
+            if l.has_job() && !l.checking {
+                jobs.push(n as u64);
+                if l.job.as_ref().is_some_and(|j| j.paused) || l.state.starts_with("Hold") || l.state.starts_with("Door") {
+                    held.push(n as u64);
+                }
+            }
+        }
+        let want = truthy(&self.probe.cam, "lapse") && truthy(&self.probe.cam, "lapseJob") && (self.cam_usb_id().is_some() || self.cam_is_ip());
+        let rec = self.probe.camv.rec.is_some();
+        match self.probe.camv.auto.step(want, rec, &jobs) {
+            crate::lapse::Do::Start => self.cam_rec_start(Some(crate::lapse::every(&self.probe.cam))),
+            crate::lapse::Do::Stop => return self.lapse_save(),
+            crate::lapse::Do::Nothing => {}
+        }
+        let slot = self.probe.camv.auto.slot;
+        // Pause des Auftrags: nichts bewegt sich, kein Bild
+        if slot.is_some_and(|s| held.contains(&s)) {
+            return;
+        }
+        let Some(r) = &self.probe.camv.rec else { return };
+        let Some(b) = r.beat else { return };
+        let t = r.started.elapsed().as_secs_f64();
+        let wait = b.wait(t);
+        if wait > 0.0 {
+            return ctx.request_repaint_after(Duration::from_secs_f64(wait));
+        }
+        ctx.request_repaint_after(Duration::from_millis(100));
+        let asked = r.asked;
+        // ohne Antwort (Kamera weg oder besetzt): nach zehn Sekunden neu öffnen
+        if asked.is_some_and(|a| t - a.1 > 10.0) {
+            self.probe.camv.feed.stop_usb();
+            self.probe.camv.feed.reset();
+        }
+        self.cam_keep_feed(crate::camcalc::view(&self.probe.cam).live);
+        let url = self.cam_url();
+        let c = &mut self.probe.camv;
+        c.feed.poll();
+        let gen = c.feed.gen;
+        let mut end = false;
+        if let Some(r) = c.rec.as_mut() {
+            match (r.asked, &c.feed.frame) {
+                // nach dem Neuöffnen zählt der Feed wieder von vorn: jedes andere Bild ist neu
+                (Some((g, at)), Some(f)) if gen != g && t - at <= 10.0 => {
+                    end = !r.push(f.clone(), gen);
+                    r.asked = None;
+                    r.beat = Some(b).map(|mut b| {
+                        b.taken(t);
+                        b
+                    });
+                }
+                (a, _) if a.is_none_or(|a| t - a.1 > 10.0) => {
+                    r.asked = Some((gen, t));
+                    c.feed.request(&url);
+                }
+                _ => {}
+            }
+        }
+        // Datei voll oder Platte voll: speichern, was da ist
+        if end {
+            if slot.is_some() { self.lapse_save() } else { self.cam_rec_stop() }
+        }
+    }
+    /// Zeitraffer eines Auftrags ohne Nachfrage in den gewählten Ordner legen
+    fn lapse_save(&mut self) {
+        let Some(r) = self.probe.camv.rec.take() else { return };
+        let (tmp, n) = match r.stop() {
+            Ok(x) => x,
+            Err(e) => return self.log(self.tx.tv("cam.recFailed", &[("e", e)])),
+        };
+        let to = std::path::PathBuf::from(self.probe.cam["lapseDir"].as_str().unwrap_or("")).join(crate::camrec::file_name(true));
+        // nie eine vorhandene Datei überschreiben
+        let done = !to.exists() && (std::fs::rename(&tmp, &to).is_ok() || std::fs::copy(&tmp, &to).is_ok_and(|_| std::fs::remove_file(&tmp).is_ok()));
+        if done {
+            self.log(self.tx.tv("cam.lapseSaved", &[("n", n.to_string()), ("s", secs_text(n)), ("p", to.display().to_string())]));
+        } else {
+            self.log(self.tx.tv("cam.lapseKept", &[("p", tmp.display().to_string())]));
+        }
+    }
+    /// Programmende: den Zeitraffer eines Auftrags noch speichern
+    pub(crate) fn lapse_exit(&mut self) {
+        if self.probe.camv.auto.slot.is_some() {
+            self.lapse_save();
+        }
+    }
+    /// Einstellungen unter dem Kamerabild
+    fn lapse_controls(&mut self, ui: &mut egui::Ui) {
+        let busy = self.probe.camv.rec.is_some();
+        let mut on = truthy(&self.probe.cam, "lapse");
+        let mut save = false;
+        let r = ui.add_enabled(!busy, egui::Checkbox::new(&mut on, self.tx.t("cam.lapse"))).on_hover_text(self.tx.t("cam.lapseTip"));
+        if r.changed() {
+            self.probe.cam["lapse"] = json!(on);
+            save = true;
+        }
+        if on {
+            let mut every = crate::lapse::every(&self.probe.cam);
+            ui.horizontal(|ui| {
+                ui.label(self.tx.t("cam.lapseEvery"));
+                let d = egui::DragValue::new(&mut every).range(crate::lapse::EVERY[0]..=crate::lapse::EVERY[1]).speed(0.2).max_decimals(0).suffix(" s");
+                if ui.add_enabled(!busy, d).changed() {
+                    self.probe.cam["lapseEvery"] = json!(every.round());
+                    save = true;
+                }
+            });
+            small_text(ui, self.tx.tv("cam.lapseLen", &[("s", format!("{:.0}", crate::lapse::video_secs(3600.0, every)))]), MUTED);
+            let mut auto = truthy(&self.probe.cam, "lapseJob");
+            if ui.checkbox(&mut auto, self.tx.t("cam.lapseJob")).on_hover_text(self.tx.t("cam.lapseJobTip")).changed() {
+                if auto && self.probe.cam["lapseDir"].as_str().unwrap_or("").is_empty() {
+                    auto = self.lapse_folder();
+                }
+                self.probe.cam["lapseJob"] = json!(auto);
+                save = true;
+            }
+            if auto {
+                let dir = self.probe.cam["lapseDir"].as_str().unwrap_or("").to_string();
+                ui.horizontal(|ui| {
+                    if ui.button(self.tx.t("cam.lapseDir")).clicked() && self.lapse_folder() {
+                        save = true;
+                    }
+                    ui.add(egui::Label::new(RichText::new(&dir).font(theme::font(9.6, W::Regular)).color(MUTED)).truncate()).on_hover_text(&dir);
+                });
+            }
+        }
+        if save {
+            self.camv_save();
+        }
+    }
+    /// Ordner wählen; false = abgebrochen
+    fn lapse_folder(&mut self) -> bool {
+        let Some(p) = crate::filedlg::FileDialog::new().set_title(self.tx.t("cam.lapseDir")).pick_folder() else { return false };
+        self.probe.cam["lapseDir"] = json!(p.display().to_string());
+        true
+    }
     /// Aufnahme beenden, Datei speichern lassen (Pfad aus dem Dialog unverändert)
     fn cam_rec_stop(&mut self) {
         let Some(r) = self.probe.camv.rec.take() else { return };
+        let lapse = r.beat.is_some();
         let (tmp, _) = match r.stop() {
             Ok(x) => x,
             Err(e) => return self.log(format!("{} {e}", self.tx.t("log.error"))),
         };
-        let pick = crate::filedlg::FileDialog::new().set_title(self.tx.t("cam.video")).add_filter("AVI (MJPEG)", &["avi"]).set_file_name(crate::camrec::file_name()).save_file();
+        let pick = crate::filedlg::FileDialog::new().set_title(self.tx.t("cam.video")).add_filter("AVI (MJPEG)", &["avi"]).set_file_name(crate::camrec::file_name(lapse)).save_file();
         let Some(p) = pick else {
             let _ = std::fs::remove_file(&tmp);
             return;
@@ -406,6 +558,7 @@ impl App {
         let url = self.cam_url();
         // live alle 900 ms, sonst ein Standbild (↻ holt ein neues); USB: läuft, bis eine andere Quelle gewählt wird
         let recording = self.probe.camv.rec.is_some();
+        let lapse = truthy(&self.probe.cam, "lapse");
         if usb.is_some() {
             self.cam_keep_feed(vw.live || recording);
         } else {
@@ -440,7 +593,7 @@ impl App {
                 act = "use";
             }
             let rec_tip = if recording { tx.t("cam.recStop") } else { format!("{} – {}", tx.t("cam.rec"), tx.t("cam.recTip")) };
-            if ib(ui, if recording { "stop" } else { "record" }, recording, recording || (usb.is_some() && can_photo), rec_tip) {
+            if ib(ui, if recording { "stop" } else { "record" }, recording, recording || ((usb.is_some() || lapse) && can_photo), rec_tip) {
                 act = "rec";
             }
             if ib(ui, "target", vw.xh, true, format!("{} – {}", tx.t("camz.xh"), tx.t("camz.xhTip"))) {
@@ -522,7 +675,7 @@ impl App {
         }
         if let Some(r) = &self.probe.camv.rec {
             let at = rect.min + vec2(10.0, 10.0);
-            let g = p.layout_no_wrap(crate::camrec::clock(r.secs()), theme::font(10.5, W::Semi), Color32::WHITE);
+            let g = p.layout_no_wrap(if r.beat.is_some() { format!("⏺ {}", self.tx.tv("cam.lapseNow", &[("n", r.shots.to_string()), ("s", secs_text(r.shots))])) } else { crate::camrec::clock(r.secs()) }, theme::font(10.5, W::Semi), Color32::WHITE);
             p.rect_filled(egui::Rect::from_min_size(at - vec2(4.0, 2.0), g.size() + vec2(8.0, 4.0)), 4, Color32::from_rgb(200, 40, 40));
             p.galley(at, g, Color32::WHITE);
         }
@@ -534,6 +687,7 @@ impl App {
         } else {
             small(ui, self.cam_calib_text(), MUTED);
         }
+        self.lapse_controls(ui);
         if vw.xh {
             ui.horizontal(|ui| {
                 let on = self.probe.camv.adjusting;
