@@ -531,6 +531,10 @@ pub(crate) enum Skin {
 
 /// `stock_under` = zweiseitig fräsen: Material unter der Oberseite an dieser Stelle (None = die Frästiefe ist die Unterseite)
 pub(crate) fn skin_plan(depth: f64, step_z: f64, s: &SkinSettings, stock_under: Option<f64>) -> Skin {
+    skin_plan_by(depth, step_z, &[], s, stock_under)
+}
+/// … mit Zustellungen von Hand (`passes_by`)
+fn skin_plan_by(depth: f64, step_z: f64, list: &[f64], s: &SkinSettings, stock_under: Option<f64>) -> Skin {
     let d = -mn(0.0, depth);
     let known = stock_under.filter(|u| u.is_finite() && *u > 0.0);
     if known.is_some_and(|u| d < u - 1e-6) {
@@ -548,7 +552,7 @@ pub(crate) fn skin_plan(depth: f64, step_z: f64, s: &SkinSettings, stock_under: 
         through,
         stock,
         skin: to_fixed(stock - floor_d, 6).parse().unwrap_or(stock - floor_d),
-        passes: depth_passes_from(floor, step, 0.0),
+        passes: passes_by(floor, step, list),
         last: if s.cut { depth_passes_from(through, step, floor) } else { vec![] },
     })
 }
@@ -756,6 +760,9 @@ pub struct Shape {
     /// eigene Zustellung der Form in mm (None = Material-Profil oder Werkzeug)
     #[serde(default)]
     pub step_down: Option<f64>,
+    /// Zustellungen von Hand in mm, der Reihe nach; die letzte (= `step_down`) gilt bis zur Frästiefe. Leer = immer gleich
+    #[serde(default)]
+    pub step_list: Vec<f64>,
     /// Bahnabstand der Form als Anteil vom Fräser-Ø (Tasche, Planfräsen); None = wie immer
     #[serde(default)]
     pub step_over: Option<f64>,
@@ -1115,6 +1122,22 @@ fn rough_rings<'a>(paths: &'a [crate::vcarve::VPath], lz: f64, thin: bool, step_
         }
     }
     move |k| on[k]
+}
+
+/// Zustellungen von Hand: erst die Werte der Liste, der letzte wiederholt sich bis `target`. Ohne Liste wie immer
+pub(crate) fn passes_by(target: f64, step_z: f64, list: &[f64]) -> Vec<f64> {
+    let Some((last, first)) = list.split_last().filter(|_| target < 0.0) else { return depth_passes(target, step_z) };
+    let (mut z, mut out) = (0.0, vec![]);
+    for s in first {
+        z -= mx(0.05, *s);
+        if !(z > target + 0.001) {
+            out.push(target);
+            return out;
+        }
+        out.push(z);
+    }
+    out.extend(depth_passes_from(target, mx(0.05, *last), z));
+    out
 }
 
 /// `from` = Z, bei dem der Schnitt anfängt (0 = Oberseite)
@@ -2054,7 +2077,7 @@ impl Gen<'_> {
         }
         let z_tab = tab.map_or(f64::NEG_INFINITY, |t| self.skin_depth.unwrap_or(target) + t.h);
         let bottom = if z_tab < -0.001 { mx(target, z_tab) } else { target };
-        let levels = depth_passes(bottom, if o.down > 0.0 { mx(0.05, o.down) } else { self.step_z });
+        let levels = if o.down > 0.0 { depth_passes(bottom, mx(0.05, o.down)) } else { passes_by(bottom, self.step_z, &shape.step_list) };
         let cmd = if shape.mill_dir == "conventional" { "G2" } else { "G3" };
         let line = format!("{}\n", self.c("gc.trochoid", &[("w", f2(2.0 * (r + plan.rho))), ("s", f2(2.0 * r * o.step / 100.0))]));
         self.push(&line);
@@ -2464,9 +2487,12 @@ impl Gen<'_> {
         let passes = mx(1.0, (depth / step_z - 1e-9).ceil());
         let pt = |a: f64, c: f64| format!("X{} Y{}", n3(a), n3(c));
         let mut out = String::new();
+        // Zustellungen von Hand, sonst gleich große
+        let by_hand = if shape.step_list.is_empty() { vec![] } else { passes_by(-depth, step_z, &shape.step_list) };
+        let passes = if by_hand.is_empty() { passes } else { by_hand.len() as f64 };
         let mut k = 1.0;
         while k <= passes {
-            let z = -mn(depth, k * step_z);
+            let z = by_hand.get(k as usize - 1).copied().unwrap_or(-mn(depth, k * step_z));
             out += &format!("G0 Z{}\nG0 {}\nG1 Z{} F{}\n", n3(SAFE_Z), pt(a0, c0), n3(z), js_num(jsmath::js_round(self.plunge)));
             let mut i = 0.0;
             while i < rows {
@@ -3264,7 +3290,7 @@ fn order(job: &Job, mut idx: Vec<usize>, from: &mut P, turned: &mut HashSet<usiz
                 if let Some([a, b]) = sh.open_ends().filter(|_| sh.both_ways && k < all.len()) {
                     let (a, b) = (to_machine(a[0], a[1]), to_machine(b[0], b[1]));
                     // gerade Anzahl Zustellungen: der Fräser steht danach wieder am Anfang
-                    let even = depth_passes(sh.depth, step_down_of(job, sh)).len() % 2 == 0;
+                    let even = passes_by(sh.depth, step_down_of(job, sh), &sh.step_list).len() % 2 == 0;
                     return cutorder::Item { entry: a, exit: if even { a } else { b }, pts: vec![a, b], closed: false, free_start: even, reversible: !even };
                 }
                 // Rahmen der Form (shapeBounds); beim Bogen liefert ihn der Auftrag
@@ -3729,7 +3755,7 @@ pub fn generate_full(job: &Job) -> Result<Output, String> {
 
             form_counter += 1;
             g.n = form_counter;
-            g.passes = depth_passes(shape.depth, g.step_z);
+            g.passes = passes_by(shape.depth, g.step_z, &shape.step_list);
             let mode = shape.mode.as_str();
             // Schleppmesser: jede Kontur genau auf der Linie, alles andere (Tasche, Bohren, V-Carve …) geht damit nicht
             if let Some(knife) = g.tool.and_then(|t| t.knife) {
@@ -3752,7 +3778,7 @@ pub fn generate_full(job: &Job) -> Result<Output, String> {
             // nichts zu fräsen – die Form bleibt ganz
             g.skin_depth = None;
             let skin = match &shape.skin {
-                Some(set) => match skin_plan(shape.depth, g.step_z, set, shape.stock_under) {
+                Some(set) => match skin_plan_by(shape.depth, g.step_z, &shape.step_list, set, shape.stock_under) {
                     Skin::Plan(plan) => {
                         if set.h > mx(0.05, g.step_z.abs()) + 1e-9 {
                             g.w("gcw.skinThick", &[("n", form_counter.to_string()), ("h", js_num(set.h)), ("z", js_num(g.step_z))]);
@@ -4142,6 +4168,14 @@ mod tests {
         let near = |a: Vec<f64>, b: &[f64]| a.len() == b.len() && a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-9);
         // 0,380" Grenze, 0,010" Schlichtgang, eine Zustellung reicht
         assert!(near(v_passes(-9.652, 50.0, 0.254), &[-9.398, -9.652]));
+        // von Hand: der Reihe nach, der letzte Wert wiederholt sich; nie tiefer als die Frästiefe
+        assert!(near(passes_by(-6.0, 9.0, &[0.3, 2.0]), &[-0.3, -2.3, -4.3, -6.0]));
+        assert!(near(passes_by(-6.0, 9.0, &[1.0, 3.0, 0.5]), &[-1.0, -4.0, -4.5, -5.0, -5.5, -6.0]));
+        assert!(near(passes_by(-1.0, 9.0, &[0.4, 3.0, 0.5]), &[-0.4, -1.0]));
+        assert!(near(passes_by(-0.4, 9.0, &[0.4, 3.0]), &[-0.4]));
+        assert!(near(passes_by(-2.0, 9.0, &[2.0, 1.0]), &[-2.0]));
+        assert_eq!(passes_by(-2.5, 1.0, &[]), depth_passes(-2.5, 1.0));
+        assert_eq!(passes_by(0.0, 1.0, &[0.3, 1.0]), depth_passes(0.0, 1.0));
         assert!(near(v_passes(-2.0, 1.0, 0.3), &[-1.0, -1.7, -2.0]));
         // flacher als der Schlichtgang oder ohne: wie bisher
         assert!(near(v_passes(-0.2, 1.0, 0.3), &[-0.2]));

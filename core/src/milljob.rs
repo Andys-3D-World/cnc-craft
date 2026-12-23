@@ -398,17 +398,37 @@ pub(crate) fn step_cut(s: &Value, tool: Option<&Value>, mode: &str) -> (Option<f
         return (None, None);
     }
     let pos = |k: &str| numv(get(c, k)).filter(|v| v.is_finite() && *v > 0.0);
-    let down = pos("z").map(|z| {
-        let fl = tool.map_or(0.0, |t| numv(get(t, "fluteLen")).unwrap_or(0.0));
-        let z = js_max(0.05, js_min(100.0, z));
-        if fl > 0.0 && !CONE_TYPES.contains(&ty) { js_min(z, fl) } else { z }
-    });
+    // Zustellungen von Hand: danach gilt die letzte
+    let last = c.get("list").and_then(|l| l.as_array()).and_then(|l| numv(l.last())).filter(|v| v.is_finite() && *v > 0.0);
+    let down = last.or(pos("z")).map(|z| safe_down(z, tool));
     let over = match mode {
         "pocket" => pos("over").map(|p| js_max(5.0, js_min(STEP_OVER_POCKET, p)) / 100.0),
         "face" => pos("over").map(|p| js_max(5.0, js_min(STEP_OVER_FACE, p)) / 100.0),
         _ => None,
     };
     (down, over)
+}
+/// Zustellung in vernünftigen Grenzen: nie tiefer als die Schneide lang ist
+fn safe_down(z: f64, tool: Option<&Value>) -> f64 {
+    let fl = tool.map_or(0.0, |t| numv(get(t, "fluteLen")).unwrap_or(0.0));
+    let z = js_max(0.05, js_min(100.0, z));
+    if fl > 0.0 && !CONE_TYPES.contains(&tool.map_or("", type_of)) { js_min(z, fl) } else { z }
+}
+/// so viele Zustellungen von Hand nimmt eine Form höchstens
+pub(crate) const STEP_LIST_MAX: usize = 40;
+/// Bearbeitungen, bei denen die Tiefe je Durchgang von Hand geht
+pub(crate) fn takes_list(mode: &str) -> bool {
+    matches!(mode, "outside" | "inside" | "on-line" | "pocket" | "face")
+}
+/// ZUSTELLUNGEN VON HAND (`stepCut.list`, mm der Reihe nach, die letzte wiederholt sich): leer, wenn die Form keine hat,
+/// der Fräser ein anderer ist oder ein Wert nicht stimmt
+pub(crate) fn step_list(s: &Value, tool: Option<&Value>, mode: &str) -> Vec<f64> {
+    let Some(l) = get(s, "stepCut").and_then(|c| c.get("list")).and_then(|l| l.as_array()).filter(|l| (2..=STEP_LIST_MAX).contains(&l.len()) && takes_list(mode)) else { return vec![] };
+    if step_cut(s, tool, mode).0.is_none() {
+        return vec![];
+    }
+    let v: Vec<f64> = l.iter().filter_map(|x| numv(Some(x))).filter(|v| v.is_finite() && *v > 0.0).map(|v| safe_down(v, tool)).collect();
+    if v.len() == l.len() { v } else { vec![] }
 }
 /// größter Bahnabstand in % vom Ø: darüber bleiben in den Ecken einer Tasche Stege stehen (Ecke 90°: 2r ≥ √2·Abstand)
 pub(crate) const STEP_OVER_POCKET: f64 = 70.0;
@@ -973,6 +993,10 @@ pub fn run(a: &Value) -> Result<Value, String> {
         let (down, over) = step_cut(s, tool.map(|t| lib.t(t)), mode);
         if let Some(v) = down {
             o.insert("stepDown".into(), n(v, &mut ok));
+        }
+        let by_hand = step_list(s, tool.map(|t| lib.t(t)), mode);
+        if !by_hand.is_empty() {
+            o.insert("stepList".into(), json!(by_hand));
         }
         if let Some(v) = over {
             o.insert("stepOver".into(), n(v, &mut ok));
@@ -1571,6 +1595,30 @@ mod tests {
         // never deeper than the cutting edge is long
         let t = json!({ "type": "endmill", "diameter": 3, "fluteLen": 2 });
         assert_eq!(step_cut(&json!({ "stepCut": { "d": 3, "ty": "endmill", "z": 5 } }), Some(&t), "outside"), (Some(2.0), None));
+        // depths by hand: one after the other, the last one goes on to the full depth
+        let levels = |g: &str| {
+            let mut v: Vec<i64> = vec![];
+            for m in moves(g).iter().filter(|m| !m.0 && m.2[2] < 0.0 && m.1[2] == m.2[2]) {
+                let z = (m.2[2] * 1000.0).round() as i64;
+                if v.last() != Some(&z) {
+                    v.push(z);
+                }
+            }
+            v
+        };
+        let list = |l: Value, mode: &str| rect(json!({ "millingMode": mode, "stepCut": { "d": 3, "ty": "endmill", "list": l } }));
+        for mode in ["outside", "inside", "on-line", "pocket", "face"] {
+            assert_eq!(levels(&list(json!([0.3, 2]), mode)), [-300, -2300, -3000], "{mode}");
+            // one value, a wrong one or another cutter: like a plain step
+            assert_eq!(list(json!([1]), mode), rect(json!({ "millingMode": mode, "stepCut": { "d": 3, "ty": "endmill", "z": 1 } })), "{mode}");
+            assert_eq!(list(json!([0.3, "x", 1]), mode), list(json!([1]), mode), "{mode}");
+            assert_eq!(rect(json!({ "millingMode": mode, "stepCut": { "d": 6, "ty": "endmill", "list": [0.3, 2] } })), rect(json!({ "millingMode": mode })), "{mode}");
+        }
+        assert_eq!(step_list(&json!({ "stepCut": { "d": 3, "ty": "endmill", "list": [0.5, 5] } }), Some(&t), "pocket"), [0.5, 2.0]);
+        assert_eq!(step_list(&json!({ "stepCut": { "d": 3, "ty": "endmill", "list": [0.5, 5] } }), Some(&t), "vcarve"), Vec::<f64>::new());
+        // onion skin: the list ends on the skin, the last pass goes through
+        let skin = rect(json!({ "millingMode": "outside", "skinH": 0.4, "skinCut": true, "stepCut": { "d": 3, "ty": "endmill", "list": [0.3, 2] } }));
+        assert_eq!(levels(&skin), [-300, -2300, -2600, -3000]);
         // facing takes its stepover too
         let face = |c: Value| rect(json!({ "millingMode": "face", "millingDepth": -1, "stepCut": c }));
         assert!(mm(&face(json!({ "d": 3, "ty": "endmill", "over": 30 }))) > 1.6 * mm(&face(Value::Null)));

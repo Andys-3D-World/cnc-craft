@@ -784,7 +784,7 @@ fn tool_info(t: &Value, tx: &Texts) -> String {
 pub(crate) fn row<R>(ui: &mut egui::Ui, text: &str, tip: &str, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     rpsect::row(ui, text, tip, add)
 }
-fn field_id(name: &str) -> egui::Id {
+pub(crate) fn field_id(name: &str) -> egui::Id {
     egui::Id::unique(("rp-panel-field", name))
 }
 pub(crate) fn focused(ui: &egui::Ui, name: &str) -> bool {
