@@ -1,8 +1,9 @@
 //! FENSTER „RELIEF ZUSAMMENSETZEN“ (Rechnung und Speichern: reliefmix.rs)
 //! Links Fläche, Teile-Liste und die Werte des gewählten Teils, rechts die schattierte Fläche von oben (Teile mit der Maus
-//! schieben, an der Ecke größer ziehen) oder die 3D-Vorschau. „Weiter“ rechnet das volle Raster im Hintergrund und öffnet
+//! schieben, an der Ecke größer ziehen), der Pinsel zum Nacharbeiten (reliefbrushui.rs) oder die 3D-Vorschau. „Weiter“ rechnet das volle Raster im Hintergrund und öffnet
 //! das Fenster 3D-Fräsen wie beim einfachen Relief. Gespeichert wird im Projekt; es startet nichts an der Maschine.
 use crate::meshview::MeshView;
+use crate::reliefbrushui::Brush;
 use crate::reliefcam::{self as rc, Preset};
 use crate::reliefform::{self as rf, Kind};
 use crate::reliefmix::{self as rm, Cache, Gray, Mix, Mode, Part, Src};
@@ -28,10 +29,19 @@ enum Drag {
     Size(usize, [f64; 3]),
 }
 
+/// was rechts zu sehen ist
+#[derive(Clone, Copy, PartialEq)]
+enum Show {
+    Top,
+    Brush,
+    Three,
+}
+
 pub struct MixWin {
     m: Mix,
     sel: Option<usize>,
-    three: bool,
+    show: Show,
+    brush: Brush,
     cache: Cache,
     /// Stand der Vorschau: Text der Werte, Feld, flach
     prev: Option<(String, Option<(relief::HeightField, bool)>)>,
@@ -58,6 +68,16 @@ enum Act {
 /// Werte als Text, ohne die großen Bilder (nur Vergleich)
 fn key(m: &Mix) -> String {
     use std::fmt::Write;
+    let mut s = parts_key(m);
+    for q in &m.brush {
+        let _ = write!(s, "~{}", q.id);
+    }
+    s
+}
+
+/// dasselbe ohne die Pinselstriche
+fn parts_key(m: &Mix) -> String {
+    use std::fmt::Write;
     let mut s = format!("{} {} {} {}", m.w, m.h, m.base, m.detail);
     for p in &m.parts {
         let _ = write!(s, "|{} {} {} {:?} {:?}", p.name, p.src.kind(), p.src.at(), p.form, (p.on, p.mode, [p.x, p.y, p.w, p.h, p.rot, p.height, p.lift], [p.smooth, p.cutoff, p.fade, p.edge, p.band], p.mirror, p.keep, p.invert, &p.profile));
@@ -65,16 +85,16 @@ fn key(m: &Mix) -> String {
     s
 }
 
-/// schattiert wie beim Oberflächenmuster: Holzfarbe, Licht von links oben
-fn shaded(f: &relief::HeightField) -> ColorImage {
+/// schattiert wie beim Oberflächenmuster: Holzfarbe, Licht von links oben. `gain` = Neigungen stärker zeigen
+fn shaded(f: &relief::HeightField, gain: f64) -> ColorImage {
     let range = relief::field_range(f).max(1e-6);
     let (sx, sy) = (f.w / (f.nx - 1) as f64, f.h / (f.ny - 1) as f64);
     let at = |i: usize, j: usize| f.z[j.min(f.ny - 1) * f.nx + i.min(f.nx - 1)] as f64;
     let mut px = Vec::with_capacity(f.nx * f.ny);
     for j in (0..f.ny).rev() {
         for i in 0..f.nx {
-            let dx = (at(i + 1, j) - at(i.saturating_sub(1), j)) / (2.0 * sx);
-            let dy = (at(i, j + 1) - at(i, j.saturating_sub(1))) / (2.0 * sy);
+            let dx = (at(i + 1, j) - at(i.saturating_sub(1), j)) / (2.0 * sx) * gain;
+            let dy = (at(i, j + 1) - at(i, j.saturating_sub(1))) / (2.0 * sy) * gain;
             let light = ((dx - dy + 1.4) / ((dx * dx + dy * dy + 1.0).sqrt() * 1.99)).clamp(0.0, 1.0);
             let k = 0.35 + 0.65 * light * (0.7 + 0.3 * (1.0 + at(i, j) / range));
             px.push(Color32::from_rgb((222.0 * k) as u8, (178.0 * k) as u8, (124.0 * k) as u8));
@@ -88,9 +108,10 @@ impl MixWin {
         let (m, lost) = stored.and_then(rm::load).unwrap_or_default();
         let w = MixWin {
             saved: key(&m),
+            brush: Brush::new(&m),
             sel: (!m.parts.is_empty()).then(|| m.parts.len() - 1),
             m,
-            three: false,
+            show: Show::Top,
             cache: Cache::default(),
             prev: None,
             tex: None,
@@ -132,12 +153,22 @@ impl MixWin {
     }
 
     fn preview(&mut self, ctx: &egui::Context) {
-        let k = key(&self.m);
-        if self.prev.as_ref().is_some_and(|p| p.0 == k) {
+        let brush = self.show == Show::Brush;
+        let mut k = key(&self.m);
+        if brush {
+            k.push('#');
+        }
+        if !(brush && self.brush.take_fresh()) && self.prev.as_ref().is_some_and(|p| p.0 == k) {
             return;
         }
-        let r = rm::build(&self.m, rc::PREVIEW_CELLS, &mut self.cache).map(|d| (d.field, d.flat));
-        self.tex = r.as_ref().map(|(f, _)| ctx.load_texture("relief-mix", shaded(f), TextureOptions::LINEAR));
+        // beim Malen feiner und mit kräftigerem Schatten, damit man kleine Unebenheiten sieht
+        let r = if brush { self.brush.field(&self.m, &parts_key(&self.m), &mut self.cache) } else { rm::build(&self.m, rc::PREVIEW_CELLS, &mut self.cache) };
+        let r = r.map(|d| (d.field, d.flat));
+        let img = r.as_ref().map(|(f, _)| shaded(f, if brush { 2.0 } else { 1.0 }));
+        match (img, &mut self.tex) {
+            (Some(i), Some(t)) => t.set(i, TextureOptions::LINEAR),
+            (i, t) => *t = i.map(|i| ctx.load_texture("relief-mix", i, TextureOptions::LINEAR)),
+        }
         self.scene = None;
         self.prev = Some((k, r));
     }
@@ -160,7 +191,7 @@ impl MixWin {
         let mut act = Act::None;
         let mut open = true;
         let busy = self.busy.is_some();
-        theme::window(tx.t("rmx.title")).id(egui::Id::unique("relief-mix")).open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
+        let win = theme::window(tx.t("rmx.title")).id(egui::Id::unique("relief-mix")).open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
             ui.set_width(330.0 + 14.0 + STAGE.x);
             ui.add(egui::Label::new(RichText::new(tx.t("rmx.hint")).color(MUTED)).wrap());
             ui.add_space(6.0);
@@ -169,7 +200,11 @@ impl MixWin {
                     ui.set_width(330.0);
                     ui.add_enabled_ui(!busy, |ui| egui::ScrollArea::vertical().max_height(520.0).show(ui, |ui| {
                         ui.set_width(316.0);
-                        self.left(ui, tx, n_sel, &mut act);
+                        if self.show == Show::Brush {
+                            self.brush.panel(ui, tx, &mut self.m, self.note.as_deref());
+                        } else {
+                            self.left(ui, tx, n_sel, &mut act);
+                        }
                     }));
                 });
                 ui.add_space(14.0);
@@ -185,8 +220,12 @@ impl MixWin {
                 act = Act::Next;
             }
         });
+        self.brush.over = win.is_some_and(|w| ctx.input(|i| i.pointer.latest_pos()).is_some_and(|p| w.response.rect.contains(p)));
         if !open {
             act = Act::Close;
+        }
+        if !matches!(act, Act::None) {
+            self.brush.release(&mut self.m);
         }
         act
     }
@@ -298,17 +337,33 @@ impl MixWin {
     }
 
     fn stage(&mut self, ui: &mut egui::Ui, tx: &Texts, busy: bool) {
-        if let Some(k) = crate::pagelook::segmented_pad(ui, &[(tx.t("rmx.top"), !self.three), ("3D".into(), self.three)], 14.0, 26.0) {
-            self.three = k == 1;
-        }
+        let views = [(Show::Top, tx.t("rmx.top")), (Show::Brush, tx.t("rbr.brush")), (Show::Three, "3D".into())];
+        ui.horizontal(|ui| {
+            let items: Vec<(String, bool)> = views.iter().map(|(v, t)| (t.clone(), self.show == *v)).collect();
+            if let Some(k) = crate::pagelook::segmented_pad(ui, &items, 14.0, 26.0).filter(|_| !busy) {
+                self.brush.release(&mut self.m);
+                self.show = views[k].0;
+            }
+            if self.show == Show::Brush && self.brush.zoomed() && ui.button(tx.t("cm.zoomFit")).clicked() {
+                self.brush.fit();
+            }
+        });
         ui.add_space(6.0);
-        if self.three {
+        if self.show == Show::Three {
             if self.scene.is_none() {
                 let (base, mat) = (self.m.base, self.mat.clone());
                 self.scene = Some(self.field().map(|(f, _)| relief_scene(f, relief::field_range(f) + base, &mat)).unwrap_or_default());
             }
             let items = self.scene.as_ref().map(|s| s.items()).unwrap_or_default();
             self.view.ui(ui, STAGE, &items, &[]);
+        } else if self.show == Show::Brush {
+            let f = self.prev.as_ref().and_then(|p| p.1.as_ref()).map(|(f, _)| (f, relief::field_range(f)));
+            let n = self.m.brush.len();
+            if self.brush.stage(ui, tx, &mut self.m, STAGE, busy, self.tex.as_ref(), f) {
+                self.note = Some(tx.t("rbr.full"));
+            } else if self.m.brush.len() != n {
+                self.note = None;
+            }
         } else {
             self.top(ui, busy);
         }
@@ -323,6 +378,7 @@ impl MixWin {
                     ui.label(RichText::new(tx.t("rmx.flat")).color(WARNING));
                 }
             }
+            None if self.show == Show::Brush => drop(ui.label(RichText::new(tx.t("rbr.empty")).color(MUTED))),
             None if !self.m.parts.is_empty() => drop(ui.label(RichText::new(tx.t("rmx.flat")).color(WARNING))),
             None => drop(ui.label(RichText::new(tx.t("rmx.dragHint")).color(MUTED))),
         }
@@ -578,6 +634,37 @@ impl App {
         self.iw.mix.as_mut().is_some_and(|w| w.add(p, &self.tx))
     }
 
+    /// Knopf „Mit dem Pinsel nacharbeiten“ im Relief-Fenster: das Relief wird ein Teil, der Pinsel liegt bereit. Ist die
+    /// Zusammenstellung noch leer, bekommt sie Maße und Material vom Relief
+    pub(crate) fn mix_brush(&mut self, name: &str, f: &relief::HeightField, base: f64, detail: &str) -> bool {
+        if !self.mix_open() {
+            return false;
+        }
+        let Some(w) = &mut self.iw.mix else { return false };
+        let empty = w.m.is_empty();
+        if empty {
+            (w.m.w, w.m.h) = (f.w.clamp(rm::SIZE.0, rm::SIZE.1), f.h.clamp(rm::SIZE.0, rm::SIZE.1));
+            w.m.base = base.clamp(0.0, 500.0);
+            w.m.detail = detail.into();
+            w.brush = Brush::new(&w.m);
+        }
+        if !self.mix_take(name, f) {
+            return false;
+        }
+        if let Some(w) = &mut self.iw.mix {
+            w.show = Show::Brush;
+            w.note = (!empty).then(|| self.tx.t("rbr.joined"));
+        }
+        true
+    }
+
+    /// Strg+Z und Strg+Y, solange der Pinsel offen ist und die Maus über dem Fenster steht. false = nicht von hier
+    pub(crate) fn mix_step(&mut self, back: bool) -> bool {
+        let Some(w) = self.iw.mix.as_mut().filter(|w| w.show == Show::Brush && w.brush.over && w.busy.is_none()) else { return false };
+        w.brush.step(&mut w.m, back);
+        true
+    }
+
     fn mix_files(&mut self, w: &mut MixWin) {
         let image: Vec<String> = crate::import::dialog_exts(&crate::import::IMAGE);
         // STEP rechnet lange und im Hintergrund: geht über das Import-Fenster und „Als Teil übernehmen“
@@ -685,7 +772,7 @@ impl App {
             return;
         }
         w.saved = k;
-        if w.m.parts.is_empty() {
+        if w.m.is_empty() {
             self.project.data.shift_remove(rm::KEY);
         } else {
             self.project.data.insert(rm::KEY.into(), rm::save(&w.m));
@@ -722,7 +809,14 @@ impl App {
                 }
             }
         }
-        w.three = s["three"] == true;
+        w.show = if s["three"] == true { Show::Three } else if s["brush"].is_object() { Show::Brush } else { Show::Top };
+        if let Some(t) = crate::reliefbrush::TOOLS.iter().find(|t| s["brush"]["tool"] == t.1) {
+            w.brush.tool = t.0;
+        }
+        w.brush.d = s["brush"]["d"].as_f64().unwrap_or(w.brush.d);
+        if let (Some(x), Some(y)) = (s["brush"]["at"][0].as_f64(), s["brush"]["at"][1].as_f64()) {
+            w.brush.look = Some([x, y]);
+        }
         w.sel = s["sel"].as_u64().map(|i| i as usize).or(w.sel);
         if s["next"] == true {
             w.start(&egui::Context::default());
@@ -800,13 +894,13 @@ mod tests {
         let tx = Texts::new("de");
         let mut w = win();
         w.add(Part::new("a".into(), Src::Frame, 150.0, 100.0), &tx);
-        for three in [false, true] {
-            w.three = three;
+        for show in [Show::Top, Show::Brush, Show::Three] {
+            w.show = show;
             for _ in 0..2 {
                 ctx.run_ui(Default::default(), |ui| drop(w.ui(&ui.ctx().clone(), &tx, 0))).textures_delta.clear();
             }
         }
         assert!(w.field().is_some_and(|f| !f.1) && w.scene.is_some());
-        assert_eq!(shaded(&w.field().unwrap().0).pixels().len(), w.field().unwrap().0.z.len());
+        assert_eq!(shaded(&w.field().unwrap().0, 1.0).pixels().len(), w.field().unwrap().0.z.len());
     }
 }

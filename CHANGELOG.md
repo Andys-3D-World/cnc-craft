@@ -2,6 +2,9 @@
 
 ## Next version (unreleased)
 
+**New**
+- **Rework a relief with the brush.** "Compose a relief" has a new view "Brush": add and remove material, smooth, flatten, smudge or bring back the original by painting with the mouse. Width, soft edge and height per stroke are set in mm, so one pass gives exactly the height you entered. Holding Shift smooths with any tool, the mouse wheel zooms, the right button moves the view, and the height under the mouse is shown. "Limit the height" keeps the material thickness. The strokes lie on top of all parts, are saved with the project and calculated again at full detail for milling; every stroke can be undone, also after opening the project again. "Rework with the brush" in the relief window brings a relief from a picture, from shapes or from a 3D model there with one click, and an empty surface can be shaped from scratch. The manual has a section about it. Not milled on a real machine yet.
+
 **Improved**
 - **Faster in several places.** Milling paths around shapes with very many short lines (traced pictures, imported outlines) are calculated 3 to 7 times faster, with exactly the same G-code. The window "Common bits", pictures engraved inside a shape, and "Slow down in curves" with long moves need much less computing time too.
 - **Texts checked in all 7 languages.** About 600 texts are corrected: spelling, wrong or half translated words, and help texts that named a button differently from the button itself. French now speaks to you the same way everywhere ("vous").

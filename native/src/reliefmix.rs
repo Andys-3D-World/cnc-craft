@@ -6,8 +6,10 @@
 //!  - `Add`: kommt oben drauf und folgt der Wölbung darunter
 //!  - `Max`: verschmilzt, der höhere Punkt gewinnt
 //!  - `Cut`: wird eingegraben
-//! Außerhalb eines Teils (Höhe 0) ändert es nie etwas. Gespeichert wird die Zusammenstellung im Projekt (`KEY`).
+//! Außerhalb eines Teils (Höhe 0) ändert es nie etwas. Zum Schluss kommen die Pinselstriche darauf (reliefbrush.rs).
+//! Gespeichert wird die Zusammenstellung im Projekt (`KEY`).
 use crate::relief::{self, HeightField, ImageReliefOpts, VPt, VectorReliefOpts};
+use crate::reliefbrush::{self as rb, Area, Stroke};
 use crate::reliefform::{self as rf, Form};
 use base64::Engine;
 use serde_json::{json, Map, Value};
@@ -240,11 +242,20 @@ pub struct Mix {
     pub base: f64,
     pub detail: String,
     pub parts: Vec<Part>,
+    /// Pinselstriche, in mm ab links unten; sie bleiben an ihrer Stelle, wenn sich ein Teil ändert
+    pub brush: Vec<Arc<Stroke>>,
+}
+
+impl Mix {
+    /// nichts, was man speichern müsste
+    pub fn is_empty(&self) -> bool {
+        self.parts.is_empty() && self.brush.is_empty()
+    }
 }
 
 impl Default for Mix {
     fn default() -> Self {
-        Mix { w: 150.0, h: 100.0, base: 3.0, detail: "mid".into(), parts: vec![] }
+        Mix { w: 150.0, h: 100.0, base: 3.0, detail: "mid".into(), parts: vec![], brush: vec![] }
     }
 }
 
@@ -352,8 +363,23 @@ impl Field {
     }
 }
 
-/// Alles zusammenrechnen, `long` Zellen auf der längsten Seite. None = kein Teil trägt etwas bei
+/// Alles zusammenrechnen, `long` Zellen auf der längsten Seite. None = kein Teil und kein Strich trägt etwas bei
 pub fn build(m: &Mix, long: f64, cache: &mut Cache) -> Option<Done> {
+    let (a, z) = ground(m, long, cache);
+    done(a, rb::apply(z, a, &m.brush))
+}
+
+/// Oberkante auf 0
+pub fn done(a: Area, mut z: Vec<f32>) -> Option<Done> {
+    if z.iter().all(|v| *v == 0.0) {
+        return None;
+    }
+    let flat = relief::normalize_top(&mut z);
+    Some(Done { field: HeightField { nx: a.nx, ny: a.ny, w: a.w, h: a.h, z }, flat })
+}
+
+/// Nur die Teile, ohne Pinsel: 0 = Grundfläche
+pub fn ground(m: &Mix, long: f64, cache: &mut Cache) -> (Area, Vec<f32>) {
     let (nx, ny) = relief::grid_for(m.w, m.h, long);
     let (dx, dy) = (m.w / (nx - 1) as f64, m.h / (ny - 1) as f64);
     let cell = dx.max(dy);
@@ -386,12 +412,7 @@ pub fn build(m: &Mix, long: f64, cache: &mut Cache) -> Option<Done> {
         }
     }
     cache.0 = fresh;
-    if z.iter().all(|v| *v == 0.0) {
-        return None;
-    }
-    let mut z: Vec<f32> = z.into_iter().map(|v| v as f32).collect();
-    let flat = relief::normalize_top(&mut z);
-    Some(Done { field: HeightField { nx, ny, w: m.w, h: m.h, z }, flat })
+    (Area { nx, ny, w: m.w, h: m.h }, z.into_iter().map(|v| v as f32).collect())
 }
 
 /// Welches Teil liegt an dieser Stelle? Das oberste zuerst
@@ -431,7 +452,11 @@ pub fn save(m: &Mix) -> Value {
             o
         })
         .collect();
-    json!({ "w": m.w, "h": m.h, "base": m.base, "detail": m.detail, "parts": parts })
+    let mut o = json!({ "w": m.w, "h": m.h, "base": m.base, "detail": m.detail, "parts": parts });
+    if !m.brush.is_empty() {
+        o["brush"] = rb::save(&m.brush);
+    }
+    o
 }
 
 /// Aus einer Projektdatei: alles geprüft und in Grenzen; ein kaputtes Teil fällt weg. Dazu, wie viele das waren
@@ -445,7 +470,10 @@ pub fn load(v: &Value) -> Option<(Mix, usize)> {
         base: num(o, "base", d.base, (0.0, 500.0)),
         detail: o.get("detail").and_then(Value::as_str).filter(|k| crate::reliefcam::detail_cells(k).is_some()).unwrap_or("mid").into(),
         parts: vec![],
+        brush: vec![],
     };
+    let (brush, gone) = rb::load(o.get("brush"), m.w.max(m.h));
+    m.brush = brush;
     let list = o.get("parts").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
     for q in list.iter().filter_map(Value::as_object) {
         if m.parts.len() >= MAX_PARTS {
@@ -495,7 +523,7 @@ pub fn load(v: &Value) -> Option<(Mix, usize)> {
         }
         m.parts.push(p);
     }
-    let lost = list.len() - m.parts.len();
+    let lost = list.len() - m.parts.len() + gone;
     Some((m, lost))
 }
 
@@ -680,6 +708,40 @@ mod tests {
         let text = save(&m).to_string();
         let (n, lost) = load(&serde_json::from_str(&text).unwrap()).unwrap();
         assert_eq!((lost, &n.parts[1].form, save(&n).to_string()), (0, &m.parts[1].form, text));
+    }
+
+    #[test]
+    fn brush_strokes_come_last_and_are_saved() {
+        let mut m = mix(vec![plate(60.0, 60.0, 4.0, Mode::Add)]);
+        let mut s = Stroke::new(rb::Tool::Raise, 5.0, 0.5, 2.0, false);
+        s.push([10.0, 50.0]);
+        s.push([90.0, 50.0]);
+        m.brush.push(Arc::new(s));
+        near(at(&m, 50.0, 50.0), 6.0);
+        near(at(&m, 10.0 + 5.0, 50.0), 2.0);
+        near(at(&m, 50.0, 70.0), 4.0);
+        let text = save(&m).to_string();
+        let (n, lost) = load(&serde_json::from_str(&text).unwrap()).unwrap();
+        assert_eq!((lost, save(&n).to_string()), (0, text));
+        // nur gemalt, ohne ein einziges Teil
+        m.parts.clear();
+        near(at(&m, 50.0, 50.0), 2.0);
+        assert!(!m.is_empty() && save(&Mix::default()).get("brush").is_none());
+    }
+
+    /// ein Teil, genau so groß wie die Fläche, reicht bis an alle vier Ränder
+    #[test]
+    fn a_part_as_big_as_the_area_reaches_the_edge() {
+        for (w, h) in [(100.0, 100.0), (123.45, 77.7), (300.0, 100.3), (99.99, 33.33)] {
+            let mut p = Part::new("b".into(), Src::Gray(Gray::new((0..400).map(|i| if i == 210 { 0.0 } else { 1.0 }).collect(), 20, 20, true).unwrap()), w, h);
+            (p.x, p.y, p.height, p.smooth) = (w / 2.0, h / 2.0, 5.0, 0.0);
+            let m = Mix { w, h, parts: vec![p], ..Mix::default() };
+            for long in [240.0, 480.0, 600.0, 1000.0] {
+                let f = build(&m, long, &mut Cache::default()).unwrap().field;
+                let edge = (0..f.nx).flat_map(|i| [i, (f.ny - 1) * f.nx + i]).chain((0..f.ny).flat_map(|j| [j * f.nx, j * f.nx + f.nx - 1]));
+                assert!(edge.into_iter().all(|k| f.z[k] > -0.01), "{w} x {h}, {long}");
+            }
+        }
     }
 
     #[test]

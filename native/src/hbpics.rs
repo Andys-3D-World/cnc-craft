@@ -68,6 +68,7 @@ static PICS: &[(&str, Pic)] = &[
     ("laserkinds", Pic::Art(136.0, include_str!("hbart/laserkinds.svg"), &[(80.0, 116.0, "laser.mode.line"), (240.0, 116.0, "laser.mode.fill"), (400.0, 116.0, "laser.mode.fill+line"), (560.0, 116.0, "eng.title")])),
     ("rough", Pic::Art(164.0, include_str!("hbart/rough.svg"), &[(160.0, 144.0, "c3d.rough"), (480.0, 144.0, "c3d.finish")])),
     ("reliefmix", Pic::Art(150.0, include_str!("hbart/reliefmix.svg"), &[(106.7, 130.0, "rmx.mode.add"), (320.0, 130.0, "rmx.mode.max"), (533.3, 130.0, "rmx.mode.cut")])),
+    ("reliefbrush", Pic::Art(116.0, include_str!("hbart/reliefbrush.svg"), &[(53.3, 100.0, "rbr.raise"), (160.0, 100.0, "rbr.lower"), (266.7, 100.0, "rbr.smooth"), (373.3, 100.0, "rbr.level"), (480.0, 100.0, "rbr.smudge"), (586.7, 100.0, "rbr.reset")])),
     ("formlines", Pic::Art(150.0, include_str!("hbart/formlines.svg"), &[(80.0, 134.0, "rmx.f.railName"), (240.0, 134.0, "rmx.f.twoName"), (400.0, 134.0, "rmx.f.columnName"), (560.0, 134.0, "rmx.f.bowlName")])),
     ("millaser", Pic::Art(150.0, include_str!("hbart/millaser.svg"), &[(150.0, 134.0, "lst.step1"), (490.0, 134.0, "lst.step2")])),
     ("twosided", Pic::Art(150.0, include_str!("hbart/twosided.svg"), &[(108.0, 130.0, "two.front"), (532.0, 130.0, "two.back")])),

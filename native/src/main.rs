@@ -495,6 +495,8 @@ mod photovcarve;
 mod facing;
 mod photocalc;
 mod photowin;
+mod reliefbrush;
+mod reliefbrushui;
 mod reliefcam;
 mod reliefform;
 mod reliefmix;

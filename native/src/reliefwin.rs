@@ -214,6 +214,9 @@ impl ReliefWin {
                 if crate::pagelook::button(ui, &tx.t("rmx.take"), false, false, !busy && w.prev.as_ref().is_some_and(|p| !p.2)).on_hover_text(tx.t("rmx.takeTip")).clicked() {
                     act = Act::Take;
                 }
+                if crate::pagelook::button(ui, &tx.t("rbr.open"), false, false, !busy && w.prev.as_ref().is_some_and(|p| !p.2)).on_hover_text(tx.t("rbr.openTip")).clicked() {
+                    act = Act::Brush;
+                }
             });
             if c {
                 act = Act::Close;
@@ -241,6 +244,8 @@ enum Act {
     Next,
     /// als Teil in „Relief zusammensetzen“
     Take,
+    /// dasselbe, und dort gleich zum Pinsel
+    Brush,
 }
 
 impl App {
@@ -283,10 +288,14 @@ impl App {
         match act {
             // eine laufende Rechnung endet von selbst, ihr Ergebnis verfällt mit dem Fenster
             Act::Close => return w.keep(),
-            Act::Take => {
+            Act::Take | Act::Brush => {
                 // das volle Raster, wie es hier steht (Bild höchstens reliefmix::SIDE Punkte)
                 if let Some(b) = rc::build(&w.o, &w.src, w.o.cells(), false) {
-                    if self.mix_take(&w.name, &b.field) {
+                    let done = match act {
+                        Act::Brush => self.mix_brush(&w.name, &b.field, w.o.n("base"), &w.o.s("detail")),
+                        _ => self.mix_take(&w.name, &b.field),
+                    };
+                    if done {
                         return w.keep();
                     }
                 }
