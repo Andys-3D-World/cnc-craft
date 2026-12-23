@@ -4153,6 +4153,8 @@
   "wr.s.pu.sp.3": "Meet bij M3 S (maximaal toerental) de spanning op „10V” en stel die met de draaiknop rechtsboven (nr. ③) precies op 10 V af.",
   "wr.s.pu.sp.4": "Regelaar met RS485 (Modbus, bijv. YL620, Huanyang): A/B aan de aparte klem „RS485” (galvanisch gescheiden, IO12/IO11). De 0–10-V-klem is dan niet nodig.",
   "wr.n.pu.sp": "Een eenvoudige freesmotor (230 V) heeft een vermogensrelais of relais-stopcontact nodig – bijv. met de spoel aan een MOSFET-uitgang. Nooit 230 V op het board.",
+  "wr.n.pu.io4": "IO4 kan maar één taak hebben: in de test-YAML van PiBot is IO4 de nevel (M7). Zet „coolant/mist_pin” op NO_PIN voordat IO4 het relais schakelt. Anders meldt het board een fout in config.yaml, of M7 schakelt het relais in. Nevel werkt dan niet meer via MOS4.",
+  "wr.n.jp.io2": "gpio.2 kan maar één taak hebben: hier schakelt hij het relais. Staat hij in je config.yaml nog als koelmiddel (M8), zet dan „coolant/flood_pin” op NO_PIN. Anders meldt het board een fout in config.yaml, of M8 schakelt het relais in.",
   "wr.p.pu.vfd": "Pas „speed_map” aan de toerentallen aan die de regelaar bij 0 en 10 V draait. PWM-spindels (5 V) gaan naar „PWM 5V” IO45.",
   "wr.s.pu.pl.1": "Het board heeft geen relais: een 24-V-relais met de spoel aan „MOS4” (+ aan Vmot, − aan io4−), de startcontacten van de plasmasnijder aan NO en COM van het relais. In de YAML een „relay”-spindel met „output_pin: gpio.4” (haal dan nevel M7 op IO4 weg).",
   "wr.n.pu.pl": "De MOSFET-uitgangen kunnen hooguit 500 mA – genoeg voor een relaisspoel. Vrijloopdiodes zitten er al op.",

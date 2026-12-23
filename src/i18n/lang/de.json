@@ -4329,6 +4329,8 @@
   "wr.s.pu.sp.3": "Mit M3 S (Höchstdrehzahl) die Spannung an „10V“ messen und mit dem Drehregler oben rechts (Nr. ③) genau auf 10 V stellen.",
   "wr.s.pu.sp.4": "Umrichter mit RS485 (Modbus, z. B. YL620, Huanyang): A/B an die getrennte Klemme „RS485“ (galvanisch getrennt, IO12/IO11). Dann braucht es die 0–10-V-Klemme nicht.",
   "wr.n.pu.sp": "Ein einfacher Fräsmotor (230 V) braucht ein Leistungsrelais oder eine Relais-Steckdose – z. B. mit der Spule an einem MOSFET-Ausgang. Nie 230 V an das Board.",
+  "wr.n.pu.io4": "IO4 darf nur eine Aufgabe haben: In der Test-YAML von PiBot ist IO4 der Nebel (M7). Stell „coolant/mist_pin“ auf NO_PIN, bevor IO4 das Relais schaltet. Sonst meldet das Board einen Fehler in der config.yaml, oder M7 schaltet das Relais ein. Nebel geht dann nicht mehr über MOS4.",
+  "wr.n.jp.io2": "gpio.2 darf nur eine Aufgabe haben: Hier schaltet er das Relais. Steht er in deiner config.yaml noch als Kühlung (M8), stell „coolant/flood_pin“ auf NO_PIN. Sonst meldet das Board einen Fehler in der config.yaml, oder M8 schaltet das Relais ein.",
   "wr.p.pu.vfd": "„speed_map“ an die Drehzahlen anpassen, die der Umrichter bei 0 und 10 V fährt. PWM-Spindeln (5 V) gehen an „PWM 5V“ IO45.",
   "wr.s.pu.pl.1": "Das Board hat kein Relais: ein 24-V-Relais mit der Spule an „MOS4“ (+ an Vmot, − an io4−), die Start-Kontakte des Plasmageräts an NO und COM des Relais. In der YAML eine „relay“-Spindel mit „output_pin: gpio.4“ (Nebel M7 auf IO4 dann entfernen).",
   "wr.n.pu.pl": "Die MOSFET-Ausgänge schaffen höchstens 500 mA – für eine Relais-Spule reicht das. Freilaufdioden sind schon eingebaut.",

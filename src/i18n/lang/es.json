@@ -4153,6 +4153,8 @@
   "wr.s.pu.sp.3": "Con M3 S (velocidad máxima) mide la tensión en «10V» y ajústala a 10 V exactos con el potenciómetro de arriba a la derecha (n.º ③).",
   "wr.s.pu.sp.4": "Variador con RS485 (Modbus, p. ej. YL620, Huanyang): A/B al borne separado «RS485» (aislado galvánicamente, IO12/IO11). Entonces no hace falta el borne 0–10 V.",
   "wr.n.pu.sp": "Un motor de fresadora sencillo (230 V) necesita un relé de potencia o un enchufe con relé – p. ej. con la bobina en una salida MOSFET. Nunca 230 V en la placa.",
+  "wr.n.pu.io4": "IO4 solo puede tener una función: en el YAML de prueba de PiBot, IO4 es la niebla (M7). Pon «coolant/mist_pin» en NO_PIN antes de que IO4 active el relé. Si no, la placa avisa de un error en config.yaml, o M7 conecta el relé. La niebla ya no estará disponible en MOS4.",
+  "wr.n.jp.io2": "gpio.2 solo puede tener una función: aquí activa el relé. Si tu config.yaml todavía lo usa para el refrigerante (M8), pon «coolant/flood_pin» en NO_PIN. Si no, la placa avisa de un error en config.yaml, o M8 conecta el relé.",
   "wr.p.pu.vfd": "Ajusta «speed_map» a las velocidades del variador a 0 y 10 V. Los husillos PWM (5 V) van a «PWM 5V» IO45.",
   "wr.s.pu.pl.1": "La placa no tiene relé: un relé de 24 V con la bobina en «MOS4» (+ a Vmot, − a io4−), los contactos de arranque del plasma a NO y COM del relé. En el YAML un husillo «relay» con «output_pin: gpio.4» (quita entonces la niebla M7 en IO4).",
   "wr.n.pu.pl": "Las salidas MOSFET aguantan como máximo 500 mA – suficiente para una bobina de relé. Los diodos de libre circulación ya están montados.",

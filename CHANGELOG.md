@@ -19,6 +19,7 @@
 - **Text:** correcting the wording keeps the tool, the layer and the depth. Bent text selected together with its copy no longer loses the copy, and it can still be changed after its first letter was deleted.
 - **Insert project, copy and paste:** the steps of a 3D body point to the new shapes instead of the old ones. Pasted generator parts belong to a run of their own, like duplicated ones. The back side of a two-sided bed comes along to the right place, and is left out with a message if the bed here is not set up for two sides; before, its shapes were there but invisible.
 - **Damaged files no longer stop the program.** DXF, HPGL and STL files and G-code with impossible numbers made the program hang or crash; they are now skipped or refused with a message. Found by feeding every import with tens of thousands of deliberately broken files.
+- **Wiring plans for the VEVOR inverter and the lathe motor:** on the PiBot V5.88 Ultra the relay output IO4 is also mist (M7) in PiBot's test YAML, and on the Jackpot gpio.2 is also flood (M8). The plans now say so and list the setting that frees the pin. On the PiBot V4.96 Pro they now mention jumper no. 13. Not tested on a real inverter.
 - Watched folder: after a network drive was gone for a moment, old files are no longer reported as new. An update download that gets stuck ends with a message after a minute.
 
 ## 0.6.8 Beta

@@ -4153,6 +4153,8 @@
   "wr.s.pu.sp.3": "Przy M3 S (maks. obroty) zmierz napięcie na „10V” i ustaw je dokładnie na 10 V potencjometrem w prawym górnym rogu (nr ③).",
   "wr.s.pu.sp.4": "Falownik z RS485 (Modbus, np. YL620, Huanyang): A/B do osobnego złącza „RS485” (izolowane galwanicznie, IO12/IO11). Złącze 0–10 V nie jest wtedy potrzebne.",
   "wr.n.pu.sp": "Prosty silnik frezarki (230 V) wymaga przekaźnika mocy lub gniazda z przekaźnikiem – np. z cewką na wyjściu MOSFET. Nigdy 230 V na płytkę.",
+  "wr.n.pu.io4": "IO4 może mieć tylko jedno zadanie: w testowym pliku YAML od PiBot IO4 to mgła (M7). Ustaw „coolant/mist_pin” na NO_PIN, zanim IO4 będzie sterować przekaźnikiem. W przeciwnym razie płytka zgłosi błąd w config.yaml albo M7 włączy przekaźnik. Mgła nie będzie wtedy dostępna na MOS4.",
+  "wr.n.jp.io2": "gpio.2 może mieć tylko jedno zadanie: tutaj steruje przekaźnikiem. Jeśli w Twoim config.yaml nadal służy do chłodziwa (M8), ustaw „coolant/flood_pin” na NO_PIN. W przeciwnym razie płytka zgłosi błąd w config.yaml albo M8 włączy przekaźnik.",
   "wr.p.pu.vfd": "Dopasuj „speed_map” do obrotów falownika przy 0 i 10 V. Wrzeciona PWM (5 V) podłącz do „PWM 5V” IO45.",
   "wr.s.pu.pl.1": "Płytka nie ma przekaźnika: przekaźnik 24 V z cewką na „MOS4” (+ do Vmot, − do io4−), styki startowe plazmy do NO i COM przekaźnika. W YAML wrzeciono „relay” z „output_pin: gpio.4” (usuń wtedy mgłę M7 na IO4).",
   "wr.n.pu.pl": "Wyjścia MOSFET wytrzymują najwyżej 500 mA – wystarczy na cewkę przekaźnika. Diody gaszące są już zamontowane.",

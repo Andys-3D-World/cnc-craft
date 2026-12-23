@@ -4153,6 +4153,8 @@
   "wr.s.pu.sp.3": "Con M3 S (velocità massima) misura la tensione su «10V» e regolala a 10 V esatti con il trimmer in alto a destra (n. ③).",
   "wr.s.pu.sp.4": "Inverter con RS485 (Modbus, p. es. YL620, Huanyang): A/B al morsetto separato «RS485» (isolato galvanicamente, IO12/IO11). Il morsetto 0–10 V allora non serve.",
   "wr.n.pu.sp": "Un semplice motore da fresatrice (230 V) richiede un relè di potenza o una presa a relè – p. es. con la bobina su un'uscita MOSFET. Mai 230 V sulla scheda.",
+  "wr.n.pu.io4": "IO4 può avere una sola funzione: nello YAML di prova di PiBot, IO4 è la nebbia (M7). Imposta «coolant/mist_pin» su NO_PIN prima che IO4 comandi il relè. Altrimenti la scheda segnala un errore in config.yaml, oppure M7 attiva il relè. La nebbia non è più disponibile su MOS4.",
+  "wr.n.jp.io2": "gpio.2 può avere una sola funzione: qui comanda il relè. Se la tua config.yaml lo usa ancora per il refrigerante (M8), imposta «coolant/flood_pin» su NO_PIN. Altrimenti la scheda segnala un errore in config.yaml, oppure M8 attiva il relè.",
   "wr.p.pu.vfd": "Adatta «speed_map» alle velocità dell'inverter a 0 e 10 V. I mandrini PWM (5 V) vanno su «PWM 5V» IO45.",
   "wr.s.pu.pl.1": "La scheda non ha relè: un relè a 24 V con la bobina su «MOS4» (+ su Vmot, − su io4−), i contatti di avvio del plasma su NO e COM del relè. Nello YAML un mandrino «relay» con «output_pin: gpio.4» (togli allora la nebbia M7 su IO4).",
   "wr.n.pu.pl": "Le uscite MOSFET reggono al massimo 500 mA – bastano per una bobina di relè. I diodi di ricircolo sono già montati.",

@@ -4153,6 +4153,8 @@
   "wr.s.pu.sp.3": "Lancez M3 S (vitesse max.), mesurez la tension sur « 10V » et réglez-la exactement à 10 V avec le potentiomètre en haut à droite (n° ③).",
   "wr.s.pu.sp.4": "Variateur RS485 (Modbus, p. ex. YL620, Huanyang) : A/B au bornier séparé « RS485 » (isolé galvaniquement, IO12/IO11). Le bornier 0–10 V n'est alors pas nécessaire.",
   "wr.n.pu.sp": "Un simple moteur de défonceuse (230 V) demande un relais de puissance ou une prise à relais – p. ex. avec la bobine sur une sortie MOSFET. Jamais de 230 V sur la carte.",
+  "wr.n.pu.io4": "IO4 ne peut avoir qu'une seule fonction : dans la YAML de test de PiBot, IO4 est le brouillard (M7). Mettez « coolant/mist_pin » sur NO_PIN avant que IO4 commande le relais. Sinon, la carte signale une erreur dans config.yaml, ou M7 enclenche le relais. Le brouillard n'est alors plus disponible sur MOS4.",
+  "wr.n.jp.io2": "gpio.2 ne peut avoir qu'une seule fonction : ici, il commande le relais. Si votre config.yaml l'utilise encore pour l'arrosage (M8), mettez « coolant/flood_pin » sur NO_PIN. Sinon, la carte signale une erreur dans config.yaml, ou M8 enclenche le relais.",
   "wr.p.pu.vfd": "Adaptez « speed_map » aux vitesses du variateur à 0 et 10 V. Les broches PWM (5 V) vont sur « PWM 5V » IO45.",
   "wr.s.pu.pl.1": "La carte n'a pas de relais : un relais 24 V avec sa bobine sur « MOS4 » (+ sur Vmot, − sur io4−), les contacts de démarrage du plasma sur NO et COM du relais. Dans le YAML, une broche « relay » avec « output_pin: gpio.4 » (retirez alors le brouillard M7 sur IO4).",
   "wr.n.pu.pl": "Les sorties MOSFET supportent 500 mA au plus – assez pour une bobine de relais. Les diodes de roue libre sont déjà montées.",

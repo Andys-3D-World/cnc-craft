@@ -4329,6 +4329,8 @@
   "wr.s.pu.sp.3": "Run M3 S (maximum speed), measure the voltage at “10V” and trim it to exactly 10 V with the potentiometer top right (no. ③).",
   "wr.s.pu.sp.4": "VFD with RS485 (Modbus, e.g. YL620, Huanyang): A/B to the separate “RS485” terminal (galvanically isolated, IO12/IO11). The 0–10 V terminal is then not needed.",
   "wr.n.pu.sp": "A simple router motor (230 V) needs a power relay or relay socket – e.g. with its coil on a MOSFET output. Never 230 V on the board.",
+  "wr.n.pu.io4": "IO4 can only have one job: in PiBot's test YAML, IO4 is mist (M7). Set “coolant/mist_pin” to NO_PIN before IO4 switches the relay. Otherwise the board reports an error in config.yaml, or M7 switches the relay on. Mist is then no longer available on MOS4.",
+  "wr.n.jp.io2": "gpio.2 can only have one job: here it switches the relay. If your config.yaml still uses it for flood (M8), set “coolant/flood_pin” to NO_PIN. Otherwise the board reports an error in config.yaml, or M8 switches the relay on.",
   "wr.p.pu.vfd": "Adjust “speed_map” to the speeds the VFD runs at 0 and 10 V. PWM spindles (5 V) go to “PWM 5V” IO45.",
   "wr.s.pu.pl.1": "The board has no relay: a 24 V relay with its coil on “MOS4” (+ to Vmot, − to io4−), the plasma cutter's start contacts to NO and COM of the relay. In the YAML a “relay” spindle with “output_pin: gpio.4” (then remove mist M7 on IO4).",
   "wr.n.pu.pl": "The MOSFET outputs handle at most 500 mA – enough for a relay coil. Flyback diodes are already fitted.",

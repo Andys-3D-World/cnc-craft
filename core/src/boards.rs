@@ -3338,15 +3338,15 @@ fn lathe_out() -> Value {
   "mks-dlc32-v21": { "side": "right", "m8": true, "sw": { "a": "i2c.SCL", "b": "i2c.G", "how": "module", "vcc": "i2c.3V3" }, "sig": "ttl.S", "gnd": "ttl.G", "pwm": true, "names": { "sw": "I2C SCL (IO4)", "sig": "S-TTL-V S", "gnd": "GND" }, "settings": grbl_sp(), "notes": ["wr.n.dlc.air"] },
   "mks-dlc32-max": { "side": "top", "m8": true, "sw": { "a": "air.+", "b": "air.-", "how": "coil" }, "sig": "ttl.S", "gnd": "ttl.G", "pwm": true, "names": { "sw": "+AIR−", "sig": "Laser TTL", "gnd": "GND" }, "settings": cat(vec![grbl_sp(), json!(["$44=1"])]), "notes": ["wr.n.max.air"] },
   "btt-skr-pro": { "side": "bottom", "sw": { "a": "fan1.+", "b": "fan1.-", "how": "coil" }, "sig": "exp1b.PA8", "gnd": "exp1.G", "pwm": true, "names": { "sw": "FAN1 + / −", "sig": "EXP1 PA8", "gnd": "GND" }, "settings": grbl_sp(), "notes": ["wr.n.skr.out"] },
-  "pibot-v496-pro": { "side": "top", "sw": { "a": "relay.COM", "b": "relay.NO", "how": "contact" }, "sig": "v10.V", "gnd": "v10.G", "pwm": false, "names": { "sw": "RELAY COM / NO (⑬)", "sig": "10V", "gnd": "GND" }, "settings": fnc_10v("gpio.13", "gpio.26") },
-  "pibot-v588-ultra": { "side": "top", "sw": { "a": "m4.V", "b": "m4.4", "how": "coil" }, "sig": "v10.V", "gnd": "v10.G", "pwm": false, "names": { "sw": "MOS4 Vmot / io4−", "sig": "10V", "gnd": "GND" }, "settings": fnc_10v("gpio.6", "gpio.4") },
+  "pibot-v496-pro": { "side": "top", "sw": { "a": "relay.COM", "b": "relay.NO", "how": "contact" }, "sig": "v10.V", "gnd": "v10.G", "pwm": false, "names": { "sw": "RELAY COM / NO (⑬)", "sig": "10V", "gnd": "GND" }, "settings": fnc_10v("gpio.13", "gpio.26"), "notes": ["wr.n.atc.pb"] },
+  "pibot-v588-ultra": { "side": "top", "sw": { "a": "m4.V", "b": "m4.4", "how": "coil" }, "sig": "v10.V", "gnd": "v10.G", "pwm": false, "names": { "sw": "MOS4 Vmot / io4−", "sig": "10V", "gnd": "GND" }, "settings": cat(vec![fnc_10v("gpio.6", "gpio.4"), json!(["coolant/mist_pin: NO_PIN"])]), "notes": ["wr.n.pu.io4"] },
   "btt-rodent": { "side": "top", "sw": { "a": "mos4.V", "b": "mos4.S", "how": "coil" }, "sig": "pwm.V", "gnd": "pwm.G", "pwm": false, "names": { "sw": "V-MOS V+ / P-04", "sig": "SP-PWM 0-10V", "gnd": "GND" }, "settings": fnc_10v("gpio.13", "gpio.4"), "notes": ["wr.n.rod.pwm", "wr.n.rod.vmos"],
     "extra": [{ "id": "psuv", "kind": "psu", "name": "12–24 V", "side": "left", "pins": ["+", "-"], "wires": [{ "from": "+", "to": "vmos.+", "color": RED }, { "from": "-", "to": "vmos.-", "color": BLACK }] }] },
   "openbuilds-bbx32": { "side": "top", "sw": { "a": "relay.COM", "b": "relay.NO", "how": "contact" }, "sig": "tool.V10", "gnd": "tool.G", "pwm": false, "names": { "sw": "RELAY COM / NO", "sig": "TOOLHEAD 0-10V", "gnd": "GND" }, "settings": grbl_sp() },
   "openbuilds-bb4x": { "side": "top", "sw": { "a": "relay.COM", "b": "relay.NO", "how": "contact" }, "sig": "tool.V10", "gnd": "tool.G", "pwm": false, "names": { "sw": "RELAY COM / NO", "sig": "TOOLHEAD 0-10V", "gnd": "GND" }, "settings": grbl_sp(), "notes": ["wr.n.bb4x.sp"] },
   "6pack": { "side": "top", "sw": { "a": "relay.COM", "b": "relay.NO", "how": "contact" }, "sig": "o3.1", "gnd": "o3.G", "pwm": true, "names": { "sw": "#4 Relay COM / NO", "sig": "#3 · 1 (IO26)", "gnd": "G" }, "settings": fnc_pwm("gpio.26", "gpio.14") },
   "6pack-int": { "side": "top", "sw": { "a": "relay.COM", "b": "relay.NO", "how": "contact" }, "sig": "o3.1", "gnd": "o3.G", "pwm": true, "names": { "sw": "#4 Relay COM / NO", "sig": "#3 · 1 (IO26)", "gnd": "G" }, "settings": fnc_pwm("gpio.26", "gpio.14") },
-  "jackpot": { "side": "top", "sw": { "a": "mos.V1", "b": "mos.2", "how": "coil" }, "sig": "out.27", "gnd": "out.G", "pwm": true, "names": { "sw": "MOSFET gpio.2", "sig": "5V OUT gpio.27", "gnd": "Gnd" }, "settings": fnc_pwm("gpio.27", "gpio.2") },
+  "jackpot": { "side": "top", "sw": { "a": "mos.V1", "b": "mos.2", "how": "coil" }, "sig": "out.27", "gnd": "out.G", "pwm": true, "names": { "sw": "MOSFET gpio.2", "sig": "5V OUT gpio.27", "gnd": "Gnd" }, "settings": cat(vec![fnc_pwm("gpio.27", "gpio.2"), json!(["coolant/flood_pin: NO_PIN"])]), "notes": ["wr.n.jp.io2"] },
   "jackpot3": { "side": "right", "sw": { "a": "o27h.+", "b": "o27h.-", "how": "coil" }, "sig": "o2l.+", "gnd": "o2l.-", "pwm": true, "names": { "sw": "24 V 27 (+ / −)", "sig": "5V 2 (+)", "gnd": "5V 2 (−)" }, "settings": fnc_pwm("gpio.2", "gpio.27"), "notes": ["wr.n.jp3.out"] },
   "mega-ramps": { "side": "top", "sw": { "a": "srv4.S", "b": "srv4.G", "how": "module", "vcc": "srv4.5V" }, "sig": "srv2.S", "gnd": "srv2.G", "pwm": true, "names": { "sw": "Servo D4", "sig": "Servo D6 S", "gnd": "−" }, "settings": cat(vec![grbl_sp(), json!(["SPINDLE_PWM_ON_D6 (config.h)"])]) },
   "sienci-slb": { "side": "top", "sw": { "a": "sp.EN", "b": "sp.G", "how": "module" }, "sig": "sp.PWM", "gnd": "sp.G", "pwm": true, "names": { "sw": "SPINDLE EN", "sig": "SPINDLE PWM", "gnd": "GND" }, "settings": cat(vec![grbl_sp(), json!(["$16", "$33=1000"])]) },
@@ -4076,6 +4076,38 @@ mod tests {
         let set = strs(&h["settings"]);
         for p in ["P01=400", "P06=400", "P07=333", "P10=2", "P11=2", "P65=1"] {
             assert!(set.contains(&p), "{p}");
+        }
+    }
+
+    /// Der Relais-Ausgang von Umrichter und Drehbank ist bei manchen Boards ab Werk schon vergeben (Nebel, Kühlung, Eingang):
+    /// dann sagen es Hinweis und Einstellungen, sonst liegt derselbe Pin doppelt in der config.yaml
+    #[test]
+    fn relay_output_is_freed_from_its_factory_job() {
+        for (id, note, pin, free) in [
+            ("pibot-v588-ultra", "wr.n.pu.io4", "enable_pin: gpio.4", "coolant/mist_pin: NO_PIN"),
+            ("jackpot", "wr.n.jp.io2", "enable_pin: gpio.2", "coolant/flood_pin: NO_PIN"),
+            ("pibot-v496-pro", "wr.n.atc.pb", "enable_pin: gpio.26", ""),
+        ] {
+            for c in ["vevorSp", "lathe"] {
+                let h = &board(id)["hookups"][c];
+                assert!(items(&h["notes"]).iter().any(|n| n["k"] == note), "{id} {c}");
+                let set = strs(&h["settings"]);
+                assert!(set.contains(&pin) && (free.is_empty() || set.contains(&free)), "{id} {c}: {set:?}");
+            }
+        }
+        // jedes Board: Kühlung aus dem eigenen Plan „Luft“ nie auf demselben Pin wie das Relais, ohne dass es dasteht
+        for b in boards() {
+            let air = strs(&b["hookups"]["air"]["settings"]);
+            for c in ["vevorSp", "lathe"] {
+                let set = strs(&b["hookups"][c]["settings"]);
+                let Some(en) = set.iter().find_map(|x| x.strip_prefix("enable_pin: ")) else { continue };
+                for x in &air {
+                    let Some((key, pin)) = x.split_once(": ") else { continue };
+                    let key = key.trim_start_matches("coolant/");
+                    let freed = format!("coolant/{key}: NO_PIN");
+                    assert!(pin != en || set.contains(&freed.as_str()), "{} {c}: {x}", txt(b, "id"));
+                }
+            }
         }
     }
 
