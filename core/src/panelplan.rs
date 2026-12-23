@@ -1,8 +1,9 @@
 //! ZUSCHNITTPLAN – Teile einer Liste auf Platten verteilen.
 //!
-//! Zwei Arten: mit der Säge (jeder Schnitt geht durch das ganze Stück, das gerade auf dem Tisch liegt) oder frei mit der
-//! Fräse. Die Länge einer Platte ist ihre Maserung; ein Teil liegt längs, quer oder darf gedreht werden. Kantenband: im
-//! Fertigmaß enthalten, vom Zuschnitt wird seine Dicke abgezogen.
+//! Drei Arten: mit der Säge oder der Blechschere (jeder Schnitt geht durch das ganze Stück, das gerade auf dem Tisch liegt)
+//! oder frei mit der Fräse. Die Länge einer Platte ist ihre Maserung, bei Blech die Walzrichtung; ein Teil liegt längs, quer
+//! oder darf gedreht werden. Kantenband: im Fertigmaß enthalten, vom Zuschnitt wird seine Dicke abgezogen. Die Blechschere
+//! nimmt nichts weg, kennt kein Kantenband und schneidet in einem Zug nur so lang, wie sie breit ist.
 //!
 //! Gesucht wird Platte für Platte: viele feste Reihenfolgen und Regeln (dazu einige gewürfelte, immer gleich gewürfelte)
 //! werden ausprobiert, die am besten gefüllte Platte bleibt. Am Ende gewinnt der Plan mit den wenigsten bzw. billigsten
@@ -64,17 +65,38 @@ impl Default for Board {
     }
 }
 
+/// Womit geschnitten wird
+#[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Tool {
+    /// Fräse, Laser, Plasma: frei
+    #[default]
+    Router,
+    Saw,
+    /// Blechschere
+    Shear,
+}
+/// auch der Stand der ersten Fassung (`saw`: ja oder nein); Unbekanntes = Fräse
+fn read_tool<'a, D: serde::Deserializer<'a>>(d: D) -> Result<Tool, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(if v == true || v == "saw" { Tool::Saw } else if v == "shear" { Tool::Shear } else { Tool::Router })
+}
+
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 #[serde(default)]
 pub struct Opts {
-    /// true = Säge (durchgehende Schnitte), false = Fräse
-    pub saw: bool,
+    #[serde(alias = "saw", deserialize_with = "read_tool")]
+    pub tool: Tool,
     /// Dicke des Sägeblatts
     pub kerf: f64,
     /// Abstand zwischen zwei Teilen auf der Maschine: Fräser und etwas Luft
     pub gap: f64,
-    /// Rand, der ringsum wegfällt
+    /// Rand, der ringsum wegfällt (Säge und Fräse)
     pub trim: f64,
+    /// dasselbe bei der Blechschere: eine Blechtafel hat meist gute Kanten
+    pub rim: f64,
+    /// längster Schnitt der Blechschere, 0 = beliebig lang
+    pub reach: f64,
     /// Dicke des Kantenbands
     pub band: f64,
     /// Zugabe je Kante beim Kantenband
@@ -82,14 +104,47 @@ pub struct Opts {
 }
 impl Default for Opts {
     fn default() -> Self {
-        Opts { saw: false, kerf: 3.2, gap: 8.0, trim: 10.0, band: 1.0, spare: 40.0 }
+        Opts { tool: Tool::Router, kerf: 3.2, gap: 8.0, trim: 10.0, rim: 0.0, reach: 0.0, band: 1.0, spare: 40.0 }
     }
 }
 
 impl Opts {
     /// so viel fällt zwischen zwei Teilen weg
     pub fn cut(&self) -> f64 {
-        if self.saw { self.kerf } else { self.gap }.max(0.0)
+        match self.tool {
+            Tool::Router => self.gap.max(0.0),
+            Tool::Saw => self.kerf.max(0.0),
+            Tool::Shear => 0.0,
+        }
+    }
+    /// jeder Schnitt geht durch das ganze Stück
+    pub fn through(&self) -> bool {
+        self.tool != Tool::Router
+    }
+    pub fn shear(&self) -> bool {
+        self.tool == Tool::Shear
+    }
+    /// Rand, der ringsum wegfällt
+    pub fn edge(&self) -> f64 {
+        if self.shear() { self.rim } else { self.trim }.max(0.0)
+    }
+    /// so lang darf ein Schnitt höchstens sein
+    fn longest(&self) -> f64 {
+        if self.shear() && self.reach > 0.0 { self.reach } else { f64::INFINITY }
+    }
+    /// Kanten mit Kantenband; an Blech kommt keins, die Haken bleiben für später stehen
+    pub fn edges(&self, p: &Part) -> [bool; 4] {
+        if self.shear() { [false; 4] } else { p.edges }
+    }
+    /// Zuschnitt eines Teils: Fertigmaß ohne Kantenband
+    pub fn cut_size(&self, p: &Part) -> [f64; 2] {
+        let (e, b) = (self.edges(p), self.band.max(0.0));
+        let both = |a: bool, c: bool| b * (f64::from(u8::from(a)) + f64::from(u8::from(c)));
+        [p.l - both(e[2], e[3]), p.w - both(e[0], e[1])]
+    }
+    /// Kantenband für ein Stück, mit Zugabe je Kante
+    pub fn band_len(&self, p: &Part) -> f64 {
+        self.edges(p).iter().zip([p.l, p.l, p.w, p.w]).filter(|(on, _)| **on).map(|(_, len)| len + self.spare.max(0.0)).sum()
     }
 }
 
@@ -113,7 +168,7 @@ pub struct Placed {
     /// Länge des Teils liegt in y
     pub turned: bool,
 }
-/// ein Sägeschnitt. `at` = Maß vom Anschlag (linke oder vordere Kante des Stücks) bis zum Blatt
+/// ein durchgehender Schnitt. `at` = Maß vom Anschlag (linke oder vordere Kante des Stücks) bis zum Blatt oder Messer
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Cut {
     pub a: [f64; 2],
@@ -147,7 +202,7 @@ pub struct Sheet {
     /// so viele genau gleiche Platten
     pub n: u32,
     pub items: Vec<Placed>,
-    /// in der Reihenfolge des Sägens (nur Säge)
+    /// in der Reihenfolge des Schneidens (nur Säge und Blechschere)
     pub cuts: Vec<Cut>,
     /// was übrig bleibt, das größte zuerst
     pub rests: Vec<Area>,
@@ -176,16 +231,6 @@ impl Plan {
     pub fn waste(&self) -> f64 {
         if self.board_area > 0.0 { (1.0 - self.part_area / self.board_area) * 100.0 } else { 0.0 }
     }
-}
-
-/// Zuschnitt eines Teils: Fertigmaß ohne Kantenband
-pub fn cut_size(p: &Part, band: f64) -> [f64; 2] {
-    let e = |a: bool, b: bool| band * (f64::from(u8::from(a)) + f64::from(u8::from(b)));
-    [p.l - e(p.edges[2], p.edges[3]), p.w - e(p.edges[0], p.edges[1])]
-}
-/// Kantenband für ein Stück, mit Zugabe je Kante
-pub fn band_len(p: &Part, spare: f64) -> f64 {
-    p.edges.iter().zip([p.l, p.l, p.w, p.w]).filter(|(on, _)| **on).map(|(_, len)| len + spare).sum()
 }
 
 /// Kantenband eines Teils auf der Platte: vorne, hinten, links, rechts (gedreht heißt: gegen den Uhrzeigersinn)
@@ -293,7 +338,9 @@ struct Fill<'a> {
     left: &'a [u32],
     area: Area,
     kerf: f64,
+    /// Säge oder Schere: nur durchgehende Schnitte, keiner länger als `longest`
     saw: bool,
+    longest: f64,
     /// Wert eines Teils = Fläche hoch `pow`: über 1 kommen große Teile eher dran
     pow: f64,
 }
@@ -355,7 +402,7 @@ impl Fill<'_> {
         for (i, f) in free.iter().enumerate() {
             for &w in &kind.ways {
                 let (dx, dy) = (w.0 + grow, w.1 + grow);
-                if dx <= f.a.dx + EPS && dy <= f.a.dy + EPS {
+                if dx <= f.a.dx + EPS && dy <= f.a.dy + EPS && (self.longest.is_infinite() || self.short_cuts(&f.a, w, true) || self.short_cuts(&f.a, w, false)) {
                     let s = score(fit, &f.a, dx, dy);
                     if best.is_none_or(|b| s < b.0) {
                         best = Some((s, i, w));
@@ -364,6 +411,13 @@ impl Fill<'_> {
             }
         }
         best
+    }
+
+    /// Geht das Teil `w` mit erlaubten Schnitten vorne links aus `a` heraus, wenn zuerst längs (sonst quer) geschnitten wird?
+    fn short_cuts(&self, a: &Area, w: (f64, f64, bool), along: bool) -> bool {
+        let (back, right) = (a.dy - w.1 > EPS, a.dx - w.0 > EPS);
+        let (l, q) = if along { (a.dx, w.1) } else { (w.0, a.dy) };
+        (!back || l <= self.longest + EPS) && (!right || q <= self.longest + EPS)
     }
 
     /// Säge: das freie Stück `i` durchsägen, sodass `at` vorne links herausfällt
@@ -381,6 +435,8 @@ impl Fill<'_> {
                 if split == Split::Big { l >= q } else { l < q }
             }
         };
+        // zu lang für die Schere: andersherum anfangen (`find` hat geprüft, dass eines von beiden geht)
+        let along = along == self.short_cuts(&a, (at.dx, at.dy, false), along);
         let mut cuts = vec![];
         // Schnitt längs (hinter dem Teil) und quer (rechts davon); was am Rand liegt, braucht keinen
         let ends = |along: bool, whole: bool| {
@@ -581,7 +637,11 @@ impl Setup<'_> {
         if b.rest { 0.0 } else if self.priced { b.price } else { b.l * b.w }
     }
     fn area(&self, b: &Board) -> Area {
-        let t = self.inp.opts.trim.max(0.0);
+        let t = self.inp.opts.edge();
+        // den Rand ringsum abschneiden: auch das muss die Schere in einem Zug schaffen
+        if t > 0.0 && b.l.max(b.w) > self.inp.opts.longest() + EPS {
+            return Area { x: 0.0, y: 0.0, dx: 0.0, dy: 0.0 };
+        }
         Area { x: t, y: t, dx: b.l - 2.0 * t, dy: b.w - 2.0 * t }
     }
 
@@ -594,7 +654,7 @@ impl Setup<'_> {
             let fill = |i: usize, left: &[u32]| {
                 let b = &self.inp.boards[i];
                 let area = self.area(b);
-                (area.dx > EPS && area.dy > EPS).then(|| best_fill(&Fill { kinds: &self.kinds, left, area, kerf: o.cut(), saw: o.saw, pow }, tries)).filter(|f| !f.items.is_empty())
+                (area.dx > EPS && area.dy > EPS).then(|| best_fill(&Fill { kinds: &self.kinds, left, area, kerf: o.cut(), saw: o.through(), longest: o.longest(), pow }, tries)).filter(|f| !f.items.is_empty())
             };
             // Reste zuerst, das kleinste zuerst; sonst die Platte, die für ihr Geld am meisten aufnimmt
             let mut rests: Vec<usize> = (0..stock.len()).filter(|&i| stock[i] > 0 && self.inp.boards[i].rest).collect();
@@ -649,7 +709,7 @@ fn walk(nodes: &[Node], i: usize, out: &mut Vec<Cut>) {
 /// Plan rechnen
 pub fn plan(inp: &Input) -> Result<Plan, Bad> {
     let o = &inp.opts;
-    let rows: Vec<(usize, &Part, [f64; 2])> = inp.parts.iter().enumerate().filter(|(_, p)| p.n > 0).map(|(i, p)| (i, p, cut_size(p, o.band.max(0.0)))).collect();
+    let rows: Vec<(usize, &Part, [f64; 2])> = inp.parts.iter().enumerate().filter(|(_, p)| p.n > 0).map(|(i, p)| (i, p, o.cut_size(p))).collect();
     if rows.iter().map(|r| u64::from(r.1.n)).sum::<u64>() > u64::from(MAX_ITEMS) {
         return Err(Bad::TooMany);
     }
@@ -731,15 +791,15 @@ fn finish(s: &Setup, raw: Raw, rows: &[(usize, &Part, [f64; 2])]) -> Plan {
             })
             .collect();
         let mut cuts = vec![];
-        if o.saw {
+        if o.through() {
             walk(&f.nodes, 0, &mut cuts);
         }
         p.count += 1;
         p.new_count += u32::from(!b.rest);
         p.board_area += b.l * b.w;
         p.part_area += items.iter().map(|i| i.dx * i.dy).sum::<f64>();
-        p.cut_len += if o.saw { cuts.iter().map(Cut::len).sum::<f64>() + if o.trim > 0.0 { 2.0 * (b.l + b.w) } else { 0.0 } } else { items.iter().map(|i| 2.0 * (i.dx + i.dy)).sum() };
-        p.band_len += items.iter().map(|i| band_len(&inp.parts[i.part], o.spare.max(0.0))).sum::<f64>();
+        p.cut_len += if o.through() { cuts.iter().map(Cut::len).sum::<f64>() + if o.edge() > 0.0 { 2.0 * (b.l + b.w) } else { 0.0 } } else { items.iter().map(|i| 2.0 * (i.dx + i.dy)).sum() };
+        p.band_len += items.iter().map(|i| o.band_len(&inp.parts[i.part])).sum::<f64>();
         match p.sheets.last_mut() {
             Some(l) if l.board == *board && l.items == items => l.n += 1,
             _ => p.sheets.push(Sheet { board: *board, no: p.count, n: 1, items, cuts, rests: f.free.clone() }),
@@ -829,8 +889,14 @@ mod tests {
     fn board(l: f64, w: f64) -> Board {
         Board { l, w, ..Board::default() }
     }
+    fn by(saw: bool) -> Tool {
+        if saw { Tool::Saw } else { Tool::Router }
+    }
     fn input(parts: Vec<Part>, saw: bool) -> Input {
-        Input { parts, boards: vec![board(2500.0, 1250.0)], opts: Opts { saw, gap: 3.2, trim: 0.0, ..Opts::default() } }
+        Input { parts, boards: vec![board(2500.0, 1250.0)], opts: Opts { tool: by(saw), gap: 3.2, trim: 0.0, ..Opts::default() } }
+    }
+    fn shear(parts: Vec<Part>, b: Board, reach: f64) -> Input {
+        Input { parts, boards: vec![b], opts: Opts { tool: Tool::Shear, reach, ..Opts::default() } }
     }
 
     /// Lässt sich die Platte mit durchgehenden Schnitten zerlegen? Ganz ohne den Rechenweg von oben: eine Linie suchen, die
@@ -853,7 +919,7 @@ mod tests {
 
     /// alles, was für jeden Plan gelten muss
     fn check(inp: &Input, p: &Plan) {
-        let o = &inp.opts;
+        let (o, rim) = (&inp.opts, inp.opts.edge());
         let mut seen: Vec<u32> = vec![0; inp.parts.len()];
         let mut stock = vec![0; inp.boards.len()];
         let mut no = 1;
@@ -865,10 +931,10 @@ mod tests {
             for (i, t) in s.items.iter().enumerate() {
                 seen[t.part] += s.n;
                 let q = &inp.parts[t.part];
-                let c = cut_size(q, o.band);
+                let c = o.cut_size(q);
                 assert_eq!([t.dx, t.dy], if t.turned { [c[1], c[0]] } else { c }, "size");
                 assert!(!(q.grain == Grain::Along && t.turned || q.grain == Grain::Across && !t.turned), "grain");
-                assert!(t.x >= o.trim - EPS && t.y >= o.trim - EPS && t.x + t.dx <= b.l - o.trim + EPS && t.y + t.dy <= b.w - o.trim + EPS, "edge {t:?}");
+                assert!(t.x >= rim - EPS && t.y >= rim - EPS && t.x + t.dx <= b.l - rim + EPS && t.y + t.dy <= b.w - rim + EPS, "edge {t:?}");
                 for u in &s.items[i + 1..] {
                     let gap = (u.x - t.x - t.dx).max(t.x - u.x - u.dx).max(u.y - t.y - t.dy).max(t.y - u.y - u.dy);
                     assert!(gap >= o.cut() - EPS, "gap {gap}: {t:?} {u:?}");
@@ -876,12 +942,13 @@ mod tests {
             }
             // Reste: frei, in der Fläche, ohne Überlappung
             for (i, r) in s.rests.iter().enumerate() {
-                assert!(r.x >= o.trim - EPS && r.y >= o.trim - EPS && r.x + r.dx <= b.l - o.trim + EPS && r.y + r.dy <= b.w - o.trim + EPS, "rest edge {r:?}");
+                assert!(r.x >= rim - EPS && r.y >= rim - EPS && r.x + r.dx <= b.l - rim + EPS && r.y + r.dy <= b.w - rim + EPS, "rest edge {r:?}");
                 let hit = |x: f64, y: f64, dx: f64, dy: f64| r.x < x + dx - EPS && x < r.x + r.dx - EPS && r.y < y + dy - EPS && y < r.y + r.dy - EPS;
                 assert!(!s.items.iter().any(|t| hit(t.x, t.y, t.dx, t.dy)) && !s.rests[i + 1..].iter().any(|t| hit(t.x, t.y, t.dx, t.dy)), "rest {r:?}");
             }
-            if o.saw {
-                assert!(sawable(&s.items, o.kerf), "saw {:?}", s.items);
+            if o.through() {
+                assert!(sawable(&s.items, o.cut()), "saw {:?}", s.items);
+                assert!(s.cuts.iter().all(|c| c.len() <= o.longest() + EPS), "too long {:?}", s.cuts);
                 // kein Schnitt geht durch ein Teil
                 for c in &s.cuts {
                     assert!(!s.items.iter().any(|t| c.a[0] < t.x + t.dx - EPS && c.b[0] > t.x + EPS && c.a[1] < t.y + t.dy - EPS && c.b[1] > t.y + EPS), "cut {c:?}");
@@ -934,21 +1001,75 @@ mod tests {
     #[test]
     fn a_saw_needs_through_cuts_a_router_does_not() {
         // Windmühle: fünf Teile, die nur ohne durchgehende Schnitte auf eine Platte passen
-        let mut i = Input { parts: vec![part(600.0, 400.0, 4), part(200.0, 200.0, 1)], boards: vec![board(1000.0, 1000.0)], opts: Opts { saw: false, kerf: 0.0, gap: 0.0, trim: 0.0, ..Opts::default() } };
+        let mut i = Input { parts: vec![part(600.0, 400.0, 4), part(200.0, 200.0, 1)], boards: vec![board(1000.0, 1000.0)], opts: Opts { kerf: 0.0, gap: 0.0, trim: 0.0, ..Opts::default() } };
         let free = run(&i);
         assert_eq!(free.count, 1);
         assert!(!sawable(&free.sheets[0].items, 0.0), "the checker sees the windmill");
-        i.opts.saw = true;
+        i.opts.tool = Tool::Saw;
         assert_eq!(run(&i).count, 2);
+    }
+
+    #[test]
+    fn a_shear_takes_nothing_away() {
+        // vier Teile füllen die Tafel ganz: Säge und Fräser brauchen Platz dazwischen, die Schere nicht
+        let mut i = shear(vec![part(1000.0, 500.0, 4)], board(2000.0, 1000.0), 0.0);
+        let p = run(&i);
+        assert_eq!((p.count, p.sheets[0].cuts.len()), (1, 3));
+        assert!(p.waste().abs() < 1e-9 && p.sheets[0].rests.is_empty());
+        for t in [Tool::Saw, Tool::Router] {
+            i.opts.tool = t;
+            assert!(run(&i).count > 1, "{t:?}");
+        }
+        // Säge und Schere merken sich ihren Rand getrennt
+        assert_eq!((i.opts.trim, i.opts.rim), (10.0, 0.0));
+    }
+
+    #[test]
+    fn no_cut_is_longer_than_the_shear() {
+        // Tafel 2000 × 1000, Schere 1000: erst quer in Stücke, nie die ganze Länge
+        let strips = |reach| run(&shear(vec![part(900.0, 200.0, 10)], board(2000.0, 1000.0), reach));
+        let p = strips(1000.0);
+        assert_eq!((p.count, p.missing.len()), (1, 0));
+        assert!(!p.sheets[0].cuts[0].along);
+        // ein Teil, das nur mit einem Schnitt von 1500 herauskommt
+        let long = |reach, w| run(&shear(vec![part(1500.0, w, 1)], board(2000.0, 1000.0), reach));
+        assert_eq!(long(1499.0, 400.0).missing, vec![(0, 1)]);
+        assert_eq!(long(1500.0, 400.0).count, 1);
+        assert_eq!(long(1000.0, 1000.0).count, 1, "as wide as the sheet: only one short cut");
+        // keine Tafel passt in die Schere
+        assert_eq!(run(&shear(vec![part(300.0, 200.0, 2)], board(2500.0, 1250.0), 1000.0)).count, 0);
+        // Rand abschneiden: die lange Kante muss auch hinein
+        let mut i = shear(vec![part(300.0, 200.0, 2)], board(2000.0, 1000.0), 1000.0);
+        i.opts.rim = 5.0;
+        assert_eq!(run(&i).count, 0);
+        i.opts.reach = 2000.0;
+        assert_eq!(run(&i).count, 1);
+        // bei Säge und Fräse zählt der Wert nicht
+        (i.opts.reach, i.opts.tool) = (100.0, Tool::Saw);
+        assert_eq!(run(&i).count, 1);
+    }
+
+    #[test]
+    fn older_plans_keep_their_tool() {
+        let t = |s: &str| serde_json::from_str::<Opts>(s).unwrap().tool;
+        assert_eq!([t("{\"saw\":true}"), t("{\"saw\":false}"), t("{}")], [Tool::Saw, Tool::Router, Tool::Router]);
+        assert_eq!([t("{\"tool\":\"shear\"}"), t("{\"tool\":\"saw\"}"), t("{\"tool\":\"axe\"}"), t("{\"tool\":7}")], [Tool::Shear, Tool::Saw, Tool::Router, Tool::Router]);
+        for tool in [Tool::Router, Tool::Saw, Tool::Shear] {
+            let o = Opts { tool, ..Opts::default() };
+            assert_eq!(serde_json::from_value::<Opts>(serde_json::to_value(&o).unwrap()).unwrap(), o);
+        }
     }
 
     #[test]
     fn edge_band_shrinks_the_cut_and_is_counted() {
         let p = Part { edges: [true, false, true, true], ..part(800.0, 300.0, 2) };
-        assert_eq!(cut_size(&p, 2.0), [796.0, 298.0]);
-        assert_eq!(band_len(&p, 40.0), 800.0 + 300.0 + 300.0 + 120.0);
-        let i = Input { opts: Opts { band: 2.0, ..input(vec![], true).opts }, ..input(vec![p], true) };
+        let mut i = Input { opts: Opts { band: 2.0, ..input(vec![], true).opts }, ..input(vec![p.clone()], true) };
+        assert_eq!(i.opts.cut_size(&p), [796.0, 298.0]);
+        assert_eq!(i.opts.band_len(&p), 800.0 + 300.0 + 300.0 + 120.0);
         assert_eq!(run(&i).band_len, 2.0 * 1520.0);
+        // an Blech kommt keins, die Haken bleiben aber stehen
+        i.opts.tool = Tool::Shear;
+        assert_eq!((i.opts.cut_size(&p), run(&i).band_len, i.parts[0].edges), ([800.0, 300.0], 0.0, p.edges));
         // dickes Band an einem schmalen Teil: nichts übrig
         let i = Input { opts: Opts { band: 10.0, ..Opts::default() }, ..input(vec![Part { edges: [true, true, false, false], ..part(800.0, 20.0, 2) }, part(100.0, 100.0, 1)], true) };
         assert_eq!(run(&i).missing, vec![(0, 2)]);
@@ -991,7 +1112,7 @@ mod tests {
 
     #[test]
     fn saw_steps_are_in_a_workable_order() {
-        let i = Input { opts: Opts { saw: true, kerf: 3.0, trim: 0.0, ..Opts::default() }, boards: vec![board(1000.0, 600.0)], ..input(vec![Part { grain: Grain::Along, ..part(300.0, 200.0, 3) }], true) };
+        let i = Input { opts: Opts { tool: Tool::Saw, kerf: 3.0, trim: 0.0, ..Opts::default() }, boards: vec![board(1000.0, 600.0)], ..input(vec![Part { grain: Grain::Along, ..part(300.0, 200.0, 3) }], true) };
         let p = run(&i);
         let s = &p.sheets[0];
         let steps = cut_steps(&s.cuts);
@@ -1012,7 +1133,7 @@ mod tests {
     #[test]
     fn many_mixed_lists_keep_all_rules() {
         let mut dice = Dice(42);
-        for round in 0..60 {
+        for round in 0..90 {
             let mut parts = vec![];
             for _ in 0..1 + dice.next(9) {
                 let mut p = part(60.0 + dice.next(1300) as f64, 40.0 + dice.next(800) as f64, 1 + dice.next(7) as u32);
@@ -1024,12 +1145,22 @@ mod tests {
             if dice.next(2) == 1 {
                 boards.push(Board { rest: true, n: 1 + dice.next(2) as u32, ..board(700.0 + dice.next(900) as f64, 500.0) });
             }
-            let i = Input { parts, boards, opts: Opts { saw: round % 2 == 0, kerf: dice.next(9) as f64, gap: dice.next(9) as f64, trim: dice.next(3) as f64 * 10.0, band: dice.next(3) as f64, spare: 40.0 } };
+            let tool = [Tool::Router, Tool::Saw, Tool::Shear][round % 3];
+            let reach = [0.0, 1250.0, 1600.0, 2500.0][dice.next(4)];
+            let i = Input { parts, boards, opts: Opts { tool, kerf: dice.next(9) as f64, gap: dice.next(9) as f64, trim: dice.next(3) as f64 * 10.0, rim: dice.next(2) as f64 * 5.0, reach, band: dice.next(3) as f64, spare: 40.0 } };
             let p = run(&i);
             assert_eq!(p, plan(&i).unwrap(), "always the same plan");
-            // nie mehr als doppelt so viele neue Platten, wie die Fläche allein braucht (plus eine)
+            // nie mehr als doppelt so viele neue Platten, wie die Fläche allein braucht (plus eine); große Teile, von denen
+            // keine zwei auf eine Platte passen, zählen extra
             let least = p.part_area / (2500.0 * 1250.0);
-            assert!(f64::from(p.new_count) <= 2.0 * least.ceil() + 1.0, "{} for {least}", p.new_count);
+            let (rx, ry) = (2500.0 - 2.0 * i.opts.edge() - i.opts.cut(), 1250.0 - 2.0 * i.opts.edge() - i.opts.cut());
+            let alone = |q: &&Part| {
+                let [l, w] = i.opts.cut_size(q);
+                let big = |x: f64, y: f64| 2.0 * x > rx && 2.0 * y > ry;
+                (q.grain == Grain::Across || big(l, w)) && (q.grain == Grain::Along || big(w, l))
+            };
+            let big: u32 = i.parts.iter().filter(alone).map(|q| q.n).sum();
+            assert!(tool == Tool::Shear && reach > 0.0 || f64::from(p.new_count) <= 2.0 * least.ceil() + 1.0 + f64::from(big), "{} for {least} and {big}", p.new_count);
         }
     }
 
@@ -1039,7 +1170,7 @@ mod tests {
         let parts = vec![part(720.0, 560.0, 8), part(764.0, 560.0, 4), part(764.0, 540.0, 4), part(715.0, 396.0, 8), part(764.0, 100.0, 8), part(500.0, 150.0, 6)];
         let area: f64 = parts.iter().map(|p| p.l * p.w * f64::from(p.n)).sum();
         for saw in [true, false] {
-            let i = Input { parts: parts.clone(), boards: vec![board(2800.0, 2070.0)], opts: Opts { saw, ..Opts::default() } };
+            let i = Input { parts: parts.clone(), boards: vec![board(2800.0, 2070.0)], opts: Opts { tool: by(saw), ..Opts::default() } };
             let p = run(&i);
             assert_eq!(p.count, (area / (2780.0 * 2050.0)).ceil() as u32, "waste {:.1} %", p.waste());
         }

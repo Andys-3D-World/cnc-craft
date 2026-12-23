@@ -5,7 +5,7 @@
 use crate::costwin::loc;
 use crate::gens::form;
 use crate::panelpage::{self as pp, color, numbers, part_name, Page, LABELS, REST_MIN};
-use crate::panelplan::{self as pl, cut_size, cut_steps, sides, Bad, Board, Grain, Input, Opts, Part, Plan, Sheet, MAX_LEN};
+use crate::panelplan::{self as pl, cut_steps, sides, Bad, Board, Grain, Input, Opts, Part, Plan, Sheet, Tool, MAX_LEN};
 use crate::project::MM_TO_PX;
 use crate::settings::Settings;
 use crate::shapes::{self, Pt};
@@ -27,6 +27,8 @@ const NAME: usize = 60;
 const LEFT: f32 = 548.0;
 /// übliche Platten: Plattenmaterial, Birke, Zuschnitte aus dem Baumarkt, Laser
 const SIZES: [(f64, f64); 7] = [(2800.0, 2070.0), (2500.0, 1250.0), (2440.0, 1220.0), (1525.0, 1525.0), (1200.0, 600.0), (600.0, 400.0), (400.0, 300.0)];
+/// übliche Blechtafeln: Klein-, Mittel- und Großformat, halbe Zuschnitte
+const METAL: [(f64, f64); 5] = [(2000.0, 1000.0), (2500.0, 1250.0), (3000.0, 1500.0), (1000.0, 1000.0), (1000.0, 500.0)];
 
 type Answer = Result<Plan, Bad>;
 
@@ -73,9 +75,10 @@ fn clean(mut i: Input) -> Input {
         b.price = if b.price.is_finite() { b.price.clamp(0.0, 1e6) } else { 0.0 };
     }
     let (o, d) = (&mut i.opts, Opts::default());
-    for (v, d) in [(&mut o.kerf, d.kerf), (&mut o.gap, d.gap), (&mut o.trim, d.trim), (&mut o.band, d.band), (&mut o.spare, d.spare)] {
+    for (v, d) in [(&mut o.kerf, d.kerf), (&mut o.gap, d.gap), (&mut o.trim, d.trim), (&mut o.rim, d.rim), (&mut o.band, d.band), (&mut o.spare, d.spare)] {
         *v = small(*v, d);
     }
+    o.reach = if o.reach.is_finite() { o.reach.clamp(0.0, MAX_LEN) } else { 0.0 };
     i
 }
 
@@ -243,9 +246,15 @@ impl PanelWin {
             ui.add_space(6.0);
         } else {
             let (mut gone, mut twin) = (None, None);
-            egui::Grid::new("pnl-parts").num_columns(8).spacing([5.0, 5.0]).min_col_width(0.0).show(ui, |ui| {
+            let shear = self.inp.opts.shear();
+            egui::Grid::new(("pnl-parts", shear)).num_columns(if shear { 7 } else { 8 }).spacing([5.0, 5.0]).min_col_width(0.0).show(ui, |ui| {
                 let u = unitfld::unit();
-                heads(ui, &["#".into(), tx.t("pnl.name"), format!("{} ({u})", tx.t("pnl.l")), format!("{} ({u})", tx.t("pnl.w")), tx.t("pnl.n"), tx.t("pnl.grain"), tx.t("pnl.edges")]);
+                let mut names = vec!["#".into(), tx.t("pnl.name"), format!("{} ({u})", tx.t("pnl.l")), format!("{} ({u})", tx.t("pnl.w")), tx.t("pnl.n"), tx.t(if shear { "pnl.roll" } else { "pnl.grain" })];
+                // an Blech kommt kein Kantenband
+                if !shear {
+                    names.push(tx.t("pnl.edges"));
+                }
+                heads(ui, &names);
                 for (i, p) in self.inp.parts.iter_mut().enumerate() {
                     let top = ui.cursor().top();
                     let (r, resp) = ui.allocate_exact_size(vec2(24.0, form::FIELD_H), Sense::hover());
@@ -266,10 +275,12 @@ impl PanelWin {
                     let now = grains.iter().find(|g| g.0 == p.grain).map_or("any", |g| g.1);
                     egui::ComboBox::from_id_salt(("pnl-grain", i)).width(74.0).selected_text(tx.t(&format!("pnl.g.{now}"))).show_ui(ui, |ui| {
                         for (g, k) in grains {
-                            ui.selectable_value(&mut p.grain, g, tx.t(&format!("pnl.g.{k}"))).on_hover_text(tx.t(&format!("pnl.g.{k}Tip")));
+                            ui.selectable_value(&mut p.grain, g, tx.t(&format!("pnl.g.{k}"))).on_hover_text(tx.t(&format!("pnl.{}.{k}Tip", if shear && g != Grain::Any { "r" } else { "g" })));
                         }
                     });
-                    edges(ui, tx, &mut p.edges);
+                    if !shear {
+                        edges(ui, tx, &mut p.edges);
+                    }
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 3.0;
                         if ui.button("+").on_hover_text(tx.t("pnl.copy")).clicked() {
@@ -315,6 +326,7 @@ impl PanelWin {
 
     fn boards(&mut self, ui: &mut egui::Ui, tx: &Texts, bed: [f64; 2], cur: &str) {
         theme::section(ui, &tx.t("pnl.boards"));
+        let shear = self.inp.opts.shear();
         let mut gone = None;
         egui::Grid::new("pnl-boards").num_columns(7).spacing([5.0, 5.0]).min_col_width(0.0).show(ui, |ui| {
             let u = unitfld::unit();
@@ -345,7 +357,7 @@ impl PanelWin {
                 let mut add = |b: Board| {
                     self.inp.boards.push(b);
                 };
-                for (l, w) in SIZES {
+                for &(l, w) in if shear { &METAL[..] } else { &SIZES[..] } {
                     if ui.button(format!("{} {}", size(l, w), unitfld::unit())).clicked() {
                         add(Board { l, w, ..Board::default() });
                         ui.close();
@@ -362,19 +374,20 @@ impl PanelWin {
                 }
             });
         });
-        ui.add(egui::Label::new(RichText::new(tx.t("pnl.boardHint")).color(MUTED)).wrap());
+        ui.add(egui::Label::new(RichText::new(tx.t(if shear { "pnl.rollHint" } else { "pnl.boardHint" })).color(MUTED)).wrap());
     }
 
     fn values(&mut self, ui: &mut egui::Ui, tx: &Texts) {
         theme::section(ui, &tx.t("pnl.how"));
         let o = &mut self.inp.opts;
-        let items = [(tx.t("pnl.router"), !o.saw), (tx.t("pnl.saw"), o.saw)];
-        if let Some(k) = crate::pagelook::segmented_pad(ui, &items, 14.0, 28.0) {
-            o.saw = k == 1;
+        let tools = [(Tool::Router, "pnl.router"), (Tool::Saw, "pnl.saw"), (Tool::Shear, "pnl.shear")];
+        if let Some(k) = crate::pagelook::segmented_pad(ui, &tools.map(|(t, k)| (tx.t(k), o.tool == t)), 14.0, 28.0) {
+            o.tool = tools[k].0;
         }
-        ui.add(egui::Label::new(RichText::new(tx.t(if o.saw { "pnl.sawHint" } else { "pnl.routerHint" })).color(MUTED)).wrap());
+        let name = tools.iter().find(|t| t.0 == o.tool).map_or("", |t| t.1);
+        ui.add(egui::Label::new(RichText::new(tx.t(&format!("{name}Hint"))).color(MUTED)).wrap());
         ui.add_space(4.0);
-        let band = self.inp.parts.iter().any(|p| p.edges.contains(&true));
+        let band = self.inp.parts.iter().any(|p| o.edges(p).contains(&true));
         let row = |ui: &mut egui::Ui, k: &str, v: &mut f64, hi: f64, step: f64| {
             // die Einheit steht schon hinter dem Feld
             let name = tx.t(&format!("pnl.{k}"));
@@ -384,8 +397,12 @@ impl PanelWin {
         };
         ui.scope(|ui| {
             ui.set_max_width(330.0);
-            if o.saw { row(ui, "kerf", &mut o.kerf, 20.0, 0.1) } else { row(ui, "gap", &mut o.gap, 100.0, 0.5) }
-            row(ui, "trim", &mut o.trim, 500.0, 1.0);
+            match o.tool {
+                Tool::Router => row(ui, "gap", &mut o.gap, 100.0, 0.5),
+                Tool::Saw => row(ui, "kerf", &mut o.kerf, 20.0, 0.1),
+                Tool::Shear => row(ui, "reach", &mut o.reach, MAX_LEN, 10.0),
+            }
+            row(ui, "trim", if o.shear() { &mut o.rim } else { &mut o.trim }, 500.0, 1.0);
             if band {
                 row(ui, "band", &mut o.band, 50.0, 0.1);
                 row(ui, "spare", &mut o.spare, 500.0, 5.0);
@@ -404,6 +421,7 @@ impl PanelWin {
                 let k = match other {
                     Some((_, Err(Bad::NoBoards))) => "pnl.noBoards",
                     Some((_, Err(Bad::TooMany))) => "pnl.tooMany",
+                    Some((i, Ok(_))) if i.opts.shear() => "pnl.shearFits",
                     Some((_, Ok(_))) => "pnl.nothingFits",
                     _ => "pnl.start",
                 };
@@ -419,7 +437,7 @@ impl PanelWin {
             for (v, _, _) in facts(tx, inp, p, cur) {
                 crate::pagelook::chip(ui, &v, ACCENT, false, false);
             }
-            if inp.opts.saw {
+            if inp.opts.through() {
                 ui.checkbox(&mut self.cuts, tx.t("pnl.showCuts"));
             }
         });
@@ -586,7 +604,7 @@ fn facts(tx: &Texts, inp: &Input, p: &Plan, cur: &str) -> Vec<(String, String, S
     if p.band_len > 0.0 {
         o.push(one("pnl.f.band", "pnl.edges", long(tx, p.band_len)));
     }
-    o.push(one(if inp.opts.saw { "pnl.f.saw" } else { "pnl.f.mill" }, "pnl.cutLen", long(tx, p.cut_len)));
+    o.push(one(match inp.opts.tool { Tool::Router => "pnl.f.mill", Tool::Saw => "pnl.f.saw", Tool::Shear => "pnl.f.shear" }, "pnl.cutLen", long(tx, p.cut_len)));
     if let Some(v) = p.price.filter(|v| *v > 0.0) {
         let v = format!("{} {cur}", loc(v, &tx.lang, None));
         o.push((v.clone(), tx.t("pnl.sum"), v));
@@ -621,11 +639,17 @@ fn sheet_pic(ui: &mut egui::Ui, tx: &Texts, inp: &Input, s: &Sheet, w: f32, most
             p.galley(c - half, g, ink);
         }
     };
-    p.rect(r, 0, Color32::from_rgb(222, 196, 152), Stroke::new(1.0, Color32::from_rgb(120, 92, 56)), StrokeKind::Inside);
-    // Maserung: feine Linien in Richtung der Länge
+    // Holz oder Blech: Fläche, Rand, Linien
+    let (face, line, fine) = if inp.opts.shear() {
+        (Color32::from_rgb(188, 195, 203), Color32::from_rgb(84, 94, 106), Color32::from_rgba_unmultiplied(96, 108, 122, 40))
+    } else {
+        (Color32::from_rgb(222, 196, 152), Color32::from_rgb(120, 92, 56), Color32::from_rgba_unmultiplied(150, 112, 62, 46))
+    };
+    p.rect(r, 0, face, Stroke::new(1.0, line), StrokeKind::Inside);
+    // Maserung oder Walzrichtung: feine Linien in Richtung der Länge
     let mut y = r.min.y + 5.0;
     while y < r.max.y {
-        p.hline(r.x_range(), y, Stroke::new(1.0, Color32::from_rgba_unmultiplied(150, 112, 62, 46)));
+        p.hline(r.x_range(), y, Stroke::new(1.0, fine));
         y += 7.0;
     }
     for q in s.rests.iter().filter(|q| q.dx.min(q.dy) >= REST_MIN) {
@@ -633,7 +657,7 @@ fn sheet_pic(ui: &mut egui::Ui, tx: &Texts, inp: &Input, s: &Sheet, w: f32, most
         let (a, c) = if turn { (q.dy, q.dx) } else { (q.dx, q.dy) };
         let e = rect(q.x, q.y, q.dx, q.dy).shrink(2.0);
         for side in [[e.left_top(), e.right_top()], [e.left_bottom(), e.right_bottom()], [e.left_top(), e.left_bottom()], [e.right_top(), e.right_bottom()]] {
-            p.extend(egui::Shape::dashed_line(&side, Stroke::new(1.0, Color32::from_rgb(120, 92, 56)), 5.0, 4.0));
+            p.extend(egui::Shape::dashed_line(&side, Stroke::new(1.0, line), 5.0, 4.0));
         }
         text(e.center(), pp::font_for(&t, a * k * 0.8, c * k * 0.5, 12.0), turn, &t, false);
     }
@@ -646,7 +670,7 @@ fn sheet_pic(ui: &mut egui::Ui, tx: &Texts, inp: &Input, s: &Sheet, w: f32, most
         p.rect(q, 0, Color32::from_rgb(c[0], c[1], c[2]), Stroke::new(if on { 3.0 } else { 1.0 }, if on { ACCENT } else { ink }), StrokeKind::Inside);
         let i = 2.5;
         let e = q.shrink(i);
-        for (on, l) in sides(t, &inp.parts[t.part].edges).iter().zip([[e.left_bottom(), e.right_bottom()], [e.left_top(), e.right_top()], [e.left_top(), e.left_bottom()], [e.right_top(), e.right_bottom()]]) {
+        for (on, l) in sides(t, &inp.opts.edges(&inp.parts[t.part])).iter().zip([[e.left_bottom(), e.right_bottom()], [e.left_top(), e.right_top()], [e.left_top(), e.left_bottom()], [e.right_top(), e.right_bottom()]]) {
             if *on {
                 p.line_segment(l, Stroke::new(3.0, Color32::from_rgb(194, 65, 12)));
             }
@@ -669,7 +693,7 @@ fn sheet_pic(ui: &mut egui::Ui, tx: &Texts, inp: &Input, s: &Sheet, w: f32, most
             tip = Some(t);
         }
     }
-    if cuts && inp.opts.saw {
+    if cuts && inp.opts.through() {
         let red = Color32::from_rgb(200, 30, 40);
         for c in &s.cuts {
             p.line_segment([at(c.a[0], c.a[1]), at(c.b[0], c.b[1])], Stroke::new(1.6, red));
@@ -678,7 +702,8 @@ fn sheet_pic(ui: &mut egui::Ui, tx: &Texts, inp: &Input, s: &Sheet, w: f32, most
         for (i, (c, many)) in cut_steps(&s.cuts).iter().enumerate() {
             let first = &s.cuts[n];
             n += *many as usize;
-            let a = at(first.a[0], first.a[1]) + if c.along { vec2(9.0, 0.0) } else { vec2(0.0, -9.0) };
+            // ganz auf der Platte, auch wenn der Schnitt am Rand liegt
+            let a = r.shrink((r.size().min_elem() * 0.4).min(8.0)).clamp(at(first.a[0], first.a[1]) + if c.along { vec2(9.0, 0.0) } else { vec2(0.0, -9.0) });
             p.circle_filled(a, 7.5, red);
             p.text(a, Align2::CENTER_CENTER, i + 1, theme::font(if i < 9 { 9.5 } else { 8.0 }, W::Semi), Color32::from_rgb(255, 255, 254));
         }
@@ -690,7 +715,7 @@ fn sheet_pic(ui: &mut egui::Ui, tx: &Texts, inp: &Input, s: &Sheet, w: f32, most
             ui.label(RichText::new(part_name(inp, t.part, &|k| tx.t(k))).strong());
             let u = unitfld::unit();
             ui.label(format!("{}: {} {u}", tx.t("pnl.done"), size(q.l, q.w)));
-            let c = cut_size(q, inp.opts.band);
+            let c = inp.opts.cut_size(q);
             if c != [q.l, q.w] {
                 ui.label(format!("{}: {} {u}", tx.t("pnl.cut"), size(c[0], c[1])));
             }
@@ -713,10 +738,10 @@ fn csv(tx: &Texts, inp: &Input) -> String {
         if s.contains(['"', ';', ',']) { format!("\"{}\"", s.replace('"', "\"\"")) } else { s }
     };
     let u = unitfld::unit();
-    let head = [tx.t("pnl.name"), format!("{} ({u})", tx.t("pnl.l")), format!("{} ({u})", tx.t("pnl.w")), tx.t("pnl.n"), tx.t("pnl.grain"), tx.t("pnl.edges"), format!("{} {} ({u})", tx.t("pnl.cut"), tx.t("pnl.l")), format!("{} {} ({u})", tx.t("pnl.cut"), tx.t("pnl.w"))];
+    let head = [tx.t("pnl.name"), format!("{} ({u})", tx.t("pnl.l")), format!("{} ({u})", tx.t("pnl.w")), tx.t("pnl.n"), tx.t(if inp.opts.shear() { "pnl.roll" } else { "pnl.grain" }), tx.t("pnl.edges"), format!("{} {} ({u})", tx.t("pnl.cut"), tx.t("pnl.l")), format!("{} {} ({u})", tx.t("pnl.cut"), tx.t("pnl.w"))];
     let mut lines = vec![head.iter().map(|h| cell(h)).collect::<Vec<_>>().join(sep)];
     for (i, p) in inp.parts.iter().enumerate() {
-        let c = cut_size(p, inp.opts.band);
+        let c = inp.opts.cut_size(p);
         let g = tx.t(&format!("pnl.g.{}", match p.grain { Grain::Any => "any", Grain::Along => "along", Grain::Across => "across" }));
         let e: String = p.edges.iter().map(|e| if *e { '1' } else { '0' }).collect();
         lines.push([cell(&part_name(inp, i, &|k| tx.t(k))), cell(&num(p.l)), cell(&num(p.w)), p.n.to_string(), g, e, cell(&num(c[0])), cell(&num(c[1]))].join(sep));
@@ -826,8 +851,16 @@ impl App {
         let o = &inp.opts;
         let u = unitfld::unit();
         let bare = |k: &str| tx.t(k).trim_end_matches(" (mm)").to_string();
-        facts.push((bare(if o.saw { "pnl.kerf" } else { "pnl.gap" }), format!("{} {u}", dim(o.cut()))));
-        facts.push((bare("pnl.trim"), format!("{} {u}", dim(o.trim))));
+        let mut add = |k: &str, v: f64| facts.push((bare(k), format!("{} {u}", dim(v))));
+        match o.tool {
+            Tool::Router => add("pnl.gap", o.cut()),
+            Tool::Saw => add("pnl.kerf", o.cut()),
+            Tool::Shear if o.reach > 0.0 => add("pnl.reach", o.reach),
+            Tool::Shear => {}
+        }
+        if o.edge() > 0.0 || !o.shear() {
+            add("pnl.trim", o.edge());
+        }
         let name = self.panel_name();
         let pg = Page { title: &name, date, facts: &facts, tr: &|k| tx.t(k), len: &dim, unit: u };
         Some(match labels {
@@ -902,7 +935,7 @@ impl App {
         self.panel_open();
         let Some(mut w) = self.ex.panel.take() else { return };
         if s["sample"] == true {
-            w.inp = Input { parts: sample(&self.tx), boards: vec![Board { price: 34.0, l: 2500.0, w: 1250.0, ..Board::default() }], opts: Opts { saw: s["saw"] == true, ..Opts::default() } };
+            w.inp = Input { parts: sample(&self.tx), boards: vec![Board { price: 34.0, l: 2500.0, w: 1250.0, ..Board::default() }], opts: Opts { tool: if s["saw"] == true { Tool::Saw } else { Tool::Router }, ..Opts::default() } };
         }
         if let Some(i) = s.get("plan").and_then(|v| serde_json::from_value::<Input>(v.clone()).ok()) {
             w.inp = clean(i);
@@ -937,7 +970,7 @@ mod tests {
         Texts::new(l)
     }
     fn full(tx: &Texts) -> Input {
-        Input { parts: sample(tx), boards: vec![Board { price: 34.0, ..Board::default() }], opts: Opts { saw: true, ..Opts::default() } }
+        Input { parts: sample(tx), boards: vec![Board { price: 34.0, ..Board::default() }], opts: Opts { tool: Tool::Saw, ..Opts::default() } }
     }
 
     #[test]
@@ -945,13 +978,13 @@ mod tests {
         let i: Input = serde_json::from_value(json!({
             "parts": [{ "name": "a\nb", "l": -5, "w": 1e12, "n": 4_000_000 }, {}],
             "boards": [{ "l": 0, "w": 500, "n": 5000, "price": -3 }],
-            "opts": { "kerf": -1, "gap": 1e9, "trim": 12 }
+            "opts": { "kerf": -1, "gap": 1e9, "trim": 12, "rim": 1e9, "reach": -7 }
         }))
         .unwrap();
         let i = clean(i);
         assert_eq!((i.parts[0].name.as_str(), i.parts[0].l, i.parts[0].w, i.parts[0].n), ("ab", 100.0, MAX_LEN, pl::MAX_ITEMS));
         assert_eq!((i.boards[0].l, i.boards[0].n, i.boards[0].price), (1000.0, 999, 0.0));
-        assert_eq!((i.opts.kerf, i.opts.gap, i.opts.trim), (0.0, 500.0, 12.0));
+        assert_eq!((i.opts.kerf, i.opts.gap, i.opts.trim, i.opts.rim, i.opts.reach), (0.0, 500.0, 12.0, 500.0, 0.0));
         // etwas ganz anderes an der Stelle: leere Liste, kein Absturz
         let w = PanelWin::new(Some(&json!([1, 2])), Some("kaputt"), "laser");
         assert!(w.inp.parts.is_empty() && w.inp.boards.len() == 1 && w.inp.opts.gap == 2.0);
@@ -1002,12 +1035,18 @@ mod tests {
     fn every_language_has_all_texts() {
         for l in ["de", "en", "fr", "es", "it", "nl", "pl"] {
             let t = tx(l);
-            let i = full(&t);
-            let p = pl::plan(&i).unwrap();
-            for (a, b, c) in facts(&t, &i, &p, "€") {
-                assert!(![&a, &b, &c].iter().any(|x| x.contains("pnl.") || x.contains('{')) && a.contains(&c), "{l}: {a} {b} {c}");
+            let mut i = full(&t);
+            for tool in [Tool::Router, Tool::Saw, Tool::Shear] {
+                i.opts.tool = tool;
+                let p = pl::plan(&i).unwrap();
+                for (a, b, c) in facts(&t, &i, &p, "€") {
+                    assert!(![&a, &b, &c].iter().any(|x| x.contains("pnl.") || x.contains('{')) && a.contains(&c), "{l}: {a} {b} {c}");
+                }
             }
-            for k in ["kerf", "gap", "trim", "band", "spare"] {
+            for k in ["routerHint", "sawHint", "shearHint", "shearFits", "rollHint", "r.alongTip", "r.acrossTip"] {
+                assert!(!t.t(&format!("pnl.{k}")).starts_with("pnl."), "{l} {k}");
+            }
+            for k in ["kerf", "gap", "reach", "trim", "band", "spare"] {
                 assert!(!t.t(&format!("pnl.{k}Tip")).starts_with("pnl."), "{l} {k}");
             }
         }
@@ -1017,13 +1056,13 @@ mod tests {
     #[test]
     fn the_window_draws() {
         let t = tx("de");
-        for (parts, saw) in [(false, true), (true, true), (true, false)] {
+        for (parts, tool) in [(false, Tool::Saw), (true, Tool::Saw), (true, Tool::Router), (true, Tool::Shear)] {
             let ctx = egui::Context::default();
             theme::apply(&ctx);
             let mut w = PanelWin::new(None, None, "mill");
             if parts {
                 w.inp = full(&t);
-                w.inp.opts.saw = saw;
+                w.inp.opts.tool = tool;
                 w.inp.parts.push(Part { l: 5000.0, w: 3000.0, ..Part::default() });
             }
             (w.paste, w.labels) = (Some("Seite;600;400;2\nMist".into()), Some((1, 3)));
@@ -1117,10 +1156,13 @@ mod tests {
             let mut w = PanelWin::new(None, None, "mill");
             w.inp = full(&t.app.tx);
             w.inp.parts[0].name = "<img src=x>".into();
-            w.done = Some((w.inp.clone(), pl::plan(&w.inp)));
-            for which in [None, Some((0, 0)), Some((4, 7))] {
-                let h = t.app.panel_html(&w, which, "€", "heute").unwrap();
-                assert!(!h.contains("pnl.") && !h.contains("<img") && h.contains("&lt;img"), "{l}");
+            for tool in [Tool::Router, Tool::Saw, Tool::Shear] {
+                (w.inp.opts.tool, w.inp.opts.reach) = (tool, 2500.0);
+                w.done = Some((w.inp.clone(), pl::plan(&w.inp)));
+                for which in [None, Some((0, 0)), Some((4, 7))] {
+                    let h = t.app.panel_html(&w, which, "€", "heute").unwrap();
+                    assert!(!h.contains("pnl.") && !h.contains("<img") && h.contains("&lt;img"), "{l}");
+                }
             }
         }
     }

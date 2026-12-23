@@ -1,6 +1,6 @@
 //! ZUSCHNITTPLAN ZUM DRUCKEN – der Plan (Übersicht, Teileliste, je Platte ein Bild mit den Schnitten) und die Etiketten
 //! für die Teile, beides als eine HTML-Datei ohne Skript und ohne Datei von außen. Alle Namen maskiert (sheetpage::esc).
-use crate::panelplan::{cut_size, cut_steps, sides, Grain, Input, Plan, Sheet};
+use crate::panelplan::{cut_steps, sides, Grain, Input, Plan, Sheet};
 use crate::sheetpage::esc;
 
 /// Texte pnl.* (schon übersetzt)
@@ -80,7 +80,7 @@ pub fn sheet_svg(inp: &Input, s: &Sheet, pg: &Page) -> String {
         format!("<text x=\"{}\" y=\"{}\" font-size=\"{}\"{r}{}>{}</text>", n2(x), n2(y), n2(f), if bold { " font-weight=\"bold\"" } else { "" }, esc(t))
     };
     let mut o = format!("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"{} {} {} {}\" font-family=\"Arial, sans-serif\" text-anchor=\"middle\" dominant-baseline=\"central\" fill=\"#111\">", n2(-pad), n2(-pad), n2(w + 2.0 * pad), n2(h + 2.0 * pad));
-    o += &format!("<rect width=\"{}\" height=\"{}\" fill=\"#f6eddc\" stroke=\"#111\" stroke-width=\"{}\"/>", n2(w), n2(h), n2(sw * 1.5));
+    o += &format!("<rect width=\"{}\" height=\"{}\" fill=\"{}\" stroke=\"#111\" stroke-width=\"{}\"/>", n2(w), n2(h), if inp.opts.shear() { "#e6eaee" } else { "#f6eddc" }, n2(sw * 1.5));
     for r in s.rests.iter().filter(|r| r.dx.min(r.dy) >= REST_MIN) {
         o += &format!("<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"#fff\" stroke=\"#999\" stroke-width=\"{}\" stroke-dasharray=\"{}\"/>", n2(r.x), n2(fy(r.y + r.dy)), n2(r.dx), n2(r.dy), n2(sw), n2(sw * 8.0));
         let (t, turn) = (size(r.dx, r.dy), r.dy > r.dx * 1.5);
@@ -90,7 +90,7 @@ pub fn sheet_svg(inp: &Input, s: &Sheet, pg: &Page) -> String {
     for t in &s.items {
         let (x, y) = (t.x, fy(t.y + t.dy));
         o += &format!("<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"{}\" stroke=\"#111\" stroke-width=\"{}\"/>", n2(x), n2(y), n2(t.dx), n2(t.dy), hex(t.part), n2(sw));
-        let e = sides(t, &inp.parts[t.part].edges);
+        let e = sides(t, &inp.opts.edges(&inp.parts[t.part]));
         let (x1, y1, i) = (x + t.dx, y + t.dy, sw * 2.5);
         for (on, l) in e.iter().zip([[x, y1 - i, x1, y1 - i], [x, y + i, x1, y + i], [x + i, y, x + i, y1], [x1 - i, y, x1 - i, y1]]) {
             if *on {
@@ -166,10 +166,10 @@ pub fn plan_page(inp: &Input, p: &Plan, pg: &Page) -> String {
         let l: Vec<String> = p.missing.iter().map(|(i, n)| format!("{n} × {}", part_name(inp, *i, pg.tr))).collect();
         o += &format!("<p class=\"warn\">{} {}</p>", t("pnl.missing"), esc(&l.join(", ")));
     }
-    let band = inp.parts.iter().any(|q| q.edges.contains(&true));
-    o += &format!("<h2>{} ({})</h2><table><tr><th>#</th><th>{}</th><th class=\"r\">{}</th><th class=\"r\">{}</th><th class=\"r\">{}</th><th>{}</th></tr>", t("pnl.parts"), esc(pg.unit), t("pnl.name"), t("pnl.done"), t("pnl.cut"), t("pnl.n"), t(if band { "pnl.edges" } else { "pnl.grain" }));
+    let band = inp.parts.iter().any(|q| inp.opts.edges(q).contains(&true));
+    o += &format!("<h2>{} ({})</h2><table><tr><th>#</th><th>{}</th><th class=\"r\">{}</th><th class=\"r\">{}</th><th class=\"r\">{}</th><th>{}</th></tr>", t("pnl.parts"), esc(pg.unit), t("pnl.name"), t("pnl.done"), t("pnl.cut"), t("pnl.n"), t(if band { "pnl.edges" } else if inp.opts.shear() { "pnl.roll" } else { "pnl.grain" }));
     for (i, q) in inp.parts.iter().enumerate().filter(|(_, q)| q.n > 0) {
-        let [a, c] = cut_size(q, inp.opts.band.max(0.0));
+        let [a, c] = inp.opts.cut_size(q);
         o += &format!(
             "<tr><td><span class=\"key\" style=\"background:{}\"></span>{}</td><td>{}</td><td class=\"r\">{}</td><td class=\"r\"><b>{}</b></td><td class=\"r\">{}</td><td>{}</td></tr>",
             hex(i),
@@ -178,13 +178,14 @@ pub fn plan_page(inp: &Input, p: &Plan, pg: &Page) -> String {
             size(q.l, q.w),
             size(a, c),
             q.n,
-            part_icon(&q.edges, q.grain)
+            part_icon(&inp.opts.edges(q), q.grain)
         );
     }
     o += "</table>";
-    if inp.opts.saw {
-        let first = if inp.opts.trim > 0.0 { t("pnl.trimFirst").replace("{m}", &format!("{} {}", (pg.len)(inp.opts.trim), esc(pg.unit))) + " " } else { String::new() };
-        o += &format!("<p class=\"sub\">{first}{}</p>", t("pnl.cutNote"));
+    if inp.opts.through() {
+        let rim = inp.opts.edge();
+        let first = if rim > 0.0 { t("pnl.trimFirst").replace("{m}", &format!("{} {}", (pg.len)(rim), esc(pg.unit))) + " " } else { String::new() };
+        o += &format!("<p class=\"sub\">{first}{}</p>", t(if inp.opts.shear() { "pnl.shearNote" } else { "pnl.cutNote" }));
     }
     for s in &p.sheets {
         let b = &inp.boards[s.board];
@@ -250,7 +251,7 @@ pub fn label_page(inp: &Input, p: &Plan, pg: &Page, form: &Label, skip: u32) -> 
             for i in &s.items {
                 let q = &inp.parts[i.part];
                 count[i.part] += 1;
-                let cut = cut_size(q, inp.opts.band.max(0.0));
+                let cut = inp.opts.cut_size(q);
                 let cut = if cut == [q.l, q.w] { String::new() } else { format!("<div class=\"s\">{} {}</div>", t("pnl.cut"), size(cut[0], cut[1])) };
                 cells.push(format!(
                     "<div class=\"n\">{}</div><div class=\"d\">{} {}</div>{cut}<div class=\"f\"><span>{} {no} · {}/{}</span><span>{}</span></div>{}",
@@ -261,7 +262,7 @@ pub fn label_page(inp: &Input, p: &Plan, pg: &Page, form: &Label, skip: u32) -> 
                     count[i.part],
                     q.n,
                     if named(pg) { esc(pg.title) } else { String::new() },
-                    part_icon(&q.edges, q.grain)
+                    part_icon(&inp.opts.edges(q), q.grain)
                 ));
             }
         }
@@ -298,7 +299,7 @@ pub fn label_page(inp: &Input, p: &Plan, pg: &Page, form: &Label, skip: u32) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::panelplan::{plan, Board, Opts, Part};
+    use crate::panelplan::{plan, Board, Opts, Part, Tool};
 
     fn sample() -> (Input, Plan) {
         let inp = Input {
@@ -307,7 +308,7 @@ mod tests {
                 Part { name: String::new(), l: 300.0, w: 200.0, n: 2, ..Part::default() },
             ],
             boards: vec![Board { name: "Ply & \"co\"".into(), ..Board::default() }],
-            opts: Opts { saw: true, ..Opts::default() },
+            opts: Opts { tool: Tool::Saw, ..Opts::default() },
         };
         let p = plan(&inp).unwrap();
         (inp, p)
@@ -328,6 +329,19 @@ mod tests {
         assert!(h.contains("719 × 559") && h.contains("720 × 560") && h.contains("[pnl.part] 2"));
         // so viele Zeilen wie Schnitte in der Liste
         assert_eq!(h.matches("<li>").count(), p.sheets.iter().map(|s| cut_steps(&s.cuts).len()).sum::<usize>());
+    }
+
+    /// Blechschere: volles Maß, kein Kantenband auf Plan und Etikett, eigener Hinweis
+    #[test]
+    fn a_shear_plan_has_no_edge_banding() {
+        let (mut inp, _) = sample();
+        inp.opts.tool = Tool::Shear;
+        let p = plan(&inp).unwrap();
+        let h = plan_page(&inp, &p, &page(&[]));
+        assert!(h.contains("[pnl.roll]") && h.contains("[pnl.shearNote]") && !h.contains("[pnl.trimFirst]") && !h.contains("[pnl.edges]"));
+        for t in [h, label_page(&inp, &p, &page(&[]), &LABELS[0], 0)] {
+            assert!(t.contains("720 × 560") && !t.contains("719 × 559") && !t.contains("#c2410c"));
+        }
     }
 
     #[test]
