@@ -130,6 +130,8 @@ impl App {
                 "flash" => self.show_flash_page(),
                 "handbook" => self.handbook_open(),
                 "sdcard" => self.sd_open(),
+                // Bedienfeld für Touch-Bildschirme (touchwin.rs)
+                "touch" => self.touch_set(true, ctx),
                 _ => {}
             }
             return;
@@ -179,7 +181,12 @@ impl App {
         // erst die Frage nach der Wiederherstellung, dann die Startseite
         if !self.a2.launched && !self.safe_asking() {
             self.a2.launched = true;
-            self.start_at_launch();
+            // zuletzt in der Ansicht für Touch-Bildschirme gewesen: dort weiter, ohne Startseite davor
+            if Settings::load().get(crate::touchwin::KEY).as_deref() == Some("1") {
+                self.touch.on = true;
+            } else {
+                self.start_at_launch();
+            }
         }
         self.dup_window(ctx);
         self.insert_window(ctx);

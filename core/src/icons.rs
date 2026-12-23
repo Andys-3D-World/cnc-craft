@@ -257,6 +257,7 @@ pub const ICONS: &[(&str, &str)] = &[
     ("brick", r#"<rect x="3" y="5" width="18" height="14" rx="1"/><path d="M3 12h18M12 5v7M7.5 12v7M16.5 12v7"/>"#),
     ("wood", r#"<path d="M3 8h15a3 3 0 0 1 0 8H3z"/><ellipse cx="18" cy="12" rx="2" ry="4"/><path d="M6 11h7M6 13.5h4"/>"#),
     ("star", r#"<path d="M12 3l2.8 5.8 6.2.9-4.5 4.4 1 6.4-5.5-3-5.5 3 1-6.4L3 9.7l6.2-.9z"/>"#),
+    ("touchView", r#"<path d="M20 11V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/><path d="M12.5 20.5l-2-3.2c-.5-.9.6-1.8 1.4-1.1l1.1 1V10.6a1.3 1.3 0 0 1 2.6 0V14l3.6.9c1 .2 1.5 1 1.3 2l-.7 3.6"/>"#),
     ("testCard", r#"<rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="M3 9.5h18M9 9.5V20M15 9.5V20M3 14.8h18"/>"#),
 ];
 
@@ -275,7 +276,7 @@ mod tests {
 
     #[test]
     fn table_is_complete_and_unique() {
-        assert_eq!(ICONS.len(), 237);
+        assert_eq!(ICONS.len(), 238);
         let mut names: Vec<&str> = ICONS.iter().map(|i| i.0).collect();
         names.sort();
         names.dedup();
@@ -285,6 +286,6 @@ mod tests {
         for (n, v) in ICONS {
             assert!(!v.is_empty() && v.starts_with('<') && v.ends_with('>'), "{n}");
         }
-        assert_eq!(all().as_object().unwrap().len(), 237);
+        assert_eq!(all().as_object().unwrap().len(), 238);
     }
 }

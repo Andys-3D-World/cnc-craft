@@ -192,7 +192,7 @@ impl MachUi {
     }
     /// Schritte der gewählten Einheit. Passt der bisherige nicht dazu (gerade umgeschaltet), gilt der größte, der nicht
     /// größer ist als er (jogStepIndex) – Umschalten macht nie unbemerkt einen größeren Sprung
-    fn steps(&mut self, inch: bool) -> [(f64, &'static str); 4] {
+    pub(crate) fn steps(&mut self, inch: bool) -> [(f64, &'static str); 4] {
         let all = if inch { STEPS_IN } else { STEPS };
         if !all.iter().any(|(v, _)| *v == self.step) {
             self.step = all[crate::units::jog_step_index(self.step, inch)].0;
@@ -257,7 +257,7 @@ enum Key {
 }
 
 /// Welche Knöpfe unter „Status & Position“ es gibt (not-ruida / not-k40 / not-lathe in rightpanel.rs)
-fn button_shown(id: &str, proto: &str, lathe: bool) -> bool {
+pub(crate) fn button_shown(id: &str, proto: &str, lathe: bool) -> bool {
     let (ruida, k40) = (proto == "ruida", proto == "k40");
     match id {
         "unlock" => !ruida,
@@ -1074,17 +1074,7 @@ impl App {
         });
         self.hold_buttons(if hold { held } else { None }, ui.ctx());
         if cancel {
-            self.hold_release(ui.ctx());
-            // Referenzfahrt: der Jog-Abbruch (0x85) wirkt dort nicht – anhalten wie der große Stopp (Issue 24)
-            if self.link.homing() {
-                self.machine_stop();
-            } else {
-                match self.link.jog_cancel() {
-                    Ok(()) => self.log(self.tx.t("m.jogCancelled")),
-                    Err(e) => self.err_line(e),
-                }
-            }
-            self.mui.jog_end = None;
+            self.jog_stop_click(ui.ctx());
         }
         if let Some(dir) = jog {
             self.jog(dir);
@@ -1111,6 +1101,26 @@ impl App {
                 ui.label(egui::RichText::new(crate::units::fmt_feed(self.mui.feeds[i], 0.0, inch)).font(theme::mono(9.36)).color(MUTED));
             });
         });
+        // Bedienfeld mit großen Knöpfen (touchwin.rs)
+        let t = self.tx.t("touch.open");
+        if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(w, 26.0)), Some("touchView"), &t, true).on_hover_text(self.tx.t("touch.openTip")).clicked() {
+            self.touch_set(true, &ui.ctx().clone());
+        }
+    }
+
+    /// Mitte des Pfeil-Felds: Fahrt sofort abbrechen
+    pub(crate) fn jog_stop_click(&mut self, ctx: &egui::Context) {
+        self.hold_release(ctx);
+        // Referenzfahrt: der Jog-Abbruch (0x85) wirkt dort nicht – anhalten wie der große Stopp (Issue 24)
+        if self.link.homing() {
+            self.machine_stop();
+        } else {
+            match self.link.jog_cancel() {
+                Ok(()) => self.log(self.tx.t("m.jogCancelled")),
+                Err(e) => self.err_line(e),
+            }
+        }
+        self.mui.jog_end = None;
     }
 
     /// Status & Position: Lage der Maschine, Eingänge, Knöpfe, Koordinatensystem
@@ -1181,7 +1191,7 @@ impl App {
     }
 
     /// Knöpfe unter „Status & Position“ (wie src-ui/connw.rs)
-    fn machine_button(&mut self, id: &str) {
+    pub(crate) fn machine_button(&mut self, id: &str) {
         // neben Antasten, Werkzeugwechsel, Makro … fährt kein Knopf; Nullpunkt und „0,0“ nur im Stillstand (cmdgate.rs)
         if crate::cmdgate::button_moves(id) && self.link.connected() {
             if let Some(t) = self.busy_text() {

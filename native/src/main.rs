@@ -693,6 +693,7 @@ mod headmark;
 mod press;
 mod linelook;
 mod startpage;
+mod touchwin;
 mod toolview;
 // Platine fräsen (pcbcore.rs, pcbwin.rs): Lesen, Platine, Isolationsbahnen – dieselben Rechnungen wie die App
 #[path = "../../core/src/pcbparse.rs"]
@@ -1254,6 +1255,8 @@ struct App {
     ins_ask: Option<insertproj::Ask>,
     /// Fenster der Extras-Tafel (extras.rs)
     ex: extras::ExWin,
+    /// Ansicht für Touch-Bildschirme (touchwin.rs)
+    touch: touchwin::Touch,
     /// Fenster „Zeichen-Ebenen“
     lay: layerwin::LayerWin,
     /// Maschinen-Assistent, gemerkte Maschine, Seite „Programm“ (mwizwin.rs, progset.rs)
@@ -1360,6 +1363,7 @@ impl App {
             a2: a2::A2::new(),
             ins_ask: None,
             ex: extras::ExWin::default(),
+            touch: touchwin::Touch::default(),
             lay: layerwin::LayerWin::default(),
             mset: mwizwin::MachSet::default(),
             a9: a9::A9::default(),
@@ -1648,6 +1652,7 @@ impl eframe::App for App {
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        self.touch_zoom(&ctx);
         theme::set_middle(&ctx);
         calcnum::tab_selects(&ctx);
         viewcube::set_labels(&ctx, &self.tx);
@@ -1685,7 +1690,7 @@ impl eframe::App for App {
                 self.import_path(p);
             }
         }
-        egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| self.shell(ui));
+        egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| if self.touch.on { self.touch_page(ui) } else { self.shell(ui) });
         self.slots_frame(&ctx);
         let mode = self.project.bed_mode(self.project.active).to_string();
         let gctx = gearwin::Ctx { mill: !matches!(mode.as_str(), "laser" | "plasma" | "plotter"), tool: None, mode: mode.clone() };

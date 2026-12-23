@@ -1,11 +1,12 @@
 //! DRÜCKEN OHNE ZEITGRENZE. egui zählt nur kurze, ruhige Drücke als Klick: wer länger als 0,8 s drückt oder dabei die Maus
 //! einige Punkte bewegt, klickt nicht, und „gedrückt“ endet dann auch. An der Maschine ist das falsch:
-//!  - `now`  = Stopp: wirkt schon beim Drücken. Nur für Knöpfe, die anhalten.
+//!  - `now`  = Stopp: wirkt schon beim Drücken. Nur für Knöpfe, die anhalten. Auf einem Touch-Bildschirm auch mit einem
+//!    zweiten Finger, während der erste noch irgendwo liegt (egui führt nur den ersten als Maus).
 //!  - `held` = Fahren oder Feuern, solange gedrückt: endet beim Loslassen, beim Verlassen des Knopfs und wenn der Knopf
 //!    nicht mehr gezeichnet wird oder grau ist. Danach zählt erst ein neues Drücken – auch wenn die Maus zurückkommt.
 //!  - `tap`  = ein Schritt: beim Loslassen auf dem Knopf, egal wie lange gedrückt war. Wer vorher herunterzieht, bricht ab.
 //! Die Einstellung von egui (max_click_duration) bleibt: an ihr hängen Ziehen auf dem Bett und langer Druck mit dem Finger.
-use eframe::egui::{Id, Response};
+use eframe::egui::{Event, Id, Pos2, Response, TouchPhase};
 
 /// Knopf, auf dem gerade gedrückt wird, und das Bild, in dem er zuletzt gezeichnet wurde
 #[derive(Clone, Copy)]
@@ -25,11 +26,23 @@ fn on(r: &Response) -> bool {
 /// Lage ginge verloren.
 pub fn now(r: &Response) -> bool {
     let (down, up) = r.ctx.input(|i| (i.pointer.primary_pressed(), i.pointer.primary_released()));
-    if down {
-        on(r)
-    } else {
-        r.clicked() && !up
+    if down && on(r) {
+        return true;
     }
+    finger(r) || (!down && r.clicked() && !up)
+}
+
+/// Setzt in diesem Bild ein Finger auf dem Knopf auf? Der erste Finger kommt im selben Bild auch als Maus: `now` zählt
+/// beides nur einmal. Liegt ein Fenster über dem Knopf, gilt der Finger dem Fenster
+fn finger(r: &Response) -> bool {
+    if !r.enabled() || !r.sense.senses_click() {
+        return false;
+    }
+    let at: Vec<Pos2> = r.ctx.input(|i| i.events.iter().filter_map(|e| match e {
+        Event::Touch { phase: TouchPhase::Start, pos, .. } if r.interact_rect.contains(*pos) => Some(*pos),
+        _ => None,
+    }).collect());
+    at.into_iter().any(|p| r.ctx.layer_id_at(p).is_none_or(|l| l == r.layer_id))
 }
 
 /// (noch gedrückt, gerade auf dem Knopf losgelassen) – jedes Bild einmal je Knopf aufrufen

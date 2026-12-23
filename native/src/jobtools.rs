@@ -419,7 +419,7 @@ impl App {
     }
 
     /// ▢ Rahmen abfahren
-    fn job_frame(&mut self, ctx: &egui::Context) {
+    pub(crate) fn job_frame(&mut self, ctx: &egui::Context) {
         let mode = self.jt_mode();
         if mode == "lathe" {
             self.log(self.tx.t("lathe.noMove"));

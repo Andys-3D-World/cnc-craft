@@ -675,6 +675,8 @@ impl App {
             "cam3d" => self.look_cam3d(b),
             // gedrehter Stab; „mill“ = im 3D-Fräsen gerechnet
             "twist" => self.look_twist(b),
+            // Ansicht für Touch-Bildschirme (touchwin.rs)
+            "touch" => self.look_touch(),
             // Fenster eines Befehls (nur Öffnen; verbunden ist beim Start nichts)
             "cmd" if !b.is_empty() => self.command(b),
             // „sim.iso“/„sim.top“: Blickrichtung; CNC_NATIVE_MACHINE=0: ohne Maschine; CNC_NATIVE_MATERIAL=0: nur Bahnen; CNC_NATIVE_TIME=Sekunden: Stelle des Ablaufs
