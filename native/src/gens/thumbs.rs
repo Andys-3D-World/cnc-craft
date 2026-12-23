@@ -49,6 +49,7 @@ fn job(id: &str) -> Option<Job> {
         "ds-deco" => j("standee", "deco", r#"{"frame":"circle","figure":"none","text":"","photo":"none","size":60}"#, View::Part(0)),
         "sw-pattern" => j("slatWall", "pattern", r#"{"w":300,"h":300,"n":14,"t":8,"dMin":15,"dMax":70,"back":"none"}"#, View::Solid),
         "sw-shape" => j("slatWall", "shape", r#"{"w":300,"h":300,"n":14,"t":8,"dMin":15,"dMax":50,"back":"none"}"#, View::Solid),
+        "wa-shape" => j("wordArt", "shape", r#"{"words":"Love,Home,Joy,Hope,Fun","w":120,"h":120,"frame":4,"gap":1.2,"min":6}"#, View::Flat),
         "sb-shape" => j("shadowBox", "shape", r#"{"theme":"all"}"#, View::Stack),
         "sb-scene" => j("shadowBox", "scene", r#"{"theme":"all","shape":"arch"}"#, View::Stack),
         "lo-shape" => j("layerOrnament", "shape", r#"{"theme":"all","layers":2,"scene":"none","fill":"none"}"#, View::Part(0)),

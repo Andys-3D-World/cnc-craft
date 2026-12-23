@@ -1081,6 +1081,7 @@ impl App {
             // eigenes Fenster-Paket: die gemerkten Werte des Nutzers bleiben, wie sie sind
             let mut win = gens::GenWin::new(|_| None);
             win.set_layers(&self.project);
+            win.set_bit(self.std_bit());
             win.set_around(gens::around::Around::of(&self.ed.selected(&self.project), self.project.data.get("laserLayers").and_then(Value::as_array).cloned().unwrap_or_default()));
             let c = gens::Ctx { tx: &self.tx, bed: self.project.bed, mode: &mode, tool_d: None };
             let (res, p, used) = win.run_headless(key, &v.to_string(), &c, layer.as_deref(), &mut self.seed).ok_or("this generator cannot be used here")?;

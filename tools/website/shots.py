@@ -106,7 +106,7 @@ GALLERY = {
     "layerornament": ("layerOrnament", {}, {"turn": [-0.3, 1.15]}), "ornament": ("ornament", {"text": "Emma"}, {"mat": "beech"}),
     "slotornament": ("slotOrnament", {}, {"mat": "acrylWhite"}), "shadowbox": ("shadowBox", {}, {}), "birdhouse": ("birdhouse", {}, {"mat": "beech"}),
     "frame": ("frame", {}, {"mat": "walnut"}), "namegen": ("nameGen", {"text": "Lukas"}, {"mat": "walnut"}), "birth": ("birth", {}, {}),
-    "family": ("family", {}, {"mat": "oak"}), "wordtiles": ("wordTiles", {}, {}), "lettertopper": ("letterTopper", {}, {"mat": "acrylRed"}),
+    "family": ("family", {}, {"mat": "oak"}), "wordtiles": ("wordTiles", {}, {}), "wordart": ("wordArt", {}, {"mat": "walnut"}), "lettertopper": ("letterTopper", {}, {"mat": "acrylRed"}),
     "mandala": ("mandala", {}, {"mat": "walnut"}), "candyholder": ("candyHolder", {}, {"mat": "cardboard"}), "shapebox": ("shapeBox", {}, {"mat": "beech"}),
     "foldbox": ("foldBox", {}, {"mat": "cardboard"}), "gear": ("gear", {}, {}),
     "hinge": ("hinge", {}, {}), "joint": ("joint", {}, {"mat": "oak"}), "scale": ("scale", {}, {"mat": "brass"}), "vent": ("vent", {}, {"mat": "stainless"}),

@@ -324,6 +324,14 @@ static PICS: &[(&str, Pic)] = &[
             c("letterTopper", r#"{"text":"B","shape":"hexagon","edge":"beads","w":60,"mount":"garland"}"#, Flat, "lt.mount.garland"),
         ]),
     ),
+    (
+        "wordart",
+        Pic::Gens(3, 1.0, &[
+            c("wordArt", "{}", Flat, "wa.shape.heart"),
+            c("wordArt", r#"{"shape":"cloud","font":"Pacifico","upper":false,"seed":4,"min":9}"#, Flat, "wa.shape.cloud"),
+            c("wordArt", r#"{"shape":"circle","h":240,"kind":"engrave","mix":85,"seed":2}"#, Flat, "wa.kind.engrave"),
+        ]),
+    ),
     ("tiles", Pic::Gens(1, 0.4, &[c("wordTiles", r#"{"words":"Emma\nMax\nMila","line1":"Familie","line2":"2026"}"#, Flat, "")])),
     (
         "names",

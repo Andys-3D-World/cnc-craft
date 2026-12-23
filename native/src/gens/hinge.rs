@@ -41,6 +41,9 @@ impl Generator for Hinge {
         use super::look::*;
         Look::of(Paint::wood().lines(INK, INK))
     }
+    fn tool_hints(&self) -> bool {
+        true
+    }
     fn key(&self) -> &'static str {
         "hinge"
     }

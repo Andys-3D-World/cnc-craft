@@ -51,6 +51,7 @@ pub mod tiles;
 pub mod smallpart;
 pub mod test_card;
 pub mod vent;
+pub mod word_art;
 pub mod word_tiles;
 
 use crate::edit::new_id;
@@ -190,6 +191,10 @@ pub trait Generator {
     }
     /// Maschine: `no_z` = das verbundene Board meldet keine Z-Strecke (`$132`, siehe `test_card::no_z`); vor jedem Bild
     fn machine(&mut self, _no_z: bool) {}
+    /// `tool_d` steht nur in Hinweisen, nie in den Formen: dann reicht das Fenster den eingestellten Fräser durch
+    fn tool_hints(&self) -> bool {
+        false
+    }
     /// eigenes Einfügen statt `place()`: Formen mit eigenen Ebenen und Werten (Testkarte). `None` = wie immer
     fn own_place(&self, _c: &Ctx) -> Option<OwnPlace> {
         None
@@ -413,6 +418,7 @@ pub fn all() -> Vec<Box<dyn Generator>> {
         Box::new(family::Family::default()),
         Box::new(letter_topper::LetterTopper::default()),
         Box::new(word_tiles::WordTiles::default()),
+        Box::new(word_art::WordArt::default()),
         Box::new(birth_letter::BirthLetter::default()),
         Box::new(name_gen::NameGen::default()),
         Box::new(test_card::TestCard::default()),
@@ -776,6 +782,8 @@ pub struct GenWin {
     pub stored: Vec<(&'static str, String)>,
     /// verbundenes Board ohne Z-Strecke (`set_no_z`)
     no_z: bool,
+    /// Ø des Standard-Werkzeugs beim Fräsen (`set_bit`), nur für Hinweise
+    bit: Option<f64>,
     /// erste Füll-Ebene des Projekts (für Bilder) und die übrigen Ebenen fürs Einfügen (`set_layers`)
     fill: Option<String>,
     layers: Layers,
@@ -895,6 +903,7 @@ impl GenWin {
             scene: None,
             stored: Vec::new(),
             no_z: false,
+            bit: None,
             fill: None,
             layers: Layers::default(),
             pic_tex: Vec::new(),
@@ -929,7 +938,7 @@ impl GenWin {
         self.stamps[i].set(list);
     }
     fn key_of(&self, i: usize) -> String {
-        self.gens[i].cache_key() + &self.stamps[i].cache_key()
+        self.base_key(i) + &self.stamps[i].cache_key()
     }
 
     /// Auswahl und Laser-Ebenen fürs nächste Öffnen (genpost.rs `gens_around`)
@@ -944,6 +953,17 @@ impl GenWin {
     /// Maschine ohne Z-Strecke? (main.rs vor jedem Bild, aus `$132` der Verbindung)
     pub fn set_no_z(&mut self, no_z: bool) {
         self.no_z = no_z;
+    }
+    /// eingestellter Fräser (main.rs vor jedem Bild); andere Maschinen: `None`
+    pub fn set_bit(&mut self, d: Option<f64>) {
+        self.bit = d.filter(|d| d.is_finite() && *d > 0.0);
+    }
+    fn bit_of(&self, i: usize) -> Option<f64> {
+        self.bit.filter(|_| self.gens[i].tool_hints())
+    }
+    /// Kennung einer Rechnung ohne Symbole
+    fn base_key(&self, i: usize) -> String {
+        self.gens[i].cache_key() + &self.bit_of(i).map(|d| format!("|{d}")).unwrap_or_default()
     }
 
     /// gemessene Schnittbreite in Box, Trennwände und Vogelhaus (kerf_into_generators in src-ui/tcreadh.rs)
@@ -1095,13 +1115,13 @@ impl GenWin {
         d
     }
     fn base(&mut self, i: usize, c: &Ctx) -> Out {
-        let now = self.gens[i].cache_key();
+        let now = self.base_key(i);
         if let Some((k, s, o)) = &self.cache {
             if *k == i && *s == now {
                 return o.clone();
             }
         }
-        let o = self.gens[i].build(c);
+        let o = self.gens[i].build(&Ctx { tool_d: c.tool_d.or(self.bit_of(i)), ..*c });
         self.cache = Some((i, now, o.clone()));
         o
     }
@@ -1523,6 +1543,34 @@ mod tests {
         assert!((s[0]["x"].as_f64().unwrap() - 190.0).abs() < 1e-9);
         assert!((s[1]["x"].as_f64().unwrap() - 390.0).abs() < 1e-9);
         assert!(s[0].get("laserLayerId").is_none());
+    }
+
+    /// Der eingestellte Fräser kommt in den Hinweisen an und ändert keine Form; ein anderer Fräser rechnet neu
+    #[test]
+    fn the_chosen_bit_reaches_the_warnings() {
+        let tx = Texts::new("en");
+        let mut win = GenWin::new(|_| None);
+        let mill = Ctx { tx: &tx, bed: [300.0, 300.0], mode: "mill", tool_d: None };
+        let run = |win: &mut GenWin, key: &str, set: &str| win.run_headless(key, set, &mill, None, &mut 1).unwrap().0;
+        for (key, set) in [("vent", r#"{"size":4}"#), ("wordArt", r#"{"gap":2}"#), ("hinge", r#"{"spacing":5}"#)] {
+            win.set_bit(None);
+            let plain = run(&mut win, key, set);
+            win.set_bit(Some(6.35));
+            let wide = run(&mut win, key, set);
+            assert_eq!(wide.warn.len(), plain.warn.len() + 1, "{key}: {:?}", wide.warn);
+            assert!(wide.warn.iter().any(|w| w.contains("6.35") || w.contains("6.3") || w.contains("6.4")), "{key}: {:?}", wide.warn);
+            assert!(plain.parts[0].lines.iter().zip(&wide.parts[0].lines).all(|(a, b)| a.pts == b.pts));
+            win.set_bit(Some(1.0));
+            assert_eq!(run(&mut win, key, set).warn, plain.warn, "{key}");
+        }
+        // Wer mit dem Fräser rechnet, bleibt bei seinen eigenen Werten
+        for key in ["divider", "standee", "slatWall", "joint"] {
+            win.set_bit(None);
+            let plain = run(&mut win, key, "{}");
+            win.set_bit(Some(8.0));
+            let same = run(&mut win, key, "{}");
+            assert!(plain.warn == same.warn && plain.parts.iter().zip(&same.parts).all(|(a, b)| a.lines.len() == b.lines.len() && a.lines.iter().zip(&b.lines).all(|(p, q)| p.pts == q.pts)), "{key}");
+        }
     }
 
     /// jedes Generator-Fenster ohne Bildschirm zeichnen: keine Panik, Vorschau mit Fläche oder Linie in den Farben der App

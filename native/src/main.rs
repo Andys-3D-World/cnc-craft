@@ -574,6 +574,8 @@ mod meshweave;
 #[path = "../../core/src/meshfold.rs"]
 mod meshfold;
 // Deko-Aufsteller (Silhouette mit Lasche im Sockel)
+#[path = "../../core/src/wordcollage.rs"]
+mod wordcollage;
 #[path = "../../core/src/standee.rs"]
 mod standee;
 // gedrehter Stab (Seil, Rillen, Vieleck, Stern) als 3D-Modell: Rechnung, Fenster twistwin.rs
@@ -1751,6 +1753,9 @@ impl eframe::App for App {
         let layer = self.project.cut_layer();
         self.gens.set_no_z(gens::test_card::no_z(self.link.connected(), self.link.settings.get("$132").map(String::as_str)));
         self.gens.set_layers(&self.project);
+        if self.gens.is_open() {
+            self.gens.set_bit(self.std_bit());
+        }
         if let Some(p) = self.gens.ui(&ctx, &gc, layer.as_deref(), &mut self.seed) {
             for (src, s) in p.sources {
                 self.imgs.prime(&src, s);

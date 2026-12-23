@@ -334,6 +334,16 @@ fn frame_raw(kind: &str, p: &Pen) -> Multi {
     to_unit(&m)
 }
 
+/// Umriss einer Rahmen-Form (oder „rect“ mit runden Ecken) genau w × h groß, linke untere Ecke auf 0,0
+pub fn outline(kind: &str, w: f64, h: f64) -> Multi {
+    if kind == "rect" {
+        return round_box(0.0, 0.0, w, h, w.min(h) * 0.05);
+    }
+    let m = frame_raw(kind, &Pen { k: w.max(h) });
+    let b = bounds(&m);
+    map(&m, &|[x, y]| [(x - b.x0) / (b.x1 - b.x0) * w, (y - b.y0) / (b.y1 - b.y0) * h])
+}
+
 /// auf Höhe 1, unten y = 0, Mitte x = 0
 fn to_unit(m: &Multi) -> Multi {
     let b = bounds(m);

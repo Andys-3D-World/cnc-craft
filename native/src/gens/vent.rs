@@ -81,6 +81,9 @@ impl Generator for Vent {
         }
         l
     }
+    fn tool_hints(&self) -> bool {
+        true
+    }
     fn key(&self) -> &'static str {
         "vent"
     }

@@ -871,6 +871,14 @@ impl App {
         give(p);
         t
     }
+    /// Ø des Standard-Werkzeugs, wenn das aktive Bett fräst
+    pub(crate) fn std_bit(&self) -> Option<f64> {
+        if self.project.bed_mode(self.project.active) != "mill" {
+            return None;
+        }
+        let tools = self.rp_tools();
+        self.rp_tool_for(&Value::Null, &tools).and_then(|i| tools[i].get("diameter")).and_then(Value::as_f64)
+    }
     /// Laser-Ebenen und die gewählte (für das Rechtsklick-Menü)
     pub(crate) fn rp_layers(&self) -> (Vec<Value>, Option<usize>) {
         let mut p = take();

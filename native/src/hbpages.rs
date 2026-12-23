@@ -66,6 +66,7 @@ pub const CHAPTERS: &[Chapter] = &[
             p("family", "family"),
             p("topper", "letterTopper"),
             p("tiles", "wordTiles"),
+            p("wordart", "wordArt"),
             p("names", "nameGen"),
             p("birth", "birth"),
             p("mandala", "mandala"),
