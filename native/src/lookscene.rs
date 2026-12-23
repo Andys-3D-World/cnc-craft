@@ -20,7 +20,9 @@
 //!  - `{"byLaser": [2, 3], "step": 2, "panel": [1, 1], "sim": true}` Fräsen + Laser: Formen für den Laser, gezeigter Schritt,
 //!    Reiter rechts (Seite, Unter-Reiter), Simulation
 //!  - `{"panel": [2, 2], "scroll": 900}` nur der Reiter rechts, 900 nach unten gerollt
+//!  - `{"tab": "Schild", "new": true, "dirty": true}` Name des offenen Projekts, `new` = in einem weiteren Reiter
 //!  - `{"cut": [true, 0.5]}` Schnittansicht der Simulation (quer zu X?, Stelle 0 … 1), `{"camera": true}` Kamera-Feld,
+//!    `{"curve": {"on": true, "kind": "dome", "dia": 90}}` gewölbtes Teil,
 //!    `{"jobList": [{"id": 1, "name": "Schild", "want": 3, "done": 1}]}` Auftragsliste (Reiter Auftrag dazu mit `panel`)
 //!
 //! Hier wird nie verbunden, gesendet oder gestartet.
@@ -185,6 +187,15 @@ impl App {
             PANEL.store(s["scroll"].as_u64().unwrap_or(0) as u32, Ordering::Relaxed);
         } else if let (Some(x), Some(at)) = (s["cut"][0].as_bool(), s["cut"][1].as_f64()) {
             self.sim.section = Some(crate::simcut::Section { x, at });
+        } else if let Some(n) = text("tab") {
+            if s["new"] == true {
+                self.tab_add();
+            }
+            self.safe.p.suggested = Some(format!("{n}.cncc").into());
+            self.safe.p.dirty = s["dirty"] == true;
+        } else if s["curve"].is_object() {
+            let i = self.project.active;
+            self.project.set_bed_field(i, crate::curvewin::KEY, Some(s["curve"].clone()));
         } else if s["camera"] == true {
             self.a2.camera = true;
         } else if s["jobList"].is_array() {

@@ -46,7 +46,7 @@ const TEAL: Color32 = theme::FLY_TEAL;
 const GENERATORS: Board = &[
     ("boxes", ORANGE, &["boxgen", "shapeBox", "foldBox", "birdhouse", "candyHolder", "shelf", "divider", "pegWall"]),
     ("deco", PINK, &["nameGen", "ornament", "family", "letterTopper", "wordTiles", "wordArt", "birth", "shadowBox", "layerOrnament", "slotOrnament", "standee", "slatWall", "ledSign", "ringArt", "soundArt", "mandala", "puzzle", "keychain", "frame"]),
-    ("tech", TEAL, &["gear", "hinge", "joint", "wingRibs", "scale", "vent", "holePatterns", "own", "qrCode", "label"]),
+    ("tech", TEAL, &["gear", "hinge", "joint", "tubeCut", "wingRibs", "scale", "vent", "holePatterns", "own", "qrCode", "label"]),
 ];
 const EXTRAS: Board = &[
     ("prep", ORANGE, &["nest", "panelPlan", "strips", "surface", "shapeLib", "serial", "dimNames", "nodeGraph", "printCut", "photoScan", "samplePics", "fontTest"]),
@@ -267,7 +267,10 @@ impl App {
         // Befehlsleiste bricht um wie in der App: Höhe aus den Zeilen des letzten Bilds
         let bar_y1 = top + crate::chrome::bar_height(self.st.bar_rows);
         let bar = Rect::from_min_max(pos2(x0, top), pos2(x1, bar_y1));
-        let beds = Rect::from_min_max(pos2(x0, bar_y1), pos2(x1, bar_y1 + 31.0));
+        // Reiter der offenen Projekte, sobald es mehr als eines gibt (ptabs.rs)
+        let tabs_h = if self.tabs.many() { crate::ptabs::HIGH } else { 0.0 };
+        let tabs = Rect::from_min_max(pos2(x0, bar_y1), pos2(x1, bar_y1 + tabs_h));
+        let beds = Rect::from_min_max(pos2(x0, tabs.max.y), pos2(x1, tabs.max.y + 31.0));
         let hist_h = if self.st.hist_shown { 28.0 } else { 0.0 };
         let hist = Rect::from_min_max(pos2(x0, full.max.y - hist_h), pos2(x1, full.max.y));
         let canvas = Rect::from_min_max(pos2(x0, beds.max.y), pos2(x1, hist.min.y));
@@ -293,6 +296,9 @@ impl App {
         if page == Page::Design {
             self.nav(ui, nav);
             self.toolbar(ui, bar);
+            if tabs_h > 0.0 {
+                self.tab_bar(ui, tabs);
+            }
             self.bed_bar(ui, beds);
             if self.st.hist_shown {
                 self.hist_bar(ui, hist);
@@ -303,6 +309,7 @@ impl App {
             self.right_panel(ui, right);
             self.panel_grip(ui, right, full);
         }
+        self.tab_frame(ui.ctx());
         self.chrome_title(ui.ctx());
         self.clear_confirm(ui.ctx());
     }
@@ -915,6 +922,7 @@ impl App {
         self.tools_overlay(&p, vr);
         self.tab_overlay(&p, vr);
         // wo die Maschine gerade steht (headmark.rs)
+        self.curve_overlay(&p, vr);
         self.head_overlay(&p, vr);
         self.grid_labels(ui.ctx(), &p, vr);
         self.canvas_overlay(ui, vr);

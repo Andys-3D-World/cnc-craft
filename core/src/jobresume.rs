@@ -226,6 +226,20 @@ pub fn build_resume(lines: &[String], from: f64, mode: &str, active_wcs: &str) -
     Ok(Plan { pre, rest, pos: (x, y, z), spindle, s, f, tool_note })
 }
 
+/// Laser auf einem gewölbten Teil (curved.rs): Der Kopf kommt von oben auf die Höhe zurück, auf der er dort im Programm war.
+/// Ein eigener Schritt nach build_resume, das sonst beim Laser nur in X und Y fährt
+pub fn ride_pre(plan: &Plan, lines: &[String], mode: &str) -> Vec<String> {
+    let mut pre = plan.pre.clone();
+    let Some(z) = plan.pos.2.filter(|_| mode == "laser" && crate::curved::rides(lines)) else { return pre };
+    let safe = lines.iter().filter_map(|l| first_z(&strip(l))).fold(1.0, crate::gcodesim::mx);
+    let at = pre.iter().position(|l| l.starts_with("G0 X"));
+    pre.insert(at.unwrap_or(pre.len()), format!("G0 Z{}", n3(safe)));
+    if let Some(at) = at {
+        pre.insert(at + 2, format!("G0 Z{}", n3(z)));
+    }
+    pre
+}
+
 /// hasCommand in jobLines.ts: steht in der Zeile ein Befehl (nicht nur Kommentar)?
 pub fn has_command(line: &str) -> bool {
     let l = js_trim(line);
@@ -324,6 +338,20 @@ mod tests {
     use crate::ornament::exact_diff;
     use flate2::read::GzDecoder;
     use std::io::Read;
+
+    /// Laser auf einem gewölbten Teil: Der Kopf kommt von oben auf die Höhe zurück, auf der er war
+    #[test]
+    fn a_curved_laser_job_comes_back_from_above() {
+        let l = |t: &str| t.lines().map(String::from).collect::<Vec<_>>();
+        let g = l("G21\nG90\nM4 S0\nG0 Z4\nG0 X0 Y0\nG0 Z-9\nG1 X5 Y0 Z-7 S300 F900\nG1 X9 Y0 Z-6\nM5");
+        let p = build_resume(&g, 7.0, "laser", "G54").ok().unwrap();
+        assert_eq!(ride_pre(&p, &g, "laser")[1..], l("M4 S0\nG0 Z4\nG0 X5 Y0\nG0 Z-7\nG1 F900"));
+        assert_eq!(ride_pre(&p, &g, "mill"), p.pre);
+        // sonst fährt der Laser beim Fortsetzen wie bisher nur in X und Y
+        let g = l("G21\nG90\nM4 S0\nG0 X0 Y0\nG0 Z-1\nG1 X5 S300 F900\nG1 X9\nM5");
+        let p = build_resume(&g, 6.0, "laser", "G54").ok().unwrap();
+        assert_eq!(ride_pre(&p, &g, "laser")[1..], l("M4 S0\nG0 X5 Y0\nG1 F900"));
+    }
 
     #[derive(Deserialize)]
     struct Case {

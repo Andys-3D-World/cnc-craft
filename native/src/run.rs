@@ -338,6 +338,17 @@ pub fn a_axis_refused(protocol: &str, lines: &[String]) -> Option<&'static str> 
     lines.iter().any(hit).then_some(fw)
 }
 
+/// Laser-Programm, bei dem Z der Oberfläche folgt (curved.rs), an eine Steuerung, die daraus nur X und Y nimmt → Name.
+/// Der Kopf bliebe auf einer Höhe und könnte an der Wölbung anstoßen
+pub fn curve_refused(protocol: &str, mode: &str, lines: &[String]) -> Option<&'static str> {
+    let fw = match protocol {
+        "ruida" => "Ruida",
+        "k40" => "K40",
+        _ => return None,
+    };
+    (mode == "laser" && crate::curved::rides(lines)).then_some(fw)
+}
+
 /// Erste Zeile, an der machine.rs für einen Werkzeugwechsel anhalten würde (M6 irgendwo, M0/M1 allein; Kommentare
 /// zählen nicht – grbl::clean_line/is_tool_change). Die App fragt dort den Wechsel ab und lässt Z neu messen
 /// (src-ui/tcflow.rs); das Probestück kann das nicht, also startet es so ein Programm nicht.
@@ -460,6 +471,9 @@ pub fn before_limits(f: &Facts, tx: &Texts) -> Verdict {
     }
     if let Some(fw) = a_axis_refused(f.protocol, &job.lines) {
         return no(tx.tv("rot.aBlocked", &[("fw", fw.to_string())]));
+    }
+    if let Some(fw) = curve_refused(f.protocol, &job.mode, &job.lines) {
+        return no(tx.tv("curve.errProto", &[("fw", fw.to_string())]));
     }
     Verdict::Go
 }
@@ -866,7 +880,7 @@ pub fn resume_preview(job: &Loaded, line: usize, wcs: &str, tx: &Texts) -> Resul
     if plan.pos.0.is_none() || plan.pos.1.is_none() {
         w.push(tx.t("res.noPos"));
     }
-    let pre = if job.mode == "mill" && !job.spin.is_default() { spindlestart::fix_resume_pre(&plan.pre, &job.spin) } else { plan.pre };
+    let pre = if job.mode == "mill" && !job.spin.is_default() { spindlestart::fix_resume_pre(&plan.pre, &job.spin) } else { jobresume::ride_pre(&plan, &job.lines, &job.mode) };
     let mut lines = pre;
     lines.push(format!("→ {}", plan.rest.first().cloned().unwrap_or_default()));
     lines.extend(plan.rest.iter().skip(1).take(2).cloned());
@@ -905,7 +919,7 @@ pub fn resumed(job: &Loaded, from: usize, wcs: &str, tx: &Texts) -> Result<Resum
         Some(n) => tx.tv(k, &[("n", crate::jsmath::js_num(n))]),
         None => tx.t(k),
     })?;
-    let pre = if job.mode == "mill" && !job.spin.is_default() { spindlestart::fix_resume_pre(&plan.pre, &job.spin) } else { plan.pre };
+    let pre = if job.mode == "mill" && !job.spin.is_default() { spindlestart::fix_resume_pre(&plan.pre, &job.spin) } else { jobresume::ride_pre(&plan, &job.send, &job.mode) };
     let mut idx: Vec<usize> = pre.iter().map(|_| at).collect();
     idx.extend((0..plan.rest.len()).map(|i| at + i));
     let origin = idx.iter().map(|i| base_origin.get(*i).copied().unwrap_or(job.lines.len())).collect();
@@ -1716,6 +1730,14 @@ mod tests {
         for (l, want) in [("m4", true), ("M3S100", false), ("G0 M3", true), ("XM3", false), ("M30", false), ("M034", false), ("M04 S1", true), ("(M3 hier)", true), ("M 3", false)] {
             assert_eq!(has_m3_m4(l), want, "{l}");
         }
+    }
+
+    #[test]
+    fn a_curved_part_needs_a_controller_that_moves_z() {
+        let g = lines("G0 X0 Y0 Z0\nG1 X5 Y0 Z-1 S9");
+        assert_eq!((curve_refused("ruida", "laser", &g), curve_refused("k40", "laser", &g)), (Some("Ruida"), Some("K40")));
+        assert_eq!((curve_refused("grbl", "laser", &g), curve_refused("marlin", "laser", &g), curve_refused("ruida", "mill", &g)), (None, None, None));
+        assert_eq!(curve_refused("ruida", "laser", &lines("G0 X0 Y0\nG0 Z-1\nG1 X5 S9")), None);
     }
 
     #[test]

@@ -18,7 +18,7 @@ pub const CMDS: &[&str] = &[
     "keepOut", "joinLines", "explode", "textOnPath", "textInShape", "warp", "centreLine", "simplify", "perforate", "stencilBridge", "dedupe", "cutStart", "reverseDir", "imageMask", "imageSplit", "toImage",
     "rotateLeft", "rotateRight", "mirrorH", "mirrorV", "shear", "scaleRef", "stretch", "alignLeft", "alignCenterH", "alignRight", "alignTop", "alignCenterV",
     "alignBottom", "distributeH", "distributeV", "zoomFit", "extrude", "boxgen", "shapeBox", "foldBox", "birdhouse", "candyHolder", "shelf", "divider", "pegWall", "nameGen",
-    "ornament", "family", "letterTopper", "wordTiles", "wordArt", "birth", "shadowBox", "layerOrnament", "slotOrnament", "standee", "slatWall", "ledSign", "ringArt", "soundArt", "mandala", "puzzle", "keychain", "frame", "gear", "hinge", "joint", "wingRibs",
+    "ornament", "family", "letterTopper", "wordTiles", "wordArt", "birth", "shadowBox", "layerOrnament", "slotOrnament", "standee", "slatWall", "ledSign", "ringArt", "soundArt", "mandala", "puzzle", "keychain", "frame", "gear", "hinge", "joint", "wingRibs", "tubeCut",
     "scale", "vent", "holePatterns", "own", "qrCode", "label", "nest", "panelPlan", "strips", "surface", "shapeLib", "serial", "dimNames", "nodeGraph", "printCut", "photoScan", "samplePics", "fontTest", "texture", "surfPattern", "ridge",
     "moulding", "twistRod", "roundBar", "materialTest", "testCard", "squareCheck", "partTurn", "spindleWarm", "upkeep", "view3d", "stlExport",
 ];

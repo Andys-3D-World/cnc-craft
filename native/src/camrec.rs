@@ -150,7 +150,10 @@ pub struct Recorder {
 
 fn temp_path() -> PathBuf {
     let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
-    std::env::temp_dir().join(format!("cnc-craft-native-rec-{}-{ms}.avi", std::process::id()))
+    // zwei Aufnahmen in derselben Millisekunde bekommen trotzdem zwei Dateien
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    std::env::temp_dir().join(format!("cnc-craft-native-rec-{}-{ms}-{n}.avi", std::process::id()))
 }
 
 impl Recorder {

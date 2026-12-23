@@ -268,6 +268,8 @@ impl App {
         if !self.a2.camera {
             return;
         }
+        // sonst kennt das Fenster die gewählte Kamera nicht, und das nächste Speichern verlöre ihre Ausrichtung
+        self.probe.load();
         let mut open = true;
         let title = self.tx.t("cam.title");
         egui::Window::new(title).id(egui::Id::unique("nat-camera-win")).open(&mut open).collapsible(true).resizable(true).default_width(420.0).show(ctx, |ui| {

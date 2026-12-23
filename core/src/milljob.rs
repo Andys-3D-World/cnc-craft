@@ -1402,7 +1402,7 @@ mod tests {
             json!({ "id": "q", "type": "polyline", "closed": true, "x": 20, "y": 20, "w": 80, "h": 80, "points": [{ "x": 20, "y": 20 }, { "x": 100, "y": 20 }, { "x": 100, "y": 100 }, { "x": 20, "y": 100 }], "millingMode": "outside", "millingDepth": -10, "toolId": "t1" }),
             json!({ "id": "c", "type": "circle", "x": 60, "y": 60, "w": 30, "h": 30, "millingMode": "inside", "millingDepth": -10, "toolId": "t1" }),
             json!({ "id": "l", "type": "line", "x": 20, "y": 20, "w": 80, "h": 30, "millingMode": "on-line", "millingDepth": -2, "toolId": "t1" }),
-            json!({ "id": "a", "type": "arc", "x": 60, "y": 60, "w": 30, "h": 30, "startAngle": 0, "endAngle": 90, "millingMode": "on-line", "millingDepth": -2, "toolId": "t1" }),
+            json!({ "id": "a", "type": "arc", "x": 60, "y": 60, "w": 30, "h": 30, "midX": 69, "midY": 81, "millingMode": "on-line", "millingDepth": -2, "toolId": "t1" }),
         ];
         let o: crate::gcodelint::LintOptions = serde_json::from_value(json!({ "kind": "mill" })).unwrap();
         for s in shapes {
@@ -1413,8 +1413,8 @@ mod tests {
                     let out = generated(&run(&a).unwrap());
                     let found = crate::gcodelint::lint_gcode(&out.gcode, &o);
                     assert!(found.as_array().is_some_and(Vec::is_empty) && out.warnings.is_empty(), "{s} {bit} {dir}: {found:?} {:?}\n{}", out.warnings.iter().map(|w| &w.key).collect::<Vec<_>>(), out.gcode);
-                    moves(&out.gcode);
-                    assert!(out.gcode.contains("round "), "{s}");
+                    let m = moves(&out.gcode);
+                    assert!(out.gcode.contains("round ") && m.iter().any(|m| !m.0 && m.1[2] < 0.0 && m.2[2] < 0.0), "{s}");
                 }
             }
         }
@@ -1467,7 +1467,7 @@ mod tests {
             json!({ "id": "q", "type": "polyline", "x": 40, "y": 40, "w": 80, "h": 80, "closed": true, "points": [{ "x": 40, "y": 40 }, { "x": 120, "y": 40 }, { "x": 120, "y": 120 }, { "x": 40, "y": 120 }] }),
             json!({ "id": "p", "type": "polyline", "x": 40, "y": 40, "w": 80, "h": 80, "closed": false, "points": [{ "x": 40, "y": 40 }, { "x": 120, "y": 40 }, { "x": 120, "y": 120 }] }),
             json!({ "id": "c", "type": "circle", "x": 80, "y": 80, "w": 40, "h": 40 }),
-            json!({ "id": "a", "type": "arc", "x": 80, "y": 80, "w": 40, "h": 40, "startAngle": 0, "endAngle": 90 }),
+            json!({ "id": "a", "type": "arc", "x": 80, "y": 80, "w": 40, "h": 40, "midX": 92, "midY": 108 }),
             slot_line(-8.0, json!({})),
         ] {
             let mut s = s;
@@ -1476,8 +1476,8 @@ mod tests {
             let found = crate::gcodelint::lint_gcode(&out.gcode, &o);
             assert!(found.as_array().is_some_and(Vec::is_empty) && out.warnings.is_empty(), "{s}: {found:?} {:?}\n{}", out.warnings.iter().map(|w| &w.key).collect::<Vec<_>>(), out.gcode);
             let m = moves(&slot_part(&out.gcode));
-            let down = m.iter().find(|m| m.2[2] == -8.0).unwrap();
-            let up = m.iter().rev().find(|m| m.1[2] == -8.0 && m.2[2] > 0.0).unwrap();
+            let down = m.iter().find(|m| m.2[2] == -8.0).unwrap_or_else(|| panic!("{s}\n{}", out.gcode));
+            let up = m.iter().rev().find(|m| m.1[2] == -8.0 && m.2[2] > 0.0).unwrap_or_else(|| panic!("{s}\n{}", out.gcode));
             assert!((down.1[0] - up.1[0]).hypot(down.1[1] - up.1[1]) < 1e-6, "{s}: {down:?} {up:?}");
             assert_eq!(m.iter().filter(|m| m.2[2] < m.1[2] && m.2[2] < 0.0).count(), 1, "{s}");
         }

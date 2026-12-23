@@ -143,6 +143,18 @@ impl Editor {
         self.moving = None;
     }
 
+    /// Ein anderes Projekt kommt (ptabs.rs): dieser Verlauf wartet. Zwischenablage und Werkzeug gelten weiter
+    pub fn park(&mut self) -> Editor {
+        self.line.clear();
+        self.moving = None;
+        let new = Editor { tool: self.tool, clip: self.clip.clone(), ..Editor::new(self.seed.rotate_left(13)) };
+        std::mem::replace(self, new)
+    }
+    pub fn unpark(&mut self, e: Editor) {
+        let (tool, clip) = (self.tool, std::mem::take(&mut self.clip));
+        *self = Editor { tool, clip, ..e };
+    }
+
     pub fn steps(&self) -> &[Step] {
         &self.steps
     }

@@ -113,6 +113,8 @@ struct Mat {
     thick: f64,
     /// Schnitt, mit dem das Netz gerechnet wurde (simcut.rs)
     section: Option<crate::simcut::Section>,
+    /// Köpfe von T-Nut-Fräsern unter der Oberfläche (simcut.rs), erst wenn der Schnitt sie braucht
+    under: Option<Vec<crate::simcut::Under>>,
 }
 
 struct Pending {
@@ -479,6 +481,21 @@ impl SimTab {
     /// das zuletzt gezeigte Material (für die Schnittansicht, simcut.rs)
     pub(crate) fn mat_snap(&self) -> Option<Arc<crate::simmatview::Snap>> {
         self.mat.snap.clone()
+    }
+    pub(crate) fn under(&mut self) -> &[crate::simcut::Under] {
+        if self.mat.under.is_none() {
+            let tools = self.mat.setup.as_ref().map_or(&[][..], |s| &s.tools);
+            self.mat.under = Some(self.data.as_ref().map(|d| crate::simcut::unders(&d.prog, &self.sect, tools)).unwrap_or_default());
+        }
+        self.mat.under.as_deref().unwrap_or(&[])
+    }
+    /// so viele Bewegungen sind an der gezeigten Stelle fertig (noch nicht gestartet = alle)
+    pub(crate) fn done_moves(&self) -> usize {
+        match (self.started, self.prog()) {
+            (true, Some(p)) => position_at(p, self.time).map_or(0, |x| x.0),
+            (false, Some(p)) => p.x0.len(),
+            _ => 0,
+        }
     }
     /// Start eines Test-Bilds (pagelook.rs): Blickrichtung, `CNC_NATIVE_MACHINE=0` = ohne Maschine
     pub(crate) fn look_start(&mut self, view: &str) {
@@ -1861,7 +1878,7 @@ fn mat_start(carve: &CarveIn, cp: Arc<crate::simcarve::Prog>, p: &Program, rot: 
     let Some(setup) = carve.setup(p, rot, text) else { return Mat::default() };
     let thick = over.unwrap_or(setup.auto);
     let carver = simmatview::Carver::start(cp, simmatview::opts(&setup, thick), rot.map(simmatview::cyl_of), setup.look.clone(), ctx);
-    Mat { setup: Some(setup), carver, mesh: None, snap: None, thick, section: None }
+    Mat { setup: Some(setup), carver, mesh: None, snap: None, thick, section: None, under: None }
 }
 
 /// Rest der Rechnung nach dem Lesen (läuft im selben Faden wie `build`)

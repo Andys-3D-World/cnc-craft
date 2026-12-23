@@ -88,14 +88,16 @@ impl CamUi {
 }
 
 fn small_text(ui: &mut egui::Ui, t: String, c: Color32) {
-    ui.add(egui::Label::new(RichText::new(t).font(theme::font(9.6, W::Regular)).color(c)).wrap());
+    // „🎯 Ausrichten“: mit dem Symbol der App, die Schrift hat dieses Zeichen nicht
+    crate::emotext::label(ui, &t, theme::font(9.6, W::Regular), c);
 }
 
-/// Bild als PNG, wie angezeigt: 180° = in X und Y gespiegelt, dazu ggf. noch in X (take_photo in camtech.rs)
 /// Länge des Zeitraffers aus `n` Bildern
 fn secs_text(n: usize) -> String {
     format!("{:.1}", n as f64 / crate::lapse::FPS)
 }
+
+/// Bild als PNG, wie angezeigt: 180° = in X und Y gespiegelt, dazu ggf. noch in X (take_photo in camtech.rs)
 fn png_as_shown(f: &Frame, rot: bool, mir: bool) -> Result<Vec<u8>, String> {
     let mut img = image::RgbaImage::from_raw(f.w as u32, f.h as u32, f.rgba.clone()).ok_or("size")?;
     if rot != mir {
@@ -278,6 +280,9 @@ impl App {
                     held.push(n as u64);
                 }
             }
+        }
+        if !jobs.is_empty() {
+            self.probe.load();
         }
         let want = truthy(&self.probe.cam, "lapse") && truthy(&self.probe.cam, "lapseJob") && (self.cam_usb_id().is_some() || self.cam_is_ip());
         let rec = self.probe.camv.rec.is_some();

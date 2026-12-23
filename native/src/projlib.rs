@@ -86,6 +86,35 @@ pub fn take_lists(p: &mut Project, libs: &mut Libs, own: &mut Store) -> Vec<(&'s
     notes
 }
 
+/// Was ein wartendes Projekt (ptabs.rs) aus der Bibliothek und den Dreh-Einstellungen braucht
+#[derive(Default)]
+pub struct Carry {
+    lists: Vec<(&'static str, Value)>,
+    lathe: Option<Value>,
+}
+
+/// Das Projekt wird wieder gezeigt: Es gilt die Bibliothek von jetzt. Nur was dort inzwischen fehlt, bringt es wieder mit
+fn give_back(p: &mut Project, c: Carry, libs: &mut Libs, own: &mut Store) -> Vec<(&'static str, usize)> {
+    for (key, list) in c.lists {
+        let have: Vec<&Value> = match key {
+            "tools" => &libs.tools.items,
+            "laserLayers" => &libs.laser.items,
+            _ => &libs.plasma.items,
+        }
+        .iter()
+        .filter_map(|e| e.get("id"))
+        .collect();
+        let miss = list.as_array().into_iter().flatten().filter(|e| e.get("id").is_some_and(|id| !have.contains(&id))).cloned().collect();
+        p.data.insert(key.into(), Value::Array(miss));
+    }
+    let notes = merge_lists(p, libs, own);
+    if let Some(l) = c.lathe {
+        own.set(lathewin::KEY, l.to_string());
+    }
+    mirror(p, libs);
+    notes
+}
+
 /// Die Übernahme zurücknehmen: das Projekt trägt wieder alles bei sich, was seine Formen brauchen
 fn keep_lists(p: &mut Project, libs: &Libs) {
     let all: Vec<Value> = p.beds.iter().flatten().cloned().collect();
@@ -167,6 +196,32 @@ impl App {
             }
         }
         self.project = p;
+        self.mirror_done();
+        for (key, n) in notes {
+            self.log(self.tx.tv(key, &[("n", n.to_string())]));
+        }
+    }
+
+    /// das offene Projekt wartet gleich (ptabs.rs)
+    pub(crate) fn lists_park(&mut self) -> Carry {
+        self.lib_sync();
+        let st = Settings::load();
+        let d = for_file(&self.project, &Libs::load(&st, &self.tx), &st);
+        Carry { lists: LISTS.iter().filter_map(|l| d.get(l.1).map(|v| (l.1, v.clone()))).collect(), lathe: d.get("lathe").cloned() }
+    }
+    pub(crate) fn lists_return(&mut self, c: Carry) {
+        if !self.project.lists_taken() {
+            return self.lists_open();
+        }
+        let mut own = Store::load();
+        let was = own.clone();
+        let mut libs = Libs::load(&Settings::load(), &self.tx);
+        let notes = give_back(&mut self.project, c, &mut libs, &mut own);
+        if own != was {
+            if let Err(e) = own.save() {
+                self.log(self.tx.tv("nat.lib.saveErr", &[("e", e)]));
+            }
+        }
         self.mirror_done();
         for (key, n) in notes {
             self.log(self.tx.tv(key, &[("n", n.to_string())]));
@@ -305,6 +360,30 @@ mod tests {
             let g = Job { project: &p, settings: &over(s2, &o), tx: &tx, grbl: None }.make().ok().unwrap().gcode.unwrap();
             assert_eq!(g.contains("F123"), mode == "mill");
         }
+    }
+
+    /// Reiter wechseln: geänderte Werkzeuge gelten auch für das wartende Projekt, gelöschte bringt es wieder mit
+    #[test]
+    fn a_waiting_project_gets_its_deleted_tools_back() {
+        let tx = Texts::new("en");
+        let s = st(&[("cnc_craft_tool_library", LIB)]);
+        let mut p = project("mill", LISTS_IN);
+        let (mut libs, mut o) = (Libs::load(&s, &tx), own());
+        take_lists(&mut p, &mut libs, &mut o);
+        let shapes = p.beds.clone();
+        let d = for_file(&p, &libs, &s);
+        let carry = || Carry { lists: LISTS.iter().map(|l| (l.1, d[l.1].clone())).collect(), lathe: None };
+        // nichts geändert: nichts Neues
+        assert!(give_back(&mut p, carry(), &mut libs, &mut o).is_empty());
+        // Vorschub geändert: kein zweites Werkzeug, der neue Wert gilt
+        libs.update(Kind::Tools, "z", &json!({ "feedrate": 123 }));
+        let n = libs.tools.items.len();
+        assert!(give_back(&mut p, carry(), &mut libs, &mut o).is_empty());
+        assert_eq!((libs.tools.items.len(), &p.beds), (n, &shapes));
+        // gelöscht: es kommt mit derselben Kennung zurück
+        libs.tools.items.retain(|t| t["id"] != "z");
+        assert_eq!(give_back(&mut p, carry(), &mut libs, &mut o), [("tool.importedFromProject", 1)]);
+        assert!(libs.tools.items.iter().any(|t| t["id"] == "z") && p.beds == shapes && p.lists_taken());
     }
 
     /// Neue Ebene ließ sich nicht in die Bibliothek schreiben: Die Projektdatei behält ihre Werkzeuge (vorher war die Liste leer)

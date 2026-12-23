@@ -281,6 +281,8 @@ mod feedadapt;
 #[path = "../../core/src/gcodefinish.rs"]
 #[allow(dead_code)]
 mod gcodefinish;
+#[path = "../../core/src/curved.rs"]
+mod curved;
 #[path = "../../core/src/gcodelines.rs"]
 #[allow(dead_code)]
 mod gcodelines;
@@ -593,6 +595,8 @@ mod flatkit;
 mod pegwall;
 #[path = "../../core/src/ledsign.rs"]
 mod ledsign;
+#[path = "../../core/src/tubecut.rs"]
+mod tubecut;
 #[path = "../../core/src/ringart.rs"]
 mod ringart;
 #[path = "../../core/src/soundart.rs"]
@@ -643,6 +647,8 @@ mod twowin;
 // Fräsen und Lasern in einem Auftrag: Regeln und Bedienung
 mod laserstep;
 mod laserstepui;
+// Laser folgt einem gewölbten Teil (curved.rs)
+mod curvewin;
 mod a6b;
 mod rpjob;
 mod rpsect;
@@ -1048,6 +1054,8 @@ mod takeover;
 mod bedtools;
 mod projlib;
 mod projsafe;
+/// mehrere Projekte gleichzeitig offen
+mod ptabs;
 // Werkstatt-Sync (sync.rs/synch.rs/lsync.rs der App): Abgleich libsync.rs, Sicherung über store.rs
 #[path = "../../core/src/store.rs"]
 #[allow(dead_code)]
@@ -1362,6 +1370,8 @@ struct App {
     rest: rest::Rest,
     /// ungespeicherte Änderungen, automatische Sicherung (projsafe.rs); Bibliothek und Projekt (projlib.rs)
     safe: projsafe::Safe,
+    /// die anderen offenen Projekte (ptabs.rs)
+    tabs: ptabs::Tabs,
     mirror: projlib::Mirror,
     beds: bedtools::BedTools,
     /// Zugriff für Claude auf den Entwurf, ab Werk aus (mcp.rs)
@@ -1461,6 +1471,7 @@ impl App {
             about: Default::default(),
             rest: Default::default(),
             safe: Default::default(),
+            tabs: Default::default(),
             mirror: Default::default(),
             beds: Default::default(),
             mcp: Default::default(),

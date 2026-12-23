@@ -53,6 +53,7 @@ pub const ICONS: &[(&str, &str)] = &[
     ("divider", r#"<rect x="3.5" y="3.5" width="17" height="17" rx="2"/><path d="M9.3 3.5v17M14.7 3.5v17M3.5 12h17"/>"#),
     ("wingRibs", r#"<path d="M2.500 13c.5-3.500 4-6 8.500-6 4.500 0 8 3 10.500 6.500-5 1.500-19 2.500-19-.5z"/><circle cx="7" cy="11.500" r="1.800"/><path d="M11 7v4.500h2V7.200"/><circle cx="16" cy="11.800" r="1.100"/>"#),
     ("pegWall", r#"<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7.5 6.500v3M12 6.500v3M16.500 6.500v3M7.500 14.500v3M16.500 14.500v3"/><path d="M12 13v4h3"/>"#),
+    ("tubeCut", r#"<circle cx="6" cy="12" r="4.500"/><circle cx="6" cy="12" r="2.500"/><path d="M8.800 8.500H19.500M8.800 15.500H19.500"/><ellipse cx="19.500" cy="12" rx="1.800" ry="3.500"/>"#),
     ("ledSign", r#"<path d="M6 17v-7a6 6 0 0 1 12 0v7"/><rect x="3" y="17" width="18" height="4" rx="1"/><path d="M9.500 13.500V9.500l2.500 2.500 2.500-2.500v4"/>"#),
     ("ringArt", r#"<path d="M12 2.500l8.200 4.750v9.500L12 21.500l-8.200-4.750v-9.500z"/><path d="M13.600 6.200l4.200 4.200-1.500 5.700-5.900 1.700-4.200-4.200 1.500-5.700z"/><circle cx="12" cy="12" r="2"/>"#),
     ("soundArt", r#"<path d="M3 10.500v3M6.600 7.500v9M10.200 3.500v17M13.800 8v8M17.400 5.500v13M21 10v4"/>"#),
@@ -251,7 +252,7 @@ pub const ICONS: &[(&str, &str)] = &[
     ("screw", r#"<path d="M6 3.5h12v3.5H6zM9 7v9l3 5 3-5V7M9 10.5l6-1.5M9 14l6-1.5"/>"#),
     ("diamond", r#"<path d="M12 3l9 9-9 9-9-9z"/>"#),
     ("triangleDown", r#"<path d="M4 6h16l-8 13z"/>"#),
-    ("tslot", r#"<path d="M3 5h6v7H5v6h14v-6h-4V5h6"/>"#),
+    ("tslot", r#"<path d="M3 5h6.8v5.4H6.8v4.4h10.4v-4.4h-3V5H21v15H3z"/>"#),
     ("hole", r#"<ellipse cx="12" cy="12" rx="9" ry="5.5"/><path d="M7 12.5c1.5-2 8.5-2 10 0"/>"#),
     ("monitor", r#"<rect x="3" y="4" width="18" height="12.5" rx="1.5"/><path d="M12 16.5V20.5M8 20.5h8"/>"#),
     ("printer", r#"<path d="M7 8V3.5h10V8M7 17H3.5V8h17v9H17"/><path d="M7 13.5h10v7H7z"/>"#),
@@ -288,7 +289,7 @@ mod tests {
 
     #[test]
     fn table_is_complete_and_unique() {
-        assert_eq!(ICONS.len(), 250);
+        assert_eq!(ICONS.len(), 251);
         let mut names: Vec<&str> = ICONS.iter().map(|i| i.0).collect();
         names.sort();
         names.dedup();
@@ -298,6 +299,6 @@ mod tests {
         for (n, v) in ICONS {
             assert!(!v.is_empty() && v.starts_with('<') && v.ends_with('>'), "{n}");
         }
-        assert_eq!(all().as_object().unwrap().len(), 249);
+        assert_eq!(all().as_object().unwrap().len(), 251);
     }
 }

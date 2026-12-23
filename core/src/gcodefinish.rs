@@ -2,7 +2,7 @@
 //! (rotarywrap.rs), eigene Zeilen (gcodelines.rs), danach „passt es ins Rohteil?“ (inputs.rs). Ein Schritt ohne Angaben fällt weg; der Text geht nur
 //! einmal hin und zurück. Die Sätze dazu macht das Fenster (src/cam.ts), hier stehen nur Zahlen.
 
-use crate::{arcfit, gcodelines, inputs, keepout, rotarywrap, spindlestart};
+use crate::{arcfit, curved, gcodelines, inputs, keepout, rotarywrap, spindlestart};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -39,9 +39,12 @@ pub struct Steps {
     /// Fräse: Umrichter über M8 und Wartezeit nach dem Spindelstart (spindlestart.rs)
     #[serde(default)]
     spindle: Option<spindlestart::Step>,
+    /// Laser auf einem gewölbten Teil: Z folgt der Oberfläche (curved.rs)
+    #[serde(default)]
+    surface: Option<curved::Step>,
 }
 
-/// { gcode (null = die Drehachse geht nicht), arc, keep, rotary (umgerechnet), rotaryError, fit } – nur für die Schritte, die es gab
+/// { gcode (null = die Drehachse geht nicht), arc, keep, rotary (umgerechnet), rotaryError, fit, surface, surfaceError } – nur für die Schritte, die es gab
 pub fn finish(gcode: String, s: &Steps) -> Value {
     let mut g = gcode;
     let mut out = json!({});
@@ -76,6 +79,20 @@ pub fn finish(gcode: String, s: &Steps) -> Value {
     if let Some(sp) = &s.spindle {
         g = sp.run(&g);
     }
+    if let Some(sf) = &s.surface {
+        let lines: Vec<String> = g.split('\n').map(String::from).collect();
+        match curved::follow(&lines, sf) {
+            Ok(r) => {
+                out["surface"] = json!({ "min": r.min, "max": r.max, "steep": r.steep });
+                g = r.lines.join("\n");
+            }
+            Err(e) => {
+                out["surfaceError"] = json!(e);
+                out["gcode"] = Value::Null;
+                return out;
+            }
+        }
+    }
     // erst hier: eigene Fahrten sollen bei „passt es ins Rohteil?“ nicht mitzählen
     if let Some(o) = &s.own {
         g = gcodelines::insert(&g, o);
@@ -99,6 +116,20 @@ mod tests {
         assert_eq!(finish(G.into(), &steps(json!({ "arc": null, "keep": null, "rotary": null, "fit": null }))), json!({ "gcode": G }));
         // Spindel-Schritt mit Standard-Einstellung: derselbe Text
         assert_eq!(finish(G.into(), &steps(json!({ "spindle": { "raw": r#"{"m8":false,"wait":2}"#, "on": "x", "off": "y", "spinUp": "z" } }))), json!({ "gcode": G }));
+    }
+
+    /// Gewölbtes Teil: Z folgt, eigene Zeilen bleiben wie geschrieben; geht es nicht, gibt es keinen G-Code
+    #[test]
+    fn the_curved_part_comes_before_your_own_lines() {
+        let st = |dia: f64| steps(json!({ "surface": { "surface": { "kind": "cyl", "dia": dia, "alongX": true, "c": 0 }, "gap": 0, "half": 0, "head": ["(h)"] },
+            "own": { "start": ["G0 Y500"], "between": [], "end": [] } }));
+        let g = "G21\nG90\nM4 S0\nG0 X0 Y30\nG1 X10 S50 F900\nM5\nM30";
+        let r = finish(g.into(), &st(100.0));
+        let t = r["gcode"].as_str().unwrap_or("");
+        assert!(t.contains("(h)\n") && t.contains("G0 Y500") && t.contains("G1 X10 Y30 Z-10 S50 F900"), "{t}");
+        assert_eq!(r["surface"]["min"], json!(-10.0));
+        let r = finish(g.into(), &st(40.0));
+        assert_eq!((&r["gcode"], &r["surfaceError"]["error"], &r["surfaceError"]["line"]), (&Value::Null, &json!("curve.errOff"), &json!(4)));
     }
 
     /// Der Reihe nach dasselbe wie jeder Schritt einzeln

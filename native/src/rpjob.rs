@@ -449,6 +449,9 @@ impl App {
         }
         let t = self.tx.t("rot.title");
         rpsect::show(ui, "rot.title", &t, true, |ui| self.rp_rotary(ui, mode == "laser"));
+        if self.project.machine_mode(self.project.active) == "laser" {
+            self.curve_section(ui);
+        }
     }
 
     /// Drehachse (src-ui/rotaryw.rs)

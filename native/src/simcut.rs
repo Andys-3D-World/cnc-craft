@@ -2,6 +2,10 @@
 //!
 //! Geschnitten wird das gezeigte Raster (simmatview.rs), nicht die Rechnung: Was vor der Ebene liegt, fällt weg, die
 //! Schnittwand sind dann die Seitenwände, die das Netz ohnehin zeichnet. Nur Anzeige – nichts geht an die Maschine.
+//!
+//! Das Raster kennt je Stelle nur eine Höhe, eine Hinterschneidung hat darin keinen Platz. Die Köpfe der T-Nut-Fräser
+//! kommen darum aus dem Programm (`unders`) und werden ins Profil gezeichnet.
+use crate::gcodesim::Program;
 use crate::simmatview::Snap;
 use crate::theme::{self, W};
 use crate::App;
@@ -59,6 +63,49 @@ impl Section {
     }
 }
 
+/// Weg eines T-Nut-Kopfs im Material: Mitte unten von `a` nach `b`, Radius und Höhe des Kopfs, Bewegung im Programm
+#[derive(Clone, Debug, PartialEq)]
+pub struct Under {
+    a: [f64; 3],
+    b: [f64; 3],
+    r: f64,
+    h: f64,
+    step: usize,
+}
+pub fn unders(p: &Program, sect: &[i32], tools: &[Option<serde_json::Value>]) -> Vec<Under> {
+    let bits: Vec<Option<crate::tslot::Bit>> = tools.iter().map(|t| t.as_ref().and_then(crate::tslot::Bit::of)).collect();
+    if bits.iter().all(Option::is_none) {
+        return vec![];
+    }
+    let tool = |m: usize| (sect.get(p.line[m] as usize).copied().unwrap_or(0).max(0) as usize).min(bits.len() - 1);
+    (0..p.x0.len())
+        .filter(|&m| p.z0[m].min(p.z1[m]) < 0.0)
+        .filter_map(|m| {
+            let b = bits[tool(m)]?;
+            let v = |f: f32| f as f64;
+            Some(Under { a: [v(p.x0[m]), v(p.y0[m]), v(p.z0[m])], b: [v(p.x1[m]), v(p.y1[m]), v(p.z1[m])], r: b.head / 2.0, h: b.h, step: m })
+        })
+        .collect()
+}
+impl Under {
+    /// Was der Kopf in der Ebene frei macht: von, bis (mm entlang der Schnittwand), unten, oben
+    fn at(&self, x: bool, place: f64) -> Option<[f64; 4]> {
+        let (across, along) = if x { (0, 1) } else { (1, 0) };
+        let (mut out, n) = (None::<[f64; 4]>, 48);
+        for k in 0..=n {
+            let u = k as f64 / n as f64;
+            let q = |i: usize| self.a[i] + (self.b[i] - self.a[i]) * u;
+            let d = q(across) - place;
+            if d.abs() < self.r {
+                let (w, z) = ((self.r * self.r - d * d).sqrt(), q(2));
+                let o = out.get_or_insert([f64::MAX, f64::MIN, f64::MAX, f64::MIN]);
+                *o = [o[0].min(q(along) - w), o[1].max(q(along) + w), o[2].min(z), o[3].max(z + self.h)];
+            }
+        }
+        out.filter(|o| o[2] < 0.0)
+    }
+}
+
 const SIZE: [f32; 2] = [380.0, 96.0];
 
 impl App {
@@ -66,6 +113,10 @@ impl App {
     pub(crate) fn sim_cut_box(&mut self, ui: &mut egui::Ui, r: Rect) {
         let Some(mut c) = self.sim.section else { return };
         let Some(s) = self.sim.mat_snap().filter(|s| Section::fits(s)) else { return };
+        let done = self.sim.done_moves();
+        let place = c.place(&s);
+        // Eintauchen und Hochfahren machen ein Loch bis oben, das steht schon im Raster
+        let under: Vec<[f64; 4]> = self.sim.under().iter().filter(|u| u.step < done && (u.a[2] - u.b[2]).abs() < 1e-6).filter_map(|u| u.at(c.x, place)).collect();
         let tx = &self.tx;
         let mut close = false;
         let area = egui::Area::new(egui::Id::unique("sim-cut")).order(egui::Order::Middle).pivot(Align2::RIGHT_BOTTOM).fixed_pos(r.max - vec2(12.0, 12.0));
@@ -79,7 +130,7 @@ impl App {
                         ui.radio_value(&mut c.x, x, tx.t(k));
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        close = ui.small_button("✕").on_hover_text(tx.t("dlg.close")).clicked();
+                        close = ui.small_button("×").on_hover_text(tx.t("dlg.close")).clicked();
                     });
                 });
                 ui.horizontal(|ui| {
@@ -87,18 +138,19 @@ impl App {
                     ui.add(egui::Slider::new(&mut c.at, 0.0..=1.0).show_value(false));
                     ui.label(RichText::new(format!("{} {} mm", if c.x { "X" } else { "Y" }, crate::jsmath::to_fixed(c.place(&s), 1))).font(theme::mono(10.0)).color(theme::MUTED));
                 });
-                draw(ui, tx, &c, &s);
+                draw(ui, tx, &c, &s, &under);
             });
         });
         self.sim.section = (!close).then_some(c);
     }
 }
 
-fn draw(ui: &mut egui::Ui, tx: &crate::texts::Texts, c: &Section, s: &Snap) {
+fn draw(ui: &mut egui::Ui, tx: &crate::texts::Texts, c: &Section, s: &Snap, under: &[[f64; 4]]) {
     let pts = c.profile(s);
     let (r, resp) = ui.allocate_exact_size(vec2(SIZE[0], SIZE[1]), egui::Sense::hover());
     let p = ui.painter_at(r);
-    p.rect_filled(r, 4.0, Color32::from_rgb(0x0e, 0x0e, 0x12));
+    let air = Color32::from_rgb(0x0e, 0x0e, 0x12);
+    p.rect_filled(r, 4.0, air);
     let (Some(a), Some(b)) = (pts.first(), pts.last()) else { return };
     let (x0, x1, t) = (a[0], b[0].max(a[0] + 1e-6), s.t.max(1e-6));
     let g = r.shrink2(vec2(8.0, 14.0));
@@ -114,6 +166,9 @@ fn draw(ui: &mut egui::Ui, tx: &crate::texts::Texts, c: &Section, s: &Snap) {
             let x = g.left() + k as f32 + 0.5;
             p.line_segment([pos2(x, g.top() + (-z / t) as f32 * g.height()), pos2(x, g.bottom())], Stroke::new(1.3, wood));
         }
+    }
+    for u in under {
+        p.rect_filled(Rect::from_two_pos(at([u[0].max(x0), u[3].min(0.0)]), at([u[1].min(x1), u[2].max(-t)])), 0.0, air);
     }
     for (y, v) in [(g.top(), 0.0), (g.bottom(), -t)] {
         p.line_segment([pos2(g.left(), y), pos2(g.right(), y)], Stroke::new(1.0, theme::BORDER));
@@ -140,6 +195,23 @@ fn draw(ui: &mut egui::Ui, tx: &crate::texts::Texts, c: &Section, s: &Snap) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Kopf Ø 10, 4 hoch, auf Z −9 von Y 0 bis 20 bei X 50: quer geschnitten 10 breit, hinter dem Ende bis zum Kreisbogen
+    #[test]
+    fn the_head_of_a_t_slot_bit_shows_in_the_cut() {
+        let g = "G0 X50 Y0 Z5\nG1 Z-9 F100\nG1 Y20\nG0 Z5";
+        let p = crate::gcodesim::parse(g, &Default::default());
+        let bit = |v: serde_json::Value| vec![Some(v)];
+        let l = unders(&p, &[], &bit(serde_json::json!({ "type": "tslot", "diameter": 10, "neckDia": 5, "headH": 4 })));
+        let flat: Vec<_> = l.iter().filter(|u| u.a[2] == u.b[2]).collect();
+        assert_eq!(flat.len(), 1);
+        assert_eq!(flat[0].at(false, 10.0), Some([45.0, 55.0, -9.0, -5.0]));
+        assert_eq!(flat[0].at(true, 50.0), Some([-5.0, 25.0, -9.0, -5.0]));
+        // 3 hinter dem Ende: √(25 − 9) = 4
+        assert_eq!(flat[0].at(false, 23.0), Some([46.0, 54.0, -9.0, -5.0]));
+        assert_eq!((flat[0].at(false, 25.5), flat[0].at(true, 44.0)), (None, None));
+        assert!(unders(&p, &[], &bit(serde_json::json!({ "type": "endmill", "diameter": 10 }))).is_empty());
+    }
 
     /// 8 × 6 Zellen zu 1 mm, 4 dick: Nut 2 tief in Spalte 3, Loch in Zeile 4 der Spalte 6
     fn snap() -> Snap {

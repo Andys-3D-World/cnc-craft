@@ -926,8 +926,20 @@ impl App {
             let g = format!("grp-{}", edit::new_id(&mut self.seed));
             all.iter_mut().for_each(|x| x["groupId"] = json!(g));
         }
+        self.t_tslot(&mut all, None);
         self.ed.add(&mut self.project, all);
         self.t_done()
+    }
+
+    /// T-Nut: der passende Fräser aus der Bibliothek, wie beim Knopf „T-Nut“
+    fn t_tslot(&mut self, list: &mut [Value], sel: Option<Sel>) {
+        let sel = sel.unwrap_or_else(|| (0..list.len()).collect());
+        if sel.iter().any(|&i| list.get(i).is_some_and(|x| x["millingMode"] == "tslot")) {
+            let tools = self.rp_tools();
+            for l in crate::rpanel::give_tslot(list, &sel, &tools, None, &self.tx) {
+                self.log(l);
+            }
+        }
     }
 
     fn t_change(&mut self, a: &Value) -> Res {
@@ -959,6 +971,10 @@ impl App {
         let mut list = self.project.shapes().to_vec();
         for &i in &self.ed.sel {
             finish_props(&mut list[i..=i], a, &Value::Null, &layers)?;
+        }
+        if s(a, "mode").is_some() {
+            let sel = self.ed.sel.clone();
+            self.t_tslot(&mut list, Some(sel));
         }
         self.ed.change(&mut self.project, |shapes, _, _| *shapes = list);
         self.t_done()
@@ -1375,6 +1391,26 @@ mod tests {
         let r = ask(&mut t, "add_shapes", json!({ "shapes": [{ "type": "svg", "x": 5, "y": 6, "svg": "<svg xmlns='http://www.w3.org/2000/svg' width='40mm' height='20mm' viewBox='0 0 40 20'><path d='M0 0 C10 0 30 20 40 20 L0 20 Z'/></svg>" }] }));
         let b = |k: &str| r["bounds"][k].as_f64().unwrap();
         assert!((b("x") - 5.0).abs() < 0.01 && (b("y") - 6.0).abs() < 0.01 && (b("width") - 40.0).abs() < 0.1 && (b("height") - 20.0).abs() < 0.1, "{r}");
+    }
+
+    /// a T-slot only works with its own bit: the first one that fits is taken, a chosen one stays
+    #[test]
+    fn a_t_slot_gets_its_bit() {
+        let mut t = app();
+        let bit = |id: &str| json!({ "id": id, "name": id, "type": "tslot", "diameter": 12, "neckDia": 6, "headH": 4, "fluteLen": 12 });
+        t.app.project.data.insert("tools".into(), json!([bit("mcp-ts-a"), bit("mcp-ts-b")]));
+        crate::rpanel::reload();
+        let first = t.app.rp_tools().iter().find(|t| crate::tslot::Bit::of(t).is_some()).map(|t| t["id"].clone()).unwrap();
+        ask(&mut t, "add_shapes", json!({ "mode": "tslot", "depth": 8, "shapes": [{ "type": "line", "x1": 10, "y1": 10, "x2": 60, "y2": 10 }] }));
+        ask(&mut t, "add_shapes", json!({ "mode": "on-line", "shapes": [{ "type": "line", "x1": 10, "y1": 30, "x2": 60, "y2": 30 }] }));
+        assert_eq!((&t.app.project.shapes()[0]["toolId"], t.app.project.shapes()[1].get("toolId").filter(|v| **v == first)), (&first, None));
+        let id = t.app.project.shapes()[1]["id"].clone();
+        ask(&mut t, "change_shapes", json!({ "ids": [id], "mode": "tslot" }));
+        assert_eq!(t.app.project.shapes()[1]["toolId"], first);
+        t.app.project.shapes_mut()[0]["toolId"] = "mcp-ts-b".into();
+        let id = t.app.project.shapes()[0]["id"].clone();
+        ask(&mut t, "change_shapes", json!({ "ids": [id], "mode": "tslot", "depth": 9 }));
+        assert_eq!(t.app.project.shapes()[0]["toolId"], "mcp-ts-b");
     }
 
     #[test]

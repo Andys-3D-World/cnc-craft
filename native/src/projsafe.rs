@@ -26,36 +26,62 @@ pub(crate) const MAX_PROJECT: u64 = 512 * 1024 * 1024;
 #[derive(Clone, Debug, PartialEq)]
 pub enum Next {
     Close,
+    /// dieselbe Datei noch einmal lesen (alles andere kommt in einen eigenen Reiter)
     Open(PathBuf),
-    /// neues, leeres Projekt
-    New,
-    /// Beispielprojekt (examples.rs)
-    Example(&'static str),
+    /// Reiter schließen (ptabs.rs)
+    Tab,
+}
+
+/// Was davon zu EINEM Projekt gehört; die anderen offenen warten damit in ptabs.rs
+pub struct Part {
+    /// Kennung des Reiters und seines Ordners für die Sicherung
+    pub key: usize,
+    /// Prüfsumme beim letzten Speichern/Öffnen; None = noch nie (Start) oder wiederhergestellt (gilt immer als geändert)
+    base: Option<u64>,
+    /// Stand der letzten Messung für Titel und Sicherung
+    pub dirty: bool,
+    sum: u64,
+    /// Stand der letzten automatischen Sicherung
+    auto_sum: Option<u64>,
+    writing: Option<std::sync::mpsc::Receiver<Result<(), String>>>,
+    /// vorgeschlagener Pfad (aus der Sicherung), bis gespeichert ist
+    pub suggested: Option<PathBuf>,
+}
+
+impl Part {
+    pub fn new(key: usize) -> Self {
+        Part { key, base: None, dirty: false, sum: 0, auto_sum: None, writing: None, suggested: None }
+    }
+    /// laufendes Schreiben abwarten
+    fn settle(&mut self) {
+        if let Some(rx) = self.writing.take() {
+            let _ = rx.recv_timeout(Duration::from_secs(5));
+        }
+    }
+    /// laufendes Schreiben abwarten, dann die Sicherung löschen (sonst käme sie danach wieder)
+    pub fn clear_backup(&mut self, dir: Option<&Path>) {
+        self.settle();
+        self.auto_sum = None;
+        if let Some(d) = dir {
+            drop_backup(d, self.key);
+        }
+    }
 }
 
 pub struct Safe {
-    /// Prüfsumme beim letzten Speichern/Öffnen; None = noch nie (Start) oder wiederhergestellt (gilt immer als geändert)
-    base: Option<u64>,
+    pub p: Part,
     started: bool,
     /// erstes Bild war schon da (dort wird nach einer Sicherung gesehen – vorher darf sie niemand löschen)
     first_done: bool,
-    /// Stand der letzten Messung für Titel und Sicherung
-    dirty: bool,
-    sum: u64,
     /// nächste Messung frühestens (große Projekte seltener)
     next_check: Instant,
-    /// Stand der letzten automatischen Sicherung
-    auto_sum: Option<u64>,
     last_auto: Instant,
-    writing: Option<std::sync::mpsc::Receiver<Result<(), String>>>,
     /// offene Frage „Änderungen speichern?“
-    ask: Option<Next>,
+    pub ask: Option<Next>,
     /// Antwort war da: das Fenster darf zu
     close_ok: bool,
-    /// Frage „Projekt wiederherstellen?“ beim Start: Text und Zeitpunkt
-    recover: Option<(String, u64)>,
-    /// vorgeschlagener Pfad (aus der Sicherung), bis gespeichert ist
-    suggested: Option<PathBuf>,
+    /// Frage „Projekt wiederherstellen?“ beim Start: Kennung, Text und Zeitpunkt jeder Sicherung
+    recover: Vec<(usize, String, u64)>,
     /// Meldungen zur zuletzt gelesenen LightBurn-Datei; gezeigt werden sie erst, wenn sie wirklich geöffnet ist
     notes: Vec<String>,
 }
@@ -63,22 +89,7 @@ pub struct Safe {
 impl Default for Safe {
     fn default() -> Self {
         let now = Instant::now();
-        Safe {
-            base: None,
-            started: false,
-            first_done: false,
-            dirty: false,
-            sum: 0,
-            next_check: now,
-            auto_sum: None,
-            last_auto: now,
-            writing: None,
-            ask: None,
-            close_ok: false,
-            recover: None,
-            suggested: None,
-            notes: Vec::new(),
-        }
+        Safe { p: Part::new(0), started: false, first_done: false, next_check: now, last_auto: now, ask: None, close_ok: false, recover: Vec::new(), notes: Vec::new() }
     }
 }
 
@@ -203,13 +214,31 @@ pub fn read_recovered(text: &str) -> Result<(Project, Option<PathBuf>), LoadErro
     Ok((p, path))
 }
 
-fn leaf(p: &Path) -> String {
+pub(crate) fn leaf(p: &Path) -> String {
     p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
 }
 
 // ------------------------------------------------------------------ Mehrere Fenster
 
 const PLACES: usize = 8;
+/// so viele Sicherungen werden beim Start gesucht (offen sind höchstens ptabs::MOST)
+const KEYS: usize = 32;
+
+/// Ordner der Sicherung eines Projekts: das erste wie immer im Ordner selbst, jedes weitere daneben
+fn backup_at(dir: &Path, key: usize) -> PathBuf {
+    if key == 0 { dir.to_path_buf() } else { dir.join(format!("project-{key}")) }
+}
+fn backups(dir: &Path) -> Vec<usize> {
+    (0..KEYS).filter(|&k| backup_at(dir, k).join(store::RECOVERY_FILE).is_file()).collect()
+}
+fn drop_backup(dir: &Path, key: usize) {
+    let d = backup_at(dir, key);
+    store::clear_recovery(&d);
+    if key > 0 {
+        // nur wenn er leer ist
+        let _ = std::fs::remove_dir(&d);
+    }
+}
 
 /// Ordner der Sicherung dieses Programms; die Sperre geht mit ihm auf, auch bei einem Absturz
 struct Place {
@@ -222,25 +251,29 @@ fn lock_in(dir: &Path) -> Option<std::fs::File> {
     f.try_lock().ok().map(|_| f)
 }
 
-/// Das erste Programm nimmt den Ordner selbst, jedes weitere einen Unterordner. Liegt im Ordner keine Sicherung, holt das erste
-/// die eines abgestürzten weiteren Fensters dorthin
+fn read_backups(dir: &Path) -> Vec<(usize, String, u64)> {
+    backups(dir).into_iter().filter_map(|k| store::read_recovery(&backup_at(dir, k)).map(|(t, s)| (k, t, s))).collect()
+}
+
+/// Das erste Programm nimmt den Ordner selbst, jedes weitere einen Unterordner. Das erste holt die Sicherungen abgestürzter
+/// weiterer Fenster zu sich
 fn place(base: &Path) -> Place {
     let _ = std::fs::create_dir_all(base);
     let more = |n: usize| base.join(format!("window-{n}"));
     if let Some(l) = lock_in(base) {
-        for d in (2..=PLACES).map(more).filter(|d| d.join(store::RECOVERY_FILE).is_file()) {
-            if base.join(store::RECOVERY_FILE).exists() {
-                break;
-            }
-            if let Some(_free) = lock_in(&d) {
-                let _ = std::fs::rename(d.join(store::RECOVERY_FILE), base.join(store::RECOVERY_FILE));
+        for d in (2..=PLACES).map(more).filter(|d| !backups(d).is_empty()) {
+            let Some(_free) = lock_in(&d) else { continue };
+            for k in backups(&d) {
+                let Some(to) = (0..KEYS).map(|k| backup_at(base, k)).find(|t| !t.join(store::RECOVERY_FILE).exists()) else { break };
+                let _ = std::fs::create_dir_all(&to);
+                let _ = std::fs::rename(backup_at(&d, k).join(store::RECOVERY_FILE), to.join(store::RECOVERY_FILE));
             }
         }
         return Place { dir: base.to_path_buf(), _lock: Some(l) };
     }
     for d in (2..=PLACES).map(more) {
         // liegt dort eine alte Sicherung, bleibt sie für das nächste erste Programm
-        if std::fs::create_dir_all(&d).is_ok() && !d.join(store::RECOVERY_FILE).exists() {
+        if std::fs::create_dir_all(&d).is_ok() && backups(&d).is_empty() {
             if let Some(l) = lock_in(&d) {
                 return Place { dir: d, _lock: Some(l) };
             }
@@ -254,7 +287,7 @@ fn place(base: &Path) -> Place {
 
 impl App {
     /// Ordner der eigenen Sicherung (nie der Datenordner der App). Läuft das Programm zweimal, hat jedes Fenster seine eigene
-    fn safe_dir() -> Option<PathBuf> {
+    pub(crate) fn safe_dir() -> Option<PathBuf> {
         static OWN: std::sync::OnceLock<Option<Place>> = std::sync::OnceLock::new();
         OWN.get_or_init(|| crate::userfonts::base().map(|b| place(&b))).as_ref().map(|p| p.dir.clone())
     }
@@ -264,31 +297,24 @@ impl App {
 
     /// jetzt genau nachsehen (vor Entscheidungen)
     pub(crate) fn dirty_now(&mut self) -> bool {
-        self.safe.sum = file_sum(&self.project, &Settings::load());
-        self.safe.dirty = self.safe.started && self.safe.base != Some(self.safe.sum);
-        self.safe.dirty
+        self.safe.p.sum = file_sum(&self.project, &Settings::load());
+        self.safe.p.dirty = self.safe.started && self.safe.p.base != Some(self.safe.p.sum);
+        self.safe.p.dirty
     }
     /// gespeichert oder frisch geöffnet
     fn mark_clean(&mut self) {
-        self.safe.sum = file_sum(&self.project, &Settings::load());
-        self.safe.base = Some(self.safe.sum);
-        self.safe.dirty = false;
+        self.safe.p.sum = file_sum(&self.project, &Settings::load());
+        self.safe.p.base = Some(self.safe.p.sum);
+        self.safe.p.dirty = false;
     }
-    /// laufendes Schreiben abwarten, dann die Sicherung löschen (sonst käme sie danach wieder)
-    fn clear_backup(&mut self) {
-        if let Some(rx) = self.safe.writing.take() {
-            let _ = rx.recv_timeout(Duration::from_secs(5));
-        }
-        self.safe.auto_sum = None;
-        if let Some(d) = Self::safe_dir() {
-            store::clear_recovery(&d);
-        }
+    pub(crate) fn clear_backup(&mut self) {
+        self.safe.p.clear_backup(Self::safe_dir().as_deref());
     }
 
     /// Name für den Fenstertitel (imp_project_name): gespeicherter oder vorgeschlagener Pfad
     pub(crate) fn safe_title(&self) -> String {
-        let name = self.path.as_deref().or(self.safe.suggested.as_deref()).map(leaf);
-        title(&self.st.base_title, name.as_deref(), self.safe.dirty, &self.tx.t("proj.untitled"))
+        let name = self.path.as_deref().or(self.safe.p.suggested.as_deref()).map(leaf);
+        title(&self.st.base_title, name.as_deref(), self.safe.p.dirty, &self.tx.t("proj.untitled"))
     }
 
     /// erstes Bild vorbei (vorher gilt noch nichts als geändert)?
@@ -298,7 +324,7 @@ impl App {
 
     /// wird gerade gefragt? (dann ruhen die Tasten der Zeichenfläche und die Startseite)
     pub(crate) fn safe_asking(&self) -> bool {
-        self.safe.ask.is_some() || self.safe.recover.is_some()
+        self.safe.ask.is_some() || !self.safe.recover.is_empty()
     }
 
     /// Speichern; `as_new` oder noch kein Name: erst der Dialog. false = abgebrochen oder Fehler
@@ -306,7 +332,7 @@ impl App {
         let path = match self.path.clone().filter(|_| !as_new) {
             Some(p) => p,
             None => {
-                let known = self.path.clone().or_else(|| self.safe.suggested.clone());
+                let known = self.path.clone().or_else(|| self.safe.p.suggested.clone());
                 let name = known.as_deref().map(leaf).filter(|n| !n.is_empty()).unwrap_or_else(|| format!("{}.cncc", self.tx.t("proj.defaultName")));
                 let mut d = crate::filedlg::FileDialog::new().set_title(self.tx.t("proj.saveTitle")).add_filter(self.tx.t("imp.fProject"), &["cncc"]).set_file_name(&name);
                 if let Some(dir) = known.as_deref().and_then(Path::parent).filter(|d| d.is_dir()) {
@@ -327,7 +353,7 @@ impl App {
                 self.recent_note(&path);
                 self.log(self.tx.tv("proj.saved", &[("p", path.display().to_string())]));
                 self.path = Some(path);
-                self.safe.suggested = None;
+                self.safe.p.suggested = None;
                 self.mark_clean();
                 self.clear_backup();
                 Ok(())
@@ -339,53 +365,51 @@ impl App {
         }
     }
 
-    /// Projekt öffnen: lesen und prüfen, bei ungespeicherten Änderungen erst fragen (load_project_text)
+    /// Projekt öffnen: lesen und prüfen, dann in einen eigenen Reiter (ptabs.rs). Dieselbe Datei noch einmal: neu einlesen, bei
+    /// ungespeicherten Änderungen erst fragen
     pub(crate) fn open_path(&mut self, p: PathBuf) {
         // aus LightBurn: erst im Hintergrund lesen, dann kommt der Aufruf noch einmal
         if crate::lbrnopen::is_file(&leaf(&p)) && !self.lbrn.is_ready(&p) {
             return self.lbrn_start(p, crate::lbrnopen::Goal::Open);
         }
+        if let Some(k) = self.tab_of(&p) {
+            self.log(self.tx.tv("ptab.already", &[("name", leaf(&p))]));
+            return self.tab_show(k);
+        }
         if let Some(pr) = self.read_project(&p) {
-            if self.dirty_now() {
-                if crate::lbrnopen::is_file(&leaf(&p)) {
-                    let notes = std::mem::take(&mut self.safe.notes);
-                    self.lbrn.put(p.clone(), pr, notes);
-                }
+            let again = self.path.as_deref() == Some(&*p);
+            if again && self.dirty_now() {
                 self.safe.ask = Some(Next::Open(p));
-            } else {
+            } else if again || self.tab_room() {
                 self.take_project(pr, p);
             }
         }
     }
-    /// Neues Projekt: leere Zeichnung mit der Bettgröße von jetzt; bei ungespeicherten Änderungen erst fragen
+    /// Neues Projekt: leere Zeichnung mit der Bettgröße von jetzt, in einem eigenen Reiter
     pub(crate) fn new_project(&mut self) {
-        if self.dirty_now() {
-            self.safe.ask = Some(Next::New);
-        } else {
+        if self.tab_room() {
             self.take_new();
         }
     }
-    fn take_new(&mut self) {
+    pub(crate) fn take_new(&mut self) {
         let [w, h] = self.project.bed;
         let mut pr = Project::empty();
         pr.bed = [w, h];
         pr.data.insert("bed".into(), json!({ "w": w, "h": h }));
         self.set_project(pr);
         self.path = None;
-        self.safe.suggested = None;
+        self.safe.p.suggested = None;
         self.mark_clean();
         self.safe.started = true;
-        if self.safe.first_done && self.safe.recover.is_none() {
+        if self.safe.first_done && self.safe.recover.is_empty() {
             self.clear_backup();
         }
         self.a2.start.open = false;
         self.log(self.tx.t("proj.newDone"));
     }
-    /// Beispiel öffnen: eine neue Zeichnung ohne Datei; bei ungespeicherten Änderungen erst fragen
+    /// Beispiel öffnen: eine neue Zeichnung ohne Datei, in einem eigenen Reiter
     pub(crate) fn open_example(&mut self, id: &'static str) {
-        if self.dirty_now() {
-            self.safe.ask = Some(Next::Example(id));
-        } else {
+        if self.tab_room() {
             self.take_example(id);
         }
     }
@@ -395,10 +419,10 @@ impl App {
         self.set_project(pr);
         let name = self.tx.t(&format!("ex.{id}.name"));
         self.path = None;
-        self.safe.suggested = Some(PathBuf::from(format!("{name}.cncc")));
+        self.safe.p.suggested = Some(PathBuf::from(format!("{name}.cncc")));
         self.mark_clean();
         self.safe.started = true;
-        if self.safe.first_done && self.safe.recover.is_none() {
+        if self.safe.first_done && self.safe.recover.is_empty() {
             self.clear_backup();
         }
         self.a2.start.open = false;
@@ -452,17 +476,17 @@ impl App {
         if crate::lbrnopen::is_file(&leaf(&p)) {
             // fremde Datei: nie überschreiben, beim Speichern daneben eine .cncc vorschlagen
             self.path = None;
-            self.safe.suggested = Some(p.with_extension("cncc"));
+            self.safe.p.suggested = Some(p.with_extension("cncc"));
             self.read_notes();
         } else {
             self.recent_note(&p);
             self.opened_note(leaf(&p));
             self.path = Some(p);
-            self.safe.suggested = None;
+            self.safe.p.suggested = None;
         }
         self.mark_clean();
         self.safe.started = true;
-        if self.safe.first_done && self.safe.recover.is_none() {
+        if self.safe.first_done && self.safe.recover.is_empty() {
             self.clear_backup();
         }
     }
@@ -495,7 +519,7 @@ impl App {
             self.safe.first_done = true;
             self.safe.started = true;
             self.mark_clean();
-            self.safe.recover = Self::safe_dir().and_then(|d| store::read_recovery(&d));
+            self.safe.recover = Self::safe_dir().map(|d| read_backups(&d)).unwrap_or_default();
             if let Some(p) = crate::natstore::damaged() {
                 self.log(self.tx.tv("nat.lib.damaged", &[("p", p.display().to_string())]));
             }
@@ -503,11 +527,12 @@ impl App {
         }
         // arbeitet noch eine Maschine, kommt zuerst deren Frage (quit_check in slots.rs); danach wird erneut geschlossen
         if ctx.input(|i| i.viewport().close_requested()) && !self.safe.close_ok && !self.slots.asking_to_quit() {
-            if self.dirty_now() {
+            if let Some(k) = self.tab_unsaved() {
                 ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+                self.tab_show(k);
                 self.safe.ask = Some(Next::Close);
-            } else if self.safe.recover.is_none() {
-                self.clear_backup();
+            } else if self.safe.recover.is_empty() {
+                self.tabs_clear_backups();
             }
             // Frage nach der Wiederherstellung noch offen: die Sicherung bleibt für den nächsten Start
         }
@@ -530,24 +555,24 @@ impl App {
             self.dirty_now();
         }
         self.autosave(ctx);
-        !self.safe.dirty || self.safe.recover.is_some() || (self.safe.writing.is_none() && self.safe.auto_sum == Some(self.safe.sum))
+        !self.safe.p.dirty || !self.safe.recover.is_empty() || (self.safe.p.writing.is_none() && self.safe.p.auto_sum == Some(self.safe.p.sum))
     }
 
     fn autosave(&mut self, ctx: &egui::Context) {
-        if let Some(rx) = &self.safe.writing {
+        if let Some(rx) = &self.safe.p.writing {
             match rx.try_recv() {
                 Err(std::sync::mpsc::TryRecvError::Empty) => return,
                 r => {
-                    self.safe.writing = None;
+                    self.safe.p.writing = None;
                     if !matches!(r, Ok(Ok(()))) {
                         // nicht geschrieben: beim nächsten Mal wieder
-                        self.safe.auto_sum = None;
+                        self.safe.p.auto_sum = None;
                         eprintln!("[Recovery] {r:?}");
                     }
                 }
             }
         }
-        if !self.safe.dirty || self.safe.recover.is_some() {
+        if !self.safe.p.dirty || !self.safe.recover.is_empty() {
             return;
         }
         let wait = AUTOSAVE.saturating_sub(self.safe.last_auto.elapsed());
@@ -557,14 +582,20 @@ impl App {
             return;
         }
         self.safe.last_auto = Instant::now();
-        if self.safe.auto_sum == Some(self.safe.sum) {
+        self.backup_now();
+    }
+
+    /// offene Änderungen dieses Projekts sichern, im Hintergrund (auch bevor es für ein anderes Platz macht)
+    pub(crate) fn backup_now(&mut self) {
+        if self.safe_off() || !self.safe.p.dirty || !self.safe.recover.is_empty() || self.safe.p.auto_sum == Some(self.safe.p.sum) {
             return;
         }
-        let Some(dir) = Self::safe_dir() else { return };
-        self.safe.auto_sum = Some(self.safe.sum);
-        let (text, path) = (self.project_text(), self.path.clone().or_else(|| self.safe.suggested.clone()));
+        let Some(dir) = Self::safe_dir().map(|d| backup_at(&d, self.safe.p.key)) else { return };
+        self.safe.p.settle();
+        self.safe.p.auto_sum = Some(self.safe.p.sum);
+        let (text, path) = (self.project_text(), self.path.clone().or_else(|| self.safe.p.suggested.clone()));
         let (tx, rx) = std::sync::mpsc::channel();
-        self.safe.writing = Some(rx);
+        self.safe.p.writing = Some(rx);
         std::thread::spawn(move || {
             let _ = tx.send(store::write_recovery(&dir, &recovery_text(&text, path.as_deref())).map_err(|e| e.to_string()));
         });
@@ -572,14 +603,17 @@ impl App {
 
     /// Programmende: kam es ohne Frage (Abmelden, „Beenden“ im Dock), bleiben Änderungen als Sicherung liegen
     pub(crate) fn safe_on_exit(&mut self) {
-        if self.safe_off() || self.safe.close_ok || !self.safe.started || self.safe.recover.is_some() || !self.dirty_now() {
+        if self.safe_off() || self.safe.close_ok || !self.safe.started || !self.safe.recover.is_empty() {
             return;
         }
-        if let Some(rx) = self.safe.writing.take() {
-            let _ = rx.recv_timeout(Duration::from_secs(5));
+        // die anderen Reiter sind schon gesichert, seit sie warten
+        self.tabs.parked.iter_mut().for_each(|p| p.part.settle());
+        if !self.dirty_now() {
+            return;
         }
-        if let Some(d) = Self::safe_dir() {
-            let text = recovery_text(&self.project_text(), self.path.as_deref().or(self.safe.suggested.as_deref()));
+        self.safe.p.settle();
+        if let Some(d) = Self::safe_dir().map(|d| backup_at(&d, self.safe.p.key)) {
+            let text = recovery_text(&self.project_text(), self.path.as_deref().or(self.safe.p.suggested.as_deref()));
             let _ = store::write_recovery(&d, &text);
         }
     }
@@ -587,23 +621,33 @@ impl App {
     // -------------------------------------------------------------- Fragen
 
     pub(crate) fn safe_windows(&mut self, ctx: &egui::Context) {
-        if let Some((_, secs)) = self.safe.recover.as_ref().filter(|_| self.safe.ask.is_none()) {
-            let time = crate::startpage::local_date(&self.tx.lang, *secs);
-            let (title, text) = (self.tx.t("recover.title"), self.tx.tv("recover.text", &[("time", time)]));
+        if let Some(secs) = self.safe.recover.iter().map(|r| r.2).max().filter(|_| self.safe.ask.is_none()) {
+            let time = crate::startpage::local_date(&self.tx.lang, secs);
+            let n = self.safe.recover.len();
+            let (title, text) = if n > 1 {
+                (self.tx.t("recover.titleMany"), self.tx.tv("recover.textMany", &[("n", n.to_string()), ("time", time)]))
+            } else {
+                (self.tx.t("recover.title"), self.tx.tv("recover.text", &[("time", time)]))
+            };
             let keys = [("recover.restore", Btn::Primary), ("recover.discard", Btn::Secondary)];
             // Escape entscheidet hier nichts: die Sicherung geht nur mit einem Klick verloren
             if let Some(i) = self.choice(ctx, "recover", &title, &text, &keys) {
-                let (text, _) = self.safe.recover.take().unwrap_or_default();
+                let list = std::mem::take(&mut self.safe.recover);
                 if i == 0 {
-                    self.restore(&text);
-                } else {
-                    self.clear_backup();
+                    self.restore(list);
+                } else if let Some(d) = Self::safe_dir() {
+                    list.iter().for_each(|r| drop_backup(&d, r.0));
                 }
             }
             return;
         }
         let Some(next) = self.safe.ask.clone() else { return };
-        let (title, text) = (self.tx.t("unsaved.title"), self.tx.t("unsaved.text"));
+        let (title, mut text) = (self.tx.t("unsaved.title"), self.tx.t("unsaved.text"));
+        if self.tabs.many() {
+            // um welches geht es?
+            let name = self.path.as_deref().or(self.safe.p.suggested.as_deref()).map(leaf).filter(|n| !n.is_empty()).unwrap_or_else(|| self.tx.t("proj.untitled"));
+            text = format!("{name}\n\n{text}");
+        }
         let keys = [("unsaved.save", Btn::Primary), ("unsaved.discard", Btn::Danger), ("dlg.cancel", Btn::Secondary)];
         let mut a = self.choice(ctx, "unsaved", &title, &text, &keys);
         if a.is_none() && ctx.input(|i| i.key_pressed(Key::Escape)) {
@@ -619,18 +663,27 @@ impl App {
         };
         match next {
             Next::Close if go => {
-                self.safe.recover = None;
-                self.clear_backup();
+                if a == 1 {
+                    self.tabs.let_go.push(self.safe.p.key);
+                }
+                // das nächste offene Projekt mit Änderungen; verloren geht erst etwas, wenn alle beantwortet sind
+                if let Some(k) = self.tab_unsaved() {
+                    self.tab_show(k);
+                    self.safe.ask = Some(Next::Close);
+                    ctx.request_repaint();
+                    return;
+                }
+                self.tabs_clear_backups();
                 self.safe.close_ok = true;
                 ctx.send_viewport_cmd(ViewportCommand::Close);
             }
             Next::Close => {
+                self.tabs.let_go.clear();
                 self.upd.close_cancelled();
                 // das Ja zu den laufenden Maschinen galt nur für dieses Schließen
                 self.slots.quit_cancelled();
             }
-            Next::New if go => self.take_new(),
-            Next::Example(id) if go => self.take_example(id),
+            Next::Tab if go => self.tab_drop(),
             Next::Open(p) if go => {
                 if let Some(pr) = self.read_project(&p) {
                     self.take_project(pr, p);
@@ -672,24 +725,44 @@ impl App {
         out
     }
 
-    /// Sicherung zurückholen: ohne Pfad, gilt als geändert, der alte Pfad ist nur ein Vorschlag (restore_recovered)
-    fn restore(&mut self, text: &str) {
-        match read_recovered(text) {
-            Ok((pr, path)) => {
-                self.set_project(pr);
-                self.path = None;
-                self.opened_note(path.as_deref().map(leaf).filter(|n| !n.is_empty()).unwrap_or_else(|| self.tx.t("proj.recovered")));
-                self.safe.suggested = path;
-                self.safe.base = None;
-                self.safe.dirty = true;
-                self.a2.start.open = false;
-                self.log(self.tx.t("recover.done"));
-            }
-            Err(e) => {
-                let e = self.tx.t(if matches!(e, LoadError::Broken) { "proj.errBroken" } else { "proj.errInvalid" });
-                self.log(self.tx.tv("proj.openError", &[("e", e)]));
+    /// Sicherungen zurückholen, jede in ihren Reiter
+    fn restore(&mut self, list: Vec<(usize, String, u64)>) {
+        let keys: Vec<usize> = list.iter().map(|r| r.0).collect();
+        if keys.contains(&self.safe.p.key) {
+            // eine beim Start mitgegebene Datei ist schon offen: sie bekommt einen freien Ordner
+            let used = [&keys[..], &self.tabs.order[..]].concat();
+            self.tab_rekey(crate::ptabs::free_key(&used));
+        }
+        for (key, text, _) in list {
+            match read_recovered(&text) {
+                Ok((pr, path)) => {
+                    if self.path.is_some() || self.safe.p.suggested.is_some() || self.dirty_now() {
+                        self.tab_add();
+                    }
+                    self.tab_rekey(key);
+                    self.restore_one(pr, path);
+                }
+                Err(e) => {
+                    let e = self.tx.t(if matches!(e, LoadError::Broken) { "proj.errBroken" } else { "proj.errInvalid" });
+                    self.log(self.tx.tv("proj.openError", &[("e", e)]));
+                }
             }
         }
+    }
+    fn tab_rekey(&mut self, key: usize) {
+        let was = std::mem::replace(&mut self.safe.p.key, key);
+        self.tabs.order.iter_mut().filter(|k| **k == was).for_each(|k| *k = key);
+    }
+    /// ohne Pfad, gilt als geändert, der alte Pfad ist nur ein Vorschlag (restore_recovered)
+    fn restore_one(&mut self, pr: Project, path: Option<PathBuf>) {
+        self.set_project(pr);
+        self.path = None;
+        self.opened_note(path.as_deref().map(leaf).filter(|n| !n.is_empty()).unwrap_or_else(|| self.tx.t("proj.recovered")));
+        self.safe.p.suggested = path;
+        self.safe.p.base = None;
+        self.safe.p.dirty = true;
+        self.a2.start.open = false;
+        self.log(self.tx.t("recover.done"));
     }
 }
 
@@ -767,6 +840,34 @@ mod tests {
         let next = place(&d);
         assert_eq!(store::read_recovery(&next.dir).map(|r| r.0).as_deref(), Some("two"));
         drop((next, three));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Mehrere Projekte: jedes hat seine Sicherung, und die eines abgestürzten weiteren Fensters kommen alle mit
+    #[test]
+    fn every_open_project_has_its_own_backup() {
+        let d = std::env::temp_dir().join(format!("cnc-native-tabs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let one = place(&d);
+        let two = place(&d);
+        for (dir, k, t) in [(&one.dir, 0, "a"), (&one.dir, 2, "b"), (&two.dir, 0, "c"), (&two.dir, 1, "d")] {
+            store::write_recovery(&backup_at(dir, k), t).unwrap();
+        }
+        let texts = |d: &Path| read_backups(d).into_iter().map(|r| (r.0, r.1)).collect::<Vec<_>>();
+        let own = |l: &[(usize, &str)]| l.iter().map(|x| (x.0, x.1.to_string())).collect::<Vec<_>>();
+        assert_eq!(texts(&one.dir), own(&[(0, "a"), (2, "b")]));
+        // solange Fenster 2 arbeitet, bleibt alles, wo es ist
+        drop(one);
+        let again = place(&d);
+        assert_eq!(texts(&again.dir), own(&[(0, "a"), (2, "b")]));
+        drop((again, two));
+        let next = place(&d);
+        assert_eq!(texts(&next.dir), own(&[(0, "a"), (1, "c"), (2, "b"), (3, "d")]));
+        // ein geschlossener Reiter nimmt nur seine mit
+        Part::new(2).clear_backup(Some(&next.dir));
+        assert_eq!(texts(&next.dir), own(&[(0, "a"), (1, "c"), (3, "d")]));
+        assert!(!d.join("project-2").exists());
+        drop(next);
         let _ = std::fs::remove_dir_all(&d);
     }
 

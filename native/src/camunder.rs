@@ -5,6 +5,7 @@
 //! Live: jedes neue Bild der Kamera (IP alle 900 ms, USB laufend); sonst ein Standbild (↻ holt ein neues).
 //! Fährt nichts an der Maschine.
 use crate::camcore::{self, Frame, Warp};
+use crate::theme::{self, W};
 use crate::App;
 use eframe::egui::{self, ColorImage, TextureHandle, TextureId, TextureOptions};
 use serde_json::{json, Value};
@@ -124,7 +125,10 @@ impl App {
     /// Knopf „▦ Auf Arbeitsfläche“ und darunter die Deckkraft (cam-ovl-row in camw.rs: 10 … 100 %, Schritt 5)
     pub(crate) fn cam_under_controls(&mut self, ui: &mut egui::Ui) {
         let on = crate::camcalc::truthy(self.probe.cam.get("overlay"));
-        let r = ui.add(egui::Button::new(format!("▦ {}", self.tx.t("cam.ovl"))).selected(on)).on_hover_text(self.tx.t("cam.ovlTip"));
+        let r = ui.add(egui::Button::new(self.tx.t("cam.ovl")).selected(on)).on_hover_ui(|ui| {
+            ui.set_max_width(320.0);
+            crate::emotext::label(ui, &self.tx.t("cam.ovlTip"), theme::font(12.0, W::Regular), theme::TEXT);
+        });
         if r.clicked() {
             self.cam_set_overlay(!on);
         }

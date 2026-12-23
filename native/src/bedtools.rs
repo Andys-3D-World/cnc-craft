@@ -193,6 +193,12 @@ impl App {
         self.log(self.tx.tv("bed.plateDone", &[("name", self.bed_label(bed))]));
     }
 
+    /// ein anderes Projekt kommt: offene Frage und Namensfeld galten dem alten
+    pub(crate) fn bed_ask_drop(&mut self) {
+        self.beds.ask = None;
+        self.beds.rename = None;
+    }
+
     fn bed_ask_window(&mut self, ctx: &egui::Context) {
         let Some(ask) = self.beds.ask else { return };
         let (text, ok) = match ask {

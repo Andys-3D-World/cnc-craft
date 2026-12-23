@@ -985,6 +985,12 @@ impl Job<'_> {
             } else {
                 json!({ "zones": zones, "radius": widest(&used, &tools) / 2.0, "note": format!("({})", jobtext::ascii(&self.t("gc.keepOut"))) })
             };
+            // gewölbtes Teil (curvewin.rs): nur auf einem Laser-Bett ohne Drehachse
+            let curve = if laser && !step2 && !rotary_on { crate::curvewin::step(p.bed_entry(p.active), &shapes, st, self.tx) } else { None };
+            let curve = match curve.transpose() {
+                Ok(c) => c,
+                Err(why) => return Ok(Made { none: why.clone(), warnings: vec![why], ..Default::default() }),
+            };
             let steps = json!({
                 "arc": if arc_on { json!({ "tol": tol }) } else { Value::Null },
                 "keep": keep,
@@ -992,6 +998,7 @@ impl Job<'_> {
                 "fit": fit.clone().unwrap_or(Value::Null),
                 "own": own_ok.map(|o| json!(o)).unwrap_or(Value::Null),
                 "spindle": spindle.clone().unwrap_or(Value::Null),
+                "surface": curve.unwrap_or(Value::Null),
             });
             let any = steps.as_object().is_some_and(|o| o.values().any(|v| !v.is_null()));
             let r = if any {
@@ -1013,7 +1020,18 @@ impl Job<'_> {
             if mill && rotary_on && view.iter().any(|s| truthy(s.get("keepOut"))) {
                 made.warnings.push(self.t("ko.rotary"));
             }
+            if let Some(e) = r.as_ref().map(|r| &r["surfaceError"]).filter(|e| e.is_object()) {
+                let why = crate::curvewin::refused(e, self.tx);
+                return Ok(Made { none: why.clone(), warnings: vec![why], ..Default::default() });
+            }
             if let Some(r) = &r {
+                let sf = &r["surface"];
+                if sf.is_object() {
+                    made.notes.push(crate::curvewin::note(sf, self.tx));
+                    if sf["steep"].as_f64().is_some_and(|d| d > 45.0) {
+                        made.warnings.push(self.t("curve.steep"));
+                    }
+                }
                 let a = &r["arc"];
                 if truthy(a.get("arcs")) {
                     let (before, after) = (a["before"].as_f64().unwrap_or(0.0), a["after"].as_f64().unwrap_or(0.0));
@@ -1713,6 +1731,50 @@ mod tests {
         p.set_active(1);
         p.set_active(0);
         assert!(!p.laser_step());
+    }
+
+    /// Gewölbtes Teil: aus demselben Laser-Auftrag wird ein Programm, dessen Z der Fläche folgt; ausgeschaltet bleibt es gleich
+    #[test]
+    fn a_curved_part_lifts_and_lowers_the_laser() {
+        let tx = Texts::new("en");
+        let st = Settings::from_map([("cnc_craft_laser_layers".to_string(), r#"[{"id":"a","name":"Line","mode":"line","power":60,"speed":1500,"passes":2,"zStep":0.5}]"#.to_string())].into_iter().collect());
+        // 40 × 40 mm, Mitte bei X40 Y50
+        let rect = r#"{"id":"r","type":"polyline","points":[{"x":40,"y":60},{"x":120,"y":60},{"x":120,"y":140},{"x":40,"y":140}],"closed":true,"x":40,"y":60,"w":80,"h":80}"#;
+        let make = |curve: Value| {
+            let mut p = Project::parse(&format!(r#"{{"format":"cnc-craft-project","machineMode":"laser","shapes":[{rect}]}}"#)).ok().unwrap();
+            if !curve.is_null() {
+                p.set_bed_field(0, crate::curvewin::KEY, Some(curve));
+            }
+            Job { project: &p, settings: &st, tx: &tx, grbl: None }.make().ok().unwrap()
+        };
+        let flat = make(Value::Null);
+        let plain = flat.gcode.unwrap();
+        assert_eq!(make(json!({ "on": false, "dia": 100 })).gcode.unwrap(), plain);
+        let r = make(json!({ "on": true, "dia": 100, "gap": 8, "width": 10 }));
+        let g = r.gcode.unwrap();
+        assert!(r.notes.iter().any(|n| n.starts_with("[Curve]")) && r.warnings == flat.warnings, "{:?} {:?}", r.notes, r.warnings);
+        let lines: Vec<&str> = g.lines().collect();
+        assert!(crate::curved::rides(&lines) && !crate::curved::rides(&plain.lines().collect::<Vec<_>>()));
+        // jede Bewegung mit Laser liegt auf dem Zylinder, im zweiten Durchgang 0,5 tiefer
+        let val = |l: &str, c: char| l.split_whitespace().find_map(|w| w.strip_prefix(c)?.parse::<f64>().ok());
+        let mut deep = [0usize; 2];
+        for l in lines.iter().filter(|l| l.starts_with("G1") && l.contains('Z')) {
+            let (y, z) = (val(l, 'Y').unwrap(), val(l, 'Z').unwrap());
+            let want = (2500.0 - (y - 50.0) * (y - 50.0)).sqrt() - 50.0;
+            let k = [0.0, -0.5].iter().position(|d| (z - want - d).abs() < 0.002).unwrap_or_else(|| panic!("{l}: {want}"));
+            deep[k] += 1;
+        }
+        assert!(deep[0] > 10 && deep[1] > 10, "{deep:?}");
+        // am Ende erst hoch, dann weg; und der fertige G-Code hat keine Fehler
+        let up = lines.iter().rposition(|l| l.starts_with("G0 Z1")).unwrap();
+        assert!(lines[up..].iter().all(|l| !l.starts_with("G1")) && lines[up + 1..].iter().all(|l| !l.contains('Z')), "{:?}", &lines[up..]);
+        assert_eq!(crate::run::lint_warning(&g, "laser", 1000.0, &tx), crate::run::lint_warning(&plain, "laser", 1000.0, &tx));
+        // zu klein für die Zeichnung, zu breiter Kopf: kein Programm, sondern der Grund
+        for (c, key) in [(json!({ "on": true, "dia": 30 }), "curve.errOff"), (json!({ "on": true, "dia": 100, "gap": 1, "width": 60 }), "curve.errHead"), (json!({ "on": true, "kind": "points" }), "curve.missing"), (json!({ "on": true, "kind": "map" }), "curve.noMap")] {
+            let r = make(c);
+            let start: String = tx.t(key).split('{').next().unwrap().into();
+            assert!(r.gcode.is_none() && r.none.starts_with(&start), "{key}: {}", r.none);
+        }
     }
 
     /// Fräsen + Laser: Die Spindel hängt neben dem Laser, also fährt Z in Schritt 2 nie unter die Starthöhe. „Z je Durchgang“

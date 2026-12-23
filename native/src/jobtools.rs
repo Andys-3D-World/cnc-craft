@@ -282,6 +282,16 @@ pub fn frame_lines(b: &Bounds, a_axis: bool, along_y: bool, turn: f64) -> Vec<St
         .collect()
 }
 
+/// Gewölbtes Teil (curved.rs): Der Laserkopf steht vielleicht seitlich tiefer als die Kuppe. Vor dem Rahmen hebt er auf die
+/// höchste Stelle des Auftrags, nie nach unten. Ok(None) = nicht nötig, Err = nötig, aber die Lage ist unbekannt
+pub fn frame_lift(mode: &str, lines: &[String], z: Option<f64>) -> Result<Option<f64>, ()> {
+    if mode != "laser" || !crate::curved::rides(lines) {
+        return Ok(None);
+    }
+    let top = lines.iter().flat_map(|l| crate::run::word_values(l, 'Z')).fold(f64::MIN, f64::max);
+    z.filter(|z| z.is_finite()).map(|z| (z < top - 0.001).then_some(top)).ok_or(())
+}
+
 /// Die Ecken des Rahmens im Maschinenraum (für die Prüfung der Grenzen); mit Drehachse zählt nur die gerade Achse
 pub fn frame_corners(b: &Bounds, a_axis: bool, along_y: bool, turn: f64, mpos: [f64; 3], wpos: [f64; 3]) -> Vec<[Option<f64>; 3]> {
     let (ox, oy) = (mpos[0] - wpos[0], mpos[1] - wpos[1]);
@@ -479,7 +489,14 @@ impl App {
         let a_axis = crate::shapes::truthy(rot.get("on")) && rot["axis"].as_str() == Some("a") && mode != "plasma" && mode != "lathe";
         let along_y = rot["along"].as_str() == Some("y");
         let turn = self.runner.turn;
-        let pts = frame_lines(&b, a_axis, along_y, turn);
+        let mut pts = frame_lines(&b, a_axis, along_y, turn);
+        let Ok(lift) = frame_lift(&mode, &lines, self.link.wpos.map(|w| w[2])) else {
+            self.log(self.tx.t("frame.failed"));
+            return;
+        };
+        if let Some(z) = lift {
+            pts.insert(0, format!("G21 G90 G0 Z{}", r2(z)));
+        }
         if !self.link.is_grbl() {
             self.frame_other(ctx, pts);
             return;
@@ -488,7 +505,11 @@ impl App {
         let s = self.link.watch.snap();
         let here = LimitHere { settings: &self.link.settings, mpos: s.mpos, wpos: s.wpos, home_lost: self.link.home_lost() };
         if s.reports > 0 {
-            match limits_for(&frame_corners(&b, a_axis, along_y, turn, s.mpos, s.wpos), &here, &self.tx) {
+            let mut corners = frame_corners(&b, a_axis, along_y, turn, s.mpos, s.wpos);
+            if let Some(z) = lift {
+                corners.iter_mut().for_each(|c| c[2] = Some(z + s.mpos[2] - s.wpos[2]));
+            }
+            match limits_for(&corners, &here, &self.tx) {
                 Ok(warn) => warn.into_iter().for_each(|w| self.log(w)),
                 Err(e) => {
                     self.log(e);
@@ -782,6 +803,15 @@ mod tests {
         link.stop().unwrap();
         assert!(!frame_seq(&io, false, &lines));
         assert!(b.log.lock().unwrap().iter().all(|l| l.starts_with('<')), "{:?}", b.log.lock().unwrap());
+    }
+
+    /// Gewölbtes Teil: Der Rahmen hebt den Kopf vorher über die Kuppe, aber nie nach unten und nie bei unbekannter Lage
+    #[test]
+    fn a_curved_part_lifts_before_the_frame() {
+        let l = |t: &str| t.lines().map(String::from).collect::<Vec<_>>();
+        let g = l("G0 Z1\nG0 X0 Y0\nG0 Z-9 (Z50)\nG1 X5 Y0 Z-7.5 S300 F900\nG1 X9 Y0 Z-6\nG0 Z1");
+        assert_eq!((frame_lift("laser", &g, Some(-9.0)), frame_lift("laser", &g, Some(1.0)), frame_lift("laser", &g, Some(30.0)), frame_lift("laser", &g, None)), (Ok(Some(1.0)), Ok(None), Ok(None), Err(())));
+        assert_eq!((frame_lift("mill", &g, None), frame_lift("laser", &l("G0 X0 Y0\nG1 X5 S3"), None)), (Ok(None), Ok(None)));
     }
 
     /// Ecken im Maschinenraum: Nullpunkt dazu, und mit Drehachse nur die gerade Achse. Zu weit = es fährt nichts

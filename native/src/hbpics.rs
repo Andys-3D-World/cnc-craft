@@ -74,6 +74,7 @@ static PICS: &[(&str, Pic)] = &[
     ("millaser", Pic::Art(150.0, include_str!("hbart/millaser.svg"), &[(150.0, 134.0, "lst.step1"), (490.0, 134.0, "lst.step2")])),
     ("twosided", Pic::Art(150.0, include_str!("hbart/twosided.svg"), &[(108.0, 130.0, "two.front"), (532.0, 130.0, "two.back")])),
     ("rotary", Pic::Art(142.0, include_str!("hbart/rotary.svg"), &[])),
+    ("curved", Pic::Art(150.0, include_str!("hbart/curved.svg"), &[(107.0, 134.0, "curve.pic.1"), (320.0, 134.0, "curve.pic.2"), (533.0, 134.0, "curve.pic.3")])),
     (
         "twistrod",
         Pic::Art(
@@ -338,6 +339,15 @@ static PICS: &[(&str, Pic)] = &[
             c("pegWall", "{}", Solid, "pgw.grid.straight"),
             c("pegWall", r#"{"grid":"offset","w":320,"h":320,"hooks":9,"shelves":0,"racks":1,"open":true}"#, Solid, "pgw.grid.offset"),
             c("pegWall", r#"{"w":400,"h":240,"hooks":2,"shelves":2,"racks":1,"cols":4}"#, Solid, "pgw.shelves"),
+        ]),
+    ),
+    (
+        "tubecut",
+        Pic::Gens(4, 0.8, &[
+            c("tubeCut", r#"{"end":{"kind":"straight"},"len":150}"#, Solid, "tbc.end.saddle"),
+            c("tubeCut", r#"{"start":{"kind":"miter"},"end":{"kind":"miter","turn":180},"len":150}"#, Solid, "tbc.end.miter"),
+            c("tubeCut", r#"{"start":{"kind":"straight"},"end":{"kind":"straight"},"n":2,"holes":[{"x":60},{"x":140,"to":60}]}"#, Solid, "tbc.n"),
+            c("tubeCut", r#"{"make":"paper","end":{"kind":"straight"},"len":150}"#, Flat, "tbc.make.paper"),
         ]),
     ),
     (

@@ -9,7 +9,7 @@ use crate::camcore::{self, Frame};
 use crate::jsmath::{js_num, js_round, to_fixed};
 use crate::materialdetect as md;
 use crate::stockplate::{self, Plate};
-use crate::theme::{MUTED, SUCCESS, WARNING};
+use crate::theme::{self, MUTED, SUCCESS, WARNING};
 use crate::App;
 use eframe::egui::{self, pos2, vec2, Color32, RichText, Sense, Stroke, TextureHandle, TextureOptions};
 use serde_json::{json, Value};
@@ -393,7 +393,7 @@ impl App {
             ui.add(egui::Label::new(RichText::new(format!("⚠️ {}", plain(&tx.t("mat.beta")))).color(WARNING)).wrap());
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
-                ui.label(format!("1. {}", tx.t("mat.s1")));
+                crate::emotext::label(ui, &format!("1. {}", tx.t("mat.s1")), theme::font(12.0, theme::W::Regular), theme::TEXT);
                 if calib {
                     ui.label(RichText::new("✔").color(SUCCESS));
                 } else {

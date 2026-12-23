@@ -89,6 +89,7 @@ fn icon(key: &str) -> &'static str {
         "wallback" => "layers",
         "spars" => "wingRibs",
         "light" => "ledSign",
+        "tubeLeft" | "tubeRight" => "tubeCut",
         "sound" | "groove" => "soundArt",
         "wallsplit" => "grid",
         _ => "sliders",
