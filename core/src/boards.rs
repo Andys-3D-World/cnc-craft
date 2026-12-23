@@ -72,9 +72,9 @@ use serde_json::{json, Value};
 use std::sync::OnceLock;
 
 /// Alle Bauteile (Reihenfolge der Knöpfe)
-pub const COMPS: [&str; 22] = ["psu", "motors", "extdrv", "limits", "dualY", "probe", "laser", "rotary", "spindle", "vevorSp", "modbus", "plasma", "air", "estop", "door", "display", "io", "latheAxes", "lathe", "latheHand", "atc", "atcDiy"];
+pub const COMPS: [&str; 23] = ["psu", "motors", "extdrv", "limits", "dualY", "probe", "laser", "rotary", "spindle", "vevorSp", "vevorTwo", "modbus", "plasma", "air", "estop", "door", "display", "io", "latheAxes", "lathe", "latheHand", "atc", "atcDiy"];
 /// "modbus" (Umrichter über RS485), "display" (Bildschirm), "io" (weitere Ein-/Ausgänge) … gibt es nur bei Boards, die es eintragen – sonst erscheint der Knopf nicht
-pub const OPTIONAL_COMPS: [&str; 10] = ["dualY", "vevorSp", "modbus", "display", "io", "latheAxes", "lathe", "latheHand", "atc", "atcDiy"];
+pub const OPTIONAL_COMPS: [&str; 11] = ["dualY", "vevorSp", "vevorTwo", "modbus", "display", "io", "latheAxes", "lathe", "latheHand", "atc", "atcDiy"];
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Helfer für die Tabellen
@@ -3454,6 +3454,35 @@ fn vevor_hookup(b: &Value) -> Value {
     })
 }
 
+/* VEVOR-Umrichter ohne Trennverstärker: zwei Drehzahlen aus dem S-Wert, nur mit zwei Koppelrelais (PiBot V5.88 Ultra).
+ * Relais 1 (MOS4 = enable_pin) schließt X4–COM = Start. Relais 2 (MOS5 = output_pin) schließt X1–COM = feste Stufe 1 (P27),
+ * offen gilt die Hauptfrequenz (P26). „speed_map“ ist eine Treppe: unter S22000 0 %, ab S22000 100 % – FluidNC rechnet zwischen
+ * zwei Einträgen gerade, bei ganzen S-Werten gibt es dazwischen also nichts (Spindle.cpp, setupSpeeds/mapSpeed, gelesen 23.12.2026).
+ * Der Lüfter der Spindel erlaubt nur 20000–24000 U/min, zwei Stufen decken das ab. Ob die Stufen mit P10 = 0 gehen, sagt das
+ * Handbuch nicht (S. 6, 9–14). Nicht an echten Geräten getestet.
+ */
+fn vevor_two_hookup() -> Value {
+    let rel = |id: &str, n: &str, conn: &str, io: &str| {
+        json!({ "id": id, "kind": "srel", "name": n, "side": "right", "pins": ["A1", "A2"], "outerPins": ["11", "14"],
+            "wires": [{ "from": "A1", "to": format!("{conn}.V"), "color": RED }, { "from": "A2", "to": format!("{conn}.{io}"), "color": BLACK }] })
+    };
+    json!({
+        "comp": "vevorTwo",
+        "parts": [
+            rel("srel", "1", "m4", "4"), rel("srel2", "2", "m5", "5"),
+            { "id": "at1", "kind": "at1", "name": "", "side": "right", "outer": true, "pins": [], "outerPins": ["X4", "COM", "X1"],
+                "wires": [{ "from": "X4", "to": "@srel.14", "color": ORG }, { "from": "COM", "to": "@srel.11", "color": ORG },
+                    { "from": "COM", "to": "@srel2.11", "color": ORG }, { "from": "X1", "to": "@srel2.14", "color": ORG }] }
+        ],
+        "steps": [{ "k": "wr.s.vv.1" }, { "k": "wr.s.v2.start", "p": { "sw": "MOS4 (Vmot / io4−)" } }, { "k": "wr.s.v2.speed", "p": { "sw": "MOS5 (Vmot / io5−)" } },
+            { "k": "wr.s.v2.relay" }, { "k": "wr.s.v2.par" }, { "k": "wr.s.v2.yaml" }, { "k": "wr.s.vv.wait" }, { "k": "wr.s.vv.stop" }, { "k": "wr.s.v2.test" }],
+        "notes": [{ "k": "wr.n.at1.hot" }, { "k": "wr.n.at1.air" }, { "k": "wr.n.v2.steps" }, { "k": "wr.n.v2.test" }, { "k": "wr.n.at1.test" }],
+        "pro": [{ "k": "wr.p.v2" }],
+        "settings": ["10V:", "output_pin: gpio.5", "enable_pin: gpio.4", "speed_map: 0=0% 21999=0% 22000=100% 24000=100%",
+            "coolant/flood_pin: NO_PIN", "coolant/mist_pin: NO_PIN", "P10=0", "P11=2", "P26=333", "P27=400"]
+    })
+}
+
 // =====================================================================
 // Frequenzumrichter VEVOR AT1-2200X (1 × 220–240 V rein, 3 × 220 V raus, 0–400 Hz) mit der VEVOR-Spindel 2,2 kW.
 // Klemmen nach dem VEVOR-Handbuch: Netz/Motor „GND L N W V U“ (Bild S. 4), Steuerklemmen in der Reihenfolge der Tabelle S. 5
@@ -3666,6 +3695,9 @@ pub fn boards() -> &'static Vec<Value> {
                 h["latheAxes"] = lathe_axes_hookup(b, &h);
                 h["lathe"] = lathe_hookup(b);
                 h["vevorSp"] = vevor_hookup(b);
+                if b["id"] == "pibot-v588-ultra" {
+                    h["vevorTwo"] = vevor_two_hookup();
+                }
                 h["atc"] = atc_hookup(b, false);
                 h["atcDiy"] = atc_hookup(b, true);
             }
@@ -4077,6 +4109,33 @@ mod tests {
         for p in ["P01=400", "P06=400", "P07=333", "P10=2", "P11=2", "P65=1"] {
             assert!(set.contains(&p), "{p}");
         }
+    }
+
+    /// Zwei Drehzahlen mit zwei Relais: nur Kontakte 11/14 am Umrichter, Spulen an MOS4/MOS5, keine 0–10-V-Leitung
+    #[test]
+    fn two_speed_plan_uses_relay_contacts_only() {
+        let with: Vec<&str> = boards().iter().filter(|b| !b["hookups"]["vevorTwo"].is_null()).map(|b| txt(b, "id")).collect();
+        assert_eq!(with, ["pibot-v588-ultra"]);
+        let h = &board("pibot-v588-ultra")["hookups"]["vevorTwo"];
+        let mut all: Vec<String> = Vec::new();
+        for p in items(&h["parts"]) {
+            for w in items(&p["wires"]) {
+                all.push(format!("{}.{}>{}", txt(p, "id"), txt(w, "from"), txt(w, "to")));
+            }
+        }
+        all.sort_unstable();
+        assert_eq!(all, ["at1.COM>@srel.11", "at1.COM>@srel2.11", "at1.X1>@srel2.14", "at1.X4>@srel.14", "srel.A1>m4.V", "srel.A2>m4.4", "srel2.A1>m5.V", "srel2.A2>m5.5"]);
+        assert_eq!(h["notes"][0]["k"], "wr.n.at1.hot");
+        let set = strs(&h["settings"]);
+        for x in ["output_pin: gpio.5", "enable_pin: gpio.4", "coolant/flood_pin: NO_PIN", "coolant/mist_pin: NO_PIN", "P10=0", "P11=2", "P26=333", "P27=400"] {
+            assert!(set.contains(&x), "{x}");
+        }
+        // die Treppe: aufsteigend, S20000 = 0 %, S24000 = 100 %, dazwischen nur ein Sprung von einer Umdrehung
+        let map: Vec<(i64, i64)> = set.iter().find_map(|x| x.strip_prefix("speed_map: ")).unwrap().split(' ')
+            .map(|e| e.trim_end_matches('%').split_once('=').map(|(s, p)| (s.parse().unwrap(), p.parse().unwrap())).unwrap()).collect();
+        assert!(map.windows(2).all(|w| w[0].0 < w[1].0 && (w[0].1 == w[1].1 || w[1].0 - w[0].0 == 1)), "{map:?}");
+        let at = |s: i64| map.iter().rev().find(|e| e.0 <= s).unwrap().1;
+        assert_eq!((at(0), at(20000), at(21999), at(22000), at(24000)), (0, 0, 0, 100, 100));
     }
 
     /// Der Relais-Ausgang von Umrichter und Drehbank ist bei manchen Boards ab Werk schon vergeben (Nebel, Kühlung, Eingang):

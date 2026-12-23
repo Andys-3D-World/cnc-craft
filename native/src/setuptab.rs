@@ -38,6 +38,7 @@ pub fn comp_color(c: &str) -> &'static str {
         "rotary" => "#ffa94d",
         "spindle" => "#9b5de5",
         "vevorSp" => "#7b61ff",
+        "vevorTwo" => "#9a86ff",
         "modbus" => "#b388ff",
         "plasma" => "#00b4d8",
         "air" => "#30a46c",
@@ -67,7 +68,7 @@ pub fn comp_icon(c: &str) -> &'static str {
         "laser" => "🔦",
         "rotary" => "🔄",
         "spindle" => "🌀",
-        "vevorSp" => "〰️",
+        "vevorSp" | "vevorTwo" => "〰️",
         "modbus" => "🔗",
         "plasma" => "⚡",
         "air" => "💨",
@@ -408,7 +409,7 @@ fn buy_groups(parts: &[Part]) -> Vec<(Part, usize)> {
     let mut out: Vec<(Part, usize)> = Vec::new();
     for p in parts {
         let mut q = p.clone();
-        if matches!(p.kind.as_str(), "motor" | "switch" | "extdrv" | "rotary") {
+        if matches!(p.kind.as_str(), "motor" | "switch" | "extdrv" | "rotary" | "srel") {
             q.name.clear();
         }
         match out.iter_mut().find(|(o, _)| o.kind == q.kind && o.name == q.name) {
