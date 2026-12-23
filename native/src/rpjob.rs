@@ -287,6 +287,10 @@ impl App {
             settings::set_session(POCKET_FIELD, v);
         }
         let mut writes: Vec<(&str, String)> = vec![];
+        // Ebene für Ebene statt Teil für Teil (`by_level` in millgcode.rs)
+        if let Some(v) = check(ui, tx, "rp.byLevel", "rp.byLevelTip", st.get("cnc_craft_mill_levels").as_deref() == Some("1"), true) {
+            writes.push(("cnc_craft_mill_levels", if v { "1" } else { "0" }.to_string()));
+        }
         let (on, min) = feed_adapt(st);
         if let Some(v) = check(ui, tx, "rp.feedAdapt", "rp.feedAdaptTip", on, true) {
             writes.push(("cnc_craft_feed_adapt", json!({ "on": v, "minPct": jn(min) }).to_string()));

@@ -1242,6 +1242,10 @@ pub fn run(a: &Value) -> Result<Value, String> {
             .collect();
         job["toolOrder"] = json!(order);
     }
+    // Ebene für Ebene statt Teil für Teil (nur wenn eingeschaltet, sonst sieht der Auftrag aus wie immer)
+    if tr(get(a, "byLevel")) {
+        job["byLevel"] = json!(true);
+    }
     Ok(json!({ "job": job, "toolIdx": tools }))
 }
 

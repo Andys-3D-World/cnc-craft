@@ -110,6 +110,15 @@ fn words(code: &str) -> Vec<(char, f64)> {
     out
 }
 
+/// „Form 3: … Z-3.00 2/4“ (Ebene für Ebene, `by_level` in millgcode.rs) -> der Name ohne die Ebene
+pub(crate) fn without_level(label: &str) -> Option<&str> {
+    let num = |t: &str| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit());
+    let (rest, part) = label.rsplit_once(' ')?;
+    let (i, of) = part.split_once('/')?;
+    let (name, z) = rest.rsplit_once(' ')?;
+    (num(i) && num(of) && z.strip_prefix('Z').is_some_and(|z| z.parse::<f64>().is_ok())).then_some(name)
+}
+
 /// summarizeJob: Bearbeitungen und Werkzeugwechsel aus dem G-Code
 pub fn summarize_job(lines: &[String]) -> Value {
     struct Op {
@@ -124,7 +133,15 @@ pub fn summarize_job(lines: &[String]) -> Value {
     let (mut motion, mut feed, mut k) = (0.0, None::<f64>, 1.0);
     for (i, raw) in lines.iter().enumerate() {
         let trimmed = js_trim(raw);
-        if let Some(label) = mark(trimmed) {
+        if let Some(mut label) = mark(trimmed) {
+            // Ebene für Ebene: alle Zustellungen einer Form sind eine Zeile
+            if let Some(name) = without_level(&label).map(String::from) {
+                if let Some(o) = ops.iter().position(|o| o.label == name) {
+                    cur = Some(o);
+                    continue;
+                }
+                label = name;
+            }
             ops.push(Op { label, depth: None, feed: None, line: i });
             cur = Some(ops.len() - 1);
             continue;
@@ -255,6 +272,18 @@ pub fn run(job: &Job) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// level by level: the passes of one shape are one row again
+    #[test]
+    fn passes_of_one_shape_are_one_row() {
+        assert_eq!(without_level("Form 3: POLYLINE outside Z-3.00 2/4"), Some("Form 3: POLYLINE outside"));
+        assert_eq!(without_level("Side 1/2"), None);
+        assert_eq!(without_level("Form 3: POLYLINE outside"), None);
+        let g = "(--- Form 1: A Z-1.00 1/2 ---)\nG1 Z-1 F300\nG1 X5 F800\n(--- Form 2: B Z-1.00 1/2 ---)\nG1 Z-1 F300\nG1 X9 F700\n(--- Form 1: A Z-2.00 2/2 ---)\nG1 Z-2 F300\nG1 X0 F800\n(--- Form 2: B Z-2.00 2/2 ---)\nG1 Z-2 F300\nG1 X4 F700";
+        let r = summarize_job(&g.split('\n').map(String::from).collect::<Vec<_>>());
+        let rows: Vec<(&str, f64, f64)> = r["ops"].as_array().unwrap().iter().map(|o| (o["label"].as_str().unwrap(), o["depth"].as_f64().unwrap(), o["feed"].as_f64().unwrap())).collect();
+        assert_eq!(rows, [("Form 1: A", -2.0, 800.0), ("Form 2: B", -2.0, 700.0)]);
+    }
     use crate::ornament::exact_diff;
     use flate2::read::GzDecoder;
     use std::io::Read;

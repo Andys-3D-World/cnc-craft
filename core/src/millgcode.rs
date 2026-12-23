@@ -847,6 +847,9 @@ pub struct Job {
     /// Reihenfolge der Werkzeuge von Hand (Nummern in `tools`, null = „Standard“); leer = wie immer
     #[serde(default)]
     pub tool_order: Vec<Option<usize>>,
+    /// geschlossene Konturen Ebene für Ebene fräsen (`by_level`) statt Teil für Teil
+    #[serde(default)]
+    pub by_level: bool,
 }
 
 /// Was für „Standard“ (kein Werkzeug in der Bibliothek, 12000 U/min) gilt – sonst steht es beim Werkzeug
@@ -937,6 +940,8 @@ struct Gen<'a> {
     pass_top: f64,
     /// Frästiefe der Form, solange eine Form mit Haut gefräst wird
     skin_depth: Option<f64>,
+    /// Ebene für Ebene: None = nein, sonst: ist das die letzte Zustellung der Form (dann kommt auch der Schlichtgang)?
+    level_last: Option<bool>,
     /// Hinweise (lastGcodeWarnings), Gewinde (lastThreads), Werkzeug je Abschnitt (lastSectionTools)
     warns: Vec<Warn>,
     threads: Vec<ThreadInfo>,
@@ -1539,6 +1544,17 @@ impl Gen<'_> {
         self.safe();
     }
 
+    /// Ebene für Ebene: über der schon gefrästen Nut im Eilgang bis knapp über das Material, erst dann langsam hinein
+    fn near_top(&mut self) {
+        if self.level_last.is_some() && self.pass_top < 0.0 {
+            self.push("G0 Z0.50\n");
+        }
+    }
+    /// Schlichtgang jetzt? Ebene für Ebene kommt er erst mit der letzten Zustellung
+    fn finish_now(&self) -> bool {
+        self.level_last != Some(false)
+    }
+
     fn plunge_straight(&mut self, z: f64) {
         let s = format!("G1 Z{} F{}\nG1 F{}\n", f3(z), js_num(self.plunge), js_num(self.feed_xy));
         self.push(&s);
@@ -1552,6 +1568,7 @@ impl Gen<'_> {
         let start = pts[0];
         self.safe();
         self.g0(start);
+        self.near_top();
         let passes = self.passes.clone();
         // hin und her: die nächste Tiefe beginnt dort, wo der Fräser steht
         let both = self.both_ways && !closed;
@@ -1686,6 +1703,9 @@ impl Gen<'_> {
         let entry = lead.and_then(|l| nearest_on(&loops_as_paths(l), start));
         self.safe();
         self.g0(entry.unwrap_or(start));
+        if entry.is_none() {
+            self.near_top();
+        }
         for (pi, &z) in passes.iter().enumerate() {
             if entry.is_some() && pi == 0 {
                 let line = format!("G1 Z{} F{}\nG1 X{} Y{} F{}\n", f3(z), js_num(self.plunge), f3(start[0]), f3(start[1]), js_num(self.feed_xy));
@@ -1770,7 +1790,7 @@ impl Gen<'_> {
                     ring
                 };
                 if self.mill_tabbed(&ring, shape, tab, None) {
-                    if allow > 0.0 {
+                    if allow > 0.0 && self.finish_now() {
                         let fin = ellipse_points(center[0], center[1], radius_final, radius_final);
                         let fin = if wants_ccw(side_inside.unwrap_or(false), dir).is_some() {
                             orient_loop(fin, side_inside.unwrap_or(false), dir)
@@ -1819,6 +1839,7 @@ impl Gen<'_> {
                     continue;
                 }
                 self.g0([entry_x, entry_y]);
+                self.near_top();
                 if self.ramp_tan > 0.0 && drop > 1e-6 {
                     // Rampe als Schraube auf dem Kreis (so viele Runden, dass der Winkel nicht steiler wird)
                     let revs = mx(1.0, (drop / self.ramp_tan / (2.0 * pi * radius_mm)).ceil());
@@ -1837,7 +1858,7 @@ impl Gen<'_> {
                 let line = full(None);
                 self.push(&line);
             }
-            if allow > 0.0 {
+            if allow > 0.0 && self.finish_now() {
                 // auf der Schrupp-Bahn eintauchen, seitlich auf Maß, eine Runde, zurück
                 if plan.is_some() {
                     // nach An-/Wegfahren steht der Fräser woanders: oben zurück auf die Schrupp-Bahn
@@ -2792,7 +2813,7 @@ impl Gen<'_> {
             }
             self.mill_path(path, true);
         }
-        if allow > 0.0 {
+        if allow > 0.0 && self.finish_now() {
             self.finish_start();
             let keep = self.finish_feed_on(shape);
             for path in offset_polygon(&pts, offset, 0.01).into_iter().map(orient) {
@@ -3347,6 +3368,80 @@ fn order(job: &Job, mut idx: Vec<usize>, from: &mut P, turned: &mut HashSet<usiz
     out
 }
 
+/// Eine Zustellung einer Form, wenn Ebene für Ebene gefräst wird: Nummer, Anzahl, Z vorher und Z jetzt
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Level {
+    i: usize,
+    of: usize,
+    top: f64,
+    z: f64,
+}
+
+/// Zustellungen einer Form, die Ebene für Ebene gefräst werden darf – nur geschlossene Konturen außen, innen und auf der
+/// Linie. None = sie wird am Stück gefräst (Taschen, Bohrungen, Trochoidal, Schleppmesser, tiefer beginnende Formen …)
+fn level_passes(job: &Job, starts: &[Found], k: usize) -> Option<Vec<f64>> {
+    let s = job.shapes.get(k)?;
+    let closed = s.kind == "circle" || s.kind == "polyline" && s.closed;
+    let plain = s.tro.is_none() && s.flute.is_none() && s.cbore.is_none() && s.pin_mark.is_none() && s.parent_chain_id.as_ref().is_none_or(|c| c.is_empty());
+    let knife = s.tool.is_some_and(|t| job.tools[t].knife.is_some());
+    if !closed || !plain || knife || starts[k].start > 0.0 || !matches!(s.mode.as_str(), "outside" | "inside" | "on-line") {
+        return None;
+    }
+    let step = step_down_of(job, s);
+    match s.skin.as_ref().map(|set| skin_plan_by(s.depth, step, &s.step_list, set, s.stock_under)) {
+        Some(Skin::Plan(p)) => Some(p.passes),
+        Some(Skin::TooThick) => None,
+        _ => Some(passes_by(s.depth, step, &s.step_list)),
+    }
+}
+
+/// EBENE FÜR EBENE (Schalter im Feld „G-Code“): erst bekommen alle Konturen hintereinander die erste Zustellung, dann alle
+/// die zweite … So hält die Platte bis zuletzt zusammen. Idee von ortino.CAM, eigene Rechnung.
+/// - Nur gleiche Formen hintereinander werden gemischt: gleiche Seite (innen kommt weiter ganz vor außen), gleiche Drehzahl
+/// - Sortiert wird nach der Tiefe. Die letzte Zustellung kommt für alle erst ganz am Schluss und in der alten Reihenfolge:
+///   was in einem Teil liegt, ist damit immer fertig, bevor das Teil frei wird – auch bei verschiedenen Tiefen
+/// - Jede zweite Ebene läuft rückwärts durch die Liste: der Fräser fährt nicht jedes Mal zum ersten Teil zurück
+fn by_level(job: &Job, starts: &[Found], list: &[usize]) -> Vec<(usize, Option<Level>)> {
+    let mut out: Vec<(usize, Option<Level>)> = Vec::with_capacity(list.len());
+    let rpm = |k: usize| {
+        let s = &job.shapes[k];
+        s.cut.as_ref().map(|c| c.rpm).or(s.tool.map(|t| job.tools[t].rpm))
+    };
+    let mut i = 0;
+    while i < list.len() {
+        let mut run: Vec<(usize, Vec<f64>)> = Vec::new();
+        while let Some(&k) = list.get(i + run.len()).filter(|_| job.by_level) {
+            let Some(zs) = level_passes(job, starts, k) else { break };
+            if run.first().is_some_and(|&(a, _)| job.shapes[a].mode != job.shapes[k].mode || rpm(a) != rpm(k) || starts[a].stage != starts[k].stage) {
+                break;
+            }
+            run.push((k, zs));
+        }
+        i += run.len().max(1);
+        if run.is_empty() {
+            out.push((list[i - 1], None));
+            continue;
+        }
+        if run.len() < 2 || run.iter().all(|r| r.1.len() < 2) {
+            out.extend(run.iter().map(|r| (r.0, None)));
+            continue;
+        }
+        let level = |r: &(usize, Vec<f64>), i: usize| (r.0, Some(Level { i, of: r.1.len(), top: if i > 0 { r.1[i - 1] } else { 0.0 }, z: r.1[i] }));
+        let mut depths: Vec<f64> = run.iter().flat_map(|r| r.1[..r.1.len() - 1].iter().copied()).collect();
+        depths.sort_by(|a, b| b.partial_cmp(a).unwrap_or(std::cmp::Ordering::Equal));
+        depths.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
+        for (n, z) in depths.iter().enumerate() {
+            let mut now: Vec<_> = run.iter().filter_map(|r| r.1[..r.1.len() - 1].iter().position(|q| (q - z).abs() < 1e-6).map(|i| level(r, i))).collect();
+            if (depths.len() - n) % 2 == 1 {
+                now.reverse();
+            }
+            out.extend(now);
+        }
+        out.extend(run.iter().map(|r| level(r, r.1.len() - 1)));
+    }
+    out
+}
+
 /// Formen nach Werkzeug aufteilen und die Werkzeuge ordnen (orderToolGroups in cam.ts): Werkzeuge, die Teile
 /// ausschneiden (außen), zuletzt; sonst kleineres Werkzeug zuerst, dann die Reihenfolge in der Bibliothek
 ///
@@ -3537,7 +3632,7 @@ pub fn generate_full(job: &Job) -> Result<Output, String> {
         }
         None => job,
     };
-    let mut g = Gen { job, out: String::new(), tool_radius: 1.5, step_z: 1.5, feed_xy: 800.0, rpm: 12000.0, plunge: 300.0, ramp_tan: 0.0, passes: vec![], cur_lead: None, cur_shape: 0, reamer: false, tool: None, converted: false, pass_top: 0.0, skin_depth: None, warns: vec![], threads: vec![], sections: vec![], n: 0, skin_ignored: 0, both_ways: false, blade: crate::dragknife::START };
+    let mut g = Gen { job, out: String::new(), tool_radius: 1.5, step_z: 1.5, feed_xy: 800.0, rpm: 12000.0, plunge: 300.0, ramp_tan: 0.0, passes: vec![], cur_lead: None, cur_shape: 0, reamer: false, tool: None, converted: false, pass_top: 0.0, skin_depth: None, level_last: None, warns: vec![], threads: vec![], sections: vec![], n: 0, skin_ignored: 0, both_ways: false, blade: crate::dragknife::START };
 
     // ---- Kopf ----
     let head = format!("G21 {}\nG90 {}\nG0 Z{} {}\n", g.c("gc.unitMm", &[]), g.c("gc.absolute", &[]), f2(SAFE_Z), g.c("gc.safeZ", &[]));
@@ -3578,7 +3673,11 @@ pub fn generate_full(job: &Job) -> Result<Output, String> {
         // V-Carve mit flachem Boden: Formen, deren Boden schon zusammen mit einer anderen ausgeräumt wurde
         let mut clear_done: HashSet<usize> = HashSet::new();
         let cut_key = |sh: &Shape| sh.cut.as_ref().map_or(String::new(), |r| format!("{}|{}|{}|{}", js_num(r.feedrate), js_num(r.rpm), js_num(r.step_z), js_num(r.plunge_feed)));
-        for &k in &ordered[gi] {
+        // Nummer der Form (Ebene für Ebene kommt dieselbe Form mehrmals dran)
+        let mut numbers: HashMap<usize, usize> = HashMap::new();
+        for (k, level) in by_level(job, &starts, &ordered[gi]) {
+            let first = level.is_none_or(|l| l.i == 0);
+            let known = g.warns.len();
             // Vorschub in engen Kurven und Innenecken senken: den G-Code dieser Form für sich erzeugen, anpassen, anhängen.
             // Nur bei Fräsern mit Schneide am Umfang – nicht Bohren, V-Carve, Fase, Planfräsen, adaptive Tasche,
             // Trochoidal, Flöte (adaptsFeed in cam.ts)
@@ -3595,7 +3694,7 @@ pub fn generate_full(job: &Job) -> Result<Output, String> {
             });
             'shape: {
             // Startpunkt/Richtung von Hand, die hier nicht wirken oder über Gleich-/Gegenlauf gewinnen (cutReady in cam.ts)
-            if k < job.shapes.len() {
+            if k < job.shapes.len() && first {
                 match job.shapes[k].cut_warn.as_str() {
                     "ignored" => g.w("cut.ignored", &[("n", (form_counter + 1).to_string())]),
                     "millDir" => g.w("cut.millDir", &[("n", (form_counter + 1).to_string())]),
@@ -3753,7 +3852,11 @@ pub fn generate_full(job: &Job) -> Result<Output, String> {
                 g.feed_xy = f;
             }
 
-            form_counter += 1;
+            if first {
+                form_counter += 1;
+                numbers.insert(k, form_counter);
+            }
+            let form_counter = numbers.get(&k).copied().unwrap_or(form_counter);
             g.n = form_counter;
             g.passes = passes_by(shape.depth, g.step_z, &shape.step_list);
             let mode = shape.mode.as_str();
@@ -3771,7 +3874,7 @@ pub fn generate_full(job: &Job) -> Result<Output, String> {
                 g.cut_knife(shape, &knife);
                 break 'shape;
             }
-            if shape.skin_ignored {
+            if shape.skin_ignored && first {
                 g.skin_ignored += 1;
             }
             // Zwiebelhaut: geschlossene Konturen außen/innen hören über dem Boden auf. Haut so dick wie die Frästiefe:
@@ -3801,6 +3904,13 @@ pub fn generate_full(job: &Job) -> Result<Output, String> {
             if let Some((plan, _)) = &skin {
                 g.passes = plan.passes.clone();
                 g.skin_depth = Some(plan.through);
+            }
+            // Ebene für Ebene: nur diese eine Zustellung. Haltestege zählen weiter ab der ganzen Frästiefe
+            if let Some(l) = level {
+                g.skin_depth = g.skin_depth.or(g.passes.last().copied());
+                g.passes = vec![l.z];
+                g.pass_top = l.top;
+                g.level_last = Some(l.i + 1 == l.of);
             }
             g.cur_shape = k;
             // An-/Wegfahren nur an geschlossenen Konturen mit Seite (Kreis und geschlossener Linienzug)
@@ -3881,7 +3991,11 @@ pub fn generate_full(job: &Job) -> Result<Output, String> {
             }
             let line = match &shape.pin_mark {
                 Some(pin) => format!("\n{pin}\n"),
-                None => format!("\n{}\n", g.c("gc.shape", &[("n", form_counter.to_string()), ("type", shape.kind.to_uppercase()), ("mode", mode.to_string())])),
+                None => {
+                    // „… Z-3.00 2/4“ = zweite von vier Zustellungen (das Einrichteblatt fasst sie wieder zusammen: setupsheet.rs)
+                    let mode = level.map_or(mode.to_string(), |l| format!("{mode} Z{} {}/{}", f2(l.z), l.i + 1, l.of));
+                    format!("\n{}\n", g.c("gc.shape", &[("n", form_counter.to_string()), ("type", shape.kind.to_uppercase()), ("mode", mode)]))
+                }
             };
             g.push(&line);
             // die Simulation und das Einrichteblatt lesen aus diesem Hinweis die Materialdicke
@@ -3905,7 +4019,7 @@ pub fn generate_full(job: &Job) -> Result<Output, String> {
                 _ => g.mill_polyline(shape, offset, false),
             }
             // den letzten Gang durch die Haut für das Ende des Programms vormerken (nur „am Ende durchfräsen“)
-            if let Some((plan, set)) = skin {
+            if let Some((plan, set)) = skin.filter(|_| g.finish_now()) {
                 if !plan.last.is_empty() && (shape.kind == "circle" || shape.kind == "polyline") {
                     skin_jobs.push(SkinJob {
                         rank: if mode == "inside" { 0 } else { 1 },
@@ -3928,6 +4042,16 @@ pub fn generate_full(job: &Job) -> Result<Output, String> {
                 }
             }
             }
+            if level.is_some() {
+                g.pass_top = 0.0;
+                g.level_last = None;
+            }
+            // dieselbe Form noch einmal: ihre Hinweise kamen schon bei der ersten Zustellung
+            if !first {
+                let old: HashSet<String> = g.warns[..known].iter().map(|w| w.text.clone()).collect();
+                let new = g.warns.split_off(known);
+                g.warns.extend(new.into_iter().filter(|w| !old.contains(&w.text)));
+            }
             if adapts {
                 let own = g.out.split_off(mark);
                 let adapted = crate::feedadapt::adapt_feed(&own, g.tool_radius, job.feed_adapt.unwrap_or(100.0));
@@ -3942,7 +4066,7 @@ pub fn generate_full(job: &Job) -> Result<Output, String> {
                 let sunk = sink(&own, from.start, g.plunge, feed_before, SAFE_Z);
                 g.push(&sunk);
             }
-            if k < job.shapes.len() && (from.missing || from.wall) {
+            if k < job.shapes.len() && first && (from.missing || from.wall) {
                 g.w(if from.missing { "gcw.startNoPocket" } else { "gcw.startWall" }, &[("n", form_counter.to_string())]);
             }
         }
@@ -4437,7 +4561,135 @@ mod tests {
         }
     }
     fn job(shapes: Vec<Shape>) -> Job {
-        Job { version: JOB_VERSION, tools: vec![tool()], spindle: "M3".into(), texts: texts(), shapes, pocket_strategy: String::new(), feed_adapt: None, drift: None, helix_tan: 0.0, lead_others: vec![], warn_texts: HashMap::new(), rest_ignored: 0, images: 0, tool_table: false, no_tool: None, tool_order: vec![] }
+        Job { version: JOB_VERSION, tools: vec![tool()], spindle: "M3".into(), texts: texts(), shapes, pocket_strategy: String::new(), feed_adapt: None, drift: None, helix_tan: 0.0, lead_others: vec![], warn_texts: HashMap::new(), rest_ignored: 0, images: 0, tool_table: false, no_tool: None, tool_order: vec![], by_level: false }
+    }
+
+    /// alle Schnitte als (Z, von, nach), sortiert; dazu wird geprüft: seitlich im Eilgang nur ganz oben, und mit `up`
+    /// (Ebene für Ebene) im Eilgang nie ins Material, auch nicht in eine schon gefräste Nut
+    fn cuts_of(g: &str, up: bool) -> Vec<String> {
+        let (mut p, mut z) = ([0.0, 0.0], 99.0);
+        let mut out = vec![];
+        for l in g.lines() {
+            let code = l.split('(').next().unwrap_or("");
+            let val = |c: char| code.split_whitespace().find_map(|w| w.strip_prefix(c)).and_then(|v| v.parse::<f64>().ok());
+            let to = [val('X').unwrap_or(p[0]), val('Y').unwrap_or(p[1])];
+            if code.starts_with("G0 ") {
+                assert!(to == p || z >= SAFE_Z, "rapid sideways at Z {z}: {l}");
+                // „G0“ auf die Stelle, an der der Fräser schon steht, bewegt nichts (Kreis: nächste Zustellung)
+                z = val('Z').unwrap_or(z);
+                assert!(!up || z > 0.0 || val('Z').is_none(), "rapid into the material: {l}");
+            } else if ["G1 ", "G2 ", "G3 "].iter().any(|c| code.starts_with(c)) {
+                z = val('Z').unwrap_or(z);
+                if to != p || val('I').is_some() {
+                    out.push(format!("{z:.3} {:.3} {:.3} -> {:.3} {:.3}", p[0], p[1], to[0], to[1]));
+                }
+            }
+            p = to;
+        }
+        out.sort();
+        out
+    }
+    fn moved(mut s: Shape, dx: f64) -> Shape {
+        s.x += dx;
+        s.points.iter_mut().for_each(|p| p[0] += dx);
+        s
+    }
+    fn marks(g: &str) -> Vec<&str> {
+        g.lines().filter_map(|l| l.strip_prefix("(--- shape ")).map(|l| l.trim_end_matches(" ---)")).collect()
+    }
+
+    /// Ebene für Ebene: dieselben Schnitte, andere Reihenfolge – die letzte Zustellung aller Teile kommt zum Schluss
+    #[test]
+    fn level_by_level_cuts_the_same_in_another_order() {
+        let mut j = job((0..3).map(|i| moved(square("outside"), i as f64 * 100.0)).collect());
+        j.shapes.iter_mut().for_each(|s| s.depth = -4.0);
+        let whole = generate(&j).unwrap();
+        j.by_level = true;
+        let g = generate(&j).unwrap();
+        assert_eq!(marks(&g), [
+            "1: POLYLINE outside Z-1.50 1/3", "2: POLYLINE outside Z-1.50 1/3", "3: POLYLINE outside Z-1.50 1/3",
+            "3: POLYLINE outside Z-3.00 2/3", "2: POLYLINE outside Z-3.00 2/3", "1: POLYLINE outside Z-3.00 2/3",
+            "1: POLYLINE outside Z-4.00 3/3", "2: POLYLINE outside Z-4.00 3/3", "3: POLYLINE outside Z-4.00 3/3",
+        ]);
+        assert_eq!(cuts_of(&g, true), cuts_of(&whole, false));
+        // ein Teil allein, nur eine Zustellung, Tasche: nichts zu mischen, der G-Code bleibt Zeile für Zeile gleich
+        for shapes in [vec![square("outside")], vec![square("pocket"), moved(square("pocket"), 100.0)], {
+            let mut a = vec![square("inside"), moved(square("inside"), 100.0)];
+            a.iter_mut().for_each(|s| s.depth = -1.0);
+            a
+        }] {
+            let mut j = job(shapes);
+            let whole = generate(&j).unwrap();
+            j.by_level = true;
+            assert_eq!(generate(&j).unwrap(), whole);
+        }
+    }
+
+    /// Kreise, Rampe, Haltestege, An-/Wegfahren, Schlichtgang, Zwiebelhaut: jede Zustellung einmal, der Schlichtgang erst am Schluss,
+    /// Hinweise nicht doppelt
+    #[test]
+    fn level_by_level_with_tabs_finish_leads_and_skin() {
+        let circle = |x: f64| Shape { kind: "circle".into(), x, y: 60.0, w: 30.0, points: vec![], closed: false, ..square("outside") };
+        let two = |s: Shape| vec![s.clone(), moved(s, 120.0)];
+        let tab = Tab { len: 4.0, h: 1.0, manual: false, n: 3.0, pts: vec![] };
+        let lead: LeadOpts = serde_json::from_value(serde_json::json!({ "in": true, "out": true, "type": "arc", "len": 2.0 })).unwrap_or_else(|e| panic!("{e}"));
+        let skin = |cut| SkinSettings { h: 0.3, cut, feed: 0.0 };
+        let all: Vec<(&str, Vec<Shape>)> = vec![
+            ("circles", two(circle(60.0))),
+            ("circle inside", two(Shape { mode: "inside".into(), ..circle(60.0) })),
+            ("tabs", two(Shape { tab: Some(tab.clone()), ..square("outside") })),
+            ("circle tabs", two(Shape { tab: Some(tab.clone()), finish_allow: 0.3, ..circle(60.0) })),
+            ("finish", two(Shape { finish_allow: 0.3, ..square("outside") })),
+            ("circle finish", two(Shape { finish_allow: 0.3, ..circle(60.0) })),
+            ("leads", two(Shape { lead: Some(lead.clone()), ..square("outside") })),
+            ("circle leads finish", two(Shape { lead: Some(lead.clone()), finish_allow: 0.2, ..circle(60.0) })),
+            ("skin", two(Shape { skin: Some(skin(true)), tab: Some(tab.clone()), ..square("outside") })),
+            ("skin stays", two(Shape { skin: Some(skin(false)), ..circle(60.0) })),
+            ("on line", two(square("on-line"))),
+            ("too small", two(Shape { w: 4.0, ..Shape { mode: "inside".into(), ..circle(60.0) } })),
+            ("tabs too high", two(Shape { tab: Some(Tab { h: 9.0, ..tab.clone() }), ..square("outside") })),
+        ];
+        for ramp in [0.0, 0.05] {
+            for (name, shapes) in &all {
+                let mut j = job(shapes.clone());
+                j.tools[0].ramp_tan = ramp;
+                j.shapes.iter_mut().for_each(|s| s.depth = -5.0);
+                let whole = generate_full(&j).unwrap();
+                j.by_level = true;
+                let g = generate_full(&j).unwrap();
+                assert_ne!(g.gcode, whole.gcode, "{name}: nothing changed");
+                assert_eq!(cuts_of(&g.gcode, true), cuts_of(&whole.gcode, false), "{name}, ramp {ramp}");
+                assert_eq!(g.warnings, whole.warnings, "{name}");
+                for word in ["finish", "gc.finish", "gc.skinCut"] {
+                    assert_eq!(g.gcode.matches(word).count(), whole.gcode.matches(word).count(), "{name}: {word}");
+                }
+            }
+        }
+    }
+
+    /// Was in einem Teil liegt, ist fertig, bevor das Teil frei wird – auch mit anderer Zustellung und Tiefe
+    #[test]
+    fn level_by_level_frees_no_part_too_early() {
+        let small = Shape { x: 40.0, y: 35.0, w: 20.0, h: 20.0, points: vec![[40.0, 35.0], [60.0, 35.0], [60.0, 55.0], [40.0, 55.0]], depth: -6.0, step_down: Some(0.7), ..square("outside") };
+        let big = Shape { depth: -5.0, step_down: Some(2.5), ..square("outside") };
+        let other = moved(Shape { depth: -5.0, step_down: Some(1.0), ..square("outside") }, 100.0);
+        let hole = moved(Shape { mode: "inside".into(), ..small.clone() }, 100.0);
+        let mut j = job(vec![big, other, small, hole]);
+        j.by_level = true;
+        let g = generate(&j).unwrap();
+        let m = marks(&g);
+        let last = |of: &str| m.iter().rposition(|l| l.contains(of)).unwrap_or_else(|| panic!("{of} is missing in {m:?}"));
+        // das Loch ganz vorn und am Stück (es ist allein in seiner Gruppe)
+        assert_eq!(m[0], "1: POLYLINE inside");
+        assert!(last("9/9") < last("2/2"), "{m:?}");
+        assert!(m[..m.len() - 3].iter().all(|l| !["9/9", "2/2", "5/5"].iter().any(|e| l.ends_with(e))), "{m:?}");
+        cuts_of(&g, true);
+        // andere Drehzahl: nicht gemischt, sonst müsste die Spindel bei jeder Ebene hin und her schalten
+        let cut = |rpm| Some(Cut { feedrate: 800.0, rpm, step_z: 1.0, plunge_feed: 300.0, label: "A".into() });
+        let mut j = job(vec![Shape { cut: cut(9000.0), ..square("outside") }, moved(Shape { cut: cut(12000.0), ..square("outside") }, 100.0)]);
+        let whole = generate(&j).unwrap();
+        j.by_level = true;
+        assert_eq!(generate(&j).unwrap(), whole);
     }
 
     /// „Standard“ (kein Werkzeug in der Bibliothek) kann die Vorschau nicht erzeugen – die Bibliothek behält immer ein

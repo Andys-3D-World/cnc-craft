@@ -1297,6 +1297,7 @@ impl Job<'_> {
             "warnTexts": Value::Object(warn_keys.iter().map(|k| (k.to_string(), json!(tx.raw(k)))).collect()),
             "feedAdapt": { "on": fa_on, "minPct": fa_min },
             "toolOrder": extra.tool_order,
+            "byLevel": st.get("cnc_craft_mill_levels").as_deref() == Some("1"),
             "probe": { "drOn": dr_on, "drMin": dr_min, "tcMode": tc_mode, "tcPos": tc_pos != 0.0 && !tc_pos.is_nan() },
             "dialText": tx.raw("gc.dial"), "pinText": tx.raw("two.gc.pin"), "remeasure": tx.raw("gc.remeasure"),
         });
