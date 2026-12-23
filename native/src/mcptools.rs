@@ -234,7 +234,7 @@ fn shape_json(v: &Value, points: bool) -> Value {
     Value::Object(m)
 }
 
-fn finish_props(list: &mut [Value], a: &Value, top: &Value, layers: &[String]) -> Result<(), String> {
+pub(crate) fn finish_props(list: &mut [Value], a: &Value, top: &Value, layers: &[String]) -> Result<(), String> {
     let mode = match s(a, "mode").or(s(top, "mode")) {
         Some(m) => Some(*MODES.iter().find(|x| **x == m).ok_or_else(|| format!("\"mode\" must be one of: {}", MODES.join(", ")))?),
         None => None,
@@ -268,7 +268,7 @@ fn point(v: &Value) -> Result<[f64; 2], String> {
 }
 
 /// eine Form aus der Beschreibung von Claude; gleiche Wege wie die Zeichen-Werkzeuge
-fn build(a: &Value, seed: &mut u64, tx: &crate::texts::Texts, bed: [f64; 2]) -> Result<Vec<Value>, String> {
+pub(crate) fn build(a: &Value, seed: &mut u64, tx: &crate::texts::Texts, bed: [f64; 2]) -> Result<Vec<Value>, String> {
     let px = |k: &str| need(a, k).map(|v| v * K);
     let one = |v: Value| Ok(vec![v]);
     let poly = |seed: &mut u64, p: &[Pt]| edit::polyline(seed, p, true, "outside");

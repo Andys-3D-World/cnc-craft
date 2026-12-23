@@ -90,8 +90,8 @@ fn js_num(v: f64) -> String {
 }
 
 /// Menü „Datei“: Befehl und Zeichen
-pub(crate) const FILE_MENU: [(&str, &str); 9] =
-    [("newProject", "file"), ("importFile", "import"), ("reimport", "reimport"), ("openProject", "open"), ("insertProject", "import"), ("recentProjects", "recent"), ("saveProject", "save"), ("saveProjectAs", "save"), ("exportVector", "export")];
+pub(crate) const FILE_MENU: [(&str, &str); 10] =
+    [("newProject", "file"), ("importFile", "import"), ("reimport", "reimport"), ("openProject", "open"), ("insertProject", "import"), ("recentProjects", "recent"), ("examples", "shapeLib"), ("saveProject", "save"), ("saveProjectAs", "save"), ("exportVector", "export")];
 /// Menü „Ähnliches auswählen“
 pub(crate) const SELECT_MENU: [&str; 3] = ["selectOpen", "selectSameLayer", "selectSameSize"];
 /// Menüs Verbinden, Bild, Umformen, Ausrichten: Zeichen, Hinweis, Befehle

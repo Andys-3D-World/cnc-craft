@@ -716,6 +716,7 @@ mod lighttheme;
 mod headmark;
 mod press;
 mod linelook;
+mod examples;
 mod startpage;
 mod touchwin;
 mod toolview;

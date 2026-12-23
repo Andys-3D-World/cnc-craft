@@ -707,6 +707,20 @@ impl App {
                 }
             }
             "machines" => self.mw_open(false),
+            // ein Beispielprojekt geöffnet, z. B. „ex.sign“; „ex.sign.top“: gleich in der Simulation
+            "ex" => {
+                let (id, sim) = b.split_once('.').unwrap_or((b, ""));
+                if let Some(e) = crate::examples::get(id) {
+                    self.open_example(e.id);
+                    if !sim.is_empty() {
+                        for (_, l) in self.simulate_gcode().lines {
+                            eprintln!("{l}");
+                        }
+                        self.st.page = crate::shell::Page::Sim;
+                        self.sim.look_start(sim);
+                    }
+                }
+            }
             // eine Datei wie hineingezogen: Pfad in CNC_NATIVE_FILE
             "file" => {
                 if let Some(p) = std::env::var_os("CNC_NATIVE_FILE") {

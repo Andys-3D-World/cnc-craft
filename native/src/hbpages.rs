@@ -17,7 +17,7 @@ pub struct Chapter {
 }
 
 pub const CHAPTERS: &[Chapter] = &[
-    Chapter { name: "hb.ch.basics", pages: &[p("start", ""), p("screen", ""), p("keys", "")] },
+    Chapter { name: "hb.ch.basics", pages: &[p("start", ""), p("examples", "examples"), p("screen", ""), p("keys", "")] },
     Chapter {
         name: "hb.ch.design",
         pages: &[

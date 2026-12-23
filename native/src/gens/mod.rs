@@ -192,7 +192,7 @@ pub trait Generator {
     }
     /// Maschine: `no_z` = das verbundene Board meldet keine Z-Strecke (`$132`, siehe `test_card::no_z`); vor jedem Bild
     fn machine(&mut self, _no_z: bool) {}
-    /// `tool_d` steht nur in Hinweisen, nie in den Formen: dann reicht das Fenster den eingestellten Fräser durch
+    /// braucht `tool_d` (für Hinweise, bei den Verbindungen auch für die Formen): das Fenster reicht den eingestellten Fräser durch
     fn tool_hints(&self) -> bool {
         false
     }
@@ -1159,7 +1159,8 @@ impl GenWin {
 
     /// Karten des Generators, dahinter die Karte „Symbole“
     fn fields(&mut self, ui: &mut egui::Ui, i: usize, c: &Ctx) {
-        self.gens[i].fields(ui, c);
+        let tool_d = c.tool_d.or(self.bit_of(i));
+        self.gens[i].fields(ui, &Ctx { tool_d, ..*c });
         if stamp::allowed(self.gens[i].key()) {
             let now = self.result(i, c);
             self.stamps[i].fields(ui, c.tx, &now.out, c.mode);
@@ -1566,13 +1567,40 @@ mod tests {
             assert_eq!(run(&mut win, key, set).warn, plain.warn, "{key}");
         }
         // Wer mit dem Fräser rechnet, bleibt bei seinen eigenen Werten
-        for key in ["divider", "standee", "slatWall", "joint"] {
+        for key in ["divider", "standee", "slatWall"] {
             win.set_bit(None);
             let plain = run(&mut win, key, "{}");
             win.set_bit(Some(8.0));
             let same = run(&mut win, key, "{}");
             assert!(plain.warn == same.warn && plain.parts.iter().zip(&same.parts).all(|(a, b)| a.lines.len() == b.lines.len() && a.lines.iter().zip(&b.lines).all(|(p, q)| p.pts == q.pts)), "{key}");
         }
+    }
+
+    /// Verbindungen: „Fräser-Ø“ beginnt mit dem eingestellten Fräser und folgt ihm; ein eigener Wert bleibt sonst stehen.
+    /// Nur so bekommen die Innenecken Platz für den runden Fräser
+    #[test]
+    fn joints_start_with_the_chosen_bit() {
+        let tx = Texts::new("en");
+        let mut win = GenWin::new(|_| None);
+        let mill = Ctx { tx: &tx, bed: [300.0, 300.0], mode: "mill", tool_d: None };
+        let n = |o: &Out| o.parts[0].lines[0].pts.len();
+        // ohne Fenster
+        win.set_bit(Some(3.0));
+        let round = win.run_headless("joint", "{}", &mill, None, &mut 1).unwrap().0;
+        win.set_bit(None);
+        let plain = win.run_headless("joint", "{}", &mill, None, &mut 1).unwrap().0;
+        assert!(n(&round) > n(&plain) + 20, "{} {}", n(&round), n(&plain));
+        // im Fenster
+        let ctx = egui::Context::default();
+        assert!(win.open("joint"));
+        let i = win.open.unwrap();
+        let tool = |win: &mut GenWin, bit: Option<f64>| {
+            win.set_bit(bit);
+            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(1200.0, 900.0))), ..Default::default() };
+            let _ = ctx.run_ui(input, |ui| assert!(win.ui(ui.ctx(), &mill, None, &mut 1).is_none()));
+            serde_json::from_str::<Value>(&win.gens[i].save()).unwrap()["tool"].as_f64().unwrap()
+        };
+        assert_eq!([tool(&mut win, Some(3.0)), tool(&mut win, Some(3.0)), tool(&mut win, Some(6.0)), tool(&mut win, None)], [3.0, 3.0, 6.0, 0.0]);
     }
 
     /// jedes Generator-Fenster ohne Bildschirm zeichnen: keine Panik, Vorschau mit Fläche oder Linie in den Farben der App

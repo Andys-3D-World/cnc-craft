@@ -12,7 +12,7 @@ pub const TOOLS: [&str; 23] =
     ["select", "pan", "line", "rect", "circle", "ellipse", "polygon", "star", "slot", "ring", "arc", "arcCenter", "text", "pen", "node", "trim", "extend", "corner", "blend", "measure", "dim", "lineDim", "constrain"];
 /// Befehle der Leisten (data-cmd) in der Reihenfolge der Oberfläche
 pub const CMDS: &[&str] = &[
-    "newProject", "importFile", "reimport", "openProject", "insertProject", "recentProjects", "saveProject", "exportVector", "cmdLine", "undo", "redo", "copy", "paste", "duplicateDialog", "delete",
+    "newProject", "importFile", "reimport", "openProject", "insertProject", "recentProjects", "examples", "saveProject", "exportVector", "cmdLine", "undo", "redo", "copy", "paste", "duplicateDialog", "delete",
     "selectAll", "selectOpen", "selectSameLayer", "selectSameSize", "autoModes", "group", "ungroup", "boolUnion", "boolSubtract", "boolIntersect", "splitByLine", "weldScore",
     "offset", "fillet", "heal", "thickness", "dogbone", "centerFix", "drawLayers", "array", "copiesOnPath", "patternFill", "tiles", "seamSplit", "longBoard", "splitParts", "relief", "reliefMix",
     "keepOut", "joinLines", "explode", "textOnPath", "textInShape", "warp", "centreLine", "simplify", "perforate", "stencilBridge", "dedupe", "cutStart", "reverseDir", "imageMask", "imageSplit", "toImage",

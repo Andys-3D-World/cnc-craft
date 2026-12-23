@@ -29,6 +29,8 @@ pub enum Next {
     Open(PathBuf),
     /// neues, leeres Projekt
     New,
+    /// Beispielprojekt (examples.rs)
+    Example(&'static str),
 }
 
 pub struct Safe {
@@ -253,7 +255,7 @@ impl App {
         static OWN: std::sync::OnceLock<Option<Place>> = std::sync::OnceLock::new();
         OWN.get_or_init(|| crate::userfonts::base().map(|b| place(&b))).as_ref().map(|p| p.dir.clone())
     }
-    fn safe_off(&self) -> bool {
+    pub(crate) fn safe_off(&self) -> bool {
         self.bench.is_some() || std::env::var_os("CNC_NATIVE_BENCH").is_some() || ["CNC_NATIVE_SHOT", "CNC_NATIVE_FRAMES"].iter().any(|k| std::env::var_os(k).is_some())
     }
 
@@ -367,6 +369,31 @@ impl App {
         }
         self.a2.start.open = false;
         self.log(self.tx.t("proj.newDone"));
+    }
+    /// Beispiel öffnen: eine neue Zeichnung ohne Datei; bei ungespeicherten Änderungen erst fragen
+    pub(crate) fn open_example(&mut self, id: &'static str) {
+        if self.dirty_now() {
+            self.safe.ask = Some(Next::Example(id));
+        } else {
+            self.take_example(id);
+        }
+    }
+    fn take_example(&mut self, id: &'static str) {
+        let libs = crate::libdata::Libs::load(&Settings::load(), &self.tx);
+        let Some(pr) = crate::examples::project(id, &self.tx, &libs, self.project.bed, &mut self.seed) else { return };
+        self.set_project(pr);
+        let name = self.tx.t(&format!("ex.{id}.name"));
+        self.path = None;
+        self.safe.suggested = Some(PathBuf::from(format!("{name}.cncc")));
+        self.mark_clean();
+        self.safe.started = true;
+        if self.safe.first_done && self.safe.recover.is_none() {
+            self.clear_backup();
+        }
+        self.a2.start.open = false;
+        self.log(self.tx.tv("ex.opened", &[("name", name)]));
+        self.log(self.tx.t(&format!("ex.{id}.how")));
+        self.log(self.tx.t("ex.note"));
     }
     pub(crate) fn open_dialog(&mut self) {
         if let Some(p) = crate::filedlg::FileDialog::new().set_title(self.tx.t("proj.openTitle")).add_filter(self.tx.t("imp.fProject"), &["cncc"]).pick_file() {
@@ -571,6 +598,7 @@ impl App {
                 self.slots.quit_cancelled();
             }
             Next::New if go => self.take_new(),
+            Next::Example(id) if go => self.take_example(id),
             Next::Open(p) if go => {
                 if let Some(pr) = self.read_project(&p) {
                     self.take_project(pr, p);

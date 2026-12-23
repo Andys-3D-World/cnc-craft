@@ -20,7 +20,7 @@ pub const KOFI_URL: &str = "https://ko-fi.com/andys3dworld";
 const SPONSORS_URL: &str = "https://github.com/sponsors/Andys-3D-World";
 
 /// Befehle, die dieses Paket ausführt
-pub const OWN: [&str; 12] = ["drawLayers", "cmdSearch", "cmdLine", "duplicateDialog", "duplicate", "cut", "toFront", "toBack", "placeFree", "recentProjects", "editGenerator", "testCardRead"];
+pub const OWN: [&str; 13] = ["drawLayers", "cmdSearch", "cmdLine", "duplicateDialog", "duplicate", "cut", "toFront", "toBack", "placeFree", "recentProjects", "examples", "editGenerator", "testCardRead"];
 
 #[derive(Default)]
 pub struct A2 {
@@ -98,7 +98,8 @@ impl App {
                 Vec::new()
             }),
             "placeFree" => self.place_free(),
-            "recentProjects" => self.start_open(false),
+            "recentProjects" => self.start_open(false, false),
+            "examples" => self.start_open(false, true),
             "editGenerator" => self.gen_edit(),
             n if self.pattern_command(n) => {}
             "testCardRead" => self.card_read_selected(),

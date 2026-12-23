@@ -101,6 +101,14 @@ fn thin(made: &mut [Value]) {
         }
     }
 }
+/// neue Teile als Lauf ihres Generators kennzeichnen (ohne Fenster, examples.rs)
+pub fn tag_new(made: &mut [Value], kind: &str, settings: &str, seed: &mut u64) {
+    let s: Value = serde_json::from_str(settings).unwrap_or(Value::Null);
+    if let Some(ty) = app_type(kind).filter(|_| truthy(&s)) {
+        let _ = tag_run(made, ty, &s, None, &json!(crate::edit::new_id(seed)));
+        thin(made);
+    }
+}
 /// … und beim Bearbeiten wieder dazu, von irgendeiner Form des Laufs
 fn whole(g: &mut Value, parts: &[Value]) {
     if g["s"].get(BIG).is_none() {

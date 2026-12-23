@@ -3,6 +3,7 @@
 //! Beim Start nur, wenn es Projekte gibt, die Zeichnung leer ist und „Beim Start zeigen“ an ist (cnc_craft_start_page);
 //! über „Datei → Zuletzt benutzt“ jederzeit. Die Liste des Probestücks steht nur in trial-settings.json (natstore,
 //! Schlüssel nat_recent_projects), nie in der recent.json der App. Vorschaubild: die Linien der Datei selbst.
+//! Zweiter Reiter „Beispiele“: fertige kleine Projekte (examples.rs); ohne eigene Projekte steht er gleich offen.
 use crate::natstore::Store;
 use crate::project::{Project, Seg};
 use crate::settings::Settings;
@@ -106,6 +107,8 @@ struct Card {
     sub: String,
     exists: bool,
     lines: Vec<Seg>,
+    /// Kennung eines Beispiels (dann ohne Datei)
+    example: Option<&'static str>,
 }
 
 #[derive(Default)]
@@ -115,9 +118,33 @@ pub struct StartPage {
     cards: Vec<Card>,
     /// liest die Dateien im Hintergrund: gibt es sie noch, und ihre Linien
     rx: Option<std::sync::mpsc::Receiver<Found>>,
+    /// Reiter „Beispiele“: seine Karten, gerechnet wird im Hintergrund
+    examples: bool,
+    ex: Vec<Card>,
+    ex_rx: Option<std::sync::mpsc::Receiver<Drawn>>,
 }
 
 type Found = (PathBuf, bool, Vec<Seg>);
+/// Kennung, Größe in mm, Linien
+type Drawn = (&'static str, [f64; 2], Vec<Seg>);
+
+/// Beispiele nacheinander rechnen, mit der Bibliothek des Nutzers
+fn draw_examples(ids: Vec<&'static str>, lang: String, bed: [f64; 2], wake: impl Fn() + Send + 'static) -> std::sync::mpsc::Receiver<Drawn> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let texts = crate::texts::Texts::new(&lang);
+        let libs = crate::libdata::Libs::load(&Settings::load(), &texts);
+        for id in ids {
+            let Some(p) = crate::examples::project(id, &texts, &libs, bed, &mut 1) else { continue };
+            let lines = p.segments(&crate::linelook::LineLook::of_file(&p)).0;
+            if tx.send((id, crate::examples::size(&p), lines)).is_err() {
+                return;
+            }
+            wake();
+        }
+    });
+    rx
+}
 
 /// Dateien nacheinander in einem eigenen Faden ansehen. Nie im Faden des Fensters: fragt macOS nach dem Zugriff auf einen
 /// Ordner, holt iCloud die Datei erst oder schläft das Netzlaufwerk, stünde sonst das ganze Programm
@@ -164,7 +191,8 @@ impl App {
         }
     }
 
-    pub(crate) fn start_open(&mut self, at_start: bool) {
+    /// `examples`: gleich mit den Beispielen (sonst nur, wenn es noch keine eigenen Projekte gibt)
+    pub(crate) fn start_open(&mut self, at_start: bool, examples: bool) {
         let tx = &self.tx;
         let cards: Vec<Card> = load_list()
             .into_iter()
@@ -176,18 +204,38 @@ impl App {
                     sub: local_date(&tx.lang, r.used),
                     lines: Vec::new(),
                     exists: true,
+                    example: None,
                     path,
                 }
             })
             .collect();
-        self.a2.start = StartPage { open: true, at_start, cards, rx: None };
+        // die Beispiele für die eigene Maschinenart zuerst
+        let mode = self.cur_mode();
+        let mut list: Vec<&crate::examples::Example> = crate::examples::LIST.iter().collect();
+        list.sort_by_key(|e| e.mode != mode);
+        let ex = list
+            .into_iter()
+            .map(|e| Card {
+                path: PathBuf::new(),
+                name: tx.t(&format!("ex.{}.name", e.id)),
+                folder: tx.t(&format!("ex.{}.what", e.id)),
+                sub: tx.t(&format!("mode.{}", e.mode)),
+                exists: true,
+                lines: Vec::new(),
+                example: Some(e.id),
+            })
+            .collect();
+        self.a2.start = StartPage { open: true, at_start, examples: examples || cards.is_empty(), cards, rx: None, ex, ex_rx: None };
     }
 
-    /// beim Programmstart: nur mit Projekten, leerer Zeichnung und eingeschalteter Startseite
+    /// beim Programmstart: nur mit leerer Zeichnung und eingeschalteter Startseite. Ohne eigene Projekte zeigt sie die
+    /// Beispiele, aber nicht beim allerersten Start: da fragt erst der Assistent nach der Maschine (mwizwin.rs)
     pub(crate) fn start_at_launch(&mut self) {
-        let on = Settings::load().get(START_KEY).as_deref() != Some("0");
-        if on && self.project.shapes().is_empty() && !load_list().is_empty() {
-            self.start_open(true);
+        let st = Settings::load();
+        let on = st.get(START_KEY).as_deref() != Some("0");
+        let known = st.get("cnc_craft_first_start_done").is_some_and(|v| !v.is_empty()) && self.mset.wiz.is_none() && !self.safe_off();
+        if on && self.project.shapes().is_empty() && (known || !load_list().is_empty()) {
+            self.start_open(true, false);
         }
     }
 
@@ -196,6 +244,7 @@ impl App {
             return;
         }
         let gone = self.tx.t("start.gone");
+        let bed = self.project.bed;
         let sp = &mut self.a2.start;
         let cards = &mut sp.cards;
         let rx = sp.rx.get_or_insert_with(|| {
@@ -210,7 +259,22 @@ impl App {
                 }
             }
         }
+        if sp.examples {
+            let ex = &mut sp.ex;
+            let rx = sp.ex_rx.get_or_insert_with(|| {
+                let cx = ctx.clone();
+                draw_examples(ex.iter().filter_map(|c| c.example).collect(), self.tx.lang.clone(), bed, move || cx.request_repaint())
+            });
+            for (id, [w, h], lines) in rx.try_iter() {
+                if let Some(c) = ex.iter_mut().find(|c| c.example == Some(id)) {
+                    c.sub = format!("{} · {:.0} × {:.0} mm", c.sub, w, h);
+                    c.lines = lines;
+                }
+            }
+        }
         let mut open = true;
+        let mut tab = sp.examples;
+        let mut show: Option<&'static str> = None;
         let mut go: Option<PathBuf> = None;
         let mut remove: Option<usize> = None;
         let mut close = false;
@@ -233,16 +297,29 @@ impl App {
                 let (ir, _) = ui.allocate_exact_size(vec2(16.0, 18.0), Sense::hover());
                 icons.paint(ui.ctx(), ui.painter(), "open", Rect::from_center_size(ir.center() + vec2(0.0, 1.0), vec2(16.0, 16.0)), theme::ACCENT);
                 ui.add_space(-3.0);
-                ui.label(egui::RichText::new(tx.t("start.title")).font(theme::font(13.0, W::Bold)).color(TEXT));
+                // zwei Reiter: eigene Projekte und Beispiele
+                for (ex, key) in [(false, "start.title"), (true, "ex.title")] {
+                    let on = tab == ex;
+                    let g = ui.painter().layout_no_wrap(tx.t(key), theme::font(13.0, W::Bold), if on { TEXT } else { MUTED });
+                    let (r, q) = ui.allocate_exact_size(g.size() + vec2(6.0, 8.0), Sense::click());
+                    let c = if q.hovered() && !on { TEXT } else { MUTED };
+                    ui.painter().galley_with_override_text_color(r.min + vec2(3.0, 2.0), g, if on { TEXT } else { c });
+                    if on {
+                        ui.painter().rect_filled(Rect::from_min_max(pos2(r.min.x + 3.0, r.max.y - 2.0), pos2(r.max.x - 3.0, r.max.y)), 1, theme::ACCENT);
+                    }
+                    if q.clicked() {
+                        tab = ex;
+                    }
+                }
             });
             let cols = (((inner_w + 10.0) / 190.0).floor() as usize).max(1);
             let cw = (inner_w - 10.0 * (cols - 1) as f32) / cols as f32;
             let img_h = (cw - 16.0) * 5.0 / 8.0;
             let ch = 8.0 + img_h + 4.0 + 17.0 + 2.0 + 13.0 + 2.0 + 13.0 + 8.0;
             let max_h = (scr.height() * 0.58).min(520.0);
-            egui::ScrollArea::vertical().max_height(max_h).auto_shrink([false, true]).show(ui, |ui| {
+            egui::ScrollArea::vertical().id_salt(sp.examples).max_height(max_h).auto_shrink([false, true]).show(ui, |ui| {
                 ui.spacing_mut().item_spacing = vec2(10.0, 10.0);
-                for row in sp.cards.chunks(cols).enumerate() {
+                for row in (if sp.examples { &sp.ex } else { &sp.cards }).chunks(cols).enumerate() {
                     ui.horizontal(|ui| {
                         for (j, c) in row.1.iter().enumerate() {
                             let i = row.0 * cols + j;
@@ -278,6 +355,13 @@ impl App {
                                 }
                                 y += gh + 2.0;
                             }
+                            if let Some(id) = c.example {
+                                if resp.clicked() {
+                                    show = Some(id);
+                                }
+                                resp.on_hover_text(tx.t(&format!("ex.{id}.how")));
+                                continue;
+                            }
                             // entfernen (die Datei bleibt): runder Knopf oben rechts beim Überfahren
                             let x = Rect::from_min_size(pos2(r.max.x - 28.0, r.min.y + 4.0), vec2(24.0, 24.0));
                             let xr = ui.interact(x, egui::Id::unique(("start-rm", i)), Sense::click());
@@ -297,7 +381,9 @@ impl App {
                     });
                 }
             });
-            if sp.cards.is_empty() {
+            if sp.examples {
+                ui.label(egui::RichText::new(tx.t("ex.note")).font(theme::font(9.36, W::Regular)).color(MUTED));
+            } else if sp.cards.is_empty() {
                 ui.label(egui::RichText::new(tx.t("start.empty")).font(theme::font(9.36, W::Regular)).color(MUTED));
             }
             ui.add_space(4.0);
@@ -344,6 +430,12 @@ impl App {
             list.retain(|r| r.path != path);
             save_list(&list);
             self.a2.start.cards.remove(i);
+        }
+        self.a2.start.examples = tab;
+        if let Some(id) = show {
+            self.a2.start.open = false;
+            self.open_example(id);
+            return;
         }
         if let Some(p) = go {
             self.a2.start.open = false;
@@ -400,6 +492,14 @@ mod tests {
         assert_eq!((got[0].0.clone(), got[0].1, got[0].2.is_empty()), (a, true, false));
         assert_eq!((got[1].0.clone(), got[1].1, got[1].2.is_empty()), (b, false, true));
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn examples_are_drawn_in_the_background() {
+        let ids: Vec<&'static str> = crate::examples::LIST.iter().map(|e| e.id).collect();
+        let got: Vec<Drawn> = draw_examples(ids.clone(), "en".into(), [300.0, 200.0], || {}).iter().collect();
+        assert_eq!(got.iter().map(|g| g.0).collect::<Vec<_>>(), ids);
+        assert!(got.iter().all(|g| !g.2.is_empty() && g.1[0] > 20.0 && g.1[1] > 20.0));
     }
 
     #[test]

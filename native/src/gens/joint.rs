@@ -11,8 +11,8 @@ const RELIEFS: [&str; 3] = ["dogbone", "tbone", "none"];
 
 pub struct Joint {
     o: JointOptions,
-    /// Fräser-Ø aus der Maschine schon übernommen? (`with_tool` der App: nie aus den gespeicherten Werten)
-    tool_taken: bool,
+    /// zuletzt übernommener Fräser-Ø des Werkzeug-Felds (nie aus den gespeicherten Werten); außen `None` = noch keiner
+    bit: Option<Option<f64>>,
 }
 
 /// Vorgaben wie joint_def; der Fräser kommt sonst von der Maschine (0 ohne Werkzeug)
@@ -34,7 +34,7 @@ fn defaults() -> JointOptions {
 
 impl Default for Joint {
     fn default() -> Self {
-        Joint { o: defaults(), tool_taken: false }
+        Joint { o: defaults(), bit: None }
     }
 }
 
@@ -114,8 +114,9 @@ impl Generator for Joint {
     }
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
         let tx = c.tx;
-        if !self.tool_taken {
-            self.tool_taken = true;
+        // beim ersten Mal und nach jedem Wechsel des Werkzeugs; ein selbst eingetragener Wert bleibt sonst stehen
+        if self.bit != Some(c.tool_d) {
+            self.bit = Some(c.tool_d);
             self.o.tool = c.tool_d.filter(|d| *d > 0.0).unwrap_or(0.0);
         }
         let o = &mut self.o;
@@ -138,8 +139,18 @@ impl Generator for Joint {
             num(ui, tx.t("joint.depth"), &mut o.depth, 2.0, 500.0, 0.5, "mm");
         }
     }
+    /// der Fräser aus dem Werkzeug-Feld (Platz in den Innenecken)
+    fn tool_hints(&self) -> bool {
+        true
+    }
     fn build(&self, c: &Ctx) -> Out {
-        let (tx, o) = (c.tx, &self.o);
+        let tx = c.tx;
+        let mut o = self.o.clone();
+        // ohne Fenster (Beispiele, KI-Zugriff) war `fields` nie dran: der Fräser kommt trotzdem vom Bett
+        if self.bit.is_none() {
+            o.tool = c.tool_d.filter(|d| *d > 0.0).unwrap_or(o.tool);
+        }
+        let o = &o;
         let name = tx.t(&format!("joint.kind.{}", o.kind));
         let done = tx.tv("joint.done", &[("what", name.clone())]);
         let Ok(r) = joint(o) else { return Out { done, ..Default::default() } };
