@@ -574,6 +574,8 @@ mod meshweave;
 #[path = "../../core/src/meshfold.rs"]
 mod meshfold;
 // Deko-Aufsteller (Silhouette mit Lasche im Sockel)
+#[path = "../../core/src/wing.rs"]
+mod wing;
 #[path = "../../core/src/wordcollage.rs"]
 mod wordcollage;
 #[path = "../../core/src/standee.rs"]

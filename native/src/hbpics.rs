@@ -325,6 +325,14 @@ static PICS: &[(&str, Pic)] = &[
         ]),
     ),
     (
+        "wing",
+        Pic::Gens(3, 1.0, &[
+            c("wingRibs", r#"{"second":true}"#, Solid, "wg.spar.board"),
+            c("wingRibs", r#"{"root":180,"tip":180,"n":4,"spar":"strips","second":true,"holes":"frame","numbers":false}"#, Solid, "wg.holes.frame"),
+            c("wingRibs", r#"{"root":180,"tip":180,"n":4,"foil":"4412","spar":"tube","feet":true,"numbers":false}"#, Solid, "wg.spar.tube"),
+        ]),
+    ),
+    (
         "wordart",
         Pic::Gens(3, 1.0, &[
             c("wordArt", "{}", Flat, "wa.shape.heart"),

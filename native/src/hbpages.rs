@@ -74,6 +74,7 @@ pub const CHAPTERS: &[Chapter] = &[
             p("gear", "gear"),
             p("hinge", "hinge"),
             p("joint", "joint"),
+            p("wing", "wingRibs"),
             p("vent", "vent"),
             p("scale", "scale"),
             p("qr", "qrCode"),

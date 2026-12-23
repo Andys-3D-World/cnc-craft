@@ -102,16 +102,31 @@ fn offset_again(polygon: &[P], d: f64, arc_tol: f64) -> Vec<Vec<P>> {
     // Schließt sich die Kontur trotzdem nicht (zwei Linien verfehlen sich um Tausendstel, statt sich zu kreuzen),
     // rechnet die Flächen-Rechnung (polyclip) nach: Form plus/minus ein Band der Breite |d| um jede Kante.
     // Leer bleibt es nur, wenn das Werkzeug wirklich nicht hineinpasst.
-    band_offset(polygon, d, arc_tol)
+    if let Some(res) = band_offset(polygon, d, arc_tol) {
+        return res;
+    }
+    // Auch die Flächen-Rechnung kann abbrechen (eine Engstelle ist auf den Mikrometer genau so breit wie das Werkzeug). Das heißt
+    // nicht „passt nicht hinein“: mit bis zu einem Tausendstel mehr Abstand nochmal, also nie näher an den Rand
+    for f in [1.0 + 1e-5, 1.0 + 1e-4, 1.0 + 1e-3] {
+        let again = offset_once(polygon, d * f, arc_tol);
+        if !again.is_empty() {
+            return again;
+        }
+        if let Some(res) = band_offset(polygon, d * f, arc_tol) {
+            return res;
+        }
+    }
+    vec![]
 }
 
 /// Versatz über Flächen: Band = Vereinigung aus Rechtecken entlang der Kanten und Kreisen um die Ecken (Radius |d|).
 /// d > 0: Form ∪ Band (nur die Außenränder), d < 0: Form − Band. Kreise als Vielecke innen (Abweichung ≤ arc_tol).
-fn band_offset(polygon: &[P], d: f64, arc_tol: f64) -> Vec<Vec<P>> {
+/// `None`: die Flächen-Rechnung ist gescheitert, über das Ergebnis ist also nichts bekannt.
+fn band_offset(polygon: &[P], d: f64, arc_tol: f64) -> Option<Vec<Vec<P>>> {
     use crate::polyclip::{self, Multi, Op};
     let mut pts = clean_polygon(polygon);
     if pts.len() < 3 || d.abs() < 1e-9 {
-        return vec![];
+        return Some(vec![]);
     }
     if polygon_area(&pts) < 0.0 {
         pts.reverse();
@@ -124,7 +139,7 @@ fn band_offset(polygon: &[P], d: f64, arc_tol: f64) -> Vec<Vec<P>> {
     // (Kreis knapp kleiner als das Werkzeug), in eine endlose Zerlegung und das Programm hängt.
     // Die Kreise sind Vielecke innen im Kreis: sicher gedeckt ist nur bis r·cos(π/steps).
     if d < 0.0 && surely_covered(&pts, r * (std::f64::consts::PI / steps as f64).cos() - 1e-9) {
-        return vec![];
+        return Some(vec![]);
     }
     let ring = |q: Vec<P>| -> Vec<Vec<P>> {
         let mut q = q;
@@ -148,11 +163,12 @@ fn band_offset(polygon: &[P], d: f64, arc_tol: f64) -> Vec<Vec<P>> {
             .collect();
         band.push(vec![ring(circle)]);
     }
-    let Ok(band) = polyclip::run(Op::Union, &band) else { return vec![] };
+    let band = polyclip::run(Op::Union, &band).ok()?;
     let shape: Multi = vec![ring(pts)];
     let res = if d > 0.0 { polyclip::run(Op::Union, &[shape, band]) } else { polyclip::run(Op::Difference, &[shape, band]) };
-    let Ok(res) = res else { return vec![] };
-    res.iter()
+    let out = res
+        .ok()?
+        .iter()
         .filter_map(|poly| {
             let mut l: Vec<P> = poly.first()?.clone();
             if l.len() > 1 && l[0] == l[l.len() - 1] {
@@ -164,7 +180,8 @@ fn band_offset(polygon: &[P], d: f64, arc_tol: f64) -> Vec<Vec<P>> {
             let l = clean_polygon(&l);
             (l.len() >= 3 && polygon_area(&l) > 1e-6).then_some(l)
         })
-        .collect()
+        .collect();
+    Some(out)
 }
 
 /// Liegt jeder Punkt der Form höchstens `reach` vom Rand entfernt? Suche in immer kleineren Kästchen (wie „polylabel“):
@@ -827,6 +844,24 @@ mod tests {
     }
 
     /// Früher Milliarden leere Zellen: das Programm blieb hängen
+    /// Flügelrippe mit einem Schlitz: die Engstelle ist genau so breit wie das Werkzeug. Früher kam hier „passt nicht hinein“
+    #[test]
+    fn a_neck_as_wide_as_the_tool() {
+        let rib: Vec<P> = include_str!("../../native/tests/fixtures/neck_outline.txt").lines().map(|l| l.split_once(' ').map(|(x, y)| [x.parse().unwrap(), y.parse().unwrap()]).unwrap()).collect();
+        let area = |d: f64| offset_polygon(&rib, d, 0.01).iter().map(|r| polygon_area(r)).sum::<f64>();
+        let mut last = area(-3.4);
+        for k in 1..=40 {
+            let now = area(-3.4 - 0.005 * k as f64);
+            // die Fläche nimmt gleichmäßig ab: Randlänge (höchstens 300 mm) mal 0,005 mm, dazu höchstens ein Tausendstel Abstand
+            assert!(now > 800.0 && now <= last + 0.05 && last - now < 2.6, "{k}: {last} {now}");
+            last = now;
+        }
+        // zu dickes Werkzeug: weiterhin keine Bahn, auch wenn nur Tausendstel fehlen
+        for (w, d, n) in [(10.0, -4.9, 1), (10.0, -5.001, 0), (10.0, -6.0, 0)] {
+            assert_eq!(offset_polygon(&[[0.0, 0.0], [40.0, 0.0], [40.0, w], [0.0, w]], d, 0.01).len(), n, "{w} {d}");
+        }
+    }
+
     #[test]
     fn a_tiny_shape_far_inward_is_simply_gone() {
         let c: Vec<P> = (0..64).map(|k| 2.0 * std::f64::consts::PI * k as f64 / 64.0).map(|t| [0.05 * t.cos(), 0.05 * t.sin()]).collect();

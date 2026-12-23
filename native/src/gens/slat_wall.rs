@@ -158,12 +158,12 @@ fn number(text: &str, tb: f64, d_min: f64, len: f64) -> Vec<Line> {
     t.loops.iter().zip(&t.closed).filter(|(l, _)| l.len() > 1).map(|(l, c)| Line { pts: l.iter().map(|q| [q[0] + d[0], q[1] + d[1]]).collect(), closed: *c, mode: "engrave" }).collect()
 }
 
-fn span(m: &Multi) -> [f64; 4] {
+pub(super) fn span(m: &Multi) -> [f64; 4] {
     m.iter().flatten().flatten().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, q| [b[0].min(q[0]), b[1].min(q[1]), b[2].max(q[0]), b[3].max(q[1])])
 }
 
 /// Teile bei 0,0; liegt eins nur gedreht auf dem Bett, wird es um 90° gedreht
-fn upright_if_needed(lines: Vec<Line>, b: [f64; 4], turn: bool) -> (Vec<Line>, (f64, f64)) {
+pub(super) fn upright_if_needed(lines: Vec<Line>, b: [f64; 4], turn: bool) -> (Vec<Line>, (f64, f64)) {
     let (w, h) = (b[2] - b[0], b[3] - b[1]);
     let f = |q: &XY| if turn { [b[3] - q[1], q[0] - b[0]] } else { [q[0] - b[0], q[1] - b[1]] };
     let lines = lines.into_iter().map(|l| Line { pts: l.pts.iter().map(f).collect(), ..l }).collect();
@@ -172,7 +172,7 @@ fn upright_if_needed(lines: Vec<Line>, b: [f64; 4], turn: bool) -> (Vec<Line>, (
 
 /// Reihe für Reihe; was unten nicht mehr aufs Bett passt, kommt in eine neue Spalte daneben. Jede Spalte ist ein volles
 /// Bett. Zweiter Wert: Anzahl der Spalten
-fn beds_side_by_side(sizes: &[(f64, f64)], bed: XY) -> (Vec<XY>, usize) {
+pub(super) fn beds_side_by_side(sizes: &[(f64, f64)], bed: XY) -> (Vec<XY>, usize) {
     let (mut at, ..) = layout_parts(sizes, bed[0], GAP);
     let (mut k, mut i, mut top) = (0, 0, 0.0);
     while i < at.len() {

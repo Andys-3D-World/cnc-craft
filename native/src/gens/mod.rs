@@ -51,6 +51,7 @@ pub mod tiles;
 pub mod smallpart;
 pub mod test_card;
 pub mod vent;
+pub mod wing_ribs;
 pub mod word_art;
 pub mod word_tiles;
 
@@ -419,6 +420,7 @@ pub fn all() -> Vec<Box<dyn Generator>> {
         Box::new(letter_topper::LetterTopper::default()),
         Box::new(word_tiles::WordTiles::default()),
         Box::new(word_art::WordArt::default()),
+        Box::new(wing_ribs::WingRibs::default()),
         Box::new(birth_letter::BirthLetter::default()),
         Box::new(name_gen::NameGen::default()),
         Box::new(test_card::TestCard::default()),

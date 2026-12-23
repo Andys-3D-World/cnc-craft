@@ -46,7 +46,7 @@ const TEAL: Color32 = theme::FLY_TEAL;
 const GENERATORS: Board = &[
     ("boxes", ORANGE, &["boxgen", "shapeBox", "foldBox", "birdhouse", "candyHolder", "shelf", "divider"]),
     ("deco", PINK, &["nameGen", "ornament", "family", "letterTopper", "wordTiles", "wordArt", "birth", "shadowBox", "layerOrnament", "slotOrnament", "standee", "slatWall", "mandala", "puzzle", "keychain", "frame"]),
-    ("tech", TEAL, &["gear", "hinge", "joint", "scale", "vent", "holePatterns", "own", "qrCode", "label"]),
+    ("tech", TEAL, &["gear", "hinge", "joint", "wingRibs", "scale", "vent", "holePatterns", "own", "qrCode", "label"]),
 ];
 const EXTRAS: Board = &[
     ("prep", ORANGE, &["nest", "panelPlan", "strips", "surface", "shapeLib", "serial", "dimNames", "nodeGraph", "printCut", "photoScan", "samplePics", "fontTest"]),
