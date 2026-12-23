@@ -82,6 +82,8 @@ mod elfimg;
 #[path = "../../core/src/fwzip.rs"]
 #[allow(dead_code)]
 mod fwzip;
+#[path = "../../core/src/holepat.rs"]
+mod holepat;
 #[path = "../../core/src/generators.rs"]
 #[allow(dead_code)]
 mod generators;

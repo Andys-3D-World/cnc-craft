@@ -381,6 +381,10 @@ static PICS: &[(&str, Pic)] = &[
             c("vent", r#"{"width":80,"height":80,"pattern":"round","shape":"circle","size":7}"#, Flat, "vent.pattern.round"),
             c("vent", r#"{"width":80,"height":80,"pattern":"square","size":8}"#, Flat, "vent.pattern.square"),
             c("vent", r#"{"width":80,"height":80,"pattern":"slot","size":6}"#, Flat, "vent.pattern.slot"),
+            c("vent", r#"{"width":80,"height":80,"pattern":"star","size":10,"web":1}"#, Flat, "vent.pattern.star"),
+            c("vent", r#"{"width":80,"height":80,"pattern":"scales","size":9}"#, Flat, "vent.pattern.scales"),
+            c("vent", r#"{"width":80,"height":80,"pattern":"voronoi","size":9}"#, Flat, "vent.pattern.voronoi"),
+            c("vent", r#"{"width":80,"height":80,"pattern":"image","size":4,"web":0.8,"min":0.8,"mountD":0}"#, Flat, "vent.pattern.image"),
         ]),
     ),
     (

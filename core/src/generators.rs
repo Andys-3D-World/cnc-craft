@@ -231,7 +231,8 @@ fn round_rect(w: f64, h: f64, r: f64) -> Vec<XY> {
     pts
 }
 
-fn in_field(o: &VentOptions, x: f64, y: f64) -> bool {
+/// liegt der Punkt im Lochfeld (Platte ohne Rand)?
+pub fn in_field(o: &VentOptions, x: f64, y: f64) -> bool {
     if o.shape == "circle" {
         return hypot2(x, y) <= o.width / 2.0 - o.margin + 1e-9;
     }
@@ -258,7 +259,8 @@ fn ring_area(r: &[XY]) -> f64 {
     (a / 2.0).abs()
 }
 
-fn staggered(span: f64, dx: f64, dy: f64, centers: &mut Vec<XY>) {
+/// Mitten im Wabenraster um den Nullpunkt, jede zweite Reihe um eine halbe Teilung versetzt
+pub fn staggered(span: f64, dx: f64, dy: f64, centers: &mut Vec<XY>) {
     let jn = (span / dy).ceil();
     let inn = (span / dx).ceil() + 1.0;
     let mut j = -jn;
@@ -326,11 +328,23 @@ fn cells_for(o: &VentOptions, span: f64) -> (Vec<XY>, Vec<XY>) {
     (centers, shape)
 }
 
-pub fn vent(o: &VentOptions) -> VentResult {
-    let mut warnings: Vec<String> = vec![];
+/// Mitten der vier Befestigungslöcher
+pub fn mount_spots(o: &VentOptions) -> Vec<XY> {
     let w = o.width;
+    if o.shape == "circle" {
+        (0..4).map(|k| {
+            let a = PI / 4.0 + k as f64 * PI / 2.0;
+            let r = w / 2.0 - o.mount_inset;
+            [r * cos(a), r * sin(a)]
+        }).collect()
+    } else {
+        [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]].iter().map(|&[sx, sy]| [sx * (w / 2.0 - o.mount_inset), sy * (o.height / 2.0 - o.mount_inset)]).collect()
+    }
+}
+
+pub fn vent(o: &VentOptions) -> VentResult {
     let h = if o.shape == "circle" { o.width } else { o.height };
-    let (centers, shape) = cells_for(o, mx(w, h) / 2.0 + o.size + o.web);
+    let (centers, shape) = cells_for(o, mx(o.width, h) / 2.0 + o.size + o.web);
     let mut holes: Vec<Vec<XY>> = vec![];
     for [cx, cy] in centers {
         let pts: Vec<XY> = shape.iter().map(|&[x, y]| [x + cx, y + cy]).collect();
@@ -338,17 +352,17 @@ pub fn vent(o: &VentOptions) -> VentResult {
             holes.push(pts);
         }
     }
+    vent_with(o, holes)
+}
+
+/// Platte mit Befestigungslöchern um fertige Löcher (die neuen Muster rechnet holepat.rs)
+pub fn vent_with(o: &VentOptions, mut holes: Vec<Vec<XY>>) -> VentResult {
+    let mut warnings: Vec<String> = vec![];
+    let w = o.width;
+    let h = if o.shape == "circle" { o.width } else { o.height };
     let mut mounts = vec![];
     if o.mount_d > 0.0 {
-        let pos: Vec<XY> = if o.shape == "circle" {
-            (0..4).map(|k| {
-                let a = PI / 4.0 + k as f64 * PI / 2.0;
-                let r = w / 2.0 - o.mount_inset;
-                [r * cos(a), r * sin(a)]
-            }).collect()
-        } else {
-            [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]].iter().map(|&[sx, sy]| [sx * (w / 2.0 - o.mount_inset), sy * (h / 2.0 - o.mount_inset)]).collect()
-        };
+        let pos = mount_spots(o);
         for &[x, y] in &pos {
             mounts.push(vcircle(x, y, o.mount_d / 2.0, 0.0));
         }

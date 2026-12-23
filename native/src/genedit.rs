@@ -87,6 +87,29 @@ pub fn check_made(made: &mut [Value], bed: [f64; 2], mode: &str, tx: &Texts) -> 
     out
 }
 
+/// Einstellung, die groß werden kann (Bild des Lochmusters, gens/vent.rs)
+const BIG: &str = "holePic";
+/// Jede Form eines Laufs trägt alle Einstellungen. Bei 8000 Löchern wäre das Bild 8000-mal im Projekt: es bleibt nur an
+/// der ersten, der mittleren und der letzten Form (falls jemand eine davon löscht)
+fn thin(made: &mut [Value]) {
+    let n = made.len();
+    for (i, s) in made.iter_mut().enumerate() {
+        if i > 0 && i != n / 2 && i + 1 != n {
+            if let Some(o) = s.pointer_mut("/gen/s").and_then(Value::as_object_mut) {
+                o.shift_remove(BIG);
+            }
+        }
+    }
+}
+/// … und beim Bearbeiten wieder dazu, von irgendeiner Form des Laufs
+fn whole(g: &mut Value, parts: &[Value]) {
+    if g["s"].get(BIG).is_none() {
+        if let Some(b) = parts.iter().find_map(|s| s.pointer("/gen/s")?.get(BIG)) {
+            g["s"][BIG] = b.clone();
+        }
+    }
+}
+
 /// JavaScript-Wahrheit eines Werts (null, false, 0, "" = falsch)
 fn truthy(v: &Value) -> bool {
     match v {
@@ -191,6 +214,7 @@ pub fn edit_now(all: &[Value], old: &[Value], made: &mut Vec<Value>, angle: f64,
     let mut list = replace_run(all, &ids, made, angle);
     if truthy(settings) {
         tag_run(made, ty, settings, Some(&roles), &json!(id))?;
+        thin(made);
     }
     let made_ids: Vec<Value> = made.iter().map(|s| s.get("id").cloned().unwrap_or(Value::Null)).collect();
     let mut at = Vec::new();
@@ -223,12 +247,13 @@ impl App {
     /// „Mit Generator bearbeiten“ (gen_edit): prüfen, warnen, Fenster mit den Werten des Laufs öffnen
     pub(crate) fn gen_edit(&mut self) {
         let sel = self.ed.selected(&self.project);
-        let Some(g) = run_in(&sel) else { return };
+        let Some(mut g) = run_in(&sel) else { return };
         let id = g["id"].clone();
         let parts: Vec<Value> = self.project.shapes().iter().filter(|s| s.get("gen").and_then(|x| x.get("id")) == Some(&id)).cloned().collect();
         if parts.is_empty() || !self.gens.has(native_key(g["type"].as_str().unwrap_or(""))) {
             return;
         }
+        whole(&mut g, &parts);
         let Ok(check) = check_run(&parts) else { return };
         let elsewhere = self
             .project
@@ -321,6 +346,7 @@ impl App {
         } else if !edit || run.is_none() {
             if let Some(ty) = app_type(kind).filter(|_| truthy(&settings)) {
                 let _ = tag_run(&mut made, ty, &settings, None, &json!(id));
+                thin(&mut made);
             }
             crate::genpost::add_over(&mut self.ed, &mut self.project, made, over);
         }
@@ -410,6 +436,30 @@ mod tests {
         assert!(image_of_shape(&img("data:image/webp;base64,AAEC", json!(3), Value::Null)).is_none());
         assert!(image_of_shape(&img("data:image/png;base64,AAEC", json!(0), Value::Null)).is_none());
         assert!(image_of_shape(&img("data:image/png;base64,AA EC", json!(3), Value::Null)).is_none());
+    }
+
+    /// das Bild eines Lochmusters steht nur an drei Formen und kommt beim Bearbeiten wieder, auch wenn die erste fehlt
+    #[test]
+    fn a_big_setting_is_stored_three_times_only() {
+        let mut made: Vec<Value> = (0..50).map(|i| json!({ "id": format!("h{i}"), "type": "polyline", "closed": true, "millingMode": "inside", "points": [{ "x": i, "y": 0 }, { "x": i, "y": 9 }, { "x": i + 5, "y": 9 }] })).collect();
+        let settings = json!({ "pattern": "image", "holePic": "3x1:AA", "web": 1 });
+        tag_run(&mut made, "vent", &settings, None, &json!("R1")).unwrap();
+        thin(&mut made);
+        let with = |v: &[Value]| v.iter().filter(|s| s["gen"]["s"].get(BIG).is_some()).count();
+        assert_eq!(with(&made), 3);
+        assert!(made.iter().all(|s| s["gen"]["s"]["web"] == json!(1)), "everything else stays");
+        made.remove(0);
+        let mut g = run_in(&[&made[3]]).unwrap();
+        assert!(g["s"].get(BIG).is_none());
+        whole(&mut g, &made);
+        assert_eq!(g["s"][BIG], settings[BIG]);
+        // ein Lauf ohne Bild bleibt, wie er ist
+        let mut one = vec![made[1].clone()];
+        tag_run(&mut one, "vent", &json!({ "w": 1 }), None, &json!("R2")).unwrap();
+        thin(&mut one);
+        let mut g = run_in(&[&one[0]]).unwrap();
+        whole(&mut g, &one);
+        assert_eq!(g["s"], json!({ "w": 1 }));
     }
 
     #[test]

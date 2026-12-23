@@ -298,6 +298,10 @@ fn paths_bounds(paths: &[Path]) -> Option<Bounds> {
 }
 
 pub fn group_bounds(shapes: &[Value]) -> Option<Bounds> {
+    bounds_of(shapes)
+}
+/// … für Formen, die nicht nebeneinander in einer Liste liegen (ohne sie zu kopieren)
+pub fn bounds_of<'a>(shapes: impl IntoIterator<Item = &'a Value>) -> Option<Bounds> {
     let mut b: Option<Bounds> = None;
     for s in shapes {
         let Some(sb) = shape_bounds(s) else { continue };

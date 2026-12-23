@@ -595,9 +595,9 @@ impl Editor {
         self.sel.iter().filter_map(|&i| p.shapes().get(i)).collect()
     }
 
+    /// Rahmen der Auswahl; wird bei jedem Bild mehrmals gefragt, deshalb ohne die Formen zu kopieren
     pub fn bounds(&self, p: &Project) -> Option<Bounds> {
-        let list: Vec<Value> = self.selected(p).into_iter().cloned().collect();
-        shapes::group_bounds(&list)
+        shapes::bounds_of(self.selected(p))
     }
 
     // ------------------------------------------------------------------ Verschieben mit der Maus

@@ -64,6 +64,8 @@ fn job(id: &str) -> Option<Job> {
         "md-center" => j("mandala", "center", r#"{"rings":2}"#, View::Flat),
         "vt-shape" => j("vent", "shape", r#"{"width":80,"height":80,"size":9}"#, View::Flat),
         "vt-pat" => j("vent", "pattern", r#"{"width":60,"height":60,"size":8,"plate":true,"mountD":0}"#, View::Flat),
+        // „Eigenes Bild“: ein gerechnetes Herz, 18 × 18 Punkte
+        "vt-src" => j("vent", "source", r#"{"pattern":"image","width":60,"height":60,"margin":3,"size":4.4,"web":0.6,"min":0.8,"mountD":0,"holePic":"18x18:_____________-gQJ-5yAY7__zAAADMAAAP_-QAAAAAAAACf9AAAAAAAAABP8gAAAAAAAAAv8wAAAAAAAAA_9QAAAAAAAABf-QAAAAAAAACf_hAAAAAAAAHv_5AAAAAAAAn___UAAAAAAF____4wAAAAA-_____lAAAAXv______gAAI_________DPP_________-7_________________"}"#, View::Flat),
         "pz-shape" => j("puzzle", "shape", r#"{"w":100,"h":80,"cols":4,"rows":3}"#, View::Flat),
         "hg-pat" => j("hinge", "pattern", r#"{"width":50,"height":40,"length":34,"spacing":3,"cut":12}"#, View::Flat),
         "sc-kind" => j("scale", "kind", "{}", View::Flat),
