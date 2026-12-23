@@ -5,13 +5,26 @@ use super::{pick, take_enum, take_num, take_text, Ctx, Generator, Layout, Line, 
 use crate::barcode;
 use crate::jsmath::to_fixed;
 use crate::qrencode::{encode_qr, qr_outlines};
+use crate::datamatrix;
 use eframe::egui;
 use serde_json::{json, Value};
 
-const KINDS: [&str; 3] = ["qr", "code128", "ean13"];
+const KINDS: [&str; 4] = ["qr", "datamatrix", "code128", "ean13"];
 const ECCS: [&str; 4] = ["L", "M", "Q", "H"];
 const DEF_TEXT: &str = "https://github.com/Andys-3D-World/cnc-craft";
 const MAX_TEXT: usize = 4000;
+
+/// Punkte eines QR- oder Data-Matrix-Codes (Zeile 0 oben) und die QR-Version; None = Text passt nicht
+pub fn dots(kind: &str, text: &str, ecc: &str) -> Option<(Vec<Vec<bool>>, usize)> {
+    if kind == "datamatrix" {
+        return datamatrix::encode(text).map(|m| (m, 0));
+    }
+    encode_qr(text, ecc).map(|c| (c.modules, c.version))
+}
+/// Strichcode, sonst ein Code aus Punkten
+pub fn is_bars(kind: &str) -> bool {
+    matches!(kind, "code128" | "ean13")
+}
 
 pub struct Qr {
     text: String,
@@ -71,38 +84,41 @@ impl Generator for Qr {
         self.text = self.text.chars().take(MAX_TEXT).collect();
         super::form::card(ui, c.tx, "size");
         pick(ui, tx, "qr-kind", tx.t("qr.kind"), &mut self.kind, &KINDS, "qr.kind.");
-        let bars = self.kind != "qr";
+        let bars = is_bars(&self.kind);
         if bars {
             super::num(ui, tx.t("qr.height"), &mut self.height, 3.0, 1000.0, 1.0, "mm");
         }
         super::num(ui, tx.t(if bars { "qr.width" } else { "qr.size" }), &mut self.size, 5.0, 5000.0, 1.0, "mm");
-        if !bars {
+        // Data Matrix hat eine feste Fehlerkorrektur
+        if self.kind == "qr" {
             pick(ui, tx, "qr-ecc", tx.t("qr.ecc"), &mut self.ecc, &ECCS, "qr.ecc.");
         }
     }
     fn build(&self, c: &Ctx) -> Out {
         let tx = c.tx;
-        let (size, bars) = (self.size.max(5.0), self.kind != "qr");
+        let (size, bars) = (self.size.max(5.0), is_bars(&self.kind));
         let mut out = Out { layout: Layout::Offset([10.0, 10.0]), ..Default::default() };
         if !bars {
             // ohne Text kein QR-Code (die Vorschau zeigt nichts)
             if self.text.is_empty() {
                 return out;
             }
-            let Some(code) = encode_qr(&self.text, &self.ecc) else {
-                out.info = vec![tx.t("qr.tooLong")];
+            let dm = self.kind == "datamatrix";
+            let Some((dots, version)) = dots(&self.kind, &self.text, &self.ecc) else {
+                out.info = vec![tx.t(if dm { "qr.dmLong" } else { "qr.tooLong" })];
                 return out;
             };
-            let n = code.size as f64;
+            let n = dots.len() as f64;
             let md = size / n;
             // wie code_shapes: Spitzen oben (y nach oben), je Umriss eine geschlossene Linie
-            let lines: Vec<Line> = qr_outlines(&code.modules).iter().map(|lp| Line::closed(lp.iter().map(|q| [q.x as f64 * md, (n - q.y as f64) * md]).collect(), "on-line")).collect();
+            let lines: Vec<Line> = qr_outlines(&dots).iter().map(|lp| Line::closed(lp.iter().map(|q| [q.x as f64 * md, (n - q.y as f64) * md]).collect(), "on-line")).collect();
             out.done = tx.tv("qr.done", &[("n", lines.len().to_string())]);
-            out.info = vec![tx.tv("qr.info", &[("v", code.version.to_string()), ("n", code.size.to_string()), ("mm", to_fixed(md, 2))])];
+            let (count, mm) = (("n", dots.len().to_string()), ("mm", to_fixed(md, 2)));
+            out.info = if dm { vec![tx.tv("qr.dmInfo", &[count, mm]), tx.t("qr.dmHint")] } else { vec![tx.tv("qr.info", &[("v", version.to_string()), count, mm])] };
             if md < 0.5 {
                 out.warn = vec![tx.t("qr.small")];
             }
-            out.parts = vec![Part { lines, label: "QR".into() }];
+            out.parts = vec![Part { lines, label: if dm { "Data Matrix" } else { "QR" }.into() }];
             return out;
         }
         let code = barcode::parts(&json!({ "op": "bars", "kind": self.kind, "text": self.text })).ok().map(|v| v["code"].clone()).filter(|v| !v.is_null());
@@ -156,6 +172,23 @@ mod tests {
         assert!(x0 >= 0.0 && y0 >= 0.0 && (x1 - 30.0).abs() < 1e-9 && (y1 - 30.0).abs() < 1e-9, "{x0} {y0} {x1} {y1}");
         assert!(o.parts[0].lines.iter().all(|l| l.closed && l.mode == "on-line"));
         assert!(o.info[0].contains("dots"), "{:?}", o.info);
+    }
+
+    /// Data Matrix: durchgehende Linie links und unten, größer als erlaubt gibt eine Absage
+    #[test]
+    fn data_matrix_has_its_solid_border() {
+        let tx = Texts::new("en");
+        let mut g = Qr { kind: "datamatrix".into(), text: "123456".into(), size: 10.0, ..Default::default() };
+        let o = g.build(&ctx(&tx));
+        // sechs Ziffern passen in 10 × 10 Punkte: ein Punkt ist 1 mm
+        assert!(o.ok() && o.info[0].contains("10 × 10") && o.info[0].contains("1.00"), "{:?}", o.info);
+        // Umrisse zusammen decken die linke Spalte und die unterste Zeile ganz ab
+        let inside = |x: f64, y: f64| o.parts[0].lines.iter().filter(|l| crate::polyoffset::point_in_poly(x, y, &l.pts)).count() % 2 == 1;
+        assert!((0..10).all(|i| inside(0.5, i as f64 + 0.5) && inside(i as f64 + 0.5, 0.5)));
+        // rechts und oben wechselt es
+        assert!((0..9).all(|i| inside(9.5, i as f64 + 0.5) != inside(9.5, i as f64 + 1.5) && inside(i as f64 + 0.5, 9.5) != inside(i as f64 + 1.5, 9.5)));
+        g.text = "x".repeat(4000);
+        assert!(!g.build(&ctx(&tx)).ok());
     }
 
     #[test]

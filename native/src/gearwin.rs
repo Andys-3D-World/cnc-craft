@@ -14,7 +14,7 @@ use eframe::egui;
 use serde_json::{json, Value};
 use std::f64::consts::PI;
 
-const KINDS: [&str; 4] = ["spur", "rack", "pulley", "sprocket"];
+pub const KINDS: [&str; 6] = ["spur", "ring", "planet", "rack", "pulley", "sprocket"];
 const BELT_PROFILES: [&str; 4] = ["gt2", "htd3m", "htd5m", "t5"];
 const BORE_KINDS: [&str; 4] = ["none", "round", "key", "dflat"];
 pub const STORE_KEY: &str = "gear";
@@ -41,6 +41,9 @@ pub fn defaults() -> Opts {
         belt: "gt2".into(),
         flanges: false,
         chain: "08B".into(),
+        rim: 10.0,
+        ring_hole: 4.0,
+        planets: 3.0,
     }
 }
 
@@ -63,6 +66,9 @@ pub fn load(s: Option<String>) -> Opts {
     o.holes = num("holes", o.holes);
     o.teeth2 = num("teeth2", o.teeth2);
     o.rack_back = num("rackBack", o.rack_back);
+    o.rim = num("rim", o.rim);
+    o.ring_hole = num("ringHole", o.ring_hole);
+    o.planets = num("planets", o.planets);
     o.key_auto = flag("keyAuto", o.key_auto);
     o.pair = flag("pair", o.pair);
     o.flanges = flag("flanges", o.flanges);
@@ -90,6 +96,9 @@ pub fn clamp(o: &Opts) -> Opts {
         flat: c(o.flat, 4.5, 0.5, 500.0),
         holes: c(o.holes, 0.0, 0.0, 12.0).round(),
         teeth2: c(o.teeth2, 40.0, 6.0, 300.0).round(),
+        rim: c(o.rim, 10.0, 2.0, 200.0),
+        ring_hole: c(o.ring_hole, 4.0, 1.0, 50.0),
+        planets: c(o.planets, 3.0, 2.0, 6.0).round(),
         ..o.clone()
     }
 }
@@ -156,6 +165,10 @@ pub fn notes(tx: &Texts, o: &Opts, fx: &Value, ctx: &Ctx) -> (Vec<String>, Vec<S
         if o.bore == "key" && o.key_auto && din.is_none() {
             warn.push(tx.t("gear.warnNoDin"));
         }
+        if fx["ring"].is_object() {
+            ring_notes(tx, o, fx, &mut info, &mut warn);
+            wheel_notes(&mut info, &mut warn);
+        }
         if fx["rack"].is_object() {
             let r = &fx["rack"];
             info.push(tx.tv("gear.rackInfo", &[("l", fix(n(&r["length"]), 1)), ("h", fix(n(&r["height"]), 1)), ("p", f(PI * o.module))]));
@@ -185,7 +198,7 @@ pub fn notes(tx: &Texts, o: &Opts, fx: &Value, ctx: &Ctx) -> (Vec<String>, Vec<S
         }
     }
     if ctx.mill {
-        let wheel = o.kind != "rack" || o.pair;
+        let wheel = !matches!(o.kind.as_str(), "rack" | "ring") || o.pair;
         let gap = n(&fx["minGap"]);
         if let Some(tool) = ctx.tool {
             if tool > gap {
@@ -196,6 +209,49 @@ pub fn notes(tx: &Texts, o: &Opts, fx: &Value, ctx: &Ctx) -> (Vec<String>, Vec<S
     }
     (info, warn)
 }
+
+/// Hohlrad und Planetengetriebe (ringgear.rs)
+fn ring_notes(tx: &Texts, o: &Opts, fx: &Value, info: &mut Vec<String>, warn: &mut Vec<String>) {
+    let r = &fx["ring"];
+    let z = n(&r["z"]);
+    let clash = |v: &Value| (n(v) > CLASH).then(|| tx.tv("gear.warnClash", &[("v", f(n(v).max(0.01)))]));
+    info.push(tx.tv("gear.ringInfo", &[("z", js_num(z)), ("d", f(n(&r["d"]))), ("i", f(n(&r["tip"]))), ("od", f(n(&r["od"])))]));
+    if r["pinion"].is_object() {
+        let p = &r["pinion"];
+        info.push(tx.tv("gear.ringPair", &[("z", js_num(n(&p["z"]))), ("a", f(n(&p["a"]))), ("i", fix(z / n(&p["z"]), 3))]));
+        warn.extend(clash(&p["clash"]));
+        if n(&p["z"]) < 17.0 {
+            warn.push(tx.t("gear.warnUndercutPinion"));
+        }
+    }
+    if r["tooBig"].as_bool() == Some(true) {
+        warn.push(tx.t("gear.warnBig"));
+    }
+    let p = &fx["planet"];
+    if p.is_object() {
+        let k = js_num(n(&p["n"]));
+        info.push(tx.tv("gear.planetInfo", &[("i", fix(n(&p["ratio"]), 2)), ("d", f(n(&p["axes"])))]));
+        info.push(tx.t("gear.planetNote"));
+        if p["even"].as_bool() != Some(true) {
+            warn.push(tx.tv("gear.warnEven", &[("n", k), ("s", js_num(n(&p["sun"]) + z))]));
+        }
+        if n(&p["free"]) < 0.5 {
+            warn.push(tx.t("gear.warnTouch"));
+        }
+        warn.extend(clash(&p["clash"]));
+        if n(&p["sun"]).min(n(&p["z"])) < 17.0 {
+            warn.push(tx.t("gear.warnFew"));
+        }
+    }
+    if r["cut"].as_bool() == Some(true) {
+        info.push(tx.t("gear.ringCut"));
+    }
+    if r["fits"].as_bool() == Some(false) {
+        warn.push(tx.tv("gear.warnRim", &[("w", f(o.ring_hole + 4.0))]));
+    }
+}
+/// so weit dürfen sich die Zähne in der Rechnung überschneiden (mm): das ist die Feinheit der Kurven
+const CLASH: f64 = 0.03;
 
 /// Number(v.toFixed(k)) als Text wie String(number) in JavaScript
 fn fixn(v: f64, k: usize) -> String {
@@ -214,6 +270,17 @@ pub fn labels(tx: &Texts, o: &Opts, fx: &Value) -> Vec<String> {
         out.push(format!("rack m{m}"));
         if fx["rack"]["pinion"].is_object() {
             out.push(format!("z{} m{m}", js_num(n(&fx["rack"]["pinion"]["z"]))));
+        }
+    } else if fx["ring"].is_object() {
+        let name = |k: &str, z: &Value| format!("{} z{} m{m}", tx.t(k), js_num(n(z)));
+        out.push(name("gear.part.ring", &fx["ring"]["z"]));
+        let p = &fx["planet"];
+        if p.is_object() {
+            out.push(name("gear.part.sun", &p["sun"]));
+            out.extend((0..n(&p["n"]) as usize).map(|_| name("gear.part.planet", &p["z"])));
+            out.push(tx.t("gear.part.carrier"));
+        } else if fx["ring"]["pinion"].is_object() {
+            out.push(format!("z{} m{m}", js_num(n(&fx["ring"]["pinion"]["z"]))));
         }
     } else if fx["pulley"].is_object() {
         out.push(format!("{} z{}", tx.t(&format!("gear.belt.{}", o.belt)), js_num(n(&fx["pulley"]["z"]))));
@@ -260,19 +327,42 @@ fn new_id(seed: &mut u64) -> String {
     s
 }
 
+/// linke Kante und Mitte (y) jedes Teils: eine Reihe in der Mitte des Betts, mehrere, wenn die Teile sonst über den Rand ragen
+fn rows(boxes: &[[f64; 4]], bed: [f64; 2], gap: f64) -> Vec<[f64; 2]> {
+    let mut lines: Vec<(Vec<usize>, f64, f64)> = vec![];
+    for (i, b) in boxes.iter().enumerate() {
+        let (w, h) = (b[2] - b[0], b[3] - b[1]);
+        match lines.last_mut().filter(|l| l.1 + gap + w <= bed[0]) {
+            Some(l) => {
+                l.0.push(i);
+                (l.1, l.2) = (l.1 + gap + w, l.2.max(h));
+            }
+            None => lines.push((vec![i], w, h)),
+        }
+    }
+    let mut out = vec![[0.0; 2]; boxes.len()];
+    let mut y = bed[1] / 2.0 + (lines.iter().map(|l| l.2).sum::<f64>() + gap * (lines.len() as f64 - 1.0)) / 2.0;
+    for (list, w, h) in lines {
+        let mut x = bed[0] / 2.0 - w / 2.0;
+        for i in list {
+            out[i] = [x, y - h / 2.0];
+            x += boxes[i][2] - boxes[i][0] + gap;
+        }
+        y -= h + gap;
+    }
+    out
+}
+
 /// Teile als Formen, nebeneinander mittig aufs Bett (gear_place + toShapes + createPolyline der App)
 pub fn place(r: &Value, bed_mm: [f64; 2], labels: &[String], layer: Option<&str>, seed: &mut u64) -> Vec<Value> {
     let parts = parts_of(r);
     let gap = 5.0;
     let boxes: Vec<[f64; 4]> = parts.iter().map(|p| bbox(&p["area"], [0.0, 0.0])).collect();
-    let total = boxes.iter().fold(0.0, |s, b| s + (b[2] - b[0])) + gap * (parts.len() as f64 - 1.0);
-    let mut x = bed_mm[0] / 2.0 - total / 2.0;
+    let spots = rows(&boxes, bed_mm, gap);
     let mut out = Vec::new();
     for (k, (p, b)) in parts.iter().zip(&boxes).enumerate() {
         let label = labels.get(k).map(|s| s.as_str()).unwrap_or("");
-        let dx = x - b[0];
-        let dy = bed_mm[1] / 2.0 - (b[1] + b[3]) / 2.0;
-        x += b[2] - b[0] + gap;
+        let [dx, dy] = [spots[k][0] - b[0], spots[k][1] - (b[1] + b[3]) / 2.0];
         let gid = format!("gear-{}", new_id(seed));
         for poly in p["area"].as_array().into_iter().flatten() {
             for (i, rg) in poly.as_array().into_iter().flatten().enumerate() {
@@ -338,9 +428,12 @@ impl GearWin {
         GearWin { open: false, o: load(saved), last: None, view: Default::default(), three: false, stamps, done: None }
     }
 
-    /// Bilder (lookscene.rs): in 3D zeigen
-    pub fn look(&mut self, three: bool) {
+    /// Bilder (lookscene.rs): mit diesen Werten, in 3D zeigen
+    pub fn look(&mut self, set: &Value, three: bool) {
         self.three = three;
+        if set.is_object() {
+            self.o = clamp(&load(Some(set.to_string())));
+        }
     }
 
     /// Räder mit Symbolen (nur neu, wenn sich Werte oder Symbole geändert haben)
@@ -400,7 +493,7 @@ impl GearWin {
                 |this, ui| {
                     let (info, mut warn) = r.as_ref().map(|r| notes(tx, &o, r, c)).unwrap_or_default();
                     warn.extend(done.out.warn.iter().cloned());
-                    let scene = if r.is_some() { scene(&done.out.parts) } else { Default::default() };
+                    let scene = if r.is_some() { scene(&done.out.parts, &o.kind) } else { Default::default() };
                     this.side(ui, tx, &scene, &info, &warn, &done);
                 },
             );
@@ -467,7 +560,12 @@ impl GearWin {
             num_row(ui, enabled, label, v, lo, hi, step, unit);
         };
         form::card(ui, tx, "shape");
+        let before = o.kind.clone();
         combo(ui, "gr-kind", tx.t("gear.kind"), &mut o.kind, list(&KINDS, "gear.kind."));
+        if before != o.kind {
+            fresh_teeth(o, &before);
+        }
+        let (ring, planet) = (o.kind == "ring", o.kind == "planet");
         let rack = o.kind == "rack";
         if o.kind == "pulley" {
             combo(ui, "gr-belt", tx.t("gear.belt"), &mut o.belt, list(&BELT_PROFILES, "gear.belt."));
@@ -477,8 +575,18 @@ impl GearWin {
             combo(ui, "gr-chain", tx.t("gear.chain"), &mut o.chain, chains);
         }
         form::card(ui, tx, "size");
-        num(ui, tx.t(if rack { "gear.rackTeeth" } else { "gear.teeth" }), &mut o.teeth, 6.0, 300.0, 1.0, "", true);
-        if o.kind == "spur" || rack {
+        let key = match o.kind.as_str() {
+            "rack" => "gear.rackTeeth",
+            "ring" => "gear.ringTeeth",
+            "planet" => "gear.sunTeeth",
+            _ => "gear.teeth",
+        };
+        num(ui, tx.t(key), &mut o.teeth, 6.0, 300.0, 1.0, "", true);
+        if planet {
+            num(ui, tx.t("gear.planetTeeth"), &mut o.teeth2, 6.0, 300.0, 1.0, "", true);
+            num(ui, tx.t("gear.planets"), &mut o.planets, 2.0, 6.0, 1.0, "", true);
+        }
+        if o.kind == "spur" || rack || ring || planet {
             num(ui, tx.t("gear.module"), &mut o.module, 0.2, 50.0, 0.1, "mm", true);
             num(ui, tx.t("gear.angle"), &mut o.pressure_angle, 10.0, 35.0, 0.5, "°", true);
             num(ui, tx.t("gear.backlash"), &mut o.backlash, 0.0, 5.0, 0.02, "mm", true);
@@ -492,13 +600,20 @@ impl GearWin {
         if o.kind == "pulley" {
             check(ui, tx.t("gear.flanges"), &mut o.flanges);
         }
-        if o.kind == "spur" || rack {
-            check(ui, tx.t(if rack { "gear.pairPinion" } else { "gear.pair" }), &mut o.pair);
+        if ring || planet {
+            num(ui, tx.t("gear.rim"), &mut o.rim, 2.0, 200.0, 0.5, "mm", true);
+            num(ui, tx.t("gear.ringHoles"), &mut o.holes, 0.0, 12.0, 1.0, "", true);
+            if o.holes >= 1.0 {
+                num(ui, tx.t("gear.ringHole"), &mut o.ring_hole, 1.0, 50.0, 0.1, "mm", true);
+            }
+        }
+        if o.kind == "spur" || rack || ring {
+            check(ui, tx.t(if rack || ring { "gear.pairPinion" } else { "gear.pair" }), &mut o.pair);
             if o.pair {
                 num(ui, tx.t("gear.teeth2"), &mut o.teeth2, 6.0, 300.0, 1.0, "", true);
             }
         }
-        if o.kind != "rack" || o.pair {
+        if !(rack || ring) || o.pair {
             form::card(ui, tx, "holes");
             combo(ui, "gr-bore", tx.t("gear.bore"), &mut o.bore, list(&BORE_KINDS, "gear.bore."));
             if o.bore != "none" {
@@ -512,7 +627,10 @@ impl GearWin {
             if o.bore == "dflat" {
                 num(ui, tx.t("gear.flat"), &mut o.flat, 0.5, 500.0, 0.1, "mm", true);
             }
-            num(ui, tx.t("gear.holes"), &mut o.holes, 0.0, 12.0, 1.0, "", true);
+            // beim Hohlrad sind es die Schraubenlöcher im Kranz (oben)
+            if !(ring || planet) {
+                num(ui, tx.t("gear.holes"), &mut o.holes, 0.0, 12.0, 1.0, "", true);
+            }
         }
     }
 
@@ -520,6 +638,20 @@ impl GearWin {
     pub fn stored(o: &Opts) -> String {
         serde_json::to_string(o).unwrap_or_default()
     }
+}
+
+/// andere Art gewählt: Zähnezahlen, die dort zusammenpassen (ein Hohlrad braucht viele Zähne, eine Sonne wenige)
+fn fresh_teeth(o: &mut Opts, before: &str) {
+    let new = |k: &str| matches!(k, "ring" | "planet");
+    if !new(before) && !new(&o.kind) {
+        return;
+    }
+    let d = defaults();
+    (o.teeth, o.teeth2, o.pair, o.holes) = match o.kind.as_str() {
+        "ring" => (48.0, 18.0, true, 4.0),
+        "planet" => (18.0, 18.0, false, 4.0),
+        _ => (d.teeth, d.teeth2, d.pair, d.holes),
+    };
 }
 
 /// Bild für die Auswahl (thumbs.rs): Standard-Zahnrad mit einem anderen Wert
@@ -532,15 +664,28 @@ pub fn sample(field: &str, value: &str) -> crate::gens::Out {
     if o.kind == "pulley" {
         o.teeth = 30.0;
     }
-    let parts = build(&clamp(&o)).map(|r| flat(&parts_of(&r))).unwrap_or_default();
+    if matches!(o.kind.as_str(), "ring" | "planet") {
+        fresh_teeth(&mut o, "spur");
+        (o.teeth, o.teeth2, o.holes, o.rim, o.bore_d) = if o.kind == "ring" { (30.0, 14.0, 0.0, 5.0, 8.0) } else { (12.0, 12.0, 0.0, 5.0, 6.0) };
+    }
+    let mut parts = build(&clamp(&o)).map(|r| flat(&parts_of(&r))).unwrap_or_default();
+    if o.kind == "planet" {
+        // ohne den Träger daneben ist das Getriebe größer zu sehen
+        parts.pop();
+    }
     crate::gens::Out { parts, ..Default::default() }
 }
 
 /// Vorschau: Teile im Eingriff (Lage `at`, aus `flat`), jedes Teil in seiner Farbe
-fn scene(parts: &[crate::gens::Part]) -> crate::gens::look::Scene {
+fn scene(parts: &[crate::gens::Part], kind: &str) -> crate::gens::look::Scene {
     use crate::gens::look;
     let wood = look::Paint::wood();
-    let colors = vec![wood, wood.fill(look::BLUE, look::BLUE_EDGE), wood.fill(look::METAL, look::METAL_EDGE)];
+    let (blue, metal) = (wood.fill(look::BLUE, look::BLUE_EDGE), wood.fill(look::METAL, look::METAL_EDGE));
+    let mut colors = vec![wood, blue, metal];
+    if kind == "planet" {
+        // alle Planeten gleich, der Träger am Ende wie das Hohlrad
+        colors.resize(parts.len().saturating_sub(1), metal);
+    }
     look::Scene::of(parts, &look::Look::wood().with_parts(colors))
 }
 fn flat(parts: &[Value]) -> Vec<crate::gens::Part> {
@@ -602,6 +747,55 @@ mod tests {
         assert_eq!(pocket["stamp"], "fill");
         let wheel = shapes.iter().find(|s| s["millingMode"] == "outside").unwrap();
         assert_eq!(pocket["groupId"], wheel["groupId"]);
+    }
+
+    /// every part of a planetary gear gets its name, fits on the bed in rows and keeps its distance
+    #[test]
+    fn a_planetary_gear_is_placed_in_rows() {
+        let tx = Texts::new("de");
+        let mut o = Opts { kind: "planet".into(), ..defaults() };
+        fresh_teeth(&mut o, "spur");
+        let o = clamp(&o);
+        let r = build(&o).unwrap();
+        let names = labels(&tx, &o, &r);
+        assert_eq!(names, ["Hohlrad z54 m2", "Sonne z18 m2", "Planet z18 m2", "Planet z18 m2", "Planet z18 m2", "Träger"]);
+        let (info, warn) = notes(&tx, &o, &r, &Ctx { mill: false, tool: None, mode: "laser".into() });
+        assert!(info.iter().any(|i| i.contains("4 : 1")) && warn.is_empty(), "{info:?} {warn:?}");
+        let shapes = place(&r, [300.0, 300.0], &names, None, &mut 7);
+        let mut boxes: std::collections::BTreeMap<String, [f64; 4]> = Default::default();
+        for s in shapes.iter().filter(|s| s["millingMode"] == "outside") {
+            boxes.insert(s["groupId"].as_str().unwrap().into(), [n(&s["x"]), n(&s["y"]), n(&s["x"]) + n(&s["w"]), n(&s["y"]) + n(&s["h"])]);
+        }
+        let list: Vec<[f64; 4]> = boxes.into_values().collect();
+        assert_eq!(list.len(), 6);
+        for (i, a) in list.iter().enumerate() {
+            assert!(a[0] >= 0.0 && a[1] >= 0.0 && a[2] <= 600.0 && a[3] <= 600.0, "{a:?}");
+            assert!(list[i + 1..].iter().all(|b| a[2] + 9.9 < b[0] || b[2] + 9.9 < a[0] || a[3] + 9.9 < b[1] || b[3] + 9.9 < a[1]));
+        }
+        // zurück zum Stirnrad: wieder die üblichen Zähne
+        let mut o = o;
+        o.kind = "spur".into();
+        fresh_teeth(&mut o, "planet");
+        assert_eq!((o.teeth, o.teeth2, o.holes), (20.0, 40.0, 0.0));
+    }
+
+    #[test]
+    fn ring_gear_warnings_name_the_reason() {
+        let tx = Texts::new("de");
+        let say = |f: &dyn Fn(&mut Opts)| {
+            let mut o = Opts { kind: "ring".into(), ..defaults() };
+            fresh_teeth(&mut o, "spur");
+            f(&mut o);
+            let o = clamp(&o);
+            notes(&tx, &o, &build(&o).unwrap(), &Ctx { mill: false, tool: None, mode: "laser".into() }).1.join("|")
+        };
+        assert_eq!(say(&|_| {}), "");
+        assert!(say(&|o| o.teeth2 = 45.0).contains("Zähne stoßen"));
+        assert!(say(&|o| o.teeth2 = 60.0).contains("zu groß"));
+        assert!(say(&|o| o.rim = 5.0).contains("mindestens 8 mm"));
+        assert!(say(&|o| o.bore_d = 34.0).contains("Bohrung"));
+        assert!(say(&|o| (o.kind, o.planets) = ("planet".into(), 5.0)).contains("teilbar"));
+        assert!(say(&|o| (o.kind, o.teeth, o.teeth2, o.planets) = ("planet".into(), 18.0, 36.0, 4.0)).contains("stoßen aneinander"));
     }
 
     #[test]

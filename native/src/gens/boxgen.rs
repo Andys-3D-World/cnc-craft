@@ -1381,6 +1381,7 @@ impl Generator for BoxGen {
             if p.name == "windowPane" {
                 if let Some(pn) = v.get_mut(i) {
                     pn["tint"] = json!([196, 222, 236]);
+                    pn["clear"] = json!(true);
                 }
             }
         }

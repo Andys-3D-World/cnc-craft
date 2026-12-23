@@ -88,6 +88,8 @@ fn icon(key: &str) -> &'static str {
         "slats" => "slatWall",
         "wallback" => "layers",
         "spars" => "wingRibs",
+        "light" => "ledSign",
+        "sound" | "groove" => "soundArt",
         "wallsplit" => "grid",
         _ => "sliders",
     }

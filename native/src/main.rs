@@ -90,6 +90,8 @@ mod generators;
 #[path = "../../core/src/geargen.rs"]
 #[allow(dead_code)]
 mod geargen;
+#[path = "../../core/src/ringgear.rs"]
+mod ringgear;
 #[path = "../../core/src/polyoffset.rs"]
 #[allow(dead_code)]
 mod polyoffset;
@@ -118,6 +120,8 @@ mod puzzle;
 #[path = "../../core/src/qrencode.rs"]
 #[allow(dead_code)]
 mod qrencode;
+#[path = "../../core/src/datamatrix.rs"]
+mod datamatrix;
 #[path = "../../core/src/barcode.rs"]
 #[allow(dead_code)]
 mod barcode;
@@ -580,6 +584,17 @@ mod meshfold;
 // Deko-Aufsteller (Silhouette mit Lasche im Sockel)
 #[path = "../../core/src/wing.rs"]
 mod wing;
+// Lochwand, LED-Schild, Ring-Skulptur, Ton-Bild und was sie gemeinsam haben
+#[path = "../../core/src/flatkit.rs"]
+mod flatkit;
+#[path = "../../core/src/pegwall.rs"]
+mod pegwall;
+#[path = "../../core/src/ledsign.rs"]
+mod ledsign;
+#[path = "../../core/src/ringart.rs"]
+mod ringart;
+#[path = "../../core/src/soundart.rs"]
+mod soundart;
 #[path = "../../core/src/wordcollage.rs"]
 mod wordcollage;
 #[path = "../../core/src/standee.rs"]

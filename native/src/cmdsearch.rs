@@ -17,8 +17,8 @@ pub const CMDS: &[&str] = &[
     "offset", "fillet", "heal", "thickness", "dogbone", "centerFix", "drawLayers", "array", "copiesOnPath", "patternFill", "tiles", "seamSplit", "longBoard", "splitParts", "relief", "reliefMix",
     "keepOut", "joinLines", "explode", "textOnPath", "textInShape", "warp", "centreLine", "simplify", "perforate", "stencilBridge", "dedupe", "cutStart", "reverseDir", "imageMask", "imageSplit", "toImage",
     "rotateLeft", "rotateRight", "mirrorH", "mirrorV", "shear", "scaleRef", "stretch", "alignLeft", "alignCenterH", "alignRight", "alignTop", "alignCenterV",
-    "alignBottom", "distributeH", "distributeV", "zoomFit", "extrude", "boxgen", "shapeBox", "foldBox", "birdhouse", "candyHolder", "shelf", "divider", "nameGen",
-    "ornament", "family", "letterTopper", "wordTiles", "wordArt", "birth", "shadowBox", "layerOrnament", "slotOrnament", "standee", "slatWall", "mandala", "puzzle", "keychain", "frame", "gear", "hinge", "joint", "wingRibs",
+    "alignBottom", "distributeH", "distributeV", "zoomFit", "extrude", "boxgen", "shapeBox", "foldBox", "birdhouse", "candyHolder", "shelf", "divider", "pegWall", "nameGen",
+    "ornament", "family", "letterTopper", "wordTiles", "wordArt", "birth", "shadowBox", "layerOrnament", "slotOrnament", "standee", "slatWall", "ledSign", "ringArt", "soundArt", "mandala", "puzzle", "keychain", "frame", "gear", "hinge", "joint", "wingRibs",
     "scale", "vent", "holePatterns", "own", "qrCode", "label", "nest", "panelPlan", "strips", "surface", "shapeLib", "serial", "dimNames", "nodeGraph", "printCut", "photoScan", "samplePics", "fontTest", "texture", "surfPattern", "ridge",
     "moulding", "twistRod", "roundBar", "materialTest", "testCard", "squareCheck", "partTurn", "spindleWarm", "upkeep", "view3d", "stlExport",
 ];

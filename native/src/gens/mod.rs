@@ -52,6 +52,11 @@ pub mod smallpart;
 pub mod test_card;
 pub mod vent;
 pub mod wing_ribs;
+pub mod platelist;
+pub mod peg_wall;
+pub mod led_sign;
+pub mod ring_art;
+pub mod sound_art;
 pub mod word_art;
 pub mod word_tiles;
 
@@ -421,6 +426,10 @@ pub fn all() -> Vec<Box<dyn Generator>> {
         Box::new(word_tiles::WordTiles::default()),
         Box::new(word_art::WordArt::default()),
         Box::new(wing_ribs::WingRibs::default()),
+        Box::new(peg_wall::PegWall::default()),
+        Box::new(led_sign::LedSign::default()),
+        Box::new(ring_art::RingArt::default()),
+        Box::new(sound_art::SoundArt::default()),
         Box::new(birth_letter::BirthLetter::default()),
         Box::new(name_gen::NameGen::default()),
         Box::new(test_card::TestCard::default()),

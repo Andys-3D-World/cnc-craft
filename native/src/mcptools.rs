@@ -1035,7 +1035,7 @@ impl App {
 
     fn t_describe(&self, key: &str) -> Res {
         let (defaults, limits, title, desc) = if key == GEAR {
-            (serde_json::to_value(gearwin::defaults()).unwrap_or_default(), json!({ "kind": { "options": ["spur", "rack", "pulley", "sprocket"] }, "teeth": { "min": 6, "max": 300 }, "module": { "min": 0.2, "max": 50 },
+            (serde_json::to_value(gearwin::defaults()).unwrap_or_default(), json!({ "kind": { "options": gearwin::KINDS }, "teeth": { "min": 6, "max": 300 }, "module": { "min": 0.2, "max": 50 },
                 "bore": { "options": ["none", "round", "key", "dflat"] }, "belt": { "options": ["gt2", "htd3m", "htd5m", "t5"] } }), "gear.title", None)
         } else {
             let mut g = gen_of(key)?;

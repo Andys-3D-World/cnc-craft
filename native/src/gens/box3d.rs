@@ -79,6 +79,9 @@ struct Panel {
     /// Gravur so dunkel wie Fläche × Faktor (hell / mittel / dunkel)
     #[serde(default, rename = "markK")]
     mark_k: Option<f32>,
+    /// Acryl oder Glas: `tint` ohne Maserung, auch an den Kanten
+    #[serde(default)]
+    clear: bool,
 }
 
 struct Face {
@@ -420,6 +423,8 @@ pub struct Scene3 {
     ngroups: usize,
     /// je Platte eigene Farbe und Gravur-Faktor
     paints: Vec<(Option<Color32>, Option<f32>)>,
+    /// Platten aus Acryl (ohne Maserung)
+    clear: Vec<bool>,
 }
 
 /// eine Fläche im Blick: Stirnseite?, Licht 0 … 1, Ringe in Pixeln (von der Mitte der Fläche aus)
@@ -459,7 +464,8 @@ impl Scene3 {
             })
             .collect();
         let paints = ps.iter().map(|p| (p.tint.map(|c| Color32::from_rgb(c[0], c[1], c[2])), p.mark_k)).collect();
-        Scene3 { faces, center, radius: if radius == 0.0 || radius.is_nan() { 1.0 } else { radius }, bounds, names, group, ngroups, paints }
+        let clear = ps.iter().map(|p| p.clear && p.tint.is_some()).collect();
+        Scene3 { faces, center, radius: if radius == 0.0 || radius.is_nan() { 1.0 } else { radius }, bounds, names, group, ngroups, paints, clear }
     }
 
     /// Mitte und halbe Diagonale des Bildausschnitts (für Tests)
@@ -951,10 +957,10 @@ impl Scene3 {
     }
 
     /// Netz für die Grafikkarte, Teile: 0 Flächen, 1 Kanten, 2 Gravur, 3 Flächen der ausgewählten Platte, 4 Flächen mit
-    /// eigener Farbe.
+    /// eigener Farbe, 5 klare Platten (Acryl).
     /// `face`/`cut`/`area`/`selc` = Farben (bei „Normale Ansicht“; mit Material zählt dessen Aussehen)
     pub fn gpu_mesh(&self, key: u64, sel: Option<usize>, face: Color32, cut: Color32, area: Color32, selc: Color32) -> crate::mesh3d::GpuMesh {
-        let mut parts: [Vec<crate::mesh3d::Vtx>; 5] = Default::default();
+        let mut parts: [Vec<crate::mesh3d::Vtx>; 6] = Default::default();
         for f in &self.faces {
             // Ebene der Fläche: Achsen e1, e2 in ihr
             let Some(r0) = f.pts.first() else { continue };
@@ -969,9 +975,12 @@ impl Scene3 {
             let rings: Vec<Vec<[f64; 2]>> = f.pts.iter().map(flat).collect();
             let uv_of = affine(&rings[0], &f.uv);
             let (tint, mk) = self.paint_of(f.panel);
+            let clear = tint.filter(|_| self.clear.get(f.panel) == Some(&true));
             let (bucket, color) = match tint {
+                _ if clear.is_some() && f.edge => (5, super::look::scaled(tint.unwrap_or(cut), 0.62)),
                 _ if f.edge => (1, cut),
                 _ if sel == Some(f.panel) => (3, selc),
+                Some(c) if clear.is_some() => (5, c),
                 Some(c) => (4, c),
                 None => (0, face),
             };
@@ -1008,13 +1017,13 @@ pub fn gpu_eye(cam: Cam) -> [f32; 3] {
     [(-ce * sy) as f32, (-ce * cy) as f32, se as f32]
 }
 
-/// Aussehen der vier Teile von `gpu_mesh`: mit Material wie die Simulation (Fläche, Schnittkante), sonst Farbe
+/// Aussehen der Teile von `gpu_mesh`: mit Material wie die Simulation (Fläche, Schnittkante), sonst Farbe
 pub fn gpu_styles(mat: Option<&Surf>) -> Vec<crate::mesh3d::Style> {
     use crate::mesh3d::Style;
     let look = |kind: u8| mat.and_then(|m| crate::matlook::look(&m.id, kind, 0.0, 1.0, 0.0, 0.0)).map_or(Style::Plain, Style::Look);
     let edge = mat.and_then(|m| crate::matlook::look(&m.id, 1, 0.0, 1.0, 0.0, 0.0)).map_or(Style::Plain, Style::Tinted);
     let tinted = mat.and_then(|m| crate::matlook::look(&m.id, 2, 0.0, 1.0, 0.0, 0.0)).map_or(Style::Plain, Style::Tinted);
-    vec![look(2), edge, Style::Plain, Style::Plain, tinted]
+    vec![look(2), edge, Style::Plain, Style::Plain, tinted, Style::Plain]
 }
 
 /// eine Strecke als Viereck
@@ -1144,11 +1153,12 @@ mod tests {
         let ps = json!([
             { "pts": sq, "marks": mk, "marksTop": true, "at": at(0.0), "tint": [200, 10, 10], "markK": 0.5 },
             { "pts": sq, "at": at(3.0) },
+            { "pts": sq, "at": at(6.0), "tint": [100, 200, 200], "clear": true },
         ]);
         let sc = Scene3::new(&ps, 3.0, 0.0);
         let (face, area) = (Color32::from_rgb(100, 100, 100), Color32::from_rgb(1, 2, 3));
         let m = sc.gpu_mesh(1, None, face, Color32::BLACK, area, Color32::WHITE);
-        assert_eq!(m.parts.len(), 5);
+        assert_eq!(m.parts.len(), 6);
         // the tinted panel's faces go to part 4 in its colour, the other one stays in part 0
         assert!(m.parts[4].1 > 0 && m.parts[0].1 > 0);
         let v4 = &m.verts[m.parts[4].0 as usize];
@@ -1156,7 +1166,10 @@ mod tests {
         // engraving: tint × 0.5
         let v2 = &m.verts[m.parts[2].0 as usize];
         assert_eq!(v2.c, f3(Color32::from_rgb(100, 5, 5)));
-        assert_eq!(gpu_styles(None).len(), 5);
+        // clear panel: faces and edges without grain, none of its edges with the wood
+        assert_eq!((m.parts[5].1, m.parts[1].1), (6 * 2 + 4 * 6, 2 * 4 * 6));
+        assert_eq!(m.verts[m.parts[5].0 as usize].c, f3(Color32::from_rgb(100, 200, 200)));
+        assert_eq!(gpu_styles(None).len(), 6);
     }
 
     #[test]

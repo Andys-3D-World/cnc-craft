@@ -83,7 +83,7 @@ impl App {
             self.command(g);
             self.warp_look(&s["set"]);
             self.gens.look(s);
-            self.gear.look(s["view3d"].as_bool() == Some(true));
+            self.gear.look(&s["set"], s["view3d"].as_bool() == Some(true));
         } else if let Some(id) = text("manual") {
             self.handbook_open_at(ctx, id);
             self.a2.hb.down = s["scroll"].as_f64().map(|y| y as f32);

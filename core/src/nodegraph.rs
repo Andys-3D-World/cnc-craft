@@ -1146,6 +1146,9 @@ fn run_node(kind: &str, node_id: &str, i: &Map<String, Value>, p: &Map<String, V
                 belt: String::new(),
                 flanges: false,
                 chain: String::new(),
+                rim: 0.0,
+                ring_hole: 0.0,
+                planets: 0.0,
             };
             let (area, warnings) = gear_with_warnings(&o)?;
             if let Some(w) = warnings.first() {

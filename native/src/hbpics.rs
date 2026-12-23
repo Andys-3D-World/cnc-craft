@@ -333,6 +333,40 @@ static PICS: &[(&str, Pic)] = &[
         ]),
     ),
     (
+        "pegwall",
+        Pic::Gens(3, 1.0, &[
+            c("pegWall", "{}", Solid, "pgw.grid.straight"),
+            c("pegWall", r#"{"grid":"offset","w":320,"h":320,"hooks":9,"shelves":0,"racks":1,"open":true}"#, Solid, "pgw.grid.offset"),
+            c("pegWall", r#"{"w":400,"h":240,"hooks":2,"shelves":2,"racks":1,"cols":4}"#, Solid, "pgw.shelves"),
+        ]),
+    ),
+    (
+        "ledsign",
+        Pic::Gens(4, 1.1, &[
+            c("ledSign", "{}", Solid, "lsg.shape.arch"),
+            c("ledSign", r#"{"shape":"rect","text":"Café","w":190,"h":90}"#, Solid, "lsg.shape.rect"),
+            c("ledSign", r#"{"shape":"round","text":"Mia"}"#, Solid, "lsg.shape.round"),
+            c("ledSign", r#"{"shape":"hexagon","text":"CNC"}"#, Solid, "lsg.shape.hexagon"),
+        ]),
+    ),
+    (
+        "ringart",
+        Pic::Gens(4, 1.0, &[
+            c("ringArt", "{}", Solid, "rga.shape.polygon"),
+            c("ringArt", r#"{"shape":"flower","corners":8}"#, Solid, "rga.shape.flower"),
+            c("ringArt", r#"{"shape":"square","rings":9,"twist":5,"heights":"out"}"#, Solid, "rga.shape.square"),
+            c("ringArt", r#"{"shape":"star","corners":7,"rings":6,"width":11,"heights":"wave"}"#, Solid, "rga.shape.star"),
+        ]),
+    ),
+    (
+        "soundart",
+        Pic::Gens(3, 0.8, &[
+            c("soundArt", "{}", Flat, "sna.style.bars"),
+            c("soundArt", r#"{"style":"wave","make":"engrave","n":120}"#, Flat, "sna.style.wave"),
+            c("soundArt", r#"{"style":"circle","h":150,"n":80}"#, Flat, "sna.style.circle"),
+        ]),
+    ),
+    (
         "wordart",
         Pic::Gens(3, 1.0, &[
             c("wordArt", "{}", Flat, "wa.shape.heart"),
@@ -369,8 +403,10 @@ static PICS: &[(&str, Pic)] = &[
     ),
     (
         "gear",
-        Pic::Gens(4, 1.0, &[
+        Pic::Gens(3, 1.0, &[
             c("gear", r#"{"kind":"spur"}"#, Flat, "gear.kind.spur"),
+            c("gear", r#"{"kind":"ring"}"#, Flat, "gear.kind.ring"),
+            c("gear", r#"{"kind":"planet"}"#, Flat, "gear.kind.planet"),
             c("gear", r#"{"kind":"rack"}"#, Flat, "gear.kind.rack"),
             c("gear", r#"{"kind":"pulley"}"#, Flat, "gear.kind.pulley"),
             c("gear", r#"{"kind":"sprocket"}"#, Flat, "gear.kind.sprocket"),
@@ -414,8 +450,9 @@ static PICS: &[(&str, Pic)] = &[
     ),
     (
         "qr",
-        Pic::Gens(3, 0.9, &[
+        Pic::Gens(4, 0.9, &[
             c("qrCode", "{}", Flat, "qr.kind.qr"),
+            c("qrCode", r#"{"kind":"datamatrix","text":"CNC-2026-0042","size":30}"#, Flat, "qr.kind.datamatrix"),
             c("qrCode", r#"{"kind":"code128","text":"CNC-2026","size":50,"height":25}"#, Flat, "qr.kind.code128"),
             c("qrCode", r#"{"kind":"ean13","text":"400638133393","size":45,"height":25}"#, Flat, "qr.kind.ean13"),
         ]),

@@ -27,7 +27,7 @@ fn tan(x: f64) -> f64 {
     jsmath::tan(x)
 }
 
-fn clip(op: Op, geoms: &[Multi]) -> Result<Multi, String> {
+pub(crate) fn clip(op: Op, geoms: &[Multi]) -> Result<Multi, String> {
     polyclip::run(op, geoms)
 }
 
@@ -54,6 +54,13 @@ pub struct Opts {
     pub belt: String,
     pub flanges: bool,
     pub chain: String,
+    /// Hohlrad: Holz außerhalb der Zähne (mm), Schraubenlöcher darin (Anzahl in `holes`), Zahl der Planeten – ringgear.rs
+    #[serde(default)]
+    pub rim: f64,
+    #[serde(default)]
+    pub ring_hole: f64,
+    #[serde(default)]
+    pub planets: f64,
 }
 
 // ---------- Passfeder (DIN 6885-1) ----------
@@ -97,25 +104,25 @@ pub fn key_for(d: f64) -> Option<KeySize> {
 
 // ---------- Stirnrad (gear.ts) ----------
 
-fn inv(a: f64) -> f64 {
+pub(crate) fn inv(a: f64) -> f64 {
     tan(a) - a
 }
-fn rad(deg: f64) -> f64 {
+pub(crate) fn rad(deg: f64) -> f64 {
     deg * PI / 180.0
 }
 
-struct Dims {
+pub(crate) struct Dims {
     db: f64,
-    da: f64,
+    pub(crate) da: f64,
     df: f64,
 }
 
-fn gear_dims(z: f64, m: f64, alpha: f64, x: f64) -> Dims {
+pub(crate) fn gear_dims(z: f64, m: f64, alpha: f64, x: f64) -> Dims {
     let d = m * z;
     Dims { db: d * cos(rad(alpha)), da: d + 2.0 * m * (1.0 + x), df: d - 2.0 * m * (1.25 - x) }
 }
 
-fn tooth_half_angle(z: f64, m: f64, alpha: f64, backlash: f64, x: f64, r_at: f64) -> f64 {
+pub(crate) fn tooth_half_angle(z: f64, m: f64, alpha: f64, backlash: f64, x: f64, r_at: f64) -> f64 {
     let a = rad(alpha);
     let r = m * z / 2.0;
     let rb = r * cos(a);
@@ -124,9 +131,9 @@ fn tooth_half_angle(z: f64, m: f64, alpha: f64, backlash: f64, x: f64, r_at: f64
     s / (2.0 * r) + inv(a) - inv(phi)
 }
 
-struct Outline {
-    pts: Ring,
-    root_gap: f64,
+pub(crate) struct Outline {
+    pub(crate) pts: Ring,
+    pub(crate) root_gap: f64,
     /// Zähne wären spitz → Kopfkreis gekürzt
     pointed: bool,
 }
@@ -135,7 +142,7 @@ fn pol(r: f64, ang: f64) -> XY {
     [r * cos(ang), r * sin(ang)]
 }
 
-fn gear_outline(z: f64, m: f64, alpha: f64, backlash: f64, x: f64, rot: f64) -> Result<Outline, String> {
+pub(crate) fn gear_outline(z: f64, m: f64, alpha: f64, backlash: f64, x: f64, rot: f64) -> Result<Outline, String> {
     let dm = gear_dims(z, m, alpha, x);
     let (rb, rf) = (dm.db / 2.0, dm.df / 2.0);
     let mut ra = dm.da / 2.0;
@@ -202,7 +209,7 @@ fn gear_outline(z: f64, m: f64, alpha: f64, backlash: f64, x: f64, rot: f64) -> 
     Ok(Outline { pts, root_gap, pointed })
 }
 
-fn circle(cx: f64, cy: f64, r: f64) -> Result<Ring, String> {
+pub(crate) fn circle(cx: f64, cy: f64, r: f64) -> Result<Ring, String> {
     let n = 4.0 * (mx(48.0, mn(360.0, 2.0 * PI * r / 0.3)) / 4.0).ceil();
     let mut out: Ring = Vec::new();
     let mut i = 0.0;
@@ -216,7 +223,7 @@ fn circle(cx: f64, cy: f64, r: f64) -> Result<Ring, String> {
 }
 
 /// Bohrungs-Fläche und wie weit sie höchstens von der Mitte reicht
-fn bore_area(o: &Opts) -> Result<(Multi, f64), String> {
+pub(crate) fn bore_area(o: &Opts) -> Result<(Multi, f64), String> {
     let r = o.bore_d / 2.0;
     if o.bore == "none" || !(r > 0.0) {
         return Ok((Vec::new(), 0.0));
@@ -246,7 +253,7 @@ fn bore_area(o: &Opts) -> Result<(Multi, f64), String> {
 }
 
 /// Nutmaße wie `key` von boreArea im Fenster: Breite (höchstens 0,9 × Bohrung) und Nabentiefe t2; None ohne Nut
-fn bore_key(o: &Opts) -> Option<(f64, f64)> {
+pub(crate) fn bore_key(o: &Opts) -> Option<(f64, f64)> {
     let r = o.bore_d / 2.0;
     if o.bore != "key" || !(r > 0.0) {
         return None;
@@ -287,18 +294,18 @@ fn lighten_holes(area: Multi, rim0: f64, reach: f64, count: f64, m: f64) -> Resu
     Ok((clip(Op::Difference, &geoms)?, n))
 }
 
-struct Part {
-    area: Multi,
-    root_gap: f64,
+pub(crate) struct Part {
+    pub(crate) area: Multi,
+    pub(crate) root_gap: f64,
     pointed: bool,
     /// wirklich gesetzte Erleichterungslöcher
     holes: f64,
     z: f64,
     da: f64,
-    df: f64,
+    pub(crate) df: f64,
 }
 
-fn one_part(z: f64, x: f64, rot: f64, o: &Opts, bore: &Multi, reach: f64) -> Result<Part, String> {
+pub(crate) fn one_part(z: f64, x: f64, rot: f64, o: &Opts, bore: &Multi, reach: f64) -> Result<Part, String> {
     let dims = gear_dims(z, o.module, o.pressure_angle, x);
     let ol = gear_outline(z, o.module, o.pressure_angle, o.backlash, x, rot)?;
     let mut area: Multi = vec![vec![ol.pts]];
@@ -537,14 +544,14 @@ fn sprocket_area(p: f64, d1: f64, z: f64) -> Result<Multi, String> {
 }
 
 /// Bohrung abziehen, Erleichterungslöcher setzen – mit der Zahl der wirklich gesetzten Löcher
-fn finish_wheel(area: Multi, bore: &Multi, reach: f64, rim: f64, holes: f64, unit: f64) -> Result<(Multi, f64), String> {
+pub(crate) fn finish_wheel(area: Multi, bore: &Multi, reach: f64, rim: f64, holes: f64, unit: f64) -> Result<(Multi, f64), String> {
     let a = if bore.is_empty() { area } else { clip(Op::Difference, &[area, bore.clone()])? };
     lighten_holes(a, rim, reach, holes, unit)
 }
 
 // ---------- build in gearGen.ts ----------
 
-fn part_json(area: &Multi, at: XY) -> Value {
+pub(crate) fn part_json(area: &Multi, at: XY) -> Value {
     json!({ "area": area, "at": at })
 }
 
@@ -614,6 +621,9 @@ pub fn parts(a: &Value) -> Result<Value, String> {
 
 /// die Maße, Nut, Hinweise und Merker, aus denen das Fenster Info, Hinweise und Teilenamen macht
 pub fn build(o: &Opts) -> Result<Value, String> {
+    if matches!(o.kind.as_str(), "ring" | "planet") {
+        return crate::ringgear::build(o);
+    }
     let key_json = |k: Option<(f64, f64)>, out: &mut serde_json::Map<String, Value>| {
         if let Some((b, t2)) = k {
             out.insert("key".into(), json!({ "b": b, "t2": t2 }));

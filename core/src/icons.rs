@@ -52,6 +52,10 @@ pub const ICONS: &[(&str, &str)] = &[
     ("foldBox", r#"<path d="M5 10h14v10H5z"/><path d="M5 10L2.5 6h7L12 10l2.5-4h7L19 10"/><path d="M12 10v4"/>"#),
     ("divider", r#"<rect x="3.5" y="3.5" width="17" height="17" rx="2"/><path d="M9.3 3.5v17M14.7 3.5v17M3.5 12h17"/>"#),
     ("wingRibs", r#"<path d="M2.500 13c.5-3.500 4-6 8.500-6 4.500 0 8 3 10.500 6.500-5 1.500-19 2.500-19-.5z"/><circle cx="7" cy="11.500" r="1.800"/><path d="M11 7v4.500h2V7.200"/><circle cx="16" cy="11.800" r="1.100"/>"#),
+    ("pegWall", r#"<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7.5 6.500v3M12 6.500v3M16.500 6.500v3M7.500 14.500v3M16.500 14.500v3"/><path d="M12 13v4h3"/>"#),
+    ("ledSign", r#"<path d="M6 17v-7a6 6 0 0 1 12 0v7"/><rect x="3" y="17" width="18" height="4" rx="1"/><path d="M9.500 13.500V9.500l2.500 2.500 2.500-2.500v4"/>"#),
+    ("ringArt", r#"<path d="M12 2.500l8.200 4.750v9.500L12 21.500l-8.200-4.750v-9.500z"/><path d="M13.600 6.200l4.200 4.200-1.500 5.700-5.900 1.700-4.200-4.200 1.500-5.700z"/><circle cx="12" cy="12" r="2"/>"#),
+    ("soundArt", r#"<path d="M3 10.500v3M6.600 7.500v9M10.200 3.500v17M13.800 8v8M17.400 5.500v13M21 10v4"/>"#),
     ("joint", r#"<path d="M3 4h9v4H8v4h4v4H8v4H3z"/><path d="M21 4h-6v4h-5v4h5v4h-5v4h11z"/>"#),
     ("scale", r#"<rect x="2.5" y="8" width="19" height="8" rx="1.5"/><path d="M6.5 8v3M10.5 8v4.5M14.5 8v3M18.5 8v4.5"/>"#),
     ("hinge", r#"<rect x="3" y="5" width="18" height="14" rx="1.5"/><path d="M8 5v5.5M8 13.5V19M12 8v8M16 5v5.5M16 13.5V19"/>"#),
@@ -283,7 +287,7 @@ mod tests {
 
     #[test]
     fn table_is_complete_and_unique() {
-        assert_eq!(ICONS.len(), 245);
+        assert_eq!(ICONS.len(), 249);
         let mut names: Vec<&str> = ICONS.iter().map(|i| i.0).collect();
         names.sort();
         names.dedup();
@@ -293,6 +297,6 @@ mod tests {
         for (n, v) in ICONS {
             assert!(!v.is_empty() && v.starts_with('<') && v.ends_with('>'), "{n}");
         }
-        assert_eq!(all().as_object().unwrap().len(), 245);
+        assert_eq!(all().as_object().unwrap().len(), 249);
     }
 }

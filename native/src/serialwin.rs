@@ -190,7 +190,8 @@ fn keep_props(made: &mut [Value], from: &Value, gid: Option<&str>) {
 
 /// Formen eines QR- oder Strichcodes (code_shapes in qrshapes.rs), linke untere Ecke bei (x0, y0); None = passt nicht
 pub fn code_shapes(d: &Value, x0: f64, y0: f64, gid: &str, seed: &mut u64) -> Option<Vec<Value>> {
-    let bars = matches!(d.get("kind").and_then(Value::as_str), Some("code128" | "ean13"));
+    let kind = d.get("kind").and_then(Value::as_str).unwrap_or("qr");
+    let bars = crate::gens::qr::is_bars(kind);
     let n = |o: &Value, k: &str| o.get(k).and_then(Value::as_f64).unwrap_or(f64::NAN);
     let text = d.get("text").and_then(Value::as_str).unwrap_or("");
     let props = |s: &mut Value, source: &str| {
@@ -216,13 +217,13 @@ pub fn code_shapes(d: &Value, x0: f64, y0: f64, gid: &str, seed: &mut u64) -> Op
         return Some(out);
     }
     let ecc = d.get("ecc").and_then(Value::as_str).unwrap_or("M");
-    let code = crate::qrencode::encode_qr(text, ecc)?;
-    let size = code.size as f64;
+    let (dots, _) = crate::gens::qr::dots(kind, text, ecc)?;
+    let size = dots.len() as f64;
     let md = (n(d, "size") / size) * MM;
-    for lp in crate::qrencode::qr_outlines(&code.modules) {
+    for lp in crate::qrencode::qr_outlines(&dots) {
         let pts: Vec<Pt> = lp.iter().map(|q| Pt { x: x0 + q.x as f64 * md, y: y0 + (size - q.y as f64) * md }).collect();
         let mut s = crate::edit::polyline(seed, &pts, true, "on-line");
-        props(&mut s, "QR");
+        props(&mut s, if kind == "datamatrix" { "Data Matrix" } else { "QR" });
         out.push(s);
     }
     Some(out)

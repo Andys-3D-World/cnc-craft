@@ -44,8 +44,8 @@ const ORANGE: Color32 = theme::FLY_ORANGE;
 const PINK: Color32 = theme::FLY_PINK;
 const TEAL: Color32 = theme::FLY_TEAL;
 const GENERATORS: Board = &[
-    ("boxes", ORANGE, &["boxgen", "shapeBox", "foldBox", "birdhouse", "candyHolder", "shelf", "divider"]),
-    ("deco", PINK, &["nameGen", "ornament", "family", "letterTopper", "wordTiles", "wordArt", "birth", "shadowBox", "layerOrnament", "slotOrnament", "standee", "slatWall", "mandala", "puzzle", "keychain", "frame"]),
+    ("boxes", ORANGE, &["boxgen", "shapeBox", "foldBox", "birdhouse", "candyHolder", "shelf", "divider", "pegWall"]),
+    ("deco", PINK, &["nameGen", "ornament", "family", "letterTopper", "wordTiles", "wordArt", "birth", "shadowBox", "layerOrnament", "slotOrnament", "standee", "slatWall", "ledSign", "ringArt", "soundArt", "mandala", "puzzle", "keychain", "frame"]),
     ("tech", TEAL, &["gear", "hinge", "joint", "wingRibs", "scale", "vent", "holePatterns", "own", "qrCode", "label"]),
 ];
 const EXTRAS: Board = &[
