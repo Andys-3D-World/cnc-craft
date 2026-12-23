@@ -94,6 +94,8 @@ def scenes(lang):
         "standee": ([mode("laser"), {"open": "standee", "view3d": True}], {"CNC_NATIVE_SHOT_AFTER": "3"}),
         "ornament": ([mode("laser"), {"open": "layerOrnament", "view3d": True, "turn": [-0.3, 1.15]}], {"CNC_NATIVE_SHOT_AFTER": "3"}),
         "manual": (mill + [NONE, {"manual": "boxkit"}], {}),
+        "warp": ([mode("mill"), {"tool": "add_shapes", "args": {"shapes": [{"type": "text", "text": name, "x": 60, "y": 120, "height": 45, "bold": True}]}},
+                  {"open": "warp", "set": {"kind": "arc", "angle": 150}}], {"CNC_NATIVE_SHOT_AFTER": "3"}),
     }
 
 

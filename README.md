@@ -31,6 +31,7 @@ Runs on macOS, Windows and Linux. Written in Rust, drawn by the graphics card, w
   doors and drawers open with a click
 - **Parts and your own generators:** bolt circle, front panel, belt shape, spoked wheel, pipe clamp, arched window and
   more with sliders – each is a short template you can change, save and pass on as a file
+- Bend text and logos: circle arc, arch, wave, wedge, magnifier, swirl, into a shape or along a line – can be changed again later
 - Calculate in every number field (`100/3`) and give sizes a name
 - 3D models: repair, cut in two, join or subtract bodies, or turn them into slot-together ribs, stacked layers, wall pictures or papercraft
 - Import SVG, DXF, PDF, PLT and images (trace outlines, centerlines or every colour as its own shape), 3D models as STL, 3MF, OBJ and STEP – big files
@@ -46,10 +47,11 @@ Runs on macOS, Windows and Linux. Written in Rust, drawn by the graphics card, w
   designs only, never the machine. Switch and setup: Set up → Program
 
 **Router (CAM)**
-- Tool library like in Estlcam (end mills, ball, V-bits, chamfer, drills, thread mills …), Fusion 360 tool import,
+- Tool library like in Estlcam (end mills, ball, V-bits, chamfer, round-over bits, drills, thread mills …), sorted by material,
+  with a window of common bits and starting values, Fusion 360 tool import,
   material database with cutting data, tool wear compensation, tool coating
 - Outside / inside / on-line, pockets, adaptive clearing, finishing pass, ramp entry, holding tabs, onion skin, dogbones,
-  drilling, counterbores, chamfers, facing and spoilboard surfacing, V-carve & inlay, photo with a V-bit, flutes, surface patterns, raised lettering, mouldings, trochoidal contours, rest machining, thread milling
+  drilling, counterbores, chamfers, rounded edges, facing and spoilboard surfacing, V-carve & inlay, photo with a V-bit, flutes, surface patterns, raised lettering, mouldings, trochoidal contours, rest machining, thread milling
   (internal/external), several operations per shape
 - Two-sided milling: front, turn the workpiece over on dowel pins, back (2.5D and 3D models)
 - G-code files for GRBL, LinuxCNC, Mach3 and Mach4, in millimetres or inches; own G-code lines at the start, in between and at the end
@@ -82,7 +84,8 @@ Runs on macOS, Windows and Linux. Written in Rust, drawn by the graphics card, w
 - **Live material removal:** watch the stock being milled away with cutter, collet and spindle, laser burn marks
   and cuts, plasma kerf – also on the rotary axis, where the part turns; works live during the real job too
 - Collision warnings: rapid moves into material, shank or collet touching the stock – with the G-code line
-- G-code editor (also while a job runs), click a toolpath to jump to its line, resume a job from any line
+- G-code editor (also while a job runs), click a toolpath to jump to its line, resume a job from any line or tool change
+- Connection, jog, status and position on the same page
 
 **Machine control**
 - GRBL / grblHAL / FluidNC / Grbl_ESP32 (USB and Wi-Fi), Marlin, Ruida (CO₂), K40 (M2 Nano)

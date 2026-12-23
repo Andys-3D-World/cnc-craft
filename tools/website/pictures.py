@@ -20,7 +20,7 @@ NAMES = {
 }
 # cut-outs for "New in …": scene, name (with -de/-en if there is text in it), x, y, width in the raw picture
 CUTS = [("simulation", "sim-mill", 0, 215, 2070, False), ("cabinet", "cabinet", 1015, 135, 1800, True), ("standee", "standee", 1015, 135, 1800, True),
-        ("manual", "manual", 505, 325, 1870, True), ("nodes", "nodes", 680, 690, 1290, True), ("beds", "beds", 100, 380, 1990, True)]
+        ("manual", "manual", 505, 325, 1870, True), ("warp", "warp", 805, 322, 1270, True), ("nodes", "nodes", 680, 690, 1290, True), ("beds", "beds", 100, 380, 1990, True)]
 # 3D view of the generator windows: x, y, width (same shape as the website shows them, 640 x 420)
 STAGE = (1081, 240, 1660)
 STAGES = {"gear": (1081, 285, 1660), "shapebox": (1131, 246, 1560)}  # other window heights

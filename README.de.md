@@ -32,6 +32,7 @@ Läuft auf macOS, Windows und Linux. In Rust geschrieben, gezeichnet von der Gra
   echten Materialien, Deckel, Türen und Schubladen gehen per Klick auf
 - **Teile und eigene Generatoren:** Lochkreis, Frontplatte, Riemenform, Speichenrad, Rohrschelle, Bogenfenster und mehr
   mit Reglern – jedes ist eine kurze Vorlage, die du ändern, speichern und als Datei weitergeben kannst
+- Schrift und Logos biegen: Kreisbogen, Wölbung, Welle, Keil, Lupe, Strudel, in eine Form oder an eine Linie – später wieder änderbar
 - In jedem Zahlenfeld rechnen (`100/3`) und Maßen einen Namen geben
 - 3D-Modelle: reparieren, durchschneiden, Körper verbinden oder abziehen, oder daraus Steck-Rippen, gestapelte
   Schichten, Wandbilder oder Faltnetze machen
@@ -48,9 +49,10 @@ Läuft auf macOS, Windows und Linux. In Rust geschrieben, gezeichnet von der Gra
   nur Entwürfe, nie die Maschine. Schalter und Anleitung: Einrichten → Programm
 
 **Fräse (CAM)**
-- Werkzeug-Bibliothek wie in Estlcam (Schaft-, Kugel-, V-, Fasenfräser, Bohrer, Gewindefräser …), Import von
+- Werkzeug-Bibliothek wie in Estlcam (Schaft-, Kugel-, V-, Fasen-, Abrundfräser, Bohrer, Gewindefräser …), nach Material sortiert,
+  mit einem Fenster für gängige Fräser mit Startwerten, Import von
   Fusion-360-Werkzeugen, Material-Datenbank mit Schnittdaten, Verschleiß-Ausgleich, Beschichtung
-- Außen / Innen / Auf der Linie, Taschen, adaptives Räumen, Schlichtgang, Rampe, Haltestege, Zwiebelhaut, Dogbones, Bohren, Stufenbohrung, Fasen,
+- Außen / Innen / Auf der Linie, Taschen, adaptives Räumen, Schlichtgang, Rampe, Haltestege, Zwiebelhaut, Dogbones, Bohren, Stufenbohrung, Fasen, runde Kanten,
   Planfräsen und Opferplatte planen, V-Carve & Inlay, Foto mit V-Stichel, Flöten, Flächenmuster, erhabene Schrift, Profilleisten, trochoidale Konturen, Restmaterial, Gewindefräsen (innen/außen), mehrere
   Bearbeitungen pro Form
 - Zweiseitig fräsen: Vorderseite, Werkstück auf Passstiften wenden, Rückseite (2,5D und 3D-Modelle)
@@ -87,7 +89,8 @@ Läuft auf macOS, Windows und Linux. In Rust geschrieben, gezeichnet von der Gra
   Brandspuren und Schnitte vom Laser, Schnittspalt vom Plasma; auch auf der Drehachse, wo sich das Teil dreht;
   läuft auch live beim echten Job mit
 - Kollisions-Warnungen: Eilgang ins Material, Schaft oder Spannmutter am Material – mit G-Code-Zeile
-- G-Code-Editor (auch während der Job läuft), Bahn anklicken springt zur Zeile, Job ab beliebiger Zeile fortsetzen
+- G-Code-Editor (auch während der Job läuft), Bahn anklicken springt zur Zeile, Job ab beliebiger Zeile oder ab einem Werkzeugwechsel fortsetzen
+- Verbindung, manuelle Fahrt, Status und Position auf derselben Seite
 
 **Maschinensteuerung**
 - GRBL / grblHAL / FluidNC / Grbl_ESP32 (USB und WLAN), Marlin, Ruida (CO₂), K40 (M2 Nano)

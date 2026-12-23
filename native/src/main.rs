@@ -1105,6 +1105,9 @@ fn program_icon(exe: &std::path::Path) -> egui::IconData {
 
 fn window_look(v: egui::ViewportBuilder) -> egui::ViewportBuilder {
     let v = v.with_icon(program_icon(&std::env::current_exe().unwrap_or_default()));
+    // Bilder für Webseite und README (tools/website/shots.py): immer auf dem Hauptbildschirm, sonst hängt ihre Größe davon ab,
+    // auf welchem Bildschirm sich das Fenster gerade öffnet
+    let v = if std::env::var_os("CNC_NATIVE_SHOT").is_some() { v.with_position([40.0, 40.0]) } else { v };
     // Linux: so findet der Schreibtisch den Menü-Eintrag zum Fenster (StartupWMClass im Paket) und damit das Symbol
     if cfg!(target_os = "linux") { v.with_app_id(updater::flatpak().unwrap_or_else(|| "cnc-craft".into())) } else { v }
 }

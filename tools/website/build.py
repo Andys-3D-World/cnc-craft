@@ -33,11 +33,11 @@ T = {
    ("🧩", "32 generators", "Ready-made projects in one click: 34 kinds of boxes with finger joints – from a cabinet with drawers and doors to a treasure chest –, standing decorations and layered ornaments for every occasion, photo frames, gears, living hinges, wood joints, shelves, slat walls, puzzles, names, birdhouses, mandalas, word tiles, vent grilles, QR codes and more. With a 3D view in real materials: lids, doors and drawers open with a click."),
    ("🦕", "Kits from 3D models", "Turn an STL into slot-together ribs, stacked layers, a wall picture or papercraft to cut out and fold."),
    ("📤", "Export", "Save your drawing as SVG (with Inkscape layers), DXF, PDF or PLT – the whole drawing or just the selection."),
-   ("✂️", "Shape tools", "Combine, subtract and split shapes, round corners, pattern fill, dimensions that stay attached and a right-click menu on the canvas."),
+   ("✂️", "Shape tools", "Combine, subtract and split shapes, bend text and logos, round corners, pattern fill, dimensions that stay attached and a right-click menu on the canvas."),
    ("🗂️", "Several beds", "One project, many beds – like in a slicer. Each bed can have its own machine type: laser, router, plasma, lathe or plotter."),
    ("📐", "Like in CAD", "Type exact sizes while drawing, command line, snap points and sketch constraints, simple 3D bodies – and a drawing area in 3D."),
    ("🔗", "Node graph", "Connect ready-made blocks to a workflow you can use again and again, with templates to start from."),
-   ("🛠️", "CAM for CNC routers", "Outside, inside, pocket, adaptive clearing, V-carve &amp; inlay, holding tabs, onion skin, dogbones, two-sided milling, drilling and thread milling with a tool library."),
+   ("🛠️", "CAM for CNC routers", "Outside, inside, pocket, adaptive clearing, V-carve &amp; inlay, holding tabs, onion skin, dogbones, rounded edges, two-sided milling, drilling and thread milling, with a tool library sorted by material."),
    ("🧊", "3D milling", "Rough and finish 3D models from STL, tool change with tool length measurement, probing and height map."),
    ("🌀", "Rotary axis", "Laser and router on round parts: engrave tumblers, mill contours and pockets around a cylinder, or a 3D model all around or from several sides."),
    ("🔦", "Laser layers", "Fill, line and cut with their own power and speed, lead-ins for cuts – like layers in LightBurn."),
@@ -55,8 +55,8 @@ T = {
    ("🤖", "AI access – optional", "Claude can draw in the running program: shapes, generators, node graphs. Designs only, never the machine, and off until you switch it on."),
    ("🔒", "Private", "No telemetry, no account, no cloud. Your drawings stay on your computer – only the AI access, if you switch it on, passes drawings on."),
    ("🔄", "Updates in the app", "One click to update – signed updates straight from GitHub.")],
-  nh="New in 0.6", nl='Since 0.6 CNC Craft is a program of its own: written in Rust and drawn by the graphics card, without a web view. 0.6.7 brings files on the SD card in the board, a check of every job before the start, drawing layers, reliefs from several parts, tracing pictures in colour, a slat wall, milling and laser in one job, a manual with pictures, the optional AI access, a Flatpak for Linux, many new box types and a more reliable Stop on Marlin and Ruida. It is a beta: a plasma cutter and a router on a Mac were tried for real, everything else on a machine only against simulated boards. Please test without a workpiece first. Older versions are under <a href="' + GH + '/releases">Releases</a>.',
-  news=[("new/cabinet-en.jpg", "Cabinet kit: drawers and doors open with a click"), ("new/standee-en.jpg", "Standing decorations with your own names"),
+  nh="New in 0.6", nl='Since 0.6 CNC Craft is a program of its own: written in Rust and drawn by the graphics card, without a web view. 0.6.8 brings bent text and logos, round-over bits with an operation that rounds edges, milling cutters sorted by material with a window of common bits, more careful feeds for thin cutters, and a simulation page that jumps from tool to tool and controls the machine. It is a beta: a plasma cutter and a router on a Mac were tried for real, everything else on a machine only against simulated boards. Please test without a workpiece first. Older versions are under <a href="' + GH + '/releases">Releases</a>.',
+  news=[("new/cabinet-en.jpg", "Cabinet kit: drawers and doors open with a click"), ("new/warp-en.jpg", "Bend text and logos, or pull them into a shape"),
         ("new/manual-en.jpg", "The manual inside the program"), ("new/sim-mill.jpg", "Simulation: the machine moves and the material is milled away"),
         ("new/nodes-en.jpg", "Node graph for reusable workflows"), ("new/beds-en.jpg", "Each bed with its own machine type")],
   gall="Some of the generators",
@@ -126,11 +126,11 @@ T = {
    ("🧩", "32 Generatoren", "Fertige Projekte mit einem Klick: 34 Arten von Kisten mit Fingerzinken – vom Schrank mit Schubladen und Türen bis zur Schatzkiste –, Deko-Aufsteller und Schicht-Anhänger für jeden Anlass, Bilderrahmen, Zahnräder, Biegescharniere, Holzverbindungen, Regale, Lamellen-Wände, Puzzles, Namen, Vogelhäuser, Mandalas, Wort-Kacheln, Lüftungsgitter, QR-Codes und mehr. Mit 3D-Ansicht in echten Materialien: Deckel, Türen und Schubladen gehen per Klick auf."),
    ("🦕", "Bausätze aus 3D-Modellen", "Aus einer STL-Datei werden Steck-Rippen, gestapelte Schichten, ein Wandbild oder ein Faltnetz zum Ausschneiden und Falten."),
    ("📤", "Exportieren", "Zeichnung als SVG (mit Inkscape-Ebenen), DXF, PDF oder PLT speichern – alles oder nur die Auswahl."),
-   ("✂️", "Form-Werkzeuge", "Formen verbinden, abziehen und zerschneiden, Ecken abrunden, Musterfüllung, Maße, die mitwandern, und ein Rechtsklick-Menü auf der Arbeitsfläche."),
+   ("✂️", "Form-Werkzeuge", "Formen verbinden, abziehen und zerschneiden, Schrift und Logos biegen, Ecken abrunden, Musterfüllung, Maße, die mitwandern, und ein Rechtsklick-Menü auf der Arbeitsfläche."),
    ("🗂️", "Mehrere Betten", "Ein Projekt, viele Betten – wie im Slicer. Jedes Bett kann seine eigene Maschinenart haben: Laser, Fräse, Plasma, Drehbank oder Plotter."),
    ("📐", "Wie im CAD", "Genaue Maße beim Zeichnen eintippen, Befehlszeile, Fangpunkte und Skizzen-Bedingungen, einfache 3D-Körper – und eine Zeichenfläche in 3D."),
    ("🔗", "Knoten-Editor", "Fertige Bausteine zu einem Ablauf verbinden, den du immer wieder benutzen kannst – mit Vorlagen zum Anfangen."),
-   ("🛠️", "CAM für CNC-Fräsen", "Außen, innen, Tasche, adaptives Räumen, V-Carve &amp; Inlay, Haltestege, Zwiebelhaut, Dogbones, zweiseitig fräsen, Bohren und Gewindefräsen mit Werkzeug-Bibliothek."),
+   ("🛠️", "CAM für CNC-Fräsen", "Außen, innen, Tasche, adaptives Räumen, V-Carve &amp; Inlay, Haltestege, Zwiebelhaut, Dogbones, runde Kanten, zweiseitig fräsen, Bohren und Gewindefräsen, mit einer Werkzeug-Bibliothek nach Material."),
    ("🧊", "3D-Fräsen", "3D-Modelle aus STL schruppen und schlichten, Werkzeugwechsel mit Längenmessung, Antasten und Höhenkarte."),
    ("🌀", "Drehachse", "Laser und Fräse auf runden Teilen: Becher gravieren, Konturen und Taschen rund um einen Zylinder fräsen oder ein 3D-Modell rundherum bzw. von mehreren Seiten."),
    ("🔦", "Laser-Ebenen", "Füllen, Linie und Schneiden mit eigener Leistung und Geschwindigkeit, Freischnitt – wie Ebenen in LightBurn."),
@@ -148,8 +148,8 @@ T = {
    ("🤖", "KI-Zugriff – wenn du willst", "Claude kann im laufenden Programm zeichnen: Formen, Generatoren, Knoten-Abläufe. Nur Entwürfe, nie die Maschine, und aus, bis du ihn einschaltest."),
    ("🔒", "Privat", "Keine Telemetrie, kein Konto, keine Cloud. Deine Zeichnungen bleiben auf deinem Rechner – nur der KI-Zugriff gibt Zeichnungen weiter, wenn du ihn einschaltest."),
    ("🔄", "Updates im Programm", "Ein Klick zum Aktualisieren – unterschriebene Updates direkt von GitHub.")],
-  nh="Neu in 0.6", nl='Seit 0.6 ist CNC Craft ein eigenes Programm: in Rust geschrieben und von der Grafikkarte gezeichnet, ohne Web-Ansicht. 0.6.7 bringt Dateien auf der SD-Karte im Board, eine Prüfung jedes Auftrags vor dem Start, Zeichen-Ebenen, Reliefs aus mehreren Teilen, Bilder in Farbe nachzeichnen, eine Lamellen-Wand, Fräsen und Lasern in einem Auftrag, ein Handbuch mit Bildern, den KI-Zugriff zum Einschalten, ein Flatpak für Linux, viele neue Kistenarten und einen zuverlässigeren Stopp bei Marlin und Ruida. Es ist eine Beta: An echten Maschinen ausprobiert sind ein Plasmaschneider und eine Fräse am Mac, alles andere nur an simulierten Boards. Bitte zuerst ohne Werkstück testen. Ältere Versionen gibt es unter <a href="' + GH + '/releases">Releases</a>.',
-  news=[("new/cabinet-de.jpg", "Schrank-Baukasten: Schubladen und Türen gehen per Klick auf"), ("new/standee-de.jpg", "Deko-Aufsteller mit eigenen Namen"),
+  nh="Neu in 0.6", nl='Seit 0.6 ist CNC Craft ein eigenes Programm: in Rust geschrieben und von der Grafikkarte gezeichnet, ohne Web-Ansicht. 0.6.8 bringt gebogene Schrift und Logos, Abrundfräser mit einer Bearbeitung für runde Kanten, Fräser nach Material sortiert mit einem Fenster für gängige Fräser, vorsichtigere Vorschübe für dünne Fräser und eine Simulationsseite, die von Werkzeug zu Werkzeug springt und die Maschine steuert. Es ist eine Beta: An echten Maschinen ausprobiert sind ein Plasmaschneider und eine Fräse am Mac, alles andere nur an simulierten Boards. Bitte zuerst ohne Werkstück testen. Ältere Versionen gibt es unter <a href="' + GH + '/releases">Releases</a>.',
+  news=[("new/cabinet-de.jpg", "Schrank-Baukasten: Schubladen und Türen gehen per Klick auf"), ("new/warp-de.jpg", "Schrift und Logos biegen oder in eine Form ziehen"),
         ("new/manual-de.jpg", "Das Handbuch im Programm"), ("new/sim-mill.jpg", "Simulation: die Maschine fährt und fräst das Material weg"),
         ("new/nodes-de.jpg", "Knoten-Editor für wiederverwendbare Abläufe"), ("new/beds-de.jpg", "Jedes Bett mit eigener Maschinenart")],
   gall="Einige der Generatoren",
@@ -292,7 +292,7 @@ def page(lang):
       <a id="dl-main" class="btn primary" href="#download" data-mac="{t["dlmac"]}" data-win="{t["dlwin"]}" data-linux="{t["dllinux"]}">⬇ <span>{t["dl"]}</span></a>
       <a class="btn" href="{GH}">{t["gh"]}</a>
     </div>
-    <div class="dl-note">{t["note"]} <span data-version>0.6.7</span> <span id="dl-os-note" data-mac="{t["notemac"]}" data-win="{t["notewin"]}" data-linux="{t["notelinux"]}"></span></div>
+    <div class="dl-note">{t["note"]} <span data-version>0.6.8</span> <span id="dl-os-note" data-mac="{t["notemac"]}" data-win="{t["notewin"]}" data-linux="{t["notelinux"]}"></span></div>
     {pic(first[0], t["heroalt"], "(max-width: 1072px) calc(100vw - 32px), 1040px", ' class="hero-shot" fetchpriority="high"')}
   </div>
 </div>
