@@ -863,6 +863,10 @@ impl App {
                             calc_apply = Some((key.clone(), crate::jsmath::js_num(nv)));
                         }
                     }
+                    ui.add_space(7.0);
+                    if look::button(ui, &format!("📐 {}", tx.t("sqr.title")), false, false, true).on_hover_text(tx.t("tip.cmd.squareCheck")).clicked() {
+                        act = Some("square");
+                    }
                 });
             });
             for g in v.groups() {
@@ -896,6 +900,7 @@ impl App {
         }
         match act {
             Some("read") => self.sp_read(),
+            Some("square") => self.square_open(),
             Some("write") => {
                 if !self.sp_free() {
                     self.log(self.tx.t("m.why.job running"));

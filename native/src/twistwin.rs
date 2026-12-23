@@ -128,6 +128,8 @@ pub enum Act {
     Stl,
     /// Drehachse einschalten, Rundstab so dick wie der Stab
     Axis,
+    /// den Rundstab erst aus einem Kantholz fräsen (roundwin.rs)
+    Round,
 }
 
 pub struct TwistWin {
@@ -210,6 +212,9 @@ impl TwistWin {
                 if crate::pagelook::button(ui, &tx.t("twr.stl"), false, false, true).clicked() {
                     act = Act::Stl;
                 }
+                if crate::pagelook::button(ui, &tx.t("twr.round"), false, false, true).on_hover_text(tx.t("twr.roundTip")).clicked() {
+                    act = Act::Round;
+                }
                 if !ax.on && crate::pagelook::button(ui, &tx.t("twr.axisOn"), false, false, true).on_hover_text(tx.t("twr.axisOnTip")).clicked() {
                     act = Act::Axis;
                 }
@@ -278,6 +283,12 @@ impl App {
                 let patch = json!({ "on": true, "shape": "round", "diameter": r.d0.max(r.d1) });
                 crate::rpjob::rotary_set(&mut v, patch.as_object().expect("object"));
                 crate::rpanel::store_keys(self, &[("cnc_craft_rotary", v.to_string())]);
+            }
+            Act::Round => {
+                self.round_open(Some([r.d0.max(r.d1), r.len]));
+                if self.ex.round.is_some() {
+                    return;
+                }
             }
             Act::None => {}
         }

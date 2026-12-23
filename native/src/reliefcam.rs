@@ -574,7 +574,11 @@ fn gc_job(c: &Cam, tools: &[Value], name: &str, g: &GcCtx, tx: &Texts, ex: &Extr
 /// über M8. Err = keine Antwort
 pub fn gcode_ex(paths: &[gcode3d::Path], c: &Cam, tools: &[Value], name: &str, g: &GcCtx, tx: &Texts, ex: &Extra) -> Result<String, String> {
     let job = gc_job(c, tools, name, g, tx, ex).map_err(|_| "cam3d_gcode: no answer from Rust (WebAssembly)".to_string())?;
-    let text = gcode3d::gcode(paths, &job);
+    Ok(with_own(gcode3d::gcode(paths, &job), g, tx))
+}
+
+/// Eigene Zeilen am Anfang und Ende, Umrichter über M8 und Wartezeit nach dem Spindelstart einsetzen
+pub fn with_own(text: String, g: &GcCtx, tx: &Texts) -> String {
     // withOwnLines(…, "mill", notes, millSpindle): eigene Zeilen nur, wenn sie brauchbar sind
     let notes = [format!("({})", jobtext::ascii(&tx.raw("gc.own"))), format!("({})", jobtext::ascii(&tx.raw("gc.ownEnd")))];
     let own = g.own.filter(|r| !r.is_empty()).and_then(|raw| match gcodelines::stored(raw, "mill") {
@@ -586,12 +590,12 @@ pub fn gcode_ex(paths: &[gcode3d::Path], c: &Cam, tools: &[Value], name: &str, g
     });
     let spindle = g.mill_spindle.filter(|r| !r.is_empty()).map(|raw| json!({ "raw": raw, "on": tx.raw("gc.vfdOn"), "off": tx.raw("gc.vfdOff"), "spinUp": tx.raw("gc.spinUp") }));
     if own.is_none() && spindle.is_none() {
-        return Ok(text);
+        return text;
     }
     let steps = js_roundtrip(json!({ "own": own.map(|o| json!(o)).unwrap_or(Value::Null), "spindle": spindle.unwrap_or(Value::Null) }));
     match serde_json::from_value::<gcodefinish::Steps>(steps) {
-        Ok(s) => Ok(gcodefinish::finish(text.clone(), &s).get("gcode").and_then(Value::as_str).map(String::from).unwrap_or(text)),
-        Err(_) => Ok(text),
+        Ok(s) => gcodefinish::finish(text.clone(), &s).get("gcode").and_then(Value::as_str).map(String::from).unwrap_or(text),
+        Err(_) => text,
     }
 }
 

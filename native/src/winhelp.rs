@@ -116,7 +116,7 @@ fn table() -> HashMap<Id, &'static str> {
     let mut m: HashMap<Id, &'static str> = WINDOWS.iter().map(|(w, p)| (Id::unique(*w), *p)).collect();
     m.extend(EDIT.iter().map(|(k, p)| (Id::unique(("edwin", *k)), *p)));
     m.extend(EDIT2.iter().map(|(k, p)| (Id::unique(("edwin2", *k)), *p)));
-    let keys = crate::gens::all().into_iter().map(|g| g.key()).chain(["gear", "twistRod"]);
+    let keys = crate::gens::all().into_iter().map(|g| g.key()).chain(["gear", "twistRod", "roundBar", "squareCheck"]);
     m.extend(keys.filter_map(|k| gen_page(k).map(|p| (Id::unique(("gen", k)), p))));
     m
 }

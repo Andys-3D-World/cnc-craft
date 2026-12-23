@@ -574,6 +574,14 @@ mod standee;
 #[path = "../../core/src/twistrod.rs"]
 mod twistrod;
 mod twistwin;
+// Kantholz rund fräsen: aus einer eckigen Leiste wird an der Drehachse ein Rundstab, Fenster roundwin.rs
+#[path = "../../core/src/roundbar.rs"]
+mod roundbar;
+mod roundwin;
+// rechter Winkel: drei gemessene Abstände → wie schief X zu Y steht, Fenster squarewin.rs
+#[path = "../../core/src/squareness.rs"]
+mod squareness;
+mod squarewin;
 // Lamellen-Wand (Wandverkleidung aus geformten Lamellen auf einer Rückwand)
 #[path = "../../core/src/slatwall.rs"]
 mod slatwall;

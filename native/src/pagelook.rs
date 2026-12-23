@@ -675,6 +675,10 @@ impl App {
             "cam3d" => self.look_cam3d(b),
             // gedrehter Stab; „mill“ = im 3D-Fräsen gerechnet
             "twist" => self.look_twist(b),
+            // Kantholz rund fräsen; Zahl = nach so vielen Durchgängen, „along“, „sim“
+            "round" => self.look_round(b),
+            // rechten Winkel prüfen: „back“, „front“, „ok“ = Beispiel-Messungen
+            "square" => self.look_square(b),
             // Ansicht für Touch-Bildschirme (touchwin.rs)
             "touch" => self.look_touch(),
             // Fenster eines Befehls (nur Öffnen; verbunden ist beim Start nichts)
