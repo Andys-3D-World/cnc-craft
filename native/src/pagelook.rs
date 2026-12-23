@@ -681,6 +681,8 @@ impl App {
             "square" => self.look_square(b),
             // Teil liegt schief: Zahl = Hundertstel Grad, „tab150“ = nur der Hinweis im Reiter Maschine
             "turn" => self.look_turn(b),
+            // Spindel warmlaufen lassen; Zahl = läuft seit so vielen Sekunden
+            "warm" => self.look_warm(b),
             // Wartung und Laufzeiten mit Beispielwerten: „0“–„2“ = Reiter
             "upkeep" => self.look_upkeep(b),
             // Ansicht für Touch-Bildschirme (touchwin.rs)

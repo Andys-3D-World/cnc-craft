@@ -378,6 +378,17 @@ impl App {
         off_lines(self.b3.sp.mill.m8)
     }
 
+    /// M3 oder M4 (nach „Drehrichtung umkehren“) und ob der Umrichter an M8 hängt, für das Warmlaufen
+    pub(crate) fn sp_code(&mut self) -> (String, bool) {
+        self.sp_load();
+        self.b3.sp.sp_on = self.b3.sp.dir;
+        (crate::rules::spindle_code(self.b3.sp.dir, self.b3.sp.invert).to_string(), self.via_m8())
+    }
+    /// ein Ablauf hat sie ausgeschaltet
+    pub(crate) fn sp_forget(&mut self) {
+        self.b3.sp.sp_on = "";
+    }
+
     fn spindle_running(&self) -> bool {
         match self.acc() {
             Some(a) if self.grbl() => a.contains('S') || a.contains('C'),
@@ -475,6 +486,10 @@ impl App {
         if !self.link.connected() {
             self.log(self.tx.t("conn.connectFirst"));
             return;
+        }
+        // läuft sie gerade warm: der Ablauf schaltet sie aus und hört auf
+        if self.probe.warm_live().is_some() {
+            return self.warm_cancel();
         }
         if self.link.has_job() {
             if self.paused_grbl() {
@@ -723,6 +738,7 @@ impl App {
             self.nut_rows(ui);
         }
         let can_now = conn && (self.can_command() || self.paused_grbl());
+        let can_off = can_now || (conn && self.probe.warm_live().is_some());
         let mut on = false;
         let mut off = false;
         ui.horizontal(|ui| {
@@ -730,13 +746,16 @@ impl App {
             let bw = (w - 4.0) / 2.0;
             let (a, b) = (self.tx.t("sp.on"), self.tx.t("sp.offBtn"));
             on = theme::text_button(ui, &mut self.icons, Btn::Primary, Slot::Flow(vec2(bw, 26.0)), Some("play"), &a, can_now).on_hover_text(self.tx.t("sp.onTip")).clicked();
-            off = crate::press::now(&rpsect::stop_button(ui, &mut self.icons, vec2(bw, 26.0), &b, can_now).on_hover_text(self.tx.t("sp.offTip")));
+            off = crate::press::now(&rpsect::stop_button(ui, &mut self.icons, vec2(bw, 26.0), &b, can_off).on_hover_text(self.tx.t("sp.offTip")));
         });
         if on {
             self.sp_on_click();
         }
         if off {
             self.sp_off_click();
+        }
+        if mode == "mill" {
+            self.warm_row(ui);
         }
         rpsect::rule(ui);
     }

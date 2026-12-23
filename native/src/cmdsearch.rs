@@ -20,7 +20,7 @@ pub const CMDS: &[&str] = &[
     "alignBottom", "distributeH", "distributeV", "zoomFit", "extrude", "boxgen", "shapeBox", "foldBox", "birdhouse", "candyHolder", "shelf", "divider", "nameGen",
     "ornament", "family", "letterTopper", "wordTiles", "birth", "shadowBox", "layerOrnament", "slotOrnament", "standee", "slatWall", "mandala", "puzzle", "keychain", "frame", "gear", "hinge", "joint",
     "scale", "vent", "holePatterns", "own", "qrCode", "label", "nest", "panelPlan", "strips", "surface", "shapeLib", "serial", "dimNames", "nodeGraph", "printCut", "photoScan", "samplePics", "fontTest", "texture", "surfPattern", "ridge",
-    "moulding", "twistRod", "roundBar", "materialTest", "testCard", "squareCheck", "partTurn", "upkeep", "view3d", "stlExport",
+    "moulding", "twistRod", "roundBar", "materialTest", "testCard", "squareCheck", "partTurn", "spindleWarm", "upkeep", "view3d", "stlExport",
 ];
 /// Wichtige Knöpfe außerhalb der Leisten (EXTRAS in cmdkw.rs): Aktion, Text
 pub const EXTRAS: [(&str, &str); 16] = [

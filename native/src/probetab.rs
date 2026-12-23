@@ -44,6 +44,8 @@ pub enum Act {
     MapClear,
     /// auffällige Punkte aus den Nachbarn berechnen (fährt nichts, nur die Frage davor)
     MapFill,
+    /// Spindel warmlaufen lassen (warmwin.rs): fährt nicht, sperrt aber alles andere
+    Warm(crate::warmwin::Run),
 }
 
 impl Act {
@@ -108,6 +110,9 @@ pub struct ProbeUi {
     lathe_z: String,
     /// Höhenkarte: „Abtasten stoppen“ gedrückt (vor dem nächsten Punkt Schluss)
     pub(crate) map_cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// Stand beim Warmlaufen der Spindel; für Bilder ein Beispiel
+    warm: crate::warmwin::Shared,
+    warm_look: Option<(Vec<(f64, f64)>, Instant)>,
 }
 
 impl Default for ProbeUi {
@@ -134,6 +139,8 @@ impl Default for ProbeUi {
             lathe_x: String::new(),
             lathe_z: "0".into(),
             map_cancel: Default::default(),
+            warm: Default::default(),
+            warm_look: None,
         }
     }
 }
@@ -206,6 +213,20 @@ impl ProbeUi {
     /// läuft gerade etwas (oder wird es vorbereitet)?
     pub fn busy(&self) -> bool {
         self.running.is_some() || self.reading.is_some()
+    }
+    /// Spindel läuft gerade warm: Stufen, laufende Stufe und seit wann
+    pub(crate) fn warm_live(&self) -> Option<crate::warmwin::LiveView> {
+        if let Some((plan, t)) = &self.warm_look {
+            return Some((plan.clone(), Some((1, *t))));
+        }
+        match &self.running.as_ref()?.act {
+            Act::Warm(r) => Some((r.plan.clone(), self.warm.lock().ok().and_then(|l| l.at()))),
+            _ => None,
+        }
+    }
+    /// nur für Bilder: läuft seit `s` Sekunden in der zweiten Stufe
+    pub(crate) fn look_warm(&mut self, plan: Vec<(f64, f64)>, s: u64) {
+        self.warm_look = Instant::now().checked_sub(Duration::from_secs(s)).map(|t| (plan, t));
     }
     /// wie `busy`, aber ohne den stillen Abgleich des Koordinatensystems (er fährt nichts; der Start wartet selbst darauf)
     pub fn moving(&self) -> bool {
@@ -297,6 +318,9 @@ impl App {
                 Ok(Out::Done(ok)) => {
                     if r.act == Act::WcsSync {
                         self.probe.wcs_failed = if ok { 0 } else { self.probe.wcs_failed + 1 };
+                    }
+                    if matches!(r.act, Act::Warm(_)) {
+                        self.warm_done(ok);
                     }
                     if r.act == Act::ZeroHome {
                         self.log(self.tx.t(if ok { "m.zeroHomeDone" } else { "m.zeroHomeFail" }));
@@ -439,7 +463,9 @@ impl App {
 
     /// Ablauf im eigenen Faden starten
     fn probe_spawn(&mut self, act: Act, ctx: &egui::Context) {
-        let Some(m) = self.link.handle() else {
+        // Warmlaufen geht auch mit Marlin, alles andere braucht die Echtzeit-Befehle von GRBL
+        let m = if matches!(act, Act::Warm(_)) { self.link.any_handle() } else { self.link.handle().map(crate::protos::Conn::Grbl) };
+        let Some(m) = m else {
             self.log(self.tx.t("conn.connectFirst"));
             return;
         };
@@ -469,6 +495,8 @@ impl App {
         let a = act.clone();
         let cancel = self.probe.map_cancel.clone();
         cancel.store(false, Ordering::SeqCst);
+        let live = crate::warmwin::Shared::default();
+        self.probe.warm = live.clone();
         if act == Act::ZeroHome {
             self.link.note_home();
         }
@@ -509,6 +537,7 @@ impl App {
                     Out::Done(probeio::wcs_sync(&io, &locked))
                 }
                 Act::MapClear | Act::MapFill => Out::Done(true),
+                Act::Warm(r) => Out::Done(crate::warmwin::sequence(&io, &r, &live, &|| cancel.load(Ordering::SeqCst))),
                 Act::Lathe(axis, val) => {
                     let a = io.send_and_wait(&format!("G21 G10 L20 P0 {axis}{}", to_fixed(val, 3)), 4000.0, true);
                     io.log(if a.ok { io.tx.tv("lathe.zeroDone", &[("a", axis.to_string()), ("v", to_fixed(val, 3))]) } else { io.tx.t("lathe.zeroFailed") });
@@ -517,6 +546,11 @@ impl App {
             }
         });
         self.probe.running = Some(Running { act, rx, h });
+    }
+
+    pub(crate) fn warm_spawn(&mut self, r: crate::warmwin::Run, ctx: &egui::Context) {
+        self.link.note_tool(true);
+        self.probe_spawn(Act::Warm(r), ctx);
     }
 
     /// Frage vor dem Fahren (confirm() der App)

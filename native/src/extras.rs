@@ -5,7 +5,7 @@ use crate::{facewin, nameswin, pcwin, serialwin, shapelibwin, stripswin, App};
 use eframe::egui;
 
 /// Einträge der Extras-Tafel, die hier (nicht über `gens`) bedienbar sind
-pub const WORKS: &[&str] = &["reliefMix", "shapeLib", "surface", "strips", "dimNames", "serial", "printCut", "nest", "panelPlan", "texture", "ridge", "moulding", "twistRod", "roundBar", "squareCheck", "partTurn", "upkeep", "fontTest", "nodeGraph", "photoScan", "surfPattern", "samplePics"];
+pub const WORKS: &[&str] = &["reliefMix", "shapeLib", "surface", "strips", "dimNames", "serial", "printCut", "nest", "panelPlan", "texture", "ridge", "moulding", "twistRod", "roundBar", "squareCheck", "partTurn", "spindleWarm", "upkeep", "fontTest", "nodeGraph", "photoScan", "surfPattern", "samplePics"];
 
 /// Zustand der Fenster
 #[derive(Default)]
@@ -28,6 +28,7 @@ pub struct ExWin {
     pub(crate) round: Option<crate::roundwin::RoundWin>,
     pub(crate) square: Option<crate::squarewin::SquareWin>,
     pub(crate) turn: Option<crate::turnwin::TurnWin>,
+    pub(crate) warm: Option<crate::warmwin::WarmWin>,
 }
 
 impl App {
@@ -92,6 +93,7 @@ impl App {
             "squareCheck" => self.square_open(),
             // Teil liegt schief: Winkel messen, der Auftrag wird mitgedreht (turnwin.rs)
             "partTurn" => self.turn_open(),
+            "spindleWarm" => self.warm_open(),
             // Betriebsstunden, Wartung, Auftragsliste (upkeepwin.rs)
             "upkeep" => self.upkeep_open(),
             // Knoten-Editor (ng_open in ngw.rs)
@@ -142,6 +144,7 @@ impl App {
         self.round_window(ctx);
         self.square_window(ctx);
         self.turn_window(ctx);
+        self.warm_window(ctx);
         self.upkeep_window(ctx);
         self.tex_window(ctx);
         self.surf_window(ctx);

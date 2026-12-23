@@ -81,12 +81,12 @@ fn now() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 /// heute, in Ortszeit (Tage seit 1970)
-fn today() -> i64 {
+pub(crate) fn today() -> i64 {
     let s = now() as i64;
     (s + crate::chrome::local_offset(s)).div_euclid(86400)
 }
 /// Tag ohne Uhrzeit, in der Schreibweise der Sprache
-fn day_text(lang: &str, day: i64) -> String {
+pub(crate) fn day_text(lang: &str, day: i64) -> String {
     let t = crate::startpage::date_text(day.max(0) as u64 * 86400);
     let n = |a: usize, b: usize| t.get(a..b).and_then(|x| x.parse::<u32>().ok()).unwrap_or(1);
     let s = crate::chrome::medium_date(lang, n(0, 4) as i64, n(5, 7), n(8, 10), 0, 0);
@@ -337,6 +337,12 @@ impl App {
         }
         self.upkeep.due = Some((key, out.clone()));
         out
+    }
+    /// Lief auf der gewählten Maschine heute schon ein Auftrag (länger als zwei Minuten)?
+    pub(crate) fn upkeep_ran_today(&self) -> bool {
+        let (key, day) = (self.upkeep_who().key, today());
+        let of = |s: u64| (s as i64 + crate::chrome::local_offset(s as i64)).div_euclid(86400);
+        load().jobs.iter().rev().any(|j| j.machine == key && j.run > 120.0 && of(j.start) == day)
     }
     fn upkeep_start_tools(&self, j: &crate::run::Loaded) -> Vec<String> {
         if j.mode != "mill" {

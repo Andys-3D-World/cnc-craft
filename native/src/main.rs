@@ -587,6 +587,7 @@ mod roundwin;
 mod squareness;
 mod squarewin;
 mod turnwin;
+mod warmwin;
 // Betriebsstunden, Laufzeit der Fräser, Wartung und Auftragsliste, Fenster upkeepwin.rs
 #[path = "../../core/src/upkeep.rs"]
 mod upkeep;
@@ -878,6 +879,8 @@ mod stickout;
 #[path = "../../core/src/xyprobe.rs"]
 mod xyprobe;
 // schief liegendes Teil: Winkel messen, fertigen G-Code beim Start mitdrehen (run.rs, turnwin.rs)
+#[path = "../../core/src/warmup.rs"]
+mod warmup;
 #[path = "../../core/src/turnjob.rs"]
 mod turnjob;
 #[path = "../../core/src/cameraoffset.rs"]

@@ -1029,6 +1029,11 @@ impl Link {
         m.has_job() && (m.hand_busy() || self.hand_at.get().is_some_and(|h| self.last_status.is_none_or(|s| s < h + Duration::from_millis(50))))
     }
 
+    /// Spindel von einem eigenen Ablauf ein- oder ausgeschaltet (warmwin.rs): beim Trennen geht sie dann mit aus
+    pub fn note_tool(&self, on: bool) {
+        self.tool_on.set(on);
+    }
+
     pub fn send(&self, line: &str) -> Result<(), String> {
         let c = self.c()?;
         self.hand_ok()?;

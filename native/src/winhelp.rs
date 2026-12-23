@@ -119,6 +119,7 @@ fn table() -> HashMap<Id, &'static str> {
     m.extend(EDIT2.iter().map(|(k, p)| (Id::unique(("edwin2", *k)), *p)));
     let keys = crate::gens::all().into_iter().map(|g| g.key()).chain(["gear", "twistRod", "roundBar", "squareCheck", "partTurn"]);
     m.extend(keys.filter_map(|k| gen_page(k).map(|p| (Id::unique(("gen", k)), p))));
+    m.insert(Id::unique(("gen", "spindleWarm")), "spindle");
     m
 }
 
