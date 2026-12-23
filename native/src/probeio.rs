@@ -902,9 +902,15 @@ pub struct XySet {
     pub cx: f64,
     pub cy: f64,
     pub dir: String,
+    /// Ecke + Winkel: Abstand der zwei Punkte an der Kante
+    pub span: f64,
+    /// Ergebnis von „Ecke + Winkel“ in Grad (nicht gespeichert); None = nichts gemessen
+    pub angle: Option<f64>,
 }
+/// Grenzen für `span` (so weit fährt die Spitze neben dem Teil her)
+const SPAN: (f64, f64, f64) = (60.0, 20.0, 500.0);
 pub const XY_KEY: &str = "cnc_craft_xyprobe";
-pub const XY_KINDS: [&str; 5] = ["outer", "inner", "edge", "hole", "part"];
+pub const XY_KINDS: [&str; 6] = ["outer", "inner", "edge", "hole", "part", "turn"];
 
 impl XySet {
     /// load in xyprobew.rs
@@ -924,10 +930,12 @@ impl XySet {
             cx: -1.0,
             cy: -1.0,
             dir: "xp".into(),
+            span: raw["span"].as_f64().filter(|v| v.is_finite()).unwrap_or(SPAN.0).clamp(SPAN.1, SPAN.2),
+            angle: None,
         }
     }
     pub fn to_json(&self) -> String {
-        json!({ "tip": self.tip, "side": self.side, "search": self.search, "along": self.along, "kind": self.kind, "vx": self.vx, "vy": self.vy }).to_string()
+        json!({ "tip": self.tip, "side": self.side, "search": self.search, "along": self.along, "kind": self.kind, "vx": self.vx, "vy": self.vy, "span": self.span }).to_string()
     }
     /// ein Feld ändern wie im Abschnitt: vx/vy auf ±9999, sonst clean_xy
     pub fn set_field(&mut self, k: &str, v: f64) {
@@ -937,6 +945,7 @@ impl XySet {
         match k {
             "vx" => self.vx = v.clamp(-9999.0, 9999.0),
             "vy" => self.vy = v.clamp(-9999.0, 9999.0),
+            "span" => self.span = v.clamp(SPAN.1, SPAN.2),
             _ => {
                 let c = xyprobe::clean_xy(&json!({ k: v }));
                 let x = c[k].as_f64().unwrap_or(v);
@@ -1048,6 +1057,19 @@ fn xy_what(io: &mut Pio, o: &mut XySet, sides: &mut Sides) -> Result<Option<Stri
                 return Ok(None);
             }
             Ok(Some(io.tv("xyp.doneCorner", &[("x", n2(o.vx)), ("y", n2(o.vy))])))
+        }
+        // Ecke und Winkel: der Auftrag wird beim Start um den Nullpunkt mitgedreht (run.rs). Soll die Ecke nicht 0/0 sein,
+        // dreht sich auch ihr Wert mit – sonst läge der gedrehte Auftrag daneben
+        "turn" => {
+            let corner = Corner { cx: o.cx, cy: o.cy };
+            let (deg, x, y) = block_on(xyprobe::probe_turned_corner(io, corner, o.span, &opts)).map_err(code)?;
+            let deg = if deg.abs() < crate::turnjob::STRAIGHT { 0.0 } else { deg };
+            if !xy_set_zero(io, (Some(x), Some(y)), crate::turnjob::turned(val, deg, [0.0; 2])) {
+                return Ok(None);
+            }
+            o.angle = Some(deg);
+            let key = if deg == 0.0 { "xyp.doneStraight" } else { "xyp.doneTurn" };
+            Ok(Some(io.tv(key, &[("deg", crate::run::deg_text(deg)), ("x", n2(o.vx)), ("y", n2(o.vy))])))
         }
         "hole" => {
             let (x, y, w, h) = block_on(xyprobe::probe_hole(io, &opts)).map_err(code)?;
@@ -1173,6 +1195,10 @@ pub fn xy_envelope(o: &XySet, m: [f64; 3]) -> Vec<[Option<f64>; 3]> {
     match o.kind.as_str() {
         // erst `along` quer, dann suchen; dazu die andere Kante
         "outer" => vec![p(0.0, -o.cy * a), p(-o.cx * s, -o.cy * a), p(-o.cx * a, 0.0), p(-o.cx * a, -o.cy * s)],
+        "turn" => {
+            let far = a + o.span;
+            vec![p(-o.cx * a, -o.cy * s), p(-o.cx * far, 0.0), p(-o.cx * far, -o.cy * s), p(0.0, -o.cy * a), p(-o.cx * s, -o.cy * a)]
+        }
         "inner" => vec![p(o.cx * s, 0.0), p(0.0, o.cy * s)],
         "hole" => vec![p(-s, 0.0), p(s, 0.0), p(0.0, -s), p(0.0, s)],
         _ => match o.dir.as_str() {
@@ -1577,6 +1603,37 @@ mod tests {
         // zurück am Anfang
         let p = b.pos();
         assert!((p[0] + 5.0).abs() < 0.05 && (p[1] + 5.0).abs() < 0.05 && p[2] == -10.0, "{p:?}");
+    }
+
+    /// Schief liegendes Teil: der Nullpunkt liegt auf der Ecke, der Winkel kommt heraus, Z bewegt sich nicht
+    #[test]
+    fn crooked_corner_gives_zero_and_angle() {
+        // Teil 150 × 120, um 3° gegen den Uhrzeigersinn um die Ecke (0, 0) gedreht
+        let lean = |p: [f64; 3]| {
+            let (x, y) = crate::turnjob::turned((p[0], p[1]), -3.0, [0.0; 2]);
+            block([x, y, p[2]])
+        };
+        let (link, b) = setup([-5.0, -8.0, -10.0], [-50.0, -50.0, -30.0], Box::new(lean));
+        let (mut io, out) = pio(&link);
+        let mut o = xy("turn");
+        o.set_field("span", 40.0);
+        let (ok, text) = guarded(&mut io, |io| xy_attempt(io, &mut o, &mut Sides::default()));
+        assert!(ok, "{text} {:?}", out.lock().unwrap());
+        // Winkel und Ecke nur grob: das Schein-Board fährt in Echtzeit (siehe outer_corner_zero_at_the_corner)
+        let deg = o.angle.expect("angle");
+        assert!((deg - 3.0).abs() < 0.8, "{deg}");
+        let wco = b.wco();
+        assert!(wco[0].abs() < 0.8 && wco[1].abs() < 0.8, "{wco:?}");
+        let lines = b.lines();
+        assert_eq!(lines.iter().filter(|l| l.starts_with("G10")).count(), 1, "{lines:?}");
+        assert!(lines.iter().all(|l| l.starts_with("G10") || !l.contains('Z')), "{lines:?}");
+        let p = b.pos();
+        assert!((p[0] + 5.0).abs() < 0.05 && (p[1] + 8.0).abs() < 0.05 && p[2] == -10.0, "{p:?}");
+        // Abstand der Punkte bleibt gespeichert, der Winkel nicht
+        let back = XySet::load(Some(&serde_json::from_str(&o.to_json()).unwrap()));
+        assert_eq!((back.kind.as_str(), back.span, back.angle), ("turn", 40.0, None));
+        o.set_field("span", 5.0);
+        assert_eq!(o.span, 20.0);
     }
 
     #[test]

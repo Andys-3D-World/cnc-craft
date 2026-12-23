@@ -89,6 +89,7 @@ static PICS: &[(&str, Pic)] = &[
     ("sdcard", Pic::Art(130.0, include_str!("hbart/sdcard.svg"), &[(80.0, 110.0, "sd.load"), (240.0, 110.0, "sd.save"), (400.0, 110.0, "sd.upload"), (560.0, 110.0, "sd.delete")])),
     ("jobcheck", Pic::Art(150.0, include_str!("hbart/jobcheck.svg"), &[(80.0, 130.0, "jc.pic.1"), (240.0, 130.0, "jc.pic.2"), (400.0, 130.0, "jc.pic.3"), (560.0, 130.0, "jc.pic.4")])),
     ("zero", Pic::Art(184.0, include_str!("hbart/zero.svg"), &[])),
+    ("partturn", Pic::Art(150.0, include_str!("hbart/partturn.svg"), &[(107.0, 134.0, "turn.pic.1"), (321.0, 134.0, "turn.pic.2"), (533.0, 134.0, "turn.pic.3")])),
     ("probe", Pic::Art(178.0, include_str!("hbart/probe.svg"), &[(109.0, 158.0, "pr.plateTitle"), (356.0, 158.0, "xyp.kind.outer"), (536.0, 158.0, "xyp.kind.hole")])),
     ("heightmap", Pic::Art(176.0, include_str!("hbart/heightmap.svg"), &[])),
     ("cutters", Pic::Art(146.0, include_str!("hbart/cutters.svg"), &[(53.3, 126.0, "tl.type.endmill"), (160.0, 126.0, "tl.type.ball"), (266.7, 126.0, "tl.type.vbit"), (373.3, 126.0, "tl.type.taper"), (480.0, 126.0, "tl.type.drill"), (586.7, 126.0, "tl.type.facemill")])),

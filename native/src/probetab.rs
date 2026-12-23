@@ -289,6 +289,9 @@ impl App {
                     // die nächste fehlende Seite ist vorgeschlagen (Mitte des Teils)
                     self.probe.xy.dir = o.dir;
                     self.probe.sides = sides;
+                    if let Some(deg) = o.angle {
+                        self.runner.turn = deg;
+                    }
                 }
                 Ok(Out::Map(m)) => self.hmap_done(m, r.act == Act::MapAgain),
                 Ok(Out::Done(ok)) => {
@@ -850,7 +853,7 @@ impl App {
         // Ecke oder Seite
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
-            if kind == "outer" || kind == "inner" {
+            if kind == "outer" || kind == "inner" || kind == "turn" {
                 for (key, cx, cy) in [("bl", -1.0, 1.0), ("br", 1.0, 1.0), ("fl", -1.0, -1.0), ("fr", 1.0, -1.0)] {
                     let on = self.probe.xy.cx == cx && self.probe.xy.cy == cy;
                     if ui.add_enabled(!running, egui::Button::new(self.tx.t(&format!("xyp.corner.{key}"))).selected(on)).clicked() {
@@ -877,8 +880,11 @@ impl App {
             rows.push(("side", "xyp.side", "xyp.sideTip"));
         }
         rows.push(("search", "xyp.search", "xyp.searchTip"));
-        if kind == "outer" {
+        if kind == "outer" || kind == "turn" {
             rows.push(("along", "xyp.along", "xyp.alongTip"));
+        }
+        if kind == "turn" {
+            rows.push(("span", "xyp.span", "xyp.spanTip"));
         }
         if kind != "edge" || x_dir {
             rows.push(("vx", "xyp.vx", "xyp.vxTip"));
@@ -911,6 +917,7 @@ impl App {
             "side" => o.side,
             "search" => o.search,
             "along" => o.along,
+            "span" => o.span,
             "vx" => o.vx,
             _ => o.vy,
         });
@@ -963,16 +970,17 @@ impl App {
             "outer" => "xyp.confirm.outer",
             "inner" => "xyp.confirm.inner",
             "hole" => "xyp.confirm.hole",
+            "turn" => "xyp.confirm.turn",
             _ => "xyp.confirm.edge",
         };
-        let wh = if o.kind == "outer" || o.kind == "inner" {
+        let wh = if o.kind == "outer" || o.kind == "inner" || o.kind == "turn" {
             self.tx.t(&format!("xyp.corner.{}{}", if o.cy < 0.0 { "f" } else { "b" }, if o.cx < 0.0 { "l" } else { "r" }))
         } else {
             self.tx.t(&format!("xyp.side.{}", probeio::side_of(&o.dir)))
         };
         let q = format!(
             "{}\n\n{}",
-            self.tx.tv(key, &[("s", js_num(o.search)), ("a", js_num(o.along)), ("tip", js_num(o.tip)), ("where", wh)]),
+            self.tx.tv(key, &[("s", js_num(o.search)), ("a", js_num(o.along)), ("tip", js_num(o.tip)), ("where", wh), ("d", js_num(o.span))]),
             self.tx.t("xyp.confirm.z")
         );
         self.probe.confirm = Some((q, Act::Xy));
@@ -1299,7 +1307,7 @@ mod tests {
             "pr.failed", "pr.noContact", "pr.plateStart", "pr.plateDone", "pr.sensorStart", "pr.sensorDone", "pr.guardNoStop", "pr.guardWrongDir", "pr.unlockHint",
             "pr.phaseSearch", "pr.phaseMeasure", "pr.phaseLift", "pr.phaseTravel", "pr.phaseNoLift", "pr.unstable", "pr.glitch", "pr.tooManyGlitches",
             "xyp.title", "xyp.tip", "xyp.side", "xyp.search", "xyp.along", "xyp.vx", "xyp.vy", "xyp.go", "xyp.goTip", "xyp.stop", "xyp.reset", "xyp.running",
-            "xyp.spindleOn", "xyp.confirm.z", "xyp.sideOk", "xyp.doneMid", "xyp.doneEdge", "xyp.doneHole", "xyp.doneCorner", "m.zeroHome", "m.zeroHomeTip",
+            "xyp.spindleOn", "xyp.confirm.z", "xyp.sideOk", "xyp.doneMid", "xyp.doneEdge", "xyp.doneHole", "xyp.doneCorner", "xyp.doneTurn", "xyp.doneStraight", "xyp.span", "xyp.spanTip", "xyp.confirm.turn", "xyp.err.turnFar", "m.zeroHome", "m.zeroHomeTip",
             "m.zeroHomeDone", "m.zeroHomeFail", "m.why.job running", "lathe.noMove", "m.unlockFirst", "wcs.label", "wcs.tip", "wcs.zero", "wcs.zeroTip",
             "wcs.selected", "wcs.failed", "wcs.restored", "lathe.zero", "lathe.zeroHint", "lathe.zeroX", "lathe.zeroXTip", "lathe.zeroZ", "lathe.zeroZTip",
             "lathe.zeroBad", "lathe.zeroDone", "lathe.zeroFailed", "camz.set", "camz.setTip", "camz.stop", "camz.offset", "camz.offTip", "camz.cancel",
@@ -1311,7 +1319,7 @@ mod tests {
             "hm.recheckFail", "hm.doubtLeft", "hm.doubtHigh", "hm.doubtLow", "hm.doubtTwice", "hm.doubtMore", "hm.doubtHint", "hm.again", "hm.againTip",
             "hm.againConfirm", "hm.againWhere", "hm.againStart", "hm.againDone", "hm.fill", "hm.fillTip", "hm.fillConfirm",
         ];
-        for k in ["outer", "inner", "edge", "hole", "part"] {
+        for k in crate::probeio::XY_KINDS {
             for l in LANGS {
                 let t = Texts::new(l.0);
                 for x in [format!("xyp.kind.{k}"), format!("xyp.kind.{k}Tip"), format!("xyp.hint.{k}")] {

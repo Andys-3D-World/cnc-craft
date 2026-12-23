@@ -586,6 +586,7 @@ mod roundwin;
 #[path = "../../core/src/squareness.rs"]
 mod squareness;
 mod squarewin;
+mod turnwin;
 // Betriebsstunden, Laufzeit der Fräser, Wartung und Auftragsliste, Fenster upkeepwin.rs
 #[path = "../../core/src/upkeep.rs"]
 mod upkeep;
@@ -876,6 +877,9 @@ mod stickout;
 // Antasten, X/Y antasten, Koordinatensysteme, Kamera-Nullpunkt, Nullfahrt (probeio.rs, probetab.rs) – Rechnungen der App
 #[path = "../../core/src/xyprobe.rs"]
 mod xyprobe;
+// schief liegendes Teil: Winkel messen, fertigen G-Code beim Start mitdrehen (run.rs, turnwin.rs)
+#[path = "../../core/src/turnjob.rs"]
+mod turnjob;
 #[path = "../../core/src/cameraoffset.rs"]
 #[allow(dead_code)]
 mod cameraoffset;

@@ -115,6 +115,7 @@ pub const CHAPTERS: &[Chapter] = &[
             p("run", ""),
             p("sdcard", "x:sdcard"),
             p("probe", ""),
+            p("partturn", "partTurn"),
             p("toolchange", ""),
             p("resume", ""),
             p("spindle", ""),

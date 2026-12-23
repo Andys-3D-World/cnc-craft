@@ -40,7 +40,8 @@ impl crate::App {
         let Some(w) = head_at(self.link.connected(), self.link.wpos, self.link.inches(), &mode) else { return };
         // Schritt 2 (laserstep.rs): dort, wohin der Laser zeigt, nicht die Spindel daneben
         let off = if self.project.laser_step() { crate::laserstep::Head::load(&crate::settings::Settings::load()).off } else { [0.0; 2] };
-        let w = [w[0] + off[0], w[1] + off[1]];
+        // liegt das Teil schief, zurückgedreht: die Zeichnung ist das Teil (run.rs)
+        let w = self.runner.drawn([w[0] + off[0], w[1] + off[1], 0.0]);
         let px = crate::project::MM_TO_PX;
         let o = self.view.to_screen(vr, (w[0] * px) as f32, (w[1] * px) as f32);
         if !o.x.is_finite() || !o.y.is_finite() || !vr.expand(L).contains(o) {

@@ -311,6 +311,39 @@ pub async fn probe_outer_corner<I: Io>(io: &mut I, c: Corner, o: &XYOpts) -> R<(
     }).await
 }
 
+/// Ecke eines schief liegenden Teils: zwei Punkte an der Kante entlang X (Abstand `span`), einer an der Kante entlang Y.
+/// Rückgabe: Winkel in Grad und die Ecke. Zwischen den Punkten geht es immer erst vom Teil weg, dann an ihm entlang.
+pub async fn probe_turned_corner<I: Io>(io: &mut I, c: Corner, span: f64, o: &XYOpts) -> R<(f64, f64, f64)> {
+    with_return(io, async |io, s0| {
+        let (ix, iy) = (-c.cx, -c.cy);
+        let mut p = Vec::with_capacity(3);
+        for way in [o.along, span] {
+            drive(io, Dir { x: ix, y: 0.0 }, way, TRAVEL, Until::End).await?;
+            let x = still(io).await?.x;
+            let r = touch(io, Dir { x: 0.0, y: iy }, o.search).await;
+            // auch ohne Kontakt gerade zurück: seitwärts läge das Teil im Weg
+            if matches!(r, Ok(_) | Err(Fail::Code("noContact" | "unstable"))) {
+                go_to(io, x, s0.y, false).await?;
+            }
+            p.push(r?);
+        }
+        go_to(io, s0.x, s0.y, false).await?;
+        drive(io, Dir { x: 0.0, y: iy }, o.along, TRAVEL, Until::End).await?;
+        let y = still(io).await?.y;
+        let r = touch(io, Dir { x: ix, y: 0.0 }, o.search).await;
+        if matches!(r, Ok(_) | Err(Fail::Code("noContact" | "unstable"))) {
+            go_to(io, s0.x, y, true).await?;
+        }
+        p.push(r?);
+        go_to(io, s0.x, s0.y, true).await?;
+        let (w, x, y) = crate::turnjob::corner(c.cx, c.cy, o.tip / 2.0, (p[0].x, p[0].y), (p[1].x, p[1].y), (p[2].x, p[2].y));
+        if !(w.abs() <= crate::turnjob::MAX_DEG) {
+            return Err(Fail::Code("turnFar"));
+        }
+        Ok((w, x, y))
+    }).await
+}
+
 pub async fn probe_inner_corner<I: Io>(io: &mut I, c: Corner, o: &XYOpts) -> R<(f64, f64)> {
     with_return(io, async |io, s0| {
         let px = touch(io, Dir { x: c.cx, y: 0.0 }, o.search).await?;
@@ -632,6 +665,8 @@ mod tests {
         queue: std::collections::VecDeque<(f64, f64, f64, f64)>,
         solids: Vec<[f64; 4]>,
         hole: Option<[f64; 4]>,
+        /// Teil gedreht um seine Ecke (x0, y0)
+        lean: f64,
         latency: f64,
         n: usize,
         glitch: Vec<usize>,
@@ -659,11 +694,12 @@ mod tests {
         fn depth(&self) -> f64 {
             let (r, mut d) = (O.tip / 2.0, 0.0f64);
             for [x0, y0, x1, y1] in &self.solids {
-                let (px, py) = (self.x.clamp(*x0, *x1), self.y.clamp(*y0, *y1));
-                let dist = if px == self.x && py == self.y {
-                    -(self.x - x0).min(x1 - self.x).min(self.y - y0).min(y1 - self.y)
+                let (sx, sy) = if self.lean == 0.0 { (self.x, self.y) } else { crate::turnjob::turned((self.x, self.y), -self.lean, [*x0, *y0]) };
+                let (px, py) = (sx.clamp(*x0, *x1), sy.clamp(*y0, *y1));
+                let dist = if px == sx && py == sy {
+                    -(sx - x0).min(x1 - sx).min(sy - y0).min(y1 - sy)
                 } else {
-                    (px - self.x).hypot(py - self.y)
+                    (px - sx).hypot(py - sy)
                 };
                 d = d.max(r - dist);
             }
@@ -760,6 +796,34 @@ mod tests {
         // Platte 5 mm vor dem Teil: die Kante des TEILS kommt heraus
         let mut f = Fake::new(85.0, 80.0, &[[95.0, 50.0, 100.0, 110.0]]);
         near(now(probe_edge(&mut f, "xp", &XYOpts { side: 5.0, ..O })).unwrap(), 100.0, 0.06);
+    }
+
+    /// Schiefes Teil, Ecke vorne links bei (100, 50): Winkel und Ecke kommen heraus, die Spitze steht wieder am Anfang
+    #[test]
+    fn corner_of_a_crooked_part() {
+        for lean in [0.0, 2.0, -3.0, 8.0] {
+            let mut f = Fake { lean, ..Fake::new(94.0, 40.0, &[PART]) };
+            let o = XYOpts { search: 25.0, along: 14.0, ..O };
+            let (w, x, y) = now(probe_turned_corner(&mut f, Corner { cx: -1.0, cy: -1.0 }, 50.0, &o)).unwrap();
+            near(w, lean, 0.12);
+            near(x, 100.0, 0.08);
+            near(y, 50.0, 0.08);
+            near(f.x, 94.0, 0.01);
+            near(f.y, 40.0, 0.01);
+            assert!(f.deepest < 0.4, "pressed {}", f.deepest);
+        }
+        // zweiter Punkt neben dem Teil (80 breit): nichts gefunden, gerade zurück und an den Anfang – ohne anzustoßen
+        let mut f = Fake::new(94.0, 40.0, &[PART]);
+        assert_eq!(fail(now(probe_turned_corner(&mut f, Corner { cx: -1.0, cy: -1.0 }, 100.0, &O))), Fail::Code("noContact"));
+        near(f.x, 94.0, 0.01);
+        near(f.y, 40.0, 0.01);
+        // steht das Teil so schief, dass die Spitze auf dem Weg anstößt: sofort halt
+        let mut f = Fake { lean: -15.0, ..Fake::new(94.0, 40.0, &[PART]) };
+        assert_eq!(fail(now(probe_turned_corner(&mut f, Corner { cx: -1.0, cy: -1.0 }, 60.0, &O))), Fail::Code("contactOnWay"));
+        assert!(f.deepest < 0.7, "pressed {}", f.deepest);
+        // Stopp unterwegs: keine Fahrt mehr
+        let mut f = Fake { at: Some((40, |f| f.stop = true)), ..Fake::new(94.0, 40.0, &[PART]) };
+        assert_eq!(fail(now(probe_turned_corner(&mut f, Corner { cx: -1.0, cy: -1.0 }, 60.0, &O))), Fail::Code("aborted"));
     }
 
     #[test]

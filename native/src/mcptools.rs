@@ -1538,6 +1538,12 @@ mod tests {
                     if let Some(f) = l.as_array().unwrap().first() {
                         found.push(format!("{mode} {key}: {} findings, first {f}", l.as_array().unwrap().len()));
                     }
+                    // the same turned for a part that lies crooked (turnjob.rs): nothing is refused, no line is added or lost
+                    let lines: Vec<String> = code.lines().map(String::from).collect();
+                    match crate::turnjob::turn(&lines, 3.0, [0.0; 2]) {
+                        Ok(t) if t.len() == lines.len() => {}
+                        r => found.push(format!("{mode} {key}: turned {r:.200?}")),
+                    }
                 }
                 t.app.ed.undo(&mut t.app.project);
                 t.app.ed.reset_steps();

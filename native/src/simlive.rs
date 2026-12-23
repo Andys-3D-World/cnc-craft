@@ -206,7 +206,7 @@ impl crate::App {
         let run = !paused && (demo.is_some() || self.link.state.split(':').next() == Some("Run"));
         let card = demo.is_none() && self.link.job.as_ref().is_some_and(|j| j.card);
         let slack = if card { (lines / 20) as u32 + 50 } else { 0 };
-        let wpos = self.link.wpos.filter(|_| demo.is_none()).map(|w| if self.link.inches() { w.map(|v| v * 25.4) } else { w });
+        let wpos = self.link.wpos.filter(|_| demo.is_none()).map(|w| if self.link.inches() { w.map(|v| v * 25.4) } else { w }).map(|w| self.runner.drawn(w));
         let status = self.link.last_status;
         let s = &mut self.sim;
         let Some(d) = s.data.as_ref() else { return };

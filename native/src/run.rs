@@ -144,6 +144,10 @@ pub struct Loaded {
     pub s_max: f64,
     /// Fräsen + Laser (laserstep.rs): 1 = Fräsen, der Laser kommt noch; 2 = Lasern; 0 = ein gewöhnlicher Job
     pub step: u8,
+    /// Drehachse an: der Auftrag liegt um ein rundes Teil und lässt sich nicht mitdrehen (turnjob.rs)
+    pub rotary: bool,
+    /// Punkt im Programm, der auf dem Nullpunkt des Teils liegt (der Laser-Kopf sitzt neben der Spindel)
+    pub about: [f64; 2],
 }
 
 impl Loaded {
@@ -665,6 +669,11 @@ fn why(e: &str, tx: &Texts) -> String {
     }
 }
 
+/// Winkel mit zwei Nachkommastellen
+pub fn deg_text(v: f64) -> String {
+    to_fixed(v, 2)
+}
+
 /// Koordinatensystem-Abgleich vor dem Start (Faden mit wcs_sync)
 struct WcsRun {
     rx: Receiver<String>,
@@ -695,6 +704,11 @@ pub struct Runner {
     sent_origin: Option<Vec<usize>>,
     /// der laufende/letzte Job ging mit Höhenkarte umgerechnet hinaus (dann kein Ändern während des Laufs)
     sent_comp: bool,
+    /// Teil liegt schief (turnwin.rs, Antasten): um so viel Grad wird jeder Auftrag beim Start mitgedreht, 0 = gar nicht.
+    /// Nur im Speicher: nach dem Programmstart gilt nie ein alter Winkel
+    pub turn: f64,
+    /// so gedreht ging der laufende/letzte Job hinaus
+    sent_turn: f64,
     /// Fenster „Job fortsetzen“ (offen = Some)
     pub resume: Option<ResumeDlg>,
     /// Werkzeugmagazin eingeschaltet (rackOn): Stand beim Klick für die Start-Prüfung (None = aus)
@@ -983,7 +997,7 @@ impl Runner {
         marks.extend(lines.iter().enumerate().filter_map(|(i, l)| Some((i, tool_stop(l)?))));
         marks.sort_by_key(|m| m.0);
         let first_tool = first_tool_of(&text);
-        self.job = Some(Loaded { id: self.next, name: inp.name.to_string(), mode: inp.mode.to_string(), lines, send, print: inp.print, spin: inp.spin, origin, marks, first_tool, s_max: inp.s_max, step: inp.step });
+        self.job = Some(Loaded { id: self.next, name: inp.name.to_string(), mode: inp.mode.to_string(), lines, send, print: inp.print, spin: inp.spin, origin, marks, first_tool, s_max: inp.s_max, step: inp.step, rotary: inp.rotary, about: crate::laserstep::note_of(&text).map(|v| 0.0 - v) });
         (out, Some(text))
     }
 
@@ -1148,6 +1162,18 @@ impl Runner {
             }
             Err(e) => return vec![tx.tv("res.refused", &[("e", e)])],
         };
+        // Teil liegt schief: erst drehen, dann die Höhenkarte (sie gilt für die Stelle auf der Maschine)
+        let send = match self.turned(job, &send, p.from, link.protocol(), tx) {
+            Ok(Some(t)) => {
+                out.push(self.turn_text(tx));
+                t
+            }
+            Ok(None) => send,
+            Err(e) => {
+                out.push(e);
+                return out;
+            }
+        };
         // Höhenkarte (hmap.rs): Z an die gemessene Oberfläche – geprüft wird, was gesendet wird
         let send = match crate::hmap::for_start_now(&send, &job.mode, link.is_grbl(), tx) {
             Ok(Some(c)) => {
@@ -1250,6 +1276,12 @@ impl Runner {
             Ok(r) => r,
             Err(e) => return vec![tx.tv("res.refused", &[("e", e)])],
         };
+        // Teil liegt schief: dasselbe wie vor der Liste
+        let (r, turned) = match self.turned(job, &r.send, from, link.protocol(), tx) {
+            Ok(Some(send)) => (Resumed { send, ..r }, true),
+            Ok(None) => (r, false),
+            Err(e) => return vec![e],
+        };
         // Höhenkarte (hmap.rs): dasselbe wie vor der Liste; gesendet wird das Umgerechnete
         let (r, compensated) = match crate::hmap::for_start_now(&r.send, &job.mode, link.is_grbl(), tx) {
             Ok(Some(c)) => (Resumed { origin: c.origin.iter().map(|&i| r.origin.get(i).copied().unwrap_or(job.lines.len())).collect(), send: c.lines, pre: r.pre }, true),
@@ -1286,7 +1318,8 @@ impl Runner {
             if self.runs != runs {
                 // die Datei auf der Karte hat keine leeren Zeilen: das Board zählt nur die übrigen
                 self.sent_origin = Some(r.send.iter().zip(&r.origin).filter(|(l, _)| crate::grbl::clean_line(l).is_some()).map(|(_, o)| *o).collect());
-                self.sent_comp = compensated;
+                self.sent_comp = compensated || turned;
+                self.sent_turn = self.turn;
             }
             return out;
         }
@@ -1296,11 +1329,48 @@ impl Runner {
                 self.started = Some(job_id);
                 self.runs += 1;
                 self.sent_origin = origin;
-                self.sent_comp = compensated;
+                self.sent_comp = compensated || turned;
+                self.sent_turn = self.turn;
                 vec![tx.tv("m.jobStarted", &[("n", n.to_string())])]
             }
             Err(e) => vec![tx.tv("m.jobStartFailed", &[("e", why(&e, tx))])],
         }
+    }
+
+    /// Teil liegt schief: Zeilen, wie sie hinausgehen (turnjob.rs). None = nichts zu drehen, Err = nicht starten. Beim
+    /// Fortsetzen muss der Winkel derselbe sein wie beim Start, sonst passt der Rest nicht zum Anfang
+    fn turned(&self, job: &Loaded, send: &[String], from: usize, protocol: &str, tx: &Texts) -> Result<Option<Vec<String>>, String> {
+        if job.mode == "lathe" {
+            return Ok(None);
+        }
+        if from > 0 && self.started == Some(job.id) && (self.turn - self.sent_turn).abs() > 1e-9 {
+            return Err(tx.tv("turn.resumeDiff", &[("a", deg_text(self.sent_turn)), ("b", deg_text(self.turn))]));
+        }
+        if self.turn == 0.0 {
+            return Ok(None);
+        }
+        let refused = |e: String| tx.tv("turn.refused", &[("e", e)]);
+        if matches!(protocol, "ruida" | "k40") {
+            return Err(refused(tx.t("turn.errProto")));
+        }
+        if job.rotary {
+            return Err(refused(tx.t("turn.errRound")));
+        }
+        crate::turnjob::turn(send, self.turn, job.about).map(Some).map_err(|(k, n)| refused(tx.tv(k, &[("n", (n + 1).to_string())])))
+    }
+
+    /// Hinweis, dass gedreht wird (Konsole, Start-Checkliste, Reiter Maschine)
+    pub fn turn_text(&self, tx: &Texts) -> String {
+        tx.tv("turn.active", &[("deg", deg_text(self.turn))])
+    }
+
+    /// Lage der Maschine zurück in die Zeichnung gedreht: das Fadenkreuz steht dort, wo auf dem Teil gearbeitet wird
+    pub fn drawn(&self, w: [f64; 3]) -> [f64; 3] {
+        if self.turn == 0.0 {
+            return w;
+        }
+        let (x, y) = crate::turnjob::turned((w[0], w[1]), -self.turn, [0.0; 2]);
+        [x, y, w[2]]
     }
 
     /// Ändern während des Laufs (Simulation → Bearbeiten; jr_floor in src-ui/jobrun.rs): erste Zeile des Jobs, die noch
@@ -1452,7 +1522,7 @@ mod tests {
     }
     fn job(mode: &str, text: &str) -> Loaded {
         let l = job_lines(text);
-        Loaded { id: 1, name: "x".into(), mode: mode.into(), send: Arc::new(l.clone()), lines: Arc::new(l), print: "p".into(), spin: Default::default(), first_tool: String::new(), origin: None, marks: vec![], s_max: 1000.0, step: 0 }
+        Loaded { id: 1, name: "x".into(), mode: mode.into(), send: Arc::new(l.clone()), lines: Arc::new(l), print: "p".into(), spin: Default::default(), first_tool: String::new(), origin: None, marks: vec![], s_max: 1000.0, step: 0, rotary: false, about: [0.0; 2] }
     }
     fn settings(kv: &[(&str, &str)]) -> HashMap<String, String> {
         kv.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
@@ -2050,6 +2120,93 @@ mod tests {
         let _ = r.click(&mut link, "p", Some("0".into()), Instant::now(), &tx);
         let out = frames(&mut r, &mut link, &tx, &|r, _| !r.busy());
         assert!(out.contains(&tx.tv("m.jobStarted", &[("n", "9".into())])), "{out:?}");
+        link.close_blocking();
+    }
+
+    /// Teil liegt schief: gesendet wird der gedrehte Auftrag, die Checkliste sagt es, und Fortsetzen geht nur mit demselben Winkel
+    #[test]
+    fn a_crooked_part_turns_the_job_at_the_start() {
+        use crate::fakegrbl::Board;
+        let tx = en();
+        let (b, rd, wr) = Board::start([-280.0, -180.0, -5.0], [-290.0, -190.0, -20.0], Box::new(|_| false));
+        let mut link = Link::default();
+        link.attach(rd, wr);
+        let mut r = Runner::default();
+        frames(&mut r, &mut link, &tx, &|_, l| l.state == "Idle" && l.firmware.is_some() && l.wpos.is_some());
+        let inp = |mode, rotary| LoadIn { text: JOB, name: "x", mode, print: "p".into(), s_max: 1000.0, spin: spindlestart::Setting::default(), rotary, step: 0 };
+        assert!(r.load(&mut link, inp("mill", false), &tx).1.is_some());
+        r.turn = 10.0;
+        // ohne Liste gleich gesendet: Punkt (10, 10) um 10° gedreht = (8.112, 11.585), (20, 10) = (17.960, 13.321)
+        let _ = r.click(&mut link, "p", Some("0".into()), Instant::now(), &tx);
+        let out = frames(&mut r, &mut link, &tx, &|r, l| !r.busy() && l.last_done.is_some());
+        assert!(out.contains(&r.turn_text(&tx)), "{out:?}");
+        let sent = b.lines();
+        let at = sent.iter().position(|l| l == "G21 G90").expect("job sent");
+        let want = ["G21 G90", "G0 Z5", "G0 X8.112 Y11.585", "M3 S10000", "G1 Z-1 F100", "G1 X17.96 Y13.321 F300", "G0 Z5", "M5", "M30"];
+        assert_eq!(sent[at..at + 9].to_vec(), want.map(String::from).to_vec());
+        // das geladene Programm bleibt, wie es ist, und das Fadenkreuz steht in der Zeichnung auf (10, 10)
+        assert_eq!(*r.job.as_ref().unwrap().lines, job_lines(JOB));
+        let p = r.drawn([8.112, 11.585, 1.0]);
+        assert!((p[0] - 10.0).abs() < 1e-3 && (p[1] - 10.0).abs() < 1e-3 && p[2] == 1.0, "{p:?}");
+        // Bearbeiten während des Laufs geht dann nicht
+        assert!(r.sent_comp);
+
+        // mit einem anderen Winkel weitermachen: abgelehnt, nichts gesendet
+        r.turn = 4.0;
+        let n = b.lines().len();
+        let mut out = r.resume_click(&mut link, "p", 5, Instant::now(), &tx);
+        out.extend(frames(&mut r, &mut link, &tx, &|r, _| !r.busy()));
+        assert!(out.iter().any(|l| *l == tx.tv("turn.resumeDiff", &[("a", "10.00".into()), ("b", "4.00".into())])), "{out:?}");
+        assert!(b.lines()[n..].iter().all(|l| l == "$$" || l == "$G" || l.starts_with('<')), "{:?}", &b.lines()[n..]);
+        // mit demselben: der Rest ist genauso gedreht
+        r.turn = 10.0;
+        let n = b.lines().len();
+        let mut out = r.resume_click(&mut link, "p", 5, Instant::now(), &tx);
+        out.extend(frames(&mut r, &mut link, &tx, &|r, l| !r.busy() && l.last_done.is_some()));
+        assert!(b.lines()[n..].iter().any(|l| l == "G1 X17.96 Y13.321 F300"), "{out:?} {:?}", &b.lines()[n..]);
+
+        // Drehachse: kein Start; Drehbank: der Winkel gilt dort nicht
+        let l = |r: &Runner, p: &str| r.turned(r.job.as_ref().unwrap(), &job_lines(JOB), 0, p, &tx);
+        assert_eq!(l(&r, "ruida").unwrap_err(), tx.tv("turn.refused", &[("e", tx.t("turn.errProto"))]));
+        assert!(l(&r, "marlin").unwrap().is_some());
+        assert!(r.load(&mut link, inp("mill", true), &tx).1.is_some());
+        assert_eq!(l(&r, "grbl").unwrap_err(), tx.tv("turn.refused", &[("e", tx.t("turn.errRound"))]));
+        assert!(r.load(&mut link, inp("lathe", false), &tx).1.is_some());
+        assert_eq!(l(&r, "grbl"), Ok(None));
+        // eine Zeile, die sich nicht drehen lässt: Meldung mit ihrer Nummer
+        assert!(r.load(&mut link, inp("mill", false), &tx).1.is_some());
+        let e = r.turned(r.job.as_ref().unwrap(), &job_lines("G21 G90\nG92 X0"), 0, "grbl", &tx).unwrap_err();
+        assert_eq!(e, tx.tv("turn.refused", &[("e", tx.tv("turn.errOffset", &[("n", "2".into())]))]));
+        link.close_blocking();
+    }
+
+    /// Gedreht wird vor der Grenzen-Prüfung: ein Auftrag, der gerade noch passt, darf gedreht nicht über den Rand
+    #[test]
+    fn limits_are_checked_on_the_turned_job() {
+        use crate::fakegrbl::Board;
+        let tx = en();
+        // Nullpunkt 40 mm vom linken Rand (Arbeitsraum 300 × 200, Maschine −300…0)
+        let (b, rd, wr) = Board::start([-255.0, -180.0, -5.0], [-260.0, -190.0, -20.0], Box::new(|_| false));
+        let mut link = Link::default();
+        link.attach(rd, wr);
+        let mut r = Runner::default();
+        frames(&mut r, &mut link, &tx, &|_, l| l.state == "Idle" && l.firmware.is_some() && l.wpos.is_some());
+        // 180 nach hinten: um 15° gedreht läge das Ende 46,6 mm links vom Nullpunkt, also über dem Rand
+        let text = "G21 G90\nG0 Z5\nG0 X0 Y180\nM30";
+        let inp = LoadIn { text, name: "x", mode: "mill", print: "p".into(), s_max: 1000.0, spin: spindlestart::Setting::default(), rotary: false, step: 0 };
+        assert!(r.load(&mut link, inp, &tx).1.is_some());
+        r.turn = 15.0;
+        let _ = r.click(&mut link, "p", Some("0".into()), Instant::now(), &tx);
+        // die Rückfrage nennt den Rand, gesendet ist noch nichts
+        let out = frames(&mut r, &mut link, &tx, &|r, _| matches!(r.pending, Some(Pending { phase: Phase::LimitAsk { .. }, .. })));
+        assert!(out.iter().any(|l| l.starts_with('⛔') && l.contains("6.59")), "{out:?}");
+        assert!(!b.lines().iter().any(|l| l.starts_with("G0 ")), "{:?}", b.lines());
+        assert!(r.drop_pending(&mut link));
+        // gerade passt er
+        r.turn = 0.0;
+        let _ = r.click(&mut link, "p", Some("0".into()), Instant::now(), &tx);
+        let out = frames(&mut r, &mut link, &tx, &|r, l| !r.busy() && l.last_done.is_some());
+        assert!(b.lines().contains(&"G0 X0 Y180".to_string()), "{out:?}");
         link.close_blocking();
     }
 

@@ -202,6 +202,7 @@ impl App {
         }
         // fällige Wartung nur zum Lesen: Sie hält den Start nicht auf
         let upkeep = self.upkeep_due();
+        let turn = (self.runner.turn != 0.0).then(|| self.runner.turn_text(&self.tx));
         let tx = &self.tx;
         let Some(Pending { phase: Phase::Checklist { kind, ticks }, job, .. }) = self.runner.pending.as_mut() else { return };
         let items = run::checklist_items(kind);
@@ -234,6 +235,10 @@ impl App {
                 }
                 ui.label(plain(&tx.t("scl.hint")));
                 ui.add_space(6.0);
+                if let Some(t) = &turn {
+                    ui.add(egui::Label::new(egui::RichText::new(t).color(crate::theme::WARNING)).wrap());
+                    ui.add_space(4.0);
+                }
                 for w in nut {
                     ui.add(egui::Label::new(egui::RichText::new(format!("⚠ {w}")).color(crate::theme::DANGER)).wrap());
                     ui.add_space(4.0);

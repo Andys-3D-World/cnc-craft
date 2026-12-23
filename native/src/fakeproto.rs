@@ -397,7 +397,7 @@ mod tests {
     fn marlin_frame_corner_by_corner_and_stop() {
         use crate::jobtools::{frame_lines, frame_seq_other, Bounds};
         let (mut link, f) = marlin(true);
-        let pts = frame_lines(&Bounds { x0: 1.0, y0: 2.0, x1: 3.0, y1: 4.0 }, false, false);
+        let pts = frame_lines(&Bounds { x0: 1.0, y0: 2.0, x1: 3.0, y1: 4.0 }, false, false, 0.0);
         let conn = link.any_handle().unwrap();
         assert!(link.handle().is_none());
         assert!(frame_seq_other(&conn, &link.watch, &|| false, &pts));
@@ -430,7 +430,7 @@ mod tests {
     fn marlin_frame_nothing_after_stop_at_any_moment() {
         use crate::jobtools::{frame_lines, frame_seq_other, Bounds};
         let (mut link, f) = marlin(true);
-        let pts = frame_lines(&Bounds { x0: 1.0, y0: 2.0, x1: 3.0, y1: 4.0 }, false, false);
+        let pts = frame_lines(&Bounds { x0: 1.0, y0: 2.0, x1: 3.0, y1: 4.0 }, false, false, 0.0);
         let pts: Vec<String> = pts.iter().cycle().take(200).cloned().collect();
         for k in 0..60u64 {
             f.lines.lock().unwrap().clear();
@@ -474,7 +474,7 @@ mod tests {
     #[test]
     fn laser_controllers_trace_the_frame() {
         use crate::jobtools::{frame_lines, frame_seq_other, Bounds};
-        let pts = frame_lines(&Bounds { x0: 10.0, y0: 20.0, x1: 30.0, y1: 40.0 }, false, false);
+        let pts = frame_lines(&Bounds { x0: 10.0, y0: 20.0, x1: 30.0, y1: 40.0 }, false, false, 0.0);
         for (mut link, got) in [{ let (l, g, _) = ruida(); (l, g) }, { let (l, g, _) = k40(); (l, g) }] {
             let conn = link.any_handle().unwrap();
             let real = |g: &Arc<Mutex<Vec<Vec<u8>>>>| g.lock().unwrap().iter().filter(|b| b.first() != Some(&0xDA)).count();

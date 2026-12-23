@@ -244,10 +244,25 @@ pub fn here_command(b: &Bounds, a: &str) -> Option<String> {
     (ok(x) && ok(y)).then_some(s)
 }
 
+/// die vier Ecken des Rahmens; liegt das Teil schief, mitgedreht (run.rs `turn`)
+fn corners(b: &Bounds, turn: f64) -> [(f64, f64); 4] {
+    [(b.x0, b.y0), (b.x1, b.y0), (b.x1, b.y1), (b.x0, b.y1)].map(|p| if turn == 0.0 { p } else { crate::turnjob::turned(p, turn, [0.0; 2]) })
+}
+
+/// Nullpunkt-Befehl, wenn der Auftrag beim Start mitgedreht wird: der gewählte Punkt wandert mit
+pub fn here_turned(b: &Bounds, a: &str, turn: f64) -> Option<String> {
+    if turn == 0.0 {
+        return here_command(b, a);
+    }
+    let (x, y) = crate::turnjob::turned(anchor_point(b, a), turn, [0.0; 2]);
+    here_command(&Bounds { x0: x, y0: y, x1: x, y1: y }, "bl")
+}
+
 /// Fahrten des Rahmens (frame der App): Ecken, bei Drehachse an eigener A-Achse nur entlang der Drehachse
-pub fn frame_lines(b: &Bounds, a_axis: bool, along_y: bool) -> Vec<String> {
+pub fn frame_lines(b: &Bounds, a_axis: bool, along_y: bool, turn: f64) -> Vec<String> {
     let pts: Vec<(f64, f64)> = if !a_axis {
-        vec![(b.x0, b.y0), (b.x1, b.y0), (b.x1, b.y1), (b.x0, b.y1), (b.x0, b.y0)]
+        let c = corners(b, turn);
+        vec![c[0], c[1], c[2], c[3], c[0]]
     } else if along_y {
         vec![(0.0, b.y0), (0.0, b.y1), (0.0, b.y0)]
     } else {
@@ -268,9 +283,9 @@ pub fn frame_lines(b: &Bounds, a_axis: bool, along_y: bool) -> Vec<String> {
 }
 
 /// Die Ecken des Rahmens im Maschinenraum (für die Prüfung der Grenzen); mit Drehachse zählt nur die gerade Achse
-pub fn frame_corners(b: &Bounds, a_axis: bool, along_y: bool, mpos: [f64; 3], wpos: [f64; 3]) -> Vec<[Option<f64>; 3]> {
+pub fn frame_corners(b: &Bounds, a_axis: bool, along_y: bool, turn: f64, mpos: [f64; 3], wpos: [f64; 3]) -> Vec<[Option<f64>; 3]> {
     let (ox, oy) = (mpos[0] - wpos[0], mpos[1] - wpos[1]);
-    [(b.x0, b.y0), (b.x1, b.y0), (b.x1, b.y1), (b.x0, b.y1)].iter().map(|(x, y)| [(!a_axis || !along_y).then_some(x + ox), (!a_axis || along_y).then_some(y + oy), None]).collect()
+    corners(b, if a_axis { 0.0 } else { turn }).iter().map(|(x, y)| [(!a_axis || !along_y).then_some(x + ox), (!a_axis || along_y).then_some(y + oy), None]).collect()
 }
 
 /// Ablauf des Rahmens im eigenen Faden (GRBL): Spindel/Laser aus, dann die Ecken; false = abgebrochen.
@@ -463,7 +478,8 @@ impl App {
         let rot = crate::rpjob::rotary_load(&st);
         let a_axis = crate::shapes::truthy(rot.get("on")) && rot["axis"].as_str() == Some("a") && mode != "plasma" && mode != "lathe";
         let along_y = rot["along"].as_str() == Some("y");
-        let pts = frame_lines(&b, a_axis, along_y);
+        let turn = self.runner.turn;
+        let pts = frame_lines(&b, a_axis, along_y, turn);
         if !self.link.is_grbl() {
             self.frame_other(ctx, pts);
             return;
@@ -472,7 +488,7 @@ impl App {
         let s = self.link.watch.snap();
         let here = LimitHere { settings: &self.link.settings, mpos: s.mpos, wpos: s.wpos, home_lost: self.link.home_lost() };
         if s.reports > 0 {
-            match limits_for(&frame_corners(&b, a_axis, along_y, s.mpos, s.wpos), &here, &self.tx) {
+            match limits_for(&frame_corners(&b, a_axis, along_y, turn, s.mpos, s.wpos), &here, &self.tx) {
                 Ok(warn) => warn.into_iter().for_each(|w| self.log(w)),
                 Err(e) => {
                     self.log(e);
@@ -568,7 +584,7 @@ impl App {
         own.set(JOB_ANCHOR_KEY, h.anchor.clone());
         own.set(JOB_REF_KEY, if h.on_sheet { "sheet" } else { "job" }.to_string());
         let _ = own.save();
-        let Some(cmd) = here_command(&h.b, &h.anchor) else {
+        let Some(cmd) = here_turned(&h.b, &h.anchor, self.runner.turn) else {
             h.err = self.tx.t("jobhere.failed");
             return;
         };
@@ -674,6 +690,7 @@ impl App {
             }
         }
         if proto != "ruida" && proto != "k40" {
+            self.turn_row(ui, w);
             let r = theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(w, 26.0)), Some("jobHere"), &self.tx.t("jobhere.title"), self.jt.rx.is_none());
             if r.on_hover_text(self.tx.t("jobhere.tip")).clicked() {
                 self.job_here();
@@ -727,9 +744,9 @@ mod tests {
     #[test]
     fn frame_and_here_commands() {
         let b = Bounds { x0: 10.0, y0: 5.0, x1: 50.0, y1: 30.0 };
-        assert_eq!(frame_lines(&b, false, false), ["G21 G90 G0 X10.00 Y5.00", "G21 G90 G0 X50.00 Y5.00", "G21 G90 G0 X50.00 Y30.00", "G21 G90 G0 X10.00 Y30.00", "G21 G90 G0 X10.00 Y5.00"]);
-        assert_eq!(frame_lines(&b, true, true), ["G21 G90 G0 Y5.00", "G21 G90 G0 Y30.00", "G21 G90 G0 Y5.00"]);
-        assert_eq!(frame_lines(&b, true, false), ["G21 G90 G0 X10.00", "G21 G90 G0 X50.00", "G21 G90 G0 X10.00"]);
+        assert_eq!(frame_lines(&b, false, false, 0.0), ["G21 G90 G0 X10.00 Y5.00", "G21 G90 G0 X50.00 Y5.00", "G21 G90 G0 X50.00 Y30.00", "G21 G90 G0 X10.00 Y30.00", "G21 G90 G0 X10.00 Y5.00"]);
+        assert_eq!(frame_lines(&b, true, true, 0.0), ["G21 G90 G0 Y5.00", "G21 G90 G0 Y30.00", "G21 G90 G0 Y5.00"]);
+        assert_eq!(frame_lines(&b, true, false, 0.0), ["G21 G90 G0 X10.00", "G21 G90 G0 X50.00", "G21 G90 G0 X10.00"]);
         assert_eq!(here_command(&b, "bl").as_deref(), Some("G10 L20 P0 X10.000 Y5.000"));
         assert_eq!(here_command(&b, "mc").as_deref(), Some("G10 L20 P0 X30.000 Y17.500"));
         assert_eq!(anchor_point(&b, "tr"), (50.0, 30.0));
@@ -752,7 +769,7 @@ mod tests {
         let o = out.clone();
         let io = Pio::new(h, link.watch.clone(), link.stop_counter(), Texts::new("en"), Box::new(move |s| o.lock().unwrap().push(s)));
         let bx = Bounds { x0: 1.0, y0: 2.0, x1: 3.0, y1: 4.0 };
-        let lines = frame_lines(&bx, false, false);
+        let lines = frame_lines(&bx, false, false, 0.0);
         assert!(frame_seq(&io, true, &lines));
         let sent = b.log.lock().unwrap().clone();
         let mut want = vec!["M9".to_string(), "M5".to_string()];
@@ -772,13 +789,13 @@ mod tests {
     fn frame_corners_meet_the_machine_limits() {
         let b = Bounds { x0: 0.0, y0: 0.0, x1: 100.0, y1: 50.0 };
         let (mpos, wpos) = ([-250.0, -150.0, -1.0], [10.0, 0.0, 0.0]);
-        let c = frame_corners(&b, false, false, mpos, wpos);
+        let c = frame_corners(&b, false, false, 0.0, mpos, wpos);
         assert_eq!((c.len(), c[0], c[2]), (4, [Some(-260.0), Some(-150.0), None], [Some(-160.0), Some(-100.0), None]));
-        assert_eq!(frame_corners(&b, true, true, mpos, wpos)[2], [None, Some(-100.0), None]);
-        assert_eq!(frame_corners(&b, true, false, mpos, wpos)[2], [Some(-160.0), None, None]);
+        assert_eq!(frame_corners(&b, true, true, 0.0, mpos, wpos)[2], [None, Some(-100.0), None]);
+        assert_eq!(frame_corners(&b, true, false, 0.0, mpos, wpos)[2], [Some(-160.0), None, None]);
         let settings = [("$130", "300"), ("$131", "200"), ("$132", "80"), ("$22", "1"), ("$23", "0"), ("$27", "1")].map(|(k, v)| (k.to_string(), v.to_string())).into();
         let t = Texts::new("en");
-        let fits = |wpos: [f64; 3]| limits_for(&frame_corners(&b, false, false, mpos, wpos), &LimitHere { settings: &settings, mpos, wpos, home_lost: false }, &t).is_ok();
+        let fits = |wpos: [f64; 3]| limits_for(&frame_corners(&b, false, false, 0.0, mpos, wpos), &LimitHere { settings: &settings, mpos, wpos, home_lost: false }, &t).is_ok();
         assert!(fits(wpos));
         assert!(!fits([80.0, 0.0, 0.0]), "links über den Rand");
     }
