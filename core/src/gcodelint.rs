@@ -367,6 +367,8 @@ pub fn lint_gcode(code: &str, o: &LintOptions) -> Value {
                 motion = "G1";
             } else if has_g(0.0) {
                 motion = "G0";
+            } else if has_g(33.0) {
+                motion = "G33"; // Gewindeschnitt: der Vorschub kommt aus K und der Drehzahl
             }
         }
         let moves = (w_x.is_some() || w_y.is_some() || w_z.is_some()) && !special;
@@ -385,7 +387,7 @@ pub fn lint_gcode(code: &str, o: &LintOptions) -> Value {
         let xy_moves = (w_x.is_some() && ne(w_x, x)) || (w_y.is_some() && ne(w_y, y));
 
         if motion != "G0" {
-            if !(feed > 0.0) {
+            if !(feed > 0.0) && motion != "G33" {
                 add(&mut out, "cut-without-feed", n, raw);
             }
             if kind == "mill" {
@@ -508,6 +510,15 @@ mod tests {
     use crate::ornament::exact_diff;
     use flate2::read::GzDecoder;
     use std::io::Read;
+
+    /// Ein Gewinde braucht keinen Vorschub, aber eine laufende Spindel
+    #[test]
+    fn a_thread_brings_its_own_feed() {
+        let rules = |g: &str| -> Vec<String> { lint_gcode(g, &serde_json::from_value(serde_json::json!({ "kind": "lathe" })).unwrap()).as_array().unwrap().iter().map(|i| i["rule"].as_str().unwrap().to_string()).collect() };
+        assert_eq!(rules("G21\nG90\nM3 S300\nG0 X9 Z5\nG33 Z-12 K1.5\nG0 X12\nM5\nM30"), [""; 0]);
+        assert_eq!(rules("G21\nG90\nM3 S300\nG0 X9 Z5\nM5\nG33 Z-12 K1.5\nM30"), ["cut-spindle-off"]);
+        assert_eq!(rules("G21\nG90\nM3 S300\nG0 X9 Z5\nG1 Z-12\nM5\nM30"), ["cut-without-feed"]);
+    }
 
     /// Schleppmesser (Issue #36): die Spindel bleibt dort mit Absicht aus – kein Hinweis, bis wieder ein Fräser dran ist
     #[test]

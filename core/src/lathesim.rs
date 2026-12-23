@@ -7,7 +7,7 @@
 
 use crate::gcodesim::{hypot2, mn, mx};
 use crate::jsmath::{self, js_round};
-use crate::lathe::{dilate, make_grid, ref_dz, shape_of, sweep, Grid, Tool};
+use crate::lathe::{dilate, make_grid, ref_dz, shape_of, sweep, sweep_in, sweep_rings, Grid, Tool, AXIS};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::f64::consts::PI;
@@ -24,6 +24,9 @@ pub struct Move {
     /// Nummer in der Werkzeugliste, −1 = keins
     pub tool: i64,
     pub line: f64,
+    /// Gewindeschnitt mit dieser Steigung (0 = keiner)
+    #[serde(default)]
+    pub pitch: f64,
 }
 #[derive(Deserialize, Clone, Copy, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -32,6 +35,11 @@ pub struct Stock {
     pub r: f64,
     pub front: f64,
     pub stick_out: f64,
+    /// Loch im Rohteil: Durchmesser (0 = voll) und Tiefe (0 = geht durch)
+    #[serde(default)]
+    pub hole_d: f64,
+    #[serde(default)]
+    pub hole_l: f64,
 }
 
 pub struct Replay<'a> {
@@ -64,7 +72,8 @@ impl<'a> Replay<'a> {
         }
         let g = make_grid(z_min, z_max, mx(0.03, (z_max - z_min) / 2600.0));
         let s0: Vec<f64> = (0..g.n).map(|i| if g.z0 + i as f64 * g.h <= stock.front + 1e-6 { stock.r } else { -1e9 }).collect();
-        let b0 = vec![0.0; g.n];
+        let open = |i: usize| stock.hole_d > 0.0 && (stock.hole_l <= 0.0 || g.z0 + i as f64 * g.h >= -stock.hole_l - 1e-6);
+        let b0: Vec<f64> = (0..g.n).map(|i| if open(i) { stock.hole_d / 2.0 } else { 0.0 }).collect();
         let mut r = Replay { g, s: s0.clone(), bore: b0.clone(), warnings: vec![], keys: vec![], at: 0, cs: s0, cb: b0, moves, tools, stock };
         let mut i = 0;
         loop {
@@ -96,7 +105,9 @@ impl<'a> Replay<'a> {
         let g = self.g;
         let dz = ref_dz(t);
         let rr = self.stock.r;
-        let need = if t.kind == "drill" { None } else { Some(dilate(&self.cs, &g, &shape_of(t))) };
+        // in der Bohrung gespiegelt (siehe sweep_in in lathe.rs)
+        let inner = || self.cs.iter().zip(&self.cb).map(|(s, b)| if *s > 0.0 { AXIS - b } else { -1e9 }).collect::<Vec<f64>>();
+        let need = if t.kind == "drill" { None } else { Some(dilate(&if t.inside() { inner() } else { self.cs.clone() }, &g, &shape_of(t))) };
         let len = hypot2(m.z1 - m.z0, m.r1 - m.r0);
         let n = mn(400.0, mx(2.0, (len / 0.25).ceil()));
         let mut k = 0.0;
@@ -110,6 +121,7 @@ impl<'a> Replay<'a> {
             }
             let i = i as usize;
             let hit = match &need {
+                Some(need) if t.inside() => need[i] > AXIS - r + 0.06,
                 Some(need) => need[i] > r + 0.06 && r < rr + 0.05,
                 None => self.cs[i] > 0.0 && if r < 0.01 { self.cb[i] < t.dia / 2.0 - 0.05 && z < self.stock.front - 0.3 && !self.drilled_to(z) } else { r < rr + t.dia / 2.0 },
             };
@@ -150,8 +162,16 @@ impl<'a> Replay<'a> {
             return;
         }
         let dz = ref_dz(t);
+        if t.inside() {
+            sweep_in(b, &self.g, &shape_of(t), [m.z0 - dz, m.r0, z1 - dz, r1], (m.pitch > 0.0).then_some((m.pitch, m.z1 - dz)));
+            return;
+        }
         let mut arr = s.to_vec();
-        sweep(&mut arr, &self.g, &shape_of(t), m.z0 - dz, m.r0, z1 - dz, r1);
+        if m.pitch > 0.0 {
+            sweep_rings(&mut arr, &self.g, &shape_of(t), [m.z0 - dz, z1 - dz, m.z1 - dz, r1], m.pitch);
+        } else {
+            sweep(&mut arr, &self.g, &shape_of(t), m.z0 - dz, m.r0, z1 - dz, r1);
+        }
         s.copy_from_slice(&arr);
     }
     /// Stand nach Bewegung i (Anteil frac). i < 0: Anfang
@@ -417,6 +437,39 @@ pub fn run(job: &Job) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Bohrstange: die Bohrung wächst, außen bleibt alles. Gewinde: je Steigung eine Rille
+    #[test]
+    fn boring_and_threads_remove_material() {
+        let tools: Vec<Value> = ["bore", "thread"].iter().map(|k| crate::latheset::new_tool(k).unwrap()).enumerate().map(|(i, mut t)| {
+            t["id"] = json!(format!("t{i}"));
+            t
+        }).collect();
+        let tools: Vec<Tool> = crate::latheset::clean_tools(&json!(tools)).iter().map(|t| serde_json::from_value(crate::latheset::tool(t)).unwrap()).collect();
+        let mv = |z0: f64, r0: f64, z1: f64, r1: f64, rapid: bool, tool: i64, pitch: f64, line: f64| Move { z0, r0, z1, r1, rapid, tool, line, pitch };
+        let moves = [
+            mv(5.0, 20.0, 5.0, 7.0, true, 0, 0.0, 1.0),
+            mv(5.0, 7.0, 2.0, 7.0, true, 0, 0.0, 2.0),
+            mv(2.0, 7.0, -10.0, 7.0, false, 0, 0.0, 3.0),
+            mv(-10.0, 7.0, -10.0, 5.5, true, 0, 0.0, 4.0),
+            mv(-10.0, 5.5, -20.0, 5.5, true, 0, 0.0, 5.0),
+            mv(-20.0, 5.5, -20.0, 7.0, true, 0, 0.0, 6.0), // hier ist das Loch noch Ø 12
+            mv(4.0, 14.0, -12.0, 14.0, false, 1, 1.5, 7.0),
+        ];
+        let stock = Stock { r: 15.0, front: 0.0, stick_out: 30.0, hole_d: 12.0, hole_l: 0.0 };
+        let mut r = Replay::new(&moves, &tools, stock);
+        assert_eq!(r.warnings, [6.0]);
+        let at = |a: &[f64], g: &Grid, z: f64| a[((z - g.z0) / g.h).round() as usize];
+        r.set_target(2, 0.5);
+        assert!((at(&r.bore, &r.g, -2.0) - 7.0).abs() < 1e-6 && (at(&r.bore, &r.g, -8.0) - 6.0).abs() < 1e-6);
+        r.set_target(moves.len() as i64, 0.0);
+        assert!((at(&r.bore, &r.g, -9.0) - 7.0).abs() < 1e-6 && (at(&r.bore, &r.g, -20.0) - 6.0).abs() < 1e-6);
+        // 9 mm mit Steigung 1,5: sechs Rillen bis auf 14, dazwischen steht der Kamm auf 15
+        let span: Vec<f64> = (0..r.g.n).filter(|i| (-10.0..-1.0).contains(&(r.g.z0 + *i as f64 * r.g.h))).map(|i| r.s[i]).collect();
+        assert_eq!(span.windows(2).filter(|w| w[0] >= 14.5 && w[1] < 14.5).count(), 6);
+        assert!(span.iter().all(|v| (13.99..=15.0).contains(v)) && span.contains(&15.0));
+        assert_eq!(at(&r.s, &r.g, -20.0), 15.0);
+    }
 
     #[test]
     fn tool_of_each_line() {

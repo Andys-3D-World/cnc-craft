@@ -275,8 +275,8 @@ fn word_at(s: &[char], i: usize, num: &mut String) -> Option<(char, f64, usize)>
 // ---- Hinweise (simNotes.ts) ----
 
 /// G-Befehle (mal 10), die nachgebildet werden oder die Bahn nicht ändern
-const KNOWN: [i64; 45] = [
-    0, 10, 20, 30, 40, 150, 170, 180, 190, 200, 210, 281, 301, 400, 430, 431, 432, 490, 500, 501, 610, 611, 640, 690, 730,
+const KNOWN: [i64; 46] = [
+    0, 10, 20, 30, 40, 150, 170, 180, 190, 200, 210, 281, 301, 330, 400, 430, 431, 432, 490, 500, 501, 610, 611, 640, 690, 730,
     740, 800, 810, 820, 830, 840, 850, 890, 900, 901, 910, 911, 920, 921, 922, 923, 940, 970, 980, 990,
 ];
 const TURNED: [char; 5] = ['B', 'C', 'U', 'V', 'W'];
@@ -663,6 +663,8 @@ pub fn parse(text: &str, opts: &Options) -> Program {
     let mut notes = Notes::default();
     let mut motion = 0.0f64;
     let mut feed = opts.default_feed.unwrap_or(1000.0);
+    // G33 (Gewinde): Weg je Umdrehung aus K, der Vorschub folgt der Drehzahl. 0 = kein Gewindeschnitt
+    let (mut sync, mut lead) = (false, 0.0f64);
     let mut tool_cmd_on = false; // M3/M4 aktiv
     let mut power = 1.0f64; // letzter S-Wert (S0 = Laser/Plasma aus)
     // Bohrzyklus: aktive Nummer (0 = keiner), Rückzug auf Starthöhe (G98) oder R (G99), gemerkte Werte
@@ -710,13 +712,16 @@ pub fn parse(text: &str, opts: &Options) -> Program {
                 if g <= 3.0 {
                     motion = g;
                 }
+                sync = false;
                 cycle = 0.0;
                 c_r = None;
                 c_z = None;
                 c_q = None;
                 c_p = None;
+            } else if g == 33.0 {
+                (sync, motion, cycle) = (true, 1.0, 0.0);
             } else if CYCLES.contains(&g) {
-                cycle = g;
+                (sync, cycle) = (false, g);
             } else if g == 98.0 {
                 retract_initial = true;
             } else if g == 99.0 {
@@ -745,6 +750,9 @@ pub fn parse(text: &str, opts: &Options) -> Program {
 
         if let Some(v) = w(&words, b'S') {
             power = v;
+        }
+        if sync {
+            lead = w(&words, b'K').map_or(lead, |k| (k * f).abs());
         }
         for &mc in &ms {
             if mc == 3.0 || mc == 4.0 {
@@ -958,7 +966,8 @@ pub fn parse(text: &str, opts: &Options) -> Program {
         let kind = if motion == 0.0 { MOVE_RAPID } else if spindle_on { MOVE_CUT } else { MOVE_TRAVEL };
 
         if motion == 0.0 || motion == 1.0 {
-            mv.add(x, y, z, nx, ny, nz, kind, li, feed);
+            let turning = sync && lead * power > 0.0 && has_spindle;
+            mv.add(x, y, z, nx, ny, nz, kind, li, if turning { lead * power } else { feed });
         } else {
             // Bogen in der gewählten Ebene, die dritte Achse läuft linear mit (Helix). u/v = Achsen der Ebene, w = dritte:
             // G17: X/Y, Z · G18: Z/X, Y · G19: Y/Z, X (Reihenfolge wie GRBL, dann stimmt die Drehrichtung)
@@ -1161,6 +1170,19 @@ pub fn encode(p: &Program) -> Vec<u8> {
 mod tests {
     use super::*;
     use serde_json::Value;
+
+    /// Gewindeschnitt: 12 mm mit Steigung 1,5 sind 8 Umdrehungen, bei 300 U/min also 1,6 s. Danach gilt wieder F
+    #[test]
+    fn a_thread_is_as_fast_as_the_spindle() {
+        let p = parse("G21\nG90\nM3 S300\nG1 X10 Z2 F60\nG33 Z-10 K1.5\nX11\nG1 Z-4 F120\nM5", &Options::default());
+        assert!(p.notes.is_empty(), "{:?}", p.notes);
+        let (line, dur): (Vec<u32>, Vec<f32>) = (p.line.iter().copied().collect(), p.dur.iter().copied().collect());
+        let i = line.iter().position(|l| *l == 4).unwrap();
+        assert!((dur[i] - 1.6).abs() < 1e-4, "{}", dur[i]);
+        assert_eq!(p.kind[i], MOVE_CUT);
+        // die Zeile ohne G gehört noch zum Gewinde; G1 rechnet mit F 120: 6 mm in 3 s
+        assert!((dur[i + 2] - 3.0).abs() < 1e-4, "{}", dur[i + 2]);
+    }
 
     fn lines(l: &[&str]) -> String {
         l.join("\n")

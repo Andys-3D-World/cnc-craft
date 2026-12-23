@@ -7,6 +7,7 @@
 
 use crate::gcodesim::{hypot2, mn, mx};
 use crate::jsmath::{js_num, js_round, to_fixed};
+use crate::lathein;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -15,8 +16,8 @@ pub(crate) type Arr = Vec<f64>;
 /// Das Format, das diese Datei versteht (gleiche Zahl wie LATHE_JOB_VERSION in latheRust.ts)
 pub const JOB_VERSION: u32 = 1;
 
-const HUGE: f64 = 1e9;
-const EPS: f64 = 1e-6;
+pub(crate) const HUGE: f64 = 1e9;
+pub(crate) const EPS: f64 = 1e-6;
 
 #[derive(Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -25,13 +26,15 @@ pub struct Tool {
     pub num: f64,
     /// Name, schon ohne Umlaute und Klammern (für die Kommentare)
     pub name: String,
-    /// "turn" | "groove" | "drill"
+    /// "turn" | "groove" | "drill" | "bore" (Bohrstange) | "thread" | "threadIn" (Gewindestahl außen, innen)
     #[serde(rename = "type")]
     pub kind: String,
     /// "R" | "L" | "N"
     pub hand: String,
     pub nose: f64,
+    /// Stechbreite; beim Gewindestahl der Abstand von der Spitze zur linken Kante der Platte
     pub width: f64,
+    /// Bohrer-Durchmesser; bei Bohrstangen die kleinste Bohrung, in die sie passen
     pub dia: f64,
     pub ap: f64,
     pub feed: f64,
@@ -42,11 +45,25 @@ pub struct Tool {
     /// sin, cos, tan des linken und des rechten Kantenwinkels, im Fenster gerechnet
     pub trig_l: [f64; 3],
     pub trig_r: [f64; 3],
+    /// Innen-Werkzeuge: so weit reicht die Stange in die Bohrung
+    #[serde(default)]
+    pub reach: f64,
+    /// Gewindestahl: kleinste und größte Steigung der Platte
+    #[serde(default)]
+    pub p_min: f64,
+    #[serde(default)]
+    pub p_max: f64,
+}
+impl Tool {
+    /// arbeitet in der Bohrung (Schneide zeigt nach außen)
+    pub(crate) fn inside(&self) -> bool {
+        self.kind == "bore" || self.kind == "threadIn"
+    }
 }
 
 #[derive(Deserialize, Clone, Debug)]
 pub struct Op {
-    /// "face" | "rough" | "finish" | "drill" | "groove" | "part"
+    /// "face" | "rough" | "finish" | "drill" | "bore" | "groove" | "thread" | "threadIn" | "part"
     pub kind: String,
     pub on: bool,
     pub tool: String,
@@ -58,6 +75,16 @@ pub struct Op {
     pub d: Option<f64>,
     #[serde(default)]
     pub depth: Option<f64>,
+    /// Innen ausdrehen: Fase vorne, oder die Innenkontur aus der Zeichnung
+    #[serde(default)]
+    pub cham: Option<f64>,
+    #[serde(default)]
+    pub draw: bool,
+    /// Gewinde: Steigung und Spiel im Durchmesser
+    #[serde(default)]
+    pub pitch: Option<f64>,
+    #[serde(default)]
+    pub play: Option<f64>,
 }
 
 #[derive(Deserialize, Clone, Debug)]
@@ -78,6 +105,19 @@ pub struct Settings {
     pub tail_d: f64,
     pub tail_z: f64,
     pub ops: Vec<Op>,
+    /// Loch im Rohteil: Durchmesser (0 = voll) und Tiefe (0 = geht durch)
+    #[serde(default)]
+    pub hole_d: f64,
+    #[serde(default)]
+    pub hole_l: f64,
+    /// Gewinde: so schnell darf Z dabei höchstens fahren (mm/min)
+    #[serde(default = "thread_feed")]
+    pub thread_feed: f64,
+}
+/// Vorgabe für `thread_feed`
+pub const THREAD_FEED: f64 = 500.0;
+fn thread_feed() -> f64 {
+    THREAD_FEED
 }
 
 #[derive(Deserialize, Clone, Debug)]
@@ -90,6 +130,9 @@ pub struct Out {
     pub spindle: String,
     /// "M3" | "M4"
     pub dir: String,
+    /// die Steuerung liest einen Drehgeber an der Spindel mit (G33 geht)
+    #[serde(default)]
+    pub sync: bool,
 }
 
 #[derive(Deserialize, Clone, Copy, Debug)]
@@ -135,6 +178,9 @@ pub struct StateMove {
     pub rapid: bool,
     pub z: f64,
     pub r: f64,
+    /// Gewindeschnitt mit dieser Steigung (0 = keiner)
+    #[serde(default)]
+    pub pitch: f64,
 }
 #[derive(Deserialize, Clone, Debug)]
 pub struct StateRun {
@@ -149,6 +195,9 @@ pub struct StateJob {
     pub h: f64,
     pub n: usize,
     pub s: Vec<Option<f64>>,
+    /// Halbmesser der Bohrung je Stelle (0 = voll); fehlt er, gibt es auch keine Antwort dazu
+    #[serde(default)]
+    pub b: Option<Vec<f64>>,
     pub drill: [f64; 2],
     pub runs: Vec<StateRun>,
     pub from: usize,
@@ -163,6 +212,7 @@ pub struct StateJob {
 pub fn material_state(j: &StateJob) -> serde_json::Value {
     let g = Grid { z0: j.z0, h: j.h, n: j.n };
     let mut s: Arr = j.s.iter().map(|v| v.unwrap_or(f64::NAN)).collect();
+    let mut b: Option<Arr> = j.b.clone().filter(|b| b.len() == j.n);
     let (mut d, mut dz_drill) = (j.drill[0], j.drill[1]);
     let mut tip: Option<(f64, f64, usize)> = None;
     let mut done = j.from;
@@ -180,6 +230,15 @@ pub fn material_state(j: &StateJob) -> serde_json::Value {
                     if run.tool.kind == "drill" {
                         d = run.tool.dia;
                         dz_drill = mn(dz_drill, m.z);
+                        if let Some(b) = &mut b {
+                            drill_hole(b, &g, run.tool.dia, m.z);
+                        }
+                    } else if run.tool.inside() {
+                        if let Some(b) = &mut b {
+                            sweep_in(b, &g, &sh, [pz - dz, pr, m.z - dz, m.r], (m.pitch > 0.0).then_some((m.pitch, m.z - dz)));
+                        }
+                    } else if m.pitch > 0.0 {
+                        sweep_rings(&mut s, &g, &sh, [pz - dz, m.z - dz, m.z - dz, m.r], m.pitch);
                     } else {
                         sweep(&mut s, &g, &sh, pz - dz, pr, m.z - dz, m.r);
                     }
@@ -193,12 +252,16 @@ pub fn material_state(j: &StateJob) -> serde_json::Value {
         }
     }
     let num = |v: f64| if v.is_finite() { serde_json::json!(v) } else { serde_json::Value::Null };
-    serde_json::json!({
+    let mut out = serde_json::json!({
         "s": s.iter().map(|&v| num(v)).collect::<Vec<_>>(),
         "drill": { "d": d, "z": dz_drill },
         "tip": tip.map(|(z, r, ri)| serde_json::json!({ "z": z, "r": r, "run": ri })),
         "n": done,
-    })
+    });
+    if let Some(b) = b {
+        out["b"] = serde_json::json!(b);
+    }
+    out
 }
 
 // ---------------- Raster ----------------
@@ -212,10 +275,10 @@ pub(crate) fn make_grid(z_min: f64, z_max: f64, h: f64) -> Grid {
     let z0 = (z_min / h).floor() * h;
     Grid { z0, h, n: (((z_max - z0) / h).ceil() + 1.0).max(0.0) as usize }
 }
-fn z_of(g: &Grid, i: usize) -> f64 {
+pub(crate) fn z_of(g: &Grid, i: usize) -> f64 {
     g.z0 + i as f64 * g.h
 }
-fn i_of(g: &Grid, z: f64) -> usize {
+pub(crate) fn i_of(g: &Grid, z: f64) -> usize {
     mx(0.0, mn(g.n as f64 - 1.0, js_round((z - g.z0) / g.h))) as usize
 }
 
@@ -261,13 +324,32 @@ fn height_line(lines: &[Vec<Pt>], g: &Grid, left: f64) -> Arr {
 // ---------------- Werkzeugform ----------------
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Shape {
-    flat: f64,
-    nose: f64,
+    pub(crate) flat: f64,
+    pub(crate) nose: f64,
     a_l: f64,
     a_r: f64,
     /// sin, cos, tan
     t_l: [f64; 3],
     t_r: [f64; 3],
+    /// Platte zu Ende: weiter weg von der Spitze ist nichts mehr (HUGE = ohne Grenze, wie bei Drehmeißeln gerechnet)
+    lim: f64,
+}
+impl Shape {
+    /// so weit reicht die Schneide links von ihrem tiefsten Punkt (für den Abstand zum Futter)
+    pub(crate) fn left(&self) -> f64 {
+        if self.lim < HUGE {
+            self.lim
+        } else {
+            or(self.flat, self.nose * self.t_l[0])
+        }
+    }
+    fn right(&self) -> f64 {
+        if self.lim < HUGE {
+            self.lim
+        } else {
+            or(self.flat, self.nose)
+        }
+    }
 }
 pub(crate) fn shape_of(t: &Tool) -> Shape {
     let flat = match t.kind.as_str() {
@@ -275,8 +357,10 @@ pub(crate) fn shape_of(t: &Tool) -> Shape {
         "drill" => t.dia / 2.0,
         _ => 0.0,
     };
-    let nose = if t.kind == "turn" { t.nose } else { 0.0 };
-    Shape { flat, nose, a_l: t.a_l, a_r: t.a_r, t_l: t.trig_l, t_r: t.trig_r }
+    let thread = t.kind == "thread" || t.kind == "threadIn";
+    let nose = if t.kind == "turn" || t.kind == "bore" || thread { t.nose } else { 0.0 };
+    let lim = if thread { mx(0.3, t.width) } else { HUGE };
+    Shape { flat, nose, a_l: t.a_l, a_r: t.a_r, t_l: t.trig_l, t_r: t.trig_r, lim }
 }
 fn mirror(s: &Shape) -> Shape {
     Shape { a_l: s.a_r, a_r: s.a_l, t_l: s.t_r, t_r: s.t_l, ..*s }
@@ -337,6 +421,9 @@ pub(crate) fn tool_edge(s: &Shape, dz: f64) -> f64 {
     }
     let (a, t) = if dz < 0.0 { (s.a_l, s.t_l) } else { (s.a_r, s.t_r) };
     let d = dz.abs();
+    if d > s.lim + EPS {
+        return HUGE;
+    }
     let d0 = s.nose * t[0];
     if d <= d0 + EPS {
         return s.nose - mx(0.0, s.nose * s.nose - d * d).sqrt();
@@ -352,8 +439,9 @@ pub(crate) fn tool_edge(s: &Shape, dz: f64) -> f64 {
 pub(crate) fn dilate(p: &[f64], g: &Grid, s: &Shape) -> Arr {
     let (n, h) = (g.n, g.h);
     let mut f = vec![-HUGE; n];
-    let kl = (or(s.flat, s.nose * s.t_l[0]) / h + 1e-6).floor() as i64;
-    let kr = (or(s.flat, s.nose * s.t_r[0]) / h + 1e-6).floor() as i64;
+    let ended = s.lim < HUGE;
+    let kl = (if ended { s.lim } else { or(s.flat, s.nose * s.t_l[0]) } / h + 1e-6).floor() as i64;
+    let kr = (if ended { s.lim } else { or(s.flat, s.nose * s.t_r[0]) } / h + 1e-6).floor() as i64;
     let off: Vec<f64> = (-kl..=kr).map(|k| tool_edge(s, k as f64 * h)).collect();
     let ni = n as i64;
     for c in 0..ni {
@@ -368,7 +456,7 @@ pub(crate) fn dilate(p: &[f64], g: &Grid, s: &Shape) -> Arr {
         }
         f[c as usize] = best;
     }
-    if !(s.flat != 0.0 && !s.flat.is_nan()) {
+    if !ended && !(s.flat != 0.0 && !s.flat.is_nan()) {
         let side = |a: f64, t: [f64; 3], k0: i64, dir: i64, f: &mut Arr| {
             if a >= 90.0 - EPS {
                 return;
@@ -415,7 +503,11 @@ pub(crate) fn sweep(s_arr: &mut Arr, g: &Grid, s: &Shape, z1: f64, r1: f64, z2: 
             i += 1.0;
         }
     }
-    let e = dilate(&a_arr, g, &mirror(s));
+    take(s_arr, g, s, &a_arr);
+}
+/// Material weg, wo die Schneide war (a_arr = −Halbmesser ihres tiefsten Punkts je Stelle)
+fn take(s_arr: &mut Arr, g: &Grid, s: &Shape, a_arr: &[f64]) {
+    let e = dilate(a_arr, g, &mirror(s));
     for i in 0..g.n {
         if -e[i] < s_arr[i] {
             s_arr[i] = if -e[i] > 1e-6 { -e[i] } else { -HUGE }; // bis zur Mitte: dort ist kein Material mehr
@@ -423,14 +515,66 @@ pub(crate) fn sweep(s_arr: &mut Arr, g: &Grid, s: &Shape, z1: f64, r1: f64, z2: 
     }
 }
 
+/// Gewindeschnitt: gerechnet als Rillen im Abstand der Steigung (die Schraubenlinie im Längsschnitt). at = [von, bis
+/// (soweit gefahren), Ende der Fahrt, Halbmesser]; gezählt wird vom Ende der Fahrt aus, dort bleibt der Stahl stehen
+pub(crate) fn sweep_rings(s_arr: &mut Arr, g: &Grid, s: &Shape, at: [f64; 4], pitch: f64) {
+    let [from, to, end, r] = at;
+    if !(pitch > 1e-3) {
+        return;
+    }
+    let mut a_arr = vec![-HUGE; g.n];
+    let (lo, hi) = (mn(from, to), mx(from, to));
+    let dir = if from >= end { 1.0 } else { -1.0 };
+    let mut k = 0.0;
+    while k * pitch <= (from - end).abs() + EPS {
+        let z = end + dir * k * pitch;
+        if z >= lo - EPS && z <= hi + EPS {
+            let i = i_of(g, z);
+            a_arr[i] = mx(a_arr[i], -r);
+        }
+        k += 1.0;
+    }
+    take(s_arr, g, s, &a_arr);
+}
+
+/// Höhe der Drehmitte in der gespiegelten Rechnung (größer als jeder Halbmesser)
+pub(crate) const AXIS: f64 = 1000.0;
+/// In der Bohrung schneiden. Innen gerechnet wird gespiegelt: aus dem Halbmesser r wird c − r, dann liegt das Material
+/// wie außen unter der Schneide. b = Halbmesser der Bohrung je Stelle, m = [z1, r1, z2, r2]
+/// Gewinde: thread = Steigung und Ende der ganzen Fahrt
+pub(crate) fn sweep_in(b: &mut [f64], g: &Grid, s: &Shape, m: [f64; 4], thread: Option<(f64, f64)>) {
+    let c = AXIS;
+    let mut sm: Arr = b.iter().map(|b| c - b).collect();
+    if let Some((pitch, end)) = thread {
+        sweep_rings(&mut sm, g, s, [m[0], m[2], end, c - m[3]], pitch);
+    } else {
+        sweep(&mut sm, g, s, m[0], c - m[1], m[2], c - m[3]);
+    }
+    for (b, v) in b.iter_mut().zip(sm) {
+        *b = mx(*b, c - v);
+    }
+}
+
+/// Bohrer mit 118°-Spitze bis zur Stelle z
+pub(crate) fn drill_hole(b: &mut [f64], g: &Grid, dia: f64, z: f64) {
+    for (i, b) in b.iter_mut().enumerate() {
+        let d = z_of(g, i) - z;
+        if d >= 0.0 {
+            *b = mx(*b, mn(dia / 2.0, d * DRILL_TAN));
+        }
+    }
+}
+/// tan 59° (halber Spitzenwinkel des Bohrers)
+pub(crate) const DRILL_TAN: f64 = 1.664_279_482_350_518;
+
 #[derive(Clone, Copy, Debug)]
-struct P2 {
-    z: f64,
-    r: f64,
+pub(crate) struct P2 {
+    pub(crate) z: f64,
+    pub(crate) r: f64,
 }
 
 /// Bahn vereinfachen (Douglas-Peucker)
-fn simplify(pts: &[P2], tol: f64) -> Vec<P2> {
+pub(crate) fn simplify(pts: &[P2], tol: f64) -> Vec<P2> {
     if pts.len() < 3 {
         return pts.to_vec();
     }
@@ -465,26 +609,32 @@ pub(crate) fn rpm_for(vc: f64, d: f64, max: f64) -> f64 {
 }
 
 #[derive(Clone, Debug, Serialize)]
-struct Move {
-    rapid: bool,
-    z: f64,
-    r: f64,
-    feed: f64,
+pub(crate) struct Move {
+    pub(crate) rapid: bool,
+    pub(crate) z: f64,
+    pub(crate) r: f64,
+    pub(crate) feed: f64,
+    /// Gewindeschnitt (G33) mit dieser Steigung, 0 = gewöhnliche Fahrt
+    #[serde(skip_serializing_if = "is_zero")]
+    pub(crate) pitch: f64,
+}
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
 }
 #[derive(Serialize)]
-struct Run {
+pub(crate) struct Run {
     op: usize,
     tool: usize,
     rpm: f64,
-    moves: Vec<Move>,
-    passes: usize,
+    pub(crate) moves: Vec<Move>,
+    pub(crate) passes: usize,
     rpms: Vec<f64>,
 }
 
 fn grid_step(len: f64) -> f64 {
     mx(0.01, len / 6000.0)
 }
-fn right_end(s: &[f64], g: &Grid) -> f64 {
+pub(crate) fn right_end(s: &[f64], g: &Grid) -> f64 {
     for i in (0..g.n).rev() {
         if s[i] > 0.01 {
             return z_of(g, i);
@@ -493,9 +643,9 @@ fn right_end(s: &[f64], g: &Grid) -> f64 {
     0.0
 }
 
-struct Issues(Vec<Issue>);
+pub(crate) struct Issues(Vec<Issue>);
 impl Issues {
-    fn bad(&mut self, code: &str, op: i64, v: Option<f64>, hard: bool) {
+    pub(crate) fn bad(&mut self, code: &str, op: i64, v: Option<f64>, hard: bool) {
         if !self.0.iter().any(|i| i.code == code && i.op == op) {
             self.0.push(Issue { code: code.into(), op, v, hard });
         }
@@ -506,34 +656,78 @@ impl Issues {
 }
 
 /// Zustand einer Bearbeitung (die Hilfsfunktionen in planLathe)
-struct OpState<'a> {
-    job: &'a Settings,
-    g: Grid,
-    sh: Shape,
-    dz: f64,
-    tool: &'a Tool,
-    oi: i64,
-    big_r: f64,
+pub(crate) struct OpState<'a> {
+    pub(crate) job: &'a Settings,
+    pub(crate) g: Grid,
+    pub(crate) sh: Shape,
+    pub(crate) dz: f64,
+    pub(crate) tool: &'a Tool,
+    pub(crate) oi: i64,
+    pub(crate) big_r: f64,
     z_chuck: f64,
-    cz: f64,
-    cr: f64,
+    pub(crate) cz: f64,
+    pub(crate) cr: f64,
     rpm: f64,
     need: Arr,
-    stale: bool,
-    run: Run,
+    pub(crate) stale: bool,
+    pub(crate) run: Run,
+    /// in der Bohrung: gerechnet wird mit c − r statt r (siehe sweep_in); hier steht c
+    pub(crate) flip: Option<f64>,
     /// Laufzeit aller Bearbeitungen (Sekunden): Eilgang 1500 mm/min, sonst Vorschub × Drehzahl
     secs: &'a std::cell::Cell<f64>,
 }
 
 impl OpState<'_> {
-    fn fresh(&mut self, s: &[f64]) {
+    pub(crate) fn fresh(&mut self, s: &[f64]) {
         if self.stale {
             self.need = dilate(s, &self.g, &self.sh);
             self.stale = false;
         }
     }
-    fn push(&mut self, s: &mut Arr, issues: &mut Issues, rapid: bool, z: f64, r: f64, f: f64) {
-        let (job, g, sh) = (self.job, self.g, self.sh);
+    /// so hoch muss die Schneide an der Stelle z mindestens stehen, um nichts zu berühren
+    pub(crate) fn need_at(&mut self, s: &[f64], z: f64) -> f64 {
+        self.fresh(s);
+        self.need[i_of(&self.g, z)]
+    }
+    /// Fahrt ohne Prüfung gegen das Material: nur vor dem Teil (Weg zwischen außen und der Bohrung)
+    pub(crate) fn free(&mut self, z: f64, r: f64) {
+        self.note(true, z, r, 0.0, 0.0);
+    }
+    /// Gewindeschnitt bis z auf der jetzigen Höhe, eine Steigung je Umdrehung
+    pub(crate) fn thread(&mut self, s: &mut Arr, issues: &mut Issues, z: f64, pitch: f64) {
+        let (g, sh) = (self.g, self.sh);
+        sweep_rings(s, &g, &sh, [self.cz, z, z, self.cr], pitch);
+        self.stale = true;
+        self.near(issues, z, self.cr);
+        self.note(false, z, self.cr, pitch, pitch);
+    }
+    /// Abstand zu Futter und Reitstock (nur außen: in der Bohrung sind beide nicht im Weg)
+    fn near(&self, issues: &mut Issues, z: f64, r: f64) {
+        let (job, sh) = (self.job, self.sh);
+        if self.flip.is_some() {
+            return;
+        }
+        let left_edge = z - sh.left();
+        if left_edge < self.z_chuck + job.margin - 1e-6 {
+            issues.bad("chuck", self.oi, None, true);
+        }
+        if job.tail_on && self.tool.kind == "drill" {
+            issues.bad("tailDrill", self.oi, None, true);
+        }
+        if job.tail_on && mn(r, self.cr) < job.tail_d / 2.0 + 0.2 && mx(z, self.cz) + sh.right() > job.tail_z {
+            issues.bad("tail", self.oi, None, true);
+        }
+    }
+    fn note(&mut self, rapid: bool, z: f64, r: f64, f: f64, pitch: f64) {
+        self.add_time(rapid, z, r, f);
+        let real = self.flip.map_or(r, |c| c - r);
+        self.run.moves.push(Move { rapid, z: z + self.dz, r: real, feed: if rapid { 0.0 } else { f }, pitch });
+        self.run.rpms.push(self.rpm);
+        self.cz = z;
+        self.cr = r;
+    }
+    pub(crate) fn push(&mut self, s: &mut Arr, issues: &mut Issues, rapid: bool, z: f64, r: f64, f: f64) {
+        let (g, sh) = (self.g, self.sh);
         if (z - self.cz).abs() < 1e-9 && (r - self.cr).abs() < 1e-9 {
             return;
         }
@@ -552,28 +746,15 @@ impl OpState<'_> {
             sweep(s, &g, &sh, self.cz, self.cr, z, r);
             self.stale = true;
         }
-        let left_edge = z - or(sh.flat, sh.nose * sh.t_l[0]);
-        if left_edge < self.z_chuck + job.margin - 1e-6 {
-            issues.bad("chuck", self.oi, None, true);
-        }
-        if job.tail_on && self.tool.kind == "drill" {
-            issues.bad("tailDrill", self.oi, None, true);
-        }
-        if job.tail_on && mn(r, self.cr) < job.tail_d / 2.0 + 0.2 && mx(z, self.cz) + or(sh.flat, sh.nose) > job.tail_z {
-            issues.bad("tail", self.oi, None, true);
-        }
-        self.add_time(rapid, z, r, f);
-        self.run.moves.push(Move { rapid, z: z + self.dz, r, feed: if rapid { 0.0 } else { f } });
-        self.run.rpms.push(self.rpm);
-        self.cz = z;
-        self.cr = r;
+        self.near(issues, z, r);
+        self.note(rapid, z, r, f, 0.0);
     }
     fn add_time(&self, rapid: bool, z: f64, r: f64, f: f64) {
         let len = hypot2(z - self.cz, r - self.cr);
         self.secs.set(self.secs.get() + if rapid { len / 1500.0 * 60.0 } else { len / mx(0.1, f * self.rpm) * 60.0 });
     }
     /// höchste Stelle, über der das Werkzeug zwischen zwei Stellen frei ist
-    fn top(&mut self, s: &[f64], a: f64, b: f64) -> f64 {
+    pub(crate) fn top(&mut self, s: &[f64], a: f64, b: f64) -> f64 {
         self.fresh(s);
         let mut m = -HUGE;
         for i in i_of(&self.g, mn(a, b))..=i_of(&self.g, mx(a, b)) {
@@ -584,7 +765,7 @@ impl OpState<'_> {
         m
     }
     /// im Eilgang nach (z, r): erst hoch, dann längs, dann so weit wie frei hinunter, den Rest im Vorschub
-    fn travel(&mut self, s: &mut Arr, issues: &mut Issues, z: f64, r: f64, f: f64, safe_r: f64) {
+    pub(crate) fn travel(&mut self, s: &mut Arr, issues: &mut Issues, z: f64, r: f64, f: f64, safe_r: f64) {
         let t = mx(mx(self.top(s, self.cz, z) + self.job.clear, self.cr), mn(r, safe_r));
         if self.cr < t {
             self.push(s, issues, true, self.cz, t, 0.0);
@@ -598,8 +779,11 @@ impl OpState<'_> {
             self.push(s, issues, false, z, r, f);
         }
     }
-    fn set_rpm(&mut self, vc: f64, d: f64) {
-        self.rpm = rpm_for(vc, d, self.job.max_rpm);
+    pub(crate) fn set_rpm(&mut self, vc: f64, d: f64) {
+        self.set_rpm_max(vc, d, self.job.max_rpm);
+    }
+    pub(crate) fn set_rpm_max(&mut self, vc: f64, d: f64, max: f64) {
+        self.rpm = rpm_for(vc, d, max);
         if self.run.rpm == 0.0 {
             self.run.rpm = self.rpm;
         }
@@ -619,6 +803,9 @@ pub struct Plan {
     left: Arr,
     seconds: f64,
     part_len: f64,
+    /// Loch im Rohteil: Halbmesser je Stelle (fehlt ohne Loch)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    hole: Option<Arr>,
 }
 #[derive(Serialize)]
 struct GridOut {
@@ -627,12 +814,12 @@ struct GridOut {
     n: usize,
 }
 
-fn plan(job: &Settings, tools: &[Tool], profile: &[Vec<Pt>]) -> (Vec<Run>, Issues) {
-    let p = plan_full(job, tools, profile);
+fn plan(j: &Job) -> (Vec<Run>, Issues) {
+    let p = plan_full(&j.job, &j.tools, &j.profile, j.out.sync);
     (p.runs, Issues(p.issues))
 }
 
-fn plan_full(job: &Settings, tools: &[Tool], profile: &[Vec<Pt>]) -> Plan {
+fn plan_full(job: &Settings, tools: &[Tool], profile: &[Vec<Pt>], sync: bool) -> Plan {
     let mut issues = Issues(Vec::new());
     let big_r = job.stock_d / 2.0;
     let (mut z_end, mut r_top) = (0.0f64, 0.0f64);
@@ -681,9 +868,23 @@ fn plan_full(job: &Settings, tools: &[Tool], profile: &[Vec<Pt>]) -> Plan {
     let mut s: Arr = (0..g.n).map(|i| if z_of(&g, i) <= z_stock + EPS { big_r } else { -HUGE }).collect();
     let stock = s.clone();
     let grid = GridOut { z0: g.z0, h: g.h, n: g.n };
-    if issues.any_hard() {
-        return Plan { runs, issues: issues.0, grid, profile: p, stock, left: s, seconds: 0.0, part_len };
+    // Bohrung: Halbmesser je Stelle, 0 = voll
+    let mut b: Arr = vec![0.0; g.n];
+    let hole = (job.hole_d > 0.0).then(|| {
+        for (i, v) in b.iter_mut().enumerate() {
+            if job.hole_l <= 0.0 || z_of(&g, i) >= -job.hole_l - EPS {
+                *v = job.hole_d / 2.0;
+            }
+        }
+        b.clone()
+    });
+    if job.hole_d > 0.0 && job.hole_d >= job.stock_d - 0.2 {
+        issues.bad("holeBig", -1, None, true);
     }
+    if issues.any_hard() {
+        return Plan { runs, issues: issues.0, grid, profile: p, stock, left: s, seconds: 0.0, part_len, hole };
+    }
+    let mut hollow = hole.is_some();
     let secs = std::cell::Cell::new(0.0f64);
 
     for (oi, op) in job.ops.iter().enumerate() {
@@ -699,6 +900,7 @@ fn plan_full(job: &Settings, tools: &[Tool], profile: &[Vec<Pt>]) -> Plan {
         let want = match op.kind.as_str() {
             "drill" => "drill",
             "groove" | "part" => "groove",
+            k @ ("bore" | "thread" | "threadIn") => k,
             _ => "turn",
         };
         if tool.kind != want {
@@ -712,10 +914,25 @@ fn plan_full(job: &Settings, tools: &[Tool], profile: &[Vec<Pt>]) -> Plan {
             issues.bad("toolBad", oi_i, None, true);
             continue;
         }
+        if want == "bore" || want.starts_with("thread") {
+            if want != "bore" && !sync {
+                issues.bad("threadSync", oi_i, None, true);
+            }
+            hollow |= tool.inside();
+            let start = [z_stock + mx(job.safe_z, sh.left() + 1.0) - dz, big_r + job.safe_x];
+            let st = OpState { job, g, sh, dz, tool, oi: oi_i, big_r, z_chuck, cz: start[0], cr: start[1], rpm: 0.0, need: vec![], stale: true, run: Run { op: oi, tool: ti, rpm: 0.0, moves: vec![], passes: 0, rpms: vec![] }, flip: None, secs: &secs };
+            let w = lathein::Work { st, s: &mut s, b: &mut b, z_end, vc, op, out: start, profile };
+            let run = match want {
+                "bore" => w.bore(&mut issues),
+                _ => w.thread(&mut issues),
+            };
+            runs.extend(run.filter(|r| r.passes > 0));
+            continue;
+        }
         let safe_r = big_r + job.safe_x;
         let safe_c = z_stock + job.safe_z;
         let need = dilate(&s, &g, &sh);
-        let mut st = OpState { job, g, sh, dz, tool, oi: oi_i, big_r, z_chuck, cz: safe_c - dz, cr: safe_r, rpm: 0.0, need, stale: false, run: Run { op: oi, tool: ti, rpm: 0.0, moves: vec![], passes: 0, rpms: vec![] }, secs: &secs };
+        let mut st = OpState { job, g, sh, dz, tool, oi: oi_i, big_r, z_chuck, cz: safe_c - dz, cr: safe_r, rpm: 0.0, need, stale: false, run: Run { op: oi, tool: ti, rpm: 0.0, moves: vec![], passes: 0, rpms: vec![] }, flip: None, secs: &secs };
         st.set_rpm(vc, job.stock_d);
         let iss = &mut issues;
 
@@ -927,7 +1144,8 @@ fn plan_full(job: &Settings, tools: &[Tool], profile: &[Vec<Pt>]) -> Plan {
                 let bottom = if cnt > 1.0 { r_b + 0.05 } else { r_b };
                 let r_out = mx(0.0, st.top(&s, z_l + w / 2.0, z_l + ww - w / 2.0)) + job.clear;
                 st.set_rpm(vc, mx(1.0, (r_out - job.clear) * 2.0));
-                if r_b < 0.02 {
+                // hohl: das Teil fällt schon ab, sobald der Stahl in der Bohrung ankommt
+                if r_b < 0.02 || is_part && r_b <= b[i_of(&g, z_l + w / 2.0)] {
                     iss.bad("falls", oi_i, None, false);
                 }
                 let mut k = 0.0;
@@ -980,7 +1198,7 @@ fn plan_full(job: &Settings, tools: &[Tool], profile: &[Vec<Pt>]) -> Plan {
                         iss.bad("rapidHit", oi_i, None, true);
                     }
                     st.add_time(rapid, z, r, f);
-                    st.run.moves.push(Move { rapid, z, r, feed: if rapid { 0.0 } else { f } });
+                    st.run.moves.push(Move { rapid, z, r, feed: if rapid { 0.0 } else { f }, pitch: 0.0 });
                     st.run.rpms.push(st.rpm);
                     st.cz = z;
                     st.cr = r;
@@ -1001,6 +1219,7 @@ fn plan_full(job: &Settings, tools: &[Tool], profile: &[Vec<Pt>]) -> Plan {
                 raw(&mut st, true, safe_c, 0.0, 0.0);
                 raw(&mut st, true, safe_c, safe_r, 0.0);
                 runs.push(st.run);
+                drill_hole(&mut b, &g, tool.dia, -depth);
                 continue;
             }
             _ => {}
@@ -1015,8 +1234,24 @@ fn plan_full(job: &Settings, tools: &[Tool], profile: &[Vec<Pt>]) -> Plan {
             runs.push(st.run);
         }
     }
-    Plan { runs, issues: issues.0, grid, profile: p, stock, left: s, seconds: secs.get(), part_len }
+    if hollow {
+        // Wand zwischen Bohrung und Außenform, mit allen Einstichen und Gewinden
+        let mut wall = HUGE;
+        for i in 0..g.n {
+            let z = z_of(&g, i);
+            if z > z_end + 0.1 && z < -0.1 && b[i] > 0.0 && s[i] > -HUGE / 2.0 {
+                wall = mn(wall, s[i] - b[i]);
+            }
+        }
+        if wall < WALL_SOFT {
+            issues.bad(if wall < WALL_HARD { "wallGone" } else { "wallThin" }, -1, Some(mx(0.0, js_round(wall * 100.0) / 100.0)), wall < WALL_HARD);
+        }
+    }
+    Plan { runs, issues: issues.0, grid, profile: p, stock, left: s, seconds: secs.get(), part_len, hole }
 }
+/// Wand zwischen Bohrung und Außenform: darunter gibt es kein Programm, darunter eine Warnung (mm)
+const WALL_HARD: f64 = 0.2;
+const WALL_SOFT: f64 = 1.0;
 
 /// Der Plan für die Ansicht (Befehl lathe_plan; im Fenster als WebAssembly)
 #[allow(dead_code)]
@@ -1024,7 +1259,7 @@ pub fn plan_for(j: &Job) -> Result<Plan, String> {
     if j.version != JOB_VERSION {
         return Err(format!("job version {} (this build understands {})", j.version, JOB_VERSION));
     }
-    Ok(plan_full(&j.job, &j.tools, &j.profile))
+    Ok(plan_full(&j.job, &j.tools, &j.profile, j.out.sync))
 }
 
 /// Bahnen, Meldungen und – wenn nichts Hartes dagegen spricht – der G-Code (latheGcodeFromDesign in latheJob.ts)
@@ -1032,7 +1267,7 @@ pub fn generate(j: &Job) -> Result<Output, String> {
     if j.version != JOB_VERSION {
         return Err(format!("job version {} (this build understands {})", j.version, JOB_VERSION));
     }
-    let (runs, issues) = plan(&j.job, &j.tools, &j.profile);
+    let (runs, issues) = plan(j);
     let n_runs = runs.len();
     if issues.any_hard() || runs.is_empty() {
         return Ok(Output { gcode: None, issues: issues.0, runs: n_runs });
@@ -1096,6 +1331,7 @@ fn gcode(runs: &[Run], j: &Job) -> String {
         // nach jeder Pause kann die Maschine von Hand verfahren worden sein: immer erst vor das Teil, dann nach außen
         out.push(format!("G0 {} {}", z_w(safe_z), c(&format!("op.{}", job.ops[run.op].kind), &tn)));
         out.push(format!("G0 {}", x_w(safe_r)));
+        let threads = run.moves.iter().any(|m| m.pitch > 0.0);
         let (mut rpm, mut feed, mut lz, mut lr) = (on, -1.0f64, safe_z, safe_r);
         for (i, m) in run.moves.iter().enumerate() {
             let want = run.rpms[i];
@@ -1106,6 +1342,9 @@ fn gcode(runs: &[Run], j: &Job) -> String {
                 }
                 if on == 0.0 {
                     out.push(format!("G4 P3 {}", c("spinUp", &[])));
+                } else if threads {
+                    // beim Gewinde muss die Drehzahl vor dem ersten Schnitt stehen
+                    out.push(format!("G4 P2 {}", c("spinUp", &[])));
                 }
                 rpm = want;
                 on = want;
@@ -1118,6 +1357,14 @@ fn gcode(runs: &[Run], j: &Job) -> String {
                 w.push(x_w(m.r));
             }
             if w.is_empty() {
+                continue;
+            }
+            if m.pitch > 0.0 {
+                // Z hängt an der Spindel: K = Weg je Umdrehung. Danach gilt kein Vorschub mehr
+                out.push(format!("G33 {} K{}", w.join(" "), js_num(js_round(m.pitch * 1e4) / 1e4)));
+                feed = -1.0;
+                lz = m.z;
+                lr = m.r;
                 continue;
             }
             // Vorschub je Minute aus der Drehzahl, die gerade läuft

@@ -278,7 +278,7 @@ pub(crate) fn without_comments(l: &str) -> String {
 }
 
 /// Zahlen hinter einem Buchstaben („M6 T1“, 'M' → 6); Kommentare und $-/[-Zeilen zählen nicht
-fn word_values(line: &str, letter: char) -> Vec<f64> {
+pub(crate) fn word_values(line: &str, letter: char) -> Vec<f64> {
     let t = without_comments(line).to_ascii_uppercase();
     if t.trim_start().starts_with(['$', '[']) {
         return vec![];
@@ -434,6 +434,11 @@ pub fn before_limits(f: &Facts, tx: &Texts) -> Verdict {
     };
     if grbl && laser_mode_refused(&job.mode, settings.get("$32").map(String::as_str), &job.lines) {
         return no(tx.t("stream.laserModeMill"));
+    }
+    // Gewinde (G33): die Steuerung muss die Spindel mitlesen. grblHAL meldet die Drehbank mit $32=2; GRBL und FluidNC
+    // können G33 nicht und melden nie 2
+    if grbl && settings.get("$32").map(|v| parse_float(v)) != Some(2.0) && job.lines.iter().any(|l| word_values(l, 'G').contains(&33.0)) {
+        return no(tx.t("lathe.no.sync"));
     }
     if job.step == 2 {
         if let Some((k, board, max)) = crate::laserstep::refused(settings, job.s_max) {
@@ -1524,6 +1529,23 @@ mod tests {
         assert_eq!(before_limits(&facts(&j, None), &tx), Verdict::Go);
         // 8 Laser-Modus an der Fräse
         assert_eq!(refused(before_limits(&facts(&j, Some(&laser_on)), &tx)), tx.t("stream.laserModeMill"));
+    }
+
+    /// Gewinde: nur an grblHAL im Drehmodus ($32=2), sonst wird abgelehnt, bevor sich etwas dreht
+    #[test]
+    fn a_thread_needs_lathe_mode() {
+        let g = "G21\nG90\nM3 S300\nG0 X12 Z5\nG33 Z-12 K1.5\nM5";
+        for (l, _) in LANGS {
+            let tx = Texts::new(l);
+            let j = job("lathe", g);
+            let go = |fw: &str, v: &str| before_limits(&Facts { firmware: Some(fw), ..facts(&j, Some(&settings(&[("$32", v)]))) }, &tx);
+            assert_eq!(go("grblHAL 1.1f", "2"), Verdict::Go);
+            assert_eq!(refused(go("grblHAL 1.1f", "0")), tx.t("lathe.no.sync"));
+            assert_eq!(refused(before_limits(&facts(&j, Some(&settings(&[]))), &tx)), tx.t("lathe.no.sync"));
+            // ein Kommentar mit G33 und ein Programm ohne Gewinde starten wie bisher
+            let plain = job("lathe", "G21\nG90 (no G33 here)\nG0 X12 Z5\nG1 Z-12 F100");
+            assert_eq!(before_limits(&facts(&plain, Some(&settings(&[("$32", "0")]))), &tx), Verdict::Go);
+        }
     }
 
     /// Fräsen + Laser, Schritt 2: nur wenn die Steuerung den Laser-Modus und denselben S-Höchstwert meldet

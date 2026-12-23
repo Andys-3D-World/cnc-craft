@@ -24,7 +24,7 @@ pub const KEY_TOOLS: &str = "cnc_craft_lathe_tools";
 /// vorsichtige Schnittgeschwindigkeiten (m/min) für Wendeplatten auf kleinen Drehbänken: Kennung, vc, kc (wie lathh.rs)
 pub const MATERIALS: [(&str, f64, f64); 5] = [("alu", 150.0, 800.0), ("brass", 120.0, 900.0), ("steel", 90.0, 2000.0), ("stainless", 60.0, 2400.0), ("plastic", 150.0, 300.0)];
 /// Zahlenfelder des Formulars: Kennung, Text, Einheit, Hinweis
-const FORM: [(&str, &str, &str, &str); 15] = [
+const FORM: [(&str, &str, &str, &str); 17] = [
     ("stockD", "lathe.stockD", "mm", ""),
     ("stickOut", "lathe.stickOut", "mm", "lathe.stickOutTip"),
     ("faceAllow", "lathe.faceAllow", "mm", "lathe.faceAllowTip"),
@@ -39,7 +39,9 @@ const FORM: [(&str, &str, &str, &str); 15] = [
     ("clear", "lathe.clear", "mm", ""),
     ("allowX", "lathe.allowX", "mm", ""),
     ("allowZ", "lathe.allowZ", "mm", ""),
-    ("", "", "", ""),
+    ("holeD", "lathe.holeD", "mm", "lathe.holeDTip"),
+    ("holeL", "lathe.holeL", "mm", "lathe.holeLTip"),
+    ("threadFeed", "lathe.threadFeed", "mm/min", "lathe.threadFeedTip"),
 ];
 /// nach einer Eingabe so lange warten, bis neu gerechnet wird (wie later() im Fenster)
 const LATER: Duration = Duration::from_millis(200);
@@ -60,7 +62,7 @@ pub fn lim(k: &str) -> Option<(f64, f64)> {
         "clear" => (0.1, 5.0),
         "allowX" => (0.0, 3.0),
         "allowZ" => (0.0, 3.0),
-        _ => return None,
+        _ => return latheset::limit(k).map(|l| (l.1, l.2)),
     })
 }
 /// welche Werkzeug-Art eine Bearbeitung braucht
@@ -69,8 +71,29 @@ fn want(kind: &str) -> &'static str {
         "face" | "rough" | "finish" => "turn",
         "drill" => "drill",
         "groove" | "part" => "groove",
+        "bore" => "bore",
+        "thread" => "thread",
+        "threadIn" => "threadIn",
         _ => "",
     }
+}
+/// Platz einer Bearbeitung in der Liste (wie clean_ops in latheset.rs)
+fn rank(kind: &str) -> usize {
+    ["face", "rough", "finish", "drill", "bore", "groove", "thread", "threadIn", "part"].iter().position(|k| *k == kind).unwrap_or(5)
+}
+fn is_thread(kind: &str) -> bool {
+    kind == "thread" || kind == "threadIn"
+}
+/// Gewindegrößen zur Auswahl: Kennung „10x1.5“ und Name. Die gröbste Steigung ist das Regelgewinde, sie steht nicht dabei
+fn thread_sizes() -> Vec<(String, String)> {
+    let mut out = vec![];
+    for (d, pitches) in latheset::METRIC {
+        for (i, p) in pitches.iter().enumerate() {
+            let (d, p) = (js_num(d), js_num(*p));
+            out.push((format!("{d}x{p}"), if i == 0 { format!("M{d}") } else { format!("M{d} × {p}") }));
+        }
+    }
+    out
 }
 /// Zahl wie in JavaScript gespeichert (30 statt 30.0)
 fn jv(x: f64) -> Value {
@@ -126,9 +149,17 @@ pub struct Cel {
     pub hi: f64,
     pub w: f32,
     pub target: Target,
+    /// Hinweis zum Feld („“ = keiner)
+    pub tip: &'static str,
+}
+impl Cel {
+    fn tip(mut self, key: &'static str) -> Cel {
+        self.tip = key;
+        self
+    }
 }
 fn cel(label: String, val: &Value, target: Target, lo: f64, hi: f64, w: f32) -> Cel {
-    Cel { label, val: js_string(val), lo, hi, w, target }
+    Cel { label, val: js_string(val), lo, hi, w, target, tip: "" }
 }
 #[derive(Clone, Debug)]
 pub struct OpRow {
@@ -139,6 +170,10 @@ pub struct OpRow {
     pub cells: Vec<Cel>,
     pub info: String,
     pub del: bool,
+    /// Ausdrehen: Häkchen „Innenkontur aus der Zeichnung“
+    pub draw: Option<bool>,
+    /// Gewinde: gewählte Größe („10x1.5“), auch wenn sie nicht in der Auswahl steht
+    pub size: Option<String>,
 }
 #[derive(Clone, Debug)]
 pub struct ToolRow {
@@ -155,6 +190,8 @@ pub struct ToolRow {
 pub struct Cache {
     pub n: usize,
     pub s: Vec<Option<f64>>,
+    /// Halbmesser der Bohrung je Stelle; nur wenn innen gedreht wird oder das Rohteil ein Loch hat
+    pub b: Option<Vec<f64>>,
     pub drill: [f64; 2],
     /// z, r, Lauf der letzten Fahrt
     pub tip: Option<(f64, f64, usize)>,
@@ -311,10 +348,19 @@ impl Lt {
     }
 
     // ---------------- Material nach den ersten n Fahrten (lathe.rs material_state) ----------------
+    /// Bohrung am Anfang: das Loch im Rohteil, sonst voll. None = innen passiert nichts, was man sehen müsste
+    fn hollow(&self) -> Option<Vec<f64>> {
+        if let Some(h) = self.plan["hole"].as_array() {
+            return Some(h.iter().map(|v| v.as_f64().unwrap_or(0.0)).collect());
+        }
+        let ops = self.ops_list();
+        let inner = self.plan["runs"].as_array().into_iter().flatten().filter_map(|r| r["op"].as_u64()).any(|i| ops.get(i as usize).is_some_and(|o| ["bore", "threadIn"].contains(&s_of(o, "kind"))));
+        inner.then(|| vec![0.0; self.plan["grid"]["n"].as_u64().unwrap_or(0) as usize])
+    }
     pub fn state_at(&mut self, to: usize) {
         if self.cache.as_ref().is_none_or(|c| c.n > to) {
             let s = self.plan["stock"].as_array().into_iter().flatten().map(Value::as_f64).collect();
-            self.cache = Some(Cache { n: 0, s, drill: [0.0, 0.0], tip: None, op: -1 });
+            self.cache = Some(Cache { n: 0, s, b: self.hollow(), drill: [0.0, 0.0], tip: None, op: -1 });
         }
         let Some(c) = self.cache.as_ref() else { return };
         if to <= c.n {
@@ -328,13 +374,13 @@ impl Lt {
             .flatten()
             .map(|r| {
                 let tool = self.tools.get(r["tool"].as_u64().unwrap_or(0) as usize).cloned().unwrap_or(Value::Null);
-                let moves: Vec<Value> = r["moves"].as_array().into_iter().flatten().map(|m| json!({ "rapid": m["rapid"], "z": m["z"], "r": m["r"] })).collect();
+                let moves: Vec<Value> = r["moves"].as_array().into_iter().flatten().map(|m| json!({ "rapid": m["rapid"], "z": m["z"], "r": m["r"], "pitch": m["pitch"].as_f64().unwrap_or(0.0) })).collect();
                 json!({ "tool": latheset::tool(&tool), "moves": moves })
             })
             .collect();
         let j = self.j();
         let job = json!({
-            "z0": grid["z0"], "h": grid["h"], "n": grid["n"], "s": c.s, "drill": c.drill, "from": c.n, "to": to,
+            "z0": grid["z0"], "h": grid["h"], "n": grid["n"], "s": c.s, "b": c.b, "drill": c.drill, "from": c.n, "to": to,
             "startZ": n(j, "faceAllow") + n(j, "safeZ"), "startR": n(j, "stockD") / 2.0 + n(j, "safeX"), "runs": runs,
         });
         let Ok(sj) = serde_json::from_value::<lathe::StateJob>(js_roundtrip(job)) else { return };
@@ -345,6 +391,9 @@ impl Lt {
         let op = tip.and_then(|(_, _, run)| self.plan["runs"][run]["op"].as_i64());
         let c = self.cache.as_mut().unwrap();
         c.s = s;
+        if let Some(b) = r["b"].as_array() {
+            c.b = Some(b.iter().map(|v| v.as_f64().unwrap_or(0.0)).collect());
+        }
         c.drill = [r["drill"]["d"].as_f64().unwrap_or(0.0), r["drill"]["z"].as_f64().unwrap_or(0.0)];
         if let Some(t) = tip {
             c.tip = Some(t);
@@ -385,13 +434,26 @@ impl Lt {
                     cells.push(cel("Ø".into(), &or("d", 10.0), Target::Op(i, "d"), 0.0, 1000.0, 62.0));
                 }
                 "part" => cells.push(cel(tx.raw("lathe.partD"), &or("d", 0.0), Target::Op(i, "d"), 0.0, 1000.0, 62.0)),
+                "bore" if o["draw"] != true => {
+                    cells.push(cel("Ø".into(), &or("d", 16.0), Target::Op(i, "d"), 0.0, 1000.0, 62.0));
+                    cells.push(cel(tx.raw("lathe.depth"), &or("depth", 15.0), Target::Op(i, "depth"), 0.0, 1000.0, 62.0));
+                    cells.push(cel(tx.raw("lathe.cham"), &or("cham", 0.0), Target::Op(i, "cham"), 0.0, 20.0, 48.0).tip("lathe.chamTip"));
+                }
+                "thread" | "threadIn" => {
+                    cells.push(cel("Ø".into(), &or("d", 10.0), Target::Op(i, "d"), 0.5, 500.0, 52.0).tip("lathe.threadDTip"));
+                    cells.push(cel(tx.raw("lathe.pitch"), &or("pitch", 1.5), Target::Op(i, "pitch"), 0.1, 10.0, 48.0));
+                    cells.push(cel("Z".into(), &or("z", 0.0), Target::Op(i, "z"), -3000.0, 0.0, 52.0).tip("lathe.threadZTip"));
+                    cells.push(cel(tx.raw("lathe.len"), &or("width", 12.0), Target::Op(i, "width"), 0.1, 500.0, 52.0));
+                    cells.push(cel(tx.raw("lathe.slack"), &or("play", 0.1), Target::Op(i, "play"), 0.0, 1.0, 48.0).tip("lathe.slackTip"));
+                }
                 _ => {}
             }
             let x = self.tools.iter().find(|q| q["id"] == o["tool"]);
             let info = match x {
+                Some(x) if is_thread(&kind) => self.thread_info(o, x, tx),
                 Some(x) => {
                     let j = &self.s["job"];
-                    let d = if kind == "drill" { js_number(x.get("dia")) } else { n(j, "stockD") };
+                    let d = if kind == "drill" { js_number(x.get("dia")) } else if kind == "bore" && o["draw"] != true { n(o, "d") } else { n(j, "stockD") };
                     let rpm = lathe::rpm_for(n(j, "vc") * n(x, "vcPct") / 100.0, d, n(j, "maxRpm"));
                     fill(&tx.raw("lathe.opInfo"), &[("n", js_num(rpm)), ("f", js_string(&x["feed"])), ("a", js_string(&x["ap"]))])
                 }
@@ -403,11 +465,26 @@ impl Lt {
                 tools: tools.iter().map(|q| (js_string(&q["id"]), format!("T{} {}", js_string(&q["num"]), js_string(&q["name"])), q["id"] == o["tool"])).collect(),
                 cells,
                 info,
-                del: kind == "groove" && grooves > 1,
+                del: kind == "groove" && grooves > 1 || latheset::MORE_OPS.contains(&kind.as_str()),
+                draw: (kind == "bore").then(|| o["draw"] == true),
+                size: is_thread(&kind).then(|| format!("{}x{}", js_string(&o["d"]), js_string(&o["pitch"]))),
             });
         }
         self.s["job"]["ops"] = Value::Array(ops);
         self.ops = rows;
+    }
+    /// Gewinde: Drehzahl, Zahl der Durchgänge und Tiefe, innen dazu das nötige Kernloch
+    fn thread_info(&self, o: &Value, x: &Value, tx: &Texts) -> String {
+        let (j, inside, p, d) = (&self.s["job"], s_of(x, "type") == "threadIn", n(o, "pitch"), n(o, "d"));
+        let feed = j["threadFeed"].as_f64().unwrap_or(lathe::THREAD_FEED);
+        let rpm = lathe::rpm_for(n(j, "vc") * n(x, "vcPct") / 100.0, d, n(j, "maxRpm").min(feed / p.max(0.01)));
+        let deep = crate::lathein::thread_depth(inside, p, n(x, "nose")) + n(o, "play") / 2.0;
+        if !(deep > 0.0 && deep.is_finite()) {
+            return String::new();
+        }
+        let k = crate::lathein::infeed(deep, n(x, "ap")).len();
+        let vars = [("n", js_num(rpm)), ("k", k.to_string()), ("t", to_fixed(deep, 2)), ("d", to_fixed(crate::lathein::core_d(d, p), 2))];
+        fill(&tx.raw(if inside { "lathe.threadInfoIn" } else { "lathe.threadInfo" }), &vars)
     }
     pub fn draw_tools(&mut self, tx: &Texts) {
         let mut rows = vec![];
@@ -427,8 +504,29 @@ impl Lt {
             if ty == "drill" {
                 cells.push(cel("Ø".into(), &x["dia"], Target::Tool(i, "dia", false), 0.3, 100.0, 62.0));
             }
-            cells.push(cel("ap".into(), &x["ap"], Target::Tool(i, "ap", false), 0.01, 20.0, 54.0));
-            cells.push(cel(tx.raw("lathe.feedRev"), &x["feed"], Target::Tool(i, "feed", false), 0.001, 2.0, 58.0));
+            if ty == "bore" {
+                cells.push(cel("R".into(), &x["nose"], Target::Tool(i, "nose", false), 0.0, 10.0, 48.0));
+                cells.push(cel(tx.raw("lathe.kappa"), &x["kappa"], Target::Tool(i, "kappa", false), 90.0, 117.0, 52.0));
+                cells.push(cel(tx.raw("lathe.eps"), &x["eps"], Target::Tool(i, "eps", false), 10.0, 90.0, 52.0));
+            }
+            if is_thread(&ty) {
+                cells.push(cel("R".into(), &x["nose"], Target::Tool(i, "nose", false), 0.0, 1.0, 48.0));
+                cells.push(cel(tx.raw("lathe.tipSide"), &x["width"], Target::Tool(i, "width", false), 0.3, 20.0, 48.0).tip("lathe.tipSideTip"));
+                cells.push(cel(tx.raw("lathe.pitch"), &x["pMin"], Target::Tool(i, "pMin", false), 0.0, 20.0, 44.0).tip("lathe.pitchTip"));
+                cells.push(cel("–".into(), &x["pMax"], Target::Tool(i, "pMax", false), 0.0, 20.0, 44.0).tip("lathe.pitchTip"));
+            }
+            if ty == "bore" || ty == "threadIn" {
+                cells.push(cel(tx.raw("lathe.minHole"), &x["dia"], Target::Tool(i, "dia", false), 1.0, 300.0, 52.0).tip("lathe.minHoleTip"));
+                cells.push(cel(tx.raw("lathe.reach"), &x["reach"], Target::Tool(i, "reach", false), 1.0, 1000.0, 52.0).tip("lathe.reachTip"));
+            }
+            let ap = cel("ap".into(), &x["ap"], Target::Tool(i, "ap", false), 0.01, 20.0, 54.0);
+            if is_thread(&ty) {
+                // der Vorschub ist die Steigung
+                cells.push(ap.tip("lathe.apThreadTip"));
+            } else {
+                cells.push(ap);
+                cells.push(cel(tx.raw("lathe.feedRev"), &x["feed"], Target::Tool(i, "feed", false), 0.001, 2.0, 58.0));
+            }
             cells.push(cel("vc %".into(), &x["vcPct"], Target::Tool(i, "vcPct", false), 1.0, 500.0, 54.0));
             rows.push(ToolRow {
                 num,
@@ -458,6 +556,12 @@ impl Lt {
         let ok = v >= lo && v <= hi;
         if ok {
             self.s["job"][k] = jv(v);
+            // neuere Felder stehen nur da, wenn sie von der Vorgabe abweichen
+            if NEW_FIELDS.contains(&k) && latheset::limit(k).is_some_and(|l| l.0 == v) {
+                if let Some(o) = self.s["job"].as_object_mut() {
+                    o.remove(k);
+                }
+            }
         }
         (ok, ok)
     }
@@ -465,9 +569,23 @@ impl Lt {
     pub fn field_val(&self, k: &str) -> String {
         if k == "watt" {
             js_string(&self.s["watt"])
+        } else if NEW_FIELDS.contains(&k) && !self.s["job"][k].is_number() {
+            js_num(latheset::limit(k).map_or(0.0, |l| l.0))
         } else {
             js_string(&self.s["job"][k])
         }
+    }
+    /// Steuerung liest die Spindel mit (nötig für Gewinde)
+    pub fn sync(&mut self, on: bool) {
+        if on {
+            self.s["out"]["sync"] = json!(true);
+        } else if let Some(o) = self.s["out"].as_object_mut() {
+            o.remove("sync");
+        }
+    }
+    /// Ist eine Bearbeitung mit Gewinde in der Liste?
+    pub fn threads(&self) -> bool {
+        self.ops_list().iter().any(|o| is_thread(s_of(o, "kind")))
     }
     pub fn tail(&mut self, on: bool) {
         self.s["job"]["tailOn"] = json!(on);
@@ -515,6 +633,55 @@ impl Lt {
             }
             _ => false,
         }
+    }
+    /// Ausdrehen: Innenkontur aus der Zeichnung nehmen
+    pub fn op_draw(&mut self, i: usize, on: bool) -> bool {
+        match self.s["job"]["ops"].get_mut(i) {
+            Some(o) => {
+                o["draw"] = json!(on);
+                true
+            }
+            None => false,
+        }
+    }
+    /// Gewindegröße aus der Auswahl („10x1.5“)
+    pub fn op_size(&mut self, i: usize, size: &str) -> bool {
+        let v: Vec<f64> = size.split('x').filter_map(|p| p.parse().ok()).collect();
+        match (self.s["job"]["ops"].get_mut(i), v.as_slice()) {
+            (Some(o), [d, p]) => {
+                o["d"] = jv(*d);
+                o["pitch"] = jv(*p);
+                true
+            }
+            _ => false,
+        }
+    }
+    /// „+ Innen ausdrehen“, „+ Gewinde außen/innen“: neue Bearbeitung an ihrem Platz, dazu ein Werkzeug, wenn noch keins
+    /// in der Liste ist. Antwort: kam ein Werkzeug dazu?
+    pub fn add_op(&mut self, kind: &str, tx: &Texts) -> bool {
+        let new = !self.tools.iter().any(|x| x["type"] == want(kind));
+        if new {
+            self.add_tool(want(kind), tx);
+        }
+        let Some(x) = self.tools.iter().find(|x| x["type"] == want(kind)).cloned() else { return new };
+        let mut o = latheset::new_op(kind, s_of(&x, "id"));
+        match kind {
+            // gut 4 mm mehr als das Loch, in das die Stange gerade passt
+            "bore" => o["d"] = jv(js_round(n(&x, "dia") + n(self.j(), "clear") + 4.0)),
+            "thread" => {
+                // das größte Regelgewinde, das auf das Rohteil passt und das die Platte kann
+                let (stock, most) = (n(self.j(), "stockD"), n(&x, "pMax"));
+                if let Some((d, p)) = latheset::METRIC.iter().rev().find(|m| m.0 <= stock && m.1[0] <= most) {
+                    (o["d"], o["pitch"]) = (jv(*d), jv(p[0]));
+                }
+            }
+            _ => {}
+        }
+        if let Some(a) = self.s["job"]["ops"].as_array_mut() {
+            a.push(js_roundtrip(o));
+            a.sort_by_key(|o| rank(s_of(o, "kind")));
+        }
+        new
     }
     /// „+ Einstich“: Kopie des ersten Einstichs vor dem Abstechen
     pub fn add_groove(&mut self) {
@@ -580,11 +747,13 @@ impl Lt {
             i += 1;
         }
         let num = self.tools.iter().fold(0.0f64, |m, x| m.max(n(x, "num"))) + 1.0;
-        let mut t = base.unwrap_or_else(|| json!({ "hand": "R", "nose": 0.4, "kappa": 95, "eps": 80, "width": 2, "dia": 5, "ap": 0.5, "feed": 0.05, "vcPct": 50 }));
+        let ready = if base.is_none() { latheset::new_tool(k) } else { None };
+        let name = ready.as_ref().map_or_else(|| tx.raw(&format!("lathe.type.{k}")), |t| js_string(&t["name"]));
+        let mut t = base.or(ready).unwrap_or_else(|| json!({ "hand": "R", "nose": 0.4, "kappa": 95, "eps": 80, "width": 2, "dia": 5, "ap": 0.5, "feed": 0.05, "vcPct": 50 }));
         t["id"] = json!(format!("l{i}"));
         t["num"] = jv(num);
         t["type"] = json!(k);
-        t["name"] = json!(tx.raw(&format!("lathe.type.{k}")));
+        t["name"] = json!(name);
         let mut list = self.tools.clone();
         list.push(t);
         self.set_tools(list);
@@ -637,7 +806,12 @@ pub struct LatheWin {
     pub on3d: bool,
     v3: Option<crate::lathe3d::LatheView>,
     v3_plan: Option<Value>,
+    /// so weit sind Formular und Bearbeitungen beim Öffnen gerollt (nur für Bilder, lookscene.rs)
+    down: Option<f32>,
 }
+
+/// Felder im Auftrag, die es erst später gab (EXTRA in latheset.rs)
+const NEW_FIELDS: [&str; 3] = ["holeD", "holeL", "threadFeed"];
 
 /// gemerkt: Bild in 3D („1“) oder 2D (KEY3D in lathh.rs)
 pub const KEY3D: &str = "cnc_craft_lathe_3d";
@@ -669,6 +843,25 @@ fn num_edit(ui: &mut egui::Ui, bufs: &mut HashMap<String, String>, id: &str, val
     (changed, r.lost_focus())
 }
 
+/// Name vor einem Zahlenfeld, mit Hinweis
+/// Beschriftung und Feld bleiben zusammen: passt beides nicht mehr in die Zeile, geht es eingerückt in der nächsten weiter
+fn keep_together(ui: &mut egui::Ui, text: &str, more: f32, indent: f32, high: f32) {
+    let font = egui::TextStyle::Small.resolve(ui.style());
+    let w = ui.painter().layout_no_wrap(text.to_string(), font, theme::MUTED).size().x + more;
+    if ui.available_size_before_wrap().x < w && w + indent < ui.max_rect().width() {
+        ui.end_row();
+        // gleich so hoch wie das Feld, sonst sitzt die Beschriftung davor zu weit oben
+        ui.allocate_exact_size(egui::vec2(indent - ui.spacing().item_spacing.x, high), egui::Sense::hover());
+    }
+}
+
+fn label(ui: &mut egui::Ui, tx: &Texts, c: &Cel) {
+    let r = ui.label(RichText::new(&c.label).color(theme::MUTED).small());
+    if !c.tip.is_empty() {
+        r.on_hover_text(tx.t(c.tip));
+    }
+}
+
 fn combo(ui: &mut egui::Ui, id: &str, cur: &str, opts: &[(String, String)], width: f32) -> Option<String> {
     let shown = opts.iter().find(|(v, _)| v == cur).map(|(_, l)| l.clone()).unwrap_or_else(|| cur.to_string());
     let mut out = None;
@@ -685,18 +878,20 @@ fn combo(ui: &mut egui::Ui, id: &str, cur: &str, opts: &[(String, String)], widt
 fn lathe_ui(ctx: &egui::Context, tx: &Texts, w: &mut LatheWin, shapes: &[Value]) -> (Vec<Act>, bool) {
     let mut acts = vec![];
     let (mut open, mut shut) = (true, false);
-    let LatheWin { lt, dirty, bufs, bad, playing, on3d, v3, v3_plan, .. } = w;
+    let LatheWin { lt, dirty, bufs, bad, playing, on3d, v3, v3_plan, down, .. } = w;
     let Some(l) = lt.as_mut() else { return (acts, true) };
     let mut changed = false;
     let mut tools_changed = false;
     let t = |k: &str| tx.t(k);
+    let down = down.take();
+    let rolled = |a: egui::ScrollArea| if let Some(y) = down { a.vertical_scroll_offset(y) } else { a };
     crate::theme::window(t("lathe.title")).id(egui::Id::unique("native-lathe")).open(&mut open).default_width(1180.0).collapsible(false).show(ctx, |ui| {
         ui.label(RichText::new(t("lathe.intro")).color(theme::MUTED));
         ui.horizontal_top(|ui| {
             // ---------------- Formular
             ui.vertical(|ui| {
                 ui.set_width(340.0);
-                egui::ScrollArea::vertical().id_salt("lt-form").max_height(620.0).show(ui, |ui| {
+                rolled(egui::ScrollArea::vertical().id_salt("lt-form").max_height(620.0)).show(ui, |ui| {
                     let mut field = |ui: &mut egui::Ui, l: &mut Lt, k: &str, changed: &mut bool| {
                         let Some((_, label, unit, tip)) = FORM.iter().find(|f| f.0 == k) else { return };
                         ui.horizontal(|ui| {
@@ -746,8 +941,11 @@ fn lathe_ui(ctx: &egui::Context, tx: &Texts, w: &mut LatheWin, shapes: &[Value])
                     let o = |pairs: &[(&str, &str)]| pairs.iter().map(|(v, k)| (v.to_string(), t(k))).collect::<Vec<_>>();
                     let mut picks: Vec<(&str, String)> = vec![];
                     theme::section(ui, &t("lathe.stock"));
-                    for k in ["stockD", "stickOut", "faceAllow", "margin"] {
+                    for k in ["stockD", "stickOut", "faceAllow", "margin", "holeD"] {
                         field(ui, l, k, &mut changed);
+                    }
+                    if l.s["job"]["holeD"].as_f64().is_some_and(|d| d > 0.0) {
+                        field(ui, l, "holeL", &mut changed);
                     }
                     let axis = s_of(&l.s, "axis").to_string();
                     if let Some(v) = sel(ui, "axis", "lathe.axis", "lathe.axisTip", &axis, o(&[("bottom", "lathe.axis.bottom"), ("middle", "lathe.axis.middle"), ("zero", "lathe.axis.zero")])) {
@@ -793,6 +991,15 @@ fn lathe_ui(ctx: &egui::Context, tx: &Texts, w: &mut LatheWin, shapes: &[Value])
                     }
                     for k in ["safeX", "safeZ", "clear"] {
                         field(ui, l, k, &mut changed);
+                    }
+                    if l.threads() {
+                        theme::section(ui, &t("lathe.threads"));
+                        let mut on = l.s["out"]["sync"] == true;
+                        if ui.checkbox(&mut on, t("lathe.sync")).on_hover_text(t("lathe.syncTip")).changed() {
+                            l.sync(on);
+                            changed = true;
+                        }
+                        field(ui, l, "threadFeed", &mut changed);
                     }
                     theme::section(ui, &t("lathe.allow"));
                     for k in ["allowX", "allowZ"] {
@@ -885,11 +1092,13 @@ fn lathe_ui(ctx: &egui::Context, tx: &Texts, w: &mut LatheWin, shapes: &[Value])
                     ui.label(RichText::new(e).color(theme::WARNING));
                 }
                 theme::section(ui, &t("lathe.ops"));
-                egui::ScrollArea::vertical().id_salt("lt-lists").max_height(260.0).show(ui, |ui| {
+                rolled(egui::ScrollArea::vertical().id_salt("lt-lists").max_height(260.0)).show(ui, |ui| {
                     let rows = l.ops.clone();
                     for (i, o) in rows.iter().enumerate() {
                         ui.horizontal_wrapped(|ui| {
                             let mut on = o.on;
+                            let gap = ui.spacing().item_spacing.x;
+                            let indent = 150.0 + gap;
                             // Häkchen untereinander, das Werkzeug dahinter in einer Spalte
                             let hit = ui.allocate_ui_with_layout(egui::vec2(150.0, 18.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
                                 ui.set_min_width(150.0);
@@ -903,12 +1112,28 @@ fn lathe_ui(ctx: &egui::Context, tx: &Texts, w: &mut LatheWin, shapes: &[Value])
                             if let Some(v) = combo(ui, &format!("op-tool-{i}"), &cur, &opts, 170.0) {
                                 changed |= l.op_tool(i, &v);
                             }
+                            if let Some(mut own) = o.draw {
+                                if ui.checkbox(&mut own, t("lathe.boreDraw")).on_hover_text(t("lathe.boreDrawTip")).changed() {
+                                    changed |= l.op_draw(i, own);
+                                }
+                            }
+                            if let Some(size) = &o.size {
+                                let mut opts = thread_sizes();
+                                if !opts.iter().any(|x| x.0 == *size) {
+                                    opts.insert(0, (size.clone(), t("lathe.ownSize")));
+                                }
+                                if let Some(v) = combo(ui, &format!("op-size-{i}"), size, &opts, 92.0) {
+                                    changed |= l.op_size(i, &v);
+                                }
+                            }
                             for (ci, c) in o.cells.iter().enumerate() {
-                                ui.label(RichText::new(&c.label).color(theme::MUTED).small());
+                                keep_together(ui, &c.label, c.w + 2.0 * gap, indent, 26.0);
+                                label(ui, tx, c);
                                 if let (Some(raw), _) = num_edit(ui, bufs, &format!("op-{i}-{ci}"), &c.val, c.w, false) {
                                     changed |= l.cell_in(c, &raw);
                                 }
                             }
+                            keep_together(ui, &o.info, if o.del { 32.0 } else { 0.0 } + gap, indent, 18.0);
                             ui.label(RichText::new(&o.info).color(theme::MUTED).small());
                             if o.del && ui.small_button("×").on_hover_text(t("lathe.remove")).clicked() {
                                 changed |= l.op_del(i);
@@ -916,10 +1141,19 @@ fn lathe_ui(ctx: &egui::Context, tx: &Texts, w: &mut LatheWin, shapes: &[Value])
                             }
                         });
                     }
-                    if ui.button(format!("+ {}", t("lathe.op.groove"))).clicked() {
-                        l.add_groove();
-                        changed = true;
-                    }
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.button(format!("+ {}", t("lathe.op.groove"))).clicked() {
+                            l.add_groove();
+                            changed = true;
+                        }
+                        for k in latheset::MORE_OPS {
+                            if ui.button(format!("+ {}", t(&format!("lathe.op.{k}")))).on_hover_text(t(&format!("lathe.add.{k}"))).clicked() {
+                                tools_changed |= l.add_op(k, tx);
+                                bufs.retain(|k, _| !k.starts_with("op-"));
+                                changed = true;
+                            }
+                        }
+                    });
                     egui::CollapsingHeader::new(RichText::new(t("lathe.tools")).strong()).id_salt("lt-tools").show(ui, |ui| {
                         ui.label(RichText::new(t("lathe.toolsHint")).color(theme::MUTED).small());
                         let rows = l.trows.clone();
@@ -952,7 +1186,8 @@ fn lathe_ui(ctx: &egui::Context, tx: &Texts, w: &mut LatheWin, shapes: &[Value])
                                     }
                                 }
                                 for (ci, c) in x.cells.iter().enumerate() {
-                                    ui.label(RichText::new(&c.label).color(theme::MUTED).small());
+                                    keep_together(ui, &c.label, c.w + 2.0 * ui.spacing().item_spacing.x, 24.0, 26.0);
+                                    label(ui, tx, c);
                                     if let (Some(raw), _) = num_edit(ui, bufs, &format!("tool-{i}-{ci}"), &c.val, c.w, false) {
                                         tools_changed |= l.cell_in(c, &raw);
                                     }
@@ -963,8 +1198,8 @@ fn lathe_ui(ctx: &egui::Context, tx: &Texts, w: &mut LatheWin, shapes: &[Value])
                                 }
                             });
                         }
-                        ui.horizontal(|ui| {
-                            for k in ["turn", "groove", "drill"] {
+                        ui.horizontal_wrapped(|ui| {
+                            for k in latheset::TOOL_KINDS {
                                 if ui.button(format!("+ {}", t(&format!("lathe.type.{k}")))).clicked() {
                                     l.add_tool(k, tx);
                                     tools_changed = true;
@@ -1092,7 +1327,20 @@ fn draw(l: &mut Lt, p: &egui::Painter, rect: Rect) {
         }
     }
     let dd = c.drill[0];
-    if dd != 0.0 && !dd.is_nan() {
+    if let Some(b) = &c.b {
+        // Bohrung je Spalte: der kleinste Halbmesser, dahinter dunkel wie der Hintergrund
+        let mut i = 0;
+        while i < gn {
+            let e = gn.min(i + step);
+            let solid = (i..e).any(|q| get(&c.s, q) > 0.005);
+            let m = b.get(i..e).map_or(0.0, |v| v.iter().fold(f64::INFINITY, |m, v| m.min(*v)));
+            if solid && m > 0.005 && m.is_finite() {
+                let z = gz0 + i as f64 * gh;
+                p.rect_filled(Rect::from_two_pos(at(x(z), y(m)), at(x(z + step as f64 * gh), y(-m))), 0.0, Color32::from_rgb(0x2a, 0x2b, 0x36));
+            }
+            i = e;
+        }
+    } else if dd != 0.0 && !dd.is_nan() {
         let dz = c.drill[1];
         p.rect_filled(rc(x(dz), y(dd / 2.0), x(n(&j, "faceAllow")) - x(dz), dd * k), 0.0, Color32::from_rgb(0x16, 0x16, 0x1c));
     }
@@ -1133,6 +1381,18 @@ fn draw(l: &mut Lt, p: &egui::Painter, rect: Rect) {
             p.rect_filled(rc(x(tz), y(w / 2.0), 14.0 * k, w * k), 0.0, yel);
         } else if ty == "groove" {
             p.rect_filled(rc(x(tz), y(tr) - 12.0 * k, w * k, 12.0 * k), 0.0, yel);
+        } else if ["bore", "thread", "threadIn"].contains(&ty) {
+            // Schneide wie gerechnet (lathemesh.rs); innen zeigt sie von der Mitte weg und sitzt an einer Stange
+            let inside = ty != "thread";
+            let (d, sg) = (if inside { n(&tl, "dia") } else { 16.0 }, if inside { 1.0 } else { -1.0 });
+            let deep = if inside { d * 0.45 } else { 7.0 };
+            let o = crate::lathemesh::outline_of(&tl);
+            let pts: Vec<Pos2> = o.iter().map(|q| at(x(tz + q[0].min(8.0)), y(tr) + sg * q[1].min(deep) * k)).collect();
+            if inside {
+                let left = o.iter().fold(0.0f64, |m, q| m.min(q[0])) + 0.5;
+                p.rect_filled(rc(x(tz + left), y(tr) + d * 0.12 * k, (n(&tl, "reach") + 6.0) * k, d * 0.76 * k), 0.0, Color32::from_rgb(0x6d, 0x72, 0x80));
+            }
+            p.add(egui::Shape::convex_polygon(pts, yel, Stroke::NONE));
         } else {
             let d = if s_of(&tl, "hand") == "L" { -1.0 } else { 1.0 };
             let pts = vec![at(x(tz), y(tr)), at(x(tz), y(tr) - 8.0 * k), at(x(tz + d * 7.0), y(tr) - 8.0 * k), at(x(tz + d * w), y(tr))];
@@ -1143,8 +1403,9 @@ fn draw(l: &mut Lt, p: &egui::Painter, rect: Rect) {
 
 impl LatheWin {
     /// Szene für ein Bild: in 3D an der Stelle 0 … 1 (lookscene.rs)
-    pub(crate) fn look(&mut self, at: f64) {
-        self.on3d = true;
+    pub(crate) fn look(&mut self, at: f64, on3d: bool, down: Option<f32>) {
+        self.on3d = on3d;
+        self.down = down;
         if let Some(l) = &mut self.lt {
             l.pos = (l.total() as f64 * at.clamp(0.0, 1.0)) as usize;
         }
@@ -1326,6 +1587,9 @@ pub fn ask_text(st: &Settings, tx: &Texts) -> String {
         keys.push("lathe.ask.sel");
     }
     keys.push(if hand { "lathe.ask.hand" } else { "lathe.ask.auto" });
+    if j["ops"].as_array().into_iter().flatten().any(|o| o["on"] == true && is_thread(s_of(o, "kind"))) {
+        keys.push("lathe.ask.thread");
+    }
     keys.iter().map(|k| format!("• {}", fill(&tx.raw(k), &vars))).collect::<Vec<_>>().join("\n")
 }
 
@@ -1569,6 +1833,105 @@ mod tests {
             l.close_clean();
             assert_eq!(Some(l.stored()).as_deref(), c["closed"].as_str(), "{name}: closed");
         }
+    }
+
+    /// Innen ausdrehen und Gewinde über die Knöpfe: Werkzeuge kommen dazu, die Vorschau zeigt die Bohrung, und ein Programm
+    /// gibt es erst, wenn die Steuerung die Spindel mitliest
+    #[test]
+    fn boring_and_threads_from_the_buttons() {
+        for (lang, _) in crate::texts::LANGS {
+            let tx = Texts::new(lang);
+            let mut l = Lt::open(&Settings::from_map(HashMap::new()), &tx);
+            let before = (l.stored(), l.stored_tools());
+            // Welle Ø 28 × 25 (2 Einheiten je mm)
+            let shapes = vec![json!({ "id": "a", "type": "polyline", "points": [{ "x": 0, "y": 0 }, { "x": 0, "y": 28 }, { "x": 50, "y": 28 }, { "x": 50, "y": 0 }] })];
+            assert!(l.add_op("threadIn", &tx) && l.add_op("thread", &tx) && l.add_op("bore", &tx));
+            l.draw_ops(&tx);
+            l.draw_tools(&tx);
+            let kinds: Vec<String> = l.ops_list().iter().map(|o| s_of(o, "kind").to_string()).collect();
+            assert_eq!(kinds, ["face", "rough", "finish", "drill", "bore", "groove", "thread", "threadIn", "part"]);
+            assert_eq!(l.ops[6].size.as_deref(), Some("27x3"), "largest coarse thread on Ø 30");
+            assert!(!l.add_op("bore", &tx) && l.op_del(5), "the bar is there already; more than one bore can be removed");
+            l.draw_ops(&tx);
+            let set = |l: &mut Lt, i: usize, k: &str, v: &str| {
+                let c = l.ops[i].cells.iter().find(|c| c.target == Target::Op(i, match k { "d" => "d", "pitch" => "pitch", _ => "depth" })).unwrap().clone();
+                assert!(l.cell_in(&c, v), "{k} {v}");
+            };
+            // Bohrer Ø 12 bis 20 tief, Kernloch Ø 14,4 × 15, innen M16 × 1,5, außen Ø 28 × 1,5
+            let di = l.trows.iter().position(|r| r.kind == tx.raw("lathe.type.drill")).unwrap();
+            let c = l.trows[di].cells[0].clone();
+            assert!(l.cell_in(&c, "12") && l.op_on(3, true));
+            l.draw_ops(&tx);
+            set(&mut l, 3, "depth", "20");
+            set(&mut l, 4, "d", "14.4");
+            set(&mut l, 6, "d", "28");
+            set(&mut l, 6, "pitch", "1.5");
+            assert!(l.op_size(7, "16x1.5"));
+            l.draw_ops(&tx);
+            assert!(l.ops.iter().all(|o| !o.info.contains('{')) && l.ops[7].info.contains("14.38"), "{}", l.ops[7].info);
+            l.refresh(&shapes, &tx);
+            assert_eq!(l.hard.len(), 2, "{:?} {:?}", l.hard, l.soft);
+            assert!(l.hard.iter().all(|h| h.ends_with(&tx.raw("lathe.err.threadSync"))));
+            l.sync(true);
+            l.refresh(&shapes, &tx);
+            assert!(l.ok && l.hard.is_empty(), "{:?}", l.hard);
+            // Vorschau: nach allem ist die Bohrung innen weiter, am Anfang voll
+            l.state_at(0);
+            assert!(l.cache.as_ref().unwrap().b.as_ref().unwrap().iter().all(|b| *b == 0.0));
+            l.state_at(l.total());
+            let b = l.cache.as_ref().unwrap().b.clone().unwrap();
+            let most = b.iter().fold(0.0f64, |m, v| m.max(*v));
+            assert!((7.9..8.2).contains(&most), "bottom of the M16 thread: {most}");
+            let map = HashMap::from([(KEY.to_string(), l.stored()), (KEY_TOOLS.to_string(), l.stored_tools())]);
+            let st = Settings::from_map(map);
+            let made = gcodeother::lathe(&shapes, &st, &tx);
+            let g = made.gcode.expect("a program");
+            assert!(g.lines().filter(|l| l.starts_with("G33 ")).count() > 10 && g.is_ascii());
+            assert!(ask_text(&st, &tx).contains(&tx.raw("lathe.ask.thread")));
+            // Fenster zeichnen, 2D und 3D, mitten in jeder Bearbeitung
+            let mut w = LatheWin { lt: Some(l), ..Default::default() };
+            let ctx = egui::Context::default();
+            for k in 0..12 {
+                let l = w.lt.as_mut().unwrap();
+                l.pos = l.total() * k / 12;
+                w.on3d = k % 3 == 0;
+                let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1500.0, 1000.0))), ..Default::default() };
+                let _ = ctx.run_ui(input, |ui| {
+                    let (acts, close) = lathe_ui(ui.ctx(), &tx, &mut w, &shapes);
+                    assert!(acts.is_empty() && !close);
+                });
+            }
+            // alles wieder weg: gespeichert ist dasselbe wie vorher, nur die Werkzeuge bleiben
+            let mut l = w.lt.take().unwrap();
+            for i in [7, 6, 4] {
+                assert!(l.op_del(i));
+            }
+            l.sync(false);
+            l.op_on(3, false);
+            l.draw_ops(&tx);
+            assert_ne!(l.stored_tools(), before.1);
+            let old: Value = serde_json::from_str(&before.0).unwrap();
+            assert_eq!(l.s["out"], old["out"]);
+            assert_eq!(l.s["job"]["ops"].as_array().unwrap().len(), old["job"]["ops"].as_array().unwrap().len());
+        }
+    }
+
+    /// Loch im Rohteil und größter Vorschub: stehen nur im Projekt, wenn sie von der Vorgabe abweichen
+    #[test]
+    fn new_fields_only_when_they_matter() {
+        let tx = Texts::new("de");
+        let mut l = Lt::open(&Settings::from_map(HashMap::new()), &tx);
+        let before = l.stored();
+        assert_eq!((l.field_val("holeD"), l.field_val("threadFeed")), ("0".into(), "500".into()));
+        assert_eq!(l.field("holeD", "12"), (true, true));
+        assert_eq!(l.field("threadFeed", "800"), (true, true));
+        assert_eq!(l.field("threadFeed", "5"), (false, false));
+        assert_eq!((l.field_val("holeD"), l.field_val("threadFeed")), ("12".into(), "800".into()));
+        l.field("holeD", "0");
+        l.field("threadFeed", "500");
+        assert_eq!(l.stored(), before);
+        let sizes = thread_sizes();
+        assert!(sizes.contains(&("10x1.5".into(), "M10".into())) && sizes.contains(&("10x1.25".into(), "M10 × 1.25".into())));
     }
 
     #[test]

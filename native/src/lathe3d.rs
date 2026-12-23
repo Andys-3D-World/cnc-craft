@@ -62,7 +62,13 @@ impl Scene {
         Scene {
             moves,
             tools,
-            stock: Stock { r: n(j, "stockD") / 2.0, front: n(j, "faceAllow"), stick_out: n(j, "stickOut") },
+            stock: Stock {
+                r: n(j, "stockD") / 2.0,
+                front: n(j, "faceAllow"),
+                stick_out: n(j, "stickOut"),
+                hole_d: j["holeD"].as_f64().unwrap_or(0.0),
+                hole_l: j["holeL"].as_f64().unwrap_or(0.0),
+            },
             tail: (j.get("tailOn") == Some(&Value::Bool(true))).then(|| (n(j, "tailZ"), n(j, "tailD"))),
             side: if s(set, "post") == "rear" { 1.0 } else { -1.0 },
             dir: if s(&set["out"], "dir") == "M4" { -1.0 } else { 1.0 },
@@ -104,8 +110,19 @@ pub fn plan_moves(plan: &Value, set: &Value, all: &[Value]) -> (Vec<Move>, Vec<V
     let raw = lathesim::plan_moves(&runs, n(j, "faceAllow") + n(j, "safeZ"), n(j, "stockD") / 2.0 + n(j, "safeX"));
     let picks: Vec<Option<usize>> = raw.iter().map(|m| m["tool"].as_u64().and_then(|run| list.get(run as usize)).and_then(|r| r["tool"].as_u64()).map(|k| k as usize)).collect();
     let (idx, tools) = unique(&picks, all);
-    let moves = raw.iter().zip(idx).map(|(m, t)| Move { z0: n(m, "z0"), r0: n(m, "r0"), z1: n(m, "z1"), r1: n(m, "r1"), rapid: m["rapid"] == true, tool: t, line: n(m, "line") }).collect();
+    let pitch = list.iter().flat_map(|r| r["moves"].as_array().into_iter().flatten()).map(|m| m["pitch"].as_f64().unwrap_or(0.0));
+    let moves = raw.iter().zip(idx).zip(pitch).map(|((m, t), pitch)| Move { z0: n(m, "z0"), r0: n(m, "r0"), z1: n(m, "z1"), r1: n(m, "r1"), rapid: m["rapid"] == true, tool: t, line: n(m, "line"), pitch }).collect();
     (moves, tools)
+}
+
+/// Steigung eines Gewindeschnitts: „G33 Z-12 K1.5“ → 1,5 (mm). 0 = kein Gewindeschnitt
+pub fn thread_pitch(line: &str) -> f64 {
+    let g = crate::run::word_values(line, 'G');
+    if g.contains(&33.0) {
+        crate::run::word_values(line, 'K').first().map_or(0.0, |k| k.abs())
+    } else {
+        0.0
+    }
 }
 
 /// Fahrten aus einem gelesenen Programm (movesFromProgram + lathe_moves): k = X-Wert je mm Radius, Werkzeug aus „T3“
@@ -121,6 +138,7 @@ pub fn program_moves(p: &Program, text: &str, k: f64, all: &[Value]) -> (Vec<Mov
         })
         .collect();
     let (idx, tools) = unique(&picks, all);
+    let pitch: Vec<f64> = text.split('\n').map(thread_pitch).collect();
     let moves = (0..p.x0.len())
         .zip(idx)
         .map(|(i, t)| Move {
@@ -131,6 +149,7 @@ pub fn program_moves(p: &Program, text: &str, k: f64, all: &[Value]) -> (Vec<Mov
             rapid: p.kind[i] == MOVE_RAPID,
             tool: t,
             line: p.line[i] as f64,
+            pitch: pitch.get(p.line[i] as usize).copied().unwrap_or(0.0),
         })
         .collect();
     (moves, tools)
@@ -282,7 +301,7 @@ impl LatheView {
         let t = m.map_or(-1, |m| m.tool);
         if self.tool.as_ref().is_none_or(|(k, _)| *k != t) {
             let q = sc.tools.get(t.max(0) as usize).filter(|_| t >= 0).map(|tool| {
-                let spec = json!({ "tool": { "type": tool["type"], "hand": tool["hand"], "nose": tool["nose"], "kappa": tool["kappa"], "eps": tool["eps"], "width": tool["width"], "dia": tool["dia"] }, "side": sc.side });
+                let spec = json!({ "tool": { "type": tool["type"], "hand": tool["hand"], "nose": tool["nose"], "kappa": tool["kappa"], "eps": tool["eps"], "width": tool["width"], "dia": tool["dia"], "reach": tool["reach"] }, "side": sc.side });
                 let mut l = part("tool", spec).into_iter();
                 [l.next().unwrap_or_default(), l.next().unwrap_or_default()]
             });
@@ -363,10 +382,10 @@ mod tests {
         let turn = tools.iter().find(|t| t["type"] == "turn").cloned().expect("a turning tool");
         let r = n(&set["job"], "stockD") / 2.0;
         let moves = vec![
-            Move { z0: 2.0, r0: r + 2.0, z1: 2.0, r1: r - 2.0, rapid: true, tool: 0, line: 1.0 },
-            Move { z0: 2.0, r0: r - 2.0, z1: -20.0, r1: r - 2.0, rapid: false, tool: 0, line: 2.0 },
-            Move { z0: -20.0, r0: r - 2.0, z1: -20.0, r1: r + 2.0, rapid: false, tool: 0, line: 3.0 },
-            Move { z0: -20.0, r0: r + 2.0, z1: 2.0, r1: r + 2.0, rapid: true, tool: 0, line: 4.0 },
+            Move { z0: 2.0, r0: r + 2.0, z1: 2.0, r1: r - 2.0, rapid: true, tool: 0, line: 1.0, pitch: 0.0 },
+            Move { z0: 2.0, r0: r - 2.0, z1: -20.0, r1: r - 2.0, rapid: false, tool: 0, line: 2.0, pitch: 0.0 },
+            Move { z0: -20.0, r0: r - 2.0, z1: -20.0, r1: r + 2.0, rapid: false, tool: 0, line: 3.0, pitch: 0.0 },
+            Move { z0: -20.0, r0: r + 2.0, z1: 2.0, r1: r + 2.0, rapid: true, tool: 0, line: 4.0, pitch: 0.0 },
         ];
         let mut v = LatheView::new();
         v.set_scene(Some(Scene::new(&set, moves, vec![turn])), false);

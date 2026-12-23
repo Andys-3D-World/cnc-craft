@@ -11,7 +11,7 @@
 //!  - `{"bed": "mill"}` neues Bett dieser Art und dorthin, `{"bed": 1}` zurück zu Bett 1
 //!  - `{"nodes": "mandalaSet"}`, `{"wiring": {"board": …, "comp": …}}`, `{"material": "slate"}`, `{"image": "bild.png"}`, `{"relief": "tiefe.tif"}` (Fenster Relief),
 //!    `{"colors": "mug", "set": {"n": 5, "stacked": true, "apart": true}, "insert": true}` Bild farbig nachzeichnen,
-//!    `{"lathe": 0.7}` (3D, Stelle 0 … 1), `{"menu": "edit"}`, `{"manual": "boxkit", "scroll": 400}` (Seite des Handbuchs), `{"window": "cost"}` oder
+//!    `{"lathe": 0.7}` (3D, Stelle 0 … 1; mit `"flat": true` in 2D, `"down": 300` gerollt), `{"latheLib": "l5"}` (Bibliothek Drehbank, Werkzeug; "" = „Gängige Werkzeuge“), `{"menu": "edit"}`, `{"manual": "boxkit", "scroll": 400}` (Seite des Handbuchs), `{"window": "cost"}` oder
 //!    `"jobcheck"`,
 //!    `{"none": true}` (nichts ausgewählt)
 //!  - `{"byLaser": [2, 3], "step": 2, "panel": [1, 1], "sim": true}` Fräsen + Laser: Formen für den Laser, gezeigter Schritt,
@@ -140,7 +140,10 @@ impl App {
             self.iw.relief = Some(crate::reliefwin::ReliefWin::from_image(name.into(), d));
         } else if let Some(at) = s["lathe"].as_f64() {
             self.lathe_open();
-            self.lathe.look(at);
+            self.lathe.look(at, s["flat"] != true, s["down"].as_f64().map(|y| y as f32));
+        } else if !s["latheLib"].is_null() {
+            self.st.page = crate::shell::Page::Library;
+            self.lib.look_lathe(s["latheLib"].as_str());
         } else if let Some(l) = s["byLaser"].as_array() {
             self.ed.sel = l.iter().filter_map(Value::as_u64).map(|i| i as usize).collect();
             self.rp_change(|shapes, sel, _| {

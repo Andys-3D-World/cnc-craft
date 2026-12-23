@@ -224,7 +224,7 @@ fn lathe_calc(x: &Value, st: &Settings, tx: &Texts) -> String {
     let s = crate::latheset::clean(&st.json("cnc_craft_lathe").unwrap_or(Value::Null));
     let j = &s["job"];
     let vc = num(j, "vc") * num(x, "vcPct") / 100.0;
-    let d = if text(x, "type") == "drill" { num(x, "dia") } else { num(j, "stockD") };
+    let d = if ["drill", "bore", "threadIn"].contains(&text(x, "type")) { num(x, "dia") } else { num(j, "stockD") };
     let rpm = crate::lathe::rpm_for(vc, d, num(j, "maxRpm"));
     let f = crate::jsmath::js_round(num(x, "feed") * rpm);
     tx.tv("latlib.calc", &[("d", libdata::fmt(d)), ("n", js(rpm)), ("f", js(f))])
@@ -281,6 +281,19 @@ impl LibTab {
     pub fn look_catalog(&mut self, material: &str) {
         if !material.is_empty() {
             self.cat.show(material);
+        }
+    }
+
+    /// Bibliothek der Drehbank mit diesem Werkzeug, mit "" das Fenster „Gängige Werkzeuge“ (nur für Bilder)
+    pub fn look_lathe(&mut self, id: Option<&str>) {
+        self.view = Some(Kind::Lathe);
+        match id.unwrap_or("") {
+            "" => self.lathe_pre = Some(BTreeSet::new()),
+            id => {
+                if let Some(ki) = KINDS.iter().position(|x| *x == Kind::Lathe) {
+                    self.sel[ki] = Some(id.to_string());
+                }
+            }
         }
     }
 
@@ -864,18 +877,24 @@ impl App {
         let mut list_top = 0.0;
         let used = ui
             .scope_builder(UiBuilder::new().max_rect(r), |ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 6.0;
-                    if k == Kind::Lathe {
-                        // drei gleich breite ＋-Knöpfe (.tlp-head .btn-primary: flex 1)
-                        let w = ((ui.available_width() - 12.0) / 3.0).floor();
-                        for t in ["turn", "groove", "drill"] {
-                            let label = tx.t(&format!("lathe.type.{t}"));
-                            if theme::text_button(ui, &mut self.icons, Btn::Primary, Slot::Flow(vec2(w, 26.0)), Some("plus"), &label, true).clicked() {
-                                act = Some(("newLathe", t.to_string()));
+                if k == Kind::Lathe {
+                    // je zwei gleich breite ＋-Knöpfe; die Gewindestähle heißen hier kurz wie ihre Bearbeitung
+                    for pair in crate::latheset::TOOL_KINDS.chunks(2) {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 6.0;
+                            let w = ((ui.available_width() - 6.0) / 2.0).floor();
+                            for t in pair {
+                                let full = tx.t(&format!("lathe.type.{t}"));
+                                let label = if t.starts_with("thread") { tx.t(&format!("lathe.op.{t}")) } else { full.clone() };
+                                if theme::text_button(ui, &mut self.icons, Btn::Primary, Slot::Flow(vec2(w, 26.0)), Some("plus"), &label, true).on_hover_text(full).clicked() {
+                                    act = Some(("newLathe", t.to_string()));
+                                }
                             }
-                        }
-                    } else {
+                        });
+                    }
+                } else {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
                         // ＋ Neu (flex 1), dann ⧉ ▲ ▼
                         let nw = ui.available_width() - 3.0 * (34.0 + 6.0);
                         if theme::text_button(ui, &mut self.icons, Btn::Primary, Slot::Flow(vec2(nw, 26.0)), Some("plus"), &tx.t(new_key), true).clicked() {
@@ -893,8 +912,8 @@ impl App {
                         if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(34.0, 26.0)), Some("arrowDown"), "", down).on_hover_text(tx.t(&format!("{pre}.downTip"))).clicked() {
                             act = Some(("shift", "1".into()));
                         }
-                    }
-                });
+                    });
+                }
                 // Laser/Plasma: Material-Vorlagen (presets.rs der App); Drehbank: gängige Werkzeuge (Fenster)
                 ui.add_space(4.0);
                 let (label, tip) = match k {
@@ -1602,6 +1621,9 @@ fn lathe_info(x: &Value, tx: &Texts) -> String {
     let second = match ty {
         "turn" => format!("{} · κ {}° ε {}° R {}", tx.t(&format!("lathe.hand.{}", text(x, "hand"))), f("kappa"), f("eps"), f("nose")),
         "groove" => format!("{} mm", f("width")),
+        "bore" => format!("Ø {} mm · {} mm · R {}", f("dia"), f("reach"), f("nose")),
+        "thread" => format!("60° · {} – {} mm", f("pMin"), f("pMax")),
+        "threadIn" => format!("60° · {} – {} mm · Ø {} mm", f("pMin"), f("pMax"), f("dia")),
         _ => format!("Ø {} mm", f("dia")),
     };
     format!("{} · {second}", tx.t(&format!("lathe.type.{ty}")))
@@ -2693,9 +2715,11 @@ fn plasma_preview(ui: &mut egui::Ui, d: &Value, tx: &Texts) {
 /// rechts die Kästen Form und Schnittwerte
 fn lathe_form(ui: &mut egui::Ui, d: &mut Value, st: Option<&Settings>, tx: &Texts) {
     let ty = text(d, "type").to_string();
+    let thread = ty == "thread" || ty == "threadIn";
     name_row(ui, &tx.t("lathe.toolName"), d, "name", "");
     let snap = d.clone();
-    let calc = st.map(|st| lathe_calc(&snap, st, tx)).unwrap_or_default();
+    // beim Gewinde hängt die Drehzahl von der Steigung ab, die steht erst in der Bearbeitung
+    let calc = st.filter(|_| !thread).map(|st| lathe_calc(&snap, st, tx)).unwrap_or_default();
     let cw = ui.painter().layout_no_wrap(calc.clone(), theme::font(9.75, W::Regular), MUTED).size().x;
     let w = 260f32.max(cw.min(380.0));
     let fields = |ui: &mut egui::Ui| {
@@ -2716,10 +2740,28 @@ fn lathe_form(ui: &mut egui::Ui, d: &mut Value, st: Option<&Settings>, tx: &Text
             if ty == "drill" {
                 num_row_in(ui, &tx.t("lathe.stockD"), "", d, "dia", "mm", 0.1, Some((0.3, 100.0)));
             }
+            if ty == "bore" {
+                num_row_in(ui, &tx.t("latlib.nose"), "", d, "nose", "mm", 0.1, Some((0.0, 10.0)));
+                num_row_in(ui, &tx.t("latlib.kappa"), &tx.t("latlib.kappaTip"), d, "kappa", "°", 0.5, Some((90.0, 117.0)));
+                num_row_in(ui, &tx.t("latlib.eps"), &tx.t("latlib.epsTip"), d, "eps", "°", 1.0, Some((10.0, 90.0)));
+            }
+            if thread {
+                num_row_in(ui, &tx.t("latlib.nose"), "", d, "nose", "mm", 0.01, Some((0.0, 1.0)));
+                num_row_in(ui, &tx.t("latlib.tipSide"), &tx.t("lathe.tipSideTip"), d, "width", "mm", 0.1, Some((0.3, 20.0)));
+                num_row_in(ui, &tx.t("latlib.pMin"), &tx.t("lathe.pitchTip"), d, "pMin", "mm", 0.25, Some((0.0, 20.0)));
+                num_row_in(ui, &tx.t("latlib.pMax"), &tx.t("lathe.pitchTip"), d, "pMax", "mm", 0.25, Some((0.0, 20.0)));
+            }
+            if ty == "bore" || ty == "threadIn" {
+                num_row_in(ui, &tx.t("latlib.minHole"), &tx.t("lathe.minHoleTip"), d, "dia", "mm", 0.5, Some((1.0, 300.0)));
+                num_row_in(ui, &tx.t("latlib.reach"), &tx.t("lathe.reachTip"), d, "reach", "mm", 1.0, Some((1.0, 1000.0)));
+            }
         });
         fieldset(ui, &tx.t("latlib.cut"), |ui| {
-            num_row_in(ui, &tx.t(if ty == "turn" { "latlib.ap" } else { "latlib.step" }), "", d, "ap", "mm", 0.05, Some((0.01, 20.0)));
-            num_row_in(ui, &tx.t("latlib.feed"), "", d, "feed", &tx.t("lathe.feedRev"), 0.01, Some((0.001, 2.0)));
+            let ap = if thread { "latlib.first" } else if ty == "turn" || ty == "bore" { "latlib.ap" } else { "latlib.step" };
+            num_row_in(ui, &tx.t(ap), &if thread { tx.t("lathe.apThreadTip") } else { String::new() }, d, "ap", "mm", 0.05, Some((0.01, 20.0)));
+            if !thread {
+                num_row_in(ui, &tx.t("latlib.feed"), "", d, "feed", &tx.t("lathe.feedRev"), 0.01, Some((0.001, 2.0)));
+            }
             num_row_in(ui, &tx.t("latlib.vc"), &tx.t("latlib.vcTip"), d, "vcPct", "%", 5.0, Some((1.0, 500.0)));
         });
     };

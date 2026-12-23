@@ -215,6 +215,9 @@ pub fn lathe_svg(x: &Value, w: f64, h: f64, img: Option<&str>) -> String {
         let tool = format!(r##"<rect x="14" y="{}" width="{}" height="{}" fill="url(#ltgPart)"/>{drill}{}"##, js(py), js(w - 90.0), js(h - py - 14.0), axis(w, h));
         return svg(w, h, &tool);
     }
+    if ["bore", "thread", "threadIn"].contains(&typ) {
+        return svg(w, h, &inner_svg(x, w, h));
+    }
     if typ == "groove" {
         // Stechschwert (Halter) mit goldfarbener Stechplatte unten
         let wd = 8f64.max(50f64.min(f("width") * 9.0));
@@ -280,6 +283,51 @@ pub fn lathe_svg(x: &Value, w: f64, h: f64, img: Option<&str>) -> String {
     );
     let body = if m > 0.0 { part } else { format!(r#"<g transform="translate({} 0) scale(-1 1)">{part}</g>"#, js(w)) };
     svg(w, h, &format!("{body}{tool}"))
+}
+
+/// Bohrstange und Gewindestähle: die Schneide am Teil. Innen liegt die Wand oben, die Stange kommt von rechts
+fn inner_svg(x: &Value, w: f64, h: f64) -> String {
+    let (typ, px) = (text(x, "type"), w / 2.0);
+    let inside = typ != "thread";
+    // Kante des Teils an der Spitze; dir = wohin das Material liegt (−1 = oben)
+    let (edge, dir) = if inside { (62.0, -1.0) } else { (h - 48.0, 1.0) };
+    let far = if inside { 14.0 } else { h - 14.0 };
+    let mut part = format!("M14 {} ", js(far));
+    if typ == "bore" {
+        // links steht noch, was die Schneide wegnimmt
+        part += &format!("V{} H{} V{} H{} ", js(edge + 14.0), js(px), js(edge), js(w - 14.0));
+    } else {
+        // Gewinde rechts von der Schneide fertig: Steigung 20, Zahn 60°, Spitze gekappt
+        let (p, deep) = (20.0, 13.0);
+        part += &format!("V{} H{} ", js(edge), n(px - deep / 1.732));
+        let mut k = px;
+        while k < w - 14.0 {
+            part += &format!("L{} {} L{} {} H{} ", n(k), js(edge + dir * deep), n((k + deep / 1.732).min(w - 14.0)), js(edge), n((k + p - deep / 1.732).min(w - 14.0)));
+            k += p;
+        }
+        part += &format!("H{} ", js(w - 14.0));
+    }
+    let mut o = format!(r##"<path d="{part}V{} z" fill="url(#ltgPart)"/>{}"##, js(far), axis(w, h));
+    let bore = typ == "bore";
+    let tip = if bore { edge } else { edge + dir * 13.0 };
+    // Punkt der Platte: x ab der Spitze, y von der Spitze weg vom Material
+    let at = |a: f64, b: f64| format!("{} {}", n(px + a), n(tip - dir * b));
+    let ins = if bore {
+        let (k, e) = (f64::to_radians(num(x, "kappa")), f64::to_radians(num(x, "eps").max(10.0)));
+        let ray = |a: f64| (-crate::jsmath::cos(a) * 44.0, crate::jsmath::sin(a) * 44.0);
+        let (a, b) = (ray(k), ray(k + e));
+        format!("M{} L{} L{} L{} z", at(0.0, 0.0), at(a.0, a.1), at(a.0 + b.0, a.1 + b.1), at(b.0, b.1))
+    } else {
+        format!("M{} L{} L{} L{} L{} z", at(0.0, 0.0), at(22.0, 38.1), at(22.0, 58.0), at(-22.0, 58.0), at(-22.0, 38.1))
+    };
+    o += &if inside {
+        let left = px + if bore { 14.0 } else { -14.0 };
+        format!(r##"<rect x="{}" y="{}" width="{}" height="46" rx="5" fill="url(#ltgHold)" stroke="#14161a"/>"##, n(left), n(tip + 18.0), js(w))
+    } else {
+        format!(r##"<rect x="{}" y="2" width="60" height="{}" rx="3" fill="url(#ltgHold)" stroke="#14161a"/>"##, n(px - 20.0), n(tip - 44.0))
+    };
+    let c = if bore { (22.0, 24.0) } else { (0.0, 46.0) };
+    o + &format!(r##"<path d="{ins}" fill="url(#ltgIns)" stroke="#6b4d0c" stroke-linejoin="round"/>{}"##, screw(px + c.0, tip - dir * c.1, 7.0))
 }
 
 /// Foto des Bohrers wie toolImageTag(spec, "side", frame, d, len) der App: 2 Schneiden, Spitze 118°, Drall rechts
@@ -467,6 +515,16 @@ mod tests {
         let px = |x: usize, y: usize| img.pixels()[y * 200 + x];
         assert!(px(100, 100).r() < 40, "{:?}", px(100, 100));
         assert!(px(25, 100).r().max(px(26, 100).r()) > 100, "{:?}", px(26, 100));
+        // innen: die Wand oben ist hell, darunter in der Bohrung liegt die Stange; Gewinde außen: Teil unten hell
+        for (t, y) in [("bore", 30), ("threadIn", 30), ("thread", 160)] {
+            let img = raster(&lathe_svg(&crate::latheset::new_tool(t).unwrap(), 260.0, 190.0, None), 260, 190).expect("lathe");
+            assert!(img.pixels()[y * 260 + 30].g() > 120, "{t}");
+            if let Ok(dir) = std::env::var("LATHE_PICS") {
+                let raw: Vec<u8> = img.pixels().iter().flat_map(|p| [p.r(), p.g(), p.b()]).collect();
+                std::fs::write(format!("{dir}/{t}.ppm"), [b"P6 260 190 255\n".as_slice(), &raw].concat()).unwrap();
+            }
+            assert!(img.pixels()[(if t == "thread" { 125 } else { 68 }) * 260 + 136].r() > 150, "{t}: insert");
+        }
         for t in [json!({ "type": "turn", "hand": "R", "kappa": 95, "eps": 80, "nose": 0.4 }), json!({ "type": "groove", "width": 3 }), json!({ "type": "drill", "dia": 8 })] {
             let img = raster(&lathe_svg(&t, 260.0, 190.0, None), 260, 190).expect("lathe");
             // Stahl des Teils unten ist hell

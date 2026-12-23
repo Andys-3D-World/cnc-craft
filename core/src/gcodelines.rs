@@ -115,7 +115,7 @@ pub fn check(mode: &str, place: &str, text: &str) -> (Vec<Bad>, Vec<usize>) {
                     'G' if is(&[7.0, 8.0, 18.0, 19.0, 20.0, 41.0, 42.0, 93.0, 95.0]) => break 'why "modal",
                     'G' if v == 91.0 => relative = Some(*n),
                     'G' if v == 90.0 => relative = None,
-                    'G' if is(&[0.0, 1.0, 2.0, 3.0, 10.0, 28.0, 30.0, 53.0, 92.0]) || (38.0..39.0).contains(&v) || (54.0..60.0).contains(&v) || (73.0..90.0).contains(&v) => moving = true,
+                    'G' if is(&[0.0, 1.0, 2.0, 3.0, 10.0, 28.0, 30.0, 33.0, 53.0, 92.0]) || (38.0..39.0).contains(&v) || (54.0..60.0).contains(&v) || (73.0..90.0).contains(&v) => moving = true,
                     'X' | 'Y' | 'Z' | 'A' | 'B' | 'C' | 'U' | 'V' | 'W' => moving = true,
                     'F' if place == "between" => moving = true,
                     'O' => break 'why "word",

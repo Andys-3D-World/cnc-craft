@@ -384,6 +384,8 @@ mod softlimits;
 #[path = "../../core/src/lathe.rs"]
 #[allow(dead_code)]
 mod lathe;
+#[path = "../../core/src/lathein.rs"]
+mod lathein;
 #[path = "../../core/src/latheset.rs"]
 #[allow(dead_code)]
 mod latheset;

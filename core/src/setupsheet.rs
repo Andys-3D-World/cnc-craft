@@ -158,6 +158,8 @@ pub fn summarize_job(lines: &[String]) -> Value {
                 'G' => {
                     if v == 0.0 || v == 1.0 || v == 2.0 || v == 3.0 {
                         motion = v;
+                    } else if v == 33.0 {
+                        motion = 1.0; // Gewindeschnitt
                     } else if v == 20.0 {
                         k = 25.4;
                     } else if v == 21.0 {

@@ -170,6 +170,8 @@ pub struct Tool {
     pub eps: f64,
     pub width: f64,
     pub dia: f64,
+    /// Innen-Werkzeuge: Länge der Stange (fehlt = kurz)
+    pub reach: f64,
 }
 
 fn ref_dz(t: &Tool) -> f64 {
@@ -184,11 +186,27 @@ fn ref_dz(t: &Tool) -> f64 {
     }
 }
 
+const SIN60: f64 = 0.866_025_403_784_438_6;
+const TAN60: f64 = 1.732_050_807_568_877_2;
+
 /// Umriss der Schneide in der Ebene (z, r), Ursprung = programmierte Spitze
 pub fn insert_outline(t: &Tool, size: f64) -> Vec<[f64; 2]> {
     let dz = ref_dz(t);
     if t.kind == "groove" {
         return vec![[0.0, 0.0], [t.width, 0.0], [t.width, 22.0], [0.0, 22.0]];
+    }
+    if t.kind == "thread" || t.kind == "threadIn" {
+        // Gewindeplatte: 60°-Zahn, links und rechts davon so weit Platte wie gerechnet
+        let (w, r) = (t.width.max(0.3), t.nose);
+        let hs = r * 0.5 + (w - r * SIN60).max(0.0) * TAN60;
+        let mut out = vec![[-w, hs + 9.0], [-w, hs]];
+        if r > 0.01 {
+            out.extend((0..=8).map(|i| (i as f64 * 15.0 - 60.0) * PI / 180.0).map(|a| [r * sin(a), r - r * cos(a)]));
+        } else {
+            out.push([0.0, 0.0]);
+        }
+        out.extend([[w, hs], [w, hs + 9.0]]);
+        return out;
     }
     let eps = 10f64.max(t.eps);
     let k = if t.hand == "N" { (180.0 - eps) / 2.0 } else { t.kappa };
@@ -262,6 +280,26 @@ pub fn tool(t: &Tool, side: f64) -> (Tri, Tri) {
         hol.turn(len, r + 8.0, len + 34.0, r + 8.0, 40);
         return (ins.done(), hol.done());
     }
+    if t.kind == "bore" || t.kind == "threadIn" {
+        // Stange neben der Schneide, zur Drehmitte hin: passt mit ihr in die kleinste Bohrung
+        let d = t.dia.max(3.0);
+        let o = insert_outline(t, (d * 0.4).min(9.0));
+        let top = (d * 0.55).min(mx(o.iter().map(|q| q[1])));
+        let p: Vec<[f64; 2]> = o.iter().map(|q| [q[0], -side * q[1].min(top)]).collect();
+        ins.prism(&p, -d * 0.12, 0.0);
+        let (r, off, z0) = (d * 0.38, -side * d * 0.5, mn(o.iter().map(|q| q[0])) + 0.5);
+        let len = z0 + if t.reach > 1.0 { t.reach } else { d * 3.0 } + 25.0;
+        hol.turn(z0, 0.0, z0, r, 40);
+        hol.turn(z0, r, len, r, 40);
+        hol.turn(len, r, len, 0.0, 40);
+        let mut h = hol.done();
+        // die Oberkante der Platte liegt auf Höhe der Drehmitte und schaut etwas aus der Stange heraus
+        for v in h.data.chunks_exact_mut(8) {
+            v[1] += off as f32;
+            v[2] = v[2].min((-d * 0.01) as f32);
+        }
+        return (ins.done(), h);
+    }
     let o = insert_outline(t, 9.0);
     let p: Vec<[f64; 2]> = o.iter().map(|q| [q[0], side * q[1]]).collect();
     ins.prism(&p, -3.0, 0.0);
@@ -307,7 +345,7 @@ pub fn tool(t: &Tool, side: f64) -> (Tri, Tri) {
 fn tool_of(t: &Value) -> Tool {
     let f = |k: &str| t.get(k).and_then(|x| x.as_f64()).unwrap_or(f64::NAN);
     let s = |k: &str| t.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
-    Tool { kind: s("type"), hand: s("hand"), nose: f("nose"), kappa: f("kappa"), eps: f("eps"), width: f("width"), dia: f("dia") }
+    Tool { kind: s("type"), hand: s("hand"), nose: f("nose"), kappa: f("kappa"), eps: f("eps"), width: f("width"), dia: f("dia"), reach: f("reach") }
 }
 
 /// Umriss der Schneide (insert_outline, Größe 9) für ein Werkzeug als JSON – damit prüfen die Tests, dass die gezeichnete
@@ -374,6 +412,31 @@ mod tests {
             eps: 55.0,
             width: 3.0,
             dia: 8.0,
+            reach: f64::NAN,
+        }
+    }
+
+    /// Gewindeplatte: Zahn 60°, Spitze bei 0. Innen: Schneide außen, Stange zur Mitte hin, zusammen höchstens die Bohrung
+    #[test]
+    fn thread_and_boring_tools() {
+        let t = Tool { kind: "thread".into(), nose: 0.1, width: 1.0, ..turn_tool("N") };
+        let o = insert_outline(&t, 9.0);
+        assert!(o.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min).abs() < 1e-9);
+        // 1 mm neben der Spitze: 0,05 + (1 − 0,0866) · 1,732 = 1,632
+        assert!(o.iter().any(|p| (p[0] - 1.0).abs() < 1e-9 && (p[1] - 1.632).abs() < 1e-3), "{o:?}");
+        let (ins, hol) = tool(&t, 1.0);
+        valid(&ins);
+        valid(&hol);
+        for kind in ["bore", "threadIn"] {
+            let t = Tool { kind: kind.into(), dia: 10.0, reach: 30.0, ..turn_tool(if kind == "bore" { "R" } else { "N" }) };
+            for side in [1.0, -1.0] {
+                let (ins, hol) = tool(&t, side);
+                valid(&ins);
+                valid(&hol);
+                let y: Vec<f64> = ins.data.chunks_exact(8).chain(hol.data.chunks_exact(8)).map(|v| v[1] as f64 * side).collect();
+                let (lo, hi) = (y.iter().copied().fold(f64::INFINITY, f64::min), y.iter().copied().fold(f64::NEG_INFINITY, f64::max));
+                assert!(hi < 1e-3 && lo > -10.0, "{kind} {side}: {lo} … {hi}");
+            }
         }
     }
 

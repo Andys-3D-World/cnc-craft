@@ -1,7 +1,7 @@
 //! DREHBANK: Einstellungen und Werkzeuge aufräumen (gespeicherte oder fremde Projekte), Werkzeug-Bibliothek einlesen,
 //! die Kontur aus der Zeichnung und der Auftrag für lathe.rs – früher in src/lathe/latheJob.ts und latheRust.ts.
 //! Die Zeichnung ist die halbe Kontur von der Seite: waagerecht = Drehachse, rechts = Planfläche (Z0), links = Futter.
-use crate::{jsmath, lathe, shapes};
+use crate::{jsmath, lathe, lathepresets, shapes};
 use serde_json::{json, Map, Value};
 use std::collections::HashSet;
 
@@ -57,6 +57,40 @@ const LIMITS: [(&str, f64, f64, f64); 13] = [
     ("tailZ", 0.0, -3000.0, 200.0),
 ];
 
+/// Zahlen, die nur im Projekt stehen, wenn sie von der Vorgabe abweichen (ältere Projekte bleiben, wie sie sind)
+const EXTRA: [(&str, f64, f64, f64); 3] = [("holeD", 0.0, 0.0, 1000.0), ("holeL", 0.0, 0.0, 3000.0), ("threadFeed", lathe::THREAD_FEED, 10.0, 5000.0)];
+/// Vorgabe und Bereich eines Feldes aus dem Auftrag
+pub fn limit(k: &str) -> Option<(f64, f64, f64)> {
+    LIMITS.iter().chain(&EXTRA).find(|l| l.0 == k).map(|l| (l.1, l.2, l.3))
+}
+
+/// alle Arten von Drehwerkzeugen
+pub const TOOL_KINDS: [&str; 6] = ["turn", "groove", "drill", "bore", "thread", "threadIn"];
+/// Bearbeitungen, die es mehrmals geben kann und die sich entfernen lassen
+pub const MORE_OPS: [&str; 3] = ["bore", "thread", "threadIn"];
+
+/// Regelgewinde und die gängigen Feingewinde nach ISO 262: Nenndurchmesser und Steigungen, die gröbste zuerst
+pub const METRIC: [(f64, &[f64]); 18] = [
+    (3.0, &[0.5, 0.35]),
+    (4.0, &[0.7, 0.5]),
+    (5.0, &[0.8, 0.5]),
+    (6.0, &[1.0, 0.75]),
+    (7.0, &[1.0, 0.75]),
+    (8.0, &[1.25, 1.0, 0.75]),
+    (10.0, &[1.5, 1.25, 1.0]),
+    (12.0, &[1.75, 1.5, 1.25]),
+    (14.0, &[2.0, 1.5]),
+    (16.0, &[2.0, 1.5]),
+    (18.0, &[2.5, 2.0, 1.5]),
+    (20.0, &[2.5, 2.0, 1.5]),
+    (22.0, &[2.5, 2.0, 1.5]),
+    (24.0, &[3.0, 2.0]),
+    (27.0, &[3.0, 2.0]),
+    (30.0, &[3.5, 2.0]),
+    (33.0, &[3.5, 2.0]),
+    (36.0, &[4.0, 3.0]),
+];
+
 /// Gespeichertes oder fremdes Projekt: nur bekannte Felder, nur sinnvolle Werte
 pub fn clean(raw: &Value) -> Value {
     let (j, o) = (&raw["job"], &raw["out"]);
@@ -64,20 +98,30 @@ pub fn clean(raw: &Value) -> Value {
     for (k, d, lo, hi) in LIMITS {
         job.insert(k.into(), n(num(&j[k], lo, hi, d)));
     }
+    for (k, d, lo, hi) in EXTRA {
+        let v = num(&j[k], lo, hi, d);
+        if v != d {
+            job.insert(k.into(), n(v));
+        }
+    }
     job.insert("tailOn".into(), json!(j["tailOn"] == true));
     job.insert("ops".into(), Value::Array(clean_ops(&j["ops"])));
     let pick = |v: &Value, ok: &[&str], d: &str| v.as_str().filter(|x| ok.contains(x)).unwrap_or(d).to_string();
     let material = txt(raw, "material");
     let good = (1..=20).contains(&material.len()) && material.bytes().all(|c| c.is_ascii_lowercase());
     let profile: Vec<&str> = raw["profile"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|x| x.encode_utf16().count() < 80).take(2000).collect();
+    let mut out = json!({
+        "xMode": pick(&o["xMode"], &["radius", "dia", "g8", "g7"], "radius"),
+        "xSign": if o["xSign"].as_f64() == Some(-1.0) { -1 } else { 1 },
+        "spindle": pick(&o["spindle"], &["hand", "m8"], "auto"),
+        "dir": pick(&o["dir"], &["M4"], "M3"),
+    });
+    if o["sync"] == true {
+        out["sync"] = json!(true);
+    }
     json!({
         "job": job,
-        "out": {
-            "xMode": pick(&o["xMode"], &["radius", "dia", "g8", "g7"], "radius"),
-            "xSign": if o["xSign"].as_f64() == Some(-1.0) { -1 } else { 1 },
-            "spindle": pick(&o["spindle"], &["hand", "m8"], "auto"),
-            "dir": pick(&o["dir"], &["M4"], "M3"),
-        },
+        "out": out,
         "material": if good { material } else { "steel" },
         "watt": n(num(&raw["watt"], 10.0, 50000.0, 850.0)),
         "post": pick(&raw["post"], &["rear"], "front"),
@@ -86,14 +130,34 @@ pub fn clean(raw: &Value) -> Value {
     })
 }
 
-/// feste Reihenfolge: Planen, Schruppen, Schlichten, Bohren, Einstiche, zuletzt Abstechen
+/// Neue Bearbeitung, wie die ＋-Knöpfe sie anlegen: innen ausdrehen, Gewinde außen oder innen
+pub fn new_op(kind: &str, tool: &str) -> Value {
+    match kind {
+        "bore" => json!({ "kind": "bore", "on": true, "tool": tool, "d": 16, "depth": 15, "cham": 0, "draw": false }),
+        k => json!({ "kind": k, "on": true, "tool": tool, "d": if k == "threadIn" { 16 } else { 10 }, "pitch": 1.5, "z": 0, "width": 12, "play": 0.1 }),
+    }
+}
+fn clean_new_op(x: &Value) -> Value {
+    let base = new_op(txt(x, "kind"), &cut(txt(x, "tool"), 60));
+    let f = |k: &str, lo: f64, hi: f64| n(num(&x[k], lo, hi, base[k].as_f64().unwrap_or(0.0)));
+    let (kind, on, tool) = (&base["kind"], x["on"] == true, &base["tool"]);
+    if kind == "bore" {
+        return json!({ "kind": kind, "on": on, "tool": tool, "d": f("d", 0.0, 1000.0), "depth": f("depth", 0.0, 1000.0), "cham": f("cham", 0.0, 20.0), "draw": x["draw"] == true });
+    }
+    json!({ "kind": kind, "on": on, "tool": tool, "d": f("d", 0.5, 500.0), "pitch": f("pitch", 0.1, 10.0), "z": f("z", -3000.0, 0.0), "width": f("width", 0.1, 500.0), "play": f("play", 0.0, 1.0) })
+}
+
+/// feste Reihenfolge: Planen, Schruppen, Schlichten, Bohren, innen ausdrehen, Einstiche, Gewinde, zuletzt Abstechen
 fn clean_ops(raw: &Value) -> Vec<Value> {
     let Some(list) = raw.as_array() else { return def_ops() };
     let ok: Vec<Value> = list
         .iter()
-        .filter(|x| ["face", "rough", "finish", "drill", "groove", "part"].contains(&txt(x, "kind")))
+        .filter(|x| ["face", "rough", "finish", "drill", "groove", "part"].contains(&txt(x, "kind")) || MORE_OPS.contains(&txt(x, "kind")))
         .take(40)
         .map(|x| {
+            if MORE_OPS.contains(&txt(x, "kind")) {
+                return clean_new_op(x);
+            }
             let part = x["kind"] == "part";
             json!({
                 "kind": x["kind"], "on": x["on"] == true, "tool": cut(txt(x, "tool"), 60), "z": n(num(&x["z"], -3000.0, 0.0, -10.0)),
@@ -102,9 +166,13 @@ fn clean_ops(raw: &Value) -> Vec<Value> {
         })
         .collect();
     let one = |k: &str| ok.iter().find(|x| x["kind"] == k).cloned().or_else(|| def_ops().into_iter().find(|x| x["kind"] == k)).unwrap_or(Value::Null);
-    let grooves: Vec<Value> = ok.iter().filter(|x| x["kind"] == "groove").cloned().collect();
+    let all = |k: &str| ok.iter().filter(|x| x["kind"] == k).cloned().collect::<Vec<Value>>();
+    let grooves = all("groove");
     let mut out = vec![one("face"), one("rough"), one("finish"), one("drill")];
+    out.extend(all("bore"));
     out.extend(if grooves.is_empty() { vec![one("groove")] } else { grooves });
+    out.extend(all("thread"));
+    out.extend(all("threadIn"));
     out.push(one("part"));
     out
 }
@@ -119,12 +187,27 @@ pub fn default_tools() -> Vec<Value> {
     ]
 }
 
+/// Neues Werkzeug für eine Bearbeitung, zu der noch keins in der Liste ist (ohne Kennung und Nummer)
+pub fn new_tool(kind: &str) -> Option<Value> {
+    let name = match kind {
+        "bore" => "S08K-SCLCR06 · CCMT 060204",
+        "thread" => "16ER AG60",
+        "threadIn" => "SNR0010K11 · 11IR A60",
+        _ => return None,
+    };
+    lathepresets::presets().as_array()?.iter().find(|p| p["name"] == name).map(|p| {
+        let mut t = p["tool"].clone();
+        t["name"] = json!(name);
+        t
+    })
+}
+
 /// Werkzeug-Liste aufräumen: nur bekannte Arten, jede Kennung einmal, sinnvolle Werte; nichts übrig -> die ab Werk
 pub fn clean_tools(raw: &Value) -> Vec<Value> {
     let mut out: Vec<Value> = Vec::new();
     for x in raw.as_array().into_iter().flatten().take(200) {
         let kind = txt(x, "type");
-        if !["turn", "groove", "drill"].contains(&kind) {
+        if !TOOL_KINDS.contains(&kind) {
             continue;
         }
         let id: String = txt(x, "id").chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-').take(40).collect();
@@ -137,6 +220,11 @@ pub fn clean_tools(raw: &Value) -> Vec<Value> {
             v => cut(&v.to_string(), 60),
         };
         let (groove, drill) = (kind == "groove", kind == "drill");
+        if MORE_OPS.contains(&kind) {
+            let no = n((num(&x["num"], 0.0, 999.0, out.len() as f64 + 1.0) + 0.5).floor());
+            out.push(clean_new_tool(x, id, no, name));
+            continue;
+        }
         out.push(json!({
             "id": id, "num": n((num(&x["num"], 0.0, 999.0, out.len() as f64 + 1.0) + 0.5).floor()), "name": name, "type": kind,
             "hand": match txt(x, "hand") { "L" => "L", "N" => "N", _ => "R" },
@@ -152,9 +240,32 @@ pub fn clean_tools(raw: &Value) -> Vec<Value> {
     }
 }
 
+/// Bohrstange und Gewindestahl: dia = kleinste Bohrung, reach = nutzbare Länge, width = Abstand der Spitze zur Seite der
+/// Platte, pMin/pMax = Steigungen. Richtung und Winkel eines Gewindestahls stehen fest (60°, neutral)
+fn clean_new_tool(x: &Value, id: String, no: Value, name: String) -> Value {
+    let kind = txt(x, "type");
+    let base = new_tool(kind).unwrap_or(Value::Null);
+    let f = |k: &str, lo: f64, hi: f64| n(num(&x[k], lo, hi, base[k].as_f64().unwrap_or(lo)));
+    let bore = kind == "bore";
+    let mut t = json!({
+        "id": id, "num": no, "name": name, "type": kind, "hand": if bore { "R" } else { "N" },
+        "nose": f("nose", 0.0, if bore { 10.0 } else { 1.0 }), "kappa": if bore { f("kappa", 90.0, 117.0) } else { json!(90) }, "eps": if bore { f("eps", 10.0, 90.0) } else { json!(60) },
+        "width": if bore { json!(0) } else { f("width", 0.3, 20.0) }, "dia": if kind == "thread" { json!(0) } else { f("dia", 1.0, 300.0) },
+        "ap": f("ap", 0.01, 20.0), "feed": f("feed", 0.001, 2.0), "vcPct": f("vcPct", 1.0, 500.0),
+    });
+    if kind != "thread" {
+        t["reach"] = f("reach", 1.0, 1000.0);
+    }
+    if !bore {
+        t["pMin"] = f("pMin", 0.0, 20.0);
+        t["pMax"] = f("pMax", 0.0, 20.0);
+    }
+    t
+}
+
 /// Sicherung einlesen: hinzufügen überspringt gleiche, ersetzen tauscht alles. { n: übernommen, tools: neue Liste (null = nichts) }
 pub fn import(data: &Value, have: &[Value], replace: bool) -> Value {
-    let list: Vec<Value> = data["tools"].as_array().into_iter().flatten().filter(|x| ["turn", "groove", "drill"].contains(&txt(x, "type"))).cloned().collect();
+    let list: Vec<Value> = data["tools"].as_array().into_iter().flatten().filter(|x| TOOL_KINDS.contains(&txt(x, "type"))).cloned().collect();
     if list.is_empty() {
         return json!({ "n": 0, "tools": null });
     }
@@ -246,10 +357,16 @@ pub fn tool(t: &Value) -> Value {
         let a = deg * std::f64::consts::PI / 180.0;
         jsmath::with_window(|| [jsmath::sin(a), jsmath::cos(a), jsmath::tan(a)])
     };
-    json!({
+    let mut out = json!({
         "id": t["id"], "num": t["num"], "name": t["name"], "type": t["type"], "hand": t["hand"], "nose": t["nose"], "width": t["width"], "dia": t["dia"],
         "ap": t["ap"], "feed": t["feed"], "vcPct": t["vcPct"], "aL": a_l, "aR": a_r, "trigL": trig(a_l), "trigR": trig(a_r),
-    })
+    });
+    for k in ["reach", "pMin", "pMax"] {
+        if t[k].is_number() {
+            out[k] = t[k].clone();
+        }
+    }
+    out
 }
 
 /// Der Auftrag für lathe.rs. s = Einstellungen, tools = Werkzeuge (Namen schon ohne Umlaute), texts = Kommentare;
@@ -305,6 +422,56 @@ mod tests {
         assert_eq!(c["job"]["ops"][6], json!({ "kind": "part", "on": true, "tool": "", "z": -10, "width": 2, "d": 0, "depth": 10 }));
         // noch einmal aufräumen ändert nichts mehr (die Bearbeitungen ab Werk bekommen einmal alle Felder)
         assert_eq!(clean(&clean(&c)), clean(&c));
+    }
+
+    /// Innen ausdrehen und Gewinde: eigene Felder, feste Reihenfolge. Ohne sie steht im Projekt dasselbe wie früher
+    #[test]
+    fn boring_and_threads_are_cleaned() {
+        let mut s = clean(&Value::Null);
+        assert!(["holeD", "holeL", "threadFeed"].iter().all(|k| s["job"].get(k).is_none()) && s["out"].get("sync").is_none());
+        for k in ["bore", "thread", "threadIn"] {
+            s["job"]["ops"].as_array_mut().unwrap().insert(0, new_op(k, "l9"));
+        }
+        s["job"]["holeD"] = json!(12);
+        s["job"]["threadFeed"] = json!(lathe::THREAD_FEED);
+        s["out"]["sync"] = json!(true);
+        let c = clean(&s);
+        let kinds: Vec<&str> = c["job"]["ops"].as_array().unwrap().iter().map(|x| txt(x, "kind")).collect();
+        assert_eq!(kinds, ["face", "rough", "finish", "drill", "bore", "groove", "thread", "threadIn", "part"]);
+        assert_eq!(c["job"]["ops"][4], new_op("bore", "l9"));
+        assert_eq!(c["job"]["ops"][7], new_op("threadIn", "l9"));
+        assert_eq!((&c["job"]["holeD"], c["job"].get("threadFeed"), &c["out"]["sync"]), (&json!(12), None, &json!(true)));
+        assert_eq!(clean(&c), c);
+        // fremde Werte
+        let c = clean(&json!({ "job": { "holeD": -4, "ops": [{ "kind": "thread", "on": true, "pitch": 99, "d": -3, "z": 5, "play": "x", "evil": 1 }] } }));
+        assert_eq!(c["job"]["ops"][5], json!({ "kind": "thread", "on": true, "tool": "", "d": 0.5, "pitch": 10, "z": 0, "width": 12, "play": 0.1 }));
+        assert!(c["job"].get("holeD").is_none());
+    }
+
+    /// Jedes Werkzeug zum Übernehmen übersteht das Aufräumen mit genau seinen Werten
+    #[test]
+    fn boring_bars_and_threading_tools_keep_their_values() {
+        let list: Vec<Value> = lathepresets::presets().as_array().unwrap().iter().enumerate().map(|(i, p)| {
+            let mut t = p["tool"].clone();
+            t["name"] = p["name"].clone();
+            t["id"] = json!(format!("l{}", i + 1));
+            t
+        }).collect();
+        let c = clean_tools(&json!(list));
+        assert_eq!(c.len(), list.len());
+        for (a, b) in list.iter().zip(&c).filter(|(a, _)| MORE_OPS.contains(&txt(a, "type"))) {
+            for k in ["type", "hand", "name"] {
+                assert_eq!(a[k], b[k]);
+            }
+            for k in ["nose", "kappa", "eps", "width", "dia", "reach", "pMin", "pMax", "ap", "feed", "vcPct"] {
+                assert_eq!(a[k].as_f64(), b[k].as_f64(), "{} {k}", a["name"]);
+            }
+        }
+        assert_eq!(clean_tools(&json!(c)), c);
+        for k in MORE_OPS {
+            assert_eq!(new_tool(k).unwrap()["type"], k);
+        }
+        assert!(new_tool("turn").is_none());
     }
 
     #[test]
