@@ -2,6 +2,8 @@
 
 ## Next version (unreleased)
 
+## 0.6.8 Beta
+
 **New**
 - **Bend text and shapes.** A new window (Edit menu, "Bend", right click or the command search) turns straight text into a circle arc, an arch, a wave, a wedge, a magnifier or a swirl, pulls it into a heart, a circle or the space between two lines, or runs it along a line. It works with logos and any other shapes too, only pictures have to be traced first. Pick a picture, drag the sliders and see the result in yellow in the drawing; the window warns when a curve is so tight that lines cross. A double click opens it again later, also after moving, turning or scaling: every value, the text and the font can be changed, and "Remove the bend" brings the straight shapes back. Drill holes stay round. Not tried on a real machine yet.
 - **Round-over bits and rounded edges** (issue #37). The tool library has a new type "Round-over bit" with diameter, radius, height of the rounding and tip diameter, for the usual bits with a flat tip as well as for pointed ones. Enter the sizes from the package: on pointed bits the rounding is often lower than the radius (12.7 mm, R 6.35, only 4 mm high), then the height counts. The picture of the bit, the simulation and the collision check show its real curve. Pointed bits cut decorative grooves with "On line". The new operation "Round the edge" (Object tab, "Tabs & more", "Add operation") rounds the outline of a part or the edge of a hole: the depth comes from the bit, and a suitable bit from the library is picked by itself. Without a round-over bit the shape is skipped with a warning. Not tried on a real machine yet.
