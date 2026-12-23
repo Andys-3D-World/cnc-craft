@@ -28,7 +28,7 @@ const COL_UNCLEAR: Color32 = Color32::from_rgb(0xb4, 0x8c, 0xff);
 const COL_EDITED: Color32 = Color32::from_rgb(0x8a, 0x8a, 0x99);
 const MAX_ROWS: usize = 80;
 /// „Zeichnung neu einlesen“ geht mit diesen Formaten (REIMPORT_EXTENSIONS: Vektor + 3D-Modelle)
-pub const REIMPORT_EXTENSIONS: [&str; 12] = ["svg", "dxf", "pdf", "ai", "plt", "hpgl", "hpg", "stl", "3mf", "obj", "step", "stp"];
+pub const REIMPORT_EXTENSIONS: [&str; 15] = ["svg", "dxf", "pdf", "ai", "plt", "hpgl", "hpg", "stl", "3mf", "obj", "ply", "glb", "gltf", "step", "stp"];
 
 fn ext_of(n: &str) -> String {
     n.rsplit('.').next().unwrap_or("").to_lowercase()
@@ -500,8 +500,8 @@ impl App {
 
     /// Datei wählen, lesen und vergleichen (reimport_with_dialog)
     pub(crate) fn reimport_file(&mut self, source: &str) {
-        let model = ["stl", "3mf", "obj", "step", "stp"].contains(&ext_of(source).as_str());
-        let list: Vec<&str> = if model { vec!["stl", "3mf", "obj", "step", "stp"] } else { crate::import::VECTOR.to_vec() };
+        let model = crate::modelcore::is_model(source);
+        let list: Vec<&str> = if model { crate::modelcore::EXTS.to_vec() } else { crate::import::VECTOR.to_vec() };
         let exts = crate::import::dialog_exts(&list);
         let exts: Vec<&str> = exts.iter().map(String::as_str).collect();
         let Some(path) = crate::filedlg::FileDialog::new().set_title(self.tx.tv("reimp.dlgTitle", &[("name", source.to_string())])).add_filter(self.tx.t(if model { "imp.fModel" } else { "imp.fVector" }), &exts).pick_file() else {

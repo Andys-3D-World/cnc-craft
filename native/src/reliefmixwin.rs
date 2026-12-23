@@ -668,7 +668,7 @@ impl App {
     fn mix_files(&mut self, w: &mut MixWin) {
         let image: Vec<String> = crate::import::dialog_exts(&crate::import::IMAGE);
         // STEP rechnet lange und im Hintergrund: geht über das Import-Fenster und „Als Teil übernehmen“
-        let model: Vec<String> = crate::import::dialog_exts(&["stl", "3mf", "obj"]);
+        let model: Vec<String> = crate::import::dialog_exts(&crate::modelcore::EXTS.into_iter().filter(|e| !e.starts_with("st") || *e == "stl").collect::<Vec<_>>());
         let all: Vec<&str> = image.iter().chain(&model).map(String::as_str).collect();
         let files = crate::filedlg::FileDialog::new().set_title(self.tx.t("rmx.fileTip")).add_filter(self.tx.t("rmx.file"), &all).pick_files();
         for f in files.unwrap_or_default() {

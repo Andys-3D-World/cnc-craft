@@ -689,6 +689,12 @@ impl App {
                 }
             }
             "machines" => self.mw_open(false),
+            // eine Datei wie hineingezogen: Pfad in CNC_NATIVE_FILE
+            "file" => {
+                if let Some(p) = std::env::var_os("CNC_NATIVE_FILE") {
+                    self.import_path(p.into());
+                }
+            }
             _ => {}
         }
     }

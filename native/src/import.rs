@@ -11,6 +11,7 @@
 //! und in Meldungen, nie in etwas Ausführbarem.
 use crate::edit::{circle, new_id, polyline};
 use crate::importjoin::{self, ImpPath, Origin};
+use crate::modelcore::EXTS as MODEL;
 use crate::texts::Texts;
 use crate::textshape::{TextParams, Traced};
 use crate::{editmath, importdxf, importpdf, importplt, shapes, svgdoc};
@@ -26,7 +27,6 @@ pub const MAX_FILE: u64 = 256 * 1024 * 1024;
 pub const VECTOR: [&str; 7] = ["svg", "dxf", "pdf", "ai", "plt", "hpgl", "hpg"];
 pub const GCODE: [&str; 6] = ["nc", "gcode", "gc", "tap", "ngc", "cnc"];
 pub const IMAGE: [&str; 9] = ["png", "jpg", "jpeg", "bmp", "gif", "webp", "avif", "tif", "tiff"];
-const MODEL: [&str; 5] = ["stl", "3mf", "obj", "step", "stp"];
 const PCB: [&str; 17] = ["gbr", "ger", "gtl", "gbl", "gko", "gm1", "gm3", "gml", "cmp", "sol", "pho", "drl", "xln", "exc", "drd", "zip", "txt"];
 
 /// Ergebnis eines Imports: fertige Formen und die Meldungen für die Konsole (schon übersetzt, in der Reihenfolge der App)

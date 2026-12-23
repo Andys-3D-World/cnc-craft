@@ -519,6 +519,8 @@ mod stlslice;
 #[path = "../../core/src/meshimport.rs"]
 #[allow(dead_code)]
 mod meshimport;
+#[path = "../../core/src/meshmore.rs"]
+mod meshmore;
 #[path = "../../core/src/stlshade.rs"]
 #[allow(dead_code)]
 mod stlshade;

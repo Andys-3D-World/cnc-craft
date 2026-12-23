@@ -1,6 +1,6 @@
 //! 3D-MODELL EINLESEN UND ALS 2D-KONTUREN EINFÜGEN – die Rechnung des 3D-Import-Fensters ohne Oberfläche, Schritt für
 //! Schritt wie in der App (src-ui/stlins.rs + src-ui/stlw.rs):
-//! - Lesen: STL (stlslice.rs), 3MF und OBJ (meshimport.rs) – unverändert aus der App; Fehler als übersetzter Text wie
+//! - Lesen: STL (stlslice.rs), 3MF und OBJ (meshimport.rs), PLY und GLB (meshmore.rs) – unverändert aus der App; Fehler als übersetzter Text wie
 //!   parseStl (stlLoader.ts) und meshErrorText (meshRust.ts)
 //! - STEP: OpenCascade als WebAssembly wie in der App (public/occt, stepocct.rs), gerechnet im Hintergrund (stepjob.rs)
 //! - Ansicht, Schnitthöhe, „Automatisch“ (größter Umriss), „Automatisch zerlegen“ (Taschen mit Tiefe) und das Einfügen:
@@ -23,7 +23,7 @@ const MARGIN_MM: f64 = 10.0;
 /// Blickrichtungen in der Reihenfolge der Knöpfe
 pub const VIEWS: [&str; 6] = ["top", "front", "left", "bottom", "back", "right"];
 /// Endungen der 3D-Modelle (MODEL_EXTENSIONS)
-pub const EXTS: [&str; 5] = ["stl", "3mf", "obj", "step", "stp"];
+pub const EXTS: [&str; 8] = ["stl", "3mf", "obj", "ply", "glb", "gltf", "step", "stp"];
 
 /// gelesenes Modell
 pub struct Model {
@@ -49,6 +49,16 @@ pub fn is_model(name: &str) -> bool {
     EXTS.contains(&ext(name).as_str())
 }
 
+/// Grenze der Dreiecke: OBJ_MAX_TRIANGLES.toLocaleString() – 5.000.000 mit dem Tausender-Zeichen der Sprache
+fn limit(tx: &Texts) -> String {
+    let sep = match tx.lang.as_str() {
+        "en" => ",",
+        "fr" | "pl" => "\u{a0}",
+        _ => ".",
+    };
+    ["5", "000", "000"].join(sep)
+}
+
 /// Fehler aus meshimport.rs → Meldung (meshErrorText in meshRust.ts)
 fn mesh_error(tx: &Texts, kind: &str, e: &str) -> String {
     let words = ["tooBigFile", "tooMany", "badNumber", "badIndex", "noVertices", "noFaces"];
@@ -57,14 +67,7 @@ fn mesh_error(tx: &Texts, kind: &str, e: &str) -> String {
         _ => (e, "0".to_string()),
     };
     if words.contains(&head) {
-        // OBJ_MAX_TRIANGLES.toLocaleString() – 5.000.000 mit dem Tausender-Zeichen der Sprache
-        let sep = match tx.lang.as_str() {
-            "en" => ",",
-            "fr" | "pl" => "\u{a0}",
-            _ => ".",
-        };
-        let n = ["5", "000", "000"].join(sep);
-        return tx.tv(&format!("m3d.errObj.{head}"), &[("line", line), ("n", n)]);
+        return tx.tv(&format!("m3d.errObj.{head}"), &[("line", line), ("n", limit(tx))]);
     }
     if e == "noTriangles" {
         return tx.t("stl.errNoTriangles");
@@ -77,6 +80,19 @@ fn mesh_error(tx: &Texts, kind: &str, e: &str) -> String {
         return tx.t("m3d.errZip");
     }
     tx.t(if kind == "3mf" { "m3d.err3mf" } else { "imp.error" })
+}
+
+/// Fehler aus meshmore.rs (PLY, GLB, GLTF) → Meldung
+fn more_error(tx: &Texts, kind: &str, e: &str) -> String {
+    let fmt = [("fmt", kind.to_uppercase())];
+    match e {
+        "noVertices" | "noFaces" => tx.tv("m3d.errNoFaces", &fmt),
+        "tooMany" => tx.tv("m3d.errMany", &[("n", limit(tx))]),
+        "packed" => tx.t("m3d.errPacked"),
+        "otherFile" => tx.t("m3d.errTwoFiles"),
+        "oldGlb" => tx.t("m3d.errOldGlb"),
+        _ => tx.tv("m3d.errBroken", &fmt),
+    }
 }
 
 /// Datei lesen und zusammenfügen. Ok: Modell und die Meldungen danach (Einheit bei OBJ, Größe). Err: fertiger Text
@@ -106,6 +122,17 @@ pub fn read_step(tx: &Texts, name: &str, bytes: &[u8], cancel: &Arc<AtomicBool>)
             if e == "obj" {
                 lines.push(tx.t("m3d.objUnits"));
             }
+            (p, s.min, s.max, e.to_uppercase())
+        }
+        "ply" | "glb" | "gltf" => {
+            let ply = e == "ply";
+            let p = if ply { crate::meshmore::parse_ply(bytes) } else { crate::meshmore::parse_glb(bytes) };
+            let p = p.map_err(|er| more_error(tx, &e, &er))?;
+            if p.is_empty() {
+                return Err(more_error(tx, &e, "noFaces"));
+            }
+            let s = crate::meshimport::summary(&p);
+            lines.push(tx.t(if ply { "m3d.plyUnits" } else { "m3d.glbUnits" }));
             (p, s.min, s.max, e.to_uppercase())
         }
         _ => {
@@ -470,6 +497,39 @@ pub(crate) mod tests {
         assert_eq!(sh[0]["w"].as_f64(), Some(20.0));
         assert_eq!(sh[0]["x"].as_f64(), Some(20.0));
         assert_eq!(inserted_text(&tx, "top", &s, lo, 50.0, true), "[STL] Inserted (view Top, height 2.50 mm, scale 50%): 1 outer contour(s), 0 hole(s).");
+    }
+
+    /// PLY (Millimeter) und GLTF (Meter, Y nach oben) gehen durch denselben Weg wie STL: gleiche Größe, Hinweis zur Einheit
+    #[test]
+    fn reads_ply_and_gltf() {
+        use base64::Engine;
+        use serde_json::json;
+        let tx = Texts::new("en");
+        let ply = "ply\nformat ascii 1.0\nelement vertex 8\nproperty float x\nproperty float y\nproperty float z\nelement face 6\nproperty list uchar int vertex_indices\nend_header\n\
+            0 0 0\n20 0 0\n20 10 0\n0 10 0\n0 0 5\n20 0 5\n20 10 5\n0 10 5\n\
+            4 0 3 2 1\n4 4 5 6 7\n4 0 1 5 4\n4 1 2 6 5\n4 2 3 7 6\n4 3 0 4 7\n";
+        let (m, lines) = read(&tx, "Box.PLY", ply.as_bytes()).unwrap();
+        assert!(lines.contains(&tx.t("m3d.plyUnits")), "{lines:?}");
+        assert!(lines.iter().any(|l| l.contains("PLY") && l.contains("X 20.0 × Y 10.0 × Z 5.0")), "{lines:?}");
+        assert_eq!(Views::default().range(&m.welded, "top"), (0.0, 5.0));
+        // derselbe Quader als GLTF: 0,02 × 0,01 × 0,005 m, die Höhe steht dort in Y
+        let data: Vec<u8> = cube(0.0, 0.0, 0.0, 0.02, 0.005, 0.01).iter().flatten().flat_map(|v| v.to_le_bytes()).collect();
+        let g = json!({ "asset": { "version": "2.0" }, "scene": 0, "scenes": [{ "nodes": [0] }], "nodes": [{ "mesh": 0 }],
+            "meshes": [{ "primitives": [{ "attributes": { "POSITION": 0 } }] }],
+            "accessors": [{ "bufferView": 0, "componentType": 5126, "count": 36, "type": "VEC3" }],
+            "bufferViews": [{ "buffer": 0, "byteLength": data.len() }],
+            "buffers": [{ "byteLength": data.len(), "uri": format!("data:application/octet-stream;base64,{}", base64::engine::general_purpose::STANDARD.encode(&data)) }] });
+        let (_, lines) = read(&tx, "box.gltf", g.to_string().as_bytes()).unwrap();
+        assert!(lines.contains(&tx.t("m3d.glbUnits")), "{lines:?}");
+        assert!(lines.iter().any(|l| l.contains("X 20.0 × Y 10.0 × Z 5.0")), "{lines:?}");
+        // Fehler sind Sätze, keine Kürzel
+        let tv = |k: &str, f: &str| Some(tx.tv(k, &[("fmt", f.to_string())]));
+        assert_eq!(read(&tx, "a.ply", b"hello").err(), tv("m3d.errBroken", "PLY"));
+        assert_eq!(read(&tx, "a.glb", b"hello").err(), tv("m3d.errBroken", "GLB"));
+        assert_eq!(read(&tx, "a.ply", b"ply\nformat ascii 1.0\nelement vertex 1\nproperty float x\nproperty float y\nproperty float z\nend_header\n0 0 0\n").err(), tv("m3d.errNoFaces", "PLY"));
+        for (word, key) in [("packed", "m3d.errPacked"), ("otherFile", "m3d.errTwoFiles"), ("oldGlb", "m3d.errOldGlb")] {
+            assert_eq!(more_error(&tx, "glb", word), tx.t(key));
+        }
     }
 
     #[test]
