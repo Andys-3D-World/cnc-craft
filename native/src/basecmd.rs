@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 /// Befehle ohne Fenster, die immer gehen (ohne Auswahl tun sie nichts)
 const WORKS: [&str; 12] = ["undo", "redo", "copy", "paste", "delete", "selectAll", "group", "ungroup", "zoomFit", "ortho", "toPath", "saveProjectAs"];
 /// Knöpfe „Bahn-Korrektur“ in der Reihenfolge des Menüs
-const PATHS: [&str; 7] = ["part", "hole", "engrave", "pocket", "vcarve", "drill", "face"];
+const PATHS: [&str; 8] = ["part", "hole", "engrave", "pocket", "vcarve", "drill", "face", "tslot"];
 
 pub fn works(name: &str) -> bool {
     WORKS.contains(&name) || ["layer:", "dlayer:", "pathmode:", "export:"].iter().any(|p| name.starts_with(p))

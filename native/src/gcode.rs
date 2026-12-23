@@ -566,7 +566,7 @@ fn cuts_anything(text: &str) -> bool {
 
 /// Dickster Fräser der Formen (widest in cam.ts): Werkzeug der Form, sonst das gewählte, sonst das erste; ohne 3 mm
 fn widest(used: &[Value], tools: &Lib) -> f64 {
-    const CONE: [&str; 7] = ["vbit", "chamfer", "countersink", "drill", "spotdrill", "taper", "roundover"];
+    const CONE: [&str; 8] = ["vbit", "chamfer", "countersink", "drill", "spotdrill", "taper", "roundover", "tslot"];
     let mut m = 0.0f64;
     for s in used {
         let tl = tools.get(str_of(s, "toolId")).or_else(|| tools.active.map(|i| &tools.items[i])).or(tools.items.first());
@@ -1249,7 +1249,7 @@ impl Job<'_> {
         let (foreign, table) = (extra.foreign, extra.table);
         let st = self.settings;
         let tx = self.tx;
-        const TEXTS: [&str; 41] = ["gc.roundover", "gc.vclear", "gc.vfinish", "gc.unitMm", "gc.absolute", "gc.safeZ", "gc.tool", "gc.spindleOn", "gc.spinUp", "gc.feed", "gc.shape", "gc.tab", "gc.ramp",
+        const TEXTS: [&str; 42] = ["gc.tslot", "gc.roundover", "gc.vclear", "gc.vfinish", "gc.unitMm", "gc.absolute", "gc.safeZ", "gc.tool", "gc.spindleOn", "gc.spinUp", "gc.feed", "gc.shape", "gc.tab", "gc.ramp",
             "gc.cutData", "gc.circleTooSmall", "gc.toolTooBig", "gc.spindleOff", "gc.park", "gc.end", "gc.toolList", "gc.toolListItem", "gc.toolChange", "gc.helix",
             "gc.finish", "gc.face", "gc.drill", "gc.peck", "gc.chamfer", "gc.thread", "gc.vcarve", "gc.vplug", "gc.skin", "gc.skinCutAll", "gc.skinCut", "gc.flute",
             "gc.trochoid", "gc.rest", "gc.restNone", "gc.toolLoad", "gc.start", "gc.knife"];

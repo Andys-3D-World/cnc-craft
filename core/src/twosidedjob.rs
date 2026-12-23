@@ -35,7 +35,7 @@ fn tx(key: &str, p: Option<Value>) -> Value {
 /// cutDiameter (toolLibrary.ts) als Zahl
 fn cut_dia(t: &Value) -> f64 {
     let ty = type_of(t);
-    if CONE_TYPES.contains(&ty) || matches!(ty, "taper" | "roundover") {
+    if CONE_TYPES.contains(&ty) || matches!(ty, "taper" | "roundover" | "tslot") {
         return jn(get(t, "diameter"));
     }
     let wear = if tr(get(t, "wearOffset")) { jn(get(t, "wearOffset")) } else { 0.0 };

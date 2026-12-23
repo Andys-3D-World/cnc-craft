@@ -30,6 +30,9 @@ pub struct Tool {
     /// Abrundfräser: Höhe der Rundung, wenn eingetragen
     #[serde(default)]
     pub round_h: Option<f64>,
+    /// T-Nut-Fräser: Ø des Halses
+    #[serde(default)]
+    pub neck_dia: Option<f64>,
 }
 
 #[derive(Deserialize, Clone, Debug, Default)]
@@ -112,6 +115,8 @@ pub(crate) fn profile(tool: Option<&Tool>) -> Profile {
             let v = |f: fn(&Tool) -> Option<f64>| tool.and_then(f).unwrap_or(0.0);
             Profile::Round { r, bit: RoundBit::new(2.0 * r, v(|t| t.tip_dia), v(|t| t.corner_r), v(|t| t.round_h)) }
         }
+        // T-Nut-Fräser: von oben sieht man nur die schmale Nut des Halses, der Kopf fräst darunter
+        crate::tslot::KIND => Profile::Flat { r: mn(r, tool.and_then(|t| t.neck_dia).filter(|n| *n > 0.0).map_or(r, |n| n / 2.0)) },
         _ => Profile::Flat { r },
     }
 }

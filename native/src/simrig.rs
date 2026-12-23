@@ -47,8 +47,10 @@ pub fn mill_tool(tool: Option<&Value>) -> (Vec<f32>, Vec<f32>, f64) {
     let geom: Option<simcarve::ToolGeom> = tool.and_then(|t| serde_json::from_value(t.clone()).ok());
     let tl: Option<toolmesh::Tool> = tool.and_then(|t| serde_json::from_value(t.clone()).ok());
     let h = simcarve::holder_for(geom.as_ref());
+    // T-Nut-Fräser: dünner Hals über dem Kopf, der Schaft fängt am Hals an
+    let slot = tool.and_then(crate::tslot::Bit::of);
     let hd = toolmesh::Holder {
-        r: h.r,
+        r: slot.map_or(h.r, |b| b.neck / 2.0),
         shank_r: h.shank_r,
         flute_len: h.flute_len.min(h.stickout),
         stickout: h.stickout,
@@ -65,6 +67,10 @@ pub fn mill_tool(tool: Option<&Value>) -> (Vec<f32>, Vec<f32>, f64) {
         })
         .collect();
     outline.push([h.r, h.flute_len]);
+    if let Some(b) = slot {
+        let (r, n) = (b.head / 2.0, b.neck / 2.0);
+        outline = vec![[0.0, 0.0], [r, 0.0], [r, b.h], [n, b.h], [n, h.flute_len.max(b.h + 0.1)]];
+    }
     let (solid, ghost) = toolmesh::mill_tool_mesh(tl.as_ref(), &hd, &outline);
     (solid, ghost, hd.stickout + hd.holder_h)
 }

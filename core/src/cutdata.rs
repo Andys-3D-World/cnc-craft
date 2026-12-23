@@ -13,11 +13,13 @@ use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use std::f64::consts::PI;
 
-const TOOL_TYPES: [&str; 14] = ["endmill", "ball", "bullnose", "vbit", "chamfer", "roundover", "countersink", "drill", "spotdrill", "reamer", "facemill", "threadmill", "taper", "dragknife"];
+const TOOL_TYPES: [&str; 15] = ["endmill", "ball", "bullnose", "vbit", "chamfer", "roundover", "tslot", "countersink", "drill", "spotdrill", "reamer", "facemill", "threadmill", "taper", "dragknife"];
 const HELIX: [&str; 4] = ["up", "down", "compression", "straight"];
 const COATINGS: [&str; 8] = ["none", "tin", "tialn", "altin", "alcrn", "crn", "zrn", "dlc"];
 const DEFAULT_PLUNGE: f64 = 300.0;
 const MAX_PROFILES: usize = 200;
+/// T-Nut- und Schlüsselloch-Fräser: übliche Höhe des Kopfs (mm)
+const HEAD_H: f64 = 4.5;
 
 /// TYPE_DEFAULTS: Ø, Schaft, Schneidenlänge, Länge, Schneiden, Drall, Winkel, Spitze, Eckradius, (Steigung, Hals)
 struct Def {
@@ -44,6 +46,8 @@ fn type_default(t: &str) -> Def {
         "chamfer" => def(12.0, 6.0, 0.0, 50.0, 2.0, "straight", 90.0, 1.0, 0.0),
         // spitz mit Viertelkreis wie im Issue #37; mit kleinerem Radius ergibt sich die flache Spitze von selbst
         "roundover" => def(12.0, 6.0, 0.0, 45.0, 2.0, "straight", 0.0, 0.0, 6.0),
+        // gewöhnlicher Schlüsselloch-Fräser für Holz; die Maße stehen am Fräser oder auf der Packung
+        "tslot" => Def { neck: Some(4.8), ..def(9.5, 6.0, 11.0, 45.0, 2.0, "straight", 0.0, 0.0, 0.0) },
         "countersink" => def(12.0, 6.0, 0.0, 45.0, 3.0, "straight", 90.0, 0.0, 0.0),
         "drill" => def(3.0, 3.0, 20.0, 61.0, 2.0, "up", 118.0, 0.0, 0.0),
         "spotdrill" => def(6.0, 6.0, 10.0, 50.0, 2.0, "straight", 90.0, 0.0, 0.0),
@@ -67,6 +71,11 @@ fn type_defaults() -> Value {
             m["pitch"] = json!(p);
             m["threadSingle"] = json!(true);
             m["neckDia"] = json!(n);
+        }
+        if *t == "tslot" {
+            m["neckDia"] = json!(d.neck);
+            m["headH"] = json!(HEAD_H);
+            m["neckCuts"] = json!(true);
         }
         if *t == "dragknife" {
             m["knifeOff"] = json!(1);
@@ -184,6 +193,12 @@ pub fn sanitize_tool(x: &Value) -> Value {
         let single = if g("type").and_then(|v| v.as_str()) == Some("threadmill") { g("threadSingle") == Some(&Value::Bool(true)) } else { true };
         t.insert("threadSingle".into(), json!(single));
         t.insert("neckDia".into(), json!(mn(diameter, num(g("neckDia"), mn(diameter, d.neck.unwrap_or(diameter * 0.7))))));
+    }
+    if ty == "tslot" {
+        let own = g("type").and_then(|v| v.as_str()) == Some("tslot");
+        t.insert("neckDia".into(), json!(mn(diameter, num(g("neckDia"), d.neck.unwrap_or(diameter * 0.5)))));
+        t.insert("headH".into(), json!(mn(100.0, num(g("headH"), HEAD_H))));
+        t.insert("neckCuts".into(), json!(if own { g("neckCuts") == Some(&Value::Bool(true)) } else { true }));
     }
     if ty == "dragknife" {
         t.insert("knifeOff".into(), json!(mn(30.0, num0(g("knifeOff"), 1.0))));
@@ -431,7 +446,9 @@ fn calc_with(tool: &Value, materials: &[Value], material_id: &Value, st: &Limits
     let (rk_ap, rk_fz) = rigid_k(&st.rigid);
     let flutes = if truthy(tg("flutes")) { plus(tg("flutes")) } else { 1.0 };
     let z = mx(1.0, js_round(flutes));
-    let own = mn(mv("fzMax"), mx(0.005, mv("fzK") * d_eff));
+    // T-Nut: der dünne Hals bricht zuerst, also zählt sein Ø für den Zahnvorschub – der Kopf bestimmt nur die Drehzahl
+    let d_fz = if ty == "tslot" { mx(0.2, mn(dia, plus(tg("neckDia")))) } else { d_eff };
+    let own = mn(mv("fzMax"), mx(0.005, mv("fzK") * d_fz));
     let top = if capped { fz_cap(m, ty, z, d_eff) } else { None };
     let real = |v: f64| mx(0.004, v * if hss { 0.8 } else { 1.0 } * rk_fz);
     let (fz, fz_hi) = (real(top.map_or(own, |t| mn(own, t))), real(own));
@@ -452,6 +469,11 @@ fn calc_with(tool: &Value, materials: &[Value], material_id: &Value, st: &Limits
     }
     if ty == "reamer" {
         rpm = mx(if min_rpm > 0.0 { min_rpm } else { 0.0 }, rpm * 0.5);
+        feed *= 0.5;
+    }
+    if ty == "tslot" {
+        // immer in einem Durchgang und auf voller Breite: halber Vorschub
+        step_z = mx(0.5, flute_len);
         feed *= 0.5;
     }
     if ty == "threadmill" {
@@ -805,6 +827,12 @@ mod tests {
         // die Warnung „zu viel“ kennt weiter die Grenze des Materials; ohne Begrenzung fehlt das Feld
         assert_eq!(calc_cut_data(&t("endmill", 3.0, 2), &mats, &json!("softwood"), &st("normal"))["fzHi"], json!(0.075));
         assert!(calc_cut_data(&t("endmill", 3.0, 2), &mats, &json!("alu"), &st("normal")).get("fzHi").is_none());
+        // T-Nut: Zahnvorschub nach dem Hals (4,8), Drehzahl nach dem Kopf, halber Vorschub, in einem Zug
+        let k = json!({ "id": "k", "name": "K", "type": "tslot", "diameter": 9.5, "neckDia": 4.8, "headH": 4.5, "fluteLen": 11, "flutes": 2, "toolMat": "carbide" });
+        let (slot, thin, wide) = (calc_cut_data(&k, &mats, &json!("softwood"), &st("normal")), calc_with(&t("endmill", 4.8, 2), &mats, &json!("softwood"), &st("normal"), false), calc_cut_data(&t("endmill", 9.5, 2), &mats, &json!("softwood"), &st("normal")));
+        assert_eq!((slot["fz"].clone(), slot["rpm"].clone(), slot["stepZ"].clone()), (thin["fz"].clone(), wide["rpm"].clone(), json!(11.0)));
+        let feed = slot["rpm"].as_f64().unwrap() * 2.0 * slot["fz"].as_f64().unwrap() * 0.5;
+        assert!((slot["feedrate"].as_f64().unwrap() - feed).abs() < 60.0, "{slot} {feed}");
         // unverändert: andere Arten, andere Materialien, eigene Werte
         let old = |t: &Value, m: &[Value], id: &str| calc_with(t, m, &json!(id), &st("normal"), false)["fz"].as_f64().unwrap();
         for ty in ["vbit", "chamfer", "drill", "facemill", "threadmill", "roundover"] {

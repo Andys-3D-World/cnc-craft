@@ -470,6 +470,7 @@ pub fn mode_color(mode: &str) -> [u8; 4] {
         "vplug" => 0xff9f1c,
         "drill" => 0x7cfc00,
         "face" => 0xc8a165,
+        "tslot" => 0xff7ab8,
         _ => 0x6d4aff,
     };
     [(hex >> 16) as u8, (hex >> 8) as u8, hex as u8, 255]

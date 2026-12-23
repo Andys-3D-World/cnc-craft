@@ -132,7 +132,7 @@ pub fn switch_type(d: &mut Value, ty: &str, is_new: bool) {
             d[k] = v.clone();
         }
     }
-    for k in ["pitch", "neckDia", "threadSingle", "knifeOff", "knifeLift"] {
+    for k in ["pitch", "neckDia", "threadSingle", "headH", "neckCuts", "knifeOff", "knifeLift"] {
         if let Some(v) = t.get(k).filter(|v| !v.is_null()) {
             d[k] = v.clone();
         }
@@ -173,6 +173,18 @@ pub fn bad_tool_field(d: &Value) -> Option<&'static str> {
     if ty == "roundover" && crate::roundbit::RoundBit::of(d).is_none() {
         return Some("round");
     }
+    if ty == "tslot" {
+        // Kopf breiter als der Hals, und der Schaft fängt über dem Kopf an
+        if !(num(d, "neckDia") > 0.0 && num(d, "neckDia") < dia) {
+            return Some("neck");
+        }
+        if !(num(d, "headH") > 0.0) {
+            return Some("headH");
+        }
+        if !(num(d, "fluteLen") >= num(d, "headH") + crate::tslot::MIN_LIP) {
+            return Some("reach");
+        }
+    }
     let a = num(d, "angle");
     if (libdata::CONE_TYPES.contains(&ty) || ty == "threadmill") && !(10.0..=170.0).contains(&a) {
         return Some("angle");
@@ -198,6 +210,9 @@ fn bad_label(f: &str) -> &'static str {
         "wear" => "tl.g.wear",
         "real" => "tl.g.realDia",
         "tip" => "tl.g.tip",
+        "neck" => "tl.g.neck",
+        "headH" => "tl.g.headH",
+        "reach" => "tl.g.reach",
         "angle" => "tl.g.angle",
         "round" => "tl.g.round",
         "speed" => "laser.speed",
@@ -2263,6 +2278,7 @@ fn tool_form(ui: &mut egui::Ui, d: &mut Value, is_new: bool, last_auto: &mut Opt
     // Schleppmesser: nur was es wirklich braucht
     let knife = ty == "dragknife";
     let round = ty == "roundover";
+    let slot = ty == "tslot";
     let single = ty == "threadmill" && d.get("threadSingle") == Some(&Value::Bool(true));
     // Bild links neben den Feldern (te-preview), bei schmalem Fenster darüber
     let mut snap = d.clone();
@@ -2275,7 +2291,7 @@ fn tool_form(ui: &mut egui::Ui, d: &mut Value, is_new: bool, last_auto: &mut Opt
             }
             // Schaft-Ø zieht mit, solange er gleich groß war
             let after = num(d, "diameter");
-            if after != before && after > 0.0 && !matches!(ty.as_str(), "vbit" | "chamfer" | "countersink" | "facemill" | "taper" | "roundover") && (num(d, "shankDia") - before).abs() < 1e-6 {
+            if after != before && after > 0.0 && !matches!(ty.as_str(), "vbit" | "chamfer" | "countersink" | "facemill" | "taper" | "roundover" | "tslot") && (num(d, "shankDia") - before).abs() < 1e-6 {
                 d["shankDia"] = libdata::js_json(json!(after));
             }
             // Gemessener Ø und Verschleiß hängen zusammen: Verschleiß = Nenn-Ø − gemessener Ø (on_input in tooled.rs)
@@ -2292,7 +2308,7 @@ fn tool_form(ui: &mut egui::Ui, d: &mut Value, is_new: bool, last_auto: &mut Opt
                 num_row(ui, &tx.t("nat.knife.lift"), &tx.t("nat.knife.liftTip"), d, "knifeLift", "mm", 0.05);
                 small_note(ui, &tx.t("nat.knife.hint"), theme::WARNING);
             }
-            if !(cone || ty == "taper" || knife || round) {
+            if !(cone || ty == "taper" || knife || round || slot) {
                 te_row(ui, &tx.t("tl.g.realDia"), &tx.t("tl.realDiaTip"), NUM_W, |ui| {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 5.0;
@@ -2316,7 +2332,18 @@ fn tool_form(ui: &mut egui::Ui, d: &mut Value, is_new: bool, last_auto: &mut Opt
                 }
             }
             num_row(ui, &tx.t("tl.g.shank"), "", d, "shankDia", "mm", 0.1);
-            num_row(ui, &tx.t("tl.g.fluteLen"), &tx.t("tl.fluteLenTip"), d, "fluteLen", "mm", 0.5);
+            if slot {
+                num_row(ui, &tx.t("tl.g.neck"), &tx.t("tl.slotNeckTip"), d, "neckDia", "mm", 0.1);
+                num_row(ui, &tx.t("tl.g.headH"), &tx.t("tl.headHTip"), d, "headH", "mm", 0.1);
+                num_row(ui, &tx.t("tl.g.reach"), &tx.t("tl.reachTip"), d, "fluteLen", "mm", 0.5);
+                check_row(ui, &tx.t("tl.neckCuts"), &tx.t("tl.neckCutsTip"), d, "neckCuts");
+                if let Some(b) = crate::tslot::Bit::of(d) {
+                    let mm = |v: f64| crate::unitfld::fmt_len_u(v, 2.0);
+                    small_note(ui, &tx.tv("tl.slotNote", &[("min", mm(b.h + crate::tslot::MIN_LIP)), ("max", mm(b.reach))]), MUTED);
+                }
+            } else {
+                num_row(ui, &tx.t("tl.g.fluteLen"), &tx.t("tl.fluteLenTip"), d, "fluteLen", "mm", 0.5);
+            }
             num_row(ui, &tx.t("tl.g.length"), &tx.t("tl.lengthTip"), d, "length", "mm", 1.0);
             if !knife {
                 num_row_in(ui, &tx.t("nat.nut.stickout"), &tx.t("nat.nut.stickoutTip"), d, "stickout", "mm", 0.5, Some((0.0, crate::stickout::MAX)));
@@ -2382,7 +2409,7 @@ fn tool_form(ui: &mut egui::Ui, d: &mut Value, is_new: bool, last_auto: &mut Opt
                     d["flutes"] = libdata::js_json(json!(z));
                 }
             });
-            if !(cone && ty != "drill" || round) {
+            if !(cone && ty != "drill" || round || slot) {
                 let helix = ["up", "down", "compression", "straight"].iter().map(|h| (h.to_string(), tx.t(&format!("tl.helix.{h}")))).collect();
                 combo_row(ui, "lib-helix", &tx.t("tl.g.helix"), &tx.t("tl.helixTip"), d, "helix", helix);
             }
@@ -2924,6 +2951,8 @@ mod tests {
         assert_eq!(bad_tool_field(&json!({ "name": "x", "type": "roundover", "diameter": 12, "cornerR": 8, "tipDia": 0 })), None);
         assert_eq!(bad_tool_field(&json!({ "name": "x", "type": "roundover", "diameter": 12, "cornerR": 0, "tipDia": 0 })), Some("round"));
         assert_eq!(bad_tool_field(&json!({ "name": "x", "type": "roundover", "diameter": 12, "cornerR": 3, "tipDia": 12 })), Some("tip"));
+        let k = |n: f64, h: f64, l: f64| bad_tool_field(&json!({ "name": "x", "type": "tslot", "diameter": 10, "neckDia": n, "headH": h, "fluteLen": l }));
+        assert_eq!((k(5.0, 4.0, 12.0), k(10.0, 4.0, 12.0), k(5.0, 0.0, 12.0), k(5.0, 4.0, 4.5)), (None, Some("neck"), Some("headH"), Some("reach")));
     }
 
     #[test]

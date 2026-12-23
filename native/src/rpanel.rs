@@ -585,7 +585,7 @@ pub fn path_mode(shapes: &mut Vec<Value>, sel: &mut BTreeSet<usize>, seed: &mut 
         return log;
     }
     let open: Vec<Value> = list.iter().filter(|s| !shapes::is_closed_shape(s)).cloned().collect();
-    if mode != "engrave" && mode != "drill" && mode != "face" && !open.is_empty() {
+    if !matches!(mode, "engrave" | "drill" | "face" | "tslot") && !open.is_empty() {
         let items: Vec<Vec<crate::trim::Pt>> = open.iter().map(|s| editcmd::first_path(s).map(|p| editcmd::tpts(&p.pts)).unwrap_or_default()).collect();
         let sum = pathops::join_chains(&items, JOIN_TOL_MM * crate::project::MM_TO_PX, false);
         let pick = |e: &Value| -> Vec<Value> { e["from"].as_array().map(|a| a.iter().filter_map(Value::as_u64).filter_map(|i| open.get(i as usize).cloned()).collect()).unwrap_or_default() };
@@ -666,6 +666,22 @@ pub(crate) fn give_vbit(shapes: &mut [Value], sel: &BTreeSet<usize>, tools: &[Va
         put(&mut shapes[i], "toolId", json!(id));
     }
     vec![tx.tv("mode.vbitPicked", &[("n", need.len().to_string()), ("tool", tool_label(tools, k))])]
+}
+
+/// Dasselbe für die T-Nut: sie geht nur mit einem T-Nut- oder Schlüsselloch-Fräser
+pub(crate) fn give_tslot(shapes: &mut [Value], sel: &BTreeSet<usize>, tools: &[Value], default: Option<usize>, tx: &Texts) -> Vec<String> {
+    let fits = |t: &Value| crate::tslot::Bit::of(t).is_some();
+    let tool_of = |s: &Value| s.get("toolId").and_then(Value::as_str).and_then(|id| tools.iter().position(|t| libdata::id_of(t) == id)).or(default);
+    let need: Vec<usize> = sel.iter().copied().filter(|&i| shapes.get(i).is_some_and(|s| s["millingMode"] == "tslot" && !tool_of(s).is_some_and(|k| fits(&tools[k])))).collect();
+    if need.is_empty() {
+        return vec![];
+    }
+    let Some(k) = tools.iter().position(fits) else { return vec![tx.t("mode.noTslot")] };
+    let id = libdata::id_of(&tools[k]).to_string();
+    for &i in &need {
+        put(&mut shapes[i], "toolId", json!(id));
+    }
+    vec![tx.tv("mode.tslotPicked", &[("n", need.len().to_string()), ("tool", tool_label(tools, k))])]
 }
 
 /// Bahn-Art an der Form → Name des Knopfs in der App
@@ -762,6 +778,9 @@ fn tool_info(t: &Value, tx: &Texts) -> String {
     }
     if ty == "taper" {
         s.push_str(&format!(" · R{}", libdata::fmt(libdata::num(t, "tipDia") / 2.0)));
+    }
+    if ty == "tslot" {
+        s.push_str(&format!("/{}", f("neckDia")));
     }
     if ty == "roundover" {
         s.push_str(&format!(" · R{}", f("cornerR")));
@@ -1098,11 +1117,12 @@ impl App {
         // Plasma: nur außen, innen, Mitte, Tasche (only-mill in der App)
         let list: Vec<(&str, &str, &str, &str)> = crate::shell::PATH_MODES
             .iter()
-            .take(if mill { 7 } else { 4 })
+            .take(if mill { 8 } else { 4 })
             .copied()
             .chain(mill.then_some(("inlay", "rp.inlay", "rp.inlayTip", "puzzle")))
             .collect();
-        let cols = 4;
+        // Fräse: neun Knöpfe, drei Reihen zu dreien
+        let cols = if mill { 3 } else { 4 };
         let gap = 4.0;
         let bw = (ui.available_width() - gap * (cols as f32 - 1.0)) / cols as f32;
         let mut set_mode = None;
@@ -1139,7 +1159,7 @@ impl App {
     pub(crate) fn rp_set_path_mode(&mut self, m: &str) {
         let mut log = vec![];
         let tx = &self.tx;
-        let tools = if m == "vcarve" { self.rp_tools() } else { vec![] };
+        let tools = if matches!(m, "vcarve" | "tslot") { self.rp_tools() } else { vec![] };
         let default = PANEL.with(|p| p.borrow().cache.as_ref().and_then(|c| c.tool)).filter(|&i| i < tools.len());
         Editor::change(&mut self.ed, &mut self.project, |shapes, sel, seed| {
             let before = crate::stepcut::carved(shapes);
@@ -1147,6 +1167,9 @@ impl App {
             crate::stepcut::center_new(shapes, &before);
             if m == "vcarve" {
                 log.extend(give_vbit(shapes, sel, &tools, default, tx));
+            }
+            if m == "tslot" {
+                log.extend(give_tslot(shapes, sel, &tools, default, tx));
             }
         });
         self.refresh(false);
@@ -1205,6 +1228,16 @@ impl App {
             let lib = crate::milljob::Lib { list: &c.tools, len: c.tools.len(), active: c.tool };
             steps = crate::stepcut::rows(ui, tx, &mut p.step, &self.rp_selected(), &lib);
         }
+        // T-Nut: Einfahren und was der Fräser daraus macht
+        let mut slot_in = None;
+        let slots: Vec<Value> = self.rp_selected().into_iter().filter(|s| s.get("millingMode").and_then(Value::as_str) == Some("tslot")).cloned().collect();
+        if let (Some(s), Some(c)) = (slots.first(), p.cache.as_ref().filter(|_| has_sel)) {
+            let now = crate::tslot::Way::read(s.get("slotIn"));
+            let now = if slots.iter().all(|s| crate::tslot::Way::read(s.get("slotIn")) == now) { now } else { "" };
+            slot_in = row(ui, &tx.t("ops.slotIn"), &tx.t("ops.slotInTip"), |ui| combo(ui, "slot-in", now, &crate::opspanel::slot_opts(tx), 150.0, true));
+            let lib = crate::milljob::Lib { list: &c.tools, len: c.tools.len(), active: c.tool };
+            crate::opspanel::slot_note(ui, tx, lib.for_shape(s).map(|t| lib.t(t)), s.get("millingDepth").and_then(Value::as_f64).unwrap_or(f64::NAN));
+        }
         let start_opts = vec![(String::new(), tx.t("rp.startH.top")), ("pocket".to_string(), tx.t("rp.startH.pocket")), ("own".to_string(), tx.t("rp.startH.own"))];
         if let Some(v) = row(ui, &tx.t("rp.startH"), &tx.t("rp.startHTip"), |ui| combo(ui, "start", &f.start_kind, &start_opts, 110.0, true)) {
             f.start_kind = v;
@@ -1223,6 +1256,13 @@ impl App {
             for e in steps {
                 self.rp_change(|shapes, sel, _| crate::stepcut::apply(shapes, sel, &lib, &e));
             }
+        }
+        if let Some(w) = slot_in {
+            self.rp_change(|shapes, sel, _| {
+                for s in sel_mut(shapes, sel).filter(|s| s.get("millingMode").and_then(Value::as_str) == Some("tslot")) {
+                    put(s, "slotIn", json!(w));
+                }
+            });
         }
         if let Some(text) = depth_fx {
             match self.ed.bind_depth(&mut self.project, &text) {

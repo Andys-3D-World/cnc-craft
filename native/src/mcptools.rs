@@ -25,7 +25,7 @@ const MAX_SHAPES: usize = 2000;
 const MAX_POINTS: usize = 50_000;
 const MAX_MM: f64 = 100_000.0;
 /// „Verschieben“ und Ähnliches: Bahn-Arten, die eine Form haben kann
-const MODES: [&str; 7] = ["outside", "inside", "on-line", "pocket", "vcarve", "drill", "face"];
+const MODES: [&str; 8] = ["outside", "inside", "on-line", "pocket", "vcarve", "drill", "face", "tslot"];
 /// Generatoren, die es über MCP nicht gibt (Leistung und Tempo des Lasers), und Werte, die nie von außen kommen
 const NO_GEN: [&str; 2] = ["testCard", "materialTest"];
 const NO_SETTING: [&str; 2] = ["pow", "engSpeed"];
@@ -81,7 +81,7 @@ fn defs() -> Vec<Def> {
         }), &[]),
         d("add_shapes", Work, "Draw shapes on the active bed. Each shape is an object with \"type\" and its sizes in mm: rect {x,y,width,height,radius?} (x/y = bottom left corner), circle {cx,cy,r}, ellipse {cx,cy,width,height}, polygon {cx,cy,r,sides,angle?}, star {cx,cy,r,tips,inner_percent?,angle?}, slot {x,y,width,height} (rounded ends), ring {cx,cy,r,wall}, line {x1,y1,x2,y2}, arc {x1,y1,xm,ym,x2,y2} (through the middle point), polyline {points:[[x,y],…],closed?}, svg {svg:\"<svg …>\"} (free curves: a small SVG document with viewBox and width/height in mm; placed by x,y if given), text {text,x,y,height,font?,bold?,italic?,align?,line_spacing_percent?}. Every shape may also have mode, depth, layer. The new shapes are selected afterwards; their ids are returned.", json!({
             "shapes": { "type": "array", "items": { "type": "object" }, "description": "The shapes" },
-            "mode": { "type": "string", "enum": MODES, "description": "Toolpath mode for all of them. outside = cut out the part, inside = cut out a hole, on-line = follow the line, pocket = clear the area, vcarve, drill, face. Default: outside for closed shapes, on-line for lines and text" },
+            "mode": { "type": "string", "enum": MODES, "description": "Toolpath mode for all of them. outside = cut out the part, inside = cut out a hole, on-line = follow the line, pocket = clear the area, vcarve, drill, face, tslot = undercut slot or keyhole along the line (needs a T-slot or keyhole bit in the tool library). Default: outside for closed shapes, on-line for lines and text" },
             "depth": num("Milling depth in mm as a positive number, default 2"),
             "layer": text("Id of an existing laser layer (see get_drawing)"),
             "group": flag("Put all of them into one group"),
@@ -402,7 +402,7 @@ const COMMANDS: &[(&str, &str, &str)] = &[
     ("perforate", "Turn lines into dashes for tearing or bending", "cut mm (5), gap mm (1)"),
     ("centre_line", "Outlines become a line along the middle of every stroke", ""),
     ("reverse", "Reverse the direction of the lines", ""),
-    ("toolpath", "Give the shapes a suitable toolpath: part and hole look at which shape lies inside which", "kind: auto | part | hole | engrave | pocket | vcarve | drill | face"),
+    ("toolpath", "Give the shapes a suitable toolpath: part and hole look at which shape lies inside which", "kind: auto | part | hole | engrave | pocket | vcarve | drill | face | tslot"),
     ("to_front", "Last in the order", ""),
     ("to_back", "First in the order", ""),
     ("nest", "Lay the parts close together on the sheet so that nothing overlaps, for example after a generator whose parts go past the bed", "gap mm (3), margin mm (3), turn: none | 90 | 45 | auto (90), spread (true): what does not fit goes to further beds; false: it stays where it is"),
@@ -992,7 +992,7 @@ impl App {
                 crate::basecmd::to_path(l, sel.iter());
                 Vec::new()
             }),
-            "toolpath" => match one_of(p, "kind", &["auto", "part", "hole", "engrave", "pocket", "vcarve", "drill", "face"], "auto")? {
+            "toolpath" => match one_of(p, "kind", &["auto", "part", "hole", "engrave", "pocket", "vcarve", "drill", "face", "tslot"], "auto")? {
                 "auto" => self.edit_run(|l, sel, _| crate::automode::apply(l, sel)),
                 k => self.rp_set_path_mode(k),
             },

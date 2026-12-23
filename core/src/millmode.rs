@@ -47,6 +47,8 @@ pub fn run(a: &Value) -> Result<Value, String> {
         Some(match mode {
             // Planfräsen nimmt das umgebende Rechteck – geht mit jeder Form
             "face" => "face",
+            // T-Nut: jede Form auf der Linie
+            "tslot" => "tslot",
             // Bohren nur bei geschlossenen Formen (Mitte)
             "drill" if !is_closed_shape(s) => return None,
             "part" if arc => "outside",
@@ -104,6 +106,7 @@ mod tests {
             json!(["drill", null, "drill", "drill", "drill", null, null, null, "drill"])
         );
         assert_eq!(go("face"), json!(vec!["face"; 9]));
+        assert_eq!(go("tslot"), json!(vec!["tslot"; 9]));
         for (mode, want) in [
             ("engrave", "on-line"),
             ("pocket", "pocket"),

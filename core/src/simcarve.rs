@@ -78,6 +78,11 @@ pub struct ToolGeom {
     pub corner_r: Option<f64>,
     #[serde(default, deserialize_with = "opt_num")]
     pub round_h: Option<f64>,
+    /// T-Nut-Fräser: Ø des Halses und Höhe des Kopfs
+    #[serde(default, deserialize_with = "opt_num")]
+    pub neck_dia: Option<f64>,
+    #[serde(default, deserialize_with = "opt_num")]
+    pub head_h: Option<f64>,
     #[serde(default, deserialize_with = "opt_num")]
     pub shank_dia: Option<f64>,
     #[serde(default, deserialize_with = "opt_num")]
@@ -93,7 +98,11 @@ pub struct ToolGeom {
 }
 impl ToolGeom {
     fn ctool(&self) -> CTool {
-        CTool { kind: self.kind.clone(), diameter: self.diameter, angle: self.angle, tip_dia: self.tip_dia, corner_r: self.corner_r, round_h: self.round_h }
+        CTool { kind: self.kind.clone(), diameter: self.diameter, angle: self.angle, tip_dia: self.tip_dia, corner_r: self.corner_r, round_h: self.round_h, neck_dia: self.neck_dia }
+    }
+    /// T-Nut-Fräser: sein Kopf, wie er beim Eintauchen von oben ein rundes Loch macht
+    fn head(&self) -> Option<ToolGeom> {
+        (self.kind.as_deref() == Some(crate::tslot::KIND)).then(|| endmill(self.diameter.unwrap_or(3.0)))
     }
 }
 /// a || b (0, NaN und fehlend zählen als nicht angegeben)
@@ -649,12 +658,37 @@ impl Live {
     /// Form und Radius aller Fräser – für genaue Kanten im nativen Programm (native/src/cutedge.rs)
     #[allow(dead_code)]
     pub(crate) fn cutters(&self) -> Vec<(Profile, f64)> {
-        self.tools.iter().map(|t| (prof(t.as_ref()), mx(0.05, t.as_ref().and_then(|t| t.diameter).unwrap_or(3.0) / 2.0))).collect()
+        let one = |t: Option<&ToolGeom>| {
+            let f = prof(t);
+            // T-Nut-Fräser: so breit wie sein Hals
+            let r = match f {
+                Profile::Flat { r } => r,
+                _ => mx(0.05, t.and_then(|t| t.diameter).unwrap_or(3.0) / 2.0),
+            };
+            (f, r)
+        };
+        let mut list: Vec<(Profile, f64)> = self.tools.iter().map(|t| one(t.as_ref())).collect();
+        // dahinter noch einmal für die senkrechten Wege: dort zählt der Kopf (siehe cutter_of)
+        if self.tools.iter().flatten().any(|t| t.head().is_some()) {
+            list.extend(self.tools.iter().map(|t| one(t.as_ref().and_then(ToolGeom::head).as_ref().or(t.as_ref()))));
+        }
+        list
+    }
+    /// senkrechte Bewegung mit einem T-Nut-Fräser: der Kopf macht ein rundes Loch, so breit wie er ist
+    fn by_head(&self, m: usize, ti: usize) -> Option<ToolGeom> {
+        let g = &self.g;
+        let head = self.tools[ti].as_ref()?.head()?;
+        ((g.x0[m] - g.x1[m]).abs() < 1e-6 && (g.y0[m] - g.y1[m]).abs() < 1e-6).then_some(head)
     }
     /// Fräser der Bewegung m
     #[allow(dead_code)]
     pub fn cutter_of(&self, m: usize) -> usize {
-        self.tool_idx(m)
+        let ti = self.tool_idx(m);
+        if m < self.p.n && self.by_head(m, ti).is_some() {
+            ti + self.tools.len()
+        } else {
+            ti
+        }
     }
     /// schräges Eintauchen mit geradem Schaftfräser in feinen Schritten (sonst wird die Schräge eine Treppe). Nur fürs
     /// Bild im nativen Programm; ohne diesen Schalter bleibt alles Punkt für Punkt wie simCarve.ts
@@ -697,13 +731,19 @@ impl Live {
         }
         let ti = self.tool_idx(m);
         let c = self.cell;
-        if !self.kernels.contains_key(&ti) {
-            let tl = self.tools[ti].as_ref();
+        let head = self.by_head(m, ti);
+        let ki = if head.is_some() { ti + self.tools.len() } else { ti };
+        if !self.kernels.contains_key(&ki) {
+            let tl = head.as_ref().or(self.tools[ti].as_ref());
             let k = if self.cone.is_some() { kernel(tl, c) } else { exact_kernel(tl, c) };
-            self.kernels.insert(ti, k);
+            self.kernels.insert(ki, k);
         }
-        let f = prof(self.tools[ti].as_ref());
-        let kr = self.kernels[&ti].r;
+        let f = prof(head.as_ref().or(self.tools[ti].as_ref()));
+        // T-Nut-Fräser: abgetragen wird oben nur die Breite des Halses
+        let kr = match f {
+            Profile::Flat { r } => mn(r, self.kernels[&ki].r),
+            _ => self.kernels[&ki].r,
+        };
         let zmin = mn(za, zb);
         let mut reach = kr;
         if f.at(kr) > -zmin {
@@ -749,7 +789,7 @@ impl Live {
             if z >= lim {
                 continue;
             }
-            removed = mx(removed, self.stamp(ti, &f, x, y, z, reach));
+            removed = mx(removed, self.stamp(ki, &f, x, y, z, reach));
             if !shank && z + hd.flute_len < -TOUCH && hd.shank_r > reach && self.touches(hd.shank_r, x, y, z + hd.flute_len) {
                 shank = true;
             }

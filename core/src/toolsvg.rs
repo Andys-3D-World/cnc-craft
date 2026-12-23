@@ -25,7 +25,7 @@ fn fmt(v: f64) -> String {
 
 /// Maße, aus denen kein Umriss wird (leeres Feld beim Tippen)?
 fn unusable(g: &Value) -> bool {
-    ["diameter", "shankDia", "fluteLen", "length", "angle", "tipDia", "cornerR", "pitch", "neckDia"].iter().any(|k| g.get(k).is_some_and(|v| !v.is_number()))
+    ["diameter", "shankDia", "fluteLen", "length", "angle", "tipDia", "cornerR", "pitch", "neckDia", "headH"].iter().any(|k| g.get(k).is_some_and(|v| !v.is_number()))
 }
 
 struct Tool {
@@ -171,6 +171,10 @@ pub fn side(v: &Value, o: &Side) -> Value {
                 format!("P{} · {}°", fmt(if some(g.pitch) { g.pitch } else { 1.0 }), fmt(g.angle))
             };
             dims += &format!("<text x=\"{}\" y=\"{}\" class=\"tg-angle\">{lbl}</text>", n(x(r) + 6.0), n(y(top) - 8.0));
+        }
+        if g.kind == "tslot" && g.neck_dia > 0.0 {
+            // neben den Hals: die Zahl gehört zum dünnen Teil über dem Kopf
+            dims += &format!("<text x=\"{}\" y=\"{}\" class=\"tg-angle\">Ø{}</text>", n(x(r) + 6.0), n(y(mx(top, g.flute_len)) + 4.0), fmt(g.neck_dia));
         }
         if round && g.corner_r > 0.0 {
             // unter die Maßlinie der Schneidenlänge: neben dem Bogen ist kein Platz

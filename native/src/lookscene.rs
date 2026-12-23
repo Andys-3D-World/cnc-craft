@@ -20,6 +20,8 @@
 //!  - `{"byLaser": [2, 3], "step": 2, "panel": [1, 1], "sim": true}` Fräsen + Laser: Formen für den Laser, gezeigter Schritt,
 //!    Reiter rechts (Seite, Unter-Reiter), Simulation
 //!  - `{"panel": [2, 2], "scroll": 900}` nur der Reiter rechts, 900 nach unten gerollt
+//!  - `{"cut": [true, 0.5]}` Schnittansicht der Simulation (quer zu X?, Stelle 0 … 1), `{"camera": true}` Kamera-Feld,
+//!    `{"jobList": [{"id": 1, "name": "Schild", "want": 3, "done": 1}]}` Auftragsliste (Reiter Auftrag dazu mit `panel`)
 //!
 //! Hier wird nie verbunden, gesendet oder gestartet.
 use crate::App;
@@ -181,6 +183,12 @@ impl App {
             self.st.rp_tab = (a as usize).min(2);
             self.st.rp_sub[self.st.rp_tab] = (b as usize).min(3);
             PANEL.store(s["scroll"].as_u64().unwrap_or(0) as u32, Ordering::Relaxed);
+        } else if let (Some(x), Some(at)) = (s["cut"][0].as_bool(), s["cut"][1].as_f64()) {
+            self.sim.section = Some(crate::simcut::Section { x, at });
+        } else if s["camera"] == true {
+            self.a2.camera = true;
+        } else if s["jobList"].is_array() {
+            self.look_joblist(&s["jobList"]);
         } else if s["menu"].is_string() {
             MENU.store(true, Ordering::Relaxed);
         } else if s["none"].is_boolean() {

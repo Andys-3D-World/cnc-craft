@@ -251,6 +251,7 @@ pub const ICONS: &[(&str, &str)] = &[
     ("screw", r#"<path d="M6 3.5h12v3.5H6zM9 7v9l3 5 3-5V7M9 10.5l6-1.5M9 14l6-1.5"/>"#),
     ("diamond", r#"<path d="M12 3l9 9-9 9-9-9z"/>"#),
     ("triangleDown", r#"<path d="M4 6h16l-8 13z"/>"#),
+    ("tslot", r#"<path d="M3 5h6v7H5v6h14v-6h-4V5h6"/>"#),
     ("hole", r#"<ellipse cx="12" cy="12" rx="9" ry="5.5"/><path d="M7 12.5c1.5-2 8.5-2 10 0"/>"#),
     ("monitor", r#"<rect x="3" y="4" width="18" height="12.5" rx="1.5"/><path d="M12 16.5V20.5M8 20.5h8"/>"#),
     ("printer", r#"<path d="M7 8V3.5h10V8M7 17H3.5V8h17v9H17"/><path d="M7 13.5h10v7H7z"/>"#),
@@ -287,7 +288,7 @@ mod tests {
 
     #[test]
     fn table_is_complete_and_unique() {
-        assert_eq!(ICONS.len(), 249);
+        assert_eq!(ICONS.len(), 250);
         let mut names: Vec<&str> = ICONS.iter().map(|i| i.0).collect();
         names.sort();
         names.dedup();

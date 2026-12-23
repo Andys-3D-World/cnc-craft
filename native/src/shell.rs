@@ -81,7 +81,7 @@ const WORKING_TOOLS: [&str; 21] = [
 ];
 
 /// Bahn-Arten im rechten Feld: Wert, Text, Hinweis, Zeichen
-pub(crate) const PATH_MODES: [(&str, &str, &str, &str); 7] = [
+pub(crate) const PATH_MODES: [(&str, &str, &str, &str); 8] = [
     ("outside", "rp.modeOutside", "rp.modeOutsideTip", "diamond"),
     ("inside", "rp.modeInside", "rp.modeInsideTip", "hole"),
     ("on-line", "rp.modeOnLine", "rp.modeOnLineTip", "pencil"),
@@ -89,6 +89,7 @@ pub(crate) const PATH_MODES: [(&str, &str, &str, &str); 7] = [
     ("vcarve", "rp.modeVcarve", "rp.modeVcarveTip", "triangleDown"),
     ("drill", "rp.modeDrill", "rp.modeDrillTip", "screw"),
     ("face", "rp.modeFace", "rp.modeFaceTip", "wood"),
+    ("tslot", "rp.modeTslot", "rp.modeTslotTip", "tslot"),
 ];
 
 #[derive(Clone, Copy, PartialEq)]

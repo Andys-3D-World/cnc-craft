@@ -27,6 +27,7 @@ use crate::pocket::{pocket_paths, pocket_wall_paths, zone, PocketPath};
 use crate::pocketlink::{self, Region};
 use crate::vcarve::{flat_reach, vcarve_paths, VOptions, CLEAR_OVERLAP};
 use crate::vcarveline::{center_finish, center_paths, Center, Run};
+use crate::tslot::{self, Before, Cleared};
 use crate::polyoffset::{offset_polygon, point_in_poly, polygon_area, simplify_polygon, simplify_polyline, P};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -113,6 +114,9 @@ pub struct Tool {
     /// Abrundfräser (roundbit.rs): nur damit geht „Kante abrunden“
     #[serde(default)]
     pub round: Option<Round>,
+    /// T-Nut- oder Schlüsselloch-Fräser (tslot.rs): damit geht nur „T-Nut / Schlüsselloch“
+    #[serde(default)]
+    pub slot: Option<tslot::Bit>,
     /// Gewindefräser: Steigung des Werkzeugs (0 = Einzahn); None = kein Gewindefräser
     #[serde(default)]
     pub thread_pitch: Option<f64>,
@@ -769,6 +773,9 @@ pub struct Shape {
     /// offene Linie hin und her fräsen: jede Zustellung in der anderen Richtung, ohne abzuheben
     #[serde(default)]
     pub both_ways: bool,
+    /// T-Nut: wo der Fräser hinein- und hinauskommt
+    #[serde(default)]
+    pub slot_in: tslot::Way,
 }
 impl Shape {
     /// Anfang und Ende in Zeichnungs-Pixeln (offene Linie, Bogen, offener Linienzug)
@@ -1053,6 +1060,16 @@ fn apply_cut_closed(lp: Vec<P>, s: &Shape) -> Vec<P> {
         out = rotate_loop_to(out, start);
     }
     out
+}
+
+/// Eine Form als Linienzüge in mm: Bögen (und Kreise bei der T-Nut) kommen schon als Punkte an
+fn lines_of(s: &Shape) -> Vec<MmPath> {
+    match (s.kind.as_str(), &s.paths) {
+        (_, Some(p)) => p.clone(),
+        ("polyline", _) => vec![MmPath { pts: s.points.iter().map(|p| to_machine(p[0], p[1])).collect(), closed: s.closed }],
+        ("line", _) => vec![MmPath { pts: vec![to_machine(s.x, s.y), to_machine(s.x + s.w, s.y + s.h)], closed: false }],
+        _ => vec![],
+    }
 }
 
 /// Bahn (mm) mit der Einstellung von Hand: geschlossen wie oben, offen nur rückwärts oder nicht (applyCut)
@@ -2373,6 +2390,59 @@ impl Gen<'_> {
         }
     }
 
+    /// T-NUT / SCHLÜSSELLOCH (tslot.rs): in einem Zug auf voller Tiefe. Hoch geht es nur dort, wo der Kopf herunterkam oder
+    /// schon neben dem Material steht. `earlier` = Formen, die vorher an der Reihe waren
+    fn mill_tslot(&mut self, shape: &Shape, earlier: &[usize]) {
+        let Some(b) = self.tool.and_then(|t| t.slot) else { return self.wn("gcw.slotTool") };
+        let n = ("n", self.n.to_string());
+        match b.problem(shape.depth) {
+            Some("Shallow") => return self.w("gcw.slotShallow", &[n, ("d", js_num(shape.depth.abs())), ("min", js_num(b.h + tslot::MIN_LIP))]),
+            Some(_) => return self.w("gcw.slotDeep", &[n, ("d", js_num(shape.depth.abs())), ("max", js_num(b.reach))]),
+            None => {}
+        }
+        let before: Vec<Before> = if b.cuts { vec![] } else { earlier.iter().filter_map(|&k| self.cleared(k)).collect() };
+        for l in lines_of(shape) {
+            let closed = l.closed;
+            let pts = apply_cut(l.pts, closed, shape);
+            let way = if closed { tslot::Way::Hole } else { shape.slot_in };
+            let Some(path) = tslot::path(&pts, closed, way, b.head / 2.0) else { continue };
+            for k in tslot::missing(&b, &pts, way, shape.depth, &before) {
+                self.w_once(&format!("gcw.slot{k}"), &[("n", self.n.to_string()), ("h", js_num(b.head)), ("k", js_num(b.neck)), ("d", js_num(shape.depth.abs())), ("t", js_num(b.lip(shape.depth)))]);
+            }
+            self.safe();
+            self.g0(path[0]);
+            self.plunge_straight(shape.depth);
+            for p in &path[1..] {
+                self.g1(*p);
+            }
+            self.safe();
+        }
+    }
+
+    /// Was eine frühere Form frei gemacht hat, für die T-Nut mit einem Hals, der nicht schneidet
+    fn cleared(&self, k: usize) -> Option<Before> {
+        let s = &self.job.shapes[k];
+        let d = self.job.tools.get(s.tool?)?.diameter;
+        let depth = s.depth.abs();
+        let ring = || -> Option<Vec<P>> {
+            let mut l = lines_of(s).into_iter().find(|l| l.pts.len() > 1)?;
+            if l.closed {
+                l.pts.push(l.pts[0]);
+            }
+            Some(l.pts)
+        };
+        let round = s.kind == "circle";
+        let (c, r) = (to_machine(s.x, s.y), s.w.abs() / MM_TO_PIXEL);
+        match s.mode.as_str() {
+            "drill" if round => Some(Before { pts: vec![c], kind: Cleared::Hole, width: d, depth }),
+            // ein größerer Kreis innen lässt einen Kern stehen
+            "inside" | "pocket" if round => (s.mode == "pocket" || r <= d).then_some(Before { pts: vec![c], kind: Cleared::Hole, width: 2.0 * r, depth }),
+            "on-line" => Some(Before { pts: ring()?, kind: Cleared::Line, width: d, depth }),
+            "pocket" => Some(Before { pts: ring()?, kind: Cleared::Area, width: 0.0, depth }),
+            _ => None,
+        }
+    }
+
     /// An der Kante entlang, `h` mm tief, die Mitte des Fräsers `o` mm neben der Kante (Fase und runde Kante)
     fn mill_edge(&mut self, shape: &Shape, h: f64, o: f64) {
         self.passes = depth_passes(-h, self.step_z);
@@ -2421,13 +2491,7 @@ impl Gen<'_> {
             return;
         }
         // offene Linien, Bögen: auf der Linie
-        let paths: Vec<MmPath> = match (shape.kind.as_str(), &shape.paths) {
-            (_, Some(p)) => p.clone(),
-            ("polyline", _) => vec![MmPath { pts: shape.points.iter().map(|p| to_machine(p[0], p[1])).collect(), closed: shape.closed }],
-            ("line", _) => vec![MmPath { pts: vec![to_machine(shape.x, shape.y), to_machine(shape.x + shape.w, shape.y + shape.h)], closed: false }],
-            _ => vec![],
-        };
-        for p in paths {
+        for p in lines_of(shape) {
             if p.pts.len() > 1 {
                 let closed = p.closed;
                 self.mill_path(&apply_cut(p.pts, closed, shape), closed);
@@ -3293,6 +3357,7 @@ fn order(job: &Job, mut idx: Vec<usize>, from: &mut P, turned: &mut HashSet<usiz
         "vcarve" | "vplug" => 1.5,
         "on-line" => 2.0,
         "chamfer" | "roundover" => 2.5,
+        "tslot" => 2.6,
         _ => 3.0,
     };
     idx.sort_by(|&a, &b| priority(&shapes[a].mode).partial_cmp(&priority(&shapes[b].mode)).unwrap());
@@ -3383,7 +3448,7 @@ fn level_passes(job: &Job, starts: &[Found], k: usize) -> Option<Vec<f64>> {
     let s = job.shapes.get(k)?;
     let closed = s.kind == "circle" || s.kind == "polyline" && s.closed;
     let plain = s.tro.is_none() && s.flute.is_none() && s.cbore.is_none() && s.pin_mark.is_none() && s.parent_chain_id.as_ref().is_none_or(|c| c.is_empty());
-    let knife = s.tool.is_some_and(|t| job.tools[t].knife.is_some());
+    let knife = s.tool.is_some_and(|t| job.tools[t].knife.is_some() || job.tools[t].slot.is_some());
     if !closed || !plain || knife || starts[k].start > 0.0 || !matches!(s.mode.as_str(), "outside" | "inside" | "on-line") {
         return None;
     }
@@ -3478,6 +3543,21 @@ fn stage_groups(job: &Job, list: &[usize]) -> Vec<(Option<usize>, Vec<usize>)> {
             None => groups.push((s.tool, vec![k])),
         }
     }
+    // T-NUT: erst alles Übrige (auch die Nut für den Hals), dann die T-Nut, und erst danach wird das Teil ausgeschnitten.
+    // Dafür wird eine Gruppe, die beides macht, geteilt. Steht die Reihenfolge von Hand fest, bleibt es dabei
+    let is_slot = |k: &usize| job.shapes[*k].mode == "tslot";
+    let slots = job.tool_order.is_empty() && list.iter().any(is_slot);
+    if slots {
+        groups = groups
+            .into_iter()
+            .flat_map(|(t, l)| {
+                let (cut, rest): (Vec<usize>, Vec<usize>) = l.into_iter().partition(|&k| job.shapes[k].mode == "outside");
+                [(t, rest), (t, cut)]
+            })
+            .filter(|g| !g.1.is_empty())
+            .collect();
+    }
+    let turn = |g: &(Option<usize>, Vec<usize>)| if slots && g.1.iter().any(is_slot) { 1.0 } else { 0.0 } + if slots && g.1.iter().any(|&k| job.shapes[k].mode == "outside") { 2.0 } else { 0.0 };
     // Gewinde immer zum Schluss: das Kern-Loch bzw. der Bolzen muss vorher fertig sein
     let threads = |g: &(Option<usize>, Vec<usize>)| g.1.iter().any(|&k| job.shapes[k].mode == "thread") as i32 as f64;
     let cuts_out = |g: &(Option<usize>, Vec<usize>)| g.1.iter().any(|&k| job.shapes[k].mode == "outside") as i32 as f64;
@@ -3486,7 +3566,7 @@ fn stage_groups(job: &Job, list: &[usize]) -> Vec<(Option<usize>, Vec<usize>)> {
     // Reihenfolge von Hand: gewinnt über alles außer „Gewinde zum Schluss“
     let rank = |g: &(Option<usize>, Vec<usize>)| rank_of(&job.tool_order, g.0);
     groups.sort_by(|a, b| {
-        for d in [threads(a) - threads(b), rank(a) - rank(b), cuts_out(a) - cuts_out(b), dia(a) - dia(b), lib(a) - lib(b)] {
+        for d in [threads(a) - threads(b), rank(a) - rank(b), turn(a) - turn(b), cuts_out(a) - cuts_out(b), dia(a) - dia(b), lib(a) - lib(b)] {
             if d < 0.0 {
                 return std::cmp::Ordering::Less;
             }
@@ -3576,7 +3656,7 @@ fn starts_of(job: &Job) -> Vec<Found> {
                 base: s.base,
                 reach: match s.mode.as_str() {
                     "outside" => 2.0 * r,
-                    "on-line" => r,
+                    "on-line" | "tslot" => r,
                     _ => 0.0,
                 },
             }
@@ -3600,7 +3680,7 @@ pub fn generate_full(job: &Job) -> Result<Output, String> {
         return Err("no shapes".into());
     }
     for s in &job.shapes {
-        if !matches!(s.kind.as_str(), "polyline" | "circle" | "line" | "arc") || !matches!(s.mode.as_str(), "outside" | "inside" | "on-line" | "pocket" | "drill" | "face" | "chamfer" | "roundover" | "thread" | "cbore" | "vcarve" | "vplug") {
+        if !matches!(s.kind.as_str(), "polyline" | "circle" | "line" | "arc") || !matches!(s.mode.as_str(), "outside" | "inside" | "on-line" | "pocket" | "drill" | "face" | "chamfer" | "roundover" | "tslot" | "thread" | "cbore" | "vcarve" | "vplug") {
             return Err(format!("shape {} / {} is not in this stage", s.kind, s.mode));
         }
         if s.tool.is_some_and(|t| t >= job.tools.len()) {
@@ -3654,6 +3734,9 @@ pub fn generate_full(job: &Job) -> Result<Output, String> {
     }
 
     let mut form_counter = 0usize;
+    // Formen, die schon an der Reihe waren (nur für die T-Nut: was ist vorgefräst?)
+    let any_slot = job.shapes.iter().any(|s| s.mode == "tslot");
+    let mut earlier: Vec<usize> = Vec::new();
     let mut skin_jobs: Vec<SkinJob> = Vec::new();
     let mut chained: HashSet<String> = HashSet::new();
     let mut order_from: P = [0.0, 0.0];
@@ -3677,6 +3760,9 @@ pub fn generate_full(job: &Job) -> Result<Output, String> {
         let mut numbers: HashMap<usize, usize> = HashMap::new();
         for (k, level) in by_level(job, &starts, &ordered[gi]) {
             let first = level.is_none_or(|l| l.i == 0);
+            if any_slot && first && k < job.shapes.len() {
+                earlier.push(k);
+            }
             let known = g.warns.len();
             // Vorschub in engen Kurven und Innenecken senken: den G-Code dieser Form für sich erzeugen, anpassen, anhängen.
             // Nur bei Fräsern mit Schneide am Umfang – nicht Bohren, V-Carve, Fase, Planfräsen, adaptive Tasche,
@@ -3690,9 +3776,16 @@ pub fn generate_full(job: &Job) -> Result<Output, String> {
             let feed_before = g.feed_xy;
             let adapts = job.feed_adapt.is_some() && !g.tool.is_some_and(|t| t.no_tro || t.knife.is_some()) && (k >= job.shapes.len() || {
                 let sh = &job.shapes[k];
-                sh.tro.is_none() && sh.flute.is_none() && !matches!(sh.mode.as_str(), "drill" | "vcarve" | "vplug" | "chamfer" | "roundover" | "face") && !(sh.mode == "pocket" && job.pocket_strategy == "adaptive")
+                sh.tro.is_none() && sh.flute.is_none() && !matches!(sh.mode.as_str(), "drill" | "vcarve" | "vplug" | "chamfer" | "roundover" | "tslot" | "face") && !(sh.mode == "pocket" && job.pocket_strategy == "adaptive")
             });
             'shape: {
+            // T-Nut-Fräser: in jeder anderen Bearbeitung führe sein Kopf im Material nach oben
+            if g.tool.is_some_and(|t| t.slot.is_some()) && (k >= job.shapes.len() || job.shapes[k].mode != "tslot") {
+                form_counter += 1;
+                g.n = form_counter;
+                g.wn("gcw.slotOnly");
+                break 'shape;
+            }
             // Startpunkt/Richtung von Hand, die hier nicht wirken oder über Gleich-/Gegenlauf gewinnen (cutReady in cam.ts)
             if k < job.shapes.len() && first {
                 match job.shapes[k].cut_warn.as_str() {
@@ -3964,6 +4057,12 @@ pub fn generate_full(job: &Job) -> Result<Output, String> {
                 let line = format!("\n{}\n", g.c("gc.roundover", &[("n", form_counter.to_string()), ("r", js_num(r))]));
                 g.push(&line);
                 g.mill_round(shape);
+                break 'shape;
+            }
+            if mode == "tslot" {
+                let line = format!("\n{}\n", g.c("gc.tslot", &[("n", form_counter.to_string()), ("d", js_num(shape.depth.abs()))]));
+                g.push(&line);
+                g.mill_tslot(shape, &earlier);
                 break 'shape;
             }
             if mode == "thread" {

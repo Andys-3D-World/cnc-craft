@@ -19,13 +19,14 @@ use serde_json::{json, Map, Value};
 
 use crate::millgcode::JOB_VERSION;
 use crate::roundbit;
+use crate::tslot;
 const PX: f64 = 2.0;
 
-const MODES: [&str; 12] = [
-    "outside", "inside", "on-line", "pocket", "drill", "face", "chamfer", "thread", "cbore", "vcarve", "vplug", "roundover",
+const MODES: [&str; 13] = [
+    "outside", "inside", "on-line", "pocket", "drill", "face", "chamfer", "thread", "cbore", "vcarve", "vplug", "roundover", "tslot",
 ];
-const OP_KINDS: [&str; 11] = [
-    "outside", "inside", "pocket", "on-line", "vcarve", "drill", "chamfer", "roundover", "thread", "face", "cbore",
+const OP_KINDS: [&str; 12] = [
+    "outside", "inside", "pocket", "on-line", "vcarve", "drill", "chamfer", "roundover", "tslot", "thread", "face", "cbore",
 ];
 /// Werkzeugarten, die nicht für Konturen mit Fräser-Versatz und Taschen taugen (Hinweis gcw.toolType in cam.ts)
 const NO_CONTOUR: [&str; 8] = ["vbit", "drill", "spotdrill", "reamer", "countersink", "threadmill", "taper", "roundover"];
@@ -272,6 +273,8 @@ struct Op {
     mill_dir: Option<&'static str>,
     thread: Option<[Value; 5]>,
     cbore_d: Option<f64>,
+    /// T-Nut: wo der Fräser hinein- und hinauskommt
+    slot_in: Option<&'static str>,
 }
 fn num_or(v: Option<&Value>, d: f64) -> f64 {
     let x = jn(v);
@@ -312,6 +315,7 @@ fn extra_ops(s: &Value) -> Vec<Op> {
                 },
                 thread,
                 cbore_d,
+                slot_in: (kind == tslot::KIND).then(|| tslot::Way::read(get(o, "slotIn"))),
                 kind,
             }
         })
@@ -334,6 +338,7 @@ pub fn ops_of(s: &Value) -> Value {
             }
         }
         set(&mut m, "cboreD", o.cbore_d.map(|d| json!(d)));
+        set(&mut m, "slotIn", o.slot_in.map(|w| json!(w)));
         Value::Object(m)
     };
     Value::Array(extra_ops(s).into_iter().map(one).collect())
@@ -367,6 +372,7 @@ pub(crate) fn expand_ops(shapes_in: &[Value]) -> (Vec<Value>, Vec<Option<usize>>
             {
                 set(&mut m, key, t.as_ref().map(|t| t[k].clone()));
             }
+            set(&mut m, "slotIn", o.slot_in.map(|w| json!(w)));
             set(&mut m, "restToolId", None);
             set(&mut m, "vClearToolId", None);
             set(&mut m, "parentChainId", None);
@@ -564,7 +570,7 @@ pub(crate) fn type_of(t: &Value) -> &str {
 /// cutDiameter (toolLibrary.ts)
 fn cut_diameter(t: &Value, ok: &mut bool) -> Value {
     let ty = type_of(t);
-    if CONE_TYPES.contains(&ty) || matches!(ty, "taper" | "roundover") {
+    if CONE_TYPES.contains(&ty) || matches!(ty, "taper" | "roundover" | "tslot") {
         return get(t, "diameter").map_or(Value::Null, |v| raw(v, ok));
     }
     let wear = if tr(get(t, "wearOffset")) { jn(get(t, "wearOffset")) } else { 0.0 };
@@ -657,7 +663,7 @@ pub fn run(a: &Value) -> Result<Value, String> {
             return Ok(json!({ "no": "polyline without points" }));
         }
         // Startpunkt/Richtung von Hand: Kreis, Bogen und Linie als Linienzug (Punkte von hier)
-        let cut_set = has_cut_setting(s) && matches!(mode, "on-line" | "outside" | "inside" | "chamfer" | "roundover");
+        let cut_set = has_cut_setting(s) && matches!(mode, "on-line" | "outside" | "inside" | "chamfer" | "roundover" | "tslot");
         let cut_points = if cut_set && ty != "polyline" {
             let mut copy = json_clone(s);
             jsmath::with_window(|| shapes::convert_to_polyline(&mut copy));
@@ -769,8 +775,8 @@ pub fn run(a: &Value) -> Result<Value, String> {
         } else {
             Value::Null
         };
-        // Fase, runde Kante oder Flöte an einem Bogen: die Bahn als Punkte in mm
-        let paths = if (matches!(mode, "chamfer" | "roundover") || !flute.is_null()) && ty == "arc" {
+        // Fase, runde Kante oder Flöte an einem Bogen, T-Nut an Bogen und Kreis: die Bahn als Punkte in mm
+        let paths = if (matches!(mode, "chamfer" | "roundover" | "tslot") || !flute.is_null()) && ty == "arc" || mode == "tslot" && ty == "circle" {
             json!(paths_of(s)
                 .iter()
                 .map(|q| json!({ "pts": q.pts.iter().map(|p| json!([n(p.x / 2.0, &mut ok), n(p.y / 2.0, &mut ok)])).collect::<Vec<_>>(), "closed": q.closed }))
@@ -885,6 +891,9 @@ pub fn run(a: &Value) -> Result<Value, String> {
             json!(if ty == "polyline" { tr(get(s, "closed")) } else { ty == "circle" }),
         );
         o.insert("mode".into(), json!(mode));
+        if mode == tslot::KIND {
+            o.insert("slotIn".into(), json!(tslot::Way::read(get(s, "slotIn"))));
+        }
         let depth = match depth_v.filter(|d| d.is_finite()) {
             Some(d) => d,
             None => numv(get(a, "fallbackDepth")).unwrap_or(f64::NAN),
@@ -1168,11 +1177,14 @@ pub fn run(a: &Value) -> Result<Value, String> {
         m.insert("dial".into(), if dial.is_null() { Value::Null } else { json!(dial_text(&dial)) });
         m.insert("change".into(), json!(change(lib.number(ti))));
         m.insert("reamer".into(), json!(ty == "reamer"));
-        m.insert("noTro".into(), json!(cone || matches!(ty, "reamer" | "threadmill" | "taper")));
+        m.insert("noTro".into(), json!(cone || matches!(ty, "reamer" | "threadmill" | "taper" | "tslot")));
         m.insert("cone".into(), json!(cone));
         m.insert("angle".into(), if ty == roundbit::KIND { json!(0) } else { n(or(get(t, "angle"), 0.0), &mut ok) });
         if let Some(b) = round {
             m.insert("round".into(), json!({ "tip": b.tip, "r": b.cr, "h": b.h }));
+        }
+        if let Some(b) = tslot::Bit::of(t) {
+            m.insert("slot".into(), json!({ "head": b.head, "neck": b.neck, "h": b.h, "reach": b.reach, "cuts": b.cuts }));
         }
         m.insert("tipDia".into(), or_raw(get(t, "tipDia"), 0.0, &mut ok));
         m.insert(
@@ -1406,6 +1418,126 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Auftrag mit einem 3-mm-Fräser, V-Stichel und einem T-Nut-Fräser: Kopf Ø 10 × 4, Hals Ø 5, bis 12 mm tief
+    fn slot_args(shapes: Value, cuts: bool) -> Value {
+        let mut a = args(shapes);
+        a["lib"].as_array_mut().unwrap().push(json!({ "id": "k", "name": "K", "type": "tslot", "diameter": 10, "neckDia": 5, "headH": 4, "fluteLen": 12, "neckCuts": cuts, "shankDia": 6, "stepZ": 2, "feedrate": 700, "rpm": 14000, "plungeFeed": 200, "wearOffset": 0.5 }));
+        a["lib"].as_array_mut().unwrap().push(json!({ "id": "e5", "name": "E5", "type": "endmill", "diameter": 5, "stepZ": 2, "feedrate": 700, "rpm": 14000 }));
+        a["libLen"] = json!(4);
+        a["changes"] = json!(["M0 ", "M0 ", "M0 ", "M0 ", "M0 "]);
+        a["texts"] = json!({ "gc.tslot": "slot {n} D{d}", "gc.shape": "shape {n} {mode}" });
+        a
+    }
+    fn slot_line(depth: f64, extra: Value) -> Value {
+        let mut s = json!({ "id": "s", "type": "line", "x": 40, "y": 60, "w": 80, "h": 0, "millingMode": "tslot", "millingDepth": depth, "toolId": "k" });
+        s.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        s
+    }
+    fn slot_part(g: &str) -> String {
+        g[g.find("slot 1 D").unwrap_or_else(|| panic!("no slot:\n{g}"))..].split("M5").next().unwrap().to_string()
+    }
+
+    /// The head never rises inside the material: it comes up at the hole it made, or beside the part. One pass at full depth
+    #[test]
+    fn tslot_goes_up_only_where_it_came_down_or_beside_the_part() {
+        // 40 mm lang, Kopfradius 5: neben der Kante 5 + 2 mm davor
+        for (way, first, last, len) in [("hole", 0.0, 0.0, 80.0), ("edge", -7.0, -7.0, 94.0), ("through", -7.0, 47.0, 54.0)] {
+            let g = gcode(slot_args(json!([slot_line(-8.0, json!({ "slotIn": way }))]), true));
+            let m = moves(&slot_part(&g));
+            let x0 = 20.0;
+            let down: Vec<_> = m.iter().filter(|m| m.2[2] < m.1[2] && m.2[2] < 0.0).collect();
+            let up: Vec<_> = m.iter().filter(|m| m.2[2] > m.1[2] && m.1[2] < 0.0).collect();
+            assert_eq!((down.len(), up.len()), (1, 1), "{way}\n{g}");
+            assert!(!down[0].0 && down[0].2[2] == -8.0, "{way}: {down:?}");
+            assert!((down[0].1[0] - x0 - first).abs() < 1e-6 && (up[0].1[0] - x0 - last).abs() < 1e-6, "{way}: {down:?} {up:?}");
+            let cuts: Vec<_> = m.iter().filter(|m| m.1[0] != m.2[0] || m.1[1] != m.2[1]).filter(|m| m.1[2] < 0.0).collect();
+            assert!(cuts.iter().all(|c| !c.0 && c.1[2] == -8.0 && c.2[2] == -8.0), "{way}: {cuts:?}");
+            assert!((cuts.iter().map(|c| (c.2[0] - c.1[0]).abs()).sum::<f64>() - len).abs() < 1e-6, "{way}");
+        }
+    }
+
+    /// Kreis und Bogen als Punkte, geschlossene Form endet am Loch; die Prüfung beim Laden meldet nichts
+    #[test]
+    fn tslot_gives_clean_gcode_on_every_shape() {
+        let o: crate::gcodelint::LintOptions = serde_json::from_value(json!({ "kind": "mill" })).unwrap();
+        let base = json!({ "millingMode": "tslot", "millingDepth": -8, "toolId": "k" });
+        for s in [
+            json!({ "id": "q", "type": "polyline", "x": 40, "y": 40, "w": 80, "h": 80, "closed": true, "points": [{ "x": 40, "y": 40 }, { "x": 120, "y": 40 }, { "x": 120, "y": 120 }, { "x": 40, "y": 120 }] }),
+            json!({ "id": "p", "type": "polyline", "x": 40, "y": 40, "w": 80, "h": 80, "closed": false, "points": [{ "x": 40, "y": 40 }, { "x": 120, "y": 40 }, { "x": 120, "y": 120 }] }),
+            json!({ "id": "c", "type": "circle", "x": 80, "y": 80, "w": 40, "h": 40 }),
+            json!({ "id": "a", "type": "arc", "x": 80, "y": 80, "w": 40, "h": 40, "startAngle": 0, "endAngle": 90 }),
+            slot_line(-8.0, json!({})),
+        ] {
+            let mut s = s;
+            s.as_object_mut().unwrap().extend(base.as_object().unwrap().clone());
+            let out = generated(&run(&slot_args(json!([s.clone()]), true)).unwrap());
+            let found = crate::gcodelint::lint_gcode(&out.gcode, &o);
+            assert!(found.as_array().is_some_and(Vec::is_empty) && out.warnings.is_empty(), "{s}: {found:?} {:?}\n{}", out.warnings.iter().map(|w| &w.key).collect::<Vec<_>>(), out.gcode);
+            let m = moves(&slot_part(&out.gcode));
+            let down = m.iter().find(|m| m.2[2] == -8.0).unwrap();
+            let up = m.iter().rev().find(|m| m.1[2] == -8.0 && m.2[2] > 0.0).unwrap();
+            assert!((down.1[0] - up.1[0]).hypot(down.1[1] - up.1[1]) < 1e-6, "{s}: {down:?} {up:?}");
+            assert_eq!(m.iter().filter(|m| m.2[2] < m.1[2] && m.2[2] < 0.0).count(), 1, "{s}");
+        }
+        // Kreis Ø 40: einmal herum
+        let c = json!({ "id": "c", "type": "circle", "x": 80, "y": 80, "w": 40, "h": 40, "millingMode": "tslot", "millingDepth": -8, "toolId": "k" });
+        let len: f64 = moves(&slot_part(&gcode(slot_args(json!([c]), true)))).iter().filter(|m| m.1[2] == -8.0 && m.2[2] == -8.0).map(|m| (m.2[0] - m.1[0]).hypot(m.2[1] - m.1[1])).sum();
+        assert!((len - std::f64::consts::PI * 40.0).abs() < 0.2, "{len}");
+    }
+
+    /// Halsnut, T-Nut, Ausschneiden – auch wenn derselbe Fräser die Halsnut macht und das Teil ausschneidet
+    #[test]
+    fn tslot_comes_after_the_groove_and_before_cutting_out() {
+        let plate = json!({ "id": "q", "type": "polyline", "x": 0, "y": 0, "w": 200, "h": 120, "closed": true, "points": [{ "x": 0, "y": 0 }, { "x": 200, "y": 0 }, { "x": 200, "y": 120 }, { "x": 0, "y": 120 }], "millingMode": "outside", "millingDepth": -12, "toolId": "e5" });
+        let line = json!({ "id": "s", "type": "line", "x": 40, "y": 60, "w": 80, "h": 0, "millingMode": "on-line", "millingDepth": -5, "toolId": "e5", "ops": [{ "kind": "tslot", "toolId": "k", "depth": -8, "slotIn": "through" }] });
+        let out = generated(&run(&slot_args(json!([plate.clone(), line.clone()]), false)).unwrap());
+        let at = |t: &str| out.gcode.find(t).unwrap_or_else(|| panic!("{t}\n{}", out.gcode));
+        assert!(at("on-line") < at("slot ") && at("slot ") < at("outside"), "{}", out.gcode);
+        // der Hals (5) schneidet nicht, seine Nut (5 breit, 5 tief) ist aber schon da: kein Hinweis
+        assert!(out.warnings.is_empty(), "{:?}", out.warnings.iter().map(|w| &w.key).collect::<Vec<_>>());
+        // ohne T-Nut bleibt es bei einem Werkzeug ohne Wechsel
+        let mut plain = line;
+        plain.as_object_mut().unwrap().remove("ops");
+        assert_eq!(gcode(slot_args(json!([plate, plain]), false)).matches("M0 ").count(), 0);
+    }
+
+    #[test]
+    fn tslot_says_what_does_not_work() {
+        let keys = |shapes: Value, cuts: bool| {
+            let out = generated(&run(&slot_args(shapes, cuts)).unwrap());
+            let deep = moves(&out.gcode).iter().any(|m| m.2[2] < 0.0);
+            (out.warnings.iter().map(|w| w.key.clone()).collect::<Vec<_>>(), deep)
+        };
+        let k = |s: &str| vec![s.to_string()];
+        // Kopf 4 hoch: 4,5 tief käme er oben heraus; mehr als 12 geht der Schaft nicht hinein
+        assert_eq!(keys(json!([slot_line(-4.5, json!({}))]), true), (k("gcw.slotShallow"), false));
+        assert_eq!(keys(json!([slot_line(-12.5, json!({}))]), true), (k("gcw.slotDeep"), false));
+        assert_eq!(keys(json!([slot_line(-5.0, json!({}))]), true), (vec![], true));
+        // falscher Fräser und falsche Bearbeitung: nichts wird gefräst
+        assert_eq!(keys(json!([slot_line(-8.0, json!({ "toolId": "t1" }))]), true), (k("gcw.slotTool"), false));
+        for mode in ["on-line", "pocket", "outside", "inside", "drill", "face"] {
+            let sq = json!({ "id": "q", "type": "polyline", "x": 40, "y": 40, "w": 80, "h": 80, "closed": true, "points": [{ "x": 40, "y": 40 }, { "x": 120, "y": 40 }, { "x": 120, "y": 120 }, { "x": 40, "y": 120 }], "millingMode": mode, "millingDepth": -8, "toolId": "k" });
+            assert_eq!(keys(json!([sq]), true), (k("gcw.slotOnly"), false), "{mode}");
+        }
+        // glatter Hals: es fehlen Loch und Nut – gefräst wird trotzdem, vielleicht sind sie schon im Material
+        assert_eq!(keys(json!([slot_line(-8.0, json!({}))]), false), (vec!["gcw.slotPlunge".into(), "gcw.slotPre".into()], true));
+        // Loch Ø 10 und Nut in derselben Zeichnung: gut
+        let hole = json!({ "id": "h", "type": "circle", "x": 40, "y": 60, "w": 10, "h": 10, "millingMode": "pocket", "millingDepth": -8, "toolId": "e5" });
+        let groove = json!({ "id": "g", "type": "line", "x": 40, "y": 60, "w": 80, "h": 0, "millingMode": "on-line", "millingDepth": -4, "toolId": "e5" });
+        assert_eq!(keys(json!([hole, groove, slot_line(-8.0, json!({}))]), false), (vec![], true));
+    }
+
+    /// der Verschleiß gilt nicht für den Kopf, und andere Fräser bekommen keine neue Angabe
+    #[test]
+    fn tslot_tool_and_shape_in_the_job() {
+        let r = run(&slot_args(json!([slot_line(-8.0, json!({})), { "id": "l", "type": "line", "x": 0, "y": 0, "w": 9, "h": 9, "millingMode": "on-line", "millingDepth": -1, "toolId": "t1", "slotIn": "edge" }]), true)).unwrap();
+        let t = r["job"]["tools"].as_array().unwrap();
+        assert_eq!((t[0]["slot"].clone(), t[0]["diameter"].clone(), t[0]["noTro"].clone()), (json!({ "head": 10.0, "neck": 5.0, "h": 4.0, "reach": 12.0, "cuts": true }), json!(10), json!(true)));
+        assert!(t[1].get("slot").is_none());
+        let s = r["job"]["shapes"].as_array().unwrap();
+        assert_eq!((s[0]["slotIn"].clone(), s[1].get("slotIn")), (json!("hole"), None));
     }
 
     #[test]

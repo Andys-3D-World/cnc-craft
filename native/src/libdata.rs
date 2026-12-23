@@ -87,7 +87,7 @@ pub const KEY_MATERIALS: &str = "cnc_craft_materials";
 pub const LAYER_COLORS: [&str; 12] = ["#ff4040", "#3d8bff", "#2ecc71", "#ffb020", "#c06bff", "#00d0e0", "#ff6ec7", "#a0d911", "#ff8a3d", "#8a8fff", "#e0e0e0", "#b08960"];
 /// Farben der Werkzeuge nach Nummer (TOOL_COLORS in toolLibrary.ts)
 pub const TOOL_COLORS: [&str; 8] = ["#ff9f43", "#c084fc", "#f472b6", "#a3e635", "#e2b882", "#94a3b8", "#818cf8", "#fda4af"];
-pub const TOOL_TYPES: [&str; 14] = ["endmill", "ball", "bullnose", "vbit", "chamfer", "roundover", "countersink", "drill", "spotdrill", "reamer", "facemill", "threadmill", "taper", "dragknife"];
+pub const TOOL_TYPES: [&str; 15] = ["endmill", "ball", "bullnose", "vbit", "chamfer", "roundover", "tslot", "countersink", "drill", "spotdrill", "reamer", "facemill", "threadmill", "taper", "dragknife"];
 /// noch keinem Material zugeordnet (ein Schleppmesser fräst nicht und zählt nicht mit)
 pub fn no_mats(t: &Value) -> bool {
     !is_knife(t) && crate::toolmats::clean(t.get("mats")).is_empty()
@@ -956,7 +956,7 @@ pub fn tool_info(tl: &Value, tx: &Texts) -> String {
     }
     let mut s = format!("{} · Ø {} mm", tx.t(&format!("tl.type.{ty}")), fmt(num(tl, "diameter")));
     let wear = num(tl, "wearOffset");
-    if wear != 0.0 && !cone && ty != "taper" && ty != "roundover" {
+    if wear != 0.0 && !cone && !matches!(ty, "taper" | "roundover" | "tslot") {
         let d = (num(tl, "diameter") - wear).max(0.01);
         s.push_str(&format!(" ({})", tx.tv("tl.wearInfo", &[("d", fmt(d))])));
     }
@@ -1001,6 +1001,9 @@ pub fn auto_name(x: &Value, tx: &Texts) -> String {
     }
     if ty == "roundover" {
         return format!("{typ} R{} Ø{d}", fmt(num(x, "cornerR")));
+    }
+    if ty == "tslot" {
+        return format!("{typ} Ø{d}/{}", fmt(num(x, "neckDia")));
     }
     if ty == "dragknife" {
         return format!("{typ} {} mm", fmt(num(x, "knifeOff")));

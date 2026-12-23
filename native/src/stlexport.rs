@@ -33,6 +33,7 @@ fn mill_name(m: &str) -> Option<&'static str> {
         "pocket" => Some("mode.pocket"),
         "vcarve" => Some("mode.vcarve"),
         "drill" => Some("mode.drill"),
+        "tslot" => Some("mode.tslot"),
         _ => None,
     }
 }

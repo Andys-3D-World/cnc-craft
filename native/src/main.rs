@@ -851,6 +851,8 @@ mod bedmode;
 mod nestwin;
 #[path = "../../core/src/roundbit.rs"]
 mod roundbit;
+#[path = "../../core/src/tslot.rs"]
+mod tslot;
 #[path = "../../core/src/carvesim.rs"]
 #[allow(dead_code)]
 mod carvesim;

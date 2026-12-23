@@ -3,6 +3,7 @@
 ## Next version (unreleased)
 
 **New**
+- **T-slots and keyholes.** A new milling mode and operation "T-slot / keyhole" cuts slots that are wider at the bottom than at the top, to hang things on screw heads or slide in strips. It comes with its own tool type (head, neck, head height). The bit plunges at a hole, from the edge or runs right through, and goes up only where it came down or beside the part. CNC Craft checks the depth, puts the slot after its groove and before cutting out, and refuses every other operation with this bit. Not tried on a real machine yet.
 - **Job list.** *Job → Job list* keeps the jobs that come next, from the drawing or from G-code files, each with a quantity. It counts what is finished and names the next one. Loading only prepares a job: nothing on the list ever starts by itself. Tested with a simulated board, not yet on a real machine.
 - **Time lapse with the camera.** Takes a picture every few seconds and makes a short video of a long job, with USB and IP cameras. If you like, it starts and ends with every job by itself, waits while the job is paused and saves into a folder you pick. It only watches: the machine is still started by you. Tested with simulated pictures, not yet with a real camera.
 - **Section view in the simulation.** *Section* above the picture cuts the milled part open, from the front or from the right, at any place. A small profile next to it shows the depth, the remaining material and where the cutter goes through. Flat milling only, not for laser, plasma or the rotary axis.

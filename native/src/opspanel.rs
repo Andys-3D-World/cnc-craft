@@ -17,7 +17,7 @@ use std::cell::RefCell;
 use std::collections::BTreeSet;
 
 /// Arten der Bearbeitungen (milljob.rs OP_KINDS, opsh.rs)
-pub const OP_KINDS: [&str; 11] = ["outside", "inside", "pocket", "on-line", "vcarve", "drill", "chamfer", "roundover", "thread", "face", "cbore"];
+pub const OP_KINDS: [&str; 12] = ["outside", "inside", "pocket", "on-line", "vcarve", "drill", "chamfer", "roundover", "tslot", "thread", "face", "cbore"];
 /// Senkungen für Zylinderkopfschrauben (DIN 912): Name, Ø nach DIN 974-1 Reihe 1, Tiefe = Kopfhöhe + 0,4 mm Luft (opsh.rs)
 pub const SCREWS: [(&str, f64, f64); 7] = [("M3", 6.5, 3.4), ("M4", 8.0, 4.4), ("M5", 10.0, 5.4), ("M6", 11.0, 6.4), ("M8", 15.0, 8.4), ("M10", 18.0, 10.4), ("M12", 20.0, 12.4)];
 /// Arten, bei denen die Fräsrichtung etwas bedeutet (Gewinde läuft immer im Gleichlauf)
@@ -104,6 +104,8 @@ pub struct RowIn {
     pub dir: String,
     pub left: bool,
     pub spring: bool,
+    /// T-Nut: wo der Fräser hinein- und hinauskommt
+    pub slot_in: String,
 }
 
 /// Zeile aus einer bereinigten Bearbeitung (opsh.rs): Werkzeug nur, wenn es in der Liste steht
@@ -130,6 +132,7 @@ pub fn display(o: &Value, tool_ids: &[String]) -> RowIn {
         dir,
         left: truthy(o.get("threadLeft")),
         spring: truthy(o.get("threadSpring")),
+        slot_in: crate::tslot::Way::read(o.get("slotIn")).to_string(),
     }
 }
 
@@ -169,6 +172,10 @@ pub fn read_row(r: &RowIn, prev: &Value) -> Value {
         o.insert("threadPasses".into(), if tn.is_finite() && tn >= 1.0 { jn(10f64.min(js_round(tn))) } else { p("threadPasses").unwrap_or(json!(1)) });
         o.insert("threadSpring".into(), if th { json!(r.spring) } else { p("threadSpring").unwrap_or(json!(false)) });
     }
+    if kind == "tslot" {
+        let v = if shown == "tslot" { Some(json!(r.slot_in)) } else { p("slotIn") };
+        o.insert("slotIn".into(), json!(crate::tslot::Way::read(v.as_ref())));
+    }
     if kind == "cbore" {
         o.insert("cboreD".into(), if cd.is_finite() && cd > 0.0 { jn(cd) } else { p("cboreD").unwrap_or(jn(SCREWS[2].1)) });
     }
@@ -176,12 +183,39 @@ pub fn read_row(r: &RowIn, prev: &Value) -> Value {
 }
 /// Werkzeug für „Kante abrunden“: None = das jetzige passt schon (oder es gibt keinen Abrundfräser), sonst der erste passende
 fn round_tool(tools: &[Value], now: &str, active: Option<usize>) -> Option<String> {
-    let fits = |t: &Value| crate::roundbit::RoundBit::of(t).is_some();
+    fit_tool(tools, now, active, |t| crate::roundbit::RoundBit::of(t).is_some())
+}
+/// dasselbe für „T-Nut / Schlüsselloch“
+fn slot_tool(tools: &[Value], now: &str, active: Option<usize>) -> Option<String> {
+    fit_tool(tools, now, active, |t| crate::tslot::Bit::of(t).is_some())
+}
+fn fit_tool(tools: &[Value], now: &str, active: Option<usize>, fits: fn(&Value) -> bool) -> Option<String> {
     let cur = tools.iter().find(|t| libdata::id_of(t) == now).or_else(|| active.and_then(|k| tools.get(k)));
     if cur.is_some_and(fits) {
         return None;
     }
     tools.iter().find(|t| fits(t)).map(|t| libdata::id_of(t).to_string())
+}
+/// Auswahl „Einfahren“ der T-Nut
+pub(crate) fn slot_opts(tx: &Texts) -> Vec<(String, String)> {
+    crate::tslot::Way::ALL.iter().map(|w| (w.0.to_string(), tx.t(&format!("ops.slotIn.{}", w.0)))).collect()
+}
+/// Was dieser Fräser bei dieser Tiefe macht, oder warum es nicht geht
+pub(crate) fn slot_note(ui: &mut egui::Ui, tx: &Texts, tool: Option<&Value>, depth: f64) {
+    let mm = |v: f64| crate::unitfld::fmt_len_u(v, 2.0);
+    let (text, col) = match tool.and_then(crate::tslot::Bit::of) {
+        None => (tx.t("ops.slotPick"), theme::WARNING),
+        Some(b) => {
+            let v = [("h", mm(b.head)), ("k", mm(b.neck)), ("t", mm(b.lip(depth).max(0.0))), ("min", mm(b.h + crate::tslot::MIN_LIP)), ("max", mm(b.reach))];
+            let v: Vec<(&str, String)> = v.into_iter().collect();
+            match b.problem(depth).filter(|_| depth.is_finite()) {
+                None => (tx.tv("ops.slotInfo", &v), MUTED),
+                Some("Shallow") => (tx.tv("ops.slotShallow", &v), theme::WARNING),
+                Some(_) => (tx.tv("ops.slotDeep", &v), theme::WARNING),
+            }
+        }
+    };
+    ui.add(egui::Label::new(RichText::new(text).font(theme::font(9.2, W::Regular)).color(col)).wrap());
 }
 /// alle Zeilen lesen (bisherige Werte = Bearbeitungen der ersten Ziel-Form)
 pub fn read_rows(rows: &[RowIn], prev: &[Value]) -> Vec<Value> {
@@ -398,10 +432,12 @@ impl App {
                 if let Some(v) = combo(ui, &format!("ops-{i}-kind"), &r.kind, &kind_opts, ui.available_width() - 28.0, true) {
                     r.kind = v.clone();
                     // Kante abrunden geht nur mit einem Abrundfräser: den ersten der Bibliothek gleich eintragen
-                    if v == "roundover" {
-                        if let Some(id) = round_tool(&tools, &r.tool, active) {
-                            r.tool = id;
-                        }
+                    if let Some(id) = match v.as_str() {
+                        "roundover" => round_tool(&tools, &r.tool, active),
+                        "tslot" => slot_tool(&tools, &r.tool, active),
+                        _ => None,
+                    } {
+                        r.tool = id;
                     }
                     todo = Some(if v == "cbore" { Act::Cbore(i) } else { Act::Change });
                 }
@@ -426,6 +462,15 @@ impl App {
                         None => (tx.t("ops.roundPick"), theme::WARNING),
                     };
                     ui.add(egui::Label::new(RichText::new(text).font(theme::font(9.2, W::Regular)).color(col)).wrap());
+                }
+                "tslot" => {
+                    changed |= num(ui, "rp.depth", "ops.slotDepthTip", "depth", &mut r.depth);
+                    if let Some(v) = row(ui, &tx.t("ops.slotIn"), &tx.t("ops.slotInTip"), |ui| combo(ui, &format!("ops-{i}-slot"), &r.slot_in, &slot_opts(tx), 150.0, true)) {
+                        r.slot_in = v;
+                        todo = Some(Act::Change);
+                    }
+                    let t = tools.iter().find(|t| libdata::id_of(t) == r.tool).or_else(|| active.and_then(|k| tools.get(k)));
+                    slot_note(ui, tx, t, parse_float(&r.depth));
                 }
                 "thread" => {
                     changed |= num(ui, "ops.threadLen", "ops.threadLenTip", "depth", &mut r.depth);
@@ -581,6 +626,17 @@ mod tests {
         // die Tiefe steht nicht in der Zeile, die alte bleibt gespeichert
         let r = RowIn { kind: "roundover".into(), ..display(&json!({ "kind": "chamfer", "depth": -2, "chamferW": 1 }), &[]) };
         assert_eq!(read_row(&r, &json!({ "kind": "chamfer", "depth": -2, "chamferW": 1 }))["kind"], "roundover");
+        // T-Nut: eigener Fräser, eigene Zeile „Einfahren“
+        let k = json!({ "id": "k", "type": "tslot", "diameter": 9.5, "neckDia": 4.8, "headH": 4.5 });
+        assert_eq!(slot_tool(&[t("a", "endmill", 0.0), k.clone()], "", Some(0)).as_deref(), Some("k"));
+        assert_eq!(slot_tool(&[t("a", "endmill", 0.0)], "", Some(0)), None);
+        let mut r = display(&json!({ "kind": "tslot", "depth": -8, "slotIn": "edge" }), &[]);
+        assert_eq!((r.slot_in.as_str(), read_row(&r, &Value::Null)["slotIn"].clone()), ("edge", json!("edge")));
+        r.kind = "chamfer".into();
+        assert!(read_row(&r, &Value::Null).get("slotIn").is_none());
+        // von einer anderen Art gewechselt: Loch am Anfang
+        let c = RowIn { kind: "tslot".into(), ..display(&json!({ "kind": "chamfer", "depth": -2, "chamferW": 1 }), &[]) };
+        assert_eq!(read_row(&c, &Value::Null)["slotIn"], "hole");
     }
 
     /// Zwilling: tests/fixtures/ops-twins.json aus node native/tests/ops-fixtures.ts

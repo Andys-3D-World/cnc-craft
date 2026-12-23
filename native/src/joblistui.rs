@@ -57,6 +57,11 @@ enum Act {
 }
 
 impl App {
+    /// nur für Bilder (lookscene.rs): eine Liste zeigen, ohne sie zu speichern
+    pub(crate) fn look_joblist(&mut self, items: &serde_json::Value) {
+        self.jl.list = List::read(&serde_json::json!({ "items": items }).to_string());
+        rpsect::set_open(KEY, true, false);
+    }
     fn jl(&mut self) -> &mut List {
         self.jl.list.get_or_insert_with(|| file().map(|p| read_at(&p)).unwrap_or_default())
     }

@@ -7,6 +7,7 @@
 use crate::gcodesim::{mn, mx};
 use crate::jsmath::{cos, sin, tan};
 use crate::roundbit::{self, RoundBit};
+use crate::tslot;
 use serde_json::{json, Value};
 use std::f64::consts::PI;
 
@@ -27,6 +28,8 @@ pub struct Geom {
     pub pitch: f64,
     pub thread_single: bool,
     pub neck_dia: f64,
+    /// T-Nut-Fräser: Höhe des Kopfs
+    pub head_h: f64,
 }
 
 impl Geom {
@@ -50,6 +53,7 @@ impl Geom {
                 .get("threadSingle")
                 .is_some_and(|v| v.as_bool().unwrap_or(false) || v.as_f64().is_some_and(|x| x != 0.0)),
             neck_dia: f("neckDia"),
+            head_h: f("headH"),
         }
     }
     fn conical(&self) -> bool {
@@ -174,6 +178,12 @@ pub fn cutter_profile(g: &Geom) -> (Vec<P>, f64) {
             top = mx(top, h);
             pts.push([r, top]);
         }
+        tslot::KIND => {
+            // breiter Kopf, darüber der dünne Hals bis zum Schaft (siehe full_profile)
+            let h = mx(0.1, or(g.head_h, r));
+            pts.extend([[0.0, 0.0], [r, 0.0], [r, h]]);
+            top = h;
+        }
         "threadmill" if g.thread_single => {
             // Einzahn: ein 60°-Zahn unten, darüber der dünnere Hals bis zur Schulterlänge (siehe full_profile)
             let rn = mn(r * 0.95, mx(r * 0.3, or(g.neck_dia, r * 1.4) / 2.0));
@@ -217,13 +227,23 @@ pub fn full_profile(g: &Geom) -> (Vec<P>, Vec<P>, f64, f64) {
     } else {
         mn((r - rs).abs() * 0.8, 4.0)
     };
-    let total = mx(g.length, mx(top, if single { g.flute_len } else { 0.0 }) + neck + mx(4.0, rs * 2.0));
+    // T-Nut: vom Hals zum Schaft
+    let slot_neck = (g.kind == tslot::KIND).then(|| mn(r, or(g.neck_dia, r) / 2.0));
+    let neck = slot_neck.map_or(neck, |n| mn((n - rs).abs() * 0.8, 4.0));
+    let total = mx(g.length, mx(top, if single || slot_neck.is_some() { g.flute_len } else { 0.0 }) + neck + mx(4.0, rs * 2.0));
     let mut all = pts.clone();
     // Einzahn-Gewindefräser: Hals mit kleinerem Ø bis zur Schulterlänge
     let mut top2 = top;
     if single && g.flute_len > top {
         all.push([all[all.len() - 1][0], g.flute_len]);
         top2 = g.flute_len;
+    }
+    if let Some(n) = slot_neck {
+        all.push([n, top]);
+        top2 = mx(top, g.flute_len);
+        if top2 > top {
+            all.push([n, top2]);
+        }
     }
     let last_x = all[all.len() - 1][0];
     if (last_x - rs).abs() > 1e-6 {
@@ -258,6 +278,7 @@ mod tests {
             pitch: f64::NAN,
             thread_single: false,
             neck_dia: f64::NAN,
+            head_h: f64::NAN,
         }
     }
 
@@ -288,6 +309,16 @@ mod tests {
         };
         let rt = 0.5 * (5.0f64).to_radians().cos();
         assert!((taper_height(&t, rt - 1e-9) - taper_height(&t, rt + 1e-9)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_tslot_bit_is_a_head_on_a_thin_neck() {
+        // Kopf Ø 10 × 4, Hals Ø 5 bis 12 mm, dann in 0,4 mm auf den Schaft Ø 6
+        let g = Geom { diameter: 10.0, neck_dia: 5.0, head_h: 4.0, flute_len: 12.0, ..geom("tslot") };
+        let (cut, all, top, total) = full_profile(&g);
+        assert_eq!(cut, vec![[0.0, 0.0], [5.0, 0.0], [5.0, 4.0]]);
+        assert_eq!(all, vec![[0.0, 0.0], [5.0, 0.0], [5.0, 4.0], [2.5, 4.0], [2.5, 12.0], [3.0, 12.4], [3.0, 50.0]]);
+        assert_eq!((top, total), (4.0, 50.0));
     }
 
     #[test]

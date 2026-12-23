@@ -39,6 +39,7 @@ pub fn mode_color(mode: Option<&str>) -> &'static str {
         Some("vplug") => "#ff9f1c",
         Some("drill") => "#7CFC00",
         Some("face") => "#c8a165",
+        Some("tslot") => "#ff7ab8",
         _ => "#6d4aff",
     }
 }

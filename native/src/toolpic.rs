@@ -18,7 +18,7 @@ pub type P = [f64; 2];
 
 /// Maße, aus denen kein Umriss wird (leeres Feld beim Tippen)?
 fn unusable(g: &Value) -> bool {
-    ["diameter", "shankDia", "fluteLen", "length", "angle", "tipDia", "cornerR", "pitch", "neckDia"].iter().any(|k| g.get(k).is_some_and(|v| !v.is_number()))
+    ["diameter", "shankDia", "fluteLen", "length", "angle", "tipDia", "cornerR", "pitch", "neckDia", "headH"].iter().any(|k| g.get(k).is_some_and(|v| !v.is_number()))
 }
 
 /// Werkzeug wie `Tool` in toolsvg.rs: Umriss, Schneiden, Spirale; ohne brauchbare Maße ein kleiner Platzhalter
@@ -258,6 +258,10 @@ pub fn side(v: &Value, w: f64, h: f64, with_dims: bool, shank: &str) -> SideGeo 
                 format!("P{} · {}°", fmt(if some(g.pitch) { g.pitch } else { 1.0 }), fmt(g.angle))
             };
             dims.push(Dim::Text { at: [x(r) + 6.0, y(top) - 8.0], anchor: Anchor::Start, text: lbl, angle: true });
+        }
+        if g.kind == "tslot" && g.neck_dia > 0.0 {
+            // neben den Hals: die Zahl gehört zum dünnen Teil über dem Kopf
+            dims.push(Dim::Text { at: [x(r) + 6.0, y(mx(top, g.flute_len)) + 4.0], anchor: Anchor::Start, text: format!("Ø{}", fmt(g.neck_dia)), angle: true });
         }
         if round && g.corner_r > 0.0 {
             // unter die Maßlinie der Schneidenlänge: neben dem Bogen ist kein Platz
@@ -696,6 +700,7 @@ mod tests {
             out.push(x);
         }
         out.push(json!({ "type": "threadmill", "diameter": 6, "shankDia": 6, "fluteLen": 12, "length": 50, "flutes": 1, "helix": "straight", "angle": 60, "tipDia": 0, "cornerR": 0, "threadSingle": true, "neckDia": 4 }));
+        out.push(json!({ "type": "tslot", "diameter": 9.5, "shankDia": 6, "fluteLen": 11, "length": 45, "flutes": 2, "helix": "straight", "angle": 0, "tipDia": 0, "cornerR": 0, "neckDia": 4.8, "headH": 4.5 }));
         out.push(json!({ "type": "threadmill", "diameter": 6, "shankDia": 6, "fluteLen": 12, "length": 50, "flutes": 3, "helix": "up", "angle": 60, "tipDia": 0, "cornerR": 0, "pitch": 1.5 }));
         out.push(json!({ "type": "bullnose", "diameter": 10, "shankDia": 10, "fluteLen": 22, "length": 72, "flutes": 4, "helix": "up", "angle": 0, "tipDia": 0, "cornerR": 1.5 }));
         out.push(json!({ "type": "endmill", "diameter": 6, "shankDia": 8, "fluteLen": 20, "length": 50, "flutes": 2, "helix": "up", "angle": 90, "tipDia": 0, "cornerR": 0 }));
