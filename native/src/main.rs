@@ -1116,7 +1116,11 @@ fn window_look(v: egui::ViewportBuilder) -> egui::ViewportBuilder {
 #[global_allocator]
 static MEMORY: memback::Memory = memback::Memory;
 
+/// Start des Programms (nur zum Messen, pagelook.rs)
+pub static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+
 fn main() -> eframe::Result {
+    let _ = START.set(std::time::Instant::now());
     // Brücke für Claude: kein Fenster, nur stdin/stdout (mcpbridge.rs)
     if std::env::args().nth(1).as_deref() == Some("--mcp") {
         mcpbridge::run();
@@ -1742,6 +1746,7 @@ impl eframe::App for App {
         self.a2_windows(&ctx);
         self.bench_step(&ctx, frame);
         self.look_shot(&ctx);
+        self.look_frames(&ctx, frame);
     }
 
     /// Lage der Fenster nicht über den Neustart merken: sie gehen wie in der App in der Mitte auf

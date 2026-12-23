@@ -429,6 +429,9 @@ pub fn run(init: &Init, f: &Fields, trace: TraceFn) -> Result<Done, Stop> {
     }
     let letters: Vec<&Part> = parts.iter().filter(|p| textshape::is_text(&p.src)).collect();
     let one = letters.windows(2).all(|w| w[0].src["textData"] == w[1].src["textData"] && w[0].src.get("groupId") == w[1].src.get("groupId"));
+    // Kopien tragen dieselben Buchstaben noch einmal: Ein neuer Wortlaut ersetzte beide durch einen Text
+    let mut seen = std::collections::HashSet::new();
+    let one = one && letters.iter().all(|p| seen.insert(p.src.to_string()));
     let text = letters.first().filter(|_| one).map(|p| textshape::params_of(&p.src));
     let mut missing = false;
     let mut frame = stored.map(|o| o.frame);
@@ -500,6 +503,8 @@ pub fn apply(shapes: &mut Vec<Value>, sel: &mut Sel, seed: &mut u64, init: &Init
     let now = |p: &Part| group(&init.picks[p.pick].now).map(String::from);
     let same = d.parts.windows(2).all(|w| now(&w[0]) == now(&w[1]));
     let fresh = (d.parts.len() > 1 && (!same || now(&d.parts[0]).is_none())).then(|| format!("warp-{}", new_id(seed)));
+    let guide = d.guide.as_ref().map(|g| g.to_json());
+    let slim = d.guide.as_ref().is_some_and(|g| g.lines().iter().map(|l| l.0.len()).sum::<usize>() * d.parts.len() <= 50_000);
     let mut made: Vec<(Option<Value>, Value)> = Vec::new();
     for (i, (p, (line, closed))) in d.parts.iter().zip(&d.lines).enumerate() {
         let like = &init.picks[p.pick].now;
@@ -520,8 +525,10 @@ pub fn apply(shapes: &mut Vec<Value>, sel: &mut Sel, seed: &mut u64, init: &Init
         if own {
             w["own"] = true.into();
         }
-        if let (0, Some(g)) = (i, &d.guide) {
-            w["guide"] = g.to_json();
+        // Form oder Linie an jedem Teil, damit sie noch da ist, wenn ein anderer Buchstabe gelöscht wird. Bei sehr großen
+        // nur am ersten, sonst würde die Datei zu groß
+        if let Some(g) = guide.as_ref().filter(|_| i == 0 || slim) {
+            w["guide"] = g.clone();
         }
         o.insert("warp".into(), w);
         if round {
@@ -883,6 +890,27 @@ mod tests {
         assert_eq!((&m[1]["points"], &m[1]["warp"]["src"]), (&now["points"], &now["warp"]["src"]));
         // Bearbeiten nimmt das Merkmal mit weg
         assert!(crate::editcmd::as_polyline(&l[0], &[Pt { x: 0.0, y: 0.0 }, Pt { x: 9.0, y: 0.0 }], false, &mut seed).get("warp").is_none());
+    }
+
+    /// Text und seine Kopie zusammen ausgewählt: kein Feld für den Wortlaut (es würde die Kopie löschen)
+    #[test]
+    fn a_text_with_its_copy_keeps_both() {
+        let mut seed = 6;
+        let mut l = text("Ab", &mut seed);
+        let all = every(&l);
+        bend(&mut l, &all, &mut seed, |f| (f.o.kind, f.o.arch) = ("arch".into(), 60.0));
+        let wording = |l: &[Value]| {
+            let (init, f) = from_selection(l, &every(l), &Opts::default()).unwrap();
+            (init.picks.len(), run(&init, &f, &trace).unwrap().text)
+        };
+        assert_eq!(wording(&l).1.map(|t| t.text), Some("Ab".to_string()));
+        let c = crate::editcmd::make_copies(&l, &mut seed);
+        let n = l.len();
+        l.extend(c.into_iter().map(|mut s| {
+            s["groupId"] = l[0]["groupId"].clone();
+            s
+        }).collect::<Vec<_>>());
+        assert!(matches!(wording(&l), (k, None) if k == 2 * n));
     }
 
     #[test]

@@ -39,7 +39,8 @@ pub(crate) const CURVE_TOL: f64 = 0.01;
 /// Anzahl Stücke für einen Bogen (arcSegments in importers/common.ts)
 pub(crate) fn arc_segments(r: f64, sweep: f64, tol: f64) -> f64 {
     if r <= tol {
-        return mx(2.0, (sweep.abs() / (std::f64::consts::PI / 4.0)).ceil());
+        // auch hier höchstens 2000: Ein kaputter Winkel (1e300) verlangte sonst mehr Speicher, als es gibt
+        return mn(2000.0, mx(2.0, (sweep.abs() / (std::f64::consts::PI / 4.0)).ceil()));
     }
     let step = 2.0 * jsmath::acos(mx(-1.0, 1.0 - tol / r));
     mn(2000.0, mx(2.0, (sweep.abs() / step).ceil()))
@@ -154,11 +155,13 @@ pub fn parse_hpgl(text: &str) -> Parsed {
                 let r = hypot2(x - cx, y - cy);
                 let a0 = jsmath::atan2(y - cy, x - cx);
                 let pts = arc_points(cx * HPGL_UNIT, cy * HPGL_UNIT, r * HPGL_UNIT, a0, sweep, CURVE_TOL);
+                // Ohne Punkte (riesiger Radius ohne Winkel, kaputte Datei) gibt es keinen Bogen
+                let Some((first, rest)) = pts.split_first() else { continue };
                 if pen_down {
                     if cur.is_empty() {
-                        cur.push(pts[0]);
+                        cur.push(*first);
                     }
-                    cur.extend_from_slice(&pts[1..]);
+                    cur.extend_from_slice(rest);
                 }
                 x = cx + r * jsmath::cos(a0 + sweep);
                 y = cy + r * jsmath::sin(a0 + sweep);
@@ -386,5 +389,13 @@ mod tests {
             }
         }
         println!("{} cases, {points} points the same as plotImport.ts", cases.len());
+    }
+
+    /// Bögen mit unmöglichen Zahlen: kein Absturz, kein riesiger Speicher
+    #[test]
+    fn broken_arcs_do_not_crash() {
+        for t in ["PD;AA0,18446744073709551616,0;PU;", "PD;AA0,0,1e300;PU;", "PD;AR1e308,1e308,1e308;PD5,5;", "PD;AA0,0,1e308;CI1e308;"] {
+            assert!(parse_hpgl(t).paths.iter().all(|p| p.pts.len() < 5000), "{t}");
+        }
     }
 }

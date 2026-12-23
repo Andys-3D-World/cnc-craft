@@ -130,7 +130,7 @@ fn svg_origin(key: &Option<String>, layer: &Option<String>) -> Origin {
 // =====================================================================
 
 fn read_dxf(tx: &Texts, text: &str) -> Result<Res, String> {
-    let p = importdxf::parse_dxf(text)?;
+    let p = importdxf::parse_dxf(text).map_err(|e| if e == "tooBig" { tx.t("dxf.errTooBig") } else { e })?;
     if p.binary {
         return Err(tx.t("dxf.errBinary"));
     }

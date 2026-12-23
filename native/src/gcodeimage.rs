@@ -113,24 +113,32 @@ fn near(src: &str) -> Result<Source, Why> {
 /// Bildmaske wie maskBurn (burnImage.ts): Punkte außerhalb der Konturen (Gerade/Ungerade) löschen. Die Zeichenfläche
 /// des Browsers glättet die Kante und löscht unter 50 % Deckung – hier zählt die Mitte des Punkts (LOOSE an der Kante)
 fn mask_burn(burn: &mut [f32], gw: usize, gh: usize, rings: &[Vec<(f64, f64)>]) {
-    for y in 0..gh {
+    let edges: Vec<(f64, f64, f64, f64)> = rings
+        .iter()
+        .flat_map(|r| {
+            let n = r.len();
+            let at = move |i: usize| (r[i].0 * gw as f64, (1.0 - r[i].1) * gh as f64);
+            (0..n).map(move |i| {
+                let ((ax, ay), (bx, by)) = (at(i), at((i + n - 1) % n));
+                (ax, ay, bx, by)
+            })
+        })
+        .collect();
+    let mut cross: Vec<f64> = Vec::new();
+    for (y, row) in burn.chunks_exact_mut(gw.max(1)).take(gh).enumerate() {
+        // Wo die Konturen diese Zeile kreuzen, ist für alle Punkte der Zeile gleich. Innen ist, wer eine ungerade Zahl davon rechts hat
         let py = y as f64 + 0.5;
-        for x in 0..gw {
+        cross.clear();
+        cross.extend(edges.iter().filter(|e| (e.1 > py) != (e.3 > py)).map(|&(ax, ay, bx, by)| (bx - ax) * (py - ay) / (by - ay) + ax));
+        cross.sort_by(f64::total_cmp);
+        let mut k = 0;
+        for (x, v) in row.iter_mut().enumerate() {
             let px = x as f64 + 0.5;
-            let mut inside = false;
-            for r in rings {
-                let n = r.len();
-                for i in 0..n {
-                    let (ax, ay) = (r[i].0 * gw as f64, (1.0 - r[i].1) * gh as f64);
-                    let j = (i + n - 1) % n;
-                    let (bx, by) = (r[j].0 * gw as f64, (1.0 - r[j].1) * gh as f64);
-                    if (ay > py) != (by > py) && px < (bx - ax) * (py - ay) / (by - ay) + ax {
-                        inside = !inside;
-                    }
-                }
+            while k < cross.len() && cross[k] <= px {
+                k += 1;
             }
-            if !inside {
-                burn[y * gw + x] = 0.0;
+            if (cross.len() - k) % 2 == 0 {
+                *v = 0.0;
             }
         }
     }
@@ -342,6 +350,44 @@ mod tests {
         let exif = |o: u8| vec![b'M', b'M', 0, 42, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, o, 0, 0, 0, 0, 0, 0];
         assert_eq!(exact(&png(2, 2, 2, &[(b"eXIf", &exif(6))], &rgb)).err(), Some(Why::Turned));
         assert!(decode(&png(2, 2, 2, &[(b"eXIf", &exif(1))], &rgb)).is_ok());
+    }
+
+    /// So stand die Maske vorher da: für jeden Punkt alle Kanten
+    fn mask_slow(burn: &mut [f32], gw: usize, gh: usize, rings: &[Vec<(f64, f64)>]) {
+        for i in 0..gw * gh {
+            let (px, py) = ((i % gw) as f64 + 0.5, (i / gw) as f64 + 0.5);
+            let mut inside = false;
+            for r in rings {
+                for i in 0..r.len() {
+                    let at = |i: usize| (r[i].0 * gw as f64, (1.0 - r[i].1) * gh as f64);
+                    let ((ax, ay), (bx, by)) = (at(i), at((i + r.len() - 1) % r.len()));
+                    if (ay > py) != (by > py) && px < (bx - ax) * (py - ay) / (by - ay) + ax {
+                        inside = !inside;
+                    }
+                }
+            }
+            if !inside {
+                burn[i] = 0.0;
+            }
+        }
+    }
+
+    #[test]
+    fn the_mask_by_rows_is_the_mask_by_points() {
+        // Zacken-Kreise mit Loch, über den Rand hinaus, und Ecken genau auf Punktmitten
+        let star = |cx: f64, cy: f64, r: f64, n: usize| -> Vec<(f64, f64)> {
+            (0..n).map(|i| (i as f64 * std::f64::consts::TAU / n as f64, if i % 2 == 0 { r } else { r * 0.55 })).map(|(a, r)| (cx + r * a.cos(), cy + r * a.sin())).collect()
+        };
+        let grid = |v: f64| (v * 40.0).round() / 40.0 + 0.0125;
+        let snapped: Vec<(f64, f64)> = star(0.5, 0.5, 0.45, 24).into_iter().map(|(u, v)| (grid(u), grid(v))).collect();
+        for rings in [vec![star(0.5, 0.5, 0.48, 60), star(0.5, 0.5, 0.2, 14)], vec![star(0.9, 0.1, 0.5, 31)], vec![snapped], vec![star(2.0, 2.0, 0.1, 8)], vec![]] {
+            for (w, h) in [(40, 40), (57, 23), (1, 9)] {
+                let (mut a, mut b) = (vec![1.0f32; w * h], vec![1.0f32; w * h]);
+                mask_burn(&mut a, w, h, &rings);
+                mask_slow(&mut b, w, h, &rings);
+                assert_eq!(a, b, "{w} x {h}");
+            }
+        }
     }
 
     #[test]

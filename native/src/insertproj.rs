@@ -103,6 +103,7 @@ pub fn fresh(list: &[Value], seed: &mut u64) -> Vec<Value> {
             c
         })
         .collect();
+    crate::bodywin::rebind(&mut out, &|id| map.get(id).cloned(), &mut || crate::edit::new_id(seed));
     let from: Vec<Value> = list.iter().filter(|s| s.is_object()).cloned().collect();
     crate::patterns::recopy(&from, &mut out, seed);
     out
@@ -252,6 +253,22 @@ pub fn spot(there: &[Value], new: &[Value], bed: [f64; 2]) -> [f64; 2] {
     [at[0] - n.min_x, at[1] - n.min_y]
 }
 
+/// Rückseiten-Form so vorbereiten, dass sie nach dem Verschieben um `d` (wie alle Formen) wieder genau hinter ihrer
+/// Vorderseite liegt: `from` = Wendung im eingefügten Projekt, `to` = Wendung hier
+fn back_to(s: &mut Value, from: &crate::twosided::Setup, to: &crate::twosided::Setup, d: [f64; 2]) {
+    let (a, b) = (crate::twosided::flip_line(&from.flip, &from.stock), crate::twosided::flip_line(&to.flip, &to.stock));
+    let one = std::slice::from_mut(s);
+    if a.0 == b.0 {
+        // gleiche Wendung: nur verschieben, entlang der Wende-Richtung spiegelverkehrt
+        let m = 2.0 * (b.1 - a.1) * MM_TO_PX;
+        return shift(one, if a.0 { [m - 2.0 * d[0], 0.0] } else { [0.0, m - 2.0 * d[1]] });
+    }
+    crate::twowin::mirror_shape(&mut one[0], from);
+    shift(one, d);
+    crate::twowin::mirror_shape(&mut one[0], to);
+    shift(one, [-d[0], -d[1]]);
+}
+
 /// Formen verschieben, samt Maßlinien und festgehaltenen Punkten
 pub fn shift(list: &mut [Value], d: [f64; 2]) {
     if d == [0.0; 2] {
@@ -329,6 +346,8 @@ impl App {
     fn insert_run(&mut self, ask: Ask) {
         let Ask { path, mut pr, bed, .. } = ask;
         let other = livevars::parse(pr.data.get(livevars::VARS));
+        pr.active = bed;
+        let from = crate::twowin::bed_setup(&pr);
         let list = std::mem::take(&mut pr.beds[bed]);
         pr.beds = vec![list];
         pr.active = 0;
@@ -340,7 +359,21 @@ impl App {
         let vars = take_vars(&mut new, &own, &other);
         let first = self.tx.tv("nat.dl.nth", &[("n", "1".into())]);
         let layers = crate::drawlayers::bring(&mut new, &crate::drawlayers::of(&pr), &crate::drawlayers::of(&self.project), &first, &mut self.seed);
-        let d = spot(self.project.shapes(), &new, self.project.bed);
+        // zweiseitiges Bett: die Rückseite wandert zur Wendelinie hier; ohne sie hier lägen ihre Formen unsichtbar herum
+        let (front, back): (Vec<Value>, Vec<Value>) = new.iter().cloned().partition(|s| !crate::project::on_back(s));
+        let d = spot(self.project.shapes(), if front.is_empty() { &new } else { &front }, self.project.bed);
+        if !back.is_empty() {
+            match from.zip(self.two_active()) {
+                Some((from, to)) => new.iter_mut().filter(|s| crate::project::on_back(s)).for_each(|s| back_to(s, &from, &to, d)),
+                None => {
+                    new.retain(|s| !crate::project::on_back(s));
+                    self.log(self.tx.tv("nat.ins.noBack", &[("n", back.len().to_string())]));
+                    if new.is_empty() {
+                        return;
+                    }
+                }
+            }
+        }
         let n = new.len();
         self.ed.insert_set(&mut self.project, new, d, vars.list.as_deref(), layers.as_deref());
         self.refresh(false);
@@ -550,11 +583,62 @@ mod tests {
         assert_eq!(fix[0]["gcons"][0]["at"], json!({ "x": 11.0, "y": 22.0 }));
     }
 
+    /// Zweiseitiges Bett einfügen: Eine Bohrung von hinten liegt danach wieder genau hinter der von vorn
+    #[test]
+    fn the_back_side_stays_behind_the_front() {
+        use crate::twosided::{Setup, StockRect};
+        let setup = |flip: &str, x: f64, w: f64| Setup {
+            on: true,
+            flip: flip.into(),
+            stock: StockRect { x, y: 30.0, w, h: 120.0 },
+            thickness: 18.0,
+            z_ref: "top".into(),
+            pins_on: false,
+            pin_dia: 6.0,
+            pin_depth: 5.0,
+            pins: vec![],
+            pins_auto: true,
+            pin_tool_id: None,
+        };
+        let hole = |x: f64, y: f64| json!({ "id": "h", "type": "circle", "x": x * MM_TO_PX, "y": y * MM_TO_PX, "w": 9.0, "h": 9.0, "millingMode": "drill" });
+        let mid = |s: &Value| {
+            let b = shapes::shape_bounds(s).unwrap();
+            [(b.min_x + b.max_x) / 2.0, (b.min_y + b.max_y) / 2.0]
+        };
+        for (a, b) in [("lr", "lr"), ("fb", "fb"), ("lr", "fb"), ("fb", "lr")] {
+            let (from, to) = (setup(a, 20.0, 200.0), setup(b, 55.0, 90.0));
+            let d = [12.0 * MM_TO_PX, -7.0 * MM_TO_PX];
+            let mut front = hole(63.0, 41.0);
+            let mut back = front.clone();
+            crate::twowin::mirror_shape(&mut back, &from);
+            back_to(&mut back, &from, &to, d);
+            shift(std::slice::from_mut(&mut back), d);
+            shift(std::slice::from_mut(&mut front), d);
+            crate::twowin::mirror_shape(&mut back, &to);
+            let (f, b) = (mid(&front), mid(&back));
+            assert!((f[0] - b[0]).abs() < 1e-6 && (f[1] - b[1]).abs() < 1e-6, "{a}: {f:?} {b:?}");
+        }
+    }
+
+    /// Ein 3D-Körper bringt seine Schritte mit: Sie zeigen auf die neuen Kennungen, nicht auf Formen der alten Datei
+    #[test]
+    fn the_steps_of_a_body_come_along() {
+        let mut a = rect("a", 0.0, 0.0, 10.0, 10.0);
+        a["feat3d"] = json!([{ "id": "f1", "profile": ["a", "b"] }, { "id": "f2", "profile": ["gone"] }]);
+        let l = [a, rect("b", 2.0, 2.0, 5.0, 5.0)];
+        let mut seed = 3;
+        for new in [fresh(&l, &mut seed), crate::editcmd::make_copies(&l, &mut seed)] {
+            assert_eq!(new[0]["feat3d"].as_array().unwrap().len(), 1);
+            assert_eq!(new[0]["feat3d"][0]["profile"], json!([new[0]["id"], new[1]["id"]]));
+            assert!(new[0]["feat3d"][0]["id"] != "f1" && new[1].get("feat3d").is_none());
+        }
+    }
+
     #[test]
     fn texts_in_every_language() {
         for (lang, _) in crate::texts::LANGS {
             let tx = crate::texts::Texts::new(lang);
-            for k in ["title", "pick", "count", "hint", "openHint", "open", "run", "done", "empty", "renamed"] {
+            for k in ["title", "pick", "count", "hint", "openHint", "open", "run", "done", "empty", "renamed", "noBack"] {
                 assert!(tx.has(&format!("nat.ins.{k}")), "{lang}: {k}");
             }
         }

@@ -276,10 +276,10 @@ fn doc_json(kind: &str, d: &Doc, device: &str, device_name: &str, now: u64) -> S
 /// Datei sicher schreiben: erst daneben als .tmp, dann umbenennen (kein halber Stand im Ordner)
 fn write_atomic(path: &Path, data: &[u8]) -> io::Result<()> {
     let tmp = path.with_extension("json.tmp");
-    fs::write(&tmp, data)?;
-    if path.exists() {
-        let _ = fs::remove_file(path);
-    }
+    // erst auf die Platte, dann umbenennen (ersetzt die alte Datei in einem Schritt, auch unter Windows)
+    let mut f = fs::File::create(&tmp)?;
+    io::Write::write_all(&mut f, data).and_then(|_| f.sync_all())?;
+    drop(f);
     fs::rename(&tmp, path)
 }
 

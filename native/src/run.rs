@@ -1276,7 +1276,14 @@ impl Runner {
         }
         // SD-Karte: dieselben Prüfungen bis hier, dann schreiben bzw. die geschriebene Datei starten (sdcard.rs)
         if to != crate::sdcard::To::Machine {
-            return self.card_fire(link, to, job_id, &r.send, tx);
+            let runs = self.runs;
+            let out = self.card_fire(link, to, job_id, &r.send, tx);
+            if self.runs != runs {
+                // die Datei auf der Karte hat keine leeren Zeilen: das Board zählt nur die übrigen
+                self.sent_origin = Some(r.send.iter().zip(&r.origin).filter(|(l, _)| crate::grbl::clean_line(l).is_some()).map(|(_, o)| *o).collect());
+                self.sent_comp = compensated;
+            }
+            return out;
         }
         let origin = (from > 0 || job.origin.is_some() || compensated).then(|| r.origin.clone());
         match link.start_job(r.send) {

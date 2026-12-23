@@ -86,6 +86,15 @@ pub fn take_lists(p: &mut Project, libs: &mut Libs, own: &mut Store) -> Vec<(&'s
     notes
 }
 
+/// Die Übernahme zurücknehmen: das Projekt trägt wieder alles bei sich, was seine Formen brauchen
+fn keep_lists(p: &mut Project, libs: &Libs) {
+    let all: Vec<Value> = p.beds.iter().flatten().cloned().collect();
+    for (k, key, _) in LISTS.into_iter().filter(|l| l.0 != Kind::Laser) {
+        p.data.insert(key.into(), Value::Array(libs.used_by(k, &all)));
+    }
+    p.set_lists_taken(false);
+}
+
 fn merge_lists(p: &mut Project, libs: &mut Libs, own: &mut Store) -> Vec<(&'static str, usize)> {
     let mut notes = vec![];
     for (k, key, note) in LISTS {
@@ -222,8 +231,9 @@ impl App {
             let mut own = Store::load();
             libs.store(Kind::Laser, &mut own);
             if let Err(e) = own.save() {
-                // nicht gespeichert: die Ebenen gelten weiter aus dem Projekt
-                self.project.set_lists_taken(false);
+                // nicht gespeichert: die Ebenen gelten weiter aus dem Projekt. Ab jetzt kommen die Listen des Projekts in die
+                // Datei: Werkzeuge und Schnitte der Formen gehören dazu (im Projekt steht sonst eine leere Werkzeugliste)
+                keep_lists(&mut self.project, &libs);
                 self.log(self.tx.tv("nat.lib.saveErr", &[("e", e)]));
                 return;
             }
@@ -292,6 +302,24 @@ mod tests {
             let g = Job { project: &p, settings: &over(s2, &o), tx: &tx, grbl: None }.make().ok().unwrap().gcode.unwrap();
             assert_eq!(g.contains("F123"), mode == "mill");
         }
+    }
+
+    /// Neue Ebene ließ sich nicht in die Bibliothek schreiben: Die Projektdatei behält ihre Werkzeuge (vorher war die Liste leer)
+    #[test]
+    fn a_failed_write_keeps_the_tools_in_the_file() {
+        let tx = Texts::new("en");
+        let s = st(&[("cnc_craft_tool_library", LIB)]);
+        let mut p = project("mill", LISTS_IN);
+        let (mut libs, mut o) = (Libs::load(&s, &tx), own());
+        take_lists(&mut p, &mut libs, &mut o);
+        let layers = p.data["laserLayers"].clone();
+        assert_eq!(p.data["tools"], json!([]));
+        keep_lists(&mut p, &libs);
+        let f = for_file(&p, &libs, &s);
+        let has = |id: &Value| f["tools"].as_array().unwrap().iter().any(|t| &t["id"] == id);
+        assert!(p.beds[0][..2].iter().all(|s| has(&s["toolId"])), "{}", f["tools"]);
+        assert_eq!(f["laserLayers"], layers);
+        assert!(!p.lists_taken());
     }
 
     /// Restmaterial-Werkzeug: steht in der Datei, zieht mit um, und der G-Code bleibt gleich

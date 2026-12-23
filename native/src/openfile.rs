@@ -150,7 +150,7 @@ fn collect(dir: &Path) -> Vec<PathBuf> {
 /// Windows/Linux beim Start: true = das schon laufende Programm öffnet die Datei, dieses hier kann gehen
 pub fn hand_over(file: Option<&Path>) -> bool {
     // Bilder und Messungen (CNC_NATIVE_SHOT, …_BENCH) laufen für sich
-    let alone = ["CNC_NATIVE_SHOT", "CNC_NATIVE_BENCH"].iter().any(|k| std::env::var_os(k).is_some());
+    let alone = ["CNC_NATIVE_SHOT", "CNC_NATIVE_BENCH", "CNC_NATIVE_FRAMES"].iter().any(|k| std::env::var_os(k).is_some());
     if cfg!(target_os = "macos") || alone {
         return false;
     }

@@ -380,9 +380,13 @@ pub fn adapt_feed(gcode: &str, tool_radius: f64, min_pct: f64) -> String {
         let d = lead + win / 2.0 + 0.01;
         for m in ch {
             let (s0, s1) = (m.s0, m.s0 + m.len);
-            let mut cuts = vec![s0, s1];
-            let mut fs = vec![quant(f_piece(m, s0, s1))];
-            if m.len > 2.0 * d + 0.1 {
+            // Lange Bewegungen nur an den Enden abtasten: in der Mitte ändert sich nichts, und quer über einen langen Weg
+            // wären es Millionen Stellen
+            let (mut cuts, mut fs);
+            if m.len <= 2.0 * d + 0.1 {
+                cuts = vec![s0, s1];
+                fs = vec![quant(f_piece(m, s0, s1))];
+            } else {
                 let (fa, fm, fb) = (quant(f_piece(m, s0, s0 + d)), quant(f_piece(m, s0 + d, s1 - d)), quant(f_piece(m, s1 - d, s1)));
                 cuts = vec![s0, s0 + d, s1 - d, s1];
                 fs = vec![fa, fm, fb];

@@ -214,8 +214,9 @@ pub fn apply_rigid(s: &mut Value, m: &Mat) {
     }
 }
 
-/// `fx` = Formeln (native/src/livevars.rs): nur das Original rechnet, die Kopie folgt ihm. `arr` = Muster (native/src/patterns.rs)
-const OWN: [&str; 8] = ["id", "groupId", "link", "linkFrame", "gen", "ngOut", "fx", "arr"];
+/// `fx` = Formeln (native/src/livevars.rs): nur das Original rechnet, die Kopie folgt ihm. `arr` = Muster (native/src/patterns.rs),
+/// `feat3d` = Schritte eines 3D-Körpers: gibt es nur einmal, beim Original
+const OWN: [&str; 9] = ["id", "groupId", "link", "linkFrame", "gen", "ngOut", "fx", "arr", "feat3d"];
 /// Zeichen-Ebene (native/src/drawlayers.rs): jede Kopie behält ihre eigene
 const LAYER: [&str; 4] = ["drawLayer", "dlHidden", "dlLocked", "dlOff"];
 const GEOM: [&str; 14] = ["type", "points", "closed", "x", "y", "w", "h", "midX", "midY", "bez", "textPath", "rotation", "cutDir", "warp"];

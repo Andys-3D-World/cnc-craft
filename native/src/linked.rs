@@ -211,6 +211,9 @@ pub fn linked_copies(src: &[Value], want: f64, seed: &mut u64) -> Vec<Value> {
         let mut set = crate::editcmd::make_copies(src, seed);
         for c in set.iter_mut() {
             shapes::translate_shape(c, off, -off);
+            if let Some(o) = c.as_object_mut() {
+                o.shift_remove("feat3d");
+            }
         }
         mark_linked(src, &mut set);
         out.extend(set);

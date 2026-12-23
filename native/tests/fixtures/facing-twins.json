@@ -278,7 +278,7 @@
   "title": "Surfacer le martyr",
   "steps": [
    "Mettre le zéro X/Y en bas à gauche du plateau, le zéro Z sur le dessus du martyr.",
-   "Charger le job et usiner – idéalement avec la plus grande fraise à surfacer, aspiration en marche.",
+   "Charger le travail et usiner – idéalement avec la plus grande fraise à surfacer, aspiration en marche.",
    "Ensuite aspirer et vérifier : s'il reste des endroits non touchés, surfacer encore avec peu d'enlèvement."
   ],
   "info": "1 profondeur(s), 10 lignes, env. 1 min.",
@@ -286,7 +286,7 @@
   "off": false,
   "gcode": "(CNC Craft - surfacage du brut : 0.5 mm par face, surface 300 x 200 mm)\n(outil : Face mill 40, diametre 40.0 mm)\nG21 (unites mm)\nG90 (positionnement absolu)\nG17\nG0 Z5.00 (hauteur de securite)\nM3 S12000 (broche en marche, 12000 tr/min)\nG4 P3 (laisser la broche accelerer)\nG0 Z5\nG0 X0 Y0\nG1 Z-0.5 F300\nG1 X300 Y0 F3000\nG1 X300 Y22.222\nG1 X0 Y22.222\nG1 X0 Y44.444\nG1 X300 Y44.444\nG1 X300 Y66.667\nG1 X0 Y66.667\nG1 X0 Y88.889\nG1 X300 Y88.889\nG1 X300 Y111.111\nG1 X0 Y111.111\nG1 X0 Y133.333\nG1 X300 Y133.333\nG1 X300 Y155.556\nG1 X0 Y155.556\nG1 X0 Y177.778\nG1 X300 Y177.778\nG1 X300 Y200\nG1 X0 Y200\nG0 Z5\nM5 (broche arretee)\nG0 X0 Y0 (position de parking)\nM30 (fin du programme)\n",
   "jobName": "Surfaçage martyr 0.5 mm",
-  "loaded": "[Surfaçage] Job chargé : surfacer le martyr de 0.5 mm.",
+  "loaded": "[Surfaçage] Travail chargé : surfacer le martyr de 0.5 mm.",
   "stored": "{\"depth\":0.5,\"over\":60,\"dir\":\"x\",\"toolId\":\"f2\"}"
  },
  {
@@ -695,7 +695,7 @@
   "title": "Spianare il piano di sacrificio",
   "steps": [
    "Imposta lo zero X/Y in basso a sinistra del piano, azzera Z sulla superficie del piano di sacrificio.",
-   "Carica il job e fresa – meglio con la fresa a spianare più grande, aspirazione accesa.",
+   "Carica il lavoro e fresa – meglio con la fresa a spianare più grande, aspirazione accesa.",
    "Poi aspira e controlla: se restano punti non toccati, spiana di nuovo con poca asportazione."
   ],
   "info": "1 profondità, 43 righe, circa 9 min.",
@@ -703,7 +703,7 @@
   "off": false,
   "gcode": "(CNC Craft - spianatura grezzo: 0.5 mm per lato, area 250 x 250 mm)\n(utensile: Bull 10, diametro 10.0 mm)\nG21 (unita mm)\nG90 (posizionamento assoluto)\nG17\nG0 Z5.00 (altezza di sicurezza)\nM4 S12000 (mandrino acceso, 12000 giri/min)\nG4 P3 (lasciare accelerare il mandrino)\nG0 Z5\nG0 X0 Y0\nG1 Z-0.5 F300\nG1 X250 Y0 F1200\nG1 X250 Y5.952\nG1 X0 Y5.952\nG1 X0 Y11.905\nG1 X250 Y11.905\nG1 X250 Y17.857\nG1 X0 Y17.857\nG1 X0 Y23.81\nG1 X250 Y23.81\nG1 X250 Y29.762\nG1 X0 Y29.762\nG1 X0 Y35.714\nG1 X250 Y35.714\nG1 X250 Y41.667\nG1 X0 Y41.667\nG1 X0 Y47.619\nG1 X250 Y47.619\nG1 X250 Y53.571\nG1 X0 Y53.571\nG1 X0 Y59.524\nG1 X250 Y59.524\nG1 X250 Y65.476\nG1 X0 Y65.476\nG1 X0 Y71.429\nG1 X250 Y71.429\nG1 X250 Y77.381\nG1 X0 Y77.381\nG1 X0 Y83.333\nG1 X250 Y83.333\nG1 X250 Y89.286\nG1 X0 Y89.286\nG1 X0 Y95.238\nG1 X250 Y95.238\nG1 X250 Y101.19\nG1 X0 Y101.19\nG1 X0 Y107.143\nG1 X250 Y107.143\nG1 X250 Y113.095\nG1 X0 Y113.095\nG1 X0 Y119.048\nG1 X250 Y119.048\nG1 X250 Y125\nG1 X0 Y125\nG1 X0 Y130.952\nG1 X250 Y130.952\nG1 X250 Y136.905\nG1 X0 Y136.905\nG1 X0 Y142.857\nG1 X250 Y142.857\nG1 X250 Y148.81\nG1 X0 Y148.81\nG1 X0 Y154.762\nG1 X250 Y154.762\nG1 X250 Y160.714\nG1 X0 Y160.714\nG1 X0 Y166.667\nG1 X250 Y166.667\nG1 X250 Y172.619\nG1 X0 Y172.619\nG1 X0 Y178.571\nG1 X250 Y178.571\nG1 X250 Y184.524\nG1 X0 Y184.524\nG1 X0 Y190.476\nG1 X250 Y190.476\nG1 X250 Y196.429\nG1 X0 Y196.429\nG1 X0 Y202.381\nG1 X250 Y202.381\nG1 X250 Y208.333\nG1 X0 Y208.333\nG1 X0 Y214.286\nG1 X250 Y214.286\nG1 X250 Y220.238\nG1 X0 Y220.238\nG1 X0 Y226.19\nG1 X250 Y226.19\nG1 X250 Y232.143\nG1 X0 Y232.143\nG1 X0 Y238.095\nG1 X250 Y238.095\nG1 X250 Y244.048\nG1 X0 Y244.048\nG1 X0 Y250\nG1 X250 Y250\nG0 Z5\nM5 (mandrino spento)\nG0 X0 Y0 (posizione di parcheggio)\nM30 (fine programma)\n",
   "jobName": "Spianatura piano 0.5 mm",
-  "loaded": "[Spianatura] Job caricato: spianare il piano di 0.5 mm.",
+  "loaded": "[Spianatura] Lavoro caricato: spianare il piano di 0.5 mm.",
   "stored": "{\"depth\":0.5,\"over\":60,\"dir\":\"x\",\"toolId\":\"b1\"}"
  },
  {

@@ -105,12 +105,15 @@ impl Line {
     /// erkennbar für ein ganz anderes Material ist (Haken oder Vorschlag aus toolmats.rs), ist es nicht
     pub fn is(&self, size: &Size, tool: &Value) -> bool {
         let near = |k: &str, v: &Value| v.as_f64().is_some_and(|v| (v - tool[k].as_f64().unwrap_or(0.0)).abs() < 1e-6);
-        let mats = Some(crate::toolmats::clean(tool.get("mats"))).filter(|m| !m.is_empty()).unwrap_or_else(|| crate::toolmats::suggest(tool));
+        // die Materialien zuletzt: der Vorschlag aus dem Namen ist teuer, und das Fenster fragt in jedem Bild für alle Größen
         tool["type"] == self.ty
-            && (mats.is_empty() || mats.iter().any(|m| self.mats.contains(m)))
             && tool["helix"] == self.helix
             && tool["coating"] == self.coating
             && ["diameter", "flutes", "fluteLen", "angle", "tipDia", "cornerR"].iter().all(|k| size.geo.get(k).is_none_or(|v| near(k, v)))
+            && {
+                let mats = Some(crate::toolmats::clean(tool.get("mats"))).filter(|m| !m.is_empty()).unwrap_or_else(|| crate::toolmats::suggest(tool));
+                mats.is_empty() || mats.iter().any(|m| self.mats.contains(m))
+            }
     }
     /// Maße für das Bild: die mittlere Größe mit gekürztem Schaft, damit die Schneide groß genug zu sehen ist
     pub fn picture(&self) -> Value {

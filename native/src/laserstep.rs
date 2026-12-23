@@ -38,7 +38,7 @@ pub fn not_here(step2: bool, mode: &str, s: &Value) -> bool {
         (true, _) => !laser,
         // das ganze Bett ist inzwischen ein Laser-Bett: dann gehören sie dazu
         (false, "laser") => truthy(s.get(NO_MILL)) && !laser,
-        _ => truthy(s.get(NO_MILL)),
+        _ => truthy(s.get(NO_MILL)) || laser,
     }
 }
 
@@ -75,11 +75,36 @@ pub fn mark(shapes: &mut [Value], sel: &BTreeSet<usize>, on: bool) -> usize {
     sel.iter().filter(|&&i| shapes.get_mut(i).is_some_and(|s| set(s, on))).count()
 }
 
-/// Was in Schritt 2 neu dazukommt, ist für den Laser (`before` = Formen vor der Änderung)
-pub fn adopt(shapes: &mut [Value], before: &[Value]) {
-    let had: BTreeSet<&str> = before.iter().filter_map(|s| s.get("id")?.as_str()).collect();
-    for s in shapes.iter_mut().filter(|s| s.get("id").and_then(Value::as_str).is_some_and(|i| !had.contains(i))) {
-        set(s, true);
+/// Nach einer Änderung (`before` = Formen davor): Ersetzt der Schritt Formen (Text ändern, Verbinden, Teilen, Muster), macht
+/// das Neue dieselbe Maschine wie das Alte – sonst würde ein Laser-Text nach einem Tippfehler gefräst. Was in Schritt 2 ganz
+/// neu dazukommt, ist für den Laser
+pub fn settle(shapes: &mut [Value], before: &[Value], step2: bool) {
+    if !step2 && !before.iter().any(flag) {
+        return;
+    }
+    let id = |s: &Value| s.get("id").and_then(Value::as_str).map(String::from);
+    let had: BTreeSet<String> = before.iter().filter_map(id).collect();
+    let new: Vec<usize> = (0..shapes.len()).filter(|&i| id(&shapes[i]).is_some_and(|k| !had.contains(&k))).collect();
+    if new.is_empty() {
+        return;
+    }
+    let now: HashMap<String, &Value> = shapes.iter().filter_map(|s| Some((id(s)?, s))).collect();
+    let makes = |s: &&Value| flag(s) || can(s);
+    // zuerst zählt, was verschwunden ist, sonst das, was sich in diesem Schritt geändert hat
+    let mut from: Vec<bool> = before.iter().filter(makes).filter(|s| id(s).is_some_and(|k| !now.contains_key(&k))).map(flag).collect();
+    if from.is_empty() {
+        from = before.iter().filter(makes).filter(|s| id(s).and_then(|k| now.get(&k).copied()).is_some_and(|n| n != *s)).map(flag).collect();
+    }
+    let laser = match (from.iter().all(|f| *f), from.iter().any(|f| *f)) {
+        _ if from.is_empty() => step2,
+        (true, _) => true,
+        (_, false) => false,
+        _ => step2,
+    };
+    if laser {
+        for i in new {
+            set(&mut shapes[i], true);
+        }
     }
 }
 
@@ -362,8 +387,44 @@ mod tests {
     fn new_shapes_in_step_two_are_for_the_laser() {
         let before = vec![json!({"id": "a"})];
         let mut l = vec![json!({"id": "a"}), json!({"id": "new"})];
-        adopt(&mut l, &before);
+        settle(&mut l, &before, true);
         assert!(!flag(&l[0]) && flag(&l[1]));
+        // in Schritt 1 gehört Neues der Fräse
+        let mut l = vec![json!({"id": "a"}), json!({"id": "new"})];
+        settle(&mut l, &before, false);
+        assert!(!flag(&l[1]));
+    }
+
+    /// Text geändert, verbunden oder geteilt: Das Ersetzte entscheidet, wer das Neue macht – in beiden Schritten
+    #[test]
+    fn what_replaces_a_shape_stays_with_its_machine() {
+        let laser = |id: &str| json!({"id": id, "laserPart": true, "noMill": true});
+        let mill = |id: &str| json!({"id": id});
+        let run = |before: Vec<Value>, mut now: Vec<Value>, step2: bool| {
+            settle(&mut now, &before, step2);
+            now.iter().map(|s| flag(s) && truthy(s.get("noMill"))).collect::<Vec<_>>()
+        };
+        for step2 in [false, true] {
+            assert_eq!(run(vec![mill("m"), laser("t")], vec![mill("m"), mill("t2"), mill("t3")], step2), [false, true, true], "Laser-Text geändert");
+            assert_eq!(run(vec![mill("t"), laser("l")], vec![laser("l"), mill("t2")], step2), [true, false], "Fräs-Text geändert");
+            // geteilt: ein Stück behält die Kennung
+            let mut cut = laser("t");
+            cut["points"] = json!([1]);
+            assert_eq!(run(vec![mill("m"), laser("t")], vec![mill("m"), cut, mill("t2")], step2), [false, true, true], "Laser-Form geteilt");
+            let mut cut = mill("t");
+            cut["points"] = json!([1]);
+            assert_eq!(run(vec![laser("l"), mill("t")], vec![laser("l"), cut, mill("t2")], step2), [true, false, false], "Fräs-Form geteilt");
+        }
+        // die Skizze eines Körpers und Sperrzonen entscheiden nicht mit, und Sperrzonen werden nie Laser-Teile
+        let sketch = json!({"id": "s", "noMill": true});
+        assert_eq!(run(vec![sketch.clone(), laser("t")], vec![mill("t2"), json!({"id": "k", "keepOut": true})], false), [true, false]);
+        assert_eq!(run(vec![sketch], vec![mill("x")], false), [false]);
+    }
+
+    /// Auch wenn einmal nur der Laser-Merker übrig ist: gefräst wird die Form nicht
+    #[test]
+    fn a_laser_shape_is_never_milled() {
+        assert!(not_here(false, "mill", &json!({"id": "l", "laserPart": true})));
     }
 
     #[test]

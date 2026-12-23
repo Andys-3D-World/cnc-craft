@@ -189,15 +189,59 @@ fn leaf(p: &Path) -> String {
     p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
 }
 
+// ------------------------------------------------------------------ Mehrere Fenster
+
+const PLACES: usize = 8;
+
+/// Ordner der Sicherung dieses Programms; die Sperre geht mit ihm auf, auch bei einem Absturz
+struct Place {
+    dir: PathBuf,
+    _lock: Option<std::fs::File>,
+}
+
+fn lock_in(dir: &Path) -> Option<std::fs::File> {
+    let f = std::fs::File::options().create(true).truncate(false).write(true).open(dir.join("recovery.lock")).ok()?;
+    f.try_lock().ok().map(|_| f)
+}
+
+/// Das erste Programm nimmt den Ordner selbst, jedes weitere einen Unterordner. Liegt im Ordner keine Sicherung, holt das erste
+/// die eines abgestürzten weiteren Fensters dorthin
+fn place(base: &Path) -> Place {
+    let _ = std::fs::create_dir_all(base);
+    let more = |n: usize| base.join(format!("window-{n}"));
+    if let Some(l) = lock_in(base) {
+        for d in (2..=PLACES).map(more).filter(|d| d.join(store::RECOVERY_FILE).is_file()) {
+            if base.join(store::RECOVERY_FILE).exists() {
+                break;
+            }
+            if let Some(_free) = lock_in(&d) {
+                let _ = std::fs::rename(d.join(store::RECOVERY_FILE), base.join(store::RECOVERY_FILE));
+            }
+        }
+        return Place { dir: base.to_path_buf(), _lock: Some(l) };
+    }
+    for d in (2..=PLACES).map(more) {
+        // liegt dort eine alte Sicherung, bleibt sie für das nächste erste Programm
+        if std::fs::create_dir_all(&d).is_ok() && !d.join(store::RECOVERY_FILE).exists() {
+            if let Some(l) = lock_in(&d) {
+                return Place { dir: d, _lock: Some(l) };
+            }
+        }
+    }
+    // Sperren gehen hier nicht (manche Netzlaufwerke): wie früher
+    Place { dir: base.to_path_buf(), _lock: None }
+}
+
 // ------------------------------------------------------------------ Ablauf
 
 impl App {
-    /// Ordner der eigenen Sicherung (nie der Datenordner der App)
+    /// Ordner der eigenen Sicherung (nie der Datenordner der App). Läuft das Programm zweimal, hat jedes Fenster seine eigene
     fn safe_dir() -> Option<PathBuf> {
-        crate::userfonts::base()
+        static OWN: std::sync::OnceLock<Option<Place>> = std::sync::OnceLock::new();
+        OWN.get_or_init(|| crate::userfonts::base().map(|b| place(&b))).as_ref().map(|p| p.dir.clone())
     }
     fn safe_off(&self) -> bool {
-        self.bench.is_some() || std::env::var_os("CNC_NATIVE_BENCH").is_some() || std::env::var_os("CNC_NATIVE_SHOT").is_some()
+        self.bench.is_some() || std::env::var_os("CNC_NATIVE_BENCH").is_some() || ["CNC_NATIVE_SHOT", "CNC_NATIVE_FRAMES"].iter().any(|k| std::env::var_os(k).is_some())
     }
 
     /// jetzt genau nachsehen (vor Entscheidungen)
@@ -380,6 +424,9 @@ impl App {
             self.safe.started = true;
             self.mark_clean();
             self.safe.recover = Self::safe_dir().and_then(|d| store::read_recovery(&d));
+            if let Some(p) = crate::natstore::damaged() {
+                self.log(self.tx.tv("nat.lib.damaged", &[("p", p.display().to_string())]));
+            }
             quit_item_closes_the_window();
         }
         // arbeitet noch eine Maschine, kommt zuerst deren Frage (quit_check in slots.rs); danach wird erneut geschlossen
@@ -624,6 +671,30 @@ mod tests {
         d
     }
     const P: &str = r#"{"format":"cnc-craft-project","version":1,"saved":"x","bed":{"w":300,"h":200},"shapes":[{"id":"a","type":"rect","x":0,"y":0,"w":10,"h":10},{"id":"b","type":"circle","x":5,"y":5,"w":3,"h":3}],"beds":[{"name":"","done":false,"n":1,"mode":"mill"},{"name":"","done":false,"n":1,"mode":"laser"}],"activeBed":0,"nodeGraph":{"n":1}}"#;
+
+    /// Zweimal offen: jedes Programm hat seine eigene Sicherung; die eines abgestürzten zweiten findet das nächste erste
+    #[test]
+    fn two_programs_never_share_a_backup() {
+        let d = std::env::temp_dir().join(format!("cnc-native-places-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let one = place(&d);
+        let two = place(&d);
+        let three = place(&d);
+        assert_eq!(one.dir, d);
+        assert_eq!((two.dir.clone(), three.dir.clone()), (d.join("window-2"), d.join("window-3")));
+        store::write_recovery(&two.dir, "two").unwrap();
+        // Fenster 2 arbeitet noch: seine Sicherung bleibt ihm
+        drop(one);
+        let again = place(&d);
+        assert_eq!(again.dir, d);
+        assert!(store::read_recovery(&d).is_none() && store::read_recovery(&two.dir).is_some());
+        // abgestürzt (Sperre weg, Sicherung liegt noch da): das nächste Programm fragt danach
+        drop((again, two));
+        let next = place(&d);
+        assert_eq!(store::read_recovery(&next.dir).map(|r| r.0).as_deref(), Some("two"));
+        drop((next, three));
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     #[test]
     fn only_real_changes_count() {

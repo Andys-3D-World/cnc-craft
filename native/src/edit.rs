@@ -1004,32 +1004,10 @@ pub fn new_id(seed: &mut u64) -> String {
         .collect()
 }
 
-/// Kopien mit neuen Kennungen; Formen einer Gruppe bekommen zusammen eine neue Gruppe
+/// Kopien wie bei „Duplizieren“ (eigene Gruppen, Generator-Läufe und Bezüge), um dx/dy versetzt
 fn copies_of(list: &[Value], seed: &mut u64, dx: f64, dy: f64) -> Vec<Value> {
-    let mut groups: Vec<(String, String)> = Vec::new();
-    let mut out: Vec<Value> = list
-        .iter()
-        .map(|s| {
-            let mut c = s.clone();
-            if let Some(o) = c.as_object_mut() {
-                o.insert("id".into(), new_id(seed).into());
-                if let Some(g) = o.get("groupId").and_then(|g| g.as_str()).map(String::from) {
-                    let ng = match groups.iter().find(|(k, _)| *k == g) {
-                        Some((_, v)) => v.clone(),
-                        None => {
-                            let v = format!("grp-{}", new_id(seed));
-                            groups.push((g, v.clone()));
-                            v
-                        }
-                    };
-                    o.insert("groupId".into(), ng.into());
-                }
-            }
-            shapes::translate_shape(&mut c, dx, dy);
-            c
-        })
-        .collect();
-    crate::patterns::recopy(list, &mut out, seed);
+    let mut out = crate::editcmd::make_copies(list, seed);
+    out.iter_mut().for_each(|c| shapes::translate_shape(c, dx, dy));
     out
 }
 
@@ -1201,6 +1179,24 @@ mod tests {
         assert_eq!(s[4]["y"], 90.0);
         assert_eq!(e.sel, [4, 5].into());
         assert_eq!(new_id(&mut 5).len(), 9);
+    }
+
+    /// Einfügen macht dasselbe wie Duplizieren: eigener Generator-Lauf, keine Merker, die zum Original gehören
+    #[test]
+    fn paste_belongs_to_nobody_else() {
+        let mut p = proj();
+        let gen = serde_json::json!({ "id": "run1", "t": "box" });
+        p.shapes_mut()[0]["gen"] = gen.clone();
+        p.shapes_mut()[0]["ngOut"] = "node".into();
+        p.shapes_mut()[0]["from3d"] = "body".into();
+        let mut e = Editor::new(7);
+        e.sel = [0].into();
+        e.copy(&p);
+        e.paste(&mut p);
+        let c = p.shapes().last().unwrap();
+        assert!(c["gen"]["t"] == "box" && c["gen"]["id"] != "run1");
+        assert!(c.get("ngOut").is_none() && c.get("from3d").is_none());
+        assert_eq!(p.shapes()[0]["gen"], gen);
     }
 
     #[test]

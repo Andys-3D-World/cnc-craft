@@ -693,6 +693,35 @@ impl App {
         }
     }
 
+    /// `CNC_NATIVE_FRAMES=200`: so viele Bilder ohne Pause zeichnen, dann melden, wie lange sie gebraucht haben, und enden.
+    /// Zusammen mit `CNC_NATIVE_SHOW` und einer Datei: wie schwer ist diese Seite mit diesem Projekt?
+    pub fn look_frames(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
+        type Seen = (Vec<f32>, Option<f32>);
+        static WANT: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+        static SEEN: std::sync::Mutex<Seen> = std::sync::Mutex::new((Vec::new(), None));
+        let want = *WANT.get_or_init(|| std::env::var("CNC_NATIVE_FRAMES").ok().and_then(|v| v.parse().ok()).unwrap_or(0));
+        if want == 0 {
+            return;
+        }
+        ctx.request_repaint();
+        let mut s = SEEN.lock().unwrap();
+        let up = crate::START.get().map_or(0.0, |t| t.elapsed().as_secs_f32() * 1000.0);
+        s.1.get_or_insert(up);
+        if let Some(c) = frame.info().cpu_usage {
+            s.0.push(c * 1000.0);
+        }
+        // die ersten Bilder (Schriften, Symbole) zählen einzeln
+        const WARM: usize = 40;
+        if s.0.len() >= want + WARM {
+            let first = s.0[..WARM].iter().copied().fold(0.0, f32::max);
+            let mut v = s.0.split_off(WARM);
+            v.sort_by(f32::total_cmp);
+            let at = |q: f32| v[((v.len() - 1) as f32 * q) as usize];
+            println!("frames: first ui {:.0} ms after start, slowest at start {first:.1} ms, then median {:.2} ms, 95 % {:.2} ms, max {:.2} ms", s.1.unwrap_or(0.0), at(0.5), at(0.95), at(1.0));
+            std::process::exit(0);
+        }
+    }
+
     /// `CNC_NATIVE_SHOT=bild.png`: nach einer Sekunde das eigene Fenster als Bild schreiben und enden (zum Ansehen ohne Maus)
     pub fn look_shot(&mut self, ctx: &egui::Context) {
         // `CNC_NATIVE_WHY`: jede Sekunde melden, wie oft gezeichnet wurde und wer es wollte (Leerlauf suchen)

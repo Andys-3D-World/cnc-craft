@@ -230,6 +230,8 @@ fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_connect(Some(Duration::from_secs(15)))
         .timeout_recv_response(Some(Duration::from_secs(30)))
+        // bleibt das Netz mitten im Herunterladen stehen, endet es mit einer Meldung
+        .timeout_per_read(Some(Duration::from_secs(60)))
         .https_only(true)
         .http_status_as_error(false)
         .user_agent("CNC-Craft")

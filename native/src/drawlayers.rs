@@ -185,10 +185,9 @@ pub fn restamp(p: &mut Project) {
 /// Nach einer Änderung: Formen, die noch auf keiner Ebene liegen, einordnen. Ersetzt der Schritt Teile (Verbinden, Text
 /// ändern, Generator neu), bleibt das Neue auf deren Ebene; sonst kommt es auf die gewählte
 pub fn settle(p: &mut Project, bed: usize, before: &[Value]) {
-    // Fräsen + Laser: was in Schritt 2 entsteht, ist für den Laser
-    if bed == p.active && p.laser_step() {
-        crate::laserstep::adopt(&mut p.beds[bed], before);
-    }
+    // Fräsen + Laser: Neues gehört zu dem, was es ersetzt; was in Schritt 2 ganz neu entsteht, ist für den Laser
+    let step2 = bed == p.active && p.laser_step();
+    crate::laserstep::settle(&mut p.beds[bed], before, step2);
     let list = of(p);
     if list.is_empty() {
         // eingefügt aus einem Projekt mit Ebenen

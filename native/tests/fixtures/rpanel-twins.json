@@ -999,7 +999,7 @@
    }
   ],
   "log": [
-   "[Toolpath] Joined 2 line(s)/arcs into 1 closed contour(s).",
+   "[Cut side] Joined 2 line(s)/arcs into 1 closed contour(s).",
    "[Toolpath] 1 open line(s)/arcs will be cut on the line – their ends do not meet to form a closed shape.",
    "[Cut side] 4 item(s): Outside (part)",
    "[Cut side] 1 item(s): Pocket",

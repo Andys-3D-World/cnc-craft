@@ -2,6 +2,21 @@
 
 ## Next version (unreleased)
 
+**Improved**
+- **Faster in several places.** Milling paths around shapes with very many short lines (traced pictures, imported outlines) are calculated 3 to 7 times faster, with exactly the same G-code. The window "Common bits", pictures engraved inside a shape, and "Slow down in curves" with long moves need much less computing time too.
+- **Texts checked in all 7 languages.** About 600 texts are corrected: spelling, wrong or half translated words, and help texts that named a button differently from the button itself. French now speaks to you the same way everywhere ("vous").
+- The watched folder is read in the background, so a slow network drive no longer makes the window (and with it Stop) wait.
+
+**Fixed**
+- **Tool change: the spindle could stay off.** If the board answered the question about its state late, the program took the spindle for switched off and carried on after the tool change or after measuring again without starting it. It now asks a second time, and without an answer it stops before anything moves. Tried with the simulated board only.
+- **"Resume job" after a lost connection.** When the connection broke during a job, the program forgot how far it had come. After connecting again it now suggests the right line. For jobs started from the SD card in the board the line is right now, too.
+- **Settings and tools are safer.** A settings file damaged by a power cut is put aside, and the settings from the last start are used; before, the program started empty and overwrote it. A change to the tool library made while the workshop sync was running is no longer lost. If the program is open twice, the two windows no longer overwrite each other's backup and libraries. A project saved after a failed write of the settings keeps its tools.
+- **Milling and laser in one job:** a laser shape stays a laser shape when its text is edited or when it is joined, split or turned into a pattern, also when a 3D body is changed; before, it could end up as a milled one.
+- **Text:** correcting the wording keeps the tool, the layer and the depth. Bent text selected together with its copy no longer loses the copy, and it can still be changed after its first letter was deleted.
+- **Insert project, copy and paste:** the steps of a 3D body point to the new shapes instead of the old ones. Pasted generator parts belong to a run of their own, like duplicated ones. The back side of a two-sided bed comes along to the right place, and is left out with a message if the bed here is not set up for two sides; before, its shapes were there but invisible.
+- **Damaged files no longer stop the program.** DXF, HPGL and STL files and G-code with impossible numbers made the program hang or crash; they are now skipped or refused with a message. Found by feeding every import with tens of thousands of deliberately broken files.
+- Watched folder: after a network drive was gone for a moment, old files are no longer reported as new. An update download that gets stuck ends with a message after a minute.
+
 ## 0.6.8 Beta
 
 **New**

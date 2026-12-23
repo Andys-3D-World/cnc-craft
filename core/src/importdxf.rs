@@ -187,6 +187,17 @@ fn ellipse_points(cx: f64, cy: f64, mvx: f64, mvy: f64, ratio: f64, t0: f64, t1:
         })
         .collect()
 }
+/// Endwinkel hinter den Anfang legen (ganze Umdrehungen dazu). Mit Grenze: Bei einem kaputten Winkel (1e300) ändert eine
+/// Umdrehung die Zahl nicht mehr, und die Schleife liefe ewig
+fn end_after(start: f64, mut end: f64) -> f64 {
+    for _ in 0..10_000 {
+        if end > start || end.is_nan() || start.is_nan() {
+            break;
+        }
+        end += PI * 2.0;
+    }
+    end
+}
 /// Wölbung zwischen zwei Punkten (ohne Startpunkt)
 fn bulge_points(p0: Pt, p1: Pt, bulge: f64, tol: f64) -> Vec<Pt> {
     if bulge.abs() < 1e-9 {
@@ -302,14 +313,25 @@ struct InBlock {
     key: String,
     layer: String,
 }
+/// So viele Teile darf eine Zeichnung mit allen eingefügten Blöcken haben. Blöcke in Blöcken und Raster vervielfachen sich:
+/// Eine kaputte Anzahl (4 Milliarden Spalten) hielte das Programm sonst für immer an
+const MAX_PARTS: usize = 3_000_000;
+
 struct Ctx<'a> {
     blocks: &'a HashMap<String, Block>,
+    /// Teile und Block-Kopien bisher (Grenze `MAX_PARTS`)
+    parts: usize,
     res: Parsed,
     origin: Origin,
 }
 
 impl Ctx<'_> {
     fn emit(&mut self, list: &[Entity], m: &Mat, depth: u32, in_block: Option<&InBlock>) -> Result<(), String> {
+        // eine leere Kopie zählt auch, sonst liefe ein Raster aus leeren Blöcken weiter ohne Ende
+        self.parts += list.len().max(1);
+        if self.parts > MAX_PARTS {
+            return Err("tooBig".into());
+        }
         if depth > 20 {
             return Ok(());
         }
@@ -369,20 +391,14 @@ impl Ctx<'_> {
             "ARC" => {
                 let (cx, cy, r) = (g(10.0), g(20.0), g(40.0));
                 let a0 = (g(50.0) * PI) / 180.0;
-                let mut a1 = (g(51.0) * PI) / 180.0;
-                while a1 <= a0 {
-                    a1 += PI * 2.0;
-                }
+                let a1 = end_after(a0, (g(51.0) * PI) / 180.0);
                 self.add_path(arc_points(cx, cy, r, a0, a1 - a0, tol), false, &m);
             }
             "ELLIPSE" => {
                 let (cx, cy) = (g(10.0), g(20.0));
                 let (mvx, mvy, ratio) = (g(11.0), g(21.0), get_num(p, 40.0, 1.0));
                 let t0 = get_num(p, 41.0, 0.0);
-                let mut t1 = get_num(p, 42.0, PI * 2.0);
-                while t1 <= t0 {
-                    t1 += PI * 2.0;
-                }
+                let t1 = end_after(t0, get_num(p, 42.0, PI * 2.0));
                 let full = (t1 - t0 - PI * 2.0).abs() < 1e-6;
                 let mut pts = ellipse_points(cx, cy, mvx, mvy, ratio, t0, t1, tol);
                 if full {
@@ -575,7 +591,8 @@ fn spline_points(p: &[Pair], tol: f64) -> Result<Option<Vec<Pt>>, String> {
     let knots = get_all(p, 40.0);
     let (xs, ys) = (get_all(p, 10.0), get_all(p, 20.0));
     let weights = get_all(p, 41.0);
-    if xs.len() < 2 || (knots.len() as f64) < xs.len() as f64 + degree + 1.0 {
+    // zu wenig Knoten für diesen Grad (kaputte Datei): Damit lässt sich die Kurve nicht rechnen
+    if xs.len() < 2 || (knots.len() as f64) < mx(xs.len() as f64 + degree + 1.0, 2.0 * degree + 2.0) {
         let (fx, fy) = (get_all(p, 11.0), get_all(p, 21.0));
         if fx.len() >= 2 {
             let pts: Vec<Pt> = fx.iter().enumerate().map(|(i, &x)| Pt { x, y: fy.get(i).copied().unwrap_or(0.0) }).collect();
@@ -729,7 +746,7 @@ pub fn parse_dxf(text: &str) -> Result<Parsed, String> {
         i += 1;
     }
     let to_mm = units_to_mm(units);
-    let mut ctx = Ctx { blocks: &blocks, res, origin: Origin::default() };
+    let mut ctx = Ctx { blocks: &blocks, parts: 0, res, origin: Origin::default() };
     ctx.emit(&entities, &scale(to_mm, to_mm), 0, None)?;
     let mut res = ctx.res;
     res.units = units;
@@ -789,5 +806,23 @@ mod tests {
             same(&c["want"], &got, name);
         }
         println!("{} DXF cases the same as dxfParse.ts", cases.len());
+    }
+
+    /// Kaputte Dateien dürfen das Programm nicht anhalten: riesiger Winkel, riesiges Raster, Blöcke in Blöcken
+    #[test]
+    fn broken_numbers_end_quickly() {
+        let file = |blocks: &str, body: &str| format!("0\nSECTION\n2\nBLOCKS\n{blocks}0\nENDSEC\n0\nSECTION\n2\nENTITIES\n{body}0\nENDSEC\n0\nEOF");
+        for a in ["1e308", "-1e308", "1e20"] {
+            assert!(parse_dxf(&file("", &format!("0\nARC\n10\n0\n20\n0\n40\n10\n50\n{a}\n51\n90\n"))).is_ok());
+            assert!(parse_dxf(&file("", &format!("0\nELLIPSE\n10\n0\n20\n0\n11\n5\n21\n0\n40\n0.5\n41\n{a}\n42\n1\n"))).is_ok());
+        }
+        let spline = "0\nSPLINE\n71\n3\n40\n0\n40\n0\n40\n1\n40\n2\n40\n3\n40\n3\n10\n0\n20\n0\n10\n4\n20\n0\n";
+        assert_eq!(parse_dxf(&file("", spline)).unwrap().skipped, [("SPLINE".to_string(), 1)]);
+        let line = "0\nBLOCK\n2\nA\n0\nLINE\n10\n0\n20\n0\n11\n5\n21\n0\n0\nENDBLK\n";
+        assert_eq!(parse_dxf(&file(line, "0\nINSERT\n2\nA\n70\n4294967296\n44\n5\n")).unwrap_err(), "tooBig");
+        assert_eq!(parse_dxf(&file("0\nBLOCK\n2\nA\n0\nENDBLK\n", "0\nINSERT\n2\nA\n70\n4294967296\n")).unwrap_err(), "tooBig");
+        // ein Raster in normaler Größe geht weiter wie bisher
+        let ok = parse_dxf(&file(line, "0\nINSERT\n2\nA\n70\n100\n71\n50\n44\n5\n45\n5\n")).unwrap();
+        assert_eq!(ok.paths.len(), 5000);
     }
 }

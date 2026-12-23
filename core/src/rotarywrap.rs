@@ -326,6 +326,9 @@ pub fn remap_axes(src: &[String], to_machine: bool) -> Vec<String> {
         .collect()
 }
 
+/// so viele Stücke hat eine Fahrt höchstens (1 Million = viele hundert Meter)
+const MAX_PARTS: f64 = 1e6;
+
 /// Punkte eines Bogens (ohne Start, mit Ende) als (x, y, Anteil 0…1); None = ungültig
 #[allow(clippy::too_many_arguments)]
 fn arc_points(sx: f64, sy: f64, tx: f64, ty: f64, cw: bool, i: Option<f64>, j: Option<f64>, r: Option<f64>, seg: f64) -> Option<Vec<[f64; 3]>> {
@@ -357,6 +360,10 @@ fn arc_points(sx: f64, sy: f64, tx: f64, ty: f64, cw: bool, i: Option<f64>, j: O
         sweep += 2.0 * std::f64::consts::PI;
     }
     let n = mx(4.0, ((sweep.abs() * rad) / seg).ceil());
+    // länger als jede Maschine (kaputte Zahl im Programm): ablehnen statt endlos rechnen
+    if n > MAX_PARTS {
+        return None;
+    }
     // (keine Zahl: die Schleife im TypeScript läuft dann gar nicht)
     let count = if n.is_nan() { 0 } else { n as usize };
     let mut out = Vec::with_capacity(count);
@@ -880,6 +887,9 @@ fn wrap_cone(src: &[String], o: &Options) -> Result<Vec<String>, WrapError> {
             vec![[tx, ty, 1.0]]
         } else {
             let n = mx(1.0, hypot2(tx - sx, ty - sy).ceil());
+            if n > MAX_PARTS {
+                return Err(("far", li + 1));
+            }
             (0..if n.is_nan() { 0 } else { n as usize })
                 .map(|k| {
                     let u = (k as f64 + 1.0) / n;
@@ -1015,4 +1025,13 @@ mod tests {
             }
         }
         println!("{} cases, {total} G-code lines the same as rotaryWrap.ts, {refused} programs refused by both", cases.len());
-    }}
+    }
+
+    /// Kaputte Zahlen im Programm: ablehnen, nicht endlos rechnen
+    #[test]
+    fn absurd_numbers_are_refused() {
+        let src: Vec<String> = ["G0 X0 Y0", "G3 X1000000000 Y0 R1000000000"].map(String::from).to_vec();
+        let o: Options = serde_json::from_str(r#"{"axis":"a","drive_dia":50,"part_dia":60}"#).or_else(|_| serde_json::from_str(r#"{"axis":"a","driveDia":50,"partDia":60}"#)).unwrap();
+        assert_eq!(wrap_gcode(&src, &o), Err(("arc", 2)));
+    }
+}

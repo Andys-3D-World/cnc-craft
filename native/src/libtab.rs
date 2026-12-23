@@ -307,6 +307,8 @@ impl LibTab {
     /// Änderung der Bibliothek k in die Datei des Probestücks
     fn keep(&mut self, k: Kind, tx: &Texts) {
         let (Some(l), Some(own)) = (&self.libs, &mut self.own) else { return };
+        // ein zweites offenes Programm kann inzwischen geschrieben haben: nur diese Bibliothek ändern, nicht alles
+        *own = Store::load();
         // Werkstatt-Sync: hier Gelöschtes als Grabstein, geänderte Reihenfolge merken (noteRemoved/noteOrder der App)
         if let Some(i) = crate::natsync::sync_index(k) {
             let now: Vec<String> = l.lib(k).items.iter().map(|x| libdata::id_of(x).to_string()).collect();

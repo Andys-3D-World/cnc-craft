@@ -420,16 +420,20 @@ impl Flow {
         Ok(Some(z))
     }
 
-    /// Zustand des G-Code-Programms ($G)
-    fn parser_state(&self) -> String {
+    /// Zustand des G-Code-Programms ($G). Bleibt die Antwort aus, einmal nachfragen; dann ist hier Schluss: Ohne sie weiß
+    /// niemand, ob die Spindel lief – der Job ginge sonst mit stehender Spindel weiter
+    fn parser_state(&self) -> R<String> {
         let (n0, _) = self.io.w.last_gc();
-        self.io.send_and_wait("$G", 3000.0, true);
-        let (n1, g) = self.io.w.last_gc();
-        if n1 != n0 {
-            g
-        } else {
-            String::new()
+        for _ in 0..2 {
+            self.bail()?;
+            self.io.send_and_wait("$G", 3000.0, true);
+            let (n1, g) = self.io.w.last_gc();
+            if n1 != n0 {
+                return Ok(g);
+            }
         }
+        self.bail()?;
+        Err(E::Fail("$G".into()))
     }
 
     /// Lage vor dem Wechsel und Programm-Zustand
@@ -438,7 +442,7 @@ impl Flow {
         self.io.fresh_status();
         self.io.fresh_status();
         let (x, y, wz) = (self.mpos(0), self.mpos(1), self.wpos(2));
-        let gc = self.parser_state();
+        let gc = self.parser_state()?;
         Ok(Start { x, y, wz, gc })
     }
 
@@ -1076,6 +1080,39 @@ mod tests {
         let want = v(&["G21", "M3 S12000", "$G", "M5", "$$", "$J=G53 G21 Z-2.000 F1500", "$J=G53 G21 Z-5.000 F1500", "M3 S12000", "G4 P2", "G1 X5 F600"]);
         assert_eq!(b.lines(), want);
         link.close_blocking();
+    }
+
+    /// Das Board antwortet nicht auf $G: einmal nachfragen, dann ist Schluss – kein M5, keine Fahrt, der Job geht nicht weiter
+    /// (vorher galt die Spindel als aus und blieb nach dem Wechsel stehen). Kommt die Antwort beim zweiten Mal, läuft es normal
+    #[test]
+    fn no_answer_about_the_spindle_stops_before_anything_moves() {
+        for late in [false, true] {
+            let (mut link, b) = setup(Box::new(|_| false));
+            run_to_change(&mut link, &["G21", "M3 S12000", "M6 T2", "G1 X5 F600"]);
+            if !late {
+                b.sim.lock().unwrap().canned = vec![("$G".into(), String::new())];
+            }
+            let (f, _) = flow(&link, &[("tcMode", 2.0), ("tcLift", 0.0)]);
+            let sh = f.sh.clone();
+            // so lange das Board gesperrt ist, antwortet es auf nichts: 0,8 s Statusfragen, 3 s das erste $G
+            let busy = late.then(|| b.sim.lock().unwrap());
+            let h = spawn(f, |f| f.run("plate", None, None));
+            if late {
+                std::thread::sleep(Duration::from_millis(4600));
+                drop(busy);
+                wait_for(&sh, "waitPlate", &h);
+                assert_eq!(sh.lock().spindle, "M3 S12000");
+                link.stop().unwrap();
+                join(h);
+            } else {
+                drop(busy);
+                join(h);
+                assert_eq!(b.lines(), v(&["G21", "M3 S12000", "$G", "$G"]));
+                let (why, stop) = sh.lock().abort_req.clone().unwrap();
+                assert!(why.contains("$G") && stop, "{why}");
+            }
+            link.close_blocking();
+        }
     }
 
     /// Stopp mitten im Wechsel (wartet auf die Platte): Halt, Reset – und danach geht nichts mehr hinaus, auch kein Klick

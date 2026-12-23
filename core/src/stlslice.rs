@@ -185,7 +185,11 @@ fn parse_ascii(b: &[u8]) -> Mesh {
     finish_mesh(values[..usable].iter().map(|&v| v as f32).collect())
 }
 
-fn finish_mesh(positions: Vec<f32>) -> Mesh {
+fn finish_mesh(mut positions: Vec<f32>) -> Mesh {
+    // Dreiecke mit einer Ecke im Unendlichen (kaputte Datei) weglassen: Damit gibt es weder Größe noch Schnitt
+    if positions.iter().any(|v| !v.is_finite()) {
+        positions = positions.chunks_exact(9).filter(|t| t.iter().all(|v| v.is_finite())).flatten().copied().collect();
+    }
     let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
     let mut i = 0;
     while i + 2 < positions.len() {
@@ -962,5 +966,17 @@ mod tests {
             }
         }
         println!("{} STL cases, {loops} loops the same as stlMesh.ts", cases.len());
+    }
+
+    /// Ein Dreieck mit einer Ecke im Unendlichen fällt weg, die übrigen bleiben
+    #[test]
+    fn triangles_without_a_place_are_left_out() {
+        let tri = |a: &str| format!("facet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 10 0 0\nvertex 0 10 {a}\nendloop\nendfacet\n");
+        let m = read_stl(format!("solid x\n{}{}{}endsolid", tri("0"), tri("1e400"), tri("5")).as_bytes()).unwrap();
+        assert_eq!((m.positions.len(), m.max), (18, [10.0, 10.0, 5.0]));
+        let w = weld_mesh(&m);
+        let v = view_coords(&w, "top").unwrap();
+        slab_index(&w, &v);
+        assert!(read_stl(format!("solid x\n{}endsolid", tri("1e400")).as_bytes()).is_err());
     }
 }

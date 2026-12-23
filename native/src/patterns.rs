@@ -26,8 +26,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 pub const ARR: &str = "arr";
 /// Felder, die eine Formel tragen können
 const FIELDS: [&str; 8] = ["cols", "rows", "gapX", "gapY", "count", "total", "cx", "cy"];
-/// steht nur am Original: Maße, Bedingungen, Formeln, Verknüpfung, Generator
-const SOURCE_ONLY: [&str; 10] = ["fx", "cons", "gcons", "dims", "lineDims", "link", "linkFrame", "gen", "ngOut", "from3d"];
+/// steht nur am Original: Maße, Bedingungen, Formeln, Verknüpfung, Generator, Schritte eines 3D-Körpers
+const SOURCE_ONLY: [&str; 11] = ["fx", "cons", "gcons", "dims", "lineDims", "link", "linkFrame", "gen", "ngOut", "from3d", "feat3d"];
 /// zählt beim Vergleich Kopie ↔ Original nicht
 const IDS: [&str; 7] = ["id", "groupId", ARR, "drawLayer", "dlHidden", "dlLocked", "dlOff"];
 /// so genau muss eine Kopie passen (Welt-Pixel)

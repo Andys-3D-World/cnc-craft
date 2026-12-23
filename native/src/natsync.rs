@@ -253,6 +253,8 @@ pub struct SyncState {
     pub open: bool,
     name_edit: String,
     job: Option<(std::thread::JoinHandle<Outcome>, bool)>,
+    /// der Stand, mit dem `job` rechnet
+    sent: Vec<(String, String)>,
     last_error: String,
     last_try: Option<Instant>,
     started: Option<Instant>,
@@ -327,18 +329,8 @@ impl App {
             return;
         }
         self.sync.last_try = Some(Instant::now());
-        let tx = &self.tx;
-        let Some((libs, own)) = self.lib.parts(tx) else { return };
-        let dev = device_id(own);
-        let meta = load_meta(own);
-        let docs: Vec<(String, String)> = SYNC_KINDS
-            .iter()
-            .map(|k| {
-                let kind = k.id().to_string();
-                let doc = local_doc(&libs.lib(*k).items, &meta[kind.as_str()], &dev);
-                (kind, doc)
-            })
-            .collect();
+        let Some((docs, dev)) = self.sync_docs() else { return };
+        self.sync.sent = docs.clone();
         let folder = PathBuf::from(&c.folder);
         let name = c.name.clone();
         let h = std::thread::spawn(move || -> Outcome {
@@ -353,8 +345,29 @@ impl App {
         self.sync.job = Some((h, manual));
     }
 
+    /// Stand der Bibliotheken für den Abgleich: (Art, Text) und die Kennung dieses Geräts
+    fn sync_docs(&mut self) -> Option<(Vec<(String, String)>, String)> {
+        let (libs, own) = self.lib.parts(&self.tx)?;
+        let dev = device_id(own);
+        let meta = load_meta(own);
+        let docs = SYNC_KINDS
+            .iter()
+            .map(|k| {
+                let kind = k.id().to_string();
+                let doc = local_doc(&libs.lib(*k).items, &meta[kind.as_str()], &dev);
+                (kind, doc)
+            })
+            .collect();
+        Some((docs, dev))
+    }
+
     /// Ergebnis übernehmen (zweiter Teil von do_sync)
     fn sync_finish(&mut self, res: Outcome, manual: bool) {
+        // während des Abgleichs hier geändert: das Ergebnis kennt die Änderung nicht und würde sie löschen – noch einmal
+        let sent = std::mem::take(&mut self.sync.sent);
+        if res.is_ok() && self.sync_docs().is_some_and(|(now, _)| now != sent) {
+            return self.sync_now(manual);
+        }
         let tx = &self.tx;
         let results = match res {
             Ok(r) => r,
@@ -646,6 +659,34 @@ mod tests {
         // Sicherung neben der eigenen Datei
         let p = crate::libsync::write_backup(&d, "{\"x\":1}", 1767600249).unwrap();
         assert!(p.starts_with(d.join("backups")));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Während der Ordner abgeglichen wird, ändert jemand hier ein Werkzeug: Das alte Ergebnis darf es nicht zurücksetzen
+    #[test]
+    fn a_change_during_the_sync_is_kept() {
+        let mut t = crate::slots::tests::app();
+        let d = tmp("during");
+        let app = &mut t.app;
+        app.sync_set(|c| (c.folder, c.enabled) = (d.display().to_string(), true));
+        app.sync_now(true);
+        assert!(app.sync.busy());
+        let feed = |app: &mut App| app.lib.parts(&app.tx).unwrap().0.lib(Kind::Tools).items[0]["feedrate"].as_f64();
+        {
+            let (libs, _) = app.lib.parts(&app.tx).unwrap();
+            let id = crate::libdata::id_of(&libs.lib(Kind::Tools).items[0]).to_string();
+            libs.update(Kind::Tools, &id, &json!({ "feedrate": 4321 }));
+        }
+        let (h, manual) = app.sync.job.take().unwrap();
+        let res = h.join().unwrap();
+        app.sync_finish(res, manual);
+        assert_eq!(feed(app), Some(4321.0));
+        // es läuft gleich noch einmal – jetzt mit der Änderung
+        let (h, manual) = app.sync.job.take().expect("once more");
+        let res = h.join().unwrap();
+        app.sync_finish(res, manual);
+        assert!(!app.sync.busy() && app.sync.last_error.is_empty());
+        assert_eq!(feed(app), Some(4321.0));
         let _ = std::fs::remove_dir_all(&d);
     }
 

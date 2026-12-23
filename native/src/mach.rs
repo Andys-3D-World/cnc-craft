@@ -531,7 +531,11 @@ impl Link {
         self.watch = Arc::new(Watch::default());
         self.tool_on.set(false);
         (self.mpos, self.wpos, self.feed, self.spindle, self.firmware, self.alarm, self.last_status) = (None, None, None, None, None, None, None);
-        (self.read, self.last_done, self.ext) = (None, None, Value::Null);
+        (self.read, self.ext) = (None, Value::Null);
+        // wo ein Job abbrach, bleibt bekannt (die Verbindung riss ab, jetzt geht es weiter)
+        if !self.last_aborted {
+            self.last_done = None;
+        }
         self.ov = [100.0; 3];
         self.settings.clear();
         self.home.set(Home::Unknown);
@@ -929,7 +933,13 @@ impl Link {
                     self.ext_job.set(false);
                     self.read = None;
                     self.conn = None;
-                    let card = self.job.take().is_some_and(|j| j.card);
+                    let job = self.job.take();
+                    let card = job.as_ref().is_some_and(|j| j.card);
+                    // so weit kam unser Job: „Job fortsetzen“ schlägt nach dem Verbinden diese Stelle vor
+                    if let Some(j) = job.filter(|j| !j.card && !j.found && !self.checking) {
+                        self.last_done = Some((j.acked, j.total));
+                        self.last_aborted = true;
+                    }
                     self.state.clear();
                     out.push(tx.tv("m.lost", &[("e", self.target.clone())]));
                     // die Karte steckt im Board: es arbeitet ohne uns weiter
@@ -1626,6 +1636,34 @@ mod tests {
         assert_eq!(lost(false).len(), 1);
         let out = lost(true);
         assert_eq!((out.len(), out[1].clone()), (2, tx.t("nat.lostInJob")));
+    }
+
+    /// … und „Job fortsetzen“ kennt danach die Zeile, auch wenn wieder verbunden ist
+    #[test]
+    fn after_a_lost_connection_the_line_is_known() {
+        let tx = Texts::new("en");
+        let run = |progress: &str, checking: bool| {
+            let mut l = Link::default();
+            let emit = l.emitter(Arc::new(|| {}));
+            l.checking = checking;
+            emit("machine-job-progress", progress.into());
+            emit("machine-disconnected", "{}".into());
+            l.poll(&tx);
+            let _ = l.fresh(Arc::new(|| {}));
+            (l.last_done, l.last_aborted, l.finished)
+        };
+        assert_eq!(run(r#"{"acked":5,"total":10,"paused":false}"#, false), (Some((5, 10)), true, 0));
+        // Prüf-Lauf und Karte: das Board arbeitet nicht (mehr) von hier aus
+        assert_eq!(run(r#"{"acked":5,"total":10,"paused":false}"#, true), (None, false, 0));
+        assert_eq!(run(r#"{"acked":5,"total":10,"paused":false,"card":"run"}"#, false), (None, false, 0));
+        // ein normal beendeter Job ist nach dem Verbinden vergessen
+        let mut l = Link::default();
+        let emit = l.emitter(Arc::new(|| {}));
+        emit("machine-job-done", r#"{"acked":10,"total":10,"errors":0,"aborted":false}"#.into());
+        l.poll(&tx);
+        assert!(l.last_done.is_some());
+        let _ = l.fresh(Arc::new(|| {}));
+        assert!(l.last_done.is_none());
     }
 
     #[test]

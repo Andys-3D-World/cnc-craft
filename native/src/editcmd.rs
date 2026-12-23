@@ -1071,6 +1071,9 @@ pub fn make_copies(source: &[Value], seed: &mut u64) -> Vec<Value> {
             }
         }
     }
+    // Schritte eines 3D-Körpers gehören zu den Kopien, sonst stünde der Körper der Vorlage doppelt da
+    let to = |id: &str| map.iter().find(|(a, _)| a.as_str() == Some(id)).and_then(|(_, b)| b.as_str()).map(String::from);
+    crate::bodywin::rebind(&mut out, &to, &mut || new_id(seed));
     crate::patterns::recopy(source, &mut out, seed);
     out
 }

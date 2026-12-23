@@ -421,6 +421,21 @@ pub fn font_combo(ui: &mut egui::Ui, tx: &Texts, id: &str, font: &mut String) ->
     picked
 }
 
+/// Was ein geänderter Text vom alten behält: Werkzeug, Ebene, Tiefe und die übrigen Einstellungen seines ersten Buchstabens
+const KEEP: [&str; 13] =
+    ["toolId", "laserLayerId", "laserOverride", "plasmaCutId", "millingDepth", "source", "tabN", "tabLen", "tabH", "skinH", "skinCut", "skinFeed", "millStart"];
+
+fn keep_settings(old: Option<&serde_json::Value>, new: &mut [serde_json::Value]) {
+    let Some(old) = old else { return };
+    for s in new.iter_mut() {
+        for k in KEEP {
+            if let Some(v) = old.get(k) {
+                s[k] = v.clone();
+            }
+        }
+    }
+}
+
 impl App {
     /// Klick mit dem Text-Werkzeug (Welt-Pixel): Fenster für einen neuen Text
     pub(crate) fn text_click(&mut self, at: [f64; 2]) {
@@ -435,13 +450,14 @@ impl App {
     /// Fenster zeigen; „Einfügen“ = ein Rückgängig-Schritt (beim Bearbeiten alte Formen weg, neue dazu)
     pub(crate) fn text_ui(&mut self, ctx: &egui::Context) {
         let Some(d) = self.text.ui(ctx, &self.tx) else { return };
-        let shapes = textshape::text_shapes(&d.p, &d.traced, d.at[0], d.at[1], d.mode.as_deref(), &mut self.ed.seed);
+        let mut shapes = textshape::text_shapes(&d.p, &d.traced, d.at[0], d.at[1], d.mode.as_deref(), &mut self.ed.seed);
         let remove: BTreeSet<usize> =
             self.project.shapes().iter().enumerate().filter(|(_, s)| s.get("id").and_then(|v| v.as_str()).is_some_and(|id| d.replace.iter().any(|r| r == id))).map(|(i, _)| i).collect();
         // ohne Linien (leerer Text) bleibt alles, wie es war
         if shapes.is_empty() {
             return;
         }
+        keep_settings(remove.first().map(|&i| &self.project.shapes()[i]), &mut shapes);
         self.ed.replace(&mut self.project, &remove, shapes);
         self.refresh(false);
     }
@@ -498,6 +514,18 @@ mod tests {
         assert_eq!(ids.len(), again.shapes().len() - 1);
         assert!((at[0] - 40.0).abs() < 1e-9 && (at[1] - 60.0).abs() < 1e-9, "{at:?}");
         assert_eq!(mode.as_deref(), Some("on-line"));
+    }
+
+    /// Ein Tippfehler wird verbessert: Werkzeug, Ebene und Tiefe bleiben
+    #[test]
+    fn an_edited_text_keeps_its_tool() {
+        let old = serde_json::json!({ "id": "a", "toolId": "t7", "laserLayerId": "L2", "millingDepth": -4.5, "x": 9 });
+        let mut new = vec![serde_json::json!({ "id": "n1", "millingDepth": -2, "x": 1 }), serde_json::json!({ "id": "n2" })];
+        keep_settings(Some(&old), &mut new);
+        for s in &new {
+            assert_eq!((&s["toolId"], &s["laserLayerId"], &s["millingDepth"]), (&old["toolId"], &old["laserLayerId"], &old["millingDepth"]));
+        }
+        assert!(new[0]["id"] == "n1" && new[0]["x"] == 1);
     }
 
     #[test]

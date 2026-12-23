@@ -17,6 +17,14 @@ const MAX_BYTES: u64 = 32 * 1024 * 1024;
 /// zählt jedes Schreiben (projlib.rs liest die Bibliothek danach neu)
 static REV: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
+/// beim Start unlesbar: wohin die beschädigte Datei kam (für die Meldung in der Konsole)
+static NOTICE: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+
+/// Wurde beim Start eine beschädigte Einstellungsdatei beiseite gelegt? (einmal)
+pub fn damaged() -> Option<PathBuf> {
+    NOTICE.lock().ok()?.take()
+}
+
 /// Nummer des letzten Schreibens in diesem Programmlauf
 pub fn rev() -> u64 {
     REV.load(std::sync::atomic::Ordering::Relaxed)
@@ -49,6 +57,9 @@ impl Store {
                 return s.clone();
             }
         }
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| Self::rescue(&p));
+        let key = crate::settings::stamp(Some(&p));
         let s = Self::read(p);
         if let Ok(mut m) = LAST.lock() {
             *m = Some((key, s.clone()));
@@ -56,14 +67,45 @@ impl Store {
         s
     }
 
+    /// Einmal beim Start: eine lesbare Datei als „letzter guter Stand“ daneben legen. Ist sie unlesbar (Stromausfall beim
+    /// Schreiben), kommt sie zur Seite und der letzte gute Stand gilt – sonst finge alles leer an und das nächste Speichern
+    /// überschriebe Werkzeuge und Einstellungen
+    fn rescue(p: &std::path::Path) {
+        if !p.exists() {
+            return;
+        }
+        let good = p.with_extension("last-good.json");
+        if Self::text_of(p).is_some() {
+            // erst fertig schreiben, dann ersetzen: auch diese Datei ist nie halb
+            let tmp = p.with_extension("last-good.tmp");
+            if std::fs::copy(p, &tmp).is_ok() {
+                let _ = std::fs::rename(&tmp, &good);
+            }
+            return;
+        }
+        let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        let aside = p.with_extension(format!("damaged-{secs}.json"));
+        // geht das Umbenennen nicht, bleibt alles, wie es ist
+        if std::fs::rename(p, &aside).is_err() {
+            return;
+        }
+        if Self::text_of(&good).is_some() {
+            let _ = std::fs::copy(&good, p);
+        }
+        if let Ok(mut n) = NOTICE.lock() {
+            *n = Some(aside);
+        }
+    }
+
+    /// Inhalt, wenn die Datei lesbar und eine von uns ist
+    fn text_of(p: &std::path::Path) -> Option<BTreeMap<String, String>> {
+        std::fs::metadata(p).ok().filter(|m| m.len() <= MAX_BYTES)?;
+        Self::parse(&std::fs::read_to_string(p).ok()?)
+    }
+
     /// Fehlt die Datei oder ist sie kaputt: leer (dann gelten die Werte der App)
     pub fn read(path: PathBuf) -> Self {
-        let data = std::fs::metadata(&path)
-            .ok()
-            .filter(|m| m.len() <= MAX_BYTES)
-            .and_then(|_| std::fs::read_to_string(&path).ok())
-            .and_then(|t| Self::parse(&t))
-            .unwrap_or_default();
+        let data = Self::text_of(&path).unwrap_or_default();
         Store { data, path: Some(path) }
     }
 
@@ -141,6 +183,31 @@ mod tests {
         assert_eq!(Store::read(p.clone()).get("a"), None);
         std::fs::write(&p, "{").unwrap();
         assert_eq!(Store::read(p.clone()).entries().count(), 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_damaged_file_is_kept_and_the_last_good_one_used() {
+        let dir = std::env::temp_dir().join(format!("cnc-native-rescue-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join(FILE);
+        let mut s = Store::at(p.clone());
+        s.set("a", "1".into());
+        s.save().unwrap();
+        // start with a good file, then the power fails while writing
+        Store::rescue(&p);
+        std::fs::write(&p, vec![0u8; 300]).unwrap();
+        Store::rescue(&p);
+        assert_eq!(Store::read(p.clone()).get("a"), Some("1"));
+        let names = || std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().into_string().unwrap()).filter(|n| n.contains("damaged")).collect::<Vec<_>>();
+        assert_eq!(names().len(), 1);
+        assert_eq!(std::fs::read(dir.join(&names()[0])).unwrap(), vec![0u8; 300]);
+        assert!(damaged().is_some_and(|d| d.parent() == Some(dir.as_path())) && damaged().is_none());
+        // nothing there yet: nothing to do
+        let none = dir.join("none.json");
+        Store::rescue(&none);
+        assert!(!none.exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

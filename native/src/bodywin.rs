@@ -170,10 +170,35 @@ pub fn release_sketch(shapes: &mut [Value]) {
     }
     for s in shapes.iter_mut() {
         let id = s.get("id").map(|v| v.to_string()).unwrap_or_default();
-        if truthy(s.get("noMill")) && !used.contains(&id) {
+        // Teile für den Laser tragen denselben Merker, gehören aber zu keinem Körper
+        if truthy(s.get("noMill")) && !used.contains(&id) && !crate::laserstep::flag(s) {
             if let Some(o) = s.as_object_mut() {
                 o.remove("noMill");
             }
+        }
+    }
+}
+
+/// Kopierte oder eingefügte Formen: Ihre Schritte zeigen auf die neuen Kennungen (`map`: alt → neu), nicht mehr auf die
+/// Vorlage. Was nicht mitkam, fällt aus dem Schritt; ein Schritt ohne Form fällt weg
+pub fn rebind(copies: &mut [Value], map: &dyn Fn(&str) -> Option<String>, nid: &mut dyn FnMut() -> String) {
+    for s in copies.iter_mut() {
+        let Some(list) = s.get("feat3d").and_then(Value::as_array) else { continue };
+        let new: Vec<Value> = list
+            .iter()
+            .filter_map(|f| {
+                let ids: Vec<Value> = f.get("profile")?.as_array()?.iter().filter_map(|id| map(id.as_str()?)).map(Value::from).collect();
+                let mut f = f.clone();
+                f["id"] = format!("f-{}", nid()).into();
+                f["profile"] = Value::Array(ids);
+                (!f["profile"].as_array()?.is_empty()).then_some(f)
+            })
+            .collect();
+        let Some(o) = s.as_object_mut() else { continue };
+        if new.is_empty() {
+            o.shift_remove("feat3d");
+        } else {
+            o.insert("feat3d".into(), Value::Array(new));
         }
     }
 }
@@ -722,6 +747,14 @@ mod twins {
             let stl = (!tris.is_empty()).then(|| base64::engine::general_purpose::STANDARD.encode(shellout::stl(&tris, "CNC Craft STL")));
             assert_eq!(json!(stl), c["stl"], "{name}: stl");
         }
+    }
+
+    /// Teile für den Laser tragen auch „nicht fräsen“ und behalten es, wenn ein Körper seine Skizze freigibt
+    #[test]
+    fn laser_parts_stay_laser_parts() {
+        let mut l = vec![json!({ "id": "sketch", "noMill": true }), json!({ "id": "laser", "noMill": true, "laserPart": true })];
+        release_sketch(&mut l);
+        assert_eq!(l, [json!({ "id": "sketch" }), json!({ "id": "laser", "noMill": true, "laserPart": true })]);
     }
 
     #[test]

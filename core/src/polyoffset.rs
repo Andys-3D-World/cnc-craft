@@ -49,10 +49,48 @@ pub fn point_in_poly(px: f64, py: f64, poly: &[P]) -> bool {
 /// `arc_tol`: größte Abweichung der Bögen in mm (im TypeScript 0,01, wenn nichts angegeben ist).
 /// Antwort: Konturen, gegen den Uhrzeigersinn; keine, wenn das Werkzeug zu dick für die Form ist.
 pub fn offset_polygon(polygon: &[P], d: f64, arc_tol: f64) -> Vec<Vec<P>> {
+    if let Some(res) = slow_known(polygon, d, arc_tol) {
+        return res;
+    }
     let res = offset_once(polygon, d, arc_tol);
     if !res.is_empty() || d.abs() < 1e-9 {
         return res;
     }
+    let res = offset_again(polygon, d, arc_tol);
+    slow_keep(polygon, d, arc_tol, &res);
+    res
+}
+
+/// Die seltenen Konturen, die sich beim ersten Versuch nicht schließen, kosten bei tausend Ecken eine halbe Sekunde. Der G-Code
+/// wird für dieselbe Zeichnung aber mehrmals gerechnet (Zeit, Simulation, „Zur Maschine“): Die letzten solchen Ergebnisse bleiben
+struct Slow {
+    pts: Vec<P>,
+    d: f64,
+    tol: f64,
+    res: Vec<Vec<P>>,
+}
+static SLOW: std::sync::Mutex<std::collections::VecDeque<Slow>> = std::sync::Mutex::new(std::collections::VecDeque::new());
+const SLOW_MAX: usize = 200;
+
+fn slow_known(pts: &[P], d: f64, tol: f64) -> Option<Vec<Vec<P>>> {
+    let same = |a: f64, b: f64| a.to_bits() == b.to_bits();
+    let l = SLOW.lock().unwrap_or_else(|e| e.into_inner());
+    let hit = l.iter().find(|s| s.pts.len() == pts.len() && same(s.d, d) && same(s.tol, tol) && s.pts.iter().zip(pts).all(|(a, b)| same(a[0], b[0]) && same(a[1], b[1])))?;
+    Some(hit.res.clone())
+}
+fn slow_keep(pts: &[P], d: f64, tol: f64, res: &[Vec<P>]) {
+    // kleine Konturen sind sofort neu gerechnet, riesige kosten Speicher
+    if !(200..=50_000).contains(&pts.len()) {
+        return;
+    }
+    let mut l = SLOW.lock().unwrap_or_else(|e| e.into_inner());
+    if l.len() >= SLOW_MAX {
+        l.pop_front();
+    }
+    l.push_back(Slow { pts: pts.to_vec(), d, tol, res: res.to_vec() });
+}
+
+fn offset_again(polygon: &[P], d: f64, arc_tol: f64) -> Vec<Vec<P>> {
     // Sonderfall: liegt ein Kreuzungspunkt genau auf einem Streckenende, wird er übersehen und die Kontur
     // schließt sich nicht. Mit winzig anderem Abstand nochmal.
     for f in [1.0 + 1e-6, 1.0 - 1e-6] {
@@ -485,19 +523,101 @@ fn seg_intersect(a: P, b: P, c: P, d: P) -> Option<(f64, f64, P)> {
     Some((t, u, [a[0] + t * rx, a[1] + t * ry]))
 }
 
+/// Anfangspunkte der Stücke in einem Raster mit Zellen etwas größer als `tol`: Alles, was höchstens `tol` entfernt
+/// beginnt, liegt in einer der neun Zellen rundum
+struct StartGrid {
+    cells: HashMap<(i64, i64), Vec<usize>>,
+    size: f64,
+}
+impl StartGrid {
+    fn new(pieces: &[Piece], tol: f64) -> Self {
+        let mut g = StartGrid { cells: HashMap::new(), size: tol * 1.01 };
+        for (i, pc) in pieces.iter().enumerate() {
+            g.cells.entry(g.key(pc.a)).or_default().push(i);
+        }
+        g
+    }
+    fn key(&self, p: P) -> (i64, i64) {
+        ((p[0] / self.size).floor() as i64, (p[1] / self.size).floor() as i64)
+    }
+    /// Alle Stücke, die höchstens `tol` von `p` entfernt beginnen, mit ihrem Abstand (in beliebiger Reihenfolge)
+    fn near(&self, pieces: &[Piece], p: P, tol: f64, mut each: impl FnMut(usize, f64)) {
+        let (kx, ky) = self.key(p);
+        for x in kx.saturating_sub(1)..=kx.saturating_add(1) {
+            for y in ky.saturating_sub(1)..=ky.saturating_add(1) {
+                for &k in self.cells.get(&(x, y)).map_or(&[][..], Vec::as_slice) {
+                    let dd = hypot2(pieces[k].a[0] - p[0], pieces[k].a[1] - p[1]);
+                    if dd <= tol {
+                        each(k, dd);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Von welchen Stücken aus kann ein Weg überhaupt wieder am eigenen Anfang ankommen? Weitergehen darf er höchstens an ein
+/// Stück, das am selben Punkt beginnt oder höchstens tol entfernt. Was keinen Vorgänger oder keinen Nachfolger hat, liegt auf
+/// keinem Rundweg; es fällt weg, danach das nächste usw. Übrig bleibt mindestens jedes Stück, das auf einem Rundweg liegt.
+fn on_a_loop(pieces: &[Piece], by_start: &[Vec<usize>], grid: Option<&StartGrid>, tol: f64) -> Vec<bool> {
+    let n = pieces.len();
+    let mut next: Vec<Vec<usize>> = vec![vec![]; n];
+    let mut prev: Vec<Vec<usize>> = vec![vec![]; n];
+    for (i, pc) in pieces.iter().enumerate() {
+        next[i].extend(&by_start[pc.b_id]);
+        if let Some(g) = grid {
+            g.near(pieces, pc.b, tol, |k, _| {
+                if pieces[k].a_id != pc.b_id {
+                    next[i].push(k);
+                }
+            });
+        }
+        for &k in &next[i] {
+            prev[k].push(i);
+        }
+    }
+    let (mut outs, mut ins): (Vec<usize>, Vec<usize>) = (next.iter().map(Vec::len).collect(), prev.iter().map(Vec::len).collect());
+    let mut keep = vec![true; n];
+    let mut gone: Vec<usize> = (0..n).filter(|&i| outs[i] == 0 || ins[i] == 0).collect();
+    while let Some(i) = gone.pop() {
+        if !std::mem::replace(&mut keep[i], false) {
+            continue;
+        }
+        for &k in &next[i] {
+            ins[k] -= 1;
+            if ins[k] == 0 {
+                gone.push(k);
+            }
+        }
+        for &k in &prev[i] {
+            outs[k] -= 1;
+            if outs[k] == 0 {
+                gone.push(k);
+            }
+        }
+    }
+    keep
+}
+
 /// Behaltene Stücke wieder zu geschlossenen Konturen verbinden.
 /// tol: liegen zwei Kreuzungspunkte fast aufeinander, fällt das winzige Stück dazwischen weg – dann darf am
 /// nächsten Stück weitergemacht werden, das höchstens tol entfernt beginnt.
 fn chain_pieces(pieces: &[Piece], tol: f64) -> Vec<Vec<P>> {
-    let mut by_start: HashMap<usize, Vec<usize>> = HashMap::new();
+    let ids = pieces.iter().map(|p| p.a_id.max(p.b_id) + 1).max().unwrap_or(0);
+    let mut by_start: Vec<Vec<usize>> = vec![vec![]; ids];
     for (i, pc) in pieces.iter().enumerate() {
-        by_start.entry(pc.a_id).or_default().push(i);
+        by_start[pc.a_id].push(i);
     }
+    // erst bauen, wenn ein Weg wirklich in einer Sackgasse endet
+    let mut grid: Option<StartGrid> = None;
+    let mut may_close: Option<Vec<bool>> = None;
     let mut used = vec![false; pieces.len()];
     let mut loops: Vec<Vec<P>> = Vec::new();
 
     for s in 0..pieces.len() {
-        if used[s] {
+        // Ein gescheiterter Weg ändert nichts (seine Stücke werden wieder frei). Darum darf ein Start, der sicher scheitert, entfallen:
+        // Bei einer Kontur mit Lücke liefe sonst jedes der tausend Stücke denselben Weg bis zur Lücke
+        if used[s] || may_close.as_ref().is_some_and(|m| !m[s]) {
             continue;
         }
         let start_id = pieces[s].a_id;
@@ -517,27 +637,26 @@ fn chain_pieces(pieces: &[Piece], tol: f64) -> Vec<Vec<P>> {
                     ok = true;
                     break;
                 }
-                let mut next: Vec<usize> = by_start.get(&end_id).map(|n| n.iter().copied().filter(|&k| !used[k]).collect()).unwrap_or_default();
-                if next.is_empty() && tol > 0.0 {
+                let mut free = by_start[end_id].iter().copied().filter(|&k| !used[k]);
+                let mut next = free.next();
+                let others: Vec<usize> = free.collect();
+                if next.is_none() && tol > 0.0 {
                     if walk.len() > 2 && hypot2(end_p[0] - pieces[s].a[0], end_p[1] - pieces[s].a[1]) <= tol {
                         ok = true;
                         break;
                     }
+                    // das nächste freie Stück; bei gleichem Abstand das mit der größten Nummer
                     let mut best = tol;
-                    for k in 0..pieces.len() {
-                        if used[k] {
-                            continue;
-                        }
-                        let dd = hypot2(pieces[k].a[0] - end_p[0], pieces[k].a[1] - end_p[1]);
-                        if dd <= best {
+                    grid.get_or_insert_with(|| StartGrid::new(pieces, tol)).near(pieces, end_p, tol, |k, dd| {
+                        if !used[k] && (dd < best || (dd == best && next.is_none_or(|n| k > n))) {
                             best = dd;
-                            next = vec![k];
+                            next = Some(k);
                         }
-                    }
+                    });
                 }
-                if !next.is_empty() {
-                    cur = Some(next.remove(0));
-                    alts = next;
+                if next.is_some() {
+                    cur = next;
+                    alts = others;
                     continue;
                 }
             }
@@ -565,6 +684,12 @@ fn chain_pieces(pieces: &[Piece], tol: f64) -> Vec<Vec<P>> {
             // gescheiterter Weg: seine Stücke bleiben für die anderen Konturen frei (als Start wird jedes Stück nur einmal versucht)
             for (c, _) in &walk {
                 used[*c] = false;
+            }
+            if may_close.is_none() {
+                if tol > 0.0 && grid.is_none() {
+                    grid = Some(StartGrid::new(pieces, tol));
+                }
+                may_close = Some(on_a_loop(pieces, &by_start, grid.as_ref(), tol));
             }
         }
     }
@@ -709,6 +834,151 @@ mod tests {
     }
 
     /// Der Suchkasten ist nur verkleinert: dieselbe Antwort wie der Vergleich mit jeder Strecke
+    /// So stand das Ketten vorher da: jeder Start läuft seinen Weg, und die nächsten Stücke sucht eine Schleife über alle
+    fn chain_plain(pieces: &[Piece], tol: f64) -> Vec<Vec<P>> {
+        let mut by_start: HashMap<usize, Vec<usize>> = HashMap::new();
+        for (i, pc) in pieces.iter().enumerate() {
+            by_start.entry(pc.a_id).or_default().push(i);
+        }
+        let mut used = vec![false; pieces.len()];
+        let mut loops: Vec<Vec<P>> = Vec::new();
+
+        for s in 0..pieces.len() {
+            if used[s] {
+                continue;
+            }
+            let start_id = pieces[s].a_id;
+            // Weg als Stapel: (Stück, andere Stücke, die am selben Punkt weitergingen). Endet ein Weg in einer Sackgasse,
+            // geht es zurück zur letzten Gabelung (Kreuzungspunkt mit mehreren Stücken) und dort den anderen Weg entlang
+            let mut walk: Vec<(usize, Vec<usize>)> = Vec::new();
+            let mut cur: Option<usize> = Some(s);
+            let mut alts: Vec<usize> = Vec::new();
+            let mut back = 0;
+            let mut ok = false;
+            loop {
+                if let Some(c) = cur.filter(|&c| !used[c]) {
+                    used[c] = true;
+                    walk.push((c, std::mem::take(&mut alts)));
+                    let (end_id, end_p) = (pieces[c].b_id, pieces[c].b);
+                    if end_id == start_id {
+                        ok = true;
+                        break;
+                    }
+                    let mut next: Vec<usize> = by_start.get(&end_id).map(|n| n.iter().copied().filter(|&k| !used[k]).collect()).unwrap_or_default();
+                    if next.is_empty() && tol > 0.0 {
+                        if walk.len() > 2 && hypot2(end_p[0] - pieces[s].a[0], end_p[1] - pieces[s].a[1]) <= tol {
+                            ok = true;
+                            break;
+                        }
+                        let mut best = tol;
+                        for k in 0..pieces.len() {
+                            if used[k] {
+                                continue;
+                            }
+                            let dd = hypot2(pieces[k].a[0] - end_p[0], pieces[k].a[1] - end_p[1]);
+                            if dd <= best {
+                                best = dd;
+                                next = vec![k];
+                            }
+                        }
+                    }
+                    if !next.is_empty() {
+                        cur = Some(next.remove(0));
+                        alts = next;
+                        continue;
+                    }
+                }
+                // Sackgasse: zurück bis zu einer Gabelung mit einem noch freien anderen Stück (höchstens 64-mal je Kontur)
+                let mut resumed = false;
+                while back < 64 && walk.len() > 1 {
+                    let (c, mut other) = walk.pop().unwrap_or((s, Vec::new()));
+                    used[c] = false;
+                    other.retain(|&k| !used[k]);
+                    if !other.is_empty() {
+                        cur = Some(other.remove(0));
+                        alts = other;
+                        back += 1;
+                        resumed = true;
+                        break;
+                    }
+                }
+                if !resumed {
+                    break;
+                }
+            }
+            if ok {
+                loops.push(clean_polygon(&walk.iter().map(|(c, _)| pieces[*c].a).collect::<Vec<P>>()));
+            } else {
+                // gescheiterter Weg: seine Stücke bleiben für die anderen Konturen frei (als Start wird jedes Stück nur einmal versucht)
+                for (c, _) in &walk {
+                    used[*c] = false;
+                }
+            }
+        }
+        loops
+    }
+
+    /// Viele zufällige Kontur-Reste mit Lücken, Gabelungen und fast gleichen Punkten: dieselben Konturen wie ohne Abkürzung
+    #[test]
+    fn chains_with_gaps_are_the_same_as_without_the_shortcut() {
+        let mut seed = 7u64;
+        let mut rnd = |n: usize| -> usize {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            ((seed >> 33) as usize) % n
+        };
+        let (mut closed, mut open) = (0, 0);
+        for case in 0..400 {
+            let n = 6 + rnd(60);
+            let mut pcs: Vec<Piece> = Vec::new();
+            // ein paar Kreise aus Stücken, dazu Sprünge auf andere Punkte (Gabelungen)
+            let p = |i: usize| -> P { let a = i as f64 * std::f64::consts::TAU / n as f64; [10.0 * a.cos(), 10.0 * a.sin()] };
+            for i in 0..n {
+                pcs.push(Piece { a: p(i), b: p((i + 1) % n), a_id: i, b_id: (i + 1) % n, arc: false });
+            }
+            for _ in 0..rnd(6) {
+                let (i, k) = (rnd(n), rnd(n));
+                pcs.push(Piece { a: p(i), b: p(k), a_id: i, b_id: k, arc: false });
+            }
+            // Lücken: Stücke fehlen, oder ihr Ende hat eine andere Kennung (knapp daneben)
+            for _ in 0..rnd(4) {
+                let k = rnd(pcs.len());
+                pcs.remove(k);
+            }
+            for g in 0..rnd(5) {
+                let k = rnd(pcs.len());
+                pcs[k].b_id = 1000 + g;
+                pcs[k].b[0] += rnd(5) as f64 * 0.03;
+            }
+            for _ in 0..rnd(20) {
+                let (i, k) = (rnd(pcs.len()), rnd(pcs.len()));
+                pcs.swap(i, k);
+            }
+            for tol in [0.0, 0.05, 0.4, 2.5] {
+                let (new, old) = (chain_pieces(&pcs, tol), chain_plain(&pcs, tol));
+                assert_eq!(new, old, "case {case}, tol {tol}");
+                if old.is_empty() { open += 1 } else { closed += 1 }
+            }
+        }
+        assert!(closed > 200 && open > 200, "{closed} closed, {open} open");
+    }
+
+    #[test]
+    fn a_slow_contour_is_remembered_exactly() {
+        let ring: Vec<P> = (0..300).map(|i| (i as f64 * std::f64::consts::TAU / 300.0).sin_cos()).map(|(s, c)| [77.0 * c, 77.0 * s]).collect();
+        assert!(slow_known(&ring, -3.0, 0.01).is_none());
+        slow_keep(&ring, -3.0, 0.01, &[ring.clone()]);
+        assert_eq!(slow_known(&ring, -3.0, 0.01), Some(vec![ring.clone()]));
+        // andere Tiefe, Genauigkeit oder ein Punkt in der letzten Stelle anders: nicht dieselbe Kontur
+        let mut other = ring.clone();
+        other[299][1] = f64::from_bits(other[299][1].to_bits() + 1);
+        assert!(slow_known(&ring, -3.1, 0.01).is_none() && slow_known(&ring, -3.0, 0.02).is_none() && slow_known(&other, -3.0, 0.01).is_none());
+        // nie mehr als SLOW_MAX davon
+        for i in 0..SLOW_MAX + 5 {
+            slow_keep(&ring, i as f64, 0.5, &[]);
+        }
+        assert!(SLOW.lock().unwrap().len() <= SLOW_MAX);
+    }
+
     #[test]
     fn near_points_are_found_like_without_the_grid() {
         let sq = square(3.0);
