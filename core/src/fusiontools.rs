@@ -110,6 +110,12 @@ pub fn coating_from_text(s: &str) -> Option<String> {
     None
 }
 
+/// Nennt der Name eines Materials oder einer Vorlage unser Material? (auch für vectrictools.rs)
+pub fn material_fits(name: &str, material: &str) -> bool {
+    let n = ascii_lower(name);
+    MAT_WORDS.iter().any(|(words, mats)| words.iter().any(|w| n.contains(w)) && mats.contains(&material))
+}
+
 /// isFusionLibrary
 pub fn is_fusion_library(data: &Value) -> bool {
     data.get("data").and_then(|d| d.as_array()).is_some_and(|l| l.iter().any(|x| x.is_object() && x.get("type").is_some_and(|t| t.is_string()) && truthy(x.get("geometry"))))
@@ -198,10 +204,7 @@ pub fn fusion_to_tools(data: &Value, material: &str) -> (Vec<Value>, usize) {
         }
         // Schnittwerte: Vorlage zum eingestellten Material, sonst die erste
         let presets: &[Value] = get(get(xs, "start-values"), "presets").and_then(|p| p.as_array()).map(|a| a.as_slice()).unwrap_or(&[]);
-        let fits = |p: &Value| {
-            let n = ascii_lower(&s_or(get(Some(p), "name")));
-            MAT_WORDS.iter().any(|(words, mats)| words.iter().any(|w| n.contains(w)) && mats.contains(&material))
-        };
+        let fits = |p: &Value| material_fits(&s_or(get(Some(p), "name")), material);
         let p = presets.iter().find(|p| fits(p)).or(presets.first()).filter(|p| truthy(Some(p)));
         if let Some(p) = p {
             let pv = |k: &str| num(get(Some(p), k)).filter(|&v| v != 0.0);

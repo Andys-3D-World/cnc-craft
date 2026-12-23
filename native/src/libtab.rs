@@ -564,25 +564,28 @@ impl App {
         let tx = &self.tx;
         let title = if kinds.len() == 1 { tx.t(&format!("lib.io.importTitle.{}", kinds[0].id())) } else { tx.t("lib.io.restoreTitle") };
         let mut d = crate::filedlg::FileDialog::new().set_title(title);
-        d = if kinds.contains(&Kind::Tools) { d.add_filter(tx.t("lib.io.filterFusion"), &["json", "tools"]) } else { d.add_filter(tx.t("lib.io.filter"), &["json"]) };
-        let Some(p) = d.pick_file() else { return };
+        d = if kinds.contains(&Kind::Tools) { d.add_filter(tx.t("lib.io.filterFusion"), &["json", "tools", "vtdb"]) } else { d.add_filter(tx.t("lib.io.filter"), &["json"]) };
+        if let Some(p) = d.pick_file() {
+            self.lib_import_file(kinds, &p);
+        }
+    }
+
+    /// Bibliothek aus einer Datei: lesen und fragen, ob hinzufügen oder ersetzen
+    pub(crate) fn lib_import_file(&mut self, kinds: Vec<Kind>, p: &std::path::Path) {
+        self.lib.ensure(&self.tx);
         let Some(l) = &self.lib.libs else { return };
         let fusion_zip = p.extension().is_some_and(|e| e.eq_ignore_ascii_case("tools"));
-        let text = match std::fs::metadata(&p).map(|m| m.len()) {
-            Ok(n) if n <= 64 * 1024 * 1024 => {
-                if fusion_zip {
-                    std::fs::read(&p).ok().and_then(|b| libdata::unzip_json(&b))
-                } else {
-                    std::fs::read_to_string(&p).ok()
-                }
-            }
-            _ => None,
+        let bytes = std::fs::metadata(p).ok().filter(|m| m.len() <= 64 * 1024 * 1024).and_then(|_| std::fs::read(p).ok()).unwrap_or_default();
+        let parsed = if crate::sqliteread::is_sqlite(&bytes) {
+            l.parse_vectric(&bytes)
+        } else {
+            let text = if fusion_zip { libdata::unzip_json(&bytes) } else { String::from_utf8(bytes).ok() };
+            text.ok_or(()).and_then(|t| l.parse_file(&t))
         };
-        let parsed = text.ok_or(()).and_then(|t| l.parse_file(&t));
         let f = match parsed {
             Ok(f) => f,
             Err(()) => {
-                self.lib.msg = Some((tx.t("lib.io.invalid"), true));
+                self.lib.msg = Some((self.tx.t("lib.io.invalid"), true));
                 return;
             }
         };
@@ -1537,6 +1540,11 @@ impl App {
                     if let Some(s) = f.data.get(kk).and_then(Value::as_str) {
                         ui.label(RichText::new(s).color(DIM).font(theme::font(9.4, W::Regular)));
                     }
+                }
+                if let Some(n) = f.vectric {
+                    ui.add_space(4.0);
+                    let more = if n > 0 { format!(" {}", tx.tv("lib.io.vectricSkipped", &[("n", n.to_string())])) } else { String::new() };
+                    ui.add(egui::Label::new(RichText::new(format!("{}{more}", tx.t("lib.io.vectricCheck"))).color(WARNING).font(theme::font(9.8, W::Regular))).wrap());
                 }
                 ui.add_space(8.0);
                 if asking_replace {

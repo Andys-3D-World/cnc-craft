@@ -399,6 +399,10 @@ mod lathe3d;
 #[path = "../../core/src/fusiontools.rs"]
 #[allow(dead_code)]
 mod fusiontools;
+#[path = "../../core/src/sqliteread.rs"]
+mod sqliteread;
+#[path = "../../core/src/vectrictools.rs"]
+mod vectrictools;
 #[path = "../../core/src/zipread.rs"]
 #[allow(dead_code)]
 mod zipread;

@@ -240,6 +240,8 @@ pub struct LibFile {
     pub data: Value,
     /// Einträge aus einer Fusion-Bibliothek, die keine passenden Fräser waren
     pub fusion_skipped: usize,
+    /// Werkzeugliste aus Vectric: so viele Einträge sind übersprungen (None = andere Datei)
+    pub vectric: Option<usize>,
 }
 
 impl Libs {
@@ -752,7 +754,14 @@ impl Libs {
                 }
             }
         }
-        Ok(LibFile { data: f, fusion_skipped: skipped })
+        Ok(LibFile { data: f, fusion_skipped: skipped, vectric: None })
+    }
+
+    /// Werkzeuge aus einer .vtdb-Datei von Vectric (vectrictools.rs). Err = keine oder beschädigt
+    pub fn parse_vectric(&self, bytes: &[u8]) -> Result<LibFile, ()> {
+        let (tools, n) = crate::vectrictools::read(bytes, text(&self.tools.settings, "material")).filter(|(l, _)| !l.is_empty()).ok_or(())?;
+        let data = json!({ "format": LIB_FORMAT, "version": 1, "app": "Vectric", "tools": { "tools": js_json(json!(tools)) } });
+        Ok(LibFile { data, fusion_skipped: 0, vectric: Some(n) })
     }
 
     /// Teile aus der Datei übernehmen; Rückgabe: Anzahl übernommener Einträge je Teil

@@ -632,6 +632,10 @@ impl App {
             // „lib.alu“: dazu das Fenster „Gängige Fräser“ für dieses Material
             "lib" => {
                 self.st.page = crate::shell::Page::Library;
+                // Werkzeugliste einlesen: Pfad in CNC_NATIVE_FILE
+                if b == "import" {
+                    return self.lib_import_file(vec![crate::libdata::Kind::Tools], &std::path::PathBuf::from(std::env::var_os("CNC_NATIVE_FILE").unwrap_or_default()));
+                }
                 self.lib.look_catalog(b);
             }
             "setup" => {
