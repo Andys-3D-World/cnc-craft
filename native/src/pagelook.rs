@@ -679,6 +679,8 @@ impl App {
             "round" => self.look_round(b),
             // rechten Winkel prüfen: „back“, „front“, „ok“ = Beispiel-Messungen
             "square" => self.look_square(b),
+            // Wartung und Laufzeiten mit Beispielwerten: „0“–„2“ = Reiter
+            "upkeep" => self.look_upkeep(b),
             // Ansicht für Touch-Bildschirme (touchwin.rs)
             "touch" => self.look_touch(),
             // Fenster eines Befehls (nur Öffnen; verbunden ist beim Start nichts)

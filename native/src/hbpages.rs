@@ -123,6 +123,7 @@ pub const CHAPTERS: &[Chapter] = &[
             p("remote", ""),
             p("setup", "x:calibrate"),
             p("squarecheck", "squareCheck"),
+            p("upkeep", "upkeep"),
             p("wiring", "page:setup"),
             p("flash", "x:flash"),
         ],

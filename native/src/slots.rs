@@ -72,6 +72,11 @@ impl Mach {
         m
     }
 
+    /// zum Mitzählen der Laufzeit (upkeepwin.rs): Nummer, Verbindung, Auftrag, Art, gemerkte Maschine
+    pub fn watch(&self) -> (usize, &Link, &crate::run::Runner, &str, Option<&Value>) {
+        (self.n, &self.link, &self.runner, &self.mode, self.saved.as_ref())
+    }
+
     /// Meldungen abholen. Kein Werkzeugwechsel, kein Makro, keine Fahrt. Geschickt wird höchstens der Abgleich des
     /// Koordinatensystems nach dem Job ($G), und nur an diese Maschine
     fn tick(&mut self, tx: &Texts) -> Tick {

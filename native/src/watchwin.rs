@@ -178,6 +178,7 @@ impl App {
     pub(crate) fn machine_extra_rest(&mut self, ui: &mut egui::Ui) {
         self.workshop_section(ui);
         self.watch_section(ui);
+        self.upkeep_section(ui);
     }
 }
 

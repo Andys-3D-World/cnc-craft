@@ -58,6 +58,7 @@ const WINDOWS: &[(&str, &str)] = &[
     ("nat-pcb", "pcb"),
     ("facing", "surface"),
     ("nat-cost", "costs"),
+    ("upkeep-win", "upkeep"),
     ("nat-sheet", "costs"),
     ("nat-glines", "costs"),
     ("nat-gref", "sim"),

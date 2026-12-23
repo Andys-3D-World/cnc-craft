@@ -200,6 +200,8 @@ impl App {
         if matches!(gate, Gate::Running(_)) {
             ctx.request_repaint_after(Duration::from_millis(200));
         }
+        // fällige Wartung nur zum Lesen: Sie hält den Start nicht auf
+        let upkeep = self.upkeep_due();
         let tx = &self.tx;
         let Some(Pending { phase: Phase::Checklist { kind, ticks }, job, .. }) = self.runner.pending.as_mut() else { return };
         let items = run::checklist_items(kind);
@@ -209,6 +211,7 @@ impl App {
         let off_id = egui::Id::unique("nat-start-checklist-off");
         let mut off: bool = ctx.data(|d| d.get_temp(off_id)).unwrap_or(false);
         let (mut open, mut go, mut cancel, mut view) = (true, false, false, false);
+        let mut care = false;
         let check = self.sg.check.as_mut().filter(|c| c.job == Some(*job));
         let (mut ack, report) = check.as_ref().map_or((false, None), |c| (c.ack, c.report.as_ref()));
         crate::theme::window(tx.t(&format!("scl.title.{kind}")))
@@ -239,6 +242,10 @@ impl App {
                     view = crate::checkwin::start_row(ui, gate, &mut ack, report, tx);
                     ui.add_space(6.0);
                 }
+                if !upkeep.is_empty() {
+                    care = crate::upkeepwin::start_row(ui, &upkeep, tx);
+                    ui.add_space(6.0);
+                }
                 for (i, item) in items.iter().enumerate() {
                     if let Some(t) = ticks.get_mut(i) {
                         ui.checkbox(t, plain(&tx.t(&run::checklist_key(kind, item))));
@@ -260,6 +267,9 @@ impl App {
         }
         if view {
             self.check_show();
+        }
+        if care {
+            self.upkeep_open();
         }
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             cancel = true;

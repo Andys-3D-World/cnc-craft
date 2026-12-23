@@ -5,7 +5,7 @@ use crate::{facewin, nameswin, pcwin, serialwin, shapelibwin, stripswin, App};
 use eframe::egui;
 
 /// Einträge der Extras-Tafel, die hier (nicht über `gens`) bedienbar sind
-pub const WORKS: &[&str] = &["reliefMix", "shapeLib", "surface", "strips", "dimNames", "serial", "printCut", "nest", "panelPlan", "texture", "ridge", "moulding", "twistRod", "roundBar", "squareCheck", "fontTest", "nodeGraph", "photoScan", "surfPattern", "samplePics"];
+pub const WORKS: &[&str] = &["reliefMix", "shapeLib", "surface", "strips", "dimNames", "serial", "printCut", "nest", "panelPlan", "texture", "ridge", "moulding", "twistRod", "roundBar", "squareCheck", "upkeep", "fontTest", "nodeGraph", "photoScan", "surfPattern", "samplePics"];
 
 /// Zustand der Fenster
 #[derive(Default)]
@@ -89,6 +89,8 @@ impl App {
             "roundBar" => self.round_open(None),
             // steht X senkrecht auf Y? (squarewin.rs)
             "squareCheck" => self.square_open(),
+            // Betriebsstunden, Wartung, Auftragsliste (upkeepwin.rs)
+            "upkeep" => self.upkeep_open(),
             // Knoten-Editor (ng_open in ngw.rs)
             "nodeGraph" => self.ng_open(),
             // Schriften (font_tester_open in fonth.rs)
@@ -136,6 +138,7 @@ impl App {
         self.twist_window(ctx);
         self.round_window(ctx);
         self.square_window(ctx);
+        self.upkeep_window(ctx);
         self.tex_window(ctx);
         self.surf_window(ctx);
         self.samples_window(ctx);

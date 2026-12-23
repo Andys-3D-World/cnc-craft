@@ -295,6 +295,8 @@ impl App {
         }
         // Maschinen im Hintergrund: Meldungen, Job-Ende, Abriss (slots.rs)
         self.slots_tick();
+        // Laufzeiten mitzählen (upkeepwin.rs)
+        self.upkeep_tick();
         self.pin_poll(ctx);
         self.vfd_poll(ctx);
         // Job zu Ende: Plasma-Einstiche zählen (a11b.rs)

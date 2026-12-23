@@ -582,6 +582,10 @@ mod roundwin;
 #[path = "../../core/src/squareness.rs"]
 mod squareness;
 mod squarewin;
+// Betriebsstunden, Laufzeit der Fräser, Wartung und Auftragsliste, Fenster upkeepwin.rs
+#[path = "../../core/src/upkeep.rs"]
+mod upkeep;
+mod upkeepwin;
 // Lamellen-Wand (Wandverkleidung aus geformten Lamellen auf einer Rückwand)
 #[path = "../../core/src/slatwall.rs"]
 mod slatwall;
@@ -1263,6 +1267,7 @@ struct App {
     ins_ask: Option<insertproj::Ask>,
     /// Fenster der Extras-Tafel (extras.rs)
     ex: extras::ExWin,
+    upkeep: upkeepwin::Upkeep,
     /// Ansicht für Touch-Bildschirme (touchwin.rs)
     touch: touchwin::Touch,
     /// Fenster „Zeichen-Ebenen“
@@ -1371,6 +1376,7 @@ impl App {
             a2: a2::A2::new(),
             ins_ask: None,
             ex: extras::ExWin::default(),
+            upkeep: upkeepwin::Upkeep::default(),
             touch: touchwin::Touch::default(),
             lay: layerwin::LayerWin::default(),
             mset: mwizwin::MachSet::default(),
@@ -1805,6 +1811,8 @@ impl eframe::App for App {
         self.close_all_blocking();
         // Spindel am Umrichter (Modbus) ebenfalls anhalten, wie vfd::stop_blocking der App
         self.vfd_on_exit();
+        // letzte Minuten buchen (upkeepwin.rs)
+        self.upkeep_exit();
         // erst wenn die Maschine steht: nicht gespeicherte Änderungen sichern
         self.safe_on_exit();
         // ganz zuletzt: neue Version starten (updater.rs) – erst wenn alle Maschinen angehalten sind

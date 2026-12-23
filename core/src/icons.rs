@@ -126,6 +126,7 @@ pub const ICONS: &[(&str, &str)] = &[
     ("twistRod", r#"<path d="M8 2.5h8M8 21.5h8"/><path d="M8 2.5v2c0 4 8 4 8 7.5s-8 3.5-8 7.5v2M16 2.5v2c0 4-8 4-8 7.5s8 3.5 8 7.5v2"/>"#),
     ("roundBar", r#"<rect x="4" y="4" width="16" height="16" stroke-dasharray="3 2.4"/><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="1"/>"#),
     ("squareCheck", r#"<path d="M5 4v15h15"/><path d="M5 14.500h4.500V19"/><path d="M8 5l11 10" stroke-dasharray="2.500 2"/><circle cx="5" cy="4" r="1.300"/><circle cx="20" cy="19" r="1.300"/>"#),
+    ("upkeep", r#"<circle cx="12" cy="13" r="8"/><path d="M12 8.500V13l3 2"/><path d="M9.500 2.500h5M12 2.500V5"/>"#),
     ("relief", r#"<path d="M3 19h18"/><path d="M3 19l5-9 3.5 5 3-7L21 19"/><path d="M12.5 5.5l1.5-2 1.500 2"/>"#),
     ("heal", r#"<path d="M9 5H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3"/><path d="M12 3v5M12 11v2" stroke-dasharray="2 1.5"/>"#),
     ("ungroup", r#"<rect x="4" y="4" width="7" height="7"/><circle cx="16.5" cy="16.5" r="3.5"/><path d="M14 4h6v6M4 14v6h6" stroke-dasharray="2.5 2"/>"#),
@@ -278,7 +279,7 @@ mod tests {
 
     #[test]
     fn table_is_complete_and_unique() {
-        assert_eq!(ICONS.len(), 240);
+        assert_eq!(ICONS.len(), 241);
         let mut names: Vec<&str> = ICONS.iter().map(|i| i.0).collect();
         names.sort();
         names.dedup();
@@ -288,6 +289,6 @@ mod tests {
         for (n, v) in ICONS {
             assert!(!v.is_empty() && v.starts_with('<') && v.ends_with('>'), "{n}");
         }
-        assert_eq!(all().as_object().unwrap().len(), 240);
+        assert_eq!(all().as_object().unwrap().len(), 241);
     }
 }

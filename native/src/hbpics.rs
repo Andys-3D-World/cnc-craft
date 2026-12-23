@@ -84,6 +84,7 @@ static PICS: &[(&str, Pic)] = &[
     ),
     ("roundbar", Pic::Art(142.0, include_str!("hbart/roundbar.svg"), &[(88.0, 126.0, "rnd.pic.1"), (301.0, 126.0, "rnd.way.spiral"), (523.0, 126.0, "rnd.way.along")])),
     ("squarecheck", Pic::Art(150.0, include_str!("hbart/squarecheck.svg"), &[(107.0, 134.0, "sqr.pic.1"), (321.0, 134.0, "sqr.pic.2"), (533.0, 134.0, "sqr.pic.3")])),
+    ("upkeep", Pic::Art(150.0, include_str!("hbart/upkeep.svg"), &[(107.0, 134.0, "upk.pic.1"), (320.0, 134.0, "upk.pic.2"), (533.0, 134.0, "upk.pic.3")])),
     ("lathe", Pic::Art(156.0, include_str!("hbart/lathe.svg"), &[])),
     ("sdcard", Pic::Art(130.0, include_str!("hbart/sdcard.svg"), &[(80.0, 110.0, "sd.load"), (240.0, 110.0, "sd.save"), (400.0, 110.0, "sd.upload"), (560.0, 110.0, "sd.delete")])),
     ("jobcheck", Pic::Art(150.0, include_str!("hbart/jobcheck.svg"), &[(80.0, 130.0, "jc.pic.1"), (240.0, 130.0, "jc.pic.2"), (400.0, 130.0, "jc.pic.3"), (560.0, 130.0, "jc.pic.4")])),
