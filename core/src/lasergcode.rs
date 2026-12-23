@@ -160,6 +160,10 @@ pub struct Job {
     /// Fokus-Leiter: der Job fährt Z von selbst (Hinweis tcard.w.zJob)
     #[serde(default)]
     pub z_job: bool,
+    /// Z fährt nie unter die Starthöhe: Laser neben einer Spindel (Fräsen + Laser, Schritt 2), sie führe sonst mit nach unten.
+    /// „Z je Durchgang“ wirkt dann nicht (Hinweis lst.noZStep)
+    #[serde(default)]
+    pub z_fixed: bool,
     /// eigene G-Code-Zeilen zwischen zwei Ebenen (gcodelines.rs)
     #[serde(default)]
     pub between: Vec<String>,
@@ -1049,7 +1053,7 @@ pub fn generate(job: &Job, data: &[u8]) -> Result<Output, String> {
         x.g.push_str(&format!("\n{}\n", layer.head));
         let scan_mm = layer.scan_mm;
         // Fokus-Leiter: relativ nach oben, am Ende des Blocks wieder genauso weit zurück. Nur solange Laser aus (S0)
-        let z_off = layer.z_off != 0.0 && !layer.z_off.is_nan();
+        let z_off = layer.z_off != 0.0 && !layer.z_off.is_nan() && !(job.z_fixed && layer.z_off < 0.0);
         if z_off {
             let l = format!("{}\nG91\nG0 Z{} S0\nG90\n", x.c("lgc.zUp", &[("z", js_num(layer.z_off))]), n(layer.z_off));
             x.g.push_str(&l);
@@ -1180,7 +1184,11 @@ pub fn generate(job: &Job, data: &[u8]) -> Result<Output, String> {
                 x.g.push_str(&format!("F{}\n", n(layer.speed))); // nach dem Füllen wieder die Linien-Geschwindigkeit
             }
             // Z je Durchgang: relativ und nur mit Laser aus (S0); am Ende der Ebene wieder genauso weit hoch
-            let depths = z_depths(layer.passes, layer.z_step, layer.thickness);
+            let mut depths = z_depths(layer.passes, layer.z_step, layer.thickness);
+            if job.z_fixed && depths.iter().any(|d| *d > 0.0) {
+                depths.fill(0.0);
+                x.w("lst.noZStep", &[("name", layer.name.clone())]);
+            }
             let deepest = depths[depths.len() - 1];
             if deepest > 0.0 {
                 x.w("lgw.zStep", &[("name", layer.name.clone()), ("z", js_num(deepest))]);

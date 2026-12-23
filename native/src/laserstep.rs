@@ -12,7 +12,8 @@
 //!    danach werden die Einstellungen neu gelesen.
 //!  - Schritt 2 startet nur, wenn die Steuerung selbst meldet, dass der Laser-Modus an ist und der S-Höchstwert passt.
 //!    Unbekannt heißt nein.
-//!  - Z bewegt hier nichts: Den Fokus stellt der Nutzer ein.
+//!  - Z fährt nie unter die Starthöhe, die Spindel führe mit nach unten: „Z je Durchgang“ wirkt in Schritt 2 nicht
+//!    (lasergcode::Job::z_fixed). Den Fokus stellt der Nutzer ein, nur die Fokus-Leiter fährt hoch und wieder zurück.
 use crate::settings::Settings;
 use crate::shapes::truthy;
 use serde_json::{json, Value};

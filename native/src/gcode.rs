@@ -1143,7 +1143,7 @@ impl Job<'_> {
             }
             const TEXTS: [&str; 21] = ["gc.unitMm", "gc.absolute", "lgc.header", "lgc.m4", "lgc.m3", "lgc.zUp", "lgc.airOn", "lgc.pass", "lgc.fill", "gc.orderOpt",
                 "lgc.zDown", "lgc.leadIn", "gc.tab", "lgc.zBack", "lgc.airOff", "lgc.laserOff", "gc.park", "gc.end", "gc.avoid", "lgc.layer", "lgc.image"];
-            const WARN: [&str; 6] = ["lgw.openNoFill", "lgw.ringRest", "lgw.tooManyLines", "lgw.zStep", "cut.startInTab", "tcard.w.zJob"];
+            const WARN: [&str; 7] = ["lgw.openNoFill", "lgw.ringRest", "lgw.tooManyLines", "lgw.zStep", "lst.noZStep", "cut.startInTab", "tcard.w.zJob"];
             let modes = ["line", "fill", "fill+line"].map(|m| format!("laser.mode.{m}"));
             // Bilder: die gerasterten Punkte bleiben hier (Rohdaten für lasergcode), laser_job bekommt nur ihre Maße
             let mut blobs: std::collections::HashMap<usize, Vec<u8>> = std::collections::HashMap::new();
@@ -1179,6 +1179,10 @@ impl Job<'_> {
             if let Some(o) = own.filter(|o| !o.between.is_empty()) {
                 let between: Vec<String> = std::iter::once(o.notes[0].clone()).chain(o.between.iter().cloned()).chain(std::iter::once(o.notes[1].clone())).collect();
                 job["between"] = json!(between);
+            }
+            // der Laser sitzt neben der Spindel: Z bleibt auf der Starthöhe, sonst führe der Fräser mit nach unten
+            if p.laser_step() {
+                job["zFixed"] = json!(true);
             }
             let data: Vec<u8> = r["blobOrder"].as_array().map(Vec::as_slice).unwrap_or(&[]).iter().filter_map(|i| i.as_u64().and_then(|i| blobs.get(&(i as usize)))).flatten().copied().collect();
             let out = serde_json::from_value::<lasergcode::Job>(js_roundtrip(job))
@@ -1708,6 +1712,74 @@ mod tests {
         p.set_active(1);
         p.set_active(0);
         assert!(!p.laser_step());
+    }
+
+    /// Fräsen + Laser: Die Spindel hängt neben dem Laser, also fährt Z in Schritt 2 nie unter die Starthöhe. „Z je Durchgang“
+    /// wirkt dort nicht (mit Hinweis), sonst ist es dasselbe Programm wie auf einem Laser-Bett – und das bleibt, wie es war
+    #[test]
+    fn laser_step_never_goes_below_the_starting_height() {
+        let tx = Texts::new("en");
+        let rect = |x: f64, more: &str| format!(r#"{{"id":"l{x}","type":"polyline","points":[{{"x":{x},"y":0}},{{"x":{},"y":0}},{{"x":{},"y":60}}],"closed":true,"x":{x},"y":0,"w":60,"h":60{more}}}"#, x + 60.0, x + 60.0);
+        let st = |passes: u32, z: f64| {
+            let l = format!(r#"[{{"id":"a","name":"Cut","mode":"line","power":80,"speed":300,"passes":{passes},"zStep":{z}}}]"#);
+            Settings::from_map([("cnc_craft_laser_layers".to_string(), l)].into_iter().collect())
+        };
+        // dieselben Formen, einmal in Schritt 2 eines Fräs-Betts und einmal auf einem Laser-Bett
+        let make = |more: &str, st: &Settings, step2: bool| {
+            let (mode, flags) = if step2 { ("mill", r#","laserPart":true,"noMill":true"#) } else { ("laser", "") };
+            let shapes = [rect(0.0, &format!("{more}{flags}")), rect(100.0, &format!("{more}{flags}"))].join(",");
+            let mut p = Project::parse(&format!(r#"{{"format":"cnc-craft-project","machineMode":"{mode}","shapes":[{shapes}]}}"#)).ok().unwrap();
+            assert!(!step2 || p.set_laser_step(true));
+            let m = Job { project: &p, settings: st, tx: &tx, grbl: None }.make().ok().unwrap();
+            (m.gcode.unwrap(), m.warnings)
+        };
+        // Z über der Starthöhe nach jeder Zeile; alle Z-Wege sind relativ (G91)
+        let heights = |g: &str| -> Vec<f64> {
+            let (mut rel, mut z, mut out) = (false, 0.0, vec![]);
+            for l in g.lines().map(|l| l.split('(').next().unwrap()) {
+                for w in l.split_whitespace() {
+                    match w {
+                        "G91" => rel = true,
+                        "G90" => rel = false,
+                        _ => {
+                            if let Some(v) = w.strip_prefix('Z') {
+                                assert!(rel, "{l}");
+                                z += v.parse::<f64>().unwrap();
+                                out.push((z * 1000.0).round() / 1000.0);
+                            }
+                        }
+                    }
+                }
+            }
+            out
+        };
+        // ohne die vier Zeilen einer Z-Fahrt (Kommentar, G91, G0 Z…, G90)
+        let flat = |g: &str| {
+            let l: Vec<&str> = g.lines().collect();
+            let near = |i: usize| (-1..=2).any(|d| l.get((i as i64 + d) as usize).is_some_and(|x| x.starts_with("G0 Z")));
+            l.iter().enumerate().filter(|(i, _)| !near(*i)).map(|(_, x)| *x).collect::<Vec<_>>().join("\n")
+        };
+        let hint = tx.tv("lst.noZStep", &[("name", "Cut".into())]);
+        let warns = |w: &[String], t: &str| w.iter().any(|x| x == t);
+
+        let (bed, bed_w) = make("", &st(3, 1.0), false);
+        assert_eq!(heights(&bed), [-1.0, -2.0, 0.0]);
+        assert!(!warns(&bed_w, &hint) && warns(&bed_w, &tx.tv("lgw.zStep", &[("name", "Cut".into()), ("z", "2".into())])), "{bed_w:?}");
+        let (two, two_w) = make("", &st(3, 1.0), true);
+        assert!(heights(&two).is_empty(), "{two}");
+        assert_eq!(two.trim_end(), flat(&bed));
+        assert!(warns(&two_w, &hint) && two_w.len() == 1, "{two_w:?}");
+        // nichts eingestellt oder nur ein Durchgang: kein Hinweis, und beide Programme sind gleich
+        for s in [st(3, 0.0), st(1, 1.0)] {
+            let ((a, _), (b, w)) = (make("", &s, false), make("", &s, true));
+            assert!(a == b && w.is_empty(), "{w:?}");
+        }
+        // Fokus-Leiter: hoch und zurück auf die Starthöhe, nie tiefer. Aus einer Datei mit einem Weg nach unten wird nichts
+        let ladder = |z: &str| format!(r#","laserOverride":{{"power":10,"speed":1000,"zOff":{z}}}"#);
+        let (g, _) = make(&ladder("2.5"), &st(3, 1.0), true);
+        let h = heights(&g);
+        assert!(h.contains(&2.5) && h.iter().all(|z| *z >= 0.0) && h.last() == Some(&0.0), "{h:?}");
+        assert!(heights(&make(&ladder("-2.5"), &st(3, 1.0), true).0).is_empty());
     }
 
     /// Luft über M8 würde bei einem Umrichter am Kühlmittel-Ausgang die Spindel einschalten: kein Programm
