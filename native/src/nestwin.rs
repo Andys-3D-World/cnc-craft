@@ -261,6 +261,23 @@ pub fn nest_shapes(all: &mut [Value], only: &[usize], o: &Opts, gap: f64, contai
     nest_sets(all, &[only.to_vec()], o, gap, container, ignore_bed, env)
 }
 
+/// Formen zu Teilen zusammenfassen wie beim Verschachteln: Gruppen und was innen liegt, gehört dazu
+pub fn units(all: &[Value], idx: &[usize], bed: [f64; 2]) -> Vec<Vec<usize>> {
+    let list: Vec<Value> = idx.iter().filter_map(|&i| all.get(i)).map(lean).collect();
+    let o = Opts::default();
+    let plan = crate::nestprep::run(&json!({ "sets": [list], "bed": bed, "gapMm": o.gap, "marginMm": o.margin, "rotate": "none", "anchor": o.anchor, "dir": o.dir, "container": null, "stock": null }));
+    let mut out: Vec<Vec<usize>> = plan
+        .ok()
+        .and_then(|p| p["units"].as_array().cloned())
+        .unwrap_or_default()
+        .iter()
+        .map(|u| u["at"].as_array().into_iter().flatten().filter_map(|a| idx.get(a[1].as_u64()? as usize).copied()).collect())
+        .collect();
+    // in der Reihenfolge der Zeichnung, nicht der Größe nach
+    out.sort_by_key(|u| u.iter().min().copied());
+    out
+}
+
 /// Wie nest_shapes, aber mit mehreren Sätzen (nestShapesAsync(opts, undefined, sets)): Teile werden je Satz gebildet
 /// (Original + Kopien beim Duplizieren, die noch übereinander liegen)
 pub fn nest_sets(all: &mut [Value], sets: &[Vec<usize>], o: &Opts, gap: f64, container: Option<usize>, ignore_bed: bool, env: &Env) -> NestResult {

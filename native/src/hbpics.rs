@@ -55,6 +55,7 @@ static PICS: &[(&str, Pic)] = &[
     ("copies", Pic::Art(128.0, include_str!("hbart/copies.svg"), &[(80.0, 108.0, "array.grid"), (240.0, 108.0, "array.polar"), (400.0, 108.0, "tip.cmd.copiesOnPath"), (560.0, 108.0, "tip.cmd.patternFill")])),
     ("cleanup", Pic::Art(138.0, include_str!("hbart/cleanup.svg"), &[(80.0, 118.0, "tip.cmd.heal"), (240.0, 118.0, "tip.cmd.joinLines"), (400.0, 118.0, "tip.cmd.dedupe"), (560.0, 118.0, "tip.cmd.simplify")])),
     ("nesting", Pic::Art(160.0, include_str!("hbart/nesting.svg"), &[])),
+    ("panelplan", Pic::Art(190.0, include_str!("hbart/panelplan.svg"), &[])),
     ("photopart", Pic::Art(148.0, include_str!("hbart/photopart.svg"), &[])),
     ("beds", Pic::Art(146.0, include_str!("hbart/beds.svg"), &[(106.7, 126.0, "mode.mill"), (320.0, 126.0, "mode.laser"), (533.3, 126.0, "mode.plasma")])),
     ("layers", Pic::Art(140.0, include_str!("hbart/layers.svg"), &[(80.0, 120.0, "nat.dl.pic.1"), (240.0, 120.0, "nat.dl.pic.2"), (400.0, 120.0, "nat.dl.pic.3"), (560.0, 120.0, "nat.dl.pic.4")])),

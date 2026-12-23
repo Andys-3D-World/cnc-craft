@@ -258,6 +258,11 @@ mod cutorder;
 #[path = "../../core/src/cutplan.rs"]
 #[allow(dead_code)]
 mod cutplan;
+#[path = "../../core/src/panelplan.rs"]
+mod panelplan;
+#[path = "../../core/src/panelpage.rs"]
+mod panelpage;
+mod panelwin;
 #[path = "../../core/src/feedadapt.rs"]
 #[allow(dead_code)]
 mod feedadapt;

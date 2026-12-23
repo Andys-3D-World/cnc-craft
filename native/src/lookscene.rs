@@ -105,6 +105,8 @@ impl App {
             self.sd_scene(s["set"].as_str().unwrap_or("list"));
         } else if text("window") == Some("layers") {
             self.layers_scene(&s["set"]);
+        } else if text("window") == Some("panelplan") {
+            self.panel_scene(&s["set"]);
         } else if text("window") == Some("reliefmix") {
             self.mix_scene(&s["set"]);
         } else if let Some(m) = text("material") {
