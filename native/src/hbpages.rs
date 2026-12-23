@@ -96,6 +96,7 @@ pub const CHAPTERS: &[Chapter] = &[
             p("lasertest", "testCard"),
             p("plasma", ""),
             p("rotary", ""),
+            p("twistrod", "twistRod"),
             p("lathe", ""),
             p("plotter", ""),
             p("pcb", ""),

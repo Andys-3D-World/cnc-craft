@@ -242,6 +242,15 @@ impl App {
         self.open_cam_with(name, |tools, stored| mc::defaults(&pos, tools, stored));
     }
 
+    /// aus dem Fenster „Gedrehter Stab“: gleich „Rundum“ an der Drehachse
+    pub(crate) fn open_rod_cam(&mut self, name: String, pos: Vec<f32>, r: &crate::twistrod::Rod) {
+        self.open_cam_with(name, |tools, stored| {
+            let mut m = mc::defaults(&pos, tools, stored);
+            crate::twistwin::setup_cam(&mut m, r);
+            m
+        });
+    }
+
     /// aus dem Fenster „Relief“: dasselbe Fenster mit den Werten des Reliefs (cam3d_open mit `relief`)
     pub(crate) fn open_relief_cam(&mut self, name: String, p: rc::Preset, preview: Vec<f32>) {
         self.open_cam_with(name, |tools, stored| mc::relief_defaults(p, preview, tools, stored));
@@ -272,6 +281,13 @@ impl App {
         if let Some(w) = self.st.models.cam.as_mut().filter(|_| !what.is_empty()) {
             w.m.set("cut", json!(true));
             w.look = what.into();
+        }
+    }
+
+    /// … das offene Fenster gleich rechnen lassen
+    pub(crate) fn look_cam3d_cut(&mut self) {
+        if let Some(w) = self.st.models.cam.as_mut() {
+            w.look = "cut".into();
         }
     }
 

@@ -570,6 +570,10 @@ mod meshfold;
 // Deko-Aufsteller (Silhouette mit Lasche im Sockel)
 #[path = "../../core/src/standee.rs"]
 mod standee;
+// gedrehter Stab (Seil, Rillen, Vieleck, Stern) als 3D-Modell: Rechnung, Fenster twistwin.rs
+#[path = "../../core/src/twistrod.rs"]
+mod twistrod;
+mod twistwin;
 // Lamellen-Wand (Wandverkleidung aus geformten Lamellen auf einer Rückwand)
 #[path = "../../core/src/slatwall.rs"]
 mod slatwall;

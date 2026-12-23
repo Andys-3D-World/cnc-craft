@@ -50,7 +50,7 @@ const GENERATORS: Board = &[
 ];
 const EXTRAS: Board = &[
     ("prep", ORANGE, &["nest", "panelPlan", "strips", "surface", "shapeLib", "serial", "dimNames", "nodeGraph", "printCut", "photoScan", "samplePics", "fontTest"]),
-    ("ornate", ACCENT, &["texture", "surfPattern", "ridge", "moulding"]),
+    ("ornate", ACCENT, &["texture", "surfPattern", "ridge", "moulding", "twistRod"]),
     ("check", PINK, &["materialTest", "testCard", "view3d", "stlExport"]),
 ];
 pub(crate) const EDIT: Board = &[

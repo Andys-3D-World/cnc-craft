@@ -123,6 +123,7 @@ pub const ICONS: &[(&str, &str)] = &[
     ("samplePics", r#"<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M3 18l5-5 4 4 3-3 6 6"/>"#),
     ("ridge", r#"<path d="M3 19h18"/><path d="M5 19l7-12 7 12"/><path d="M12 7v12"/>"#),
     ("moulding", r#"<path d="M3 5h5c0 5 4 4 5 7s1 6 8 6"/><path d="M3 5v14h18"/>"#),
+    ("twistRod", r#"<path d="M8 2.5h8M8 21.5h8"/><path d="M8 2.5v2c0 4 8 4 8 7.5s-8 3.5-8 7.5v2M16 2.5v2c0 4-8 4-8 7.5s8 3.5 8 7.5v2"/>"#),
     ("relief", r#"<path d="M3 19h18"/><path d="M3 19l5-9 3.5 5 3-7L21 19"/><path d="M12.5 5.5l1.5-2 1.500 2"/>"#),
     ("heal", r#"<path d="M9 5H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3"/><path d="M12 3v5M12 11v2" stroke-dasharray="2 1.5"/>"#),
     ("ungroup", r#"<rect x="4" y="4" width="7" height="7"/><circle cx="16.5" cy="16.5" r="3.5"/><path d="M14 4h6v6M4 14v6h6" stroke-dasharray="2.5 2"/>"#),
@@ -274,7 +275,7 @@ mod tests {
 
     #[test]
     fn table_is_complete_and_unique() {
-        assert_eq!(ICONS.len(), 236);
+        assert_eq!(ICONS.len(), 237);
         let mut names: Vec<&str> = ICONS.iter().map(|i| i.0).collect();
         names.sort();
         names.dedup();
@@ -284,6 +285,6 @@ mod tests {
         for (n, v) in ICONS {
             assert!(!v.is_empty() && v.starts_with('<') && v.ends_with('>'), "{n}");
         }
-        assert_eq!(all().as_object().unwrap().len(), 236);
+        assert_eq!(all().as_object().unwrap().len(), 237);
     }
 }

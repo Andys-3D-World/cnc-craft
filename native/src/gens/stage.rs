@@ -170,7 +170,11 @@ impl Notes {
     }
     /// Platz der Zeichenfläche darüber
     pub fn stage(&self, ui: &mut egui::Ui) -> (Rect, egui::Response) {
-        ui.allocate_exact_size(Vec2::new(ui.available_width(), (ui.available_height() - self.height - 10.0).max(80.0)), egui::Sense::click_and_drag())
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), self.room(ui)), egui::Sense::click_and_drag())
+    }
+    /// … nur seine Höhe
+    pub fn room(&self, ui: &egui::Ui) -> f32 {
+        (ui.available_height() - self.height - 10.0).max(80.0)
     }
     pub fn show(self, ui: &mut egui::Ui) {
         egui::ScrollArea::vertical().id_salt("gen-info").max_height(self.height).auto_shrink(false).show(ui, |ui| {
