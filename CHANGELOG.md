@@ -10,9 +10,12 @@
 **Improved**
 - **Faster in several places.** Milling paths around shapes with very many short lines (traced pictures, imported outlines) are calculated 3 to 7 times faster, with exactly the same G-code. The window "Common bits", pictures engraved inside a shape, and "Slow down in curves" with long moves need much less computing time too.
 - **Texts checked in all 7 languages.** About 600 texts are corrected: spelling, wrong or half translated words, and help texts that named a button differently from the button itself. French now speaks to you the same way everywhere ("vous").
+- 156 texts that nothing in the program used any more are removed from all 7 language files. A new test makes sure that every text the program asks for exists. The folding box shows its hint for the locking tab again.
 - The watched folder is read in the background, so a slow network drive no longer makes the window (and with it Stop) wait.
 
 **Fixed**
+- **Lathe: changed values are no longer lost.** If only values in the lathe window were changed, the program closed or opened another project without asking. Now they count as a change: the title shows the dot, "Save changes?" is asked and the automatic backup runs.
+- **Rotary axis on a Ruida controller: the warning is back.** CNC Craft already converts Y for the rotary axis. If the rotary function of the controller is on as well, the design gets distorted; the program says so again as soon as a Ruida is connected.
 - **Tool change: the spindle could stay off.** If the board answered the question about its state late, the program took the spindle for switched off and carried on after the tool change or after measuring again without starting it. It now asks a second time, and without an answer it stops before anything moves. Tried with the simulated board only.
 - **"Resume job" after a lost connection.** When the connection broke during a job, the program forgot how far it had come. After connecting again it now suggests the right line. For jobs started from the SD card in the board the line is right now, too.
 - **Settings and tools are safer.** A settings file damaged by a power cut is put aside, and the settings from the last start are used; before, the program started empty and overwrote it. A change to the tool library made while the workshop sync was running is no longer lost. If the program is open twice, the two windows no longer overwrite each other's backup and libraries. A project saved after a failed write of the settings keeps its tools.

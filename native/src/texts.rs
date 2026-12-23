@@ -121,6 +121,45 @@ mod tests {
         }
     }
 
+    /// jeder fest hingeschriebene Schlüssel (`t("…")`, `tv("…"`, `raw("…"`) hat einen Text – sonst stünde der Schlüssel im Fenster
+    #[test]
+    fn every_key_in_the_code_has_a_text() {
+        fn files(d: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for e in std::fs::read_dir(d).unwrap().flatten().map(|e| e.path()) {
+                if e.is_dir() {
+                    files(&e, out);
+                } else if e.extension().is_some_and(|x| x == "rs") {
+                    out.push(e);
+                }
+            }
+        }
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut all = vec![];
+        files(&root.join("src"), &mut all);
+        files(&root.join("../core/src"), &mut all);
+        let en = parse("en");
+        let (mut seen, mut missing) = (0, std::collections::BTreeSet::new());
+        for f in all {
+            let text = std::fs::read_to_string(&f).unwrap();
+            for call in ["t(\"", "tv(\"", "raw(\""] {
+                for (at, _) in text.match_indices(call) {
+                    // nur der Aufruf selbst: davor steht „.“ (tx.t) oder kein Buchstabe
+                    let before = text[..at].chars().next_back().unwrap_or(' ');
+                    let key = text[at + call.len()..].split('"').next().unwrap_or("");
+                    let looks = key.split('.').count() > 1 && key.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_') && key.starts_with(|c: char| c.is_ascii_lowercase()) && !key.ends_with('.');
+                    if before == '.' && looks {
+                        seen += 1;
+                        if !en.contains_key(key) {
+                            missing.insert(format!("{}: {key}", f.file_name().unwrap().to_string_lossy()));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(seen > 3000, "{seen}");
+        assert!(missing.is_empty(), "{missing:?}");
+    }
+
     #[test]
     fn placeholders_and_marks() {
         let t = Texts::new("de");

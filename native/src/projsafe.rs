@@ -8,6 +8,7 @@
 //! Geändert heißt: der Inhalt (alle Betten und was sonst in der Datei steht) ist ein anderer als beim letzten Speichern oder
 //! Öffnen – verglichen wird eine Prüfsumme, so ist nach „Rückgängig“ bis zum gespeicherten Stand auch nichts mehr offen.
 use crate::project::{LoadError, Project, RECOVERY_PATH};
+use crate::settings::Settings;
 use crate::theme::{self, Btn, Slot, MUTED, TEXT, W};
 use crate::{store, App};
 use eframe::egui::{self, vec2, Key, RichText, ViewportCommand};
@@ -129,6 +130,18 @@ pub fn checksum(p: &Project) -> u64 {
     h.finish()
 }
 
+/// Prüfsumme mit dem, was nur in den Einstellungen steht und trotzdem in die Datei kommt: Werte der Drehbank, wenn ein Bett
+/// eine ist
+pub fn file_sum(p: &Project, st: &Settings) -> u64 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    checksum(p).hash(&mut h);
+    if let Some(l) = crate::projlib::lathe_part(p, st) {
+        // noch einmal aufgeräumt: so sind Vorgaben, die nie gespeichert wurden, und dieselben Werte aus der Datei gleich
+        mix(&crate::gcode::js_roundtrip(crate::latheset::clean(&l)), &mut h);
+    }
+    h.finish()
+}
+
 /// Fenstertitel (update_title): „● name – CNC Craft x.y.z“, ohne Namen und ohne Änderung nur der Grundtitel
 pub fn title(base: &str, name: Option<&str>, dirty: bool, untitled: &str) -> String {
     let name = name.filter(|n| !n.is_empty());
@@ -246,13 +259,13 @@ impl App {
 
     /// jetzt genau nachsehen (vor Entscheidungen)
     pub(crate) fn dirty_now(&mut self) -> bool {
-        self.safe.sum = checksum(&self.project);
+        self.safe.sum = file_sum(&self.project, &Settings::load());
         self.safe.dirty = self.safe.started && self.safe.base != Some(self.safe.sum);
         self.safe.dirty
     }
     /// gespeichert oder frisch geöffnet
     fn mark_clean(&mut self) {
-        self.safe.sum = checksum(&self.project);
+        self.safe.sum = file_sum(&self.project, &Settings::load());
         self.safe.base = Some(self.safe.sum);
         self.safe.dirty = false;
     }
@@ -729,6 +742,25 @@ mod tests {
         e.set_bed_field(0, "name", Some(json!("")));
         assert_eq!(checksum(&e), c0);
         assert!(!changed(&|q| q.beds[1][0]["x"] = json!(5.0)));
+    }
+
+    #[test]
+    fn lathe_values_count_only_with_a_lathe_bed() {
+        let st = |d: f64| Settings::from_map([(crate::lathewin::KEY.to_string(), json!({ "job": { "stockD": d } }).to_string())].into_iter().collect());
+        let mut p = Project::parse(P).ok().unwrap();
+        assert_eq!(file_sum(&p, &st(30.0)), file_sum(&p, &st(31.0)));
+        p.set_bed_field(1, "mode", Some(json!("lathe")));
+        assert_ne!(file_sum(&p, &st(30.0)), file_sum(&p, &st(31.0)));
+        assert_eq!(file_sum(&p, &st(30.0)), file_sum(&p, &st(30.0)));
+        // noch nie etwas eingestellt und die Vorgabe gespeichert: dasselbe
+        let empty = Settings::from_map(Default::default());
+        let full = Settings::from_map([(crate::lathewin::KEY.to_string(), crate::latheset::clean(&Value::Null).to_string())].into_iter().collect());
+        assert_eq!(file_sum(&p, &empty), file_sum(&p, &full));
+        // Dreh-Fenster nur geöffnet und geschlossen: auch
+        let mut lt = crate::lathewin::Lt::open(&empty, &crate::texts::Texts::new("en"));
+        lt.close_clean();
+        let closed = Settings::from_map([(crate::lathewin::KEY.to_string(), lt.stored())].into_iter().collect());
+        assert_eq!(file_sum(&p, &empty), file_sum(&p, &closed));
     }
 
     #[test]

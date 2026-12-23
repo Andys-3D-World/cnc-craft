@@ -133,13 +133,16 @@ pub fn for_file(p: &Project, libs: &Libs, st: &Settings) -> Map<String, Value> {
             d.insert(key.into(), Value::Array(libs.used_by(k, &all)));
         }
     }
-    if any_lathe(p) {
-        let raw = st.json(lathewin::KEY).unwrap_or(Value::Null);
-        d.insert("lathe".into(), js_roundtrip(latheset::clean(&raw)));
-    } else {
-        d.shift_remove("lathe");
+    match lathe_part(p, st) {
+        Some(l) => drop(d.insert("lathe".into(), l)),
+        None => drop(d.shift_remove("lathe")),
     }
     d
+}
+
+/// Dreh-Einstellungen, wie sie in die Datei kommen: nur bei einem Drehbank-Bett
+pub fn lathe_part(p: &Project, st: &Settings) -> Option<Value> {
+    any_lathe(p).then(|| js_roundtrip(latheset::clean(&st.json(lathewin::KEY).unwrap_or(Value::Null))))
 }
 
 impl App {

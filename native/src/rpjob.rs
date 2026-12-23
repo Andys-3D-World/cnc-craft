@@ -452,6 +452,7 @@ impl App {
         let st = Settings::load();
         let tx = &self.tx;
         let mut r = rotary_load(&st);
+        let ruida = self.link.connected() && self.link.protocol() == "ruida";
         let mut open3d = false;
         let mut patch = Map::new();
         let on = r["on"] == json!(true);
@@ -518,6 +519,10 @@ impl App {
             let ck = block.as_ref().map(|b| format!("⚠ {b}")).or_else(|| warn.map(|w| format!("⚠ {w}"))).or_else(|| (s("axis") == "a").then(|| tx.t("rot.aNote")));
             if let Some(ck) = ck {
                 ui.add(egui::Label::new(RichText::new(ck).color(WARNING)).wrap());
+            }
+            // die Steuerung rechnet sonst ein zweites Mal um
+            if ruida && s("axis") != "a" {
+                ui.add(egui::Label::new(RichText::new(format!("⚠ {}", tx.t("rot.ruidaOwn"))).color(WARNING)).wrap());
             }
             let wd = ui.available_width();
             let t = tx.t("rot.preview");

@@ -2,7 +2,7 @@
 //! fold_place), Rechnung `fold_box()` aus core/src/foldbox.rs.
 //! Falz-Ebene („FOLD-SCORE“/„FOLD-PERF“) und die Tiefen für die Fräse (Kontur ganz durch, Falz flach) setzt genpost.rs.
 use super::boxkit::msg;
-use super::{check, num, pick, take_bool, take_enum, take_num, Ctx, Generator, Layout, Line, Out, Part};
+use super::{num, pick, take_bool, take_enum, take_num, Ctx, Generator, Layout, Line, Out, Part};
 use crate::foldbox::{fold_box, FoldBoxOptions};
 use crate::jsmath::to_fixed;
 use eframe::egui;
@@ -167,7 +167,8 @@ impl Generator for FoldBox {
         num(ui, tx.t("fold.flap"), &mut o.flap, 0.0, 5000.0, 1.0, "mm");
         num(ui, tx.t("fold.clearance"), &mut o.clearance, 0.0, 2.0, 0.05, "mm");
         super::form::card(ui, c.tx, "options");
-        check(ui, tx.t("fold.lock"), &mut o.lock);
+        ui.label(tx.t("fold.lock")).on_hover_text(tx.t("fold.lockTip"));
+        super::tick(ui, true, &mut o.lock);
         num(ui, tx.t("fold.windowW"), &mut o.window_w, 0.0, 5000.0, 1.0, "mm");
         num(ui, tx.t("fold.windowH"), &mut o.window_h, 0.0, 5000.0, 1.0, "mm");
         num(ui, tx.t("fold.hang"), &mut o.hang_d, 0.0, 500.0, 0.5, "mm");

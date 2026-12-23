@@ -298,18 +298,16 @@ Ausführlich (Deutsch/English): [PRIVACY.md](PRIVACY.md)
 
 ## Code Signing Policy
 
-**Stand:** Die kostenlose Signierung für Windows ist bei der [SignPath Foundation](https://signpath.org) beantragt. Bis zur
-Zusage sind die Windows-Dateien **nicht signiert**, und SmartScreen zeigt eine Warnung. Die Updates im Programm sind mit dem
-eigenen Schlüssel des Projekts unterschrieben. Sobald die Signierung läuft, gilt:
-
-*Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
-[SignPath Foundation](https://signpath.org).*
+**Stand:** Die Windows-Dateien sind **nicht signiert**, deshalb zeigt SmartScreen eine Warnung. Kostenlose Signierung für
+Open-Source-Projekte (zum Beispiel bei der [SignPath Foundation](https://signpath.org)) setzt ein bekannteres Projekt voraus,
+das muss also warten, bis CNC Craft gewachsen ist. Die Updates im Programm sind mit dem eigenen Schlüssel des Projekts
+unterschrieben. Für die veröffentlichten Programme gilt:
 
 - **Committers and reviewers:** [Andys-3D-World](https://github.com/Andys-3D-World) (Andreas Piaszek)
 - **Approvers:** [Andys-3D-World](https://github.com/Andys-3D-World) (Andreas Piaszek)
-- Signiert werden nur Programme, die automatisch aus dem Quellcode dieses Repositorys gebaut wurden
+- Veröffentlicht werden nur Programme, die automatisch aus dem Quellcode dieses Repositorys gebaut wurden
   (GitHub Actions, `.github/workflows/native-release.yml`). Jede Veröffentlichung wird vorher von Hand freigegeben.
-- Alle Beteiligten nutzen Zwei-Faktor-Anmeldung bei GitHub und SignPath.
+- Alle Beteiligten nutzen Zwei-Faktor-Anmeldung bei GitHub.
 
 **Privacy policy (English):** This program will not transfer any information to other networked systems unless
 specifically requested by the user or the person installing or operating it. The only automatic connection is a
