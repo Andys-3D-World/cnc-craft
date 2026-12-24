@@ -57,6 +57,10 @@ pub mod peg_wall;
 pub mod led_sign;
 pub mod metal_part;
 pub mod one_sign;
+pub mod build3d;
+pub mod phone_stand;
+pub mod letter_stencil;
+pub mod perp_cal;
 pub mod gate_fill;
 pub mod tube_cut;
 pub mod ring_art;
@@ -433,6 +437,9 @@ pub fn all() -> Vec<Box<dyn Generator>> {
         Box::new(peg_wall::PegWall::default()),
         Box::new(led_sign::LedSign::default()),
         Box::new(one_sign::OneSign::default()),
+        Box::new(letter_stencil::LetterStencil::default()),
+        Box::new(phone_stand::PhoneStand::default()),
+        Box::new(perp_cal::PerpCal::default()),
         Box::new(gate_fill::GateFill::default()),
         Box::new(metal_part::MetalPart::default()),
         Box::new(tube_cut::TubeCut::default()),

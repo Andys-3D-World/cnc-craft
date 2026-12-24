@@ -280,7 +280,11 @@ pub fn plate_text(text: &str, font: &str, bold: bool, line_spacing: f64) -> Resu
 }
 /// … mit dieser Höhe in mm. Große Schrift braucht sie, sonst werden die Rundungen beim Vergrößern eckig
 pub fn plate_text_at(text: &str, font: &str, bold: bool, line_spacing: f64, height_mm: f64) -> Result<(serde_json::Value, bool), Fail> {
-    let (t, missing) = trace(&textshape::TextParams { height_mm, ..textshape::plate_params(text, font, bold, line_spacing) }, true)?;
+    plate_text_wide(text, font, bold, line_spacing, height_mm, 0.0)
+}
+/// … und mit so vielen mm mehr zwischen den Zeichen
+pub fn plate_text_wide(text: &str, font: &str, bold: bool, line_spacing: f64, height_mm: f64, letter_spacing: f64) -> Result<(serde_json::Value, bool), Fail> {
+    let (t, missing) = trace(&textshape::TextParams { height_mm, letter_spacing, ..textshape::plate_params(text, font, bold, line_spacing) }, true)?;
     Ok((textshape::orn_text(&t), missing))
 }
 

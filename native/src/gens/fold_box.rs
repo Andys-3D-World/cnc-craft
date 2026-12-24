@@ -2,7 +2,9 @@
 //! fold_place), Rechnung `fold_box()` aus core/src/foldbox.rs.
 //! Falz-Ebene („FOLD-SCORE“/„FOLD-PERF“) und die Tiefen für die Fräse (Kontur ganz durch, Falz flach) setzt genpost.rs.
 use super::boxkit::msg;
-use super::{num, pick, take_bool, take_enum, take_num, Ctx, Generator, Layout, Line, Out, Part};
+use super::build3d::Plane;
+use super::platelist::panels;
+use super::{num, pick, take_bool, take_enum, take_num, Ctx, Generator, Layout, Line, Out, Part, XY};
 use crate::foldbox::{fold_box, FoldBoxOptions};
 use crate::jsmath::to_fixed;
 use eframe::egui;
@@ -86,6 +88,85 @@ impl Opts {
             fold_out: self.fold_out.clone(),
         }
     }
+}
+
+/// Zuschnitt gefaltet: je Fläche und Lasche ein Stück des Umrisses. Der Deckel steht offen, damit man hineinsieht
+fn folded(r: &Value, o: &FoldBoxOptions) -> Vec<Value> {
+    use crate::flatkit::{area_of, cut, rect};
+    use crate::polyclip::{run, Op};
+    let xy = |v: &Value| -> Vec<XY> { serde_json::from_value(v.clone()).unwrap_or_default() };
+    let f = |v: &Value| v.as_f64().unwrap_or(0.0);
+    let holes: Vec<_> = r["holes"].as_array().into_iter().flatten().map(|h| area_of(xy(h))).collect();
+    let Ok(sheet) = cut(area_of(xy(&r["outline"])), &holes) else { return vec![] };
+    let (t, tray) = (o.thickness, o.style == "tray");
+    let mut done: std::collections::HashMap<String, Plane> = Default::default();
+    let mut out = vec![];
+    let mut add = |key: &str, name: &str, b: [f64; 4], at: Plane| {
+        if let Ok(a) = run(Op::Intersection, &[sheet.clone(), rect(b[0], b[1], b[2], b[3])]) {
+            out.extend(panels(name, &a, &at.json(), None, &[]));
+        }
+        done.insert(key.to_string(), at);
+        at
+    };
+    let list = r["panels"].as_array().cloned().unwrap_or_default();
+    let of = |n: &str| list.iter().find(|p| p["name"] == n).map(|p| [f(&p["x"]), f(&p["y"]), f(&p["x"]) + f(&p["w"]), f(&p["y"]) + f(&p["h"])]).unwrap_or_default();
+    let (up, down, left, right) = ([0.0, 1.0], [0.0, -1.0], [-1.0, 0.0], [1.0, 0.0]);
+    let (back, lid, floor, sl, sr, fr) = (of("back"), of("lid"), of("floor"), of("sideL"), of("sideR"), of("front"));
+    if tray {
+        // der Boden liegt, alles andere klappt hoch
+        let base = add("floor", "bottom", floor, Plane { o: [0.0; 3], u: [1.0, 0.0, 0.0], v: [0.0, 1.0, 0.0] });
+        add("front", "front", fr, base.fold([floor[0], floor[1]], down, 90.0, 0.0));
+        let b = add("back", "back", back, base.fold([floor[0], floor[3]], up, 90.0, 0.0));
+        add("lid", "top", lid, b.fold([lid[0], lid[1]], up, 30.0, 0.0));
+        add("sideL", "left", sl, base.fold([floor[0], floor[1]], left, 90.0, 0.0));
+        add("sideR", "right", sr, base.fold([floor[2], floor[1]], right, 90.0, 0.0));
+    } else {
+        // die Rückwand steht, Seiten und Front klappen nach vorn herum
+        let b = add("back", "back", back, Plane { o: [-back[0], sl[2] - sl[0], 0.0], u: [1.0, 0.0, 0.0], v: [0.0, 0.0, 1.0] });
+        let l = add("sideL", "left", sl, b.fold([sl[2], 0.0], left, 90.0, 0.0));
+        add("sideR", "right", sr, b.fold([sr[0], 0.0], right, 90.0, 0.0));
+        add("front", "front", fr, l.fold([fr[2], 0.0], left, 90.0, 0.0));
+        add("lid", "top", lid, b.fold([0.0, lid[1]], up, 30.0, 0.0));
+        add("floor", "bottom", floor, b.fold([0.0, floor[3]], down, 90.0, 0.0));
+    }
+    for q in r["flaps"].as_array().into_iter().flatten() {
+        let name = q["name"].as_str().unwrap_or("");
+        let h = xy(&q["hinge"]);
+        if h.len() < 2 {
+            continue;
+        }
+        // (hängt an, Richtung, Winkel, so viele Pappen weiter innen)
+        let (parent, away, deg, lift) = match name {
+            "tuckTop" => ("lid", up, 70.0, 0.0),
+            "tuckBottom" => ("floor", down, 90.0, 0.0),
+            "seam" => ("sideR", right, 90.0, 1.2),
+            "dustLTop" => ("sideL", up, 40.0, 0.0),
+            "dustRTop" => ("sideR", up, 40.0, 0.0),
+            "dustLBottom" => ("sideL", down, 90.0, 0.0),
+            "dustRBottom" => ("sideR", down, 90.0, 0.0),
+            "returnL" => ("sideL", left, 180.0, 3.4),
+            "returnR" => ("sideR", right, 180.0, 3.4),
+            "earLFront" => ("front", left, 90.0, 1.2),
+            "earRFront" => ("front", right, 90.0, 1.2),
+            "earLBack" => ("back", left, 90.0, 1.2),
+            _ => ("back", right, 90.0, 1.2),
+        };
+        // die Lasche reicht mit ihrer Zunge über ihre Länge hinaus
+        let far = f(&q["len"]) + 12.0 + 2.0 * t;
+        let (a, b) = (h[0], h[1]);
+        let end = [b[0] + away[0] * far, b[1] + away[1] * far];
+        let bx = [a[0].min(end[0]), a[1].min(end[1]), a[0].max(end[0]), a[1].max(end[1])];
+        let Some(p) = done.get(parent).copied() else { continue };
+        let at = p.fold(a, away, deg, 0.0);
+        // „weiter innen“ heißt: weg von der Wand, auf der die Lasche liegt
+        let n = at.n();
+        let sign = if deg > 135.0 { -1.0 } else { 1.0 };
+        let at = Plane { o: [0, 1, 2].map(|k| at.o[k] + n[k] * lift * t * sign), ..at };
+        if let Ok(area) = run(Op::Intersection, &[sheet.clone(), rect(bx[0], bx[1], bx[2], bx[3])]) {
+            out.extend(panels("foldFlap", &area, &at.json(), None, &[]));
+        }
+    }
+    out
 }
 
 impl Generator for FoldBox {
@@ -177,6 +258,21 @@ impl Generator for FoldBox {
             pick(ui, tx, "fb-out", tx.t("fold.foldOut"), &mut o.fold_out, &OUTPUTS, "fold.foldOut.");
         }
     }
+    fn has3d(&self) -> bool {
+        true
+    }
+    fn hint3d(&self) -> &'static str {
+        "gen.3d.hint"
+    }
+    fn cam3d(&self) -> super::box3d::Cam {
+        super::box3d::Cam { yaw: 0.6, elev: 0.5, ..Default::default() }
+    }
+    fn panels3d(&self, _c: &Ctx) -> Option<(Value, f64)> {
+        let o = self.o.norm().calc();
+        let r = fold_box(&o).unwrap_or_default();
+        let ok = r["outline"].as_array().is_some_and(|a| !a.is_empty());
+        Some((Value::Array(if ok { folded(&r, &o) } else { vec![] }), o.thickness))
+    }
     fn build(&self, c: &Ctx) -> Out {
         let (tx, o) = (c.tx, self.o.norm());
         let laser = c.mode == "laser";
@@ -260,6 +356,48 @@ mod tests {
         p.o.fold_out = "perforate".into();
         let po = p.build(&c);
         assert!(po.parts[0].lines.len() > l.len());
+    }
+
+    /// gefaltet: Boden unten, vier Wände darüber, alles aus dem Zuschnitt und nichts doppelt oder verloren
+    #[test]
+    fn both_styles_fold_up() {
+        for (style, outside) in [("tuck", false), ("tray", false), ("tuck", true), ("tray", true)] {
+            let mut g = FoldBox::default();
+            (g.o.style, g.o.outside, g.o.window_w, g.o.window_h) = (style.into(), outside, 20.0, 20.0);
+            let o = g.o.norm().calc();
+            let r = fold_box(&o).unwrap();
+            let v = folded(&r, &o);
+            let n = |k: &str| r[k].as_array().unwrap().len();
+            assert_eq!(v.len(), n("panels") + n("flaps"), "{style}");
+            // Fläche: die Stücke zusammen sind der Zuschnitt
+            let area = |ps: &Value| {
+                let p: Vec<XY> = ps.as_array().unwrap().iter().map(|q| [q["x"].as_f64().unwrap(), q["y"].as_f64().unwrap()]).collect();
+                crate::polyoffset::polygon_area(&p).abs()
+            };
+            let mut sum = 0.0;
+            for p in &v {
+                sum += area(&p["pts"]) - p["holes"].as_array().unwrap().iter().map(area).sum::<f64>();
+            }
+            let xy = |v: &Value| -> Vec<XY> { serde_json::from_value(v.clone()).unwrap() };
+            let sheet = crate::polyoffset::polygon_area(&xy(&r["outline"])).abs() - r["holes"].as_array().unwrap().iter().map(|h| crate::polyoffset::polygon_area(&xy(h)).abs()).sum::<f64>();
+            assert!((sum - sheet).abs() < sheet * 0.002, "{style}: {sum} von {sheet}");
+            // Außenmaß ohne Deckel: die vier Wände stehen auf dem Boden und umschließen das Innenmaß
+            let w = |p: &Value, x: f64, y: f64| [0, 1, 2].map(|k| ["o", "u", "v"].iter().zip([1.0, x, y]).map(|(a, m)| p["at"][*a][k].as_f64().unwrap() * m).sum::<f64>());
+            let mut b = [f64::MAX, f64::MAX, f64::MAX, f64::MIN, f64::MIN, f64::MIN];
+            for p in v.iter().filter(|p| ["front", "back", "left", "right", "bottom"].contains(&p["name"].as_str().unwrap())) {
+                for q in p["pts"].as_array().unwrap() {
+                    let c = w(p, q["x"].as_f64().unwrap(), q["y"].as_f64().unwrap());
+                    for k in 0..3 {
+                        (b[k], b[k + 3]) = (b[k].min(c[k]), b[k + 3].max(c[k]));
+                    }
+                }
+            }
+            let (iw, id, ih) = crate::foldbox::inner_sizes(&o);
+            for (k, inner) in [iw, id, ih].into_iter().enumerate() {
+                let have = b[k + 3] - b[k];
+                assert!(have >= inner - 1e-6 && have <= inner + 8.0 * o.thickness, "{style} {k}: {have} zu {inner}");
+            }
+        }
     }
 
     #[test]

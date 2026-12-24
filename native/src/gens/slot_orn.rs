@@ -3,6 +3,8 @@
 //! Aufs Bett wie so_place: Teil A und B nebeneinander (6 mm Abstand) in die Bettmitte, beide auf der Höhe von Teil A
 //! mittig; je Teil eine Gruppe (Schnitt + Zierlinien als Ritzlinien).
 use super::boxkit::{area_lines, hint};
+use super::build3d::{front, side, strokes};
+use super::platelist::panels;
 use super::orn::{multi, score_lines};
 use super::{check, num, pick, take_bool, Ctx, Generator, Layout, Out, Part, XY};
 use crate::jsmath::to_fixed;
@@ -10,7 +12,7 @@ use crate::nameconnect::bounds;
 use crate::ornament::{slot_ornament, SlotOptions};
 use crate::themes::{self, Key};
 use eframe::egui;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 /// SLOT_SHAPES aus slotOrnament.ts (src-ui/slot.rs)
 pub const SLOT_SHAPES: [&str; 18] = [
@@ -179,6 +181,27 @@ impl Generator for SlotOrnament {
         check(ui, tx.t("orn.border"), &mut o.border);
         hint(ui, tx.t("so.hint"));
     }
+    fn has3d(&self) -> bool {
+        true
+    }
+    fn hint3d(&self) -> &'static str {
+        "gen.3d.hint"
+    }
+    fn cam3d(&self) -> super::box3d::Cam {
+        super::box3d::Cam { yaw: 0.45, elev: 0.3, ..Default::default() }
+    }
+    fn panels3d(&self, _c: &Ctx) -> Option<(Value, f64)> {
+        let t = self.o.t;
+        let Some(r) = slot_ornament(&self.o).ok().filter(ok_of) else { return Some((json!([]), t)) };
+        // beide über Kreuz um die Mitte
+        let part = |name: &str, k: &str, at: Value| {
+            let lines: Vec<crate::nameconnect::ScoreLine> = serde_json::from_value(r[k]["lines"].clone()).unwrap_or_default();
+            panels(name, &multi(&r[k]["cut"]), &at, None, &strokes(&lines, 0.4))
+        };
+        let mut out = part("slotA", "a", front([0.0, t / 2.0, 0.0]));
+        out.extend(part("slotB", "b", side([-t / 2.0, 0.0, 0.0])));
+        Some((Value::Array(out), t))
+    }
     fn build(&self, c: &Ctx) -> Out {
         let tx = c.tx;
         let Ok(r) = slot_ornament(&self.o) else { return Out::default() };
@@ -237,6 +260,21 @@ mod tests {
         assert_eq!(out.parts[1].lines, expect(&cb, &want["b"]["lines"], x0 + (a.x1 - a.x0) + 6.0 - b.x0));
         assert!(out.parts[0].lines.iter().any(|l| l.mode == "engrave"), "Rand an");
         assert_eq!((out.done, out.parts[1].label.clone()), (tx.t("so.done"), tx.t("so.title")));
+    }
+
+    /// jede Form steht über Kreuz: zwei Teile um dieselbe Mitte
+    #[test]
+    fn every_shape_stands_crossed() {
+        let tx = Texts::new("en");
+        for shape in SLOT_SHAPES {
+            let mut g = SlotOrnament::default();
+            g.o.shape = shape.into();
+            let (v, t) = g.panels3d(&ctx(&tx)).unwrap();
+            let v = v.as_array().unwrap();
+            assert_eq!(v.len(), 2, "{shape}");
+            assert_eq!((v[0]["at"]["o"][1].as_f64(), v[1]["at"]["o"][0].as_f64()), (Some(t / 2.0), Some(-t / 2.0)));
+            assert!(!v[0]["marks"].as_array().unwrap().is_empty(), "{shape}");
+        }
     }
 
     #[test]

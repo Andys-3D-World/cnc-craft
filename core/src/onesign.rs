@@ -49,11 +49,31 @@ fn column(m: &Multi, x: f64) -> Vec<[f64; 2]> {
 }
 /// breitestes Stück der Kante: Mitte in x; `y` liegt knapp unter der Oberkante (oder über der Unterkante)
 fn widest(piece: &Multi, y: f64) -> Option<f64> {
-    let turned: Multi = piece.iter().map(|p| p.iter().map(|r| r.iter().map(|q| [q[1], q[0]]).collect()).collect()).collect();
-    column(&turned, y).into_iter().max_by(|a, b| (a[1] - a[0]).total_cmp(&(b[1] - b[0]))).map(|c| (c[0] + c[1]) / 2.0)
+    column(&turned(piece), y).into_iter().max_by(|a, b| (a[1] - a[0]).total_cmp(&(b[1] - b[0]))).map(|c| (c[0] + c[1]) / 2.0)
+}
+fn turned(m: &Multi) -> Multi {
+    m.iter().map(|p| p.iter().map(|r| r.iter().map(|q| [q[1], q[0]]).collect()).collect()).collect()
+}
+/// so tief muss ein Steg ins Stück hinein, damit er auf ganzer Breite sitzt: Das Dreieck im A läuft oben spitz zu, dort hinge
+/// alles an einer dünnen Stelle. Höchstens bis kurz vor das andere Ende
+fn footing(piece: &Multi, x: f64, y: f64, end: f64, w: f64) -> f64 {
+    let t = turned(piece);
+    let wide = |y: f64| column(&t, y).into_iter().find(|c| c[0] <= x && x <= c[1]).map_or(0.0, |c| c[1] - c[0]);
+    let mut best = (wide(y), y);
+    for i in 1..=40 {
+        if best.0 >= w {
+            break;
+        }
+        let q = y + (end - y) * 0.85 * i as f64 / 40.0;
+        let v = wide(q);
+        if v > best.0 + 1e-6 {
+            best = (v, q);
+        }
+    }
+    best.1
 }
 /// Steg vom Stück nach oben oder unten bis zum nächsten Material; None = da ist keins oder es hängt schon
-fn link(all: &Multi, piece: &Multi, up: bool, w: f64, h: f64) -> Option<Multi> {
+pub(crate) fn link(all: &Multi, piece: &Multi, up: bool, w: f64, h: f64) -> Option<Multi> {
     let b = bounds(piece);
     let y = if up { b.y1 - (h * 0.02).min((b.y1 - b.y0) / 3.0) } else { b.y0 + (h * 0.02).min((b.y1 - b.y0) / 3.0) };
     let x = widest(piece, y)? + 1.3e-4;
@@ -61,7 +81,8 @@ fn link(all: &Multi, piece: &Multi, up: bool, w: f64, h: f64) -> Option<Multi> {
     let i = c.iter().position(|c| c[0] <= y && y <= c[1])?;
     let next = if up { c.get(i + 1)? } else { c.get(i.checked_sub(1)?)? };
     let into = (w / 2.0).min((next[1] - next[0]) * 0.6);
-    let (from, to) = if up { (y, next[0] + into) } else { (next[1] - into, y) };
+    let foot = footing(piece, x, y, if up { b.y0 } else { b.y1 }, w);
+    let (from, to) = if up { (foot, next[0] + into) } else { (next[1] - into, foot) };
     Some(crate::flatkit::rect(x - w / 2.0, from, x + w / 2.0, to))
 }
 

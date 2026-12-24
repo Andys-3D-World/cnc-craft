@@ -342,6 +342,29 @@ static PICS: &[(&str, Pic)] = &[
         ]),
     ),
     (
+        "phonestand",
+        Pic::Gens(3, 1.0, &[
+            c("phoneStand", r#"{"text":"Emma"}"#, Solid, "phs.device.phone"),
+            c("phoneStand", r#"{"device":"tablet","text":"Büro","place":"rest"}"#, Solid, "phs.device.tablet"),
+            c("phoneStand", r#"{"puck":58,"w":90,"light":false}"#, Solid, "phs.pic.puck"),
+        ]),
+    ),
+    (
+        "letterstencil",
+        Pic::Gens(3, 0.7, &[
+            c("letterStencil", r#"{"text":"GARAGE 8"}"#, Flat, "lstn.what.text"),
+            c("letterStencil", r#"{"what":"digits","each":true}"#, Flat, "lstn.each"),
+            c("letterStencil", r#"{"text":"BOB","both":false}"#, Flat, "lstn.pic.one"),
+        ]),
+    ),
+    (
+        "perpcal",
+        Pic::Gens(2, 1.0, &[
+            c("perpCal", r#"{"text":"Familie Berg"}"#, Solid, "pcal.kind.cubes"),
+            c("perpCal", r#"{"kind":"slider","text":"Kalender"}"#, Solid, "pcal.kind.slider"),
+        ]),
+    ),
+    (
         "onesign",
         Pic::Gens(4, 0.8, &[
             c("oneSign", r#"{"text":"Werkstatt","h":90}"#, Flat, "osg.style.rails"),

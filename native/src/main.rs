@@ -593,6 +593,15 @@ mod wing;
 mod flatkit;
 #[path = "../../core/src/pegwall.rs"]
 mod pegwall;
+// Baukasten für Steck-Teile (Lage im Raum, Prüfung auf Zusammenstöße) und was daraus gebaut ist
+#[path = "../../core/src/kit.rs"]
+mod kit;
+#[path = "../../core/src/phonestand.rs"]
+mod phonestand;
+#[path = "../../core/src/letterstencil.rs"]
+mod letterstencil;
+#[path = "../../core/src/percal.rs"]
+mod percal;
 #[path = "../../core/src/ledsign.rs"]
 mod ledsign;
 #[path = "../../core/src/tubecut.rs"]

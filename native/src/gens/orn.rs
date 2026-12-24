@@ -127,10 +127,14 @@ pub fn trace(tx: &Texts, text: &str, font: &str, bold: bool, spacing: f64, warn:
 }
 /// Schrift in dieser Höhe (mm) nachfahren, für große Schilder
 pub fn trace_at(tx: &Texts, text: &str, font: &str, bold: bool, spacing: f64, height: f64, warn: &mut Vec<String>) -> OrnamentText {
+    trace_wide(tx, text, font, bold, spacing, [height, 0.0], warn)
+}
+/// … `size` = Höhe und zusätzlicher Abstand der Zeichen
+pub fn trace_wide(tx: &Texts, text: &str, font: &str, bold: bool, spacing: f64, size: [f64; 2], warn: &mut Vec<String>) -> OrnamentText {
     if text.is_empty() {
         return OrnamentText::default();
     }
-    match fontlib::plate_text_at(text, font, bold, spacing, height) {
+    match fontlib::plate_text_wide(text, font, bold, spacing, size[0], size[1]) {
         Ok((v, missing)) => {
             if missing {
                 warn.push(tx.tv("text.fontMissing", &[("font", font.to_string()), ("fallback", crate::textshape::FALLBACK_FONT.into())]));

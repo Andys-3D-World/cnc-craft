@@ -2,6 +2,8 @@
 //! div_insert), Rechnung `divider()` aus core/src/slotparts.rs. Teile in Reihen wie `layout_parts` (Abstand: der Fräser muss
 //! durchpassen). „Maße der letzten Box“: Innenmaße und Material aus den gespeicherten Werten des Kisten-Generators.
 use super::boxkit::{area_lines, msg};
+use super::build3d::{flat, front, side};
+use super::platelist::panels;
 use super::{num, pick, take_bool, take_enum, take_num, take_text, Ctx, Generator, Layout, Out, Part};
 use crate::jsmath::{js_num, to_fixed};
 use crate::polyclip::Multi;
@@ -206,6 +208,56 @@ impl Generator for Divider {
         }
         self.by = Some(by);
     }
+    fn has3d(&self) -> bool {
+        true
+    }
+    fn hint3d(&self) -> &'static str {
+        "gen.3d.hint"
+    }
+    fn cam3d(&self) -> super::box3d::Cam {
+        super::box3d::Cam { yaw: 0.6, elev: 0.7, ..Default::default() }
+    }
+    fn panels3d(&self, c: &Ctx) -> Option<(Value, f64)> {
+        // Fertigmaß: ohne Schnittspalt und ohne Ecken für den Fräser
+        let o = DividerOptions { kerf: 0.0, tool: 0.0, ..self.norm(c) };
+        let t = o.thickness;
+        let r = divider(&o).unwrap_or_default();
+        let list = r["parts"].as_array().cloned().unwrap_or_default();
+        let slots = |kind: &str| -> Vec<f64> {
+            list.iter().find(|p| p["kind"] == kind).and_then(|p| p["slots"].as_array()).into_iter().flatten().filter_map(|v| v.as_f64()).collect()
+        };
+        // Lage der Querteile = Schlitze der Längsteile und umgekehrt; mit Rahmen sind die äußeren beiden die Wände
+        let framed = o.outer != "none";
+        let base = if o.outer == "tray" { t } else { 0.0 };
+        let (xs, ys) = if framed {
+            (slots("wallLong"), slots("wallCross"))
+        } else {
+            let line = |k: &str| -> Vec<f64> { r[k].as_array().into_iter().flatten().filter_map(|v| v.as_f64()).map(|v| v - o.gap).collect() };
+            (line("xLines"), line("yLines"))
+        };
+        let split = |v: &[f64]| -> (Vec<f64>, Vec<f64>) {
+            if framed && v.len() > 1 { (vec![v[0], v[v.len() - 1]], v[1..v.len() - 1].to_vec()) } else { (vec![], v.to_vec()) }
+        };
+        let ((wx, ix), (wy, iy)) = (split(&xs), split(&ys));
+        let mut used = std::collections::HashMap::new();
+        let mut out = vec![];
+        for p in &list {
+            let kind = p["kind"].as_str().unwrap_or("");
+            let n: &mut usize = used.entry(kind.to_string()).or_default();
+            let at = |v: &[f64]| v.get(*n).copied().unwrap_or(0.0);
+            let (name, place) = match kind {
+                "wallLong" => (["front", "back"][(*n).min(1)], front([0.0, at(&wy) + t / 2.0, base])),
+                "wallCross" => (["left", "right"][(*n).min(1)], side([at(&wx) - t / 2.0, 0.0, base])),
+                "long" => ("divY", front([0.0, at(&iy) + t / 2.0, base])),
+                "cross" => ("divX", side([at(&ix) - t / 2.0, 0.0, base])),
+                _ => ("bottom", flat([0.0; 3])),
+            };
+            *n += 1;
+            let area: Multi = serde_json::from_value(p["area"].clone()).unwrap_or_default();
+            out.extend(panels(name, &area, &place, None, &[]));
+        }
+        Some((Value::Array(out), t))
+    }
     fn build(&self, c: &Ctx) -> Out {
         let (tx, o) = (c.tx, self.norm(c));
         let Ok(r) = divider(&o) else { return Out::default() };
@@ -262,6 +314,32 @@ mod tests {
         // Fach: (200 − 3 · 3 mm Wand) / 4 = 47.75 breit, (150 − 2 · 3) / 3 = 48 tief
         assert!(o.info[0].contains("47.8") || o.info[0].contains("47.75"), "{}", o.info[0]);
         assert!(o.info[0].contains("48"), "{}", o.info[0]);
+    }
+
+    /// Teile stecken ineinander: jedes Querteil steht dort, wo die Längsteile ihren Schlitz haben (und umgekehrt)
+    #[test]
+    fn divider_stands_assembled() {
+        let tx = Texts::new("en");
+        let c = Ctx { tx: &tx, bed: [900.0, 900.0], mode: "laser", tool_d: None };
+        for outer in OUTERS {
+            let mut g = Divider::default();
+            g.o.outer = outer.into();
+            g.o.col_sizes = "30; *; 60".into();
+            let (v, t) = g.panels3d(&c).unwrap();
+            let v = v.as_array().unwrap();
+            assert_eq!(v.len(), g.build(&c).parts.len(), "{outer}");
+            let of = |name: &str, k: usize| -> Vec<f64> { v.iter().filter(|p| p["name"] == name).map(|p| p["at"]["o"][k].as_f64().unwrap()).collect() };
+            // innen 200 × 150: Wände 3 mm dick hinter 30 mm und vor den letzten 60 mm
+            let edge = if outer == "none" { -g.o.gap } else { t };
+            assert_eq!(of("divX", 0), vec![30.0 + edge, 200.0 - 60.0 - t + edge], "{outer}");
+            let y: Vec<f64> = of("divY", 1).iter().map(|y| y - t - edge).collect();
+            assert!((y[0] - 48.0).abs() < 1e-9 && (y[1] - 99.0).abs() < 1e-9, "{outer} {y:?}");
+            if outer != "none" {
+                assert_eq!((of("left", 0), of("right", 0)), (vec![0.0], vec![200.0 + t]));
+                assert_eq!((of("front", 1), of("back", 1)), (vec![t], vec![150.0 + 2.0 * t]));
+            }
+            assert_eq!(of("bottom", 2).len(), usize::from(outer == "tray"));
+        }
     }
 
     /// Maße der letzten Box: Innenmaße und Material, immer als Innenmaß; ohne passende Box gibt es nichts zu übernehmen

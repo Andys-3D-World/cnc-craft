@@ -4,6 +4,8 @@
 //! leicht ab). Aufs Bett wie sb_place: Schichten, Grundplatte (mit Himmel-Gravur und Linien), Fuß in einer Reihe ab
 //! (10, 10) mm, 8 mm Abstand, umbrechen vor dem rechten Rand (5 mm); jedes Teil eine Gruppe.
 use super::boxkit::{area_lines, hint, rows};
+use super::build3d::{flat, front, strokes};
+use super::platelist::panels;
 use super::orn::{engrave_lines, joined, multi, score_lines, trace};
 use super::{check, num, pick, random_seed, take_bool, take_text, Ctx, Generator, Layout, Out, Part, XY};
 use crate::jsmath::{js_num, js_round, to_fixed};
@@ -110,6 +112,13 @@ pub struct ShadowBox {
 impl Default for ShadowBox {
     fn default() -> Self {
         ShadowBox { o: defaults() }
+    }
+}
+impl ShadowBox {
+    fn text(&self, c: &Ctx, warn: &mut Vec<String>) -> OrnamentText {
+        let o = &self.o;
+        let j = joined(&o.text, &o.line2);
+        if j.is_empty() { OrnamentText::default() } else { trace(c.tx, &j, &o.font, o.bold, 185.0, warn) }
     }
 }
 
@@ -278,11 +287,43 @@ impl Generator for ShadowBox {
         }
         hint(ui, tx.t("sb.hint"));
     }
+    fn has3d(&self) -> bool {
+        true
+    }
+    fn hint3d(&self) -> &'static str {
+        "gen.3d.hint"
+    }
+    fn cam3d(&self) -> super::box3d::Cam {
+        super::box3d::Cam { yaw: 0.35, elev: 0.25, ..Default::default() }
+    }
+    fn panels3d(&self, c: &Ctx) -> Option<(Value, f64)> {
+        let o = &self.o;
+        let t = o.t.max(1.0);
+        let r = shadow_box(&o.calc(), &self.text(c, &mut Vec::new())).unwrap_or_default();
+        let layers: Vec<Multi> = r["layers"].as_array().into_iter().flatten().map(multi).collect();
+        // wie die Schlitze im Fuß (shadowbox.rs): vorn die erste Schicht; ohne Fuß liegen sie mit demselben Abstand
+        let m = if o.stand { (t * 3.0).max(8.0) } else { 0.0 };
+        let y = |i: usize| m + i as f64 * (t + o.gap.max(0.0)) + t;
+        let n = layers.len();
+        let rgb = |c: egui::Color32| [c.r(), c.g(), c.b()];
+        let mut out = vec![];
+        for (i, l) in layers.iter().enumerate() {
+            out.extend(panels("sbLayer", l, &front([0.0, y(i), 0.0]), Some(rgb(super::look::layer_shade(i, n))), &[]));
+        }
+        // Himmel und Schrift auf der Grundplatte leuchten hell
+        let mut marks: Vec<Vec<XY>> = multi(&r["backEngrave"]).into_iter().flatten().collect();
+        marks.extend(strokes(&serde_json::from_value::<Vec<crate::nameconnect::ScoreLine>>(r["backLines"].clone()).unwrap_or_default(), 0.6));
+        out.extend(panels("back", &multi(&r["back"]), &front([0.0, y(n), 0.0]), Some([0x46, 0x54, 0x7c]), &marks).into_iter().map(|mut p| {
+            p["markK"] = json!(3.0);
+            p
+        }));
+        out.extend(panels("sbFoot", &multi(&r["foot"]), &flat([0.0, 0.0, -t]), None, &[]));
+        Some((Value::Array(out), t))
+    }
     fn build(&self, c: &Ctx) -> Out {
         let (tx, o) = (c.tx, &self.o);
         let mut warn = Vec::new();
-        let j = joined(&o.text, &o.line2);
-        let txt = if j.is_empty() { OrnamentText::default() } else { trace(tx, &j, &o.font, o.bold, 185.0, &mut warn) };
+        let txt = self.text(c, &mut warn);
         let Ok(r) = shadow_box(&o.calc(), &txt) else { return Out { warn, ..Default::default() } };
         let bb = bounds(&multi(&r["back"]));
         let n = r["layers"].as_array().map(|a| a.len()).unwrap_or(0) + 1 + usize::from(r["foot"].as_array().is_some_and(|a| !a.is_empty()));
@@ -325,6 +366,25 @@ mod tests {
             }
         }
         out
+    }
+
+    /// Schichten hintereinander wie die Schlitze im Fuß: 9 mm Rand, dann alle 9 mm (Brett 3 + Abstand 6)
+    #[test]
+    fn layers_stand_in_the_foot() {
+        let tx = Texts::new("en");
+        let mut g = ShadowBox::default();
+        let (v, _) = g.panels3d(&ctx(&tx)).unwrap();
+        let v = v.as_array().unwrap();
+        assert_eq!(v.len(), g.build(&ctx(&tx)).parts.len());
+        let ys: Vec<f64> = v.iter().map(|p| p["at"]["o"][1].as_f64().unwrap()).collect();
+        assert_eq!(ys, vec![12.0, 21.0, 30.0, 39.0, 0.0]);
+        let slots = shadow_box(&g.o.calc(), &OrnamentText::default()).unwrap()["slots"].clone();
+        for (i, s) in slots.as_array().unwrap().iter().enumerate() {
+            assert!((s["y"].as_f64().unwrap() + 3.0 - ys[i]).abs() < 1e-9);
+        }
+        assert!(!v[3]["marks"].as_array().unwrap().is_empty());
+        g.o.stand = false;
+        assert_eq!(g.panels3d(&ctx(&tx)).unwrap().0.as_array().unwrap().len(), 4);
     }
 
     /// Zwilling: Vorgaben wie sb_def (ohne Text), Rechnung wie die App, Lage wie sb_place (die Schleife dort nachgerechnet)

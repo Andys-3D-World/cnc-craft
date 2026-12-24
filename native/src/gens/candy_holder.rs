@@ -5,6 +5,8 @@
 //! Ritzlinien. Vorschau wie das Fenster der App: Schichten (Front, Mitte × Anzahl, Rückwand, gestrichelt die Füllung) bzw.
 //! der flache Streifen neben dem gefalteten Zelt von der Seite (preview_layers / preview_flex in ch.rs).
 use super::boxkit::{area_lines, hint, msg, rows};
+use super::build3d::{front, side, strokes};
+use super::platelist::panels;
 use super::{check, num, pick, Ctx, Generator, Layout, Line, Out, Part};
 use crate::candyholder::{candy_holder, candy_settings, suggest_size, CandyOptions};
 use super::look::{self, even_odd, Item, Scene};
@@ -139,6 +141,39 @@ impl Opts {
 }
 
 impl CandyHolder {
+    /// Rechnung mit den Werten des Fensters; Hinweise zur Schrift kommen in `font_warn`
+    fn calc(&self, c: &Ctx, font_warn: &mut Vec<String>) -> Option<(CandyOptions, Value)> {
+        let tx = c.tx;
+        // Grenzen von candySettings(), dann die Rechnung (Fräse: Innenecken brauchen den Fräser-Radius)
+        let settled = candy_settings(&self.merged());
+        let mut j = settled.clone();
+        j["router"] = json!(c.mode == "mill");
+        let co = serde_json::from_value::<CandyOptions>(j).ok()?;
+        // Text nachzeichnen (leer = ohne Text)
+        let t = text_of(&settled);
+        let joined = t.joined();
+        let txt = if joined.is_empty() {
+            OrnamentText::default()
+        } else {
+            match fontlib::plate_text(&joined, &t.font, t.bold, 140.0) {
+                Ok((v, missing)) => {
+                    if missing {
+                        font_warn.push(tx.tv("text.fontMissing", &[("font", t.font.clone()), ("fallback", crate::textshape::FALLBACK_FONT.into())]));
+                    }
+                    serde_json::from_value(v).unwrap_or_default()
+                }
+                Err(e) => {
+                    font_warn.push(match e {
+                        Fail::Load(e) => tx.tv("text.fontLoadError", &[("e", e)]),
+                        _ => tx.t("nat.fontsMissing"),
+                    });
+                    OrnamentText::default()
+                }
+            }
+        };
+        let r = candy_holder(&co, &txt).ok()?;
+        Some((co, r))
+    }
     /// alle Werte (Form und Text) für candySettings()
     fn merged(&self) -> Value {
         let mut v = self.o.json();
@@ -285,6 +320,70 @@ fn preview_flex(r: &Value, t: &dyn Fn(&str) -> String) -> Scene {
     svg.done(total_w, h + head + 1.0)
 }
 
+/// Gravur und Ritzlinien eines Teils als Flächen für die 3D-Ansicht
+fn marks3d(p: &Value) -> Vec<Vec<[f64; 2]>> {
+    let mut m: Vec<Vec<[f64; 2]>> = multi_of(&p["engrave"]).into_iter().flatten().collect();
+    m.extend(strokes(&score_lines(&p["lines"]), 0.4));
+    m
+}
+/// Schichten aufeinander: die Front vorn
+fn layers3d(r: &Value, t: f64) -> Vec<Value> {
+    let list = r["parts"].as_array().cloned().unwrap_or_default();
+    let mut out = vec![];
+    for (i, p) in list.iter().enumerate() {
+        let name = match p["kind"].as_str() {
+            Some("front") => "front",
+            Some("back") => "back",
+            _ => "candyMid",
+        };
+        out.extend(panels(name, &multi_of(&p["cut"]), &front([0.0, (i + 1) as f64 * t, 0.0]), None, &marks3d(p)));
+    }
+    out
+}
+/// Faltstreifen als Zelt: Boden, zwei Biegezonen aus schmalen Stücken, zwei Seiten; davor und dahinter gleich
+fn tent3d(r: &Value, t: f64) -> Vec<Value> {
+    let fx = &r["flex"];
+    let parts = r["parts"].as_array().cloned().unwrap_or_default();
+    let profile: Vec<[f64; 2]> = serde_json::from_value(fx["profile"].clone()).unwrap_or_default();
+    let (Some(strip), true) = (parts.first(), profile.len() > 2) else { return vec![] };
+    let cut = multi_of(&strip["cut"]);
+    let b = bounds(&cut);
+    let marks = marks3d(strip);
+    let mut out = vec![];
+    // Weg entlang des Streifens: y = 0 ist die Mitte des Bodens, die Front liegt bei y > 0
+    let mut far = 0.0;
+    for (i, w) in profile.windows(2).enumerate() {
+        let l = (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]);
+        let (from, to) = (far, far + l);
+        far = to;
+        let last = i + 2 == profile.len();
+        for s in [1.0, -1.0] {
+            // der Boden ist ein Stück und kommt nur einmal
+            if i == 0 && s < 0.0 {
+                continue;
+            }
+            let (lo, hi) = if i == 0 { (-to, to) } else if s > 0.0 { (from, to) } else { (-to, -from) };
+            let (lo, hi) = if last { (if s > 0.0 { lo } else { b.y0 - 1.0 }, if s > 0.0 { b.y1 + 1.0 } else { hi }) } else { (lo, hi) };
+            let area = crate::polyclip::run(crate::polyclip::Op::Intersection, &[cut.clone(), crate::flatkit::rect(b.x0 - 1.0, lo, b.x1 + 1.0, hi)]).unwrap_or_default();
+            // Richtung, in der y auf dem Streifen wächst: vorn hoch, hinten herunter
+            let d = [(w[1][0] - w[0][0]) / l, (w[1][1] - w[0][1]) / l];
+            let v = [0.0, -d[0], s * d[1]];
+            let n = [0.0, -v[2], v[1]];
+            // Punkt bei y = s · from
+            let p0 = [0.0, -s * w[0][0], w[0][1]];
+            let o = [0, 1, 2].map(|k| p0[k] - v[k] * s * from - n[k] * t / 2.0);
+            let mine: Vec<Vec<[f64; 2]>> = if last && s > 0.0 { marks.iter().filter(|m| m.iter().all(|q| q[1] > lo)).cloned().collect() } else { vec![] };
+            out.extend(panels("candyStrip", &area, &json!({ "o": o, "u": [1, 0, 0], "v": v, "n": n }), None, &mine));
+        }
+    }
+    // Seitenstege stehen auf dem Boden
+    let (floor, w) = (fnum(&fx["floor"]), fnum(&fx["width"]));
+    for (p, x) in parts.iter().filter(|p| p["kind"] == "sideBar").zip([-w / 2.0, w / 2.0 - t]) {
+        out.extend(panels("candyBar", &multi_of(&p["cut"]), &side([x, -floor / 2.0, t / 2.0]), None, &[]));
+    }
+    out
+}
+
 /// Liste mit „keine“ vorn (Aufsätze, Verzierungen)
 fn with_none(theme: &str, k: Key) -> Vec<&'static str> {
     let mut l = vec!["none"];
@@ -297,6 +396,20 @@ impl Generator for CandyHolder {
         // wie ch.rs der App: Holz mit dunkler Kante, Rillen grün
         use super::look::*;
         Look::of(Paint::wood().fill(WOOD, BURN))
+    }
+    fn has3d(&self) -> bool {
+        true
+    }
+    fn hint3d(&self) -> &'static str {
+        "gen.3d.hint"
+    }
+    fn cam3d(&self) -> super::box3d::Cam {
+        super::box3d::Cam { yaw: 0.6, elev: 0.3, ..Default::default() }
+    }
+    fn panels3d(&self, c: &Ctx) -> Option<(Value, f64)> {
+        let Some((co, r)) = self.calc(c, &mut Vec::new()).filter(|(_, r)| r["ok"] == true) else { return Some((json!([]), self.o.thickness)) };
+        let t = co.thickness;
+        Some((Value::Array(if self.o.build == "flex" { tent3d(&r, t) } else { layers3d(&r, t) }), t))
     }
     fn sketch(&self, c: &Ctx) -> Option<super::look::Scene> {
         let r = self.last.borrow();
@@ -417,36 +530,9 @@ impl Generator for CandyHolder {
     }
     fn build(&self, c: &Ctx) -> Out {
         let tx = c.tx;
-        // Grenzen von candySettings(), dann die Rechnung (Fräse: Innenecken brauchen den Fräser-Radius)
         *self.last.borrow_mut() = None;
-        let settled = candy_settings(&self.merged());
-        let mut j = settled.clone();
-        j["router"] = json!(c.mode == "mill");
-        let Ok(co) = serde_json::from_value::<CandyOptions>(j) else { return Out::default() };
-        // Text nachzeichnen (leer = ohne Text)
         let mut font_warn = Vec::new();
-        let t = text_of(&settled);
-        let joined = t.joined();
-        let txt = if joined.is_empty() {
-            OrnamentText::default()
-        } else {
-            match fontlib::plate_text(&joined, &t.font, t.bold, 140.0) {
-                Ok((v, missing)) => {
-                    if missing {
-                        font_warn.push(tx.tv("text.fontMissing", &[("font", t.font.clone()), ("fallback", crate::textshape::FALLBACK_FONT.into())]));
-                    }
-                    serde_json::from_value(v).unwrap_or_default()
-                }
-                Err(e) => {
-                    font_warn.push(match e {
-                        Fail::Load(e) => tx.tv("text.fontLoadError", &[("e", e)]),
-                        _ => tx.t("nat.fontsMissing"),
-                    });
-                    OrnamentText::default()
-                }
-            }
-        };
-        let Ok(r) = candy_holder(&co, &txt) else { return Out::default() };
+        let Some((co, r)) = self.calc(c, &mut font_warn) else { return Out::default() };
         *self.last.borrow_mut() = (r["ok"].as_bool() == Some(true)).then(|| r.clone());
         let msgs: Vec<Value> = r["msgs"].as_array().cloned().unwrap_or_default();
         let ok = r["ok"].as_bool() == Some(true);
@@ -561,6 +647,38 @@ mod tests {
         g.o.thickness = 50.0;
         g.build(&c);
         assert!(g.sketch(&c).is_none());
+    }
+
+    /// gefaltet: der Boden liegt, vorn steht die Seite mit dem Namen, beide Seiten treffen sich oben über der Mitte
+    #[test]
+    fn tent_and_layers_stand_assembled() {
+        let tx = Texts::new("en");
+        let c = ctx(&tx);
+        let mut g = CandyHolder::default();
+        (g.t.text, g.o.bar) = ("Anna".into(), true);
+        let (v, t) = g.panels3d(&c).unwrap();
+        let v = v.as_array().unwrap().clone();
+        let at = |p: &Value, x: f64, y: f64| [0, 1, 2].map(|k| p["at"]["o"][k].as_f64().unwrap() + p["at"]["u"][k].as_f64().unwrap() * x + p["at"]["v"][k].as_f64().unwrap() * y + p["at"]["n"][k].as_f64().unwrap() * t / 2.0);
+        let strips: Vec<&Value> = v.iter().filter(|p| p["name"] == "candyStrip").collect();
+        // Boden, 2 × 16 Stücke Biegung, zwei Seiten, dazu zwei Stege
+        assert_eq!((strips.len(), v.len()), (1 + 32 + 2, 37));
+        let (front, back) = (strips[33], strips[34]);
+        assert!(!front["marks"].as_array().unwrap().is_empty() && back["marks"].is_null());
+        let y = |p: &Value| p["pts"].as_array().unwrap().iter().map(|q| q["y"].as_f64().unwrap()).fold((f64::MAX, f64::MIN), |a, y| (a.0.min(y), a.1.max(y)));
+        let (top, foot) = (at(front, 0.0, y(front).1), at(front, 0.0, y(front).0));
+        let (top2, foot2) = (at(back, 0.0, y(back).0), at(back, 0.0, y(back).1));
+        assert!(top[1].abs() < 0.6 && top2[1].abs() < 0.6 && (top[2] - top2[2]).abs() < 1e-6, "{top:?} {top2:?}");
+        assert!(foot[1] < 0.0 && foot2[1] > 0.0 && top[2] > foot[2] + 20.0);
+        // die Stücke hängen lückenlos aneinander
+        for w in [1, 3, 5].map(|i| (strips[i], strips[i + 2])) {
+            let (a, b) = (at(w.0, 0.0, y(w.0).1), at(w.1, 0.0, y(w.1).0));
+            assert!((0..3).all(|k| (a[k] - b[k]).abs() < 1e-6), "{a:?} {b:?}");
+        }
+        g.o.build = "layers".into();
+        let (v, _) = g.panels3d(&c).unwrap();
+        assert_eq!(v.as_array().unwrap().len(), g.build(&c).parts.len());
+        g.o.size = 1.0;
+        assert!(g.panels3d(&c).unwrap().0.as_array().unwrap().is_empty());
     }
 
     #[test]

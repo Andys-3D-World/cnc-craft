@@ -53,6 +53,9 @@ pub const ICONS: &[(&str, &str)] = &[
     ("divider", r#"<rect x="3.5" y="3.5" width="17" height="17" rx="2"/><path d="M9.3 3.5v17M14.7 3.5v17M3.5 12h17"/>"#),
     ("wingRibs", r#"<path d="M2.500 13c.5-3.500 4-6 8.500-6 4.500 0 8 3 10.500 6.500-5 1.500-19 2.500-19-.5z"/><circle cx="7" cy="11.500" r="1.800"/><path d="M11 7v4.500h2V7.200"/><circle cx="16" cy="11.800" r="1.100"/>"#),
     ("pegWall", r#"<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7.5 6.500v3M12 6.500v3M16.500 6.500v3M7.500 14.500v3M16.500 14.500v3"/><path d="M12 13v4h3"/>"#),
+    ("phoneStand", r#"<rect x="9.500" y="2.500" width="8" height="14" rx="1.500" transform="rotate(14 13.500 9.500)"/><path d="M4 21h15M6.500 14.500l9.500 3.500M12 17l-3.500 4"/>"#),
+    ("letterStencil", r#"<rect x="2.500" y="4" width="19" height="16" rx="2"/><path d="M7 16l5-9 5 9M8.900 12.800h2.200M12.900 12.800h2.200"/>"#),
+    ("perpCal", r#"<rect x="3" y="4" width="8.500" height="8.500" rx="1"/><rect x="12.500" y="4" width="8.500" height="8.500" rx="1"/><rect x="3" y="14" width="18" height="4" rx="1"/><path d="M2 20.500h20M6.300 7h1v3.500M15.300 7h2.900l-2 3.500"/>"#),
     ("tubeCut", r#"<circle cx="6" cy="12" r="4.500"/><circle cx="6" cy="12" r="2.500"/><path d="M8.800 8.500H19.500M8.800 15.500H19.500"/><ellipse cx="19.500" cy="12" rx="1.800" ry="3.500"/>"#),
     ("ledSign", r#"<path d="M6 17v-7a6 6 0 0 1 12 0v7"/><rect x="3" y="17" width="18" height="4" rx="1"/><path d="M9.500 13.500V9.500l2.500 2.500 2.500-2.500v4"/>"#),
     ("oneSign", r#"<path d="M2.500 4h19M2.500 20h19M4.500 4l2 16 2.500-11 2.500 11 2-16"/><path d="M16 20V4h2.500a3.500 3.500 0 0 1 0 8H16"/>"#),
@@ -296,7 +299,7 @@ mod tests {
 
     #[test]
     fn table_is_complete_and_unique() {
-        assert_eq!(ICONS.len(), 258);
+        assert_eq!(ICONS.len(), 261);
         let mut names: Vec<&str> = ICONS.iter().map(|i| i.0).collect();
         names.sort();
         names.dedup();
@@ -306,6 +309,6 @@ mod tests {
         for (n, v) in ICONS {
             assert!(!v.is_empty() && v.starts_with('<') && v.ends_with('>'), "{n}");
         }
-        assert_eq!(all().as_object().unwrap().len(), 258);
+        assert_eq!(all().as_object().unwrap().len(), 261);
     }
 }

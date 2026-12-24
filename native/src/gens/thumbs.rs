@@ -53,6 +53,7 @@ fn job(id: &str) -> Option<Job> {
         "wg-spar" => j("wingRibs", "spar", r#"{"root":90,"tip":90,"te":3,"holes":"none","numbers":false,"stripH":3}"#, View::Part(0)),
         "wg-holes" => j("wingRibs", "holes", r#"{"root":140,"tip":140,"te":3,"numbers":false}"#, View::Part(0)),
         "pg-grid" => j("pegWall", "grid", r#"{"w":170,"h":170,"hooks":0,"shelves":0,"racks":0}"#, View::Part(0)),
+        "pcal-kind" => j("perpCal", "kind", "{}", View::Solid),
         "osg-style" => j("oneSign", "style", r#"{"text":"ABC","h":70,"size":110,"bar":10,"side":8,"holes":"0"}"#, View::Part(0)),
         "gtf-pattern" => j("gateFill", "pattern", r#"{"w":420,"h":420,"rim":22,"bar":13,"gap":42,"hole":0}"#, View::Part(0)),
         "gtf-top" => j("gateFill", "top", r#"{"pattern":"bars","w":420,"h":300,"rise":90,"rim":22,"bar":14,"gap":50,"hole":0}"#, View::Part(0)),

@@ -1,6 +1,8 @@
 //! STECKREGAL (Seitenteile und Böden zum Zusammenstecken) – Felder, Vorgaben und Grenzen wie src-ui/shelf.rs + gens1.rs
 //! (shelf_def, shelf_load, shelf_place), Rechnung `shelf()` aus core/src/slotparts.rs. Teile in Reihen wie `layout_parts`.
 use super::boxkit::area_lines;
+use super::build3d::{flat, side};
+use super::platelist::panels;
 use super::{check, num, pick, take_bool, take_enum, take_num, Ctx, Generator, Layout, Out, Part};
 use crate::jsmath::to_fixed;
 use crate::polyclip::Multi;
@@ -121,6 +123,35 @@ impl Generator for Shelf {
         pick(ui, tx, "sh-rel", tx.t("joint.relief"), &mut self.o.relief, &["dogbone", "none"], "joint.relief.");
         check(ui, tx.t("shelf.feet"), &mut self.o.feet);
     }
+    fn has3d(&self) -> bool {
+        true
+    }
+    fn hint3d(&self) -> &'static str {
+        "gen.3d.hint"
+    }
+    fn cam3d(&self) -> super::box3d::Cam {
+        super::box3d::Cam { yaw: 0.6, elev: 0.35, ..Default::default() }
+    }
+    fn panels3d(&self, _c: &Ctx) -> Option<(Value, f64)> {
+        // ohne die Ecken für den Fräser
+        let o = ShelfOptions { tool: 0.0, ..self.norm(0.0) };
+        let Ok(r) = shelf(&o) else { return Some((json!([]), o.thickness)) };
+        let nums = |k: &str| -> Vec<f64> { r[k].as_array().into_iter().flatten().filter_map(|v| v.as_f64()).collect() };
+        let (xs, zs, t) = (nums("slotX"), nums("levels"), o.thickness);
+        let (mut out, mut sides, mut boards) = (vec![], xs.iter(), zs.iter());
+        for p in r["parts"].as_array().into_iter().flatten() {
+            let area: Multi = serde_json::from_value(p["area"].clone()).unwrap_or_default();
+            if p["kind"] == "side" {
+                let name = if out.is_empty() { "left" } else { "right" };
+                let x = sides.next().copied().unwrap_or(0.0);
+                out.extend(panels(name, &area, &side([x - t / 2.0, 0.0, 0.0]), None, &[]));
+            } else {
+                let z = boards.next().copied().unwrap_or(0.0);
+                out.extend(panels("shelf", &area, &flat([0.0, 0.0, z - t / 2.0]), None, &[]));
+            }
+        }
+        Some((Value::Array(out), t))
+    }
     fn build(&self, c: &Ctx) -> Out {
         let (tx, o) = (c.tx, self.norm(Self::tool_of(c)));
         let Ok(r) = shelf(&o) else { return Out::default() };
@@ -157,6 +188,20 @@ impl Generator for Shelf {
 mod tests {
     use super::*;
     use crate::texts::Texts;
+
+    /// Höhen und Lagen von Hand: Böden bei 30, 260, 490, 720 mm, Seiten 60 mm vom Rand (Überstand)
+    #[test]
+    fn shelf_stands_assembled() {
+        let tx = Texts::new("en");
+        let c = Ctx { tx: &tx, bed: [2000.0, 2000.0], mode: "mill", tool_d: Some(6.0) };
+        let g = Shelf::default();
+        let (v, t) = g.panels3d(&c).unwrap();
+        let v = v.as_array().unwrap();
+        assert_eq!(v.len(), g.build(&c).parts.len());
+        let o = |i: usize, k: usize| v[i]["at"]["o"][k].as_f64().unwrap();
+        assert!((o(0, 0) - g.o.overhang).abs() < 1e-9 && (o(1, 0) - (g.o.width - g.o.overhang - t)).abs() < 1e-9);
+        assert!((o(2, 2) - (g.o.bottom - t / 2.0)).abs() < 1e-9 && (o(5, 2) - (g.o.height - g.o.top - t / 2.0)).abs() < 1e-9);
+    }
 
     #[test]
     fn default_shelf_has_two_sides_and_four_boards() {
