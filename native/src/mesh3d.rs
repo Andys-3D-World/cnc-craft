@@ -25,6 +25,9 @@ const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 const COLOR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 /// Abstand der Netz-Angaben im Puffer (Mindestabstand für dynamische Versätze)
 const PART_STRIDE: u64 = 256;
+/// so groß wird ein Puffer mit Ecken höchstens (Bytes); feine Reliefs haben über 2 Millionen Dreiecke (300 MB), die
+/// Grafikkarte erlaubt oft nur 256 MB am Stück. Darüber wird das Netz in Stücken hochgeladen
+const CHUNK_BYTES: u64 = 128 << 20;
 /// Knickwinkel: darunter werden Flächen weich verbunden
 pub const CREASE_DEG: f64 = 35.0;
 
@@ -476,9 +479,24 @@ fn fs(i: VOut) -> @location(0) vec4<f32> {
 }
 "#;
 
+/// Ecken je Stück, wenn ein Puffer höchstens `limit` Bytes haben darf: immer ganze Dreiecke
+fn chunk_verts(limit: u64) -> u32 {
+    let n = (limit.min(CHUNK_BYTES) / std::mem::size_of::<Vtx>() as u64) as u32;
+    (n - n % 3).max(3)
+}
+
+/// Wo liegen die Ecken `start` .. `start + count` eines Teils? Je Stück mit `chunk` Ecken: Nummer und Bereich darin
+fn draws(start: u32, count: u32, chunk: u32) -> impl Iterator<Item = (usize, std::ops::Range<u32>)> {
+    let end = start + count;
+    (start / chunk..end.div_ceil(chunk)).filter(move |_| count > 0).map(move |k| {
+        let a = k * chunk;
+        (k as usize, start.max(a) - a..(end - a).min(chunk))
+    })
+}
+
 struct ViewRes {
-    /// Ecken je Netz (Schlüssel des Netzes)
-    bufs: HashMap<u64, wgpu::Buffer>,
+    /// Ecken je Netz (Schlüssel des Netzes), in Stücken zu `chunk_verts` Ecken
+    bufs: HashMap<u64, Vec<wgpu::Buffer>>,
     /// Karten je Netz
     maps: HashMap<u64, wgpu::BindGroup>,
     gbuf: wgpu::Buffer,
@@ -807,18 +825,22 @@ impl egui_wgpu::CallbackTrait for Paint {
         v.maps.retain(|k, _| self.meshes.iter().any(|m| m.key == *k));
         let t0 = std::time::Instant::now();
         let before = v.bufs.len();
+        let chunk = chunk_verts(device.limits().max_buffer_size);
         for m in &self.meshes {
             if m.verts.is_empty() || v.bufs.contains_key(&m.key) {
                 continue;
             }
-            let b = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("mesh3d verts"),
-                size: (m.verts.len() * std::mem::size_of::<Vtx>()) as u64,
-                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
+            let list = m.verts.chunks(chunk as usize).map(|part| {
+                let b = device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("mesh3d verts"),
+                    size: std::mem::size_of_val(part) as u64,
+                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                queue.write_buffer(&b, 0, bytemuck::cast_slice(part));
+                b
             });
-            queue.write_buffer(&b, 0, bytemuck::cast_slice(&m.verts));
-            v.bufs.insert(m.key, b);
+            v.bufs.insert(m.key, list.collect());
             if let Some(i) = &m.map {
                 v.maps.insert(m.key, image(device, queue, &m_bgl, &map_samp, &i.px, i.w, i.h, &i.mips));
             }
@@ -864,11 +886,10 @@ impl egui_wgpu::CallbackTrait for Paint {
                 pass.set_pipeline(if ghost { &gpu.ghost_pipe } else { &gpu.mesh_pipe });
                 let mut k = 0usize;
                 for m in &self.meshes {
-                    let Some(vb) = v.bufs.get(&m.key) else {
+                    let Some(bufs) = v.bufs.get(&m.key) else {
                         k += m.parts.len();
                         continue;
                     };
-                    pass.set_vertex_buffer(0, vb.slice(..));
                     let Some(map) = v.maps.get(&m.key).or(gpu.no_map.as_ref()) else { continue };
                     pass.set_bind_group(3, map, &[]);
                     for &(start, count) in &m.parts {
@@ -880,7 +901,11 @@ impl egui_wgpu::CallbackTrait for Paint {
                         let Some(tb) = gpu.tiles.get(&self.tiles[kk]).or_else(|| gpu.tiles.get(&usize::MAX)) else { continue };
                         pass.set_bind_group(1, &v.pbind, &[(kk as u64 * PART_STRIDE) as u32]);
                         pass.set_bind_group(2, tb, &[]);
-                        pass.draw(start..start + count, 0..1);
+                        for (i, range) in draws(start, count, chunk) {
+                            let Some(vb) = bufs.get(i) else { break };
+                            pass.set_vertex_buffer(0, vb.slice(..));
+                            pass.draw(range, 0..1);
+                        }
                     }
                 }
             }
@@ -986,6 +1011,40 @@ mod tests {
             let m = naga::front::wgsl::parse_str(src).unwrap_or_else(|e| panic!("{}", e.emit_to_string(src)));
             naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty()).validate(&m).unwrap_or_else(|e| panic!("{e:?}"));
         }
+    }
+
+    #[test]
+    fn chunks_hold_whole_triangles_and_fit_into_a_buffer() {
+        let size = std::mem::size_of::<Vtx>() as u64;
+        for limit in [1, 200, 1000, 12_345, 64 << 20, 256 << 20, 1 << 40, u64::MAX] {
+            let n = chunk_verts(limit);
+            assert!(n >= 3 && n % 3 == 0, "{limit}: {n}");
+            assert!(limit < 3 * size || n as u64 * size <= limit.min(CHUNK_BYTES), "{limit}: {n}");
+        }
+        // das Relief aus dem Absturz: 2,2 Millionen Dreiecke passen nicht in 256 MB, in Stücken schon
+        let verts = 289_708_716 / size;
+        assert!(verts * size > 256 << 20 && verts.div_ceil(chunk_verts(256 << 20) as u64) == 3);
+    }
+
+    #[test]
+    fn every_triangle_is_drawn_once_from_its_chunk() {
+        // Teile wie bei einem gefrästen Netz: Oberfläche, leer, Seiten, ein einzelnes Dreieck
+        let parts = [(0u32, 21u32), (21, 0), (21, 9), (30, 3)];
+        let verts: Vec<u32> = (0..33).collect();
+        for limit in [200, 400, 800, 1600] {
+            let chunk = chunk_verts(limit);
+            let bufs: Vec<&[u32]> = verts.chunks(chunk as usize).collect();
+            for (start, count) in parts {
+                let mut seen = vec![];
+                for (i, r) in draws(start, count, chunk) {
+                    assert!(!r.is_empty() && r.start % 3 == 0 && r.end % 3 == 0, "{limit}: {r:?}");
+                    seen.extend_from_slice(&bufs[i][r.start as usize..r.end as usize]);
+                }
+                assert_eq!(seen, verts[start as usize..(start + count) as usize], "{limit}: {start} {count}");
+            }
+        }
+        // kleine Netze wie bisher: ein Puffer, ein Aufruf je Teil
+        assert_eq!(draws(21, 9, chunk_verts(256 << 20)).collect::<Vec<_>>(), [(0, 21..30)]);
     }
 
     #[test]
