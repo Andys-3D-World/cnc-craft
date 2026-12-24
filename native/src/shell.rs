@@ -45,13 +45,13 @@ const PINK: Color32 = theme::FLY_PINK;
 const TEAL: Color32 = theme::FLY_TEAL;
 const GENERATORS: Board = &[
     ("boxes", ORANGE, &["boxgen", "shapeBox", "foldBox", "birdhouse", "candyHolder", "shelf", "divider", "pegWall"]),
-    ("deco", PINK, &["nameGen", "ornament", "family", "letterTopper", "wordTiles", "wordArt", "birth", "shadowBox", "layerOrnament", "slotOrnament", "standee", "slatWall", "ledSign", "ringArt", "soundArt", "mandala", "puzzle", "keychain", "frame"]),
-    ("tech", TEAL, &["gear", "hinge", "joint", "tubeCut", "wingRibs", "scale", "vent", "holePatterns", "own", "qrCode", "label"]),
+    ("deco", PINK, &["nameGen", "ornament", "family", "letterTopper", "wordTiles", "wordArt", "birth", "shadowBox", "layerOrnament", "slotOrnament", "standee", "slatWall", "ledSign", "oneSign", "gateFill", "ringArt", "soundArt", "mandala", "puzzle", "keychain", "frame"]),
+    ("tech", TEAL, &["gear", "hinge", "joint", "metalPart", "tubeCut", "wingRibs", "scale", "vent", "holePatterns", "own", "qrCode", "label"]),
 ];
 const EXTRAS: Board = &[
-    ("prep", ORANGE, &["nest", "panelPlan", "strips", "surface", "shapeLib", "serial", "dimNames", "nodeGraph", "printCut", "photoScan", "samplePics", "fontTest"]),
+    ("prep", ORANGE, &["nest", "panelPlan", "strips", "scrapCut", "traceShape", "surface", "shapeLib", "serial", "dimNames", "nodeGraph", "printCut", "photoScan", "samplePics", "fontTest"]),
     ("ornate", ACCENT, &["texture", "surfPattern", "ridge", "moulding", "twistRod", "roundBar"]),
-    ("check", PINK, &["materialTest", "testCard", "squareCheck", "partTurn", "spindleWarm", "upkeep", "view3d", "stlExport"]),
+    ("check", PINK, &["materialTest", "testCard", "plasmaTest", "squareCheck", "partTurn", "spindleWarm", "upkeep", "view3d", "stlExport"]),
 ];
 pub(crate) const EDIT: Board = &[
     ("outline", ORANGE, &["offset", "fillet", "heal", "thickness", "dogbone", "centerFix"]),

@@ -48,6 +48,15 @@ pub struct Plan {
     /// mit Haltestegen: die Schneid-Stücke (dazwischen Brenner aus, neu einstechen)
     #[serde(default)]
     pub runs: Option<Vec<Vec<P>>>,
+    /// Punkte zwischen Einstich und Kontur (Anfahrt im Bogen)
+    #[serde(default)]
+    pub way: Vec<P>,
+    /// so viele mm vor dem Ende geht der Brenner aus
+    #[serde(default)]
+    pub off: f64,
+    /// Start neben dem Blech: hier vorher die Blechhöhe messen
+    #[serde(default)]
+    pub edge: Option<P>,
 }
 
 /// Ein Hinweis aus dem Fenster: Schlüssel und Werte (schon als Text)
@@ -67,6 +76,14 @@ pub struct Cut {
     pub pierce_height: f64,
     pub pierce_delay: f64,
     pub cut_height: f64,
+    /// in Bewegung einstechen: so viele mm der Anfahrt während der Einstechzeit (0 = im Stand), und so lange vorher warten
+    #[serde(default)]
+    pub pierce_move: f64,
+    #[serde(default)]
+    pub pierce_wait: f64,
+    /// vorher anhalten (M0), damit die fertigen Teile vom Blech können
+    #[serde(default)]
+    pub pause: bool,
     pub plans: Vec<Plan>,
     /// Lochmitten zum Ankörnen (mm)
     #[serde(default)]
@@ -99,6 +116,17 @@ pub struct Settings {
     pub spot_time: f64,
     pub probe_skip: f64,
     pub spread: bool,
+    /// Tempo an scharfen Ecken in % (100 = wie sonst), so viele mm davor und danach
+    #[serde(default = "full")]
+    pub corner_pct: f64,
+    #[serde(default)]
+    pub corner_dist: f64,
+    /// Sekunden zwischen Zünden am Blechrand und Losfahren
+    #[serde(default)]
+    pub edge_delay: f64,
+}
+fn full() -> f64 {
+    100.0
 }
 
 #[derive(Deserialize, Clone, Debug)]
@@ -164,6 +192,60 @@ pub fn split_before_end(start: P, targets: &[P], rest: f64) -> (Vec<P>, Option<u
         prev = q;
     }
     (targets.to_vec(), None)
+}
+
+/// Punkt nach `s` mm auf dem Linienzug und das Stück, auf dem er liegt
+fn at_length(line: &[P], s: f64) -> (P, usize) {
+    let mut run = 0.0;
+    for i in 1..line.len() {
+        let d = dist(line[i - 1], line[i]);
+        if d > 0.0 && run + d >= s - 1e-9 {
+            let f = mn(1.0, mx(0.0, (s - run) / d));
+            return ([line[i - 1][0] + (line[i][0] - line[i - 1][0]) * f, line[i - 1][1] + (line[i][1] - line[i - 1][1]) * f], i);
+        }
+        run += d;
+    }
+    (line[line.len() - 1], line.len() - 1)
+}
+fn length(line: &[P]) -> f64 {
+    line.windows(2).map(|w| dist(w[0], w[1])).sum()
+}
+/// Linienzug `s` mm vor dem Ende abschneiden (kleine Löcher: Brenner früher aus). Zu kurz = unverändert
+fn cut_short(start: P, targets: Vec<P>, s: f64) -> Vec<P> {
+    let line: Vec<P> = std::iter::once(start).chain(targets.iter().copied()).collect();
+    let l = length(&line);
+    if !(s > 0.0) || l <= s + 0.5 {
+        return targets;
+    }
+    let (p, i) = at_length(&line, l - s);
+    let mut out = line[1..i].to_vec();
+    out.push(p);
+    out
+}
+/// Stellen, an denen der Weg innerhalb von 2 mm um mindestens 45° abknickt, als Bereiche ± `reach` mm (zusammengelegt).
+/// Gerechnet wird erst ab `from` mm (die Anfahrt zählt nicht)
+fn corner_zones(line: &[P], from: f64, reach: f64) -> Vec<[f64; 2]> {
+    let total = length(line);
+    let mut out: Vec<[f64; 2]> = vec![];
+    let mut s = 0.0;
+    for i in 1..line.len().saturating_sub(1) {
+        s += dist(line[i - 1], line[i]);
+        if s <= from + 0.01 || s >= total - 0.01 {
+            continue;
+        }
+        let (a, b) = (at_length(line, mx(from, s - 1.0)).0, at_length(line, mn(total, s + 1.0)).0);
+        let (ux, uy, vx, vy) = (line[i][0] - a[0], line[i][1] - a[1], b[0] - line[i][0], b[1] - line[i][1]);
+        let (lu, lv) = (hypot2(ux, uy), hypot2(vx, vy));
+        if lu < 0.05 || lv < 0.05 || (ux * vx + uy * vy) / (lu * lv) > std::f64::consts::FRAC_1_SQRT_2 + 1e-9 {
+            continue;
+        }
+        let z = [mx(from, s - reach), mn(total, s + reach)];
+        match out.last_mut() {
+            Some(l) if z[0] <= l[1] + 1.0 => l[1] = z[1],
+            _ => out.push(z),
+        }
+    }
+    out
 }
 
 /// Wärme verteilen (heatSpread.ts): immer der Schnitt, der am weitesten von den letzten Schnitten weg ist; Löcher
@@ -253,6 +335,9 @@ struct Gen<'a> {
     pos: Option<P>,
     probed_at: Option<P>,
     probes_saved: usize,
+    thc_on: String,
+    /// Stücke, bei denen die Anfahrt zu kurz ist, um in Bewegung einzustechen
+    no_room: usize,
 }
 
 impl Gen<'_> {
@@ -305,6 +390,166 @@ impl Gen<'_> {
     }
 }
 
+impl Gen<'_> {
+    /// Brenner aus, Höhenregelung sperren, hoch
+    fn end_cut(&mut self, targets: &[P], start: P, thc: bool, thc_off: &str) {
+        let s = &self.job.settings;
+        let (z, use_z) = (s.safe_z, s.use_z);
+        let l = format!("M5 {}", self.c("pgc.torchOff", &[]));
+        self.line(&l);
+        if thc {
+            self.line(thc_off);
+        }
+        if use_z {
+            self.line(&format!("G0 Z{}", n(z)));
+        }
+        self.pos = Some(targets.last().copied().unwrap_or(start));
+    }
+
+    /// Kontur nach einem Start am Blechrand oder in Bewegung: die Höhenregelung kommt dazu, wenn der Brenner auf
+    /// Schneidhöhe über dem Blech ist – am Rand erst an der Kontur (nur grblHAL kann das, ohne anzuhalten)
+    #[allow(clippy::too_many_arguments)]
+    fn contour(&mut self, cut: &Cut, start: P, targets: Vec<P>, lead: usize, small: bool, thc: bool, edge: bool, thc_off: &str) {
+        let s = &self.job.settings;
+        let hal = s.thc == "grblhal";
+        let feed = if small { cut.speed * s.hole_speed / 100.0 } else { cut.speed };
+        let late = thc && hal && edge && lead > 0 && lead < targets.len();
+        let on = self.thc_on.clone();
+        if thc && !late {
+            self.line(&on);
+        }
+        if thc {
+            self.probed_at = None;
+        }
+        self.line(&format!("G1 F{}", n(feed)));
+        let (mut from, mut rest) = (start, &targets[..]);
+        if late {
+            for q in &targets[..lead] {
+                self.line(&format!("G1 X{} Y{}", n(q[0]), n(q[1])));
+            }
+            self.line(&on);
+            from = targets[lead - 1];
+            rest = &targets[lead..];
+        }
+        let anti = self.job.settings.anti_dive;
+        if small || !self.with_corners(from, rest, if late { 0 } else { lead }, feed, thc) {
+            let (pts, at) = if thc && hal { split_before_end(from, rest, anti) } else { (rest.to_vec(), None) };
+            for (i, q) in pts.iter().enumerate() {
+                if Some(i) == at {
+                    let l = format!("M62 P2 {}", self.c("pgc.antiDive", &[]));
+                    self.line(&l);
+                }
+                self.line(&format!("G1 X{} Y{}", n(q[0]), n(q[1])));
+            }
+        }
+        self.end_cut(&targets, start, thc, thc_off);
+    }
+
+    /// Die Kontur mit langsamen Ecken: vor und nach jeder scharfen Ecke `corner_pct` % Tempo; mit grblHAL steht dort auch
+    /// die Höhenregelung still (langsamer = mehr Spannung = sie würde den Brenner absenken). `from` = Punkte der Anfahrt.
+    /// false = keine Ecke, dann schreibt der Aufrufer die Kontur wie immer
+    fn with_corners(&mut self, start: P, targets: &[P], from: usize, feed: f64, thc: bool) -> bool {
+        let s = &self.job.settings;
+        if !(s.corner_pct < 100.0) || targets.is_empty() {
+            return false;
+        }
+        let line: Vec<P> = std::iter::once(start).chain(targets.iter().copied()).collect();
+        let zones = corner_zones(&line, length(&line[..from.min(targets.len()) + 1]), mx(0.5, s.corner_dist));
+        if zones.is_empty() {
+            return false;
+        }
+        let total = length(&line);
+        let hal = thc && s.thc == "grblhal";
+        let dive = if hal && s.anti_dive > 0.0 && total > s.anti_dive { total - s.anti_dive } else { f64::INFINITY };
+        let slow = feed * mx(10.0, s.corner_pct) / 100.0;
+        let mut marks: Vec<f64> = zones.iter().flatten().copied().chain(std::iter::once(dive)).filter(|v| *v > 1e-6 && *v < total - 1e-6).collect();
+        marks.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        let (mut is_slow, mut locked) = (false, false);
+        let mut run = 0.0;
+        let mut m = 0;
+        for i in 1..line.len() {
+            let d = dist(line[i - 1], line[i]);
+            let end = run + d;
+            // Stücke bis zur nächsten Marke, dann bis zum Punkt
+            let mut stops: Vec<f64> = vec![];
+            while m < marks.len() && marks[m] < end - 1e-6 {
+                if marks[m] > run + 1e-6 && stops.last().is_none_or(|l| marks[m] > l + 1e-6) {
+                    stops.push(marks[m]);
+                }
+                m += 1;
+            }
+            stops.push(end);
+            let mut at = run;
+            for (k, &e) in stops.iter().enumerate() {
+                let mid = (at + e) / 2.0;
+                let now = zones.iter().any(|z| mid > z[0] && mid < z[1]);
+                let lock = hal && (now || mid > dive);
+                if lock != locked {
+                    let l = if lock { format!("M62 P2 {}", self.c(if mid > dive { "pgc.antiDive" } else { "pgc.corner" }, &[])) } else { format!("M63 P2 {}", self.c("pgc.thcOn", &[])) };
+                    self.line(&l);
+                    locked = lock;
+                }
+                let p = if k + 1 == stops.len() { line[i] } else { at_length(&line, e).0 };
+                let f = if now != is_slow { format!(" F{}", n(if now { slow } else { feed })) } else { String::new() };
+                is_slow = now;
+                self.line(&format!("G1 X{} Y{}{f}", n(p[0]), n(p[1])));
+                at = e;
+            }
+            run = end;
+        }
+        // THC steht am Ende gesperrt oder frei: der Aufrufer sperrt nach M5 in jedem Fall
+        true
+    }
+
+    /// In Bewegung einstechen (dickes Blech): der Brenner fährt die ersten `pierce_move` mm der Anfahrt auf Einstechhöhe,
+    /// das Metall spritzt zur Seite statt in die Düse; danach senkt er sich im Fahren auf Schneidhöhe. Antwort: der Rest
+    /// des Wegs ab dort
+    fn moving_pierce(&mut self, cut: &Cut, start: P, targets: &[P], lead: usize) -> (P, Vec<P>, usize) {
+        let use_z = self.job.settings.use_z;
+        let line: Vec<P> = std::iter::once(start).chain(targets.iter().copied()).collect();
+        let l = length(&line[..lead + 1]);
+        let a = cut.pierce_move;
+        // sinken auf den nächsten 60 % der Anfahrt: der Rest gehört der Höhenregelung zum Einpendeln
+        let b = a + (l - a) * 0.6;
+        let wait = mn(cut.pierce_wait, cut.pierce_delay);
+        if wait > 0.0 {
+            let t = format!("G4 P{} {}", n(wait), self.c("pgc.pierceWait", &[]));
+            self.line(&t);
+        }
+        let time = cut.pierce_delay - wait;
+        let f = if time > 0.0 { mn(cut.speed, a / time * 60.0) } else { cut.speed };
+        let t = format!("G1 F{} {}", n(f), self.c("pgc.pierceMove", &[]));
+        self.line(&t);
+        let (pa, ia) = at_length(&line, a);
+        for q in line[1..ia].iter().chain(std::iter::once(&pa)) {
+            self.line(&format!("G1 X{} Y{}", n(q[0]), n(q[1])));
+        }
+        if !use_z {
+            let mut rest = line[ia..].to_vec();
+            if dist(rest[0], pa) < 1e-6 {
+                rest.remove(0);
+            }
+            return (pa, rest, lead + 1 - ia);
+        }
+        let (pb, ib) = at_length(&line, b);
+        let way: Vec<P> = std::iter::once(pa).chain(line[ia..ib].iter().copied()).chain(std::iter::once(pb)).collect();
+        let (len, dz) = (b - a, cut.pierce_height - cut.cut_height);
+        // Z höchstens mit Z_FEED
+        let f = if dz.abs() > 1e-9 { mn(cut.speed, Z_FEED * hypot2(len, dz) / dz.abs()) } else { cut.speed };
+        let mut run = 0.0;
+        for w in way.windows(2) {
+            let d = dist(w[0], w[1]);
+            if d < 1e-6 {
+                continue;
+            }
+            let note = if run == 0.0 { format!(" F{} {}", n(f), self.c("pgc.cutHeight", &[])) } else { String::new() };
+            run += d;
+            self.line(&format!("G1 X{} Y{} Z{}{note}", n(w[1][0]), n(w[1][1]), n(cut.pierce_height - dz * mn(1.0, run / len))));
+        }
+        (pb, line[ib..].to_vec(), lead + 1 - ib)
+    }
+}
+
 /// G-Code und Hinweise für den Auftrag. Err = der Auftrag passt nicht zu dieser Datei
 pub fn generate(job: &Job) -> Result<Output, String> {
     if job.version != JOB_VERSION {
@@ -318,7 +563,7 @@ pub fn generate(job: &Job) -> Result<Output, String> {
         }
     }
     let s = &job.settings;
-    let mut x = Gen { job, g: String::new(), warns: vec![], avoid: None, pos: None, probed_at: None, probes_saved: 0 };
+    let mut x = Gen { job, g: String::new(), warns: vec![], avoid: None, pos: None, probed_at: None, probes_saved: 0, thc_on: String::new(), no_room: 0 };
     if job.folds > 0 {
         x.w("fold.plasmaSkipped", vec![("n".into(), job.folds.to_string())]);
     }
@@ -327,6 +572,7 @@ pub fn generate(job: &Job) -> Result<Output, String> {
         "grblhal" => format!("M63 P2 {}", x.c("pgc.thcOn", &[])),
         _ => String::new(),
     };
+    x.thc_on = thc_on.clone();
     let thc_off = match s.thc.as_str() {
         "external" => format!("M9 {}", x.c("pgc.thcOff", &[])),
         "grblhal" => format!("M62 P2 {}", x.c("pgc.thcOff", &[])),
@@ -361,6 +607,10 @@ pub fn generate(job: &Job) -> Result<Output, String> {
 
     for cut in &job.cuts {
         x.g.push('\n');
+        if cut.pause {
+            let l = format!("M0 {}", x.c("pgc.scrapPause", &[]));
+            x.line(&l);
+        }
         x.line(&cut.head);
         skipped += cut.skipped;
         for w in &cut.warns {
@@ -440,7 +690,7 @@ pub fn generate(job: &Job) -> Result<Output, String> {
                 Some(runs) => {
                     for (ri, run) in runs.iter().enumerate() {
                         match p.lead.filter(|_| ri == 0) {
-                            Some(lead) => pieces.push((lead, run.clone())),
+                            Some(lead) => pieces.push((lead, p.way.iter().chain(run).copied().collect())),
                             None => pieces.push((run[0], run[1..].to_vec())),
                         }
                     }
@@ -448,6 +698,7 @@ pub fn generate(job: &Job) -> Result<Output, String> {
                 None => {
                     let mut targets: Vec<P> = Vec::with_capacity(p.pts.len() + p.over.len() + 2);
                     if p.lead.is_some() {
+                        targets.extend_from_slice(&p.way);
                         targets.push(p.pts[0]);
                     }
                     targets.extend_from_slice(&p.pts[1..]);
@@ -458,10 +709,21 @@ pub fn generate(job: &Job) -> Result<Output, String> {
                             targets.push(o);
                         }
                     }
-                    pieces.push((p.lead.unwrap_or(p.pts[0]), targets));
+                    let start = p.lead.unwrap_or(p.pts[0]);
+                    pieces.push((start, cut_short(start, targets, p.off)));
                 }
             }
             for (k, (start, targets)) in pieces.into_iter().enumerate() {
+                let lead = if k == 0 && p.lead.is_some() { p.way.len() + 1 } else { 0 };
+                let edge = p.edge.filter(|_| k == 0);
+                let moving = cut.pierce_move > 0.0 && edge.is_none() && {
+                    let line: Vec<P> = std::iter::once(start).chain(targets.iter().take(lead).copied()).collect();
+                    let room = lead > 0 && length(&line) >= cut.pierce_move + 1.0;
+                    if !room {
+                        x.no_room += 1;
+                    }
+                    room
+                };
                 pierces += 1;
                 let mut l = x.c("pgc.pierce", &[("n", pierces.to_string())]);
                 if small {
@@ -473,16 +735,40 @@ pub fn generate(job: &Job) -> Result<Output, String> {
                     l.push_str(&x.c("gc.tab", &[]));
                 }
                 x.line(&l);
+                // Start am Blechrand: vorher auf dem Blech messen, dann wieder hoch und hinaus
+                if let Some(at) = edge.filter(|_| s.use_z && s.probe) {
+                    x.rapid(at, "");
+                    x.probe(at);
+                    let l = format!("G0 Z{}", n(s.safe_z));
+                    x.line(&l);
+                }
                 x.rapid(start, "");
                 if s.use_z {
-                    if s.probe {
+                    if s.probe && edge.is_none() {
                         x.probe(start);
                     }
-                    let l = format!("G0 Z{} {}", n(cut.pierce_height), x.c("pgc.pierceHeight", &[]));
+                    let l = if edge.is_some() {
+                        format!("G0 Z{} {}", n(cut.cut_height), x.c("pgc.edge", &[]))
+                    } else {
+                        format!("G0 Z{} {}", n(cut.pierce_height), x.c("pgc.pierceHeight", &[]))
+                    };
                     x.line(&l);
                 }
                 let l = format!("M3 S1000 {}", x.c("pgc.torchOn", &[]));
                 x.line(&l);
+                if edge.is_some() || moving {
+                    let (start, targets, lead) = if moving {
+                        x.moving_pierce(cut, start, &targets, lead)
+                    } else {
+                        if s.edge_delay > 0.0 {
+                            let l = format!("G4 P{} {}", n(s.edge_delay), x.c("pgc.edgeDelay", &[]));
+                            x.line(&l);
+                        }
+                        (start, targets, lead)
+                    };
+                    x.contour(cut, start, targets, lead, small, thc, edge.is_some(), &thc_off);
+                    continue;
+                }
                 if cut.pierce_delay > 0.0 {
                     let l = format!("G4 P{} {}", n(cut.pierce_delay), x.c("pgc.pierceDelay", &[]));
                     x.line(&l);
@@ -498,6 +784,10 @@ pub fn generate(job: &Job) -> Result<Output, String> {
                 }
                 let feed = if small { cut.speed * s.hole_speed / 100.0 } else { cut.speed };
                 x.line(&format!("G1 F{}", n(feed)));
+                if !small && x.with_corners(start, &targets, lead, feed, thc) {
+                    x.end_cut(&targets, start, thc, &thc_off);
+                    continue;
+                }
                 // Anti-Dive: nur grblHAL kann mitten in der Bewegung ohne Anhalten sperren
                 let (pts, at) = if thc && s.thc == "grblhal" { split_before_end(start, &targets, s.anti_dive) } else { (targets, None) };
                 for (i, q) in pts.iter().enumerate() {
@@ -526,6 +816,9 @@ pub fn generate(job: &Job) -> Result<Output, String> {
         }
     }
 
+    if x.no_room > 0 {
+        x.w("pgw.moveShort", vec![("n".into(), x.no_room.to_string())]);
+    }
     if small_holes > 0 {
         let l = x.c("pgc.smallHoles", &[("n", small_holes.to_string())]);
         x.line(&l);

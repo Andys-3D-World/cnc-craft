@@ -274,7 +274,7 @@ impl App {
     pub(crate) fn lapse_tick(&mut self, ctx: &egui::Context) {
         let (mut jobs, mut held) = (vec![], vec![]);
         for (n, l) in std::iter::once((self.slots.n, &self.link)).chain(self.slots.bg.iter().map(|b| (b.watch().0, b.watch().1))) {
-            if l.has_job() && !l.checking {
+            if l.real_job() {
                 jobs.push(n as u64);
                 if l.job.as_ref().is_some_and(|j| j.paused) || l.state.starts_with("Hold") || l.state.starts_with("Door") {
                     held.push(n as u64);

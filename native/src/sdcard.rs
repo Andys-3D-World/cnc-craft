@@ -28,6 +28,8 @@ pub enum To {
     CardRun,
     /// nichts fährt: die Steuerung prüft das Programm in ihrem Prüfmodus `$C` (chkrun.rs)
     Check,
+    /// Probelauf: das Programm abfahren, Spindel, Laser und Brenner bleiben aus (dryrun.rs)
+    Dry,
 }
 
 /// Welche Datei auf der Karte genau der geladene Job ist – geschrieben oder von dort geholt (CARD_FILE in lib.rs)
@@ -117,7 +119,7 @@ impl Runner {
             Err(e) => return failed(&e),
         };
         match to {
-            To::Machine | To::Check => vec![],
+            To::Machine | To::Check | To::Dry => vec![],
             To::CardWrite => {
                 set_file(None);
                 let dest = self.card_dest.take().unwrap_or(Dest { base: String::new(), dir: "/".into(), name: sdjob::FILE.trim_start_matches('/').into() });
@@ -157,6 +159,7 @@ impl Runner {
                         self.started = Some(job_id);
                         self.runs += 1;
                         link.last_done = None;
+                        link.dry = false;
                         link.change_at = None;
                         vec![tx.tv("card.started", &[("n", n.to_string())])]
                     }

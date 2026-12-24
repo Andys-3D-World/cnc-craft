@@ -1226,14 +1226,17 @@ impl Job<'_> {
             if let Some(s) = stored(self.settings, "cnc_craft_plasma_settings").filter(|_| !cuts.reset) {
                 settings = assign(settings, layer_cuts(json!({ "op": "plasmaSet", "s": s })));
             }
-            const TEXTS: [&str; 33] = ["gc.unitMm", "gc.absolute", "pgc.torchOffStart", "pgc.thcOff", "pgc.thcHal", "pgc.header", "gc.safeZ", "gc.avoid",
+            const TEXTS: [&str; 40] = ["gc.unitMm", "gc.absolute", "pgc.torchOffStart", "pgc.thcOff", "pgc.thcHal", "pgc.header", "gc.safeZ", "gc.avoid",
                 "pgc.probeSkip", "pgc.probe", "pgc.probeSet", "pgc.thcOn", "pgc.spread", "gc.orderOpt", "pgc.spot", "pgc.pierceHeight", "pgc.torchOn",
                 "pgc.spotTime", "pgc.torchOff", "pgc.pierce", "pgc.smallHole", "gc.tab", "pgc.pierceDelay", "pgc.cutHeight", "pgc.antiDive",
-                "pgc.smallHoles", "pgc.spots", "pgc.probesSaved", "pgc.skipped", "pgc.probeClear", "gc.park", "gc.end", "pgc.cut"];
-            const WARN: [&str; 8] = ["fold.plasmaSkipped", "pgw.thcProbe", "pgw.probeSkipThc", "pgw.tooSmall", "pgw.leadShort", "cut.plasmaDir", "cut.startInTab", "pgw.skipped"];
+                "pgc.smallHoles", "pgc.spots", "pgc.probesSaved", "pgc.skipped", "pgc.probeClear", "gc.park", "gc.end", "pgc.cut",
+                "pgc.scrap", "pgc.scrapPause", "pgc.corner", "pgc.pierceWait", "pgc.pierceMove", "pgc.edge", "pgc.edgeDelay"];
+            const WARN: [&str; 10] = ["pgw.leadPart", "pgw.moveShort", "fold.plasmaSkipped", "pgw.thcProbe", "pgw.probeSkipThc", "pgw.tooSmall", "pgw.leadShort", "cut.plasmaDir", "cut.startInTab", "pgw.skipped"];
             let fallback = cuts.active.or((!cuts.items.is_empty()).then_some(0)).and_then(|i| id_of(&cuts.items[i])).map(String::from);
+            // Start am Blechrand: nur mit einer eingestellten Platte, das Bett ist kein Blechrand
+            let sheet = crate::stripswin::plate(self.settings, "plasma", self.project.active).filter(|_| settings["edgeMax"].as_f64().unwrap_or(0.0) > 0.0);
             let args = json!({
-                "shapes": rest, "cuts": cuts.items, "fallback": fallback, "settings": settings, "bed": bed,
+                "shapes": rest, "cuts": cuts.items, "fallback": fallback, "settings": settings, "bed": bed, "sheet": sheet,
                 "tmm": map(&TEXTS, &|k| tx.raw(k)), "warnTexts": map(&WARN, &|k| tx.raw(k)), "record": false,
             });
             let r = match plasmajob::run(&js_roundtrip(args)) {

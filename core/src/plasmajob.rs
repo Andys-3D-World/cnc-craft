@@ -94,6 +94,11 @@ pub fn shape_cut_data(s: &Value) -> Value {
 /// Womit Rust eine Form plant (planInput in plasmaCam.ts): die Bahnen in mm, bei Konturen dazu die um den halben
 /// Schnittspalt versetzten Schleifen. Err = die Form hat keine brauchbare Schnitt-Art
 pub fn plan_input(s: &Value, kerf: f64, lead_in: &Value, lead_out: &Value, overcut: &Value, small_hole: &Value) -> Result<Value, String> {
+    plan_input_with(s, kerf, lead_in, lead_out, overcut, small_hole, &|_| kerf)
+}
+
+/// Wie plan_input, aber der Schnittspalt darf für kleine Löcher ein eigener sein: `kerf_in(größte Ausdehnung in mm)`
+fn plan_input_with(s: &Value, kerf: f64, lead_in: &Value, lead_out: &Value, overcut: &Value, small_hole: &Value, kerf_in: &dyn Fn(f64) -> f64) -> Result<Value, String> {
     let mode = match get(s, "millingMode") {
         Some(Value::String(m)) if !m.is_empty() => m.clone(),
         v if !truthy(v) => "outside".to_string(),
@@ -110,6 +115,8 @@ pub fn plan_input(s: &Value, kerf: f64, lead_in: &Value, lead_out: &Value, overc
             paths.push(json!({ "closed": path.closed, "pts": plain(&pts), "loops": null }));
             continue;
         }
+        let (all, wide) = (kerf, |f: fn(&Pt) -> f64| pts.iter().map(f).fold(f64::NEG_INFINITY, f64::max) - pts.iter().map(f).fold(f64::INFINITY, f64::min));
+        let kerf = if mode == "inside" { kerf_in(wide(|p| p.x).max(wide(|p| p.y))) } else { all };
         let loops: Vec<Value> = if kerf > 0.0 {
             let poly: Vec<[f64; 2]> = pts.iter().map(|p| [p.x, p.y]).collect();
             let d = if mode == "outside" { 1.0 } else { -1.0 } * (kerf / 2.0);
@@ -132,14 +139,25 @@ pub fn plan_input(s: &Value, kerf: f64, lead_in: &Value, lead_out: &Value, overc
 pub fn plan_shape(s: &Value, cut: &Value, settings: &Value) -> Result<(Value, cutplan::ShapePlan), String> {
     let nul = Value::Null;
     let kerf = get(cut, "kerf").and_then(|v| v.as_f64()).ok_or("cut without kerf")?;
-    let input = plan_input(
+    let num = |v: &Value, k: &str| get(v, k).and_then(|v| v.as_f64()).filter(|v| v.is_finite()).unwrap_or(0.0);
+    let (hole_kerf, small) = (num(cut, "holeKerf"), num(settings, "smallHole"));
+    // vorschneiden: um so viel kleiner im Durchmesser, zum Aufbohren
+    let under = if plasmaspot::plasma_op_of(s) == "pilot" { get(settings, "pilotUnder").and_then(|v| v.as_f64()).filter(|v| *v > 0.0).unwrap_or(PILOT_UNDER) } else { 0.0 };
+    let mut input = plan_input_with(
         s,
         kerf,
         get(cut, "leadIn").unwrap_or(&nul),
         get(cut, "leadOut").unwrap_or(&nul),
         get(settings, "overcut").unwrap_or(&nul),
         get(settings, "smallHole").unwrap_or(&nul),
+        &|size| under + if hole_kerf > 0.0 && small > 0.0 && size <= small + 1e-9 { hole_kerf } else { kerf },
     )?;
+    if truthy(get(settings, "leadArc")) {
+        input["leadArc"] = json!(true);
+    }
+    if num(settings, "holeOff") > 0.0 {
+        input["holeOff"] = json!(num(settings, "holeOff"));
+    }
     let parsed: cutplan::PlasmaIn = serde_json::from_value(input.clone()).map_err(|e| format!("plasmaPlan: {e}"))?;
     Ok((input, cutplan::plasma_plan(&parsed)))
 }
@@ -176,10 +194,70 @@ fn plan_json(p: &cutplan::PlasmaPlan, ok: &mut bool) -> Value {
         .runs
         .as_ref()
         .map(|rs| rs.iter().map(|r| r.iter().map(&mut c).collect::<Vec<_>>()).collect::<Vec<_>>());
+    let way: Vec<Value> = p.way.iter().map(&mut c).collect();
+    let edge = p.edge.as_ref().map(&mut c);
     if !p.area.is_finite() || !p.size.is_finite() {
         *ok = false;
     }
-    json!({ "pts": pts, "closed": p.closed, "lead": lead, "over": over, "out": out, "area": p.area, "hole": p.hole, "size": p.size, "runs": runs })
+    let mut j = json!({ "pts": pts, "closed": p.closed, "lead": lead, "over": over, "out": out, "area": p.area, "hole": p.hole, "size": p.size, "runs": runs });
+    if !way.is_empty() {
+        j["way"] = json!(way);
+    }
+    if p.off > 0.0 {
+        j["off"] = json!(p.off);
+    }
+    if let Some(e) = edge {
+        j["edge"] = e;
+    }
+    j
+}
+
+/// Eine geplante Kontur mit ihrer Form (Nummer für die Meldungen, Startpunkt von Hand)
+struct Planned {
+    p: cutplan::PlasmaPlan,
+    n: usize,
+    fixed: bool,
+}
+
+/// Alle Konturen des Auftrags zusammen: Start am Blechrand (wenn eingeschaltet), und keine Anfahrt durch ein anderes Teil
+fn place_leads(cuts: &mut [CutPlans], settings: &Value, sheet: Option<[f64; 4]>) {
+    let num = |v: &Value, k: &str| get(v, k).and_then(|v| v.as_f64()).filter(|v| v.is_finite()).unwrap_or(0.0);
+    let areas: Vec<cutplan::Area> = cuts.iter().flat_map(|c| &c.plans).filter(|q| q.p.closed && q.p.area > 0.0).map(|q| cutplan::Area::new(q.p.pts.clone(), !q.p.hole)).collect();
+    let (reach, beside, over) = (num(settings, "edgeMax"), num(settings, "edgeOut"), num(settings, "overcut"));
+    let mut me = 0;
+    for c in cuts {
+        let o = |fixed: bool| cutplan::Approach { len: num(&c.cut, "leadIn"), out: num(&c.cut, "leadOut"), over, arc: truthy(get(settings, "leadArc")), fixed };
+        let name = get(&c.cut, "name").map(js_string).unwrap_or_else(|| "undefined".into());
+        for q in &mut c.plans {
+            let mine = me;
+            if q.p.closed && q.p.area > 0.0 {
+                me += 1;
+            }
+            if let Some(s) = sheet.filter(|_| reach > 0.0 && !q.fixed) {
+                if cutplan::start_at_edge(&mut q.p, &areas, s, reach, beside, over) {
+                    continue;
+                }
+            }
+            if q.p.lead.is_none() && q.p.out.is_none() {
+                continue;
+            }
+            if cutplan::clear_of_parts(&mut q.p, &areas, mine, &o(q.fixed)) == cutplan::Moved::OnLine {
+                c.warns.push(warn("pgw.leadPart", &[("name", name.clone()), ("n", js_num(q.n as f64))]));
+            }
+        }
+    }
+}
+
+/// Eine Schnitt-Einstellung, während der Auftrag entsteht
+struct CutPlans {
+    cut: Value,
+    /// Rest zerschneiden
+    last: bool,
+    head: String,
+    plans: Vec<Planned>,
+    spots: Vec<Value>,
+    warns: Vec<Value>,
+    skipped: usize,
 }
 
 fn warn(key: &str, p: &[(&str, String)]) -> Value {
@@ -249,6 +327,30 @@ fn share_cuts(plans: &[(&Value, cutplan::PlasmaPlan)], cut: &Value, settings: &V
         })
         .collect())
 }
+/// ab Werk: so viele mm kleiner wird ein Loch vorgeschnitten, das aufgebohrt wird
+pub const PILOT_UNDER: f64 = 2.0;
+/// ab Werk: so viele mm vor und nach einer Ecke wird langsamer geschnitten
+pub const CORNER_DIST: f64 = 5.0;
+/// ab Werk: Sekunden zwischen Zünden am Blechrand und Losfahren
+pub const EDGE_DELAY: f64 = 0.3;
+
+/// Schnitt mit den Werten eines Testschnitts ({speed, pierceDelay, kerf, holeKerf} an der Form)
+fn with_test(cut: &Value, own: Option<&Value>) -> Value {
+    let mut c = cut.clone();
+    for k in ["speed", "pierceDelay", "kerf", "holeKerf"] {
+        if let Some(v) = own.and_then(|o| get(o, k)).and_then(|v| v.as_f64()).filter(|v| v.is_finite() && *v >= 0.0) {
+            c[k] = if v.fract() == 0.0 { json!(v as i64) } else { json!(v) };
+        }
+    }
+    c
+}
+
+/// Mitte der Form in mm
+fn spot_of(s: &Value) -> Option<Value> {
+    let paths: Vec<(Vec<[f64; 2]>, bool)> = crate::jsmath::with_window(|| shapes::shape_to_paths(s)).into_iter().map(|p| (p.pts.iter().map(|q| [q.x / PX, q.y / PX]).collect(), p.closed)).collect();
+    plasmaspot::box_of(&paths).map(|(c, _)| json!([c[0], c[1]]))
+}
+
 /// how close two lines have to lie to count as the same cut (mm)
 const SHARE_TOL: f64 = 0.05;
 
@@ -296,15 +398,32 @@ pub fn run(a: &Value) -> Result<Value, String> {
             None => groups.push((id, vec![s])),
         }
     }
+    // Rest zerschneiden (scrapcut.rs): erst, wenn alle Teile fertig sind – ein eigener Block je Schnitt ganz am Ende
+    let is_last = |s: &Value| truthy(get(s, "plasmaLast"));
+    // Testschnitte (plasmatest.rs) bringen eigene Werte mit: je Satz Werte ein eigener Block mit seiner Überschrift
+    let mut order: Vec<(Value, bool, Vec<&Value>)> = vec![];
+    for last in [false, true] {
+        for cut in cuts {
+            let Some((_, list)) = id_of(cut).and_then(|id| groups.iter().find(|g| g.0 == id)) else { continue };
+            let mut sets: Vec<(Option<&Value>, Vec<&Value>)> = vec![];
+            for s in list.iter().copied().filter(|s| is_last(s) == last) {
+                let own = get(s, "plasmaTest").filter(|v| v.is_object());
+                match sets.iter_mut().find(|x| x.0 == own) {
+                    Some(x) => x.1.push(s),
+                    None => sets.push((own, vec![s])),
+                }
+            }
+            for (own, l) in sets {
+                order.push((with_test(cut, own), last, l));
+            }
+        }
+    }
     let mut ok = true;
     let mut rec = vec![];
-    let mut out_cuts = vec![];
-    for cut in cuts {
-        let Some(id) = id_of(cut) else { continue };
-        let Some((_, list)) = groups.iter().find(|g| g.0 == id) else {
-            continue;
-        };
-        let ci = out_cuts.len();
+    let mut done: Vec<CutPlans> = vec![];
+    for (cut, last, list) in &order {
+        let last = *last;
+        let ci = done.len();
         let name = get(cut, "name").map(js_string).unwrap_or_else(|| "undefined".into());
         let kerf = get(cut, "kerf").map(js_string).unwrap_or_else(|| "undefined".into());
         let (mut plans, mut spots, mut warns, mut skipped) = (vec![], vec![], vec![], 0usize);
@@ -339,11 +458,20 @@ pub fn run(a: &Value) -> Result<Value, String> {
             if sp.start_in_tab {
                 warns.push(warn("cut.startInTab", &[]));
             }
+            // zum Vorschneiden bleibt nichts übrig: wenigstens die Mitte markieren
+            if sp.plans.is_empty() && plasmaspot::plasma_op_of(s) == "pilot" {
+                if let Some(at) = spot_of(s) {
+                    warns.pop();
+                    spots.push(at);
+                    continue;
+                }
+            }
+            let fixed = get(s, "cutStart").is_some_and(|v| v.is_number());
             for p in &sp.plans {
                 if share {
                     shared.push((*s, p.clone()));
                 } else {
-                    plans.push(plan_json(p, &mut ok));
+                    plans.push(Planned { p: p.clone(), n: si + 1, fixed });
                 }
             }
             if record {
@@ -351,8 +479,8 @@ pub fn run(a: &Value) -> Result<Value, String> {
             }
         }
         if share {
-            for p in share_cuts(&shared, cut, settings)? {
-                plans.push(plan_json(&p, &mut ok));
+            for (k, p) in share_cuts(&shared, cut, settings)?.into_iter().enumerate() {
+                plans.push(Planned { p, n: k + 1, fixed: false });
             }
         }
         let num_s = |k: &str| get(cut, k).map(js_string).unwrap_or_else(|| "undefined".into());
@@ -360,7 +488,7 @@ pub fn run(a: &Value) -> Result<Value, String> {
         let head = format!(
             "({})",
             ascii(&fill(
-                &text("pgc.cut"),
+                &text(if last { "pgc.scrap" } else { "pgc.cut" }),
                 &[
                     ("i", js_num((ci + 1) as f64)),
                     ("name", name.clone()),
@@ -369,11 +497,34 @@ pub fn run(a: &Value) -> Result<Value, String> {
                 ]
             ))
         );
-        out_cuts.push(json!({
-            "head": head, "speed": get(cut, "speed"), "pierceHeight": get(cut, "pierceHeight"), "pierceDelay": get(cut, "pierceDelay"),
-            "cutHeight": get(cut, "cutHeight"), "plans": plans, "spots": spots, "warns": warns, "skipped": skipped,
-        }));
+        done.push(CutPlans { cut: cut.clone(), last, head, plans, spots, warns, skipped });
     }
+    let sheet = get(a, "sheet").and_then(|v| v.as_array()).and_then(|v| Some([v.first()?.as_f64()?, v.get(1)?.as_f64()?, v.get(2)?.as_f64()?, v.get(3)?.as_f64()?]));
+    place_leads(&mut done, settings, sheet);
+    // vor dem ersten Schnitt durch den Rest anhalten: nur, wenn vorher etwas geschnitten wurde und es nicht abgestellt ist
+    let stop = done.iter().position(|c| c.last).filter(|i| *i > 0 && get(settings, "scrapPause") != Some(&json!(false)));
+    let out_cuts: Vec<Value> = done
+        .iter()
+        .enumerate()
+        .map(|(i, c)| {
+            let v = |k: &str| get(&c.cut, k);
+            let plans: Vec<Value> = c.plans.iter().map(|q| plan_json(&q.p, &mut ok)).collect();
+            let mut j = json!({
+                "head": c.head, "speed": v("speed"), "pierceHeight": v("pierceHeight"), "pierceDelay": v("pierceDelay"),
+                "cutHeight": v("cutHeight"), "plans": plans, "spots": c.spots, "warns": c.warns, "skipped": c.skipped,
+            });
+            if stop == Some(i) {
+                j["pause"] = json!(true);
+            }
+            // in Bewegung einstechen: nur, wenn es eingestellt ist
+            for k in ["pierceMove", "pierceWait"] {
+                if let Some(n) = v(k).and_then(|v| v.as_f64()).filter(|n| *n > 0.0) {
+                    j[k] = json!(n);
+                }
+            }
+            j
+        })
+        .collect();
     let g = |k: &str| get(settings, k).cloned().unwrap_or(Value::Null);
     let b = |k: &str| truthy(get(settings, k));
     let texts: Map<String, Value> = tmm
@@ -381,20 +532,30 @@ pub fn run(a: &Value) -> Result<Value, String> {
         .filter(|(k, _)| k.as_str() != "pgc.cut")
         .map(|(k, v)| (k.clone(), json!(ascii(v.as_str().unwrap_or(k)))))
         .collect();
-    let job = json!({
+    let mut job = json!({
         "version": JOB_VERSION,
         "folds": all.len() - shapes.len(),
-        "settings": {
-            "safeZ": g("safeZ"), "useZ": b("useZ"), "probe": b("probe"), "probeOffset": g("probeOffset"), "probeDist": g("probeDist"),
-            "thc": g("thc"), "thcOut": g("thcOut"), "antiDive": g("antiDive"), "smallHole": g("smallHole"), "holeSpeed": g("holeSpeed"),
-            "avoidCut": b("avoidCut"), "optimizeOrder": b("optimizeOrder"), "spotTime": g("spotTime"), "probeSkip": g("probeSkip"), "spread": b("spread"),
-        },
+        "settings": Value::Null,
         // Arbeitsfläche: Umwege bleiben darauf (ohne Angabe keine Grenze)
         "bed": if b("avoidCut") { get(a, "bed").cloned().unwrap_or(Value::Null) } else { Value::Null },
         "cuts": out_cuts,
         "texts": texts,
         "warnTexts": get(a, "warnTexts").cloned().unwrap_or(json!({})),
     });
+    job["settings"] = json!({
+            "safeZ": g("safeZ"), "useZ": b("useZ"), "probe": b("probe"), "probeOffset": g("probeOffset"), "probeDist": g("probeDist"),
+            "thc": g("thc"), "thcOut": g("thcOut"), "antiDive": g("antiDive"), "smallHole": g("smallHole"), "holeSpeed": g("holeSpeed"),
+            "avoidCut": b("avoidCut"), "optimizeOrder": b("optimizeOrder"), "spotTime": g("spotTime"), "probeSkip": g("probeSkip"), "spread": b("spread"),
+    });
+    // neuere Einstellungen nur mitgeben, wenn sie etwas ändern
+    let n = |k: &str| get(settings, k).and_then(|v| v.as_f64()).filter(|v| v.is_finite());
+    if let Some(p) = n("cornerPct").filter(|p| *p < 100.0) {
+        job["settings"]["cornerPct"] = json!(p);
+        job["settings"]["cornerDist"] = json!(n("cornerDist").unwrap_or(CORNER_DIST));
+    }
+    if n("edgeMax").is_some_and(|v| v > 0.0) {
+        job["settings"]["edgeDelay"] = json!(n("edgeDelay").unwrap_or(EDGE_DELAY));
+    }
     // nur Zahlen, die JSON unverändert überträgt
     let mut r = if ok {
         json!({ "job": job })
@@ -478,6 +639,209 @@ mod tests {
         assert!(p[1]["lead"].is_null() && p[1]["out"].is_null());
         let parsed: crate::plasmagcode::Job = serde_json::from_value(r["job"].clone()).unwrap();
         assert!(crate::plasmagcode::generate(&parsed).unwrap().gcode.is_some());
+    }
+
+    fn pts_of(v: &Value) -> Vec<[f64; 2]> {
+        v.as_array().map(|a| a.iter().map(|q| [q[0].as_f64().unwrap(), q[1].as_f64().unwrap()]).collect()).unwrap_or_default()
+    }
+    fn gcode(a: &Value) -> (String, Vec<String>) {
+        let r = run(a).unwrap();
+        let parsed: crate::plasmagcode::Job = serde_json::from_value(r["job"].clone()).unwrap();
+        let o = crate::plasmagcode::generate(&parsed).unwrap();
+        (o.gcode.unwrap(), o.warnings.iter().map(|w| w.key.clone()).collect())
+    }
+
+    /// Der Einstich darf nie in einem Nachbarteil liegen: drei Teile nebeneinander, Lücke kleiner als die Anfahrt
+    #[test]
+    fn never_pierces_in_the_part_next_door() {
+        for arc in [false, true] {
+            for (gap, lead) in [(2.0, 3.0), (3.0, 3.0), (3.0, 5.0), (5.0, 5.0), (5.0, 7.0), (10.0, 7.0), (2.0, 12.0)] {
+                let l = rect(-60.0 - gap, -40.0, -gap, 70.0, "outside");
+                let r = rect(40.0 + gap, -40.0, 100.0 + gap, 70.0, "outside");
+                let mut c = cut("A", "x");
+                c["leadIn"] = json!(lead);
+                c["leadOut"] = json!(lead);
+                let mut s = settings();
+                s["leadArc"] = json!(arc);
+                let a = json!({ "shapes": [rect(0.0, 0.0, 40.0, 30.0, "outside"), l, r], "cuts": [c], "settings": s, "tmm": {} });
+                let o = run(&a).unwrap();
+                for p in o["job"]["cuts"][0]["plans"].as_array().unwrap() {
+                    let mut all = pts_of(&json!([p["lead"]]));
+                    all.extend(pts_of(&p["way"]));
+                    if !p["out"].is_null() {
+                        all.extend(pts_of(&json!([p["out"]])));
+                    }
+                    assert!(!all.is_empty(), "arc {arc} gap {gap} lead {lead}: no approach");
+                    for q in all {
+                        let part = |x0: f64, y0: f64, x1: f64, y1: f64| q[0] > x0 && q[0] < x1 && q[1] > y0 && q[1] < y1;
+                        assert!(!part(0.0, 0.0, 40.0, 30.0) && !part(-60.0 - gap, -40.0, -gap, 70.0) && !part(40.0 + gap, -40.0, 100.0 + gap, 70.0), "arc {arc} gap {gap} lead {lead}: {q:?}");
+                    }
+                }
+                assert_eq!(o["job"]["cuts"][0]["warns"], json!([]));
+            }
+        }
+    }
+
+    /// ganz umbaut (Lücke 1,8 mm): Einstich auf der Kontur, mit Hinweis. Ein kleines Teil im Loch zählt auch
+    #[test]
+    fn walled_in_parts_and_parts_in_holes() {
+        let c = cut("A", "x");
+        let a = json!({ "shapes": [rect(0.0, 0.0, 20.0, 20.0, "outside"), rect(-60.0, -60.0, 80.0, -1.8, "outside"), rect(-60.0, 21.8, 80.0, 80.0, "outside"),
+            rect(-60.0, -1.7, -1.8, 21.7, "outside"), rect(21.8, -1.7, 80.0, 21.7, "outside")], "cuts": [c.clone()], "settings": settings(), "tmm": {} });
+        let o = run(&a).unwrap();
+        assert!(o["job"]["cuts"][0]["plans"][0]["lead"].is_null());
+        assert_eq!(o["job"]["cuts"][0]["warns"][0]["key"], "pgw.leadPart");
+        // Loch 40 × 40 mit einem Teil 34 × 34 darin: Anfahrt des Lochs läge im kleinen Teil
+        let mut c = c;
+        c["leadIn"] = json!(6);
+        let a = json!({ "shapes": [rect(0.0, 0.0, 60.0, 60.0, "outside"), rect(10.0, 10.0, 50.0, 50.0, "inside"), rect(13.0, 13.0, 47.0, 47.0, "outside")], "cuts": [c], "settings": settings(), "tmm": {} });
+        let o = run(&a).unwrap();
+        let l = pts_of(&json!([o["job"]["cuts"][0]["plans"][1]["lead"]]))[0];
+        assert!(!(l[0] > 13.0 && l[0] < 47.0 && l[1] > 13.0 && l[1] < 47.0), "{l:?}");
+        assert!(l[0] > 10.0 && l[0] < 50.0 && l[1] > 10.0 && l[1] < 50.0, "{l:?}");
+    }
+
+    /// Im Bogen: der letzte Schritt der Anfahrt läuft in Richtung der Kontur, alles bleibt im Abfall
+    #[test]
+    fn arc_lead_runs_smoothly_into_the_contour() {
+        let mut s = settings();
+        s["leadArc"] = json!(true);
+        s["smallHole"] = json!(0);
+        let circle = |r: f64| json!({ "id": "c", "type": "circle", "x": 200.0, "y": 200.0, "w": r * PX, "h": 0.0, "millingMode": "inside" });
+        for shape in [rect(0.0, 0.0, 40.0, 30.0, "outside"), rect(0.0, 0.0, 40.0, 30.0, "inside"), circle(6.0), circle(30.0)] {
+            let hole = shape["millingMode"] == "inside";
+            let mut c = cut("A", "x");
+            c["leadIn"] = json!(5);
+            let o = run(&json!({ "shapes": [shape], "cuts": [c], "settings": s, "tmm": {} })).unwrap();
+            let p = &o["job"]["cuts"][0]["plans"][0];
+            let (pts, way) = (pts_of(&p["pts"]), pts_of(&p["way"]));
+            assert!(way.len() >= 5, "{p}");
+            let (a, b, q) = (way[way.len() - 1], pts[0], pts[1]);
+            let (u, v) = ([b[0] - a[0], b[1] - a[1]], [q[0] - b[0], q[1] - b[1]]);
+            let turn = ((u[0] * v[1] - u[1] * v[0]).atan2(u[0] * v[0] + u[1] * v[1])).to_degrees().abs();
+            assert!(turn < 16.0, "{turn}°");
+            for w in way.iter().chain([&pts_of(&json!([p["lead"]]))[0]]) {
+                assert_eq!(polyoffset::point_in_poly(w[0], w[1], &pts), hole, "{w:?}");
+            }
+        }
+    }
+
+    /// Kleines Loch: eigener Schnittspalt, kein Überlauf, 2 mm vor dem Ende aus. Ø 10 mit Spalt 2 → Bahn Ø 8 = 25,13 mm
+    #[test]
+    fn small_holes_have_their_own_kerf_and_stop_early() {
+        let mut s = settings();
+        s["holeOff"] = json!(2);
+        let mut c = cut("A", "x");
+        c["holeKerf"] = json!(2);
+        c["leadIn"] = json!(2);
+        let hole = json!({ "id": "c", "type": "circle", "x": 100.0, "y": 100.0, "w": 5.0 * PX, "h": 0.0, "millingMode": "inside" });
+        let a = json!({ "shapes": [hole.clone()], "cuts": [c.clone()], "settings": s, "tmm": {} });
+        let p = run(&a).unwrap()["job"]["cuts"][0]["plans"][0].clone();
+        assert!((p["size"].as_f64().unwrap() - 8.0).abs() < 0.05, "{}", p["size"]);
+        assert_eq!(p["off"], 2.0);
+        assert_eq!(p["over"], json!([]));
+        let (g, _) = gcode(&a);
+        let pts: Vec<[f64; 2]> = g.lines().filter(|l| l.starts_with("G1 X")).map(|l| { let v: Vec<f64> = l[3..].split(' ').map(|w| w[1..].parse().unwrap_or(0.0)).collect(); [v[0], v[1]] }).collect();
+        // ohne den ersten Punkt (Anfahrt bis zur Kontur)
+        let len: f64 = pts.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum();
+        assert!((len - (8.0 * std::f64::consts::PI - 2.0)).abs() < 0.1, "{len}");
+        // zum Aufbohren: 2 mm kleiner (ab Werk) → Bahn Ø 6; bleibt nichts übrig, nur die Mitte markieren
+        let mut pilot = hole;
+        pilot["plasmaOp"] = json!("pilot");
+        let p = run(&json!({ "shapes": [pilot.clone()], "cuts": [c.clone()], "settings": s, "tmm": {} })).unwrap()["job"]["cuts"][0]["plans"][0].clone();
+        assert!((p["size"].as_f64().unwrap() - 6.0).abs() < 0.05, "{}", p["size"]);
+        pilot["w"] = json!(1.5 * PX);
+        let o = run(&json!({ "shapes": [pilot], "cuts": [c], "settings": s, "tmm": {} })).unwrap();
+        assert_eq!(o["job"]["cuts"][0]["spots"], json!([[50.0, 50.0]]));
+        assert_eq!(o["job"]["cuts"][0]["warns"], json!([]));
+    }
+
+    /// Rechteck 100 × 50 außen, Ecken mit 50 %: jede der vier Ecken langsam, dazwischen wieder voll; ohne Einstellung wie immer
+    #[test]
+    fn corners_are_slower_and_stop_the_height_control() {
+        let mut s = settings();
+        s["thc"] = json!("grblhal");
+        let base = json!({ "shapes": [rect(0.0, 0.0, 100.0, 50.0, "outside")], "cuts": [cut("A", "x")], "settings": s, "tmm": {} });
+        let (plain, _) = gcode(&base);
+        let mut a = base.clone();
+        a["settings"]["cornerPct"] = json!(100);
+        assert_eq!(gcode(&a).0, plain);
+        a["settings"]["cornerPct"] = json!(50);
+        let (g, _) = gcode(&a);
+        assert!(g.matches(" F750").count() >= 3 && g.matches(" F1500").count() >= 3, "{g}");
+        assert!(g.matches("M62 P2").count() >= 4, "{g}");
+        // von der externen Box kann mitten im Schnitt nichts umgeschaltet werden, ohne anzuhalten: nur langsamer
+        a["settings"]["thc"] = json!("external");
+        let (g, _) = gcode(&a);
+        assert_eq!(g.matches("M8 ").count(), 1, "{g}");
+        assert!(g.contains(" F750"));
+        // der Weg ist derselbe: die Länge ändert sich nicht
+        let way = |g: &str| -> f64 {
+            let p: Vec<[f64; 2]> = g.lines().filter(|l| l.starts_with("G1 X")).map(|l| { let v: Vec<f64> = l[3..].split(' ').map(|w| w[1..].parse().unwrap_or(0.0)).collect(); [v[0], v[1]] }).collect();
+            p.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum()
+        };
+        assert!((way(&g) - way(&plain)).abs() < 0.02, "{} {}", way(&g), way(&plain));
+    }
+
+    /// Start am Blechrand: Teil 8 mm vom linken Rand, der Brenner zündet auf der Kante bei x = 0 und misst vorher auf dem Blech
+    #[test]
+    fn starts_at_the_edge_of_the_sheet() {
+        let mut s = settings();
+        s["probe"] = json!(true);
+        s["edgeMax"] = json!(10);
+        let a = json!({ "shapes": [rect(8.0, 50.0, 60.0, 90.0, "outside"), rect(20.0, 60.0, 40.0, 80.0, "inside")], "cuts": [cut("A", "x")], "settings": s, "tmm": {}, "sheet": [0, 0, 200, 200] });
+        let o = run(&a).unwrap();
+        let p = &o["job"]["cuts"][0]["plans"];
+        assert_eq!(p[0]["lead"][0], 0.0);
+        assert!(p[0]["edge"][0].as_f64().unwrap() >= 15.0 - 1e-9, "{}", p[0]["edge"]);
+        assert!(p[1]["edge"].is_null());
+        let (g, _) = gcode(&a);
+        let at = [g.rfind("G38.2").unwrap(), g.find("G0 X0 Y9").unwrap(), g.rfind("M3 S1000").unwrap()];
+        assert!(at[0] < at[1] && at[1] < at[2], "{g}");
+        // ohne Platte, zu weit weg oder Startpunkt von Hand: wie immer
+        for (k, v) in [("sheet", Value::Null), ("sheet", json!([-50, 0, 300, 200]))] {
+            let mut b = a.clone();
+            b[k] = v;
+            assert!(run(&b).unwrap()["job"]["cuts"][0]["plans"][0]["edge"].is_null());
+        }
+        let mut b = a.clone();
+        b["shapes"][0]["cutStart"] = json!(0.6);
+        assert!(run(&b).unwrap()["job"]["cuts"][0]["plans"][0]["edge"].is_null());
+    }
+
+    /// In Bewegung einstechen: 4 mm in 1 s (1,5 s Einstechzeit, 0,5 s warten) = F240 auf Einstechhöhe, dann im Fahren sinken
+    #[test]
+    fn pierces_while_moving() {
+        let mut c = cut("A", "x");
+        c["leadIn"] = json!(8);
+        c["pierceDelay"] = json!(1.5);
+        c["pierceMove"] = json!(4);
+        c["pierceWait"] = json!(0.5);
+        let a = json!({ "shapes": [rect(0.0, 0.0, 100.0, 50.0, "outside")], "cuts": [c], "settings": settings(), "tmm": {} });
+        let (g, w) = gcode(&a);
+        assert!(w.is_empty(), "{w:?}");
+        assert!(g.contains("G4 P0.5") && !g.contains("G4 P1.5") && g.contains("G1 F240"), "{g}");
+        assert!(g.lines().any(|l| l.starts_with("G1 X") && l.contains(" Z1.5 ")), "{g}");
+        // Anfahrt zu kurz: im Stand wie immer, mit Hinweis
+        let mut b = a.clone();
+        b["cuts"][0]["leadIn"] = json!(3);
+        let (g, w) = gcode(&b);
+        assert_eq!(w, ["pgw.moveShort"]);
+        assert!(g.contains("G4 P1.5"));
+    }
+
+    /// Rest zerschneiden kommt zuletzt, Testschnitte mit eigenen Werten bekommen eigene Blöcke
+    #[test]
+    fn scrap_last_and_test_values() {
+        let line = |x: f64| json!({ "id": "l", "type": "line", "x": x * PX, "y": 0.0, "w": 0.0, "h": 100.0, "plasmaLast": true });
+        let mut t = rect(0.0, 0.0, 10.0, 10.0, "on-line");
+        t["plasmaTest"] = json!({ "speed": 900, "pierceDelay": 0.8 });
+        let a = json!({ "shapes": [line(5.0), t, rect(20.0, 0.0, 30.0, 10.0, "outside")], "cuts": [cut("A", "x"), cut("B", "y")], "settings": settings(), "tmm": { "pgc.scrap": "Rest {i}", "pgc.cut": "Schnitt {i} F{f}" } });
+        let o = run(&a).unwrap();
+        let c = o["job"]["cuts"].as_array().unwrap();
+        assert_eq!(c.iter().map(|c| c["head"].as_str().unwrap()).collect::<Vec<_>>(), ["(Schnitt 1 F900)", "(Schnitt 2 F1500)", "(Rest 3)"]);
+        assert_eq!((&c[0]["speed"], &c[0]["pierceDelay"]), (&json!(900), &json!(0.8)));
+        assert_eq!(c[2]["plans"][0]["closed"], false);
     }
 
     #[test]

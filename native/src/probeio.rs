@@ -368,9 +368,17 @@ pub const PROBE_DEF: [(&str, f64); 31] = [
 #[derive(Clone, Debug, PartialEq)]
 pub struct ProbeSet {
     pub v: Vec<(String, f64)>,
+    /// Höhenkarte: Höhe über dem Blech, bei der der Taster auslöst (Schalter-Versatz am Brennerhalter); nicht gespeichert
+    pub zero: f64,
+    /// Höhenkarte mit dem Plasmabrenner; nicht gespeichert
+    pub plasma: bool,
 }
 
 impl ProbeSet {
+    /// Z am ersten Punkt der Höhenkarte
+    pub fn zero_line(&self) -> String {
+        format!("G10 L20 P0 Z{}", js_num(self.zero))
+    }
     /// load() in src/probe.ts: nur bekannte Schlüssel, endliche Zahlen; lift 0 … 30
     pub fn load(raw: Option<&Value>) -> Self {
         let mut v: Vec<(String, f64)> = PROBE_DEF.iter().map(|(k, d)| (k.to_string(), *d)).collect();
@@ -384,7 +392,7 @@ impl ProbeSet {
                 }
             }
         }
-        let mut s = ProbeSet { v };
+        let mut s = ProbeSet { v, zero: 0.0, plasma: false };
         let l = s.get("lift");
         s.set("lift", l.clamp(0.0, LIFT_MAX));
         s

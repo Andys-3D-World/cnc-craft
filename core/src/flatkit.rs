@@ -119,6 +119,119 @@ pub fn union(a: Multi, b: &[Multi]) -> Result<Multi, String> {
 pub fn cut(a: Multi, b: &[Multi]) -> Result<Multi, String> {
     calc(Op::Difference, a, b)
 }
+/// Streifen gleicher Breite entlang einer Linie mit geraden Enden
+pub fn ribbon(p: &[XY], width: f64) -> Multi {
+    let n = p.len();
+    if n < 2 {
+        return vec![];
+    }
+    let side = |s: f64| {
+        (0..n).map(move |i| {
+            let (a, b) = (p[i.saturating_sub(1)], p[(i + 1).min(n - 1)]);
+            let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-12);
+            [p[i][0] - (b[1] - a[1]) / l * s, p[i][1] + (b[0] - a[0]) / l * s]
+        })
+    };
+    area_of(side(width / -2.0).chain(side(width / 2.0).collect::<Vec<_>>().into_iter().rev()).collect())
+}
+/// Die dünnste Wand (mm, Stelle): vom Rand senkrecht ins Material bis zur Wand gegenüber, dazu von jeder Ecke einer Öffnung zum
+/// nächsten Rand. Spitzen (Haken am g, Füßchen) zählen nicht: Dort laufen zwei Wände zusammen, es ist kein Steg
+pub fn thinnest(m: &Multi) -> Option<(f64, XY)> {
+    let edges: Vec<(XY, XY)> = m.iter().flatten().flat_map(|r| r.windows(2).map(|w| (w[0], w[1]))).filter(|(a, b)| a != b).collect();
+    let mut best: Option<(f64, XY)> = None;
+    // große Teile gröber abtasten, jede Kante aber mindestens einmal
+    let all = span(m);
+    let step = ((all[2] - all[0]).hypot(all[3] - all[1]) / 600.0).max(1.5);
+    for (a, b) in &edges {
+        let l = (b[0] - a[0]).hypot(b[1] - a[1]);
+        let u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+        let k = (l / step).ceil().clamp(1.0, 400.0) as usize;
+        for i in 0..k {
+            let s = (i as f64 + 0.5) / k as f64 * l;
+            let q = [a[0] + u[0] * s, a[1] + u[1] * s];
+            // welche Seite Material ist, sagt die Zahl der Wände davor (gerade oder ungerade)
+            for n in [[-u[1], u[0]], [u[1], -u[0]]] {
+                let (mut near, mut face, mut walls) = (f64::MAX, 0.0, 0);
+                for (c, d) in &edges {
+                    let e = [d[0] - c[0], d[1] - c[1]];
+                    let det = n[0] * e[1] - n[1] * e[0];
+                    if det.abs() < 1e-12 {
+                        continue;
+                    }
+                    let g = [c[0] - q[0], c[1] - q[1]];
+                    let t = (g[0] * e[1] - g[1] * e[0]) / det;
+                    let v = (g[0] * n[1] - g[1] * n[0]) / det;
+                    if t > 1e-6 && (0.0..1.0).contains(&v) {
+                        walls += 1;
+                        if t < near {
+                            (near, face) = (t, (e[0] * u[0] + e[1] * u[1]).abs() / e[0].hypot(e[1]));
+                        }
+                    }
+                }
+                if walls % 2 == 1 && face > 0.966 && best.is_none_or(|b| near < b.0) {
+                    best = Some((near, [q[0] + n[0] * near / 2.0, q[1] + n[1] * near / 2.0]));
+                }
+            }
+        }
+    }
+    let ends = corners(m);
+    for (v, cone) in &ends {
+        let mut near: Option<(f64, XY)> = None;
+        for (a, b) in &edges {
+            let e = [b[0] - a[0], b[1] - a[1]];
+            let k = (((v[0] - a[0]) * e[0] + (v[1] - a[1]) * e[1]) / (e[0] * e[0] + e[1] * e[1])).clamp(0.0, 1.0);
+            let q = [a[0] + e[0] * k, a[1] + e[1] * k];
+            let d = (q[0] - v[0]).hypot(q[1] - v[1]);
+            if d < 1e-6 || near.is_some_and(|n| d >= n.0) || !faces(cone, [q[0] - v[0], q[1] - v[1]], d) {
+                continue;
+            }
+            // Ecke gegen Ecke: Auch die andere muss herzeigen, sonst ist es nur die Spitze des Teils
+            if (k == 0.0 || k == 1.0) && !ends.iter().any(|(w, c)| *w == q && faces(c, [v[0] - q[0], v[1] - q[1]], d)) {
+                continue;
+            }
+            near = Some((d, [(v[0] + q[0]) / 2.0, (v[1] + q[1]) / 2.0]));
+        }
+        if let Some(n) = near.filter(|n| best.is_none_or(|b| n.0 < b.0)) {
+            best = Some(n);
+        }
+    }
+    best
+}
+/// Ecken, die ins Material ragen (Öffnungen, Kerben), mit den beiden Richtungen senkrecht ins Material
+fn corners(m: &Multi) -> Vec<(XY, [XY; 2])> {
+    let mut out = vec![];
+    for p in m {
+        for (i, r) in p.iter().enumerate() {
+            let mut r: Vec<XY> = r.clone();
+            r.dedup();
+            if r.first() == r.last() {
+                r.pop();
+            }
+            let n = r.len();
+            // links vom Rand liegt das Material (+1) oder rechts (−1)
+            let turn: f64 = (0..n).map(|k| r[k][0] * r[(k + 1) % n][1] - r[(k + 1) % n][0] * r[k][1]).sum();
+            let side = if (turn > 0.0) == (i == 0) { 1.0 } else { -1.0 };
+            for k in 0..n {
+                let (a, v, b) = (r[(k + n - 1) % n], r[k], r[(k + 1) % n]);
+                let into = |a: XY, b: XY| { let l = (b[0] - a[0]).hypot(b[1] - a[1]); [-(b[1] - a[1]) / l * side, (b[0] - a[0]) / l * side] };
+                if ((v[0] - a[0]) * (b[1] - v[1]) - (v[1] - a[1]) * (b[0] - v[0])) * side < 0.0 {
+                    out.push((v, [into(a, v), into(v, b)]));
+                }
+            }
+        }
+    }
+    out
+}
+/// zeigt `d` (Länge `l`) zwischen die beiden Richtungen?
+fn faces(cone: &[XY; 2], d: XY, l: f64) -> bool {
+    let mid = [cone[0][0] + cone[1][0], cone[0][1] + cone[1][1]];
+    let w = mid[0].hypot(mid[1]);
+    w > 1e-6 && (d[0] * mid[0] + d[1] * mid[1]) / (l * w) >= (cone[0][0] * mid[0] + cone[0][1] * mid[1]) / w - 1e-6
+}
+/// Fläche ohne die Löcher in mm²
+pub fn material(m: &Multi) -> f64 {
+    m.iter().map(|p| p.iter().enumerate().map(|(i, r)| polygon_area(r).abs() * if i == 0 { 1.0 } else { -1.0 }).sum::<f64>()).sum()
+}
 pub fn moved(m: &Multi, d: XY) -> Multi {
     m.iter().map(|p| p.iter().map(|r| r.iter().map(|q| [q[0] + d[0], q[1] + d[1]]).collect()).collect()).collect()
 }
@@ -135,6 +248,28 @@ pub fn wood(m: &Multi) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_thinnest_wall() {
+        // Rahmen 50 × 40 mit 6 mm rechts und 4 mm sonst
+        let f = cut(rect(0.0, 0.0, 50.0, 40.0), &[rect(4.0, 4.0, 44.0, 36.0)]).unwrap();
+        let (d, at) = thinnest(&f).unwrap();
+        assert!((d - 4.0).abs() < 1e-9 && (at[0] < 4.0 || at[1] < 4.0 || at[1] > 36.0), "{d} {at:?}");
+        // Dreieck mit spitzer Ecke: die Spitze ist keine dünne Wand
+        assert!(thinnest(&area_of(vec![[0.0, 0.0], [60.0, 0.0], [0.0, 60.0]])).is_none_or(|b| b.0 > 1.0));
+        let r = ribbon(&[[0.0, 0.0], [30.0, 0.0]], 5.0);
+        assert!((material(&r) - 150.0).abs() < 1e-9 && (thinnest(&r).unwrap().0 - 5.0).abs() < 1e-9);
+        // Loch auf der Ecke stehend: 2 mm bis zur geraden Kante; zwei solche Ecken gegeneinander: 1 mm
+        let d = |x: f64, y: f64| area_of(vec![[x - 8.0, y], [x, y - 8.0], [x + 8.0, y], [x, y + 8.0]]);
+        let one = cut(rect(0.0, 0.0, 60.0, 40.0), &[d(30.0, 10.0)]).unwrap();
+        let (w, at) = thinnest(&one).unwrap();
+        assert!((w - 2.0).abs() < 1e-9 && (at[1] - 1.0).abs() < 1e-9 && at[0] == 30.0, "{w} {at:?}");
+        let two = cut(rect(0.0, 0.0, 60.0, 40.0), &[d(20.0, 20.0), d(37.0, 20.0)]).unwrap();
+        assert!((thinnest(&two).unwrap().0 - 1.0).abs() < 1e-9);
+        // langer Haken mit 30° Spitze an einem Klotz: zählt nicht
+        let hook = union(rect(0.0, 0.0, 20.0, 20.0), &[area_of(vec![[15.0, 5.0], [40.0, 5.0], [15.0, 19.0]])]).unwrap();
+        assert!(thinnest(&hook).unwrap().0 > 12.0, "{:?}", thinnest(&hook));
+    }
 
     #[test]
     fn slots_give_a_round_cutter_room_in_every_corner() {

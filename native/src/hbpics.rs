@@ -342,6 +342,40 @@ static PICS: &[(&str, Pic)] = &[
         ]),
     ),
     (
+        "onesign",
+        Pic::Gens(4, 0.8, &[
+            c("oneSign", r#"{"text":"Werkstatt","h":90}"#, Flat, "osg.style.rails"),
+            c("oneSign", r#"{"style":"frame","text":"Garage 7","radius":20}"#, Flat, "osg.style.frame"),
+            c("oneSign", r#"{"style":"ring","text":"JM","bar":18,"holes":"1"}"#, Flat, "osg.style.ring"),
+            c("oneSign", r#"{"style":"base","text":"Willi","holes":"2"}"#, Flat, "osg.style.base"),
+        ]),
+    ),
+    (
+        "gatefill",
+        Pic::Gens(4, 0.8, &[
+            c("gateFill", "{}", Flat, "gtf.pattern.waves"),
+            c("gateFill", r#"{"pattern":"scales"}"#, Flat, "gtf.pattern.scales"),
+            c("gateFill", r#"{"pattern":"rays","top":"arch"}"#, Flat, "gtf.pattern.rays"),
+            c("gateFill", r#"{"pattern":"reed"}"#, Flat, "gtf.pattern.reed"),
+            c("gateFill", r#"{"pattern":"diamond"}"#, Flat, "gtf.pattern.diamond"),
+            c("gateFill", r#"{"pattern":"rings"}"#, Flat, "gtf.pattern.rings"),
+            c("gateFill", r#"{"pattern":"lean","top":"dip"}"#, Flat, "gtf.pattern.lean"),
+            c("gateFill", r#"{"pattern":"bars","top":"arch"}"#, Flat, "gtf.pattern.bars"),
+        ]),
+    ),
+    (
+        "metalpart",
+        Pic::Gens(4, 1.0, &[
+            c("metalPart", "{}", Flat, "mpt.kind.flange"),
+            c("metalPart", r#"{"kind":"plate"}"#, Flat, "mpt.kind.plate"),
+            c("metalPart", r#"{"kind":"gusset"}"#, Flat, "mpt.kind.gusset"),
+            c("metalPart", r#"{"kind":"lug"}"#, Flat, "mpt.kind.lug"),
+            c("metalPart", r#"{"kind":"angle"}"#, Flat, "mpt.kind.angle"),
+            c("metalPart", r#"{"kind":"strap","slot":20}"#, Flat, "mpt.kind.strap"),
+            c("metalPart", r#"{"kind":"washer"}"#, Flat, "mpt.kind.washer"),
+        ]),
+    ),
+    (
         "tubecut",
         Pic::Gens(4, 0.8, &[
             c("tubeCut", r#"{"end":{"kind":"straight"},"len":150}"#, Solid, "tbc.end.saddle"),

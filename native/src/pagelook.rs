@@ -681,6 +681,16 @@ impl App {
             "square" => self.look_square(b),
             // Teil liegt schief: Zahl = Hundertstel Grad, „tab150“ = nur der Hinweis im Reiter Maschine
             "turn" => self.look_turn(b),
+            // Schablone abfahren: „part“ oder „circle“
+            "trace" => self.look_trace(b),
+            // Fenster „Job fortsetzen“ für den Entwurf, ab Zeile „resume.120“ (lädt nur, schickt nichts)
+            "resume" => {
+                self.to_machine();
+                self.resume_click();
+                if let Some(d) = self.runner.resume.as_mut().filter(|_| n > 0) {
+                    (d.line, d.buf) = (n - 1, n.to_string());
+                }
+            }
             // Spindel warmlaufen lassen; Zahl = läuft seit so vielen Sekunden
             "warm" => self.look_warm(b),
             // Wartung und Laufzeiten mit Beispielwerten: „0“–„2“ = Reiter

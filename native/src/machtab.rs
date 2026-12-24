@@ -980,7 +980,14 @@ impl App {
     /// Maschine → Fahren
     pub fn machine_move_tab(&mut self, ui: &mut egui::Ui) {
         let t = self.tx.t("rp.jog");
-        rpsect::show(ui, "rp.jog", &t, false, |ui| self.jog_body(ui));
+        rpsect::show(ui, "rp.jog", &t, false, |ui| {
+            // Die Pfeile gibt es immer nur einmal (tracewin.rs)
+            if self.ex.trace.is_some() {
+                ui.add(egui::Label::new(self.tx.t("trc.jogThere")).wrap());
+            } else {
+                self.jog_body(ui);
+            }
+        });
         let t = self.tx.t("m.statusSection");
         rpsect::show(ui, "m.statusSection", &t, true, |ui| self.status_body(ui));
         // Nullpunkt der Drehbank bzw. Kamera am Nullpunkt (probetab.rs)

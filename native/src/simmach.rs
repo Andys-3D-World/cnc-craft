@@ -104,7 +104,11 @@ impl App {
         fold(ui, "sim.sec.jog", &t, &pos, |ui| {
             rpsect::look(ui);
             self.dro(ui);
-            self.jog_body(ui);
+            if self.ex.trace.is_some() {
+                ui.add(egui::Label::new(self.tx.t("trc.jogThere")).wrap());
+            } else {
+                self.jog_body(ui);
+            }
         });
         let t = self.tx.t("m.statusSection");
         fold(ui, "sim.sec.status", &t, &state, |ui| {

@@ -1581,6 +1581,13 @@ mod tests {
                         Ok(t) if t.len() == lines.len() => {}
                         r => found.push(format!("{mode} {key}: turned {r:.200?}")),
                     }
+                    // the dry run (dryrun.rs) takes every program and never switches a tool on or moves down
+                    let sent = crate::run::job_lines(code);
+                    match crate::dryrun::dry_run(&sent, Some(-1000.0), "G54") {
+                        Ok(d) if d.lines.iter().filter(|l| l.contains('Z')).count() == d.top.is_some() as usize && !d.lines[2..].iter().any(|l| l.contains('M') || l.contains('S')) => {}
+                        Ok(_) => found.push(format!("{mode} {key}: dry run keeps too much")),
+                        Err(e) => found.push(format!("{mode} {key}: no dry run {e:?} {}", if let crate::dryrun::No::Line(i) = e { &sent[i] } else { "" })),
+                    }
                 }
                 t.app.ed.undo(&mut t.app.project);
                 t.app.ed.reset_steps();

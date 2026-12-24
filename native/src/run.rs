@@ -151,6 +151,8 @@ pub struct Loaded {
     pub rotary: bool,
     /// Punkt im Programm, der auf dem Nullpunkt des Teils liegt (der Laser-Kopf sitzt neben der Spindel)
     pub about: [f64; 2],
+    /// Plasma mitten in der Kontur fortsetzen: Stelle und Einstich (Fenster „Job fortsetzen“)
+    pub at: crate::plasmaresume::Ask,
 }
 
 impl Loaded {
@@ -574,6 +576,8 @@ pub fn checklist_items(kind: &str) -> &'static [&'static str] {
         "mill" => &["clamp", "zero", "tool", "clear", "dust"],
         "laser" => &["focus", "air", "fume", "lid", "material"],
         "plasma" => &["ground", "air", "fire"],
+        // Probelauf ohne Werkzeug (dryrun.rs)
+        "dry" => &["off", "way", "stop"],
         // Fräsen + Laser: beide Werkzeuge sitzen an der Maschine, das andere muss aus und aus dem Weg sein
         "millStep" => &["laserAway", "clamp", "zero", "tool", "clear", "dust"],
         "laserStep" => &["spindleOff", "goggles", "focus", "air", "fume", "material"],
@@ -593,7 +597,7 @@ pub fn checklist_key(kind: &str, item: &str) -> String {
 
 /// Lässt sich die Liste abschalten? Zwischen Fräsen und Lasern nicht: Dort wird jedes Mal umgebaut
 pub fn checklist_optional(kind: &str) -> bool {
-    !matches!(kind, "millStep" | "laserStep")
+    !matches!(kind, "millStep" | "laserStep" | "dry")
 }
 
 /// Liste zeigen? Nur mit Punkten für diese Art und wenn die Einstellung nicht "0" ist (on_value in startlist.rs)
@@ -853,6 +857,11 @@ pub struct ResumeDlg {
     pub ask: bool,
     /// zuletzt berechnete Vorschau: (Zeile, Ergebnis)
     pub preview: Option<(usize, Result<(String, Vec<String>), String>)>,
+    /// Plasma: Stelle in der Kontur und Einstich, alle Schnitte (fürs Bild), wo der Brenner stehen blieb
+    pub at: crate::plasmaresume::Ask,
+    pub segs: Vec<crate::plasmaresume::Seg>,
+    pub stop: Option<(usize, f64)>,
+    pub spot: Option<([f64; 2], [f64; 2])>,
 }
 
 /// Zeile setzen wie set_line in resh.rs: gerundet, zwischen 1 und alle − 1
@@ -871,6 +880,14 @@ pub fn resume_line_of(total: usize, raw: &str) -> usize {
 /// Vorschau wie update() in resh.rs: Vorspann, „→ erste Zeile“, zwei weitere, „…“ und die Warnungen (res.toolNote,
 /// res.noPos). Err = Grund (dann geht „Fortsetzen“ nicht)
 pub fn resume_preview(job: &Loaded, line: usize, wcs: &str, tx: &Texts) -> Result<(String, Vec<String>), String> {
+    if let Some(p) = plasma_plan(&job.lines, job, line, wcs, tx)? {
+        let warn = p.close.map(|d| tx.tv("res.pl.close", &[("d", crate::jsmath::to_fixed(d, 1))])).into_iter().collect();
+        let mut lines = p.pre;
+        lines.push(format!("→ {}", p.rest.first().cloned().unwrap_or_default()));
+        lines.extend(p.rest.iter().skip(1).take(2).cloned());
+        lines.push("…".into());
+        return Ok((lines.join("\n"), warn));
+    }
     let plan = jobresume::build_resume(&job.lines, line as f64, &job.mode, wcs).map_err(|(k, n)| match n {
         Some(n) => tx.tv(k, &[("n", crate::jsmath::js_num(n))]),
         None => tx.t(k),
@@ -888,9 +905,41 @@ pub fn resume_preview(job: &Loaded, line: usize, wcs: &str, tx: &Texts) -> Resul
     Ok((lines.join("\n"), w))
 }
 
+/// Zeilen eines Probelaufs (dryrun.rs) für die Lage von jetzt. Err = übersetzte Begründung
+fn dry_lines(send: &[String], link: &Link, job: &Loaded, tx: &Texts) -> Result<Vec<String>, String> {
+    use crate::dryrun::No;
+    let z = link.wpos.map(|w| w[2]);
+    crate::dryrun::dry_run(send, z, &wcs_of(link)).map(|d| d.lines).map_err(|e| {
+        let line = |k: &str, i: usize| {
+            let text: String = send.get(i).map(|l| l.chars().take(60).collect()).unwrap_or_default();
+            // gezeigt wird die Zeile, wie sie im geladenen Programm steht, wenn es sie dort gibt
+            let n = job.lines.iter().position(|l| send.get(i) == Some(l)).unwrap_or(i) + 1;
+            tx.tv(k, &[("n", n.to_string()), ("line", text)])
+        };
+        match e {
+            No::Line(i) => line("dry.noLine", i),
+            No::Wcs(i) => line("dry.noWcs", i),
+            No::Relative => tx.t("dry.noRelative"),
+            No::Position => tx.t("dry.noPosition"),
+            No::Empty => tx.t("dry.noMoves"),
+        }
+    })
+}
+
 /// gesendete Zeilen bestätigt → fertige Original-Zeilen (orig_done in src-ui/jobrun.rs)
 fn orig_done(acked: usize, origin: &[usize], total: usize) -> usize {
     origin.get(acked).copied().unwrap_or(total)
+}
+
+/// Plasma: neu messen und einstechen, auch mitten in der Kontur (plasmaresume.rs). None = wie bei jedem anderen Auftrag
+pub fn plasma_plan(lines: &[String], job: &Loaded, from: usize, wcs: &str, tx: &Texts) -> Result<Option<crate::plasmaresume::Plan>, String> {
+    if job.mode != "plasma" {
+        return Ok(None);
+    }
+    crate::plasmaresume::build(lines, from, wcs, &job.at).map_err(|(k, n)| match n {
+        Some(n) => tx.tv(k, &[("n", crate::jsmath::js_num(n))]),
+        None => tx.t(k),
+    })
 }
 
 /// Was gesendet wird: der ganze Job, oder Vorspann + Rest ab `from`
@@ -915,6 +964,11 @@ pub fn resumed(job: &Loaded, from: usize, wcs: &str, tx: &Texts) -> Result<Resum
         Some(o) => o.iter().position(|v| *v >= from).unwrap_or(0),
         None => from,
     };
+    if let Some(p) = plasma_plan(&job.send, job, at, wcs, tx)? {
+        let origin = std::iter::repeat_n(p.from, p.pre.len()).chain(p.from..job.send.len()).map(|i| base_origin.get(i).copied().unwrap_or(job.lines.len())).collect();
+        let pre = p.pre.len();
+        return Ok(Resumed { send: [p.pre, p.rest].concat(), origin, pre });
+    }
     let plan = jobresume::build_resume(&job.send, at as f64, &job.mode, wcs).map_err(|(k, n)| match n {
         Some(n) => tx.tv(k, &[("n", crate::jsmath::js_num(n))]),
         None => tx.t(k),
@@ -1015,7 +1069,7 @@ impl Runner {
         marks.sort_by_key(|m| m.0);
         let first_tool = first_tool_of(&text);
         let tools = if inp.mode == "mill" { crate::upkeepwin::tool_notes(&text) } else { vec![] };
-        self.job = Some(Loaded { tools, id: self.next, name: inp.name.to_string(), mode: inp.mode.to_string(), lines, send, print: inp.print, spin: inp.spin, origin, marks, first_tool, s_max: inp.s_max, step: inp.step, rotary: inp.rotary, about: crate::laserstep::note_of(&text).map(|v| 0.0 - v) });
+        self.job = Some(Loaded { tools, id: self.next, name: inp.name.to_string(), mode: inp.mode.to_string(), lines, send, print: inp.print, spin: inp.spin, origin, marks, first_tool, s_max: inp.s_max, step: inp.step, rotary: inp.rotary, about: crate::laserstep::note_of(&text).map(|v| 0.0 - v), at: Default::default() });
         (out, Some(text))
     }
 
@@ -1192,8 +1246,21 @@ impl Runner {
                 return out;
             }
         };
+        // Probelauf: nur die Fahrten, ohne Werkzeug und ohne Z – eine Höhenkarte ändert daran nichts
+        let dry = p.to == crate::sdcard::To::Dry;
+        let send = if dry {
+            match dry_lines(&send, link, job, tx) {
+                Ok(l) => l,
+                Err(e) => {
+                    out.push(e);
+                    return out;
+                }
+            }
+        } else {
+            send
+        };
         // Höhenkarte (hmap.rs): Z an die gemessene Oberfläche – geprüft wird, was gesendet wird
-        let send = match crate::hmap::for_start_now(&send, &job.mode, link.is_grbl(), tx) {
+        let send = match if dry { Ok(None) } else { crate::hmap::for_start_now(&send, &job.mode, link.is_grbl(), tx) } {
             Ok(Some(c)) => {
                 out.extend(c.said);
                 c.lines
@@ -1227,10 +1294,11 @@ impl Runner {
     /// beim Schreiben auf die Karte und nicht beim Prüfen (es fährt nichts)
     fn ask_list(&mut self, link: &mut Link, p: Pending, print: &str, tx: &Texts) -> Vec<String> {
         let Some(job) = self.job.as_ref().filter(|j| j.id == p.job) else { return vec![tx.t("scl.cancelled")] };
-        let moves = matches!(p.to, crate::sdcard::To::Machine | crate::sdcard::To::CardRun);
-        match checklist(job.list_kind(), p.checklist.as_deref()).filter(|_| p.from == 0 && moves) {
+        let moves = matches!(p.to, crate::sdcard::To::Machine | crate::sdcard::To::CardRun | crate::sdcard::To::Dry);
+        let kind = if p.to == crate::sdcard::To::Dry { "dry" } else { job.list_kind() };
+        match checklist(kind, p.checklist.as_deref()).filter(|_| p.from == 0 && moves) {
             Some(items) => {
-                let phase = Phase::Checklist { kind: job.list_kind().to_string(), ticks: vec![false; items.len()] };
+                let phase = Phase::Checklist { kind: kind.to_string(), ticks: vec![false; items.len()] };
                 self.pending = Some(Pending { phase, ..p });
                 vec![]
             }
@@ -1300,9 +1368,30 @@ impl Runner {
             Ok(None) => (r, false),
             Err(e) => return vec![e],
         };
+        // Probelauf: noch einmal mit der Lage von jetzt umgerechnet. Er zählt nicht als Start dieses Jobs
+        if to == crate::sdcard::To::Dry {
+            let send = match dry_lines(&r.send, link, job, tx) {
+                Ok(l) => l,
+                Err(e) => return vec![e],
+            };
+            match limits(&send, &Here::of(link), tx) {
+                Verdict::Over { list, .. } if forced.as_ref() == Some(&list) => {}
+                Verdict::Over { said, .. } => return [said, vec![tx.t("scl.cancelled")]].concat(),
+                Verdict::Refuse(l) => return l,
+                _ => {}
+            }
+            return match link.start_job(send) {
+                Ok(n) => {
+                    link.dry = true;
+                    (self.started, self.sent_origin) = (None, None);
+                    vec![tx.tv("dry.started", &[("n", n.to_string())])]
+                }
+                Err(e) => vec![tx.tv("m.jobStartFailed", &[("e", why(&e, tx))])],
+            };
+        }
         // Höhenkarte (hmap.rs): dasselbe wie vor der Liste; gesendet wird das Umgerechnete
         let (r, compensated) = match crate::hmap::for_start_now(&r.send, &job.mode, link.is_grbl(), tx) {
-            Ok(Some(c)) => (Resumed { origin: c.origin.iter().map(|&i| r.origin.get(i).copied().unwrap_or(job.lines.len())).collect(), send: c.lines, pre: r.pre }, true),
+            Ok(Some(c)) => (Resumed { origin: c.origin.iter().map(|&i| r.origin.get(i).copied().unwrap_or(job.lines.len())).collect(), send: c.lines, pre: r.pre }, c.applied),
             Ok(None) => (r, false),
             Err(e) => return vec![e],
         };
@@ -1486,8 +1575,19 @@ impl Runner {
         let at_change = matches!((abort, change), (Some(a), Some(c)) if a <= c);
         let least = change.map_or(1, |c| if at_change { c } else { c + 1 }).max(1);
         let near = abort.map(|a| a.saturating_sub(RESUME_BACK).max(least));
-        let line = resume_clamp(total, near.unwrap_or(1) as f64);
-        Ok(ResumeDlg { line, buf: (line + 1).to_string(), near, abort, at_change, ask: false, preview: None })
+        let mut line = resume_clamp(total, near.unwrap_or(1) as f64);
+        // Plasma: genau dort weiter, wo der Brenner stehen blieb – daneben liegt schon die offene Fuge
+        let plasma = job.mode == "plasma";
+        let segs = if plasma { crate::plasmaresume::cuts(&job.lines) } else { vec![] };
+        let stop = abort.zip(link.stopped_at.filter(|_| plasma)).and_then(|(a, p)| {
+            let p = self.drawn(p);
+            crate::plasmaresume::stopped_at(&job.lines, a, [p[0], p[1]])
+        });
+        let mut at = crate::plasmaresume::Ask::default();
+        if let Some((l, mm)) = stop {
+            (line, at.along) = (resume_clamp(total, l as f64), mm);
+        }
+        Ok(ResumeDlg { line, buf: (line + 1).to_string(), near, abort, at_change, ask: false, preview: None, at, segs, stop, spot: None })
     }
 
     /// Letzter Werkzeugwechsel, den der beendete Lauf erreicht hat (Zeile wie geladen, 0-basiert). Wurde er selbst schon
@@ -1540,7 +1640,7 @@ mod tests {
     }
     fn job(mode: &str, text: &str) -> Loaded {
         let l = job_lines(text);
-        Loaded { tools: vec![], id: 1, name: "x".into(), mode: mode.into(), send: Arc::new(l.clone()), lines: Arc::new(l), print: "p".into(), spin: Default::default(), first_tool: String::new(), origin: None, marks: vec![], s_max: 1000.0, step: 0, rotary: false, about: [0.0; 2] }
+        Loaded { tools: vec![], id: 1, name: "x".into(), mode: mode.into(), send: Arc::new(l.clone()), lines: Arc::new(l), print: "p".into(), spin: Default::default(), first_tool: String::new(), origin: None, marks: vec![], s_max: 1000.0, step: 0, rotary: false, about: [0.0; 2], at: Default::default() }
     }
     fn settings(kv: &[(&str, &str)]) -> HashMap<String, String> {
         kv.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
@@ -2318,6 +2418,25 @@ mod tests {
         j2.origin = None;
         let e = resumed(&j2, 2, "", &tx).err().unwrap();
         assert!(e.contains(&tx.tv("res.errOffset", &[("n", "2".into())])) || e == tx.tv("res.errOffset", &[("n", "2".into())]), "{e}");
+    }
+
+    /// Plasma: Vorschau und Senden rechnen dasselbe, mitten in der Kontur mit neuem Messen und Einstich
+    #[test]
+    fn plasma_goes_on_in_the_middle_of_a_cut() {
+        let tx = en();
+        let text = "G21\nG90\nG0 Z20\nG0 X10 Y10\nG91 G38.2 Z-40 F300\nG90\nG92 Z0\nG0 Z3.8\nM3 S1000\nG4 P0.5\nG1 Z1.5 F600\nG1 F2500\nG1 X60 Y10\nG1 X60 Y60\nM5\nG0 Z20\nM30";
+        let mut j = job("plasma", text);
+        // so weit wie bisher ging es nie: der Brenner brennt, und das Programm misst
+        assert_eq!(jobresume::build_resume(&j.lines, 12.0, "plasma", "G54").err().unwrap().0, "res.errOffset");
+        j.at.along = 20.0;
+        let r = resumed(&j, 12, "G54", &tx).ok().unwrap();
+        assert_eq!(r.pre, r.origin.iter().filter(|&&i| i == 12).count() - 1);
+        assert_eq!((r.send[r.pre].as_str(), r.origin.len()), ("G1 X60 Y10", r.send.len()));
+        assert!(r.send[..r.pre].iter().any(|l| l == "G0 X30 Y14") && r.send[..r.pre].iter().any(|l| l.contains("G38.2")), "{:?}", r.send);
+        let (shown, warn) = resume_preview(&j, 12, "G54", &tx).unwrap();
+        assert!(warn.is_empty() && shown.starts_with(&r.send[..r.pre].join("\n")), "{shown}");
+        // beim Fräsen bleibt es bei der alten Regel
+        assert!(plasma_plan(&j.lines, &job("mill", text), 12, "G54", &tx).unwrap().is_none());
     }
 
     /// Fortsetzen gegen das Schein-GRBL: Klick liest $$ und $G, sendet genau Vorspann + Rest von jobresume.rs (ohne

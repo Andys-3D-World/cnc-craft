@@ -70,15 +70,14 @@ pub fn cut_width(list: &[&Value], mode: &str, lib: &Libraries) -> f64 {
 
 /// Platte (getStock): x, y, Breite, Höhe in mm; ohne gespeicherte Platte das Bett
 pub fn sheet(st: &Settings, mode: &str, bed: usize, bed_mm: [f64; 2]) -> [f64; 4] {
+    plate(st, mode, bed).unwrap_or([0.0, 0.0, bed_mm[0], bed_mm[1]])
+}
+/// die gespeicherte Platte; None = keine eingestellt
+pub fn plate(st: &Settings, mode: &str, bed: usize) -> Option<[f64; 4]> {
     let k = format!("cnc_craft_stock_{mode}{}", if bed > 0 { format!("_bed{bed}") } else { String::new() });
-    if let Some(raw) = st.get(&k) {
-        let d = crate::stockgrid::plate_read(&raw, 20);
-        let n = |k: &str| d.get(k).and_then(Value::as_f64);
-        if let (Some(x), Some(y), Some(w), Some(h)) = (n("x"), n("y"), n("w"), n("h")) {
-            return [x, y, w, h];
-        }
-    }
-    [0.0, 0.0, bed_mm[0], bed_mm[1]]
+    let d = crate::stockgrid::plate_read(&st.get(&k)?, 20);
+    let n = |k: &str| d.get(k).and_then(Value::as_f64);
+    Some([n("x")?, n("y")?, n("w")?, n("h")?])
 }
 
 /// Was place_strips wissen muss

@@ -162,6 +162,13 @@ pub fn plasma_sanitize(x: &Value) -> Value {
     ] {
         m.insert(k.into(), json!(num(g(k), d, lo, hi)));
     }
+    // nur gespeichert, wenn eingestellt: Spalt kleiner Löcher, in Bewegung einstechen (Strecke, Warten davor)
+    for (k, hi) in [("holeKerf", 20.0), ("pierceMove", 50.0), ("pierceWait", 30.0)] {
+        let v = num(g(k), 0.0, 0.0, hi);
+        if v > 0.0 {
+            m.insert(k.into(), json!(v));
+        }
+    }
     m.insert("material".into(), json!(text(g("material"), 60)));
     m.insert("thickness".into(), json!(num(g("thickness"), 0.0, 0.0, 200.0)));
     m.insert("amps".into(), json!(num(g("amps"), 0.0, 0.0, 1000.0)));
@@ -317,13 +324,21 @@ fn plasma_settings(s: &Value) -> Value {
         // ankörnen: unter 20 ms zündet kein Lichtbogen, über 2 s brennt es ein Loch
         ("spotTime", 20.0, 2000.0),
         ("probeSkip", 0.0, 1000.0),
+        // sauberer schneiden: Ecken, kleine Löcher, Start am Blechrand
+        ("cornerPct", 10.0, 100.0),
+        ("cornerDist", 0.5, 50.0),
+        ("holeOff", 0.0, 20.0),
+        ("pilotUnder", 0.2, 20.0),
+        ("edgeMax", 0.0, 200.0),
+        ("edgeOut", 0.0, 20.0),
+        ("edgeDelay", 0.0, 5.0),
     ] {
         let n = js_to_number(s.get(k));
         if n.is_finite() {
             m.insert(k.into(), json!(mn(hi, mx(lo, n))));
         }
     }
-    for k in ["useZ", "probe", "avoidCut", "optimizeOrder", "spread", "shareCuts"] {
+    for k in ["useZ", "probe", "avoidCut", "optimizeOrder", "spread", "shareCuts", "leadArc", "scrapPause"] {
         if let Some(v) = s.get(k) {
             m.insert(k.into(), json!(truthy(Some(v))));
         }

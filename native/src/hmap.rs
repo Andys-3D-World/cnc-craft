@@ -47,6 +47,8 @@ pub struct Map {
     pub smooth: bool,
     /// zweimal gemessen und trotzdem auffällig
     pub again: Vec<usize>,
+    /// mit dem Brenner auf dem Blech gemessen: gilt nur für Plasma, jede andere nur fürs Fräsen
+    pub plasma: bool,
 }
 
 impl Map {
@@ -63,10 +65,11 @@ impl Map {
         let date = m.get("date").and_then(Value::as_str).unwrap_or("").to_string();
         let smooth = m.get("smooth").and_then(Value::as_bool).unwrap_or(false);
         let again = m.get("again").and_then(Value::as_array).map_or(vec![], |a| a.iter().filter_map(Value::as_u64).map(|v| v as usize).filter(|&v| v < nx * ny).collect());
-        Some(Map { x0, y0, dx, dy, nx, ny, z, date, smooth, again })
+        let plasma = m.get("plasma").and_then(Value::as_bool).unwrap_or(false);
+        Some(Map { x0, y0, dx, dy, nx, ny, z, date, smooth, again, plasma })
     }
     pub fn to_json(&self) -> Value {
-        json!({ "x0": self.x0, "y0": self.y0, "dx": self.dx, "dy": self.dy, "nx": self.nx, "ny": self.ny, "z": self.z, "date": self.date, "smooth": self.smooth, "again": self.again })
+        json!({ "x0": self.x0, "y0": self.y0, "dx": self.dx, "dy": self.dy, "nx": self.nx, "ny": self.ny, "z": self.z, "date": self.date, "smooth": self.smooth, "again": self.again, "plasma": self.plasma })
     }
     /// heightRange: kleinste/größte Höhe
     pub fn range(&self) -> (f64, f64) {
@@ -124,12 +127,20 @@ pub struct ForStart {
     pub lines: Vec<String>,
     pub origin: Vec<usize>,
     pub said: Vec<String>,
+    /// false = nur eine Meldung, die Zeilen sind unverändert
+    pub applied: bool,
 }
 
 /// Mit der Höhenkarte umrechnen (jobrun.rs der App: eingeschaltet, Karte da, Fräse, GRBL). Ok(None) = gilt nicht,
 /// Err(Text) = Start verweigern (hm.refused)
 pub fn for_start(send: &[String], map: Option<&Map>, on: bool, mode: &str, grbl: bool, tx: &Texts) -> Result<Option<ForStart>, String> {
-    let Some(m) = map.filter(|_| on && mode == "mill" && grbl) else { return Ok(None) };
+    let Some(m) = map.filter(|m| on && mode == if m.plasma { "plasma" } else { "mill" } && grbl) else { return Ok(None) };
+    if m.plasma {
+        // Misst oder regelt der Auftrag die Höhe selbst, kämen sich beide in die Quere
+        if let Some(k) = plasma_own_height(send) {
+            return Ok(Some(ForStart { lines: send.to_vec(), origin: (0..send.len()).collect(), said: vec![tx.t(k)], applied: false }));
+        }
+    }
     match crate::heightmap::compensate(send, &m.for_rust()) {
         Ok(c) => {
             let (min, max) = m.range();
@@ -141,9 +152,24 @@ pub fn for_start(send: &[String], map: Option<&Map>, on: bool, mode: &str, grbl:
             if odd > 0 {
                 said.push(tx.tv("hm.doubtLeft", &[("n", odd.to_string())]));
             }
-            Ok(Some(ForStart { lines: c.lines, origin: c.origin, said }))
+            Ok(Some(ForStart { lines: c.lines, origin: c.origin, said, applied: true }))
         }
         Err((key, line)) => Err(tx.tv("hm.refused", &[("e", tx.tv(key, &[("n", (line + 1).to_string())]))])),
+    }
+}
+
+/// Warum die Karte bei diesem Plasma-Auftrag nicht gilt (None = sie gilt)
+fn plasma_own_height(send: &[String]) -> Option<&'static str> {
+    let codes: Vec<Vec<(char, f64)>> = send.iter().map(|l| crate::heightmap::words(&crate::heightmap::strip_semicolon(&crate::heightmap::parens_to_space(l)).to_uppercase())).collect();
+    let any = |f: &dyn Fn(&(char, f64)) -> bool| codes.iter().flatten().any(f);
+    if any(&|w| w.0 == 'G' && (38.0..39.0).contains(&w.1)) {
+        Some("hm.pl.probes")
+    } else if any(&|w| w.0 == 'M' && [7.0, 8.0, 62.0, 63.0].contains(&w.1)) {
+        Some("hm.pl.thc")
+    } else if !any(&|w| w.0 == 'Z') {
+        Some("hm.pl.noZ")
+    } else {
+        None
     }
 }
 
@@ -258,7 +284,7 @@ fn recheck(io: &Pio, s: &ProbeSet, g: Grid, z: &mut [f64], w: &mut Walk, rezero:
         };
         let take = (second - d.expected).abs() < (first - d.expected).abs();
         if take {
-            if d.at == 0 && rezero && !io.step("G10 L20 P0 Z0", 10000.0) {
+            if d.at == 0 && rezero && !io.step(&s.zero_line(), 10000.0) {
                 return None;
             }
             z[d.at] = second;
@@ -404,7 +430,7 @@ pub fn map_seq(io: &Pio, s: &ProbeSet, nx: f64, ny: f64, dx: f64, dy: f64, hop: 
                 up(io, hop, true);
                 return None;
             };
-            if k == 1.0 && s.get("mzero") != 0.0 && !io.step("G10 L20 P0 Z0", 10000.0) {
+            if k == 1.0 && s.get("mzero") != 0.0 && !io.step(&s.zero_line(), 10000.0) {
                 return None;
             }
             let idx = (fj * nx + fi) as usize;
@@ -425,7 +451,7 @@ pub fn map_seq(io: &Pio, s: &ProbeSet, nx: f64, ny: f64, dx: f64, dy: f64, hop: 
     if !go_back(io, g, &w) {
         return None;
     }
-    let empty = Map { x0: ox, y0: oy, dx, dy, nx: nx as usize, ny: ny as usize, z: vec![], date: String::new(), smooth: s.get("msmooth") != 0.0, again: vec![] };
+    let empty = Map { x0: ox, y0: oy, dx, dy, nx: nx as usize, ny: ny as usize, z: vec![], date: String::new(), smooth: s.get("msmooth") != 0.0, again: vec![], plasma: s.plasma };
     let m = finish(io, empty, &z, z[0], &twice);
     let (min, max) = m.range();
     io.log(tx.tv("hm.done", &[("n", js_num(n)), ("min", to_fixed(min, 3)), ("max", to_fixed(max, 3))]));
@@ -838,6 +864,30 @@ mod tests {
         assert!(for_start(&l, Some(&m), true, "laser", true, &tx).unwrap().is_none());
         assert!(for_start(&l, Some(&m), true, "mill", false, &tx).unwrap().is_none());
         assert!(for_start(&l, None, true, "mill", true, &tx).unwrap().is_none());
+        // Plasma: nur eine Karte, die mit dem Brenner gemessen wurde, und die nie beim Fräsen
+        assert!(for_start(&l, Some(&m), true, "plasma", true, &tx).unwrap().is_none());
+        let p = Map { plasma: true, ..m };
+        assert!(for_start(&l, Some(&p), true, "mill", true, &tx).unwrap().is_none());
+        let lines = |t: &str| t.lines().map(String::from).collect::<Vec<_>>();
+        let g = lines("G21\nG90\nG0 Z20\nG0 X10 Y10\nG0 Z3.8\nM3 S1000\nG4 P0.5\nG1 Z1.5 F600\nG1 F2500\nG1 X60 Y10\nM5\nG0 Z20");
+        let r = for_start(&g, Some(&p), true, "plasma", true, &tx).unwrap().unwrap();
+        assert!(r.applied && r.lines != g && r.lines.iter().any(|l| l == "M3 S1000"));
+        // misst oder regelt der Auftrag selbst: unverändert, mit Grund
+        for (extra, key) in [("G91 G38.2 Z-40 F300", "hm.pl.probes"), ("M8", "hm.pl.thc"), ("M63 P2", "hm.pl.thc")] {
+            let mut l = g.clone();
+            l.insert(4, extra.into());
+            let r = for_start(&l, Some(&p), true, "plasma", true, &tx).unwrap().unwrap();
+            assert_eq!((r.applied, &r.lines, r.origin.len(), r.said), (false, &l, l.len(), vec![tx.t(key)]));
+        }
+        assert_eq!(for_start(&lines("G0 X1\nM3 S1000\nG1 X9 F500\nM5"), Some(&p), true, "plasma", true, &tx).unwrap().unwrap().said, [tx.t("hm.pl.noZ")]);
+        assert!(Map::from_json(&p.to_json()).unwrap().plasma && !Map::from_json(&m0(&p)).unwrap().plasma);
+    }
+
+    /// Karte aus einer älteren Fassung: ohne das Feld „plasma“
+    fn m0(m: &Map) -> Value {
+        let mut v = m.to_json();
+        v.as_object_mut().unwrap().remove("plasma");
+        v
     }
 
     #[test]

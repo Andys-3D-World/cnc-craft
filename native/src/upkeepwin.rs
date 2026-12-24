@@ -152,7 +152,7 @@ fn who(tx: &Texts, mode: &str, saved: Option<&Value>) -> Who {
 }
 
 fn seen(l: &Link, r: &Runner) -> Seen {
-    let job = l.has_job() && !l.checking;
+    let job = l.real_job();
     let paused = l.job.as_ref().is_some_and(|j| j.paused);
     let still = matches!(l.state.split(':').next().unwrap_or(""), "Hold" | "Door" | "Alarm" | "Check" | "Sleep" | "Tool");
     Seen {

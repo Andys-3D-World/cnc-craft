@@ -41,7 +41,7 @@ const SKIN_FEED_MIN: f64 = 10.0;
 /// Enden gelten als verbunden bis 0,05 mm (JOIN_TOL in offsetModes.ts)
 const JOIN_TOL_MM: f64 = 0.05;
 /// Bearbeitung der Plasma-Formen (PLASMA_OPS)
-const PLASMA_OPS: [&str; 4] = ["auto", "cut", "spot", "skip"];
+const PLASMA_OPS: [&str; 5] = ["auto", "cut", "pilot", "spot", "skip"];
 /// Einstellungen der App höchstens so oft neu lesen (Bibliothek oder App können sie ändern)
 const RELOAD: Duration = Duration::from_millis(1500);
 /// Felder der Seite, die die App beim Rechnen liest (cam.ts)

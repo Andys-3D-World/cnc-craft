@@ -2648,6 +2648,7 @@ fn plasma_form(ui: &mut egui::Ui, d: &mut Value, tx: &Texts) {
         fieldset(ui, &tx.t("plib.cutting"), |ui| {
             num_row(ui, &tx.t("laser.speed"), "", d, "speed", "mm/min", 100.0);
             num_row(ui, &tx.t("plasma.kerf"), &tx.t("plib.kerfTip"), d, "kerf", "mm", 0.1);
+            num_row(ui, &tx.t("plasma.holeKerf"), &tx.t("plasma.holeKerfTip"), d, "holeKerf", "mm", 0.1);
             num_row(ui, &tx.t("plasma.leadIn"), &tx.t("plib.leadTip"), d, "leadIn", "mm", 0.5);
             num_row(ui, &tx.t("plasma.leadOut"), &tx.t("plasma.leadOutTip"), d, "leadOut", "mm", 0.5);
         });
@@ -2655,6 +2656,10 @@ fn plasma_form(ui: &mut egui::Ui, d: &mut Value, tx: &Texts) {
             num_row(ui, &tx.t("plasma.pierceHeight"), &tx.t("plib.phTip"), d, "pierceHeight", "mm", 0.1);
             num_row(ui, &tx.t("plasma.pierceDelay"), &tx.t("plib.pdTip"), d, "pierceDelay", "s", 0.1);
             num_row(ui, &tx.t("plasma.cutHeight"), &tx.t("plib.chTip"), d, "cutHeight", "mm", 0.1);
+            num_row(ui, &tx.t("plasma.pierceMove"), &tx.t("plasma.pierceMoveTip"), d, "pierceMove", "mm", 0.5);
+            if num(d, "pierceMove") > 0.0 {
+                num_row(ui, &tx.t("plasma.pierceWait"), &tx.t("plasma.pierceWaitTip"), d, "pierceWait", "s", 0.1);
+            }
         });
         notes_row(ui, &tx.t("tl.notes"), d, &tx.t("plib.notesPh"));
     };

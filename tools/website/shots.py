@@ -111,7 +111,7 @@ GALLERY = {
     "foldbox": ("foldBox", {}, {"mat": "cardboard"}), "gear": ("gear", {}, {}),
     "hinge": ("hinge", {}, {}), "joint": ("joint", {}, {"mat": "oak"}), "wingribs": ("wingRibs", {"second": True, "n": 7}, {}), "scale": ("scale", {}, {"mat": "brass"}), "vent": ("vent", {}, {"mat": "stainless"}),
     "puzzle": ("puzzle", {}, {}), "qrcode": ("qrCode", {}, {"mat": "laminate"}), "keychain": ("keychain", {"text": "Mia"}, {"mat": "leather"}),
-    "pegwall": ("pegWall", {}, {"mat": "beech"}), "ledsign": ("ledSign", {"text": "Hallo"}, {}), "tubecut": ("tubeCut", {}, {}), "ringart": ("ringArt", {}, {}), "soundart": ("soundArt", {"style": "circle", "h": 160, "n": 90}, {"mat": "walnut"}),
+    "pegwall": ("pegWall", {}, {"mat": "beech"}), "ledsign": ("ledSign", {"text": "Hallo"}, {}), "onesign": ("oneSign", {}, {}), "gatefill": ("gateFill", {}, {}), "metalpart": ("metalPart", {}, {}), "tubecut": ("tubeCut", {}, {}), "ringart": ("ringArt", {}, {}), "soundart": ("soundArt", {"style": "circle", "h": 160, "n": 90}, {"mat": "walnut"}),
     "slatwall": ("slatWall", {"pattern": "dunes", "n": 30}, {"mat": "oak"}),
     "label": ("label", {"text": "CNC 1"}, {"mat": "acrylBlack"}),
 }

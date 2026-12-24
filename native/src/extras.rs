@@ -5,7 +5,7 @@ use crate::{facewin, nameswin, pcwin, serialwin, shapelibwin, stripswin, App};
 use eframe::egui;
 
 /// Einträge der Extras-Tafel, die hier (nicht über `gens`) bedienbar sind
-pub const WORKS: &[&str] = &["reliefMix", "shapeLib", "surface", "strips", "dimNames", "serial", "printCut", "nest", "panelPlan", "texture", "ridge", "moulding", "twistRod", "roundBar", "squareCheck", "partTurn", "spindleWarm", "upkeep", "fontTest", "nodeGraph", "photoScan", "surfPattern", "samplePics"];
+pub const WORKS: &[&str] = &["reliefMix", "shapeLib", "surface", "strips", "scrapCut", "traceShape", "plasmaTest", "dimNames", "serial", "printCut", "nest", "panelPlan", "texture", "ridge", "moulding", "twistRod", "roundBar", "squareCheck", "partTurn", "spindleWarm", "upkeep", "fontTest", "nodeGraph", "photoScan", "surfPattern", "samplePics"];
 
 /// Zustand der Fenster
 #[derive(Default)]
@@ -27,7 +27,10 @@ pub struct ExWin {
     pub(crate) twist: Option<crate::twistwin::TwistWin>,
     pub(crate) round: Option<crate::roundwin::RoundWin>,
     pub(crate) square: Option<crate::squarewin::SquareWin>,
+    pub(crate) scrap: Option<crate::scrapwin::ScrapWin>,
+    pub(crate) ptest: Option<crate::ptestwin::TestWin>,
     pub(crate) turn: Option<crate::turnwin::TurnWin>,
+    pub(crate) trace: Option<crate::tracewin::TraceWin>,
     pub(crate) warm: Option<crate::warmwin::WarmWin>,
 }
 
@@ -91,8 +94,13 @@ impl App {
             "roundBar" => self.round_open(None),
             // steht X senkrecht auf Y? (squarewin.rs)
             "squareCheck" => self.square_open(),
+            // Plasma: Restgitter zerschneiden (scrapwin.rs), Testschnitte (ptestwin.rs)
+            "scrapCut" => self.scrap_open(),
+            "plasmaTest" => self.ptest_open(),
             // Teil liegt schief: Winkel messen, der Auftrag wird mitgedreht (turnwin.rs)
             "partTurn" => self.turn_open(),
+            // Schablone oder Reststück abfahren (tracewin.rs)
+            "traceShape" => self.trace_open(),
             "spindleWarm" => self.warm_open(),
             // Betriebsstunden, Wartung, Auftragsliste (upkeepwin.rs)
             "upkeep" => self.upkeep_open(),
@@ -145,6 +153,9 @@ impl App {
         self.square_window(ctx);
         self.turn_window(ctx);
         self.warm_window(ctx);
+        self.scrap_window(ctx);
+        self.follow_window(ctx);
+        self.ptest_window(ctx);
         self.upkeep_window(ctx);
         self.live_window(ctx);
         self.tex_window(ctx);

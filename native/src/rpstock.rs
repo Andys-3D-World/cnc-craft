@@ -58,7 +58,7 @@ pub(crate) fn short_date(iso: &str) -> String {
 }
 
 impl App {
-    fn stock_store(&mut self, key: &str, p: &Plate) {
+    pub(crate) fn stock_store(&mut self, key: &str, p: &Plate) {
         store_keys(self, &[(key, p.to_text())]);
     }
 

@@ -64,6 +64,12 @@ pub struct PlasmaIn {
     pub overcut: f64,
     pub small_hole: f64,
     pub paths: Vec<PlasmaPath>,
+    /// im Bogen anfahren statt gerade
+    #[serde(default)]
+    pub lead_arc: bool,
+    /// kleine Löcher: so viele mm vor dem Ende geht der Brenner aus (0 = Überlauf wie immer)
+    #[serde(default)]
+    pub hole_off: f64,
 }
 #[derive(Serialize, Clone, Debug)]
 pub struct PlasmaPlan {
@@ -76,6 +82,18 @@ pub struct PlasmaPlan {
     pub hole: bool,
     pub size: f64,
     pub runs: Option<Vec<Vec<Pt>>>,
+    /// Punkte zwischen Einstich und Kontur (Anfahrt im Bogen)
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub way: Vec<Pt>,
+    /// so viele mm vor dem Ende geht der Brenner aus (kleine Löcher)
+    #[serde(skip_serializing_if = "is_zero")]
+    pub off: f64,
+    /// beginnt neben dem Blech: hier wird vorher die Blechhöhe gemessen
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub edge: Option<Pt>,
+}
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
 }
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -559,7 +577,7 @@ pub fn plasma_plan(inp: &PlasmaIn) -> ShapePlan {
         let Some(loops) = path.loops.as_ref() else {
             // offen oder „auf der Linie“: nur gesetzte Richtung/Start
             let pts = if path.closed { apply_cut_closed(path.pts.clone(), c) } else if cut_dir(c) == Some("reverse") { path.pts.iter().rev().copied().collect() } else { path.pts.clone() };
-            res.plans.push(PlasmaPlan { pts, closed: path.closed, lead: None, over: vec![], out: None, area: 0.0, hole: false, size: extent(&path.pts), runs: None });
+            res.plans.push(PlasmaPlan { pts, closed: path.closed, lead: None, over: vec![], out: None, area: 0.0, hole: false, size: extent(&path.pts), runs: None, way: vec![], off: 0.0, edge: None });
             continue;
         };
         let outside = inp.mode == "outside";
@@ -592,21 +610,36 @@ pub fn plasma_plan(inp: &PlasmaIn) -> ShapePlan {
                 let si = corner_index(&lp);
                 lp = rot(&lp, si);
             }
-            let mut lead = lead_point(&lp, outside, inp.lead_in);
+            let (mut lead, mut way) = (None, vec![]);
+            if inp.lead_arc {
+                if let Some((l, a)) = arc_start(&lp, outside, inp.lead_in, cut_start(c).is_some()) {
+                    lp = l;
+                    (lead, way) = (Some(a[0]), a[1..].to_vec());
+                }
+            }
+            if lead.is_none() {
+                lead = lead_point(&lp, outside, inp.lead_in);
+            }
             if inp.lead_in > 0.0 && lead.is_none() {
                 res.lead_short = true;
             }
             let tr = tab_runs(c, &lp, c.tab.len + inp.kerf);
             if tr.as_ref().is_some_and(|t| t.1) {
                 lead = None;
+                way = vec![];
                 if cut_start(c).is_some() {
                     res.start_in_tab = true;
                 }
             }
             let over = if tr.is_some() { vec![] } else { overcut_points(&lp, inp.overcut) };
-            let mut plan = PlasmaPlan { area: area(&lp).abs(), size: extent(&lp), pts: lp, closed: true, lead, over, out: None, hole: !outside, runs: tr.map(|t| t.0) };
+            let mut plan = PlasmaPlan { area: area(&lp).abs(), size: extent(&lp), pts: lp, closed: true, lead, over, out: None, hole: !outside, runs: tr.map(|t| t.0), way, off: 0.0, edge: None };
             // Ausfahrbahn: nicht mit Haltestegen und nicht bei kleinen Löchern
             let small = plan.hole && inp.small_hole > 0.0 && plan.size <= inp.small_hole + 1e-9;
+            // Kleines Loch: der Lichtbogen läuft nach – vorher aus, sonst wird das Ende ausgewaschen
+            if small && inp.hole_off > 0.0 && plan.runs.is_none() {
+                plan.over = vec![];
+                plan.off = inp.hole_off.min(plan.size * 0.5);
+            }
             if inp.lead_out > 0.0 && plan.runs.is_none() && !small {
                 plan.out = lead_point(&loop_from(&plan.pts, &plan.over), outside, inp.lead_out);
             }
@@ -616,18 +649,299 @@ pub fn plasma_plan(inp: &PlasmaIn) -> ShapePlan {
     res
 }
 
+// ---- Anfahrt im Bogen, Anfahrt neben Nachbarteilen ----
+
+/// Bogen, der glatt in die Kontur übergeht: erster Punkt = Einstich, letzter = kurz vor dem Startpunkt. Außen ein Viertel
+/// mit Radius `len`; in Löchern auch ein halber Kreis (bei runden Löchern beginnt er in der Mitte). Genommen wird, was den
+/// Einstich am weitesten von der Kontur weg bringt (höchstens `len`). None = kein Platz
+fn arc_lead(lp: &[Pt], outside: bool, len: f64) -> Option<Vec<Pt>> {
+    if !(len > 0.0) || lp.len() < 3 {
+        return None;
+    }
+    let (p0, next) = (lp[0], far_point(lp, 0, 1, 0.2));
+    let l = hypot2(next.x - p0.x, next.y - p0.y);
+    if l < 1e-9 {
+        return None;
+    }
+    let t = Pt { x: (next.x - p0.x) / l, y: (next.y - p0.y) / l };
+    // Abfall liegt links, wenn außen im Uhrzeigersinn oder innen dagegen gefahren wird
+    let s = if (area(lp) > 0.0) == outside { -1.0 } else { 1.0 };
+    let w = Pt { x: -t.y * s, y: t.x * s };
+    let arc = |r: f64, turn: f64| -> Vec<Pt> {
+        let k = (((r * turn) / 0.6).ceil() as usize).clamp(6, 48);
+        (0..k)
+            .map(|i| {
+                let a = -turn * (1.0 - i as f64 / k as f64);
+                Pt { x: p0.x + w.x * r * (1.0 - jsmath::cos(a)) + t.x * r * jsmath::sin(a), y: p0.y + w.y * r * (1.0 - jsmath::cos(a)) + t.y * r * jsmath::sin(a) }
+            })
+            .collect()
+    };
+    let half = std::f64::consts::PI;
+    let mut tries: Vec<(f64, f64)> = [1.0, 0.75, 0.5, 0.35, 0.25].iter().map(|k| (len * k, half / 2.0)).collect();
+    if !outside {
+        let r = extent(lp) / 4.0;
+        tries.extend([1.0, 0.8, 0.6].iter().map(|k| ((r * k).min(len), half)));
+    }
+    let mut best: Option<(f64, Vec<Pt>)> = None;
+    for (r, turn) in tries {
+        let a = arc(r, turn);
+        if a.iter().any(|q| point_in_poly(q.x, q.y, lp) == outside) {
+            continue;
+        }
+        let far = mn(len, dist_to_loop(a[0], lp));
+        if far > mn(len, 0.5) - 1e-9 && best.as_ref().is_none_or(|b| far > b.0 + 1e-6) {
+            best = Some((far, a));
+        }
+    }
+    best.map(|b| b.1)
+}
+
+fn dist_to_loop(p: Pt, lp: &[Pt]) -> f64 {
+    let mut best = f64::INFINITY;
+    for i in 0..lp.len() {
+        let (a, b) = (lp[i], lp[(i + 1) % lp.len()]);
+        let (dx, dy) = (b.x - a.x, b.y - a.y);
+        let l2 = dx * dx + dy * dy;
+        let k = if l2 > 0.0 { mx(0.0, mn(1.0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2)) } else { 0.0 };
+        best = mn(best, hypot2(a.x + dx * k - p.x, a.y + dy * k - p.y));
+    }
+    best
+}
+
+/// Mitte der längsten Seite: dort hat der Bogen Platz, wenn er in einer Innenecke keinen hat
+fn long_side_mid(lp: &[Pt]) -> Pt {
+    let i = (0..lp.len()).fold(0, |b, i| if d(lp[i], lp[(i + 1) % lp.len()]) > d(lp[b], lp[(b + 1) % lp.len()]) + 1e-9 { i } else { b });
+    let (a, b) = (lp[i], lp[(i + 1) % lp.len()]);
+    Pt { x: (a.x + b.x) / 2.0, y: (a.y + b.y) / 2.0 }
+}
+
+/// Kontur (vielleicht mit anderem Anfang) und Bogen; ein von Hand gesetzter Anfang bleibt
+fn arc_start(lp: &[Pt], outside: bool, len: f64, fixed: bool) -> Option<(Vec<Pt>, Vec<Pt>)> {
+    let room = |a: &[Pt], l: &[Pt]| dist_to_loop(a[0], l);
+    let here = arc_lead(lp, outside, len);
+    if fixed || here.as_ref().is_some_and(|a| room(a, lp) > len * 0.6) {
+        return here.map(|a| (lp.to_vec(), a));
+    }
+    let other = rotate_loop_to(lp.to_vec(), long_side_mid(lp));
+    match (here, arc_lead(&other, outside, len)) {
+        (Some(a), Some(b)) if room(&b, &other) <= room(&a, lp) + 0.2 => Some((lp.to_vec(), a)),
+        (_, Some(b)) => Some((other, b)),
+        (a, None) => a.map(|a| (lp.to_vec(), a)),
+    }
+}
+
+/// Eine geschlossene Kontur des ganzen Auftrags: innen ist das Teil (außen geschnitten) oder Abfall (Loch)
+pub struct Area {
+    pub pts: Vec<Pt>,
+    pub part: bool,
+    size: f64,
+    b: [f64; 4],
+}
+impl Area {
+    pub fn new(pts: Vec<Pt>, part: bool) -> Area {
+        let b = pts.iter().fold([f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY], |b, p| [mn(b[0], p.x), mn(b[1], p.y), mx(b[2], p.x), mx(b[3], p.y)]);
+        Area { size: area(&pts).abs(), pts, part, b }
+    }
+}
+/// Liegt der Punkt in einem Teil? Es zählt die kleinste Kontur, die ihn umschließt: Teil, Loch darin, Teil in dem Loch …
+pub fn in_part(all: &[Area], q: Pt) -> bool {
+    all.iter()
+        .filter(|a| q.x >= a.b[0] && q.x <= a.b[2] && q.y >= a.b[1] && q.y <= a.b[3] && point_in_poly(q.x, q.y, &a.pts))
+        .min_by(|a, b| a.size.partial_cmp(&b.size).unwrap_or(std::cmp::Ordering::Equal))
+        .is_some_and(|a| a.part)
+}
+
+/// Fährt der Brenner auf diesem Weg durch ein Teil? (`way` endet am Startpunkt `end`, der selbst nicht zählt)
+fn hits(all: &[Area], way: &[Pt], end: Pt) -> bool {
+    let mut line = way.to_vec();
+    line.push(end);
+    line.windows(2).any(|w| {
+        let n = ((d(w[0], w[1]) / 0.5).ceil() as usize).clamp(1, 200);
+        (0..n).any(|i| {
+            let k = i as f64 / n as f64;
+            let q = Pt { x: w[0].x + (w[1].x - w[0].x) * k, y: w[0].y + (w[1].y - w[0].y) * k };
+            d(q, end) > 0.05 && in_part(all, q)
+        })
+    })
+}
+
+/// Womit eine Kontur neu angefahren wird
+pub struct Approach {
+    pub len: f64,
+    pub out: f64,
+    pub over: f64,
+    pub arc: bool,
+    /// Startpunkt ist von Hand gesetzt
+    pub fixed: bool,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Moved {
+    /// war schon frei
+    No,
+    Yes,
+    /// nirgends Platz: Einstich direkt auf der Kontur
+    OnLine,
+}
+
+/// Anfahrt und Ausfahrt, die durch ein anderes Teil liefen, woanders hinlegen: zuerst an andere Ecken, dann an andere
+/// Stellen, dann kürzer, zuletzt ohne Anfahrt. Liegt schon die Kontur selbst in einem anderen Teil, bleibt alles, wie es ist
+/// (`me` = die eigene Kontur in `all`)
+pub fn clear_of_parts(p: &mut PlasmaPlan, all: &[Area], me: usize, o: &Approach) -> Moved {
+    if !p.closed || p.edge.is_some() {
+        return Moved::No;
+    }
+    let outside = !p.hole;
+    // der Startpunkt liegt auf der eigenen Kontur: es zählen nur die anderen, bei einem Loch nur kleinere darin
+    let own = all.get(me).map_or(f64::INFINITY, |a| a.size);
+    let buried = |q: Pt| {
+        all.iter()
+            .enumerate()
+            .filter(|(i, a)| *i != me && (outside || a.size < own) && point_in_poly(q.x, q.y, &a.pts))
+            .min_by(|a, b| a.1.size.partial_cmp(&b.1.size).unwrap_or(std::cmp::Ordering::Equal))
+            .is_some_and(|a| a.1.part)
+    };
+    let lead_of = |lp: &[Pt], len: f64| -> Option<Vec<Pt>> {
+        let a = if o.arc { arc_lead(lp, outside, len) } else { None };
+        a.or_else(|| lead_point(lp, outside, len).map(|q| vec![q]))
+    };
+    let mut res = Moved::No;
+    if let Some(l) = p.lead {
+        let way: Vec<Pt> = std::iter::once(l).chain(p.way.iter().copied()).collect();
+        if hits(all, &way, p.pts[0]) && !buried(p.pts[0]) {
+            res = Moved::OnLine;
+            let mut starts: Vec<Vec<Pt>> = vec![p.pts.clone()];
+            if !o.fixed && p.runs.is_none() {
+                let n = p.pts.len();
+                let sharp = |i: usize| {
+                    let (a, q, b) = (p.pts[(i + n - 1) % n], p.pts[i], p.pts[(i + 1) % n]);
+                    let (ux, uy, vx, vy) = (q.x - a.x, q.y - a.y, b.x - q.x, b.y - q.y);
+                    (ux * vy - uy * vx).atan2(ux * vx + uy * vy).abs() > 0.52
+                };
+                starts.extend((1..n).filter(|&i| sharp(i)).take(48).map(|i| rot(&p.pts, i)));
+                let cum = cumulative(&p.pts);
+                starts.extend((0..48).map(|k| rotate_loop_to(p.pts.clone(), point_at(&p.pts, &cum, (k as f64 + 0.5) / 48.0 * cum[n]))));
+            }
+            'find: for k in [1.0, 0.5, 0.25] {
+                for lp in &starts {
+                    let Some(w) = lead_of(lp, o.len * k) else { continue };
+                    // lead_point halbiert selbst: gleich lang wie verlangt, sonst kommt die Stelle später dran
+                    if !o.arc && d(w[0], lp[0]) < o.len * k - 1e-6 || hits(all, &w, lp[0]) {
+                        continue;
+                    }
+                    if p.runs.is_none() {
+                        p.pts = lp.clone();
+                        if p.off == 0.0 {
+                            p.over = overcut_points(lp, o.over);
+                        }
+                        if p.out.is_some() {
+                            p.out = lead_point(&loop_from(&p.pts, &p.over), outside, o.out);
+                        }
+                    }
+                    p.lead = Some(w[0]);
+                    p.way = w[1..].to_vec();
+                    res = Moved::Yes;
+                    break 'find;
+                }
+            }
+            if res == Moved::OnLine {
+                p.lead = None;
+                p.way = vec![];
+            }
+        }
+    }
+    if p.out.is_some() {
+        let lp = loop_from(&p.pts, &p.over);
+        let bad = |q: Option<Pt>| q.is_some_and(|q| hits(all, &[q], lp[0]));
+        if bad(p.out) && !buried(lp[0]) {
+            p.out = [0.5, 0.25].iter().map(|k| lead_point(&lp, outside, o.out * k)).find(|q| q.is_some() && !bad(*q)).flatten();
+        }
+    }
+    res
+}
+
+/// Vom Blechrand aus anfangen: der Brenner zündet auf der Kante (oder `beside` mm daneben) statt im Blech einzustechen.
+/// Nur außen geschnittene Konturen, die höchstens `reach` mm vom Rand weg sind, und nur, wenn auf dem Weg nichts liegt.
+/// `sheet` = [x, y, Breite, Höhe]. true = die Kontur beginnt jetzt am Rand
+pub fn start_at_edge(p: &mut PlasmaPlan, all: &[Area], sheet: [f64; 4], reach: f64, beside: f64, over: f64) -> bool {
+    if !p.closed || p.hole || p.runs.is_some() || !(reach > 0.0) || p.pts.len() < 3 {
+        return false;
+    }
+    let (x0, y0, x1, y1) = (sheet[0], sheet[1], sheet[0] + sheet[2], sheet[1] + sheet[3]);
+    // die Kontur muss ganz auf dem Blech liegen, sonst stimmt die Platte nicht
+    if p.pts.iter().any(|q| q.x < x0 - 0.01 || q.y < y0 - 0.01 || q.x > x1 + 0.01 || q.y > y1 + 0.01) {
+        return false;
+    }
+    let n = p.pts.len();
+    let mut best: Option<(f64, usize, Pt, Pt)> = None;
+    for i in 0..n {
+        let q = p.pts[i];
+        let next = p.pts[(i + 1) % n];
+        let l = or1(d(q, next));
+        for (dist, m) in [(q.x - x0, (1.0, 0.0)), (x1 - q.x, (-1.0, 0.0)), (q.y - y0, (0.0, 1.0)), (y1 - q.y, (0.0, -1.0))] {
+            if dist > reach + 1e-9 {
+                continue;
+            }
+            // glatt hinein ist besser als quer hinein
+            let along = ((next.x - q.x) * m.0 + (next.y - q.y) * m.1) / l;
+            let score = dist - along * mn(6.0, reach / 4.0);
+            if best.as_ref().is_some_and(|b| score >= b.0 - 1e-9) {
+                continue;
+            }
+            let from = Pt { x: q.x - m.0 * (dist + beside), y: q.y - m.1 * (dist + beside) };
+            let mid = Pt { x: q.x - m.0 * dist * 0.5, y: q.y - m.1 * dist * 0.5 };
+            if point_in_poly(mid.x, mid.y, &p.pts) || hits(all, &[from], q) {
+                continue;
+            }
+            // Blechhöhe weiter innen messen, wo der Kopf ganz aufliegt
+            let inside = mx(dist, EDGE_PROBE);
+            let at = Pt { x: mn(x1, mx(x0, q.x + m.0 * (inside - dist))), y: mn(y1, mx(y0, q.y + m.1 * (inside - dist))) };
+            best = Some((score, i, from, at));
+        }
+    }
+    let Some((_, i, from, at)) = best else { return false };
+    p.pts = rot(&p.pts, i);
+    p.over = overcut_points(&p.pts, over);
+    p.out = None;
+    p.lead = Some(from);
+    p.way = vec![];
+    p.edge = Some(at);
+    true
+}
+/// mm vom Blechrand, bei denen vor einem Start am Rand die Blechhöhe gemessen wird
+const EDGE_PROBE: f64 = 15.0;
+
 // ---- Laser: applyCut, withLeadIn, tabRuns ----
 
 pub fn laser_plan(inp: &LaserIn) -> LaserOut {
     let open = inp.open.iter().map(|(pts, dir)| if dir.as_deref() == Some("reverse") { pts.iter().rev().copied().collect() } else { pts.clone() }).collect();
     let closed: Vec<Vec<Pt>> = inp.closed.iter().map(|c| apply_cut_closed(c.pts.clone(), &c.cut)).collect();
     let mut start_in_tab = 0;
+    // Material = in einer ungeraden Zahl von Konturen der Ebene (wie die Anfahrt selbst innen und außen unterscheidet)
+    let areas: Vec<Area> = closed.iter().map(|p| Area::new(p.clone(), true)).collect();
+    let in_mat = |q: Pt| areas.iter().filter(|a| q.x >= a.b[0] && q.x <= a.b[2] && q.y >= a.b[1] && q.y <= a.b[3] && point_in_poly(q.x, q.y, &a.pts)).count() % 2 == 1;
     let out = closed
         .iter()
         .enumerate()
         .map(|(k, pts)| {
             let c = &inp.closed[k].cut;
-            let (lp, lead) = with_lead_in(pts, k, &closed, inp.lead_in, cut_start(c).is_some());
+            let (mut lp, mut lead) = with_lead_in(pts, k, &closed, inp.lead_in, cut_start(c).is_some());
+            // der Einstich läge in einem anderen Teil: andere Stelle, dann kürzer, sonst direkt auf der Kontur
+            if lead.is_some_and(in_mat) {
+                let outside = closed.iter().enumerate().filter(|(i, o)| *i != k && point_in_poly(lp[0].x, lp[0].y, o)).count() % 2 == 0;
+                let cum = cumulative(&lp);
+                let n = if cut_start(c).is_some() { 0 } else { 48 };
+                let starts: Vec<Vec<Pt>> = std::iter::once(lp.clone()).chain((0..n).map(|i| rotate_loop_to(lp.clone(), point_at(&lp, &cum, (i as f64 + 0.5) / 48.0 * cum[lp.len()])))).collect();
+                lead = None;
+                'find: for f in [1.0, 0.5, 0.25] {
+                    for l in &starts {
+                        if let Some(q) = lead_point(l, outside, inp.lead_in * f).filter(|q| !in_mat(*q)) {
+                            lead = Some(q);
+                            lp = l.clone();
+                            break 'find;
+                        }
+                    }
+                }
+            }
             let tr = tab_runs(c, &lp, c.tab.len);
             if tr.as_ref().is_some_and(|t| t.1) && cut_start(c).is_some() {
                 start_in_tab += 1;

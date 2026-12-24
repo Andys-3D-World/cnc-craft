@@ -276,7 +276,11 @@ pub fn trace(p: &TextParams, wait: bool) -> Result<(Traced, bool), Fail> {
 
 /// Gravur-Text der Generatoren (Anhänger, Etikett …): {area, lines} wie trace_orn der App; leerer Text = leer
 pub fn plate_text(text: &str, font: &str, bold: bool, line_spacing: f64) -> Result<(serde_json::Value, bool), Fail> {
-    let (t, missing) = trace(&textshape::plate_params(text, font, bold, line_spacing), true)?;
+    plate_text_at(text, font, bold, line_spacing, 10.0)
+}
+/// … mit dieser Höhe in mm. Große Schrift braucht sie, sonst werden die Rundungen beim Vergrößern eckig
+pub fn plate_text_at(text: &str, font: &str, bold: bool, line_spacing: f64, height_mm: f64) -> Result<(serde_json::Value, bool), Fail> {
+    let (t, missing) = trace(&textshape::TextParams { height_mm, ..textshape::plate_params(text, font, bold, line_spacing) }, true)?;
     Ok((textshape::orn_text(&t), missing))
 }
 

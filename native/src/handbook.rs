@@ -66,7 +66,9 @@ fn fill_in(tx: &Texts, body: &str) -> String {
             out.push_str(&short_name(tx, key));
             out.push_str("**");
         } else {
-            out.push_str(&no_icons(&tx.t(key)));
+            // Pfeile zwischen zwei Namen („Auftrag → Material“) bleiben, Zeichen vor einem Text nicht
+            let parts: Vec<String> = tx.t(key).split('→').map(no_icons).filter(|p| !p.is_empty()).collect();
+            out.push_str(&parts.join(" → "));
         }
         rest = &rest[i + j + 2..];
     }
@@ -82,9 +84,9 @@ pub struct Hit {
     pub snippet: String,
 }
 
-/// Markierungen (`## `, `- `, `**`) für Suche und Ausschnitt entfernen
+/// Markierungen (`## `, `- `, `> `, `**`) für Suche und Ausschnitt entfernen
 fn plain(body: &str) -> String {
-    body.lines().filter(|l| marker(l).is_none()).map(|l| l.trim_start_matches("## ").trim_start_matches("- ").replace("**", "")).collect::<Vec<_>>().join(" ")
+    body.lines().filter(|l| marker(l).is_none()).map(|l| l.trim_start_matches("## ").trim_start_matches("- ").trim_start_matches("> ").replace("**", "")).collect::<Vec<_>>().join(" ")
 }
 
 /// Alle Wörter der Suche müssen im Titel oder im Text vorkommen. Sortiert: meiste Punkte zuerst, sonst Reihenfolge der Seiten
@@ -175,6 +177,14 @@ fn show_body(ui: &mut egui::Ui, tx: &Texts, pics: &mut Pics, body: &str, w: f32)
                     ui.add(egui::Label::new(rich(b, 11.6, col)).wrap());
                 });
                 ui.add_space(2.0);
+            } else if let Some(b) = line.strip_prefix("> ") {
+                // Hinweis: Strich links daneben
+                let r = ui.horizontal_top(|ui| {
+                    ui.add_space(12.0);
+                    ui.add(egui::Label::new(rich(b, 11.6, col)).wrap());
+                });
+                let r = r.response.rect;
+                ui.painter().rect_filled(egui::Rect::from_min_max(r.min, egui::pos2(r.min.x + 3.0, r.max.y)), 1.5, ACCENT);
             } else if !line.is_empty() {
                 ui.add(egui::Label::new(rich(line, 11.6, col)).wrap());
             }
@@ -475,6 +485,8 @@ mod tests {
                 out.push("-".into());
             } else if step(l).is_some() {
                 out.push("1.".into());
+            } else if l.starts_with("> ") {
+                out.push(">".into());
             }
         }
         // die Reihenfolge der Namen im Satz darf je Sprache anders sein
@@ -529,6 +541,7 @@ mod tests {
     fn names_come_from_the_program() {
         let tx = Texts::new("de");
         assert_eq!(fill_in(&tx, "Mit [[tip.cmd.undo]] zurück, {{box.type.open}}."), "Mit **Rückgängig** zurück, Offene Kiste.");
+        assert!(fill_in(&tx, "- {{trc.plateTip}}").contains("Auftrag → Material"));
         assert_eq!(step("12. Los"), Some(("12", "Los")));
         assert_eq!(step("a. Los"), None);
         assert_eq!(hbpages::chapter_of(0), 0);

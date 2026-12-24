@@ -96,6 +96,13 @@ impl App {
             if row(ui, &mut self.icons, "check", &t, live).on_hover_text(crate::texts::plain(&self.tx.t("chk.btnTip"))).clicked() && live {
                 self.go_from(crate::startgate::Go::Card(crate::sdcard::To::Check), false);
             }
+            // … und ohne Werkzeug abfahren (dryrun.rs)
+            if mode != "lathe" {
+                let t = self.tx.t("dry.btn");
+                if row(ui, &mut self.icons, "dryRun", &t, live).on_hover_text(self.tx.t("dry.btnTip")).clicked() && live {
+                    self.go_from(crate::startgate::Go::Card(crate::sdcard::To::Dry), false);
+                }
+            }
         }
         let t = self.tx.t("glines.btn");
         if row(ui, &mut self.icons, "puzzle", &t, true).on_hover_text(self.tx.t("glines.tip")).clicked() {

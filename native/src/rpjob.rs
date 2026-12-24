@@ -238,6 +238,29 @@ impl App {
                 pierce = crate::rpstock::pierces_ui(ui, tx);
                 hint(ui, &tx.t("plasma.hint"));
                 });
+                // neuere Einstellungen: was nicht gespeichert ist, zeigt den Wert ab Werk
+                let num_or = |ui: &mut egui::Ui, key: &str, d: f64, enabled: bool, patch: &mut Map<String, Value>| {
+                    let v = s[key].as_f64().unwrap_or(d);
+                    if let Some(v) = row(ui, &tx.t(&format!("plasma.{key}")), &tx.t(&format!("plasma.{key}Tip")), |ui| num_in(ui, &format!("plasma-{key}"), jsmath::js_num(v), enabled)) {
+                        patch.insert(key.into(), jn(parse_float(&v)));
+                    }
+                };
+                rpsect::show(ui, "plasma.clean", &tx.t("plasma.clean"), true, |ui| {
+                    if let Some(v) = check(ui, tx, "plasma.leadArc", "plasma.leadArcTip", s["leadArc"] == json!(true), true) {
+                        patch.insert("leadArc".into(), json!(v));
+                    }
+                    num_or(ui, "cornerPct", 100.0, true, &mut patch);
+                    num_or(ui, "cornerDist", crate::plasmajob::CORNER_DIST, s["cornerPct"].as_f64().unwrap_or(100.0) < 100.0, &mut patch);
+                    num_or(ui, "holeOff", 0.0, true, &mut patch);
+                    num_or(ui, "pilotUnder", crate::plasmajob::PILOT_UNDER, true, &mut patch);
+                });
+                rpsect::show(ui, "plasma.edge", &tx.t("plasma.edge"), true, |ui| {
+                    num_or(ui, "edgeMax", 0.0, true, &mut patch);
+                    let on = s["edgeMax"].as_f64().unwrap_or(0.0) > 0.0;
+                    num_or(ui, "edgeOut", 0.0, on, &mut patch);
+                    num_or(ui, "edgeDelay", crate::plasmajob::EDGE_DELAY, on, &mut patch);
+                    hint(ui, &tx.t("plasma.edgeHint"));
+                });
                 rpsect::show(ui, "thc.title", &tx.t("thc.title"), true, |ui| {
                 let thc = s["thc"].as_str().unwrap_or("none").to_string();
                 let opts = [("none", tx.t("thc.none")), ("external", tx.t("thc.external")), ("grblhal", tx.t("thc.grblhal"))];

@@ -613,6 +613,30 @@ mod twistwin;
 #[path = "../../core/src/roundbar.rs"]
 mod roundbar;
 mod roundwin;
+// Plasma: Restgitter zerschneiden (Fenster scrapwin.rs), Testschnitte (Fenster ptestwin.rs)
+#[path = "../../core/src/scrapcut.rs"]
+mod scrapcut;
+mod scrapwin;
+#[path = "../../core/src/plasmatest.rs"]
+mod plasmatest;
+mod ptestwin;
+// Generatoren für Blech: Schild aus einem Stück, Zaunfüllung, Flansche und Winkel
+#[path = "../../core/src/onesign.rs"]
+mod onesign;
+#[path = "../../core/src/gatefill.rs"]
+mod gatefill;
+#[path = "../../core/src/metalpart.rs"]
+mod metalpart;
+// Schablone mit der Maschine abfahren (Fenster tracewin.rs)
+#[path = "../../core/src/trace.rs"]
+mod trace;
+mod tracewin;
+// Plasma mitten in der Kontur fortsetzen
+#[path = "../../core/src/plasmaresume.rs"]
+mod plasmaresume;
+// Probelauf ohne Werkzeug
+#[path = "../../core/src/dryrun.rs"]
+mod dryrun;
 // rechter Winkel: drei gemessene Abstände → wie schief X zu Y steht, Fenster squarewin.rs
 #[path = "../../core/src/squareness.rs"]
 mod squareness;

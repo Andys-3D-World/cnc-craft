@@ -160,7 +160,7 @@ impl App {
         let ws = self.a9.ws.get_or_insert_with(Ws::new);
         // je Maschine, Kennung wie in der App: aus geht erst, wenn keine mehr arbeitet (workshop.rs)
         let links = std::iter::once((self.slots.n, &self.link)).chain(self.slots.bg.iter().map(|m| (m.n, &m.link)));
-        let now: Vec<String> = links.filter(|(_, l)| l.job.is_some()).map(|(n, _)| format!("m{n}")).collect();
+        let now: Vec<String> = links.filter(|(_, l)| l.job.is_some() && !l.dry).map(|(n, _)| format!("m{n}")).collect();
         if now != ws.running {
             for k in now.iter().filter(|k| !ws.running.contains(k)) {
                 ws.shop.job_started(k);

@@ -203,8 +203,12 @@ impl App {
             self.log(self.tx.tv("lst.otherStep", &[("loaded", name(step)), ("shown", name(3 - step))]));
             return;
         }
-        if go == Go::Card(To::Check) && !(self.link.connected() && run::grbl_family(self.link.firmware.as_deref(), self.link.last_status.is_some()) && self.link.is_grbl()) {
-            self.log(self.tx.t("chk.needGrbl"));
+        if go == Go::Card(To::Dry) && mode == "lathe" {
+            self.log(self.tx.t("dry.noLathe"));
+            return;
+        }
+        if matches!(go, Go::Card(To::Check | To::Dry)) && !(self.link.connected() && run::grbl_family(self.link.firmware.as_deref(), self.link.last_status.is_some()) && self.link.is_grbl()) {
+            self.log(self.tx.t(if go == Go::Card(To::Dry) { "dry.needGrbl" } else { "chk.needGrbl" }));
             return;
         }
         let print = self.print_now();
@@ -686,6 +690,42 @@ mod tests {
         let e = r.check_rx.take().unwrap().recv_timeout(Duration::from_secs(3)).unwrap().unwrap_err();
         assert!(crate::chkrun::why(&e, &r.check_origin, &r.job.as_ref().unwrap().lines, &tx).contains(&tx.t("chk.why.offset")), "{e}");
         assert_eq!(b.lines().iter().filter(|l| *l == "$C").count(), 2);
+        link.close_blocking();
+    }
+
+    /// Probelauf: nur die Fahrten gehen hinaus, erst nach der eigenen Liste, und er zählt nirgends als Job
+    #[test]
+    fn a_dry_run_moves_without_the_tool_and_counts_nowhere() {
+        let tx = en();
+        let (mut link, b) = setup();
+        let mut r = Runner::default();
+        load(&mut r, &mut link, "G21 G90 G54\nG0 Z18\nM3 S9000\nG4 P2\nG0 X12 Y12\nG1 Z-1 F300\nG1 X20 F900\nM8\nM0 (Werkzeugwechsel)\nG0 Z18\nM5\nM30");
+        // die Liste kommt auch, wenn die gewöhnliche abgeschaltet ist
+        assert!(r.card_click(&mut link, "p", Some("0".into()), To::Dry, Instant::now(), &tx).is_empty());
+        frames(&mut r, &mut link, |r, _| matches!(&r.pending, Some(p) if matches!(&p.phase, Phase::Checklist { kind, .. } if kind == "dry")));
+        assert!(r.confirm(&mut link, "p", &tx).is_empty() && !link.has_job());
+        if let Some(Phase::Checklist { ticks, .. }) = r.pending.as_mut().map(|p| &mut p.phase) {
+            ticks.fill(true);
+        }
+        assert_eq!(r.confirm(&mut link, "p", &tx), vec![tx.tv("dry.started", &[("n", "7".into())])]);
+        assert!(link.dry && !link.real_job() && r.started.is_none() && r.runs == 0);
+        until(&mut link, |l| l.last_done.is_some());
+        let l = b.lines();
+        let at = l.iter().position(|l| l == "M5 S0").unwrap();
+        assert_eq!(l[at..at + 7], ["M5 S0", "M9", "G17 G21 G90 G94", "G0 Z18", "G21 G90", "G0 X12 Y12", "G1 X20 F900"].map(String::from));
+        assert!(!l.iter().any(|l| l.contains("M3") || l.contains("M8") || l.contains("Z-1")), "{l:?}");
+        assert_eq!((link.finished, r.abort_line(&link)), (0, None));
+        // ein Programm, das sich nicht ohne Werkzeug abfahren lässt: nichts geht hinaus
+        until(&mut link, |l| l.state == "Idle");
+        load(&mut r, &mut link, "G21 G90\nG92 X0\nG0 X5\nM30");
+        r.card_click(&mut link, "p", None, To::Dry, Instant::now(), &tx);
+        let out = frames(&mut r, &mut link, |r, _| !r.busy());
+        assert_eq!(out.last(), Some(&tx.tv("dry.noLine", &[("n", "2".into()), ("line", "G92 X0".into())])), "{out:?}");
+        // danach zählt ein gewöhnlicher Job wieder
+        load(&mut r, &mut link, "G21 G90\nG0 X12\nM30");
+        r.click(&mut link, "p", Some("0".into()), Instant::now(), &tx);
+        frames(&mut r, &mut link, |_, l| l.finished == 1);
+        assert!(!link.dry && r.started.is_some() && r.runs == 1);
         link.close_blocking();
     }
 

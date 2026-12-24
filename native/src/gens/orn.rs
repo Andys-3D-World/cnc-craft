@@ -123,10 +123,14 @@ pub fn joined(a: &str, b: &str) -> String {
 
 /// Text als Gravur (trace_orn): leer = ohne Text; fehlt die Schrift, ein Hinweis in `warn`
 pub fn trace(tx: &Texts, text: &str, font: &str, bold: bool, spacing: f64, warn: &mut Vec<String>) -> OrnamentText {
+    trace_at(tx, text, font, bold, spacing, 10.0, warn)
+}
+/// Schrift in dieser Höhe (mm) nachfahren, für große Schilder
+pub fn trace_at(tx: &Texts, text: &str, font: &str, bold: bool, spacing: f64, height: f64, warn: &mut Vec<String>) -> OrnamentText {
     if text.is_empty() {
         return OrnamentText::default();
     }
-    match fontlib::plate_text(text, font, bold, spacing) {
+    match fontlib::plate_text_at(text, font, bold, spacing, height) {
         Ok((v, missing)) => {
             if missing {
                 warn.push(tx.tv("text.fontMissing", &[("font", font.to_string()), ("fallback", crate::textshape::FALLBACK_FONT.into())]));

@@ -55,6 +55,9 @@ pub const ICONS: &[(&str, &str)] = &[
     ("pegWall", r#"<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7.5 6.500v3M12 6.500v3M16.500 6.500v3M7.500 14.500v3M16.500 14.500v3"/><path d="M12 13v4h3"/>"#),
     ("tubeCut", r#"<circle cx="6" cy="12" r="4.500"/><circle cx="6" cy="12" r="2.500"/><path d="M8.800 8.500H19.500M8.800 15.500H19.500"/><ellipse cx="19.500" cy="12" rx="1.800" ry="3.500"/>"#),
     ("ledSign", r#"<path d="M6 17v-7a6 6 0 0 1 12 0v7"/><rect x="3" y="17" width="18" height="4" rx="1"/><path d="M9.500 13.500V9.500l2.500 2.500 2.500-2.500v4"/>"#),
+    ("oneSign", r#"<path d="M2.500 4h19M2.500 20h19M4.500 4l2 16 2.500-11 2.500 11 2-16"/><path d="M16 20V4h2.500a3.500 3.500 0 0 1 0 8H16"/>"#),
+    ("gateFill", r#"<path d="M3 21V9a14 14 0 0 1 18 0v12z"/><path d="M7.500 21V6.500M12 21V5.500M16.500 21V6.500M3 13h18"/>"#),
+    ("metalPart", r#"<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.200"/><circle cx="12" cy="5.800" r="1.100"/><circle cx="18.200" cy="12" r="1.100"/><circle cx="12" cy="18.200" r="1.100"/><circle cx="5.800" cy="12" r="1.100"/>"#),
     ("ringArt", r#"<path d="M12 2.500l8.200 4.750v9.500L12 21.500l-8.200-4.750v-9.500z"/><path d="M13.600 6.200l4.200 4.200-1.500 5.700-5.900 1.700-4.200-4.200 1.500-5.700z"/><circle cx="12" cy="12" r="2"/>"#),
     ("soundArt", r#"<path d="M3 10.500v3M6.600 7.500v9M10.200 3.500v17M13.800 8v8M17.400 5.500v13M21 10v4"/>"#),
     ("joint", r#"<path d="M3 4h9v4H8v4h4v4H8v4H3z"/><path d="M21 4h-6v4h-5v4h5v4h-5v4h11z"/>"#),
@@ -134,6 +137,10 @@ pub const ICONS: &[(&str, &str)] = &[
     ("roundBar", r#"<rect x="4" y="4" width="16" height="16" stroke-dasharray="3 2.4"/><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="1"/>"#),
     ("partTurn", r#"<path d="M3.500 20.500h17" stroke-dasharray="2.500 2"/><path d="M4 20l15-4.500-3-10-15 4.500z"/><path d="M17 20.300a13 13 0 0 0-.300-3.300"/>"#),
     ("spindleWarm", r#"<path d="M4 4h8v6H4zM6 10v3h4v-3M8 13v7l-1.500-2M8 20l1.500-2"/><path d="M16 6c1.500 1.500-1.500 3 0 4.500M20 6c1.500 1.500-1.500 3 0 4.500M16 14c1.500 1.500-1.500 3 0 4.500M20 14c1.500 1.500-1.500 3 0 4.500"/>"#),
+    ("dryRun", r#"<path d="M4 20c4 0 4-6 8-6s4 6 8 6" stroke-dasharray="3 2.500"/><path d="M12 11V8M9 3h6v5H9z"/><path d="M5 5l3 3M8 5L5 8"/>"#),
+    ("traceShape", r#"<path d="M4 18V8l6-3 9 3v6" /><path d="M19 14l-6 5H4" stroke-dasharray="2.500 2"/><circle cx="19" cy="14" r="2.200"/><path d="M19 9.500v2.300M19 16.200v2.300M14.500 14h2.300M21.200 14h1.800"/>"#),
+    ("scrapCut", r#"<rect x="3" y="4" width="18" height="16" rx="1"/><circle cx="8" cy="9" r="2.400"/><path d="M15 6.500h3.500v5H15z"/><path d="M12 4v16M3 14.500h18" stroke-dasharray="2.500 2"/>"#),
+    ("plasmaTest", r#"<path d="M5 4v12M10 7v9M15 7v9M20 7v9"/><path d="M8.500 19.500l1.500 1.500 3-3"/>"#),
     ("squareCheck", r#"<path d="M5 4v15h15"/><path d="M5 14.500h4.500V19"/><path d="M8 5l11 10" stroke-dasharray="2.500 2"/><circle cx="5" cy="4" r="1.300"/><circle cx="20" cy="19" r="1.300"/>"#),
     ("upkeep", r#"<circle cx="12" cy="13" r="8"/><path d="M12 8.500V13l3 2"/><path d="M9.500 2.500h5M12 2.500V5"/>"#),
     ("relief", r#"<path d="M3 19h18"/><path d="M3 19l5-9 3.5 5 3-7L21 19"/><path d="M12.5 5.5l1.5-2 1.500 2"/>"#),
@@ -289,7 +296,7 @@ mod tests {
 
     #[test]
     fn table_is_complete_and_unique() {
-        assert_eq!(ICONS.len(), 251);
+        assert_eq!(ICONS.len(), 258);
         let mut names: Vec<&str> = ICONS.iter().map(|i| i.0).collect();
         names.sort();
         names.dedup();
@@ -299,6 +306,6 @@ mod tests {
         for (n, v) in ICONS {
             assert!(!v.is_empty() && v.starts_with('<') && v.ends_with('>'), "{n}");
         }
-        assert_eq!(all().as_object().unwrap().len(), 251);
+        assert_eq!(all().as_object().unwrap().len(), 258);
     }
 }

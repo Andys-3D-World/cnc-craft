@@ -317,6 +317,12 @@ pub struct Link {
     inches: bool,
     /// ein Prüf-Lauf ($C, chkrun.rs) ist unterwegs: kein Job – zählt nicht als gestartet oder fertig
     pub checking: bool,
+    /// der laufende oder letzte Job ist ein Probelauf (dryrun.rs): er zählt nirgends mit
+    pub dry: bool,
+    /// wo der abgebrochene Job stehen blieb (Werkstück-Koordinaten, mm); None = unbekannt
+    pub stopped_at: Option<[f64; 3]>,
+    /// die erste Lage nach dem Anhalten kommt noch
+    stop_due: bool,
     /// Ende eines Prüf-Laufs (machine-job-done mit "check"); chkrun.rs holt es
     pub check_done: Option<Value>,
     /// zuletzt Pause gedrückt / zuletzt eine Handzeile in der Job-Pause geschickt (Handzeilen und Weiter in der Pause)
@@ -375,6 +381,9 @@ impl Default for Link {
             inches: false,
             zero_undo: None,
             checking: false,
+            dry: false,
+            stopped_at: None,
+            stop_due: false,
             check_done: None,
             pause_at: Cell::new(None),
             hand_at: Cell::new(None),
@@ -542,7 +551,7 @@ impl Link {
         self.ext_job.set(false);
         self.opts = None;
         (self.info, self.info_new, self.info_due, self.info_asked) = (Default::default(), false, None, false);
-        (self.inches, self.checking, self.check_done) = (false, false, None);
+        (self.inches, self.checking, self.check_done, self.dry) = (false, false, None, false);
         (self.pause_at, self.hand_at, self.moved_at) = (Cell::new(None), Cell::new(None), Cell::new(None));
         self.emitter(repaint)
     }
@@ -791,6 +800,9 @@ impl Link {
                     self.feed = v["feed"].as_f64();
                     self.spindle = v["spindle"].as_f64();
                     self.last_status = Some(Instant::now());
+                    if std::mem::take(&mut self.stop_due) && ["Idle", "Alarm", "Hold"].iter().any(|s| self.state.starts_with(s)) {
+                        self.stopped_at = self.wpos;
+                    }
                     self.ext = v["ext"].clone();
                     if let Some(o) = v["ov"].as_array().filter(|a| a.len() == 3) {
                         self.ov = [0, 1, 2].map(|i| o[i].as_f64().unwrap_or(100.0));
@@ -916,7 +928,9 @@ impl Link {
                     let n = |k: &str| v[k].as_u64().unwrap_or(0) as usize;
                     self.last_done = Some((n("acked"), n("total")));
                     self.last_aborted = v["aborted"].as_bool() == Some(true);
-                    if v["aborted"].as_bool() != Some(true) {
+                    (self.stopped_at, self.stop_due) = if self.last_aborted { (self.wpos, true) } else { (None, false) };
+                    // ein Probelauf ist kein fertiger Job: keine Makros, keine Auftragsliste
+                    if v["aborted"].as_bool() != Some(true) && !self.dry {
                         self.finished += 1;
                     }
                     if v["aborted"].as_bool() == Some(true) {
@@ -939,6 +953,7 @@ impl Link {
                     if let Some(j) = job.filter(|j| !j.card && !j.found && !self.checking) {
                         self.last_done = Some((j.acked, j.total));
                         self.last_aborted = true;
+                        (self.stopped_at, self.stop_due) = (None, false);
                     }
                     self.state.clear();
                     out.push(tx.tv("m.lost", &[("e", self.target.clone())]));
@@ -1215,7 +1230,14 @@ impl Link {
         self.last_done = None;
         self.refused_on = 0;
         self.change_at = None;
+        self.dry = false;
+        (self.stopped_at, self.stop_due) = (None, false);
         Ok(n)
+    }
+
+    /// Läuft gerade ein Auftrag, der zählt? Prüf-Lauf und Probelauf tun das nicht
+    pub fn real_job(&self) -> bool {
+        self.has_job() && !self.checking && !self.dry
     }
 
     /// Prüf-Lauf starten (`$C`, machine.rs check_job) – NUR aus dem Start-Ablauf (run.rs). Das Einschalten wartet bis zu

@@ -601,7 +601,21 @@ impl App {
         let ctx = ui.ctx().clone();
         self.probe_dialogs(&ctx);
         // only-mill not-ruida not-k40 not-marlin; läuft gerade etwas, bleibt der Bereich stehen
-        let here = self.project.bed_mode(self.project.active) == "mill" && !matches!(self.proto_now(), "ruida" | "k40" | "marlin");
+        let mode = self.project.bed_mode(self.project.active);
+        let grbl = !matches!(self.proto_now(), "ruida" | "k40" | "marlin");
+        if mode == "plasma" && grbl {
+            // Plasma: nur die Höhenkarte, gemessen mit dem Brenner
+            let t = self.tx.t("hm.title");
+            rpsect::show(ui, "hm.title", &t, false, |ui| {
+                small(ui, self.tx.t("hm.pl.hint"), MUTED);
+                self.probe_live(ui);
+                self.hmap_section(ui);
+                self.probe_more(ui);
+                small(ui, self.tx.t("nat.machUntested"), WARNING);
+            });
+            return;
+        }
+        let here = mode == "mill" && grbl;
         if !here && !self.probe.busy() {
             return;
         }
@@ -643,17 +657,22 @@ impl App {
                 self.probe.confirm = Some((q, Act::Sensor(z)));
             }
         }
+        rpsect::sub(ui, &self.tx.t("hm.title"));
         self.hmap_section(ui);
-        // mehr Einstellungen
+        self.probe_more(ui);
+        self.tc_section(ui);
+        small(ui, self.tx.t("pr.hint"), MUTED);
+        small(ui, self.tx.t("nat.machUntested"), WARNING);
+    }
+
+    /// mehr Einstellungen (Suchweg, Tempo, Hochfahren)
+    fn probe_more(&mut self, ui: &mut egui::Ui) {
         let t = self.tx.t("pr.more");
         rpsect::more(ui, "pr-more", &t, |ui| {
             for (k, l, t) in [("travel", "pr.travel", "pr.travelTip"), ("fast", "pr.fast", "pr.fastTip"), ("slow", "pr.slow", "pr.slowTip"), ("lift", "pr.lift", "pr.liftTip")] {
                 self.probe_field(ui, k, l, t);
             }
         });
-        self.tc_section(ui);
-        small(ui, self.tx.t("pr.hint"), MUTED);
-        small(ui, self.tx.t("nat.machUntested"), WARNING);
     }
 
     /// Taster live: offen / Kontakt (Pn:P)
@@ -733,7 +752,6 @@ impl App {
     // ------------------------------------------------------------------ Höhenkarte (probew.rs: pr-map-*)
 
     fn hmap_section(&mut self, ui: &mut egui::Ui) {
-        rpsect::sub(ui, &self.tx.t("hm.title"));
         for (k, l, t) in [("mx", "hm.mx", "hm.mxTip"), ("my", "hm.my", "hm.myTip"), ("mnx", "hm.mnx", "hm.mnxTip"), ("mny", "hm.mny", "hm.mnyTip"), ("hop", "hm.hop", "hm.hopTip")] {
             self.probe_field(ui, k, l, t);
         }
@@ -761,6 +779,9 @@ impl App {
                 hmap_picture(ui, m, &odd);
                 small(ui, crate::hmap::info(m, &self.tx), MUTED);
                 self.hmap_odd(ui, m, &odd, can && !running);
+                if m.plasma != (self.project.bed_mode(self.project.active) == "plasma") {
+                    small(ui, self.tx.t(if m.plasma { "hm.pl.onlyPlasma" } else { "hm.pl.onlyMill" }), WARNING);
+                }
             }
         }
         let mut use_it = on;
@@ -804,7 +825,11 @@ impl App {
             && self.probe_ready(true)
             && self.hmap_here(self.link.watch.snap().wpos).is_some()
         {
-            self.probe.confirm = Some((self.tx.tv("hm.againConfirm", &[("n", odd.len().to_string())]), Act::MapAgain));
+            let mut q = self.tx.tv("hm.againConfirm", &[("n", odd.len().to_string())]);
+            if m.plasma {
+                q = format!("{q}\n\n{}", self.tx.t("hm.pl.confirm"));
+            }
+            self.probe.confirm = Some((q, Act::MapAgain));
         }
         if rpsect::wide(ui, &mut self.icons, None, &self.tx.t("hm.fill"), !self.probe.busy()).on_hover_text(self.tx.t("hm.fillTip")).clicked() {
             self.probe.confirm = Some((self.tx.t("hm.fillConfirm"), Act::MapFill));
@@ -835,10 +860,17 @@ impl App {
             self.log(self.tx.tv("hm.badInput", &[("max", js_num(crate::hmap::MAP_MAX))]));
             return;
         };
+        // Plasma: Der Schalter am Brennerhalter löst erst aus, wenn der Brenner schon etwas eingefedert ist
+        let plasma = self.project.bed_mode(self.project.active) == "plasma";
+        let shift = crate::settings::Settings::load().json("cnc_craft_plasma_settings").map_or(0.0, |s| crate::twosided::js_to_number(s.get("probeOffset")));
+        (self.probe.set.plasma, self.probe.set.zero) = (plasma, if plasma && shift.is_finite() { shift } else { 0.0 });
         let s = &self.probe.set;
         let mut q = self.tx.tv("hm.confirm", &[("n", js_num(g.0 * g.1)), ("w", js_num(s.get("mx"))), ("h", js_num(s.get("my"))), ("hop", js_num(g.4))]);
         if s.get("mcheck") != 0.0 && g.0 > 2.0 && g.1 > 2.0 {
             q = format!("{q}\n\n{}", self.tx.t("hm.confirmCheck"));
+        }
+        if plasma {
+            q = format!("{q}\n\n{}", self.tx.t("hm.pl.confirm"));
         }
         self.probe.confirm = Some((q, Act::Map(g.0, g.1, g.2, g.3, g.4)));
     }

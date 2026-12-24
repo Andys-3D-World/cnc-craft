@@ -1,7 +1,7 @@
 //! PLASMA: was mit einer Form geschieht – schneiden, nur die Mitte ankörnen oder auslassen (früher `src/plasmaSpot.ts`).
 //!
 //! Ankörnen = der Brenner zündet kurz über der Mitte eines Lochs, ohne zu fahren (Marke zum späteren Bohren).
-//!   shape.plasmaOp  "cut" | "spot" | "skip" – fehlt oder anderes = automatisch
+//!   shape.plasmaOp  "cut" | "spot" | "skip" | "pilot" (kleiner vorschneiden) – fehlt oder anderes = automatisch
 //!   automatisch:    geschlossene Löcher (innen geschnitten) bis `spotMax` werden angekörnt, alles andere geschnitten.
 //!                   spotMax 0 = aus, dann bleibt der G-Code wie vorher.
 //! Aufrufe [Name, Argumente …] wie das Fenster sie schickt (plasmaCam.ts). Fälle: `tests/fixtures/plasmaspot-cases.json.gz`.
@@ -23,6 +23,8 @@ pub fn plasma_op_of(shape: &Value) -> &'static str {
         Some("cut") => "cut",
         Some("spot") => "spot",
         Some("skip") => "skip",
+        // kleiner vorschneiden, zum Aufbohren (nur Löcher, plasmajob.rs)
+        Some("pilot") => "pilot",
         _ => "auto",
     }
 }
@@ -54,6 +56,9 @@ pub fn shape_op(shape: &Value, paths: &[(Vec<XY>, bool)], spot_max: f64) -> Valu
         None => json!({ "op": "cut" }),
     };
     let op = plasma_op_of(shape);
+    if op == "pilot" {
+        return json!({ "op": "cut" });
+    }
     if op != "auto" {
         return if op == "spot" { spot(box_of(paths)) } else { json!({ "op": op }) };
     }
