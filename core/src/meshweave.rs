@@ -1425,7 +1425,7 @@ mod tests {
 
     /// Quader als verschweißtes Netz (12 Dreiecke)
     fn cuboid(b: [f64; 6]) -> Welded {
-        let mut w = Welded { x: vec![], y: vec![], z: vec![], tris: vec![] };
+        let mut w = Welded { x: vec![], y: vec![], z: vec![], tris: vec![], ..Default::default() };
         for i in 0..8 {
             w.x.push(if i & 1 == 0 { b[0] } else { b[3] });
             w.y.push(if i & 2 == 0 { b[1] } else { b[4] });
@@ -1439,7 +1439,7 @@ mod tests {
 
     /// Kugel (Radius r, Mitte 0,0,r) aus Breiten- und Längenkreisen
     fn ball(r: f64, rows: usize, cols: usize) -> Welded {
-        let mut w = Welded { x: vec![], y: vec![], z: vec![], tris: vec![] };
+        let mut w = Welded { x: vec![], y: vec![], z: vec![], tris: vec![], ..Default::default() };
         let pi = std::f64::consts::PI;
         w.x.push(0.0);
         w.y.push(0.0);
@@ -1726,6 +1726,24 @@ mod tests {
     }
 
     #[test]
+    fn bodies_pushed_into_each_other_hold_together() {
+        // the same block once in one piece and once from two boxes that overlap by 20 mm
+        let one = cuboid([0.0, 0.0, 0.0, 120.0, 60.0, 30.0]);
+        let two = join(cuboid([0.0, 0.0, 0.0, 70.0, 60.0, 30.0]), cuboid([50.0, 0.0, 0.0, 120.0, 60.0, 30.0]));
+        for (kind, a, b) in [(Kind::Grid, 6, 3), (Kind::Radial, 8, 3)] {
+            let o = opts(kind, a, b);
+            let (r, s) = (weave(&one, &view(&one), &o).unwrap(), weave(&two, &view(&two), &o).unwrap());
+            assert!(s.apart.is_empty(), "{kind:?}: {:?}", s.apart);
+            assert_eq!((r.parts.len(), r.slots), (s.parts.len(), s.slots), "{kind:?}");
+            for (p, q) in r.parts.iter().zip(&s.parts) {
+                let area = |p: &Part3| p.rings.iter().enumerate().map(|(i, r)| if i == 0 { ring_area(r).abs() } else { -ring_area(r).abs() }).sum::<f64>();
+                assert_eq!((&p.name, p.rings.len()), (&q.name, q.rings.len()), "{kind:?}");
+                assert!((area(p) - area(q)).abs() < 1e-3, "{kind:?} {}: {} / {}", p.name, area(p), area(q));
+            }
+        }
+    }
+
+    #[test]
     fn one_body_stays_one_block() {
         // round, bent and legged models in every kind: no false alarm
         for (name, m) in [("ball", ball(40.0, 24, 48)), ("arch", arch(100.0, 30.0, 48)), ("animal", animal())] {
@@ -1771,7 +1789,7 @@ mod tests {
 
     /// bar with a square cross-section (side a) bent along a half circle of radius r in the XZ plane (an arch)
     fn arch(r: f64, a: f64, steps: usize) -> Welded {
-        let mut w = Welded { x: vec![], y: vec![], z: vec![], tris: vec![] };
+        let mut w = Welded { x: vec![], y: vec![], z: vec![], tris: vec![], ..Default::default() };
         let pi = std::f64::consts::PI;
         for i in 0..=steps {
             let f = pi * i as f64 / steps as f64;
@@ -1796,7 +1814,7 @@ mod tests {
     /// prism: polygon in the XZ plane (counter-clockwise), from y = 0 to y = depth
     fn prism(poly: &[[f64; 2]], depth: f64) -> Welded {
         let n = poly.len();
-        let mut w = Welded { x: vec![], y: vec![], z: vec![], tris: vec![] };
+        let mut w = Welded { x: vec![], y: vec![], z: vec![], tris: vec![], ..Default::default() };
         for y in [0.0, depth] {
             for p in poly {
                 w.x.push(p[0]);

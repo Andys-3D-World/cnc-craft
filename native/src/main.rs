@@ -540,6 +540,9 @@ mod matdbwin;
 #[path = "../../core/src/stlslice.rs"]
 #[allow(dead_code)]
 mod stlslice;
+// einzelne Körper im Modell und überlappende vereinen (gehört zu stlslice.rs)
+#[path = "../../core/src/meshbodies.rs"]
+mod meshbodies;
 #[path = "../../core/src/meshimport.rs"]
 #[allow(dead_code)]
 mod meshimport;

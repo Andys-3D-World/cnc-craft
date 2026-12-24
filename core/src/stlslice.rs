@@ -10,14 +10,19 @@
 //!
 //! Dazu `recognize_features`: Zwilling von `src/meshFeatures.ts` (Außenkontur, durchgehende Löcher, Taschen bis zu
 //! einem Boden). Fälle: `tests/fixtures/meshfeatures-cases.json.gz` (`tests/meshFeaturesRust.test.ts`).
+//!
+//! Seit 24.12.2026 über das alte Programm hinaus: Körper, die sich nur überlappen, werden im Schnitt vereint
+//! (meshbodies.rs). Ohne Überlappung ist der Schnitt weiter Punkt für Punkt der alte.
 
 use crate::gcodesim::{hypot2, mn, mx};
 use crate::importdxf::parse_float;
+use crate::meshbodies::{self, Line, Shells, POOL};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::sync::OnceLock;
 
 const STITCH_TOL: f64 = 0.05;
-const SIMPLIFY_TOL: f64 = 0.003;
+pub const SIMPLIFY_TOL: f64 = 0.003;
 
 #[derive(Deserialize, Debug, Clone)]
 pub struct Head {
@@ -30,11 +35,19 @@ pub struct Mesh {
     pub min: [f64; 3],
     pub max: [f64; 3],
 }
+#[derive(Default)]
 pub struct Welded {
     pub x: Vec<f64>,
     pub y: Vec<f64>,
     pub z: Vec<f64>,
     pub tris: Vec<u32>,
+    /// einzelne Körper im Netz, beim ersten Schnitt gerechnet (das Netz danach nicht mehr ändern)
+    pub bodies: OnceLock<Shells>,
+}
+impl Welded {
+    fn shells(&self) -> &Shells {
+        self.bodies.get_or_init(|| meshbodies::shells(&self.x, &self.y, &self.z, &self.tris))
+    }
 }
 #[derive(Serialize, Clone, Copy, Debug)]
 pub struct Pt {
@@ -236,7 +249,7 @@ pub fn weld_mesh(mesh: &Mesh) -> Welded {
         });
         tris.push(id);
     }
-    Welded { x, y, z, tris }
+    Welded { x, y, z, tris, ..Default::default() }
 }
 
 // =====================================================================
@@ -340,13 +353,175 @@ pub fn slab_index(m: &Welded, vc: &View) -> Slab {
     Slab { min_w: vc.min_w, bin_w, bins, start, list }
 }
 
+/// Strecken eines Schnitts: Punkte und je Strecke Anfang, Ende, Dreieck und ob das Material links liegt
+#[derive(Default)]
+struct Segs {
+    pu: Vec<f64>,
+    pv: Vec<f64>,
+    a: Vec<usize>,
+    b: Vec<usize>,
+    tri: Vec<usize>,
+    left: Vec<bool>,
+}
+/// Kette aus Strecken: Punkte, geschlossen?, Strecken mit dem Material links und rechts
+type Chain = (Vec<Pt>, bool, (usize, usize));
+
+impl Segs {
+    /// nur diese Strecken, Punkte neu nummeriert; `no` = Hilfsliste (je Punkt, überall usize::MAX)
+    fn part(&self, pick: &[usize], no: &mut [usize]) -> Segs {
+        let mut s = Segs::default();
+        for &k in pick {
+            let mut id = |p: usize| -> usize {
+                if no[p] == usize::MAX {
+                    no[p] = s.pu.len();
+                    s.pu.push(self.pu[p]);
+                    s.pv.push(self.pv[p]);
+                }
+                no[p]
+            };
+            let (a, b) = (id(self.a[k]), id(self.b[k]));
+            s.a.push(a);
+            s.b.push(b);
+            s.tri.push(self.tri[k]);
+            s.left.push(self.left[k]);
+        }
+        for &k in pick {
+            no[self.a[k]] = usize::MAX;
+            no[self.b[k]] = usize::MAX;
+        }
+        s
+    }
+    /// über gemeinsame Punkte verketten (Reihenfolge wie eingetragen)
+    fn chains(&self) -> Vec<Chain> {
+        let (seg_a, seg_b) = (&self.a, &self.b);
+        let mut at: Vec<Vec<usize>> = vec![vec![]; self.pu.len()];
+        for s in 0..seg_a.len() {
+            at[seg_a[s]].push(s);
+            at[seg_b[s]].push(s);
+        }
+        let mut used = vec![false; seg_a.len()];
+        let free_at = |used: &[bool], p: usize| at[p].iter().copied().find(|&s| !used[s]);
+        let walk = |used: &mut Vec<bool>, start: usize, first: usize, ids: &mut Vec<usize>, votes: &mut (usize, usize)| -> usize {
+            let (mut seg, mut cur) = (Some(first), start);
+            while let Some(s) = seg {
+                used[s] = true;
+                let along = seg_a[s] == cur;
+                let next = if along { seg_b[s] } else { seg_a[s] };
+                if along == self.left[s] {
+                    votes.0 += 1;
+                } else {
+                    votes.1 += 1;
+                }
+                ids.push(next);
+                cur = next;
+                seg = free_at(used, cur);
+            }
+            cur
+        };
+        let mut chains: Vec<(Vec<usize>, bool, (usize, usize))> = Vec::new();
+        for s in 0..seg_a.len() {
+            if used[s] {
+                continue;
+            }
+            let mut ids = vec![seg_a[s]];
+            let mut votes = (0, 0);
+            let end = walk(&mut used, seg_a[s], s, &mut ids, &mut votes);
+            if end == ids[0] && ids.len() > 3 {
+                ids.pop();
+                chains.push((ids, true, votes));
+            } else {
+                let mut back = Vec::new();
+                let mut other_way = (0, 0);
+                if let Some(other) = free_at(&used, ids[0]) {
+                    walk(&mut used, ids[0], other, &mut back, &mut other_way);
+                }
+                back.reverse();
+                back.extend(ids);
+                chains.push((back, false, (votes.0 + other_way.1, votes.1 + other_way.0)));
+            }
+        }
+        chains.into_iter().map(|(ids, closed, votes)| (ids.into_iter().map(|id| Pt { u: self.pu[id], v: self.pv[id] }).collect(), closed, votes)).collect()
+    }
+    /// fertige Konturen: Lücken schließen, doppelte Punkte weg, vereinfachen, Splitter weg
+    fn lines(&self, shell: u32) -> Vec<Line> {
+        let mut out = Vec::new();
+        for (pts, closed, votes) in stitch_open_chains(self.chains()) {
+            let pts = remove_duplicates(&pts, closed);
+            let pts = if closed { simplify_closed(&pts, SIMPLIFY_TOL) } else { douglas_peucker(&pts, SIMPLIFY_TOL) };
+            if closed && pts.len() < 3 || !closed && pts.len() < 2 {
+                continue;
+            }
+            let area = if closed { signed_area(&pts) } else { 0.0 };
+            if closed && area.abs() < 1e-4 {
+                continue; // winzige Splitter
+            }
+            out.push(Line { line: Loop { points: pts, closed, is_hole: false, area }, shell, votes });
+        }
+        out
+    }
+}
+
+/// Überlappen sich Körper auf dieser Höhe? Dann die vereinten Konturen
+fn joined(m: &Welded, segs: &Segs, lines: Vec<Line>) -> Option<Vec<Loop>> {
+    let shells = m.shells();
+    // Strecken je Körper, in der Reihenfolge des ersten Auftretens
+    let mut order: Vec<u32> = vec![];
+    let mut by: HashMap<u32, Vec<usize>> = HashMap::new();
+    for (k, &t) in segs.tri.iter().enumerate() {
+        by.entry(shells.of(t))
+            .or_insert_with_key(|s| {
+                order.push(*s);
+                vec![]
+            })
+            .push(k);
+    }
+    if let [one] = order[..] {
+        let id = if shells.get(one).closed { one } else { POOL };
+        return meshbodies::join(lines.into_iter().map(|l| Line { shell: id, ..l }).collect(), shells, false);
+    }
+    // Haben zwei Körper eine Kante gemeinsam, laufen ihre Umrisse durch denselben Punkt und verketten sich zu einer Acht
+    let mut owner: Vec<Option<u32>> = vec![None; segs.pu.len()];
+    let mut mixed = false;
+    for (k, &t) in segs.tri.iter().enumerate() {
+        let s = shells.of(t);
+        let s = if shells.get(s).closed { s } else { POOL };
+        for p in [segs.a[k], segs.b[k]] {
+            mixed |= *owner[p].get_or_insert(s) != s;
+        }
+    }
+    // jeder Körper für sich; undichte, die sich allein nicht schließen, zusammen (ihre Stücke ergänzen sich vielleicht)
+    let mut no = vec![usize::MAX; segs.pu.len()];
+    let (mut all, mut rest): (Vec<Line>, Vec<usize>) = (vec![], vec![]);
+    for s in &order {
+        let pick = &by[s];
+        let closed = shells.get(*s).closed;
+        let l = if closed || pick.len() > 2 { segs.part(pick, &mut no).lines(if closed { *s } else { POOL }) } else { vec![] };
+        if closed || !l.is_empty() && l.iter().all(|l| l.line.closed) {
+            all.extend(l);
+        } else {
+            rest.extend(pick);
+        }
+    }
+    if rest.len() == segs.tri.len() {
+        // lauter lose Stücke: das ist schon gerechnet
+        all.extend(lines.into_iter().map(|l| Line { shell: POOL, ..l }));
+    } else if !rest.is_empty() {
+        rest.sort_unstable();
+        all.extend(segs.part(&rest, &mut no).lines(POOL));
+    }
+    let open: Vec<Loop> = all.iter().filter(|l| !l.line.closed).map(|l| l.line.clone()).collect();
+    let mut out = meshbodies::join(all, shells, mixed)?;
+    out.extend(open);
+    Some(out)
+}
+
 pub fn slice_mesh(m: &Welded, vc: &View, slab: &Slab, height: f64) -> Slice {
     let (u, v, w, tris) = (&vc.u, &vc.v, &vc.w, &m.tris);
     let sb = mx(0.0, mn((slab.bins - 1) as f64, ((height - slab.min_w) / slab.bin_w).floor())) as usize;
     // Kanten-Punkte: Nummer je Kante (a,b) in der Reihenfolge des ersten Auftretens
     let mut edge_ids: HashMap<(u32, u32), usize> = HashMap::new();
-    let (mut pu, mut pv): (Vec<f64>, Vec<f64>) = (vec![], vec![]);
-    let (mut seg_a, mut seg_b): (Vec<usize>, Vec<usize>) = (vec![], vec![]);
+    let mut segs = Segs::default();
+    let (pu, pv) = (&mut segs.pu, &mut segs.pv);
     let mut edge_point = |a: u32, b: u32| -> usize {
         let key = if a < b { (a, b) } else { (b, a) };
         *edge_ids.entry(key).or_insert_with(|| {
@@ -365,75 +540,30 @@ pub fn slice_mesh(m: &Welded, vc: &View, slab: &Slab, height: f64) -> Slice {
         if ua == ub && ub == uc {
             continue;
         }
-        let (lone, o1, o2) = if ua != ub && ua != uc {
-            (a, b, c)
+        let (lone, o1, o2, up) = if ua != ub && ua != uc {
+            (a, b, c, ua)
         } else if ub != ua && ub != uc {
-            (b, c, a)
+            (b, c, a, ub)
         } else {
-            (c, a, b)
+            (c, a, b, uc)
         };
         let p1 = edge_point(lone, o1);
         let p2 = edge_point(lone, o2);
         if p1 != p2 {
-            seg_a.push(p1);
-            seg_b.push(p2);
+            segs.a.push(p1);
+            segs.b.push(p2);
+            segs.tri.push(t);
+            segs.left.push(up);
         }
     }
-    // Segmente über gemeinsame Punkte verketten (Reihenfolge wie eingetragen)
-    let mut at: Vec<Vec<usize>> = vec![vec![]; pu.len()];
-    for s in 0..seg_a.len() {
-        at[seg_a[s]].push(s);
-        at[seg_b[s]].push(s);
-    }
-    let mut used = vec![false; seg_a.len()];
-    let free_at = |used: &[bool], p: usize| at[p].iter().copied().find(|&s| !used[s]);
-    let walk = |used: &mut Vec<bool>, start: usize, first: usize, ids: &mut Vec<usize>| -> usize {
-        let (mut seg, mut cur) = (Some(first), start);
-        while let Some(s) = seg {
-            used[s] = true;
-            let next = if seg_a[s] == cur { seg_b[s] } else { seg_a[s] };
-            ids.push(next);
-            cur = next;
-            seg = free_at(used, cur);
-        }
-        cur
-    };
-    let mut chains: Vec<(Vec<usize>, bool)> = Vec::new();
-    for s in 0..seg_a.len() {
-        if used[s] {
-            continue;
-        }
-        let mut ids = vec![seg_a[s]];
-        let end = walk(&mut used, seg_a[s], s, &mut ids);
-        if end == ids[0] && ids.len() > 3 {
-            ids.pop();
-            chains.push((ids, true));
-        } else {
-            let mut back = Vec::new();
-            if let Some(other) = free_at(&used, ids[0]) {
-                walk(&mut used, ids[0], other, &mut back);
-            }
-            back.reverse();
-            back.extend(ids);
-            chains.push((back, false));
-        }
-    }
-    let loops: Vec<(Vec<Pt>, bool)> = chains.into_iter().map(|(ids, closed)| (ids.into_iter().map(|id| Pt { u: pu[id], v: pv[id] }).collect(), closed)).collect();
-    let loops = stitch_open_chains(loops);
-    let mut cleaned: Vec<Loop> = Vec::new();
-    for (pts, closed) in loops {
-        let pts = remove_duplicates(&pts, closed);
-        let pts = if closed { simplify_closed(&pts, SIMPLIFY_TOL) } else { douglas_peucker(&pts, SIMPLIFY_TOL) };
-        if closed && pts.len() < 3 || !closed && pts.len() < 2 {
-            continue;
-        }
-        let area = if closed { signed_area(&pts) } else { 0.0 };
-        if closed && area.abs() < 1e-4 {
-            continue; // winzige Splitter
-        }
-        cleaned.push(Loop { points: pts, closed, is_hole: false, area });
-    }
+    let lines = segs.lines(0);
+    let mut cleaned: Vec<Loop> = lines.iter().map(|l| l.line.clone()).collect();
     classify_and_orient(&mut cleaned);
+    if !segs.a.is_empty() {
+        if let Some(l) = joined(m, &segs, lines) {
+            cleaned = l;
+        }
+    }
     let (mut min_u, mut max_u, mut min_v, mut max_v) = (f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY);
     for l in &cleaned {
         for p in &l.points {
@@ -491,27 +621,27 @@ fn d(a: Pt, b: Pt) -> f64 {
     hypot2(a.u - b.u, a.v - b.v)
 }
 
-fn stitch_open_chains(loops: Vec<(Vec<Pt>, bool)>) -> Vec<(Vec<Pt>, bool)> {
-    let mut closed: Vec<(Vec<Pt>, bool)> = loops.iter().filter(|l| l.1).cloned().collect();
-    let mut open: Vec<Vec<Pt>> = loops.into_iter().filter(|l| !l.1).map(|l| l.0).collect();
+fn stitch_open_chains(loops: Vec<Chain>) -> Vec<Chain> {
+    let mut closed: Vec<Chain> = loops.iter().filter(|l| l.1).cloned().collect();
+    let mut open: Vec<(Vec<Pt>, (usize, usize))> = loops.into_iter().filter(|l| !l.1).map(|l| (l.0, l.2)).collect();
     let mut changed = true;
     while changed {
         changed = false;
         let mut i = 0;
         while i < open.len() && !changed {
-            let a = &open[i];
+            let a = &open[i].0;
             // Schließt sich die Kette selbst?
             if a.len() > 2 && d(a[0], a[a.len() - 1]) < STITCH_TOL {
-                let mut a = open.remove(i);
+                let (mut a, votes) = open.remove(i);
                 a.pop();
-                closed.push((a, true));
+                closed.push((a, true, votes));
                 changed = true;
                 break;
             }
             // Passt eine andere Kette an das Ende?
             let (mut best_j, mut best_rev, mut best_d) = (None, false, STITCH_TOL);
             let end = a[a.len() - 1];
-            for (j, b) in open.iter().enumerate() {
+            for (j, (b, _)) in open.iter().enumerate() {
                 if j == i {
                     continue;
                 }
@@ -528,22 +658,24 @@ fn stitch_open_chains(loops: Vec<(Vec<Pt>, bool)>) -> Vec<(Vec<Pt>, bool)> {
                 }
             }
             if let Some(j) = best_j {
-                let mut b = open[j].clone();
+                let (mut b, mut votes) = open[j].clone();
                 if best_rev {
                     b.reverse();
+                    votes = (votes.1, votes.0);
                 }
-                open[i].extend(b);
+                open[i].0.extend(b);
+                open[i].1 = (open[i].1 .0 + votes.0, open[i].1 .1 + votes.1);
                 open.remove(j);
                 changed = true;
             }
             i += 1;
         }
     }
-    closed.extend(open.into_iter().map(|p| (p, false)));
+    closed.extend(open.into_iter().map(|(p, votes)| (p, false, votes)));
     closed
 }
 
-fn remove_duplicates(pts: &[Pt], closed: bool) -> Vec<Pt> {
+pub fn remove_duplicates(pts: &[Pt], closed: bool) -> Vec<Pt> {
     const EPS2: f64 = 1e-12;
     let mut out: Vec<Pt> = Vec::new();
     for &p in pts {
@@ -608,7 +740,7 @@ fn douglas_peucker(pts: &[Pt], tol: f64) -> Vec<Pt> {
     pts.iter().zip(keep).filter(|(_, k)| *k).map(|(p, _)| *p).collect()
 }
 
-fn simplify_closed(pts: &[Pt], tol: f64) -> Vec<Pt> {
+pub fn simplify_closed(pts: &[Pt], tol: f64) -> Vec<Pt> {
     if pts.len() < 4 {
         return pts.to_vec();
     }
@@ -627,7 +759,7 @@ fn simplify_closed(pts: &[Pt], tol: f64) -> Vec<Pt> {
     a[..a.len() - 1].iter().chain(&b[..b.len() - 1]).copied().collect()
 }
 
-fn signed_area(pts: &[Pt]) -> f64 {
+pub fn signed_area(pts: &[Pt]) -> f64 {
     let mut a = 0.0;
     let mut j = pts.len() - 1;
     for i in 0..pts.len() {

@@ -687,7 +687,7 @@ fn cap(tris: Vec<T>, axis: usize, at: f64, side: f64) -> Vec<T> {
 // =====================================================================
 
 /// Dreiecke nach x/y in Spalten: Strahl nach oben prüft nur wenige
-struct Columns<'a> {
+pub struct Columns<'a> {
     t: &'a [T],
     x0: f64,
     y0: f64,
@@ -698,7 +698,7 @@ struct Columns<'a> {
     boxes: Vec<(V, V)>,
 }
 impl<'a> Columns<'a> {
-    fn new(t: &'a [T]) -> Columns<'a> {
+    pub fn new(t: &'a [T]) -> Columns<'a> {
         let (lo, hi) = bounds(t);
         let (w, h) = ((hi[0] - lo[0]).max(1e-6), (hi[1] - lo[1]).max(1e-6));
         let n = ((t.len() as f64).sqrt().ceil()).clamp(1.0, 256.0);
@@ -723,7 +723,7 @@ impl<'a> Columns<'a> {
         (i >= 0.0 && j >= 0.0 && (i as usize) < self.nx && (j as usize) < self.ny).then(|| self.cells[j as usize * self.nx + i as usize].as_slice())
     }
     /// Punkt im Körper? Strahl nach oben (leicht versetzt), drei Versuche, Mehrheit
-    fn inside(&self, p: V) -> bool {
+    pub fn inside(&self, p: V) -> bool {
         let mut yes = 0;
         for s in [[1.13e-5, 0.71e-5], [-0.93e-5, 1.37e-5], [0.57e-5, -1.61e-5]] {
             let (x, y) = (p[0] + s[0], p[1] + s[1]);

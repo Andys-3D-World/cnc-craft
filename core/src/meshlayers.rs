@@ -755,7 +755,7 @@ mod tests {
 
     /// Quader als verschweißtes Netz (12 Dreiecke)
     fn boxes(list: &[[f64; 6]]) -> Welded {
-        let mut w = Welded { x: vec![], y: vec![], z: vec![], tris: vec![] };
+        let mut w = Welded { x: vec![], y: vec![], z: vec![], tris: vec![], ..Default::default() };
         for b in list {
             let n = w.x.len() as u32;
             for i in 0..8 {
@@ -995,6 +995,18 @@ mod tests {
             // piece reaches back before it (the two rails get knobs in opposite directions)
             let reach = |s: &Sheet| bounds(s.outers.iter().flatten().map(|q| q)).map(|b| [b[0] - s.shift[0], b[2] - s.shift[0]]).unwrap();
             assert!(reach(a)[1] > 150.5 && reach(b)[0] < 149.5, "{:?} {:?}", reach(a), reach(b));
+        }
+    }
+
+    #[test]
+    fn overlapping_bodies_make_one_sheet() {
+        // two boxes pushed 10 mm into each other: one outline per sheet, no hole where they overlap
+        let m = boxes(&[[0.0, 0.0, 0.0, 40.0, 20.0, 9.0], [30.0, 5.0, 0.0, 70.0, 15.0, 9.0]]);
+        let r = layers(&m, &view_coords(&m, "top").unwrap(), &opts()).unwrap();
+        assert_eq!(r.sheets.len(), 3);
+        for sh in &r.sheets {
+            assert_eq!((sh.outers.len(), sh.holes.len()), (1, 0));
+            assert!((area(&sh.outers[0]).abs() - 1100.0).abs() < 1e-6);
         }
     }
 }

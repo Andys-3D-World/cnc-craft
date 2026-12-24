@@ -760,7 +760,7 @@ mod tests {
     use crate::meshweave::Kind;
 
     fn cuboid(b: [f64; 6]) -> Welded {
-        let mut w = Welded { x: vec![], y: vec![], z: vec![], tris: vec![] };
+        let mut w = Welded { x: vec![], y: vec![], z: vec![], tris: vec![], ..Default::default() };
         for i in 0..8 {
             w.x.push(if i & 1 == 0 { b[0] } else { b[3] });
             w.y.push(if i & 2 == 0 { b[1] } else { b[4] });
@@ -775,7 +775,7 @@ mod tests {
     /// ball with points rounded to 1e-6 mm: sin and cos differ in the last digit between macOS, Linux and Windows, and on
     /// a ball many faces are equally large, so that digit would decide which one comes first (another, equally valid net)
     fn ball(r: f64, rows: usize, cols: usize) -> Welded {
-        let mut w = Welded { x: vec![0.0], y: vec![0.0], z: vec![-r], tris: vec![] };
+        let mut w = Welded { x: vec![0.0], y: vec![0.0], z: vec![-r], tris: vec![], ..Default::default() };
         let pi = std::f64::consts::PI;
         for i in 1..rows {
             let a = pi * i as f64 / rows as f64;
