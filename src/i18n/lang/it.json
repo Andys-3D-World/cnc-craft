@@ -11661,6 +11661,7 @@
   "stl.lay.boneDia": "Ø della fresa",
   "stl.lay.boneWide": "La fresa è più larga della fessura e non entra – usa una fresa più piccola.",
   "stl.lay.loneParts": "Questi pezzi non sono su nessuna fessura e non reggono: {list}. Usa più fette o anelli.",
+  "stl.lay.apart": "Il kit si divide in {n} blocchi. Questi pezzi si incastrano solo tra loro e non sono uniti al resto: {list}. Usa più fette o anelli. Se il modello è fatto di corpi separati, metti prima un corpo tra di essi con «Ripara e modifica» e uniscilo.",
   "stl.lay.thinFinger": "Tra due fessure restano solo {w} mm, meno dello spessore del materiale: si rompe facilmente. Usa meno fette.",
   "stl.lay.weak": "In {n} incroci accanto alla fessura resta meno dello spessore del materiale: lì il modello è debole.",
   "stl.lay.clash": "{n} volte due costole vicine si toccano dentro il modello perché la curva è troppo stretta. Scegli meno costole o un materiale più sottile.",

@@ -681,6 +681,8 @@ impl App {
             // Fenster „3D-Fräsen“ mit dem STL aus CNC_NATIVE_MODEL; „cut“: gleich mit Ausschneiden rechnen,
             // „form“: unterste Felder zeigen, „outline“: Umriss in die Zeichnung und Fenster zu
             "cam3d" => self.look_cam3d(b),
+            // Fenster „3D-Modell in Schichten“ mit dem STL aus CNC_NATIVE_MODEL (Bauart wie zuletzt gemerkt)
+            "layers3d" => self.look_layers(),
             // gedrehter Stab; „mill“ = im 3D-Fräsen gerechnet
             "twist" => self.look_twist(b),
             // Kantholz rund fräsen; Zahl = nach so vielen Durchgängen, „along“, „sim“

@@ -11661,6 +11661,7 @@
   "stl.lay.boneDia": "Cutter Ø",
   "stl.lay.boneWide": "The cutter is wider than the slot and does not fit in – use a smaller cutter.",
   "stl.lay.loneParts": "These pieces are not on any slot and will not hold: {list}. Use more slices or rings.",
+  "stl.lay.apart": "The kit falls apart into {n} blocks. These parts only hold each other and are not joined to the rest: {list}. Use more slices or rings. If the model is made of separate bodies, first put a body between them with \"Repair and edit\" and join it.",
   "stl.lay.thinFinger": "Only {w} mm are left between two slots, less than the material is thick – it breaks easily. Use fewer slices.",
   "stl.lay.weak": "At {n} crossings less than the material thickness is left beside the slot – the model is weak there.",
   "stl.lay.clash": "{n} times two neighbouring ribs meet inside the model because the curve is too tight there. Choose fewer ribs or thinner material.",

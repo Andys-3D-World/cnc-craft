@@ -115,6 +115,9 @@ pub struct Weave {
     pub loose: usize,
     /// Stücke, die an keinem Schlitz hängen (z. B. ein abgetrenntes Ohr)
     pub loose_parts: Vec<String>,
+    /// Blöcke, die in sich zusammenstecken, aber nicht am größten Block hängen (je Block die Namen der Teile). Teile,
+    /// die schon bei `loose` oder `loose_parts` zählen, stehen hier nicht
+    pub apart: Vec<Vec<String>>,
     /// Kreuzungen, bei denen neben dem Schlitz weniger als die Materialdicke stehen bleibt
     pub weak: usize,
     /// schmalster Steg zwischen zwei Schlitzen (mm)
@@ -147,8 +150,9 @@ struct Plate {
     area: Multi,
     cuts: Vec<Poly>,
     cells: Vec<Poly>,
-    /// geschlossene Enden der Schlitze (zum Prüfen, ob jedes Stück hängt)
-    ends: Vec<[f64; 2]>,
+    /// geschlossene Enden der Schlitze (zum Prüfen, ob jedes Stück hängt) mit der Nummer der Steckstelle: dieselbe
+    /// Nummer hat das Ende im Gegenstück
+    ends: Vec<([f64; 2], usize)>,
 }
 
 /// so weit reichen die Felder (mm) – größer als jedes Modell
@@ -827,7 +831,7 @@ fn plaque_plates(m: &Welded, pts: &[V3], o: &WOpts, lo: &[f64; 3], hi: &[f64; 3]
     let tooth = (3.0 * t).max(6.0);
     let to_plate = |s: f64, q: f64| [ex[0] * s + ey[0] * q, ex[1] * s + ey[1] * q];
     let mut slots: Vec<Poly> = vec![];
-    let mut plate_ends: Vec<[f64; 2]> = vec![];
+    let mut plate_ends: Vec<([f64; 2], usize)> = vec![];
     for (i, s) in xs.iter().enumerate() {
         let plane = Plane { c: [ex[0] * s, ex[1] * s, 0.0], a: [ey[0], ey[1], 0.0], b: up, n: [ex[0], ex[1], 0.0] };
         let (area, op) = section(m, pts, &plane);
@@ -845,7 +849,7 @@ fn plaque_plates(m: &Welded, pts: &[V3], o: &WOpts, lo: &[f64; 3], hi: &[f64; 3]
                 for c in spread(u0, u1, k) {
                     let (a, b) = (c - tooth / 2.0, c + tooth / 2.0);
                     teeth.push(vec![vec![[a, base - t], [b, base - t], [b, base + probe], [a, base + probe]]]);
-                    ends.push([c, base - t]);
+                    ends.push(([c, base - t], out.slots));
                     // Schlitz in der Rückwand: so lang wie der Zahn, so breit wie das Material, je mit Spiel
                     let (hl, hw) = (tooth / 2.0 + play / 2.0, t / 2.0 + play / 2.0);
                     slots.push(vec![vec![to_plate(s - hw, c - hl), to_plate(s + hw, c - hl), to_plate(s + hw, c + hl), to_plate(s - hw, c + hl)]]);
@@ -857,7 +861,7 @@ fn plaque_plates(m: &Welded, pts: &[V3], o: &WOpts, lo: &[f64; 3], hi: &[f64; 3]
                             slots.push(circle(to_plate(s + sx * (hw - k), c + sy * (hl - k)), r * 1.02));
                         }
                     }
-                    plate_ends.push(to_plate(s + hw, c));
+                    plate_ends.push((to_plate(s + hw, c), out.slots));
                     out.slots += 1;
                 }
             }
@@ -1114,6 +1118,45 @@ fn curve_plates(m: &Welded, pts: &[V3], o: &WOpts, lo: &[f64; 3], hi: &[f64; 3],
     Ok(n)
 }
 
+/// Fällt der Bausatz auseinander? Stücke mit derselben Steckstelle hängen zusammen (`joints`: je Stück die Nummern
+/// seiner Steckstellen). Gerechnet wird mit Stücken, nicht mit Scheiben: eine Scheibe durch zwei getrennte Körper
+/// besteht aus zwei Stücken, die nichts verbindet. Antwort: alle Blöcke außer dem mit den meisten Teilen (bei
+/// Gleichstand dem mit der größeren Fläche), der größte zuerst. Stücke, die an keinem Schlitz sitzen (`firm` falsch),
+/// sind anderswo gemeldet und werden hier nicht genannt
+fn blocks_apart(joints: &[Vec<usize>], firm: &[bool], parts: &[Part3]) -> Vec<Vec<String>> {
+    fn root(up: &mut [usize], mut i: usize) -> usize {
+        while up[i] != i {
+            up[i] = up[up[i]];
+            i = up[i];
+        }
+        i
+    }
+    let mut up: Vec<usize> = (0..joints.len()).collect();
+    let mut first = std::collections::HashMap::new();
+    for (i, list) in joints.iter().enumerate() {
+        for k in list {
+            let j = *first.entry(*k).or_insert(i);
+            let (a, b) = (root(&mut up, i), root(&mut up, j));
+            // die kleinere Nummer führt, so bleibt die Reihenfolge der Teile erhalten
+            up[a.max(b)] = a.min(b);
+        }
+    }
+    let mut blocks: Vec<(usize, Vec<usize>)> = vec![];
+    for i in (0..joints.len()).filter(|i| firm[*i]) {
+        let r = root(&mut up, i);
+        match blocks.iter_mut().find(|b| b.0 == r) {
+            Some(b) => b.1.push(i),
+            None => blocks.push((r, vec![i])),
+        }
+    }
+    if blocks.len() < 2 {
+        return vec![];
+    }
+    let size = |b: &[usize]| b.iter().filter_map(|i| parts[*i].rings.first()).map(|r| ring_area(r).abs()).sum::<f64>();
+    blocks.sort_by(|a, b| b.1.len().cmp(&a.1.len()).then(size(&b.1).total_cmp(&size(&a.1))));
+    blocks.into_iter().skip(1).map(|(_, b)| b.into_iter().map(|i| parts[i].name.clone()).collect()).collect()
+}
+
 pub fn weave(m: &Welded, vc: &View, o: &WOpts) -> Result<Weave, String> {
     if o.kind == Kind::Fold {
         return crate::meshfold::fold(m, vc, o);
@@ -1277,8 +1320,8 @@ pub fn weave(m: &Welded, vc: &View, o: &WOpts) -> Result<Weave, String> {
             plates[c.a].cuts.extend(slot_cuts(c.pa, c.da, mid, ea, fa, &sh));
             plates[c.b].cuts.extend(slot_cuts(c.pb, c.db, mid, eb, fb, &sh));
             let at = |p: [f64; 2], d: [f64; 2]| [p[0] + d[0] * mid, p[1] + d[1] * mid];
-            plates[c.a].ends.push(at(c.pa, c.da));
-            plates[c.b].ends.push(at(c.pb, c.db));
+            plates[c.a].ends.push((at(c.pa, c.da), out.slots));
+            plates[c.b].ends.push((at(c.pb, c.db), out.slots));
             // was neben dem Schlitz stehen bleibt: dünner als das Material bricht leicht
             if len.min(cut_a).min(len - cut_a) < o.thickness {
                 out.weak += 1;
@@ -1296,6 +1339,9 @@ pub fn weave(m: &Welded, vc: &View, o: &WOpts) -> Result<Weave, String> {
     let mut fam_b: Vec<usize> = vec![];
     let mut fam_a: Vec<usize> = vec![];
     let mut fam_c: Vec<usize> = vec![];
+    // je Stück die Steckstellen, an denen es hängt, und ob es an einem Schlitz sitzt (sonst steht es in loose_parts)
+    let mut joints: Vec<Vec<usize>> = vec![];
+    let mut firm: Vec<bool> = vec![];
     for (pi, p) in plates.into_iter().enumerate() {
         if p.area.is_empty() {
             continue;
@@ -1314,6 +1360,7 @@ pub fn weave(m: &Welded, vc: &View, o: &WOpts) -> Result<Weave, String> {
         // größtes Stück zuerst; mehrere Stücke einer Scheibe heißen A3a, A3b …
         pieces.sort_by(|a, b| ring_area(&b[0]).abs().total_cmp(&ring_area(&a[0]).abs()));
         let many = pieces.len() > 1;
+        let from = sheets.len();
         for (q, piece) in pieces.into_iter().enumerate() {
             let name = if many { format!("{}{}", p.name, (b'a' + (q % 26) as u8) as char) } else { p.name.clone() };
             let pl = &p.plane;
@@ -1322,9 +1369,12 @@ pub fn weave(m: &Welded, vc: &View, o: &WOpts) -> Result<Weave, String> {
             let outer = it.next().unwrap_or_default();
             let mut s = Sheet { no: sheets.len() + 1, name: name.clone(), outers: vec![outer], holes: it.collect(), ..Default::default() };
             // hängt dieses Stück an einem Schlitz? (das geschlossene Ende liegt auf seinem Rand)
-            if !p.ends.is_empty() && !p.ends.iter().any(|e| clearance(*e, &s).abs() < hw * 0.5) {
+            let holds: Vec<usize> = p.ends.iter().filter(|(e, _)| clearance(*e, &s).abs() < hw * 0.5).map(|(_, k)| *k).collect();
+            if !p.ends.is_empty() && holds.is_empty() {
                 out.loose_parts.push(name.clone());
             }
+            firm.push(!holds.is_empty());
+            joints.push(holds);
             if pi < na {
                 &mut fam_a
             } else if pi >= nc_from {
@@ -1341,9 +1391,25 @@ pub fn weave(m: &Welded, vc: &View, o: &WOpts) -> Result<Weave, String> {
             }
             sheets.push(s);
         }
+        // hat ein zweiter Schlitz oder eine zu große Dogbone-Ecke das geschlossene Ende weggeschnitten, sitzt das
+        // Gegenstück noch zwischen den Wänden des Schlitzes: dann zählen die Stücke rundherum
+        for (e, k) in &p.ends {
+            if joints[from..].iter().any(|j| j.contains(k)) {
+                continue;
+            }
+            for (s, j) in sheets[from..].iter().zip(&mut joints[from..]) {
+                if clearance(*e, s).abs() <= w + sh.bone {
+                    j.push(*k);
+                }
+            }
+        }
     }
     if sheets.is_empty() {
         return Err("empty".into());
+    }
+    // beim Wandbild steckt jede Scheibe in der einen Rückwand, da kann kein Block für sich stehen
+    if o.kind != Kind::Plaque {
+        out.apart = blocks_apart(&joints, &firm, &out.parts);
     }
     // Zusammenbau: erst die B-Teile (Gitter: Schlitze nach oben aufstellen; Fächer: Ringe), dann die A-Teile
     out.order = fam_b.into_iter().chain(fam_a).chain(fam_c).collect();
@@ -1587,6 +1653,91 @@ mod tests {
         let f = r.finger.unwrap();
         assert!((f - (60.0 / 13.0 - 3.0)).abs() < 1e-9, "{f}");
         assert!(r.loose_parts.is_empty() && r.weak == 0);
+    }
+
+    #[test]
+    fn two_bodies_that_do_not_touch_are_two_blocks() {
+        // 60 and 50 mm long, 10 mm apart: slices across X at 20, 40 (first body), 60 (just behind its end face,
+        // cuts nothing), 80 and 100 (second body), two slices across Y through both bodies
+        let two = || join(cuboid([0.0, 0.0, 0.0, 60.0, 60.0, 30.0]), cuboid([70.0, 0.0, 0.0, 120.0, 60.0, 30.0]));
+        let m = two();
+        let r = weave(&m, &view(&m), &opts(Kind::Grid, 5, 2)).unwrap();
+        // nothing else is wrong: every slice crosses another one, every piece is on a slot
+        assert_eq!((r.slots, r.loose), (8, 0));
+        assert!(r.loose_parts.is_empty(), "{:?}", r.loose_parts);
+        // same number of parts: the block with less material is the one that is named. B1 and B2 lie in both bodies,
+        // so the pieces count, not the slices
+        assert_eq!(r.apart, vec![["A4", "A5", "B1b", "B2b"].map(String::from).to_vec()]);
+        // the same bodies joined at the bottom are one kit
+        let whole = prism(&[[0.0, 0.0], [120.0, 0.0], [120.0, 30.0], [70.0, 30.0], [70.0, 10.0], [60.0, 10.0], [60.0, 30.0], [0.0, 30.0]], 60.0);
+        let r = weave(&whole, &view(&whole), &opts(Kind::Grid, 5, 2)).unwrap();
+        assert!(r.apart.is_empty() && r.loose_parts.is_empty(), "{:?} {:?}", r.apart, r.loose_parts);
+        // three bodies: two blocks are named, the bigger one first
+        let small = cuboid([130.0, 0.0, 0.0, 150.0, 60.0, 30.0]);
+        let three = join(two(), small);
+        let r = weave(&three, &view(&three), &opts(Kind::Grid, 9, 2)).unwrap();
+        let sizes: Vec<usize> = r.apart.iter().map(Vec::len).collect();
+        assert_eq!(sizes, [5, 3], "{:?}", r.apart);
+    }
+
+    #[test]
+    fn a_block_apart_is_not_reported_twice_and_not_for_every_kind() {
+        // a small box floating above the block, in plate A1 only: a lone piece, not a block
+        let m = join(cuboid([0.0, 0.0, 0.0, 60.0, 40.0, 30.0]), cuboid([15.0, 0.0, 50.0, 25.0, 10.0, 60.0]));
+        let r = weave(&m, &view(&m), &opts(Kind::Grid, 2, 1)).unwrap();
+        assert_eq!(r.loose_parts, vec!["A1b".to_string()]);
+        assert!(r.apart.is_empty(), "{:?}", r.apart);
+        // slices that cross nothing are counted as loose already
+        let two = join(cuboid([0.0, 0.0, 0.0, 20.0, 20.0, 20.0]), cuboid([40.0, 0.0, 0.0, 60.0, 20.0, 20.0]));
+        let r = weave(&two, &view(&two), &opts(Kind::Grid, 1, 1)).unwrap();
+        assert_eq!(r.loose, 1);
+        assert!(r.apart.is_empty(), "{:?}", r.apart);
+        // two bodies above each other as a fan: each has its own rings, nothing joins them
+        let m = join(cuboid([0.0, 0.0, 0.0, 60.0, 60.0, 30.0]), cuboid([0.0, 0.0, 40.0, 60.0, 60.0, 60.0]));
+        let r = weave(&m, &view(&m), &opts(Kind::Radial, 6, 5)).unwrap();
+        assert!(r.loose == 0 && r.loose_parts.is_empty(), "{:?}", r.loose_parts);
+        assert_eq!(r.apart.len(), 1, "{:?}", r.apart);
+        // on a wall picture the back plate holds both bodies, a folded net has no slots
+        let m = join(cuboid([0.0, 0.0, 0.0, 60.0, 60.0, 30.0]), cuboid([70.0, 0.0, 0.0, 120.0, 60.0, 30.0]));
+        for kind in [Kind::Plaque, Kind::Fold] {
+            let r = weave(&m, &view(&m), &WOpts { count_a: if kind == Kind::Fold { 100 } else { 6 }, ..opts(kind, 6, 1) }).unwrap();
+            assert!(r.apart.is_empty(), "{kind:?} {:?}", r.apart);
+        }
+        // the bands of two bodies hang apart as well
+        let r = weave(&m, &view(&m), &WOpts { band: 5.0, count_c: 1, ..opts(Kind::Bands, 5, 2) }).unwrap();
+        assert_eq!(r.apart.len(), 1, "{:?}", r.apart);
+    }
+
+    #[test]
+    fn a_cut_away_slot_end_still_holds() {
+        // a 6 mm bit in 3.1 mm slots cuts the closed ends away: the parts still sit between the slot walls, so the
+        // window warns about the bit and not about a kit that falls apart
+        let m = cuboid([0.0, 0.0, 0.0, 97.0, 61.0, 43.0]);
+        for (kind, a) in [(Kind::Grid, 4), (Kind::Plaque, 13), (Kind::Bands, 4)] {
+            let r = weave(&m, &view(&m), &WOpts { play: 0.1, bone_dia: 6.0, ..opts(kind, a, 2) }).unwrap();
+            assert!(r.apart.is_empty(), "{kind:?} {:?}", r.apart);
+        }
+        // slices closer together than the material is thick: their slots run into each other
+        let m = cuboid([0.0, 0.0, 0.0, 60.0, 40.0, 30.0]);
+        for (kind, a, b) in [(Kind::Plaque, 20, 1), (Kind::Grid, 20, 14), (Kind::Radial, 24, 8), (Kind::Curve, 20, 1), (Kind::Bands, 20, 14)] {
+            let r = weave(&m, &view(&m), &WOpts { play: 0.1, ..opts(kind, a, b) }).unwrap();
+            assert!(r.apart.is_empty(), "{kind:?} {:?}", r.apart);
+        }
+    }
+
+    #[test]
+    fn one_body_stays_one_block() {
+        // round, bent and legged models in every kind: no false alarm
+        for (name, m) in [("ball", ball(40.0, 24, 48)), ("arch", arch(100.0, 30.0, 48)), ("animal", animal())] {
+            for (kind, a, b) in [(Kind::Grid, 6, 4), (Kind::Grid, 9, 5), (Kind::Radial, 7, 4), (Kind::Curve, 10, 1), (Kind::Curve, 12, 2), (Kind::Bands, 6, 4)] {
+                for (flare, bone_dia, ratio) in [(false, 0.0, 0.5), (true, 0.0, 0.3), (true, 2.0, 0.5)] {
+                    let o = WOpts { flare, bone_dia, ratio, play: 0.1, branches: if kind == Kind::Curve { 2 } else { 0 }, count_c: 2, ..opts(kind, a, b) };
+                    let r = weave(&m, &view(&m), &o).unwrap();
+                    // ribs that meet inside the model cut the spine to pieces: that is a real gap, and `clash` says why
+                    assert!(r.apart.is_empty() || r.clash > 0, "{name} {kind:?} {a} {b} {flare} {bone_dia}: {:?}", r.apart);
+                }
+            }
+        }
     }
 
     #[test]

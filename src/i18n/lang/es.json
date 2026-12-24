@@ -11661,6 +11661,7 @@
   "stl.lay.boneDia": "Ø de la fresa",
   "stl.lay.boneWide": "La fresa es más ancha que la ranura y no cabe; usa una fresa más pequeña.",
   "stl.lay.loneParts": "Estas piezas no están en ninguna ranura y no se sujetan: {list}. Usa más rebanadas o anillos.",
+  "stl.lay.apart": "El conjunto se separa en {n} bloques. Estas piezas solo encajan entre sí y no están unidas al resto: {list}. Usa más rebanadas o anillos. Si el modelo se compone de cuerpos separados, pon antes un cuerpo entre ellos con «Reparar y editar» y únelo.",
   "stl.lay.thinFinger": "Entre dos ranuras solo quedan {w} mm, menos que el grosor del material; se rompe fácilmente. Usa menos cortes.",
   "stl.lay.weak": "En {n} cruces queda junto a la ranura menos que el grosor del material; el modelo es débil ahí.",
   "stl.lay.clash": "{n} veces dos costillas vecinas se tocan dentro del modelo porque la curva es demasiado cerrada. Elige menos costillas o un material más fino.",

@@ -11661,6 +11661,7 @@
   "stl.lay.boneDia": "Ø de la fraise",
   "stl.lay.boneWide": "La fraise est plus large que la fente et n'y entre pas – prenez une fraise plus petite.",
   "stl.lay.loneParts": "Ces morceaux ne sont sur aucune fente et ne tiennent pas : {list}. Prenez plus de tranches ou d'anneaux.",
+  "stl.lay.apart": "L'assemblage se sépare en {n} blocs. Ces pièces ne tiennent qu'entre elles et ne sont pas reliées au reste : {list}. Prenez plus de tranches ou d'anneaux. Si le modèle est fait de corps séparés, placez d'abord un corps entre eux avec « Réparer et modifier » et assemblez-le.",
   "stl.lay.thinFinger": "Il ne reste que {w} mm entre deux fentes, moins que l'épaisseur du matériau – cela casse facilement. Prenez moins de tranches.",
   "stl.lay.weak": "À {n} croisements, il reste moins que l'épaisseur du matériau à côté de la fente – le modèle y est fragile.",
   "stl.lay.clash": "{n} fois, deux nervures voisines se touchent dans le modèle parce que la courbe est trop serrée. Choisissez moins de nervures ou un matériau plus fin.",

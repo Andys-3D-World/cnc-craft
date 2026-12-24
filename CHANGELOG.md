@@ -86,6 +86,7 @@
 - **Texts checked in all 7 languages.** About 600 texts are corrected: spelling, wrong or half translated words, and help texts that named a button differently from the button itself. French now speaks to you the same way everywhere ("vous").
 - 156 texts that nothing in the program used any more are removed from all 7 language files. A new test makes sure that every text the program asks for exists. The folding box shows its hint for the locking tab again.
 - The watched folder is read in the background, so a slow network drive no longer makes the window (and with it Stop) wait.
+- **3D model in layers: a kit that falls apart is reported.** With the kinds that slot together (*Interlocked*, *Radial*, *Curve ribs*, *Band lattice*) the window now says when a group of parts only holds itself and is not joined to the rest, for example a tail fin that does not touch the body. It names these parts and tells you what helps. Before, only single parts without any slot were reported. The parts themselves stay the same.
 
 **Fixed**
 - Some large windows reached beyond the screen on small displays, so that their buttons could not be clicked.

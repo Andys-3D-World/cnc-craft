@@ -11661,6 +11661,7 @@
   "stl.lay.boneDia": "Ø frezu",
   "stl.lay.boneWide": "Frez jest szerszy niż szczelina i się nie zmieści – użyj mniejszego frezu.",
   "stl.lay.loneParts": "Te kawałki nie mają żadnej szczeliny i nie będą trzymać: {list}. Użyj więcej plastrów lub pierścieni.",
+  "stl.lay.apart": "Zestaw rozpada się na oddzielne bloki (liczba: {n}). Te części trzymają się tylko siebie nawzajem i nie są połączone z resztą: {list}. Użyj więcej plastrów lub pierścieni. Jeśli model składa się z oddzielnych brył, najpierw wstaw między nie bryłę w „Napraw i edytuj” i połącz ją.",
   "stl.lay.thinFinger": "Między dwiema szczelinami zostaje tylko {w} mm, mniej niż grubość materiału – łatwo pęknie. Użyj mniej plastrów.",
   "stl.lay.weak": "Przy {n} skrzyżowaniach obok szczeliny zostaje mniej niż grubość materiału – tam model jest słaby.",
   "stl.lay.clash": "{n} razy dwa sąsiednie żebra stykają się w modelu, bo krzywa jest tam zbyt ciasna. Wybierz mniej żeber lub cieńszy materiał.",

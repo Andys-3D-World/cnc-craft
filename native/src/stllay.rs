@@ -305,6 +305,11 @@ pub fn compute_woven(m: &Model, vc: &View, scale: f64, o: &LayOpts, bed: [f64; 2
             if !r.loose_parts.is_empty() {
                 w.push(tx.tv("stl.lay.loneParts", &[("list", r.loose_parts.join(", "))]));
             }
+            // der Bausatz zerfällt: die Teile aller Blöcke außer dem größten
+            if !r.apart.is_empty() {
+                let list: Vec<String> = r.apart.iter().map(|b| b.join(", ")).collect();
+                w.push(tx.tv("stl.lay.apart", &[("n", (list.len() + 1).to_string()), ("list", list.join(" / "))]));
+            }
             if let Some(f) = r.finger.filter(|f| *f < o.thick) {
                 w.push(tx.tv("stl.lay.thinFinger", &[("w", crate::jsmath::to_fixed(f, 1))]));
             }
@@ -650,6 +655,14 @@ impl App {
         let mut w = LayWin { model: m, view: vc, scale, o, res: None, info: String::new(), warn: vec![], scene: None, woven: None, show3d: true, explode: 0.0, step: usize::MAX, cam: Cam::default(), drawn: None, drag_pt: None };
         self.layers_recompute(&mut w);
         self.st.models.lay = Some(w);
+    }
+
+    /// nur zum Ansehen ohne Maus (pagelook.rs): das Fenster mit dem STL aus CNC_NATIVE_MODEL öffnen
+    pub(crate) fn look_layers(&mut self) {
+        let Some(b) = std::env::var_os("CNC_NATIVE_MODEL").and_then(|p| std::fs::read(p).ok()) else { return };
+        if let Ok((m, _)) = crate::modelcore::read(&self.tx, "model.stl", &b) {
+            self.open_layers(Arc::new(m), "top", 1.0);
+        }
     }
 
     fn layers_recompute(&self, w: &mut LayWin) {
@@ -1228,7 +1241,7 @@ mod tests {
         for (l, _) in crate::texts::LANGS {
             let t = Texts::new(l);
             for k in ["stl.lay.kind", "stl.lay.gridX", "stl.lay.gridY", "stl.lay.fan", "stl.lay.rings", "stl.lay.turn", "stl.lay.play", "stl.lay.playTip", "stl.lay.names", "stl.lay.view3d",
-                "stl.lay.viewBed", "stl.lay.explode", "stl.lay.infoW", "stl.lay.loose", "stl.lay.doneW", "stl.lay.err.count", "stl.lay.err.manyPlates", "stl.lay.err.empty", "stl.lay.err.clip", "stl.lay.gridTurn", "stl.lay.rod", "stl.lay.rodTip", "stl.lay.depthGrid", "stl.lay.depthFan", "stl.lay.depthTip", "stl.lay.flare", "stl.lay.flareTip", "stl.lay.bone", "stl.lay.boneTip", "stl.lay.boneDia", "stl.lay.boneWide", "stl.lay.loneParts", "stl.lay.thinFinger", "stl.lay.weak", "stl.lay.step", "stl.lay.stepAll", "stl.lay.stepOf", "stl.lay.ring", "stl.lay.ringTip", "stl.lay.wall", "stl.lay.ends", "stl.lay.endsTip", "stl.lay.noTouch", "stl.lay.saved", "stl.lay.noPinsRing", "stl.lay.ribs", "stl.lay.spines", "stl.lay.cturn", "stl.lay.cturnTip", "stl.lay.flat", "stl.lay.flatTip", "stl.lay.depthRib", "stl.lay.clash", "stl.lay.slices", "stl.lay.pturn", "stl.lay.border", "stl.lay.noTeeth", "stl.lay.bandsX", "stl.lay.bandsY", "stl.lay.bandsZ", "stl.lay.bandsZTip", "stl.lay.band", "stl.lay.faces", "stl.lay.facesTip", "stl.lay.tab", "stl.lay.tabTip", "stl.lay.infoF", "stl.lay.doneF", "stl.lay.noTab", "stl.lay.hang", "stl.lay.hangTip", "stl.lay.hangDia", "stl.lay.hangDiaTip", "stl.lay.branches", "stl.lay.branchesTip", "stl.lay.draw", "stl.lay.drawTip", "stl.lay.drawTake", "stl.lay.drawTakeTip", "stl.lay.drawClear", "stl.lay.drawNoBranches"]
+                "stl.lay.viewBed", "stl.lay.explode", "stl.lay.infoW", "stl.lay.loose", "stl.lay.doneW", "stl.lay.err.count", "stl.lay.err.manyPlates", "stl.lay.err.empty", "stl.lay.err.clip", "stl.lay.gridTurn", "stl.lay.rod", "stl.lay.rodTip", "stl.lay.depthGrid", "stl.lay.depthFan", "stl.lay.depthTip", "stl.lay.flare", "stl.lay.flareTip", "stl.lay.bone", "stl.lay.boneTip", "stl.lay.boneDia", "stl.lay.boneWide", "stl.lay.loneParts", "stl.lay.apart", "stl.lay.thinFinger", "stl.lay.weak", "stl.lay.step", "stl.lay.stepAll", "stl.lay.stepOf", "stl.lay.ring", "stl.lay.ringTip", "stl.lay.wall", "stl.lay.ends", "stl.lay.endsTip", "stl.lay.noTouch", "stl.lay.saved", "stl.lay.noPinsRing", "stl.lay.ribs", "stl.lay.spines", "stl.lay.cturn", "stl.lay.cturnTip", "stl.lay.flat", "stl.lay.flatTip", "stl.lay.depthRib", "stl.lay.clash", "stl.lay.slices", "stl.lay.pturn", "stl.lay.border", "stl.lay.noTeeth", "stl.lay.bandsX", "stl.lay.bandsY", "stl.lay.bandsZ", "stl.lay.bandsZTip", "stl.lay.band", "stl.lay.faces", "stl.lay.facesTip", "stl.lay.tab", "stl.lay.tabTip", "stl.lay.infoF", "stl.lay.doneF", "stl.lay.noTab", "stl.lay.hang", "stl.lay.hangTip", "stl.lay.hangDia", "stl.lay.hangDiaTip", "stl.lay.branches", "stl.lay.branchesTip", "stl.lay.draw", "stl.lay.drawTip", "stl.lay.drawTake", "stl.lay.drawTakeTip", "stl.lay.drawClear", "stl.lay.drawNoBranches"]
             {
                 assert!(t.has(k), "{l} {k}");
             }
@@ -1239,6 +1252,30 @@ mod tests {
                 assert!(t.has(&format!("stl.lay.how.{k}")), "{l} {k}");
             }
         }
+    }
+
+    #[test]
+    fn a_kit_that_falls_into_two_blocks_is_reported() {
+        use crate::meshfix::{body, boolean, shift, Op, T};
+        let tx = Texts::new("en");
+        // two bodies 10 mm apart, each with enough slices in both directions
+        let mut tris = cube(0.0, 0.0, 0.0, 60.0, 60.0, 30.0);
+        tris.extend(cube(70.0, 0.0, 0.0, 120.0, 60.0, 30.0));
+        let run = |tris: &[[f32; 9]], kind: &str| {
+            let (m, _) = read(&tx, "c.stl", &stl_bytes(tris)).unwrap();
+            let vc = stlslice::view_coords(&m.welded, "top").unwrap();
+            let o = LayOpts { kind: kind.into(), grid_x: 5.0, grid_y: 2.0, ..LayOpts::load(None) };
+            compute_woven(&m, &vc, 1.0, &o, [600.0, 400.0], &tx).2
+        };
+        assert_eq!(run(&tris, "grid"), vec![tx.tv("stl.lay.apart", &[("n", "2".into()), ("list", "A4, A5, B1b, B2b".into())])]);
+        // glued to a back plate or folded there is nothing to report
+        assert!(run(&tris, "plaque").is_empty() && run(&tris, "fold").is_empty());
+        // what the text advises helps: put a body between them with "Repair and edit" and join it
+        let two: Vec<T> = tris.iter().map(|t| [0, 3, 6].map(|k| [0, 1, 2].map(|i| t[k + i] as f64))).collect();
+        let mut bar = body("box", 30.0, 30.0, 20.0);
+        shift(&mut bar, [65.0, 30.0, 5.0]);
+        let joined: Vec<[f32; 9]> = boolean(&two, &bar, Op::Join).iter().map(|t| std::array::from_fn(|k| t[k / 3][k % 3] as f32)).collect();
+        assert_eq!(run(&joined, "grid"), Vec::<String>::new());
     }
 
     #[test]
