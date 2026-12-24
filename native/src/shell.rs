@@ -44,8 +44,8 @@ const ORANGE: Color32 = theme::FLY_ORANGE;
 const PINK: Color32 = theme::FLY_PINK;
 const TEAL: Color32 = theme::FLY_TEAL;
 const GENERATORS: Board = &[
-    ("boxes", ORANGE, &["boxgen", "shapeBox", "foldBox", "birdhouse", "candyHolder", "shelf", "divider", "pegWall", "phoneStand", "coatRack", "tray", "coasters", "tierStand", "bookEnds", "wineRack", "stool", "gardenHouse", "fireBasket"]),
-    ("deco", PINK, &["nameGen", "ornament", "family", "letterTopper", "wordTiles", "wordArt", "birth", "shadowBox", "layerOrnament", "slotOrnament", "standee", "slatWall", "ledSign", "oneSign", "letterStencil", "wallClock", "perpCal", "growthChart", "lamp", "teaLight", "gameBoard", "gardenStake", "gateFill", "ringArt", "soundArt", "mandala", "puzzle", "keychain", "frame"]),
+    ("boxes", ORANGE, &["boxgen", "shapeBox", "foldBox", "birdhouse", "candyHolder", "shelf", "divider", "pegWall", "phoneStand", "coatRack", "tray", "coasters", "tierStand", "bookEnds", "wineRack", "penHolder", "cableHolder", "plantStand", "stool", "gardenHouse", "fireBasket"]),
+    ("deco", PINK, &["nameGen", "ornament", "family", "letterTopper", "wordTiles", "wordArt", "birth", "shadowBox", "layerOrnament", "slotOrnament", "standee", "slatWall", "ledSign", "oneSign", "letterStencil", "wallClock", "perpCal", "growthChart", "lamp", "teaLight", "gameBoard", "marbleRun", "gardenStake", "gateFill", "ringArt", "soundArt", "mandala", "puzzle", "keychain", "frame"]),
     ("tech", TEAL, &["gear", "hinge", "joint", "metalPart", "tubeCut", "wingRibs", "scale", "vent", "holePatterns", "own", "qrCode", "label"]),
 ];
 const EXTRAS: Board = &[

@@ -476,6 +476,38 @@ static PICS: &[(&str, Pic)] = &[
         ]),
     ),
     (
+        "penholder",
+        Pic::Gens(3, 0.95, &[
+            c("penHolder", "{}", Solid, "pnh.kind.stairs"),
+            c("penHolder", r#"{"kind":"rack","h":90,"cols":7,"theme":"love"}"#, Solid, "pnh.kind.rack"),
+            c("penHolder", r#"{"kind":"stack","form":"heart","hole":11,"web":5,"t":6}"#, Solid, "pnh.kind.stack"),
+        ]),
+    ),
+    (
+        "cableholder",
+        Pic::Gens(3, 0.95, &[
+            c("cableHolder", "{}", Solid, "cbl.kind.comb"),
+            c("cableHolder", r#"{"kind":"winder","n":2,"cable":5,"web":5,"w":60,"h":90,"text":"USB, HDMI"}"#, Part(0), "cbl.kind.winder"),
+            c("cableHolder", r#"{"kind":"tag","n":3,"web":5,"w":65,"h":24,"t":3,"text":"Router, TV, PC"}"#, Part(0), "cbl.kind.tag"),
+        ]),
+    ),
+    (
+        "plantstand",
+        Pic::Gens(3, 0.95, &[
+            c("plantStand", "{}", Solid, "pst.kind.cross"),
+            c("plantStand", r#"{"kind":"hold","rise":60}"#, Solid, "pst.kind.hold"),
+            c("plantStand", r#"{"kind":"stairs"}"#, Solid, "pst.kind.stairs"),
+        ]),
+    ),
+    (
+        "marblerun",
+        Pic::Gens(3, 0.95, &[
+            c("marbleRun", "{}", Solid, "mrb.kind.zigzag"),
+            c("marbleRun", r#"{"kind":"curve"}"#, Solid, "mrb.kind.curve"),
+            c("marbleRun", r#"{"kind":"curve"}"#, Part(2), "gen.3d.p.marbleLeft"),
+        ]),
+    ),
+    (
         "firebasket",
         Pic::Gens(3, 0.9, &[
             c("fireBasket", "{}", Solid, "fbk.flames"),

@@ -634,6 +634,14 @@ mod tealight;
 mod bookend;
 #[path = "../../core/src/winerack.rs"]
 mod winerack;
+#[path = "../../core/src/penholder.rs"]
+mod penholder;
+#[path = "../../core/src/cableclip.rs"]
+mod cableclip;
+#[path = "../../core/src/plantstand.rs"]
+mod plantstand;
+#[path = "../../core/src/marblerun.rs"]
+mod marblerun;
 #[path = "../../core/src/ledsign.rs"]
 mod ledsign;
 #[path = "../../core/src/tubecut.rs"]

@@ -73,6 +73,17 @@ pub fn scatter(ring: &[XY], cy: f64, margin: f64, size: f64, web: f64, tiles: &[
     }
     out
 }
+/// Formen nebeneinander in einem Rechteck, so hoch wie das Rechteck; so viele, wie hineinpassen, in der Mitte
+pub fn row(b: [f64; 4], tiles: &[Vec<XY>]) -> Vec<Vec<XY>> {
+    let (w, d) = (b[2] - b[0], (b[3] - b[1]).min(b[2] - b[0]));
+    if tiles.is_empty() || !(d > 1.0) {
+        return vec![];
+    }
+    let step = 1.35 * d;
+    let n = ((w - d) / step + 1e-9).floor() as usize + 1;
+    let x0 = (b[0] + b[2]) / 2.0 - (n - 1) as f64 * step / 2.0;
+    (0..n).map(|i| put(&tiles[i % tiles.len()], [x0 + i as f64 * step, (b[1] + b[3]) / 2.0], d, 0.0)).collect()
+}
 /// Umriss der Platte, unten in der Mitte bei (0, 0)
 pub fn panel(top: &str, w: f64, h: f64) -> Vec<XY> {
     let r = w / 2.0;
@@ -96,6 +107,18 @@ pub fn panel(top: &str, w: f64, h: f64) -> Vec<XY> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// von Hand: Höhe 10, Breite 40: Schritt 13,5, drei Stück von 13 bis 40 … Mitte 20
+    #[test]
+    fn a_row_fills_the_strip() {
+        let sq = vec![vec![[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]]];
+        let r = row([0.0, 5.0, 40.0, 15.0], &sq);
+        assert_eq!(r.len(), 3);
+        assert_eq!((bounds(&r[0]), bounds(&r[2])), ([1.5, 5.0, 11.5, 15.0], [28.5, 5.0, 38.5, 15.0]));
+        // schmaler als hoch: eine, so breit wie der Platz
+        assert_eq!(bounds(&row([0.0, 0.0, 6.0, 20.0], &sq)[0]), [0.0, 7.0, 6.0, 13.0]);
+        assert!(row([0.0, 0.0, 0.0, 20.0], &sq).is_empty() && row([0.0, 0.0, 9.0, 9.0], &[]).is_empty());
+    }
 
     /// von Hand: Quadrat 10 × 10, Dreieck 3-4-5 mit Inkreis 1, Muster in einem 40er-Quadrat
     #[test]

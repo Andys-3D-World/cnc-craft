@@ -22,10 +22,10 @@ pub enum View {
     Solid,
 }
 /// gesteckte Teile aus kit.rs: im Bild Teil für Teil gemalt
-const KITS: [&str; 14] = ["tierStand", "teaLight", "bookEnds", "wineRack", "phoneStand", "perpCal", "lamp", "gameBoard", "coatRack", "tray", "gardenHouse", "coasters", "stool", "fireBasket"];
+const KITS: [&str; 18] = ["penHolder", "cableHolder", "plantStand", "marbleRun", "tierStand", "teaLight", "bookEnds", "wineRack", "phoneStand", "perpCal", "lamp", "gameBoard", "coatRack", "tray", "gardenHouse", "coasters", "stool", "fireBasket"];
 /// hier bringt die Auswahl eigene Maße mit (Schlüsselbrett 240 breit, Garderobe 600): zuerst nur sie laden,
 /// sonst zeigen beide Bilder dieselben Maße
-const TEMPLATES: [&str; 5] = ["coatRack", "gardenHouse", "stool", "teaLight", "wineRack"];
+const TEMPLATES: [&str; 8] = ["coatRack", "gardenHouse", "stool", "teaLight", "wineRack", "penHolder", "cableHolder", "plantStand"];
 struct Job {
     gen: &'static str,
     /// Feld in den gespeicherten Werten (mit Punkt: eine Ebene tiefer)
@@ -82,6 +82,13 @@ fn job(id: &str) -> Option<Job> {
         "bke-top" => j("bookEnds", "top", r#"{"plate":"plain"}"#, View::Part(6)),
         "bke-rib" => j("bookEnds", "rib", "{}", View::Part(2)),
         "bke-plate" => j("bookEnds", "plate", r#"{"theme":"love","text":"A"}"#, View::Part(6)),
+        "pnh-kind" => j("penHolder", "kind", r#"{"cols":4,"theme":"love"}"#, View::Solid),
+        "pnh-form" => j("penHolder", "form", r#"{"kind":"stack"}"#, View::Part(0)),
+        "cbl-kind" => j("cableHolder", "kind", r#"{"n":3}"#, View::Solid),
+        "pst-kind" => j("plantStand", "kind", r#"{"theme":"none"}"#, View::Solid),
+        "pst-shape" => j("plantStand", "shape", r#"{"theme":"none"}"#, View::Part(2)),
+        "mrb-kind" => j("marbleRun", "kind", r#"{"n":3,"w":170,"theme":"none","head":0}"#, View::Solid),
+        "mrb-top" => j("marbleRun", "top", r#"{"kind":"curve","n":2,"theme":"none"}"#, View::Part(0)),
         "wnr-kind" => j("wineRack", "kind", r#"{"cols":2,"rows":2}"#, View::Solid),
         "pcal-kind" => j("perpCal", "kind", "{}", View::Solid),
         "osg-style" => j("oneSign", "style", r#"{"text":"ABC","h":70,"size":110,"bar":10,"side":8,"holes":"0"}"#, View::Part(0)),

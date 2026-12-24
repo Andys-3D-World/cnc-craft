@@ -76,6 +76,10 @@ pub mod tier_stand;
 pub mod tealight_holder;
 pub mod book_ends;
 pub mod wine_rack;
+pub mod pen_holder;
+pub mod cable_holder;
+pub mod plant_stand;
+pub mod marble_run;
 pub mod gate_fill;
 pub mod tube_cut;
 pub mod ring_art;
@@ -470,6 +474,10 @@ pub fn all() -> Vec<Box<dyn Generator>> {
         Box::new(tealight_holder::TealightHolder::default()),
         Box::new(book_ends::BookEnds::default()),
         Box::new(wine_rack::WineRack::default()),
+        Box::new(pen_holder::PenHolder::default()),
+        Box::new(cable_holder::CableHolder::default()),
+        Box::new(plant_stand::PlantStand::default()),
+        Box::new(marble_run::MarbleRun::default()),
         Box::new(gate_fill::GateFill::default()),
         Box::new(metal_part::MetalPart::default()),
         Box::new(tube_cut::TubeCut::default()),
