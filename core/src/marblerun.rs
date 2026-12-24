@@ -1,7 +1,7 @@
 //! MURMELBAHN in zwei Arten: `zigzag` = schräge Leisten zwischen zwei Platten, die Murmel fällt am Ende auf die nächste; `curve` = eine
 //! geschwungene Rinne in Lagen zwischen zwei Platten. Durch einen Schlitz vorn sieht man die Murmel, er ist enger als sie.
 //! Vorn ist y = 0, unten z = 0; die Bahn beginnt oben offen und endet rechts in einer Ablage auf dem Sockel.
-use crate::flatkit::{area_of, circle, cut, rect, ribbon, round_rect, slot, union, XY};
+use crate::flatkit::{area_of, circle, cut, rect, ribbon, round_rect, slot, turned, union, XY};
 use crate::kit::{mortises, plate, tabs, tenons, with_tenons, Piece, Place};
 use crate::polyclip::Multi;
 use std::f64::consts::PI;
@@ -67,11 +67,6 @@ pub fn least_wide(o: &Opts) -> f64 {
 fn slit_of(o: &Opts) -> f64 {
     let s = o.ball - 2.0 * (0.22 * o.ball).max(3.0);
     if o.slit && s >= o.tool.max(3.0) { s } else { 0.0 }
-}
-/// Ring drehen und verschieben
-fn turned(ring: Vec<XY>, a: f64, at: XY) -> Vec<XY> {
-    let (s, c) = a.sin_cos();
-    ring.into_iter().map(|q| [at[0] + q[0] * c - q[1] * s, at[1] + q[0] * s + q[1] * c]).collect()
 }
 /// Umriss der Rückwand: gerade bis `h`, darüber der Aufsatz; dazu das Rechteck darin für einen Text
 fn wall(o: &Opts, h: f64) -> (Multi, Option<[f64; 4]>) {

@@ -644,6 +644,14 @@ mod cableclip;
 mod plantstand;
 #[path = "../../core/src/marblerun.rs"]
 mod marblerun;
+#[path = "../../core/src/bitrack.rs"]
+mod bitrack;
+#[path = "../../core/src/dicetower.rs"]
+mod dicetower;
+#[path = "../../core/src/placecard.rs"]
+mod placecard;
+#[path = "../../core/src/windspin.rs"]
+mod windspin;
 #[path = "../../core/src/ledsign.rs"]
 mod ledsign;
 #[path = "../../core/src/tubecut.rs"]

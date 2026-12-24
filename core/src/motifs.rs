@@ -84,6 +84,38 @@ pub fn row(b: [f64; 4], tiles: &[Vec<XY>]) -> Vec<Vec<XY>> {
     let x0 = (b[0] + b[2]) / 2.0 - (n - 1) as f64 * step / 2.0;
     (0..n).map(|i| put(&tiles[i % tiles.len()], [x0 + i as f64 * step, (b[1] + b[3]) / 2.0], d, 0.0)).collect()
 }
+/// Runde Stellen feiner: jede Kante zwischen zwei flachen Knicken (unter 25°) wird zu einem Bogen aus `n` Stücken. Echte Ecken
+/// und gerade Seiten bleiben. Für kleine Vorlagen, die groß geschnitten werden
+pub fn finer(ring: &[XY], n: usize) -> Vec<XY> {
+    let k = ring.len();
+    if k < 3 {
+        return ring.to_vec();
+    }
+    let at = |i: usize| ring[i % k];
+    let dir = |a: XY, b: XY| { let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-12); [(b[0] - a[0]) / l, (b[1] - a[1]) / l] };
+    let flat = 25f64.to_radians().cos();
+    let mut out = vec![];
+    for i in 0..k {
+        let (p, a, b, c) = (at(i + k - 1), at(i), at(i + 1), at(i + 2));
+        let (d0, d, d1) = (dir(p, a), dir(a, b), dir(b, c));
+        out.push(a);
+        let soft = |u: XY, v: XY| { let q = u[0] * v[0] + u[1] * v[1]; q > flat && q < 1.0 - 1e-7 };
+        let (s0, s1) = (soft(d0, d), soft(d, d1));
+        if !s0 && !s1 {
+            continue;
+        }
+        // Richtung an einem flachen Knick = Mitte der beiden Kanten, an einer Ecke die Kante selbst
+        let mid = |u: XY, v: XY| dir([0.0; 2], [u[0] + v[0], u[1] + v[1]]);
+        let (t0, t1) = (if s0 { mid(d0, d) } else { d }, if s1 { mid(d, d1) } else { d });
+        let l = (b[0] - a[0]).hypot(b[1] - a[1]);
+        for j in 1..n {
+            let s = j as f64 / n as f64;
+            let (h0, h1, g0, g1) = (2.0 * s.powi(3) - 3.0 * s * s + 1.0, 3.0 * s * s - 2.0 * s.powi(3), s.powi(3) - 2.0 * s * s + s, s.powi(3) - s * s);
+            out.push([0, 1].map(|m| h0 * a[m] + h1 * b[m] + l * (g0 * t0[m] + g1 * t1[m])));
+        }
+    }
+    out
+}
 /// Umriss der Platte, unten in der Mitte bei (0, 0)
 pub fn panel(top: &str, w: f64, h: f64) -> Vec<XY> {
     let r = w / 2.0;
@@ -118,6 +150,16 @@ mod tests {
         // schmaler als hoch: eine, so breit wie der Platz
         assert_eq!(bounds(&row([0.0, 0.0, 6.0, 20.0], &sq)[0]), [0.0, 7.0, 6.0, 13.0]);
         assert!(row([0.0, 0.0, 0.0, 20.0], &sq).is_empty() && row([0.0, 0.0, 9.0, 9.0], &[]).is_empty());
+    }
+
+    /// aus einem 48-Eck wird fast ein Kreis, ein Quadrat bleibt ein Quadrat
+    #[test]
+    fn round_places_get_finer() {
+        let c: Vec<XY> = (0..48).map(|i| PI * i as f64 / 24.0).map(|a| [100.0 * a.cos(), 100.0 * a.sin()]).collect();
+        let far = |p: &[XY]| (0..p.len()).map(|i| { let (a, b) = (p[i], p[(i + 1) % p.len()]); (100.0 - ((a[0] + b[0]) / 2.0).hypot((a[1] + b[1]) / 2.0)).abs() }).fold(0.0, f64::max);
+        assert!(far(&c) > 0.2 && far(&finer(&c, 4)) < 0.015, "{}", far(&finer(&c, 4)));
+        let sq = [[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]];
+        assert_eq!(finer(&sq, 4), sq);
     }
 
     /// von Hand: Quadrat 10 × 10, Dreieck 3-4-5 mit Inkreis 1, Muster in einem 40er-Quadrat

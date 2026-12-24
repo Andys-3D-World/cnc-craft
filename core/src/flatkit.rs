@@ -232,6 +232,36 @@ fn faces(cone: &[XY; 2], d: XY, l: f64) -> bool {
 pub fn material(m: &Multi) -> f64 {
     m.iter().map(|p| p.iter().enumerate().map(|(i, r)| polygon_area(r).abs() * if i == 0 { 1.0 } else { -1.0 }).sum::<f64>()).sum()
 }
+/// winzige Schritte (vom Abrunden) weglassen, vor und zurück oder unter 0,02 mm, sonst ruckt die Maschine dort
+pub fn tidy(p: Vec<XY>) -> Vec<XY> {
+    let mut out: Vec<XY> = vec![];
+    for q in p {
+        while let [.., a, b] = out[..] {
+            let (d, e) = ([b[0] - a[0], b[1] - a[1]], [q[0] - b[0], q[1] - b[1]]);
+            if d[0] * e[0] + d[1] * e[1] < 0.0 && d[0].hypot(d[1]).min(e[0].hypot(e[1])) < 0.1 {
+                out.pop();
+            } else {
+                break;
+            }
+        }
+        if out.last().is_none_or(|l| (l[0] - q[0]).hypot(l[1] - q[1]) > 0.02) {
+            out.push(q);
+        }
+    }
+    while out.len() > 3 && (out[0][0] - out[out.len() - 1][0]).hypot(out[0][1] - out[out.len() - 1][1]) <= 0.02 {
+        out.pop();
+    }
+    out
+}
+/// Ring um den Ursprung drehen (Bogenmaß), dann nach `at` schieben
+pub fn turned(ring: Vec<XY>, a: f64, at: XY) -> Vec<XY> {
+    let (s, c) = a.sin_cos();
+    ring.into_iter().map(|q| [at[0] + q[0] * c - q[1] * s, at[1] + q[0] * s + q[1] * c]).collect()
+}
+/// links und rechts vertauscht, gespiegelt an x = `w` / 2; der Umlaufsinn bleibt
+pub fn mirrored(m: &Multi, w: f64) -> Multi {
+    m.iter().map(|p| p.iter().map(|r| r.iter().rev().map(|q| [w - q[0], q[1]]).collect()).collect()).collect()
+}
 pub fn moved(m: &Multi, d: XY) -> Multi {
     m.iter().map(|p| p.iter().map(|r| r.iter().map(|q| [q[0] + d[0], q[1] + d[1]]).collect()).collect()).collect()
 }
@@ -249,6 +279,14 @@ pub fn wood(m: &Multi) -> f64 {
 mod tests {
     use super::*;
 
+    #[test]
+    fn tiny_folds_go_away() {
+        let p = vec![[0.0, 0.0], [10.0, 0.0], [10.0, 0.01], [10.0, 5.0], [9.98, 4.97], [10.0, 5.1], [10.0, 9.0], [0.0, 9.0], [0.0, 0.01]];
+        assert_eq!(tidy(p), vec![[0.0, 0.0], [10.0, 0.0], [9.98, 4.97], [10.0, 5.1], [10.0, 9.0], [0.0, 9.0]]);
+        // echte Spitzen bleiben
+        let star = vec![[0.0, 0.0], [5.0, 0.3], [0.0, 0.6]];
+        assert_eq!(tidy(star.clone()), star);
+    }
     #[test]
     fn the_thinnest_wall() {
         // Rahmen 50 × 40 mit 6 mm rechts und 4 mm sonst

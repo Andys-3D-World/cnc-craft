@@ -36,7 +36,7 @@ pub const GENERATORS: &[Group] = &[
         "holders",
         TEAL,
         "shelf",
-        &[Item("shelf", "ml"), Item("pegWall", "ml"), Item("phoneStand", "ml"), Item("penHolder", "ml"), Item("cableHolder", "ml"), Item("coatRack", "ml"), Item("bookEnds", "ml"), Item("wineRack", "ml")],
+        &[Item("shelf", "ml"), Item("pegWall", "ml"), Item("phoneStand", "ml"), Item("penHolder", "ml"), Item("bitHolder", "ml"), Item("cableHolder", "ml"), Item("coatRack", "ml"), Item("bookEnds", "ml"), Item("wineRack", "ml")],
     ),
     Group(
         "home",
@@ -52,7 +52,7 @@ pub const GENERATORS: &[Group] = &[
         PINK,
         "nameGen",
         &[
-            Item("nameGen", "mlpk"), Item("family", "ml"), Item("letterTopper", "ml"), Item("wordTiles", "ml"), Item("wordArt", "ml"), Item("birth", "ml"), Item("keychain", "ml"), Item("label", "ml"),
+            Item("nameGen", "mlpk"), Item("family", "ml"), Item("letterTopper", "ml"), Item("placeCard", "ml"), Item("wordTiles", "ml"), Item("wordArt", "ml"), Item("birth", "ml"), Item("keychain", "ml"), Item("label", "ml"),
             Item("ledSign", "ml"), Item("oneSign", "mlp"), Item("letterStencil", "ml"),
         ],
     ),
@@ -62,8 +62,8 @@ pub const GENERATORS: &[Group] = &[
         "ornament",
         &[Item("ornament", "ml"), Item("layerOrnament", "ml"), Item("slotOrnament", "ml"), Item("standee", "ml"), Item("shadowBox", "ml"), Item("mandala", "ml"), Item("ringArt", "ml"), Item("soundArt", "ml")],
     ),
-    Group("play", BLUE, "puzzle", &[Item("gameBoard", "ml"), Item("marbleRun", "ml"), Item("puzzle", "ml")]),
-    Group("garden", GREEN, "birdhouse", &[Item("birdhouse", "ml"), Item("gardenHouse", "ml"), Item("gardenStake", "mlp"), Item("gateFill", "p"), Item("fireBasket", "p")]),
+    Group("play", BLUE, "puzzle", &[Item("gameBoard", "ml"), Item("marbleRun", "ml"), Item("diceTower", "ml"), Item("puzzle", "ml")]),
+    Group("garden", GREEN, "birdhouse", &[Item("birdhouse", "ml"), Item("gardenHouse", "ml"), Item("gardenStake", "mlp"), Item("windSpinner", "mlp"), Item("gateFill", "p"), Item("fireBasket", "p")]),
     Group(
         "tech",
         ACCENT,

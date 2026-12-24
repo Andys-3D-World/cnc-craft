@@ -1,15 +1,12 @@
 //! MURMELBAHN – Fenster zur Rechnung aus core/src/marblerun.rs
 use super::boxkit::hint;
-use super::build3d::{laid, view, Words};
+use super::build3d::{laid, tiles, view, Words};
 use super::one_sign::least;
 use super::platelist::{bed_warnings, count, take_count};
 use super::wall_clock::WREATH;
 use super::{check, num, pick, take_bool, take_enum, take_num, Ctx, Generator, Layout, Out};
-use crate::boxpattern::{theme, tile};
-use crate::flatkit::area_of;
 use crate::jsmath::to_fixed;
 use crate::marblerun::{least_wide, marble, Opts, Run, KINDS, TOPS};
-use crate::motifs::{put, row};
 use eframe::egui;
 use serde_json::{json, Value};
 
@@ -30,22 +27,8 @@ impl Default for MarbleRun {
 impl MarbleRun {
     fn made(&self, c: &Ctx, tool: f64, warn: &mut Vec<String>) -> Option<Run> {
         let mut r = marble(&Opts { tool, ..self.o.clone() }).ok()?;
-        let tiles: Vec<Vec<[f64; 2]>> = theme(&self.theme).map(|t| t.0.iter().filter_map(|s| tile(s)).collect()).unwrap_or_default();
         if let Some((i, b)) = r.text {
-            if self.words.text.trim().is_empty() {
-                r.pieces[i].marks = row(b, &tiles).into_iter().flat_map(area_of).collect();
-            } else {
-                // links und rechts ein Motiv, dazwischen der Text
-                let s = if tiles.is_empty() { 0.0 } else { (b[3] - b[1]).min(0.18 * (b[2] - b[0])) };
-                let g = 1.25 * s;
-                (r.pieces[i].marks, r.pieces[i].lines) = self.words.fit(c.tx, [b[0] + g, b[1], b[2] - g, b[3]], warn);
-                if s > 0.0 {
-                    let y = (b[1] + b[3]) / 2.0;
-                    for (k, x) in [b[0] + s / 2.0, b[2] - s / 2.0].into_iter().enumerate() {
-                        r.pieces[i].marks.extend(area_of(put(&tiles[k % tiles.len()], [x, y], s, 0.0)));
-                    }
-                }
-            }
+            (r.pieces[i].marks, r.pieces[i].lines) = self.words.banner(c.tx, b, &tiles(&self.theme), warn);
         }
         Some(r)
     }

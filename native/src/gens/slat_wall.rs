@@ -14,7 +14,7 @@ const DIRS: [&str; 2] = ["up", "flat"];
 const SPLITS: [&str; 2] = ["auto", "own"];
 const ONLY: [&str; 3] = ["all", "slats", "back"];
 /// Abstand der Teile auf dem Bett
-const GAP: f64 = 6.0;
+pub(super) const GAP: f64 = 6.0;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Opts {

@@ -259,7 +259,7 @@ fn filter_and_arrow_keys() {
     let (s, hidden) = t.app.picker_sections(0, 'l');
     let left: usize = s.iter().map(|x| x.items.len()).sum();
     let can = GENERATORS.iter().flat_map(|g| g.3).filter(|i| i.1.contains('l')).count();
-    assert_eq!((left, left + hidden), (can, 63));
+    assert_eq!((left, left + hidden), (can, 67));
     assert_eq!(t.app.pick.cards.len(), can);
     // first press shows the first card, then one to the right
     for k in [Key::ArrowDown, Key::ArrowRight, Key::Enter] {

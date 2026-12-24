@@ -116,6 +116,7 @@ GALLERY = {
     "wallclock": ("wallClock", {}, {"mat": "oak"}), "coasters": ("coasters", {"theme": "sea"}, {"mat": "walnut"}), "growthchart": ("growthChart", {}, {}), "stool": ("stool", {}, {"mat": "beech"}), "gardenstake": ("gardenStake", {}, {}), "firebasket": ("fireBasket", {}, {}),
     "tierstand": ("tierStand", {}, {"mat": "beech"}), "tealight": ("teaLight", {}, {}), "bookends": ("bookEnds", {}, {"mat": "oak"}), "winerack": ("wineRack", {"text": "Vino"}, {"mat": "walnut"}),
     "penholder": ("penHolder", {}, {"mat": "beech"}), "cableholder": ("cableHolder", {"text": "Schreibtisch"}, {"mat": "oak"}), "plantstand": ("plantStand", {}, {"mat": "walnut"}), "marblerun": ("marbleRun", {}, {}),
+    "bitholder": ("bitHolder", {"text": "CNC"}, {"mat": "beech"}), "dicetower": ("diceTower", {}, {}), "placecard": ("placeCard", {"names": "Emma, Max, Mia, Paul", "theme": "love"}, {}), "windspinner": ("windSpinner", {"kind": "bend"}, {"mat": "stainless"}),
     "pegwall": ("pegWall", {}, {"mat": "beech"}), "ledsign": ("ledSign", {"text": "Hallo"}, {}), "onesign": ("oneSign", {}, {}), "gatefill": ("gateFill", {}, {}), "metalpart": ("metalPart", {}, {}), "tubecut": ("tubeCut", {}, {}), "ringart": ("ringArt", {}, {}), "soundart": ("soundArt", {"style": "circle", "h": 160, "n": 90}, {"mat": "walnut"}),
     "slatwall": ("slatWall", {"pattern": "dunes", "n": 30}, {"mat": "oak"}),
     "label": ("label", {"text": "CNC 1"}, {"mat": "acrylBlack"}),

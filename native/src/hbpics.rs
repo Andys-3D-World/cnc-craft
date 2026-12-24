@@ -508,6 +508,38 @@ static PICS: &[(&str, Pic)] = &[
         ]),
     ),
     (
+        "bitholder",
+        Pic::Gens(3, 0.95, &[
+            c("bitHolder", "{}", Solid, "bth.kind.desk"),
+            c("bitHolder", r#"{"kind":"stairs","fill":"collet"}"#, Solid, "bth.fill.collet"),
+            c("bitHolder", r#"{"kind":"block","fill":"drill"}"#, Solid, "bth.kind.block"),
+        ]),
+    ),
+    (
+        "dicetower",
+        Pic::Gens(3, 0.95, &[
+            c("diceTower", "{}", Solid, "dct.top.castle"),
+            c("diceTower", r#"{"top":"house","theme":"christmas","bricks":false}"#, Solid, "dct.top.house"),
+            c("diceTower", "{}", Part(2), "gen.3d.p.diceSide"),
+        ]),
+    ),
+    (
+        "placecard",
+        Pic::Gens(3, 0.95, &[
+            c("placeCard", r#"{"names":"Emma","theme":"love"}"#, Part(0), "tkt.kind.name"),
+            c("placeCard", r#"{"kind":"table","from":1,"to":1,"h":32,"shape":"arch","spot":"none","fl":45}"#, Part(0), "tkt.kind.table"),
+            c("placeCard", r#"{"kind":"glass","names":"Emma"}"#, Part(0), "tkt.kind.glass"),
+        ]),
+    ),
+    (
+        "windspinner",
+        Pic::Gens(3, 0.95, &[
+            c("windSpinner", r#"{"kind":"bend"}"#, Part(0), "wsp.pic.cut"),
+            c("windSpinner", r#"{"kind":"bend","turn":25}"#, Solid, "wsp.pic.turned"),
+            c("windSpinner", r#"{"kind":"thread","form":"star","core":"same"}"#, Solid, "wsp.kind.thread"),
+        ]),
+    ),
+    (
         "firebasket",
         Pic::Gens(3, 0.9, &[
             c("fireBasket", "{}", Solid, "fbk.flames"),

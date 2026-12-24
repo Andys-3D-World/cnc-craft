@@ -55,6 +55,22 @@ pub fn strokes(lines: &[ScoreLine], w: f64) -> Vec<Vec<XY>> {
     out
 }
 
+/// alle Linien eines Teils, wo sie in der Rechnung liegen
+pub fn lines_of(p: &Piece) -> Vec<super::Line> {
+    let mut l = super::boxkit::area_lines(&p.area, [0.0; 2]);
+    l.extend(super::boxkit::area_lines(&p.pocket, [0.0; 2]).into_iter().map(|l| super::Line { mode: "pocket", ..l }));
+    l.extend(super::orn::engrave_lines(&p.marks, [0.0; 2]));
+    l.extend(p.lines.iter().map(|q| super::Line { pts: q.pts.clone(), closed: q.closed, mode: "engrave" }));
+    l
+}
+/// Teile, die beim Schneiden ineinander liegen (wie in der Rechnung), als ein Stück aufs Bett legen
+pub fn laid_nested(tx: &Texts, list: &[Piece], bed: XY) -> super::platelist::Laid {
+    let sets: Vec<(Vec<super::Line>, String)> = list.iter().map(|p| (lines_of(p), tx.t(&format!("gen.3d.p.{}", p.name)))).collect();
+    let mut l = super::platelist::lay(vec![(sets.iter().flat_map(|s| s.0.clone()).collect(), String::new())], bed);
+    let mut lines = std::mem::take(&mut l.parts).into_iter().flat_map(|p| p.lines);
+    l.parts = sets.into_iter().map(|(s, label)| super::Part { lines: lines.by_ref().take(s.len()).collect(), label }).collect();
+    l
+}
 /// Baukasten (kit.rs) für die 3D-Ansicht: je Stück eine Platte, in derselben Reihenfolge wie `laid`
 pub fn view(list: &[Piece]) -> Value {
     let mut out = vec![];
@@ -71,10 +87,7 @@ pub fn view(list: &[Piece]) -> Value {
 pub fn laid(tx: &Texts, list: &[Piece], bed: XY) -> super::platelist::Laid {
     let mut out = vec![];
     for p in list {
-        let mut l = super::boxkit::area_lines(&p.area, [0.0; 2]);
-        l.extend(super::boxkit::area_lines(&p.pocket, [0.0; 2]).into_iter().map(|l| super::Line { mode: "pocket", ..l }));
-        l.extend(super::orn::engrave_lines(&p.marks, [0.0; 2]));
-        l.extend(p.lines.iter().map(|q| super::Line { pts: q.pts.clone(), closed: q.closed, mode: "engrave" }));
+        let l = lines_of(p);
         for _ in &p.at {
             out.push((l.clone(), tx.t(&format!("gen.3d.p.{}", p.name))));
         }
@@ -142,6 +155,27 @@ impl Words {
         let go = |r: &Vec<XY>| r.iter().map(|q| [q[0] * k + dx, q[1] * k + dy]).collect::<Vec<_>>();
         (t.area.iter().map(|p| p.iter().map(go).collect()).collect(), t.lines.iter().map(|l| ScoreLine { pts: go(&l.pts), closed: l.closed }).collect())
     }
+    /// Feld auf einer Wand: ohne Text eine Reihe Motive, sonst der Text mit einem Motiv links und rechts
+    pub fn banner(&self, tx: &Texts, b: [f64; 4], tiles: &[Vec<XY>], warn: &mut Vec<String>) -> (Multi, Vec<ScoreLine>) {
+        use crate::{flatkit::area_of, motifs};
+        if self.text.trim().is_empty() {
+            return (motifs::row(b, tiles).into_iter().flat_map(area_of).collect(), vec![]);
+        }
+        let s = if tiles.is_empty() { 0.0 } else { (b[3] - b[1]).min(0.18 * (b[2] - b[0])) };
+        let g = 1.25 * s;
+        let (mut marks, lines) = self.fit(tx, [b[0] + g, b[1], b[2] - g, b[3]], warn);
+        if s > 0.0 {
+            let y = (b[1] + b[3]) / 2.0;
+            for (k, x) in [b[0] + s / 2.0, b[2] - s / 2.0].into_iter().enumerate() {
+                marks.extend(area_of(motifs::put(&tiles[k % tiles.len()], [x, y], s, 0.0)));
+            }
+        }
+        (marks, lines)
+    }
+}
+/// die Vorlagen (Ø 1) eines Anlasses
+pub fn tiles(theme: &str) -> Vec<Vec<XY>> {
+    crate::boxpattern::theme(theme).map(|t| t.0.iter().filter_map(|s| crate::boxpattern::tile(s)).collect()).unwrap_or_default()
 }
 
 /// eine ebene Fläche der Faltschachtel in der Welt: Punkt (x, y) des Zuschnitts liegt bei o + u·x + v·y

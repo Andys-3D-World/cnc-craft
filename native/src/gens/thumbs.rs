@@ -22,10 +22,10 @@ pub enum View {
     Solid,
 }
 /// gesteckte Teile aus kit.rs: im Bild Teil für Teil gemalt
-const KITS: [&str; 18] = ["penHolder", "cableHolder", "plantStand", "marbleRun", "tierStand", "teaLight", "bookEnds", "wineRack", "phoneStand", "perpCal", "lamp", "gameBoard", "coatRack", "tray", "gardenHouse", "coasters", "stool", "fireBasket"];
+const KITS: [&str; 22] = ["bitHolder", "diceTower", "placeCard", "windSpinner", "penHolder", "cableHolder", "plantStand", "marbleRun", "tierStand", "teaLight", "bookEnds", "wineRack", "phoneStand", "perpCal", "lamp", "gameBoard", "coatRack", "tray", "gardenHouse", "coasters", "stool", "fireBasket"];
 /// hier bringt die Auswahl eigene Maße mit (Schlüsselbrett 240 breit, Garderobe 600): zuerst nur sie laden,
 /// sonst zeigen beide Bilder dieselben Maße
-const TEMPLATES: [&str; 8] = ["coatRack", "gardenHouse", "stool", "teaLight", "wineRack", "penHolder", "cableHolder", "plantStand"];
+const TEMPLATES: [&str; 10] = ["bitHolder", "windSpinner", "coatRack", "gardenHouse", "stool", "teaLight", "wineRack", "penHolder", "cableHolder", "plantStand"];
 struct Job {
     gen: &'static str,
     /// Feld in den gespeicherten Werten (mit Punkt: eine Ebene tiefer)
@@ -89,6 +89,15 @@ fn job(id: &str) -> Option<Job> {
         "pst-shape" => j("plantStand", "shape", r#"{"theme":"none"}"#, View::Part(2)),
         "mrb-kind" => j("marbleRun", "kind", r#"{"n":3,"w":170,"theme":"none","head":0}"#, View::Solid),
         "mrb-top" => j("marbleRun", "top", r#"{"kind":"curve","n":2,"theme":"none"}"#, View::Part(0)),
+        "bth-kind" => j("bitHolder", "kind", r#"{"rows":"5 x 6\n4 x 8\n4 x 10","fill":"own","lab":0,"front":false}"#, View::Solid),
+        "dct-top" => j("diceTower", "top", r#"{"theme":"none","n":2,"tray":60}"#, View::Solid),
+        "tkt-kind" => j("placeCard", "kind", r#"{"names":"Emma","to":1,"text":"","h":14}"#, View::Part(0)),
+        "tkt-shape" => j("placeCard", "shape", r#"{"names":"Emma","spot":"none"}"#, View::Part(0)),
+        "tkt-spot" => j("placeCard", "spot", r#"{"names":"Emma"}"#, View::Part(0)),
+        "tkt-form" => j("placeCard", "form", r#"{"kind":"glass","names":"Emma"}"#, View::Part(0)),
+        "wsp-kind" => j("windSpinner", "kind", r#"{"size":160,"n":4,"form":"heart"}"#, View::Solid),
+        "wsp-form" => j("windSpinner", "form", r#"{"kind":"bend","size":160,"n":3,"core":"same","ring":11,"link":6}"#, View::Part(0)),
+        "wsp-core" => j("windSpinner", "core", r#"{"kind":"bend","size":160,"n":2,"ring":11,"link":6}"#, View::Part(0)),
         "wnr-kind" => j("wineRack", "kind", r#"{"cols":2,"rows":2}"#, View::Solid),
         "pcal-kind" => j("perpCal", "kind", "{}", View::Solid),
         "osg-style" => j("oneSign", "style", r#"{"text":"ABC","h":70,"size":110,"bar":10,"side":8,"holes":"0"}"#, View::Part(0)),
