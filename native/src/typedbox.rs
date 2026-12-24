@@ -96,7 +96,7 @@ impl App {
             return;
         }
         // Textfeld offen, Befehlszeile, Ausklapp-Liste oder Dialog: die Tasten gehören dorthin
-        if self.draw_from().is_none() || ctx.egui_wants_keyboard_input() || egui::Popup::is_any_open(ctx) || ctx.memory(|m| m.top_modal_layer().is_some()) {
+        if self.draw_from().is_none() || self.pick.is_open() || ctx.egui_wants_keyboard_input() || egui::Popup::is_any_open(ctx) || ctx.memory(|m| m.top_modal_layer().is_some()) {
             return;
         }
         let (text, tab, shift, hot) = ctx.input_mut(|i| {

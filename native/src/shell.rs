@@ -42,17 +42,6 @@ pub(crate) const ICO_SNAP_GRID: &str = r#"<rect x="4" y="4" width="16" height="1
 pub(crate) type Board = &'static [(&'static str, Color32, &'static [&'static str])];
 const ORANGE: Color32 = theme::FLY_ORANGE;
 const PINK: Color32 = theme::FLY_PINK;
-const TEAL: Color32 = theme::FLY_TEAL;
-const GENERATORS: Board = &[
-    ("boxes", ORANGE, &["boxgen", "shapeBox", "foldBox", "birdhouse", "candyHolder", "shelf", "divider", "pegWall", "phoneStand", "coatRack", "tray", "coasters", "tierStand", "bookEnds", "wineRack", "penHolder", "cableHolder", "plantStand", "stool", "gardenHouse", "fireBasket"]),
-    ("deco", PINK, &["nameGen", "ornament", "family", "letterTopper", "wordTiles", "wordArt", "birth", "shadowBox", "layerOrnament", "slotOrnament", "standee", "slatWall", "ledSign", "oneSign", "letterStencil", "wallClock", "perpCal", "growthChart", "lamp", "teaLight", "gameBoard", "marbleRun", "gardenStake", "gateFill", "ringArt", "soundArt", "mandala", "puzzle", "keychain", "frame"]),
-    ("tech", TEAL, &["gear", "hinge", "joint", "metalPart", "tubeCut", "wingRibs", "scale", "vent", "holePatterns", "own", "qrCode", "label"]),
-];
-const EXTRAS: Board = &[
-    ("prep", ORANGE, &["nest", "panelPlan", "strips", "scrapCut", "traceShape", "surface", "shapeLib", "serial", "dimNames", "nodeGraph", "printCut", "photoScan", "samplePics", "fontTest"]),
-    ("ornate", ACCENT, &["texture", "surfPattern", "ridge", "moulding", "twistRod", "roundBar"]),
-    ("check", PINK, &["materialTest", "testCard", "plasmaTest", "squareCheck", "partTurn", "spindleWarm", "upkeep", "view3d", "stlExport"]),
-];
 pub(crate) const EDIT: Board = &[
     ("outline", ORANGE, &["offset", "fillet", "heal", "thickness", "dogbone", "centerFix"]),
     ("parts", PINK, &["drawLayers", "array", "copiesOnPath", "patternFill", "tiles", "seamSplit", "longBoard", "splitParts", "relief", "reliefMix", "keepOut"]),
@@ -275,8 +264,14 @@ impl App {
         let hist = Rect::from_min_max(pos2(x0, full.max.y - hist_h), pos2(x1, full.max.y));
         let canvas = Rect::from_min_max(pos2(x0, beds.max.y), pos2(x1, hist.min.y));
         let page = self.st.page;
+        if page != Page::Design {
+            self.pick.close();
+        }
         match page {
             Page::Design => {
+                // Auswahlfenster zuerst: Enter, Esc und Pfeile gehören ihm (picker.rs). Es lässt alles rundherum frei
+                let nav_btn = |dy: f32| Rect::from_min_size(pos2(nav.min.x + 7.0, nav.min.y + dy), Vec2::splat(38.0));
+                self.picker_window(ui.ctx(), canvas, [nav_btn(286.0), nav_btn(328.0)]);
                 // Maus über dem Knoten-Editor: seine Tasten (Strg+Z/D/F) gehen nicht an die Zeichnung
                 if !self.ex.ng.as_ref().is_some_and(|w| w.hovered) {
                     self.nudge_keys(ui.ctx());
@@ -517,11 +512,13 @@ impl App {
             });
         }
         sep(277.5);
-        for (dy, icon, fly, board) in [(286.0, "boxgen", "fly.generators", GENERATORS), (328.0, "extras", "fly.extras", EXTRAS)] {
-            let resp = theme::icon_button(ui, &mut self.icons, Look::Strip, at(dy), icon, 20.0, false, true, None);
+        // Generatoren und Extras: ein Fenster mit Suche und Bildern (picker.rs)
+        for (i, (dy, icon, fly)) in [(286.0, "boxgen", "fly.generators"), (328.0, "extras", "fly.extras")].into_iter().enumerate() {
+            let resp = theme::icon_button(ui, &mut self.icons, Look::Strip, at(dy), icon, 20.0, self.pick.board() == Some(i), true, None);
             theme::fly_tri(ui, resp.rect);
-            let resp = resp.on_hover_text(self.tx.t(fly));
-            egui::Popup::menu(&resp).align(RectAlign::RIGHT_START).gap(8.0).frame(fly_frame()).show(|ui| self.board(ui, board));
+            if resp.on_hover_text(self.tx.t(fly)).clicked() {
+                self.pick.toggle(i);
+            }
         }
         let h = r.height();
         for (dy, icon, tip) in [(172.0, "gcode", "rp.toMachineTip"), (130.0, "gcodeSave", "rp.saveGcodeTip"), (88.0, "simulate", "rp.simulateTip"), (46.0, "cost", "cost.tip")] {
@@ -596,7 +593,7 @@ impl App {
         }
     }
 
-    /// große Aufklapp-Tafel mit drei Spalten (Generatoren, Extras, Bearbeiten)
+    /// große Aufklapp-Tafel mit drei Spalten (Bearbeiten)
     pub(crate) fn board(&mut self, ui: &mut egui::Ui, cols: Board) {
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
@@ -626,6 +623,7 @@ impl App {
     }
 
     pub(crate) fn command(&mut self, name: &str) {
+        self.pick.used(name);
         if self.gens.has(name) {
             self.gens_around(true);
         }
@@ -1543,7 +1541,7 @@ impl App {
 
     fn keys(&mut self, ctx: &egui::Context) {
         // Textfeld hat den Fokus, eine Ausklapp-Liste ist offen (die schließt selbst mit Escape) oder das Text-Fenster
-        if ctx.egui_wants_keyboard_input() || egui::Popup::is_any_open(ctx) || self.text.is_open() || self.dt.typed.is_some() || self.safe_asking() {
+        if ctx.egui_wants_keyboard_input() || egui::Popup::is_any_open(ctx) || self.text.is_open() || self.dt.typed.is_some() || self.pick.is_open() || self.safe_asking() {
             return;
         }
         let mut todo: Vec<&str> = Vec::new();
@@ -1663,9 +1661,8 @@ mod tests {
         let mut names: Vec<&str> = crate::chrome::FILE_MENU.iter().map(|(n, _)| *n).collect();
         names.extend(crate::chrome::SELECT_MENU);
         names.extend(crate::chrome::EDIT_MENUS.iter().flat_map(|(_, _, l)| l.iter().copied()));
-        for board in [GENERATORS, EXTRAS, EDIT] {
-            names.extend(board.iter().flat_map(|(_, _, l)| l.iter().copied()));
-        }
+        names.extend(EDIT.iter().flat_map(|(_, _, l)| l.iter().copied()));
+        names.extend(crate::picker::entries().map(|e| e.2 .0));
         let grey: Vec<&str> = names.iter().copied().filter(|n| !command_works(&gens, n)).collect();
         assert!(names.len() > 60 && grey.is_empty(), "greyed out: {grey:?}");
     }
@@ -1673,11 +1670,9 @@ mod tests {
     #[test]
     fn every_toolbar_text_exists_in_every_language() {
         let mut keys: Vec<String> = Vec::new();
-        for board in [GENERATORS, EXTRAS, EDIT] {
-            for (grp, _, items) in board {
-                keys.push(format!("fly.grp.{grp}"));
-                keys.extend(items.iter().map(|n| format!("tip.cmd.{n}")));
-            }
+        for (grp, _, items) in EDIT {
+            keys.push(format!("fly.grp.{grp}"));
+            keys.extend(items.iter().map(|n| format!("tip.cmd.{n}")));
         }
         for n in ["line", "rect", "circle", "ellipse", "polygon", "star", "slot", "ring", "arc", "arcCenter", "pen", "node", "trim", "extend", "corner", "blend", "measure", "dim", "lineDim", "constrain", "select", "pan", "text"] {
             keys.push(format!("tip.tool.{n}"));

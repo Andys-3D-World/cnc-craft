@@ -100,7 +100,7 @@ pub fn fold_text(s: &str) -> String {
     s.to_lowercase().replace('ß', "ss").replace('ł', "l").nfd().filter(|c| !('\u{0300}'..='\u{036f}').contains(c)).collect()
 }
 
-fn word_start(name: &str, w: &str) -> bool {
+pub(crate) fn word_start(name: &str, w: &str) -> bool {
     let mut prev: Option<char> = None;
     for (i, c) in name.char_indices() {
         if name[i..].starts_with(w) && !prev.is_some_and(|p| p.is_ascii_lowercase() || p.is_ascii_digit()) {
@@ -174,7 +174,10 @@ impl App {
             let tip = self.tx.t(&format!("tip.cmd.{c}"));
             let (name, key) = label_of(&tip);
             let ok = self.a2_works(c);
-            all.push(Entry { act: c.to_string(), name, key, more: tip, ok });
+            // verwandte Wörter aus dem Auswahlfenster (picker.rs): „Barcode“ findet den QR-Code auch hier
+            let kw = format!("pick.kw.{c}");
+            let more = if self.tx.has_key(&kw) { format!("{tip} {}", self.tx.t(&kw)) } else { tip };
+            all.push(Entry { act: c.to_string(), name, key, more, ok });
         }
         for (act, k) in EXTRAS {
             let name = if act == "placeFree" { label_of(&self.tx.t(k)).0 } else { self.tx.t(k) };

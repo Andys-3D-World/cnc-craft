@@ -509,7 +509,7 @@ impl App {
     /// Pfeiltasten schieben die Auswahl. Läuft nach keyjog_poll: was dort zum Fahren genommen wurde, ist schon weg;
     /// Wiederholungen zählen nur für eine Taste, deren erstes Drücken hier ankam.
     pub(crate) fn nudge_keys(&mut self, ctx: &egui::Context) {
-        let blocked = ctx.egui_wants_keyboard_input() || ctx.text_edit_focused() || ctx.memory(|m| m.top_modal_layer().is_some()) || egui::Popup::is_any_open(ctx) || self.text.is_open() || self.dt.typed.is_some();
+        let blocked = ctx.egui_wants_keyboard_input() || ctx.text_edit_focused() || ctx.memory(|m| m.top_modal_layer().is_some()) || egui::Popup::is_any_open(ctx) || self.text.is_open() || self.pick.is_open() || self.dt.typed.is_some();
         let (down, focused) = ctx.input(|i| (i.pointer.any_down(), i.viewport().focused != Some(false)));
         if blocked || down || !focused || self.st.drag != Drag::None {
             self.dt.grip.keys.clear();

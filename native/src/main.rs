@@ -323,6 +323,8 @@ mod onionskin;
 #[path = "../../core/src/pathops.rs"]
 #[allow(dead_code)]
 mod pathops;
+mod picker;
+mod pickpics;
 #[path = "../../core/src/plasmagcode.rs"]
 #[allow(dead_code)]
 mod plasmagcode;
@@ -1403,6 +1405,8 @@ struct App {
     con: contool::ConState,
     /// Befehlssuche, Befehlszeile, Duplizieren, Rechtsklick, Startseite, Thema (a2.rs)
     a2: a2::A2,
+    /// Auswahlfenster für Generatoren und Extras (picker.rs)
+    pick: picker::Picker,
     /// Fenster „Projekt einfügen“ (insertproj.rs)
     ins_ask: Option<insertproj::Ask>,
     lbrn: lbrnopen::Reading,
@@ -1520,6 +1524,7 @@ impl App {
             gd: guides::State::default(),
             con: contool::ConState::default(),
             a2: a2::A2::new(),
+            pick: Default::default(),
             ins_ask: None,
             lbrn: Default::default(),
             ex: extras::ExWin::default(),

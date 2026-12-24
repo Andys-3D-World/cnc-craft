@@ -9,6 +9,8 @@ use std::collections::HashMap;
 
 /// Fenster mit eigener Kennung → Seite
 const WINDOWS: &[(&str, &str)] = &[
+    ("picker-gens", "generators"),
+    ("picker-tools", "screen"),
     // Entwerfen
     ("nat-export", "files"),
     ("insert-project", "files"),

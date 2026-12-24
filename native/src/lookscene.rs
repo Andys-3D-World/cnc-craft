@@ -4,6 +4,7 @@
 //!
 //! Die Datei ist eine Liste von Schritten, je einer dieser Schlüssel:
 //!  - `{"mode": "laser"}`                Maschinen-Art des Betts
+//!  - `{"size": [980, 600]}`             Größe des Fensters
 //!  - `{"tool": "add_shapes", "args": …}` ein Werkzeug aus mcptools.rs (nur Entwurf)
 //!  - `{"gen": "gear", "set": …, "w": 110, "x": 25, "y": 95}`  Generator aufs Bett, Breite und linke untere Ecke in mm
 //!  - `{"open": "boxgen", "set": …, "view3d": true, "opened": true, "explode": 0.4, "mat": "oak"}`  Fenster eines Generators,
@@ -16,7 +17,9 @@
 //!    `{"photoLines": "bild.png", "set": {"kind": "single", "w": 120}, "insert": true}` Foto als Linien,
 //!    `{"lathe": 0.7}` (3D, Stelle 0 … 1; mit `"flat": true` in 2D, `"down": 300` gerollt), `{"latheLib": "l5"}` (Bibliothek Drehbank, Werkzeug; "" = „Gängige Werkzeuge“), `{"menu": "edit"}`, `{"manual": "boxkit", "scroll": 400}` (Seite des Handbuchs), `{"window": "cost"}` oder
 //!    `"jobcheck"`,
-//!    `{"none": true}` (nichts ausgewählt)
+//!    `{"none": true}` (nichts ausgewählt),
+//!    `{"picker": "gens", "query": "bar", "group": "names", "cur": 1, "prefs": {"fav": ["gear"]}}` Auswahlfenster (picker.rs; "tools" = Extras,
+//!    Gruppe auch "fav" oder "recent")
 //!  - `{"byLaser": [2, 3], "step": 2, "panel": [1, 1], "sim": true}` Fräsen + Laser: Formen für den Laser, gezeigter Schritt,
 //!    Reiter rechts (Seite, Unter-Reiter), Simulation
 //!  - `{"panel": [2, 2], "scroll": 900}` nur der Reiter rechts, 900 nach unten gerollt
@@ -111,6 +114,10 @@ impl App {
             }
             self.st.page = crate::shell::Page::Setup;
             self.setup.look_wiring(w);
+        } else if let (Some(w), Some(h)) = (s["size"][0].as_f64(), s["size"][1].as_f64()) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(w as f32, h as f32)));
+        } else if s["picker"].is_string() {
+            self.pick.look(s);
         } else if text("window") == Some("cost") {
             self.cost_open();
         } else if text("window") == Some("jobcheck") {
