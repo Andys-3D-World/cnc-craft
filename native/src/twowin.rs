@@ -500,15 +500,7 @@ impl App {
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
             .show(ctx, |ui| {
                 ui.label(crate::texts::plain(&text));
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    let c = ui.add(egui::Button::new(egui::RichText::new(self.tx.t("dlg.cancel")).strong()).fill(theme::ACCENT));
-                    if first {
-                        c.request_focus();
-                    }
-                    cancel = c.clicked();
-                    ok = ui.button(self.tx.t("two.ask.ok")).clicked();
-                });
+                (cancel, ok) = crate::pagelook::footer_ask(ui, &self.tx.t("dlg.cancel"), &self.tx.t("two.ask.ok"), first);
             });
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             cancel = true;
@@ -601,10 +593,10 @@ impl App {
         let (tools, active) = { let a = Ask::of(self); (a.lib, a.active) };
         crate::theme::window(tx.t("two.title")).id(egui::Id::unique("two-sided-panel")).open(&mut open).collapsible(false).default_width(360.0).show(ctx, |ui| {
             let c = &mut d.cur;
-            changed |= ui.checkbox(&mut c.on, tx.t("two.on")).changed();
+            changed |= crate::controls::check(ui, &mut c.on, tx.t("two.on")).changed();
             ui.horizontal(|ui| {
                 ui.label(tx.t("two.flip"));
-                egui::ComboBox::from_id_salt("two-flip").selected_text(turn_name(tx, c)).show_ui(ui, |ui| {
+                crate::controls::combo("two-flip").selected_text(turn_name(tx, c)).show_ui(ui, |ui| {
                     for (k, key) in [("lr", "two.turnLr"), ("fb", "two.turnFb")] {
                         if ui.selectable_label(c.flip == k, tx.t(key)).clicked() && c.flip != k {
                             c.flip = k.into();
@@ -614,7 +606,7 @@ impl App {
                 });
             });
             ui.label(egui::RichText::new(tx.t(if c.flip == "lr" { "two.flipNote.lr" } else { "two.flipNote.fb" })).color(MUTED).small());
-            ui.label(egui::RichText::new(tx.t("two.stock")).strong());
+            crate::theme::section(ui, &tx.t("two.stock"));
             let num = |ui: &mut egui::Ui, v: &mut f64, key: &str, step: f64| -> bool {
                 match crate::reliefwin::num_row(ui, &tx.t(key), "", *v, step, "") {
                     Some(n) if n.is_finite() => {
@@ -635,7 +627,7 @@ impl App {
             ui.horizontal(|ui| {
                 ui.label(tx.t("two.zRef"));
                 let name = |k: &str| tx.t(if k == "top" { "two.zRef.top" } else { "two.zRef.spoil" });
-                egui::ComboBox::from_id_salt("two-zref").selected_text(name(&c.z_ref)).show_ui(ui, |ui| {
+                crate::controls::combo("two-zref").selected_text(name(&c.z_ref)).show_ui(ui, |ui| {
                     for k in ["spoil", "top"] {
                         if ui.selectable_label(c.z_ref == k, name(k)).clicked() && c.z_ref != k {
                             c.z_ref = k.into();
@@ -646,8 +638,8 @@ impl App {
             });
             let t = crate::jsmath::js_num(c.thickness);
             ui.label(egui::RichText::new(tx.tv(if c.z_ref == "spoil" { "two.zNote.spoil" } else { "two.zNote.top" }, &[("t", t)])).color(MUTED).small());
-            ui.label(egui::RichText::new(tx.t("two.pins")).strong());
-            changed |= ui.checkbox(&mut c.pins_on, tx.t("two.pinsOn")).changed();
+            crate::theme::section(ui, &tx.t("two.pins"));
+            changed |= crate::controls::check(ui, &mut c.pins_on, tx.t("two.pinsOn")).changed();
             changed |= num(ui, &mut c.pin_dia, "two.pinDia", 0.5);
             changed |= num(ui, &mut c.pin_depth, "two.pinDepth", 0.5);
             ui.horizontal(|ui| {
@@ -660,7 +652,7 @@ impl App {
                     format!("{} (Ø {})", t["name"].as_str().unwrap_or(""), crate::jsmath::js_num(cut))
                 };
                 let cur_name = c.pin_tool_id.as_ref().and_then(|id| tools.iter().find(|t| t["id"].as_str() == Some(id))).map(label).unwrap_or_else(|| std_name.clone());
-                egui::ComboBox::from_id_salt("two-ptool").selected_text(cur_name).width(200.0).show_ui(ui, |ui| {
+                crate::controls::combo("two-ptool").selected_text(cur_name).width(200.0).show_ui(ui, |ui| {
                     if ui.selectable_label(c.pin_tool_id.is_none(), std_name.clone()).clicked() && c.pin_tool_id.is_some() {
                         c.pin_tool_id = None;
                         changed = true;
@@ -703,14 +695,9 @@ impl App {
             }
             ui.separator();
             ui.label(egui::RichText::new(&d.info).color(MUTED).small());
-            ui.horizontal(|ui| {
-                if ui.button(egui::RichText::new(format!("✔ {}", tx.t("two.apply"))).strong()).clicked() {
-                    ok = true;
-                }
-                if ui.button(tx.t("dlg.cancel")).clicked() {
-                    close = true;
-                }
-            });
+            let (c, k) = crate::pagelook::footer(ui, &tx.t("dlg.cancel"), &format!("✓ {}", tx.t("two.apply")), true, |_| {});
+            close |= c;
+            ok |= k;
         });
         let ask = if changed || fit || auto || add || del.is_some() || ok { Some(Ask::of(self)) } else { None };
         if let Some(ask) = &ask {

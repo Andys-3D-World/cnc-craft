@@ -532,19 +532,14 @@ impl App {
         }
         if self.pins.confirm {
             let mut close = false;
-            egui::Modal::new(egui::Id::unique("pin-test-confirm")).show(&ctx, |ui| {
+            crate::theme::modal("pin-test-confirm").show(&ctx, |ui| {
                 ui.set_max_width(440.0);
                 ui.add(egui::Label::new(self.tx.t("pin.testConfirm")).wrap());
-                ui.add_space(10.0);
-                ui.horizontal(|ui| {
-                    if ui.button(self.tx.t("dlg.cancel")).clicked() {
-                        close = true;
-                    }
-                    if ui.button(RichText::new(self.tx.t("nat.ok")).strong()).clicked() {
-                        close = true;
-                        self.pin_test_go(&ctx);
-                    }
-                });
+                let (no, yes) = crate::pagelook::footer(ui, &self.tx.t("dlg.cancel"), &self.tx.t("nat.ok"), true, |_| {});
+                close = no || yes;
+                if yes {
+                    self.pin_test_go(&ctx);
+                }
             });
             if close {
                 self.pins.confirm = false;

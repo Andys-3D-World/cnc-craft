@@ -1029,7 +1029,7 @@ impl App {
                 let r = Rect::from_min_size(pos2(x, y), vec2(110.0, 24.0));
                 let mut on = o.corner_chamfer;
                 let resp = ui
-                    .scope_builder(UiBuilder::new().max_rect(r), |ui| ui.checkbox(&mut on, self.tx.t("corner.chamferShort")))
+                    .scope_builder(UiBuilder::new().max_rect(r), |ui| crate::controls::check(ui, &mut on, self.tx.t("corner.chamferShort")))
                     .inner
                     .on_hover_text(self.tx.t("tip.cornerChamfer"));
                 if resp.changed() {
@@ -1050,7 +1050,7 @@ impl App {
                 let cur = o.con_kind.clone();
                 let mut pick = cur.clone();
                 ui.scope_builder(UiBuilder::new().max_rect(r), |ui| {
-                    egui::ComboBox::from_id_salt("con-kind")
+                    crate::controls::combo("con-kind")
                         .selected_text(self.tx.t(&format!("con.k.{cur}")))
                         .width(160.0)
                         .show_ui(ui, |ui| {

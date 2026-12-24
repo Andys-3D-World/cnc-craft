@@ -97,10 +97,7 @@ pub const BTN_H: f32 = 30.0;
 
 /// Rückfrage wie .dlg-box der App: 18 px Rand, `width` samt Rand, dahinter abgedunkelt
 pub fn modal<R>(ctx: &egui::Context, id: &str, width: f32, body: impl FnOnce(&mut egui::Ui) -> R) -> R {
-    let frame = egui::Frame::new().fill(BG_PANEL).stroke(Stroke::new(1.0, BORDER)).corner_radius(12).inner_margin(18);
-    egui::Modal::new(egui::Id::unique(("look-modal", id)))
-        .frame(frame)
-        .backdrop_color(Color32::from_black_alpha(153))
+    theme::modal(("look-modal", id))
         .show(ctx, |ui| {
             ui.set_width(width - 38.0);
             body(ui)
@@ -131,14 +128,17 @@ pub fn button_w(ui: &mut egui::Ui, text: &str, tone: Tone, enabled: bool, min_w:
     };
     let fg = if primary {
         let (n, h) = if tone == Tone::DangerFill { (Color32::from_rgb(0xc0, 0x39, 0x2b), Color32::from_rgb(0xd3, 0x45, 0x36)) } else { (ACCENT, ACCENT_HOVER) };
-        p.rect_filled(r, 8, if hover { h } else { n }.gamma_multiply(a));
+        p.rect_filled(r, 7, if hover { h } else { n }.gamma_multiply(a));
         Color32::WHITE
     } else {
-        p.rect_filled(r, 8, if hover { BG_INPUT } else if enabled { BG_PANEL2 } else { BG_PANEL2.gamma_multiply(0.5) });
+        p.rect_filled(r, 7, if hover { theme::RAISED } else if enabled { BG_PANEL2 } else { BG_PANEL2.gamma_multiply(0.5) });
         let edge = edge_col.filter(|_| tone == Tone::Danger).unwrap_or(if hover { ACCENT } else { BORDER });
-        p.rect_stroke(r, 8, Stroke::new(1.0, edge.gamma_multiply(a)), StrokeKind::Inside);
+        p.rect_stroke(r, 7, Stroke::new(1.0, edge.gamma_multiply(a)), StrokeKind::Inside);
         edge_col.unwrap_or(TEXT)
     };
+    if resp.has_focus() {
+        p.rect_stroke(r.expand(2.0), 9, Stroke::new(1.5, ACCENT_HOVER), StrokeKind::Outside);
+    }
     g.paint_center(ui.ctx(), p, r, fg.gamma_multiply(a));
     resp
 }
@@ -212,18 +212,46 @@ pub fn choice_grid(ui: &mut egui::Ui, icons: &mut crate::icons::Icons, items: &[
 /// Fußleiste eines Fensters: Trennlinie, `cancel` links (leer = keiner), Hauptknopf `ok` rechts in Akzentfarbe
 /// (leer = keiner). `extra` kommt links neben den Hauptknopf (weitere Knöpfe). Antwort: (Abbrechen, Hauptknopf)
 pub fn footer(ui: &mut egui::Ui, cancel: &str, ok: &str, ok_enabled: bool, extra: impl FnOnce(&mut egui::Ui)) -> (bool, bool) {
+    footer_full(ui, cancel, ok, Tone::Primary, ok_enabled, |_| {}, extra)
+}
+/// dasselbe mit einem Hauptknopf in anderer Farbe (rot = löscht oder schaltet etwas Gefährliches ein)
+pub fn footer_tone(ui: &mut egui::Ui, cancel: &str, ok: &str, tone: Tone, ok_enabled: bool, extra: impl FnOnce(&mut egui::Ui)) -> (bool, bool) {
+    footer_full(ui, cancel, ok, tone, ok_enabled, |_| {}, extra)
+}
+/// Höhe der Fußleiste samt Trennlinie
+pub const FOOT_H: f32 = 20.0 + BTN_H;
+/// Rückfrage, bevor die Maschine etwas tut: „Abbrechen“ ist hervorgehoben und beim Öffnen vorgewählt (Enter bricht ab)
+pub fn footer_ask(ui: &mut egui::Ui, cancel: &str, ok: &str, first: bool) -> (bool, bool) {
+    foot_line(ui);
+    ui.horizontal(|ui| {
+        let c = button_w(ui, cancel, Tone::Primary, true, 130.0);
+        if first {
+            c.request_focus();
+        }
+        let o = ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| button_w(ui, ok, Tone::Plain, true, 130.0).clicked()).inner;
+        (c.clicked(), o)
+    })
+    .inner
+}
+/// Trennlinie über der Fußleiste
+fn foot_line(ui: &mut egui::Ui) {
     ui.add_space(10.0);
     let r = ui.available_rect_before_wrap();
     ui.painter().hline(r.x_range(), r.min.y, Stroke::new(1.0, theme::BORDER_SUBTLE));
     ui.add_space(10.0);
+}
+/// alles: `left` kommt neben Abbrechen, `extra` neben den Hauptknopf
+pub fn footer_full(ui: &mut egui::Ui, cancel: &str, ok: &str, tone: Tone, ok_enabled: bool, left: impl FnOnce(&mut egui::Ui), extra: impl FnOnce(&mut egui::Ui)) -> (bool, bool) {
+    foot_line(ui);
     let (mut c, mut o) = (false, false);
     ui.horizontal(|ui| {
         if !cancel.is_empty() {
             c = button_w(ui, cancel, Tone::Plain, true, 100.0).clicked();
         }
+        left(ui);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if !ok.is_empty() {
-                o = button_w(ui, ok, Tone::Primary, ok_enabled, 140.0).clicked();
+                o = button_w(ui, ok, tone, ok_enabled, 130.0).clicked();
             }
             extra(ui);
         });
@@ -465,27 +493,7 @@ pub fn set_row<R>(ui: &mut egui::Ui, label: &str, hint: &str, ctrl_w: f32, add: 
 
 /// Schalter an/aus (statt Häkchen): Akzent mit Knopf rechts = an
 pub fn toggle(ui: &mut egui::Ui, on: &mut bool) -> Response {
-    let (rect, mut resp) = ui.allocate_exact_size(vec2(34.0, 19.0), Sense::click());
-    if resp.clicked() {
-        *on = !*on;
-        resp.mark_changed();
-    }
-    let v = *on;
-    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, v, ""));
-    let t = ui.ctx().animate_bool(resp.id, *on);
-    let rad = rect.height() / 2.0;
-    let off = Color32::from_white_alpha(if resp.hovered() { 52 } else { 38 });
-    let track = if t <= 0.0 { off } else if t >= 1.0 { ACCENT } else { off.lerp_to_gamma(ACCENT, t) };
-    let p = ui.painter();
-    p.rect_filled(rect, rad, track);
-    let cx = egui::lerp((rect.left() + rad)..=(rect.right() - rad), t);
-    let c = pos2(cx, rect.center().y);
-    p.circle_filled(c + vec2(0.0, 1.0), rad - 2.5, Color32::from_black_alpha(50));
-    p.circle_filled(c, rad - 2.5, Color32::WHITE);
-    if resp.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-    }
-    resp
+    crate::controls::check(ui, on, "")
 }
 
 /// Inhalt an eine Stelle setzen, die von seiner eigenen Größe abhängt (rechtsbündig, senkrecht mittig …): die Größe wird
@@ -550,9 +558,9 @@ pub fn option_box(ui: &mut egui::Ui, on: bool, enabled: bool, round: bool, text:
                 ui.add_enabled_ui(enabled, |ui| {
                     let mut v = on;
                     if round {
-                        let _ = ui.radio(v, "");
+                        let _ = crate::controls::radio(ui, v, "");
                     } else {
-                        let _ = ui.checkbox(&mut v, "");
+                        let _ = crate::controls::check(ui, &mut v, "");
                     }
                 });
                 ui.vertical(|ui| {
@@ -792,6 +800,12 @@ impl App {
         static ONCE: std::sync::Once = std::sync::Once::new();
         if ctx.input(|i| i.time) > wait {
             ONCE.call_once(|| {
+                let room = crate::theme::room(ctx).expand(1.0);
+                for r in ctx.memory(|m| m.layer_ids().filter(|l| l.order == egui::Order::Middle && m.areas().is_visible(l)).filter_map(|l| m.area_rect(l.id)).collect::<Vec<_>>()) {
+                    if !room.contains_rect(r) {
+                        eprintln!("too big: {:.0} x {:.0} in {:.0} x {:.0}", r.width(), r.height(), room.width(), room.height());
+                    }
+                }
                 for t in missing_glyphs(ctx) {
                     eprintln!("no glyph: {t}");
                 }

@@ -185,9 +185,9 @@ impl PanelWin {
     fn ui(&mut self, ctx: &egui::Context, tx: &Texts, bed: [f64; 2], n_sel: usize, cur: &str) -> Act {
         self.step(ctx);
         let (mut open, mut act) = (true, Act::None);
-        let room = ctx.content_rect().size();
+        let room = crate::theme::room(ctx).size();
         let h = (room.y - 190.0).clamp(300.0, 780.0);
-        let right = (room.x - LEFT - 90.0).clamp(380.0, 900.0);
+        let right = (room.x - LEFT - 90.0).clamp(330.0, 900.0);
         theme::window(tx.t("pnl.title")).id(egui::Id::unique("panel-plan")).open(&mut open).resizable(false).collapsible(false).show(ctx, |ui| {
             let mut hot = None;
             ui.horizontal_top(|ui| {
@@ -273,7 +273,7 @@ impl PanelWin {
                     ui.add_sized([44.0, form::FIELD_H], crate::calcnum::dv(egui::DragValue::new(&mut p.n)).range(0..=pl::MAX_ITEMS).speed(0.1));
                     let grains = [(Grain::Any, "any"), (Grain::Along, "along"), (Grain::Across, "across")];
                     let now = grains.iter().find(|g| g.0 == p.grain).map_or("any", |g| g.1);
-                    egui::ComboBox::from_id_salt(("pnl-grain", i)).width(74.0).selected_text(tx.t(&format!("pnl.g.{now}"))).show_ui(ui, |ui| {
+                    crate::controls::combo(("pnl-grain", i)).width(74.0).selected_text(tx.t(&format!("pnl.g.{now}"))).show_ui(ui, |ui| {
                         for (g, k) in grains {
                             ui.selectable_value(&mut p.grain, g, tx.t(&format!("pnl.g.{k}"))).on_hover_text(tx.t(&format!("pnl.{}.{k}Tip", if shear && g != Grain::Any { "r" } else { "g" })));
                         }
@@ -341,7 +341,7 @@ impl PanelWin {
                 b.n = b.n.max(least);
                 ui.add_sized([70.0, form::FIELD_H], crate::calcnum::dv(egui::DragValue::new(&mut b.n)).range(least..=999).speed(0.1).custom_formatter(move |v, _| if v < 0.5 { any.clone() } else { format!("{v:.0}") })).on_hover_text(tx.t("pnl.anyTip"));
                 ui.add_enabled_ui(!b.rest, |ui| ui.add_sized([58.0, form::FIELD_H], crate::calcnum::dv(egui::DragValue::new(&mut b.price)).range(0.0..=1e6).speed(0.5).max_decimals(2).min_decimals(0)).on_hover_text(tx.t("pnl.priceTip")));
-                ui.checkbox(&mut b.rest, "").on_hover_text(tx.t("pnl.restTip"));
+                crate::controls::check(ui, &mut b.rest, "").on_hover_text(tx.t("pnl.restTip"));
                 if ui.button("×").on_hover_text(tx.t("pnl.del")).clicked() {
                     gone = Some(i);
                 }
@@ -438,7 +438,7 @@ impl PanelWin {
                 crate::pagelook::chip(ui, &v, ACCENT, false, false);
             }
             if inp.opts.through() {
-                ui.checkbox(&mut self.cuts, tx.t("pnl.showCuts"));
+                crate::controls::check(ui, &mut self.cuts, tx.t("pnl.showCuts"));
             }
         });
         if !p.missing.is_empty() {
@@ -508,7 +508,7 @@ impl PanelWin {
             ui.set_width(380.0);
             ui.label(RichText::new(tx.t("pnl.labelForm")).color(TEXT));
             for (i, l) in LABELS.iter().enumerate() {
-                ui.radio_value(&mut k, i, tx.tv(&format!("pnl.lb.{}", if l.key == "paper" { "paper" } else { "sheet" }), &[("size", format!("{} {}", size(l.w, l.h), unitfld::unit())), ("n", (l.cols * l.rows).to_string()), ("page", if l.key.starts_with("us") { "Letter" } else { "A4" }.into())]));
+                crate::controls::radio_value(ui, &mut k, i, tx.tv(&format!("pnl.lb.{}", if l.key == "paper" { "paper" } else { "sheet" }), &[("size", format!("{} {}", size(l.w, l.h), unitfld::unit())), ("n", (l.cols * l.rows).to_string()), ("page", if l.key.starts_with("us") { "Letter" } else { "A4" }.into())]));
             }
             ui.add_space(6.0);
             let most = LABELS[k].cols * LABELS[k].rows - 1;
@@ -580,7 +580,7 @@ fn edges(ui: &mut egui::Ui, tx: &Texts, e: &mut [bool; 4]) {
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tx.t("pnl.edgesTip"));
     egui::Popup::menu(&resp).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
         for (v, k) in e.iter_mut().zip(["front", "back", "left", "right"]) {
-            ui.checkbox(v, tx.t(&format!("pnl.e.{k}")));
+            crate::controls::check(ui, v, tx.t(&format!("pnl.e.{k}")));
         }
         ui.separator();
         ui.horizontal(|ui| {

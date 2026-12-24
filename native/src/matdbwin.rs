@@ -503,7 +503,7 @@ impl App {
                             let tid = text(p, "toolId").to_string();
                             let shown = tools.iter().position(|t| id_of(t) == tid).map(|i| tool_label(&tools, i, inch)).unwrap_or_else(|| "–".into());
                             let mut pick: Option<String> = None;
-                            egui::ComboBox::from_id_salt(format!("matdb-pt-{pid}")).width(140.0).selected_text(shown).show_ui(ui, |ui| {
+                            crate::controls::combo(format!("matdb-pt-{pid}")).width(140.0).selected_text(shown).show_ui(ui, |ui| {
                                 if ui.selectable_label(tid.is_empty(), "–").clicked() && !tid.is_empty() {
                                     pick = Some(String::new());
                                 }
@@ -589,19 +589,14 @@ impl App {
                 if let Some(m) = &w.msg {
                     ui.label(RichText::new(m).color(theme::DANGER));
                 }
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    let wm = 44.0 + ui.painter().layout_no_wrap(tx.t("matdb.add"), theme::font(9.9, W::Regular), TEXT).size().x;
-                    if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(wm, 28.0)), Some("plus"), &tx.t("matdb.add"), true).clicked() {
-                        acts.push(Act::AddMat);
-                    }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let wc = 30.0 + ui.painter().layout_no_wrap(tx.t("dlg.close"), theme::font(9.9, W::Regular), TEXT).size().x;
-                        if theme::text_button(ui, &mut self.icons, Btn::Primary, Slot::Flow(vec2(wc, 28.0)), None, &tx.t("dlg.close"), true).clicked() {
-                            w.open = false;
-                        }
-                    });
-                });
+                let mut add = false;
+                let shut = crate::pagelook::footer(ui, &tx.t("dlg.close"), "", false, |ui| add = ui.button(format!("+ {}", tx.t("matdb.add"))).clicked()).0;
+                if add {
+                    acts.push(Act::AddMat);
+                }
+                if shut {
+                    w.open = false;
+                }
             });
         if !open {
             w.open = false;
@@ -610,20 +605,15 @@ impl App {
         let mut del: Option<(bool, String)> = None;
         if let Some((is_mat, id, msg)) = w.ask.clone() {
             let mut close = false;
-            egui::Modal::new(egui::Id::unique("nat-matdb-del")).show(ctx, |ui| {
+            crate::theme::modal("nat-matdb-del").show(ctx, |ui| {
                 ui.set_max_width(380.0);
                 ui.add(egui::Label::new(msg).wrap());
-                ui.add_space(10.0);
-                ui.horizontal(|ui| {
-                    if ui.button(tx.t("dlg.cancel")).clicked() {
-                        close = true;
-                    }
-                    let lbl = tx.t(if is_mat { "matdb.delTip" } else { "mprof.delTip" });
-                    if ui.add(egui::Button::new(RichText::new(lbl).color(theme::DANGER))).clicked() {
-                        del = Some((is_mat, id.clone()));
-                        close = true;
-                    }
-                });
+                let lbl = tx.t(if is_mat { "matdb.delTip" } else { "mprof.delTip" });
+                let (no, yes) = crate::pagelook::footer_tone(ui, &tx.t("dlg.cancel"), &lbl, crate::pagelook::Tone::Danger, true, |_| {});
+                if yes {
+                    del = Some((is_mat, id.clone()));
+                }
+                close = no || yes;
             });
             if close {
                 w.ask = None;

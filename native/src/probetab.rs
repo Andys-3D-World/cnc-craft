@@ -11,7 +11,7 @@ use crate::jsmath::{js_num, to_fixed};
 use crate::probeio::{self, CamIn, LimitHere, Pio, ProbeSet, Sides, XySet, LIFT_MAX, PROBE_KEY, XY_KEY};
 use crate::texts::Texts;
 use crate::theme::{self, Btn, Slot, W};
-use crate::theme::{ACCENT, BG_INPUT, BORDER, DANGER, MUTED, SUCCESS, TEXT, WARNING};
+use crate::theme::{BG_INPUT, BORDER, DANGER, MUTED, SUCCESS, TEXT, WARNING};
 use crate::App;
 use eframe::egui::{self, vec2, Align2, Color32, RichText, Sense, Stroke, StrokeKind};
 use serde_json::{json, Value};
@@ -557,33 +557,28 @@ impl App {
     fn probe_dialogs(&mut self, ctx: &egui::Context) {
         if let Some((text, act)) = self.probe.confirm.clone() {
             let mut close = false;
-            egui::Modal::new(egui::Id::unique("probe-confirm")).show(ctx, |ui| {
+            crate::theme::modal("probe-confirm").show(ctx, |ui| {
                 ui.set_max_width(420.0);
                 ui.add(egui::Label::new(text).wrap());
-                ui.add_space(10.0);
-                ui.horizontal(|ui| {
-                    if ui.button(self.tx.t("dlg.cancel")).clicked() {
-                        close = true;
-                    }
-                    // „Höhenkarte löschen“ und „Aus den Nachbarn berechnen“ fahren nichts
-                    let label = match act {
-                        Act::MapClear => "hm.clear",
-                        Act::MapFill => "hm.fill",
-                        _ => "rp.start",
-                    };
-                    if ui.button(RichText::new(self.tx.t(label)).strong()).clicked() {
-                        close = true;
-                        match act {
-                            Act::MapClear => self.hmap_store(None, false),
-                            Act::MapFill => {
-                                if let (Some(m), on) = crate::hmap::load(&crate::settings::Settings::load()) {
-                                    self.hmap_store(Some(&m.filled()), on);
-                                }
+                // „Höhenkarte löschen“ und „Aus den Nachbarn berechnen“ fahren nichts
+                let (label, tone) = match act {
+                    Act::MapClear => ("hm.clear", crate::pagelook::Tone::Danger),
+                    Act::MapFill => ("hm.fill", crate::pagelook::Tone::Primary),
+                    _ => ("rp.start", crate::pagelook::Tone::Primary),
+                };
+                let (no, yes) = crate::pagelook::footer_tone(ui, &self.tx.t("dlg.cancel"), &self.tx.t(label), tone, true, |_| {});
+                close = no || yes;
+                if yes {
+                    match act {
+                        Act::MapClear => self.hmap_store(None, false),
+                        Act::MapFill => {
+                            if let (Some(m), on) = crate::hmap::load(&crate::settings::Settings::load()) {
+                                self.hmap_store(Some(&m.filled()), on);
                             }
-                            _ => self.probe_begin(act.clone(), ctx),
                         }
+                        _ => self.probe_begin(act.clone(), ctx),
                     }
-                });
+                }
             });
             if close {
                 self.probe.confirm = None;
@@ -1283,19 +1278,19 @@ impl App {
         let (mut close, mut ok) = (false, false);
         let mm = |v: f64| to_fixed(if v == 0.0 { 0.0 } else { v }, 3);
         let signed = |v: f64| if v > 0.0 { format!("+{}", mm(v)) } else { mm(v) };
-        egui::Modal::new(egui::Id::unique("camz-dialog")).show(ctx, |ui| {
+        crate::theme::modal("camz-dialog").show(ctx, |ui| {
             ui.set_max_width(440.0);
-            ui.label(RichText::new(self.tx.t("camz.set")).font(theme::font(12.0, W::Bold)).color(TEXT));
+            crate::controls::heading(ui, &self.tx.t("camz.set"));
             ui.add(egui::Label::new(self.tx.tv("camz.dlg.intro", &[("wcs", wcs.clone())])).wrap());
             if !problem.is_empty() {
                 ui.add(egui::Label::new(RichText::new(format!("⚠ {}", self.tx.t(&format!("camz.warn.{problem}")))).color(WARNING)).wrap());
             }
             if let (Some(ox), Some(oy), Some(p)) = (ox, oy, &plan) {
                 ui.add_space(6.0);
-                ui.radio_value(&mut self.probe.cam_drive, false, RichText::new(self.tx.t("camz.dlg.stay")).strong());
+                crate::controls::radio_value(ui, &mut self.probe.cam_drive, false, RichText::new(self.tx.t("camz.dlg.stay")).strong());
                 small(ui, format!("{}\n{}", self.tx.t("camz.dlg.stayHint"), crate::cameraoffset::zero_at_crosshair_command(ox, oy)), MUTED);
                 ui.add_enabled_ui(can_drive, |ui| {
-                    ui.radio_value(&mut self.probe.cam_drive, true, RichText::new(self.tx.t("camz.dlg.drive")).strong());
+                    crate::controls::radio_value(ui, &mut self.probe.cam_drive, true, RichText::new(self.tx.t("camz.dlg.drive")).strong());
                 });
                 let lift = p["lift"].as_f64().unwrap_or(0.0);
                 let lift_t = if lift > 0.0 { self.tx.tv("camz.dlg.lift", &[("lift", mm(lift))]) } else { self.tx.t("camz.dlg.noLift") };
@@ -1308,18 +1303,8 @@ impl App {
                     small(ui, self.tx.t("camz.dlg.outside"), WARNING);
                 }
             }
-            ui.add_space(10.0);
-            ui.horizontal(|ui| {
-                if ui.button(self.tx.t("camz.cancel")).clicked() {
-                    close = true;
-                }
-                if plan.is_some() {
-                    let t = self.tx.t(if self.probe.cam_drive { "camz.dlg.okDrive" } else { "camz.dlg.okStay" });
-                    if ui.button(RichText::new(t).strong().color(ACCENT)).clicked() {
-                        ok = true;
-                    }
-                }
-            });
+            let t = if plan.is_none() { String::new() } else { self.tx.t(if self.probe.cam_drive { "camz.dlg.okDrive" } else { "camz.dlg.okStay" }) };
+            (close, ok) = crate::pagelook::footer(ui, &self.tx.t("camz.cancel"), &t, true, |_| {});
         });
         if !(close || ok) {
             return;

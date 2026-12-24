@@ -328,7 +328,7 @@ impl Presets {
         let k = self.open?;
         let mut made = None;
         let mut close = false;
-        egui::Modal::new(egui::Id::unique(("lib-presets", k.id()))).show(ctx, |ui| {
+        crate::theme::modal(("lib-presets", k.id())).show(ctx, |ui| {
             ui.set_width(620.0);
             let (title, desc, hint) = if k == Kind::Laser { ("llib.pre.title", "llib.pre.desc", "llib.pre.hint") } else { ("ppre.title", "ppre.desc", "ppre.hint") };
             ui.horizontal(|ui| {
@@ -348,7 +348,7 @@ impl Presets {
                 ui.horizontal(|ui| {
                     ui.label(tx.t("llib.pre.kind"));
                     let before = self.kind.clone();
-                    egui::ComboBox::from_id_salt("lpre-kind").selected_text(tx.t(&format!("llib.pre.kind.{}", self.kind))).show_ui(ui, |ui| {
+                    crate::controls::combo("lpre-kind").selected_text(tx.t(&format!("llib.pre.kind.{}", self.kind))).show_ui(ui, |ui| {
                         for kk in laser_kinds() {
                             let label = tx.t(&format!("llib.pre.kind.{kk}"));
                             ui.selectable_value(&mut self.kind, kk, label);
@@ -414,7 +414,7 @@ impl Presets {
                 ui.horizontal(|ui| {
                     ui.label(tx.t("ppre.amps")).on_hover_text(plain(&tx.t("ppre.ampsTip")));
                     let before = self.amps;
-                    egui::ComboBox::from_id_salt("ppre-amps").selected_text(tx.tv("ppre.ampsOpt", &[("a", js_num(self.amps))])).show_ui(ui, |ui| {
+                    crate::controls::combo("ppre-amps").selected_text(tx.tv("ppre.ampsOpt", &[("a", js_num(self.amps))])).show_ui(ui, |ui| {
                         for a in t["amps"].as_array().into_iter().flatten().filter_map(Value::as_f64) {
                             ui.selectable_value(&mut self.amps, a, tx.tv("ppre.ampsOpt", &[("a", js_num(a))]));
                         }
@@ -460,31 +460,23 @@ impl Presets {
                 icons.paint(ui.ctx(), ui.painter(), "warning", r, WARNING);
                 ui.add(egui::Label::new(RichText::new(plain(&tx.t(hint))).font(theme::font(9.4, W::Regular)).color(MUTED)).wrap());
             });
-            ui.add_space(6.0);
-            if theme::text_button(ui, icons, Btn::Primary, Slot::Flow(vec2(140.0, 30.0)), None, &tx.t("llib.pre.close"), true).clicked() {
-                close = true;
-            }
+            close |= crate::pagelook::footer(ui, &tx.t("llib.pre.close"), "", false, |_| {}).0;
         });
         // Löschen einer eigenen Vorlage?
         if let Some((id, label)) = self.ask_del.clone() {
             let mut done = false;
-            egui::Modal::new(egui::Id::unique("own-del")).show(ctx, |ui| {
+            crate::theme::modal("own-del").show(ctx, |ui| {
                 ui.set_max_width(360.0);
                 ui.add(egui::Label::new(tx.tv("own.delConfirm", &[("name", label.clone())])).wrap());
-                ui.add_space(10.0);
-                ui.horizontal(|ui| {
-                    if ui.button(tx.t("dlg.cancel")).clicked() {
-                        done = true;
-                    }
-                    if ui.button(tx.t("own.delTip")).clicked() {
-                        let kind = if k == Kind::Laser { "laser" } else { "plasma" };
-                        let mut list = own_list(&stored(&own_key(kind), own, st));
-                        list.retain(|p| text(p, "id") != id);
-                        own.set(&own_key(kind), Value::Array(list).to_string());
-                        *own_changed = true;
-                        done = true;
-                    }
-                });
+                let (no, yes) = crate::pagelook::footer_tone(ui, &tx.t("dlg.cancel"), &tx.t("own.delTip"), crate::pagelook::Tone::Danger, true, |_| {});
+                done = no || yes;
+                if yes {
+                    let kind = if k == Kind::Laser { "laser" } else { "plasma" };
+                    let mut list = own_list(&stored(&own_key(kind), own, st));
+                    list.retain(|p| text(p, "id") != id);
+                    own.set(&own_key(kind), Value::Array(list).to_string());
+                    *own_changed = true;
+                }
             });
             if done {
                 self.ask_del = None;
@@ -516,7 +508,7 @@ impl Presets {
             }
             ui.horizontal(|ui| {
                 let shown = items.iter().find(|x| text(x, "id") == self.own_src).map(|x| text(x, "name").to_string()).unwrap_or_default();
-                egui::ComboBox::from_id_salt(("own-src", kind)).selected_text(shown).width(300.0).show_ui(ui, |ui| {
+                crate::controls::combo(("own-src", kind)).selected_text(shown).width(300.0).show_ui(ui, |ui| {
                     for x in &items {
                         ui.selectable_value(&mut self.own_src, text(x, "id").to_string(), text(x, "name"));
                     }

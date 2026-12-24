@@ -72,7 +72,7 @@ impl SlWin {
                             continue;
                         }
                         let (id, name) = (self.shapes[i].id, tx.t(&format!("sl.{}", self.shapes[i].id)));
-                        let (rect, resp) = ui.allocate_exact_size(Vec2::new(96.0, 76.0), Sense::click());
+                        let (rect, resp) = ui.allocate_exact_size(Vec2::new(98.0, 84.0), Sense::click());
                         let p = ui.painter();
                         let hover = resp.hovered();
                         p.rect_filled(rect, 6, if hover { theme::BG_PANEL2 } else { theme::BG_INPUT });
@@ -89,8 +89,13 @@ impl SlWin {
                             let r = Rect::from_center_size(Pos2::new(rect.center().x, rect.min.y + 29.0), Vec2::splat(46.0));
                             p.image(t.id(), r, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), if hover { theme::ACCENT } else { theme::TEXT });
                         }
-                        let g = p.layout(name.clone(), theme::font(9.0, theme::W::Regular), theme::MUTED, 90.0);
-                        p.galley(Pos2::new(rect.center().x - g.size().x / 2.0, rect.max.y - 15.0), g, Color32::WHITE);
+                        let g = {
+                            // lange Namen brauchen zwei Zeilen
+                            let mut job = egui::text::LayoutJob::simple(name.clone(), theme::font(9.4, theme::W::Regular), theme::MUTED, 92.0);
+                            job.halign = egui::Align::Center;
+                            p.layout_job(job)
+                        };
+                        p.galley(Pos2::new(rect.center().x, rect.max.y - 15.0 - g.size().y / 2.0), g, Color32::WHITE);
                         if resp.on_hover_text(name).clicked() {
                             pick = Some(i);
                         }

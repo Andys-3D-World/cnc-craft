@@ -40,6 +40,8 @@ pub struct A2 {
     pub camera: bool,
     /// helles Thema (cnc_craft_theme = "light")
     pub light: bool,
+    /// Größe der Bedienung in Prozent, 0 = automatisch (uiscale.rs)
+    pub ui_size: u32,
     /// wofür die Linienfarben der Zeichnung gelten (linelook.rs)
     pub line_key: u64,
     /// Werkzeug-Ansicht (cnc_craft_editor_options.showTools)
@@ -56,7 +58,7 @@ pub struct A2 {
 impl A2 {
     pub fn new() -> Self {
         let st = Settings::load();
-        A2 { light: st.get(crate::lighttheme::KEY).as_deref() == Some("light"), show_tools: crate::toolview::shown(&st), mat_view: crate::matview::by_id(&crate::matview::load(st.get(crate::matview::KEY))), ..Default::default() }
+        A2 { light: st.get(crate::lighttheme::KEY).as_deref() == Some("light"), ui_size: crate::uiscale::parse(st.get(crate::uiscale::KEY).as_deref()), show_tools: crate::toolview::shown(&st), mat_view: crate::matview::by_id(&crate::matview::load(st.get(crate::matview::KEY))), ..Default::default() }
     }
 }
 
@@ -273,7 +275,7 @@ impl App {
         self.probe.load();
         let mut open = true;
         let title = self.tx.t("cam.title");
-        egui::Window::new(title).id(egui::Id::unique("nat-camera-win")).open(&mut open).collapsible(true).resizable(true).default_width(420.0).show(ctx, |ui| {
+        crate::theme::window(title).id(egui::Id::unique("nat-camera-win")).open(&mut open).collapsible(true).resizable(true).default_width(420.0).show(ctx, |ui| {
             self.cam_picture(ui);
         });
         if !open {

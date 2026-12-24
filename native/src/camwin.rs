@@ -366,7 +366,7 @@ impl App {
         let busy = self.probe.camv.rec.is_some();
         let mut on = truthy(&self.probe.cam, "lapse");
         let mut save = false;
-        let r = ui.add_enabled(!busy, egui::Checkbox::new(&mut on, self.tx.t("cam.lapse"))).on_hover_text(self.tx.t("cam.lapseTip"));
+        let r = ui.add_enabled(!busy, crate::controls::Check::new(&mut on, self.tx.t("cam.lapse"))).on_hover_text(self.tx.t("cam.lapseTip"));
         if r.changed() {
             self.probe.cam["lapse"] = json!(on);
             save = true;
@@ -383,7 +383,7 @@ impl App {
             });
             small_text(ui, self.tx.tv("cam.lapseLen", &[("s", format!("{:.0}", crate::lapse::video_secs(3600.0, every)))]), MUTED);
             let mut auto = truthy(&self.probe.cam, "lapseJob");
-            if ui.checkbox(&mut auto, self.tx.t("cam.lapseJob")).on_hover_text(self.tx.t("cam.lapseJobTip")).changed() {
+            if crate::controls::check(ui, &mut auto, self.tx.t("cam.lapseJob")).on_hover_text(self.tx.t("cam.lapseJobTip")).changed() {
                 if auto && self.probe.cam["lapseDir"].as_str().unwrap_or("").is_empty() {
                     auto = self.lapse_folder();
                 }
@@ -1042,14 +1042,14 @@ impl App {
                     a.k1 = 0.0;
                     a.clicks = [None; 4];
                 }
-                ui.checkbox(&mut a.grid, tx.t("camw.grid"));
+                crate::controls::check(ui, &mut a.grid, tx.t("camw.grid"));
             });
             grab = ui.button(tx.t("camw.newImage")).clicked();
             small(ui, tx.t("camw.s1Hint"), MUTED);
         } else if a.step == 2 {
             let n = camcore::next_index(&a.clicks);
-            ui.radio_value(&mut a.laser, true, tx.t("camw.mLaser"));
-            ui.radio_value(&mut a.laser, false, tx.t("camw.mManual"));
+            crate::controls::radio_value(ui, &mut a.laser, true, tx.t("camw.mLaser"));
+            crate::controls::radio_value(ui, &mut a.laser, false, tx.t("camw.mManual"));
             if a.laser {
                 small(ui, tx.t("camw.laserText"), TEXT);
                 egui::Grid::new("nat-cw-mark").num_columns(3).show(ui, |ui| {
@@ -1126,37 +1126,36 @@ impl App {
             a.want = Some(c.feed.gen);
             c.feed.request(&url);
         }
-        ui.add_space(8.0);
         let mut out = "";
-        ui.horizontal(|ui| {
-            if a.step > 1 && ui.button(format!("← {}", tx.t("camw.back"))).clicked() {
-                a.step = a.step.max(2) - 1;
-            }
-            let has = a.frame.is_some();
-            let pts = if a.laser { a.laser_pts } else { a.manual_pts };
-            let (label, enabled) = match a.step {
-                1 => (format!("{} →", tx.t("camw.next")), has),
-                2 => (format!("{} →", tx.t("camw.check")), has && camcore::next_index(&a.clicks) < 0),
-                _ => (format!("✓ {}", tx.t("camw.save")), camcore::current_h(&pts, &a.clicks).is_some()),
-            };
-            if ui.add_enabled(enabled, egui::Button::new(label)).clicked() {
-                match a.step {
-                    1 => a.step = 2,
-                    2 => {
-                        if camcore::points_ok(&pts, &a.clicks) {
-                            a.step = 3;
-                        } else {
-                            a.msg = None;
-                            out = "bad";
-                        }
-                    }
-                    _ => out = "save",
-                }
-            }
-            if ui.button(tx.t("dlg.cancel")).clicked() {
-                out = "close";
-            }
+        let has = a.frame.is_some();
+        let pts = if a.laser { a.laser_pts } else { a.manual_pts };
+        let (label, enabled) = match a.step {
+            1 => (format!("{} →", tx.t("camw.next")), has),
+            2 => (format!("{} →", tx.t("camw.check")), has && camcore::next_index(&a.clicks) < 0),
+            _ => (format!("✓ {}", tx.t("camw.save")), camcore::current_h(&pts, &a.clicks).is_some()),
+        };
+        let (mut back, step) = (false, a.step);
+        let (no, go) = crate::pagelook::footer(ui, &tx.t("dlg.cancel"), &label, enabled, |ui| {
+            back = step > 1 && crate::pagelook::button_w(ui, &format!("← {}", tx.t("camw.back")), crate::pagelook::Tone::Plain, true, 100.0).clicked();
         });
+        if back {
+            a.step = a.step.max(2) - 1;
+        } else if go {
+            match a.step {
+                1 => a.step = 2,
+                2 => {
+                    if camcore::points_ok(&pts, &a.clicks) {
+                        a.step = 3;
+                    } else {
+                        a.msg = None;
+                        out = "bad";
+                    }
+                }
+                _ => out = "save",
+            }
+        } else if no {
+            out = "close";
+        }
         if out == "bad" {
             self.log(self.tx.t("camw.badPoints"));
             if let Some(a) = self.probe.camv.align.as_mut() {
@@ -1198,18 +1197,14 @@ impl App {
         let Some(a) = self.probe.camv.align.as_ref().filter(|a| a.ask_burn) else { return };
         let (p, sp, sz) = (camcore::num_or(&a.mark[0], 8.0), camcore::num_or(&a.mark[1], 1500.0), camcore::num_or(&a.mark[2], 10.0));
         let mut answer = None;
-        egui::Modal::new(egui::Id::unique("nat-cam-burn")).show(ctx, |ui| {
+        crate::theme::modal("nat-cam-burn").show(ctx, |ui| {
             ui.set_max_width(420.0);
             ui.add(egui::Label::new(self.tx.tv("camw.burnConfirm", &[("p", js_num(p))])).wrap());
             ui.add(egui::Label::new(RichText::new(self.tx.t("nat.camw.burnLoad")).color(MUTED)).wrap());
-            ui.horizontal(|ui| {
-                if ui.button(self.tx.t("camw.burn")).clicked() {
-                    answer = Some(true);
-                }
-                if ui.button(self.tx.t("dlg.cancel")).clicked() {
-                    answer = Some(false);
-                }
-            });
+            let (no, yes) = crate::pagelook::footer_tone(ui, &self.tx.t("dlg.cancel"), &self.tx.t("camw.burn"), crate::pagelook::Tone::DangerFill, true, |_| {});
+            if yes || no {
+                answer = Some(yes);
+            }
         });
         let Some(yes) = answer else { return };
         let laser_pts = a.laser_pts;

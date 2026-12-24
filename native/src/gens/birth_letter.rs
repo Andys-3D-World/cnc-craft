@@ -668,7 +668,7 @@ impl Generator for BirthLetter {
         super::form::wide(ui, "motifs", |ui| ui.horizontal_wrapped(|ui| {
             for m in MOTIF_KINDS {
                 let mut on = o.motifs.iter().any(|x| x == m);
-                if ui.checkbox(&mut on, tx.t(&format!("birth.motif.{m}"))).changed() {
+                if crate::controls::check(ui, &mut on, tx.t(&format!("birth.motif.{m}"))).changed() {
                     o.motifs.retain(|x| x != m);
                     if on {
                         o.motifs.push(m.to_string());

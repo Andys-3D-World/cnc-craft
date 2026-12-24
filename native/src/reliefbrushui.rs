@@ -212,7 +212,7 @@ impl Brush {
         row(ui, "rbr.soft", &mut self.soft, (rb::SOFT.0 * 100.0, 100.0), 5.0, "%");
         if self.tool.is_height() {
             row(ui, "rbr.height", &mut self.height, (rb::HEIGHT.0, 20.0), 0.05, "mm");
-            ui.checkbox(&mut self.bound, tx.t("rbr.bound")).on_hover_text(tx.t("rbr.boundTip"));
+            crate::controls::check(ui, &mut self.bound, tx.t("rbr.bound")).on_hover_text(tx.t("rbr.boundTip"));
         } else {
             row(ui, "rbr.power", &mut self.power, (rb::POWER.0 * 100.0, 100.0), 5.0, "%");
         }

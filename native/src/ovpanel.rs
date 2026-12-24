@@ -305,7 +305,7 @@ impl App {
         // nach dem Auftrag fragen, ob die Werte bleiben sollen (livewin.rs)
         let key = crate::livewin::KEY;
         let mut ask = crate::settings::Settings::load().get(key).as_deref() != Some("off");
-        if ui.checkbox(&mut ask, self.tx.t("lv.ask")).on_hover_text(self.tx.t("lv.askTip")).changed() {
+        if crate::controls::check(ui, &mut ask, self.tx.t("lv.ask")).on_hover_text(self.tx.t("lv.askTip")).changed() {
             crate::rpanel::store_keys(self, &[(key, if ask { "on" } else { "off" }.to_string())]);
         }
     }

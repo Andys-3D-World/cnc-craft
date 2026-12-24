@@ -1,0 +1,54 @@
+# Starts the program on Windows and Linux and takes pictures of its windows (tools/look.py), to see that it looks the same
+# everywhere. The computers of GitHub have no graphics card: Windows draws with WARP (Direct3D 12), Linux with Mesa, once
+# over Vulkan and once over OpenGL, the way for old computers (native/src/gpu.rs). Pictures: run → "Artifacts".
+# Start: GitHub → Actions → "Look on all systems" → "Run workflow".
+name: Look on all systems
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  look:
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [ubuntu-22.04, windows-latest]
+    runs-on: ${{ matrix.platform }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8  # master, 16.10.2026
+        with:
+          toolchain: stable
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
+        with:
+          workspaces: ./native -> target
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libudev-dev pkg-config libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libclang-dev xvfb mesa-vulkan-drivers libgl1-mesa-dri libegl1
+      - run: cargo build --release --locked
+        working-directory: native
+      - name: Pictures (Windows)
+        if: runner.os == 'Windows'
+        run: python tools/look.py native/target/release/cnc-craft-native.exe look 1440x900 980x600
+      - name: Pictures (Linux, Vulkan)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a -s "-screen 0 1600x1000x24" python3 tools/look.py native/target/release/cnc-craft-native look/vulkan 1440x900 980x600
+      - name: Pictures (Linux, OpenGL as on an old computer)
+        if: runner.os == 'Linux' && !cancelled()
+        env:
+          CNC_CRAFT_OPENGL: "1"
+        run: xvfb-run -a -s "-screen 0 1600x1000x24" python3 tools/look.py native/target/release/cnc-craft-native look/opengl 1440x900
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: look-${{ runner.os }}
+          path: look/
+          retention-days: 7

@@ -157,7 +157,7 @@ impl App {
                         ui.label(egui::RichText::new(tx.t("pvc.tool")).color(TEXT));
                         let label = |t: &Value| crate::simtab::clean_line(&t.get("name").map(crate::jobtext::js_string).unwrap_or_default());
                         let mut pick = None;
-                        egui::ComboBox::from_id_salt("pvc-tool").selected_text(label(&tool)).show_ui(ui, |ui| {
+                        crate::controls::combo("pvc-tool").selected_text(label(&tool)).show_ui(ui, |ui| {
                             for t in &w.tools {
                                 let id = t.get("id").cloned().unwrap_or(Value::Null);
                                 if ui.selectable_label(t.get("id") == tool.get("id"), label(t)).clicked() {
@@ -181,7 +181,7 @@ impl App {
                             // Richtung der Linien nach der Zustellung (wie in der App)
                             ui.horizontal(|ui| {
                                 ui.label(egui::RichText::new(tx.t("pvc.lines")).color(TEXT));
-                                egui::ComboBox::from_id_salt("pvc-lines").selected_text(format!("{}°", crate::jsmath::js_num(w.o.lines))).show_ui(ui, |ui| {
+                                crate::controls::combo("pvc-lines").selected_text(format!("{}°", crate::jsmath::js_num(w.o.lines))).show_ui(ui, |ui| {
                                     for a in pc::LINES {
                                         if ui.selectable_label(w.o.lines == a, format!("{a}°")).clicked() {
                                             w.o.lines = a;
@@ -191,7 +191,7 @@ impl App {
                             });
                         }
                     }
-                    ui.checkbox(&mut w.o.invert, tx.t("pvc.invert")).on_hover_text(tx.t("pvc.invertTip"));
+                    crate::controls::check(ui, &mut w.o.invert, tx.t("pvc.invert")).on_hover_text(tx.t("pvc.invertTip"));
                 });
                 ui.vertical(|ui| {
                     let tool = w.tool();

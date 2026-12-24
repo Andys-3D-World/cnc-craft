@@ -34,6 +34,10 @@ fn safe_page(u: &str) -> &str {
     }
 }
 
+fn pill_w(tag: &str) -> f32 {
+    34.0 + tag.chars().count() as f32 * 6.4
+}
+
 impl App {
     /// Läuft irgendetwas, das ein Neustart stören würde? (Job, auch pausiert; Messen; Werkzeugwechsel; Plotter)
     pub(crate) fn upd_blocked(&self) -> bool {
@@ -53,9 +57,14 @@ impl App {
     }
 
     /// Knopf „⬆ v0.6.0“ in der Kopfleiste; Breite 0 = nichts zu zeigen
+    /// Platz, den der Knopf „neue Version“ in der Kopfleiste braucht (0 = keiner da)
+    pub(crate) fn upd_pill_w(&self) -> f32 {
+        self.upd.pill().map_or(0.0, |t| pill_w(t) + 8.0)
+    }
+
     pub(crate) fn upd_pill(&mut self, ui: &mut egui::Ui, right: f32, y: f32) {
         let Some(tag) = self.upd.pill().map(String::from) else { return };
-        let w = 34.0 + tag.chars().count() as f32 * 6.4;
+        let w = pill_w(&tag);
         let r = egui::Rect::from_min_size(egui::pos2(right - w, y), vec2(w, 26.0));
         let tip = self.tx.tv("upd.pillTip", &[("v", tag.clone())]);
         if theme::text_button(ui, &mut self.icons, Btn::Primary, Slot::At(r), None, &format!("⬆ {tag}"), true).on_hover_text(tip).clicked() {
@@ -89,7 +98,7 @@ impl App {
         let about = &mut self.about;
         let h = |ui: &mut egui::Ui, s: String| ui.label(RichText::new(s).font(theme::font(14.0, W::Bold)).color(TEXT));
         let small = |ui: &mut egui::Ui, s: String| ui.add(egui::Label::new(RichText::new(s).font(theme::font(10.2, W::Regular)).color(MUTED)).wrap());
-        let max_h = (ctx.content_rect().height() - 90.0).max(240.0);
+        let max_h = (crate::theme::room(ctx).height() - 90.0).max(240.0);
         crate::theme::window(tx.t("upd.aboutTip")).id(egui::Id::unique("about-win")).open(&mut open).collapsible(false).resizable(false).default_width(540.0).anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO).show(ctx, |ui| {
             ui.set_width(540.0);
             egui::ScrollArea::vertical().max_height(max_h).show(ui, |ui| {

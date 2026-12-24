@@ -865,7 +865,7 @@ fn label(ui: &mut egui::Ui, tx: &Texts, c: &Cel) {
 fn combo(ui: &mut egui::Ui, id: &str, cur: &str, opts: &[(String, String)], width: f32) -> Option<String> {
     let shown = opts.iter().find(|(v, _)| v == cur).map(|(_, l)| l.clone()).unwrap_or_else(|| cur.to_string());
     let mut out = None;
-    egui::ComboBox::from_id_salt(("lt", id)).selected_text(shown).width(width).show_ui(ui, |ui| {
+    crate::controls::combo(("lt", id)).selected_text(shown).width(width).show_ui(ui, |ui| {
         for (v, l) in opts {
             if ui.selectable_label(v == cur, l).clicked() && v != cur {
                 out = Some(v.clone());
@@ -952,7 +952,7 @@ fn lathe_ui(ctx: &egui::Context, tx: &Texts, w: &mut LatheWin, shapes: &[Value])
                         picks.push(("axis", v));
                     }
                     let mut tail = l.s["job"]["tailOn"] == true;
-                    if ui.checkbox(&mut tail, t("lathe.tail")).changed() {
+                    if crate::controls::check(ui, &mut tail, t("lathe.tail")).changed() {
                         l.tail(tail);
                         changed = true;
                     }
@@ -995,7 +995,7 @@ fn lathe_ui(ctx: &egui::Context, tx: &Texts, w: &mut LatheWin, shapes: &[Value])
                     if l.threads() {
                         theme::section(ui, &t("lathe.threads"));
                         let mut on = l.s["out"]["sync"] == true;
-                        if ui.checkbox(&mut on, t("lathe.sync")).on_hover_text(t("lathe.syncTip")).changed() {
+                        if crate::controls::check(ui, &mut on, t("lathe.sync")).on_hover_text(t("lathe.syncTip")).changed() {
                             l.sync(on);
                             changed = true;
                         }
@@ -1027,7 +1027,7 @@ fn lathe_ui(ctx: &egui::Context, tx: &Texts, w: &mut LatheWin, shapes: &[Value])
                     }
                     if *on3d {
                         if let Some(v) = v3.as_mut() {
-                            ui.checkbox(&mut v.cut, t("sim.latheCut"));
+                            crate::controls::check(ui, &mut v.cut, t("sim.latheCut"));
                         }
                     }
                 });
@@ -1102,7 +1102,7 @@ fn lathe_ui(ctx: &egui::Context, tx: &Texts, w: &mut LatheWin, shapes: &[Value])
                             // Häkchen untereinander, das Werkzeug dahinter in einer Spalte
                             let hit = ui.allocate_ui_with_layout(egui::vec2(150.0, 18.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
                                 ui.set_min_width(150.0);
-                                ui.checkbox(&mut on, &o.label).changed()
+                                crate::controls::check(ui, &mut on, &o.label).changed()
                             });
                             if hit.inner {
                                 changed |= l.op_on(i, on);
@@ -1113,7 +1113,7 @@ fn lathe_ui(ctx: &egui::Context, tx: &Texts, w: &mut LatheWin, shapes: &[Value])
                                 changed |= l.op_tool(i, &v);
                             }
                             if let Some(mut own) = o.draw {
-                                if ui.checkbox(&mut own, t("lathe.boreDraw")).on_hover_text(t("lathe.boreDrawTip")).changed() {
+                                if crate::controls::check(ui, &mut own, t("lathe.boreDraw")).on_hover_text(t("lathe.boreDrawTip")).changed() {
                                     changed |= l.op_draw(i, own);
                                 }
                             }
@@ -1210,21 +1210,16 @@ fn lathe_ui(ctx: &egui::Context, tx: &Texts, w: &mut LatheWin, shapes: &[Value])
                 });
             });
         });
-        ui.separator();
-        ui.horizontal(|ui| {
-            if ui.button(t("dlg.close")).clicked() {
-                shut = true;
+        let can = l.ok && dirty.is_none();
+        let (c, load) = crate::pagelook::footer(ui, &t("dlg.close"), &t("c3d.load"), can, |ui| {
+            if crate::pagelook::button_w(ui, &t("c3d.save"), crate::pagelook::Tone::Plain, can, 100.0).clicked() {
+                acts.push(Act::Save);
             }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let can = l.ok && dirty.is_none();
-                if ui.add_enabled(can, egui::Button::new(RichText::new(t("c3d.load")).strong()).fill(theme::ACCENT)).clicked() {
-                    acts.push(Act::Load);
-                }
-                if ui.add_enabled(can, egui::Button::new(t("c3d.save"))).clicked() {
-                    acts.push(Act::Save);
-                }
-            });
         });
+        shut |= c;
+        if load {
+            acts.push(Act::Load);
+        }
     });
     // abspielen: alle 60 ms ein Stück weiter
     if let Some(at) = *playing {
@@ -1613,15 +1608,7 @@ impl App {
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
             .show(ctx, |ui| {
                 ui.label(plain(&text));
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    let c = ui.add(egui::Button::new(RichText::new(self.tx.t("dlg.cancel")).strong()).fill(theme::ACCENT));
-                    if first {
-                        c.request_focus();
-                    }
-                    cancel = c.clicked();
-                    ok = ui.button(self.tx.t("lathe.ask.ok")).clicked();
-                });
+                (cancel, ok) = crate::pagelook::footer_ask(ui, &self.tx.t("dlg.cancel"), &self.tx.t("lathe.ask.ok"), first);
             });
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             cancel = true;

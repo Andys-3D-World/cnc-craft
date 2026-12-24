@@ -400,7 +400,7 @@ impl App {
             if ask.beds.len() > 1 {
                 ui.label(tx.t("nat.ins.pick"));
                 for (i, name, n) in &ask.beds {
-                    ui.radio_value(&mut ask.bed, *i, format!("{name} · {}", tx.tv("nat.ins.count", &[("n", n.to_string())])));
+                    crate::controls::radio_value(ui, &mut ask.bed, *i, format!("{name} · {}", tx.tv("nat.ins.count", &[("n", n.to_string())])));
                 }
                 ui.add_space(4.0);
             }

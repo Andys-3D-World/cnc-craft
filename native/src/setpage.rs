@@ -838,7 +838,7 @@ impl App {
                         ui.add_space(7.0);
                     };
                     emotext::line(ui, &tx.t("sp.calc.axis"), f.clone(), TEXT);
-                    egui::ComboBox::from_id_salt("sp-calc-axis").selected_text(self.sp.calc_axis.clone()).width(50.0).show_ui(ui, |ui| {
+                    crate::controls::combo("sp-calc-axis").selected_text(self.sp.calc_axis.clone()).width(50.0).show_ui(ui, |ui| {
                         for a in ["X", "Y", "Z"] {
                             ui.selectable_value(&mut self.sp.calc_axis, a.to_string(), a);
                         }
@@ -1255,7 +1255,7 @@ fn field_inner(ui: &mut egui::Ui, tx: &Texts, v: &View, bufs: &mut HashMap<Strin
             let on = cur.trim() == "1";
             let mut c = on;
             let label = tx.t(if on { "set.on" } else { "set.off" });
-            if ui.checkbox(&mut c, label).changed() {
+            if crate::controls::check(ui, &mut c, label).changed() {
                 return Some(Change("bool".into(), String::new(), c, 0));
             }
             None
@@ -1265,7 +1265,7 @@ fn field_inner(ui: &mut egui::Ui, tx: &Texts, v: &View, bufs: &mut HashMap<Strin
             let mut out = None;
             for (i, a) in AXES[..v.axis_count().max(3)].iter().enumerate() {
                 let mut c = m & (1 << i) != 0;
-                if ui.checkbox(&mut c, *a).changed() {
+                if crate::controls::check(ui, &mut c, *a).changed() {
                     out = Some(Change("mask".into(), String::new(), c, i as u32));
                 }
             }
@@ -1299,7 +1299,7 @@ fn field_inner(ui: &mut egui::Ui, tx: &Texts, v: &View, bufs: &mut HashMap<Strin
 
 /// Auswahlliste in der Feld-Spalte (.sp-select: 230, höchstens so breit wie die Spalte)
 pub(crate) fn select(ui: &egui::Ui, id: impl std::hash::Hash + std::fmt::Debug, shown: String) -> egui::ComboBox<'static> {
-    egui::ComboBox::from_id_salt(id).selected_text(shown).width(230.0f32.min(ui.available_width())).truncate()
+    crate::controls::combo(id).selected_text(shown).width(230.0f32.min(ui.available_width())).truncate()
 }
 
 #[cfg(test)]

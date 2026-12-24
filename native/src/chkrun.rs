@@ -138,7 +138,7 @@ impl App {
                 if !r.left {
                     ui.colored_label(theme::DANGER, format!("⚠ {}", plain(&tx.t("chk.notLeft"))));
                 }
-                egui::ScrollArea::vertical().max_height(ctx.content_rect().height() * 0.5).show(ui, |ui| {
+                egui::ScrollArea::vertical().max_height(crate::theme::room(ctx).height() * 0.5).show(ui, |ui| {
                     for f in &r.list {
                         let what = tx.tv("chk.errText", &[("code", f.code.to_string()), ("text", err_text(&f.code.to_string(), tx))]);
                         let t = format!("{}  {}\n{what}", tx.tv("chk.lineN", &[("n", (f.line + 1).to_string())]), f.text);
@@ -151,7 +151,7 @@ impl App {
                     ui.label(tx.tv("chk.more", &[("n", (r.count - r.list.len()).to_string())]));
                 }
                 ui.add_space(6.0);
-                close = ui.button(tx.t("dlg.close")).clicked();
+                close = crate::pagelook::footer(ui, &tx.t("dlg.close"), "", false, |_| {}).0;
             });
         if close || !open || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.sg.report = None;

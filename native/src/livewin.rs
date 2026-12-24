@@ -164,7 +164,7 @@ impl App {
             ui.add(egui::Label::new(RichText::new(tx.tv("lv.intro", &[("name", crate::simtab::clean_line(&a.name))])).color(TEXT)).wrap());
             ui.add_space(8.0);
             for (w, on) in &mut a.list {
-                ui.checkbox(on, RichText::new(libdata::text(&w.item, "name")).strong());
+                crate::controls::check(ui, on, RichText::new(libdata::text(&w.item, "name")).strong());
                 ui.indent(("lv", &w.id), |ui| {
                     for c in lv::changes(w) {
                         ui.label(change_text(tx, w.kind, c));

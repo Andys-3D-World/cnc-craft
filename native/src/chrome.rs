@@ -9,7 +9,7 @@ use crate::natstore::Store;
 use crate::settings::Settings;
 use crate::shell::{ICO_RULER, fly_frame, text_w, EDIT, ICO_SHOW_TOOLS, ICO_SNAP_GRID, ICO_SNAP_OBJ};
 use crate::theme::{self, Btn, Look, Slot, W};
-use crate::theme::{ACCENT, BG_INPUT, BG_PANEL, BORDER, DIM, MUTED, TEXT};
+use crate::theme::{ACCENT, ACCENT_GLOW, BG_INPUT, BG_PANEL, BORDER, DIM, MUTED, TEXT};
 use crate::App;
 use eframe::egui::{self, pos2, vec2, Align2, Color32, Key, Pos2, Rect, RectAlign, Response, Sense, Stroke, StrokeKind, UiBuilder, Vec2};
 
@@ -22,8 +22,8 @@ const MIN_CANVAS: f32 = 360.0;
 /// Kopfzeile + ein paar Zeilen + Eingabe; so viel bleibt oben im Feld mindestens
 const CON_MIN: f32 = 90.0;
 const PANEL_KEEP: f32 = 180.0;
-/// linke Werkzeugleiste (grid-template-columns: 52px …)
-pub const STRIP_W: f32 = 52.0;
+/// linke Werkzeugleiste (Symbol mit Namen darunter)
+pub const STRIP_W: f32 = 62.0;
 /// Kopfzeile der Konsole (.rp-console-head: 6px Rand, 0.72rem)
 pub const CON_HEAD: f32 = 28.0;
 /// Statuszeile unten in der Zeichenfläche (draw_status_bar in ovdraw.rs)
@@ -36,6 +36,8 @@ const TB_ROW_GAP: f32 = 4.0;
 const TB_COL_GAP: f32 = 7.0;
 /// .tb-group + .tb-group: Strich links (1) und 7 Abstand
 const TB_SEP: f32 = 8.0;
+/// Breite eines An/Aus-Knopfs in der Befehlsleiste samt Abstand
+const TOGGLE: f32 = 30.0;
 
 /// Breite des rechten Felds wie styles.css (`clamp(320px, 27vw, 430px)`) bzw. die gezogene Breite in den Grenzen von
 /// resizew.rs (mindestens 320, die Zeichenfläche behält 360)
@@ -105,40 +107,6 @@ pub(crate) const EDIT_MENUS: [(&str, &str, &[&str]); 4] = [
 /// Grundtitel des Fensters, z. B. „CNC Craft 0.6.7 Beta“
 pub fn base_title() -> String {
     format!("CNC Craft {} Beta", crate::updater::version())
-}
-
-/// Kästchen wie in der App (macOS, dunkel): an = Haken auf dunklem Feld, aus = Rahmen
-pub(crate) fn checkbox(p: &egui::Painter, b: Rect, on: bool, hover: bool, a: f32) {
-    if on {
-        p.rect_filled(b, 3.5, Color32::from_white_alpha(10));
-        let s = Stroke::new(1.7, TEXT.gamma_multiply(a));
-        p.line_segment([b.min + vec2(3.2, 6.8), b.min + vec2(5.6, 9.3)], s);
-        p.line_segment([b.min + vec2(5.6, 9.3), b.min + vec2(10.0, 3.8)], s);
-    } else {
-        p.rect_filled(b, 3.5, Color32::from_rgb(0x26, 0x26, 0x2c));
-        p.rect_stroke(b, 3.5, Stroke::new(1.3, (if hover { TEXT } else { Color32::from_rgb(0x80, 0x80, 0x8a) }).gamma_multiply(a)), StrokeKind::Inside);
-    }
-}
-
-/// Doppelpfeil einer Auswahlliste (macOS „⌃⌄“)
-pub fn select_arrows(p: &egui::Painter, c: Pos2, col: Color32) {
-    let s = Stroke::new(1.1, col);
-    p.line_segment([c + vec2(-2.5, -1.5), c + vec2(0.0, -4.0)], s);
-    p.line_segment([c + vec2(0.0, -4.0), c + vec2(2.5, -1.5)], s);
-    p.line_segment([c + vec2(-2.5, 1.5), c + vec2(0.0, 4.0)], s);
-    p.line_segment([c + vec2(0.0, 4.0), c + vec2(2.5, 1.5)], s);
-}
-
-/// Auswahlliste der App gemalt (select: bg-input, Rand, Schrift mono) – Rückgabe: Rechteck
-pub fn select_box(ui: &egui::Ui, r: Rect, text: &str, size: f32, hover: bool, enabled: bool) {
-    let p = ui.painter();
-    p.rect_filled(r, 5, BG_INPUT);
-    p.rect_stroke(r, 5, Stroke::new(1.0, if hover && enabled { ACCENT } else { BORDER }), StrokeKind::Inside);
-    let col = if enabled { TEXT } else { MUTED.gamma_multiply(0.7) };
-    let g = p.layout_no_wrap(text.to_string(), theme::mono(size), col);
-    let room = Rect::from_min_max(pos2(r.min.x + 6.0, r.min.y), pos2(r.max.x - 16.0, r.max.y));
-    p.with_clip_rect(room).galley(pos2(room.min.x, r.center().y - g.size().y / 2.0), g, col);
-    select_arrows(p, pos2(r.max.x - 9.0, r.center().y), MUTED);
 }
 
 /// Datum wie `toLocaleString(lang, {dateStyle: "medium", timeStyle: "short"})` (Startseite der App, starth.rs)
@@ -265,9 +233,8 @@ impl App {
         let file_w = 6.0 + 16.0 + 5.0 + text_w(ui, &self.tx.t("fly.fileLabel"), ff.clone()) + 12.0;
         let btns = |n: f32| n * 28.0 + (n - 1.0) * 2.0;
         let sel_w = self.mat_select_w(ui, theme::mono(9.62));
-        let ortho_w = text_w(ui, "90°", theme::font(9.1, W::Regular));
-        // .tb-options: Gruppe mit Abstand 6; .tb-opt: Abstand 3
-        let opts_w = (16.0 + 3.0 + sel_w) + 6.0 + (13.0 + 3.0 + 16.0) + 6.0 + (13.0 + 3.0 + 16.0) + 6.0 + (13.0 + 3.0 + ortho_w) + 6.0 + (13.0 + 3.0 + 16.0) + 6.0 + (13.0 + 3.0 + 16.0 + 3.0 + 44.0);
+        // Zeichen und Ansicht, fünf An/Aus-Knöpfe, Feld für das Raster
+        let opts_w = 19.0 + sel_w + 6.0 + 5.0 * TOGGLE + 2.0 + 44.0;
         let widths = [file_w + 2.0 + btns(2.0), btns(2.0), btns(6.0), btns(2.0), btns(5.0), btns(4.0), opts_w];
         let (at, rows) = flow(r.min.x, r.max.x, r.min.y, &widths);
         self.st.bar_rows = rows;
@@ -425,24 +392,27 @@ impl App {
         let mr = Rect::from_min_size(pos2(x, cy - 11.0), vec2(sel_w, 22.0));
         self.mat_select(ui, wr, mr, 9.62);
         x = mr.max.x + 6.0;
+        // Knöpfe, die gedrückt bleiben: an = farbig hinterlegt wie „3D“
         let check = |me: &mut App, ui: &mut egui::Ui, x: &mut f32, on: bool, what: Result<(&'static str, &'static str), &str>, tip: &str| -> bool {
-            let w = match what {
-                Ok(_) => 13.0 + 3.0 + 16.0,
-                Err(t) => 13.0 + 3.0 + text_w(ui, t, theme::font(9.1, W::Regular)),
-            };
-            let rect = Rect::from_min_size(pos2(*x, cy - 12.0), vec2(w, 24.0));
-            *x += w + 6.0;
-            let resp = ui.allocate_rect(rect, Sense::click());
+            let r = Rect::from_min_size(pos2(*x, cy - 13.0), vec2(TOGGLE - 2.0, 26.0));
+            *x += TOGGLE;
+            let resp = ui.allocate_rect(r, Sense::click());
             let p = ui.painter();
-            let b = Rect::from_min_size(pos2(rect.min.x, cy - 6.5), Vec2::splat(13.0));
-            checkbox(p, b, on, resp.hovered(), 1.0);
+            if on {
+                p.rect(r, 6, ACCENT_GLOW, Stroke::new(1.0, ACCENT), egui::StrokeKind::Inside);
+            } else if resp.hovered() {
+                p.rect(r, 6, theme::BG_PANEL2, Stroke::new(1.0, BORDER), egui::StrokeKind::Inside);
+            }
+            let col = if on || resp.hovered() { TEXT } else { MUTED };
             match what {
-                Ok((name, body)) => me.icons.paint_own(ui.ctx(), p, name, body, 1.7, Rect::from_min_size(pos2(b.max.x + 3.0, cy - 8.0), Vec2::splat(16.0)), MUTED),
+                Ok((name, body)) => me.icons.paint_own(ui.ctx(), p, name, body, 1.7, Rect::from_center_size(r.center(), Vec2::splat(16.0)), col),
                 Err(t) => {
-                    p.text(pos2(b.max.x + 3.0, cy), Align2::LEFT_CENTER, t, theme::font(9.1, W::Regular), MUTED);
+                    p.text(r.center(), Align2::CENTER_CENTER, t, theme::font(9.4, W::Semi), col);
                 }
             }
-            resp.on_hover_text(me.tx.t(tip)).clicked()
+            let name = me.tx.t(tip);
+            resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, &name));
+            resp.on_hover_text(name).clicked()
         };
         if check(self, ui, &mut x, self.a2.show_tools, Ok(("showTools", ICO_SHOW_TOOLS)), "tip.showTools") {
             self.toggle_show_tools();
@@ -462,12 +432,11 @@ impl App {
         }
         // Raster: Kästchen, Zeichen und Feld gehören zu einem .tb-opt
         let on = self.st.snap_grid;
-        let gx = x;
         if check(self, ui, &mut x, on, Ok(("snapGrid", ICO_SNAP_GRID)), "tip.snapGrid") {
             self.st.snap_grid = !on;
             self.dt_save();
         }
-        let nr = Rect::from_min_size(pos2(gx + 13.0 + 3.0 + 16.0 + 3.0, cy - 12.0), vec2(44.0, 24.0));
+        let nr = Rect::from_min_size(pos2(x + 2.0, cy - 12.0), vec2(44.0, 24.0));
         let tip = self.tx.t("tip.snapGrid");
         if let Some(v) = tb_num(ui, "tb-grid-step", nr, self.st.grid_step, &mut self.st.grid_text, &tip) {
             // min="0.1" wie das Feld der App
@@ -484,18 +453,13 @@ impl App {
             return;
         }
         let mut answer = None;
-        egui::Modal::new(egui::Id::unique("confirm-clear")).show(ctx, |ui| {
+        crate::theme::modal("confirm-clear").show(ctx, |ui| {
             ui.set_max_width(360.0);
             ui.label(egui::RichText::new(self.tx.t("main.confirmClear")).font(theme::font(10.4, W::Regular)).color(TEXT));
-            ui.add_space(10.0);
-            ui.horizontal(|ui| {
-                if theme::text_button(ui, &mut self.icons, Btn::Danger, Slot::Flow(vec2(110.0, 28.0)), Some("clear"), &self.tx.t("cm.delete"), true).clicked() {
-                    answer = Some(true);
-                }
-                if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(110.0, 28.0)), None, &self.tx.t("dlg.cancel"), true).clicked() {
-                    answer = Some(false);
-                }
-            });
+            let (no, yes) = crate::pagelook::footer_tone(ui, &self.tx.t("dlg.cancel"), &self.tx.t("cm.delete"), crate::pagelook::Tone::Danger, true, |_| {});
+            if no || yes {
+                answer = Some(yes);
+            }
             if ui.input(|i| i.key_pressed(Key::Escape)) {
                 answer = Some(false);
             }
@@ -569,20 +533,12 @@ impl App {
         }
         let head = Rect::from_min_size(r.min, vec2(r.width(), CON_HEAD));
         let resp = ui.allocate_rect(head, Sense::click());
-        let col = if resp.hovered() { MUTED } else { DIM };
+        let col = if resp.hovered() { TEXT } else { MUTED };
         let cy = head.center().y;
         self.icons.paint(&ctx, &p, "console", Rect::from_min_size(pos2(r.min.x + 10.0, cy - 7.0), Vec2::splat(14.0)), col);
-        let title = self.tx.t("rp.console").to_uppercase();
-        let tf = theme::font(9.36, W::Bold);
-        let tw = text_w(ui, &title, tf.clone()) + title.chars().count() as f32 * 0.56;
-        // letter-spacing 0.06em: Buchstaben einzeln setzen
-        let mut tx = r.min.x + 30.0;
-        for ch in title.chars() {
-            let g = p.layout_no_wrap(ch.to_string(), tf.clone(), col);
-            let w = g.size().x;
-            p.galley(pos2(tx, cy - g.size().y / 2.0), g, col);
-            tx += w + 0.56;
-        }
+        let g = p.layout_no_wrap(self.tx.t("rp.console"), theme::font(10.4, W::Semi), col);
+        let tw = g.size().x;
+        p.galley(pos2(r.min.x + 30.0, cy - g.size().y / 2.0), g, col);
         if !self.st.console_open {
             let last = self.st.log.last().cloned().unwrap_or_else(|| self.tx.t("rp.ready"));
             let g = p.layout_no_wrap(last, theme::mono(9.1), MUTED);
@@ -717,9 +673,9 @@ mod tests {
         assert_eq!(panel_width(1000.0, 0.0), 320.0);
         assert!((panel_width(1440.0, 0.0) - 388.8).abs() < 1e-3);
         assert_eq!(panel_width(2000.0, 0.0), 430.0);
-        // gezogen: 466 bleibt, wenn Platz ist; sonst so, dass 52 + 360 links bleiben
+        // gezogen: 466 bleibt, wenn Platz ist; sonst so, dass 62 + 360 links bleiben
         assert_eq!(panel_width(1280.0, 466.0), 466.0);
-        assert_eq!(panel_width(800.0, 466.0), 388.0);
+        assert_eq!(panel_width(800.0, 466.0), 378.0);
         assert_eq!(panel_width(600.0, 466.0), 320.0);
         assert_eq!(panel_width(1280.0, 100.0), 320.0);
     }

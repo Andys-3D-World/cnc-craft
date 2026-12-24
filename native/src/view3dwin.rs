@@ -611,14 +611,14 @@ impl App {
             } else {
                 w.last = None;
             }
-            let h = (ui.ctx().content_rect().height() - 260.0).clamp(220.0, 520.0);
+            let h = (crate::theme::room(ui.ctx()).height() - 260.0).clamp(220.0, 520.0);
             let size = vec2(ui.available_width().max(400.0), h);
             let items = w.built.items();
             w.view.ui(ui, size, &items, &w.built.lines);
             ui.horizontal_wrapped(|ui| {
                 if w.modes.len() > 1 {
                     let cur = w.mode.clone();
-                    egui::ComboBox::from_id_salt("v3d-mode").selected_text(tx.t(mode_label(&cur))).show_ui(ui, |ui| {
+                    crate::controls::combo("v3d-mode").selected_text(tx.t(mode_label(&cur))).show_ui(ui, |ui| {
                         for m in w.modes.clone() {
                             if ui.selectable_label(cur == m, tx.t(mode_label(m))).clicked() && cur != m {
                                 w.mode = m.into();
@@ -631,7 +631,7 @@ impl App {
                 let cur = crate::jobtext::js_string(w.ov("material"));
                 let table = crate::mattable::table();
                 let list = table.as_array().cloned().unwrap_or_default();
-                egui::ComboBox::from_id_salt("v3d-mat").selected_text(tx.t(&format!("mat3d.{cur}"))).height(400.0).show_ui(ui, |ui| {
+                crate::controls::combo("v3d-mat").selected_text(tx.t(&format!("mat3d.{cur}"))).height(400.0).show_ui(ui, |ui| {
                     let mut group = String::new();
                     for m in &list {
                         let g = m["group"].as_str().unwrap_or("");
@@ -664,7 +664,7 @@ impl App {
                 }
                 if w.mode == "parts" {
                     let mut sheet = w.ov("sheet") == &Value::Bool(true);
-                    if ui.checkbox(&mut sheet, tx.t("v3d.sheet")).changed() {
+                    if crate::controls::check(ui, &mut sheet, tx.t("v3d.sheet")).changed() {
                         w.o["sheet"] = json!(sheet);
                         save = true;
                         rebuild = Some(true);
@@ -683,7 +683,7 @@ impl App {
                     }
                 }
                 let mut spin = w.ov("spin") == &Value::Bool(true);
-                if ui.checkbox(&mut spin, tx.t("rot.spin")).changed() {
+                if crate::controls::check(ui, &mut spin, tx.t("rot.spin")).changed() {
                     w.o["spin"] = json!(spin);
                     save = true;
                 }
@@ -692,12 +692,10 @@ impl App {
             let carving = w.mode == "carve" || w.mode == "cylCarve";
             let hint = format!("{}{}", tx.t(if carving { "v3d.hintCarve" } else { "v3d.hint" }), w.flat_note);
             ui.label(RichText::new(hint).color(theme::MUTED).small());
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button(tx.t("dlg.close")).clicked() {
-                    rebuild = None;
-                    open_close(&mut w);
-                }
-            });
+            if crate::pagelook::footer(ui, &tx.t("dlg.close"), "", false, |_| {}).0 {
+                rebuild = None;
+                open_close(&mut w);
+            }
         });
         if save {
             w.save();

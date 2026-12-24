@@ -254,19 +254,15 @@ impl App {
                 }
                 for (i, item) in items.iter().enumerate() {
                     if let Some(t) = ticks.get_mut(i) {
-                        ui.checkbox(t, plain(&tx.t(&run::checklist_key(kind, item))));
+                        crate::controls::check(ui, t, plain(&tx.t(&run::checklist_key(kind, item))));
                     }
                 }
                 ui.add_space(4.0);
                 if run::checklist_optional(kind) {
-                    ui.checkbox(&mut off, egui::RichText::new(plain(&tx.t("scl.off"))).size(11.0).color(crate::theme::MUTED));
+                    crate::controls::check(ui, &mut off, egui::RichText::new(plain(&tx.t("scl.off"))).size(11.0).color(crate::theme::MUTED));
                 }
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    let all = ticks.iter().all(|t| *t) && (ack || !gate.ask());
-                    go = ui.add_enabled(all, egui::Button::new(tx.t("scl.start"))).clicked();
-                    cancel = ui.button(tx.t("dlg.cancel")).clicked();
-                });
+                let all = ticks.iter().all(|t| *t) && (ack || !gate.ask());
+                (cancel, go) = crate::pagelook::footer(ui, &tx.t("dlg.cancel"), &tx.t("scl.start"), all, |_| {});
             });
         if let Some(c) = check {
             c.ack = ack;

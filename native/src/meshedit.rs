@@ -425,8 +425,7 @@ fn self_form(ui: &mut egui::Ui, tx: &Texts, w: &mut MeshEd, act: &mut Act) {
         w.change(tx, Some("mesh.repaired"), |c| mf::repair(c));
     }
     let axes = ["X", "Y", "Z"];
-    ui.separator();
-    ui.label(egui::RichText::new(tx.t("mesh.place")).strong());
+    crate::theme::section(ui, &tx.t("mesh.place"));
     let mut ang = w.f.angle;
     if num(ui, &tx.t("mesh.angle"), &mut ang, f64::NEG_INFINITY, "°") {
         w.f.angle = ang.clamp(-360.0, 360.0);
@@ -441,13 +440,12 @@ fn self_form(ui: &mut egui::Ui, tx: &Texts, w: &mut MeshEd, act: &mut Act) {
             }
         });
     }
-    ui.separator();
-    ui.label(egui::RichText::new(tx.t("mesh.split")).strong());
+    crate::theme::section(ui, &tx.t("mesh.split"));
     ui.horizontal(|ui| {
         ui.label(tx.t("mesh.axis"));
         let names = [(2usize, "mesh.axisZ"), (0, "mesh.axisX"), (1, "mesh.axisY")];
         let cur = names.iter().find(|n| n.0 == w.f.axis).map_or("", |n| n.1);
-        egui::ComboBox::from_id_salt("mesh-axis").selected_text(tx.t(cur)).show_ui(ui, |ui| {
+        crate::controls::combo("mesh-axis").selected_text(tx.t(cur)).show_ui(ui, |ui| {
             for (k, key) in names {
                 if ui.selectable_label(w.f.axis == k, tx.t(key)).clicked() {
                     let c = w.cur.clone();
@@ -465,8 +463,7 @@ fn self_form(ui: &mut egui::Ui, tx: &Texts, w: &mut MeshEd, act: &mut Act) {
         let (ax, at, keep) = (w.f.axis, w.f.at, w.f.keep.clone());
         w.change(tx, Some("mesh.cutDone"), move |c| cut_keep(c, ax, at, &keep));
     }
-    ui.separator();
-    ui.label(egui::RichText::new(tx.t("mesh.second")).strong());
+    crate::theme::section(ui, &tx.t("mesh.second"));
     let kinds: Vec<(&str, String)> = ["cyl", "box", "cone", "ball", "file"].iter().map(|k| (*k, tx.t(&format!("mesh.kind.{k}")))).collect();
     if combo(ui, "mesh-kind", &tx.t("mesh.kind"), &mut w.f.kind, &kinds) {
         w.f.ghost = true;
@@ -506,7 +503,7 @@ fn combo(ui: &mut egui::Ui, id: &str, label: &str, v: &mut String, opts: &[(&str
     ui.horizontal(|ui| {
         ui.label(label);
         let cur = opts.iter().find(|o| o.0 == v.as_str()).map(|o| o.1.clone()).unwrap_or_default();
-        egui::ComboBox::from_id_salt(id).selected_text(cur).width(170.0).show_ui(ui, |ui| {
+        crate::controls::combo(id).selected_text(cur).width(170.0).show_ui(ui, |ui| {
             for (k, l) in opts {
                 if ui.selectable_label(v == k, l).clicked() && v != k {
                     *v = k.to_string();

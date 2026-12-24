@@ -341,14 +341,10 @@ impl App {
     pub(super) fn sim_ed_confirm_window(&mut self, ctx: &egui::Context) {
         let Some(d) = self.sim.ed_confirm else { return };
         let (mut yes, mut no) = (false, false);
-        egui::Modal::new(egui::Id::unique("nat-sim-ed-live")).show(ctx, |ui| {
+        crate::theme::modal("nat-sim-ed-live").show(ctx, |ui| {
             ui.set_max_width(440.0);
             ui.label(crate::texts::plain(&self.tx.tv("sim.ed.confirmLive", &[("n", (d + 1).to_string())])));
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                no = ui.button(self.tx.t("dlg.cancel")).clicked();
-                yes = ui.button(self.tx.t("sim.ed.apply")).clicked();
-            });
+            (no, yes) = crate::pagelook::footer(ui, &self.tx.t("dlg.cancel"), &self.tx.t("sim.ed.apply"), true, |_| {});
         });
         if ctx.input(|i| i.key_pressed(Key::Escape)) {
             no = true;
@@ -440,7 +436,7 @@ impl App {
             ui.set_width(ui.available_width());
             // Kopfzeile: Titel, Zeile, 📚, ✏️ Bearbeiten
             ui.horizontal(|ui| {
-                ui.label(RichText::new(tx.t("sim.code").to_uppercase()).font(theme::font(9.2, W::Bold)).color(DIM));
+                ui.label(RichText::new(tx.t("sim.code")).font(theme::font(10.8, W::Semi)).color(TEXT));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
                     if small_btn(ui, icons, "pencil", Some(&tx.t("sim.ed.edit")), editing, has_prog).on_hover_text(tx.t("sim.ed.editTip")).clicked() {
@@ -470,7 +466,7 @@ impl App {
                         act = Some(Act::Delete);
                     }
                     let mut pick = String::new();
-                    egui::ComboBox::from_id_salt("sim-ed-ins")
+                    crate::controls::combo("sim-ed-ins")
                         .selected_text(format!("＋ {}", tx.t("sim.ed.insert")))
                         .width(110.0)
                         .show_ui(ui, |ui| {

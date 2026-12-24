@@ -209,7 +209,7 @@ fn workshop_ui(ui: &mut egui::Ui, tx: &Texts, ws: &mut Ws, log: &mut Vec<String>
         ui.separator();
         ui.horizontal(|ui| {
             let mut en = d.get("enabled") == Some(&Value::Bool(true));
-            if ui.checkbox(&mut en, "").on_hover_text(tx.t("ws.enabledTip")).changed() {
+            if crate::controls::check(ui, &mut en, "").on_hover_text(tx.t("ws.enabledTip")).changed() {
                 d.insert("enabled".into(), json!(en));
                 changed = true;
             }

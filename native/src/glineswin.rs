@@ -86,7 +86,7 @@ impl App {
             for (_, label, tip, text) in &mut w.texts {
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(tx.t(label)).strong());
+                    crate::controls::heading(ui, &tx.t(label));
                     ui.label(RichText::new(tx.t(tip)).color(MUTED));
                 });
                 ui.add(egui::TextEdit::multiline(text).code_editor().desired_rows(4).desired_width(f32::INFINITY));

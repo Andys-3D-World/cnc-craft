@@ -337,7 +337,7 @@ impl crate::App {
         let cur = self.mat_now().map(|m| m.id.clone()).unwrap_or_else(|| "off".into());
         let text = self.tx.t(&format!("mat3d.{cur}"));
         let resp = ui.allocate_rect(icon.union(r), egui::Sense::click());
-        crate::chrome::select_box(ui, r, &text, size, resp.hovered(), true);
+        crate::controls::select_box(ui, r, &text, size, resp.hovered(), true);
         let resp = resp.on_hover_text(self.tx.t("tip.material"));
         let mut pick = None;
         egui::Popup::menu(&resp).align(egui::RectAlign::BOTTOM_START).gap(4.0).frame(crate::shell::fly_frame()).show(|ui| {

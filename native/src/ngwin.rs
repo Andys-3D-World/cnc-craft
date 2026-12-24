@@ -608,12 +608,6 @@ impl NgWin {
                     if ui.button(tx.t("ng.clear")).clicked() {
                         self.ask = Some(Ask::Clear);
                     }
-                    if ui.button(tx.t("ng.apply")).on_hover_text(tx.t("ng.applyTip")).clicked() {
-                        act = Act::Apply;
-                    }
-                    if ui.button(tx.t("dlg.close")).clicked() {
-                        act = Act::Close;
-                    }
                 });
                 ui.label(RichText::new(tx.t("ng.hint")).small().color(MUTED));
                 if let Some(a) = &self.ask {
@@ -651,7 +645,8 @@ impl NgWin {
                     }
                 }
                 ui.separator();
-                let avail = ui.available_size();
+                let mut avail = ui.available_size();
+                avail.y -= crate::pagelook::FOOT_H + ui.spacing().item_spacing.y;
                 ui.horizontal_top(|ui| {
                     ui.allocate_ui_with_layout(vec2(190.0, avail.y), egui::Layout::top_down(egui::Align::Min), |ui| self.palette(ui, tx, avail.y));
                     let canvas_w = (avail.x - 190.0 - 290.0).max(200.0);
@@ -666,6 +661,10 @@ impl NgWin {
                         });
                     });
                 });
+                let (c, k) = crate::pagelook::footer(ui, &tx.t("dlg.close"), &tx.t("ng.apply"), true, |_| {});
+                if c || k {
+                    act = if k { Act::Apply } else { Act::Close };
+                }
             });
         self.hovered = win.is_some_and(|w| w.response.contains_pointer()) || self.quick.is_some();
         let _ = bed_sel;
@@ -682,7 +681,7 @@ impl NgWin {
         let mut act = None;
         egui::Frame::group(ui.style()).show(ui, |ui| {
             ui.label(RichText::new(tx.t("ng.tpl.hint")).small().color(MUTED));
-            ui.label(RichText::new(tx.t("ng.tpl.builtIn")).strong());
+            crate::theme::section(ui, &tx.t("ng.tpl.builtIn"));
             ui.horizontal_wrapped(|ui| {
                 for r in ngcalc::recipes() {
                     let name = tx.t(&format!("ng.tpl.{}", r.id));
@@ -696,7 +695,7 @@ impl NgWin {
                     }
                 }
             });
-            ui.label(RichText::new(tx.t("ng.tpl.own")).strong());
+            crate::theme::section(ui, &tx.t("ng.tpl.own"));
             if self.own.is_empty() {
                 ui.label(RichText::new(tx.t("ng.tpl.noOwn")).small().color(MUTED));
             }
@@ -1065,7 +1064,7 @@ impl NgWin {
                 }
                 "check" => {
                     let mut b = crate::shapes::truthy(Some(&v));
-                    if ui.checkbox(&mut b, label).changed() {
+                    if crate::controls::check(ui, &mut b, label).changed() {
                         set = Some((q.key.clone(), json!(b), false));
                     }
                 }
@@ -1100,7 +1099,7 @@ impl NgWin {
                     let shown_cur = opts.iter().find(|o| o.0 == cur).map(|o| o.1.clone()).unwrap_or(cur.clone());
                     ui.horizontal(|ui| {
                         ui.label(label);
-                        egui::ComboBox::from_id_salt(("ng-sel", n.id.as_str(), q.key.as_str())).selected_text(shown_cur).width(150.0).show_ui(ui, |ui| {
+                        crate::controls::combo(("ng-sel", n.id.as_str(), q.key.as_str())).selected_text(shown_cur).width(150.0).show_ui(ui, |ui| {
                             for (val, lab) in &opts {
                                 if ui.selectable_label(*val == cur, lab).clicked() && *val != cur {
                                     set = Some((q.key.clone(), json!(val), false));

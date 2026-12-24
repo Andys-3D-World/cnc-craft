@@ -725,7 +725,7 @@ fn win_array(ctx: &egui::Context, tx: &Texts, w: &mut EdWin, shapes: &[Value], s
                 ui.end_row();
             }
         });
-        ui.checkbox(&mut w.arr_live, tx.t("nat.pat.live")).on_hover_text(tx.t("nat.pat.liveTip"));
+        crate::controls::check(ui, &mut w.arr_live, tx.t("nat.pat.live")).on_hover_text(tx.t("nat.pat.liveTip"));
         if w.arr.kind == "honey" {
             muted(ui, tx.t("array.honeyHint"));
         }
@@ -752,7 +752,7 @@ fn win_path_copies(ctx: &egui::Context, tx: &Texts, w: &mut EdWin, shapes: &[Val
             check(ui, tx.t("pathcopy.rotate"), &mut w.pc.1);
             check(ui, tx.t("pathcopy.remove"), &mut w.pc.2);
         });
-        ui.checkbox(&mut w.pc_live, tx.t("nat.pat.live")).on_hover_text(tx.t("nat.pat.liveTip"));
+        crate::controls::check(ui, &mut w.pc_live, tx.t("nat.pat.live")).on_hover_text(tx.t("nat.pat.liveTip"));
         ui.label(tx.tv("pathcopy.info", &[("n", n.to_string()), ("l", crate::jsmath::to_fixed(len, 1))]));
     })
 }

@@ -818,7 +818,7 @@ impl App {
             label(ui, &tx.tv("wifi.board", &[("fw", fw_name)]), small.clone(), MUTED);
             row(ui, &tx.t("wifi.b.label"), &mut |ui| {
                 let label = |b: &str| if b == "auto" { tx.tv("wifi.b.auto", &[("b", tx.t(&format!("wifi.b.{detected}")))]) } else { tx.t(&format!("wifi.b.{b}")) };
-                egui::ComboBox::from_id_salt("wifi-board")
+                crate::controls::combo("wifi-board")
                     .selected_text(RichText::new(label(&self.wf.choice)).font(mono.clone()))
                     .width(230.0)
                     .truncate()
@@ -834,8 +834,8 @@ impl App {
             });
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 14.0;
-                ui.radio_value(&mut self.wf.form.sta, true, RichText::new(tx.t("wifi.sta")).font(theme::font(10.66, W::Regular)));
-                ui.radio_value(&mut self.wf.form.sta, false, RichText::new(tx.t("wifi.ap")).font(theme::font(10.66, W::Regular)));
+                crate::controls::radio_value(ui, &mut self.wf.form.sta, true, RichText::new(tx.t("wifi.sta")).font(theme::font(10.66, W::Regular)));
+                crate::controls::radio_value(ui, &mut self.wf.form.sta, false, RichText::new(tx.t("wifi.ap")).font(theme::font(10.66, W::Regular)));
             });
             row(ui, &tx.t("wifi.ssid"), &mut |ui| {
                 ui.add(crate::theme::line(&mut self.wf.form.ssid).desired_width(184.0).font(mono.clone()).char_limit(64));

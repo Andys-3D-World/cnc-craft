@@ -206,12 +206,13 @@ impl TexWin {
         let mut open = true;
         let w = width(self.tool(), self.mill, self.o.depth);
         crate::theme::window(tx.t("deco.texture")).id(egui::Id::unique("native-texture")).open(&mut open).collapsible(false).resizable(true).default_width(620.0).show(ctx, |ui| {
+            let mut can = false;
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
                     ui.set_width(240.0);
                     egui::Grid::new("tex-grid").num_columns(2).spacing([8.0, 6.0]).show(ui, |ui| {
                         ui.label(tx.t("deco.pattern"));
-                        egui::ComboBox::from_id_salt("tex-kind").selected_text(tx.t(&format!("deco.tx.{}", self.o.kind))).show_ui(ui, |ui| {
+                        crate::controls::combo("tex-kind").selected_text(tx.t(&format!("deco.tx.{}", self.o.kind))).show_ui(ui, |ui| {
                             for k in KINDS {
                                 ui.selectable_value(&mut self.o.kind, k.to_string(), tx.t(&format!("deco.tx.{k}")));
                             }
@@ -240,7 +241,7 @@ impl TexWin {
                             ui.label(tx.t("pcb.tool"));
                             let name = |t: &Value| format!("{} · Ø{}", t["name"].as_str().unwrap_or(""), crate::jobtext::js_string(&t["diameter"]));
                             let cur = self.tool().map(name).unwrap_or_default();
-                            egui::ComboBox::from_id_salt("tex-tool").selected_text(cur).width(150.0).show_ui(ui, |ui| {
+                            crate::controls::combo("tex-tool").selected_text(cur).width(150.0).show_ui(ui, |ui| {
                                 for t in &self.tools {
                                     let id = t["id"].as_str().unwrap_or("").to_string();
                                     ui.selectable_value(&mut self.o.tool, id, name(t));
@@ -254,7 +255,7 @@ impl TexWin {
                     });
                     let dots = self.o.kind == "dots" || self.o.kind == "hammer";
                     if self.mill && !(dots || self.o.kind == "rings") {
-                        ui.checkbox(&mut self.o.soft, tx.t("deco.soft")).on_hover_text(tx.t("deco.softTip"));
+                        crate::controls::check(ui, &mut self.o.soft, tx.t("deco.soft")).on_hover_text(tx.t("deco.softTip"));
                     }
                     if self.o.kind == "hammer" && ui.button(format!("↻ {}", tx.t("deco.seed"))).clicked() {
                         // 1 + floor(random · 1e6)
@@ -285,11 +286,13 @@ impl TexWin {
                     for m in warn {
                         ui.label(RichText::new(format!("⚠ {m}")).color(theme::WARNING));
                     }
-                    if ui.add_enabled(cnt > 0 && !tex.too_many, egui::Button::new(tx.t("deco.insert"))).clicked() {
-                        act = Act::Insert;
-                    }
+                    can = cnt > 0 && !tex.too_many;
                 });
             });
+            let (c, k) = crate::pagelook::footer(ui, &tx.t("dlg.cancel"), &format!("✓ {}", tx.t("deco.insert")), can, |_| {});
+            if c || k {
+                act = if k { Act::Insert } else { Act::Close };
+            }
         });
         if !open {
             act = Act::Close;

@@ -219,7 +219,7 @@ impl App {
         let mut open = true;
         let tx = &self.tx;
         let asking = w.ask.is_some();
-        let max_h = (ctx.content_rect().height() - 120.0).max(240.0);
+        let max_h = (crate::theme::room(ctx).height() - 120.0).max(240.0);
         crate::theme::window(tx.t("tcard.readTitle")).id(egui::Id::unique("nat-card-read")).open(&mut open).collapsible(false).resizable(false).default_width(640.0).show(ctx, |ui| {
             ui.set_width(640.0);
             egui::ScrollArea::vertical().max_height(max_h).show(ui, |ui| {

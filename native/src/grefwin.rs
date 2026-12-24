@@ -131,7 +131,7 @@ fn support_color(s: &str) -> egui::Color32 {
 pub fn show(ctx: &egui::Context, tx: &Texts, w: &mut GrefWin) -> bool {
     let mut open = true;
     let mut close = false;
-    let width = (ctx.content_rect().width() - 32.0).clamp(280.0, 720.0);
+    let width = (crate::theme::room(ctx).width() - 32.0).clamp(280.0, 720.0);
     crate::theme::window(format!("📚 {}", tx.t("gref.title")))
         .id(egui::Id::unique("nat-gref"))
         .open(&mut open)
@@ -175,10 +175,7 @@ pub fn show(ctx: &egui::Context, tx: &Texts, w: &mut GrefWin) -> bool {
                     }
                 }
             });
-            ui.add_space(6.0);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                close = ui.button(tx.t("dlg.close")).clicked();
-            });
+            close = crate::pagelook::footer(ui, &tx.t("dlg.close"), "", false, |_| {}).0;
         });
     if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
         close = true;

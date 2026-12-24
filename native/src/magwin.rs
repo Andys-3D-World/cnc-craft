@@ -239,6 +239,7 @@ impl App {
         crate::theme::window(t("mag.title"))
             .id(egui::Id::unique("nat-magazine"))
             .open(&mut open)
+            .collapsible(false)
             .default_width(720.0)
             .resizable(true)
             .vscroll(true)
@@ -247,7 +248,7 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(t("mag.kind")).color(MUTED));
                     let mut kind = m.kind.clone();
-                    egui::ComboBox::from_id_salt("mag-kind").selected_text(t(&format!("mag.kind.{kind}"))).show_ui(ui, |ui| {
+                    crate::controls::combo("mag-kind").selected_text(t(&format!("mag.kind.{kind}"))).show_ui(ui, |ui| {
                         for k in ["off", "hand", "rack"] {
                             ui.selectable_value(&mut kind, k.to_string(), t(&format!("mag.kind.{k}")));
                         }
@@ -281,7 +282,7 @@ impl App {
                         ui.label(RichText::new(js_num(s.n)).strong());
                         let mut tool = s.tool_id.clone();
                         let shown = tools.iter().find(|(id, _)| *id == tool).map(|(_, n)| n.clone()).unwrap_or_else(|| t("mag.empty"));
-                        egui::ComboBox::from_id_salt(("mag-tool", s.n as i64)).selected_text(shown).width(160.0).show_ui(ui, |ui| {
+                        crate::controls::combo(("mag-tool", s.n as i64)).selected_text(shown).width(160.0).show_ui(ui, |ui| {
                             ui.selectable_value(&mut tool, String::new(), t("mag.empty"));
                             for (id, name) in &tools {
                                 ui.selectable_value(&mut tool, id.clone(), name);
@@ -366,7 +367,7 @@ impl App {
                         }
                     };
                     ui.add_enabled_ui(!busy, |ui| {
-                        egui::ComboBox::from_id_salt("mag-spindle").selected_text(label(ins)).show_ui(ui, |ui| {
+                        crate::controls::combo("mag-spindle").selected_text(label(ins)).show_ui(ui, |ui| {
                             ui.selectable_value(&mut ins, -1.0, label(-1.0));
                             ui.selectable_value(&mut ins, 0.0, label(0.0));
                             for s in &m.slots {
@@ -409,7 +410,7 @@ impl App {
                 }
                 for (key, on) in [("always", m.always), ("auto", m.auto)] {
                     let mut v = on;
-                    if ui.add_enabled(!busy, egui::Checkbox::new(&mut v, t(&format!("mag.{key}")))).on_hover_text(t(&format!("mag.{key}Tip"))).changed() {
+                    if ui.add_enabled(!busy, crate::controls::Check::new(&mut v, t(&format!("mag.{key}")))).on_hover_text(t(&format!("mag.{key}Tip"))).changed() {
                         let mut nm = m.clone();
                         if key == "always" {
                             nm.always = v;
@@ -423,7 +424,7 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(t("mag.entry")).color(MUTED));
                     let mut e = m.entry.clone();
-                    egui::ComboBox::from_id_salt("mag-entry").selected_text(t(&format!("mag.entry.{e}"))).show_ui(ui, |ui| {
+                    crate::controls::combo("mag-entry").selected_text(t(&format!("mag.entry.{e}"))).show_ui(ui, |ui| {
                         ui.selectable_value(&mut e, "top".to_string(), t("mag.entry.top"));
                         ui.selectable_value(&mut e, "fork".to_string(), t("mag.entry.fork"));
                     });
@@ -435,7 +436,7 @@ impl App {
                     ui.horizontal(|ui| {
                         ui.label(RichText::new(t("mag.dir")).color(MUTED)).on_hover_text(t("mag.dirTip"));
                         let mut d = m.dir.clone();
-                        egui::ComboBox::from_id_salt("mag-dir").selected_text(d.replace('-', "−").to_uppercase()).show_ui(ui, |ui| {
+                        crate::controls::combo("mag-dir").selected_text(d.replace('-', "−").to_uppercase()).show_ui(ui, |ui| {
                             for k in ["x+", "x-", "y+", "y-"] {
                                 ui.selectable_value(&mut d, k.to_string(), k.replace('-', "−").to_uppercase());
                             }
@@ -523,15 +524,12 @@ impl App {
         let m = self.mag_now().get();
         let what = self.mag_spindle_text(&m);
         let (mut yes, mut no) = (false, false);
-        egui::Modal::new(egui::Id::unique("nat-mag-sure")).show(ctx, |ui| {
+        crate::theme::modal("nat-mag-sure").show(ctx, |ui| {
             ui.set_max_width(420.0);
-            ui.heading(self.tx.t("mag.sureTitle"));
+            crate::controls::heading(ui, &self.tx.t("mag.sureTitle"));
+            ui.add_space(4.0);
             ui.label(crate::texts::plain(&self.tx.tv("mag.sureText", &[("what", what)])));
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                no = ui.button(self.tx.t("mag.sureNo")).clicked();
-                yes = ui.button(self.tx.t("mag.sureYes")).clicked();
-            });
+            (no, yes) = crate::pagelook::footer(ui, &self.tx.t("mag.sureNo"), &self.tx.t("mag.sureYes"), true, |_| {});
         });
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             no = true;

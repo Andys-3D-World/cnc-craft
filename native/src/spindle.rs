@@ -13,7 +13,7 @@ use crate::jsmath::js_num;
 use crate::laserfire;
 use crate::spindlestart::{self, Setting};
 use crate::theme::{self, Btn, Slot, W};
-use crate::theme::{DANGER, MUTED, WARNING};
+use crate::theme::{MUTED, WARNING};
 use crate::{rpsect, App};
 use eframe::egui::{self, vec2, RichText};
 use serde_json::Value;
@@ -842,18 +842,13 @@ impl App {
     fn torch_dialog(&mut self, ctx: &egui::Context) {
         let Some((key, pilot)) = self.b3.sp.torch_ask else { return };
         let mut answer = None;
-        egui::Modal::new(egui::Id::unique("torch-ask")).show(ctx, |ui| {
+        crate::theme::modal("torch-ask").show(ctx, |ui| {
             ui.set_max_width(420.0);
             ui.add(egui::Label::new(crate::texts::plain(&self.tx.t(key))).wrap());
-            ui.add_space(10.0);
-            ui.horizontal(|ui| {
-                if ui.button(RichText::new(self.tx.t("dlg.cancel")).strong()).clicked() {
-                    answer = Some(false);
-                }
-                if ui.button(RichText::new(self.tx.t("nat.yes")).color(DANGER)).clicked() {
-                    answer = Some(true);
-                }
-            });
+            let (no, yes) = crate::pagelook::footer_tone(ui, &self.tx.t("dlg.cancel"), &self.tx.t("nat.yes"), crate::pagelook::Tone::Danger, true, |_| {});
+            if no || yes {
+                answer = Some(yes);
+            }
         });
         match answer {
             Some(false) => self.b3.sp.torch_ask = None,

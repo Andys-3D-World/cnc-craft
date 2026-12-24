@@ -369,7 +369,7 @@ impl FaceWin {
                 }
                 ui.label(tx.t("face.tool"));
                 let cur = self.f.tool();
-                egui::ComboBox::from_id_salt("face-tool").selected_text(Face::tool_label(&cur, tx)).width(260.0).show_ui(ui, |ui| {
+                crate::controls::combo("face-tool").selected_text(Face::tool_label(&cur, tx)).width(260.0).show_ui(ui, |ui| {
                     for t in self.f.tools.clone() {
                         let id = t.get("id").cloned().unwrap_or(Value::Null);
                         if ui.selectable_label(id == self.f.tool_id, Face::tool_label(&t, tx)).clicked() {
@@ -387,7 +387,7 @@ impl FaceWin {
                 ui.label(tx.t("c3d.dir"));
                 ui.horizontal(|ui| {
                     for (d, k) in [("x", "c3d.dirX"), ("y", "c3d.dirY")] {
-                        if ui.radio(self.f.dir == d, tx.t(k)).clicked() {
+                        if crate::controls::radio(ui, self.f.dir == d, tx.t(k)).clicked() {
                             self.f.set_dir(d);
                         }
                     }

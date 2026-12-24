@@ -5,10 +5,10 @@ use crate::icons::Icons;
 use crate::libdata::{self, num, text, Kind, Libs};
 use crate::millcatalog::{self as cat, Line, Size};
 use crate::texts::{plain, Texts};
-use crate::theme::{self, Btn, Slot, W};
+use crate::theme::{self, W};
 use crate::theme::{ACCENT, BG_PANEL, BORDER, MUTED, TEXT, WARNING};
 use crate::toolmats;
-use eframe::egui::{self, pos2, vec2, Align, Color32, Layout, Rect, RichText, Sense, Stroke, StrokeKind};
+use eframe::egui::{self, pos2, vec2, Color32, Rect, RichText, Sense, Stroke, StrokeKind};
 use serde_json::{json, Value};
 use std::sync::OnceLock;
 
@@ -105,8 +105,7 @@ impl Cat {
         }
         let (mut add, mut close): (Option<(usize, usize)>, bool) = (None, false);
         let small = |s: String, c: Color32| egui::Label::new(RichText::new(plain(&s)).font(theme::font(9.6, W::Regular)).color(c)).wrap();
-        let frame = egui::Frame::new().fill(BG_PANEL).stroke(Stroke::new(1.0, BORDER)).corner_radius(12).inner_margin(18);
-        let resp = egui::Modal::new(egui::Id::unique("lib-mill-cat")).frame(frame).backdrop_color(Color32::from_black_alpha(153)).show(ctx, |ui| {
+        let resp = crate::theme::modal("lib-mill-cat").show(ctx, |ui| {
             let w = (ctx.content_rect().width() - 32.0).min(780.0) - 36.0;
             ui.set_width(w);
             ui.horizontal(|ui| {
@@ -126,7 +125,7 @@ impl Cat {
                 ui.add_space(12.0);
                 ui.label(RichText::new(tx.t("tl.cat.vals")).font(theme::font(9.9, W::Regular)).color(MUTED)).on_hover_text(tx.t("tl.cat.valsTip"));
                 let shown = mats.iter().find(|m| m.0 == self.mat).map(|m| m.1.clone()).unwrap_or_default();
-                egui::ComboBox::from_id_salt("lib-cat-mat").selected_text(shown).width(150.0).show_ui(ui, |ui| {
+                crate::controls::combo("lib-cat-mat").selected_text(shown).width(150.0).show_ui(ui, |ui| {
                     for (id, name) in &mats {
                         ui.selectable_value(&mut self.mat, id.clone(), name);
                     }
@@ -176,12 +175,7 @@ impl Cat {
                     });
                 }
             });
-            ui.add_space(8.0);
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let t = tx.t("dlg.close");
-                let cw = 30.0 + ui.painter().layout_no_wrap(t.clone(), theme::font(9.9, W::Semi), TEXT).size().x;
-                close |= theme::text_button(ui, icons, Btn::Primary, Slot::Flow(vec2(cw, 28.0)), None, &t, true).clicked();
-            });
+            close |= crate::pagelook::footer(ui, &tx.t("dlg.close"), "", false, |_| {}).0;
         });
         if close || resp.should_close() {
             self.open = false;

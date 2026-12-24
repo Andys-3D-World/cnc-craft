@@ -488,7 +488,7 @@ fn stencil_ui(ctx: &egui::Context, tx: &Texts, sw: &mut StbWin) -> (bool, bool, 
         grid(ui, "stencil", |ui| {
             ui.label(tx.t("stb.outer"));
             let label = |part: bool| tx.t(if part { "stb.outer.part" } else { "stb.outer.cutout" });
-            egui::ComboBox::from_id_salt("stb-outer").selected_text(label(o.outer_is_part)).width(180.0).show_ui(ui, |ui| {
+            crate::controls::combo("stb-outer").selected_text(label(o.outer_is_part)).width(180.0).show_ui(ui, |ui| {
                 ui.selectable_value(&mut o.outer_is_part, true, label(true));
                 ui.selectable_value(&mut o.outer_is_part, false, label(false));
             });
@@ -547,8 +547,8 @@ fn tp_ui(ctx: &egui::Context, tx: &Texts, tw: &mut TpWin) -> (bool, bool) {
             num(ui, tx.t("text.height"), &mut f.height, 0.5, 10000.0, 0.5, "");
             ui.label("");
             ui.horizontal(|ui| {
-                ui.checkbox(&mut f.bold, RichText::new(tx.t("text.bold")).strong());
-                ui.checkbox(&mut f.italic, RichText::new(tx.t("text.italic")).italics());
+                crate::controls::check(ui, &mut f.bold, RichText::new(tx.t("text.bold")).strong());
+                crate::controls::check(ui, &mut f.italic, RichText::new(tx.t("text.italic")).italics());
             });
             ui.end_row();
             num(ui, tx.t("topath.offset"), &mut f.offset, -100000.0, 100000.0, 1.0, "");
@@ -602,8 +602,8 @@ fn tf_ui(ctx: &egui::Context, tx: &Texts, t: &mut TfWin) -> (bool, bool) {
             ui.end_row();
             ui.label("");
             ui.horizontal(|ui| {
-                ui.checkbox(&mut f.text.bold, RichText::new(tx.t("text.bold")).strong());
-                ui.checkbox(&mut f.text.italic, RichText::new(tx.t("text.italic")).italics());
+                crate::controls::check(ui, &mut f.text.bold, RichText::new(tx.t("text.bold")).strong());
+                crate::controls::check(ui, &mut f.text.italic, RichText::new(tx.t("text.italic")).italics());
             });
             ui.end_row();
             // beim Ausschalten geht es mit der gefundenen Höhe weiter
@@ -698,18 +698,12 @@ fn keep_out_ui(ctx: &egui::Context, tx: &Texts, k: &mut KoWin) -> (Option<KoAct>
         } else if a.is_finite() && b.is_finite() {
             muted(ui, tx.tv("ko.safe", &[("z", crate::jsmath::to_fixed(a + b, 1))]));
         }
-        ui.separator();
-        ui.horizontal(|ui| {
-            if ui.button(tx.t("ko.cancel")).clicked() {
-                shut = true;
-            }
-            if k.any_on && ui.button(tx.t("ko.remove")).clicked() {
-                act = Some(KoAct::Remove);
-            }
-            if ui.button(format!("✓ {}", tx.t("ko.apply"))).clicked() {
-                act = Some(KoAct::Apply);
-            }
+        let mut remove = false;
+        let (no, yes) = crate::pagelook::footer(ui, &tx.t("ko.cancel"), &format!("✓ {}", tx.t("ko.apply")), true, |ui| {
+            remove = k.any_on && ui.button(tx.t("ko.remove")).clicked();
         });
+        shut = no;
+        act = if yes { Some(KoAct::Apply) } else if remove { Some(KoAct::Remove) } else { None };
     });
     if (k.h.clone(), k.m.clone()) != before {
         k.bad = false;

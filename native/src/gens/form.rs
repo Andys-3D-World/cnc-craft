@@ -166,20 +166,7 @@ pub fn slider(ui: &mut egui::Ui, id: egui::Id, v: &mut f64, min: f64, max: f64, 
 
 /// Schalter statt eines Hakens
 pub fn toggle(ui: &mut egui::Ui, on: bool, v: &mut bool) -> bool {
-    let sense = if on { egui::Sense::click() } else { egui::Sense::hover() };
-    let (r, mut resp) = ui.allocate_exact_size(Vec2::new(36.0, 20.0), sense);
-    if resp.clicked() {
-        *v = !*v;
-        resp.mark_changed();
-    }
-    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, on, *v, ""));
-    let t = ui.ctx().animate_bool_with_time(resp.id, *v, 0.12);
-    let k = if on { 1.0 } else { 0.45 };
-    let back = if *v { theme::ACCENT } else { theme::BORDER };
-    let edge = if resp.hovered() || resp.has_focus() { theme::ACCENT_HOVER } else { back };
-    ui.painter().rect(r, 10, back.gamma_multiply(k), egui::Stroke::new(1.0, edge.gamma_multiply(k)), egui::StrokeKind::Inside);
-    ui.painter().circle_filled(egui::pos2(egui::lerp(r.left() + 10.0..=r.right() - 10.0, t), r.center().y), 7.0, Color32::WHITE.gamma_multiply(k));
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand).changed()
+    ui.add_enabled(on, crate::controls::Check::without_text(v)).changed()
 }
 
 /// Auswahl: bis zu vier kurze Werte stehen nebeneinander, sonst eine Liste. `opts` = (Wert, Text)
@@ -189,7 +176,7 @@ pub fn choice(ui: &mut egui::Ui, id: &str, v: &mut String, opts: &[(String, Stri
     let need: f32 = gal.iter().map(|g| g.size().x + 14.0).sum::<f32>() + 4.0;
     if opts.len() < 2 || opts.len() > 4 || need > COL || !opts.iter().any(|o| o.0 == *v) {
         let shown = opts.iter().find(|o| o.0 == *v).map(|o| o.1.clone()).unwrap_or_default();
-        egui::ComboBox::from_id_salt(id).selected_text(shown).width(COL).truncate().show_ui(ui, |ui| {
+        crate::controls::combo(id).selected_text(shown).width(COL).truncate().show_ui(ui, |ui| {
             for (k, l) in opts {
                 ui.selectable_value(v, k.clone(), l);
             }

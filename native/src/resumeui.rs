@@ -16,7 +16,7 @@ fn plasma_box(ui: &mut egui::Ui, tx: &Texts, d: &mut run::ResumeDlg) -> bool {
     let old = d.at;
     let id = ui.scope_id().with("plasma-at");
     ui.add_space(6.0);
-    ui.label(RichText::new(tx.t("res.pl.title")).strong());
+    crate::theme::section(ui, &tx.t("res.pl.title"));
     egui::Grid::new(id).num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
         let mm = |ui: &mut egui::Ui, v: &mut f64, max: f64| ui.add(egui::DragValue::new(v).range(0.0..=max).speed(0.2).max_decimals(1).suffix(" mm"));
         ui.label(tx.t("res.pl.along"));
@@ -28,7 +28,7 @@ fn plasma_box(ui: &mut egui::Ui, tx: &Texts, d: &mut run::ResumeDlg) -> bool {
             Side::Right => "res.pl.right",
             Side::On => "res.pl.on",
         });
-        egui::ComboBox::from_id_salt(id.with("side")).selected_text(name(d.at.side)).width(260.0).show_ui(ui, |ui| {
+        crate::controls::combo(id.with("side")).selected_text(name(d.at.side)).width(260.0).show_ui(ui, |ui| {
             for s in SIDES {
                 ui.selectable_value(&mut d.at.side, s, name(s));
             }
@@ -135,7 +135,7 @@ impl App {
                     ui.horizontal(|ui| {
                         ui.label(tx.t("res.markTool"));
                         let cur = marks.iter().find(|m| m.0 == d.line).map(|m| m.1.clone()).unwrap_or_else(|| "—".into());
-                        egui::ComboBox::from_id_salt("nat-resume-mark").selected_text(cur).width(260.0).show_ui(ui, |ui| {
+                        crate::controls::combo("nat-resume-mark").selected_text(cur).width(260.0).show_ui(ui, |ui| {
                             for (l, label) in &marks {
                                 let t = format!("{} · {}", tx.tv("res.lineShort", &[("n", (l + 1).to_string())]), label);
                                 if ui.selectable_label(d.line == *l, t).clicked() {
@@ -162,7 +162,7 @@ impl App {
                     }
                 }
                 ui.add_space(6.0);
-                ui.label(RichText::new(tx.t("res.preTitle")).strong());
+                crate::theme::section(ui, &tx.t("res.preTitle"));
                 let ok = match d.preview.as_ref().map(|p| &p.1) {
                     Some(Ok((pre, warn))) => {
                         egui::ScrollArea::vertical().max_height(160.0).show(ui, |ui| {
@@ -181,11 +181,7 @@ impl App {
                 };
                 ui.add_space(4.0);
                 ui.label(RichText::new(plain(&tx.t(if d.spot.is_some() { "res.pl.hint" } else { "res.hint" }))).small());
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    go = ui.add_enabled(ok && !d.ask, egui::Button::new(tx.t("res.go"))).clicked();
-                    cancel = ui.button(tx.t("dlg.cancel")).clicked();
-                });
+                (cancel, go) = crate::pagelook::footer(ui, &tx.t("dlg.cancel"), &tx.t("res.go"), ok && !d.ask, |_| {});
             });
         if let Some(l) = pick {
             if l != d.line && d.stop.is_none_or(|s| s.0 != l) {
@@ -213,12 +209,11 @@ impl App {
                     if let Some((_, Ok((_, warn)))) = d.preview.as_ref().filter(|(_, p)| p.as_ref().is_ok_and(|p| !p.1.is_empty())) {
                         ui.label(RichText::new(warn.join("\n")).color(theme::WARNING));
                     }
-                    ui.horizontal(|ui| {
-                        if ui.button(tx.t("dlg.cancel")).clicked() {
-                            d.ask = false;
-                        }
-                        yes = ui.button(tx.t("res.go")).clicked();
-                    });
+                    let no;
+                    (no, yes) = crate::pagelook::footer(ui, &tx.t("dlg.cancel"), &tx.t("res.go"), true, |_| {});
+                    if no {
+                        d.ask = false;
+                    }
                 });
         }
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {

@@ -360,7 +360,7 @@ impl App {
                         let table = crate::mattable::table();
                         let list = table.as_array().cloned().unwrap_or_default();
                         let cur = w.mat.clone();
-                        egui::ComboBox::from_id_salt("mc-mat").selected_text(tx.t(&format!("mat3d.{cur}"))).height(400.0).show_ui(ui, |ui| {
+                        crate::controls::combo("mc-mat").selected_text(tx.t(&format!("mat3d.{cur}"))).height(400.0).show_ui(ui, |ui| {
                             let mut group = String::new();
                             for m in &list {
                                 let g = m["group"].as_str().unwrap_or("");
@@ -386,37 +386,42 @@ impl App {
                     warn_lines(ui, &w.warn);
                 });
             });
-            ui.separator();
-            ui.horizontal_wrapped(|ui| {
-                if ui.button(tx.t("dlg.close")).clicked() {
-                    act = Act::Close;
+            // violett ist immer der nächste Schritt: erst rechnen, dann laden
+            use crate::pagelook::{button_w, footer_full, Tone};
+            let (busy, has) = (w.run.is_some(), !w.gcode.is_empty() && w.run.is_none());
+            let main = tx.t(if busy { "c3d.cancel" } else if has { "c3d.load" } else { "c3d.compute" });
+            let (mut extra, mut ways) = (None, None);
+            let left = |ui: &mut egui::Ui| {
+                if w.m.flat() && button_w(ui, &no_icons(&tx.t("face.btn")), Tone::Plain, true, 61.0).on_hover_text(tx.t("face.btnTip")).clicked() {
+                    ways = Some(Act::Face);
                 }
-                if w.run.is_some() {
-                    if ui.button(tx.t("c3d.cancel")).clicked() {
-                        if let Some(r) = &w.run {
-                            r.cancel.store(true, Ordering::Relaxed);
-                        }
-                    }
-                } else if ui.button(egui::RichText::new(tx.t("c3d.compute")).strong()).clicked() {
-                    act = Act::Compute;
+                if w.m.flat() && !busy && button_w(ui, &tx.t("nat.cut3.curve"), Tone::Plain, true, 61.0).on_hover_text(tx.t("nat.cut3.curveTip")).clicked() {
+                    ways = Some(Act::Outline);
                 }
-                let has = !w.gcode.is_empty() && w.run.is_none();
-                if ui.add_enabled(has, egui::Button::new(tx.t("c3d.load"))).clicked() {
-                    act = Act::Load;
+            };
+            let (close, go) = footer_full(ui, &tx.t("dlg.close"), &main, if busy { Tone::Danger } else { Tone::Primary }, true, left, |ui| {
+                if button_w(ui, &tx.t("c3d.save"), Tone::Plain, has, 61.0).clicked() {
+                    extra = Some(Act::Save);
                 }
-                if ui.add_enabled(has, egui::Button::new(tx.t("c3d.save"))).clicked() {
-                    act = Act::Save;
+                if button_w(ui, &tx.t("nat.c3d.sim"), Tone::Plain, has, 61.0).on_hover_text(tx.t("nat.c3d.simTip")).clicked() {
+                    extra = Some(Act::Sim);
                 }
-                if ui.add_enabled(has, egui::Button::new(tx.t("nat.c3d.sim"))).on_hover_text(tx.t("nat.c3d.simTip")).clicked() {
-                    act = Act::Sim;
-                }
-                if w.m.flat() && ui.button(no_icons(&tx.t("face.btn"))).on_hover_text(tx.t("face.btnTip")).clicked() {
-                    act = Act::Face;
-                }
-                if w.m.flat() && w.run.is_none() && ui.button(tx.t("nat.cut3.curve")).on_hover_text(tx.t("nat.cut3.curveTip")).clicked() {
-                    act = Act::Outline;
+                if has && button_w(ui, &tx.t("c3d.compute"), Tone::Plain, true, 61.0).clicked() {
+                    extra = Some(Act::Compute);
                 }
             });
+            if let Some(a) = extra.or(ways) {
+                act = a;
+            }
+            if go {
+                match &w.run {
+                    Some(r) => r.cancel.store(true, Ordering::Relaxed),
+                    None => act = if has { Act::Load } else { Act::Compute },
+                }
+            }
+            if close {
+                act = Act::Close;
+            }
         });
         if let Some((o, d)) = ray {
             w.pick(o, d);
@@ -839,7 +844,7 @@ fn choice(ui: &mut egui::Ui, tx: &Texts, m: &mut MCam, k: &str, label: &str, opt
         ui.label(egui::RichText::new(tx.t(label)).color(TEXT));
         let cur = m.s(k);
         let shown = opts.iter().find(|o| o.0 == cur).map_or(cur.clone(), |o| o.1.clone());
-        egui::ComboBox::from_id_salt(("mc-choice", k)).selected_text(shown).show_ui(ui, |ui| {
+        crate::controls::combo(("mc-choice", k)).selected_text(shown).show_ui(ui, |ui| {
             for (v, t) in opts {
                 if ui.selectable_label(cur == *v, t).clicked() && cur != *v {
                     m.set(k, json!(v));
@@ -874,7 +879,7 @@ fn form(ui: &mut egui::Ui, tx: &Texts, w: &mut ModelCamWin, n_lines: usize) -> (
     let check = |ui: &mut egui::Ui, m: &mut MCam, k: &str, label: &str, tip: &str, strong: bool| {
         let mut on = m.b(k);
         let text = if strong { egui::RichText::new(tx.t(label)).strong() } else { egui::RichText::new(tx.t(label)) };
-        let r = ui.checkbox(&mut on, text);
+        let r = crate::controls::check(ui, &mut on, text);
         let r = if tip.is_empty() { r } else { r.on_hover_text(tx.t(tip)) };
         if r.changed() {
             m.set(k, json!(on));
@@ -889,7 +894,7 @@ fn form(ui: &mut egui::Ui, tx: &Texts, w: &mut ModelCamWin, n_lines: usize) -> (
         let id = m.v(k);
         let shown = rc::tool(&tools, &id).map(|t| tool_label(t, tx)).unwrap_or_else(|| if rest { tx.t("c3d.restNone") } else { String::new() });
         let mut changed = false;
-        egui::ComboBox::from_id_salt(("mc-tool", k)).width(if rest { 220.0 } else { 300.0 }).selected_text(shown).show_ui(ui, |ui| {
+        crate::controls::combo(("mc-tool", k)).width(if rest { 220.0 } else { 300.0 }).selected_text(shown).show_ui(ui, |ui| {
             if rest && ui.selectable_label(!crate::gcode::truthy(Some(&id)), tx.t("c3d.restNone")).clicked() && crate::gcode::truthy(Some(&id)) {
                 m.set(k, json!(""));
                 changed = true;
@@ -1067,7 +1072,7 @@ fn form(ui: &mut egui::Ui, tx: &Texts, w: &mut ModelCamWin, n_lines: usize) -> (
         if m.b("cut") {
             let id = m.v("cutTool");
             let shown = m.cut_tool(&tools).map(|t| tool_label(t, tx)).unwrap_or_default();
-            egui::ComboBox::from_id_salt("mc-tool-cut").width(300.0).selected_text(shown).show_ui(ui, |ui| {
+            crate::controls::combo("mc-tool-cut").width(300.0).selected_text(shown).show_ui(ui, |ui| {
                 for t in tools.iter().filter(|t| t["type"].as_str().is_some_and(|k| mc::CUT_TYPES.contains(&k))) {
                     if ui.selectable_label(id == t["id"], tool_label(t, tx)).clicked() && id != t["id"] {
                         m.set("cutTool", t["id"].clone());

@@ -527,16 +527,12 @@ impl App {
                 ui.end_row();
             });
             let mut auto = c.enabled;
-            if ui.add_enabled(!c.folder.is_empty(), egui::Checkbox::new(&mut auto, tx.t("sync.auto"))).changed() {
+            if ui.add_enabled(!c.folder.is_empty(), crate::controls::Check::new(&mut auto, tx.t("sync.auto"))).changed() {
                 set_auto = Some(auto);
             }
             ui.label(RichText::new(&status).color(if err { DANGER } else { MUTED }));
             ui.add(egui::Label::new(RichText::new(tx.t("sync.note")).small().color(MUTED)).wrap());
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                now = ui.add_enabled(!c.folder.is_empty() && !busy, egui::Button::new(format!("⟳ {}", tx.t("sync.now")))).clicked();
-                close = ui.button(tx.t("dlg.close")).clicked();
-            });
+            (close, now) = crate::pagelook::footer(ui, &tx.t("dlg.close"), &format!("⟳ {}", tx.t("sync.now")), !c.folder.is_empty() && !busy, |_| {});
         });
         if choose {
             // Pfad genau so behalten, wie der Dialog ihn liefert

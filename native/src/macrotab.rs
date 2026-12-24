@@ -289,7 +289,7 @@ impl App {
                 Some(w) => self.tx.tv("macro.ev.ask", &[("when", self.tx.t(macros::EVENTS[w].1))]),
             };
             let mut answer: Option<bool> = None;
-            egui::Modal::new(egui::Id::unique("macro-ask")).show(ctx, |ui| {
+            crate::theme::modal("macro-ask").show(ctx, |ui| {
                 ui.set_max_width(440.0);
                 ui.label(RichText::new(self.tx.tv("macro.confirmTitle", &[("name", m.name.clone())])).font(theme::font(11.5, W::Bold)).color(TEXT));
                 ui.add_space(6.0);
@@ -298,16 +298,11 @@ impl App {
                 egui::ScrollArea::vertical().max_height(200.0).show(ui, |ui| {
                     ui.label(RichText::new(lines).monospace());
                 });
-                ui.add_space(10.0);
-                ui.horizontal(|ui| {
-                    // Abbrechen zuerst: Enter startet nie etwas
-                    if ui.button(RichText::new(self.tx.t("dlg.cancel")).strong()).clicked() {
-                        answer = Some(false);
-                    }
-                    if ui.button(self.tx.t("macro.confirmRun")).clicked() {
-                        answer = Some(true);
-                    }
-                });
+                // Abbrechen zuerst: Enter startet nie etwas
+                let (no, yes) = crate::pagelook::footer(ui, &self.tx.t("dlg.cancel"), &self.tx.t("macro.confirmRun"), true, |_| {});
+                if no || yes {
+                    answer = Some(yes);
+                }
                 if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
                     answer = Some(false);
                 }
@@ -432,7 +427,7 @@ impl App {
         crate::theme::window(tx.t("macro.edit")).id(egui::Id::unique("macro-editor")).open(&mut open).collapsible(false).default_width(520.0).show(ctx, |ui| {
             ui.add(egui::Label::new(RichText::new(tx.t("macro.editHint")).color(MUTED)).wrap());
             ui.add_space(4.0);
-            ui.label(RichText::new(tx.t("macro.calcTitle")).strong());
+            crate::theme::section(ui, &tx.t("macro.calcTitle"));
             ui.add(egui::Label::new(RichText::new(crate::texts::plain(&tx.t("macro.calcHint"))).color(MUTED)).wrap());
             ui.add_space(6.0);
             let mut up: Option<usize> = None;
@@ -443,7 +438,7 @@ impl App {
                         ui.add(crate::theme::line(&mut r.name).char_limit(macros::MACRO_NAME_MAX).hint_text(tx.t("macro.namePh")).desired_width(220.0));
                         // Symbol wählen: Raster aus Symbolen, der gewählte steht im Feld
                         let shown = if r.icon.is_empty() { tx.t("macro.iconNone") } else { String::new() };
-                        let combo = egui::ComboBox::from_id_salt(("macro-icon", i)).selected_text(shown).width(60.0).show_ui(ui, |ui| {
+                        let combo = crate::controls::combo(("macro-icon", i)).selected_text(shown).width(60.0).show_ui(ui, |ui| {
                             ui.set_min_width(7.0 * 28.0);
                             ui.selectable_value(&mut r.icon, String::new(), tx.t("macro.iconNone"));
                             ui.horizontal_wrapped(|ui| {
@@ -499,15 +494,7 @@ impl App {
                     export = true;
                 }
             });
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                if ui.button(tx.t("dlg.cancel")).clicked() {
-                    close = true;
-                }
-                if ui.button(RichText::new(tx.t("macro.save")).strong()).clicked() {
-                    save = true;
-                }
-            });
+            (close, save) = crate::pagelook::footer(ui, &tx.t("dlg.cancel"), &tx.t("macro.save"), true, |_| {});
         });
         if !open || close || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             return;

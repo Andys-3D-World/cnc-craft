@@ -26,10 +26,10 @@ pub(super) fn fold<R>(ui: &mut egui::Ui, key: &str, title: &str, right: &str, ad
             let (r, resp) = ui.allocate_exact_size(vec2(w, 16.0), Sense::click());
             let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
             resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, open, title));
-            let col = if resp.hovered() || resp.has_focus() { TEXT } else { DIM };
+            let col = if resp.hovered() || resp.has_focus() { theme::ACCENT_HOVER } else { TEXT };
             let p = ui.painter();
             rpsect::arrow(p, pos2(r.min.x + 5.0, r.center().y), 1.0, open, col);
-            let t = p.layout_no_wrap(title.to_uppercase(), theme::font(9.2, W::Bold), col);
+            let t = p.layout_no_wrap(title.to_string(), theme::font(10.8, W::Semi), col);
             let x = r.min.x + 15.0;
             let end = x + t.size().x + 8.0;
             p.galley(pos2(x, r.center().y - t.size().y / 2.0), t, col);

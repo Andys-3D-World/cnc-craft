@@ -384,7 +384,7 @@ fn self_form(ui: &mut egui::Ui, tx: &Texts, w: &mut ReliefWin) {
             put(ui, w, f);
         }
         let mut keep = w.o.b("keep");
-        if ui.checkbox(&mut keep, tx.t("rlf.keep")).changed() {
+        if crate::controls::check(ui, &mut keep, tx.t("rlf.keep")).changed() {
             w.o.set("keep", keep.into());
             rc::keep_on(&mut w.o, &w.src);
         }
@@ -393,7 +393,7 @@ fn self_form(ui: &mut egui::Ui, tx: &Texts, w: &mut ReliefWin) {
             put(ui, w, f);
         }
         let mut inv = w.o.b("invert");
-        if ui.checkbox(&mut inv, tx.t("rlf.invert")).changed() {
+        if crate::controls::check(ui, &mut inv, tx.t("rlf.invert")).changed() {
             w.o.set("invert", inv.into());
         }
         for f in &fields[4..7] {
@@ -420,7 +420,7 @@ fn pick(ui: &mut egui::Ui, tx: &Texts, w: &mut ReliefWin, key: &str, label: &str
     ui.horizontal(|ui| {
         ui.label(egui::RichText::new(tx.t(label)).color(TEXT));
         let shown = opts.iter().find(|o| o.0 == now).map_or(now.clone(), |o| tx.t(o.1));
-        egui::ComboBox::from_id_salt(("rlf", key)).selected_text(shown).show_ui(ui, |ui| {
+        crate::controls::combo(("rlf", key)).selected_text(shown).show_ui(ui, |ui| {
             for (v, k) in opts {
                 if ui.selectable_label(now == *v, tx.t(k)).clicked() {
                     w.o.set(key, (*v).into());

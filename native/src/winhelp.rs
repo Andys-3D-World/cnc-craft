@@ -108,7 +108,7 @@ const EDIT2: &[(&str, &str)] = &[("heal", "cleanup"), ("stencil", "text"), ("tex
 /// Generatoren, deren Seite sie nicht selbst mit „Öffnen“ aufmacht
 const GENS: &[(&str, &str)] = &[("keychain", "small"), ("frame", "small"), ("testCard", "lasertest"), ("materialTest", "lasertest")];
 /// Fenster, die sich zuklappen lassen: links oben sitzt schon das Dreieck
-const FOLDS: &[&str] = &["nat-camera-win"];
+const FOLDS: &[&str] = &["nat-camera-win", "draw-layers"];
 
 /// Handbuch-Seite eines Generators
 fn gen_page(key: &str) -> Option<&'static str> {
@@ -198,7 +198,7 @@ mod tests {
             }
         }
         for (w, _) in WINDOWS {
-            assert!(all.contains(&format!("Id::unique(\"{w}\")")), "window {w} is gone");
+            assert!([format!("Id::unique(\"{w}\")"), format!("theme::modal(\"{w}\")")].iter().any(|x| all.contains(x)), "window {w} is gone");
         }
         for (k, _) in EDIT.iter().chain(EDIT2) {
             assert!(all.contains(&format!("\"{k}\"")), "edit window {k} is gone");

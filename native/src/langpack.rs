@@ -180,7 +180,7 @@ pub fn combo(ui: &mut egui::Ui, tx: &Texts, id: &str, width: f32, font: Option<e
     if let Some(f) = font {
         shown = shown.font(f);
     }
-    egui::ComboBox::from_id_salt(id)
+    crate::controls::combo(id)
         .width(width)
         .selected_text(shown)
         .height(400.0)

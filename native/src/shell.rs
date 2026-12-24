@@ -171,6 +171,45 @@ impl UiState {
 /// Seiten-Reiter der Kopfleiste: Seite, Text, Symbol
 /// linkes Ende des rechten Blocks der Kopfleiste (Knopf-Gruppe … Verbindung), Abstand vom rechten Rand
 const HDR_RIGHT: f32 = 468.0;
+/// Breite des Sprach-Felds der Kopfleiste, und wenn es eng ist
+const HDR_LANG: (f32, f32) = (150.0, 104.0);
+
+/// Wie viel die Kopfleiste zeigt. Reicht die Breite nicht, fällt nacheinander weg: Breite im Sprach-Feld, der Schriftzug
+/// neben dem Zeichen, die Symbole der Seiten-Reiter, zuletzt die Namen der Seiten, die gerade nicht offen sind
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct Hdr {
+    lang: f32,
+    brand: bool,
+    icons: bool,
+    names: bool,
+}
+impl Hdr {
+    /// `tabs` = Breiten der Seiten-Namen, `on` = offene Seite, `extra` = Stopp und Hinweis auf eine neue Version
+    fn fit(width: f32, tabs: &[f32], on: usize, extra: f32) -> Hdr {
+        let all = Hdr { lang: HDR_LANG.0, brand: true, icons: true, names: true };
+        let small = Hdr { lang: HDR_LANG.1, ..all };
+        let steps = [all, small, Hdr { brand: false, ..small }, Hdr { brand: false, icons: false, ..small }];
+        let fits = |h: &Hdr| h.tabs_end(tabs, on) + 10.0 <= width - h.right() - extra;
+        steps.into_iter().find(fits).unwrap_or(Hdr { brand: false, names: false, ..small })
+    }
+    /// linkes Ende des rechten Blocks, Abstand vom rechten Rand
+    fn right(&self) -> f32 {
+        HDR_RIGHT - (HDR_LANG.0 - self.lang)
+    }
+    /// Anfang des ersten Reiters, Abstand vom linken Rand
+    fn tabs_start(&self) -> f32 {
+        if self.brand { 145.0 } else { 54.0 }
+    }
+    fn tab_w(&self, text: f32, on: bool) -> f32 {
+        // nur das Symbol: gleich breit wie hoch, mit etwas Rand
+        if self.names || on { crate::pagelook::seg_w(text, self.icons) } else { 41.0 }
+    }
+    fn tabs_end(&self, tabs: &[f32], on: usize) -> f32 {
+        tabs.iter().enumerate().fold(self.tabs_start(), |x, (i, w)| x + self.tab_w(*w, i == on) + 3.5)
+    }
+}
+/// Höhe der Kopfleiste
+const TOP: f32 = 46.0;
 
 const PAGE_TABS: [(Page, &str, &str); 4] = [(Page::Design, "nav.cam", "palette"), (Page::Sim, "nav.sim", "clap"), (Page::Library, "nav.library", "books"), (Page::Setup, "nav.setup", "gear")];
 
@@ -231,6 +270,22 @@ pub(crate) fn fly_frame() -> egui::Frame {
         .shadow(egui::Shadow { offset: [0, 8], blur: 24, spread: 0, color: Color32::from_black_alpha(110) })
 }
 
+/// ob in der linken Leiste die Namen unter den Symbolen Platz haben
+fn nav_names(r: Rect) -> bool {
+    r.height() >= 12.0 * 46.0 + 36.0
+}
+/// Platz des oberen Knopfs `i` der linken Leiste (0–7), nach dem zweiten und dem sechsten ein Strich
+pub(crate) fn nav_slot(r: Rect, i: usize) -> Rect {
+    let h = if nav_names(r) { 46.0 } else { 40.0 };
+    let gap = if i >= 6 { 22.0 } else if i >= 2 { 11.0 } else { 0.0 };
+    Rect::from_min_size(pos2(r.min.x + 4.0, r.min.y + 6.0 + gap + i as f32 * h), vec2(r.width() - 8.0, h - 3.0))
+}
+/// Platz des Knopfs `k` von unten (0–3)
+fn nav_low(r: Rect, k: usize) -> Rect {
+    let h = if nav_names(r) { 46.0 } else { 40.0 };
+    Rect::from_min_size(pos2(r.min.x + 4.0, r.max.y - 4.0 - (k + 1) as f32 * h), vec2(r.width() - 8.0, h - 3.0))
+}
+
 impl App {
     /// Hinweis eines Knopfs, der noch nicht geht
     pub(crate) fn not_yet(&self, tip_key: &str) -> String {
@@ -242,6 +297,18 @@ impl App {
         self.rest.repeat.push(&mut self.st.log, &s);
     }
 
+    /// Platz für Fenster (unter der Kopfleiste) und die Stelle, an der sie aufgehen: im Entwurf mitten über der
+    /// Zeichenfläche, damit das rechte Feld mit Start und Stopp frei bleibt
+    pub(crate) fn window_room(&self, full: Rect) -> (Rect, Pos2) {
+        if self.touch.on {
+            return (full, full.center());
+        }
+        let room = Rect::from_min_max(pos2(full.min.x + 4.0, full.min.y + TOP + 4.0), full.max - vec2(4.0, 4.0));
+        let right = if self.st.page == Page::Design { crate::chrome::panel_width(full.width(), self.st.panel_w) } else { 0.0 };
+        let left = if right > 0.0 { crate::chrome::STRIP_W } else { 0.0 };
+        (room, pos2((full.min.x + left + full.max.x - right) / 2.0, room.center().y))
+    }
+
     /// das ganze Fenster
     pub fn shell(&mut self, ui: &mut egui::Ui) {
         let full = ui.max_rect();
@@ -249,10 +316,10 @@ impl App {
         ui.painter().rect_filled(full, 0.0, BG_APP);
         // rechtes Feld so breit wie in der App (gemerkte Breite cnc_craft_panel_w_cam, sonst clamp(320px, 27vw, 430px))
         let rp_w = crate::chrome::panel_width(full.width(), self.st.panel_w);
-        let top = o.y + 46.0;
+        let top = o.y + TOP;
         let right = Rect::from_min_max(pos2(full.max.x - rp_w, top), full.max);
-        let nav = Rect::from_min_max(pos2(o.x, top), pos2(o.x + 52.0, full.max.y));
-        let (x0, x1) = (o.x + 53.0, right.min.x - 1.0);
+        let nav = Rect::from_min_max(pos2(o.x, top), pos2(o.x + crate::chrome::STRIP_W, full.max.y));
+        let (x0, x1) = (nav.max.x + 1.0, right.min.x - 1.0);
         // Befehlsleiste bricht um wie in der App: Höhe aus den Zeilen des letzten Bilds
         let bar_y1 = top + crate::chrome::bar_height(self.st.bar_rows);
         let bar = Rect::from_min_max(pos2(x0, top), pos2(x1, bar_y1));
@@ -270,8 +337,7 @@ impl App {
         match page {
             Page::Design => {
                 // Auswahlfenster zuerst: Enter, Esc und Pfeile gehören ihm (picker.rs). Es lässt alles rundherum frei
-                let nav_btn = |dy: f32| Rect::from_min_size(pos2(nav.min.x + 7.0, nav.min.y + dy), Vec2::splat(38.0));
-                self.picker_window(ui.ctx(), canvas, [nav_btn(286.0), nav_btn(328.0)]);
+                self.picker_window(ui.ctx(), canvas, [nav_slot(nav, 6), nav_slot(nav, 7)]);
                 // Maus über dem Knoten-Editor: seine Tasten (Strg+Z/D/F) gehen nicht an die Zeichnung
                 if !self.ex.ng.as_ref().is_some_and(|w| w.hovered) {
                     self.nudge_keys(ui.ctx());
@@ -311,14 +377,10 @@ impl App {
 
     // ------------------------------------------------------------------ Kopfleiste
 
-    /// rechtes Ende der Seiten-Reiter (Entwurf … Einrichten)
-    fn page_tabs_end(&self, ui: &egui::Ui, r: Rect) -> f32 {
-        PAGE_TABS.iter().fold(r.min.x + 145.0, |x, (_, key, _)| x + 47.0 + text_w(ui, &self.tx.t(key), theme::font(11.05, W::Semi)) + 3.5)
-    }
-
-    /// Breite des Stopp-Knopfs der Kopfleiste (None = nicht da)
-    fn header_stop_w(&self, ui: &egui::Ui) -> Option<f32> {
-        (self.st.page != Page::Design && (self.link.connected() || self.plot.sending() || self.sg.demo.is_some())).then(|| 30.0 + text_w(ui, &self.tx.t("rp.stop"), theme::font(10.0, W::Semi)))
+    /// Breite des Stopp-Knopfs der Kopfleiste (None = nicht da). Im Entwurf steht Stopp rechts in der Job-Leiste; in einem
+    /// kleinen Programmfenster kann ein großes Fenster ihn dort verdecken, dann ist er auch oben (machine-safety)
+    fn header_stop_w(&self, ui: &egui::Ui, r: Rect) -> Option<f32> {
+        ((self.st.page != Page::Design || r.width() < 1280.0) && (self.link.connected() || self.plot.sending() || self.sg.demo.is_some())).then(|| 30.0 + text_w(ui, &self.tx.t("rp.stop"), theme::font(10.0, W::Semi)))
     }
 
     fn header(&mut self, ui: &mut egui::Ui, r: Rect) {
@@ -336,26 +398,38 @@ impl App {
         let g1 = p.layout_no_wrap("CNC".into(), f.clone(), TEXT);
         let w1 = g1.size().x;
         let y = cy - g1.size().y / 2.0;
-        p.galley(pos2(r.min.x + 48.0, y), g1, TEXT);
-        p.galley(pos2(r.min.x + 48.0 + w1 + 3.0, y), p.layout_no_wrap("Craft".into(), f, ACCENT), ACCENT);
-        // Seiten-Reiter als Schalter-Gruppe: dunkle Mulde, gewählte Seite mit Akzent-Fläche (Entwurf … Einrichten)
         let tf = theme::font(11.05, W::Semi);
-        let tabs_end = self.page_tabs_end(ui, r);
-        let well = Rect::from_min_max(pos2(r.min.x + 141.0, cy - 16.0), pos2(tabs_end + 0.5, cy + 16.0));
+        let names: Vec<f32> = PAGE_TABS.iter().map(|t| text_w(ui, &self.tx.t(t.1), tf.clone())).collect();
+        let here = PAGE_TABS.iter().position(|t| t.0 == self.st.page).unwrap_or(0);
+        let stop_w = self.header_stop_w(ui, r);
+        let fit = Hdr::fit(r.width(), &names, here, stop_w.map_or(0.0, |w| w + 8.0) + self.upd_pill_w());
+        let hdr_right = fit.right();
+        if fit.brand {
+            p.galley(pos2(r.min.x + 48.0, y), g1, TEXT);
+            p.galley(pos2(r.min.x + 48.0 + w1 + 3.0, y), p.layout_no_wrap("Craft".into(), f, ACCENT), ACCENT);
+        }
+        // Seiten-Reiter als Schalter-Gruppe: dunkle Mulde, gewählte Seite mit Akzent-Fläche (Entwurf … Einrichten)
+        let start = r.min.x + fit.tabs_start();
+        let well = Rect::from_min_max(pos2(start - 4.0, cy - 16.0), pos2(r.min.x + fit.tabs_end(&names, here) + 0.5, cy + 16.0));
         crate::pagelook::seg_well(&p, well, BG_APP);
-        let mut x = r.min.x + 145.0;
-        for (pg, key, icon) in PAGE_TABS {
+        let mut x = start;
+        for (i, (pg, key, icon)) in PAGE_TABS.into_iter().enumerate() {
             let text = self.tx.t(key);
-            let w = crate::pagelook::seg_w(text_w(ui, &text, tf.clone()), true);
+            let named = fit.names || i == here;
+            let w = fit.tab_w(names[i], i == here);
             let tr = Rect::from_min_size(pos2(x, cy - 12.0), vec2(w, 24.0));
-            if crate::pagelook::seg_tab(ui, &mut self.icons, tr, egui::Id::unique(("page-tab", key)), Some(icon), &text, pg == self.st.page).clicked() {
+            let resp = crate::pagelook::seg_tab(ui, &mut self.icons, tr, egui::Id::unique(("page-tab", key)), fit.icons.then_some(icon), if named { &text } else { "" }, i == here);
+            let resp = if named { resp } else { resp.on_hover_text(&text) };
+            if resp.clicked() {
                 self.st.page = pg;
             }
             x += w + 3.5;
         }
         // rechte Seite: Knopf-Gruppe (Handbuch, Herz, Kamera, Info, Sonne, mm), Sprache, Verbindung
-        let right = |dx: f32, w: f32| Rect::from_min_size(pos2(r.max.x - dx, r.min.y + 10.0), vec2(w, 26.0));
-        let group = Rect::from_min_max(pos2(r.max.x - HDR_RIGHT, cy - 15.0), pos2(r.max.x - 290.0, cy + 15.0));
+        // Abstände vom rechten Rand gelten für das breite Sprach-Feld; ist es schmaler, rückt alles nach rechts
+        let less = HDR_LANG.0 - fit.lang;
+        let right = |dx: f32, w: f32| Rect::from_min_size(pos2(r.max.x - dx + less, r.min.y + 10.0), vec2(w, 26.0));
+        let group = Rect::from_min_max(pos2(r.max.x - hdr_right, cy - 15.0), pos2(r.max.x - 290.0 + less, cy + 15.0));
         p.rect_filled(group, 15, BG_APP);
         p.rect_stroke(group, 15, Stroke::new(1.0, BORDER_SUBTLE), StrokeKind::Inside);
         let tips = [("heart", 436.0, "support.btnTip", Some(theme::HEART), 12.0), ("camera", 408.0, "cam.btnTip", None, 14.0), ("sun", 352.0, "theme.tip", None, 14.0)];
@@ -407,8 +481,8 @@ impl App {
             self.unit_choose(!inch);
         }
         // Sprache
-        self.icons.paint(&ctx, &p, "globe", Rect::from_min_size(pos2(r.max.x - 282.0, cy - 8.0), Vec2::splat(16.0)), MUTED);
-        let lr = right(262.0, 150.0);
+        self.icons.paint(&ctx, &p, "globe", Rect::from_min_size(pos2(r.max.x - 282.0 + less, cy - 8.0), Vec2::splat(16.0)), MUTED);
+        let lr = right(262.0, fit.lang);
         ui.scope_builder(UiBuilder::new().max_rect(lr), |ui| {
             ui.spacing_mut().interact_size.y = 26.0;
             ui.spacing_mut().icon_width = 9.0;
@@ -420,17 +494,17 @@ impl App {
                 st.weak_bg_fill = BG_APP;
                 st.bg_stroke = Stroke::new(1.0, line);
             }
-            if let Some(p) = crate::langpack::combo(ui, &self.tx, "lang", 150.0 - 16.0, Some(theme::font(9.75, W::Regular))) {
+            if let Some(p) = crate::langpack::combo(ui, &self.tx, "lang", fit.lang - 16.0, Some(theme::font(9.75, W::Regular))) {
                 self.lang_pick(p);
             }
         });
         // Stopp oben (#header-stop der App): auf den Seiten ohne rechtes Feld, solange eine Maschine verbunden ist oder
         // an den Plotter gesendet wird – tut dasselbe wie Stopp in der Job-Leiste (machine-safety: Stopp immer erreichbar)
-        let mut left = r.max.x - HDR_RIGHT - 10.0;
-        if let Some(w) = self.header_stop_w(ui) {
+        let mut left = r.max.x - hdr_right - 10.0;
+        if let Some(w) = stop_w {
             left -= w + 8.0;
             let t = self.tx.t("rp.stop");
-            let sr = Rect::from_min_size(pos2(r.max.x - HDR_RIGHT - 10.0 - w, r.min.y + 10.0), vec2(w, 26.0));
+            let sr = Rect::from_min_size(pos2(r.max.x - hdr_right - 10.0 - w, r.min.y + 10.0), vec2(w, 26.0));
             let resp = theme::text_button(ui, &mut self.icons, Btn::Danger, Slot::At(sr), Some("stop"), &t, true).on_hover_text(self.tx.t("rp.stopTip"));
             if crate::press::now(&resp) {
                 self.stop_click(&ctx);
@@ -462,19 +536,24 @@ impl App {
         let p = ui.painter().clone();
         p.rect_filled(r, 0.0, BG_PANEL);
         p.line_segment([pos2(r.max.x + 0.5, r.min.y), pos2(r.max.x + 0.5, r.max.y)], Stroke::new(1.0, BORDER));
-        let at = |dy: f32| Slot::At(Rect::from_min_size(pos2(r.min.x + 7.0, r.min.y + dy), Vec2::splat(38.0)));
-        let sep = |dy: f32| p.line_segment([pos2(r.min.x + 13.0, r.min.y + dy), pos2(r.min.x + 39.0, r.min.y + dy)], Stroke::new(1.0, BORDER));
+        // Namen unter den Symbolen, solange alle zwölf Knöpfe Platz haben
+        let names = nav_names(r);
+        let word = |tx: &crate::texts::Texts, k: &str| if names { tx.t(&format!("nav.l.{k}")) } else { String::new() };
+        let sep = |i: usize| {
+            let y = nav_slot(r, i).min.y - 5.5;
+            p.line_segment([pos2(r.min.x + 14.0, y), pos2(r.max.x - 14.0, y)], Stroke::new(1.0, BORDER));
+        };
         let tool = self.ed.tool;
-        for (dy, t, tip) in [(8.0, Tool::Select, "tip.tool.select"), (50.0, Tool::Pan, "tip.tool.pan")] {
-            if theme::icon_button(ui, &mut self.icons, Look::Strip, at(dy), t.name(), 20.0, tool == t, true, None).on_hover_text(self.tx.t(tip)).clicked() {
+        for (i, t, tip, key) in [(0, Tool::Select, "tip.tool.select", "select"), (1, Tool::Pan, "tip.tool.pan", "pan")] {
+            if theme::nav_button(ui, &mut self.icons, nav_slot(r, i), t.name(), &word(&self.tx, key), tool == t, true).on_hover_text(self.tx.t(tip)).clicked() {
                 self.set_tool(t);
             }
         }
-        sep(96.5);
+        sep(2);
         // Formen
         let st = self.st.shape_tool;
-        let resp = theme::icon_button(ui, &mut self.icons, Look::Strip, at(105.0), st.name(), 20.0, tool.draws(), true, None);
-        theme::fly_tri(ui, resp.rect);
+        let resp = theme::nav_button(ui, &mut self.icons, nav_slot(r, 2), st.name(), &word(&self.tx, "shapes"), tool.draws(), true);
+        theme::nav_tri(ui, resp.rect, names);
         let resp = resp.on_hover_text(self.tx.t("fly.shapes"));
         let items = ["line", "rect", "circle", "ellipse", "polygon", "star", "slot", "ring", "arc", "arcCenter"];
         egui::Popup::menu(&resp).align(RectAlign::RIGHT_START).gap(8.0).frame(fly_frame()).show(|ui| {
@@ -489,16 +568,16 @@ impl App {
             }
         });
         let text_ok = WORKING_TOOLS.contains(&"text");
-        let resp = theme::icon_button(ui, &mut self.icons, Look::Strip, at(147.0), "text", 20.0, tool == Tool::Text, text_ok, None);
+        let resp = theme::nav_button(ui, &mut self.icons, nav_slot(r, 3), "text", &word(&self.tx, "text"), tool == Tool::Text, text_ok);
         if resp.on_hover_text(self.tx.t("tip.tool.text")).clicked() {
             self.set_tool(Tool::Text);
         }
-        for (dy, cur, on, fly, items) in [
-            (189.0, self.st.curve_tool, tool.curves(), "fly.curves", &["pen", "node", "trim", "extend", "corner", "blend"][..]),
-            (231.0, self.st.measure_tool, tool.measures(), "fly.measure", &["measure", "dim", "lineDim", "constrain"][..]),
+        for (i, cur, on, fly, items) in [
+            (4, self.st.curve_tool, tool.curves(), "fly.curves", &["pen", "node", "trim", "extend", "corner", "blend"][..]),
+            (5, self.st.measure_tool, tool.measures(), "fly.measure", &["measure", "dim", "lineDim", "constrain"][..]),
         ] {
-            let resp = theme::icon_button(ui, &mut self.icons, Look::Strip, at(dy), cur.name(), 20.0, on, true, None);
-            theme::fly_tri(ui, resp.rect);
+            let resp = theme::nav_button(ui, &mut self.icons, nav_slot(r, i), cur.name(), &word(&self.tx, &fly[4..]), on, true);
+            theme::nav_tri(ui, resp.rect, names);
             let resp = resp.on_hover_text(self.tx.t(fly));
             egui::Popup::menu(&resp).align(RectAlign::RIGHT_START).gap(8.0).frame(fly_frame()).show(|ui| {
                 for name in items {
@@ -511,22 +590,22 @@ impl App {
                 }
             });
         }
-        sep(277.5);
+        sep(6);
         // Generatoren und Extras: ein Fenster mit Suche und Bildern (picker.rs)
-        for (i, (dy, icon, fly)) in [(286.0, "boxgen", "fly.generators"), (328.0, "extras", "fly.extras")].into_iter().enumerate() {
-            let resp = theme::icon_button(ui, &mut self.icons, Look::Strip, at(dy), icon, 20.0, self.pick.board() == Some(i), true, None);
-            theme::fly_tri(ui, resp.rect);
+        for (i, (icon, fly)) in [("boxgen", "fly.generators"), ("extras", "fly.extras")].into_iter().enumerate() {
+            let resp = theme::nav_button(ui, &mut self.icons, nav_slot(r, 6 + i), icon, &word(&self.tx, &fly[4..]), self.pick.board() == Some(i), true);
+            theme::nav_tri(ui, resp.rect, names);
             if resp.on_hover_text(self.tx.t(fly)).clicked() {
                 self.pick.toggle(i);
             }
         }
-        let h = r.height();
-        for (dy, icon, tip) in [(172.0, "gcode", "rp.toMachineTip"), (130.0, "gcodeSave", "rp.saveGcodeTip"), (88.0, "simulate", "rp.simulateTip"), (46.0, "cost", "cost.tip")] {
-            if h - dy < 370.0 {
+        for (k, (icon, tip)) in [("gcode", "rp.toMachineTip"), ("gcodeSave", "rp.saveGcodeTip"), ("simulate", "rp.simulateTip"), ("cost", "cost.tip")].into_iter().enumerate() {
+            let at = nav_low(r, 3 - k);
+            if at.min.y < nav_slot(r, 7).max.y {
                 continue; // Fenster zu niedrig: nicht über die oberen Knöpfe legen
             }
             // dieselben Abläufe wie die Knöpfe im Reiter „Auftrag“ (jobwins.rs)
-            let resp = theme::icon_button(ui, &mut self.icons, Look::Strip, at(h - dy), icon, 20.0, false, true, None);
+            let resp = theme::nav_button(ui, &mut self.icons, at, icon, &word(&self.tx, icon), false, true);
             if resp.on_hover_text(self.tx.t(tip)).clicked() {
                 let ctx = ui.ctx().clone();
                 self.strip_job(&ctx, icon);
@@ -602,7 +681,7 @@ impl App {
                     ui.set_width(214.0);
                     let (hr, _) = ui.allocate_exact_size(vec2(214.0, 26.0), Sense::hover());
                     let p = ui.painter();
-                    p.text(pos2(hr.min.x + 6.0, hr.center().y), Align2::LEFT_CENTER, self.tx.t(&format!("fly.grp.{grp}")).to_uppercase(), theme::font(8.8, W::Bold), MUTED);
+                    p.text(pos2(hr.min.x + 6.0, hr.center().y), Align2::LEFT_CENTER, self.tx.t(&format!("fly.grp.{grp}")), theme::font(10.8, W::Semi), TEXT);
                     p.line_segment([pos2(hr.min.x + 4.0, hr.max.y - 1.0), pos2(hr.max.x - 4.0, hr.max.y - 1.0)], Stroke::new(1.0, BORDER_SUBTLE));
                     ui.add_space(4.0);
                     for name in items.iter() {
@@ -763,7 +842,7 @@ impl App {
         let mv = Rect::from_min_size(pos2(mv_x, cy - 11.0), vec2(mv_w, 22.0));
         let has_sel = !self.ed.sel.is_empty();
         let resp = ui.allocate_rect(mv.intersect(r), if has_sel { Sense::click() } else { Sense::hover() });
-        crate::chrome::select_box(ui, mv, &mv_t, 9.88, resp.hovered(), has_sel);
+        crate::controls::select_box(ui, mv, &mv_t, 9.88, resp.hovered(), has_sel);
         let resp = resp.on_hover_text(self.tx.t("bed.moveTip"));
         let mut move_to = None;
         if has_sel {
@@ -1635,6 +1714,30 @@ impl App {
 mod tests {
     use super::*;
 
+    /// The page tabs never run under the buttons on the right, at any width and in any language; the open page keeps its
+    /// name, and with enough room nothing is left out
+    #[test]
+    fn the_header_always_fits() {
+        // text widths from short to long, with and without Stop and the note about a new version
+        for names in [[40.0, 55.0, 50.0, 50.0], [75.0, 80.0, 90.0, 95.0]] {
+            for extra in [0.0, 78.0, 150.0] {
+                for on in 0..4 {
+                    let mut was = 0;
+                    for width in 980..2200 {
+                        let h = Hdr::fit(width as f32, &names, on, extra);
+                        let shown = [h.lang > HDR_LANG.1, h.brand, h.icons, h.names].iter().filter(|b| **b).count();
+                        if h.names || extra < 100.0 {
+                            assert!(h.tabs_end(&names, on) <= width as f32 - h.right() - extra, "{width} {names:?} {extra}: {h:?}");
+                        }
+                        assert!(shown >= was || !h.icons, "{width}: more room must not show less");
+                        was = shown;
+                    }
+                    assert_eq!(was, 4);
+                }
+            }
+        }
+    }
+
     #[test]
     fn flyout_labels_like_the_app() {
         assert_eq!(split_tip("Linie / Polylinie (L)"), ("Linie / Polylinie".to_string(), Some("L".to_string())));
@@ -1690,7 +1793,8 @@ mod tests {
         }
         for k in [
             "nav.cam", "nav.sim", "nav.library", "nav.setup", "nav.offline", "support.btnTip", "cam.btnTip", "theme.tip", "upd.aboutTip", "unit.tipMm", "fly.shapes", "fly.curves",
-            "fly.measure", "fly.generators", "fly.extras", "fly.file", "fly.fileLabel", "fly.selectSim", "fly.combine", "fly.edit", "fly.image", "fly.transform", "fly.align", "tip.cmdSearch",
+            "fly.measure", "fly.generators", "fly.extras", "nav.l.select", "nav.l.pan", "nav.l.shapes", "nav.l.text", "nav.l.curves", "nav.l.measure", "nav.l.generators",
+            "nav.l.extras", "nav.l.gcode", "nav.l.gcodeSave", "nav.l.simulate", "nav.l.cost", "fly.file", "fly.fileLabel", "fly.selectSim", "fly.combine", "fly.edit", "fly.image", "fly.transform", "fly.align", "tip.cmdSearch",
             "d3.tip", "stock.placeTip", "tip.material", "tip.showTools", "tip.snapObjects", "tip.ortho", "tip.snapGrid", "mat3d.off", "rp.toMachineTip", "rp.saveGcodeTip", "rp.simulateTip",
             "cost.tip", "bed.name", "bed.tabTip", "bed.tabTipActive", "bed.addTip", "bed.move", "bed.moveTip", "bed.done", "bed.doneTip", "hist.bar", "hist.start", "hist.now", "hist.undone",
             "hist.n", "hist.empty", "hist.hide", "hist.show", "m.state.Offline", "rp.noJob", "rp.toMachine", "rp.start", "m.pauseTip", "rp.stop", "rp.stopTip", "res.btnTip",

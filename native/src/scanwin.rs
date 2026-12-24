@@ -168,9 +168,9 @@ impl App {
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
                     ui.set_width(310.0);
-                    ui.label(RichText::new(tx.t("nat.scan.step1")).strong().color(TEXT));
+                    crate::theme::section(ui, &tx.t("nat.scan.step1"));
                     ui.horizontal(|ui| {
-                        egui::ComboBox::from_id_salt("scan-paper").width(80.0).selected_text(PAPERS[w.paper].key).show_ui(ui, |ui| {
+                        crate::controls::combo("scan-paper").width(80.0).selected_text(PAPERS[w.paper].key).show_ui(ui, |ui| {
                             for (i, p) in PAPERS.iter().enumerate() {
                                 ui.selectable_value(&mut w.paper, i, p.key);
                             }
@@ -181,7 +181,7 @@ impl App {
                     });
                     note(ui, tx.t("nat.scan.print"), MUTED);
                     ui.add_space(8.0);
-                    ui.label(RichText::new(tx.t("nat.scan.step2")).strong().color(TEXT));
+                    crate::theme::section(ui, &tx.t("nat.scan.step2"));
                     note(ui, tx.t("nat.scan.how"), MUTED);
                     ui.horizontal(|ui| {
                         if ui.button(tx.t("nat.scan.open")).clicked() {
@@ -200,7 +200,7 @@ impl App {
                     let err = crate::unitfld::fmt_len_u(f.err, 2.0);
                     note(ui, tx.tv("nat.scan.found", &[("p", f.paper.key.to_string()), ("e", err)]), if f.err < 0.3 { SUCCESS } else { WARNING });
                     ui.add_space(8.0);
-                    ui.label(RichText::new(tx.t("nat.scan.step3")).strong().color(TEXT));
+                    crate::theme::section(ui, &tx.t("nat.scan.step3"));
                     ui.horizontal(|ui| {
                         ui.label(tx.t("trace.threshold"));
                         ui.add(egui::Slider::new(&mut w.o.threshold, 20.0..=250.0).step_by(1.0).show_value(false)).on_hover_text(tx.t("nat.scan.thresholdTip"));
@@ -226,7 +226,7 @@ impl App {
                         ui.add(crate::calcnum::dv(egui::DragValue::new(&mut w.o.min_area)).range(0.0..=5000.0).speed(1.0).suffix(" mm²"));
                         ui.end_row();
                     });
-                    ui.checkbox(&mut w.o.holes, tx.t("nat.scan.holes"));
+                    crate::controls::check(ui, &mut w.o.holes, tx.t("nat.scan.holes"));
                 });
                 ui.vertical(|ui| preview(ui, &mut w, tx));
             });
@@ -292,7 +292,7 @@ impl App {
 /// Blatt von oben mit den Umrissen; Klick auf einen Umriss nimmt ihn heraus oder wieder dazu
 fn preview(ui: &mut egui::Ui, w: &mut ScanWin, tx: &crate::texts::Texts) {
     // auf kleinen Bildschirmen niedriger, damit die Knöpfe unten sichtbar bleiben
-    let tall = (ui.ctx().content_rect().height() - 260.0).clamp(300.0, 540.0);
+    let tall = (crate::theme::room(ui.ctx()).height() - 260.0).clamp(300.0, 540.0);
     let (rect, resp) = ui.allocate_exact_size(vec2(420.0, tall), Sense::click());
     let p = ui.painter_at(rect);
     p.rect_filled(rect, 8, Color32::from_rgb(0x2a, 0x2b, 0x32));

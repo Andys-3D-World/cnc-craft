@@ -26,8 +26,6 @@ const FINGER: f32 = 40.0;
 #[derive(Default)]
 pub struct Touch {
     pub on: bool,
-    /// Vergrößerung vor dem Öffnen, solange die Ansicht offen ist
-    base: Option<f32>,
 }
 
 /// wo was steht
@@ -188,23 +186,10 @@ impl App {
         ctx.request_repaint();
     }
 
-    /// jedes Bild vor dem Zeichnen: so weit vergrößern, wie das Fenster Platz hat, beim Verlassen zurück wie vorher
-    pub(crate) fn touch_zoom(&mut self, ctx: &egui::Context) {
-        let now = ctx.zoom_factor();
-        if !self.touch.on {
-            if let Some(b) = self.touch.base.take() {
-                ctx.set_zoom_factor(b);
-            }
-            return;
-        }
-        let base = *self.touch.base.get_or_insert(now);
-        let size = ctx.content_rect().size() * now / base;
-        let k = zoom_for(size);
+    /// Vergrößerung für dieses Bild (uiscale.rs): solange die Ansicht offen ist, so weit vergrößert, wie das Fenster Platz hat
+    pub(crate) fn touch_zoom(&self, base: f32, window: Vec2) -> f32 {
         // in groben Stufen: beim Ziehen am Fenster springt nicht jedes Bild
-        let want = base * (k * 20.0).floor() / 20.0;
-        if (want - now).abs() > 0.01 {
-            ctx.set_zoom_factor(want);
-        }
+        if self.touch.on { base * (zoom_for(window / base) * 20.0).floor() / 20.0 } else { base }
     }
 
     /// Das Bedienfeld statt der gewohnten Oberfläche

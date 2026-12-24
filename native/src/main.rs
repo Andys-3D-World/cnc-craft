@@ -1237,6 +1237,9 @@ mod mcptools;
 mod slots;
 mod toolpic;
 mod theme;
+mod uifont;
+mod uiscale;
+mod controls;
 mod view2d;
 mod design3d;
 
@@ -1279,7 +1282,14 @@ fn window_look(v: egui::ViewportBuilder) -> egui::ViewportBuilder {
     let v = v.with_icon(program_icon(&std::env::current_exe().unwrap_or_default()));
     // Bilder für Webseite und README (tools/website/shots.py): immer auf dem Hauptbildschirm, sonst hängt ihre Größe davon ab,
     // auf welchem Bildschirm sich das Fenster gerade öffnet
-    let v = if std::env::var_os("CNC_NATIVE_SHOT").is_some() { v.with_position([40.0, 40.0]) } else { v };
+    // Bild für die Webseite oder zum Prüfen: feste Stelle, auf Wunsch andere Größe (`CNC_NATIVE_SIZE=980x600`)
+    let v = if std::env::var_os("CNC_NATIVE_SHOT").is_some() {
+        let size = std::env::var("CNC_NATIVE_SIZE").ok().and_then(|s| s.split_once('x').and_then(|(w, h)| Some([w.parse::<f32>().ok()?, h.parse().ok()?])));
+        let v = v.with_position([40.0, 40.0]);
+        if let Some(size) = size { v.with_inner_size(size) } else { v }
+    } else {
+        v
+    };
     // Linux: so findet der Schreibtisch den Menü-Eintrag zum Fenster (StartupWMClass im Paket) und damit das Symbol
     if cfg!(target_os = "linux") { v.with_app_id(updater::flatpak().unwrap_or_else(|| "cnc-craft".into())) } else { v }
 }
@@ -1305,8 +1315,14 @@ fn main() -> eframe::Result {
     }
     openfile::hook();
     let wanted = gpu::load_choice();
+    // alte Rechner: OpenGL, wenn der normale Weg nicht ging (gpu.rs)
+    let gl = gpu::begin();
+    let mut setup = egui_wgpu::WgpuSetupCreateNew::without_display_handle();
+    if gl {
+        setup.instance_descriptor.backends = wgpu::Backends::GL;
+    }
     let options = eframe::NativeOptions {
-        viewport: window_look(egui::ViewportBuilder::default().with_title("CNC Craft").with_inner_size([1440.0, 900.0]).with_min_inner_size([980.0, 600.0])),
+        viewport: window_look(egui::ViewportBuilder::default().with_title("CNC Craft").with_inner_size([1440.0, 900.0]).with_min_inner_size([800.0, 500.0])),
         // fester Ort: sonst hinge er am Fenster-Namen (app_id in window_look)
         persistence_path: eframe::storage_dir(gpu::APP_ID).map(|d| d.join("app.ron")),
         // Schablone für die Füllung der Laser-Ebenen (view2d.rs), passt zu gpu::STENCIL
@@ -1316,13 +1332,24 @@ fn main() -> eframe::Result {
             wgpu_setup: egui_wgpu::WgpuSetup::CreateNew(egui_wgpu::WgpuSetupCreateNew {
                 power_preference: wgpu::PowerPreference::HighPerformance,
                 native_adapter_selector: Some(gpu::selector(wanted.clone())),
-                ..egui_wgpu::WgpuSetupCreateNew::without_display_handle()
+                device_descriptor: std::sync::Arc::new(gpu::device),
+                ..setup
             }),
             ..Default::default()
         },
         ..Default::default()
     };
-    eframe::run_native(gpu::APP_ID, options, Box::new(move |cc| Ok(Box::new(App::new(cc, wanted, file)))))
+    let r = eframe::run_native(gpu::APP_ID, options, Box::new(move |cc| Ok(Box::new(App::new(cc, wanted, file)))));
+    match &r {
+        // noch einmal mit OpenGL; geht auch das nicht, sagt es ein Fenster des Systems statt still zu enden
+        Err(_) if gpu::never_drew() && gpu::retry(gl) => Ok(()),
+        Err(e) if gpu::never_drew() => {
+            let tx = Texts::new(&progset::start_lang().unwrap_or_else(texts::system_lang));
+            rfd::MessageDialog::new().set_level(rfd::MessageLevel::Error).set_title("CNC Craft").set_description(tx.tv("nat.gpuFail", &[("err", e.to_string())])).show();
+            r
+        }
+        _ => r,
+    }
 }
 
 struct Bench {
@@ -1735,14 +1762,14 @@ impl App {
             }
             ui.add_space(6.0);
             ui.label(RichText::new(tx.t("nat.gpuList")).font(theme::font(10.2, theme::W::Semi)));
-            ui.radio_value(&mut choice, None, tx.t("nat.gpuAuto"));
+            crate::controls::radio_value(ui, &mut choice, None, tx.t("nat.gpuAuto"));
             let mut seen = std::collections::BTreeSet::new();
             for a in &self.gpu_list {
                 if !seen.insert(a.name.clone()) {
                     continue;
                 }
                 let text = format!("{} – {} ({})", a.name, tx.t(gpu::kind_key(a.device_type)), a.backend);
-                ui.radio_value(&mut choice, Some(a.name.clone()), text);
+                crate::controls::radio_value(ui, &mut choice, Some(a.name.clone()), text);
             }
             ui.add_space(6.0);
             ui.label(RichText::new(tx.t("nat.gpuRestart")).color(theme::MUTED));
@@ -1822,8 +1849,13 @@ impl eframe::App for App {
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
-        self.touch_zoom(&ctx);
-        theme::set_middle(&ctx);
+        // zweites Bild: das erste ist also angekommen
+        if ctx.cumulative_frame_nr() == 2 {
+            gpu::drawn();
+        }
+        self.ui_zoom(&ctx);
+        let (room, middle) = self.window_room(ctx.content_rect());
+        theme::set_room(room, middle);
         calcnum::tab_selects(&ctx);
         viewcube::set_labels(&ctx, &self.tx);
         self.lib_sync();

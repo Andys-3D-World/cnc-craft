@@ -191,7 +191,7 @@ fn hal_choice(ui: &mut egui::Ui, v: &View, key: &str, kind: &str, labels: &[Stri
                         continue;
                     }
                     let mut c = m & (1 << i) != 0;
-                    if ui.checkbox(&mut c, l).changed() {
+                    if crate::controls::check(ui, &mut c, l).changed() {
                         out = Some(Change("mask".into(), String::new(), c, i as u32));
                     }
                 }

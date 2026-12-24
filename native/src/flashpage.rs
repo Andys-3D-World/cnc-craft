@@ -1052,7 +1052,7 @@ impl App {
             let shown = b.map(|b| format!("{} – {}", board_name(&tx, b), b.chip)).unwrap_or_else(|| tx.t("fl.board.choose"));
             let w = ui.available_width().min(460.0);
             ui.add_enabled_ui(!busy, |ui| {
-                egui::ComboBox::from_id_salt("fl-board").selected_text(RichText::new(shown).font(theme::mono(10.4))).width(w).truncate().height(480.0).show_ui(ui, |ui| {
+                crate::controls::combo("fl-board").selected_text(RichText::new(shown).font(theme::mono(10.4))).width(w).truncate().height(480.0).show_ui(ui, |ui| {
                     if ui.selectable_label(self.fl.board.is_none(), tx.t("fl.board.choose")).clicked() {
                         new_board = Some(None);
                     }
@@ -1225,7 +1225,7 @@ impl App {
                 let shown = self.fl.ports.iter().find(|p| p.name == self.fl.port).map(label).unwrap_or_else(|| tx.t("m.noPorts"));
                 let w = (ui.available_width() - 160.0).clamp(160.0, 460.0);
                 ui.add_enabled_ui(!busy, |ui| {
-                    egui::ComboBox::from_id_salt("fl-port").selected_text(RichText::new(shown).font(theme::mono(10.4))).width(w).truncate().show_ui(ui, |ui| {
+                    crate::controls::combo("fl-port").selected_text(RichText::new(shown).font(theme::mono(10.4))).width(w).truncate().show_ui(ui, |ui| {
                         for p in self.fl.ports.iter().map(|p| (p.name.clone(), label(p))).collect::<Vec<_>>() {
                             ui.selectable_value(&mut self.fl.port, p.0, p.1);
                         }
@@ -1236,7 +1236,7 @@ impl App {
                 }
                 if f.as_ref().is_none_or(|f| f.kind != "avr") {
                     ui.add_enabled_ui(!busy, |ui| {
-                        egui::ComboBox::from_id_salt("fl-baud").selected_text(RichText::new(&self.fl.baud).font(theme::mono(10.4))).width(90.0).show_ui(ui, |ui| {
+                        crate::controls::combo("fl-baud").selected_text(RichText::new(&self.fl.baud).font(theme::mono(10.4))).width(90.0).show_ui(ui, |ui| {
                             for x in ["921600", "460800", "230400", "115200"] {
                                 ui.selectable_value(&mut self.fl.baud, x.to_string(), x);
                             }
@@ -1255,7 +1255,7 @@ impl App {
         });
         // 4. Sichern
         step(ui, "4", &tx.t("fl.step.backup"), |ui| {
-            ui.add_enabled(!busy, egui::Checkbox::new(&mut self.fl.backup, RichText::new(tx.t("fl.backupBefore")).font(theme::font(10.9, W::Regular))));
+            ui.add_enabled(!busy, crate::controls::Check::new(&mut self.fl.backup, RichText::new(tx.t("fl.backupBefore")).font(theme::font(10.9, W::Regular))));
             scope(ui, &match &backup {
                 Some(bk) => tx.tv(
                     "fl.backupHave",
@@ -1282,7 +1282,7 @@ impl App {
             let amber = Color32::from_rgb(0xe0, 0xa0, 0x30);
             egui::Frame::new().fill(amber.gamma_multiply(0.08)).stroke(egui::Stroke::new(1.0, WARNING)).corner_radius(8).inner_margin(egui::Margin::symmetric(10, 8)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                if ui.add_enabled(!risk_dis, egui::Checkbox::new(&mut risk, RichText::new(tx.t("fl.risk")).font(theme::font(10.66, W::Regular)))).changed() {
+                if ui.add_enabled(!risk_dis, crate::controls::Check::new(&mut risk, RichText::new(tx.t("fl.risk")).font(theme::font(10.66, W::Regular)))).changed() {
                     self.fl.risk_ok = risk;
                 }
                 scope(ui, &tx.t("fl.riskHw"));

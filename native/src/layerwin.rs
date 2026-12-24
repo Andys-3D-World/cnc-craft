@@ -165,7 +165,7 @@ impl App {
                             flip(ui, "eye", l.hidden, if l.hidden { "nat.dl.show" } else { "nat.dl.hide" }, |l, v| l.hidden = v);
                             flip(ui, "lock", l.locked, if l.locked { "nat.dl.unlock" } else { "nat.dl.lock" }, |l, v| l.locked = v);
                             let mut make = !l.off;
-                            if ui.checkbox(&mut make, tx.t("nat.dl.make")).on_hover_text(tx.t("nat.dl.makeTip")).changed() {
+                            if crate::controls::check(ui, &mut make, tx.t("nat.dl.make")).on_hover_text(tx.t("nat.dl.makeTip")).changed() {
                                 let mut n = list.clone();
                                 n[i].off = !make;
                                 act = Some(Act::Set(n));

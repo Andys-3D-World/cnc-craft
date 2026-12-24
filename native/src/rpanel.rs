@@ -1584,7 +1584,7 @@ impl App {
                 if text_in(ui, "skin_h", &mut f.skin_h, 64.0, fits, "") {
                     todo.push(Edit::SkinH);
                 }
-                if ui.add_enabled(fits, egui::Checkbox::without_text(&mut f.skin_on)).changed() {
+                if ui.add_enabled(fits, crate::controls::Check::without_text(&mut f.skin_on)).changed() {
                     todo.push(Edit::Skin);
                 }
             });

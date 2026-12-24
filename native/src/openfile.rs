@@ -156,7 +156,7 @@ pub fn hand_over(file: Option<&Path>) -> bool {
     }
     let Some(dir) = crate::natstore::path().and_then(|p| p.parent().map(Path::to_path_buf)) else { return false };
     let mut held = claim(&dir);
-    if held.is_none() && file.is_some_and(|f| is_project(f) && ask_running(&dir, f, PATIENCE)) {
+    if held.is_none() && !crate::gpu::second_try() && file.is_some_and(|f| is_project(f) && ask_running(&dir, f, PATIENCE)) {
         return true;
     }
     if held.is_some() {

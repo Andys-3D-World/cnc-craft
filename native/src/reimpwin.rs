@@ -654,8 +654,8 @@ impl App {
         let mut close = false;
         let mut act: Option<Act> = None;
         let work = todo(&w.plan, &w.ch);
-        egui::Window::new(self.tx.t("reimp.title")).id(egui::Id::unique("reimport-panel")).open(&mut open).collapsible(false).resizable(true).default_width(380.0).default_pos(ctx.content_rect().right_top() + vec2(-420.0, 90.0)).show(ctx, |ui| {
-            egui::ScrollArea::vertical().max_height(ctx.content_rect().height() * 0.7).show(ui, |ui| {
+        egui::Window::new(self.tx.t("reimp.title")).id(egui::Id::unique("reimport-panel")).open(&mut open).collapsible(false).resizable(true).default_width(380.0).default_pos(crate::theme::room(ctx).right_top() + vec2(-420.0, 90.0)).show(ctx, |ui| {
+            egui::ScrollArea::vertical().max_height(crate::theme::room(ctx).height() * 0.7).show(ui, |ui| {
                 act = self.reimport_body(ui, &mut w);
             });
             ui.separator();
@@ -671,7 +671,7 @@ impl App {
         });
         if w.ask_different {
             let mut answer = None;
-            egui::Modal::new(egui::Id::unique("reimp-different")).show(ctx, |ui| {
+            crate::theme::modal("reimp-different").show(ctx, |ui| {
                 ui.set_max_width(380.0);
                 ui.label(format!("⚠ {}", self.tx.t("reimp.differentConfirm")));
                 ui.add_space(8.0);
@@ -756,7 +756,7 @@ impl App {
             let f = if uf >= 1.0 { format!("× {}", fmt(uf)) } else { format!("÷ {}", fmt(1.0 / uf)) };
             ui.label(RichText::new(format!("⚠ {}", tx.tv("reimp.unit", &[("f", f.clone())]))).color(WARNING));
             let mut file = w.unit_file;
-            egui::ComboBox::from_id_salt("reimp-unit").width(ui.available_width() - 8.0).selected_text(if file { tx.tv("reimp.unitFile", &[("f", f.clone())]) } else { tx.t("reimp.unitBefore") }).show_ui(ui, |ui| {
+            crate::controls::combo("reimp-unit").width(ui.available_width() - 8.0).selected_text(if file { tx.tv("reimp.unitFile", &[("f", f.clone())]) } else { tx.t("reimp.unitBefore") }).show_ui(ui, |ui| {
                 ui.selectable_value(&mut file, false, tx.t("reimp.unitBefore"));
                 ui.selectable_value(&mut file, true, tx.tv("reimp.unitFile", &[("f", f.clone())]));
             });
@@ -784,7 +784,7 @@ impl App {
                     "new" => &mut w.ch.added,
                     _ => &mut w.ch.gone,
                 };
-                ui.checkbox(v, "");
+                crate::controls::check(ui, v, "");
                 chip(ui, col, false);
                 ui.label(tx.t(&format!("reimp.k.{k}")));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| ui.strong(crate::jsmath::js_num(nk(k))));
@@ -817,7 +817,7 @@ impl App {
                     let label = format!("{} · {}", self.bed_label(cl["list"].as_u64().unwrap_or(0) as usize), tx.tv("reimp.n.shapes", &[("n", cl["ids"].as_array().map_or(0, Vec::len).to_string())]));
                     ui.horizontal(|ui| {
                         let mut v = !w.ch.skip.contains(&ci);
-                        if ui.checkbox(&mut v, "").changed() {
+                        if crate::controls::check(ui, &mut v, "").changed() {
                             if v {
                                 w.ch.skip.remove(&ci);
                             } else {
@@ -862,7 +862,7 @@ impl App {
                     }
                     let shown = opts.iter().find(|o| o.0 == cur).map(|o| o.1.clone()).unwrap_or_default();
                     let mut pick = cur.clone();
-                    egui::ComboBox::from_id_salt(("reimp-unc", id)).width(ui.available_width() - 8.0).selected_text(shown).show_ui(ui, |ui| {
+                    crate::controls::combo(("reimp-unc", id)).width(ui.available_width() - 8.0).selected_text(shown).show_ui(ui, |ui| {
                         for (v, l) in &opts {
                             ui.selectable_value(&mut pick, v.clone(), l);
                         }
@@ -876,7 +876,7 @@ impl App {
         }
         let open_new = plan["openNew"].as_array().map_or(0, Vec::len);
         if open_new > 0 {
-            ui.checkbox(&mut w.ch.open_new, tx.tv("reimp.openNew", &[("n", open_new.to_string())]));
+            crate::controls::check(ui, &mut w.ch.open_new, tx.tv("reimp.openNew", &[("n", open_new.to_string())]));
         }
         // Liste der Änderungen
         let mut list: Vec<&Value> = items.iter().filter(|i| matches!(kind(i), "changed" | "new" | "gone" | "edited") && on(i, &w.ch)).collect();
@@ -924,7 +924,7 @@ impl App {
                                 ui.add_space(18.0);
                             } else {
                                 let mut v = kind_on && !w.ch.off.contains(&id);
-                                if ui.add_enabled(kind_on, egui::Checkbox::new(&mut v, "")).changed() {
+                                if ui.add_enabled(kind_on, crate::controls::Check::new(&mut v, "")).changed() {
                                     if v {
                                         w.ch.off.remove(&id);
                                     } else {

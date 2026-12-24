@@ -281,7 +281,7 @@ impl App {
     pub(crate) fn stock_modal(&mut self, ctx: &egui::Context, mode: &str) {
         let Some((q, a)) = PAGE.with(|p| p.borrow().ask.clone()) else { return };
         let mut done = None;
-        egui::Modal::new(egui::Id::unique("stock-ask")).show(ctx, |ui| {
+        crate::theme::modal("stock-ask").show(ctx, |ui| {
             ui.set_max_width(360.0);
             ui.add(egui::Label::new(q).wrap());
             ui.add_space(10.0);

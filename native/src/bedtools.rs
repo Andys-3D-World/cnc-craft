@@ -6,7 +6,7 @@ use crate::natstore::Store;
 use crate::rpanel::store_keys;
 use crate::settings::Settings;
 use crate::stockplate::{self, Plate};
-use crate::theme::{self, Btn, Slot, TEXT, W};
+use crate::theme::{self, TEXT, W};
 use crate::{bedgrid, project, App};
 use eframe::egui::{self, vec2, Key, Rect, RichText};
 use serde_json::{json, Value};
@@ -206,19 +206,13 @@ impl App {
             Ask::Plate => (self.tx.tv("bed.plateConfirm", &[("name", self.bed_label(self.project.active))]), self.tx.t("bed.plate")),
         };
         let mut answer = None;
-        egui::Modal::new(egui::Id::unique("bed-ask")).show(ctx, |ui| {
+        crate::theme::modal("bed-ask").show(ctx, |ui| {
             ui.set_max_width(360.0);
             ui.label(RichText::new(text).font(theme::font(10.4, W::Regular)).color(TEXT));
-            ui.add_space(10.0);
-            ui.horizontal(|ui| {
-                let w = crate::shell::text_w(ui, &ok, theme::font(10.14, W::Semi)) + 46.0;
-                if theme::text_button(ui, &mut self.icons, Btn::Danger, Slot::Flow(vec2(w.max(110.0), 28.0)), Some("clear"), &ok, true).clicked() {
-                    answer = Some(true);
-                }
-                if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(110.0, 28.0)), None, &self.tx.t("dlg.cancel"), true).clicked() {
-                    answer = Some(false);
-                }
-            });
+            let (no, yes) = crate::pagelook::footer_tone(ui, &self.tx.t("dlg.cancel"), &ok, crate::pagelook::Tone::Danger, true, |_| {});
+            if no || yes {
+                answer = Some(yes);
+            }
             if ui.input(|i| i.key_pressed(Key::Escape)) {
                 answer = Some(false);
             }

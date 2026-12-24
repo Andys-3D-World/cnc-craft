@@ -149,8 +149,8 @@ impl TextWin {
                     });
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
-                        ui.checkbox(&mut self.p.bold, RichText::new(tx.t("text.bold")).strong());
-                        ui.checkbox(&mut self.p.italic, RichText::new(tx.t("text.italic")).italics());
+                        crate::controls::check(ui, &mut self.p.bold, RichText::new(tx.t("text.bold")).strong());
+                        crate::controls::check(ui, &mut self.p.italic, RichText::new(tx.t("text.italic")).italics());
                     });
                     ui.add_space(4.0);
                     let label = |a: &str| tx.t(match a {
@@ -158,7 +158,7 @@ impl TextWin {
                         "right" => "text.alignRight",
                         _ => "text.alignLeft",
                     });
-                    egui::ComboBox::from_id_salt("txt-align").selected_text(label(&self.p.align)).width(170.0).show_ui(ui, |ui| {
+                    crate::controls::combo("txt-align").selected_text(label(&self.p.align)).width(170.0).show_ui(ui, |ui| {
                         for a in ["left", "center", "right"] {
                             ui.selectable_value(&mut self.p.align, a.to_string(), label(a));
                         }
@@ -331,7 +331,7 @@ pub fn font_list(ui: &mut egui::Ui, tx: &Texts, id: &str, font: &mut String, sea
         for r in &rows[range] {
             match r {
                 Row::Head(h) => {
-                    ui.add_sized([ui.available_width(), row_h], egui::Label::new(RichText::new(h.to_uppercase()).small().strong().color(MUTED)));
+                    ui.add_sized([ui.available_width(), row_h], egui::Label::new(RichText::new(h.as_str()).font(crate::theme::font(10.4, crate::theme::W::Semi)).color(MUTED)));
                 }
                 Row::Note(n) => {
                     ui.add_sized([ui.available_width(), row_h], egui::Label::new(RichText::new(n).color(MUTED)));
@@ -403,7 +403,7 @@ fn font_file_row(ui: &mut egui::Ui, tx: &Texts, id: &str, font: &mut String) -> 
 /// Schriftwahl als Aufklapp-Feld (Generatoren): Name, darunter Suche und Liste
 pub fn font_combo(ui: &mut egui::Ui, tx: &Texts, id: &str, font: &mut String) -> bool {
     let mut picked = false;
-    egui::ComboBox::from_id_salt(("font-combo", id))
+    crate::controls::combo(("font-combo", id))
         .selected_text(font.clone())
         .width(crate::gens::form::COL)
         .height(360.0)

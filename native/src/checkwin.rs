@@ -291,7 +291,7 @@ impl App {
             }
             ui.add(egui::Label::new(RichText::new(tx.t("jc.hint")).font(theme::font(10.0, W::Regular)).color(MUTED)).wrap());
             ui.add_space(4.0);
-            egui::ScrollArea::vertical().max_height(ctx.content_rect().height() * 0.6).show(ui, |ui| {
+            egui::ScrollArea::vertical().max_height(crate::theme::room(ctx).height() * 0.6).show(ui, |ui| {
                 // das Wichtigste zuerst; gleiche Stufe in der festen Reihenfolge
                 let mut list: Vec<&Item> = c.report.iter().flat_map(|r| &r.items).collect();
                 list.sort_by_key(|i| std::cmp::Reverse(i.state));
@@ -379,7 +379,7 @@ pub fn start_row(ui: &mut egui::Ui, g: Gate, ack: &mut bool, report: Option<&Rep
             view = ui.button(tx.t("jc.view")).clicked();
         }
         if g.ask() {
-            ui.checkbox(ack, tx.t(if matches!(g, Gate::Running(_)) { "jc.ackRunning" } else { "jc.ack" }));
+            crate::controls::check(ui, ack, tx.t(if matches!(g, Gate::Running(_)) { "jc.ackRunning" } else { "jc.ack" }));
         }
     });
     view

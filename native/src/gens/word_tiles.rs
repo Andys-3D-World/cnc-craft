@@ -408,7 +408,7 @@ impl Generator for WordTiles {
         super::pick(ui, tx, "wt-points", tx.t("wt.points"), &mut o.points, &POINT_TABLES, "wt.points.");
         ui.label(tx.t("wt.mode"));
         let shown = tx.t(if o.separate { "wt.mode.sep" } else { "wt.mode.eng" });
-        egui::ComboBox::from_id_salt("wt-mode").selected_text(shown).width(super::form::COL).show_ui(ui, |ui| {
+        crate::controls::combo("wt-mode").selected_text(shown).width(super::form::COL).show_ui(ui, |ui| {
             ui.selectable_value(&mut o.separate, true, tx.t("wt.mode.sep"));
             ui.selectable_value(&mut o.separate, false, tx.t("wt.mode.eng"));
         });

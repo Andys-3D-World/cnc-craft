@@ -226,7 +226,7 @@ impl Generator for MatTestGen {
         let o = &mut self.o;
         // Auswahl-Listen: Texte aus den Laser-Feldern der App
         ui.label(tx.t("mt.mode"));
-        egui::ComboBox::from_id_salt("mt-mode").selected_text(tx.t(&format!("laser.mode.{}", if o.mode == "line" { "line" } else { "fill" }))).width(super::form::COL).show_ui(ui, |ui| {
+        crate::controls::combo("mt-mode").selected_text(tx.t(&format!("laser.mode.{}", if o.mode == "line" { "line" } else { "fill" }))).width(super::form::COL).show_ui(ui, |ui| {
             for m in ["fill", "line"] {
                 ui.selectable_value(&mut o.mode, m.to_string(), tx.t(&format!("laser.mode.{m}")));
             }

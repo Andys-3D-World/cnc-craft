@@ -119,7 +119,7 @@ fn pick(ui: &mut egui::Ui, id: &str, label: &str, cur: &mut Value, opts: &[(Valu
     ui.horizontal(|ui| {
         ui.label(egui::RichText::new(label).color(TEXT));
         let shown = opts.iter().find(|o| &o.0 == cur).map(|o| o.1.clone()).unwrap_or_default();
-        egui::ComboBox::from_id_salt(id).selected_text(shown).width(170.0).show_ui(ui, |ui| {
+        crate::controls::combo(id).selected_text(shown).width(170.0).show_ui(ui, |ui| {
             for (v, t) in opts {
                 if ui.selectable_label(v == cur, t).clicked() && v != cur {
                     *cur = v.clone();
@@ -399,7 +399,7 @@ impl Ridge {
                     pick(ui, "rg-v", &tx.t("deco.vbit"), &mut self.o["v"], &vo);
                     field(ui, tx, &mut self.o, "deco.maxDepth", "", "max", 0.1, 0.2, 60.0);
                     let mut g = truthy(self.o.get("ground"));
-                    if ui.checkbox(&mut g, tx.t("deco.ground")).changed() {
+                    if crate::controls::check(ui, &mut g, tx.t("deco.ground")).changed() {
                         self.o["ground"] = json!(g);
                     }
                     if g {

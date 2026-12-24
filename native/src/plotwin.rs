@@ -450,11 +450,7 @@ impl App {
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
             .show(ctx, |ui| {
                 ui.label(plain(&q));
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    cancel = ui.add(egui::Button::new(RichText::new(self.tx.t("dlg.cancel")).strong()).fill(theme::ACCENT)).clicked();
-                    ok = ui.button(self.tx.t("plt.send.askOk")).clicked();
-                });
+                (cancel, ok) = crate::pagelook::footer_ask(ui, &self.tx.t("dlg.cancel"), &self.tx.t("plt.send.askOk"), false);
             });
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             cancel = true;

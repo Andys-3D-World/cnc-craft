@@ -277,7 +277,7 @@ fn color_row(ui: &mut egui::Ui, tx: &Texts, o: &mut Opts) {
         ui.horizontal(|ui| {
             if o.tones == "own" {
                 let cur = o.own_tones[i].clone();
-                egui::ComboBox::from_id_salt(format!("lo-tone{i}")).width(110.0).selected_text(tx.t(&format!("lo.tone.{cur}"))).show_ui(ui, |ui| {
+                crate::controls::combo(format!("lo-tone{i}")).width(110.0).selected_text(tx.t(&format!("lo.tone.{cur}"))).show_ui(ui, |ui| {
                     for v in TONES {
                         ui.selectable_value(&mut o.own_tones[i], v.to_string(), tx.t(&format!("lo.tone.{v}")));
                     }

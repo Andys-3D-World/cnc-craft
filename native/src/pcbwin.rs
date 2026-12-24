@@ -230,7 +230,7 @@ fn tool_label(x: &Value) -> String {
 fn tool_combo(ui: &mut egui::Ui, salt: &str, list: &[&Value], now: &Value) -> Option<Value> {
     let shown = list.iter().find(|x| x.get("id") == Some(now)).map(|x| tool_label(x)).unwrap_or_default();
     let mut pick = None;
-    egui::ComboBox::from_id_salt(salt).selected_text(shown).width(190.0).show_ui(ui, |ui| {
+    crate::controls::combo(salt).selected_text(shown).width(190.0).show_ui(ui, |ui| {
         for x in list {
             if ui.selectable_label(x.get("id") == Some(now), tool_label(x)).clicked() {
                 pick = x.get("id").cloned();
@@ -255,7 +255,7 @@ fn form_and_preview(ui: &mut egui::Ui, tx: &Texts, w: &mut PcbWin, bed: [f64; 2]
                 let mut role = f.role.clone();
                 ui.horizontal(|ui| {
                     ui.add_sized([170.0, 18.0], egui::Label::new(short).truncate()).on_hover_text(&f.name);
-                    egui::ComboBox::from_id_salt(("pcb-role", i)).selected_text(tx.t(&format!("pcb.role.{role}"))).width(150.0).show_ui(ui, |ui| {
+                    crate::controls::combo(("pcb-role", i)).selected_text(tx.t(&format!("pcb.role.{role}"))).width(150.0).show_ui(ui, |ui| {
                         for r in pc::ROLES.iter().filter(|r| if drill { **r == "drill" || **r == "ignore" } else { **r != "drill" }) {
                             ui.selectable_value(&mut role, r.to_string(), tx.t(&format!("pcb.role.{r}")));
                         }
@@ -275,7 +275,7 @@ fn form_and_preview(ui: &mut egui::Ui, tx: &Texts, w: &mut PcbWin, bed: [f64; 2]
             ui.horizontal(|ui| {
                 ui.label(tx.t("pcb.side"));
                 let mut side = w.core.side().to_string();
-                egui::ComboBox::from_id_salt("pcb-side").selected_text(tx.t(&format!("pcb.side.{side}"))).show_ui(ui, |ui| {
+                crate::controls::combo("pcb-side").selected_text(tx.t(&format!("pcb.side.{side}"))).show_ui(ui, |ui| {
                     ui.selectable_value(&mut side, "top".into(), tx.t("pcb.side.top"));
                     ui.selectable_value(&mut side, "bottom".into(), tx.t("pcb.side.bottom"));
                 });
@@ -317,7 +317,7 @@ fn form_and_preview(ui: &mut egui::Ui, tx: &Texts, w: &mut PcbWin, bed: [f64; 2]
             ui.add_space(4.0);
             let check = |ui: &mut egui::Ui, w: &mut PcbWin, k: &str, label: &str| -> bool {
                 let mut on = w.core.flag(k);
-                if ui.checkbox(&mut on, RichText::new(tx.t(label)).strong()).changed() {
+                if crate::controls::check(ui, &mut on, RichText::new(tx.t(label)).strong()).changed() {
                     w.core.o.insert(k.into(), json!(on));
                     return true;
                 }
@@ -360,7 +360,7 @@ fn form_and_preview(ui: &mut egui::Ui, tx: &Texts, w: &mut PcbWin, bed: [f64; 2]
                 let mut pick = sel.clone();
                 ui.horizontal(|ui| {
                     ui.add_sized([110.0, 18.0], egui::Label::new(format!("{cnt} × Ø {}", crate::jsmath::to_fixed(d, 2))));
-                    egui::ComboBox::from_id_salt(("pcb-hole", d.to_bits())).selected_text(shown).width(240.0).show_ui(ui, |ui| {
+                    crate::controls::combo(("pcb-hole", d.to_bits())).selected_text(shown).width(240.0).show_ui(ui, |ui| {
                         for (v, l) in &opts {
                             ui.selectable_value(&mut pick, v.clone(), l);
                         }

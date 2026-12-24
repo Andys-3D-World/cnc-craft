@@ -127,7 +127,7 @@ impl App {
                     ui.label(RichText::new(tx.t("sct.title")).font(theme::font(11.0, W::Bold)).color(theme::TEXT));
                     ui.add_space(6.0);
                     for (x, k) in [(false, "sct.alongX"), (true, "sct.alongY")] {
-                        ui.radio_value(&mut c.x, x, tx.t(k));
+                        crate::controls::radio_value(ui, &mut c.x, x, tx.t(k));
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         close = ui.small_button("×").on_hover_text(tx.t("dlg.close")).clicked();

@@ -95,6 +95,7 @@ impl App {
         let mut lang = None;
         let mut unit = None;
         let mut light = self.a2.light;
+        let mut size = self.a2.ui_size;
         let mut at_start = Settings::load().get(crate::startpage::START_KEY).as_deref() != Some("0");
         let start_was = at_start;
         let mut auto = crate::connauto::load(&Settings::load());
@@ -115,13 +116,21 @@ impl App {
                 });
                 set_row(ui, &tx.t("unit.select"), &tx.t("unit.selectTip"), 180.0, |ui| {
                     let mut inch = crate::unitfld::inch();
-                    egui::ComboBox::from_id_salt("prog-unit").selected_text(tx.t(if inch { "unit.in" } else { "unit.mm" })).width(170.0).show_ui(ui, |ui| {
+                    crate::controls::combo("prog-unit").selected_text(tx.t(if inch { "unit.in" } else { "unit.mm" })).width(170.0).show_ui(ui, |ui| {
                         ui.selectable_value(&mut inch, false, tx.t("unit.mm"));
                         ui.selectable_value(&mut inch, true, tx.t("unit.in"));
                     });
                     if inch != crate::unitfld::inch() {
                         unit = Some(inch);
                     }
+                });
+                set_row(ui, &tx.t("nat.prog.size"), &tx.t("nat.prog.sizeHint"), 180.0, |ui| {
+                    let name = |p: u32| if p == 0 { tx.t("nat.prog.sizeAuto") } else { format!("{p} %") };
+                    crate::controls::combo("prog-size").selected_text(name(size)).width(170.0).show_ui(ui, |ui| {
+                        for p in std::iter::once(0).chain(crate::uiscale::STEPS) {
+                            ui.selectable_value(&mut size, p, name(p));
+                        }
+                    });
                 });
                 set_row(ui, &tx.t("nat.prog.light"), &tx.t("nat.prog.lightHint"), 40.0, |ui| toggle(ui, &mut light));
             });
@@ -170,6 +179,9 @@ impl App {
         }
         if let Some(u) = unit {
             self.unit_choose(u);
+        }
+        if size != self.a2.ui_size {
+            self.ui_size_set(size);
         }
         if light != self.a2.light {
             self.toggle_theme();
@@ -257,7 +269,7 @@ mod tests {
     fn page_texts_exist_in_every_language() {
         for (l, _) in LANGS {
             let tx = Texts::new(l);
-            for k in ["nat.lang", "unit.select", "unit.selectTip", "unit.mm", "theme.tip", "hist.bar", "tip.snapGrid", "start.atStart", "upd.auto", "upd.betas", "conn.autoBed", "conn.autoHome", "rp.origin", "mw.open", "mw.openTip", "nat.prog.desc", "nat.prog.sec.look", "nat.prog.sec.draw", "nat.prog.sec.start", "nat.prog.sec.conn", "nat.prog.light", "nat.prog.lightHint", "nat.prog.startHint", "nat.prog.originHint", "sp.title", "surf.title"] {
+            for k in ["nat.lang", "unit.select", "unit.selectTip", "unit.mm", "theme.tip", "hist.bar", "tip.snapGrid", "start.atStart", "upd.auto", "upd.betas", "conn.autoBed", "conn.autoHome", "rp.origin", "mw.open", "mw.openTip", "nat.prog.desc", "nat.prog.sec.look", "nat.prog.sec.draw", "nat.prog.sec.start", "nat.prog.sec.conn", "nat.prog.light", "nat.prog.lightHint", "nat.prog.size", "nat.prog.sizeHint", "nat.prog.sizeAuto", "nat.prog.startHint", "nat.prog.originHint", "sp.title", "surf.title"] {
                 assert!(tx.has(k), "{l}: {k}");
             }
         }

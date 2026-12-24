@@ -125,6 +125,9 @@ struct Pending {
     keep: bool,
 }
 
+/// Höhe der oberen Leiste mit einer Zeile
+const SIM_BAR: f32 = 40.0;
+
 /// Zustand der Seite (nur Ansicht, Tempo und Eilgänge werden gespeichert)
 pub struct SimTab {
     pub view: View3d,
@@ -143,6 +146,9 @@ pub struct SimTab {
     /// Zeile, der die Liste zuletzt gefolgt ist
     followed: Option<u32>,
     scroll_to: Option<usize>,
+    /// obere Leiste: Breite der Ansicht- und der Material-Knöpfe und ihre Höhe im letzten Bild
+    bar_w: (f32, f32),
+    bar_h: f32,
     /// sichtbare Zeilen der Liste im letzten Bild
     visible: (usize, usize),
     pub(crate) ctx: Option<egui::Context>,
@@ -532,6 +538,8 @@ impl SimTab {
             last_t: None,
             followed: None,
             scroll_to: None,
+            bar_w: (0.0, 0.0),
+            bar_h: SIM_BAR,
             visible: (0, 0),
             ctx: None,
             show_material,
@@ -674,7 +682,7 @@ fn sim_box<R>(ui: &mut egui::Ui, title: &str, right: &str, title_col: Color32, a
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
-                ui.label(RichText::new(title.to_uppercase()).font(theme::font(9.2, W::Bold)).color(title_col));
+                ui.label(RichText::new(title).font(theme::font(10.8, W::Semi)).color(title_col));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.add(egui::Label::new(RichText::new(right).font(theme::mono(9.4)).color(MUTED)).truncate());
                 });
@@ -983,7 +991,7 @@ impl App {
         let side = Rect::from_min_max(pos2(r.max.x - side_w, r.min.y), r.max);
         let main = Rect::from_min_max(r.min, pos2(side.min.x - 1.0, r.max.y));
         p.line_segment([pos2(side.min.x - 0.5, r.min.y), pos2(side.min.x - 0.5, r.max.y)], Stroke::new(1.0, BORDER_SUBTLE));
-        let bar = Rect::from_min_size(main.min, vec2(main.width(), 40.0));
+        let bar = Rect::from_min_size(main.min, vec2(main.width(), self.sim.bar_h.max(SIM_BAR)));
         let ctl = Rect::from_min_max(pos2(main.min.x, main.max.y - 76.0), main.max);
         let view_r = Rect::from_min_max(pos2(main.min.x, bar.max.y), pos2(main.max.x, ctl.min.y));
         self.sim_toolbar(ui, bar);
@@ -1049,8 +1057,60 @@ impl App {
         let tx = &self.tx;
         let icons = &mut self.icons;
         let small = theme::font(9.6, W::Regular);
-        ui.scope_builder(UiBuilder::new().max_rect(r.shrink2(vec2(10.0, 6.0))).layout(Layout::right_to_left(Align::Center)), |ui| {
-            ui.spacing_mut().item_spacing.x = 3.0;
+        // Rechts Material und Bahnen, links davon Ansicht, Messen und Beispiele. Reicht die Breite nicht für beides in einer
+        // Zeile (Breiten aus dem letzten Bild), kommt das Material darunter; `sim_page` gibt der Leiste dann mehr Höhe
+        let row = Rect::from_min_size(r.min + vec2(10.0, 6.0), vec2(r.width() - 20.0, 28.0));
+        let (was_a, was_b) = self.sim.bar_w;
+        let one = was_a + was_b + 140.0 <= row.width();
+        let flow = Layout::right_to_left(Align::Center).with_main_wrap(true);
+        let mut width = (0.0, 0.0);
+        let views = Rect::from_min_max(row.min, pos2(row.max.x - if one { was_b } else { 0.0 }, row.max.y));
+        let views_used = ui.scope_builder(UiBuilder::new().max_rect(views).layout(flow), |ui| {
+            ui.spacing_mut().item_spacing = vec2(3.0, 5.0);
+            ui.add_space(6.0);
+            if sim_btn(ui, icons, Face::IconText("measure", &tx.t("sim.measure")), measuring, false, true).on_hover_text(tx.t("sim.measureTip")).clicked() {
+                measure = true;
+            }
+            ui.add_space(6.0);
+            if sim_btn(ui, icons, Face::Icon("fullscreen"), false, false, true).on_hover_text(tx.t("sim.fitTip")).clicked() {
+                fit = true;
+            }
+            for (pr, key, tip) in [(Preset::Front, "sim.viewFront", "sim.viewFrontTip"), (Preset::Iso, "sim.view3d", "sim.view3dTip"), (Preset::Top, "sim.viewTop", "sim.viewTopTip")] {
+                if sim_btn(ui, icons, Face::Text(&tx.t(key)), now == pr, false, true).on_hover_text(tx.t(tip)).clicked() {
+                    preset = Some(pr);
+                }
+            }
+            ui.add_space(6.0);
+            // Beispiele (nur zum Ansehen)
+            crate::controls::combo("sim-example")
+                .selected_text(RichText::new(tx.t("sim.exTitle")).font(theme::font(9.8, W::Regular)).color(TEXT))
+                .width(130.0)
+                .show_ui(ui, |ui| {
+                    // G-Code-Datei öffnen (die App lädt Dateien über den Job; hier geht es auch direkt)
+                    if ui.selectable_label(false, tx.t("stream.dlgTitle")).on_hover_text(tx.t("nat.simOpenTip")).clicked() {
+                        open = true;
+                    }
+                    ui.separator();
+                    for id in simextra::EXAMPLES {
+                        if ui.selectable_label(false, tx.t(&format!("sim.ex.{id}"))).clicked() {
+                            example = Some(id);
+                        }
+                    }
+                })
+                .response
+                .on_hover_text(tx.t("sim.exTip"));
+            ui.add_space(8.0);
+            width.0 = ui.min_rect().width();
+            if ui.available_rect_before_wrap().width() < 60.0 {
+                return;
+            }
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                ui.add(egui::Label::new(RichText::new(src).font(theme::font(10.4, W::Bold)).color(TEXT)).truncate());
+            });
+        }).response.rect;
+        let low = if one { row } else { Rect::from_min_size(pos2(row.min.x, views_used.max.y + 5.0), row.size()) };
+        let mat_used = ui.scope_builder(UiBuilder::new().max_rect(low).layout(flow), |ui| {
+            ui.spacing_mut().item_spacing = vec2(3.0, 5.0);
             if has_mat {
                 if show_mat && !cyl_mill {
                     ui.label(RichText::new("mm").font(small.clone()).color(MUTED));
@@ -1069,7 +1129,7 @@ impl App {
                     ui.add_space(4.0);
                 }
                 if show_mat {
-                    ui.checkbox(&mut machine, RichText::new(tx.t("sim.machine")).font(small.clone()).color(MUTED)).on_hover_text(tx.t("sim.machineTip"));
+                    crate::controls::check(ui, &mut machine, RichText::new(tx.t("sim.machine")).font(small.clone()).color(MUTED)).on_hover_text(tx.t("sim.machineTip"));
                     ui.add_space(4.0);
                 }
                 if sim_btn(ui, icons, Face::IconText("wave", &tx.t("sim.pathsOnly")), !show_mat, false, true).on_hover_text(tx.t("sim.pathsOnlyTip")).clicked() {
@@ -1080,44 +1140,15 @@ impl App {
                 }
                 ui.add_space(6.0);
             }
-            ui.checkbox(&mut rapids, RichText::new(tx.t("sim.showRapids")).font(small.clone()).color(MUTED));
-            ui.add_space(6.0);
-            if sim_btn(ui, icons, Face::IconText("measure", &tx.t("sim.measure")), measuring, false, true).on_hover_text(tx.t("sim.measureTip")).clicked() {
-                measure = true;
-            }
-            ui.add_space(6.0);
-            if sim_btn(ui, icons, Face::Icon("fullscreen"), false, false, true).on_hover_text(tx.t("sim.fitTip")).clicked() {
-                fit = true;
-            }
-            for (pr, key, tip) in [(Preset::Front, "sim.viewFront", "sim.viewFrontTip"), (Preset::Iso, "sim.view3d", "sim.view3dTip"), (Preset::Top, "sim.viewTop", "sim.viewTopTip")] {
-                if sim_btn(ui, icons, Face::Text(&tx.t(key)), now == pr, false, true).on_hover_text(tx.t(tip)).clicked() {
-                    preset = Some(pr);
-                }
-            }
-            ui.add_space(6.0);
-            // Beispiele (nur zum Ansehen)
-            egui::ComboBox::from_id_salt("sim-example")
-                .selected_text(RichText::new(tx.t("sim.exTitle")).font(theme::font(9.8, W::Regular)).color(TEXT))
-                .width(130.0)
-                .show_ui(ui, |ui| {
-                    // G-Code-Datei öffnen (die App lädt Dateien über den Job; hier geht es auch direkt)
-                    if ui.selectable_label(false, tx.t("stream.dlgTitle")).on_hover_text(tx.t("nat.simOpenTip")).clicked() {
-                        open = true;
-                    }
-                    ui.separator();
-                    for id in simextra::EXAMPLES {
-                        if ui.selectable_label(false, tx.t(&format!("sim.ex.{id}"))).clicked() {
-                            example = Some(id);
-                        }
-                    }
-                })
-                .response
-                .on_hover_text(tx.t("sim.exTip"));
-            ui.add_space(8.0);
-            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                ui.add(egui::Label::new(RichText::new(src).font(theme::font(10.4, W::Bold)).color(TEXT)).truncate());
-            });
-        });
+            crate::controls::check(ui, &mut rapids, RichText::new(tx.t("sim.showRapids")).font(small.clone()).color(MUTED));
+            width.1 = ui.min_rect().width();
+        }).response.rect;
+        self.sim.bar_w = width;
+        let high = if one { SIM_BAR } else { mat_used.max.y + 6.0 - r.min.y };
+        if (high - self.sim.bar_h).abs() > 0.5 {
+            self.sim.bar_h = high;
+            ui.ctx().request_repaint();
+        }
         self.sim.view.show_rapids = rapids;
         self.sim.show_machine = machine;
         self.sim.thick_text = thick;
@@ -1190,7 +1221,7 @@ impl App {
                     v.ui(ui, r.size());
                 });
                 ui.scope_builder(UiBuilder::new().max_rect(Rect::from_min_size(r.min + vec2(10.0, 8.0), vec2(220.0, 22.0))), |ui| {
-                    ui.checkbox(&mut v.cut, cut_label).on_hover_text(cut_tip);
+                    crate::controls::check(ui, &mut v.cut, cut_label).on_hover_text(cut_tip);
                 });
                 if playing {
                     ui.ctx().request_repaint();
@@ -1460,7 +1491,7 @@ impl App {
                 r.on_hover_text(tool_tip("sim.toolNow", Some(tool_no)));
             }
             // Abspiel-Tempo (Auswahl wie die App)
-            egui::ComboBox::from_id_salt("sim-speed")
+            crate::controls::combo("sim-speed")
                 .selected_text(RichText::new(format!("{speed}×")).font(theme::mono(10.0)).color(TEXT))
                 .width(58.0)
                 .show_ui(ui, |ui| {
@@ -1488,9 +1519,9 @@ impl App {
                 }
             }
             ui.add_space(8.0);
-            ui.checkbox(&mut single, RichText::new(tx.t("sim.single")).font(small.clone()).color(MUTED)).on_hover_text(tx.t("sim.singleTip"));
+            crate::controls::check(ui, &mut single, RichText::new(tx.t("sim.single")).font(small.clone()).color(MUTED)).on_hover_text(tx.t("sim.singleTip"));
             ui.add_space(4.0);
-            ui.checkbox(&mut halt, RichText::new(tx.t("sim.halt")).font(small.clone()).color(MUTED)).on_hover_text(tx.t("sim.haltTip"));
+            crate::controls::check(ui, &mut halt, RichText::new(tx.t("sim.halt")).font(small.clone()).color(MUTED)).on_hover_text(tx.t("sim.haltTip"));
             ui.add_space(4.0);
             ui.label(RichText::new(tx.t("sim.feed")).font(small.clone()).color(MUTED)).on_hover_text(tx.t("sim.feedTip"));
             ui.spacing_mut().slider_width = 100.0;
@@ -1553,7 +1584,7 @@ impl App {
         let tx = &self.tx;
         let icons = &mut self.icons;
         let mut click = None;
-        sim_box(ui, &tx.t("sim.job"), "", DIM, |ui| {
+        sim_box(ui, &tx.t("sim.job"), "", TEXT, |ui| {
             let w = ui.available_width();
             ui.spacing_mut().item_spacing = vec2(4.0, 6.0);
             ui.horizontal(|ui| {

@@ -272,7 +272,7 @@ impl App {
             ui.add_space(6.0);
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
-                    ui.label(egui::RichText::new(tx.t("stl.step1")).color(MUTED).strong());
+                    crate::controls::heading(ui, &tx.t("stl.step1"));
                     let (rect, _) = ui.allocate_exact_size(vec2(PIC[0], PIC[1]), Sense::hover());
                     let p = ui.painter_at(rect);
                     p.rect_filled(rect, 8, BG);
@@ -297,7 +297,7 @@ impl App {
                     });
                 });
                 ui.vertical(|ui| {
-                    ui.label(egui::RichText::new(tx.t("stl.step2")).color(MUTED).strong());
+                    crate::controls::heading(ui, &tx.t("stl.step2"));
                     let (rect, _) = ui.allocate_exact_size(vec2(PIC[0], PIC[1]), Sense::hover());
                     let p = ui.painter_at(rect);
                     let shown = match &feats {
@@ -313,7 +313,7 @@ impl App {
                 });
             });
             ui.add_space(8.0);
-            ui.label(egui::RichText::new(tx.t("stl.step3")).color(MUTED).strong());
+            crate::controls::heading(ui, &tx.t("stl.step3"));
             ui.horizontal(|ui| {
                 ui.add_enabled_ui(!w.feat, |ui| {
                     ui.spacing_mut().slider_width = 560.0;
@@ -345,8 +345,8 @@ impl App {
                     ui.label(tx.t("stl.scale"));
                 });
             });
-            ui.add_enabled_ui(!w.feat, |ui| ui.checkbox(&mut w.holes, tx.t("stl.holes")));
-            ui.checkbox(&mut w.feat, no_icons(&tx.t("stl.autoFeat"))).on_hover_text(tx.t("stl.autoFeatTip"));
+            ui.add_enabled_ui(!w.feat, |ui| crate::controls::check(ui, &mut w.holes, tx.t("stl.holes")));
+            crate::controls::check(ui, &mut w.feat, no_icons(&tx.t("stl.autoFeat"))).on_hover_text(tx.t("stl.autoFeatTip"));
             let warn = match &feats {
                 Some(f) => mc::feature_info(tx, f, pct).1,
                 None => match &w.slice {
@@ -366,7 +366,7 @@ impl App {
             if !re {
                 // 4. andere Wege mit dem Modell: Kacheln mit Symbol, Name und kurzer Erklärung
                 ui.add_space(10.0);
-                ui.label(egui::RichText::new(tx.t("stl.step4")).color(MUTED).strong());
+                crate::controls::heading(ui, &tx.t("stl.step4"));
                 ui.add_space(2.0);
                 let mut ways: Vec<(u8, &str, &str, &str)> = vec![];
                 if mill {

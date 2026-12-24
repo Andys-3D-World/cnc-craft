@@ -170,7 +170,7 @@ impl BugWin {
 
 fn pick(ui: &mut egui::Ui, tx: &Texts, id: &str, key: &str, n: usize, v: &mut Option<usize>, w: f32) {
     let shown = v.map_or_else(|| tx.t("bug.choose"), |i| tx.t(&format!("{key}.{i}")));
-    egui::ComboBox::from_id_salt(id).selected_text(shown).width(w).truncate().height(360.0).show_ui(ui, |ui| {
+    crate::controls::combo(id).selected_text(shown).width(w).truncate().height(360.0).show_ui(ui, |ui| {
         ui.selectable_value(v, None, tx.t("bug.choose"));
         for i in 0..n {
             ui.selectable_value(v, Some(i), tx.t(&format!("{key}.{i}")));
@@ -259,18 +259,18 @@ impl App {
                 ui.label(RichText::new(tx.t("bug.attach")).font(theme::font(10.4, W::Semi)));
                 let val = |t: String| RichText::new(t).font(theme::font(9.4, W::Regular)).color(MUTED);
                 ui.horizontal_wrapped(|ui| {
-                    ui.checkbox(&mut w.sys, tx.t("bug.sys"));
+                    crate::controls::check(ui, &mut w.sys, tx.t("bug.sys"));
                     ui.label(val(format!("({} · {})", bugrep::clean_text(&w.info.version), bugrep::os_text(&w.info.os, &w.info.arch))));
                 });
                 ui.horizontal_wrapped(|ui| {
-                    ui.add_enabled(w.sys, egui::Checkbox::new(&mut w.mach, tx.t("bug.mach")));
+                    ui.add_enabled(w.sys, crate::controls::Check::new(&mut w.mach, tx.t("bug.mach")));
                     let m = bugrep::machine_text(&w.info);
                     if !m.is_empty() {
                         ui.label(val(format!("({m})")));
                     }
                 });
-                ui.add_enabled(!w.lines.is_empty(), egui::Checkbox::new(&mut w.con, tx.tv("bug.console", &[("n", w.lines.len().to_string())])));
-                ui.checkbox(&mut w.zip, tx.t("bug.zip"));
+                ui.add_enabled(!w.lines.is_empty(), crate::controls::Check::new(&mut w.con, tx.tv("bug.console", &[("n", w.lines.len().to_string())])));
+                crate::controls::check(ui, &mut w.zip, tx.t("bug.zip"));
                 if w.zip {
                     note(ui, tx.tv("bug.zipNote", &[("name", ZIP_NAME.to_string())]));
                 }

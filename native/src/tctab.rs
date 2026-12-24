@@ -671,11 +671,7 @@ impl App {
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
             .show(ctx, |ui| {
                 ui.label(plain(&q));
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    no = ui.button(self.tx.t("dlg.cancel")).clicked();
-                    yes = ui.button(go.as_str()).clicked();
-                });
+                (no, yes) = crate::pagelook::footer(ui, &self.tx.t("dlg.cancel"), &go, true, |_| {});
             });
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             no = true;

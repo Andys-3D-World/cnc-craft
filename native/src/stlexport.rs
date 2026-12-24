@@ -288,7 +288,7 @@ impl App {
                             ui.label(egui::RichText::new(format!("{} ({})", crate::simtab::clean_line(&g.name), g.shapes.len())).color(TEXT)).on_hover_text(&g.name);
                         });
                         ui.horizontal(|ui| {
-                            egui::ComboBox::from_id_salt(("stlx-kind", i)).selected_text(tx.t(&format!("stl.kind.{}", g.kind))).show_ui(ui, |ui| {
+                            crate::controls::combo(("stlx-kind", i)).selected_text(tx.t(&format!("stl.kind.{}", g.kind))).show_ui(ui, |ui| {
                                 for k in KINDS {
                                     if ui.selectable_label(g.kind == k, tx.t(&format!("stl.kind.{k}"))).clicked() && g.kind != k {
                                         g.kind = k.into();

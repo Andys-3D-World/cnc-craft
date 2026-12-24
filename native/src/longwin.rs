@@ -652,13 +652,14 @@ fn long_ui(ctx: &egui::Context, tx: &Texts, w: &mut LongWin) -> (Vec<Act>, bool)
     let Some(l) = l.as_mut() else { return (acts, true) };
     crate::theme::window(tx.t("long.title")).id(egui::Id::unique("native-long-board")).open(&mut open).default_width(960.0).collapsible(false).show(ctx, |ui| {
         ui.label(RichText::new(tx.t("long.intro")).color(theme::MUTED));
+        let high = crate::theme::room(ctx).height() - 165.0;
+        let size = crate::theme::fit(ctx, egui::vec2(600.0, 280.0), egui::vec2(385.0, 340.0));
         ui.horizontal_top(|ui| {
-            ui.vertical(|ui| {
-                ui.set_width(320.0);
+            crate::theme::column(ui, 320.0, high, |ui| {
                 egui::Grid::new("long-form").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
                     ui.label(tx.t("long.axis"));
                     let mut ax = l.o.axis.clone();
-                    egui::ComboBox::from_id_salt("long-axis").selected_text(ax.to_uppercase()).show_ui(ui, |ui| {
+                    crate::controls::combo("long-axis").selected_text(ax.to_uppercase()).show_ui(ui, |ui| {
                         ui.selectable_value(&mut ax, "x".into(), "X");
                         ui.selectable_value(&mut ax, "y".into(), "Y");
                     });
@@ -669,7 +670,7 @@ fn long_ui(ctx: &egui::Context, tx: &Texts, w: &mut LongWin) -> (Vec<Act>, bool)
                     }
                     for (i, (id, _, _, _, label, tip)) in FIELDS.iter().enumerate() {
                         if *id == "lb-pind" {
-                            ui.label(RichText::new(tx.t("long.pins")).strong());
+                            crate::controls::heading(ui, &tx.t("long.pins"));
                             ui.end_row();
                         }
                         let lr = ui.label(tx.t(label));
@@ -689,7 +690,7 @@ fn long_ui(ctx: &egui::Context, tx: &Texts, w: &mut LongWin) -> (Vec<Act>, bool)
                     let label = |x: &Value| format!("{} · Ø{}", js_string(x.get("name").unwrap_or(&Value::Null)), js_string(x.get("diameter").unwrap_or(&Value::Null)));
                     let now = l.tools.iter().find(|x| s_of(x, "id") == l.o.tool).map(label).unwrap_or_default();
                     let mut chosen = None;
-                    egui::ComboBox::from_id_salt("long-tool").selected_text(now).width(180.0).show_ui(ui, |ui| {
+                    crate::controls::combo("long-tool").selected_text(now).width(180.0).show_ui(ui, |ui| {
                         for x in &l.tools {
                             let id = s_of(x, "id");
                             if ui.add_enabled(l.fits(x), egui::Button::selectable(id == l.o.tool, label(x))).clicked() {
@@ -708,7 +709,7 @@ fn long_ui(ctx: &egui::Context, tx: &Texts, w: &mut LongWin) -> (Vec<Act>, bool)
                 }
             });
             ui.vertical(|ui| {
-                let (r, _) = ui.allocate_exact_size(egui::vec2(600.0, 280.0), egui::Sense::hover());
+                let (r, _) = ui.allocate_exact_size(size, egui::Sense::hover());
                 l.draw(ui.painter(), r);
                 egui::ScrollArea::vertical().max_height(190.0).id_salt("long-rows").show(ui, |ui| {
                     for (i, row) in l.rows.iter().enumerate() {

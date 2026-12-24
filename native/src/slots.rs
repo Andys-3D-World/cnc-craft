@@ -647,7 +647,7 @@ impl App {
         let mut act = None;
         let w = ui.available_width();
         let tx = &self.tx;
-        ui.label(egui::RichText::new(tx.t("ms.title").to_uppercase()).font(theme::font(9.1, W::Regular)).color(MUTED));
+        ui.label(egui::RichText::new(tx.t("ms.title")).font(theme::font(10.8, W::Semi)));
         let rows = self.rows();
         for r in &rows {
             let (rect, resp) = ui.allocate_exact_size(vec2(w, 38.0), Sense::click());

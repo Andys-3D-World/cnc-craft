@@ -224,7 +224,7 @@ impl PcWin {
                         format!("{} {}", tx.tv("pc.mark", &[("n", (k + 1).to_string())]), tx.tv("pc.inDrawing", &[("x", mm_txt(q.x)), ("y", mm_txt(q.y))]))
                     }
                 };
-                ui.label(RichText::new(title).strong());
+                crate::theme::section(ui, &title);
                 ui.horizontal(|ui| {
                     for (j, axis) in ["X", "Y"].iter().enumerate() {
                         ui.label(*axis);
@@ -241,7 +241,7 @@ impl PcWin {
                 });
             }
             if !plate {
-                ui.checkbox(&mut self.del, tx.t("pc.deleteMarks"));
+                crate::controls::check(ui, &mut self.del, tx.t("pc.deleteMarks"));
             }
             ui.add_space(4.0);
             ui.add(egui::Label::new(RichText::new(&look.info).color(if look.warn { theme::WARNING } else { theme::MUTED })).wrap());

@@ -186,7 +186,7 @@ impl App {
         crate::theme::window(self.tx.t("nat.exp.title")).id(egui::Id::unique("nat-export")).open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
             for (head, list) in &groups {
                 if let Some(h) = head {
-                    ui.label(egui::RichText::new(h).strong());
+                    crate::theme::section(ui, &h.to_string());
                 }
                 for (f, all, label) in list {
                     if ui.button(label).clicked() {

@@ -341,11 +341,11 @@ impl FontTest {
                 ui.add(egui::DragValue::new(&mut self.o.cols).range(1.0..=6.0).speed(0.05).max_decimals(0));
                 ui.label(tx.t("ft.size"));
                 ui.add(egui::DragValue::new(&mut self.o.size).range(14.0..=90.0).speed(0.5).max_decimals(0));
-                ui.checkbox(&mut self.o.filled, tx.t("ft.filled"));
+                crate::controls::check(ui, &mut self.o.filled, tx.t("ft.filled"));
             });
             ui.horizontal(|ui| {
                 ui.add(crate::theme::line(&mut self.search).hint_text(tx.t("text.fontSearch")).desired_width(200.0));
-                ui.checkbox(&mut self.o.pl, tx.t("ft.polish"));
+                crate::controls::check(ui, &mut self.o.pl, tx.t("ft.polish"));
                 if ui.button(format!("+ {}", tx.t("ft.add"))).on_hover_text(tx.t("ft.addTip")).clicked() {
                     if let Some(m) = self.add_fonts(tx) {
                         act = Act::Log(m);
@@ -400,7 +400,7 @@ impl FontTest {
             row(ui, tx.t("ft.source"), &mut self.o.src, srcs);
             ui.horizontal(|ui| {
                 ui.label(RichText::new(tx.t("ft.fitTitle")).color(MUTED));
-                ui.checkbox(&mut self.o.fit, tx.t("ft.fitOnly")).on_hover_text(tx.t("ft.fitTip"));
+                crate::controls::check(ui, &mut self.o.fit, tx.t("ft.fitOnly")).on_hover_text(tx.t("ft.fitTip"));
                 {
                     ui.label(tx.t("ft.fitD"));
                     let mut d = self.o.d;
@@ -453,9 +453,12 @@ impl FontTest {
             egui::ScrollArea::vertical().id_salt("ft-grid").auto_shrink([false, false]).max_height(ui.available_height() - 40.0).show_rows(ui, row_h, rows, |ui, range| {
                 for r in range {
                     ui.horizontal(|ui| {
+                        // nur der Abstand aus `tile_w`, sonst ist die Reihe breiter als das Fenster und es wächst mit
+                        let normal = std::mem::replace(&mut ui.spacing_mut().item_spacing.x, gap);
                         for e in shown.iter().skip(r * cols).take(cols) {
                             ui.allocate_ui_with_layout(vec2(tile_w, row_h), egui::Layout::top_down(egui::Align::Min), |ui| {
                                 ui.set_width(tile_w);
+                                ui.spacing_mut().item_spacing.x = normal;
                                 egui::Frame::group(ui.style()).show(ui, |ui| {
                                     ui.set_width(tile_w - 14.0);
                                     ui.horizontal(|ui| {
@@ -500,7 +503,6 @@ impl FontTest {
                                     }
                                 });
                             });
-                            ui.add_space(gap);
                         }
                     });
                 }

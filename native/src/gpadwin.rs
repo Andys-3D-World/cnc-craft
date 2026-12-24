@@ -226,20 +226,15 @@ impl App {
         let n = self.runner.job.as_ref().map(|j| j.lines.len()).unwrap_or(0);
         let tx = &self.tx;
         let mut res = None;
-        egui::Modal::new(egui::Id::unique("gp-start")).show(ctx, |ui| {
+        crate::theme::modal("gp-start").show(ctx, |ui| {
             ui.set_max_width(400.0);
             ui.label(RichText::new(tx.t("gp.startTitle")).strong());
             ui.add_space(6.0);
             ui.add(egui::Label::new(tx.tv("gp.startText", &[("n", n.to_string())])).wrap());
-            ui.add_space(10.0);
-            ui.horizontal(|ui| {
-                if ui.button(tx.t("dlg.cancel")).clicked() {
-                    res = Some(false);
-                }
-                if ui.button(RichText::new(tx.t("rp.start")).strong()).clicked() {
-                    res = Some(true);
-                }
-            });
+            let (no, yes) = crate::pagelook::footer(ui, &tx.t("dlg.cancel"), &tx.t("rp.start"), true, |_| {});
+            if yes || no {
+                res = Some(yes);
+            }
         });
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             res = Some(false);

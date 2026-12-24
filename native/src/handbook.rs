@@ -238,13 +238,13 @@ impl App {
         let Some((_, pages)) = hb.texts.take() else { return };
         let mut open = true;
         let mut run = None;
-        let screen = ctx.content_rect().size();
+        let screen = crate::theme::room(ctx).size();
         let size = vec2((LIST_W + TEXT_W + 60.0).min(screen.x - 40.0), 620f32.min(screen.y - 80.0));
         egui::Window::new(tx.t("hb.title"))
             .id(egui::Id::unique("handbook"))
             .open(&mut open)
             .pivot(egui::Align2::CENTER_CENTER)
-            .default_pos(ctx.content_rect().center())
+            .default_pos(crate::theme::room(ctx).center())
             .default_size(size)
             .min_size(vec2(520.0, 340.0))
             .resizable(true)
@@ -337,7 +337,7 @@ impl App {
                         ui.set_max_width(w);
                         let k = hb.page.min(pages.len() - 1);
                         let (title, body) = &pages[k];
-                        ui.label(egui::RichText::new(tx.t(CHAPTERS[hbpages::chapter_of(k)].name).to_uppercase()).font(theme::font(8.8, W::Bold)).color(ACCENT));
+                        ui.label(egui::RichText::new(tx.t(CHAPTERS[hbpages::chapter_of(k)].name)).font(theme::font(10.0, W::Semi)).color(ACCENT));
                         ui.allocate_ui_with_layout(vec2(w, 26.0), Layout::right_to_left(Align::Center), |ui| {
                             let act = hbpages::all().nth(k).map_or("", |p| p.open);
                             if !act.is_empty() && crate::pagelook::button(ui, &tx.t("hb.open"), false, false, true).clicked() {
@@ -414,7 +414,7 @@ fn chapter_row(ui: &mut egui::Ui, name: &str, n: usize, unfolded: bool) -> egui:
     let c = egui::pos2(r.min.x + 6.0, r.center().y);
     let tri = if unfolded { [[-3.5, -2.0], [3.5, -2.0], [0.0, 3.0]] } else { [[-2.0, -3.5], [3.0, 0.0], [-2.0, 3.5]] };
     p.add(egui::Shape::convex_polygon(tri.iter().map(|q| c + vec2(q[0], q[1])).collect(), col, egui::Stroke::NONE));
-    p.text(egui::pos2(r.min.x + 16.0, r.center().y), egui::Align2::LEFT_CENTER, name.to_uppercase(), theme::font(8.8, W::Bold), col);
+    p.text(egui::pos2(r.min.x + 16.0, r.center().y), egui::Align2::LEFT_CENTER, name, theme::font(10.4, W::Semi), col);
     p.text(egui::pos2(r.max.x - 4.0, r.center().y), egui::Align2::RIGHT_CENTER, n.to_string(), theme::font(8.8, W::Regular), MUTED);
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }

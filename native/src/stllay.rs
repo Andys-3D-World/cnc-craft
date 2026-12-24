@@ -715,12 +715,12 @@ impl App {
                     };
                     match w.o.woven() {
                         None => {
-                            if ui.checkbox(&mut w.o.ring, tx.t("stl.lay.ring")).on_hover_text(tx.t("stl.lay.ringTip")).changed() {
+                            if crate::controls::check(ui, &mut w.o.ring, tx.t("stl.lay.ring")).on_hover_text(tx.t("stl.lay.ringTip")).changed() {
                                 changed = true;
                             }
                             if w.o.ring {
                                 num(ui, &mut w.o.wall, "stl.lay.wall");
-                                if ui.checkbox(&mut w.o.solid_ends, tx.t("stl.lay.ends")).on_hover_text(tx.t("stl.lay.endsTip")).changed() {
+                                if crate::controls::check(ui, &mut w.o.solid_ends, tx.t("stl.lay.ends")).on_hover_text(tx.t("stl.lay.endsTip")).changed() {
                                     changed = true;
                                 }
                             }
@@ -733,10 +733,10 @@ impl App {
                             for (v, k) in [(&mut w.o.numbers, "stl.lay.numbers"), (&mut w.o.outline, "stl.lay.outline"), (&mut w.o.pins, "stl.lay.pins")] {
                                 // mit Abstand tragen die Passstifte das Modell: immer an
                                 if k == "stl.lay.pins" && w.o.space > 0.0 {
-                                    ui.add_enabled(false, egui::Checkbox::new(&mut true, tx.t(k))).on_disabled_hover_text(tx.t("stl.lay.pinsSpace"));
+                                    ui.add_enabled(false, crate::controls::Check::new(&mut true, tx.t(k))).on_disabled_hover_text(tx.t("stl.lay.pinsSpace"));
                                     continue;
                                 }
-                                if ui.checkbox(v, tx.t(k)).changed() {
+                                if crate::controls::check(ui, v, tx.t(k)).changed() {
                                     changed = true;
                                 }
                             }
@@ -744,10 +744,10 @@ impl App {
                                 num(ui, &mut w.o.pin_dia, "stl.lay.pinDia");
                             }
                             // versteckt geht nur aufeinander geklebt (mit Abstand tragen die Stangen das Modell)
-                            if w.o.pins && w.o.space == 0.0 && ui.checkbox(&mut w.o.hide_pins, tx.t("stl.lay.hidePins")).on_hover_text(tx.t("stl.lay.hidePinsTip")).changed() {
+                            if w.o.pins && w.o.space == 0.0 && crate::controls::check(ui, &mut w.o.hide_pins, tx.t("stl.lay.hidePins")).on_hover_text(tx.t("stl.lay.hidePinsTip")).changed() {
                                 changed = true;
                             }
-                            if ui.checkbox(&mut w.o.split, tx.t("stl.lay.split")).on_hover_text(tx.t("stl.lay.splitTip")).changed() {
+                            if crate::controls::check(ui, &mut w.o.split, tx.t("stl.lay.split")).on_hover_text(tx.t("stl.lay.splitTip")).changed() {
                                 changed = true;
                             }
                         }
@@ -810,7 +810,7 @@ impl App {
                                             ch.set(true);
                                         }
                                     }
-                                    if ui.checkbox(&mut w.o.hang, tx.t("stl.lay.hang")).on_hover_text(tx.t("stl.lay.hangTip")).changed() {
+                                    if crate::controls::check(ui, &mut w.o.hang, tx.t("stl.lay.hang")).on_hover_text(tx.t("stl.lay.hangTip")).changed() {
                                         ch.set(true);
                                     }
                                     if w.o.hang {
@@ -839,7 +839,7 @@ impl App {
                                             ch.set(true);
                                         }
                                     }
-                                    if ui.checkbox(&mut w.o.flat, tx.t("stl.lay.flat")).on_hover_text(tx.t("stl.lay.flatTip")).changed() {
+                                    if crate::controls::check(ui, &mut w.o.flat, tx.t("stl.lay.flat")).on_hover_text(tx.t("stl.lay.flatTip")).changed() {
                                         ch.set(true);
                                     }
                                     egui::CollapsingHeader::new(tx.t("stl.lay.draw")).id_salt("lay_draw").default_open(!w.o.hand.is_empty()).show(ui, |ui| {
@@ -913,13 +913,13 @@ impl App {
                                         ch.set(true);
                                     }
                                 }
-                                if ui.checkbox(&mut w.o.flare, tx.t("stl.lay.flare")).on_hover_text(tx.t("stl.lay.flareTip")).changed() {
+                                if crate::controls::check(ui, &mut w.o.flare, tx.t("stl.lay.flare")).on_hover_text(tx.t("stl.lay.flareTip")).changed() {
                                     changed = true;
                                 }
                             }
                             if slotted {
                                 ui.horizontal(|ui| {
-                                    if ui.checkbox(&mut w.o.bone, tx.t("stl.lay.bone")).on_hover_text(tx.t("stl.lay.boneTip")).changed() {
+                                    if crate::controls::check(ui, &mut w.o.bone, tx.t("stl.lay.bone")).on_hover_text(tx.t("stl.lay.boneTip")).changed() {
                                         ch.set(true);
                                     }
                                 });
@@ -927,7 +927,7 @@ impl App {
                             if slotted && w.o.bone {
                                 num(ui, &mut w.o.bone_dia, "stl.lay.boneDia");
                             }
-                            if ui.checkbox(&mut w.o.numbers, tx.t("stl.lay.names")).changed() {
+                            if crate::controls::check(ui, &mut w.o.numbers, tx.t("stl.lay.names")).changed() {
                                 changed = true;
                             }
                             ui.label(egui::RichText::new(tx.t(&format!("stl.lay.how.{}", w.o.kind))).color(MUTED).small());

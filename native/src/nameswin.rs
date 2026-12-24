@@ -84,7 +84,7 @@ impl NamesWin {
     /// Variablen des Projekts: Name = Rechnung, Wert, wie oft benutzt
     fn vars_ui(&mut self, ui: &mut egui::Ui, tx: &Texts, vars: &Vars, uses: &dyn Fn(&str) -> usize) -> Option<VarsChange> {
         let mut out = None;
-        ui.label(RichText::new(tx.t("nat.var.project")).font(theme::font(11.0, theme::W::Bold)));
+        crate::controls::heading(ui, &tx.t("nat.var.project"));
         ui.add(egui::Label::new(RichText::new(tx.t("nat.var.hint")).color(theme::MUTED)).wrap());
         ui.add_space(4.0);
         egui::ScrollArea::vertical().id_salt("vars-scroll").max_height(240.0).show(ui, |ui| {
@@ -152,7 +152,7 @@ impl NamesWin {
             vch = self.vars_ui(ui, tx, vars, uses);
             ui.add_space(6.0);
             ui.separator();
-            ui.label(RichText::new(tx.t("nat.var.all")).font(theme::font(11.0, theme::W::Bold)));
+            crate::controls::heading(ui, &tx.t("nat.var.all"));
             ui.add(egui::Label::new(RichText::new(tx.t("calc.namesHint")).color(theme::MUTED)).wrap());
             ui.add_space(4.0);
             let mut remove = None;

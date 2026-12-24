@@ -673,7 +673,7 @@ impl App {
         let shown_rows = rows(&list, &sd.query, sd.by_size, sd.down);
         ui.horizontal(|ui| {
             let mut all = !shown_rows.is_empty() && shown_rows.iter().all(|e| sd.sel.contains(&e.name));
-            if ui.add_enabled(free && !shown_rows.is_empty(), egui::Checkbox::without_text(&mut all)).on_hover_text(tx.t("sd.all")).changed() {
+            if ui.add_enabled(free && !shown_rows.is_empty(), crate::controls::Check::without_text(&mut all)).on_hover_text(tx.t("sd.all")).changed() {
                 sd.sel = if all { shown_rows.iter().map(|e| e.name.clone()).collect() } else { BTreeSet::new() };
             }
             let mut head = |ui: &mut egui::Ui, size: bool, key: &str| {
@@ -697,7 +697,7 @@ impl App {
                 ui.push_id(&e.name, |ui| {
                     ui.horizontal(|ui| {
                         let mut on = sd.sel.contains(&e.name);
-                        let mut flip = ui.add_enabled(free, egui::Checkbox::without_text(&mut on)).changed();
+                        let mut flip = ui.add_enabled(free, crate::controls::Check::without_text(&mut on)).changed();
                         let (ir, _) = ui.allocate_exact_size(vec2(16.0, 18.0), Sense::hover());
                         icons.paint(ui.ctx(), ui.painter(), if e.dir { "open" } else { "file" }, egui::Rect::from_center_size(ir.center(), vec2(14.0, 14.0)), if e.dir { ACCENT } else { MUTED });
                         let t = RichText::new(shown(&e.name)).font(theme::font(12.0, if e.dir { W::Semi } else { W::Regular })).color(TEXT);

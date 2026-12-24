@@ -212,10 +212,12 @@ impl App {
         let points: usize = rings.iter().flat_map(|q| &q.1).map(|r| r.0.len()).sum();
         let title = format!("{} – {} · {} × {} px", tx.t("col.title"), crate::simtab::clean_line(&cw.name), cw.img.w, cw.img.h);
         crate::theme::window(title).id(egui::Id::unique("img-colors")).open(&mut open).collapsible(false).resizable(false).default_width(840.0).show(ctx, |ui| {
+            let size = crate::theme::fit(ctx, vec2(520.0, 440.0), vec2(370.0, 220.0));
+            let high = crate::theme::room(ctx).height() - 198.0;
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
-                    ui.set_width(520.0);
-                    let (rect, resp) = ui.allocate_exact_size(vec2(520.0, 440.0), Sense::click_and_drag());
+                    ui.set_width(size.x);
+                    let (rect, resp) = ui.allocate_exact_size(size, Sense::click_and_drag());
                     let p = ui.painter_at(rect);
                     p.rect_filled(rect, 8, Color32::from_rgb(0xf4, 0xf4, 0xf4));
                     let (w, h) = (cw.img.w as f32, cw.img.h as f32);
@@ -240,8 +242,7 @@ impl App {
                     ui.label(egui::RichText::new(tx.t("col.hold")).color(MUTED));
                 });
                 ui.add_space(8.0);
-                ui.vertical(|ui| {
-                    ui.set_width(290.0);
+                crate::theme::column(ui, 290.0, high, |ui| {
                     let slider = |ui: &mut egui::Ui, key: &str, v: &mut f64, range: std::ops::RangeInclusive<f64>, step: f64, dec: usize| {
                         ui.label(egui::RichText::new(format!("{}  {}", tx.t(key), to_fixed(*v, dec))).color(MUTED));
                         ui.add(egui::Slider::new(v, range).step_by(step).show_value(false)).changed()
@@ -255,7 +256,7 @@ impl App {
                         egui::ScrollArea::vertical().id_salt("col-list").max_height(205.0).auto_shrink([false, true]).show(ui, |ui| {
                             for (i, (c, on)) in d.labels.colors.iter().zip(cw.on.iter_mut()).enumerate() {
                                 ui.horizontal(|ui| {
-                                    ui.checkbox(on, "");
+                                    crate::controls::check(ui, on, "");
                                     let (r, _) = ui.allocate_exact_size(vec2(26.0, 16.0), Sense::hover());
                                     ui.painter().rect(r, 4, Color32::from_rgb(c.rgb[0], c.rgb[1], c.rgb[2]), Stroke::new(1.0, Color32::from_gray(120)), egui::StrokeKind::Inside);
                                     let back = if d.labels.background == Some(i) { format!(" · {}", tx.t("col.back")) } else { String::new() };
@@ -268,11 +269,11 @@ impl App {
                     slider(ui, "trace.smooth", &mut cw.key.smooth, 0.0..=4.0, 0.1, 1);
                     slider(ui, "trace.minArea", &mut cw.key.min, 0.0..=500.0, 5.0, 0);
                     ui.add_space(6.0);
-                    ui.radio_value(&mut cw.stacked, false, tx.t("col.beside")).on_hover_text(tx.t("col.besideTip"));
-                    ui.radio_value(&mut cw.stacked, true, tx.t("col.stack")).on_hover_text(tx.t("col.stackTip"));
+                    crate::controls::radio_value(ui, &mut cw.stacked, false, tx.t("col.beside")).on_hover_text(tx.t("col.besideTip"));
+                    crate::controls::radio_value(ui, &mut cw.stacked, true, tx.t("col.stack")).on_hover_text(tx.t("col.stackTip"));
                     ui.add_space(4.0);
-                    ui.checkbox(&mut cw.apart, tx.t("col.apart")).on_hover_text(tx.t("col.apartTip"));
-                    ui.checkbox(&mut cw.layers, tx.t("col.layers")).on_hover_text(tx.t("col.layersTip"));
+                    crate::controls::check(ui, &mut cw.apart, tx.t("col.apart")).on_hover_text(tx.t("col.apartTip"));
+                    crate::controls::check(ui, &mut cw.layers, tx.t("col.layers")).on_hover_text(tx.t("col.layersTip"));
                     ui.horizontal(|ui| {
                         ui.label(tx.t("trace.width"));
                         ui.add(crate::calcnum::dv(egui::DragValue::new(&mut cw.width)).range(1.0..=10000.0).speed(1.0).suffix(" mm"));

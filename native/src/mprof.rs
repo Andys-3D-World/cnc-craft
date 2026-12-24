@@ -385,7 +385,7 @@ impl App {
         // Frage: Profil für einen anderen Fräser-Ø
         let mut answer: Option<(String, bool)> = None;
         if let Some((text, value)) = st.ask.clone() {
-            egui::Modal::new(egui::Id::unique("rp-mprof-ask")).show(ui.ctx(), |ui| {
+            crate::theme::modal("rp-mprof-ask").show(ui.ctx(), |ui| {
                 ui.set_max_width(420.0);
                 ui.add(egui::Label::new(&text).wrap());
                 ui.add_space(10.0);

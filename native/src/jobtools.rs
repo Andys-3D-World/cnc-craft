@@ -664,11 +664,7 @@ impl App {
                 ui.add(egui::Label::new(RichText::new(&h.err).font(theme::font(9.6, W::Semi)).color(DANGER)).wrap());
             }
             ui.add(egui::Label::new(RichText::new(tx.t(if h.laser { "jobhere.note" } else { "jobhere.noteOther" })).font(theme::font(9.2, W::Regular)).color(MUTED)).wrap());
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                ok = ui.add_enabled(!busy, egui::Button::new(RichText::new(format!("✔ {}", tx.t("jobhere.run"))).strong())).clicked();
-                close = ui.button(tx.t("dlg.cancel")).clicked();
-            });
+            (close, ok) = crate::pagelook::footer(ui, &tx.t("dlg.cancel"), &format!("✓ {}", tx.t("jobhere.run")), !busy, |_| {});
         });
         if let Some(h) = self.jt.here.as_mut() {
             if let Some(a) = pick {

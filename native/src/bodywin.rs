@@ -489,7 +489,7 @@ impl App {
                                 ui.set_width(350.0);
                                 ui.horizontal(|ui| {
                                     let mut on = r.on;
-                                    if ui.checkbox(&mut on, "").on_hover_text(tx.t("body.onTip")).changed() {
+                                    if crate::controls::check(ui, &mut on, "").on_hover_text(tx.t("body.onTip")).changed() {
                                         edits.push(Box::new(move |s| {
                                             if let Some(f) = feat_mut(s, e) {
                                                 if on {
@@ -502,7 +502,7 @@ impl App {
                                     }
                                     ui.label(egui::RichText::new(format!("{}.", no + 1)).strong());
                                     let mut op = r.op.clone();
-                                    egui::ComboBox::from_id_salt(("body-op", e.owner, e.k)).selected_text(tx.t(&format!("body.op.{}", if op == "cut" { "cut" } else { "join" }))).show_ui(ui, |ui| {
+                                    crate::controls::combo(("body-op", e.owner, e.k)).selected_text(tx.t(&format!("body.op.{}", if op == "cut" { "cut" } else { "join" }))).show_ui(ui, |ui| {
                                         for k in ["join", "cut"] {
                                             ui.selectable_value(&mut op, k.to_string(), tx.t(&format!("body.op.{k}")));
                                         }
@@ -541,7 +541,7 @@ impl App {
                                     ui.label(tx.t("body.edge")).on_hover_text(tx.t("body.edgeTip"));
                                     let mut kind = r.edge.clone();
                                     let name = |k: &str| tx.t(if k.is_empty() { "body.edge.none" } else if k == "round" { "body.edge.round" } else { "body.edge.chamfer" });
-                                    egui::ComboBox::from_id_salt(("body-edge", e.owner, e.k)).selected_text(name(&kind)).show_ui(ui, |ui| {
+                                    crate::controls::combo(("body-edge", e.owner, e.k)).selected_text(name(&kind)).show_ui(ui, |ui| {
                                         for k in ["", "chamfer", "round"] {
                                             ui.selectable_value(&mut kind, k.to_string(), name(k));
                                         }

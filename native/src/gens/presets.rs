@@ -104,7 +104,7 @@ impl Presets {
         if !list.is_empty() {
             let shown = if self.picked.is_empty() { tx.t("gen.preset.pick") } else { self.picked.clone() };
             let mut chosen = None;
-            egui::ComboBox::from_id_salt(("gen-preset", kind)).selected_text(shown).width(150.0).show_ui(ui, |ui| {
+            crate::controls::combo(("gen-preset", kind)).selected_text(shown).width(150.0).show_ui(ui, |ui| {
                 for (n, v) in &list {
                     if ui.selectable_label(self.picked == *n, n.as_str()).clicked() {
                         chosen = Some((n.clone(), v.clone()));

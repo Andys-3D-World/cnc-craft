@@ -688,7 +688,7 @@ impl App {
                 // Auswahl 280 bis 460 breit, die Eckdaten direkt dahinter; reicht der Platz nicht, werden sie gekürzt (…)
                 let facts = crate::shell::text_w(ui, &pg.facts, theme::font(9.9, W::Regular));
                 let cw = (ui.available_width() - facts - 12.0).clamp(280.0, 460.0);
-                egui::ComboBox::from_id_salt("wr-board").selected_text(RichText::new(shown).font(theme::mono(11.2))).width(cw - 16.0).height(520.0).show_ui(ui, |ui| {
+                crate::controls::combo("wr-board").selected_text(RichText::new(shown).font(theme::mono(11.2))).width(cw - 16.0).height(520.0).show_ui(ui, |ui| {
                     for (mk, items) in &pg.makers {
                         ui.label(RichText::new(mk).font(theme::font(9.4, W::Bold)).color(DIM));
                         for (id, label) in items {
@@ -758,13 +758,13 @@ fn h3(ui: &mut egui::Ui, s: &str) {
     crate::emotext::label(ui, s, theme::font(13.65, W::Bold), TEXT);
     ui.add_space(GAP);
 }
-/// .wr-side h4: 0,8 rem, Großbuchstaben, gedämpft
+/// Überschrift eines Abschnitts
 fn h4(ui: &mut egui::Ui, s: &str) {
     ui.add_space(6.0);
     h4_in(ui, s);
 }
 fn h4_in(ui: &mut egui::Ui, s: &str) {
-    crate::emotext::label(ui, &s.to_uppercase(), theme::font(10.4, W::Bold), MUTED);
+    crate::controls::heading(ui, &crate::imgwin::no_icons(s));
     ui.add_space(GAP);
 }
 /// Absatz der Seite (.wr-side: 0,86 rem, Zeilenhöhe 1,45)
@@ -797,7 +797,7 @@ fn ms_select(ui: &mut egui::Ui, id: &str, label: &str, shown: String, w: f32, li
         ui.set_width(w);
         ui.add(egui::Label::new(RichText::new(label).font(theme::font(9.6, W::Regular)).color(MUTED)).truncate());
         ui.add_space(2.0);
-        egui::ComboBox::from_id_salt(id).selected_text(RichText::new(shown).font(theme::mono(10.66))).width(w - 16.0).truncate().show_ui(ui, list);
+        crate::controls::combo(id).selected_text(RichText::new(shown).font(theme::mono(10.66))).width(w - 16.0).truncate().show_ui(ui, list);
     });
 }
 

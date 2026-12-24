@@ -592,10 +592,10 @@ impl App {
                 ui.end_row();
             });
             ui.horizontal(|ui| {
-                ui.checkbox(&mut tw.o.edges, tx.t("trace.edges")).on_hover_text(tx.t("trace.edgesTip"));
+                crate::controls::check(ui, &mut tw.o.edges, tx.t("trace.edges")).on_hover_text(tx.t("trace.edgesTip"));
                 let plain = !tw.o.edges;
-                ui.add_enabled(plain, egui::Checkbox::new(&mut tw.o.invert, tx.t("trace.invert")));
-                ui.add_enabled(plain, egui::Checkbox::new(&mut tw.o.center, tx.t("trace.center"))).on_hover_text(tx.t("trace.centerTip"));
+                ui.add_enabled(plain, crate::controls::Check::new(&mut tw.o.invert, tx.t("trace.invert")));
+                ui.add_enabled(plain, crate::controls::Check::new(&mut tw.o.center, tx.t("trace.center"))).on_hover_text(tx.t("trace.centerTip"));
                 ui.label(tx.t("trace.width"));
                 ui.add(crate::calcnum::dv(egui::DragValue::new(&mut tw.o.width)).range(1.0..=10000.0).speed(1.0).suffix(" mm"));
             });
@@ -860,7 +860,7 @@ pub fn controls(ui: &mut egui::Ui, tx: &Texts, img: &Value, small: &Small, cache
         });
     }
     // Hintergrund, Maske
-    ui.checkbox(&mut c.bg, tx.t("eng.bg"));
+    crate::controls::check(ui, &mut c.bg, tx.t("eng.bg"));
     if c.bg {
         slider(ui, tx, "eng.bgTol", &mut c.bgt, 1.0, 100.0, 1.0, crate::jsmath::js_num);
     }
@@ -887,7 +887,7 @@ pub fn controls(ui: &mut egui::Ui, tx: &Texts, img: &Value, small: &Small, cache
         slider(ui, tx, "eng.denoise", &mut c.dn, 0.0, 3.0, 1.0, n);
         slider(ui, tx, "eng.black", &mut c.bk, 0.0, 100.0, 1.0, n);
         slider(ui, tx, "eng.white", &mut c.wh, 0.0, 100.0, 1.0, n);
-        ui.checkbox(&mut c.inv, tx.t("eng.invert"));
+        crate::controls::check(ui, &mut c.inv, tx.t("eng.invert"));
     });
     // Bildkurve
     let mut curve_new: Option<Option<Vec<(f64, f64)>>> = None;
@@ -914,7 +914,7 @@ pub fn controls(ui: &mut egui::Ui, tx: &Texts, img: &Value, small: &Small, cache
     egui::CollapsingHeader::new(tx.t("eng.expert")).id_salt("eng-expert").default_open(false).show(ui, |ui| {
         ui.horizontal(|ui| {
             ui.label(tx.t("eng.method"));
-            egui::ComboBox::from_id_salt("eng-m").selected_text(tx.t(&format!("eng.m.{}", c.method))).show_ui(ui, |ui| {
+            crate::controls::combo("eng-m").selected_text(tx.t(&format!("eng.m.{}", c.method))).show_ui(ui, |ui| {
                 for m in picture::RASTER_METHODS {
                     ui.selectable_value(&mut c.method, m.to_string(), tx.t(&format!("eng.m.{m}")));
                 }

@@ -215,15 +215,11 @@ impl WarmWin {
         if self.ask {
             let plan = self.w.plan(max);
             let (mut no, mut yes) = (false, false);
-            egui::Modal::new(egui::Id::unique("warm-confirm")).show(ctx, |ui| {
+            crate::theme::modal("warm-confirm").show(ctx, |ui| {
                 ui.set_max_width(420.0);
                 let t = tx.tv("wu.confirm", &[("a", js_num(plan[0].0)), ("b", js_num(plan[plan.len() - 1].0)), ("t", clock(plan.iter().map(|p| p.1).sum()))]);
                 ui.add(egui::Label::new(t).wrap());
-                ui.add_space(10.0);
-                ui.horizontal(|ui| {
-                    no = ui.button(tx.t("dlg.cancel")).clicked();
-                    yes = ui.button(egui::RichText::new(tx.t("wu.go")).strong()).clicked();
-                });
+                (no, yes) = crate::pagelook::footer(ui, &tx.t("dlg.cancel"), &tx.t("wu.go"), true, |_| {});
             });
             if yes || no || live.is_some() || block.is_some() {
                 self.ask = false;

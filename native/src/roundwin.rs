@@ -218,7 +218,7 @@ impl RoundWin {
         ui.label(tx.t("rnd.tool"));
         let shown = opts.iter().find(|x| x.0 == id).map(|x| x.1.clone()).unwrap_or_default();
         form::right(ui, |ui| {
-            egui::ComboBox::from_id_salt("rnd-tool").width(form::COL - 12.0).selected_text(shown).truncate().show_ui(ui, |ui| {
+            crate::controls::combo("rnd-tool").width(form::COL - 12.0).selected_text(shown).truncate().show_ui(ui, |ui| {
                 for (k, t) in &opts {
                     ui.selectable_value(&mut id, k.clone(), t);
                 }

@@ -8,7 +8,7 @@
 //! sondern immer in der Job-Leiste darüber.
 use crate::icons::Icons;
 use crate::theme::{self, W};
-use crate::theme::{ACCENT, ACCENT_GLOW, BG_INPUT, BG_PANEL2, BORDER, BORDER_SUBTLE, DIM, MUTED, TEXT};
+use crate::theme::{ACCENT, ACCENT_GLOW, ACCENT_HOVER, BG_INPUT, BG_PANEL2, BORDER, BORDER_SUBTLE, MUTED, TEXT};
 use eframe::egui::{self, pos2, vec2, Align, Align2, Color32, Layout, Pos2, Rect, Response, RichText, Sense, Stroke, StrokeKind, Vec2};
 use serde_json::{Map, Value};
 use std::cell::{Cell, RefCell};
@@ -129,16 +129,16 @@ fn head(ui: &mut egui::Ui, key: &str, title: &str) -> bool {
     // klickbar ist die Überschrift selbst (Polster 8/6/6/6), nicht ihr Außenabstand
     let hit = Rect::from_min_max(pos2(r.min.x, r.min.y + 9.0), pos2(r.max.x, r.max.y - 8.0));
     let resp = ui.interact(hit, ui.scope_id().with(("rp-section", key)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-    let text = title.to_uppercase();
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, open, title));
-    let col = if resp.hovered() || resp.has_focus() { MUTED } else { DIM };
+    let hot = resp.hovered() || resp.has_focus();
+    let col = if hot { ACCENT_HOVER } else { TEXT };
     let p = ui.painter();
     if !first {
         p.line_segment([r.left_top(), r.right_top()], Stroke::new(1.0, BORDER_SUBTLE));
     }
     let y = r.min.y + 23.0;
-    arrow(p, pos2(r.min.x + 10.0, y), 1.0, open, col);
-    let mut job = egui::text::LayoutJob::single_section(text, egui::TextFormat { font_id: theme::font(9.36, W::Bold), color: col, extra_letter_spacing: 0.6, ..Default::default() });
+    arrow(p, pos2(r.min.x + 10.0, y), 1.1, open, if hot { ACCENT_HOVER } else { ACCENT });
+    let mut job = egui::text::LayoutJob::single_section(title.to_string(), egui::TextFormat { font_id: theme::font(crate::controls::HEAD, W::Semi), color: col, ..Default::default() });
     job.wrap = egui::text::TextWrapping::truncate_at_width(w - 40.0);
     let g = p.layout_job(job);
     let gx = r.min.x + 20.0;
@@ -196,7 +196,7 @@ pub(crate) fn look(ui: &mut egui::Ui) {
 /// Zwischen-Überschrift .pr-sub
 pub fn sub(ui: &mut egui::Ui, text: &str) {
     ui.add_space(4.0);
-    let job = egui::text::LayoutJob::single_section(text.to_uppercase(), egui::TextFormat { font_id: theme::font(9.62, W::Bold), color: MUTED, extra_letter_spacing: 0.4, ..Default::default() });
+    let job = egui::text::LayoutJob::single_section(text.to_string(), egui::TextFormat { font_id: theme::font(9.9, W::Semi), color: MUTED, ..Default::default() });
     ui.add(egui::Label::new(job).wrap());
 }
 
@@ -230,7 +230,7 @@ pub fn more<R>(ui: &mut egui::Ui, name: &str, text: &str, body: impl FnOnce(&mut
 
 /// Überschrift „Overrides (live)“ im Kasten (.sp-ov-title)
 pub fn ov_title(ui: &mut egui::Ui, text: &str) {
-    ui.label(RichText::new(text.to_uppercase()).font(theme::font(9.36, W::Bold)).extra_letter_spacing(0.4).color(MUTED));
+    ui.label(RichText::new(text).font(theme::font(9.9, W::Semi)).color(MUTED));
 }
 
 /// Linie unter einem Block (.sp-block)
@@ -305,7 +305,8 @@ fn check_in(ui: &mut egui::Ui, icon: Option<(&mut Icons, &str)>, text: &str, on:
     let w = ui.available_width();
     let a = if enabled { 1.0 } else { 0.45 };
     let x = if icon.is_some() { 17.0 } else { 0.0 };
-    let g = ui.painter().layout(text.to_string(), theme::font(ROW, W::Regular), TEXT.gamma_multiply(a), (w - x - 21.0).max(30.0));
+    let sw = crate::controls::SWITCH;
+    let g = ui.painter().layout(text.to_string(), theme::font(ROW, W::Regular), TEXT.gamma_multiply(a), (w - x - sw.x - 8.0).max(30.0));
     let (r, mut resp) = ui.allocate_exact_size(vec2(w, g.size().y.max(17.0)), if enabled { Sense::click() } else { Sense::hover() });
     if resp.clicked() {
         *on = !*on;
@@ -318,11 +319,9 @@ fn check_in(ui: &mut egui::Ui, icon: Option<(&mut Icons, &str)>, text: &str, on:
         icons.paint(ui.ctx(), p, name, Rect::from_center_size(pos2(r.min.x + 6.0, r.center().y), Vec2::splat(12.0)), TEXT.gamma_multiply(a));
     }
     p.galley(pos2(r.min.x + x, r.center().y - g.size().y / 2.0), g, TEXT);
-    let b = Rect::from_center_size(pos2(r.max.x - 8.5, r.center().y), Vec2::splat(13.0));
-    crate::chrome::checkbox(p, b, *on, enabled && resp.hovered(), a);
-    if resp.has_focus() {
-        p.rect_stroke(b.expand(2.0), 5, Stroke::new(1.0, ACCENT), StrokeKind::Outside);
-    }
+    let b = Rect::from_center_size(pos2(r.max.x - sw.x / 2.0, r.center().y), sw);
+    let t = ui.ctx().animate_bool_with_time(resp.id.with("switch"), *on, 0.12);
+    crate::controls::switch(p, b, t, (enabled && resp.hovered()) || resp.has_focus(), a);
     resp
 }
 
@@ -335,13 +334,7 @@ pub fn radio(ui: &mut egui::Ui, width: f32, text: &str, on: bool) -> Response {
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, enabled, on, text));
     let p = ui.painter();
     let c = pos2(r.min.x + 9.0, r.center().y);
-    if on {
-        p.circle_filled(c, 6.5, ACCENT.gamma_multiply(a));
-        p.circle_filled(c, 2.4, Color32::WHITE.gamma_multiply(a));
-    } else {
-        p.circle_filled(c, 6.5, Color32::from_rgb(0x26, 0x26, 0x2c));
-        p.circle_stroke(c, 5.9, Stroke::new(1.3, if resp.hovered() { TEXT } else { Color32::from_rgb(0x80, 0x80, 0x8a) }.gamma_multiply(a)));
-    }
+    crate::controls::dot(p, c, on, resp.hovered(), a);
     p.galley(pos2(r.min.x + 21.0, r.center().y - g.size().y / 2.0), g, TEXT);
     resp
 }
@@ -358,9 +351,9 @@ pub fn text_w(buf: &mut String, width: f32) -> egui::TextEdit<'_> {
     crate::theme::line(buf).desired_width(width).min_size(vec2(0.0, FIELD_H)).font(theme::mono(ROW)).align(Align2::LEFT_CENTER).margin(vec2(6.0, 4.0))
 }
 
-/// Auswahlliste mit dem Doppelpfeil der App statt des egui-Dreiecks; zu langer Text wird abgeschnitten
+/// Auswahlliste (controls.rs); zu langer Text wird abgeschnitten
 pub fn combo(id: impl egui::AsIdSalt) -> Combo {
-    let inner = egui::ComboBox::from_id_salt(id).truncate().icon(|ui, r, v, _| crate::chrome::select_arrows(ui.painter(), r.center(), v.fg_stroke.color));
+    let inner = crate::controls::combo(id).truncate();
     Combo { inner, width: None }
 }
 
@@ -391,7 +384,7 @@ impl Combo {
 }
 /// Text der gewählten Zeile
 pub fn combo_text(t: impl Into<String>) -> RichText {
-    RichText::new(t.into()).font(theme::mono(9.75))
+    RichText::new(t.into()).font(theme::font(ROW, W::Regular))
 }
 
 /// Kompakter Knopf .btn-step (Schritte, Tempo-Stufen): so breit wie sein Text

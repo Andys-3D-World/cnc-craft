@@ -178,8 +178,8 @@ impl CutWin {
         self.act(|c| c.lasso(&ring, outside, back));
     }
 
-    fn stage(&mut self, ui: &mut egui::Ui) {
-        let (r, resp) = ui.allocate_exact_size(VIEW, Sense::click_and_drag());
+    fn stage(&mut self, ui: &mut egui::Ui, size: egui::Vec2) {
+        let (r, resp) = ui.allocate_exact_size(size, Sense::click_and_drag());
         self.over = resp.hovered();
         let p = ui.painter_at(r);
         p.rect_filled(r, 10.0, theme::BG_INPUT);
@@ -312,7 +312,7 @@ impl CutWin {
         }
         ui.add_space(6.0);
         for (t, k) in TOOLS {
-            if ui.radio_value(&mut self.tool, t, tx.t(&format!("cot.{k}"))).on_hover_text(tx.t(&format!("cot.{k}Tip"))).clicked() {
+            if crate::controls::radio_value(ui, &mut self.tool, t, tx.t(&format!("cot.{k}"))).on_hover_text(tx.t(&format!("cot.{k}Tip"))).clicked() {
                 self.ring.clear();
             }
         }
@@ -335,8 +335,8 @@ impl CutWin {
             _ => num(ui, "cot.tol", &mut self.tol, (1.0, 100.0), ""),
         }
         match self.tool {
-            Tool::Wand => drop(ui.checkbox(&mut self.joined, tx.t("cot.joined")).on_hover_text(tx.t("cot.joinedTip"))),
-            Tool::Lasso => drop(ui.add_enabled(!self.back, egui::Checkbox::new(&mut self.outside, tx.t("cot.outside"))).on_hover_text(tx.t("cot.outsideTip"))),
+            Tool::Wand => drop(crate::controls::check(ui, &mut self.joined, tx.t("cot.joined")).on_hover_text(tx.t("cot.joinedTip"))),
+            Tool::Lasso => drop(ui.add_enabled(!self.back, crate::controls::Check::new(&mut self.outside, tx.t("cot.outside"))).on_hover_text(tx.t("cot.outsideTip"))),
             Tool::Brush => {}
         }
         ui.add_space(8.0);
@@ -359,7 +359,7 @@ impl CutWin {
             }
         });
         ui.add_space(4.0);
-        ui.checkbox(&mut self.soft, tx.t("cot.soft")).on_hover_text(tx.t("cot.softTip"));
+        crate::controls::check(ui, &mut self.soft, tx.t("cot.soft")).on_hover_text(tx.t("cot.softTip"));
         ui.add_space(6.0);
         small(ui, tx.t("cot.keys"));
     }
@@ -425,13 +425,11 @@ impl App {
         let (mut open, mut cancel, mut done) = (true, false, false);
         let title = format!("{} – {}", tx.t("cot.title"), crate::simtab::clean_line(&w.name));
         crate::theme::window(title).id(egui::Id::unique("cut-out")).open(&mut open).collapsible(false).resizable(false).default_width(930.0).show(ctx, |ui| {
+            let size = theme::fit(ctx, VIEW, egui::vec2(350.0, 180.0));
             ui.horizontal_top(|ui| {
-                w.stage(ui);
+                w.stage(ui, size);
                 ui.add_space(8.0);
-                ui.vertical(|ui| {
-                    ui.set_width(270.0);
-                    w.panel(ui, tx);
-                });
+                theme::column(ui, 270.0, theme::room(ctx).height() - 180.0, |ui| w.panel(ui, tx));
             });
             let share = w.cut.share();
             let (t, col) = if share == 0.0 { (tx.t("cot.none"), WARNING) } else { (tx.tv("cot.left", &[("p", crate::jsmath::to_fixed((share * 100.0).max(1.0), 0))]), MUTED) };

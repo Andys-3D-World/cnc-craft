@@ -446,10 +446,10 @@ fn to_image_ui(ui: &mut egui::Ui, tx: &Texts, w: &mut ToImgWin, picked: &[Value]
         }
         ui.end_row();
     });
-    if ui.checkbox(&mut w.o.fill, tx.t("toimg.fill")).changed() {
+    if crate::controls::check(ui, &mut w.o.fill, tx.t("toimg.fill")).changed() {
         w.dirty = true;
     }
-    ui.checkbox(&mut w.o.keep, tx.t("toimg.keep"));
+    crate::controls::check(ui, &mut w.o.keep, tx.t("toimg.keep"));
     let o = w.o.clean();
     let p = plan(&w.b, o.dpi, MAX_IMAGE_PX);
     let (pw, ph) = (crate::jsmath::js_num(p.pw), crate::jsmath::js_num(p.ph));

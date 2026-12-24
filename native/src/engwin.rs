@@ -259,7 +259,7 @@ pub fn eng_ui(ctx: &egui::Context, tx: &Texts, w: &mut EngWin) -> (Option<bool>,
                 ui.horizontal(|ui| {
                     ui.label(tx.t("eng.zoom"));
                     let name = |z: u8| if z == 0 { tx.t("eng.zFit") } else { format!("{} %", z as u32 * 100) };
-                    egui::ComboBox::from_id_salt("eng-zoom").selected_text(name(w.zoom)).show_ui(ui, |ui| {
+                    crate::controls::combo("eng-zoom").selected_text(name(w.zoom)).show_ui(ui, |ui| {
                         for z in ZOOMS {
                             ui.selectable_value(&mut w.zoom, z, name(z));
                         }

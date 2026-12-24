@@ -429,7 +429,7 @@ fn wiz_ui(ctx: &egui::Context, tx: &crate::texts::Texts, w: &mut Wiz, connected:
         }
         ui.horizontal(|ui| {
             label_w(ui, &tx.t("mw.baud"), lw);
-            egui::ComboBox::from_id_salt("mw-baud").selected_text(f.baud.clone()).width(120.0).show_ui(ui, |ui| {
+            crate::controls::combo("mw-baud").selected_text(f.baud.clone()).width(120.0).show_ui(ui, |ui| {
                 for b in f.bauds.clone() {
                     let t = crate::jsmath::js_num(b);
                     ui.selectable_value(&mut f.baud, t.clone(), t);
@@ -444,13 +444,13 @@ fn wiz_ui(ctx: &egui::Context, tx: &crate::texts::Texts, w: &mut Wiz, connected:
             });
             ui.horizontal(|ui| {
                 label_w(ui, &tx.t("mw.dynamic"), lw);
-                ui.checkbox(&mut f.dynamic, "").on_hover_text(tx.t("laser.dynamicTip"));
+                crate::controls::check(ui, &mut f.dynamic, "").on_hover_text(tx.t("laser.dynamicTip"));
             });
         }
         ui.horizontal(|ui| {
             label_w(ui, &tx.t("mw.origin"), lw);
             let shown = ORIGINS.iter().find(|o| **o == f.origin).map(|o| tx.t(machprof::origin_key(o))).unwrap_or_else(|| f.origin.clone());
-            egui::ComboBox::from_id_salt("mw-origin").selected_text(shown).width(160.0).show_ui(ui, |ui| {
+            crate::controls::combo("mw-origin").selected_text(shown).width(160.0).show_ui(ui, |ui| {
                 for o in ORIGINS {
                     ui.selectable_value(&mut f.origin, o.to_string(), tx.t(machprof::origin_key(o)));
                 }
@@ -459,7 +459,7 @@ fn wiz_ui(ctx: &egui::Context, tx: &crate::texts::Texts, w: &mut Wiz, connected:
         if s(p, "protocol") == "k40" {
             ui.horizontal(|ui| {
                 label_w(ui, &tx.t("mw.k40board"), lw);
-                egui::ComboBox::from_id_salt("mw-board").selected_text(machprof::k40_label(&f.board)).width(120.0).show_ui(ui, |ui| {
+                crate::controls::combo("mw-board").selected_text(machprof::k40_label(&f.board)).width(120.0).show_ui(ui, |ui| {
                     for b in K40_BOARDS {
                         ui.selectable_value(&mut f.board, b.to_string(), machprof::k40_label(b));
                     }
@@ -474,7 +474,7 @@ fn wiz_ui(ctx: &egui::Context, tx: &crate::texts::Texts, w: &mut Wiz, connected:
             if !connected {
                 *write = false;
             }
-            ui.add_enabled(connected, egui::Checkbox::new(write, tx.t("mw.writeGrbl"))).on_disabled_hover_text(tx.t("mw.writeOffline"));
+            ui.add_enabled(connected, crate::controls::Check::new(write, tx.t("mw.writeGrbl"))).on_disabled_hover_text(tx.t("mw.writeOffline"));
             ui.label(RichText::new(machprof::write_hint(tx, s(p, "kind"), &f.s_max)).color(MUTED).font(theme::font(9.4, W::Regular)));
         }
         ui.add_space(4.0);
@@ -482,19 +482,16 @@ fn wiz_ui(ctx: &egui::Context, tx: &crate::texts::Texts, w: &mut Wiz, connected:
         if let Some(url) = p.get("src").and_then(Value::as_str).filter(|u| u.starts_with("https://")) {
             ui.hyperlink_to(tx.t("mw.source"), url);
         }
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            let no = sup == "no";
-            let r = ui.add_enabled(!no, egui::Button::new(RichText::new(format!("✓ {}", tx.t("mw.apply"))).color(Color32::WHITE)).fill(ACCENT).min_size(vec2(200.0, 26.0)));
-            if no {
-                r.on_disabled_hover_text(tx.t("mw.noSend"));
-            } else if r.clicked() {
-                act = Some(Act::Apply);
-            }
-            if ui.add(egui::Button::new(tx.t("mw.cancel")).min_size(vec2(90.0, 26.0))).clicked() {
-                act = Some(Act::Close);
-            }
-        });
+        // Grund, warum der Hauptknopf blass ist, immer lesbar statt nur beim Darüberfahren
+        if sup == "no" {
+            ui.label(RichText::new(tx.t("mw.noSend")).color(theme::WARNING));
+        }
+        let (c, k) = crate::pagelook::footer(ui, &tx.t("mw.cancel"), &format!("✓ {}", tx.t("mw.apply")), sup != "no", |_| {});
+        if k {
+            act = Some(Act::Apply);
+        } else if c {
+            act = Some(Act::Close);
+        }
     });
     if !open && act.is_none() {
         act = Some(Act::Close);

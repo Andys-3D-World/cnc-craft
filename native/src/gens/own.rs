@@ -234,7 +234,7 @@ impl Generator for Own {
             _ => self.name.clone(),
         };
         let mut chosen: Option<String> = None;
-        egui::ComboBox::from_id_salt("own-sel").selected_text(shown).width(super::form::COL).show_ui(ui, |ui| {
+        crate::controls::combo("own-sel").selected_text(shown).width(super::form::COL).show_ui(ui, |ui| {
             ui.label(egui::RichText::new(tx.t("tpl.builtin")).weak());
             for (id, _) in PARTS.iter() {
                 let k = format!("b:{id}");
@@ -270,7 +270,7 @@ impl Generator for Own {
                 ui.label(cap);
                 let mut k = s.value as usize;
                 let name = |i: usize| s.options.get(i.wrapping_sub(1)).map(|o| option(tx, o)).unwrap_or_default();
-                egui::ComboBox::from_id_salt(("own-choice", &s.name)).selected_text(name(k)).width(super::form::COL).height(520.0).show_ui(ui, |ui| {
+                crate::controls::combo(("own-choice", &s.name)).selected_text(name(k)).width(super::form::COL).height(520.0).show_ui(ui, |ui| {
                     for i in 1..=s.options.len() {
                         ui.selectable_value(&mut k, i, name(i));
                     }

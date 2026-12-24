@@ -380,9 +380,8 @@ impl App {
         };
         // Überschrift wie h2 der App: Symbol + 1,15 rem fett
         self.icons.paint(ui.ctx(), &p, kind_icon(view), Rect::from_center_size(pos2(inner.min.x + 8.0, y + 13.0), egui::Vec2::splat(15.0)), TEXT);
-        p.text(pos2(inner.min.x + 22.0, y + 13.0), egui::Align2::LEFT_CENTER, self.tx.t(title), theme::font(15.0, W::Bold), TEXT);
-        self.lib_bar(ui, Rect::from_min_max(pos2(inner.min.x + 260.0, y), pos2(inner.max.x, y + 27.0)), view);
-        y += 34.0;
+        let named = p.text(pos2(inner.min.x + 22.0, y + 13.0), egui::Align2::LEFT_CENTER, self.tx.t(title), theme::font(15.0, W::Bold), TEXT);
+        y = self.lib_bar(ui, Rect::from_min_max(pos2(named.max.x + 16.0, y), pos2(inner.max.x, y + 27.0)), inner.min.x, view) + 7.0;
         let dr = Rect::from_min_max(pos2(inner.min.x, y), pos2(inner.max.x, y + 60.0));
         let used = ui
             .scope_builder(UiBuilder::new().max_rect(dr), |ui| {
@@ -441,14 +440,25 @@ impl App {
         let set_h = if view == Kind::Lathe { 0.0 } else { self.lib.set_h };
         let room = left.max.y - self.lib.list_top.max(left.min.y) - if set_h > 0.0 { set_h + 10.0 } else { 0.0 };
         self.lib.list_h = room.min(screen_h * 0.52).max(120.0);
-        let used = match view {
-            Kind::Tools => self.tool_list(ui, left),
-            _ => self.plain_list(ui, left, view),
-        };
-        if view != Kind::Lathe {
-            let sr = Rect::from_min_max(pos2(left.min.x, used.max.y + 10.0), pos2(left.max.x, left.max.y.max(used.max.y + 60.0)));
-            self.lib.set_h = self.lib_side_settings(ui, sr, view);
-        }
+        // reicht die Höhe trotzdem nicht (kleines Programmfenster), lässt sich die ganze Spalte rollen
+        let wide = Rect::from_min_max(left.min, left.max + vec2(theme::BAR, 0.0));
+        ui.scope_builder(UiBuilder::new().max_rect(wide), |ui| {
+            egui::ScrollArea::vertical().id_salt(("lib-left", view.id())).max_height(left.height()).auto_shrink([false, false]).show(ui, |ui| {
+                let col = Rect::from_min_size(ui.max_rect().min, left.size());
+                let mut used = match view {
+                    Kind::Tools => self.tool_list(ui, col),
+                    _ => self.plain_list(ui, col, view),
+                };
+                // gemerkt wird die Lage ohne Rollen, sonst änderte sich die Höhe der Liste beim Rollen
+                self.lib.list_top -= col.min.y - left.min.y;
+                if view != Kind::Lathe {
+                    let sr = Rect::from_min_max(pos2(col.min.x, used.max.y + 10.0), pos2(col.max.x, col.max.y.max(used.max.y + 60.0)));
+                    self.lib.set_h = self.lib_side_settings(ui, sr, view);
+                    used.max.y += 10.0 + self.lib.set_h;
+                }
+                ui.expand_to_include_rect(used);
+            });
+        });
         self.lib_editor(ui, right.shrink2(vec2(14.0, 12.0)), view);
         self.lathe_presets(ui.ctx());
         self.mill_catalog(ui.ctx());
@@ -520,8 +530,9 @@ impl App {
         let _ = mode;
     }
 
-    /// Sicherungs-Leiste: Export/Import der gezeigten Bibliothek, Komplett-Sicherung, Sicherung laden, Werte der App
-    fn lib_bar(&mut self, ui: &mut egui::Ui, r: Rect, view: Kind) {
+    /// Sicherungs-Leiste: Export/Import der gezeigten Bibliothek, Komplett-Sicherung, Sicherung laden, Werte der App.
+    /// `r` = neben dem Titel; passt sie dort nicht hin, steht sie ab `left` in eigenen Zeilen darunter. Antwort: unteres Ende
+    fn lib_bar(&mut self, ui: &mut egui::Ui, r: Rect, left: f32, view: Kind) -> f32 {
         let (sync_state, _) = self.sync_status();
         let tx = &self.tx;
         let k = view.id();
@@ -535,17 +546,28 @@ impl App {
         ];
         let mut act = None;
         let changed = self.lib.changed_here(view);
-        ui.scope_builder(UiBuilder::new().max_rect(r).layout(Layout::right_to_left(Align::Center)), |ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
-            for (label, tip, icon, n) in items.iter().rev() {
-                let w = 34.0 + ui.painter().layout_no_wrap(label.clone(), theme::font(9.9, W::Regular), TEXT).size().x;
+        let wide = |s: &str| 34.0 + ui.painter().layout_no_wrap(s.to_string(), theme::font(9.9, W::Regular), TEXT).size().x;
+        let widths: Vec<f32> = items.iter().map(|i| wide(&i.0)).collect();
+        let below = widths.iter().map(|w| w + 6.0).sum::<f32>() - 6.0 > r.width();
+        let (r, layout) = if below {
+            (Rect::from_min_max(pos2(left, r.max.y + 5.0), pos2(r.max.x, r.max.y + 32.0)), Layout::left_to_right(Align::Center).with_main_wrap(true))
+        } else {
+            (r, Layout::right_to_left(Align::Center))
+        };
+        let mut row: Vec<_> = items.iter().zip(widths).collect();
+        if !below {
+            row.reverse();
+        }
+        let used = ui.scope_builder(UiBuilder::new().max_rect(r).layout(layout), |ui| {
+            ui.spacing_mut().item_spacing = vec2(6.0, 5.0);
+            for ((label, tip, icon, n), w) in row {
                 let enabled = *n != 4 || changed;
                 let resp = theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(w, 26.0)), Some(icon), label, enabled);
                 if resp.on_hover_text(tip).clicked() {
                     act = Some(*n);
                 }
             }
-        });
+        }).response.rect;
         match act {
             Some(0) => self.lib_export(&[view]),
             Some(1) => self.lib_import(vec![view]),
@@ -565,6 +587,7 @@ impl App {
             }
             _ => {}
         }
+        if below { used.max.y } else { r.max.y }
     }
 
     fn lib_export(&mut self, kinds: &[Kind]) {
@@ -751,6 +774,8 @@ impl App {
             }
             ui.add_space(6.0);
             list_top = ui.cursor().min.y;
+            // lange Liste: der Rollbalken bekommt eigenen Platz neben den Einträgen
+            ui.spacing_mut().scroll.floating_allocated_width = theme::BAR;
             egui::ScrollArea::vertical().id_salt("lib-tools").max_height(list_h).auto_shrink([false, true]).show(ui, |ui| {
                 if vis.is_empty() {
                     ui.label(RichText::new(tx.t("tl.noMatch")).color(MUTED));
@@ -946,6 +971,8 @@ impl App {
                 }
                 ui.add_space(6.0);
                 list_top = ui.cursor().min.y;
+                // lange Liste: der Rollbalken bekommt eigenen Platz neben den Einträgen
+                ui.spacing_mut().scroll.floating_allocated_width = theme::BAR;
                 egui::ScrollArea::vertical().id_salt(("lib-list", ki)).max_height(list_h).auto_shrink([false, true]).show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 4.0;
                     for (i, x) in lib.items.iter().enumerate() {
@@ -1086,8 +1113,7 @@ impl App {
         let tx = &self.tx;
         let (mut add, mut close) = (None, false);
         let icons = &mut self.icons;
-        let frame = egui::Frame::new().fill(BG_PANEL).stroke(Stroke::new(1.0, BORDER)).corner_radius(12).inner_margin(18);
-        let resp = egui::Modal::new(egui::Id::unique("lib-lathe-pre")).frame(frame).backdrop_color(Color32::from_black_alpha(153)).show(ctx, |ui| {
+        let resp = crate::theme::modal("lib-lathe-pre").show(ctx, |ui| {
             let w = (ctx.content_rect().width() - 32.0).min(720.0) - 36.0;
             ui.set_width(w);
             ui.horizontal(|ui| {
@@ -1119,13 +1145,7 @@ impl App {
                     }
                 }
             });
-            ui.add_space(8.0);
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let cw = 30.0 + ui.painter().layout_no_wrap(tx.t("dlg.close"), theme::font(9.9, W::Semi), TEXT).size().x;
-                if theme::text_button(ui, icons, Btn::Primary, Slot::Flow(vec2(cw, 28.0)), None, &tx.t("dlg.close"), true).clicked() {
-                    close = true;
-                }
-            });
+            close = crate::pagelook::footer(ui, &tx.t("dlg.close"), "", false, |_| {}).0;
         });
         if resp.should_close() {
             close = true;
@@ -1415,7 +1435,7 @@ fn lib_settings(lib: &mut LibTab, icons: &mut crate::icons::Icons, tx: &Texts, u
             let mut m = text(&s, "material").to_string();
             let shown = mats.iter().find(|x| x.0 == m).map(|x| x.1.clone()).unwrap_or_else(|| m.clone());
             te_row(ui, &tx.t("tl.set.material"), "", 150.0 + 32.0, |ui| {
-                egui::ComboBox::from_id_salt("lib-tset-mat").selected_text(shown).width(150.0).show_ui(ui, |ui| {
+                crate::controls::combo("lib-tset-mat").selected_text(shown).width(150.0).show_ui(ui, |ui| {
                     for (id, name) in &mats {
                         ui.selectable_value(&mut m, id.clone(), name);
                     }
@@ -1501,26 +1521,19 @@ impl App {
         // Löschen?
         if let Some((kk, id, msg)) = self.lib.ask_del.clone() {
             let mut close = false;
-            egui::Modal::new(egui::Id::unique("lib-del")).show(ctx, |ui| {
+            crate::theme::modal("lib-del").show(ctx, |ui| {
                 ui.set_max_width(380.0);
                 ui.add(egui::Label::new(msg).wrap());
-                ui.add_space(10.0);
-                ui.horizontal(|ui| {
-                    if ui.button(tx.t("dlg.cancel")).clicked() {
-                        close = true;
+                let (no, yes) = crate::pagelook::footer_tone(ui, &tx.t("dlg.cancel"), &tx.t(if kk == Kind::Lathe { "lathe.remove" } else { "tool.deleteTip" }), crate::pagelook::Tone::Danger, true, |_| {});
+                if let Some(l) = self.lib.libs.as_mut().filter(|_| yes) {
+                    if l.remove(kk, &id) {
+                        let ki = KINDS.iter().position(|x| *x == kk).unwrap_or(0);
+                        self.lib.sel[ki] = None;
+                        self.lib.draft = None;
+                        self.lib.keep(kk, tx);
                     }
-                    if ui.add(egui::Button::new(RichText::new(tx.t(if kk == Kind::Lathe { "lathe.remove" } else { "tool.deleteTip" })).color(DANGER))).clicked() {
-                        if let Some(l) = &mut self.lib.libs {
-                            if l.remove(kk, &id) {
-                                let ki = KINDS.iter().position(|x| *x == kk).unwrap_or(0);
-                                self.lib.sel[ki] = None;
-                                self.lib.draft = None;
-                                self.lib.keep(kk, tx);
-                            }
-                        }
-                        close = true;
-                    }
-                });
+                }
+                close = no || yes;
             });
             if close {
                 self.lib.ask_del = None;
@@ -1536,27 +1549,20 @@ impl App {
                 (l.tools.items.len() - skip, skip)
             });
             let name = self.lib.libs.as_ref().map(|l| l.material_name(&mat, tx)).unwrap_or_default();
-            egui::Modal::new(egui::Id::unique("lib-all")).show(ctx, |ui| {
+            crate::theme::modal("lib-all").show(ctx, |ui| {
                 ui.set_max_width(400.0);
                 ui.add(egui::Label::new(tx.tv("tl.set.allConfirm", &[("mat", name.clone()), ("n", n.to_string())])).wrap());
                 if skip > 0 {
                     ui.add_space(4.0);
                     ui.add(egui::Label::new(RichText::new(tx.tv("tl.set.allSkip", &[("n", skip.to_string())])).color(MUTED)).wrap());
                 }
-                ui.add_space(10.0);
-                ui.horizontal(|ui| {
-                    if ui.button(tx.t("dlg.cancel")).clicked() {
-                        close = true;
-                    }
-                    if ui.button(tx.t("tl.set.all")).clicked() {
-                        if let Some(l) = &mut self.lib.libs {
-                            l.recalc_all(&mat);
-                            self.lib.draft = None;
-                            self.lib.keep(Kind::Tools, tx);
-                        }
-                        close = true;
-                    }
-                });
+                let (no, yes) = crate::pagelook::footer(ui, &tx.t("dlg.cancel"), &tx.t("tl.set.all"), true, |_| {});
+                if let Some(l) = self.lib.libs.as_mut().filter(|_| yes) {
+                    l.recalc_all(&mat);
+                    self.lib.draft = None;
+                    self.lib.keep(Kind::Tools, tx);
+                }
+                close = no || yes;
             });
             if close {
                 self.lib.ask_all = false;
@@ -1570,7 +1576,7 @@ impl App {
             let now = self.lib.libs.as_ref().map(|l| KINDS.map(|x| l.lib(x).items.len())).unwrap_or_default();
             let replace_desc = tx.tv("lib.io.replaceDesc", &[("what", Libs::counts_text(&now, &kinds, tx))]);
             let asking_replace = self.lib.ask_replace;
-            egui::Modal::new(egui::Id::unique("lib-import")).show(ctx, |ui| {
+            crate::theme::modal("lib-import").show(ctx, |ui| {
                 ui.set_max_width(440.0);
                 ui.label(RichText::new(tx.t("lib.io.askTitle")).font(theme::font(13.0, W::Bold)));
                 ui.add_space(4.0);
@@ -1588,14 +1594,11 @@ impl App {
                 ui.add_space(8.0);
                 if asking_replace {
                     ui.add(egui::Label::new(RichText::new(tx.t("lib.io.replaceConfirm")).color(WARNING)).wrap());
-                    ui.horizontal(|ui| {
-                        if ui.button(tx.t("dlg.cancel")).clicked() {
-                            close = true;
-                        }
-                        if ui.button(RichText::new(tx.t("lib.io.replace")).color(DANGER)).clicked() {
-                            choice = Some(true);
-                        }
-                    });
+                    let (no, yes) = crate::pagelook::footer_tone(ui, &tx.t("dlg.cancel"), &tx.t("lib.io.replace"), crate::pagelook::Tone::Danger, true, |_| {});
+                    close |= no;
+                    if yes {
+                        choice = Some(true);
+                    }
                 } else {
                     if ui.button(tx.t("lib.io.add")).clicked() {
                         choice = Some(false);
@@ -1606,10 +1609,7 @@ impl App {
                         self.lib.ask_replace = true;
                     }
                     ui.add(egui::Label::new(RichText::new(replace_desc.clone()).color(MUTED).font(theme::font(9.4, W::Regular))).wrap());
-                    ui.add_space(6.0);
-                    if ui.button(tx.t("dlg.cancel")).clicked() {
-                        close = true;
-                    }
+                    close |= crate::pagelook::footer(ui, &tx.t("dlg.cancel"), "", false, |_| {}).0;
                 }
             });
             if let Some(replace) = choice {
@@ -1887,7 +1887,7 @@ fn fix4(v: f64) -> f64 {
 }
 
 /// Kasten mit Titel im Rand (fieldset/legend in .te-fields der App): Rand, Rundung 8, Innenabstand 6/10/8, Zeilen 5 Abstand;
-/// Titel 0,72 rem fett, gedämpft, groß geschrieben, etwas gesperrt, auf dem oberen Rand (Fläche der rechten Seite dahinter)
+/// Titel auf dem oberen Rand (Fläche der rechten Seite dahinter)
 pub(crate) fn fieldset<R>(ui: &mut egui::Ui, title: &str, body: impl FnOnce(&mut egui::Ui) -> R) -> R {
     ui.add_space(6.0);
     let out = egui::Frame::new().inner_margin(egui::Margin { left: 10, right: 10, top: 10, bottom: 8 }).show(ui, |ui| {
@@ -1898,11 +1898,7 @@ pub(crate) fn fieldset<R>(ui: &mut egui::Ui, title: &str, body: impl FnOnce(&mut
     let r = out.response.rect;
     let p = ui.painter();
     p.rect_stroke(r, 8, Stroke::new(1.0, BORDER), StrokeKind::Inside);
-    let mut job = egui::text::LayoutJob::default();
-    let mut fmt = egui::TextFormat::simple(theme::font(9.36, W::Bold), MUTED);
-    fmt.extra_letter_spacing = 0.37;
-    job.append(&title.to_uppercase(), 0.0, fmt);
-    let g = p.layout_job(job);
+    let g = p.layout_no_wrap(title.to_string(), theme::font(10.6, W::Semi), TEXT);
     let lr = Rect::from_min_size(pos2(r.min.x + 7.0, r.min.y - g.size().y / 2.0), vec2(g.size().x + 8.0, g.size().y));
     p.rect_filled(lr, 0, BG_PANEL);
     p.galley(pos2(lr.min.x + 4.0, lr.min.y), g, MUTED);
@@ -1995,7 +1991,7 @@ fn notes_row(ui: &mut egui::Ui, label: &str, d: &mut Value, hint: &str) {
 }
 fn check_row(ui: &mut egui::Ui, label: &str, tip: &str, d: &mut Value, key: &str) -> bool {
     let mut b = d.get(key) == Some(&Value::Bool(true));
-    let ch = te_row(ui, label, tip, 18.0, |ui| ui.checkbox(&mut b, "").changed());
+    let ch = te_row(ui, label, tip, 18.0, |ui| crate::controls::check(ui, &mut b, "").changed());
     if ch {
         d[key] = json!(b);
     }
@@ -2006,7 +2002,7 @@ fn combo_row(ui: &mut egui::Ui, id: &str, label: &str, tip: &str, d: &mut Value,
     let mut v = text(d, key).to_string();
     let shown = opts.iter().find(|x| x.0 == v).map(|x| x.1.clone()).unwrap_or_else(|| v.clone());
     te_row(ui, label, tip, 150.0, |ui| {
-        egui::ComboBox::from_id_salt(id).selected_text(shown).width(150.0).show_ui(ui, |ui| {
+        crate::controls::combo(id).selected_text(shown).width(150.0).show_ui(ui, |ui| {
             for (k, l) in opts {
                 ui.selectable_value(&mut v, k, l);
             }
@@ -2026,7 +2022,7 @@ fn text_row(ui: &mut egui::Ui, id: &str, label: &str, d: &mut Value, key: &str, 
         let mut ch = ui.add(crate::theme::line(&mut s).hint_text(hint).desired_width(180.0)).changed();
         if !suggest.is_empty() {
             ui.spacing_mut().item_spacing.x = 4.0;
-            egui::ComboBox::from_id_salt(id).selected_text("").width(8.0).show_ui(ui, |ui| {
+            crate::controls::combo(id).selected_text("").width(8.0).show_ui(ui, |ui| {
                 for m in suggest {
                     if ui.selectable_label(s == *m, m).clicked() {
                         s = m.clone();
@@ -2140,7 +2136,7 @@ fn mats_row(ui: &mut egui::Ui, d: &mut Value, tx: &Texts) {
         ui.spacing_mut().item_spacing = vec2(14.0, 4.0);
         for g in toolmats::GROUPS {
             let mut on = now.contains(&g);
-            if ui.checkbox(&mut on, crate::catalogwin::group_name(g, tx)).on_hover_text(plain(&tx.t("tl.g.matsTip"))).changed() {
+            if crate::controls::check(ui, &mut on, crate::catalogwin::group_name(g, tx)).on_hover_text(plain(&tx.t("tl.g.matsTip"))).changed() {
                 // leere Liste statt Feld weg: sonst bliebe beim Speichern der alte Wert
                 d["mats"] = json!(toolmats::GROUPS.into_iter().filter(|x| if *x == g { on } else { now.contains(x) }).collect::<Vec<_>>());
             }
@@ -2458,7 +2454,7 @@ fn tool_form(ui: &mut egui::Ui, d: &mut Value, is_new: bool, last_auto: &mut Opt
                     ui.spacing_mut().item_spacing.x = 6.0;
                     let bw = 22.0 + ui.painter().layout_no_wrap(tx.t("tl.calc"), theme::font(10.0, W::Regular), TEXT).size().x;
                     let shown = mats.iter().find(|x| x.0 == m).map(|x| x.1.clone()).unwrap_or_else(|| m.clone());
-                    egui::ComboBox::from_id_salt("lib-calc-mat").selected_text(shown).width((ui.available_width() - bw - 14.0).max(80.0)).show_ui(ui, |ui| {
+                    crate::controls::combo("lib-calc-mat").selected_text(shown).width((ui.available_width() - bw - 14.0).max(80.0)).show_ui(ui, |ui| {
                         for (k, label) in &mats {
                             ui.selectable_value(&mut m, k.clone(), label);
                         }

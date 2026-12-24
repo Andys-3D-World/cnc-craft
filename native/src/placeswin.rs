@@ -559,20 +559,15 @@ impl App {
         // Rückfrage „Nullpunkt hierher“
         if let Some(a) = &self.places.ask {
             let mut res = None;
-            egui::Modal::new(egui::Id::unique("place-ask")).show(ctx, |ui| {
+            crate::theme::modal("place-ask").show(ctx, |ui| {
                 ui.set_max_width(440.0);
-                ui.label(RichText::new(tx.t("place.zero")).strong());
+                crate::controls::heading(ui, &tx.t("place.zero"));
                 ui.add_space(6.0);
                 ui.add(egui::Label::new(a.text.clone()).wrap());
-                ui.add_space(10.0);
-                ui.horizontal(|ui| {
-                    if ui.button(tx.t("ko.cancel")).clicked() {
-                        res = Some(false);
-                    }
-                    if ui.button(RichText::new(tx.t("place.askYes")).strong()).clicked() {
-                        res = Some(true);
-                    }
-                });
+                let (no, yes) = crate::pagelook::footer(ui, &tx.t("ko.cancel"), &tx.t("place.askYes"), true, |_| {});
+                if no || yes {
+                    res = Some(yes);
+                }
             });
             if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
                 res = Some(false);
@@ -589,18 +584,13 @@ impl App {
         if let Some(p) = &self.places.del {
             let name = p["name"].as_str().unwrap_or("").to_string();
             let mut res = None;
-            egui::Modal::new(egui::Id::unique("place-del")).show(ctx, |ui| {
+            crate::theme::modal("place-del").show(ctx, |ui| {
                 ui.set_max_width(400.0);
                 ui.add(egui::Label::new(tx.tv("place.confirmDelete", &[("name", name.clone())])).wrap());
-                ui.add_space(10.0);
-                ui.horizontal(|ui| {
-                    if ui.button(tx.t("ko.cancel")).clicked() {
-                        res = Some(false);
-                    }
-                    if ui.button(RichText::new(tx.t("rem.delete")).strong()).clicked() {
-                        res = Some(true);
-                    }
-                });
+                let (no, yes) = crate::pagelook::footer_tone(ui, &tx.t("ko.cancel"), &tx.t("rem.delete"), crate::pagelook::Tone::Danger, true, |_| {});
+                if no || yes {
+                    res = Some(yes);
+                }
             });
             if let Some(go) = res {
                 let p = self.places.del.take().unwrap();
@@ -624,9 +614,9 @@ impl App {
         let stock = stock_rect(&st, &mode, self.project.active, self.project.bed);
         let (mut close, mut save, mut take) = (false, false, None);
         let title = tx.t(if d.edit.is_some() { "place.editTitle" } else { "place.newTitle" });
-        egui::Modal::new(egui::Id::unique("place-dlg")).show(ctx, |ui| {
+        crate::theme::modal("place-dlg").show(ctx, |ui| {
             ui.set_max_width(460.0);
-            ui.label(RichText::new(&title).strong());
+            crate::controls::heading(ui, &title);
             ui.add(egui::Label::new(RichText::new(tx.t("place.dlgHint")).font(theme::font(9.4, W::Regular)).color(MUTED)).wrap());
             ui.add_space(6.0);
             egui::Grid::new("place-grid").num_columns(2).spacing(vec2(8.0, 5.0)).show(ui, |ui| {
@@ -634,7 +624,7 @@ impl App {
                 ui.add(crate::theme::line(&mut d.name).char_limit(40).desired_width(220.0));
                 ui.end_row();
                 ui.label(tx.t("place.kind"));
-                egui::ComboBox::from_id_salt("pl-kind").selected_text(tx.t(&format!("place.kind.{}", d.kind))).show_ui(ui, |ui| {
+                crate::controls::combo("pl-kind").selected_text(tx.t(&format!("place.kind.{}", d.kind))).show_ui(ui, |ui| {
                     ui.selectable_value(&mut d.kind, "stop".into(), tx.t("place.kind.stop"));
                     ui.selectable_value(&mut d.kind, "vise".into(), tx.t("place.kind.vise"));
                 });
@@ -667,7 +657,7 @@ impl App {
                 ui.end_row();
                 ui.label(tx.t("place.wcs"));
                 let shown = if d.wcs.is_empty() { tx.t("place.wcsActive") } else { d.wcs.clone() };
-                egui::ComboBox::from_id_salt("pl-wcs").selected_text(shown).show_ui(ui, |ui| {
+                crate::controls::combo("pl-wcs").selected_text(shown).show_ui(ui, |ui| {
                     ui.selectable_value(&mut d.wcs, String::new(), tx.t("place.wcsActive"));
                     for w in WCS {
                         ui.selectable_value(&mut d.wcs, w.to_string(), w);
@@ -676,7 +666,7 @@ impl App {
                 ui.end_row();
                 if d.kind == "vise" {
                     ui.label(tx.t("place.clamp"));
-                    egui::ComboBox::from_id_salt("pl-clamp").selected_text(tx.t(&format!("place.clamp.{}", d.clamp))).show_ui(ui, |ui| {
+                    crate::controls::combo("pl-clamp").selected_text(tx.t(&format!("place.clamp.{}", d.clamp))).show_ui(ui, |ui| {
                         ui.selectable_value(&mut d.clamp, "y".into(), tx.t("place.clamp.y"));
                         ui.selectable_value(&mut d.clamp, "x".into(), tx.t("place.clamp.x"));
                     });
@@ -691,15 +681,7 @@ impl App {
             if !d.msg.is_empty() {
                 ui.add(egui::Label::new(RichText::new(&d.msg).font(theme::font(9.4, W::Regular)).color(WARNING)).wrap());
             }
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                if ui.button(tx.t("ko.cancel")).clicked() {
-                    close = true;
-                }
-                if ui.button(RichText::new(tx.t("tool.save")).strong()).clicked() {
-                    save = true;
-                }
-            });
+            (close, save) = crate::pagelook::footer(ui, &tx.t("ko.cancel"), &tx.t("tool.save"), true, |_| {});
         });
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             close = true;

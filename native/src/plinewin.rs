@@ -256,10 +256,12 @@ impl App {
         let (mut open, mut done, mut cancel) = (true, false, false);
         let title = format!("{} – {}", tx.t("pln.title"), crate::simtab::clean_line(&w.name));
         crate::theme::window(title).id(egui::Id::unique("photo-lines")).open(&mut open).collapsible(false).resizable(false).default_width(850.0).show(ctx, |ui| {
+            let size = crate::theme::fit(ctx, vec2(520.0, 470.0), vec2(380.0, 210.0));
+            let high = crate::theme::room(ctx).height() - 210.0;
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
-                    ui.set_width(520.0);
-                    let (rect, _) = ui.allocate_exact_size(vec2(520.0, 470.0), Sense::hover());
+                    ui.set_width(size.x);
+                    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
                     let p = ui.painter_at(rect);
                     p.rect_filled(rect, 8, Color32::from_gray(0xf6));
                     if let Some(t) = &w.tex {
@@ -273,10 +275,9 @@ impl App {
                     }
                 });
                 ui.add_space(8.0);
-                ui.vertical(|ui| {
-                    ui.set_width(300.0);
+                crate::theme::column(ui, 300.0, high, |ui| {
                     for (k, key) in KINDS {
-                        ui.radio_value(&mut w.s.o.kind, k, tx.t(&format!("pln.{key}"))).on_hover_text(tx.t(&format!("pln.{key}Tip")));
+                        crate::controls::radio_value(ui, &mut w.s.o.kind, k, tx.t(&format!("pln.{key}"))).on_hover_text(tx.t(&format!("pln.{key}Tip")));
                     }
                     ui.add_space(6.0);
                     let single = w.s.o.kind == Kind::Single;
@@ -307,15 +308,15 @@ impl App {
                     ui.label(egui::RichText::new(tx.t("pln.light")).color(TEXT));
                     ui.spacing_mut().slider_width = 260.0;
                     ui.add(egui::Slider::new(&mut w.s.light, -1.0..=1.0).step_by(0.05).show_value(false));
-                    ui.checkbox(&mut w.s.auto, tx.t("pln.auto")).on_hover_text(tx.t("pln.autoTip"));
-                    ui.checkbox(&mut w.s.invert, tx.t("pln.invert")).on_hover_text(tx.t("pln.invertTip"));
-                    ui.checkbox(&mut w.s.empty, tx.t("pln.empty")).on_hover_text(tx.t("pln.emptyTip"));
+                    crate::controls::check(ui, &mut w.s.auto, tx.t("pln.auto")).on_hover_text(tx.t("pln.autoTip"));
+                    crate::controls::check(ui, &mut w.s.invert, tx.t("pln.invert")).on_hover_text(tx.t("pln.invertTip"));
+                    crate::controls::check(ui, &mut w.s.empty, tx.t("pln.empty")).on_hover_text(tx.t("pln.emptyTip"));
                     if w.s.empty {
                         let mut v = w.s.o.white * 100.0;
                         num(ui, "white", &mut v, 2.0, 90.0, 1.0, "%");
                         w.s.o.white = v / 100.0;
                     }
-                    ui.checkbox(&mut w.s.o.round, tx.t("pln.round"));
+                    crate::controls::check(ui, &mut w.s.o.round, tx.t("pln.round"));
                 });
             });
             if let Some(d) = &w.done {

@@ -494,7 +494,7 @@ impl App {
                 ui.label(tx.t("mat.minHole"));
                 let r = ui.add(egui::DragValue::new(&mut m.min_hole).range(0.0..=1e7).speed(10.0));
                 redo |= r.lost_focus() || r.drag_stopped();
-                if ui.checkbox(&mut m.use_holes, tx.t("mat.useHoles")).changed() {
+                if crate::controls::check(ui, &mut m.use_holes, tx.t("mat.useHoles")).changed() {
                     m.tex = None;
                 }
             });
@@ -514,7 +514,7 @@ impl App {
         });
         if self.probe.matw.ask_replace {
             let mut answer = None;
-            egui::Modal::new(egui::Id::unique("nat-mat-replace")).show(ctx, |ui| {
+            crate::theme::modal("nat-mat-replace").show(ctx, |ui| {
                 ui.set_max_width(420.0);
                 ui.add(egui::Label::new(self.tx.t("mat.confirmReplace")).wrap());
                 let (c, k) = crate::pagelook::footer(ui, &self.tx.t("dlg.cancel"), &format!("✔ {}", self.tx.t("mat.apply")), true, |_| {});

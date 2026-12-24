@@ -697,7 +697,7 @@ impl App {
     /// Kleines Fenster mit Text und Knöpfen; gibt die Nummer des gedrückten
     fn choice(&mut self, ctx: &egui::Context, id: &str, title: &str, text: &str, keys: &[(&str, Btn)]) -> Option<usize> {
         let mut out = None;
-        egui::Modal::new(egui::Id::unique(("projsafe", id))).show(ctx, |ui| {
+        crate::theme::modal(("projsafe", id)).show(ctx, |ui| {
             ui.set_max_width(420.0);
             ui.label(RichText::new(title).font(theme::font(12.0, W::Bold)).color(TEXT));
             ui.add_space(6.0);

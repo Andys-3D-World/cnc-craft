@@ -491,20 +491,20 @@ impl NestWin {
                     "auto" => tx.t("nest.rotAuto"),
                     x => format!("{x}°"),
                 };
-                egui::ComboBox::from_id_salt("nest-rot").selected_text(label(&self.o.rotate)).width(150.0).show_ui(ui, |ui| {
+                crate::controls::combo("nest-rot").selected_text(label(&self.o.rotate)).width(150.0).show_ui(ui, |ui| {
                     for r in ROTS {
                         ui.selectable_value(&mut self.o.rotate, r.to_string(), label(r));
                     }
                 });
                 ui.end_row();
             });
-            ui.checkbox(&mut self.o.holes, tx.t("nest.holes"));
-            ui.checkbox(&mut self.o.overflow, tx.t("nest.overflow")).on_hover_text(tx.t("nest.overflowTip"));
+            crate::controls::check(ui, &mut self.o.holes, tx.t("nest.holes"));
+            crate::controls::check(ui, &mut self.o.overflow, tx.t("nest.overflow")).on_hover_text(tx.t("nest.overflowTip"));
             if self.has_container {
-                ui.checkbox(&mut self.inside, tx.t("nest.inside")).on_hover_text(tx.t("nest.insideTip"));
+                crate::controls::check(ui, &mut self.inside, tx.t("nest.inside")).on_hover_text(tx.t("nest.insideTip"));
             }
-            ui.checkbox(&mut self.o.share, tx.t("nest.share")).on_hover_text(tx.t("nest.shareTip"));
-            ui.checkbox(&mut self.o.strips, tx.t("nest.strips")).on_hover_text(tx.t("nest.stripsTip"));
+            crate::controls::check(ui, &mut self.o.share, tx.t("nest.share")).on_hover_text(tx.t("nest.shareTip"));
+            crate::controls::check(ui, &mut self.o.strips, tx.t("nest.strips")).on_hover_text(tx.t("nest.stripsTip"));
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
                     ui.label(tx.t("nest.start"));

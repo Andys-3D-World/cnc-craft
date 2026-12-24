@@ -288,8 +288,7 @@ impl App {
         // (auto-fill, mindestens 180 breit, Abstand 10), Knöpfe links, „Beim Start zeigen“ rechts; dunkler Hintergrund
         let scr = ctx.content_rect();
         let w = 820.0f32.min(scr.width() - 32.0);
-        let frame = egui::Frame::new().fill(theme::BG_PANEL).stroke(Stroke::new(1.0, BORDER)).corner_radius(12).inner_margin(18);
-        let modal = egui::Modal::new(egui::Id::unique("start-page")).frame(frame).backdrop_color(Color32::from_black_alpha(153)).show(ctx, |ui| {
+        let modal = crate::theme::modal("start-page").show(ctx, |ui| {
             let inner_w = w - 36.0;
             ui.set_width(inner_w);
             ui.spacing_mut().item_spacing = vec2(9.0, 9.0);

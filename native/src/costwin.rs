@@ -664,11 +664,9 @@ impl App {
         let cur = w.last.as_ref().map(|o| o.currency.clone()).unwrap_or_default();
         crate::theme::window(tx.t("cost.title")).id(egui::Id::unique("nat-cost")).open(&mut open).collapsible(false).default_width(660.0).show(ctx, |ui| {
             ui.label(RichText::new(tx.t("cost.desc")).color(crate::theme::MUTED));
+            let high = crate::theme::room(ctx).height() - 200.0;
             ui.horizontal_top(|ui| {
-                ui.vertical(|ui| {
-                    ui.set_width(330.0);
-                    self::fields(ui, tx, &mut w, &cur);
-                });
+                crate::theme::column(ui, 330.0, high, |ui| self::fields(ui, tx, &mut w, &cur));
                 let line = crate::theme::column_gap(ui);
                 ui.vertical(|ui| {
                     ui.set_min_width(260.0);
@@ -681,11 +679,11 @@ impl App {
                 crate::theme::column_line(ui, line);
             });
             ui.label(RichText::new(tx.t("cost.hint")).color(crate::theme::MUTED));
-            ui.horizontal(|ui| {
-                copy = ui.button(tx.t("cost.copy")).clicked();
-                csv = ui.button(tx.t("cost.csv")).clicked();
-                close = ui.button(tx.t("dlg.close")).clicked();
-            });
+            close = crate::pagelook::footer(ui, &tx.t("dlg.close"), "", false, |ui| {
+                csv = crate::pagelook::button_w(ui, &tx.t("cost.csv"), crate::pagelook::Tone::Plain, true, 100.0).clicked();
+                copy = crate::pagelook::button_w(ui, &tx.t("cost.copy"), crate::pagelook::Tone::Plain, true, 100.0).clicked();
+            })
+            .0;
         });
         if copy {
             if let Some(out) = &w.out {
@@ -749,7 +747,7 @@ fn fields(ui: &mut egui::Ui, tx: &Texts, w: &mut CostWin, cur: &str) {
         });
     };
     let head = |ui: &mut egui::Ui, k: &str| {
-        ui.label(RichText::new(tx.t(k)).strong());
+        crate::theme::section(ui, &tx.t(k));
     };
     head(ui, "cost.gMachine");
     num(ui, "cost.machineRate", "cost.machineRateTip", &mut w.f.nums[0], format!("{cur}/h"));
@@ -758,7 +756,7 @@ fn fields(ui: &mut egui::Ui, tx: &Texts, w: &mut CostWin, cur: &str) {
         ui.label(tx.t("cost.matList")).on_hover_text(tx.t("cost.matListTip"));
         let shown = if w.f.mat.is_empty() { tx.t("cost.matManual") } else { w.f.mat.clone() };
         let mut pick: Option<String> = None;
-        egui::ComboBox::from_id_salt("cost-mat").selected_text(shown).width(160.0).show_ui(ui, |ui| {
+        crate::controls::combo("cost-mat").selected_text(shown).width(160.0).show_ui(ui, |ui| {
             if ui.selectable_label(w.f.mat.is_empty(), tx.t("cost.matManual")).clicked() {
                 pick = Some(String::new());
             }
@@ -802,7 +800,7 @@ fn fields(ui: &mut egui::Ui, tx: &Texts, w: &mut CostWin, cur: &str) {
     ui.horizontal(|ui| {
         ui.label(tx.t("cost.matArea"));
         let sheet = tx.tv("cost.area.sheet", &[("w", js_num(js_round(w.sheet_wh.0))), ("h", js_num(js_round(w.sheet_wh.1)))]);
-        egui::ComboBox::from_id_salt("cost-area").selected_text(if w.f.sheet { sheet.clone() } else { tx.t("cost.area.parts") }).show_ui(ui, |ui| {
+        crate::controls::combo("cost-area").selected_text(if w.f.sheet { sheet.clone() } else { tx.t("cost.area.parts") }).show_ui(ui, |ui| {
             ui.selectable_value(&mut w.f.sheet, false, tx.t("cost.area.parts"));
             ui.selectable_value(&mut w.f.sheet, true, sheet);
         });
@@ -816,7 +814,7 @@ fn fields(ui: &mut egui::Ui, tx: &Texts, w: &mut CostWin, cur: &str) {
     head(ui, "cost.gSale");
     num(ui, "cost.qty", "", &mut w.f.nums[7], tx.t("cost.pcs"));
     num(ui, "cost.markup", "cost.markupTip", &mut w.f.nums[8], "%".into());
-    ui.checkbox(&mut w.f.tiers_on, tx.t("cost.tiers")).on_hover_text(tx.t("cost.tiersTip"));
+    crate::controls::check(ui, &mut w.f.tiers_on, tx.t("cost.tiers")).on_hover_text(tx.t("cost.tiersTip"));
     if w.f.tiers_on {
         for i in 0..3 {
             ui.horizontal(|ui| {

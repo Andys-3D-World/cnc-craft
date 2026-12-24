@@ -13,16 +13,16 @@ const fn rgb(c: u32) -> [u8; 3] {
 }
 
 /// dunkle Farbe → helle Farbe (Paare aus styles.css)
-const PAIRS: [([u8; 3], [u8; 3]); 27] = [
+const PAIRS: [([u8; 3], [u8; 3]); 29] = [
     (rgb(0x17171c), rgb(0xeceef2)), // bg-app
     (rgb(0x1f1f26), rgb(0xffffff)), // bg-panel
     (rgb(0x26262f), rgb(0xf3f4f7)), // bg-panel-2
     (rgb(0x191920), rgb(0xffffff)), // bg-input
-    (rgb(0x35353f), rgb(0xcfd2da)), // border
+    (rgb(0x3c3c48), rgb(0xcfd2da)), // border
     (rgb(0x2a2a32), rgb(0xe2e4ea)), // border-subtle
     (rgb(0xe6e6ee), rgb(0x1d1d24)), // text
-    (rgb(0x8d8d9c), rgb(0x5c5f6c)), // muted
-    (rgb(0x5b5b6a), rgb(0x8a8d99)), // dim
+    (rgb(0xa3a3b2), rgb(0x565966)), // muted
+    (rgb(0x808090), rgb(0x737685)), // dim
     (rgb(0x6d4aff), rgb(0x5b38f0)), // accent
     (rgb(0x854aff), rgb(0x6d4aff)), // accent-hover
     (rgb(0x34d17b), rgb(0x12924f)), // success
@@ -34,7 +34,9 @@ const PAIRS: [([u8; 3], [u8; 3]); 27] = [
     (rgb(0x6d6d7c), rgb(0x6a6a78)), // label
     (rgb(0xc9ced6), rgb(0x5c5f6c)), // Beschriftung auf den Platten (gens/look.rs, BOX_LABEL)
     (rgb(0x0d0d11), rgb(0xffffff)), // Hinweis-Fläche
-    (rgb(0x3a3a46), rgb(0xcfd2da)), // Hinweis-Rand
+    (rgb(0x3a3a46), rgb(0xcfd2da)), // Hinweis-Rand, Schiene der Schieber
+    (rgb(0x4a4a58), rgb(0xb4b8c4)), // Schalter aus
+    (rgb(0x30303b), rgb(0xe9ebf0)), // Knopf unter der Maus
     (rgb(0xffd000), rgb(0xc98500)), // Vorschau der Kurven-Werkzeuge
     // Farben der G-Code-Zeilen (simtab.rs): auf Weiß dunkler, sonst kaum zu lesen
     (rgb(0x6fb7ff), rgb(0x1769bd)), // G1 …

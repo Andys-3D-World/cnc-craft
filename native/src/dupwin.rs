@@ -276,20 +276,20 @@ impl App {
             ui.label(RichText::new(tx.tv("dup.scope", &[("n", d.n.to_string())])).color(theme::MUTED));
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                ui.radio_value(&mut d.fill, false, tx.t("dup.count"));
+                crate::controls::radio_value(ui, &mut d.fill, false, tx.t("dup.count"));
                 // wie dup_sync: bei „Bett voll“ ist die Anzahl gesperrt
                 let r = ui.add_enabled(!d.fill, crate::calcnum::dv(egui::DragValue::new(&mut d.count)).range(1.0..=999.0).speed(0.2).max_decimals(0));
                 if r.gained_focus() || r.changed() {
                     d.fill = false;
                 }
             });
-            ui.radio_value(&mut d.fill, true, tx.t("dup.fill"));
-            ui.checkbox(&mut d.linked, tx.t("dup.linked")).on_hover_text(tx.t("dup.linkedHint"));
+            crate::controls::radio_value(ui, &mut d.fill, true, tx.t("dup.fill"));
+            crate::controls::check(ui, &mut d.linked, tx.t("dup.linked")).on_hover_text(tx.t("dup.linkedHint"));
             // „Bett voll“ geht nur mit Verschachteln (dup_sync)
             if d.fill {
                 d.nest = true;
             }
-            ui.add_enabled(!d.fill, egui::Checkbox::new(&mut d.nest, tx.t("dup.nest")));
+            ui.add_enabled(!d.fill, crate::controls::Check::new(&mut d.nest, tx.t("dup.nest")));
             ui.indent("dup-nest-opts", |ui| {
                 // ohne Haken blass wie in der App (Deckkraft 0,4), bleibt aber einstellbar
                 ui.scope(|ui| {

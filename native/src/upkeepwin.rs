@@ -605,7 +605,7 @@ impl UpkeepWin {
         if self.book.machines.len() > 1 {
             ui.horizontal(|ui| {
                 txt(ui, tx.t("upk.machine"), 11.5, W::Regular, MUTED);
-                egui::ComboBox::from_id_salt("upk-machine").selected_text(shown).width(300.0).truncate().show_ui(ui, |ui| {
+                crate::controls::combo("upk-machine").selected_text(shown).width(300.0).truncate().show_ui(ui, |ui| {
                     for (k, m) in &self.book.machines {
                         ui.selectable_value(&mut self.key, k.clone(), format!("{} · {}", name(m), tx.t(&format!("mode.{}", m.mode))));
                     }
@@ -780,7 +780,7 @@ impl UpkeepWin {
 
     fn ui(&mut self, ctx: &egui::Context, tx: &Texts, day: i64) -> Act {
         let (mut act, mut open) = (Act::None, true);
-        let screen = ctx.content_rect();
+        let screen = crate::theme::room(ctx);
         let (w, h) = ((screen.width() - 48.0).clamp(560.0, 900.0), (screen.height() - 130.0).clamp(320.0, 720.0));
         theme::window(tx.t("upk.title")).id(egui::Id::unique("upkeep-win")).open(&mut open).resizable(false).collapsible(false).show(ctx, |ui| {
             ui.set_width(w);

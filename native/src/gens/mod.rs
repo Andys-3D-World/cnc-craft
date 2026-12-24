@@ -598,7 +598,7 @@ pub fn say_menu(ui: &mut egui::Ui, tx: &Texts, v: &mut String, max: usize) -> bo
     }
     let resp = resp.on_hover_text(tx.t("say.tip")).on_hover_cursor(egui::CursorIcon::PointingHand);
     egui::Popup::menu(&resp).show(|ui| {
-        ui.label(egui::RichText::new(tx.t("say.title")).strong());
+        crate::theme::section(ui, &tx.t("say.title"));
         for o in OCCASIONS {
             ui.menu_button(tx.t(&format!("say.{o}")), |ui| {
                 for n in 1..=3 {
@@ -900,16 +900,16 @@ fn rgb(c: [f64; 3]) -> Color32 {
     Color32::from_rgb(c[0].round() as u8, c[1].round() as u8, c[2].round() as u8)
 }
 
-/// Höhe der Knopf-Reihe samt Trennlinie
-const FOOT_H: f32 = 50.0;
+/// Titel, Ränder und Fußleiste eines Fensters
+const AROUND: f32 = 76.0 + crate::pagelook::FOOT_H;
 
 /// Fenster fast so groß wie das Programm; `body` bekommt die Höhe zwischen Titel und Knopf-Reihe
 pub fn big_window(ctx: &egui::Context, title: String, id: &str, open: &mut bool, body: impl FnOnce(&mut egui::Ui, f32)) {
-    let screen = ctx.content_rect();
-    let (w, h) = ((screen.width() - 72.0).clamp(form::SIDE + 280.0, 1680.0), (screen.height() - 136.0).clamp(300.0, 1040.0));
+    let screen = crate::theme::room(ctx);
+    let (w, h) = ((screen.width() - 72.0).clamp(form::SIDE + 280.0, 1680.0), (screen.height() - 16.0).clamp(300.0, 1040.0));
     crate::theme::window(title).id(egui::Id::unique(("gen", id))).open(open).resizable(false).collapsible(false).show(ctx, |ui| {
         ui.set_width(w);
-        body(ui, (h - FOOT_H).max(200.0));
+        body(ui, (h - AROUND).max(200.0));
     });
 }
 /// Nur für Bilder (Szene `scroll`): so weit sind die Felder links nach unten gerollt
@@ -1400,7 +1400,7 @@ impl GenWin {
         let all = crate::matview::all();
         let dot_of = |id: &str| all.iter().find(|m| m.id == id).map_or(look::WOOD, |m| rgb(m.base));
         let mut now = self.mat().to_string();
-        egui::ComboBox::from_id_salt("gen-mat-box")
+        crate::controls::combo("gen-mat-box")
             .selected_text(item(&now, dot_of(&now)))
             .width(190.0)
             .height(520.0)
@@ -1500,27 +1500,26 @@ impl GenWin {
         big_window(ctx, title, self.gens[i].key(), &mut open, |ui, body_h| {
             let desc = self.gens[i].desc_key().map(|d| tx.t(d));
             two_sides(ui, self.gens[i].key(), body_h, desc, self, |me, ui| me.fields(ui, i, c), |me, ui| me.side(ui, i, c));
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                ui.set_min_height(crate::pagelook::BTN_H);
-                // Vorlagen (nicht bei „Teile und eigene Generatoren“: dort sind Vorlagen die eigenen Generatoren)
-                if self.gens[i].key() != "own" {
-                    let (apply, changed) = self.presets.bar(ui, tx, self.gens[i].key(), &self.save_of(i));
-                    if let Some(v) = apply {
-                        self.load_into(i, &v);
-                    }
-                    if changed {
-                        self.stored.retain(|(k, _)| *k != presets::STORE_KEY);
-                        self.stored.push((presets::STORE_KEY, self.presets.to_text()));
-                    }
-                }
-            });
             let done = self.result(i, c);
             let out = &done.out;
             let mut reset = false;
-            let (cancel, ok) = crate::pagelook::footer(ui, &tx.t("dlg.cancel"), &format!("✓ {}", tx.t(ok_key)), out.ok(), |ui| {
-                reset = crate::pagelook::button(ui, &tx.t("eng.reset"), false, false, true).clicked();
+            // Vorlagen (nicht bei „Teile und eigene Generatoren“: dort sind Vorlagen die eigenen Generatoren)
+            let (key, now, mut apply, mut changed) = (self.gens[i].key(), self.save_of(i), None, false);
+            let bar = |ui: &mut egui::Ui| {
+                if key != "own" {
+                    (apply, changed) = self.presets.bar(ui, tx, key, &now);
+                }
+            };
+            let (cancel, ok) = crate::pagelook::footer_full(ui, &tx.t("dlg.cancel"), &format!("✓ {}", tx.t(ok_key)), crate::pagelook::Tone::Primary, out.ok(), bar, |ui| {
+                reset = crate::pagelook::button_w(ui, &tx.t("eng.reset"), crate::pagelook::Tone::Plain, true, 100.0).clicked();
             });
+            if let Some(v) = apply {
+                self.load_into(i, &v);
+            }
+            if changed {
+                self.stored.retain(|(k, _)| *k != presets::STORE_KEY);
+                self.stored.push((presets::STORE_KEY, self.presets.to_text()));
+            }
             if ok || (enter && out.ok()) {
                 placed = Some(self.placed_of(i, c, layer, out, edit, seed));
                 close = true;

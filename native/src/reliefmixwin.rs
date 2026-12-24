@@ -298,7 +298,7 @@ impl MixWin {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
                     let p = &mut self.m.parts[i];
-                    ui.checkbox(&mut p.on, "").on_hover_text(tx.t("rmx.on"));
+                    crate::controls::check(ui, &mut p.on, "").on_hover_text(tx.t("rmx.on"));
                     let name = if p.name.is_empty() { tx.t("rmx.part") } else { p.name.clone() };
                     let text = egui::Button::new(RichText::new(name).color(if p.on { TEXT } else { MUTED })).selected(self.sel == Some(i)).truncate();
                     if ui.add_sized(vec2(164.0, 24.0), text).clicked() {
@@ -493,7 +493,7 @@ fn choice(ui: &mut egui::Ui, tx: &Texts, id: &str, label: &str, now: &mut String
         ui.label(RichText::new(tx.t(label)).color(TEXT));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let shown = opts.iter().find(|o| o.0 == now).map_or(String::new(), |o| tx.t(o.1));
-            egui::ComboBox::from_id_salt(("rmx", id)).selected_text(shown).show_ui(ui, |ui| {
+            crate::controls::combo(("rmx", id)).selected_text(shown).show_ui(ui, |ui| {
                 for (v, k) in opts {
                     if ui.selectable_label(now == v, tx.t(k)).clicked() {
                         *now = (*v).into();
@@ -527,7 +527,7 @@ fn values(ui: &mut egui::Ui, tx: &Texts, p: &mut Part) {
         row(ui, "rmx.lift", "rmx.liftTip", &mut p.lift, -200.0, 200.0, 0.1, "mm");
     }
     if p.src.is_gray() {
-        ui.checkbox(&mut p.invert, tx.t("rlf.invert"));
+        crate::controls::check(ui, &mut p.invert, tx.t("rlf.invert"));
         row(ui, "rlf.smooth", "rlf.smoothTip", &mut p.smooth, 0.0, 50.0, 0.1, "mm");
         row(ui, "rlf.cutoff", "rlf.cutoffTip", &mut p.cutoff, 0.0, 0.95, 0.05, "");
         row(ui, "rmx.fade", "rmx.fadeTip", &mut p.fade, 0.0, 500.0, 0.5, "mm");
@@ -560,9 +560,9 @@ fn values(ui: &mut egui::Ui, tx: &Texts, p: &mut Part) {
             }
         }
         if f.kind == Kind::Two {
-            ui.checkbox(&mut o.follow, tx.t("rmx.f.follow")).on_hover_text(tx.t("rmx.f.followTip"));
+            crate::controls::check(ui, &mut o.follow, tx.t("rmx.f.follow")).on_hover_text(tx.t("rmx.f.followTip"));
         }
-        ui.checkbox(&mut o.swap, tx.t("rmx.f.swap")).on_hover_text(tx.t("rmx.f.swapTip"));
+        crate::controls::check(ui, &mut o.swap, tx.t("rmx.f.swap")).on_hover_text(tx.t("rmx.f.swapTip"));
         row(ui, "rlf.smooth", "rlf.vSmoothTip", &mut p.smooth, 0.0, 50.0, 0.1, "mm");
     } else {
         choice(ui, tx, "profile", "rlf.profile", &mut p.profile, &[("round", "rlf.profile.round"), ("slope", "rlf.profile.slope"), ("dome", "rlf.profile.dome")]);
@@ -581,8 +581,8 @@ fn values(ui: &mut egui::Ui, tx: &Texts, p: &mut Part) {
             p.resize(wide, v);
         }
     }
-    ui.checkbox(&mut p.keep, tx.t("rlf.keep"));
-    ui.checkbox(&mut p.mirror, tx.t("rmx.mirror"));
+    crate::controls::check(ui, &mut p.keep, tx.t("rlf.keep"));
+    crate::controls::check(ui, &mut p.mirror, tx.t("rmx.mirror"));
 }
 
 /// Datei → Teil: Bild (Breite 60 mm) oder 3D-Modell (echte Maße, von oben gesehen)

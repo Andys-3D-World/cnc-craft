@@ -233,25 +233,19 @@ impl crate::App {
             }
             return;
         }
-        use crate::theme::{self, Btn, Slot};
-        use eframe::egui::{self, vec2, RichText};
+        use crate::theme;
+        use eframe::egui::{self, RichText};
         let mut answer: Option<bool> = None;
         let tx = &self.tx;
-        let icons = &mut self.icons;
-        egui::Modal::new(egui::Id::unique("conn-auto-home-ask")).show(ctx, |ui| {
+        crate::theme::modal("conn-auto-home-ask").show(ctx, |ui| {
             ui.set_width(380.0);
-            ui.label(RichText::new(tx.t("conn.autoHomeAskTitle")).strong().size(15.0));
+            crate::controls::heading(ui, &tx.t("conn.autoHomeAskTitle"));
             ui.add_space(6.0);
             ui.label(RichText::new(tx.t("conn.autoHomeAskText")).color(theme::WARNING));
-            ui.add_space(10.0);
-            ui.horizontal(|ui| {
-                if theme::text_button(ui, icons, Btn::Secondary, Slot::Flow(vec2(120.0, 30.0)), None, &tx.t("dlg.cancel"), true).clicked() {
-                    answer = Some(false);
-                }
-                if theme::text_button(ui, icons, Btn::Primary, Slot::Flow(vec2(220.0, 30.0)), Some("home"), &tx.t("conn.autoHomeStart"), true).clicked() {
-                    answer = Some(true);
-                }
-            });
+            let (no, yes) = crate::pagelook::footer(ui, &tx.t("dlg.cancel"), &tx.t("conn.autoHomeStart"), true, |_| {});
+            if no || yes {
+                answer = Some(yes);
+            }
             if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
                 answer = Some(false);
             }

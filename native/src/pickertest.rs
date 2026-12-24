@@ -213,7 +213,8 @@ fn closes_like_a_menu() {
     theme::apply(&t.ctx.clone());
     let size = vec2(1440.0, 900.0);
     frame(&mut t, size, vec![]);
-    let button = pos2(26.0, 46.0 + 286.0 + 19.0);
+    let bar = egui::Rect::from_min_max(pos2(0.0, 46.0), pos2(crate::chrome::STRIP_W, size.y));
+    let button = crate::shell::nav_slot(bar, 6).center();
     for e in click(button) {
         frame(&mut t, size, e);
     }
@@ -223,7 +224,7 @@ fn closes_like_a_menu() {
         frame(&mut t, size, e);
     }
     assert!(!t.app.pick.is_open(), "the same button closes it");
-    for e in click(button + vec2(0.0, 42.0)) {
+    for e in click(crate::shell::nav_slot(bar, 7).center()) {
         frame(&mut t, size, e);
     }
     assert_eq!(t.app.pick.board(), Some(1));

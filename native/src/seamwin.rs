@@ -428,11 +428,11 @@ pub fn seam_ui(ctx: &egui::Context, tx: &Texts, w: &SeamWin, p: &Project) -> (Ve
     let (mut open, mut shut) = (true, false);
     let kind = w.kind;
     crate::theme::window(tx.t("seam.title")).id(egui::Id::unique("native-seam-split")).open(&mut open).default_width(400.0).resizable(false).collapsible(false).show(ctx, |ui| {
-        egui::ScrollArea::vertical().max_height(ctx.content_rect().height() * 0.75).show(ui, |ui| {
+        egui::ScrollArea::vertical().max_height(crate::theme::room(ctx).height() * 0.75).show(ui, |ui| {
             ui.label(RichText::new(&w.hint).color(theme::MUTED).size(11.5));
             if kind == "laser" {
                 ui.group(|ui| {
-                    ui.label(RichText::new(tx.t("seam.cutLayers")).strong());
+                    crate::controls::heading(ui, &tx.t("seam.cutLayers"));
                     let kit = Kit::of(p, w.settings(), tx);
                     let (list, auto) = kit.cut_layers(&w.draft);
                     ui.horizontal_wrapped(|ui| {
@@ -442,7 +442,7 @@ pub fn seam_ui(ctx: &egui::Context, tx: &Texts, w: &SeamWin, p: &Project) -> (Ve
                             let col = color_of(c["color"].as_str().unwrap_or(""));
                             let (r, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
                             ui.painter().rect_filled(r, 2.0, col);
-                            if ui.checkbox(&mut on[i].1, c["name"].as_str().unwrap_or("")).changed() {
+                            if crate::controls::check(ui, &mut on[i].1, c["name"].as_str().unwrap_or("")).changed() {
                                 changed = true;
                             }
                         }
@@ -476,7 +476,7 @@ pub fn seam_ui(ctx: &egui::Context, tx: &Texts, w: &SeamWin, p: &Project) -> (Ve
                     acts.push(Act::Even);
                 }
             });
-            ui.label(RichText::new(tx.t("seam.list")).strong());
+            crate::theme::section(ui, &tx.t("seam.list"));
             if w.seams().is_empty() {
                 ui.label(RichText::new(tx.t("seam.none")).color(theme::MUTED));
             }
@@ -518,7 +518,7 @@ pub fn seam_ui(ctx: &egui::Context, tx: &Texts, w: &SeamWin, p: &Project) -> (Ve
                 if !gap.is_empty() {
                     ui.label(RichText::new(gap).color(theme::MUTED).size(11.0));
                 }
-                ui.label(RichText::new(tx.t(if kind == "mill" { "seam.pieces" } else { "seam.piecesBeam" })).strong());
+                crate::theme::section(ui, &tx.t(if kind == "mill" { "seam.pieces" } else { "seam.piecesBeam" }));
                 ui.horizontal_wrapped(|ui| {
                     for pc in &r.pieces {
                         let (ww, hh) = extent_size(&pc.extent);
@@ -565,18 +565,13 @@ pub fn seam_ui(ctx: &egui::Context, tx: &Texts, w: &SeamWin, p: &Project) -> (Ve
             Ask::Remake(n) => (tx.tv("seam.confirmRemake", &[("n", n.to_string())]), tx.t("seam.remake")),
             Ask::Remove(n) => (tx.tv("seam.confirmRemove", &[("n", n.to_string())]), tx.t("seam.remove")),
         };
-        egui::Modal::new(egui::Id::unique("native-seam-ask")).show(ctx, |ui| {
+        crate::theme::modal("native-seam-ask").show(ctx, |ui| {
             ui.set_max_width(380.0);
             ui.add(egui::Label::new(msg).wrap());
-            ui.add_space(10.0);
-            ui.horizontal(|ui| {
-                if ui.button(tx.t("dlg.cancel")).clicked() {
-                    acts.push(Act::No);
-                }
-                if ui.button(RichText::new(yes).color(theme::WARNING)).clicked() {
-                    acts.push(Act::Yes);
-                }
-            });
+            let (n, y) = crate::pagelook::footer(ui, &tx.t("dlg.cancel"), &yes, true, |_| {});
+            if n || y {
+                acts.push(if y { Act::Yes } else { Act::No });
+            }
         });
     }
     let esc = w.ask.is_none() && ctx.input(|i| i.key_pressed(egui::Key::Escape)) && !ctx.egui_wants_keyboard_input();
@@ -599,7 +594,7 @@ fn seam_fields(ui: &mut egui::Ui, tx: &Texts, s: &Value) -> Option<Value> {
         };
         changed |= row(ui, "seam.pos", &mut pos, -1e6, 1e6, 0.5);
         ui.label(tx.t("seam.joint"));
-        egui::ComboBox::from_id_salt("native-seam-joint").selected_text(tx.t(&format!("seam.joint.{joint}"))).show_ui(ui, |ui| {
+        crate::controls::combo("native-seam-joint").selected_text(tx.t(&format!("seam.joint.{joint}"))).show_ui(ui, |ui| {
             for j in JOINTS {
                 if ui.selectable_label(joint == j, tx.t(&format!("seam.joint.{j}"))).clicked() && joint != j {
                     joint = j.to_string();
@@ -626,7 +621,7 @@ fn seam_fields(ui: &mut egui::Ui, tx: &Texts, s: &Value) -> Option<Value> {
             changed |= row(ui, "seam.clear", &mut clear, 0.0, 5.0, 0.01);
         }
     });
-    if joint == "puzzle" && ui.checkbox(&mut alt, tx.t("seam.alt")).changed() {
+    if joint == "puzzle" && crate::controls::check(ui, &mut alt, tx.t("seam.alt")).changed() {
         changed = true;
     }
     changed.then(|| {
