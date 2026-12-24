@@ -22,10 +22,10 @@ pub enum View {
     Solid,
 }
 /// gesteckte Teile aus kit.rs: im Bild Teil für Teil gemalt
-const KITS: [&str; 10] = ["phoneStand", "perpCal", "lamp", "gameBoard", "coatRack", "tray", "gardenHouse", "coasters", "stool", "fireBasket"];
+const KITS: [&str; 14] = ["tierStand", "teaLight", "bookEnds", "wineRack", "phoneStand", "perpCal", "lamp", "gameBoard", "coatRack", "tray", "gardenHouse", "coasters", "stool", "fireBasket"];
 /// hier bringt die Auswahl eigene Maße mit (Schlüsselbrett 240 breit, Garderobe 600): zuerst nur sie laden,
 /// sonst zeigen beide Bilder dieselben Maße
-const TEMPLATES: [&str; 3] = ["coatRack", "gardenHouse", "stool"];
+const TEMPLATES: [&str; 5] = ["coatRack", "gardenHouse", "stool", "teaLight", "wineRack"];
 struct Job {
     gen: &'static str,
     /// Feld in den gespeicherten Werten (mit Punkt: eine Ebene tiefer)
@@ -74,6 +74,15 @@ fn job(id: &str) -> Option<Job> {
         "sto-kind" => j("stool", "kind", "{}", View::Solid),
         "gst-kind" => j("gardenStake", "kind", r#"{"names":"Emma","size":50,"theme":"summer"}"#, View::Part(0)),
         "gst-shape" => j("gardenStake", "shape", r#"{"names":"Emma","theme":"none","spike":30}"#, View::Part(0)),
+        "tir-shape" => j("tierStand", "shape", r#"{"theme":"none"}"#, View::Part(4)),
+        "tir-top" => j("tierStand", "top", r#"{"n":2,"low":200,"high":150,"gap":60,"theme":"none"}"#, View::Solid),
+        "tlt-kind" => j("teaLight", "kind", r#"{"theme":"love"}"#, View::Solid),
+        "tlt-form" => j("teaLight", "form", r#"{"kind":"stack","w":180}"#, View::Part(0)),
+        "tlt-top" => j("teaLight", "top", r#"{"theme":"none"}"#, View::Part(0)),
+        "bke-top" => j("bookEnds", "top", r#"{"plate":"plain"}"#, View::Part(6)),
+        "bke-rib" => j("bookEnds", "rib", "{}", View::Part(2)),
+        "bke-plate" => j("bookEnds", "plate", r#"{"theme":"love","text":"A"}"#, View::Part(6)),
+        "wnr-kind" => j("wineRack", "kind", r#"{"cols":2,"rows":2}"#, View::Solid),
         "pcal-kind" => j("perpCal", "kind", "{}", View::Solid),
         "osg-style" => j("oneSign", "style", r#"{"text":"ABC","h":70,"size":110,"bar":10,"side":8,"holes":"0"}"#, View::Part(0)),
         "gtf-pattern" => j("gateFill", "pattern", r#"{"w":420,"h":420,"rim":22,"bar":13,"gap":42,"hole":0}"#, View::Part(0)),

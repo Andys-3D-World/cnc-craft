@@ -443,6 +443,39 @@ static PICS: &[(&str, Pic)] = &[
         ]),
     ),
     (
+        "tierstand",
+        Pic::Gens(4, 1.1, &[
+            c("tierStand", "{}", Solid, "tir.shape.scallop"),
+            c("tierStand", r#"{"shape":"round","n":2,"top":"heart","theme":"spring","open":false}"#, Solid, "tir.shape.round"),
+            c("tierStand", r#"{"shape":"octagon","n":4,"low":340,"theme":"none"}"#, Solid, "tir.shape.octagon"),
+            c("tierStand", r#"{"shape":"flower","theme":"clover"}"#, Part(4), "gen.3d.p.tierPlate"),
+        ]),
+    ),
+    (
+        "tealight",
+        Pic::Gens(3, 0.95, &[
+            c("teaLight", "{}", Solid, "tlt.kind.screen"),
+            c("teaLight", r#"{"kind":"row","w":290,"d":90,"n":4,"sink":28,"theme":"christmas","numbers":true,"text":"Advent"}"#, Solid, "tlt.kind.row"),
+            c("teaLight", r#"{"kind":"stack","w":140,"form":"heart"}"#, Solid, "tlt.kind.stack"),
+        ]),
+    ),
+    (
+        "bookends",
+        Pic::Gens(3, 0.95, &[
+            c("bookEnds", "{}", Solid, "bke.plate.motif"),
+            c("bookEnds", r#"{"plate":"text","text":"A","top":"flat","rib":"curve"}"#, Part(6), "bke.plate.text"),
+            c("bookEnds", r#"{"theme":"night","top":"house","ribs":true,"out":85}"#, Solid, "bke.ribs"),
+        ]),
+    ),
+    (
+        "winerack",
+        Pic::Gens(3, 0.95, &[
+            c("wineRack", r#"{"text":"Vino"}"#, Solid, "wnr.kind.holes"),
+            c("wineRack", r#"{"cols":4,"rows":2,"comb":false}"#, Solid, "wnr.pic.straight"),
+            c("wineRack", r#"{"kind":"grid","hole":95,"deep":220}"#, Solid, "wnr.kind.grid"),
+        ]),
+    ),
+    (
         "firebasket",
         Pic::Gens(3, 0.9, &[
             c("fireBasket", "{}", Solid, "fbk.flames"),

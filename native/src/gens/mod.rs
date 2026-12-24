@@ -72,6 +72,10 @@ pub mod growth_chart;
 pub mod fire_basket;
 pub mod stool_gen;
 pub mod garden_stake;
+pub mod tier_stand;
+pub mod tealight_holder;
+pub mod book_ends;
+pub mod wine_rack;
 pub mod gate_fill;
 pub mod tube_cut;
 pub mod ring_art;
@@ -462,6 +466,10 @@ pub fn all() -> Vec<Box<dyn Generator>> {
         Box::new(fire_basket::FireBasket::default()),
         Box::new(stool_gen::StoolGen::default()),
         Box::new(garden_stake::GardenStake::default()),
+        Box::new(tier_stand::TierStand::default()),
+        Box::new(tealight_holder::TealightHolder::default()),
+        Box::new(book_ends::BookEnds::default()),
+        Box::new(wine_rack::WineRack::default()),
         Box::new(gate_fill::GateFill::default()),
         Box::new(metal_part::MetalPart::default()),
         Box::new(tube_cut::TubeCut::default()),

@@ -65,6 +65,10 @@ pub const ICONS: &[(&str, &str)] = &[
     ("coasters", r#"<ellipse cx="12" cy="8" rx="7" ry="2.800"/><path d="M5 8v2.500c0 1.500 3.100 2.800 7 2.800s7-1.300 7-2.800V8M5 11.500V14c0 1.500 3.100 2.800 7 2.800s7-1.300 7-2.800v-2.500"/><path d="M3 9v10h18V9"/>"#),
     ("growthChart", r#"<path d="M7 21.500V7a5 5 0 0 1 10 0v14.500z"/><path d="M7 19h4M7 16h2.500M7 13h4M7 10h2.500"/><circle cx="14" cy="14.500" r="1.200"/>"#),
     ("fireBasket", r#"<path d="M3 12h18l-2 6H5zM6 18l-1.500 3.500M18 18l1.500 3.500"/><path d="M12 2.500c.5 2.500 3.500 3.500 3.500 6.500 0 1.200-.4 2.200-1.200 3H9.700C8.900 11.200 8.500 10.300 8.500 9.200c0-1.500.9-2.200 1.700-3 .3 1 .8 1.400 1.300 1.500.5-1.700.2-3.200.5-5.200z"/>"#),
+    ("tierStand", r#"<path d="M2.500 17.500h19M5 11.500h14M7.500 5.500h9M12 5.500v12"/><path d="M8 17.500l-1.500 4M16 17.500l1.500 4"/><circle cx="12" cy="3.500" r="2"/>"#),
+    ("teaLight", r#"<path d="M5 14v-3.500a7 7 0 0 1 14 0V14"/><rect x="2.500" y="17.500" width="19" height="3.500" rx="1"/><path d="M9 14.500h6v3H9z"/><path d="M12 7.500c1.700 1.700 2 2.500 2 3.500a2 2 0 0 1-4 0c0-1 .300-1.800 2-3.500z"/>"#),
+    ("bookEnds", r#"<path d="M6 4v16M18 4v16M1.500 20h21M6 9c-2.500 1.500-3.500 5-3.500 11M18 9c2.500 1.500 3.500 5 3.500 11"/><path d="M9 7v13M12 6v14M15 8v12"/>"#),
+    ("wineRack", r#"<path d="M3 4h8.500c2 0 2.500 1.800 4.500 1.800h5v2.400h-5c-2 0-2.500 1.800-4.500 1.800H3zM3 13.500h8.500c2 0 2.500 1.800 4.500 1.800h5v2.400h-5c-2 0-2.500 1.800-4.500 1.800H3z"/><path d="M1.500 11.800h21M1.500 21.300h21"/>"#),
     ("stool", r#"<path d="M2.500 6h19v3h-19zM5 9l-1.500 12h3.200L8 15h8l1.300 6h3.200L19 9"/><path d="M8.500 12h7"/>"#),
     ("gardenStake", r#"<rect x="3.500" y="7.500" width="17" height="7" rx="2"/><path d="M10.800 14.500V19l1.200 3 1.200-3v-4.500M7 11h10"/><path d="M12 7.500c-2.500-1-2.500-4-2.500-5 1.500.3 2.500 1.300 2.500 2.800 0-1.500 1-2.500 2.500-2.800 0 1 0 4-2.500 5z"/>"#),
     ("tubeCut", r#"<circle cx="6" cy="12" r="4.500"/><circle cx="6" cy="12" r="2.500"/><path d="M8.800 8.500H19.500M8.800 15.500H19.500"/><ellipse cx="19.500" cy="12" rx="1.800" ry="3.500"/>"#),
@@ -310,7 +314,7 @@ mod tests {
 
     #[test]
     fn table_is_complete_and_unique() {
-        assert_eq!(ICONS.len(), 272);
+        assert_eq!(ICONS.len(), 276);
         let mut names: Vec<&str> = ICONS.iter().map(|i| i.0).collect();
         names.sort();
         names.dedup();
@@ -320,6 +324,6 @@ mod tests {
         for (n, v) in ICONS {
             assert!(!v.is_empty() && v.starts_with('<') && v.ends_with('>'), "{n}");
         }
-        assert_eq!(all().as_object().unwrap().len(), 272);
+        assert_eq!(all().as_object().unwrap().len(), 276);
     }
 }

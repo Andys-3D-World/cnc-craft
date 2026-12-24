@@ -1,0 +1,116 @@
+//! MOTIVE IN EINER BELIEBIGEN FORM VERTEILEN: Abstand zum Rand, die breiteste Stelle einer Form und kleine Formen im Raster.
+//! Formen sind Ringe ohne doppelten Endpunkt, wie sie `boxpattern::tile` liefert (Mitte 0, Ø 1).
+use crate::flatkit::{round_rect, XY};
+use std::f64::consts::PI;
+
+/// obere Kante einer stehenden Platte
+pub const TOPS: [&str; 3] = ["arch", "house", "flat"];
+
+/// Abstand zum Umriss, innen größer als 0
+pub fn gap(ring: &[XY], q: XY) -> f64 {
+    let n = ring.len();
+    let (mut d, mut inside) = (f64::MAX, false);
+    for i in 0..n {
+        let (a, b) = (ring[i], ring[(i + 1) % n]);
+        let e = [b[0] - a[0], b[1] - a[1]];
+        let k = (((q[0] - a[0]) * e[0] + (q[1] - a[1]) * e[1]) / (e[0] * e[0] + e[1] * e[1]).max(1e-12)).clamp(0.0, 1.0);
+        d = d.min((a[0] + e[0] * k - q[0]).hypot(a[1] + e[1] * k - q[1]));
+        if (a[1] > q[1]) != (b[1] > q[1]) && q[0] < (b[0] - a[0]) * (q[1] - a[1]) / (b[1] - a[1]) + a[0] {
+            inside = !inside;
+        }
+    }
+    if inside { d } else { -d }
+}
+pub fn bounds(ring: &[XY]) -> [f64; 4] {
+    ring.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, q| [b[0].min(q[0]), b[1].min(q[1]), b[2].max(q[0]), b[3].max(q[1])])
+}
+/// Mitte und Halbmesser des größten Kreises in der Form: grobes Raster, dann immer feiner um die beste Stelle
+pub fn widest(ring: &[XY]) -> (XY, f64) {
+    let b = bounds(ring);
+    let mut at = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
+    let mut best = gap(ring, at);
+    let mut step = [(b[2] - b[0]) / 24.0, (b[3] - b[1]) / 24.0];
+    let mut half = 12i32;
+    while step[0].max(step[1]) > 1e-4 * (b[2] - b[0]).max(b[3] - b[1]) {
+        let c = at;
+        for i in -half..=half {
+            for j in -half..=half {
+                let q = [c[0] + i as f64 * step[0], c[1] + j as f64 * step[1]];
+                let g = gap(ring, q);
+                // bei Gleichstand bleibt die Mitte
+                if g > best + 1e-9 {
+                    (best, at) = (g, q);
+                }
+            }
+        }
+        step = step.map(|s| s / 3.0);
+        half = 4;
+    }
+    (at, best)
+}
+/// eine Form (Ø 1) an ihren Platz: Ø `d`, um `turn` gedreht (0 = aufrecht)
+pub fn put(tile: &[XY], at: XY, d: f64, turn: f64) -> Vec<XY> {
+    let (s, c) = turn.sin_cos();
+    tile.iter().map(|q| [at[0] + d * (q[0] * c - q[1] * s), at[1] + d * (q[0] * s + q[1] * c)]).collect()
+}
+/// Kleine Formen im Dreiecksraster um die Mitte (0, `cy`): `margin` vom Rand weg, `web` voneinander und von den Kreisen `keep`
+pub fn scatter(ring: &[XY], cy: f64, margin: f64, size: f64, web: f64, tiles: &[Vec<XY>], keep: &[(XY, f64)]) -> Vec<Vec<XY>> {
+    if tiles.is_empty() || !(size > 0.0) {
+        return vec![];
+    }
+    let b = bounds(ring);
+    let (p, r) = (size + web, size / 2.0);
+    let row = p * 3f64.sqrt() / 2.0;
+    let (ni, nj) = (((b[2] - b[0]) / p).ceil() as i64 + 1, ((b[3] - b[1]) / row).ceil() as i64 + 1);
+    let mut out = vec![];
+    for j in -nj..=nj {
+        for i in -ni..=ni {
+            let c = [i as f64 * p + if j.rem_euclid(2) == 1 { p / 2.0 } else { 0.0 }, cy + j as f64 * row];
+            if gap(ring, c) >= r + margin - 1e-9 && keep.iter().all(|k| (c[0] - k.0[0]).hypot(c[1] - k.0[1]) >= k.1 + r + web - 1e-9) {
+                out.push(put(&tiles[(i + 2 * j).rem_euclid(tiles.len() as i64) as usize], c, size, 0.0));
+            }
+        }
+    }
+    out
+}
+/// Umriss der Platte, unten in der Mitte bei (0, 0)
+pub fn panel(top: &str, w: f64, h: f64) -> Vec<XY> {
+    let r = w / 2.0;
+    match top {
+        "house" => vec![[-r, 0.0], [r, 0.0], [r, (h - 0.45 * w).max(0.3 * h)], [0.0, h], [-r, (h - 0.45 * w).max(0.3 * h)]],
+        "flat" => {
+            let mut p = vec![[-r, 0.0], [r, 0.0]];
+            p.extend(round_rect(-r, 0.0, r, h, (0.12 * w).min(0.4 * h)).into_iter().filter(|q| q[1] > h * 0.5));
+            p
+        }
+        _ => {
+            // Halbkreis, bei einer niedrigen Platte flacher
+            let k = r.min(0.8 * h);
+            let mut p = vec![[-r, 0.0], [r, 0.0]];
+            p.extend((0..=72).map(|i| PI * i as f64 / 72.0).map(|a| [r * a.cos(), h - k + k * a.sin()]));
+            p
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// von Hand: Quadrat 10 × 10, Dreieck 3-4-5 mit Inkreis 1, Muster in einem 40er-Quadrat
+    #[test]
+    fn distances_and_the_widest_place() {
+        let sq = [[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]];
+        assert_eq!((gap(&sq, [5.0, 2.0]), gap(&sq, [-3.0, 5.0]), gap(&sq, [13.0, 14.0])), (2.0, -3.0, -5.0));
+        let (c, r) = widest(&[[0.0, 0.0], [4.0, 0.0], [0.0, 3.0]]);
+        assert!((r - 1.0).abs() < 1e-3 && (c[0] - 1.0).abs() < 3e-3 && (c[1] - 1.0).abs() < 3e-3, "{c:?} {r}");
+        let up = put(&[[0.0, 0.5]], [10.0, 0.0], 4.0, std::f64::consts::FRAC_PI_2);
+        assert!((up[0][0] - 8.0).abs() < 1e-9 && up[0][1].abs() < 1e-9);
+        let big = [[-20.0, 0.0], [20.0, 0.0], [20.0, 40.0], [-20.0, 40.0]];
+        let dot = vec![crate::flatkit::circle([0.0, 0.0], 0.5)];
+        // Ø 8, Steg 2: Mitten alle 10, Rand 5 → Reihe um x = 0 mit drei, versetzte Reihen (±5) mit zwei; Reihen alle 8,66
+        assert_eq!(scatter(&big, 20.0, 5.0, 8.0, 2.0, &dot, &[]).len(), 3 + 2 + 2);
+        assert_eq!(scatter(&big, 20.0, 5.0, 8.0, 2.0, &dot, &[([0.0, 20.0], 4.0)]).len(), 6);
+        assert!(scatter(&big, 20.0, 17.0, 8.0, 2.0, &dot, &[]).is_empty());
+    }
+}

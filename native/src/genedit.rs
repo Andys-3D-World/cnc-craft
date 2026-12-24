@@ -15,13 +15,14 @@ use serde_json::{json, Value};
 use std::cell::RefCell;
 
 /// Kennungen der Generatoren in Projektdateien (GENERATORS in src/editor/genEdit.ts – nicht umbenennen)
-const APP_TYPES: [&str; 55] = [
+const APP_TYPES: [&str; 59] = [
     "box", "mandala", "birdhouse", "ornament", "gear", "hinge", "scale", "joint", "shelf", "divider", "vent", "own", "birth", "letterTopper", "puzzle", "wordTiles", "shadowBox",
     "slotOrnament", "name", "materialTest", "foldBox", "candyHolder", "testCard", "shapeBox", "family", "label", "keychain", "frame",
     // nur im eigenständigen Programm
     "layerOrnament", "standee", "slatWall", "wordArt", "wingRibs", "pegWall", "ledSign", "ringArt", "soundArt", "tubeCut", "oneSign", "gateFill", "metalPart",
     "phoneStand", "letterStencil", "perpCal", "lamp", "gameBoard", "coatRack", "tray", "gardenHouse",
     "wallClock", "coasters", "growthChart", "fireBasket", "stool", "gardenStake",
+    "tierStand", "teaLight", "bookEnds", "wineRack",
 ];
 
 /// Befehls-Name des Probestücks → Kennung der App (None = in der App nicht bearbeitbar, z. B. QR-Code)

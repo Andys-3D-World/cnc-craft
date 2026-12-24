@@ -624,6 +624,16 @@ mod firebasket;
 mod stool;
 #[path = "../../core/src/stake.rs"]
 mod stake;
+#[path = "../../core/src/motifs.rs"]
+mod motifs;
+#[path = "../../core/src/tierstand.rs"]
+mod tierstand;
+#[path = "../../core/src/tealight.rs"]
+mod tealight;
+#[path = "../../core/src/bookend.rs"]
+mod bookend;
+#[path = "../../core/src/winerack.rs"]
+mod winerack;
 #[path = "../../core/src/ledsign.rs"]
 mod ledsign;
 #[path = "../../core/src/tubecut.rs"]
