@@ -693,6 +693,27 @@ mod tests {
         link.close_blocking();
     }
 
+    /// Ein Fortschritt, der das Ende seines Jobs überholt hat, macht keinen neuen Job daraus: der nächste lässt sich laden
+    #[test]
+    fn a_late_progress_starts_no_job() {
+        let tx = en();
+        let (mut link, _b) = setup();
+        let mut r = Runner::default();
+        let late = r#"{"sent":5,"acked":5,"total":10,"paused":true,"stopping":true}"#;
+        for done in [r#"{"aborted":true,"reason":"stopped","acked":5,"total":10}"#, r#"{"aborted":false,"acked":10,"total":10,"check":{}}"#] {
+            link.tell("machine-job-done", done);
+            link.tell("machine-job-progress", late);
+            link.poll(&tx);
+            assert!(link.job.is_none() && !link.has_job(), "{done}");
+            load(&mut r, &mut link, "G21 G90\nG0 X12 Y12\nM30");
+        }
+        // ein echter Job danach meldet sich wie immer
+        assert!(r.click(&mut link, "p", Some("0".into()), Instant::now(), &tx).is_empty());
+        frames(&mut r, &mut link, |_, l| l.finished == 1);
+        assert!(!link.has_job() && link.job.is_none() && link.last_done == Some((3, 3)), "{:?}", link.last_done);
+        link.close_blocking();
+    }
+
     /// Probelauf: nur die Fahrten gehen hinaus, erst nach der eigenen Liste, und er zählt nirgends als Job
     #[test]
     fn a_dry_run_moves_without_the_tool_and_counts_nowhere() {

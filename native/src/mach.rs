@@ -325,6 +325,9 @@ pub struct Link {
     stop_due: bool,
     /// Ende eines Prüf-Laufs (machine-job-done mit "check"); chkrun.rs holt es
     pub check_done: Option<Value>,
+    /// das Ende des letzten Jobs ist angekommen (Some(abgebrochen)), seitdem lief keiner: ein Fortschritt, der erst jetzt
+    /// eintrifft, gehört noch zu ihm (`late_progress`)
+    ended: Option<bool>,
     /// zuletzt Pause gedrückt / zuletzt eine Handzeile in der Job-Pause geschickt (Handzeilen und Weiter in der Pause)
     pause_at: Cell<Option<Instant>>,
     hand_at: Cell<Option<Instant>>,
@@ -385,6 +388,7 @@ impl Default for Link {
             stopped_at: None,
             stop_due: false,
             check_done: None,
+            ended: None,
             pause_at: Cell::new(None),
             hand_at: Cell::new(None),
             moved_at: Cell::new(None),
@@ -432,6 +436,12 @@ impl Link {
             Some(c) => self.checking || c.own_job().unwrap_or_else(|| self.ext_job.get() || self.job.is_some()),
             None => false,
         }
+    }
+
+    /// Ein Fortschritt, der erst nach dem Ende seines Jobs ankommt: die Steuerung meldet beides aus zwei Fäden, bei Stopp,
+    /// Alarm und Prüf-Lauf kann das Ende überholen. Ohne diese Frage bliebe der Job stehen, und kein neuer ginge mehr
+    fn late_progress(&self) -> bool {
+        self.job.is_none() && self.ended.is_some() && self.conn.as_ref().and_then(|c| c.own_job()) == Some(false)
     }
 
     /// Anschluss, der belegt ist: verbunden oder gerade beim Verbinden (slots.rs: nie zweimal derselbe)
@@ -552,8 +562,15 @@ impl Link {
         self.opts = None;
         (self.info, self.info_new, self.info_due, self.info_asked) = (Default::default(), false, None, false);
         (self.inches, self.checking, self.check_done, self.dry) = (false, false, None, false);
+        self.ended = None;
         (self.pause_at, self.hand_at, self.moved_at) = (Cell::new(None), Cell::new(None), Cell::new(None));
         self.emitter(repaint)
+    }
+
+    /// Für Tests: eine Meldung, als käme sie von der Steuerung
+    #[cfg(test)]
+    pub fn tell(&self, name: &str, json: &str) {
+        self.emitter(Arc::new(|| {}))(name, json.into());
     }
 
     /// Für Tests: ein simuliertes Board statt eines Ports
@@ -873,7 +890,9 @@ impl Link {
                     let text = crate::connhelp::alarm_text(v["code"].as_i64(), self.firmware.as_deref().unwrap_or(""), tx);
                     out.push(format!("[ALARM:{}] {text}", num(&v["code"])));
                 }
+                "machine-job-progress" if self.late_progress() => crate::remote::job_over(&self.id, self.ended == Some(true)),
                 "machine-job-progress" => {
+                    self.ended = None;
                     let n = |k: &str| v[k].as_u64().unwrap_or(0) as usize;
                     // Job von der SD-Karte, der schon lief: einmal sagen (card.found)
                     let found = v["card"].as_str() == Some("found");
@@ -913,6 +932,7 @@ impl Link {
                 // Prüf-Lauf zu Ende: kein gefahrener Job (keine Makros, kein Fortsetzen, keine Einstiche) – chkrun.rs zeigt ihn
                 "machine-job-done" if !v["check"].is_null() => {
                     self.job = None;
+                    self.ended = Some(v["aborted"].as_bool() == Some(true));
                     self.tool_change = None;
                     self.checking = false;
                     self.check_done = Some(v.clone());
@@ -928,6 +948,7 @@ impl Link {
                     let n = |k: &str| v[k].as_u64().unwrap_or(0) as usize;
                     self.last_done = Some((n("acked"), n("total")));
                     self.last_aborted = v["aborted"].as_bool() == Some(true);
+                    self.ended = Some(self.last_aborted);
                     (self.stopped_at, self.stop_due) = if self.last_aborted { (self.wpos, true) } else { (None, false) };
                     // ein Probelauf ist kein fertiger Job: keine Makros, keine Auftragsliste
                     if v["aborted"].as_bool() != Some(true) && !self.dry {

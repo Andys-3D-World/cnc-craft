@@ -104,6 +104,19 @@ fn note_in(b: &mut Vec<Shown>, id: &str, name: &str, v: &Value) {
     }
 }
 
+/// A progress report came in after the end of its job (mach.rs, `late_progress`): the phone must not show the job again
+pub fn job_over(id: &str, aborted: bool) {
+    if let Ok(mut b) = BOARD.lock() {
+        over_in(&mut b, id, aborted);
+    }
+}
+
+fn over_in(b: &mut [Shown], id: &str, aborted: bool) {
+    if let Some(m) = b.iter_mut().find(|m| m.id == id && m.job.is_some()) {
+        (m.job, m.ended) = (None, Some(!aborted));
+    }
+}
+
 pub fn board() -> Vec<Shown> {
     BOARD.lock().map(|b| b.clone()).unwrap_or_default()
 }
@@ -621,6 +634,10 @@ mod tests {
         assert_eq!(b[0].job, Some((25, 100, true, false)));
         note_in(&mut b, "m1", "machine-job-done", &json!({"aborted": true}));
         assert!(status_page(&tx, &b).contains("aborted"));
+        // a report of the job that is already over: gone again, and how it ended is still known
+        note_in(&mut b, "m1", "machine-job-progress", &json!({"acked": 26, "total": 100, "paused": true}));
+        over_in(&mut b, "m1", true);
+        assert_eq!((b[0].job, b[0].ended), (None, Some(false)));
         note_in(&mut b, "m1", "machine-disconnected", &json!({}));
         assert!(status_page(&tx, &b).contains("none"));
     }

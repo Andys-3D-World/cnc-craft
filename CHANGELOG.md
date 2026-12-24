@@ -93,6 +93,7 @@
 - **3D model in layers: a kit that falls apart is reported.** With the kinds that slot together (*Interlocked*, *Radial*, *Curve ribs*, *Band lattice*) the window now says when a group of parts only holds itself and is not joined to the rest, for example a tail fin that does not touch the body. It names these parts and tells you what helps. Before, only single parts without any slot were reported. The parts themselves stay the same.
 
 **Fixed**
+- A job that was stopped, ended with an alarm or was only checked could, very rarely, stay on the screen as if it were still running. No new job could be loaded then until you disconnected. The program now notices a progress report that arrives after the end.
 - Some large windows reached beyond the screen on small displays, so that their buttons could not be clicked.
 - In the toolbar the field for the grid size covered its symbol, and in "Drawing layers" the "?" and the arrow for folding the window lay on top of each other.
 - Some symbols showed as an empty box on computers without the matching fonts.
