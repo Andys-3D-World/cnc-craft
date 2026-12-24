@@ -61,6 +61,11 @@ pub mod build3d;
 pub mod phone_stand;
 pub mod letter_stencil;
 pub mod perp_cal;
+pub mod table_lamp;
+pub mod game_board;
+pub mod coat_rack;
+pub mod wood_tray;
+pub mod garden_house;
 pub mod gate_fill;
 pub mod tube_cut;
 pub mod ring_art;
@@ -440,6 +445,11 @@ pub fn all() -> Vec<Box<dyn Generator>> {
         Box::new(letter_stencil::LetterStencil::default()),
         Box::new(phone_stand::PhoneStand::default()),
         Box::new(perp_cal::PerpCal::default()),
+        Box::new(table_lamp::TableLamp::default()),
+        Box::new(game_board::GameBoard::default()),
+        Box::new(coat_rack::CoatRack::default()),
+        Box::new(wood_tray::WoodTray::default()),
+        Box::new(garden_house::GardenHouse::default()),
         Box::new(gate_fill::GateFill::default()),
         Box::new(metal_part::MetalPart::default()),
         Box::new(tube_cut::TubeCut::default()),
@@ -1225,7 +1235,7 @@ impl GenWin {
                     lin * lin * (3.0 - 2.0 * lin)
                 })
                 .collect();
-            let mut movable = false;
+            let (mut movable, mut apart) = (false, false);
             let mut toggle: Option<usize> = None;
             // Netz für die Grafikkarte nur neu, wenn sich Kiste, Auswahl oder Material ändern
             let gkey = format!("{i}|{}|{:?}|{}|{:?}|{}", self.key_of(i), self.open_k, self.explode.to_bits(), sel, self.mat);
@@ -1244,7 +1254,7 @@ impl GenWin {
                 if hover.is_some() {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                 }
-                movable = sc.movable();
+                (movable, apart) = (sc.movable(), sc.apart);
                 if crate::mesh3d::ready() {
                     // mit Tiefenpuffer: jede Wand verdeckt sauber, was hinter ihr liegt
                     box3d::paint_floor(&p, area, sc, cam);
@@ -1287,7 +1297,9 @@ impl GenWin {
             if let Some(b) = toggle.and_then(|g| self.open3.get_mut(g)) {
                 *b = !*b;
             }
-            self.explode_bar(ui, rect, tx, movable);
+            if apart {
+                self.explode_bar(ui, rect, tx, movable);
+            }
         } else {
             let surf = if three { self.surf(ui.ctx()) } else { None };
             let scene = self.scene(i, c, out, three);

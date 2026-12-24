@@ -17,8 +17,8 @@ pub const CMDS: &[&str] = &[
     "offset", "fillet", "heal", "thickness", "dogbone", "centerFix", "drawLayers", "array", "copiesOnPath", "patternFill", "tiles", "seamSplit", "longBoard", "splitParts", "relief", "reliefMix",
     "keepOut", "joinLines", "explode", "textOnPath", "textInShape", "warp", "centreLine", "simplify", "perforate", "stencilBridge", "dedupe", "cutStart", "reverseDir", "imageMask", "imageSplit", "toImage",
     "rotateLeft", "rotateRight", "mirrorH", "mirrorV", "shear", "scaleRef", "stretch", "alignLeft", "alignCenterH", "alignRight", "alignTop", "alignCenterV",
-    "alignBottom", "distributeH", "distributeV", "zoomFit", "extrude", "boxgen", "shapeBox", "foldBox", "birdhouse", "candyHolder", "shelf", "divider", "pegWall", "phoneStand", "nameGen",
-    "ornament", "family", "letterTopper", "wordTiles", "wordArt", "birth", "shadowBox", "layerOrnament", "slotOrnament", "standee", "slatWall", "ledSign", "oneSign", "letterStencil", "perpCal", "gateFill", "metalPart", "ringArt", "soundArt", "mandala", "puzzle", "keychain", "frame", "gear", "hinge", "joint", "wingRibs", "tubeCut",
+    "alignBottom", "distributeH", "distributeV", "zoomFit", "extrude", "boxgen", "shapeBox", "foldBox", "birdhouse", "candyHolder", "shelf", "divider", "pegWall", "phoneStand", "coatRack", "tray", "gardenHouse", "nameGen",
+    "ornament", "family", "letterTopper", "wordTiles", "wordArt", "birth", "shadowBox", "layerOrnament", "slotOrnament", "standee", "slatWall", "ledSign", "oneSign", "letterStencil", "perpCal", "lamp", "gameBoard", "gateFill", "metalPart", "ringArt", "soundArt", "mandala", "puzzle", "keychain", "frame", "gear", "hinge", "joint", "wingRibs", "tubeCut",
     "scale", "vent", "holePatterns", "own", "qrCode", "label", "nest", "panelPlan", "strips", "scrapCut", "traceShape", "surface", "shapeLib", "serial", "dimNames", "nodeGraph", "printCut", "photoScan", "samplePics", "fontTest", "texture", "surfPattern", "ridge",
     "moulding", "twistRod", "roundBar", "materialTest", "testCard", "plasmaTest", "squareCheck", "partTurn", "spindleWarm", "upkeep", "view3d", "stlExport",
 ];

@@ -159,7 +159,23 @@ pub fn finish(mut made: Vec<Value>, kind: &str, settings: &str, mode: &str, proj
         let s: Value = serde_json::from_str(settings).unwrap_or(Value::Null);
         finish_tones(&mut made, &s, mode, project, tx, seed);
     }
+    if kind == "tray" && mode == "mill" {
+        let s: Value = serde_json::from_str(settings).unwrap_or(Value::Null);
+        finish_tray(&mut made, &s);
+    }
     made
+}
+
+/// Tablett aus einem Stück: Mulden bis auf den Boden, der Umriss durch das ganze Brett. Gravuren (-0,5 mm) bleiben
+fn finish_tray(made: &mut [Value], s: &Value) {
+    let num = |k: &str| s[k].as_f64().filter(|v| v.is_finite());
+    let (Some(block), Some(floor)) = (num("block"), num("floor")) else { return };
+    if s["build"] != "solid" {
+        return;
+    }
+    for q in made.iter_mut().filter(|q| q["millingDepth"].as_f64() == Some(-2.0)) {
+        q["millingDepth"] = json!(if q["millingMode"] == "pocket" { -(block - floor).max(0.1) } else { -block });
+    }
 }
 
 // ------------------------------------------------------------------ Schicht-Anhänger
@@ -474,6 +490,27 @@ mod tests {
         assert!(done.iter().all(|s| s.get("loTone").is_none()));
         // back dark, middle medium, front light: three engraving layers
         assert_eq!(p.data["laserLayers"].as_array().unwrap().len(), 3);
+    }
+
+    /// Tablett aus einem 20er Brett mit 6 mm Boden: Mulde 14 tief, Umriss und Griffe 20, die Gravur bleibt flach
+    #[test]
+    fn a_solid_tray_gets_its_depths() {
+        use crate::gens::{place_all, Ctx, Generator};
+        let tx = Texts::new("en");
+        let mut p = project(json!([]));
+        for (set, depths) in [(r#"{"text":"A"}"#, vec![-20.0, -14.0, -0.5]), (r#"{"text":"A","build":"layers"}"#, vec![-2.0, -0.5])] {
+            let c = Ctx { tx: &tx, bed: [600.0, 400.0], mode: "mill", tool_d: Some(6.0) };
+            let mut g = crate::gens::wood_tray::WoodTray::default();
+            g.load(set);
+            let mut seed = 1;
+            let made = place_all(&g.build(&c), &[], c.bed, Default::default(), None, "tray", &mut seed).0;
+            let done = finish(made, "tray", &g.save(), "mill", &mut p, &tx, &mut seed);
+            let mut got: Vec<f64> = done.iter().filter_map(|s| s["millingDepth"].as_f64()).collect();
+            got.sort_by(f64::total_cmp);
+            got.dedup();
+            assert_eq!(got, depths, "{set}");
+            assert!(done.iter().filter(|s| s["millingDepth"] == json!(-14.0)).all(|s| s["millingMode"] == "pocket"));
+        }
     }
 }
 

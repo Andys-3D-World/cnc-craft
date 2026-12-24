@@ -82,6 +82,12 @@ struct Panel {
     /// Acryl oder Glas: `tint` ohne Maserung, auch an den Kanten
     #[serde(default)]
     clear: bool,
+    /// eigene Dicke, wenn nicht alle Platten gleich dick sind (Tablett aus einem Stück: Boden und Rand)
+    #[serde(default)]
+    t: Option<f64>,
+    /// bleibt beim Auseinanderziehen stehen (gehört fest zu den anderen)
+    #[serde(default)]
+    still: bool,
 }
 
 struct Face {
@@ -282,6 +288,7 @@ fn build(panels: &[Panel], t: f64, explode: f64, open: &[f64]) -> (Vec<Face>, V3
         }
     };
     for p in panels {
+        let t = p.t.unwrap_or(t);
         if let Some(a) = &p.at {
             for q in &p.pts {
                 take(world(a, q.x, q.y, t / 2.0));
@@ -305,6 +312,7 @@ fn build(panels: &[Panel], t: f64, explode: f64, open: &[f64]) -> (Vec<Face>, V3
     let chest = panels.iter().find(|p| p.name == "chestCap" || p.name == "hingeLid").and_then(|p| p.at.as_ref().map(|a| motion(p, a, t, lo, hi)));
     let mut faces = vec![];
     for (pi, p) in panels.iter().enumerate() {
+        let t = p.t.unwrap_or(t);
         if let Some(w) = &p.wrap {
             // gebogene Wand: nur die Fläche (ohne Biegeschnitte)
             let n = w.ring.len();
@@ -346,7 +354,7 @@ fn build(panels: &[Panel], t: f64, explode: f64, open: &[f64]) -> (Vec<Face>, V3
         let dir = sub(world(at, cx, cy, t / 2.0), center);
         let dl = len(dir);
         let dl = if dl == 0.0 || dl.is_nan() { 1.0 } else { dl };
-        let off = if explode > 0.0 { dir.map(|v| (v / dl) * explode * size * 0.6) } else { [0.0; 3] };
+        let off = if explode > 0.0 && !p.still { dir.map(|v| (v / dl) * explode * size * 0.6) } else { [0.0; 3] };
         let open = group[pi].and_then(|g| open.get(g)).copied().unwrap_or(0.0);
         let mv = match chest {
             _ if open <= 0.0 => Move::Still,
@@ -425,6 +433,8 @@ pub struct Scene3 {
     paints: Vec<(Option<Color32>, Option<f32>)>,
     /// Platten aus Acryl (ohne Maserung)
     clear: Vec<bool>,
+    /// lässt sich etwas auseinanderziehen?
+    pub apart: bool,
 }
 
 /// eine Fläche im Blick: Stirnseite?, Licht 0 … 1, Ringe in Pixeln (von der Mitte der Fläche aus)
@@ -436,6 +446,8 @@ pub struct Shown {
     pub marks: Vec<Vec<[f64; 2]>>,
     /// Nummer der Platte
     pub panel: usize,
+    /// große Fläche der Platte auf der Seite des Betrachters
+    top: bool,
     /// Lage der Punkte von `rings[0]` auf der Platte in mm
     pub uv: Vec<[f64; 2]>,
 }
@@ -465,7 +477,8 @@ impl Scene3 {
             .collect();
         let paints = ps.iter().map(|p| (p.tint.map(|c| Color32::from_rgb(c[0], c[1], c[2])), p.mark_k)).collect();
         let clear = ps.iter().map(|p| p.clear && p.tint.is_some()).collect();
-        Scene3 { faces, center, radius: if radius == 0.0 || radius.is_nan() { 1.0 } else { radius }, bounds, names, group, ngroups, paints, clear }
+        let apart = ps.iter().any(|p| !p.still);
+        Scene3 { apart, faces, center, radius: if radius == 0.0 || radius.is_nan() { 1.0 } else { radius }, bounds, names, group, ngroups, paints, clear }
     }
 
     /// Mitte und halbe Diagonale des Bildausschnitts (für Tests)
@@ -663,8 +676,83 @@ impl Scene3 {
         }
         let px = |r: Vec<V3>| -> Vec<[f64; 2]> { r.into_iter().map(|q| [w / 2.0 + q[0] * s, h / 2.0 - q[1] * s]).collect() };
         list.into_iter()
-            .map(|(f, vp, _, shade)| Shown { edge: f.edge, shade, panel: f.panel, uv: f.uv.clone(), rings: vp.into_iter().map(px).collect(), marks: f.marks.iter().map(|r| px(r.iter().map(|q| view(*q)).collect())).collect() })
+            .map(|(f, vp, _, shade)| Shown { edge: f.edge, shade, panel: f.panel, top: view([f.out[0] + mx, f.out[1] + my, f.out[2] + mz])[2] < 0.0, uv: f.uv.clone(), rings: vp.into_iter().map(px).collect(), marks: f.marks.iter().map(|r| px(r.iter().map(|q| view(*q)).collect())).collect() })
             .collect()
+    }
+}
+
+impl Scene3 {
+    /// wie `project`, aber Teil für Teil gemalt: was auf der Seite des Betrachters vor einer Platte liegt, kommt nach
+    /// ihr. Nach der mittleren Entfernung allein verschwanden Haken am fernen Ende hinter ihrem Brett. Für gesteckte
+    /// Teile (kit.rs); Zapfen dürfen durch die Platte reichen, sich kreuzende Teile bleiben nach der Entfernung sortiert
+    pub fn project_parts(&self, yaw: f64, elev: f64, zoom: f64, w: f64, h: f64) -> Vec<Shown> {
+        let shown = self.project(yaw, elev, zoom, w, h);
+        let toward = [-yaw.sin() * elev.cos(), -yaw.cos() * elev.cos(), elev.sin()];
+        let dot = |a: V3, b: V3| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        struct Part {
+            pts: Vec<V3>,
+            nrm: V3,
+            /// Rechteck im Bild
+            at: [f64; 4],
+            faces: Vec<Shown>,
+        }
+        let mut parts: Vec<Part> = self.names.iter().map(|_| Part { pts: vec![], nrm: [0.0; 3], at: [f64::MAX, f64::MAX, f64::MIN, f64::MIN], faces: vec![] }).collect();
+        for f in &self.faces {
+            let p = &mut parts[f.panel];
+            p.pts.extend(f.pts.iter().flatten());
+            if !f.edge {
+                p.nrm = if dot(f.nrm, toward) < 0.0 { scale(f.nrm, -1.0) } else { f.nrm };
+            }
+        }
+        // die fernste Platte steht vorn in der Liste: so bleibt es, wo nichts anderes gilt
+        let mut order: Vec<usize> = vec![];
+        for f in shown {
+            if !order.contains(&f.panel) {
+                order.push(f.panel);
+            }
+            let p = &mut parts[f.panel];
+            for q in f.rings.iter().flatten() {
+                p.at = [p.at[0].min(q[0]), p.at[1].min(q[1]), p.at[2].max(q[0]), p.at[3].max(q[1])];
+            }
+            p.faces.push(f);
+        }
+        let range = |a: &Part, of: &Part| of.pts.iter().map(|q| dot(*q, a.nrm)).fold((f64::MAX, f64::MIN), |(lo, hi), v| (lo.min(v), hi.max(v)));
+        // liegt `b` vor (Some(true)) oder hinter (Some(false)) der Platte `a`?
+        let before = |a: &Part, b: &Part, through: bool| -> Option<bool> {
+            let ((lo, hi), (b0, b1)) = (range(a, a), range(a, b));
+            let tol = if through { hi - lo + 0.5 } else { 0.05 };
+            match (b0 >= hi - tol, b1 <= lo + tol) {
+                (true, false) => Some(true),
+                (false, true) => Some(false),
+                _ => None,
+            }
+        };
+        // first[k]: Platten, die vor k gemalt werden müssen
+        let mut first: Vec<Vec<usize>> = vec![vec![]; parts.len()];
+        for (i, &a) in order.iter().enumerate() {
+            for &b in &order[i + 1..] {
+                let (p, q) = (&parts[a], &parts[b]);
+                if p.at[0] >= q.at[2] || q.at[0] >= p.at[2] || p.at[1] >= q.at[3] || q.at[1] >= p.at[3] {
+                    continue;
+                }
+                let a_first = [false, true].into_iter().find_map(|k| before(p, q, k).or_else(|| before(q, p, k).map(|v| !v)));
+                match a_first {
+                    Some(true) => first[b].push(a),
+                    Some(false) => first[a].push(b),
+                    None => {}
+                }
+            }
+        }
+        let mut out = vec![];
+        while !order.is_empty() {
+            // beißt sich die Reihenfolge (Teile im Kreis), kommt die fernste zuerst
+            let k = order.iter().position(|a| first[*a].iter().all(|b| !order.contains(b))).unwrap_or(0);
+            let mut faces = std::mem::take(&mut parts[order.remove(k)].faces);
+            // eine Platte: hintere Fläche, Kanten, vordere Fläche
+            faces.sort_by_key(|f| if f.edge { 1 } else { 2 * f.top as u8 });
+            out.extend(faces);
+        }
+        out
     }
 }
 
@@ -1055,6 +1143,32 @@ fn outline(m: &mut egui::Mesh, pts: &[Pos2], s: Stroke) {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// a board with a hook at each end: both hooks are painted after the board, from the left and from the right,
+    /// and before it when you look at the back. Sorted by distance alone the far hook ends up behind the board
+    #[test]
+    fn parts_in_front_are_painted_after_the_board() {
+        let r = |w: f64, h: f64| json!([{ "x": 0, "y": 0 }, { "x": w, "y": 0 }, { "x": w, "y": h }, { "x": 0, "y": h }]);
+        // the board stands in y 0…4 and the hooks reach from its back (4) forward to -20
+        let hook = |x: f64| json!({ "name": "hook", "pts": r(24.0, 20.0), "at": { "o": [x, 4, 10], "u": [0, -1, 0], "v": [0, 0, 1], "n": [-1, 0, 0] } });
+        let ps = json!([{ "name": "board", "pts": r(300.0, 60.0), "at": { "o": [0, 4, 0], "u": [1, 0, 0], "v": [0, 0, 1], "n": [0, -1, 0] } }, hook(10.0), hook(286.0)]);
+        let sc = Scene3::new(&ps, 4.0, 0.0);
+        let turns = |yaw: f64| {
+            let all = sc.project_parts(yaw, 0.4, 1.0, 100.0, 100.0);
+            assert_eq!(all.len(), sc.faces.len());
+            let mut seen: Vec<usize> = all.iter().map(|f| f.panel).collect();
+            seen.dedup();
+            assert_eq!(seen.len(), 3, "{yaw}: each part in one go, {seen:?}");
+            // the last face of a part is the one you see
+            assert!(all.iter().rfind(|f| f.panel == 0).is_some_and(|f| f.top && !f.edge));
+            seen
+        };
+        assert_eq!((turns(-0.6)[0], turns(0.6)[0]), (0, 0));
+        assert_eq!(turns(std::f64::consts::PI)[2], 0);
+        let by_distance = sc.project(-0.6, 0.4, 1.0, 100.0, 100.0);
+        let board = by_distance.iter().rposition(|f| f.panel == 0 && !f.edge).unwrap();
+        assert!(by_distance[..board].iter().any(|f| f.panel != 0));
+    }
 
     /// the organizer in steps is painted row by row from the back: a divider never over the wall in front of it
     #[test]

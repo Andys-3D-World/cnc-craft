@@ -21,6 +21,11 @@ pub enum View {
     /// die fertige Kiste
     Solid,
 }
+/// gesteckte Teile aus kit.rs: im Bild Teil für Teil gemalt
+const KITS: [&str; 7] = ["phoneStand", "perpCal", "lamp", "gameBoard", "coatRack", "tray", "gardenHouse"];
+/// hier bringt die Auswahl eigene Maße mit (Schlüsselbrett 240 breit, Garderobe 600): zuerst nur sie laden,
+/// sonst zeigen beide Bilder dieselben Maße
+const TEMPLATES: [&str; 2] = ["coatRack", "gardenHouse"];
 struct Job {
     gen: &'static str,
     /// Feld in den gespeicherten Werten (mit Punkt: eine Ebene tiefer)
@@ -53,6 +58,12 @@ fn job(id: &str) -> Option<Job> {
         "wg-spar" => j("wingRibs", "spar", r#"{"root":90,"tip":90,"te":3,"holes":"none","numbers":false,"stripH":3}"#, View::Part(0)),
         "wg-holes" => j("wingRibs", "holes", r#"{"root":140,"tip":140,"te":3,"numbers":false}"#, View::Part(0)),
         "pg-grid" => j("pegWall", "grid", r#"{"w":170,"h":170,"hooks":0,"shelves":0,"racks":0}"#, View::Part(0)),
+        "lmp-kind" => j("lamp", "kind", r#"{"pattern":"window"}"#, View::Solid),
+        "gmb-game" => j("gameBoard", "game", r#"{"size":260,"men":false}"#, View::Part(0)),
+        "crk-kind" => j("coatRack", "kind", r#"{"hooks":4}"#, View::Solid),
+        "wtr-shape" => j("tray", "shape", r#"{"w":200,"d":140,"layers":1}"#, View::Solid),
+        "wtr-grip" => j("tray", "grip", r#"{"w":200,"d":140,"layers":1}"#, View::Part(1)),
+        "gdh-kind" => j("gardenHouse", "kind", "{}", View::Solid),
         "pcal-kind" => j("perpCal", "kind", "{}", View::Solid),
         "osg-style" => j("oneSign", "style", r#"{"text":"ABC","h":70,"size":110,"bar":10,"side":8,"holes":"0"}"#, View::Part(0)),
         "gtf-pattern" => j("gateFill", "pattern", r#"{"w":420,"h":420,"rim":22,"bar":13,"gap":42,"hole":0}"#, View::Part(0)),
@@ -167,9 +178,11 @@ fn flat_svg(out: &Out, view: View) -> String {
     s
 }
 /// Kiste von schräg oben
-fn solid_svg(panels: &Value, t: f64, cam: box3d::Cam) -> String {
+fn solid_svg(gen: &str, panels: &Value, t: f64, cam: box3d::Cam) -> String {
     let mut s = String::new();
-    for f in box3d::Scene3::new(panels, t, 0.0).project(cam.yaw, cam.elev, 1.12, 100.0, 100.0) {
+    let sc = box3d::Scene3::new(panels, t, 0.0);
+    let faces = if KITS.contains(&gen) { sc.project_parts(cam.yaw, cam.elev, 1.12, 100.0, 100.0) } else { sc.project(cam.yaw, cam.elev, 1.12, 100.0, 100.0) };
+    for f in faces {
         let mut d = String::new();
         for r in &f.rings {
             path(&mut d, r.iter().copied(), true);
@@ -193,6 +206,9 @@ fn picture(g: Option<&mut Box<dyn super::Generator>>, c: &Ctx, j: &Job, value: &
     // die Zahnräder haben ihr eigenes Fenster
     let Some(g) = g else { return to_image(&flat_svg(&crate::gearwin::sample(j.field, value), j.view)) };
     g.reset();
+    if TEMPLATES.contains(&j.gen) {
+        g.load(&serde_json::json!({ j.field: value }).to_string());
+    }
     let mut v: Value = serde_json::from_str(&g.save()).ok()?;
     if let (Some(o), Ok(Value::Object(b))) = (v.as_object_mut(), serde_json::from_str(j.base)) {
         o.extend(b);
@@ -204,7 +220,7 @@ fn picture(g: Option<&mut Box<dyn super::Generator>>, c: &Ctx, j: &Job, value: &
     g.load(&v.to_string());
     let body = if j.view == View::Solid {
         let (ps, t) = g.panels3d(c)?;
-        solid_svg(&ps, t, g.cam3d())
+        solid_svg(j.gen, &ps, t, g.cam3d())
     } else {
         flat_svg(&g.build(c), j.view)
     };
@@ -230,6 +246,9 @@ pub fn shot(key: &str, json: &str, view: View, aspect: f32, px: u32) -> Option<C
         let c = Ctx { tx: &tx, bed, mode: "laser", tool_d: None };
         let mut g = super::all().into_iter().find(|g| g.key() == key)?;
         g.reset();
+        if TEMPLATES.contains(&key) {
+            g.load(json);
+        }
         let mut v: Value = serde_json::from_str(&g.save()).ok()?;
         if let (Some(o), Ok(Value::Object(b))) = (v.as_object_mut(), serde_json::from_str(json)) {
             o.extend(b);
@@ -237,7 +256,7 @@ pub fn shot(key: &str, json: &str, view: View, aspect: f32, px: u32) -> Option<C
         g.load(&v.to_string());
         if view == View::Solid {
             let (ps, t) = g.panels3d(&c)?;
-            solid_svg(&ps, t, g.cam3d())
+            solid_svg(key, &ps, t, g.cam3d())
         } else {
             let mut out = g.build(&c);
             if key == "layerOrnament" {

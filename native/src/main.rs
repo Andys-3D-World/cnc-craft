@@ -602,6 +602,16 @@ mod phonestand;
 mod letterstencil;
 #[path = "../../core/src/percal.rs"]
 mod percal;
+#[path = "../../core/src/lamp.rs"]
+mod lamp;
+#[path = "../../core/src/gameboard.rs"]
+mod gameboard;
+#[path = "../../core/src/coatrack.rs"]
+mod coatrack;
+#[path = "../../core/src/tray.rs"]
+mod tray;
+#[path = "../../core/src/gardenhouse.rs"]
+mod gardenhouse;
 #[path = "../../core/src/ledsign.rs"]
 mod ledsign;
 #[path = "../../core/src/tubecut.rs"]

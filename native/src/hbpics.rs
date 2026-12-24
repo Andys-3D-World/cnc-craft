@@ -358,6 +358,47 @@ static PICS: &[(&str, Pic)] = &[
         ]),
     ),
     (
+        "lamp",
+        Pic::Gens(3, 1.0, &[
+            c("lamp", "{}", Solid, "lmp.kind.table"),
+            c("lamp", r#"{"kind":"hang","pattern":"honeycomb","sides":8,"h":140}"#, Solid, "lmp.kind.hang"),
+            c("lamp", r#"{"pattern":"window","sides":4,"h":160}"#, Solid, "box.pat.window"),
+        ]),
+    ),
+    (
+        "gameboard",
+        Pic::Gens(4, 1.0, &[
+            c("gameBoard", "{}", Part(0), "gmb.game.mill"),
+            c("gameBoard", r#"{"game":"draughts","text":"Familie Berg"}"#, Part(0), "gmb.game.draughts"),
+            c("gameBoard", r#"{"game":"solitaire","radius":140}"#, Solid, "gmb.pic.round"),
+            c("gameBoard", r#"{"game":"ttt","size":180}"#, Solid, "gmb.game.ttt"),
+        ]),
+    ),
+    (
+        "coatrack",
+        Pic::Gens(3, 0.8, &[
+            c("coatRack", r#"{"text":"Zuhause"}"#, Solid, "crk.kind.keys"),
+            c("coatRack", r#"{"kind":"coat","text":"Garderobe"}"#, Solid, "crk.kind.coat"),
+            c("coatRack", r#"{"kind":"coat","h":340,"shelf":180,"text":"Garderobe"}"#, Solid, "crk.pic.shelf"),
+        ]),
+    ),
+    (
+        "tray",
+        Pic::Gens(3, 0.8, &[
+            c("tray", r#"{"text":"Kaffee"}"#, Solid, "wtr.shape.rect"),
+            c("tray", r#"{"shape":"oval","grip":"ears","cols":3}"#, Solid, "wtr.shape.oval"),
+            c("tray", r#"{"shape":"round","w":220,"grip":"none"}"#, Solid, "wtr.shape.round"),
+        ]),
+    ),
+    (
+        "gardenhouse",
+        Pic::Gens(3, 1.0, &[
+            c("gardenHouse", r#"{"text":"Villa Biene"}"#, Solid, "gdh.kind.insect"),
+            c("gardenHouse", r#"{"kind":"feeder"}"#, Solid, "gdh.kind.feeder"),
+            c("gardenHouse", r#"{"w":300,"h":260,"cols":3,"rows":3}"#, Solid, "gdh.pic.big"),
+        ]),
+    ),
+    (
         "perpcal",
         Pic::Gens(2, 1.0, &[
             c("perpCal", r#"{"text":"Familie Berg"}"#, Solid, "pcal.kind.cubes"),
