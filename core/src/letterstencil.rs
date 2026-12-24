@@ -1,9 +1,10 @@
 //! SCHRIFTSCHABLONE: Platte, aus der die Buchstaben herausfallen, zum Sprühen, Malen oder Spachteln. Was mitten im Buchstaben
 //! stehen bleiben muss (O, A, 8), hängt an Stegen: senkrecht vom breitesten Stück seiner Kante zum nächsten Material.
 //! Auf Wunsch eine Platte je Zeichen, alle gleich hoch und mit Kerben zum Aneinanderlegen.
-use crate::flatkit::{area_of, circle, cut, moved, round_rect, span, thinnest, union, XY};
+use crate::flatkit::{area_of, circle, cut, moved, round_rect, span, thinnest, tidy, union, XY};
 use crate::onesign::link;
 use crate::polyclip::Multi;
+use crate::polyoffset::{offset_polygon, simplify_polygon};
 
 pub const HOLES: [&str; 3] = ["0", "2", "4"];
 
@@ -91,6 +92,46 @@ pub fn hold(area: Multi, width: f64, both: bool, high: f64) -> Result<(Multi, us
     let loose = area.len().saturating_sub(1);
     Ok((area, stays.len(), loose))
 }
+/// Fläche um `d` größer (oder kleiner). Vorher und nachher ohne winzige Schritte, daran scheitert sonst die Rechnung mit Flächen
+pub fn wider(m: &Multi, d: f64) -> Result<Multi, String> {
+    let mut out: Multi = vec![];
+    for p in m {
+        let rings = |r: &[XY], d: f64| -> Vec<Multi> {
+            let r = simplify_polygon(&tidy(r[..r.len().saturating_sub(1)].to_vec()), 0.01);
+            offset_polygon(&r, d, 0.01).into_iter().map(|q| simplify_polygon(&tidy(q), 0.005)).filter(|q| q.len() > 2).map(area_of).collect()
+        };
+        let mut body: Multi = vec![];
+        for q in rings(&p[0], d) {
+            body = if body.is_empty() { q } else { union(body, &[q])? };
+        }
+        for h in &p[1..] {
+            for q in rings(h, -d) {
+                body = cut(body, &[q])?;
+            }
+        }
+        out = if out.is_empty() { body } else if body.is_empty() { out } else { union(out, &[body])? };
+    }
+    Ok(out)
+}
+/// Ist irgendwo ein Steg schmaler als `min`? Dann ungefähr seine Breite. Dafür wird das Material rundum schmaler gemacht: An einem
+/// Steg wachsen dabei zwei Öffnungen zusammen, eine Spitze (im M) wird nur kürzer und zählt nicht
+pub fn web(area: &Multi, min: f64) -> Option<f64> {
+    let kind = |m: &Multi| (m.len(), m.iter().map(Vec::len).sum::<usize>());
+    let fine = |w: f64| wider(area, -w / 2.0).is_ok_and(|m| kind(&m) == kind(area));
+    if fine(min - 0.1) {
+        return None;
+    }
+    let (mut lo, mut hi) = (0.0, min);
+    for _ in 0..6 {
+        let w = (lo + hi) / 2.0;
+        if fine(w) {
+            lo = w;
+        } else {
+            hi = w;
+        }
+    }
+    Some((lo + hi) / 2.0)
+}
 fn size(p: &Vec<Vec<XY>>) -> f64 {
     crate::flatkit::material(&vec![p.clone()])
 }
@@ -136,6 +177,23 @@ mod tests {
             assert_eq!((s.area.len(), s.loose), (1, 0));
             assert!(s.thin.unwrap().0 > defaults().link - 0.2, "{both}: {:?}", s.thin);
         }
+    }
+    /// Öffnungen 1,5 mm auseinander sind ein Steg, die Spitze zwischen den Strichen eines steilen M ist keiner
+    #[test]
+    fn a_pointed_end_is_no_web() {
+        let board = rect(-20.0, -20.0, 60.0, 60.0);
+        let two = cut(board.clone(), &[rect(0.0, 0.0, 10.0, 30.0), rect(11.5, 0.0, 25.0, 30.0)]).unwrap();
+        let w = web(&two, 4.0).unwrap();
+        assert!((w - 1.5).abs() < 0.05, "{w}");
+        assert_eq!(web(&two, 1.5), None);
+        // Strich senkrecht, daneben einer mit 12° Neigung, oben zusammen
+        let m = area_of(vec![[0.0, 0.0], [8.0, 0.0], [8.0, 36.0], [15.7, 0.0], [23.0, 0.0], [14.0, 42.0], [0.0, 42.0]]);
+        let m = cut(board, &[m]).unwrap();
+        assert!(crate::flatkit::thinnest(&m).unwrap().0 < 1.0);
+        assert_eq!(web(&m, 4.0), None);
+        // gleicher Abstand zum Rand der Platte
+        let edge = cut(rect(0.0, 0.0, 50.0, 50.0), &[rect(2.0, 10.0, 20.0, 40.0)]).unwrap();
+        assert!((web(&edge, 3.0).unwrap() - 2.0).abs() < 0.05);
     }
     #[test]
     fn plates_of_single_letters_line_up() {

@@ -84,6 +84,10 @@ pub mod bit_holder;
 pub mod dice_tower;
 pub mod place_card;
 pub mod wind_spinner;
+pub mod money_box;
+pub mod headphone_stand;
+pub mod medal_hanger;
+pub mod napkin_holder;
 pub mod gate_fill;
 pub mod tube_cut;
 pub mod ring_art;
@@ -486,6 +490,10 @@ pub fn all() -> Vec<Box<dyn Generator>> {
         Box::new(dice_tower::DiceTower::default()),
         Box::new(place_card::PlaceCard::default()),
         Box::new(wind_spinner::WindSpinner::default()),
+        Box::new(money_box::MoneyBox::default()),
+        Box::new(headphone_stand::HeadphoneStand::default()),
+        Box::new(medal_hanger::MedalHanger::default()),
+        Box::new(napkin_holder::NapkinHolder::default()),
         Box::new(gate_fill::GateFill::default()),
         Box::new(metal_part::MetalPart::default()),
         Box::new(tube_cut::TubeCut::default()),

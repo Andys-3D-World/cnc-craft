@@ -655,6 +655,16 @@ mod dicetower;
 mod placecard;
 #[path = "../../core/src/windspin.rs"]
 mod windspin;
+#[path = "../../core/src/moneybox.rs"]
+mod moneybox;
+#[path = "../../core/src/napkin.rs"]
+mod napkin;
+#[path = "../../core/src/headstand.rs"]
+mod headstand;
+#[path = "../../core/src/medalrack.rs"]
+mod medalrack;
+#[path = "../../core/src/sportshapes.rs"]
+mod sportshapes;
 #[path = "../../core/src/ledsign.rs"]
 mod ledsign;
 #[path = "../../core/src/tubecut.rs"]

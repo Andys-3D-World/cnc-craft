@@ -140,11 +140,30 @@ impl Words {
     }
     /// der eigene Text, so groß wie möglich mittig in das Feld x0, y0, x1, y1; auch Schriften nur aus Strichen
     pub fn fit(&self, tx: &Texts, b: [f64; 4], warn: &mut Vec<String>) -> (Multi, Vec<ScoreLine>) {
+        self.fit_wide(tx, b, &|_| 0.0, warn)
+    }
+    /// … `gap` = zusätzlicher Abstand der Zeichen bei dieser Schrifthöhe, für durchgeschnittene Schrift
+    pub fn fit_wide(&self, tx: &Texts, b: [f64; 4], gap: &dyn Fn(f64) -> f64, warn: &mut Vec<String>) -> (Multi, Vec<ScoreLine>) {
+        const H: f64 = 40.0;
         let (w, h) = (b[2] - b[0], b[3] - b[1]);
         if self.text.trim().is_empty() || w <= 1.0 || h <= 1.0 {
             return Default::default();
         }
-        let t = super::orn::trace_at(tx, self.text.trim(), &self.font, self.bold, 130.0, 40.0, warn);
+        let trace = |more: f64, warn: &mut Vec<String>| super::orn::trace_wide(tx, self.text.trim(), &self.font, self.bold, 130.0, [H, more], warn);
+        let scale = |t: &crate::ornament::OrnamentText| {
+            let s = t.area.iter().flatten().flatten().chain(t.lines.iter().flat_map(|l| &l.pts)).fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, q| [b[0].min(q[0]), b[1].min(q[1]), b[2].max(q[0]), b[3].max(q[1])]);
+            (w / (s[2] - s[0])).min(h / (s[3] - s[1]).max(1e-6))
+        };
+        let mut t = trace(0.0, warn);
+        // mehr Abstand macht die Schrift kleiner, dann braucht sie wieder etwas mehr
+        for _ in 0..4 {
+            let k = scale(&t);
+            let more = gap(k * H) / k;
+            if !(more > 0.0 && more < H) {
+                break;
+            }
+            t = trace(more, &mut vec![]);
+        }
         let all = || t.area.iter().flatten().flatten().chain(t.lines.iter().flat_map(|l| &l.pts));
         let s = all().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, q| [b[0].min(q[0]), b[1].min(q[1]), b[2].max(q[0]), b[3].max(q[1])]);
         if !(s[2] > s[0]) {

@@ -31,19 +31,22 @@ const GOLD: Color32 = Color32::from_rgb(0xc9, 0x9a, 0x1f);
 const ALL: &str = "mlpkd";
 
 pub const GENERATORS: &[Group] = &[
-    Group("boxes", ORANGE, "boxgen", &[Item("boxgen", "ml"), Item("shapeBox", "ml"), Item("foldBox", "l"), Item("candyHolder", "ml"), Item("divider", "ml")]),
+    Group("boxes", ORANGE, "boxgen", &[Item("boxgen", "ml"), Item("shapeBox", "ml"), Item("foldBox", "l"), Item("candyHolder", "ml"), Item("moneyBox", "ml"), Item("divider", "ml")]),
     Group(
         "holders",
         TEAL,
         "shelf",
-        &[Item("shelf", "ml"), Item("pegWall", "ml"), Item("phoneStand", "ml"), Item("penHolder", "ml"), Item("bitHolder", "ml"), Item("cableHolder", "ml"), Item("coatRack", "ml"), Item("bookEnds", "ml"), Item("wineRack", "ml")],
+        &[
+            Item("shelf", "ml"), Item("pegWall", "ml"), Item("phoneStand", "ml"), Item("headphoneStand", "ml"), Item("penHolder", "ml"), Item("bitHolder", "ml"), Item("cableHolder", "ml"), Item("coatRack", "ml"),
+            Item("medalHanger", "mlp"), Item("bookEnds", "ml"), Item("wineRack", "ml"),
+        ],
     ),
     Group(
         "home",
         GOLD,
         "lamp",
         &[
-            Item("tray", "ml"), Item("coasters", "ml"), Item("tierStand", "ml"), Item("plantStand", "ml"), Item("stool", "ml"), Item("lamp", "ml"), Item("teaLight", "ml"), Item("wallClock", "ml"),
+            Item("tray", "ml"), Item("coasters", "ml"), Item("napkinHolder", "ml"), Item("tierStand", "ml"), Item("plantStand", "ml"), Item("stool", "ml"), Item("lamp", "ml"), Item("teaLight", "ml"), Item("wallClock", "ml"),
             Item("perpCal", "ml"), Item("growthChart", "ml"), Item("frame", "ml"), Item("slatWall", "ml"),
         ],
     ),

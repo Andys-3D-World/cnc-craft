@@ -540,6 +540,38 @@ static PICS: &[(&str, Pic)] = &[
         ]),
     ),
     (
+        "moneybox",
+        Pic::Gens(3, 0.95, &[
+            c("moneyBox", "{}", Solid, "mny.body.pig"),
+            c("moneyBox", r#"{"body":"box","window":"heart","theme":"love"}"#, Solid, "mny.body.box"),
+            c("moneyBox", r#"{"body":"house","theme":"night"}"#, Solid, "mny.body.house"),
+        ]),
+    ),
+    (
+        "headphonestand",
+        Pic::Gens(3, 0.95, &[
+            c("headphoneStand", "{}", Solid, "hph.body.post"),
+            c("headphoneStand", r#"{"body":"head","theme":"love"}"#, Solid, "hph.body.head"),
+            c("headphoneStand", r#"{"kind":"wall","theme":"night"}"#, Solid, "hph.kind.wall"),
+        ]),
+    ),
+    (
+        "medalhanger",
+        Pic::Gens(3, 0.95, &[
+            c("medalHanger", "{}", Solid, "mdl.kind.bars"),
+            c("medalHanger", r#"{"kind":"plate","sport":"cup","open":true}"#, Solid, "mdl.kind.plate"),
+            c("medalHanger", r#"{"top":"arch","sport":"bike","rows":3}"#, Solid, "mdl.top.arch"),
+        ]),
+    ),
+    (
+        "napkinholder",
+        Pic::Gens(3, 0.95, &[
+            c("napkinHolder", "{}", Solid, "npk.kind.stand"),
+            c("napkinHolder", r#"{"look":"many","top":"house","theme":"christmas"}"#, Solid, "npk.look.many"),
+            c("napkinHolder", r#"{"kind":"flat","theme":"clover"}"#, Solid, "npk.kind.flat"),
+        ]),
+    ),
+    (
         "firebasket",
         Pic::Gens(3, 0.9, &[
             c("fireBasket", "{}", Solid, "fbk.flames"),

@@ -22,7 +22,7 @@ pub enum View {
     Solid,
 }
 /// gesteckte Teile aus kit.rs: im Bild Teil für Teil gemalt
-const KITS: [&str; 22] = ["bitHolder", "diceTower", "placeCard", "windSpinner", "penHolder", "cableHolder", "plantStand", "marbleRun", "tierStand", "teaLight", "bookEnds", "wineRack", "phoneStand", "perpCal", "lamp", "gameBoard", "coatRack", "tray", "gardenHouse", "coasters", "stool", "fireBasket"];
+const KITS: [&str; 26] = ["moneyBox", "headphoneStand", "medalHanger", "napkinHolder", "bitHolder", "diceTower", "placeCard", "windSpinner", "penHolder", "cableHolder", "plantStand", "marbleRun", "tierStand", "teaLight", "bookEnds", "wineRack", "phoneStand", "perpCal", "lamp", "gameBoard", "coatRack", "tray", "gardenHouse", "coasters", "stool", "fireBasket"];
 /// hier bringt die Auswahl eigene Maße mit (Schlüsselbrett 240 breit, Garderobe 600): zuerst nur sie laden,
 /// sonst zeigen beide Bilder dieselben Maße
 const TEMPLATES: [&str; 10] = ["bitHolder", "windSpinner", "coatRack", "gardenHouse", "stool", "teaLight", "wineRack", "penHolder", "cableHolder", "plantStand"];
@@ -98,6 +98,16 @@ fn job(id: &str) -> Option<Job> {
         "wsp-kind" => j("windSpinner", "kind", r#"{"size":160,"n":4,"form":"heart"}"#, View::Solid),
         "wsp-form" => j("windSpinner", "form", r#"{"kind":"bend","size":160,"n":3,"core":"same","ring":11,"link":6}"#, View::Part(0)),
         "wsp-core" => j("windSpinner", "core", r#"{"kind":"bend","size":160,"n":2,"ring":11,"link":6}"#, View::Part(0)),
+        "mny-body" => j("moneyBox", "body", r#"{"theme":"none"}"#, View::Solid),
+        "mny-win" => j("moneyBox", "window", r#"{"body":"frame","theme":"none"}"#, View::Part(0)),
+        "hph-kind" => j("headphoneStand", "kind", "{}", View::Solid),
+        "hph-body" => j("headphoneStand", "body", "{}", View::Part(0)),
+        "mdl-kind" => j("medalHanger", "kind", r#"{"w":220,"sport":"none"}"#, View::Solid),
+        "mdl-top" => j("medalHanger", "top", r#"{"w":220,"sport":"none","screw":0}"#, View::Part(0)),
+        "mdl-sport" => j("medalHanger", "sport", r#"{"kind":"plate","w":150,"head":110,"rows":1,"pitch":20,"bar":6,"screw":0}"#, View::Part(0)),
+        "npk-kind" => j("napkinHolder", "kind", r#"{"open":"s25"}"#, View::Solid),
+        "npk-top" => j("napkinHolder", "top", r#"{"look":"none"}"#, View::Part(1)),
+        "npk-look" => j("napkinHolder", "look", "{}", View::Part(1)),
         "wnr-kind" => j("wineRack", "kind", r#"{"cols":2,"rows":2}"#, View::Solid),
         "pcal-kind" => j("perpCal", "kind", "{}", View::Solid),
         "osg-style" => j("oneSign", "style", r#"{"text":"ABC","h":70,"size":110,"bar":10,"side":8,"holes":"0"}"#, View::Part(0)),
