@@ -75,3 +75,26 @@ pub fn panels(name: &str, area: &crate::polyclip::Multi, at: &serde_json::Value,
         })
         .collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn plate(w: f64, h: f64) -> (Vec<Line>, String) {
+        (vec![Line::closed(vec![[0.0, 0.0], [w, 0.0], [w, h], [0.0, h]], "outside")], String::new())
+    }
+    /// auch Teile, die größer als das Bett sind, liegen nie übereinander
+    #[test]
+    fn large_parts_never_overlap() {
+        for bed in [[300.0, 300.0], [400.0, 200.0], [1000.0, 1000.0]] {
+            let l = lay([(416.0, 320.0), (416.0, 320.0), (100.0, 50.0), (900.0, 40.0), (356.0, 348.0), (120.0, 290.0)].iter().map(|q| plate(q.0, q.1)).collect(), bed);
+            let b: Vec<[f64; 4]> = l.parts.iter().map(|p| span(&p.lines)).collect();
+            for (i, p) in b.iter().enumerate() {
+                for q in &b[..i] {
+                    assert!(p[0] >= q[2] - 1e-9 || q[0] >= p[2] - 1e-9 || p[1] >= q[3] - 1e-9 || q[1] >= p[3] - 1e-9, "{bed:?}: {p:?} {q:?}");
+                }
+            }
+            assert_eq!(l.big > 0, bed[0] < 1000.0, "{bed:?}");
+        }
+    }
+}

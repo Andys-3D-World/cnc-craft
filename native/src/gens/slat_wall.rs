@@ -171,10 +171,12 @@ pub(super) fn upright_if_needed(lines: Vec<Line>, b: [f64; 4], turn: bool) -> (V
 }
 
 /// Reihe für Reihe; was unten nicht mehr aufs Bett passt, kommt in eine neue Spalte daneben. Jede Spalte ist ein volles
-/// Bett. Zweiter Wert: Anzahl der Spalten
+/// Bett; ist ein Teil breiter als das Bett, rückt die nächste Spalte entsprechend weiter. Zweiter Wert: Anzahl der Spalten
 pub(super) fn beds_side_by_side(sizes: &[(f64, f64)], bed: XY) -> (Vec<XY>, usize) {
     let (mut at, ..) = layout_parts(sizes, bed[0], GAP);
     let (mut k, mut i, mut top) = (0, 0, 0.0);
+    // Überstand zu breiter Teile: in dieser Spalte und in allen davor
+    let (mut over, mut extra) = (0.0_f64, 0.0_f64);
     while i < at.len() {
         let y = at[i][1];
         let end = i + at[i..].iter().take_while(|q| q[1] == y).count();
@@ -182,9 +184,12 @@ pub(super) fn beds_side_by_side(sizes: &[(f64, f64)], bed: XY) -> (Vec<XY>, usiz
         if y > top && y - top + h > bed[1] + 1e-6 {
             k += 1;
             top = y;
+            extra += over;
+            over = 0.0;
         }
-        for q in &mut at[i..end] {
-            *q = [q[0] + k as f64 * (bed[0] + 4.0 * GAP), y - top];
+        for (q, s) in at[i..end].iter_mut().zip(&sizes[i..end]) {
+            over = over.max(q[0] + s.0 - bed[0]);
+            *q = [q[0] + k as f64 * (bed[0] + 4.0 * GAP) + extra, y - top];
         }
         i = end;
     }

@@ -66,6 +66,12 @@ pub mod game_board;
 pub mod coat_rack;
 pub mod wood_tray;
 pub mod garden_house;
+pub mod wall_clock;
+pub mod coaster_set;
+pub mod growth_chart;
+pub mod fire_basket;
+pub mod stool_gen;
+pub mod garden_stake;
 pub mod gate_fill;
 pub mod tube_cut;
 pub mod ring_art;
@@ -450,6 +456,12 @@ pub fn all() -> Vec<Box<dyn Generator>> {
         Box::new(coat_rack::CoatRack::default()),
         Box::new(wood_tray::WoodTray::default()),
         Box::new(garden_house::GardenHouse::default()),
+        Box::new(wall_clock::WallClock::default()),
+        Box::new(coaster_set::CoasterSet::default()),
+        Box::new(growth_chart::GrowthChart::default()),
+        Box::new(fire_basket::FireBasket::default()),
+        Box::new(stool_gen::StoolGen::default()),
+        Box::new(garden_stake::GardenStake::default()),
         Box::new(gate_fill::GateFill::default()),
         Box::new(metal_part::MetalPart::default()),
         Box::new(tube_cut::TubeCut::default()),
@@ -834,8 +846,11 @@ pub struct GenWin {
     /// „Auseinander“ 0 … 1 und Blick der 3D-Ansicht (bei jedem Öffnen zurück wie in der App)
     explode: f64,
     cam: box3d::Cam,
-    /// Material der 3D-Vorschau (Kennung wie in der Simulation, "off" = Farben des Generators; gemerkt unter `MAT_KEY`)
-    mat: String,
+    /// Material der 3D-Vorschau (Kennung wie in der Simulation, "off" = Farben des Generators): für Laser und Fräse,
+    /// dahinter für Plasma – dort ist es immer Blech (gemerkt unter `MAT_KEYS`)
+    mats: [String; 2],
+    /// Fenster ist gerade im Plasma-Modus offen
+    plasma: bool,
     /// Oberfläche des Materials als Texturen
     tiles: crate::matview::Tiles,
     /// Bild der Grafikkarte (Nummer der Ansicht) und das zuletzt hochgeladene Netz (Schlüssel, Netz)
@@ -862,7 +877,7 @@ pub struct GenWin {
 /// Schlüssel der gemerkten Kisten-Vorschau (VIEW_KEY in src-ui/gglue.rs): "2d" oder "3d"
 pub const VIEW_KEY: &str = "cnc_craft_box_view";
 /// gemerktes Material der 3D-Vorschau (Kennung aus der Materialliste oder "off")
-pub const MAT_KEY: &str = "cnc_craft_gen_mat";
+pub const MAT_KEYS: [&str; 2] = ["cnc_craft_gen_mat", "cnc_craft_gen_mat_plasma"];
 
 /// Farbe aus der Materialliste (0 … 255)
 fn rgb(c: [f64; 3]) -> Color32 {
@@ -928,7 +943,8 @@ impl GenWin {
         let view3d = saved(VIEW_KEY).as_deref() == Some("3d");
         // gemerkte Wahl, sonst das Material der Simulation, sonst Birke
         let known = |id: &String| id == "off" || crate::matview::by_id(id).is_some();
-        let mat = saved(MAT_KEY).filter(known).or_else(|| saved(crate::matview::KEY).filter(|v| v != "off").filter(known)).unwrap_or_else(|| "birch".into());
+        let mat = saved(MAT_KEYS[0]).filter(known).or_else(|| saved(crate::matview::KEY).filter(|v| v != "off").filter(known)).unwrap_or_else(|| "birch".into());
+        let mats = [mat, saved(MAT_KEYS[1]).filter(known).unwrap_or_else(|| "steel".into())];
         let last_box = saved("cnc_craft_box").and_then(|s| serde_json::from_str(&s).ok());
         GenWin {
             gens,
@@ -956,7 +972,8 @@ impl GenWin {
             open3: Vec::new(),
             look_open: false,
             open_k: Vec::new(),
-            mat,
+            mats,
+            plasma: false,
             tiles: Default::default(),
             s3: None,
             around: around::Around::default(),
@@ -1083,7 +1100,7 @@ impl GenWin {
         self.look_open = s["opened"].as_bool().unwrap_or(false);
         LOOK_SCROLL.store(s["scroll"].as_u64().unwrap_or(0) as u32, std::sync::atomic::Ordering::Relaxed);
         if let Some(m) = s["mat"].as_str() {
-            self.mat = m.into();
+            self.mats = [m.into(), m.into()];
         }
         if let Some(t) = s["turn"].as_array() {
             (self.cam.yaw, self.cam.elev) = (t[0].as_f64().unwrap_or(-0.6), t[1].as_f64().unwrap_or(0.55));
@@ -1165,7 +1182,7 @@ impl GenWin {
     /// Vorschau zur Rechnung (nur neu, wenn sich die Rechnung geändert hat)
     fn scene(&mut self, i: usize, c: &Ctx, out: &Out, solid: bool) -> look::Scene {
         // `solid`: für die 3D-Platte zählen die echten Teile, nicht das Schema-Bild
-        let now = format!("{}{}", self.key_of(i), if solid { format!("|3d{}", self.mat) } else { String::new() });
+        let now = format!("{}{}", self.key_of(i), if solid { format!("|3d{}", self.mat()) } else { String::new() });
         if let Some((k, s, sc)) = &self.scene {
             if *k == i && *s == now {
                 return sc.clone();
@@ -1181,7 +1198,7 @@ impl GenWin {
             }
             let lk = self.gens[i].look(c, out);
             // in 3D der gewählte Werkstoff (0 = Farben des Generators)
-            let lk = match (solid, crate::matview::by_id(&self.mat)) {
+            let lk = match (solid, crate::matview::by_id(self.mat())) {
                 (true, Some(m)) => lk.in_mat(rgb(m.base), rgb(m.burn), rgb(m.burn)),
                 _ => lk,
             };
@@ -1238,7 +1255,7 @@ impl GenWin {
             let (mut movable, mut apart) = (false, false);
             let mut toggle: Option<usize> = None;
             // Netz für die Grafikkarte nur neu, wenn sich Kiste, Auswahl oder Material ändern
-            let gkey = format!("{i}|{}|{:?}|{}|{:?}|{}", self.key_of(i), self.open_k, self.explode.to_bits(), sel, self.mat);
+            let gkey = format!("{i}|{}|{:?}|{}|{:?}|{}", self.key_of(i), self.open_k, self.explode.to_bits(), sel, self.mat());
             let mut gpu = self.gpu.take();
             let gid = self.gid;
             if let Some(sc) = self.scene3(i, c) {
@@ -1349,7 +1366,7 @@ impl GenWin {
     }
     /// Material der Vorschau mit Oberfläche (None = Farben des Generators)
     fn surf(&mut self, ctx: &egui::Context) -> Option<box3d::Surf> {
-        let m = crate::matview::by_id(&self.mat)?;
+        let m = crate::matview::by_id(self.mat())?;
         let tex = self.tiles.levels(ctx, &m);
         Some(box3d::Surf { id: m.id.clone(), face: rgb(m.base), cut: rgb(m.burn), area: rgb(m.burn), tex })
     }
@@ -1366,7 +1383,7 @@ impl GenWin {
         };
         let all = crate::matview::all();
         let dot_of = |id: &str| all.iter().find(|m| m.id == id).map_or(look::WOOD, |m| rgb(m.base));
-        let mut now = self.mat.clone();
+        let mut now = self.mat().to_string();
         egui::ComboBox::from_id_salt("gen-mat-box")
             .selected_text(item(&now, dot_of(&now)))
             .width(190.0)
@@ -1383,11 +1400,16 @@ impl GenWin {
             })
             .response
             .on_hover_text(tx.t("gen.mat.tip"));
-        if now != self.mat {
-            self.mat = now;
-            self.stored.retain(|(k, _)| *k != MAT_KEY);
-            self.stored.push((MAT_KEY, self.mat.clone()));
+        if now != self.mat() {
+            let k = self.plasma as usize;
+            self.stored.retain(|(key, _)| *key != MAT_KEYS[k]);
+            self.stored.push((MAT_KEYS[k], now.clone()));
+            self.mats[k] = now;
         }
+    }
+    /// Material, das im Modus des Fensters gerade gilt
+    fn mat(&self) -> &str {
+        &self.mats[self.plasma as usize]
     }
     /// „Auseinander“ unten in der Zeichenfläche
     /// `movable`: Kiste mit Deckel oder Schubladen – dann vorne der Knopf „Öffnen“ / „Schließen“
@@ -1444,6 +1466,7 @@ impl GenWin {
     }
 
     pub fn ui(&mut self, ctx: &egui::Context, c: &Ctx, layer: Option<&str>, seed: &mut u64) -> Option<Placed> {
+        self.plasma = c.mode == "plasma";
         let i = self.open?;
         self.gens[i].machine(self.no_z);
         let tx = c.tx;

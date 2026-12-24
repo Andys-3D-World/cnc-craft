@@ -399,6 +399,58 @@ static PICS: &[(&str, Pic)] = &[
         ]),
     ),
     (
+        "wallclock",
+        Pic::Gens(4, 1.0, &[
+            c("wallClock", "{}", Part(0), "clk.shape.round"),
+            c("wallClock", r#"{"shape":"wave","nums":"roman","wreath":"spring","numH":20}"#, Part(0), "clk.shape.wave"),
+            c("wallClock", r#"{"shape":"twelve","nums":"quarter","marks":"strokes","wreath":"none","minutes":false,"numH":30}"#, Part(0), "clk.shape.twelve"),
+            c("wallClock", r#"{"shape":"sun","open":true,"wreath":"none","minutes":false,"numH":24}"#, Part(0), "clk.open"),
+        ]),
+    ),
+    (
+        "coasters",
+        Pic::Gens(4, 1.0, &[
+            c("coasters", r#"{"theme":"sea"}"#, Solid, "cst.title"),
+            c("coasters", "{}", Part(0), "cst.design.motif"),
+            c("coasters", r#"{"shape":"hex","design":"names","text":"Emma"}"#, Part(0), "cst.design.names"),
+            c("coasters", r#"{"shape":"square","design":"holes","theme":"love"}"#, Part(0), "cst.design.holes"),
+        ]),
+    ),
+    (
+        "growthchart",
+        Pic::Gens(4, 1.9, &[
+            c("growthChart", r#"{"parts":1,"to":120,"text":"Emma"}"#, Part(0), "grw.top.round"),
+            c("growthChart", r#"{"parts":1,"to":120,"top":"house","theme":"sea","text":"Ben"}"#, Part(0), "grw.top.house"),
+            c("growthChart", r#"{"parts":3,"to":160,"theme":"night"}"#, Part(0), "gen.3d.p.growthPart"),
+            c("growthChart", r#"{"parts":3,"to":160,"theme":"night"}"#, Part(1), "gen.3d.p.growthPart"),
+        ]),
+    ),
+    (
+        "stool",
+        Pic::Gens(3, 0.9, &[
+            c("stool", "{}", Solid, "sto.kind.stool"),
+            c("stool", r#"{"kind":"step","motif":"night"}"#, Solid, "sto.kind.step"),
+            c("stool", r#"{"kind":"bench","motif":"clover"}"#, Solid, "sto.kind.bench"),
+        ]),
+    ),
+    (
+        "gardenstake",
+        Pic::Gens(4, 1.3, &[
+            c("gardenStake", "{}", Part(0), "gst.shape.plate"),
+            c("gardenStake", r#"{"shape":"leaf","theme":"none"}"#, Part(0), "gst.shape.leaf"),
+            c("gardenStake", r#"{"shape":"arrow","theme":"none","open":true,"two":true,"h":20,"spike":130,"sw":14}"#, Part(0), "gst.open"),
+            c("gardenStake", r#"{"kind":"figure","theme":"easter","size":110}"#, Part(1), "gst.kind.figure"),
+        ]),
+    ),
+    (
+        "firebasket",
+        Pic::Gens(3, 0.9, &[
+            c("fireBasket", "{}", Solid, "fbk.flames"),
+            c("fireBasket", r#"{"pattern":"forest","big":true}"#, Solid, "fbk.big"),
+            c("fireBasket", r#"{"w":550,"d":300,"pattern":"honeycomb","size":40}"#, Solid, "fbk.pic.long"),
+        ]),
+    ),
+    (
         "perpcal",
         Pic::Gens(2, 1.0, &[
             c("perpCal", r#"{"text":"Familie Berg"}"#, Solid, "pcal.kind.cubes"),

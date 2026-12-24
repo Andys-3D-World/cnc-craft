@@ -612,6 +612,18 @@ mod coatrack;
 mod tray;
 #[path = "../../core/src/gardenhouse.rs"]
 mod gardenhouse;
+#[path = "../../core/src/clock.rs"]
+mod clock;
+#[path = "../../core/src/coasters.rs"]
+mod coasters;
+#[path = "../../core/src/growth.rs"]
+mod growth;
+#[path = "../../core/src/firebasket.rs"]
+mod firebasket;
+#[path = "../../core/src/stool.rs"]
+mod stool;
+#[path = "../../core/src/stake.rs"]
+mod stake;
 #[path = "../../core/src/ledsign.rs"]
 mod ledsign;
 #[path = "../../core/src/tubecut.rs"]

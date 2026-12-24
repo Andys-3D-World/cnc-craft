@@ -519,6 +519,13 @@ mod tests {
                         assert!(crate::hbpics::pic(pic).is_some(), "{k}: no picture {pic}");
                     }
                 }
+                // Fenstertexte mit Zahlen darin ("{t} mm") gehören nicht auf eine Seite: dort setzt niemand etwas ein.
+                // Bei Seriennummern und QR-Code ist {n} selbst das, was man eintippt.
+                for m in want.iter().filter_map(|m| m.strip_prefix("[[").or_else(|| m.strip_prefix("{{"))) {
+                    let v = tx.t(m);
+                    let open = v.split('{').skip(1).any(|r| r.split_once('}').is_some_and(|(x, _)| !x.is_empty() && x.chars().all(|c| c.is_ascii_alphanumeric())));
+                    assert!(!open || ["qr.desc", "tip.cmd.serial"].contains(&m), "{lang} {k}: {m} has a value to fill in: {v}");
+                }
                 let full = fill_in(&tx, &body);
                 for l in full.lines() {
                     assert!(l.matches("**").count() % 2 == 0 && !l.contains("****"), "{lang} {k}: bold marks in: {l}");

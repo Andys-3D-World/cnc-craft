@@ -41,28 +41,7 @@ pub fn stencil(o: &Opts, text: &Multi, field: Option<[f64; 2]>) -> Result<Stenci
     let mut area = if text.is_empty() { body } else { cut(body, std::slice::from_ref(text))? };
     let mut out = Stencil::default();
     let high = (b[3] - b[1]).max(1.0);
-    // jedes lose Stück bekommt seine Stege; bei einer 8 gehen sie auch von Mittelstück zu Mittelstück
-    let big = area.iter().map(size).fold(0.0, f64::max);
-    let mut stays: Vec<Multi> = vec![];
-    for p in area.iter().filter(|p| size(p) < big) {
-        let piece = vec![p.clone()];
-        let mut own: Vec<Multi> = vec![];
-        for up in [true, false] {
-            if own.is_empty() || o.both {
-                own.extend(link(&area, &piece, up, o.link, high));
-            }
-        }
-        for s in own {
-            // derselbe Steg von der anderen Seite zählt nicht doppelt
-            let (a, mid) = (span(&s), |q: [f64; 4]| [(q[0] + q[2]) / 2.0, (q[1] + q[3]) / 2.0]);
-            if !stays.iter().map(span).any(|b| (mid(a)[0] - mid(b)[0]).abs() < o.link && a[1] < mid(b)[1] && a[3] > mid(b)[1]) {
-                stays.push(s);
-            }
-        }
-    }
-    out.links = stays.len();
-    area = union(area, &stays)?;
-    out.loose = area.len() - 1;
+    (area, out.links, out.loose) = hold(area, o.link, o.both, high)?;
     // Löcher und Kerben erst zum Schluss, sie liegen im Rand
     let mut holes: Vec<Multi> = vec![];
     let c = m / 2.0;
@@ -86,6 +65,31 @@ pub fn stencil(o: &Opts, text: &Multi, field: Option<[f64; 2]>) -> Result<Stenci
     out.thin = thinnest(&area);
     out.area = moved(&area, [-l, -d]);
     Ok(out)
+}
+/// Stege für alles, was sonst herausfällt: jedes lose Stück hängt oben (`both`: auch unten) am nächsten Material, bei einer 8 auch
+/// Mittelstück an Mittelstück. `high` = Höhe der Schrift, weiter wird nicht gesucht. Zurück: Fläche, Zahl der Stege, lose Stücke
+pub fn hold(area: Multi, width: f64, both: bool, high: f64) -> Result<(Multi, usize, usize), String> {
+    let big = area.iter().map(size).fold(0.0, f64::max);
+    let mut stays: Vec<Multi> = vec![];
+    for p in area.iter().filter(|p| size(p) < big) {
+        let piece = vec![p.clone()];
+        let mut own: Vec<Multi> = vec![];
+        for up in [true, false] {
+            if own.is_empty() || both {
+                own.extend(link(&area, &piece, up, width, high));
+            }
+        }
+        for s in own {
+            // derselbe Steg von der anderen Seite zählt nicht doppelt
+            let (a, mid) = (span(&s), |q: [f64; 4]| [(q[0] + q[2]) / 2.0, (q[1] + q[3]) / 2.0]);
+            if !stays.iter().map(span).any(|b| (mid(a)[0] - mid(b)[0]).abs() < width && a[1] < mid(b)[1] && a[3] > mid(b)[1]) {
+                stays.push(s);
+            }
+        }
+    }
+    let area = union(area, &stays)?;
+    let loose = area.len().saturating_sub(1);
+    Ok((area, stays.len(), loose))
 }
 fn size(p: &Vec<Vec<XY>>) -> f64 {
     crate::flatkit::material(&vec![p.clone()])

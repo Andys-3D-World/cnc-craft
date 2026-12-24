@@ -61,6 +61,12 @@ pub const ICONS: &[(&str, &str)] = &[
     ("coatRack", r#"<rect x="2.500" y="4" width="19" height="6" rx="1.500"/><path d="M6.500 10v5a2 2 0 0 0 4 0M14.500 10v5a2 2 0 0 0 4 0"/>"#),
     ("tray", r#"<rect x="2.500" y="6" width="19" height="12" rx="3"/><rect x="7" y="8.500" width="10" height="7" rx="1.500"/><path d="M4.800 10.500v3M19.200 10.500v3"/>"#),
     ("gardenHouse", r#"<path d="M2.500 11L12 3l9.500 8M5 9.500V21h14V9.500"/><path d="M5 15h14M12 9.500V21"/><circle cx="8.500" cy="12.300" r=".8"/><circle cx="15.500" cy="12.300" r=".8"/><circle cx="8.500" cy="18" r=".8"/><circle cx="15.500" cy="18" r=".8"/>"#),
+    ("wallClock", r#"<circle cx="12" cy="12" r="9.500"/><path d="M12 6.500V12l3.500 2.500"/><path d="M12 3.800v1M12 19.200v1M3.800 12h1M19.200 12h1"/>"#),
+    ("coasters", r#"<ellipse cx="12" cy="8" rx="7" ry="2.800"/><path d="M5 8v2.500c0 1.500 3.100 2.800 7 2.800s7-1.300 7-2.800V8M5 11.500V14c0 1.500 3.100 2.800 7 2.800s7-1.300 7-2.800v-2.500"/><path d="M3 9v10h18V9"/>"#),
+    ("growthChart", r#"<path d="M7 21.500V7a5 5 0 0 1 10 0v14.500z"/><path d="M7 19h4M7 16h2.500M7 13h4M7 10h2.500"/><circle cx="14" cy="14.500" r="1.200"/>"#),
+    ("fireBasket", r#"<path d="M3 12h18l-2 6H5zM6 18l-1.500 3.500M18 18l1.500 3.500"/><path d="M12 2.500c.5 2.500 3.500 3.500 3.500 6.500 0 1.200-.4 2.200-1.200 3H9.700C8.900 11.200 8.500 10.300 8.500 9.200c0-1.500.9-2.200 1.700-3 .3 1 .8 1.400 1.300 1.500.5-1.700.2-3.200.5-5.200z"/>"#),
+    ("stool", r#"<path d="M2.500 6h19v3h-19zM5 9l-1.500 12h3.200L8 15h8l1.300 6h3.200L19 9"/><path d="M8.500 12h7"/>"#),
+    ("gardenStake", r#"<rect x="3.500" y="7.500" width="17" height="7" rx="2"/><path d="M10.800 14.500V19l1.200 3 1.200-3v-4.500M7 11h10"/><path d="M12 7.500c-2.500-1-2.500-4-2.500-5 1.500.3 2.500 1.300 2.500 2.800 0-1.500 1-2.500 2.500-2.800 0 1 0 4-2.500 5z"/>"#),
     ("tubeCut", r#"<circle cx="6" cy="12" r="4.500"/><circle cx="6" cy="12" r="2.500"/><path d="M8.800 8.500H19.500M8.800 15.500H19.500"/><ellipse cx="19.500" cy="12" rx="1.800" ry="3.500"/>"#),
     ("ledSign", r#"<path d="M6 17v-7a6 6 0 0 1 12 0v7"/><rect x="3" y="17" width="18" height="4" rx="1"/><path d="M9.500 13.500V9.500l2.500 2.500 2.500-2.500v4"/>"#),
     ("oneSign", r#"<path d="M2.500 4h19M2.500 20h19M4.500 4l2 16 2.500-11 2.500 11 2-16"/><path d="M16 20V4h2.500a3.500 3.500 0 0 1 0 8H16"/>"#),
@@ -304,7 +310,7 @@ mod tests {
 
     #[test]
     fn table_is_complete_and_unique() {
-        assert_eq!(ICONS.len(), 266);
+        assert_eq!(ICONS.len(), 272);
         let mut names: Vec<&str> = ICONS.iter().map(|i| i.0).collect();
         names.sort();
         names.dedup();
@@ -314,6 +320,6 @@ mod tests {
         for (n, v) in ICONS {
             assert!(!v.is_empty() && v.starts_with('<') && v.ends_with('>'), "{n}");
         }
-        assert_eq!(all().as_object().unwrap().len(), 266);
+        assert_eq!(all().as_object().unwrap().len(), 272);
     }
 }

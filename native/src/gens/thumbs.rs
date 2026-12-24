@@ -22,10 +22,10 @@ pub enum View {
     Solid,
 }
 /// gesteckte Teile aus kit.rs: im Bild Teil für Teil gemalt
-const KITS: [&str; 7] = ["phoneStand", "perpCal", "lamp", "gameBoard", "coatRack", "tray", "gardenHouse"];
+const KITS: [&str; 10] = ["phoneStand", "perpCal", "lamp", "gameBoard", "coatRack", "tray", "gardenHouse", "coasters", "stool", "fireBasket"];
 /// hier bringt die Auswahl eigene Maße mit (Schlüsselbrett 240 breit, Garderobe 600): zuerst nur sie laden,
 /// sonst zeigen beide Bilder dieselben Maße
-const TEMPLATES: [&str; 2] = ["coatRack", "gardenHouse"];
+const TEMPLATES: [&str; 3] = ["coatRack", "gardenHouse", "stool"];
 struct Job {
     gen: &'static str,
     /// Feld in den gespeicherten Werten (mit Punkt: eine Ebene tiefer)
@@ -64,6 +64,16 @@ fn job(id: &str) -> Option<Job> {
         "wtr-shape" => j("tray", "shape", r#"{"w":200,"d":140,"layers":1}"#, View::Solid),
         "wtr-grip" => j("tray", "grip", r#"{"w":200,"d":140,"layers":1}"#, View::Part(1)),
         "gdh-kind" => j("gardenHouse", "kind", "{}", View::Solid),
+        "clk-shape" => j("wallClock", "shape", r#"{"nums":"none","wreath":"none","minutes":false,"marks":"strokes"}"#, View::Part(0)),
+        "clk-nums" => j("wallClock", "nums", r#"{"wreath":"none","minutes":false,"numH":38}"#, View::Part(0)),
+        "clk-marks" => j("wallClock", "marks", r#"{"nums":"none","wreath":"none"}"#, View::Part(0)),
+        "clk-wreath" => j("wallClock", "wreath", r#"{"nums":"none","minutes":false,"movement":20,"layers":0}"#, View::Part(0)),
+        "cst-shape" => j("coasters", "shape", r#"{"design":"plain"}"#, View::Part(0)),
+        "cst-design" => j("coasters", "design", r#"{"theme":"love","text":"Emma","hole":18}"#, View::Part(0)),
+        "grw-top" => j("growthChart", "top", r#"{"parts":1,"from":60,"to":85,"text":"","theme":"none"}"#, View::Part(0)),
+        "sto-kind" => j("stool", "kind", "{}", View::Solid),
+        "gst-kind" => j("gardenStake", "kind", r#"{"names":"Emma","size":50,"theme":"summer"}"#, View::Part(0)),
+        "gst-shape" => j("gardenStake", "shape", r#"{"names":"Emma","theme":"none","spike":30}"#, View::Part(0)),
         "pcal-kind" => j("perpCal", "kind", "{}", View::Solid),
         "osg-style" => j("oneSign", "style", r#"{"text":"ABC","h":70,"size":110,"bar":10,"side":8,"holes":"0"}"#, View::Part(0)),
         "gtf-pattern" => j("gateFill", "pattern", r#"{"w":420,"h":420,"rim":22,"bar":13,"gap":42,"hole":0}"#, View::Part(0)),
