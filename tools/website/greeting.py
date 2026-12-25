@@ -302,7 +302,7 @@ def banner_svg(lang, name, year):
     esc = lambda s: s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
     head, sub = map(esc, text(lang, name, year))
     grid = "".join(f"M{x} 0V150" for x in range(30, 800, 30)) + "".join(f"M0 {y}H800" for y in range(30, 150, 30))
-    return f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 150" width="800" height="150" role="img" aria-label="{head} {sub}">
+    return f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -12 800 162" width="800" height="162" role="img" aria-label="{head} {sub}">
 <style>{STYLE}.t{{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}}</style>
 <defs><radialGradient id="g" cx=".75" cy="0" r=".9"><stop offset="0" stop-color="#2a1f5c"/><stop offset="1" stop-color="#111019"/></radialGradient>
 <clipPath id="c"><rect x="1" y="1" width="798" height="148" rx="14"/></clipPath></defs>
