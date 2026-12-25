@@ -19,11 +19,13 @@ NAMES = {
     "box": ("15-kisten-3d", "15-boxes-3d"), "standee": ("16-aufsteller", "16-standing-decoration"), "manual": ("17-handbuch", "17-manual"),
 }
 # cut-outs for "New in …": scene, name (with -de/-en if there is text in it), x, y, width in the raw picture
-CUTS = [("simulation", "sim-mill", 0, 215, 2070, False), ("cabinet", "cabinet", 1015, 135, 1800, True), ("standee", "standee", 1015, 135, 1800, True),
-        ("manual", "manual", 505, 325, 1870, True), ("warp", "warp", 805, 322, 1270, True), ("nodes", "nodes", 680, 690, 1290, True), ("beds", "beds", 100, 380, 1990, True)]
+CUTS = [("picker", "picker", 140, 300, 1955, True), ("marble", "marble", 990, 235, 1760, True), ("section", "section", 40, 285, 2020, True),
+        ("simulation", "sim-mill", 0, 245, 2040, False), ("touch", "touch", 878, 486, 2002, True), ("beds", "beds", 100, 380, 1990, True)]
 # 3D view of the generator windows: x, y, width (same shape as the website shows them, 640 x 420)
-STAGE = (1081, 240, 1660)
-STAGES = {"gear": (1081, 285, 1660), "shapebox": (1131, 246, 1560)}  # other window heights
+STAGE = (1040, 325, 1660)
+LOW = (1130, 325, 1480)  # the bar "Pull apart" lies in the picture there: a smaller cut-out above it
+STAGES = {n: LOW for n in "birdhouse candyholder dicetower firebasket gameboard gardenhouse lamp mandala marblerun moneybox shapebox wallclock winerack".split()}
+STAGES |= {"foldbox": (1080, 335, 1560), "windspinner": (1145, 320, 1450)}
 OG = {
     "en": ("Laser · CNC · Plasma", "Design, CAM & machine control<br>in one free app", ["Free & open source", "macOS · Windows · Linux"]),
     "de": ("Laser · CNC · Plasma", "Design, CAM & Steuerung<br>in einem kostenlosen Programm", ["Kostenlos & Open Source", "macOS · Windows · Linux"]),

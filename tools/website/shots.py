@@ -96,6 +96,10 @@ def scenes(lang):
         "manual": (mill + [NONE, {"manual": "boxkit"}], {}),
         "warp": ([mode("mill"), {"tool": "add_shapes", "args": {"shapes": [{"type": "text", "text": name, "x": 60, "y": 120, "height": 45, "bold": True}]}},
                   {"open": "warp", "set": {"kind": "arc", "angle": 150}}], {"CNC_NATIVE_SHOT_AFTER": "3"}),
+        "picker": ([mode("laser"), {"picker": "gens"}], {"CNC_NATIVE_SHOT_AFTER": "9"}),
+        "marble": ([mode("laser"), {"open": "marbleRun", "view3d": True, "mat": "beech"}], {"CNC_NATIVE_SHOT_AFTER": "3"}),
+        "section": (sim[:3] + [{"cut": [False, 0.42]}, NONE], {"CNC_NATIVE_SHOW": "sim.iso", "CNC_NATIVE_TIME": "100%"}),
+        "touch": (sim, {"CNC_NATIVE_SHOW": "touch"}),
     }
 
 
@@ -111,14 +115,14 @@ GALLERY = {
     "foldbox": ("foldBox", {}, {"mat": "cardboard"}), "gear": ("gear", {}, {}),
     "hinge": ("hinge", {}, {}), "joint": ("joint", {}, {"mat": "oak"}), "wingribs": ("wingRibs", {"second": True, "n": 7}, {}), "scale": ("scale", {}, {"mat": "brass"}), "vent": ("vent", {}, {"mat": "stainless"}),
     "puzzle": ("puzzle", {}, {}), "qrcode": ("qrCode", {}, {"mat": "laminate"}), "keychain": ("keychain", {"text": "Mia"}, {"mat": "leather"}),
-    "phonestand": ("phoneStand", {"text": "Emma"}, {"mat": "walnut"}), "letterstencil": ("letterStencil", {}, {"mat": "acrylWhite"}), "perpcal": ("perpCal", {"text": "Familie"}, {"mat": "beech"}),
-    "lamp": ("lamp", {}, {}), "gameboard": ("gameBoard", {}, {"mat": "beech"}), "coatrack": ("coatRack", {"text": "Zuhause"}, {"mat": "oak"}), "tray": ("tray", {"text": "Kaffee"}, {"mat": "walnut"}), "gardenhouse": ("gardenHouse", {}, {}),
-    "wallclock": ("wallClock", {}, {"mat": "oak"}), "coasters": ("coasters", {"theme": "sea"}, {"mat": "walnut"}), "growthchart": ("growthChart", {}, {}), "stool": ("stool", {}, {"mat": "beech"}), "gardenstake": ("gardenStake", {}, {}), "firebasket": ("fireBasket", {}, {}),
+    "phonestand": ("phoneStand", {"text": "Emma"}, {"mat": "walnut"}), "letterstencil": ("letterStencil", {}, {"mat": "acrylWhite"}), "perpcal": ("perpCal", {"text": "2027"}, {"mat": "beech"}),
+    "lamp": ("lamp", {}, {}), "gameboard": ("gameBoard", {}, {"mat": "beech"}), "coatrack": ("coatRack", {"text": "Emma"}, {"mat": "oak"}), "tray": ("tray", {"text": "Espresso"}, {"mat": "walnut"}), "gardenhouse": ("gardenHouse", {}, {}),
+    "wallclock": ("wallClock", {}, {"mat": "oak"}), "coasters": ("coasters", {"theme": "sea"}, {"mat": "walnut"}), "growthchart": ("growthChart", {}, {}), "stool": ("stool", {}, {"mat": "beech"}), "gardenstake": ("gardenStake", {}, {}), "firebasket": ("fireBasket", {}, {"mat": "steel"}),
     "tierstand": ("tierStand", {}, {"mat": "beech"}), "tealight": ("teaLight", {}, {}), "bookends": ("bookEnds", {}, {"mat": "oak"}), "winerack": ("wineRack", {"text": "Vino"}, {"mat": "walnut"}),
-    "penholder": ("penHolder", {}, {"mat": "beech"}), "cableholder": ("cableHolder", {"text": "Schreibtisch"}, {"mat": "oak"}), "plantstand": ("plantStand", {}, {"mat": "walnut"}), "marblerun": ("marbleRun", {}, {}),
+    "penholder": ("penHolder", {}, {"mat": "beech"}), "cableholder": ("cableHolder", {"text": "Office"}, {"mat": "oak"}), "plantstand": ("plantStand", {}, {"mat": "walnut"}), "marblerun": ("marbleRun", {}, {}),
     "bitholder": ("bitHolder", {"text": "CNC"}, {"mat": "beech"}), "dicetower": ("diceTower", {}, {}), "placecard": ("placeCard", {"names": "Emma, Max, Mia, Paul", "theme": "love"}, {}), "windspinner": ("windSpinner", {"kind": "bend"}, {"mat": "stainless"}),
-    "moneybox": ("moneyBox", {"text": "Urlaub"}, {"mat": "beech"}), "headphonestand": ("headphoneStand", {"body": "head", "theme": "love"}, {"mat": "walnut"}), "medalhanger": ("medalHanger", {"text": "Marathon"}, {"mat": "oak"}), "napkinholder": ("napkinHolder", {}, {"mat": "beech"}),
-    "pegwall": ("pegWall", {}, {"mat": "beech"}), "ledsign": ("ledSign", {"text": "Hallo"}, {}), "onesign": ("oneSign", {}, {}), "gatefill": ("gateFill", {}, {}), "metalpart": ("metalPart", {}, {}), "tubecut": ("tubeCut", {}, {}), "ringart": ("ringArt", {}, {}), "soundart": ("soundArt", {"style": "circle", "h": 160, "n": 90}, {"mat": "walnut"}),
+    "moneybox": ("moneyBox", {"text": "Paris"}, {"mat": "beech"}), "headphonestand": ("headphoneStand", {"body": "head", "theme": "love"}, {"mat": "walnut"}), "medalhanger": ("medalHanger", {"text": "Marathon"}, {"mat": "oak"}), "napkinholder": ("napkinHolder", {}, {"mat": "beech"}),
+    "pegwall": ("pegWall", {}, {"mat": "beech"}), "ledsign": ("ledSign", {"text": "Hello"}, {}), "onesign": ("oneSign", {}, {}), "gatefill": ("gateFill", {}, {}), "metalpart": ("metalPart", {}, {}), "tubecut": ("tubeCut", {}, {}), "ringart": ("ringArt", {}, {}), "soundart": ("soundArt", {"style": "circle", "h": 160, "n": 90}, {"mat": "walnut"}),
     "slatwall": ("slatWall", {"pattern": "dunes", "n": 30}, {"mat": "oak"}),
     "label": ("label", {"text": "CNC 1"}, {"mat": "acrylBlack"}),
 }

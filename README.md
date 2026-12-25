@@ -19,39 +19,43 @@ Runs on macOS, Windows and Linux. Written in Rust, drawn by the graphics card, w
 - Like in a CAD program: type exact sizes while drawing, command line, snap points, sketch constraints, join, stretch,
   corner and offset tools
 - Shape library, QR codes, barcodes, serial numbers and variable text
-- Several beds per project (like build plates in a slicer), each with its own machine type
-- **Generators:** boxes with finger joints (34 types – from a cabinet with drawers and doors to a treasure chest, a
+- Several projects open at the same time, and several beds per project (like build plates in a slicer), each with its own machine type
+- **70 generators** in a window with search and pictures: boxes with finger joints (34 types – from a cabinet with drawers and doors to a treasure chest, a
   parts bin, an electronics enclosure and a bottle carrier), jigsaw puzzles, standing decorations for 14 occasions with your own names, layered
   ornaments, decoration ornaments for every season (also with two layers and a landscape), 3D slot
   ornaments, word tile ornaments, shadow boxes / light arches with LED cut-outs and stand, letter
   toppers, birth letters (name, date and birth data with own pictures), birdhouses, mandalas, one-piece names with
   symbols, gears (spur gears, racks, belt pulleys, chain sprockets – with bore and keyway), living hinges, rulers and
   clock faces, wood joints (finger joints, dovetails), slot-together shelves, slat walls, vent grilles,
-  labels, keychains and three-layer photo frames for every season – all with a 3D view in real materials, where lids,
-  doors and drawers open with a click
+  labels, keychains and three-layer photo frames for every season; plug-together things for the home such as lamps, phone and
+  headphone stands, coat racks, wine racks, trays, clocks, money boxes, plant stands and a stool; game boards, a marble run and a
+  dice tower; garden houses, wind spinners, signs, fence panels and a fire basket for plasma; tubes cut to fit, wing ribs, word
+  pictures, LED signs and more – all with a 3D view in real materials, where lids, doors and drawers open with a click
 - **Parts and your own generators:** bolt circle, front panel, belt shape, spoked wheel, pipe clamp, arched window and
   more with sliders – each is a short template you can change, save and pass on as a file
 - Bend text and logos: circle arc, arch, wave, wedge, magnifier, swirl, into a shape or along a line – can be changed again later
 - Calculate in every number field (`100/3`) and give sizes a name
 - 3D models: repair, cut in two, join or subtract bodies, or turn them into slot-together ribs, stacked layers, wall pictures or papercraft
-- Import SVG, DXF, PDF, PLT and images (trace outlines, centerlines or every colour as its own shape), 3D models as STL, 3MF, OBJ and STEP – big files
+- Import SVG, DXF, PDF, EPS, PLT, LightBurn projects (.lbrn2) and images (cut out, trace outlines, centerlines or every colour as its own shape, or draw a
+  photo with lines), 3D models as STL, 3MF, OBJ, PLY, GLB and STEP, G-code back to shapes – big files
   are read in background threads; re-import a changed drawing and keep all settings of its shapes
 - Split a large part into pieces with joints (puzzle knobs, fingers or butt joint) – router, laser and plasma
 - Mill long boards in sections and move them along on locating pins (router)
 - Material with its own dimensions and fixed clamping places (vise, stop): zero with one click, nothing moves
 - Design in 3D too, with the milled result under the drawing; simple 3D bodies from the drawing (extrude)
 - Tool magazine with places (automatic not tested yet)
-- Lathe (first stage, not tried on a real lathe yet): facing, roughing, finishing, grooves, drilling, parting off
+- Cutting plan: spread a parts list over as few sheets as possible, with grain, edge banding and leftovers
+- Lathe (first stage, not tried on a real lathe yet): facing, roughing, finishing, grooves, drilling, boring, threads, parting off
 - 3D view of the finished parts, node graph for reusable workflows
 - AI access (off by default): Claude can draw, use the generators and the node graph in the running program over MCP –
   designs only, never the machine. Switch and setup: Set up → Program
 
 **Router (CAM)**
 - Tool library like in Estlcam (end mills, ball, V-bits, chamfer, round-over bits, drills, thread mills …), sorted by material,
-  with a window of common bits and starting values, Fusion 360 tool import,
+  with a window of common bits and starting values, tool import from Fusion 360, VCarve and Aspire,
   material database with cutting data, tool wear compensation, tool coating
 - Outside / inside / on-line, pockets, adaptive clearing, finishing pass, ramp entry, holding tabs, onion skin, dogbones,
-  drilling, counterbores, chamfers, rounded edges, facing and spoilboard surfacing, V-carve & inlay, photo with a V-bit, flutes, surface patterns, raised lettering, mouldings, trochoidal contours, rest machining, thread milling
+  drilling, counterbores, chamfers, rounded edges, facing and spoilboard surfacing, V-carve & inlay, photo with a V-bit, flutes, surface patterns, T-slots and keyholes, raised lettering, mouldings, trochoidal contours, rest machining, thread milling
   (internal/external), several operations per shape
 - Two-sided milling: front, turn the workpiece over on dowel pins, back (2.5D and 3D models)
 - G-code files for GRBL, LinuxCNC, Mach3 and Mach4, in millimetres or inches; own G-code lines at the start, in between and at the end
@@ -59,12 +63,14 @@ Runs on macOS, Windows and Linux. Written in Rust, drawn by the graphics card, w
 - 3D milling from 3D models and reliefs from images or text (roughing and finishing, whole or selected faces only), automatic split into cut-outs, holes and pockets,
   face stock on both sides
 - **Rotary axis for milling** (along X or Y): engrave, contours, pockets, V-carve and drilling on round parts;
-  3D models all around (4th axis simultaneous) or from several sides (indexing)
-- Tool change with tool length measurement, re-measure during long jobs, probing in Z and X/Y (corner, edge, centre), height map, drilling cycles
+  3D models all around (4th axis simultaneous) or from several sides (indexing), twisted rods, square bars turned round
+- Tool change with tool length measurement, re-measure during long jobs, probing in Z and X/Y (corner, edge, centre), crooked sheets (the job turns along), height map, drilling cycles
   G81–G89 on GRBL, slower feed in tight curves
 
 **Laser**
-- Layers like in LightBurn (fill, line, cut, fill + line) with cut order and lead-ins, holding tabs
+- Layers like in LightBurn (fill, line, cut, fill + line) with cut order, lead-ins, cut width compensation and holding tabs; each layer can be
+  switched off
+- Frame with weak laser light while you hold a button; curved parts, where the head follows the curve in Z
 - Image engraving with 14 styles, tone curve, auto enhance and before/after preview – adjusted on the graphics card
 - Material view with 29 materials (wood, plywood, MDF, acrylic, laminate, raw and anodized aluminium, brass, steel,
   stainless, slate …), material presets incl. fibre laser, test grid,
@@ -74,6 +80,7 @@ Runs on macOS, Windows and Linux. Written in Rust, drawn by the graphics card, w
 **Plasma**
 - Kerf compensation, lead-ins, pierce points, material presets (40 A / 60 A air plasma), sheet height probing,
   torch height control (THC), lead-outs, heat spreading, pierce counter, alignment of tilted sheets
+- Test cuts, slower corners, small holes, edge start, resume in the middle of a cut, height map for wavy sheet, cutting up the scrap
 - Shortest cut order, rapids go around parts already cut, remnant sheet management (used areas are not cut again)
 
 **Plotter**
@@ -84,6 +91,7 @@ Runs on macOS, Windows and Linux. Written in Rust, drawn by the graphics card, w
 - **Live material removal:** watch the stock being milled away with cutter, collet and spindle, laser burn marks
   and cuts, plasma kerf – also on the rotary axis, where the part turns; works live during the real job too
 - Collision warnings: rapid moves into material, shank or collet touching the stock – with the G-code line
+- Section view: cut the milled part open at any place
 - G-code editor (also while a job runs), click a toolpath to jump to its line, resume a job from any line or tool change
 - Connection, jog, status and position on the same page
 
@@ -97,7 +105,8 @@ Runs on macOS, Windows and Linux. Written in Rust, drawn by the graphics card, w
 - Camera (USB webcam or IP camera): watch, photo/video, camera image under the drawing
 - Macros that calculate and can be offered after connecting, homing or a finished job; watched folder for G-code
   from other programs; jogging with buttons, gamepad or keyboard, also axes A–C
-- Phone view in the home network (position, progress, Pause, Stop) – off by default, protected by a code
+- Dry run with the tool off, job list, spindle warm-up, maintenance and running times, time lapse with the camera
+- View with large buttons for a touch screen; phone view in the home network (position, progress, Pause, Stop) – off by default, protected by a code
 
 **Setup help**
 - Network search for machines on Wi-Fi/LAN, Wi-Fi setup right from the app (incl. the board's own Wi-Fi)
@@ -110,14 +119,14 @@ Runs on macOS, Windows and Linux. Written in Rust, drawn by the graphics card, w
   inductive NPN/PNP sensors, rotary, displays and VFD wiring
 
 **Everything else**
-- Manual inside the program (F1): 95 pages with pictures in 7 languages, with a search; a “?” in the windows opens the
+- Manual inside the program (F1): 146 pages with pictures in 7 languages, with a search; a “?” in the windows opens the
   right page
 - Ask to save before closing, autosave and crash recovery, report a bug from inside the app
 - Libraries for tools, laser layers and plasma cuts with export/import, full backup and workshop sync between two computers
 - All settings are also saved to a file and survive updates; update right from the app (signed)
 - 7 languages: Deutsch, English, Français, Español, Italiano, Nederlands, Polski
 - Millimetres or inches for everything you see and type (project files stay in millimetres; saved G-code files can also be in inches)
-- Dark and light mode (☀️ / 🌙 at the top right)
+- Dark and light mode (☀️ / 🌙 at the top right), the same look on macOS, Windows and Linux, and a size of the controls that fits the screen
 
 ## Installation
 
@@ -184,7 +193,7 @@ sudo usermod -aG uucp $USER        # Arch, CachyOS, Manjaro
 | ![Shape tools](docs/screenshots/en/10-shape-tools.png) <br> **Shape tools** – booleans, dimensions, Bézier curves | ![Several beds](docs/screenshots/en/11-beds.png) <br> **Several beds** – one project, each bed with its own machine type |
 | ![Design in 3D](docs/screenshots/en/12-design-3d.png) <br> **Design in 3D** – draw on the material, with the milled result | ![Lathe](docs/screenshots/en/13-lathe.png) <br> **Lathe** (first stage, not tried on a real lathe yet) |
 | ![Node graph](docs/screenshots/en/14-node-graph.png) <br> **Node graph** – reusable workflows | ![Boxes in 3D](docs/screenshots/en/15-boxes-3d.png) <br> **Box generator** – a treasure chest, opened with a click |
-| ![Standing decoration](docs/screenshots/en/16-standing-decoration.png) <br> **Standing decorations** – 14 occasions, with your own names | ![Manual](docs/screenshots/en/17-manual.png) <br> **Manual** – 95 pages with pictures, in the program |
+| ![Standing decoration](docs/screenshots/en/16-standing-decoration.png) <br> **Standing decorations** – 14 occasions, with your own names | ![Manual](docs/screenshots/en/17-manual.png) <br> **Manual** – 146 pages with pictures, in the program |
 
 Download: [Releases](https://github.com/Andys-3D-World/cnc-craft/releases) · What changed: [CHANGELOG.md](CHANGELOG.md)
 

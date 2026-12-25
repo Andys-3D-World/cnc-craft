@@ -19,8 +19,8 @@ Läuft auf macOS, Windows und Linux. In Rust geschrieben, gezeichnet von der Gra
 - Wie im CAD-Programm: genaue Maße beim Zeichnen eintippen, Befehlszeile, Fangpunkte, Skizzen-Bedingungen, Verbinden,
   Strecken, Ecken- und Versatz-Werkzeuge
 - Formen-Bibliothek, QR-Codes, Strichcodes, Seriennummern und variabler Text
-- Mehrere Betten pro Projekt (wie Druckplatten im Slicer), jedes mit eigener Maschinenart
-- **Generatoren:** Boxen mit Fingerzinken (34 Arten – vom Schrank mit Schubladen und Türen bis zu Schatzkiste,
+- Mehrere Projekte gleichzeitig offen und mehrere Betten pro Projekt (wie Druckplatten im Slicer), jedes mit eigener Maschinenart
+- **70 Generatoren** in einem Fenster mit Suche und Bildern: Boxen mit Fingerzinken (34 Arten – vom Schrank mit Schubladen und Türen bis zu Schatzkiste,
   Sichtlagerkasten, Elektronik-Gehäuse und Flaschenträger), Puzzles, Deko-Aufsteller für 14 Anlässe mit eigenen Namen, Schicht-Anhänger,
   Deko-Anhänger für jede Jahreszeit
   (Weihnachten, Ostern, Halloween, Frühling, Sommer, Herbst, Liebe – auch zweilagig mit Landschaft),
@@ -28,22 +28,27 @@ Läuft auf macOS, Windows und Linux. In Rust geschrieben, gezeichnet von der Gra
   Geburtsbuchstaben (Name, Datum und Geburtsdaten mit eigenen Bildern), Vogelhäuser, Mandalas, Namen aus einem Stück
   mit Symbolen, Zahnräder (Stirnräder, Zahnstangen, Riemenscheiben, Kettenräder – mit Bohrung und Passfedernut),
   Flex-Scharniere, Lineale und Zifferblätter, Holzverbindungen (Fingerzinken, Schwalbenschwanz), Steckregale, Lamellen-Wände,
-  Lüftungsgitter, Schilder, Schlüsselanhänger und dreilagige Bilderrahmen für jede Jahreszeit – alle mit 3D-Ansicht in
-  echten Materialien, Deckel, Türen und Schubladen gehen per Klick auf
+  Lüftungsgitter, Schilder, Schlüsselanhänger und dreilagige Bilderrahmen für jede Jahreszeit; Dinge zum Zusammenstecken für zu
+  Hause wie Lampen, Handy- und Kopfhörerhalter, Garderoben, Weinregale, Tabletts, Uhren, Spardosen, Blumenständer und ein Hocker;
+  Spielbretter, Kugelbahn und Würfelturm; Gartenhäuser, Windspiele, Schilder, Zaunfüllungen und ein Feuerkorb für Plasma; Rohre
+  passend schneiden, Flügelrippen, Wortbilder, LED-Schilder und mehr – alle mit 3D-Ansicht in echten Materialien, Deckel, Türen
+  und Schubladen gehen per Klick auf
 - **Teile und eigene Generatoren:** Lochkreis, Frontplatte, Riemenform, Speichenrad, Rohrschelle, Bogenfenster und mehr
   mit Reglern – jedes ist eine kurze Vorlage, die du ändern, speichern und als Datei weitergeben kannst
 - Schrift und Logos biegen: Kreisbogen, Wölbung, Welle, Keil, Lupe, Strudel, in eine Form oder an eine Linie – später wieder änderbar
 - In jedem Zahlenfeld rechnen (`100/3`) und Maßen einen Namen geben
 - 3D-Modelle: reparieren, durchschneiden, Körper verbinden oder abziehen, oder daraus Steck-Rippen, gestapelte
   Schichten, Wandbilder oder Faltnetze machen
-- Import von SVG, DXF, PDF, PLT und Bildern (Umriss, Mittellinie oder jede Farbe als eigene Form nachzeichnen), 3D-Modelle als STL, 3MF, OBJ und STEP –
+- Import von SVG, DXF, PDF, EPS, PLT, LightBurn-Projekten (.lbrn2) und Bildern (freistellen, Umriss, Mittellinie oder jede Farbe als eigene Form
+  nachzeichnen, Foto als Linien), 3D-Modelle als STL, 3MF, OBJ, PLY, GLB und STEP, G-Code zurück in Formen –
   große Dateien werden im Hintergrund gelesen; geänderte Zeichnung neu einlesen, alle Einstellungen der Formen bleiben
 - Großes Teil in Stücke mit Fugen teilen (Puzzle, Finger oder stumpf) – Fräse, Laser und Plasma
 - Lange Platten in Abschnitten fräsen und an Passstiften weiterschieben (Fräse)
 - Rohteil mit eigenen Maßen und feste Spannplätze (Schraubstock, Anschlag): Nullpunkt mit einem Klick, ohne Fahrt
 - Entwurf auch in 3D, mit dem Fräsergebnis unter der Zeichnung; einfache 3D-Körper aus der Zeichnung (Extrudieren)
 - Werkzeugmagazin mit Plätzen (automatisch noch ungetestet)
-- Drehbank (erste Stufe, noch an keiner echten Drehbank getestet): Planen, Schruppen, Schlichten, Einstiche, Bohren, Abstechen
+- Zuschnittplan: eine Teileliste auf möglichst wenige Platten verteilen, mit Maserung, Kantenband und Resten
+- Drehbank (erste Stufe, noch an keiner echten Drehbank getestet): Planen, Schruppen, Schlichten, Einstiche, Bohren, Ausdrehen, Gewinde, Abstechen
 - 3D-Ansicht der fertigen Teile, Node-Graph für wiederverwendbare Abläufe
 - KI-Zugriff (ab Werk aus): Claude kann im laufenden Programm zeichnen, Generatoren und den Knoten-Editor benutzen (über MCP) –
   nur Entwürfe, nie die Maschine. Schalter und Anleitung: Einrichten → Programm
@@ -51,9 +56,9 @@ Läuft auf macOS, Windows und Linux. In Rust geschrieben, gezeichnet von der Gra
 **Fräse (CAM)**
 - Werkzeug-Bibliothek wie in Estlcam (Schaft-, Kugel-, V-, Fasen-, Abrundfräser, Bohrer, Gewindefräser …), nach Material sortiert,
   mit einem Fenster für gängige Fräser mit Startwerten, Import von
-  Fusion-360-Werkzeugen, Material-Datenbank mit Schnittdaten, Verschleiß-Ausgleich, Beschichtung
+  Werkzeugen aus Fusion 360, VCarve und Aspire, Material-Datenbank mit Schnittdaten, Verschleiß-Ausgleich, Beschichtung
 - Außen / Innen / Auf der Linie, Taschen, adaptives Räumen, Schlichtgang, Rampe, Haltestege, Zwiebelhaut, Dogbones, Bohren, Stufenbohrung, Fasen, runde Kanten,
-  Planfräsen und Opferplatte planen, V-Carve & Inlay, Foto mit V-Stichel, Flöten, Flächenmuster, erhabene Schrift, Profilleisten, trochoidale Konturen, Restmaterial, Gewindefräsen (innen/außen), mehrere
+  Planfräsen und Opferplatte planen, V-Carve & Inlay, Foto mit V-Stichel, Flöten, Flächenmuster, T-Nuten und Schlüssellöcher, erhabene Schrift, Profilleisten, trochoidale Konturen, Restmaterial, Gewindefräsen (innen/außen), mehrere
   Bearbeitungen pro Form
 - Zweiseitig fräsen: Vorderseite, Werkstück auf Passstiften wenden, Rückseite (2,5D und 3D-Modelle)
 - G-Code-Dateien für GRBL, LinuxCNC, Mach3 und Mach4, in Millimeter oder Zoll; eigene G-Code-Zeilen am Anfang, dazwischen und am Ende
@@ -61,12 +66,14 @@ Läuft auf macOS, Windows und Linux. In Rust geschrieben, gezeichnet von der Gra
 - 3D-Fräsen aus 3D-Modellen und Reliefs aus Bildern oder Text (Schruppen und Schlichten, ganz oder nur gewählte Flächen), automatisch in Ausschnitte, Löcher und Taschen zerlegen,
   Rohteil beidseitig planen
 - **Drehachse beim Fräsen** (entlang X oder Y): Gravieren, Konturen, Taschen, V-Carve und Bohren auf runden Teilen;
-  3D-Modelle rundherum (4. Achse simultan) oder von mehreren Seiten (Indexieren)
-- Werkzeugwechsel mit Längenmessung, Nachmessen bei langen Jobs, Antasten in Z und X/Y (Ecke, Kante, Mitte), Höhenkarte, Bohrzyklen G81–G89 auf GRBL,
+  3D-Modelle rundherum (4. Achse simultan) oder von mehreren Seiten (Indexieren), gedrehte Stäbe, Vierkant rund fräsen
+- Werkzeugwechsel mit Längenmessung, Nachmessen bei langen Jobs, Antasten in Z und X/Y (Ecke, Kante, Mitte), schief liegende Platten (der Job dreht sich mit), Höhenkarte, Bohrzyklen G81–G89 auf GRBL,
   langsamer in engen Kurven
 
 **Laser**
-- Ebenen wie in LightBurn (Füllen, Linie, Schneiden, Füllen + Linie) mit Schnittreihenfolge und Freischnitt, Haltestege
+- Ebenen wie in LightBurn (Füllen, Linie, Schneiden, Füllen + Linie) mit Schnittreihenfolge, Freischnitt, Schnittbreiten-Ausgleich und Haltestegen;
+  jede Ebene lässt sich abschalten
+- Rahmen mit schwachem Laserlicht, solange du den Knopf hältst; gewölbte Teile, bei denen der Kopf der Wölbung in Z folgt
 - Bildgravur mit 14 Arten, Gradationskurve, automatischem Verbessern und Vorher/Nachher-Vorschau – auf der Grafikkarte
   nachbearbeitet
 - Materialansicht mit 29 Materialien (Holz, Sperrholz, MDF, Acryl, Gravurlaminat, Alu roh und eloxiert, Messing,
@@ -77,6 +84,8 @@ Läuft auf macOS, Windows und Linux. In Rust geschrieben, gezeichnet von der Gra
 **Plasma**
 - Schnittspalt-Ausgleich, Anfahrbahnen, Einstichpunkte, Materialvorlagen (40 A / 60 A Luftplasma), Blechhöhe
   abtasten, Höhenregelung (THC), Ausfahrbahnen, Wärme verteilen, Einstichzähler, schiefe Platten ausrichten
+- Testschnitte, langsamer in Ecken, kleine Löcher, Start am Plattenrand, mitten im Schnitt fortsetzen, Höhenkarte für welliges Blech,
+  Restgitter zerteilen
 - Kürzeste Schnittreihenfolge, Eilfahrten umfahren fertige Teile, Restplatten-Verwaltung (verbrauchte Fläche wird
   nicht nochmal geschnitten)
 
@@ -89,6 +98,7 @@ Läuft auf macOS, Windows und Linux. In Rust geschrieben, gezeichnet von der Gra
   Brandspuren und Schnitte vom Laser, Schnittspalt vom Plasma; auch auf der Drehachse, wo sich das Teil dreht;
   läuft auch live beim echten Job mit
 - Kollisions-Warnungen: Eilgang ins Material, Schaft oder Spannmutter am Material – mit G-Code-Zeile
+- Schnittansicht: das gefräste Teil an jeder Stelle aufschneiden
 - G-Code-Editor (auch während der Job läuft), Bahn anklicken springt zur Zeile, Job ab beliebiger Zeile oder ab einem Werkzeugwechsel fortsetzen
 - Verbindung, manuelle Fahrt, Status und Position auf derselben Seite
 
@@ -103,7 +113,8 @@ Läuft auf macOS, Windows und Linux. In Rust geschrieben, gezeichnet von der Gra
 - Kamera (USB-Webcam oder IP-Kamera): zuschauen, Foto/Video, Kamerabild unter der Zeichnung
 - Makros, die rechnen und nach dem Verbinden, der Referenzfahrt oder einem fertigen Job angeboten werden;
   überwachter Ordner für G-Code aus anderen Programmen; Fahren mit Knöpfen, Gamepad oder Tastatur, auch Achsen A–C
-- Handy-Ansicht im Heimnetz (Position, Fortschritt, Pause, Stopp) – ab Werk aus, mit Code geschützt
+- Probefahrt ohne Werkzeug, Auftragsliste, Spindel warmlaufen lassen, Wartung und Laufzeiten, Zeitraffer mit der Kamera
+- Ansicht mit großen Knöpfen für Touch-Bildschirme; Handy-Ansicht im Heimnetz (Position, Fortschritt, Pause, Stopp) – ab Werk aus, mit Code geschützt
 
 **Einrichtungshilfe**
 - Netzwerk-Suche für Maschinen im WLAN/LAN, WLAN einrichten direkt aus der App (auch über das WLAN des Boards)
@@ -116,7 +127,7 @@ Läuft auf macOS, Windows und Linux. In Rust geschrieben, gezeichnet von der Gra
   induktiven NPN/PNP-Sensoren, Drehachse, Displays und Frequenzumrichter
 
 **Und sonst**
-- Handbuch im Programm (F1): 95 Seiten mit Bildern in 7 Sprachen, mit Suche; ein „?“ in den Fenstern öffnet die
+- Handbuch im Programm (F1): 146 Seiten mit Bildern in 7 Sprachen, mit Suche; ein „?“ in den Fenstern öffnet die
   passende Seite
 - Nachfragen vor dem Schließen, automatisches Sichern und Wiederherstellen nach Absturz, Fehler direkt aus dem
   Programm melden
@@ -125,7 +136,7 @@ Läuft auf macOS, Windows und Linux. In Rust geschrieben, gezeichnet von der Gra
 - Alle Einstellungen werden zusätzlich als Datei gesichert und überstehen Updates; Update direkt aus der App (signiert)
 - 7 Sprachen: Deutsch, English, Français, Español, Italiano, Nederlands, Polski
 - Millimeter oder Zoll für alles, was du siehst und eintippst (Projektdateien bleiben in Millimetern; gespeicherte G-Code-Dateien gehen auch in Zoll)
-- Dunkler und heller Modus (☀️ / 🌙 oben rechts)
+- Dunkler und heller Modus (☀️ / 🌙 oben rechts), gleiches Aussehen auf macOS, Windows und Linux, Größe der Bedienung passend zum Bildschirm
 
 ## Installieren
 
@@ -193,7 +204,7 @@ sudo usermod -aG uucp $USER        # Arch, CachyOS, Manjaro
 | ![Formen-Werkzeuge](docs/screenshots/10-formen.png) <br> **Formen-Werkzeuge** – Verschmelzen, Maße, Bézier-Kurven | ![Mehrere Betten](docs/screenshots/11-betten.png) <br> **Mehrere Betten** – ein Projekt, jedes Bett mit eigener Maschinenart |
 | ![Entwurf in 3D](docs/screenshots/12-entwurf-3d.png) <br> **Entwurf in 3D** – auf dem Material zeichnen, mit Fräsergebnis | ![Drehbank](docs/screenshots/13-drehbank.png) <br> **Drehbank** (erste Stufe, noch an keiner echten Drehbank getestet) |
 | ![Knoten-Editor](docs/screenshots/14-knoten.png) <br> **Knoten-Editor** – wiederverwendbare Abläufe | ![Kisten in 3D](docs/screenshots/15-kisten-3d.png) <br> **Box-Generator** – eine Schatzkiste, per Klick geöffnet |
-| ![Deko-Aufsteller](docs/screenshots/16-aufsteller.png) <br> **Deko-Aufsteller** – 14 Anlässe, mit eigenen Namen | ![Handbuch](docs/screenshots/17-handbuch.png) <br> **Handbuch** – 95 Seiten mit Bildern, im Programm |
+| ![Deko-Aufsteller](docs/screenshots/16-aufsteller.png) <br> **Deko-Aufsteller** – 14 Anlässe, mit eigenen Namen | ![Handbuch](docs/screenshots/17-handbuch.png) <br> **Handbuch** – 146 Seiten mit Bildern, im Programm |
 
 Download: [Releases](https://github.com/Andys-3D-World/cnc-craft/releases) · Was sich geändert hat: [CHANGELOG.md](CHANGELOG.md)
 
