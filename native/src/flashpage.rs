@@ -665,6 +665,15 @@ pub fn progress_text(tx: &Texts, v: &Value, pct: f64) -> (String, f64) {
     (stage, pct)
 }
 
+/// Hinweis nach dem Flashen: Startbereich zurückgesetzt, oder nicht festzustellen, was startet
+pub fn start_key(info: &Value) -> Option<&'static str> {
+    match info["start"].as_str() {
+        Some("reset") => Some("fl.start.reset"),
+        Some("unsure") => Some("fl.start.unsure"),
+        _ => None,
+    }
+}
+
 /// Einstellungen zurück aufs Board (restore_run): nur Werte, die anders sind; bei anderer Firmware nur die gemeinsamen
 pub fn run_restore(io: &Pio, backup: &Value, fw_now: &str, have: &dyn Fn(&str) -> bool) -> (u32, u32, usize) {
     io.send_and_wait("$$", 8000.0, true);
@@ -728,7 +737,8 @@ pub struct FlashPage {
     work: Option<Work>,
     stage: String,
     pct: f64,
-    result: Option<(bool, String, String)>,
+    /// (geklappt, Überschrift, was danach zu tun ist, Hinweis zum Startbereich)
+    result: Option<(bool, String, String, Option<&'static str>)>,
     ask: Option<Ask>,
     started: bool,
 }
@@ -936,6 +946,14 @@ impl App {
         self.fl.work = Some(Work::Flash(h, rx, cancel));
     }
 
+    /// `CNC_NATIVE_SHOW=setup.flashed` / `setup.flashunsure`: das Ergebnis ohne Board zeigen (nur zum Ansehen)
+    pub(crate) fn fl_look(&mut self, unsure: bool) {
+        let head = self.tx.tv("fl.success", &[("chip", "ESP32-S3".into()), ("kb", "1536".into()), ("s", "31.4".into())]);
+        self.fl.pct = 100.0;
+        self.fl.stage = self.tx.t("fl.stage.done");
+        self.fl.result = Some((true, head, self.tx.t("fl.afterHint"), Some(if unsure { "fl.start.unsure" } else { "fl.start.reset" })));
+    }
+
     /// jedes Bild: Fortschritt und Ende
     pub fn fl_poll(&mut self, ctx: &egui::Context) {
         let Some(w) = &self.fl.work else { return };
@@ -964,15 +982,20 @@ impl App {
                         };
                         let head = self.tx.tv("fl.success", &[("chip", chip), ("kb", crate::jsmath::js_num(crate::jsmath::js_round(bytes / 1024.0))), ("s", secs)]);
                         let after = self.tx.t(if f.as_ref().is_some_and(|f| has_ci(&f.version, "grblhal")) { "fl.hal.after" } else { "fl.afterHint" });
+                        // startet das Board die neue Firmware? (flash.rs, plan_start)
+                        let start = start_key(&info);
                         self.fl.pct = 100.0;
                         self.fl.stage = self.tx.t("fl.stage.done");
-                        self.fl.result = Some((true, head, after));
+                        self.fl.result = Some((true, head, after, start));
                         let name = f.map(|f| f.name).unwrap_or_default();
                         self.log(self.tx.tv("fl.successLog", &[("file", name)]));
+                        if let Some(k) = start {
+                            self.log(format!("[Flash] {}", self.tx.t(k)));
+                        }
                     }
                     Err(e) => {
                         self.fl.stage.clear();
-                        self.fl.result = Some((false, error_help(&self.tx, &e), String::new()));
+                        self.fl.result = Some((false, error_help(&self.tx, &e), String::new(), None));
                         self.log(format!("{} {e}", self.tx.t("fl.failedLog")));
                     }
                 }
@@ -1301,10 +1324,14 @@ impl App {
             ui.add_space(4.0);
             // .fl-stage: eigene Zeile, auch leer (die Seite springt nicht)
             label(ui, if self.fl.stage.is_empty() { " " } else { &self.fl.stage }, theme::font(10.4, W::Regular), MUTED);
-            if let Some((ok, head, after)) = &self.fl.result {
+            if let Some((ok, head, after, start)) = &self.fl.result {
                 // .fl-ok / .fl-err
                 ui.add_space(8.0);
                 look::box_note(ui, if *ok { Note::Ok } else { Note::Danger }, &format!("{} {head}", if *ok { "✔" } else { "✕" }));
+                if let Some(k) = start {
+                    ui.add_space(6.0);
+                    look::box_note(ui, if *k == "fl.start.unsure" { Note::Warn } else { Note::Info }, &tx.t(k));
+                }
                 if !after.is_empty() {
                     scope(ui, after);
                 }
@@ -1717,6 +1744,14 @@ mod tests {
     }
 
     #[test]
+    fn hint_about_the_firmware_that_starts() {
+        assert_eq!(start_key(&json!({"start": "reset"})), Some("fl.start.reset"));
+        assert_eq!(start_key(&json!({"start": "unsure"})), Some("fl.start.unsure"));
+        assert_eq!(start_key(&json!({"start": "ok"})), None);
+        assert_eq!(start_key(&json!({"chip": "ATmega328P"})), None, "Arduino");
+    }
+
+    #[test]
     fn texts_exist_in_every_language() {
         for (l, _) in crate::texts::LANGS {
             let tx = Texts::new(l);
@@ -1726,7 +1761,7 @@ mod tests {
                 "fl.info.offset", "fl.offsetTip", "fl.info.version", "fl.where", "m.noPorts", "m.scanTip", "fl.baudTip", "fl.usbJtag", "fl.willDisconnect",
                 "fl.backupBefore", "fl.risk", "fl.riskHw", "fl.helpTitle", "fl.help", "fl.noFile", "fl.board.accepts", "fl.type.hex", "fl.type.elf", "fl.type.zip",
                 "fl.type.merged", "fl.type.app", "fl.backupHave", "fl.backupNone", "fl.backupDone", "fl.confirm", "fl.confirmNoBackup", "fl.confirmRestore",
-                "fl.riskNeeded", "m.choosePort", "fl.stage.prepare", "fl.stage.done", "fl.stage.restore", "fl.success", "fl.successLog", "fl.failedLog",
+                "fl.riskNeeded", "m.choosePort", "fl.stage.prepare", "fl.stage.done", "fl.stage.restore", "fl.success", "fl.start.reset", "fl.start.unsure", "fl.successLog", "fl.failedLog",
                 "fl.afterHint", "fl.hal.after", "fl.bundledChosen", "fl.zipFailed", "fl.elfFailed", "fl.restored", "fl.restoreCommonOnly", "fl.hal.title",
                 "fl.hal.open", "fl.hal.afterTitle", "fl.hal.webTitle", "fl.hal.webuiFile", "fl.orig.title", "fl.orig.open", "fl.manual.title", "fl.warn.elf",
                 "fl.warn.mergedResets", "fl.chk.noBoard", "fl.chk.manual",

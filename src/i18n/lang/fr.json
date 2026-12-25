@@ -4010,6 +4010,8 @@
   "fl.success": "Flash réussi : {chip}, {kb} Ko en {s} s, vérifié (MD5).",
   "fl.afterHint": "Connectez-vous dans « Machine ». Pour une image complète : « Restaurer les réglages » (étape 4).",
   "fl.successLog": "[Flash] « {file} » flashé avec succès.",
+  "fl.start.reset": "La carte était réglée pour démarrer un autre firmware, par exemple après une mise à jour par Wi-Fi. CNC Craft a réinitialisé ce réglage pour que le nouveau démarre.",
+  "fl.start.unsure": "CNC Craft n'a pas pu déterminer quel firmware la carte démarre. Si elle indique encore l'ancienne version après le redémarrage, flashez une image complète.",
   "fl.failedLog": "[Flash] Échec :",
   "fl.err.noBoot": "Bootloader non atteint. Maintenir BOOT, appuyer sur RESET (EN), relâcher BOOT – puis « Flasher maintenant ». Arduino : débrancher/rebrancher.",
   "fl.err.cancelled": "Annulé. La carte n'a peut-être plus de firmware valide – flasher à nouveau.",

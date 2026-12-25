@@ -4105,6 +4105,8 @@
   "fl.success": "Flashed successfully: {chip}, {kb} KB in {s} s, verified (MD5).",
   "fl.afterHint": "Now connect in the \"Machine\" tab. For a full image then use \"Restore settings\" (step 4).",
   "fl.successLog": "[Flash] \"{file}\" flashed successfully.",
+  "fl.start.reset": "The board was set to start another firmware, for example after an update over Wi-Fi. CNC Craft has reset this so that the new one starts.",
+  "fl.start.unsure": "CNC Craft couldn't find out which firmware the board starts. If it still reports the old version after the restart, flash a full image.",
   "fl.failedLog": "[Flash] Failed:",
   "fl.err.noBoot": "Bootloader not reached. Please hold BOOT, briefly press RESET (EN), release BOOT – then immediately \"Flash now\". Arduino: unplug and replug the board.",
   "fl.err.cancelled": "Cancelled. The board may have no working firmware now – just flash again.",

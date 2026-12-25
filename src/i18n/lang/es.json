@@ -4010,6 +4010,8 @@
   "fl.success": "Grabado correctamente: {chip}, {kb} KB en {s} s, verificado (MD5).",
   "fl.afterHint": "Conecta en «Máquina». Con imagen completa: «Restaurar ajustes» (paso 4).",
   "fl.successLog": "[Flash] «{file}» grabado correctamente.",
+  "fl.start.reset": "La placa estaba configurada para arrancar otro firmware, por ejemplo después de una actualización por wifi. CNC Craft lo ha restablecido para que arranque el nuevo.",
+  "fl.start.unsure": "CNC Craft no ha podido averiguar qué firmware arranca la placa. Si después del reinicio sigue mostrando la versión antigua, flashea una imagen completa.",
   "fl.failedLog": "[Flash] Error:",
   "fl.err.noBoot": "Bootloader no alcanzado. Mantén BOOT, pulsa RESET (EN), suelta BOOT – y «Grabar ahora». Arduino: desconecta y conecta.",
   "fl.err.cancelled": "Cancelado. Puede que la placa no tenga firmware válido – vuelve a grabar.",

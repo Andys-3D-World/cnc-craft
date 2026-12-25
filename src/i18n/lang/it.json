@@ -4010,6 +4010,8 @@
   "fl.success": "Programmato: {chip}, {kb} KB in {s} s, verificato (MD5).",
   "fl.afterHint": "Collegati in «Macchina». Con immagine completa: «Ripristina impostazioni» (passo 4).",
   "fl.successLog": "[Flash] «{file}» programmato.",
+  "fl.start.reset": "La scheda era impostata per avviare un altro firmware, per esempio dopo un aggiornamento via Wi-Fi. CNC Craft ha ripristinato questa impostazione, così si avvia quello nuovo.",
+  "fl.start.unsure": "CNC Craft non è riuscito a capire quale firmware avvia la scheda. Se dopo il riavvio indica ancora la vecchia versione, flasha un'immagine completa.",
   "fl.failedLog": "[Flash] Fallito:",
   "fl.err.noBoot": "Bootloader non raggiunto. Tieni BOOT, premi RESET (EN), rilascia BOOT – poi «Programma ora». Arduino: scollega e ricollega.",
   "fl.err.cancelled": "Annullato. La scheda potrebbe non avere firmware valido – riprogramma.",

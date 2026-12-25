@@ -4010,6 +4010,8 @@
   "fl.success": "Wgrano: {chip}, {kb} KB w {s} s, sprawdzono (MD5).",
   "fl.afterHint": "Połącz w „Maszyna”. Przy pełnym obrazie: „Przywróć ustawienia” (krok 4).",
   "fl.successLog": "[Flash] Wgrano „{file}”.",
+  "fl.start.reset": "Płyta była ustawiona na uruchamianie innego firmware'u, na przykład po aktualizacji przez Wi-Fi. CNC Craft to zresetował, aby uruchamiał się nowy.",
+  "fl.start.unsure": "CNC Craft nie mógł ustalić, który firmware uruchamia płyta. Jeśli po ponownym uruchomieniu nadal zgłasza starą wersję, wgraj pełny obraz.",
   "fl.failedLog": "[Flash] Nieudane:",
   "fl.err.noBoot": "Nie osiągnięto bootloadera. Przytrzymaj BOOT, krótko RESET (EN), puść BOOT – i „Wgraj teraz”. Arduino: odłącz i podłącz.",
   "fl.err.cancelled": "Przerwano. Płyta może nie mieć działającego firmware – wgraj ponownie.",

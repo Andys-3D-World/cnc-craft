@@ -4010,6 +4010,8 @@
   "fl.success": "Geflasht: {chip}, {kb} KB in {s} s, gecontroleerd (MD5).",
   "fl.afterHint": "Verbind nu in „Machine“. Bij een volledig image daarna „Instellingen terugzetten“ (stap 4).",
   "fl.successLog": "[Flash] „{file}“ geflasht.",
+  "fl.start.reset": "Op het board stond dat een andere firmware start, bijvoorbeeld na een update via wifi. CNC Craft heeft dat teruggezet, zodat de nieuwe start.",
+  "fl.start.unsure": "CNC Craft kon niet vaststellen welke firmware het board start. Meldt het na de herstart nog de oude versie, flash dan een volledig image.",
   "fl.failedLog": "[Flash] Mislukt:",
   "fl.err.noBoot": "Bootloader niet bereikt. BOOT ingedrukt houden, kort RESET (EN), BOOT loslaten – dan meteen „Nu flashen“. Arduino: los- en weer aansluiten.",
   "fl.err.cancelled": "Afgebroken. Het board heeft mogelijk geen werkende firmware – opnieuw flashen.",

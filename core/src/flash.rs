@@ -5,6 +5,7 @@
 //!   Daten komprimiert (zlib) -> 8 MB in wenigen Minuten statt 12+ Minuten.
 //!   Ablauf: Reset in den Bootloader (DTR/RTS) -> SYNC -> Chip erkennen -> schneller Takt
 //!   -> SPI anmelden -> komprimiert schreiben -> MD5 prüfen -> Neustart
+//!   Nur das Programm geflasht: startet das Board auch wirklich diesen Platz? (esppart.rs, plan_start)
 //!
 //! Arduino Uno / Nano / Mega328 (China-3018 & Co. mit GRBL 1.1):
 //!   STK500v1 (Optiboot 115200 Baud bzw. alter Bootloader 57600 Baud), Intel-HEX-Datei,
@@ -217,6 +218,7 @@ const ESP_SYNC: u8 = 0x08;
 const ESP_READ_REG: u8 = 0x0a;
 const ESP_SPI_SET_PARAMS: u8 = 0x0b;
 const ESP_SPI_ATTACH: u8 = 0x0d;
+const ESP_READ_FLASH: u8 = 0x0e; // READ_FLASH_SLOW, höchstens 64 Bytes je Befehl
 const ESP_CHANGE_BAUD: u8 = 0x0f;
 const ESP_DEFL_BEGIN: u8 = 0x10;
 const ESP_DEFL_DATA: u8 = 0x11;
@@ -288,7 +290,8 @@ fn slip_recv(port: &mut dyn FlashPort, deadline: Instant) -> Option<Vec<u8>> {
 struct Esp<'a> { port: &'a mut dyn FlashPort }
 
 impl<'a> Esp<'a> {
-    fn command(&mut self, op: u8, data: &[u8], checksum: u32, timeout: Duration) -> Result<(u32, Vec<u8>), String> {
+    /// Befehl senden, Antwort samt Statusbytes zurück
+    fn command_raw(&mut self, op: u8, data: &[u8], checksum: u32, timeout: Duration) -> Result<(u32, Vec<u8>), String> {
         let mut pkt = Vec::with_capacity(8 + data.len());
         pkt.push(0x00);
         pkt.push(op);
@@ -300,17 +303,30 @@ impl<'a> Esp<'a> {
         loop {
             let frame = slip_recv(self.port, deadline).ok_or_else(|| format!("timeout (cmd 0x{:02x})", op))?;
             if frame.len() < 8 || frame[0] != 0x01 || frame[1] != op { continue; }
-            let value = u32::from_le_bytes([frame[4], frame[5], frame[6], frame[7]]);
-            let body = &frame[8..];
-            // ROM der ESP32-Familie: 4 Statusbytes am Ende (Status, Fehler, 2× reserviert)
-            let st = if body.len() >= 4 { 4 } else { body.len().min(2) };
-            if st >= 2 {
-                let status = body[body.len() - st];
-                let err = body[body.len() - st + 1];
-                if status != 0 { return Err(format!("bootloader error 0x{:02x} (cmd 0x{:02x})", err, op)); }
-            }
-            return Ok((value, body[..body.len() - st].to_vec()));
+            return Ok((u32::from_le_bytes([frame[4], frame[5], frame[6], frame[7]]), frame[8..].to_vec()));
         }
+    }
+
+    fn command(&mut self, op: u8, data: &[u8], checksum: u32, timeout: Duration) -> Result<(u32, Vec<u8>), String> {
+        let (value, mut body) = self.command_raw(op, data, checksum, timeout)?;
+        // ROM der ESP32-Familie: 4 Statusbytes am Ende (Status, Fehler, 2× reserviert)
+        let st = if body.len() >= 4 { 4 } else { body.len().min(2) };
+        if st >= 2 {
+            let status = body[body.len() - st];
+            let err = body[body.len() - st + 1];
+            if status != 0 { return Err(format!("bootloader error 0x{:02x} (cmd 0x{:02x})", err, op)); }
+        }
+        body.truncate(body.len() - st);
+        Ok((value, body))
+    }
+
+    /// Flash lesen, höchstens 64 Bytes. Der ROM schickt immer 64 Bytes, danach kommt der Status.
+    fn read_flash(&mut self, at: u32, len: usize) -> Result<Vec<u8>, String> {
+        let len = len.min(64);
+        let (_, mut body) = self.command_raw(ESP_READ_FLASH, &words(&[at, len as u32]), 0, Duration::from_secs(1))?;
+        if body.len() < 66 || body[64] != 0 { return Err(format!("read failed at 0x{:x}", at)); }
+        body.truncate(len);
+        Ok(body)
     }
 
     fn sync(&mut self) -> bool {
@@ -375,6 +391,48 @@ fn hard_reset(port: &mut dyn FlashPort) {
     port.set_rts(false);
 }
 
+/// Startet das Board nach dem Flashen die neue Firmware?
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Start {
+    Ok,
+    /// Startbereich an dieser Adresse zurücksetzen, sonst startet eine andere Firmware
+    Reset(u32),
+    /// nicht festzustellen (Tabelle nicht lesbar, oder an einen anderen Platz geschrieben)
+    Unsure,
+}
+
+/// Partitionstabelle und Startbereich ansehen – aus den Dateien, sonst vom Board. Schreibt nichts.
+/// Klappt das Lesen nicht, wird trotzdem normal geflasht (Start::Unsure).
+fn plan_start(esp: &mut Esp, parts: &[(u32, &[u8])]) -> Start {
+    use crate::esppart as ep;
+    let from_file = |at: u32, len: usize| parts.iter().find_map(|(o, d)| {
+        let i = at.checked_sub(*o)? as usize;
+        d.get(i..i.checked_add(len)?)
+    });
+    // Komplettdatei und ZIP bringen die Tabelle mit, sonst steht sie auf dem Board
+    let own = parts.iter().find_map(|(o, d)| d.get(ep::TABLE_AT.checked_sub(*o)? as usize..)).filter(|d| !d.is_empty());
+    let table = match own {
+        Some(d) => ep::read_table(d),
+        None => {
+            let mut raw: Vec<u8> = Vec::new();
+            while raw.len() < ep::TABLE_MAX && raw.chunks(ep::ENTRY).all(ep::is_entry) {
+                match esp.read_flash(ep::TABLE_AT + raw.len() as u32, 64) { Ok(b) => raw.extend(b), Err(_) => return Start::Unsure }
+            }
+            ep::read_table(&raw)
+        }
+    };
+    let Some(first) = ep::default_app(&table) else { return Start::Unsure };
+    // an dieser Adresse beginnt ein Programm aus der Datei (0xE9 = Kopf einer ESP-Firmware)
+    let written = |at: u32| from_file(at, 1) == Some(&[0xE9][..]);
+    let Some(area) = ep::start_area(&table) else { return if written(first) { Start::Ok } else { Start::Unsure } };
+    if from_file(area, ep::START_LEN as usize).is_some() { return Start::Ok; } // die Datei bringt ihn selbst mit
+    let (Ok(a), Ok(b)) = (esp.read_flash(area, ep::ENTRY), esp.read_flash(area + ep::SECTOR, ep::ENTRY)) else { return Start::Unsure };
+    let may = ep::may_start(&table, [&a, &b]);
+    if !may.is_empty() && may.iter().all(|at| written(*at)) { Start::Ok }
+    else if written(first) { Start::Reset(area) }
+    else { Start::Unsure }
+}
+
 pub struct EspOptions {
     pub offset: u32,
     pub baud: u32,          // Ziel-Baudrate fürs Schreiben (z. B. 921600)
@@ -437,16 +495,24 @@ pub fn flash_esp_parts(port: &mut dyn FlashPort, parts: &[(u32, &[u8])], opt: &E
     esp.command(ESP_SPI_ATTACH, &words(&[0, 0]), 0, Duration::from_secs(3))?;
     esp.command(ESP_SPI_SET_PARAMS, &words(&[0, opt.flash_size, 64 * 1024, 4 * 1024, 256, 0xffff]), 0, Duration::from_secs(3))?;
 
-    // ---- 5./6. jeden Teil komprimiert schreiben und prüfen ----
+    // ---- 5. startet das Board danach auch diese Firmware? (nach einem WLAN-Update evtl. den anderen Platz) ----
+    let start = plan_start(&mut esp, parts);
+    esp.port.clear_input();
+    let blank = [0xFFu8; crate::esppart::START_LEN as usize];
+    // der Startbereich kommt zuletzt: bricht vorher etwas ab, startet noch die alte Firmware
+    let reset: Option<(u32, &[u8])> = if let Start::Reset(at) = start { Some((at, &blank[..])) } else { None };
+    let file_total = total;
+    let total = total + reset.map_or(0, |r| r.1.len());
+
+    // ---- 6. jeden Teil komprimiert schreiben und prüfen ----
     let t0 = Instant::now();
     let mut done_before = 0usize;
     let mut comp_total = 0usize;
     let mut md5s = Vec::new();
-    for (offset, image) in parts {
-        let (offset, image) = (*offset, *image);
+    for (n, (offset, image)) in parts.iter().copied().chain(reset).enumerate() {
         report(p, "compress", 0, 1, "");
         let comp = zlib_compress(image);
-        comp_total += comp.len();
+        if n < parts.len() { comp_total += comp.len(); }
         let blocks = (comp.len() + ROM_BLOCK - 1) / ROM_BLOCK;
         let write_size = ((image.len() + ROM_BLOCK - 1) / ROM_BLOCK * ROM_BLOCK) as u32;
         let mb = (write_size as f64 / 1_048_576.0).max(1.0);
@@ -477,7 +543,7 @@ pub fn flash_esp_parts(port: &mut dyn FlashPort, parts: &[(u32, &[u8])], opt: &E
                   else { md5_raw.iter().map(|b| format!("{:02x}", b)).collect() };
         let want = md5_hex(image);
         if got != want { return Err(format!("verify failed at 0x{:x} (md5 {} != {})", offset, got, want)); }
-        md5s.push(want);
+        if n < parts.len() { md5s.push(want); }
         done_before += image.len();
     }
     let secs = t0.elapsed().as_secs_f64();
@@ -487,8 +553,9 @@ pub fn flash_esp_parts(port: &mut dyn FlashPort, parts: &[(u32, &[u8])], opt: &E
     esp.port.set_baud(115_200).ok();
     hard_reset(esp.port);
     report(p, "done", total, total, "");
-    Ok(format!("{{\"chip\":{},\"bytes\":{},\"compressed\":{},\"seconds\":{:.1},\"parts\":{},\"md5\":{}}}",
-        jstr(&chip.name()), total, comp_total, secs, parts.len(), jstr(&md5s.join(","))))
+    let start = match start { Start::Ok => "ok", Start::Reset(_) => "reset", Start::Unsure => "unsure" };
+    Ok(format!("{{\"chip\":{},\"bytes\":{},\"compressed\":{},\"seconds\":{:.1},\"parts\":{},\"start\":{},\"md5\":{}}}",
+        jstr(&chip.name()), file_total, comp_total, secs, parts.len(), jstr(start), jstr(&md5s.join(","))))
 }
 
 /// Chip-Kennung aus dem Kopf einer ESP-Firmware-Datei (App bei 0, Komplettdatei mit Bootloader bei 0 bzw. 0x1000)
@@ -728,9 +795,12 @@ mod tests {
 
     // ---------- simuliertes Port-Paar ----------
     #[derive(Clone)]
-    struct Shared { to_dev: Arc<Mutex<VecDeque<u8>>>, to_host: Arc<Mutex<VecDeque<u8>>>, dtr: Arc<Mutex<bool>>, rts: Arc<Mutex<bool>>, baud: Arc<Mutex<u32>>, log: Arc<Mutex<Vec<String>>> }
+    struct Shared { to_dev: Arc<Mutex<VecDeque<u8>>>, to_host: Arc<Mutex<VecDeque<u8>>>, dtr: Arc<Mutex<bool>>, rts: Arc<Mutex<bool>>, baud: Arc<Mutex<u32>>, log: Arc<Mutex<Vec<String>>>, read: Arc<Mutex<Reading>> }
+    /// What the simulated board does when its flash is read
+    #[derive(Clone, Copy, Default, PartialEq)]
+    enum Reading { #[default] Works, Refused, Silent }
     impl Shared {
-        fn new() -> Self { Shared { to_dev: Default::default(), to_host: Default::default(), dtr: Default::default(), rts: Default::default(), baud: Arc::new(Mutex::new(115200)), log: Default::default() } }
+        fn new() -> Self { Shared { to_dev: Default::default(), to_host: Default::default(), dtr: Default::default(), rts: Default::default(), baud: Arc::new(Mutex::new(115200)), log: Default::default(), read: Default::default() } }
     }
     struct HostPort(Shared);
     impl Read for HostPort {
@@ -805,7 +875,8 @@ mod tests {
                                 ESP_CHANGE_BAUD => { send(&sh, op, 0, &[]); thread::sleep(Duration::from_millis(5)); rom_baud = u32::from_le_bytes([data[0], data[1], data[2], data[3]]); }
                                 ESP_DEFL_BEGIN => {
                                     let w: Vec<u32> = data.chunks(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
-                                    assert_eq!(w.len(), 5, "S3 needs 5 words");
+                                    assert_eq!(w.len(), if magic == 0x00f0_1d83 { 4 } else { 5 }, "S3 needs 5 words");
+                                    sh.log.lock().unwrap().push(format!("write 0x{:x}", w[3]));
                                     defl_off = w[3] as usize; comp.clear(); send(&sh, op, 0, &[]);
                                 }
                                 ESP_DEFL_DATA => {
@@ -825,6 +896,17 @@ mod tests {
                                     send(&sh, op, 0, hex.as_bytes());
                                 }
                                 ESP_DEFL_END => send(&sh, op, 0, &[]),
+                                ESP_READ_FLASH => {
+                                    let (at, len) = (u32::from_le_bytes([data[0], data[1], data[2], data[3]]) as usize, u32::from_le_bytes([data[4], data[5], data[6], data[7]]) as usize);
+                                    assert!(data.len() == 8 && len <= 64, "the ROM reads 64 bytes at most");
+                                    match *sh.read.lock().unwrap() {
+                                        // always 64 bytes, no matter how many were asked for
+                                        Reading::Works => { let mut d = fl.lock().unwrap()[at..at + len].to_vec(); d.resize(64, 0xEE); send(&sh, op, 0, &d); }
+                                        // only the status: failed, error 5
+                                        Reading::Refused => sh.to_host.lock().unwrap().extend([0xC0, 1, op, 4, 0, 0, 0, 0, 0, 1, 5, 0, 0, 0xC0]),
+                                        Reading::Silent => {}
+                                    }
+                                }
                                 _ => {}
                             }
                         }
@@ -894,6 +976,109 @@ mod tests {
         assert!(err.starts_with("wrong chip"), "{}", err);
         assert!(flash.lock().unwrap()[..64].iter().all(|&b| b == 0), "nichts darf geschrieben sein");
         stop.store(true, Ordering::SeqCst);
+    }
+
+    /// The board was updated over Wi-Fi before: its start area names the second place. Only the program is
+    /// flashed over USB, so the start area has to be reset, otherwise the old firmware keeps starting.
+    #[test]
+    fn program_only_starts_after_an_update_over_wifi() {
+        use crate::esppart::tests::{entry, table, TWO};
+        const OK: u32 = u32::MAX;
+        let mut app = test_image(150_000);
+        app[0] = 0xE9;
+        app[13] = 0;
+        let two = table(&TWO);
+        let blank = vec![0xFFu8; 32];
+        // (magic, table on the board, both entries, reading, address) -> (start, what is written)
+        let run = |magic: u32, tab: &[u8], e: [&[u8]; 2], read: Reading, at: u32| {
+            let sh = Shared::new();
+            *sh.read.lock().unwrap() = read;
+            let stop = Arc::new(AtomicBool::new(false));
+            let flash = spawn_esp(sh.clone(), magic, stop.clone());
+            {
+                let mut f = flash.lock().unwrap();
+                f[0x8000..0x8000 + tab.len()].copy_from_slice(tab);
+                f[0x9000..0xE000].fill(0x5A); // settings
+                f[0xE000..0x10000].fill(0xFF);
+                f[0xE000..0xE000 + 32].copy_from_slice(e[0]);
+                f[0xF000..0xF000 + 32].copy_from_slice(e[1]);
+            }
+            let mut image = app.clone();
+            image[12] = if magic == 0x9 { 9 } else { 0 };
+            let opt = EspOptions { offset: at, baud: 921600, usb_jtag: false, flash_size: 4 << 20 };
+            let events: Arc<Mutex<Vec<String>>> = Default::default();
+            let ev = events.clone();
+            let prog = move |_: &str, j: String| ev.lock().unwrap().push(j);
+            let res = flash_esp(&mut HostPort(sh.clone()), &image, &opt, &prog, &AtomicBool::new(false)).unwrap();
+            stop.store(true, Ordering::SeqCst);
+            assert!(res.contains("\"bytes\":150000,") && res.contains("\"parts\":1,"), "only the file counts: {res}");
+            // the bar never goes past the end
+            for e in events.lock().unwrap().iter() {
+                let n = |k: &str| e.split(&format!("\"{k}\":")).nth(1).unwrap().split(',').next().unwrap().parse::<usize>().unwrap();
+                assert!(n("done") <= n("total"), "{e}");
+            }
+            let f = flash.lock().unwrap().clone();
+            assert_eq!(&f[at as usize..at as usize + image.len()], &image[..]);
+            assert!(f[0x8000..0x8000 + tab.len()] == *tab && f[0x9000..0xE000].iter().all(|b| *b == 0x5A), "table and settings stay");
+            let log: Vec<String> = sh.log.lock().unwrap().iter().filter(|l| l.starts_with("write")).cloned().collect();
+            let start = res.split("\"start\":\"").nth(1).unwrap().split('"').next().unwrap().to_string();
+            (start, log.join(" "), f[0xE000..0x10000].to_vec())
+        };
+        for magic in [0x00f0_1d83, 0x9] {
+            let (start, log, area) = run(magic, &two, [&entry(1, OK), &entry(2, OK)], Reading::Works, 0x10000);
+            assert_eq!((start.as_str(), log.as_str()), ("reset", "write 0x10000 write 0xe000"), "the program first");
+            assert!(area.iter().all(|b| *b == 0xFF));
+        }
+        // the board already starts this place: nothing but the program is written
+        for e in [[&blank, &blank], [&entry(1, OK), &blank], [&entry(3, 2), &entry(2, 2)]] {
+            let (start, log, area) = run(0x9, &two, [e[0], e[1]], Reading::Works, 0x10000);
+            assert_eq!((start.as_str(), log.as_str()), ("ok", "write 0x10000"));
+            assert_eq!((&area[..32], &area[0x1000..0x1020]), (&e[0][..], &e[1][..]));
+        }
+        // written to the second place by hand while the second place starts
+        assert_eq!(run(0x9, &two, [&entry(1, OK), &entry(2, OK)], Reading::Works, 0x1F0000).0, "ok");
+        // written to a place that doesn't start, no table, board can't be read: only the program, and it says so
+        for (tab, read, at) in [(&two[..], Reading::Works, 0x1F0000), (&blank[..], Reading::Works, 0x10000), (&two[..], Reading::Refused, 0x10000), (&two[..], Reading::Silent, 0x10000)] {
+            let (start, log, _) = run(0x9, tab, [&entry(1, OK), &blank], read, at);
+            assert_eq!((start, log), ("unsure".to_string(), format!("write 0x{at:x}")));
+        }
+    }
+
+    /// A ZIP brings its own table; the start area may still hold the entries of the firmware before
+    #[test]
+    fn zip_and_complete_file_check_the_start_area_too() {
+        use crate::esppart::tests::{entry, table, TWO};
+        let mut app = test_image(60_000);
+        app[0] = 0xE9;
+        app[12] = 9;
+        app[13] = 0;
+        let two = table(&TWO);
+        let one = table(&[(1, 2, 0x9000, 0x6000), (0, 0, 0x10000, 0x300000)]);
+        let mut whole = vec![0xFFu8; 0x10000];
+        whole[0] = 0xE9;
+        whole[12..14].copy_from_slice(&[9, 0]);
+        whole[0x8000..0x8000 + two.len()].copy_from_slice(&two);
+        whole[0xE000..0xE020].copy_from_slice(&entry(1, u32::MAX));
+        whole.extend(&app);
+        let run = |parts: &[(u32, &[u8])]| {
+            let sh = Shared::new();
+            let stop = Arc::new(AtomicBool::new(false));
+            let flash = spawn_esp(sh.clone(), 0x9, stop.clone());
+            flash.lock().unwrap()[0xF000..0xF020].copy_from_slice(&entry(2, u32::MAX));
+            let opt = EspOptions { offset: 0, baud: 921600, usb_jtag: false, flash_size: 4 << 20 };
+            let res = flash_esp_parts(&mut HostPort(sh.clone()), parts, &opt, &quiet(), &AtomicBool::new(false)).unwrap();
+            stop.store(true, Ordering::SeqCst);
+            let n = sh.log.lock().unwrap().iter().filter(|l| l.starts_with("write")).count();
+            (res.split("\"start\":\"").nth(1).unwrap().split('"').next().unwrap().to_string(), n)
+        };
+        let is = |s: &str, n: usize| (s.to_string(), n);
+        assert_eq!(run(&[(0x8000, &two), (0x10000, &app)]), is("reset", 3));
+        assert_eq!(run(&[(0x8000, &one), (0x10000, &app)]), is("ok", 2), "no start area in this table");
+        assert_eq!(run(&[(0, &whole)]), is("ok", 1), "the file has its own start area");
+        // a program written to 0 by mistake overwrites the table
+        let mut wrong = app.clone();
+        wrong[0x8000] = 0;
+        assert_eq!(run(&[(0, &wrong)]), is("unsure", 1));
     }
 
     /// .elf umwandeln und auf ein (simuliertes) ESP32-S3-Board an 0x10000 flashen;

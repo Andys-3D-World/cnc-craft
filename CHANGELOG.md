@@ -33,6 +33,7 @@ A thorough search for faults through the whole program (25 December 2026). Most 
 - **Jogging with the keyboard:** a very short press could keep the machine moving when press and release arrived together.
 - **Automatic tool magazine:** macros, spindle buttons, zero buttons and saved places are locked while the magazine is moving, and so is the gamepad.
 - **Marlin:** pausing and resuming quickly could leave the laser off for the rest of the job, and jogging during a tool change left the job in the wrong mode. **Ruida and K40:** the buttons now follow pause and resume, and a K40 job that did not finish is no longer reported as done.
+- **Flashing after an update over Wi-Fi:** an ESP32 board that had been updated over Wi-Fi kept starting the old firmware when only the program (`.bin` at `0x10000`, `.elf`) was flashed over USB. CNC Craft now looks up which program the board starts and resets this if needed; if it can't find out, it says so. Follows the bootloader of the maker (Espressif), only tried with a simulated board.
 - **Height map:** settings on the same line as a move (`G90`, `G55`, `G94` …) were lost, and a tool length (`G43.1`) was treated as a move.
 - **Job list with several machines:** each machine is now watched on its own.
 - **Tool magazine:** a place counts only when X, Y and Z are all filled in.

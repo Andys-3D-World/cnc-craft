@@ -4105,6 +4105,8 @@
   "fl.success": "Erfolgreich geflasht: {chip}, {kb} KB in {s} s, geprüft (MD5).",
   "fl.afterHint": "Jetzt im Reiter „Maschine“ verbinden. Bei einer Komplettdatei danach „Einstellungen zurückspielen“ (Schritt 4).",
   "fl.successLog": "[Flash] „{file}“ erfolgreich geflasht.",
+  "fl.start.reset": "Auf dem Board war eingetragen, dass eine andere Firmware startet, zum Beispiel nach einem Update über WLAN. CNC Craft hat das zurückgesetzt, damit die neue startet.",
+  "fl.start.unsure": "CNC Craft konnte nicht feststellen, welche Firmware das Board startet. Meldet es nach dem Neustart noch die alte Version, dann eine Komplettdatei flashen.",
   "fl.failedLog": "[Flash] Fehlgeschlagen:",
   "fl.err.noBoot": "Bootloader nicht erreicht. Bitte: BOOT-Taste gedrückt halten, kurz RESET (EN) drücken, BOOT loslassen – dann sofort „Jetzt flashen“. Bei Arduino: Board kurz aus- und einstecken.",
   "fl.err.cancelled": "Abgebrochen. Das Board hat jetzt evtl. keine lauffähige Firmware – einfach noch einmal flashen.",

@@ -656,6 +656,11 @@ impl App {
                         crate::setuptab::Sub::Calibrate
                     }
                     "flash" => crate::setuptab::Sub::Flash,
+                    // die Seite nach dem Flashen, mit dem Hinweis zum Startbereich (nur zum Ansehen)
+                    "flashed" | "flashunsure" => {
+                        self.fl_look(b == "flashunsure");
+                        crate::setuptab::Sub::Flash
+                    }
                     // „mcp“: die Karte KI-Zugriff unten auf der Seite (mcp.rs rollt hin)
                     "prog" | "mcp" => crate::setuptab::Sub::Program,
                     _ => crate::setuptab::Sub::Wiring,

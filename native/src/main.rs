@@ -75,6 +75,8 @@ mod protos;
 mod connfind;
 #[cfg(test)]
 mod fakeproto;
+#[path = "../../core/src/esppart.rs"]
+mod esppart;
 #[path = "../../core/src/flash.rs"]
 #[allow(dead_code)]
 mod flash;
