@@ -19,7 +19,7 @@ const HIDDEN: &str = "•••";
 /// Auswahl-Werte genau wie in bug_report.yml (GitHub füllt Auswahlfelder nur mit dem exakten Text)
 pub const AREAS: [&str; 14] = [
     "Drawing / design",
-    "Import (SVG, DXF, PDF, PLT, images, STL, 3MF, STEP)",
+    "Import (SVG, DXF, PDF, EPS, PLT, LightBurn, images, STL, 3MF, OBJ, PLY, GLB, STEP)",
     "Export (SVG, DXF, PDF, PLT)",
     "Generators (box, gear, puzzle, name …)",
     "Router CAM / toolpaths",

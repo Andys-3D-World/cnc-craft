@@ -301,12 +301,12 @@ fn workshop_ui(ui: &mut egui::Ui, tx: &Texts, ws: &mut Ws, log: &mut Vec<String>
         });
         if ws.ask_del == Some(i) {
             let name = label(&ws.devs[i], tx);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new(tx.tv("ws.delConfirm", &[("name", name)])).color(crate::theme::WARNING));
-                if ui.button(tx.t("ws.delTip")).clicked() {
+                if crate::pagelook::button(ui, &tx.t("ws.delTip"), false, true, true).clicked() {
                     del = Some(i);
                 }
-                if ui.button(tx.t("dlg.cancel")).clicked() {
+                if crate::pagelook::button(ui, &tx.t("dlg.cancel"), false, false, true).clicked() {
                     ws.ask_del = None;
                 }
             });

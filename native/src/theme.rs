@@ -323,6 +323,16 @@ pub fn fit(ctx: &egui::Context, ideal: Vec2, rest: Vec2) -> Vec2 {
 }
 /// Platz rechts neben dem Inhalt für den Rollbalken, damit er auf nichts liegt
 pub const BAR: f32 = 8.0;
+/// Höhe für einen Teil eines Fensters, der sich rollen lässt: `ideal`, in einem kleinen Programmfenster so viel weniger,
+/// dass Titel, Rand und Fußleiste (zusammen 150) und dazu noch `rest` Platz haben
+pub fn tall(ctx: &egui::Context, ideal: f32, rest: f32) -> f32 {
+    ideal.min((room(ctx).height() - 150.0 - rest).max(100.0)).floor()
+}
+/// Rollbereich, höchstens `h` hoch; der Balken bekommt eigenen Platz (`BAR`) und liegt so auf keinem Feld
+pub fn roll_area(ui: &mut egui::Ui, id: &str, h: f32) -> egui::ScrollArea {
+    ui.spacing_mut().scroll.floating_allocated_width = BAR;
+    egui::ScrollArea::vertical().id_salt(id).max_height(h).min_scrolled_height(h).auto_shrink([false, true])
+}
 /// Spalte mit Feldern neben einem Bild: höchstens `h` hoch, was darunter läge, lässt sich rollen
 pub fn column<R>(ui: &mut egui::Ui, w: f32, h: f32, body: impl FnOnce(&mut egui::Ui) -> R) -> R {
     ui.vertical(|ui| {

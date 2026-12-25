@@ -367,9 +367,10 @@ fn wiz_ui(ctx: &egui::Context, tx: &crate::texts::Texts, w: &mut Wiz, connected:
             act = Some(Act::Search(q));
         }
         ui.add_space(4.0);
-        // Marken und Modelle
+        // Marken und Modelle; darunter die Werte: beides rollt, wenn das Programmfenster klein ist
+        let lists = theme::tall(ctx, 170.0, 290.0);
         ui.columns(2, |cols| {
-            egui::ScrollArea::vertical().id_salt("mw-brands").max_height(170.0).auto_shrink([false, true]).show(&mut cols[0], |ui| {
+            egui::ScrollArea::vertical().id_salt("mw-brands").max_height(lists).auto_shrink([false, true]).show(&mut cols[0], |ui| {
                 if brands.is_empty() {
                     ui.label(RichText::new(tx.t("mw.nothing")).color(MUTED));
                 }
@@ -380,7 +381,7 @@ fn wiz_ui(ctx: &egui::Context, tx: &crate::texts::Texts, w: &mut Wiz, connected:
                     }
                 }
             });
-            egui::ScrollArea::vertical().id_salt("mw-models").max_height(170.0).auto_shrink([false, true]).show(&mut cols[1], |ui| {
+            egui::ScrollArea::vertical().id_salt("mw-models").max_height(lists).auto_shrink([false, true]).show(&mut cols[1], |ui| {
                 for m in &models {
                     let id = s(m, "id");
                     let r = ui.selectable_label(id == w.current, format!("    {}", machprof::model_name(tx, m)));
@@ -407,17 +408,19 @@ fn wiz_ui(ctx: &egui::Context, tx: &crate::texts::Texts, w: &mut Wiz, connected:
         if sup != "ok" && sup != "check" {
             ui.label(RichText::new(tx.t("mw.noSend")).color(WARNING));
         }
-        let laser = s(p, "kind") == "laser";
-        let lw = 150.0;
-        let f = &mut w.f;
-        ui.horizontal(|ui| {
-            label_w(ui, &tx.t("mw.area"), lw);
-            let r = ui.add(crate::theme::line(&mut f.w).desired_width(70.0));
-            crate::calcnum::leave(&mut f.w, &r);
-            ui.label("×");
-            let r = ui.add(crate::theme::line(&mut f.h).desired_width(70.0));
-            crate::calcnum::leave(&mut f.h, &r);
-            ui.label("mm");
+        let values = theme::tall(ctx, 400.0, lists + 140.0);
+        theme::roll_area(ui, "mw-values", values).show(ui, |ui| {
+            let laser = s(p, "kind") == "laser";
+            let lw = 150.0;
+            let f = &mut w.f;
+            ui.horizontal(|ui| {
+                label_w(ui, &tx.t("mw.area"), lw);
+                let r = ui.add(crate::theme::line(&mut f.w).desired_width(70.0));
+                crate::calcnum::leave(&mut f.w, &r);
+                ui.label("×");
+                let r = ui.add(crate::theme::line(&mut f.h).desired_width(70.0));
+                crate::calcnum::leave(&mut f.h, &r);
+                ui.label("mm");
         });
         if !laser {
             ui.horizontal(|ui| {
@@ -482,6 +485,7 @@ fn wiz_ui(ctx: &egui::Context, tx: &crate::texts::Texts, w: &mut Wiz, connected:
         if let Some(url) = p.get("src").and_then(Value::as_str).filter(|u| u.starts_with("https://")) {
             ui.hyperlink_to(tx.t("mw.source"), url);
         }
+        });
         // Grund, warum der Hauptknopf blass ist, immer lesbar statt nur beim Darüberfahren
         if sup == "no" {
             ui.label(RichText::new(tx.t("mw.noSend")).color(theme::WARNING));

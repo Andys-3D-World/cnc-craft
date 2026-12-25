@@ -185,13 +185,13 @@ impl ReliefWin {
             ui.label(egui::RichText::new(tx.t(w.hint)).color(MUTED));
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
-                    ui.set_width(270.0);
+                    ui.set_width(270.0 + crate::theme::BAR);
                     // solange das volle Raster rechnet, bleiben die Werte stehen
-                    ui.add_enabled_ui(!busy, |ui| egui::ScrollArea::vertical().max_height(470.0).show(ui, |ui| self_form(ui, tx, w)));
+                    ui.add_enabled_ui(!busy, |ui| crate::theme::roll_area(ui, "rlf-form", crate::theme::tall(ctx, 470.0, 40.0)).show(ui, |ui| self_form(ui, tx, w)));
                 });
                 ui.vertical(|ui| {
                     let items = w.scene.items();
-                    w.view.ui(ui, egui::vec2(460.0, 380.0), &items, &[]);
+                    w.view.ui(ui, crate::theme::fit(ctx, egui::vec2(460.0, 380.0), egui::vec2(340.0, 270.0)), &items, &[]);
                     if let Some((_, f, flat)) = &w.prev {
                         let (text, _) = rc::size_info(&w.o, &w.src, f, tx);
                         ui.label(egui::RichText::new(text).color(TEXT));

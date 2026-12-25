@@ -353,9 +353,9 @@ impl FontTest {
                 }
             });
             if let Some(f) = self.ask_remove.clone() {
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     ui.label(RichText::new(tx.tv("ft.confirmRemove", &[("font", f.clone())])).color(WARNING));
-                    if ui.button(tx.t("lathe.remove")).clicked() {
+                    if crate::pagelook::button(ui, &tx.t("lathe.remove"), false, true, true).clicked() {
                         self.ask_remove = None;
                         if let Err(e) = crate::userfonts::remove(&f) {
                             act = Act::Log(format!("{} {e}", tx.t("log.error")));
@@ -363,7 +363,7 @@ impl FontTest {
                         self.traced.retain(|k, _| k.0 != f);
                         self.fit.retain(|k, _| k.0 != f);
                     }
-                    if ui.button(tx.t("dlg.cancel")).clicked() {
+                    if crate::pagelook::button(ui, &tx.t("dlg.cancel"), false, false, true).clicked() {
                         self.ask_remove = None;
                     }
                 });

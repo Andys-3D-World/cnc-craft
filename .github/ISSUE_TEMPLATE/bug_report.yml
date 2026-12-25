@@ -14,7 +14,7 @@ body:
     attributes:
       label: CNC Craft version
       description: Click ⓘ at the top right of CNC Craft.
-      placeholder: "0.6.8 Beta"
+      placeholder: "0.6.9 Beta"
     validations:
       required: true
 
@@ -39,7 +39,7 @@ body:
       label: Where does it happen?
       options:
         - Drawing / design
-        - Import (SVG, DXF, PDF, PLT, images, STL, 3MF, STEP)
+        - Import (SVG, DXF, PDF, EPS, PLT, LightBurn, images, STL, 3MF, OBJ, PLY, GLB, STEP)
         - Export (SVG, DXF, PDF, PLT)
         - Generators (box, gear, puzzle, name …)
         - Router CAM / toolpaths

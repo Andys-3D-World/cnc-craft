@@ -147,7 +147,7 @@ pub fn show(ctx: &egui::Context, tx: &Texts, w: &mut GrefWin) -> bool {
             }
             ui.add_space(4.0);
             let groups = search(entries(), &w.q, |e| tx.t(&format!("gref.{}", e.id)));
-            egui::ScrollArea::vertical().id_salt("gref-list").max_height(420.0).auto_shrink([false, true]).show(ui, |ui| {
+            egui::ScrollArea::vertical().id_salt("gref-list").max_height(theme::tall(ctx, 420.0, 80.0)).auto_shrink([false, true]).show(ui, |ui| {
                 if groups.is_empty() {
                     ui.label(RichText::new(tx.t("gref.none")).color(MUTED));
                 }

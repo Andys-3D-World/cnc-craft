@@ -531,6 +531,17 @@ impl App {
         }
     }
 
+    /// nur zum Ansehen ohne Maus (pagelook.rs): das Bild aus CNC_NATIVE_PHOTO nachzeichnen („trace“) oder als V-Nuten („vcarve“)
+    pub(crate) fn look_image(&mut self, how: &str) {
+        let Some(b) = std::env::var_os("CNC_NATIVE_PHOTO").and_then(|p| std::fs::read(p).ok()) else { return };
+        if how == "vcarve" {
+            return self.open_photo("photo.png".into(), &b);
+        }
+        if let Ok(img) = picture::decode(&b) {
+            self.iw.trace = Some(TraceWin::with_edges("photo.png".into(), &img, false));
+        }
+    }
+
     fn trace_window(&mut self, ctx: &egui::Context) {
         let Some(tw) = self.iw.trace.as_mut() else { return };
         tw.step(ctx);
@@ -543,7 +554,7 @@ impl App {
         let (mut open, mut done, mut cancel) = (true, false, false);
         let title = format!("{} – {} · {} × {} px", no_icons(&tx.t("trace.title")), crate::simtab::clean_line(&tw.name), tw.w, tw.h);
         crate::theme::window(title).id(egui::Id::unique("img-trace")).open(&mut open).collapsible(false).resizable(false).default_width(600.0).show(ctx, |ui| {
-            let (rect, _) = ui.allocate_exact_size(vec2(560.0, 340.0), Sense::hover());
+            let (rect, _) = ui.allocate_exact_size(crate::theme::fit(ctx, vec2(560.0, 340.0), vec2(60.0, 330.0)), Sense::hover());
             let p = ui.painter_at(rect);
             p.rect_filled(rect, 8, Color32::from_rgb(0xf4, 0xf4, 0xf4));
             let (w, h) = (tw.w as f32, tw.h as f32);

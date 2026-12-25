@@ -693,9 +693,17 @@ impl App {
             if w.o.woven().is_none() {
                 ui.label(egui::RichText::new(tx.t("stl.lay.hint")).color(MUTED).small());
             }
+            ui.label(egui::RichText::new(tx.t("stl.lay.kind")).color(MUTED).small());
+            let items: Vec<(String, bool)> = KINDS.iter().map(|k| (tx.t(&format!("stl.lay.kind.{k}")), w.o.kind == *k)).collect();
+            if let Some(i) = crate::pagelook::segmented(ui, &items) {
+                if w.o.kind != KINDS[i] {
+                    w.o.kind = KINDS[i].to_string();
+                    changed = true;
+                }
+            }
+            ui.add_space(4.0);
             ui.horizontal_top(|ui| {
-                ui.vertical(|ui| {
-                    ui.set_width(300.0);
+                crate::theme::column(ui, 300.0, crate::theme::tall(ctx, 560.0, 90.0), |ui| {
                     let ch = std::cell::Cell::new(false);
                     let num = |ui: &mut egui::Ui, v: &mut f64, label: &str| {
                         if let Some(n) = crate::reliefwin::num_row(ui, &tx.t(label), "", *v, 0.1, "mm") {
@@ -705,14 +713,6 @@ impl App {
                             }
                         }
                     };
-                    ui.label(egui::RichText::new(tx.t("stl.lay.kind")).color(MUTED).small());
-                    let items: Vec<(String, bool)> = KINDS.iter().map(|k| (tx.t(&format!("stl.lay.kind.{k}")), w.o.kind == *k)).collect();
-                    if let Some(i) = crate::pagelook::segmented(ui, &items) {
-                        if w.o.kind != KINDS[i] {
-                            w.o.kind = KINDS[i].to_string();
-                            ch.set(true);
-                        }
-                    }
                     ui.label(egui::RichText::new(tx.t(&format!("stl.lay.kindTip.{}", w.o.kind))).color(MUTED).small());
                     ui.add_space(4.0);
                     num(ui, &mut w.o.thick, "stl.lay.thick");
@@ -951,6 +951,7 @@ impl App {
                     }
                 });
                 ui.vertical(|ui| {
+                    let pic = crate::theme::fit(ctx, vec2(520.0, 370.0), vec2(370.0, 330.0));
                     if let Some(sc) = &w.scene {
                         ui.horizontal(|ui| {
                             ui.selectable_value(&mut w.show3d, true, tx.t("stl.lay.view3d"));
@@ -982,16 +983,16 @@ impl App {
                                     ui.label(egui::RichText::new(text).color(TEXT).small());
                                 });
                             }
-                            let (rect, resp) = ui.allocate_exact_size(vec2(420.0, 300.0), Sense::click_and_drag());
+                            let (rect, resp) = ui.allocate_exact_size(pic, Sense::click_and_drag());
                             w.cam.input(&resp, ui);
                             let p = ui.painter_at(rect);
                             p.rect_filled(rect, 8.0, Color32::from_rgb(0x12, 0x12, 0x16));
                             box3d::paint(&p, rect.shrink(6.0), sc, w.cam);
                         } else {
-                            preview(ui, w.res.as_ref());
+                            preview(ui, pic, w.res.as_ref());
                         }
                     } else {
-                        preview(ui, w.res.as_ref());
+                        preview(ui, pic, w.res.as_ref());
                     }
                     ui.label(egui::RichText::new(&w.info).color(TEXT).small());
                 });
@@ -1067,8 +1068,8 @@ impl App {
 }
 
 /// kleine Vorschau der Platten (wie das SVG der App: Umrisse hell, Anreißen gelb)
-fn preview(ui: &mut egui::Ui, l: Option<&Layers>) {
-    let (rect, _) = ui.allocate_exact_size(vec2(420.0, 300.0), Sense::hover());
+fn preview(ui: &mut egui::Ui, size: egui::Vec2, l: Option<&Layers>) {
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     let p = ui.painter_at(rect);
     p.rect_filled(rect, 8.0, Color32::from_rgb(0x12, 0x12, 0x16));
     let Some(l) = l.filter(|l| l.w > 0.0 && l.h > 0.0) else { return };

@@ -348,6 +348,13 @@ impl App {
         self.note_untested(ui);
     }
 
+    /// Fenster „Makros bearbeiten“ öffnen
+    pub(crate) fn macro_edit(&mut self) {
+        let before = self.b3.mac.list.clone();
+        let rows = before.iter().map(|m| Row { id: m.id.clone(), name: m.name.clone(), gcode: m.gcode.clone(), icon: m.icon.clone() }).collect();
+        self.b3.mac.editor = Some(Editor { rows, before, error: String::new() });
+    }
+
     fn macro_body(&mut self, ui: &mut egui::Ui) {
         let w = ui.available_width();
         let running = self.b3.mac.running.as_ref().map(|r| r.id.clone());
@@ -377,9 +384,7 @@ impl App {
         }
         let label = self.tx.t("macro.edit");
         if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(w, 24.0)), Some("pencil"), &label, running.is_none()).on_hover_text(self.tx.t("macro.editTip")).clicked() {
-            let before = self.b3.mac.list.clone();
-            let rows = before.iter().map(|m| Row { id: m.id.clone(), name: m.name.clone(), gcode: m.gcode.clone(), icon: m.icon.clone() }).collect();
-            self.b3.mac.editor = Some(Editor { rows, before, error: String::new() });
+            self.macro_edit();
         }
         if let Some(id) = clicked {
             self.macro_click(&id);
@@ -432,7 +437,7 @@ impl App {
             ui.add_space(6.0);
             let mut up: Option<usize> = None;
             let mut remove: Option<usize> = None;
-            egui::ScrollArea::vertical().max_height(380.0).show(ui, |ui| {
+            egui::ScrollArea::vertical().max_height(crate::theme::tall(ctx, 380.0, 200.0)).show(ui, |ui| {
                 for (i, r) in ed.rows.iter_mut().enumerate() {
                     ui.horizontal(|ui| {
                         ui.add(crate::theme::line(&mut r.name).char_limit(macros::MACRO_NAME_MAX).hint_text(tx.t("macro.namePh")).desired_width(220.0));

@@ -12,7 +12,7 @@ use crate::settings::Settings;
 use crate::tcmag::RackAsk;
 use crate::texts::plain;
 use crate::App;
-use eframe::egui::{self, RichText};
+use eframe::egui;
 use std::time::{Duration, Instant};
 
 /// Was losgehen soll
@@ -100,8 +100,7 @@ pub(crate) fn question(ctx: &egui::Context, id: &str, title: &str, text: &str, b
             ui.add_space(8.0);
             ui.horizontal_wrapped(|ui| {
                 for (i, (t, main)) in buttons.iter().enumerate() {
-                    let b = if *main { egui::Button::new(RichText::new(t).strong()).fill(crate::theme::ACCENT) } else { egui::Button::new(t) };
-                    let r = ui.add(b);
+                    let r = crate::pagelook::button(ui, t, *main, false, true);
                     if *main && new {
                         r.request_focus();
                     }

@@ -521,7 +521,7 @@ impl App {
         bed_setup(&self.project).filter(|s| s.on && mill && !rot)
     }
 
-    fn two_open(&mut self) {
+    pub(crate) fn two_open(&mut self) {
         let ask = Ask::of(self);
         let before = bed_setup(&self.project);
         let cur = match &before {
@@ -591,8 +591,11 @@ impl App {
         let mut del: Option<usize> = None;
         let mut open = true;
         let (tools, active) = { let a = Ask::of(self); (a.lib, a.active) };
-        crate::theme::window(tx.t("two.title")).id(egui::Id::unique("two-sided-panel")).open(&mut open).collapsible(false).default_width(360.0).show(ctx, |ui| {
+        crate::theme::window(tx.t("two.title")).id(egui::Id::unique("two-sided-panel")).open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
             let c = &mut d.cur;
+            // Warnungen und Knöpfe bleiben unter den Feldern stehen und sind so immer zu sehen
+            let high = crate::theme::tall(ctx, 720.0, 60.0 + 34.0 * d.warn.len() as f32);
+            crate::theme::column(ui, 390.0, high, |ui| {
             changed |= crate::controls::check(ui, &mut c.on, tx.t("two.on")).changed();
             ui.horizontal(|ui| {
                 ui.label(tx.t("two.flip"));
@@ -690,6 +693,8 @@ impl App {
                     auto = true;
                 }
             });
+            });
+            ui.set_max_width(390.0 + crate::theme::BAR);
             for w in &d.warn {
                 ui.label(egui::RichText::new(w).color(WARNING).small());
             }

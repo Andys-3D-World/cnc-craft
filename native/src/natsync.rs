@@ -516,7 +516,7 @@ impl App {
                     } else {
                         ui.add(egui::Label::new(RichText::new(&c.folder).monospace()).truncate()).on_hover_text(&c.folder);
                     }
-                    choose = ui.button(format!("📁 {}", tx.t("sync.choose"))).clicked();
+                    choose = crate::pagelook::button(ui, &format!("📁 {}", tx.t("sync.choose")), false, false, true).clicked();
                 });
                 ui.end_row();
                 ui.label(tx.t("sync.device"));

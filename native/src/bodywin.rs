@@ -481,8 +481,8 @@ impl App {
             ui.label(egui::RichText::new(tx.t("body.desc")).color(MUTED).small());
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
-                    ui.set_width(380.0);
-                    egui::ScrollArea::vertical().id_salt("body-list").max_height(380.0).show(ui, |ui| {
+                    ui.set_width(380.0 + crate::theme::BAR);
+                    crate::theme::roll_area(ui, "body-list", crate::theme::tall(ctx, 380.0, 120.0)).show(ui, |ui| {
                         for (no, (e, r)) in list.iter().enumerate() {
                             let e = *e;
                             egui::Frame::group(ui.style()).show(ui, |ui| {
@@ -569,7 +569,7 @@ impl App {
                 });
                 ui.vertical(|ui| {
                     let items = [Item { tris: &w.mesh, color: BODY, look: None }];
-                    w.view.ui(ui, vec2(480.0, 400.0), &items, &[]);
+                    w.view.ui(ui, crate::theme::fit(ctx, vec2(480.0, 400.0), vec2(460.0, 260.0)), &items, &[]);
                     ui.label(egui::RichText::new(&w.info).color(MUTED));
                 });
             });

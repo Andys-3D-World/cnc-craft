@@ -332,10 +332,10 @@ impl App {
         crate::theme::window(title).id(egui::Id::unique("model-cam-win")).open(&mut open).collapsible(false).default_width(1000.0).show(ctx, |ui| {
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
-                    ui.set_width(430.0);
+                    ui.set_width(430.0 + crate::theme::BAR);
                     ui.label(egui::RichText::new(tx.t("c3d.toolHint")).color(MUTED).small());
                     let (changed, a) = {
-                        let mut sa = egui::ScrollArea::vertical().id_salt("mc-form").max_height(560.0);
+                        let mut sa = crate::theme::roll_area(ui, "mc-form", crate::theme::tall(ctx, 560.0, 70.0));
                         if w.look == "form" {
                             sa = sa.stick_to_bottom(true);
                         }
@@ -354,7 +354,7 @@ impl App {
                     let empty = Built::default();
                     let b = built.unwrap_or(&empty);
                     let items = b.items();
-                    ray = w.view.ui_pick(ui, egui::vec2(520.0, 440.0), &items, &b.lines);
+                    ray = w.view.ui_pick(ui, crate::theme::fit(ctx, egui::vec2(520.0, 440.0), egui::vec2(500.0, 280.0)), &items, &b.lines);
                     ui.horizontal(|ui| {
                         ui.label(egui::RichText::new(tx.t("rot.material")).color(TEXT));
                         let table = crate::mattable::table();

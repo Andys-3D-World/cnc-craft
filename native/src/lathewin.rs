@@ -885,13 +885,16 @@ fn lathe_ui(ctx: &egui::Context, tx: &Texts, w: &mut LatheWin, shapes: &[Value])
     let t = |k: &str| tx.t(k);
     let down = down.take();
     let rolled = |a: egui::ScrollArea| if let Some(y) = down { a.vertical_scroll_offset(y) } else { a };
+    // Höhe zwischen Einleitung und Fußleiste: 900 Punkte hohe Fenster zeigen alles, in kleinen lassen sich die Spalten rollen
+    let high = (crate::theme::room(ctx).height() - 190.0).clamp(280.0, 650.0);
     crate::theme::window(t("lathe.title")).id(egui::Id::unique("native-lathe")).open(&mut open).default_width(1180.0).collapsible(false).show(ctx, |ui| {
         ui.label(RichText::new(t("lathe.intro")).color(theme::MUTED));
         ui.horizontal_top(|ui| {
             // ---------------- Formular
             ui.vertical(|ui| {
-                ui.set_width(340.0);
-                rolled(egui::ScrollArea::vertical().id_salt("lt-form").max_height(620.0)).show(ui, |ui| {
+                ui.set_width(340.0 + theme::BAR);
+                ui.spacing_mut().scroll.floating_allocated_width = theme::BAR; // Rollbalken neben den Feldern, nicht darauf
+                rolled(egui::ScrollArea::vertical().id_salt("lt-form").max_height(high)).show(ui, |ui| {
                     let mut field = |ui: &mut egui::Ui, l: &mut Lt, k: &str, changed: &mut bool| {
                         let Some((_, label, unit, tip)) = FORM.iter().find(|f| f.0 == k) else { return };
                         ui.horizontal(|ui| {
@@ -1032,7 +1035,8 @@ fn lathe_ui(ctx: &egui::Context, tx: &Texts, w: &mut LatheWin, shapes: &[Value])
                     }
                 });
                 let wide = ui.available_width().clamp(300.0, 1100.0);
-                let size = vec2(wide, wide * 430.0 / 1100.0);
+                // Listen und Regler behalten unter dem Bild rund 210 Punkte
+                let size = vec2(wide, (wide * 430.0 / 1100.0).min(high - 210.0).max(130.0));
                 if *on3d {
                     // Szene zum Plan (draw3d in lathh.rs): bei neuem Plan neu, Kamera bleibt
                     let v = v3.get_or_insert_with(crate::lathe3d::LatheView::new);
@@ -1092,7 +1096,7 @@ fn lathe_ui(ctx: &egui::Context, tx: &Texts, w: &mut LatheWin, shapes: &[Value])
                     ui.label(RichText::new(e).color(theme::WARNING));
                 }
                 theme::section(ui, &t("lathe.ops"));
-                rolled(egui::ScrollArea::vertical().id_salt("lt-lists").max_height(260.0)).show(ui, |ui| {
+                rolled(egui::ScrollArea::vertical().id_salt("lt-lists").max_height((high - size.y - 100.0).clamp(90.0, 260.0))).show(ui, |ui| {
                     let rows = l.ops.clone();
                     for (i, o) in rows.iter().enumerate() {
                         ui.horizontal_wrapped(|ui| {
@@ -1268,12 +1272,13 @@ fn draw(l: &mut Lt, p: &egui::Painter, rect: Rect) {
     let z_r = n(&j, "faceAllow") + n(&j, "safeZ") + 4.0;
     // gerechnet in Bildpunkten der Fläche der App (1100 × 430), dann auf das Rechteck verkleinert
     let (cw, chh) = (1100.0f64, 430.0f64);
-    let sc = rect.width() as f64 / cw;
+    let sc = (rect.width() as f64 / cw).min(rect.height() as f64 / chh);
+    let corner = rect.center() - vec2((cw * sc / 2.0) as f32, (chh * sc / 2.0) as f32);
     let safe_x = n(&j, "safeX");
     let k = ((cw - 30.0) / (z_r - z_l)).min((chh - 20.0) / (2.0 * (r_ + safe_x + 4.0)));
     let x = |z: f64| 15.0 + (z - z_l) * k + (cw - 30.0 - (z_r - z_l) * k).max(0.0) / 2.0;
     let y = |r: f64| chh / 2.0 - r * k;
-    let at = |a: f64, b: f64| -> Pos2 { pos2(rect.min.x + (a * sc) as f32, rect.min.y + (b * sc) as f32) };
+    let at = |a: f64, b: f64| -> Pos2 { pos2(corner.x + (a * sc) as f32, corner.y + (b * sc) as f32) };
     let rc = |x0: f64, y0: f64, w: f64, h: f64| Rect::from_two_pos(at(x0, y0), at(x0 + w, y0 + h));
     let p = p.with_clip_rect(rect);
     // Futter und Sperrbereich davor

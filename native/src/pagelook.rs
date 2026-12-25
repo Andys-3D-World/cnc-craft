@@ -727,6 +727,27 @@ impl App {
                 }
             }
             "machines" => self.mw_open(false),
+            // Material-Datenbank und eigene Fräs-Profile
+            "matdb" => crate::matdbwin::open(),
+            // 3D-Modell bearbeiten mit dem STL aus CNC_NATIVE_MODEL
+            "mesh" => {
+                let tris = std::env::var("CNC_NATIVE_MODEL").ok().and_then(|p| std::fs::read(p).ok()).and_then(|b| crate::cam3d::parse_stl(&b).ok());
+                let pos: Vec<f32> = tris.iter().flatten().flatten().flatten().map(|v| *v as f32).collect();
+                self.mesh_edit_open("test.stl", &pos);
+            }
+            "img" => self.look_image(b),
+            // Fenster, die nur über einen Knopf in einem Reiter aufgehen
+            "win" => match b {
+                "two" => self.two_open(),
+                "mag" => self.mag_open(),
+                "mat" => self.mat_open(),
+                "sync" => self.sync_open(),
+                "sheet" => self.sheet_open(),
+                "wifi" => self.wifi_open(),
+                "align" => self.cam_align_open(),
+                "macros" => self.macro_edit(),
+                _ => {}
+            },
             // ein Beispielprojekt geöffnet, z. B. „ex.sign“; „ex.sign.top“: gleich in der Simulation
             "ex" => {
                 let (id, sim) = b.split_once('.').unwrap_or((b, ""));

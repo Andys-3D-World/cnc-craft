@@ -402,7 +402,7 @@ impl App {
             });
             ui.horizontal_wrapped(|ui| {
                 ui.label(format!("2. {}", tx.t("mat.s2")));
-                act_ref = ui.add_enabled(!busy, egui::Button::new(format!("📷 {}", tx.t("mat.refBtn")))).clicked();
+                act_ref = crate::pagelook::button(ui, &format!("📷 {}", tx.t("mat.refBtn")), false, false, !busy).clicked();
                 if valid {
                     let when = m.reference.as_ref().map(|r| r.when.get(..16).unwrap_or("").replace('T', " ")).unwrap_or_default();
                     ui.label(RichText::new(format!("✔ {when} UTC")).color(SUCCESS));
@@ -412,7 +412,7 @@ impl App {
             });
             ui.horizontal_wrapped(|ui| {
                 ui.label(format!("3. {}", tx.t("mat.s3")));
-                act_detect = ui.add_enabled(!busy, egui::Button::new(RichText::new(format!("🔍 {}", tx.t("mat.detectBtn"))).strong())).clicked();
+                act_detect = crate::pagelook::button(ui, &format!("🔍 {}", tx.t("mat.detectBtn")), false, false, !busy).clicked();
                 if busy {
                     ui.spinner();
                 }
@@ -421,14 +421,16 @@ impl App {
             ui.label(format!("5. {}", tx.t("mat.s5")));
             // Vorschau im Seitenverhältnis des Betts
             let (bw, bh) = m.bed;
-            let pw = 560.0f32;
             let ph = js_round(560.0 * bh / bw).clamp(60.0, 700.0) as f32;
+            let small = (theme::tall(ctx, 700.0, 240.0) / ph).min(1.0);
+            let (pw, ph) = (560.0 * small, ph * small);
             let (rect, resp) = ui.allocate_exact_size(vec2(pw, ph), Sense::click_and_drag());
             let p = ui.painter_at(rect);
             p.rect_filled(rect, 4, Color32::from_gray(20));
             match &m.shot {
                 None => {
-                    p.text(rect.center(), egui::Align2::CENTER_CENTER, tx.t("mat.empty"), egui::FontId::proportional(12.0), MUTED);
+                    let g = p.layout(tx.t("mat.empty"), egui::FontId::proportional(12.0), MUTED, (pw - 12.0).max(40.0));
+                    p.galley(rect.center() - g.size() / 2.0, g, MUTED);
                 }
                 Some(img) => {
                     if m.tex.is_none() {

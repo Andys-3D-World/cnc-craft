@@ -111,10 +111,9 @@ impl SurfWin {
         let prev = self.preview(ctx);
         crate::theme::window(tx.t("surf.title")).id(egui::Id::unique("surfpat")).open(&mut open).resizable(false).collapsible(false).show(ctx, |ui| {
             ui.horizontal_top(|ui| {
-                ui.vertical(|ui| {
-                    ui.set_width(300.0);
+                theme::column(ui, 300.0, theme::tall(ctx, 620.0, 0.0), |ui| {
                     // Bildkarten der Muster
-                    ui.label(RichText::new(tx.t("sp.kind")).font(theme::font(10.4, W::Bold)).color(MUTED));
+                    theme::section(ui, &tx.t("sp.kind"));
                     egui::Grid::new("sp-kinds").spacing(vec2(6.0, 6.0)).show(ui, |ui| {
                         for (n, k) in KINDS.iter().enumerate() {
                             let on = self.o.kind == *k;
@@ -154,8 +153,7 @@ impl SurfWin {
                             self.o.seed = self.o.seed.clamp(1, 9999);
                         }
                     });
-                    ui.add_space(6.0);
-                    ui.label(RichText::new(tx.t("sp.size")).font(theme::font(10.4, W::Bold)).color(MUTED));
+                    theme::section(ui, &tx.t("sp.size"));
                     ui.horizontal(|ui| {
                         ui.add(egui::DragValue::new(&mut self.o.w).range(10.0..=3000.0).suffix(" mm").speed(1.0));
                         ui.label("×");
@@ -168,7 +166,7 @@ impl SurfWin {
                 ui.vertical(|ui| {
                     ui.set_width(420.0);
                     let s = prev.resolution_vec2();
-                    let k = (420.0 / s.x.max(s.y)).min(1.0);
+                    let k = (420.0 / s.x).min(theme::tall(ctx, 420.0, 60.0) / s.y).min(1.0);
                     ui.add(egui::Image::new(&prev).fit_to_exact_size(s * k).corner_radius(4));
                     ui.add_space(4.0);
                     ui.add(egui::Label::new(RichText::new(tx.t("sp.hint")).font(theme::font(9.6, W::Regular)).color(MUTED)).wrap());

@@ -192,13 +192,14 @@ impl MixWin {
         let mut open = true;
         let busy = self.busy.is_some();
         let win = theme::window(tx.t("rmx.title")).id(egui::Id::unique("relief-mix")).open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
-            ui.set_width(330.0 + 14.0 + STAGE.x);
+            let stage = theme::fit(ctx, STAGE, vec2(400.0, 280.0));
+            ui.set_width(330.0 + 14.0 + stage.x);
             ui.add(egui::Label::new(RichText::new(tx.t("rmx.hint")).color(MUTED)).wrap());
             ui.add_space(6.0);
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
                     ui.set_width(330.0);
-                    ui.add_enabled_ui(!busy, |ui| egui::ScrollArea::vertical().max_height(520.0).show(ui, |ui| {
+                    ui.add_enabled_ui(!busy, |ui| theme::roll_area(ui, "rmx-left", theme::tall(ctx, 520.0, 50.0)).show(ui, |ui| {
                         ui.set_width(316.0);
                         if self.show == Show::Brush {
                             self.brush.panel(ui, tx, &mut self.m, self.note.as_deref());
@@ -208,7 +209,7 @@ impl MixWin {
                     }));
                 });
                 ui.add_space(14.0);
-                ui.vertical(|ui| self.stage(ui, tx, busy));
+                ui.vertical(|ui| self.stage(ui, tx, busy, stage));
             });
             let ok = !busy && self.field().is_some_and(|f| !f.1);
             let label = if busy { tx.t("rlf.building") } else { crate::imgwin::no_icons(&tx.t("rlf.next")) };
@@ -336,7 +337,7 @@ impl MixWin {
         }
     }
 
-    fn stage(&mut self, ui: &mut egui::Ui, tx: &Texts, busy: bool) {
+    fn stage(&mut self, ui: &mut egui::Ui, tx: &Texts, busy: bool, size: egui::Vec2) {
         let views = [(Show::Top, tx.t("rmx.top")), (Show::Brush, tx.t("rbr.brush")), (Show::Three, "3D".into())];
         ui.horizontal(|ui| {
             let items: Vec<(String, bool)> = views.iter().map(|(v, t)| (t.clone(), self.show == *v)).collect();
@@ -355,17 +356,17 @@ impl MixWin {
                 self.scene = Some(self.field().map(|(f, _)| relief_scene(f, relief::field_range(f) + base, &mat)).unwrap_or_default());
             }
             let items = self.scene.as_ref().map(|s| s.items()).unwrap_or_default();
-            self.view.ui(ui, STAGE, &items, &[]);
+            self.view.ui(ui, size, &items, &[]);
         } else if self.show == Show::Brush {
             let f = self.prev.as_ref().and_then(|p| p.1.as_ref()).map(|(f, _)| (f, relief::field_range(f)));
             let n = self.m.brush.len();
-            if self.brush.stage(ui, tx, &mut self.m, STAGE, busy, self.tex.as_ref(), f) {
+            if self.brush.stage(ui, tx, &mut self.m, size, busy, self.tex.as_ref(), f) {
                 self.note = Some(tx.t("rbr.full"));
             } else if self.m.brush.len() != n {
                 self.note = None;
             }
         } else {
-            self.top(ui, busy);
+            self.top(ui, busy, size);
         }
         match self.field() {
             Some((f, flat)) => {
@@ -385,8 +386,8 @@ impl MixWin {
     }
 
     /// Fläche von oben mit den Rahmen der Teile
-    fn top(&mut self, ui: &mut egui::Ui, busy: bool) {
-        let (r, resp) = ui.allocate_exact_size(STAGE, if busy { Sense::hover() } else { Sense::click_and_drag() });
+    fn top(&mut self, ui: &mut egui::Ui, busy: bool, size: egui::Vec2) {
+        let (r, resp) = ui.allocate_exact_size(size, if busy { Sense::hover() } else { Sense::click_and_drag() });
         let p = ui.painter_at(r);
         p.rect_filled(r, 10.0, theme::BG_INPUT);
         let k = ((r.width() - 40.0) as f64 / self.m.w).min((r.height() - 40.0) as f64 / self.m.h);

@@ -338,10 +338,7 @@ impl App {
         let title = format!("{}  {}", crate::imgwin::no_icons(&tx.t("mesh.title")), crate::simtab::clean_line(&w.name));
         crate::theme::window(title).id(egui::Id::unique("mesh-edit-win")).open(&mut open).collapsible(false).default_width(980.0).show(ctx, |ui| {
             ui.horizontal_top(|ui| {
-                egui::ScrollArea::vertical().id_salt("mesh-form").max_height(560.0).show(ui, |ui| {
-                    ui.set_width(330.0);
-                    ui.add_enabled_ui(!busy, |ui| self_form(ui, tx, &mut w, &mut act));
-                });
+                crate::theme::column(ui, 330.0, crate::theme::tall(ctx, 560.0, 0.0), |ui| ui.add_enabled_ui(!busy, |ui| self_form(ui, tx, &mut w, &mut act)));
                 ui.vertical(|ui| {
                     let mut items = vec![];
                     let ghost = if w.f.ghost { second(&w.cur, &w.f, w.file2.as_ref()) } else { vec![] };
@@ -352,7 +349,7 @@ impl App {
                     let red = Color32::from_rgb(255, 89, 89);
                     let lines: Vec<(V, V, Color32)> = if w.f.plane { plane_lines(&w.cur, w.f.axis, w.f.at).into_iter().map(|(a, b)| (a, b, red)).collect() } else { vec![] };
                     let mut view = std::mem::take(&mut w.view);
-                    view.ui(ui, vec2(600.0, 440.0), &items, &lines);
+                    view.ui(ui, crate::theme::fit(ctx, vec2(600.0, 440.0), vec2(400.0, 230.0)), &items, &lines);
                     w.view = view;
                     ui.label(egui::RichText::new(&w.note).color(MUTED));
                     ui.label(egui::RichText::new(tx.t("mesh.hint")).color(MUTED).small());

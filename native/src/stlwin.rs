@@ -295,119 +295,127 @@ impl App {
         let feats = if w.feat { Some(w.features()) } else { None };
         let title = no_icons(&tx.t("stl.title"));
         crate::theme::window(title).id(egui::Id::unique("stl-win")).open(&mut open).collapsible(false).resizable(false).default_width(700.0).show(ctx, |ui| {
-            let size: Vec<String> = w.model.size.iter().map(|s| crate::jsmath::js_num(s.parse::<f64>().unwrap_or(f64::NAN))).collect();
-            ui.label(egui::RichText::new(format!("{} · {} mm", crate::simtab::clean_line(&w.model.name), size.join(" × "))).color(MUTED).monospace());
-            ui.add_space(6.0);
-            ui.horizontal_top(|ui| {
-                ui.vertical(|ui| {
-                    crate::controls::heading(ui, &tx.t("stl.step1"));
-                    let (rect, _) = ui.allocate_exact_size(vec2(PIC[0], PIC[1]), Sense::hover());
-                    let p = ui.painter_at(rect);
-                    p.rect_filled(rect, 8, BG);
-                    if let Some((_, fit, t)) = &w.pic {
-                        p.image(t.id(), rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
-                        if !w.feat {
-                            if let Some(s) = &w.slice {
-                                lines3d(&p, rect, &loops_of(s, true), *fit);
+            // alles über der Fußleiste rollt, wenn das Programmfenster klein ist
+            let high = crate::theme::tall(ctx, 900.0, 0.0);
+            let (can, re) = crate::theme::roll_area(ui, "stl-body", high).show(ui, |ui| {
+                let size: Vec<String> = w.model.size.iter().map(|s| crate::jsmath::js_num(s.parse::<f64>().unwrap_or(f64::NAN))).collect();
+                ui.label(egui::RichText::new(format!("{} · {} mm", crate::simtab::clean_line(&w.model.name), size.join(" × "))).color(MUTED).monospace());
+                ui.add_space(6.0);
+                ui.horizontal_top(|ui| {
+                    ui.vertical(|ui| {
+                        crate::controls::heading(ui, &tx.t("stl.step1"));
+                        let (rect, _) = ui.allocate_exact_size(vec2(PIC[0], PIC[1]), Sense::hover());
+                        let p = ui.painter_at(rect);
+                        p.rect_filled(rect, 8, BG);
+                        if let Some((_, fit, t)) = &w.pic {
+                            p.image(t.id(), rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+                            if !w.feat {
+                                if let Some(s) = &w.slice {
+                                    lines3d(&p, rect, &loops_of(s, true), *fit);
+                                }
                             }
                         }
-                    }
-                    egui::Grid::new("stl-views").spacing(vec2(6.0, 6.0)).show(ui, |ui| {
-                        for (i, v) in VIEWS.iter().enumerate() {
-                            let on = w.view == *v;
-                            if ui.add_sized(vec2(104.0, 26.0), egui::Button::new(tx.t(&format!("stl.view.{v}"))).selected(on)).clicked() {
-                                w.apply_view(v);
+                        egui::Grid::new("stl-views").spacing(vec2(6.0, 6.0)).show(ui, |ui| {
+                            for (i, v) in VIEWS.iter().enumerate() {
+                                let on = w.view == *v;
+                                if ui.add_sized(vec2(104.0, 26.0), egui::Button::new(tx.t(&format!("stl.view.{v}"))).selected(on)).clicked() {
+                                    w.apply_view(v);
+                                }
+                                if i % 3 == 2 {
+                                    ui.end_row();
+                                }
                             }
-                            if i % 3 == 2 {
-                                ui.end_row();
+                        });
+                    });
+                    ui.vertical(|ui| {
+                        crate::controls::heading(ui, &tx.t("stl.step2"));
+                        let (rect, _) = ui.allocate_exact_size(vec2(PIC[0], PIC[1]), Sense::hover());
+                        let p = ui.painter_at(rect);
+                        let shown = match &feats {
+                            Some(f) => Some(feature_loops(f, hi)),
+                            None => w.slice.as_ref().map(|s| loops_of(s, w.holes)),
+                        };
+                        paint2d(&p, rect, tx, shown.as_ref(), pct);
+                        let info = match &feats {
+                            Some(f) => mc::feature_info(tx, f, pct).0,
+                            None => w.slice.as_ref().and_then(|s| mc::slice_info(tx, s, pct)),
+                        };
+                        ui.label(egui::RichText::new(info.unwrap_or_else(|| tx.t("stl.noContour"))).color(TEXT));
+                    });
+                });
+                ui.add_space(8.0);
+                crate::controls::heading(ui, &tx.t("stl.step3"));
+                ui.horizontal(|ui| {
+                    // die Angabe zuerst: der Regler bekommt den Rest, sonst schöbe ein langer Text das Fenster breiter
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let hv = if w.feat { "–".to_string() } else { tx.tv("stl.aboveBed", &[("v", crate::jsmath::to_fixed(mc::height_of(w.slider, lo, hi) - lo, 2))]) };
+                        ui.label(egui::RichText::new(hv).monospace());
+                        ui.add_enabled_ui(!w.feat, |ui| {
+                            ui.spacing_mut().slider_width = ui.available_width() - 8.0;
+                            if ui.add(egui::Slider::new(&mut w.slider, 0.0..=1000.0).step_by(1.0).show_value(false)).changed() {
+                                w.update();
+                            }
+                        });
+                    });
+                });
+                ui.horizontal(|ui| {
+                    ui.add_enabled_ui(!w.feat, |ui| {
+                        if ui.button(no_icons(&tx.t("stl.auto"))).on_hover_text(tx.t("stl.autoTip")).clicked() {
+                            let best = w.views.best(&w.model.welded, &w.view);
+                            w.slider = mc::slider_of(best, lo, hi);
+                            w.update();
+                        }
+                        for (k, f) in [("stl.hBottom", 0.02), ("stl.hMiddle", 0.5), ("stl.hTop", 0.98)] {
+                            if ui.button(tx.t(k)).clicked() {
+                                w.slider = crate::jsmath::js_round(f * 1000.0);
+                                w.update();
                             }
                         }
                     });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label("%");
+                        let r = ui.add(crate::theme::line(&mut w.scale).desired_width(56.0));
+                        crate::calcnum::leave(&mut w.scale, &r);
+                        ui.label(tx.t("stl.scale"));
+                    });
                 });
-                ui.vertical(|ui| {
-                    crate::controls::heading(ui, &tx.t("stl.step2"));
-                    let (rect, _) = ui.allocate_exact_size(vec2(PIC[0], PIC[1]), Sense::hover());
-                    let p = ui.painter_at(rect);
-                    let shown = match &feats {
-                        Some(f) => Some(feature_loops(f, hi)),
-                        None => w.slice.as_ref().map(|s| loops_of(s, w.holes)),
-                    };
-                    paint2d(&p, rect, tx, shown.as_ref(), pct);
-                    let info = match &feats {
-                        Some(f) => mc::feature_info(tx, f, pct).0,
-                        None => w.slice.as_ref().and_then(|s| mc::slice_info(tx, s, pct)),
-                    };
-                    ui.label(egui::RichText::new(info.unwrap_or_else(|| tx.t("stl.noContour"))).color(TEXT));
-                });
-            });
-            ui.add_space(8.0);
-            crate::controls::heading(ui, &tx.t("stl.step3"));
-            ui.horizontal(|ui| {
-                ui.add_enabled_ui(!w.feat, |ui| {
-                    ui.spacing_mut().slider_width = 560.0;
-                    if ui.add(egui::Slider::new(&mut w.slider, 0.0..=1000.0).step_by(1.0).show_value(false)).changed() {
-                        w.update();
-                    }
-                });
-                let hv = if w.feat { "–".to_string() } else { tx.tv("stl.aboveBed", &[("v", crate::jsmath::to_fixed(mc::height_of(w.slider, lo, hi) - lo, 2))]) };
-                ui.label(egui::RichText::new(hv).monospace());
-            });
-            ui.horizontal(|ui| {
-                ui.add_enabled_ui(!w.feat, |ui| {
-                    if ui.button(no_icons(&tx.t("stl.auto"))).on_hover_text(tx.t("stl.autoTip")).clicked() {
-                        let best = w.views.best(&w.model.welded, &w.view);
-                        w.slider = mc::slider_of(best, lo, hi);
-                        w.update();
-                    }
-                    for (k, f) in [("stl.hBottom", 0.02), ("stl.hMiddle", 0.5), ("stl.hTop", 0.98)] {
-                        if ui.button(tx.t(k)).clicked() {
-                            w.slider = crate::jsmath::js_round(f * 1000.0);
-                            w.update();
-                        }
-                    }
-                });
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label("%");
-                    let r = ui.add(crate::theme::line(&mut w.scale).desired_width(56.0));
-                    crate::calcnum::leave(&mut w.scale, &r);
-                    ui.label(tx.t("stl.scale"));
-                });
-            });
-            ui.add_enabled_ui(!w.feat, |ui| crate::controls::check(ui, &mut w.holes, tx.t("stl.holes")));
-            crate::controls::check(ui, &mut w.feat, no_icons(&tx.t("stl.autoFeat"))).on_hover_text(tx.t("stl.autoFeatTip"));
-            let warn = match &feats {
-                Some(f) => mc::feature_info(tx, f, pct).1,
-                None => match &w.slice {
-                    Some(s) if s.open_count > 0 => tx.tv("stl.openWarning", &[("n", s.open_count.to_string())]),
-                    _ => String::new(),
-                },
-            };
-            if !warn.is_empty() {
-                ui.label(egui::RichText::new(warn).color(WARNING));
-            }
-            let can = match &feats {
-                Some(f) => f.get("features").and_then(Value::as_array).is_some_and(|a| !a.is_empty()),
-                None => w.slice.as_ref().is_some_and(|s| !s.loops.is_empty()),
-            };
-            // beim Neu-Einlesen nur vergleichen (wie html(…, re) in stlw.rs)
-            let re = w.re.is_some();
-            if !re {
-                // 4. andere Wege mit dem Modell: Kacheln mit Symbol, Name und kurzer Erklärung
-                ui.add_space(10.0);
-                crate::controls::heading(ui, &tx.t("stl.step4"));
-                ui.add_space(2.0);
-                let mut ways: Vec<(u8, &str, &str, &str)> = vec![];
-                if mill {
-                    ways.push((0, "surface", "c3d.open", "stl.way.c3d"));
-                    ways.push((3, "relief", "rlf.modelBtn", "stl.way.recess"));
+                ui.add_enabled_ui(!w.feat, |ui| crate::controls::check(ui, &mut w.holes, tx.t("stl.holes")));
+                crate::controls::check(ui, &mut w.feat, no_icons(&tx.t("stl.autoFeat"))).on_hover_text(tx.t("stl.autoFeatTip"));
+                let warn = match &feats {
+                    Some(f) => mc::feature_info(tx, f, pct).1,
+                    None => match &w.slice {
+                        Some(s) if s.open_count > 0 => tx.tv("stl.openWarning", &[("n", s.open_count.to_string())]),
+                        _ => String::new(),
+                    },
+                };
+                if !warn.is_empty() {
+                    ui.label(egui::RichText::new(warn).color(WARNING));
                 }
-                ways.push((1, "layers", "stl.lay.btn", "stl.way.layers"));
-                ways.push((2, "heal", "mesh.btn", "stl.way.mesh"));
-                let items: Vec<(&str, String, String)> = ways.iter().map(|w| (w.1, no_icons(&tx.t(w.2)), tx.t(w.3))).collect();
-                if let Some(i) = crate::pagelook::choice_grid(ui, icons, &items, 150.0) {
-                    act = Act::Next(ways[i].0);
+                let can = match &feats {
+                    Some(f) => f.get("features").and_then(Value::as_array).is_some_and(|a| !a.is_empty()),
+                    None => w.slice.as_ref().is_some_and(|s| !s.loops.is_empty()),
+                };
+                // beim Neu-Einlesen nur vergleichen (wie html(…, re) in stlw.rs)
+                let re = w.re.is_some();
+                if !re {
+                    // 4. andere Wege mit dem Modell: Kacheln mit Symbol, Name und kurzer Erklärung
+                    ui.add_space(10.0);
+                    crate::controls::heading(ui, &tx.t("stl.step4"));
+                    ui.add_space(2.0);
+                    let mut ways: Vec<(u8, &str, &str, &str)> = vec![];
+                    if mill {
+                        ways.push((0, "surface", "c3d.open", "stl.way.c3d"));
+                        ways.push((3, "relief", "rlf.modelBtn", "stl.way.recess"));
+                    }
+                    ways.push((1, "layers", "stl.lay.btn", "stl.way.layers"));
+                    ways.push((2, "heal", "mesh.btn", "stl.way.mesh"));
+                    let items: Vec<(&str, String, String)> = ways.iter().map(|w| (w.1, no_icons(&tx.t(w.2)), tx.t(w.3))).collect();
+                    if let Some(i) = crate::pagelook::choice_grid(ui, icons, &items, 150.0) {
+                        act = Act::Next(ways[i].0);
+                    }
                 }
-            }
+                (can, re)
+            }).inner;
             // Fußleiste: Abbrechen links, der Hauptweg rechts in Akzentfarbe
             let ok = no_icons(&tx.t(if re { "reimp.compare" } else { "stl.insert" }));
             let (c, o) = crate::pagelook::footer(ui, &tx.t("dlg.cancel"), &ok, can, |ui| {

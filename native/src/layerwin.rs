@@ -121,7 +121,7 @@ impl App {
                     ui.push_id(&l.id, |ui| {
                         ui.horizontal(|ui| {
                             let on = l.id == now;
-                            let r = ui.add_enabled(l.free(), egui::RadioButton::new(on, "")).on_hover_text(tx.t("nat.dl.nowTip")).on_disabled_hover_text(tx.t("nat.dl.nowOff"));
+                            let r = ui.add_enabled_ui(l.free(), |ui| crate::controls::radio(ui, on, "")).inner.on_hover_text(tx.t("nat.dl.nowTip")).on_disabled_hover_text(tx.t("nat.dl.nowOff"));
                             if r.clicked() {
                                 act = Some(Act::Choose(l.id.clone()));
                             }

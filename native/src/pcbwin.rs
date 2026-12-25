@@ -133,7 +133,7 @@ impl App {
         let mut act = None;
         let mut open = true;
         let bed = self.project.bed;
-        crate::theme::window(self.tx.t("pcb.title")).id(egui::Id::unique("nat-pcb")).open(&mut open).collapsible(false).default_size([1000.0, 640.0]).show(ctx, |ui| {
+        crate::theme::window(self.tx.t("pcb.title")).id(egui::Id::unique("nat-pcb")).open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
             act = form_and_preview(ui, &self.tx, &mut w, bed);
         });
         if !open {
@@ -245,8 +245,9 @@ fn form_and_preview(ui: &mut egui::Ui, tx: &Texts, w: &mut PcbWin, bed: [f64; 2]
     let mut recompute = false;
     let mut later = false;
     ui.horizontal_top(|ui| {
-        egui::ScrollArea::vertical().id_salt("pcb-form").max_width(390.0).max_height(ui.available_height().max(420.0)).show(ui, |ui| {
-            ui.set_width(380.0);
+        // `column` und nicht der Rollbereich allein: der übernähme das Nebeneinander, und alle Felder lägen in einer Zeile
+        let ctx = ui.ctx().clone();
+        theme::column(ui, 380.0, theme::tall(&ctx, 600.0, 0.0), |ui| {
             theme::section(ui, &tx.t("pcb.files"));
             for i in 0..w.core.files.len() {
                 let f = &w.core.files[i];
@@ -268,7 +269,7 @@ fn form_and_preview(ui: &mut egui::Ui, tx: &Texts, w: &mut PcbWin, bed: [f64; 2]
                 }
             }
             ui.label(RichText::new(tx.t("pcb.filesHint")).color(MUTED).small());
-            if ui.button(format!("+ {}", tx.t("tip.cmd.importFile"))).clicked() {
+            if ui.button(tx.t("mesh.pick")).clicked() {
                 act = Some(Act::More);
             }
             ui.add_space(4.0);
@@ -383,18 +384,19 @@ fn form_and_preview(ui: &mut egui::Ui, tx: &Texts, w: &mut PcbWin, bed: [f64; 2]
             check(ui, w, "tabs", "pcb.tabs");
         });
         ui.vertical(|ui| {
-            let size = vec2(ui.available_width().max(300.0), (ui.available_height() - 120.0).max(300.0));
+            let size = theme::fit(&ctx, vec2(560.0, 480.0), vec2(460.0, 270.0));
+            ui.set_width(size.x);
             preview(ui, w, size);
             info_lines(ui, tx, w, bed);
-            let (c, o) = crate::pagelook::footer(ui, &tx.t("dlg.cancel"), &tx.t("pcb.insert"), w.core.can_insert(w.busy()), |_| {});
-            if o {
-                act = Some(Act::Insert);
-            }
-            if c {
-                act = Some(Act::Close);
-            }
         });
     });
+    let (c, o) = crate::pagelook::footer(ui, &tx.t("dlg.cancel"), &tx.t("pcb.insert"), w.core.can_insert(w.busy()), |_| {});
+    if o {
+        act = Some(Act::Insert);
+    }
+    if c {
+        act = Some(Act::Close);
+    }
     if recompute {
         w.view = None;
         w.compute(tx);

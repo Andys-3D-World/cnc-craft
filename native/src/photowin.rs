@@ -81,7 +81,7 @@ enum Act {
 
 /// Nuten als Bänder: je zwei Punkte ein Viereck, Breite tip + 2·d·tan(halber Winkel)
 fn draw(ui: &mut egui::Ui, r: Option<&Out>, o: &Opts, tool: &Value) {
-    let (cw, chh) = (520.0f32, 360.0f32);
+    let egui::Vec2 { x: cw, y: chh } = crate::theme::fit(ui.ctx(), vec2(520.0, 360.0), vec2(340.0, 270.0));
     let k = (cw as f64 / o.w).min(chh as f64 / o.h);
     let size = vec2((o.w * k).max(1.0) as f32, (o.h * k).max(1.0) as f32);
     let (rect, _) = ui.allocate_exact_size(vec2(cw, chh), Sense::hover());
@@ -150,8 +150,7 @@ impl App {
         crate::theme::window(title).id(egui::Id::unique("photo-vcarve")).open(&mut open).collapsible(false).default_width(840.0).show(ctx, |ui| {
             ui.label(egui::RichText::new(tx.t("pvc.intro")).color(MUTED));
             ui.horizontal_top(|ui| {
-                ui.vertical(|ui| {
-                    ui.set_width(280.0);
+                crate::theme::column(ui, 280.0, crate::theme::tall(ctx, 480.0, 30.0), |ui| {
                     let tool = w.tool();
                     ui.horizontal(|ui| {
                         ui.label(egui::RichText::new(tx.t("pvc.tool")).color(TEXT));

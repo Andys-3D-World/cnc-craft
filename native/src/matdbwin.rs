@@ -434,9 +434,10 @@ fn cell(ui: &mut egui::Ui, buf: &mut HashMap<String, String>, key: String, shown
 fn head(ui: &mut egui::Ui, name: &str, unit: &str, tip: &str) {
     let r = ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
-        ui.label(RichText::new(name).font(theme::font(10.0, W::Bold)).color(MUTED));
+        // nicht umbrechen: in einer schmalen Spalte stünde sonst „Zustellu ng“
+        ui.add(egui::Label::new(RichText::new(name).font(theme::font(10.0, W::Bold)).color(MUTED)).extend());
         if !unit.is_empty() {
-            ui.label(RichText::new(unit).font(theme::font(8.6, W::Regular)).color(DIM));
+            ui.add(egui::Label::new(RichText::new(unit).font(theme::font(8.6, W::Regular)).color(DIM)).extend());
         }
     });
     if !tip.is_empty() {
@@ -478,14 +479,15 @@ impl App {
             .collapsible(false)
             .resizable(true)
             .default_width(860.0)
-            .default_height(620.0)
+            .default_height(theme::tall(ctx, 620.0, -80.0))
             .show(ctx, |ui| {
+                let short = theme::tall(ctx, 200.0, 340.0);
                 // ---- Meine Fräs-Profile
                 ui.label(RichText::new(tx.t("mprof.own")).font(theme::font(12.0, W::Bold)).color(TEXT));
                 ui.add(egui::Label::new(RichText::new(plain(&tx.t("mprof.dbDesc"))).font(theme::font(9.8, W::Regular)).color(MUTED)).wrap());
                 ui.add_space(4.0);
-                egui::ScrollArea::vertical().id_salt("matdb-prof").max_height(200.0).auto_shrink([false, true]).show(ui, |ui| {
-                    egui::Grid::new("matdb-prof-grid").striped(true).spacing([8.0, 4.0]).show(ui, |ui| {
+                egui::ScrollArea::vertical().id_salt("matdb-prof").max_height(short).auto_shrink([false, true]).show(ui, |ui| {
+                    egui::Grid::new("matdb-prof-grid").min_col_width(64.0).striped(true).spacing([8.0, 4.0]).show(ui, |ui| {
                         head(ui, &tx.t("mprof.name"), "", "");
                         head(ui, &tx.t("mprof.tool"), "", &tx.t("mprof.toolTip"));
                         head(ui, "Ø", "mm", &tx.t("mprof.diaTip"));
@@ -537,8 +539,8 @@ impl App {
                 ui.label(RichText::new(tx.t("matdb.title")).font(theme::font(12.0, W::Bold)).color(TEXT));
                 ui.add(egui::Label::new(RichText::new(plain(&tx.t("matdb.desc"))).font(theme::font(9.8, W::Regular)).color(MUTED)).wrap());
                 ui.add_space(4.0);
-                egui::ScrollArea::vertical().id_salt("matdb-mat").max_height(300.0).auto_shrink([false, true]).show(ui, |ui| {
-                    egui::Grid::new("matdb-mat-grid").striped(true).spacing([8.0, 4.0]).show(ui, |ui| {
+                egui::ScrollArea::vertical().id_salt("matdb-mat").max_height(theme::tall(ctx, 300.0, short + 200.0)).auto_shrink([false, true]).show(ui, |ui| {
+                    egui::Grid::new("matdb-mat-grid").min_col_width(64.0).striped(true).spacing([8.0, 4.0]).show(ui, |ui| {
                         head(ui, &tx.t("matdb.name"), "", "");
                         head(ui, "vc", "m/min", &tx.t("matdb.vcTip"));
                         head(ui, "fz", "× Ø", &tx.t("matdb.fzKTip"));
