@@ -84,6 +84,7 @@ pub const ICONS: &[(&str, &str)] = &[
     ("laptopStand", r#"<path d="M2.500 14.500L18.500 9l3-7"/><path d="M3 14.300v2.200l16-5.500"/><path d="M5 16v5h13V11.500"/><path d="M9.500 21v-3a2 2 0 0 1 2-2h2"/>"#),
     ("eggStand", r#"<path d="M2.500 14.500h19M5 14.500V21M19 14.500V21M5 18.500h14"/><path d="M5.500 14.500C4.200 10.500 6 6.500 8 6.500s3.800 4 2.500 8M13.500 14.500c-1.300-4 .5-8 2.500-8s3.800 4 2.500 8"/>"#),
     ("loom", r#"<path d="M3.500 5h17M3.500 19h17M5 2.500v19M19 2.500v19"/><path d="M8 5v14M10.700 5v14M13.300 5v14M16 5v14"/><path d="M6.500 14.500h11M6.500 16.800h11"/>"#),
+    ("animals", r#"<path d="M4 20v-7c0-4 3-6.500 6.500-6.500H15c3.300 0 5.500 2.500 5.500 6V17c0 1.500 .800 2 1.800 1.500"/><path d="M4 20h3.200v-4h5.600v4H16v-5.500"/><path d="M13.500 6.700c-1.800 3-.8 6.800 2.500 6.800M17.900 10.300v.200M4 12l-1.800 3.500"/>"#),
     ("adventCal", r#"<path d="M12 2v3M10 7h4M8 11h8M6 15h12M4 19h16"/><path d="M12 5L4 21M12 5l8 16"/><path d="M9 19v2.500M15 19v2.500M12 15v2"/>"#),
     ("stool", r#"<path d="M2.500 6h19v3h-19zM5 9l-1.500 12h3.200L8 15h8l1.300 6h3.200L19 9"/><path d="M8.500 12h7"/>"#),
     ("gardenStake", r#"<rect x="3.500" y="7.500" width="17" height="7" rx="2"/><path d="M10.800 14.500V19l1.200 3 1.200-3v-4.500M7 11h10"/><path d="M12 7.500c-2.500-1-2.500-4-2.500-5 1.500.3 2.500 1.300 2.500 2.800 0-1.500 1-2.500 2.500-2.800 0 1 0 4-2.500 5z"/>"#),
@@ -330,7 +331,7 @@ mod tests {
 
     #[test]
     fn table_is_complete_and_unique() {
-        assert_eq!(ICONS.len(), 292);
+        assert_eq!(ICONS.len(), 293);
         let mut names: Vec<&str> = ICONS.iter().map(|i| i.0).collect();
         names.sort();
         names.dedup();
@@ -340,6 +341,6 @@ mod tests {
         for (n, v) in ICONS {
             assert!(!v.is_empty() && v.starts_with('<') && v.ends_with('>'), "{n}");
         }
-        assert_eq!(all().as_object().unwrap().len(), 292);
+        assert_eq!(all().as_object().unwrap().len(), 293);
     }
 }

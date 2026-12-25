@@ -616,6 +616,17 @@ static PICS: &[(&str, Pic)] = &[
         ]),
     ),
     (
+        "animals",
+        Pic::Gens(3, 0.95, &[
+            c("animals", "{}", Solid, "anm.kind.elephant"),
+            c("animals", r#"{"kind":"trex"}"#, Solid, "anm.kind.trex"),
+            c("animals", r#"{"kind":"reindeer"}"#, Solid, "anm.kind.reindeer"),
+            c("animals", r#"{"kind":"lion"}"#, Solid, "anm.kind.lion"),
+            c("animals", r#"{"kind":"unicorn"}"#, Solid, "anm.kind.unicorn"),
+            c("animals", r#"{"kind":"dog"}"#, Solid, "anm.kind.dog"),
+        ]),
+    ),
+    (
         "firebasket",
         Pic::Gens(3, 0.9, &[
             c("fireBasket", "{}", Solid, "fbk.flames"),

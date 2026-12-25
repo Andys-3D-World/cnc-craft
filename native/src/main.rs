@@ -669,6 +669,10 @@ mod eggstand;
 mod loom;
 #[path = "../../core/src/advent.rs"]
 mod advent;
+#[path = "../../core/src/animalshapes.rs"]
+mod animalshapes;
+#[path = "../../core/src/animals.rs"]
+mod animals;
 #[path = "../../core/src/headstand.rs"]
 mod headstand;
 #[path = "../../core/src/medalrack.rs"]

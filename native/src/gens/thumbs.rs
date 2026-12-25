@@ -22,10 +22,10 @@ pub enum View {
     Solid,
 }
 /// gesteckte Teile aus kit.rs: im Bild Teil für Teil gemalt
-const KITS: [&str; 30] = ["laptopStand", "eggStand", "loom", "adventCal", "moneyBox", "headphoneStand", "medalHanger", "napkinHolder", "bitHolder", "diceTower", "placeCard", "windSpinner", "penHolder", "cableHolder", "plantStand", "marbleRun", "tierStand", "teaLight", "bookEnds", "wineRack", "phoneStand", "perpCal", "lamp", "gameBoard", "coatRack", "tray", "gardenHouse", "coasters", "stool", "fireBasket"];
+const KITS: [&str; 31] = ["animals", "laptopStand", "eggStand", "loom", "adventCal", "moneyBox", "headphoneStand", "medalHanger", "napkinHolder", "bitHolder", "diceTower", "placeCard", "windSpinner", "penHolder", "cableHolder", "plantStand", "marbleRun", "tierStand", "teaLight", "bookEnds", "wineRack", "phoneStand", "perpCal", "lamp", "gameBoard", "coatRack", "tray", "gardenHouse", "coasters", "stool", "fireBasket"];
 /// hier bringt die Auswahl eigene Maße mit (Schlüsselbrett 240 breit, Garderobe 600): zuerst nur sie laden,
 /// sonst zeigen beide Bilder dieselben Maße
-const TEMPLATES: [&str; 12] = ["laptopStand", "eggStand", "bitHolder", "windSpinner", "coatRack", "gardenHouse", "stool", "teaLight", "wineRack", "penHolder", "cableHolder", "plantStand"];
+const TEMPLATES: [&str; 13] = ["animals", "laptopStand", "eggStand", "bitHolder", "windSpinner", "coatRack", "gardenHouse", "stool", "teaLight", "wineRack", "penHolder", "cableHolder", "plantStand"];
 struct Job {
     gen: &'static str,
     /// Feld in den gespeicherten Werten (mit Punkt: eine Ebene tiefer)
@@ -109,6 +109,7 @@ fn job(id: &str) -> Option<Job> {
         "egg-kind" => j("eggStand", "kind", "{}", View::Solid),
         "egg-edge" => j("eggStand", "edge", r#"{"kind":"cup","nx":1}"#, View::Part(0)),
         "wlm-kind" => j("loom", "kind", r#"{"w":150,"h":170,"pitch":14,"notch":3,"shuttles":0,"needle":false,"comb":false,"heddle":false}"#, View::Solid),
+        "anm-kind" => j("animals", "kind", "{}", View::Solid),
         "adv-kind" => j("adventCal", "kind", r#"{"tag":"tree"}"#, View::Solid),
         "adv-tag" => j("adventCal", "tag", r#"{"kind":"tags","days":4}"#, View::Part(0)),
         "npk-kind" => j("napkinHolder", "kind", r#"{"open":"s25"}"#, View::Solid),

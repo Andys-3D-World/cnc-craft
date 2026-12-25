@@ -11,6 +11,7 @@
 - **Egg holder.** A new generator (group Home): two hens with the eggs between them, a bench with holes, or single egg cups, for any number of eggs and with a name. Not cut on a real machine yet.
 - **Weaving loom.** A new generator (group Play): four plugged bars, a frame from one piece with feet, or round, plus shuttles, needle, comb and a heddle that lifts every second thread. The 3D view shows the warp threads. Not cut on a real machine yet.
 - **Advent calendar.** A new generator (group Decoration & art): a hanging tree made of slats, a standing tree, or just the number tags in five shapes, with the numbers in order or mixed. The box generator also has a new example for the standing kit: a calendar with 24 drawers. Not cut on a real machine yet.
+- **Slot-together animals.** A new generator (group Play): elephant, giraffe, lion, cat, dog, rabbit, reindeer, unicorn, three dinosaurs and a crocodile that plug together from flat parts without glue. Any size, several at once, with young ones from the same sheet, engraved details and a name. Every animal is calculated so that its centre of gravity lies between its feet. Not cut on a real machine yet.
 - **Website and README: greetings on holidays.** At Christmas, New Year, Valentine's Day, Easter and Halloween the start page and the project page on GitHub show a small greeting with a picture drawn like a laser path, and take it away again by themselves. On the website the browser decides by its own date; nothing is loaded from other servers and no data is stored.
 
 **Fixed**

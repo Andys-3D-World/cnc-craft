@@ -98,6 +98,7 @@ pub const CHAPTERS: &[Chapter] = &[
             p("eggstand", "eggStand"),
             p("loom", "loom"),
             p("adventcal", "adventCal"),
+            p("animals", "animals"),
             p("ledsign", "ledSign"),
             p("onesign", "oneSign"),
             p("letterstencil", "letterStencil"),

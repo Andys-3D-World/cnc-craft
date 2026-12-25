@@ -34,6 +34,7 @@ const PARTS: &[(&str, &str, &str, View)] = &[
     ("eggStand", "eggStand", r#"{"kind":"hen"}"#, Solid),
     ("loom", "loom", r#"{"w":150,"h":180,"pitch":12,"shuttles":0,"needle":false,"comb":false,"heddle":false}"#, Solid),
     ("adventCal", "adventCal", "{}", Solid),
+    ("animals", "animals", "{}", Solid),
     ("tierStand", "tierStand", r#"{"shape":"round","n":2,"top":"heart","theme":"spring","open":false}"#, Solid),
     ("plantStand", "plantStand", r#"{"kind":"stairs"}"#, Solid),
     ("stool", "stool", r#"{"kind":"step","motif":"night"}"#, Solid),
