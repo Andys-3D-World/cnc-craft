@@ -133,6 +133,16 @@ pub fn legend(p: &egui::Painter, rect: Rect, sc: &Scene, tx: &Texts) {
 
 /// Umschalter oben in der Mitte (2D | 3D); `true` bei einem Wechsel
 pub fn switch(ui: &mut egui::Ui, rect: Rect, names: [String; 2], on: &mut bool) -> bool {
+    switch_at(ui, rect, names, on).0
+}
+/// Platz für ein Feld rechts oben, `w` breit: neben dem Schalter (Ende bei `x`); ist es dort zu eng, schmaler oder darunter
+pub fn beside(rect: Rect, x: f32, w: f32) -> Rect {
+    let room = rect.right() - 10.0 - (x + 8.0);
+    let (w, y) = if room >= 150.0 { (w.min(room), 10.0) } else { (w.min(rect.width() - 20.0), 48.0) };
+    Rect::from_min_size(Pos2::new(rect.right() - 10.0 - w, rect.top() + y), Vec2::new(w, 28.0))
+}
+/// dasselbe, dazu das rechte Ende des Schalters
+pub fn switch_at(ui: &mut egui::Ui, rect: Rect, names: [String; 2], on: &mut bool) -> (bool, f32) {
     let font = FontId::proportional(12.5);
     let gal = names.map(|n| ui.painter().layout_no_wrap(n, font.clone(), Color32::PLACEHOLDER));
     let w = gal.iter().map(|g| g.size().x).fold(34.0, f32::max) + 30.0;
@@ -151,7 +161,7 @@ pub fn switch(ui: &mut egui::Ui, rect: Rect, names: [String; 2], on: &mut bool) 
             *on = k == 1;
         }
     }
-    *on != before
+    (*on != before, all.right())
 }
 
 /// Angaben, Hinweise (bernstein) und der Bedien-Tipp unter der Zeichenfläche
@@ -437,6 +447,18 @@ mod tests {
         assert!(out.iter().all(|s| !matches!(s, egui::Shape::Path(p) if p.closed)) && !out.is_empty());
         assert_eq!(outline(&spike, false, st).len(), 2);
         assert!(outline(&[pt(1.0, 1.0), pt(1.1, 1.0)], true, st).is_empty());
+    }
+
+    /// the material field never covers the switch: next to it, narrower next to it, or below it
+    #[test]
+    fn a_field_beside_the_switch_never_covers_it() {
+        let rect = |w: f32| Rect::from_min_size(Pos2::new(100.0, 50.0), Vec2::new(w, 400.0));
+        for (w, end, wide, top) in [(900.0, 640.0, 190.0, 60.0), (560.0, 470.0, 172.0, 60.0), (425.0, 398.0, 190.0, 98.0), (150.0, 240.0, 130.0, 98.0)] {
+            let r = beside(rect(w), end, 190.0);
+            assert_eq!((r.width(), r.top(), r.right()), (wide, top, 90.0 + w), "{w}");
+            // the switch ends 42 below the top edge
+            assert!(r.left() >= end + 8.0 || r.top() >= rect(w).top() + 42.0, "{w}: {r:?}");
+        }
     }
 
     /// wheel zoom in a real frame: the point under the mouse stays where it is, double click shows everything again

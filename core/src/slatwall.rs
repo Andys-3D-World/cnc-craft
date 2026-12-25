@@ -1,5 +1,5 @@
 //! LAMELLEN-WAND – Wandverkleidung aus vielen schmalen Lamellen auf einer Rückwand. Jede Lamelle ist hinten gerade und
-//! vorne so tief ausgeschnitten, wie es eine Fläche (Welle, Dünen, Ringe …) an ihrer Stelle vorgibt; nebeneinander sieht
+//! vorne so tief ausgeschnitten, wie es eine Fläche (Welle, Dünen, Berge, eigenes Bild …) an ihrer Stelle vorgibt; nebeneinander sieht
 //! man wieder die ganze Fläche. Zapfen an der Rückseite stecken in Schlitzen der Rückwand (Platte oder Leisten).
 //!
 //! Die Wand kann in Felder geteilt werden (`cols` × `rows`), jedes mit eigener Rückwand: senkrechte Fugen liegen immer
@@ -10,11 +10,13 @@
 
 use crate::joints::add_bones;
 use crate::polyclip::{self, Multi, Op};
+use crate::slatpic::{Map, Tones};
 use std::f64::consts::PI;
 
 type XY = [f64; 2];
 
-pub const PATTERNS: [&str; 6] = ["wave", "dunes", "rings", "drops", "dome", "random"];
+/// `image` = eigenes Motiv (slatpic.rs)
+pub const PATTERNS: [&str; 15] = ["wave", "dunes", "rings", "drops", "dome", "random", "zigzag", "hills", "diamonds", "spiral", "sun", "river", "mountains", "heart", "image"];
 pub const SHAPES: [&str; 3] = ["rect", "oval", "arch"];
 pub const BACKS: [&str; 3] = ["plate", "rails", "none"];
 /// höchstens so viele Felder je Richtung
@@ -41,6 +43,12 @@ pub struct SlatOptions {
     pub shift: f64,
     pub seed: u32,
     pub invert: bool,
+    /// Anzahl Bergketten (Muster mountains)
+    pub ranges: u32,
+    /// eigenes Motiv, seine Größe (1 = passt gerade auf die Wand) und die Breite weicher Übergänge in mm
+    pub pic: Tones,
+    pub pic_size: f64,
+    pub soft: f64,
     pub back: String,
     pub rail_w: f64,
     /// Leisten je Feld
@@ -94,38 +102,162 @@ pub struct SlatWall {
     pub screws: usize,
     /// Schraubenlöcher passen nicht zwischen die Lamellen
     pub no_screws: bool,
+    /// so weit steht die längste Zacke vor, die schmaler als `THIN` ist (mm)
+    pub fin: f64,
+    /// so viel bleibt in schmalen Tälern stehen, in die der Fräser nicht hineinpasst (mm)
+    pub left: f64,
     /// Rückwand wirklich so gebaut (runde Wände brauchen eine Platte)
     pub back: &'static str,
 }
 
-/// Tiefe als Anteil 0 … 1 an der Stelle (x, y) der Wand
-pub fn height_at(o: &SlatOptions, x: f64, y: f64) -> f64 {
-    let (u, v) = (x / o.w, y / o.h);
-    // entlang und quer zu den Lamellen, je 0 … 1
-    let (p, q) = if o.upright { (v, u) } else { (u, v) };
-    let turn = 2.0 * PI;
-    let ring = |cx: f64, cy: f64| (x - cx * o.w).hypot(y - cy * o.h) / (o.w.max(o.h) / 2.0);
-    let z = match o.pattern.as_str() {
-        "dunes" => {
-            let ph = o.waves * p + o.shift * q + 0.35 * (turn * (0.9 * q + 0.1)).sin() + 0.12 * (turn * (1.7 * q + p)).sin();
-            let strong = 0.7 + 0.3 * (turn * (0.5 * p + 0.8 * q)).sin();
-            0.5 + 0.5 * strong * (turn * ph).sin()
-        }
-        "rings" => 0.5 + 0.5 * (turn * o.waves * ring(0.5, 0.5)).cos(),
-        "drops" => 0.5 + 0.25 * ((turn * o.waves * ring(0.28, 0.7)).cos() + (turn * o.waves * ring(0.75, 0.3)).cos()),
-        "dome" => {
-            let r = (2.0 * u - 1.0).hypot(2.0 * v - 1.0).min(1.0);
-            (PI * r / 2.0).cos().powi(2)
-        }
-        "random" => {
-            let k = (o.waves + 1.0) / o.w.max(o.h);
-            let z = 0.75 * noise(o.seed, x * k, y * k) + 0.25 * noise(o.seed ^ 0x5bd1, x * k * 2.0, y * k * 2.0);
-            ease(((z - 0.2) / 0.6).clamp(0.0, 1.0))
-        }
-        _ => 0.5 + 0.5 * (turn * (o.waves * p + o.shift * q)).sin(),
+/// schmalere Zacken an der Vorderkante brechen leicht ab (mm), wenn sie mehr als doppelt so lang sind
+pub const THIN: f64 = 6.0;
+
+/// Wie weit ragt etwas heraus, das schmaler als `win` Punkte ist? (`z` minus das, was übrig bliebe, wenn man ein Lineal
+/// dieser Breite überall von innen anlegt)
+fn spikes(z: &[f64], win: usize) -> f64 {
+    if win < 2 || z.len() <= win {
+        return 0.0;
+    }
+    let low: Vec<f64> = z.windows(win).map(|w| w.iter().copied().fold(f64::MAX, f64::min)).collect();
+    z.iter().enumerate().map(|(i, v)| v - low[i.saturating_sub(win - 1)..=i.min(low.len() - 1)].iter().copied().fold(f64::MIN, f64::max)).fold(0.0, f64::max)
+}
+
+/// die Fläche, der die Vorderkanten folgen
+pub struct Surface<'a> {
+    o: &'a SlatOptions,
+    /// eigenes Motiv, auf die Wand gelegt
+    map: Option<Map>,
+}
+impl<'a> Surface<'a> {
+    pub fn new(o: &'a SlatOptions) -> Self {
+        Surface { o, map: (o.pattern == "image").then(|| Map::new(&o.pic, [o.w, o.h], o.pic_size, o.soft)).flatten() }
+    }
+    /// Tiefe als Anteil 0 … 1 an der Stelle (x, y) der Wand
+    pub fn at(&self, x: f64, y: f64) -> f64 {
+        let o = self.o;
+        let (u, v) = (x / o.w, y / o.h);
+        // entlang und quer zu den Lamellen, je 0 … 1
+        let (p, q) = if o.upright { (v, u) } else { (u, v) };
+        let turn = 2.0 * PI;
+        let ring = |cx: f64, cy: f64| (x - cx * o.w).hypot(y - cy * o.h) / (o.w.max(o.h) / 2.0);
+        // Maße, die auch auf einer länglichen Wand gleich groß bleiben: `waves` Stück auf der langen Seite
+        let k = o.waves / o.w.max(o.h);
+        let (a, b) = ((x - o.w / 2.0) * k, (y - o.h / 2.0) * k);
+        // Dach: 0 … 1 … 0 je ganze Zahl
+        let roof = |t: f64| 1.0 - 2.0 * (t - t.floor() - 0.5).abs();
+        let z = match o.pattern.as_str() {
+            "dunes" => {
+                let ph = o.waves * p + o.shift * q + 0.35 * (turn * (0.9 * q + 0.1)).sin() + 0.12 * (turn * (1.7 * q + p)).sin();
+                let strong = 0.7 + 0.3 * (turn * (0.5 * p + 0.8 * q)).sin();
+                0.5 + 0.5 * strong * (turn * ph).sin()
+            }
+            "rings" => 0.5 + 0.5 * (turn * o.waves * ring(0.5, 0.5)).cos(),
+            "drops" => 0.5 + 0.25 * ((turn * o.waves * ring(0.28, 0.7)).cos() + (turn * o.waves * ring(0.75, 0.3)).cos()),
+            "dome" => {
+                let r = (2.0 * u - 1.0).hypot(2.0 * v - 1.0).min(1.0);
+                (PI * r / 2.0).cos().powi(2)
+            }
+            "random" => {
+                let k = (o.waves + 1.0) / o.w.max(o.h);
+                let z = 0.75 * noise(o.seed, x * k, y * k) + 0.25 * noise(o.seed ^ 0x5bd1, x * k * 2.0, y * k * 2.0);
+                ease(((z - 0.2) / 0.6).clamp(0.0, 1.0))
+            }
+            // gerade Falten; mit Versatz knicken sie in der Mitte der Wand zu Pfeilen
+            "zigzag" => roof(o.waves * p + o.shift * (2.0 * q - 1.0).abs()),
+            // nebeneinander stehen anderthalbmal so viele Hügel, wie Wellen eingestellt sind: sonst wirkt es wie eine einzige Beule
+            "hills" => 0.5 + 0.5 * (turn * 1.5 * a).cos() * (turn * 1.5 * b).cos(),
+            // Pyramiden, auf die Spitze gestellt
+            "diamonds" => roof(a + b + 0.5).min(roof(a - b + 0.5)),
+            "spiral" => {
+                let r = ring(0.5, 0.5);
+                // zwei Arme; in der Mitte flacher, dort drehen sie sich sonst enger als die Lamellen
+                let calm = ease((r / 0.25).min(1.0));
+                0.5 + 0.5 * calm * (turn * o.waves * r - 2.0 * b.atan2(a)).cos()
+            }
+            "sun" => sun(x - o.w / 2.0, y, o.w.max(o.h) / 2.0, o.waves),
+            "river" => {
+                // fließt von oben nach unten durch die Dünen
+                let mid = 0.5 + 0.2 * (turn * o.waves * 0.7 * v + 0.6).sin() + 0.04 * (turn * o.waves * 1.6 * v).sin();
+                let bank = ease((((u - mid).abs() - 0.03) / 0.17).clamp(0.0, 1.0));
+                bank * (0.78 + 0.22 * (turn * (1.5 * u + 0.8 * o.waves * v)).sin())
+            }
+            "mountains" => mountains(o, u, v),
+            "heart" => {
+                let r = 0.40 * o.w.min(o.h);
+                let s = heart((x - o.w / 2.0) / r, (y - o.h * 0.48) / r);
+                1.0 - s.min(1.0).powi(4)
+            }
+            "image" => self.map.as_ref().map_or(0.0, |m| m.at(x, y)),
+            _ => 0.5 + 0.5 * (turn * (o.waves * p + o.shift * q)).sin(),
+        };
+        let z = z.clamp(0.0, 1.0);
+        if o.invert { 1.0 - z } else { z }
+    }
+}
+
+/// halbe Sonne unten in der Mitte, von ihr gehen Strahlen über die Wand; x von der Mitte aus, `r` = halbe lange Seite
+fn sun(x: f64, y: f64, r: f64, waves: f64) -> f64 {
+    let d = x.hypot(y) / r;
+    let disc = 0.42;
+    if d < disc {
+        return (1.0 - (d / disc).powi(4)) * 0.85 + 0.15;
+    }
+    // ganze Zahl von Strahlen auf dem Halbkreis, einer zeigt genau nach oben
+    let n = (waves * 6.0).round().max(3.0);
+    let ray = 0.5 + 0.5 * (2.0 * n * (y.atan2(x) - PI / 2.0)).cos();
+    0.15 + 0.85 * ray * ease(((d - disc) / 0.35).min(1.0))
+}
+
+/// Bergketten hintereinander: die unterste steht ganz vorne, der Himmel ganz hinten; jeder Hang weicht nach oben zurück
+fn mountains(o: &SlatOptions, u: f64, v: f64) -> f64 {
+    let n = o.ranges.clamp(2, 8);
+    let one = 1.0 / n as f64;
+    // weicher Übergang am Grat, als Anteil der Höhe
+    let soft = 0.03;
+    let wide = o.w / o.h.max(1.0);
+    (0..n)
+        .map(|k| {
+            // k = 0: vorne und niedrig; hinten höher, mit schmaleren Gipfeln
+            let far = k as f64 * one;
+            let x = u * wide * (4.2 + 1.8 * far) + 17.0 * k as f64;
+            let peak = |f: f64, s: u32| ridge(o.seed.wrapping_add(s + 31 * k), x * f);
+            let top = 0.12 + 0.60 * (far + 0.5 * one) + (0.26 + 0.12 * one) * (0.85 * peak(1.0, 1) + 0.15 * peak(3.1, 7) - 0.4);
+            let lean = 0.45 * one * (1.0 - ((top - v) / (1.6 * one)).clamp(0.0, 1.0));
+            (1.0 - far - lean) * ease(((top - v) / soft + 0.5).clamp(0.0, 1.0))
+        })
+        .fold(0.0, f64::max)
+}
+/// Zacken 0 … 1: gerade Hänge zwischen zufälligen Höhen
+fn ridge(seed: u32, x: f64) -> f64 {
+    let i = x.floor();
+    // abwechselnd Gipfel und Tal
+    let h = |i: f64| 0.35 * dice(seed, i as i64, 0) + if (i as i64).rem_euclid(2) == 0 { 0.65 } else { 0.0 };
+    h(i) + (h(i + 1.0) - h(i)) * (x - i)
+}
+
+/// wievielmal so groß wie das Herz mit Mitte (0, 0) die Stelle liegt: 0 = Mitte, 1 = genau auf dem Rand
+/// (Rand: (x² + y² − 1)³ = x²·y³)
+fn heart(x: f64, y: f64) -> f64 {
+    if x.hypot(y) < 1e-9 {
+        return 0.0;
+    }
+    let inside = |s: f64| {
+        let (x, y) = (x / s, y / s);
+        (x * x + y * y - 1.0).powi(3) < x * x * y * y * y
     };
-    let z = z.clamp(0.0, 1.0);
-    if o.invert { 1.0 - z } else { z }
+    // der Rand liegt zwischen 0,78 und 1,43 mal dem Einheitskreis
+    let r = x.hypot(y);
+    let (mut lo, mut hi) = (r / 1.5, r / 0.7);
+    for _ in 0..30 {
+        let m = (lo + hi) / 2.0;
+        if inside(m) {
+            hi = m;
+        } else {
+            lo = m;
+        }
+    }
+    (lo + hi) / 2.0
 }
 
 fn ease(t: f64) -> f64 {
@@ -295,6 +427,7 @@ pub fn slat_wall(o: &SlatOptions, tol: f64) -> Result<SlatWall, String> {
     let row_at = |k: usize| along * k as f64 / rows as f64;
     let rail_at = |row: usize, j: usize| row_at(row) + along / rows as f64 * (j as f64 + 0.5) / o.rails.max(1) as f64;
 
+    let face = Surface::new(o);
     let mut out = SlatWall { gap: pitch - o.t, slot_w, back, ..Default::default() };
     // Schlitze je Reihe: (Lamelle, Mitte entlang, Länge)
     let mut slots: Vec<Vec<(usize, f64, f64)>> = vec![vec![]; rows];
@@ -349,9 +482,22 @@ pub fn slat_wall(o: &SlatOptions, tol: f64) -> Result<SlatWall, String> {
                 .map(|k| len * k as f64 / m as f64)
                 .map(|s| {
                     let q = wall(a, l0 + s);
-                    [s, tb + d0 + (d1 - d0) * height_at(o, q[0], q[1])]
+                    [s, tb + d0 + (d1 - d0) * face.at(q[0], q[1])]
                 })
                 .collect();
+            let step = len / m as f64;
+            let win = |mm: f64| (mm / step).ceil() as usize + 1;
+            let z: Vec<f64> = front.iter().map(|q| q[1]).collect();
+            // an den Enden gespiegelt: eine schräge Ecke ist noch keine Zacke
+            let (n, mir) = (z.len(), win(THIN).min(z.len() - 1));
+            let long: Vec<f64> = z[1..=mir].iter().rev().chain(&z).chain(z[n - 1 - mir..n - 1].iter().rev()).copied().collect();
+            out.fin = out.fin.max(spikes(&long, win(THIN)));
+            if o.tool > step {
+                // Täler sind umgedrehte Zacken; an den Enden kommt der Fräser von außen
+                let pad = vec![-d0 - tb; win(o.tool)];
+                let deep: Vec<f64> = pad.iter().copied().chain(z.iter().map(|v| -v)).chain(pad.iter().copied()).collect();
+                out.left = out.left.max(spikes(&deep, (o.tool / step) as usize));
+            }
             let mut ring = vec![[0.0, tb]];
             for &(c, tl) in &tabs {
                 let (x0, x1) = (c - l0 - tl / 2.0, c - l0 + tl / 2.0);
@@ -447,8 +593,15 @@ mod tests {
     pub fn opts() -> SlatOptions {
         SlatOptions {
             w: 600.0, h: 600.0, shape: "rect".into(), upright: true, n: 24, t: 6.0, tb: 6.0, d_min: 20.0, d_max: 60.0, pattern: "wave".into(), waves: 1.5, shift: 1.0, seed: 1,
-            invert: false, back: "plate".into(), rail_w: 60.0, rails: 2, inset: 10.0, play: 0.1, tool: 0.0, bones: true, screw: 4.0, cols: 1, rows: 1, max_len: 1e9,
+            invert: false, ranges: 4, pic: star(), pic_size: 0.9, soft: 8.0, back: "plate".into(), rail_w: 60.0, rails: 2, inset: 10.0, play: 0.1, tool: 0.0, bones: true, screw: 4.0, cols: 1, rows: 1, max_len: 1e9,
         }
+    }
+    /// five-pointed star, point up
+    pub fn star() -> Tones {
+        Tones::from_rings(&[(0..10).map(|i| (PI * (0.5 + i as f64 / 5.0), if i % 2 == 0 { 50.0 } else { 22.0 })).map(|(a, r)| [r * a.cos(), r * a.sin()]).collect()]).unwrap()
+    }
+    fn height_at(o: &SlatOptions, x: f64, y: f64) -> f64 {
+        Surface::new(o).at(x, y)
     }
     fn size(m: &Multi) -> [f64; 4] {
         m.iter().flatten().flatten().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, q| [b[0].min(q[0]), b[1].min(q[1]), b[2].max(q[0]), b[3].max(q[1])])
@@ -488,12 +641,13 @@ mod tests {
             for inv in [false, true] {
                 let o = SlatOptions { pattern: p.into(), invert: inv, ..opts() };
                 let r = slat_wall(&o, 0.03).unwrap();
+                let face = Surface::new(&o);
                 let (mut lo, mut hi) = (f64::MAX, f64::MIN);
                 for s in &r.slats {
                     let b = size(&s.area);
                     assert!((b[0], b[1], b[2]) == (0.0, 0.0, 600.0), "{p}: {b:?}");
                     for q in s.area[0][0].iter().filter(|q| q[1] > 6.5) {
-                        let want = 6.0 + 20.0 + 40.0 * height_at(&o, s.a, s.l0 + q[0]);
+                        let want = 6.0 + 20.0 + 40.0 * face.at(s.a, s.l0 + q[0]);
                         assert!((q[1] - want).abs() < 0.05, "{p}: {q:?} {want}");
                         lo = lo.min(q[1]);
                         hi = hi.max(q[1]);
@@ -507,6 +661,69 @@ mod tests {
         // Rechnung von Hand: Welle ohne Versatz, eine Welle, bei einem Viertel ganz vorne, bei drei Vierteln ganz hinten
         let o = SlatOptions { waves: 1.0, shift: 0.0, ..opts() };
         assert!((height_at(&o, 100.0, 150.0) - 1.0).abs() < 1e-9 && height_at(&o, 500.0, 450.0) < 1e-9);
+    }
+
+    /// Values worked out by hand for the newer patterns, wall 600 × 600
+    #[test]
+    fn new_patterns_have_their_shape() {
+        let o = |p: &str, waves: f64, shift: f64| SlatOptions { pattern: p.into(), waves, shift, ..opts() };
+        // one fold without offset: straight up to the middle and down again
+        let z = o("zigzag", 1.0, 0.0);
+        for (y, want) in [(0.0, 0.0), (150.0, 0.5), (300.0, 1.0), (450.0, 0.5)] {
+            assert!((height_at(&z, 70.0, y) - want).abs() < 1e-9, "{y}");
+        }
+        // with offset the wall is a mirror image left and right
+        let z = o("zigzag", 1.5, 1.0);
+        assert!((height_at(&z, 100.0, 222.0) - height_at(&z, 500.0, 222.0)).abs() < 1e-9);
+        // three hills on 600 mm: one in the middle, valleys 100 mm beside it
+        let h = o("hills", 2.0, 0.0);
+        assert!((height_at(&h, 300.0, 300.0) - 1.0).abs() < 1e-9 && height_at(&h, 400.0, 300.0) < 1e-9 && (height_at(&h, 400.0, 400.0) - 1.0).abs() < 1e-9);
+        // pyramids: the tip in the middle, half way down is half as high
+        let d = o("diamonds", 2.0, 0.0);
+        assert!((height_at(&d, 300.0, 300.0) - 1.0).abs() < 1e-9 && (height_at(&d, 375.0, 300.0) - 0.5).abs() < 1e-9 && height_at(&d, 450.0, 300.0) < 1e-9);
+        // the spiral looks the same turned by half a turn, but not mirrored
+        let s = o("spiral", 1.5, 0.0);
+        assert!((height_at(&s, 380.0, 410.0) - height_at(&s, 220.0, 190.0)).abs() < 1e-9 && (height_at(&s, 380.0, 410.0) - height_at(&s, 220.0, 410.0)).abs() > 0.05);
+        // the sun: left and right alike, a ray straight up
+        let s = o("sun", 1.5, 0.0);
+        assert!((height_at(&s, 150.0, 330.0) - height_at(&s, 450.0, 330.0)).abs() < 1e-9 && height_at(&s, 300.0, 500.0) > 0.99);
+        // heart: tip at the bottom, notch at the top
+        let h = o("heart", 1.0, 0.0);
+        assert!(height_at(&h, 300.0, 300.0) > 0.99 && height_at(&h, 60.0, 60.0) < 1e-9 && height_at(&h, 300.0, 545.0) < 1e-9 && height_at(&h, 200.0, 520.0) > 0.0);
+        // mountains: the sky at the back, the front range at the bottom, never lower than the one behind it
+        let m = o("mountains", 1.0, 0.0);
+        for x in (0..=600).step_by(7) {
+            assert!(height_at(&m, x as f64, 0.0) > 0.85 && height_at(&m, x as f64, 600.0) < 1e-9, "{x}");
+            assert!((0..60).all(|y| height_at(&m, x as f64, y as f64 * 10.0) + 1e-9 >= height_at(&m, x as f64, y as f64 * 10.0 + 10.0)), "{x}");
+        }
+        assert_ne!(height_at(&m, 200.0, 300.0), height_at(&SlatOptions { seed: 2, ..m.clone() }, 200.0, 300.0));
+        // own shape: the star is in front, the corner of the wall behind; without a picture everything is flat
+        let i = o("image", 1.0, 0.0);
+        assert!(height_at(&i, 300.0, 300.0) > 0.98 && height_at(&i, 20.0, 20.0) < 0.02);
+        let none = SlatOptions { pic: Tones::default(), ..i };
+        assert!(slat_wall(&none, 0.03).unwrap().slats.iter().all(|s| (size(&s.area)[3] - 26.0).abs() < 1e-9));
+    }
+
+    /// Spikes that are too thin and valleys that are too narrow are measured, the smooth patterns have neither
+    #[test]
+    fn thin_spikes_and_narrow_valleys_are_measured() {
+        // 20 high and 3 points wide, seen with a ruler of 5 points: sticks out completely; with 3 points: not at all
+        let z: Vec<f64> = (0..40).map(|i| if (10..13).contains(&i) { 25.0 } else { 5.0 }).collect();
+        assert_eq!((spikes(&z, 5), spikes(&z, 3), spikes(&z, 1), spikes(&z[..4], 5)), (20.0, 0.0, 0.0, 0.0));
+        for p in PATTERNS {
+            for waves in [1.5, 3.0] {
+                let r = slat_wall(&SlatOptions { pattern: p.into(), waves, tool: 3.0, ..opts() }, 0.03).unwrap();
+                assert!(r.fin < 2.0 * THIN && r.left < 3.0, "{p} {waves}: {} {}", r.fin, r.left);
+            }
+        }
+        // thin lines 4 mm wide as own picture: spikes and valleys
+        let bars: Vec<Vec<XY>> = (0..40).map(|i| i as f64 * 8.0).map(|y| vec![[0.0, y], [320.0, y], [320.0, y + 4.0], [0.0, y + 4.0]]).collect();
+        let o = SlatOptions { pattern: "image".into(), w: 320.0, h: 320.0, pic: Tones::from_rings(&bars).unwrap(), pic_size: 1.0, soft: 1.0, tool: 6.0, ..opts() };
+        let r = slat_wall(&o, 0.03).unwrap();
+        assert!(r.fin > 10.0 && r.left > 10.0, "{} {}", r.fin, r.left);
+        // soft edges melt them together
+        let r = slat_wall(&SlatOptions { soft: 40.0, ..o }, 0.03).unwrap();
+        assert!(r.fin < 3.0 && r.left < 3.0, "{} {}", r.fin, r.left);
     }
 
     #[test]

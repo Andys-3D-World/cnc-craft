@@ -93,8 +93,8 @@ pub fn check_made(made: &mut [Value], bed: [f64; 2], mode: &str, tx: &Texts) -> 
     out
 }
 
-/// Einstellung, die groß werden kann (Bild des Lochmusters, gens/vent.rs)
-const BIG: &str = "holePic";
+/// Einstellungen, die groß werden können (Bild des Lochmusters, gens/vent.rs; Motiv der Lamellen-Wand, gens/slat_wall.rs)
+const BIG: [&str; 2] = ["holePic", "slatPic"];
 /// Jede Form eines Laufs trägt alle Einstellungen. Bei 8000 Löchern wäre das Bild 8000-mal im Projekt: es bleibt nur an
 /// der ersten, der mittleren und der letzten Form (falls jemand eine davon löscht)
 fn thin(made: &mut [Value]) {
@@ -102,7 +102,7 @@ fn thin(made: &mut [Value]) {
     for (i, s) in made.iter_mut().enumerate() {
         if i > 0 && i != n / 2 && i + 1 != n {
             if let Some(o) = s.pointer_mut("/gen/s").and_then(Value::as_object_mut) {
-                o.shift_remove(BIG);
+                BIG.iter().for_each(|k| drop(o.shift_remove(*k)));
             }
         }
     }
@@ -117,9 +117,11 @@ pub fn tag_new(made: &mut [Value], kind: &str, settings: &str, seed: &mut u64) {
 }
 /// … und beim Bearbeiten wieder dazu, von irgendeiner Form des Laufs
 fn whole(g: &mut Value, parts: &[Value]) {
-    if g["s"].get(BIG).is_none() {
-        if let Some(b) = parts.iter().find_map(|s| s.pointer("/gen/s")?.get(BIG)) {
-            g["s"][BIG] = b.clone();
+    for k in BIG {
+        if g["s"].get(k).is_none() {
+            if let Some(b) = parts.iter().find_map(|s| s.pointer("/gen/s")?.get(k)) {
+                g["s"][k] = b.clone();
+            }
         }
     }
 }
@@ -459,14 +461,14 @@ mod tests {
         let settings = json!({ "pattern": "image", "holePic": "3x1:AA", "web": 1 });
         tag_run(&mut made, "vent", &settings, None, &json!("R1")).unwrap();
         thin(&mut made);
-        let with = |v: &[Value]| v.iter().filter(|s| s["gen"]["s"].get(BIG).is_some()).count();
+        let with = |v: &[Value]| v.iter().filter(|s| s["gen"]["s"].get(BIG[0]).is_some()).count();
         assert_eq!(with(&made), 3);
         assert!(made.iter().all(|s| s["gen"]["s"]["web"] == json!(1)), "everything else stays");
         made.remove(0);
         let mut g = run_in(&[&made[3]]).unwrap();
-        assert!(g["s"].get(BIG).is_none());
+        assert!(g["s"].get(BIG[0]).is_none());
         whole(&mut g, &made);
-        assert_eq!(g["s"][BIG], settings[BIG]);
+        assert_eq!(g["s"][BIG[0]], settings[BIG[0]]);
         // ein Lauf ohne Bild bleibt, wie er ist
         let mut one = vec![made[1].clone()];
         tag_run(&mut one, "vent", &json!({ "w": 1 }), None, &json!("R2")).unwrap();

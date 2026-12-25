@@ -727,6 +727,8 @@ mod joblistui;
 mod livevals;
 mod livewin;
 // Lamellen-Wand (Wandverkleidung aus geformten Lamellen auf einer Rückwand)
+#[path = "../../core/src/slatpic.rs"]
+mod slatpic;
 #[path = "../../core/src/slatwall.rs"]
 mod slatwall;
 mod stllay;

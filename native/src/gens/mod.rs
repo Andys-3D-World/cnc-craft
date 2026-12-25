@@ -1379,7 +1379,8 @@ impl GenWin {
         }
         let names = if has3d { [tx.t("box.view.flat"), tx.t("box.view.3d")] } else { [tx.t("gen.view.2d"), tx.t("gen.view.3d")] };
         let mut on = three;
-        if stage::switch(ui, rect, names, &mut on) {
+        let (flip, end) = stage::switch_at(ui, rect, names, &mut on);
+        if flip {
             if has3d {
                 self.view3d = on;
                 self.stored.retain(|(k, _)| *k != VIEW_KEY);
@@ -1392,7 +1393,7 @@ impl GenWin {
             self.stamps[i].button(ui, rect, tx);
         }
         if three {
-            self.mat_pick(ui, rect, tx);
+            self.mat_pick(ui, stage::beside(rect, end, 190.0), tx);
         }
         notes.show(ui);
     }
@@ -1404,8 +1405,7 @@ impl GenWin {
     }
 
     /// Material-Wahl rechts oben in der 3D-Ansicht: dieselbe Liste wie in der Simulation, nach Gruppen
-    fn mat_pick(&mut self, ui: &mut egui::Ui, rect: Rect, tx: &Texts) {
-        let r = Rect::from_min_size(rect.right_top() + Vec2::new(-234.0, 10.0), Vec2::new(224.0, 28.0));
+    fn mat_pick(&mut self, ui: &mut egui::Ui, r: Rect, tx: &Texts) {
         let mut bar = ui.new_child(egui::UiBuilder::new().id_salt("gen-mat").max_rect(r).layout(egui::Layout::right_to_left(egui::Align::Center)));
         let item = |id: &str, dot: Color32| {
             let mut job = egui::text::LayoutJob::default();
@@ -1418,7 +1418,8 @@ impl GenWin {
         let mut now = self.mat().to_string();
         crate::controls::combo("gen-mat-box")
             .selected_text(item(&now, dot_of(&now)))
-            .width(190.0)
+            .width(r.width())
+            .truncate()
             .height(520.0)
             .show_ui(&mut bar, |ui| {
                 ui.selectable_value(&mut now, "off".to_string(), item("off", look::WOOD));

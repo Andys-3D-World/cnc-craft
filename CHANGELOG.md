@@ -2,6 +2,12 @@
 
 ## Next version (unreleased)
 
+**New**
+- **Slat wall: more patterns and your own picture.** Eight more patterns (zigzag, hills, diamonds, spiral, sun, river, mountains and heart), and "Own picture" makes a wall from a drawing (SVG, DXF, PDF, EPS, PLT) or a photo (PNG, JPG …). In drawings the closed shapes stand in front, in photos the bright areas. Size and softness of the edges can be set, and the picture is stored in the project. The window warns about thin spikes that could break off and about valleys the cutter does not fit into, and it shows how many rails the whole wall has when it is split into several fields. Not cut on a real machine yet.
+
+**Fixed**
+- **Generators in small windows:** the material field in the 3D view no longer covers the "3D view" button.
+
 ## 0.6.9 Beta
 
 **New**

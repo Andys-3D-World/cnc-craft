@@ -52,7 +52,7 @@ fn job(id: &str) -> Option<Job> {
         "ds-fig" => j("standee", "figure", r#"{"frame":"circle","deco":"none","text":"","photo":"none"}"#, View::Part(0)),
         "ds-fig2" => j("standee", "figure2", r#"{"frame":"circle","figure":"none","deco":"none","text":"","photo":"none"}"#, View::Part(0)),
         "ds-deco" => j("standee", "deco", r#"{"frame":"circle","figure":"none","text":"","photo":"none","size":60}"#, View::Part(0)),
-        "sw-pattern" => j("slatWall", "pattern", r#"{"w":300,"h":300,"n":14,"t":8,"dMin":15,"dMax":70,"back":"none"}"#, View::Solid),
+        "sw-pattern" => j("slatWall", "pattern", r#"{"w":300,"h":300,"n":14,"t":8,"dMin":15,"dMax":70,"back":"none","soft":4,"picSize":100,"slatPic":"26x22:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEKKKCAAAAAAAAAChAAAAAAAHh0_____xeHAAAAAS4_AAAAAAg9_________8aAAHq___AAAAAl_ss__________gc8___hAAAAQ_4AA2______________vCAAAAl_9VS9_____________6FAAAAAl__________________6FAAAAAQ___________________vCAAAAAl_____________gc8___hAAAAAAg9_________8aAAHq___AAAAAAAHh0_____xeHAAAAAS4_AAAAAAAAAAEKKKCAAAAAAAAAChAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}"#, View::Solid),
         "sw-shape" => j("slatWall", "shape", r#"{"w":300,"h":300,"n":14,"t":8,"dMin":15,"dMax":50,"back":"none"}"#, View::Solid),
         "wg-foil" => j("wingRibs", "foil", r#"{"root":160,"te":2,"spar":"none","holes":"none","numbers":false}"#, View::Part(0)),
         "wg-spar" => j("wingRibs", "spar", r#"{"root":90,"tip":90,"te":3,"holes":"none","numbers":false,"stripH":3}"#, View::Part(0)),

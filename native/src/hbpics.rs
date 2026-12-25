@@ -306,6 +306,12 @@ static PICS: &[(&str, Pic)] = &[
             c("slatWall", r#"{"back":"none","n":16,"t":10,"pattern":"dome"}"#, Solid, "sw.pat.dome"),
             c("slatWall", r#"{"back":"none","n":16,"t":10,"pattern":"random","shape":"arch","waves":2}"#, Solid, "sw.pat.random"),
             c("slatWall", r#"{"back":"none","n":16,"t":10,"dir":"flat","pattern":"drops"}"#, Solid, "sw.pat.drops"),
+            c("slatWall", r#"{"back":"none","n":28,"t":8,"pattern":"spiral"}"#, Solid, "sw.pat.spiral"),
+            c("slatWall", r#"{"back":"none","n":28,"t":8,"pattern":"sun"}"#, Solid, "sw.pat.sun"),
+            c("slatWall", r#"{"back":"none","n":28,"t":8,"pattern":"mountains"}"#, Solid, "sw.pat.mountains"),
+            c("slatWall", r#"{"back":"none","n":28,"t":8,"pattern":"diamonds"}"#, Solid, "sw.pat.diamonds"),
+            c("slatWall", r#"{"back":"none","n":28,"t":8,"pattern":"zigzag"}"#, Solid, "sw.pat.zigzag"),
+            c("slatWall", r#"{"back":"none","n":34,"t":7,"dMax":70,"soft":8,"pattern":"image","slatPic":"26x22:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEKKKCAAAAAAAAAChAAAAAAAHh0_____xeHAAAAAS4_AAAAAAg9_________8aAAHq___AAAAAl_ss__________gc8___hAAAAQ_4AA2______________vCAAAAl_9VS9_____________6FAAAAAl__________________6FAAAAAQ___________________vCAAAAAl_____________gc8___hAAAAAAg9_________8aAAHq___AAAAAAAHh0_____xeHAAAAAS4_AAAAAAAAAAEKKKCAAAAAAAAAChAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}"#, Solid, "sw.pat.image"),
         ]),
     ),
     (

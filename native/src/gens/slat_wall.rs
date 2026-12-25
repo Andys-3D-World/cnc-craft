@@ -5,7 +5,8 @@ use super::boxkit::{area_lines, hint};
 use super::{check, num, pick, take_bool, take_enum, take_num_clamped, Ctx, Generator, Layout, Line, Out, Part, XY};
 use crate::jsmath::to_fixed;
 use crate::polyclip::Multi;
-use crate::slatwall::{auto_split, slat_wall, SlatOptions, SlatWall, BACKS, MAX_SPLIT, PATTERNS, SHAPES};
+use crate::slatpic::Tones;
+use crate::slatwall::{THIN, auto_split, slat_wall, SlatOptions, SlatWall, BACKS, MAX_SPLIT, PATTERNS, SHAPES};
 use crate::slotparts::layout_parts;
 use eframe::egui;
 use serde_json::{json, Value};
@@ -26,6 +27,12 @@ pub struct Opts {
     pub shift: f64,
     pub seed: f64,
     pub invert: bool,
+    /// Anzahl Bergketten (nur bei `pattern` = mountains)
+    pub ranges: f64,
+    /// eigenes Motiv (nur bei `pattern` = image), Größe in % der Wand, weiche Übergänge in mm
+    pub pic: Tones,
+    pub pic_size: f64,
+    pub soft: f64,
     pub dir: String,
     pub n: f64,
     pub d_min: f64,
@@ -59,6 +66,10 @@ impl Default for Opts {
             shift: 1.0,
             seed: 1.0,
             invert: false,
+            ranges: 4.0,
+            pic: Tones::default(),
+            pic_size: 90.0,
+            soft: 15.0,
             dir: "up".into(),
             n: 24.0,
             d_min: 20.0,
@@ -85,6 +96,8 @@ impl Default for Opts {
 #[derive(Default)]
 pub struct SlatWallGen {
     pub o: Opts,
+    /// warum die letzte Datei nicht ging
+    fail: String,
 }
 
 fn bed_tool(c: &Ctx) -> f64 {
@@ -109,6 +122,10 @@ impl Opts {
             shift: self.shift,
             seed: self.seed.max(0.0) as u32,
             invert: self.invert,
+            ranges: self.ranges as u32,
+            pic: if self.pattern == "image" { self.pic.clone() } else { Tones::default() },
+            pic_size: self.pic_size / 100.0,
+            soft: self.soft,
             back: self.back.clone(),
             rail_w: self.rail_w,
             rails: self.rails.round().max(1.0) as usize,
@@ -129,13 +146,52 @@ impl Opts {
         }
         (s, fits)
     }
-    /// nur stehende Wellen haben einen Versatz, nur Zufall einen Startwert
+    /// gibt es in diesem Muster eine Anzahl, einen Versatz, einen Startwert?
+    fn has_waves(&self) -> bool {
+        !matches!(self.pattern.as_str(), "dome" | "heart" | "image" | "mountains")
+    }
     fn has_shift(&self) -> bool {
-        matches!(self.pattern.as_str(), "wave" | "dunes")
+        matches!(self.pattern.as_str(), "wave" | "dunes" | "zigzag")
+    }
+    fn has_seed(&self) -> bool {
+        matches!(self.pattern.as_str(), "random" | "mountains")
     }
     fn railed(&self) -> bool {
         self.back == "rails" && self.shape == "rect"
     }
+}
+
+impl SlatWallGen {
+    fn pick_file(&mut self, tx: &crate::texts::Texts) {
+        let kinds: Vec<&str> = crate::import::IMAGE.iter().chain(&crate::import::VECTOR).copied().filter(|e| *e != "avif").collect();
+        let exts = crate::import::dialog_exts(&kinds);
+        let list: Vec<&str> = exts.iter().map(String::as_str).collect();
+        let Some(p) = crate::filedlg::FileDialog::new().add_filter("", &list).pick_file() else { return };
+        let ok = std::fs::metadata(&p).is_ok_and(|m| m.len() <= crate::import::MAX_FILE);
+        let bytes = ok.then(|| std::fs::read(&p).ok()).flatten().unwrap_or_default();
+        self.take_file(&p.file_name().unwrap_or_default().to_string_lossy(), &bytes, tx);
+    }
+    /// Zeichnung: ihre geschlossenen Formen; sonst ein Bild. Geht es nicht, bleibt das alte Motiv
+    fn take_file(&mut self, name: &str, bytes: &[u8], tx: &crate::texts::Texts) {
+        let ext = name.rsplit('.').next().unwrap_or("").to_lowercase();
+        let got = if crate::import::VECTOR.contains(&ext.as_str()) {
+            crate::import::read_for_reimport(tx, "slats", name, bytes, &mut 1).and_then(|(shapes, _)| Tones::from_rings(&rings_of(&shapes)).ok_or_else(|| tx.t("sw.errShapes")))
+        } else {
+            crate::picture::decode(bytes).map_err(|f| f.text(tx)).and_then(|i| Tones::from_rgba(i.w as usize, i.h as usize, &i.px).ok_or_else(|| tx.t("sw.errFlat")))
+        };
+        match got {
+            Ok(t) => {
+                self.o.pic = t;
+                self.fail.clear();
+            }
+            Err(e) => self.fail = e,
+        }
+    }
+}
+
+/// geschlossene Formen als Ringe (Kreise aus vielen Punkten)
+fn rings_of(shapes: &[Value]) -> Vec<Vec<XY>> {
+    shapes.iter().filter_map(crate::tabtool::outline).map(|r| r.iter().map(|q| [q.x, q.y]).collect()).collect()
 }
 
 /// Stück-Name: Reihe als Buchstabe (A = unten bzw. links), nur wenn es mehrere gibt
@@ -252,7 +308,7 @@ impl Generator for SlatWallGen {
         "shelf.place"
     }
     fn reset(&mut self) {
-        self.o = Opts::default();
+        *self = Self::default();
     }
     fn load(&mut self, saved: &str) {
         let Ok(s) = serde_json::from_str::<Value>(saved) else { return };
@@ -270,6 +326,12 @@ impl Generator for SlatWallGen {
         }
         take_num_clamped(&s, "seed", &mut o.seed, 1.0, 99999.0, true);
         take_bool(&s, "invert", &mut o.invert);
+        if o.pattern == "image" {
+            o.pic = s["slatPic"].as_str().and_then(Tones::parse).unwrap_or_default();
+        }
+        take_num_clamped(&s, "ranges", &mut o.ranges, 2.0, 8.0, true);
+        take_num_clamped(&s, "picSize", &mut o.pic_size, 20.0, 400.0, true);
+        take_num_clamped(&s, "soft", &mut o.soft, 3.0, 100.0, true);
         take_enum(&s, "dir", &mut o.dir, &DIRS);
         take_num_clamped(&s, "n", &mut o.n, 2.0, 200.0, true);
         take_num_clamped(&s, "dMin", &mut o.d_min, 5.0, 500.0, true);
@@ -294,26 +356,51 @@ impl Generator for SlatWallGen {
     }
     fn save(&self) -> String {
         let o = &self.o;
-        json!({
+        let mut v = json!({
             "w": o.w, "h": o.h, "shape": o.shape, "pattern": o.pattern, "waves": o.waves, "shift": o.shift, "seed": o.seed, "invert": o.invert,
             "dir": o.dir, "n": o.n, "dMin": o.d_min, "dMax": o.d_max, "back": o.back, "inset": o.inset, "rails": o.rails, "railW": o.rail_w,
             "screw": o.screw, "t": o.t, "tb": o.tb, "play": o.play, "tool": o.tool, "bones": o.bones, "split": o.split, "cols": o.cols,
             "rows": o.rows, "only": o.only, "numbers": o.numbers,
-        })
-        .to_string()
+        });
+        // nur wo es gebraucht wird: jede Form auf dem Bett trägt die Einstellungen (genedit.rs)
+        if o.pattern == "mountains" {
+            v["ranges"] = o.ranges.into();
+        }
+        if o.pattern == "image" {
+            v["picSize"] = o.pic_size.into();
+            v["soft"] = o.soft.into();
+            if !o.pic.is_empty() {
+                v["slatPic"] = o.pic.text().into();
+            }
+        }
+        v.to_string()
     }
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
         let tx = c.tx;
+        let mut load = false;
         let o = &mut self.o;
         super::form::card(ui, tx, "pattern");
         pick(ui, tx, "sw-pattern", tx.t("sw.pattern"), &mut o.pattern, &PATTERNS, "sw.pat.");
-        if o.pattern != "dome" {
+        if o.pattern == "image" {
+            load = super::form::wide(ui, "sw-load", |ui| ui.button(tx.t("sw.load")).on_hover_text(tx.t("sw.loadTip")).clicked());
+            if !self.fail.is_empty() {
+                super::form::note(ui, self.fail.clone(), crate::theme::WARNING, true);
+            } else {
+                hint(ui, tx.t(if o.pic.is_empty() { "sw.noPic" } else { "sw.picHint" }));
+            }
+            num(ui, tx.t("sw.picSize"), &mut o.pic_size, 20.0, 400.0, 1.0, "%");
+            num(ui, tx.t("sw.soft"), &mut o.soft, 3.0, 100.0, 1.0, "mm");
+        }
+        if o.pattern == "mountains" {
+            num(ui, tx.t("sw.ranges"), &mut o.ranges, 2.0, 8.0, 1.0, "");
+        }
+        if o.has_waves() {
             num(ui, tx.t("sw.waves"), &mut o.waves, 0.5, 10.0, 0.1, "");
         }
         if o.has_shift() {
             num(ui, tx.t("sw.shift"), &mut o.shift, -5.0, 5.0, 0.1, "");
         }
-        if o.pattern == "random" {
+        if o.has_seed() {
             ui.label(tx.t("sw.seed"));
             super::form::right(ui, |ui| {
                 if ui.button(tx.t("sw.dice")).clicked() {
@@ -341,6 +428,12 @@ impl Generator for SlatWallGen {
         if o.back != "none" {
             if o.railed() {
                 num(ui, tx.t("sw.rails"), &mut o.rails, 1.0, 6.0, 1.0, "");
+                // „je Feld“ sagt noch nicht, wie viele es auf der ganzen Wand sind
+                let s = o.calc(c).0;
+                let fields = if s.upright { s.rows } else { s.cols };
+                if fields > 1 {
+                    hint(ui, tx.tv(if s.upright { "sw.railsAll" } else { "sw.railsAllFlat" }, &[("n", (fields * s.rails).to_string()), ("f", fields.to_string())]));
+                }
                 num(ui, tx.t("sw.railW"), &mut o.rail_w, 30.0, 300.0, 1.0, "mm");
             }
             num(ui, tx.t("sw.inset"), &mut o.inset, 0.0, 100.0, 1.0, "mm");
@@ -369,6 +462,9 @@ impl Generator for SlatWallGen {
         if o.back != "none" {
             pick(ui, tx, "sw-only", tx.t("sw.only"), &mut o.only, &ONLY, "sw.only.");
             hint(ui, tx.t("sw.onlyHint"));
+        }
+        if load {
+            self.pick_file(tx);
         }
     }
     fn has3d(&self) -> bool {
@@ -446,8 +542,17 @@ impl Generator for SlatWallGen {
             (false, true) => "sw.orderFlatRows",
         }));
         let mut warn = Vec::new();
+        if o.pattern == "image" && o.pic.is_empty() {
+            warn.push(tx.t("sw.noPic"));
+        }
         if o.d_min > o.d_max {
             warn.push(tx.t("sw.warn.depth"));
+        }
+        if r.fin > 2.0 * THIN {
+            warn.push(tx.tv("sw.warn.fin", &[("h", n(r.fin.round() as usize)), ("b", n(THIN as usize))]));
+        }
+        if r.left > 3.0 {
+            warn.push(tx.tv("sw.warn.left", &[("h", n(r.left.round() as usize)), ("d", f(s.tool))]));
         }
         if r.gap < 1.0 {
             warn.push(tx.tv("sw.warn.gap", &[("g", f(r.gap.max(0.0)))]));
@@ -556,12 +661,49 @@ mod tests {
         g.o.seed = 77.0;
         g.o.shift = -1.5;
         g.o.tool = Some(3.0);
+        assert!(!g.save().contains("picSize") && !g.save().contains("ranges"), "only where they are used");
         let mut h = SlatWallGen::default();
         h.load(&g.save());
         assert_eq!(h.o, g.o);
         h.load(r#"{"w":1e9,"pattern":"x","n":-3,"tool":999}"#);
         assert_eq!((h.o.w, h.o.pattern.as_str(), h.o.tool), (5000.0, "wave", None));
         assert!(h.o.n >= 2.0);
+    }
+
+    /// a drawing and a photo as pattern: read, shown the right way up, saved with the project and read again
+    #[test]
+    fn own_drawing_and_photo() {
+        let tx = Texts::new("en");
+        let c = ctx(&tx, [1300.0, 1300.0]);
+        let mut g = SlatWallGen::default();
+        g.o.pattern = "image".into();
+        assert!(g.build(&c).warn.contains(&tx.t("sw.noPic")));
+        // a triangle with its tip at the top, a hole in it and an open line that does not count
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100"><path d="M50 0 L100 100 L0 100 Z"/><circle cx="50" cy="70" r="12"/><path fill="none" stroke="black" d="M0 0 L20 0"/></svg>"#;
+        g.take_file("a.SVG", svg.as_bytes(), &tx);
+        assert_eq!(g.fail, "");
+        g.o.soft = 3.0;
+        let (s, _) = g.o.calc(&c);
+        let face = crate::slatwall::Surface::new(&s);
+        // wall 600 × 600, picture 540 wide in the middle: bottom left and right in front, top left at the back, hole at the back
+        for (x, y, want) in [(80.0, 45.0, 1.0), (520.0, 45.0, 1.0), (100.0, 500.0, 0.0), (300.0, 192.0, 0.0), (300.0, 440.0, 1.0)] {
+            assert!((face.at(x, y) - want).abs() < 0.1, "{x} {y}: {}", face.at(x, y));
+        }
+        assert!(!g.build(&c).warn.contains(&tx.t("sw.noPic")));
+        let mut h = SlatWallGen::default();
+        h.load(&g.save());
+        assert_eq!(h.o, g.o);
+        // what cannot be used says why, and the old picture stays
+        for (name, bytes, why) in [("b.svg", &br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><path fill="none" stroke="black" d="M0 0 L9 9"/></svg>"#[..], tx.t("sw.errShapes")), ("c.png", b"no picture", String::new())] {
+            h.take_file(name, bytes, &tx);
+            assert!(!h.fail.is_empty() && (why.is_empty() || h.fail == why), "{name}: {}", h.fail);
+            assert_eq!(h.o.pic, g.o.pic);
+        }
+        h.reset();
+        assert!(h.fail.is_empty() && h.o.pic.is_empty());
+        // too large or broken text in a project file: no picture, no crash
+        h.load(r#"{"pattern":"image","slatPic":"9999x9999:AA"}"#);
+        assert!(h.o.pic.is_empty());
     }
 
     #[test]
@@ -580,9 +722,9 @@ mod tests {
 
     #[test]
     fn all_texts_exist() {
-        let mut keys: Vec<String> = ["title", "desc", "pattern", "waves", "shift", "seed", "dice", "invert", "shape", "w", "h", "dir", "n", "dMin", "dMax", "numbers", "back", "railsRound", "rails", "railW",
+        let mut keys: Vec<String> = ["title", "desc", "pattern", "load", "loadTip", "noPic", "picHint", "picSize", "soft", "ranges", "errShapes", "errFlat", "railsAll", "railsAllFlat", "waves", "shift", "seed", "dice", "invert", "shape", "w", "h", "dir", "n", "dMin", "dMax", "numbers", "back", "railsRound", "rails", "railW",
             "inset", "screw", "t", "tb", "play", "bones", "fitHint", "split", "cols", "rows", "only", "onlyHint", "view.hint", "slat", "plate", "rail", "info", "splitInfo", "order", "orderRows",
-            "orderFlat", "orderFlatRows", "warn.depth", "warn.gap", "warn.web", "warn.tool", "warn.bones", "warn.screw", "warn.dropped", "warn.big", "warn.bed", "done"]
+            "orderFlat", "orderFlatRows", "warn.depth", "warn.fin", "warn.left", "warn.gap", "warn.web", "warn.tool", "warn.bones", "warn.screw", "warn.dropped", "warn.big", "warn.bed", "done"]
             .iter()
             .map(|k| format!("sw.{k}"))
             .collect();
