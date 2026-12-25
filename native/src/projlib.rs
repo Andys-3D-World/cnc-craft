@@ -52,6 +52,10 @@ fn remap(p: &mut Project, k: Kind, moved: &[(String, String)]) {
             Kind::Lathe => {}
         }
     }
+    // die Haken „Lasern“ (laserout.rs) ziehen mit ihren Ebenen um
+    if k == Kind::Laser {
+        p.data.get_mut(crate::laserout::KEY).and_then(Value::as_array_mut).into_iter().flatten().for_each(|v| set(Some(v)));
+    }
     // Reihenfolge der Werkzeuge von Hand (toolorder.rs) zieht mit um
     for i in (0..p.beds.len()).filter(|_| k == Kind::Tools) {
         let Some(mut ids) = p.bed_entry(i).and_then(|b| b.get(crate::toolorder::KEY)).cloned() else { continue };
@@ -161,6 +165,7 @@ pub fn for_file(p: &Project, libs: &Libs, st: &Settings) -> Map<String, Value> {
         for (k, key, _) in LISTS {
             d.insert(key.into(), Value::Array(libs.used_by(k, &all)));
         }
+        crate::laserout::for_file(&mut d);
     }
     match lathe_part(p, st) {
         Some(l) => drop(d.insert("lathe".into(), l)),

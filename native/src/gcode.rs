@@ -103,6 +103,8 @@ pub(crate) struct Libraries {
     pub tool: Option<usize>,
     pub layers: Vec<Value>,
     pub layer: Option<usize>,
+    /// Laser-Ebenen ohne Haken „Lasern“ (laserout.rs); leer, solange das Bett kein Laser-Bett ist
+    pub layers_off: Vec<String>,
     pub cuts: Vec<Value>,
     pub cut: Option<usize>,
     /// Formen des aktiven Bettes (Kennungen umgehängt)
@@ -112,6 +114,13 @@ pub(crate) struct Libraries {
     pub plasma: Value,
     /// Reihenfolge der Werkzeuge von Hand (Stellen in `tools`, null = ohne Werkzeug)
     pub tool_order: Vec<Value>,
+}
+
+impl Libraries {
+    /// Wird die Form gelasert? (Haken an ihrer Laser-Ebene; auf anderen Betten immer ja)
+    pub fn lasered(&self, s: &Value) -> bool {
+        !crate::laserout::off(&self.layers_off, &self.layers, self.layer, s)
+    }
 }
 
 /// Einstellung „Datei für Steuerung“ (loadPostSetting in post/postSetting.ts): gilt nur für die gespeicherte Datei
@@ -372,6 +381,14 @@ impl Lib {
                 Some(id) => self.items.iter().position(|t| id_of(t) == Some(id)).map(|i| json!(i)),
             })
             .collect()
+    }
+
+    /// Laser-Ebenen der Projektdatei dazu; gibt die Kennungen der Ebenen ohne Haken „Lasern“, umgehängt wie die Formen
+    fn merge_layers(&mut self, p: &Project, all: &mut Vec<Value>) -> Vec<String> {
+        let at = all.len();
+        all.extend(crate::laserout::ids(p).into_iter().map(|id| json!({ "laserLayerId": id })));
+        self.merge(layer_incoming(p.file_list("laserLayers"), "laser"), "laser", "L", all, &["laserLayerId"]);
+        all.drain(at..).filter_map(|s| str_of(&s, "laserLayerId").map(String::from)).collect()
     }
 
     fn merge(&mut self, incoming: Vec<Value>, kind: &str, prefix: &str, shapes: &mut [Value], fields: &[&str]) {
@@ -728,7 +745,7 @@ impl Job<'_> {
         let mut layers = laser_lib(st, self.tx);
         let mut cuts = plasma_lib(st, self.tx);
         let tool_order = tools.merge_project(p, &mut all);
-        layers.merge(layer_incoming(p.file_list("laserLayers"), "laser"), "laser", "L", &mut all, &["laserLayerId"]);
+        let layers_off = layers.merge_layers(p, &mut all);
         cuts.merge(layer_incoming(p.file_list("plasmaCuts"), "plasma"), "plasma", "P", &mut all, &["plasmaCutId"]);
         let start: usize = p.beds[..p.active].iter().map(Vec::len).sum();
         let bed = all[start..start + p.beds[p.active].len()].to_vec();
@@ -741,7 +758,8 @@ impl Job<'_> {
         if let Some(s) = stored(st, "cnc_craft_plasma_settings").filter(|_| !cuts.reset) {
             plasma = assign(plasma, layer_cuts(json!({ "op": "plasmaSet", "s": s })));
         }
-        Libraries { tools: tools.items, tool: tools.active, layers: layers.items, layer: layers.active, cuts: cuts.items, cut: cuts.active, bed, laser, plasma, tool_order }
+        let layers_off = if p.bed_mode(p.active) == "laser" { layers_off } else { vec![] };
+        Libraries { tools: tools.items, tool: tools.active, layers: layers.items, layer: layers.active, layers_off, cuts: cuts.items, cut: cuts.active, bed, laser, plasma, tool_order }
     }
 
     /// toolChangeGcode (toolChange.ts): Datei mit Werkzeug-Tabelle immer „M6 T<n>“, sonst nur mit Wechsler (Einstellung
@@ -823,7 +841,7 @@ impl Job<'_> {
         let mut layers = laser_lib(st, self.tx);
         let mut cuts = plasma_lib(st, self.tx);
         let tool_order = tools.merge_project(p, &mut all);
-        layers.merge(layer_incoming(p.file_list("laserLayers"), "laser"), "laser", "L", &mut all, &["laserLayerId"]);
+        let layers_off = layers.merge_layers(p, &mut all);
         cuts.merge(layer_incoming(p.file_list("plasmaCuts"), "plasma"), "plasma", "P", &mut all, &["plasmaCutId"]);
         let start: usize = p.beds[..p.active].iter().map(Vec::len).sum();
         let bed_all = &all[start..start + p.beds[p.active].len()];
@@ -859,7 +877,13 @@ impl Job<'_> {
 
         // Sperrzonen werden nie geschnitten; beim Fräsen ohne Drehachse heben sie Eilfahrten an (zonesFromShapes)
         let zones: Vec<Value> = if mill && !rotary_on { keep_zones(&view) } else { vec![] };
-        let shapes: Vec<Value> = view.iter().filter(|s| !truthy(s.get("keepOut")) && !crate::laserstep::not_here(step2, &mode, s)).cloned().collect();
+        let drawn: Vec<Value> = view.iter().filter(|s| !truthy(s.get("keepOut")) && !crate::laserstep::not_here(step2, &mode, s)).cloned().collect();
+        // Laser-Ebenen ohne Haken „Lasern“ (laserout.rs) kommen nicht ins Programm und stehen in den Hinweisen
+        let (quiet, shapes): (Vec<Value>, Vec<Value>) = drawn.iter().cloned().partition(|s| laser && crate::laserout::off(&layers_off, &layers.items, layers.active, s));
+        let quiet_note = (!quiet.is_empty()).then(|| {
+            let names: Vec<&str> = crate::costwin::layers_used(&layers.items, layers.active, &quiet).iter().filter_map(|l| str_of(l, "name")).collect();
+            tp(self.tx, "laser.leftOut", &[("n", quiet.len().to_string()), ("names", names.join(", "))])
+        });
         let for_laser = if mill { crate::laserstep::counts(&view).1 } else { 0 };
 
         // ---- verbrauchte Fläche (Material-Platte)
@@ -986,7 +1010,8 @@ impl Job<'_> {
                 json!({ "zones": zones, "radius": widest(&used, &tools) / 2.0, "note": format!("({})", jobtext::ascii(&self.t("gc.keepOut"))) })
             };
             // gewölbtes Teil (curvewin.rs): nur auf einem Laser-Bett ohne Drehachse
-            let curve = if laser && !step2 && !rotary_on { crate::curvewin::step(p.bed_entry(p.active), &shapes, st, self.tx) } else { None };
+            // mit allen gezeichneten Formen: die Mitte der Wölbung darf nicht mit den Haken der Laser-Ebenen wandern
+            let curve = if laser && !step2 && !rotary_on { crate::curvewin::step(p.bed_entry(p.active), &drawn, st, self.tx) } else { None };
             let curve = match curve.transpose() {
                 Ok(c) => c,
                 Err(why) => return Ok(Made { none: why.clone(), warnings: vec![why], ..Default::default() }),
@@ -1116,6 +1141,7 @@ impl Job<'_> {
         }
         made.gcode = g;
         made.warnings.extend(left_note);
+        made.warnings.extend(quiet_note);
         if for_laser > 0 {
             made.notes.push(tp(self.tx, "lst.later", &[("n", for_laser.to_string())]));
         }

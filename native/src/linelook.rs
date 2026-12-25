@@ -37,6 +37,8 @@ pub struct Layers {
     /// Kennung an der Form → Stelle in der Liste
     ids: HashMap<String, usize>,
     active: usize,
+    /// Ebenen ohne Haken „Lasern“ (laserout.rs): grau und ohne Füllung, wie alles, was nicht gefertigt wird
+    off: Vec<usize>,
     /// Fräs-Bett in Schritt 2 (laserstep.rs): nur die Formen für den Laser tragen Ebenen-Farben
     pub step2: bool,
 }
@@ -65,7 +67,13 @@ impl Layers {
         ids.extend(moved);
         let fill = |l: &Value| matches!(l.get("mode").and_then(Value::as_str), Some("fill" | "fill+line"));
         let list: Vec<_> = layers.iter().map(|l| (css(l.get("color")).unwrap_or(LASER_DEFAULT), fill(l))).collect();
-        Layers { active: active.filter(|&a| a < list.len()).unwrap_or(0), list, ids, step2: false }
+        Layers { active: active.filter(|&a| a < list.len()).unwrap_or(0), list, ids, off: vec![], step2: false }
+    }
+
+    /// dazu die Haken „Lasern“ des Projekts
+    pub fn ticks(mut self, p: &Project) -> Self {
+        self.off = crate::laserout::ids(p).iter().filter_map(|id| self.ids.get(id).copied()).collect();
+        self
     }
 
     /// Ebene einer Form (layerForShape)
@@ -79,7 +87,7 @@ impl LineLook {
     /// Farben einer Projektdatei mit ihren eigenen Ebenen (Vorschaubild der Startseite)
     pub fn of_file(p: &Project) -> Self {
         match p.bed_mode(p.active) {
-            "laser" => Self::Laser(Layers::new(p.data.get("laserLayers").and_then(Value::as_array).map_or(&[], Vec::as_slice), None, &HashMap::new())),
+            "laser" => Self::Laser(Layers::new(p.data.get("laserLayers").and_then(Value::as_array).map_or(&[], Vec::as_slice), None, &HashMap::new()).ticks(p)),
             "lathe" => Self::lathe(false),
             _ => Self::Mode,
         }
@@ -101,7 +109,7 @@ impl LineLook {
             Self::Mode => mode_color(s.get("millingMode").and_then(Value::as_str).unwrap_or("")),
             Self::Lathe(_) if truthy(s.get("noMill")) => SKETCH,
             Self::Lathe(c) => *c,
-            Self::Laser(l) => l.of(s).map_or(LASER_DEFAULT, |i| l.list[i].0),
+            Self::Laser(l) => l.of(s).map_or(LASER_DEFAULT, |i| if l.off.contains(&i) { SKETCH } else { l.list[i].0 }),
         }
     }
 
@@ -118,7 +126,7 @@ impl LineLook {
         let mut per: Vec<Vec<[f32; 2]>> = vec![Vec::new(); l.list.len()];
         for s in shapes {
             let skip = !crate::drawlayers::made(s) || is_keep_out(s) || crate::laserstep::not_here(l.step2, "laser", s) || s.get("type").and_then(Value::as_str) == Some("image");
-            let Some(i) = l.of(s).filter(|&i| !skip && l.list[i].1) else { continue };
+            let Some(i) = l.of(s).filter(|&i| !skip && l.list[i].1 && !l.off.contains(&i)) else { continue };
             for p in shape_to_paths(s).iter().filter(|p| p.closed) {
                 let pts: Vec<[f32; 2]> = p.pts.iter().filter(|q| q.x.is_finite() && q.y.is_finite()).map(|q| [q.x as f32, q.y as f32]).collect();
                 for w in pts.windows(2).skip(1) {
@@ -163,7 +171,7 @@ impl crate::App {
         match self.project.bed_mode(self.project.active) {
             "laser" => {
                 let (layers, active, renamed) = crate::gcode::Job { project: &self.project, settings: &st, tx: &self.tx, grbl: None }.laser_layers();
-                LineLook::Laser(Layers { step2: self.project.laser_step(), ..Layers::new(&layers, active, &renamed) })
+                LineLook::Laser(Layers { step2: self.project.laser_step(), ..Layers::new(&layers, active, &renamed).ticks(&self.project) })
             }
             "lathe" => LineLook::lathe(self.a2.light),
             _ => LineLook::Mode,
@@ -265,6 +273,20 @@ mod tests {
         s["noMill"] = json!(true);
         assert_eq!(laser(0).color(&s), SKETCH);
         assert_eq!(laser(0).fills(&[s]), Fills::default());
+    }
+
+    /// Ebene ohne Haken „Lasern“: grau, ohne Füllung; auch für Formen, die über die Standard-Ebene dazugehören
+    #[test]
+    fn layers_without_the_tick_are_grey() {
+        let mut p = Project::parse(&json!({"format": "cnc-craft-project", "version": 1, "machineMode": "laser", "shapes": [], "laserLayers": layers(), "laserOff": ["L1"]}).to_string()).ok().unwrap();
+        let look = |p: &Project| LineLook::Laser(Layers::new(&layers(), Some(0), &HashMap::new()).ticks(p));
+        let l = look(&p);
+        assert_eq!((l.color(&rect("outside", Some("L1"))), l.color(&rect("outside", None))), (SKETCH, SKETCH));
+        assert_eq!(l.color(&rect("outside", Some("L3"))), [0xff, 0x40, 0x40, 255]);
+        assert_eq!(l.fills(&[rect("outside", Some("L1"))]), Fills::default());
+        assert_eq!(LineLook::of_file(&p).color(&rect("outside", Some("L1"))), SKETCH);
+        p.data.shift_remove("laserOff");
+        assert_eq!(look(&p), laser(0));
     }
 
     /// nur Füll-Ebenen und nur geschlossene Umrisse; die Fläche stimmt auch mit Loch (gerade/ungerade)

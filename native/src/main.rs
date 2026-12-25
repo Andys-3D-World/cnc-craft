@@ -741,6 +741,7 @@ mod bodywin;
 // zweiseitig fräsen: Einrichten, Rückseite, durchfräsen, prüfen (twowin.rs)
 mod twowin;
 // Fräsen und Lasern in einem Auftrag: Regeln und Bedienung
+mod laserout;
 mod laserstep;
 mod laserstepui;
 // Laser folgt einem gewölbten Teil (curved.rs)

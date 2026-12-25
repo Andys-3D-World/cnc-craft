@@ -565,6 +565,15 @@ pub fn front(p: &Project) -> Vec<Value> {
     p.shapes().iter().filter(|s| crate::drawlayers::made(s)).cloned().collect()
 }
 
+/// wie `front`, auf einem Laser-Bett ohne die Laser-Ebenen ohne Haken (laserout.rs)
+pub fn front_made(p: &Project, st: &Settings, tx: &Texts) -> Vec<Value> {
+    if crate::laserout::ids(p).is_empty() {
+        return front(p);
+    }
+    let lib = Job { project: p, settings: st, tx, grbl: None }.libraries();
+    lib.bed.iter().filter(|s| crate::drawlayers::made(s) && lib.lasered(s)).cloned().collect()
+}
+
 /// Fläche der Teile: Umriss aller Formen + 5 mm Rand ringsum (m²); Bilder und Sperrzonen zählen nicht
 pub fn parts_m2(list: &[Value]) -> f64 {
     let l: Vec<Value> = list.iter().filter(|s| s.get("type").and_then(Value::as_str) != Some("image") && !shapes::truthy(s.get("keepOut"))).cloned().collect();
@@ -592,7 +601,7 @@ pub fn guess(p: &Project, st: &Settings, tx: &Texts) -> String {
         return String::new();
     }
     let lib = Job { project: p, settings: st, tx, grbl: None }.libraries();
-    let list: Vec<Value> = lib.bed.iter().filter(|s| crate::drawlayers::made(s) && crate::laserstep::here(p, s)).cloned().collect();
+    let list: Vec<Value> = lib.bed.iter().filter(|s| crate::drawlayers::made(s) && crate::laserstep::here(p, s) && lib.lasered(s)).cloned().collect();
     for l in layers_used(&lib.layers, lib.layer, &list) {
         let mut parts = vec![];
         if shapes::truthy(l.get("material")) {
@@ -636,7 +645,7 @@ impl App {
         let machine = self.link.connected().then_some((&self.link.settings, self.link.firmware.as_deref()));
         let (opts, _) = motion(&st, machine);
         let time_s = gcodesim::parse(&gc, &opts).total_time;
-        let list = front(&self.project);
+        let list = front_made(&self.project, &st, &self.tx);
         let pm = parts_m2(&list);
         let g = guess(&self.project, &st, &self.tx);
         let mode = self.project.machine_mode(self.project.active).to_string();

@@ -1396,6 +1396,13 @@ impl App {
         });
         // wie .menu-body.rp-box (bg-input, Rand 8) mit .ll-row-Zeilen (mount_layer_rows in src-ui/jobw.rs)
         let mut act: Option<(&str, usize)> = None;
+        // Haken „Lasern“ (laserout.rs): Ebenen ohne ihn, dazu die Formen, die deshalb nicht in den Auftrag kommen
+        let quiet: Vec<bool> = if laser { crate::laserout::ids(&self.project) } else { vec![] }.iter().fold(vec![false; items.len()], |mut v, id| {
+            items.iter().zip(&mut v).filter(|(x, _)| libdata::id_of(x) == id).for_each(|(_, q)| *q = true);
+            v
+        });
+        let made = |s: &&Value| crate::laserstep::here(&self.project, s) && crate::drawlayers::made(s) && !crate::shapes::truthy(s.get("keepOut"));
+        let n_quiet = if quiet.contains(&true) { self.project.shapes().iter().filter(made).filter(|s| of(s).is_some_and(|i| quiet[i])).count() } else { 0 };
         rpsect::card(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 3.0;
             let w = ui.available_width();
@@ -1413,9 +1420,25 @@ impl App {
                 if on || row_hover {
                     pnt.rect_stroke(r, 8, Stroke::new(1.0, if on { green } else { BORDER }), StrokeKind::Inside);
                 }
+                let mut over_btn = false;
+                let faint = if quiet[i] { 0.4 } else { 1.0 };
+                let mut x0 = r.min.x + 7.0;
+                if laser {
+                    let sr = Rect::from_min_size(pos2(x0, r.center().y - 7.0), vec2(24.5, 14.0));
+                    let b = ui.interact(sr.expand2(vec2(5.0, 9.0)), ui.scope_id().with(("rp-row-out", i)), Sense::click());
+                    let name = libdata::text(it, "name");
+                    b.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, !quiet[i], name));
+                    let t = ui.ctx().animate_bool_with_time(b.id.with("switch"), !quiet[i], 0.12);
+                    crate::controls::switch(&pnt, sr, t, b.hovered() || b.has_focus(), 1.0);
+                    over_btn = b.hovered();
+                    if b.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(self.tx.t("laser.outTip")).clicked() {
+                        act = Some(("out", i));
+                    }
+                    x0 = sr.max.x + 7.0;
+                }
                 // Farbfeld 18 × 18, „▦“ bei Füll-Ebenen
-                let sw = Rect::from_min_size(pos2(r.min.x + 7.0, r.center().y - 9.0), Vec2::splat(18.0));
-                pnt.rect_filled(sw, 4, crate::libtab::hex(libdata::text(it, "color")));
+                let sw = Rect::from_min_size(pos2(x0, r.center().y - 9.0), Vec2::splat(18.0));
+                pnt.rect_filled(sw, 4, crate::libtab::hex(libdata::text(it, "color")).gamma_multiply(faint));
                 if laser && libdata::text(it, "mode") != "line" {
                     // „▦“ in rgba(0,0,0,0.65) bei 0.7rem: wirkt als kleines dunkles Feld in der Mitte
                     pnt.rect_filled(Rect::from_center_size(sw.center(), Vec2::splat(7.0)), 1, egui::Color32::from_black_alpha(110));
@@ -1432,9 +1455,10 @@ impl App {
                 }
                 let text_clip = pnt.with_clip_rect(Rect::from_min_max(pos2(tx0, r.min.y), pos2(right - count_w, r.max.y)));
                 let name = libdata::text(it, "name").to_string();
-                let ng = pnt.layout_no_wrap(name, theme::font(10.14, W::Regular), TEXT);
+                let name_col = if quiet[i] { MUTED } else { TEXT };
+                let ng = pnt.layout_no_wrap(name, theme::font(10.14, W::Regular), name_col);
                 let nw = ng.size().x;
-                text_clip.galley(pos2(tx0, r.min.y + 11.0 - ng.size().y / 2.0), ng, TEXT);
+                text_clip.galley(pos2(tx0, r.min.y + 11.0 - ng.size().y / 2.0), ng, name_col);
                 if active == Some(i) {
                     // .ll-def: kleines Schild mit Rand
                     let dg = pnt.layout_no_wrap(self.tx.t("laser.default"), theme::font(8.06, W::Regular), MUTED);
@@ -1444,7 +1468,6 @@ impl App {
                 }
                 let info = if laser { libdata::layer_info(it, &self.tx) } else { libdata::cut_info(it, &self.tx) };
                 text_clip.text(pos2(tx0, r.min.y + 25.5), Align2::LEFT_CENTER, info, theme::font(8.84, W::Regular), MUTED);
-                let mut over_btn = false;
                 for (j, (a, t)) in [("up", "laser.upTip"), ("down", "laser.downTip"), ("edit", if laser { "laser.editTip" } else { "plasma.editTip" })].into_iter().enumerate() {
                     let br = Rect::from_center_size(pos2(bx[j] + 7.0, r.center().y), vec2(14.0, 18.0));
                     let disabled = (a == "up" && i == 0) || (a == "down" && i + 1 == n);
@@ -1490,9 +1513,17 @@ impl App {
                 self.tx.t(if laser { "laser.scopeDefault" } else { "plasma.scopeDefault" })
             };
             ui.add(egui::Label::new(RichText::new(scope).font(theme::font(9.1, W::Regular)).color(MUTED)).wrap());
+            if n_quiet > 0 {
+                let t = self.tx.tv("laser.outLeft", &[("n", n_quiet.to_string())]);
+                ui.add(egui::Label::new(RichText::new(t).font(theme::font(9.1, W::Semi)).color(WARNING)).wrap());
+            }
         });
         let Some((a, i)) = act else { return };
         match a {
+            "out" => {
+                self.ed.set_laser_out(&mut self.project, libdata::id_of(&items[i]), quiet[i]);
+                self.refresh(false);
+            }
             // bearbeiten / neu: die Seite „Bibliothek“ (in der App ein Fenster)
             "edit" => self.st.page = crate::shell::Page::Library,
             "pick" => {
@@ -1921,4 +1952,53 @@ mod tests {
         assert!(bad.is_empty(), "{}", bad.join("\n"));
     }
 
+
+    /// Schalter „Lasern“ je Ebene mit der Maus: nur er schaltet, die Zeile daneben wählt nur die Ebene; der Auftrag gilt danach als alt
+    #[test]
+    fn the_switch_of_a_laser_layer_with_the_mouse() {
+        type T = crate::slots::tests::T;
+        fn names(s: &egui::Shape, out: &mut Vec<(String, egui::Pos2)>) {
+            match s {
+                egui::Shape::Vec(v) => v.iter().for_each(|s| names(s, out)),
+                egui::Shape::Text(t) => out.push((t.galley.text().to_string(), pos2(t.pos.x, t.pos.y + t.galley.size().y / 2.0))),
+                _ => {}
+            }
+        }
+        fn page(t: &mut T, events: Vec<egui::Event>) -> Vec<(String, egui::Pos2)> {
+            let r = Rect::from_min_size(pos2(0.0, 0.0), vec2(390.0, 900.0));
+            let app = &mut t.app;
+            let out = t.ctx.run_ui(egui::RawInput { screen_rect: Some(r), events, ..Default::default() }, |ui| app.rp_object_top(ui));
+            let mut v = vec![];
+            out.shapes.iter().for_each(|c| names(&c.shape, &mut v));
+            v
+        }
+        fn click(t: &mut T, pos: egui::Pos2) {
+            let b = |pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+            for e in [vec![], vec![egui::Event::PointerMoved(pos)], vec![b(true)], vec![b(false)], vec![]] {
+                page(t, e);
+            }
+        }
+        let mut t = crate::slots::tests::app();
+        let file = json!({ "format": "cnc-craft-project", "version": 1, "machineMode": "laser", "shapes": [rect("a", 10.0, 10.0, 60.0, 60.0, "outside")] });
+        t.app.project = crate::project::Project::parse(&file.to_string()).ok().unwrap();
+        page(&mut t, vec![]);
+        let (layers, active) = t.app.rp_layers();
+        let (name, id) = (libdata::text(&layers[active.unwrap()], "name").to_string(), libdata::id_of(&layers[active.unwrap()]).to_string());
+        let at = page(&mut t, vec![]).into_iter().find(|x| x.0 == name).unwrap().1;
+        let was = crate::run::fingerprint(&t.app.project);
+        let sw = at - vec2(45.0, -7.0);
+        click(&mut t, sw);
+        assert_eq!(crate::laserout::ids(&t.app.project), [id.clone()]);
+        assert_ne!(crate::run::fingerprint(&t.app.project), was, "ein geladener Auftrag gilt als alt");
+        let left = t.app.tx.tv("laser.outLeft", &[("n", "1".into())]);
+        assert!(page(&mut t, vec![]).iter().any(|x| x.0 == left));
+        assert!(t.app.project.shapes()[0].get("laserLayerId").is_none(), "der Schalter ordnet nichts zu");
+        // auf den Namen: schaltet nichts
+        click(&mut t, at + vec2(8.0, 0.0));
+        assert_eq!(crate::laserout::ids(&t.app.project), [id]);
+        click(&mut t, sw);
+        assert!(crate::laserout::ids(&t.app.project).is_empty());
+        assert_eq!(crate::run::fingerprint(&t.app.project), was);
+        assert!(!page(&mut t, vec![]).iter().any(|x| x.0 == left));
+    }
 }

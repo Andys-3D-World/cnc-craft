@@ -6,7 +6,7 @@
 //! geteilte Teile: Seite „Zusammenbau“ mit Stücken, Größen, Verbindungen und dem Hinweis „veraltet“ (assembly_sheet).
 //! Programme werden nur gelesen, nichts wird gestartet.
 //! Zwilling: `tests/job-extras-fixtures.ts` → `tests/fixtures/job-extras-twins.json`.
-use crate::costwin::{front, layers_used, motion, stock};
+use crate::costwin::{layers_used, motion, stock};
 use crate::gcode::Job;
 use crate::jobtext::{ascii, js_number, js_string};
 use crate::jsmath::{js_num, to_fixed};
@@ -275,7 +275,7 @@ pub fn date_text(secs: u64, lang: &str) -> String {
 /// Formen der gezeigten Seite mit umgehängten Kennungen (state.shapes der App) und die Listen dazu
 fn shown_list(p: &Project, st: &Settings, tx: &Texts) -> (crate::gcode::Libraries, Vec<Value>) {
     let lib = Job { project: p, settings: st, tx, grbl: None }.libraries();
-    let list = lib.bed.iter().filter(|s| crate::drawlayers::made(s) && crate::laserstep::here(p, s) && (p.laser_step() || !crate::laserstep::flag(s))).cloned().collect();
+    let list = lib.bed.iter().filter(|s| crate::drawlayers::made(s) && crate::laserstep::here(p, s) && (p.laser_step() || !crate::laserstep::flag(s)) && lib.lasered(s)).cloned().collect();
     (lib, list)
 }
 
@@ -509,7 +509,7 @@ pub fn sheet_data_with(p: &Project, st: &Settings, tx: &Texts, loaded: Option<Lo
         Some(s) => Some(two_sided_sheet(p, st, tx, s, m)?),
         None => None,
     };
-    let list = front(p);
+    let list = crate::costwin::front_made(p, st, tx);
     let from_file = two.is_none() && loaded.as_ref().is_some_and(|l| !l.lines.is_empty());
     let (lines, mut warnings, label): (Vec<String>, Vec<String>, String) = match (&two, &loaded) {
         (Some((_, common)), _) => (vec![], common.clone(), String::new()),

@@ -47,7 +47,7 @@ pub fn force(l: &Value) -> f64 {
 
 fn rings(a: &Ask) -> Vec<Ring> {
     let on = |s: &Value, k: &str| shapes::truthy(s.get(k));
-    let used = |s: &Value| text(s, "type") != "image" && !on(s, "keepOut") && !crate::drawlayers::hidden(s) && !crate::drawlayers::off(s) && !crate::laserstep::not_here(a.step2, if a.mode == Mode::Laser { "laser" } else { "mill" }, s);
+    let used = |s: &Value| text(s, "type") != "image" && !on(s, "keepOut") && !crate::drawlayers::hidden(s) && !crate::drawlayers::off(s) && !crate::laserstep::not_here(a.step2, if a.mode == Mode::Laser { "laser" } else { "mill" }, s) && a.lib.lasered(s);
     let layer = |s: &Value| pick(&a.lib.layers, text(s, "laserLayerId"), a.lib.layer);
     let lines = |l: &Value| matches!(text(l, "mode"), "line" | "fill+line");
     let most = a.lib.bed.iter().filter(|s| used(s)).filter_map(layer).filter(|l| lines(l)).map(force).fold(0.0, f64::max);
@@ -207,7 +207,7 @@ mod tests {
     }
     fn lib(bed: Vec<Value>) -> Libraries {
         let layers = vec![json!({ "id": "L1", "mode": "line", "power": 100, "speed": 300, "passes": 1 }), json!({ "id": "L3", "mode": "line", "power": 30, "speed": 1500, "passes": 1 }), json!({ "id": "L2", "mode": "fill", "power": 50, "speed": 3000 })];
-        Libraries { tools: vec![json!({ "id": "a", "diameter": 3 }), json!({ "id": "b", "diameter": 6 })], tool: Some(0), layers, layer: Some(0), cuts: vec![json!({ "id": "P1", "thickness": 4 })], cut: Some(0), bed, laser: Value::Null, plasma: Value::Null, tool_order: Default::default() }
+        Libraries { tools: vec![json!({ "id": "a", "diameter": 3 }), json!({ "id": "b", "diameter": 6 })], tool: Some(0), layers, layer: Some(0), layers_off: vec![], cuts: vec![json!({ "id": "P1", "thickness": 4 })], cut: Some(0), bed, laser: Value::Null, plasma: Value::Null, tool_order: Default::default() }
     }
     fn ids(mode: Mode, plate: Option<f64>, bed: Vec<Value>) -> Vec<(&'static str, Vec<Value>)> {
         run(&Ask { mode, lib: lib(bed), plate, step2: false }).list.unwrap().into_iter().map(|f| (f.0.id, f.1)).collect()

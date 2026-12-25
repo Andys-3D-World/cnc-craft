@@ -4,6 +4,7 @@
 //! Verlauf-Leiste aus core/src/histkind.rs. Formen sind Welt-Pixel (mm × 2, Y nach oben) wie in der Datei.
 use crate::histkind::{self, Kind};
 use crate::guides;
+use crate::laserout;
 use crate::livevars::{self, Vars};
 use crate::project::{not_shown, Project};
 use crate::drawlayers;
@@ -370,6 +371,18 @@ impl Editor {
         put_data(p, guides::KEY, &now);
         self.push_empty(p);
         self.steps[self.pos - 1].data.push((guides::KEY, was, now));
+    }
+
+    /// Haken „Lasern“ an einer Laser-Ebene (laserout.rs). Ein Schritt, wenn sich etwas ändert
+    pub fn set_laser_out(&mut self, p: &mut Project, id: &str, on: bool) {
+        let was = p.data.get(laserout::KEY).cloned();
+        let now = laserout::with(p, id, on);
+        if was == now {
+            return;
+        }
+        put_data(p, laserout::KEY, &now);
+        self.push_empty(p);
+        self.steps[self.pos - 1].data.push((laserout::KEY, was, now));
     }
 
     /// Formel an ein Maß-Feld der Auswahl (x, y, w, h)

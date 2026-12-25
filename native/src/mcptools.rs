@@ -881,11 +881,13 @@ impl App {
         let (from, n) = (within(a, "offset", 0.0, 0.0, 1e5)? as usize, within(a, "limit", 200.0, 1.0, 1000.0)? as usize);
         let show: Vec<Value> = list.iter().skip(from).take(n).map(|x| shape_json(x, yes(a, "points", false))).collect();
         let beds: Vec<Value> = (0..p.beds.len()).map(|k| json!({ "bed": k + 1, "name": p.bed_name(k), "machine_type": p.bed_mode(k), "shapes": p.beds[k].len(), "active": k == p.active })).collect();
+        // Laser-Ebenen ohne Haken „Lasern“
+        let quiet = crate::laserout::ids(p);
         let sel: Vec<Value> = self.ed.selected(p).iter().take(200).map(|x| x["id"].clone()).collect();
         Ok(json!({
             "file": self.path.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy()),
             "bed_size": { "width": p.bed[0], "height": p.bed[1] }, "beds": beds, "bed": i + 1,
-            "laser_layers": self.t_layers().iter().map(|(id, n)| json!({ "id": id, "name": n })).collect::<Vec<_>>(),
+            "laser_layers": self.t_layers().iter().map(|(id, n)| if quiet.contains(id) { json!({ "id": id, "name": n, "not_made": true }) } else { json!({ "id": id, "name": n }) }).collect::<Vec<_>>(),
             "selected": sel, "shape_count": list.len(), "shapes": show,
         }))
     }
