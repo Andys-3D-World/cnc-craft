@@ -212,22 +212,30 @@ fn motion(p: &Panel, at: &Place, t: f64, lo: V3, hi: V3) -> Move {
         "lidOuter" | "lidInner" | "caseLid" => Move::Shift([0.0, 0.0, 0.55 * (hi[2] - lo[2]) + 2.0 * t]),
         // Tablett: gerade nach oben, bis kurz unter den angehobenen Deckel
         "ltBottom" | "ltEnd" | "ltSide" | "ltDiv" => Move::Shift([0.0, 0.0, 0.5 * (hi[2] - lo[2])]),
+        // Einsätze im liegenden Baukasten: nach oben heraus, ihr Deckel noch etwas höher
+        "itBottom" | "itEnd" | "itSide" | "itDiv" => Move::Shift([0.0, 0.0, 0.35 * (hi[2] - lo[2])]),
+        "itLid" => Move::Shift([0.0, 0.0, 0.5 * (hi[2] - lo[2])]),
         "drBottom" | "drEnd" | "drSide" | "drDiv" | "drPlate" => Move::Shift([0.0, -0.7 * (hi[1] - lo[1]), 0.0]),
         _ => Move::Still,
     }
 }
 
 /// Gruppen, die zusammen aufgehen: jeder Klappdeckel und Schiebedeckel für sich, Stülpdeckel außen + innen zusammen,
-/// je Schrank-Schublade und je Tablett ihre Platten (sie kommen nacheinander: 1 Boden, 2 Stirnseiten, 2 Seiten, beliebig
+/// je Schrank-Schublade, je Tablett und je Einsatz (mit seinem Deckel) ihre Platten (sie kommen nacheinander: 1 Boden, 2 Stirnseiten, 2 Seiten, beliebig
 /// viele Trennwände, 1 Blende)
 fn groups(ps: &[Panel], t: f64) -> (Vec<Option<usize>>, usize) {
     let mut out = Vec::with_capacity(ps.len());
     let mut n = 0;
     let mut lid: Option<usize> = None;
-    // die Schublade und das Tablett, deren Platten gerade kommen
-    let mut trays: [Option<(usize, std::collections::HashMap<String, usize>)>; 2] = [None, None];
+    // die Schublade, das Tablett und der Einsatz, deren Platten gerade kommen
+    let mut trays: [Option<(usize, std::collections::HashMap<String, usize>)>; 3] = [None, None, None];
+    let tray = |name: &str| ["dr", "lt", "it"].iter().position(|k| name.starts_with(k));
     let mut chest: Option<usize> = None;
     for p in ps {
+        // Fach nur mit Deckel: der Deckel gehört nicht zum Einsatz davor
+        if p.name == "itRail" {
+            trays[2] = None;
+        }
         let moves = p.name == "chestLid" || p.at.as_ref().is_some_and(|a| motion(p, a, t, [0.0; 3], [1.0; 3]) != Move::Still);
         if !moves || p.name == "lockPin" {
             out.push(None);
@@ -242,8 +250,8 @@ fn groups(ps: &[Panel], t: f64) -> (Vec<Option<usize>>, usize) {
                 n += 1;
                 n - 1
             }),
-            name if name.starts_with("dr") || name.starts_with("lt") => {
-                let drawer = &mut trays[name.starts_with("lt") as usize];
+            name if tray(name).is_some() => {
+                let drawer = &mut trays[tray(name).unwrap_or(0)];
                 let most = match &name[2..] {
                     "End" | "Side" => 2,
                     "Div" => usize::MAX,
@@ -414,8 +422,9 @@ fn build(panels: &[Panel], t: f64, explode: f64, open: &[f64]) -> (Vec<Face>, V3
     (faces, center, len(sub(b, a)) / 2.0 * (1.0 + explode * 0.6), [lo, hi])
 }
 
-/// Teile, die in der Kiste stehen (Einsatz mit Fächern oder Löchern, Wände von Stufen-Organizer und Spender)
-const INNER: [&str; 9] = ["insX", "insY", "rackPlate", "rackSide", "stepWall", "stepDiv", "feedRamp", "feedDiv", "feedFront"];
+/// Teile, die in der Kiste stehen (Einsatz mit Fächern oder Löchern, Wände von Stufen-Organizer und Spender, Einsätze und
+/// Leisten im liegenden Baukasten)
+const INNER: [&str; 16] = ["itBottom", "itEnd", "itSide", "itDiv", "itLid", "itRail", "duoRail", "insX", "insY", "rackPlate", "rackSide", "stepWall", "stepDiv", "feedRamp", "feedDiv", "feedFront"];
 
 /// fertige Flächen einer Kiste (Box3dScene der App)
 pub struct Scene3 {

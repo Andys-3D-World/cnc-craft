@@ -100,6 +100,8 @@ mod polyoffset;
 #[path = "../../core/src/boxgen.rs"]
 #[allow(dead_code)]
 mod boxgen;
+#[path = "../../core/src/boxflat.rs"]
+mod boxflat;
 #[path = "../../core/src/boxpattern.rs"]
 #[allow(dead_code)]
 mod boxpattern;

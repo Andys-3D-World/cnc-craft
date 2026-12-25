@@ -144,6 +144,7 @@ static PICS: &[(&str, Pic)] = &[
             box_type!("jewel", r#"{"type":"jewel","h":60}"#),
             box_type!("drawer", r#"{"type":"drawer","h":60}"#),
             box_type!("cabinet", r#"{"type":"cabinet","w":160,"d":100,"h":160}"#),
+            box_type!("kitflat", r#"{"type":"kitflat","w":220,"d":150,"h":110,"flatCols":3,"flatRows":2,"flatFill":"1.1:t2x2 3.2:c","wallsOff":"v1.2","flatUnder":50,"rows":1,"cols":2,"cells":"dd"}"#),
             box_type!("kit", r#"{"type":"kit","w":260,"d":140,"h":220,"rows":3,"cols":2,"cells":"ddodlr"}"#),
             box_type!("shelf", r#"{"type":"shelf","w":160,"d":80,"h":160}"#),
             box_type!("slidebook", r#"{"type":"slidebook","w":120,"d":160,"h":45}"#),
@@ -190,6 +191,19 @@ static PICS: &[(&str, Pic)] = &[
             &[
                 c("boxgen", r#"{"type":"case","w":140,"d":100,"h":60,"caseFan":60,"casePlugOn":"front","casePlugX":-35}"#, Solid, "box.type.case"),
                 c("boxgen", r#"{"type":"case","w":140,"d":100,"h":60,"caseFan":60,"casePlugOn":"front","casePlugX":-35}"#, Flat, "box.view.flat"),
+            ],
+        ),
+    ),
+    (
+        "boxflat",
+        Pic::Gens(
+            4,
+            1.0,
+            &[
+                c("boxgen", r#"{"type":"kitflat","w":240,"d":170,"h":70,"flatCols":3,"flatRows":2,"wallsOff":"v1.2 h2.1"}"#, Solid, "gen.sec.cells"),
+                c("boxgen", r#"{"type":"kitflat","w":240,"d":170,"h":70,"flatCols":3,"flatRows":2,"flatFill":"1.1:t2x2 2.1:l1x1 3.1:c 1.2:t3x1 3.2:l2x2"}"#, Solid, "box.fill"),
+                c("boxgen", r#"{"type":"kitflat","w":240,"d":170,"h":130,"flatCols":3,"flatRows":2,"flatFill":"3.2:t2x2","flatUnder":60,"rows":1,"cols":2,"cells":"dd"}"#, Solid, "gen.sec.under"),
+                c("boxgen", r#"{"type":"kitflat","w":240,"d":170,"h":90,"flatCols":3,"flatRows":2,"flatLid":"duo","base":"walls","baseh":14,"baseCut":"arch"}"#, Solid, "box.flatLid.duo"),
             ],
         ),
     ),
