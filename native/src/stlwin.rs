@@ -146,6 +146,8 @@ const BLUE: Color32 = Color32::from_rgb(0x3a, 0xa0, 0xff);
 const AMBER: Color32 = Color32::from_rgb(0xff, 0xc1, 0x07);
 const RED: Color32 = Color32::from_rgb(0xff, 0x4d, 0x4d);
 const BG: Color32 = Color32::from_rgb(0x12, 0x12, 0x16);
+/// Fläche einer Außenkontur: das Blau, leicht über dem Grund
+const FILL: Color32 = Color32::from_rgb(0x0f, 0x25, 0x37);
 
 /// rote Schnittlinien auf dem 3D-Bild (lines3d)
 fn lines3d(p: &egui::Painter, rect: Rect, s: &Loops, fit: crate::stlshade::Fit) {
@@ -168,6 +170,38 @@ fn lines3d(p: &egui::Painter, rect: Rect, s: &Loops, fit: crate::stlshade::Fit) 
     }
 }
 
+/// Flächen der geschlossenen Konturen (Punkte, Loch) als Dreiecke, denn `PathShape` füllt eingebuchtete Umrisse falsch. Gemalt
+/// wird deckend von groß nach klein: was innen liegt, ist immer kleiner und gewinnt – ein Loch in der Fläche, eine Insel im Loch.
+fn surface(rings: &[(Vec<egui::Pos2>, bool)]) -> egui::Mesh {
+    let mut order: Vec<(f64, Vec<egui::Pos2>, bool)> = rings
+        .iter()
+        .map(|(pts, hole)| {
+            // sehr feine Umrisse: Punkte unter einem Viertel Bildpunkt Abstand sieht man nicht
+            let mut q: Vec<egui::Pos2> = Vec::with_capacity(pts.len());
+            for a in pts {
+                if q.last().is_none_or(|b| b.distance(*a) >= 0.25) {
+                    q.push(*a);
+                }
+            }
+            let n = q.len();
+            let twice: f64 = (0..n).map(|i| (q[i], q[(i + 1) % n])).map(|(a, b)| a.x as f64 * b.y as f64 - b.x as f64 * a.y as f64).sum();
+            (twice.abs(), q, *hole)
+        })
+        .filter(|r| r.1.len() >= 3)
+        .collect();
+    order.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let mut m = egui::Mesh::default();
+    for (_, q, hole) in &order {
+        let base = m.vertices.len() as u32;
+        let flat: Vec<f64> = q.iter().flat_map(|a| [a.x as f64, a.y as f64]).collect();
+        for a in q {
+            m.colored_vertex(*a, if *hole { BG } else { FILL });
+        }
+        m.indices.extend(crate::earcut::earcut(&flat, &[], 2).into_iter().map(|i| base + i as u32));
+    }
+    m
+}
+
 /// die 2D-Konturen eingepasst, mit Maßen (paint2d)
 fn paint2d(p: &egui::Painter, rect: Rect, tx: &Texts, s: Option<&Loops>, pct: f64) {
     p.rect_filled(rect, 8, BG);
@@ -181,15 +215,9 @@ fn paint2d(p: &egui::Painter, rect: Rect, tx: &Texts, s: Option<&Loops>, pct: f6
     let sc = ((w - pad * 2.0) / span_u.max(1e-6)).min((hh - pad * 2.0) / span_v.max(1e-6));
     let (ox, oy) = ((w - span_u * sc) / 2.0, (hh + span_v * sc) / 2.0);
     let at = |u: f64, v: f64| rect.min + vec2((ox + (u - s.min_u) * sc) as f32, (oy - (v - s.min_v) * sc) as f32);
-    // Fläche leicht füllen: Außenkonturen hell, Löcher wieder im Grund (genügt für die Vorschau)
-    for (pts, closed, hole) in &s.loops {
-        if !closed || pts.len() < 3 {
-            continue;
-        }
-        let q: Vec<egui::Pos2> = pts.iter().map(|(u, v)| at(*u, *v)).collect();
-        let fill = if *hole { BG } else { Color32::from_rgba_unmultiplied(0, 122, 204, 46) };
-        p.add(egui::Shape::Path(egui::epaint::PathShape { points: q, closed: true, fill, stroke: Stroke::NONE.into() }));
-    }
+    // Fläche leicht füllen: Außenkonturen hell, Löcher wieder im Grund
+    let rings: Vec<(Vec<egui::Pos2>, bool)> = s.loops.iter().filter(|l| l.1).map(|(pts, _, hole)| (pts.iter().map(|(u, v)| at(*u, *v)).collect(), *hole)).collect();
+    p.add(egui::Shape::mesh(surface(&rings)));
     for (pts, closed, hole) in &s.loops {
         let mut q: Vec<egui::Pos2> = pts.iter().map(|(u, v)| at(*u, *v)).collect();
         if *closed && q.len() > 1 {
@@ -504,5 +532,84 @@ impl App {
                 Err(e) => self.log(self.tx.tv("stl.loadError", &[("e", e)])),
             },
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Farbe an einer Stelle: das zuletzt gemalte Dreieck darüber
+    fn colour(m: &egui::Mesh, x: f32, y: f32) -> Option<Color32> {
+        let side = |a: egui::Pos2, b: egui::Pos2| (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x);
+        m.indices.chunks(3).rev().find_map(|t| {
+            let [a, b, c] = [0, 1, 2].map(|i| m.vertices[t[i] as usize]);
+            let d = [side(a.pos, b.pos), side(b.pos, c.pos), side(c.pos, a.pos)];
+            (d.iter().all(|v| *v >= 0.0) || d.iter().all(|v| *v <= 0.0)).then_some(a.color)
+        })
+    }
+
+    fn ring(pts: &[(f32, f32)], hole: bool) -> (Vec<egui::Pos2>, bool) {
+        (pts.iter().map(|(x, y)| pos2(*x, *y)).collect(), hole)
+    }
+
+    fn sq(a: f32, b: f32, hole: bool) -> (Vec<egui::Pos2>, bool) {
+        ring(&[(a, a), (b, a), (b, b), (a, b)], hole)
+    }
+
+    /// Eingebuchtete Umrisse: gefüllt ist genau das Innere, egal bei welchem Punkt der Umriss anfängt
+    #[test]
+    fn notched_outlines_are_filled_only_inside() {
+        // Kamm mit zwei Buchten von oben
+        let comb = [(0.0, 0.0), (20.0, 0.0), (20.0, 60.0), (40.0, 60.0), (40.0, 0.0), (60.0, 0.0), (60.0, 60.0), (80.0, 60.0), (80.0, 0.0), (100.0, 0.0), (100.0, 80.0), (0.0, 80.0)];
+        for start in 0..comb.len() {
+            for back in [false, true] {
+                let mut pts = comb.to_vec();
+                pts.rotate_left(start);
+                if back {
+                    pts.reverse();
+                }
+                let m = surface(&[ring(&pts, false)]);
+                for i in 0..55 {
+                    for j in 0..45 {
+                        let (x, y) = (i as f32 * 2.0 - 4.5, j as f32 * 2.0 - 4.5);
+                        let bay = y < 60.0 && ((20.0..40.0).contains(&x) || (60.0..80.0).contains(&x));
+                        let want = (0.0..100.0).contains(&x) && (0.0..80.0).contains(&y) && !bay;
+                        assert_eq!(colour(&m, x, y), want.then_some(FILL), "{x} {y} ab Punkt {start}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// Loch im Grund, Insel im Loch wieder hell – unabhängig von der Reihenfolge; ohne Löcher bleibt alles eine Farbe
+    #[test]
+    fn holes_and_islands_in_any_order() {
+        let (outer, hole, island) = (sq(0.0, 100.0, false), sq(20.0, 80.0, true), sq(40.0, 60.0, false));
+        for rings in [[outer.clone(), hole.clone(), island.clone()], [island.clone(), hole.clone(), outer.clone()], [hole, island.clone(), outer.clone()]] {
+            let m = surface(&rings);
+            assert_eq!([10.0, 30.0, 51.0].map(|a| colour(&m, a, a + 0.5)), [Some(FILL), Some(BG), Some(FILL)]);
+        }
+        let m = surface(&[outer, island]);
+        assert_eq!([10.0, 30.0, 51.0].map(|a| colour(&m, a, a + 0.5)), [Some(FILL); 3]);
+        // zu wenig Punkte: nichts zu füllen
+        assert!(surface(&[ring(&[(0.0, 0.0), (5.0, 5.0)], false), ring(&[], true)]).is_empty());
+    }
+
+    /// Sehr feine Umrisse dürfen das Fenster nicht bremsen: es wird bei jedem Bild neu gefüllt
+    #[test]
+    fn very_fine_outlines_stay_light() {
+        let n = 60_000;
+        let star: Vec<(f32, f32)> = (0..n)
+            .map(|i| {
+                let a = i as f32 / n as f32 * std::f32::consts::TAU;
+                let r = 90.0 + 25.0 * (a * 9.0).sin();
+                (165.0 + r * a.cos(), 125.0 + r * a.sin())
+            })
+            .collect();
+        let m = surface(&[ring(&star, false)]);
+        assert!(m.vertices.len() < 5000, "{}", m.vertices.len());
+        assert_eq!(colour(&m, 165.0, 125.0), Some(FILL));
+        assert_eq!(colour(&m, 165.0 + 112.0, 125.0), None);
     }
 }

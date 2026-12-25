@@ -99,6 +99,7 @@
 
 **Fixed**
 - **3D models made of several bodies: the overlap is no longer cut out.** Many downloaded models consist of bodies that are only pushed into each other and not joined, such as an arm in a torso. When importing a 3D model and in "3D model in layers", the place where they overlap became a hole, or both outlines crossed. They now give one common outline, also when a body is mirrored or a few of its triangles are turned. Cavities stay cavities, and bodies that only touch stay separate parts. Two bodies that share exactly one upright edge could even be missing completely; that is fixed, too. Models without an overlap are cut exactly as before. Files with gaps (the window says that outlines are not closed) still need "Repair and edit" first. Checked with thousands of computed models, not cut on a machine.
+- **Importing a 3D model: the blue area in the preview stays inside the outline.** With outlines that curve inwards, light blue wedges reached beyond the edge. Only the picture was wrong, the inserted shape was right.
 - A job that was stopped, ended with an alarm or was only checked could, very rarely, stay on the screen as if it were still running. No new job could be loaded then until you disconnected. The program now notices a progress report that arrives after the end.
 - Some large windows reached beyond the screen on small displays, so that their buttons could not be clicked.
 - In the toolbar the field for the grid size covered its symbol, and in "Drawing layers" the "?" and the arrow for folding the window lay on top of each other.
