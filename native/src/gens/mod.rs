@@ -88,6 +88,10 @@ pub mod money_box;
 pub mod headphone_stand;
 pub mod medal_hanger;
 pub mod napkin_holder;
+pub mod laptop_stand;
+pub mod egg_stand;
+pub mod weaving_loom;
+pub mod advent_cal;
 pub mod gate_fill;
 pub mod tube_cut;
 pub mod ring_art;
@@ -494,6 +498,10 @@ pub fn all() -> Vec<Box<dyn Generator>> {
         Box::new(headphone_stand::HeadphoneStand::default()),
         Box::new(medal_hanger::MedalHanger::default()),
         Box::new(napkin_holder::NapkinHolder::default()),
+        Box::new(laptop_stand::LaptopStand::default()),
+        Box::new(egg_stand::EggStand::default()),
+        Box::new(weaving_loom::WeavingLoom::default()),
+        Box::new(advent_cal::AdventCal::default()),
         Box::new(gate_fill::GateFill::default()),
         Box::new(metal_part::MetalPart::default()),
         Box::new(tube_cut::TubeCut::default()),

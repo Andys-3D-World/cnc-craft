@@ -37,7 +37,7 @@ pub const GENERATORS: &[Group] = &[
         TEAL,
         "shelf",
         &[
-            Item("shelf", "ml"), Item("pegWall", "ml"), Item("phoneStand", "ml"), Item("headphoneStand", "ml"), Item("penHolder", "ml"), Item("bitHolder", "ml"), Item("cableHolder", "ml"), Item("coatRack", "ml"),
+            Item("shelf", "ml"), Item("pegWall", "ml"), Item("phoneStand", "ml"), Item("laptopStand", "ml"), Item("headphoneStand", "ml"), Item("penHolder", "ml"), Item("bitHolder", "ml"), Item("cableHolder", "ml"), Item("coatRack", "ml"),
             Item("medalHanger", "mlp"), Item("bookEnds", "ml"), Item("wineRack", "ml"),
         ],
     ),
@@ -46,7 +46,7 @@ pub const GENERATORS: &[Group] = &[
         GOLD,
         "lamp",
         &[
-            Item("tray", "ml"), Item("coasters", "ml"), Item("napkinHolder", "ml"), Item("tierStand", "ml"), Item("plantStand", "ml"), Item("stool", "ml"), Item("lamp", "ml"), Item("teaLight", "ml"), Item("wallClock", "ml"),
+            Item("tray", "ml"), Item("coasters", "ml"), Item("napkinHolder", "ml"), Item("eggStand", "ml"), Item("tierStand", "ml"), Item("plantStand", "ml"), Item("stool", "ml"), Item("lamp", "ml"), Item("teaLight", "ml"), Item("wallClock", "ml"),
             Item("perpCal", "ml"), Item("growthChart", "ml"), Item("frame", "ml"), Item("slatWall", "ml"),
         ],
     ),
@@ -63,9 +63,9 @@ pub const GENERATORS: &[Group] = &[
         "deco",
         RED,
         "ornament",
-        &[Item("ornament", "ml"), Item("layerOrnament", "ml"), Item("slotOrnament", "ml"), Item("standee", "ml"), Item("shadowBox", "ml"), Item("mandala", "ml"), Item("ringArt", "ml"), Item("soundArt", "ml")],
+        &[Item("ornament", "ml"), Item("layerOrnament", "ml"), Item("slotOrnament", "ml"), Item("standee", "ml"), Item("adventCal", "ml"), Item("shadowBox", "ml"), Item("mandala", "ml"), Item("ringArt", "ml"), Item("soundArt", "ml")],
     ),
-    Group("play", BLUE, "puzzle", &[Item("gameBoard", "ml"), Item("marbleRun", "ml"), Item("diceTower", "ml"), Item("puzzle", "ml")]),
+    Group("play", BLUE, "puzzle", &[Item("gameBoard", "ml"), Item("marbleRun", "ml"), Item("diceTower", "ml"), Item("loom", "ml"), Item("puzzle", "ml")]),
     Group("garden", GREEN, "birdhouse", &[Item("birdhouse", "ml"), Item("gardenHouse", "ml"), Item("gardenStake", "mlp"), Item("windSpinner", "mlp"), Item("gateFill", "p"), Item("fireBasket", "p")]),
     Group(
         "tech",

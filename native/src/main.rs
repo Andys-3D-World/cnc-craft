@@ -661,6 +661,14 @@ mod windspin;
 mod moneybox;
 #[path = "../../core/src/napkin.rs"]
 mod napkin;
+#[path = "../../core/src/lapstand.rs"]
+mod lapstand;
+#[path = "../../core/src/eggstand.rs"]
+mod eggstand;
+#[path = "../../core/src/loom.rs"]
+mod loom;
+#[path = "../../core/src/advent.rs"]
+mod advent;
 #[path = "../../core/src/headstand.rs"]
 mod headstand;
 #[path = "../../core/src/medalrack.rs"]

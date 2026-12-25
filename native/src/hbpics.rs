@@ -592,6 +592,30 @@ static PICS: &[(&str, Pic)] = &[
         ]),
     ),
     (
+        "laptopstand",
+        Pic::Gens(2, 0.95, &[c("laptopStand", r#"{"text":"Emma"}"#, Solid, "lps.kind.frame"), c("laptopStand", r#"{"kind":"cross"}"#, Solid, "lps.kind.cross")]),
+    ),
+    (
+        "eggstand",
+        Pic::Gens(3, 0.95, &[
+            c("eggStand", r#"{"kind":"hen"}"#, Solid, "egg.kind.hen"),
+            c("eggStand", r#"{"kind":"bench","nx":4,"ny":1}"#, Solid, "egg.kind.bench"),
+            c("eggStand", r#"{"kind":"cup","nx":2}"#, Solid, "egg.kind.cup"),
+        ]),
+    ),
+    (
+        "loom",
+        Pic::Gens(3, 0.95, &[c("loom", "{}", Solid, "wlm.kind.bars"), c("loom", r#"{"kind":"frame"}"#, Solid, "wlm.kind.frame"), c("loom", r#"{"kind":"round"}"#, Solid, "wlm.kind.round")]),
+    ),
+    (
+        "adventcal",
+        Pic::Gens(3, 0.95, &[
+            c("adventCal", "{}", Solid, "adv.kind.slats"),
+            c("adventCal", r#"{"kind":"tree","mixed":true}"#, Solid, "adv.kind.tree"),
+            c("adventCal", r#"{"kind":"tags","tag":"house"}"#, Solid, "adv.kind.tags"),
+        ]),
+    ),
+    (
         "firebasket",
         Pic::Gens(3, 0.9, &[
             c("fireBasket", "{}", Solid, "fbk.flames"),

@@ -122,6 +122,7 @@ GALLERY = {
     "penholder": ("penHolder", {}, {"mat": "beech"}), "cableholder": ("cableHolder", {"text": "Office"}, {"mat": "oak"}), "plantstand": ("plantStand", {}, {"mat": "walnut"}), "marblerun": ("marbleRun", {}, {}),
     "bitholder": ("bitHolder", {"text": "CNC"}, {"mat": "beech"}), "dicetower": ("diceTower", {}, {}), "placecard": ("placeCard", {"names": "Emma, Max, Mia, Paul", "theme": "love"}, {}), "windspinner": ("windSpinner", {"kind": "bend"}, {"mat": "stainless"}),
     "moneybox": ("moneyBox", {"text": "Paris"}, {"mat": "beech"}), "headphonestand": ("headphoneStand", {"body": "head", "theme": "love"}, {"mat": "walnut"}), "medalhanger": ("medalHanger", {"text": "Marathon"}, {"mat": "oak"}), "napkinholder": ("napkinHolder", {}, {"mat": "beech"}),
+    "laptopstand": ("laptopStand", {}, {"mat": "oak"}), "eggstand": ("eggStand", {"kind": "hen"}, {"mat": "beech"}), "loom": ("loom", {}, {"mat": "beech"}), "adventcal": ("adventCal", {}, {}),
     "pegwall": ("pegWall", {}, {"mat": "beech"}), "ledsign": ("ledSign", {"text": "Hello"}, {}), "onesign": ("oneSign", {}, {}), "gatefill": ("gateFill", {}, {}), "metalpart": ("metalPart", {}, {}), "tubecut": ("tubeCut", {}, {}), "ringart": ("ringArt", {}, {}), "soundart": ("soundArt", {"style": "circle", "h": 160, "n": 90}, {"mat": "walnut"}),
     "slatwall": ("slatWall", {"pattern": "dunes", "n": 30}, {"mat": "oak"}),
     "label": ("label", {"text": "CNC 1"}, {"mat": "acrylBlack"}),

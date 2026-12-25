@@ -83,6 +83,20 @@ pub fn view(list: &[Piece]) -> Value {
     }
     Value::Array(out)
 }
+/// Schnur oder Faden von `a` nach `b`, `d` mm dick: nur in der 3D-Ansicht, wird nicht geschnitten
+pub fn string(name: &str, a: V3, b: V3, d: f64, tint: [u8; 3]) -> Value {
+    let u = [0, 1, 2].map(|k| b[k] - a[k]);
+    let l = u.iter().map(|v| v * v).sum::<f64>().sqrt().max(1e-9);
+    let u = u.map(|v| v / l);
+    // quer dazu, möglichst waagerecht
+    let v = if u[2].abs() > 0.99 { [1.0, 0.0, 0.0] } else { cross([0.0, 0.0, 1.0], u) };
+    let k = v.iter().map(|v| v * v).sum::<f64>().sqrt();
+    let v = v.map(|v| v / k);
+    let n = cross(u, v);
+    let o = [0, 1, 2].map(|k| a[k] - v[k] * d / 2.0 - n[k] * d / 2.0);
+    let q = |x: f64, y: f64| json!({ "x": x, "y": y });
+    json!({ "name": name, "pts": [q(0.0, 0.0), q(l, 0.0), q(l, d), q(0.0, d)], "holes": [], "at": { "o": o, "u": u, "v": v, "n": n }, "t": d, "tint": tint, "still": true })
+}
 /// Baukasten aufs Bett: Schnitt, Taschen, Gravur, Ritzlinien
 pub fn laid(tx: &Texts, list: &[Piece], bed: XY) -> super::platelist::Laid {
     let mut out = vec![];

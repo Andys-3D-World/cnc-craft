@@ -984,12 +984,14 @@ fn kit_sizes(ui: &mut egui::Ui, tx: &crate::texts::Texts, o: &mut Opts) {
 }
 
 /// fertige Baukasten-Beispiele (Texte box.ex.<name>, Beschriftung box.ex.<name>.labels)
-const KIT_EXAMPLES: [&str; 4] = ["screws", "spices", "charge", "doors"];
+const KIT_EXAMPLES: [&str; 5] = ["screws", "spices", "charge", "doors", "advent"];
 
 /// Werte eines Beispiels (ohne Material: Stärke, Finger, Fräser, Schnittspalt bleiben wie eingestellt)
 fn kit_example(name: &str, tx: &crate::texts::Texts) -> Value {
     let labels = |k: &str| tx.t(&format!("box.ex.{k}.labels"));
     match name {
+        // 24 Schubladen, die Nummern durcheinander
+        "advent" => json!({ "w": 260, "d": 70, "h": 290, "rows": 6, "cols": 4, "cells": "d".repeat(24), "labels": "7, 15, 2, 20, 11, 23, 9, 4, 18, 1, 13, 22, 5, 16, 10, 19, 8, 21, 3, 14, 12, 6, 17, 24", "labelH": 10 }),
         "screws" => json!({ "w": 240, "d": 150, "h": 200, "rows": 4, "cols": 3, "cells": "dddddddddddd", "labels": labels("screws"), "labelH": 8 }),
         "spices" => json!({ "w": 300, "d": 90, "h": 220, "rows": 3, "cols": 2, "cells": "oooooo", "lip": 25, "hang": 8, "labels": labels("spices"), "labelH": 10 }),
         "charge" => json!({ "w": 260, "d": 160, "h": 180, "rows": 2, "cols": 3, "cells": "oooddd", "cable": 14, "grip": "notch" }),
@@ -2332,6 +2334,12 @@ mod tests {
                 }
                 "charge" => {
                     assert!(b.cable > 0.0 && b.labels.is_empty() && b.hang == 0.0, "old values are gone");
+                }
+                "advent" => {
+                    let mut days: Vec<u32> = b.labels.split(',').map(|v| v.trim().parse().unwrap()).collect();
+                    days.sort_unstable();
+                    assert_eq!(days, (1..=24).collect::<Vec<_>>());
+                    assert_eq!(drawer_labels(&ps, &b).unwrap().marks.len(), 24);
                 }
                 _ => assert!(has("kitStop") && has("kitFoot") && has("kitDoor")),
             }

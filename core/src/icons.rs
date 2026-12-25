@@ -81,6 +81,10 @@ pub const ICONS: &[(&str, &str)] = &[
     ("headphoneStand", r#"<path d="M5.700 12V9.300a6.300 6.300 0 0 1 12.600 0V12"/><rect x="4" y="11.500" width="3.500" height="5.500" rx="1.500"/><rect x="16.500" y="11.500" width="3.500" height="5.500" rx="1.500"/><path d="M9.500 6.500C11 5.300 13 5.300 14.500 6.500M12 5.800V20.500M7 20.500h10"/>"#),
     ("medalHanger", r#"<rect x="2.500" y="2.500" width="19" height="6" rx="1"/><path d="M2.500 11.500h19M5.500 5.500h13M5.500 11.500l2 4.300 2-4.300M14.500 11.500l2 4.300 2-4.300"/><circle cx="7.500" cy="18.700" r="2.800"/><circle cx="16.500" cy="18.700" r="2.800"/>"#),
     ("napkinHolder", r#"<path d="M2.500 20.500h19M5 20.500v-8.700a7 7 0 0 1 14 0v8.700M8 5.700V3h8v2.700"/><path d="M12 16.500c-2.600-1.800-3.600-3.100-3.100-4.400.5-1.300 2.400-1.200 3.100.2.700-1.400 2.600-1.500 3.100-.2.500 1.300-.5 2.600-3.100 4.400z"/>"#),
+    ("laptopStand", r#"<path d="M2.500 14.500L18.500 9l3-7"/><path d="M3 14.300v2.200l16-5.500"/><path d="M5 16v5h13V11.500"/><path d="M9.500 21v-3a2 2 0 0 1 2-2h2"/>"#),
+    ("eggStand", r#"<path d="M2.500 14.500h19M5 14.500V21M19 14.500V21M5 18.500h14"/><path d="M5.500 14.500C4.200 10.500 6 6.500 8 6.500s3.800 4 2.500 8M13.500 14.500c-1.300-4 .5-8 2.500-8s3.800 4 2.500 8"/>"#),
+    ("loom", r#"<path d="M3.500 5h17M3.500 19h17M5 2.500v19M19 2.500v19"/><path d="M8 5v14M10.700 5v14M13.300 5v14M16 5v14"/><path d="M6.500 14.500h11M6.500 16.800h11"/>"#),
+    ("adventCal", r#"<path d="M12 2v3M10 7h4M8 11h8M6 15h12M4 19h16"/><path d="M12 5L4 21M12 5l8 16"/><path d="M9 19v2.500M15 19v2.500M12 15v2"/>"#),
     ("stool", r#"<path d="M2.500 6h19v3h-19zM5 9l-1.500 12h3.200L8 15h8l1.300 6h3.200L19 9"/><path d="M8.500 12h7"/>"#),
     ("gardenStake", r#"<rect x="3.500" y="7.500" width="17" height="7" rx="2"/><path d="M10.800 14.500V19l1.200 3 1.200-3v-4.500M7 11h10"/><path d="M12 7.500c-2.500-1-2.500-4-2.500-5 1.500.3 2.500 1.300 2.500 2.800 0-1.500 1-2.500 2.500-2.800 0 1 0 4-2.500 5z"/>"#),
     ("tubeCut", r#"<circle cx="6" cy="12" r="4.500"/><circle cx="6" cy="12" r="2.500"/><path d="M8.800 8.500H19.500M8.800 15.500H19.500"/><ellipse cx="19.500" cy="12" rx="1.800" ry="3.500"/>"#),
@@ -326,7 +330,7 @@ mod tests {
 
     #[test]
     fn table_is_complete_and_unique() {
-        assert_eq!(ICONS.len(), 288);
+        assert_eq!(ICONS.len(), 292);
         let mut names: Vec<&str> = ICONS.iter().map(|i| i.0).collect();
         names.sort();
         names.dedup();
@@ -336,6 +340,6 @@ mod tests {
         for (n, v) in ICONS {
             assert!(!v.is_empty() && v.starts_with('<') && v.ends_with('>'), "{n}");
         }
-        assert_eq!(all().as_object().unwrap().len(), 288);
+        assert_eq!(all().as_object().unwrap().len(), 292);
     }
 }
