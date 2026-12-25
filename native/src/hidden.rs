@@ -22,6 +22,7 @@ impl App {
         self.probe_poll(ctx);
         self.tc_tick(ctx);
         self.spindle_poll(ctx);
+        self.light_poll(ctx);
         self.macro_poll(ctx);
         self.sp_poll(ctx);
         self.places_poll();

@@ -92,6 +92,8 @@ struct Inner {
     gcs: u64,
     /// Nummer der Referenzfahrt-Zeile ($H, $HX …), auf die noch keine Antwort kam: so lange fährt die Maschine
     homing: Option<u64>,
+    /// letzte Fahrzeile eines Ablaufs (`Pio`): der Statusbericht zeigt sie erst etwas später (Stopp in mach.rs)
+    moved: Option<Instant>,
     /// Einstellungen ($n=…), wie gemeldet – der Werkzeugwechsel liest $22/$23/$27 im eigenen Faden
     settings: HashMap<String, String>,
     /// Text-Antworten mitschreiben (WLAN-Seite fragt $I/[ESP…] still, wie `ask` in src-ui/wifih.rs); None = aus
@@ -147,6 +149,16 @@ impl Watch {
         if let Ok(mut i) = self.inner.lock() {
             i.mute_gc = on;
         }
+    }
+    /// ein Ablauf schickt gleich eine Fahrzeile
+    fn note_moved(&self) {
+        if let Ok(mut i) = self.inner.lock() {
+            i.moved = Some(Instant::now());
+        }
+    }
+    /// wann ein Ablauf zuletzt eine Fahrzeile geschickt hat
+    pub fn moved(&self) -> Option<Instant> {
+        self.inner.lock().ok().and_then(|i| i.moved)
     }
     /// eine Einstellung der Steuerung, wie zuletzt gemeldet
     pub fn setting(&self, k: &str) -> Option<String> {
@@ -489,6 +501,9 @@ impl Pio {
             self.log(format!("> {}", crate::mach::mask_typed(line)));
         }
         let flush0 = self.w.inner.lock().map(|i| i.flushes).unwrap_or(0);
+        if crate::mach::moving_line(line) {
+            self.w.note_moved();
+        }
         // Kommt der Stopp genau jetzt, geht die Zeile nicht mehr hinaus. Aufräum-Zeilen nach einem Stopp sind erlaubt
         let sent = if self.stopped() { self.m.send_line(line) } else { self.m.send_line_unless(line, &|| self.stopped()) };
         let id = match sent {

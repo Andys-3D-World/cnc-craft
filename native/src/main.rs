@@ -1019,6 +1019,7 @@ mod filedlg;
 mod hidden;
 mod jobstale;
 mod jobtools;
+mod framelight;
 mod splitask;
 mod startgate;
 mod steplimit;
@@ -1887,6 +1888,7 @@ impl eframe::App for App {
         self.probe_poll(&ctx);
         self.tc_poll(&ctx);
         self.spindle_poll(&ctx);
+        self.light_poll(&ctx);
         self.ov_poll(&ctx);
         self.sg_tick(&ctx);
         self.sg_frame(&ctx);

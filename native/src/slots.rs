@@ -1161,6 +1161,11 @@ pub(crate) mod tests {
     /// Lange Drücke (press.rs) mit dem ganzen Programm: Maus 1,5 s auf dem Knopf `label`, Zeilen ans Board danach.
     /// `leave`: nach 1,2 s herunter, kurz darauf zurück, immer noch gedrückt
     fn long_press(t: &mut T, b: &Board, label: &str, leave: bool, draw: fn(&mut App, &mut egui::Ui)) -> (Vec<String>, f64) {
+        press_until(t, b, label, leave, draw, &["<0x85>", "M5"])
+    }
+
+    /// … und wann eine der Zeilen `off` zum ersten Mal ankam
+    pub(crate) fn press_until(t: &mut T, b: &Board, label: &str, leave: bool, draw: fn(&mut App, &mut egui::Ui), offs: &[&str]) -> (Vec<String>, f64) {
         use egui::{pos2, vec2, Event, Modifiers, PointerButton, Rect};
         let (before, t0) = (b.lines().len(), Instant::now());
         let (mut at, mut step, mut off) = (None, 0, None);
@@ -1191,6 +1196,7 @@ pub(crate) mod tests {
                 let ctx = ui.ctx().clone();
                 app.machine_poll(&ctx);
                 app.spindle_poll(&ctx);
+                app.light_poll(&ctx);
                 app.holdjog_poll(&ctx);
                 ui.set_width(340.0);
                 draw(app, ui);
@@ -1202,7 +1208,7 @@ pub(crate) mod tests {
                     _ => None,
                 });
             }
-            if off.is_none() && b.lines()[before..].iter().any(|l| l == "<0x85>" || l == "M5") {
+            if off.is_none() && b.lines()[before..].iter().any(|l| offs.contains(&l.as_str())) {
                 off = Some(s);
             }
             assert!(s < 20.0, "{label} {at:?} {:?}", t.app.st.log);
@@ -1211,7 +1217,7 @@ pub(crate) mod tests {
         (b.lines()[before..].to_vec(), off.unwrap_or(f64::NAN))
     }
 
-    fn laser(t: &mut T) {
+    pub(crate) fn laser(t: &mut T) {
         let p = &mut t.app.project;
         p.data.insert("machineMode".into(), "laser".into());
         if let Some(b) = p.data.get_mut("beds").and_then(|b| b.get_mut(0)) {

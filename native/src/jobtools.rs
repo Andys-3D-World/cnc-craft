@@ -8,6 +8,7 @@
 //! Job und (Auftrag hier) im Stand. Der Rahmen schaltet vorher Spindel/Laser aus (M5, bei Umrichter über M8 auch M9),
 //! fährt Zeile für Zeile mit Antwort-Warten im eigenen Faden (probeio.rs `Pio`) – ein Stopp, Reset oder Trennen
 //! beendet ihn (die nächste Zeile geht nicht mehr hinaus). Marlin, Ruida und K40: `frame_seq_other`, ohne M5 wie in der App.
+//! Derselbe Rahmen mit schwachem Laserlicht, solange man den Knopf hält: framelight.rs.
 use crate::jsmath::to_fixed;
 use crate::probeio::{limits_for, LimitHere, Pio, Watch};
 use crate::protos::Conn;
@@ -338,6 +339,34 @@ pub fn frame_seq_other(conn: &Conn, w: &Watch, stopped: &dyn Fn() -> bool, lines
     })
 }
 
+/// Ein geprüfter Rahmen: die Ecken als Zeilen (G0) und was vorher nötig ist
+pub struct Frame {
+    pub pts: Vec<String>,
+    /// erst so hoch (gewölbtes Teil), None = nicht nötig
+    pub lift: Option<f64>,
+    /// Umrichter am Kühlmittel-Ausgang: vor M5 auch M9
+    pub m9: bool,
+    pub(crate) b: Bounds,
+    pub(crate) a_axis: bool,
+    pub(crate) along_y: bool,
+    pub(crate) turn: f64,
+}
+
+impl Frame {
+    pub fn lift_line(&self) -> Option<String> {
+        self.lift.map(|z| format!("G21 G90 G0 Z{}", r2(z)))
+    }
+
+    /// Jede Ecke gegen die Maschinengrenzen, bevor etwas fährt (wie beim Antasten und beim Start): Ok(Hinweise) oder Err(warum nicht)
+    pub fn limits(&self, h: &LimitHere, tx: &Texts) -> Result<Vec<String>, String> {
+        let mut corners = frame_corners(&self.b, self.a_axis, self.along_y, self.turn, h.mpos, h.wpos);
+        if let Some(z) = self.lift {
+            corners.iter_mut().for_each(|c| c[2] = Some(z + h.mpos[2] - h.wpos[2]));
+        }
+        limits_for(&corners, h, tx)
+    }
+}
+
 /// Fenster „Auftrag hier starten“
 pub struct HereWin {
     /// Rahmen um den Auftrag
@@ -359,6 +388,8 @@ pub struct JobToolsUi {
     pub here: Option<HereWin>,
     /// Rahmen oder Nullpunkt-Befehl läuft: Meldungen und (Nullpunkt) Ergebnis
     rx: Option<Receiver<Msg>>,
+    /// Rahmen mit Laserlicht (framelight.rs)
+    pub(crate) light: crate::framelight::LightUi,
 }
 
 enum Msg {
@@ -377,7 +408,7 @@ impl App {
         self.jt.rx.is_some()
     }
 
-    fn jt_can(&self) -> bool {
+    pub(crate) fn jt_can(&self) -> bool {
         self.link.connected() && !self.link.has_job()
     }
 
@@ -395,7 +426,7 @@ impl App {
         }
     }
 
-    fn jt_spawn(&mut self, ctx: &egui::Context, f: impl FnOnce(&Pio) -> Option<bool> + Send + 'static) {
+    pub(crate) fn jt_spawn(&mut self, ctx: &egui::Context, f: impl FnOnce(&Pio) -> Option<bool> + Send + 'static) {
         let Some(m) = self.link.handle() else {
             self.log(self.tx.t("conn.connectFirst"));
             return;
@@ -445,40 +476,66 @@ impl App {
 
     /// ▢ Rahmen abfahren
     pub(crate) fn job_frame(&mut self, ctx: &egui::Context) {
+        let Some(f) = self.frame_ready() else { return };
+        if !self.link.is_grbl() {
+            let pts = f.lift_line().into_iter().chain(f.pts).collect();
+            self.frame_other(ctx, pts);
+            return;
+        }
+        let s = self.link.watch.snap();
+        let here = LimitHere { settings: &self.link.settings, mpos: s.mpos, wpos: s.wpos, home_lost: self.link.home_lost() };
+        if s.reports > 0 {
+            match f.limits(&here, &self.tx) {
+                Ok(warn) => warn.into_iter().for_each(|w| self.log(w)),
+                Err(e) => {
+                    self.log(e);
+                    return;
+                }
+            }
+        }
+        self.jt_spawn(ctx, move |io| {
+            let m9 = f.m9;
+            frame_seq(io, m9, &f.lift_line().into_iter().chain(f.pts).collect::<Vec<_>>());
+            None
+        });
+    }
+
+    /// Darf die Maschine jetzt den Rahmen fahren, und welchen? None = nein, der Grund steht in der Konsole
+    pub(crate) fn frame_ready(&mut self) -> Option<Frame> {
         let mode = self.jt_mode();
         if mode == "lathe" {
             self.log(self.tx.t("lathe.noMove"));
-            return;
+            return None;
         }
         if !self.link.connected() {
             self.log(self.tx.t("conn.connectFirst"));
-            return;
+            return None;
         }
         if !self.jt_can() || self.jt.rx.is_some() {
             self.log(self.tx.t("m.why.job running"));
-            return;
+            return None;
         }
         let (lines, label) = match self.jt_current() {
             Ok(v) => v,
             Err(none) => {
                 self.log(none);
-                return;
+                return None;
             }
         };
         let Some(b) = bounds_of(&lines, true) else {
             self.log(self.tx.t("frame.empty"));
-            return;
+            return None;
         };
         // nie neben einem anderen Ablauf (Antasten, Makro, Werkzeugwechsel, Testschuss) und nur aus dem Stillstand
         if let Some(t) = self.busy_text() {
             self.log(t);
-            return;
+            return None;
         }
         if self.link.is_grbl() {
             let st = self.link.watch.snap().state;
-            if !st.is_empty() && st != "Idle" {
+            if (!st.is_empty() && st != "Idle") || self.link.is_braking() {
                 self.log(self.tx.tv("m.jogNotIdle", &[("s", self.state_text())]));
-                return;
+                return None;
             }
         }
         self.log(self.tx.tv("frame.start", &[("w", r2(b.x1 - b.x0)), ("h", r2(b.y1 - b.y0)), ("label", label)]));
@@ -489,38 +546,12 @@ impl App {
         let a_axis = crate::shapes::truthy(rot.get("on")) && rot["axis"].as_str() == Some("a") && mode != "plasma" && mode != "lathe";
         let along_y = rot["along"].as_str() == Some("y");
         let turn = self.runner.turn;
-        let mut pts = frame_lines(&b, a_axis, along_y, turn);
+        let pts = frame_lines(&b, a_axis, along_y, turn);
         let Ok(lift) = frame_lift(&mode, &lines, self.link.wpos.map(|w| w[2])) else {
             self.log(self.tx.t("frame.failed"));
-            return;
+            return None;
         };
-        if let Some(z) = lift {
-            pts.insert(0, format!("G21 G90 G0 Z{}", r2(z)));
-        }
-        if !self.link.is_grbl() {
-            self.frame_other(ctx, pts);
-            return;
-        }
-        // jede Ecke gegen die Maschinengrenzen, bevor etwas fährt (wie beim Antasten und beim Start)
-        let s = self.link.watch.snap();
-        let here = LimitHere { settings: &self.link.settings, mpos: s.mpos, wpos: s.wpos, home_lost: self.link.home_lost() };
-        if s.reports > 0 {
-            let mut corners = frame_corners(&b, a_axis, along_y, turn, s.mpos, s.wpos);
-            if let Some(z) = lift {
-                corners.iter_mut().for_each(|c| c[2] = Some(z + s.mpos[2] - s.wpos[2]));
-            }
-            match limits_for(&corners, &here, &self.tx) {
-                Ok(warn) => warn.into_iter().for_each(|w| self.log(w)),
-                Err(e) => {
-                    self.log(e);
-                    return;
-                }
-            }
-        }
-        self.jt_spawn(ctx, move |io| {
-            frame_seq(io, m9, &pts);
-            None
-        });
+        Some(Frame { pts, lift, m9, b, a_axis, along_y, turn })
     }
 
     /// Rahmen bei Marlin, Ruida und K40 (im eigenen Faden wie `jt_spawn`)
@@ -705,6 +736,9 @@ impl App {
             if r.on_hover_text(self.tx.t("frame.tip")).clicked() {
                 self.job_frame(&ctx);
             }
+            if proto == "grbl" {
+                self.light_rows(ui);
+            }
         }
         if proto != "ruida" && proto != "k40" {
             self.turn_row(ui, w);
@@ -801,6 +835,41 @@ mod tests {
         assert!(b.log.lock().unwrap().iter().all(|l| l.starts_with('<')), "{:?}", b.log.lock().unwrap());
     }
 
+    /// Stopp gleich nach dem Losfahren: Der letzte Statusbericht sagt noch „Idle“. Trotzdem hält die Maschine an und fährt
+    /// die schon geschickten Ecken nicht mehr ab
+    #[test]
+    fn stop_right_after_the_start_ends_the_frame() {
+        for close in [false, true] {
+            let (b, rd, wr) = Board::start([0.0; 3], [0.0; 3], Box::new(|_| false));
+            let mut link = Link::default();
+            link.attach(rd, wr);
+            let h = link.handle().unwrap();
+            let tx = Texts::new("en");
+            let t0 = Instant::now();
+            while link.state != "Idle" {
+                let _ = h.realtime(RT_STATUS);
+                link.poll(&tx);
+                assert!(t0.elapsed() < Duration::from_secs(3), "no status");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            let io = Pio::new(h, link.watch.clone(), link.stop_counter(), Texts::new("en"), Box::new(|_| {}));
+            let bx = Bounds { x0: 100.0, y0: 0.0, x1: 250.0, y1: 150.0 };
+            assert!(frame_seq(&io, false, &frame_lines(&bx, false, false, 0.0)));
+            // Stopp-Knopf oder Trennen
+            if close {
+                link.close();
+            } else {
+                link.stop().unwrap();
+            }
+            let t0 = Instant::now();
+            while !b.lines().iter().any(|l| l == "<0x18>") {
+                assert!(t0.elapsed() < Duration::from_secs(4), "still driving ({close}): {:?}", b.lines());
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            assert!(b.pos()[0] < 250.0, "{:?}", b.pos());
+        }
+    }
+
     /// Gewölbtes Teil: Der Rahmen hebt den Kopf vorher über die Kuppe, aber nie nach unten und nie bei unbekannter Lage
     #[test]
     fn a_curved_part_lifts_before_the_frame() {
@@ -830,7 +899,7 @@ mod tests {
     fn job_tool_texts_exist_in_every_language() {
         for (lang, _) in LANGS {
             let t = Texts::new(lang);
-            for k in ["rp.positionJob", "frame.btn", "frame.tip", "frame.start", "frame.done", "frame.failed", "frame.empty", "jobhere.title", "jobhere.tip", "jobhere.run", "jobhere.hint", "jobhere.anchor", "jobhere.info", "jobhere.note", "jobhere.noteOther", "jobhere.done", "jobhere.doneOther", "jobhere.failed", "jobhere.grblOnly", "jobhere.noRotary", "two.jobHereBack", "sheet.btn", "sheet.tip"] {
+            for k in ["rp.positionJob", "frame.btn", "frame.tip", "frame.start", "frame.done", "frame.failed", "frame.empty", "frame.light", "frame.lightTip", "frame.lightPower", "frame.lightPowerTip", "frame.lightMode", "frame.lightOn", "frame.lightStop", "lf.safety", "lf.timeout", "jobhere.title", "jobhere.tip", "jobhere.run", "jobhere.hint", "jobhere.anchor", "jobhere.info", "jobhere.note", "jobhere.noteOther", "jobhere.done", "jobhere.doneOther", "jobhere.failed", "jobhere.grblOnly", "jobhere.noRotary", "two.jobHereBack", "sheet.btn", "sheet.tip"] {
                 assert!(t.has(k), "{lang}: {k}");
             }
         }

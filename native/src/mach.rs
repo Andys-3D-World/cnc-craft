@@ -124,6 +124,47 @@ pub fn stop_plan_for(state: &str) -> &'static str {
     }
 }
 
+/// Halt, abbremsen lassen, dann Reset – im eigenen Faden, damit niemand darauf wartet. Eigenes Stück, weil auch ein Wächter
+/// ohne Fenster anhalten können muss (framelight.rs)
+#[derive(Clone)]
+pub struct Brake {
+    m: Machine,
+    state: Arc<Mutex<String>>,
+    braking: Arc<AtomicBool>,
+    stops: Arc<AtomicU64>,
+}
+
+impl Brake {
+    /// `min_ms`: so lange mindestens warten – für eine Fahrt, die noch kein Statusbericht zeigt
+    fn begin(self, min_ms: f64) -> Result<(), String> {
+        if min_ms > 0.0 {
+            self.m.realtime(RT_JOG_CANCEL)?;
+        }
+        self.m.realtime(RT_HOLD)?;
+        self.braking.store(true, Ordering::SeqCst);
+        std::thread::spawn(move || {
+            let t0 = Instant::now();
+            loop {
+                std::thread::sleep(Duration::from_millis(50));
+                let s = self.state.lock().map(|s| s.clone()).unwrap_or_default();
+                let ms = t0.elapsed().as_millis() as f64;
+                if ms >= min_ms && hold_settled(&s, ms, 3000.0) {
+                    break;
+                }
+            }
+            let _ = self.m.realtime(RT_RESET);
+            self.braking.store(false, Ordering::SeqCst);
+        });
+        Ok(())
+    }
+
+    /// Notbremse eines Ablaufs: zählt als Stopp (nichts geht mehr hinaus) und hält an, egal was der letzte Bericht sagt
+    pub fn stop(self) {
+        self.stops.fetch_add(1, Ordering::SeqCst);
+        let _ = self.begin(500.0); // Verbindung weg: nichts mehr anzuhalten
+    }
+}
+
 /// Zeile, die die Maschine fahren lässt (G0/G1/G2/G3 mit Achse, G28/G30): GRBL meldet „Run“ erst mit dem nächsten
 /// Zustandsbericht – bis dahin steht dort noch „Idle“
 pub fn moving_line(line: &str) -> bool {
@@ -487,6 +528,16 @@ impl Link {
         self.stops.clone()
     }
 
+    /// Bremse für einen Ablauf im eigenen Faden (nur GRBL-Familie)
+    pub fn brake(&self) -> Option<Brake> {
+        Some(Brake { m: self.handle()?, state: self.shared_state.clone(), braking: self.braking.clone(), stops: self.stops.clone() })
+    }
+
+    /// Stopp gedrückt, sie bremst noch und der Reset kommt gleich: jetzt nichts Neues losfahren
+    pub fn is_braking(&self) -> bool {
+        self.braking.load(Ordering::SeqCst)
+    }
+
     /// die Verbindung für einen Ablauf im eigenen Faden (probeio.rs); None ohne Verbindung
     pub fn handle(&self) -> Option<Machine> {
         match self.conn.as_ref().filter(|m| m.is_alive()) {
@@ -733,6 +784,8 @@ impl Link {
             // Marlin: der Stopp gilt erst, wenn das Board ihn bestätigt hat (`shut` wartet dann nicht länger)
             "Run" if matches!(c, Conn::Marlin(_)) => STOP_WAIT.as_millis() as u64,
             _ if matches!(c, Conn::Marlin(_)) && self.tool_on.get() => STOP_WAIT.as_millis() as u64,
+            // fährt, auch wenn der letzte Bericht noch „Idle“ sagt
+            _ if matches!(c, Conn::Grbl(_)) && self.stop_plan(&state) == "hold-reset" => 3200,
             // steht, aber Spindel oder Laser läuft noch: ausschalten, nichts bleibt ohne Aufsicht an
             "Idle" if matches!(c, Conn::Grbl(_)) => {
                 let off = off_for_close(self.watch.snap().acc.as_deref(), self.tool_on.get());
@@ -741,7 +794,6 @@ impl Link {
                 }
                 return Duration::from_millis(if off.is_empty() { 0 } else { 300 });
             }
-            "Run" if matches!(c, Conn::Grbl(_)) => 3200,
             "Run" | "Jog" | "Home" | "Hold" => 300,
             _ => return Duration::ZERO,
         };
@@ -1126,6 +1178,13 @@ impl Link {
         self.read = None;
     }
 
+    /// `stop_plan_now` mit der letzten Fahrzeile, von Hand (`send`) oder aus einem Ablauf (`Pio`)
+    fn stop_plan(&self, state: &str) -> &'static str {
+        let sent = self.moved_at.get().max(self.watch.moved());
+        let report = sent.map(|t| self.last_status.and_then(|s| s.checked_duration_since(t)).map(|d| d.as_secs_f64() * 1000.0));
+        stop_plan_now(state, sent.map(|t| t.elapsed().as_secs_f64() * 1000.0), report.flatten())
+    }
+
     /// Stopp: tut immer etwas, was zum Zustand passt
     pub fn stop(&self) -> Result<(), String> {
         self.note_stop();
@@ -1173,34 +1232,14 @@ impl Link {
             });
             return Ok(());
         }
-        let sent = self.moved_at.get();
-        let report = sent.map(|t| self.last_status.and_then(|s| s.checked_duration_since(t)).map(|d| d.as_secs_f64() * 1000.0));
-        let plan = stop_plan_now(&state, sent.map(|t| t.elapsed().as_secs_f64() * 1000.0), report.flatten());
+        let plan = self.stop_plan(&state);
         // eben geschickte Fahrt, Bericht steht noch auf „Idle“: erst einen frischen Bericht abwarten (Halt, dann Reset)
         let min_ms = if plan == "hold-reset" && stop_plan_for(&state) == "none" { 500.0 } else { 0.0 };
         match plan {
-            "hold-reset" => {
-                if min_ms > 0.0 {
-                    m.realtime(RT_JOG_CANCEL)?;
-                }
-                m.realtime(RT_HOLD)?;
-                let (m2, st, braking) = (m.clone(), self.shared_state.clone(), self.braking.clone());
-                braking.store(true, Ordering::SeqCst);
-                std::thread::spawn(move || {
-                    let t0 = Instant::now();
-                    loop {
-                        std::thread::sleep(Duration::from_millis(50));
-                        let s = st.lock().map(|s| s.clone()).unwrap_or_default();
-                        let ms = t0.elapsed().as_millis() as f64;
-                        if ms >= min_ms && hold_settled(&s, ms, 3000.0) {
-                            break;
-                        }
-                    }
-                    let _ = m2.realtime(RT_RESET);
-                    braking.store(false, Ordering::SeqCst);
-                });
-                Ok(())
-            }
+            "hold-reset" => match self.brake() {
+                Some(b) => b.begin(min_ms),
+                None => m.realtime(RT_HOLD),
+            },
             "reset" => m.realtime(RT_RESET),
             "jog-cancel" => m.realtime(RT_JOG_CANCEL),
             // Leerlauf, Alarm, unbekannt: Jog-Abbruch schadet nie und hält eine Fahrt an, die noch nicht gemeldet ist

@@ -324,7 +324,7 @@ impl App {
         sp.pilot = st.get(KEY_PILOT).filter(|s| !s.is_empty()).unwrap_or_else(|| "0.5".into());
     }
 
-    fn sp_save(&mut self, key: &str, v: String) {
+    pub(crate) fn sp_save(&mut self, key: &str, v: String) {
         if let Err(e) = store(key, v) {
             self.log(self.tx.tv("nat.errSave", &[("e", e)]));
         }
