@@ -1066,7 +1066,8 @@ pub fn generate(job: &Job, data: &[u8]) -> Result<Output, String> {
 
         // ---- BILDER (zuerst gravieren, dann schneiden) ----
         for im in &layer.images {
-            let (rows_g, rows) = image_rows(im, data, s_line, scan_mm)?;
+            // auf einer Ebene „Füllen + Linie“ ist ein Bild eine Fläche: ihre Leistung, so wie ihr Vorschub unten
+            let (rows_g, rows) = image_rows(im, data, fill_s, scan_mm)?;
             if rows == 0 {
                 continue;
             }
@@ -1561,8 +1562,10 @@ mod tests {
             let out = generate(&job, &data).unwrap_or_else(|e| panic!("{name}: {e}"));
             let want: Vec<&str> = c["gcode"].as_str().unwrap().split('\n').collect();
             let got: Vec<&str> = out.gcode.split('\n').collect();
+            // the old program burnt a picture on a "fill + line" layer with the power of the cut (90 %) at the speed of the fill
+            let both = name.starts_with("image on a fill + line layer: own feed");
             for (k, (a, b)) in got.iter().zip(&want).enumerate() {
-                assert!(a == b, "{name}: line {}\n  Rust:        {a}\n  laserCam.ts: {b}", k + 1);
+                assert!(a == b || (both && a.contains("S250") && **a == b.replace("S900", "S250")), "{name}: line {}\n  Rust:        {a}\n  laserCam.ts: {b}", k + 1);
             }
             assert_eq!(got.len(), want.len(), "{name}: number of lines");
             let texts: Vec<&str> = out.warnings.iter().map(|w| w.text.as_str()).collect();
@@ -1573,5 +1576,20 @@ mod tests {
         }
         assert!(images >= 10, "only {images} images in the cases");
         println!("{} cases, {lines} G-code lines and {warnings} warnings the same as laserCam.ts ({images} engraved images)", cases.len());
+    }
+
+    /// A picture on a layer "fill + line" is an area: power and speed of the fill, not the power of the cut
+    #[test]
+    fn a_picture_on_fill_and_line_burns_with_the_fill_power() {
+        let mut job = serde_json::json!({ "version": JOB_VERSION, "sMax": 1000, "dynamic": false, "texts": {}, "layers": [{ "head": "(L)", "name": "L", "hasFill": true, "hasLine": true,
+            "both": true, "power": 90, "speed": 300, "fillPower": 20, "fillSpeed": 3000, "passes": 1, "interval": 0.1, "ca": 1, "sa": 0, "ca90": 0, "sa90": 1, "closed": [], "paths": [],
+            "images": [{ "comment": "(P)", "o": [0.0, 0.0], "ex": [4.0, 0.0], "ey": [0.0, 1.0], "overscan": 0.0, "minPower": 0.0, "gray": false, "gw": 4, "gh": 1, "offset": 0 }] }] });
+        let make = |job: &serde_json::Value| generate(&serde_json::from_value(job.clone()).unwrap(), &[1u8, 1, 1, 1]).unwrap().gcode;
+        let g = make(&job);
+        assert!(g.contains("F3000") && g.contains("G1 X4 S200"), "{g}");
+        assert!(!g.contains("S900"), "{g}");
+        job["layers"][0]["both"] = serde_json::json!(false);
+        job["layers"][0]["hasFill"] = serde_json::json!(false);
+        assert!(make(&job).contains("S900"));
     }
 }

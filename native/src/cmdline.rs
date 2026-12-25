@@ -324,7 +324,7 @@ impl App {
             Mode::Corner => {
                 // Werkzeug „Ecke“ wartet nur auf Klicks: ein Befehlswort startet gleich den nächsten Befehl
                 if let Some(cmd) = inputs::parse_command(v) {
-                    if !inputs::typed_len(v, false).is_finite() {
+                    if !inputs::typed_len(v, crate::unitfld::inch()).is_finite() {
                         self.start_command(cmd);
                         self.cl_refresh();
                         return;
@@ -503,7 +503,7 @@ impl App {
     /// Getippter Wert in Kreis/Verschieben/Kopieren/Drehen/Skalieren; false = nicht lesbar
     fn mode_value(&mut self, v: &str) -> bool {
         if self.a2.cl.mode == Mode::Corner {
-            let r = inputs::typed_len(v, false);
+            let r = inputs::typed_len(v, crate::unitfld::inch());
             if !(r > 0.0) {
                 return false;
             }
@@ -526,7 +526,7 @@ impl App {
                 self.do_scale(base, f);
                 return true;
             }
-            let len = inputs::typed_len(v, false);
+            let len = inputs::typed_len(v, crate::unitfld::inch());
             if step == Step::Ref1 && len > 0.0 {
                 self.a2.cl.mode = Mode::Scale { base: Some(base), step: Step::New, ref_a, ref_len: len * MM };
                 return true;
@@ -545,8 +545,8 @@ impl App {
             let t = v.trim();
             let dia = t.chars().next().filter(|ch| matches!(ch.to_ascii_lowercase(), 'd' | 'ø' | '⌀'));
             let r = match dia {
-                Some(ch) => inputs::typed_len(t[ch.len_utf8()..].trim_start(), false) / 2.0,
-                None => inputs::typed_len(v, false),
+                Some(ch) => inputs::typed_len(t[ch.len_utf8()..].trim_start(), crate::unitfld::inch()) / 2.0,
+                None => inputs::typed_len(v, crate::unitfld::inch()),
             };
             if r.is_finite() && !v.contains([',', ';', '<', '@']) {
                 if r <= 0.0 {

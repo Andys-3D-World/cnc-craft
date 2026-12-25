@@ -49,6 +49,13 @@ fn act(a: Act) {
 /// Pause oder Stopp an eine Maschine, egal welche Steuerung
 pub(crate) fn act_on(a: Act, id: &str, c: &Conn) {
     match (a, c) {
+        // ohne Auftrag (Rahmen, zum Nullpunkt, von Hand): „Pause“ hält auch das an, wie der Knopf im Fenster. Nur, wenn
+        // wirklich etwas fährt – der Knopf gilt für ALLE Maschinen, und eine ruhende ginge sonst grundlos in „Hold“
+        (Act::Pause, Conn::Grbl(m)) if !m.has_job() => {
+            if m.moving() {
+                let _ = m.realtime(crate::machine::RT_HOLD);
+            }
+        }
         (Act::Pause, c) => {
             let _ = c.ctl().pause_job();
         }

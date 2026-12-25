@@ -42,6 +42,10 @@ pub fn font_dirs() -> Vec<PathBuf> {
     } else {
         v.push("/usr/share/fonts".into());
         v.push("/usr/local/share/fonts".into());
+        // im Flatpak: die Schriften des Systems und des Benutzers liegen hier
+        v.push("/run/host/fonts".into());
+        v.push("/run/host/local-fonts".into());
+        v.push("/run/host/user-fonts".into());
         if let Some(h) = &home {
             v.push(h.join(".local/share/fonts"));
             v.push(h.join(".fonts"));

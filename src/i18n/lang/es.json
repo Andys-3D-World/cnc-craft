@@ -13850,5 +13850,15 @@
   "hb.animals.title": "Animales encajables",
   "hb.animals.body": "{{anm.desc}}\n\n![animals]\n\n## Paso a paso\n1. Elige un animal. Cada uno trae un tamaño adecuado.\n2. Ajusta [[anm.size]], [[anm.n]] y [[anm.young]].\n3. Si quieres, escribe un nombre.\n4. {{gen.fitHint}}\n5. {{anm.build}} Con el T. rex, encaja primero los dos travesaños en las patas y luego pon el cuerpo encima.\n\n## Bueno saberlo\n- {{anm.detailHint}}\n- Todos los animales están calculados para que su centro de gravedad quede entre los pies.\n- Si una pieza queda floja, ayuda una gota de cola de madera en la ranura.\n- {{anm.safe}}\n\n> El generador aún no se ha probado en una máquina. Corta primero una muestra pequeña.",
   "anm.info": "{n} piezas. El animal grande mide {w} mm de largo, {d} mm de ancho y {h} mm de alto.",
-  "anm.build.legs": "Montaje sin cola: encaja el cuerpo desde arriba en las patas."
+  "anm.build.legs": "Montaje sin cola: encaja el cuerpo desde arriba en las patas.",
+  "gcw.tabsNoPlace": "Forma {n}: {k} pestañas de sujeción colocadas a mano no encontraron sitio en la trayectoria de la fresa y faltan. Colóquelas de nuevo.",
+  "deco.changed": "El dibujo ha cambiado desde que se abrió la ventana. No se aplicó nada: seleccione las formas y abra la ventana de nuevo.",
+  "res.pl.noPierce": "⚠ Este programa solo enciende en el borde de la chapa. No conoce la altura ni el tiempo para perforar en medio de la chapa: la antorcha perforaría a la altura de corte, lo que puede dañar la boquilla. Es mejor empezar de nuevo en el borde o en un corte existente.",
+  "ptab.taken": "[Proyecto] {name} está abierto en otra pestaña. No se guardó nada: use otro nombre o cierre antes esa pestaña.",
+  "dxf.hidden": "No se ha importado porque el propio archivo no lo muestra (capa desactivada o congelada, presentación, oculto): {list}. Si lo necesita, hágalo visible en su programa CAD y guarde de nuevo.",
+  "dxf.hiddenAll": "Todo el contenido del DXF está oculto ({list}). Aun así se ha importado todo: compruebe qué necesita realmente.",
+  "dxf.hiddenPaper": "presentación (espacio papel)",
+  "dxf.hiddenSingle": "oculto individualmente",
+  "pdf.missing": "No se han podido leer {n} grupo(s) del PDF: faltan partes del dibujo. Desagrupe y acople la transparencia en su programa gráfico y guarde de nuevo.",
+  "pdf.offPage": "{n} dibujo(s) del PDF no están en ninguna página (por ejemplo, capas ocultas) y se han omitido. Si los necesita, hágalos visibles en su programa gráfico y guarde de nuevo."
 }

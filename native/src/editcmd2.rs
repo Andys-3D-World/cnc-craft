@@ -53,6 +53,9 @@ pub fn heal_scope(shapes: &[Value], sel: &Sel) -> (Vec<usize>, bool) {
     (from.into_iter().filter(|&i| healable(&shapes[i])).collect(), !sel.is_empty())
 }
 
+/// Angaben, die an der Linie einer Form hängen und mit einer neuen Linie nicht mehr stimmen
+const OLD_LINE: [&str; 11] = ["bez", "warp", "textData", "textPath", "gcons", "cons", "feat3d", "tabPts", "cutStart", "cutDir", "arr"];
+
 /// replaceWithJoined (offsetModes.ts): je Kette ein geschlossener Linienzug „außen“ mit den Einstellungen der ersten Form,
 /// an der Stelle der ersten weggefallenen Form. Gibt die neuen Formen
 pub(crate) fn replace_with_joined(shapes: &mut Vec<Value>, seed: &mut u64, joined: &[(Vec<Pt>, Vec<Value>)]) -> Vec<Value> {
@@ -63,6 +66,13 @@ pub(crate) fn replace_with_joined(shapes: &mut Vec<Value>, seed: &mut u64, joine
             let mut extra = from[0].as_object().cloned().unwrap_or_default();
             for k in ["id", "type", "points", "closed", "x", "y", "w", "h", "midX", "midY", "rotation"] {
                 extra.shift_remove(k);
+            }
+            // was nur zur alten Linie passte: Kurven-Knoten, Verbiegen, Text, Bemaßungen, 3D-Schritte, Stege auf ihr
+            for k in OLD_LINE {
+                extra.shift_remove(k);
+            }
+            if extra.get("tabMode").and_then(Value::as_str) == Some("manual") {
+                extra.insert("tabMode".into(), "auto".into());
             }
             create_polyline(seed, pts, true, "outside", extra)
         })
@@ -321,10 +331,7 @@ pub fn tp_from_selection(shapes: &[Value], sel: &Sel) -> Result<TpInit, Msg> {
 pub fn tp_from_members(shapes: &[Value], i: usize) -> Option<TpInit> {
     let s = shapes.get(i)?;
     let gid = s.get("groupId").and_then(|g| g.as_str()).filter(|g| !g.is_empty());
-    let members: Vec<&Value> = match gid {
-        Some(g) => shapes.iter().filter(|x| x.get("groupId").and_then(|v| v.as_str()) == Some(g)).collect(),
-        None => vec![s],
-    };
+    let members = crate::textwin::text_members(shapes, s, gid);
     let carrier = members.iter().find(|m| truthy(m.get("textPath")))?;
     let initial = merged(&text_defaults(), carrier.get("textData"));
     let data = carrier["textPath"].clone();
@@ -513,6 +520,7 @@ pub fn tp_apply(shapes: &mut Vec<Value>, sel: &mut Sel, seed: &mut u64, init: &T
     if let Some(o) = made[0].as_object_mut() {
         o.insert("textPath".into(), d);
     }
+    crate::textwin::back_in_group(shapes, &|s| init.old.contains(&s["id"]), &mut made);
     let mut gone: Vec<Value> = init.old.clone();
     if let (Some(c), true) = (&init.curve, f.del) {
         gone.push(c.clone());
@@ -636,10 +644,9 @@ pub fn tiles(shapes: &mut Vec<Value>, sel: &mut Sel, seed: &mut u64, o: &TileOpt
             }
         }
     }
-    // die Auswahl samt ihren Gruppen fällt weg
-    let groups: Vec<Value> = list.iter().filter(|s| truthy(s.get("groupId"))).map(|s| s["groupId"].clone()).collect();
+    // die Auswahl fällt weg (nicht der Rest ihrer Gruppe: der liegt in keiner Kachel und wäre verloren)
     let ids: Vec<Value> = list.iter().map(|s| s["id"].clone()).collect();
-    shapes.retain(|s| !(ids.contains(&s["id"]) || (truthy(s.get("groupId")) && groups.contains(&s["groupId"]))));
+    shapes.retain(|s| !ids.contains(&s["id"]));
     sel.clear();
     let used = tl.len();
     if o.beds && used > 1 {

@@ -417,6 +417,12 @@ pub fn unfold(p: &[V3], t: &[[usize; 3]]) -> Unfold {
 
 /// Laschen für alle aufgeschnittenen Kanten suchen: je Kante (Netz, Lasche, Fuß von, Fuß bis) oder None
 fn place_tabs(u: &Unfold, t: &[[usize; 3]], tab_h: f64) -> Vec<Option<(usize, Vec<P2>, P2, P2)>> {
+    place_tabs_up_to(u, t, tab_h, usize::MAX).unwrap_or_default()
+}
+/// wie `place_tabs`; None, sobald mehr als `most` Kanten ohne Lasche bleiben (merge_small probiert das sehr oft)
+#[allow(clippy::type_complexity)]
+fn place_tabs_up_to(u: &Unfold, t: &[[usize; 3]], tab_h: f64, most: usize) -> Option<Vec<Option<(usize, Vec<P2>, P2, P2)>>> {
+    let mut miss = 0;
     let pos = |tri: usize, v: usize| u.flat[tri][t[tri].iter().position(|x| *x == v).unwrap_or(0)];
     let third = |tri: usize, a: usize, b: usize| u.flat[tri][t[tri].iter().position(|x| *x != a && *x != b).unwrap_or(0)];
     let mut members: Vec<Vec<usize>> = vec![vec![]; u.nets];
@@ -424,6 +430,9 @@ fn place_tabs(u: &Unfold, t: &[[usize; 3]], tab_h: f64) -> Vec<Option<(usize, Ve
         members[*n].push(i);
     }
     let boxes: Vec<[f64; 4]> = u.flat.iter().map(|f| bbox(f)).collect();
+    // je Netz nach dem linken Rand geordnet: nur Flächen, deren Breite bis zur Lasche reicht, werden verglichen
+    members.iter_mut().for_each(|l| l.sort_by(|a, b| boxes[*a][0].total_cmp(&boxes[*b][0])));
+    let widest: Vec<f64> = members.iter().map(|l| l.iter().map(|i| boxes[*i][2] - boxes[*i][0]).fold(0.0, f64::max)).collect();
     let mut tabs: Vec<Vec<(Vec<P2>, [f64; 4])>> = vec![vec![]; u.nets];
     let mut out = vec![];
     for &(x, y, a, b) in &u.cuts {
@@ -438,7 +447,8 @@ fn place_tabs(u: &Unfold, t: &[[usize; 3]], tab_h: f64) -> Vec<Option<(usize, Ve
                 let (pa, pb) = (at(t0), at(t1));
                 let tab = tab_at(pa, pb, third(tri, a, b), tab_h * f);
                 let tb = bbox(&tab);
-                let hits = members[n].iter().any(|i| *i != tri && boxes_meet(&boxes[*i], &tb) && overlap(&u.flat[*i], &tab)) || tabs[n].iter().any(|(q, qb)| boxes_meet(qb, &tb) && overlap(q, &tab));
+                let near = &members[n][members[n].partition_point(|i| boxes[*i][0] < tb[0] - widest[n] - 1e-6)..];
+                let hits = near.iter().take_while(|i| boxes[**i][0] <= tb[2]).any(|i| *i != tri && boxes_meet(&boxes[*i], &tb) && overlap(&u.flat[*i], &tab)) || tabs[n].iter().any(|(q, qb)| boxes_meet(qb, &tb) && overlap(q, &tab));
                 if !hits {
                     tabs[n].push((tab.clone(), tb));
                     found = Some((n, tab, pa, pb));
@@ -446,9 +456,13 @@ fn place_tabs(u: &Unfold, t: &[[usize; 3]], tab_h: f64) -> Vec<Option<(usize, Ve
                 }
             }
         }
+        miss += found.is_none() as usize;
+        if miss > most {
+            return None;
+        }
         out.push(found);
     }
-    out
+    Some(out)
 }
 
 /// Kante x–y liegt im selben Netz in einer zu engen Kerbe: das kleinere Teilstück, das nur eine der beiden Seiten
@@ -584,12 +598,10 @@ fn merge_small(u: &mut Unfold, t: &[[usize; 3]], tab_h: f64, placed: &mut Vec<Op
             v.folds.push(c);
             v.folds.sort_unstable();
             compact(&mut v);
-            let pl = place_tabs(&v, t, tab_h);
-            let m = missing(&pl);
-            if m <= miss {
+            if let Some(pl) = place_tabs_up_to(&v, t, tab_h, miss) {
+                miss = missing(&pl);
                 *u = v;
                 *placed = pl;
-                miss = m;
                 done = true;
                 break;
             }

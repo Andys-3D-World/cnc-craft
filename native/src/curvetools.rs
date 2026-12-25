@@ -67,7 +67,7 @@ pub fn trim_target(s: &Value) -> Option<trim::Path> {
 pub fn trim_cutters(list: &[Value], at: usize, sel: &BTreeSet<usize>) -> Vec<trim::Path> {
     let mut out = Vec::new();
     for (i, s) in list.iter().enumerate() {
-        if i == at || (!sel.is_empty() && !sel.contains(&i)) || crate::drawlayers::hidden(s) {
+        if i == at || (!sel.is_empty() && !sel.contains(&i)) || crate::project::not_shown(s) {
             continue;
         }
         for p in shapes::shape_to_paths(s) {

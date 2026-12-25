@@ -298,9 +298,11 @@ pub fn labels(tx: &Texts, o: &Opts, fx: &Value) -> Vec<String> {
 fn parts_of(r: &Value) -> Vec<Value> {
     r["parts"].as_array().cloned().unwrap_or_default()
 }
-/// „Aufs Bett“ geht nur mit einer Fläche im ersten Teil
+/// „Aufs Bett“ geht nur, wenn jedes Teil ein Stück ist: Eine Bohrung größer als das kleine Rad lässt von ihm nichts oder nur
+/// lose Zähne übrig
 pub fn ok_of(r: &Value) -> bool {
-    parts_of(r).first().and_then(|p| p["area"].as_array()).is_some_and(|a| !a.is_empty())
+    let p = parts_of(r);
+    !p.is_empty() && p.iter().all(|p| p["area"].as_array().is_some_and(|a| a.len() == 1))
 }
 /// Umriss-Box der Außenringe (+ Verschiebung)
 fn bbox(m: &Value, at: [f64; 2]) -> [f64; 4] {
@@ -842,5 +844,21 @@ mod tests {
         }
         assert!(((x0 + x1) / 2.0 - 300.0).abs() < 0.5, "{x0} {x1}");
         assert!(((y0 + y1) / 2.0 - 200.0).abs() < 1.0, "{y0} {y1}");
+    }
+
+    /// A bore bigger than the small wheel leaves nothing of it: the pair does not go on the bed, and the window says why
+    #[test]
+    fn a_bore_bigger_than_the_small_wheel_is_noticed() {
+        let tx = Texts::new("en");
+        let look = |bore_d: f64| {
+            let o = clamp(&Opts { teeth: 60.0, teeth2: 8.0, pair: true, bore_d, ..defaults() });
+            let r = build(&o).unwrap();
+            let warn = notes(&tx, &o, &r, &Ctx { mill: false, tool: None, mode: "laser".into() }).1;
+            (ok_of(&r), warn.contains(&tx.tv("gear.warnBore", &[])))
+        };
+        // module 2, 8 teeth: root circle 11 mm
+        assert_eq!(look(4.0), (true, false));
+        assert_eq!(look(14.0), (false, true), "eight loose teeth");
+        assert_eq!(look(25.0), (false, true), "nothing left");
     }
 }

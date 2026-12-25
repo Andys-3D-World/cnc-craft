@@ -53,6 +53,32 @@ fn keep_list(s: &mut Value, key: &str, f: impl Fn(&Value) -> Option<Value>) {
     }
 }
 
+/// Inseln einer Tasche (`islandFor`: Kennung oder Liste) auf die neuen Kennungen. None = keine davon ist dabei
+pub fn island_of(v: &Value, map: &HashMap<String, String>) -> Option<Value> {
+    match v {
+        Value::Array(a) => Some(a.iter().filter_map(|v| map.get(v.as_str()?)).map(|n| json!(n)).collect::<Vec<_>>()).filter(|l| !l.is_empty()).map(Value::Array),
+        v => v.as_str().and_then(|v| map.get(v)).map(|n| json!(n)),
+    }
+}
+
+/// Kopien im selben Bett: Bezüge auf mitkopierte Formen zeigen auf deren Kopie. Der Abstand zu einer Form, die nicht
+/// mitkopiert wurde, bleibt; eine Skizzen-Bedingung mit ihr nicht (sie würde an Kopie und Vorlage zugleich ziehen)
+pub fn point_to_copies(s: &mut Value, map: &HashMap<String, String>) {
+    if let Some(v) = s.get("islandFor").cloned() {
+        if let Some(n) = island_of(&v, map) {
+            s["islandFor"] = n;
+        }
+    }
+    keep_list(s, "cons", |n| {
+        let mut n = n.clone();
+        if let Some(to) = map.get(text(&n, "ref")) {
+            n["ref"] = json!(to);
+        }
+        Some(n)
+    });
+    keep_list(s, "gcons", |n| n.get("ns")?.as_object()?.keys().all(|k| map.contains_key(k)).then(|| rename_con(n, map)));
+}
+
 /// Kopien mit eigenen Kennungen; Bezüge untereinander bleiben, Bezüge nach außen fallen weg
 pub fn fresh(list: &[Value], seed: &mut u64) -> Vec<Value> {
     let map: HashMap<String, String> = list.iter().filter_map(|s| s.get("id")?.as_str()).map(|id| (id.to_string(), crate::edit::new_id(seed))).collect();
@@ -91,11 +117,7 @@ pub fn fresh(list: &[Value], seed: &mut u64) -> Vec<Value> {
                 }
                 None => {}
             }
-            let island = match s.get("islandFor") {
-                Some(Value::Array(a)) => Some(a.iter().filter_map(|v| map.get(v.as_str()?)).map(|n| json!(n)).collect::<Vec<_>>()).filter(|l| !l.is_empty()).map(Value::Array),
-                Some(v) => v.as_str().and_then(|v| map.get(v)).map(|n| json!(n)),
-                None => None,
-            };
+            let island = s.get("islandFor").and_then(|v| island_of(v, &map));
             match island {
                 Some(v) => drop(o.insert("islandFor".into(), v)),
                 None => drop(o.shift_remove("islandFor")),

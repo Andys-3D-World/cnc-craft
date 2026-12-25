@@ -54,6 +54,25 @@ pub struct Parsed {
     pub units: f64,
     pub counts: Vec<(String, usize)>,
     pub skipped: Vec<(String, usize)>,
+    /// was die Datei selbst nicht zeigt und darum hier fehlt (oder mitkommt, weil sonst nichts übrig bliebe: `all`)
+    #[serde(skip_serializing_if = "Hidden::is_empty")]
+    pub hidden: Hidden,
+}
+#[derive(Serialize, Clone, Debug, Default, PartialEq)]
+pub struct Hidden {
+    /// ausgeschaltete und gefrorene Ebenen mit der Anzahl ihrer Teile
+    pub layers: Vec<(String, usize)>,
+    /// Teile auf dem Papier-Blatt (Layout)
+    pub paper: usize,
+    /// einzeln ausgeblendete Teile
+    pub single: usize,
+    /// es wäre nichts übrig geblieben: alles ist trotzdem übernommen
+    pub all: bool,
+}
+impl Hidden {
+    pub fn is_empty(&self) -> bool {
+        self.layers.is_empty() && self.paper + self.single == 0
+    }
 }
 
 type Pair = (f64, String);
@@ -174,7 +193,7 @@ fn ellipse_points(cx: f64, cy: f64, mvx: f64, mvy: f64, ratio: f64, t0: f64, t1:
     let b = a * ratio;
     let rot = jsmath::atan2(mvy, mvx);
     let sweep = t1 - t0;
-    let n = arc_segments(mx(a, b), sweep, tol);
+    let n = arc_segments(mx(a, b.abs()), sweep, tol);
     if n.is_nan() {
         return vec![];
     }
@@ -317,8 +336,22 @@ struct InBlock {
 /// Eine kaputte Anzahl (4 Milliarden Spalten) hielte das Programm sonst für immer an
 const MAX_PARTS: usize = 3_000_000;
 
+/// Arten, aus denen `entity` etwas macht
+const DRAWN: [&str; 14] = ["LINE", "CIRCLE", "ARC", "ELLIPSE", "LWPOLYLINE", "POLYLINE", "SPLINE", "SOLID", "TRACE", "3DFACE", "INSERT", "TEXT", "MTEXT", "ATTRIB"];
+
+/// Ebene laut Tabelle: ausgeschaltet (Farbe negativ) oder gefroren (70, Bit 1)
+#[derive(Clone, Copy, PartialEq)]
+enum Shut {
+    Off,
+    Frozen,
+}
+
 struct Ctx<'a> {
     blocks: &'a HashMap<String, Block>,
+    /// Name klein → ausgeschaltet oder gefroren; leer = alles zeigen
+    shut: &'a HashMap<String, Shut>,
+    /// Papier-Blatt und ausgeblendete Teile weglassen
+    filter: bool,
     /// Teile und Block-Kopien bisher (Grenze `MAX_PARTS`)
     parts: usize,
     res: Parsed,
@@ -336,7 +369,6 @@ impl Ctx<'_> {
             return Ok(());
         }
         for e in list {
-            bump(&mut self.res.counts, &e.kind);
             let handle = get_str(&e.pairs, 5.0).unwrap_or_default();
             let own = get_str(&e.pairs, 8.0).unwrap_or_default();
             // Ebene „0“ im Block heißt: Ebene der Einfügung
@@ -344,6 +376,10 @@ impl Ctx<'_> {
                 Some(b) if own == "0" || own.is_empty() => b.layer.clone(),
                 _ => own,
             };
+            if self.filter && self.hides(e, &layer) {
+                continue;
+            }
+            bump(&mut self.res.counts, &e.kind);
             let key = if !handle.is_empty() && in_block.is_none_or(|b| !b.key.is_empty()) {
                 in_block.map_or(String::new(), |b| b.key.clone() + "/") + &handle
             } else {
@@ -357,6 +393,29 @@ impl Ctx<'_> {
         Ok(())
     }
 
+    /// Zeigt die Datei dieses Teil nicht? Dann zählen, warum
+    fn hides(&mut self, e: &Entity, layer: &str) -> bool {
+        // was hier ohnehin nicht gelesen wird (VIEWPORT, DIMENSION …), steht wie bisher bei „nicht übernommen“
+        if !DRAWN.contains(&e.kind.as_str()) {
+            return false;
+        }
+        let on = |code: f64, bit: i32| to_int32(get_num(&e.pairs, code, 0.0)) & bit != 0;
+        // ATTRIB: 70 Bit 1 = unsichtbares Attribut
+        if on(60.0, 1) || (e.kind == "ATTRIB" && on(70.0, 1)) {
+            self.res.hidden.single += 1;
+        } else if on(67.0, 1) {
+            self.res.hidden.paper += 1;
+        } else {
+            match self.shut.get(&layer.to_lowercase()) {
+                None => return false,
+                // Einfügung auf ausgeschalteter Ebene: Nur was im Block auf Ebene „0“ liegt, ist aus; gefroren ist der ganze Block
+                Some(Shut::Off) if e.kind == "INSERT" => return false,
+                Some(_) => bump(&mut self.res.hidden.layers, layer),
+            }
+        }
+        true
+    }
+
     fn add_path(&mut self, pts: Vec<Pt>, closed: bool, m: &Mat) {
         if pts.len() < 2 {
             return;
@@ -367,8 +426,15 @@ impl Ctx<'_> {
 
     fn entity(&mut self, e: &Entity, m0: &Mat, depth: u32) -> Result<bool, String> {
         let p = &e.pairs;
-        // Objekt-Koordinatensystem: Extrusion Z = -1 bedeutet gespiegelt
-        let flipped = get_num(p, 230.0, 1.0) < 0.0;
+        // Extrusion Z = -1 bedeutet gespiegelt – aber nur bei Teilen im Objekt-Koordinatensystem. LINE, ELLIPSE, SPLINE, 3DFACE,
+        // MTEXT und räumliche POLYLINE stehen immer in Welt-Koordinaten
+        let down = get_num(p, 230.0, 1.0) < 0.0;
+        let own_axes = match e.kind.as_str() {
+            "CIRCLE" | "ARC" | "LWPOLYLINE" | "SOLID" | "TRACE" | "TEXT" | "ATTRIB" | "INSERT" => true,
+            "POLYLINE" => to_int32(get_num(p, 70.0, 0.0)) & 8 == 0,
+            _ => false,
+        };
+        let flipped = down && own_axes;
         let m = if flipped { mat_mul(m0, &scale(-1.0, 1.0)) } else { *m0 };
         let tol = CURVE_TOL / scale_factor(&m);
         let g = |c: f64| get_num(p, c, 0.0);
@@ -400,7 +466,8 @@ impl Ctx<'_> {
                 let t0 = get_num(p, 41.0, 0.0);
                 let t1 = end_after(t0, get_num(p, 42.0, PI * 2.0));
                 let full = (t1 - t0 - PI * 2.0).abs() < 1e-6;
-                let mut pts = ellipse_points(cx, cy, mvx, mvy, ratio, t0, t1, tol);
+                // kleine Achse = Normale × große Achse: Zeigt die Normale nach unten, läuft der Winkel andersherum
+                let mut pts = ellipse_points(cx, cy, mvx, mvy, if down { -ratio } else { ratio }, t0, t1, tol);
                 if full {
                     pts.pop();
                 }
@@ -671,6 +738,7 @@ pub fn parse_dxf(text: &str) -> Result<Parsed, String> {
     let mut units = 0.0;
     let mut blocks: HashMap<String, Block> = HashMap::new();
     let mut entities: Vec<Entity> = Vec::new();
+    let mut shut: HashMap<String, Shut> = HashMap::new();
     let mut section = String::new();
     let mut current: Option<(String, Block)> = None;
     let mut i = 0;
@@ -695,6 +763,15 @@ pub fn parse_dxf(text: &str) -> Result<Parsed, String> {
                 }
             }
             i += 1;
+            continue;
+        }
+        if section == "TABLES" && code == 0.0 && val == "LAYER" {
+            let (lp, next) = read_entity(&pairs, i);
+            let state = if to_int32(get_num(&lp, 70.0, 0.0)) & 1 != 0 { Some(Shut::Frozen) } else { (get_num(&lp, 62.0, 7.0) < 0.0).then_some(Shut::Off) };
+            if let (Some(name), Some(s)) = (get_str(&lp, 2.0), state) {
+                shut.insert(name.to_lowercase(), s);
+            }
+            i = next;
             continue;
         }
         if (section == "ENTITIES" || section == "BLOCKS") && code == 0.0 {
@@ -746,8 +823,16 @@ pub fn parse_dxf(text: &str) -> Result<Parsed, String> {
         i += 1;
     }
     let to_mm = units_to_mm(units);
-    let mut ctx = Ctx { blocks: &blocks, parts: 0, res, origin: Origin::default() };
+    let mut ctx = Ctx { blocks: &blocks, shut: &shut, filter: true, parts: 0, res, origin: Origin::default() };
     ctx.emit(&entities, &scale(to_mm, to_mm), 0, None)?;
+    let nothing = |r: &Parsed| r.paths.is_empty() && r.circles.is_empty() && r.texts.is_empty();
+    if nothing(&ctx.res) && !ctx.res.hidden.is_empty() {
+        // alles ausgeblendet: lieber alles übernehmen (mit Hinweis) als gar nichts
+        let hidden = std::mem::take(&mut ctx.res).hidden;
+        (ctx.filter, ctx.parts) = (false, 0);
+        ctx.emit(&entities, &scale(to_mm, to_mm), 0, None)?;
+        ctx.res.hidden = Hidden { all: !nothing(&ctx.res), ..hidden };
+    }
     let mut res = ctx.res;
     res.units = units;
     res.counts = js_entries(&res.counts);
@@ -806,6 +891,70 @@ mod tests {
             same(&c["want"], &got, name);
         }
         println!("{} DXF cases the same as dxfParse.ts", cases.len());
+    }
+
+    fn body(entities: &str) -> String {
+        format!("0\nSECTION\n2\nENTITIES\n{entities}0\nENDSEC\n0\nEOF\n")
+    }
+    /// (Name, Nummer 62, Nummer 70) je Ebene
+    fn layers(list: &[(&str, i32, i32)]) -> String {
+        let l: String = list.iter().map(|(n, c, f)| format!("0\nLAYER\n2\n{n}\n70\n{f}\n62\n{c}\n6\nCONTINUOUS\n")).collect();
+        format!("0\nSECTION\n2\nTABLES\n0\nTABLE\n2\nLAYER\n70\n9\n{l}0\nENDTAB\n0\nENDSEC\n")
+    }
+    fn line(layer: &str, x: i32, more: &str) -> String {
+        format!("0\nLINE\n8\n{layer}\n{more}10\n{x}\n20\n0\n11\n{x}\n21\n5\n")
+    }
+    fn xs(p: &Parsed) -> Vec<f64> {
+        p.paths.iter().map(|q| q.pts[0].x.round()).collect()
+    }
+
+    /// Extrusion nach unten (230 = -1) spiegelt nur, was im Objekt-Koordinatensystem steht
+    #[test]
+    fn downward_normal_mirrors_only_object_coordinates() {
+        let down = "210\n0\n220\n0\n230\n-1\n";
+        let ends = |e: &str| {
+            let p = parse_dxf(&body(&format!("{e}{down}"))).unwrap();
+            let r = |v: f64| (v * 1000.0).round() / 1000.0 + 0.0;
+            p.paths.iter().map(|q| (r(q.pts[0].x), r(q.pts[0].y), r(q.pts[q.pts.len() - 1].x), r(q.pts[q.pts.len() - 1].y))).collect::<Vec<_>>()
+        };
+        assert_eq!(ends("0\nLINE\n10\n1\n20\n2\n11\n8\n21\n4\n"), [(1.0, 2.0, 8.0, 4.0)]);
+        assert_eq!(ends("0\n3DFACE\n10\n1\n20\n0\n11\n2\n21\n0\n12\n2\n22\n1\n13\n1\n23\n1\n"), [(1.0, 0.0, 1.0, 1.0)]);
+        assert_eq!(ends("0\nSPLINE\n71\n1\n40\n0\n40\n0\n40\n1\n40\n1\n10\n3\n20\n0\n10\n7\n20\n2\n"), [(3.0, 0.0, 7.0, 2.0)]);
+        assert_eq!(ends("0\nLWPOLYLINE\n70\n0\n10\n1\n20\n2\n10\n8\n20\n4\n"), [(-1.0, 2.0, -8.0, 4.0)]);
+        let poly = |f: i32| format!("0\nPOLYLINE\n70\n{f}\n{down}0\nVERTEX\n10\n1\n20\n2\n0\nVERTEX\n10\n8\n20\n4\n0\nSEQEND\n");
+        assert_eq!((ends(&poly(0)), ends(&poly(8))), (vec![(-1.0, 2.0, -8.0, 4.0)], vec![(1.0, 2.0, 8.0, 4.0)]));
+        // Viertel einer Ellipse um (10, 0), große Achse 4 nach rechts, kleine 2: von rechts nach unten statt nach oben
+        let quarter = format!("0\nELLIPSE\n10\n10\n20\n0\n11\n4\n21\n0\n40\n0.5\n41\n0\n42\n{}\n", PI / 2.0);
+        assert_eq!(ends(&quarter), [(14.0, 0.0, 10.0, -2.0)]);
+        let up = parse_dxf(&body(&quarter)).unwrap();
+        assert!((up.paths[0].pts.last().unwrap().y - 2.0).abs() < 1e-9);
+        // MTEXT bleibt stehen, TEXT wandert auf die andere Seite
+        let t = |k: &str| parse_dxf(&body(&format!("0\n{k}\n10\n5\n20\n0\n40\n1\n71\n7\n1\nA\n{down}"))).unwrap().texts[0].x;
+        assert_eq!((t("MTEXT"), t("TEXT")), (5.0, -5.0));
+    }
+
+    /// Was AutoCAD nicht zeigt, soll auch nicht geschnitten werden: Ebene aus oder gefroren, Papier-Blatt, ausgeblendet
+    #[test]
+    fn hidden_parts_stay_out_and_are_named() {
+        let tab = layers(&[("0", 7, 0), ("Teil", 3, 0), ("Hilfe", -5, 0), ("Eis", 5, 1), ("Zu", 1, 4)]);
+        let p = parse_dxf(&(tab.clone() + &body(&[line("Teil", 1, ""), line("HILFE", 2, ""), line("Hilfe", 3, ""), line("Eis", 4, ""), line("Zu", 5, ""), line("Teil", 6, "67\n1\n"), line("Teil", 7, "60\n1\n"), line("Teil", 8, "67\n0\n60\n0\n")].concat()))).unwrap();
+        assert_eq!(xs(&p), [1.0, 5.0, 8.0]);
+        assert_eq!(p.hidden, Hidden { layers: vec![("HILFE".into(), 1), ("Hilfe".into(), 1), ("Eis".into(), 1)], paper: 1, single: 1, all: false });
+        assert_eq!(p.counts, [("LINE".to_string(), 3)]);
+        // das Fenster ins Modell gehört zu jedem Layout: kein Hinweis deswegen
+        let p = parse_dxf(&body(&(line("Teil", 1, "") + "0\nVIEWPORT\n8\n0\n67\n1\n10\n0\n20\n0\n"))).unwrap();
+        assert!(p.hidden.is_empty() && p.skipped == [("VIEWPORT".to_string(), 1)]);
+        // Block: Ebene „0“ darin ist die der Einfügung; aus = nur diese Teile, gefroren = der ganze Block
+        let blk = format!("0\nSECTION\n2\nBLOCKS\n0\nBLOCK\n2\nB\n{}{}{}0\nENDBLK\n0\nENDSEC\n", line("0", 1, ""), line("Teil", 2, ""), line("Eis", 3, ""));
+        let ins = |l: &str| parse_dxf(&format!("{tab}{blk}{}", body(&format!("{}0\nINSERT\n8\n{l}\n2\nB\n", line("Teil", 9, ""))))).unwrap();
+        assert_eq!((xs(&ins("Teil")), xs(&ins("Hilfe")), xs(&ins("Eis"))), (vec![9.0, 1.0, 2.0], vec![9.0, 2.0], vec![9.0]));
+        assert_eq!(ins("Hilfe").hidden.layers, [("Hilfe".to_string(), 1), ("Eis".to_string(), 1)]);
+        // bliebe nichts übrig, kommt alles
+        let p = parse_dxf(&(tab.clone() + &body(&(line("Hilfe", 2, "") + &line("Teil", 6, "67\n1\n"))))).unwrap();
+        assert_eq!((xs(&p), p.hidden.all, p.hidden.paper, p.hidden.layers.len()), (vec![2.0, 6.0], true, 1, 1));
+        // ohne Ausgeblendetes steht nichts davon im Ergebnis
+        let p = parse_dxf(&(tab + &body(&line("Teil", 1, "")))).unwrap();
+        assert!(p.hidden.is_empty() && serde_json::to_value(&p).unwrap().get("hidden").is_none());
     }
 
     /// Kaputte Dateien dürfen das Programm nicht anhalten: riesiger Winkel, riesiges Raster, Blöcke in Blöcken

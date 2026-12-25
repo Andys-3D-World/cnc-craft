@@ -545,7 +545,7 @@ pub struct Live {
     pub cut_dose: f64,
     pub h: Vec<f32>,
     pub warnings: Vec<(f64, &'static str)>,
-    warned: Vec<String>,
+    warned: std::collections::HashSet<(u64, &'static str)>,
     tools: Vec<Option<ToolGeom>>,
     sect: Vec<i32>,
     spot: f64,
@@ -619,7 +619,7 @@ impl Live {
             cut_dose,
             h: vec![0.0; nx * ny],
             warnings: vec![],
-            warned: vec![],
+            warned: Default::default(),
             tools,
             sect,
             spot,
@@ -1065,11 +1065,10 @@ impl Live {
     }
 
     fn warn(&mut self, line: f64, kind: &'static str) {
-        let key = format!("{line}:{kind}");
-        if self.warned.contains(&key) {
+        // jede Zeile und Art einmal; als Menge, sonst dauert ein Programm mit hunderttausend Hinweisen ewig
+        if !self.warned.insert((line.to_bits(), kind)) {
             return;
         }
-        self.warned.push(key);
         let mut k = self.warnings.len();
         while k > 0 && self.warnings[k - 1].0 > line {
             k -= 1;

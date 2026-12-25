@@ -217,8 +217,8 @@ pub fn apply_rigid(s: &mut Value, m: &Mat) {
 /// `fx` = Formeln (native/src/livevars.rs): nur das Original rechnet, die Kopie folgt ihm. `arr` = Muster (native/src/patterns.rs),
 /// `feat3d` = Schritte eines 3D-Körpers: gibt es nur einmal, beim Original
 const OWN: [&str; 9] = ["id", "groupId", "link", "linkFrame", "gen", "ngOut", "fx", "arr", "feat3d"];
-/// Zeichen-Ebene (native/src/drawlayers.rs): jede Kopie behält ihre eigene
-const LAYER: [&str; 4] = ["drawLayer", "dlHidden", "dlLocked", "dlOff"];
+/// Zeichen-Ebene (native/src/drawlayers.rs) und die Seite beim zweiseitigen Fräsen: jede Kopie behält ihre eigene
+const LAYER: [&str; 5] = ["drawLayer", "dlHidden", "dlLocked", "dlOff", "side"];
 const GEOM: [&str; 14] = ["type", "points", "closed", "x", "y", "w", "h", "midX", "midY", "bez", "textPath", "rotation", "cutDir", "warp"];
 
 /// Alle Einstellungen einer Form als vergleichbarer Text
@@ -736,6 +736,21 @@ pub fn mat_parts(a: &Value) -> Result<Value, String> {
 mod tests {
     use super::*;
     use std::io::Read;
+
+    /// Two-sided milling: a copy on the back stays there when its original on the front changes
+    #[test]
+    fn a_copy_stays_on_its_side() {
+        let src = json!({ "id": "a", "type": "rect", "x": 0, "y": 0, "w": 20, "h": 10, "rotation": 0, "toolId": "t1" });
+        let mut copy = json!({ "id": "b", "side": "back" });
+        materialize(&src, &mut copy, &[1.0, 0.0, 0.0, 1.0, 100.0, 0.0]);
+        assert_eq!((&copy["side"], &copy["toolId"], &copy["x"].as_f64()), (&json!("back"), &json!("t1"), &Some(100.0)));
+        let mut moved = src.clone();
+        moved["side"] = json!("back");
+        assert_eq!(settings_key(&src), settings_key(&moved), "turning the part over is no change of the settings");
+        let mut front = json!({ "id": "c" });
+        materialize(&moved, &mut front, &[1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
+        assert!(front.get("side").is_none());
+    }
 
     /// Zahlen auf 1e-9, der Rest genau; Objekte zusätzlich in derselben Feld-Reihenfolge
     fn same(a: &Value, b: &Value, at: &str) {

@@ -48,13 +48,9 @@ fn remnants(st: &Settings) -> Vec<Remnant> {
 fn fixed1(v: f64) -> String {
     jsmath::to_fixed(v, 1)
 }
-/// Datum eines Auftrags (ISO, UTC) kurz: „JJJJ-MM-TT hh:mm“
+/// gespeicherte Zeit (ISO, UTC) kurz und als Ortszeit: „JJJJ-MM-TT hh:mm“; nicht lesbar = wie gespeichert
 pub(crate) fn short_date(iso: &str) -> String {
-    if iso.len() >= 16 {
-        format!("{} {}", &iso[..10], &iso[11..16])
-    } else {
-        iso.to_string()
-    }
+    crate::startpage::iso_local(iso).map_or_else(|| iso.to_string(), |t| t[..16].to_string())
 }
 
 impl App {

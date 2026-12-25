@@ -50,7 +50,7 @@ pub struct TcUi {
     /// Holen/Ablegen aus dem Fenster läuft: danach gilt der Inhalt als bestätigt
     pub mag_after_known: bool,
     /// der Job hielt im Hintergrund an einem Werkzeugwechsel (slots.rs): beginnt erst nach einem Klick
-    held: bool,
+    pub(crate) held: bool,
 }
 
 impl Default for TcUi {
@@ -61,6 +61,10 @@ impl Default for TcUi {
 }
 
 impl TcUi {
+    #[cfg(test)]
+    pub(crate) fn hold_for_test(&mut self, on: bool) {
+        self.held = on;
+    }
     /// toolChangeBusy
     pub fn busy(&self) -> bool {
         self.held || self.running()

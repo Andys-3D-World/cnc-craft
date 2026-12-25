@@ -35,11 +35,12 @@ pub struct MeshView {
     rim: Option<(u64, Option<[f64; 6]>)>,
 }
 
-/// Fingerabdruck aller Punkte und der Maserung
+/// Fingerabdruck aller Punkte, der Farbe (sie steckt in den hochgeladenen Punkten) und der Maserung
 fn key_of(items: &[Item]) -> u64 {
     items.iter().fold(0xcbf2_9ce4_8422_2325u64, |key, it| {
         let key = matlook::hash_tris(key, it.tris);
-        matlook::hash_tris(key, &[[[it.look.map_or(0.0, |l| l.round as f64), 0.0, 0.0]; 3]])
+        let c = it.color.map(|v| v as f64);
+        matlook::hash_tris(key, &[[[it.look.map_or(-1.0, |l| l.round as f64), c[0], c[1]], [c[2], 0.0, 0.0], [0.0; 3]]])
     })
 }
 

@@ -230,7 +230,13 @@ impl App {
         let mut out: Vec<(bool, String)> = vec![];
         // currentLines: der geladene Job, sonst der G-Code der Zeichnung
         let lines: Vec<String> = match self.runner.job.as_ref().filter(|j| !j.lines.is_empty()) {
-            Some(j) => j.lines.to_vec(),
+            Some(j) => {
+                // alter Stand der Zeichnung: speichern geht, aber nicht stillschweigend
+                if j.stale(&crate::run::fingerprint(&self.project)) {
+                    out.push((true, plain(&self.tx.t("job.staleText"))));
+                }
+                j.lines.to_vec()
+            }
             None => {
                 let settings = Settings::load();
                 let made = match (Job { project: &self.project, settings: &settings, tx: &self.tx, grbl: self.link.connected().then_some(&self.link.settings) }.make()) {

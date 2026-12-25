@@ -385,10 +385,15 @@ fn build(src: &[Value], pat: &Pat, at: &Place, id: &str, old: &[Value], one_grou
         }
         o.insert(ARR.into(), json!({ "id": id, "k": at.key }));
     }
+    let map: HashMap<String, String> = renamed.iter().filter_map(|(a, b)| Some((a.as_str()?.to_string(), b.as_str()?.to_string()))).collect();
     for s in set.iter_mut() {
-        if let Some((_, n)) = renamed.iter().find(|(w, _)| s.get("islandFor") == Some(w)) {
-            s["islandFor"] = n.clone();
-        }
+        // nur die umbenannten: die übrigen Kopien zeigen schon auf ihre Nachbarn
+        let Some(v) = s.get("islandFor").cloned() else { continue };
+        let to = |v: &Value| v.as_str().and_then(|i| map.get(i)).map_or(v.clone(), |n| json!(n));
+        s["islandFor"] = match &v {
+            Value::Array(a) => a.iter().map(to).collect(),
+            v => to(v),
+        };
     }
     set
 }

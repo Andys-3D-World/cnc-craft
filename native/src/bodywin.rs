@@ -417,8 +417,8 @@ pub struct BodyWin {
     info: String,
     /// Texte der Felder (Schritt-Kennung → z0, h, Kantengröße), solange getippt wird
     edits: HashMap<(usize, usize, u8), String>,
-    /// Formen beim Öffnen (ein Rückgängig-Schritt beim Schließen)
-    before: Vec<Value>,
+    /// Formen vor der Änderung, die gerade getippt wird: Verlässt man das Feld, wird sie ein Rückgängig-Schritt
+    before: Option<Vec<Value>>,
 }
 
 impl App {
@@ -455,9 +455,18 @@ impl App {
             self.log(self.tx.t("body.none"));
             return;
         }
-        let mut w = BodyWin { view: MeshView::default(), tris: vec![], mesh: vec![], info: String::new(), edits: HashMap::new(), before: self.project.shapes().to_vec() };
+        let mut w = BodyWin { view: MeshView::default(), tris: vec![], mesh: vec![], info: String::new(), edits: HashMap::new(), before: None };
         self.body_rebuild(&mut w);
         self.st.models.body = Some(w);
+    }
+
+    /// Getipptes als einen Schritt festhalten. Wurde inzwischen ein anderes Bett oder Projekt gezeigt, gehört es nicht dorthin
+    fn body_step(&mut self, w: &mut BodyWin) {
+        let Some(before) = w.before.take() else { return };
+        let ids = |l: &[Value]| l.iter().map(|s| s.get("id").cloned()).collect::<Vec<_>>();
+        if ids(&before) == ids(self.project.shapes()) {
+            self.ed.record_since(&mut self.project, before);
+        }
     }
 
     fn body_rebuild(&self, w: &mut BodyWin) {
@@ -587,18 +596,23 @@ impl App {
             }
         });
         if !edits.is_empty() {
+            if w.before.is_none() {
+                w.before = Some(self.project.shapes().to_vec());
+            }
             let s = self.project.shapes_mut();
             for f in edits {
                 f(s);
             }
             changed = true;
         }
+        if !ctx.egui_wants_keyboard_input() || del.is_some() || add || do_mill || close || !open {
+            self.body_step(&mut w);
+        }
         if let Some(e) = del {
             let before = self.project.shapes().to_vec();
             delete(self.project.shapes_mut(), e);
             self.ed.record_since(&mut self.project, before);
             w.edits.clear();
-            w.before = self.project.shapes().to_vec();
             changed = true;
         }
         if add {
@@ -611,7 +625,6 @@ impl App {
             match r {
                 Ok(m) => {
                     self.ed.record_since(&mut self.project, before);
-                    w.before = self.project.shapes().to_vec();
                     self.log(m);
                     changed = true;
                 }
@@ -628,7 +641,6 @@ impl App {
             self.ed.seed = seed;
             self.ed.sel = sel;
             self.ed.record_since(&mut self.project, before);
-            w.before = self.project.shapes().to_vec();
             for m in msgs {
                 self.log(m);
             }
@@ -643,9 +655,6 @@ impl App {
             self.refresh(false);
         }
         if close || !open {
-            // Feldänderungen werden beim Schließen ein Schritt (checkpoint in bodyh.rs)
-            let before = std::mem::take(&mut w.before);
-            self.ed.record_since(&mut self.project, before);
             return;
         }
         self.st.models.body = Some(w);

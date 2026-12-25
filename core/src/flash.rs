@@ -526,6 +526,8 @@ pub fn parse_ihex(text: &str) -> Result<Vec<u8>, String> {
         if l.is_empty() { continue; }
         if !l.starts_with(':') { return Err(format!("line {}: no ':'", ln + 1)); }
         let hex = &l[1..];
+        // nur ASCII: sonst schneidet `hex[i..i + 2]` mitten in ein Zeichen (Absturz)
+        if !hex.is_ascii() { return Err(format!("line {}: not hex", ln + 1)); }
         if hex.len() % 2 != 0 { return Err(format!("line {}: odd length", ln + 1)); }
         let bytes: Result<Vec<u8>, _> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16)).collect();
         let b = bytes.map_err(|_| format!("line {}: not hex", ln + 1))?;
@@ -543,6 +545,7 @@ pub fn parse_ihex(text: &str) -> Result<Vec<u8>, String> {
                 mem[start..start + count].copy_from_slice(&b[4..4 + count]);
             }
             0x01 => { eof = true; break; }
+            0x02 | 0x04 if count < 2 => return Err(format!("line {}: too short", ln + 1)),
             0x02 => base = (((b[4] as u32) << 8) | b[5] as u32) << 4,
             0x04 => base = (((b[4] as u32) << 8) | b[5] as u32) << 16,
             0x03 | 0x05 => {}
@@ -716,6 +719,11 @@ mod tests {
         assert_eq!(&m[16..], &[1, 2, 3, 4]);
         assert!(parse_ihex(":0400100001020304E3\n:00000001FF\n").is_err(), "bad checksum");
         assert!(parse_ihex(":0400100001020304E2\n").is_err(), "no EOF");
+        // broken files are an error, never a crash: a letter of two bytes, address records without their address
+        assert!(parse_ihex(":aäb\n:00000001FF\n").is_err());
+        for bad in [":00000002FE", ":00000004FC", ":0100000200FD", ":0100000400FB"] {
+            assert!(parse_ihex(&format!("{bad}\n:00000001FF\n")).is_err(), "{bad}");
+        }
     }
 
     // ---------- simuliertes Port-Paar ----------

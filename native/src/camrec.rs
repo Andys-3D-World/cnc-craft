@@ -227,8 +227,7 @@ pub fn clock(secs: u64) -> String {
 
 /// Dateiname wie die App (cnc-craft-video-<Zeit>), Endung avi
 pub fn file_name(lapse: bool) -> String {
-    let (date, created) = crate::libtab::today();
-    let time: String = created.get(11..19).unwrap_or("").chars().filter(|c| *c != ':').collect();
+    let (date, time) = crate::startpage::file_stamp();
     format!("cnc-craft-{}-{date}-{time}.avi", if lapse { "timelapse" } else { "video" })
 }
 

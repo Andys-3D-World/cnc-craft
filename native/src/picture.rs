@@ -273,8 +273,16 @@ pub fn load(bytes: &[u8], max_px: f64) -> Result<Loaded, Fail> {
 }
 
 /// SVG-Bild (nur Geburtsbuchstabe, wie dort in der App): längste Seite 1600 Punkte (geo „load“ mit svg), auf Weiß
-/// gezeichnet mit resvg statt im Browser. Verweise auf fremde Dateien werden nicht geladen
+/// gezeichnet mit resvg statt im Browser. Verweise auf fremde Dateien werden nicht geladen.
+/// Riesige Zahlen (`rx="9999999999999999999999"`) bringen resvg/tiny-skia zum Absturz („panic“), tausende ineinander steckende
+/// Elemente füllen den Stapel: darum ein eigener Faden mit großem Stapel. Stürzt er ab, ist die Datei kaputt, sonst nichts
 pub fn load_svg(bytes: &[u8]) -> Result<Loaded, Fail> {
+    std::thread::scope(|s| {
+        let h = std::thread::Builder::new().stack_size(256 << 20).spawn_scoped(s, || draw_svg(bytes));
+        h.ok().and_then(|h| h.join().ok()).unwrap_or(Err(Fail::Broken))
+    })
+}
+fn draw_svg(bytes: &[u8]) -> Result<Loaded, Fail> {
     let tree = resvg::usvg::Tree::from_data(bytes, &resvg::usvg::Options::default()).map_err(|_| Fail::Broken)?;
     let (w, h) = (tree.size().width() as f64, tree.size().height() as f64);
     if !(w > 0.0 && h > 0.0 && w.is_finite() && h.is_finite()) {
@@ -543,6 +551,26 @@ mod tests {
         assert!(matches!(decode(&png), Err(Fail::TooBig(_, _)) | Err(Fail::Broken)));
         assert!(src_bytes("data:image/png,abc").is_err());
         assert!(src_bytes("http://example.invalid/a.png").is_err());
+    }
+
+    /// Eine SVG-Datei mit unmöglichen Zahlen beendet das Programm nicht
+    #[test]
+    fn broken_svg_pictures_are_refused() {
+        let svg = |inner: &str| format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10">{inner}</svg>"#);
+        let ok = load_svg(svg(r#"<rect width="10" height="10"/>"#).as_bytes()).unwrap().img;
+        assert_eq!((ok.w, ok.h, ok.px[0], ok.px[4 * 1599]), (1600, 800, 0, 255));
+        assert_eq!(load_svg(b"<svg").err(), Some(Fail::Broken));
+        for bad in [r#"<ellipse cx="5" cy="5" rx="9999999999999999999999" ry="3"/>"#, r#"<circle r="1e38" stroke="red" stroke-width="1e38"/>"#, r#"<path d="M-1e38 0L1e38 1e38L0 -1e38Z"/>"#] {
+            // auffangen oder malen, beides ist recht
+            if let Err(e) = load_svg(svg(bad).as_bytes()) {
+                assert_eq!(e, Fail::Broken, "{bad}");
+            }
+        }
+        assert_eq!(load_svg(svg(r#"<ellipse cx="5" cy="5" rx="9999999999999999999999" ry="3"/>"#).as_bytes()).err(), Some(Fail::Broken));
+        // verschachtelt: malen oder ablehnen, aber nicht das Programm beenden
+        for n in [1000, 50_000] {
+            let _ = load_svg(svg(&format!("{}<rect width=\"9\" height=\"9\"/>{}", "<svg>".repeat(n), "</svg>".repeat(n))).as_bytes());
+        }
     }
 
     #[test]

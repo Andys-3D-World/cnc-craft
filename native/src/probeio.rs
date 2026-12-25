@@ -387,9 +387,9 @@ pub struct ProbeSet {
 }
 
 impl ProbeSet {
-    /// Z am ersten Punkt der Höhenkarte
+    /// Z am ersten Punkt der Höhenkarte. G21: nach einem Programm in Zoll (G20) zählte die Zahl sonst als Zoll
     pub fn zero_line(&self) -> String {
-        format!("G10 L20 P0 Z{}", js_num(self.zero))
+        format!("{}G10 L20 P0 Z{}", if self.zero == 0.0 { "" } else { "G21 " }, js_num(self.zero))
     }
     /// load() in src/probe.ts: nur bekannte Schlüssel, endliche Zahlen; lift 0 … 30
     pub fn load(raw: Option<&Value>) -> Self {
@@ -772,7 +772,7 @@ impl Pio {
             return Some(0.0);
         }
         self.log(self.tv("pr.phaseLift", &[("mm", jn(fx(up, 1).parse::<f64>().unwrap_or(f64::NAN)))]));
-        if !self.step(&format!("G91 G0 Z{}", fx(up, 3)), 10000.0) {
+        if !self.step(&format!("G21 G91 G0 Z{}", fx(up, 3)), 10000.0) {
             return None;
         }
         if !self.step("G90", 10000.0) {
@@ -879,7 +879,8 @@ pub fn plate_seq(io: &Pio, s: &ProbeSet) -> bool {
     if !io.touch(s, 0.0) {
         return false;
     }
-    if !io.step(&format!("G10 L20 P0 Z{}", fx(s.get("plate"), 3)), 10000.0) {
+    // G21: Nach einem Programm in Zoll steht das Board noch auf G20, und aus 19 mm Platte würden 19 Zoll
+    if !io.step(&format!("G21 G10 L20 P0 Z{}", fx(s.get("plate"), 3)), 10000.0) {
         return false;
     }
     io.lift_up(s, true);
@@ -892,7 +893,7 @@ pub fn sensor_seq(io: &Pio, s: &ProbeSet, z: f64) -> bool {
     io.log(io.t("pr.sensorStart"));
     let Some(lifted) = io.pre_lift(s) else { return false };
     io.log(io.tv("pr.phaseTravel", &[("x", jn(s.get("sx"))), ("y", jn(s.get("sy")))]));
-    if !io.step(&format!("G90 G53 G0 X{} Y{}", fx(s.get("sx"), 3), fx(s.get("sy"), 3)), 60000.0) {
+    if !io.step(&format!("G21 G90 G53 G0 X{} Y{}", fx(s.get("sx"), 3), fx(s.get("sy"), 3)), 60000.0) {
         return false;
     }
     if !io.settled(60000.0) {
@@ -901,7 +902,7 @@ pub fn sensor_seq(io: &Pio, s: &ProbeSet, z: f64) -> bool {
     if !io.touch(s, lifted) {
         return false;
     }
-    if !io.step(&format!("G10 L20 P0 Z{}", fx(z, 3)), 10000.0) {
+    if !io.step(&format!("G21 G10 L20 P0 Z{}", fx(z, 3)), 10000.0) {
         return false;
     }
     io.lift_up(s, true);
@@ -1474,7 +1475,7 @@ mod tests {
     /// schnell suchen (fast höchstens 150), Jog-Abbruch beim Kontakt, 2 mm hoch, langsam 2 + 1 mm suchen, G90,
     /// Z setzen, um `lift` hoch, am Ende G90 (still)
     fn plate_lines(travel: &str, z: &str) -> Vec<String> {
-        [&format!("$J=G91 G21 Z-{travel} F150"), "<0x85>", "$J=G91 G21 Z2 F300", "$J=G91 G21 Z-3.000 F25", "<0x85>", "G90", &format!("G10 L20 P0 Z{z}"), "$J=G91 G21 Z10.000 F1000", "G90"]
+        [&format!("$J=G91 G21 Z-{travel} F150"), "<0x85>", "$J=G91 G21 Z2 F300", "$J=G91 G21 Z-3.000 F25", "<0x85>", "G90", &format!("G21 G10 L20 P0 Z{z}"), "$J=G91 G21 Z10.000 F1000", "G90"]
             .iter()
             .map(|s| s.to_string())
             .collect()
@@ -1503,6 +1504,29 @@ mod tests {
         assert!(!io.w.guard().on);
     }
 
+    /// after a program in inches (G20) the board still counts in inches: plate, sensor and height map must not
+    #[test]
+    fn probing_after_an_inch_program_stays_in_millimetres() {
+        let (link, b) = setup([-100.0, -100.0, -5.0], [-200.0, -150.0, -40.0], plate_at(-20.0));
+        let (mut io, _) = pio(&link);
+        assert!(io.step("G20", 3000.0));
+        assert!(guarded(&mut io, |io| plate_seq(io, &set())));
+        assert!((b.wco()[2] + 40.0).abs() < 0.5, "{:?}", b.wco());
+
+        let (link, b) = setup([-100.0, -100.0, -5.0], [-200.0, -150.0, -40.0], Box::new(|p: [f64; 3]| p[2] <= -30.0 && (p[0] - 10.0).abs() < 1.0));
+        let (mut io, _) = pio(&link);
+        let mut s = set();
+        s.set("sx", 10.0);
+        s.set("sy", 20.0);
+        assert!(io.step("G20", 3000.0));
+        assert!(guarded(&mut io, |io| sensor_seq(io, &s, 20.0)));
+        let (p, w) = (b.pos(), b.wco());
+        assert!((p[0] - 10.0).abs() < 1e-6 && (p[1] - 20.0).abs() < 1e-6 && (w[2] + 50.0).abs() < 0.5, "{p:?} {w:?}");
+
+        s.zero = 1.5;
+        assert_eq!(s.zero_line(), "G21 G10 L20 P0 Z1.5");
+    }
+
     #[test]
     fn sensor_sends_what_the_app_sends() {
         let (link, b) = setup([-100.0, -100.0, -5.0], [-200.0, -150.0, -40.0], Box::new(|p: [f64; 3]| p[2] <= -30.0 && (p[0] - 10.0).abs() < 1.0));
@@ -1514,7 +1538,7 @@ mod tests {
         let z = s.get("sensorH") - s.get("material");
         assert!(guarded(&mut io, |io| sensor_seq(io, &s, z)));
         // erst hoch bis −1 (4 mm), G90, zum Sensor, dann wie die Platte mit 4 mm mehr Suchweg
-        let mut want: Vec<String> = ["G91 G0 Z4.000", "G90", "G90 G53 G0 X10.000 Y20.000"].iter().map(|s| s.to_string()).collect();
+        let mut want: Vec<String> = ["G21 G91 G0 Z4.000", "G90", "G21 G90 G53 G0 X10.000 Y20.000"].iter().map(|s| s.to_string()).collect();
         want.extend(plate_lines("54.000", "20.000"));
         assert_eq!(b.lines(), want);
         let p = b.pos();

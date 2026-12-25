@@ -230,7 +230,7 @@ impl App {
                     }
                 }
                 _ => match hmap::load(&Settings::load()).0 {
-                    Some(m) => hint(ui, &tx.tv("curve.mapInfo", &[("nx", m.nx.to_string()), ("ny", m.ny.to_string()), ("date", m.date.clone())])),
+                    Some(m) => hint(ui, &tx.tv("curve.mapInfo", &[("nx", m.nx.to_string()), ("ny", m.ny.to_string()), ("date", crate::rpstock::short_date(&m.date))])),
                     None => rpsect::hint(ui, &tx.t("curve.noMap"), WARNING),
                 },
             }

@@ -123,7 +123,9 @@ fn make_tabs(model: &[Tri], at: [f64; 5], t: &Two) -> Vec<Tri> {
             // in der Mitte der Seite; wo nichts zu treffen ist, schrittweise daneben
             for k in 0..9 {
                 let off = (k as f64 / 2.0).ceil() * if k % 2 == 1 { 1.0 } else { -1.0 } * size[b] * 0.1;
-                let q = (at[b] + size[b] / 2.0 + off).clamp(at[b] + half, at[b] + size[b] - half);
+                // so breit wie die Seite: durch das Runden kann die untere Grenze ein Haar über der oberen liegen
+                let lo = at[b] + half;
+                let q = (at[b] + size[b] / 2.0 + off).clamp(lo, (at[b] + size[b] - half).max(lo));
                 let mut hits = vec![];
                 for u in [-0.95, -0.5, 0.0, 0.5, 0.95] {
                     for z in [z0 + (z1 - z0) * 0.02, (z0 + z1) / 2.0, z1 - (z1 - z0) * 0.02] {
@@ -352,5 +354,17 @@ mod tests {
         // Fräser so dick wie das Loch oder viel zu klein (Kern bliebe stehen)
         assert!(pin_hole([0.0, 0.0], 6.0, 6.0, 2.0, -30.0).is_none());
         assert!(pin_hole([0.0, 0.0], 12.0, 3.0, 2.0, -30.0).is_none());
+    }
+
+    /// Tabs exactly as wide as the part: rounding may turn the limits round, that must not end the program
+    #[test]
+    fn tabs_as_wide_as_the_part() {
+        for i in 1..400 {
+            let w = i as f64 * 0.1 + 0.2;
+            for x in [0.1, 0.7, 33.3] {
+                let r = side(&cube(), [x, x * 1.7, w, w, 12.0], &Two { tab_w: w, ..two() });
+                assert!(r.is_ok(), "{w} {x}: {r:?}");
+            }
+        }
     }
 }

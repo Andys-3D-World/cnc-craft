@@ -404,8 +404,8 @@ impl App {
                 ui.label(format!("2. {}", tx.t("mat.s2")));
                 act_ref = crate::pagelook::button(ui, &format!("📷 {}", tx.t("mat.refBtn")), false, false, !busy).clicked();
                 if valid {
-                    let when = m.reference.as_ref().map(|r| r.when.get(..16).unwrap_or("").replace('T', " ")).unwrap_or_default();
-                    ui.label(RichText::new(format!("✔ {when} UTC")).color(SUCCESS));
+                    let when = m.reference.as_ref().map(|r| crate::rpstock::short_date(&r.when)).unwrap_or_default();
+                    ui.label(RichText::new(format!("✔ {when}")).color(SUCCESS));
                 } else if m.reference.is_some() {
                     ui.label(RichText::new(tx.t("mat.refOld")).color(MUTED));
                 }

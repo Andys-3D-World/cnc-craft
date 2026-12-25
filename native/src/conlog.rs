@@ -8,6 +8,8 @@ pub const CONSOLE_MAX: usize = 1000;
 pub struct Repeat {
     text: String,
     n: usize,
+    /// so viele Zeilen kamen insgesamt dazu (die Liste selbst wird nie länger als CONSOLE_MAX)
+    pub added: u64,
 }
 
 impl Repeat {
@@ -31,6 +33,7 @@ impl Repeat {
             }
             (self.text, self.n) = (line.to_string(), 1);
             log.push(line.to_string());
+            self.added += 1;
         }
         if log.len() > CONSOLE_MAX {
             log.drain(..log.len() - CONSOLE_MAX);
@@ -58,5 +61,16 @@ mod tests {
             r.push(&mut l, &i.to_string());
         }
         assert_eq!((l.len(), l[0].as_str(), l[999].as_str()), (1000, "1000", "1999"));
+    }
+
+    /// The counter goes on when the list is full, so new lines can be found from the end
+    #[test]
+    fn added_counts_on_when_the_list_is_full() {
+        let (mut r, mut l) = (Repeat::default(), vec![]);
+        (0..1500).for_each(|i| r.push(&mut l, &i.to_string()));
+        let was = r.added;
+        r.push(&mut l, "x\ny\ny");
+        assert_eq!((was, r.added - was, l.len()), (1500, 2, CONSOLE_MAX));
+        assert_eq!(l[l.len() - 2..], ["x", "y (×2)"]);
     }
 }

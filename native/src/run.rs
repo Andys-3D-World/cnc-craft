@@ -881,7 +881,7 @@ pub fn resume_line_of(total: usize, raw: &str) -> usize {
 /// res.noPos). Err = Grund (dann geht „Fortsetzen“ nicht)
 pub fn resume_preview(job: &Loaded, line: usize, wcs: &str, tx: &Texts) -> Result<(String, Vec<String>), String> {
     if let Some(p) = plasma_plan(&job.lines, job, line, wcs, tx)? {
-        let warn = p.close.map(|d| tx.tv("res.pl.close", &[("d", crate::jsmath::to_fixed(d, 1))])).into_iter().collect();
+        let warn = p.close.map(|d| tx.tv("res.pl.close", &[("d", crate::jsmath::to_fixed(d, 1))])).into_iter().chain(p.no_pierce.then(|| tx.t("res.pl.noPierce"))).collect();
         let mut lines = p.pre;
         lines.push(format!("→ {}", p.rest.first().cloned().unwrap_or_default()));
         lines.extend(p.rest.iter().skip(1).take(2).cloned());

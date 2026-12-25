@@ -79,7 +79,11 @@ impl App {
         // Tasten herausnehmen, damit sie nicht zusätzlich die Zeichnung verschieben
         let held = self.b3.hold.key;
         let (mut press, mut up, mut other) = (None::<(Key, [f64; 3])>, false, false);
+        // Taste in demselben Bild gedrückt und schon wieder losgelassen (langsames Bild): ein Tipp, kein Halten
+        let mut tap = false;
         ctx.input_mut(|i| {
+            // zur Sicherheit: die gehaltene Taste ist gar nicht mehr unten (das Loslassen kam nicht an)
+            up = held.is_some_and(|k| !i.key_down(k));
             i.events.retain(|e| match e {
                 egui::Event::Key { key, pressed, repeat, modifiers, .. } => {
                     if *pressed && held.is_some_and(|h| h != *key) {
@@ -87,6 +91,9 @@ impl App {
                     }
                     if !*pressed && held == Some(*key) {
                         up = true;
+                    }
+                    if !*pressed && press.is_some_and(|p| p.0 == *key) {
+                        tap = true;
                     }
                     match key_dir(*key) {
                         Some(d) if modifiers.is_none() => {
@@ -115,6 +122,13 @@ impl App {
             return;
         }
         if let Some((k, d)) = press {
+            if tap {
+                // „solange gedrückt“ ist schon vorbei: nicht losfahren, es käme kein Loslassen mehr
+                if !self.mui.hold {
+                    self.jog(d);
+                }
+                return;
+            }
             self.b3.hold.key = Some(k);
             if self.mui.hold {
                 self.hold_press(d, ctx);
@@ -247,6 +261,47 @@ mod tests {
         let s = l.watch.snap();
         assert_eq!((s.ext_mpos.clone(), s.ext_wpos.clone()), (vec![90.5], vec![0.5]));
         let _ = l.poll(&Texts::new("en"));
+    }
+
+    fn key(k: Key, pressed: bool) -> egui::Event {
+        egui::Event::Key { key: k, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::NONE }
+    }
+
+    /// A tap shorter than one (slow) frame: press and release arrive together. Hold-to-jog must not start, a normal step
+    /// is one step – and the next press works again
+    #[test]
+    fn a_tap_within_one_frame_never_keeps_driving() {
+        let mut t = crate::slots::tests::app();
+        let b = t.connect("/dev/cu.a");
+        t.app.b3.keys.on = true;
+        t.app.b3.keys.was_connected = true;
+        let ctx = t.ctx.clone();
+        let frame = |app: &mut crate::App, ev: Vec<egui::Event>| {
+            let input = egui::RawInput { events: ev, focused: true, ..Default::default() };
+            let _ = ctx.run_ui(input, |ui| {
+                app.b3.keys.pad_pass = ui.ctx().cumulative_pass_nr();
+                app.keyjog_poll(&ctx);
+                app.holdjog_poll(&ctx);
+            });
+        };
+        let jogs = || b.lines().iter().filter(|l| l.starts_with("$J=")).count();
+        t.app.mui.hold = true;
+        frame(&mut t.app, vec![key(Key::ArrowRight, true), key(Key::ArrowRight, false)]);
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        assert_eq!((jogs(), t.app.b3.hold.key), (0, None));
+        // held over several frames it drives; once the key is up (even if the release got lost) it stops
+        frame(&mut t.app, vec![key(Key::ArrowRight, true)]);
+        assert_eq!(t.app.b3.hold.key, Some(Key::ArrowRight));
+        frame(&mut t.app, vec![key(Key::ArrowRight, false)]);
+        assert_eq!(t.app.b3.hold.key, None);
+        t.run_for(300);
+        let before = jogs();
+        t.app.mui.hold = false;
+        for _ in 0..2 {
+            frame(&mut t.app, vec![key(Key::ArrowRight, true), key(Key::ArrowRight, false)]);
+            t.run_for(200);
+        }
+        assert_eq!(jogs(), before + 2, "{:?}", b.lines());
     }
 
     #[test]

@@ -440,7 +440,7 @@ pub fn find_at(list: &[Value], w: P, types: &[&str], seg_tol: f64, pt_tol: f64) 
         }
     };
     let has = |k: &str| types.contains(&k);
-    for (si, s) in list.iter().enumerate() {
+    for (si, s) in list.iter().enumerate().filter(|(_, s)| !crate::project::not_shown(s)) {
         let id = s.get("id").cloned().unwrap_or(Value::Null);
         if is_circle(s) {
             let (x, y) = (num(s, "x"), num(s, "y"));
@@ -1266,7 +1266,7 @@ impl App {
         let mut glyphs = self.con.glyphs.borrow_mut();
         glyphs.clear();
         let mut entries = all_cons(list);
-        entries.retain(|e| !crate::drawlayers::hidden(&list[e.owner]));
+        entries.retain(|e| !crate::project::not_shown(&list[e.owner]));
         let inch = crate::unitfld::inch();
         if !entries.is_empty() {
             let mut sh: PtsMap = HashMap::new();

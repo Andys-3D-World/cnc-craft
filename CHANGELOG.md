@@ -22,6 +22,62 @@
 - **Narrow, tall drawers keep their grip hole.** In drawers that are much taller than wide the hole was left out without a word; now it gets flatter instead. Only fronts too narrow for a finger (under about 5 cm) stay without one.
 - **Generators in small windows:** the material field in the 3D view no longer covers the "3D view" button.
 
+A thorough search for faults through the whole program (25 December 2026). Most fixes have a test, but only with simulated boards, not on real machines:
+
+*Machine and safety*
+- **Resuming a laser job** at a line that starts with its own `G1`, or at a travel move: the laser power was missing or switched on during the travel. Now it comes back exactly on the first line that cuts, and never on a move of the height alone.
+- **Resuming a plasma job:** if the start point lay in the middle of a cut, the torch could be moved on without a pierce. Now it always pierces first, or the program says why it can't start there.
+- **Pause at a tool change:** a pause (from the phone, for example) while the machine waited for a new tool put the board into "Hold", where it no longer answered. A pause from the phone now also stops moves without a job.
+- **Lost connection during a tool change:** the change could still be "started" after connecting again. It now ends with the connection.
+- **Boards set to inches (`G20`):** probing, setting zero, saved places and the machine tools now always say millimetres first. Before, a probing move could be 25 times too long.
+- **Jogging with the keyboard:** a very short press could keep the machine moving when press and release arrived together.
+- **Automatic tool magazine:** macros, spindle buttons, zero buttons and saved places are locked while the magazine is moving, and so is the gamepad.
+- **Marlin:** pausing and resuming quickly could leave the laser off for the rest of the job, and jogging during a tool change left the job in the wrong mode. **Ruida and K40:** the buttons now follow pause and resume, and a K40 job that did not finish is no longer reported as done.
+- **Height map:** settings on the same line as a move (`G90`, `G55`, `G94` …) were lost, and a tool length (`G43.1`) was treated as a move.
+- **Job list with several machines:** each machine is now watched on its own.
+- **Tool magazine:** a place counts only when X, Y and Z are all filled in.
+- **Flashing:** damaged `.hex` files are refused instead of ending the program.
+
+*Milling*
+- **Two operations on one shape:** the tools of further operations and of the dowel holes were not saved in the project file, so another computer could use a wrong tool.
+- **Pockets with a side step over half the cutter:** a thin ridge could stay in the middle or in narrow places.
+- **Holding tabs:** with a finishing pass the tabs could be cut away at the end, and tabs set by hand were left out when the finishing allowance was large. If a tab does not fit, there is now a message.
+- **3D, rest roughing:** no more fast moves down into the steps that the bigger cutter left standing.
+- **Two-sided milling:** the start height now counts for the depth, "stock around the drawing" looks at both sides, and moving the flip line keeps the back in place. A linked copy on the back stays there.
+
+*Laser, plasma and plotter*
+- **Kerf and lead-in of holes** were wrong when the outline of the part was on a layer that is not lasered at the moment, or is milled: the hole became too big, or the lead-in burnt into the part.
+- **Pictures on a "fill + line" layer** were burnt with the power of the cut. Now the power of the fill counts, and the time shown fits.
+- **Plasma, shared cuts:** a start point set by hand is kept, and messages name the right shape.
+- **Saving an `.rd` file** now warns when the drawing has changed since the job was made. The plotter preview disappears when the drawing changes.
+
+*Drawing and files*
+- **Text in a group:** changing a text deleted everything else in the same group, for example the frame of a sign.
+- **Turned, mirrored or enlarged texts** stay that way when you change them. Before, they jumped back to upright and to the old size.
+- **Decimal comma:** some fields (tool magazine, job costs, saved places, vice, gamepad and others) read "10,5" as 10. Now a comma works everywhere.
+- **Hidden and locked layers, back side:** several commands (select open lines, same size, same layer, stretch, measure and others) also picked shapes that nobody sees.
+- **Copies, patterns and serial numbers** now point to their own islands and partners. "Cut into tiles" leaves the unselected parts of a group alone.
+- **Inches** now also work on the command line and in the inlay window. Undo while dragging no longer mixes up the drawing.
+- **Projects in tabs:** opening or switching to a project also switches the machine type, a new project keeps the machine that is set (at the laser it became one for the router), a file that is open in another tab can't be overwritten by accident, and constraints no longer jump into another project.
+- **3D body window:** each change is one undo step, and nothing is written into another bed. Moulds and long boards notice when the drawing has changed.
+- **3D model in layers:** a rod hole exactly on the line where a sheet is split becomes a notch in both pieces.
+- **Gears:** a bore that leaves nothing of the small wheel, or only loose teeth, is noticed.
+- **Times:** the setup sheet, the cutting plan, the height map, plates, materials and the names of saved pictures showed world time. Now it is the time of your computer.
+- **Two crashes** fixed: tabs exactly as wide as the part in two-sided 3D milling, and cutting open a tiny block in the simulation. Very long programs with many simulation messages no longer take forever.
+
+*Importing files*
+- **PDF and AI:** groups and drawings in several pieces are now complete, turned pages and pages with their own unit have the right place and size, and some files that were refused open now. What lies on no page (hidden Illustrator layers, old versions) is left out. A note says what is missing.
+- **DXF:** switched-off and frozen layers, the paper layout and hidden parts are left out, as in the CAD program, and the console names them. Lines, ellipses and splines from mirrored views are no longer on the wrong side.
+- **SVG:** parts hidden by a style sheet stay out, and drawings whose page and `viewBox` have different proportions are no longer stretched. A broken SVG picture no longer ends the program.
+- **EPS:** a damaged file can no longer block the program for minutes or end it.
+- **Paper nets** from a 3D model with many faces are calculated about three times as fast.
+
+*Windows and Linux*
+- **Windows:** opening the setup sheet and showing a file in the Explorer work with special characters in the path, and times are shown in local time. **Linux:** the setup sheet opens in a sandboxed Firefox too. **Flatpak:** the fonts of the system are found.
+
+**Security**
+- **Error reports and console:** Wi-Fi name and passwords of grblHAL boards (`$74` to `$77`) are now masked too. After setting up Wi-Fi, the status report setting of the board is put back even if a line was refused.
+
 ## 0.6.9 Beta
 
 **New**

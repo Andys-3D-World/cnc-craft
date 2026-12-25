@@ -48,6 +48,8 @@ fn fixn(v: f64, d: usize) -> f64 {
 #[derive(Clone, Debug)]
 pub struct Item {
     pub idx: usize,
+    /// Kennung der Form: findet sie wieder, wenn sich die Zeichnung geändert hat, solange das Fenster offen ist
+    pub id: String,
     pub pts: Vec<DPt>,
     pub closed: bool,
 }
@@ -66,7 +68,7 @@ pub fn selection(all: &[Value], sel: &[usize]) -> Vec<Item> {
             }
             // isClosedShape (shapeTransform.ts)
             let closed = p.closed && (sh["type"] == "circle" || sh["type"] == "rect" || (sh["type"] == "polyline" && truthy(sh.get("closed"))));
-            out.push(Item { idx: i, pts: p.pts.iter().map(|q| DPt { x: q.x / MM, y: q.y / MM }).collect(), closed });
+            out.push(Item { idx: i, id: sh["id"].as_str().unwrap_or("").to_string(), pts: p.pts.iter().map(|q| DPt { x: q.x / MM, y: q.y / MM }).collect(), closed });
         }
     }
     out
@@ -263,6 +265,20 @@ pub fn open_ridge(mode: &str, all: &[Value], sel: &[usize], tools: &[Value], raw
     Ok(Ridge { o, items, loops, nest, inr, vs, es, saved })
 }
 
+/// Dieselben Linien in der Zeichnung von jetzt (Stellen neu gesucht). None = eine fehlt oder liegt anders als beim Öffnen
+pub fn find_again(all: &[Value], items: &[Item]) -> Option<Vec<Item>> {
+    let mut at: Vec<usize> = vec![];
+    for it in items {
+        let i = all.iter().position(|s| !it.id.is_empty() && s["id"].as_str() == Some(&it.id) && !crate::project::not_shown(s))?;
+        if !at.contains(&i) {
+            at.push(i);
+        }
+    }
+    let now = selection(all, &at);
+    let same = now.len() == items.len() && now.iter().zip(items).all(|(a, b)| a.id == b.id && a.closed == b.closed && a.pts.len() == b.pts.len() && a.pts.iter().zip(&b.pts).all(|(p, q)| p.x == q.x && p.y == q.y));
+    same.then_some(now)
+}
+
 /// Formen einstellen und die Grund-Tasche vorn einfügen (Ridge::ok). Gibt die neue Auswahl zurück (Stellen der Formen)
 pub fn ridge_apply(all: &mut Vec<Value>, items: &[Item], nest: &[f64], loops: &[Vec<DPt>], depth: f64, o: &Value, seed: &mut u64) -> Vec<usize> {
     let z = -fixn(depth, 3);
@@ -453,6 +469,8 @@ pub struct Mould {
     running: Option<String>,
     rx: Option<mpsc::Receiver<(String, Value)>>,
     look: Option<(String, Value)>,
+    /// Zeichnung beim Öffnen (run::fingerprint): aus ihr stammen die Linien
+    pub print: String,
 }
 
 pub const MOULD_TOOL_TYPES: [&str; 4] = ["ball", "taper", "endmill", "bullnose"];
@@ -490,7 +508,7 @@ pub fn open_mould(mode: &str, all: &[Value], sel: &[usize], tools: &[Value], raw
         mould_defaults(&mut o, &t);
     }
     let saved = o.to_string();
-    Ok(Mould { o, paths, any_open, tools: tl, saved, done: None, running: None, rx: None, look: None })
+    Ok(Mould { o, paths, any_open, tools: tl, saved, done: None, running: None, rx: None, look: None, print: String::new() })
 }
 
 /// Vorgaben zum Fräser (defaults in decoh.rs)
@@ -776,7 +794,7 @@ impl crate::App {
         let r = if name == "ridge" {
             open_ridge(&mode, self.project.shapes(), &sel, &tools, st.get(KEY_RIDGE).as_deref()).map(|w| self.ex.deco.ridge = Some(w))
         } else {
-            open_mould(&mode, self.project.shapes(), &sel, &tools, st.get(KEY_MOULD).as_deref()).map(|w| self.ex.deco.mould = Some(w))
+            open_mould(&mode, self.project.shapes(), &sel, &tools, st.get(KEY_MOULD).as_deref()).map(|w| self.ex.deco.mould = Some(Mould { print: crate::run::fingerprint(&self.project), ..w }))
         };
         if let Err(k) = r {
             self.log(self.tx.t(k));
@@ -789,6 +807,12 @@ impl crate::App {
                 RidgeAct::None => self.ex.deco.ridge = Some(w),
                 RidgeAct::Close => {}
                 RidgeAct::Apply(depth) => {
+                    // die Zeichnung ist bedienbar geblieben: gelöscht, verschoben oder ein anderes Bett gewählt?
+                    let Some(items) = find_again(self.project.shapes(), &w.items) else {
+                        self.log(self.tx.t("deco.changed"));
+                        return;
+                    };
+                    w.items = items;
                     self.ed.change(&mut self.project, |all, sel, seed| {
                         let got = ridge_apply(all, &w.items, &w.nest, &w.loops, depth, &w.o, seed);
                         *sel = got.into_iter().collect();
@@ -806,7 +830,7 @@ impl crate::App {
                 MouldAct::Close => {}
                 MouldAct::Load(g) => {
                     let name = self.tx.t("deco.moulding");
-                    if self.load_text_job(&name, &g) {
+                    if self.load_text_job_of(&name, &g, w.print.clone()) {
                         self.log(self.tx.t("deco.mouldLoaded"));
                     } else {
                         self.ex.deco.mould = Some(w);
@@ -980,5 +1004,19 @@ mod twins {
             }
         }
         assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+
+    /// The drawing changed while the window was open: moved up in the list is fine, gone or moved on the bed is not
+    #[test]
+    fn lines_are_found_again_by_their_id() {
+        let sq = |id: &str, x: f64| serde_json::json!({ "id": id, "type": "polyline", "closed": true, "x": x, "y": 0, "w": 60, "h": 60,
+            "points": [{ "x": x, "y": 0 }, { "x": x + 60.0, "y": 0 }, { "x": x + 60.0, "y": 60 }, { "x": x, "y": 60 }] });
+        let all = vec![sq("a", 0.0), sq("b", 100.0), sq("c", 200.0)];
+        let items = selection(&all, &[1, 2]);
+        assert_eq!(items.len(), 2);
+        let again = find_again(&all[1..], &items).unwrap();
+        assert_eq!(again.iter().map(|i| i.idx).collect::<Vec<_>>(), [0, 1]);
+        assert!(find_again(&all[..2], &items).is_none(), "c is gone");
+        assert!(find_again(&[sq("b", 101.0), sq("c", 200.0)], &items).is_none(), "b was moved");
     }
 }

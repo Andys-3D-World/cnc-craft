@@ -217,12 +217,36 @@ pub fn build_resume(lines: &[String], from: f64, mode: &str, active_wcs: &str) -
     if has_axis && !has_motion && motion >= 0.0 {
         line0 = format!("G{} {line0}", js_num(motion));
     }
-    if mode == "laser" && spindle != "M5" && has_axis && !fw.iter().any(|q| q.0 == 'S') && motion != 0.0 {
+    // Laser: Der Vorspann schaltet mit S0 ein. Die gemerkte Leistung gehört an die erste SCHNEIDENDE Zeile – das eigene G-Wort
+    // der Startzeile zählt (vorher war es ein G0), und beginnt es mit einer Leerfahrt, erst danach
+    let own = |w: &[(char, f64)]| w.iter().rev().find(|q| q.0 == 'G' && q.1 >= 0.0 && q.1 <= 3.0).map(|q| q.1);
+    let mut now = own(&fw).unwrap_or(motion);
+    // nicht auf einer reinen Z-Fahrt: dort würde der Strahl auf der Stelle brennen
+    let sideways = |w: &[(char, f64)]| w.iter().any(|q| "XYA".contains(q.0));
+    let cuts = now != 0.0 && sideways(&fw);
+    if mode == "laser" && spindle != "M5" && cuts && !fw.iter().any(|q| q.0 == 'S') {
         if let Some(sv) = s {
+            // hinter einem „;“ wäre die Leistung nur ein Kommentar
+            if line0.contains(';') {
+                line0 = strip(&line0).trim_end().to_string();
+            }
             line0 += &format!(" S{}", n3(sv));
         }
     }
     rest[0] = line0;
+    if let Some(sv) = s.filter(|_| mode == "laser" && spindle != "M5" && !cuts && !fw.iter().any(|q| q.0 == 'S')) {
+        for l in rest.iter_mut().skip(1) {
+            let w = words(&strip(l));
+            if w.iter().any(|q| q.0 == 'S') {
+                break;
+            }
+            now = own(&w).unwrap_or(now);
+            if now != 0.0 && sideways(&w) {
+                *l = format!("{} S{}", strip(l).trim_end(), n3(sv));
+                break;
+            }
+        }
+    }
     Ok(Plan { pre, rest, pos: (x, y, z), spindle, s, f, tool_note })
 }
 
@@ -353,6 +377,53 @@ mod tests {
         assert_eq!(ride_pre(&p, &g, "laser")[1..], l("M4 S0\nG0 X5 Y0\nG1 F900"));
     }
 
+    /// An imported laser program writes its power only once: it must come back on the first line that cuts – the start line's
+    /// own G word counts, a start on a travel move gets it afterwards, never inside a comment
+    #[test]
+    fn the_laser_power_comes_back_on_the_first_cut() {
+        let l = |t: &str| t.lines().map(String::from).collect::<Vec<_>>();
+        let g = l("G21\nG90\nM4 S500\nG0 X10 Y0\nG1 X20 F1000 ; cut\nG1 X30\nG0 X40\nX50\nG1 X60\nM5");
+        let rest = |from: f64| build_resume(&g, from, "laser", "G54").ok().unwrap().rest;
+        assert_eq!(rest(4.0)[..2], l("G1 X20 F1000 S500\nG1 X30"));
+        assert_eq!(rest(6.0)[..3], l("G0 X40\nX50\nG1 X60 S500"));
+        assert_eq!(rest(5.0)[0], "G1 X30 S500");
+        // a move of the height alone never burns
+        let z = l("G21\nG90\nM3 S500\nG0 X10 Y0\nG1 Z-1 F300\nG1 X20 F800\nM5");
+        assert_eq!(build_resume(&z, 4.0, "laser", "G54").ok().unwrap().rest, l("G1 Z-1 F300\nG1 X20 F800 S500\nM5"));
+        // own power later in the program: nothing is added in front of it
+        let g = l("G21\nG90\nM4 S500\nG0 X10 Y0\nG1 X20 F1000\nG0 X40\nG1 X60 S200\nM5");
+        assert_eq!(build_resume(&g, 5.0, "laser", "G54").ok().unwrap().rest, l("G0 X40\nG1 X60 S200\nM5"));
+    }
+
+    const MOVED_POWER: &[&str] = &[
+        "build: mill from 3 (laser)",
+        "build: mill from 3 (laser G55)",
+        "build: mill from 4 (laser)",
+        "build: mill from 4 (laser G55)",
+        "build: mill from 5 (laser)",
+        "build: mill from 5 (laser G55)",
+        "build: mill from 6 (laser)",
+        "build: mill from 6 (laser G55)",
+        "build: mill from 10 (laser)",
+        "build: mill from 10 (laser G55)",
+        "build: mill from 11 (laser)",
+        "build: mill from 11 (laser G55)",
+        "build: mill from 12 (laser)",
+        "build: mill from 12 (laser G55)",
+        "build: mill from 16 (laser)",
+        "build: mill from 16 (laser G55)",
+        "build: mill from 19 (laser)",
+        "build: mill from 19 (laser G55)",
+        "build: mill from 20 (laser)",
+        "build: mill from 20 (laser G55)",
+        "build: mill from 21 (laser)",
+        "build: mill from 21 (laser G55)",
+        "build: laser from 5 (laser)",
+        "build: laser from 5 (laser G54)",
+        "build: laser from 11 (laser)",
+        "build: laser from 11 (laser G54)",
+    ];
+
     #[derive(Deserialize)]
     struct Case {
         name: String,
@@ -370,7 +441,18 @@ mod tests {
         let mut bad = Vec::new();
         for c in &cases {
             let job: Job = serde_json::from_value(c.job.clone()).unwrap_or_else(|e| panic!("{}: {e}", c.name));
-            if let Some(d) = exact_diff(&run(&job), &c.want, "") {
+            let now = run(&job);
+            // The old program put the remembered laser power on the travel move, or lost it when the start line carried its own
+            // G1. These cases pin that mistake: the power has to be on the first cut, and nothing else may differ
+            if MOVED_POWER.contains(&c.name.as_str()) {
+                let lines = |v: &Value| v["rest"].as_array().unwrap().iter().map(|l| l.as_str().unwrap().to_string()).collect::<Vec<_>>();
+                let bare = |l: Vec<String>| l.iter().map(|t| t.split(" S").next().unwrap().to_string()).collect::<Vec<_>>();
+                assert_eq!(bare(lines(&now)), bare(lines(&c.want)), "{}", c.name);
+                let cut = lines(&now).into_iter().find(|t| (t.starts_with("G1") || t.starts_with("G2")) && t.contains(['X', 'Y'])).unwrap_or_default();
+                assert!(cut.is_empty() || cut.contains(" S"), "{}: {cut}", c.name);
+                continue;
+            }
+            if let Some(d) = exact_diff(&now, &c.want, "") {
                 bad.push(format!("{}: {d}", c.name));
             }
         }

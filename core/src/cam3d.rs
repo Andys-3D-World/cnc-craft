@@ -1436,7 +1436,9 @@ pub fn rough(m: &Model, bounds: [f64; 4], margin: bool, op: &ToolOp, zone: Optio
                 hi
             }
         };
-        let top = if k == 0 { m.top } else { zs[k - 1] };
+        // Restschruppen: Das größere Werkzeug lässt Stufen stehen, höher als die Ebene darüber – wie hoch, weiß hier niemand (es
+        // hängt an seiner Zustellung). Im Eilgang also nur bis über das Modell, dann mit Vorschub
+        let top = if k == 0 || op.rest.is_some() { m.top } else { zs[k - 1] };
         if op.adaptive {
             // Material dieser Schicht: was der Fräser von den erlaubten Stellen aus erreicht (beim Restschruppen nur der Rest)
             let mut mat = dilate(&inside, &g, r);
@@ -1556,6 +1558,10 @@ fn refine_row(m: &Model, c: Cutter, sc: &mut Scratch, row: Vec<P3>, tol: f64) ->
 
 /// Bis hierhin kann nach dem Schruppen über (x, y) noch Material stehen
 fn stock_top(m: &Model, ro: &ToolOp, x: f64, y: f64, sc: &mut Scratch) -> f64 {
+    // nach dem Restschruppen stehen die Stufen des größeren Werkzeugs, wo es nichts mehr zu tun fand
+    if ro.rest.is_some() {
+        return m.top;
+    }
     let a = ro.allowance.max(0.0);
     let d = m.drop(x, y, ro.cutter().grown(a), sc) + a;
     layers(m.top, ro.step_down, m.floor + a).into_iter().filter(|&z| z >= d - 1e-6).fold(m.top, f64::min)
@@ -2709,5 +2715,21 @@ mod tests {
         let p = run(&j);
         assert!(p.iter().all(|p| p.kind == 1));
         assert!(p.iter().map(|p| p.layer).max().unwrap() >= 2);
+    }
+
+    /// Rest roughing: the bigger tool left steps higher than the layer above, so a rapid down may only go to the model's top
+    #[test]
+    fn rest_roughing_never_drops_fast_into_the_steps() {
+        let mut tris = hemisphere(20.0, 48, 16);
+        tris.extend(plane(0.0, 20.0));
+        let m = Model::new(place(&tris, &job(true, false).place), -10.0);
+        let mut op = job(true, false).rough.unwrap();
+        op.rest = Some(serde_json::from_value(serde_json::json!({ "ball": false, "diameter": 16.0, "taperAngle": 0.0, "tipDia": 0.0 })).unwrap());
+        let cancel = AtomicBool::new(false);
+        let paths = rough(&m, [10.0, 10.0, 50.0, 50.0], true, &op, None, &cancel, &|_, _| {}).unwrap();
+        assert!(paths.iter().any(|p| p.pts[0][2] < -3.5), "deeper layers are there");
+        assert!(paths.iter().all(|p| p.top == m.top), "{:?}", paths.iter().map(|p| p.top).collect::<Vec<_>>());
+        let mut sc = m.scratch();
+        assert_eq!(stock_top(&m, &op, 12.0, 12.0, &mut sc), m.top);
     }
 }

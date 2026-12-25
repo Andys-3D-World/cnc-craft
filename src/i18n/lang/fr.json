@@ -13850,5 +13850,15 @@
   "hb.animals.title": "Animaux à emboîter",
   "hb.animals.body": "{{anm.desc}}\n\n![animals]\n\n## Pas à pas\n1. Choisissez un animal. Chacun apporte une taille adaptée.\n2. Réglez [[anm.size]], [[anm.n]] et [[anm.young]].\n3. Ajoutez un nom si vous le souhaitez.\n4. {{gen.fitHint}}\n5. {{anm.build}} Pour le T. rex, emboîtez d'abord les deux traverses dans les pattes, puis posez le corps dessus.\n\n## Bon à savoir\n- {{anm.detailHint}}\n- Tous les animaux sont calculés pour que leur centre de gravité se trouve entre les pieds.\n- Si une pièce a trop de jeu, une goutte de colle à bois dans la fente aide.\n- {{anm.safe}}\n\n> Le générateur n'a pas encore été essayé sur une machine. Découpez d'abord un petit échantillon.",
   "anm.info": "{n} pièces. L'adulte mesure {w} mm de long, {d} mm de large et {h} mm de haut.",
-  "anm.build.legs": "Montage sans colle : emboîtez le corps par le haut sur les pattes."
+  "anm.build.legs": "Montage sans colle : emboîtez le corps par le haut sur les pattes.",
+  "gcw.tabsNoPlace": "Forme {n} : {k} attaches placées à la main n’ont pas trouvé de place sur la trajectoire de la fraise et manquent. Veuillez les replacer.",
+  "deco.changed": "Le dessin a changé depuis l’ouverture de la fenêtre. Rien n’a été appliqué : sélectionnez les formes et rouvrez la fenêtre.",
+  "res.pl.noPierce": "⚠ Ce programme n’amorce qu’au bord de la tôle. Il ne connaît ni la hauteur ni la durée pour percer au milieu de la tôle : la torche percerait à la hauteur de coupe, ce qui peut endommager la buse. Mieux vaut recommencer au bord ou dans une coupe existante.",
+  "ptab.taken": "[Projet] {name} est ouvert dans un autre onglet. Rien n’a été enregistré : choisissez un autre nom ou fermez d’abord cet onglet.",
+  "dxf.hidden": "Non importé, car le fichier lui-même ne l'affiche pas (calque désactivé ou gelé, présentation, masqué) : {list}. Si vous en avez besoin, affichez-le dans votre logiciel de CAO et enregistrez à nouveau.",
+  "dxf.hiddenAll": "Tout est masqué dans le DXF ({list}). Tout a quand même été importé – vérifiez ce dont vous avez vraiment besoin.",
+  "dxf.hiddenPaper": "présentation (espace papier)",
+  "dxf.hiddenSingle": "masqué individuellement",
+  "pdf.missing": "{n} groupe(s) du PDF n'ont pas pu être lus – il manque des parties du dessin. Dissociez les groupes et aplatissez la transparence dans votre logiciel graphique, puis enregistrez à nouveau.",
+  "pdf.offPage": "{n} dessin(s) du PDF ne se trouvent sur aucune page (calques masqués, par exemple) et n'ont pas été repris. Si vous en avez besoin, affichez-les dans votre logiciel graphique et enregistrez à nouveau."
 }

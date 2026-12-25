@@ -402,7 +402,7 @@ pub fn pick_for_dim(list: &[Value], p: [f64; 2], hit: Option<usize>) -> Option<u
     }
     let mut best = None;
     let mut ba = f64::INFINITY;
-    for (i, s) in list.iter().enumerate().filter(|(_, s)| !crate::drawlayers::frozen(s)) {
+    for (i, s) in list.iter().enumerate().filter(|(_, s)| crate::drawlayers::free(s)) {
         let Some(path) = shapes::shape_to_paths(s).into_iter().find(|q| q.closed && q.pts.len() >= 3) else { continue };
         if !shapes::point_in_path(p[0], p[1], &path.pts) {
             continue;

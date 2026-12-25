@@ -371,7 +371,7 @@ fn parse_hex(c: &str) -> Color32 {
                 Color32::GRAY
             }
         }
-        6 => match (v(&h[0..2]), v(&h[2..4]), v(&h[4..6])) {
+        6 if h.is_ascii() => match (v(&h[0..2]), v(&h[2..4]), v(&h[4..6])) {
             (Some(r), Some(g), Some(b)) => Color32::from_rgb(r, g, b),
             _ => Color32::GRAY,
         },
@@ -475,6 +475,16 @@ mod tests {
 mod twins {
     use super::*;
     use base64::Engine;
+
+    #[test]
+    fn colours_that_are_none_become_grey() {
+        assert_eq!(parse_hex("#ff8000"), Color32::from_rgb(255, 128, 0));
+        assert_eq!(parse_hex("#f80"), Color32::from_rgb(255, 136, 0));
+        // six bytes, but not six digits
+        for c in ["äöü", "aäbc", "€€", "#zzzzzz", ""] {
+            assert_eq!(parse_hex(c), Color32::GRAY, "{c}");
+        }
+    }
 
     #[test]
     fn stl_export_like_the_app() {

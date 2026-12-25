@@ -266,6 +266,10 @@ struct Job {
     finishing: bool,     // M400 gesendet – warten aufs Ende
     errors: usize,
     last_spindle: Option<String>, // letztes M3/M4 (zum Wiederherstellen nach Pause)
+    /// Einheit (G20/G21), G90/G91 und Vorschub, wie das Programm sie zuletzt gesetzt hat: Von Hand fahren ändert alle drei
+    modal: [Option<String>; 3],
+    /// seit dem Halt wurde von Hand etwas geschickt
+    hand: bool,
 }
 
 struct Inner {
@@ -577,6 +581,14 @@ impl Marlin {
                                 "M5" | "M05" => j.last_spindle = None,
                                 _ => {}
                             }
+                            for w in l.split_whitespace() {
+                                match w {
+                                    "G20" | "G21" => j.modal[0] = Some(w.into()),
+                                    "G90" | "G91" => j.modal[1] = Some(w.into()),
+                                    _ if w.starts_with('F') && w.len() > 1 => j.modal[2] = Some(format!("G1 {w}")),
+                                    _ => {}
+                                }
+                            }
                         }
                     }
                     pick
@@ -681,6 +693,7 @@ impl Marlin {
             if stopped() { return Err("stopped".into()); }
             if let Some(j) = inner.job.as_ref() { if !(j.paused || j.tc_announced) { return Err("job running".into()); } }
             if lines.iter().any(|l| l == "M999") { inner.halted = false; }
+            if let Some(j) = inner.job.as_mut() { j.hand = true; }
             if inner.queue.len() > 50 { return Err("busy".into()); }
             let id = inner.next_id;
             inner.next_id += 1;
@@ -769,7 +782,7 @@ impl Marlin {
             if inner.job.is_some() { return Err("busy".into()); }
             if inner.halted { return Err("alarm".into()); }
             inner.motion = 0;
-            inner.job = Some(Job { lines, notes, next: 0, rest: VecDeque::new(), acked: 0, paused: false, stopping: false, tool_change: None, tc_announced: false, tc_emit: false, finishing: false, errors: 0, last_spindle: None });
+            inner.job = Some(Job { lines, notes, next: 0, rest: VecDeque::new(), acked: 0, paused: false, stopping: false, tool_change: None, tc_announced: false, tc_emit: false, finishing: false, errors: 0, last_spindle: None, modal: [None, None, None], hand: false });
         }
         self.pump();
         self.progress(true);
@@ -789,7 +802,7 @@ impl Marlin {
     }
 
     pub fn resume_job(&self) -> Result<(), String> {
-        let restore = {
+        {
             let mut inner = self.sh.inner.lock().unwrap();
             let j = inner.job.as_mut().ok_or("no job")?;
             // Wechsel vorgemerkt, aber noch nicht gemeldet (die Maschine fährt noch, M400 steht aus): er bleibt. Sonst
@@ -799,9 +812,13 @@ impl Marlin {
                 j.tc_announced = false;
             }
             j.paused = false;
-            if self.sh.laser { j.last_spindle.clone() } else { None }
-        };
-        if let Some(s) = restore { self.enqueue(s, Who::Internal, true); }
+            // Von Hand gefahren (G21, G91, eigener Vorschub, G90): das Programm bekommt seine Einstellungen zurück
+            let mut restore: Vec<String> = if std::mem::take(&mut j.hand) { j.modal.iter().flatten().cloned().collect() } else { Vec::new() };
+            if self.sh.laser { restore.extend(j.last_spindle.clone()); }
+            // HINTEN anstellen: Wartet das M5 der Pause noch auf seinen Platz (eine Zeile ist noch unterwegs), käme es sonst
+            // erst nach dem Einschalten dran, und der Rest liefe ohne Laser. Job-Zeilen kommen erst nach der Warteschlange
+            inner.queue.extend(restore.into_iter().map(|l| (l, Who::Internal)));
+        }
         self.pump();
         self.progress(true);
         Ok(())

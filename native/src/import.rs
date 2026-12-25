@@ -131,6 +131,28 @@ fn svg_origin(key: &Option<String>, layer: &Option<String>) -> Origin {
 // LESER (je Format eine Funktion: Text/Bytes → Res oder Fehlertext)
 // =====================================================================
 
+/// Was die DXF-Datei selbst nicht zeigt: „12× Hilfslinien, 3× Papierbereich“. Ebenen-Namen sind fremder Text: gekürzt, ohne Steuerzeichen
+fn hidden_list(tx: &Texts, h: &importdxf::Hidden) -> String {
+    const MAX: usize = 12;
+    let name = |s: &str| -> String {
+        let mut t: String = s.chars().filter(|c| !c.is_control()).take(60).collect();
+        if s.chars().count() > 60 {
+            t.push('…');
+        }
+        t
+    };
+    let mut l: Vec<String> = h.layers.iter().take(MAX).map(|(k, n)| format!("{n}× {}", name(k))).collect();
+    if h.layers.len() > MAX {
+        l.push("…".into());
+    }
+    for (n, key) in [(h.paper, "dxf.hiddenPaper"), (h.single, "dxf.hiddenSingle")] {
+        if n > 0 {
+            l.push(format!("{n}× {}", tx.t(key)));
+        }
+    }
+    l.join(", ")
+}
+
 fn read_dxf(tx: &Texts, text: &str) -> Result<Res, String> {
     let p = importdxf::parse_dxf(text).map_err(|e| if e == "tooBig" { tx.t("dxf.errTooBig") } else { e })?;
     if p.binary {
@@ -160,6 +182,9 @@ fn read_dxf(tx: &Texts, text: &str) -> Result<Res, String> {
     let skipped_list = list(&p.skipped, false);
     if !skipped_list.is_empty() {
         warnings.push(tx.tv("dxf.skipped", &[("list", skipped_list)]));
+    }
+    if !p.hidden.is_empty() {
+        warnings.push(tx.tv(if p.hidden.all { "dxf.hiddenAll" } else { "dxf.hidden" }, &[("list", hidden_list(tx, &p.hidden))]));
     }
     if p.units == 0.0 {
         warnings.push(tx.t("dxf.noUnits"));
@@ -206,10 +231,14 @@ fn read_pdf(tx: &Texts, bytes: &[u8]) -> Result<Res, String> {
         "notpdf" => return Err(tx.t("pdf.errNotPdf")),
         _ => {}
     }
+    let missing = (p.missing > 0).then(|| tx.tv("pdf.missing", &[("n", p.missing.to_string())]));
     if p.contents == 0 {
-        return Err(tx.t("pdf.errNoVectors"));
+        return Err([Some(tx.t("pdf.errNoVectors")), missing].into_iter().flatten().collect::<Vec<_>>().join(" "));
     }
-    let mut warnings = Vec::new();
+    let mut warnings: Vec<String> = missing.into_iter().collect();
+    if p.off_page > 0 {
+        warnings.push(tx.tv("pdf.offPage", &[("n", p.off_page.to_string())]));
+    }
     if p.text_blocks > 0 {
         warnings.push(tx.t("pdf.textSkipped"));
     }
@@ -679,6 +708,30 @@ mod tests {
         assert_eq!(err("a.eps", b"hello"), Some(tx.t("eps.errNot")));
         assert_eq!(err("a.eps", b"%!PS\n(x) show"), Some(tx.t("eps.errNone")));
         assert_eq!(err("a.eps", b"%PDF-1.4"), Some(tx.t("pdf.errNoVectors")));
+    }
+
+    /// Was fehlt, wird gesagt: ausgeblendete Ebenen einer DXF, nicht lesbare Gruppen eines PDFs
+    #[test]
+    fn missing_parts_are_named() {
+        let tx = Texts::new("en");
+        let line = |l: &str, x: i32| format!("0\nLINE\n8\n{l}\n10\n{x}\n20\n0\n11\n{x}\n21\n9\n");
+        let dxf = |ent: &str| format!("0\nSECTION\n2\nTABLES\n0\nTABLE\n2\nLAYER\n0\nLAYER\n2\nHelp <b>\n62\n-3\n0\nENDTAB\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n{ent}0\nENDSEC\n0\nEOF\n");
+        let o = run("a.dxf", dxf(&(line("A", 5) + &line("Help <b>", 9) + &line("Help <b>", 12))).as_bytes());
+        assert_eq!(o.shapes.len(), 1);
+        let text = tx.tv("dxf.hidden", &[("list", "2× Help <b>".into())]);
+        assert!(o.lines.iter().any(|l| l.ends_with(&text)), "{:?}", o.lines);
+        let o = run("a.dxf", dxf(&(line("Help <b>", 9) + &line("A\n67\n1", 5))).as_bytes());
+        assert_eq!(o.shapes.len(), 2);
+        let text = tx.tv("dxf.hiddenAll", &[("list", format!("1× Help <b>, 1× {}", tx.t("dxf.hiddenPaper")))]);
+        assert!(o.lines.iter().any(|l| l.ends_with(&text)), "{:?}", o.lines);
+        // viele Ebenen mit langen Namen bleiben eine lesbare Zeile
+        let many = importdxf::Hidden { layers: (0..500).map(|i| (format!("{i}{}", "x".repeat(900)), 1)).collect(), ..Default::default() };
+        assert!(hidden_list(&tx, &many).chars().count() < 900);
+
+        let pdf = |c: &str| format!("%PDF-1.4\n1 0 obj <</Type/Page/Contents 2 0 R>> endobj\n2 0 obj <<>> stream\n{c}\nendstream\n3 0 obj <</Subtype/Form>> stream\n0 0 m 9 9 l S\nendstream\n");
+        let o = run("a.pdf", pdf("0 0 m 99 0 l S /X Do").as_bytes());
+        assert!(o.shapes.len() == 1 && o.lines.iter().any(|l| l.ends_with(&tx.tv("pdf.missing", &[("n", "1".into())]))), "{:?}", o.lines);
+        assert!(import(&tx, "a.pdf", pdf("/X Do").as_bytes(), BED, &mut 1).err().unwrap().contains(&tx.tv("pdf.missing", &[("n", "1".into())])));
     }
 
     /// DXF: ein geschlossenes Rechteck 40 × 30 mm (LWPOLYLINE) und ein Kreis r 5 darin

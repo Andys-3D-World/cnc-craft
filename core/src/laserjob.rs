@@ -266,10 +266,22 @@ pub fn run(a: &Value) -> Result<Value, String> {
 
     let kerf_of = |l: &Value| js_number(get(l, "kerfOff").or(Some(&json!(0)))).clamp(-2.0, 2.0);
     let is_line = |l: &Value| get(l, "mode").and_then(|m| m.as_str()).is_some_and(|m| m == "line" || m == "fill+line");
+    // Formen, die dieser Lauf auslässt, aber zum Teil gehören (Ebene ohne Haken „Lasern“, verbrauchte Platte), und Umrisse,
+    // die der Fräser schneidet: Ohne sie sähe ein Loch wie die Außenkante eines Teils aus
+    let list = |k: &str| get(a, k).and_then(|v| v.as_array()).map(|v| v.as_slice()).unwrap_or(&[]);
+    let mut left_out: Vec<(&Value, Value)> = vec![];
+    for s in list("around") {
+        if let Some(l) = layer_of(s, layers, fallback)?.filter(is_line) {
+            left_out.push((s, l));
+        }
+    }
+    let milled = list("milled");
     let nest = order.iter().any(|g| is_line(&g.0) && kerf_of(&g.0) != 0.0).then(|| {
-        let all: Vec<(&Value, bool)> = order.iter().flat_map(|g| g.1.iter().map(|s| (s.1, is_line(&g.0)))).collect();
+        let all: Vec<(&Value, bool)> = order.iter().flat_map(|g| g.1.iter().map(|s| (s.1, is_line(&g.0)))).chain(left_out.iter().map(|x| (x.0, true))).chain(milled.iter().map(|s| (s, true))).collect();
         Nest::new(&all)
     });
+    // so viel Energie je mm: Was viel schwächer brennt, ist eine Gravur und kein Schnitt
+    let dose = |l: &Value| js_number(get(l, "power")) * js_number(get(l, "passes")).max(1.0) / js_number(get(l, "speed")).max(1e-9);
 
     let mut out_layers = vec![];
     let mut blob_order = vec![];
@@ -365,7 +377,23 @@ pub fn run(a: &Value) -> Result<Value, String> {
         let mut start_in_tab = 0usize;
         let mut paths = vec![];
         if has_line {
-            let input = json!({ "leadIn": lg("leadIn"), "closed": rust_closed, "open": rust_open });
+            let mut input = json!({ "leadIn": lg("leadIn"), "closed": rust_closed, "open": rust_open });
+            // Schnitte der anderen Ebenen: Liegt ein Loch auf einer eigenen, gehört der Einstich trotzdem ins Loch
+            if js_number(get(layer, "leadIn")) > 0.0 {
+                let cuts_too = |l: &Value| is_line(l) && dose(l) >= 0.5 * dose(layer);
+                let other: Vec<(&Value, bool)> = order
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, g)| *i != li && cuts_too(&g.0))
+                    .flat_map(|(_, g)| g.1.iter().map(|s| (s.1, true)))
+                    .chain(left_out.iter().filter(|x| cuts_too(&x.1)).map(|x| (x.0, true)))
+                    .chain(milled.iter().map(|s| (s, true)))
+                    .collect();
+                let other = Nest::new(&other).0;
+                if !other.is_empty() {
+                    input["other"] = other.iter().map(|(_, p)| plain(&p.iter().map(|q| Pt { x: q.x / PX, y: q.y / PX }).collect::<Vec<_>>())).collect();
+                }
+            }
             let parsed: cutplan::LaserIn = serde_json::from_value(input.clone()).map_err(|e| format!("laserPlan: {e}"))?;
             let r = cutplan::laser_plan(&parsed);
             if r.closed.len() != lines.len() {
@@ -590,5 +618,64 @@ mod tests {
         assert_eq!(ims[1]["offset"], json!(50));
         assert_eq!(ims[1]["ex"], json!([10.0, 0.0]));
         assert_eq!(r["blobOrder"], json!([3, 4]));
+    }
+
+    fn sized(p: &Value) -> [f64; 4] {
+        let v = |i: usize| p["pts"].as_array().unwrap().iter().map(|q| q[i].as_f64().unwrap()).fold((f64::MAX, f64::MIN), |a, x| (a.0.min(x), a.1.max(x)));
+        [v(0).0, v(1).0, v(0).1, v(1).1].map(|x| (x * 1000.0).round() / 1000.0)
+    }
+    /// The outline of the part is on a layer that is not lasered now, or it is milled: the hole is still a hole
+    #[test]
+    fn a_hole_stays_a_hole_when_its_outline_is_left_out() {
+        let on = |mut s: Value, l: &str| {
+            s["laserLayerId"] = json!(l);
+            s
+        };
+        let hole = || vec![on(rect(10.0, 10.0, 20.0, 20.0), "L1")];
+        let outer = on(rect(0.0, 0.0, 50.0, 50.0), "L3");
+        let mut a = args(hole());
+        a["layers"] = json!([layer("L1", "line"), layer("L3", "line"), layer("L2", "fill")]);
+        a["layers"][0]["kerfOff"] = json!(0.1);
+        let first = |a: &Value| sized(&run(a).unwrap()["job"]["layers"][0]["paths"][0]);
+        assert_eq!(first(&a), [9.9, 9.9, 20.1, 20.1], "alone it is a part");
+        for key in ["around", "milled"] {
+            let mut b = a.clone();
+            b[key] = json!([outer]);
+            assert_eq!(first(&b), [10.1, 10.1, 19.9, 19.9], "{key}");
+        }
+        // a filled area around it is no cut
+        let mut b = a.clone();
+        b["around"] = json!([on(rect(0.0, 0.0, 50.0, 50.0), "L2")]);
+        assert_eq!(first(&b), [9.9, 9.9, 20.1, 20.1]);
+    }
+    /// Run-up of a hole on its own layer: it burns into the waste inside the hole, not into the part. An engraved frame around
+    /// parts changes nothing
+    #[test]
+    fn the_run_up_of_a_hole_on_its_own_layer_stays_inside() {
+        let on = |mut s: Value, l: &str| {
+            s["laserLayerId"] = json!(l);
+            s
+        };
+        let mut a = args(vec![on(rect(10.0, 10.0, 30.0, 30.0), "L1"), on(rect(0.0, 0.0, 50.0, 50.0), "L3")]);
+        a["layers"] = json!([layer("L1", "line"), layer("L3", "line"), layer("L2", "fill")]);
+        a["layers"][0]["leadIn"] = json!(3);
+        let from = |a: &Value| run(a).unwrap()["job"]["layers"][0]["paths"][0]["lead"].clone();
+        let inside = |a: &Value| {
+            let p = from(a);
+            let at = |i: usize| p[i].as_f64().unwrap_or_else(|| panic!("no run-up: {p}"));
+            (10.0..=30.0).contains(&at(0)) && (10.0..=30.0).contains(&at(1))
+        };
+        assert!(inside(&a), "{}", from(&a));
+        let mut b = a.clone();
+        b["shapes"].as_array_mut().unwrap().pop();
+        assert!(!inside(&b), "alone it is a part, the run-up lies outside: {}", from(&b));
+        for key in ["around", "milled"] {
+            let mut c = b.clone();
+            c[key] = json!([on(rect(0.0, 0.0, 50.0, 50.0), "L3")]);
+            assert!(inside(&c), "{key}");
+        }
+        // the frame only engraves: a tenth of the energy
+        a["layers"][1]["power"] = json!(8);
+        assert_eq!(run(&a).unwrap()["job"]["layers"][0], run(&b).unwrap()["job"]["layers"][0]);
     }
 }

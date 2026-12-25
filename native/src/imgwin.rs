@@ -767,7 +767,9 @@ pub fn apply_engrave(project: &mut crate::project::Project, ed: &mut crate::edit
 pub fn info_text(tx: &Texts, shape: &Value, img: &Value, layer: Option<&Value>, burn: Option<&picture::Burn>) -> Option<String> {
     let (gw, gh, step) = picture::grid(shape, img)?;
     let (w, h) = picture::size_mm(shape).unwrap_or((0.0, 0.0));
-    let speed = layer.and_then(|l| l.get("speed")).and_then(Value::as_f64).filter(|v| *v != 0.0 && !v.is_nan()).unwrap_or(3000.0);
+    // auf einer Ebene „Füllen + Linie“ graviert das Bild mit den Werten der Fläche
+    let key = if layer.and_then(|l| l.get("mode")).and_then(Value::as_str) == Some("fill+line") { "fillSpeed" } else { "speed" };
+    let speed = layer.and_then(|l| l.get(key)).and_then(Value::as_f64).filter(|v| *v != 0.0 && !v.is_nan()).unwrap_or(3000.0);
     let passes = layer.and_then(|l| l.get("passes")).and_then(Value::as_f64).filter(|v| *v != 0.0 && !v.is_nan()).unwrap_or(1.0);
     let rows = burn.filter(|b| b.gw == gw && b.gh == gh).map_or(gh as f64, burned_rows);
     let interval = img.get("interval").and_then(Value::as_f64).unwrap_or(f64::NAN);

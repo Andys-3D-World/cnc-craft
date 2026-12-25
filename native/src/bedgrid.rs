@@ -397,6 +397,7 @@ impl App {
             return;
         }
         let before = self.cur_mode();
+        self.con_reset();
         self.project.set_active(i);
         if self.cur_mode() != before {
             self.mode_taken();

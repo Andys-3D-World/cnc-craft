@@ -265,8 +265,8 @@ fn warn(key: &str, p: &[(&str, String)]) -> Value {
 }
 
 /// Neighbours share a cut: an approach that would start in the neighbour moves to another place, and what an earlier
-/// contour already cuts is left out
-fn share_cuts(plans: &[(&Value, cutplan::PlasmaPlan)], cut: &Value, settings: &Value) -> Result<Vec<cutplan::PlasmaPlan>, String> {
+/// contour already cuts is left out. Answer: which entry of `plans`, and its plan
+fn share_cuts(plans: &[(&Value, cutplan::PlasmaPlan)], cut: &Value, settings: &Value) -> Result<Vec<(usize, cutplan::PlasmaPlan)>, String> {
     let polys: Vec<Vec<[f64; 2]>> = plans.iter().map(|(_, p)| p.pts.iter().map(|q| [q.x, q.y]).collect()).collect();
     // in the material of another part (inside an odd number of the other contours)
     let in_part = |me: usize, q: &cutplan::Pt| {
@@ -313,7 +313,8 @@ fn share_cuts(plans: &[(&Value, cutplan::PlasmaPlan)], cut: &Value, settings: &V
     Ok(out
         .into_iter()
         .zip(left)
-        .filter_map(|(mut p, l)| {
+        .enumerate()
+        .filter_map(|(i, (mut p, l))| {
             if let Some(l) = l {
                 if l.is_empty() {
                     return None;
@@ -323,7 +324,7 @@ fn share_cuts(plans: &[(&Value, cutplan::PlasmaPlan)], cut: &Value, settings: &V
                 p.out = None;
                 p.over = vec![];
             }
-            Some(p)
+            Some((i, p))
         })
         .collect())
 }
@@ -428,6 +429,8 @@ pub fn run(a: &Value) -> Result<Value, String> {
         let kerf = get(cut, "kerf").map(js_string).unwrap_or_else(|| "undefined".into());
         let (mut plans, mut spots, mut warns, mut skipped) = (vec![], vec![], vec![], 0usize);
         let mut shared: Vec<(&Value, cutplan::PlasmaPlan)> = vec![];
+        // Nummer der Form und Startpunkt von Hand zu jedem Eintrag
+        let mut origin: Vec<(usize, bool)> = vec![];
         for (si, s) in list.iter().enumerate() {
             let what = shape_op(s, settings);
             match what["op"].as_str() {
@@ -470,6 +473,7 @@ pub fn run(a: &Value) -> Result<Value, String> {
             for p in &sp.plans {
                 if share {
                     shared.push((*s, p.clone()));
+                    origin.push((si + 1, fixed));
                 } else {
                     plans.push(Planned { p: p.clone(), n: si + 1, fixed });
                 }
@@ -479,8 +483,9 @@ pub fn run(a: &Value) -> Result<Value, String> {
             }
         }
         if share {
-            for (k, p) in share_cuts(&shared, cut, settings)?.into_iter().enumerate() {
-                plans.push(Planned { p, n: k + 1, fixed: false });
+            for (k, p) in share_cuts(&shared, cut, settings)? {
+                let (n, fixed) = origin[k];
+                plans.push(Planned { p, n, fixed });
             }
         }
         let num_s = |k: &str| get(cut, k).map(js_string).unwrap_or_else(|| "undefined".into());
@@ -870,5 +875,20 @@ mod tests {
         assert_eq!(d["tab"]["n"], json!(0.0));
         assert_eq!(d["tab"]["outline"].as_array().unwrap().len(), 4);
         assert!(d["path"].is_null());
+    }
+
+    /// Shared cuts keep a start set by hand, also when a doubled part in front of it falls away
+    #[test]
+    fn shared_cuts_keep_the_start_set_by_hand() {
+        let mut parts = vec![rect(0.0, 0.0, 40.0, 30.0, "outside"), rect(41.5, 0.0, 81.5, 30.0, "outside"), rect(100.0, 0.0, 140.0, 30.0, "outside")];
+        parts[2]["cutStart"] = json!(0.6);
+        // lies on the first one: nothing of it is left to cut
+        parts.insert(1, rect(0.0, 0.0, 40.0, 30.0, "outside"));
+        let mut a = json!({ "shapes": parts, "cuts": [cut("A", "x")], "settings": settings(), "tmm": {} });
+        let free = run(&a).unwrap();
+        a["settings"]["shareCuts"] = json!(true);
+        let r = run(&a).unwrap();
+        let last = |r: &Value| r["job"]["cuts"][0]["plans"].as_array().unwrap().last().unwrap().clone();
+        assert_eq!(last(&r)["pts"][0], last(&free)["pts"][0], "the start set by hand");
     }
 }

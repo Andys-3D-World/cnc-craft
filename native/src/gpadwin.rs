@@ -78,7 +78,7 @@ impl App {
     }
 
     /// Lage für den Takt (context() der App)
-    fn gpad_ctx(&mut self, ctx: &egui::Context) -> Ctx {
+    pub(crate) fn gpad_ctx(&mut self, ctx: &egui::Context) -> Ctx {
         let cfg = self.gpad_cfg();
         let connected = self.link.connected();
         let grbl = connected && crate::run::grbl_family(self.link.firmware.as_deref(), self.link.last_status.is_some());
@@ -94,12 +94,14 @@ impl App {
             job_active: job,
             job_paused: self.link.job.as_ref().is_some_and(|j| j.paused),
             job_loaded: self.runner.job.as_ref().is_some_and(|j| !j.lines.is_empty()),
-            busy: self.tc.busy() || self.probe.busy() || self.places.busy(),
+            // auch Makro, Rahmen und Test-Schuss: Während `G4` meldet GRBL „Idle“, und der Knüppel führe mitten hinein
+            busy: self.sequence_now(),
             dialog,
             focused,
             bed: (self.project.bed[0], self.project.bed[1]),
             homed: !matches!(home, crate::mach::Home::Lost),
-            unsure: self.link.firmware.as_deref() == Some("FluidNC") && !matches!(home, crate::mach::Home::Homed),
+            // `firmware` trägt die Version („FluidNC v3.7.17“)
+            unsure: self.link.firmware.as_deref().is_some_and(|f| f.starts_with("FluidNC")) && !matches!(home, crate::mach::Home::Homed),
             at: Instant::now(),
         }
     }
@@ -320,7 +322,7 @@ impl App {
                     }
                     let r = ui.add(rpsect::field(&mut self.gp.fields[i]).id(id));
                     if r.lost_focus() && !ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-                        let v = crate::importdxf::parse_float(self.gp.fields[i].trim());
+                        let v = crate::calcnum::typed(&self.gp.fields[i]);
                         if v.is_finite() {
                             let mut c = cfg.clone();
                             c[*key] = json!(v / k);

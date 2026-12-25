@@ -47,6 +47,8 @@ struct Job {
     tc_m6: bool,             // Wechsel kam von M6 (sonst M0/M1)
     last_t: Option<u32>,     // zuletzt gesehenes T-Wort im Job
     tc_announced: bool,
+    /// während des Werkzeugwechsels kam ein „Pause“ (Handy, Konsole): das Board steht in „Hold“ und braucht ein „~“
+    tc_held: bool,
     stopping: bool,
     errors: usize,
     /// Prüf-Lauf im Prüfmodus `$C` (checkmode.rs): Fehler sammeln statt anhalten, Werkzeugwechsel überspringen
@@ -510,7 +512,7 @@ impl Machine {
             if inner.check_enter.is_some() { return Err("busy".into()); }
             // noch im Prüfmodus (`$C` von Hand, oder das Verlassen kam nicht an): der Job liefe nur zum Schein durch
             if inner.state == "Check" { return Err("checkmode".into()); }
-            inner.job = Some(Job { lines, notes, next: 0, acked: 0, paused: false, tool_change: None, tc_tool: None, tc_m6: false, last_t: None, tc_announced: false, stopping: false, errors: 0, check: None });
+            inner.job = Some(Job { lines, notes, next: 0, acked: 0, paused: false, tool_change: None, tc_tool: None, tc_m6: false, last_t: None, tc_announced: false, tc_held: false, stopping: false, errors: 0, check: None });
             inner.last_progress = Instant::now() - Duration::from_secs(1);
         }
         self.pump();
@@ -561,7 +563,7 @@ impl Machine {
                 EnterStep::Confirmed => {
                     inner.job = Some(Job {
                         lines: std::mem::take(&mut lines), notes: std::mem::take(&mut notes), next: 0, acked: 0, paused: false,
-                        tool_change: None, tc_tool: None, tc_m6: false, last_t: None, tc_announced: false, stopping: false, errors: 0,
+                        tool_change: None, tc_tool: None, tc_m6: false, last_t: None, tc_announced: false, tc_held: false, stopping: false, errors: 0,
                         check: Some(checkmode::Found::default()),
                     });
                     inner.last_progress = Instant::now() - Duration::from_secs(1);
@@ -630,11 +632,26 @@ impl Machine {
         i.state == "Hold" && i.sub == Some(1)
     }
 
+    /// Fährt die Maschine laut letztem Status (Auftrag, von Hand, Rahmen, zum Nullpunkt …)?
+    pub fn moving(&self) -> bool {
+        matches!(self.sh.inner.lock().unwrap().state.as_str(), "Run" | "Jog" | "Home")
+    }
+
     pub fn pause_job(&self) -> Result<(), String> {
         {
             let mut inner = self.sh.inner.lock().unwrap();
             if let Some(c) = inner.card.as_mut() { c.paused = true; }
-            else { inner.job.as_mut().ok_or("no job")?.paused = true; }
+            else {
+                let state = inner.state.clone();
+                let j = inner.job.as_mut().ok_or("no job")?;
+                if j.tool_change.is_some() && j.tc_announced {
+                    // Sie steht schon am Werkzeugwechsel: Ein „!“ brächte sie in „Hold“, und dort beantwortet das Board
+                    // keine Zeile des Wechsels mehr. Fährt sie gerade (Wechsel-Ablauf, von Hand), hält es sie an
+                    if state == "Idle" { return Ok(()); }
+                    j.tc_held = true;
+                }
+                j.paused = true;
+            }
         }
         self.write_raw(&[RT_HOLD])?;
         self.progress(true);
@@ -643,6 +660,7 @@ impl Machine {
 
     pub fn resume_job(&self) -> Result<(), String> {
         let was_tool_change;
+        let held;
         {
             let mut inner = self.sh.inner.lock().unwrap();
             if let Some(c) = inner.card.as_mut() {
@@ -653,10 +671,12 @@ impl Machine {
                 self.progress(true);
                 return Ok(());
             }
+            let state = inner.state.clone();
             let job = inner.job.as_mut().ok_or("no job")?;
             // Stopp läuft schon (die Maschine bremst noch): ein „~“ ließe sie wieder losfahren
             if job.stopping { return Ok(()); }
             was_tool_change = job.tool_change.is_some() && job.tc_announced;
+            held = std::mem::take(&mut job.tc_held) || state == "Hold";
             // Pause kurz vor einem Werkzeugwechsel: die letzten Bahnen davor laufen weiter, der Wechsel bleibt vorgemerkt
             // und hält danach wie sonst an (Issue #26: vorher ging „Weiter“ hier nicht, die Maschine blieb stehen)
             if was_tool_change || job.tool_change.is_none() {
@@ -665,7 +685,7 @@ impl Machine {
             }
             job.paused = false;
         }
-        if !was_tool_change { self.write_raw(&[RT_RESUME])?; }
+        if !was_tool_change || held { self.write_raw(&[RT_RESUME])?; }
         self.pump();
         self.progress(true);
         Ok(())

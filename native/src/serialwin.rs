@@ -11,6 +11,7 @@ use crate::textshape::{self, TextParams};
 use crate::theme;
 use eframe::egui::{self, RichText};
 use serde_json::{json, Map, Value};
+use std::collections::HashMap;
 
 pub const KEY: &str = "cnc_craft_serial";
 const MAX_COPIES: f64 = 500.0;
@@ -302,12 +303,16 @@ pub fn make_copies(
             }
             made.extend(s);
         }
+        // Bezüge untereinander (Inseln, Abstände) zeigen auf die Kopie
+        let map: HashMap<String, String> = others.iter().filter_map(|s| s.get("id")?.as_str()).map(|id| (id.to_string(), crate::edit::new_id(seed))).collect();
         for s in &others {
             let mut c = s.clone();
             if let Some(ob) = c.as_object_mut() {
-                ob.insert("id".into(), crate::edit::new_id(seed).into());
+                let id = ob.get("id").and_then(Value::as_str).and_then(|id| map.get(id)).cloned().unwrap_or_else(|| crate::edit::new_id(seed));
+                ob.insert("id".into(), id.into());
                 ob.remove("gen"); // Kopie ist kein Generator-Lauf mehr
             }
+            crate::insertproj::point_to_copies(&mut c, &map);
             if let Some(g) = gid(s.get("groupId"), seed) {
                 c["groupId"] = g.into();
             }
@@ -509,6 +514,12 @@ mod tests {
         assert!(b[2].min_x == b[0].min_x && b[2].min_y > b[0].min_y);
         let ids: std::collections::BTreeSet<&str> = all.iter().map(|s| s["id"].as_str().unwrap()).collect();
         assert_eq!(ids.len(), all.len());
+        // an island belongs to the pocket of its own copy
+        let part = |id: &str| json!({ "id": id, "type": "rect", "x": 0, "y": 0, "w": 20, "h": 20 });
+        let mut pocket = part("p");
+        pocket["islandFor"] = json!(["i"]);
+        let all = make_copies(&[pocket, part("i")], &o, None, 2.0, &mut seed, &tx, &single).unwrap();
+        assert_eq!((&all[0]["islandFor"][0], &all[2]["islandFor"][0]), (&all[1]["id"], &all[3]["id"]));
         // QR mit Platzhalter
         let mut q = code_shapes(&json!({ "text": "ID {n}", "size": 20, "ecc": "M" }), 0.0, 0.0, "qr-x", &mut seed).unwrap();
         assert!(!q.is_empty() && q[0]["source"] == "QR" && q[0]["groupId"] == "qr-x");

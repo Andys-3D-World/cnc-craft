@@ -719,3 +719,47 @@ fn split_parts_and_center_fix() {
     let mut ed = ed_with(&[0]);
     assert_eq!(keys(&run(&mut p, &mut ed, |s, sel, _| center_fix(s, sel)).0), ["dims.needTwo"]);
 }
+
+/// Copies point to their own island and partner; a constraint with a shape that was not copied stays with the original
+#[test]
+fn copies_have_their_own_islands_and_constraints() {
+    let mut pocket = rect("p", 0.0, 0.0, 50.0, 50.0);
+    pocket["islandFor"] = json!(["i", "gone"]);
+    pocket["cons"] = json!([{ "ref": "i", "d": 3 }, { "ref": "other", "d": 4 }]);
+    pocket["gcons"] = json!([{ "t": "dist", "ns": { "p": 1, "i": 2 } }, { "t": "dist", "ns": { "p": 1, "other": 2 } }]);
+    let src = [pocket, rect("i", 10.0, 10.0, 5.0, 5.0)];
+    let mut seed = 7;
+    let c = make_copies(&src, &mut seed);
+    let (p, i) = (c[0]["id"].as_str().unwrap(), c[1]["id"].as_str().unwrap());
+    assert_eq!(c[0]["islandFor"], json!([i]));
+    assert_eq!(c[0]["cons"], json!([{ "ref": i, "d": 3 }, { "ref": "other", "d": 4 }]));
+    let g = c[0]["gcons"].as_array().unwrap();
+    assert_eq!(g.len(), 1);
+    assert!(g[0]["ns"].get(p).is_some() && g[0]["ns"].get(i).is_some(), "{g:?}");
+    // alone it keeps the island of the original
+    assert_eq!(make_copies(&src[..1], &mut seed)[0]["islandFor"], src[0]["islandFor"]);
+}
+
+/// No command picks shapes by itself that nobody sees: hidden or locked layers and the other side of a two-sided part
+#[test]
+fn selecting_takes_only_what_can_be_seen() {
+    let on = |id: &str, k: &str, v: Value| {
+        let mut s = line(id, [0.0, 0.0], [10.0, 0.0]);
+        s[k] = v;
+        s
+    };
+    let shapes = vec![line("a", [0.0, 0.0], [10.0, 0.0]), on("b", "side", json!("back")), on("c", "dlHidden", json!(true)), on("d", "dlLocked", json!(true)), line("e", [0.0, 5.0], [10.0, 5.0])];
+    let mut sel = Sel::new();
+    select_open(&shapes, &mut sel);
+    assert_eq!(sel, [0, 4].into());
+    sel = [0].into();
+    select_same_layer(&shapes, &mut sel, &Ctx { machine: "mill", layers: vec![], cuts: vec![] });
+    assert_eq!(sel, [0, 4].into());
+    sel = [0].into();
+    select_same_size(&shapes, &mut sel);
+    assert_eq!(sel, [0, 4].into());
+    let mut l = shapes.clone();
+    stretch(&mut l, Pt { x: -1.0, y: -1.0 }, Pt { x: 11.0, y: 11.0 }, 3.0, 0.0);
+    let moved: Vec<bool> = l.iter().zip(&shapes).map(|(a, b)| a != b).collect();
+    assert_eq!(moved, [true, false, false, false, true]);
+}

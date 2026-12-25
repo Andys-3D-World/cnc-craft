@@ -5,6 +5,7 @@
 //! Vorschau und Maße wie in der App. „Einfügen“ ist ein Rückgängig-Schritt (beim Bearbeiten: alter Text weg, neuer dazu).
 //! Die Linien rechnet textshape.rs aus der Schrift selbst (die App zeichnet ein Bild nach) – sie weichen leicht ab.
 use crate::fontlib::{self, Fail, SysList, CATS};
+use crate::linkedcopies::{self, Mat};
 use crate::project::Project;
 use crate::shapes;
 use crate::textshape::{self, TextParams, Traced, FALLBACK_FONT};
@@ -18,8 +19,8 @@ use std::collections::BTreeSet;
 enum Target {
     /// neuer Text, linke untere Ecke in Welt-Pixeln
     New([f64; 2]),
-    /// Text bearbeiten: Kennungen der alten Formen, linke untere Ecke, Bahn-Art
-    Edit { ids: Vec<String>, at: [f64; 2], mode: Option<String> },
+    /// Text bearbeiten: Kennungen der alten Formen, linke untere Ecke, Bahn-Art und – gedreht oder gespiegelt – seine Lage
+    Edit { ids: Vec<String>, at: [f64; 2], mode: Option<String>, turn: Option<Mat> },
 }
 
 /// Ergebnis von „Einfügen“
@@ -30,6 +31,43 @@ pub struct Done {
     pub replace: Vec<String>,
     pub at: [f64; 2],
     pub mode: Option<String>,
+    /// gedrehter oder gespiegelter Text: Lage statt `at`
+    pub turn: Option<Mat>,
+}
+impl Done {
+    /// die neuen Formen an ihrer Stelle
+    fn shapes(&self, seed: &mut u64) -> Vec<serde_json::Value> {
+        let at = if self.turn.is_some() { [0.0, 0.0] } else { self.at };
+        let mut out = textshape::text_shapes(&self.p, &self.traced, at[0], at[1], self.mode.as_deref(), seed);
+        if let Some(m) = &self.turn {
+            out.iter_mut().for_each(|s| linkedcopies::apply_rigid(s, m));
+        }
+        out
+    }
+}
+
+/// Wie liegt ein Text jetzt da? Seine Linien noch einmal gezeichnet und mit denen auf dem Bett verglichen: (Vergrößerung,
+/// Lage). None = passt nicht (verzerrt, Punkte bearbeitet, Schrift fehlt) – dann gilt wie bisher nur die Ecke
+fn lies(p: &TextParams, now: &[&serde_json::Value]) -> Option<(f64, Mat)> {
+    let (t, false) = fontlib::trace(p, true).ok()? else { return None };
+    let pts = |l: &mut dyn Iterator<Item = &serde_json::Value>| l.flat_map(linkedcopies::control_points).collect::<Vec<_>>();
+    let mut a = pts(&mut textshape::text_shapes(p, &t, 0.0, 0.0, None, &mut 1).iter());
+    let b = pts(&mut now.iter().copied());
+    if a.len() != b.len() || a.len() < 2 {
+        return None;
+    }
+    let spread = |l: &[shapes::Pt]| {
+        let n = l.len() as f64;
+        let c = l.iter().fold([0.0, 0.0], |c, q| [c[0] + q.x / n, c[1] + q.y / n]);
+        (l.iter().map(|q| (q.x - c[0]).powi(2) + (q.y - c[1]).powi(2)).sum::<f64>() / n).sqrt()
+    };
+    let (sa, sb) = (spread(&a), spread(&b));
+    let k = sb / sa;
+    if !(k.is_finite() && k > 1e-3) {
+        return None;
+    }
+    a.iter_mut().for_each(|q| *q = shapes::Pt { x: q.x * k, y: q.y * k });
+    Some((k, linkedcopies::fit_rigid(&a, &b, (sb * 1e-3).clamp(0.01, 0.2))?))
 }
 
 type Res = Result<(Traced, bool), Fail>;
@@ -77,10 +115,7 @@ impl TextWin {
             return false;
         }
         let gid = s.get("groupId").and_then(|g| g.as_str()).filter(|g| !g.is_empty());
-        let members: Vec<&serde_json::Value> = match gid {
-            Some(g) => p.shapes().iter().filter(|x| x.get("groupId").and_then(|v| v.as_str()) == Some(g)).collect(),
-            None => vec![s],
-        };
+        let members = text_members(p.shapes(), s, gid);
         // Text auf Pfad hat in der App ein eigenes Fenster
         if members.iter().any(|m| m.get("textPath").is_some_and(|v| !v.is_null() && v != &serde_json::Value::Bool(false))) {
             return false;
@@ -90,7 +125,17 @@ impl TextWin {
         let ids = members.iter().filter_map(|m| m.get("id").and_then(|v| v.as_str()).map(String::from)).collect();
         let mode = s.get("millingMode").and_then(|m| m.as_str()).map(String::from);
         self.p = textshape::params_of(s);
-        self.target = Some(Target::Edit { ids, at, mode });
+        // seit dem Einfügen gedreht, gespiegelt oder vergrößert: so bleibt er auch nach dem Ändern
+        let mut turn = None;
+        if let Some((k, m)) = lies(&self.p, &members) {
+            if (k - 1.0).abs() > 1e-4 {
+                for v in [&mut self.p.height_mm, &mut self.p.letter_spacing, &mut self.p.width_mm] {
+                    *v = (*v * k * 1000.0).round() / 1000.0;
+                }
+            }
+            turn = Some(m).filter(|m| (m[0] - 1.0).abs() > 1e-6 || m[1].abs() > 1e-6 || (m[3] - 1.0).abs() > 1e-6);
+        }
+        self.target = Some(Target::Edit { ids, at, mode, turn });
         self.focus = true;
         true
     }
@@ -229,8 +274,8 @@ impl TextWin {
         self.last = p.clone();
         self.target = None;
         Some(match target {
-            Target::New(at) => Done { p, traced, replace: Vec::new(), at, mode: None },
-            Target::Edit { ids, at, mode } => Done { p, traced, replace: ids, at, mode },
+            Target::New(at) => Done { p, traced, replace: Vec::new(), at, mode: None, turn: None },
+            Target::Edit { ids, at, mode, turn } => Done { p, traced, replace: ids, at, mode, turn },
         })
     }
 }
@@ -436,6 +481,22 @@ fn keep_settings(old: Option<&serde_json::Value>, new: &mut [serde_json::Value])
     }
 }
 
+/// Teile, die zu DIESEM Text gehören: gleiche Gruppe und gleiche Text-Angaben. Liegt er mit anderen Teilen in einer Gruppe
+/// (Schild mit Rahmen und Löchern), bleiben die beim Bearbeiten stehen. Ein Text ohne Gruppe ist nur er selbst
+pub fn text_members<'a>(list: &'a [serde_json::Value], s: &'a serde_json::Value, gid: Option<&str>) -> Vec<&'a serde_json::Value> {
+    match gid {
+        Some(g) => list.iter().filter(|x| x.get("groupId").and_then(|v| v.as_str()) == Some(g) && x.get("textData") == s.get("textData")).collect(),
+        None => vec![s],
+    }
+}
+/// Neue Teile eines geänderten Textes: Lagen in der Gruppe noch andere Teile, gehören sie wieder dazu
+pub fn back_in_group(list: &[serde_json::Value], old: &dyn Fn(&serde_json::Value) -> bool, new: &mut [serde_json::Value]) {
+    let Some(g) = list.iter().find(|s| old(s)).and_then(|s| s.get("groupId")).filter(|g| g.as_str().is_some_and(|g| !g.is_empty())) else { return };
+    if list.iter().any(|s| s.get("groupId") == Some(g) && !old(s)) {
+        new.iter_mut().for_each(|s| s["groupId"] = g.clone());
+    }
+}
+
 impl App {
     /// Klick mit dem Text-Werkzeug (Welt-Pixel): Fenster für einen neuen Text
     pub(crate) fn text_click(&mut self, at: [f64; 2]) {
@@ -450,7 +511,7 @@ impl App {
     /// Fenster zeigen; „Einfügen“ = ein Rückgängig-Schritt (beim Bearbeiten alte Formen weg, neue dazu)
     pub(crate) fn text_ui(&mut self, ctx: &egui::Context) {
         let Some(d) = self.text.ui(ctx, &self.tx) else { return };
-        let mut shapes = textshape::text_shapes(&d.p, &d.traced, d.at[0], d.at[1], d.mode.as_deref(), &mut self.ed.seed);
+        let mut shapes = d.shapes(&mut self.ed.seed);
         let remove: BTreeSet<usize> =
             self.project.shapes().iter().enumerate().filter(|(_, s)| s.get("id").and_then(|v| v.as_str()).is_some_and(|id| d.replace.iter().any(|r| r == id))).map(|(i, _)| i).collect();
         // ohne Linien (leerer Text) bleibt alles, wie es war
@@ -458,6 +519,7 @@ impl App {
             return;
         }
         keep_settings(remove.first().map(|&i| &self.project.shapes()[i]), &mut shapes);
+        back_in_group(self.project.shapes(), &|s| s.get("id").and_then(|v| v.as_str()).is_some_and(|id| d.replace.iter().any(|r| r == id)), &mut shapes);
         self.ed.replace(&mut self.project, &remove, shapes);
         self.refresh(false);
     }
@@ -510,7 +572,7 @@ mod tests {
         assert!(!w.open_edit(&again, 0), "ein Kreis ist kein Text");
         assert!(w.open_edit(&again, 2));
         assert_eq!(w.p, tp);
-        let Some(Target::Edit { ids, at, mode }) = &w.target else { panic!() };
+        let Some(Target::Edit { ids, at, mode, turn: None }) = &w.target else { panic!() };
         assert_eq!(ids.len(), again.shapes().len() - 1);
         assert!((at[0] - 40.0).abs() < 1e-9 && (at[1] - 60.0).abs() < 1e-9, "{at:?}");
         assert_eq!(mode.as_deref(), Some("on-line"));
@@ -528,6 +590,37 @@ mod tests {
         assert!(new[0]["id"] == "n1" && new[0]["x"] == 1);
     }
 
+    /// Turned, mirrored and enlarged after inserting: a changed text lies the same way, with the size it has now
+    #[test]
+    fn a_turned_text_stays_turned() {
+        let edit = |change: &dyn Fn(&mut serde_json::Value)| {
+            let (mut p, _) = project_with_text();
+            p.shapes_mut().remove(0);
+            p.shapes_mut().iter_mut().for_each(change);
+            let mut w = TextWin::default();
+            assert!(w.open_edit(&p, 0));
+            let Some(Target::Edit { at, turn, .. }) = w.target.clone() else { panic!() };
+            let traced = fontlib::trace(&w.p, true).ok().unwrap().0;
+            let new = Done { p: w.p.clone(), traced, replace: vec![], at, mode: None, turn }.shapes(&mut 9);
+            let (a, b) = (shapes::group_bounds(p.shapes()).unwrap(), shapes::group_bounds(&new).unwrap());
+            let off = (a.min_x - b.min_x).abs().max((a.min_y - b.min_y).abs()).max((a.max_x - b.max_x).abs()).max((a.max_y - b.max_y).abs());
+            (off, w.p.height_mm, w.p.letter_spacing, turn.is_some())
+        };
+        let (off, h, _, turned) = edit(&|_| {});
+        assert!(off < 1e-9 && h == 12.0 && !turned);
+        for ang in [0.5, 1.5707963267948966, 3.0] {
+            let (off, h, _, turned) = edit(&|s| shapes::rotate_shape(s, 30.0, 40.0, ang));
+            assert!(off < 0.02 && h == 12.0 && turned, "{ang}: {off} {h}");
+        }
+        let (off, _, _, turned) = edit(&|s| shapes::scale_shape(s, 0.0, 0.0, -1.0, 1.0));
+        assert!(off < 0.02 && turned, "{off}");
+        let (off, h, l, turned) = edit(&|s| shapes::scale_shape(s, 5.0, 5.0, 2.5, 2.5));
+        assert!(off < 0.5 && (h, l) == (30.0, 1.25) && !turned, "{off} {h} {l}");
+        // stretched in one direction: no size fits, it starts from the old values as before
+        let (_, h, _, turned) = edit(&|s| shapes::scale_shape(s, 0.0, 0.0, 2.0, 1.0));
+        assert!(h == 12.0 && !turned);
+    }
+
     #[test]
     fn editing_replaces_the_group_in_one_step() {
         let (mut p, _) = project_with_text();
@@ -535,7 +628,7 @@ mod tests {
         let mut w = TextWin::default();
         assert!(w.open_edit(&p, 1));
         w.p.text = "O".into();
-        let Some(Target::Edit { ids, at, mode }) = w.target.clone() else { panic!() };
+        let Some(Target::Edit { ids, at, mode, .. }) = w.target.clone() else { panic!() };
         let (t, _) = fontlib::trace(&w.p, true).ok().unwrap();
         let mut seed = 3;
         let new = textshape::text_shapes(&w.p, &t, at[0], at[1], mode.as_deref(), &mut seed);
@@ -550,5 +643,26 @@ mod tests {
         assert_eq!(ed.sel, (1..1 + n_new).collect());
         assert!(ed.undo(&mut p));
         assert_eq!(p.shapes().len(), n_old + 1);
+    }
+
+    /// A sign: text, frame and hole in one group. Changing the text leaves the others where they are, all in one group again
+    #[test]
+    fn a_text_in_a_group_leaves_the_other_parts() {
+        let (mut p, _) = project_with_text();
+        p.shapes_mut().iter_mut().for_each(|s| s["groupId"] = serde_json::json!("sign"));
+        let mut w = TextWin::default();
+        assert!(!w.open_edit(&p, 0), "the circle is still no text");
+        assert!(w.open_edit(&p, 2));
+        let Some(Target::Edit { ids, .. }) = w.target.clone() else { panic!() };
+        assert_eq!(ids.len(), p.shapes().len() - 1);
+        assert!(!ids.iter().any(|i| p.shapes()[0]["id"] == i.as_str()));
+        let mut new = vec![serde_json::json!({ "id": "n", "groupId": "text-9" })];
+        back_in_group(p.shapes(), &|s| s["id"].as_str().is_some_and(|id| ids.iter().any(|i| i == id)), &mut new);
+        assert_eq!(new[0]["groupId"], "sign");
+        // the text alone in its group: it gets a group of its own as before
+        p.shapes_mut().remove(0);
+        new[0]["groupId"] = serde_json::json!("text-9");
+        back_in_group(p.shapes(), &|s| s["id"].as_str().is_some_and(|id| ids.iter().any(|i| i == id)), &mut new);
+        assert_eq!(new[0]["groupId"], "text-9");
     }
 }

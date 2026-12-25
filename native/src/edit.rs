@@ -433,7 +433,7 @@ impl Editor {
 
     /// Ausgeblendetes und Gesperrtes aus der Auswahl nehmen (auch jedes Bild, für Befehle, die selbst auswählen)
     pub fn prune(&mut self, p: &Project) {
-        self.sel.retain(|&i| p.shapes().get(i).is_none_or(|s| !drawlayers::frozen(s)));
+        self.sel.retain(|&i| p.shapes().get(i).is_none_or(drawlayers::free));
     }
 
     /// Zeichen-Ebenen des Projekts ersetzen. Ein Schritt
@@ -627,6 +627,10 @@ impl Editor {
 
     // ------------------------------------------------------------------ Verschieben mit der Maus
 
+    /// werden gerade Formen gezogen?
+    pub fn is_moving(&self) -> bool {
+        self.moving.is_some()
+    }
     pub fn begin_move(&mut self, p: &Project) {
         self.moving = Some(p.shapes().to_vec());
     }

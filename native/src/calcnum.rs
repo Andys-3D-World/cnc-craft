@@ -71,6 +71,11 @@ pub fn is_calc(text: &str) -> bool {
     })
 }
 
+/// Zahl aus einem Textfeld (`parseFloat`), auch mit Komma: „10,5“ ist 10,5 und nicht 10. NaN = keine Zahl
+pub fn typed(text: &str) -> f64 {
+    crate::importdxf::parse_float(&text.trim().replacen(',', ".", 1))
+}
+
 /// Textfeld mit Änderung bei jedem Tippen: Some(Text) = übernehmen. Eine Rechnung wirkt erst beim Verlassen (ausgerechnet)
 pub fn live(buf: &mut String, r: &egui::Response) -> Option<String> {
     if is_calc(buf) {
@@ -127,6 +132,13 @@ pub fn dv(d: egui::DragValue<'_>) -> egui::DragValue<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A decimal comma counts in the plain text fields too
+    #[test]
+    fn typed_numbers_with_a_comma() {
+        assert_eq!([" 10,5", "10.5", "-0,25 mm", "7"].map(typed), [10.5, 10.5, -0.25, 7.0]);
+        assert!(typed("").is_nan() && typed(",").is_nan());
+    }
 
     #[test]
     fn fields_calculate_like_the_app() {

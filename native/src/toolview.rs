@@ -69,11 +69,18 @@ impl Tools {
     }
 }
 
+/// Bilder, Sperrzonen, „nicht fräsen“ und ausgeblendete Ebenen haben keine Fräserbreite (lookOf in view2dRust.ts)
+fn plain(s: &Value) -> bool {
+    let on = |k: &str| s.get(k).is_some_and(|v| !v.is_null() && v.as_bool() != Some(false));
+    s.get("type").and_then(Value::as_str) == Some("image") || on("keepOut") || on("noMill") || crate::drawlayers::hidden(s) || crate::drawlayers::off(s)
+}
+
+/// so viele Marken T1, T2 … im Bild; mehr wären ein Brei (und das Verteilen dauert bei Tausenden zu lange)
+const MOST_BADGES: usize = 300;
+
 /// Band einer Form: Durchmesser (mm) und Farbe
 pub fn band(tools: &Tools, mode: &str, s: &Value) -> Option<(f64, Color32)> {
-    // Bilder, Sperrzonen und „nicht fräsen“ haben keine Fräserbreite (lookOf in view2dRust.ts)
-    let on = |k: &str| s.get(k).is_some_and(|v| !v.is_null() && v.as_bool() != Some(false));
-    if s.get("type").and_then(Value::as_str) == Some("image") || on("keepOut") || on("noMill") || crate::drawlayers::hidden(s) || crate::drawlayers::off(s) {
+    if plain(s) {
         return None;
     }
     match mode {
@@ -171,14 +178,16 @@ fn too_big_with(s: &Value, d: f64, paths: &[(Vec<[f64; 2]>, bool)]) -> bool {
 
 /// Marken T1, T2 … je Gruppe und Werkzeug (toolBadges): Text, Farbe, linke Kante, obere Kante (Welt-Pixel)
 pub fn badges(tools: &Tools, shapes_: &[Value]) -> Vec<(String, Color32, f64, f64)> {
-    let mut used: Vec<usize> = shapes_.iter().filter_map(|s| tools.tool_for(s).map(|t| t.0)).collect();
+    let shapes_ = || shapes_.iter().filter(|s| !plain(s) && !crate::project::on_back(s));
+    let mut used: Vec<usize> = shapes_().filter_map(|s| tools.tool_for(s).map(|t| t.0)).collect();
     used.sort_unstable();
     used.dedup();
     if used.len() < 2 {
         return Vec::new();
     }
     let mut groups: Vec<(String, usize, f64, f64)> = Vec::new();
-    for s in shapes_ {
+    let mut known: std::collections::HashMap<String, usize> = Default::default();
+    for s in shapes_() {
         let Some((i, t)) = tools.tool_for(s) else { continue };
         let (min_x, max_y) = if s.get("type").and_then(Value::as_str) == Some("polyline") && s.get("points").and_then(Value::as_array).is_some_and(|a| !a.is_empty()) {
             let pts = s["points"].as_array().unwrap();
@@ -199,12 +208,15 @@ pub fn badges(tools: &Tools, shapes_: &[Value]) -> Vec<(String, Color32, f64, f6
             Some(g) => format!("g:{g}|{tid}"),
             None => format!("s:{}|{tid}", s.get("id").and_then(Value::as_str).unwrap_or("")),
         };
-        match groups.iter_mut().find(|g| g.0 == key) {
+        match known.get(&key).map(|&k| &mut groups[k]) {
             Some(g) => {
                 g.2 = g.2.min(min_x);
                 g.3 = g.3.max(max_y);
             }
-            None => groups.push((key, i, min_x, max_y)),
+            None => {
+                known.insert(key.clone(), groups.len());
+                groups.push((key, i, min_x, max_y));
+            }
         }
     }
     groups.into_iter().map(|(_, i, x, y)| (format!("T{}", i + 1), hex(TOOL_COLORS[i % TOOL_COLORS.len()]), x, y)).collect()
@@ -484,9 +496,15 @@ pub fn paint(p: &egui::Painter, view: &View, vr: Rect, mode: &str, shapes_: &[Va
     let mut placed: Vec<(f32, f32)> = Vec::new();
     let f = crate::theme::font(10.0, crate::theme::W::Bold);
     for (t, c, x, y) in badges(tools, shapes_) {
+        let at = scr([x, y]);
+        if !vr.expand(20.0).contains(at) {
+            continue;
+        }
+        if placed.len() >= MOST_BADGES {
+            break;
+        }
         let g = p.layout_no_wrap(t, f.clone(), c);
         let (w, h) = ((g.size().x + 8.0).max(20.0), 14.0);
-        let at = scr([x, y]);
         let (mut bx, by) = (at.x - 2.0, at.y - h - 3.0);
         while placed.iter().any(|q| (q.0 - bx).abs() < w && (q.1 - by).abs() < h) {
             bx += w + 2.0;

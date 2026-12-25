@@ -223,9 +223,10 @@ impl Rotary {
         if !laser {
             // tiefer als bis zur Mitte geht auf dem Zylinder nicht: Math.max(0, ...|Number(millingDepth) || 0|)
             let mut deep = 0.0f64;
-            for s in used {
+            // auf dem Boden einer Tasche oder mit eigener Starthöhe geht es ab dort hinunter
+            for (s, down) in used.iter().zip(crate::twosidedjob::start_depths(used)) {
                 let d = jobtext::js_number(s.get("millingDepth"));
-                let d = if d.is_nan() { 0.0 } else { d.abs() };
+                let d = if d.is_nan() { 0.0 } else { d.abs() + down };
                 deep = deep.max(d);
             }
             let min_r = rotarystock::min_radius(&self.stock);

@@ -27,6 +27,8 @@ pub struct El {
     pub tag: String,
     pub attrs: Vec<(String, String)>,
     pub kids: Vec<usize>,
+    /// Text darin, nur bei <style>
+    pub css: String,
 }
 impl El {
     /// getAttribute: nach dem Namen wie in der Datei
@@ -469,8 +471,14 @@ impl Xml {
             tag,
             attrs,
             kids: vec![],
+            css: String::new(),
         });
         Ok((self.els.len() - 1, empty, mark))
+    }
+    /// Text-Speicher, wenn wir gerade in einem <style> sind
+    fn css_of(&mut self, stack: &[(usize, usize)]) -> Option<&mut String> {
+        let e = self.els.get_mut(stack.last()?.0)?;
+        (e.tag == "style").then_some(&mut e.css)
     }
     /// Inhalt: bis das Element unten im Stapel geschlossen ist (Datei) oder bis zum Ende (Text einer Entität)
     fn content(&mut self, c: &[char], i: &mut usize, stack: &mut Vec<(usize, usize)>, entity: bool) -> R<()> {
@@ -500,7 +508,11 @@ impl Xml {
                     self.comment(c, i)?;
                 } else if at(c, *i, "<![CDATA[") {
                     *i += 9;
-                    until(c, i, "]]>")?;
+                    let a = *i;
+                    let e = until(c, i, "]]>")?;
+                    if let Some(css) = self.css_of(stack) {
+                        css.extend(&c[a..e]);
+                    }
                 } else if at(c, *i, "<?") {
                     self.pi(c, i)?;
                 } else if at(c, *i, "<!") {
@@ -518,12 +530,18 @@ impl Xml {
             } else if c[*i] == '&' {
                 *i += 1;
                 if c.get(*i) == Some(&'#') {
-                    char_ref(c, i)?;
+                    let ch = char_ref(c, i)?;
+                    if let Some(css) = self.css_of(stack) {
+                        css.push(ch);
+                    }
                     continue;
                 }
                 let n = name(c, i)?;
                 expect(c, i, ";")?;
-                if predefined(&n).is_some() {
+                if let Some(ch) = predefined(&n) {
+                    if let Some(css) = self.css_of(stack) {
+                        css.push(ch);
+                    }
                     continue;
                 }
                 let v = match self.ents.get(&n) {
@@ -550,6 +568,9 @@ impl Xml {
             } else {
                 if at(c, *i, "]]>") {
                     return Err(());
+                }
+                if let Some(css) = self.css_of(stack) {
+                    css.push(c[*i]);
                 }
                 *i += 1;
             }
@@ -752,18 +773,126 @@ fn num(el: &El, a: &str) -> f64 {
         0.0
     }
 }
-fn is_hidden(el: &El) -> bool {
-    let style: String = el
-        .get("style")
-        .unwrap_or("")
-        .chars()
-        .filter(|c| !js_space(*c))
-        .collect::<String>()
-        .to_lowercase();
-    el.get("display") == Some("none")
-        || style.contains("display:none")
-        || el.get("visibility") == Some("hidden")
-        || style.contains("visibility:hidden")
+/// Einfache Auswahl aus einem <style>-Block: Element, #Kennung, Klassen – nur für `display` und `visibility`
+struct Rule {
+    tag: Option<String>,
+    id: Option<String>,
+    classes: Vec<String>,
+    /// was gewinnt: !important, Kennungen, Klassen, Element (bei Gleichstand die spätere Regel)
+    weight: [usize; 4],
+    display: Option<String>,
+    visibility: Option<String>,
+}
+/// mehr Regeln zum Ausblenden hat keine echte Datei
+const MAX_RULES: usize = 2000;
+
+/// `display:none; visibility : hidden` → Wert der Eigenschaft (der letzte gilt), klein und ohne Leerzeichen, und ob !important
+fn declared(style: &str, prop: &str) -> Option<(String, bool)> {
+    let clean = |t: &str| t.chars().filter(|c| !js_space(*c)).collect::<String>().to_lowercase();
+    let mut found: Option<(String, bool)> = None;
+    for (k, v) in style.split(';').filter_map(|d| d.split_once(':')) {
+        if clean(k) != prop {
+            continue;
+        }
+        let v = clean(v);
+        let (v, strong) = match v.strip_suffix("!important") {
+            Some(w) => (w.to_string(), true),
+            None => (v, false),
+        };
+        if strong || !found.as_ref().is_some_and(|f| f.1) {
+            found = Some((v, strong));
+        }
+    }
+    found
+}
+/// `.st0`, `path.st0`, `#a`, `g`, `*`: None bei allem anderen (Leerzeichen, >, :, [ …)
+fn selector(s: &str) -> Option<(Option<String>, Option<String>, Vec<String>)> {
+    let s = s.trim();
+    let word = |t: &str| !t.is_empty() && t.chars().all(|c| c.is_alphanumeric() || c == '-' || c == '_' || !c.is_ascii());
+    let cut = s.find(['.', '#']).unwrap_or(s.len());
+    let (tag, mut rest) = s.split_at(cut);
+    let (mut id, mut classes) = (None, vec![]);
+    while !rest.is_empty() {
+        let end = rest[1..].find(['.', '#']).map_or(rest.len(), |e| e + 1);
+        let (one, more) = rest.split_at(end);
+        if !word(&one[1..]) {
+            return None;
+        }
+        if one.starts_with('#') { id = Some(one[1..].to_string()) } else { classes.push(one[1..].to_string()) }
+        rest = more;
+    }
+    if !(tag == "*" || word(tag) || (tag.is_empty() && cut < s.len())) {
+        return None;
+    }
+    Some(((!tag.is_empty() && tag != "*").then(|| tag.to_lowercase()), id, classes))
+}
+/// Regeln, die etwas ein- oder ausblenden; @media und Ähnliches bleibt weg
+fn css_rules(css: &str) -> Vec<Rule> {
+    let mut text = String::new();
+    let mut left = css;
+    while let Some(a) = left.find("/*") {
+        text.push_str(&left[..a]);
+        text.push(' ');
+        left = left[a + 2..].find("*/").map_or("", |e| &left[a + 2 + e + 2..]);
+    }
+    text.push_str(left);
+    let text = text.replace("<!--", " ").replace("-->", " ");
+    let mut out: Vec<Rule> = vec![];
+    let mut rest = text.as_str();
+    while let Some(open) = rest.find('{') {
+        // Anweisungen ohne Block davor (@import …;)
+        let head = rest[..open].rsplit(';').next().unwrap_or("").trim();
+        let inner = &rest[open + 1..];
+        let mut depth = 1;
+        let end = inner.find(|c: char| {
+            depth += i32::from(c == '{') - i32::from(c == '}');
+            depth == 0
+        });
+        let body = &inner[..end.unwrap_or(inner.len())];
+        rest = end.map_or("", |e| &inner[e + 1..]);
+        if head.starts_with('@') {
+            continue;
+        }
+        let (d, v) = (declared(body, "display"), declared(body, "visibility"));
+        if d.is_none() && v.is_none() {
+            continue;
+        }
+        for (tag, id, classes) in head.split(',').filter_map(selector) {
+            for (d, v) in [(&d, &None), (&None, &v)] {
+                let Some(strong) = d.as_ref().or(v.as_ref()).map(|x| x.1) else { continue };
+                if out.len() >= MAX_RULES {
+                    return out;
+                }
+                let weight = [usize::from(strong), usize::from(id.is_some()), classes.len(), usize::from(tag.is_some())];
+                let val = |x: &Option<(String, bool)>| x.as_ref().map(|x| x.0.clone());
+                out.push(Rule { tag: tag.clone(), id: id.clone(), classes: classes.clone(), weight, display: val(d), visibility: val(v) });
+            }
+        }
+    }
+    out
+}
+/// ausgeblendet? Es gilt: style="…" vor <style> vor der Eigenschaft
+fn is_hidden(el: &El, rules: &[Rule]) -> bool {
+    let style = el.get("style").unwrap_or("");
+    let class = el.get("class").unwrap_or("");
+    let value = |prop: &str, of: fn(&Rule) -> &Option<String>| -> Option<String> {
+        let own = declared(style, prop);
+        let hit = |r: &&Rule| {
+            of(r).is_some()
+                && r.tag.as_ref().is_none_or(|t| *t == el.tag)
+                && r.id.as_deref().is_none_or(|i| el.get("id") == Some(i))
+                && r.classes.iter().all(|c| class.split(js_space).any(|k| k == c))
+        };
+        // bei gleichem Gewicht nimmt max_by_key das letzte
+        let sheet = rules.iter().filter(hit).max_by_key(|r| r.weight);
+        match (own, sheet) {
+            (Some((_, false)), Some(r)) if r.weight[0] == 1 => of(r).clone(),
+            (Some((v, _)), _) => Some(v),
+            (None, Some(r)) => of(r).clone(),
+            (None, None) => el.get(prop).map(str::to_string),
+        }
+    };
+    value("display", |r| &r.display).as_deref() == Some("none") || value("visibility", |r| &r.visibility).as_deref() == Some("hidden")
 }
 /// transform wie früher über JSON: was keine endliche Zahl ist, wird NaN
 fn transform_of(t: &str) -> Mat {
@@ -793,6 +922,7 @@ pub struct Doc {
 
 struct Walk<'a> {
     els: &'a [El],
+    rules: Vec<Rule>,
     ids: HashMap<&'a str, usize>,
     visits: u32,
     too_big: bool,
@@ -823,7 +953,7 @@ impl Walk<'_> {
         let els = self.els;
         let el = &els[e];
         let tag = el.tag.as_str();
-        if SKIP.contains(&tag) || is_hidden(el) {
+        if SKIP.contains(&tag) || is_hidden(el, &self.rules) {
             return;
         }
         let mm = match el.get("transform") {
@@ -993,6 +1123,27 @@ impl Walk<'_> {
     }
 }
 
+/// preserveAspectRatio: Lage quer und hoch (0 Anfang, ½ Mitte, 1 Ende; None = verzerren) und ob „slice“ (füllen statt einpassen).
+/// Ohne Angabe oder mit einer kaputten gilt „xMidYMid meet“
+fn fit(v: &str) -> (Option<f64>, Option<f64>, bool) {
+    let mut words = v.split_whitespace().skip_while(|w| *w == "defer");
+    let align = words.next().unwrap_or("");
+    if align == "none" {
+        return (None, None, false);
+    }
+    let part = |p: &str| match p {
+        "Min" => Some(0.0),
+        "Mid" => Some(0.5),
+        "Max" => Some(1.0),
+        _ => None,
+    };
+    let at = |a: usize| align.get(a..a + 3).and_then(part);
+    match (align.len() == 8 && align.starts_with('x') && align.get(4..5) == Some("Y")).then(|| at(1).zip(at(5))).flatten() {
+        Some((x, y)) => (Some(x), Some(y), words.next() == Some("slice")),
+        None => (Some(0.5), Some(0.5), false),
+    }
+}
+
 /// Die ganze Datei lesen. Fehler: "invalid" (kein gültiges SVG) oder "tooBig" (zu viele Elemente mit allen <use>)
 pub fn read(text: &str) -> Result<Doc, &'static str> {
     let els = parse_xml(text).ok_or("invalid")?;
@@ -1018,11 +1169,23 @@ pub fn read(text: &str) -> Result<Doc, &'static str> {
         ox = vb[0];
         oy = vb[1];
     }
+    // Blatt und viewBox mit verschiedenen Seitenverhältnissen: nicht verzerren, sondern nach preserveAspectRatio einpassen.
+    // Beim selben Verhältnis (bis auf gerundete Zahlen) bleibt es bei der Rechnung oben. Eine kaputte Länge („1.2.3mm“) misst nichts
+    let (mut tx, mut ty) = (0.0, 0.0);
+    let clean = |a: &str| svg.get(a).is_some_and(|v| v.matches('.').count() < 2);
+    if has_vb && clean("width") && clean("height") && sx > 0.0 && sy > 0.0 && truthy(w_mm) && truthy(h_mm) && (sx / sy - 1.0).abs() > 1e-5 {
+        let (ax, ay, slice) = fit(svg.get("preserveAspectRatio").unwrap_or(""));
+        if let Some((ax, ay)) = ax.zip(ay) {
+            let s = if slice { mx(sx, sy) } else { mn(sx, sy) };
+            (tx, ty) = ((sx - s) * vb[2] * ax, (sy - s) * vb[3] * ay);
+            (sx, sy) = (s, s);
+        }
+    }
     let doc_h = h_mm.unwrap_or(if has_vb { vb[3] * sy } else { 0.0 });
     // SVG: Y nach unten -> Maschine: Y nach oben. Dokument-Oberkante = doc_h
     let root = mat_mul(
         &[1.0, 0.0, 0.0, -1.0, 0.0, doc_h],
-        &mat_mul(&[sx, 0.0, 0.0, sy, 0.0, 0.0], &translate(-ox, -oy)),
+        &mat_mul(&[sx, 0.0, 0.0, sy, tx, ty], &translate(-ox, -oy)),
     );
     // querySelectorAll("[id]") unter der Wurzel, in Datei-Reihenfolge: das letzte gewinnt
     let mut ids = HashMap::new();
@@ -1033,6 +1196,8 @@ pub fn read(text: &str) -> Result<Doc, &'static str> {
         }
         todo.extend(els[e].kids.iter().rev());
     }
+    let css: Vec<&str> = els.iter().filter(|e| e.tag == "style").map(|e| e.css.as_str()).collect();
+    let rules = css_rules(&css.join("\n"));
     let out = Doc {
         paths: vec![],
         circles: vec![],
@@ -1044,6 +1209,7 @@ pub fn read(text: &str) -> Result<Doc, &'static str> {
     };
     let mut w = Walk {
         els: &els,
+        rules,
         ids,
         visits: 0,
         too_big: false,
@@ -1057,4 +1223,62 @@ pub fn read(text: &str) -> Result<Doc, &'static str> {
         return Err("tooBig");
     }
     Ok(w.out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// linke untere und rechte obere Ecke der ersten Form (mm)
+    fn corners(head: &str) -> [f64; 4] {
+        let d = read(&format!(r#"<svg xmlns="http://www.w3.org/2000/svg" {head}><rect x="0" y="0" width="100" height="50"/></svg>"#)).unwrap();
+        let p = &d.paths[0].pts;
+        let r = |v: f64| (v * 1e6).round() / 1e6;
+        p.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, q| [b[0].min(r(q.0)), b[1].min(r(q.1)), b[2].max(r(q.0)), b[3].max(r(q.1))])
+    }
+
+    #[test]
+    fn page_and_viewbox_with_other_proportions() {
+        // Blatt 200 × 200, Zeichnung 100 × 50: passt mit dem Faktor 2 hinein, füllt es mit 4
+        let at = |more: &str| corners(&format!(r#"width="200mm" height="200mm" viewBox="0 0 100 50" {more}"#));
+        assert_eq!(at(""), [0.0, 50.0, 200.0, 150.0]);
+        assert_eq!(at(r#"preserveAspectRatio="xMidYMid""#), [0.0, 50.0, 200.0, 150.0]);
+        assert_eq!(at(r#"preserveAspectRatio="quatsch""#), [0.0, 50.0, 200.0, 150.0]);
+        // Y zeigt in der Datei nach unten: YMin liegt oben am Blatt
+        assert_eq!(at(r#"preserveAspectRatio="xMidYMin meet""#), [0.0, 100.0, 200.0, 200.0]);
+        assert_eq!(at(r#"preserveAspectRatio="defer xMaxYMax""#), [0.0, 0.0, 200.0, 100.0]);
+        assert_eq!(at(r#"preserveAspectRatio="none""#), [0.0, 0.0, 200.0, 200.0]);
+        assert_eq!(at(r#"preserveAspectRatio="xMidYMid slice""#), [-100.0, 0.0, 300.0, 200.0]);
+        assert_eq!(at(r#"preserveAspectRatio="xMinYMid slice""#), [0.0, 0.0, 400.0, 200.0]);
+        assert_eq!(corners(r#"width="400mm" height="50mm" viewBox="0 0 100 50""#), [150.0, 0.0, 250.0, 50.0]);
+        // gleiches Verhältnis oder nur eine Angabe: wie immer
+        for h in [r#"width="100mm" height="50mm" viewBox="0 0 100 50""#, r#"width="100mm" viewBox="0 0 100 50""#, r#"width="100mm" height="50mm" viewBox="0 0 100 50" preserveAspectRatio="xMinYMin slice""#] {
+            assert_eq!(corners(h), [0.0, 0.0, 100.0, 50.0], "{h}");
+        }
+    }
+
+    /// Kennungen der Formen, die übrig bleiben (Kreise mit r = 1, 2, 3 …)
+    fn left(css: &str, inner: &str) -> Vec<f64> {
+        let d = read(&format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm" viewBox="0 0 10 10">{css}{inner}</svg>"#)).unwrap();
+        d.circles.iter().map(|c| c.c[2].round()).collect()
+    }
+
+    #[test]
+    fn hidden_by_a_style_block() {
+        // so schreibt Illustrator ausgeblendete Ebenen
+        let ai = r#"<style type="text/css"> .st0{display:none;} .st1{display:inline;fill:#1D1D1B;} </style>"#;
+        assert_eq!(left(ai, r#"<g class="st0"><circle class="st1" r="1"/></g><circle class="a st1" r="2"/><circle class="st" r="3"/>"#), [2.0, 3.0]);
+        let one = |rules: &str, attrs: &str| left(&format!("<style><![CDATA[{rules}]]></style>"), &format!("<circle r=\"1\" {attrs}/>")).is_empty();
+        assert!(one("circle.x , #b { visibility : HIDDEN }", r#"id="b""#) && one("circle.x{visibility:hidden}", r#"class="x""#) && one("circle{display:none!important}", r#"style="display:inline""#));
+        assert!(!one("g.x{display:none}", r#"class="x""#) && !one(".x.y{display:none}", r#"class="x""#) && one(".x.y{display:none}", r#"class="y x""#));
+        // Vorrang: style="…", dann <style> (Kennung vor Klasse vor Element, sonst die spätere), dann die Eigenschaft
+        assert!(!one(".x{display:none}", r#"class="x" style="display: inline""#) && one(".x{display:inline}", r#"class="x" style="display:none""#));
+        assert!(!one(".x{display:inline}", r#"class="x" display="none""#) && one("", r#"display="none""#) && one("", r#"style="visibility:hidden""#));
+        assert!(!one("#b{display:inline} .x{display:none} circle{display:none}", r#"id="b" class="x""#) && one(".x{display:inline}.y{display:none}", r#"class="x y""#) && !one(".y{display:none}.x{display:inline}", r#"class="x y""#));
+        // was hier nicht gemeint ist: Druck, verschachtelte Auswahl, Kommentare, kaputte Blöcke
+        for r in ["@media print{.x{display:none}}", "g .x{display:none}", "g>.x{display:none}", ".x:hover{display:none}", "/* .x{display:none} */", ".x{fill:none}", ".x{", "}{", "@import url(a);", ".{display:none}"] {
+            assert!(!one(r, r#"class="x""#), "{r}");
+        }
+        assert!(one("@import url(a); <!-- @media print{.x{display:inline}} .x{display:none} -->", r#"class="x""#));
+    }
 }

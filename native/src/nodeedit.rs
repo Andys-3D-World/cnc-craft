@@ -40,6 +40,13 @@ pub struct NodeState {
     dragging: bool,
 }
 
+impl NodeState {
+    /// wird gerade ein Punkt gezogen?
+    pub(crate) fn dragging(&self) -> bool {
+        self.before.is_some()
+    }
+}
+
 fn n(v: &Value, k: &str) -> f64 {
     shapes::num(v, k)
 }

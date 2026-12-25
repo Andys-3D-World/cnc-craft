@@ -1623,7 +1623,12 @@ impl Gen<'_> {
         let len = cum[cum.len() - 1];
         // Fräserbahn über dem Steg = Steglänge + Fräserdurchmesser
         let half = tab.len / 2.0 + self.tool_radius;
-        let mut centers = tab_centers(shape, tab, lp, &cum, self.tool_radius * 1.5 + 1.0);
+        // die Schruppbahn läuft um das Schlicht-Aufmaß weiter neben der Form
+        let far = if lead.is_none() { shape.finish_allow } else { 0.0 };
+        let mut centers = tab_centers(shape, tab, lp, &cum, self.tool_radius * 1.5 + 1.0 + far);
+        if tab.manual && lead.is_none() && centers.len() < tab.pts.len() {
+            self.w_once("gcw.tabsNoPlace", &[("n", self.n.to_string()), ("k", (tab.pts.len() - centers.len()).to_string())]);
+        }
         centers.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
         if centers.is_empty() {
             return false;
@@ -1646,7 +1651,8 @@ impl Gen<'_> {
                 s0 = 0.0;
             }
         }
-        let too_many = if tab.manual { gap <= 2.0 * half } else { len / (centers.len() as f64) < 3.0 * half };
+        // Schlichtgang: Seine Bahn ist etwas kürzer – die Stege, die das Schruppen stehen ließ, gelten trotzdem
+        let too_many = if tab.manual || lead.is_some() { gap <= 2.0 * half } else { len / (centers.len() as f64) < 3.0 * half };
         if too_many {
             self.w("gcw.tabsTooMany", &[("n", self.n.to_string()), ("k", centers.len().to_string())]);
             return false;
@@ -2857,9 +2863,11 @@ impl Gen<'_> {
             self.mill_trochoid(shape, &pts, inside, allow, shape.tab.as_ref());
         }
         let rough: Vec<Vec<P>> = loops.into_iter().map(orient).collect();
+        let mut tabs_left = false;
         for path in &rough {
             if let Some(tab) = shape.tab.as_ref() {
                 if self.mill_tabbed(path, shape, tab, None) {
+                    tabs_left = true;
                     continue;
                 }
             }
@@ -2882,7 +2890,8 @@ impl Gen<'_> {
             let keep = self.finish_feed_on(shape);
             for path in offset_polygon(&pts, offset, 0.01).into_iter().map(orient) {
                 let tabbed = match shape.tab.as_ref() {
-                    Some(tab) => self.mill_tabbed(&path, shape, tab, Some(&rough)),
+                    // stehen schon Stege, schneidet der Schlichtgang sie nie weg: lieber diese Bahn auslassen (der Hinweis steht da)
+                    Some(tab) => self.mill_tabbed(&path, shape, tab, Some(&rough)) || tabs_left,
                     None => false,
                 };
                 if !tabbed {
@@ -5087,5 +5096,35 @@ mod tests {
             count += 1;
         }
         assert!(count > 0, "no *.milljob.json in {dir}");
+    }
+
+    /// longest straight cut at this depth
+    fn longest(g: &str, z: &str) -> f64 {
+        cuts_of(g, false)
+            .iter()
+            .filter(|l| l.starts_with(z))
+            .map(|l| {
+                let v: Vec<f64> = l.split_whitespace().filter_map(|w| w.parse().ok()).collect();
+                (v[3] - v[1]).hypot(v[4] - v[2])
+            })
+            .fold(0.0, f64::max)
+    }
+    /// The finishing pass is shorter than the roughing pass: tabs that just fitted for roughing were cut away by finishing
+    #[test]
+    fn finishing_keeps_the_tabs_of_the_roughing_pass() {
+        let tab = Tab { len: 4.0, h: 1.0, manual: false, n: 13.0, pts: vec![] };
+        let g = generate_full(&job(vec![Shape { tab: Some(tab), finish_allow: 2.0, ..square("outside") }])).unwrap();
+        assert!(g.gcode.contains("(gc.finish)"), "{}", g.gcode);
+        assert!(longest(&g.gcode, "-3.000") < 15.0, "{}", longest(&g.gcode, "-3.000"));
+    }
+    /// Tabs set by hand are found beside a big finishing allowance too, and one far away from any path is reported
+    #[test]
+    fn tabs_set_by_hand_with_a_big_allowance() {
+        let at = |v: Vec<f64>| serde_json::from_value::<Tab>(serde_json::json!({ "len": 6.0, "h": 1.0, "manual": true, "pts": v })).unwrap();
+        for allow in [0.0, 0.5, 2.5] {
+            let g = generate_full(&job(vec![Shape { tab: Some(at(vec![0.14, 0.4, 0.64, 0.9])), finish_allow: allow, ..square("outside") }])).unwrap();
+            assert!(g.warnings.is_empty(), "allowance {allow}: {:?}", g.warnings.iter().map(|w| &w.text).collect::<Vec<_>>());
+            assert!(longest(&g.gcode, "-3.000") < 75.0, "allowance {allow}: {}", longest(&g.gcode, "-3.000"));
+        }
     }
 }

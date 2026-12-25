@@ -305,7 +305,7 @@ impl App {
         let tx = &self.tx;
         let last = self.lib.parts(tx).map(|(_, own)| load_meta(own)["lastSync"].as_f64().unwrap_or(0.0)).unwrap_or(0.0);
         if last > 0.0 {
-            let time = crate::sheetwin::date_text((last / 1000.0) as u64, &self.tx.lang);
+            let time = crate::sheetwin::local_text((last / 1000.0) as u64, &self.tx.lang);
             return (self.tx.tv("sync.last", &[("time", time)]), false);
         }
         (self.tx.t("sync.never"), false)

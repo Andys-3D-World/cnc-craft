@@ -13850,5 +13850,15 @@
   "hb.animals.title": "Slot-together animals",
   "hb.animals.body": "{{anm.desc}}\n\n![animals]\n\n## Step by step\n1. Choose an animal. Each one brings a suitable size.\n2. Set [[anm.size]], [[anm.n]] and [[anm.young]].\n3. Add a name if you like.\n4. {{gen.fitHint}}\n5. {{anm.build}} For the T. rex, first plug the two crossbars into the legs, then put the body on top.\n\n## Good to know\n- {{anm.detailHint}}\n- All animals are calculated so that their centre of gravity lies between the feet.\n- If a part is too loose, a drop of wood glue in the slot helps.\n- {{anm.safe}}\n\n> The generator has not been tried on a machine yet. Cut a small test piece first.",
   "anm.info": "{n} parts. The big animal is {w} mm long, {d} mm wide and {h} mm high.",
-  "anm.build.legs": "Assembly without glue: plug the body onto the legs from above."
+  "anm.build.legs": "Assembly without glue: plug the body onto the legs from above.",
+  "gcw.tabsNoPlace": "Shape {n}: {k} holding tabs set by hand found no place on the cutter path and are missing. Please place them again.",
+  "deco.changed": "The drawing has changed since the window was opened. Nothing was applied – please select the shapes and open the window again.",
+  "res.pl.noPierce": "⚠ This program only starts at the edge of the sheet. It knows no height and time for piercing in the middle of the sheet: the torch would pierce at cutting height, which can damage the nozzle. Better start again at the edge or in an existing cut.",
+  "ptab.taken": "[Project] {name} is open in another tab. Nothing was saved – please use another name or close that tab first.",
+  "dxf.hidden": "Not imported because the file itself does not show it (layer off or frozen, layout, hidden): {list}. If you need it, make it visible in your CAD program and save again.",
+  "dxf.hiddenAll": "Everything in the DXF is hidden ({list}). It was all imported anyway – please check what you really need.",
+  "dxf.hiddenPaper": "layout (paper space)",
+  "dxf.hiddenSingle": "hidden individually",
+  "pdf.missing": "{n} group(s) in the PDF could not be read – parts of the drawing are missing. Ungroup and flatten transparency in your graphics program, then save again.",
+  "pdf.offPage": "{n} drawing(s) in the PDF are on no page (hidden layers, for example) and were left out. If you need them, make them visible in your graphics program and save again."
 }

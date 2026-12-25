@@ -155,8 +155,9 @@ fn save_error(list: &[Macro], tx: &Texts) -> Option<String> {
 
 impl App {
     /// warum gerade kein Makro laufen darf ("" = darf)
-    fn macro_blocked(&self) -> &'static str {
-        let busy = self.probe.busy() || self.runner.busy();
+    pub(crate) fn macro_blocked(&self) -> &'static str {
+        // ein Makro darf nie zwischen die Schritte eines Werkzeugwechsels, eines Rahmens oder Test-Schusses geraten
+        let busy = self.sequence_now();
         macros::macro_block(self.link.connected(), self.link.watch.snap().state.as_str(), self.link.has_job(), busy)
     }
 

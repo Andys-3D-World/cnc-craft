@@ -162,7 +162,34 @@ pub fn local_offset(secs: i64) -> i64 {
         }
         0
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    {
+        // wie oben: Unterschied zwischen Ortszeit und UTC an diesem Tag (mit Sommerzeit)
+        #[repr(C)]
+        #[derive(Default)]
+        struct FileTime {
+            lo: u32,
+            hi: u32,
+        }
+        /// SYSTEMTIME: Jahr, Monat, Wochentag, Tag, Stunde, Minute, Sekunde, Millisekunde
+        type SystemTime = [u16; 8];
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn FileTimeToSystemTime(f: *const FileTime, s: *mut SystemTime) -> i32;
+            fn SystemTimeToFileTime(s: *const SystemTime, f: *mut FileTime) -> i32;
+            fn SystemTimeToTzSpecificLocalTime(zone: *const std::ffi::c_void, utc: *const SystemTime, local: *mut SystemTime) -> i32;
+        }
+        // 100-ns-Schritte seit 1601
+        let t = (secs + 11_644_473_600).max(0) as u64 * 10_000_000;
+        let (utc, mut s, mut l, mut lt) = (FileTime { lo: t as u32, hi: (t >> 32) as u32 }, [0u16; 8], [0u16; 8], FileTime::default());
+        // SAFETY: alle Zeiger zeigen auf eigene Werte, die während der Aufrufe leben; null = eingestellte Zeitzone
+        let ok = unsafe { FileTimeToSystemTime(&utc, &mut s) != 0 && SystemTimeToTzSpecificLocalTime(std::ptr::null(), &s, &mut l) != 0 && SystemTimeToFileTime(&l, &mut lt) != 0 };
+        if ok {
+            return ((u64::from(lt.hi) << 32 | u64::from(lt.lo)) as i64 - t as i64) / 10_000_000;
+        }
+        0
+    }
+    #[cfg(not(any(unix, windows)))]
     {
         let _ = secs;
         0

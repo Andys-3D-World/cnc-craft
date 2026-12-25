@@ -63,6 +63,8 @@ pub struct Plan {
     pub cut: Option<(P, P)>,
     /// so nah liegt der Einstich an einer anderen Bahn (nur wenn zu nah)
     pub close: Option<f64>,
+    /// das ganze Programm zündet nur am Blechrand: Höhe und Zeit für den Einstich mitten im Blech kennt es nicht
+    pub no_pierce: bool,
 }
 
 #[derive(Clone, Default)]
@@ -104,7 +106,14 @@ struct Read {
     /// höchste Einstechhöhe und längste Einstechzeit bisher: Am Blechrand zündet der Brenner niedrig und wartet kaum
     high: Option<f64>,
     long: f64,
+    /// seit dem Einstich auf Einstechhöhe gefahren: Weg und Zeit (Minuten); None = schon abgesenkt
+    roll: Option<(f64, f64)>,
+    /// irgendwo wurde nach dem Zünden auf Schneidhöhe abgesenkt, also richtig eingestochen
+    pierces: bool,
 }
+
+/// so weit fährt ein Einstich in Bewegung höchstens auf Einstechhöhe (mm)
+const ROLL_MOST: f64 = 50.0;
 
 fn code(l: &str) -> String {
     strip_semicolon(&parens_to_space(l)).to_uppercase()
@@ -119,7 +128,7 @@ type Bad = (&'static str, Option<f64>);
 
 /// Programm bis vor Zeile `upto` lesen
 fn read(lines: &[String], upto: usize) -> Result<Read, Bad> {
-    let mut r = Read { st: State { abs: true, scale: 1.0, plane: 17.0, ..State::default() }, pierce: None, probe: vec![], probe_at: None, segs: vec![], runs: 0, high: None, long: 0.0 };
+    let mut r = Read { st: State { abs: true, scale: 1.0, plane: 17.0, ..State::default() }, pierce: None, probe: vec![], probe_at: None, segs: vec![], runs: 0, high: None, long: 0.0, roll: None, pierces: false };
     let mut measured = false;
     for (i, raw) in lines.iter().enumerate().take(upto) {
         let w = words(&code(raw));
@@ -191,6 +200,7 @@ fn read(lines: &[String], upto: usize) -> Result<Read, Bad> {
         // eingeschaltet in dieser Zeile: hier wird eingestochen
         if w.iter().any(|q| q.0 == 'M' && (q.1 == 3.0 || q.1 == 4.0)) {
             r.high = st.z.map(|z| r.high.map_or(z, |h: f64| h.max(z))).or(r.high);
+            r.roll = Some((0.0, 0.0));
             r.pierce = Some(Pierce { z: st.z, delay: 0.0, state: st.clone(), probe: r.probe_at.take().filter(|_| measured) });
         }
         if let (Some(a), Some(b), true) = (from, nx.zip(ny), st.on.is_some() && st.motion >= 1.0) {
@@ -198,6 +208,23 @@ fn read(lines: &[String], upto: usize) -> Result<Read, Bad> {
             if a != b {
                 let k = st.scale;
                 r.segs.push(Seg { line: i, a: a.map(|v| v * k), b: b.map(|v| v * k), run: r.runs });
+            }
+        }
+        // In Bewegung einstechen: Der Brenner fährt auf Einstechhöhe los und senkt sich erst danach. Beim Fortsetzen steht er
+        // stattdessen so lange still
+        if let (Some((way, min)), Some(q), Some(z), true) = (r.roll, r.pierce.as_ref(), nz, st.on.is_some()) {
+            let top = q.z.unwrap_or(z);
+            if z < top - 0.05 / st.scale {
+                if z < top - 0.4 / st.scale {
+                    r.roll = None;
+                    if way * st.scale <= ROLL_MOST {
+                        r.pierces = true;
+                        r.long = r.long.max(q.delay + min * 60.0);
+                    }
+                }
+            } else if let (Some(a), Some(b), Some(f)) = (from, nx.zip(ny), st.f.filter(|f| *f > 0.0)) {
+                let d = (b.0 - a.0).hypot(b.1 - a.1);
+                r.roll = Some((way + d, min + d / f));
             }
         }
         (st.x, st.y, st.z) = (nx, ny, nz);
@@ -313,7 +340,7 @@ pub fn build(lines: &[String], from: usize, wcs: &str, ask: &Ask) -> Result<Opti
         if let Some(z) = p.z {
             pre.push(format!("G0 Z{}", num(z)));
         }
-        return Ok(Some(Plan { pre, rest: lines[m..].to_vec(), from: m, cut: None, close: None }));
+        return Ok(Some(Plan { pre, rest: lines[m..].to_vec(), from: m, cut: None, close: None, no_pierce: false }));
     }
     // Stelle auf der Bahn
     let first = all.iter().position(|s| s.line >= from).ok_or(("res.pl.nothing", None))?;
@@ -329,8 +356,15 @@ pub fn build(lines: &[String], from: usize, wcs: &str, ask: &Ask) -> Result<Opti
     let s = s.clamp(0.0, (l - 0.1).max(0.0));
     let line = seg.line;
     let raw = words(&code(&lines[line]));
-    let r = read(lines, line)?;
+    let mut r = read(lines, line)?;
     let Some(p) = r.pierce.clone() else { return Err(("res.pl.noPos", None)) };
+    // Einstechhöhe und -zeit stehen vielleicht erst weiter hinten (die ersten Teile beginnen am Blechrand)
+    let whole = read(lines, lines.len()).ok();
+    if let Some(w) = &whole {
+        r.high = w.high.map(|z| r.high.map_or(z, |h| h.max(z))).or(r.high);
+        r.long = r.long.max(w.long);
+    }
+    let no_pierce = !r.pierces && !whole.is_some_and(|w| w.pierces);
     if !r.st.abs {
         return Err(("res.errRelative", None));
     }
@@ -378,7 +412,7 @@ pub fn build(lines: &[String], from: usize, wcs: &str, ask: &Ask) -> Result<Opti
     // Liegt der Einstich zu nah an einer anderen Bahn, trifft er vielleicht ein Teil
     let near = all.iter().map(|s| to_seg(hole, s).0).fold(f64::INFINITY, f64::min);
     let close = (gap != 0.0 && near < gap.abs() * 0.8).then_some(near);
-    Ok(Some(Plan { pre, rest, from: line, cut: Some((at, hole)), close }))
+    Ok(Some(Plan { pre, rest, from: line, cut: Some((at, hole)), close, no_pierce }))
 }
 
 #[cfg(test)]
@@ -471,5 +505,35 @@ mod tests {
         g.remove(26);
         let p = build(&g, 28, "G54", &Ask { along: 10.0, ..Ask::default() }).unwrap().unwrap();
         assert!(p.pre.windows(4).any(|w| w == l("G0 Z3.8\nM3 S1000\nG4 P0.5\nG1 Z1.5 F600")), "{:?}", p.pre);
+        assert!(!p.no_pierce);
+    }
+
+    #[test]
+    fn the_pierce_height_may_come_later_in_the_program() {
+        // the first part starts at the edge of the sheet, only the second one pierces
+        let mut g = program();
+        g[9] = "G0 Z1.5".into();
+        g[11] = "G4 P0.2".into();
+        g.remove(12);
+        let p = build(&g, 15, "G54", &Ask { along: 10.0, ..Ask::default() }).unwrap().unwrap();
+        assert!(p.pre.windows(4).any(|w| w == l("G0 Z3.8\nM3 S1000\nG4 P0.5\nG1 Z1.5 F600")), "{:?}", p.pre);
+        assert!(!p.no_pierce);
+        // nothing pierces at all: say so
+        g[22] = "G0 Z1.5".into();
+        assert!(g[24].starts_with("G4") && g[25].starts_with("G1 Z1.5"), "{:?}", &g[20..28]);
+        g.remove(25);
+        assert!(build(&g, 15, "G54", &Ask { along: 10.0, ..Ask::default() }).unwrap().unwrap().no_pierce);
+    }
+
+    #[test]
+    fn a_moving_pierce_becomes_time_standing_still() {
+        // 10 mm at 1200 mm/min on the pierce height = 0.5 s, plus 0.2 s waiting; then down to 1.5 mm while moving
+        let g = l("G21\nG90\nM5\nG0 Z20\nG0 X10 Y10\nG0 Z3.8\nM3 S1000\nG4 P0.2\nG1 F1200\nG1 X10 Y20\nG1 X10 Y26 Z1.5 F2500\nG1 X10 Y80\nG1 X60 Y80\nM5\nG0 Z20\nM30");
+        let p = build(&g, 12, "G54", &Ask { along: 10.0, ..Ask::default() }).unwrap().unwrap();
+        assert!(p.pre.windows(4).any(|w| w == l("G0 Z3.8\nM3 S1000\nG4 P0.7\nG1 Z1.5 F600")), "{:?}", p.pre);
+        // a height map that sinks slowly on a long cut is no pierce
+        let g = l("G21\nG90\nM5\nG0 Z20\nG0 X10 Y10\nG0 Z1.5\nM3 S1000\nG4 P0.2\nG1 F1200\nG1 X10 Y400\nG1 X10 Y800 Z0.8\nG1 X60 Y800\nM5\nG0 Z20\nM30");
+        let p = build(&g, 11, "G54", &Ask { along: 10.0, ..Ask::default() }).unwrap().unwrap();
+        assert!(p.no_pierce && p.pre.iter().any(|x| x == "G4 P0.2"), "{:?}", p.pre);
     }
 }

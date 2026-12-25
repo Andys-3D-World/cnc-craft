@@ -51,6 +51,8 @@ pub struct SendState {
 /// Rechen-Ergebnis für die Vorschau und die Zeilen darunter
 pub struct Shown {
     pub out: plotter::Output,
+    /// Stand der Zeichenfläche dazu (View::version): Hat sich die Zeichnung geändert, zeigt die Vorschau alte Linien
+    version: u64,
 }
 
 #[derive(Default)]
@@ -284,7 +286,7 @@ impl App {
         }
         self.plot.result = lines;
         self.plot.bad = bad;
-        self.plot.shown = Some(Shown { out: out.clone() });
+        self.plot.shown = Some(Shown { out: out.clone(), version: self.view.version() });
         Some(out)
     }
 
@@ -466,7 +468,7 @@ impl App {
 
     /// Vorschau auf der Zeichenfläche (plot_preview): oben gestrichelt blau, unten orange, Anfang als Punkt
     pub(crate) fn plot_overlay(&self, p: &egui::Painter, vr: egui::Rect) {
-        let Some(sh) = &self.plot.shown else { return };
+        let Some(sh) = self.plot.shown.as_ref().filter(|s| s.version == self.view.version()) else { return };
         if self.project.bed_mode(self.project.active) != "plotter" {
             return;
         }
@@ -868,5 +870,20 @@ mod tests {
         let sent = String::from_utf8(got.lock().unwrap().clone()).unwrap();
         assert!(sent.len() < text.len() && sent.ends_with("PU;"), "{sent}");
         assert!(!plotsend::busy());
+    }
+
+    /// The preview belongs to one drawing: after a change it would show old lines
+    #[test]
+    fn the_preview_goes_with_the_drawing() {
+        let mut t = crate::slots::tests::app();
+        t.app.project.shapes_mut().push(json!({ "id": "a", "type": "rect", "x": 20, "y": 20, "w": 40, "h": 40 }));
+        t.app.refresh(false);
+        assert!(t.app.plot_calc().is_some());
+        let fresh = |t: &crate::slots::tests::T| t.app.plot.shown.as_ref().is_some_and(|s| s.version == t.app.view.version());
+        assert!(fresh(&t));
+        t.app.project.shapes_mut()[0]["x"] = json!(90);
+        t.app.refresh(false);
+        assert!(!fresh(&t));
+        t.app.close_all_blocking();
     }
 }

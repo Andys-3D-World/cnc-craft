@@ -335,13 +335,18 @@ impl App {
 
     /// G-Code als Job bereitlegen wie jr_load_text: Prüfungen in run.rs, es startet nichts. true = geladen
     pub(crate) fn load_text_job(&mut self, name: &str, text: &str) -> bool {
+        self.load_text_job_of(name, text, crate::run::fingerprint(&self.project))
+    }
+
+    /// dasselbe für ein Fenster, das länger offen steht: `print` = Zeichnung, aus der das Programm wirklich gemacht ist
+    pub(crate) fn load_text_job_of(&mut self, name: &str, text: &str, print: String) -> bool {
         let st = Settings::load();
         let spin = crate::spindlestart::stored(st.get(crate::spindlestart::KEY).as_deref());
         let inp = crate::run::LoadIn {
             text,
             name,
             mode: "mill",
-            print: crate::run::fingerprint(&self.project),
+            print,
             s_max: gcode::laser_s_max(&st, &self.tx),
             spin,
             rotary: crate::gcodesteps::Rotary::load(&st).on,

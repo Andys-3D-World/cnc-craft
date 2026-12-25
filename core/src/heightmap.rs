@@ -374,6 +374,16 @@ pub fn compensate(src: &[String], m: &HeightMap) -> Result<Compensated, (&'stati
             continue;
         }
         let (gx, gy, gz) = (get('X'), get('Y'), get('Z'));
+        // Werkzeuglänge (G43 …, G43.1 Z …): das Z darin ist ein Maß und keine Fahrt. G43 mit H fährt je nach Steuerung auch –
+        // beides steht unverändert da, wenn keine Bewegung dabei ist
+        if gs.contains(&43.1) || (gs.iter().any(|&g| (43.0..44.0).contains(&g)) && gx.is_none() && gy.is_none() && gz.is_none()) {
+            if gx.is_some() || gy.is_some() {
+                return Err(("hm.errOffset", li));
+            }
+            out.push(raw.clone());
+            origin.push(li);
+            continue;
+        }
         if gx.is_none() && gy.is_none() && gz.is_none() {
             out.push(raw.clone());
             origin.push(li);
@@ -399,10 +409,16 @@ pub fn compensate(src: &[String], m: &HeightMap) -> Result<Compensated, (&'stati
         if !inside(m, tx, ty) {
             outside += 1;
         }
+        // Einstellungen in derselben Zeile (G90, G55, G94 …) gelten für die Bewegung: sie kommen als eigene Zeile davor
+        let set: Vec<String> = ws.iter().filter(|w| (w.0 == 'G' && !(0.0..4.0).contains(&w.1)) || (w.0 == 'H' && gs.iter().any(|&g| (43.0..44.0).contains(&g)))).map(|w| format!("{}{}", w.0, num_text(w.1))).collect();
+        if !set.is_empty() {
+            out.push(set.join(" "));
+            origin.push(li);
+        }
         // übrige Wörter (F, S, M …) bleiben am ersten Stück
         let extra = ws
             .iter()
-            .filter(|w| !"GXYZIJKRN".contains(w.0))
+            .filter(|w| !"GXYZIJKRN".contains(w.0) && !(w.0 == 'H' && !set.is_empty() && set.iter().any(|t| t.starts_with('H'))))
             .map(|w| format!("{}{}", w.0, if w.1.is_finite() && w.1.fract() == 0.0 { num_text(w.1) } else { num_text(fixed(w.1, 4).parse::<f64>().unwrap_or(f64::NAN)) }))
             .collect::<Vec<_>>()
             .join(" ");
@@ -495,7 +511,7 @@ pub fn run(job: &Job) -> Value {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::ornament::exact_diff;
     use flate2::read::GzDecoder;
@@ -661,6 +677,15 @@ mod tests {
         assert_eq!(d, vec![14, 15]);
     }
 
+    /// Setting words of a move line stand on a line of their own since 25.12.2026; the recorded results still had lost them.
+    /// Takes these lines out again (with their origins)
+    pub(crate) fn without_own_settings(v: &mut serde_json::Value) {
+        let (Some(l), Some(o)) = (v["lines"].as_array().cloned(), v["origin"].as_array().cloned()) else { return };
+        let own = |i: usize| i + 1 < l.len() && o[i] == o[i + 1] && l[i].as_str().unwrap().split(' ').all(|w| w.starts_with('G') && !matches!(w, "G0" | "G1"));
+        let keep: Vec<usize> = (0..l.len()).filter(|&i| !own(i)).collect();
+        (v["lines"], v["origin"]) = (keep.iter().map(|&i| l[i].clone()).collect(), keep.iter().map(|&i| o[i].clone()).collect());
+    }
+
     #[test]
     fn same_height_map_as_typescript() {
         let f = std::fs::File::open(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/fixtures/heightmap-cases.json.gz")).unwrap();
@@ -670,10 +695,26 @@ mod tests {
         assert!(cases.len() >= 15, "too few cases: {}", cases.len());
         let mut bad = Vec::new();
         for c in &cases {
-            if let Some(d) = exact_diff(&run(&c.job), &c.want, "") {
+            let mut r = run(&c.job);
+            without_own_settings(&mut r);
+            if let Some(d) = exact_diff(&r, &c.want, "") {
                 bad.push(format!("{}: {d}", c.name));
             }
         }
         assert!(bad.is_empty(), "{} of {} differ:\n{}", bad.len(), cases.len(), bad.join("\n"));
+    }
+
+    /// Settings on the same line as a move stay in force, and a tool length is no move
+    #[test]
+    fn settings_on_a_move_line_are_kept() {
+        let m = map(3, 3, 10.0, false, |_, _| 0.5);
+        let go = |t: &str| compensate(&t.lines().map(String::from).collect::<Vec<_>>(), &m).map(|c| (c.lines, c.origin));
+        let (l, o) = go("G21\nG90 G55 G0 X1 Y1 Z5\nG94 G1 X2 F100 M8").unwrap();
+        assert_eq!(l, ["G21", "G90 G55", "G0 X1.000 Y1.000 Z5.500", "G94", "G1 X2.000 Y1.000 Z5.500 F100 M8"]);
+        assert_eq!(o, [0, 1, 1, 2, 2]);
+        let (l, _) = go("G90\nG0 X1 Y1 Z5\nG43.1 Z12.5\nG1 X2 F100").unwrap();
+        assert_eq!(l[2], "G43.1 Z12.5");
+        assert_eq!(l[3], "G1 X2.000 Y1.000 Z5.500 F100");
+        assert!(go("G90\nG0 X1 Y1 Z5\nG43.1 X2 Z12.5").is_err());
     }
 }

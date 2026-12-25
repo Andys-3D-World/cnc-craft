@@ -405,9 +405,11 @@ impl App {
         let st = Settings::load();
         let mode = self.project.bed_mode(self.project.active).to_string();
         let (laser, plasma, mill, lathe) = (mode == "laser", mode == "plasma", mode == "mill", mode == "lathe");
-        let shapes = self.project.shapes().to_vec();
         let job = crate::gcode::Job { project: &self.project, settings: &st, tx: &self.tx, grbl: None };
         let lib = job.libraries();
+        // nur, was auch gemacht wird: keine Sperrzonen, ausgeblendeten Ebenen, andere Seite oder Laser-Ebenen ohne Haken
+        let made = |s: &&Value| crate::drawlayers::made(s) && crate::laserstep::here(&self.project, s) && !crate::project::is_keep_out(s) && (!laser || lib.lasered(s));
+        let shapes: Vec<Value> = self.project.shapes().iter().filter(made).cloned().collect();
         let mut o = json!({ "material": "birch", "thickness": if laser { 3 } else { 6 }, "sheet": false, "lift": 12, "spin": false, "carveT": 0 });
         if let Some(mv) = st.get("cnc_craft_material_view").filter(|m| !m.is_empty() && m != "off") {
             o["material"] = json!(mv);

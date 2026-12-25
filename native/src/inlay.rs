@@ -122,8 +122,9 @@ impl App {
             for (key, buf) in [("inlay.depth", &mut d.depth), ("inlay.gap", &mut d.gap)] {
                 ui.horizontal(|ui| {
                     ui.label(crate::unitfld::label(&tx.t(key)));
-                    let r = ui.add(crate::theme::line(buf).desired_width(70.0));
-                    if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                    // bei Zoll zeigt das Feld Zoll, `buf` bleibt mm (wie das Schild daneben)
+                    let left = crate::unitfld::text_field(ui, egui::Id::unique(("inlay-field", key)), buf, Some(crate::unitfld::Kind::Mm), |b| crate::theme::line(b).desired_width(70.0), true);
+                    if left && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                         ok = true;
                     }
                 });

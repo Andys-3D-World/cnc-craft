@@ -115,12 +115,47 @@ fn removal(side: &str, n: usize, kind: &str, pts: &[(f64, f64)], closed: bool, d
     })
 }
 
+/// Wie tief jede Form ab der Oberfläche beginnt (startheight.rs): eine feste Starthöhe, oder auf dem Boden der Tasche
+/// darunter. Ohne Starthöhe alles 0
+fn starts(all: &[Value], bases: &[Option<usize>]) -> Vec<f64> {
+    use crate::startheight::{resolve, Item, Start};
+    let of = |s: &Value| match get(s, "millStart") {
+        Some(Value::String(p)) if p == "pocket" => Start::Pocket,
+        v => numv(v).filter(|d| *d > 0.0 && d.is_finite()).map_or(Start::Top, |d| Start::At(js_min(d, 500.0))),
+    };
+    let items: Vec<Item> = all
+        .iter()
+        .enumerate()
+        .map(|(i, e)| {
+            let path = paths_of(e).into_iter().next();
+            let mode = mode_of(e);
+            Item {
+                closed: path.as_ref().is_some_and(|p| p.closed),
+                pts: path.as_ref().map(|p| p.pts.iter().map(|q| [q.x / PX, q.y / PX]).collect()).unwrap_or_default(),
+                pocket: mode == "pocket",
+                depth: depth_of(e),
+                start: of(e),
+                island: path.as_ref().is_some_and(|p| p.closed) && !tr(get(e, "noIsland")) && bases[i].is_none() && of(e) == Start::Top,
+                base: bases[i],
+                reach: 0.0,
+            }
+        })
+        .collect();
+    resolve(&items).into_iter().map(|f| f.start).collect()
+}
+
+/// `starts` für eine Liste ohne weitere Bearbeitungen (Drehachse: „tiefer als bis zur Mitte“)
+pub fn start_depths(list: &[Value]) -> Vec<f64> {
+    starts(list, &vec![None; list.len()])
+}
+
 /// Was jede Seite wegnimmt, alles im Rahmen der Vorderseite (cutsOf)
 fn cuts_of(front: &[Value], back: &[Value], s: &Setup, lib: &Lib) -> Result<Vec<Cut>, String> {
     let mut out: Vec<Cut> = vec![];
     for (list, side) in [(front, "front"), (back, "back")] {
         let is_back = side == "back";
         let (all, bases) = cut_shapes(list);
+        let down = starts(&all, &bases);
         for (i, e) in all.iter().enumerate() {
             let mode_v = mode_of(e);
             let mode = mode_v.as_str().unwrap_or("\u{1}");
@@ -134,7 +169,8 @@ fn cuts_of(front: &[Value], back: &[Value], s: &Setup, lib: &Lib) -> Result<Vec<
                 continue;
             }
             let dia = lib.for_shape(e).map_or(3.0, |t| cut_dia(lib.t(t)));
-            let depth = depth_of(e);
+            // ab der Oberfläche: die Starthöhe zählt mit
+            let depth = depth_of(e) + down[i];
             let own: Vec<(f64, f64)> = path.pts.iter().map(|p| (p.x / PX, p.y / PX)).collect();
             let (cx, cy) = ((b.min_x + b.max_x) / 2.0 / PX, (b.min_y + b.max_y) / 2.0 / PX);
             let mode_key = if ["outside", "inside", "pocket", "drill", "face", "vcarve"].contains(&mode) {
@@ -628,5 +664,19 @@ mod tests {
         );
         // nothing on the back: all the way through
         assert_eq!(run(&args("through", json!([]), json!([]), sel)).unwrap(), json!([-12.2, null]));
+    }
+
+    /// A pocket that starts deeper takes more away: 3 mm start + 5 mm depth on the back leave 4 mm for the front
+    #[test]
+    fn the_start_height_counts_for_the_depth() {
+        let front = json!({ "id": "p", "type": "circle", "x": 60, "y": 60, "w": 10, "h": 10, "millingMode": "pocket", "millingDepth": -5 });
+        let mut back = front.clone();
+        back["x"] = json!(340);
+        back["millStart"] = json!(3);
+        let sel = json!({ "selected": [front.clone()], "side": "front" });
+        assert_eq!(run(&args("through", json!([]), json!([back]), sel)).unwrap(), json!([-4.2]));
+        let mut deep = front;
+        deep["millStart"] = json!(2.5);
+        assert_eq!(start_depths(&[deep]), [2.5]);
     }
 }

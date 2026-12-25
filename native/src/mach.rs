@@ -762,6 +762,8 @@ impl Link {
             }
         }
         self.job = None;
+        // ein wartender Werkzeugwechsel gehört zu diesem Job: ohne ihn ließe er sich nach dem Verbinden noch „beginnen“
+        self.tool_change = None;
         self.state.clear();
         (self.mpos, self.wpos, self.feed, self.spindle, self.firmware, self.alarm) = (None, None, None, None, None, None);
         self.read = None;
@@ -1020,6 +1022,7 @@ impl Link {
                     self.ext_job.set(false);
                     self.read = None;
                     self.conn = None;
+                    self.tool_change = None;
                     let job = self.job.take();
                     let card = job.as_ref().is_some_and(|j| j.card);
                     // so weit kam unser Job: „Job fortsetzen“ schlägt nach dem Verbinden diese Stelle vor

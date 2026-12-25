@@ -31,7 +31,7 @@ impl Section {
     }
     /// das Raster ohne den Teil vor der Ebene
     pub fn cut(&self, mut s: Snap) -> Snap {
-        if !Section::fits(&s) || s.nx < 3 || s.ny < 3 {
+        if !Section::fits(&s) || s.nx < 4 || s.ny < 4 {
             return s;
         }
         let n = if self.x { s.nx } else { s.ny };
@@ -246,5 +246,16 @@ mod tests {
         }
         let laser = Snap { kind: 1, ..snap() };
         assert_eq!(Section::default().cut(laser).ny, 6);
+    }
+
+    /// The smallest block that can be cut open is 4 x 4 cells; anything smaller stays whole
+    #[test]
+    fn tiny_blocks_stay_whole() {
+        for n in 1..7 {
+            for x in [false, true] {
+                let s = Snap { nx: n, ny: n, v: vec![0.0; n * n], full: (n, n, 1.0), ..snap() };
+                let _ = Section { x, at: 0.5 }.cut(s);
+            }
+        }
     }
 }

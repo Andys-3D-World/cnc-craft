@@ -177,12 +177,14 @@ impl ruida::Link for FakeRuida {
 pub struct FakeK40 {
     pub got: Arc<Mutex<Vec<Vec<u8>>>>,
     pub hold: Arc<AtomicBool>,
+    /// after this many packets the board goes on moving (busy) although it has taken everything
+    pub busy_after: Arc<std::sync::atomic::AtomicUsize>,
     seq: VecDeque<u8>,
 }
 
 impl FakeK40 {
     pub fn new() -> FakeK40 {
-        FakeK40 { got: Arc::new(Mutex::new(vec![])), hold: Arc::new(AtomicBool::new(false)), seq: VecDeque::new() }
+        FakeK40 { got: Arc::new(Mutex::new(vec![])), hold: Arc::new(AtomicBool::new(false)), busy_after: Arc::new(usize::MAX.into()), seq: VecDeque::new() }
     }
 }
 
@@ -205,7 +207,8 @@ impl Ch341 for FakeK40 {
             std::thread::sleep(Duration::from_millis(2));
             STATUS_BUSY
         } else {
-            self.seq.pop_front().unwrap_or(STATUS_FINISH)
+            let busy = self.got.lock().unwrap().len() >= self.busy_after.load(Ordering::SeqCst);
+            self.seq.pop_front().unwrap_or(if busy { STATUS_BUSY } else { STATUS_FINISH })
         };
         let _ = STATUS_ERROR;
         Ok(vec![0xFF, s, 0, 0, 0, 0])
@@ -360,6 +363,36 @@ mod tests {
         wait(&mut link, "done", &|l| l.last_done.is_some());
         assert_eq!(f.sent(), vec!["M3 S500", "G1 X10 F600", "M5", "M3 S500", "G1 X20", "M5", "M400"]);
         assert!(!link.last_aborted);
+        link.close_blocking();
+    }
+
+    /// Pause and Resume while a line is still on its way: the M5 of the pause must not come out after the M3
+    #[test]
+    fn marlin_a_quick_resume_leaves_the_laser_on() {
+        let (mut link, f) = marlin(true);
+        f.hold.store(true, Ordering::SeqCst);
+        link.start_job(lines("M3 S500\nG1 X10 F600\nG1 X20\nM5")).unwrap();
+        until("first move", &|| f.sent().iter().any(|l| l == "G1 X10 F600"));
+        link.pause().unwrap();
+        link.resume().unwrap();
+        f.hold.store(false, Ordering::SeqCst);
+        wait(&mut link, "done", &|l| l.last_done.is_some());
+        assert_eq!(f.sent(), vec!["M3 S500", "G1 X10 F600", "M5", "M3 S500", "G1 X20", "M5", "M400"]);
+        link.close_blocking();
+    }
+
+    /// Jogging at a tool change sends G21, G91, its own feed and G90: the program goes on with its own ones
+    #[test]
+    fn marlin_a_hand_move_does_not_change_the_program() {
+        let (mut link, f) = marlin(false);
+        link.start_job(lines("G20\nG91\nG1 X1 F30\nM0 (TOOL CHANGE 2)\nG1 X2\nG1 X1")).unwrap();
+        wait(&mut link, "tool change", &|l| l.tool_change.is_some());
+        link.send(&crate::mach::jog_line([10.0, 0.0, 0.0], 1000.0).unwrap()).unwrap();
+        until("jogged", &|| f.sent().last().map(String::as_str) == Some("G90"));
+        let n = f.sent().len();
+        link.resume().unwrap();
+        wait(&mut link, "done", &|l| l.last_done.is_some());
+        assert_eq!(f.sent()[n..n + 5], ["G20", "G91", "G1 F30", "G1 X2", "G1 X1"], "{:?}", f.sent());
         link.close_blocking();
     }
 
@@ -540,8 +573,11 @@ mod tests {
         until("uploaded", &|| has(&[0xD7]) || got.lock().unwrap().iter().any(|b| b.last() == Some(&0xD7)));
         link.pause().unwrap();
         until("pause", &|| has(&[0xD8, 0x02]));
+        // the window hears about it (the same button resumes), also when everything is uploaded already
+        wait(&mut link, "shown as paused", &|l| l.job.as_ref().is_some_and(|j| j.paused));
         link.resume().unwrap();
         until("resume", &|| has(&[0xD8, 0x03]));
+        wait(&mut link, "shown as running", &|l| l.job.as_ref().is_some_and(|j| !j.paused));
         link.stop().unwrap();
         until("stop", &|| has(&[0xD8, 0x01]));
         let out = wait(&mut link, "aborted", &|l| l.last_done.is_some());
@@ -628,6 +664,43 @@ mod tests {
         link.attach_with(move |emit| Conn::K40(crate::k40::K40::start(Box::new(f), protos::k40_options(&o), emit).unwrap()));
         wait(&mut link, "welcome", &|l| l.firmware.is_some());
         (link, got, hold)
+    }
+
+    /// Everything is sent, the machine still moves: Pause shows up in the window and Resume works; Stop is an aborted job,
+    /// not a finished one; and without a job neither of them reaches the board (its pause command only toggles)
+    #[test]
+    fn k40_pause_and_stop_in_the_last_movement() {
+        let o = protos::k40_options(&opts());
+        let n = k40::packets(&k40::build_egv(&ruida::parse_gcode(&lines(LASER), o.s_max), &o).unwrap().egv).len();
+        let f = FakeK40::new();
+        let (got, busy) = (f.got.clone(), f.busy_after.clone());
+        let mut link = Link::default();
+        link.attach_with(move |emit| Conn::K40(crate::k40::K40::start(Box::new(f), protos::k40_options(&opts()), emit).unwrap()));
+        wait(&mut link, "welcome", &|l| l.firmware.is_some());
+        let pn = |v: &Vec<Vec<u8>>| v.iter().filter(|p| p.starts_with(b"PN")).count();
+        got.lock().unwrap().clear();
+        busy.store(n, Ordering::SeqCst);
+        link.start_job(lines(LASER)).unwrap();
+        until("all sent", &|| got.lock().unwrap().len() == n);
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(link.has_job());
+        // „PN“ needs a free board: let it breathe for the pause, then it goes on moving
+        busy.store(usize::MAX, Ordering::SeqCst);
+        link.pause().unwrap();
+        wait(&mut link, "shown as paused", &|l| l.job.as_ref().is_some_and(|j| j.paused));
+        assert!(link.has_job() && pn(&got.lock().unwrap()) == 1);
+        busy.store(0, Ordering::SeqCst);
+        link.stop().unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+        busy.store(usize::MAX, Ordering::SeqCst);
+        let out = wait(&mut link, "ended", &|l| l.last_done.is_some());
+        assert!(link.last_aborted, "{out:?}");
+        until("I", &|| got.lock().unwrap().iter().any(|p| *p == i_packet()));
+        let k = pn(&got.lock().unwrap());
+        let _ = link.any_handle().unwrap().ctl().resume_job();
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(pn(&got.lock().unwrap()), k);
+        link.close_blocking();
     }
 
     fn i_packet() -> Vec<u8> {

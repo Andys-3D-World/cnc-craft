@@ -340,6 +340,11 @@ impl App {
                 }
                 // genau den gewählten Pfad nehmen (keine Endung anhängen)
                 let Some(p) = d.save_file() else { return false };
+                // die Datei eines anderen Reiters: beide Projekte würden sich gegenseitig überschreiben
+                if self.tab_of(&p).is_some() {
+                    self.log(self.tx.tv("ptab.taken", &[("name", leaf(&p))]));
+                    return false;
+                }
                 p
             }
         };
@@ -396,6 +401,8 @@ impl App {
         let mut pr = Project::empty();
         pr.bed = [w, h];
         pr.data.insert("bed".into(), json!({ "w": w, "h": h }));
+        // die Maschine bleibt dieselbe: ein neues Projekt am Laser ist wieder eins für den Laser
+        pr.data.insert("machineMode".into(), json!(self.cur_mode()));
         self.set_project(pr);
         self.path = None;
         self.safe.p.suggested = None;
@@ -491,6 +498,9 @@ impl App {
         }
     }
     fn set_project(&mut self, pr: Project) {
+        self.con_reset();
+        self.edw.seam.open = false; // seine Teile stammen aus dem alten Projekt
+        let before = self.cur_mode();
         self.project = pr;
         // gehört zum alten Projekt und darf nicht ins neue geschrieben werden
         self.iw.mix = None;
@@ -502,7 +512,21 @@ impl App {
         }
         self.lists_open();
         self.ed.reset();
+        self.mode_of_project(&before);
         self.refresh(true);
+    }
+    /// Ein anderes Projekt liegt da (geöffnet oder anderer Reiter): Ist es für eine andere Maschinenart, gilt deren Maschine –
+    /// sonst passen Verbindung und Anzeigen nicht zur Zeichnung. Die Bettgröße aus der Datei bleibt
+    pub(crate) fn mode_of_project(&mut self, before: &str) {
+        if self.cur_mode() == before {
+            return;
+        }
+        let (bed, data) = (self.project.bed, self.project.data.get("bed").cloned());
+        self.mode_taken();
+        self.project.bed = bed;
+        if let Some(b) = data {
+            self.project.data.insert("bed".into(), b);
+        }
     }
     fn opened_note(&mut self, name: String) {
         let n: usize = self.project.beds.iter().map(Vec::len).sum();

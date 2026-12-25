@@ -515,3 +515,53 @@ fn tiles_each_on_their_own_bed() {
     let b = shapes::shape_bounds(&p.beds[2][0]).unwrap();
     assert!((b.max_x - 50.0 * MM).abs() < 1e-9, "last tile is 50 mm wide: {b:?}");
 }
+
+/// Cutting into tiles: a part of the same group that is not selected is in no tile, so it has to stay
+#[test]
+fn tiles_leave_the_rest_of_the_group_alone() {
+    let on = |mut s: Value| {
+        s["groupId"] = json!("g");
+        s
+    };
+    let shapes = vec![on(rect("big", 0.0, 0.0, 150.0, 50.0)), on(rect("rest", 200.0, 100.0, 5.0, 5.0))];
+    let mut p = proj(&shapes);
+    let mut ed = ed_with(&[0]);
+    run(&mut p, &mut ed, |s, sel, seed| tiles(s, sel, seed, &TileOpts { w: 100.0, h: 100.0, beds: false, marks: false }, [300.0, 200.0], &ctx()));
+    assert!(p.shapes().iter().any(|s| s["id"] == "rest") && !p.shapes().iter().any(|s| s["id"] == "big"));
+}
+
+/// Joined lines are a new line: nodes, bends and constraints of the first old one do not fit any more
+#[test]
+fn joined_lines_carry_nothing_of_the_old_line() {
+    let mut a = poly("a", &[[0.0, 0.0], [10.0, 0.0], [10.0, 10.0]], false);
+    for (k, v) in [("bez", json!([{ "x": 0, "y": 0 }])), ("warp", json!({ "k": 1 })), ("cons", json!([{ "ref": "b" }])), ("tabPts", json!([0.5])), ("tabMode", json!("manual")), ("toolId", json!("t1"))] {
+        a[k] = v;
+    }
+    let mut p = proj(&[a, poly("b", &[[10.0, 10.0], [0.0, 10.0], [0.0, 0.0]], false)]);
+    let ids: Vec<Value> = p.shapes().iter().map(|s| s["id"].clone()).collect();
+    let mut ed = ed_with(&[0, 1]);
+    run(&mut p, &mut ed, |s, sel, seed| heal(s, sel, seed, &ids, 0.1));
+    let s = &p.shapes()[0];
+    assert_eq!((p.shapes().len(), &s["closed"], &s["toolId"], &s["tabMode"]), (1, &json!(true), &json!("t1"), &json!("auto")));
+    for k in ["bez", "warp", "cons", "tabPts"] {
+        assert!(s.get(k).is_none(), "{k}: {s}");
+    }
+}
+
+/// Text on a path in a group with a frame: editing it again takes only the text
+#[test]
+fn text_on_a_path_leaves_the_frame_of_its_group() {
+    let on = |mut s: Value, t: bool| {
+        s["groupId"] = json!("g");
+        if t {
+            s["textData"] = json!({ "text": "AB" });
+        }
+        s
+    };
+    let mut first = on(square("t1", 0.0, 0.0, 5.0), true);
+    first["textPath"] = json!({ "pts": [{ "x": 0, "y": 0 }, { "x": 90, "y": 0 }] });
+    let shapes = vec![on(square("frame", -10.0, -10.0, 60.0), false), first, on(square("t2", 8.0, 0.0, 5.0), true)];
+    let init = tp_from_members(&shapes, 2).unwrap();
+    assert_eq!(init.old, [json!("t1"), json!("t2")]);
+    assert!(tp_from_members(&shapes, 0).is_none(), "the frame itself is no text");
+}

@@ -174,6 +174,19 @@ pub fn pocket_wall_paths(outer: &[P], islands: &[Vec<P>], r: f64, dir: &str) -> 
     zone(outer, islands, r, dir).finish()
 }
 
+/// Räumen die Bahnen `by` (Fräserradius r) jede Stelle der geschlossenen Linie `g`?
+fn covered(g: &[P], by: &[PocketPath], r: f64) -> bool {
+    let near = |p: P| by.iter().any(|b| crate::milllead::dist_to_path(p, &b.pts, b.closed) <= r + 0.02);
+    (0..g.len()).all(|i| {
+        let (a, b) = (g[i], g[(i + 1) % g.len()]);
+        let n = (((b[0] - a[0]).hypot(b[1] - a[1]) / (r / 3.0)).ceil() as usize).clamp(1, 2000);
+        (0..n).all(|k| {
+            let f = k as f64 / n as f64;
+            near([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f])
+        })
+    })
+}
+
 /// `outer`: Wand der Tasche, `islands`: Inseln, die stehen bleiben, `r`: Werkzeugradius, `step`: seitliche Zustellung,
 /// `strategy`: "linear" | "spiral" | "adaptive". Antwort: Bahnen in Fräs-Reihenfolge; true = Werkzeug passt nicht hinein
 pub fn pocket_paths(outer: &[P], islands: &[Vec<P>], r: f64, step: f64, strategy: &str, dir: &str) -> (Vec<PocketPath>, bool) {
@@ -200,6 +213,15 @@ pub fn pocket_paths(outer: &[P], islands: &[Vec<P>], r: f64, step: f64, strategy
             }
             for g in islands.iter().flat_map(|i| offset_polygon(i, d, 0.01)).map(|l| orient_loop(l, false, dir)) {
                 kept.extend(clip(&g, true, &edges, &allowed));
+            }
+            // Bahnabstand über dem halben Fräser: In der Mitte (und in schmalen Lappen) passt kein Ring mehr, obwohl der letzte
+            // nicht bis dorthin reicht – ein Steg bliebe in voller Höhe stehen. Dann noch am Rand des Geräumten entlang
+            if step > r + 1e-9 {
+                for g in offset_polygon(outer, -(d - step + r), 0.01) {
+                    if !covered(&g, &kept, r) {
+                        kept.extend(clip(&orient_loop(g, true, dir), true, &edges, &allowed));
+                    }
+                }
             }
             if kept.is_empty() {
                 break;
@@ -781,13 +803,31 @@ mod tests {
             assert_eq!(too_big, want["tooBig"].as_bool().unwrap(), "{name}: too big");
             // je Bahn: Punktzahl, geschlossen (1/0), Helix (1/0)
             let shape: Vec<[u64; 3]> = serde_json::from_value(want["paths"].clone()).unwrap();
-            assert_eq!(paths.iter().map(|p| [p.pts.len() as u64, p.closed as u64, p.helix.is_some() as u64]).collect::<Vec<_>>(), shape, "{name}: paths, their point counts, closed/open, helix");
             // Zahlen: je Bahn [Helix x, y, r] und dann x, y aller Punkte
             let mut bytes = Vec::new();
             std::io::Read::read_to_end(&mut flate2::read::ZlibDecoder::new(&base64(want["data"].as_str().unwrap())[..]), &mut bytes).unwrap();
-            let mut wanted = bytes.chunks(8).map(|q| f64::from_le_bytes(q.try_into().unwrap()));
+            let wanted: Vec<f64> = bytes.chunks(8).map(|q| f64::from_le_bytes(q.try_into().unwrap())).collect();
+            let numbers_of = |p: &PocketPath| -> Vec<f64> { p.helix.iter().flatten().copied().chain(p.pts.iter().flat_map(|q| [q[0], q[1]])).collect() };
+            // steps over half the tool: since 25.12.2026 an extra ring clears the ridge the old program left. The recorded paths
+            // still have to be there, in the same order
+            let paths = if c["strategy"] == "spiral" && c["step"].as_f64().unwrap() > r {
+                let mut at = 0;
+                paths
+                    .into_iter()
+                    .filter(|p| {
+                        let l = numbers_of(p);
+                        let same = wanted.get(at..at + l.len()).is_some_and(|w| w.iter().zip(&l).all(|(a, b)| (a - b).abs() <= 1e-9));
+                        at += if same { l.len() } else { 0 };
+                        same
+                    })
+                    .collect()
+            } else {
+                paths
+            };
+            assert_eq!(paths.iter().map(|p| [p.pts.len() as u64, p.closed as u64, p.helix.is_some() as u64]).collect::<Vec<_>>(), shape, "{name}: paths, their point counts, closed/open, helix");
+            let mut wanted = wanted.into_iter();
             for (pi, p) in paths.iter().enumerate() {
-                for v in p.helix.iter().flatten().copied().chain(p.pts.iter().flat_map(|q| [q[0], q[1]])) {
+                for v in numbers_of(p) {
                     let w = wanted.next().unwrap();
                     numbers += 1;
                     exact += (v.to_bits() == w.to_bits()) as usize;
@@ -798,5 +838,30 @@ mod tests {
             total += paths.len();
         }
         println!("{} cases, {total} paths, {numbers} numbers: {exact} identical to the last bit, largest difference {worst:e} mm", cases.len());
+    }
+
+    /// Every place of the floor is cut, also with a step far over half the tool: no ridge in the middle or in a narrow neck
+    #[test]
+    fn spiral_leaves_no_ridge_with_a_big_step() {
+        let neck = vec![[0.0, 0.0], [20.0, 0.0], [20.0, 6.0], [40.0, 6.0], [40.0, 0.0], [60.0, 0.0], [60.0, 20.0], [40.0, 20.0], [40.0, 13.0], [20.0, 13.0], [20.0, 20.0], [0.0, 20.0]];
+        for (outer, name) in [(rect(0.0, 0.0, 30.0, 30.0), "square"), (rect(0.0, 0.0, 50.0, 17.0), "slot"), (rect(0.0, 0.0, 21.3, 26.7), "odd"), (neck, "neck")] {
+            for step in [1.5, 2.4, 3.0, 3.6] {
+                let (paths, _) = pocket_paths(&outer, &[], 2.0, step, "spiral", "");
+                // all places the cutter's centre may stand on have to be cut
+                let inside = &offset_polygon(&outer, -2.0, 0.01);
+                let mut left = 0;
+                for i in 0..240 {
+                    for j in 0..120 {
+                        let p = [i as f64 * 0.25 + 0.1, j as f64 * 0.25 + 0.1];
+                        if inside.iter().any(|l| crate::shapes::point_in_path(p[0], p[1], &l.iter().map(|q| crate::shapes::Pt { x: q[0], y: q[1] }).collect::<Vec<_>>()))
+                            && !paths.iter().any(|b| crate::milllead::dist_to_path(p, &b.pts, b.closed) <= 2.03)
+                        {
+                            left += 1;
+                        }
+                    }
+                }
+                assert_eq!(left, 0, "{name}, step {step}");
+            }
+        }
     }
 }

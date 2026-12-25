@@ -118,6 +118,9 @@ pub struct LaserIn {
     pub lead_in: f64,
     pub closed: Vec<LaserClosed>,
     pub open: Vec<(Vec<Pt>, Option<String>)>,
+    /// geschnittene Konturen anderer Ebenen (mm): ein Loch auf einer eigenen Ebene erkennt man nur mit ihnen
+    #[serde(default)]
+    pub other: Vec<Vec<Pt>>,
 }
 #[derive(Serialize, Clone, Debug)]
 pub struct LaserPath {
@@ -918,16 +921,25 @@ pub fn laser_plan(inp: &LaserIn) -> LaserOut {
     let mut start_in_tab = 0;
     // Material = in einer ungeraden Zahl von Konturen der Ebene (wie die Anfahrt selbst innen und außen unterscheidet)
     let areas: Vec<Area> = closed.iter().map(|p| Area::new(p.clone(), true)).collect();
-    let in_mat = |q: Pt| areas.iter().filter(|a| q.x >= a.b[0] && q.x <= a.b[2] && q.y >= a.b[1] && q.y <= a.b[3] && point_in_poly(q.x, q.y, &a.pts)).count() % 2 == 1;
+    let around = |l: &[Area], q: Pt| l.iter().filter(|a| q.x >= a.b[0] && q.x <= a.b[2] && q.y >= a.b[1] && q.y <= a.b[3] && point_in_poly(q.x, q.y, &a.pts)).count();
+    let others: Vec<Area> = inp.other.iter().filter(|p| p.len() > 2).map(|p| Area::new(p.clone(), true)).collect();
+    // Loch, dessen Umriss auf einer anderen Ebene liegt: auf der eigenen steckt die Kontur in keiner anderen
+    let foreign_hole = |k: usize| {
+        let me = &areas[k];
+        let alone = !areas.iter().enumerate().any(|(i, a)| i != k && point_in_poly(me.pts[0].x, me.pts[0].y, &a.pts));
+        alone && others.iter().filter(|a| a.size > me.size * 1.001 && a.b[0] <= me.b[0] && a.b[1] <= me.b[1] && a.b[2] >= me.b[2] && a.b[3] >= me.b[3] && point_in_poly(me.pts[0].x, me.pts[0].y, &a.pts)).count() % 2 == 1
+    };
     let out = closed
         .iter()
         .enumerate()
         .map(|(k, pts)| {
             let c = &inp.closed[k].cut;
-            let (mut lp, mut lead) = with_lead_in(pts, k, &closed, inp.lead_in, cut_start(c).is_some());
+            let foreign = !others.is_empty() && inp.lead_in > 0.0 && pts.len() > 2 && foreign_hole(k);
+            let in_mat = |q: Pt| (around(&areas, q) + if foreign { around(&others, q) } else { 0 }) % 2 == 1;
+            let (mut lp, mut lead) = with_lead_in(pts, k, &closed, inp.lead_in, cut_start(c).is_some(), foreign);
             // der Einstich läge in einem anderen Teil: andere Stelle, dann kürzer, sonst direkt auf der Kontur
             if lead.is_some_and(in_mat) {
-                let outside = closed.iter().enumerate().filter(|(i, o)| *i != k && point_in_poly(lp[0].x, lp[0].y, o)).count() % 2 == 0;
+                let outside = closed.iter().enumerate().filter(|(i, o)| *i != k && point_in_poly(lp[0].x, lp[0].y, o)).count() % 2 == usize::from(foreign);
                 let cum = cumulative(&lp);
                 let n = if cut_start(c).is_some() { 0 } else { 48 };
                 let starts: Vec<Vec<Pt>> = std::iter::once(lp.clone()).chain((0..n).map(|i| rotate_loop_to(lp.clone(), point_at(&lp, &cum, (i as f64 + 0.5) / 48.0 * cum[lp.len()])))).collect();
@@ -953,7 +965,7 @@ pub fn laser_plan(inp: &LaserIn) -> LaserOut {
     LaserOut { closed: out, open, start_in_tab }
 }
 
-fn with_lead_in(pts: &[Pt], me: usize, all: &[Vec<Pt>], len: f64, fixed_start: bool) -> (Vec<Pt>, Option<Pt>) {
+fn with_lead_in(pts: &[Pt], me: usize, all: &[Vec<Pt>], len: f64, fixed_start: bool, foreign: bool) -> (Vec<Pt>, Option<Pt>) {
     if !(len > 0.0) || pts.len() < 3 {
         return (pts.to_vec(), None);
     }
@@ -967,7 +979,7 @@ fn with_lead_in(pts: &[Pt], me: usize, all: &[Vec<Pt>], len: f64, fixed_start: b
     let depth = all.iter().enumerate().filter(|(k, o)| *k != me && point_in_poly(lp[0].x, lp[0].y, o)).count();
     let si = if fixed_start { 0 } else { corner_index(&lp) };
     let lp = rot(&lp, si);
-    let lead = lead_point(&lp, depth % 2 == 0, len);
+    let lead = lead_point(&lp, depth % 2 == usize::from(foreign), len);
     (lp, lead)
 }
 

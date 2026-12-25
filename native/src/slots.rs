@@ -979,6 +979,54 @@ pub(crate) mod tests {
         t.app.close_all_blocking();
     }
 
+    /// The phone's Pause reaches every machine. One that stands at a tool change must not go into "Hold" (there the board
+    /// answers no line of the change any more), one that moves without a job stops, one at rest is left alone
+    #[test]
+    fn a_pause_from_the_phone_at_a_tool_change_and_without_a_job() {
+        use crate::remote::Act;
+        let mut t = app();
+        let (a, b) = t.two();
+        t.app.slot_select(1);
+        a.sim.lock().unwrap().speed = 2.0;
+        t.job("G21 G90\nG1 X40 F1500\nM0 (flip the part)\nG1 X15\nM5");
+        t.until("waits", |x| x.st.log.iter().any(|l| l.contains("Job paused: flip the part")) && x.link.state == "Idle");
+        let (ca, cb) = (t.app.link.any_handle().unwrap(), t.app.slots.bg[0].link.any_handle().unwrap());
+        t.run_for(300);
+        crate::phonewin::act_on(Act::Pause, "m", &ca);
+        crate::phonewin::act_on(Act::Pause, "m2", &cb);
+        t.run_for(300);
+        assert!(!a.lines().iter().chain(b.lines().iter()).any(|l| l == "<!>"), "{:?} {:?}", a.lines(), b.lines());
+        assert_eq!((a.sim.lock().unwrap().state, b.sim.lock().unwrap().state), ("Idle", "Idle"));
+        // it moves by hand at the change: now the pause stops it, and Resume gets it out of the hold again
+        a.sim.lock().unwrap().state = "Hold";
+        t.until("hold seen", |x| x.link.state.starts_with("Hold"));
+        t.app.link.resume().unwrap();
+        t.until("done", |x| x.link.finished == 1);
+        // machine 2 drives without a job
+        t.app.slot_select(2);
+        t.app.link.send("$J=G21 G91 X50 F100").unwrap();
+        t.until("jogs", |x| x.link.state == "Jog");
+        crate::phonewin::act_on(Act::Pause, "m2", &cb);
+        t.until("stands", |x| x.link.state != "Jog");
+        assert!(b.pos()[0] < -240.0, "{:?}", b.pos());
+        t.app.close_all_blocking();
+    }
+
+    /// A tool change that waited ends with the connection: nothing can be "begun" after connecting again
+    #[test]
+    fn a_waiting_tool_change_does_not_survive_the_connection() {
+        let mut t = app();
+        let _b = t.connect("/dev/cu.a");
+        t.app.link.tool_change = Some(("x".into(), None, true));
+        t.app.tc.held = true;
+        t.app.link.tell("machine-disconnected", "{\"reason\":\"read\"}");
+        t.until("lost", |x| !x.link.connected());
+        assert!(t.app.link.tool_change.is_none() && !t.app.tc.busy());
+        t.app.link.tool_change = Some(("x".into(), None, true));
+        t.app.link.close();
+        assert!(t.app.link.tool_change.is_none());
+    }
+
     /// Werkzeugwechsel im Hintergrund: die Maschine bleibt stehen, auch nach dem Auswählen, bis jemand klickt
     #[test]
     fn a_tool_change_in_the_background_waits_for_a_click() {

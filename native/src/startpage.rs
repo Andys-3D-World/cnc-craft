@@ -73,7 +73,7 @@ fn now_s() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
-/// Datum „JJJJ-MM-TT HH:MM“ (UTC – das Probestück kennt die Zeitzone nicht)
+/// Datum „JJJJ-MM-TT HH:MM“ zu diesen Sekunden, ohne Zeitzone (für Ortszeit vorher `local_offset` dazuzählen)
 pub fn date_text(secs: u64) -> String {
     let days = (secs / 86400) as i64;
     let rest = secs % 86400;
@@ -88,6 +88,18 @@ pub fn date_text(secs: u64) -> String {
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let y = yoe + era * 400 + if m <= 2 { 1 } else { 0 };
     format!("{y:04}-{m:02}-{d:02} {:02}:{:02}", rest / 3600, rest % 3600 / 60)
+}
+
+/// gespeicherte Zeit (ISO, UTC) als Ortszeit: „JJJJ-MM-TT HH:MM:SS“. Nicht lesbar = None
+pub(crate) fn iso_local(iso: &str) -> Option<String> {
+    let s = crate::flashpage::iso_secs(iso)? as i64;
+    let t = crate::boardinfo::iso_of((s + crate::chrome::local_offset(s)).max(0) * 1000);
+    Some(t.get(..19)?.replace('T', " "))
+}
+/// jetzt, Ortszeit, für Dateinamen: („JJJJ-MM-TT“, „HHMMSS“)
+pub(crate) fn file_stamp() -> (String, String) {
+    let t = iso_local(&crate::project::now_iso()).unwrap_or_default();
+    (t.get(..10).unwrap_or("").into(), t.get(11..).unwrap_or("").replace(':', ""))
 }
 
 /// Datum wie die App (Ortszeit, `toLocaleString(Sprache, {dateStyle: "medium", timeStyle: "short"})`)
@@ -521,6 +533,12 @@ mod tests {
         assert_eq!(date_text(0), "1970-01-01 00:00");
         assert_eq!(date_text(1_765_627_200), "2025-12-13 12:00");
         assert_eq!(date_text(951_782_400), "2000-02-29 00:00");
+        // stored in UTC, shown in the time of this computer (whatever zone the test runs in)
+        let here = |s: i64| date_text((s + crate::chrome::local_offset(s)) as u64);
+        assert_eq!(iso_local("2025-12-13T12:00:07.250Z").unwrap(), here(1_765_627_200) + ":07");
+        assert_eq!(iso_local("gestern"), None);
+        let (day, time) = file_stamp();
+        assert!(day.len() == 10 && time.len() == 6 && time.bytes().all(|b| b.is_ascii_digit()), "{day} {time}");
         // „ä“ zusammengesetzt und zerlegt: ein Eintrag
         let mut l = Vec::new();
         add(&mut l, &format!("{abs}cnc-fr\u{e4}se.cncc"), 1);

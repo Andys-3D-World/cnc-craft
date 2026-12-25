@@ -742,7 +742,7 @@ pub fn is_open_shape(s: &Value) -> bool {
     t == "line" || t == "arc" || (t == "polyline" && !truthy(s.get("closed")))
 }
 pub fn select_open(shapes: &[Value], sel: &mut Sel) -> Vec<Msg> {
-    *sel = (0..shapes.len()).filter(|&i| is_open_shape(&shapes[i])).collect();
+    *sel = crate::drawlayers::open(shapes).into_iter().filter(|&i| is_open_shape(&shapes[i])).collect();
     vec![Msg::nums("selsim.open", &[("n", sel.len() as f64)])]
 }
 /// „Ebene“ je Maschine (layer_key der App): Laser-Ebene, Plasma-Schnitt; an der Fräse Werkzeug|Art|Tiefe
@@ -774,7 +774,7 @@ pub fn select_same_layer(shapes: &[Value], sel: &mut Sel, ctx: &Ctx) -> Vec<Msg>
         return one("selsim.needOne");
     }
     let keys: Vec<String> = sel.iter().map(|&i| layer_key(&shapes[i], ctx)).collect();
-    *sel = (0..shapes.len()).filter(|&i| keys.contains(&layer_key(&shapes[i], ctx))).collect();
+    *sel = crate::drawlayers::open(shapes).into_iter().filter(|&i| keys.contains(&layer_key(&shapes[i], ctx))).collect();
     vec![Msg::nums("selsim.layer", &[("n", sel.len() as f64)])]
 }
 /// gleich groß auf 0,1 mm, auch um 90° gedreht (SIZE_TOL_MM und same_size in rules.rs)
@@ -783,7 +783,7 @@ pub fn select_same_size(shapes: &[Value], sel: &mut Sel) -> Vec<Msg> {
     if sel.is_empty() {
         return one("selsim.needOne");
     }
-    let sizes: Vec<(Value, f64, f64)> = units_of(shapes, 0..shapes.len())
+    let sizes: Vec<(Value, f64, f64)> = units_of(shapes, crate::drawlayers::open(shapes))
         .into_iter()
         .filter_map(|u| bounds_of(shapes, &u).map(|b| (unit_key(&shapes[u[0]]), (b.max_x - b.min_x) / mm(), (b.max_y - b.min_y) / mm())))
         .collect();
@@ -797,7 +797,7 @@ pub fn select_same_size(shapes: &[Value], sel: &mut Sel) -> Vec<Msg> {
             keys.push(u.0.clone());
         }
     }
-    *sel = (0..shapes.len()).filter(|&i| keys.contains(&unit_key(&shapes[i]))).collect();
+    *sel = crate::drawlayers::open(shapes).into_iter().filter(|&i| keys.contains(&unit_key(&shapes[i]))).collect();
     vec![Msg::nums("selsim.size", &[("n", keys.len() as f64)])]
 }
 
@@ -1055,24 +1055,12 @@ pub fn make_copies(source: &[Value], seed: &mut u64) -> Vec<Value> {
         })
         .collect();
     // Bezüge (Insel einer Tasche, Bedingungen) auf die Kopien umstellen
-    let map: Vec<(Value, Value)> = source.iter().zip(out.iter()).map(|(a, b)| (a["id"].clone(), b["id"].clone())).collect();
-    let remap = |v: &Value| map.iter().find(|(a, _)| a == v).map(|(_, b)| b.clone());
+    let map: std::collections::HashMap<String, String> = source.iter().zip(out.iter()).filter_map(|(a, b)| Some((a["id"].as_str()?.to_string(), b["id"].as_str()?.to_string()))).collect();
     for c in out.iter_mut() {
-        if let Some(n) = c.get("islandFor").and_then(remap) {
-            c["islandFor"] = n;
-        }
-        if let Some(list) = c.get_mut("gcons").and_then(|g| g.as_array_mut()) {
-            for g in list.iter_mut() {
-                for k in ["a", "b", "ref", "shape"] {
-                    if let Some(n) = g.get(k).and_then(remap) {
-                        g[k] = n;
-                    }
-                }
-            }
-        }
+        crate::insertproj::point_to_copies(c, &map);
     }
     // Schritte eines 3D-Körpers gehören zu den Kopien, sonst stünde der Körper der Vorlage doppelt da
-    let to = |id: &str| map.iter().find(|(a, _)| a.as_str() == Some(id)).and_then(|(_, b)| b.as_str()).map(String::from);
+    let to = |id: &str| map.get(id).cloned();
     crate::bodywin::rebind(&mut out, &to, &mut || new_id(seed));
     crate::patterns::recopy(source, &mut out, seed);
     out
@@ -1371,7 +1359,7 @@ pub fn stretch(shapes: &mut [Value], a: Pt, b: Pt, dx: f64, dy: f64) -> Vec<Msg>
         Err(_) => return vec![],
     };
     let mut n = 0;
-    for s in shapes.iter_mut() {
+    for s in shapes.iter_mut().filter(|s| crate::drawlayers::free(s)) {
         if ty(s) == "rect" {
             let (x, y, w, h) = (shapes::num(s, "x"), shapes::num(s, "y"), shapes::num(s, "w"), shapes::num(s, "h"));
             if !shapes::make_rect_points(x, y, x + w, y + h, 0.0).into_iter().any(inside) {

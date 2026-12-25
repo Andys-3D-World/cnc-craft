@@ -383,7 +383,7 @@ impl App {
         let (act, close) = keep_out_ui(ctx, &self.tx, k);
         match act {
             Some(KoAct::Apply) => {
-                let (h, m) = (crate::importdxf::parse_float(&k.h), crate::importdxf::parse_float(&k.m));
+                let (h, m) = (crate::calcnum::typed(&k.h), crate::calcnum::typed(&k.m));
                 if !h.is_finite() || !m.is_finite() || m < 0.0 {
                     k.bad = true;
                     return close;
@@ -692,7 +692,7 @@ fn keep_out_ui(ctx: &egui::Context, tx: &Texts, k: &mut KoWin) -> (Option<KoAct>
                 ui.end_row();
             }
         });
-        let (a, b) = (crate::importdxf::parse_float(&k.h), crate::importdxf::parse_float(&k.m));
+        let (a, b) = (crate::calcnum::typed(&k.h), crate::calcnum::typed(&k.m));
         if k.bad {
             info(ui, tx.t("ko.bad"), true);
         } else if a.is_finite() && b.is_finite() {

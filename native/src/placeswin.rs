@@ -145,7 +145,7 @@ fn stock_rect(st: &Settings, mode: &str, bed: usize, bed_mm: [f64; 2]) -> Rect {
 }
 
 fn parse_num(s: &str) -> f64 {
-    crate::importdxf::parse_float(s.trim())
+    crate::calcnum::typed(s)
 }
 
 /// `x | 0` wie in JS
@@ -191,7 +191,8 @@ pub fn zero_seq(io: &Pio, place: &Place, name: &str, wcs: &str, stock: &Rect) ->
         }
         return false;
     }
-    let cmd = places::zero_command_for(&XY { x: s.mpos[0], y: s.mpos[1] }, &places::zero_for(place, stock));
+    // G21: nach einem Programm in Zoll (G20) zählten die Millimeter sonst als Zoll
+    let cmd = format!("G21 {}", places::zero_command_for(&XY { x: s.mpos[0], y: s.mpos[1] }, &places::zero_for(place, stock)));
     let a = io.send_and_wait(&cmd, 4000.0, true);
     io.log(if a.ok { io.tx.tv("place.done", &[("name", name.to_string())]) } else { io.tx.t("place.failed") });
     a.ok
@@ -211,7 +212,7 @@ impl App {
         let grbl = connected && crate::run::grbl_family(self.link.firmware.as_deref(), self.link.last_status.is_some());
         let rotary = crate::shapes::truthy(crate::rpjob::rotary_load(st).get("on")) && mode != "plasma";
         let head = self.link.state.split(':').next().unwrap_or("");
-        let locked = self.places.busy() || !grbl || self.link.has_job() || self.link.job.is_some() || self.tc.busy() || self.probe.busy() || head != "Idle";
+        let locked = !grbl || self.link.has_job() || self.link.job.is_some() || self.sequence_now() || head != "Idle";
         BlockIn {
             connected,
             grbl,
@@ -750,11 +751,22 @@ mod tests {
         let (p, s) = place();
         assert!(zero_seq(&io, &p, "A", "", &s));
         // Nullpunkt (-300, -150); Lage (-100, -100) → X200 Y50
-        assert_eq!(b.lines(), vec!["G10 L20 P0 X200.000 Y50.000"]);
+        assert_eq!(b.lines(), vec!["G21 G10 L20 P0 X200.000 Y50.000"]);
         assert_eq!(b.wco(), [-300.0, -150.0, -40.0]);
         assert_eq!(b.pos(), [-100.0, -100.0, -5.0]);
         assert_eq!(places::zero_command_for(&XY { x: -100.0, y: -100.0 }, &places::zero_for(&p, &s)), "G10 L20 P0 X200.000 Y50.000");
         assert!(out.lock().unwrap().iter().any(|l| l.starts_with("[Place]")), "{:?}", out.lock().unwrap());
+    }
+
+    /// after a program in inches the zero still lies where it belongs
+    #[test]
+    fn zero_here_counts_in_millimetres_after_an_inch_program() {
+        let (link, b) = setup([-100.0, -100.0, -5.0], [-200.0, -150.0, -40.0]);
+        let (io, _) = pio(&link);
+        assert!(io.step("G20", 3000.0));
+        let (p, s) = place();
+        assert!(zero_seq(&io, &p, "A", "", &s));
+        assert_eq!(b.wco(), [-300.0, -150.0, -40.0]);
     }
 
     /// eigenes Koordinatensystem: erst wählen (wie selectWcs), dann G10 darin
@@ -764,7 +776,7 @@ mod tests {
         let (io, _) = pio(&link);
         let (p, s) = place();
         assert!(zero_seq(&io, &p, "A", "G55", &s));
-        assert_eq!(b.lines(), vec!["G55", "$G", "G10 L20 P0 X200.000 Y50.000"]);
+        assert_eq!(b.lines(), vec!["G55", "$G", "G21 G10 L20 P0 X200.000 Y50.000"]);
     }
 
     /// Stopp nach dem Klick: nichts geht mehr hinaus

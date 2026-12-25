@@ -20,6 +20,12 @@ pub struct SureAsk {
     pub n: f64,
 }
 
+/// Getippte Stelle eines Platzes: None, solange nicht alle drei Zahlen da sind
+fn place_of(bufs: &std::collections::HashMap<String, String>, n: f64) -> Option<[f64; 3]> {
+    let v = [0, 1, 2].map(|i| bufs.get(&format!("s{n}-{i}")).map_or(f64::NAN, |b| crate::calcnum::typed(b)));
+    v.iter().all(|x| x.is_finite()).then_some(v)
+}
+
 impl App {
     pub fn mag_open(&mut self) {
         self.mag_now();
@@ -202,7 +208,7 @@ impl App {
             }
         });
         let Some(text) = commit else { return false };
-        let v = crate::importdxf::parse_float(text.trim());
+        let v = crate::calcnum::typed(&text);
         if !v.is_finite() {
             return false;
         }
@@ -301,23 +307,17 @@ impl App {
                                 let id = egui::Id::unique(("mag-pos", key.clone()));
                                 let focused = crate::calcnum::typing(ui, id);
                                 let b = self.tc.mag_bufs.entry(key).or_default();
-                                if !focused {
-                                    *b = if s.set { js_num(v) } else { String::new() };
+                                // noch kein gültiger Platz: was schon getippt ist, bleibt stehen
+                                if !focused && s.set {
+                                    *b = js_num(v);
                                 }
                                 let r = ui.add(crate::theme::line(b).id(id).desired_width(70.0));
                                 if r.lost_focus() && !busy {
-                                    let val = crate::importdxf::parse_float(b.trim());
-                                    if val.is_finite() {
+                                    // eine Stelle gilt erst, wenn alle drei Zahlen da sind (sonst stünde ein leeres X als 0 da)
+                                    if let Some(p) = place_of(&self.tc.mag_bufs, s.n) {
                                         let mut nm = m.clone();
                                         for x in nm.slots.iter_mut().filter(|x| x.n == s.n) {
-                                            let mut p = [x.x, x.y, x.z];
-                                            p[i] = val;
-                                            // eine Stelle gilt erst, wenn alle drei Zahlen da sind
-                                            if x.set || i == 2 {
-                                                (x.x, x.y, x.z, x.set) = (p[0], p[1], p[2], true);
-                                            } else {
-                                                (x.x, x.y, x.z) = (p[0], p[1], p[2]);
-                                            }
+                                            (x.x, x.y, x.z, x.set) = (p[0], p[1], p[2], true);
                                         }
                                         next = Some(nm);
                                     }
@@ -501,6 +501,7 @@ impl App {
         match act {
             Some(("here", n)) => self.mag_here(n),
             Some(("del", n)) => {
+                (0..3).for_each(|i| drop(self.tc.mag_bufs.remove(&format!("s{n}-{i}"))));
                 let mut nm = self.mag_now().get();
                 nm.slots.retain(|s| s.n != n);
                 self.mag_put(nm);
@@ -542,5 +543,24 @@ impl App {
             self.mag_known();
             self.mag_move(&a.what, a.n, ctx);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A place counts only with all three numbers
+    #[test]
+    fn a_place_needs_three_numbers() {
+        let mut b = std::collections::HashMap::new();
+        b.insert("s3-2".to_string(), "-40".to_string());
+        assert_eq!(place_of(&b, 3.0), None);
+        b.insert("s3-0".to_string(), "10,5".to_string());
+        b.insert("s3-1".to_string(), " ".to_string());
+        assert_eq!(place_of(&b, 3.0), None);
+        b.insert("s3-1".to_string(), "20".to_string());
+        assert_eq!(place_of(&b, 3.0), Some([10.5, 20.0, -40.0]));
+        assert_eq!(place_of(&b, 4.0), None);
     }
 }

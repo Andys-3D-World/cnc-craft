@@ -6,6 +6,7 @@
 //! Zwilling: `tests/job-extras-fixtures.ts` → `tests/fixtures/job-extras-twins.json`.
 use crate::gcode::Job;
 use crate::gcodelint::js_trim;
+use crate::calcnum::typed;
 use crate::importdxf::parse_float;
 use crate::jobtext::{js_number, js_string};
 use crate::jsmath::{js_num, js_round, to_fixed};
@@ -310,7 +311,7 @@ const NUM_DEF: [f64; 9] = [3.0, 15.0, 15.0, 10.0, 5.0, 20.0, 0.0, 1.0, 30.0];
 /// Felder lesen (read_cost); ungültig/negativ → Vorgabe
 pub fn read(f: &Fields, prices: &[(String, f64)]) -> CostO {
     let nf = |s: &str, d: f64| {
-        let v = parse_float(s);
+        let v = typed(s);
         if v.is_finite() && v >= 0.0 {
             v
         } else {
@@ -337,7 +338,7 @@ pub fn add_price(prices: &mut Vec<(String, f64)>, raw_name: &str, raw_price: &st
     if name.is_empty() {
         return None;
     }
-    let v = parse_float(raw_price);
+    let v = typed(raw_price);
     let price = if v.is_finite() && v >= 0.0 { v } else { 0.0 };
     let ln = name.to_lowercase();
     let out = match prices.iter_mut().find(|(n, _)| n.to_lowercase() == ln) {
@@ -786,7 +787,7 @@ fn fields(ui: &mut egui::Ui, tx: &Texts, w: &mut CostWin, cur: &str) {
     num(ui, "cost.matPrice", "cost.matPriceTip", &mut w.f.nums[1], format!("{cur}/m²"));
     // Preis eines gewählten Eintrags ändern = Eintrag ändern
     if w.f.nums[1] != before && !w.f.mat.is_empty() {
-        let v = parse_float(&w.f.nums[1]);
+        let v = typed(&w.f.nums[1]);
         if let Some(x) = w.prices.iter_mut().find(|(n, _)| *n == w.f.mat) {
             if v.is_finite() && v >= 0.0 {
                 x.1 = v;
@@ -887,5 +888,7 @@ mod tests {
         assert_eq!(add_price(&mut p, "B", "x"), Some("b".into()));
         assert_eq!(p, vec![("A".to_string(), 2.0), ("b".to_string(), 0.0)]);
         assert_eq!(add_price(&mut p, "  ", "2"), None);
+        assert_eq!(add_price(&mut p, "a", "12,75"), Some("A".into()));
+        assert_eq!(p[0].1, 12.75);
     }
 }

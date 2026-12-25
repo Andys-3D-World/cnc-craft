@@ -13850,5 +13850,15 @@
   "hb.animals.title": "Zwierzęta do składania",
   "hb.animals.body": "{{anm.desc}}\n\n![animals]\n\n## Krok po kroku\n1. Wybierz zwierzę. Każde ma od razu pasujący rozmiar.\n2. Ustaw [[anm.size]], [[anm.n]] i [[anm.young]].\n3. Jeśli chcesz, dodaj imię.\n4. {{gen.fitHint}}\n5. {{anm.build}} Przy T. rexie najpierw włóż dwie poprzeczki w nogi, a potem nałóż tułów.\n\n## Warto wiedzieć\n- {{anm.detailHint}}\n- Wszystkie zwierzęta są tak obliczone, że ich środek ciężkości leży między stopami.\n- Jeśli część siedzi zbyt luźno, pomoże kropla kleju do drewna w szczelinie.\n- {{anm.safe}}\n\n> Generator nie był jeszcze sprawdzany na maszynie. Najpierw wytnij małą próbkę.",
   "anm.info": "Części: {n}. Duże zwierzę ma {w} mm długości, {d} mm szerokości i {h} mm wysokości.",
-  "anm.build.legs": "Składanie bez kleju: nałóż tułów od góry na nogi."
+  "anm.build.legs": "Składanie bez kleju: nałóż tułów od góry na nogi.",
+  "gcw.tabsNoPlace": "Kształt {n}: {k} mostków ustawionych ręcznie nie znalazło miejsca na torze freza i ich brakuje. Ustaw je ponownie.",
+  "deco.changed": "Rysunek zmienił się od otwarcia okna. Niczego nie zastosowano – zaznacz kształty i otwórz okno ponownie.",
+  "res.pl.noPierce": "⚠ Ten program zajarza łuk tylko na krawędzi blachy. Nie zna wysokości ani czasu przebijania w środku blachy: palnik przebijałby na wysokości cięcia, co może uszkodzić dyszę. Lepiej zacząć od krawędzi albo w istniejącym cięciu.",
+  "ptab.taken": "[Projekt] {name} jest otwarty w innej karcie. Nic nie zapisano – wybierz inną nazwę albo najpierw zamknij tę kartę.",
+  "dxf.hidden": "Nie zaimportowano, bo sam plik tego nie pokazuje (warstwa wyłączona lub zamrożona, arkusz, ukryte): {list}. Jeśli jest potrzebne, włącz widoczność w programie CAD i zapisz ponownie.",
+  "dxf.hiddenAll": "W pliku DXF wszystko jest ukryte ({list}). Mimo to zaimportowano wszystko – sprawdź, co jest naprawdę potrzebne.",
+  "dxf.hiddenPaper": "arkusz (obszar papieru)",
+  "dxf.hiddenSingle": "ukryte pojedynczo",
+  "pdf.missing": "Nie udało się odczytać {n} grup(y) w pliku PDF – brakuje części rysunku. Rozgrupuj i spłaszcz przezroczystość w programie graficznym, a potem zapisz ponownie.",
+  "pdf.offPage": "{n} rysunków w pliku PDF nie leży na żadnej stronie (np. ukryte warstwy) – pominięto je. Jeśli są potrzebne, włącz ich widoczność w programie graficznym i zapisz ponownie."
 }

@@ -73,6 +73,12 @@ impl App {
         }
     }
 
+    /// Fährt, misst oder wartet gerade ein Ablauf, neben dem kein anderer Knopf fahren, schalten oder den Nullpunkt ändern
+    /// darf? Auch das Holen/Ablegen aus dem Magazin, das zwischen zwei Schritten auf einen Klick wartet (Zustand „Idle“)
+    pub(crate) fn sequence_now(&self) -> bool {
+        self.probe.busy() || self.runner.busy() || self.busy_now() != Busy::default()
+    }
+
     /// Läuft an einer Maschine (auch im Hintergrund) oder am Plotter etwas, das man jederzeit anhalten können muss?
     pub(crate) fn motion_now(&self) -> bool {
         self.slots.any_working() || self.motion_here()
@@ -105,6 +111,24 @@ mod tests {
         assert_eq!(Busy { settings: true, ..Default::default() }.why(), Some("nat.busy.settings"));
         assert!(!button_moves("unlock") && !button_moves("reset"));
         assert!(button_moves("home") && button_moves("zeroXY") && button_moves("gotoZero"));
+    }
+
+    /// A change with the tool magazine without a job waits for clicks between its steps (the board says "Idle"): no macro,
+    /// spindle, zero move or gamepad in between
+    #[test]
+    fn nothing_slips_between_the_steps_of_a_tool_change() {
+        let mut t = crate::slots::tests::app();
+        let _b = t.connect("/dev/cu.a");
+        assert!(!t.app.sequence_now() && !t.app.gpad_ctx(&t.ctx.clone()).busy);
+        t.app.link.firmware = Some("FluidNC v3.7.17".into());
+        assert!(t.app.gpad_ctx(&t.ctx.clone()).unsure, "FluidNC that was never homed");
+        t.app.tc.hold_for_test(true);
+        assert!(t.app.sequence_now() && t.app.gpad_ctx(&t.ctx.clone()).busy);
+        assert_eq!(t.app.macro_blocked(), "busy");
+        t.app.zero_home_click(&t.ctx.clone());
+        assert!(t.app.st.log.last().is_some_and(|l| l.contains(&t.app.tx.t("tc.useDialog"))), "{:?}", t.app.st.log.last());
+        t.app.tc.hold_for_test(false);
+        assert_eq!(t.app.macro_blocked(), "");
     }
 
     #[test]

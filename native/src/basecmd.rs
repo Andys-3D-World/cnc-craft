@@ -120,6 +120,10 @@ impl App {
     /// Verlauf bis zu diesem Stand. Ein Schritt kann auf ein anderes Bett springen: während eines Auftrags nicht auf eins
     /// mit anderem Maschinen-Typ (wie beim Bettwechsel)
     pub(crate) fn history_to(&mut self, to: usize) {
+        // mitten im Ziehen von Formen oder Punkten: das Loslassen trüge sonst den alten Stand als neuen Schritt ein
+        if self.ed.is_moving() || self.cv.node.dragging() {
+            return;
+        }
         let before = self.cur_mode();
         if self.ed.beds_on_way(to).into_iter().any(|i| self.bed_blocked(i)) {
             return;

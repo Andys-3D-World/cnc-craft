@@ -434,14 +434,14 @@ fn to_image_ui(ui: &mut egui::Ui, tx: &Texts, w: &mut ToImgWin, picked: &[Value]
         ui.label(tx.t("toimg.dpi"));
         let r = ui.add_sized([90.0, 20.0], crate::theme::line(&mut w.dpi_t));
         if crate::calcnum::live(&mut w.dpi_t, &r).is_some() {
-            w.o.dpi = crate::jobtext::js_number(Some(&json!(w.dpi_t.trim())));
+            w.o.dpi = crate::calcnum::typed(&w.dpi_t);
             w.dirty = true;
         }
         ui.end_row();
         ui.label(tx.t("toimg.stroke"));
         let r = ui.add_sized([90.0, 20.0], crate::theme::line(&mut w.stroke_t));
         if crate::calcnum::live(&mut w.stroke_t, &r).is_some() {
-            w.o.stroke = crate::jobtext::js_number(Some(&json!(w.stroke_t.trim())));
+            w.o.stroke = crate::calcnum::typed(&w.stroke_t);
             w.dirty = true;
         }
         ui.end_row();

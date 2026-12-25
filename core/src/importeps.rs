@@ -16,11 +16,14 @@ const PT_TO_MM: f64 = 25.4 / 72.0;
 /// Gerätepunkte je Punkt: fein genug, dass Dateien, die auf ganze Gerätepunkte runden, nichts verzerren
 const DEV: f64 = 100.0;
 const STEPS_MAX: u64 = 30_000_000;
-const TIME_MAX: Duration = Duration::from_secs(20);
+/// nach dieser Zeit ist Schluss; echte Dateien brauchen Bruchteile einer Sekunde (in den Tests kürzer, sie laufen mehrmals hinein)
+const TIME_MAX: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 8 });
 const MEM_MAX: usize = 40_000_000;
 const POINTS_MAX: usize = 3_000_000;
 const STACK_MAX: usize = 300_000;
 const DEPTH_MAX: usize = 250;
+/// so viel zählt jede neue Liste, auch eine leere
+const SMALL: usize = 4;
 
 #[derive(Debug, Default)]
 pub struct Parsed {
@@ -36,8 +39,65 @@ pub struct Parsed {
 }
 
 type Mat = [f64; 6];
-type Arr = Rc<RefCell<Vec<V>>>;
-type Dict = Rc<RefCell<HashMap<Key, V>>>;
+type Arr = Rc<RefCell<List>>;
+type Dict = Rc<RefCell<Table>>;
+
+/// Inhalt einer Liste bzw. eines Wörterbuchs. Eigene Typen nur wegen des Aufräumens: Millionen ineinander steckende Listen
+/// riefen sonst beim Freigeben einander auf, bis der Stapel voll ist – und das beendet das ganze Programm
+#[derive(Clone, Default)]
+struct List(Vec<V>);
+#[derive(Clone, Default)]
+struct Table(HashMap<Key, V>);
+impl std::ops::Deref for List {
+    type Target = Vec<V>;
+    fn deref(&self) -> &Vec<V> {
+        &self.0
+    }
+}
+impl std::ops::DerefMut for List {
+    fn deref_mut(&mut self) -> &mut Vec<V> {
+        &mut self.0
+    }
+}
+impl std::ops::Deref for Table {
+    type Target = HashMap<Key, V>;
+    fn deref(&self) -> &HashMap<Key, V> {
+        &self.0
+    }
+}
+impl std::ops::DerefMut for Table {
+    fn deref_mut(&mut self) -> &mut HashMap<Key, V> {
+        &mut self.0
+    }
+}
+impl Drop for List {
+    fn drop(&mut self) {
+        free(std::mem::take(&mut self.0));
+    }
+}
+impl Drop for Table {
+    fn drop(&mut self) {
+        free(self.0.drain().map(|e| e.1).collect());
+    }
+}
+/// der Reihe nach statt ineinander freigeben
+fn free(mut todo: Vec<V>) {
+    while let Some(v) = todo.pop() {
+        match v {
+            V::Arr(a, _) => {
+                if let Some(a) = Rc::into_inner(a) {
+                    todo.append(&mut a.into_inner().0);
+                }
+            }
+            V::Dict(d) => {
+                if let Some(d) = Rc::into_inner(d) {
+                    todo.extend(d.into_inner().0.drain().map(|e| e.1));
+                }
+            }
+            _ => {}
+        }
+    }
+}
 
 #[derive(Clone)]
 enum V {
@@ -168,7 +228,7 @@ fn name(s: &str) -> V {
     V::Name(s.into(), false)
 }
 fn arr(v: Vec<V>, exec: bool) -> V {
-    V::Arr(Rc::new(RefCell::new(v)), exec)
+    V::Arr(Rc::new(RefCell::new(List(v))), exec)
 }
 fn text(b: Vec<u8>) -> V {
     V::Str(Rc::new(RefCell::new(b)), false)
@@ -220,6 +280,10 @@ impl V {
             V::Save => Key::Other(3),
             V::File(_) => Key::Other(4),
         }
+    }
+    /// so viel zählt dieser Wert als Name im Wörterbuch: Zeichenketten werden dafür kopiert
+    fn long(&self) -> usize {
+        if let V::Str(s, _) = self { s.borrow().len() / 4 } else { 0 }
     }
     fn of_key(k: &Key) -> V {
         match k {
@@ -278,6 +342,8 @@ struct Ps {
     gs: Vec<(G, bool)>,
     out: Vec<Path>,
     points: usize,
+    /// Punkte in `out`
+    drawn: usize,
     painted: u64,
     ids: u64,
     steps: u64,
@@ -318,6 +384,7 @@ impl Ps {
             gs: vec![],
             out: vec![],
             points: 0,
+            drawn: 0,
             painted: u64::MAX,
             ids: 0,
             steps: 0,
@@ -461,9 +528,10 @@ impl Ps {
         self.res.cut = true;
         Err(E::Quit)
     }
+    /// Ein einzelner Befehl kann Millionen Zeichen oder Punkte bewegen: darum oft auf die Uhr schauen (kostet fast nichts)
     fn step(&mut self) -> R {
         self.steps += 1;
-        if self.steps > STEPS_MAX || self.st.len() > STACK_MAX || self.points > POINTS_MAX || (self.steps % 4096 == 0 && self.t0.elapsed() > TIME_MAX) {
+        if self.steps > STEPS_MAX || self.st.len() > STACK_MAX || self.points.max(self.drawn) > POINTS_MAX || (self.steps % 4 == 0 && self.t0.elapsed() > TIME_MAX) {
             return self.limit();
         }
         Ok(())
@@ -495,7 +563,7 @@ impl Ps {
             return Err(E::Stop);
         }
         let n = n as usize;
-        self.room(n)?;
+        self.room(n.saturating_add(SMALL))?;
         Ok(n)
     }
     fn nums<const N: usize>(&mut self) -> R<[f64; N]> {
@@ -535,7 +603,7 @@ impl Ps {
         Ok(m)
     }
     fn put_mat(&mut self, a: Arr, m: Mat) {
-        *a.borrow_mut() = m.iter().map(|v| V::Real(*v)).collect();
+        a.borrow_mut().0 = m.iter().map(|v| V::Real(*v)).collect();
         self.st.push(V::Arr(a, false));
     }
     fn top_is_array(&self) -> bool {
@@ -617,6 +685,7 @@ impl Ps {
                 if self.depth >= DEPTH_MAX {
                     return self.limit();
                 }
+                self.room(s.borrow().len() / 16)?;
                 self.depth += 1;
                 self.srcs.push(Src { b: Rc::new(s.borrow().clone()), pos: 0 });
                 let r = self.run_src(self.srcs.len() - 1);
@@ -698,8 +767,16 @@ impl Ps {
         let p = self.here_dev()?;
         Ok(at(&inverse(&self.g.ctm)?, p.x, p.y))
     }
+    /// Vor dem Ändern: Teilt sich der Pfad seinen Speicher mit einem von `gsave`, wird er gleich kopiert – das zählt mit
+    fn own_path(&mut self) -> R {
+        if Rc::strong_count(&self.g.path) > 1 {
+            self.room(self.g.path.iter().map(|s| s.pts.len() + 1).sum())?;
+        }
+        Ok(())
+    }
     fn move_to(&mut self, x: f64, y: f64) -> R {
         let p = self.dev(x, y)?;
+        self.own_path()?;
         self.new_id();
         let path = Rc::make_mut(&mut self.g.path);
         // mehrere `moveto` hintereinander: nur das letzte zählt
@@ -712,6 +789,7 @@ impl Ps {
     /// Punkte anhängen; nach `closepath` fängt am Anfang des Stücks ein neues an
     fn extend(&mut self, new: Vec<Pt>) -> R {
         let from = self.here_dev()?;
+        self.own_path()?;
         self.new_id();
         self.points += new.len();
         let path = Rc::make_mut(&mut self.g.path);
@@ -784,19 +862,20 @@ impl Ps {
         self.arc(cx, cy, r, deg(px, py), deg(qx, qy), cross < 0.0)?;
         Ok([px, py, qx, qy])
     }
-    fn close(&mut self) {
+    fn close(&mut self) -> R {
+        self.own_path()?;
         self.new_id();
         if let Some(s) = Rc::make_mut(&mut self.g.path).last_mut() {
             s.closed = true;
         }
+        Ok(())
     }
     fn rect(&mut self, [x, y, w, h]: [f64; 4]) -> R {
         self.move_to(x, y)?;
         self.line(x + w, y)?;
         self.line(x + w, y + h)?;
         self.line(x, y + h)?;
-        self.close();
-        Ok(())
+        self.close()
     }
     /// Pfad malen: jedes Stück mit wenigstens einer Strecke kommt heraus
     fn paint(&mut self, fill: bool) {
@@ -823,6 +902,7 @@ impl Ps {
             pts.dedup_by(|b, a| near(a, b));
             if pts.len() >= 2 {
                 closed &= pts.len() > 2;
+                self.drawn += pts.len();
                 self.out.push(Path { pts, closed });
             }
         }
@@ -883,7 +963,7 @@ impl Ps {
             comps = self.g.comps;
             src = vec![d.borrow().get(&Key::Name("DataSource".into())).cloned().ok_or(E::Stop)?];
             if let V::Arr(a, false) = &src[0] {
-                let list = a.borrow().clone();
+                let list = a.borrow().0.clone();
                 (src, multi) = (list, true);
             }
         } else {
@@ -1076,8 +1156,9 @@ impl Ps {
                     self.st.push(V::Str(to, x));
                 }
                 V::Dict(to) => {
-                    let from = self.a_dict()?.borrow().clone();
-                    self.room(from.len())?;
+                    let from = self.a_dict()?;
+                    self.room(from.borrow().len())?;
+                    let from = from.borrow().0.clone();
                     to.borrow_mut().extend(from);
                     self.st.push(V::Dict(to));
                 }
@@ -1103,16 +1184,16 @@ impl Ps {
                 let i = self.mark_at()?;
                 let v = self.st.split_off(i + 1);
                 self.st.pop();
-                self.room(v.len())?;
+                self.room(v.len() + SMALL)?;
                 self.st.push(arr(v, false));
             }
             ">>" => {
                 let i = self.mark_at()?;
                 let v = self.st.split_off(i + 1);
                 self.st.pop();
-                self.room(v.len())?;
+                self.room(v.len() + SMALL)?;
                 let d: HashMap<Key, V> = v.chunks_exact(2).map(|c| (c[0].key(), c[1].clone())).collect();
-                self.st.push(V::Dict(Rc::new(RefCell::new(d))));
+                self.st.push(V::Dict(Rc::new(RefCell::new(Table(d)))));
             }
             "cleartomark" | "pdfmark" | "setcacheparams" => {
                 let i = self.mark_at()?;
@@ -1238,21 +1319,30 @@ impl Ps {
             }
             "forall" => {
                 let p = self.pop()?;
-                let list: Vec<Vec<V>> = match self.pop()? {
-                    V::Arr(a, _) => a.borrow().iter().map(|v| vec![v.clone()]).collect(),
-                    V::Str(s, _) => s.borrow().iter().map(|c| vec![V::Int(*c as i64)]).collect(),
+                // gezählt wird vor dem Kopieren; ein Wörterbuch gibt je Runde zwei Werte (Name und Inhalt)
+                let (list, per): (Vec<V>, usize) = match self.pop()? {
+                    V::Arr(a, _) => {
+                        self.room(a.borrow().len())?;
+                        let l = a.borrow().0.clone();
+                        (l, 1)
+                    }
+                    V::Str(s, _) => {
+                        self.room(s.borrow().len())?;
+                        let l = s.borrow().iter().map(|c| V::Int(*c as i64)).collect();
+                        (l, 1)
+                    }
                     V::Dict(d) => {
+                        self.room(d.borrow().len())?;
                         // feste Reihenfolge, damit dieselbe Datei immer dasselbe ergibt
-                        let mut l: Vec<(String, Vec<V>)> = d.borrow().iter().map(|(k, v)| (V::of_key(k).shown(), vec![V::of_key(k), v.clone()])).collect();
+                        let mut l: Vec<(String, [V; 2])> = d.borrow().iter().map(|(k, v)| (V::of_key(k).shown(), [V::of_key(k), v.clone()])).collect();
                         l.sort_by(|a, b| a.0.cmp(&b.0));
-                        l.into_iter().map(|x| x.1).collect()
+                        (l.into_iter().flat_map(|x| x.1).collect(), 2)
                     }
                     _ => return Err(E::Stop),
                 };
-                self.room(list.len())?;
-                for v in list {
+                for v in list.chunks_exact(per) {
                     self.step()?;
-                    self.st.extend(v);
+                    self.st.extend_from_slice(v);
                     let r = self.exec(p.clone());
                     if !self.for_loop(r)? {
                         break;
@@ -1296,7 +1386,7 @@ impl Ps {
             }
             "def" => {
                 let (v, k) = (self.pop()?, self.pop()?);
-                self.room(1)?;
+                self.room(1 + k.long())?;
                 self.dicts[self.dicts.len() - 1].borrow_mut().insert(k.key(), v);
             }
             "begin" => {
@@ -1321,8 +1411,9 @@ impl Ps {
                 self.st.push(v);
             }
             "store" => {
-                let (v, k) = (self.pop()?, self.pop()?.key());
-                self.room(1)?;
+                let (v, k) = (self.pop()?, self.pop()?);
+                self.room(1 + k.long())?;
+                let k = k.key();
                 let d = self.dicts.iter().rev().find(|d| d.borrow().contains_key(&k)).unwrap_or(&self.dicts[self.dicts.len() - 1]).clone();
                 d.borrow_mut().insert(k, v);
             }
@@ -1369,7 +1460,7 @@ impl Ps {
                     V::Arr(a, _) => *a.borrow_mut().get_mut(i()?).ok_or(E::Stop)? = v,
                     V::Str(s, _) => *s.borrow_mut().get_mut(i()?).ok_or(E::Stop)? = v.num()? as u8,
                     V::Dict(d) => {
-                        self.room(1)?;
+                        self.room(1 + k.long())?;
                         d.borrow_mut().insert(k.key(), v);
                     }
                     _ => return Err(E::Stop),
@@ -1397,7 +1488,7 @@ impl Ps {
                 let a = self.array()?;
                 let n = a.borrow().len();
                 let i = self.st.len().checked_sub(n).ok_or(E::Stop)?;
-                *a.borrow_mut() = self.st.split_off(i);
+                a.borrow_mut().0 = self.st.split_off(i);
                 self.st.push(V::Arr(a, false));
             }
             "getinterval" => {
@@ -1443,6 +1534,7 @@ impl Ps {
                     V::Str(s, x) => (x, latin(&s.borrow())),
                     _ => return Err(E::Stop),
                 };
+                self.room(s.len() / 4)?;
                 self.st.push(V::Name(s.into(), x));
             }
             "cvx" | "cvlit" => {
@@ -1471,7 +1563,13 @@ impl Ps {
             "search" | "anchorsearch" => {
                 let (seek, s) = (self.bytes()?, self.bytes()?);
                 self.room(s.len())?;
-                let i = if seek.is_empty() { Some(0) } else { find(&s, &seek, 0) }.filter(|i| o == "search" || *i == 0);
+                // `find` braucht bei langen, fast gleichen Texten Länge × Länge; die Suche der Standard-Bibliothek nicht
+                let i = if o == "search" {
+                    let t = latin(&s);
+                    t.find(&latin(&seek)).map(|i| t[..i].chars().count())
+                } else {
+                    s.starts_with(&seek).then_some(0)
+                };
                 match i {
                     Some(i) => {
                         self.st.extend([text(s[i + seek.len()..].to_vec()), text(seek)]);
@@ -1490,6 +1588,7 @@ impl Ps {
                         self.srcs.push(Src { b: Rc::new(s.borrow().clone()), pos: 0 });
                         let r = self.token(self.srcs.len() - 1, 0);
                         let rest = self.srcs.pop().map(|s| s.b[s.pos.min(s.b.len())..].to_vec()).unwrap_or_default();
+                        self.room(rest.len() / 16)?;
                         match r? {
                             Some(Tok::Val(v)) => self.st.extend([text(rest), v, V::Bool(true)]),
                             _ => self.st.push(V::Bool(false)),
@@ -1502,7 +1601,10 @@ impl Ps {
                     _ => return Err(E::Stop),
                 }
             }
-            "matrix" => self.st.push(arr([1.0, 0.0, 0.0, 1.0, 0.0, 0.0].map(V::Real).to_vec(), false)),
+            "matrix" => {
+                self.room(SMALL)?;
+                self.st.push(arr([1.0, 0.0, 0.0, 1.0, 0.0, 0.0].map(V::Real).to_vec(), false));
+            }
             "currentmatrix" | "defaultmatrix" | "identmatrix" => {
                 let a = self.array()?;
                 let m = match o {
@@ -1605,7 +1707,7 @@ impl Ps {
                 let t = self.arc_tangent(v)?;
                 self.st.extend(t.map(V::Real));
             }
-            "closepath" => self.close(),
+            "closepath" => self.close()?,
             "currentpoint" => {
                 let (x, y) = self.here()?;
                 self.st.extend([V::Real(x), V::Real(y)]);
@@ -1721,6 +1823,7 @@ impl Ps {
             }
             "findfont" => {
                 let k = self.pop()?;
+                self.room(256)?;
                 self.font(k);
             }
             "scalefont" | "makefont" => drop(self.pop()?),
@@ -1825,6 +1928,7 @@ impl Ps {
             }
             "findresource" => {
                 let (_, k) = (self.pop()?, self.pop()?);
+                self.room(256)?;
                 self.font(k);
             }
             "resourcestatus" => {
@@ -1843,6 +1947,7 @@ impl Ps {
             }
             "findencoding" => {
                 self.pop()?;
+                self.room(256)?;
                 self.st.push(arr(vec![name(".notdef"); 256], false));
             }
             "findcolorrendering" => {
@@ -1869,7 +1974,7 @@ impl Ps {
         d.insert(Key::Name("Encoding".into()), arr(vec![name(".notdef"); 256], false));
         d.insert(Key::Name("CharStrings".into()), dict());
         d.insert(Key::Name("FontInfo".into()), dict());
-        self.st.push(V::Dict(Rc::new(RefCell::new(d))));
+        self.st.push(V::Dict(Rc::new(RefCell::new(Table(d)))));
     }
 
     fn ask(&mut self, o: &str) {
@@ -2227,6 +2332,50 @@ end
         let _ = eps(&">".repeat(100_000));
         let _ = eps(&"[".repeat(400_000));
         assert!(t0.elapsed() < Duration::from_secs(60), "{:?}", t0.elapsed());
+    }
+
+    /// Schleifen, in denen schon ein einzelner Befehl lange dauert: Früher wurde nur alle 4096 Schritte auf die Uhr geschaut,
+    /// so eine Datei hing minutenlang
+    #[test]
+    fn expensive_steps_end_quickly() {
+        let path = "0 0 moveto 1 1 200000 { dup 7 mod lineto } for ";
+        for s in [
+            "/a 9000000 array def /b 9000000 array def 4294967296 { a b copy pop } repeat".to_string(),
+            "/a 9000000 string def 0 1 4294967296 { pop a a eq pop } for".into(),
+            "/a 9000000 string def { currentdict a known pop } loop".into(),
+            "/a 9000000 array def { a { exit } forall } loop".into(),
+            "/a 4000000 string def /b 2000000 string def b 1999999 1 put 4294967296 { a b search pop pop } repeat".into(),
+            format!("{path} 4294967296 {{ gsave 1 1 lineto stroke grestore }} repeat"),
+            format!("{path} {{ pathbbox clear }} loop"),
+        ] {
+            let t = Instant::now();
+            assert!(eps(&s).cut, "{s}");
+            assert!(t.elapsed() < Duration::from_secs(15), "{:?} {s}", t.elapsed());
+        }
+        // leere und billige Schleifen enden an der Zahl der Schritte
+        for s in ["4294967296 { } repeat", "{ } loop", "0 0 1 { pop } for", "0 1 4294967296 { pop } for", "{ { } loop } loop", "{ (abc) { pop } forall } loop"] {
+            assert!(eps(s).cut, "{s}");
+        }
+    }
+
+    /// Eine lange Kette ineinander steckender Listen oder Wörterbücher: Beim Freigeben lief der Stapel über, das ganze Programm war weg
+    #[test]
+    fn long_chains_do_not_overflow_the_stack() {
+        for new in ["1 array", "1 dict"] {
+            let p = eps(&format!("0 0 moveto 9 9 lineto stroke {new} 3000000 {{ {new} dup 3 -1 roll 0 exch put }} repeat pop 5 5 moveto 9 5 lineto stroke"));
+            assert!(!p.paths.is_empty(), "{new}");
+        }
+        assert!(eps("1 array { 1 array dup 3 -1 roll 0 exch put } loop").cut);
+    }
+
+    /// `forall` und `search` geben genau das heraus, was das Handbuch sagt
+    #[test]
+    fn forall_and_search() {
+        let p = eps("[3 4 7 9] { } forall 4 2 roll moveto lineto stroke (\\001\\002) { } forall moveto 0 0 lineto stroke << /b 5 /a 2 >> { exch pop } forall moveto 0 0 lineto stroke");
+        assert_eq!(p.paths.iter().map(|q| pts(q)[0]).collect::<Vec<_>>(), [(3.0, 4.0), (1.0, 2.0), (2.0, 5.0)]);
+        // Umlaute sind ein Zeichen: davor 3, danach 2
+        let p = eps("(\\344\\366\\374--xy) (--) search pop length exch pop exch length moveto 0 0 lineto stroke (abc) (x) search { } { pop 7 7 moveto 0 0 lineto stroke } ifelse (abc) (ab) anchorsearch { pop length 1 moveto 0 0 lineto stroke } if");
+        assert_eq!(p.paths.iter().map(|q| pts(q)[0]).collect::<Vec<_>>(), [(3.0, 2.0), (7.0, 7.0), (1.0, 1.0)]);
     }
 
     /// jeder Befehl der Liste wird ausgeführt, und keiner stürzt mit leerem oder falschem Stapel ab

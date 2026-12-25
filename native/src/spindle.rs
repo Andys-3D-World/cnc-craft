@@ -83,7 +83,7 @@ pub fn parse_float(s: &str) -> f64 {
 }
 /// `parseFloat(s) || alt`
 pub fn pf_or(s: &str, alt: f64) -> f64 {
-    let v = parse_float(s);
+    let v = parse_float(&s.replacen(',', ".", 1));
     if v.is_nan() || v == 0.0 {
         alt
     } else {
@@ -407,7 +407,7 @@ impl App {
 
     /// Hand-Befehle gerade erlaubt? (canCommand: kein Job, kein anderer Ablauf)
     fn can_command(&self) -> bool {
-        !self.link.has_job() && !self.probe.busy() && !self.runner.busy() && !self.b3.mac.running()
+        !self.link.has_job() && !self.sequence_now()
     }
 
     fn rt(&mut self, b: u8) -> bool {

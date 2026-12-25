@@ -577,7 +577,15 @@ fn split_big(out: &mut Layers, o: &Opts) {
             let (p, q) = (c(a), c(b));
             (p[1] / rh.min(1e9)).floor().total_cmp(&(q[1] / rh.min(1e9)).floor()).then(p[0].total_cmp(&q[0]))
         });
-        for (k, m) in pieces.into_iter().enumerate() {
+        for (k, mut m) in pieces.into_iter().enumerate() {
+            // ein Stab-Loch auf der Trennlinie gehört beiden Stücken: dort als Kerbe im Umriss
+            let r = o.pin_dia / 2.0;
+            let edge = Sheet { outers: m.iter().filter_map(|p| p.first().cloned()).collect(), holes: m.iter().flat_map(|p| p.iter().skip(1).cloned()).collect(), ..Default::default() };
+            let cut: Vec<Pt> = s.pins.iter().copied().filter(|q| clearance(*q, &edge).abs() < r - 1e-9).collect();
+            for q in &cut {
+                let ring: Vec<Pt> = (0..64).map(|i| (i as f64 / 64.0 * std::f64::consts::TAU).sin_cos()).map(|(sn, cs)| [q[0] + r * cs, q[1] + r * sn]).collect();
+                m = polyclip::run(Op::Difference, &[m.clone(), vec![vec![ring]]]).unwrap_or(m);
+            }
             let mut p = Sheet { no: s.no, name: format!("{}{}", s.no, (b'a' + k as u8) as char), z: s.z, shift: s.shift, spacer: s.spacer, ..Default::default() };
             for poly in m {
                 for (j, r) in poly.into_iter().enumerate() {
@@ -591,7 +599,7 @@ fn split_big(out: &mut Layers, o: &Opts) {
                     if j == 0 { p.outers.push(r) } else { p.holes.push(r) }
                 }
             }
-            p.pins = s.pins.iter().copied().filter(|q| clearance(*q, &p) > 0.0).collect();
+            p.pins = s.pins.iter().copied().filter(|q| !cut.contains(q) && clearance(*q, &p) > 0.0).collect();
             let marks: Vec<Vec<Pt>> = s.marks.iter().flat_map(|l| keep_inside(l, &p)).collect();
             p.marks = marks;
             next.push(p);
@@ -1008,5 +1016,26 @@ mod tests {
             assert_eq!((sh.outers.len(), sh.holes.len()), (1, 0));
             assert!((area(&sh.outers[0]).abs() - 1100.0).abs() < 1e-6);
         }
+    }
+
+    /// A rod hole exactly on the line where a sheet is split belongs to both pieces: each gets its half, nothing covers the rod
+    #[test]
+    fn a_rod_on_the_seam_becomes_a_notch_in_both_pieces() {
+        let m = boxes(&[[0.0, 0.0, 0.0, 300.0, 60.0, 6.0]]);
+        let vc = view_coords(&m, "top").unwrap();
+        let mut o = layers(&m, &vc, &opts()).unwrap();
+        let s0 = o.sheets[0].clone();
+        let b = bounds(s0.outers.iter().flatten()).unwrap();
+        let on = [b[0] + 150.0, b[1] + 6.0]; // beside the dovetail in the middle
+        o.sheets.truncate(1);
+        o.sheets[0].pins = vec![on, [b[0] + 20.0, b[1] + 30.0]];
+        o.sheets[0].holes.clear();
+        split_big(&mut o, &Opts { bed_h: 200.0, split: true, pins: true, ..opts() });
+        assert_eq!(o.sheets.len(), 2);
+        assert_eq!(o.sheets.iter().map(|s| s.pins.len()).sum::<usize>(), 1, "the other rod is a normal hole in one piece");
+        let mat: f64 = o.sheets.iter().map(|s| multi_area(&material(s))).sum();
+        let rod = std::f64::consts::PI * 4.0;
+        let want = 300.0 * 60.0 - rod;
+        assert!((mat - want).abs() < 0.3 || (mat - want + rod).abs() < 0.3, "{mat} {want}");
     }
 }

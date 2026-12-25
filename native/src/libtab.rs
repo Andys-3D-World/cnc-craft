@@ -245,7 +245,7 @@ fn lathe_calc(x: &Value, st: &Settings, tx: &Texts) -> String {
     tx.tv("latlib.calc", &[("d", libdata::fmt(d)), ("n", js(rpm)), ("f", js(f))])
 }
 
-/// Heute und jetzt (UTC) für Dateinamen und „created“: ("2026-12-12", "2026-12-12T10:00:00.000Z")
+/// Heute (Ortszeit) für Dateinamen und jetzt (UTC) für „created“: ("2026-12-12", "2026-12-12T10:00:00.000Z")
 pub(crate) fn today() -> (String, String) {
     let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
     let days = ms.div_euclid(86_400_000);
@@ -262,7 +262,8 @@ pub(crate) fn today() -> (String, String) {
     let y = yoe + era * 400 + i64::from(m <= 2);
     let date = format!("{y}-{m:02}-{d:02}");
     let (h, mi, s, milli) = (rest / 3_600_000, rest / 60_000 % 60, rest / 1000 % 60, rest % 1000);
-    (date.clone(), format!("{date}T{h:02}:{mi:02}:{s:02}.{milli:03}Z"))
+    let now = format!("{date}T{h:02}:{mi:02}:{s:02}.{milli:03}Z");
+    (crate::startpage::file_stamp().0, now)
 }
 
 impl LibTab {
@@ -3066,6 +3067,6 @@ mod tests {
     fn dates_for_file_names() {
         let (d, iso) = today();
         assert_eq!(d.len(), 10);
-        assert!(iso.starts_with(&d) && iso.ends_with('Z') && iso.len() == 24, "{iso}");
+        assert!(iso.ends_with('Z') && iso.len() == 24, "{iso}");
     }
 }

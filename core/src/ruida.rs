@@ -890,6 +890,10 @@ impl Ruida {
             format!("{{\"state\":{},\"sub\":null,\"mpos\":[{},{},{}],\"wpos\":[{},{},{}],\"feed\":0,\"spindle\":0,\"ov\":[100,100,100],\"pins\":\"\"}}",
                 jstr(st), r(x), r(y), r(z), r(x), r(y), r(z))
         };
+        // Stand des Auftrags melden. Auch gleich nach Pause und Weiter: nach dem Hochladen käme sonst keine Meldung mehr, und
+        // der Knopf „Weiter“ hieße weiter „Pause“ (das zweite Drücken schickte dann noch einmal Pause)
+        let progress = |j: &JobState| emit("machine-job-progress", format!("{{\"sent\":{},\"acked\":{},\"total\":{},\"paused\":{},\"toolChange\":false,\"stopping\":false,\"buffer\":0}}",
+            j.sent_line, j.sent_line, j.total, j.paused));
         'outer: loop {
             if !self.is_alive() { break; }
             // ---- Befehle ----
@@ -899,12 +903,12 @@ impl Ruida {
                     Cmd::Shutdown => break 'outer,
                     Cmd::Pause => {
                         if s.transact(&[0xD8, 0x02], false).is_ok() {
-                            if let Some(j) = job.as_mut() { j.paused = true; }
+                            if let Some(j) = job.as_mut() { j.paused = true; progress(j); }
                         }
                     }
                     Cmd::Resume => {
                         if s.transact(&[0xD8, 0x03], false).is_ok() {
-                            if let Some(j) = job.as_mut() { j.paused = false; j.idle_reads = 0; }
+                            if let Some(j) = job.as_mut() { j.paused = false; j.idle_reads = 0; progress(j); }
                         }
                     }
                     Cmd::Stop => {
@@ -1000,8 +1004,7 @@ impl Ruida {
                     }
                     if last_progress.elapsed() > Duration::from_millis(250) || j.packets.is_empty() {
                         last_progress = Instant::now();
-                        emit("machine-job-progress", format!("{{\"sent\":{},\"acked\":{},\"total\":{},\"paused\":{},\"toolChange\":false,\"stopping\":false,\"buffer\":0}}",
-                            j.sent_line, j.sent_line, j.total, j.paused));
+                        progress(j);
                     }
                 }
             }

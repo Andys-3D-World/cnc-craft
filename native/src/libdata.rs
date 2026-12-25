@@ -244,6 +244,11 @@ pub struct LibFile {
     pub vectric: Option<usize>,
 }
 
+/// Werkzeuge der weiteren Bearbeitungen einer Form (ops, milljob.rs)
+pub fn op_tools(s: &Value) -> impl Iterator<Item = &str> {
+    s.get("ops").and_then(Value::as_array).into_iter().flatten().filter_map(|o| o.get("toolId")?.as_str())
+}
+
 impl Libs {
     /// Wie die App beim Start (initToolLibrary, initLaserLayers, initPlasmaCuts, initLathe)
     pub fn load(st: &Settings, tx: &Texts) -> Self {
@@ -899,6 +904,8 @@ impl Libs {
             .chain(shapes.iter().filter(|_| k == Kind::Tools).filter_map(|s| s.get("restToolId")?.as_str()))
             // und der Schaftfräser für den flachen Boden beim V-Carve
             .chain(shapes.iter().filter(|_| k == Kind::Tools).filter_map(|s| s.get("vClearToolId")?.as_str()))
+            // und die der weiteren Bearbeitungen
+            .chain(shapes.iter().filter(|_| k == Kind::Tools).flat_map(op_tools))
             .collect();
         l.items.iter().filter(|x| ids.contains(id_of(x))).cloned().collect()
     }

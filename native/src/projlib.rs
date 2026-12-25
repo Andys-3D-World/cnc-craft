@@ -44,6 +44,10 @@ fn remap(p: &mut Project, k: Kind, moved: &[(String, String)]) {
                 set(s.get_mut("restToolId"));
                 // der Schaftfräser für den flachen Boden beim V-Carve
                 set(s.get_mut("vClearToolId"));
+                // die weiteren Bearbeitungen
+                for o in s.get_mut("ops").and_then(Value::as_array_mut).into_iter().flatten() {
+                    set(o.get_mut("toolId"));
+                }
                 // Schnittwerte der Form (millProfiles.ts)
                 set(s.get_mut("cutData").filter(|c| c.is_object()).and_then(|c| c.get_mut("toolId")));
             }
@@ -56,12 +60,23 @@ fn remap(p: &mut Project, k: Kind, moved: &[(String, String)]) {
     if k == Kind::Laser {
         p.data.get_mut(crate::laserout::KEY).and_then(Value::as_array_mut).into_iter().flatten().for_each(|v| set(Some(v)));
     }
+    // Werkzeug der Stift-Löcher beim zweiseitigen Fräsen
+    for i in (0..p.beds.len()).filter(|_| k == Kind::Tools) {
+        let Some(mut two) = p.bed_entry(i).and_then(|b| b.get("twoSided")).filter(|t| t.is_object()).cloned() else { continue };
+        set(two.get_mut("pinToolId"));
+        p.set_bed_field(i, "twoSided", Some(two));
+    }
     // Reihenfolge der Werkzeuge von Hand (toolorder.rs) zieht mit um
     for i in (0..p.beds.len()).filter(|_| k == Kind::Tools) {
         let Some(mut ids) = p.bed_entry(i).and_then(|b| b.get(crate::toolorder::KEY)).cloned() else { continue };
         ids.as_array_mut().into_iter().flatten().for_each(|v| set(Some(v)));
         p.set_bed_field(i, crate::toolorder::KEY, Some(ids));
     }
+}
+
+/// Werkzeuge der Stift-Löcher (zweiseitig fräsen) aller Betten, als Formen geschrieben für `used_by`
+fn pin_tools(p: &Project) -> Vec<Value> {
+    (0..p.beds.len()).filter_map(|i| p.bed_entry(i)?.get("twoSided")?.get("pinToolId")).filter(|v| v.is_string()).map(|id| json!({ "toolId": id })).collect()
 }
 
 fn any_lathe(p: &Project) -> bool {
@@ -121,7 +136,7 @@ fn give_back(p: &mut Project, c: Carry, libs: &mut Libs, own: &mut Store) -> Vec
 
 /// Die Übernahme zurücknehmen: das Projekt trägt wieder alles bei sich, was seine Formen brauchen
 fn keep_lists(p: &mut Project, libs: &Libs) {
-    let all: Vec<Value> = p.beds.iter().flatten().cloned().collect();
+    let all: Vec<Value> = p.beds.iter().flatten().cloned().chain(pin_tools(p)).collect();
     for (k, key, _) in LISTS.into_iter().filter(|l| l.0 != Kind::Laser) {
         p.data.insert(key.into(), Value::Array(libs.used_by(k, &all)));
     }
@@ -147,8 +162,10 @@ fn only_named(p: &mut Project) {
     let mut ids: std::collections::HashSet<String> = Default::default();
     for s in p.beds.iter().flatten() {
         let cut = s.get("cutData").and_then(|c| c.get("toolId"));
+        ids.extend(crate::libdata::op_tools(s).map(String::from));
         ids.extend(["toolId", "restToolId", "vClearToolId", "laserLayerId", "plasmaCutId"].iter().filter_map(|k| s.get(*k)).chain(cut).filter_map(Value::as_str).map(String::from));
     }
+    ids.extend(pin_tools(p).iter().filter_map(|t| t["toolId"].as_str().map(String::from)));
     for (_, key, _) in LISTS {
         if let Some(l) = p.data.get_mut(key).and_then(Value::as_array_mut) {
             l.retain(|e| e.get("id").and_then(Value::as_str).is_some_and(|id| ids.contains(id)));
@@ -161,7 +178,7 @@ pub fn for_file(p: &Project, libs: &Libs, st: &Settings) -> Map<String, Value> {
     let mut d = p.data.clone();
     // ohne Übernahme (nichts gespeichert, siehe oben): die Listen der Datei bleiben unverändert
     if p.lists_taken() {
-        let all: Vec<Value> = p.beds.iter().flatten().cloned().collect();
+        let all: Vec<Value> = p.beds.iter().flatten().cloned().chain(pin_tools(p)).collect();
         for (k, key, _) in LISTS {
             d.insert(key.into(), Value::Array(libs.used_by(k, &all)));
         }
@@ -517,5 +534,31 @@ mod tests {
         let n = libs.laser.items.len();
         libs.take_layers(&[], &last);
         assert_eq!(libs.laser.items.len(), n);
+    }
+
+    /// Tools of further operations and of the dowel holes travel with the file like the tool of the shape itself
+    #[test]
+    fn tools_of_further_operations_are_taken_along() {
+        let tx = Texts::new("en");
+        let s = st(&[("cnc_craft_tool_library", LIB)]);
+        let mut p = project("mill", LISTS_IN);
+        p.beds[0][2]["ops"] = json!([{ "mode": "inside", "toolId": "a" }]);
+        p.set_bed_field(0, "twoSided", Some(json!({ "on": true, "pinToolId": "z" })));
+        let (mut libs, mut o) = (Libs::load(&s, &tx), own());
+        take_lists(&mut p, &mut libs, &mut o);
+        let new = p.beds[0][0]["toolId"].clone();
+        assert_ne!(new, "a");
+        assert_eq!(p.beds[0][2]["ops"][0]["toolId"], new, "the further operation follows the new id");
+        // only these two places use the tools: both are written into the file
+        for k in 0..2 {
+            p.beds[0][k].as_object_mut().unwrap().shift_remove("toolId");
+            p.beds[0][k].as_object_mut().unwrap().shift_remove("cutData");
+        }
+        let d = for_file(&p, &libs, &over(s, &o));
+        let ids: Vec<&str> = d["tools"].as_array().unwrap().iter().filter_map(|t| t["id"].as_str()).collect();
+        assert!(ids.contains(&new.as_str().unwrap()), "{ids:?}");
+        if p.bed_entry(0).is_some() {
+            assert!(ids.contains(&"z"), "{ids:?}");
+        }
     }
 }

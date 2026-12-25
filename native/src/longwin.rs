@@ -323,7 +323,7 @@ impl Long {
     /// Zahl in einem Feld: nur gültige Werte zählen (sonst bleibt alles, wie es ist)
     pub fn input(&mut self, field: &str, value: &str, tx: &Texts) -> Option<String> {
         let (_, k, lo, hi, _, _) = FIELDS.iter().find(|f| f.0 == field)?;
-        let v = crate::importdxf::parse_float(value);
+        let v = crate::calcnum::typed(value);
         if !v.is_finite() || v < *lo || v > *hi {
             return None;
         }
@@ -791,7 +791,8 @@ impl App {
             text: &text,
             name: &label,
             mode: "mill",
-            print: crate::run::fingerprint(&self.project),
+            // die Zeichnung beim Öffnen: Hat sie sich seitdem geändert, sagt es der Auftrag wie bei jedem alten Job
+            print: crate::run::fingerprint(&l.project),
             s_max: gcode::laser_s_max(&st, &self.tx),
             spin,
             rotary: false,

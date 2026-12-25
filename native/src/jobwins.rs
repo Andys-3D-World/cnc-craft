@@ -237,7 +237,8 @@ mod twins {
             for (i, run) in app["runs"].as_array().unwrap().iter().enumerate() {
                 let at = format!("{name} run {i}");
                 let v = &run["vals"];
-                let s = |k: &str| v[k].as_str().unwrap_or("").to_string();
+                // the old app stopped reading at a decimal comma ("2,5" was 2), and so did the recorded results
+                let s = |k: &str| v[k].as_str().unwrap_or("").split(',').next().unwrap_or("").to_string();
                 let ids = ["co-mrate", "co-mprice", "co-waste", "co-setup", "co-piece", "co-lrate", "co-extra", "co-qty", "co-markup"];
                 let f = Fields {
                     nums: ids.map(s),
@@ -318,7 +319,7 @@ mod twins {
             let loaded = (!lines.is_empty()).then(|| sheetwin::Loaded { lines: &lines, label });
             // 5. Januar 2026, 08:04:09 UTC (die feste Uhr des Skripts)
             let date = sheetwin::date_text(1767600249, &tx.lang);
-            assert_eq!(date, format!("{} UTC", app["date"].as_str().unwrap()), "{name}: date");
+            assert_eq!(date, app["date"].as_str().unwrap(), "{name}: date");
             // Hinweise beim Teilen: der Text kommt im Skript aus einem Platzhalter (issueText braucht dort das Fenster)
             let issue = |i: &Value, kind: &str| format!("issue {} {kind}", i["code"].as_str().unwrap_or(""));
             let mut data = sheetwin::sheet_data_with(&p, &st, &tx, loaded, &sheetwin::Machine::default(), &date, &issue).unwrap();

@@ -1077,7 +1077,7 @@ impl App {
         self.wcs_row(ui, &ctx);
     }
 
-    fn zero_home_click(&mut self, ctx: &egui::Context) {
+    pub(crate) fn zero_home_click(&mut self, ctx: &egui::Context) {
         if self.project.bed_mode(self.project.active) == "lathe" {
             self.log(self.tx.t("lathe.noMove"));
             return;
@@ -1094,13 +1094,17 @@ impl App {
             self.log(self.tx.t("pr.running"));
             return;
         }
+        if self.sequence_now() {
+            self.log(self.busy_text().unwrap_or_else(|| self.tx.t("macro.block.busy")));
+            return;
+        }
         self.probe_spawn(Act::ZeroHome, ctx);
     }
 
     /// Koordinatensystem G54–G59 und „Nullpunkt hier“ (wcs_panel_init)
     fn wcs_row(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let head = self.link.state.split(':').next().unwrap_or("").to_string();
-        let locked = !self.link.connected() || self.link.has_job() || self.probe.busy() || head != "Idle";
+        let locked = !self.link.connected() || self.link.has_job() || self.sequence_now() || head != "Idle";
         let shown = if self.link.connected() { self.link.watch.wcs().0 } else { String::new() };
         let mut chosen: Option<String> = None;
         let mut zero = false;

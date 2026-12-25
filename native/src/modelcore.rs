@@ -222,7 +222,7 @@ pub fn slider_of(h: f64, lo: f64, hi: f64) -> f64 {
 
 /// Zahl aus einem Eingabefeld (`parseFloat(v) || d`)
 pub fn pf_or(s: &str, d: f64) -> f64 {
-    let v = crate::importdxf::parse_float(s.trim());
+    let v = crate::calcnum::typed(s);
     if v == 0.0 || v.is_nan() {
         d
     } else {

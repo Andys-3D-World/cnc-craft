@@ -743,6 +743,10 @@ impl App {
         if self.sim.data.as_ref().is_some_and(|d| d.source == Source::Job) {
             self.sim.view.set_program(None);
             (self.sim.data, self.sim.rprog, self.sim.playing) = (None, None, false);
+            // auch Rohteil, Hinweise, Werkzeuge und Haltepunkte galten dem Job der anderen Maschine
+            self.sim.mat = Mat::default();
+            (self.sim.lathe, self.sim.lathe_prog, self.sim.stop, self.sim.tool_at) = (None, None, None, None);
+            (self.sim.halts, self.sim.breaks, self.sim.sect, self.sim.tools, self.sim.mpts) = (vec![], vec![], vec![], vec![], vec![]);
         }
     }
 

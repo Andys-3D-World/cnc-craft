@@ -182,6 +182,7 @@ impl App {
             Some(c) => {
                 let d = c.get("date").and_then(Value::as_str).unwrap_or("");
                 // toLocaleDateString: Tag.Monat.Jahr aus dem ISO-Datum
+                let d = crate::rpstock::short_date(d);
                 let p: Vec<&str> = d.get(..10).unwrap_or("").split('-').collect();
                 let s = if p.len() == 3 { format!("{}.{}.{}", p[2].trim_start_matches('0'), p[1].trim_start_matches('0'), p[0]) } else { String::new() };
                 self.tx.tv("cam.aligned", &[("d", s)])
@@ -726,9 +727,9 @@ impl App {
     /// Kamerabild ohne Speichern gleich in die Wahl „Was soll mit dem Bild geschehen?“
     fn cam_use(&mut self) {
         let Some(f) = self.probe.camv.feed.frame.clone() else { return self.probe.camv.status = Some((self.tx.t("cam.noImage"), true)) };
-        let iso = crate::project::now_iso();
+        let (day, time) = crate::startpage::file_stamp();
         let ext = if f.jpeg.is_empty() { "png" } else { "jpg" };
-        let name = format!("kamera-{}-{}.{ext}", &iso[..10], iso[11..19].replace(':', ""));
+        let name = format!("kamera-{day}-{time}.{ext}");
         let bytes = if f.jpeg.is_empty() { png_as_shown(&f, truthy(&self.probe.cam, "rot180"), truthy(&self.probe.cam, "mirror")) } else { Ok(f.jpeg.clone()) };
         match bytes {
             Ok(b) => self.import_image(name, b),
@@ -738,8 +739,8 @@ impl App {
 
     fn cam_photo(&mut self) {
         let Some(f) = self.probe.camv.feed.frame.clone() else { return self.probe.camv.status = Some((self.tx.t("cam.noImage"), true)) };
-        let iso = crate::project::now_iso();
-        let stamp = format!("{}-{}", &iso[..10], iso[11..19].replace(':', ""));
+        let (day, time) = crate::startpage::file_stamp();
+        let stamp = format!("{day}-{time}");
         // IP-Kamera: das JPEG wie geliefert; USB-Kamera: PNG wie angezeigt (gedreht/gespiegelt), wie take_photo in camtech.rs
         let ext = if f.jpeg.is_empty() { "png" } else { "jpg" };
         let name = format!("cnc-craft-foto-{stamp}.{ext}");

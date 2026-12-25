@@ -58,6 +58,8 @@ pub struct Sim {
     pub wco: [[f64; 3]; 6],
     pub wcs: usize,
     pub abs: bool,
+    /// G20: Achswerte in Zoll, bis G21 kommt
+    pub inch: bool,
     /// "Idle", "Jog", "Run", "Hold", "Alarm", "Home", "Check"
     pub state: &'static str,
     queue: VecDeque<Mv>,
@@ -242,7 +244,8 @@ impl Sim {
                 let d = if self.abs { "G90" } else { "G91" };
                 let (m, sp, cool) = self.spin;
                 let c = if cool { "M8" } else { "M9" };
-                return format!("[GC:G0 G5{} G17 G21 {d} G94 {m} {c} T0 F0 S{sp}]\r\nok\r\n", 4 + self.wcs);
+                let u = if self.inch { "G20" } else { "G21" };
+                return format!("[GC:G0 G5{} G17 {u} {d} G94 {m} {c} T0 F0 S{sp}]\r\nok\r\n", 4 + self.wcs);
             }
             "$X" => {
                 if self.state == "Alarm" {
@@ -303,7 +306,11 @@ impl Sim {
                 self.abs = false;
             }
         }
-        let axis = |c: char| words.iter().find(|(a, _)| *a == c).map(|(_, v)| *v);
+        let inch = if g(20.0) { true } else { self.inch && !g(21.0) };
+        if !jog {
+            self.inch = inch;
+        }
+        let axis = |c: char| words.iter().find(|(a, _)| *a == c).map(|(_, v)| if inch { *v * 25.4 } else { *v });
         if g(10.0) {
             for (i, c) in ['X', 'Y', 'Z'].iter().enumerate() {
                 if let Some(v) = axis(*c) {
@@ -354,6 +361,7 @@ impl Board {
             wco: [wco; 6],
             wcs: 0,
             abs: true,
+            inch: false,
             state: "Idle",
             queue: VecDeque::new(),
             cur: None,

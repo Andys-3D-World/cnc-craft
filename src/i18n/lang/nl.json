@@ -13850,5 +13850,15 @@
   "hb.animals.title": "Steekdieren",
   "hb.animals.body": "{{anm.desc}}\n\n![animals]\n\n## Stap voor stap\n1. Kies een dier. Elk dier brengt een passende grootte mee.\n2. Stel [[anm.size]], [[anm.n]] en [[anm.young]] in.\n3. Schrijf er als je wilt een naam op.\n4. {{gen.fitHint}}\n5. {{anm.build}} Steek bij de T. rex eerst de twee dwarsstukken in de poten en zet dan het lijf erop.\n\n## Goed om te weten\n- {{anm.detailHint}}\n- Alle dieren zijn zo berekend dat hun zwaartepunt tussen de voeten ligt.\n- Zit een onderdeel te los, dan helpt een druppel houtlijm in de sleuf.\n- {{anm.safe}}\n\n> De generator is nog niet op een machine geprobeerd. Snijd eerst een klein proefstuk.",
   "anm.info": "{n} onderdelen. Het grote dier is {w} mm lang, {d} mm breed en {h} mm hoog.",
-  "anm.build.legs": "Opbouw zonder lijm: steek het lijf van boven op de poten."
+  "anm.build.legs": "Opbouw zonder lijm: steek het lijf van boven op de poten.",
+  "gcw.tabsNoPlace": "Vorm {n}: {k} met de hand geplaatste bevestigingslipjes vonden geen plek op de freesbaan en ontbreken. Plaats ze opnieuw.",
+  "deco.changed": "De tekening is veranderd sinds het venster open is. Er is niets toegepast – selecteer de vormen en open het venster opnieuw.",
+  "res.pl.noPierce": "⚠ Dit programma ontsteekt alleen aan de rand van de plaat. Het kent geen hoogte en tijd om midden in de plaat door te steken: de toorts zou op snijhoogte doorsteken en dat kan het mondstuk beschadigen. Begin liever opnieuw aan de rand of in een bestaande snede.",
+  "ptab.taken": "[Project] {name} is open in een ander tabblad. Er is niets opgeslagen – kies een andere naam of sluit eerst dat tabblad.",
+  "dxf.hidden": "Niet geïmporteerd omdat het bestand het zelf niet toont (laag uit of bevroren, lay-out, verborgen): {list}. Is het nodig, maak het dan zichtbaar in het CAD-programma en sla opnieuw op.",
+  "dxf.hiddenAll": "In de DXF is alles verborgen ({list}). Toch is alles geïmporteerd – controleer wat echt nodig is.",
+  "dxf.hiddenPaper": "lay-out (papierruimte)",
+  "dxf.hiddenSingle": "afzonderlijk verborgen",
+  "pdf.missing": "{n} groep(en) in de PDF konden niet worden gelezen – delen van de tekening ontbreken. Hef groepen en transparantie op in het tekenprogramma en sla opnieuw op.",
+  "pdf.offPage": "{n} tekening(en) in de PDF staan op geen enkele pagina (bijvoorbeeld verborgen lagen) en zijn weggelaten. Zijn ze nodig, maak ze dan zichtbaar in het tekenprogramma en sla opnieuw op."
 }

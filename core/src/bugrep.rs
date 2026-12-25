@@ -339,12 +339,14 @@ fn ip6(t: &T, i: usize) -> Result<(usize, U), usize> {
     no(i)
 }
 
-/// /(\$(?:5[1-4]|3[0-3]\d)\s*=\s*)\S.*$/gm → "$1•••" (MKS: WLAN in $51–$54, grblHAL: Hostname in $3xx)
+/// /(\$(?:5[1-4]|3[0-3]\d)\s*=\s*)\S.*$/gm → "$1•••" (MKS: WLAN in $51–$54, grblHAL: WLAN in $74–$77, Hostname in $3xx)
 fn dollar(t: &T, i: usize) -> Result<(usize, U), usize> {
     if !t.is(i, '$') {
         return no(i);
     }
     let q = if t.is(i + 1, '5') && t.test(i + 2, |u| (c('1')..=c('4')).contains(&u)) {
+        i + 3
+    } else if t.is(i + 1, '7') && t.test(i + 2, |u| (c('4')..=c('7')).contains(&u)) {
         i + 3
     } else if t.is(i + 1, '3') && t.test(i + 2, |u| (c('0')..=c('3')).contains(&u)) && t.test(i + 3, is_d) {
         i + 4

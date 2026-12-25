@@ -55,7 +55,12 @@ pub fn frozen(s: &Value) -> bool {
 }
 /// Stellen aller Formen, die ein Befehl ohne Auswahl nehmen darf
 pub fn open(list: &[Value]) -> Vec<usize> {
-    (0..list.len()).filter(|&i| !frozen(&list[i])).collect()
+    (0..list.len()).filter(|&i| free(&list[i])).collect()
+}
+/// Darf ein Befehl diese Form von selbst nehmen? Nicht auf gesperrten oder ausgeblendeten Ebenen und nicht auf der
+/// verdeckten Seite beim zweiseitigen Fräsen: dort sieht niemand, was passiert
+pub fn free(s: &Value) -> bool {
+    !not_shown(s) && !frozen(s)
 }
 /// nur Zeichnung
 pub fn off(s: &Value) -> bool {

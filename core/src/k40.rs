@@ -592,12 +592,9 @@ impl K40 {
             let opt = self.options();
             match c {
                 Cmd::Shutdown => break,
-                Cmd::Pause | Cmd::Resume => {
-                    // "PN" schaltet die Pause am Board um
-                    let mut d = b"PN".to_vec();
-                    d.resize(30, b'F');
-                    let _ = send_packet(usb.as_mut(), &d, &AtomicBool::new(false));
-                }
+                // Ohne Auftrag nichts: "PN" schaltet die Pause am Board nur UM – ein „Pause“, das erst nach dem Ende drankommt
+                // (oder ein „~“ in der Konsole), ließe das ruhende Board angehalten zurück
+                Cmd::Pause | Cmd::Resume => {}
                 Cmd::Stop => {
                     let mut d = b"I".to_vec();
                     d.resize(30, b'F');
@@ -645,6 +642,8 @@ impl K40 {
                     let mut aborted: Option<String> = None;
                     let mut last_prog = Instant::now();
                     let mut line_done = 0usize;
+                    let progress = |line_done: usize| emit("machine-job-progress", format!("{{\"sent\":{},\"acked\":{},\"total\":{},\"paused\":{},\"toolChange\":false,\"stopping\":false,\"buffer\":0}}",
+                        line_done, line_done.min(total.saturating_sub(1)), total, self.sh.paused.load(Ordering::SeqCst)));
                     for (i, p) in pk.iter().enumerate() {
                         // Pause/Stopp zwischen den Paketen
                         while let Ok(c) = rx.try_recv() {
@@ -654,6 +653,7 @@ impl K40 {
                                 Cmd::Pause | Cmd::Resume => {
                                     let mut d = b"PN".to_vec(); d.resize(30, b'F');
                                     let _ = send_packet(usb.as_mut(), &d, &AtomicBool::new(false));
+                                    progress(line_done); // sofort melden: in der Pause geht kein Paket hinaus, der Knopf hieße weiter „Pause“
                                 }
                                 other => queue.push_back(other),
                             }
@@ -664,7 +664,7 @@ impl K40 {
                             while let Ok(c) = rx.try_recv() {
                                 match c {
                                     Cmd::Stop => { aborted = Some("stopped".into()); }
-                                    Cmd::Resume => { let mut d = b"PN".to_vec(); d.resize(30, b'F'); let _ = send_packet(usb.as_mut(), &d, &AtomicBool::new(false)); }
+                                    Cmd::Resume => { let mut d = b"PN".to_vec(); d.resize(30, b'F'); let _ = send_packet(usb.as_mut(), &d, &AtomicBool::new(false)); progress(line_done); }
                                     Cmd::Shutdown => { aborted = Some("shutdown".into()); }
                                     other => queue.push_back(other),
                                 }
@@ -684,10 +684,33 @@ impl K40 {
                         }
                         if last_prog.elapsed() > Duration::from_millis(250) || i + 1 == pk.len() {
                             last_prog = Instant::now();
-                            emit("machine-job-progress", format!("{{\"sent\":{},\"acked\":{},\"total\":{},\"paused\":{},\"toolChange\":false,\"stopping\":false,\"buffer\":0}}",
-                                line_done, line_done.min(total.saturating_sub(1)), total, self.sh.paused.load(Ordering::SeqCst)));
+                            progress(line_done);
                             status(&emit, &opt, pos, "Run");
                         }
+                    }
+                    // Alles gesendet, die Maschine fährt noch: Pause, Weiter und Stopp gelten weiter. Ein Stopp hier ist ein
+                    // abgebrochener Auftrag, kein fertiger
+                    let t0 = Instant::now();
+                    while aborted.is_none() {
+                        while let Ok(c) = rx.try_recv() {
+                            match c {
+                                Cmd::Stop => { aborted = Some("stopped".into()); }
+                                Cmd::Shutdown => { aborted = Some("shutdown".into()); }
+                                Cmd::Pause | Cmd::Resume => {
+                                    let mut d = b"PN".to_vec(); d.resize(30, b'F');
+                                    let _ = send_packet(usb.as_mut(), &d, &AtomicBool::new(false));
+                                    progress(line_done);
+                                }
+                                other => queue.push_back(other),
+                            }
+                        }
+                        if aborted.is_some() { break; }
+                        if self.sh.cancel.load(Ordering::SeqCst) { aborted = Some("stopped".into()); break; }
+                        if !self.sh.paused.load(Ordering::SeqCst) {
+                            let s = read_status(usb.as_mut()).unwrap_or(0);
+                            if s == 0 || s & 0x02 == 0 || t0.elapsed() > Duration::from_secs(3600) { break; }
+                        }
+                        thread::sleep(Duration::from_millis(30));
                     }
                     match aborted {
                         Some(r) => {
@@ -698,7 +721,6 @@ impl K40 {
                             if r == "shutdown" { break; }
                         }
                         None => {
-                            let _ = wait_finished(usb.as_mut(), &self.sh.cancel, || {});
                             pos = (0, 0);
                             homed = true;
                             emit("machine-job-done", format!("{{\"aborted\":false,\"reason\":\"done\",\"acked\":{},\"sent\":{},\"total\":{},\"errors\":0}}", total, total, total));

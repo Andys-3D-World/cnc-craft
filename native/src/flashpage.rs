@@ -1467,7 +1467,7 @@ fn progress(ui: &mut egui::Ui, part: f32) {
 }
 
 /// „JJJJ-MM-TTTHH:MM:SS…Z“ (UTC) → Sekunden seit 1970
-fn iso_secs(iso: &str) -> Option<u64> {
+pub(crate) fn iso_secs(iso: &str) -> Option<u64> {
     let n = |a: usize, b: usize| iso.get(a..b).filter(|x| x.bytes().all(|c| c.is_ascii_digit())).and_then(|x| x.parse::<i64>().ok());
     let (y, m, d) = (n(0, 4)?, n(5, 7)?, n(8, 10)?);
     let (hh, mm, ss) = (n(11, 13)?, n(14, 16)?, n(17, 19)?);

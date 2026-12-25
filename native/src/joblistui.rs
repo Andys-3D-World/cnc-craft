@@ -16,7 +16,8 @@ const KEY: &str = "jl.title";
 pub struct JobList {
     /// None = noch nicht gelesen
     list: Option<List>,
-    watch: Option<Watch>,
+    /// je Maschine einer: Auf zweien können zwei Aufträge der Liste laufen
+    watch: Vec<Watch>,
     /// letzte Meldung (Warnung?, Text)
     msg: Option<(bool, String)>,
 }
@@ -74,16 +75,24 @@ impl App {
 
     /// jedes Bild, auch mit verdecktem Fenster (machine_tick): ist der Auftrag aus der Liste fertig?
     pub(crate) fn jl_tick(&mut self) {
-        let Some(mut w) = self.jl.watch else { return };
+        for i in (0..self.jl.watch.len()).rev() {
+            self.jl_look(i);
+        }
+    }
+    fn jl_look(&mut self, i: usize) {
+        let mut w = self.jl.watch[i];
         let seen = if w.slot == self.slots.n {
             Some((self.runner.started, self.link.finished))
         } else {
             self.slots.bg.iter().map(|b| b.watch()).find(|b| b.0 == w.slot).map(|b| (b.2.started, b.1.finished))
         };
         // Maschine getrennt und Platz weg: nichts mehr zu zählen
-        let Some((started, finished)) = seen else { return self.jl.watch = None };
+        let Some((started, finished)) = seen else {
+            self.jl.watch.remove(i);
+            return;
+        };
         let done = w.look(started, finished);
-        self.jl.watch = Some(w);
+        self.jl.watch[i] = w;
         if !done {
             return;
         }
@@ -107,7 +116,7 @@ impl App {
         rpsect::hint(ui, &self.tx.t("jl.hint"), MUTED);
         let items = self.jl().items.clone();
         let next = self.jl().next().map(|e| e.id);
-        let here = self.jl.watch.filter(|w| self.runner.job.as_ref().map(|j| j.id) == Some(w.job)).map(|w| w.entry);
+        let here = self.jl.watch.iter().find(|w| w.slot == self.slots.n && self.runner.job.as_ref().map(|j| j.id) == Some(w.job)).map(|w| w.entry);
         // solange ein Auftrag läuft, lässt sich keiner laden
         let free = !self.link.has_job() && !self.runner.busy();
         let w = ui.available_width();
@@ -246,7 +255,9 @@ impl App {
         // fremde Dateien werden geprüft wie bei „G-Code für Maschine laden“
         if self.load_gcode_text(&e.name, crate::import::decode_text(&bytes), !e.path.is_empty()) {
             if let Some(j) = &self.runner.job {
-                self.jl.watch = Some(Watch { entry: id, job: j.id, slot: self.slots.n, finished: self.link.finished });
+                let w = Watch { entry: id, job: j.id, slot: self.slots.n, finished: self.link.finished };
+                self.jl.watch.retain(|o| o.slot != w.slot);
+                self.jl.watch.push(w);
             }
         }
     }

@@ -95,7 +95,7 @@ pub fn make_zip(files: &[(&str, &[u8])]) -> Vec<u8> {
 }
 
 /// Download-Ordner (sonst Benutzerordner, sonst Temp)
-fn downloads() -> PathBuf {
+pub(crate) fn downloads() -> PathBuf {
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from).filter(|h| h.is_absolute());
     match home {
         Some(h) if h.join("Downloads").is_dir() => h.join("Downloads"),
@@ -110,9 +110,12 @@ fn reveal(p: &Path) {
     let r = std::process::Command::new("open").arg("-R").arg(p).spawn();
     #[cfg(target_os = "windows")]
     let r = {
-        let mut a = std::ffi::OsString::from("/select,");
+        // die Anführungszeichen gehören nur um den Pfad: um alles herum versteht sie der Explorer bei Leerzeichen nicht
+        use std::os::windows::process::CommandExt;
+        let mut a = std::ffi::OsString::from("/select,\"");
         a.push(p);
-        std::process::Command::new("explorer").arg(a).spawn()
+        a.push("\"");
+        std::process::Command::new("explorer").raw_arg(a).spawn()
     };
     #[cfg(all(unix, not(target_os = "macos")))]
     let r = std::process::Command::new("xdg-open").arg(p.parent().unwrap_or(p)).spawn();

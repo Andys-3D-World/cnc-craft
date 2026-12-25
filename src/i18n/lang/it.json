@@ -13850,5 +13850,15 @@
   "hb.animals.title": "Animali a incastro",
   "hb.animals.body": "{{anm.desc}}\n\n![animals]\n\n## Passo dopo passo\n1. Scegli un animale. Ognuno porta con sé una misura adatta.\n2. Imposta [[anm.size]], [[anm.n]] e [[anm.young]].\n3. Se vuoi, scrivi un nome.\n4. {{gen.fitHint}}\n5. {{anm.build}} Per il T. rex incastra prima le due traverse nelle zampe, poi appoggia sopra il corpo.\n\n## Buono a sapersi\n- {{anm.detailHint}}\n- Tutti gli animali sono calcolati in modo che il baricentro stia tra i piedi.\n- Se un pezzo è troppo lento, aiuta una goccia di colla da legno nella fessura.\n- {{anm.safe}}\n\n> Il generatore non è ancora stato provato su una macchina. Taglia prima un piccolo campione.",
   "anm.info": "{n} pezzi. L'adulto è lungo {w} mm, largo {d} mm e alto {h} mm.",
-  "anm.build.legs": "Montaggio senza colla: incastra il corpo dall'alto sulle zampe."
+  "anm.build.legs": "Montaggio senza colla: incastra il corpo dall'alto sulle zampe.",
+  "gcw.tabsNoPlace": "Forma {n}: {k} linguette messe a mano non hanno trovato posto sul percorso della fresa e mancano. Posizionale di nuovo.",
+  "deco.changed": "Il disegno è cambiato da quando la finestra è aperta. Non è stato applicato nulla: seleziona le forme e riapri la finestra.",
+  "res.pl.noPierce": "⚠ Questo programma innesca solo dal bordo della lamiera. Non conosce altezza e tempo per sfondare in mezzo alla lamiera: la torcia sfonderebbe all’altezza di taglio e l’ugello può danneggiarsi. Meglio ricominciare dal bordo o in un taglio esistente.",
+  "ptab.taken": "[Progetto] {name} è aperto in un’altra scheda. Non è stato salvato nulla: usa un altro nome o chiudi prima quella scheda.",
+  "dxf.hidden": "Non importato perché il file stesso non lo mostra (layer disattivato o congelato, layout, nascosto): {list}. Se serve, renderlo visibile nel programma CAD e salvare di nuovo.",
+  "dxf.hiddenAll": "Nel DXF è tutto nascosto ({list}). È stato comunque importato tutto – controllare che cosa serve davvero.",
+  "dxf.hiddenPaper": "layout (spazio carta)",
+  "dxf.hiddenSingle": "nascosto singolarmente",
+  "pdf.missing": "{n} gruppo/i nel PDF non leggibili – mancano parti del disegno. Separare i gruppi e appiattire la trasparenza nel programma di grafica, poi salvare di nuovo.",
+  "pdf.offPage": "{n} disegno/i nel PDF non si trovano su nessuna pagina (per esempio livelli nascosti) e sono stati tralasciati. Se servono, renderli visibili nel programma di grafica e salvare di nuovo."
 }

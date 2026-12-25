@@ -642,7 +642,8 @@ impl App {
         };
         h.err.clear();
         self.link.note_zero([true, true, false]);
-        self.jt_spawn(ctx, move |io| Some(io.send_and_wait(&cmd, 4000.0, true).ok));
+        // erst G21 (eigene Zeile, auch für Marlin): nach einem Programm in Zoll zählten die Millimeter sonst als Zoll
+        self.jt_spawn(ctx, move |io| Some(io.send_and_wait("G21", 4000.0, true).ok && io.send_and_wait(&cmd, 4000.0, true).ok));
     }
 
     pub fn job_here_window(&mut self, ctx: &egui::Context) {

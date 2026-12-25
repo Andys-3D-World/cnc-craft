@@ -358,7 +358,7 @@ fn spur_warnings(o: &Opts, gears: &[Part]) -> Result<Vec<String>, String> {
     if o.pair && gears.len() > 1 && -o.shift < no_undercut_shift(z2, o.pressure_angle) - 1e-9 {
         w.push("gear.warnUndercut2".into());
     }
-    if reach > 0.0 && reach > gears[0].df / 2.0 - o.module {
+    if reach > 0.0 && gears.iter().any(|g| reach > g.df / 2.0 - o.module) {
         w.push("gear.warnBore".into());
     }
     if o.bore == "key" && o.key_auto && key_for(o.bore_d).is_none() {

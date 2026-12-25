@@ -13850,5 +13850,15 @@
   "hb.animals.title": "Stecktiere",
   "hb.animals.body": "{{anm.desc}}\n\n![animals]\n\n## Schritt für Schritt\n1. Tier auswählen. Jedes bringt eine passende Größe mit.\n2. [[anm.size]], [[anm.n]] und [[anm.young]] einstellen.\n3. Auf Wunsch einen Namen schreiben.\n4. {{gen.fitHint}}\n5. {{anm.build}} Beim T-Rex zuerst die beiden Stege in die Beine stecken, dann den Körper aufsetzen.\n\n## Gut zu wissen\n- {{anm.detailHint}}\n- Alle Tiere sind so gerechnet, dass ihr Schwerpunkt zwischen den Füßen liegt.\n- Sitzt ein Teil zu locker, hilft ein Tropfen Holzleim im Schlitz.\n- {{anm.safe}}\n\n> An einer Maschine wurde der Generator noch nicht ausprobiert. Schneide zuerst eine kleine Probe.",
   "anm.info": "{n} Teile. Das große Tier ist {w} mm lang, {d} mm breit und {h} mm hoch.",
-  "anm.build.legs": "Aufbau ohne Kleber: den Körper von oben auf die Beine stecken."
+  "anm.build.legs": "Aufbau ohne Kleber: den Körper von oben auf die Beine stecken.",
+  "gcw.tabsNoPlace": "Form {n}: {k} von Hand gesetzte Haltestege fanden keinen Platz auf der Fräserbahn und fehlen. Bitte neu setzen.",
+  "deco.changed": "Die Zeichnung hat sich geändert, seit das Fenster offen ist. Nichts wurde übernommen – bitte die Formen auswählen und das Fenster neu öffnen.",
+  "res.pl.noPierce": "⚠ Dieses Programm zündet nur am Blechrand. Höhe und Zeit für einen Einstich mitten im Blech kennt es nicht: Der Brenner würde auf Schneidhöhe einstechen, das kann die Düse beschädigen. Besser am Blechrand oder in einem vorhandenen Schnitt neu beginnen.",
+  "ptab.taken": "[Projekt] {name} ist in einem anderen Reiter offen. Nichts wurde gespeichert – bitte einen anderen Namen nehmen oder den Reiter vorher schließen.",
+  "dxf.hidden": "Nicht übernommen, weil die Datei es selbst nicht zeigt (Ebene ausgeschaltet oder gefroren, Layout, ausgeblendet): {list}. Wird es gebraucht, im CAD-Programm einblenden und neu speichern.",
+  "dxf.hiddenAll": "In der DXF ist alles ausgeblendet ({list}). Es wurde trotzdem alles übernommen – bitte prüfen, was wirklich gebraucht wird.",
+  "dxf.hiddenPaper": "Layout (Papierbereich)",
+  "dxf.hiddenSingle": "einzeln ausgeblendet",
+  "pdf.missing": "{n} Gruppe(n) im PDF konnten nicht gelesen werden – Teile der Zeichnung fehlen. Im Grafikprogramm Gruppen und Transparenz auflösen, dann neu speichern.",
+  "pdf.offPage": "{n} Zeichnung(en) im PDF liegen auf keiner Seite (z. B. ausgeblendete Ebenen) und wurden weggelassen. Wird etwas davon gebraucht, im Grafikprogramm einblenden und neu speichern."
 }

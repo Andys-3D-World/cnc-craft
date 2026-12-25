@@ -874,10 +874,10 @@ impl App {
 
     fn panel_print(&mut self, w: &mut PanelWin, labels: bool, cur: &str) {
         let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-        let date = crate::sheetwin::date_text(secs, &self.tx.lang);
+        let date = crate::sheetwin::local_text(secs, &self.tx.lang);
         let which = labels.then(|| w.labels.take().unwrap_or((w.form, 0)));
         let Some(doc) = self.panel_html(w, which, cur, &date) else { return };
-        let f = std::env::temp_dir().join(if labels { "cnc-craft-labels.html" } else { "cnc-craft-cut-plan.html" });
+        let f = crate::sheetwin::print_dir().join(if labels { "cnc-craft-labels.html" } else { "cnc-craft-cut-plan.html" });
         let r = std::fs::write(&f, doc.as_bytes()).map_err(|e| e.to_string()).and_then(|_| crate::sheetwin::open_in_browser(&f));
         w.note = Some(match r {
             Ok(()) => (self.tx.t("pnl.printed"), false),

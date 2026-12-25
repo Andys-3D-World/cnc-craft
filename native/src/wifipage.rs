@@ -309,7 +309,11 @@ pub fn run_send(io: &Pio, plan: &Plan, f: &Form, web: Web, ask: &dyn Fn(&str) ->
         }
     } else {
         for i in 0..lines.len() {
+            // beim Abbrechen auch: `$39` nicht auf 0 stehen lassen (der Befehl selbst bewegt nichts)
             if io.stopped() {
+                if let Some(l) = lines.last().filter(|l| i > 0 && lines[0] == "$39=0" && l.starts_with("$39=")) {
+                    io.send_and_wait(l, 6000.0, true);
+                }
                 return Outcome::Failed(tx.t("fl.err.cancelled"));
             }
             // quiet: Passwort nicht in die Konsole
@@ -320,6 +324,10 @@ pub fn run_send(io: &Pio, plan: &Plan, f: &Form, web: Web, ask: &dyn Fn(&str) ->
                 break;
             }
             if !a.ok {
+                // druckbare Echtzeit-Zeichen wieder einschalten: sonst täten ?, ! und ~ am Board nichts mehr
+                if let Some(l) = lines.last().filter(|l| i > 0 && i + 1 < lines.len() && lines[0] == "$39=0" && l.starts_with("$39=")) {
+                    io.send_and_wait(l, 6000.0, true);
+                }
                 return Outcome::Failed(tx.tv("wifi.err.rejected", &[("line", shown_of(i)), ("e", a.code.to_string())]));
             }
         }
@@ -349,7 +357,8 @@ pub fn run_send(io: &Pio, plan: &Plan, f: &Form, web: Web, ask: &dyn Fn(&str) ->
                 n += 1;
             }
             if !found.is_empty() {
-                io.log(tx.tv("wifi.joinedAt", &[("ssid", f.ssid.clone()), ("ip", found.clone())]));
+                // ohne den Namen des WLANs: die Konsole kommt in Fehlerberichte (im Fenster steht er)
+                io.log(tx.tv("wifi.joinedAt", &[("ssid", "•••".into()), ("ip", found.clone())]));
             }
             joined = Some(if found.is_empty() { Err(()) } else { Ok(found) });
         }

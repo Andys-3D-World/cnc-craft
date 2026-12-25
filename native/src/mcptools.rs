@@ -676,7 +676,7 @@ impl App {
             return self.guarded(name, a).map(|v| Answer { text: v.to_string(), png: None });
         }
         let undo = matches!(name, "undo" | "redo");
-        let (mut was, sel, lines) = (self.project.clone(), self.ed.sel.clone(), self.st.log.clone());
+        let (mut was, sel, lines) = (self.project.clone(), self.ed.sel.clone(), self.rest.repeat.added);
         let old = (!undo).then(|| self.ed.set_aside());
         let r = self.guarded(name, a);
         if r.is_err() && !undo {
@@ -699,8 +699,9 @@ impl App {
                 let png = v.as_object_mut().and_then(|o| o.remove("png")).and_then(|p| p.as_str().map(String::from));
                 if name != "view_drawing" {
                     // was die App dazu gemeldet hat (Hinweise, Warnungen), auch an Claude
-                    let same = lines.iter().zip(&self.st.log).take_while(|(a, b)| a == b).count();
-                    let new: Vec<&String> = self.st.log[same..].iter().take(40).collect();
+                    // von hinten gezählt: Die Konsole hebt nur die letzten Zeilen auf, eine volle rutscht vorne nach
+                    let n = (self.rest.repeat.added - lines) as usize;
+                    let new: Vec<&String> = self.st.log[self.st.log.len().saturating_sub(n)..].iter().take(40).collect();
                     if !new.is_empty() {
                         v["messages"] = json!(new);
                     }

@@ -82,12 +82,17 @@ impl App {
     /// das offene Projekt wegpacken; danach steht hier ein leeres
     fn tab_take(&mut self) -> Parked {
         self.dt_cancel();
+        // angefangene Bedingung: ihre Formen gehören zu diesem Projekt
+        self.con_tool_changed();
+        self.edw.seam.open = false; // seine Teile auch
         self.bed_ask_drop();
         self.dirty_now();
         self.backup_now();
         let lists = self.lists_park();
         let mut empty = Project::empty();
         empty.bed = self.project.bed;
+        // auch die Maschine bleibt: sonst wäre ein neues Projekt am Laser eins für die Fräse
+        empty.data.insert("machineMode".into(), serde_json::json!(self.cur_mode()));
         Parked {
             project: std::mem::replace(&mut self.project, empty),
             path: self.path.take(),
@@ -99,12 +104,14 @@ impl App {
         }
     }
     fn tab_put(&mut self, p: Parked) {
+        let before = self.cur_mode();
         self.project = p.project;
         self.path = p.path;
         self.ed.unpark(p.ed);
         self.iw.mix = p.mix;
         self.safe.p = p.part;
         self.lists_return(p.lists);
+        self.mode_of_project(&before);
         self.refresh(false);
         (self.view.scale, self.view.off, self.view.fit) = p.view;
         self.a2.start.open = false;
@@ -331,5 +338,31 @@ mod tests {
         assert_eq!((a.shapes().len(), a.shapes()[0]["id"].as_str()), (1, Some("a")));
         // was zuletzt im zweiten kopiert wurde
         assert_eq!(ed.paste(&mut a), 2);
+    }
+
+    /// The machine follows the project: a laser project in one tab, a router project in the other. Bed sizes stay those of the
+    /// files, a new project is for the machine that is set, and the file of another tab is never overwritten
+    #[test]
+    fn the_machine_follows_the_project() {
+        let mut t = crate::slots::tests::app();
+        let load = |mode: &str, w: i32| Project::parse(&format!(r#"{{"format":"cnc-craft-project","machineMode":"{mode}","bed":{{"w":{w},"h":222}},"shapes":[{{"id":"a","type":"rect","x":0,"y":0,"w":9,"h":10}}]}}"#)).ok().unwrap();
+        let dir = std::env::temp_dir().join(format!("cnc-ptabs-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (n, m, w) in [("laser", "laser", 111), ("mill", "mill", 333)] {
+            std::fs::write(dir.join(format!("{n}.cncc")), load(m, w).to_text()).unwrap();
+        }
+        let kind = |t: &crate::slots::tests::T| (t.app.cur_mode(), crate::settings::Settings::load().get(crate::machprof::MODE_KEY).unwrap_or_default(), t.app.project.bed);
+        t.app.open_path(dir.join("laser.cncc"));
+        assert_eq!(kind(&t), ("laser".into(), "laser".into(), [111.0, 222.0]));
+        let laser = t.app.safe.p.key;
+        t.app.new_project();
+        assert_eq!(t.app.cur_mode(), "laser", "a new drawing on the laser is for the laser");
+        t.app.open_path(dir.join("mill.cncc"));
+        assert_eq!(kind(&t), ("mill".into(), "mill".into(), [333.0, 222.0]));
+        t.app.tab_show(laser);
+        assert_eq!(kind(&t), ("laser".into(), "laser".into(), [111.0, 222.0]));
+        assert!(!t.app.dirty_now(), "changing tabs changes no project");
+        assert!(t.app.tab_of(&dir.join("mill.cncc")).is_some());
+        t.app.close_all_blocking();
     }
 }

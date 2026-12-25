@@ -374,7 +374,7 @@ impl Lib {
         let at = all.len();
         // die gemerkten Kennungen ziehen wie Formen mit um
         all.extend(crate::toolorder::load(p).into_iter().map(|id| json!({ "toolId": id })));
-        self.merge(tool_incoming(p.file_list("tools")), "tools", "t", all, &["toolId", "restToolId", "vClearToolId", "cutData.toolId"]);
+        self.merge(tool_incoming(p.file_list("tools")), "tools", "t", all, &["toolId", "restToolId", "vClearToolId", "cutData.toolId", "ops[].toolId"]);
         all.drain(at..)
             .filter_map(|s| match str_of(&s, "toolId") {
                 Some("") | None => Some(Value::Null),
@@ -417,6 +417,15 @@ impl Lib {
         }
         for s in shapes.iter_mut().filter(|_| !moved.is_empty()) {
             for f in fields {
+                // "ops[].toolId": jede weitere Bearbeitung der Form
+                if let Some((a, b)) = f.split_once("[].") {
+                    for v in s.get_mut(a).and_then(Value::as_array_mut).into_iter().flatten().filter_map(|x| x.get_mut(b)) {
+                        if let Some((_, n)) = moved.iter().find(|(o, _)| v.as_str() == Some(o)) {
+                            *v = json!(n);
+                        }
+                    }
+                    continue;
+                }
                 // "cutData.toolId": Schnittwerte der Form (millProfiles.ts)
                 let slot = match f.split_once('.') {
                     Some((a, b)) => s.get_mut(a).filter(|x| x.is_object()).and_then(|x| x.get_mut(b)),
@@ -666,6 +675,9 @@ struct Extra {
     stock_under: Value,
     /// Laser: Quellbilder der Bild-Formen
     sources: gcodeimage::Sources,
+    /// Laser: Formen, die dieser Lauf auslässt, und Umrisse, die der Fräser schneidet – nur für „innen oder außen?“
+    around: Vec<Value>,
+    milled: Vec<Value>,
 }
 
 /// Antwort des G-Code-Teils (RustInner in cam.ts)
@@ -958,7 +970,13 @@ impl Job<'_> {
             Some(t) if !t.pins.is_empty() => used.iter().chain(&t.pins).cloned().collect(),
             _ => used.clone(),
         };
-        let extra = Extra { tool_order, foreign, table, stock_under: two.as_ref().map_or(Value::Null, |t| t.stock_under.clone()), sources };
+        let around: Vec<Value> = if laser { quiet.iter().cloned().chain(shapes.iter().zip(&skipped).filter(|(_, &k)| k).map(|(s, _)| s.clone())).collect() } else { vec![] };
+        let milled: Vec<Value> = if step2 {
+            view.iter().filter(|s| !truthy(s.get("keepOut")) && !crate::laserstep::not_here(false, "mill", s) && str_of(s, "millingMode").is_none_or(|m| m.is_empty() || m == "outside")).cloned().collect()
+        } else {
+            vec![]
+        };
+        let extra = Extra { tool_order, foreign, table, stock_under: two.as_ref().map_or(Value::Null, |t| t.stock_under.clone()), sources, around, milled };
         let inner = self.inner(&mode, &for_inner, &tools, &layers, &cuts, own.as_ref().and_then(|o| o.as_ref().ok()), &extra);
         let mut made = Made::default();
         let (mut g, sections) = match inner {
@@ -1211,7 +1229,7 @@ impl Job<'_> {
                 "tmm": map(&TEXTS, &|k| tx.raw(k)),
                 "t": Value::Object(modes.iter().map(|k| (k.clone(), json!(tx.raw(k)))).collect()),
                 "warnTexts": map(&WARN, &|k| tx.raw(k)),
-                "record": false,
+                "record": false, "around": extra.around, "milled": extra.milled,
             });
             let r = match laserjob::run(&js_roundtrip(args)) {
                 Ok(r) => js_roundtrip(r),
@@ -1396,7 +1414,7 @@ impl Job<'_> {
     pub fn tools_now(&self) -> Vec<Value> {
         let mut all: Vec<Value> = self.project.beds.iter().flatten().cloned().collect();
         let mut tools = tool_lib(self.settings, self.tx);
-        tools.merge(tool_incoming(self.project.file_list("tools")), "tools", "t", &mut all, &["toolId", "restToolId", "vClearToolId", "cutData.toolId"]);
+        tools.merge(tool_incoming(self.project.file_list("tools")), "tools", "t", &mut all, &["toolId", "restToolId", "vClearToolId", "cutData.toolId", "ops[].toolId"]);
         tools.items
     }
 

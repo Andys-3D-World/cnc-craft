@@ -479,7 +479,7 @@ pub fn info(m: &Map, tx: &Texts) -> String {
             ("y", to_fixed(m.y0, 1)),
             ("min", to_fixed(min, 3)),
             ("max", to_fixed(max, 3)),
-            ("date", m.date.chars().take(10).collect()),
+            ("date", crate::rpstock::short_date(&m.date).chars().take(10).collect()),
         ],
     )
 }
@@ -841,8 +841,10 @@ mod tests {
             let want = &c["want"];
             match for_start(&lines, Some(&m), true, "mill", true, &tx) {
                 Ok(Some(r)) => {
-                    assert_eq!(json!(r.lines), want["lines"], "{name}: lines");
-                    assert_eq!(json!(r.origin), want["origin"], "{name}: origin");
+                    let mut got = json!({ "lines": r.lines, "origin": r.origin });
+                    crate::heightmap::tests::without_own_settings(&mut got);
+                    assert_eq!(got["lines"], want["lines"], "{name}: lines");
+                    assert_eq!(got["origin"], want["origin"], "{name}: origin");
                     let out = want["outside"].as_u64().unwrap();
                     assert_eq!(r.said.len(), 1 + usize::from(out > 0) + usize::from(!m.doubts().is_empty()), "{name}");
                     if out > 0 {

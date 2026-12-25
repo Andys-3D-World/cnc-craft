@@ -345,8 +345,27 @@ impl TwoDlg {
     }
 }
 
+/// Rahmen der ganzen Zeichnung, beide Seiten, so wie sie von vorn liegen (für „Rohteil um die Zeichnung legen“)
+fn drawing_bounds(p: &crate::project::Project, s: &Setup) -> Option<Bounds> {
+    let shown_back = p.back_shown(p.active);
+    let mut all: Option<Bounds> = None;
+    for sh in p.shapes().iter().filter(|s| !crate::drawlayers::hidden(s)) {
+        let Some(mut b) = shapes::shape_bounds(sh) else { continue };
+        // Rückseite = verdeckt, solange vorn gezeigt wird, sonst die gezeigten Formen
+        if on_back(sh) != shown_back {
+            let (p, q) = (twosided::mirror_point(Pt { x: b.min_x / MM, y: b.min_y / MM }, s), twosided::mirror_point(Pt { x: b.max_x / MM, y: b.max_y / MM }, s));
+            b = Bounds { min_x: p.x.min(q.x) * MM, min_y: p.y.min(q.y) * MM, max_x: p.x.max(q.x) * MM, max_y: p.y.max(q.y) * MM };
+        }
+        all = Some(match all {
+            Some(a) => Bounds { min_x: a.min_x.min(b.min_x), min_y: a.min_y.min(b.min_y), max_x: a.max_x.max(b.max_x), max_y: a.max_y.max(b.max_y) },
+            None => b,
+        });
+    }
+    all
+}
+
 /// Felder nach einer Änderung (on_change): Grenzen, übernehmen, Stifte folgen dem Rohteil solange niemand sie setzte
-pub fn on_change(p: &mut crate::project::Project, cur: &mut Setup, line_before: (bool, f64), dia_before: f64, ask: &Ask) {
+pub fn on_change(p: &mut crate::project::Project, cur: &mut Setup, line_before: (bool, f64), dia_before: f64, ask: &mut Ask) {
     cur.stock.w = cur.stock.w.max(1.0);
     cur.stock.h = cur.stock.h.max(1.0);
     cur.thickness = cur.thickness.max(0.1);
@@ -354,6 +373,10 @@ pub fn on_change(p: &mut crate::project::Project, cur: &mut Setup, line_before: 
     cur.pin_depth = cur.pin_depth.max(0.0);
     let line = line_of(cur);
     let moved = line.0 != line_before.0 || (line.1 - line_before.1).abs() > 1e-9 || cur.pin_dia != dia_before;
+    // die Fragen danach gelten den Formen, wie sie jetzt liegen: mit der Wendelinie wandert die Rückseite
+    if let Some(old) = bed_setup(p) {
+        ask.back.iter_mut().for_each(|s| remap_back_shape(s, &old, cur));
+    }
     apply_setup(p, Some(cur));
     if cur.pins_auto && moved {
         cur.pins = ask.default_pins(cur);
@@ -704,11 +727,11 @@ impl App {
             close |= c;
             ok |= k;
         });
-        let ask = if changed || fit || auto || add || del.is_some() || ok { Some(Ask::of(self)) } else { None };
-        if let Some(ask) = &ask {
+        let mut ask = if changed || fit || auto || add || del.is_some() || ok { Some(Ask::of(self)) } else { None };
+        if let Some(ask) = &mut ask {
             if fit {
-                let front: Vec<Value> = self.project.shapes().iter().filter(|s| !not_shown(s)).cloned().collect();
-                fit_stock(&mut d.cur, shapes::group_bounds(&front), self.project.bed);
+                let b = drawing_bounds(&self.project, &d.cur);
+                fit_stock(&mut d.cur, b, self.project.bed);
                 // wie in der App: „Einpassen“ ändert das Rohteil vor dem Vergleich – die Stifte wandern dabei nicht mit
                 line_before = line_of(&d.cur);
             }
@@ -1000,5 +1023,19 @@ mod twins {
     fn part_count_counts_groups_once() {
         let l = [json!({"id": "a", "groupId": "g"}), json!({"id": "b", "groupId": "g"}), json!({"id": "c", "groupId": ""}), json!({"id": "d"})];
         assert_eq!(part_count(&l.iter().collect::<Vec<_>>()), 3);
+    }
+
+    /// "Stock around the drawing" counts both sides, the hidden one where it lies seen from the front
+    #[test]
+    fn the_stock_goes_around_both_sides() {
+        let s = Setup { stock: twosided::StockRect { x: 0.0, y: 0.0, w: 200.0, h: 100.0 }, ..default_setup() };
+        let p = |shapes: Value| Project::parse(&json!({ "format": "cnc-craft-project", "shapes": shapes }).to_string()).ok().unwrap();
+        let front = json!({ "id": "f", "type": "rect", "x": 20, "y": 20, "w": 40, "h": 40 });
+        let back = json!({ "id": "b", "type": "rect", "x": 20, "y": 30, "w": 20, "h": 10, "side": "back" });
+        let b = drawing_bounds(&p(json!([front.clone(), back])), &s).unwrap();
+        // turned about x = 100 mm: 10…20 mm on the back are 180…190 mm from the front
+        assert_eq!([b.min_x, b.min_y, b.max_x, b.max_y].map(|v| (v * 1e6).round() / 1e6), [20.0, 20.0, 380.0, 60.0]);
+        let b = drawing_bounds(&p(json!([front])), &s).unwrap();
+        assert_eq!([b.min_x, b.max_x], [20.0, 60.0]);
     }
 }

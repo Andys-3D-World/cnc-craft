@@ -244,7 +244,11 @@ fn limit_report(lines: &[String], m: &Machine, tx: &Texts) -> Vec<String> {
     }
 }
 
-/// Datum wie `new Date().toLocaleString(lang)` – hier in UTC (das Probestück liest keine Zeitzone), mit „UTC“ dahinter
+/// diese Sekunden (UTC) als Ortszeit, wie `new Date().toLocaleString(lang)`
+pub fn local_text(secs: u64, lang: &str) -> String {
+    date_text((secs as i64 + crate::chrome::local_offset(secs as i64)).max(0) as u64, lang)
+}
+/// dasselbe ohne Zeitzone
 pub fn date_text(secs: u64, lang: &str) -> String {
     let days = (secs / 86400) as i64;
     let (h, mi, s) = ((secs % 86400) / 3600, (secs % 3600) / 60, secs % 60);
@@ -259,7 +263,7 @@ pub fn date_text(secs: u64, lang: &str) -> String {
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let y = yoe + era * 400 + i64::from(m <= 2);
     let t = format!("{h:02}:{mi:02}:{s:02}");
-    let body = match lang {
+    match lang {
         "en" => format!("{m}/{d}/{y}, {}:{mi:02}:{s:02} {}", if h % 12 == 0 { 12 } else { h % 12 }, if h < 12 { "AM" } else { "PM" }),
         "de" => format!("{d}.{m}.{y}, {t}"),
         "fr" => format!("{d:02}/{m:02}/{y} {t}"),
@@ -268,8 +272,7 @@ pub fn date_text(secs: u64, lang: &str) -> String {
         "nl" => format!("{d}-{m}-{y}, {t}"),
         "pl" => format!("{d}.{m:02}.{y}, {t}"),
         _ => format!("{y}-{m:02}-{d:02} {t}"),
-    };
-    format!("{body} UTC")
+    }
 }
 
 /// Formen der gezeigten Seite mit umgehängten Kennungen (state.shapes der App) und die Listen dazu
@@ -628,7 +631,7 @@ impl App {
             home_lost: self.link.home_lost(),
         };
         let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-        let date = date_text(secs, &self.tx.lang);
+        let date = local_text(secs, &self.tx.lang);
         let loaded = self.runner.job.as_ref().map(|j| Loaded { lines: &j.lines, label: &j.name });
         match sheet_data(&self.project, &st, &self.tx, loaded, &m, &date) {
             Ok(data) => {
@@ -667,7 +670,7 @@ impl App {
             }
         }
         if print {
-            let p = std::env::temp_dir().join("cnc-craft-setup-sheet.html");
+            let p = print_dir().join("cnc-craft-setup-sheet.html");
             let r = std::fs::write(&p, w.doc.as_bytes()).map_err(|e| e.to_string()).and_then(|_| open_in_browser(&p));
             if let Err(e) = r {
                 self.log(self.tx.tv("nat.sheet.browserErr", &[("e", e)]));
@@ -823,13 +826,20 @@ fn sheet_body(ui: &mut egui::Ui, tx: &Texts, d: &Value) {
     }
 }
 
+/// Ordner für Seiten zum Drucken. Unter Linux läuft der Browser oft abgeschottet (Snap, Flatpak) und sieht /tmp nicht –
+/// dort der Download-Ordner
+pub(crate) fn print_dir() -> std::path::PathBuf {
+    if cfg!(all(unix, not(target_os = "macos"))) { crate::bugwin::downloads() } else { std::env::temp_dir() }
+}
+
 /// eigene Datei im Standard-Browser öffnen (dort drucken)
 pub(crate) fn open_in_browser(p: &std::path::Path) -> Result<(), String> {
     let mut c = if cfg!(target_os = "macos") {
         std::process::Command::new("open")
     } else if cfg!(windows) {
-        let mut c = std::process::Command::new("cmd");
-        c.args(["/C", "start", ""]);
+        // nicht über `cmd /c start`: ein & im Ordnernamen wäre dort ein neuer Befehl (wie open_url in a2.rs)
+        let mut c = std::process::Command::new("rundll32");
+        c.arg("url.dll,FileProtocolHandler");
         c
     } else {
         std::process::Command::new("xdg-open")
@@ -842,14 +852,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn dates_like_the_app_but_in_utc() {
+    fn dates_like_the_app() {
         // 5. Januar 2026, 08:04:09 UTC
         let t = 1767600249;
-        assert_eq!(date_text(t, "de"), "5.1.2026, 08:04:09 UTC");
-        assert_eq!(date_text(t, "en"), "1/5/2026, 8:04:09 AM UTC");
-        assert_eq!(date_text(t, "fr"), "05/01/2026 08:04:09 UTC");
-        assert_eq!(date_text(t, "es"), "5/1/2026, 8:04:09 UTC");
-        assert_eq!(date_text(t, "pl"), "5.01.2026, 08:04:09 UTC");
+        assert_eq!(date_text(t, "de"), "5.1.2026, 08:04:09");
+        assert_eq!(date_text(t, "en"), "1/5/2026, 8:04:09 AM");
+        assert_eq!(date_text(t, "fr"), "05/01/2026 08:04:09");
+        assert_eq!(date_text(t, "es"), "5/1/2026, 8:04:09");
+        assert_eq!(date_text(t, "pl"), "5.01.2026, 08:04:09");
+        assert_eq!(local_text(t, "nl"), date_text((t as i64 + crate::chrome::local_offset(t as i64)) as u64, "nl"));
         assert_eq!(fmt_time(59.4), "59 s");
         assert_eq!(fmt_time(3700.0), "1 h 02 min");
     }

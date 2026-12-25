@@ -481,10 +481,7 @@ pub fn from_selection(shapes: &[Value], sel: &Sel, o: &Opts) -> Result<(Init, Fi
 pub fn from_members(shapes: &[Value], i: usize) -> Option<(Init, Fields)> {
     let s = shapes.get(i)?;
     let gid = s.get("groupId").and_then(|g| g.as_str()).filter(|g| !g.is_empty());
-    let members: Vec<&Value> = match gid {
-        Some(g) => shapes.iter().filter(|x| x.get("groupId").and_then(|v| v.as_str()) == Some(g)).collect(),
-        None => vec![s],
-    };
+    let members = crate::textwin::text_members(shapes, s, gid);
     let carrier = members.iter().find(|m| m.get("textPath").and_then(|t| t.get("fill")).is_some_and(|f| f.is_object()))?;
     let (tp, fill) = (&carrier["textPath"], &carrier["textPath"]["fill"]);
     // drei Merkpunkte vorher (ref) und jetzt (pts): die Bewegung dazwischen auf die Form anwenden
@@ -538,6 +535,7 @@ pub fn apply(shapes: &mut Vec<Value>, sel: &mut Sel, seed: &mut u64, init: &Init
         "fill": { "ref": px(&marks), "rings": init.rings.iter().map(px).collect::<Vec<_>>(), "auto": o.auto, "repeat": o.repeat,
                   "margin": o.margin, "spacing": o.spacing, "align": o.align },
     });
+    crate::textwin::back_in_group(shapes, &|s| init.old.contains(&s["id"]), &mut made);
     shapes.retain(|s| !init.old.contains(&s["id"]) && !(f.del && init.outline.contains(&s["id"])));
     let start = shapes.len();
     shapes.extend(made);
