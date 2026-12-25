@@ -274,11 +274,19 @@ fn groups(ps: &[Panel], t: f64) -> (Vec<Option<usize>>, usize) {
         out.push(Some(g));
     }
     // Verschluss: die Lasche am Deckel und der Stift gehen mit dem Deckel
-    let lid = ps.iter().position(|p| p.name == "chestCap" || p.name == "hingeLid").and_then(|i| out[i]);
-    for (g, _) in out.iter_mut().zip(ps).filter(|(_, p)| p.name == "lockLid" || p.name == "lockPin") {
-        *g = lid;
+    for i in 0..ps.len() {
+        if ps[i].name == "lockLid" || ps[i].name == "lockPin" {
+            out[i] = lid_of(ps, i).and_then(|k| out[k]);
+        }
     }
     (out, n)
+}
+
+/// der Deckel, zu dem Platte `i` gehört (Biegestreifen, Lasche oder Stift des Verschlusses). Zwei Klappdeckel: die erste
+/// Lasche gehört zum ersten, die zweite zum zweiten
+fn lid_of(ps: &[Panel], i: usize) -> Option<usize> {
+    let k = if ps[i].name == "lockLid" { ps[..i].iter().filter(|p| p.name == "lockLid").count() } else { 0 };
+    ps.iter().enumerate().filter(|(_, p)| p.name == "chestCap" || p.name == "hingeLid").map(|(j, _)| j).nth(k)
 }
 
 /// Flächen aller Platten; Mitte und Größe aus den nicht verschobenen Punkten (build in box3d.rs der App);
@@ -317,7 +325,9 @@ fn build(panels: &[Panel], t: f64, explode: f64, open: &[f64]) -> (Vec<Face>, V3
 
     // der Biegestreifen des Schatzkisten-Deckels dreht sich mit den Seitenteilen
     // (ebenso die Lasche des Verschlusses, auch am Klappdeckel)
-    let chest = panels.iter().find(|p| p.name == "chestCap" || p.name == "hingeLid").and_then(|p| p.at.as_ref().map(|a| motion(p, a, t, lo, hi)));
+    let lid_move = |i: usize| lid_of(panels, i).and_then(|k| panels[k].at.as_ref().map(|a| motion(&panels[k], a, t, lo, hi)));
+    // der Stift muss heraus, sobald einer der Deckel aufgeht
+    let lids_open = panels.iter().zip(&group).filter(|(p, _)| p.name == "chestCap" || p.name == "hingeLid").filter_map(|(_, g)| g.and_then(|g| open.get(g)).copied()).fold(0.0, f64::max);
     let mut faces = vec![];
     for (pi, p) in panels.iter().enumerate() {
         let t = p.t.unwrap_or(t);
@@ -325,10 +335,7 @@ fn build(panels: &[Panel], t: f64, explode: f64, open: &[f64]) -> (Vec<Face>, V3
             // gebogene Wand: nur die Fläche (ohne Biegeschnitte)
             let n = w.ring.len();
             let open = group[pi].and_then(|g| open.get(g)).copied().unwrap_or(0.0);
-            let mv = match chest {
-                Some(m) if p.name == "chestLid" && open > 0.0 => m,
-                _ => Move::Still,
-            };
+            let mv = if p.name == "chestLid" && open > 0.0 { lid_move(pi).unwrap_or(Move::Still) } else { Move::Still };
             let mut along = 0.0;
             for i in 0..w.segments() {
                 let (a, b) = (&w.ring[i], &w.ring[(i + 1) % n]);
@@ -363,10 +370,10 @@ fn build(panels: &[Panel], t: f64, explode: f64, open: &[f64]) -> (Vec<Face>, V3
         let dl = len(dir);
         let dl = if dl == 0.0 || dl.is_nan() { 1.0 } else { dl };
         let off = if explode > 0.0 && !p.still { dir.map(|v| (v / dl) * explode * size * 0.6) } else { [0.0; 3] };
-        let open = group[pi].and_then(|g| open.get(g)).copied().unwrap_or(0.0);
-        let mv = match chest {
+        let open = if p.name == "lockPin" { lids_open } else { group[pi].and_then(|g| open.get(g)).copied().unwrap_or(0.0) };
+        let mv = match p.name.as_str() {
             _ if open <= 0.0 => Move::Still,
-            Some(m) if p.name == "lockLid" => m,
+            "lockLid" => lid_move(pi).unwrap_or(Move::Still),
             _ => motion(p, at, t, lo, hi),
         };
         let w = |x: f64, y: f64, s: f64| {
@@ -1220,7 +1227,7 @@ mod tests {
     /// the closure: the ear on the lid turns with the lid, the pin comes out, the ear on the box stays
     #[test]
     fn lock_opens_with_the_lid() {
-        for kind in ["hingetop", "chest"] {
+        for kind in ["hingetop", "chest", "jewel"] {
             let o: crate::boxgen::BoxOptions = serde_json::from_value(json!({ "w": 160, "d": 120, "h": 150, "t": 3, "finger": 10, "kerf": 0, "lid": false, "inner": false, "type": kind, "lock": 6 })).unwrap();
             let raw = crate::boxgen::box_panels(&o);
             let ps: Vec<Panel> = serde_json::from_value(serde_json::to_value(&raw).unwrap()).unwrap();
@@ -1237,6 +1244,31 @@ mod tests {
             assert!(mid("lockLid", 1.0)[2] > mid("lockLid", 0.0)[2] + 60.0, "{kind}");
             let (a, b) = (mid("lockPin", 0.0), mid("lockPin", 1.0));
             assert!(b[0] < a[0] - 20.0 && (b[2] - a[2]).abs() < 1e-9, "{kind}");
+        }
+    }
+
+    /// two hinged lids: each one takes its own ear along, and the pin comes out as soon as one of them opens
+    #[test]
+    fn two_lids_open_with_their_own_ears() {
+        let o: crate::boxgen::BoxOptions = serde_json::from_value(json!({ "w": 160, "d": 150, "h": 100, "t": 3, "finger": 10, "kerf": 0, "lid": false, "inner": false, "type": "hingeduo", "lock": 6 })).unwrap();
+        let ps: Vec<Panel> = serde_json::from_value(serde_json::to_value(crate::boxgen::box_panels(&o)).unwrap()).unwrap();
+        let (g, n) = groups(&ps, 3.0);
+        assert_eq!(n, 2);
+        let all = |name: &str| (0..ps.len()).filter(|&i| ps[i].name == name).collect::<Vec<_>>();
+        let (lids, ears, pin) = (all("hingeLid"), all("lockLid"), all("lockPin")[0]);
+        assert_eq!([g[ears[0]], g[ears[1]]], [g[lids[0]], g[lids[1]]]);
+        let mid = |i: usize, open: &[f64]| {
+            let (f, ..) = build(&ps, 3.0, 0.0, open);
+            let v: Vec<V3> = f.iter().filter(|f| f.panel == i).flat_map(|f| f.pts[0].clone()).collect();
+            [0, 1, 2].map(|k| v.iter().map(|q| q[k]).sum::<f64>() / v.len() as f64)
+        };
+        for k in 0..2 {
+            let open = [[1.0, 0.0], [0.0, 1.0]][k];
+            // the ear stays the same distance from the middle of its lid, the other pair does not move
+            let gap = |o: &[f64]| len(sub(mid(ears[k], o), mid(lids[k], o)));
+            assert!((gap(&open) - gap(&[0.0, 0.0])).abs() < 1e-6 && len(sub(mid(ears[k], &open), mid(ears[k], &[0.0, 0.0]))) > 30.0);
+            assert_eq!((mid(ears[1 - k], &open), mid(lids[1 - k], &open)), (mid(ears[1 - k], &[0.0, 0.0]), mid(lids[1 - k], &[0.0, 0.0])));
+            assert!(mid(pin, &open)[0] < mid(pin, &[0.0, 0.0])[0] - 20.0);
         }
     }
 
