@@ -340,6 +340,9 @@ pub struct Wrap {
     /// quer gebogen (Deckel der Schatzkiste): `loop` ist ein offener Weg in (y, z), gestreckt entlang x von z0 bis z1
     #[serde(rename = "alongX", skip_serializing_if = "std::ops::Not::not")]
     pub along_x: bool,
+    /// Wand mit Lochmuster: so weit hinter dem Anfang von `loop` beginnt der Streifen (x = 0) – für die 3D-Ansicht
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub seam: Option<f64>,
 }
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct Panel {
@@ -567,13 +570,13 @@ pub fn box_panels(o: &BoxOptions) -> Vec<Panel> {
 
 /// wohin ein Lochmuster darf: (Deckel, Wände). Deckel mit Innenplatte bekommen es durch beide Platten; bei Regal,
 /// Schrank und Baukasten heißt „Deckel“ oben (das obere Brett oder der Deckel des Aufsatzes) und „kurze Wände“ die Seiten;
-/// bei der Schublade ist der Deckel die Blende. Nicht bei Wänden mit Innenleisten (Schiebedeckel), beim Biege-Becher
-/// (die Wand ist das Biegeband), bei der Spardose (Münzen fielen heraus) und bei der Buch-Kiste
+/// bei der Schublade ist der Deckel die Blende, beim Geldhalter die Vorderseite, beim Buch der obere Buchdeckel. Nicht bei
+/// Wänden mit Innenleisten (Schiebedeckel)
 pub fn pattern_spots(ty: &str) -> (bool, bool) {
     match ty {
         "closed" | "hingetop" | "hingeduo" | "jewel" | "coin" | "lidbox" | "traylid" | "pulltop" | "tissue" | "lantern" | "hex" | "kit" | "kitflat" | "shelf" | "cabinet" | "chest" | "case" => (true, true),
-        "slide" | "flex" | "drawer" => (true, false),
-        "open" | "handle" | "planter" | "scoop" | "tray" | "bird" | "dice" | "file" | "bin" | "caddy" | "steps" | "feeder" => (false, true),
+        "slide" | "flex" | "drawer" | "money" | "slidebook" => (true, false),
+        "flexcup" | "open" | "handle" | "planter" | "scoop" | "tray" | "bird" | "dice" | "file" | "bin" | "caddy" | "steps" | "feeder" => (false, true),
         _ => (false, false),
     }
 }
@@ -622,6 +625,10 @@ fn add_pattern(ps: &mut [Panel], o: &BoxOptions) {
     let top_box = ps.iter().any(|p| matches!(p.name.as_str(), "hingeLid" | "lidOuter" | "front"));
     let top_z = ps.iter().filter(|p| p.name == "shelfEnd").filter_map(|p| p.at.map(|a| a.o[2])).fold(f64::MIN, f64::max);
     let mut hex_k = 0;
+    // Scheibe des Sichtfensters im Klapp- oder Schiebedeckel: was sie verdeckt, bekommt keine Löcher
+    let pane: Vec<Vec<V3>> = ps.iter().filter(|p| p.name == "windowPane").filter_map(|p| p.at.map(|a| p.pts.iter().map(|q| [0, 1, 2].map(|k| a.o[k] + a.u[k] * q.x + a.v[k] * q.y)).collect())).collect();
+    // Buch: der obere der beiden Buchdeckel
+    let book_z = ps.iter().filter(|p| p.name == "bookCover").filter_map(|p| p.at.map(|a| a.o[2])).fold(f64::MIN, f64::max);
     // Löcher im äußeren Deckel (Welt-Koordinaten), die auch durch die Innenplatte gehen
     let mut lid_world: Vec<Vec<V3>> = vec![];
     let ps_inner: Option<(Place, Vec<Pt2>)> = ps.iter().find(|p| p.name == "lidInner").and_then(|p| p.at.map(|a| (a, p.pts.clone())));
@@ -645,7 +652,8 @@ fn add_pattern(ps: &mut [Panel], o: &BoxOptions) {
         }
         let is_lid = lid
             && match n {
-                "top" | "hingeLid" | "slideLid" | "lidOuter" | "blende" | "chestCap" | "caseLid" => true,
+                "top" | "hingeLid" | "slideLid" | "lidOuter" | "blende" | "chestCap" | "caseLid" | "moneyFront" => true,
+                "bookCover" => pn.at.is_some_and(|a| a.o[2] >= book_z - 1e-6),
                 "shelfEnd" => cab && !top_box && pn.at.is_some_and(|a| a.o[2] >= top_z - 1e-6),
                 _ => false,
             };
@@ -655,11 +663,16 @@ fn add_pattern(ps: &mut [Panel], o: &BoxOptions) {
         };
         let is_wall = walls
             && match on {
-                "all" => matches!(n, "front" | "back" | "left" | "right" | "hexWall") || (cab && matches!(n, "shelfBack" | "kitDoor")),
-                "ends" => ends.contains(&n) || every_other,
+                "all" => matches!(n, "front" | "back" | "left" | "right" | "hexWall" | "flexWall") || (cab && matches!(n, "shelfBack" | "kitDoor")),
+                "ends" => ends.contains(&n) || every_other || n == "flexWall",
                 _ => false,
             };
         if !is_lid && !is_wall {
+            continue;
+        }
+        // Runder Becher: die Wand ist ein Streifen, das Muster kommt nur in seine geraden Stücke
+        if n == "flexWall" {
+            flex_pattern(pn, o, on == "all", |part, big| crate::boxpattern::fill(part, o.t, size, web, &shapes, centre_of(&centre, mid && big), false, None));
             continue;
         }
         // Laterne: das Muster ersetzt das Bogenfenster der Wand
@@ -679,7 +692,12 @@ fn add_pattern(ps: &mut [Panel], o: &BoxOptions) {
         if is_lid && has_window && keep.is_some() {
             continue;
         }
-        let probe = (!cheeks.is_empty()).then(|| behind_cheeks(pn, &cheeks, o.t));
+        let probe = match n {
+            "hingeLid" | "slideLid" if !pane.is_empty() => Some(behind_cheeks(pn, &pane, o.t)),
+            "moneyFront" => Some(money_field(pn, o.t)),
+            "bookCover" => Some(book_field(pn, o)),
+            _ => (!cheeks.is_empty()).then(|| behind_cheeks(pn, &cheeks, o.t)),
+        };
         let mut holes = crate::boxpattern::fill(probe.as_ref().unwrap_or(pn), o.t, size, web, &sh, big, flip, keep);
         // Seitenteil des runden Deckels: der gebogene Streifen ist rundherum aufgeleimt, die Löcher halten Abstand zum Rand
         if n == "chestCap" {
@@ -688,6 +706,10 @@ fn add_pattern(ps: &mut [Panel], o: &BoxOptions) {
         // schräg geschnittene Seiten: kein Loch reicht über die Schräge
         if matches!(ty.as_str(), "file" | "bin" | "caddy" | "steps" | "feeder") && matches!(n, "left" | "right") {
             holes.retain(|h| clear_inside(&pn.pts, h, web));
+        }
+        // Geldhalter: das Muster ersetzt das ovale Fenster (passt keine Form, bleibt das Oval)
+        if n == "moneyFront" && !holes.is_empty() {
+            pn.holes = None;
         }
         // Deckel aus zwei Platten: nur Löcher, die auch ganz in der Innenplatte liegen, und die dort auch hinein
         if n == "lidOuter" {
@@ -712,6 +734,57 @@ fn add_pattern(ps: &mut [Panel], o: &BoxOptions) {
             pn.holes.get_or_insert_with(Vec::new).extend(hs);
         }
     }
+}
+
+/// das große Motiv, wenn es gewählt ist und eins da ist
+fn centre_of(c: &[[f64; 2]], on: bool) -> Option<&[[f64; 2]]> {
+    (on && c.len() >= 3).then_some(c)
+}
+
+/// Geldhalter: die Vorderseite ohne ihr Oval; der Rand über dem Rahmen bleibt frei (dort wird geleimt), die Mulde oben auch
+fn money_field(pn: &Panel, t: f64) -> Panel {
+    let (m, w, h) = (money_rim(t), pn.w, pn.h);
+    let mut holes = vec![rect(0.0, 0.0, m, h), rect(w - m, 0.0, w, h), rect(0.0, 0.0, w, m)];
+    // die Griffmulde oben
+    let n = pn.pts.iter().filter(|q| q.y > 0.0 && q.y < h).fold([w, h, 0.0], |b, q| [mn(b[0], q.x), mn(b[1], q.y), mx(b[2], q.x)]);
+    if n[2] > n[0] {
+        holes.push(rect(n[0], n[1], n[2], h));
+    }
+    Panel { holes: Some(holes), ..pn.clone() }
+}
+
+/// Buch: nur über dem Brett darunter, nicht im überstehenden Rand (vorne und an den Seiten)
+fn book_field(pn: &Panel, o: &BoxOptions) -> Panel {
+    let (ov, w, h) = (book_over(o), pn.w, pn.h);
+    Panel { holes: Some(vec![rect(0.0, 0.0, ov, h), rect(w - ov, 0.0, w, h), rect(0.0, 0.0, w, ov)]), ..pn.clone() }
+}
+
+/// Lochmuster in der gebogenen Wand des Bechers: `fill(Stück, großes Motiv?)` bekommt jedes gerade Stück als eigene Platte,
+/// so bleiben Biegeschnitte, Zinken und die Naht frei. Ohne `all` nur die beiden kurzen Seiten
+fn flex_pattern(pn: &mut Panel, o: &BoxOptions, all: bool, fill: impl Fn(&Panel, bool) -> Vec<Vec<Pt2>>) {
+    let fs = flex_strip(o);
+    let kd = flex_knob(fs.t);
+    let mut s0 = 0.0;
+    let mut out = vec![];
+    for (i, sec) in fs.secs.iter().enumerate() {
+        let (a, b) = (if i == 0 { kd } else { s0 }, s0 + sec.l);
+        s0 = b;
+        // Seite: 0 vorne, 1 rechts, 2 hinten, 3 links; kurz ist, was nicht zur längeren Seite gehört (dort sitzt die Naht)
+        let side = (fs.seam_side + i / 2) % 4;
+        if sec.bend || b <= a || !(all || side % 2 != fs.seam_side % 2) {
+            continue;
+        }
+        // die Seite mit der Naht besteht aus zwei halben Stücken: dort kein großes Motiv
+        let part = panel("part", b - a, pn.h, rect(0.0, 0.0, b - a, pn.h));
+        out.extend(fill(&part, side != fs.seam_side).into_iter().map(|h| h.into_iter().map(|q| p(q.x + a, q.y)).collect::<Vec<_>>()));
+    }
+    if out.is_empty() {
+        return;
+    }
+    if let Some(w) = pn.wrap.as_mut() {
+        w.seam = Some((0..fs.seam_side).map(|k| fs.straight[k] + fs.arc).sum::<f64>() + fs.sp);
+    }
+    pn.holes.get_or_insert_with(Vec::new).extend(out);
 }
 
 /// die Platte mit den Umrissen der Laschen, die außen dicht an ihr liegen, als Hindernisse für das Lochmuster
@@ -926,7 +999,7 @@ pub(crate) fn raw_panels(o: &BoxOptions) -> Vec<Panel> {
         panels.push(bt("top"));
     }
     let slide_ = ty == "slide";
-    let c = 0.3;
+    let c = SLIDE_AIR;
     let swing = ty == "hingetop" || ty == "jewel";
     // Sichtlagerkasten: vorne niedrig zum Hineingreifen, hinten hoch, die Seiten schräg geschnitten
     let bin = ty == "bin";
@@ -1337,10 +1410,13 @@ pub(crate) fn raw_panels(o: &BoxOptions) -> Vec<Panel> {
     panels
 }
 
-/// Kisten, die ein Sichtfenster im Deckel bekommen können (beim Baukasten der Aufsatz mit Stülpdeckel)
-pub const WINDOW_KINDS: [&str; 4] = ["closed", "lidbox", "traylid", "pulltop"];
+/// Luft um den Schiebedeckel
+const SLIDE_AIR: f64 = 0.3;
 
-/// Sichtfenster: Öffnung x0 … x1, y0 … y1 im Deckel (vorne ist y = 0), Eckenradius und wie weit die Scheibe unter den Rand reicht
+/// Kisten, die ein Sichtfenster im Deckel bekommen können (beim Baukasten der Aufsatz mit so einem Deckel)
+pub const WINDOW_KINDS: [&str; 7] = ["closed", "lidbox", "traylid", "pulltop", "hingetop", "jewel", "slide"];
+
+/// Sichtfenster: Öffnung x0 … x1, y0 … y1 im Deckel (vorne ist y = 0), Eckenradius und wie weit die Scheibe den Rand überdeckt
 struct Win {
     x0: f64,
     y0: f64,
@@ -1350,17 +1426,36 @@ struct Win {
     lip: f64,
 }
 
-/// Maße des Sichtfensters in einem Deckel W × D, wenn es passt
-fn window_plan(o: &BoxOptions, ty: &str, w: f64, d: f64, t: f64) -> Option<Win> {
+/// Maße des Sichtfensters in einem Deckel W × D, wenn es passt. `used`: so weit reichen vorne schon Löcher in den Deckel
+/// (Griffschlitz des Schiebedeckels, Zapfen des Verschlusses); Fenster und Scheibe bleiben dahinter
+fn window_plan(o: &BoxOptions, ty: &str, w: f64, d: f64, t: f64, used: f64) -> Option<Win> {
     let rim = o.window.filter(|v| v.is_finite() && *v > 0.0)?;
     if !WINDOW_KINDS.contains(&ty) {
         return None;
     }
     let keep = o.window_text.filter(|v| v.is_finite() && *v > 0.0).unwrap_or(0.0);
-    // Die Scheibe reicht bis 4 mm unter den Rand. Beim festen Deckel bleibt 1 mm Luft zur Wand, bei zwei Deckelplatten
-    // von der Innenplatte ringsum mindestens 3 mm
-    let lip = mn(4.0, rim - t - if ty == "closed" { 1.0 } else { 3.4 });
-    let (x0, y0, x1, y1) = (rim, rim + keep, w - rim, d - rim);
+    let ([x0, y0, x1, y1], lip) = match ty {
+        "hingetop" | "jewel" => {
+            // Klappdeckel: die Scheibe klebt unten. 1 mm Luft zu Front und Seiten; beim Aufklappen schwenkt ihre
+            // Vorderkante erst ein wenig nach vorne. Hinten endet sie vor der Achse, dahinter geht der Deckel in die Kiste
+            let (a, _, gap, wd) = hinge_axis(t);
+            let ye = d - a;
+            let swing = hypot2(ye - t, 1.5 * t) - (ye - t);
+            let lip = mn(4.0, mn(rim + gap - 1.0, rim - t - 1.0 - swing));
+            let front = if used > 0.0 { mx(rim, used + mx(5.0, t + 1.0)) } else { rim };
+            ([t + gap + rim, front + keep, w - t - gap - rim, mn(d - rim, ye - wd / 2.0 - 1.0 - lip)], lip)
+        }
+        "slide" => {
+            // Schiebedeckel: unten liefe die Scheibe gegen die Front, deshalb klebt sie oben zwischen den Führungsleisten
+            // (1 mm Luft). Der Rand zählt ab der Leiste; vorne bleibt der Griffschlitz frei
+            let (side, back) = (t - SLIDE_AIR, d - t + SLIDE_AIR);
+            let lip = mn(4.0, rim - 1.0);
+            ([side + rim, mx(rim, used + 3.0 + lip) + keep, w - side - rim, back - rim], lip)
+        }
+        // Die Scheibe reicht bis 4 mm unter den Rand. Beim festen Deckel bleibt 1 mm Luft zur Wand, bei zwei Deckelplatten
+        // von der Innenplatte ringsum mindestens 3 mm
+        _ => ([rim, rim + keep, w - rim, d - rim], mn(4.0, rim - t - if ty == "closed" { 1.0 } else { 3.4 })),
+    };
     if lip < 2.0 || x1 - x0 < 10.0 || y1 - y0 < 10.0 {
         return None;
     }
@@ -1369,18 +1464,24 @@ fn window_plan(o: &BoxOptions, ty: &str, w: f64, d: f64, t: f64) -> Option<Win> 
     Some(Win { x0, y0, x1, y1, r, lip })
 }
 
-/// Sichtfenster: Loch im Deckel, darunter die Scheibe – beim festen Deckel von unten angeklebt, bei zwei Deckelplatten
-/// in einer Aussparung der Innenplatte (0,2 mm Luft ringsum)
+/// Sichtfenster: Loch im Deckel, darunter die Scheibe – beim festen Deckel und beim Klappdeckel von unten angeklebt, beim
+/// Schiebedeckel von oben, bei zwei Deckelplatten in einer Aussparung der Innenplatte (0,2 mm Luft ringsum)
 fn add_window(panels: &mut Vec<Panel>, o: &BoxOptions, ty: &str, t: f64) {
-    let lid = if ty == "closed" { "top" } else { "lidOuter" };
+    let lid = match ty {
+        "closed" => "top",
+        "hingetop" | "jewel" => "hingeLid",
+        "slide" => "slideLid",
+        _ => "lidOuter",
+    };
     let Some(li) = panels.iter().position(|p| p.name == lid) else { return };
     let (lw, ld) = (panels[li].w, panels[li].h);
     let Some(at) = panels[li].at else { return };
-    let Some(wn) = window_plan(o, ty, lw, ld, t) else { return };
+    let used = if matches!(lid, "hingeLid" | "slideLid") { panels[li].holes.iter().flatten().flatten().fold(0.0, |m, q| mx(m, q.y)) } else { 0.0 };
+    let Some(wn) = window_plan(o, ty, lw, ld, t, used) else { return };
     panels[li].holes.get_or_insert_with(Vec::new).push(round_rect(wn.x0, wn.y0, wn.x1, wn.y1, wn.r, None));
     let (px0, py0, px1, py1) = (wn.x0 - wn.lip, wn.y0 - wn.lip, wn.x1 + wn.lip, wn.y1 + wn.lip);
     let pr = wn.r + wn.lip;
-    if ty != "closed" {
+    if lid == "lidOuter" {
         let c = 0.2;
         let Some(inner) = panels.iter_mut().find(|p| p.name == "lidInner") else { return };
         let Some(ia) = inner.at else { return };
@@ -1388,7 +1489,7 @@ fn add_window(panels: &mut Vec<Panel>, o: &BoxOptions, ty: &str, t: f64) {
         inner.holes.get_or_insert_with(Vec::new).push(round_rect(px0 - c - dx, py0 - c - dy, px1 + c - dx, py1 + c - dy, pr + c, None));
     }
     let (pw, pd) = (px1 - px0, py1 - py0);
-    panels.push(Panel { at: Some(flat(at.o[0] + px0, at.o[1] + py0, at.o[2] - t)), ..panel("windowPane", pw, pd, round_rect(0.0, 0.0, pw, pd, pr, None)) });
+    panels.push(Panel { at: Some(flat(at.o[0] + px0, at.o[1] + py0, at.o[2] + if ty == "slide" { t } else { -t })), ..panel("windowPane", pw, pd, round_rect(0.0, 0.0, pw, pd, pr, None)) });
 }
 
 /// Bügelgriff, liegend gezeichnet: unten zwei Zapfen (y 0 … t), darüber die Beine (Breite `leg`) und der Steg (Höhe
@@ -1808,7 +1909,7 @@ fn free_height(o: &BoxOptions, ty: &str, w: f64, d: f64, h: f64, t: f64) -> Opti
     // gestapelt: der Rahmen der Kiste darüber reicht 2 t tief herein
     let room = if stack_rim(o, ty) { room - 2.0 * t - 0.5 } else { room };
     // fester Deckel mit Sichtfenster: die Scheibe hängt eine Brettstärke tief unter dem Deckel
-    Some(if ty == "closed" && window_plan(o, ty, w, d, t).is_some() { room - t } else { room })
+    Some(if ty == "closed" && window_plan(o, ty, w, d, t, 0.0).is_some() { room - t } else { room })
 }
 
 /// die Kiste, in der Einsatz und Tablett stehen: bei der Schatzkiste ihr Unterteil, beim Baukasten der Aufsatz (None:
@@ -2591,7 +2692,7 @@ fn chest_panels(o: &BoxOptions) -> Vec<Panel> {
     strip.push(p(0.0, w));
     let m = mn(t, rim - 2.0 * r);
     let lines = flex_cuts(rim - m, arc + 2.0 * m, 0.0, w, t);
-    panels.push(Panel { lines: Some(lines), wrap: Some(Wrap { lp: mid, z0: 0.0, z1: w, along_x: true }), ..panel("chestLid", len, w, strip) });
+    panels.push(Panel { lines: Some(lines), wrap: Some(Wrap { lp: mid, z0: 0.0, z1: w, along_x: true, seam: None }), ..panel("chestLid", len, w, strip) });
     // Verschluss: die Lasche am Deckel steckt vorne im geraden Stück des Streifens (die an der Kiste hat raw_panels gesetzt)
     if let Some(l) = lock_plan(o) {
         let x = w / 2.0 + LOCK_AIR;
@@ -3401,9 +3502,14 @@ fn money_panels(o: &BoxOptions) -> Vec<Panel> {
     ]
 }
 
+/// so weit stehen die Buchdeckel vorne und an den Seiten über
+fn book_over(o: &BoxOptions) -> f64 {
+    mx(1.0, o.overhang.unwrap_or(3.0))
+}
+
 fn book_panels(o: &BoxOptions) -> Vec<Panel> {
     let t = mx(0.1, o.t);
-    let ov = mx(1.0, o.overhang.unwrap_or(3.0));
+    let ov = book_over(o);
     let (w, d, h) = outer_size(&BoxOptions { kind: Some("cabinet".into()), ..o.clone() });
     let (cw, cd) = (w + 2.0 * ov, d + ov);
     let mut out = cabinet_panels(&BoxOptions { shelves: Some(0.0), kind: Some("cabinet".into()), ..o.clone() });
@@ -3503,28 +3609,39 @@ pub fn flex_cuts(from: f64, span: f64, y0: f64, h: f64, t: f64) -> Vec<Vec<Pt2>>
     lines
 }
 
-fn flex_panels(o: &BoxOptions) -> Vec<Panel> {
+/// Abschnitt der gebogenen Wand: gerades Stück oder Bogen (`bend`), mit den Zinken-Lücken
+struct Sec {
+    l: f64,
+    bend: bool,
+    tabs: Vec<[f64; 2]>,
+}
+/// Wandstreifen der gebogenen Kisten: er beginnt in der Mitte einer langen Seite (Naht) und läuft links herum
+struct FlexStrip {
+    t: f64,
+    w: f64,
+    d: f64,
+    h: f64,
+    /// Eckenradius außen
+    r: f64,
+    /// gerade Strecken: vorne, rechts, hinten, links
+    straight: [f64; 4],
+    /// Länge eines Bogens
+    arc: f64,
+    seam_side: usize,
+    /// Stelle der Naht auf ihrer Seite
+    sp: f64,
+    secs: Vec<Sec>,
+}
+fn flex_strip(o: &BoxOptions) -> FlexStrip {
     let t = mx(0.1, o.t);
     let f = mx(t, o.finger);
-    let c = 0.2;
     let (w, d, h) = outer_size(&BoxOptions { kind: Some("flex".into()), ..o.clone() });
     let r = mx(t + 1.0, mn(mn(o.radius.unwrap_or(15.0), w / 2.0), d / 2.0));
     let (lw, ld) = (w - 2.0 * r, d - 2.0 * r);
     let arc = (PI / 2.0) * (r - t / 2.0);
-    let rw = mx(6.0, 2.0 * t + 2.0);
-    let mut panels = vec![];
-    let plate = || round_rect(t, t, w - t, d - t, r - t, Some(Bump { t, finger: f, d: t }));
-    panels.push(Panel { at: Some(flat(0.0, 0.0, 0.0)), ..panel("bottom", w, d, plate()) });
-    let hole = round_rect(t + rw, t + rw, w - t - rw, d - t - rw, mx(0.5, r - t - rw), None);
-    panels.push(Panel { holes: Some(vec![hole]), at: Some(flat(0.0, 0.0, h - t)), ..panel("flexRing", w, d, plate()) });
     let straight = [lw, ld, lw, ld];
     let seam_side = if lw >= ld { 2 } else { 3 };
     let order = [seam_side, (seam_side + 1) % 4, (seam_side + 2) % 4, (seam_side + 3) % 4, seam_side];
-    struct Sec {
-        l: f64,
-        bend: bool,
-        tabs: Vec<[f64; 2]>,
-    }
     let mut secs: Vec<Sec> = vec![];
     let ls = straight[seam_side];
     let tabs_s = tabs_on(ls, t, f);
@@ -3550,6 +3667,22 @@ fn flex_panels(o: &BoxOptions) -> Vec<Panel> {
             secs.push(Sec { l: arc, bend: true, tabs: vec![] });
         }
     }
+    FlexStrip { t, w, d, h, r, straight, arc, seam_side, sp, secs }
+}
+/// so weit greifen die Puzzle-Zapfen der Naht ineinander
+fn flex_knob(t: f64) -> f64 {
+    mx(4.0, 2.0 * t)
+}
+fn flex_panels(o: &BoxOptions) -> Vec<Panel> {
+    let f = mx(mx(0.1, o.t), o.finger);
+    let c = 0.2;
+    let FlexStrip { t, w, d, h, r, secs, .. } = flex_strip(o);
+    let rw = mx(6.0, 2.0 * t + 2.0);
+    let mut panels = vec![];
+    let plate = || round_rect(t, t, w - t, d - t, r - t, Some(Bump { t, finger: f, d: t }));
+    panels.push(Panel { at: Some(flat(0.0, 0.0, 0.0)), ..panel("bottom", w, d, plate()) });
+    let hole = round_rect(t + rw, t + rw, w - t - rw, d - t - rw, mx(0.5, r - t - rw), None);
+    panels.push(Panel { holes: Some(vec![hole]), at: Some(flat(0.0, 0.0, h - t)), ..panel("flexRing", w, d, plate()) });
     let len = secs.iter().fold(0.0, |n, q| n + q.l);
     let mut lines: Vec<Vec<Pt2>> = vec![];
     let mut notches: Vec<[f64; 2]> = vec![];
@@ -3565,7 +3698,7 @@ fn flex_panels(o: &BoxOptions) -> Vec<Panel> {
         }
         s0 += sec.l;
     }
-    let kd = mx(4.0, 2.0 * t);
+    let kd = flex_knob(t);
     let (hw, nw) = (kd * 1.3, kd * 0.75);
     let free = h - 2.0 * t - 4.0;
     let n_k = mx(1.0, mn(4.0, (free / (2.6 * hw)).floor())) as usize;
@@ -3591,7 +3724,7 @@ fn flex_panels(o: &BoxOptions) -> Vec<Panel> {
         let (q, nq) = (pts[i], pts[(i + 1) % n]);
         hypot2(q.x - nq.x, q.y - nq.y) > 1e-6
     }).map(|i| pts[i]).collect();
-    panels.push(Panel { lines: Some(lines), wrap: Some(Wrap { lp: round_rect(t / 2.0, t / 2.0, w - t / 2.0, d - t / 2.0, r - t / 2.0, None), z0: 0.0, z1: h, along_x: false }), ..panel("flexWall", len + kd, h, clean) });
+    panels.push(Panel { lines: Some(lines), wrap: Some(Wrap { lp: round_rect(t / 2.0, t / 2.0, w - t / 2.0, d - t / 2.0, r - t / 2.0, None), z0: 0.0, z1: h, along_x: false, seam: None }), ..panel("flexWall", len + kd, h, clean) });
     if o.kind.as_deref() != Some("flexcup") {
         panels.push(Panel { at: Some(flat(0.0, 0.0, h)), ..panel("lidOuter", w, d, round_rect(0.0, 0.0, w, d, r, None)) });
         let iw = w - 2.0 * (t + rw) - 2.0 * c;
@@ -6775,16 +6908,15 @@ pub(crate) mod tests {
         // an engraving in front: the window moves back
         let ps = raw_panels(&o(serde_json::json!({ "type": "lidbox", "windowText": 16 })));
         assert!(near(bb(&find(&ps, "lidOuter").holes.unwrap()[0]), [15.0, 31.0, 185.0, 135.0]));
-        // no window: rim too narrow for the pane, lids that swing or slide, no lid, no rim
+        // no window: rim too narrow for the pane, two lids, no lid, no rim
         let has = |v: serde_json::Value| raw_panels(&o(v)).iter().any(|p| p.name == "windowPane");
         assert!(!has(serde_json::json!({ "type": "lidbox", "window": 8 })));
-        assert!(!has(serde_json::json!({ "type": "hingetop" })));
-        assert!(!has(serde_json::json!({ "type": "slide" })));
+        assert!(!has(serde_json::json!({ "type": "hingeduo" })));
         assert!(!has(serde_json::json!({ "type": "open" })));
         assert!(!has(serde_json::json!({ "type": "closed", "lid": true, "window": null })));
-        // a kit takes it in its top box with the lift-off lid
+        // a kit takes it in its top box with one lid
         let kit = |top: &str| has(serde_json::json!({ "type": "kit", "h": 240, "rows": 2, "cols": 1, "cells": "dd", "top": top, "toph": 60 }));
-        assert!(kit("lift") && !kit("hinge"));
+        assert!(kit("lift") && kit("hinge") && kit("slide") && !kit("duo") && !kit("open"));
         // an insert under a fixed lid stays clear of the pane
         let ins = |w: Option<f64>| raw_panels(&BoxOptions { window: w, ins_cols: Some(2.0), ..o(serde_json::json!({ "type": "closed", "lid": true })) }).iter().filter(|p| p.name.starts_with("ins")).map(|p| p.h).fold(0.0, f64::max);
         assert!(ins(None) > 0.0 && (ins(None) - ins(Some(15.0)) - 3.0).abs() < 1e-9);
@@ -6801,6 +6933,131 @@ pub(crate) mod tests {
         }
         let ps = box_panels(&BoxOptions { window_text: Some(16.0), pattern_keep: Some(("lidOuter".into(), 16.0)), ..pat.clone() });
         assert_eq!(find(&ps, "lidOuter").holes.unwrap().len(), 1);
+    }
+
+    /// window in a hinged lid: the pane hangs under it, clear of the front, the sides and the hinge, also while the lid swings;
+    /// in a sliding lid it lies on top between the guide strips, behind the grip slot
+    #[test]
+    fn window_in_a_hinged_and_a_sliding_lid() {
+        let bb = |h: &[Pt2]| h.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, q| [b[0].min(q.x), b[1].min(q.y), b[2].max(q.x), b[3].max(q.y)]);
+        let build = |v: serde_json::Value| -> (Vec<Panel>, f64) {
+            let mut b = serde_json::json!({ "w": 200, "d": 150, "h": 80, "inner": false, "t": 3, "finger": 9, "lid": false, "kerf": 0, "window": 15 });
+            b.as_object_mut().unwrap().extend(v.as_object().unwrap().clone());
+            let o: BoxOptions = serde_json::from_value(b).unwrap();
+            (raw_panels(&o), o.t)
+        };
+        let mut tried = 0;
+        for (ty, lid) in [("hingetop", "hingeLid"), ("jewel", "hingeLid"), ("slide", "slideLid")] {
+            for more in [serde_json::json!({}), serde_json::json!({ "t": 6, "window": 12 }), serde_json::json!({ "window": 30, "windowText": 16, "lock": 6, "insCols": 3, "sideGrip": "hole" }), serde_json::json!({ "t": 4, "window": 9, "lock": 8, "lift": { "size": "full", "h": 25 } })] {
+                let mut v = more.clone();
+                v["type"] = serde_json::json!(ty);
+                let (ps, t) = build(v);
+                let tag = format!("{ty} {more}");
+                let l = ps.iter().find(|p| p.name == lid).unwrap();
+                let pane = ps.iter().find(|p| p.name == "windowPane").unwrap_or_else(|| panic!("{tag}"));
+                let (la, pa) = (l.at.unwrap(), pane.at.unwrap());
+                assert_eq!(pa.o[2], la.o[2] + if ty == "slide" { t } else { -t }, "{tag}");
+                // it covers the window by 2 mm or more and no other hole of the lid
+                let (dx, dy) = (pa.o[0] - la.o[0], pa.o[1] - la.o[1]);
+                let c = [dx, dy, dx + pane.w, dy + pane.h];
+                let holes = l.holes.as_ref().unwrap();
+                let w = bb(holes.last().unwrap());
+                assert!((w[0] - c[0]).min(w[1] - c[1]).min(c[2] - w[2]).min(c[3] - w[3]) >= 2.0 - 1e-9, "{tag} {w:?} {c:?}");
+                assert!(holes[..holes.len() - 1].iter().map(|h| bb(h)).all(|h| c[1] - h[3] >= 1.0), "{tag}");
+                assert!((ty == "slide" || more.get("lock").is_some()) == (holes.len() > 1), "{tag}: slot in front of it");
+                // nothing in its way, closed and while it moves
+                let still: Vec<Panel> = ps.iter().filter(|p| !matches!(p.name.as_str(), "hingeLid" | "slideLid" | "lockLid" | "lockPin" | "windowPane")).cloned().collect();
+                let ears: Vec<f64> = l.pts.iter().filter(|q| q.x > l.w - 1e-6).map(|q| q.y).collect();
+                let (ye, za) = (la.o[1] + ears.iter().sum::<f64>() / ears.len() as f64, la.o[2] + t / 2.0);
+                for k in 0..=20 {
+                    let s = k as f64 / 20.0;
+                    for x in [0.0, pane.w * 0.3, pane.w / 2.0, pane.w] {
+                        for y in [0.0, pane.h / 2.0, pane.h] {
+                            for z in [0.001, t - 0.001] {
+                                let q = [pa.o[0] + x, pa.o[1] + y, pa.o[2] + z];
+                                let q = if ty == "slide" {
+                                    [q[0], q[1] - 160.0 * s, q[2]]
+                                } else {
+                                    let (y, z, (sn, co)) = (q[1] - ye, q[2] - za, (1.85 * s).sin_cos());
+                                    [q[0], ye + y * co + z * sn, za - y * sn + z * co]
+                                };
+                                let hit = owners_at(&still, q, t);
+                                assert!(hit.is_empty(), "{tag}: {} at {s}", still[hit[0]].name);
+                                tried += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(tried > 5000, "{tried}");
+        // a box too small for it stays without
+        assert!(build(serde_json::json!({ "type": "hingetop", "w": 60, "d": 45, "window": 25 })).0.iter().all(|p| p.name != "windowPane"));
+    }
+
+    /// cup: holes only in the straight pieces of the wall, off the bends, the tabs and the seam; money holder: in place of the
+    /// oval, off the frame; book: in the upper cover, above the board beneath
+    #[test]
+    fn pattern_in_cup_money_holder_and_book() {
+        let bb = |h: &[Pt2]| h.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, q| [b[0].min(q.x), b[1].min(q.y), b[2].max(q.x), b[3].max(q.y)]);
+        let o = |kind: &str, on: &str| BoxOptions { w: 160.0, d: 110.0, h: 100.0, t: 3.0, finger: 10.0, radius: Some(20.0), overhang: Some(12.0), kind: Some(kind.into()), pattern: Some("circles".into()), pattern_on: Some(on.into()), pattern_size: Some(10.0), pattern_web: Some(3.0), ..Default::default() };
+        let get = |ps: &[Panel], n: &str| ps.iter().rfind(|p| p.name == n).cloned().unwrap();
+        // --- cup: the strip starts in the middle of the back, then left (seen from above it runs round to the left)
+        let (all, ends) = (box_panels(&o("flexcup", "all")), box_panels(&o("flexcup", "ends")));
+        let plain = box_panels(&BoxOptions { pattern: None, ..o("flexcup", "all") });
+        let wall = get(&all, "flexWall");
+        assert!(plain.iter().zip(&all).all(|(a, b)| (a.holes == b.holes) == (a.name != "flexWall")) && get(&plain, "flexWall").wrap.unwrap().seam.is_none());
+        let holes: Vec<[f64; 4]> = wall.holes.iter().flatten().map(|h| bb(h)).collect();
+        let short: Vec<[f64; 4]> = get(&ends, "flexWall").holes.iter().flatten().map(|h| bb(h)).collect();
+        assert!(holes.len() > short.len() && short.len() > 20 && short.iter().all(|s| holes.contains(s)), "{} {}", holes.len(), short.len());
+        for h in &holes {
+            assert!(h[1] >= 9.0 - 1e-6 && h[3] <= 91.0 + 1e-6, "off the tabs");
+            assert!(h[0] >= 6.0 + 9.0 - 1e-6 && h[2] <= wall.w - 6.0 - 9.0 + 1e-6, "off the seam");
+            for l in wall.lines.iter().flatten() {
+                let c = bb(l);
+                assert!((c[0] - h[2]).max(h[0] - c[2]) >= 6.0 - 1e-6, "off the flex cuts: {h:?} {c:?}");
+            }
+        }
+        // the seam lies on the ring where the strip begins: the holes of the short sides land left and right
+        let wr = wall.wrap.as_ref().unwrap();
+        let n = wr.lp.len();
+        let at = |x: f64| {
+            let whole: f64 = (0..n).map(|i| hypot2(wr.lp[(i + 1) % n].x - wr.lp[i].x, wr.lp[(i + 1) % n].y - wr.lp[i].y)).sum();
+            let mut s = (wr.seam.unwrap() + x).rem_euclid(whole);
+            for i in 0..n {
+                let (a, b) = (wr.lp[i], wr.lp[(i + 1) % n]);
+                let l = hypot2(b.x - a.x, b.y - a.y);
+                if s <= l {
+                    return p(a.x + (b.x - a.x) * s / l, a.y + (b.y - a.y) * s / l);
+                }
+                s -= l;
+            }
+            wr.lp[0]
+        };
+        assert!(at(0.0).y > 108.0 && (at(0.0).x - 80.0).abs() < 20.0, "{:?}", at(0.0));
+        assert!(short.iter().all(|h| { let q = at((h[0] + h[2]) / 2.0); q.x < 1.6 || q.x > 158.4 }));
+        // fully round: no straight piece, nothing changes
+        let round = |pat: Option<String>| box_panels(&BoxOptions { d: 160.0, radius: Some(80.0), pattern: pat, ..o("flexcup", "all") });
+        assert!(round(Some("circles".into())) == round(None));
+        // --- money holder: the pattern takes the place of the oval, the rim over the frame (6 mm) stays
+        let front = get(&box_panels(&o("money", "lid")), "moneyFront");
+        assert!(front.holes.as_ref().unwrap().len() > 20);
+        for h in front.holes.iter().flatten() {
+            let b = bb(h);
+            assert!(b[0] >= 9.0 - 1e-6 && b[1] >= 9.0 - 1e-6 && b[2] <= 151.0 + 1e-6);
+            assert!(clear_inside(&front.pts, h, 3.0 - 1e-6), "off the notch");
+        }
+        // shapes that do not fit: the oval stays
+        let big = |pat: Option<String>| box_panels(&BoxOptions { pattern_size: Some(60.0), h: 60.0, pattern: pat, ..o("money", "lid") });
+        assert!(big(Some("circles".into())) == big(None) && get(&big(None), "moneyFront").holes.unwrap().len() == 1);
+        // --- book: only the upper cover, nothing over the 12 mm that stand out at the front and the sides
+        let ps = box_panels(&o("slidebook", "ends"));
+        let covers: Vec<&Panel> = ps.iter().filter(|p| p.name == "bookCover").collect();
+        assert!(covers[0].at.unwrap().o[2] < 0.0 && covers[0].holes.is_none() && covers[1].holes.as_ref().unwrap().len() > 20);
+        for h in covers[1].holes.iter().flatten().map(|h| bb(h)) {
+            assert!(h[0] >= 15.0 - 1e-6 && h[1] >= 15.0 - 1e-6 && h[2] <= covers[1].w - 15.0 + 1e-6);
+        }
+        assert!(ps.iter().filter(|p| p.name != "bookCover").zip(box_panels(&BoxOptions { pattern: None, ..o("slidebook", "ends") }).iter().filter(|p| p.name != "bookCover")).all(|(a, b)| a == b));
     }
 
     /// a pattern goes into the lid and the short walls of a closed box, not into the long walls, and its holes
@@ -6828,10 +7085,8 @@ pub(crate) mod tests {
         let (h0, h1) = (top(&ps), top(&cut));
         assert_eq!(h0.len(), h1.len());
         assert!(h0.iter().zip(&h1).all(|(a, b)| area(b) < area(a)));
-        // a box type without spots gets nothing
-        let shelf = box_panels(&BoxOptions { kind: Some("flexcup".into()), ..o(0.0, "all") });
-        let shelf_plain = box_panels(&BoxOptions { kind: Some("flexcup".into()), pattern: None, ..o(0.0, "all") });
-        assert_eq!(shelf, shelf_plain);
+        // an unknown theme changes nothing
+        assert!(box_panels(&BoxOptions { pattern: Some("nonsense".into()), ..o(0.0, "all") }) == plain);
     }
 
     #[test]

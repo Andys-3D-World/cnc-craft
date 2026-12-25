@@ -35,6 +35,9 @@ struct Wrap {
     /// voller Stab statt Blech: beide Enden sind zu (Rundstab des Trägers; `ring` ist dann geschlossen gegeben)
     #[serde(default)]
     caps: bool,
+    /// Wand mit Lochmuster: so weit hinter dem Anfang des Rings beginnt der Streifen, in dessen Maßen die Löcher stehen
+    #[serde(default)]
+    seam: Option<f64>,
 }
 
 impl Wrap {
@@ -273,18 +276,21 @@ fn groups(ps: &[Panel], t: f64) -> (Vec<Option<usize>>, usize) {
         };
         out.push(Some(g));
     }
-    // Verschluss: die Lasche am Deckel und der Stift gehen mit dem Deckel
+    // Verschluss: die Lasche am Deckel und der Stift gehen mit dem Deckel, die Sichtscheibe auch
     for i in 0..ps.len() {
-        if ps[i].name == "lockLid" || ps[i].name == "lockPin" {
+        if matches!(ps[i].name.as_str(), "lockLid" | "lockPin" | "windowPane") {
             out[i] = lid_of(ps, i).and_then(|k| out[k]);
         }
     }
     (out, n)
 }
 
-/// der Deckel, zu dem Platte `i` gehört (Biegestreifen, Lasche oder Stift des Verschlusses). Zwei Klappdeckel: die erste
-/// Lasche gehört zum ersten, die zweite zum zweiten
+/// der Deckel, zu dem Platte `i` gehört (Biegestreifen, Lasche oder Stift des Verschlusses, Sichtscheibe). Zwei Klappdeckel:
+/// die erste Lasche gehört zum ersten, die zweite zum zweiten
 fn lid_of(ps: &[Panel], i: usize) -> Option<usize> {
+    if ps[i].name == "windowPane" {
+        return ps.iter().position(|p| matches!(p.name.as_str(), "lidOuter" | "hingeLid" | "slideLid"));
+    }
     let k = if ps[i].name == "lockLid" { ps[..i].iter().filter(|p| p.name == "lockLid").count() } else { 0 };
     ps.iter().enumerate().filter(|(_, p)| p.name == "chestCap" || p.name == "hingeLid").map(|(j, _)| j).nth(k)
 }
@@ -337,16 +343,29 @@ fn build(panels: &[Panel], t: f64, explode: f64, open: &[f64]) -> (Vec<Face>, V3
             let open = group[pi].and_then(|g| open.get(g)).copied().unwrap_or(0.0);
             let mv = if p.name == "chestLid" && open > 0.0 { lid_move(pi).unwrap_or(Move::Still) } else { Move::Still };
             let mut along = 0.0;
+            // Löcher der Wand mit ihrer Stelle auf dem Ring (nur in den geraden Stücken, je Loch die Mitte)
+            let round: f64 = (0..w.segments()).map(|i| (w.ring[(i + 1) % n].x - w.ring[i].x).hypot(w.ring[(i + 1) % n].y - w.ring[i].y)).sum();
+            let holes: Vec<(f64, Vec<[f64; 2]>)> = w.seam.filter(|_| round > 0.0).map_or(vec![], |seam| {
+                p.holes.iter().flatten().filter(|h| !h.is_empty()).map(|h| {
+                    let (a, b) = h.iter().fold((f64::MAX, f64::MIN), |(a, b), q| (a.min(q.x), b.max(q.x)));
+                    let mid = (a + b) / 2.0;
+                    ((seam + mid).rem_euclid(round), h.iter().map(|q| [q.x - mid, q.y]).collect())
+                }).collect()
+            });
             for i in 0..w.segments() {
                 let (a, b) = (&w.ring[i], &w.ring[(i + 1) % n]);
                 let l = (b.x - a.x).hypot(b.y - a.y);
                 let uv = vec![[along, w.z0], [along + l, w.z0], [along + l, w.z1], [along, w.z1]];
+                let dir = if l > 0.0 { [(b.x - a.x) / l, (b.y - a.y) / l] } else { [0.0; 2] };
+                let cut: Vec<Vec<V3>> = holes.iter().filter(|(s, _)| *s >= along && *s < along + l).map(|(s, h)| {
+                    h.iter().map(|q| { let k = (s - along + q[0]).clamp(0.0, l); mv.at(w.at(&P { x: a.x + dir[0] * k, y: a.y + dir[1] * k }, w.z0 + q[1]), open) }).collect()
+                }).collect();
                 along += l;
                 // nach außen: der Ring läuft links herum (Normale rechts), der quer gebogene Weg von vorne über oben
                 // nach hinten (Normale links)
                 let nrm = if w.along_x { [0.0, a.y - b.y, b.x - a.x] } else { [b.y - a.y, a.x - b.x, 0.0] };
                 let pts = [w.at(a, w.z0), w.at(b, w.z0), w.at(b, w.z1), w.at(a, w.z1)].map(|v| mv.at(v, open));
-                faces.push(Face { pts: vec![pts.to_vec()], marks: vec![], nrm: norm(mv.dir(nrm, open)), edge: false, panel: pi, uv, out: [0.0; 3] });
+                faces.push(Face { pts: std::iter::once(pts.to_vec()).chain(cut).collect(), marks: vec![], nrm: norm(mv.dir(nrm, open)), edge: false, panel: pi, uv, out: [0.0; 3] });
             }
             if w.caps && w.along_x {
                 for (s, x) in [(w.z0, -1.0), (w.z1, 1.0)] {
@@ -373,7 +392,7 @@ fn build(panels: &[Panel], t: f64, explode: f64, open: &[f64]) -> (Vec<Face>, V3
         let open = if p.name == "lockPin" { lids_open } else { group[pi].and_then(|g| open.get(g)).copied().unwrap_or(0.0) };
         let mv = match p.name.as_str() {
             _ if open <= 0.0 => Move::Still,
-            "lockLid" => lid_move(pi).unwrap_or(Move::Still),
+            "lockLid" | "windowPane" => lid_move(pi).unwrap_or(Move::Still),
             _ => motion(p, at, t, lo, hi),
         };
         let w = |x: f64, y: f64, s: f64| {
@@ -1386,6 +1405,46 @@ mod tests {
         let slide = Scene3::new_open(&json!([{ "name": "slideLid", "pts": sq, "at": flat(0.0) }]), 2.0, 0.0, &[1.0]);
         let ymin = slide.faces.iter().flat_map(|f| f.pts.iter().flatten()).fold(f64::MAX, |m, q| m.min(q[1]));
         assert!((ymin + 17.0).abs() < 1e-9);
+    }
+
+    /// the pane of a window opens with its lid, whatever kind it is; under a fixed lid nothing opens
+    #[test]
+    fn the_window_pane_moves_with_its_lid() {
+        for (kind, lid) in [("hingetop", "hingeLid"), ("slide", "slideLid"), ("lidbox", "lidOuter"), ("jewel", "hingeLid"), ("closed", "top")] {
+            let o: crate::boxgen::BoxOptions = serde_json::from_value(json!({ "w": 160, "d": 120, "h": 90, "t": 3, "finger": 10, "kerf": 0, "lid": kind == "closed", "inner": false, "type": kind, "window": 15 })).unwrap();
+            let raw = crate::boxgen::box_panels(&o);
+            let ps: Vec<Panel> = serde_json::from_value(serde_json::to_value(&raw).unwrap()).unwrap();
+            let (g, n) = groups(&ps, 3.0);
+            let find = |n: &str| ps.iter().position(|p| p.name == n).unwrap();
+            let (l, w) = (find(lid), find("windowPane"));
+            assert_eq!((g[w], g[w].is_some()), (g[l], kind != "closed"), "{kind}");
+            // open: the distance between lid and pane stays the same
+            let open = build(&ps, 3.0, 0.0, &vec![1.0; n]).0;
+            let mid = |f: &[Face], i: usize| { let q: Vec<V3> = f.iter().filter(|f| f.panel == i && !f.edge).flat_map(|f| f.pts[0].iter().copied()).collect(); [0, 1, 2].map(|k| q.iter().map(|v| v[k]).fold(f64::MAX, f64::min) / 2.0 + q.iter().map(|v| v[k]).fold(f64::MIN, f64::max) / 2.0) };
+            let shut = build(&ps, 3.0, 0.0, &vec![0.0; n]).0;
+            let moved = |i: usize| len(sub(mid(&open, i), mid(&shut, i)));
+            assert!(if kind == "closed" { moved(w) < 1e-9 } else { moved(w) > 20.0 && (moved(w) - moved(l)).abs() < 12.0 }, "{kind}: {} {}", moved(w), moved(l));
+        }
+    }
+
+    /// holes in the bent wall of the cup show up in the straight pieces of the ring
+    #[test]
+    fn holes_in_a_bent_wall_are_drawn() {
+        let o: crate::boxgen::BoxOptions = serde_json::from_value(json!({ "w": 160, "d": 110, "h": 100, "t": 3, "finger": 10, "kerf": 0, "lid": false, "inner": false, "type": "flexcup", "radius": 20, "pattern": "circles", "patternOn": "ends", "patternSize": 10, "patternWeb": 3 })).unwrap();
+        let raw = crate::boxgen::box_panels(&o);
+        let wall = raw.iter().position(|p| p.name == "flexWall").unwrap();
+        let want = raw[wall].holes.as_ref().unwrap().len();
+        let sc = Scene3::new(&serde_json::to_value(&raw).unwrap(), 3.0, 0.0);
+        let cut: Vec<&Vec<V3>> = sc.faces.iter().filter(|f| f.panel == wall).flat_map(|f| f.pts.iter().skip(1)).collect();
+        assert_eq!(cut.len(), want);
+        for h in cut {
+            // on the left or right side, on its plane, 10 mm wide and high
+            assert!(h.iter().all(|q| (q[0] - 1.5).abs() < 1e-6) || h.iter().all(|q| (q[0] - 158.5).abs() < 1e-6));
+            for k in [1, 2] {
+                let (a, b) = h.iter().fold((f64::MAX, f64::MIN), |(a, b), q| (a.min(q[k]), b.max(q[k])));
+                assert!((b - a - 10.0).abs() < 0.2 && a > 5.0, "{a} {b}");
+            }
+        }
     }
 
     /// an open lid stays inside the picture: the view grows with it, softly from the closed state on

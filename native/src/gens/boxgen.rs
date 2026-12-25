@@ -369,16 +369,25 @@ impl Opts {
         matches!(self.kind.as_str(), "file" | "bin")
     }
 
-    /// Sichtfenster gewählt und bei dieser Art möglich (beim Baukasten im Aufsatz mit Stülpdeckel)?
+    /// Sichtfenster gewählt und bei dieser Art möglich?
     fn has_window(&self) -> bool {
-        self.win && (WINDOW_KINDS.contains(&self.kind.as_str()) || self.lift_lid())
+        self.win && self.window_lid()
+    }
+    /// Deckel, in den ein Sichtfenster passt (beim Baukasten der Deckel des Aufsatzes; nicht bei zwei Klappdeckeln)?
+    fn window_lid(&self) -> bool {
+        let k = match self.kind.as_str() {
+            "kit" => crate::boxflat::lid_kind(&self.top),
+            "kitflat" => crate::boxflat::lid_kind(&self.flat.lid),
+            k => k,
+        };
+        WINDOW_KINDS.contains(&k)
     }
 
     /// Schrank mit Fächern: der stehende Baukasten oder der Teil mit Schubladen unter dem liegenden
     fn has_kit(&self) -> bool {
         self.kind == "kit" || (self.kind == "kitflat" && self.flat.under > 0.0)
     }
-    /// Baukasten mit einem Deckel zum Abheben (dort geht das Sichtfenster)
+    /// Baukasten mit einem Deckel zum Abheben
     fn lift_lid(&self) -> bool {
         (self.kind == "kit" && self.top == "lift") || (self.kind == "kitflat" && self.flat.lid == "lift")
     }
@@ -872,15 +881,19 @@ fn lid_panel(ps: &[Panel], o: &Opts) -> Option<usize> {
     (0..ps.len()).filter(|&i| ps[i].name == name && ps[i].at.is_some()).max_by(|a, b| ps[*a].at.unwrap().o[2].total_cmp(&ps[*b].at.unwrap().o[2]))
 }
 
-/// Etikettenhalter vor der Platte `i` (Fläche in deren Koordinaten): eine Gravur auf dieser Platte bleibt daneben
+/// Etikettenhalter vor der Platte `i` oder eine Sichtscheibe, die oben auf ihr klebt (Fläche in deren Koordinaten): eine
+/// Gravur auf dieser Platte bleibt daneben
 fn card_spots(ps: &[Panel], i: usize, t: f64) -> Vec<[f64; 4]> {
     let Some(wa) = ps[i].at else { return vec![] };
     let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
     ps.iter()
-        .filter(|p| p.name == "cardSpacer")
+        .filter(|p| p.name == "cardSpacer" || p.name == "windowPane")
         .filter_map(|p| {
             let a = p.at?;
             let r = [a.o[0] - wa.o[0], a.o[1] - wa.o[1], a.o[2] - wa.o[2]];
+            if p.name == "windowPane" && dot(r, wa.n) <= 0.0 {
+                return None;
+            }
             let same = (0..3).all(|k| (a.u[k] - wa.u[k]).abs() < 1e-9 && (a.v[k] - wa.v[k]).abs() < 1e-9);
             (same && dot(r, wa.n).abs() < 3.0 * t).then(|| {
                 let (x, y) = (dot(r, wa.u), dot(r, wa.v));
@@ -1590,11 +1603,20 @@ impl Generator for BoxGen {
                 (o.ins_cols, o.ins_rows, o.ins_what, o.lift_size) = (z.ins_cols, z.ins_rows, z.ins_what, z.lift_size);
             }
         }
+        // ebenso: vor dem Sichtfenster in Klapp- und Schiebedeckeln und dem Muster bei Becher, Geldhalter und Buch
+        if whole && s["rev"].as_f64().unwrap_or(0.0) < 3.0 {
+            if o.window_lid() && !matches!(o.kind.as_str(), "closed" | "lidbox" | "traylid" | "pulltop") && !o.lift_lid() {
+                o.win = false;
+            }
+            if matches!(o.kind.as_str(), "flexcup" | "money" | "slidebook") {
+                o.pat = "none".into();
+            }
+        }
     }
     fn save(&self) -> String {
         let o = self.o.norm();
         let mut v = json!({
-            "rev": 2, "w": o.w, "d": o.d, "h": o.h, "inner": o.inner, "t": o.t, "finger": o.finger, "lid": LIDDED.contains(&o.kind.as_str()), "kerf": o.kerf,
+            "rev": 3, "w": o.w, "d": o.d, "h": o.h, "inner": o.inner, "t": o.t, "finger": o.finger, "lid": LIDDED.contains(&o.kind.as_str()), "kerf": o.kerf,
             "type": o.kind, "nx": o.nx, "ny": o.ny, "overhang": o.overhang, "shelves": o.shelves, "radius": o.radius, "sides": o.sides, "tool": o.tool,
             "rows": o.rows, "cols": o.cols, "cells": o.cells, "rowsz": o.rowsz, "colsz": o.colsz, "top": o.top, "toph": o.toph, "drx": o.drx, "dry": o.dry, "base": o.base, "baseh": o.baseh, "baseCut": o.base_cut, "merge": o.merge, "drDiv": o.dr_div, "flatCols": o.flat_cols, "flatRows": o.flat_rows, "flatLid": o.flat.lid, "flatFixed": o.flat.fixed, "flatUnder": o.flat.under, "flatFill": o.flat.fill, "magnet": o.magnet, "labels": o.labels, "labelFont": o.label_font, "labelBold": o.label_bold, "labelH": o.label_h, "labelInner": o.label_inner, "hang": o.hang, "grip": o.grip, "knob": o.knob, "stack": o.stack, "cable": o.cable, "lip": o.lip, "lidText": o.lid_text, "lidH": o.lid_h, "lidAt": o.lid_at, "insCols": o.ins_cols, "insRows": o.ins_rows, "insH": o.ins_h, "insWhat": o.ins_what, "rackD": o.rack[0], "rackWeb": o.rack[1], "rackH": o.rack[2], "lift": o.lift_size, "liftH": o.lift.h, "liftCols": o.lift.cols, "liftRows": o.lift.rows, "liftGrip": o.lift.grip, "sideGrip": o.side_grip, "duoOpen": o.duo_open, "lock": o.lock, "lidGrip": o.lid_grip, "card": o.card, "drGap": o.dr_gap, "drFront": o.dr_front, "window": o.win, "windowRim": o.win_rim, "fileLow": o.file_low, "fileCut": o.file_cut, "fileGrip": o.file_grip, "binLow": o.bin_low, "binCut": o.bin_cut, "chestLid": o.chest_lid,
             "caseScrew": o.case.screw, "caseBoard": o.case.board, "caseOwnX": o.case.own_x, "caseOwnY": o.case.own_y, "caseOwnD": o.case.own_d, "caseDx": o.case.dx, "caseDy": o.case.dy, "caseTurn": o.case.turn,
@@ -1680,7 +1702,7 @@ impl Generator for BoxGen {
         if k == "hex" {
             num(ui, tx.t("box.sides"), &mut o.sides, 3.0, 12.0, 1.0, "");
         }
-        if WINDOW_KINDS.contains(&k.as_str()) || o.lift_lid() {
+        if o.window_lid() {
             check(ui, tx.t("box.window"), &mut o.win);
             if o.win {
                 num(ui, tx.t("box.windowRim"), &mut o.win_rim, 5.0, 200.0, 1.0, "mm");
@@ -1872,6 +1894,12 @@ impl Generator for BoxGen {
                 num(ui, tx.t("box.patWeb"), &mut o.pat_web, 1.0, 20.0, 0.5, "mm");
                 check(ui, tx.t("box.patMid"), &mut o.pat_mid);
                 hint(ui, tx.t("box.patTip"));
+                match k.as_str() {
+                    "flexcup" => hint(ui, tx.t("box.patCup")),
+                    "money" => hint(ui, tx.t("box.patMoney")),
+                    "slidebook" => hint(ui, tx.t("box.patBook")),
+                    _ => {}
+                }
             }
         }
         super::form::card(ui, c.tx, "fit");
@@ -2009,9 +2037,13 @@ impl Generator for BoxGen {
             warn.extend(b.cells_own.warnings(tx, &pl));
         }
         if b.pattern_on().is_some() {
-            let count = |v: &[Panel]| v.iter().map(|p| p.holes.as_ref().map_or(0, Vec::len)).sum::<usize>();
-            if count(&ps) <= count(&box_panels(&Opts { pat: "none".into(), ..b.clone() }.calc())) {
-                warn.push(tx.t("box.patSkip"));
+            // (nicht nur zählen: bei Laterne und Geldhalter ersetzt das Muster ein Fenster)
+            let plain = box_panels(&Opts { pat: "none".into(), ..b.clone() }.calc());
+            let none = |v: &[Panel]| plain.iter().zip(v).all(|(a, b)| a.holes == b.holes);
+            if none(&ps) {
+                // ganz runder Becher: auch die kleinste Form findet kein gerades Stück
+                let round = b.kind == "flexcup" && none(&box_panels(&Opts { pat_size: 4.0, pat_web: 1.0, ..b.clone() }.calc()));
+                warn.push(tx.t(if round { "box.patCup" } else { "box.patSkip" }));
             }
         }
         if let Some((n, [a, z])) = off_bed(&ps, c.bed) {
@@ -2158,7 +2190,7 @@ mod tests {
         let pane = v.as_array().unwrap().iter().find(|p| p["name"] == "windowPane").unwrap();
         assert_eq!(pane["tint"], json!([196, 222, 236]));
         // only lids that can take a window; the kit in its top box with the lift-off lid
-        for (saved, want) in [(r#"{"type":"hingetop","window":true}"#, false), (r#"{"type":"closed","window":true}"#, true), (r#"{"type":"kit","window":true,"top":"lift"}"#, true), (r#"{"type":"kit","window":true,"top":"hinge"}"#, false), (r#"{"type":"traylid"}"#, false)] {
+        for (saved, want) in [(r#"{"type":"hingetop","window":true}"#, true), (r#"{"type":"slide","window":true}"#, true), (r#"{"type":"hingeduo","window":true}"#, false), (r#"{"type":"open","window":true}"#, false), (r#"{"type":"closed","window":true}"#, true), (r#"{"type":"kit","window":true,"top":"lift"}"#, true), (r#"{"type":"kit","window":true,"top":"hinge"}"#, true), (r#"{"type":"kit","window":true,"top":"duo"}"#, false), (r#"{"type":"kit","window":true,"top":"none"}"#, false), (r#"{"type":"kitflat","window":true,"flatLid":"slide"}"#, true), (r#"{"type":"kitflat","window":true,"flatLid":"duo"}"#, false), (r#"{"type":"traylid"}"#, false)] {
             g.reset();
             g.load(saved);
             assert_eq!(g.o.norm().calc().window.is_some(), want, "{saved}");
@@ -2646,6 +2678,68 @@ mod tests {
             let mut bare = BoxGen::default();
             bare.load(&json!({ "type": kind, "w": 200, "d": 170, "h": 100 }).to_string());
             assert!(ps == box_panels(&bare.o.norm().calc()), "{kind}");
+        }
+    }
+
+    /// what was saved before hinged and sliding lids took a window and cup, money holder and book a pattern: a leftover from
+    /// another type did not count there
+    #[test]
+    fn old_boxes_do_not_grow_a_window_or_a_pattern() {
+        for (set, win, pat) in [
+            (json!({ "type": "hingetop" }), false, true),
+            (json!({ "type": "jewel" }), false, true),
+            (json!({ "type": "slide" }), false, true),
+            (json!({ "type": "kit", "top": "hinge" }), false, true),
+            (json!({ "type": "kit", "top": "lift" }), true, true),
+            (json!({ "type": "kitflat", "flatLid": "slide" }), false, true),
+            (json!({ "type": "kitflat", "flatLid": "lift" }), true, true),
+            (json!({ "type": "lidbox" }), true, true),
+            (json!({ "type": "flexcup" }), true, false),
+            (json!({ "type": "money" }), true, false),
+            (json!({ "type": "slidebook" }), true, false),
+        ] {
+            let mut new = BoxGen::default();
+            let mut s = json!({ "w": 200, "d": 170, "h": 160, "window": true, "windowRim": 20, "pattern": "love", "patternOn": "all" });
+            s.as_object_mut().unwrap().extend(set.as_object().unwrap().clone());
+            new.load(&s.to_string());
+            assert!(new.o.win && new.o.pat == "love", "{set}");
+            let full: Value = serde_json::from_str(&new.save()).unwrap();
+            for rev in [Some(3), Some(2), None] {
+                let mut old = full.clone();
+                match rev {
+                    Some(r) => old["rev"] = json!(r),
+                    None => drop(old.as_object_mut().unwrap().remove("rev")),
+                }
+                let mut g = BoxGen::default();
+                g.load(&old.to_string());
+                let now = rev == Some(3);
+                assert_eq!((g.o.win, g.o.pat == "love"), (now || win, now || pat), "{set} {rev:?}");
+            }
+        }
+    }
+
+    /// sliding lid: the pane lies on top, so the engraving stays clear of the pane and of the grip slot
+    #[test]
+    fn engraving_on_a_sliding_lid_stays_off_the_pane() {
+        let tx = Texts::new("de");
+        let mut g = BoxGen::default();
+        for (kind, lid) in [("slide", "slideLid"), ("hingetop", "hingeLid"), ("jewel", "hingeLid")] {
+            g.reset();
+            g.load(&json!({ "type": kind, "w": 200, "d": 150, "h": 90, "window": true, "windowRim": 15, "lidText": "Tee", "lidH": 14, "lock": 6 }).to_string());
+            let b = g.o.norm();
+            let out = g.build(&ctx(&tx));
+            assert!(out.warn.is_empty(), "{kind}: {:?}", out.warn);
+            let ps = box_panels(&b.calc());
+            let l = drawer_labels(&ps, &b).unwrap();
+            assert_eq!((l.marks.len(), ps[l.marks[0].idx].name.as_str()), (1, lid));
+            let ys: Vec<f64> = l.marks[0].lines.iter().chain(l.marks[0].area.iter().flatten()).flatten().map(|q| q[1]).collect();
+            let (lo, hi) = (ys.iter().fold(f64::MAX, |a, b| a.min(*b)), ys.iter().fold(f64::MIN, |a, b| a.max(*b)));
+            assert!(hi - lo > 13.0, "{kind}: full height {}", hi - lo);
+            let pane = ps.iter().find(|p| p.name == "windowPane").unwrap();
+            let y0 = pane.at.unwrap().o[1] - ps[l.marks[0].idx].at.unwrap().o[1];
+            assert!(hi < y0 + if kind == "slide" { 0.0 } else { 4.0 }, "{kind}: {hi} {y0}");
+            let slot = ps[l.marks[0].idx].holes.iter().flatten().filter(|h| h.iter().all(|q| q.y < y0)).flatten().map(|q| q.y).fold(0.0, f64::max);
+            assert!(slot > 5.0 && lo > slot, "{kind}: {lo} {slot}");
         }
     }
 
@@ -3250,11 +3344,24 @@ mod tests {
         // open box has no lid: "lid" means the short walls
         g.load(r#"{"type":"open","pattern":"love","patternOn":"lid"}"#);
         assert_eq!(g.o.norm().calc().pattern_on.as_deref(), Some("ends"));
-        // the bendy cup can't take a pattern (its wall is the bending strip), a shelf now can
-        g.load(r#"{"type":"flexcup","pattern":"love"}"#);
+        // every type takes one; only the drawer with a plain front has no plate for it
+        for kind in TYPES {
+            g.load(&json!({ "type": kind, "pattern": "love" }).to_string());
+            assert!(g.o.norm().calc().pattern.is_some(), "{kind}");
+        }
+        g.load(r#"{"type":"drawer","pattern":"love","drFront":"single"}"#);
         assert!(g.o.norm().calc().pattern.is_none());
-        g.load(r#"{"type":"shelf","pattern":"love"}"#);
+        g.load(r#"{"type":"drawer","drFront":"double"}"#);
         assert!(g.o.norm().calc().pattern.is_some());
+        // cup: straight pieces of the wall take the pattern, a fully round one has none and says so
+        for (set, skip) in [(r#"{"type":"flexcup","w":140,"d":110,"h":90,"radius":20,"pattern":"love","patternOn":"all","patternSize":10,"patternWeb":3}"#, false), (r#"{"type":"flexcup","w":110,"d":110,"radius":80}"#, true), (r#"{"type":"money","w":180,"h":90,"radius":20}"#, false), (r#"{"type":"slidebook","w":140,"d":180,"h":50}"#, false)] {
+            g.load(set);
+            let warn = g.build(&ctx(&tx)).warn;
+            assert_eq!((warn.contains(&tx.t("box.patCup")), warn.contains(&tx.t("box.patSkip"))), (skip, false), "{set}");
+        }
+        // one big motif in place of the oval of the money holder is still a pattern
+        g.load(r#"{"type":"money","w":180,"h":90,"patternSize":25,"patternWeb":12,"patternMid":true}"#);
+        assert!(!g.build(&ctx(&tx)).warn.contains(&tx.t("box.patSkip")));
         // shapes far too big for a small box: warning
         g.load(r#"{"type":"closed","w":60,"d":50,"h":40,"pattern":"love","patternOn":"lid","patternSize":40}"#);
         assert!(g.build(&ctx(&tx)).warn.iter().any(|w| w == &tx.t("box.patSkip")));
@@ -3358,7 +3465,7 @@ mod tests {
         g.load(r#"{"lid":true,"type":"nonsense"}"#);
         assert_eq!(g.o.kind, "closed");
         let mut keys: Vec<String> = TYPES.iter().flat_map(|k| [format!("box.type.{k}"), format!("box.tdesc.{k}")]).collect();
-        keys.extend(["box.type", "box.w", "box.d", "box.h", "box.inner", "box.t", "box.finger", "box.nx", "box.ny", "box.overhang", "box.shelves", "box.rows", "box.cols", "box.cells", "box.cell.d", "box.cell.o", "box.cell.l", "box.cell.r", "box.rowsz", "box.colsz", "box.rowsMm", "box.colsMm", "box.top", "box.top.none", "box.top.hinge", "box.top.lift", "box.toph", "box.drx", "box.dry", "gen.3d.p.drDiv", "box.base", "box.base.none", "box.base.feet", "box.base.plinth", "box.baseh", "box.magnet", "box.magnetTip", "box.magnetSkip", "box.labels", "box.labelsTip", "box.labelsSmall", "box.labelH", "box.hang", "box.hangTip", "box.hangSkip", "box.grip", "box.grip.slot", "box.grip.notch", "box.grip.knob", "box.grip.none", "box.knob", "box.knobTip", "box.stack", "box.stackTip", "box.cable", "box.cableTip", "box.cableSkip", "box.lip", "box.lipTip", "box.lipSkip", "gen.sec.parts", "box.parts.show", "box.ex", "box.exTip", "box.ex.screws", "box.ex.spices", "box.ex.charge", "box.ex.doors", "box.ex.screws.labels", "box.ex.spices.labels", "box.lidText", "box.lidH", "box.lidSmall", "box.frontText", "box.engrave", "box.lidAt", "box.lidAt.lid", "box.lidAt.front", "box.frontSmall", "box.pat", "box.pat.none", "box.pat.love", "box.pat.clover", "box.pat.winter", "box.pat.christmas", "box.pat.spring", "box.pat.easter", "box.pat.summer", "box.pat.sea", "box.pat.autumn", "box.pat.halloween", "box.pat.birthday", "box.pat.night", "box.pat.forest", "box.pat.circles", "box.pat.honeycomb", "box.pat.diamonds", "box.patOn", "box.patOn.lid", "box.patOn.ends", "box.patOn.all", "box.patOn.walls.ends", "box.patOn.walls.all", "box.pat.own", "box.patLoad", "box.patOwnTip", "box.patOwnEmpty", "box.patOwnNone", "box.patOwnPieces", "gen.sec.insert", "box.insCols", "box.insRows", "box.insH", "box.insTip", "box.insSkip", "box.insTipKit", "box.drFront", "box.drFront.double", "box.drFront.single", "box.drFrontTip", "box.drGap", "box.drGapTip", "box.window", "box.windowRim", "box.windowTip", "box.windowSkip", "box.fileLow", "box.fileLowMm", "box.fileCut", "box.fileCut.curve", "box.fileCut.straight", "box.fileGrip", "box.fileTip", "box.fileGripSkip", "box.binLowMm", "box.binTip", "box.cardTipShort", "box.chestLid", "box.chestLidMm", "box.chestTip", "gen.3d.p.chestCap", "gen.3d.p.chestLid", "gen.3d.p.chestCheek", "gen.3d.p.chestPeg", "gen.3d.p.windowPane", "box.patOn.cab.lid", "box.patOn.cab.ends", "box.patOn.cab.all", "gen.3d.p.insX", "gen.3d.p.insY", "box.lidGrip", "box.lidGrip.none", "box.lidGrip.hole", "box.lidGrip.bar", "gen.3d.p.lidHandle", "box.card", "box.cardTip", "box.hangTipBox", "box.hangSkipBox", "box.stackBox", "box.stackBoxTip", "gen.3d.p.stackRim", "box.cardSkip", "gen.3d.p.cardSpacer", "gen.3d.p.cardFrame", "box.patSize", "box.patWeb", "box.patMid", "box.patTip", "box.patSkip", "box.fit", "box.fitTip", "box.fitPart", "box.fitInfo", "box.bed", "box.parts.sum", "box.parts.sheets", "gen.3d.p.kitLip", "gen.3d.p.kitPeg", "text.font", "text.bold", "ch.inner", "orn.inner.engrave", "orn.inner.score", "text.fontMissing", "text.fontLoadError", "nat.fontsMissing", "gen.3d.p.kitFoot", "gen.3d.p.kitPlinth", "gen.3d.p.kitStop", "box.cellsTip", "box.radius", "box.sides",
+        keys.extend(["box.type", "box.w", "box.d", "box.h", "box.inner", "box.t", "box.finger", "box.nx", "box.ny", "box.overhang", "box.shelves", "box.rows", "box.cols", "box.cells", "box.cell.d", "box.cell.o", "box.cell.l", "box.cell.r", "box.rowsz", "box.colsz", "box.rowsMm", "box.colsMm", "box.top", "box.top.none", "box.top.hinge", "box.top.lift", "box.toph", "box.drx", "box.dry", "gen.3d.p.drDiv", "box.base", "box.base.none", "box.base.feet", "box.base.plinth", "box.baseh", "box.magnet", "box.magnetTip", "box.magnetSkip", "box.labels", "box.labelsTip", "box.labelsSmall", "box.labelH", "box.hang", "box.hangTip", "box.hangSkip", "box.grip", "box.grip.slot", "box.grip.notch", "box.grip.knob", "box.grip.none", "box.knob", "box.knobTip", "box.stack", "box.stackTip", "box.cable", "box.cableTip", "box.cableSkip", "box.lip", "box.lipTip", "box.lipSkip", "gen.sec.parts", "box.parts.show", "box.ex", "box.exTip", "box.ex.screws", "box.ex.spices", "box.ex.charge", "box.ex.doors", "box.ex.screws.labels", "box.ex.spices.labels", "box.lidText", "box.lidH", "box.lidSmall", "box.frontText", "box.engrave", "box.lidAt", "box.lidAt.lid", "box.lidAt.front", "box.frontSmall", "box.pat", "box.pat.none", "box.pat.love", "box.pat.clover", "box.pat.winter", "box.pat.christmas", "box.pat.spring", "box.pat.easter", "box.pat.summer", "box.pat.sea", "box.pat.autumn", "box.pat.halloween", "box.pat.birthday", "box.pat.night", "box.pat.forest", "box.pat.circles", "box.pat.honeycomb", "box.pat.diamonds", "box.patOn", "box.patOn.lid", "box.patOn.ends", "box.patOn.all", "box.patOn.walls.ends", "box.patOn.walls.all", "box.pat.own", "box.patLoad", "box.patOwnTip", "box.patOwnEmpty", "box.patOwnNone", "box.patOwnPieces", "gen.sec.insert", "box.insCols", "box.insRows", "box.insH", "box.insTip", "box.insSkip", "box.insTipKit", "box.drFront", "box.drFront.double", "box.drFront.single", "box.drFrontTip", "box.drGap", "box.drGapTip", "box.window", "box.windowRim", "box.windowTip", "box.windowSkip", "box.fileLow", "box.fileLowMm", "box.fileCut", "box.fileCut.curve", "box.fileCut.straight", "box.fileGrip", "box.fileTip", "box.fileGripSkip", "box.binLowMm", "box.binTip", "box.cardTipShort", "box.chestLid", "box.chestLidMm", "box.chestTip", "gen.3d.p.chestCap", "gen.3d.p.chestLid", "gen.3d.p.chestCheek", "gen.3d.p.chestPeg", "gen.3d.p.windowPane", "box.patOn.cab.lid", "box.patOn.cab.ends", "box.patOn.cab.all", "gen.3d.p.insX", "gen.3d.p.insY", "box.lidGrip", "box.lidGrip.none", "box.lidGrip.hole", "box.lidGrip.bar", "gen.3d.p.lidHandle", "box.card", "box.cardTip", "box.hangTipBox", "box.hangSkipBox", "box.stackBox", "box.stackBoxTip", "gen.3d.p.stackRim", "box.cardSkip", "gen.3d.p.cardSpacer", "gen.3d.p.cardFrame", "box.patSize", "box.patWeb", "box.patMid", "box.patTip", "box.patCup", "box.patMoney", "box.patBook", "box.patSkip", "box.fit", "box.fitTip", "box.fitPart", "box.fitInfo", "box.bed", "box.parts.sum", "box.parts.sheets", "gen.3d.p.kitLip", "gen.3d.p.kitPeg", "text.font", "text.bold", "ch.inner", "orn.inner.engrave", "orn.inner.score", "text.fontMissing", "text.fontLoadError", "nat.fontsMissing", "gen.3d.p.kitFoot", "gen.3d.p.kitPlinth", "gen.3d.p.kitStop", "box.cellsTip", "box.radius", "box.sides",
             "box.tool", "box.kerf", "box.info", "box.hint", "box.tooSmall", "box.done", "box.dice.minH", "box.dice.angle", "fbx.err.toolThick"].map(String::from));
         for (p, l) in [("box.caseScrew", &CASE_SCREWS[..]), ("box.caseBoard", &CASE_BOARD_IDS[..]), ("box.caseOn", &CASE_FAN_ON[..]), ("box.caseOn", &CASE_PLUG_ON[..])] {
             keys.extend(l.iter().map(|k| format!("{p}.{k}")));
