@@ -56,6 +56,9 @@ jobs:
           mkdir docs/flatpak && tar -xf flatpak-repo.tar -C docs/flatpak
           test -f docs/flatpak/repo/summary && test -f docs/flatpak/repo/summary.sig && grep -q '^GPGKey=' docs/flatpak/cnc-craft.flatpakref
           echo "Flatpak from $TAG"
+      - name: Greeting of the day for the READMEs (greeting.yml starts this when it changes)
+        continue-on-error: true
+        run: python3 tools/website/greeting.py banners docs
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d  # v6.0.0
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf  # v5.0.1
         with:

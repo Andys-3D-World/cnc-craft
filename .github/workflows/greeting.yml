@@ -1,0 +1,35 @@
+# Greeting on holidays in the READMEs (tools/website/greeting.py).
+# The READMEs show a picture from the website. Once a day this looks whether the picture on the website still fits the date, and
+# only if it does not, it publishes the website again with the right one (pages.yml) – about ten times a year.
+# Nothing is committed: the workflow may read the code and start workflows, but not change the repository.
+# Switch it off: GitHub → Actions → "Greeting of the day" → "…" → "Disable workflow", then start "Webseite und Flatpak-Quelle" on a normal
+# day once, so that no old greeting stays.
+name: Greeting of the day
+
+on:
+  schedule:
+    - cron: "17 23 * * *"     # shortly after midnight in Germany (UTC here)
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  greeting:
+    if: github.repository == 'Andys-3D-World/cnc-craft'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Publish the website again if the greeting has changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TODAY=$(python3 tools/website/greeting.py today)
+          LIVE=$(curl -fsS "https://andys-3d-world.github.io/cnc-craft/assets/greeting/now.txt?$GITHUB_RUN_ID" || echo unknown)
+          echo "today: $TODAY, on the website: $LIVE"
+          if [ "$TODAY" != "$LIVE" ]; then gh workflow run pages.yml --ref main -R "$GITHUB_REPOSITORY"; fi
