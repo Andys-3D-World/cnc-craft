@@ -10,6 +10,11 @@ on:
   schedule:
     - cron: "17 23 * * *"     # shortly after midnight in Germany (UTC here)
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the website again in any case (to test it)
+        default: false
+        type: boolean
 
 permissions: {}
 
@@ -28,8 +33,9 @@ jobs:
       - name: Publish the website again if the greeting has changed
         env:
           GH_TOKEN: ${{ github.token }}
+          ALWAYS: ${{ inputs.publish }}
         run: |
           TODAY=$(python3 tools/website/greeting.py today)
           LIVE=$(curl -fsS "https://andys-3d-world.github.io/cnc-craft/assets/greeting/now.txt?$GITHUB_RUN_ID" || echo unknown)
           echo "today: $TODAY, on the website: $LIVE"
-          if [ "$TODAY" != "$LIVE" ]; then gh workflow run pages.yml --ref main -R "$GITHUB_REPOSITORY"; fi
+          if [ "$TODAY" != "$LIVE" ] || [ "$ALWAYS" = true ]; then gh workflow run pages.yml --ref main -R "$GITHUB_REPOSITORY"; fi

@@ -1,6 +1,6 @@
 # CNC Craft
 
-🇬🇧 [English](README.md) · 🇩🇪 **Deutsch** · 🌐 **Webseite: [andys-3d-world.github.io/cnc-craft/de](https://andys-3d-world.github.io/cnc-craft/de/)**
+🇬🇧 [English](README.md) · 🇩🇪 **Deutsch** · 🌐 **Webseite: [andys-3d-world.github.io/cnc-craft/de](https://andys-3d-world.github.io/cnc-craft/de/)** <img src="https://andys-3d-world.github.io/cnc-craft/assets/greeting/readme-de.svg" alt="">
 
 Open-Source-Programm für **Laser, CNC-Fräse und Plasma** (auch für Schneide- und Stiftplotter und, als erste Stufe, für
 die Drehbank) – Design, CAM und Maschinensteuerung in einem, kein Wechseln mehr zwischen drei Programmen.

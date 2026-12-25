@@ -1,6 +1,6 @@
 # CNC Craft
 
-🇬🇧 **English** · 🇩🇪 [Deutsch](README.de.md) · 🌐 **Website: [andys-3d-world.github.io/cnc-craft](https://andys-3d-world.github.io/cnc-craft/)**
+🇬🇧 **English** · 🇩🇪 [Deutsch](README.de.md) · 🌐 **Website: [andys-3d-world.github.io/cnc-craft](https://andys-3d-world.github.io/cnc-craft/)** <img src="https://andys-3d-world.github.io/cnc-craft/assets/greeting/readme-en.svg" alt="">
 
 Free, open-source software for **laser engravers, CNC routers and plasma cutters** (also for vinyl and pen plotters and,
 as a first stage, lathes) – design, CAM and machine control in one app, so you no longer switch between three programs.
