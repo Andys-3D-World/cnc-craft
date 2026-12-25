@@ -103,7 +103,8 @@ box.style.setProperty("--greet",ACCENT[name]);box.hidden=false}})()</script>'''
 
 # ---------------------------------------------------------------- pictures
 # Each picture is a list of laser paths on a field of 120 × 120: (colour, line width, points). They are drawn one after the
-# other like on the machine, once, in DRAW seconds. Without animation (or with "reduce motion") the finished picture shows.
+# other like on the machine, once, in DRAW seconds. With "reduce motion" the finished picture shows at once. The whole drawing lies
+# faintly below, like paths before the job: a browser that does not run the animation (covered window) still shows a picture.
 DRAW = 2.6
 SOFT, GOLD, RED, GREEN, PINK, ORANGE, BLUE = "#b9adff", "#ffd166", "#ff7a7a", "#5fd38a", "#ff7aa8", "#ff9a3d", "#6fc7ff"
 
@@ -266,24 +267,25 @@ def pumpkin():
 
 
 MOTIF = {"newyear": fireworks, "valentine": heart, "easter": egg, "halloween": pumpkin, "christmas": tree, "yearend": clock}
-STYLE = ("path{fill:none;stroke-linecap:round;stroke-linejoin:round;animation:d .3s linear backwards}"
+STYLE = (".m{fill:none;stroke-linecap:round;stroke-linejoin:round}.a{animation:d .3s linear backwards}"
          "@keyframes d{from{stroke-dasharray:1 1.1;stroke-dashoffset:1.05}to{stroke-dasharray:1 1.1;stroke-dashoffset:0}}"
-         "@media (prefers-reduced-motion:reduce){path{animation:none}.spot{display:none}}")
+         "@media (prefers-reduced-motion:reduce){.a{animation:none}.spot{display:none}}")
 
 
 def paths(name):
     """The drawing as SVG elements. The spot of the laser runs along every path while it is being drawn."""
-    todo = MOTIF[name]()
+    todo, faint = MOTIF[name](), []
     size = lambda pts: sum(math.dist(a, b) for a, b in zip(pts, pts[1:]))
     total, now, out, spot = sum(size(p) + 6 for _, _, p in todo), 0.2, [], []
     num = lambda v: f"{v:.1f}".rstrip("0").rstrip(".")
     for i, (col, w, pts) in enumerate(todo):
         dur = DRAW * (size(pts) + 6) / total
         d = "M" + "L".join(f"{num(x)} {num(y)}" for x, y in pts)
-        out.append(f'<path id="p{i}" pathLength="1" stroke="{col}" stroke-width="{w}" d="{d}" style="animation-delay:{now:.3f}s;animation-duration:{dur:.3f}s"/>')
+        faint.append(f'<path id="p{i}" pathLength="1" stroke="{col}" stroke-width="{w}" d="{d}"/>')
+        out.append(f'<use href="#p{i}" class="a" style="animation-delay:{now:.3f}s;animation-duration:{dur:.3f}s"/>')
         spot.append(f'<animateMotion begin="{now:.3f}s" dur="{dur:.3f}s"><mpath href="#p{i}"/></animateMotion>')
         now += dur
-    return "\n".join(out) + (f'\n<g class="spot" opacity="0"><circle r="5" fill="#fff" opacity=".25"/><circle r="1.9" fill="#fff"/>{"".join(spot)}'
+    return '<g class="m"><g opacity=".3">' + "\n".join(faint) + "</g>\n" + "\n".join(out) + (f'</g>\n<g class="spot" opacity="0"><circle r="5" fill="#fff" opacity=".25"/><circle r="1.9" fill="#fff"/>{"".join(spot)}'
                              f'<set attributeName="opacity" to="1" begin=".2s" dur="{DRAW}s"/></g>')
 
 
@@ -306,7 +308,7 @@ def banner_svg(lang, name, year):
 <style>{STYLE}.t{{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}}</style>
 <defs><radialGradient id="g" cx=".75" cy="0" r=".9"><stop offset="0" stop-color="#2a1f5c"/><stop offset="1" stop-color="#111019"/></radialGradient>
 <clipPath id="c"><rect x="1" y="1" width="798" height="148" rx="14"/></clipPath></defs>
-<g clip-path="url(#c)"><rect width="800" height="150" fill="url(#g)"/><path d="{grid}" style="stroke:#8b6cff;stroke-opacity:.09;animation:none"/></g>
+<g clip-path="url(#c)"><rect width="800" height="150" fill="url(#g)"/><path d="{grid}" stroke="#8b6cff" stroke-opacity=".09"/></g>
 <rect x="1" y="1" width="798" height="148" rx="14" fill="none" stroke="{ACCENT[name]}" stroke-opacity=".55" stroke-width="1.5"/>
 <g transform="translate(26 15)">
 {paths(name)}
