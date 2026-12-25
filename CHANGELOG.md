@@ -4,6 +4,7 @@
 
 **New**
 - **Slat wall: more patterns and your own picture.** Eight more patterns (zigzag, hills, diamonds, spiral, sun, river, mountains and heart), and "Own picture" makes a wall from a drawing (SVG, DXF, PDF, EPS, PLT) or a photo (PNG, JPG …). In drawings the closed shapes stand in front, in photos the bright areas. Size and softness of the edges can be set, and the picture is stored in the project. The window warns about thin spikes that could break off and about valleys the cutter does not fit into, and it shows how many rails the whole wall has when it is split into several fields. Not cut on a real machine yet.
+- **Website: greetings on holidays.** At Christmas, New Year, Valentine's Day, Easter and Halloween the start page shows a small greeting with a picture drawn like a laser path, and takes it away again by itself. The browser decides by its own date; nothing is loaded from other servers and no data is stored.
 
 **Fixed**
 - **Generators in small windows:** the material field in the 3D view no longer covers the "3D view" button.

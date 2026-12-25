@@ -64,6 +64,16 @@ img { max-width: 100%; height: auto; display: block; }
 .dl-note { color: var(--muted); font-size: 14px; margin-top: 12px; }
 .hero-shot { margin: 44px auto 0; max-width: min(100%, 1040px); border-radius: var(--radius); border: 1px solid #3b3366; box-shadow: 0 30px 80px rgba(0, 0, 0, .55); overflow: hidden; }
 
+/* Gruß an Feiertagen (tools/website/greeting.py), an allen anderen Tagen versteckt */
+.greet { display: inline-flex; align-items: center; gap: 16px; max-width: 100%; margin: -28px 0 26px; padding: 10px 24px 10px 14px; text-align: left; border-radius: var(--radius);
+  background: rgba(29, 27, 46, .72); border: 1px solid var(--line); border-color: color-mix(in srgb, var(--greet) 45%, transparent); }
+.greet[hidden] { display: none; }
+.greet img { flex: none; width: 84px; height: 84px; }
+.greet p { margin: 0; line-height: 1.35; }
+.greet b { display: block; font-size: 21px; letter-spacing: -.01em; }
+.greet span { color: var(--muted); font-size: 16px; }
+@media (max-width: 480px) { .greet { gap: 12px; padding: 8px 14px 8px 10px; } .greet img { width: 64px; height: 64px; } .greet b { font-size: 18px; } .greet span { font-size: 15px; } }
+
 /* Abschnitte */
 section { padding: 64px 0; scroll-margin-top: 60px; }
 section.alt { background: var(--bg2); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }

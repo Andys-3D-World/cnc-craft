@@ -3,8 +3,10 @@
 # Schreibt docs/index.html (Englisch), docs/de/index.html (Deutsch) und docs/sitemap.xml.
 # Texte der Seite stehen unten in T; CSS kommt aus docs/assets/site.css und wird in die Seiten eingebettet.
 # Bilder: docs/assets/img/<de|en>/<name>-<480|960|1800>.webp (tools/website/shots.py, dann pictures.py)
-import json, sys
+import json, os, sys
 OUT = sys.argv[1]
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import greeting   # small greetings on holidays, shown by date in the browser
 # Knopf für Linux: bleibt versteckt, bis das neueste Release ein Flatpak hat (site.js); Paketquelle: .github/workflows/pages.yml
 FLATPAK = '<a data-flatpak hidden href="/cnc-craft/flatpak/cnc-craft.flatpakref">⬇ {}</a>'
 SITE = "https://andys-3d-world.github.io/cnc-craft/"
@@ -289,6 +291,7 @@ def page(lang):
 <main>
 <div class="hero">
   <div class="wrap">
+    {greeting.html(lang, b)}
     <h1>{t["h1"]}</h1>
     <p class="sub">{t["sub"]}</p>
     <div class="chips">{chips}</div>
@@ -503,8 +506,8 @@ def legal_page(lang, kind):
 '''
 
 
-import os
 os.makedirs(OUT + "/de", exist_ok=True)
+greeting.write_motifs(OUT)
 for lang, folder in (("en", OUT), ("de", OUT + "/de")):
     open(folder + "/" + LEGAL[lang]["privacy"][0], "w").write(legal_page(lang, "privacy"))
     if CONTACT["address"]:
