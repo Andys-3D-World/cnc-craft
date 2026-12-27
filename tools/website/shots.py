@@ -56,6 +56,7 @@ def landscape(path, w=1200, h=800):
 
 NONE = {"none": True}
 KIT = {"type": "kit", "w": 260, "d": 160, "h": 220, "rows": 3, "cols": 2, "cells": "ddldlo", "top": "none", "base": "plinth"}
+LAY = {"type": "kitflat", "w": 240, "d": 170, "h": 130, "flatCols": 3, "flatRows": 2, "flatFill": "1.1:t2x2 3.2:c", "wallsOff": "v1.2", "flatUnder": 60, "rows": 1, "cols": 2, "cells": "dd"}
 PROFILE = '<svg xmlns="http://www.w3.org/2000/svg" width="54mm" height="13mm" viewBox="0 0 58 13" preserveAspectRatio="none"><path fill="none" stroke="black" d="M0 13 V0 H14 L20 4 H32 C36 4 36 7 40 7 H48 C54 7 58 9 58 13 Z"/></svg>'
 
 
@@ -98,6 +99,8 @@ def scenes(lang):
                   {"open": "warp", "set": {"kind": "arc", "angle": 150}}], {"CNC_NATIVE_SHOT_AFTER": "3"}),
         "picker": ([mode("laser"), {"picker": "gens"}], {"CNC_NATIVE_SHOT_AFTER": "9"}),
         "marble": ([mode("laser"), {"open": "marbleRun", "view3d": True, "mat": "beech"}], {"CNC_NATIVE_SHOT_AFTER": "3"}),
+        "kitlay": ([mode("laser"), {"open": "boxgen", "set": LAY, "view3d": True, "opened": True, "mat": "beech"}], {"CNC_NATIVE_SHOT_AFTER": "3"}),
+        "elephant": ([mode("laser"), {"open": "animals", "view3d": True}], {"CNC_NATIVE_SHOT_AFTER": "3"}),
         "section": (sim[:3] + [{"cut": [False, 0.42]}, NONE], {"CNC_NATIVE_SHOW": "sim.iso", "CNC_NATIVE_TIME": "100%"}),
         "touch": (sim, {"CNC_NATIVE_SHOW": "touch"}),
     }

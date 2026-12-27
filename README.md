@@ -20,7 +20,7 @@ Runs on macOS, Windows and Linux. Written in Rust, drawn by the graphics card, w
   corner and offset tools
 - Shape library, QR codes, barcodes, serial numbers and variable text
 - Several projects open at the same time, and several beds per project (like build plates in a slicer), each with its own machine type
-- **70 generators** in a window with search and pictures: boxes with finger joints (34 types – from a cabinet with drawers and doors to a treasure chest, a
+- **75 generators** in a window with search and pictures: boxes with finger joints (35 types – also put together by yourself in a plan, from a cabinet with drawers and doors to a treasure chest, a
   parts bin, an electronics enclosure and a bottle carrier), jigsaw puzzles, standing decorations for 14 occasions with your own names, layered
   ornaments, decoration ornaments for every season (also with two layers and a landscape), 3D slot
   ornaments, word tile ornaments, shadow boxes / light arches with LED cut-outs and stand, letter
@@ -28,8 +28,8 @@ Runs on macOS, Windows and Linux. Written in Rust, drawn by the graphics card, w
   symbols, gears (spur gears, racks, belt pulleys, chain sprockets – with bore and keyway), living hinges, rulers and
   clock faces, wood joints (finger joints, dovetails), slot-together shelves, slat walls, vent grilles,
   labels, keychains and three-layer photo frames for every season; plug-together things for the home such as lamps, phone and
-  headphone stands, coat racks, wine racks, trays, clocks, money boxes, plant stands and a stool; game boards, a marble run and a
-  dice tower; garden houses, wind spinners, signs, fence panels and a fire basket for plasma; tubes cut to fit, wing ribs, word
+  headphone stands, laptop stands, egg holders, coat racks, wine racks, trays, clocks, money boxes, plant stands and a stool; game boards, a marble run, slot-together animals, a weaving loom and a
+  dice tower; Advent calendars; garden houses, wind spinners, signs, fence panels and a fire basket for plasma; tubes cut to fit, wing ribs, word
   pictures, LED signs and more – all with a 3D view in real materials, where lids, doors and drawers open with a click
 - **Parts and your own generators:** bolt circle, front panel, belt shape, spoked wheel, pipe clamp, arched window and
   more with sliders – each is a short template you can change, save and pass on as a file
@@ -63,7 +63,8 @@ Runs on macOS, Windows and Linux. Written in Rust, drawn by the graphics card, w
 - 3D milling from 3D models and reliefs from images or text (roughing and finishing, whole or selected faces only), automatic split into cut-outs, holes and pockets,
   face stock on both sides
 - **Rotary axis for milling** (along X or Y): engrave, contours, pockets, V-carve and drilling on round parts;
-  3D models all around (4th axis simultaneous) or from several sides (indexing), twisted rods, square bars turned round
+  3D models all around (4th axis simultaneous) or from several sides (indexing), twisted rods, square bars turned round;
+  square and rectangular tubes with cuts that run around the corners (off by default, not tried on a real machine yet)
 - Tool change with tool length measurement, re-measure during long jobs, probing in Z and X/Y (corner, edge, centre), crooked sheets (the job turns along), height map, drilling cycles
   G81–G89 on GRBL, slower feed in tight curves
 
@@ -119,7 +120,7 @@ Runs on macOS, Windows and Linux. Written in Rust, drawn by the graphics card, w
   inductive NPN/PNP sensors, rotary, displays and VFD wiring
 
 **Everything else**
-- Manual inside the program (F1): 146 pages with pictures in 7 languages, with a search; a “?” in the windows opens the
+- Manual inside the program (F1): 151 pages with pictures in 7 languages, with a search; a “?” in the windows opens the
   right page
 - Ask to save before closing, autosave and crash recovery, report a bug from inside the app
 - Libraries for tools, laser layers and plasma cuts with export/import, full backup and workshop sync between two computers
@@ -193,7 +194,7 @@ sudo usermod -aG uucp $USER        # Arch, CachyOS, Manjaro
 | ![Shape tools](docs/screenshots/en/10-shape-tools.png) <br> **Shape tools** – booleans, dimensions, Bézier curves | ![Several beds](docs/screenshots/en/11-beds.png) <br> **Several beds** – one project, each bed with its own machine type |
 | ![Design in 3D](docs/screenshots/en/12-design-3d.png) <br> **Design in 3D** – draw on the material, with the milled result | ![Lathe](docs/screenshots/en/13-lathe.png) <br> **Lathe** (first stage, not tried on a real lathe yet) |
 | ![Node graph](docs/screenshots/en/14-node-graph.png) <br> **Node graph** – reusable workflows | ![Boxes in 3D](docs/screenshots/en/15-boxes-3d.png) <br> **Box generator** – a treasure chest, opened with a click |
-| ![Standing decoration](docs/screenshots/en/16-standing-decoration.png) <br> **Standing decorations** – 14 occasions, with your own names | ![Manual](docs/screenshots/en/17-manual.png) <br> **Manual** – 146 pages with pictures, in the program |
+| ![Standing decoration](docs/screenshots/en/16-standing-decoration.png) <br> **Standing decorations** – 14 occasions, with your own names | ![Manual](docs/screenshots/en/17-manual.png) <br> **Manual** – 151 pages with pictures, in the program |
 
 Download: [Releases](https://github.com/Andys-3D-World/cnc-craft/releases) · What changed: [CHANGELOG.md](CHANGELOG.md)
 

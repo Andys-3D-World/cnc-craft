@@ -20,7 +20,7 @@ Läuft auf macOS, Windows und Linux. In Rust geschrieben, gezeichnet von der Gra
   Strecken, Ecken- und Versatz-Werkzeuge
 - Formen-Bibliothek, QR-Codes, Strichcodes, Seriennummern und variabler Text
 - Mehrere Projekte gleichzeitig offen und mehrere Betten pro Projekt (wie Druckplatten im Slicer), jedes mit eigener Maschinenart
-- **70 Generatoren** in einem Fenster mit Suche und Bildern: Boxen mit Fingerzinken (34 Arten – vom Schrank mit Schubladen und Türen bis zu Schatzkiste,
+- **75 Generatoren** in einem Fenster mit Suche und Bildern: Boxen mit Fingerzinken (35 Arten – auch im Plan selbst zusammengestellt, vom Schrank mit Schubladen und Türen bis zu Schatzkiste,
   Sichtlagerkasten, Elektronik-Gehäuse und Flaschenträger), Puzzles, Deko-Aufsteller für 14 Anlässe mit eigenen Namen, Schicht-Anhänger,
   Deko-Anhänger für jede Jahreszeit
   (Weihnachten, Ostern, Halloween, Frühling, Sommer, Herbst, Liebe – auch zweilagig mit Landschaft),
@@ -29,8 +29,8 @@ Läuft auf macOS, Windows und Linux. In Rust geschrieben, gezeichnet von der Gra
   mit Symbolen, Zahnräder (Stirnräder, Zahnstangen, Riemenscheiben, Kettenräder – mit Bohrung und Passfedernut),
   Flex-Scharniere, Lineale und Zifferblätter, Holzverbindungen (Fingerzinken, Schwalbenschwanz), Steckregale, Lamellen-Wände,
   Lüftungsgitter, Schilder, Schlüsselanhänger und dreilagige Bilderrahmen für jede Jahreszeit; Dinge zum Zusammenstecken für zu
-  Hause wie Lampen, Handy- und Kopfhörerhalter, Garderoben, Weinregale, Tabletts, Uhren, Spardosen, Blumenständer und ein Hocker;
-  Spielbretter, Kugelbahn und Würfelturm; Gartenhäuser, Windspiele, Schilder, Zaunfüllungen und ein Feuerkorb für Plasma; Rohre
+  Hause wie Lampen, Handy-, Laptop- und Kopfhörerhalter, Eierhalter, Garderoben, Weinregale, Tabletts, Uhren, Spardosen, Blumenständer und ein Hocker;
+  Spielbretter, Kugelbahn, Stecktiere, Webrahmen und Würfelturm; Adventskalender; Gartenhäuser, Windspiele, Schilder, Zaunfüllungen und ein Feuerkorb für Plasma; Rohre
   passend schneiden, Flügelrippen, Wortbilder, LED-Schilder und mehr – alle mit 3D-Ansicht in echten Materialien, Deckel, Türen
   und Schubladen gehen per Klick auf
 - **Teile und eigene Generatoren:** Lochkreis, Frontplatte, Riemenform, Speichenrad, Rohrschelle, Bogenfenster und mehr
@@ -66,7 +66,8 @@ Läuft auf macOS, Windows und Linux. In Rust geschrieben, gezeichnet von der Gra
 - 3D-Fräsen aus 3D-Modellen und Reliefs aus Bildern oder Text (Schruppen und Schlichten, ganz oder nur gewählte Flächen), automatisch in Ausschnitte, Löcher und Taschen zerlegen,
   Rohteil beidseitig planen
 - **Drehachse beim Fräsen** (entlang X oder Y): Gravieren, Konturen, Taschen, V-Carve und Bohren auf runden Teilen;
-  3D-Modelle rundherum (4. Achse simultan) oder von mehreren Seiten (Indexieren), gedrehte Stäbe, Vierkant rund fräsen
+  3D-Modelle rundherum (4. Achse simultan) oder von mehreren Seiten (Indexieren), gedrehte Stäbe, Vierkant rund fräsen;
+  Vierkant- und Rechteckrohre mit Schnitten um die Ecken (ab Werk aus, noch an keiner echten Maschine getestet)
 - Werkzeugwechsel mit Längenmessung, Nachmessen bei langen Jobs, Antasten in Z und X/Y (Ecke, Kante, Mitte), schief liegende Platten (der Job dreht sich mit), Höhenkarte, Bohrzyklen G81–G89 auf GRBL,
   langsamer in engen Kurven
 
@@ -127,7 +128,7 @@ Läuft auf macOS, Windows und Linux. In Rust geschrieben, gezeichnet von der Gra
   induktiven NPN/PNP-Sensoren, Drehachse, Displays und Frequenzumrichter
 
 **Und sonst**
-- Handbuch im Programm (F1): 146 Seiten mit Bildern in 7 Sprachen, mit Suche; ein „?“ in den Fenstern öffnet die
+- Handbuch im Programm (F1): 151 Seiten mit Bildern in 7 Sprachen, mit Suche; ein „?“ in den Fenstern öffnet die
   passende Seite
 - Nachfragen vor dem Schließen, automatisches Sichern und Wiederherstellen nach Absturz, Fehler direkt aus dem
   Programm melden
@@ -204,7 +205,7 @@ sudo usermod -aG uucp $USER        # Arch, CachyOS, Manjaro
 | ![Formen-Werkzeuge](docs/screenshots/10-formen.png) <br> **Formen-Werkzeuge** – Verschmelzen, Maße, Bézier-Kurven | ![Mehrere Betten](docs/screenshots/11-betten.png) <br> **Mehrere Betten** – ein Projekt, jedes Bett mit eigener Maschinenart |
 | ![Entwurf in 3D](docs/screenshots/12-entwurf-3d.png) <br> **Entwurf in 3D** – auf dem Material zeichnen, mit Fräsergebnis | ![Drehbank](docs/screenshots/13-drehbank.png) <br> **Drehbank** (erste Stufe, noch an keiner echten Drehbank getestet) |
 | ![Knoten-Editor](docs/screenshots/14-knoten.png) <br> **Knoten-Editor** – wiederverwendbare Abläufe | ![Kisten in 3D](docs/screenshots/15-kisten-3d.png) <br> **Box-Generator** – eine Schatzkiste, per Klick geöffnet |
-| ![Deko-Aufsteller](docs/screenshots/16-aufsteller.png) <br> **Deko-Aufsteller** – 14 Anlässe, mit eigenen Namen | ![Handbuch](docs/screenshots/17-handbuch.png) <br> **Handbuch** – 146 Seiten mit Bildern, im Programm |
+| ![Deko-Aufsteller](docs/screenshots/16-aufsteller.png) <br> **Deko-Aufsteller** – 14 Anlässe, mit eigenen Namen | ![Handbuch](docs/screenshots/17-handbuch.png) <br> **Handbuch** – 151 Seiten mit Bildern, im Programm |
 
 Download: [Releases](https://github.com/Andys-3D-World/cnc-craft/releases) · Was sich geändert hat: [CHANGELOG.md](CHANGELOG.md)
 

@@ -14,7 +14,7 @@ SITE = "https://andys-3d-world.github.io/cnc-craft/"
 GH = "https://github.com/Andys-3D-World/cnc-craft"
 REL = GH + "/releases/latest"
 # Funktionen, die schon auf main sind, aber noch in keiner Version stecken: beim Release beide Texte leeren ("")
-SOON = {"en": " <i>Comes with the next version.</i>", "de": " <i>Kommt mit der nächsten Version.</i>"}
+SOON = {"en": "", "de": ""}
 
 T = {
  "en": dict(
@@ -33,7 +33,7 @@ T = {
   feats=[
    ("✏️", "Design &amp; import", "Draw shapes, text and Bézier curves or import SVG, DXF, PDF, EPS, PLT, LightBurn projects, images and 3D models (STL, 3MF, OBJ, PLY, GLB, STEP). Trace pictures, every colour as its own shape."),
    ("🖼️", "Image engraving", "Photos for the laser: 14 engraving styles (photo, lines, dot screen, newspaper, spiral …), auto enhance, cut out the background, or a photo drawn with real lines."),
-   ("🧩", "70 generators", "Ready-made projects in a window with search and pictures: 34 kinds of boxes with finger joints, lamps, phone and headphone stands, coat racks, wine racks, clocks, money boxes, marble runs and game boards, garden houses and wind spinners, decorations for every occasion, photo frames, gears, wood joints, names, signs, tubes cut to fit and more. With a 3D view in real materials: lids, doors and drawers open with a click."),
+   ("🧩", "75 generators", "Ready-made projects in a window with search and pictures: 35 kinds of boxes with finger joints, also put together by yourself in a plan, lamps, phone, laptop and headphone stands, coat racks, wine racks, clocks, money boxes, marble runs, slot-together animals and game boards, garden houses and wind spinners, decorations for every occasion, photo frames, gears, wood joints, names, signs, tubes cut to fit and more. With a 3D view in real materials: lids, doors and drawers open with a click."),
    ("🦕", "Kits from 3D models", "Turn an STL into slot-together ribs, stacked layers, a wall picture or papercraft to cut out and fold."),
    ("📤", "Export", "Save your drawing as SVG (with Inkscape layers), DXF, PDF or PLT – the whole drawing or just the selection."),
    ("✂️", "Shape tools", "Combine, subtract and split shapes, bend text and logos, round corners, pattern fill, dimensions that stay attached and a right-click menu on the canvas."),
@@ -42,7 +42,7 @@ T = {
    ("🔗", "Node graph", "Connect ready-made blocks to a workflow you can use again and again, with templates to start from."),
    ("🛠️", "CAM for CNC routers", "Outside, inside, pocket, adaptive clearing, V-carve &amp; inlay, holding tabs, onion skin, dogbones, rounded edges, T-slots and keyholes, two-sided milling, drilling and thread milling, with a tool library sorted by material."),
    ("🧊", "3D milling", "Rough and finish 3D models from STL, tool change with tool length measurement, probing, crooked sheets and height map."),
-   ("🌀", "Rotary axis", "Laser and router on round parts: engrave tumblers, mill contours and pockets around a cylinder, or a 3D model all around or from several sides."),
+   ("🌀", "Rotary axis", "Laser and router on round parts: engrave tumblers, mill contours and pockets around a cylinder, or a 3D model all around or from several sides. Square tubes with cuts around the corners."),
    ("🔦", "Laser layers", "Fill, line and cut with their own power and speed, lead-ins and cut width compensation – like layers in LightBurn. Each layer can be switched off."),
    ("🔥", "Plasma cutting", "Kerf compensation, lead-ins, pierce points, test cuts, small holes, sheet height probing, torch height control (THC) and resuming in the middle of a cut."),
    ("🖊️", "Plotters", "Cutting plotters with a drag knife and pen plotters, over HPGL or G-code."),
@@ -58,20 +58,20 @@ T = {
    ("🤖", "AI access – optional", "Claude can draw in the running program: shapes, generators, node graphs. Designs only, never the machine, and off until you switch it on."),
    ("🔒", "Private", "No telemetry, no account, no cloud. Your drawings stay on your computer – only the AI access, if you switch it on, passes drawings on."),
    ("🔄", "Updates in the app", "One click to update – signed updates straight from GitHub.")],
-  nh="New in 0.6", nl='Since 0.6 CNC Craft is a program of its own: written in Rust and drawn by the graphics card, without a web view. 0.6.9 brings one clear look for all windows on every screen and system, a window with search and pictures for now 70 generators, several projects open at once, LightBurn and EPS files, T-slots and keyholes, a cutting plan for sheets, a section view in the simulation, a frame run with weak laser light and a lot of new functions for plasma. It is a beta: a plasma cutter and a router on a Mac were tried for real, everything else on a machine only against simulated boards. Please test without a workpiece first. Older versions are under <a href="' + GH + '/releases">Releases</a>.',
-  news=[("new/picker-en.jpg", "70 generators with search and pictures"), ("new/marble-en.jpg", "Plug-together kits, shown assembled in 3D"),
+  nh="New in 0.7", nl='0.7 brings boxes you put together yourself in a plan, five new generators from slot-together animals to an Advent calendar, square tubes on the rotary axis with cuts around the corners, and about 80 fixes from a thorough search for faults through the whole program. With "Report my machine" you can tell others what works on yours. It is a beta. The machines that already run with CNC Craft are under <a href="machines.html">Tested machines</a>; what is new in 0.7 has only been tried against simulated boards so far. Please test without a workpiece first. Older versions are under <a href="' + GH + '/releases">Releases</a>.',
+  news=[("new/kitlay-en.jpg", "Put a box together yourself in a plan"), ("new/animals-en.jpg", "Slot-together animals without glue"),
         ("new/section-en.jpg", "Section view: cut the milled part open"), ("new/sim-mill.jpg", "Simulation: the machine moves and the material is milled away"),
-        ("new/touch-en.jpg", "Large buttons for a touch screen at the machine"), ("new/beds-en.jpg", "Each bed with its own machine type")],
+        ("new/picker-en.jpg", "75 generators with search and pictures"), ("new/beds-en.jpg", "Each bed with its own machine type")],
   gall="Some of the generators",
   nlink="All changes",
-  gens=[("boxgen", "Boxes, 34 kinds"), ("cabinet", "Cabinets with drawers &amp; doors"), ("chest", "Treasure chests"), ("shapebox", "Boxes in any shape"),
+  gens=[("boxgen", "Boxes, 35 kinds"), ("cabinet", "Cabinets with drawers &amp; doors"), ("chest", "Treasure chests"), ("shapebox", "Boxes in any shape"),
         ("standee", "Standing decorations"), ("layerornament", "Layered ornaments"), ("shadowbox", "Shadow boxes"), ("slotornament", "3D slot ornaments"),
         ("ornament", "Decoration ornaments"), ("namegen", "Names"), ("birth", "Birth letters"), ("family", "Family decorations"), ("lettertopper", "Letter toppers"),
         ("wordtiles", "Word tiles"), ("frame", "Photo frames"), ("birdhouse", "Birdhouses"), ("candyholder", "Candy holders"), ("foldbox", "Folding boxes"),
         ("gear", "Gears &amp; pulleys"), ("hinge", "Living hinges"), ("joint", "Wood joints"), ("vent", "Vent grilles"), ("mandala", "Mandalas"),
         ("puzzle", "Puzzles"), ("scale", "Rulers &amp; clock faces"), ("qrcode", "QR codes"), ("keychain", "Keychains"), ("label", "Labels"),
         ("lamp", "Lamps"), ("wallclock", "Wall clocks"), ("phonestand", "Phone stands"), ("coatrack", "Coat racks"), ("winerack", "Wine racks"), ("moneybox", "Money boxes"),
-        ("marblerun", "Marble runs"), ("gameboard", "Game boards"), ("dicetower", "Dice towers"), ("gardenhouse", "Insect hotels &amp; bird feeders"), ("windspinner", "Wind spinners"), ("firebasket", "Fire baskets (plasma)")],
+        ("marblerun", "Marble runs"), ("gameboard", "Game boards"), ("dicetower", "Dice towers"), ("animals", "Slot-together animals"), ("loom", "Weaving looms"), ("laptopstand", "Laptop stands"), ("eggstand", "Egg holders"), ("adventcal", "Advent calendars"), ("gardenhouse", "Insect hotels &amp; bird feeders"), ("windspinner", "Wind spinners"), ("firebasket", "Fire baskets (plasma)")],
   ch="Built for makers", cl="CNC Craft combines what usually needs three programs:",
   cmp=["Design", "CAM", "Machine control", "CNC Craft"],
   sh="Screenshots", sl="Click a picture to enlarge it. The pictures show the current development version, straight from the program.",
@@ -89,7 +89,7 @@ T = {
             ("14-node-graph", "Node graph", "reusable workflows"),
             ("15-boxes-3d", "Boxes in 3D", "a treasure chest with a bent lid, opened with a click"),
             ("16-standing-decoration", "Standing decorations", "14 occasions, with your own names"),
-            ("17-manual", "Manual", "146 pages with pictures, in the program")],
+            ("17-manual", "Manual", "151 pages with pictures, in the program")],
   dh="Download", dlead='Free for everyone. Latest version: <b data-version>see GitHub</b>. All files and older versions are on <a href="' + GH + '/releases">GitHub Releases</a>.',
   flatpak="Flatpak – one click, updates by itself",
   dcards=[("🍎 macOS", [("mac-arm", "Apple chip (M1–M4) · .dmg"), ("mac-intel", "Intel · .dmg")], "Not signed by Apple yet: on the first start macOS says “not verified”. Then: System Settings → Privacy &amp; Security → “Open Anyway”."),
@@ -128,7 +128,7 @@ T = {
   feats=[
    ("✏️", "Zeichnen &amp; Importieren", "Formen, Text und Bézier-Kurven zeichnen oder SVG, DXF, PDF, EPS, PLT, LightBurn-Projekte, Bilder und 3D-Modelle (STL, 3MF, OBJ, PLY, GLB, STEP) laden. Bilder nachzeichnen, jede Farbe als eigene Form."),
    ("🖼️", "Bildgravur", "Fotos für den Laser: 14 Gravurtypen (Foto, Linien, Punktraster, Zeitung, Spirale …), automatisch verbessern, freistellen oder als echte Linien zeichnen."),
-   ("🧩", "70 Generatoren", "Fertige Projekte in einem Fenster mit Suche und Bildern: 34 Arten von Kisten mit Fingerzinken, Lampen, Handy- und Kopfhörerhalter, Garderoben, Weinregale, Uhren, Spardosen, Kugelbahnen und Spielbretter, Gartenhäuser und Windspiele, Deko für jeden Anlass, Bilderrahmen, Zahnräder, Holzverbindungen, Namen, Schilder, passend geschnittene Rohre und mehr. Mit 3D-Ansicht in echten Materialien: Deckel, Türen und Schubladen gehen per Klick auf."),
+   ("🧩", "75 Generatoren", "Fertige Projekte in einem Fenster mit Suche und Bildern: 35 Arten von Kisten mit Fingerzinken, auch im Plan selbst zusammengestellt, Lampen, Handy-, Laptop- und Kopfhörerhalter, Garderoben, Weinregale, Uhren, Spardosen, Kugelbahnen, Stecktiere und Spielbretter, Gartenhäuser und Windspiele, Deko für jeden Anlass, Bilderrahmen, Zahnräder, Holzverbindungen, Namen, Schilder, passend geschnittene Rohre und mehr. Mit 3D-Ansicht in echten Materialien: Deckel, Türen und Schubladen gehen per Klick auf."),
    ("🦕", "Bausätze aus 3D-Modellen", "Aus einer STL-Datei werden Steck-Rippen, gestapelte Schichten, ein Wandbild oder ein Faltnetz zum Ausschneiden und Falten."),
    ("📤", "Exportieren", "Zeichnung als SVG (mit Inkscape-Ebenen), DXF, PDF oder PLT speichern – alles oder nur die Auswahl."),
    ("✂️", "Form-Werkzeuge", "Formen verbinden, abziehen und zerschneiden, Schrift und Logos biegen, Ecken abrunden, Musterfüllung, Maße, die mitwandern, und ein Rechtsklick-Menü auf der Arbeitsfläche."),
@@ -137,7 +137,7 @@ T = {
    ("🔗", "Knoten-Editor", "Fertige Bausteine zu einem Ablauf verbinden, den du immer wieder benutzen kannst – mit Vorlagen zum Anfangen."),
    ("🛠️", "CAM für CNC-Fräsen", "Außen, innen, Tasche, adaptives Räumen, V-Carve &amp; Inlay, Haltestege, Zwiebelhaut, Dogbones, runde Kanten, T-Nuten und Schlüssellöcher, zweiseitig fräsen, Bohren und Gewindefräsen, mit einer Werkzeug-Bibliothek nach Material."),
    ("🧊", "3D-Fräsen", "3D-Modelle aus STL schruppen und schlichten, Werkzeugwechsel mit Längenmessung, Antasten, schief liegende Platten und Höhenkarte."),
-   ("🌀", "Drehachse", "Laser und Fräse auf runden Teilen: Becher gravieren, Konturen und Taschen rund um einen Zylinder fräsen oder ein 3D-Modell rundherum bzw. von mehreren Seiten."),
+   ("🌀", "Drehachse", "Laser und Fräse auf runden Teilen: Becher gravieren, Konturen und Taschen rund um einen Zylinder fräsen oder ein 3D-Modell rundherum bzw. von mehreren Seiten. Vierkantrohre mit Schnitten um die Ecken."),
    ("🔦", "Laser-Ebenen", "Füllen, Linie und Schneiden mit eigener Leistung und Geschwindigkeit, Freischnitt und Schnittbreiten-Ausgleich – wie Ebenen in LightBurn. Jede Ebene lässt sich abschalten."),
    ("🔥", "Plasmaschneiden", "Schnittspalt, Anfahrbahnen, Einstichpunkte, Testschnitte, kleine Löcher, Blechhöhe abtasten, Höhenregelung (THC) und Fortsetzen mitten im Schnitt."),
    ("🖊️", "Plotter", "Schneideplotter mit Schleppmesser und Stiftplotter, über HPGL oder G-Code."),
@@ -149,17 +149,17 @@ T = {
    ("📶", "WLAN einrichten", "Maschinen im Netzwerk finden und das WLAN des Boards direkt aus dem Programm einrichten."),
    ("⚙️", "Board-Werkzeuge", "Maschinen-Einstellungen ($$) verständlich erklärt, Firmware flashen (ESP32, Arduino, grblHAL-.zip) und Anschlusspläne mit Jumpern, DIP-Schaltern und externen Treibern."),
    ("♻️", "Platten &amp; Reste", "Ein Zuschnittplan verteilt eine Teileliste auf möglichst wenige Platten. Verbrauchte Flächen werden gemerkt – Teile darauf werden nicht noch einmal geschnitten."),
-   ("📖", "Handbuch im Programm", "146 Seiten mit Bildern in 7 Sprachen, mit Suche. Ein „?“ in den Fenstern öffnet die passende Seite."),
+   ("📖", "Handbuch im Programm", "151 Seiten mit Bildern in 7 Sprachen, mit Suche. Ein „?“ in den Fenstern öffnet die passende Seite."),
    ("🤖", "KI-Zugriff – wenn du willst", "Claude kann im laufenden Programm zeichnen: Formen, Generatoren, Knoten-Abläufe. Nur Entwürfe, nie die Maschine, und aus, bis du ihn einschaltest."),
    ("🔒", "Privat", "Keine Telemetrie, kein Konto, keine Cloud. Deine Zeichnungen bleiben auf deinem Rechner – nur der KI-Zugriff gibt Zeichnungen weiter, wenn du ihn einschaltest."),
    ("🔄", "Updates im Programm", "Ein Klick zum Aktualisieren – unterschriebene Updates direkt von GitHub.")],
-  nh="Neu in 0.6", nl='Seit 0.6 ist CNC Craft ein eigenes Programm: in Rust geschrieben und von der Grafikkarte gezeichnet, ohne Web-Ansicht. 0.6.9 bringt ein einheitliches, klares Aussehen für alle Fenster auf jedem Bildschirm und System, ein Fenster mit Suche und Bildern für jetzt 70 Generatoren, mehrere Projekte gleichzeitig, LightBurn- und EPS-Dateien, T-Nuten und Schlüssellöcher, einen Zuschnittplan für Platten, eine Schnittansicht in der Simulation, eine Rahmenfahrt mit schwachem Laserlicht und viele neue Funktionen für Plasma. Es ist eine Beta: An echten Maschinen ausprobiert sind ein Plasmaschneider und eine Fräse am Mac, alles andere nur an simulierten Boards. Bitte zuerst ohne Werkstück testen. Ältere Versionen gibt es unter <a href="' + GH + '/releases">Releases</a>.',
-  news=[("new/picker-de.jpg", "70 Generatoren mit Suche und Bildern"), ("new/marble-de.jpg", "Bausätze zum Stecken, in 3D zusammengebaut"),
+  nh="Neu in 0.7", nl='0.7 bringt Boxen, die du im Plan selbst zusammenstellst, fünf neue Generatoren von Stecktieren bis zum Adventskalender, Vierkantrohre auf der Drehachse mit Schnitten um die Ecken und rund 80 Korrekturen aus einer gründlichen Fehlersuche im ganzen Programm. Mit „Meine Maschine melden“ kannst du anderen sagen, was bei dir klappt. Es ist eine Beta. Welche Maschinen schon mit CNC Craft laufen, steht unter <a href="machines.html">Getestete Maschinen</a>; das Neue in 0.7 wurde bisher nur an simulierten Boards ausprobiert. Bitte zuerst ohne Werkstück testen. Ältere Versionen gibt es unter <a href="' + GH + '/releases">Releases</a>.',
+  news=[("new/kitlay-de.jpg", "Eine Box im Plan selbst zusammenstellen"), ("new/animals-de.jpg", "Stecktiere ohne Kleber"),
         ("new/section-de.jpg", "Schnittansicht: das gefräste Teil aufschneiden"), ("new/sim-mill.jpg", "Simulation: die Maschine fährt und fräst das Material weg"),
-        ("new/touch-de.jpg", "Große Knöpfe für einen Touch-Bildschirm an der Maschine"), ("new/beds-de.jpg", "Jedes Bett mit eigener Maschinenart")],
+        ("new/picker-de.jpg", "75 Generatoren mit Suche und Bildern"), ("new/beds-de.jpg", "Jedes Bett mit eigener Maschinenart")],
   gall="Einige der Generatoren",
   nlink="Alle Änderungen",
-  gens=[("boxgen", "Kisten, 34 Arten"), ("cabinet", "Schränke mit Schubladen &amp; Türen"), ("chest", "Schatzkisten"), ("shapebox", "Boxen in jeder Form"),
+  gens=[("boxgen", "Kisten, 35 Arten"), ("cabinet", "Schränke mit Schubladen &amp; Türen"), ("chest", "Schatzkisten"), ("shapebox", "Boxen in jeder Form"),
         ("standee", "Deko-Aufsteller"), ("layerornament", "Schicht-Anhänger"), ("shadowbox", "Schattenboxen"), ("slotornament", "3D-Steckanhänger"),
         ("ornament", "Deko-Anhänger"), ("namegen", "Namen"), ("birth", "Geburtsbuchstaben"), ("family", "Familien-Deko"),
         ("lettertopper", "Buchstaben-Stecker"), ("wordtiles", "Wortplättchen"), ("frame", "Fotorahmen"), ("birdhouse", "Vogelhäuser"),
@@ -167,7 +167,7 @@ T = {
         ("joint", "Holzverbindungen"), ("vent", "Lüftungsgitter"), ("mandala", "Mandalas"), ("puzzle", "Puzzles"), ("scale", "Lineale &amp; Zifferblätter"),
         ("qrcode", "QR-Codes"), ("keychain", "Schlüsselanhänger"), ("label", "Schilder"),
         ("lamp", "Lampen"), ("wallclock", "Wanduhren"), ("phonestand", "Handyhalter"), ("coatrack", "Garderoben"), ("winerack", "Weinregale"), ("moneybox", "Spardosen"),
-        ("marblerun", "Kugelbahnen"), ("gameboard", "Spielbretter"), ("dicetower", "Würfeltürme"), ("gardenhouse", "Insektenhotels &amp; Futterhäuser"), ("windspinner", "Windspiele"), ("firebasket", "Feuerkörbe (Plasma)")],
+        ("marblerun", "Kugelbahnen"), ("gameboard", "Spielbretter"), ("dicetower", "Würfeltürme"), ("animals", "Stecktiere"), ("loom", "Webrahmen"), ("laptopstand", "Laptop-Ständer"), ("eggstand", "Eierhalter"), ("adventcal", "Adventskalender"), ("gardenhouse", "Insektenhotels &amp; Futterhäuser"), ("windspinner", "Windspiele"), ("firebasket", "Feuerkörbe (Plasma)")],
   ch="Für Maker gebaut", cl="CNC Craft vereint, wofür man sonst drei Programme braucht:",
   cmp=["Design", "CAM", "Maschinensteuerung", "CNC Craft"],
   sh="Bilder", sl="Bild anklicken zum Vergrößern. Die Bilder zeigen den aktuellen Entwicklungsstand, direkt aus dem Programm.",
@@ -185,7 +185,7 @@ T = {
             ("14-knoten", "Knoten-Editor", "wiederverwendbare Abläufe"),
             ("15-kisten-3d", "Kisten in 3D", "eine Schatzkiste mit gebogenem Deckel, per Klick geöffnet"),
             ("16-aufsteller", "Deko-Aufsteller", "14 Anlässe, mit eigenen Namen"),
-            ("17-handbuch", "Handbuch", "146 Seiten mit Bildern, im Programm")],
+            ("17-handbuch", "Handbuch", "151 Seiten mit Bildern, im Programm")],
   dh="Download", dlead='Kostenlos für alle. Neueste Version: <b data-version>siehe GitHub</b>. Alle Dateien und ältere Versionen gibt es unter <a href="' + GH + '/releases">GitHub Releases</a>.',
   flatpak="Flatpak – ein Klick, Updates von selbst",
   dcards=[("🍎 macOS", [("mac-arm", "Apple-Chip (M1–M4) · .dmg"), ("mac-intel", "Intel · .dmg")], "Noch nicht von Apple signiert: beim ersten Start meldet macOS „nicht verifiziert“. Dann: Systemeinstellungen → Datenschutz &amp; Sicherheit → „Dennoch öffnen“."),
@@ -300,7 +300,7 @@ def page(lang):
       <a id="dl-main" class="btn primary" href="#download" data-mac="{t["dlmac"]}" data-win="{t["dlwin"]}" data-linux="{t["dllinux"]}">⬇ <span>{t["dl"]}</span></a>
       <a class="btn" href="{GH}">{t["gh"]}</a>
     </div>
-    <div class="dl-note">{t["note"]} <span data-version>0.6.9</span> <span id="dl-os-note" data-mac="{t["notemac"]}" data-win="{t["notewin"]}" data-linux="{t["notelinux"]}"></span></div>
+    <div class="dl-note">{t["note"]} <span data-version>0.7.0</span> <span id="dl-os-note" data-mac="{t["notemac"]}" data-win="{t["notewin"]}" data-linux="{t["notelinux"]}"></span></div>
     {pic(first[0], t["heroalt"], "(max-width: 1072px) calc(100vw - 32px), 1040px", ' class="hero-shot" fetchpriority="high"')}
   </div>
 </div>
