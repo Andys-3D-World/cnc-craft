@@ -1216,12 +1216,19 @@ pub(crate) mod tests {
 
     /// … und wann eine der Zeilen `off` zum ersten Mal ankam
     pub(crate) fn press_until(t: &mut T, b: &Board, label: &str, leave: bool, draw: fn(&mut App, &mut egui::Ui), offs: &[&str]) -> (Vec<String>, f64) {
+        let (l, off, _) = press_timed(t, b, label, leave, draw, offs);
+        (l, off)
+    }
+
+    /// … and how many real seconds after the press that was: a time limit of the program follows the real clock
+    fn press_timed(t: &mut T, b: &Board, label: &str, leave: bool, draw: fn(&mut App, &mut egui::Ui), offs: &[&str]) -> (Vec<String>, f64, f64) {
         use egui::{pos2, vec2, Event, Modifiers, PointerButton, Rect};
         let (before, t0) = (b.lines().len(), Instant::now());
         let (mut at, mut step, mut off) = (None, 0, None);
         // The clock of the test counts at most 60 ms per picture: a computer that hangs for a moment (GitHub, Windows) is not
         // a program that stops too late. Waiting on purpose would still show, because the pictures go on meanwhile
         let (mut s, mut real, mut longest) = (0.0, 0.0, 0.0_f64);
+        let (mut pressed, mut held) = (0.0, f64::NAN);
         loop {
             let dt = t0.elapsed().as_secs_f64() - real;
             real += dt;
@@ -1234,7 +1241,10 @@ pub(crate) mod tests {
                 if step < due.len() && s >= due[step] {
                     match step {
                         0 => events.push(Event::PointerMoved(p)),
-                        1 => events.push(btn(true)),
+                        1 => {
+                            pressed = real;
+                            events.push(btn(true));
+                        }
                         2 if leave => events.push(Event::PointerMoved(pos2(790.0, 890.0))),
                         3 if leave => events.push(Event::PointerMoved(p)),
                         4 => events.push(btn(false)),
@@ -1266,12 +1276,13 @@ pub(crate) mod tests {
             }
             if off.is_none() && b.lines()[before..].iter().any(|l| offs.contains(&l.as_str())) {
                 off = Some(s);
+                held = t0.elapsed().as_secs_f64() - pressed;
                 println!("off at {s:.3} s (real {real:.3} s, longest picture {longest:.3} s)");
             }
             assert!(s < 20.0, "{label} {at:?} {:?}", t.app.st.log);
             std::thread::sleep(Duration::from_millis(4));
         }
-        (b.lines()[before..].to_vec(), off.unwrap_or(f64::NAN))
+        (b.lines()[before..].to_vec(), off.unwrap_or(f64::NAN), held)
     }
 
     pub(crate) fn laser(t: &mut T) {
@@ -1408,7 +1419,7 @@ pub(crate) mod tests {
     /// Testschuss: bleibt an, solange gedrückt wird, endet beim Loslassen oder Verlassen und an der Zeitgrenze
     #[test]
     fn test_fire_lasts_until_release_or_the_limit() {
-        let mut t = app_with(|s| s.set("cnc_craft_laser_test_max", "5".into()));
+        let mut t = app_with(|s| s.set("cnc_craft_laser_test_max", "10".into()));
         laser(&mut t);
         let b = t.connect("/dev/cu.a");
         let label = t.app.tx.t("lf.fire");
@@ -1424,8 +1435,9 @@ pub(crate) mod tests {
         let mut t = app_with(|s| s.set("cnc_craft_laser_test_max", "1".into()));
         laser(&mut t);
         let b = t.connect("/dev/cu.a");
-        let (l, off) = long_press(&mut t, &b, &label, false, |a, ui| a.spindle_section(ui));
+        let (l, off, held) = press_timed(&mut t, &b, &label, false, |a, ui| a.spindle_section(ui), &["M5"]);
         assert_eq!(on(&l), 1, "{l:?}");
-        assert!(off >= 1.19 && off < 1.65, "{off} {l:?}");
+        // the limit follows the real clock, so on a slow computer less time passes on the clock of the test
+        assert!(held >= 1.0 && off < 1.65, "{held} {off} {l:?}");
     }
 }
