@@ -53,12 +53,100 @@ pub fn offset_polygon(polygon: &[P], d: f64, arc_tol: f64) -> Vec<Vec<P>> {
         return res;
     }
     let res = offset_once(polygon, d, arc_tol);
-    if !res.is_empty() || d.abs() < 1e-9 {
+    if d.abs() < 1e-9 || (!res.is_empty() && complete(polygon, d, arc_tol, &res)) {
         return res;
     }
-    let res = offset_again(polygon, d, arc_tol);
-    slow_keep(polygon, d, arc_tol, &res);
-    res
+    let mut again = offset_again(polygon, d, arc_tol, !res.is_empty());
+    if again.is_empty() {
+        again = res;
+    }
+    slow_keep(polygon, d, arc_tol, &again);
+    again
+}
+
+/// Linien quer durch die Form, an denen `complete` nachmisst
+const LINES: usize = 64;
+/// Fehlt etwas? Bei Umrissen mit vielen Kreuzungen kann sich die große Kontur nicht schließen, und es bleiben nur Krümel übrig.
+/// Auf waagerechten Linien wird darum nachgemessen: nach innen muss alles da sein, was weiter als |d| vom Rand weg liegt, nach
+/// außen die Form und alles, was näher als d liegt. Die Bögen sind Sehnen, daher zwei Toleranzen Luft
+fn complete(polygon: &[P], d: f64, arc_tol: f64, out: &[Vec<P>]) -> bool {
+    let r = if d > 0.0 { d - 2.0 * arc_tol - 1e-3 } else { -d + 2.0 * arc_tol + 1e-3 };
+    let n = polygon.len();
+    if n < 3 || r <= 0.0 {
+        return true;
+    }
+    let (mut y0, mut y1) = (f64::MAX, f64::MIN);
+    for p in polygon {
+        (y0, y1) = (mn(y0, p[1]), mx(y1, p[1]));
+    }
+    if d > 0.0 {
+        (y0, y1) = (y0 - r, y1 + r);
+    }
+    let step = (y1 - y0) / LINES as f64;
+    if !(step > 0.0 && step.is_finite()) {
+        return true;
+    }
+    // Linien krumm zum Raster der Zeichnung, damit sie keine Ecken treffen
+    let line = |l: usize| y0 + (l as f64 + 0.381966) * step;
+    let from = |y: f64| ((y - y0) / step - 0.381966).ceil().clamp(0.0, LINES as f64) as usize;
+    // je Linie: x und was sich dort ändert (Form, Nähe zum Rand +1/−1, Ergebnis)
+    let mut hits: Vec<Vec<(f64, [i32; 3])>> = vec![vec![]; LINES];
+    let mut ring = |pts: &[P], kind: usize| {
+        for i in 0..pts.len() {
+            let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
+            let (lo, hi) = if a[1] < b[1] { (a, b) } else { (b, a) };
+            for (l, list) in hits.iter_mut().enumerate().take(from(hi[1])).skip(from(lo[1])) {
+                let mut c = [0; 3];
+                c[kind] = 1;
+                list.push((lo[0] + (hi[0] - lo[0]) * (line(l) - lo[1]) / (hi[1] - lo[1]), c));
+            }
+        }
+    };
+    ring(polygon, 0);
+    out.iter().for_each(|o| ring(o, 2));
+    for i in 0..n {
+        let (a, b) = (polygon[i], polygon[(i + 1) % n]);
+        let len = hypot2(b[0] - a[0], b[1] - a[1]);
+        let o = if len > 1e-12 { [(b[1] - a[1]) / len * r, -(b[0] - a[0]) / len * r] } else { [0.0; 2] };
+        for (l, list) in hits.iter_mut().enumerate().take(from(mx(a[1], b[1]) + r)).skip(from(mn(a[1], b[1]) - r)) {
+            // Streifen der Breite 2 r mit runden Enden: von wo bis wo schneidet ihn die Linie?
+            let y = line(l);
+            let (mut x0, mut x1) = (f64::MAX, f64::MIN);
+            for c in [a, b] {
+                let h = r * r - (y - c[1]) * (y - c[1]);
+                if h >= 0.0 {
+                    (x0, x1) = (mn(x0, c[0] - h.sqrt()), mx(x1, c[0] + h.sqrt()));
+                }
+            }
+            for s in [1.0, -1.0] {
+                let (p, q) = ([a[0] + s * o[0], a[1] + s * o[1]], [b[0] + s * o[0], b[1] + s * o[1]]);
+                if (p[1] > y) != (q[1] > y) {
+                    let x = p[0] + (q[0] - p[0]) * (y - p[1]) / (q[1] - p[1]);
+                    (x0, x1) = (mn(x0, x), mx(x1, x));
+                }
+            }
+            if x1 > x0 {
+                list.push((x0, [0, 1, 0]));
+                list.push((x1, [0, -1, 0]));
+            }
+        }
+    }
+    for list in &mut hits {
+        list.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let (mut now, mut last, mut lost) = ([0i32; 3], f64::MIN, 0.0);
+        for (x, c) in list.iter() {
+            let (shape, near, made) = (now[0] % 2 == 1, now[1] > 0, now[2] % 2 == 1);
+            if !made && (if d > 0.0 { shape || near } else { shape && !near }) {
+                lost += x - last;
+            }
+            last = *x;
+            now = [0, 1, 2].map(|k| now[k] + c[k]);
+        }
+        if lost > 0.02 {
+            return false;
+        }
+    }
+    true
 }
 
 /// Die seltenen Konturen, die sich beim ersten Versuch nicht schließen, kosten bei tausend Ecken eine halbe Sekunde. Der G-Code
@@ -90,13 +178,25 @@ fn slow_keep(pts: &[P], d: f64, tol: f64, res: &[Vec<P>]) {
     l.push_back(Slow { pts: pts.to_vec(), d, tol, res: res.to_vec() });
 }
 
-fn offset_again(polygon: &[P], d: f64, arc_tol: f64) -> Vec<Vec<P>> {
+/// Mit feineren Bögen: Ein Bogen aus Sehnen liegt bis arc_tol neben dem Kreis. Hinter einer ganz kurzen Kante verfehlt er
+/// deshalb die Nachbarlinie, die der Kreis gerade noch schneidet, und die Kontur behält eine Lücke
+fn offset_fine(polygon: &[P], d: f64, arc_tol: f64) -> Option<Vec<Vec<P>>> {
+    [0.1, 0.01, 0.001].into_iter().map(|f| offset_once(polygon, d, arc_tol * f)).find(|l| !l.is_empty() && complete(polygon, d, arc_tol, l))
+}
+
+/// `lost`: der erste Versuch hat etwas ergeben, aber es fehlt ein Stück
+fn offset_again(polygon: &[P], d: f64, arc_tol: f64, lost: bool) -> Vec<Vec<P>> {
     // Sonderfall: liegt ein Kreuzungspunkt genau auf einem Streckenende, wird er übersehen und die Kontur
     // schließt sich nicht. Mit winzig anderem Abstand nochmal.
     for f in [1.0 + 1e-6, 1.0 - 1e-6] {
         let again = offset_once(polygon, d * f, arc_tol);
-        if !again.is_empty() {
+        if !again.is_empty() && complete(polygon, d * f, arc_tol, &again) {
             return again;
+        }
+    }
+    if lost {
+        if let Some(res) = offset_fine(polygon, d, arc_tol) {
+            return res;
         }
     }
     // Schließt sich die Kontur trotzdem nicht (zwei Linien verfehlen sich um Tausendstel, statt sich zu kreuzen),
@@ -105,11 +205,14 @@ fn offset_again(polygon: &[P], d: f64, arc_tol: f64) -> Vec<Vec<P>> {
     if let Some(res) = band_offset(polygon, d, arc_tol) {
         return res;
     }
+    if let Some(res) = offset_fine(polygon, d, arc_tol) {
+        return res;
+    }
     // Auch die Flächen-Rechnung kann abbrechen (eine Engstelle ist auf den Mikrometer genau so breit wie das Werkzeug). Das heißt
     // nicht „passt nicht hinein“: mit bis zu einem Tausendstel mehr Abstand nochmal, also nie näher an den Rand
     for f in [1.0 + 1e-5, 1.0 + 1e-4, 1.0 + 1e-3] {
         let again = offset_once(polygon, d * f, arc_tol);
-        if !again.is_empty() {
+        if !again.is_empty() && complete(polygon, d * f, arc_tol, &again) {
             return again;
         }
         if let Some(res) = band_offset(polygon, d * f, arc_tol) {
@@ -1099,13 +1202,47 @@ mod tests {
         out
     }
 
+    /// Lutscher: Kreis (Radius 5) an einem Stiel. Der Kreis beginnt hinter der Ecke mit einer ganz kurzen Kante, der Bogen um die
+    /// Ecke verfehlte dann die Nachbarlinie, und vom Umriss blieb nichts oder nur ein Krümel übrig
+    #[test]
+    fn short_edges_at_a_corner_lose_nothing() {
+        let (mut first, mut n) = (0, 0);
+        for k in 1..40 {
+            let from = -std::f64::consts::FRAC_PI_2 + 0.45;
+            let step = 0.1208;
+            let mut p: Vec<P> = vec![[-5.0 * from.cos(), -40.0], [5.0 * from.cos(), -40.0]];
+            // die erste Ecke des Kreises liegt k Hundertstel hinter dem Stiel
+            p.push([5.0 * from.cos(), 5.0 * from.sin()]);
+            let mut a = from + k as f64 * 0.002;
+            let end = std::f64::consts::PI - from;
+            while a < end - 1e-3 {
+                p.push([5.0 * a.cos(), 5.0 * a.sin()]);
+                a += step;
+            }
+            p.push([5.0 * end.cos(), 5.0 * end.sin()]);
+            for d in [-1.0, -1.5, -1.9, 1.0, 3.175] {
+                let once = offset_once(&p, d, 0.01);
+                first += usize::from(once.is_empty() || !complete(&p, d, 0.01, &once));
+                let got = offset_polygon(&p, d, 0.01);
+                n += 1;
+                assert!(complete(&p, d, 0.01, &got), "{k} {d}");
+                // Fläche = Fläche ± Umfang · d, dazu die Bögen: hier genügt, dass sie stetig mit d geht
+                let (a0, len): (f64, f64) = (polygon_area(&p), (0..p.len()).map(|i| hypot2(p[i][0] - p[(i + 1) % p.len()][0], p[i][1] - p[(i + 1) % p.len()][1])).sum());
+                let area: f64 = got.iter().map(|l| polygon_area(l)).sum();
+                assert!((area - a0 - len * d).abs() < 4.2 * d * d + 1.0, "{k} {d}: {area} instead of about {}", a0 + len * d);
+            }
+        }
+        println!("{first} of {n} not closed at the first try");
+        assert!(first > 0);
+    }
+
     #[test]
     fn same_result_as_typescript() {
         let cases: Value = serde_json::from_str(&fixture("polyoffset-cases.json")).unwrap();
         let expected: Value = serde_json::from_str(&fixture("polyoffset-expected.json")).unwrap();
         let cases = cases.as_array().unwrap();
         assert!(cases.len() >= 40);
-        let (mut numbers, mut exact, mut worst) = (0usize, 0usize, 0.0f64);
+        let (mut numbers, mut exact, mut worst, mut repaired) = (0usize, 0usize, 0.0f64, 0);
         for c in cases {
             let name = c["name"].as_str().unwrap();
             let want = expected.get(name).unwrap_or_else(|| panic!("{name}: no expected result"));
@@ -1120,6 +1257,17 @@ mod tests {
             let (d, arc_tol) = (c["d"].as_f64().unwrap(), c["arcTol"].as_f64().unwrap_or(0.01));
             let got = offset_polygon(&poly, d, arc_tol);
             let sizes: Vec<usize> = serde_json::from_value(want["loops"].clone()).unwrap();
+            // Bewusst anders als das alte Programm: Ihm fehlte bei wenigen Formen fast die ganze Fläche, übrig waren nur Krümel
+            if got.iter().map(|l| l.len()).ne(sizes.iter().copied()) {
+                let nums: Vec<f64> = base64(want["xy"].as_str().unwrap()).chunks(8).map(|q| f64::from_le_bytes(q.try_into().unwrap())).collect();
+                let old: Vec<P> = nums.chunks(2).map(|q| [q[0], q[1]]).collect();
+                let mut from = 0;
+                let old: Vec<Vec<P>> = sizes.iter().map(|n| { from += n; old[from - n..from].to_vec() }).collect();
+                assert!(complete(&poly, d, arc_tol, &got) && !complete(&poly, d, arc_tol, &old), "{name}: {:?} instead of {sizes:?}", got.iter().map(|l| l.len()).collect::<Vec<_>>());
+                println!("{name}: {:.1} mm² instead of {:.1} mm²", got.iter().map(|l| polygon_area(l)).sum::<f64>(), old.iter().map(|l| polygon_area(l)).sum::<f64>());
+                repaired += 1;
+                continue;
+            }
             assert_eq!(got.iter().map(|l| l.len()).collect::<Vec<_>>(), sizes, "{name}: contours and their point counts");
             let bytes = base64(want["xy"].as_str().unwrap());
             let mut wanted = bytes.chunks(8).map(|q| f64::from_le_bytes(q.try_into().unwrap()));
@@ -1142,6 +1290,7 @@ mod tests {
             let probes = pts(&c["probes"]);
             assert_eq!(probes.iter().map(|q| point_in_poly(q[0], q[1], &poly)).collect::<Vec<_>>(), inside, "{name}: point in contour");
         }
+        assert!(repaired <= 6, "{repaired}");
         println!("{} cases, {numbers} coordinates: {exact} identical to the last bit, largest difference {worst:e} mm", cases.len());
     }
 

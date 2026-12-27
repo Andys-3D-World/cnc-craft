@@ -7,6 +7,7 @@
 - **Opening PDF: hidden layers stay out.** Paths on layers that are switched off in the file are left out, and a note says how many. Colour gradients now come in with their outline, and files packed in two old ways (LZW, run length) can be read.
 
 **Fixed**
+- Tool offset (milling, kerf): outlines with a very short edge at a corner, or with places exactly as wide as the tool, could lose almost the whole path. The result is now checked and, if something is missing, calculated again
 - **Opening SVG: drawings inside the drawing.** Nested drawings and symbols with their own units (viewBox) came in with the wrong size or in the wrong place. Position, size, aspect ratio and percentages now count.
 - **Opening DXF: a block that inserts itself.** Such a broken file kept the program busy for seconds and drew the block 20 times. It is now drawn once.
 
