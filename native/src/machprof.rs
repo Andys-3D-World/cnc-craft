@@ -121,15 +121,28 @@ pub fn load(st: &Settings, mode: &str) -> Option<Value> {
     Some(Value::Object(m))
 }
 
+fn saved_name(tx: &Texts, sv: &Value) -> String {
+    match profile_by_id(s(sv, "id")) {
+        Some(p) => profile_name(tx, p),
+        None => js_string(sv.get("name").unwrap_or(&Value::Null)),
+    }
+}
+fn saved_size(sv: &Value) -> String {
+    let f = |k: &str| crate::jsmath::js_num((js_number(sv.get(k)) * 10.0).round() / 10.0);
+    format!("{} × {} mm", f("w"), f("h"))
+}
+
 /// Text „Maschine: …“ (refresh_line, ohne HTML; Maße in mm wie beim Probestück)
 pub fn line(tx: &Texts, saved: Option<&Value>) -> String {
     let Some(sv) = saved else { return tx.t("mw.none") };
-    let name = match profile_by_id(s(sv, "id")) {
-        Some(p) => profile_name(tx, p),
-        None => js_string(sv.get("name").unwrap_or(&Value::Null)),
-    };
-    let f = |k: &str| crate::jsmath::js_num((js_number(sv.get(k)) * 10.0).round() / 10.0);
-    format!("{} · {} × {} mm", tx.tv("mw.current", &[("name", name)]), f("w"), f("h"))
+    format!("{} · {}", tx.tv("mw.current", &[("name", saved_name(tx, sv))]), saved_size(sv))
+}
+
+/// Nur Name und Größe („OpenBuilds LEAD 1515 · 1500 × 1500 mm“); keine gewählt oder ohne Namen: leer
+pub fn plain(tx: &Texts, saved: Option<&Value>) -> String {
+    let Some(sv) = saved else { return String::new() };
+    let name = saved_name(tx, sv);
+    if name.trim().is_empty() || name == "null" { String::new() } else { format!("{name} · {}", saved_size(sv)) }
 }
 
 // ------------------------------------------------------------------ Assistent

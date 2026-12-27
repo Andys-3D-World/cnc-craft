@@ -562,7 +562,7 @@ pub fn console_tail(lines: &[String], n: usize) -> Vec<String> {
     kept[from..].iter().map(|l| clean_text(l)).collect()
 }
 
-fn conn_text(c: &str) -> &'static str {
+pub fn conn_text(c: &str) -> &'static str {
     if c == "net" {
         "Wi-Fi / network"
     } else {
@@ -663,6 +663,11 @@ fn build_url(r: &BugReport, what: &[u16], steps: &[u16], expected: &[u16], lines
     if !lines.is_empty() {
         q.push(("console", u(&lines.iter().map(|l| clean_text(l)).collect::<Vec<_>>().join("\n"))));
     }
+    address(&q)
+}
+
+/// Adresse „Neues Issue“ aus Feldern (Name wie im Formular, Text ungekürzt)
+fn address(q: &[(&str, U)]) -> String {
     let mut url = format!("https://github.com/{ISSUE_REPO}/issues/new?");
     for (n, (k, v)) in q.iter().enumerate() {
         if n > 0 {
@@ -673,6 +678,11 @@ fn build_url(r: &BugReport, what: &[u16], steps: &[u16], expected: &[u16], lines
         form_enc(v, &mut url);
     }
     url
+}
+
+/// dasselbe für andere Formulare (okreport.rs); die Texte müssen schon bereinigt sein (`clean_text`)
+pub fn form_address(fields: &[(&str, String)]) -> String {
+    address(&fields.iter().map(|(k, v)| (*k, u(v))).collect::<Vec<_>>())
 }
 
 /// Adresse der GitHub-Seite „Neues Issue“ mit vorausgefüllten Feldern. Wird sie zu lang, fallen zuerst die ältesten

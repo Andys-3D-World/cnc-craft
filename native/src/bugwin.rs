@@ -196,20 +196,7 @@ impl App {
     }
 
     pub(crate) fn bug_open(&mut self) {
-        let last = crate::boardinfo::last_seen(&crate::settings::Settings::load());
-        let text = |k: &str| last.as_ref().and_then(|v| v[k].as_str()).unwrap_or("").to_string();
-        let name = self.link.info.name.clone();
-        let fw = self.link.firmware.clone().filter(|f| !f.is_empty()).unwrap_or_else(|| text("firmware"));
-        let info = BugInfo {
-            version: crate::updater::version(),
-            os: std::env::consts::OS.into(),
-            arch: std::env::consts::ARCH.into(),
-            mode: self.project.bed_mode(self.project.active).to_string(),
-            board: if name.is_empty() { text("name") } else { name },
-            firmware: fw,
-            connection: connection(self.link.connected(), &self.link.target).into(),
-        };
-        self.rest.bug = Some(BugWin::new(info, &self.st.log));
+        self.rest.bug = Some(BugWin::new(self.report_info(), &self.st.log));
     }
 
     pub(crate) fn bug_window(&mut self, ctx: &egui::Context) {

@@ -124,5 +124,19 @@ h2 { font-size: clamp(26px, 3.6vw, 36px); margin: 0 0 10px; letter-spacing: -.01
 footer { padding: 40px 0 60px; color: var(--muted); font-size: 14px; border-top: 1px solid var(--line); }
 footer p { margin: 6px 0; }
 
+/* Seite „Getestete Maschinen“ (tools/website/machines.py) */
+.sub-h1 { font-size: clamp(30px, 4.4vw, 42px); line-height: 1.15; margin: 0 0 10px; letter-spacing: -.01em; }
+.machs { grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); }
+.mach { display: flex; flex-direction: column; gap: 10px; }
+.mach h2 { font-size: 20px; margin: 0; }
+.mach .kind { font-size: 14px; }
+.mach ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.mach li { background: #1d3a2b; color: #b9f0cd; border-radius: 999px; padding: 2px 12px; font-size: 14px; font-weight: 600; }
+.mach li.partly { background: #3a2f16; color: #ffdf9e; }
+.mach li.no { background: #43212a; color: #ffc4cd; }
+.mach .src { margin-top: auto; padding-top: 4px; font-size: 13px; }
+.mach a { text-decoration: underline; text-underline-offset: 2px; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
 /* Links im Fließtext unterstreichen (nicht nur an der Farbe erkennbar) */
 .lead a, footer a, details p a, .dl-grid .hint a { text-decoration: underline; text-underline-offset: 2px; }

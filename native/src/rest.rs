@@ -19,6 +19,9 @@ pub struct Rest {
     pub bug: Option<crate::bugwin::BugWin>,
     /// Hinweis nach mehreren fertigen Jobs
     pub tip: crate::supporttip::Tip,
+    /// Fenster „Meine Maschine melden“ und die Frage danach (okwin.rs)
+    pub ok: Option<crate::okwin::OkWin>,
+    pub ok_ask: Option<crate::okwin::Ask>,
     /// Werkzeugreihe in der Zeichnung
     pub rack: crate::rackview::Rack,
     /// Fräsen + Laser: Felder und Messen des Laser-Kopfs (laserstepui.rs)
@@ -34,6 +37,8 @@ impl App {
         self.plate_job_frame(ctx);
         self.card_read_window(ctx);
         self.support_tip(ctx);
+        self.ok_ask(ctx);
+        self.ok_window(ctx);
         self.bug_window(ctx);
     }
 }

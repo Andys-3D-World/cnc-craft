@@ -230,6 +230,10 @@ Any help is welcome: report bugs and suggest ideas in [Issues](https://github.co
 or [Discussions](https://github.com/Andys-3D-World/cnc-craft/discussions), improve translations
 (`src/i18n/lang/*.json`) or test new boards and machines.
 
+**Does it run with your machine?** [Tell us](https://github.com/Andys-3D-World/cnc-craft/issues/new?template=machine_report.yml) what
+you use and what works. Reported machines are in the list of
+[tested machines](https://andys-3d-world.github.io/cnc-craft/machines.html).
+
 **Developed with AI:** CNC Craft is developed by Andreas Piaszek (Andys 3D World). The AI tool
 [Claude Code](https://claude.com/claude-code) by Anthropic helps with the programming – CNC Craft wouldn't be this far
 without it. Ideas, planning and decisions are mine. Every change is reviewed by me. What has been tested on a real machine or

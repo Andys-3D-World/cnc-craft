@@ -87,7 +87,7 @@ impl App {
                 self.upd.start_check(ctx, prefs.betas, false);
             }
         }
-        let mut bug = false;
+        let (mut bug, mut works) = (false, false);
         let (mut open, mut gpu, mut check, mut install, mut skip) = (true, false, false, false, None);
         let blocked = self.upd_blocked();
         let can = updater::target().is_some();
@@ -186,6 +186,17 @@ impl App {
                     }
                     ui.add_space(4.0);
                 });
+                look::section(ui, icons, "check", &tx.t("ok.aboutTitle"), |ui| {
+                    small(ui, tx.t("ok.aboutText"));
+                    ui.add_space(6.0);
+                    ui.horizontal_wrapped(|ui| {
+                        works = look::button_w(ui, &tx.t("ok.title"), Tone::Plain, true, 0.0).clicked();
+                        if look::button_w(ui, &tx.t("ok.list"), Tone::Plain, true, 0.0).clicked() {
+                            open_url(&crate::okreport::list_url(&tx.lang));
+                        }
+                    });
+                    ui.add_space(4.0);
+                });
                 look::section(ui, icons, "bug", &tx.t("bug.aboutTitle"), |ui| {
                     small(ui, tx.t("bug.aboutText"));
                     ui.add_space(6.0);
@@ -258,6 +269,10 @@ impl App {
         }
         if bug {
             self.bug_open();
+            open = false;
+        }
+        if works {
+            self.ok_open(None);
             open = false;
         }
         if !open {

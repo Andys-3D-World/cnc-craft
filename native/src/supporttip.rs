@@ -22,6 +22,17 @@ pub struct Tip {
     show: Option<(i64, Instant)>,
 }
 
+impl Tip {
+    pub fn open(&self) -> bool {
+        self.show.is_some()
+    }
+}
+
+/// Abstand der Hinweise von der Ecke unten links: neben der Werkzeugleiste, in der Simulation über den Abspiel-Knöpfen
+pub fn corner(page: crate::shell::Page) -> egui::Vec2 {
+    if page == crate::shell::Page::Sim { vec2(16.0, -116.0) } else { vec2(64.0, -40.0) }
+}
+
 /// neuer Stand nach einem fertigen Job und ob der Hinweis kommt
 pub fn count(old: Option<&str>, off: bool) -> (i64, bool) {
     let t = old.unwrap_or("").trim_start();
@@ -54,10 +65,14 @@ impl App {
             self.rest.tip.show = None;
             return;
         }
+        // in der Ansicht für Touch-Bildschirme lägen dort die großen Knöpfe
+        if self.touch.on {
+            return;
+        }
         ctx.request_repaint_after(at + SHOW - now + Duration::from_millis(20));
         let tx = &self.tx;
         let (mut close, mut never, mut kofi) = (false, false, false);
-        egui::Area::new(egui::Id::unique("support-tip")).order(egui::Order::Foreground).anchor(egui::Align2::LEFT_BOTTOM, vec2(64.0, -40.0)).show(ctx, |ui| {
+        egui::Area::new(egui::Id::unique("support-tip")).order(egui::Order::Foreground).anchor(egui::Align2::LEFT_BOTTOM, corner(self.st.page)).show(ctx, |ui| {
             egui::Frame::popup(ui.style()).inner_margin(14).show(ui, |ui| {
                 ui.set_width(300.0);
                 ui.label(RichText::new(tx.tv("support.milestone", &[("n", n.to_string())])).font(theme::font(11.4, W::Bold)));

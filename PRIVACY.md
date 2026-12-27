@@ -29,6 +29,8 @@ user or the person installing or operating it. The only exceptions are:
   that folder is inside a cloud service (Dropbox, OneDrive, iCloud …), the libraries are uploaded by that service.
 - **Bug report:** the report window only opens a pre-filled GitHub page in the browser when the user clicks it. Nothing
   is sent before the user submits that page, and only the information they ticked is included.
+- **Report my machine:** works the same way. After a job without errors the program may ask whether you want to report your
+  machine; the answer is only stored on your computer. The window shows the whole text before the browser opens.
 - **Links** (firmware downloads, help pages) are only opened in the browser when the user clicks them.
 
 All settings and libraries are stored locally on the user's computer (app data folder, shown in ⓘ).
@@ -39,6 +41,7 @@ CNC Craft sammelt, speichert und sendet keine persönlichen Daten – keine Tele
 Einzige automatische Verbindung ist die tägliche Update-Prüfung bei GitHub (abschaltbar unter ⓘ). Verbindungen zu
 Maschinen, Kameras und die 📡-Suche gehen nur zu Geräten im eigenen Heimnetz und nur, wenn du sie startest.
 Einstellungen und Bibliotheken bleiben auf deinem Rechner. „Jetzt aktualisieren“ lädt die neue Version von github.com.
+„Fehler melden“ und „Meine Maschine melden“ öffnen nur eine ausgefüllte GitHub-Seite im Browser; abgeschickt wird erst, wenn du es dort tust.
 Geräte der smarten Werkstatt (Shelly, Tasmota, Home Assistant …) bekommen unverschlüsselte HTTP-/MQTT-Nachrichten –
 nur im eigenen Netz nutzen; ihre Passwörter/Schlüssel liegen unverschlüsselt in der Einstellungsdatei. Liegt der
 Sync-Ordner der Werkstatt in einer Cloud (Dropbox, OneDrive …), lädt dieser Dienst die Bibliotheken hoch. Die Handy-Ansicht bietet nur, solange du sie

@@ -1,0 +1,81 @@
+name: ✅ My machine works
+description: Tell others which machine you use with CNC Craft and what works
+title: "[Machine] "
+labels: ["tested machine"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you! CNC Craft sends no data home, so this is the only way to know which machines it runs on.
+        We add your machine to the list of [tested machines](https://andys-3d-world.github.io/cnc-craft/machines.html), with a link to this page. This page is public.
+        Easiest from the program: click ⓘ at the top right, then "Report my machine" (from the version after 0.6.9 on). You can write in **English or German** (Deutsch ist auch okay).
+
+  - type: input
+    id: machine
+    attributes:
+      label: Machine
+      description: Maker, model and size, or "own build".
+      placeholder: "e.g. OpenBuilds LEAD 1515, 1500 × 1500 mm"
+    validations:
+      required: true
+
+  - type: input
+    id: board
+    attributes:
+      label: Board / controller
+      placeholder: "e.g. MKS DLC32 V2.1, Arduino Uno + CNC Shield V3, Ruida RDC6445G"
+
+  - type: input
+    id: firmware
+    attributes:
+      label: Firmware and version
+      description: "Shown by `$I` (GRBL) or `M115` (Marlin)."
+      placeholder: "e.g. GRBL 1.1h, FluidNC 4.0.3, grblHAL 20260101"
+
+  - type: dropdown
+    id: connection
+    attributes:
+      label: Connection
+      options:
+        - USB
+        - Wi-Fi / network
+
+  - type: input
+    id: version
+    attributes:
+      label: CNC Craft version
+      description: Click ⓘ at the top right of CNC Craft.
+      placeholder: "0.6.9"
+    validations:
+      required: true
+
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: "e.g. Windows 11, macOS, Linux"
+
+  - type: textarea
+    id: works
+    attributes:
+      label: What works?
+      description: "One line for each thing you tried: works, works partly, or does not work. Leave out what you did not try."
+      placeholder: |
+        - Connecting and jogging: works
+        - Homing and zero point: works
+        - Pause and Stop: works
+        - Milling: works
+        - Laser cutting and engraving: works
+        - Plasma cutting: works
+        - Plotter (pen or knife): works
+        - Rotary axis: works
+        - Tool change: works partly
+        - Probing and height map: does not work
+    validations:
+      required: true
+
+  - type: textarea
+    id: note
+    attributes:
+      label: Notes and photos
+      description: Special settings, tips for others, what you made. Photos are welcome, drag them into this field.

@@ -1,12 +1,13 @@
 # CNC Craft – Webseite erzeugen (GitHub Pages, Ordner docs/)
 # Aufruf:  python3 tools/website/build.py docs
-# Schreibt docs/index.html (Englisch), docs/de/index.html (Deutsch) und docs/sitemap.xml.
+# Schreibt docs/index.html (Englisch), docs/de/index.html (Deutsch), docs/sitemap.xml und die Seite „Getestete Maschinen“ (machines.py).
 # Texte der Seite stehen unten in T; CSS kommt aus docs/assets/site.css und wird in die Seiten eingebettet.
 # Bilder: docs/assets/img/<de|en>/<name>-<480|960|1800>.webp (tools/website/shots.py, dann pictures.py)
 import json, os, sys
 OUT = sys.argv[1]
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import greeting   # small greetings on holidays, shown by date in the browser
+import machines   # page "Tested machines"
 # Knopf für Linux: bleibt versteckt, bis das neueste Release ein Flatpak hat (site.js); Paketquelle: .github/workflows/pages.yml
 FLATPAK = '<a data-flatpak hidden href="/cnc-craft/flatpak/cnc-craft.flatpakref">⬇ {}</a>'
 SITE = "https://andys-3d-world.github.io/cnc-craft/"
@@ -99,7 +100,7 @@ T = {
           "Test new jobs without a workpiece or at low power first. CNC Craft is beta software and comes without warranty."]),
   fh2="Frequently asked questions",
   faq=[("Is CNC Craft really free?", "Yes. CNC Craft is open source under the GPL-3.0 license. All features are free, there is no paid version and no subscription."),
-       ("Which machines and controllers are supported?", "Laser engravers, CNC routers and plasma cutters with GRBL, grblHAL, FluidNC or Grbl_ESP32 (USB and Wi-Fi), Marlin, Ruida CO₂ controllers and K40 lasers (M2 Nano). Which of them have been tried on a real machine is stated in the changelog."),
+       ("Which machines and controllers are supported?", "Laser engravers, CNC routers and plasma cutters with GRBL, grblHAL, FluidNC or Grbl_ESP32 (USB and Wi-Fi), Marlin, Ruida CO₂ controllers and K40 lasers (M2 Nano). See the <a href=\"machines.html\">tested machines</a>, with what works on them. You can add yours."),
        ("Is it a replacement for LightBurn or Estlcam?", "CNC Craft is a free alternative with a similar workflow: laser layers like in LightBurn, router toolpaths like in Estlcam and machine control like in OpenBuilds. It is not affiliated with these products."),
        ("Does it run on Mac and Linux?", "Yes – macOS (Apple chip and Intel), Windows 10/11 and Linux (AppImage, .deb, .rpm)."),
        ("Does CNC Craft use AI?", "Only if you want it to. There is an optional access for Claude that is switched off at first. It can draw and use the generators, but it can never move, connect or start a machine."),
@@ -107,7 +108,7 @@ T = {
   suh="Support CNC Craft", sul="CNC Craft is free and stays free. If it helps you, you can support the development – or simply give it a star and tell others about it.",
   kofi="☕ Ko-fi", spons="💜 GitHub Sponsors", issues="🐞 Report a bug",
   foot=['Made by Andreas Piaszek – <a href="https://www.youtube.com/results?search_query=Andys+3D+World">Andys 3D World</a> on YouTube, TikTok and Instagram.',
-        'Developed with the help of the AI tool <a href="https://claude.com/claude-code">Claude Code</a> by Anthropic; every change is reviewed. What has been tested on a real machine, and what has not yet, is stated in the <a href="' + GH + '/blob/main/CHANGELOG.md">changelog</a>.',
+        'Developed with the help of the AI tool <a href="https://claude.com/claude-code">Claude Code</a> by Anthropic; every change is reviewed. What has been tested on a real machine, and what has not yet, is stated in the <a href="' + GH + '/blob/main/CHANGELOG.md">changelog</a>. <a href="machines.html">Tested machines</a>.',
         'Free software under the <a href="' + GH + '/blob/main/LICENSE">GNU GPL v3</a>. <a href="{legal}">Privacy</a>: no tracking and no cookies on this page.{imprint}',
         'Product names (LightBurn, Estlcam, OpenBuilds, MKS, BIGTREETECH, Sienci, Arduino, Ruida …) belong to their owners and are only used to describe similar workflows and compatibility. CNC Craft is not affiliated with or endorsed by them.'],
  ),
@@ -195,7 +196,7 @@ T = {
           "Neue Jobs zuerst ohne Werkstück oder mit wenig Leistung testen. CNC Craft ist eine Beta-Version ohne Gewährleistung."]),
   fh2="Häufige Fragen",
   faq=[("Ist CNC Craft wirklich kostenlos?", "Ja. CNC Craft ist Open Source unter der Lizenz GPL-3.0. Alle Funktionen sind frei, es gibt keine Bezahl-Version und kein Abo."),
-       ("Welche Maschinen und Steuerungen werden unterstützt?", "Laser, CNC-Fräsen und Plasmaschneider mit GRBL, grblHAL, FluidNC oder Grbl_ESP32 (USB und WLAN), Marlin, Ruida-CO₂-Steuerungen und K40-Laser (M2 Nano). Was davon an einer echten Maschine ausprobiert ist, steht im Changelog."),
+       ("Welche Maschinen und Steuerungen werden unterstützt?", "Laser, CNC-Fräsen und Plasmaschneider mit GRBL, grblHAL, FluidNC oder Grbl_ESP32 (USB und WLAN), Marlin, Ruida-CO₂-Steuerungen und K40-Laser (M2 Nano). Welche Maschinen schon wirklich damit laufen, steht unter <a href=\"machines.html\">Getestete Maschinen</a>. Deine kannst du dort melden."),
        ("Ersetzt es LightBurn oder Estlcam?", "CNC Craft ist eine kostenlose Alternative mit ähnlicher Arbeitsweise: Laser-Ebenen wie in LightBurn, Fräsbahnen wie in Estlcam und Maschinensteuerung wie in OpenBuilds. Es ist mit diesen Produkten nicht verbunden."),
        ("Läuft es auf Mac und Linux?", "Ja – macOS (Apple-Chip und Intel), Windows 10/11 und Linux (AppImage, .deb, .rpm)."),
        ("Benutzt CNC Craft eine KI?", "Nur, wenn du das willst. Es gibt einen Zugriff für Claude, der am Anfang ausgeschaltet ist. Er kann zeichnen und die Generatoren benutzen, aber nie eine Maschine bewegen, verbinden oder starten."),
@@ -203,7 +204,7 @@ T = {
   suh="CNC Craft unterstützen", sul="CNC Craft ist kostenlos und bleibt es. Wenn es dir hilft, kannst du die Entwicklung unterstützen – oder einfach einen Stern geben und es weitererzählen.",
   kofi="☕ Ko-fi", spons="💜 GitHub Sponsors", issues="🐞 Fehler melden",
   foot=['Gemacht von Andreas Piaszek – <a href="https://www.youtube.com/results?search_query=Andys+3D+World">Andys 3D World</a> auf YouTube, TikTok und Instagram.',
-        'Entwickelt mit Hilfe des KI-Werkzeugs <a href="https://claude.com/claude-code">Claude Code</a> von Anthropic; jede Änderung wird geprüft. Was an einer echten Maschine getestet ist und was noch nicht, steht im <a href="' + GH + '/blob/main/CHANGELOG.md">Changelog</a>.',
+        'Entwickelt mit Hilfe des KI-Werkzeugs <a href="https://claude.com/claude-code">Claude Code</a> von Anthropic; jede Änderung wird geprüft. Was an einer echten Maschine getestet ist und was noch nicht, steht im <a href="' + GH + '/blob/main/CHANGELOG.md">Changelog</a>. <a href="machines.html">Getestete Maschinen</a>.',
         'Freie Software unter der <a href="' + GH + '/blob/main/LICENSE">GNU GPL v3</a>. <a href="{legal}">Datenschutz</a>: kein Tracking und keine Cookies auf dieser Seite.{imprint}',
         'Produktnamen (LightBurn, Estlcam, OpenBuilds, MKS, BIGTREETECH, Sienci, Arduino, Ruida …) gehören ihren Inhabern und beschreiben nur ähnliche Arbeitsweisen und Kompatibilität. CNC Craft ist mit ihnen nicht verbunden und wird von ihnen nicht unterstützt.'],
  ),
@@ -514,6 +515,9 @@ for lang, folder in (("en", OUT), ("de", OUT + "/de")):
         open(folder + "/" + LEGAL[lang]["imprint"][0], "w").write(legal_page(lang, "imprint"))
     else:
         print(f"imprint ({lang}) not written – fill in CONTACT['address'] in tools/website/build.py")
+for lang, folder in (("en", OUT), ("de", OUT + "/de")):
+    text = machines.page(lang, T[lang]["base"], CSS, SITE, GH, SOON[lang])
+    open(folder + "/" + machines.TEXT[lang]["file"], "w").write(text)
 open(OUT + "/index.html", "w").write(page("en"))
 open(OUT + "/de/index.html", "w").write(page("de"))
 import datetime
@@ -522,6 +526,8 @@ open(OUT + "/sitemap.xml", "w").write(f'''<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
   <url><loc>{SITE}</loc><lastmod>{TODAY}</lastmod><xhtml:link rel="alternate" hreflang="de" href="{SITE}de/"/><xhtml:link rel="alternate" hreflang="en" href="{SITE}"/></url>
   <url><loc>{SITE}de/</loc><lastmod>{TODAY}</lastmod><xhtml:link rel="alternate" hreflang="de" href="{SITE}de/"/><xhtml:link rel="alternate" hreflang="en" href="{SITE}"/></url>
+  <url><loc>{SITE}machines.html</loc><lastmod>{TODAY}</lastmod><xhtml:link rel="alternate" hreflang="de" href="{SITE}de/machines.html"/><xhtml:link rel="alternate" hreflang="en" href="{SITE}machines.html"/></url>
+  <url><loc>{SITE}de/machines.html</loc><lastmod>{TODAY}</lastmod><xhtml:link rel="alternate" hreflang="de" href="{SITE}de/machines.html"/><xhtml:link rel="alternate" hreflang="en" href="{SITE}machines.html"/></url>
 </urlset>
 ''')
 print("ok")

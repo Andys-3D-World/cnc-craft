@@ -851,6 +851,7 @@ mod rackview;
 mod langpack;
 mod supporttip;
 mod bugwin;
+mod okwin;
 mod handbook;
 mod openfile;
 mod winhelp;
@@ -861,6 +862,8 @@ mod surfwin;
 mod samplewin;
 #[path = "../../core/src/bugrep.rs"]
 mod bugrep;
+#[path = "../../core/src/okreport.rs"]
+mod okreport;
 mod wifiscan;
 mod cmdline;
 mod cmdsearch;

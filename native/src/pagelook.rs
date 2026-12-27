@@ -751,6 +751,7 @@ impl App {
                 "wifi" => self.wifi_open(),
                 "align" => self.cam_align_open(),
                 "macros" => self.macro_edit(),
+                "ok" | "okbad" | "okask" | "okasksim" => self.ok_look(b),
                 _ => {}
             },
             // ein Beispielprojekt geöffnet, z. B. „ex.sign“; „ex.sign.top“: gleich in der Simulation

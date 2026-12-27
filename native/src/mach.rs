@@ -346,6 +346,8 @@ pub struct Link {
     pub welcomes: u64,
     /// so oft ist ein Job wirklich fertig geworden (nicht abgebrochen, kein Prüflauf) – für Makros nach dem Job
     pub finished: u64,
+    /// gerade ist ein echter Job ohne Fehler fertig geworden (okwin.rs nimmt es sich)
+    pub ok_job: bool,
     /// einzeln gefragte Einstellungen (`$32` an der Konsole): Antwort zeigen, 10 s lang, einmal (echoSettingReply)
     asked: std::cell::RefCell<HashMap<String, Instant>>,
     /// Board-Infos aus $I (machine.info); `info_new` = seit dem letzten Speichern etwas erkannt (boardinfo.rs)
@@ -417,6 +419,7 @@ impl Default for Link {
             ov: [100.0; 3],
             welcomes: 0,
             finished: 0,
+            ok_job: false,
             asked: Default::default(),
             info: Default::default(),
             info_new: false,
@@ -1007,6 +1010,7 @@ impl Link {
                     // ein Probelauf ist kein fertiger Job: keine Makros, keine Auftragsliste
                     if v["aborted"].as_bool() != Some(true) && !self.dry {
                         self.finished += 1;
+                        self.ok_job = n("errors") == 0;
                     }
                     if v["aborted"].as_bool() == Some(true) {
                         let r = format!("m.reason.{}", v["reason"].as_str().unwrap_or("stopped"));

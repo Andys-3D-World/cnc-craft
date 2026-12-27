@@ -242,6 +242,10 @@ Jede Hilfe ist willkommen: Fehler melden und Ideen vorschlagen unter [Issues](ht
 oder [Discussions](https://github.com/Andys-3D-World/cnc-craft/discussions),
 Übersetzungen verbessern (`src/i18n/lang/*.json`) oder neue Boards und Maschinen testen.
 
+**Läuft es mit deiner Maschine?** [Sag uns](https://github.com/Andys-3D-World/cnc-craft/issues/new?template=machine_report.yml), was
+du benutzt und was klappt. Gemeldete Maschinen stehen in der Liste
+[Getestete Maschinen](https://andys-3d-world.github.io/cnc-craft/de/machines.html).
+
 **Mit KI entwickelt:** CNC Craft wird von Andreas Piaszek (Andys 3D World) entwickelt. Beim Programmieren hilft das
 KI-Werkzeug [Claude Code](https://claude.com/claude-code) von Anthropic – ohne diese Hilfe wäre CNC Craft nicht so weit.
 Ideen, Planung und Entscheidungen kommen von mir. Jede Änderung wird von mir geprüft. Was an einer echten Maschine oder
