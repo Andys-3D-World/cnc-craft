@@ -61,7 +61,7 @@ impl Rotary {
             mm_per_rot: 100.0,
             along: "x".into(),
             reverse: false,
-            stock: RotaryStock { shape: "round".into(), diameter: 80.0, width: 30.0, height: 30.0, sides: 6.0, flats: 30.0, d0: 60.0, d1: 30.0, cone_len: 100.0 },
+            stock: RotaryStock { shape: "round".into(), diameter: 80.0, width: 30.0, height: 30.0, sides: 6.0, flats: 30.0, d0: 60.0, d1: 30.0, cone_len: 100.0, around: false, corner: None },
         };
         let raw = st.get("cnc_craft_rotary").map(|r| if r.is_empty() { "null".to_string() } else { r });
         let Some(s) = raw.and_then(|r| serde_json::from_str::<Value>(&r).ok()).filter(|s| s.is_object() || s.is_array()) else {
@@ -83,10 +83,14 @@ impl Rotary {
         if let Some(b) = s.get("reverse").and_then(Value::as_bool) {
             r.reverse = b;
         }
+        if let Some(b) = s.get("around").and_then(Value::as_bool) {
+            r.stock.around = b;
+        }
         if let Some(sh) = text("shape").filter(|sh| ["round", "rect", "poly", "cone"].contains(sh)) {
             r.stock.shape = sh.into();
         }
         let n = |k: &str| jobtext::js_number(s.get(k));
+        r.stock.corner = Some(n("corner")).filter(|v| v.is_finite() && *v >= 0.0);
         let sides = n("sides");
         if sides.is_finite() {
             // Math.max(3, Math.min(12, Math.round(v) || 6))
@@ -145,7 +149,7 @@ impl Rotary {
         }
         if laser && warn.is_none() && self.prism() {
             let h = rotarystock::corner_radius(&self.stock) - rotarystock::min_radius(&self.stock);
-            warn = Some(tp(tx, "rot.laserCorner", &[("h", crate::jsmath::to_fixed(h, 1))]));
+            warn = Some(tp(tx, if rotarystock::bend(&self.stock) > 0.0 { "rot.laserAround" } else { "rot.laserCorner" }, &[("h", crate::jsmath::to_fixed(h, 1))]));
         }
         if laser && warn.is_none() && shape == "cone" {
             warn = Some(tx.raw("rot.laserCone"));
@@ -176,6 +180,10 @@ impl Rotary {
             let z = if self.prism() { tp(tx, "rot.gcFace", &[("k", "1".into())]) } else { "X 0".into() };
             head.push(line("rot.gcStock", &[("name", name), ("z", z)]));
         }
+        let bend = rotarystock::bend(&self.stock);
+        if bend > 0.0 {
+            head.push(line("rot.gcAround", &[("r", fixed_num(bend, 2))]));
+        }
         if !laser {
             head.push(line("rot.gcMill", &[]));
         }
@@ -188,6 +196,7 @@ impl Rotary {
             "overrun": if laser { 15 } else { 5 }, "laser": laser,
             "faces": fs.iter().map(|f| json!({ "k": f.k, "width": f.width, "apothem": f.apothem, "angle": f.angle, "end": f.end, "center": f.center })).collect::<Vec<_>>(),
             "cornerRadius": if self.prism() { rotarystock::corner_radius(&self.stock) } else { 0.0 },
+            "bend": Some(bend).filter(|b| *b > 0.0),
             "faceLabels": fs.iter().map(|f| jobtext::ascii(&tp(tx, "rot.gcFace", &[("k", crate::jsmath::js_num(f.k + 1.0))]))).collect::<Vec<_>>(),
         });
         json!({ "options": options, "head": head })
@@ -312,7 +321,7 @@ pub fn back_shapes(all: &[Value]) -> Vec<Value> {
 /// Schlüssel der Texte (Test: in jeder Sprache vorhanden)
 #[cfg(test)]
 const KEYS: &[&str] = &["rot.noRoller", "rot.prismNeedsA", "rot.aNoAxis", "rot.laserCorner", "rot.laserCone", "rot.gcHeader", "rot.gcLayout", "rot.gcStock", "rot.gcMill",
-    "rot.gcFace", "rot.dirRev", "rot.dirNormal", "rot.outside", "rot.acrossFaces", "rot.coneBeyond", "rot.tooDeep", "rot.kind.roller", "rot.kind.chuck", "ko.rotary"];
+    "rot.gcFace", "rot.gcAround", "rot.laserAround", "rot.err.crossing", "rot.dirRev", "rot.dirNormal", "rot.outside", "rot.acrossFaces", "rot.coneBeyond", "rot.tooDeep", "rot.kind.roller", "rot.kind.chuck", "ko.rotary"];
 
 #[cfg(test)]
 mod tests {

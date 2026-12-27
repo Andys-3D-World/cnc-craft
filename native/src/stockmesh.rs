@@ -56,8 +56,15 @@ pub fn world(s: &Snap, fi: f64, fj: f64, z: f64) -> P3 {
                 break;
             }
         }
-        let t = w - (f[0] + f[1]) * 0.5;
-        let rr = (f[2] + z).max(0.0);
+        // ebener Teil, dahinter der Bogen der Ecke (bend = 0: scharfe Kante)
+        let half = (f[1] - f[0] - c.bend * TAU / 4.0) * 0.5;
+        let mut t = w - f[0] - half;
+        let mut rr = (f[2] + z).max(0.0);
+        if c.bend > 0.0 && t > half {
+            let (s, k) = ((t - half) / c.bend).sin_cos();
+            let deep = (c.bend + z).max(0.0);
+            (t, rr) = (half + deep * s, f[2] - c.bend + deep * k);
+        }
         let (cs, sn) = (f[3].cos(), f[3].sin());
         ((t * cs + rr * sn) * if c.along_y { -1.0 } else { 1.0 }, -t * sn + rr * cs)
     } else {

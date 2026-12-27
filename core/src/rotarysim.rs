@@ -25,7 +25,7 @@
 
 use crate::gcodesim::{hypot2, mn, mx};
 use crate::jsmath;
-use crate::rotarystock::{cone_center, cone_radius, faces, is_prism, perimeter, surface_radius, Face, RotaryStock};
+use crate::rotarystock::{bend, bend_mid, cone_center, cone_radius, faces, is_prism, perimeter, surface_radius, Face, RotaryStock};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{json, Value};
 use std::f64::consts::PI;
@@ -154,6 +154,8 @@ pub fn wrap_sim_program(p: &Prog, r: f64, mode_a: bool, o: &WrapOpts) -> Wrapped
         d0: 0.0,
         d1: 0.0,
         cone_len: 1.0,
+        around: false,
+        corner: None,
     });
     let cone = !use_a && stock.shape == "cone";
     let cone_mid = (if ay { -1.0 } else { 1.0 }) * cone_center(&stock);
@@ -201,6 +203,17 @@ pub fn wrap_sim_program(p: &Prog, r: f64, mode_a: bool, o: &WrapOpts) -> Wrapped
     let face_on = |t: f64| -> i16 {
         let d = ((((t * band * 180.0) / PI) % 360.0) + 360.0) % 360.0;
         fs.iter().position(|f| mn((d - f.angle).abs(), 360.0 - (d - f.angle).abs()) < 0.01).map_or(-1, |k| k as i16)
+    };
+    // Schnitte um die Ecken (−2 = kein Rand zwischen den Flächen): Winkel am Anfang und am Ende eines Stücks → Fläche, an deren
+    // Bogen es liegt, und Drehung am Bogen (rad)
+    let round = bend(&stock);
+    let corner_on = |t: [f64; 2]| -> (usize, [f64; 2]) {
+        let deg = t.map(|t| t * band * 180.0 / PI);
+        // am Anfang einer Fläche nicht durch die letzte Stelle hinter dem Komma auf die Fläche davor rutschen
+        let mid = (deg[0] + deg[1]) / 2.0 + 1e-3;
+        let whole = (mid / 360.0).floor() * 360.0;
+        let k = (((mid - whole) / 90.0) as usize).min(3);
+        (k, deg.map(|d| (d - whole - fs[k].angle) * PI / 180.0))
     };
     let mut kind = vec![0u8; total];
     let mut line = vec![0u32; total];
@@ -283,7 +296,18 @@ pub fn wrap_sim_program(p: &Prog, r: f64, mode_a: bool, o: &WrapOpts) -> Wrapped
                 theta[k] = t1 as f32;
                 rx0[k] = a0k as f32;
                 rx1[k] = a1k as f32;
-                if !fs.is_empty() {
+                if round > 0.0 {
+                    let (fk, turn) = corner_on([t0v, t1]);
+                    let (fc, [my, mz]) = (&fs[fk], bend_mid(&stock, &fs[fk]));
+                    // wo das Werkzeug bei dieser Drehung stehen müsste; was daneben liegt, liegt auch im Band daneben
+                    let spot = |a: f64, y: f64, z: f64| {
+                        let (s, c) = (jsmath::sin(a), jsmath::cos(a));
+                        (fc.center + my + round * a + y - (my * c - mz * s), z - (my * s + mz * c + round - a0))
+                    };
+                    let (p0, p1) = (spot(turn[0], band * l(ya, yb, u0), z0k), spot(turn[1], band * l(ya, yb, u1), z1k));
+                    (ry0[k], rz0[k], ry1[k], rz1[k]) = (p0.0 as f32, p0.1 as f32, p1.0 as f32, p1.1 as f32);
+                    rface.as_mut().unwrap()[k] = -2;
+                } else if !fs.is_empty() {
                     let fk = if (t1 - t0v).abs() < 1e-5 { face_on(t1) } else { -1 };
                     rface.as_mut().unwrap()[k] = fk;
                     if fk >= 0 {
@@ -489,6 +513,55 @@ mod tests {
                 }
             }
             _ => assert_eq!(a, b, "{at}"),
+        }
+    }
+
+    /// Rohr 40 × 20, Radius 3, 2 mm tief rundherum: im Band ein Strich von 0 bis zum Umfang, überall 2 mm tief – auch bei
+    /// anderer Lage und Drehrichtung
+    #[test]
+    fn a_cut_around_the_corners_is_one_line_in_the_band() {
+        use crate::rotarywrap::{wrap_gcode, Options};
+        let stock = RotaryStock { around: true, corner: Some(3.0), ..serde_json::from_value(json!({ "shape": "rect", "width": 40, "height": 20 })).unwrap() };
+        let (fs, per) = (faces(&stock), perimeter(&stock));
+        for (along, reverse) in [("x", false), ("x", true), ("y", false)] {
+            let o: Options = serde_json::from_value(json!({ "axis": "a", "driveDia": 1, "partDia": 1, "along": along, "reverse": reverse, "stock": { "shape": "rect" },
+                "faces": fs.iter().map(|f| json!({ "k": f.k, "width": f.width, "apothem": f.apothem, "angle": f.angle, "end": f.end, "center": f.center })).collect::<Vec<_>>(),
+                "cornerRadius": corner_radius(&stock), "bend": bend(&stock) })).unwrap();
+            let (u, a) = if along == "y" { ("X", "Y") } else { ("Y", "X") };
+            let src: Vec<String> = ["G90", "G0 Z5", &format!("G0 {a}30 {u}0"), "G1 Z-2 F100", &format!("G1 {u}{per:.4}"), "G0 Z5"].map(String::from).to_vec();
+            let g = wrap_gcode(&src, &o).unwrap();
+            // Fahrten als Programm der Simulation
+            let mut at = [0f64; 4];
+            let mut p = Prog { n: 0, x0: vec![], y0: vec![], z0: vec![], x1: vec![], y1: vec![], z1: vec![], a0: Some(vec![]), a1: Some(vec![]), kind: vec![], line: vec![], t0: vec![], dur: vec![], dur_plain: None };
+            for (n, l) in g.iter().enumerate().skip(1) {
+                let was = at;
+                for w in l.split(' ') {
+                    if let (Some(i), Ok(v)) = ("XYZA".find(&w[..1]), w[1..].parse()) {
+                        at[i] = v;
+                    }
+                }
+                p.n += 1;
+                for (list, v) in [(&mut p.x0, was[0]), (&mut p.y0, was[1]), (&mut p.z0, was[2]), (&mut p.x1, at[0]), (&mut p.y1, at[1]), (&mut p.z1, at[2]), (p.a0.as_mut().unwrap(), was[3]), (p.a1.as_mut().unwrap(), at[3]), (&mut p.dur, 1.0)] {
+                    list.push(v as f32);
+                }
+                p.kind.push(l.starts_with("G1") as u8);
+                p.line.push(n as u32);
+                p.t0.push(n as f64);
+            }
+            let w = wrap_sim_program(&p, 10.0, true, &WrapOpts { a_scale: None, along: Some(along.into()), reverse, stock: Some(stock.clone()) });
+            let r = w.raster.unwrap();
+            assert!(r.face.unwrap().iter().all(|f| *f == -2));
+            let mut u = 0.0;
+            for k in (0..w.n).filter(|&k| w.kind[k] == 1 && (r.z0[k] as f64) < -1.9) {
+                assert!((r.y0[k] as f64 - u).abs() < 0.012 && r.y1[k] > r.y0[k], "{along} {reverse}: {} {u}", r.y0[k]);
+                assert!((r.z1[k] + 2.0).abs() < 0.012 && r.x1[k] == 30.0, "{}", r.z1[k]);
+                // am Teil: überall rund 2 mm unter der Oberfläche (von der Achse aus gemessen, neben der Ecke also etwas mehr)
+                assert!((-2.6..-1.7).contains(&w.depth[k]), "{}", w.depth[k]);
+                u = r.y1[k] as f64;
+            }
+            assert!((u - per).abs() < 2e-3, "{u} {per}");
+            // Drehungen in sicherer Höhe schneiden nichts
+            assert!((0..w.n).filter(|&k| w.kind[k] != 1 && w.line[k] < 4).all(|k| r.z0[k].min(r.z1[k]) >= -1e-3));
         }
     }
 

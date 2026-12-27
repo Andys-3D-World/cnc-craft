@@ -768,10 +768,11 @@ impl Live {
         let mk = self.p.kind[m];
         if let Some(fo) = &self.face_of {
             let fk = fo[m];
-            if fk < 0 {
+            // −1 = Drehung ohne Schnitt, −2 = Schnitt um die Ecken: der hört an keiner Kante auf
+            if fk == -1 {
                 return false;
             }
-            let (a, b) = self.face_rows[fk as usize];
+            let (a, b) = if fk < 0 { (f64::NEG_INFINITY, f64::INFINITY) } else { self.face_rows[fk as usize] };
             self.j_lo = a;
             self.j_hi = b;
         }

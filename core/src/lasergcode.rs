@@ -47,6 +47,9 @@ pub struct LinePath {
     /// geschlossen ohne Startpunkt von Hand: der Start darf wandern
     #[serde(default)]
     pub free_start: bool,
+    /// trennt das Teil ab (Enden eines Rohrs, genpost.rs): nach allen anderen, der Reihe nach 1, 2 …; 0 = wie immer
+    #[serde(default)]
+    pub part_off: f64,
 }
 
 /// Ein Bild der Ebene (Bildgravur): Lage in mm, Raster, wo seine Punkte in den Rohdaten stehen
@@ -1152,7 +1155,7 @@ pub fn generate(job: &Job, data: &[u8]) -> Result<Output, String> {
             for _ in 0..layer.start_in_tab {
                 x.w("cut.startInTab", &[]);
             }
-            let mut paths: Vec<LinePath> = layer.paths.clone();
+            let (mut paths, mut ends): (Vec<LinePath>, Vec<LinePath>) = layer.paths.iter().cloned().partition(|p| !(p.part_off > 0.0));
             // kürzeste Leerfahrten (Löcher bleiben vor ihrem Teil, siehe cutorder.rs)
             if job.optimize_order && paths.len() > 1 {
                 let items: Vec<cutorder::Item> = paths
@@ -1180,6 +1183,15 @@ pub fn generate(job: &Job, data: &[u8]) -> Result<Output, String> {
                 let l = format!("{}\n", x.c("gc.orderOpt", &[("a", js_num(js_round(before))), ("b", js_num(js_round(after)))]));
                 x.g.push_str(&l);
                 paths = steps.iter().map(|st| LinePath { pts: orient_pts(&paths[st.index], st, items[st.index].free_start), ..paths[st.index].clone() }).collect();
+            }
+            // Schnitte, die das Teil abtrennen: erst wenn alles andere fertig ist, am näheren Ende angefangen
+            ends.sort_by(|a, b| a.part_off.total_cmp(&b.part_off));
+            for mut e in ends {
+                let near = |q: P| paths.last().map(|p| if p.closed { p.pts[0] } else { p.pts[p.pts.len() - 1] }).map_or(0.0, |p| hypot2(p[0] - q[0], p[1] - q[1]));
+                if job.optimize_order && e.reversible && near(e.pts[e.pts.len() - 1]) < near(e.pts[0]) {
+                    e.pts.reverse();
+                }
+                paths.push(e);
             }
             if both {
                 x.g.push_str(&format!("F{}\n", n(layer.speed))); // nach dem Füllen wieder die Linien-Geschwindigkeit

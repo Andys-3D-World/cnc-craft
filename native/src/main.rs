@@ -685,6 +685,8 @@ mod sportshapes;
 mod ledsign;
 #[path = "../../core/src/tubecut.rs"]
 mod tubecut;
+#[path = "../../core/src/boxtube.rs"]
+mod boxtube;
 #[path = "../../core/src/ringart.rs"]
 mod ringart;
 #[path = "../../core/src/soundart.rs"]
@@ -1986,6 +1988,7 @@ impl eframe::App for App {
             } else {
                 let shapes = genpost::finish(shapes, p.kind, &p.settings, &mode, &mut self.project, &self.tx, &mut self.seed);
                 self.gen_placed(shapes, p.kind, &p.settings, p.edit, p.done, p.over.as_ref());
+                self.tube_axis(p.kind, &p.settings, &mode);
             }
         }
         self.edit_windows(&ctx);

@@ -1780,6 +1780,103 @@ mod tests {
         assert!(!p.laser_step());
     }
 
+    /// Eckiges Rohr vom Generator bis zum fertigen Programm: Laser und Fräse fahren einmal ganz herum, drehen nur über dem Teil
+    /// oder mit ausgeschaltetem Laser, und die Drehachse steht so, wie der Generator sie einstellt
+    #[test]
+    fn a_square_tube_from_the_generator_to_the_machine() {
+        let tx = Texts::new("en");
+        let set = |shape: &str| format!(r#"{{"shape":"{shape}","w":40,"h":30,"dia":40,"wall":2,"corner":4,"len":150,"start":{{"kind":"miter","angle":45,"turn":0}},"end":{{"kind":"straight"}},"n":1,"holes":[{{"x":80,"face":2,"dia":12}}],"line":false}}"#);
+        for (mode, shape) in [("laser", "box"), ("mill", "box"), ("laser", "round"), ("mill", "round")] {
+            let set = &set(shape);
+            let mut rot = crate::rpjob::rotary_load(&Settings::from_map(Default::default()));
+            crate::rpjob::rotary_set(&mut rot, &crate::genpost::tube_axis_patch("tubeCut", set, mode).unwrap());
+            let st = Settings::from_map([("cnc_craft_rotary".to_string(), rot.to_string())].into_iter().collect());
+            let mut p = Project::parse(&format!(r#"{{"format":"cnc-craft-project","machineMode":"{mode}","shapes":[]}}"#)).ok().unwrap();
+            let mut win = crate::gens::GenWin::new(|_| None);
+            win.set_layers(&p);
+            win.set_bit((mode == "mill").then_some(3.0));
+            let c = crate::gens::Ctx { tx: &tx, bed: p.bed, mode, tool_d: None };
+            let layer = p.cut_layer();
+            let mut seed = 7;
+            let (out, made, _) = win.run_headless("tubeCut", set, &c, layer.as_deref(), &mut seed).unwrap();
+            assert!(out.ok() && out.warn.is_empty(), "{:?}", out.warn);
+            let shapes = crate::genpost::finish(made.shapes, made.kind, &made.settings, mode, &mut p, &tx, &mut seed);
+            crate::edit::Editor::new(3).add(&mut p, shapes);
+            let r = Job { project: &p, settings: &st, tx: &tx, grbl: None }.make().ok().unwrap();
+            let g = r.gcode.unwrap_or_else(|| panic!("{mode}: {}", r.none));
+            assert!(r.warnings.iter().all(|w| !w.contains("edge")), "{:?}", r.warnings);
+            if let Ok(dir) = std::env::var("TUBE_OUT") {
+                std::fs::write(format!("{dir}/tube-{shape}-{mode}.nc"), &g).unwrap();
+            }
+            // erst beide Wände des Lochs, dann das rechte Ende, zuletzt das linke am Futter (nur Schnitte zählen)
+            let mut x = 0.0f64;
+            let mut seen: Vec<char> = vec![];
+            for l in g.lines().filter(|l| l.starts_with('G')) {
+                let on = l.starts_with("G1") && (mode == "mill" || !l.contains("S0"));
+                if let Some(v) = l.split_whitespace().find_map(|w| w.strip_prefix('X')?.parse().ok()) {
+                    x = v;
+                }
+                let what = if x > 130.0 { 'r' } else if x > 60.0 { 'h' } else { 'l' };
+                if on && l.contains(['X', 'Y']) && seen.last() != Some(&what) {
+                    seen.push(what);
+                }
+            }
+            assert_eq!(seen, ['h', 'r', 'l'], "{mode} {shape}");
+            if shape == "round" {
+                continue;
+            }
+            // Fahrt für Fahrt: Ort, Laser an?
+            let (mut at, mut code, mut s, mut on) = ([0.0f64; 4], 0, 0.0f64, false);
+            let (mut a_range, mut high, mut turned) = ([f64::MAX, f64::MIN], f64::MIN, 0.0);
+            let far = 25.0f64; // Hälfte der Diagonale
+            for l in g.lines() {
+                let l = l.split([';', '(']).next().unwrap();
+                let was = at;
+                for w in l.split_whitespace() {
+                    let v: f64 = w[1..].parse().unwrap_or(0.0);
+                    match &w[..1] {
+                        "G" if v <= 3.0 => code = v as i32,
+                        "M" if v == 3.0 || v == 4.0 => on = true,
+                        "M" if v == 5.0 => on = false,
+                        "S" => s = v,
+                        a if "XYZA".contains(a) => at["XYZA".find(a).unwrap()] = v,
+                        _ => {}
+                    }
+                }
+                if at == was {
+                    continue;
+                }
+                assert!(at.iter().all(|v| v.is_finite()));
+                let cutting = if mode == "laser" { on && s > 0.0 && code > 0 } else { code > 0 && at[2].min(was[2]) < 15.0 + 4.0 };
+                if at[3] != was[3] {
+                    a_range = [a_range[0].min(at[3]), a_range[1].max(at[3])];
+                    if cutting && at[2] < far - 15.0 - 0.5 {
+                        turned += (at[3] - was[3]).abs();
+                    }
+                    if code == 0 {
+                        // Drehen im Eilgang nur über der höchsten Ecke
+                        assert!(was[2].min(at[2]) > far - 4.0 * (2f64.sqrt() - 1.0) - 15.0, "{mode}: {l}");
+                        if mode == "laser" {
+                            assert!(!on || s == 0.0, "{mode}: rapid turn with the beam on: {l}");
+                        }
+                    }
+                }
+                if code == 0 && mode == "mill" && (at[0] != was[0] || at[1] != was[1]) {
+                    assert!(at[2].min(was[2]) > 0.0, "rapid in the material: {l}");
+                }
+                high = high.max(at[2]);
+            }
+            assert!(a_range[0] >= -1e-6 && a_range[1] <= 360.0 + 1e-6, "{mode}: {a_range:?}");
+            // beide Enden gehen einmal ganz herum (beim Fräsen je Durchgang)
+            assert!(turned >= 719.0 && (turned / 360.0 - (turned / 360.0).round()).abs() < 0.02, "{mode}: {turned}");
+            assert!(high < 60.0);
+            if mode == "laser" {
+                // nach dem Drehen ohne Strahl kommt die Leistung wieder
+                assert!(g.lines().filter(|l| l.starts_with("G1") && l.contains('A')).count() > 40);
+            }
+        }
+    }
+
     /// Gewölbtes Teil: aus demselben Laser-Auftrag wird ein Programm, dessen Z der Fläche folgt; ausgeschaltet bleibt es gleich
     #[test]
     fn a_curved_part_lifts_and_lowers_the_laser() {

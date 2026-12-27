@@ -1,4 +1,4 @@
-//! ROHRE ZUSCHNEIDEN: die abgewickelten Schnittlinien für runde Rohre – gerades Ende, Gehrung, Sattel (Rohr stößt auf Rohr)
+//! ROHRE ZUSCHNEIDEN: die abgewickelten Schnittlinien für runde Rohre (eckige: boxtube.rs) – gerades Ende, Gehrung, Sattel (Rohr stößt auf Rohr)
 //! und Löcher für ein kreuzendes Rohr. X = entlang des Rohrs, Y = rundherum (0 … Umfang), wie die Drehachse es erwartet;
 //! dieselben Linien taugen als Papierschablone.
 //!
@@ -79,7 +79,7 @@ pub struct Flat {
     pub long: f64,
 }
 
-fn sin_cos(deg: f64) -> (f64, f64) {
+pub fn sin_cos(deg: f64) -> (f64, f64) {
     // ganze rechte Winkel genau, damit gerade Schnitte gerade bleiben
     match deg.rem_euclid(360.0) {
         d if d == 0.0 => (0.0, 1.0),
@@ -91,30 +91,33 @@ fn sin_cos(deg: f64) -> (f64, f64) {
 }
 
 impl End {
-    fn turn(&self) -> f64 {
+    pub fn turn(&self) -> f64 {
         match *self {
             End::Straight => 0.0,
             End::Miter { turn, .. } | End::Saddle { turn, .. } => turn,
         }
     }
-    /// Abstand vom Bezugspunkt, ab dem am Winkel `a` Material bleibt (für das Anfangsende)
+    /// Abstand vom Bezugspunkt, ab dem Material bleibt: für den Punkt im Querschnitt, von der Drehung des Endes aus gesehen
+    pub fn cut(&self, side: f64, up: f64) -> Option<f64> {
+        Some(match *self {
+            End::Straight => 0.0,
+            End::Miter { angle, .. } => up * angle.to_radians().tan(),
+            End::Saddle { dia, angle, off, .. } => {
+                let ((st, ct), big, side) = (sin_cos(angle), dia / 2.0, side - off);
+                if side.abs() > big + 1e-9 {
+                    return None;
+                }
+                ((big * big - side * side).max(0.0).sqrt() + up * ct) / st
+            }
+        })
+    }
+    /// dasselbe am Winkel `a` für das Anfangsende, über die ganze Wand
     fn at(&self, a: f64, r: [f64; 2]) -> Option<f64> {
         let layers = (0..LAYERS).map(|k| r[0] + (r[1] - r[0]) * k as f64 / (LAYERS - 1) as f64);
         let mut top = f64::MIN;
+        let (s, c) = sin_cos(a - self.turn());
         for p in layers {
-            let s = match *self {
-                End::Straight => 0.0,
-                End::Miter { angle, turn } => p * sin_cos(a - turn).1 * angle.to_radians().tan(),
-                End::Saddle { dia, angle, off, turn } => {
-                    let ((sa, ca), (st, ct), big) = (sin_cos(a - turn), sin_cos(angle), dia / 2.0);
-                    let side = p * sa - off;
-                    if side.abs() > big + 1e-9 {
-                        return None;
-                    }
-                    ((big * big - side * side).max(0.0).sqrt() + p * ca * ct) / st
-                }
-            };
-            top = top.max(s);
+            top = top.max(self.cut(p * s, p * c)?);
         }
         Some(top)
     }
@@ -273,7 +276,7 @@ fn ray(ring: &[[f64; 2]], m: [f64; 2], d: [f64; 2]) -> Option<f64> {
     best
 }
 /// Umriss (gegen den Uhrzeigersinn) um `by` nach innen
-fn inset(p: &[[f64; 2]], by: f64) -> Vec<[f64; 2]> {
+pub fn inset(p: &[[f64; 2]], by: f64) -> Vec<[f64; 2]> {
     if by <= 0.0 {
         return p.to_vec();
     }
@@ -287,7 +290,7 @@ fn inset(p: &[[f64; 2]], by: f64) -> Vec<[f64; 2]> {
         })
         .collect()
 }
-fn inside(p: &[[f64; 2]], q: [f64; 2]) -> bool {
+pub fn inside(p: &[[f64; 2]], q: [f64; 2]) -> bool {
     let mut on = false;
     for i in 0..p.len() {
         let (a, b) = (p[i], p[(i + 1) % p.len()]);

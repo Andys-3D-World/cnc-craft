@@ -55,7 +55,7 @@ const PLASMA_NUMS_Z: [(&str, &str, &str); 4] = [
 /// Standard der Drehachse (rotary.ts), Reihenfolge wie dort
 fn rotary_defaults() -> Value {
     json!({ "on": false, "axis": "y", "kind": "roller", "diameter": 80, "rollerDia": 30, "mmPerRot": 100, "along": "x", "reverse": false,
-        "shape": "round", "width": 30, "height": 30, "sides": 6, "flats": 30, "d0": 60, "d1": 30, "coneLen": 100 })
+        "shape": "round", "width": 30, "height": 30, "sides": 6, "flats": 30, "d0": 60, "d1": 30, "coneLen": 100, "around": false, "corner": 0 })
 }
 const ROT_NUMS: [&str; 9] = ["diameter", "rollerDia", "mmPerRot", "width", "height", "flats", "d0", "d1", "coneLen"];
 
@@ -81,7 +81,7 @@ pub fn rotary_load(st: &Settings) -> Value {
             r[k] = json!(v);
         }
     }
-    for k in ["on", "reverse"] {
+    for k in ["on", "reverse", "around"] {
         if let Some(b) = s.get(k).and_then(Value::as_bool) {
             r[k] = json!(b);
         }
@@ -94,6 +94,9 @@ pub fn rotary_load(st: &Settings) -> Value {
         if n(k).is_finite() && n(k) > 0.0 {
             r[k] = jn(n(k));
         }
+    }
+    if n("corner").is_finite() && n("corner") >= 0.0 {
+        r["corner"] = jn(n("corner"));
     }
     r
 }
@@ -534,6 +537,21 @@ impl App {
                     }
                 }
             }
+            // eckig im Futter mit A-Achse: Schnitte rundherum, dazu der Eckenradius
+            if shape == "rect" && s("axis") == "a" {
+                let around = r["around"] == json!(true);
+                if let Some(v) = check(ui, tx, "rot.around", "rot.aroundTip", around, true) {
+                    patch.insert("around".into(), json!(v));
+                }
+                if around {
+                    if let Some(v) = row(ui, &tx.t("rot.corner"), &tx.t("rot.cornerTip"), |ui| num_in(ui, "rot-corner", js(&r["corner"]), true)) {
+                        let n = parse_float(&v);
+                        if n >= 0.0 {
+                            patch.insert("corner".into(), jn(n));
+                        }
+                    }
+                }
+            }
             if let Some(v) = check(ui, tx, "rot.reverse", "rot.reverseTip", r["reverse"] == json!(true), true) {
                 patch.insert("reverse".into(), json!(v));
             }
@@ -568,7 +586,7 @@ impl App {
             if shape != "round" {
                 let b = if along_y { "X" } else { "Y" };
                 let a = if along_y { "Y" } else { "X" };
-                hint(ui, &tx.tv(if rotarystock::is_prism(&stock) { "rot.hint.prism" } else { "rot.hint.cone" }, &[("b", b.into()), ("a", a.into())]));
+                hint(ui, &tx.tv(if rotarystock::bend(&stock) > 0.0 { "rot.hint.around" } else if rotarystock::is_prism(&stock) { "rot.hint.prism" } else { "rot.hint.cone" }, &[("b", b.into()), ("a", a.into())]));
             }
         }
         if !patch.is_empty() {

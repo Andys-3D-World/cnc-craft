@@ -773,6 +773,9 @@ pub struct Shape {
     /// offene Linie hin und her fräsen: jede Zustellung in der anderen Richtung, ohne abzuheben
     #[serde(default)]
     pub both_ways: bool,
+    /// trennt das Teil ab (Enden eines Rohrs, genpost.rs): nach allen anderen, der Reihe nach 1, 2 …; 0 = wie immer
+    #[serde(default)]
+    pub part_off: f64,
     /// T-Nut: wo der Fräser hinein- und hinauskommt
     #[serde(default)]
     pub slot_in: tslot::Way,
@@ -3358,7 +3361,8 @@ impl std::ops::Index<usize> for Entries<'_> {
 fn order(job: &Job, mut idx: Vec<usize>, from: &mut P, turned: &mut HashSet<usize>) -> Vec<usize> {
     let all = &job.shapes;
     let shapes = Entries(all);
-    let priority = |mode: &str| match mode {
+    let priority = |sh: &Shape| match sh.mode.as_str() {
+        _ if sh.part_off > 0.0 => 10.0 + sh.part_off,
         "face" => -2.0,
         "drill" => -1.0,
         "inside" => 0.0,
@@ -3369,12 +3373,12 @@ fn order(job: &Job, mut idx: Vec<usize>, from: &mut P, turned: &mut HashSet<usiz
         "tslot" => 2.6,
         _ => 3.0,
     };
-    idx.sort_by(|&a, &b| priority(&shapes[a].mode).partial_cmp(&priority(&shapes[b].mode)).unwrap());
+    idx.sort_by(|&a, &b| priority(&shapes[a]).partial_cmp(&priority(&shapes[b])).unwrap());
     let mut out: Vec<usize> = Vec::with_capacity(idx.len());
     let mut i = 0;
     while i < idx.len() {
         let mut j = i;
-        while j < idx.len() && priority(&shapes[idx[j]].mode) == priority(&shapes[idx[i]].mode) {
+        while j < idx.len() && priority(&shapes[idx[j]]) == priority(&shapes[idx[i]]) {
             j += 1;
         }
         let run = &idx[i..j];

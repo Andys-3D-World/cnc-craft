@@ -36,6 +36,24 @@ pub struct RotaryStock {
     pub d1: f64,
     #[serde(default = "nan", deserialize_with = "nan_num")]
     pub cone_len: f64,
+    /// eckig: Schnitte dürfen um die Ecken laufen, `corner` = äußerer Eckenradius (sonst jede Fläche für sich)
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub around: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub corner: Option<f64>,
+}
+
+/// kleinster Eckenradius, mit dem um die Ecken geschnitten wird: An einer ganz scharfen Kante stünde der Strahl beim Drehen
+/// auf einer Stelle. Der Unterschied zur scharfen Kante ist 0,2 mm Abstand
+pub const BEND_MIN: f64 = 0.5;
+
+/// Eckenradius, wenn Schnitte um die Ecken laufen dürfen, sonst 0 (nur quadratisch/rechteckig)
+pub fn bend(s: &RotaryStock) -> f64 {
+    let half = mn(s.width, s.height) / 2.0;
+    if s.shape != "rect" || !s.around || !(half > BEND_MIN) {
+        return 0.0;
+    }
+    s.corner.filter(|r| r.is_finite()).unwrap_or(0.0).clamp(BEND_MIN, half)
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -68,12 +86,15 @@ pub fn faces(s: &RotaryStock) -> Vec<Face> {
         }
     }
     let mut at = 0.0;
+    let r = bend(s);
+    // mit Radius: erst der ebene Teil, dann der Bogen zur nächsten Fläche (R = 0: wie immer)
     let len = list.len() as f64;
     list.iter()
         .enumerate()
         .map(|(k, &(width, apothem))| {
-            let f = Face { k: k as f64, width, apothem, angle: (k as f64 * 360.0) / len, start: at, end: at + width, center: at + width / 2.0 };
-            at += width;
+            let (flat, arc) = (width - 2.0 * r, r * PI / 2.0);
+            let f = Face { k: k as f64, width, apothem, angle: (k as f64 * 360.0) / len, start: at, end: at + flat + arc, center: at + flat / 2.0 };
+            at += flat + arc;
             f
         })
         .collect()
@@ -87,13 +108,17 @@ pub fn perimeter(s: &RotaryStock) -> f64 {
     if s.shape == "round" {
         return PI * s.diameter;
     }
-    faces(s).iter().fold(0.0, |a, f| a + f.width)
+    faces(s).iter().fold(0.0, |a, f| a + (f.width - bend(s) * (2.0 - PI / 2.0)))
 }
 
 /// Radius der Stelle, die beim Drehen am weitesten herausragt
 #[allow(dead_code)] // im Fenster anderswo gebraucht (Einstellungen, Ansicht): nur vom Test verglichen
 pub fn corner_radius(s: &RotaryStock) -> f64 {
     if s.shape == "rect" {
+        let r = bend(s);
+        if r > 0.0 {
+            return hypot2(s.width / 2.0 - r, s.height / 2.0 - r) + r;
+        }
         return hypot2(s.width, s.height) / 2.0;
     }
     if s.shape == "poly" {
@@ -165,6 +190,8 @@ pub fn fit(s: &RotaryStock, ay: bool, boxes: &[Option<FitBox>]) -> (usize, usize
     let c = perimeter(s) * PX;
     let fs = faces(s);
     let cone = s.shape == "cone";
+    // laufen Schnitte um die Ecken, darf ein Teil über mehrere Flächen gehen
+    let round = bend(s) > 0.0;
     let (mut outside, mut across, mut beyond) = (0, 0, 0);
     for b in boxes.iter().flatten() {
         // lo/hi rundherum, a0/a1 entlang der Achse (mm)
@@ -178,7 +205,7 @@ pub fn fit(s: &RotaryStock, ay: bool, boxes: &[Option<FitBox>]) -> (usize, usize
             lo * PX < -0.01 || hi * PX > c + 0.01
         };
         outside += usize::from(out);
-        across += usize::from(fs.iter().any(|f| lo < f.end - 0.01 && hi > f.end + 0.01));
+        across += usize::from(!round && fs.iter().any(|f| lo < f.end - 0.01 && hi > f.end + 0.01));
         beyond += usize::from(cone && (a0 < -0.01 || a1 > s.cone_len + 0.01));
     }
     (outside, across, beyond)
@@ -200,6 +227,10 @@ pub fn section_at(s: &RotaryStock, along: f64, n: f64) -> Vec<[f64; 2]> {
     if is_prism(s) {
         if s.shape == "rect" {
             let (w, h) = (s.width / 2.0, s.height / 2.0);
+            let r = bend(s);
+            if r > 0.0 {
+                return faces(s).iter().flat_map(|f| (0..=8).map(move |k| turned(bent(s, f, f.width / 2.0 - r + r * PI / 16.0 * k as f64), f.angle))).collect();
+            }
             return vec![[-w, h], [w, h], [w, -h], [-w, -h]];
         }
         let c = mx(3.0, js_round(s.sides));
@@ -209,6 +240,28 @@ pub fn section_at(s: &RotaryStock, along: f64, n: f64) -> Vec<[f64; 2]> {
     let r = if s.shape == "cone" { cone_radius(s, along) } else { s.diameter / 2.0 };
     circle(n, r, 0.0)
 }
+/// Punkt (quer, hoch) an einer Fläche, die um `deg` Grad verdreht liegt, im Querschnitt (y, z)
+fn turned(p: [f64; 2], deg: f64) -> [f64; 2] {
+    let (s, c) = (jsmath::sin(deg * PI / 180.0), jsmath::cos(deg * PI / 180.0));
+    [p[0] * c + p[1] * s, p[1] * c - p[0] * s]
+}
+
+/// Mitte des Bogens hinter der Fläche `f`, gemessen an ihr: quer zur Achse, Höhe über der Achse
+pub fn bend_mid(s: &RotaryStock, f: &Face) -> [f64; 2] {
+    let r = bend(s);
+    [f.width / 2.0 - r, f.apothem - r]
+}
+/// Punkt der Oberfläche bei `off` neben der Mitte der Fläche `f` (hinter dem ebenen Teil läuft er um die Ecke),
+/// gemessen an dieser Fläche: quer zur Achse, Höhe über der Achse
+fn bent(s: &RotaryStock, f: &Face, off: f64) -> [f64; 2] {
+    let (r, m) = (bend(s), bend_mid(s, f));
+    if r <= 0.0 || off <= m[0] {
+        return [off, f.apothem];
+    }
+    let t = (off - m[0]) / r;
+    [m[0] + r * jsmath::sin(t), m[1] + r * jsmath::cos(t)]
+}
+
 /// Array.from({ length: n }): Länge = ToLength(n) (abgeschnitten, NaN = 0)
 fn circle(n: f64, r: f64, shift: f64) -> Vec<[f64; 2]> {
     let len = if n.is_nan() || n <= 0.0 { 0 } else { n.trunc().min(1e7) as usize };
@@ -228,6 +281,15 @@ pub fn surface_radius(s: &RotaryStock, fs: &[Face], along: f64, phi: f64) -> f64
             let c = jsmath::cos(phi - (f.angle * PI) / 180.0);
             if c > 1e-6 {
                 best = mn(best, f.apothem / c);
+            }
+        }
+        let r = bend(s);
+        if r > 0.0 && best.is_finite() {
+            // im Bereich einer runden Ecke: Schnitt mit dem Bogen
+            let (d, m) = ([jsmath::sin(phi).abs(), jsmath::cos(phi).abs()], [s.width / 2.0 - r, s.height / 2.0 - r]);
+            if best * d[0] > m[0] && best * d[1] > m[1] {
+                let along = d[0] * m[0] + d[1] * m[1];
+                return along + mx(0.0, along * along - m[0] * m[0] - m[1] * m[1] + r * r).sqrt();
             }
         }
         return best;
@@ -278,6 +340,34 @@ mod tests {
                 _ => a == b,
             },
         }
+    }
+
+    /// Rohr 40 × 20 mit Radius 3: ebene Teile 34 und 14, Bögen 4,712 – von Hand nachgerechnet
+    #[test]
+    fn a_square_tube_with_round_corners() {
+        let sharp: RotaryStock = serde_json::from_value(json!({ "shape": "rect", "width": 40, "height": 20, "corner": 3 })).unwrap();
+        assert_eq!((bend(&sharp), perimeter(&sharp)), (0.0, 120.0));
+        let s = RotaryStock { around: true, ..sharp.clone() };
+        let (f, arc) = (faces(&s), 1.5 * PI);
+        let near = |a: f64, b: f64| assert!((a - b).abs() < 1e-9, "{a} {b}");
+        near(perimeter(&s), 96.0 + 4.0 * arc);
+        near(f[0].center, 17.0);
+        near(f[1].start, 34.0 + arc);
+        near(f[1].center, 41.0 + arc);
+        near(f[3].end, perimeter(&s));
+        near(corner_radius(&s), 17f64.hypot(7.0) + 3.0);
+        // rundherum: auf den Flächen der Abstand, an der Ecke der Bogen
+        near(surface_radius(&s, &f, 0.0, 0.0), 10.0);
+        near(surface_radius(&s, &f, 0.0, PI / 2.0), 20.0);
+        near(surface_radius(&s, &f, 0.0, 17f64.atan2(7.0)), corner_radius(&s));
+        near(surface_radius(&s, &f, 0.0, -17f64.atan2(-7.0)), corner_radius(&s));
+        for q in section_at(&s, 0.0, 0.0) {
+            near(surface_radius(&s, &f, 0.0, q[0].atan2(q[1])), q[0].hypot(q[1]));
+        }
+        // kein Radius angegeben oder zu groß; andere Formen kennen keinen
+        assert_eq!(bend(&RotaryStock { corner: None, ..s.clone() }), BEND_MIN);
+        assert_eq!(bend(&RotaryStock { corner: Some(99.0), ..s.clone() }), 10.0);
+        assert_eq!(bend(&RotaryStock { shape: "poly".into(), ..s }), 0.0);
     }
 
     /// Aufgezeichnete Ergebnisse der Fassung vor 0.6.0: runde, eckige, vieleckige und kegelige Rohteile, auch mit unsinnigen Zahlen.

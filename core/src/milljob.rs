@@ -1010,6 +1010,9 @@ pub fn run(a: &Value) -> Result<Value, String> {
         if let Some(v) = over {
             o.insert("stepOver".into(), n(v, &mut ok));
         }
+        if let Some(n) = get(s, "partOff").and_then(Value::as_f64).filter(|n| *n > 0.0) {
+            o.insert("partOff".into(), json!(n));
+        }
         if tr(get(s, "cutBoth")) && both_ways_fits(s) && !cut_set && o["flute"].is_null() {
             o.insert("bothWays".into(), json!(true));
         }

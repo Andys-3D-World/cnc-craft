@@ -680,7 +680,7 @@ static PICS: &[(&str, Pic)] = &[
         Pic::Gens(4, 0.8, &[
             c("tubeCut", r#"{"end":{"kind":"straight"},"len":150}"#, Solid, "tbc.end.saddle"),
             c("tubeCut", r#"{"start":{"kind":"miter"},"end":{"kind":"miter","turn":180},"len":150}"#, Solid, "tbc.end.miter"),
-            c("tubeCut", r#"{"start":{"kind":"straight"},"end":{"kind":"straight"},"n":2,"holes":[{"x":60},{"x":140,"to":60}]}"#, Solid, "tbc.n"),
+            c("tubeCut", r#"{"shape":"box","start":{"kind":"straight"},"end":{"kind":"miter","turn":180},"len":150,"n":1,"holes":[{"x":60,"face":2}]}"#, Solid, "tbc.shape.box"),
             c("tubeCut", r#"{"make":"paper","end":{"kind":"straight"},"len":150}"#, Flat, "tbc.make.paper"),
         ]),
     ),

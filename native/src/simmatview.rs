@@ -145,7 +145,7 @@ pub fn wrap(p: Program, plan: Option<&RotPlan>) -> (Program, Option<RotInfo>) {
     (out, Some(info))
 }
 fn round_stock(r: f64) -> RotaryStock {
-    RotaryStock { shape: "round".into(), diameter: 2.0 * r, width: 0.0, height: 0.0, sides: 4.0, flats: 0.0, d0: 0.0, d1: 0.0, cone_len: 1.0 }
+    RotaryStock { shape: "round".into(), diameter: 2.0 * r, width: 0.0, height: 0.0, sides: 4.0, flats: 0.0, d0: 0.0, d1: 0.0, cone_len: 1.0, around: false, corner: None }
 }
 
 // ------------------------------------------------------------------ Auftrag für den Abtrag (rebuild_carve in simw.rs)
@@ -395,8 +395,10 @@ pub struct Cyl {
     pub body: u8,
     pub per: f64,
     pub rev: [f64; 4],
-    /// Anfang, Ende, Abstand zur Achse, Winkel
+    /// Anfang, Ende, Abstand zur Achse, Winkel (rad)
     pub faces: Vec<[f64; 4]>,
+    /// eckig: Radius der Ecken, wenn Schnitte um sie herum laufen (sonst 0)
+    pub bend: f64,
     pub shape: String,
 }
 
@@ -406,7 +408,7 @@ impl Cyl {
         let fs = if rotarystock::is_prism(st) { rotarystock::faces(st) } else { vec![] };
         let per = rotarystock::perimeter(st);
         let rev = if st.shape == "cone" { [st.d0 / 2.0, st.d1 / 2.0, st.cone_len, per / (2.0 * std::f64::consts::PI)] } else { [r.r, r.r, 1.0, r.r] };
-        Cyl { r: r.r, along_y: r.along_y, body: if fs.is_empty() { 1 } else { 2 }, per, rev, faces: fs.iter().map(|f| [f.start, f.end, f.apothem, f.angle]).collect(), shape: st.shape.clone() }
+        Cyl { r: r.r, along_y: r.along_y, body: if fs.is_empty() { 1 } else { 2 }, per, rev, faces: fs.iter().map(|f| [f.start, f.end, f.apothem, f.angle.to_radians()]).collect(), bend: rotarystock::bend(st), shape: st.shape.clone() }
     }
 }
 
@@ -804,6 +806,35 @@ mod tests {
         // ohne A und nicht als Zeichnung: unverändert
         let (_, none) = wrap(parse("G1 X5\n"), Some(&plan));
         assert!(none.is_none());
+    }
+
+    /// eckiges Rohteil der Drehachse: Jede Stelle des Bands liegt auf dem Umriss, auf der richtigen Fläche – auch an runden Ecken
+    #[test]
+    fn a_square_part_has_its_faces_in_the_right_place() {
+        for (around, along_y) in [(false, false), (false, true), (true, false), (true, true)] {
+            let stock: crate::rotarystock::RotaryStock = serde_json::from_value(json!({ "shape": "rect", "width": 40, "height": 20, "around": around, "corner": 3 })).unwrap();
+            let info = RotInfo { r: 10.0, along_y, stock: stock.clone(), flat: [0.0; 6], a_min: 0.0, a_max: 0.0, face: None, theta: None, raster: None };
+            let s = Snap { kind: 0, nx: 4, ny: 4, x0: 0.0, y0: 0.0, cell: 0.25, t: 3.0, cut: 0.0, v: vec![0.0; 16], full: (4, 4, 0.25), warnings: vec![], cyl: Some(cyl_of(&info)), plate: None, map: None, version: 1 };
+            let spot = |u: f64, z: f64| {
+                let p = crate::stockmesh::world(&s, 0.0, u / s.cell - 0.5, z);
+                // Fläche 2 liegt auf der Seite, zu der die Achse quer dazu wächst
+                [if along_y { p[0] } else { p[1] } as f64, p[2] as f64 + 10.0]
+            };
+            let fs = crate::rotarystock::faces(&stock);
+            for (f, [y, z]) in fs.iter().zip([[0.0, 1.0], [1.0, 0.0], [0.0, -1.0], [-1.0, 0.0]]) {
+                let (p, q) = (spot(f.center, 0.0), spot(f.center, -2.0));
+                assert!((p[0] - y * f.apothem).abs() < 1e-4 && (p[1] - z * f.apothem).abs() < 1e-4, "{around} {along_y} {p:?}");
+                assert!((p[0] - q[0] - 2.0 * y).abs() < 1e-4 && (p[1] - q[1] - 2.0 * z).abs() < 1e-4);
+            }
+            let all = crate::rotarystock::perimeter(&stock);
+            for i in 0..500 {
+                let (p, q) = (spot(all * i as f64 / 500.0, 0.0), spot(all * (i + 1) as f64 / 500.0, 0.0));
+                let r = crate::rotarystock::surface_radius(&stock, &fs, 0.0, p[0].atan2(p[1]));
+                assert!((p[0].hypot(p[1]) - r).abs() < 1e-3, "{i}: {p:?} {r}");
+                // ohne Sprung und überall gleich weit
+                assert!((p[0] - q[0]).hypot(p[1] - q[1]) < all / 500.0 + 1e-3, "{i}");
+            }
+        }
     }
 
     #[test]

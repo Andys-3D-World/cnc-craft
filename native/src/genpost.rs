@@ -12,6 +12,45 @@ use serde_json::{json, Map, Value};
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 
+// ------------------------------------------------------------------ Rohr-Zuschnitt
+
+/// Drehachse passend zum Rohr: die Werte, die „Drehachse einstellen“ im Fenster ändert (rpjob::rotary_set)
+pub fn tube_axis_patch(kind: &str, settings: &str, mode: &str) -> Option<Map<String, Value>> {
+    if kind != "tubeCut" || !matches!(mode, "laser" | "mill") {
+        return None;
+    }
+    let mut g = crate::gens::tube_cut::TubeCut::default();
+    crate::gens::Generator::load(&mut g, settings);
+    g.o.axis_patch().as_object().cloned()
+}
+
+/// Enden eines Rohrs für die Drehachse: Sie trennen es ab, also erst nach den Löchern – rechts, dann links am Futter
+/// (`partOff`, sonst sortiert die Maschine nach kurzen Wegen). Beim Fräsen dazu gleich etwas tiefer als die Wand
+fn finish_tube(made: &mut [Value], s: &Value, mill: bool) {
+    if s["make"] == "paper" {
+        return;
+    }
+    let depth = s["wall"].as_f64().unwrap_or(2.0) + 0.2;
+    let mut cuts: Vec<&mut Value> = made.iter_mut().filter(|m| !truthy(m.get("isScore"))).collect();
+    if mill {
+        cuts.iter_mut().for_each(|c| c["millingDepth"] = (-depth).into());
+    }
+    for (c, n) in cuts.into_iter().rev().filter(|c| !truthy(c.get("closed"))).zip([2, 1]) {
+        c["partOff"] = n.into();
+    }
+}
+
+impl App {
+    /// nach dem Einfügen eines Rohrs die Drehachse einschalten und einstellen, wenn der Haken gesetzt ist
+    pub(crate) fn tube_axis(&mut self, kind: &str, settings: &str, mode: &str) {
+        let Some(patch) = tube_axis_patch(kind, settings, mode) else { return };
+        let mut v = crate::rpjob::rotary_load(&crate::settings::Settings::load());
+        crate::rpjob::rotary_set(&mut v, &patch);
+        crate::rpanel::store_keys(self, &[("cnc_craft_rotary", v.to_string())]);
+        self.log(self.tx.t("tbc.axisDone"));
+    }
+}
+
 // ------------------------------------------------------------------ Faltschachtel
 
 /// feste Kennungen der Falz-Ebenen (FOLD_LAYER, PERF_LAYER der App)
@@ -158,6 +197,9 @@ pub fn finish(mut made: Vec<Value>, kind: &str, settings: &str, mode: &str, proj
     if kind == "layerOrnament" && !made.is_empty() {
         let s: Value = serde_json::from_str(settings).unwrap_or(Value::Null);
         finish_tones(&mut made, &s, mode, project, tx, seed);
+    }
+    if kind == "tubeCut" {
+        finish_tube(&mut made, &serde_json::from_str(settings).unwrap_or_default(), mode == "mill");
     }
     if kind == "tray" && mode == "mill" {
         let s: Value = serde_json::from_str(settings).unwrap_or(Value::Null);

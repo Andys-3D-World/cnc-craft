@@ -358,7 +358,7 @@ pub fn run(a: &Value) -> Result<Value, String> {
             .filter(|r| !r.1)
             .map(|r| json!([plain(&r.2), cut_dir_of(r.0)]))
             .collect();
-        let (mut closed, mut open): (Vec<(Vec<Pt>, &Value)>, Vec<(Vec<Pt>, bool)>) = (vec![], vec![]);
+        let (mut closed, mut open): (Vec<(Vec<Pt>, &Value)>, Vec<(Vec<Pt>, bool, &Value)>) = (vec![], vec![]);
         for (s, is_closed, raw, cut) in &raws {
             // wie im Fenster über JSON: eine Zahl, die keine ist, kommt als null an und passt nicht
             let parsed: cutplan::ShapeCut = serde_json::from_value(cut.clone()).map_err(|e| format!("applyCuts: {e}"))?;
@@ -370,7 +370,7 @@ pub fn run(a: &Value) -> Result<Value, String> {
             if *is_closed {
                 closed.push((applied, s));
             } else {
-                open.push((applied, cut_dir_of(s).is_some()));
+                open.push((applied, cut_dir_of(s).is_some(), s));
             }
         }
         // ---- Linie: Freischnitt und Haltestege je Kontur, kleine (innere) Konturen zuerst, offene Linien am Anfang ----
@@ -400,8 +400,13 @@ pub fn run(a: &Value) -> Result<Value, String> {
                 return Err("laserPlan: no usable answer".into());
             }
             start_in_tab = r.start_in_tab;
-            for (pts, fixed) in &open {
-                paths.push((0.0, json!({ "pts": xy_list(pts, &mut ok), "closed": false, "lead": null, "runs": null, "reversible": !fixed, "freeStart": false })));
+            for (pts, fixed, s) in &open {
+                let mut p = json!({ "pts": xy_list(pts, &mut ok), "closed": false, "lead": null, "runs": null, "reversible": !fixed, "freeStart": false });
+                // trennt das Teil ab (Rohr-Ende): kommt nach allem anderen
+                if let Some(n) = get(s, "partOff").and_then(Value::as_f64).filter(|n| *n > 0.0) {
+                    p["partOff"] = json!(n);
+                }
+                paths.push((0.0, p));
             }
             let mut plans: Vec<(f64, Value)> = r
                 .closed
