@@ -184,6 +184,45 @@ fn offset_fine(polygon: &[P], d: f64, arc_tol: f64) -> Option<Vec<Vec<P>>> {
     [0.1, 0.01, 0.001].into_iter().map(|f| offset_once(polygon, d, arc_tol * f)).find(|l| !l.is_empty() && complete(polygon, d, arc_tol, l))
 }
 
+/// Haarfeine Stacheln weg: Ecken, an denen die Kontur (fast) auf demselben Weg zurückläuft und eine der beiden Kanten kürzer als
+/// `len` ist
+fn no_spikes(pts: &[P], len: f64) -> Vec<P> {
+    let mut p = clean_polygon(pts);
+    for _ in 0..20 {
+        let n = p.len();
+        if n < 4 {
+            break;
+        }
+        let spike = |i: usize| {
+            let (a, b, c) = (p[(i + n - 1) % n], p[i], p[(i + 1) % n]);
+            let (u, v) = ([b[0] - a[0], b[1] - a[1]], [c[0] - b[0], c[1] - b[1]]);
+            let (lu, lv) = (hypot2(u[0], u[1]), hypot2(v[0], v[1]));
+            mn(lu, lv) < len && u[0] * v[0] + u[1] * v[1] < -0.9 * lu * lv
+        };
+        // von zwei Ecken nebeneinander nur die erste, danach nochmal schauen
+        let (mut q, mut gone) = (Vec::with_capacity(n), false);
+        for i in 0..n {
+            gone = !gone && spike(i);
+            if !gone {
+                q.push(p[i]);
+            }
+        }
+        if q.len() == n {
+            break;
+        }
+        p = clean_polygon(&q);
+    }
+    p
+}
+/// Mit geglättetem Umriss: Zickzack-Kanten von Zehntausendstel mm und haarfeine Stacheln (Reste eines früheren Versatzes) werfen
+/// den verschobenen Linienzug quer durch die Form, und die Kontur schließt sich nirgends. Sie fallen weg, wenn man den Umriss um
+/// weniger als die Bogen-Toleranz glättet. Um genauso viel mehr Abstand, also nicht näher am Rand
+fn offset_smooth(polygon: &[P], d: f64, arc_tol: f64) -> Option<Vec<Vec<P>>> {
+    let e = arc_tol * 0.4;
+    let l = offset_once(&no_spikes(&simplify_polygon(polygon, e), arc_tol * 4.0), d + e * d.signum(), arc_tol);
+    (!l.is_empty() && complete(polygon, d, arc_tol, &l)).then_some(l)
+}
+
 /// `lost`: der erste Versuch hat etwas ergeben, aber es fehlt ein Stück
 fn offset_again(polygon: &[P], d: f64, arc_tol: f64, lost: bool) -> Vec<Vec<P>> {
     // Sonderfall: liegt ein Kreuzungspunkt genau auf einem Streckenende, wird er übersehen und die Kontur
@@ -203,6 +242,9 @@ fn offset_again(polygon: &[P], d: f64, arc_tol: f64, lost: bool) -> Vec<Vec<P>> 
     // rechnet die Flächen-Rechnung (polyclip) nach: Form plus/minus ein Band der Breite |d| um jede Kante.
     // Leer bleibt es nur, wenn das Werkzeug wirklich nicht hineinpasst.
     if let Some(res) = band_offset(polygon, d, arc_tol) {
+        return res;
+    }
+    if let Some(res) = offset_smooth(polygon, d, arc_tol) {
         return res;
     }
     if let Some(res) = offset_fine(polygon, d, arc_tol) {
@@ -963,6 +1005,29 @@ mod tests {
         for (w, d, n) in [(10.0, -4.9, 1), (10.0, -5.001, 0), (10.0, -6.0, 0)] {
             assert_eq!(offset_polygon(&[[0.0, 0.0], [40.0, 0.0], [40.0, w], [0.0, w]], d, 0.01).len(), n, "{w} {d}");
         }
+    }
+
+    /// Umrisse von Bäumen (Schmuckständer) nach einem Versatz nach außen: winzige Zickzack-Kanten und ein Stachel von 0,007 mm
+    /// darin ließen den Weg zurück nirgends zugehen, und vom ganzen Baum blieb nichts übrig
+    #[test]
+    fn zigzags_and_spikes_do_not_lose_the_shape() {
+        for (file, d, area) in [
+            (include_str!("../../native/tests/fixtures/tree_outline.txt"), 5.2, 7901.7),
+            (include_str!("../../native/tests/fixtures/tree_outline_spike.txt"), 7.8, 15100.0),
+        ] {
+            let tree: Vec<P> = file.lines().map(|l| l.split_once(' ').map(|(x, y)| [x.parse().unwrap(), y.parse().unwrap()]).unwrap()).collect();
+            let back = offset_polygon(&tree, -d, 0.005);
+            assert_eq!(back.len(), 1, "{d}");
+            assert!((polygon_area(&back[0]) - area).abs() < 0.02 * area, "{d}: {}", polygon_area(&back[0]));
+            assert!(complete(&tree, -d, 0.005, &back));
+            // nicht näher am Rand: ein Bogen aus Sehnen höchstens 0,005 mm
+            let edge = SegmentGrid::new(&tree);
+            assert!(back[0].iter().all(|q| !edge.nearer_than(q[0], q[1], d - 0.005)), "{d}");
+        }
+        // von Hand: ein Stachel von 0,01 mm am Quadrat verschwindet, eine Ecke mit spitzem Winkel und langen Kanten bleibt
+        let q = no_spikes(&[[0.0, 0.0], [10.0, 0.0], [10.0, 5.0], [10.01, 5.0], [10.0, 5.0 + 1e-6], [10.0, 10.0], [0.0, 10.0]], 0.02);
+        assert_eq!(q.iter().map(|p| p[0]).fold(0.0, f64::max), 10.0);
+        assert_eq!(no_spikes(&[[0.0, 0.0], [50.0, 1.0], [0.0, 2.0], [-5.0, 1.0]], 0.02).len(), 4);
     }
 
     #[test]
