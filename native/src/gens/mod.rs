@@ -93,6 +93,10 @@ pub mod egg_stand;
 pub mod weaving_loom;
 pub mod advent_cal;
 pub mod slot_animals;
+pub mod vehicle;
+pub mod jewel_stand;
+pub mod roll_holder;
+pub mod brain_game;
 pub mod gate_fill;
 pub mod tube_cut;
 pub mod ring_art;
@@ -504,6 +508,10 @@ pub fn all() -> Vec<Box<dyn Generator>> {
         Box::new(weaving_loom::WeavingLoom::default()),
         Box::new(advent_cal::AdventCal::default()),
         Box::new(slot_animals::SlotAnimals::default()),
+        Box::new(vehicle::Vehicle::default()),
+        Box::new(jewel_stand::JewelStand::default()),
+        Box::new(roll_holder::RollHolder::default()),
+        Box::new(brain_game::BrainGame::default()),
         Box::new(gate_fill::GateFill::default()),
         Box::new(metal_part::MetalPart::default()),
         Box::new(tube_cut::TubeCut::default()),

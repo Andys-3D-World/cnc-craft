@@ -38,7 +38,7 @@ pub const GENERATORS: &[Group] = &[
         "shelf",
         &[
             Item("shelf", "ml"), Item("pegWall", "ml"), Item("phoneStand", "ml"), Item("laptopStand", "ml"), Item("headphoneStand", "ml"), Item("penHolder", "ml"), Item("bitHolder", "ml"), Item("cableHolder", "ml"), Item("coatRack", "ml"),
-            Item("medalHanger", "mlp"), Item("bookEnds", "ml"), Item("wineRack", "ml"),
+            Item("medalHanger", "mlp"), Item("jewelStand", "ml"), Item("rollHolder", "ml"), Item("bookEnds", "ml"), Item("wineRack", "ml"),
         ],
     ),
     Group(
@@ -65,7 +65,7 @@ pub const GENERATORS: &[Group] = &[
         "ornament",
         &[Item("ornament", "ml"), Item("layerOrnament", "ml"), Item("slotOrnament", "ml"), Item("standee", "ml"), Item("adventCal", "ml"), Item("shadowBox", "ml"), Item("mandala", "ml"), Item("ringArt", "ml"), Item("soundArt", "ml")],
     ),
-    Group("play", BLUE, "puzzle", &[Item("gameBoard", "ml"), Item("animals", "ml"), Item("marbleRun", "ml"), Item("diceTower", "ml"), Item("loom", "ml"), Item("puzzle", "ml")]),
+    Group("play", BLUE, "puzzle", &[Item("gameBoard", "ml"), Item("animals", "ml"), Item("vehicle", "ml"), Item("brainGame", "ml"), Item("marbleRun", "ml"), Item("diceTower", "ml"), Item("loom", "ml"), Item("puzzle", "ml")]),
     Group("garden", GREEN, "birdhouse", &[Item("birdhouse", "ml"), Item("gardenHouse", "ml"), Item("gardenStake", "mlp"), Item("windSpinner", "mlp"), Item("gateFill", "p"), Item("fireBasket", "p")]),
     Group(
         "tech",

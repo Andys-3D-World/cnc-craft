@@ -627,6 +627,39 @@ static PICS: &[(&str, Pic)] = &[
         ]),
     ),
     (
+        "vehicle",
+        Pic::Gens(3, 0.95, &[
+            c("vehicle", "{}", Solid, "veh.kind.car"),
+            c("vehicle", r#"{"kind":"bus"}"#, Solid, "veh.kind.bus"),
+            c("vehicle", r#"{"kind":"truck","twin":true}"#, Solid, "veh.kind.truck"),
+            c("vehicle", r#"{"kind":"tractor","wheel":"disc"}"#, Solid, "veh.kind.tractor"),
+            c("vehicle", r#"{"kind":"loco","wheel":"spokes"}"#, Solid, "veh.kind.loco"),
+            c("vehicle", r#"{"kind":"wagon","wheel":"spokes"}"#, Solid, "veh.kind.wagon"),
+        ]),
+    ),
+    (
+        "jewelstand",
+        Pic::Gens(3, 0.95, &[
+            c("jewelStand", "{}", Solid, "jwl.kind.tree"),
+            c("jewelStand", r#"{"kind":"board"}"#, Solid, "jwl.kind.board"),
+            c("jewelStand", r#"{"kind":"bust"}"#, Solid, "jwl.kind.bust"),
+        ]),
+    ),
+    (
+        "rollholder",
+        Pic::Gens(2, 0.95, &[c("rollHolder", "{}", Solid, "rol.kind.steps"), c("rollHolder", r#"{"kind":"wall"}"#, Solid, "rol.kind.wall")]),
+    ),
+    (
+        "braingame",
+        Pic::Gens(3, 0.95, &[
+            c("brainGame", "{}", Solid, "brn.kind.tangram"),
+            c("brainGame", r#"{"kind":"tpuzzle"}"#, Solid, "brn.kind.tpuzzle"),
+            c("brainGame", r#"{"kind":"pentomino"}"#, Solid, "brn.kind.pentomino"),
+            c("brainGame", r#"{"kind":"hexiamond"}"#, Solid, "brn.kind.hexiamond"),
+            c("brainGame", r#"{"kind":"hanoi"}"#, Solid, "brn.kind.hanoi"),
+        ]),
+    ),
+    (
         "firebasket",
         Pic::Gens(3, 0.9, &[
             c("fireBasket", "{}", Solid, "fbk.flames"),

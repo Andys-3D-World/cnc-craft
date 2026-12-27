@@ -548,6 +548,11 @@ impl Scene3 {
         self.paints.get(i).copied().unwrap_or((None, None))
     }
 
+    /// Farbe eines Teils, das rundum gefärbt ist (`clear`: Rolle, Rundholz, Scheibe)
+    pub fn all_over(&self, i: usize) -> Option<Color32> {
+        self.paint_of(i).0.filter(|_| self.clear.get(i) == Some(&true))
+    }
+
     /// Name, Breite und Höhe der Platte `i`
     pub fn panel_info(&self, i: usize) -> Option<&(String, f64, f64)> {
         self.names.get(i)

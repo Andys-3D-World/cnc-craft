@@ -677,6 +677,14 @@ mod advent;
 mod animalshapes;
 #[path = "../../core/src/animals.rs"]
 mod animals;
+#[path = "../../core/src/vehicles.rs"]
+mod vehicles;
+#[path = "../../core/src/jewelstand.rs"]
+mod jewelstand;
+#[path = "../../core/src/rollholder.rs"]
+mod rollholder;
+#[path = "../../core/src/brain.rs"]
+mod brain;
 #[path = "../../core/src/headstand.rs"]
 mod headstand;
 #[path = "../../core/src/medalrack.rs"]

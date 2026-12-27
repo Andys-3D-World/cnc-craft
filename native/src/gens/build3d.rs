@@ -97,6 +97,18 @@ pub fn string(name: &str, a: V3, b: V3, d: f64, tint: [u8; 3]) -> Value {
     let q = |x: f64, y: f64| json!({ "x": x, "y": y });
     json!({ "name": name, "pts": [q(0.0, 0.0), q(l, 0.0), q(l, d), q(0.0, d)], "holes": [], "at": { "o": o, "u": u, "v": v, "n": n }, "t": d, "tint": tint, "still": true })
 }
+/// ein Stück mit eigener Dicke, das nicht geschnitten wird (Rundholz, Rolle): nur in der 3D-Ansicht, rundum in seiner Farbe
+pub fn extra(name: &str, area: &Multi, at: &crate::kit::Place, t: f64, tint: [u8; 3]) -> Vec<Value> {
+    let mut l = super::platelist::panels(name, area, &json!({ "o": at.o, "u": at.u, "v": at.v, "n": at.n() }), Some(tint), &[]);
+    for p in &mut l {
+        (p["t"], p["still"], p["clear"]) = (json!(t), json!(true), json!(true));
+    }
+    l
+}
+/// Rundholz: `at` ist die Mitte eines Endes, die Länge geht in Richtung der Dicke
+pub fn dowel(at: &crate::kit::Place, d: f64, len: f64) -> Vec<Value> {
+    extra("rod", &crate::flatkit::area_of(crate::flatkit::circle([0.0; 2], d / 2.0)), at, len, [205, 160, 104])
+}
 /// Baukasten aufs Bett: Schnitt, Taschen, Gravur, Ritzlinien
 pub fn laid(tx: &Texts, list: &[Piece], bed: XY) -> super::platelist::Laid {
     let mut out = vec![];

@@ -22,10 +22,10 @@ pub enum View {
     Solid,
 }
 /// gesteckte Teile aus kit.rs: im Bild Teil für Teil gemalt
-const KITS: [&str; 31] = ["animals", "laptopStand", "eggStand", "loom", "adventCal", "moneyBox", "headphoneStand", "medalHanger", "napkinHolder", "bitHolder", "diceTower", "placeCard", "windSpinner", "penHolder", "cableHolder", "plantStand", "marbleRun", "tierStand", "teaLight", "bookEnds", "wineRack", "phoneStand", "perpCal", "lamp", "gameBoard", "coatRack", "tray", "gardenHouse", "coasters", "stool", "fireBasket"];
+const KITS: [&str; 35] = ["vehicle", "jewelStand", "rollHolder", "brainGame", "animals", "laptopStand", "eggStand", "loom", "adventCal", "moneyBox", "headphoneStand", "medalHanger", "napkinHolder", "bitHolder", "diceTower", "placeCard", "windSpinner", "penHolder", "cableHolder", "plantStand", "marbleRun", "tierStand", "teaLight", "bookEnds", "wineRack", "phoneStand", "perpCal", "lamp", "gameBoard", "coatRack", "tray", "gardenHouse", "coasters", "stool", "fireBasket"];
 /// hier bringt die Auswahl eigene Maße mit (Schlüsselbrett 240 breit, Garderobe 600): zuerst nur sie laden,
 /// sonst zeigen beide Bilder dieselben Maße
-const TEMPLATES: [&str; 13] = ["animals", "laptopStand", "eggStand", "bitHolder", "windSpinner", "coatRack", "gardenHouse", "stool", "teaLight", "wineRack", "penHolder", "cableHolder", "plantStand"];
+const TEMPLATES: [&str; 16] = ["vehicle", "jewelStand", "brainGame", "animals", "laptopStand", "eggStand", "bitHolder", "windSpinner", "coatRack", "gardenHouse", "stool", "teaLight", "wineRack", "penHolder", "cableHolder", "plantStand"];
 struct Job {
     gen: &'static str,
     /// Feld in den gespeicherten Werten (mit Punkt: eine Ebene tiefer)
@@ -109,6 +109,14 @@ fn job(id: &str) -> Option<Job> {
         "egg-kind" => j("eggStand", "kind", "{}", View::Solid),
         "egg-edge" => j("eggStand", "edge", r#"{"kind":"cup","nx":1}"#, View::Part(0)),
         "wlm-kind" => j("loom", "kind", r#"{"w":150,"h":170,"pitch":14,"notch":3,"shuttles":0,"needle":false,"comb":false,"heddle":false}"#, View::Solid),
+        "veh-kind" => j("vehicle", "kind", "{}", View::Solid),
+        "veh-wheel" => j("vehicle", "wheel", r#"{"kind":"car","cord":false}"#, View::Part(9)),
+        "jwl-kind" => j("jewelStand", "kind", "{}", View::Solid),
+        "jwl-tile" => j("jewelStand", "tile", r#"{"w":200,"h":180,"base":100,"levels":1}"#, View::Part(0)),
+        "jwl-top" => j("jewelStand", "top", r#"{"kind":"board"}"#, View::Solid),
+        "jwl-hang" => j("jewelStand", "hang", r#"{"kind":"board"}"#, View::Solid),
+        "rol-kind" => j("rollHolder", "kind", r#"{"w":110}"#, View::Solid),
+        "brn-kind" => j("brainGame", "kind", "{}", View::Solid),
         "anm-kind" => j("animals", "kind", "{}", View::Solid),
         "adv-kind" => j("adventCal", "kind", r#"{"tag":"tree"}"#, View::Solid),
         "adv-tag" => j("adventCal", "tag", r#"{"kind":"tags","days":4}"#, View::Part(0)),
@@ -239,7 +247,9 @@ fn solid_svg(gen: &str, panels: &Value, t: f64, cam: box3d::Cam) -> String {
         for r in &f.rings {
             path(&mut d, r.iter().copied(), true);
         }
-        let fill = hex(box3d::fill_of(f.edge, f.shade));
+        // Rollen und Rundstäbe in ihrer Farbe, sonst Holz mit dunkler Kante
+        let own = sc.all_over(f.panel).map(|c| super::look::scaled(c, if f.edge { 0.5 + 0.35 * f.shade as f32 } else { 0.7 + 0.35 * f.shade as f32 }));
+        let fill = hex(own.unwrap_or_else(|| box3d::fill_of(f.edge, f.shade)));
         let (line, w) = if f.edge { (fill.as_str(), 0.4) } else { ("#50341a", 0.7) };
         let _ = write!(s, r#"<path d="{d}" fill="{fill}" fill-rule="evenodd" stroke="{line}" stroke-width="{w}" stroke-linejoin="round"/>"#);
     }

@@ -2,12 +2,18 @@
 
 ## Next version (unreleased)
 
+**New**
+- **Plug-together vehicles.** A new generator (group Play): car, bus, truck, tractor, locomotive and wagon made of plugged panels, with wheels that turn on round rods. Length, width, three kinds of wheels, a hole for a cord and a name on both sides. The window says how many rods are needed and how long they are. Not cut on a real machine yet, and not tested as a toy.
+- **Brain teasers.** A new generator (group Play): tangram, T puzzle, pentominoes and hexiamonds with a tray (on request with the solution scored into the base), and the Tower of Hanoi with 3 to 9 discs. Not cut on a real machine yet.
+- **Jewellery stand.** A new generator (group Holders & shelves): a tree with branches and a motif on top, a board with holes or bars for earrings, or a bust with notches for necklaces. Not cut on a real machine yet.
+- **Roll holder.** A new generator (group Holders & shelves): for tape, ribbon and yarn, as steps for the table or for the wall. The rolls turn on round rods that can be taken out one by one; the 3D view shows it filled. Not cut on a real machine yet.
+
 **Improved**
 - **Opening SVG, PDF and EPS: clipping masks count.** Parts of a drawing that a mask hides were imported in full, so lines appeared that nobody could see in the file. Now only what the file shows is imported: filled areas get a new closed edge along the mask, lines end there, and anything completely inside stays exactly as it was, circles included. A note says how many places were cut off.
 - **Opening PDF: hidden layers stay out.** Paths on layers that are switched off in the file are left out, and a note says how many. Colour gradients now come in with their outline, and files packed in two old ways (LZW, run length) can be read.
 
 **Fixed**
-- Tool offset (milling, kerf): outlines with a very short edge at a corner, or with places exactly as wide as the tool, could lose almost the whole path. The result is now checked and, if something is missing, calculated again
+- Tool offset (milling, kerf): outlines with a very short edge at a corner, with places exactly as wide as the tool, or with hair-thin leftovers from an earlier offset, could lose almost the whole path. The result is now checked and, if something is missing, calculated again
 - **Opening SVG: drawings inside the drawing.** Nested drawings and symbols with their own units (viewBox) came in with the wrong size or in the wrong place. Position, size, aspect ratio and percentages now count.
 - **Opening DXF: a block that inserts itself.** Such a broken file kept the program busy for seconds and drew the block 20 times. It is now drawn once.
 
