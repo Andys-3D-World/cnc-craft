@@ -2,6 +2,8 @@
 
 ## Next version (unreleased)
 
+## 0.7.0 Beta
+
 **New**
 - **Slat wall: more patterns and your own picture.** Eight more patterns (zigzag, hills, diamonds, spiral, sun, river, mountains and heart), and "Own picture" makes a wall from a drawing (SVG, DXF, PDF, EPS, PLT) or a photo (PNG, JPG …). In drawings the closed shapes stand in front, in photos the bright areas. Size and softness of the edges can be set, and the picture is stored in the project. The window warns about thin spikes that could break off and about valleys the cutter does not fit into, and it shows how many rails the whole wall has when it is split into several fields. Not cut on a real machine yet.
 - **Box generator: a lying kit.** A new box type that you put together yourself in a plan from above. Click a wall and two compartments become a big one, drag it and they change size, click a compartment and choose what goes in: nothing, an insert with up to 8 × 8 small compartments, an insert with its own lid, or just a lid. The whole box can stay open or get a lift-off, hinged or sliding lid or two hinged lids that open to the left and right. The dividers are glued in or put in as a loose grid, and a low cabinet with drawers, doors and open compartments fits underneath. Four ready examples (sewing box, toolbox, jewellery box, small parts). Not cut on a real machine yet.
