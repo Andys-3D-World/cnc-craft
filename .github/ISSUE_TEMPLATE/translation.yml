@@ -1,12 +1,12 @@
 name: 🌍 Translation
-description: Wrong, missing or strange text in one of the 7 languages
+description: Wrong, missing or strange text in one of the 8 languages
 title: "[Translation] "
 labels: ["translation"]
 body:
   - type: markdown
     attributes:
       value: |
-        CNC Craft speaks Deutsch, English, Français, Español, Italiano, Nederlands and Polski.
+        CNC Craft speaks Deutsch, English, 简体中文, Français, Español, Italiano, Nederlands and Polski.
         Texts live in [`src/i18n/lang/`](https://github.com/Andys-3D-World/cnc-craft/tree/main/src/i18n/lang) – pull requests are welcome too.
         Want a new language? Use this form as well.
 
@@ -17,6 +17,7 @@ body:
       options:
         - Deutsch
         - English
+        - 简体中文
         - Français
         - Español
         - Italiano

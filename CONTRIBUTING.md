@@ -17,7 +17,7 @@ Where things are:
 |---|---|
 | `native/` | The program: windows, panels, drawing, machine state and the Stop paths |
 | `core/src/` | Everything without a window: machine connections, flashing, files and the calculations (geometry, G-code, import). `native/src/main.rs` takes these files in with `#[path]` |
-| `src/i18n/lang/` | All texts in 7 languages |
+| `src/i18n/lang/` | All texts in 8 languages |
 | `tests/fixtures/`, `native/tests/fixtures/` | Recorded results the tests compare with, mostly from the program up to 0.5.2 |
 
 New code is Rust; calculations come with `cargo test` tests. Many comments still name files of the program up to 0.5.2
@@ -33,7 +33,7 @@ npm test        # all tests: cd native && cargo test --release
 Rules that keep the project in shape:
 
 - **English** in code, commit messages and the CHANGELOG. Older comments are in German; new ones may be English or German.
-- Every new or changed text goes into **all 7 language files** with the same key, and the UI uses `t("key")` –
+- Every new or changed text goes into **all 8 language files** with the same key, and the UI uses `t("key")` –
   never hard-coded text.
 - Add a line to `CHANGELOG.md` under "Next version (unreleased)" (groups: New / Improved / Fixed / Security).
 - Never write Wi-Fi passwords to the console or the log.

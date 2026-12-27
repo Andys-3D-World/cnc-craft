@@ -3,6 +3,7 @@
 ## Next version (unreleased)
 
 **New**
+- **简体中文 interface and manual.** The interface and the 151-page manual are now also available in Simplified Chinese, including the help windows and formatted dates.
 - **Plug-together vehicles.** A new generator (group Play): car, racing car, van, camper van, bus, truck, fire engine, tractor, locomotive, wagon, tank wagon and tram made of plugged panels, with wheels that turn on round rods. Length, width, three kinds of wheels, a hole for a cord and a name on both sides. The window says how many rods are needed and how long they are. Not cut on a real machine yet, and not tested as a toy.
 - **Brain teasers.** A new generator (group Play): tangram, heart, T puzzle, a cross and a triangle that also make a square, pentominoes and hexiamonds with a tray (on request with the solution scored into the base), and the Tower of Hanoi with 3 to 9 discs. Not cut on a real machine yet.
 - **Jewellery stand.** A new generator (group Holders & shelves): a tree with branches and a motif on top, a board with holes or bars for earrings, or a bust with notches for necklaces. Not cut on a real machine yet.

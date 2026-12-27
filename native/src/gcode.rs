@@ -221,7 +221,8 @@ pub fn posted_text(neutral: &str, p: &ActivePost, tx: &Texts, log: &mut Vec<Stri
     }
     let unit = if p.inch { "inch" } else { "mm" };
     let name = p.name();
-    let note = |key: &str, v: &[(&str, String)]| jobtext::ascii(&tp(tx, key, v));
+    // G-Code-Kommentare: bei Chinesisch auf Englisch (Texts::gc_raw)
+    let note = |key: &str, v: &[(&str, String)]| jobtext::ascii(&jobtext::fill(&tx.gc_raw(key), v));
     let mut info = vec![note("post.gc.head", &[("name", name.clone()), ("unit", unit.into())]), note("post.gc.untested", &[])];
     if p.inch {
         info.push(note("post.gc.commentsMm", &[]));
@@ -950,7 +951,7 @@ impl Job<'_> {
         }
 
         // ---- eigene Zeilen, Umrichter über M8
-        let notes = [format!("({})", jobtext::ascii(&self.t("gc.own"))), format!("({})", jobtext::ascii(&self.t("gc.ownEnd")))];
+        let notes = [format!("({})", jobtext::ascii(&self.tx.gc("gc.own"))), format!("({})", jobtext::ascii(&self.tx.gc("gc.ownEnd")))];
         // Ok(None) = keine, Err = von Hand verändert und nicht brauchbar (own_lines in src-wasm/lib.rs)
         let own: Option<Result<gcodelines::Own, ()>> = st.get("cnc_craft_gcode_lines").filter(|r| !r.is_empty()).and_then(|raw| match gcodelines::stored(&raw, &mode) {
             Ok(None) => None,
@@ -963,7 +964,7 @@ impl Job<'_> {
         let spindle = st
             .get("cnc_craft_mill_spindle")
             .filter(|r| mill && !r.is_empty())
-            .map(|raw| json!({ "raw": raw, "on": self.t("gc.vfdOn"), "off": self.t("gc.vfdOff"), "spinUp": self.t("gc.spinUp") }));
+            .map(|raw| json!({ "raw": raw, "on": self.tx.gc("gc.vfdOn"), "off": self.tx.gc("gc.vfdOff"), "spinUp": self.tx.gc("gc.spinUp") }));
 
         // ---- der G-Code der Formen
         let for_inner: Vec<Value> = match &two {
@@ -1025,7 +1026,7 @@ impl Job<'_> {
             let keep = if zones.is_empty() {
                 Value::Null
             } else {
-                json!({ "zones": zones, "radius": widest(&used, &tools) / 2.0, "note": format!("({})", jobtext::ascii(&self.t("gc.keepOut"))) })
+                json!({ "zones": zones, "radius": widest(&used, &tools) / 2.0, "note": format!("({})", jobtext::ascii(&self.tx.gc("gc.keepOut"))) })
             };
             // gewölbtes Teil (curvewin.rs): nur auf einem Laser-Bett ohne Drehachse
             // mit allen gezeichneten Formen: die Mitte der Wölbung darf nicht mit den Haken der Laser-Ebenen wandern
@@ -1226,8 +1227,8 @@ impl Job<'_> {
             }
             let args = json!({
                 "shapes": sent, "layers": layers.items, "active": layers.active.map(|i| layers.items[i].clone()), "settings": settings, "bed": bed,
-                "tmm": map(&TEXTS, &|k| tx.raw(k)),
-                "t": Value::Object(modes.iter().map(|k| (k.clone(), json!(tx.raw(k)))).collect()),
+                "tmm": map(&TEXTS, &|k| tx.gc_raw(k)),
+                "t": Value::Object(modes.iter().map(|k| (k.clone(), json!(tx.gc_raw(k)))).collect()),
                 "warnTexts": map(&WARN, &|k| tx.raw(k)),
                 "record": false, "around": extra.around, "milled": extra.milled,
             });
@@ -1281,7 +1282,7 @@ impl Job<'_> {
             let sheet = crate::stripswin::plate(self.settings, "plasma", self.project.active).filter(|_| settings["edgeMax"].as_f64().unwrap_or(0.0) > 0.0);
             let args = json!({
                 "shapes": rest, "cuts": cuts.items, "fallback": fallback, "settings": settings, "bed": bed, "sheet": sheet,
-                "tmm": map(&TEXTS, &|k| tx.raw(k)), "warnTexts": map(&WARN, &|k| tx.raw(k)), "record": false,
+                "tmm": map(&TEXTS, &|k| tx.gc_raw(k)), "warnTexts": map(&WARN, &|k| tx.raw(k)), "record": false,
             });
             let r = match plasmajob::run(&js_roundtrip(args)) {
                 Ok(r) => js_roundtrip(r),
@@ -1339,10 +1340,10 @@ impl Job<'_> {
         let warn_keys: Vec<&str> = tx.en_keys().into_iter().filter(|k| k.starts_with("gcw.") || k.starts_with("cut.") || *k == "img.onlyLaser").collect();
         let mut texts = Map::new();
         for k in TEXTS {
-            texts.insert(k.into(), json!(jobtext::ascii(&tx.raw(k))));
+            texts.insert(k.into(), json!(jobtext::ascii(&tx.gc_raw(k))));
         }
         for k in TEXTS_UI {
-            texts.insert(k.into(), json!(jobtext::ascii(&tx.raw(k))));
+            texts.insert(k.into(), json!(jobtext::ascii(&tx.gc_raw(k))));
         }
         // Ersatz-Tiefe und Taschen-Art liest die App aus den Feldern der Seite (cam.ts); hier aus der Sitzung (rpanel.rs)
         let fallback_depth = st.get("dim-depth").map(|v| crate::rpanel::parse_float(&v)).filter(|d| d.is_finite()).unwrap_or(-2.0);
@@ -1356,7 +1357,7 @@ impl Job<'_> {
             "lib": tools.items, "libLen": tools.items.len(), "active": tools.active,
             "toolSettings": tool_settings, "foreign": foreign, "toolTable": table,
             "changes": changes,
-            "typeNames": Value::Object(NO_CONTOUR.iter().map(|k| (k.to_string(), json!(tx.raw(&format!("tl.type.{k}"))))).collect()),
+            "typeNames": Value::Object(NO_CONTOUR.iter().map(|k| (k.to_string(), json!(tx.gc_raw(&format!("tl.type.{k}"))))).collect()),
             "spindle": if inverted { "M4" } else { "M3" },
             "texts": texts,
             "warnTexts": Value::Object(warn_keys.iter().map(|k| (k.to_string(), json!(tx.raw(k)))).collect()),
@@ -1364,7 +1365,7 @@ impl Job<'_> {
             "toolOrder": extra.tool_order,
             "byLevel": st.get("cnc_craft_mill_levels").as_deref() == Some("1"),
             "probe": { "drOn": dr_on, "drMin": dr_min, "tcMode": tc_mode, "tcPos": tc_pos != 0.0 && !tc_pos.is_nan() },
-            "dialText": tx.raw("gc.dial"), "pinText": tx.raw("two.gc.pin"), "remeasure": tx.raw("gc.remeasure"),
+            "dialText": tx.gc_raw("gc.dial"), "pinText": tx.gc_raw("two.gc.pin"), "remeasure": tx.gc_raw("gc.remeasure"),
         });
         let r = match milljob::run(&js_roundtrip(args)) {
             Ok(r) => js_roundtrip(r),

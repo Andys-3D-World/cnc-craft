@@ -36,7 +36,7 @@ pub fn lathe(shapes: &[Value], st: &Settings, tx: &Texts) -> Made {
         })
         .collect();
     let texts: serde_json::Map<String, Value> =
-        tx.en_keys().into_iter().filter(|k| k.starts_with("lathe.gc.")).map(|k| (k[9..].to_string(), json!(jobtext::ascii(&tx.raw(k))))).collect();
+        tx.en_keys().into_iter().filter(|k| k.starts_with("lathe.gc.")).map(|k| (k[9..].to_string(), json!(jobtext::ascii(&tx.gc_raw(k))))).collect();
     let job = latheset::job(&crate::gcode::js_roundtrip(json!({ "shapes": shapes, "s": s, "tools": tools, "texts": texts })));
     let out = serde_json::from_value::<lathe::Job>(crate::gcode::js_roundtrip(job))
         .map_err(|e| e.to_string())
@@ -72,7 +72,7 @@ pub fn lathe(shapes: &[Value], st: &Settings, tx: &Texts) -> Made {
     let mut gcode = r["gcode"].as_str().map(String::from);
     let mut notes = vec![];
     if let Some(g) = gcode.as_mut() {
-        let marks = [format!("({})", jobtext::ascii(&tx.raw("gc.own"))), format!("({})", jobtext::ascii(&tx.raw("gc.ownEnd")))];
+        let marks = [format!("({})", jobtext::ascii(&tx.gc_raw("gc.own"))), format!("({})", jobtext::ascii(&tx.gc_raw("gc.ownEnd")))];
         match st.get("cnc_craft_gcode_lines").filter(|r| !r.is_empty()).map(|raw| gcodelines::stored(&raw, "lathe")) {
             Some(Ok(Some(mut own))) => {
                 own.notes = marks.to_vec();
@@ -113,7 +113,7 @@ pub fn plotter_settings(st: &Settings) -> Value {
 pub fn plotter_job(shapes: &[Value], bed: [f64; 2], st: &Settings, tx: &Texts) -> (Value, usize) {
     // bedSizeMm: parseFloat(Feld) || 300 / 200
     let (w, h) = (if bed[0].is_finite() && bed[0] != 0.0 { bed[0] } else { 300.0 }, if bed[1].is_finite() && bed[1] != 0.0 { bed[1] } else { 200.0 });
-    let texts = json!({ "header": jobtext::ascii(&tx.raw("plt.gc.header")), "pen": jobtext::ascii(&tx.raw("plt.gc.pen")), "end": jobtext::ascii(&tx.raw("plt.gc.end")) });
+    let texts = json!({ "header": jobtext::ascii(&tx.gc_raw("plt.gc.header")), "pen": jobtext::ascii(&tx.gc_raw("plt.gc.pen")), "end": jobtext::ascii(&tx.gc_raw("plt.gc.end")) });
     let a = crate::gcode::js_roundtrip(json!({ "shapes": shapes, "bed": [w, h], "s": plotter_settings(st), "texts": texts }));
     let r = plotset::job(&a);
     (crate::gcode::js_roundtrip(r["job"].clone()), r["images"].as_u64().unwrap_or(0) as usize)

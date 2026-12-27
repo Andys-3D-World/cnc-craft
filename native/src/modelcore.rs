@@ -52,7 +52,7 @@ pub fn is_model(name: &str) -> bool {
 /// Grenze der Dreiecke: OBJ_MAX_TRIANGLES.toLocaleString() – 5.000.000 mit dem Tausender-Zeichen der Sprache
 fn limit(tx: &Texts) -> String {
     let sep = match tx.lang.as_str() {
-        "en" => ",",
+        "en" | "zh" => ",",
         "fr" | "pl" => "\u{a0}",
         _ => ".",
     };

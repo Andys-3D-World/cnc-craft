@@ -9,5 +9,5 @@
 ## Checklist
 
 - [ ] `npm test` passes
-- [ ] New texts are in all 7 files in `src/i18n/lang/`
+- [ ] New texts are in all 8 files in `src/i18n/lang/`
 - [ ] Line added to `CHANGELOG.md` under "Next version (unreleased)"

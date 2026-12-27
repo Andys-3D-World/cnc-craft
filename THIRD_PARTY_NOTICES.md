@@ -10,6 +10,7 @@ It includes the following open-source parts of other projects. In the app: ⓘ (
 | GRBL 1.1h (firmware for Arduino UNO/Nano, unmodified) | `core/firmware/grbl_v1.1h.20190825.hex` (built into the program) | GPL-3.0-or-later | https://github.com/gnea/grbl |
 | occt-import-js 0.0.24 (unmodified) | `public/occt/occt-import-js.wasm` | LGPL-2.1 | https://github.com/kovacsv/occt-import-js |
 | Open CASCADE Technology (included in occt-import-js) | `public/occt/occt-import-js.wasm` | LGPL-2.1 with exception | https://dev.opencascade.org |
+| Font Noto Sans SC (unmodified) | `public/fonts/notosanssc/` | OFL-1.1 | https://github.com/google/fonts/tree/main/ofl/notosanssc |
 | Font Open Sans (unmodified) | `public/fonts/opensans/` | OFL-1.1 | https://github.com/googlefonts/opensans |
 | Font Oswald (unmodified) | `public/fonts/oswald/` | OFL-1.1 | https://github.com/googlefonts/OswaldFont |
 | Font Josefin Sans (unmodified) | `public/fonts/josefinsans/` | OFL-1.1 | https://github.com/ThomasJockin/JosefinSansFont-master |

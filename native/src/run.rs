@@ -190,7 +190,7 @@ pub struct LoadIn<'a> {
 
 /// Der Kommentar vor einem Schleppmesser, wie er im G-Code steht: dort ist die Spindel mit Absicht aus (gcodelint.rs)
 pub fn knife_text(tx: &Texts) -> String {
-    crate::jobtext::ascii(&tx.raw("gc.knife"))
+    crate::jobtext::ascii(&tx.gc_raw("gc.knife"))
 }
 
 /// Prüfung des fertigen G-Codes (warn_if_suspicious in src-ui/jobflow.rs): nur ein Hinweis, nie ein Start
@@ -1033,7 +1033,7 @@ impl Runner {
         // Fräse mit Umrichter am Kühlmittel-Ausgang: M8/M9 und Wartezeit auch hier (zweimal angewendet ändert nichts)
         let mut text = inp.text.to_string();
         if inp.mode == "mill" && !inp.spin.is_default() {
-            let g = spindlestart::apply(&text, &inp.spin, &tx.t("gc.vfdOn"), &tx.t("gc.vfdOff"), &tx.t("gc.spinUp"));
+            let g = spindlestart::apply(&text, &inp.spin, &tx.gc("gc.vfdOn"), &tx.gc("gc.vfdOff"), &tx.gc("gc.spinUp"));
             if g != text {
                 text = g;
                 out.push(tx.t("sp.loadAdded"));

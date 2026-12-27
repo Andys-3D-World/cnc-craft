@@ -90,6 +90,11 @@ pub fn label_of(tip: &str) -> (String, String) {
             cut = cut.min(i);
             break;
         }
+        // 中文等语言用全角冒号分隔名称与说明，后面通常不留空格
+        if c == '：' {
+            cut = cut.min(i);
+            break;
+        }
     }
     let name = tip[..cut].trim().to_string();
     (if name.is_empty() { tip.to_string() } else { name }, key)

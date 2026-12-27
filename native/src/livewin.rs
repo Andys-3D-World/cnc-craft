@@ -56,13 +56,13 @@ fn lib_of(k: Kind) -> Lib {
 /// Überschriften, wie sie der G-Code aus der Zeichnung trägt (laserjob.rs, plasmajob.rs), für jede mögliche Nummer
 fn heads(tx: &Texts, kind: Kind, items: &[Value]) -> Vec<(String, usize)> {
     let s = |v: &Value, k: &str| v.get(k).map(crate::jobtext::js_string).unwrap_or_else(|| "undefined".into());
-    let tpl = tx.raw(if kind == Kind::Layer { "lgc.layer" } else { "pgc.cut" });
+    let tpl = tx.gc_raw(if kind == Kind::Layer { "lgc.layer" } else { "pgc.cut" });
     let mut out = vec![];
     for (i, v) in items.iter().enumerate() {
         for n in 1..=items.len() {
             let mut p = vec![("i", n.to_string()), ("name", s(v, "name")), ("f", s(v, "speed"))];
             if kind == Kind::Layer {
-                p.extend([("mode", tx.t(&format!("laser.mode.{}", libdata::text(v, "mode")))), ("p", s(v, "power")), ("x", s(v, "passes"))]);
+                p.extend([("mode", tx.gc(&format!("laser.mode.{}", libdata::text(v, "mode")))), ("p", s(v, "power")), ("x", s(v, "passes"))]);
             } else {
                 p.push(("k", s(v, "kerf")));
             }

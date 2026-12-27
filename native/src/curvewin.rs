@@ -114,7 +114,7 @@ pub fn step(bed: Option<&Value>, used: &[Value], st: &Settings, tx: &Texts) -> O
             None => return Some(Err(tx.t("curve.noMap"))),
         },
     };
-    let head = format!("({})", crate::jobtext::ascii(&tx.tv("curve.gcHeader", &[("kind", tx.t(&format!("curve.kind.{}", c.kind)))])));
+    let head = format!("({})", crate::jobtext::ascii(&tx.gc_tv("curve.gcHeader", &[("kind", tx.gc(&format!("curve.kind.{}", c.kind)))])));
     Some(Ok(json!({ "surface": surface, "gap": c.gap, "half": c.width / 2.0, "head": [head] })))
 }
 

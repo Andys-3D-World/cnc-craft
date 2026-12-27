@@ -555,7 +555,7 @@ fn gc_extra(tools: &[Value], x: &Option<(Value, f64, f64)>, g: &GcCtx) -> Result
 }
 
 fn gc_job(c: &Cam, tools: &[Value], name: &str, g: &GcCtx, tx: &Texts, ex: &Extra) -> Result<gcode3d::Job, ()> {
-    let texts: HashMap<String, String> = GC3D_TEXTS.iter().map(|k| (k.to_string(), jobtext::ascii(&tx.raw(k)))).collect();
+    let texts: HashMap<String, String> = GC3D_TEXTS.iter().map(|k| (k.to_string(), jobtext::ascii(&tx.gc_raw(k)))).collect();
     Ok(gcode3d::Job {
         name: jobtext::ascii(name),
         rough: gc_op(c, tools, true, g)?,
@@ -580,7 +580,7 @@ pub fn gcode_ex(paths: &[gcode3d::Path], c: &Cam, tools: &[Value], name: &str, g
 /// Eigene Zeilen am Anfang und Ende, Umrichter über M8 und Wartezeit nach dem Spindelstart einsetzen
 pub fn with_own(text: String, g: &GcCtx, tx: &Texts) -> String {
     // withOwnLines(…, "mill", notes, millSpindle): eigene Zeilen nur, wenn sie brauchbar sind
-    let notes = [format!("({})", jobtext::ascii(&tx.raw("gc.own"))), format!("({})", jobtext::ascii(&tx.raw("gc.ownEnd")))];
+    let notes = [format!("({})", jobtext::ascii(&tx.gc_raw("gc.own"))), format!("({})", jobtext::ascii(&tx.gc_raw("gc.ownEnd")))];
     let own = g.own.filter(|r| !r.is_empty()).and_then(|raw| match gcodelines::stored(raw, "mill") {
         Ok(Some(mut o)) => {
             o.notes = notes.to_vec();
@@ -588,7 +588,7 @@ pub fn with_own(text: String, g: &GcCtx, tx: &Texts) -> String {
         }
         _ => None,
     });
-    let spindle = g.mill_spindle.filter(|r| !r.is_empty()).map(|raw| json!({ "raw": raw, "on": tx.raw("gc.vfdOn"), "off": tx.raw("gc.vfdOff"), "spinUp": tx.raw("gc.spinUp") }));
+    let spindle = g.mill_spindle.filter(|r| !r.is_empty()).map(|raw| json!({ "raw": raw, "on": tx.gc_raw("gc.vfdOn"), "off": tx.gc_raw("gc.vfdOff"), "spinUp": tx.gc_raw("gc.spinUp") }));
     if own.is_none() && spindle.is_none() {
         return text;
     }

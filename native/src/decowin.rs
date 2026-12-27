@@ -562,7 +562,7 @@ pub fn mould_check(job: &Value) -> Value {
 pub fn mould_gcode(r: &Value, job: &Value, x: &Value, spindle: &str, tx: &Texts) -> Option<String> {
     let mut texts = serde_json::Map::new();
     for k in std::iter::once("deco.gcMould").chain(WRAP_TEXTS) {
-        texts.insert(k.into(), json!(crate::jobtext::ascii(&tx.raw(k))));
+        texts.insert(k.into(), json!(crate::jobtext::ascii(&tx.gc_raw(k))));
     }
     let rpm = x.get("rpm");
     let rpm = js_round(if truthy(rpm) { num(x, "rpm") } else { 12000.0 });

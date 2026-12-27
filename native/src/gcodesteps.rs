@@ -166,18 +166,18 @@ impl Rotary {
         } else {
             "Y"
         };
-        let line = |key: &str, p: &[(&str, String)]| format!("({})", jobtext::ascii(&tp(tx, key, p)));
-        let kind = no_brackets(&tx.raw(&format!("rot.kind.{}", self.kind_of(laser))));
+        let line = |key: &str, p: &[(&str, String)]| format!("({})", jobtext::ascii(&jobtext::fill(&tx.gc_raw(key), p)));
+        let kind = no_brackets(&tx.gc_raw(&format!("rot.kind.{}", self.kind_of(laser))));
         let d = fixed_num(rotarystock::ref_radius(&self.stock) * 2.0, 2);
         let mut head = vec![line("rot.gcHeader", &[("d", d), ("axis", port.into()), ("kind", kind)])];
         if self.along == "y" || self.reverse {
-            let dir = tx.raw(if self.reverse { "rot.dirRev" } else { "rot.dirNormal" });
+            let dir = tx.gc_raw(if self.reverse { "rot.dirRev" } else { "rot.dirNormal" });
             head.push(line("rot.gcLayout", &[("along", self.along.to_uppercase()), ("dir", dir)]));
         }
         let shape = &self.stock.shape;
         if shape != "round" {
-            let name = no_brackets(&tx.raw(&format!("rot.shape.{shape}")));
-            let z = if self.prism() { tp(tx, "rot.gcFace", &[("k", "1".into())]) } else { "X 0".into() };
+            let name = no_brackets(&tx.gc_raw(&format!("rot.shape.{shape}")));
+            let z = if self.prism() { jobtext::fill(&tx.gc_raw("rot.gcFace"), &[("k", "1".into())]) } else { "X 0".into() };
             head.push(line("rot.gcStock", &[("name", name), ("z", z)]));
         }
         let bend = rotarystock::bend(&self.stock);
@@ -197,7 +197,7 @@ impl Rotary {
             "faces": fs.iter().map(|f| json!({ "k": f.k, "width": f.width, "apothem": f.apothem, "angle": f.angle, "end": f.end, "center": f.center })).collect::<Vec<_>>(),
             "cornerRadius": if self.prism() { rotarystock::corner_radius(&self.stock) } else { 0.0 },
             "bend": Some(bend).filter(|b| *b > 0.0),
-            "faceLabels": fs.iter().map(|f| jobtext::ascii(&tp(tx, "rot.gcFace", &[("k", crate::jsmath::js_num(f.k + 1.0))]))).collect::<Vec<_>>(),
+            "faceLabels": fs.iter().map(|f| jobtext::ascii(&jobtext::fill(&tx.gc_raw("rot.gcFace"), &[("k", crate::jsmath::js_num(f.k + 1.0))]))).collect::<Vec<_>>(),
         });
         json!({ "options": options, "head": head })
     }
@@ -264,20 +264,29 @@ pub struct Two {
 
 /// Text aus Rust ({ "$t": Schlüssel, "p": { … } } oder schon Text) in der Sprache der Oberfläche (say in twoSidedJob.ts)
 pub(crate) fn say(tx: &Texts, w: &Value) -> String {
+    say_in(tx, w, false)
+}
+
+/// Wie `say`, aber für G-Code-Kommentare (bei Chinesisch englisch)
+fn say_gcode(tx: &Texts, w: &Value) -> String {
+    say_in(tx, w, true)
+}
+
+fn say_in(tx: &Texts, w: &Value, gcode: bool) -> String {
     if let Some(s) = w.as_str() {
         return s.to_string();
     }
     let key = w.get("$t").and_then(Value::as_str).unwrap_or("");
-    let Some(p) = w.get("p").and_then(Value::as_object) else { return tx.raw(key) };
+    let Some(p) = w.get("p").and_then(Value::as_object) else { return if gcode { tx.gc_raw(key) } else { tx.raw(key) } };
     let params: Vec<(String, String)> = p
         .iter()
         .map(|(k, v)| {
-            let text = if v.is_object() && v.get("$t").is_some() { say(tx, v) } else { jobtext::js_string(v) };
+            let text = if v.is_object() && v.get("$t").is_some() { say_in(tx, v, gcode) } else { jobtext::js_string(v) };
             (k.clone(), text)
         })
         .collect();
     let refs: Vec<(&str, String)> = params.iter().map(|(k, v)| (k.as_str(), v.clone())).collect();
-    tp(tx, key, &refs)
+    jobtext::fill(&if gcode { tx.gc_raw(key) } else { tx.raw(key) }, &refs)
 }
 
 /// Vorderseite (das Probestück zeigt immer sie): two_sided_job „job“ mit beiden Seiten und den Werkzeugen
@@ -289,7 +298,7 @@ pub fn two_sided(setup: &Value, front: &[Value], back: &[Value], side: &str, bed
         "lib": lib, "libLen": lib.len(), "active": active, "side": side,
     }));
     let r = crate::twosidedjob::run(&a)?;
-    let header = r["header"].as_array().map(Vec::as_slice).unwrap_or(&[]).iter().map(|x| format!("({})\n", jobtext::ascii(&say(tx, x)))).collect();
+    let header = r["header"].as_array().map(Vec::as_slice).unwrap_or(&[]).iter().map(|x| format!("({})\n", jobtext::ascii(&say_gcode(tx, x)))).collect();
     let mut under = serde_json::Map::new();
     for e in r["stockUnder"].as_array().map(Vec::as_slice).unwrap_or(&[]) {
         if let (Some(id), Some(v)) = (e.get(0), e.get(1)) {

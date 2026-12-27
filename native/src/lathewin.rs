@@ -274,7 +274,7 @@ impl Lt {
                 x
             })
             .collect();
-        let texts: serde_json::Map<String, Value> = tx.en_keys().into_iter().filter(|k| k.starts_with("lathe.gc.")).map(|k| (k[9..].to_string(), json!(ascii(&tx.raw(k))))).collect();
+        let texts: serde_json::Map<String, Value> = tx.en_keys().into_iter().filter(|k| k.starts_with("lathe.gc.")).map(|k| (k[9..].to_string(), json!(ascii(&tx.gc_raw(k))))).collect();
         latheset::job(&js_roundtrip(json!({ "shapes": shapes, "s": self.s, "tools": tools, "texts": texts })))
     }
     /// Der Plan (planFromDesign); ohne Antwort ein leerer Plan mit der Meldung im Fehler
