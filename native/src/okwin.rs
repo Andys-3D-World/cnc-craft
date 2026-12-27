@@ -416,11 +416,13 @@ mod tests {
         let _board = t.connect("/dev/cu.ok3");
         let title = t.app.tx.t("ok.ask.title");
         for n in 1..=4u64 {
-            t.job("G21 G90\nG1 X10 F600\nG1 X0\n");
+            // the state of a running job is set by hand: a real one could be over before the next picture on a slow computer
+            t.app.link.job = Some(Default::default());
             frame(&mut t, vec![]);
-            assert!(t.app.link.job.is_some() && t.app.rest.ok_ask.is_none(), "gone while the next job runs");
-            t.until("done", |a| a.link.finished == n);
+            assert!(t.app.rest.ok_ask.is_none(), "gone while the next job runs");
+            t.app.link.tell("machine-job-done", r#"{"acked":10,"total":10,"errors":0,"aborted":false}"#);
             frame(&mut t, vec![]);
+            assert_eq!((t.app.link.job.is_none(), t.app.link.finished), (true, n));
             assert_eq!(due(&mut t, true), n <= 3, "{n}");
             for _ in 0..3 {
                 frame(&mut t, vec![]);
