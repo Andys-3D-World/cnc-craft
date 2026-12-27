@@ -19,6 +19,7 @@
 - **Website and README: greetings on holidays.** At Christmas, New Year, Valentine's Day, Easter and Halloween the start page and the project page on GitHub show a small greeting with a picture drawn like a laser path, and take it away again by themselves. On the website the browser decides by its own date; nothing is loaded from other servers and no data is stored.
 
 **Fixed**
+- **Rotary axis: the blue band is back on the bed.** The hints and the manual talk about it, but the program did not draw it any more since 0.6.0. It shows the area that goes once around the part, for the laser and the router, along X or Y. On square and polygonal parts it marks every face with its A angle (and the rounded corners when cuts may run around them); on a cone it follows the diameter.
 - **Simulation of square and polygonal parts on the rotary axis:** the faces of the material stood in the wrong place, so the part looked twisted and the cuts were not where they belong. Only the picture was wrong, not the G-code.
 - **Tube cutting, order of the cuts:** the laser could cut an end of the tube before the holes, so the tube came loose too early. Now the holes come first, then the right end, and the left end at the chuck last, for the laser and the router. This counts for tubes placed on the bed from now on; place older ones again. On the router the milling depth is now set to a little more than the wall right away.
 - **Box generator, 3D view:** the acrylic pane of a viewing window now opens together with its lid instead of staying behind in the air.

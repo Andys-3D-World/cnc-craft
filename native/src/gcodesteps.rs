@@ -45,9 +45,9 @@ pub struct Rotary {
     diameter: f64,
     roller_dia: f64,
     mm_per_rot: f64,
-    along: String,
-    reverse: bool,
-    stock: RotaryStock,
+    pub(crate) along: String,
+    pub(crate) reverse: bool,
+    pub(crate) stock: RotaryStock,
 }
 
 impl Rotary {

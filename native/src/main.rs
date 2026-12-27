@@ -687,6 +687,8 @@ mod ledsign;
 mod tubecut;
 #[path = "../../core/src/boxtube.rs"]
 mod boxtube;
+#[path = "../../core/src/rotaryband.rs"]
+mod rotaryband;
 #[path = "../../core/src/ringart.rs"]
 mod ringart;
 #[path = "../../core/src/soundart.rs"]
@@ -1226,6 +1228,7 @@ mod genedit;
 mod inlay;
 mod opspanel;
 mod stockview;
+mod bandview;
 mod tabtool;
 #[path = "../../core/src/remnants.rs"]
 #[allow(dead_code)]

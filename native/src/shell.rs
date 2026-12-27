@@ -995,6 +995,7 @@ impl App {
         }
         let p = ui.painter_at(vr);
         self.stock_overlay(ui.ctx(), &p, vr);
+        self.band_overlay(&p, vr);
         self.rack_overlay(&p, vr);
         self.tools_overlay(&p, vr);
         self.tab_overlay(&p, vr);
