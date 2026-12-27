@@ -560,6 +560,7 @@ impl Pio {
     /// Warten, bis die Maschine steht (Idle) und ein frischer Statusbericht da ist (settled in pseq.rs)
     pub fn settled(&self, timeout: f64) -> bool {
         let end = self.now() + timeout;
+        let n = self.w.snap().reports;
         self.sleep(300.0);
         while self.now() < end {
             if self.stopped() {
@@ -571,7 +572,14 @@ impl Pio {
             }
             if st == "Idle" {
                 self.sleep(250.0);
-                return self.state() == "Idle";
+                if self.w.snap().reports == n {
+                    self.fresh_status();
+                }
+                // Kam der Bericht spät (WLAN), war „Idle“ noch der Stand vor der Fahrt: weiter warten, nicht aufgeben
+                if self.state() == "Idle" {
+                    return true;
+                }
+                continue;
             }
             self.sleep(150.0);
         }
@@ -1363,7 +1371,10 @@ fn wait_stopped(io: &Pio, timeout_ms: f64) -> bool {
         }
         if io.state() == "Idle" {
             io.fresh_status();
-            return io.state() == "Idle";
+            // sonst war „Idle“ noch der Stand vor der Fahrt (siehe settled): weiter warten, nicht aufgeben
+            if io.state() == "Idle" {
+                return true;
+            }
         }
         io.sleep(150.0);
     }
@@ -1719,6 +1730,23 @@ mod tests {
         assert!(after.iter().all(|l| l.starts_with('<')), "{after:?}");
         assert!(!b.lines().iter().any(|l| l.starts_with("G10")));
         link.probing.store(false, Ordering::SeqCst);
+    }
+
+    /// The status comes late (Wi-Fi): "Idle" from before the move must neither end the waiting as failed nor as done
+    #[test]
+    fn late_status_does_not_end_the_waiting() {
+        for cam in [false, true] {
+            let (link, b) = setup([-150.0, -100.0, -30.0], [-160.0, -110.0, -28.0], Box::new(|_| false));
+            let (io, _) = pio(&link);
+            {
+                let mut s = b.sim.lock().unwrap();
+                s.speed = 1.0;
+                s.quiet = Some(Instant::now() + Duration::from_millis(500));
+            }
+            assert!(io.send_and_wait("$J=G91 G21 X40.000 F1500", 10000.0, true).ok);
+            assert!(if cam { wait_stopped(&io, 60000.0) } else { io.settled(60000.0) }, "{cam}");
+            assert!((b.pos()[0] + 110.0).abs() < 0.01 && (io.mpos(0) + 110.0).abs() < 0.01, "{cam} {:?} {}", b.pos(), io.mpos(0));
+        }
     }
 
     #[test]

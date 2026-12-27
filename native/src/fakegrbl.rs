@@ -81,6 +81,8 @@ pub struct Sim {
     pub home_ms: u64,
     /// klassisches GRBL: während der Referenzfahrt kommt auf „?“ nichts
     pub home_silent: bool,
+    /// bis dahin kommt auf „?“ nichts (langsame Verbindung)
+    pub quiet: Option<Instant>,
     out: Vec<String>,
     /// Programm-Zustand für $G: Spindel ("M5", "M3", "M4"), Drehzahl, Kühlung an (M8)
     spin: (&'static str, f64, bool),
@@ -375,6 +377,7 @@ impl Board {
             homing: None,
             home_ms: 300,
             home_silent: false,
+            quiet: None,
             out: vec![],
             spin: ("M5", 0.0, false),
             ov: [100; 3],
@@ -406,6 +409,7 @@ impl Board {
                     }
                     match r {
                         Ok(b'?') if s.homing.is_some() && s.home_silent => {}
+                        Ok(b'?') if s.quiet.is_some_and(|t| Instant::now() < t) => {}
                         Ok(b'?') => out.push_str(&s.status()),
                         Ok(b'!') => {
                             lg.lock().unwrap().push("<!>".into());

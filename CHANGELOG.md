@@ -23,6 +23,7 @@
 - **Website and README: greetings on holidays.** At Christmas, New Year, Valentine's Day, Easter and Halloween the start page and the project page on GitHub show a small greeting with a picture drawn like a laser path, and take it away again by themselves. On the website the browser decides by its own date; nothing is loaded from other servers and no data is stored.
 
 **Fixed**
+- **Probing, tool change and camera zero over a slow connection:** when the board's status came late (Wi-Fi), the program took the machine for standing still and then gave up in the middle of a normal move. Now it waits until the move is really over. Nothing was set wrongly before, but the run stopped without a reason. Only tested with simulated boards.
 - **Hint after several jobs:** on the simulation page it covered the playback buttons; it now sits above them, and it no longer lies over the large buttons of the view for touch screens.
 - **Rotary axis: the blue band is back on the bed.** The hints and the manual talk about it, but the program did not draw it any more since 0.6.0. It shows the area that goes once around the part, for the laser and the router, along X or Y. On square and polygonal parts it marks every face with its A angle (and the rounded corners when cuts may run around them); on a cone it follows the diameter.
 - **Simulation of square and polygonal parts on the rotary axis:** the faces of the material stood in the wrong place, so the part looked twisted and the cuts were not where they belong. Only the picture was wrong, not the G-code.

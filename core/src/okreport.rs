@@ -272,7 +272,8 @@ mod tests {
     #[test]
     fn form_on_github_has_every_field() {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../.github/ISSUE_TEMPLATE/machine_report.yml");
-        let form = std::fs::read_to_string(path).unwrap();
+        // git on Windows ends the lines with \r\n
+        let form = std::fs::read_to_string(path).unwrap().replace('\r', "");
         let mut r = OkReport::new(&info(), "Router");
         (r.parts[0], r.note) = (1, "x".into());
         for (id, _, _) in r.fields() {

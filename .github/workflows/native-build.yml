@@ -5,6 +5,10 @@ name: Native build (test)
 
 on:
   workflow_dispatch:
+    inputs:
+      tests:
+        description: "Nur diese Tests fünfmal laufen lassen (Teil des Namens, mehrere mit Leerzeichen), nichts packen. Leer = alles"
+        default: ""
 
 permissions:
   contents: read
@@ -43,33 +47,45 @@ jobs:
           sudo apt-get install -y libudev-dev pkg-config libxkbcommon-dev libwayland-dev libclang-dev libgtk-3-dev librsvg2-dev patchelf xdg-utils rpm rpm2cpio cpio
       - run: npm ci
       - name: Lizenzliste passt zu den Bausteinen (sonst tools/licenses/generate.py laufen lassen und einchecken)
-        if: matrix.name == 'linux'
+        if: matrix.name == 'linux' && inputs.tests == ''
         run: |
           python3 tools/licenses/generate.py
           git diff --exit-code --stat -- public/licenses
+      - name: Nur diese Tests, fünfmal
+        if: inputs.tests != '' && (matrix.name == 'linux' || matrix.name == 'windows')
+        shell: bash
+        env:
+          TESTS: ${{ inputs.tests }}
+        run: |
+          bad=0
+          for i in 1 2 3 4 5; do cargo test --release --locked -- $TESTS --nocapture --test-threads=1 || bad=1; done
+          exit $bad
+        working-directory: native
       - name: Tests (ohne Maschine)
-        if: matrix.name == 'linux' || matrix.name == 'windows'
+        if: inputs.tests == '' && (matrix.name == 'linux' || matrix.name == 'windows')
         continue-on-error: true
         # die Schein-Boards laufen in echter Zeit: auf den kleinen Windows-Rechnern ein Test nach dem anderen
         run: cargo test --release --locked ${{ matrix.name == 'windows' && '-- --test-threads=1' || '' }}
         working-directory: native
       - name: Pakete bauen
+        if: inputs.tests == ''
         shell: bash
         run: npm run native:pack -- ${{ matrix.target && format('--target {0}', matrix.target) || '' }}
       - name: Dateien sammeln
+        if: inputs.tests == ''
         shell: bash
         run: |
           mkdir out
           find native/target -path '*release/bundle/*' -type f \( -name '*.dmg' -o -name '*.AppImage' -o -name '*.deb' -o -name '*.rpm' -o -name '*-setup.exe' -o -name '*.msi' \) -exec cp {} out/ \;
           ls -la out
       - name: Was die Linux-Pakete brauchen und enthalten
-        if: matrix.name == 'linux'
+        if: matrix.name == 'linux' && inputs.tests == ''
         run: |
           dpkg-deb -I out/*.deb; dpkg-deb -c out/*.deb | grep -v fonts
           rpm -qpi out/*.rpm; rpm -qp --requires out/*.rpm; rpm -qplv out/*.rpm | grep -v fonts
           ! { dpkg-deb -f out/*.deb Depends; rpm -qp --requires out/*.rpm; } | grep -iE 'webkit|gtk'
       - name: Fremde Bibliotheken in der AppImage und ihre Lizenztexte
-        if: matrix.name == 'linux'
+        if: matrix.name == 'linux' && inputs.tests == ''
         run: |
           A=$(ls "$PWD"/out/*.AppImage); chmod +x "$A"; mkdir -p "$RUNNER_TEMP/ai"; cd "$RUNNER_TEMP/ai"; "$A" --appimage-extract > /dev/null
           echo "Bibliotheken:"; find squashfs-root -name '*.so*' | sort
@@ -83,6 +99,7 @@ jobs:
           done
           exit $miss
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: inputs.tests == ''
         with:
           name: cnc-craft-native-${{ matrix.name }}
           path: out/
@@ -91,7 +108,7 @@ jobs:
   # dasselbe .deb als Flatpak, zur Probe eingerichtet und gestartet
   flatpak:
     needs: build
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && inputs.tests == '' }}
     uses: ./.github/workflows/flatpak.yml
     with:
       artifact: cnc-craft-native-linux

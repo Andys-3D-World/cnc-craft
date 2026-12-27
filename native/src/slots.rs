@@ -1219,8 +1219,14 @@ pub(crate) mod tests {
         use egui::{pos2, vec2, Event, Modifiers, PointerButton, Rect};
         let (before, t0) = (b.lines().len(), Instant::now());
         let (mut at, mut step, mut off) = (None, 0, None);
+        // The clock of the test counts at most 60 ms per picture: a computer that hangs for a moment (GitHub, Windows) is not
+        // a program that stops too late. Waiting on purpose would still show, because the pictures go on meanwhile
+        let (mut s, mut real, mut longest) = (0.0, 0.0, 0.0_f64);
         loop {
-            let s = t0.elapsed().as_secs_f64();
+            let dt = t0.elapsed().as_secs_f64() - real;
+            real += dt;
+            s += dt.min(0.06);
+            longest = longest.max(dt);
             let mut events = vec![];
             if let Some(p) = at {
                 let btn = |pressed| Event::PointerButton { pos: p, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
@@ -1260,6 +1266,7 @@ pub(crate) mod tests {
             }
             if off.is_none() && b.lines()[before..].iter().any(|l| offs.contains(&l.as_str())) {
                 off = Some(s);
+                println!("off at {s:.3} s (real {real:.3} s, longest picture {longest:.3} s)");
             }
             assert!(s < 20.0, "{label} {at:?} {:?}", t.app.st.log);
             std::thread::sleep(Duration::from_millis(4));
