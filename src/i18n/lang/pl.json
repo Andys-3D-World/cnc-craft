@@ -13931,5 +13931,7 @@
   "dxf.hiddenPaper": "arkusz (obszar papieru)",
   "dxf.hiddenSingle": "ukryte pojedynczo",
   "pdf.missing": "Nie udało się odczytać {n} grup(y) w pliku PDF – brakuje części rysunku. Rozgrupuj i spłaszcz przezroczystość w programie graficznym, a potem zapisz ponownie.",
-  "pdf.offPage": "{n} rysunków w pliku PDF nie leży na żadnej stronie (np. ukryte warstwy) – pominięto je. Jeśli są potrzebne, włącz ich widoczność w programie graficznym i zapisz ponownie."
+  "pdf.offPage": "{n} rysunków w pliku PDF nie leży na żadnej stronie (np. ukryte warstwy) – pominięto je. Jeśli są potrzebne, włącz ich widoczność w programie graficznym i zapisz ponownie.",
+  "pdf.hidden": "Ścieżki w pliku PDF na ukrytych warstwach: {n}. Zostały pominięte. Jeśli są potrzebne, pokaż te warstwy w programie graficznym i zapisz ponownie.",
+  "imp.clipped": "W {n} miejscu/miejscach maska przycinająca zakrywa część rysunku. Wczytano tylko to, co widać w pliku. Jeśli potrzeba więcej, usuń maskę w programie graficznym i zapisz ponownie."
 }

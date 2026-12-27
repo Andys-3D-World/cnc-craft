@@ -13931,5 +13931,7 @@
   "dxf.hiddenPaper": "layout (paper space)",
   "dxf.hiddenSingle": "hidden individually",
   "pdf.missing": "{n} group(s) in the PDF could not be read – parts of the drawing are missing. Ungroup and flatten transparency in your graphics program, then save again.",
-  "pdf.offPage": "{n} drawing(s) in the PDF are on no page (hidden layers, for example) and were left out. If you need them, make them visible in your graphics program and save again."
+  "pdf.offPage": "{n} drawing(s) in the PDF are on no page (hidden layers, for example) and were left out. If you need them, make them visible in your graphics program and save again.",
+  "pdf.hidden": "{n} path(s) in the PDF are on hidden layers and were left out. If you need them, show the layers in your graphics program and save again.",
+  "imp.clipped": "In {n} place(s) a clipping mask covers part of the drawing. Only what you can see in the file was imported. If you need more, remove the mask in your graphics program and save again."
 }

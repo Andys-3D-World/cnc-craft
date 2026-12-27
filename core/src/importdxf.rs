@@ -354,6 +354,8 @@ struct Ctx<'a> {
     filter: bool,
     /// Teile und Block-Kopien bisher (Grenze `MAX_PARTS`)
     parts: usize,
+    /// Blöcke, in denen wir gerade sind
+    open: Vec<String>,
     res: Parsed,
     origin: Origin,
 }
@@ -518,7 +520,13 @@ impl Ctx<'_> {
             }
             "INSERT" => {
                 let blocks = self.blocks;
-                let Some(blk) = blocks.get(&get_str(p, 2.0).unwrap_or_default()) else { return Ok(false) };
+                let name = get_str(p, 2.0).unwrap_or_default();
+                let Some(blk) = blocks.get(&name) else { return Ok(false) };
+                // ein Block, der sich selbst einfügt, ist kaputt: jedes CAD-Programm lässt diese Einfügung weg
+                if self.open.contains(&name) {
+                    return Ok(false);
+                }
+                self.open.push(name);
                 let (ix, iy) = (g(10.0), g(20.0));
                 let (sx, sy) = (get_num(p, 41.0, 1.0), get_num(p, 42.0, 1.0));
                 let rot = (g(50.0) * PI) / 180.0;
@@ -540,6 +548,7 @@ impl Ctx<'_> {
                     }
                     r += 1.0;
                 }
+                self.open.pop();
             }
             "TEXT" | "MTEXT" | "ATTRIB" => {
                 let mtext = e.kind == "MTEXT";
@@ -823,7 +832,7 @@ pub fn parse_dxf(text: &str) -> Result<Parsed, String> {
         i += 1;
     }
     let to_mm = units_to_mm(units);
-    let mut ctx = Ctx { blocks: &blocks, shut: &shut, filter: true, parts: 0, res, origin: Origin::default() };
+    let mut ctx = Ctx { blocks: &blocks, shut: &shut, filter: true, parts: 0, open: vec![], res, origin: Origin::default() };
     ctx.emit(&entities, &scale(to_mm, to_mm), 0, None)?;
     let nothing = |r: &Parsed| r.paths.is_empty() && r.circles.is_empty() && r.texts.is_empty();
     if nothing(&ctx.res) && !ctx.res.hidden.is_empty() {
@@ -888,6 +897,12 @@ mod tests {
         for c in cases {
             let name = c["name"].as_str().unwrap();
             let got = serde_json::to_value(parse_dxf(c["text"].as_str().unwrap()).unwrap()).unwrap();
+            // Bewusst anders als das alte Programm: Es rollte einen Block, der sich selbst einfügt, 20-mal ab. Jetzt zählt der erste
+            if name == "block inserts itself" {
+                assert_eq!((c["want"]["paths"].as_array().unwrap().len(), got["paths"].as_array().unwrap().len()), (20, 1));
+                same(&c["want"]["paths"][0], &got["paths"][0], name);
+                continue;
+            }
             same(&c["want"], &got, name);
         }
         println!("{} DXF cases the same as dxfParse.ts", cases.len());
@@ -971,6 +986,16 @@ mod tests {
         assert_eq!(parse_dxf(&file(line, "0\nINSERT\n2\nA\n70\n4294967296\n44\n5\n")).unwrap_err(), "tooBig");
         assert_eq!(parse_dxf(&file("0\nBLOCK\n2\nA\n0\nENDBLK\n", "0\nINSERT\n2\nA\n70\n4294967296\n")).unwrap_err(), "tooBig");
         // ein Raster in normaler Größe geht weiter wie bisher
+        // Block in sich selbst, auch über einen zweiten: einmal gezeichnet, die Einfügung darin zählt als weggelassen
+        let twice = "0\nINSERT\n2\nA\n0\nINSERT\n2\nA\n";
+        let own = |inner: &str| line.replace("0\nENDBLK\n", &format!("{inner}0\nENDBLK\n"));
+        let t = std::time::Instant::now();
+        let p = parse_dxf(&file(&own(twice), "0\nINSERT\n2\nA\n")).unwrap();
+        assert_eq!((p.paths.len(), p.skipped), (1, vec![("INSERT".to_string(), 2)]));
+        let b = "0\nBLOCK\n2\nB\n0\nINSERT\n2\nA\n0\nINSERT\n2\nA\n0\nENDBLK\n";
+        let p = parse_dxf(&file(&(own("0\nINSERT\n2\nB\n") + b), "0\nINSERT\n2\nA\n0\nINSERT\n2\nA\n")).unwrap();
+        assert_eq!((p.paths.len(), p.skipped), (2, vec![("INSERT".to_string(), 4)]));
+        assert!(t.elapsed().as_millis() < 500, "{:?}", t.elapsed());
         let ok = parse_dxf(&file(line, "0\nINSERT\n2\nA\n70\n100\n71\n50\n44\n5\n45\n5\n")).unwrap();
         assert_eq!(ok.paths.len(), 5000);
     }

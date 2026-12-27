@@ -13931,5 +13931,7 @@
   "dxf.hiddenPaper": "presentación (espacio papel)",
   "dxf.hiddenSingle": "oculto individualmente",
   "pdf.missing": "No se han podido leer {n} grupo(s) del PDF: faltan partes del dibujo. Desagrupe y acople la transparencia en su programa gráfico y guarde de nuevo.",
-  "pdf.offPage": "{n} dibujo(s) del PDF no están en ninguna página (por ejemplo, capas ocultas) y se han omitido. Si los necesita, hágalos visibles en su programa gráfico y guarde de nuevo."
+  "pdf.offPage": "{n} dibujo(s) del PDF no están en ninguna página (por ejemplo, capas ocultas) y se han omitido. Si los necesita, hágalos visibles en su programa gráfico y guarde de nuevo.",
+  "pdf.hidden": "{n} trazado(s) del PDF están en capas ocultas y se han omitido. Si los necesitas, muestra las capas en tu programa de dibujo y guarda de nuevo.",
+  "imp.clipped": "En {n} lugar(es), una máscara de recorte tapa parte del dibujo. Solo se ha importado lo que se ve en el archivo. Si necesitas más, quita la máscara en tu programa de dibujo y guarda de nuevo."
 }

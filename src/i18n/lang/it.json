@@ -13931,5 +13931,7 @@
   "dxf.hiddenPaper": "layout (spazio carta)",
   "dxf.hiddenSingle": "nascosto singolarmente",
   "pdf.missing": "{n} gruppo/i nel PDF non leggibili – mancano parti del disegno. Separare i gruppi e appiattire la trasparenza nel programma di grafica, poi salvare di nuovo.",
-  "pdf.offPage": "{n} disegno/i nel PDF non si trovano su nessuna pagina (per esempio livelli nascosti) e sono stati tralasciati. Se servono, renderli visibili nel programma di grafica e salvare di nuovo."
+  "pdf.offPage": "{n} disegno/i nel PDF non si trovano su nessuna pagina (per esempio livelli nascosti) e sono stati tralasciati. Se servono, renderli visibili nel programma di grafica e salvare di nuovo.",
+  "pdf.hidden": "{n} tracciato/i nel PDF si trovano su livelli nascosti e sono stati tralasciati. Se servono, mostra i livelli nel programma di grafica e salva di nuovo.",
+  "imp.clipped": "In {n} punto/i una maschera di ritaglio copre parte del disegno. È stato importato solo ciò che si vede nel file. Se serve di più, togli la maschera nel programma di grafica e salva di nuovo."
 }

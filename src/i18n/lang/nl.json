@@ -13931,5 +13931,7 @@
   "dxf.hiddenPaper": "lay-out (papierruimte)",
   "dxf.hiddenSingle": "afzonderlijk verborgen",
   "pdf.missing": "{n} groep(en) in de PDF konden niet worden gelezen – delen van de tekening ontbreken. Hef groepen en transparantie op in het tekenprogramma en sla opnieuw op.",
-  "pdf.offPage": "{n} tekening(en) in de PDF staan op geen enkele pagina (bijvoorbeeld verborgen lagen) en zijn weggelaten. Zijn ze nodig, maak ze dan zichtbaar in het tekenprogramma en sla opnieuw op."
+  "pdf.offPage": "{n} tekening(en) in de PDF staan op geen enkele pagina (bijvoorbeeld verborgen lagen) en zijn weggelaten. Zijn ze nodig, maak ze dan zichtbaar in het tekenprogramma en sla opnieuw op.",
+  "pdf.hidden": "{n} pad(en) in de PDF liggen op verborgen lagen en zijn weggelaten. Zijn ze nodig, maak de lagen dan zichtbaar in het tekenprogramma en sla opnieuw op.",
+  "imp.clipped": "Op {n} plaats(en) bedekt een uitknipmasker een deel van de tekening. Alleen wat in het bestand te zien is, is geïmporteerd. Is er meer nodig, verwijder dan het masker in het tekenprogramma en sla opnieuw op."
 }

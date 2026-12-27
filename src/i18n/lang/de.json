@@ -13931,5 +13931,7 @@
   "dxf.hiddenPaper": "Layout (Papierbereich)",
   "dxf.hiddenSingle": "einzeln ausgeblendet",
   "pdf.missing": "{n} Gruppe(n) im PDF konnten nicht gelesen werden – Teile der Zeichnung fehlen. Im Grafikprogramm Gruppen und Transparenz auflösen, dann neu speichern.",
-  "pdf.offPage": "{n} Zeichnung(en) im PDF liegen auf keiner Seite (z. B. ausgeblendete Ebenen) und wurden weggelassen. Wird etwas davon gebraucht, im Grafikprogramm einblenden und neu speichern."
+  "pdf.offPage": "{n} Zeichnung(en) im PDF liegen auf keiner Seite (z. B. ausgeblendete Ebenen) und wurden weggelassen. Wird etwas davon gebraucht, im Grafikprogramm einblenden und neu speichern.",
+  "pdf.hidden": "{n} Pfad(e) im PDF liegen auf ausgeblendeten Ebenen und wurden weggelassen. Werden sie gebraucht, die Ebenen im Grafikprogramm einblenden und neu speichern.",
+  "imp.clipped": "An {n} Stelle(n) verdeckt eine Schnittmaske einen Teil der Zeichnung. Eingelesen ist nur, was auch in der Datei zu sehen ist. Wird mehr gebraucht, die Maske im Grafikprogramm entfernen und neu speichern."
 }

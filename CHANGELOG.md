@@ -2,6 +2,14 @@
 
 ## Next version (unreleased)
 
+**Improved**
+- **Opening SVG, PDF and EPS: clipping masks count.** Parts of a drawing that a mask hides were imported in full, so lines appeared that nobody could see in the file. Now only what the file shows is imported: filled areas get a new closed edge along the mask, lines end there, and anything completely inside stays exactly as it was, circles included. A note says how many places were cut off.
+- **Opening PDF: hidden layers stay out.** Paths on layers that are switched off in the file are left out, and a note says how many. Colour gradients now come in with their outline, and files packed in two old ways (LZW, run length) can be read.
+
+**Fixed**
+- **Opening SVG: drawings inside the drawing.** Nested drawings and symbols with their own units (viewBox) came in with the wrong size or in the wrong place. Position, size, aspect ratio and percentages now count.
+- **Opening DXF: a block that inserts itself.** Such a broken file kept the program busy for seconds and drew the block 20 times. It is now drawn once.
+
 ## 0.7.0 Beta
 
 **New**

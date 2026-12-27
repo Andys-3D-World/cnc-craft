@@ -13931,5 +13931,7 @@
   "dxf.hiddenPaper": "présentation (espace papier)",
   "dxf.hiddenSingle": "masqué individuellement",
   "pdf.missing": "{n} groupe(s) du PDF n'ont pas pu être lus – il manque des parties du dessin. Dissociez les groupes et aplatissez la transparence dans votre logiciel graphique, puis enregistrez à nouveau.",
-  "pdf.offPage": "{n} dessin(s) du PDF ne se trouvent sur aucune page (calques masqués, par exemple) et n'ont pas été repris. Si vous en avez besoin, affichez-les dans votre logiciel graphique et enregistrez à nouveau."
+  "pdf.offPage": "{n} dessin(s) du PDF ne se trouvent sur aucune page (calques masqués, par exemple) et n'ont pas été repris. Si vous en avez besoin, affichez-les dans votre logiciel graphique et enregistrez à nouveau.",
+  "pdf.hidden": "{n} tracé(s) du PDF se trouvent sur des calques masqués et ont été laissés de côté. Si vous en avez besoin, affichez les calques dans votre logiciel de dessin et enregistrez à nouveau.",
+  "imp.clipped": "À {n} endroit(s), un masque cache une partie du dessin. Seul ce qui est visible dans le fichier a été importé. S'il vous en faut plus, retirez le masque dans votre logiciel de dessin et enregistrez à nouveau."
 }

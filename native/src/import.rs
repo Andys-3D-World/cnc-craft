@@ -201,7 +201,7 @@ fn read_dxf(tx: &Texts, text: &str) -> Result<Res, String> {
 fn read_svg(tx: &Texts, text: &str) -> Result<Res, String> {
     let d = svgdoc::read(text).map_err(|e| tx.t(if e == "tooBig" { "svg.errTooBig" } else { "svg.errInvalid" }))?;
     let mut warnings = Vec::new();
-    for (n, key) in [(d.skipped_path, "svg.pathSkipped"), (d.skipped_text, "svg.textSkipped"), (d.skipped_image, "svg.imageSkipped")] {
+    for (n, key) in [(d.skipped_path, "svg.pathSkipped"), (d.skipped_text, "svg.textSkipped"), (d.skipped_image, "svg.imageSkipped"), (d.clipped, "imp.clipped")] {
         if n > 0 {
             warnings.push(tx.tv(key, &[("n", n.to_string())]));
         }
@@ -232,10 +232,14 @@ fn read_pdf(tx: &Texts, bytes: &[u8]) -> Result<Res, String> {
         _ => {}
     }
     let missing = (p.missing > 0).then(|| tx.tv("pdf.missing", &[("n", p.missing.to_string())]));
-    if p.contents == 0 {
-        return Err([Some(tx.t("pdf.errNoVectors")), missing].into_iter().flatten().collect::<Vec<_>>().join(" "));
+    let hidden = (p.hidden > 0).then(|| tx.tv("pdf.hidden", &[("n", p.hidden.to_string())]));
+    if p.contents == 0 || (p.paths.is_empty() && hidden.is_some()) {
+        return Err([Some(tx.t("pdf.errNoVectors")), missing, hidden].into_iter().flatten().collect::<Vec<_>>().join(" "));
     }
-    let mut warnings: Vec<String> = missing.into_iter().collect();
+    let mut warnings: Vec<String> = missing.into_iter().chain(hidden).collect();
+    if p.clipped > 0 {
+        warnings.push(tx.tv("imp.clipped", &[("n", p.clipped.to_string())]));
+    }
     if p.off_page > 0 {
         warnings.push(tx.tv("pdf.offPage", &[("n", p.off_page.to_string())]));
     }
@@ -269,7 +273,10 @@ fn read_eps(tx: &Texts, bytes: &[u8]) -> Result<Res, String> {
     if p.paths.is_empty() {
         return Err(tx.t(if p.cut { "eps.errBig" } else if p.images > 0 { "eps.errPicture" } else { "eps.errNone" }));
     }
-    let warnings = [(p.cut, "eps.cut"), (p.texts > 0, "eps.text"), (p.images > 0, "eps.picture"), (p.pages, "eps.pages")].iter().filter(|w| w.0).map(|w| tx.raw(w.1).to_string()).collect();
+    let mut warnings: Vec<String> = [(p.cut, "eps.cut"), (p.texts > 0, "eps.text"), (p.images > 0, "eps.picture"), (p.pages, "eps.pages")].iter().filter(|w| w.0).map(|w| tx.raw(w.1).to_string()).collect();
+    if p.clipped > 0 {
+        warnings.push(tx.tv("imp.clipped", &[("n", p.clipped.to_string())]));
+    }
     Ok(Res {
         info: tx.tv("eps.info", &[("n", p.paths.len().to_string())]),
         paths: p.paths.iter().map(|q| (to_pts(&q.pts), q.closed, Origin::default())).collect(),
@@ -772,7 +779,16 @@ mod tests {
         let cases = fix["cases"].as_array().unwrap();
         assert!(cases.len() >= 70);
         for c in cases {
-            assert_eq!(svg_summary(&tx, c["text"].as_str().unwrap()), c["want"], "{}", c["name"]);
+            let mut want = c["want"].clone();
+            // Bewusst anders als das alte Programm: Der Kreis (9, 9) in <svg x="10" y="10" viewBox="0 0 1 1"> liegt weit außerhalb
+            // dieses Ausschnitts, kein Browser zeigt ihn
+            if c["name"] == "inkscape layers" {
+                let gone = want["circles"].as_array_mut().unwrap().pop().unwrap();
+                assert_eq!(gone["c"], "9.000000,288.000000,1.000000");
+                want["warnings"] = json!([tx.tv("imp.clipped", &[("n", "1".into())])]);
+                want["info"] = json!(want["info"].as_str().unwrap().replace("11 Kreis", "10 Kreis"));
+            }
+            assert_eq!(svg_summary(&tx, c["text"].as_str().unwrap()), want, "{}", c["name"]);
         }
     }
 

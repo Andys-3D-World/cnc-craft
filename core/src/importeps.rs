@@ -4,6 +4,7 @@
 //!
 //! Fremde Dateien: Es gibt hier keine Befehle für Dateien, Geräte oder das Netz. Schritte, Zeit, Speicher und Tiefe sind
 //! begrenzt, ein Fehler überspringt nur den Befehl. Text, Bilder und eingebettete Schriften werden übersprungen und gezählt.
+use crate::importclip::{Clip, Paint};
 use crate::importpdf::Path;
 use crate::importplt::{Pt, CURVE_TOL};
 use crate::importsvg::flatten_cubic;
@@ -36,6 +37,8 @@ pub struct Parsed {
     pub pages: bool,
     /// Grenze erreicht: es kann etwas fehlen
     pub cut: bool,
+    /// Pfade, die eine Schnittmaske ganz oder zum Teil verdeckt
+    pub clipped: usize,
 }
 
 type Mat = [f64; 6];
@@ -149,6 +152,8 @@ struct G {
     edge: bool,
     white: bool,
     comps: usize,
+    /// Schnittmasken, in mm
+    clip: Clip,
 }
 
 struct Src {
@@ -163,7 +168,7 @@ const DROP: &[(&str, usize)] = &[
     ("setcolorrendering", 1), ("setpagedevice", 1), ("setsmoothness", 1), ("setpacking", 1), ("setglobal", 1), ("setcachedevice", 6), ("setcachedevice2", 10), ("setcharwidth", 2),
     ("setcachelimit", 1), ("setvmthreshold", 1), ("vmreclaim", 1), ("setuserparams", 1), ("setsystemparams", 2), ("setdistillerparams", 1), ("shfill", 1), ("print", 1), ("=", 1),
     ("==", 1), ("setfont", 1), ("selectfont", 2), ("undefinefont", 1), ("undefineresource", 2), ("closefile", 1), ("srand", 1), ("setoverprintmode", 1), ("setobjectformat", 1),
-    ("flush", 0), ("pstack", 0), ("stack", 0), ("copypage", 0), ("erasepage", 0), ("initclip", 0), ("flattenpath", 0), ("reversepath", 0), ("strokepath", 0), ("clip", 0), ("eoclip", 0),
+    ("flush", 0), ("pstack", 0), ("stack", 0), ("copypage", 0), ("erasepage", 0), ("flattenpath", 0), ("reversepath", 0), ("strokepath", 0),
     ("nulldevice", 0), ("echo", 1),
 ];
 /// Text: so viele Werte, der Text ist der mit der Nummer (0 = oberster)
@@ -181,7 +186,7 @@ eq ne gt ge lt le and or xor not bitshift true false null if ifelse for repeat l
 dict def begin end load store known get put where undef currentdict length maxlength countdictstack dictstack cleardictstack \
 array packedarray aload astore getinterval putinterval string cvs cvrs cvn cvx cvlit xcheck rcheck wcheck readonly executeonly noaccess type search anchorsearch token bind \
 matrix currentmatrix setmatrix initmatrix defaultmatrix identmatrix concat concatmatrix invertmatrix translate scale rotate transform itransform dtransform idtransform \
-gsave grestore grestoreall save restore initgraphics gstate currentgstate setgstate newpath moveto rmoveto lineto rlineto curveto rcurveto arc arcn arct arcto closepath currentpoint pathbbox clippath pathforall \
+gsave grestore grestoreall save restore initgraphics gstate currentgstate setgstate newpath moveto rmoveto lineto rlineto curveto rcurveto arc arcn arct arcto closepath currentpoint pathbbox clippath clip eoclip initclip pathforall \
 fill eofill stroke ufill ueofill ustroke rectfill rectstroke rectclip setgray setrgbcolor setcmykcolor sethsbcolor setcolorspace setcolor setpattern makepattern showpage \
 findfont scalefont makefont definefont stringwidth image imagemask colorimage currentfile filter readhexstring readstring readline read flushfile bytesavailable status eexec \
 findresource resourcestatus defineresource resourceforall findencoding findcolorrendering internaldict pdfmark handleerror setcacheparams";
@@ -373,7 +378,7 @@ impl Ps {
             s.insert(Key::Name("systemdict".into()), V::Dict(sys.clone()));
             s.insert(Key::Name("userdict".into()), V::Dict(user.clone()));
         }
-        let g = G { ctm: [DEV, 0.0, 0.0, DEV, 0.0, 0.0], path: Rc::default(), id: 0, edge: false, white: false, comps: 1 };
+        let g = G { ctm: [DEV, 0.0, 0.0, DEV, 0.0, 0.0], path: Rc::default(), id: 0, edge: false, white: false, comps: 1, clip: Clip::default() };
         Ps {
             srcs: vec![Src { b: Rc::new(src), pos: 0 }],
             st: vec![],
@@ -890,7 +895,8 @@ impl Ps {
             return;
         }
         self.painted = id;
-        for s in path.iter() {
+        let seen = self.seen(&path, fill);
+        for s in seen.as_ref().unwrap_or(&path).iter() {
             let mut pts: Vec<Pt> = s.pts.iter().map(|p| Pt { x: p.x, y: p.y }).collect();
             // gefüllt heißt immer geschlossen
             let mut closed = s.closed || (fill && pts.len() > 2);
@@ -906,6 +912,25 @@ impl Ps {
                 self.out.push(Path { pts, closed });
             }
         }
+    }
+    /// Pfad als Schnittmaske. Der Rand des Blatts ist keine, und ohne Pfad auch nicht (Buchstaben als Maske liest das hier nicht)
+    fn mask(&mut self, even_odd: bool) {
+        if !self.g.edge && self.g.path.iter().any(|s| s.pts.len() > 1) {
+            let k = PT_TO_MM / DEV;
+            let rings: Vec<Vec<Pt>> = self.g.path.iter().map(|s| s.pts.iter().map(|p| Pt { x: p.x * k, y: p.y * k }).collect()).collect();
+            self.g.clip = self.g.clip.and(&rings, even_odd);
+        }
+    }
+    /// was die Masken vom Pfad zeigen; None = alles
+    fn seen(&mut self, path: &[Sub], fill: bool) -> Option<Rc<Vec<Sub>>> {
+        if self.g.clip.is_none() {
+            return None;
+        }
+        let k = PT_TO_MM / DEV;
+        let mm: Vec<(Vec<Pt>, bool)> = path.iter().map(|s| (s.pts.iter().map(|p| Pt { x: p.x * k, y: p.y * k }).collect(), s.closed)).collect();
+        let cut = self.g.clip.cut(&mm, if fill { Paint::Fill(false) } else { Paint::Line })?;
+        self.res.clipped += 1;
+        Some(Rc::new(cut.into_iter().map(|(pts, closed)| Sub { pts: pts.iter().map(|p| Pt { x: p.x / k, y: p.y / k }).collect(), closed }).collect()))
     }
     fn covers(&self, s: &Sub) -> bool {
         let Some(p) = self.page else { return false };
@@ -1659,8 +1684,12 @@ impl Ps {
             "initgraphics" => {
                 self.g.ctm = [DEV, 0.0, 0.0, DEV, 0.0, 0.0];
                 self.g.path = Rc::default();
+                self.g.clip = Clip::default();
                 self.new_id();
             }
+            "initclip" => self.g.clip = Clip::default(),
+            // der Pfad selbst bleibt stehen
+            "clip" | "eoclip" => self.mask(o == "eoclip"),
             "gstate" | "currentgstate" => {
                 if o == "currentgstate" {
                     self.pop()?;
@@ -1762,6 +1791,11 @@ impl Ps {
                     list.push(self.nums::<4>()?);
                 }
                 if o == "rectclip" {
+                    self.g.path = Rc::default();
+                    for r in list {
+                        self.rect(r)?;
+                    }
+                    self.mask(false);
                     self.g.path = Rc::default();
                     self.new_id();
                     return Ok(());
@@ -2267,6 +2301,21 @@ end
         let p = eps("0 0 moveto 0 10 20 10 20 0 curveto stroke");
         let top = p.paths[0].pts.iter().map(|q| q.y / PT_TO_MM).fold(0.0, f64::max);
         assert!((top - 7.5).abs() < 0.05, "{top}");
+    }
+
+    #[test]
+    fn masks() {
+        let count = |s: &str| {
+            let p = eps(s);
+            (p.paths.iter().map(|p| pts(p).iter().fold([f64::MAX, f64::MIN], |b, q| [b[0].min(q.0.round()), b[1].max(q.0.round())])).collect::<Vec<_>>(), p.clipped)
+        };
+        let sq = "/sq { newpath 0 moveto dup 0 rlineto 0 72 rlineto neg 0 rlineto closepath } def ";
+        assert_eq!(count(&format!("{sq} 144 0 sq clip 72 72 sq fill")), (vec![[72.0, 144.0]], 0));
+        assert_eq!(count(&format!("{sq} gsave 144 0 sq clip 288 72 sq fill grestore 288 72 sq fill")), (vec![[72.0, 144.0], [72.0, 360.0]], 1));
+        assert_eq!(count(&format!("{sq} 0 0 144 720 rectclip 288 72 sq stroke 144 300 sq fill initclip 144 300 sq fill")), (vec![[72.0, 144.0], [300.0, 444.0]], 2));
+        // Blattrand und Buchstaben als Maske: nichts verschwindet
+        assert_eq!(count(&format!("{sq} clippath clip newpath 72 700 sq fill")).0, [[700.0, 772.0]]);
+        assert_eq!(count(&format!("{sq} /Helvetica findfont 9 scalefont setfont newpath 0 0 moveto (A) false charpath clip newpath 72 0 sq fill")).0, [[0.0, 72.0]]);
     }
 
     #[test]

@@ -1,21 +1,24 @@
 //! PDF/AI-IMPORT – Zwilling von `pdfParse` in `src/importers/pdfParse.ts`.
 //!
 //! Sucht die Seiteninhalte (Streams, auch FlateDecode/ASCII85/ASCIIHex) und führt deren Zeichenbefehle aus: Linien,
-//! Bézierkurven, Rechtecke, Transformationen (cm, q/Q). Text, Bilder und Schnittmasken werden übersprungen.
+//! Bézierkurven, Rechtecke, Transformationen (cm, q/Q). Text und Bilder werden übersprungen.
 //! Folgt dem TypeScript Zeile für Zeile auf den Bytes (der Text im Fenster ist windows-1252: ein Zeichen je Byte;
 //! nur 0xA0 zählt dort zusätzlich als Leerraum). Kurven: der Test vergleicht Zahlen auf 1e-9 genau.
 //! Entpacken: wie DecompressionStream in Node ein Fehler bei abgeschnittenen Daten, falscher Prüfsumme und Resten danach.
 //! Dazugekommen ist hier: mehrere Streams einer Seite sind ein Inhalt (/Contents [1 0 R 2 0 R]), Gruppen (Form XObjects, `Do`),
 //! gedrehte Seiten (/Rotate) und eigene Einheiten (/UserUnit). Seiten und Verweise stehen auch in Objekt-Streams.
+//! Eingelesen wird, was die Seite zeigt: Schnittmasken (W, /BBox, importclip.rs) schneiden ab, ausgeblendete Ebenen (/OC)
+//! bleiben weg, Farbverläufe (sh) geben den Rand ihrer Maske. Gepackt auch mit LZW und RunLength (alte Dateien).
 //! Gemeinsame Fälle: `tests/fixtures/importpdf-cases.json` (festgehalten von `tests/importPdfRust.test.ts`).
 
 use crate::gcodesim::hypot2;
+use crate::importclip::{Clip, Paint};
 use crate::importdxf::parse_float;
 use crate::importplt::{Pt, CURVE_TOL};
 use crate::importsvg::flatten_cubic;
 use serde::Serialize;
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
 const PT_TO_MM: f64 = 25.4 / 72.0;
@@ -45,6 +48,12 @@ pub struct Parsed {
     /// Zeichnungen, die auf keiner Seite liegen (ausgeblendete Ebenen von Illustrator, alte Stände): weggelassen
     #[serde(skip_serializing_if = "none")]
     pub off_page: usize,
+    /// Pfade, die eine Schnittmaske ganz oder zum Teil verdeckt
+    #[serde(skip_serializing_if = "none")]
+    pub clipped: usize,
+    /// Pfade auf ausgeblendeten Ebenen: weggelassen
+    #[serde(skip_serializing_if = "none")]
+    pub hidden: usize,
 }
 fn none(n: &usize) -> bool {
     *n == 0
@@ -217,6 +226,74 @@ fn ascii_hex(src: &[u8]) -> Vec<u8> {
     s.chunks(2).map(|p| hex(p[0]) * 16 + p.get(1).map_or(0, |&b| hex(b))).collect()
 }
 
+/// LZW: Codes mit 9 bis 12 Bit, 256 = Liste leeren, 257 = Ende. `early`: ein Bit mehr schon einen Code früher (üblich)
+fn lzw(src: &[u8], early: bool) -> Option<Vec<u8>> {
+    let mut out: Vec<u8> = Vec::with_capacity(src.len() * 3);
+    // Code ab 258 → Stelle und Länge in `out`: jeder Eintrag ist der letzte Text und ein Zeichen mehr
+    let mut list: Vec<(usize, usize)> = vec![];
+    let (mut bits, mut have, mut wide) = (0u32, 0u32, 9u32);
+    let mut last: Option<(usize, usize)> = None;
+    for &b in src {
+        bits = (bits << 8) | u32::from(b);
+        have += 8;
+        if have < wide {
+            continue;
+        }
+        have -= wide;
+        let code = ((bits >> have) & ((1 << wide) - 1)) as usize;
+        bits &= (1 << have) - 1;
+        match code {
+            256 => {
+                list.clear();
+                (wide, last) = (9, None);
+                continue;
+            }
+            257 => return Some(out),
+            _ => {}
+        }
+        let at = out.len();
+        if code < 256 {
+            out.push(code as u8);
+        } else {
+            // der Eintrag, der gerade erst entsteht: letzter Text und sein erstes Zeichen
+            let (from, len) = match (list.get(code - 258), last) {
+                (Some(e), _) => *e,
+                (None, Some((f, l))) if code - 258 == list.len() => (f, l + 1),
+                _ => return None,
+            };
+            for k in from..from + len {
+                out.push(out[k]);
+            }
+        }
+        if out.len() > INFLATE_MAX {
+            return None;
+        }
+        if let (Some((f, l)), true) = (last, list.len() < 4096 - 258) {
+            list.push((f, l + 1));
+        }
+        last = Some((at, out.len() - at));
+        // die Liste hinkt beim Auspacken einen Eintrag hinterher
+        let next = 258 + list.len() + usize::from(early);
+        wide = if next >= 2048 { 12 } else if next >= 1024 { 11 } else if next >= 512 { 10 } else { 9 };
+    }
+    // ohne Ende-Zeichen: was da ist
+    (!out.is_empty()).then_some(out)
+}
+fn run_length(src: &[u8]) -> Vec<u8> {
+    let (mut out, mut i) = (vec![], 0);
+    while i < src.len() && src[i] != 128 && out.len() <= INFLATE_MAX {
+        let n = usize::from(src[i]);
+        if n < 128 {
+            out.extend_from_slice(&src[(i + 1).min(src.len())..(i + 2 + n).min(src.len())]);
+            i += 2 + n;
+        } else {
+            out.extend(std::iter::repeat_n(src.get(i + 1).copied().unwrap_or(0), 257 - n));
+            i += 2;
+        }
+    }
+    out
+}
+
 /// `/(^|\s)(re|m)\s/` und `/(^|\s)[SsfFBb]\*?(\s|$)/`: hat der Stream Zeichenbefehle?
 fn looks_like_drawing(t: &[u8]) -> bool {
     let start = |i: usize| i == 0 || ws(t[i - 1]);
@@ -239,6 +316,11 @@ fn unpack(dict: &[u8], data: &[u8]) -> Option<Vec<u8>> {
             "/FlateDecode" | "/Fl" => inflate(&data)?,
             "/ASCII85Decode" | "/A85" => ascii85(&data),
             "/ASCIIHexDecode" | "/AHx" => ascii_hex(&data),
+            "/LZWDecode" | "/LZW" => {
+                let late = find(dict, b"/EarlyChange", 0).is_some_and(|i| dict[i + 12..].iter().find(|b| !ws(**b)) == Some(&b'0'));
+                lzw(&data, !late)?
+            }
+            "/RunLengthDecode" | "/RL" => run_length(&data),
             _ => return None,
         };
     }
@@ -434,14 +516,22 @@ struct File<'a> {
     raws: Vec<Raw>,
     /// es gibt Gruppen (Form XObjects) – sonst kann `Do` nur ein Bild meinen
     forms: bool,
+    /// ausgeblendete Ebenen (Nummern ihrer Objekte)
+    off: HashSet<u32>,
     read: RefCell<HashMap<u32, Option<Rc<Val>>>>,
     unpacked: Cell<usize>,
 }
-type Names = Rc<HashMap<Vec<u8>, u32>>;
+/// Was in /Resources einen Namen hat: Gruppen und Bilder, dazu Ebenen, die gerade ausgeblendet sind
+#[derive(Default)]
+struct Named {
+    objects: HashMap<Vec<u8>, u32>,
+    dark: HashSet<Vec<u8>>,
+}
+type Names = Rc<Named>;
 
 impl<'a> File<'a> {
     fn new(b: &'a [u8]) -> File<'a> {
-        let mut f = File { b, packed: vec![], objs: BTreeMap::new(), raws: vec![], forms: false, read: RefCell::default(), unpacked: Cell::new(0) };
+        let mut f = File { b, packed: vec![], objs: BTreeMap::new(), raws: vec![], forms: false, off: HashSet::new(), read: RefCell::default(), unpacked: Cell::new(0) };
         let (mut last, mut seen) = (0, 0);
         while let Some(m) = find(b, b"stream", last) {
             // stream\r?\n
@@ -472,7 +562,59 @@ impl<'a> File<'a> {
             seen = last;
         }
         f.index(seen, b.len());
+        f.off = f.layers_off();
         f
+    }
+    /// Ebenen, die beim Öffnen nicht zu sehen sind: /OCProperties /D mit /BaseState, /ON und /OFF
+    fn layers_off(&self) -> HashSet<u32> {
+        let refs = |v: Option<Rc<Val>>| match v.as_deref() {
+            Some(Val::Arr(a)) => a.iter().filter_map(|v| if let Val::Ref(n) = v { Some(*n) } else { None }).collect(),
+            _ => vec![],
+        };
+        // Catalog gibt es einen, nach Änderungen mehrere: der letzte mit Ebenen
+        let find_all = || {
+            let c = self.objs.values().filter(|o| o.stream.is_none()).filter_map(|o| self.parse(o)).filter(|v| v.is(b"Type", b"Catalog") && v.get(b"OCProperties").is_some()).last()?;
+            self.follow(c.get(b"OCProperties")?)
+        };
+        let Some(all) = (find(self.b, b"/OCProperties", 0).is_some() || self.packed.iter().any(|p| find(p, b"/OCProperties", 0).is_some())).then(find_all).flatten() else { return HashSet::new() };
+        let Some(d) = all.get(b"D").and_then(|d| self.follow(d)) else { return HashSet::new() };
+        let list = |v: &Val, k: &[u8]| refs(v.get(k).and_then(|v| self.follow(v)));
+        let mut off: HashSet<u32> = if d.is(b"BaseState", b"OFF") { list(&all, b"OCGs").into_iter().collect() } else { HashSet::new() };
+        for n in list(&d, b"ON") {
+            off.remove(&n);
+        }
+        off.extend(list(&d, b"OFF"));
+        off
+    }
+    /// Ebene (OCG) oder Verbund von Ebenen (OCMD mit /P) – gerade ausgeblendet?
+    fn dark(&self, v: &Val) -> bool {
+        if self.off.is_empty() {
+            return false;
+        }
+        if let Val::Ref(n) = v {
+            if self.off.contains(n) {
+                return true;
+            }
+        }
+        let Some(m) = self.follow(v) else { return false };
+        if !m.is(b"Type", b"OCMD") {
+            return false;
+        }
+        let of: Vec<bool> = match m.get(b"OCGs") {
+            Some(Val::Ref(n)) if self.obj(*n).is_none_or(|o| !matches!(*o, Val::Arr(_))) => vec![self.off.contains(n)],
+            Some(l) => match self.follow(l).as_deref() {
+                Some(Val::Arr(a)) => a.iter().filter_map(|v| if let Val::Ref(n) = v { Some(self.off.contains(n)) } else { None }).collect(),
+                _ => vec![],
+            },
+            None => vec![],
+        };
+        let shown = match m.get(b"P") {
+            Some(Val::Name(p)) if p == b"AllOn" => of.iter().all(|o| !o),
+            Some(Val::Name(p)) if p == b"AnyOff" => of.iter().any(|o| *o),
+            Some(Val::Name(p)) if p == b"AllOff" => of.iter().all(|o| *o),
+            _ => of.iter().any(|o| !o),
+        };
+        !of.is_empty() && !shown
     }
     /// Objekte „12 0 obj“ zwischen zwei Streams merken
     fn index(&mut self, from: usize, to: usize) {
@@ -584,11 +726,23 @@ impl<'a> File<'a> {
         }
         .map(|v| v * k)
     }
-    /// Namen der Gruppen und Bilder in /Resources
+    /// Namen der Gruppen und Bilder in /Resources, dazu die der ausgeblendeten Ebenen
     fn names(&self, res: Option<&Val>) -> Option<Names> {
-        let x = self.follow(self.follow(res?)?.get(b"XObject")?)?;
-        let Val::Dict(d) = &*x else { return None };
-        Some(Rc::new(d.iter().filter_map(|(k, v)| if let Val::Ref(n) = v { Some((k.clone(), *n)) } else { None }).collect()))
+        let res = self.follow(res?)?;
+        let list = |k: &[u8]| res.get(k).and_then(|v| self.follow(v)).and_then(|x| if let Val::Dict(d) = &*x { Some(d.clone()) } else { None });
+        let (x, p) = (list(b"XObject"), if self.off.is_empty() { None } else { list(b"Properties") });
+        if x.is_none() && p.is_none() {
+            return None;
+        }
+        Some(Rc::new(Named {
+            objects: x.into_iter().flatten().filter_map(|(k, v)| if let Val::Ref(n) = v { Some((k, n)) } else { None }).collect(),
+            dark: p.into_iter().flatten().filter(|(_, v)| self.dark(v)).map(|(k, _)| k).collect(),
+        }))
+    }
+    /// Rand der Seite in mm
+    fn page_box(&self, page: &Rc<Val>, m: &Mat) -> Vec<Pt> {
+        let b: [f64; 4] = self.inherited(page, b"MediaBox").and_then(|v| v.nums()).unwrap_or([0.0, 0.0, 612.0, 792.0]);
+        [(0, 1), (2, 1), (2, 3), (0, 3)].map(|(x, y)| mat_apply(m, b[x], b[y])).to_vec()
     }
 }
 /// Nummer in „12 0 obj“ (q = Stelle von „obj“) und wo sie anfängt
@@ -611,7 +765,7 @@ fn number_before(b: &[u8], q: usize) -> Option<(u32, usize)> {
 }
 
 pub fn parse_pdf(bytes: &[u8]) -> Parsed {
-    let mut res = Parsed { kind: "pdf", paths: vec![], contents: 0, text_blocks: 0, skipped_filters: 0, missing: 0, off_page: 0 };
+    let mut res = Parsed { kind: "pdf", paths: vec![], contents: 0, text_blocks: 0, skipped_filters: 0, missing: 0, off_page: 0, clipped: 0, hidden: 0 };
     if !bytes.starts_with(b"%PDF") {
         res.kind = if bytes.starts_with(b"%!PS") { "postscript" } else { "notpdf" };
         return res;
@@ -630,7 +784,7 @@ pub fn parse_pdf(bytes: &[u8]) -> Parsed {
         }
     }
     let mut done = vec![false; pages.len()];
-    let mut run = Run { f: &file, out: vec![], text_blocks: 0, missing: 0, work: 0, points: 0, forms: HashMap::new(), open: vec![], lost: false };
+    let mut run = Run { f: &file, out: vec![], text_blocks: 0, missing: 0, work: 0, points: 0, forms: HashMap::new(), open: vec![], lost: false, clipped: 0, hidden: 0, page: None, shaded: vec![] };
     let contents = Cell::new(0);
     let mut stray: Vec<&Raw> = vec![];
     let mut go = |data: &[u8], page: Option<usize>| {
@@ -638,15 +792,17 @@ pub fn parse_pdf(bytes: &[u8]) -> Parsed {
         // Streams, auf die keine Seite zeigt (nur wenn die Seiten selbst leer sind, siehe unten): ohne die Gruppen darin
         run.lost = page.is_none() && !pages.is_empty();
         // eine Seite kann auch nur aus Gruppen bestehen
-        if !draws && (run.lost || !file.forms || find(data, b"Do", 0).is_none()) {
+        if !draws && (run.lost || !(file.forms && find(data, b"Do", 0).is_some() || find(data, b"sh", 0).is_some() && find(data, b"W", 0).is_some())) {
             return;
         }
         let before = run.out.len();
         let page = page.map(|k| &pages[k].0);
         let m = page.map_or([PT_TO_MM, 0.0, 0.0, PT_TO_MM, 0.0, 0.0], |p| file.page_matrix(p));
-        let names = if file.forms { page.and_then(|p| file.inherited(p, b"Resources")).and_then(|r| file.names(Some(&r))) } else { None };
-        run.content(data, m, names.as_ref());
+        let names = if file.forms || !file.off.is_empty() { page.and_then(|p| file.inherited(p, b"Resources")).and_then(|r| file.names(Some(&r))) } else { None };
+        run.page = page.map(|p| file.page_box(p, &m));
+        run.content(data, m, names.as_ref(), &Clip::default(), false);
         run.drop_repeated_ends();
+        run.add_shaded(before);
         contents.set(contents.get() + usize::from(draws || run.out.len() > before));
     };
     for raw in &file.raws {
@@ -694,6 +850,7 @@ pub fn parse_pdf(bytes: &[u8]) -> Parsed {
         }
     }
     (res.paths, res.contents, res.text_blocks, res.missing) = (run.out, contents.get(), run.text_blocks, run.missing);
+    (res.clipped, res.hidden) = (run.clipped, run.hidden);
     res
 }
 
@@ -710,6 +867,10 @@ struct Form {
     data: Vec<u8>,
     m: Mat,
     names: Option<Names>,
+    /// /BBox: nur dieser Ausschnitt ist zu sehen
+    bbox: Option<[f64; 4]>,
+    /// die ganze Gruppe liegt auf einer ausgeblendeten Ebene
+    dark: bool,
 }
 #[derive(Clone)]
 enum Kind {
@@ -731,7 +892,15 @@ struct Run<'a> {
     open: Vec<u32>,
     /// der Stream gehört zu keiner Seite
     lost: bool,
+    clipped: usize,
+    hidden: usize,
+    /// Rand der Seite in mm
+    page: Option<Vec<Pt>>,
+    /// Flächen mit Farbverlauf (`sh`)
+    shaded: Vec<Vec<Pt>>,
 }
+/// was `q` merkt: Matrix und Masken
+type State = (Mat, Clip);
 
 impl Run<'_> {
     fn load(&self, n: u32) -> Kind {
@@ -741,14 +910,15 @@ impl Run<'_> {
         }
         let Some(data) = self.f.objs.get(&n).and_then(|o| o.stream.as_ref()).and_then(|r| self.f.unpack(r)) else { return Kind::Broken };
         let m = d.get(b"Matrix").and_then(|v| self.f.follow(v)).and_then(|v| v.nums()).unwrap_or([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
-        Kind::Form(Rc::new(Form { data, m, names: self.f.names(d.get(b"Resources")) }))
+        let bbox = d.get(b"BBox").and_then(|v| self.f.follow(v)).and_then(|v| v.nums());
+        Kind::Form(Rc::new(Form { data, m, names: self.f.names(d.get(b"Resources")), bbox, dark: d.get(b"OC").is_some_and(|v| self.f.dark(v)) }))
     }
     /// `/Name Do`: eine Gruppe mitzeichnen
-    fn form(&mut self, name: &[u8], ctm: &Mat, names: Option<&Names>) {
+    fn form(&mut self, name: &[u8], ctm: &Mat, names: Option<&Names>, clip: &Clip, dark: bool) {
         if !self.f.forms || self.lost {
             return;
         }
-        let Some(&n) = names.and_then(|l| l.get(&plain_name(name))) else {
+        let Some(&n) = names.and_then(|l| l.objects.get(&plain_name(name))) else {
             self.missing += 1;
             return;
         };
@@ -767,8 +937,13 @@ impl Run<'_> {
             Kind::Form(f) if self.open.len() < FORM_DEPTH && self.work < FORM_WORK && self.points < FORM_POINTS => {
                 self.work += f.data.len() + 100;
                 self.open.push(n);
+                let m = mat_mul(ctm, &f.m);
+                let clip = match f.bbox {
+                    Some(b) => clip.and(&[[(0, 1), (2, 1), (2, 3), (0, 3)].map(|(x, y)| mat_apply(&m, b[x], b[y])).to_vec()], false),
+                    None => clip.clone(),
+                };
                 // alte Dateien: Fehlen der Gruppe eigene Namen, gelten die der Seite
-                self.content(&f.data, mat_mul(ctm, &f.m), f.names.as_ref().or(names));
+                self.content(&f.data, m, f.names.as_ref().or(names), &clip, dark || f.dark);
                 self.open.pop();
             }
             Kind::Image => {}
@@ -776,9 +951,14 @@ impl Run<'_> {
         }
     }
     #[allow(unused_assignments)] // start_sub! setzt cx/cy wie startSub() im TypeScript, auch wo sie gleich danach neu gesetzt werden
-    fn content(&mut self, src: &[u8], base: Mat, names: Option<&Names>) {
-        let mut stack: Vec<Mat> = Vec::new();
+    fn content(&mut self, src: &[u8], base: Mat, names: Option<&Names>, clip: &Clip, dark: bool) {
+        let mut stack: Vec<State> = Vec::new();
         let mut ctm: Mat = base;
+        let mut clip = clip.clone();
+        // W oder W*: gilt nach dem nächsten Malbefehl
+        let mut mask: Option<bool> = None;
+        // offene Klammern BMC/BDC … EMC: ausgeblendete Ebene?
+        let mut marks: Vec<bool> = Vec::new();
         let mut ops: Vec<Op> = Vec::new();
         let mut subpaths: Vec<Path> = Vec::new();
         let mut cur: Option<Vec<Pt>> = None;
@@ -888,8 +1068,24 @@ impl Run<'_> {
                 }};
             }
             match tok {
-                b"q" => stack.push(ctm),
-                b"Q" => ctm = stack.pop().unwrap_or(ctm),
+                b"q" => stack.push((ctm, clip.clone())),
+                b"Q" => {
+                    if let Some(s) = stack.pop() {
+                        (ctm, clip) = s;
+                    }
+                }
+                b"W" => mask = Some(false),
+                b"W*" => mask = Some(true),
+                b"BMC" => marks.push(false),
+                b"BDC" => marks.push(match ops.as_slice() {
+                    [.., Op::Name(a, b), Op::Name(c, d)] if &src[*a..*b] == b"OC" => names.is_some_and(|l| l.dark.contains(&plain_name(&src[*c..*d]))),
+                    _ => false,
+                }),
+                b"EMC" => drop(marks.pop()),
+                b"sh" if !dark && !marks.contains(&true) => {
+                    let page = self.page.as_ref();
+                    self.shaded.extend(clip.outline(page));
+                }
                 b"cm" => ctm = mat_mul(&ctm, &[n(6), n(5), n(4), n(3), n(2), n(1)]),
                 b"m" => start_sub!(n(2), n(1)),
                 b"l" => {
@@ -944,11 +1140,20 @@ impl Run<'_> {
                     if let Some(c) = cur.take().filter(|c| c.len() >= 2) {
                         subpaths.push(Path { pts: c, closed: false });
                     }
-                    // n = Schnittmaske -> nicht übernehmen
-                    if tok != b"n" {
-                        self.out.append(&mut subpaths);
+                    let new_mask = mask.take().filter(|_| !subpaths.is_empty()).map(|even_odd| clip.and(&subpaths.iter().map(|p| p.pts.clone()).collect::<Vec<_>>(), even_odd));
+                    // n = nur Schnittmaske -> nicht übernehmen
+                    if tok == b"n" {
+                        subpaths.clear();
+                    } else if dark || marks.contains(&true) {
+                        self.hidden += subpaths.len();
+                        subpaths.clear();
+                    } else {
+                        self.paint(&mut subpaths, &clip, match tok {
+                            b"S" | b"s" => Paint::Line,
+                            _ => Paint::Fill(tok.ends_with(b"*")),
+                        });
                     }
-                    subpaths.clear();
+                    clip = new_mask.unwrap_or(clip);
                 }
                 b"BT" => {
                     in_text = true;
@@ -956,13 +1161,39 @@ impl Run<'_> {
                 }
                 b"Do" => {
                     if let Some(&Op::Name(a, b)) = ops.last() {
-                        self.form(&src[a..b], &ctm, names);
+                        self.form(&src[a..b], &ctm, names, &clip, dark || marks.contains(&true));
                     }
                 }
                 b"BI" => i = find(src, b"EI", i).map_or(len, |e| e + 2), // eingebettetes Bild
                 _ => {}
             }
             ops.clear();
+        }
+    }
+    /// Pfade eines Malbefehls übernehmen, soweit die Masken sie zeigen
+    fn paint(&mut self, list: &mut Vec<Path>, clip: &Clip, how: Paint) {
+        if !clip.is_none() {
+            let shapes: Vec<(Vec<Pt>, bool)> = list.iter().map(|p| (p.pts.clone(), p.closed)).collect();
+            if let Some(cut) = clip.cut(&shapes, how) {
+                self.clipped += 1;
+                self.points += cut.iter().map(|p| p.0.len()).sum::<usize>();
+                self.out.extend(cut.into_iter().map(|(pts, closed)| Path { pts, closed }));
+                list.clear();
+            }
+        }
+        self.out.append(list);
+    }
+    /// Farbverläufe: ihr Rand gehört dazu, außer dieselbe Form ist schon da (Rand und Füllung sind oft zwei Befehle)
+    fn add_shaded(&mut self, from: usize) {
+        let frame = |p: &[Pt]| p.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, q| [b[0].min(q.x), b[1].min(q.y), b[2].max(q.x), b[3].max(q.y)]);
+        let same = |a: &[f64; 4], b: &[f64; 4]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.02);
+        let mut have: Vec<([f64; 4], f64)> = self.out[from.min(self.out.len())..].iter().filter(|p| p.closed).map(|p| (frame(&p.pts), area(&p.pts))).collect();
+        for pts in std::mem::take(&mut self.shaded) {
+            let new = (frame(&pts), area(&pts));
+            if new.1 > 0.0 && !have.iter().any(|h| same(&h.0, &new.0) && (h.1 - new.1).abs() <= 0.02 * new.1) {
+                have.push(new);
+                self.out.push(Path { pts, closed: true });
+            }
         }
     }
     /// Geschlossene Pfade: doppelten Endpunkt entfernen (über alle bisher gefundenen, wie im TypeScript)
@@ -976,6 +1207,10 @@ impl Run<'_> {
             }
         }
     }
+}
+
+fn area(p: &[Pt]) -> f64 {
+    ((0..p.len()).map(|i| (&p[i], &p[(i + 1) % p.len()])).map(|(a, b)| a.x * b.y - b.x * a.y).sum::<f64>() / 2.0).abs()
 }
 
 /// `/^[-+]?(\d+\.?\d*|\.\d+)$/`
@@ -1065,6 +1300,131 @@ mod tests {
     }
 
     /// Hidden Illustrator layers and old versions lie on no page: left out and counted, unless the pages are empty
+    /// eine Seite 200 × 200 mm mit diesem Inhalt; `more` sind weitere Objekte ab Nummer 10, `res` steht in /Resources
+    fn page(content: &str, res: &str, more: &[(u32, &str, Option<&[u8]>)]) -> Parsed {
+        let k = 72.0 / 25.4;
+        let body = format!("{k} 0 0 {k} 0 0 cm {content}");
+        let dict = format!("<< /Type /Page /MediaBox [0 0 {0} {0}] /Contents 3 0 R /Resources << {res} >> >>", 200.0 * k);
+        let mut objs: Vec<(u32, &str, Option<&[u8]>)> = vec![(2, &dict, None), (3, "<< >>", Some(body.as_bytes()))];
+        objs.extend_from_slice(more);
+        parse_pdf(&pdf(&objs))
+    }
+    fn boxes(p: &Parsed) -> Vec<[i32; 4]> {
+        let r = |v: f64| v.round() as i32;
+        p.paths.iter().map(|p| p.pts.iter().fold([i32::MAX, i32::MAX, i32::MIN, i32::MIN], |b, q| [b[0].min(r(q.x)), b[1].min(r(q.y)), b[2].max(r(q.x)), b[3].max(r(q.y))])).collect()
+    }
+
+    #[test]
+    fn masks_show_only_what_the_page_shows() {
+        // Seitenrand als Maske, wie ihn fast jedes Programm schreibt: nichts ändert sich
+        let p = page("0 0 200 200 re W n 10 10 50 50 re f 1 1 m 9 9 l S", "", &[]);
+        assert_eq!((boxes(&p), p.clipped, p.paths[0].pts.len()), (vec![[10, 10, 60, 60], [1, 1, 9, 9]], 0, 4));
+        // halb verdeckt; nach Q gilt die Maske nicht mehr
+        let p = page("q 0 0 30 30 re W* n 10 10 50 50 re f 10 20 m 90 20 l S 40 40 5 5 re f Q 40 40 5 5 re f", "", &[]);
+        assert_eq!((boxes(&p), p.clipped), (vec![[10, 10, 30, 30], [10, 20, 30, 20], [40, 40, 45, 45]], 3));
+        assert!(p.paths[0].closed && !p.paths[1].closed);
+        // W gilt erst nach dem Malbefehl, und der Pfad selbst wird gemalt
+        let p = page("0 0 30 30 re W f 20 20 50 50 re f", "", &[]);
+        assert_eq!((boxes(&p), p.clipped), (vec![[0, 0, 30, 30], [20, 20, 30, 30]], 1));
+        // W ohne Pfad ist keine Maske
+        assert_eq!(boxes(&page("W n 5 5 10 10 re S", "", &[])), [[5, 5, 15, 15]]);
+        // eine Gruppe zeigt nur ihren Kasten
+        let f = "<< /Subtype /Form /BBox [0 0 20 20] /Matrix [1 0 0 1 100 0] >>";
+        let p = page("/F Do 7 7 1 1 re f", "/XObject << /F 10 0 R >>", &[(10, f, Some(b"10 10 90 5 re f 50 50 5 5 re f"))]);
+        assert_eq!((boxes(&p), p.clipped), (vec![[110, 10, 120, 15], [7, 7, 8, 8]], 2));
+    }
+
+    #[test]
+    fn colour_gradients_have_an_outline() {
+        let p = page("q 10 10 m 60 10 l 60 40 l h W n /S sh Q", "", &[]);
+        assert_eq!((boxes(&p), p.contents, p.clipped), (vec![[10, 10, 60, 40]], 1, 0));
+        // derselbe Rand noch einmal als Strich: nur einmal
+        assert_eq!(boxes(&page("q 10 10 m 60 10 l 60 40 l h W n /S sh Q 10 10 m 60 10 l 60 40 l h S", "", &[])).len(), 1);
+        // ein Verlauf über die ganze Seite ist Hintergrund
+        let p = page("0 0 200 200 re W n /S sh 5 5 9 9 re f", "", &[]);
+        assert_eq!(boxes(&p), [[5, 5, 14, 14]]);
+        assert_eq!(page("0 0 200 200 re W n /S sh", "", &[]).paths.len(), 0);
+    }
+
+    #[test]
+    fn hidden_layers_stay_out() {
+        let res = "/Properties << /A 10 0 R /B 11 0 R /C 12 0 R >> /XObject << /F 13 0 R >>";
+        let body = "/OC /A BDC 0 0 1 1 re f EMC /OC /B BDC 0 0 2 2 re f /X BMC 0 0 3 3 re f EMC /F Do EMC /OC /C BDC 0 0 4 4 re f EMC /Span << /MCID 0 >> BDC 0 0 5 5 re f EMC /F Do";
+        let with = |d: &str| {
+            let all = format!("<< /Type /Catalog /OCProperties << /OCGs [10 0 R 11 0 R] /D << {d} >> >> >>");
+            let more: Vec<(u32, &str, Option<&[u8]>)> = vec![
+                (10, "<< /Type /OCG >>", None),
+                (11, "<< /Type /OCG >>", None),
+                (12, "<< /Type /OCMD /OCGs [10 0 R 11 0 R] /P /AllOn >>", None),
+                (13, "<< /Subtype /Form /OC 11 0 R >>", Some(b"0 0 6 6 re f")),
+                (14, &all, None),
+            ];
+            let p = page(body, res, &more);
+            (boxes(&p).iter().map(|b| b[2]).collect::<Vec<_>>(), p.hidden)
+        };
+        assert_eq!(with(""), (vec![1, 2, 3, 6, 4, 5, 6], 0));
+        assert_eq!(with("/OFF [11 0 R]"), (vec![1, 5], 5));
+        assert_eq!(with("/BaseState /OFF /ON [10 0 R]"), (vec![1, 5], 5));
+        assert_eq!(with("/OFF [10 0 R]"), (vec![2, 3, 6, 5, 6], 2));
+    }
+
+    /// zum Prüfen: LZW packen, wie es alte Programme taten
+    fn pack_lzw(data: &[u8], early: bool) -> Vec<u8> {
+        let (mut bits, mut out): (Vec<bool>, Vec<u8>) = (vec![], vec![]);
+        let mut put = |code: usize, wide: u32| bits.extend((0..wide).rev().map(|k| code >> k & 1 == 1));
+        let width = |next: usize| if next >= 2048 { 12 } else if next >= 1024 { 11 } else if next >= 512 { 10 } else { 9 };
+        let (mut list, mut wide): (HashMap<Vec<u8>, usize>, u32) = (HashMap::new(), 9);
+        let code = |l: &HashMap<Vec<u8>, usize>, w: &[u8]| if w.len() == 1 { usize::from(w[0]) } else { l[w] };
+        put(256, 9);
+        let mut word: Vec<u8> = vec![];
+        for &b in data {
+            let mut next = word.clone();
+            next.push(b);
+            if next.len() == 1 || list.contains_key(&next) {
+                word = next;
+                continue;
+            }
+            put(code(&list, &word), wide);
+            list.insert(next, 258 + list.len());
+            wide = width(257 + list.len() + usize::from(early));
+            word = vec![b];
+            if list.len() == 4096 - 260 {
+                put(code(&list, &word), wide);
+                put(256, width(258 + list.len() + usize::from(early)));
+                list.clear();
+                (wide, word) = (9, vec![]);
+            }
+        }
+        if !word.is_empty() {
+            put(code(&list, &word), wide);
+            wide = width(258 + list.len() + usize::from(early));
+        }
+        put(257, wide);
+        for c in bits.chunks(8) {
+            out.push(c.iter().enumerate().fold(0, |b, (k, v)| b | u8::from(*v) << (7 - k)));
+        }
+        out
+    }
+
+    #[test]
+    fn old_ways_to_pack() {
+        // Beispiel aus der PDF-Beschreibung: 45 45 45 45 45 65 45 45 45 66
+        assert_eq!(lzw(&[0x80, 0x0B, 0x60, 0x50, 0x22, 0x0C, 0x0C, 0x85, 0x01], true).unwrap(), [45, 45, 45, 45, 45, 65, 45, 45, 45, 66]);
+        // lang genug für alle Breiten und mehrere volle Listen
+        let long: Vec<u8> = (0..120_000u32).flat_map(|i| format!("{} {} l ", i * 7919 % 1000, i * 31 % 77).into_bytes()).collect();
+        for early in [true, false] {
+            assert!(lzw(&pack_lzw(&long, early), early).unwrap() == long, "{early}");
+        }
+        assert!(lzw(&[0x80, 0x7F, 0xFF], true).is_none() && lzw(&[], true).is_none());
+        assert_eq!(run_length(&[2, b'a', b'b', b'c', 254, b'x', 128, b'z']), b"abcxxx");
+        assert!(run_length(&[200]).len() == 57 && run_length(&[5, b'a']) == b"a");
+        let body = b"0 0 10 10 re f".to_vec();
+        for (dict, data) in [("/Filter /LZWDecode", pack_lzw(&body, true)), ("/Filter [/LZWDecode] /DecodeParms [<< /EarlyChange 0 >>]", pack_lzw(&body, false)), ("/Filter /RunLengthDecode", [&[13][..], &body[..], &[128]].concat())] {
+            let p = parse_pdf(&pdf(&[(3, &format!("<< {dict} >>"), Some(&data))]));
+            assert_eq!((p.paths.len(), p.skipped_filters), (1, 0), "{dict}");
+        }
+    }
+
     #[test]
     fn drawings_on_no_page_are_left_out() {
         let page = (1, "<</Type/Page/Contents 2 0 R>>", None);
