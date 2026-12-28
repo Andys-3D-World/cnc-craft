@@ -129,6 +129,7 @@ GALLERY = {
     "vehicle": ("vehicle", {"kind": "loco", "wheel": "spokes", "l": 210, "w": 56}, {"mat": "beech"}), "jewelstand": ("jewelStand", {}, {"mat": "beech"}), "rollholder": ("rollHolder", {}, {}), "braingame": ("brainGame", {}, {}),
     "villagehouse": ("villageHouse", {"kind": "timber"}, {}), "petbowl": ("petBowl", {"text": "Mimi"}, {"mat": "beech"}), "cutboard": ("cutBoard", {"shape": "paddle", "d": 200, "hang": 12, "names": "Emma"}, {"mat": "walnut"}),
     "cleat": ("cleat", {"n": 5, "second": True}, {"mat": "beech"}), "shopgauge": ("shopGauge", {}, {"mat": "beech"}), "easel": ("easel", {"text": "Emma"}, {"mat": "oak"}), "spintop": ("spinTop", {}, {"mat": "beech"}), "fourrow": ("fourRow", {}, {}),
+    "candlearch": ("candleArch", {"hang": "star"}, {}), "mobile": ("mobile", {"text": "Emma"}, {}), "trellis": ("trellis", {"kind": "wall"}, {"mat": "oak"}), "clampkit": ("clampKit", {}, {"mat": "beech"}),
     "pegwall": ("pegWall", {}, {"mat": "beech"}), "ledsign": ("ledSign", {"text": "Hello"}, {}), "onesign": ("oneSign", {}, {}), "gatefill": ("gateFill", {}, {}), "metalpart": ("metalPart", {}, {}), "tubecut": ("tubeCut", {}, {}), "ringart": ("ringArt", {}, {}), "soundart": ("soundArt", {"style": "circle", "h": 160, "n": 90}, {"mat": "walnut"}),
     "slatwall": ("slatWall", {"pattern": "dunes", "n": 30}, {"mat": "oak"}),
     "label": ("label", {"text": "CNC 1"}, {"mat": "acrylBlack"}),

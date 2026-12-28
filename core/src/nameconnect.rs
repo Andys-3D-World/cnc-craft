@@ -226,7 +226,12 @@ pub fn union_many(parts: &[Multi]) -> Multi {
                 Err(_) => {
                     let mut acc = chunk[0].clone();
                     for c in &chunk[1..] {
-                        if let Ok(u) = polyclip::run(Op::Union, &[acc.clone(), c.clone()]) {
+                        // scheitert auch das, liegt es an fast gleichen Punkten: um Tausendstel verschoben noch einmal
+                        let shifted = |k: usize| -> Multi {
+                            let d = k as f64 * 0.001;
+                            c.iter().map(|p| p.iter().map(|r| r.iter().map(|&[x, y]| [q(x + d), q(y + 0.7 * d)]).collect()).collect()).collect()
+                        };
+                        if let Some(u) = (0..6).find_map(|k| polyclip::run(Op::Union, &[acc.clone(), if k == 0 { c.clone() } else { shifted(k) }]).ok()) {
                             acc = u;
                         }
                     }

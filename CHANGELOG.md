@@ -15,6 +15,10 @@
 - **Book stand and easel.** A new generator (group Holders & shelves): a stand for a cookbook or tablet with a motif and a name, a small stand for plates and pictures, and a table easel. All parts are cut straight, although everything leans back. Not cut on a real machine yet.
 - **Spinning tops.** A new generator (group Play): seven patterns that change while the top spins, with a dowel or two crossed plates as the stem, round or with a wavy edge. Not cut on a real machine yet.
 - **Four in a row.** A new generator (group Play): the standing game for 4 to 10 slots, with all its pieces and two signs to choose from. Pull out the slider at the bottom and all pieces drop out. Not cut on a real machine yet.
+- **Candle arch.** A new generator (group Decoration & art): a wooden arch for the window in four shapes, with one of 17 landscapes inside, a motif hanging from the top and flat candles above. Up to three arches stand behind each other, each with its own hills, and the string of lights lies in between. A hole in every flame takes a small LED. Not cut on a real machine yet.
+- **Mobile.** A new generator (group Decoration & art): figures on strings below a cloud, moon or rainbow with a name, on a ring, on two crossed bars, or on beams that hang in balance because each one is held exactly at its centre of gravity. The window says how much string is needed and warns when figures would touch or the ring would hang at an angle. Not cut on a real machine yet.
+- **Trellis.** A new generator (group Garden) for the laser, the router and plasma: a lattice for climbing plants to push into a pot, free-standing from two crossed plates, or with spacer rings for the wall. Seven shapes, six patterns and a name. Not cut on a real machine yet.
+- **Workpiece clamps.** A new generator (group Workshop): cam clamps and wedge pairs with stops that push from the side and leave the top free, strap clamps with step blocks for any height, and hooks for a honeycomb table. The window shows travel and slope and warns when a clamp could work loose. For light work only, not cut or tested on a real machine yet.
 
 **Improved**
 - **Opening SVG, PDF and EPS: clipping masks count.** Parts of a drawing that a mask hides were imported in full, so lines appeared that nobody could see in the file. Now only what the file shows is imported: filled areas get a new closed edge along the mask, lines end there, and anything completely inside stays exactly as it was, circles included. A note says how many places were cut off.
@@ -22,6 +26,8 @@
 - **Generators: the small pictures show the engraving.** The pictures to choose from, the overview and the manual left out engraved lines and areas, so a calendar had no numbers and a half-timbered house no beams.
 
 **Fixed**
+- **Joining shapes could hang the program.** With some rare arrangements of lines that almost lie on top of each other, the calculation never came to an end. It now stops, and the shapes are joined in another way.
+- **Joining many shapes at once (text, patterns, generators):** when one piece could not be joined, it was left out without a word. It is now tried again with a shift of a few thousandths of a millimetre.
 - Tool offset (milling, kerf): outlines with a very short edge at a corner, with places exactly as wide as the tool, or with hair-thin leftovers from an earlier offset, could lose almost the whole path. The result is now checked and, if something is missing, calculated again
 - **Opening SVG: drawings inside the drawing.** Nested drawings and symbols with their own units (viewBox) came in with the wrong size or in the wrong place. Position, size, aspect ratio and percentages now count.
 - **Opening DXF: a block that inserts itself.** Such a broken file kept the program busy for seconds and drew the block 20 times. It is now drawn once.

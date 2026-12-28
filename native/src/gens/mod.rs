@@ -105,6 +105,10 @@ pub mod shop_gauge;
 pub mod easel_stand;
 pub mod spin_top;
 pub mod four_row;
+pub mod candle_arch;
+pub mod mobile_hang;
+pub mod trellis_gen;
+pub mod clamp_kit;
 pub mod gate_fill;
 pub mod tube_cut;
 pub mod ring_art;
@@ -528,6 +532,10 @@ pub fn all() -> Vec<Box<dyn Generator>> {
         Box::new(easel_stand::EaselStand::default()),
         Box::new(spin_top::SpinTop::default()),
         Box::new(four_row::FourRow::default()),
+        Box::new(candle_arch::CandleArch::default()),
+        Box::new(mobile_hang::MobileHang::default()),
+        Box::new(trellis_gen::TrellisGen::default()),
+        Box::new(clamp_kit::ClampKit::default()),
         Box::new(gate_fill::GateFill::default()),
         Box::new(metal_part::MetalPart::default()),
         Box::new(tube_cut::TubeCut::default()),

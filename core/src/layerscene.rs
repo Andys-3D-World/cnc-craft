@@ -4,7 +4,7 @@
 //! Wie landscape.rs: Hügel aus Sinuswellen, darauf die Teile nebeneinander, Zufall mit Startwert (gleiches seed = gleiche
 //! Landschaft). Jedes Teil steht etwas im Boden, so hängt die Silhouette zusammen.
 
-use crate::landscape::{fir, hill_line, house, scene, Rng, SceneOptions};
+use crate::landscape::{fir, hill_line, house, scene_in, Rng, SceneOptions};
 use crate::nameconnect::{union_many, XY};
 use crate::polyclip::{self, Multi, Op};
 use crate::seasonshapes::{bare_tree, egg_item, ellipse, mushroom_item, palm, poly, round_tree, stroke, tombstone, tulip, Item};
@@ -215,8 +215,12 @@ fn mx(a: f64, b: f64) -> f64 {
 
 /// Landschaft als eine Silhouette + Lichter: eigene Arten hier, alle übrigen aus landscape.rs
 pub fn layer_scene(o: &SceneOptions) -> Result<(Multi, Multi), String> {
+    layer_scene_in(o, None)
+}
+/// … die Teile stehen ganz zwischen den beiden Grenzen, der Boden geht über die ganze Breite
+pub fn layer_scene_in(o: &SceneOptions, keep: Option<XY>) -> Result<(Multi, Multi), String> {
     if !KINDS.contains(&o.kind.as_str()) {
-        return scene(o);
+        return scene_in(o, keep);
     }
     if !(o.x1 > o.x0) {
         return Ok((Vec::new(), Vec::new()));
@@ -258,7 +262,8 @@ pub fn layer_scene(o: &SceneOptions) -> Result<(Multi, Multi), String> {
         let k = o.item * (0.85 + r.next() * 0.3);
         let w = k * pick.3;
         let free = keep_free.is_none_or(|(a, b)| x + w / 2.0 < a || x - w / 2.0 > b);
-        if free && x - w / 2.0 > o.x0 && x + w / 2.0 < o.x1 {
+        let inside = keep.is_none_or(|k| x - w / 2.0 > k[0] && x + w / 2.0 < k[1]);
+        if free && inside && x - w / 2.0 > o.x0 && x + w / 2.0 < o.x1 {
             let it = make(pick.1, x, top(x) - o.item * 0.05, k * pick.2, &mut r)?;
             parts.push(it.area);
             lights.extend(it.lights);
@@ -306,6 +311,13 @@ mod tests {
     fn same_seed_same_scene_and_old_kinds_go_to_landscape() {
         assert_eq!(layer_scene(&opts("snowmen", 3.0)).unwrap(), layer_scene(&opts("snowmen", 3.0)).unwrap());
         assert_ne!(layer_scene(&opts("snowmen", 3.0)).unwrap(), layer_scene(&opts("snowmen", 4.0)).unwrap());
-        assert_eq!(layer_scene(&opts("village", 3.0)).unwrap(), scene(&opts("village", 3.0)).unwrap());
+        assert_eq!(layer_scene(&opts("village", 3.0)).unwrap(), crate::landscape::scene(&opts("village", 3.0)).unwrap());
+        // mit Grenzen: Die Bäume stehen nur in der Mitte, der Boden geht bis zum Rand
+        for kind in ["trees", "snowmen", "summer", "village"] {
+            let (a, _) = layer_scene_in(&opts(kind, 3.0), Some([-15.0, 15.0])).unwrap();
+            let high = a.iter().flatten().flatten().filter(|q| q[1] > 7.5);
+            assert!(high.clone().count() > 3 && high.clone().all(|q| q[0].abs() <= 15.2), "{kind}: {:?}", high.map(|q| q[0]).fold(0.0, |m: f64, x| m.max(x.abs())));
+            assert!((bounds(&a).x1 - 30.0).abs() < 1e-6);
+        }
     }
 }

@@ -1711,7 +1711,15 @@ fn process(w: &mut World, queue: &mut Splay<usize>, tree: &mut Splay<usize>, seg
         ));
     };
     let (mut prev_node, mut next_node) = (node, node);
+    // Bei fast gleichen Punkten kann die Reihenfolge im Baum widersprüchlich werden, und die Suche nach dem Nachbarn läuft für
+    // immer im Kreis (das Programm hinge). Mehr Schritte, als der Baum Kanten hat, gibt es sonst nie
+    let mut left = 2 * tree.size + 2;
+    let mut step = || {
+        left -= 1;
+        if left == 0 { Err("Infinite loop when looking for the next segment in the SweepLine tree.".to_string()) } else { Ok(()) }
+    };
     let prev_seg = loop {
+        step()?;
         match tree.prev(prev_node, &mut |a, b| w.seg_compare(a, b)) {
             None => break None,
             Some(n) => {
@@ -1724,6 +1732,7 @@ fn process(w: &mut World, queue: &mut Splay<usize>, tree: &mut Splay<usize>, seg
         }
     };
     let next_seg = loop {
+        step()?;
         match tree.next(next_node, &mut |a, b| w.seg_compare(a, b)) {
             None => break None,
             Some(n) => {

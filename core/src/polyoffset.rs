@@ -64,6 +64,16 @@ pub fn offset_polygon(polygon: &[P], d: f64, arc_tol: f64) -> Vec<Vec<P>> {
     again
 }
 
+/// Nur der schnelle Weg: None, wenn dabei etwas fehlt. Wer es mit einem Tausendstel mehr noch einmal versuchen kann, ist damit
+/// viel schneller fertig als mit der gründlichen Suche
+pub fn offset_quick(polygon: &[P], d: f64, arc_tol: f64) -> Option<Vec<Vec<P>>> {
+    let res = offset_once(polygon, d, arc_tol);
+    let b = polygon.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, q| [mn(b[0], q[0]), mn(b[1], q[1]), mx(b[2], q[0]), mx(b[3], q[1])]);
+    // so schmal, dass nichts übrig bleibt
+    let gone = d < 0.0 && res.is_empty() && mn(b[2] - b[0], b[3] - b[1]) <= -2.0 * d;
+    (gone || d.abs() < 1e-9 || (!res.is_empty() && complete(polygon, d, arc_tol, &res))).then_some(res)
+}
+
 /// Linien quer durch die Form, an denen `complete` nachmisst
 const LINES: usize = 64;
 /// Fehlt etwas? Bei Umrissen mit vielen Kreuzungen kann sich die große Kontur nicht schließen, und es bleiben nur Krümel übrig.

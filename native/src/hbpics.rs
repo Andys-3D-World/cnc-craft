@@ -699,6 +699,44 @@ static PICS: &[(&str, Pic)] = &[
         ]),
     ),
     (
+        "candlearch",
+        Pic::Gens(3, 0.75, &[
+            c("candleArch", "{}", Solid, "cda.shape.round"),
+            c("candleArch", r#"{"shape":"gothic","scene":"trees","layers":3,"hang":"star"}"#, Solid, "cda.shape.gothic"),
+            c("candleArch", r#"{"shape":"house","scene":"bunnies","hang":"sun","candles":5}"#, Solid, "cda.shape.house"),
+            c("candleArch", r#"{"shape":"flat","scene":"none","layers":1,"text":"Emma","candles":0}"#, Part(0), "cda.shape.flat"),
+            c("candleArch", r#"{"scene":"spooky","layers":1,"hang":"moon","candles":0}"#, Part(0), "lo.scene.spooky"),
+            c("candleArch", r#"{"scene":"beach","layers":1,"hang":"sun","candles":0}"#, Part(0), "lo.scene.beach"),
+        ]),
+    ),
+    (
+        "mobile",
+        Pic::Gens(4, 1.15, &[
+            c("mobile", r#"{"text":"Emma"}"#, Solid, "mbl.kind.cloud"),
+            c("mobile", r#"{"kind":"ring","theme":"sea"}"#, Solid, "mbl.kind.ring"),
+            c("mobile", r#"{"kind":"cross","theme":"spring"}"#, Solid, "mbl.kind.cross"),
+            c("mobile", r#"{"kind":"beams","theme":"autumn"}"#, Solid, "mbl.kind.beams"),
+        ]),
+    ),
+    (
+        "trellis",
+        Pic::Gens(4, 1.15, &[
+            c("trellis", r#"{"shape":"leaf","pattern":"vein"}"#, Solid, "trl.kind.pot"),
+            c("trellis", r#"{"kind":"cross"}"#, Solid, "trl.kind.cross"),
+            c("trellis", r#"{"kind":"wall"}"#, Solid, "trl.kind.wall"),
+            c("trellis", r#"{"shape":"heart","pattern":"honey","text":"Emma"}"#, Part(0), "trl.pat.honey"),
+        ]),
+    ),
+    (
+        "clampkit",
+        Pic::Gens(4, 1.0, &[
+            c("clampKit", "{}", Solid, "clp.kind.cam"),
+            c("clampKit", r#"{"kind":"wedge"}"#, Solid, "clp.kind.wedge"),
+            c("clampKit", r#"{"kind":"step"}"#, Solid, "clp.kind.step"),
+            c("clampKit", r#"{"kind":"pins"}"#, Solid, "clp.kind.pins"),
+        ]),
+    ),
+    (
         "shopgauge",
         Pic::Gens(3, 0.9, &[
             c("shopGauge", "{}", Solid, "wsg.kind.corners"),

@@ -701,6 +701,14 @@ mod easel;
 mod spintop;
 #[path = "../../core/src/fourrow.rs"]
 mod fourrow;
+#[path = "../../core/src/candlearch.rs"]
+mod candlearch;
+#[path = "../../core/src/mobile.rs"]
+mod mobile;
+#[path = "../../core/src/trellis.rs"]
+mod trellis;
+#[path = "../../core/src/clamps.rs"]
+mod clamps;
 #[path = "../../core/src/headstand.rs"]
 mod headstand;
 #[path = "../../core/src/medalrack.rs"]

@@ -97,6 +97,10 @@ pub const ICONS: &[(&str, &str)] = &[
     ("easel", r#"<rect x="5.500" y="4.500" width="13" height="10.500"/><path d="M3.500 15h17v2.500h-17zM12 4.500v-2M7.500 17.500L6 21.500M16.500 17.500L18 21.500"/><path d="M5.500 13l4-4 3 3 2-2 4 3.500"/>"#),
     ("spinTop", r#"<path d="M10.800 8.300V2.500h2.400v5.800"/><path d="M2.500 11.500c0-1.900 4.200-3.300 9.500-3.300s9.500 1.400 9.500 3.300-4.200 3.300-9.500 3.300-9.500-1.400-9.500-3.300z"/><path d="M5 14L12 21.500 19 14M7.500 11.500c1-.800 2.600-1.200 4.500-1.200"/>"#),
     ("fourRow", r#"<path d="M3 3.500h18V18H3zM5 18v3.500M19 18v3.500"/><circle cx="7.500" cy="8" r="1.700"/><circle cx="12" cy="8" r="1.700"/><circle cx="16.500" cy="8" r="1.700"/><circle cx="7.500" cy="13.500" r="1.700"/><circle cx="12" cy="13.500" r="1.700"/><circle cx="16.500" cy="13.500" r="1.700"/>"#),
+    ("candleArch", r#"<path d="M2.500 18.500h19v3h-19zM4 18.500v-3a8 8 0 0 1 16 0v3"/><path d="M8 18.500l4-6 4 6"/><path d="M12 7.500V5M5.800 9.600L4.300 7.900M18.200 9.600l1.500-1.700"/><circle cx="12" cy="3.300" r="1"/><circle cx="3.500" cy="6.600" r="1"/><circle cx="20.500" cy="6.600" r="1"/>"#),
+    ("mobile", r#"<path d="M12 2v2M7 9.500a3 3 0 0 1 .600-5.900A4.500 4.500 0 0 1 16 4.200a2.700 2.700 0 0 1 .500 5.300z"/><path d="M7.500 9.500v5M12 9.500v8M16.500 9.500v5"/><circle cx="7.500" cy="16.200" r="1.700"/><circle cx="16.500" cy="16.200" r="1.700"/><path d="M12 17.500l1 2.100 2.200.300-1.600 1.500.400 2.100-2-1-2 1 .400-2.100-1.600-1.500 2.200-.300z"/>"#),
+    ("trellis", r#"<path d="M5 17V9.500a7 7 0 0 1 14 0V17z"/><path d="M9.700 17V3M14.300 17V3M5 8h14M5 12.500h14"/><path d="M7.300 17v5M16.700 17v5"/>"#),
+    ("clampKit", r#"<path d="M2.500 3.500h8v17h-8z"/><circle cx="15" cy="9" r="4.500"/><circle cx="16" cy="9.500" r="1.300"/><path d="M18 12.300l3.500 7.200-2.300 1.200-4-7.200"/>"#),
     ("adventCal", r#"<path d="M12 2v3M10 7h4M8 11h8M6 15h12M4 19h16"/><path d="M12 5L4 21M12 5l8 16"/><path d="M9 19v2.500M15 19v2.500M12 15v2"/>"#),
     ("stool", r#"<path d="M2.500 6h19v3h-19zM5 9l-1.500 12h3.200L8 15h8l1.300 6h3.200L19 9"/><path d="M8.500 12h7"/>"#),
     ("gardenStake", r#"<rect x="3.500" y="7.500" width="17" height="7" rx="2"/><path d="M10.800 14.500V19l1.200 3 1.200-3v-4.500M7 11h10"/><path d="M12 7.500c-2.500-1-2.500-4-2.500-5 1.500.3 2.500 1.300 2.500 2.800 0-1.500 1-2.500 2.500-2.800 0 1 0 4-2.500 5z"/>"#),
@@ -343,7 +347,7 @@ mod tests {
 
     #[test]
     fn table_is_complete_and_unique() {
-        assert_eq!(ICONS.len(), 305);
+        assert_eq!(ICONS.len(), 309);
         let mut names: Vec<&str> = ICONS.iter().map(|i| i.0).collect();
         names.sort();
         names.dedup();
@@ -353,6 +357,6 @@ mod tests {
         for (n, v) in ICONS {
             assert!(!v.is_empty() && v.starts_with('<') && v.ends_with('>'), "{n}");
         }
-        assert_eq!(all().as_object().unwrap().len(), 305);
+        assert_eq!(all().as_object().unwrap().len(), 309);
     }
 }

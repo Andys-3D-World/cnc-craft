@@ -112,10 +112,13 @@ fn calc(op: Op, a: Multi, b: &[Multi]) -> Result<Multi, String> {
             return last;
         }
     }
-    // zuletzt Teil für Teil, jedes notfalls noch etwas verschoben
+    // zuletzt Teil für Teil, jedes notfalls noch etwas verschoben; dann beide auf ein grobes Raster gerundet (eine Kante, die auf
+    // 280 mm nur 0,002 mm steigt, bringt die Rechnung sonst bei jeder Verschiebung durcheinander)
+    let round = |m: &Multi, g: f64| -> Multi { m.iter().map(|p| p.iter().map(|r| r.iter().map(|q| q.map(|v| (v / g).round() * g)).collect()).collect()).collect() };
     let mut m = a;
     for q in b {
-        m = (0..6).find_map(|k| polyclip::run(op, &[m.clone(), moved(q, [k as f64 * 3.1e-4, k as f64 * 1.3e-4])]).ok()).ok_or_else(|| last.clone().unwrap_err())?;
+        let near = (0..6).find_map(|k| polyclip::run(op, &[m.clone(), moved(q, [k as f64 * 3.1e-4, k as f64 * 1.3e-4])]).ok());
+        m = near.or_else(|| [0.002, 0.005, 0.01, 0.02].into_iter().find_map(|g| polyclip::run(op, &[round(&m, g), round(q, g)]).ok())).ok_or_else(|| last.clone().unwrap_err())?;
     }
     Ok(m)
 }
@@ -124,6 +127,10 @@ pub fn union(a: Multi, b: &[Multi]) -> Result<Multi, String> {
 }
 pub fn cut(a: Multi, b: &[Multi]) -> Result<Multi, String> {
     calc(Op::Difference, a, b)
+}
+/// was beide Flächen gemeinsam haben
+pub fn common(a: Multi, b: Multi) -> Result<Multi, String> {
+    if b.is_empty() { Ok(b) } else { calc(Op::Intersection, a, &[b]) }
 }
 /// Streifen gleicher Breite entlang einer Linie mit geraden Enden
 pub fn ribbon(p: &[XY], width: f64) -> Multi {
@@ -305,6 +312,104 @@ pub fn moved(m: &Multi, d: XY) -> Multi {
 pub fn span(m: &Multi) -> [f64; 4] {
     m.iter().flatten().flatten().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, q| [b[0].min(q[0]), b[1].min(q[1]), b[2].max(q[0]), b[3].max(q[1])])
 }
+/// Nur, was hält: Spalten unter `gap` werden zugemacht, Stege unter `web` verschwinden, alle Ecken werden ein wenig rund. Das
+/// größte Stück bleibt, und Löcher unter `hole` mm² werden gefüllt
+pub fn sturdy(m: &Multi, web: f64, gap: f64, hole: f64) -> Result<Multi, String> {
+    let step = |m: Multi, d: f64| shifted(&m, d);
+    let big = |m: Multi| -> Multi { m.into_iter().max_by(|a, b| size(a).total_cmp(&size(b))).into_iter().collect() };
+    // Erst zumachen (größer und wieder kleiner), dann dreimal öffnen (kleiner und wieder größer): zwei Rundungen, die sich gerade
+    // noch berühren, lassen sonst eine schmale Taille stehen. Alle Maße vom Umriss aus gezählt. Kein Schritt nimmt genau zurück, was
+    // der vorige gab: sonst fällt jeder Bogen auf einen Punkt zusammen, und die Rechnung wird langsam oder bricht ab
+    let g = gap / 2.0;
+    let e = (g / 2.0).min(0.1);
+    let mut m = step(m.clone(), g)?;
+    let mut at = g;
+    for (k, back) in [(0.5, e), (0.45, e / 2.0), (0.4, 0.0)] {
+        m = big(step(m, -k * web - at)?);
+        m = step(m, k * web + back)?;
+        at = back;
+    }
+    let tidied = |mut r: Vec<XY>| { r.pop(); closed(tidy_by(r, 0.3)) };
+    Ok(big(m)
+        .into_iter()
+        .map(|p| {
+            let mut p: Vec<Vec<XY>> = p.into_iter().enumerate().filter(|(i, r)| *i == 0 || polygon_area(r).abs() >= hole).map(|(_, r)| tidied(r)).filter(|r| r.len() > 3).collect();
+            // liegt ein Loch immer noch zu nah am nächsten, wird das kleinere gefüllt
+            p[1..].sort_by(|a, b| polygon_area(a).abs().total_cmp(&polygon_area(b).abs()));
+            let mut i = 1;
+            while i < p.len() {
+                if (0..p.len()).any(|k| (k == 0 || k > i) && near(&p[i], &p[k], 0.85 * web)) {
+                    p.remove(i);
+                } else {
+                    i += 1;
+                }
+            }
+            p
+        })
+        .collect())
+}
+/// auf 1/1000 mm gerundet und ohne winzige Schritte: an fast gleichen Punkten scheitert sonst manche Rechnung
+fn rounded(r: Vec<XY>) -> Vec<XY> {
+    let far = |a: &XY, b: &XY| (a[0] - b[0]).hypot(a[1] - b[1]) > 0.015;
+    let mut out: Vec<XY> = vec![];
+    for q in r.into_iter().map(|q| q.map(|v| (v * 1000.0).round() / 1000.0)) {
+        if out.last().is_none_or(|l| far(l, &q)) {
+            out.push(q);
+        }
+    }
+    while out.len() > 3 && !far(&out[0], &out[out.len() - 1]) {
+        out.pop();
+    }
+    out
+}
+/// Fläche um `d` größer (oder kleiner), alle Löcher in einer Rechnung. Jeder Versatz macht viele kurze Bogenstücke; die fallen
+/// gleich wieder weg (höchstens 0,01 mm daneben), dann geht der nächste viel schneller
+pub fn shifted(m: &Multi, d: f64) -> Result<Multi, String> {
+    let plain = |op: Op, a: Multi, b: &[Multi]| if b.is_empty() { Ok(a) } else { polyclip::run(op, &[&[a], b].concat()) };
+    // An winzigen Kanten scheitert mancher Umriss: dann etwas gröber noch einmal (nur dieser), das ist viel schneller als die
+    // gründliche Suche
+    let quick = |r: &[XY], d: f64| [(0.01, 0.01), (0.02, 0.01), (0.03, 0.02), (0.05, 0.02), (0.08, 0.05)].iter().find_map(|(tol, arc)| crate::polyoffset::offset_quick(&crate::polyoffset::simplify_polygon(r, *tol), d, *arc));
+    // bricht die Flächen-Rechnung ab: ein Tausendstel mehr oder weniger, erst zuletzt gründlich und Teil für Teil
+    [1.0, 1.0007, 0.9992, 1.0016, 0.9983].iter().find_map(|k| shifted_by(m, k * d, &quick, &plain).ok()).map_or_else(|| shifted_by(m, d, &|r, d| Some(offset_polygon(r, d, 0.01)), &|op, a, b| calc(op, a, b)), Ok)
+}
+type Offset<'a> = &'a dyn Fn(&[XY], f64) -> Option<Vec<Vec<XY>>>;
+fn shifted_by(m: &Multi, d: f64, offset: Offset, run: &dyn Fn(Op, Multi, &[Multi]) -> Result<Multi, String>) -> Result<Multi, String> {
+    let ring = |r: &[XY], d: f64| -> Result<Vec<Multi>, String> {
+        let l = offset(&r[..r.len().saturating_sub(1)], d).ok_or("offset")?;
+        Ok(l.into_iter().map(|q| crate::polyoffset::simplify_polygon(&q, 0.01)).filter(|q| q.len() > 2).map(|q| area_of(rounded(q))).collect())
+    };
+    let mut parts: Vec<Multi> = vec![];
+    for p in m {
+        let mut outer = ring(&p[0], d)?.into_iter();
+        let Some(first) = outer.next() else { continue };
+        let body = run(Op::Union, first, &outer.collect::<Vec<_>>())?;
+        let holes: Vec<Multi> = p[1..].iter().map(|h| ring(h, -d)).collect::<Result<Vec<_>, _>>()?.concat();
+        parts.push(run(Op::Difference, body, &holes)?);
+    }
+    let mut parts = parts.into_iter();
+    let Some(first) = parts.next() else { return Ok(vec![]) };
+    run(Op::Union, first, &parts.collect::<Vec<_>>())
+}
+/// kommen sich zwei Ringe näher als `d`?
+fn near(a: &[XY], b: &[XY], d: f64) -> bool {
+    let (p, q) = (crate::motifs::bounds(a), crate::motifs::bounds(b));
+    if p[0] > q[2] + d || q[0] > p[2] + d || p[1] > q[3] + d || q[1] > p[3] + d {
+        return false;
+    }
+    let one = |a: &[XY], b: &[XY]| {
+        a.iter().any(|v| {
+            b.windows(2).any(|w| {
+                let e = [w[1][0] - w[0][0], w[1][1] - w[0][1]];
+                let k = (((v[0] - w[0][0]) * e[0] + (v[1] - w[0][1]) * e[1]) / (e[0] * e[0] + e[1] * e[1]).max(1e-12)).clamp(0.0, 1.0);
+                (w[0][0] + e[0] * k - v[0]).hypot(w[0][1] + e[1] * k - v[1]) < d
+            })
+        })
+    };
+    one(a, b) || one(b, a)
+}
+fn size(p: &[Vec<XY>]) -> f64 {
+    p.iter().enumerate().map(|(i, r)| polygon_area(r).abs() * if i == 0 { 1.0 } else { -1.0 }).sum()
+}
 /// Holz ohne die Löcher in mm²
 #[cfg(test)]
 pub fn wood(m: &Multi) -> f64 {
@@ -381,6 +486,19 @@ mod tests {
         assert!(thinnest(&hook).unwrap().0 > 12.0, "{:?}", thinnest(&hook));
     }
 
+    /// von Hand: Platte 40 × 20 mit einem 1 mm dünnen Arm und einem 1 mm schmalen Schlitz
+    #[test]
+    fn only_what_holds_stays() {
+        let m = cut(union(rect(0.0, 0.0, 40.0, 20.0), &[rect(39.0, 9.0, 60.0, 10.0)]).unwrap(), &[rect(10.0, 5.0, 11.0, 15.0), rect(20.0, 5.0, 30.0, 15.0), rect(33.0, 9.0, 35.5, 11.5)]).unwrap();
+        let s = sturdy(&m, 3.0, 2.0, 8.0).unwrap();
+        // Arm, Schlitz und das kleine Loch (6 mm²) sind weg; das große Loch bleibt. Außen verliert jede Ecke 1,5² · (1 − π/4)
+        assert_eq!((s.len(), s[0].len()), (1, 2));
+        let b = span(&s);
+        // wo der Arm war, bleibt höchstens ein flacher Buckel
+        assert!(b[2] < 40.6, "{b:?}");
+        let want = 800.0 - 100.0 - 4.0 * (1.0 - PI / 4.0) * (2.25 - 1.0);
+        assert!((wood(&s) - want).abs() < 1.5, "{} {want}", wood(&s));
+    }
     #[test]
     fn slots_give_a_round_cutter_room_in_every_corner() {
         assert_eq!(slot(0.0, 0.0, 4.0, 20.0, 0.0, [true; 4]).len(), 4);

@@ -192,6 +192,11 @@ fn make_item(what: &str, x: f64, y: f64, k: f64, f: f64) -> Item {
 
 /// Landschaft als eine Silhouette + Lichter
 pub fn scene(o: &SceneOptions) -> Result<(Multi, Multi), String> {
+    scene_in(o, None)
+}
+/// … Bäume und Häuser stehen ganz zwischen den beiden Grenzen, der Boden geht über die ganze Breite
+pub fn scene_in(o: &SceneOptions, keep: Option<XY>) -> Result<(Multi, Multi), String> {
+    let inside = |x: f64, w: f64| keep.is_none_or(|k| x - w / 2.0 > k[0] && x + w / 2.0 < k[1]);
     if o.kind == "none" || !(o.x1 > o.x0) {
         return Ok((Vec::new(), Vec::new()));
     }
@@ -222,7 +227,7 @@ pub fn scene(o: &SceneOptions) -> Result<(Multi, Multi), String> {
                 }
                 let k = o.item * (0.85 + r.next() * 0.3);
                 let w = k * pick.3;
-                if x - w / 2.0 > o.x0 && x + w / 2.0 < o.x1 {
+                if x - w / 2.0 > o.x0 && x + w / 2.0 < o.x1 && inside(x, w) {
                     let it = make_item(pick.1, x, top(x) - o.item * 0.05, k, pick.2);
                     parts.push(it.area);
                     lights.extend(it.lights);
@@ -234,7 +239,7 @@ pub fn scene(o: &SceneOptions) -> Result<(Multi, Multi), String> {
             let y = top(x) - o.item * 0.05;
             if o.kind == "gifts" && r.next() < 0.65 {
                 let w = o.item * (0.42 + r.next() * 0.18);
-                if x - w / 2.0 > o.x0 && x + w / 2.0 < o.x1 {
+                if x - w / 2.0 > o.x0 && x + w / 2.0 < o.x1 && inside(x, w) {
                     let g = gift(x, y, w, &mut r)?;
                     parts.push(g.area);
                     lights.extend(g.lights);
@@ -244,7 +249,7 @@ pub fn scene(o: &SceneOptions) -> Result<(Multi, Multi), String> {
             }
             if is_house {
                 let w = o.item * (0.75 + r.next() * 0.25);
-                if x - w / 2.0 > o.x0 && x + w / 2.0 < o.x1 {
+                if x - w / 2.0 > o.x0 && x + w / 2.0 < o.x1 && inside(x, w) {
                     let hs = house(x, y, w, &mut r)?;
                     parts.push(hs.area);
                     lights.extend(hs.lights);
@@ -253,7 +258,9 @@ pub fn scene(o: &SceneOptions) -> Result<(Multi, Multi), String> {
                 }
             }
             let h = o.item * (0.7 + r.next() * 0.6);
-            parts.push(fir(x, y, h));
+            if inside(x, 0.62 * h) {
+                parts.push(fir(x, y, h));
+            }
             x += h * (0.38 + r.next() * 0.35);
         }
     }

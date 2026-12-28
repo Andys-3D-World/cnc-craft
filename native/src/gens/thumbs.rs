@@ -22,10 +22,10 @@ pub enum View {
     Solid,
 }
 /// gesteckte Teile aus kit.rs: im Bild Teil für Teil gemalt
-const KITS: [&str; 43] = ["shopGauge", "easel", "spinTop", "fourRow", "villageHouse", "petBowl", "cutBoard", "cleat", "vehicle", "jewelStand", "rollHolder", "brainGame", "animals", "laptopStand", "eggStand", "loom", "adventCal", "moneyBox", "headphoneStand", "medalHanger", "napkinHolder", "bitHolder", "diceTower", "placeCard", "windSpinner", "penHolder", "cableHolder", "plantStand", "marbleRun", "tierStand", "teaLight", "bookEnds", "wineRack", "phoneStand", "perpCal", "lamp", "gameBoard", "coatRack", "tray", "gardenHouse", "coasters", "stool", "fireBasket"];
+const KITS: [&str; 47] = ["candleArch", "mobile", "trellis", "clampKit", "shopGauge", "easel", "spinTop", "fourRow", "villageHouse", "petBowl", "cutBoard", "cleat", "vehicle", "jewelStand", "rollHolder", "brainGame", "animals", "laptopStand", "eggStand", "loom", "adventCal", "moneyBox", "headphoneStand", "medalHanger", "napkinHolder", "bitHolder", "diceTower", "placeCard", "windSpinner", "penHolder", "cableHolder", "plantStand", "marbleRun", "tierStand", "teaLight", "bookEnds", "wineRack", "phoneStand", "perpCal", "lamp", "gameBoard", "coatRack", "tray", "gardenHouse", "coasters", "stool", "fireBasket"];
 /// hier bringt die Auswahl eigene Maße mit (Schlüsselbrett 240 breit, Garderobe 600): zuerst nur sie laden,
 /// sonst zeigen beide Bilder dieselben Maße
-const TEMPLATES: [&str; 21] = ["shopGauge", "easel", "villageHouse", "petBowl", "cleat", "vehicle", "jewelStand", "brainGame", "animals", "laptopStand", "eggStand", "bitHolder", "windSpinner", "coatRack", "gardenHouse", "stool", "teaLight", "wineRack", "penHolder", "cableHolder", "plantStand"];
+const TEMPLATES: [&str; 24] = ["mobile", "trellis", "clampKit", "shopGauge", "easel", "villageHouse", "petBowl", "cleat", "vehicle", "jewelStand", "brainGame", "animals", "laptopStand", "eggStand", "bitHolder", "windSpinner", "coatRack", "gardenHouse", "stool", "teaLight", "wineRack", "penHolder", "cableHolder", "plantStand"];
 struct Job {
     gen: &'static str,
     /// Feld in den gespeicherten Werten (mit Punkt: eine Ebene tiefer)
@@ -132,6 +132,15 @@ fn job(id: &str) -> Option<Job> {
         // Steine: hinter zwei Platten, fünf Leisten, zwei Klötzen, Riegel und zwei Füßen
         "frw-a" => j("fourRow", "signA", r#"{"cols":4,"rows":4,"signB":"none"}"#, View::Part(12)),
         "frw-b" => j("fourRow", "signB", r#"{"cols":4,"rows":4,"signA":"none"}"#, View::Part(20)),
+        "cda-shape" => j("candleArch", "shape", r#"{"layers":1,"scene":"none","hang":"none","candles":0,"w":200,"h":140}"#, View::Part(0)),
+        "cda-scene" => j("candleArch", "scene", r#"{"layers":1,"hang":"none","candles":0,"w":160,"h":150,"rim":6,"foot":14}"#, View::Part(0)),
+        "cda-hang" => j("candleArch", "hang", r#"{"layers":1,"scene":"none","candles":0,"w":160,"h":150,"rim":6,"foot":14}"#, View::Part(0)),
+        "mbl-kind" => j("mobile", "kind", "{}", View::Solid),
+        "mbl-shape" => j("mobile", "shape", "{}", View::Part(0)),
+        "trl-kind" => j("trellis", "kind", "{}", View::Solid),
+        "trl-shape" => j("trellis", "shape", r#"{"stake":60}"#, View::Part(0)),
+        "trl-pattern" => j("trellis", "pattern", r#"{"stake":40}"#, View::Part(0)),
+        "clp-kind" => j("clampKit", "kind", "{}", View::Solid),
         "brn-kind" => j("brainGame", "kind", "{}", View::Solid),
         "anm-kind" => j("animals", "kind", "{}", View::Solid),
         "adv-kind" => j("adventCal", "kind", r#"{"tag":"tree"}"#, View::Solid),
