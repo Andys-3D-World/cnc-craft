@@ -351,11 +351,20 @@ pub fn shot(key: &str, json: &str, view: View, aspect: f32, px: u32) -> Option<C
             o.extend(b);
         }
         g.load(&v.to_string());
+        // Symbole, Muster und mehrere Stück (stamp.rs, more.rs)
+        let mut st = super::stamp::Stamps::default();
+        st.load(key, json);
         if view == View::Solid {
-            let (ps, t) = g.panels3d(&c)?;
+            let (mut ps, t) = g.panels3d(&c)?;
+            if !st.is_empty() {
+                super::stamp::on_panels(&mut ps, &st.finish(&g.build(&c), &tx, c.mode, bed, true));
+            }
             solid_svg(key, &ps, t, g.cam3d())
         } else {
             let mut out = g.build(&c);
+            if !st.is_empty() {
+                out = st.finish(&out, &tx, c.mode, bed, false).out;
+            }
             if key == "layerOrnament" {
                 out.parts.reverse(); // hier kommt die hinterste Schicht zuerst
             }

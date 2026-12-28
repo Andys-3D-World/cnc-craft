@@ -47,6 +47,7 @@ pub const CHAPTERS: &[Chapter] = &[
         name: "hb.ch.gens",
         pages: &[
             p("generators", ""),
+            p("decorate", ""),
             p("boxgen", "boxgen"),
             p("boxtypes", "boxgen"),
             p("boxextra", "boxgen"),

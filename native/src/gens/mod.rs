@@ -44,6 +44,7 @@ pub mod layer_orn;
 pub mod slat_wall;
 pub mod slot_orn;
 pub mod stamp;
+pub mod more;
 pub mod standee;
 pub mod symbols;
 pub mod thumbs;
@@ -1008,9 +1009,7 @@ impl GenWin {
         for (g, st) in gens.iter_mut().zip(&mut stamps) {
             if let Some(s) = saved(g.store_key()) {
                 g.load(&s);
-                if stamp::allowed(g.key()) {
-                    st.set(stamp::read(&s));
-                }
+                st.load(g.key(), &s);
             }
         }
         let presets = presets::Presets::load(saved(presets::STORE_KEY));
@@ -1057,12 +1056,11 @@ impl GenWin {
 
     /// Werte samt Symbolen
     fn save_of(&self, i: usize) -> String {
-        stamp::with(self.gens[i].save(), &self.stamps[i].list)
+        self.stamps[i].saved(self.gens[i].save())
     }
     fn load_into(&mut self, i: usize, s: &str) {
         self.gens[i].load(s);
-        let list = if stamp::allowed(self.gens[i].key()) { stamp::read(s) } else { Vec::new() };
-        self.stamps[i].set(list);
+        self.stamps[i].load(self.gens[i].key(), s);
     }
     fn key_of(&self, i: usize) -> String {
         self.base_key(i) + &self.stamps[i].cache_key()
@@ -1100,7 +1098,7 @@ impl GenWin {
             let g = &mut self.gens[i];
             g.load(&crate::tcardread::with_kerf(&g.save(), k, nested));
             self.stored.retain(|(x, _)| *x != key);
-            self.stored.push((key, stamp::with(g.save(), &self.stamps[i].list)));
+            self.stored.push((key, self.stamps[i].saved(g.save())));
         }
         self.cache = None;
     }
@@ -1232,14 +1230,17 @@ impl GenWin {
             }
         }
         let base = self.base(i, c);
-        let mut d = self.stamps[i].apply(&base, c.tx);
-        let burns = self.stamps[i].list.iter().any(|s| s.mode != "cut");
-        if burns && c.mode == "laser" && self.layers.fill.is_none() && self.layers.last == self.layers.cut {
+        let mut d = self.stamps[i].finish(&base, c.tx, c.mode, c.bed, self.only_one(i));
+        if self.stamps[i].burns() && c.mode == "laser" && self.layers.fill.is_none() && self.layers.last == self.layers.cut {
             d.out.warn.push(c.tx.t("st.warnLayer"));
         }
         let d = std::rc::Rc::new(d);
         self.done = Some((i, now, d.clone()));
         d
+    }
+    /// kann dieser Generator nur ein Stück? Das Puzzle über einem Bild und das Rohr (seine Enden trennt die Maschine zuletzt ab)
+    fn only_one(&self, i: usize) -> bool {
+        self.gens[i].key() == "tubeCut" || self.gens[i].over_image().is_some() || !stamp::allowed_more(self.gens[i].key())
     }
     fn base(&mut self, i: usize, c: &Ctx) -> Out {
         let now = self.base_key(i);
@@ -1262,12 +1263,13 @@ impl GenWin {
                 return sc.clone();
             }
         }
-        let sc = self.gens[i].sketch(c).filter(|_| !solid && self.stamps[i].list.is_empty()).unwrap_or_else(|| {
+        let sc = self.gens[i].sketch(c).filter(|_| !solid && self.stamps[i].is_empty()).unwrap_or_else(|| {
             let mut parts = out.parts.clone();
-            // der Name des Teils stünde mitten im Symbol
-            for s in &self.stamps[i].list {
-                if let Some(p) = parts.get_mut(s.part) {
-                    p.label.clear();
+            // der Name des Teils stünde mitten im Symbol oder Muster
+            if let Some((_, _, d)) = self.done.as_ref().filter(|d| d.0 == i) {
+                let per = d.per().max(1);
+                for (k, _) in &d.added {
+                    parts.iter_mut().skip(*k).step_by(per).for_each(|p| p.label.clear());
                 }
             }
             let lk = self.gens[i].look(c, out);
@@ -1289,6 +1291,10 @@ impl GenWin {
         if stamp::allowed(self.gens[i].key()) {
             let now = self.result(i, c);
             self.stamps[i].fields(ui, c.tx, &now.out, c.mode);
+        }
+        if stamp::allowed_more(self.gens[i].key()) {
+            let (now, one) = (self.result(i, c), self.only_one(i));
+            self.stamps[i].more.fields(ui, c.tx, &now, c.mode, one);
         }
     }
 
@@ -1394,7 +1400,7 @@ impl GenWin {
         } else {
             let surf = if three { self.surf(ui.ctx()) } else { None };
             let scene = self.scene(i, c, out, three);
-            let imgs = self.gens[i].preview_images();
+            let imgs = done.images(self.gens[i].preview_images());
             let tex = self.pic_textures(ui.ctx(), &imgs);
             if three {
                 let mut view = self.view;
@@ -1507,7 +1513,8 @@ impl GenWin {
     }
 
     /// „Aufs Bett“: die fertigen Formen des Generators `i` (Fenster und MCP, mcptools.rs)
-    fn placed_of(&self, i: usize, c: &Ctx, layer: Option<&str>, out: &Out, edit: bool, seed: &mut u64) -> Placed {
+    fn placed_of(&self, i: usize, c: &Ctx, layer: Option<&str>, done: &stamp::Done, edit: bool, seed: &mut u64) -> Placed {
+        let (out, per) = (&done.out, done.per().max(1));
         let (kind, mut settings) = (self.gens[i].key(), self.save_of(i));
         let over = self.gens[i].over_image();
         if over.is_some() {
@@ -1519,7 +1526,7 @@ impl GenWin {
                 let (mut shapes, sources) = {
                     let rule = self.gens[i].mark_rule();
                     let lay = if rule == MarkRule::Cut { Lay { cut: layer, mark: layer, eng: layer } } else { Lay { cut: layer, ..self.layers.pick(rule) } };
-                    place_all_by(out, &self.gens[i].images(), c.bed, lay, self.fill.as_deref(), &|k| self.gens[i].group_prefix(k), seed)
+                    place_all_by(out, &done.images(self.gens[i].images()), c.bed, lay, self.fill.as_deref(), &|k| self.gens[i].group_prefix(k % per), seed)
                 };
                 stamp::layers(&mut shapes, &self.layers);
                 Placed { shapes, sources, done: out.done.clone(), own: None, kind, settings, over, edit }
@@ -1536,7 +1543,7 @@ impl GenWin {
         self.tell_around(i);
         self.load_into(i, settings);
         let done = self.result(i, c);
-        let p = self.placed_of(i, c, layer, &done.out, false, seed);
+        let p = self.placed_of(i, c, layer, &done, false, seed);
         Some((done.out.clone(), p, self.save_of(i)))
     }
 
@@ -1580,7 +1587,7 @@ impl GenWin {
                 self.stored.push((presets::STORE_KEY, self.presets.to_text()));
             }
             if ok || (enter && out.ok()) {
-                placed = Some(self.placed_of(i, c, layer, out, edit, seed));
+                placed = Some(self.placed_of(i, c, layer, &done, edit, seed));
                 close = true;
             }
             if cancel {

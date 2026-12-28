@@ -121,6 +121,7 @@ pub struct Ctx {
     pub tool: Option<f64>,
     /// Art des Betts („laser“, „plasma“, „plotter“ …): Plasma und Plotter legen Symbole als Ausschnitt an
     pub mode: String,
+    pub bed: [f64; 2],
 }
 
 /// Info und Hinweise (Abschrift von notes() in src-ui/gear.rs)
@@ -426,7 +427,7 @@ pub struct Placed {
 impl GearWin {
     pub fn new(saved: Option<String>) -> Self {
         let mut stamps = stamp::Stamps::default();
-        stamps.set(saved.as_deref().map(stamp::read).unwrap_or_default());
+        stamps.load("gear", saved.as_deref().unwrap_or_default());
         GearWin { open: false, o: load(saved), last: None, view: Default::default(), three: false, stamps, done: None }
     }
 
@@ -439,15 +440,18 @@ impl GearWin {
     }
 
     /// Räder mit Symbolen (nur neu, wenn sich Werte oder Symbole geändert haben)
-    fn stamped(&mut self, tx: &Texts, o: &Opts, r: Option<&Value>) -> Rc<stamp::Done> {
-        let key = format!("{}{}", serde_json::to_string(o).unwrap_or_default(), self.stamps.cache_key());
+    fn stamped(&mut self, tx: &Texts, o: &Opts, r: Option<&Value>, c: &Ctx) -> Rc<stamp::Done> {
+        let key = format!("{}{:?}{}{}", c.mode, c.bed, serde_json::to_string(o).unwrap_or_default(), self.stamps.cache_key());
         if let Some((k, d)) = &self.done {
             if *k == key {
                 return d.clone();
             }
         }
-        let base = crate::gens::Out { parts: r.map(|r| flat(&parts_of(r))).unwrap_or_default(), ..Default::default() };
-        let d = Rc::new(if self.stamps.list.is_empty() { stamp::Done { out: base, ..Default::default() } } else { self.stamps.apply(&base, tx) });
+        let mut base = crate::gens::Out { parts: r.map(|r| flat(&parts_of(r))).unwrap_or_default(), ..Default::default() };
+        if let Some(r) = r {
+            base.parts.iter_mut().zip(labels(tx, o, r)).for_each(|(p, name)| p.label = name);
+        }
+        let d = Rc::new(if self.stamps.is_empty() { stamp::Done { out: base, ..Default::default() } } else { self.stamps.finish(&base, tx, &c.mode, c.bed, false) });
         self.done = Some((key, d.clone()));
         d
     }
@@ -478,7 +482,7 @@ impl GearWin {
                 self.o.key_depth = k.t2;
             }
             let (o, r) = self.result();
-            let done = self.stamped(tx, &o, r.as_ref());
+            let done = self.stamped(tx, &o, r.as_ref(), c);
             let this = &mut *self;
             crate::gens::two_sides(
                 ui,
@@ -490,10 +494,12 @@ impl GearWin {
                     this.fields(ui, tx, din.is_some());
                     if r.is_some() {
                         this.stamps.fields(ui, tx, &done.out, &c.mode);
+                        this.stamps.more.fields(ui, tx, &done, &c.mode, false);
                     }
                 },
                 |this, ui| {
-                    let (info, mut warn) = r.as_ref().map(|r| notes(tx, &o, r, c)).unwrap_or_default();
+                    let (mut info, mut warn) = r.as_ref().map(|r| notes(tx, &o, r, c)).unwrap_or_default();
+                    info.extend(done.out.info.iter().cloned());
                     warn.extend(done.out.warn.iter().cloned());
                     let scene = if r.is_some() { scene(&done.out.parts, &o.kind) } else { Default::default() };
                     this.side(ui, tx, &scene, &info, &warn, &done);
@@ -506,8 +512,8 @@ impl GearWin {
             });
             if k || (enter && ok) {
                 if let Some(r) = r.clone() {
-                    let stamped = (!self.stamps.list.is_empty()).then(|| done.out.clone());
-                    let saved = stamp::with(Self::stored(&o), &self.stamps.list);
+                    let stamped = (!self.stamps.is_empty()).then(|| done.out.clone());
+                    let saved = self.stamps.saved(Self::stored(&o));
                     placed = Some(Placed { o: o.clone(), r, stamped, saved });
                     close = true;
                 }
@@ -719,7 +725,7 @@ mod tests {
         let r = build(&o).unwrap();
         assert!(ok_of(&r));
         let tx = Texts::new("de");
-        let (info, warn) = notes(&tx, &o, &r, &Ctx { mill: true, tool: Some(3.0), mode: "mill".into() });
+        let (info, warn) = notes(&tx, &o, &r, &Ctx { mill: true, tool: Some(3.0), mode: "mill".into(), bed: [600.0, 400.0] });
         // Teilkreis 2 × 20 = 40 mm
         assert!(info[0].contains("40"), "{info:?}");
         assert!(!warn.is_empty());
@@ -731,11 +737,12 @@ mod tests {
         let tx = Texts::new("de");
         let mut w = GearWin::new(None);
         let (o, r) = w.result();
-        let plain = w.stamped(&tx, &o, r.as_ref());
+        let c = Ctx { mill: false, tool: None, mode: "laser".into(), bed: [600.0, 400.0] };
+        let plain = w.stamped(&tx, &o, r.as_ref(), &c);
         assert!(plain.added.is_empty());
         let lines0 = plain.out.parts[0].lines.len();
         w.stamps.add("heart", &plain.out, "fill");
-        let d = w.stamped(&tx, &o, r.as_ref());
+        let d = w.stamped(&tx, &o, r.as_ref(), &c);
         assert!(!d.added.is_empty());
         assert!(d.out.parts[0].lines.len() > lines0);
         assert!(d.added.iter().all(|(_, l)| l.mode == stamp::FILL));
@@ -749,6 +756,13 @@ mod tests {
         assert_eq!(pocket["stamp"], "fill");
         let wheel = shapes.iter().find(|s| s["millingMode"] == "outside").unwrap();
         assert_eq!(pocket["groupId"], wheel["groupId"]);
+        // three times, each wheel with its number and its symbol
+        w.stamps.more = crate::gens::more::More { sets: 3, num: true, ..Default::default() };
+        let d3 = w.stamped(&tx, &o, r.as_ref(), &c);
+        assert_eq!(d3.out.parts.len(), 3 * plain.out.parts.len());
+        assert!(d3.out.parts.iter().all(|p| p.label == plain.out.parts[0].label && p.lines.len() > lines0 + 1));
+        let back = GearWin::new(Some(w.stamps.saved(GearWin::stored(&o))));
+        assert_eq!((back.stamps.more, back.stamps.list), (w.stamps.more.clone(), w.stamps.list.clone()));
     }
 
     /// every part of a planetary gear gets its name, fits on the bed in rows and keeps its distance
@@ -761,7 +775,7 @@ mod tests {
         let r = build(&o).unwrap();
         let names = labels(&tx, &o, &r);
         assert_eq!(names, ["Hohlrad z54 m2", "Sonne z18 m2", "Planet z18 m2", "Planet z18 m2", "Planet z18 m2", "Träger"]);
-        let (info, warn) = notes(&tx, &o, &r, &Ctx { mill: false, tool: None, mode: "laser".into() });
+        let (info, warn) = notes(&tx, &o, &r, &Ctx { mill: false, tool: None, mode: "laser".into(), bed: [600.0, 400.0] });
         assert!(info.iter().any(|i| i.contains("4 : 1")) && warn.is_empty(), "{info:?} {warn:?}");
         let shapes = place(&r, [300.0, 300.0], &names, None, &mut 7);
         let mut boxes: std::collections::BTreeMap<String, [f64; 4]> = Default::default();
@@ -789,7 +803,7 @@ mod tests {
             fresh_teeth(&mut o, "spur");
             f(&mut o);
             let o = clamp(&o);
-            notes(&tx, &o, &build(&o).unwrap(), &Ctx { mill: false, tool: None, mode: "laser".into() }).1.join("|")
+            notes(&tx, &o, &build(&o).unwrap(), &Ctx { mill: false, tool: None, mode: "laser".into(), bed: [600.0, 400.0] }).1.join("|")
         };
         assert_eq!(say(&|_| {}), "");
         assert!(say(&|o| o.teeth2 = 45.0).contains("Zähne stoßen"));
@@ -853,7 +867,7 @@ mod tests {
         let look = |bore_d: f64| {
             let o = clamp(&Opts { teeth: 60.0, teeth2: 8.0, pair: true, bore_d, ..defaults() });
             let r = build(&o).unwrap();
-            let warn = notes(&tx, &o, &r, &Ctx { mill: false, tool: None, mode: "laser".into() }).1;
+            let warn = notes(&tx, &o, &r, &Ctx { mill: false, tool: None, mode: "laser".into(), bed: [600.0, 400.0] }).1;
             (ok_of(&r), warn.contains(&tx.tv("gear.warnBore", &[])))
         };
         // module 2, 8 teeth: root circle 11 mm

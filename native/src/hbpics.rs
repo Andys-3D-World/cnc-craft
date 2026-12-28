@@ -710,6 +710,28 @@ static PICS: &[(&str, Pic)] = &[
         ]),
     ),
     (
+        "decorate",
+        Pic::Gens(4, 1.0, &[
+            c("boxgen", r#"{"type":"chest","w":150,"d":100,"h":110,"adorn":{"pat":"love","patOn":"all","patSize":14,"patWeb":5}}"#, Solid, "ad.pat"),
+            c("coasters", r#"{"design":"plain","shape":"octagon","adorn":{"line":"double","lineOn":"0","lineGap":5}}"#, Part(0), "ad.line"),
+            c("shopGauge", r#"{"kind":"angles","adorn":{"hole":"four","holeOn":"0","num":true,"numH":9}}"#, Part(0), "ad.hole"),
+            c("coasters", r#"{"design":"plain","shape":"round","n":1,"adorn":{"sets":4}}"#, Flat, "ad.sets"),
+        ]),
+    ),
+    (
+        "patterns",
+        Pic::Gens(4, 1.0, &[
+            c("coasters", r#"{"design":"plain","shape":"round","adorn":{"pat":"christmas","patOn":"0","patSize":15}}"#, Part(0), "box.pat.christmas"),
+            c("coasters", r#"{"design":"plain","shape":"round","adorn":{"pat":"spring","patOn":"0","patSize":15}}"#, Part(0), "box.pat.spring"),
+            c("coasters", r#"{"design":"plain","shape":"round","adorn":{"pat":"honey","patOn":"0","patSize":14}}"#, Part(0), "ad.pat.honey"),
+            c("coasters", r#"{"design":"plain","shape":"round","adorn":{"pat":"waves","patOn":"0","patSize":9}}"#, Part(0), "ad.pat.waves"),
+            c("coasters", r#"{"design":"plain","shape":"round","adorn":{"pat":"herring","patOn":"0","patSize":12}}"#, Part(0), "ad.pat.herring"),
+            c("coasters", r#"{"design":"plain","shape":"round","adorn":{"pat":"scales","patOn":"0","patSize":14}}"#, Part(0), "ad.pat.scales"),
+            c("coasters", r#"{"design":"plain","shape":"round","adorn":{"pat":"rays","patOn":"0","patSize":10}}"#, Part(0), "ad.pat.rays"),
+            c("coasters", r#"{"design":"plain","shape":"round","adorn":{"pat":"sym:heart","patOn":"0","patSize":16,"patMode":"cut"}}"#, Part(0), "st.spread"),
+        ]),
+    ),
+    (
         "mobile",
         Pic::Gens(4, 1.15, &[
             c("mobile", r#"{"text":"Emma"}"#, Solid, "mbl.kind.cloud"),

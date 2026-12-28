@@ -673,6 +673,8 @@ mod eggstand;
 mod loom;
 #[path = "../../core/src/advent.rs"]
 mod advent;
+#[path = "../../core/src/adorn.rs"]
+mod adorn;
 #[path = "../../core/src/animalshapes.rs"]
 mod animalshapes;
 #[path = "../../core/src/animals.rs"]
@@ -1979,7 +1981,7 @@ impl eframe::App for App {
         egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| if self.touch.on { self.touch_page(ui) } else { self.shell(ui) });
         self.slots_frame(&ctx);
         let mode = self.project.bed_mode(self.project.active).to_string();
-        let gctx = gearwin::Ctx { mill: !matches!(mode.as_str(), "laser" | "plasma" | "plotter"), tool: None, mode: mode.clone() };
+        let gctx = gearwin::Ctx { mill: !matches!(mode.as_str(), "laser" | "plasma" | "plotter"), tool: None, mode: mode.clone(), bed: self.project.bed };
         if let Some(p) = self.gear.ui(&ctx, &self.tx, &gctx) {
             let names = gearwin::labels(&self.tx, &p.o, &p.r);
             let layer = self.project.cut_layer();
@@ -1987,7 +1989,7 @@ impl eframe::App for App {
                 // mit Symbolen: wie die anderen Generatoren (gleiche Reihe, Symbole auf ihre Ebenen)
                 Some(out) => {
                     let mut out = out.clone();
-                    for (part, name) in out.parts.iter_mut().zip(&names) {
+                    for (part, name) in out.parts.iter_mut().zip(names.iter().cycle()) {
                         part.label = name.clone();
                     }
                     let l = layer.as_deref();
@@ -1998,7 +2000,7 @@ impl eframe::App for App {
                 }
                 None => gearwin::place(&p.r, self.project.bed, &names, layer.as_deref(), &mut self.seed),
             };
-            let k = p.r["parts"].as_array().map_or(0, |a| a.len());
+            let k = p.stamped.as_ref().map_or_else(|| p.r["parts"].as_array().map_or(0, |a| a.len()), |o| o.parts.len());
             self.ed.add(&mut self.project, shapes);
             self.refresh(false);
             let what = self.tx.t(&format!("gear.kind.{}", p.o.kind));

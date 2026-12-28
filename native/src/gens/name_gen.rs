@@ -170,6 +170,15 @@ pub fn symbol_list() -> Vec<(String, String)> {
     v
 }
 
+/// SVG-Datei wählen: ihr Inhalt (leer, wenn sie zu groß oder nicht lesbar ist); None = abgebrochen
+pub fn pick_svg() -> Option<String> {
+    let exts = crate::import::dialog_exts(&["svg"]);
+    let list: Vec<&str> = exts.iter().map(String::as_str).collect();
+    let p = crate::filedlg::FileDialog::new().add_filter("SVG", &list).pick_file()?;
+    let ok = std::fs::metadata(&p).is_ok_and(|m| m.len() <= crate::import::MAX_FILE);
+    Some(ok.then(|| std::fs::read(&p).ok()).flatten().map(|b| crate::import::decode_text(&b)).unwrap_or_default())
+}
+
 /// SVG-Datei → geschlossene Konturen (mm, y nach oben), höchstens 200 Stück mit je etwa 400 Punkten (svg_rings der App)
 pub fn svg_rings(text: &str) -> Vec<Vec<XY>> {
     let Ok(d) = crate::svgdoc::read(text) else { return Vec::new() };
@@ -392,12 +401,9 @@ impl NameGen {
         }
     }
     fn pick_own(&mut self) {
-        let exts = crate::import::dialog_exts(&["svg"]);
-        let list: Vec<&str> = exts.iter().map(String::as_str).collect();
-        let Some(p) = crate::filedlg::FileDialog::new().add_filter("SVG", &list).pick_file() else { return };
-        let ok = std::fs::metadata(&p).is_ok_and(|m| m.len() <= crate::import::MAX_FILE);
-        let text = ok.then(|| std::fs::read(&p).ok()).flatten().map(|b| crate::import::decode_text(&b)).unwrap_or_default();
-        self.set_own(&text);
+        if let Some(text) = pick_svg() {
+            self.set_own(&text);
+        }
     }
 
     /// Symbol hinzufügen: hinten an den Namen bzw. hinter das letzte Symbol, leicht überlappend (add_sym)

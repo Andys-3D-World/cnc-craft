@@ -616,8 +616,8 @@ fn merge(base: &mut Value, add: &Map<String, Value>, at: &str, bad: &mut Vec<Str
         match (base.get_mut(k), v) {
             (Some(b @ Value::Object(_)), Value::Object(o)) => merge(b, o, &name, bad),
             (Some(b), _) => *b = v.clone(),
-            // Symbole auf den Teilen stehen nicht in den Vorgaben
-            (None, _) if k == gens::stamp::FIELD && at.is_empty() => base[k] = v.clone(),
+            // Symbole und Verzierung stehen nicht in den Vorgaben
+            (None, _) if [gens::stamp::FIELD, gens::more::FIELD].contains(&k.as_str()) && at.is_empty() => base[k] = v.clone(),
             (None, _) => bad.push(format!("{name} (unknown)")),
         }
     }
@@ -1076,6 +1076,16 @@ impl App {
         if !hint(key).is_empty() {
             out["hint"] = hint(key).into();
         }
+        // die Karten, die jeder Generator hat (gens/stamp.rs, gens/more.rs)
+        if gens::stamp::allowed(key) {
+            out["stamps"] = json!({ "about": "optional setting \"stamps\": a list of symbols and texts on the parts; x and y are fractions of the part, part counts from 0",
+                "mode": gens::stamp::MODES, "example": [{ "id": "heart", "part": 0, "x": 0.5, "y": 0.5, "size": 20, "mode": "fill" }, { "id": gens::stamp::TEXT, "text": "Emma", "part": 0, "x": 0.5, "y": 0.2, "size": 12, "mode": "fill" }] });
+        }
+        if gens::stamp::allowed_more(key) {
+            let mut l = gens::more::choices();
+            l["about"] = "optional setting \"adorn\": a pattern, a line along the edge, holes, numbers and several copies (sets)".into();
+            out["adorn"] = l;
+        }
         Ok(out)
     }
 
@@ -1140,7 +1150,7 @@ impl App {
         let o = gearwin::clamp(&gearwin::load(Some(v.to_string())));
         differ(&Value::Object(want.clone()), &serde_json::to_value(&o).unwrap_or_default(), "", bad);
         let r = crate::geargen::build(&o)?;
-        let ctx = gearwin::Ctx { mill: !matches!(mode, "laser" | "plasma" | "plotter"), tool: None, mode: mode.to_string() };
+        let ctx = gearwin::Ctx { mill: !matches!(mode, "laser" | "plasma" | "plotter"), tool: None, mode: mode.to_string(), bed: self.project.bed };
         let (info, warn) = gearwin::notes(&self.tx, &o, &r, &ctx);
         if !gearwin::ok_of(&r) {
             return Err(format!("no gear with these settings: {}", json!({ "info": info, "warnings": warn })));
@@ -1556,16 +1566,25 @@ mod tests {
     /// about. A rule must never fire on correct G-code, so a new rule, generator or milling mode shows up here first.
     #[test]
     fn gcode_of_every_generator_is_clean() {
+        gcode_of_all(&["mill", "laser", "plasma"], json!({}));
+    }
+    /// the same with a pattern, a border, holes, numbers and two copies (gens/more.rs)
+    #[test]
+    fn gcode_of_every_decorated_generator_is_clean() {
+        gcode_of_all(&["mill", "laser"], json!({ "adorn": { "pat": "love", "patSize": 14, "line": "double", "hole": "two", "num": true, "sets": 2 } }));
+        gcode_of_all(&["laser", "plasma"], json!({ "adorn": { "pat": "sea", "patMode": "cut", "patSize": 20, "patWeb": 5, "hole": "four", "sets": 3 } }));
+    }
+    fn gcode_of_all(modes: &[&str], settings: Value) {
         let st = crate::settings::Settings::from_map(Default::default());
         let tx = crate::texts::Texts::new("en");
-        let (mut found, mut made) = (vec![], [0; 3]);
-        for (i, mode) in ["mill", "laser", "plasma"].into_iter().enumerate() {
+        let (mut found, mut made) = (vec![], vec![0; modes.len()]);
+        for (i, &mode) in modes.iter().enumerate() {
             let mut t = app();
             t.app.project.data.insert("machineMode".into(), json!(mode));
             for g in ask(&mut t, "list_generators", json!({})).as_array().unwrap() {
                 let key = g["generator"].as_str().unwrap();
                 // birthLetter and puzzle need a picture first (see above)
-                if t.app.mcp_call("run_generator", &json!({ "generator": key })).is_err() {
+                if t.app.mcp_call("run_generator", &json!({ "generator": key, "settings": settings })).is_err() {
                     continue;
                 }
                 assert_eq!(t.app.project.bed_mode(t.app.project.active), mode);
