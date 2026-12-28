@@ -265,6 +265,7 @@ pub fn date_text(secs: u64, lang: &str) -> String {
     let t = format!("{h:02}:{mi:02}:{s:02}");
     match lang {
         "en" => format!("{m}/{d}/{y}, {}:{mi:02}:{s:02} {}", if h % 12 == 0 { 12 } else { h % 12 }, if h < 12 { "AM" } else { "PM" }),
+        "zh" => format!("{y}/{m:02}/{d:02} {t}"),
         "de" => format!("{d}.{m}.{y}, {t}"),
         "fr" => format!("{d:02}/{m:02}/{y} {t}"),
         "es" => format!("{d}/{m}/{y}, {}:{mi:02}:{s:02}", h),

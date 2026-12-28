@@ -127,9 +127,23 @@ pub fn label_loops(x: f64, y: f64, align: &str, rot: bool, loops: &[Vec<XY>], wi
     loops.iter().map(|l| l.iter().map(|q| if rot { [x0 + height - q[1], y + q[0]] } else { [x0 + q[0], y + q[1]] }).collect()).collect()
 }
 
-/// alle Testkarten-Texte der Sprache (wie tc_texts -> tr: Schlüssel „tcard.*“, Text wie t())
+/// alle Testkarten-Texte auf Englisch (wie tc_texts -> tr: Schlüssel „tcard.*“): Die Einlinien-Schrift
+/// für die Karte hat keine CJK-Glyphen; lokalisierte Texte würden dort als `?` erscheinen.
 fn card_texts(tx: &Texts) -> HashMap<String, String> {
-    tx.en_keys().into_iter().filter(|k| k.starts_with("tcard.")).map(|k| (k.to_string(), tx.raw(k))).collect()
+    tx.en_keys().into_iter().filter(|k| k.starts_with("tcard.")).map(|k| (k.to_string(), tx.artifact_raw(k))).collect()
+}
+
+/// 单线字体只有拉丁字形：把材料/机器名转成可刻写的 ASCII，无法转写的字符略去，避免卡面出现“?”。
+fn card_safe(s: &str) -> String {
+    let mut out = String::new();
+    for ch in s.chars() {
+        let a = crate::jobtext::ascii(&ch.to_string());
+        if ch != '?' && a == "?" {
+            continue;
+        }
+        out.extend(a.chars().filter(|c| c.is_ascii_graphic() || *c == ' '));
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Karte rechnen – nur bei gültigen Werten; ohne Z-Strecke nie mit bestätigtem Z (result in tc.rs)
@@ -140,6 +154,10 @@ pub fn card(o: &Map<String, Value>, no_z: bool, tx: &Texts) -> Option<CardResult
     }
     if !valid(&o) {
         return None;
+    }
+    for k in ["material", "machine"] {
+        let safe = card_safe(&o.get(k).and_then(Value::as_str).unwrap_or("").to_string());
+        o.insert(k.into(), safe.into());
     }
     let c: CardOptions = serde_json::from_value(Value::Object(o)).ok()?;
     Some(build_card(&c, &card_texts(tx)))
@@ -519,6 +537,30 @@ mod tests {
             }
         }
         assert!(points > 300, "{points}");
+    }
+
+    #[test]
+    fn card_geometry_stays_english_and_has_no_question_marks() {
+        let mut o = defaults();
+        o.insert("material".into(), json!("椴木 3 mm"));
+        o.insert("machine".into(), json!("我的激光机"));
+        let zh = Texts::new("zh");
+        let card = card(&o, false, &zh).unwrap();
+        let mut header = String::new();
+        for it in &card.items {
+            if let Item::Text { text, .. } = it {
+                if text.contains("mm") && text.contains("W") {
+                    header = text.clone();
+                }
+            }
+        }
+        assert!(!header.is_empty(), "header text missing");
+        assert!(header.contains("Diode") || header.contains("Laser"), "{header}");
+        assert!(!header.contains('?'), "question mark in card text: {header}");
+        assert!(header.is_ascii(), "non-ASCII card text: {header}");
+        let texts = card_texts(&zh);
+        assert_eq!(texts.get("tcard.p.ruler").map(String::as_str), Some("Ruler"));
+        assert_eq!(texts.get("tcard.p.wedge").map(String::as_str), Some("Gray wedge"));
     }
 
     #[test]

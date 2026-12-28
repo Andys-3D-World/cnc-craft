@@ -225,7 +225,7 @@ impl Long {
         let bed = project.bed;
         let axis = if (bounds.x1 - bounds.x0) / bed[0] > (bounds.y1 - bounds.y0) / bed[1] { "x" } else { "y" };
         let o = Opts { axis: axis.into(), start: 20.0, shift: 0.0, overlap: 5.0, pin_d: 6.0, p1: 0.0, p2: 0.0, pa: 10.0, thick: 18.0, spoil: 10.0, tool: String::new() };
-        let gt = ascii(&fill(&tx.raw("gc.tool"), &[("name", "@".into()), ("d", "0".into())]));
+        let gt = ascii(&fill(&tx.gc_raw("gc.tool"), &[("name", "@".into()), ("d", "0".into())]));
         let tool_prefix = gt.split('@').next().unwrap_or("").to_string();
         let stored = settings.get(KEY);
         let mut l = Long {
@@ -437,7 +437,7 @@ impl Long {
 
     /// `(${ascii(tMm(k, v))})`
     fn c(tx: &Texts, k: &str, v: &[(&str, String)]) -> String {
-        format!("({})", ascii(&fill(&tx.raw(k), v)))
+        format!("({})", ascii(&fill(&tx.gc_raw(k), v)))
     }
     fn job<'a>(&'a self, tx: &'a Texts) -> Job<'a> {
         Job { project: &self.project, settings: &self.settings, tx, grbl: None }
@@ -481,7 +481,7 @@ impl Long {
         lb::hole_lines(at, self.o.pin_d, depth, &self.hole_tool(), SAFE_Z)
     }
     fn spoil_program(&self, cx: Ctx, tx: &Texts) -> String {
-        let mut v = Self::head(&tx.raw("long.gcSpoil"), tx);
+        let mut v = Self::head(&tx.gc_raw("long.gcSpoil"), tx);
         v.extend(self.start_tool(self.pin_tool(), cx, tx));
         v.extend(self.drill_pins(&self.long().pins, self.o.spoil));
         v.extend(Self::foot(tx));
@@ -500,13 +500,13 @@ impl Long {
         let p = self.part(k, cx, tx);
         let n = self.secs.len();
         let last = k + 1 == n;
-        let mut out = Self::head(&fill(&tx.raw("long.gcHead"), &[("k", (k + 1).to_string()), ("n", n.to_string()), ("s", js_num(self.o.shift))]), tx);
+        let mut out = Self::head(&fill(&tx.gc_raw("long.gcHead"), &[("k", (k + 1).to_string()), ("n", n.to_string()), ("s", js_num(self.o.shift))]), tx);
         if !last {
             out.push(Self::c(tx, "long.gcHoles", &[]));
             let pt = self.pin_tool();
             out.extend(self.start_tool(pt, cx, tx));
             out.extend(self.drill_pins(&self.holes(), self.o.thick + 0.5));
-            let mark = ascii(&fill(&tx.raw("gc.tool"), &[("name", js_string(pt.get("name").unwrap_or(&Value::Null))), ("d", to_fixed(num(pt, "diameter"), 1))]));
+            let mark = ascii(&fill(&tx.gc_raw("gc.tool"), &[("name", js_string(pt.get("name").unwrap_or(&Value::Null))), ("d", to_fixed(num(pt, "diameter"), 1))]));
             if p.cuts > 0 && !p.first_tool.starts_with(&mark) {
                 out.push(format!("M5 {}", Self::c(tx, "gc.spindleOff", &[])));
                 if !cx.table {

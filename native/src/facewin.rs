@@ -277,7 +277,7 @@ impl Face {
         if !(Face::json_ok(&p) && d.is_finite() && rpm.is_finite()) {
             return None;
         }
-        let texts: HashMap<String, String> = FACE_TEXTS.iter().map(|k| (k.to_string(), ascii(&tx.raw(k)))).collect();
+        let texts: HashMap<String, String> = FACE_TEXTS.iter().map(|k| (k.to_string(), ascii(&tx.gc_raw(k)))).collect();
         let name = ascii(&tl.get("name").map(js_string).unwrap_or_default());
         facing::gcode(&p, &texts, &name, d, rpm, spindle)
     }

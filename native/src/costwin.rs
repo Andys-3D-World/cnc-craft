@@ -87,7 +87,7 @@ fn split_digits(d: &[u8], p: i32, frac: Option<usize>) -> (String, String) {
 /// Tausender-Trenner, Komma und ob schon vierstellige Zahlen getrennt werden (wie Intl in node)
 fn seps(lang: &str) -> (&'static str, &'static str, usize) {
     match lang {
-        "en" => (",", ".", 4),
+        "en" | "zh" => (",", ".", 4),
         "de" | "nl" => (".", ",", 4),
         "es" | "it" => (".", ",", 5),
         "fr" => ("\u{202f}", ",", 4),

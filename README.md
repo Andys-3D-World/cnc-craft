@@ -120,12 +120,12 @@ Runs on macOS, Windows and Linux. Written in Rust, drawn by the graphics card, w
   inductive NPN/PNP sensors, rotary, displays and VFD wiring
 
 **Everything else**
-- Manual inside the program (F1): 151 pages with pictures in 7 languages, with a search; a “?” in the windows opens the
+- Manual inside the program (F1): 151 pages with pictures in 8 languages, with a search; a “?” in the windows opens the
   right page
 - Ask to save before closing, autosave and crash recovery, report a bug from inside the app
 - Libraries for tools, laser layers and plasma cuts with export/import, full backup and workshop sync between two computers
 - All settings are also saved to a file and survive updates; update right from the app (signed)
-- 7 languages: Deutsch, English, Français, Español, Italiano, Nederlands, Polski
+- 8 languages: Deutsch, English, 简体中文, Français, Español, Italiano, Nederlands, Polski
 - Millimetres or inches for everything you see and type (project files stay in millimetres; saved G-code files can also be in inches)
 - Dark and light mode (☀️ / 🌙 at the top right), the same look on macOS, Windows and Linux, and a size of the controls that fits the screen
 

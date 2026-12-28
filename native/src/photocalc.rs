@@ -333,7 +333,7 @@ pub fn notes(r: &Out, p: &PhotoOpts, tool: &Value, bed: [f64; 2], tx: &Texts) ->
 /// None = ein Wert, den die App nicht schreiben kann (dann gibt es dort einen Fehler und kein Programm)
 pub fn gcode(r: &Out, p: &PhotoOpts, tool: &Value, spindle: &str, tx: &Texts) -> Option<String> {
     let texts: HashMap<String, String> =
-        std::iter::once("pvc.gcHead").chain(WRAP_TEXTS).map(|k| (k.to_string(), jobtext::ascii(&tx.raw(k)))).collect();
+        std::iter::once("pvc.gcHead").chain(WRAP_TEXTS).map(|k| (k.to_string(), jobtext::ascii(&tx.gc_raw(k)))).collect();
     let d = tool.get("diameter").and_then(Value::as_f64)?;
     let rpm = js_round(or(num(tool, "rpm"), 12000.0));
     if !rpm.is_finite() {

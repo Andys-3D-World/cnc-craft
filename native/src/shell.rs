@@ -213,12 +213,61 @@ const TOP: f32 = 46.0;
 
 const PAGE_TABS: [(Page, &str, &str); 4] = [(Page::Design, "nav.cam", "palette"), (Page::Sim, "nav.sim", "clap"), (Page::Library, "nav.library", "books"), (Page::Setup, "nav.setup", "gear")];
 
-/// Hinweis aufteilen wie die Aufklapp-Listen der App: Name bis „ – “, „: “ oder „ (“; Taste aus der Klammer
+/// Hinweis aufteilen wie die Aufklapp-Listen der App: Name bis „ – “, „: “, „：“, „ - “ oder „ (“/„（“; Taste aus der Klammer
 pub fn split_tip(tip: &str) -> (String, Option<String>) {
-    let cut = [" – ", ": ", " ("].iter().filter_map(|s| tip.find(s)).min().unwrap_or(tip.len());
+    let cut = [" – ", ": ", "：", " - ", " (", "（"].iter().filter_map(|s| tip.find(s)).min().unwrap_or(tip.len());
     let label = tip[..cut].trim().to_string();
-    let kbd = tip.find('(').and_then(|a| tip[a + 1..].find(')').map(|b| tip[a + 1..a + 1 + b].to_string())).filter(|k| !k.is_empty() && k.chars().count() <= 12);
-    (label, kbd)
+    (label, shortcut_in(tip))
+}
+
+/// Nur echte Tastenkürzel aus Klammern lösen; erklärende Klammern wie „(GT2, HTD)“ oder „(mm)“ sind keine Taste.
+fn shortcut_in(tip: &str) -> Option<String> {
+    let chars: Vec<(usize, char)> = tip.char_indices().collect();
+    let mut found = None;
+    for (i, &(byte, c)) in chars.iter().enumerate() {
+        let close = match c {
+            '(' => ')',
+            '（' => '）',
+            _ => continue,
+        };
+        if let Some(&(end, _)) = chars[i + 1..].iter().find(|&&(_, x)| x == close) {
+            let inner = &tip[byte + c.len_utf8()..end];
+            if is_shortcut(inner) {
+                found = Some(inner.trim().to_string());
+            }
+        }
+    }
+    found
+}
+
+fn is_shortcut(s: &str) -> bool {
+    let s = s.trim();
+    if s.is_empty() || s.len() > 12 || !s.is_ascii() {
+        return false;
+    }
+    let mut parts = 0;
+    let mut has_key = false;
+    for part in s.split('+') {
+        let p = part.trim();
+        if p.is_empty() {
+            return false;
+        }
+        let lower = p.to_ascii_lowercase();
+        let modifier = matches!(lower.as_str(), "ctrl" | "control" | "strg" | "shift" | "alt" | "altgr" | "cmd" | "command" | "meta" | "option" | "opt" | "win" | "super");
+        if modifier {
+            parts += 1;
+            continue;
+        }
+        let named = matches!(lower.as_str(), "enter" | "return" | "esc" | "escape" | "del" | "delete" | "backspace" | "tab" | "space" | "home" | "end" | "pgup" | "pgdn" | "pageup" | "pagedown" | "insert" | "ins" | "pause" | "printscreen" | "caps" | "capslock");
+        let fkey = lower.len() >= 2 && lower.starts_with('f') && lower[1..].parse::<u8>().map(|n| (1..=24).contains(&n)).unwrap_or(false);
+        let single = p.chars().count() == 1 && p.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || "?!.,-=[]\\/`".contains(c));
+        if !(single || named || fkey) {
+            return false;
+        }
+        has_key = true;
+        parts += 1;
+    }
+    parts >= 1 && has_key
 }
 
 /// Getipptes in einem Maß-Feld: eine Zahl (auch eine Rechnung) oder eine Formel, die mitläuft (livevars.rs)
@@ -641,9 +690,20 @@ impl App {
     pub(crate) fn fly_item_col(&mut self, ui: &mut egui::Ui, icon: &str, tip_key: &str, col: Color32, enabled: bool, w: f32, danger: bool) -> Response {
         let tip = self.tx.t(tip_key);
         let (label, kbd) = split_tip(&tip);
-        let (rect, resp) = ui.allocate_exact_size(vec2(w, 36.0), if enabled { Sense::click() } else { Sense::hover() });
-        let hover = enabled && resp.hovered();
         let a = if enabled { 1.0 } else { 0.38 };
+        let lc = if danger { DANGER } else { TEXT };
+        let lx = 5.0 + 26.0 + 10.0;
+        let mut right = w - 8.0;
+        let kbd_galley = kbd.map(|k| {
+            let g = ui.painter().layout_no_wrap(k, theme::mono(8.84), MUTED.gamma_multiply(a));
+            let width = g.size().x + 10.0;
+            right -= width + 6.0;
+            (g, width)
+        });
+        let g = ui.painter().layout(label, theme::font(10.4, W::Regular), lc.gamma_multiply(a), (right - lx).max(20.0));
+        let row_h = (g.size().y + 18.0).max(36.0).ceil();
+        let (rect, resp) = ui.allocate_exact_size(vec2(w, row_h), if enabled { Sense::click() } else { Sense::hover() });
+        let hover = enabled && resp.hovered();
         let p = ui.painter();
         if hover {
             p.rect_filled(rect, 6, col.gamma_multiply(0.12));
@@ -653,19 +713,13 @@ impl App {
         p.rect_filled(chip, 7, if hover { col } else { col.gamma_multiply(0.14 * a) });
         let ic = if hover { Color32::WHITE } else { col.gamma_multiply(a) };
         self.icons.paint(ui.ctx(), p, icon, Rect::from_center_size(chip.center(), Vec2::splat(14.0)), ic);
-        let mut right = rect.max.x - 8.0;
-        if let Some(k) = kbd {
-            let g = p.layout_no_wrap(k, theme::mono(8.84), MUTED.gamma_multiply(a));
-            let kr = Rect::from_min_size(pos2(right - g.size().x - 10.0, rect.center().y - 8.0), vec2(g.size().x + 10.0, 16.0));
+        if let Some((kg, kw)) = kbd_galley {
+            let kr = Rect::from_min_size(pos2(rect.min.x + right, rect.center().y - 8.0), vec2(kw, 16.0));
             p.rect_filled(kr, 4, Color32::from_white_alpha(12));
             p.rect_stroke(kr, 4, Stroke::new(1.0, BORDER.gamma_multiply(a)), StrokeKind::Inside);
-            p.galley(pos2(kr.min.x + 5.0, kr.center().y - g.size().y / 2.0), g, MUTED);
-            right = kr.min.x - 6.0;
+            p.galley(pos2(kr.min.x + 5.0, kr.center().y - kg.size().y / 2.0), kg, MUTED);
         }
-        let lx = chip.max.x + 10.0;
-        let lc = if danger { DANGER } else { TEXT };
-        let g = p.layout(label, theme::font(10.4, W::Regular), lc.gamma_multiply(a), (right - lx).max(20.0));
-        p.galley(pos2(lx, rect.center().y - g.size().y / 2.0), g, lc);
+        p.galley(pos2(rect.min.x + lx, rect.center().y - g.size().y / 2.0), g, lc);
         if enabled {
             resp.on_hover_text(tip)
         } else {
@@ -1749,6 +1803,13 @@ mod tests {
         assert_eq!(split_tip("Horizontal spiegeln"), ("Horizontal spiegeln".to_string(), None));
         // lange Klammer ist keine Taste
         assert_eq!(split_tip("Alles (für sehr viele Formen gleichzeitig)").1, None);
+        // chinesische Hinweise: nur den Namen zeigen, Erklärungen und Kürzel aus Klammern sauber trennen
+        assert_eq!(split_tip("导入：SVG、DXF、PDF（Ctrl+I）"), ("导入".to_string(), Some("Ctrl+I".to_string())));
+        assert_eq!(split_tip("创建偏移（轮廓距离）"), ("创建偏移".to_string(), None));
+        assert_eq!(split_tip("命令行（Enter）"), ("命令行".to_string(), Some("Enter".to_string())));
+        assert_eq!(split_tip("删除所有内容（清空工作区）"), ("删除所有内容".to_string(), None));
+        assert_eq!(split_tip("Dogbones：在拐角处添加圆形去除").0, "Dogbones");
+        assert_eq!(split_tip("新建项目 (Ctrl+N) – 创建空项目"), ("新建项目".to_string(), Some("Ctrl+N".to_string())));
     }
 
     #[test]

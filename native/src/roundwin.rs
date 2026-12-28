@@ -147,13 +147,13 @@ pub fn program(o: &Vals, tools: &[Value], all: &[Value], st: &Settings, g: &GcCt
     let mut st = st.clone();
     st.set("cnc_craft_rotary", rot.to_string());
     let step = crate::gcodesteps::Rotary::load(&st).step(false, tx);
-    let say = |k: &str| ascii(&tx.raw(k));
+    let say = |k: &str| ascii(&tx.gc_raw(k));
     let n = |k: &str, d: f64| t.get(k).and_then(Value::as_f64).filter(|v| *v > 0.0).unwrap_or(d);
     let (name, dia) = (ascii(&t.get("name").map(js_string).unwrap_or_default()), to_fixed(n("diameter", o.bar.tool), 1));
     let fill = |k: &str, i: &str| say(k).replace("{i}", i).replace("{name}", &name).replace("{d}", &dia);
     let num = all.iter().position(|x| x["id"] == o.tool).map_or(1, |i| i + 1);
     let head = Head {
-        title: ascii(&tx.tv("rnd.gcHead", &[("w", mm(o.bar.w)), ("h", mm(o.bar.h)), ("d", mm(o.bar.d))])),
+        title: ascii(&tx.gc_tv("rnd.gcHead", &[("w", mm(o.bar.w)), ("h", mm(o.bar.h)), ("d", mm(o.bar.d))])),
         notes: step["head"].as_array()?.iter().map(js_string).collect(),
         tool: fill("gc.tool", "1"),
         feed: n("feedrate", 600.0),

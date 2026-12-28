@@ -122,6 +122,7 @@ pub fn medium_date(lang: &str, y: i64, m: u32, d: u32, hh: u32, mm: u32) -> Stri
     let mi = (m.clamp(1, 12) - 1) as usize;
     match lang {
         "de" => format!("{d:02}.{m:02}.{y}, {hh:02}:{mm:02}"),
+        "zh" => format!("{y}年{m}月{d}日 {hh:02}:{mm:02}"),
         "en" => {
             let (h12, ap) = (if hh % 12 == 0 { 12 } else { hh % 12 }, if hh < 12 { "AM" } else { "PM" });
             format!("{} {d}, {y}, {h12}:{mm:02}\u{202f}{ap}", MON[0].1[mi])

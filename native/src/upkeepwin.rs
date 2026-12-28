@@ -90,7 +90,7 @@ pub(crate) fn day_text(lang: &str, day: i64) -> String {
     let t = crate::startpage::date_text(day.max(0) as u64 * 86400);
     let n = |a: usize, b: usize| t.get(a..b).and_then(|x| x.parse::<u32>().ok()).unwrap_or(1);
     let s = crate::chrome::medium_date(lang, n(0, 4) as i64, n(5, 7), n(8, 10), 0, 0);
-    s.trim_end_matches(", 00:00").trim_end_matches(", 12:00\u{202f}AM").to_string()
+    s.trim_end_matches(", 00:00").trim_end_matches(", 12:00\u{202f}AM").trim_end_matches(" 00:00").to_string()
 }
 /// „34 min“, „12 h 05 min“, ab 100 Stunden „123 h“
 pub fn span(secs: f64) -> String {
@@ -918,7 +918,7 @@ mod tests {
         for (s, t) in [(0.0, "0 min"), (20.0, "< 1 min"), (61.0, "1 min"), (3600.0, "1 h 00 min"), (45300.0, "12 h 35 min"), (3.6e6, "1000 h"), (-5.0, "0 min")] {
             assert_eq!(span(s), t);
         }
-        for (l, d) in [("de", "23.12.2026"), ("en", "Dec 23, 2026"), ("fr", "23 déc. 2026"), ("pl", "23 gru 2026")] {
+        for (l, d) in [("de", "23.12.2026"), ("en", "Dec 23, 2026"), ("zh", "2026年12月23日"), ("fr", "23 déc. 2026"), ("pl", "23 gru 2026")] {
             assert_eq!(day_text(l, 20810), d);
         }
         for (l, _) in crate::texts::LANGS {

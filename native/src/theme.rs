@@ -80,10 +80,10 @@ pub fn apply(ctx: &egui::Context) {
     let chain = |first: &[&str], then: &[String]| first.iter().map(|s| s.to_string()).chain(then.iter().cloned()).collect::<Vec<_>>();
     // Pfeile stehen nur in der festbreiten Schrift von egui: überall ganz hinten dazu
     let base: Vec<String> = base.iter().chain(base_mono.iter().filter(|f| !base.contains(f))).cloned().collect();
-    fonts.families.insert(FontFamily::Proportional, chain(&[own.regular, own.symbols], &base));
-    fonts.families.insert(FontFamily::Name("semi".into()), chain(&[own.semi, own.symbols, own.regular], &base));
-    fonts.families.insert(FontFamily::Name("bold".into()), chain(&[own.bold, own.symbols, own.regular], &base));
-    fonts.families.insert(FontFamily::Monospace, chain(&[own.mono, own.symbols, own.regular], &base_mono));
+    fonts.families.insert(FontFamily::Proportional, chain(&[own.regular, own.symbols, own.cjk], &base));
+    fonts.families.insert(FontFamily::Name("semi".into()), chain(&[own.semi, own.symbols, own.regular, own.cjk_semi], &base));
+    fonts.families.insert(FontFamily::Name("bold".into()), chain(&[own.bold, own.symbols, own.regular, own.cjk_bold], &base));
+    fonts.families.insert(FontFamily::Monospace, chain(&[own.mono, own.symbols, own.regular, own.cjk], &base_mono));
     ctx.set_fonts(fonts);
 
     ctx.set_theme(egui::Theme::Dark);

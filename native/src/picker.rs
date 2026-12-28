@@ -121,7 +121,7 @@ const MODES: [(char, &str); 5] = [('l', "laser"), ('m', "mill"), ('p', "plasma")
 /// „Name: Beschreibung“ → Name, Beschreibung mit großem Anfang
 pub fn name_and_text(tip: &str) -> (String, String) {
     let name = label_of(tip).0;
-    let rest = tip.strip_prefix(name.as_str()).unwrap_or("").trim_start_matches(|c: char| c.is_whitespace() || matches!(c, ':' | '–' | '—' | '-'));
+    let rest = tip.strip_prefix(name.as_str()).unwrap_or("").trim_start_matches(|c: char| c.is_whitespace() || matches!(c, ':' | '：' | '–' | '—' | '-'));
     let mut c = rest.chars();
     let text = c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect());
     (name, text)

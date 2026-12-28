@@ -135,7 +135,7 @@ fn size_text(b: f64, tx: &Texts) -> String {
         u += 1;
     }
     let s = if u == 0 || v >= 100.0 { format!("{v:.0}") } else { format!("{v:.1}") };
-    let s = if tx.lang == "en" { s } else { s.replace('.', ",") };
+    let s = if matches!(tx.lang.as_str(), "en" | "zh") { s } else { s.replace('.', ",") };
     format!("{s} {}", ["B", "KB", "MB", "GB", "TB"][u])
 }
 

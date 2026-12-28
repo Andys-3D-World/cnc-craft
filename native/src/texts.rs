@@ -2,9 +2,10 @@
 //! die erlaubten Auszeichnungen (`<b>`, `<br>`) werden zu einfachem Text.
 use serde_json::{Map, Value};
 
-pub const LANGS: [(&str, &str); 7] = [
+pub const LANGS: [(&str, &str); 8] = [
     ("de", "Deutsch"),
     ("en", "English"),
+    ("zh", "简体中文"),
     ("fr", "Français"),
     ("es", "Español"),
     ("it", "Italiano"),
@@ -20,6 +21,7 @@ fn file(lang: &str) -> &'static str {
         "it" => include_str!("../../src/i18n/lang/it.json"),
         "nl" => include_str!("../../src/i18n/lang/nl.json"),
         "pl" => include_str!("../../src/i18n/lang/pl.json"),
+        "zh" => include_str!("../../src/i18n/lang/zh.json"),
         _ => include_str!("../../src/i18n/lang/en.json"),
     }
 }
@@ -79,6 +81,36 @@ impl Texts {
     /// an die Rechnung, die den Text der App genau so brauchen (t/tMm in src/i18n/i18n.ts)
     pub fn raw(&self, key: &str) -> String {
         self.map.get(key).or_else(|| self.en.get(key)).and_then(|v| v.as_str()).unwrap_or(key).to_string()
+    }
+    /// Quelle für G-Code-Kommentare: bei Chinesisch die englischen Texte, sonst wie `raw`.
+    /// G-Code-Kommentare werden nicht übersetzt und müssen für die Steuerung lesbar bleiben.
+    fn gcode_map(&self) -> &Map<String, Value> {
+        if self.lang == "zh" && !self.en.is_empty() { &self.en } else { &self.map }
+    }
+    /// G-Code-Kommentar ohne `plain` (für `jobtext::ascii`); bei Chinesisch auf Englisch
+    pub fn gc_raw(&self, key: &str) -> String {
+        self.gcode_map().get(key).or_else(|| self.en.get(key)).and_then(|v| v.as_str()).unwrap_or(key).to_string()
+    }
+    /// G-Code-Kommentar als einfacher Text; bei Chinesisch auf Englisch
+    pub fn gc(&self, key: &str) -> String {
+        plain(&self.gc_raw(key))
+    }
+    /// G-Code-Kommentar mit Platzhaltern; bei Chinesisch auf Englisch
+    pub fn gc_tv(&self, key: &str, vars: &[(&str, String)]) -> String {
+        let mut s = crate::unittpl::unit_template(&self.gc(key), vars, crate::unitfld::inch());
+        for (k, v) in vars {
+            s = s.replace(&format!("{{{k}}}"), v);
+        }
+        s
+    }
+    /// Quelle für geometrische Produkte (z. B. Laser-Testkarte): immer Englisch, weil die
+    /// Einlinien-Schrift nur lateinische Glyphen hat und fehlende Zeichen sonst zu `?` werden.
+    fn artifact_map(&self) -> &Map<String, Value> {
+        if self.en.is_empty() { &self.map } else { &self.en }
+    }
+    /// Englischer Text für geometrische Produkte, unabhängig von der UI-Sprache
+    pub fn artifact_raw(&self, key: &str) -> String {
+        self.artifact_map().get(key).or_else(|| self.map.get(key)).and_then(|v| v.as_str()).unwrap_or(key).to_string()
     }
     /// alle Schlüssel der englischen Datei, in ihrer Reihenfolge (Object.keys(en) in der App)
     pub fn en_keys(&self) -> Vec<&str> {
@@ -166,5 +198,17 @@ mod tests {
         assert_eq!(t.tv("gear.placed", &[("what", "Stirnrad".into()), ("n", "2".into())]), "Stirnrad eingefügt (2 Teile)");
         assert_eq!(plain("a<br>b <b>c</b>"), "a\nb c");
         assert_eq!(Texts::new("xx").lang, "en");
+    }
+
+    #[test]
+    fn gcode_comments_stay_english_in_chinese() {
+        let zh = Texts::new("zh");
+        assert_eq!(zh.gc_raw("gc.unitMm"), "units mm");
+        assert_eq!(zh.gc("gc.tool"), "tool: {name}, diameter {d} mm");
+        assert_eq!(zh.gc_tv("gc.tool", &[("name", "6 mm".into()), ("d", "6".into())]), "tool: 6 mm, diameter 6 mm");
+        // Die Oberfläche selbst bleibt chinesisch.
+        assert_eq!(zh.t("gc.unitMm"), "单位：mm");
+        let de = Texts::new("de");
+        assert_eq!(de.gc("gc.unitMm"), de.t("gc.unitMm"));
     }
 }

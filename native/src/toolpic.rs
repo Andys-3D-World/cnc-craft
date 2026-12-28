@@ -580,7 +580,7 @@ pub fn loc(v: f64, d: i32, lang: &str) -> String {
     let (int, frac) = s.split_once('.').map_or((s.as_str(), ""), |(a, b)| (a, b));
     let frac = frac.trim_end_matches('0');
     let (dec, group) = match lang {
-        "en" => (".", ","),
+        "en" | "zh" => (".", ","),
         "fr" | "pl" => (",", "\u{a0}"),
         _ => (",", "."),
     };

@@ -78,7 +78,7 @@ impl BitHolder {
         let (list, names): (Vec<Row>, Vec<String>) = rows(&self.list).0.into_iter().unzip();
         let mut r = rack(&Opts { rows: list.clone(), tool, ..self.o.clone() }).ok()?;
         // Maß in der Schreibweise der Sprache
-        let show = |v: f64| { let s = format!("{}", (v * 1000.0).round() / 1000.0); if c.tx.lang == "en" { s } else { s.replace('.', ",") } };
+        let show = |v: f64| { let s = format!("{}", (v * 1000.0).round() / 1000.0); if matches!(c.tx.lang.as_str(), "en" | "zh") { s } else { s.replace('.', ",") } };
         for l in std::mem::take(&mut r.labels) {
             let text = match l.hole {
                 Some(i) => show(list[l.row].sizes()[i]),
