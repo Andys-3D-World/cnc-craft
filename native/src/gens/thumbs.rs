@@ -22,10 +22,10 @@ pub enum View {
     Solid,
 }
 /// gesteckte Teile aus kit.rs: im Bild Teil für Teil gemalt
-const KITS: [&str; 39] = ["villageHouse", "petBowl", "cutBoard", "cleat", "vehicle", "jewelStand", "rollHolder", "brainGame", "animals", "laptopStand", "eggStand", "loom", "adventCal", "moneyBox", "headphoneStand", "medalHanger", "napkinHolder", "bitHolder", "diceTower", "placeCard", "windSpinner", "penHolder", "cableHolder", "plantStand", "marbleRun", "tierStand", "teaLight", "bookEnds", "wineRack", "phoneStand", "perpCal", "lamp", "gameBoard", "coatRack", "tray", "gardenHouse", "coasters", "stool", "fireBasket"];
+const KITS: [&str; 43] = ["shopGauge", "easel", "spinTop", "fourRow", "villageHouse", "petBowl", "cutBoard", "cleat", "vehicle", "jewelStand", "rollHolder", "brainGame", "animals", "laptopStand", "eggStand", "loom", "adventCal", "moneyBox", "headphoneStand", "medalHanger", "napkinHolder", "bitHolder", "diceTower", "placeCard", "windSpinner", "penHolder", "cableHolder", "plantStand", "marbleRun", "tierStand", "teaLight", "bookEnds", "wineRack", "phoneStand", "perpCal", "lamp", "gameBoard", "coatRack", "tray", "gardenHouse", "coasters", "stool", "fireBasket"];
 /// hier bringt die Auswahl eigene Maße mit (Schlüsselbrett 240 breit, Garderobe 600): zuerst nur sie laden,
 /// sonst zeigen beide Bilder dieselben Maße
-const TEMPLATES: [&str; 19] = ["villageHouse", "petBowl", "cleat", "vehicle", "jewelStand", "brainGame", "animals", "laptopStand", "eggStand", "bitHolder", "windSpinner", "coatRack", "gardenHouse", "stool", "teaLight", "wineRack", "penHolder", "cableHolder", "plantStand"];
+const TEMPLATES: [&str; 21] = ["shopGauge", "easel", "villageHouse", "petBowl", "cleat", "vehicle", "jewelStand", "brainGame", "animals", "laptopStand", "eggStand", "bitHolder", "windSpinner", "coatRack", "gardenHouse", "stool", "teaLight", "wineRack", "penHolder", "cableHolder", "plantStand"];
 struct Job {
     gen: &'static str,
     /// Feld in den gespeicherten Werten (mit Punkt: eine Ebene tiefer)
@@ -123,6 +123,15 @@ fn job(id: &str) -> Option<Job> {
         "cbd-shape" => j("cutBoard", "shape", r#"{"hang":12}"#, View::Part(0)),
         "clt-kind" => j("cleat", "kind", "{}", View::Solid),
         "clt-rail" => j("cleat", "rail", r#"{"n":3,"len":160}"#, View::Solid),
+        "wsg-kind" => j("shopGauge", "kind", "{}", View::Solid),
+        "esl-kind" => j("easel", "kind", "{}", View::Solid),
+        "esl-top" => j("easel", "top", r#"{"motif":"none"}"#, View::Part(2)),
+        "esl-motif" => j("easel", "motif", r#"{"w":200,"h":180}"#, View::Part(2)),
+        "spt-pattern" => j("spinTop", "pattern", r#"{"n":1}"#, View::Part(0)),
+        "spt-stem" => j("spinTop", "stem", r#"{"n":1}"#, View::Solid),
+        // Steine: hinter zwei Platten, fünf Leisten, zwei Klötzen, Riegel und zwei Füßen
+        "frw-a" => j("fourRow", "signA", r#"{"cols":4,"rows":4,"signB":"none"}"#, View::Part(12)),
+        "frw-b" => j("fourRow", "signB", r#"{"cols":4,"rows":4,"signA":"none"}"#, View::Part(20)),
         "brn-kind" => j("brainGame", "kind", "{}", View::Solid),
         "anm-kind" => j("animals", "kind", "{}", View::Solid),
         "adv-kind" => j("adventCal", "kind", r#"{"tag":"tree"}"#, View::Solid),

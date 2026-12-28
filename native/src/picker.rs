@@ -37,7 +37,7 @@ pub const GENERATORS: &[Group] = &[
         TEAL,
         "shelf",
         &[
-            Item("shelf", "ml"), Item("pegWall", "ml"), Item("cleat", "ml"), Item("phoneStand", "ml"), Item("laptopStand", "ml"), Item("headphoneStand", "ml"), Item("penHolder", "ml"), Item("bitHolder", "ml"), Item("cableHolder", "ml"), Item("coatRack", "ml"),
+            Item("shelf", "ml"), Item("pegWall", "ml"), Item("cleat", "ml"), Item("phoneStand", "ml"), Item("laptopStand", "ml"), Item("easel", "ml"), Item("headphoneStand", "ml"), Item("penHolder", "ml"), Item("bitHolder", "ml"), Item("cableHolder", "ml"), Item("coatRack", "ml"),
             Item("medalHanger", "mlp"), Item("jewelStand", "ml"), Item("rollHolder", "ml"), Item("bookEnds", "ml"), Item("wineRack", "ml"),
         ],
     ),
@@ -65,14 +65,14 @@ pub const GENERATORS: &[Group] = &[
         "ornament",
         &[Item("ornament", "ml"), Item("layerOrnament", "ml"), Item("slotOrnament", "ml"), Item("standee", "ml"), Item("villageHouse", "ml"), Item("adventCal", "ml"), Item("shadowBox", "ml"), Item("mandala", "ml"), Item("ringArt", "ml"), Item("soundArt", "ml")],
     ),
-    Group("play", BLUE, "puzzle", &[Item("gameBoard", "ml"), Item("animals", "ml"), Item("vehicle", "ml"), Item("brainGame", "ml"), Item("marbleRun", "ml"), Item("diceTower", "ml"), Item("loom", "ml"), Item("puzzle", "ml")]),
+    Group("play", BLUE, "puzzle", &[Item("gameBoard", "ml"), Item("fourRow", "ml"), Item("animals", "ml"), Item("vehicle", "ml"), Item("brainGame", "ml"), Item("spinTop", "ml"), Item("marbleRun", "ml"), Item("diceTower", "ml"), Item("loom", "ml"), Item("puzzle", "ml")]),
     Group("garden", GREEN, "birdhouse", &[Item("birdhouse", "ml"), Item("gardenHouse", "ml"), Item("gardenStake", "mlp"), Item("windSpinner", "mlp"), Item("gateFill", "p"), Item("fireBasket", "p")]),
     Group(
         "tech",
         ACCENT,
         "gear",
         &[
-            Item("gear", "mlp"), Item("hinge", "l"), Item("joint", "ml"), Item("metalPart", "mp"), Item("tubeCut", "ml"), Item("wingRibs", "ml"), Item("vent", "mlp"), Item("holePatterns", "mlp"), Item("scale", "ml"),
+            Item("gear", "mlp"), Item("hinge", "l"), Item("joint", "ml"), Item("shopGauge", "ml"), Item("metalPart", "mp"), Item("tubeCut", "ml"), Item("wingRibs", "ml"), Item("vent", "mlp"), Item("holePatterns", "mlp"), Item("scale", "ml"),
             Item("qrCode", "ml"), Item("own", "mlp"),
         ],
     ),

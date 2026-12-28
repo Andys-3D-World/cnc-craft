@@ -101,6 +101,10 @@ pub mod village_house;
 pub mod pet_bowl;
 pub mod cut_board;
 pub mod cleat_holder;
+pub mod shop_gauge;
+pub mod easel_stand;
+pub mod spin_top;
+pub mod four_row;
 pub mod gate_fill;
 pub mod tube_cut;
 pub mod ring_art;
@@ -520,6 +524,10 @@ pub fn all() -> Vec<Box<dyn Generator>> {
         Box::new(pet_bowl::PetBowl::default()),
         Box::new(cut_board::CutBoard::default()),
         Box::new(cleat_holder::CleatHolder::default()),
+        Box::new(shop_gauge::ShopGauge::default()),
+        Box::new(easel_stand::EaselStand::default()),
+        Box::new(spin_top::SpinTop::default()),
+        Box::new(four_row::FourRow::default()),
         Box::new(gate_fill::GateFill::default()),
         Box::new(metal_part::MetalPart::default()),
         Box::new(tube_cut::TubeCut::default()),

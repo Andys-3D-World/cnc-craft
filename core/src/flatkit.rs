@@ -97,6 +97,7 @@ pub fn soften(ring: &[XY], out: f64, inner: f64) -> Vec<XY> {
     crate::polyoffset::simplify_polygon(&p, 0.003)
 }
 /// Rechnung mit Flächen; fast gleiche Punkte können sie abbrechen: dann mit um Zehntausendstel mm verschobenen Teilen
+/// (jede Rechnung, die bisher ging, bleibt genau gleich)
 fn calc(op: Op, a: Multi, b: &[Multi]) -> Result<Multi, String> {
     if a.is_empty() || b.is_empty() {
         return Ok(a);
@@ -108,10 +109,15 @@ fn calc(op: Op, a: Multi, b: &[Multi]) -> Result<Multi, String> {
         g.extend(b.iter().map(|m| moved(m, d)));
         last = polyclip::run(op, &g);
         if last.is_ok() {
-            break;
+            return last;
         }
     }
-    last
+    // zuletzt Teil für Teil, jedes notfalls noch etwas verschoben
+    let mut m = a;
+    for q in b {
+        m = (0..6).find_map(|k| polyclip::run(op, &[m.clone(), moved(q, [k as f64 * 3.1e-4, k as f64 * 1.3e-4])]).ok()).ok_or_else(|| last.clone().unwrap_err())?;
+    }
+    Ok(m)
 }
 pub fn union(a: Multi, b: &[Multi]) -> Result<Multi, String> {
     calc(Op::Union, a, b)
@@ -257,6 +263,32 @@ pub fn tidy_by(p: Vec<XY>, hook: f64) -> Vec<XY> {
     }
     out
 }
+/// Vieleck mit einem eigenen Eckenradius je Punkt (0 = scharf); auf kurzen Kanten wird der Radius kleiner
+pub fn filleted(p: &[(XY, f64)]) -> Vec<XY> {
+    let n = p.len();
+    let mut out: Vec<XY> = vec![];
+    for i in 0..n {
+        let (a, (v, r), b) = (p[(i + n - 1) % n].0, p[i], p[(i + 1) % n].0);
+        let unit = |q: XY| { let l = (q[0] - v[0]).hypot(q[1] - v[1]).max(1e-12); ([(q[0] - v[0]) / l, (q[1] - v[1]) / l], l) };
+        let ((e, le), (f, lf)) = (unit(a), unit(b));
+        // halber Winkel zwischen den Kanten: so weit von der Ecke beginnt der Bogen
+        let half = ((e[0] * f[0] + e[1] * f[1]).clamp(-1.0, 1.0)).acos() / 2.0;
+        if r <= 0.0 || half > PI / 2.0 - 1e-3 || half < 1e-3 {
+            out.push(v);
+            continue;
+        }
+        let d = (r / half.tan()).min(0.49 * le.min(lf));
+        let r = d * half.tan();
+        let m = [e[0] + f[0], e[1] + f[1]];
+        let l = m[0].hypot(m[1]);
+        let c = [v[0] + m[0] / l * r / half.sin(), v[1] + m[1] / l * r / half.sin()];
+        let from = [v[0] + e[0] * d - c[0], v[1] + e[1] * d - c[1]];
+        let turn = (PI - 2.0 * half) * if e[0] * f[1] - e[1] * f[0] < 0.0 { 1.0 } else { -1.0 };
+        let k = ((steps(r) as f64 * turn.abs() / (2.0 * PI)).ceil() as usize).max(3);
+        out.extend((0..=k).map(|j| (turn * j as f64 / k as f64).sin_cos()).map(|(s, co)| [c[0] + from[0] * co - from[1] * s, c[1] + from[0] * s + from[1] * co]));
+    }
+    out
+}
 /// Ring um den Ursprung drehen (Bogenmaß), dann nach `at` schieben
 pub fn turned(ring: Vec<XY>, a: f64, at: XY) -> Vec<XY> {
     let (s, c) = a.sin_cos();
@@ -279,6 +311,28 @@ pub fn wood(m: &Multi) -> f64 {
     m.iter().map(|p| p.iter().enumerate().map(|(i, r)| polygon_area(r).abs() * if i == 0 { 1.0 } else { -1.0 }).sum::<f64>()).sum()
 }
 
+/// Flächen mit Gravur nebeneinander in eine SVG-Datei, zum Anschauen
+#[cfg(test)]
+pub fn sheet(file: &str, list: &[(Multi, Multi)]) {
+    let (mut s, mut at, mut high, mut wide): (String, XY, f64, f64) = (String::new(), [0.0; 2], 0.0, 0.0);
+    for (a, m) in list {
+        let b = span(a);
+        if at[0] > 700.0 {
+            at = [0.0, at[1] + high + 12.0];
+            high = 0.0;
+        }
+        for (q, c) in [(a, "#e7c793"), (m, "#6b3f1d")] {
+            let d: String = q.iter().flatten().map(|r| format!("M{}Z", r.iter().map(|v| format!("{:.2},{:.2}", at[0] + v[0] - b[0], at[1] + b[3] - v[1])).collect::<Vec<_>>().join(" L"))).collect();
+            s += &format!(r##"<path d="{d}" fill="{c}" fill-rule="evenodd" stroke="#333" stroke-width=".4"/>"##);
+        }
+        at[0] += b[2] - b[0] + 12.0;
+        wide = wide.max(at[0]);
+        high = high.max(b[3] - b[1]);
+    }
+    let h = at[1] + high + 10.0;
+    std::fs::write(file, format!(r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="-5 -5 {} {h}"><rect x="-5" y="-5" width="{}" height="{h}" fill="white"/>{s}</svg>"##, wide + 5.0, wide + 5.0)).unwrap();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -290,6 +344,20 @@ mod tests {
         // echte Spitzen bleiben
         let star = vec![[0.0, 0.0], [5.0, 0.3], [0.0, 0.6]];
         assert_eq!(tidy(star.clone()), star);
+    }
+    #[test]
+    fn every_corner_gets_its_own_radius() {
+        // Quadrat 20: unten rechts Radius 5, oben links 100 (geht nur bis fast zur Mitte der Kanten)
+        let q = filleted(&[([0.0, 0.0], 0.0), ([20.0, 0.0], 5.0), ([20.0, 20.0], 0.0), ([0.0, 20.0], 100.0)]);
+        assert!(q.contains(&[0.0, 0.0]) && q.contains(&[20.0, 20.0]));
+        let near = |x: f64, y: f64| q.iter().any(|v| (v[0] - x).hypot(v[1] - y) < 1e-9);
+        assert!(near(15.0, 0.0) && near(20.0, 5.0) && near(9.8, 20.0) && near(0.0, 10.2));
+        // Quadrat ohne die beiden Ecken: r² · (1 − π/4), etwas mehr wegen der Vieleck-Bögen
+        let want = 400.0 - (25.0 + 9.8 * 9.8) * (1.0 - PI / 4.0);
+        assert!((polygon_area(&q) - want).abs() < 0.2, "{} {want}", polygon_area(&q));
+        // eine Ecke nach innen: der Bogen füllt sie auf
+        let l = filleted(&[([0.0, 0.0], 0.0), ([20.0, 0.0], 0.0), ([20.0, 10.0], 0.0), ([10.0, 10.0], 4.0), ([10.0, 20.0], 0.0), ([0.0, 20.0], 0.0)]);
+        assert!((polygon_area(&l) - 300.0 - 16.0 * (1.0 - PI / 4.0)).abs() < 0.1, "{}", polygon_area(&l));
     }
     #[test]
     fn the_thinnest_wall() {

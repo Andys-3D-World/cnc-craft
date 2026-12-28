@@ -693,6 +693,14 @@ mod petbowl;
 mod cutboard;
 #[path = "../../core/src/cleat.rs"]
 mod cleat;
+#[path = "../../core/src/shopgauge.rs"]
+mod shopgauge;
+#[path = "../../core/src/easel.rs"]
+mod easel;
+#[path = "../../core/src/spintop.rs"]
+mod spintop;
+#[path = "../../core/src/fourrow.rs"]
+mod fourrow;
 #[path = "../../core/src/headstand.rs"]
 mod headstand;
 #[path = "../../core/src/medalrack.rs"]

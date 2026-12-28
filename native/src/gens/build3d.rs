@@ -164,6 +164,17 @@ impl Words {
         w.into_iter().for_each(|w| if !warn.contains(&w) { warn.push(w) });
         t.area
     }
+    /// ein anderer Text mittig in das Feld x0, y0, x1, y1: Großbuchstaben `high` hoch, kleiner nur, wenn er sonst nicht passt
+    pub fn small(&self, tx: &Texts, text: &str, b: [f64; 4], high: f64, warn: &mut Vec<String>) -> Multi {
+        let mut a = self.area_wide(tx, text, [high, 0.0], warn);
+        if a.is_empty() {
+            return a;
+        }
+        let s = crate::flatkit::span(&a);
+        let k = ((b[2] - b[0]) / (s[2] - s[0])).min((b[3] - b[1]) / (s[3] - s[1])).min(1.0);
+        a.iter_mut().flatten().flatten().for_each(|q| *q = [q[0] * k, q[1] * k]);
+        crate::flatkit::moved(&a, [(b[0] + b[2] - (s[0] + s[2]) * k) / 2.0, (b[1] + b[3] - (s[1] + s[3]) * k) / 2.0])
+    }
     /// der eigene Text, so groß wie möglich mittig in das Feld x0, y0, x1, y1; auch Schriften nur aus Strichen
     pub fn fit(&self, tx: &Texts, b: [f64; 4], warn: &mut Vec<String>) -> (Multi, Vec<ScoreLine>) {
         self.fit_wide(tx, b, &|_| 0.0, warn)

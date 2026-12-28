@@ -699,6 +699,39 @@ static PICS: &[(&str, Pic)] = &[
         ]),
     ),
     (
+        "shopgauge",
+        Pic::Gens(3, 0.9, &[
+            c("shopGauge", "{}", Solid, "wsg.kind.corners"),
+            c("shopGauge", r#"{"kind":"radii"}"#, Solid, "wsg.kind.radii"),
+            c("shopGauge", r#"{"kind":"angles"}"#, Solid, "wsg.kind.angles"),
+            c("shopGauge", r#"{"kind":"heights"}"#, Solid, "wsg.kind.heights"),
+            c("shopGauge", r#"{"kind":"drills"}"#, Solid, "wsg.kind.drills"),
+            c("shopGauge", r#"{"kind":"centre"}"#, Solid, "wsg.kind.centre"),
+        ]),
+    ),
+    (
+        "easel",
+        Pic::Gens(3, 0.95, &[
+            c("easel", r#"{"text":"Emma"}"#, Solid, "esl.kind.book"),
+            c("easel", r#"{"kind":"plate"}"#, Solid, "esl.kind.plate"),
+            c("easel", r#"{"kind":"easel"}"#, Solid, "esl.kind.easel"),
+        ]),
+    ),
+    (
+        "spintop",
+        Pic::Gens(4, 1.0, &[
+            c("spinTop", r#"{"n":1}"#, Part(0), "spt.pat.spiral"),
+            c("spinTop", r#"{"n":1,"pattern":"arcs"}"#, Part(0), "spt.pat.arcs"),
+            c("spinTop", r#"{"n":1,"pattern":"check"}"#, Part(0), "spt.pat.check"),
+            c("spinTop", r#"{"n":1,"pattern":"cone"}"#, Part(0), "spt.pat.cone"),
+            c("spinTop", r#"{"n":1,"pattern":"swirl"}"#, Part(0), "spt.pat.swirl"),
+            c("spinTop", r#"{"n":1,"pattern":"star"}"#, Part(0), "spt.pat.star"),
+            c("spinTop", r#"{"n":1,"pattern":"dots"}"#, Part(0), "spt.pat.dots"),
+            c("spinTop", r#"{"n":1,"stem":"cross","wave":true}"#, Solid, "spt.stem.cross"),
+        ]),
+    ),
+    ("fourrow", Pic::Gens(1, 0.6, &[c("fourRow", r#"{"text":"Emma"}"#, Solid, "frw.title")])),
+    (
         "firebasket",
         Pic::Gens(3, 0.9, &[
             c("fireBasket", "{}", Solid, "fbk.flames"),
