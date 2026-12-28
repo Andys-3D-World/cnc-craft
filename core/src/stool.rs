@@ -6,7 +6,6 @@ use crate::flatkit::{area_of, cut, rect, round_rect, soften, XY};
 use crate::kit::{mortises, plate, tabs, tenons, with_tenons, Piece, Place};
 use crate::polyclip::Multi;
 
-pub const KINDS: [&str; 3] = ["stool", "step", "bench"];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Opts {

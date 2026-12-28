@@ -1,4 +1,4 @@
-//! TEELICHTHALTER – Fenster zur Rechnung aus core/src/tealight.rs
+//! TEELICHTHALTER – Fenster zu den Rechnungen aus core/src/tealight.rs und lantern.rs
 use super::boxkit::hint;
 use super::build3d::{laid, view, Words};
 use super::one_sign::least;
@@ -8,15 +8,20 @@ use super::{check, num, pick, take_bool, take_enum, take_num, Ctx, Generator, La
 use crate::boxpattern::{theme, tile};
 use crate::flatkit::area_of;
 use crate::jsmath::to_fixed;
+use crate::lantern;
 use crate::motifs::{put, TOPS};
-use crate::tealight::{light, Light, Opts, KINDS};
+use crate::tealight::{light, Light, Opts};
 use eframe::egui;
 use serde_json::{json, Value};
 
 const FORMS: [&str; 11] = ["heart", "star", "tree", "flower", "circle", "hex", "moon", "leaf", "pumpkin", "egg", "bell"];
 
+const KINDS: [&str; 4] = ["stack", "row", "screen", "lantern"];
+
 pub struct TealightHolder {
     pub o: Opts,
+    /// Laterne: Öffnung oben
+    open: f64,
     form: String,
     theme: String,
     numbers: bool,
@@ -27,18 +32,30 @@ fn preset(kind: &str) -> Opts {
     match kind {
         "row" => Opts { w: 290.0, n: 4, sink: 28.0, ..o },
         "screen" => Opts { w: 150.0, ..o },
+        "lantern" => Opts { w: 110.0, h: 150.0, hole: 41.0, size: 13.0, web: 4.0, ..o },
         _ => o,
     }
 }
 impl Default for TealightHolder {
     fn default() -> Self {
-        TealightHolder { o: preset("screen"), form: "star".into(), theme: "winter".into(), numbers: false, words: Words { bold: true, ..Words::new("") } }
+        TealightHolder { o: preset("screen"), open: 80.0, form: "star".into(), theme: "winter".into(), numbers: false, words: Words { bold: true, ..Words::new("") } }
     }
 }
 impl TealightHolder {
+    fn lantern(&self, tool: f64) -> lantern::Opts {
+        let o = &self.o;
+        let tiles = theme(&self.theme).map(|t| t.0.iter().filter_map(|s| tile(s)).collect()).unwrap_or_default();
+        let foot = if self.words.text.trim().is_empty() { 0.0 } else { (0.16 * o.w).clamp(12.0, 40.0) };
+        lantern::Opts { w: o.w, h: o.h, open: self.open, hole: o.hole, tiles, size: o.size, web: o.web, big: o.big, foot, t: o.t, play: o.play, tool }
+    }
     fn made(&self, c: &Ctx, tool: f64, warn: &mut Vec<String>) -> Option<Light> {
         let tiles: Vec<Vec<[f64; 2]>> = theme(&self.theme).map(|t| t.0.iter().filter_map(|s| tile(s)).collect()).unwrap_or_default();
-        let mut l = light(&Opts { tool, form: tile(&self.form)?, tiles: tiles.clone(), ..self.o.clone() }).ok()?;
+        let mut l = if self.o.kind == "lantern" {
+            let m = lantern::build(&self.lantern(tool)).ok()?;
+            Light { pieces: m.pieces, wall: 99.0, count: m.count, tall: self.o.h, text: Some((0, m.text)), ..Default::default() }
+        } else {
+            light(&Opts { tool, form: tile(&self.form)?, tiles: tiles.clone(), ..self.o.clone() }).ok()?
+        };
         if let Some((i, b)) = l.text {
             (l.pieces[i].marks, l.pieces[i].lines) = self.words.fit(c.tx, b, warn);
         }
@@ -102,13 +119,14 @@ impl Generator for TealightHolder {
             ("size", &mut o.size, 5.0, 150.0), ("web", &mut o.web, 1.0, 30.0), ("play", &mut o.play, 0.0, 1.0)] {
             take_num(&s, k, v, lo, hi);
         }
+        take_num(&s, "open", &mut self.open, 20.0, 600.0);
         take_bool(&s, "big", &mut o.big);
         take_bool(&s, "both", &mut o.both);
         self.words.load(&s);
     }
     fn save(&self) -> String {
         let o = &self.o;
-        let mut s = json!({ "kind": o.kind, "form": self.form, "theme": self.theme, "numbers": self.numbers, "top": o.top, "n": o.n, "w": o.w, "d": o.d, "h": o.h, "t": o.t, "hole": o.hole, "sink": o.sink, "size": o.size, "web": o.web, "play": o.play, "big": o.big, "both": o.both });
+        let mut s = json!({ "kind": o.kind, "form": self.form, "theme": self.theme, "numbers": self.numbers, "top": o.top, "n": o.n, "w": o.w, "d": o.d, "h": o.h, "t": o.t, "hole": o.hole, "sink": o.sink, "size": o.size, "web": o.web, "play": o.play, "open": self.open, "big": o.big, "both": o.both });
         self.words.save(&mut s);
         s.to_string()
     }
@@ -121,7 +139,7 @@ impl Generator for TealightHolder {
             self.o = preset(&self.o.kind);
         }
         let o = &mut self.o;
-        let (stack, row, screen) = (o.kind == "stack", o.kind == "row", o.kind == "screen");
+        let (stack, row, screen, lantern) = (o.kind == "stack", o.kind == "row", o.kind == "screen", o.kind == "lantern");
         super::form::card(ui, tx, "shape");
         if stack {
             pick(ui, tx, "tlt-form", tx.t("cst.shape"), &mut self.form, &FORMS, "tlt.form.");
@@ -130,34 +148,39 @@ impl Generator for TealightHolder {
             pick(ui, tx, "tlt-top", tx.t("grw.top"), &mut o.top, &TOPS, "tlt.top.");
         }
         num(ui, tx.t(if stack { "tlt.size" } else { "part.width" }), &mut o.w, 50.0, 1500.0, 5.0, "mm");
-        if screen {
-            num(ui, tx.t("tlt.h"), &mut o.h, 40.0, 600.0, 5.0, "mm");
+        if screen || lantern {
+            num(ui, tx.t(if screen { "tlt.h" } else { "part.height" }), &mut o.h, 40.0, 600.0, 5.0, "mm");
         }
-        if !stack {
+        if lantern {
+            num(ui, tx.t("tlt.open"), &mut self.open, 20.0, 600.0, 1.0, "mm");
+        }
+        if !stack && !lantern {
             num(ui, tx.t("fbk.d"), &mut o.d, 40.0, 400.0, 5.0, "mm");
         }
         if screen {
             check(ui, tx.t("tlt.both"), &mut o.both);
         }
         super::form::card(ui, tx, "lamp");
-        if !stack {
+        if !stack && !lantern {
             count(ui, tx.t("tlt.n"), &mut o.n, 1, 12);
         }
         num(ui, tx.t("tlt.hole"), &mut o.hole, 10.0, 120.0, 0.5, "mm");
-        if !screen {
+        if !screen && !lantern {
             num(ui, tx.t("tlt.sink"), &mut o.sink, 3.0, 80.0, 1.0, "mm");
         }
         hint(ui, tx.t("tlt.fire"));
         if !stack {
             super::form::card(ui, tx, "deco");
             pick(ui, tx, "tlt-theme", tx.t("cst.theme"), &mut self.theme, &WREATH, "box.pat.");
-            if screen && self.theme != "none" {
+            if (screen || lantern) && self.theme != "none" {
                 check(ui, tx.t("tlt.big"), &mut o.big);
                 num(ui, tx.t("box.patSize"), &mut o.size, 5.0, 150.0, 1.0, "mm");
                 num(ui, tx.t("box.patWeb"), &mut o.web, 1.0, 30.0, 0.5, "mm");
             }
             if row {
                 check(ui, tx.t("tlt.numbers"), &mut self.numbers);
+            }
+            if row || lantern {
                 super::form::card(ui, tx, "text");
                 self.words.fields(ui, tx, "tlt", tx.t("ds.text"));
             }
@@ -170,7 +193,7 @@ impl Generator for TealightHolder {
         }
     }
     fn cam3d(&self) -> super::box3d::Cam {
-        super::box3d::Cam { yaw: 0.45, elev: if self.o.kind == "screen" { 0.3 } else { 0.6 }, ..Default::default() }
+        super::box3d::Cam { yaw: 0.45, elev: if self.o.kind == "screen" || self.o.kind == "lantern" { 0.3 } else { 0.6 }, ..Default::default() }
     }
     fn panels3d(&self, c: &Ctx) -> Option<(Value, f64)> {
         Some((view(&self.made(c, 0.0, &mut vec![]).unwrap_or_default().pieces), self.o.t))
@@ -179,13 +202,23 @@ impl Generator for TealightHolder {
         let (tx, mut warn) = (c.tx, vec![]);
         let tool = if c.mode == "mill" { c.tool_d.unwrap_or(0.0) } else { 0.0 };
         let o = &self.o;
-        let screen = o.kind == "screen";
+        let lamp = o.kind == "lantern";
+        let screen = o.kind == "screen" || lamp;
+        let l = lantern::limits(&self.lantern(tool));
+        if lamp && (o.w < l[1] || o.h < 8.0 * o.t || self.open > l[0] + 1e-6) {
+            let f = |v: f64| to_fixed(v, 0);
+            return Out { warn: vec![tx.tv("tlt.warnLantern", &[("w", f(l[1].ceil())), ("h", f((8.0 * o.t).ceil())), ("v", f(l[0].floor().max(0.0)))])], ..Out::default() };
+        }
         let Some(m) = self.made(c, tool, &mut warn) else {
             return Out { warn: vec![tx.t("osg.warnCalc")], ..Out::default() };
         };
         let (f, min) = (|v: f64| to_fixed(v, 1), least(c.mode));
         if m.wall < min.max(o.t.min(4.0)) - 1e-6 {
             warn.push(tx.t("tlt.warnWall"));
+        }
+        // der Ring um das Licht muss durch die Öffnung passen
+        if lamp && self.open < o.hole + 16.0 {
+            warn.push(tx.tv("tlt.warnOpen", &[("v", to_fixed((o.hole + 16.0).ceil(), 0))]));
         }
         if o.kind == "row" && (self.numbers && m.front.is_empty() || !self.words.text.trim().is_empty() && m.text.is_none()) {
             warn.push(tx.t("tlt.warnText"));
@@ -210,6 +243,31 @@ impl Generator for TealightHolder {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn every_lantern_can_be_cut() {
+        let tx = Texts::new("de");
+        for (i, theme) in WREATH.iter().enumerate() {
+            let (mode, tool) = if i % 2 == 0 { ("laser", None) } else { ("mill", Some(2.0)) };
+            let c = Ctx { tx: &tx, bed: [900.0, 900.0], mode, tool_d: tool };
+            let mut g = TealightHolder::default();
+            g.load(&format!(r#"{{"kind":"lantern","theme":"{theme}","text":"{}","w":{},"open":70}}"#, if i % 3 == 0 { "Oma" } else { "" }, 110 + 10 * (i % 4)));
+            let m = g.made(&c, tool.unwrap_or(0.0), &mut vec![]).unwrap();
+            super::super::build3d::check_kit(theme, &m.pieces, g.o.t);
+            let o = g.build(&c);
+            assert_eq!((o.parts.len(), o.warn.len()), (7, 0), "{theme}: {:?}", o.warn);
+            assert_eq!((m.count > 0, m.pieces[0].marks.is_empty()), (*theme != "none", i % 3 != 0), "{theme}");
+            let mut h = TealightHolder::default();
+            h.load(&g.save());
+            assert_eq!(h.save(), g.save());
+        }
+        let c = Ctx { tx: &tx, bed: [900.0, 900.0], mode: "laser", tool_d: None };
+        for (set, key) in [(r#"{"kind":"lantern","open":100}"#, "tlt.warnLantern"), (r#"{"kind":"lantern","open":50}"#, "tlt.warnOpen")] {
+            let mut g = TealightHolder::default();
+            g.load(set);
+            let start: String = tx.t(key).chars().take_while(|c| *c != '{').collect();
+            assert!(g.build(&c).warn.iter().any(|w| w.starts_with(&start)), "{set}: {:?}", g.build(&c).warn);
+        }
+    }
     use super::*;
     use crate::texts::Texts;
 

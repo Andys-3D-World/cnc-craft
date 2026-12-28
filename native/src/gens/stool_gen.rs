@@ -1,16 +1,23 @@
-//! HOCKER, TRITT UND BANK – Fenster zur Rechnung aus core/src/stool.rs
+//! HOCKER, TRITT, BANK UND KINDERMÖBEL – Fenster zu den Rechnungen aus core/src/stool.rs und kidchair.rs
 use super::boxkit::hint;
 use super::build3d::{laid, view, Words};
 use super::platelist::bed_warnings;
 use super::{check, num, pick, take_bool, take_enum, take_num, Ctx, Generator, Layout, Out};
 use crate::boxpattern::{theme, tile};
 use crate::jsmath::to_fixed;
-use crate::stool::{stool, Opts, Stool, KINDS};
+use crate::kidchair;
+use crate::stool::{stool, Opts, Stool};
 use eframe::egui;
 use serde_json::{json, Value};
 
+/// die ersten drei und der Tisch sind dieselbe Bauart (stool.rs), der Stuhl hat seine eigene
+const KINDS: [&str; 5] = ["stool", "step", "bench", "table", "chair"];
+
 pub struct StoolGen {
     pub o: Opts,
+    /// Stuhl: Höhe der Lehne über dem Boden, Neigung in Grad
+    back: f64,
+    lean: f64,
     kind: String,
     motif: String,
     words: Words,
@@ -20,19 +27,31 @@ fn preset(kind: &str) -> Opts {
     match kind {
         "step" => Opts { step: true, d: 400.0, h: 440.0, radius: 15.0, inset: 20.0, rail: 70.0, size: 60.0, ..o },
         "bench" => Opts { w: 900.0, d: 320.0, h: 450.0, t: 27.0, inset: 60.0, rail: 100.0, grip: false, size: 90.0, ..o },
+        // passt zum Stuhl: 200 mm höher als sein Sitz
+        "table" => Opts { w: 600.0, d: 450.0, h: 460.0, grip: false, ..o },
+        "chair" => Opts { w: 320.0, d: 270.0, h: 260.0, rail: 60.0, grip: false, size: 60.0, ..o },
         _ => o,
     }
 }
 impl Default for StoolGen {
     fn default() -> Self {
-        StoolGen { o: preset("stool"), kind: "stool".into(), motif: "love".into(), words: Words { bold: true, ..Words::new("") } }
+        StoolGen { o: preset("stool"), back: 520.0, lean: 8.0, kind: "stool".into(), motif: "love".into(), words: Words { bold: true, ..Words::new("") } }
     }
 }
 impl StoolGen {
+    fn chair(&self) -> bool {
+        self.kind == "chair"
+    }
     fn made(&self, tool: f64, c: &Ctx, warn: &mut Vec<String>) -> Option<Stool> {
         // eine Form: die erste des Themas (die große Form in der Mitte ist bei den Kleeblättern ein Herz)
         let motif = theme(&self.motif).and_then(|t| tile(t.0[0])).unwrap_or_default();
-        let mut s = stool(&Opts { tool, motif, ..self.o.clone() }).ok()?;
+        let o = &self.o;
+        let mut s = if self.chair() {
+            let m = kidchair::chair(&kidchair::Opts { w: o.w, d: o.d, h: o.h, back: self.back, lean: self.lean, rail: o.rail, motif, size: o.size, t: o.t, play: o.play, tool }).ok()?;
+            Stool { pieces: m.pieces, span: o.w - 2.0 * o.t, text: m.text, motif: m.motif }
+        } else {
+            stool(&Opts { tool, motif, ..o.clone() }).ok()?
+        };
         let (i, b) = s.text;
         (s.pieces[i].marks, s.pieces[i].lines) = self.words.fit(c.tx, b, warn);
         Some(s)
@@ -78,12 +97,14 @@ impl Generator for StoolGen {
             ("inset", &mut o.inset, 0.0, 400.0), ("rail", &mut o.rail, 20.0, 300.0), ("size", &mut o.size, 10.0, 300.0)] {
             take_num(&s, k, v, lo, hi);
         }
+        take_num(&s, "back", &mut self.back, 150.0, 1200.0);
+        take_num(&s, "lean", &mut self.lean, 0.0, 15.0);
         take_bool(&s, "grip", &mut o.grip);
         self.words.load(&s);
     }
     fn save(&self) -> String {
         let o = &self.o;
-        let mut s = json!({ "kind": self.kind, "motif": self.motif, "w": o.w, "d": o.d, "h": o.h, "t": o.t, "play": o.play, "radius": o.radius, "inset": o.inset, "rail": o.rail, "size": o.size, "grip": o.grip });
+        let mut s = json!({ "kind": self.kind, "motif": self.motif, "w": o.w, "d": o.d, "h": o.h, "t": o.t, "play": o.play, "radius": o.radius, "inset": o.inset, "rail": o.rail, "size": o.size, "grip": o.grip, "back": self.back, "lean": self.lean });
         self.words.save(&mut s);
         s.to_string()
     }
@@ -95,17 +116,30 @@ impl Generator for StoolGen {
         if self.kind != old {
             self.o = preset(&self.kind);
         }
+        let chair = self.chair();
+        if chair || self.kind == "table" {
+            hint(ui, tx.t(if chair { "sto.chairHint" } else { "sto.tableHint" }));
+        }
         let o = &mut self.o;
         super::form::card(ui, tx, "size");
         num(ui, tx.t("part.width"), &mut o.w, 120.0, 2000.0, 5.0, "mm");
         num(ui, tx.t("fbk.d"), &mut o.d, 80.0, 800.0, 5.0, "mm");
-        num(ui, tx.t("part.height"), &mut o.h, 80.0, 900.0, 5.0, "mm");
-        num(ui, tx.t("sto.inset"), &mut o.inset, 0.0, 400.0, 1.0, "mm");
+        num(ui, tx.t(if chair { "sto.seat" } else { "part.height" }), &mut o.h, 80.0, 900.0, 5.0, "mm");
+        if chair {
+            num(ui, tx.t("sto.back"), &mut self.back, 150.0, 1200.0, 5.0, "mm");
+            num(ui, tx.t("sto.lean"), &mut self.lean, 0.0, 15.0, 1.0, "°");
+        } else {
+            num(ui, tx.t("sto.inset"), &mut o.inset, 0.0, 400.0, 1.0, "mm");
+        }
         num(ui, tx.t("sto.rail"), &mut o.rail, 20.0, 300.0, 1.0, "mm");
-        num(ui, tx.t("part.radius"), &mut o.radius, 0.0, 200.0, 1.0, "mm");
+        if !chair {
+            num(ui, tx.t("part.radius"), &mut o.radius, 0.0, 200.0, 1.0, "mm");
+        }
         super::form::card(ui, tx, "deco");
-        check(ui, tx.t("sto.grip"), &mut o.grip);
-        pick(ui, tx, "sto-motif", tx.t("sto.motif"), &mut self.motif, &super::wall_clock::WREATH, "box.pat.");
+        if !chair {
+            check(ui, tx.t("sto.grip"), &mut o.grip);
+        }
+        pick(ui, tx, "sto-motif", tx.t(if chair { "sto.motifBack" } else { "sto.motif" }), &mut self.motif, &super::wall_clock::WREATH, "box.pat.");
         if self.motif != "none" {
             num(ui, tx.t("sto.size"), &mut o.size, 10.0, 300.0, 1.0, "mm");
         }
@@ -126,8 +160,12 @@ impl Generator for StoolGen {
     fn build(&self, c: &Ctx) -> Out {
         let (tx, mut warn) = (c.tx, vec![]);
         let tool = if c.mode == "mill" { c.tool_d.unwrap_or(0.0) } else { 0.0 };
-        let o = &self.o;
-        if o.w - 2.0 * o.inset - 2.0 * o.t < 3.0 * o.t || o.h < 5.0 * o.t || o.d < if o.step { 9.0 } else { 5.0 } * o.t {
+        let (o, chair) = (&self.o, self.chair());
+        let l = kidchair::least(o.t);
+        if chair && (o.w < l[0] || o.d < l[1] || o.h < l[2] || self.back - o.h < l[3]) {
+            return Out { warn: vec![tx.t("sto.warnSmall")], ..Out::default() };
+        }
+        if !chair && (o.w - 2.0 * o.inset - 2.0 * o.t < 3.0 * o.t || o.h < 5.0 * o.t || o.d < if o.step { 9.0 } else { 5.0 } * o.t) {
             return Out { warn: vec![tx.t("sto.warnSmall")], ..Out::default() };
         }
         let Some(m) = self.made(tool, c, &mut warn) else {
@@ -136,6 +174,9 @@ impl Generator for StoolGen {
         let f = |v: f64| to_fixed(v, 0);
         if o.t < 15.0 {
             warn.push(tx.t("sto.warnThin"));
+        }
+        if chair && self.back > 3.0 * o.h {
+            warn.push(tx.t("sto.warnBack"));
         }
         if m.span > 30.0 * o.t {
             warn.push(tx.tv("sto.warnSpan", &[("v", f(m.span)), ("t", to_fixed(o.t, 1))]));
@@ -149,7 +190,12 @@ impl Generator for StoolGen {
         let l = laid(tx, &m.pieces, c.bed);
         warn.extend(bed_warnings(tx, &l));
         let n = l.parts.len().to_string();
-        let info = vec![tx.tv("sto.info", &[("n", n.clone()), ("w", f(o.w)), ("d", f(o.d)), ("h", f(o.h))]), tx.t(if o.step { "sto.buildStep" } else { "sto.build" })];
+        // der Stuhl ist unten tiefer als sein Sitz
+        let deep = m.pieces.iter().filter(|p| p.name == "chairSide").map(|p| crate::flatkit::span(&p.area)).map(|b| b[2] - b[0]).fold(o.d, f64::max);
+        let info = vec![
+            tx.tv("sto.info", &[("n", n.clone()), ("w", f(o.w)), ("d", f(deep)), ("h", f(if chair { self.back } else { o.h }))]),
+            tx.t(if chair { "sto.buildChair" } else if o.step { "sto.buildStep" } else { "sto.build" }),
+        ];
         Out { layout: Layout::Keep, info, warn, done: tx.tv("sto.done", &[("n", n)]), parts: l.parts }
     }
 }
@@ -172,7 +218,7 @@ mod tests {
                 let name = format!("{kind} {motif}");
                 super::super::build3d::check_kit(&name, &m.pieces, g.o.t);
                 let o = g.build(&c);
-                assert_eq!(o.parts.len(), if kind == "step" { 7 } else if kind == "bench" { 5 } else { 4 }, "{name}");
+                assert_eq!(o.parts.len(), match kind { "step" => 7, "bench" | "table" => 5, "chair" => 6, _ => 4 }, "{name}");
                 assert!(o.warn.is_empty(), "{name}: {:?}", o.warn);
             }
         }
@@ -181,7 +227,7 @@ mod tests {
     fn every_limit_is_named() {
         let tx = Texts::new("en");
         let c = Ctx { tx: &tx, bed: [1300.0, 900.0], mode: "laser", tool_d: None };
-        for (set, key) in [(r#"{"t":10}"#, "sto.warnThin"), (r#"{"w":900}"#, "sto.warnSpan"), (r#"{"h":130}"#, "sto.warnMotif"), (r#"{"w":130}"#, "sto.warnSmall")] {
+        for (set, key) in [(r#"{"t":10}"#, "sto.warnThin"), (r#"{"w":900}"#, "sto.warnSpan"), (r#"{"h":130}"#, "sto.warnMotif"), (r#"{"w":130}"#, "sto.warnSmall"), (r#"{"kind":"chair","w":130}"#, "sto.warnSmall"), (r#"{"kind":"chair","h":200,"back":620}"#, "sto.warnBack")] {
             let mut g = StoolGen::default();
             g.load(set);
             let start: String = tx.t(key).chars().take_while(|c| *c != '{').collect();

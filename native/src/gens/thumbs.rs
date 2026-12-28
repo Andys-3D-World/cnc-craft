@@ -22,10 +22,10 @@ pub enum View {
     Solid,
 }
 /// gesteckte Teile aus kit.rs: im Bild Teil für Teil gemalt
-const KITS: [&str; 48] = ["shelf", "candleArch", "mobile", "trellis", "clampKit", "shopGauge", "easel", "spinTop", "fourRow", "villageHouse", "petBowl", "cutBoard", "cleat", "vehicle", "jewelStand", "rollHolder", "brainGame", "animals", "laptopStand", "eggStand", "loom", "adventCal", "moneyBox", "headphoneStand", "medalHanger", "napkinHolder", "bitHolder", "diceTower", "placeCard", "windSpinner", "penHolder", "cableHolder", "plantStand", "marbleRun", "tierStand", "teaLight", "bookEnds", "wineRack", "phoneStand", "perpCal", "lamp", "gameBoard", "coatRack", "tray", "gardenHouse", "coasters", "stool", "fireBasket"];
+const KITS: [&str; 49] = ["gardenStake", "shelf", "candleArch", "mobile", "trellis", "clampKit", "shopGauge", "easel", "spinTop", "fourRow", "villageHouse", "petBowl", "cutBoard", "cleat", "vehicle", "jewelStand", "rollHolder", "brainGame", "animals", "laptopStand", "eggStand", "loom", "adventCal", "moneyBox", "headphoneStand", "medalHanger", "napkinHolder", "bitHolder", "diceTower", "placeCard", "windSpinner", "penHolder", "cableHolder", "plantStand", "marbleRun", "tierStand", "teaLight", "bookEnds", "wineRack", "phoneStand", "perpCal", "lamp", "gameBoard", "coatRack", "tray", "gardenHouse", "coasters", "stool", "fireBasket"];
 /// hier bringt die Auswahl eigene Maße mit (Schlüsselbrett 240 breit, Garderobe 600): zuerst nur sie laden,
 /// sonst zeigen beide Bilder dieselben Maße
-const TEMPLATES: [&str; 30] = ["fireBasket", "fourRow", "shelf", "bookEnds", "marbleRun", "rollHolder", "mobile", "trellis", "clampKit", "shopGauge", "easel", "villageHouse", "petBowl", "cleat", "vehicle", "jewelStand", "brainGame", "animals", "laptopStand", "eggStand", "bitHolder", "windSpinner", "coatRack", "gardenHouse", "stool", "teaLight", "wineRack", "penHolder", "cableHolder", "plantStand"];
+const TEMPLATES: [&str; 33] = ["tierStand", "gardenStake", "tray", "fireBasket", "fourRow", "shelf", "bookEnds", "marbleRun", "rollHolder", "mobile", "trellis", "clampKit", "shopGauge", "easel", "villageHouse", "petBowl", "cleat", "vehicle", "jewelStand", "brainGame", "animals", "laptopStand", "eggStand", "bitHolder", "windSpinner", "coatRack", "gardenHouse", "stool", "teaLight", "wineRack", "penHolder", "cableHolder", "plantStand"];
 struct Job {
     gen: &'static str,
     /// Feld in den gespeicherten Werten (mit Punkt: eine Ebene tiefer)
@@ -61,6 +61,7 @@ fn job(id: &str) -> Option<Job> {
         "lmp-kind" => j("lamp", "kind", r#"{"pattern":"window"}"#, View::Solid),
         "gmb-game" => j("gameBoard", "game", r#"{"size":260,"men":false}"#, View::Part(0)),
         "crk-kind" => j("coatRack", "kind", "{}", View::Solid),
+        "wtr-kind" => j("tray", "kind", "{}", View::Solid),
         "wtr-shape" => j("tray", "shape", r#"{"w":200,"d":140,"layers":1}"#, View::Solid),
         "wtr-grip" => j("tray", "grip", r#"{"w":200,"d":140,"layers":1}"#, View::Part(1)),
         "gdh-kind" => j("gardenHouse", "kind", "{}", View::Solid),
@@ -72,8 +73,10 @@ fn job(id: &str) -> Option<Job> {
         "cst-design" => j("coasters", "design", r#"{"theme":"love","text":"Emma","hole":18}"#, View::Part(0)),
         "grw-top" => j("growthChart", "top", r#"{"parts":1,"from":60,"to":85,"text":"","theme":"none"}"#, View::Part(0)),
         "sto-kind" => j("stool", "kind", "{}", View::Solid),
-        "gst-kind" => j("gardenStake", "kind", r#"{"names":"Emma","size":50,"theme":"summer"}"#, View::Part(0)),
+        "gst-kind" => j("gardenStake", "kind", r#"{"names":"Emma, Ben","theme":"summer","n":1}"#, View::Solid),
+        "gst-cross" => j("gardenStake", "form", r#"{"kind":"cross","pole":20,"spike":30}"#, View::Part(1)),
         "gst-shape" => j("gardenStake", "shape", r#"{"names":"Emma","theme":"none","spike":30}"#, View::Part(0)),
+        "tir-kind" => j("tierStand", "kind", "{}", View::Solid),
         "tir-shape" => j("tierStand", "shape", r#"{"theme":"none"}"#, View::Part(4)),
         "tir-top" => j("tierStand", "top", r#"{"n":2,"low":200,"high":150,"gap":60,"theme":"none"}"#, View::Solid),
         "tlt-kind" => j("teaLight", "kind", r#"{"theme":"love"}"#, View::Solid),
@@ -494,7 +497,8 @@ fn paint(ui: &egui::Ui, key: (&str, &str), r: Rect) -> bool {
 mod tests {
     use super::*;
 
-    const IDS: [&str; 42] = [
+    const IDS: [&str; 45] = [
+        "tir-kind", "wtr-kind", "gst-kind",
         "fb-style", "jt-kind",
         "gr-kind", "gr-bore", "orn-shape", "orn-topper", "orn-deco", "orn-scene", "so-shape", "so-deco", "ds-occ", "ds-frame", "ds-fig", "ds-fig2", "ds-deco", "sb-shape", "sb-scene", "ch-shape", "ch-topper", "ch-deco", "fam-motif", "lt-shape", "lt-edge", "md-motif",
         "md-edge", "md-center", "vt-shape", "vt-pat", "pz-shape", "hg-pat", "sc-kind", "sp-shape", "sp-style", "bx-type", "bx-form", "bh-kind", "bh-edge", "bh-ent", "bh-hanger", "bh-base", "sw-pattern", "sw-shape",

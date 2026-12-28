@@ -1,4 +1,4 @@
-//! INSEKTENHOTEL, FUTTERHAUS, FLEDERMAUSKASTEN UND IGELHAUS für den Garten.
+//! INSEKTENHOTEL, FUTTERHAUS, FLEDERMAUSKASTEN UND IGELHAUS für den Garten; die Halbhöhle steht in robinbox.rs.
 //!
 //! Die ersten beiden: zwei gleiche Giebelplatten, dazwischen Boden, Seiten und Fächer mit Zapfen an beiden
 //! Enden. Das Dach hat im First genau 90 Grad: So stoßen die beiden Bretter mit geraden Kanten aneinander und sitzen auf Zapfen
@@ -15,7 +15,7 @@ use crate::kit::{mortises, plate, tabs, tenons, with_tenons, Piece, Place};
 use crate::nameconnect::ScoreLine;
 use crate::polyclip::Multi;
 
-pub const KINDS: [&str; 4] = ["insect", "feeder", "bats", "hedgehog"];
+pub const KINDS: [&str; 5] = ["insect", "feeder", "bats", "hedgehog", "robin"];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Opts {
@@ -36,7 +36,7 @@ pub struct Opts {
     /// Loch zum Aufhängen in der Rückwand (0 = ohne), Löcher im Boden für Regenwasser
     pub hang: f64,
     pub drain: bool,
-    /// Einflugschlitz (Fledermauskasten) oder Weite des Eingangs (Igelhaus)
+    /// Einflugschlitz (Fledermauskasten), Weite des Eingangs (Igelhaus) oder freie Höhe über der Vorderwand (Halbhöhle)
     pub gate: f64,
     pub tool: f64,
 }
@@ -56,6 +56,7 @@ pub fn house(o: &Opts) -> Result<House, String> {
     match o.kind.as_str() {
         "bats" => return bats(o),
         "hedgehog" => return hedgehog(o),
+        "robin" => return crate::robinbox::robin(o),
         _ => {}
     }
     let feeder = o.kind == "feeder";

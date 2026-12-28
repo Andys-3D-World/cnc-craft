@@ -436,6 +436,8 @@ static PICS: &[(&str, Pic)] = &[
             c("tray", r#"{"text":"Kaffee"}"#, Solid, "wtr.shape.rect"),
             c("tray", r#"{"shape":"oval","grip":"ears","cols":3}"#, Solid, "wtr.shape.oval"),
             c("tray", r#"{"shape":"round","w":220,"grip":"none"}"#, Solid, "wtr.shape.round"),
+            c("tray", r#"{"kind":"crate","text":"Kaffee"}"#, Solid, "wtr.kind.crate"),
+            c("tray", r#"{"kind":"bed"}"#, Solid, "wtr.kind.bed"),
         ]),
     ),
     (
@@ -446,6 +448,7 @@ static PICS: &[(&str, Pic)] = &[
             c("gardenHouse", r#"{"w":300,"h":260,"cols":3,"rows":3}"#, Solid, "gdh.pic.big"),
             c("gardenHouse", r#"{"kind":"bats"}"#, Solid, "gdh.kind.bats"),
             c("gardenHouse", r#"{"kind":"hedgehog"}"#, Solid, "gdh.kind.hedgehog"),
+            c("gardenHouse", r#"{"kind":"robin"}"#, Solid, "gdh.kind.robin"),
         ]),
     ),
     (
@@ -471,6 +474,10 @@ static PICS: &[(&str, Pic)] = &[
         Pic::Gens(4, 1.9, &[
             c("growthChart", r#"{"parts":1,"to":120,"text":"Emma"}"#, Part(0), "grw.top.round"),
             c("growthChart", r#"{"parts":1,"to":120,"top":"house","theme":"sea","text":"Ben"}"#, Part(0), "grw.top.house"),
+            c("growthChart", r#"{"parts":1,"to":120,"top":"rocket","theme":"night","text":"Mia"}"#, Part(0), "grw.top.rocket"),
+            c("growthChart", r#"{"parts":1,"to":120,"top":"castle","theme":"love","text":"Tom"}"#, Part(0), "grw.top.castle"),
+            c("growthChart", r#"{"parts":1,"to":120,"top":"pencil","theme":"spring","text":"Lea"}"#, Part(0), "grw.top.pencil"),
+            c("growthChart", r#"{"parts":1,"to":120,"top":"cat","theme":"clover","text":"Max"}"#, Part(0), "grw.top.cat"),
             c("growthChart", r#"{"parts":3,"to":160,"theme":"night"}"#, Part(0), "gen.3d.p.growthPart"),
             c("growthChart", r#"{"parts":3,"to":160,"theme":"night"}"#, Part(1), "gen.3d.p.growthPart"),
         ]),
@@ -481,6 +488,8 @@ static PICS: &[(&str, Pic)] = &[
             c("stool", "{}", Solid, "sto.kind.stool"),
             c("stool", r#"{"kind":"step","motif":"night"}"#, Solid, "sto.kind.step"),
             c("stool", r#"{"kind":"bench","motif":"clover"}"#, Solid, "sto.kind.bench"),
+            c("stool", r#"{"kind":"chair","motif":"love"}"#, Solid, "sto.kind.chair"),
+            c("stool", r#"{"kind":"table","motif":"love"}"#, Solid, "sto.kind.table"),
         ]),
     ),
     (
@@ -490,15 +499,19 @@ static PICS: &[(&str, Pic)] = &[
             c("gardenStake", r#"{"shape":"leaf","theme":"none"}"#, Part(0), "gst.shape.leaf"),
             c("gardenStake", r#"{"shape":"arrow","theme":"none","open":true,"two":true,"h":20,"spike":130,"sw":14}"#, Part(0), "gst.open"),
             c("gardenStake", r#"{"kind":"figure","theme":"easter","size":110}"#, Part(1), "gst.kind.figure"),
+            c("gardenStake", r#"{"kind":"signs","names":"Garten, Teich, Terrasse"}"#, Solid, "gst.kind.signs"),
+            c("gardenStake", r#"{"kind":"cross"}"#, Solid, "gst.kind.cross"),
         ]),
     ),
     (
         "tierstand",
-        Pic::Gens(4, 1.1, &[
+        Pic::Gens(3, 1.0, &[
             c("tierStand", "{}", Solid, "tir.shape.scallop"),
             c("tierStand", r#"{"shape":"round","n":2,"top":"heart","theme":"spring","open":false}"#, Solid, "tir.shape.round"),
             c("tierStand", r#"{"shape":"octagon","n":4,"low":340,"theme":"none"}"#, Solid, "tir.shape.octagon"),
             c("tierStand", r#"{"shape":"flower","theme":"clover"}"#, Part(4), "gen.3d.p.tierPlate"),
+            c("tierStand", r#"{"kind":"cups"}"#, Solid, "tir.kind.cups"),
+            c("tierStand", r#"{"kind":"cake","theme":"spring"}"#, Solid, "tir.kind.cake"),
         ]),
     ),
     (
@@ -507,6 +520,7 @@ static PICS: &[(&str, Pic)] = &[
             c("teaLight", "{}", Solid, "tlt.kind.screen"),
             c("teaLight", r#"{"kind":"row","w":290,"d":90,"n":4,"sink":28,"theme":"christmas","numbers":true,"text":"Advent"}"#, Solid, "tlt.kind.row"),
             c("teaLight", r#"{"kind":"stack","w":140,"form":"heart"}"#, Solid, "tlt.kind.stack"),
+            c("teaLight", r#"{"kind":"lantern","theme":"night"}"#, Solid, "tlt.kind.lantern"),
         ]),
     ),
     (
@@ -535,14 +549,16 @@ static PICS: &[(&str, Pic)] = &[
             c("penHolder", "{}", Solid, "pnh.kind.stairs"),
             c("penHolder", r#"{"kind":"rack","h":90,"cols":7,"theme":"love"}"#, Solid, "pnh.kind.rack"),
             c("penHolder", r#"{"kind":"stack","form":"heart","hole":11,"web":5,"t":6}"#, Solid, "pnh.kind.stack"),
+            c("penHolder", r#"{"kind":"desk","theme":"sea"}"#, Solid, "pnh.kind.desk"),
         ]),
     ),
     (
         "cableholder",
-        Pic::Gens(3, 0.95, &[
+        Pic::Gens(4, 1.1, &[
             c("cableHolder", "{}", Solid, "cbl.kind.comb"),
             c("cableHolder", r#"{"kind":"winder","n":2,"cable":5,"web":5,"w":60,"h":90,"text":"USB, HDMI"}"#, Part(0), "cbl.kind.winder"),
             c("cableHolder", r#"{"kind":"tag","n":3,"web":5,"w":65,"h":24,"t":3,"text":"Router, TV, PC"}"#, Part(0), "cbl.kind.tag"),
+            c("cableHolder", r#"{"kind":"dock","text":"Laden"}"#, Solid, "cbl.kind.dock"),
         ]),
     ),
     (
@@ -551,6 +567,8 @@ static PICS: &[(&str, Pic)] = &[
             c("plantStand", "{}", Solid, "pst.kind.cross"),
             c("plantStand", r#"{"kind":"hold","rise":60}"#, Solid, "pst.kind.hold"),
             c("plantStand", r#"{"kind":"stairs"}"#, Solid, "pst.kind.stairs"),
+            c("plantStand", r#"{"kind":"hang","shape":"flower","cords":5}"#, Solid, "pst.kind.hang"),
+            c("plantStand", r#"{"kind":"wall","theme":"love"}"#, Solid, "pst.kind.wall"),
         ]),
     ),
     (
@@ -604,6 +622,7 @@ static PICS: &[(&str, Pic)] = &[
             c("moneyBox", "{}", Solid, "mny.body.pig"),
             c("moneyBox", r#"{"body":"box","window":"heart","theme":"love"}"#, Solid, "mny.body.box"),
             c("moneyBox", r#"{"body":"house","theme":"night"}"#, Solid, "mny.body.house"),
+            c("moneyBox", r#"{"body":"split","w":190,"names":"Emma, Ben, Mia"}"#, Solid, "mny.body.split"),
         ]),
     ),
     (

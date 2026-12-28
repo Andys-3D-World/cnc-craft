@@ -8,7 +8,8 @@ use crate::polyclip::Multi;
 use crate::polyoffset::{offset_polygon, polygon_area};
 use crate::seasonshapes::{ellipse, stroke};
 
-pub const BODIES: [&str; 6] = ["box", "pig", "house", "heart", "round", "frame"];
+#[cfg(test)]
+const BODIES: [&str; 6] = ["box", "pig", "house", "heart", "round", "frame"];
 pub const WINDOWS: [&str; 5] = ["shape", "round", "heart", "star", "none"];
 /// Öffnung hinten: Stopfen aus Gummi, Deckel mit zwei Schrauben, keine
 pub const DOORS: [&str; 3] = ["plug", "cover", "none"];
@@ -117,7 +118,7 @@ fn figure(o: &Opts, y0: f64, w: f64, h: f64) -> Result<(Vec<XY>, Vec<XY>, Vec<Mu
     })
 }
 /// Öffnung hinten in der Mitte bei `c`: Loch in der Rückwand und bei Bedarf der Deckel dazu (Mitte 0)
-fn opening(o: &Opts, c: XY) -> (Vec<Multi>, Option<Multi>) {
+pub(crate) fn opening(o: &Opts, c: XY) -> (Vec<Multi>, Option<Multi>) {
     if o.door == "none" {
         return (vec![], None);
     }
@@ -132,7 +133,7 @@ fn opening(o: &Opts, c: XY) -> (Vec<Multi>, Option<Multi>) {
     (holes, cut(area_of(round_rect(-a, -b, a, b, 8.0)), &two([0.0, 0.0])).ok())
 }
 /// Fenster in der Form `ring`; `inset` = bei „wie die Figur“ so viel kleiner
-fn window(o: &Opts, ring: &[XY], inset: f64) -> Option<Vec<XY>> {
+pub(crate) fn window(o: &Opts, ring: &[XY], inset: f64) -> Option<Vec<XY>> {
     // Platz für den Fräser in den Ecken, und Spitzen aus Holz (Kerbe im Herz) werden etwas rund
     let soft = |r: Vec<XY>| tidy(soften(&r, o.tool / 2.0, 0.6));
     match o.window.as_str() {

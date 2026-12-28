@@ -5,7 +5,6 @@ use crate::kit::{closed_box, mortises, plate, tabs, tenons, with_tenons, Piece, 
 use crate::motifs::{bounds, gap, panel, put, scatter, widest};
 use crate::polyclip::Multi;
 
-pub const KINDS: [&str; 3] = ["stack", "row", "screen"];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Opts {

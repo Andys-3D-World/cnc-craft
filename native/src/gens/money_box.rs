@@ -1,16 +1,25 @@
-//! SPARDOSE – Fenster zur Rechnung aus core/src/moneybox.rs
+//! SPARDOSE – Fenster zu den Rechnungen aus core/src/moneybox.rs und moneysplit.rs
 use super::boxkit::hint;
 use super::build3d::{laid, tiles, view, Words};
-use super::platelist::bed_warnings;
+use super::platelist::{bed_warnings, count, take_count};
 use super::wall_clock::WREATH;
-use super::{num, pick, take_enum, take_num, Ctx, Generator, Layout, Out};
+use super::{check, num, pick, take_bool, take_enum, take_num, take_text, Ctx, Generator, Layout, Out};
+use crate::flatkit::{moved, span};
 use crate::jsmath::to_fixed;
-use crate::moneybox::{bank, Bank, Opts, BODIES, DOORS, WINDOWS};
+use crate::moneybox::{bank, Bank, Opts, DOORS, WINDOWS};
+use crate::moneysplit::{self, split};
 use eframe::egui;
 use serde_json::{json, Value};
 
+/// `split` = Kiste mit Fächern (moneysplit.rs), alles andere aus moneybox.rs
+const BODIES: [&str; 7] = ["box", "split", "pig", "house", "heart", "round", "frame"];
+
 pub struct MoneyBox {
     pub o: Opts,
+    /// Kiste mit Fächern: Anzahl, Namen mit Komma, Namen zeigen
+    n: usize,
+    names: String,
+    labels: bool,
     theme: String,
     words: Words,
 }
@@ -18,6 +27,9 @@ impl Default for MoneyBox {
     fn default() -> Self {
         MoneyBox {
             o: Opts { body: "pig".into(), w: 170.0, h: 150.0, d: 100.0, deep: 24.0, rim: 10.0, foot: 24.0, slot: [32.0, 4.0], window: "shape".into(), pane: 2.0, door: "plug".into(), hole: 35.0, t: 4.0, finger: 14.0, play: 0.1, tool: 0.0 },
+            n: 3,
+            names: String::new(),
+            labels: true,
             theme: "clover".into(),
             words: Words { bold: true, ..Words::new("") },
         }
@@ -25,12 +37,36 @@ impl Default for MoneyBox {
 }
 impl MoneyBox {
     fn boxed(&self) -> bool {
-        self.o.body == "box"
+        self.o.body == "box" || self.parted()
+    }
+    fn parted(&self) -> bool {
+        self.o.body == "split"
+    }
+    /// Kiste mit Fächern: jedes Fach mit seinem Namen, alle in derselben Größe
+    fn split_made(&self, c: &Ctx, o: &Opts, warn: &mut Vec<String>) -> Option<Bank> {
+        let cut = |s: &str| -> Vec<String> { s.split([',', ';']).map(|q| q.trim().to_string()).filter(|q| !q.is_empty()).collect() };
+        let own = cut(&self.names);
+        let names = if own.is_empty() { cut(&c.tx.t("mny.goals")) } else { own };
+        let mut m = split(o, self.n).ok()?;
+        if !self.labels {
+            return Some(m.bank);
+        }
+        let list: Vec<_> = names.iter().zip(&m.texts).map(|(s, b)| (self.words.area(c.tx, s, warn), b)).filter(|(a, _)| !a.is_empty()).map(|(a, b)| (span(&a), a, b)).collect();
+        let k = list.iter().map(|(s, _, b)| ((b[2] - b[0]) / (s[2] - s[0])).min((b[3] - b[1]) / (s[3] - s[1]))).fold(f64::MAX, f64::min);
+        let i = m.bank.text.0;
+        for (s, a, b) in &list {
+            let a: Vec<Vec<Vec<[f64; 2]>>> = a.iter().map(|p| p.iter().map(|r| r.iter().map(|q| [q[0] * k, q[1] * k]).collect()).collect()).collect();
+            m.bank.pieces[i].marks.extend(moved(&a, [(b[0] + b[2] - (s[0] + s[2]) * k) / 2.0, (b[1] + b[3] - (s[1] + s[3]) * k) / 2.0]));
+        }
+        Some(m.bank)
     }
     fn made(&self, c: &Ctx, tool: f64, warn: &mut Vec<String>) -> Option<Bank> {
         let o = &self.o;
         // Zinken passend zur Größe; eine Kiste ohne Text und Motive braucht unten keinen Streifen
         let finger = (0.12 * o.w.min(o.d).min(o.h)).max(2.5 * o.t).min(25.0);
+        if self.parted() {
+            return self.split_made(c, &Opts { tool, finger, foot: if self.labels { o.foot } else { 0.0 }, ..o.clone() }, warn);
+        }
         let bare = self.boxed() && self.words.text.trim().is_empty() && self.theme == "none";
         let mut r = bank(&Opts { tool, finger, foot: if bare { 0.0 } else { o.foot }, ..o.clone() }).ok()?;
         if !bare {
@@ -75,6 +111,9 @@ impl Generator for MoneyBox {
         let Ok(s) = serde_json::from_str::<Value>(saved) else { return };
         *self = Self::default();
         take_enum(&s, "theme", &mut self.theme, &WREATH);
+        take_count(&s, "n", &mut self.n, 2, 6);
+        take_text(&s, "names", &mut self.names, 200);
+        take_bool(&s, "labels", &mut self.labels);
         let o = &mut self.o;
         take_enum(&s, "body", &mut o.body, &BODIES);
         take_enum(&s, "window", &mut o.window, &WINDOWS);
@@ -88,19 +127,29 @@ impl Generator for MoneyBox {
     }
     fn save(&self) -> String {
         let o = &self.o;
-        let mut s = json!({ "body": o.body, "window": o.window, "door": o.door, "theme": self.theme, "w": o.w, "h": o.h, "d": o.d, "deep": o.deep, "rim": o.rim, "foot": o.foot, "pane": o.pane, "hole": o.hole, "t": o.t, "play": o.play, "slotL": o.slot[0], "slotW": o.slot[1] });
+        let mut s = json!({ "n": self.n, "names": self.names, "labels": self.labels, "body": o.body, "window": o.window, "door": o.door, "theme": self.theme, "w": o.w, "h": o.h, "d": o.d, "deep": o.deep, "rim": o.rim, "foot": o.foot, "pane": o.pane, "hole": o.hole, "t": o.t, "play": o.play, "slotL": o.slot[0], "slotW": o.slot[1] });
         self.words.save(&mut s);
         s.to_string()
     }
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
         let tx = c.tx;
-        let boxed = self.boxed();
+        let (boxed, parted) = (self.boxed(), self.parted());
         let o = &mut self.o;
         super::form::card(ui, tx, "shape");
         pick(ui, tx, "mny-body", tx.t("mny.body"), &mut o.body, &BODIES, "mny.body.");
         pick(ui, tx, "mny-win", tx.t("mny.win"), &mut o.window, &WINDOWS, "mny.win.");
         if o.window != "none" {
             num(ui, tx.t("mny.pane"), &mut o.pane, 0.5, 10.0, 0.5, "mm");
+        }
+        if parted {
+            super::form::card(ui, tx, "cells");
+            count(ui, tx.t("mny.n"), &mut self.n, 2, 6);
+            check(ui, tx.t("mny.labels"), &mut self.labels);
+            if self.labels {
+                super::text(ui, tx.t("mny.names"), &mut self.names, 200);
+                hint(ui, tx.t("mny.namesHint"));
+                self.words.font_fields(ui, tx, "mny");
+            }
         }
         super::form::card(ui, tx, "size");
         num(ui, tx.t("part.width"), &mut o.w, 60.0, 500.0, 5.0, "mm");
@@ -121,9 +170,11 @@ impl Generator for MoneyBox {
             num(ui, tx.t("mny.hole"), &mut o.hole, 15.0, 100.0, 1.0, "mm");
         }
         hint(ui, tx.t(&format!("mny.doorHint.{}", o.door)));
-        super::form::card(ui, tx, "text");
-        self.words.fields(ui, tx, "mny", tx.t("ds.text"));
-        pick(ui, tx, "mny-theme", tx.t("cst.theme"), &mut self.theme, &WREATH, "box.pat.");
+        if !parted {
+            super::form::card(ui, tx, "text");
+            self.words.fields(ui, tx, "mny", tx.t("ds.text"));
+            pick(ui, tx, "mny-theme", tx.t("cst.theme"), &mut self.theme, &WREATH, "box.pat.");
+        }
         super::form::card(ui, tx, "fit");
         num(ui, tx.t("box.t"), &mut self.o.t, 2.0, 18.0, 0.1, "mm");
         if boxed {
@@ -148,7 +199,11 @@ impl Generator for MoneyBox {
         let tool = if c.mode == "mill" { c.tool_d.unwrap_or(0.0) } else { 0.0 };
         let (o, f, boxed) = (&self.o, |v: f64| to_fixed(v, 0), self.boxed());
         // an den Ecken der Kiste sitzen die Zinken, dazwischen muss Platz für Schlitz und Loch bleiben
-        let tight = boxed && (o.w < o.slot[0] + 6.0 * o.t || o.d < o.slot[1] + 8.0 * o.t || o.door != "none" && (o.w < o.hole + 6.0 * o.t || o.h < o.hole + 6.0 * o.t));
+        let parted = self.parted();
+        if parted && o.w < moneysplit::least(o, self.n) - 1e-6 {
+            return Out { warn: vec![tx.tv("mny.warnSplit", &[("n", self.n.to_string()), ("w", f(moneysplit::least(o, self.n).ceil()))])], ..Out::default() };
+        }
+        let tight = boxed && !parted && (o.w < o.slot[0] + 6.0 * o.t || o.d < o.slot[1] + 8.0 * o.t || o.door != "none" && (o.w < o.hole + 6.0 * o.t || o.h < o.hole + 6.0 * o.t));
         let made = if tight { None } else { self.made(c, tool, &mut warn) };
         let Some(m) = made else {
             return Out { warn: vec![tx.t("mny.warnSmall")], ..Out::default() };
@@ -175,13 +230,44 @@ impl Generator for MoneyBox {
         if o.window != "none" {
             info.push(tx.tv("mny.paneInfo", &[("t", to_fixed(o.pane, 1))]));
         }
-        info.push(tx.t(if boxed { "mny.build.box" } else { "mny.build.layers" }));
+        if parted {
+            let cell = (o.w - (self.n + 1) as f64 * o.t) / self.n as f64;
+            info.push(tx.tv("mny.infoSplit", &[("n", self.n.to_string()), ("w", f(cell.floor()))]));
+        }
+        info.push(tx.t(if parted { "mny.build.split" } else if boxed { "mny.build.box" } else { "mny.build.layers" }));
         Out { layout: Layout::Keep, info, warn, done: tx.tv("sto.done", &[("n", n)]), parts: l.parts }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_box_with_compartments() {
+        let tx = Texts::new("de");
+        for n in 2..=6 {
+            for (mode, tool) in [("laser", None), ("mill", Some(3.0))] {
+                let c = Ctx { tx: &tx, bed: [900.0, 900.0], mode, tool_d: tool };
+                let mut g = MoneyBox::default();
+                g.load(&format!(r#"{{"body":"split","n":{n},"names":"{}","door":"{}"}}"#, if n % 2 == 0 { "A, B, C, D, E, F" } else { "" }, DOORS[n % 3]));
+                g.o.w = moneysplit::least(&g.o, n).ceil() + 8.0;
+                let m = g.made(&c, tool.unwrap_or(0.0), &mut vec![]).unwrap();
+                super::super::build3d::check_kit(&format!("split {n}"), &m.pieces.iter().filter(|p| p.name != "moneyPane").cloned().collect::<Vec<_>>(), g.o.t);
+                let o = g.build(&c);
+                assert!(o.warn.is_empty(), "{n}: {:?}", o.warn);
+                // sechs Wände, dazwischen n − 1, n Scheiben, mit Schrauben n Deckel
+                assert_eq!(o.parts.len(), 6 + n - 1 + n + if g.o.door == "cover" { n } else { 0 });
+                assert!(!m.pieces[m.text.0].marks.is_empty());
+                let mut h = MoneyBox::default();
+                h.load(&g.save());
+                assert_eq!(h.save(), g.save());
+                g.o.w = moneysplit::least(&g.o, n).ceil();
+                assert!(g.made(&c, 0.0, &mut vec![]).is_some(), "{n}");
+                g.o.w -= 3.0;
+                let start: String = tx.t("mny.warnSplit").chars().take_while(|c| *c != '{').collect();
+                assert!(g.build(&c).warn[0].starts_with(&start), "{:?}", g.build(&c).warn);
+            }
+        }
+    }
     use super::*;
     use crate::texts::Texts;
 
@@ -189,7 +275,7 @@ mod tests {
     fn every_money_box_can_be_cut() {
         let tx = Texts::new("de");
         std::thread::scope(|s| {
-            for (i, body) in BODIES.iter().enumerate() {
+            for (i, body) in BODIES.iter().filter(|b| **b != "split").enumerate() {
                 let tx = &tx;
                 s.spawn(move || {
                     for (k, window) in WINDOWS.iter().enumerate() {

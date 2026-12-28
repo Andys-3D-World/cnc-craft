@@ -7,7 +7,8 @@ use crate::motifs::{put, widest};
 use crate::polyclip::{run, Multi, Op};
 use std::f64::consts::PI;
 
-pub const KINDS: [&str; 3] = ["cross", "hold", "stairs"];
+#[cfg(test)]
+const KINDS: [&str; 3] = ["cross", "hold", "stairs"];
 pub const SHAPES: [&str; 3] = ["round", "octagon", "square"];
 /// weitere Umrisse aus contours.rs
 pub const MORE: [&str; 11] = ["hexagon", "heart", "flower", "clover", "star", "sun", "leaf", "cloud", "egg", "apple", "cat"];
@@ -63,7 +64,7 @@ pub fn stand(o: &Opts) -> Result<Stand, String> {
     }
 }
 /// Platte der Breite `s`
-fn outline(shape: &str, s: f64) -> Vec<XY> {
+pub(crate) fn outline(shape: &str, s: f64) -> Vec<XY> {
     let r = s / 2.0;
     match shape {
         "octagon" => {

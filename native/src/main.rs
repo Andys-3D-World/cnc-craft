@@ -659,6 +659,28 @@ mod pinboard;
 mod slatlamp;
 #[path = "../../core/src/bitrack.rs"]
 mod bitrack;
+#[path = "../../core/src/growthtop.rs"]
+mod growthtop;
+#[path = "../../core/src/kidchair.rs"]
+mod kidchair;
+#[path = "../../core/src/cakestand.rs"]
+mod cakestand;
+#[path = "../../core/src/chargedock.rs"]
+mod chargedock;
+#[path = "../../core/src/robinbox.rs"]
+mod robinbox;
+#[path = "../../core/src/lantern.rs"]
+mod lantern;
+#[path = "../../core/src/moneysplit.rs"]
+mod moneysplit;
+#[path = "../../core/src/pendesk.rs"]
+mod pendesk;
+#[path = "../../core/src/plantmore.rs"]
+mod plantmore;
+#[path = "../../core/src/stakemore.rs"]
+mod stakemore;
+#[path = "../../core/src/traybox.rs"]
+mod traybox;
 #[path = "../../core/src/fourcube.rs"]
 mod fourcube;
 #[path = "../../core/src/diceplay.rs"]

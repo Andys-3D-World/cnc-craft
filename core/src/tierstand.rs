@@ -27,6 +27,8 @@ pub struct Opts {
     pub tiles: Vec<Vec<XY>>,
     pub size: f64,
     pub open: bool,
+    /// Löcher für Muffins (Durchmesser) statt der Motive, 0 = ohne
+    pub cup: f64,
     pub play: f64,
     pub tool: f64,
 }
@@ -41,8 +43,43 @@ pub struct Tier {
     pub motifs: usize,
 }
 
+/// Motive im Kreis mit dem Kopf nach außen; innen bis `keep` bleibt der Boden ganz. `inner` = Kreis, der in den Umriss passt.
+/// Liefert Durchbrüche, Gravuren und die Anzahl
+pub(crate) fn rim(o: &Opts, inner: f64, keep: f64) -> (Vec<Multi>, Multi, usize) {
+    let (mut cuts, mut marks) = (vec![], vec![]);
+    let edge = (1.5 * o.t).max(6.0);
+    let r = inner - edge - o.size / 2.0;
+    if o.tiles.is_empty() || r - o.size / 2.0 < keep {
+        return (cuts, marks, 0);
+    }
+    let k = o.tiles.len();
+    let m = ((2.0 * PI * r / (o.size * 1.45)) as usize / k * k).max(k);
+    for j in 0..m {
+        let w = PI / 2.0 + 2.0 * PI * j as f64 / m as f64;
+        let q = put(&o.tiles[j % k], [r * w.cos(), r * w.sin()], o.size, w - PI / 2.0);
+        if o.open {
+            cuts.push(area_of(if o.tool > 0.0 { soften(&q, o.tool / 2.0, 0.0) } else { q }));
+        } else {
+            marks.extend(area_of(q));
+        }
+    }
+    (cuts, marks, m)
+}
+/// Holz am Rand und zwischen den Löchern für Muffins
+fn wood(t: f64) -> f64 {
+    (2.5 * t).max(10.0)
+}
+/// Löcher für Muffins im Kreis
+fn cups(o: &Opts, inner: f64, keep: f64) -> Vec<Multi> {
+    let r = inner - wood(o.t) - o.cup / 2.0;
+    if r - o.cup / 2.0 < keep - 1e-9 {
+        return vec![];
+    }
+    let m = (PI / ((o.cup + wood(o.t)) / (2.0 * r)).min(1.0).asin() + 1e-9) as usize;
+    (0..m).map(|j| PI / 2.0 + 2.0 * PI * j as f64 / m as f64).map(|w| area_of(circle([r * w.cos(), r * w.sin()], o.cup / 2.0))).collect()
+}
 /// Umriss (Breite `s`) und der Kreis, der ganz hineinpasst
-fn outline(shape: &str, s: f64) -> (Vec<XY>, f64) {
+pub(crate) fn outline(shape: &str, s: f64) -> (Vec<XY>, f64) {
     let r = s / 2.0;
     // Wellen: außen auf dem Kreis, innen `a` tiefer
     let wave = |k: usize, a: f64| -> (Vec<XY>, f64) {
@@ -144,28 +181,24 @@ pub fn tier(o: &Opts) -> Result<Tier, String> {
         let h = hole[i] / 2.0 + p;
         let cross = union(area_of(slot(-h, -s, h, s, tool, [true; 4])), &[area_of(slot(-s, 0.1, s, h, tool, [false, false, true, true])), area_of(slot(-s, -h, s, -0.1, tool, [true, true, false, false]))])?;
         let mut cuts = vec![cross];
-        let mut marks: Multi = vec![];
-        // Motive im Kreis, mit dem Kopf nach außen; innen bleibt der Boden um das Kreuz herum ganz
-        let edge = (1.5 * t).max(6.0);
-        let r = inner - edge - o.size / 2.0;
+        // innen bleibt der Boden um das Kreuz herum ganz
         let keep = if i + 1 < n || n == 1 { hole[i] / 2.0 + ledge + 4.0 } else { grip / 2.0 + ledge };
-        if !o.tiles.is_empty() && r - o.size / 2.0 >= keep {
-            let k = o.tiles.len();
-            let m = ((2.0 * PI * r / (o.size * 1.45)) as usize / k * k).max(k);
-            for j in 0..m {
-                let w = PI / 2.0 + 2.0 * PI * j as f64 / m as f64;
-                let q = put(&o.tiles[j % k], [r * w.cos(), r * w.sin()], o.size, w - PI / 2.0);
-                if o.open {
-                    cuts.push(area_of(if tool > 0.0 { soften(&q, tool / 2.0, 0.0) } else { q }));
-                } else {
-                    marks.extend(area_of(q));
-                }
-            }
-            out.motifs += m;
+        let mut marks: Multi = vec![];
+        if o.cup > 0.0 {
+            let c = cups(o, inner, keep);
+            out.motifs += c.len();
+            cuts.extend(c);
+        } else {
+            let (c, m, k) = rim(o, inner, keep);
+            cuts.extend(c);
+            marks = m;
+            out.motifs += k;
         }
         // bei Formen wie dem Herz ist neben dem größten Kreis weniger Platz: dann muss der Boden breiter sein
         let more = if SHAPES.contains(&o.shape.as_str()) { 1.0 } else { size[i] / (2.0 * inner) };
-        out.plates.push([size[i], (2.0 * (hole[i] / 2.0 + ledge) + 20.0) * more]);
+        let least = 2.0 * (hole[i] / 2.0 + ledge) + 20.0;
+        let least = if o.cup > 0.0 { least.max(2.0 * (keep + o.cup + wood(t))) } else { least };
+        out.plates.push([size[i], least * more]);
         let mut q = Piece::new("tierPlate", plate(area_of(ring), &cuts)?, vec![Place::flat([0.0, 0.0, z[i]])]);
         q.marks = marks;
         out.pieces.push(q);
@@ -180,7 +213,7 @@ mod tests {
     use crate::kit::clash;
 
     fn defaults() -> Opts {
-        Opts { shape: "round".into(), n: 3, low: 280.0, high: 180.0, gap: 110.0, t: 4.0, top: "ring".into(), tiles: vec![circle([0.0, 0.0], 0.5)], size: 14.0, open: true, play: 0.15, tool: 0.0 }
+        Opts { shape: "round".into(), n: 3, low: 280.0, high: 180.0, gap: 110.0, t: 4.0, top: "ring".into(), tiles: vec![circle([0.0, 0.0], 0.5)], size: 14.0, open: true, cup: 0.0, play: 0.15, tool: 0.0 }
     }
     #[test]
     fn every_stand_goes_together() {
@@ -245,5 +278,30 @@ mod tests {
                 }
             }
         }
+    }
+    /// Muffins: von Hand gerechnet für 320, 270 und 220 mm mit 55er Löchern und 4 mm Holz:
+    /// Mitte der Löcher bei 122,5, 97,5 und 72,5 mm, Abstand 65 mm → 11, 9 und 6 Stück
+    #[test]
+    fn cups_have_wood_around_them() {
+        let o = Opts { low: 320.0, high: 220.0, gap: 90.0, cup: 55.0, ..defaults() };
+        let m = tier(&o).unwrap();
+        assert_eq!(m.pieces[2..].iter().map(|p| p.area[0].len() - 2).collect::<Vec<_>>(), [11, 9, 6]);
+        assert_eq!(m.motifs, 26);
+        assert!(m.plates.iter().all(|q| q[0] >= q[1]), "{:?}", m.plates);
+        for shape in SHAPES.iter().chain(&MORE) {
+            for (t, tool, cup) in [(4.0, 0.0, 55.0), (9.0, 6.0, 50.0), (3.0, 0.0, 30.0)] {
+                let o = Opts { shape: shape.to_string(), low: 520.0, high: 420.0, gap: 90.0, cup, t, tool, ..defaults() };
+                let m = tier(&o).unwrap();
+                assert_eq!(clash(&m.pieces, t, 0.03), None, "{shape} {t}");
+                for (i, p) in m.pieces.iter().enumerate().skip(2) {
+                    assert_eq!(p.area.len(), 1, "{shape} {t}");
+                    let th = thinnest(&p.area).unwrap_or((99.0, [0.0; 2]));
+                    assert!(m.plates[i - 2][0] < m.plates[i - 2][1] || th.0 > 3.4, "{shape} {t} {i}: {th:?}");
+                }
+            }
+        }
+        // zu klein: das wird je Boden gemeldet
+        let m = tier(&Opts { high: 150.0, ..o }).unwrap();
+        assert!(m.plates[2][0] < m.plates[2][1]);
     }
 }

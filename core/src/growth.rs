@@ -6,7 +6,8 @@ use crate::kit::{Piece, Place};
 use crate::nameconnect::ScoreLine;
 use std::f64::consts::PI;
 
-pub const TOPS: [&str; 3] = ["round", "house", "straight"];
+/// die ersten drei gerade hier, die anderen aus growthtop.rs
+pub const TOPS: [&str; 7] = ["round", "house", "straight", "pencil", "rocket", "castle", "cat"];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Opts {
@@ -97,7 +98,8 @@ pub fn growth(o: &Opts) -> Result<Growth, String> {
     let scale = (to - from) * 10.0;
     // oben: Platz über der höchsten Zahl und für den Namen
     let head = 0.16 * w + 12.0;
-    let crown = match o.top.as_str() { "round" => 0.5 * w, "house" => 0.45 * w, _ => 0.0 };
+    let more = crate::growthtop::crown(&o.top, w, o.tool);
+    let crown = match (o.top.as_str(), &more) { ("round", _) => 0.5 * w, ("house", _) => 0.45 * w, (_, Some(c)) => c.high, _ => 0.0 };
     let field = 0.42 * w;
     let body = scale + head + field;
     let high = body + crown;
@@ -116,9 +118,10 @@ pub fn growth(o: &Opts) -> Result<Growth, String> {
             ring.extend(e);
         } else {
             ring.push([w, body]);
-            match o.top.as_str() {
-                "round" => ring.extend((1..48).map(|k| PI * k as f64 / 48.0).map(|a| [w / 2.0 + w / 2.0 * a.cos(), body + w / 2.0 * a.sin()])),
-                "house" => ring.push([w / 2.0, body + crown]),
+            match (o.top.as_str(), &more) {
+                ("round", _) => ring.extend((1..48).map(|k| PI * k as f64 / 48.0).map(|a| [w / 2.0 + w / 2.0 * a.cos(), body + w / 2.0 * a.sin()])),
+                ("house", _) => ring.push([w / 2.0, body + crown]),
+                (_, Some(c)) => ring.extend(c.ring.iter().map(|q| [q[0], q[1] + body])),
                 _ => {}
             }
             ring.push([0.0, body]);
@@ -156,6 +159,7 @@ pub fn growth(o: &Opts) -> Result<Growth, String> {
             }
         }
         if i + 1 == n {
+            p.lines.extend(more.iter().flat_map(|c| &c.lines).map(|l| ScoreLine { pts: l.iter().map(|q| [q[0], q[1] + body - y0]).collect(), closed: false }));
             let y = scale + head - y0;
             // unter Rundung und Dach, oben mit etwas Rand
             out.name = Some(Spot { piece: i, at: [0.1 * w, y, 0.9 * w, y + field - 0.08 * w], cm: 0.0 });
