@@ -445,7 +445,8 @@ mod tests {
             .map(String::from)
             .to_vec();
         keys.extend(OCCASIONS.iter().map(|k| format!("ds.occ.{k}")));
-        keys.extend(FRAMES.iter().map(|k| format!("ds.frame.{k}")));
+        // die ersten zehn haben eigene Namen, die anderen heißen wie überall
+        keys.extend(FRAMES.iter().enumerate().map(|(i, k)| format!("{}.{k}", if i < 10 { "ds.frame" } else { "form" })));
         keys.extend(FIGURES.iter().map(|k| format!("ds.fig.{k}")));
         keys.extend(DECOS.iter().map(|k| format!("ds.deco.{k}")));
         keys.extend(DETAILS.iter().map(|k| format!("ds.det.{k}")));

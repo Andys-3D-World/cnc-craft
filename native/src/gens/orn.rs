@@ -10,7 +10,7 @@ use super::{check, num, pick, random_seed, take_bool, take_text, Ctx, Generator,
 use crate::fontlib::{self, Fail};
 use crate::jsmath::{js_num, js_round, to_fixed};
 use crate::nameconnect::{bounds, union};
-use crate::ornament::{ornament, OrnamentOptions, OrnamentText};
+use crate::ornament::{ornament, FORM_SHAPES, OrnamentOptions, OrnamentText};
 use crate::polyclip::{self, Multi, Op};
 use crate::texts::Texts;
 use crate::themes::{self, Key};
@@ -74,6 +74,10 @@ pub fn defaults() -> Opts {
     }
 }
 
+/// Name einer Form in den Texten
+pub fn shape_key(k: &str) -> String {
+    format!("{}{k}", if FORM_SHAPES.contains(&k) { "form." } else { "orn.shape." })
+}
 /// Listen eines Themas wie applyTheme() im Fenster
 fn shapes_of(th: &str) -> Vec<&'static str> {
     let mut l = themes::list(th, Key::Shapes);
@@ -577,7 +581,7 @@ mod tests {
         keys.extend(HANGERS.iter().map(|k| format!("orn.hang.{k}")));
         for th in themes::THEMES {
             keys.push(format!("deco.theme.{th}"));
-            keys.extend(shapes_of(th).iter().map(|s| format!("orn.shape.{s}")));
+            keys.extend(shapes_of(th).iter().map(|s| shape_key(s)));
             keys.extend(with_none(th, Key::Toppers).iter().map(|s| format!("orn.topper.{s}")));
             keys.extend(with_none(th, Key::Decos).iter().map(|s| format!("orn.deco.{s}")));
             keys.extend(with_none(th, Key::Scenes).iter().map(|s| format!("orn.scene.{s}")));

@@ -700,7 +700,7 @@ mod tests {
 
     #[test]
     fn every_theme_shape_and_layer_count_builds() {
-        for shape in ["ball", "bell", "heart", "tree", "star", "arch", "egg", "pumpkin", "ghost", "flower", "sun", "leaf", "acorn"] {
+        for shape in ["ball", "bell", "heart", "tree", "star", "arch", "egg", "pumpkin", "ghost", "flower", "sun", "leaf", "acorn", "clover", "drop", "cloud", "apple", "shield", "cat", "bear"] {
             for n in [2.0, 3.0, 5.0] {
                 for hanger in ["hole", "ring"] {
                     let o = LayerOrnOptions { shape: shape.into(), layers: n, hanger: hanger.into(), ..Default::default() };

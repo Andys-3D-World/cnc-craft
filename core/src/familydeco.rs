@@ -292,6 +292,51 @@ fn name_tree(o: &FamilyOptions, family: &OrnamentText, names: &[&OrnamentText]) 
     Ok(result(&[Part { cut, engrave: union(&engrave)?, lines }], &[], b.x1 - b.x0, b.y1 - b.y0))
 }
 
+/// Haus oder Herz mit allen Namen: oben der Familienname, darunter die Namen. Im Herz stehen die kurzen Namen unten, dort wird es schmal
+fn name_shape(o: &FamilyOptions, family: &OrnamentText, names: &[&OrnamentText]) -> Result<Value, String> {
+    let (s, house) = (o.size, o.layout == "house");
+    let r = crate::contours::contour(&o.layout, s).ok_or("shape")?;
+    let b = crate::motifs::bounds(&r);
+    let ring: Vec<XY> = r.iter().map(|q| [q[0], q[1] - b[1]]).collect();
+    let body = poly(&ring);
+    let (edge, hr) = (mx(2.0, s * 0.03), mx(0.5, o.hole_d / 2.0));
+    let hole_y = crate::contours::top(&ring) - hole_margin(hr) - hr - 1.0 - s * if house { 0.02 } else { 0.008 };
+    let cut = diff(body.clone(), &disk(0.0, hole_y, hr))?;
+    let (mut y_hi, mut y_lo) = (hole_y - hr - edge, edge + s * 0.02);
+    while y_hi > y_lo && half_width(&body, y_hi) < s * if house { 0.27 } else { 0.2 } {
+        y_hi -= 1.0;
+    }
+    while y_hi > y_lo && half_width(&body, y_lo) < s * 0.13 {
+        y_lo += 1.0;
+    }
+    let unit = (y_hi - y_lo) / (names.len() as f64 + 1.6);
+    if unit < 5.0 {
+        return Ok(fail("fam.err.tooSmall"));
+    }
+    let mut order = names.to_vec();
+    if !house {
+        let width = |x: &OrnamentText| {
+            let b = if !x.area.is_empty() { bounds(&x.area) } else { bounds(&vec![vec![x.lines.iter().flat_map(|l| l.pts.iter().copied()).collect()]]) };
+            b.x1 - b.x0
+        };
+        order.sort_by(|a, b| width(b).total_cmp(&width(a)));
+    }
+    let (mut engrave, mut lines, mut y) = (vec![], vec![], y_hi);
+    for (row, text) in std::iter::once(family).chain(order).enumerate() {
+        let h = unit * if row == 0 { 1.6 } else { 1.0 };
+        let half = [0.05, 0.5, 0.95].iter().fold(f64::INFINITY, |a, f| mn(a, half_width(&body, y - h * f))) - edge - if house { s * 0.03 } else { 0.0 };
+        if half < 7.0 {
+            return Ok(fail("fam.err.tooSmall"));
+        }
+        let (e, l) = text_into(text, bx(-half, y - h * 0.9, half, y - h * 0.1), &o.inner);
+        engrave.push(e);
+        lines.extend(l);
+        y -= h;
+    }
+    let b = bounds(&cut);
+    Ok(result(&[Part { cut, engrave: union(&engrave)?, lines }], &[], b.x1 - b.x0, b.y1 - b.y0))
+}
+
 pub fn family_deco(o: &FamilyOptions, family: &OrnamentText, names: &[OrnamentText]) -> Result<Value, String> {
     let list: Vec<&OrnamentText> = names.iter().filter(|x| !x.area.is_empty() || !x.lines.is_empty()).take(MAX_FAMILY_NAMES).collect();
     if list.is_empty() {
@@ -300,11 +345,13 @@ pub fn family_deco(o: &FamilyOptions, family: &OrnamentText, names: &[OrnamentTe
     if !(o.size >= 20.0) || o.size > 2000.0 || !(o.hole_d > 0.0) {
         return Ok(fail("fam.err.tooSmall"));
     }
-    if o.layout == "tree" && o.size < 60.0 {
+    if ["tree", "house", "heart"].contains(&o.layout.as_str()) && o.size < 60.0 {
         return Ok(fail("fam.err.tooSmall"));
     }
     if o.layout == "tree" {
         name_tree(o, family, &list)
+    } else if ["house", "heart"].contains(&o.layout.as_str()) {
+        name_shape(o, family, &list)
     } else {
         with_bar(o, family, &list)
     }
@@ -372,6 +419,28 @@ pub fn check(job: &Job, want: &Value) -> Value {
 mod tests {
     use super::*;
     use std::io::Read;
+
+    /// Haus und Herz: ein Stück, Loch mit genug Holz darum, alle Namen auf dem Holz und untereinander
+    #[test]
+    fn house_and_heart_hold_all_names() {
+        let word = |w: f64| OrnamentText { area: round_rect(0.0, 0.0, w, 10.0, 0.5), lines: vec![] };
+        for layout in ["house", "heart"] {
+            for (n, size) in [(1, 100.0), (4, 150.0), (8, 220.0), (12, 320.0)] {
+                let o = FamilyOptions { layout: layout.into(), motif: "ball".into(), bar: "plain".into(), size, hole_d: 4.0, inner: "engrave".into() };
+                let names: Vec<OrnamentText> = (0..n).map(|i| word(20.0 + 7.0 * (i % 5) as f64)).collect();
+                let v = family_deco(&o, &word(55.0), &names).unwrap();
+                assert_eq!(v["error"], "", "{layout} {n}");
+                let p = &v["parts"][0];
+                let (cut, eng) = (multi_of(&p["cut"]).unwrap(), multi_of(&p["engrave"]).unwrap());
+                assert_eq!((cut.len(), cut[0].len(), eng.len()), (1, 2, n + 1), "{layout} {n}");
+                assert!(crate::flatkit::thinnest(&cut).unwrap().0 > 2.0, "{layout} {n}: {:?}", crate::flatkit::thinnest(&cut));
+                assert!(eng.iter().flatten().flatten().all(|q| in_region(&cut, q[0], q[1])), "{layout} {n}");
+                assert!((v["w"].as_f64().unwrap().max(v["h"].as_f64().unwrap()) - size).abs() < 0.5);
+            }
+            let o = FamilyOptions { layout: layout.into(), motif: "ball".into(), bar: "plain".into(), size: 80.0, hole_d: 4.0, inner: "engrave".into() };
+            assert_eq!(family_deco(&o, &word(55.0), &vec![word(20.0); 12]).unwrap()["error"], "fam.err.tooSmall");
+        }
+    }
 
     #[test]
     fn same_family_decorations_as_typescript() {

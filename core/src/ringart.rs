@@ -7,6 +7,8 @@ use crate::polyoffset::{offset_polygon, polygon_area};
 use std::f64::consts::PI;
 
 pub const SHAPES: [&str; 4] = ["polygon", "flower", "star", "square"];
+/// weitere Umrisse aus contours.rs
+pub const MORE: [&str; 6] = ["heart", "clover", "egg", "drop", "leaf", "shield"];
 pub const HEIGHTS: [&str; 3] = ["in", "out", "wave"];
 /// so breit soll ein Ring auf jeder Leiste mindestens liegen
 pub const MIN_SEAT: f64 = 2.0;
@@ -54,6 +56,9 @@ pub struct Art {
 }
 
 fn outline(o: &Opts) -> Vec<XY> {
+    if let Some(r) = MORE.contains(&o.shape.as_str()).then(|| crate::contours::contour(&o.shape, o.size)).flatten() {
+        return soften(&r, 0.0, o.tool / 2.0 + 0.1);
+    }
     let r = o.size / 2.0;
     let n = if o.shape == "square" { 4 } else { o.corners.clamp(3, 24) };
     let at = |a: f64, r: f64| [r * a.cos(), r * a.sin()];
@@ -300,6 +305,37 @@ mod tests {
         assert!(a.rings.iter().all(|r| r.seat > MIN_SEAT), "{:?}", a.rings.iter().map(|r| r.seat).collect::<Vec<_>>());
         // Höhen: 12, 18 … 54; Sechseck mit Spitze oben: Höhe 280 minus Rundung
         assert_eq!((a.rings[0].z, a.rings[7].z), (12.0, 54.0));
+    }
+
+    /// Herz und Co. werden innen schmaler: dort ist früher Schluss, aber jeder Ring liegt auf
+    #[test]
+    fn the_other_outlines_are_carried_too() {
+        for shape in MORE {
+            for heights in HEIGHTS {
+                for (twist, tool) in [(0.0, 0.0), (6.0, 0.0), (-9.0, 3.0)] {
+                    let o = Opts { shape: shape.into(), heights: heights.into(), twist, tool, ..defaults() };
+                    let a = art(&o).unwrap();
+                    assert!(a.rings.len() >= 4, "{shape}: {}", a.rings.len());
+                    for p in a.rings.windows(2) {
+                        let hit = run(Op::Intersection, &[p[0].area.clone(), p[1].area.clone()]).unwrap();
+                        assert!(wood(&hit) < 1e-6, "{shape}");
+                    }
+                    for (bar, turn) in a.bars.iter().zip(a.bar_turn) {
+                        assert_eq!(bar.len(), 1, "{shape} {heights} {twist}");
+                        let b = span(bar);
+                        for r in &a.rings {
+                            let m = turned(&r.area, r.turn);
+                            for k in 1..((b[2] - b[0]) / 0.7) as usize {
+                                let x = b[0] + 0.7 * k as f64;
+                                if inside(&m, x * turn.cos(), x * turn.sin()) {
+                                    assert!(!inside(bar, x, r.z + 0.1), "{shape} {heights} {twist}: {x}");
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]

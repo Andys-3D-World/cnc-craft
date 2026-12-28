@@ -7,6 +7,8 @@ use crate::polyclip::Multi;
 use std::f64::consts::PI;
 
 pub const PATTERNS: [&str; 7] = ["spiral", "arcs", "check", "cone", "swirl", "star", "dots"];
+/// Scheiben, deren Schwerpunkt in der Mitte liegt („round“ = rund, dazu Umrisse aus contours.rs)
+pub const FORMS: [&str; 6] = ["round", "flower", "star", "sun", "hexagon", "octagon"];
 pub const STEMS: [&str; 2] = ["rod", "cross"];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -17,6 +19,7 @@ pub struct Opts {
     pub d: f64,
     /// Rand in Wellen statt rund
     pub wave: bool,
+    pub form: String,
     pub stem: String,
     /// Ø des Rundstabs
     pub rod: f64,
@@ -100,13 +103,25 @@ pub fn pattern(id: &str, r0: f64, r1: f64) -> Result<Multi, String> {
     })
 }
 
+/// kleinster Abstand vom Rand zur Mitte
+fn near(r: &[XY]) -> f64 {
+    (0..r.len()).map(|i| {
+        let (a, b) = (r[i], r[(i + 1) % r.len()]);
+        let e = [b[0] - a[0], b[1] - a[1]];
+        let k = (-(a[0] * e[0] + a[1] * e[1]) / (e[0] * e[0] + e[1] * e[1]).max(1e-12)).clamp(0.0, 1.0);
+        (a[0] + k * e[0]).hypot(a[1] + k * e[1])
+    }).fold(f64::MAX, f64::min)
+}
 pub fn tops(o: &Opts) -> Result<Tops, String> {
     let (t, d, p) = (o.t, o.d, o.play);
     let rod = o.stem != "cross";
     // --- Stiel: so breit ist die Mitte, in der kein Muster steht
     let neck = t + 2.0 * (0.8 * t).max(2.6);
     let hub = if rod { o.rod / 2.0 + (1.1 * t).max(4.5) } else { neck / 2.0 };
-    let (r0, r1) = (hub + if rod { 1.5 } else { 3.0 }, d / 2.0 - if o.wave { 0.075 * d } else { (0.045 * d).max(2.0) });
+    // Blume, Stern und Co.: das Muster bleibt in dem Kreis, der in die Form passt
+    let form = (o.form != "round").then(|| crate::contours::contour(&o.form, d)).flatten().map(|r| crate::flatkit::soften(&r, 0.0, o.tool / 2.0));
+    let round = form.as_ref().map_or(d / 2.0, |r| near(r));
+    let (r0, r1) = (hub + if rod { 1.5 } else { 3.0 }, round - if o.wave && form.is_none() { 0.075 * d } else { (0.045 * d).max(2.0) });
     if r1 - r0 < 8.0 || !(t > 0.0) {
         return Err("small".into());
     }
@@ -115,7 +130,9 @@ pub fn tops(o: &Opts) -> Result<Tops, String> {
     let mut out = Tops { low, ..Default::default() };
     let n = o.n.max(1);
     let x = |i: usize| (i as f64 - (n - 1) as f64 / 2.0) * (d + 10.0);
-    let body = if o.wave {
+    let body = if let Some(r) = form {
+        area_of(r)
+    } else if o.wave {
         let k = steps(d / 2.0).max(180);
         area_of((0..k).map(|i| 2.0 * PI * i as f64 / k as f64).map(|a| { let r = d / 2.0 * (0.95 + 0.05 * (12.0 * a).cos()); [r * a.cos(), r * a.sin()] }).collect())
     } else {
@@ -170,7 +187,7 @@ pub fn tops(o: &Opts) -> Result<Tops, String> {
 }
 
 pub fn preset() -> Opts {
-    Opts { pattern: "spiral".into(), n: 3, d: 64.0, wave: false, stem: "rod".into(), rod: 6.0, t: 4.0, play: 0.15, tool: 0.0 }
+    Opts { pattern: "spiral".into(), n: 3, d: 64.0, wave: false, form: "round".into(), stem: "rod".into(), rod: 6.0, t: 4.0, play: 0.15, tool: 0.0 }
 }
 
 #[cfg(test)]
@@ -217,6 +234,27 @@ mod tests {
         }
         assert!(tops(&Opts { d: 30.0, ..preset() }).is_err());
         assert!(tops(&Opts { pattern: "none".into(), ..preset() }).unwrap().pieces.iter().all(|p| p.marks.is_empty()));
+    }
+    /// Blume, Stern und Co. sind rundum gleich gebaut: ihr Schwerpunkt liegt in der Mitte des Stiels
+    #[test]
+    fn every_form_is_balanced() {
+        for form in &FORMS[1..] {
+            for (stem, d, t, tool) in [("rod", 70.0, 4.0, 0.0), ("rod", 100.0, 6.0, 3.0), ("cross", 90.0, 4.0, 2.0)] {
+                let o = Opts { form: form.to_string(), d, t, tool, stem: stem.into(), n: 7, ..preset() };
+                let s = tops(&o).unwrap_or_else(|e| panic!("{form} {stem} {d}: {e}"));
+                assert_eq!(clash(&s.pieces, t, 0.03), None, "{form} {stem}");
+                for q in &s.pieces[..7] {
+                    let (m, w) = (moment(&q.area), material(&q.area));
+                    assert!(m[0].hypot(m[1]) / w < 0.002 * d, "{form} {stem} {d}: {:?}", [m[0] / w, m[1] / w]);
+                    assert!(thinnest(&q.area).map_or(9.0, |t| t.0) > 1.6, "{form} {stem} {d}");
+                    // das Muster hält Abstand vom Rand
+                    let r = near(&q.area[0][0]);
+                    assert!(!q.marks.is_empty() && q.marks.iter().flatten().flatten().all(|v| v[0].hypot(v[1]) < r - 1.9), "{form} {stem} {d}");
+                }
+            }
+        }
+        // zu klein für ein Muster
+        assert!(tops(&Opts { form: "star".into(), d: 40.0, ..preset() }).is_err());
     }
     /// von Hand: die Scheibe liegt bei 0,24 · 64 = 15,36; darüber Ring und Griff: 15,36 + 8 + 26 = 49,36
     #[test]

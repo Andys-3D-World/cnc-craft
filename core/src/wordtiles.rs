@@ -210,9 +210,42 @@ pub struct Job {
     pub seed: f64,
 }
 
+/// weitere Umrisse aus contours.rs, unten breit genug für die Schrift
+pub const MORE: [&str; 6] = ["house", "hexagon", "octagon", "egg", "bear", "cat"];
+/// Umriss, dessen größeres Maß `d` ist, und sein Rand innen; die Mitte des Rechtecks darum ist (0, 0)
+fn own_frame(o: &WordTileOptions, d: f64, fw: f64) -> Option<[Vec<XY>; 2]> {
+    if !MORE.contains(&o.shape.as_str()) {
+        return None;
+    }
+    let r = crate::contours::contour(&o.shape, d)?;
+    let b = crate::motifs::bounds(&r);
+    let outer: Vec<XY> = r.iter().map(|q| [q[0] - (b[0] + b[2]) / 2.0, q[1] - (b[1] + b[3]) / 2.0]).collect();
+    let area = |r: &Vec<XY>| crate::polyoffset::polygon_area(r).abs();
+    let inner = crate::polyoffset::offset_polygon(&outer, -fw, 0.02).into_iter().max_by(|a, b| area(a).total_cmp(&area(b)))?;
+    Some([outer, inner])
+}
+/// so weit ist es auf der Höhe `y` von der Mitte bis zum näheren Rand
+fn free_at(ring: &[XY], y: f64) -> f64 {
+    let mut m = [f64::MAX; 2];
+    for (i, a) in ring.iter().enumerate() {
+        let b = ring[(i + 1) % ring.len()];
+        if (a[1] > y) != (b[1] > y) {
+            let x = a[0] + (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]);
+            let k = usize::from(x > 0.0);
+            m[k] = m[k].min(x.abs());
+        }
+    }
+    if m[0].max(m[1]) == f64::MAX { 0.0 } else { m[0].min(m[1]) }
+}
+
 fn room_aspect(o: &WordTileOptions) -> f64 {
     let r = mx(30.0, o.d) / 2.0;
     let fw = mx(1.5, mn(o.frame, r / 4.0));
+    if let Some([_, inner]) = own_frame(o, 2.0 * r, fw) {
+        let b = crate::motifs::bounds(&inner);
+        let low = b[1] + (b[3] - b[1]) * mx(0.12, mn(0.45, o.footer / 100.0)) * 1.12;
+        return mx(0.5, mn(3.0, 2.0 * free_at(&inner, (low + b[3]) / 2.0) / mx(1.0, b[3] - low)));
+    }
     let ri = r - fw;
     let h_f = 2.0 * ri * mx(0.12, mn(0.45, o.footer / 100.0));
     let y_min = -ri + h_f * 1.12;
@@ -246,16 +279,19 @@ fn ornament_of(o: &WordTileOptions, lay: &Layout) -> Result<Value, String> {
     let r = d / 2.0;
     let fw = mx(1.5, mn(o.frame, d / 8.0));
     let rect = o.shape == "rect";
-    let outer = if rect { round_rect(-r, -r, r, r, d * 0.08) } else { poly(&circle(0.0, 0.0, r, 120)) };
-    let inner = if rect { round_rect(-r + fw, -r + fw, r - fw, r - fw, mx(0.5, d * 0.08 - fw)) } else { poly(&circle(0.0, 0.0, r - fw, 120)) };
+    let own = own_frame(o, d, fw);
+    let outer = if let Some([r, _]) = &own { poly(r) } else if rect { round_rect(-r, -r, r, r, d * 0.08) } else { poly(&circle(0.0, 0.0, r, 120)) };
+    let inner = if let Some([_, r]) = &own { poly(r) } else if rect { round_rect(-r + fw, -r + fw, r - fw, r - fw, mx(0.5, d * 0.08 - fw)) } else { poly(&circle(0.0, 0.0, r - fw, 120)) };
     let ri = r - fw;
+    // Unterkante und Höhe des freien Felds
+    let (low, tall) = own.as_ref().map(|q| crate::motifs::bounds(&q[1])).map_or((-ri, 2.0 * ri), |b| (b[1], b[3] - b[1]));
     let hole_r = mx(0.75, o.hole_d / 2.0);
     let r_out = hole_r + mx(1.8, hole_r * 0.9);
-    let ear = [0.0, r + r_out * 0.35];
+    let ear = [0.0, own.as_ref().map_or(r, |q| crate::contours::top(&q[0])) + r_out * 0.35];
     let ear_a = poly(&circle(ear[0], ear[1], r_out, 48));
     let hole = poly(&circle(ear[0], ear[1], hole_r, 32));
-    let h_f = (2.0 * ri) * mx(0.12, mn(0.45, o.footer / 100.0));
-    let y_f = -ri + h_f;
+    let h_f = tall * mx(0.12, mn(0.45, o.footer / 100.0));
+    let y_f = low + h_f;
     let amp = h_f * 0.12;
     let mut wave: Vec<XY> = Vec::new();
     for i in 0..=48 {
@@ -269,8 +305,8 @@ fn ornament_of(o: &WordTileOptions, lay: &Layout) -> Result<Value, String> {
     let back = diff(union(&[outer.clone(), ear_a.clone()])?, &hole)?;
     let front = diff(union(&[ring, footer, ear_a])?, &hole)?;
     let ty1 = y_f - amp - h_f * 0.08;
-    let ty0 = -ri + h_f * 0.14;
-    let half = |y: f64| if rect { ri } else { mx(0.0, ri * ri - y * y).sqrt() };
+    let ty0 = low + h_f * 0.14;
+    let half = |y: f64| if let Some(q) = &own { free_at(&q[1], y) } else if rect { ri } else { mx(0.0, ri * ri - y * y).sqrt() };
     let tw = mx(1.0, mn(half(ty0), half(ty1)) * 0.9);
     let text_box = json!({ "x0": -tw, "y0": ty0, "x1": tw, "y1": mx(ty0 + 1.0, ty1) });
     let mut tiles: Vec<Value> = Vec::new();
@@ -282,7 +318,7 @@ fn ornament_of(o: &WordTileOptions, lay: &Layout) -> Result<Value, String> {
         let free = grow(&diff(poly(&[[-r - 5.0, -r - 5.0], [r + 5.0, -r - 5.0], [r + 5.0, r + 5.0], [-r - 5.0, r + 5.0]]), &inner)?, m, true);
         let room = diff(inner.clone(), &free)?;
         let y_top = bounds(&room).y1;
-        let ok = |s: f64, yc: f64| {
+        let ok = |s: f64, xc: f64, yc: f64| {
             let step = s * (1.0 + TILE_GAP);
             let w = cols * step - s * TILE_GAP;
             let h = rows * step - s * TILE_GAP;
@@ -290,7 +326,7 @@ fn ornament_of(o: &WordTileOptions, lay: &Layout) -> Result<Value, String> {
                 return false;
             }
             for &(gx, gy) in &lay.cells.order {
-                let x = -w / 2.0 + (gx as f64 - lx0) * step;
+                let x = xc - w / 2.0 + (gx as f64 - lx0) * step;
                 let y = yc + h / 2.0 - (gy as f64 - ly0) * step;
                 for [px, py] in [[x, y], [x + s, y], [x, y - s], [x + s, y - s]] {
                     if !in_region(&room, px, py) {
@@ -300,13 +336,15 @@ fn ornament_of(o: &WordTileOptions, lay: &Layout) -> Result<Value, String> {
             }
             true
         };
-        let (mut best_s, mut best_y) = (0.0, (y_min + y_top) / 2.0);
-        for k in 0..=10 {
+        let (mut best_s, mut best_x, mut best_y) = (0.0, 0.0, (y_min + y_top) / 2.0);
+        // rund und eckig bleiben in der Mitte, unter einem Dach darf die Anordnung auch zur Seite rücken
+        let aside: &[f64] = if own.is_some() { &[0.0, -0.05, 0.05, -0.1, 0.1, -0.15, 0.15, -0.2, 0.2] } else { &[0.0] };
+        for (k, xc) in aside.iter().flat_map(|q| (0..=10).map(move |k| (k, q * d))) {
             let yc = y_min + ((y_top - y_min) * k as f64) / 10.0;
             let (mut lo, mut hi) = (0.0, d);
             for _ in 0..30 {
                 let mid = (lo + hi) / 2.0;
-                if ok(mid, yc) {
+                if ok(mid, xc, yc) {
                     lo = mid;
                 } else {
                     hi = mid;
@@ -314,7 +352,7 @@ fn ornament_of(o: &WordTileOptions, lay: &Layout) -> Result<Value, String> {
             }
             if lo > best_s + 1e-6 {
                 best_s = lo;
-                best_y = yc;
+                (best_x, best_y) = (xc, yc);
             }
         }
         let s = best_s * 0.995;
@@ -323,7 +361,7 @@ fn ornament_of(o: &WordTileOptions, lay: &Layout) -> Result<Value, String> {
         let h = rows * step - s * TILE_GAP;
         for &(gx, gy) in &lay.cells.order {
             let ch = lay.cells.ch[&(gx, gy)];
-            tiles.push(json!({ "ch": ch.to_string(), "s": s, "cx": -w / 2.0 + (gx as f64 - lx0) * step + s / 2.0, "cy": best_y + h / 2.0 - (gy as f64 - ly0) * step - s / 2.0 }));
+            tiles.push(json!({ "ch": ch.to_string(), "s": s, "cx": best_x - w / 2.0 + (gx as f64 - lx0) * step + s / 2.0, "cy": best_y + h / 2.0 - (gy as f64 - ly0) * step - s / 2.0 }));
         }
     }
     Ok(json!({ "back": back, "front": front, "textBox": text_box, "tiles": tiles, "holeAt": ear, "holeR": hole_r }))
@@ -379,6 +417,33 @@ pub fn check(job: &Job, want: &Value) -> Value {
 mod tests {
     use super::*;
     use std::io::Read;
+
+    /// Haus, Ei und Co.: alles in einem Stück, die Wörter liegen im freien Feld, und unter ihnen ist Platz für die Schrift
+    #[test]
+    fn the_other_outlines_hold_the_words() {
+        for shape in MORE {
+            for d in [90.0, 160.0] {
+                let o = WordTileOptions { shape: shape.into(), d, frame: 4.0, footer: 30.0, hole_d: 4.0, words: "OMA\nOPA\nANNA\nBEN\nLISA".into() };
+                let v = run(&Job { o: o.clone(), seed: 0.0 }).unwrap();
+                let area = |k: &str| -> Multi { serde_json::from_value(v["r"][k].clone()).unwrap() };
+                let (front, back) = (area("front"), area("back"));
+                assert_eq!((front.len(), back.len()), (1, 1), "{shape}");
+                // im Rahmen: ein großes Fenster und das Loch in der Öse
+                assert_eq!(front[0].len(), 3, "{shape}");
+                let b = &v["r"]["textBox"];
+                let f = |k: &str| b[k].as_f64().unwrap();
+                assert!(f("x1") - f("x0") > 0.28 * d && f("y1") - f("y0") > 0.1 * d, "{shape} {d}: {b}");
+                let tiles = v["r"]["tiles"].as_array().unwrap();
+                assert!(tiles.len() > 10 && tiles[0]["s"].as_f64().unwrap() > 0.055 * d, "{shape} {d}: {}", tiles[0]);
+                for t in tiles {
+                    let (x, y, s) = (t["cx"].as_f64().unwrap(), t["cy"].as_f64().unwrap(), t["s"].as_f64().unwrap() / 2.0);
+                    for q in [[x - s, y - s], [x + s, y - s], [x + s, y + s], [x - s, y + s]] {
+                        assert!(in_region(&back, q[0], q[1]) && !in_region(&front, q[0], q[1]), "{shape} {d}: {t}");
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn parts_give_words_and_layout() {

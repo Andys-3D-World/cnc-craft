@@ -4,7 +4,7 @@ use super::boxkit::{area_lines, hint};
 use super::platelist::{bed_warnings, count, lay, panels, take_count};
 use super::{check, num, pick, take_bool, take_enum, take_num, Ctx, Generator, Layout, Line, Out};
 use crate::jsmath::to_fixed;
-use crate::ringart::{art, bar_front, turned, Art, Opts, HEIGHTS, MIN_SEAT, SHAPES};
+use crate::ringart::{art, bar_front, turned, Art, Opts, HEIGHTS, MIN_SEAT, MORE, SHAPES};
 use eframe::egui;
 use serde_json::{json, Value};
 
@@ -74,7 +74,7 @@ impl Generator for RingArt {
         let Ok(s) = serde_json::from_str::<Value>(saved) else { return };
         *self = Self::default();
         let o = &mut self.o;
-        take_enum(&s, "shape", &mut o.shape, &SHAPES);
+        take_enum(&s, "shape", &mut o.shape, &super::forms(&SHAPES, &MORE));
         take_count(&s, "corners", &mut o.corners, 3, 24);
         take_num(&s, "size", &mut o.size, 60.0, 2000.0);
         take_count(&s, "rings", &mut o.rings, 2, 40);
@@ -98,8 +98,8 @@ impl Generator for RingArt {
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
         let (tx, o) = (c.tx, &mut self.o);
         super::form::card(ui, tx, "shape");
-        pick(ui, tx, "rga-shape", tx.t("part.shape"), &mut o.shape, &SHAPES, "rga.shape.");
-        if o.shape != "square" {
+        pick(ui, tx, "rga-shape", tx.t("part.shape"), &mut o.shape, &super::forms(&SHAPES, &MORE), "rga.shape.");
+        if o.shape != "square" && !MORE.contains(&o.shape.as_str()) {
             count(ui, tx.t("rga.corners"), &mut o.corners, 3, 24);
         }
         num(ui, tx.t("rga.size"), &mut o.size, 60.0, 2000.0, 1.0, "mm");
@@ -178,6 +178,22 @@ impl Generator for RingArt {
 mod tests {
     use super::*;
     use crate::texts::Texts;
+
+    #[test]
+    fn hearts_and_leaves_are_built_too() {
+        let tx = Texts::new("de");
+        for (i, shape) in MORE.iter().enumerate() {
+            let c = Ctx { tx: &tx, bed: [900.0, 900.0], mode: if i % 2 == 0 { "laser" } else { "mill" }, tool_d: (i % 2 == 1).then_some(2.0) };
+            let mut g = RingArt::default();
+            g.load(&format!(r#"{{"shape":"{shape}","rings":5}}"#));
+            let o = g.build(&c);
+            assert!(o.warn.is_empty(), "{shape}: {:?}", o.warn);
+            assert_eq!((o.parts.len(), g.panels3d(&c).unwrap().0.as_array().unwrap().len()), (3, 7), "{shape}");
+            let mut h = RingArt::default();
+            h.load(&g.save());
+            assert_eq!(h.save(), g.save());
+        }
+    }
 
     #[test]
     fn rings_stay_nested_and_the_plan_shows_them_turned() {

@@ -45,7 +45,7 @@ impl Pic {
     }
 }
 
-pub const MOTIF_KINDS: [&str; 5] = ["heart", "star", "leaf", "flower", "butterfly"];
+pub const MOTIF_KINDS: [&str; 9] = ["heart", "star", "leaf", "flower", "butterfly", "cloud", "clover", "bear", "cat"];
 
 /// Werte in der Reihenfolge von read() in birthLetterGen.ts (so werden sie gespeichert)
 #[derive(Clone, Debug, PartialEq)]

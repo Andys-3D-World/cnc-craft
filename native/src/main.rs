@@ -190,6 +190,8 @@ mod nameicons;
 #[path = "../../core/src/slotparts.rs"]
 #[allow(dead_code)]
 mod slotparts;
+#[path = "../../core/src/diagdivider.rs"]
+mod diagdivider;
 // Deko (Schattenbox, Familien-Schmuck, Testkarte): Rechnungen aus der App
 #[path = "../../core/src/shadowbox.rs"]
 #[allow(dead_code)]
@@ -689,6 +691,10 @@ mod pictureledge;
 mod jewelwall;
 #[path = "../../core/src/napkinring.rs"]
 mod napkinring;
+#[path = "../../core/src/mandalashape.rs"]
+mod mandalashape;
+#[path = "../../core/src/phonewall.rs"]
+mod phonewall;
 #[path = "../../core/src/adventring.rs"]
 mod adventring;
 #[path = "../../core/src/plantmore.rs"]

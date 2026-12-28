@@ -1,5 +1,5 @@
-//! SCHILD AUS EINEM STÜCK – Fenster zur Rechnung aus core/src/onesign.rs: Schrift, die mit Rahmen, Leisten, Ring oder
-//! Fußleiste verwachsen ist. Gemacht für Blech, geht auch in Holz.
+//! SCHILD AUS EINEM STÜCK – Fenster zur Rechnung aus core/src/onesign.rs: Schrift, die mit Rahmen, Leisten, Ring,
+//! Fußleiste oder dem Rand einer Form (Herz, Katze, Wappen …) verwachsen ist. Gemacht für Blech, geht auch in Holz.
 use super::boxkit::{area_lines, hint};
 use super::orn::trace_at;
 use super::platelist::{bed_warnings, lay};
@@ -18,7 +18,7 @@ pub struct OneSign {
 }
 impl Default for OneSign {
     fn default() -> Self {
-        let o = Opts { style: "rails".into(), h: 60.0, size: 200.0, bar: 10.0, side: 10.0, radius: 4.0, fat: 0.8, link: 4.0, both: false, holes: "2".into(), hole: 5.0 };
+        let o = Opts { style: "rails".into(), form: "heart".into(), h: 60.0, size: 200.0, bar: 10.0, side: 10.0, radius: 4.0, fat: 0.8, link: 4.0, both: false, holes: "2".into(), hole: 5.0 };
         OneSign { o, text: "Garage".into(), font: FALLBACK_FONT.into(), bold: true }
     }
 }
@@ -64,6 +64,7 @@ impl Generator for OneSign {
         *self = Self::default();
         let o = &mut self.o;
         take_enum(&s, "style", &mut o.style, &STYLES);
+        take_enum(&s, "form", &mut o.form, &crate::contours::ALL);
         take_num(&s, "h", &mut o.h, 20.0, 1500.0);
         take_num(&s, "size", &mut o.size, 40.0, 2000.0);
         take_num(&s, "bar", &mut o.bar, 3.0, 150.0);
@@ -80,7 +81,7 @@ impl Generator for OneSign {
     }
     fn save(&self) -> String {
         let o = &self.o;
-        json!({ "style": o.style, "h": o.h, "size": o.size, "bar": o.bar, "side": o.side, "radius": o.radius, "fat": o.fat, "link": o.link, "both": o.both,
+        json!({ "style": o.style, "form": o.form, "h": o.h, "size": o.size, "bar": o.bar, "side": o.side, "radius": o.radius, "fat": o.fat, "link": o.link, "both": o.both,
             "holes": o.holes, "hole": o.hole, "text": self.text, "font": self.font, "bold": self.bold })
         .to_string()
     }
@@ -96,19 +97,24 @@ impl Generator for OneSign {
         num(ui, tx.t("osg.fat"), &mut o.fat, 0.0, 20.0, 0.1, "mm");
         super::form::card(ui, tx, "frame");
         pick(ui, tx, "osg-style", tx.t("osg.style"), &mut o.style, &STYLES, "osg.style.");
-        if o.style == "ring" {
-            num(ui, tx.t("osg.size"), &mut o.size, 40.0, 2000.0, 1.0, "mm");
+        // rundherum gefasst: die Schrift richtet sich nach der Größe, nicht umgekehrt
+        let round = matches!(o.style.as_str(), "ring" | "form");
+        if o.style == "form" {
+            pick(ui, tx, "osg-form", tx.t("part.shape"), &mut o.form, &crate::contours::ALL, "form.");
+        }
+        if round {
+            num(ui, tx.t(if o.style == "ring" { "osg.size" } else { "tlt.size" }), &mut o.size, 40.0, 2000.0, 1.0, "mm");
         } else {
             num(ui, tx.t("osg.h"), &mut o.h, 20.0, 1500.0, 1.0, "mm");
         }
         num(ui, tx.t("osg.bar"), &mut o.bar, 3.0, 150.0, 0.5, "mm");
-        if o.style != "ring" {
+        if !round {
             num(ui, tx.t("osg.side"), &mut o.side, 0.0, 500.0, 1.0, "mm");
             num(ui, tx.t("part.radius"), &mut o.radius, 0.0, 200.0, 1.0, "mm");
         }
         super::form::card(ui, tx, "mount");
         num(ui, tx.t("osg.link"), &mut o.link, 1.0, 40.0, 0.5, "mm");
-        if o.style != "ring" {
+        if !round {
             check(ui, tx.t("osg.both"), &mut o.both);
             hint(ui, tx.t("osg.bothHint"));
         }
@@ -121,15 +127,18 @@ impl Generator for OneSign {
     fn build(&self, c: &Ctx) -> Out {
         let (tx, mut warn) = (c.tx, vec![]);
         // höchstens etwa 0,05 mm neben der echten Rundung, auch bei großen Buchstaben
-        let high = if self.o.style == "ring" { self.o.size } else { self.o.h };
+        let high = if matches!(self.o.style.as_str(), "ring" | "form") { self.o.size } else { self.o.h };
         let t = trace_at(tx, self.text.trim(), &self.font, self.bold, 130.0, (high / 2.5).clamp(10.0, 200.0), &mut warn);
         // Schrift nur aus Strichen hat keine Fläche, die stehen bleiben könnte
         if t.area.is_empty() && !t.lines.is_empty() {
             warn.push(tx.t("osg.warnLines"));
         }
-        let Ok(s) = sign(&self.o, &t.area) else {
-            warn.push(tx.t("osg.warnCalc"));
-            return Out { warn, ..Out::default() };
+        let s = match sign(&self.o, &t.area) {
+            Ok(s) => s,
+            Err(e) => {
+                warn.push(tx.t(if e == "small" { "osg.warnSmall" } else { "osg.warnCalc" }));
+                return Out { warn, ..Out::default() };
+            }
         };
         let laid = lay(vec![(area_lines(&s.area, [0.0, 0.0]), tx.t("osg.title"))], c.bed);
         let f = |v: f64| to_fixed(v, 1);
@@ -172,6 +181,24 @@ mod tests {
                 assert!(o.parts[0].lines.iter().all(|l| l.closed));
             }
         }
+    }
+    /// jede Form fasst echte Schrift, ohne dünne Stelle; ist der Rand zu breit, sagt es das Fenster
+    #[test]
+    fn every_outline_takes_real_letters() {
+        let tx = Texts::new("en");
+        let c = Ctx { tx: &tx, bed: [2000.0, 1000.0], mode: "laser", tool_d: None };
+        for form in crate::contours::ALL {
+            for text in ["Mia", "Café 24", "M", ""] {
+                let mut g = OneSign { text: text.into(), ..OneSign::default() };
+                g.load(&json!({ "style": "form", "form": form, "size": 300, "text": text }).to_string());
+                let o = g.build(&c);
+                assert_eq!((o.parts.len(), o.warn.len()), (1, 0), "{form} {text}: {:?}", o.warn);
+                assert_eq!(o.parts[0].lines.iter().filter(|l| l.mode == "outside").count(), 1, "{form} {text}");
+            }
+        }
+        let mut g = OneSign::default();
+        g.load(r#"{"style":"form","size":60,"bar":40}"#);
+        assert_eq!(g.build(&c).warn, vec![tx.t("osg.warnSmall")]);
     }
     #[test]
     fn thin_places_are_named() {

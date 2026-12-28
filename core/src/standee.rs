@@ -16,7 +16,9 @@ use std::f64::consts::PI;
 pub const OCCASIONS: [&str; 14] = [
     "valentine", "wedding", "birthday", "christmas", "easter", "mother", "father", "baby", "school", "halloween", "home", "anniversary", "thanks", "neutral",
 ];
-pub const FRAMES: [&str; 10] = ["heart", "circle", "oval", "arch", "star", "tree", "egg", "cloud", "house", "flower"];
+pub const FRAMES: [&str; 17] = ["heart", "circle", "oval", "arch", "star", "tree", "egg", "cloud", "house", "flower", "clover", "drop", "apple", "shield", "cat", "bear", "hexagon"];
+/// davon hier gezeichnet, der Rest kommt aus contours.rs
+const OWN: usize = 10;
 pub const FIGURES: [&str; 14] = ["none", "teddy", "bunny", "snowman", "cake", "rings", "pram", "flowers", "mug", "cone", "pumpkin", "key", "glasses", "gift"];
 pub const DECOS: [&str; 6] = ["none", "hearts", "stars", "flakes", "flowers", "eggs"];
 /// Foto im Rahmen: keins, hinten aufkleben (Rückwand), von oben einschieben (Zwischenlage + Rückwand)
@@ -197,6 +199,11 @@ fn drop_small(m: Multi, min: f64) -> Multi {
     m.into_iter().filter(|p| p.first().is_some_and(|r| ring_area(r).abs() >= min)).collect()
 }
 
+/// Löcher unter 2 mm² schließen
+fn no_specks(m: Multi) -> Multi {
+    m.into_iter().map(|p| p.into_iter().enumerate().filter(|(i, r)| *i == 0 || ring_area(r).abs() >= 2.0).map(|(_, r)| r).collect()).collect()
+}
+
 /// Punkte je Kreis: etwa alle 0,8 mm einer, mindestens 16
 fn seg(r_mm: f64) -> usize {
     ((2.0 * PI * r_mm / 0.8).ceil() as usize).clamp(16, 1440)
@@ -329,7 +336,8 @@ fn frame_raw(kind: &str, p: &Pen) -> Multi {
             }
             un(&parts)
         }
-        _ => p.heart(0.0, 0.5, 1.0),
+        // Größe in mm: danach richtet sich die Zahl der Punkte
+        _ => FRAMES[OWN..].contains(&kind).then(|| crate::contours::contour(kind, p.k)).flatten().map_or_else(|| p.heart(0.0, 0.5, 1.0), poly),
     };
     to_unit(&m)
 }
@@ -339,7 +347,7 @@ pub fn outline(kind: &str, w: f64, h: f64) -> Multi {
     if kind == "rect" {
         return round_box(0.0, 0.0, w, h, w.min(h) * 0.05);
     }
-    if !FRAMES.contains(&kind) {
+    if !FRAMES[..OWN].contains(&kind) {
         if let Some(r) = crate::contours::sized(kind, w, h) {
             return poly(r);
         }
@@ -911,6 +919,8 @@ pub fn standee(o: &StandeeOptions, text: &OrnamentText, sub: &OrnamentText) -> S
         fig = un(&[fig, one]);
         fig_d = un(&[fig_d, one_d]);
     }
+    // winzige Löcher zwischen Figur und Rahmen schließen: da käme nur ein Brandfleck heraus
+    front = no_specks(front);
     // Einzelheiten nur innen in der Figur (0,8 mm vom Rand)
     let detail_fig = if fig.is_empty() { Vec::new() } else { inter(&fig_d, &inset(&fig, 0.8)) };
     // Umriss der Figur, wo sie vor dem Rahmen-Band liegt, als Ritzlinie
@@ -1045,7 +1055,7 @@ pub fn standee(o: &StandeeOptions, text: &OrnamentText, sub: &OrnamentText) -> S
         }
     }
     let tab_area = un(&tabs.iter().map(|s| rect(s[0], floor - t, s[1], floor + 0.3)).collect::<Vec<_>>());
-    front = un(&[front, tab_area]);
+    front = no_specks(un(&[front, tab_area]));
     let pieces = front.len();
     // was nach dem Abschneiden der Standlinie noch auf dem Teil liegt
     let keep_on = |m: &Multi| inter(m, &front);
@@ -1250,6 +1260,17 @@ mod tests {
                 assert_eq!(r.layers[0].cut.len(), 1, "{f} + {g}");
                 assert!(is_closed(&r.layers[0].cut), "{f} + {g}");
                 assert!(all_inside(&r.layers[0].detail, &r.layers[0].cut), "{f} + {g}");
+            }
+        }
+    }
+
+    #[test]
+    fn no_specks_between_figure_and_frame() {
+        for f in FRAMES {
+            for g in FIGURES {
+                let r = standee(&opts(f, g, "none"), &OrnamentText::default());
+                let small = r.layers[0].cut.iter().flat_map(|p| &p[1..]).map(|h| ring_area(h).abs()).fold(f64::MAX, f64::min);
+                assert!(small > 1.99, "{f} + {g}: {small}");
             }
         }
     }

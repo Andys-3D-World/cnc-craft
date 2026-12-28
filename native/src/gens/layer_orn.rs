@@ -22,7 +22,7 @@ use eframe::egui;
 use serde_json::{json, Value};
 
 /// Formen mit genug Platz für ein Fenster (ohne Schneeflocke: ihre Arme wären zu schmal)
-const SHAPES: [&str; 18] = ["ball", "bell", "heart", "tree", "star", "arch", "egg", "pumpkin", "ghost", "bat", "flower", "bunny", "butterfly", "sun", "shell", "leaf", "acorn", "mushroom"];
+const SHAPES: [&str; 25] = ["ball", "bell", "heart", "tree", "star", "arch", "egg", "pumpkin", "ghost", "bat", "flower", "bunny", "butterfly", "sun", "shell", "leaf", "acorn", "mushroom", "clover", "drop", "cloud", "apple", "shield", "cat", "bear"];
 /// eigene Formen dieses Anhängers (Texte `lo.shape.*`)
 const OWN_SHAPES: [&str; 4] = ["house", "lantern", "globe", "custom"];
 const HANGERS: [&str; 2] = ["hole", "ring"];
@@ -79,7 +79,7 @@ fn toppers_of(th: &str) -> Vec<&'static str> {
 }
 /// Text einer Form bzw. Landschaft: eigene unter `lo.*`, die übrigen wie beim Deko-Anhänger
 fn shape_text(k: &str) -> String {
-    if OWN_SHAPES.contains(&k) { format!("lo.shape.{k}") } else { format!("orn.shape.{k}") }
+    if OWN_SHAPES.contains(&k) { format!("lo.shape.{k}") } else { super::orn::shape_key(k) }
 }
 fn scene_text(k: &str) -> String {
     if k == "own" || crate::layerscene::KINDS.contains(&k) { format!("lo.scene.{k}") } else { format!("orn.scene.{k}") }

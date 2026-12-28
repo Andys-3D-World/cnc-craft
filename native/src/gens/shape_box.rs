@@ -13,17 +13,19 @@ use eframe::egui;
 use serde_json::{json, Value};
 
 /// Formen in der Reihenfolge der Gruppen (SHAPE_GROUPS)
-const KINDS: [&str; 30] = [
+const KINDS: [&str; 37] = [
     "circle", "oval", "triangle", "square", "pentagon", "hexagon", "octagon", "heart", "star", "arch", "tree", "bell", "ball", "mitten", "stocking", "sweater", "snowman",
-    "house", "egg", "bunny", "pumpkin", "ghost", "flower", "sun", "shell", "leaf", "acorn", "mushroom", "letter", "custom",
+    "house", "egg", "bunny", "pumpkin", "ghost", "flower", "sun", "shell", "leaf", "acorn", "mushroom", "clover", "drop", "cloud", "apple", "shield", "cat", "bear", "letter", "custom",
 ];
+/// Umrisse aus contours.rs
+const FORM_NAMED: [&str; 7] = ["clover", "drop", "cloud", "apple", "shield", "cat", "bear"];
 /// Formen, deren Name schon beim Deko-Anhänger steht (shapeLabelKey)
 const ORNAMENT_NAMED: [&str; 16] = ["heart", "star", "arch", "tree", "bell", "ball", "egg", "bunny", "pumpkin", "ghost", "flower", "sun", "shell", "leaf", "acorn", "mushroom"];
 const WALLS: [&str; 2] = ["flex", "segments"];
 const MAX: f64 = 100000.0;
 
 fn label_key(k: &str) -> String {
-    format!("{}{k}", if ORNAMENT_NAMED.contains(&k) { "orn.shape." } else { "fbx.shape." })
+    format!("{}{k}", if ORNAMENT_NAMED.contains(&k) { "orn.shape." } else if FORM_NAMED.contains(&k) { "form." } else { "fbx.shape." })
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -356,6 +358,21 @@ mod tests {
             "fbx.finger", "fbx.rim", "box.kerf", "fbx.info", "fbx.stripLen", "fbx.warn.dropped", "fbx.warn.bed", "fbx.note.flex", "fbx.note.segments", "fbx.note.fit", "box.done",
             "fbx.err.noShape", "fbx.err.tooSmall", "fbx.err.tight", "fbx.err.narrow"].map(String::from));
         assert!(crate::gens::boxkit::missing(&keys).is_empty(), "{:?}", crate::gens::boxkit::missing(&keys));
+    }
+
+    /// Wolke, Katze und Co. ergeben eine ganze Kiste mit beiden Arten von Wand
+    #[test]
+    fn the_new_outlines_become_boxes() {
+        let tx = Texts::new("de");
+        for kind in FORM_NAMED {
+            for wall in WALLS {
+                let mut g = ShapeBox::default();
+                g.load(&format!(r#"{{"kind":"{kind}","w":160,"wall":"{wall}"}}"#));
+                assert_eq!(g.o.kind, kind);
+                let o = g.build(&ctx(&tx));
+                assert!(o.ok() && o.parts.len() >= 4, "{kind} {wall}: {} {:?}", o.parts.len(), o.warn);
+            }
+        }
     }
 
     /// Buchstabe: Fläche aus der Schrift (Loch im A fällt als Kiste weg wie in der App), Einzellinien-Schrift geht nicht;

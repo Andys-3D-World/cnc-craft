@@ -1,10 +1,12 @@
 //! FÄCHER-EINSATZ (Teiler für Kisten und Schubladen) – Felder, Vorgaben und Grenzen wie src-ui/dv.rs + gens2.rs (div_def, div_load,
 //! div_insert), Rechnung `divider()` aus core/src/slotparts.rs. Teile in Reihen wie `layout_parts` (Abstand: der Fräser muss
 //! durchpassen). „Maße der letzten Box“: Innenmaße und Material aus den gespeicherten Werten des Kisten-Generators.
+//! Rauten: schräge Stege für Flaschen und Socken, Rechnung aus core/src/diagdivider.rs.
 use super::boxkit::{area_lines, msg};
 use super::build3d::{flat, front, side};
 use super::platelist::panels;
 use super::{num, pick, take_bool, take_enum, take_num, take_text, Ctx, Generator, Layout, Out, Part};
+use crate::diagdivider::diagonal;
 use crate::jsmath::{js_num, to_fixed};
 use crate::polyclip::Multi;
 use crate::slotparts::{divider, from_box, layout_parts, DividerOptions};
@@ -12,12 +14,15 @@ use eframe::egui;
 use serde_json::{json, Value};
 
 const OUTERS: [&str; 3] = ["none", "frame", "tray"];
+const WAYS: [&str; 2] = ["grid", "diag"];
 const RELIEFS: [&str; 3] = ["dogbone", "tbone", "none"];
 const BY: [&str; 2] = ["laser", "mill"];
 const SIZE_MODES: [&str; 2] = ["in", "out"];
 
 pub struct Divider {
     o: DividerOptions,
+    /// gerades Gitter oder Rauten
+    way: String,
     /// Schneiden mit: None = wie das Bett (Fräse oder Laser)
     by: Option<String>,
     /// Fräser-Ø: None = der des Betts, sonst 6
@@ -50,7 +55,7 @@ fn defaults() -> DividerOptions {
 
 impl Default for Divider {
     fn default() -> Self {
-        Divider { o: defaults(), by: None, tool: None, from: None }
+        Divider { o: defaults(), way: "grid".into(), by: None, tool: None, from: None }
     }
 }
 
@@ -83,8 +88,15 @@ impl Divider {
             tool: if milling { n(self.tool_d(c), 0.0, 50.0) } else { 0.0 },
             relief: o.relief.clone(),
             divider_height: n(o.divider_height, 0.0, 2000.0),
-            outer: o.outer.clone(),
+            // Rauten gibt es nur als Einsatz: ihre Stege enden schräg an der Wand
+            outer: if self.diag() { "none".into() } else { o.outer.clone() },
         }
+    }
+    fn diag(&self) -> bool {
+        self.way == "diag"
+    }
+    fn calc(&self, o: &DividerOptions) -> Result<Value, String> {
+        if self.diag() { diagonal(o) } else { divider(o) }
     }
 }
 
@@ -99,9 +111,9 @@ impl Generator for Divider {
         // wie dv.rs der App: Längs-, Quer- und Bodenteile in eigenen Holztönen
         use super::look::*;
         let k = |s: &str| c.tx.t(&format!("div.part.{s}"));
-        let (long, cross, base) = (k("long"), k("cross"), k("base"));
+        let (long, cross, base, left) = (k("long"), k("cross"), k("base"), k("diagLeft"));
         Look::wood().with_parts(by_label(out, |l| {
-            let f = if l == long { WOOD } else if l == cross { WOOD_DARK } else if l == base { egui::Color32::from_rgb(0x7d, 0x6a, 0x4e) } else { egui::Color32::from_rgb(0xb5, 0x80, 0x3f) };
+            let f = if l == long || l == k("diagRight") { WOOD } else if l == cross || l == left { WOOD_DARK } else if l == base { egui::Color32::from_rgb(0x7d, 0x6a, 0x4e) } else { egui::Color32::from_rgb(0xb5, 0x80, 0x3f) };
             Paint::wood().fill(f, WOOD_EDGE)
         }))
     }
@@ -135,13 +147,14 @@ impl Generator for Divider {
         take_text(&s, "rowSizes", &mut o.row_sizes, 200);
         take_enum(&s, "relief", &mut o.relief, &RELIEFS);
         take_enum(&s, "outer", &mut o.outer, &OUTERS);
+        take_enum(&s, "way", &mut self.way, &WAYS);
     }
     fn save(&self) -> String {
         let o = &self.o;
         json!({
             "width": o.width, "depth": o.depth, "height": o.height, "outside": o.outside, "wall": o.wall, "thickness": o.thickness, "cols": o.cols, "rows": o.rows,
             "colSizes": o.col_sizes, "rowSizes": o.row_sizes, "clearance": o.clearance, "gap": o.gap, "kerf": o.kerf, "tool": self.tool,
-            "relief": o.relief, "dividerHeight": o.divider_height, "outer": o.outer, "by": self.by,
+            "relief": o.relief, "dividerHeight": o.divider_height, "outer": o.outer, "way": self.way, "by": self.by,
         })
         .to_string()
     }
@@ -152,6 +165,9 @@ impl Generator for Divider {
         let tx = c.tx;
         let mut by = if self.milling(c) { "mill" } else { "laser" }.to_string();
         let mut tool = self.tool_d(c);
+        super::form::card(ui, tx, "template");
+        pick(ui, tx, "dv-way", tx.t("div.way"), &mut self.way, &WAYS, "div.way.");
+        let diag = self.diag();
         let o = &mut self.o;
         let mut size = if o.outside { "out" } else { "in" }.to_string();
         let tr = |k: &str| tx.t(if k == "out" { "div.outside" } else { "div.inside" });
@@ -167,7 +183,7 @@ impl Generator for Divider {
         num(ui, tx.t("div.width"), &mut o.width, 1.0, 5000.0, 1.0, "mm");
         num(ui, tx.t("div.depth"), &mut o.depth, 1.0, 5000.0, 1.0, "mm");
         num(ui, tx.t("div.height"), &mut o.height, 1.0, 2000.0, 1.0, "mm");
-        if o.outside && o.outer == "none" {
+        if o.outside && (diag || o.outer == "none") {
             num(ui, tx.t("div.wall"), &mut o.wall, 0.0, 200.0, 0.5, "mm");
         }
         ui.label("");
@@ -181,20 +197,26 @@ impl Generator for Divider {
         ui.end_row();
         num(ui, tx.t("div.thickness"), &mut o.thickness, 0.5, 100.0, 0.1, "mm");
         super::form::card(ui, c.tx, "layout");
-        // Spaltenbreiten angegeben: die Zahl der Spalten ergibt sich daraus (in der App ist das Feld dann gesperrt)
-        if o.col_sizes.trim().is_empty() {
-            num(ui, tx.t("div.cols"), &mut o.cols, 1.0, 100.0, 1.0, "");
+        if diag {
+            num(ui, tx.t("div.diagCols"), &mut o.cols, 1.0, 100.0, 1.0, "");
+        } else {
+            // Spaltenbreiten angegeben: die Zahl der Spalten ergibt sich daraus (in der App ist das Feld dann gesperrt)
+            if o.col_sizes.trim().is_empty() {
+                num(ui, tx.t("div.cols"), &mut o.cols, 1.0, 100.0, 1.0, "");
+            }
+            super::text(ui, tx.t("div.colSizes"), &mut o.col_sizes, 200);
+            if o.row_sizes.trim().is_empty() {
+                num(ui, tx.t("div.rows"), &mut o.rows, 1.0, 100.0, 1.0, "");
+            }
+            super::text(ui, tx.t("div.rowSizes"), &mut o.row_sizes, 200);
         }
-        super::text(ui, tx.t("div.colSizes"), &mut o.col_sizes, 200);
-        if o.row_sizes.trim().is_empty() {
-            num(ui, tx.t("div.rows"), &mut o.rows, 1.0, 100.0, 1.0, "");
-        }
-        super::text(ui, tx.t("div.rowSizes"), &mut o.row_sizes, 200);
         num(ui, tx.t("div.dividerHeight"), &mut o.divider_height, 0.0, 2000.0, 1.0, "mm");
         super::form::card(ui, c.tx, "fit");
-        pick(ui, tx, "dv-outer", tx.t("div.outer"), &mut o.outer, &OUTERS, "div.outer.");
+        if !diag {
+            pick(ui, tx, "dv-outer", tx.t("div.outer"), &mut o.outer, &OUTERS, "div.outer.");
+        }
         num(ui, tx.t("div.clearance"), &mut o.clearance, 0.0, 5.0, 0.05, "mm");
-        if o.outer == "none" {
+        if diag || o.outer == "none" {
             num(ui, tx.t("div.gap"), &mut o.gap, 0.0, 20.0, 0.1, "mm");
         }
         pick(ui, tx, "dv-by", tx.t("div.cutBy"), &mut by, &BY, "div.cutBy.");
@@ -221,7 +243,7 @@ impl Generator for Divider {
         // Fertigmaß: ohne Schnittspalt und ohne Ecken für den Fräser
         let o = DividerOptions { kerf: 0.0, tool: 0.0, ..self.norm(c) };
         let t = o.thickness;
-        let r = divider(&o).unwrap_or_default();
+        let r = self.calc(&o).unwrap_or_default();
         let list = r["parts"].as_array().cloned().unwrap_or_default();
         let slots = |kind: &str| -> Vec<f64> {
             list.iter().find(|p| p["kind"] == kind).and_then(|p| p["slots"].as_array()).into_iter().flatten().filter_map(|v| v.as_f64()).collect()
@@ -250,6 +272,12 @@ impl Generator for Divider {
                 "wallCross" => (["left", "right"][(*n).min(1)], side([at(&wx) - t / 2.0, 0.0, base])),
                 "long" => ("divY", front([0.0, at(&iy) + t / 2.0, base])),
                 "cross" => ("divX", side([at(&ix) - t / 2.0, 0.0, base])),
+                // schräg: `at` ist der Anfang der Mittellinie, die Dicke geht nach rechts daneben
+                "diagRight" | "diagLeft" => {
+                    let f = |k: &str, i: usize| p[k][i].as_f64().unwrap_or(0.0);
+                    let u = [f("dir", 0), f("dir", 1)];
+                    (if kind == "diagRight" { "divR" } else { "divL" }, json!({ "o": [f("at", 0) - u[1] * t / 2.0, f("at", 1) + u[0] * t / 2.0, 0.0], "u": [u[0], u[1], 0.0], "v": [0, 0, 1], "n": [u[1], -u[0], 0.0] }))
+                }
                 _ => ("bottom", flat([0.0; 3])),
             };
             *n += 1;
@@ -260,7 +288,7 @@ impl Generator for Divider {
     }
     fn build(&self, c: &Ctx) -> Out {
         let (tx, o) = (c.tx, self.norm(c));
-        let Ok(r) = divider(&o) else { return Out::default() };
+        let Ok(r) = self.calc(&o) else { return Out::default() };
         let errors: Vec<Value> = r["errors"].as_array().cloned().unwrap_or_default();
         if !errors.is_empty() {
             return Out { warn: errors.iter().map(|e| msg(tx, e)).collect(), ..Default::default() };
@@ -283,7 +311,9 @@ impl Generator for Divider {
         let (cols, rows) = (nums("colSizes"), nums("rowSizes"));
         let uniform = o.col_sizes.trim().is_empty() && o.row_sizes.trim().is_empty();
         let fx = |v: f64, d: usize| crate::jsmath::to_fixed(v, d).parse::<f64>().map(js_num).unwrap_or_default();
-        let cells = if uniform {
+        let cells = if self.diag() {
+            tx.tv("div.infoDiag", &[("w", fx(f(&r["cell"]), 1))])
+        } else if uniform {
             tx.tv("div.infoCell", &[("w", fx(cols.first().copied().unwrap_or(f64::NAN), 1)), ("d", fx(rows.first().copied().unwrap_or(f64::NAN), 1))])
         } else {
             tx.tv("div.infoCells", &[("n", js_num((cols.len() * rows.len()) as f64))])
@@ -342,6 +372,36 @@ mod tests {
         }
     }
 
+    /// Rauten: die Stege stehen schräg, bleiben in der Kiste und berühren sich im Modell nur in den Schlitzen
+    #[test]
+    fn diamonds_stand_in_the_box() {
+        let tx = Texts::new("en");
+        let c = Ctx { tx: &tx, bed: [900.0, 900.0], mode: "laser", tool_d: None };
+        let mut g = Divider::default();
+        // der gespeicherte Rahmen zählt hier nicht
+        g.load(r#"{"way":"diag","width":300,"depth":240,"height":70,"cols":3,"outer":"tray"}"#);
+        let o = g.build(&c);
+        assert!(o.ok() && o.warn.is_empty(), "{:?}", o.warn);
+        assert!(o.info[0].contains("67.7"), "{}", o.info[0]);
+        let (v, t) = g.panels3d(&c).unwrap();
+        let v = v.as_array().unwrap();
+        assert_eq!(v.len(), o.parts.len());
+        for p in v {
+            let n = |k: &str, i: usize| p["at"][k][i].as_f64().unwrap();
+            assert!((n("u", 0).abs() - n("u", 1)).abs() < 1e-9 && n("u", 1) > 0.0 && n("o", 2) == 0.0);
+            // beide Seiten des Anfangs liegen in der Kiste
+            for s in [0.0, t] {
+                let q = [n("o", 0) + n("n", 0) * s, n("o", 1) + n("n", 1) * s];
+                assert!((0.0..=300.0).contains(&q[0]) && (0.0..=240.0).contains(&q[1]), "{q:?}");
+            }
+        }
+        let mut again = Divider::default();
+        again.load(&g.save());
+        assert_eq!(again.save(), g.save());
+        g.o.cols = 60.0;
+        assert_eq!(g.build(&c).warn, vec![tx.t("div.errTooMany")]);
+    }
+
     /// Maße der letzten Box: Innenmaße und Material, immer als Innenmaß; ohne passende Box gibt es nichts zu übernehmen
     #[test]
     fn size_of_the_last_box() {
@@ -379,7 +439,7 @@ mod tests {
         let keys: Vec<String> = ["div.sizeMode", "div.inside", "div.outside", "div.width", "div.depth", "div.height", "div.wall", "div.thickness", "div.cols", "div.colSizes",
             "div.rows", "div.rowSizes", "div.dividerHeight", "div.outer", "div.outer.none", "div.outer.frame", "div.outer.tray", "div.clearance", "div.gap", "div.cutBy",
             "div.cutBy.laser", "div.cutBy.mill", "div.kerf", "div.tool", "joint.relief", "joint.relief.dogbone", "joint.relief.tbone", "joint.relief.none", "div.infoCell",
-            "div.infoCells", "div.info", "div.how", "div.warnBed", "div.done", "div.part.long", "div.part.cross", "div.part.base", "div.part.wallLong", "div.part.wallCross"].map(String::from).to_vec();
+            "div.infoCells", "div.info", "div.how", "div.warnBed", "div.done", "div.part.long", "div.part.cross", "div.part.base", "div.part.wallLong", "div.part.wallCross", "div.part.diagRight", "div.part.diagLeft", "div.way", "div.way.grid", "div.way.diag", "div.diagCols", "div.infoDiag"].map(String::from).to_vec();
         assert!(crate::gens::boxkit::missing(&keys).is_empty(), "{:?}", crate::gens::boxkit::missing(&keys));
     }
 }

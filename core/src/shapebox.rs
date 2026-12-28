@@ -146,6 +146,7 @@ pub fn shape_outline(kind: &str, points: f64) -> Result<Multi, String> {
         "pentagon" => regular(5),
         "hexagon" => regular(6),
         "octagon" => regular(8),
+        "clover" | "drop" | "cloud" | "apple" | "shield" | "cat" | "bear" => poly(&crate::contours::contour(kind, 100.0).unwrap_or_default()),
         "mitten" | "stocking" | "sweater" | "snowman" | "house" => own_shape(kind)?,
         "star" => {
             let n = js_round(mx(4.0, mn(12.0, points)));

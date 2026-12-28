@@ -52,6 +52,15 @@
   - Book stand and easel: a picture ledge for the wall. Jewellery stand: a wall rack with notches for necklaces and holes for earrings. Pet bowl stand: a shelf on the wall for one or two bowls.
   - Napkin holder: flat napkin rings in 18 shapes, each with its own name if you like. Advent calendar: one to three rings that hang from the ceiling, with the numbers readable from below.
   - Holder for milling bits: a rack for the wall with the rows above each other and a strip for a name.
+  - Pegboard: bins and rods for rolls to hang in, with the length of the round rod in the window. Phone stand: a pocket for the wall with one to six compartments, a cable opening and a name.
+  - Place cards: tags for bottles in 18 shapes. Family decoration: all names in a house or in a heart. Slot-together animals: bear, pig, sheep and fox.
+  - Ring sculpture: heart, clover, egg, drop, leaf and shield. Box in any shape: clover, drop, cloud, apple, shield, cat and bear. Mandala: heart, star, cat and 14 more shapes instead of the round disc.
+  - Word tiles: house, hexagon, octagon, egg, bear and cat as the frame. Spinning tops: discs shaped like a flower, star, sun, hexagon or octagon, all balanced around the centre.
+  - Ornaments, slot-together ornaments, layered ornaments, shadow box and chocolate holder: clover, drop, cloud, apple, shield, house, cat and bear as new shapes (the slot-together ornament without the apple).
+  - Sound picture: the bars together make a heart, cloud, drop, egg, shield or hexagon. Lettering stencil: a shape such as a heart, cat or cloud instead of letters. Birth letter: clouds, clovers, bears and cats as motifs.
+  - Fence and gate panel: pointed arches, honeycomb, climbers with leaves and a tree, and a top shaped like a bell, a gable or a slope. One-piece sign: the letters hang in the outline of one of 17 shapes, from the heart to the shield.
+  - Box dividers: diamonds from strips at 45 degrees, for bottles or socks. The window says how wide a diamond is inside.
+  - Standing decoration: clover, drop, apple, shield, cat, bear and hexagon as the frame. Slat wall: gable, hexagon and octagon as the shape of the wall.
 - **AI access: a template brings its own sizes.** When a program asks for another template of a generator, the sizes that belong to that template are used, as when you choose it in the window. Until now the sizes of the previous template stayed.
 - **Puzzle: no more slivers at the edge.** In a heart or an oval the edge cut off tiny pieces that nobody can use. They now stay with the piece next to them, and the window counts the pieces that really come out. A rectangular puzzle stays exactly as it was.
 - **Drawing layers can do more.** Every layer has its own colour. A choice in the window decides what the drawing shows: the colours of the machining as before, the colours of the layers, or only the active layer in full strength. One click puts the selection on a new layer, and *Split by* makes one layer for each machining, cutter, depth, laser layer or kind of shape. The menu of a layer selects its shapes, shows it alone, locks all others, moves it up or down, doubles it or merges it with the next one. When you export a drawing, the layers with their names and colours can go into the SVG or DXF file. Colours and the order of the layers do not change the G-code.
@@ -64,6 +73,7 @@
 - Tool offset (milling, kerf): outlines with a very short edge at a corner, with places exactly as wide as the tool, or with hair-thin leftovers from an earlier offset, could lose almost the whole path. The result is now checked and, if something is missing, calculated again
 - **Opening SVG: drawings inside the drawing.** Nested drawings and symbols with their own units (viewBox) came in with the wrong size or in the wrong place. Position, size, aspect ratio and percentages now count.
 - **Opening DXF: a block that inserts itself.** Such a broken file kept the program busy for seconds and drew the block 20 times. It is now drawn once.
+- **Standing decoration:** tiny holes of less than 2 mm² between the figure and the frame, which only left a burnt spot, are now closed.
 
 ## 0.7.0 Beta
 

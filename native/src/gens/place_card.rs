@@ -1,4 +1,4 @@
-//! TISCHKARTEN – Fenster zur Rechnung aus core/src/placecard.rs
+//! TISCHKARTEN – Fenster zur Rechnung aus core/src/placecard.rs, Anhänger für Flaschen aus napkinring.rs
 use super::boxkit::hint;
 use super::build3d::{laid, tiles, view, Words};
 use super::one_sign::least;
@@ -6,15 +6,17 @@ use super::platelist::{bed_warnings, count, take_count};
 use super::wall_clock::WREATH;
 use super::{check, num, pick, take_bool, take_enum, take_num, take_text, Ctx, Generator, Layout, Out};
 use crate::boxpattern::tile;
+use crate::contours::{around, ALL};
 use crate::flatkit::{moved, span};
 use crate::jsmath::to_fixed;
 use crate::kit::{Piece, Place};
+use crate::napkinring;
 use crate::placecard::{card, foot, glass, Glass, Opts, SHAPES, SPOTS};
 use crate::polyclip::Multi;
 use eframe::egui;
 use serde_json::{json, Value};
 
-const KINDS: [&str; 3] = ["name", "table", "glass"];
+const KINDS: [&str; 4] = ["name", "table", "glass", "bottle"];
 const FORMS: [&str; 7] = ["circle", "heart", "flower", "hex", "egg", "bell", "pumpkin"];
 /// Zeichen der Liste, Karten im ganzen und in der 3D-Ansicht
 const LONG: usize = 2000;
@@ -35,6 +37,10 @@ pub struct PlaceCard {
     form: String,
     w: f64,
     stem: f64,
+    /// Anhänger für Flaschen: Form, Loch, Holz darum
+    tag: String,
+    hole: f64,
+    rim: f64,
     words: Words,
 }
 /// diese Motive erkennt man als bloßen Umriss oben auf der Karte kaum; das Thema hat dort noch ein zweites
@@ -60,6 +66,9 @@ impl Default for PlaceCard {
             form: "heart".into(),
             w: 62.0,
             stem: 8.0,
+            tag: "heart".into(),
+            hole: 32.0,
+            rim: 10.0,
             words: Words { bold: true, ..Words::new("") },
         }
     }
@@ -74,6 +83,10 @@ struct Cards {
     all: usize,
 }
 impl PlaceCard {
+    /// flache Anhänger statt Karten mit Fuß
+    fn tags(&self) -> bool {
+        self.kind == "glass" || self.kind == "bottle"
+    }
     fn list(&self, c: &Ctx) -> Vec<String> {
         if self.kind == "table" {
             return (self.from..=self.to.max(self.from)).map(|n| n.to_string()).collect();
@@ -86,7 +99,7 @@ impl PlaceCard {
     fn made(&self, c: &Ctx, tool: f64, most: usize, warn: &mut Vec<String>) -> Option<Cards> {
         let names = self.list(c);
         // ausgeschnittene Buchstaben rücken auseinander, damit die Stege dazwischen halten
-        let apart = |h: f64| if self.kind != "glass" && self.o.open { (least(c.mode) + 0.3 - 0.08 * h).max(0.04 * h) } else { 0.0 };
+        let apart = |h: f64| if !self.tags() && self.o.open { (least(c.mode) + 0.3 - 0.08 * h).max(0.04 * h) } else { 0.0 };
         let mut areas: Vec<Multi> = names.iter().take(MANY).map(|s| self.words.area_wide(c.tx, s, [self.h, apart(self.h)], warn)).collect();
         let mut out = Cards { thin: f64::MAX, all: names.len(), ..Default::default() };
         let line = self.words.text.trim();
@@ -105,6 +118,27 @@ impl PlaceCard {
         let size = areas.iter().filter(|a| !a.is_empty()).map(span).fold([10.0_f64, self.h], |m, b| [m[0].max(b[2] - b[0]), m[1].max(b[3] - b[1])]);
         // für die 3D-Ansicht in Reihen hintereinander
         let per = (names.len().min(most) as f64).sqrt().ceil().max(1.0) as usize;
+        if self.kind == "bottle" {
+            let r = self.hole.max(tool) / 2.0 + self.rim;
+            let form = if self.tag == "round" { crate::flatkit::circle([0.0; 2], r) } else { around(&self.tag, r)? };
+            let m = napkinring::build(&napkinring::Opts { form, hole: self.hole, rim: self.rim, n: 1, band: (0.44 * self.hole).clamp(12.0, 26.0), t: self.o.t, tool }).ok()?;
+            let (area, f) = (&m.pieces[0].area, m.text?);
+            let b = span(area);
+            out.size = [b[2] - b[0], b[3] - b[1]];
+            // alle Namen gleich groß, der längste füllt das Band
+            let k = ((f[2] - f[0]) / size[0]).min((f[3] - f[1]) / size[1]);
+            for (i, a) in areas.iter().take(most).enumerate() {
+                let at = [(i % per) as f64 * (out.size[0] + 12.0) - b[0], (i / per) as f64 * -(out.size[1] + 12.0) - b[1], 0.0];
+                let mut p = Piece::new("bottleTag", area.clone(), vec![Place::flat(at)]);
+                if !a.is_empty() {
+                    let s = span(a);
+                    let big: Multi = a.iter().map(|p| p.iter().map(|r| r.iter().map(|q| [q[0] * k, q[1] * k]).collect()).collect()).collect();
+                    p.marks = moved(&big, [(f[0] + f[2] - (s[0] + s[2]) * k) / 2.0, (f[1] + f[3] - (s[1] + s[3]) * k) / 2.0]);
+                }
+                out.pieces.push(p);
+            }
+            return Some(out);
+        }
         if self.kind == "glass" {
             let (area, f) = glass(&Glass { form: tile(&self.form)?, w: self.w, stem: self.stem, web: least(c.mode).max(3.0), tool }, size[0] / size[1]).ok()??;
             let b = span(&area);
@@ -179,6 +213,7 @@ impl Generator for PlaceCard {
         take_enum(&s, "kind", &mut self.kind, &KINDS);
         take_enum(&s, "theme", &mut self.theme, &WREATH);
         take_enum(&s, "form", &mut self.form, &FORMS);
+        take_enum(&s, "tag", &mut self.tag, &super::forms(&["round"], &ALL));
         take_text(&s, "names", &mut self.names, LONG);
         take_count(&s, "from", &mut self.from, 0, 999);
         take_count(&s, "to", &mut self.to, 0, 999);
@@ -186,7 +221,7 @@ impl Generator for PlaceCard {
         take_enum(&s, "shape", &mut o.shape, &SHAPES);
         take_enum(&s, "spot", &mut o.spot, &SPOTS);
         take_count(&s, "feet", &mut o.feet, 1, 2);
-        for (k, v, lo, hi) in [("h", &mut self.h, 4.0, 120.0), ("w", &mut self.w, 25.0, 200.0), ("stem", &mut self.stem, 4.0, 25.0), ("margin", &mut o.margin, 2.0, 60.0), ("radius", &mut o.radius, 0.0, 60.0), ("size", &mut o.size, 6.0, 200.0),
+        for (k, v, lo, hi) in [("h", &mut self.h, 4.0, 120.0), ("w", &mut self.w, 25.0, 200.0), ("stem", &mut self.stem, 4.0, 25.0), ("hole", &mut self.hole, 18.0, 60.0), ("rim", &mut self.rim, 5.0, 40.0), ("margin", &mut o.margin, 2.0, 60.0), ("radius", &mut o.radius, 0.0, 60.0), ("size", &mut o.size, 6.0, 200.0),
             ("link", &mut o.link, 0.8, 10.0), ("fl", &mut o.fl, 15.0, 200.0), ("fh", &mut o.fh, 8.0, 60.0), ("t", &mut o.t, 1.5, 12.0), ("play", &mut o.play, 0.0, 1.0)] {
             take_num(&s, k, v, lo, hi);
         }
@@ -195,7 +230,7 @@ impl Generator for PlaceCard {
     }
     fn save(&self) -> String {
         let o = &self.o;
-        let mut s = json!({ "kind": self.kind, "names": self.names, "from": self.from, "to": self.to, "h": self.h, "theme": self.theme, "form": self.form, "w": self.w, "stem": self.stem, "shape": o.shape, "margin": o.margin,
+        let mut s = json!({ "kind": self.kind, "names": self.names, "from": self.from, "to": self.to, "h": self.h, "theme": self.theme, "form": self.form, "w": self.w, "stem": self.stem, "tag": self.tag, "hole": self.hole, "rim": self.rim, "shape": o.shape, "margin": o.margin,
             "radius": o.radius, "size": o.size, "spot": o.spot, "open": o.open, "link": o.link, "feet": o.feet, "fl": o.fl, "fh": o.fh, "t": o.t, "play": o.play });
         self.words.save(&mut s);
         s.to_string()
@@ -204,7 +239,7 @@ impl Generator for PlaceCard {
         let tx = c.tx;
         super::form::card(ui, tx, "template");
         pick(ui, tx, "tkt-kind", tx.t("crk.kind"), &mut self.kind, &KINDS, "tkt.kind.");
-        let tag = self.kind == "glass";
+        let tag = self.tags();
         super::form::card(ui, tx, "text");
         if self.kind == "table" {
             count(ui, tx.t("tkt.from"), &mut self.from, 0, 999);
@@ -217,7 +252,13 @@ impl Generator for PlaceCard {
             hint(ui, tx.t("tkt.namesHint"));
         }
         self.words.font_fields(ui, tx, "tkt");
-        if tag {
+        if self.kind == "bottle" {
+            super::form::card(ui, tx, "shape");
+            pick(ui, tx, "tkt-tag", tx.t("cst.shape"), &mut self.tag, &super::forms(&["round"], &ALL), "cst.shape.");
+            num(ui, tx.t("tkt.hole"), &mut self.hole, 18.0, 60.0, 0.5, "mm");
+            hint(ui, tx.t("tkt.holeHint"));
+            num(ui, tx.t("pst.rim"), &mut self.rim, 5.0, 40.0, 0.5, "mm");
+        } else if tag {
             super::form::card(ui, tx, "shape");
             pick(ui, tx, "tkt-form", tx.t("cst.shape"), &mut self.form, &FORMS, "tlt.form.");
             num(ui, tx.t("tlt.size"), &mut self.w, 25.0, 200.0, 1.0, "mm");
@@ -255,7 +296,7 @@ impl Generator for PlaceCard {
         }
     }
     fn cam3d(&self) -> super::box3d::Cam {
-        super::box3d::Cam { yaw: 0.4, elev: if self.kind == "glass" { 1.1 } else { 0.45 }, ..Default::default() }
+        super::box3d::Cam { yaw: 0.4, elev: if self.tags() { 1.1 } else { 0.45 }, ..Default::default() }
     }
     fn panels3d(&self, c: &Ctx) -> Option<(Value, f64)> {
         Some((view(&self.made(c, 0.0, SEEN, &mut vec![]).unwrap_or_default().pieces), self.o.t))
@@ -263,8 +304,11 @@ impl Generator for PlaceCard {
     fn build(&self, c: &Ctx) -> Out {
         let (tx, mut warn) = (c.tx, vec![]);
         let tool = if c.mode == "mill" { c.tool_d.unwrap_or(0.0) } else { 0.0 };
-        let (o, tag, f, min) = (&self.o, self.kind == "glass", |v: f64| to_fixed(v, 0), least(c.mode));
+        let (o, tag, f, min) = (&self.o, self.tags(), |v: f64| to_fixed(v, 0), least(c.mode));
         let Some(m) = self.made(c, tool, MANY, &mut warn) else {
+            if self.kind == "bottle" {
+                return Out { warn: vec![tx.tv("pst.warnRim", &[("v", f(napkinring::least(o.t).ceil()))])], ..Out::default() };
+            }
             return Out { warn: vec![tx.t(if tag { "tkt.warnSmall" } else { "osg.warnCalc" })], ..Out::default() };
         };
         if m.all > MANY {
@@ -292,7 +336,7 @@ impl Generator for PlaceCard {
         if k > SEEN {
             info.push(tx.tv("tkt.seen", &[("n", SEEN.to_string())]));
         }
-        info.push(tx.t(if tag { "tkt.build.glass" } else { "tkt.build.card" }));
+        info.push(tx.t(if self.kind == "bottle" { "tkt.build.bottle" } else if tag { "tkt.build.glass" } else { "tkt.build.card" }));
         Out { layout: Layout::Keep, info, warn, done: tx.tv("sto.done", &[("n", n)]), parts: l.parts }
     }
 }
@@ -347,6 +391,10 @@ mod tests {
             let m = go(format!(r#"{{"kind":"glass","form":"{form}"}}"#), i);
             assert!(m.pieces.iter().all(|p| !p.marks.is_empty()), "{form}");
         }
+        for (i, tag) in super::super::forms(&["round"], &ALL).iter().enumerate() {
+            let m = go(format!(r#"{{"kind":"bottle","tag":"{tag}","names":"Emma, Opa Bob"}}"#), i);
+            assert!(m.pieces.len() == 2 && m.pieces.iter().all(|p| p.area[0].len() == 2 && !p.marks.is_empty()), "{tag}");
+        }
         assert_eq!(go(r#"{"kind":"table","from":3,"to":9,"text":"Tisch","h":30,"theme":"none","fl":40}"#.into(), 0).pieces.len(), 14);
         // der Abstand zwischen Punkten und Buchstabe im ö ist bei 20 mm Schrift breit genug
         assert!(bad.borrow().is_empty(), "{:#?}", bad.borrow());
@@ -357,7 +405,8 @@ mod tests {
         let c = Ctx { tx: &tx, bed: [1600.0, 1200.0], mode: "mill", tool_d: Some(2.0) };
         assert!(PlaceCard::default().build(&c).warn.is_empty(), "{:?}", PlaceCard::default().build(&c).warn);
         let many = format!(r#"{{"names":"{}","h":4,"spot":"none"}}"#, "A,".repeat(155));
-        for (set, key) in [(many.as_str(), "tkt.warnMany"), (r#"{"open":true,"link":0.8,"names":"BOB"}"#, "tkt.warnThin"), (r#"{"fl":16}"#, "tkt.warnTip"), (r#"{"t":1.5}"#, "sw.warn.tool"), (r#"{"kind":"glass","w":25,"stem":12}"#, "tkt.warnSmall")] {
+        for (set, key) in [(many.as_str(), "tkt.warnMany"), (r#"{"open":true,"link":0.8,"names":"BOB"}"#, "tkt.warnThin"), (r#"{"fl":16}"#, "tkt.warnTip"), (r#"{"t":1.5}"#, "sw.warn.tool"), (r#"{"kind":"glass","w":25,"stem":12}"#, "tkt.warnSmall"),
+            (r#"{"kind":"bottle","rim":5,"t":6}"#, "pst.warnRim")] {
             let mut g = PlaceCard::default();
             g.load(set);
             let start: String = tx.t(key).chars().take_while(|c| *c != '{').collect();

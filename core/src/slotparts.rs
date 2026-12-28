@@ -224,7 +224,7 @@ pub fn inner_size(o: &DividerOptions) -> (f64, f64, f64) {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn make_part(kind: &str, len: f64, h: f64, slots: &[f64], from: &str, through_ends: bool, o: &DividerOptions) -> Result<Value, String> {
+pub(crate) fn make_part(kind: &str, len: f64, h: f64, slots: &[f64], from: &str, through_ends: bool, o: &DividerOptions) -> Result<Value, String> {
     let k = mx(0.0, o.kerf) / 2.0;
     let sw = o.thickness + o.clearance - 2.0 * k;
     let last = slots.len().wrapping_sub(1);
@@ -251,11 +251,11 @@ fn make_part(kind: &str, len: f64, h: f64, slots: &[f64], from: &str, through_en
     Ok(json!({ "kind": kind, "area": area, "w": len + 2.0 * k, "h": h + 2.0 * k, "slots": slots, "from": from }))
 }
 
-fn round1(v: f64) -> f64 {
+pub(crate) fn round1(v: f64) -> f64 {
     jsmath::to_fixed(v, 1).parse().unwrap_or(f64::NAN)
 }
 
-fn msg(key: &str, vars: &[(&str, f64)]) -> Value {
+pub(crate) fn msg(key: &str, vars: &[(&str, f64)]) -> Value {
     let mut m = Map::new();
     m.insert("key".into(), json!(key));
     if !vars.is_empty() {

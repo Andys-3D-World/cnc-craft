@@ -1,11 +1,15 @@
 //! TON ALS BILD UND ALS SCHALLPLATTE: Tondatei (WAV) einlesen, daraus Balken, eine Welle oder einen Kranz aus Balken machen –
 //! oder eine Rille für eine Platte zum Ausprobieren. Eigener Leser für WAV (PCM 8 bis 32 Bit und Fließkomma); andere
 //! Formate muss man vorher umwandeln.
-use crate::flatkit::{area_of, circle, closed, round_rect, union, XY};
+use crate::contours::contour;
+use crate::flatkit::{area_of, circle, closed, ribbon, round_rect, shifted, union, XY};
+use crate::motifs::bounds;
 use crate::polyclip::Multi;
 use std::f64::consts::PI;
 
-pub const STYLES: [&str; 4] = ["bars", "wave", "circle", "record"];
+pub const STYLES: [&str; 5] = ["bars", "wave", "circle", "form", "record"];
+/// Umrisse, durch die jede senkrechte Linie nur einmal geht: so wird jeder Balken ein Stück
+pub const FORMS: [&str; 6] = ["heart", "cloud", "drop", "egg", "shield", "hexagon"];
 pub const MAKES: [&str; 3] = ["piece", "cutout", "engrave"];
 /// so viele Werte kommen für die Bilder ins Projekt
 pub const VALUES: usize = 600;
@@ -117,6 +121,8 @@ pub struct Opts {
     /// Rand der Platte
     pub margin: f64,
     pub radius: f64,
+    /// Umriss bei „form“; `h` ist dann sein größeres Maß
+    pub form: String,
 }
 #[derive(Clone, Debug, Default)]
 pub struct Art {
@@ -154,6 +160,28 @@ fn rays(v: &[f64], o: &Opts) -> (Vec<Vec<XY>>, f64, f64, f64) {
         .collect();
     (out, b, p - b, r0)
 }
+/// tiefster und höchster Punkt des Umrisses an der Stelle x
+fn chord(ring: &[XY], x: f64) -> Option<[f64; 2]> {
+    let cuts = ring.iter().zip(ring.iter().cycle().skip(1)).filter(|(a, b)| (a[0] > x) != (b[0] > x)).map(|(a, b)| a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]));
+    cuts.fold(None, |r: Option<[f64; 2]>, y| Some(r.map_or([y, y], |r| [r[0].min(y), r[1].max(y)])))
+}
+/// Balken, die zusammen eine Form ergeben: laute Stellen reichen bis an ihren Rand, leise knapp halb so weit. Dazu die Mitten
+fn filled(v: &[f64], ring: &[XY], o: &Opts) -> (Vec<Vec<XY>>, f64, f64, Vec<XY>) {
+    let b = bounds(ring);
+    let p = (b[2] - b[0]) / v.len() as f64;
+    let w = p * o.fill / 100.0;
+    let (list, mids) = v
+        .iter()
+        .enumerate()
+        .filter_map(|(i, x)| {
+            let at = b[0] + (i as f64 + 0.5) * p;
+            let [lo, hi] = chord(ring, at)?;
+            let (m, h) = ((lo + hi) / 2.0, ((hi - lo) / 2.0 * (0.45 + 0.55 * x)).max(o.spine / 2.0).max(w / 2.0));
+            Some((round_rect(at - w / 2.0, m - h, at + w / 2.0, m + h, w / 2.0), [at, m]))
+        })
+        .unzip();
+    (list, w, p - w, mids)
+}
 /// Welle, oben und unten gleich
 fn wave(v: &[f64], o: &Opts) -> Vec<XY> {
     let low = o.spine.max(0.6) / 2.0;
@@ -179,6 +207,15 @@ pub fn art(v: &[f64], o: &Opts) -> Result<Art, String> {
     let v = squeeze(v, o.n.clamp(3, VALUES));
     if v.is_empty() {
         return Ok(Art::default());
+    }
+    if o.style == "form" {
+        let ring = contour(&o.form, o.h.max(10.0)).ok_or("form")?;
+        let (marks, bar, gap, mids) = filled(&v, &ring, o);
+        if o.make == "piece" {
+            let list: Vec<Multi> = marks.into_iter().map(area_of).collect();
+            return Ok(Art { body: union(ribbon(&mids, o.spine), &list)?, marks: vec![], bar: bar.min(o.spine), gap });
+        }
+        return Ok(Art { body: shifted(&area_of(ring), o.margin)?, marks, bar, gap });
     }
     let round = o.style == "circle";
     let (marks, bar, gap, r0) = match o.style.as_str() {
@@ -332,7 +369,34 @@ mod tests {
     }
 
     fn opts(style: &str, make: &str) -> Opts {
-        Opts { style: style.into(), make: make.into(), w: 200.0, h: 60.0, n: 40, fill: 60.0, spine: 4.0, margin: 10.0, radius: 5.0 }
+        Opts { style: style.into(), make: make.into(), w: 200.0, h: 60.0, n: 40, fill: 60.0, spine: 4.0, margin: 10.0, radius: 5.0, form: "heart".into() }
+    }
+
+    /// Form aus Balken: ein Stück, so groß wie eingestellt, und bei gleicher Lautstärke überall so breit wie der Umriss
+    #[test]
+    fn bars_fill_a_shape() {
+        for form in FORMS {
+            let ring = contour(form, 160.0).unwrap();
+            let b = bounds(&ring);
+            for i in 0..200 {
+                let x = b[0] + (b[2] - b[0]) * (i as f64 + 0.5) / 200.0;
+                let n = ring.iter().zip(ring.iter().cycle().skip(1)).filter(|(a, b)| (a[0] > x) != (b[0] > x)).count();
+                assert_eq!(n, 2, "{form} at {x}");
+            }
+            let o = Opts { form: form.into(), h: 160.0, ..opts("form", "piece") };
+            let a = art(&sample(), &o).unwrap();
+            let s = span(&a.body);
+            assert_eq!((a.body.len(), a.marks.len()), (1, 0), "{form}");
+            assert!((s[2] - s[0]).max(s[3] - s[1]) < 164.1 && (s[2] - s[0]).max(s[3] - s[1]) > 110.0, "{form} {s:?}");
+            // alles gleich laut: die Balken füllen 60 % der Form
+            let full = art(&[1.0; 40], &o).unwrap();
+            let share = wood(&full.body) / wood(&area_of(ring.clone()));
+            assert!((0.58..0.68).contains(&share), "{form} {share}");
+            // aus einer Platte: rundum 10 mm Rand
+            let p = art(&sample(), &Opts { make: "cutout".into(), ..o }).unwrap();
+            let q = span(&p.body);
+            assert!(p.marks.len() == 40 && p.body.len() == 1 && (q[2] - q[0] - (b[2] - b[0]) - 20.0).abs() < 0.2, "{form} {q:?}");
+        }
     }
 
     #[test]

@@ -492,6 +492,12 @@ fn feet() -> Vec<Line> {
     l
 }
 
+/// Umriss aus contours.rs, mittig im Feld
+fn contour(kind: &str) -> Vec<Line> {
+    let r = crate::contours::contour(kind, 0.94).unwrap_or_default();
+    let b = crate::motifs::bounds(&r);
+    vec![closed(r.iter().chain(r.first()).map(|q| [q[0] + 0.5 - (b[0] + b[2]) / 2.0, q[1] + 0.5 - (b[1] + b[3]) / 2.0]).collect())]
+}
 pub fn icon_lines(kind: &str) -> Vec<Line> {
     match kind {
         "clock" => clock(),
@@ -502,6 +508,7 @@ pub fn icon_lines(kind: &str) -> Vec<Line> {
         "star" => star(),
         "leaf" => leaf(),
         "flower" => flower(),
+        "cloud" | "bear" | "cat" | "clover" => contour(kind),
         _ => butterfly(),
     }
 }

@@ -4,17 +4,20 @@ use super::build3d::Words;
 use super::one_sign::least;
 use super::platelist::{bed_warnings, lay};
 use super::{check, num, pick, take_bool, take_enum, take_num, Ctx, Generator, Layout, Out};
-use crate::flatkit::span;
+use crate::contours::{contour, ALL};
+use crate::flatkit::{area_of, span};
 use crate::jsmath::to_fixed;
 use crate::letterstencil::{stencil, Opts, Stencil, HOLES};
 use eframe::egui;
 use serde_json::{json, Value};
 
-const WHAT: [&str; 4] = ["text", "digits", "letters", "both"];
+const WHAT: [&str; 5] = ["text", "digits", "letters", "both", "form"];
 
 pub struct LetterStencil {
     pub o: Opts,
     what: String,
+    /// Umriss, wenn statt Schrift eine Form gebraucht wird
+    form: String,
     /// Höhe der Großbuchstaben
     h: f64,
     /// zusätzlicher Abstand der Zeichen: dazwischen bleibt Material stehen
@@ -28,6 +31,7 @@ impl Default for LetterStencil {
         LetterStencil {
             o: Opts { margin: 20.0, radius: 4.0, link: 3.0, both: true, holes: "4".into(), hole: 4.0, marks: true },
             what: "text".into(),
+            form: "heart".into(),
             h: 60.0,
             gap: 4.0,
             each: false,
@@ -42,12 +46,19 @@ impl LetterStencil {
             "digits" => "0123456789".into(),
             "letters" => abc(),
             "both" => abc() + "0123456789",
+            "form" => self.form.clone(),
             _ => self.words.text.trim().to_string(),
         }
     }
     /// Platten mit ihrem Namen
     fn plates(&self, c: &Ctx, warn: &mut Vec<String>) -> Vec<(Stencil, String)> {
         let tx = c.tx;
+        if self.what == "form" {
+            let name = tx.t(&format!("form.{}", self.form));
+            // so hoch wie eingestellt, die Breite folgt der Form
+            let high = |r: &[[f64; 2]]| { let b = crate::motifs::bounds(r); b[3] - b[1] };
+            return contour(&self.form, self.h).and_then(|r| contour(&self.form, self.h * self.h / high(&r))).and_then(|r| stencil(&self.o, &area_of(r), None).ok()).map(|s| (s, name)).into_iter().collect();
+        }
         let text = self.content();
         if !self.each {
             let a = self.words.area_wide(tx, &text, [self.h, self.gap], warn);
@@ -104,6 +115,7 @@ impl Generator for LetterStencil {
         take_num(&s, "hole", &mut o.hole, 2.0, 20.0);
         take_bool(&s, "marks", &mut o.marks);
         take_enum(&s, "what", &mut self.what, &WHAT);
+        take_enum(&s, "form", &mut self.form, &ALL);
         take_num(&s, "h", &mut self.h, 8.0, 800.0);
         take_num(&s, "gap", &mut self.gap, 0.0, 100.0);
         take_bool(&s, "each", &mut self.each);
@@ -112,7 +124,7 @@ impl Generator for LetterStencil {
     fn save(&self) -> String {
         let o = &self.o;
         let mut s = json!({ "margin": o.margin, "radius": o.radius, "link": o.link, "both": o.both, "holes": o.holes, "hole": o.hole, "marks": o.marks,
-            "what": self.what, "h": self.h, "gap": self.gap, "each": self.each });
+            "what": self.what, "form": self.form, "h": self.h, "gap": self.gap, "each": self.each });
         self.words.save(&mut s);
         s.to_string()
     }
@@ -122,21 +134,26 @@ impl Generator for LetterStencil {
         pick(ui, tx, "lstn-what", tx.t("lstn.what"), &mut self.what, &WHAT, "lstn.what.");
         if self.what == "text" {
             self.words.fields(ui, tx, "lstn", tx.t("ds.text"));
+        } else if self.what == "form" {
+            pick(ui, tx, "lstn-form", tx.t("part.shape"), &mut self.form, &ALL, "form.");
         } else {
             self.words.font_fields(ui, tx, "lstn");
         }
-        num(ui, tx.t("lstn.h"), &mut self.h, 8.0, 800.0, 1.0, "mm");
-        if !self.each {
-            num(ui, tx.t("lstn.gap"), &mut self.gap, 0.0, 100.0, 0.5, "mm");
-        }
-        check(ui, tx.t("lstn.each"), &mut self.each);
-        hint(ui, tx.t("lstn.eachHint"));
+        num(ui, tx.t(if self.what == "form" { "part.height" } else { "lstn.h" }), &mut self.h, 8.0, 800.0, 1.0, "mm");
         let o = &mut self.o;
-        super::form::card(ui, tx, "mount");
-        num(ui, tx.t("osg.link"), &mut o.link, 1.0, 30.0, 0.5, "mm");
-        check(ui, tx.t("lstn.both"), &mut o.both);
+        // eine Form ist ein Loch: nichts fällt heraus, also keine Stege und keine Platte je Zeichen
+        if self.what != "form" {
+            if !self.each {
+                num(ui, tx.t("lstn.gap"), &mut self.gap, 0.0, 100.0, 0.5, "mm");
+            }
+            check(ui, tx.t("lstn.each"), &mut self.each);
+            hint(ui, tx.t("lstn.eachHint"));
+            super::form::card(ui, tx, "mount");
+            num(ui, tx.t("osg.link"), &mut o.link, 1.0, 30.0, 0.5, "mm");
+            check(ui, tx.t("lstn.both"), &mut o.both);
+        }
         super::form::card(ui, tx, "frame");
-        num(ui, tx.t("lstn.margin"), &mut o.margin, 5.0, 200.0, 1.0, "mm");
+        num(ui, tx.t(if self.what == "form" { "sna.margin" } else { "lstn.margin" }), &mut o.margin, 5.0, 200.0, 1.0, "mm");
         num(ui, tx.t("part.radius"), &mut o.radius, 0.0, 60.0, 1.0, "mm");
         pick(ui, tx, "lstn-holes", tx.t("lstn.holes"), &mut o.holes, &HOLES, "osg.holes.");
         if o.holes != "0" {
@@ -194,7 +211,7 @@ mod tests {
                         g.words.font = font.into();
                     }
                     let o = g.build(&c);
-                    let want = if !each { 1 } else { match what { "digits" => 10, "letters" => 26, "both" => 36, _ => 12 } };
+                    let want = if !each { 1 } else { match what { "digits" => 10, "letters" => 26, "both" => 36, "form" => 1, _ => 12 } };
                     assert_eq!(o.parts.len(), want, "{font} {what}: {:?}", o.warn);
                     for p in &o.parts {
                         assert_eq!(p.lines.iter().filter(|l| l.mode == "outside").count(), 1, "{font} {what} {}", p.label);
@@ -202,6 +219,27 @@ mod tests {
                     assert!(!o.warn.iter().any(|w| w.contains("loose")), "{:?}", o.warn);
                 }
             }
+        }
+    }
+    /// Schablone einer Form: ein Loch in einer Platte, so hoch wie eingestellt
+    #[test]
+    fn every_form_has_a_plate() {
+        let tx = Texts::new("en");
+        let c = Ctx { tx: &tx, bed: [600.0, 400.0], mode: "laser", tool_d: None };
+        for form in ALL {
+            let mut g = LetterStencil::default();
+            g.load(&format!(r#"{{"what":"form","form":"{form}","h":100,"holes":"0","marks":false}}"#));
+            let o = g.build(&c);
+            assert!(o.warn.is_empty() && o.parts.len() == 1 && o.parts[0].lines.len() == 2, "{form}: {} {:?}", o.parts[0].lines.len(), o.warn);
+            let hole = o.parts[0].lines.iter().find(|l| l.mode != "outside").unwrap();
+            let b = crate::motifs::bounds(&hole.pts);
+            assert!((b[3] - b[1] - 100.0).abs() < 0.1, "{form} {b:?}");
+            // nicht verzerrt: Breite zu Höhe wie beim Umriss selbst
+            let own = crate::motifs::bounds(&contour(form, 100.0).unwrap());
+            assert!(((b[2] - b[0]) / (b[3] - b[1]) - (own[2] - own[0]) / (own[3] - own[1])).abs() < 0.01, "{form} {b:?}");
+            let mut h = LetterStencil::default();
+            h.load(&g.save());
+            assert_eq!(h.save(), g.save());
         }
     }
     #[test]

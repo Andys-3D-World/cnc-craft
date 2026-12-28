@@ -1,14 +1,16 @@
 //! LOCHWAND MIT HAKEN – Fenster zur Rechnung aus core/src/pegwall.rs; 3D-Ansicht mit allem, was an der Platte hängt.
 use super::boxkit::{area_lines, hint};
+use super::build3d::dowel;
 use super::platelist::{bed_warnings, count, lay, panels, take_count};
 use super::{check, num, pick, take_bool, take_enum, take_num, Ctx, Generator, Layout, Out, XY};
 use crate::jsmath::to_fixed;
-use crate::pegwall::{wall, Opts, Wall, GRIDS, MIN_WEB};
+use crate::kit::Place;
+use crate::pegwall::{arm_out, wall, Opts, Wall, GRIDS, MIN_WEB};
 use eframe::egui;
 use serde_json::{json, Value};
 
 fn defaults() -> Opts {
-    Opts { w: 280.0, h: 280.0, t: 4.0, play: 0.2, grid: "straight".into(), px: 35.0, py: 35.0, slot: 16.0, edge: 20.0, radius: 8.0, screw: 4.5, hooks: 4, hook_l: 30.0, hook_tip: 10.0, shelves: 1, racks: 1, cols: 3, depth: 60.0, hole: 16.0, open: false, tool: 0.0 }
+    Opts { w: 280.0, h: 280.0, t: 4.0, play: 0.2, grid: "straight".into(), px: 35.0, py: 35.0, slot: 16.0, edge: 20.0, radius: 8.0, screw: 4.5, hooks: 4, hook_l: 30.0, hook_tip: 10.0, shelves: 1, racks: 1, cols: 3, depth: 60.0, hole: 16.0, open: false, bins: 0, front: 32.0, bars: 0, rod: 12.0, out: 45.0, tool: 0.0 }
 }
 pub struct PegWall {
     pub o: Opts,
@@ -24,6 +26,11 @@ impl PegWall {
     }
 }
 
+/// so weit steht der Rundstab links und rechts über die Arme
+const ROD_OVER: f64 = 10.0;
+fn rod_len(o: &Opts) -> f64 {
+    o.cols as f64 * o.px + o.t + 2.0 * ROD_OVER
+}
 /// Wand von vorn: x nach rechts, y nach hinten, z nach oben; die Vorderseite der Platte liegt bei y = −t
 fn view(w: &Wall, o: &Opts) -> Value {
     let get = |n: &str| w.pieces.iter().find(|p| p.name == n).map(|p| &p.area);
@@ -34,12 +41,33 @@ fn view(w: &Wall, o: &Opts) -> Value {
     // Haken und Träger stehen senkrecht zur Platte: ihr x zeigt nach vorn
     let side = |out: &mut Vec<Value>, name: &str, at: XY| {
         if let Some(a) = get(name) {
-            out.extend(panels(if name == "hook" { "pegHook" } else { "pegBracket" }, a, &json!({ "o": [at[0] + o.t / 2.0, -o.t, at[1]], "u": [0, -1, 0], "v": [0, 0, 1], "n": [-1, 0, 0] }), Some([0xc8, 0x8a, 0x4a]), &[]));
+            out.extend(panels(match name { "hook" => "pegHook", "arm" => "pegArm", "binSide" => "pegBinSide", _ => "pegBracket" }, a, &json!({ "o": [at[0] + o.t / 2.0, -o.t, at[1]], "u": [0, -1, 0], "v": [0, 0, 1], "n": [-1, 0, 0] }), Some([0xc8, 0x8a, 0x4a]), &[]));
         }
     };
     for h in &w.hung {
         if h.name == "hook" {
             side(&mut out, "hook", h.at);
+            continue;
+        }
+        let far = [h.at[0] + o.cols as f64 * o.px, h.at[1]];
+        if h.name == "bar" {
+            side(&mut out, "arm", h.at);
+            side(&mut out, "arm", far);
+            let x = arm_out(o);
+            out.extend(dowel(&Place { o: [h.at[0] - o.t / 2.0 - ROD_OVER, -o.t - x, h.at[1] + w.rod_at], u: [0.0, 1.0, 0.0], v: [0.0, 0.0, 1.0] }, o.rod, rod_len(o)));
+            continue;
+        }
+        if h.name == "bin" {
+            let [f, z] = w.bin.unwrap_or_default();
+            side(&mut out, "binSide", h.at);
+            side(&mut out, "binSide", far);
+            let (x, y) = (h.at[0] + o.t / 2.0, h.at[1] + z);
+            if let Some(a) = get("binFloor") {
+                out.extend(panels("pegBinFloor", a, &json!({ "o": [x, -o.t - 1.0, y], "u": [1, 0, 0], "v": [0, -1, 0], "n": [0, 0, 1] }), Some([0xd9, 0xa0, 0x62]), &[]));
+            }
+            if let Some(a) = get("binFront") {
+                out.extend(panels("pegBinFront", a, &json!({ "o": [x, -o.t - f, y + o.t], "u": [1, 0, 0], "v": [0, 0, 1], "n": [0, -1, 0] }), Some([0xd9, 0xa0, 0x62]), &[]));
+            }
             continue;
         }
         side(&mut out, "bracket", h.at);
@@ -99,12 +127,17 @@ impl Generator for PegWall {
         take_num(&s, "depth", &mut o.depth, 30.0, 250.0);
         take_num(&s, "hole", &mut o.hole, 3.0, 80.0);
         take_bool(&s, "open", &mut o.open);
+        take_count(&s, "bins", &mut o.bins, 0, 10);
+        take_num(&s, "front", &mut o.front, 10.0, 200.0);
+        take_count(&s, "bars", &mut o.bars, 0, 10);
+        take_num(&s, "rod", &mut o.rod, 4.0, 40.0);
+        take_num(&s, "out", &mut o.out, 15.0, 200.0);
     }
     fn save(&self) -> String {
         let o = &self.o;
         json!({ "w": o.w, "h": o.h, "t": o.t, "play": o.play, "grid": o.grid, "px": o.px, "py": o.py, "slot": o.slot, "edge": o.edge, "radius": o.radius,
             "screw": o.screw, "hooks": o.hooks, "hookL": o.hook_l, "hookTip": o.hook_tip, "shelves": o.shelves, "racks": o.racks, "cols": o.cols,
-            "depth": o.depth, "hole": o.hole, "open": o.open })
+            "depth": o.depth, "hole": o.hole, "open": o.open, "bins": o.bins, "front": o.front, "bars": o.bars, "rod": o.rod, "out": o.out })
         .to_string()
     }
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
@@ -126,9 +159,21 @@ impl Generator for PegWall {
         }
         count(ui, tx.t("pgw.shelves"), &mut o.shelves, 0, 10);
         count(ui, tx.t("pgw.racks"), &mut o.racks, 0, 10);
-        if o.shelves + o.racks > 0 {
+        count(ui, tx.t("pgw.bins"), &mut o.bins, 0, 10);
+        count(ui, tx.t("pgw.bars"), &mut o.bars, 0, 10);
+        if o.shelves + o.racks + o.bins + o.bars > 0 {
             count(ui, tx.t("pgw.cols"), &mut o.cols, 1, 20);
+        }
+        if o.shelves + o.racks + o.bins > 0 {
             num(ui, tx.t("pgw.depth"), &mut o.depth, 30.0, 250.0, 1.0, "mm");
+        }
+        if o.bins > 0 {
+            num(ui, tx.t("pgw.front"), &mut o.front, 10.0, 200.0, 1.0, "mm");
+        }
+        if o.bars > 0 {
+            num(ui, tx.t("rod.d"), &mut o.rod, 4.0, 40.0, 0.5, "mm");
+            num(ui, tx.t("pgw.out"), &mut o.out, 15.0, 200.0, 1.0, "mm");
+            hint(ui, tx.t("pgw.barHint"));
         }
         if o.racks > 0 {
             num(ui, tx.t("pgw.hole"), &mut o.hole, 3.0, 80.0, 0.5, "mm");
@@ -159,7 +204,7 @@ impl Generator for PegWall {
     }
     fn build(&self, c: &Ctx) -> Out {
         let (tx, o) = (c.tx, self.calc(c));
-        let Ok(w) = wall(&o) else { return Out::default() };
+        let Ok(w) = wall(&o) else { return Out { warn: vec![tx.t("pgw.warnBin")], ..Out::default() } };
         let mut list = vec![];
         for p in &w.pieces {
             for _ in 0..p.n {
@@ -197,6 +242,12 @@ impl Generator for PegWall {
         if o.racks > 0 {
             info.push(tx.tv("pgw.infoRack", &[("n", n(w.rack_holes))]));
         }
+        if o.bars > 0 {
+            info.push(tx.tv("rod.need", &[("n", n(o.bars)), ("d", f(o.rod)), ("l", to_fixed(rod_len(&o), 0))]));
+        }
+        if o.bins > 0 {
+            info.push(tx.t("pgw.build.bin"));
+        }
         Out { layout: Layout::Keep, info, warn, done: tx.tv("pgw.done", &[("n", n(laid.parts.len()))]), parts: laid.parts }
     }
 }
@@ -205,6 +256,30 @@ impl Generator for PegWall {
 mod tests {
     use super::*;
     use crate::texts::Texts;
+
+    /// Kisten und Stangen: alle Teile auf dem Bett und in der Ansicht, Boden und Vorderwand zwischen den Seiten
+    #[test]
+    fn bins_and_bars_hang_too() {
+        let tx = Texts::new("de");
+        for (mode, tool) in [("laser", None), ("mill", Some(3.0))] {
+            let c = Ctx { tx: &tx, bed: [400.0, 400.0], mode, tool_d: tool };
+            let mut g = PegWall::default();
+            g.load(r#"{"hooks":0,"shelves":0,"racks":0,"bins":2,"bars":1}"#);
+            let o = g.build(&c);
+            assert!(o.warn.is_empty(), "{:?}", o.warn);
+            // Platte, je Kiste 2 Seiten, Boden, Vorderwand, 2 Arme, 8 Scheiben
+            assert_eq!(o.parts.len(), 1 + 2 * 4 + 2 + 8);
+            assert!(o.info.contains(&tx.tv("rod.need", &[("n", "1".into()), ("d", "12.0".into()), ("l", "129".into())])), "{:?}", o.info);
+            let (v, _) = g.panels3d(&c).unwrap();
+            let named = |n: &str| v.as_array().unwrap().iter().filter(|p| p["name"] == n).count();
+            assert_eq!((named("pegBinSide"), named("pegBinFloor"), named("pegBinFront"), named("pegArm")), (4, 2, 2, 2));
+            let mut h = PegWall::default();
+            h.load(&g.save());
+            assert_eq!(h.save(), g.save());
+            g.load(r#"{"bins":1,"cols":1,"px":18}"#);
+            assert_eq!(g.build(&c).warn, vec![tx.t("pgw.warnBin")]);
+        }
+    }
 
     #[test]
     fn everything_is_cut_and_hangs_in_the_view() {

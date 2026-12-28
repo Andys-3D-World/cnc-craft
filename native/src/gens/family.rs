@@ -15,7 +15,9 @@ use crate::texts::Texts;
 use eframe::egui;
 use serde_json::{json, Value};
 
-const LAYOUTS: [&str; 3] = ["branch", "joined", "tree"];
+const LAYOUTS: [&str; 5] = ["branch", "joined", "tree", "house", "heart"];
+/// ein Stück mit allen Namen untereinander; braucht mehr Höhe als ein Anhänger
+const WHOLE: [&str; 3] = ["tree", "house", "heart"];
 const BARS: [&str; 2] = ["plain", "branch"];
 const INNERS: [&str; 2] = ["engrave", "score"];
 const MOTIFS: [&str; 12] = ["ball", "star", "heart", "bell", "tree", "arch", "egg", "flower", "mitten", "stocking", "hat", "snowman"];
@@ -187,7 +189,12 @@ impl Generator for Family {
             super::choose(ui, id, label, v, &opts);
         };
         super::form::card(ui, c.tx, "shape");
+        let before = o.layout.clone();
         sel(ui, "fam-layout", tx.t("fam.layout"), &mut o.layout, &LAYOUTS, &|k| tx.t(&format!("fam.layout.{k}")));
+        // von Anhängern zum ganzen Stück und zurück: die Höhe passt sonst nie
+        if WHOLE.contains(&before.as_str()) != WHOLE.contains(&o.layout.as_str()) {
+            o.size = if WHOLE.contains(&o.layout.as_str()) { o.size.max(160.0) } else { o.size.min(50.0) };
+        }
         super::form::card(ui, c.tx, "text");
         if let Some(f) = o.family.as_mut() {
             super::text(ui, tx.t("fam.family"), f, 40);
@@ -195,8 +202,8 @@ impl Generator for Family {
         ui.label(tx.t("fam.names"));
         ui.add_sized([super::form::COL, 90.0], egui::TextEdit::multiline(&mut o.names).char_limit(600));
         ui.end_row();
-        super::form::card(ui, c.tx, "deco");
-        if o.layout != "tree" {
+        if !WHOLE.contains(&o.layout.as_str()) {
+            super::form::card(ui, c.tx, "deco");
             sel(ui, "fam-motif", tx.t("fam.motif"), &mut o.motif, &MOTIFS, &|k| tx.t(&motif_key(k)));
             sel(ui, "fam-bar", tx.t("fam.bar"), &mut o.bar, &BARS, &|k| tx.t(&format!("fam.bar.{k}")));
         }
@@ -301,6 +308,21 @@ mod tests {
         }
         assert!(out.parts.iter().any(|p| p.lines.iter().any(|l| l.mode == "engraveArea")));
         assert_eq!(out.done, tx.tv("fam.done", &[("n", "5".into())]));
+    }
+
+    /// Haus und Herz: ein Teil, mit den vier Vorgabe-Namen und mit zwölf
+    #[test]
+    fn house_and_heart_are_one_piece() {
+        let tx = Texts::new("de");
+        for layout in ["house", "heart"] {
+            for (size, names) in [(160.0, DEFAULT_NAMES.to_string()), (380.0, (1..=12).map(|i| format!("Name {i}")).collect::<Vec<_>>().join("\n"))] {
+                let mut g = Family::default();
+                g.load(&json!({ "layout": layout, "size": size, "names": names }).to_string());
+                let o = g.build(&ctx(&tx));
+                assert!(o.ok() && o.warn.is_empty() && o.parts.len() == 1, "{layout} {size}: {:?}", o.warn);
+                assert!(o.parts[0].lines.iter().filter(|l| l.mode == "engraveArea").count() >= 5);
+            }
+        }
     }
 
     #[test]

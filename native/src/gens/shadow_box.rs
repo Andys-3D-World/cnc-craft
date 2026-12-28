@@ -18,7 +18,7 @@ use eframe::egui;
 use serde_json::{json, Value};
 
 /// BOX_SHAPES aus shadowBox.ts, dazu Formen der Jahreszeiten aus der Anhänger-Sammlung (ornament_body)
-const BOX_SHAPES: [&str; 19] = ["arch", "bell", "ball", "heart", "tree", "egg", "pumpkin", "ghost", "star", "snowflake", "flower", "bunny", "butterfly", "sun", "shell", "leaf", "acorn", "mushroom", "bat"];
+const BOX_SHAPES: [&str; 27] = ["arch", "bell", "ball", "heart", "tree", "egg", "pumpkin", "ghost", "star", "snowflake", "flower", "bunny", "butterfly", "sun", "shell", "leaf", "acorn", "mushroom", "bat", "clover", "drop", "cloud", "apple", "shield", "house", "cat", "bear"];
 /// SCENE_KINDS ohne „none“
 const SCENES: [&str; 9] = ["hills", "trees", "village", "gifts", "easter", "spring", "summer", "autumn", "halloween"];
 const SKIES: [&str; 3] = ["engrave", "cut", "none"];
@@ -461,7 +461,7 @@ mod tests {
             .to_vec();
         keys.extend(SKIES.iter().map(|k| format!("sb.sky.{k}")));
         keys.extend(POSITIONS.iter().map(|k| format!("sb.textPos.{k}")));
-        keys.extend(BOX_SHAPES.iter().map(|k| format!("sb.shape.{k}")));
+        keys.extend(BOX_SHAPES.iter().map(|k| format!("{}{k}", if crate::ornament::FORM_SHAPES.contains(k) { "form." } else { "sb.shape." })));
         keys.extend(SCENES.iter().map(|k| format!("orn.scene.{k}")));
         for th in themes::THEMES {
             keys.push(format!("deco.theme.{th}"));

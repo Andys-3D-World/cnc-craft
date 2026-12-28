@@ -5,7 +5,7 @@ use super::platelist::{bed_warnings, count, take_count};
 use super::{check, num, pick, take_bool, take_enum, take_num, Ctx, Generator, Layout, Out};
 use crate::jsmath::{js_num, to_fixed};
 use crate::kit::Place;
-use crate::spintop::{preset, tops, Opts, PATTERNS, STEMS};
+use crate::spintop::{preset, tops, Opts, FORMS, PATTERNS, STEMS};
 use eframe::egui;
 use serde_json::{json, Value};
 
@@ -56,6 +56,7 @@ impl Generator for SpinTop {
         let o = &mut self.o;
         take_enum(&s, "pattern", &mut o.pattern, &designs());
         take_enum(&s, "stem", &mut o.stem, &STEMS);
+        take_enum(&s, "form", &mut o.form, &FORMS);
         take_count(&s, "n", &mut o.n, 1, 12);
         take_bool(&s, "wave", &mut o.wave);
         for (k, v, lo, hi) in [("d", &mut o.d, 40.0, 150.0), ("rod", &mut o.rod, 3.0, 12.0), ("t", &mut o.t, 2.0, 12.0), ("play", &mut o.play, 0.0, 1.0)] {
@@ -64,7 +65,7 @@ impl Generator for SpinTop {
     }
     fn save(&self) -> String {
         let o = &self.o;
-        json!({ "pattern": o.pattern, "stem": o.stem, "n": o.n, "wave": o.wave, "d": o.d, "rod": o.rod, "t": o.t, "play": o.play }).to_string()
+        json!({ "pattern": o.pattern, "stem": o.stem, "form": o.form, "n": o.n, "wave": o.wave, "d": o.d, "rod": o.rod, "t": o.t, "play": o.play }).to_string()
     }
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
         let (tx, o) = (c.tx, &mut self.o);
@@ -74,9 +75,13 @@ impl Generator for SpinTop {
         if o.n > 1 && o.pattern != "none" {
             hint(ui, tx.t("spt.nextHint"));
         }
+        super::form::card(ui, tx, "shape");
+        pick(ui, tx, "spt-form", tx.t("part.shape"), &mut o.form, &FORMS, "spt.form.");
+        if o.form == "round" {
+            check(ui, tx.t("spt.wave"), &mut o.wave);
+        }
         super::form::card(ui, tx, "size");
         num(ui, tx.t("spt.d"), &mut o.d, 40.0, 150.0, 1.0, "mm");
-        check(ui, tx.t("spt.wave"), &mut o.wave);
         super::form::card(ui, tx, "mount");
         pick(ui, tx, "spt-stem", tx.t("spt.stem"), &mut o.stem, &STEMS, "spt.stem.");
         if o.stem == "rod" {

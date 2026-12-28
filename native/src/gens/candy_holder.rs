@@ -757,7 +757,7 @@ mod tests {
         }
         for k in themes::THEMES {
             keys.push(format!("deco.theme.{k}"));
-            keys.extend(themes::list(k, Key::Shapes).iter().map(|s| format!("orn.shape.{s}")));
+            keys.extend(themes::list(k, Key::Shapes).iter().map(|s| crate::gens::orn::shape_key(s)));
             keys.extend(themes::list(k, Key::Toppers).iter().map(|s| format!("orn.topper.{s}")));
             keys.extend(themes::list(k, Key::Decos).iter().map(|s| format!("orn.deco.{s}")));
         }

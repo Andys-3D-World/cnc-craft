@@ -17,7 +17,7 @@ type XY = [f64; 2];
 
 /// `image` = eigenes Motiv (slatpic.rs)
 pub const PATTERNS: [&str; 15] = ["wave", "dunes", "rings", "drops", "dome", "random", "zigzag", "hills", "diamonds", "spiral", "sun", "river", "mountains", "heart", "image"];
-pub const SHAPES: [&str; 3] = ["rect", "oval", "arch"];
+pub const SHAPES: [&str; 6] = ["rect", "oval", "arch", "gable", "hexagon", "octagon"];
 pub const BACKS: [&str; 3] = ["plate", "rails", "none"];
 /// höchstens so viele Felder je Richtung
 pub const MAX_SPLIT: usize = 12;
@@ -302,6 +302,16 @@ pub fn outline(o: &SlatOptions, ix: f64, iy: f64) -> Vec<XY> {
             v.extend(arc(w / 2.0, h - ry, w / 2.0 - ix, ry - iy, 0.0, PI));
             v
         }
+        // Ecken in Teilen von Breite und Höhe
+        "gable" | "hexagon" | "octagon" => {
+            const C: f64 = 1.0 - std::f64::consts::FRAC_1_SQRT_2;
+            let v: &[XY] = match o.shape.as_str() {
+                "gable" => &[[0.0, 0.0], [1.0, 0.0], [1.0, 0.72], [0.5, 1.0], [0.0, 0.72]],
+                "hexagon" => &[[0.25, 0.0], [0.75, 0.0], [1.0, 0.5], [0.75, 1.0], [0.25, 1.0], [0.0, 0.5]],
+                _ => &[[C, 0.0], [1.0 - C, 0.0], [1.0, C], [1.0, 1.0 - C], [1.0 - C, 1.0], [C, 1.0], [0.0, 1.0 - C], [0.0, C]],
+            };
+            v.iter().map(|q| [ix + q[0] * (w - 2.0 * ix), iy + q[1] * (h - 2.0 * iy)]).collect()
+        }
         _ => vec![[ix, iy], [w - ix, iy], [w - ix, h - iy], [ix, h - iy]],
     }
 }
@@ -420,8 +430,8 @@ pub fn slat_wall(o: &SlatOptions, tol: f64) -> Result<SlatWall, String> {
     // Rand, der um jeden Schlitz stehen bleibt
     let edge = o.t.max(4.0);
     // neben der ersten und letzten Lamelle bleibt dieser Rand auch: dort darf die Rückwand weniger zurückstehen. Die runde Wand
-    // hat dort keine gerade Kante, ihre kurzen Lamellen fallen einfach weg
-    let side_inset = if o.shape == "oval" { o.inset } else { o.inset.min((pitch - slot_w) / 2.0 - edge).max(0.0) };
+    // (und das Sechseck mit stehenden Lamellen) hat dort keine gerade Kante, ihre kurzen Lamellen fallen einfach weg
+    let side_inset = if o.shape == "oval" || (o.shape == "hexagon" && o.upright) { o.inset } else { o.inset.min((pitch - slot_w) / 2.0 - edge).max(0.0) };
     let outer = outline(o, 0.0, 0.0);
     let inner = if o.upright { outline(o, side_inset, o.inset) } else { outline(o, o.inset, side_inset) };
     let row_at = |k: usize| along * k as f64 / rows as f64;
@@ -760,10 +770,10 @@ mod tests {
 
     #[test]
     fn round_walls_keep_every_slot_inside_the_plate() {
-        for shape in ["oval", "arch"] {
+        for shape in &SHAPES[1..] {
             for upright in [true, false] {
                 for back in ["plate", "rails"] {
-                    let o = SlatOptions { shape: shape.into(), upright, back: back.into(), n: 30, ..opts() };
+                    let o = SlatOptions { shape: (*shape).into(), upright, back: back.into(), n: 30, ..opts() };
                     let r = slat_wall(&o, 0.03).unwrap();
                     assert_eq!(r.back, "plate");
                     assert_eq!(r.slats.len() + r.dropped, 30, "{shape}");

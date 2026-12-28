@@ -17,43 +17,43 @@ pub struct ThemeSet {
 /// THEME_SETS aus themes.ts
 const SETS: [(&str, ThemeSet); 7] = [
     ("christmas", ThemeSet {
-        shapes: &["ball", "star", "tree", "bell", "snowflake", "arch", "heart"],
+        shapes: &["ball", "star", "tree", "bell", "snowflake", "arch", "heart", "house", "bear"],
         decos: &["stars", "flakes", "trees", "hearts", "dots", "mixed"],
         toppers: &["antlers", "bow", "cap"],
         scenes: &["trees", "village", "gifts", "hills"],
     }),
     ("easter", ThemeSet {
-        shapes: &["egg", "bunny", "flower", "arch", "heart"],
+        shapes: &["egg", "bunny", "flower", "arch", "heart", "clover"],
         decos: &["eggs", "flowers", "butterflies", "dots"],
         toppers: &["bunny", "bow", "flower"],
         scenes: &["easter", "spring", "hills"],
     }),
     ("halloween", ThemeSet {
-        shapes: &["pumpkin", "ghost", "bat", "arch", "ball"],
+        shapes: &["pumpkin", "ghost", "bat", "arch", "ball", "cat"],
         decos: &["bats", "pumpkins", "stars", "dots"],
         toppers: &["witch", "cat"],
         scenes: &["halloween", "hills"],
     }),
     ("spring", ThemeSet {
-        shapes: &["flower", "butterfly", "egg", "arch", "heart"],
+        shapes: &["flower", "butterfly", "egg", "arch", "heart", "clover", "cloud", "drop"],
         decos: &["flowers", "butterflies", "hearts", "dots"],
         toppers: &["flower", "bow"],
         scenes: &["spring", "easter", "hills"],
     }),
     ("summer", ThemeSet {
-        shapes: &["sun", "shell", "flower", "arch", "ball"],
+        shapes: &["sun", "shell", "flower", "arch", "ball", "cloud", "drop"],
         decos: &["suns", "flowers", "stars", "dots"],
         toppers: &["flower", "bow"],
         scenes: &["summer", "hills"],
     }),
     ("autumn", ThemeSet {
-        shapes: &["leaf", "acorn", "mushroom", "pumpkin", "arch", "ball"],
+        shapes: &["leaf", "acorn", "mushroom", "pumpkin", "arch", "ball", "apple", "house"],
         decos: &["leaves", "pumpkins", "dots"],
         toppers: &["leaves", "bow"],
         scenes: &["autumn", "hills"],
     }),
     ("love", ThemeSet {
-        shapes: &["heart", "ball", "arch", "flower"],
+        shapes: &["heart", "ball", "arch", "flower", "clover", "cat", "bear", "shield"],
         decos: &["hearts", "flowers", "dots", "stars"],
         toppers: &["bow", "flower"],
         scenes: &["spring", "hills"],

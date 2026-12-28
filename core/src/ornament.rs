@@ -16,6 +16,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::f64::consts::PI;
 
+/// Umrisse aus contours.rs, Namen in den Texten `form.*`
+pub const FORM_SHAPES: [&str; 8] = ["clover", "drop", "cloud", "apple", "shield", "house", "cat", "bear"];
 const SEASON_SHAPES: [&str; 12] = ["egg", "bunny", "pumpkin", "ghost", "bat", "flower", "butterfly", "sun", "shell", "leaf", "acorn", "mushroom"];
 const SEASON_MOTIFS: [&str; 7] = ["eggs", "flowers", "bats", "pumpkins", "leaves", "suns", "butterflies"];
 const SEASON_TOPPERS: [&str; 5] = ["bunny", "witch", "cat", "leaves", "flower"];
@@ -159,6 +161,9 @@ fn raw_shape(o: &OrnamentOptions) -> Result<(Multi, Option<Bx>), String> {
     }
     if SEASON_SHAPES.contains(&o.shape.as_str()) {
         return Ok((season_outline(&o.shape).unwrap(), None));
+    }
+    if FORM_SHAPES.contains(&o.shape.as_str()) {
+        return Ok((poly(&crate::contours::contour(&o.shape, 100.0).unwrap_or_default()), None));
     }
     Ok(match o.shape.as_str() {
         "star" => {

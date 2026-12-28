@@ -4,7 +4,7 @@ use super::boxkit::{area_lines, hint};
 use super::platelist::{bed_warnings, count, lay, take_count};
 use super::{num, pick, take_enum, take_num, take_text, Ctx, Generator, Layout, Line, Out};
 use crate::jsmath::to_fixed;
-use crate::soundart::{art, groove, loudness, parse_wav, sample, Disc, Groove, Opts, Sound, MAKES, STYLES, VALUES};
+use crate::soundart::{art, groove, loudness, parse_wav, sample, Disc, Groove, Opts, Sound, FORMS, MAKES, STYLES, VALUES};
 use eframe::egui;
 use serde_json::{json, Value};
 use std::path::Path;
@@ -14,12 +14,17 @@ use std::sync::Arc;
 const MAX_FILE: u64 = 700 << 20;
 
 fn defaults() -> Opts {
-    Opts { style: "bars".into(), make: "piece".into(), w: 200.0, h: 60.0, n: 50, fill: 55.0, spine: 3.0, margin: 12.0, radius: 6.0 }
+    Opts { style: "bars".into(), make: "piece".into(), w: 200.0, h: 60.0, n: 50, fill: 55.0, spine: 3.0, margin: 12.0, radius: 6.0, form: "heart".into() }
 }
 fn disc() -> Disc {
     Disc { size: 178.0, hole: 7.2, rpm: 45.0, pitch: 0.4, amp: 0.1, edge: 6.0, inner: 45.0, from: 0.0, len: 20.0 }
 }
 const SPEEDS: [&str; 3] = ["33", "45", "78"];
+
+/// Kranz und Form haben nur ein Maß
+fn one_size(style: &str) -> bool {
+    style == "circle" || style == "form"
+}
 
 pub struct SoundArt {
     pub o: Opts,
@@ -47,7 +52,7 @@ impl SoundArt {
     /// Eigene Maße bleiben
     fn restyled(&mut self, before: &str) {
         let (flat, round) = (defaults().h, 150.0);
-        match (before == "circle", self.o.style == "circle") {
+        match (one_size(before), one_size(&self.o.style)) {
             (false, true) if self.o.h == flat => self.o.h = round,
             (true, false) if self.o.h == round => self.o.h = flat,
             _ => {}
@@ -107,6 +112,7 @@ impl Generator for SoundArt {
         let o = &mut self.o;
         take_enum(&s, "style", &mut o.style, &STYLES);
         take_enum(&s, "make", &mut o.make, &MAKES);
+        take_enum(&s, "form", &mut o.form, &FORMS);
         take_num(&s, "w", &mut o.w, 30.0, 2000.0);
         take_num(&s, "h", &mut o.h, 10.0, 1000.0);
         take_count(&s, "n", &mut o.n, 8, 300);
@@ -134,7 +140,7 @@ impl Generator for SoundArt {
     }
     fn save(&self) -> String {
         let (o, d) = (&self.o, &self.d);
-        let mut v = json!({ "style": o.style, "make": o.make, "w": o.w, "h": o.h, "n": o.n, "fill": o.fill, "spine": o.spine, "margin": o.margin, "radius": o.radius,
+        let mut v = json!({ "style": o.style, "make": o.make, "w": o.w, "h": o.h, "n": o.n, "fill": o.fill, "spine": o.spine, "margin": o.margin, "radius": o.radius, "form": o.form,
             "size": d.size, "hole": d.hole, "pitch": d.pitch, "amp": d.amp, "from": d.from, "len": d.len, "speed": self.speed });
         if !self.values.is_empty() {
             (v["values"], v["name"], v["path"]) = (json!(self.values), self.name.clone().into(), self.path.clone().into());
@@ -178,10 +184,13 @@ impl Generator for SoundArt {
             return;
         }
         let o = &mut self.o;
+        if o.style == "form" {
+            pick(ui, tx, "sna-form", tx.t("part.shape"), &mut o.form, &FORMS, "form.");
+        }
         pick(ui, tx, "sna-make", tx.t("sna.make"), &mut o.make, &MAKES, "sna.make.");
         super::form::card(ui, tx, "size");
-        if o.style == "circle" {
-            num(ui, tx.t("sna.size"), &mut o.h, 10.0, 1000.0, 1.0, "mm");
+        if one_size(&o.style) {
+            num(ui, tx.t(if o.style == "form" { "tlt.size" } else { "sna.size" }), &mut o.h, 10.0, 1000.0, 1.0, "mm");
         } else {
             num(ui, tx.t("part.width"), &mut o.w, 30.0, 2000.0, 1.0, "mm");
             num(ui, tx.t("part.height"), &mut o.h, 10.0, 1000.0, 1.0, "mm");
@@ -195,7 +204,7 @@ impl Generator for SoundArt {
         if o.make != "piece" {
             super::form::card(ui, tx, "frame");
             num(ui, tx.t("sna.margin"), &mut o.margin, 3.0, 200.0, 1.0, "mm");
-            if o.style != "circle" {
+            if !one_size(&o.style) {
                 num(ui, tx.t("part.radius"), &mut o.radius, 0.0, 200.0, 1.0, "mm");
             }
         }
@@ -265,7 +274,7 @@ mod tests {
         let tx = Texts::new("en");
         let c = Ctx { tx: &tx, bed: [300.0, 300.0], mode: "laser", tool_d: None };
         let mut g = SoundArt::default();
-        for style in &STYLES[..3] {
+        for style in &STYLES[..4] {
             for make in MAKES {
                 let before = std::mem::replace(&mut g.o.style, style.to_string());
                 g.restyled(&before);

@@ -3,6 +3,7 @@
 //! die Platte. Distanzscheiben halten sie so weit von der Wand weg, dass die Nasen Platz haben. Eigenes Raster und eigene
 //! Form, zu keiner gekauften Lochwand passend. Traglasten werden nicht berechnet.
 use crate::flatkit::{area_of, circle, cut, rect, round_rect, slot, soften, union, XY};
+use crate::kit::{mortises, plate, tabs, tenons, with_tenons};
 use crate::polyclip::Multi;
 
 pub const GRIDS: [&str; 2] = ["straight", "offset"];
@@ -42,13 +43,20 @@ pub struct Opts {
     /// Löcher im Halter, nach vorn offen
     pub hole: f64,
     pub open: bool,
+    /// Kisten: Anzahl und Höhe vorn; Breite und Tiefe wie bei den Ablagen
+    pub bins: usize,
+    pub front: f64,
+    /// Rundstäbe für Rollen auf zwei Armen: Anzahl, Ø, Mitte des Stabs vor der Platte
+    pub bars: usize,
+    pub rod: f64,
+    pub out: f64,
     /// Fräser-Ø für die Ecken (0 = Laser)
     pub tool: f64,
 }
 
 #[derive(Clone, Debug)]
 pub struct Piece {
-    /// board, hook, bracket, shelf, rack, spacer
+    /// board, hook, bracket, shelf, rack, spacer, binSide, binFloor, binFront, arm
     pub name: &'static str,
     pub area: Multi,
     pub n: usize,
@@ -76,6 +84,10 @@ pub struct Wall {
     pub top: f64,
     /// Löcher im Halter
     pub rack_holes: usize,
+    /// Kiste: Unterkante des Bodens und Hinterkante der Vorderwand
+    pub bin: Option<XY>,
+    /// Höhe der Mitte des Rundstabs
+    pub rod_at: f64,
 }
 
 impl Opts {
@@ -218,6 +230,47 @@ fn board_on(o: &Opts, rack: bool) -> Result<(Multi, usize), String> {
     Ok((cut(body, &holes)?, n))
 }
 
+/// Unterkante der Kisten-Seite (alles unter der unteren Kante des unteren Schlitzes ist kleiner als 0)
+const BIN_LOW: f64 = -3.0;
+/// Kiste ohne Rückwand: zwei Seiten mit Nasen, dazwischen Boden und Vorderwand. Maße in der Seite: x nach vorn, y nach oben
+fn bin(o: &Opts) -> Result<([Multi; 3], XY), String> {
+    let (t, d, top) = (o.t, o.depth, o.top());
+    let e = (0.9 * t).max(4.0);
+    let (z, f) = (BIN_LOW + e, d - e - t);
+    let high = o.front.clamp(e + t + 8.0, top - BIN_LOW);
+    let inner = o.cols as f64 * o.px - t;
+    if f < 15.0 || inner < 15.0 {
+        return Err("small".into());
+    }
+    // Boden von der Platte bis zur Vorderwand, die Vorderwand steht auf ihm
+    let (kf, kv) = (tabs(f - 1.0, 70.0, t), tabs(high - e - t, 70.0, t));
+    let both = |w: f64, len: f64, k: &[XY]| -> Vec<Multi> { tenons([w, 0.0], [w, len], k, t).into_iter().chain(tenons([0.0, len], [0.0, 0.0], k, t)).collect() };
+    let floor = with_tenons(rect(0.0, 0.0, inner, f - 1.0 + t), &both(inner, f - 1.0, &kf), o.tool)?;
+    let front = with_tenons(rect(0.0, 0.0, inner, high - e - t), &both(inner, high - e - t, &kv), o.tool)?;
+    let mut s = soften(&[[0.0, BIN_LOW], [d, BIN_LOW], [d, BIN_LOW + high], [(0.55 * d).max(o.back()), top], [0.0, top]], 3.0, 3.0_f64.max(o.tool / 2.0));
+    flat_back(&mut s, BIN_LOW, top);
+    let mut holes = mortises([1.0, z + t / 2.0], false, &kf, t, o.play, o.tool);
+    holes.extend(mortises([f + t / 2.0, z + t], true, &kv, t, o.play, o.tool));
+    Ok(([plate(with_tabs(o, s)?, &holes)?, floor, front], [f, z]))
+}
+/// so weit liegt die Mitte des Rundstabs vor der Platte
+pub fn arm_out(o: &Opts) -> f64 {
+    o.out.max(o.back() + (1.5 * o.t).clamp(6.0, 14.0) + o.rod / 2.0 + 0.25)
+}
+/// Arm mit einer Mulde, in die der Rundstab von oben gelegt wird; dazu die Höhe seiner Mitte
+fn arm_for_rod(o: &Opts) -> Result<(Multi, f64), String> {
+    let (b, top, r) = (o.back(), o.top(), o.rod / 2.0 + 0.25);
+    let web = (1.5 * o.t).clamp(6.0, 14.0);
+    let (lo, x) = (-3.0, arm_out(o));
+    let (mid, end) = (lo + web + r, x + r + web);
+    // vorn höher als die Mitte des Stabs, damit er nicht herausrollt
+    let tip = mid + 0.9 * r + 4.0;
+    let mut s = soften(&[[0.0, lo], [end, lo], [end, tip], [b, tip], [b, top], [0.0, top]], 3.0, 3.0_f64.max(o.tool / 2.0));
+    flat_back(&mut s, lo, top);
+    let m = with_tabs(o, s)?;
+    Ok((cut(m, &[union(area_of(circle([x, mid], r)), &[rect(x - r, mid, x + r, tip + 1.0)])?])?, mid))
+}
+
 impl Opts {
     fn top(&self) -> f64 {
         self.pair() + self.neck() + 3.0
@@ -258,16 +311,28 @@ pub fn wall(o: &Opts) -> Result<Wall, String> {
             out.pieces.push(Piece { name, area, n });
         }
     }
+    if o.bins > 0 {
+        let ([side, floor, front], at) = bin(o)?;
+        out.pieces.push(Piece { name: "binSide", area: side, n: 2 * o.bins });
+        out.pieces.push(Piece { name: "binFloor", area: floor, n: o.bins });
+        out.pieces.push(Piece { name: "binFront", area: front, n: o.bins });
+        out.bin = Some(at);
+    }
+    if o.bars > 0 {
+        let (area, mid) = arm_for_rod(o)?;
+        out.pieces.push(Piece { name: "arm", area, n: 2 * o.bars });
+        out.rod_at = mid;
+    }
     let disc = vec![vec![crate::flatkit::closed(circle([0.0, 0.0], (o.screw / 2.0 + 4.0).max(7.0))), crate::flatkit::closed(circle([0.0, 0.0], o.screw / 2.0))]];
     out.pieces.push(Piece { name: "spacer", area: disc, n: screws.len() * out.discs });
 
-    // von oben nach unten aufhängen: Ablagen, Halter, Haken
+    // von oben nach unten aufhängen: Ablagen, Halter, Kisten, Stangen, Haken
     let mut free: Vec<bool> = vec![true; slots.len()];
     let find = |q: XY| slots.iter().position(|s| (s[0] - q[0]).abs() < 1e-6 && (s[1] - q[1]).abs() < 1e-6);
     let mut order: Vec<usize> = (0..slots.len()).collect();
     order.sort_by(|a, b| slots[*b][1].total_cmp(&slots[*a][1]).then(slots[*a][0].total_cmp(&slots[*b][0])));
     let v = o.pair();
-    let jobs = std::iter::repeat_n(("shelf", o.cols), o.shelves).chain(std::iter::repeat_n(("rack", o.cols), o.racks)).chain(std::iter::repeat_n(("hook", 0), o.hooks));
+    let jobs = std::iter::repeat_n(("shelf", o.cols), o.shelves).chain(std::iter::repeat_n(("rack", o.cols), o.racks)).chain(std::iter::repeat_n(("bin", o.cols), o.bins)).chain(std::iter::repeat_n(("bar", o.cols), o.bars)).chain(std::iter::repeat_n(("hook", 0), o.hooks));
     for (name, cols) in jobs {
         let hit = order.iter().copied().find_map(|i| {
             let s = slots[i];
@@ -292,7 +357,7 @@ pub fn wall(o: &Opts) -> Result<Wall, String> {
 
 #[cfg(test)]
 pub(crate) fn defaults() -> Opts {
-    Opts { w: 280.0, h: 280.0, t: 4.0, play: 0.2, grid: "straight".into(), px: 35.0, py: 35.0, slot: 16.0, edge: 20.0, radius: 8.0, screw: 4.5, hooks: 4, hook_l: 30.0, hook_tip: 10.0, shelves: 1, racks: 1, cols: 3, depth: 60.0, hole: 16.0, open: false, tool: 0.0 }
+    Opts { w: 280.0, h: 280.0, t: 4.0, play: 0.2, grid: "straight".into(), px: 35.0, py: 35.0, slot: 16.0, edge: 20.0, radius: 8.0, screw: 4.5, hooks: 4, hook_l: 30.0, hook_tip: 10.0, shelves: 1, racks: 1, cols: 3, depth: 60.0, hole: 16.0, open: false, bins: 0, front: 32.0, bars: 0, rod: 12.0, out: 45.0, tool: 0.0 }
 }
 
 #[cfg(test)]
@@ -303,6 +368,42 @@ mod tests {
 
     fn piece<'a>(w: &'a Wall, n: &str) -> &'a Piece {
         w.pieces.iter().find(|p| p.name == n).unwrap()
+    }
+
+    /// Boden und Vorderwand sitzen in den Seiten, nichts steckt im anderen, und der Rundstab liegt in seiner Mulde
+    #[test]
+    fn bins_and_bars_go_together() {
+        use crate::kit::{clash, Piece as K, Place};
+        for (tool, t, cols, depth, front) in [(0.0, 4.0, 3, 60.0, 32.0), (3.0, 6.0, 4, 90.0, 60.0), (2.0, 3.0, 1, 40.0, 10.0), (0.0, 4.0, 2, 120.0, 45.0)] {
+            let o = Opts { tool, t, cols, depth, front, bins: 1, bars: 1, shelves: 0, racks: 0, hooks: 0, ..defaults() };
+            let w = wall(&o).unwrap();
+            assert_eq!((w.no_room, w.hung.len()), (0, 2));
+            let [f, z] = w.bin.unwrap();
+            // Seiten senkrecht zur Platte, x nach rechts, y nach vorn
+            let at = |x: f64| Place { o: [x, 0.0, 0.0], u: [0.0, 1.0, 0.0], v: [0.0, 0.0, 1.0] };
+            let inner = cols as f64 * o.px - t;
+            let kit = vec![
+                K::new("s", piece(&w, "binSide").area.clone(), vec![at(0.0), at(inner + t)]),
+                K::new("f", piece(&w, "binFloor").area.clone(), vec![Place { o: [t, 1.0, z], u: [1.0, 0.0, 0.0], v: [0.0, 1.0, 0.0] }]),
+                K::new("v", piece(&w, "binFront").area.clone(), vec![Place { o: [t, f + t, z + t], u: [1.0, 0.0, 0.0], v: [0.0, 0.0, 1.0] }]),
+            ];
+            assert_eq!(clash(&kit, t, 0.02), None, "{tool} {t}");
+            for p in &w.pieces {
+                assert_eq!(p.area.len(), 1, "{} ein Stück", p.name);
+                let th = crate::flatkit::thinnest(&p.area).map_or(9.0, |t| t.0);
+                assert!(th > 2.4, "{} {tool} {t}: {th}", p.name);
+            }
+            // der Stab liegt auf Holz und wird vorn gehalten
+            let a = &piece(&w, "arm").area;
+            let x = arm_out(&o);
+            assert!(!inside(a, x, w.rod_at) && inside(a, x, w.rod_at - 6.5) && inside(a, x + 7.0, w.rod_at + 2.0));
+        }
+        fn inside(m: &Multi, x: f64, y: f64) -> bool {
+            m.iter().flatten().filter(|r| crate::polyoffset::point_in_poly(x, y, r)).count() % 2 == 1
+        }
+        // ohne Kisten und Stangen bleibt alles wie vorher
+        let w = wall(&defaults()).unwrap();
+        assert!(w.bin.is_none() && w.pieces.iter().all(|p| !p.name.starts_with("bin") && p.name != "arm"));
     }
 
     #[test]

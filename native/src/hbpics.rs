@@ -230,6 +230,10 @@ static PICS: &[(&str, Pic)] = &[
                 c("shapeBox", r#"{"kind":"star","w":150,"d":150}"#, Solid, "orn.shape.star"),
                 c("shapeBox", r#"{"kind":"hexagon"}"#, Solid, "fbx.shape.hexagon"),
                 c("shapeBox", r#"{"kind":"oval"}"#, Solid, "fbx.shape.oval"),
+                c("shapeBox", r#"{"kind":"cat"}"#, Solid, "form.cat"),
+                c("shapeBox", r#"{"kind":"cloud","w":160}"#, Solid, "form.cloud"),
+                c("shapeBox", r#"{"kind":"apple"}"#, Solid, "form.apple"),
+                c("shapeBox", r#"{"kind":"clover"}"#, Solid, "form.clover"),
             ],
         ),
     ),
@@ -244,7 +248,7 @@ static PICS: &[(&str, Pic)] = &[
             c("foldBox", r#"{"style":"pyramid","width":80,"height":90,"flap":12}"#, Solid, "fold.style.pyramid"),
         ]),
     ),
-    ("divider", Pic::Gens(2, 0.8, &[c("divider", r#"{"cols":4,"rows":3,"outer":"none"}"#, Flat, "div.outer.none"), c("divider", r#"{"cols":4,"rows":3,"outer":"tray"}"#, Flat, "div.outer.tray")])),
+    ("divider", Pic::Gens(3, 0.8, &[c("divider", r#"{"cols":4,"rows":3,"outer":"none"}"#, Flat, "div.outer.none"), c("divider", r#"{"cols":4,"rows":3,"outer":"tray"}"#, Flat, "div.outer.tray"), c("divider", r#"{"way":"diag","width":300,"depth":240,"height":70,"cols":3}"#, Solid, "div.way.diag")])),
     (
         "shelf",
         Pic::Gens(2, 0.95, &[
@@ -294,6 +298,7 @@ static PICS: &[(&str, Pic)] = &[
             c("slotOrnament", r#"{"theme":"all","shape":"snowflake"}"#, Part(0), "orn.shape.snowflake"),
             c("slotOrnament", r#"{"theme":"all","shape":"tree"}"#, Part(0), "orn.shape.tree"),
             c("slotOrnament", r#"{"theme":"all","shape":"star"}"#, Part(0), "orn.shape.star"),
+            c("slotOrnament", r#"{"theme":"all","shape":"cat"}"#, Part(0), "form.cat"),
             c("slotOrnament", r#"{"theme":"all","shape":"tree"}"#, Flat, "so.create"),
         ]),
     ),
@@ -326,7 +331,7 @@ static PICS: &[(&str, Pic)] = &[
             c("standee", r#"{"occasion":"baby","frame":null,"figure":null,"deco":null}"#, Part(0), "ds.occ.baby"),
             c("standee", r#"{"occasion":"school","frame":null,"figure":null,"deco":null}"#, Part(0), "ds.occ.school"),
             c("standee", r#"{"occasion":"halloween","frame":null,"figure":null,"deco":null}"#, Part(0), "ds.occ.halloween"),
-            c("standee", r#"{"occasion":"home","frame":null,"figure":null,"deco":null}"#, Part(0), "ds.occ.home"),
+            c("standee", r#"{"occasion":"home","frame":"cat","figure":null,"deco":null}"#, Part(0), "ds.occ.home"),
             c("standee", r#"{"occasion":"anniversary","frame":null,"figure":null,"deco":null}"#, Part(0), "ds.occ.anniversary"),
         ]),
     ),
@@ -342,7 +347,7 @@ static PICS: &[(&str, Pic)] = &[
             c("slatWall", r#"{"back":"none","n":28,"t":8,"pattern":"spiral"}"#, Solid, "sw.pat.spiral"),
             c("slatWall", r#"{"back":"none","n":28,"t":8,"pattern":"sun"}"#, Solid, "sw.pat.sun"),
             c("slatWall", r#"{"back":"none","n":28,"t":8,"pattern":"mountains"}"#, Solid, "sw.pat.mountains"),
-            c("slatWall", r#"{"back":"none","n":28,"t":8,"pattern":"diamonds"}"#, Solid, "sw.pat.diamonds"),
+            c("slatWall", r#"{"back":"none","n":28,"t":8,"pattern":"diamonds","shape":"hexagon"}"#, Solid, "sw.pat.diamonds"),
             c("slatWall", r#"{"back":"none","n":28,"t":8,"pattern":"zigzag"}"#, Solid, "sw.pat.zigzag"),
             c("slatWall", r#"{"back":"none","n":34,"t":7,"dMax":70,"soft":8,"pattern":"image","slatPic":"26x22:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEKKKCAAAAAAAAAChAAAAAAAHh0_____xeHAAAAAS4_AAAAAAg9_________8aAAHq___AAAAAl_ss__________gc8___hAAAAQ_4AA2______________vCAAAAl_9VS9_____________6FAAAAAl__________________6FAAAAAQ___________________vCAAAAAl_____________gc8___hAAAAAAg9_________8aAAHq___AAAAAAAHh0_____xeHAAAAAS4_AAAAAAAAAAEKKKCAAAAAAAAAChAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}"#, Solid, "sw.pat.image"),
         ]),
@@ -353,6 +358,8 @@ static PICS: &[(&str, Pic)] = &[
             c("family", r#"{"layout":"branch"}"#, Flat, "fam.layout.branch"),
             c("family", r#"{"layout":"joined","motif":"heart"}"#, Flat, "fam.layout.joined"),
             c("family", r#"{"layout":"tree","size":160}"#, Flat, "fam.layout.tree"),
+            c("family", r#"{"layout":"house","size":160}"#, Flat, "fam.layout.house"),
+            c("family", r#"{"layout":"heart","size":160}"#, Flat, "fam.layout.heart"),
         ]),
     ),
     (
@@ -378,6 +385,8 @@ static PICS: &[(&str, Pic)] = &[
             c("pegWall", "{}", Solid, "pgw.grid.straight"),
             c("pegWall", r#"{"grid":"offset","w":320,"h":320,"hooks":9,"shelves":0,"racks":1,"open":true}"#, Solid, "pgw.grid.offset"),
             c("pegWall", r#"{"w":400,"h":240,"hooks":2,"shelves":2,"racks":1,"cols":4}"#, Solid, "pgw.shelves"),
+            c("pegWall", r#"{"hooks":0,"shelves":0,"racks":0,"bins":2}"#, Solid, "pgw.bins"),
+            c("pegWall", r#"{"hooks":0,"shelves":0,"racks":0,"bars":1,"cols":4}"#, Solid, "pgw.bars"),
         ]),
     ),
     (
@@ -387,6 +396,7 @@ static PICS: &[(&str, Pic)] = &[
             c("phoneStand", r#"{"device":"tablet","text":"Büro","place":"rest"}"#, Solid, "phs.device.tablet"),
             c("phoneStand", r#"{"puck":58,"w":90,"light":false}"#, Solid, "phs.pic.puck"),
             c("phoneStand", r#"{"kind":"cross"}"#, Solid, "phs.kind.cross"),
+            c("phoneStand", r#"{"kind":"wall","text":"Emma"}"#, Solid, "phs.kind.wall"),
         ]),
     ),
     (
@@ -395,6 +405,7 @@ static PICS: &[(&str, Pic)] = &[
             c("letterStencil", r#"{"text":"GARAGE 8"}"#, Flat, "lstn.what.text"),
             c("letterStencil", r#"{"what":"digits","each":true}"#, Flat, "lstn.each"),
             c("letterStencil", r#"{"text":"BOB","both":false}"#, Flat, "lstn.pic.one"),
+            c("letterStencil", r#"{"what":"form","form":"cat"}"#, Flat, "lstn.what.form"),
         ]),
     ),
     (
@@ -605,6 +616,7 @@ static PICS: &[(&str, Pic)] = &[
             c("placeCard", r#"{"names":"Emma","theme":"love"}"#, Part(0), "tkt.kind.name"),
             c("placeCard", r#"{"kind":"table","from":1,"to":1,"h":32,"shape":"arch","spot":"none","fl":45}"#, Part(0), "tkt.kind.table"),
             c("placeCard", r#"{"kind":"glass","names":"Emma"}"#, Part(0), "tkt.kind.glass"),
+            c("placeCard", r#"{"kind":"bottle","names":"Emma"}"#, Part(0), "tkt.kind.bottle"),
         ]),
     ),
     (
@@ -689,6 +701,9 @@ static PICS: &[(&str, Pic)] = &[
             c("animals", r#"{"kind":"lion"}"#, Solid, "anm.kind.lion"),
             c("animals", r#"{"kind":"unicorn"}"#, Solid, "anm.kind.unicorn"),
             c("animals", r#"{"kind":"dog"}"#, Solid, "anm.kind.dog"),
+            c("animals", r#"{"kind":"bear"}"#, Solid, "anm.kind.bear"),
+            c("animals", r#"{"kind":"pig"}"#, Solid, "anm.kind.pig"),
+            c("animals", r#"{"kind":"fox"}"#, Solid, "anm.kind.fox"),
         ]),
     ),
     (
@@ -877,6 +892,10 @@ static PICS: &[(&str, Pic)] = &[
             c("spinTop", r#"{"n":1,"pattern":"star"}"#, Part(0), "spt.pat.star"),
             c("spinTop", r#"{"n":1,"pattern":"dots"}"#, Part(0), "spt.pat.dots"),
             c("spinTop", r#"{"n":1,"stem":"cross","wave":true}"#, Solid, "spt.stem.cross"),
+            c("spinTop", r#"{"n":1,"form":"flower"}"#, Part(0), "form.flower"),
+            c("spinTop", r#"{"n":1,"form":"star","d":80}"#, Part(0), "form.star"),
+            c("spinTop", r#"{"n":1,"form":"sun","pattern":"swirl"}"#, Part(0), "form.sun"),
+            c("spinTop", r#"{"n":1,"form":"hexagon","pattern":"star"}"#, Part(0), "form.hexagon"),
         ]),
     ),
     ("fourrow", Pic::Gens(2, 0.9, &[c("fourRow", r#"{"text":"Emma"}"#, Solid, "frw.kind.classic"), c("fourRow", r#"{"kind":"cube"}"#, Solid, "frw.kind.cube")])),
@@ -902,11 +921,12 @@ static PICS: &[(&str, Pic)] = &[
     ),
     (
         "onesign",
-        Pic::Gens(4, 0.8, &[
+        Pic::Gens(3, 0.8, &[
             c("oneSign", r#"{"text":"Werkstatt","h":90}"#, Flat, "osg.style.rails"),
             c("oneSign", r#"{"style":"frame","text":"Garage 7","radius":20}"#, Flat, "osg.style.frame"),
             c("oneSign", r#"{"style":"ring","text":"JM","bar":18,"holes":"1"}"#, Flat, "osg.style.ring"),
             c("oneSign", r#"{"style":"base","text":"Willi","holes":"2"}"#, Flat, "osg.style.base"),
+            c("oneSign", r#"{"style":"form","form":"cat","text":"Mia","size":260}"#, Flat, "osg.style.form"),
         ]),
     ),
     (
@@ -920,6 +940,10 @@ static PICS: &[(&str, Pic)] = &[
             c("gateFill", r#"{"pattern":"rings"}"#, Flat, "gtf.pattern.rings"),
             c("gateFill", r#"{"pattern":"lean","top":"dip"}"#, Flat, "gtf.pattern.lean"),
             c("gateFill", r#"{"pattern":"bars","top":"arch"}"#, Flat, "gtf.pattern.bars"),
+            c("gateFill", r#"{"pattern":"tree","top":"bell"}"#, Flat, "gtf.pattern.tree"),
+            c("gateFill", r#"{"pattern":"comb"}"#, Flat, "gtf.pattern.comb"),
+            c("gateFill", r#"{"pattern":"leaves","top":"slope"}"#, Flat, "gtf.pattern.leaves"),
+            c("gateFill", r#"{"pattern":"arches","top":"gable"}"#, Flat, "gtf.pattern.arches"),
         ]),
     ),
     (
@@ -962,6 +986,10 @@ static PICS: &[(&str, Pic)] = &[
             c("ringArt", r#"{"shape":"flower","corners":8}"#, Solid, "rga.shape.flower"),
             c("ringArt", r#"{"shape":"square","rings":9,"twist":5,"heights":"out"}"#, Solid, "rga.shape.square"),
             c("ringArt", r#"{"shape":"star","corners":7,"rings":6,"width":11,"heights":"wave"}"#, Solid, "rga.shape.star"),
+            c("ringArt", r#"{"shape":"heart","rings":6}"#, Solid, "form.heart"),
+            c("ringArt", r#"{"shape":"clover","rings":7}"#, Solid, "form.clover"),
+            c("ringArt", r#"{"shape":"drop","rings":7}"#, Solid, "form.drop"),
+            c("ringArt", r#"{"shape":"egg","rings":7,"heights":"wave"}"#, Solid, "form.egg"),
         ]),
     ),
     (
@@ -970,6 +998,7 @@ static PICS: &[(&str, Pic)] = &[
             c("soundArt", "{}", Flat, "sna.style.bars"),
             c("soundArt", r#"{"style":"wave","make":"engrave","n":120}"#, Flat, "sna.style.wave"),
             c("soundArt", r#"{"style":"circle","h":150,"n":80}"#, Flat, "sna.style.circle"),
+            c("soundArt", r#"{"style":"form","h":150,"n":60}"#, Flat, "sna.style.form"),
         ]),
     ),
     (
@@ -980,7 +1009,7 @@ static PICS: &[(&str, Pic)] = &[
             c("wordArt", r#"{"shape":"circle","h":240,"kind":"engrave","mix":85,"seed":2}"#, Flat, "wa.kind.engrave"),
         ]),
     ),
-    ("tiles", Pic::Gens(1, 0.4, &[c("wordTiles", r#"{"words":"Emma\nMax\nMila","line1":"Familie","line2":"2026"}"#, Flat, "")])),
+    ("tiles", Pic::Gens(1, 0.4, &[c("wordTiles", r#"{"words":"Emma\nMax\nMila","line1":"Familie","line2":"2026"}"#, Flat, ""), c("wordTiles", r#"{"shape":"house","words":"Emma\nMax\nMila","line1":"Familie","line2":"2026"}"#, Flat, "form.house")])),
     (
         "names",
         Pic::Gens(2, 0.42, &[
@@ -996,6 +1025,10 @@ static PICS: &[(&str, Pic)] = &[
             c("mandala", r#"{"edge":"zigzag","center":"star","motif":"diamond"}"#, Flat, "mand.edge.zigzag"),
             c("mandala", r#"{"edge":"lace","center":"dots","motif":"drop"}"#, Flat, "mand.edge.lace"),
             c("mandala", r#"{"edge":"round","center":"hole","motif":"arch"}"#, Flat, "mand.edge.round"),
+            c("mandala", r#"{"form":"heart"}"#, Flat, "form.heart"),
+            c("mandala", r#"{"form":"star","n":10}"#, Flat, "form.star"),
+            c("mandala", r#"{"form":"cat"}"#, Flat, "form.cat"),
+            c("mandala", r#"{"form":"egg","motif":"petal"}"#, Flat, "form.egg"),
         ]),
     ),
     (

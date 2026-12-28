@@ -15,9 +15,9 @@ use eframe::egui;
 use serde_json::{json, Value};
 
 /// SLOT_SHAPES aus slotOrnament.ts (src-ui/slot.rs)
-pub const SLOT_SHAPES: [&str; 18] = [
+pub const SLOT_SHAPES: [&str; 25] = [
     "snowflake", "tree", "star", "ball", "bell", "heart", "egg", "bunny", "pumpkin", "ghost", "bat", "flower", "butterfly", "sun", "shell",
-    "leaf", "acorn", "mushroom",
+    "leaf", "acorn", "mushroom", "clover", "drop", "cloud", "shield", "house", "cat", "bear",
 ];
 const HANGERS: [&str; 2] = ["hole", "ring"];
 
@@ -294,7 +294,7 @@ mod tests {
         keys.extend(HANGERS.iter().map(|k| format!("orn.hang.{k}")));
         for th in themes::THEMES {
             keys.push(format!("deco.theme.{th}"));
-            keys.extend(shapes_of(th).iter().map(|s| format!("orn.shape.{s}")));
+            keys.extend(shapes_of(th).iter().map(|s| crate::gens::orn::shape_key(s)));
             keys.extend(decos_of(th).iter().map(|s| format!("orn.deco.{s}")));
         }
         keys.sort();

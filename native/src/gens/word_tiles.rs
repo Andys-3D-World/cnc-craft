@@ -13,7 +13,7 @@ use crate::nameconnect::{bounds, union, Bounds};
 use crate::ornament::{fit_text, motif, round_rect, OrnamentText};
 use crate::polyclip::Multi;
 use crate::textshape::FALLBACK_FONT;
-use crate::wordtiles::{run, Job, WordTileOptions};
+use crate::wordtiles::{run, Job, WordTileOptions, MORE};
 use eframe::egui;
 use serde_json::{json, Value};
 use std::cell::RefCell;
@@ -366,7 +366,7 @@ impl Generator for WordTiles {
         super::take_text(&s, "line2", &mut o.line2, 300);
         super::take_text(&s, "tileFont", &mut o.tile_font, 300);
         super::take_text(&s, "footFont", &mut o.foot_font, 300);
-        super::take_enum(&s, "shape", &mut o.shape, &SHAPES);
+        super::take_enum(&s, "shape", &mut o.shape, &super::forms(&SHAPES, &MORE));
         super::take_enum(&s, "points", &mut o.points, &["de", "en", "none"]);
         super::take_bool(&s, "separate", &mut o.separate);
         // Würfel-Zahl: wt_load nimmt ≥ 0, das Fenster nur endliche ≠ 0 (sonst 0)
@@ -399,7 +399,7 @@ impl Generator for WordTiles {
         crate::textwin::font_combo(ui, tx, "wt-foot", &mut o.foot_font);
         ui.end_row();
         super::form::card(ui, c.tx, "shape");
-        super::pick(ui, tx, "wt-shape", tx.t("wt.shape"), &mut o.shape, &SHAPES, "wt.shape.");
+        super::pick(ui, tx, "wt-shape", tx.t("wt.shape"), &mut o.shape, &super::forms(&SHAPES, &MORE), "wt.shape.");
         num(ui, tx.t("wt.d"), &mut o.d, 40.0, 1000.0, 1.0, "mm");
         num(ui, tx.t("wt.frame"), &mut o.frame, 1.5, 50.0, 0.5, "mm");
         num(ui, tx.t("wt.footer"), &mut o.footer, 15.0, 45.0, 1.0, "%");
