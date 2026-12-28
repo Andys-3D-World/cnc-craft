@@ -54,7 +54,7 @@ T = {
    ("📶", "Wi-Fi setup", "Find machines on the network and set up the board's Wi-Fi right from the app."),
    ("⚙️", "Board tools", "Machine settings ($$) explained in plain words, flash firmware (ESP32, Arduino, grblHAL .zip) and wiring diagrams with jumpers, DIP switches and external drivers."),
    ("♻️", "Sheets &amp; offcuts", "A cutting plan spreads a parts list over as few sheets as possible. Used areas are remembered – parts placed on them are not cut again."),
-   ("📖", "Manual inside", "146 pages with pictures in 8 languages, with a search. A “?” in the windows opens the right page."),
+   ("📖", "Manual inside", "151 pages with pictures in 8 languages, with a search. A “?” in the windows opens the right page."),
    ("🤖", "AI access – optional", "Claude can draw in the running program: shapes, generators, node graphs. Designs only, never the machine, and off until you switch it on."),
    ("🔒", "Private", "No telemetry, no account, no cloud. Your drawings stay on your computer – only the AI access, if you switch it on, passes drawings on."),
    ("🔄", "Updates in the app", "One click to update – signed updates straight from GitHub.")],
