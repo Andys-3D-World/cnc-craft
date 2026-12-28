@@ -10,7 +10,7 @@ use crate::jsmath::to_fixed;
 use eframe::egui;
 use serde_json::{json, Value};
 
-const STYLES: [&str; 2] = ["tuck", "tray"];
+const STYLES: [&str; 5] = ["tuck", "tray", "sleeve", "envelope", "pyramid"];
 const OUTPUTS: [&str; 2] = ["score", "perforate"];
 const SIZE_MODES: [&str; 2] = ["in", "out"];
 
@@ -90,10 +90,53 @@ impl Opts {
     }
 }
 
+/// Banderole, Umschlag und Pyramide (foldmore.rs): die Flächen hängen der Reihe nach aneinander
+fn folded_tree(r: &Value, o: &FoldBoxOptions) -> Vec<Value> {
+    use crate::flatkit::{area_of, cut};
+    use crate::polyclip::{run, Op};
+    let xy = |v: &Value| -> Vec<XY> { serde_json::from_value(v.clone()).unwrap_or_default() };
+    let holes: Vec<_> = r["holes"].as_array().into_iter().flatten().map(|h| area_of(xy(h))).collect();
+    let mut at: Vec<Plane> = vec![];
+    let mut out = vec![];
+    for f in r["tree"].as_array().into_iter().flatten() {
+        let q = &f["from"];
+        let pair = |v: &Value| [v[0].as_f64().unwrap_or(0.0), v[1].as_f64().unwrap_or(0.0)];
+        let p = match q["on"].as_u64().and_then(|i| at.get(i as usize)).copied() {
+            Some(on) => {
+                let deg = q["deg"].as_f64().unwrap_or(0.0);
+                let p = on.fold(pair(&q["at"]), pair(&q["away"]), deg, 0.0);
+                // „weiter innen“ heißt: weg von der Fläche, auf der die Lasche liegt
+                let (n, sign) = (p.n(), if deg > 135.0 { -1.0 } else { 1.0 });
+                let lift = q["lift"].as_f64().unwrap_or(0.0) * o.thickness * sign;
+                Plane { o: [0, 1, 2].map(|k| p.o[k] + n[k] * lift), ..p }
+            }
+            // die Banderole steht, Umschlag und Pyramide liegen auf der ersten Fläche
+            None if o.style == "sleeve" => Plane { o: [0.0; 3], u: [1.0, 0.0, 0.0], v: [0.0, 0.0, 1.0] },
+            None => Plane { o: [0.0; 3], u: [1.0, 0.0, 0.0], v: [0.0, 1.0, 0.0] },
+        };
+        at.push(p);
+        let rings: Vec<_> = f["rings"].as_array().into_iter().flatten().map(|g| area_of(xy(g))).collect();
+        if let Ok(a) = run(Op::Union, &rings).and_then(|a| cut(a, &holes)) {
+            let name = f["name"].as_str().unwrap_or("");
+            out.extend(panels(name, &a, &p.json(), None, &[]).into_iter().map(|mut q| {
+                // liegt innen an einer Wand: die kleinen Bilder (thumbs.rs) lassen sie weg, sonst scheint sie durch die Pappe
+                if name == "foldFlap" {
+                    q["inside"] = json!(true);
+                }
+                q
+            }));
+        }
+    }
+    out
+}
+
 /// Zuschnitt gefaltet: je Fläche und Lasche ein Stück des Umrisses. Der Deckel steht offen, damit man hineinsieht
 fn folded(r: &Value, o: &FoldBoxOptions) -> Vec<Value> {
     use crate::flatkit::{area_of, cut, rect};
     use crate::polyclip::{run, Op};
+    if r["tree"].is_array() {
+        return folded_tree(r, o);
+    }
     let xy = |v: &Value| -> Vec<XY> { serde_json::from_value(v.clone()).unwrap_or_default() };
     let f = |v: &Value| v.as_f64().unwrap_or(0.0);
     let holes: Vec<_> = r["holes"].as_array().into_iter().flatten().map(|h| area_of(xy(h))).collect();
@@ -228,7 +271,16 @@ impl Generator for FoldBox {
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
         let (tx, o) = (c.tx, &mut self.o);
         super::form::card(ui, c.tx, "shape");
-        pick(ui, tx, "fb-style", tx.t("fold.style"), &mut o.style, &STYLES, "fold.style.");
+        if pick(ui, tx, "fb-style", tx.t("fold.style"), &mut o.style, &STYLES, "fold.style.") {
+            // die schmalen Seiten der Pyramide brauchen kürzere Laschen; ein eigener Wert bleibt stehen
+            o.flap = match (o.style == "pyramid", o.flap) {
+                (true, 20.0) => 12.0,
+                (false, 12.0) => 20.0,
+                (_, f) => f,
+            };
+        }
+        let kind = o.style.clone();
+        let is = |l: &[&str]| l.contains(&kind.as_str());
         super::form::card(ui, c.tx, "size");
         let mut size = if o.outside { "out" } else { "in" }.to_string();
         let tr = |k: &str| tx.t(if k == "out" { "fold.outside" } else { "fold.inside" });
@@ -241,18 +293,28 @@ impl Generator for FoldBox {
         ui.end_row();
         o.outside = size == "out";
         num(ui, tx.t("fold.width"), &mut o.width, 0.0, 5000.0, 1.0, "mm");
-        num(ui, tx.t("fold.depth"), &mut o.depth, 0.0, 5000.0, 1.0, "mm");
+        if !is(&["envelope", "pyramid"]) {
+            num(ui, tx.t("fold.depth"), &mut o.depth, 0.0, 5000.0, 1.0, "mm");
+        }
         num(ui, tx.t("fold.height"), &mut o.height, 0.0, 5000.0, 1.0, "mm");
         super::form::card(ui, c.tx, "fit");
         num(ui, tx.t("fold.thickness"), &mut o.thickness, 0.0, 100.0, 0.05, "mm");
-        num(ui, tx.t("fold.flap"), &mut o.flap, 0.0, 5000.0, 1.0, "mm");
+        num(ui, tx.t(if is(&["tuck", "tray"]) { "fold.flap" } else { "fold.glue" }), &mut o.flap, 0.0, 5000.0, 1.0, "mm");
         num(ui, tx.t("fold.clearance"), &mut o.clearance, 0.0, 2.0, 0.05, "mm");
         super::form::card(ui, c.tx, "options");
-        ui.label(tx.t("fold.lock")).on_hover_text(tx.t("fold.lockTip"));
-        super::tick(ui, true, &mut o.lock);
-        num(ui, tx.t("fold.windowW"), &mut o.window_w, 0.0, 5000.0, 1.0, "mm");
-        num(ui, tx.t("fold.windowH"), &mut o.window_h, 0.0, 5000.0, 1.0, "mm");
-        num(ui, tx.t("fold.hang"), &mut o.hang_d, 0.0, 500.0, 0.5, "mm");
+        if !is(&["sleeve", "pyramid"]) {
+            ui.label(tx.t("fold.lock")).on_hover_text(tx.t("fold.lockTip"));
+            super::tick(ui, true, &mut o.lock);
+        }
+        if !is(&["envelope", "pyramid"]) {
+            num(ui, tx.t("fold.windowW"), &mut o.window_w, 0.0, 5000.0, 1.0, "mm");
+            num(ui, tx.t("fold.windowH"), &mut o.window_h, 0.0, 5000.0, 1.0, "mm");
+        }
+        if is(&["pyramid"]) {
+            num(ui, tx.t("fold.ribbon"), &mut o.hang_d, 0.0, 500.0, 0.5, "mm");
+        } else if !is(&["envelope"]) {
+            num(ui, tx.t("fold.hang"), &mut o.hang_d, 0.0, 500.0, 0.5, "mm");
+        }
         // ritzen oder perforieren gibt es nur am Laser
         if c.mode == "laser" {
             pick(ui, tx, "fb-out", tx.t("fold.foldOut"), &mut o.fold_out, &OUTPUTS, "fold.foldOut.");
@@ -296,10 +358,16 @@ impl Generator for FoldBox {
         lines.push(Line::closed(xy(&r["outline"]), "outside"));
         let (w, h) = (n(&r["w"]), n(&r["h"]));
         let (iw, id, ih) = (n(&r["inner"]["w"]), n(&r["inner"]["d"]), n(&r["inner"]["h"]));
+        // Umschlag: keine Tiefe
+        let size = |v: &Value| ["w", "d", "h"].iter().map(|k| n(&v[*k])).filter(|v| *v > 0.0).map(|v| to_fixed(v, 1)).collect::<Vec<_>>().join(" × ");
         let mut info = vec![
-            tx.tv("fold.info", &[("w", to_fixed(w, 0)), ("h", to_fixed(h, 0)), ("iw", to_fixed(iw, 1)), ("id", to_fixed(id, 1)), ("ih", to_fixed(ih, 1)),
+            if r["tree"].is_array() {
+                tx.tv("fold.info2", &[("w", to_fixed(w, 0)), ("h", to_fixed(h, 0)), ("in", size(&r["inner"])), ("out", size(&r["outer"])), ("flap", to_fixed(n(&r["lengths"]["tuck"]), 1))])
+            } else {
+                tx.tv("fold.info", &[("w", to_fixed(w, 0)), ("h", to_fixed(h, 0)), ("iw", to_fixed(iw, 1)), ("id", to_fixed(id, 1)), ("ih", to_fixed(ih, 1)),
                 ("ow", to_fixed(n(&r["outer"]["w"]), 1)), ("od", to_fixed(n(&r["outer"]["d"]), 1)), ("oh", to_fixed(n(&r["outer"]["h"]), 1)),
-                ("tuck", to_fixed(n(&r["lengths"]["tuck"]), 1))]),
+                ("tuck", to_fixed(n(&r["lengths"]["tuck"]), 1))])
+            },
             tx.t(&format!("fold.how.{}", o.style)),
         ];
         warn.extend(list("warnings").iter().map(|m| msg(tx, m)));
@@ -396,6 +464,45 @@ mod tests {
             for (k, inner) in [iw, id, ih].into_iter().enumerate() {
                 let have = b[k + 3] - b[k];
                 assert!(have >= inner - 1e-6 && have <= inner + 8.0 * o.thickness, "{style} {k}: {have} zu {inner}");
+            }
+        }
+    }
+
+    /// Banderole, Umschlag und Pyramide: jede Fläche einmal, zusammen der ganze Zuschnitt, und sie schließen sich
+    #[test]
+    fn the_other_styles_fold_up_too() {
+        for style in crate::foldmore::STYLES {
+            let mut g = FoldBox::default();
+            (g.o.style, g.o.height, g.o.flap) = (style.into(), 90.0, 12.0);
+            let o = g.o.norm().calc();
+            let r = fold_box(&o).unwrap();
+            assert!(r["errors"].as_array().unwrap().is_empty() && r["warnings"].as_array().unwrap().is_empty(), "{style} {}", r["warnings"]);
+            let v = folded(&r, &o);
+            assert_eq!(v.len(), r["tree"].as_array().unwrap().len(), "{style}");
+            let w = |p: &Value, q: &Value| -> [f64; 3] { [0, 1, 2].map(|k| ["o", "u", "v"].iter().zip([1.0, q["x"].as_f64().unwrap(), q["y"].as_f64().unwrap()]).map(|(a, m)| p["at"][*a][k].as_f64().unwrap() * m).sum::<f64>()) };
+            let mut b = [f64::MAX, f64::MAX, f64::MAX, f64::MIN, f64::MIN, f64::MIN];
+            for p in v.iter().filter(|p| !["top", "foldFlap"].contains(&p["name"].as_str().unwrap())) {
+                for q in p["pts"].as_array().unwrap() {
+                    let c = w(p, q);
+                    for k in 0..3 {
+                        (b[k], b[k + 3]) = (b[k].min(c[k]), b[k + 3].max(c[k]));
+                    }
+                }
+            }
+            let have = [b[3] - b[0], b[4] - b[1], b[5] - b[2]];
+            // Umschlag: liegt flach, die Vorderseite zwei Pappen über der Rückseite
+            let want = match style {
+                "sleeve" => [80.0, 40.0, 90.0],
+                "envelope" => [80.0, 90.0, 1.0],
+                _ => [80.0, 80.0, 90.0],
+            };
+            // die Pyramide hat eine runde Spitze, dort fehlt etwas
+            let less = if style == "pyramid" { 6.0 } else { 1e-6 };
+            assert!((0..3).all(|k| have[k] >= want[k] - less && have[k] <= want[k] + 4.0 * o.thickness + 1e-6), "{style} {have:?}");
+            let tx = Texts::new("de");
+            for p in &v {
+                let k = format!("gen.3d.p.{}", p["name"].as_str().unwrap());
+                assert_ne!(tx.t(&k), k, "{style}");
             }
         }
     }

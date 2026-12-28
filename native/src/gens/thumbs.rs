@@ -153,7 +153,7 @@ fn job(id: &str) -> Option<Job> {
         "osg-style" => j("oneSign", "style", r#"{"text":"ABC","h":70,"size":110,"bar":10,"side":8,"holes":"0"}"#, View::Part(0)),
         "gtf-pattern" => j("gateFill", "pattern", r#"{"w":420,"h":420,"rim":22,"bar":13,"gap":42,"hole":0}"#, View::Part(0)),
         "gtf-top" => j("gateFill", "top", r#"{"pattern":"bars","w":420,"h":300,"rise":90,"rim":22,"bar":14,"gap":50,"hole":0}"#, View::Part(0)),
-        "mpt-kind" => j("metalPart", "kind", r#"{"w":null,"h":null,"radius":null,"bore":null,"n":null,"hole":null,"edge":null}"#, View::Part(0)),
+        "mpt-kind" => j("metalPart", "kind", r#"{"w":null,"h":null,"radius":null,"bore":null,"n":null,"hole":null,"edge":null,"slot":null}"#, View::Part(0)),
         "lsg-shape" => j("ledSign", "shape", r#"{"text":"","w":110,"h":100}"#, View::Part(0)),
         "rga-shape" => j("ringArt", "shape", r#"{"rings":4,"width":14,"gap":6,"size":160}"#, View::Part(0)),
         "rga-heights" => j("ringArt", "heights", r#"{"rings":5,"width":14,"gap":4,"size":170,"step":10}"#, View::Solid),
@@ -177,6 +177,8 @@ fn job(id: &str) -> Option<Job> {
         // „Eigenes Bild“: ein gerechnetes Herz, 18 × 18 Punkte
         "vt-src" => j("vent", "source", r#"{"pattern":"image","width":60,"height":60,"margin":3,"size":4.4,"web":0.6,"min":0.8,"mountD":0,"holePic":"18x18:_____________-gQJ-5yAY7__zAAADMAAAP_-QAAAAAAAACf9AAAAAAAAABP8gAAAAAAAAAv8wAAAAAAAAA_9QAAAAAAAABf-QAAAAAAAACf_hAAAAAAAAHv_5AAAAAAAAn___UAAAAAAF____4wAAAAA-_____lAAAAXv______gAAI_________DPP_________-7_________________"}"#, View::Flat),
         "pz-shape" => j("puzzle", "shape", r#"{"w":100,"h":80,"cols":4,"rows":3}"#, View::Flat),
+        "fb-style" => j("foldBox", "style", r#"{"width":80,"depth":50,"height":70,"flap":12}"#, View::Solid),
+        "jt-kind" => j("joint", "kind", r#"{"count":3,"tool":0}"#, View::Flat),
         "hg-pat" => j("hinge", "pattern", r#"{"width":50,"height":40,"length":34,"spacing":3,"cut":12}"#, View::Flat),
         "sc-kind" => j("scale", "kind", "{}", View::Flat),
         "sp-shape" => j("keychain", "shape", r#"{"text":"","width":40,"height":26}"#, View::Flat),
@@ -265,7 +267,8 @@ fn flat_svg(out: &Out, view: View) -> String {
 /// Kiste von schräg oben
 fn solid_svg(gen: &str, panels: &Value, t: f64, cam: box3d::Cam) -> String {
     let mut s = String::new();
-    let sc = box3d::Scene3::new(panels, t, 0.0);
+    let seen: Vec<Value> = panels.as_array().into_iter().flatten().filter(|p| p["inside"] != true).cloned().collect();
+    let sc = box3d::Scene3::new(&Value::Array(seen), t, 0.0);
     let faces = if KITS.contains(&gen) { sc.project_parts(cam.yaw, cam.elev, 1.12, 100.0, 100.0) } else { sc.project(cam.yaw, cam.elev, 1.12, 100.0, 100.0) };
     for f in faces {
         let mut d = String::new();
@@ -479,7 +482,8 @@ fn paint(ui: &egui::Ui, key: (&str, &str), r: Rect) -> bool {
 mod tests {
     use super::*;
 
-    const IDS: [&str; 40] = [
+    const IDS: [&str; 42] = [
+        "fb-style", "jt-kind",
         "gr-kind", "gr-bore", "orn-shape", "orn-topper", "orn-deco", "orn-scene", "so-shape", "so-deco", "ds-occ", "ds-frame", "ds-fig", "ds-fig2", "ds-deco", "sb-shape", "sb-scene", "ch-shape", "ch-topper", "ch-deco", "fam-motif", "lt-shape", "lt-edge", "md-motif",
         "md-edge", "md-center", "vt-shape", "vt-pat", "pz-shape", "hg-pat", "sc-kind", "sp-shape", "sp-style", "bx-type", "bx-form", "bh-kind", "bh-edge", "bh-ent", "bh-hanger", "bh-base", "sw-pattern", "sw-shape",
     ];

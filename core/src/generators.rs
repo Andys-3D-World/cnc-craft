@@ -124,7 +124,10 @@ pub fn living_hinge(o: &HingeOptions) -> HingeResult {
     while i <= n {
         let x = x0 + i * s;
         for [a, b] in column_segments(h, o.cut, o.bridge, i % 2.0 == 1.0, margin) {
-            if o.pattern == "slots" {
+            if let Some((pts, closed, l)) = crate::hingemore::cut_at(&o.pattern, x, a, b, h, mx(0.0, mn(o.amplitude, s * 0.45)), o.slot_width) {
+                lines.push(HingeLine { pts, closed });
+                cut_length += l;
+            } else if o.pattern == "slots" {
                 let wd = mn(o.slot_width, b - a);
                 lines.push(HingeLine { pts: stadium(x, a, b, wd), closed: true });
                 cut_length += 2.0 * (b - a - wd) + PI * wd;
@@ -152,7 +155,9 @@ pub fn living_hinge(o: &HingeOptions) -> HingeResult {
     if o.panel {
         cut_length += 2.0 * (w + h);
     }
-    let strip = s - (if o.pattern == "slots" { o.slot_width } else { 0.0 }) - (if o.pattern == "wave" { 2.0 * amp * 0.3 } else { 0.0 });
+    // Raute und Linse sind in der Mitte am breitesten, und dort liegt daneben die Lücke der Nachbarreihe
+    let wide = matches!(o.pattern.as_str(), "slots" | "diamond" | "lens");
+    let strip = s - (if wide { o.slot_width } else { 0.0 }) - (if o.pattern == "wave" { 2.0 * amp * 0.3 } else { 0.0 });
     if strip < 0.8 {
         warnings.push("hinge.warnStrip".into());
     }
@@ -430,6 +435,11 @@ pub struct ScaleOptions {
     pub numerals: String,
     pub center_hole: f64,
     pub text_h: f64,
+    /// Drehknopf: Anzahl der Abschnitte und letzte Zahl
+    #[serde(default)]
+    pub steps: f64,
+    #[serde(default)]
+    pub to: f64,
 }
 #[derive(Serialize, Debug, Clone, PartialEq)]
 pub struct Label {
@@ -582,6 +592,7 @@ pub fn scale(o: &ScaleOptions) -> ScaleResult {
     match o.kind.as_str() {
         "ruler" => ruler(o),
         "protractor" => protractor(o),
+        k if crate::scalemore::KINDS.contains(&k) => crate::scalemore::scale(o),
         _ => clock(o),
     }
 }

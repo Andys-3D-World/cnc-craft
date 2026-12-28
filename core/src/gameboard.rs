@@ -6,7 +6,7 @@ use crate::kit::{plate, Piece, Place};
 use crate::nameconnect::ScoreLine;
 use crate::polyclip::Multi;
 
-pub const GAMES: [&str; 6] = ["mill", "draughts", "draughts10", "solitaire", "solitaire37", "ttt"];
+pub const GAMES: [&str; 12] = ["mill", "morris3", "draughts", "draughts10", "reversi", "go9", "go13", "fox", "mancala", "solitaire", "solitaire37", "ttt"];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Opts {
@@ -20,6 +20,8 @@ pub struct Opts {
     /// Steine mit ausschneiden; Rahmen auf dem Brett
     pub men: bool,
     pub rim: bool,
+    /// Mancala: so viele gelochte Schichten übereinander
+    pub layers: usize,
     pub tool: f64,
 }
 #[derive(Clone, Debug, Default)]
@@ -30,6 +32,8 @@ pub struct Game {
     pub man: f64,
     /// Steine je Seite
     pub count: usize,
+    /// Steine der anderen Seite, wenn es dort andere sind (Fuchs, Go)
+    pub other: usize,
     /// auf welchem Stück und wo ein Name Platz hat
     pub text: (usize, [f64; 4]),
 }
@@ -77,6 +81,24 @@ pub fn game(o: &Opts) -> Result<Game, String> {
     let mut rest: Vec<Piece> = vec![];
     let mut top = t;
     match o.game.as_str() {
+        g if crate::moregames::GAMES.contains(&g) => {
+            let base = crate::moregames::Base { s, m, t, radius: o.radius, tool: o.tool, layers: o.layers };
+            let more = crate::moregames::more(g, &base, &|d, light, dark| {
+                let at = |p: &[[f64; 3]]| p.iter().map(|q| Place::flat([q[0] - d / 2.0, q[1] - d / 2.0, q[2]])).collect::<Vec<_>>();
+                let mut two = men(d, &[], &[], 0.0)?;
+                (two[0].at, two[1].at) = (at(light), at(dark));
+                Ok(two)
+            })?;
+            (out.cell, out.man, out.count, out.other) = (more.cell, more.man, more.count[0], more.count[1]);
+            if !more.own.is_empty() {
+                // eigenes Brett aus Boden und Schichten; der Name steht vorn auf der obersten
+                out.text = (0, [m.max(o.radius.min(m)), m * 0.2, s - m, m * 0.8]);
+                out.pieces = more.own;
+                return Ok(out);
+            }
+            (board.marks, board.lines) = (more.marks, more.lines);
+            rest = more.rest;
+        }
         "draughts" | "draughts10" => {
             let n = if o.game == "draughts" { 8 } else { 10 };
             let c = f / n as f64;
@@ -172,7 +194,7 @@ mod tests {
     use crate::kit::{clash, inside};
 
     fn opts(game: &str) -> Opts {
-        Opts { game: game.into(), size: 300.0, t: 4.0, play: 0.6, radius: 8.0, men: true, rim: true, tool: 0.0 }
+        Opts { game: game.into(), size: 300.0, t: 4.0, play: 0.6, radius: 8.0, men: true, rim: true, layers: 3, tool: 0.0 }
     }
     #[test]
     fn every_game_can_be_set_up() {

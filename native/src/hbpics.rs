@@ -232,7 +232,17 @@ static PICS: &[(&str, Pic)] = &[
             ],
         ),
     ),
-    ("foldbox", Pic::Gens(2, 1.0, &[c("foldBox", r#"{"style":"tuck"}"#, Flat, "fold.style.tuck"), c("foldBox", r#"{"style":"tray","width":100,"depth":70,"height":30}"#, Flat, "fold.style.tray")])),
+    (
+        "foldbox",
+        Pic::Gens(3, 0.9, &[
+            c("foldBox", r#"{"style":"tuck"}"#, Flat, "fold.style.tuck"),
+            c("foldBox", r#"{"style":"tray","width":100,"depth":70,"height":30}"#, Flat, "fold.style.tray"),
+            c("foldBox", r#"{"style":"sleeve","height":50}"#, Flat, "fold.style.sleeve"),
+            c("foldBox", r#"{"style":"envelope","width":150,"height":100}"#, Flat, "fold.style.envelope"),
+            c("foldBox", r#"{"style":"pyramid","width":80,"height":90,"flap":12}"#, Flat, "fold.style.pyramid"),
+            c("foldBox", r#"{"style":"pyramid","width":80,"height":90,"flap":12}"#, Solid, "fold.style.pyramid"),
+        ]),
+    ),
     ("divider", Pic::Gens(2, 0.8, &[c("divider", r#"{"cols":4,"rows":3,"outer":"none"}"#, Flat, "div.outer.none"), c("divider", r#"{"cols":4,"rows":3,"outer":"tray"}"#, Flat, "div.outer.tray")])),
     ("shelf", Pic::Gens(1, 0.6, &[c("shelf", "{}", Flat, "")])),
     (
@@ -392,6 +402,10 @@ static PICS: &[(&str, Pic)] = &[
             c("gameBoard", r#"{"game":"draughts","text":"Familie Berg"}"#, Part(0), "gmb.game.draughts"),
             c("gameBoard", r#"{"game":"solitaire","radius":140}"#, Solid, "gmb.pic.round"),
             c("gameBoard", r#"{"game":"ttt","size":180}"#, Solid, "gmb.game.ttt"),
+            c("gameBoard", r#"{"game":"go9"}"#, Solid, "gmb.game.go9"),
+            c("gameBoard", r#"{"game":"reversi"}"#, Solid, "gmb.game.reversi"),
+            c("gameBoard", r#"{"game":"fox"}"#, Solid, "gmb.game.fox"),
+            c("gameBoard", r#"{"game":"mancala"}"#, Solid, "gmb.game.mancala"),
         ]),
     ),
     (
@@ -838,6 +852,9 @@ static PICS: &[(&str, Pic)] = &[
             c("metalPart", r#"{"kind":"angle"}"#, Flat, "mpt.kind.angle"),
             c("metalPart", r#"{"kind":"strap","slot":20}"#, Flat, "mpt.kind.strap"),
             c("metalPart", r#"{"kind":"washer"}"#, Flat, "mpt.kind.washer"),
+            c("metalPart", r#"{"kind":"slotted","bore":0,"n":4,"slot":20}"#, Flat, "mpt.kind.slotted"),
+            c("metalPart", r#"{"kind":"tee","bore":0,"h":100,"n":2,"radius":5,"edge":14}"#, Flat, "mpt.kind.tee"),
+            c("metalPart", r#"{"kind":"cross","bore":0,"n":2,"radius":5,"edge":14}"#, Flat, "mpt.kind.cross"),
         ]),
     ),
     (
@@ -927,6 +944,9 @@ static PICS: &[(&str, Pic)] = &[
             c("hinge", r#"{"pattern":"lines","width":50,"height":40,"length":34,"spacing":3,"cut":12}"#, Flat, "hinge.pattern.lines"),
             c("hinge", r#"{"pattern":"wave","width":50,"height":40,"length":34,"spacing":3,"cut":12}"#, Flat, "hinge.pattern.wave"),
             c("hinge", r#"{"pattern":"slots","width":50,"height":40,"length":34,"spacing":3,"cut":12}"#, Flat, "hinge.pattern.slots"),
+            c("hinge", r#"{"pattern":"zigzag","width":50,"height":40,"length":34,"spacing":3,"cut":12}"#, Flat, "hinge.pattern.zigzag"),
+            c("hinge", r#"{"pattern":"diamond","width":50,"height":40,"length":34,"spacing":3,"cut":12}"#, Flat, "hinge.pattern.diamond"),
+            c("hinge", r#"{"pattern":"lens","width":50,"height":40,"length":34,"spacing":3,"cut":12}"#, Flat, "hinge.pattern.lens"),
         ]),
     ),
     (
@@ -934,6 +954,10 @@ static PICS: &[(&str, Pic)] = &[
         Pic::Gens(2, 0.6, &[
             c("joint", r#"{"kind":"finger","tool":4}"#, Flat, "joint.kind.finger"),
             c("joint", r#"{"kind":"dovetail"}"#, Flat, "joint.kind.dovetail"),
+            c("joint", r#"{"kind":"tenon","count":3}"#, Flat, "joint.kind.tenon"),
+            c("joint", r#"{"kind":"cross","count":2}"#, Flat, "joint.kind.cross"),
+            c("joint", r#"{"kind":"puzzle","count":3}"#, Flat, "joint.kind.puzzle"),
+            c("joint", r#"{"kind":"key","count":3}"#, Flat, "joint.kind.key"),
         ]),
     ),
     (
@@ -955,6 +979,9 @@ static PICS: &[(&str, Pic)] = &[
             c("scale", r#"{"kind":"clock"}"#, Flat, "scale.kind.clock"),
             c("scale", r#"{"kind":"protractor"}"#, Flat, "scale.kind.protractor"),
             c("scale", r#"{"kind":"ruler","length":80}"#, Flat, "scale.kind.ruler"),
+            c("scale", r#"{"kind":"set45","length":100}"#, Flat, "scale.kind.set45"),
+            c("scale", r#"{"kind":"disc","diameter":120,"centerHole":6}"#, Flat, "scale.kind.disc"),
+            c("scale", r#"{"kind":"dial","diameter":60,"centerHole":7}"#, Flat, "scale.kind.dial"),
         ]),
     ),
     (
@@ -964,6 +991,8 @@ static PICS: &[(&str, Pic)] = &[
             c("qrCode", r#"{"kind":"datamatrix","text":"CNC-2026-0042","size":30}"#, Flat, "qr.kind.datamatrix"),
             c("qrCode", r#"{"kind":"code128","text":"CNC-2026","size":50,"height":25}"#, Flat, "qr.kind.code128"),
             c("qrCode", r#"{"kind":"ean13","text":"400638133393","size":45,"height":25}"#, Flat, "qr.kind.ean13"),
+            c("qrCode", r#"{"form":"sign","size":60,"sign":{"text":"CNC Craft"}}"#, Flat, "qr.form.sign"),
+            c("qrCode", r#"{"form":"stand","size":60,"sign":{"text":"CNC Craft"}}"#, Solid, "qr.form.stand"),
         ]),
     ),
     (

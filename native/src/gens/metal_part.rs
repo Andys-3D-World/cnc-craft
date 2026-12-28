@@ -1,4 +1,4 @@
-//! BLECHTEILE – Fenster zur Rechnung aus core/src/metalpart.rs: Flansch, Grundplatte, Knotenblech, Öse, Winkel, Lasche und
+//! BLECHTEILE – Fenster zur Rechnung aus core/src/metalpart.rs: Flansch, Grundplatte, Knotenblech, Öse, Winkel, T, Kreuz, Lasche und
 //! Scheibe. Jede Art hat eigene Start-Maße.
 use super::boxkit::{area_lines, hint};
 use super::platelist::{bed_warnings, count, lay, take_count};
@@ -12,6 +12,9 @@ fn preset(kind: &str) -> Opts {
     let o = Opts { kind: kind.into(), w: 120.0, h: 120.0, t: 5.0, radius: 8.0, bore: 0.0, n: 4, hole: 9.0, pc: 92.0, edge: 18.0, leg: 30.0, tip: 15.0, free: 12.0, bow: false, slot: 0.0 };
     match kind {
         "flange" => Opts { bore: 50.0, ..o },
+        "slotted" => Opts { slot: 20.0, ..o },
+        "tee" => Opts { h: 100.0, n: 2, radius: 5.0, edge: 14.0, ..o },
+        "cross" => Opts { n: 2, radius: 5.0, edge: 14.0, ..o },
         "gusset" => Opts { w: 100.0, h: 100.0, ..o },
         "lug" => Opts { w: 80.0, h: 45.0, hole: 16.0, edge: 16.0, ..o },
         "angle" => Opts { w: 100.0, h: 100.0, n: 2, radius: 5.0, edge: 14.0, ..o },
@@ -21,6 +24,7 @@ fn preset(kind: &str) -> Opts {
     }
 }
 const PLATE_HOLES: [&str; 5] = ["0", "2", "4", "6", "8"];
+const SLOTS: [&str; 3] = ["0", "2", "4"];
 
 pub struct MetalPart {
     pub o: Opts,
@@ -105,10 +109,10 @@ impl Generator for MetalPart {
         if !is(&["flange", "washer"]) {
             num(ui, tx.t(if is(&["lug"]) { "mpt.rise" } else { "part.height" }), &mut o.h, 10.0, 2000.0, 1.0, "mm");
         }
-        if is(&["angle"]) {
+        if is(&["angle", "tee", "cross"]) {
             num(ui, tx.t("mpt.leg"), &mut o.leg, 8.0, 300.0, 1.0, "mm");
         }
-        if is(&["plate", "angle", "strap"]) {
+        if is(&["plate", "slotted", "angle", "tee", "cross", "strap"]) {
             num(ui, tx.t("part.radius"), &mut o.radius, 0.0, 200.0, 0.5, "mm");
         }
         if is(&["gusset"]) {
@@ -118,18 +122,18 @@ impl Generator for MetalPart {
             hint(ui, tx.t("mpt.freeHint"));
         }
         super::form::card(ui, tx, "holes");
-        if is(&["flange", "washer", "plate", "gusset"]) {
+        if is(&["flange", "washer", "plate", "slotted", "gusset", "tee", "cross"]) {
             num(ui, tx.t("mpt.bore"), &mut o.bore, 0.0, 1500.0, 0.5, "mm");
         }
-        if is(&["flange", "angle"]) {
-            count(ui, tx.t(if is(&["angle"]) { "mpt.nLeg" } else { "mpt.n" }), &mut o.n, 0, if is(&["angle"]) { 6 } else { 24 });
+        if is(&["flange", "angle", "tee", "cross"]) {
+            count(ui, tx.t(if is(&["flange"]) { "mpt.n" } else { "mpt.nLeg" }), &mut o.n, 0, if is(&["flange"]) { 24 } else { 6 });
         }
-        if is(&["plate"]) {
+        if is(&["plate", "slotted"]) {
             let mut n = o.n.to_string();
-            pick(ui, tx, "mpt-n", tx.t("mpt.n"), &mut n, &PLATE_HOLES, "mpt.n.");
+            pick(ui, tx, "mpt-n", tx.t(if is(&["plate"]) { "mpt.n" } else { "mpt.slots" }), &mut n, if is(&["plate"]) { &PLATE_HOLES[..] } else { &SLOTS[..] }, "mpt.n.");
             o.n = n.parse().unwrap_or(4);
         }
-        if is(&["lug", "strap"]) || (o.n > 0 && is(&["flange", "angle", "plate"])) {
+        if is(&["lug", "strap"]) || (o.n > 0 && is(&["flange", "angle", "plate", "slotted", "tee", "cross"])) {
             num(ui, tx.t("mpt.hole"), &mut o.hole, 2.0, 100.0, 0.5, "mm");
             if is(&["flange"]) {
                 num(ui, tx.t("mpt.pc"), &mut o.pc, 10.0, 1900.0, 0.5, "mm");
@@ -137,8 +141,8 @@ impl Generator for MetalPart {
                 num(ui, tx.t(if is(&["lug"]) { "mpt.around" } else { "mpt.edge" }), &mut o.edge, 3.0, 300.0, 0.5, "mm");
             }
         }
-        if is(&["strap"]) {
-            num(ui, tx.t("mpt.slot"), &mut o.slot, 0.0, 300.0, 1.0, "mm");
+        if is(&["strap", "slotted"]) {
+            num(ui, tx.t(if is(&["strap"]) { "mpt.slot" } else { "mpt.slotMore" }), &mut o.slot, 0.0, 300.0, 1.0, "mm");
         }
         super::form::card(ui, tx, "fit");
         num(ui, tx.t("box.t"), &mut o.t, 0.5, 30.0, 0.1, "mm");
@@ -159,8 +163,8 @@ impl Generator for MetalPart {
             _ => {}
         }
         // kleinstes Loch gegen die Dicke: Plasma brennt kleine Löcher schräg und unrund
-        let screws = matches!(o.kind.as_str(), "lug" | "strap") || (o.n > 0 && matches!(o.kind.as_str(), "flange" | "angle" | "plate"));
-        let round = [(screws, o.hole), (o.bore > 0.0 && matches!(o.kind.as_str(), "flange" | "washer" | "plate" | "gusset"), o.bore)];
+        let screws = matches!(o.kind.as_str(), "lug" | "strap") || (o.n > 0 && matches!(o.kind.as_str(), "flange" | "angle" | "plate" | "slotted" | "tee" | "cross"));
+        let round = [(screws, o.hole), (o.bore > 0.0 && matches!(o.kind.as_str(), "flange" | "washer" | "plate" | "slotted" | "gusset" | "tee" | "cross"), o.bore)];
         let small = round.iter().filter(|r| r.0).map(|r| r.1).fold(f64::MAX, f64::min);
         if c.mode == "plasma" && small < 1.5 * o.t {
             warn.push(tx.tv("mpt.warnSmall", &[("d", f(small)), ("min", f(1.5 * o.t))]));

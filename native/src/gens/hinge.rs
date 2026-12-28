@@ -6,7 +6,7 @@ use crate::jsmath::to_fixed;
 use eframe::egui;
 use serde_json::{json, Value};
 
-const PATTERNS: [&str; 3] = ["lines", "wave", "slots"];
+const PATTERNS: [&str; 6] = ["lines", "wave", "zigzag", "slots", "diamond", "lens"];
 
 pub struct Hinge {
     o: HingeOptions,
@@ -112,11 +112,11 @@ impl Generator for Hinge {
         num(ui, tx.t("hinge.spacing"), &mut o.spacing, 0.3, 50.0, 0.1, "mm");
         num(ui, tx.t("hinge.cut"), &mut o.cut, 2.0, 1000.0, 0.5, "mm");
         num(ui, tx.t("hinge.bridge"), &mut o.bridge, 0.3, 100.0, 0.1, "mm");
-        if o.pattern == "wave" {
-            num(ui, tx.t("hinge.amplitude"), &mut o.amplitude, 0.1, 20.0, 0.1, "mm");
+        if matches!(o.pattern.as_str(), "wave" | "zigzag") {
+            num(ui, tx.t(if o.pattern == "wave" { "hinge.amplitude" } else { "hinge.zigzag" }), &mut o.amplitude, 0.1, 20.0, 0.1, "mm");
         }
-        if o.pattern == "slots" {
-            num(ui, tx.t("hinge.slotWidth"), &mut o.slot_width, 0.1, 20.0, 0.05, "mm");
+        if matches!(o.pattern.as_str(), "slots" | "diamond" | "lens") {
+            num(ui, tx.t(if o.pattern == "slots" { "hinge.slotWidth" } else { "hinge.wide" }), &mut o.slot_width, 0.1, 20.0, 0.05, "mm");
         }
     }
     fn build(&self, c: &Ctx) -> Out {
@@ -186,9 +186,23 @@ mod tests {
     }
 
     #[test]
+    fn every_pattern_cuts_with_the_suggested_values() {
+        let tx = Texts::new("en");
+        let c = Ctx { tx: &tx, bed: [400.0, 300.0], mode: "laser", tool_d: None };
+        for p in PATTERNS {
+            let mut g = Hinge::default();
+            g.load(&json!({ "pattern": p }).to_string());
+            let o = g.build(&c);
+            assert!(o.warn.is_empty() && o.info[0].starts_with("34 rows"), "{p} {:?} {:?}", o.info, o.warn);
+            let closed = matches!(p, "slots" | "diamond" | "lens");
+            let l = &o.parts[0].lines;
+            assert!(l[..l.len() - 1].iter().all(|l| l.closed == closed), "{p}");
+        }
+    }
+    #[test]
     fn saved_values_are_checked_and_suggest_follows_the_thickness() {
         let mut g = Hinge::default();
-        g.load(r#"{"width":-5,"height":99999,"pattern":"zigzag","panel":false,"cut":30}"#);
+        g.load(r#"{"width":-5,"height":99999,"pattern":"nope","panel":false,"cut":30}"#);
         assert_eq!((g.o.width, g.o.height, g.o.cut, g.o.panel, g.o.pattern.as_str()), (200.0, 3000.0, 30.0, false, "lines"));
         let s = suggest_for_thickness(4.0);
         assert_eq!(s["spacing"].as_f64(), Some(2.4));

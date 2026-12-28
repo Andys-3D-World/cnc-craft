@@ -1,4 +1,4 @@
-//! LINEAL / WINKELMESSER / ZIFFERBLATT – Felder und Vorgaben wie src-ui/scale.rs + gens1.rs (scale_def, scale_load,
+//! LINEAL / ZEICHENDREIECK / WINKELMESSER / ZIFFERBLATT / DREHKNOPF – Felder und Vorgaben wie src-ui/scale.rs + gens1.rs (scale_def, scale_load,
 //! scale_place), Rechnung `scale()` aus core/src/generators.rs. Die Zahlen setzt die Einzellinien-Schrift
 //! (singleline.rs, dieselbe Rechnung wie traceSingleLine der App).
 use super::{num, pick, take_enum, take_num_clamped, Ctx, Generator, Layout, Line, Out, Part, XY};
@@ -9,7 +9,9 @@ use eframe::egui;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
-const KINDS: [&str; 3] = ["ruler", "protractor", "clock"];
+const KINDS: [&str; 7] = ["ruler", "set45", "set60", "protractor", "disc", "clock", "dial"];
+/// Durchmesser und Loch, mit denen Zifferblatt, Drehknopf und Winkelscheibe beginnen
+const ROUND: [(&str, f64, f64); 3] = [("clock", 200.0, 8.0), ("dial", 60.0, 7.0), ("disc", 120.0, 6.0)];
 const NUMERALS: [&str; 3] = ["arabic", "roman", "none"];
 
 pub struct Scale {
@@ -29,6 +31,8 @@ fn defaults() -> ScaleOptions {
         numerals: "arabic".into(),
         center_hole: 8.0,
         text_h: 3.0,
+        steps: 10.0,
+        to: 10.0,
     }
 }
 
@@ -85,9 +89,11 @@ impl Generator for Scale {
         take_num_clamped(&s, "width", &mut o.width, 8.0, 300.0, false);
         take_num_clamped(&s, "holeD", &mut o.hole_d, 0.0, 50.0, false);
         take_num_clamped(&s, "radius", &mut o.radius, 20.0, 1000.0, false);
-        take_num_clamped(&s, "diameter", &mut o.diameter, 40.0, 2000.0, false);
+        take_num_clamped(&s, "diameter", &mut o.diameter, 16.0, 2000.0, false);
         take_num_clamped(&s, "centerHole", &mut o.center_hole, 0.0, 100.0, false);
         take_num_clamped(&s, "textH", &mut o.text_h, 1.0, 200.0, false);
+        take_num_clamped(&s, "steps", &mut o.steps, 2.0, 20.0, false);
+        take_num_clamped(&s, "to", &mut o.to, 1.0, 10000.0, false);
         take_enum(&s, "kind", &mut o.kind, &KINDS);
         take_enum(&s, "numerals", &mut o.numerals, &NUMERALS);
     }
@@ -95,17 +101,22 @@ impl Generator for Scale {
         let o = &self.o;
         json!({
             "kind": o.kind, "unit": o.unit, "length": o.length, "width": o.width, "holeD": o.hole_d, "radius": o.radius,
-            "diameter": o.diameter, "numerals": o.numerals, "centerHole": o.center_hole, "textH": o.text_h,
+            "diameter": o.diameter, "numerals": o.numerals, "centerHole": o.center_hole, "textH": o.text_h, "steps": o.steps, "to": o.to,
         })
         .to_string()
     }
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
         let (tx, o) = (c.tx, &mut self.o);
         super::form::card(ui, c.tx, "shape");
-        pick(ui, tx, "sc-kind", tx.t("scale.kind"), &mut o.kind, &KINDS, "scale.kind.");
+        if pick(ui, tx, "sc-kind", tx.t("scale.kind"), &mut o.kind, &KINDS, "scale.kind.") {
+            // ein Knopf ist kleiner als eine Uhr: unveränderte Start-Maße wechseln mit
+            if let (Some(new), true) = (ROUND.iter().find(|r| r.0 == o.kind), ROUND.iter().any(|r| (r.1, r.2) == (o.diameter, o.center_hole))) {
+                (o.diameter, o.center_hole) = (new.1, new.2);
+            }
+        }
         super::form::card(ui, c.tx, "size");
         match o.kind.as_str() {
-            "ruler" => {
+            "ruler" | "set45" | "set60" => {
                 ui.label(tx.t("scale.unit"));
                 crate::controls::combo("sc-unit")
                     .selected_text(if o.unit == "inch" { tx.t("scale.inch") } else { "mm / cm".into() })
@@ -118,11 +129,22 @@ impl Generator for Scale {
                 let max = max_len(&o.unit);
                 o.length = o.length.clamp(1.0, max);
                 num(ui, tx.t("scale.length"), &mut o.length, 1.0, max, 1.0, if o.unit == "inch" { "in" } else { "mm" });
-                num(ui, tx.t("scale.width"), &mut o.width, 8.0, 300.0, 1.0, "mm");
-                num(ui, tx.t("scale.holeD"), &mut o.hole_d, 0.0, 50.0, 0.5, "mm");
+                if o.kind == "ruler" {
+                    num(ui, tx.t("scale.width"), &mut o.width, 8.0, 300.0, 1.0, "mm");
+                    num(ui, tx.t("scale.holeD"), &mut o.hole_d, 0.0, 50.0, 0.5, "mm");
+                }
             }
             "protractor" => {
                 num(ui, tx.t("scale.radius"), &mut o.radius, 20.0, 1000.0, 1.0, "mm");
+            }
+            "dial" | "disc" => {
+                num(ui, tx.t("scale.diameter"), &mut o.diameter, 16.0, 2000.0, 1.0, "mm");
+                num(ui, tx.t("scale.shaft"), &mut o.center_hole, 0.0, 100.0, 0.5, "mm");
+                if o.kind == "dial" {
+                    num(ui, tx.t("scale.steps"), &mut o.steps, 2.0, 20.0, 1.0, "");
+                    o.steps = o.steps.round();
+                    num(ui, tx.t("scale.to"), &mut o.to, 1.0, 10000.0, 1.0, "");
+                }
             }
             _ => {
                 num(ui, tx.t("scale.diameter"), &mut o.diameter, 40.0, 2000.0, 1.0, "mm");
@@ -170,7 +192,10 @@ impl Generator for Scale {
         Out {
             parts: vec![Part { lines, label: name.clone() }],
             layout: Layout::Offset(d),
-            info: vec![tx.tv("scale.info", &[("w", to_fixed(r.w, 1)), ("h", to_fixed(r.h, 1)), ("n", r.ticks.len().to_string())])],
+            info: std::iter::once(tx.tv("scale.info", &[("w", to_fixed(r.w, 1)), ("h", to_fixed(r.h, 1)), ("n", r.ticks.len().to_string())]))
+                .chain(o.kind.starts_with("set").then(|| tx.t("scale.setHint")))
+                .chain((o.kind == "dial").then(|| tx.t("scale.dialHint")))
+                .collect(),
             warn: r.warnings.iter().map(|k| tx.t(k)).collect(),
             done: tx.tv("scale.done", &[("what", name), ("w", to_fixed(r.w, 1)), ("h", to_fixed(r.h, 1))]),
         }
@@ -186,6 +211,22 @@ mod tests {
         Ctx { tx, bed: [400.0, 300.0], mode: "laser", tool_d: None }
     }
 
+    #[test]
+    fn every_kind_is_one_part_with_an_outline() {
+        let tx = Texts::new("de");
+        for kind in KINDS {
+            let mut g = Scale::default();
+            let d = ROUND.iter().find(|r| r.0 == kind).map_or((200.0, 8.0), |r| (r.1, r.2));
+            g.load(&json!({ "kind": kind, "diameter": d.0, "centerHole": d.1 }).to_string());
+            let o = g.build(&ctx(&tx));
+            assert!(o.parts.len() == 1 && o.warn.is_empty(), "{kind} {:?}", o.warn);
+            assert_eq!(o.parts[0].lines.iter().filter(|l| l.mode == "outside").count(), 1, "{kind}");
+            // gespeichert und wieder geladen ist es dasselbe
+            let mut again = Scale::default();
+            again.load(&g.save());
+            assert_eq!(again.o, g.o, "{kind}");
+        }
+    }
     #[test]
     fn ruler_has_ticks_numbers_a_hole_and_an_outline_in_the_bed_middle() {
         let tx = Texts::new("en");

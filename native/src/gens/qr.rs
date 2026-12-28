@@ -2,7 +2,11 @@
 //! aus core/src/qrencode.rs und barcode.rs. Der Code wird als geschlossene Umrisse „auf der Linie“ eingefügt, die
 //! linke untere Ecke 10 mm vom Bettrand.
 use super::{pick, take_enum, take_num, take_text, Ctx, Generator, Layout, Line, Out, Part, XY};
+use super::build3d::{laid, view, Words};
 use crate::barcode;
+use crate::kit::Piece;
+use crate::polyclip::Multi;
+use crate::polyoffset::point_in_poly;
 use crate::jsmath::to_fixed;
 use crate::qrencode::{encode_qr, qr_outlines};
 use crate::datamatrix;
@@ -11,6 +15,8 @@ use serde_json::{json, Value};
 
 const KINDS: [&str; 4] = ["qr", "datamatrix", "code128", "ean13"];
 const ECCS: [&str; 4] = ["L", "M", "Q", "H"];
+/// nur der Code, ein Schild mit Code und Text, dasselbe zum Hinstellen
+const FORMS: [&str; 3] = ["code", "sign", "stand"];
 const DEF_TEXT: &str = "https://github.com/Andys-3D-World/cnc-craft";
 const MAX_TEXT: usize = 4000;
 
@@ -32,11 +38,85 @@ pub struct Qr {
     ecc: String,
     kind: String,
     height: f64,
+    form: String,
+    /// Text unter dem Code
+    words: Words,
+    radius: f64,
+    t: f64,
+    play: f64,
+}
+/// Maße des Schilds: Rand um den Code, Platte, Feld für den Text (y nach oben)
+struct Sign {
+    pieces: Vec<Piece>,
+    size: XY,
+}
+/// geschlossene Umrisse, auch ineinander, als Fläche
+fn area_of_loops(loops: &[Vec<XY>]) -> Multi {
+    let inside = |i: usize| (0..loops.len()).filter(|&j| j != i && point_in_poly(loops[i][0][0], loops[i][0][1], &loops[j])).collect::<Vec<_>>();
+    let deep: Vec<Vec<usize>> = (0..loops.len()).map(inside).collect();
+    let ring = |i: usize| crate::flatkit::closed(loops[i].clone());
+    (0..loops.len())
+        .filter(|i| deep[*i].len() % 2 == 0)
+        .map(|i| std::iter::once(ring(i)).chain((0..loops.len()).filter(|j| deep[*j].len() == deep[i].len() + 1 && deep[*j].contains(&i)).map(ring)).collect())
+        .collect()
 }
 
 impl Default for Qr {
     fn default() -> Self {
-        Qr { text: DEF_TEXT.into(), size: 30.0, ecc: "M".into(), kind: "qr".into(), height: 15.0 }
+        Qr { text: DEF_TEXT.into(), size: 30.0, ecc: "M".into(), kind: "qr".into(), height: 15.0, form: "code".into(), words: Words::new(""), radius: 5.0, t: 4.0, play: 0.1 }
+    }
+}
+
+impl Qr {
+    /// Platte um den Code (`quiet` = freier Rand, den der Leser braucht), darunter der Text, dazu der Fuß mit Schlitz
+    fn sign(&self, c: &Ctx, code: &[Line], quiet: f64, tool: f64, warn: &mut Vec<String>) -> Option<Sign> {
+        use crate::flatkit::{cut, moved, rect, round_rect};
+        let loops: Vec<Vec<XY>> = code.iter().map(|l| l.pts.clone()).collect();
+        let marks = area_of_loops(&loops);
+        let b = crate::flatkit::span(&marks);
+        let (cw, ch) = (self.size.max(5.0), b[3]);
+        let rim = quiet.max(4.0);
+        let text = !self.words.text.trim().is_empty();
+        let th = if text { (cw * 0.18).max(6.0) } else { 0.0 };
+        let (w, foot) = (cw + 2.0 * rim, self.form == "stand");
+        // unter dem Text noch etwas Luft, beim Aufsteller steckt der Zapfen im Fuß
+        let low = if text { rim * 0.6 + th } else { 0.0 };
+        let h = low + rim + ch + rim;
+        let mut plate = vec![vec![crate::flatkit::closed(round_rect(0.0, 0.0, w, h, self.radius.min(w / 2.0).min(h / 2.0)))]];
+        if foot {
+            // unten eckig, damit das Schild gerade auf dem Fuß steht; der Zapfen ist halb so breit
+            plate = crate::polyclip::run(crate::polyclip::Op::Union, &[plate, rect(0.0, 0.0, w, h / 2.0)]).ok()?;
+            plate = crate::kit::with_tenons(plate, &crate::kit::tenons([0.0, 0.0], [w, 0.0], &[[w * 0.25, w * 0.75]], self.t), tool).ok()?;
+        }
+        let mut engraved = moved(&marks, [rim, low + rim]);
+        let mut lines = vec![];
+        if text {
+            let (a, l) = self.words.fit(c.tx, [rim * 0.6, rim * 0.6, w - rim * 0.6, rim * 0.6 + th], warn);
+            engraved.extend(a);
+            lines = l;
+        }
+        let stand = crate::kit::Place { o: [0.0, self.t / 2.0, 0.0], u: [1.0, 0.0, 0.0], v: [0.0, 0.0, 1.0] };
+        let at = if foot { stand } else { crate::kit::Place::flat([0.0; 3]) };
+        let mut pieces = vec![Piece { marks: engraved, lines, ..Piece::new("qrSign", plate, vec![at]) }];
+        if foot {
+            // der Fuß ist ein Drittel so tief wie das Schild hoch ist
+            let d = (h * 0.4).max(6.0 * self.t).max(30.0);
+            let slot = crate::kit::mortises([0.0, 0.0], false, &[[w * 0.25, w * 0.75]], self.t, self.play, tool);
+            let base = cut(vec![vec![crate::flatkit::closed(round_rect(-6.0, -d / 2.0, w + 6.0, d / 2.0, self.radius.min(d / 3.0)))]], &slot).ok()?;
+            pieces.push(Piece::new("qrFoot", base, vec![crate::kit::Place::flat([0.0, 0.0, -self.t])]));
+        }
+        Some(Sign { pieces, size: [w, h] })
+    }
+    /// Schild aus dem fertigen Code; der bleibt für die Hinweise unverändert
+    fn board(&self, c: &Ctx, code: &Out, tool: f64, warn: &mut Vec<String>) -> Option<Sign> {
+        let lines = &code.parts.first()?.lines;
+        // so viel freier Rand gehört zum Code: 4 Punkte beim QR-Code, 1 bei Data Matrix, 10 Striche beim Strichcode
+        let quiet = match self.kind.as_str() {
+            "qr" => 4.0 * self.size / dots(&self.kind, &self.text, &self.ecc)?.0.len() as f64,
+            "datamatrix" => 1.0 * self.size / dots(&self.kind, &self.text, &self.ecc)?.0.len() as f64,
+            _ => self.size * 0.1,
+        };
+        self.sign(c, lines, quiet, tool, warn)
     }
 }
 
@@ -44,6 +124,9 @@ impl Generator for Qr {
     fn look(&self, _c: &Ctx, _out: &Out) -> super::look::Look {
         // wie qrw.rs der App: schwarz auf weiß
         use super::look::*;
+        if self.form != "code" {
+            return Look::wood();
+        }
         let k = egui::Color32::BLACK;
         Look { legend: false, backdrop: Some((egui::Color32::WHITE, 0.06)), ..Look::of(Paint::wood().fill(k, k).lines(k, k)) }
     }
@@ -73,9 +156,18 @@ impl Generator for Qr {
         take_num(&s, "height", &mut self.height, 3.0, f64::MAX);
         take_enum(&s, "ecc", &mut self.ecc, &ECCS);
         take_enum(&s, "kind", &mut self.kind, &KINDS);
+        take_enum(&s, "form", &mut self.form, &FORMS);
+        self.words.load(&s["sign"]);
+        take_num(&s, "radius", &mut self.radius, 0.0, 200.0);
+        take_num(&s, "t", &mut self.t, 1.0, 20.0);
+        take_num(&s, "play", &mut self.play, 0.0, 1.0);
     }
     fn save(&self) -> String {
-        json!({ "text": self.text, "size": self.size, "ecc": self.ecc, "kind": self.kind, "height": self.height }).to_string()
+        let mut sign = json!({});
+        self.words.save(&mut sign);
+        json!({ "text": self.text, "size": self.size, "ecc": self.ecc, "kind": self.kind, "height": self.height, "form": self.form, "sign": sign, "radius": self.radius,
+            "t": self.t, "play": self.play })
+        .to_string()
     }
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
         let tx = c.tx;
@@ -93,8 +185,54 @@ impl Generator for Qr {
         if self.kind == "qr" {
             pick(ui, tx, "qr-ecc", tx.t("qr.ecc"), &mut self.ecc, &ECCS, "qr.ecc.");
         }
+        super::form::card(ui, c.tx, "shape");
+        pick(ui, tx, "qr-form", tx.t("qr.form"), &mut self.form, &FORMS, "qr.form.");
+        if self.form != "code" {
+            self.words.fields(ui, tx, "qr-sign", tx.t("qr.under"));
+            super::num(ui, tx.t("part.radius"), &mut self.radius, 0.0, 200.0, 0.5, "mm");
+        }
+        if self.form == "stand" {
+            super::form::card(ui, c.tx, "fit");
+            super::num(ui, tx.t("box.t"), &mut self.t, 1.0, 20.0, 0.1, "mm");
+            super::num(ui, tx.t("ds.play"), &mut self.play, 0.0, 1.0, 0.05, "mm");
+        }
+    }
+    fn tool_hints(&self) -> bool {
+        true
+    }
+    fn has3d(&self) -> bool {
+        self.form == "stand"
+    }
+    fn hint3d(&self) -> &'static str {
+        "gen.3d.hint"
+    }
+    fn panels3d(&self, c: &Ctx) -> Option<(Value, f64)> {
+        let s = self.board(c, &self.code(c), 0.0, &mut vec![]);
+        Some((view(&s.map(|s| s.pieces).unwrap_or_default()), self.t))
     }
     fn build(&self, c: &Ctx) -> Out {
+        let mut out = self.code(c);
+        if self.form == "code" || out.parts.is_empty() {
+            return out;
+        }
+        let tool = if c.mode == "mill" { c.tool_d.unwrap_or(0.0) } else { 0.0 };
+        let mut warn = std::mem::take(&mut out.warn);
+        let Some(s) = self.board(c, &out, tool, &mut warn) else {
+            return Out { warn: vec![c.tx.t("osg.warnCalc")], ..Out::default() };
+        };
+        let l = laid(c.tx, &s.pieces, c.bed);
+        warn.extend(super::platelist::bed_warnings(c.tx, &l));
+        out.info.push(c.tx.tv("qr.signInfo", &[("w", to_fixed(s.size[0], 1)), ("h", to_fixed(s.size[1], 1))]));
+        if self.form == "stand" {
+            out.info.push(c.tx.t("qr.standHow"));
+        }
+        Out { layout: Layout::Keep, warn, done: c.tx.tv("qr.signDone", &[("n", l.parts.len().to_string())]), parts: l.parts, ..out }
+    }
+}
+
+impl Qr {
+    /// nur der Code, links unten bei 0 | 0
+    fn code(&self, c: &Ctx) -> Out {
         let tx = c.tx;
         let (size, bars) = (self.size.max(5.0), is_bars(&self.kind));
         let mut out = Out { layout: Layout::Offset([10.0, 10.0]), ..Default::default() };
@@ -172,6 +310,35 @@ mod tests {
         assert!(x0 >= 0.0 && y0 >= 0.0 && (x1 - 30.0).abs() < 1e-9 && (y1 - 30.0).abs() < 1e-9, "{x0} {y0} {x1} {y1}");
         assert!(o.parts[0].lines.iter().all(|l| l.closed && l.mode == "on-line"));
         assert!(o.info[0].contains("dots"), "{:?}", o.info);
+    }
+
+    /// Schild und Aufsteller: Code mit freiem Rand auf der Platte, der Text darunter, der Fuß passt auf den Zapfen
+    #[test]
+    fn signs_carry_the_code_and_the_text() {
+        let tx = Texts::new("de");
+        for kind in KINDS {
+            for (form, n) in [("sign", 1), ("stand", 2)] {
+                for text in ["", "Scan mich"] {
+                    for (mode, tool) in [("laser", None), ("mill", Some(2.0))] {
+                        let c = Ctx { tx: &tx, bed: [600.0, 400.0], mode, tool_d: tool };
+                        let mut g = Qr::default();
+                        g.load(&json!({ "kind": kind, "text": if kind == "ean13" { "400638133393" } else { "CNC-2026" }, "size": 60, "form": form, "sign": { "text": text } }).to_string());
+                        let name = format!("{kind} {form} {text} {mode}");
+                        let s = g.board(&c, &g.code(&c), tool.unwrap_or(0.0), &mut vec![]).unwrap();
+                        super::super::build3d::check_kit(&name, &s.pieces, g.t);
+                        let o = g.build(&c);
+                        assert_eq!((o.parts.len(), o.warn.len()), (n, 0), "{name} {:?}", o.warn);
+                        // so viel Fläche wie der Code allein, der Text kommt dazu
+                        let alone: f64 = crate::flatkit::material(&area_of_loops(&g.code(&c).parts[0].lines.iter().map(|l| l.pts.clone()).collect::<Vec<_>>()));
+                        let both = crate::flatkit::material(&s.pieces[0].marks);
+                        assert!(alone > 100.0 && if text.is_empty() { (both - alone).abs() < 1e-6 } else { both > alone + 20.0 }, "{name} {alone} {both}");
+                        let mut again = Qr::default();
+                        again.load(&g.save());
+                        assert_eq!(again.save(), g.save(), "{name}");
+                    }
+                }
+            }
+        }
     }
 
     /// Data Matrix: durchgehende Linie links und unten, größer als erlaubt gibt eine Absage

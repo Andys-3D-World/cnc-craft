@@ -4,7 +4,7 @@ use crate::flatkit::{area_of, circle, closed, cut, round_rect, soften, XY};
 use crate::polyclip::Multi;
 use std::f64::consts::PI;
 
-pub const KINDS: [&str; 7] = ["flange", "plate", "gusset", "lug", "angle", "strap", "washer"];
+pub const KINDS: [&str; 10] = ["flange", "plate", "slotted", "gusset", "lug", "angle", "tee", "cross", "strap", "washer"];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Opts {
@@ -91,6 +91,38 @@ pub fn part(o: &Opts) -> Result<Made, String> {
             }
             round_rect(0.0, 0.0, w, h, o.radius)
         }
+        "slotted" => {
+            // Platte zum Einstellen: Langlöcher quer, bei 2 in der Mitte, bei 4 in zwei Reihen
+            bore([w / 2.0, h / 2.0]);
+            let e = o.edge;
+            let long = o.slot.min(w / 2.0 - e - 2.0 * r).max(0.0);
+            let rows: Vec<f64> = if o.n < 4 { vec![h / 2.0] } else { vec![e, h - e] };
+            for y in rows.into_iter().filter(|_| o.n > 0) {
+                holes.push(slot([e, y], [e + long, y], r));
+                holes.push(slot([w - e - long, y], [w - e, y], r));
+            }
+            round_rect(0.0, 0.0, w, h, o.radius)
+        }
+        "tee" | "cross" => {
+            // flacher Verbinder aus Schenkeln; `n` Löcher je Arm und eins in der Mitte (dort, wo sich die Schenkel treffen)
+            let leg = o.leg.min(w * 0.8).min(h * 0.8);
+            let (x0, x1) = ((w - leg) / 2.0, (w + leg) / 2.0);
+            let (y0, y1) = if o.kind == "tee" { (h - leg, h) } else { ((h - leg) / 2.0, (h + leg) / 2.0) };
+            let (ym, e) = ((y0 + y1) / 2.0, o.edge);
+            let mut at: Vec<XY> = spread(e, x0 - e.min(x0 / 2.0), o.n).flat_map(|x| [[x, ym], [w - x, ym]]).collect();
+            at.extend(spread(e, y0 - e.min(y0 / 2.0), o.n).map(|y| [w / 2.0, y]));
+            if o.kind == "cross" {
+                at.extend(spread(e, y0 - e.min(y0 / 2.0), o.n).map(|y| [w / 2.0, h - y]));
+            }
+            bore([w / 2.0, ym]);
+            holes.extend(at.into_iter().map(|c| circle(c, r)));
+            let p = if o.kind == "tee" {
+                vec![[x0, 0.0], [x1, 0.0], [x1, y0], [w, y0], [w, h], [0.0, h], [0.0, y0], [x0, y0]]
+            } else {
+                vec![[x0, 0.0], [x1, 0.0], [x1, y0], [w, y0], [w, y1], [x1, y1], [x1, h], [x0, h], [x0, y1], [0.0, y1], [0.0, y0], [x0, y0]]
+            };
+            soften(&p, o.radius.min(leg / 2.5), o.radius)
+        }
         "gusset" => {
             let tip = o.tip.min(w * 0.9).min(h * 0.9);
             let f = o.free.min(w - tip).min(h - tip).max(0.0);
@@ -175,6 +207,17 @@ mod tests {
         // Öse: überall 15 mm um das Loch, Fuß 120 breit
         let l = part(&Opts { h: 50.0, ..opts("lug") }).unwrap();
         assert!((l.wall.unwrap() - 15.0).abs() < 0.03 && (span(&l.area)[3] - 69.5).abs() < 0.02, "{:?}", l.wall);
+        // Langlöcher: 9 breit, 20 länger, Mitte 15 vom Rand → 10,5 oben und außen
+        let s = part(&Opts { slot: 20.0, bore: 0.0, ..opts("slotted") }).unwrap();
+        assert!(s.area[0].len() == 5 && (s.wall.unwrap() - 10.5).abs() < 0.02, "{:?}", s.wall);
+        assert!((material(&s.area) - (9600.0 - (4.0 - PI) * 64.0 - 4.0 * (PI * 20.25 + 180.0))).abs() < 5.0);
+        // T und Kreuz: Schenkel 30, zwei Löcher je Arm
+        for (kind, holes, size) in [("tee", 6, 120.0 * 30.0 + 50.0 * 30.0), ("cross", 8, 120.0 * 30.0 + 50.0 * 30.0)] {
+            let q = part(&Opts { n: 2, bore: 0.0, radius: 0.0, hole: 6.0, edge: 9.0, ..opts(kind) }).unwrap();
+            assert_eq!((q.area.len(), q.area[0].len()), (1, holes + 1), "{kind}");
+            assert!((material(&q.area) - (size - holes as f64 * PI * 9.0)).abs() < 3.0, "{kind} {}", material(&q.area));
+            assert!(q.wall.unwrap() > 0.9, "{kind} {:?}", q.wall);
+        }
         // Scheibe
         assert!((part(&opts("washer")).unwrap().wall.unwrap() - 40.0).abs() < 0.03);
     }
@@ -198,7 +241,7 @@ mod tests {
         assert!(part(&Opts { pc: 118.0, ..opts("flange") }).unwrap().wall.unwrap() < 0.0);
         assert!(part(&Opts { pc: 44.0, ..opts("flange") }).unwrap().wall.unwrap() < 0.0);
         for kind in KINDS {
-            let p = part(&Opts { n: if kind == "angle" { 2 } else { 4 }, ..opts(kind) }).unwrap();
+            let p = part(&Opts { n: match kind { "angle" | "tee" => 2, "cross" => 1, _ => 4 }, bore: if matches!(kind, "tee" | "cross") { 0.0 } else { 40.0 }, ..opts(kind) }).unwrap();
             assert!(p.area.len() == 1 && p.wall.unwrap() >= 0.0, "{kind} {:?}", p.wall);
         }
         // Langloch in der Lasche

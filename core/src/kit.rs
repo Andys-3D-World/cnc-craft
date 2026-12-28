@@ -215,9 +215,25 @@ pub fn clash(list: &[Piece], t: f64, eps: f64) -> Option<(String, String, V3)> {
         })
         .collect();
     let of: Vec<usize> = list.iter().enumerate().flat_map(|(i, p)| p.at.iter().map(move |_| i)).collect();
+    // Hüllquader: was sich nicht einmal damit berührt, kann nicht ineinanderstecken
+    let boxes: Vec<[V3; 2]> = all
+        .iter()
+        .map(|(p, at)| {
+            let b = crate::flatkit::span(&p.area);
+            let mut q = [[f64::MAX; 3], [f64::MIN; 3]];
+            for k in 0..8 {
+                let c = at.at(b[(k & 1) * 2], b[(k >> 1 & 1) * 2 + 1], if k & 4 == 0 { 0.0 } else { t });
+                for i in 0..3 {
+                    q[0][i] = q[0][i].min(c[i]);
+                    q[1][i] = q[1][i].max(c[i]);
+                }
+            }
+            q
+        })
+        .collect();
     for (i, (a, pa)) in all.iter().enumerate() {
         for (j, (b, pb)) in all.iter().enumerate() {
-            if i == j {
+            if i == j || (0..3).any(|k| boxes[i][1][k] <= boxes[j][0][k] || boxes[j][1][k] <= boxes[i][0][k]) {
                 continue;
             }
             for q in &samples[of[i]] {

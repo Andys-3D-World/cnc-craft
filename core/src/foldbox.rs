@@ -19,12 +19,12 @@ use std::f64::consts::PI;
 type XY = [f64; 2];
 
 const FOLD_END_GAP: f64 = 0.5;
-const MAX_THICKNESS: f64 = 3.0;
-const THIN_LIMIT: f64 = 1.5;
+pub(crate) const MAX_THICKNESS: f64 = 3.0;
+pub(crate) const THIN_LIMIT: f64 = 1.5;
 const PERF_CUT: f64 = 4.0;
 const PERF_BRIDGE: f64 = 2.0;
-const MIN_SIZE: f64 = 15.0;
-const MIN_FLAP: f64 = 3.0;
+pub(crate) const MIN_SIZE: f64 = 15.0;
+pub(crate) const MIN_FLAP: f64 = 3.0;
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
@@ -53,17 +53,17 @@ pub struct FoldBoxOptions {
     pub fold_out: String,
 }
 
-fn snap(v: f64) -> f64 {
+pub(crate) fn snap(v: f64) -> f64 {
     js_round(v * 1000.0) / 1000.0
 }
 fn clamp(v: f64, a: f64, b: f64) -> f64 {
     mn(b, mx(a, v))
 }
-fn fmt(v: f64) -> String {
+pub(crate) fn fmt(v: f64) -> String {
     js_num(jsmath::to_fixed(v, 1).parse().unwrap_or(f64::NAN))
 }
 
-fn msg(key: &str, vars: Vec<(&str, Value)>) -> Value {
+pub(crate) fn msg(key: &str, vars: Vec<(&str, Value)>) -> Value {
     let mut m = Map::new();
     m.insert("key".into(), json!(key));
     if !vars.is_empty() {
@@ -88,7 +88,7 @@ pub fn inner_sizes(o: &FoldBoxOptions) -> (f64, f64, f64) {
     }
 }
 
-fn flap_poly(a: XY, b: XY, n: XY, len: f64) -> Vec<XY> {
+pub(crate) fn flap_poly(a: XY, b: XY, n: XY, len: f64) -> Vec<XY> {
     let l = hypot2(b[0] - a[0], b[1] - a[1]);
     let u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
     let ch = mn(mn(len / 2.0, l / 4.0), 6.0);
@@ -96,7 +96,7 @@ fn flap_poly(a: XY, b: XY, n: XY, len: f64) -> Vec<XY> {
     vec![a, b, at(b, 0.0, len - ch), at(b, -ch, len), at(a, ch, len), at(a, 0.0, len - ch)]
 }
 
-fn tab_width(span: f64) -> f64 {
+pub(crate) fn tab_width(span: f64) -> f64 {
     clamp(span * 0.25, 6.0, 20.0)
 }
 fn barb_of(c: f64) -> f64 {
@@ -109,7 +109,7 @@ fn head_of(tw: f64) -> f64 {
     mn(4.0, tw / 2.0)
 }
 
-fn tab_poly(at: XY, n: XY, tw: f64, t: f64, c: f64) -> Vec<XY> {
+pub(crate) fn tab_poly(at: XY, n: XY, tw: f64, t: f64, c: f64) -> Vec<XY> {
     let u = [-n[1], n[0]];
     let (neck, head, barb) = (neck_of(t, c), head_of(tw), barb_of(c));
     let p = |s: f64, d: f64| -> XY { [at[0] + u[0] * s + n[0] * d, at[1] + u[1] * s + n[1] * d] };
@@ -129,7 +129,7 @@ fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<XY> {
     vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
 }
 
-fn round_hole(cx: f64, cy: f64, d: f64) -> Vec<XY> {
+pub(crate) fn round_hole(cx: f64, cy: f64, d: f64) -> Vec<XY> {
     (0..32)
         .map(|i| {
             let a = i as f64 * PI / 16.0;
@@ -138,13 +138,13 @@ fn round_hole(cx: f64, cy: f64, d: f64) -> Vec<XY> {
         .collect()
 }
 
-fn window_hole(cx: f64, cy: f64, w: f64, h: f64) -> Vec<XY> {
+pub(crate) fn window_hole(cx: f64, cy: f64, w: f64, h: f64) -> Vec<XY> {
     let (x0, x1, y0, y1) = (cx - w / 2.0, cx + w / 2.0, cy - h / 2.0, cy + h / 2.0);
     let r = mn(mn(1.0, w / 4.0), h / 4.0);
     vec![[x0 + r, y0], [x1 - r, y0], [x1, y0 + r], [x1, y1 - r], [x1 - r, y1], [x0 + r, y1], [x0, y1 - r], [x0, y0 + r]]
 }
 
-fn clean_ring(ring: &[XY]) -> Vec<XY> {
+pub(crate) fn clean_ring(ring: &[XY]) -> Vec<XY> {
     let mut r = ring.to_vec();
     if r.len() > 1 && r[0][0] == r[r.len() - 1][0] && r[0][1] == r[r.len() - 1][1] {
         r.pop();
@@ -160,7 +160,7 @@ fn clean_ring(ring: &[XY]) -> Vec<XY> {
     out
 }
 
-fn fold(list: &mut Vec<[XY; 2]>, a: XY, b: XY) {
+pub(crate) fn fold(list: &mut Vec<[XY; 2]>, a: XY, b: XY) {
     let l = hypot2(b[0] - a[0], b[1] - a[1]);
     if l <= 2.0 * FOLD_END_GAP + 1.0 {
         return;
@@ -169,7 +169,7 @@ fn fold(list: &mut Vec<[XY; 2]>, a: XY, b: XY) {
     list.push([[a[0] + ux * FOLD_END_GAP, a[1] + uy * FOLD_END_GAP], [b[0] - ux * FOLD_END_GAP, b[1] - uy * FOLD_END_GAP]]);
 }
 
-fn perforate(line: [XY; 2]) -> Vec<[XY; 2]> {
+pub(crate) fn perforate(line: [XY; 2]) -> Vec<[XY; 2]> {
     let (cut, bridge) = (PERF_CUT, PERF_BRIDGE);
     let [a, b] = line;
     let l = hypot2(b[0] - a[0], b[1] - a[1]);
@@ -380,6 +380,9 @@ fn empty(inner: (f64, f64, f64), errors: Vec<Value>, warnings: Vec<Value>) -> Va
 }
 
 pub fn fold_box(o: &FoldBoxOptions) -> Result<Value, String> {
+    if crate::foldmore::STYLES.contains(&o.style.as_str()) {
+        return crate::foldmore::fold_more(o);
+    }
     let mut errors: Vec<Value> = Vec::new();
     let mut warnings: Vec<Value> = Vec::new();
     let t = o.thickness;

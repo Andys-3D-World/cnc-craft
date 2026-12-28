@@ -679,6 +679,16 @@ mod adorn;
 mod contours;
 #[path = "../../core/src/puzzlejoin.rs"]
 mod puzzlejoin;
+#[path = "../../core/src/foldmore.rs"]
+mod foldmore;
+#[path = "../../core/src/hingemore.rs"]
+mod hingemore;
+#[path = "../../core/src/jointsmore.rs"]
+mod jointsmore;
+#[path = "../../core/src/moregames.rs"]
+mod moregames;
+#[path = "../../core/src/scalemore.rs"]
+mod scalemore;
 #[path = "../../core/src/animalshapes.rs"]
 mod animalshapes;
 #[path = "../../core/src/animals.rs"]

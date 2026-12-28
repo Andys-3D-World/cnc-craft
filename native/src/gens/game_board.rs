@@ -14,12 +14,15 @@ pub struct GameBoard {
 }
 impl Default for GameBoard {
     fn default() -> Self {
-        GameBoard { o: Opts { game: "mill".into(), size: 280.0, t: 4.0, play: 0.6, radius: 10.0, men: true, rim: true, tool: 0.0 }, words: Words::new("") }
+        GameBoard { o: Opts { game: "mill".into(), size: 280.0, t: 4.0, play: 0.6, radius: 10.0, men: true, rim: true, layers: 3, tool: 0.0 }, words: Words::new("") }
     }
 }
 impl GameBoard {
     fn round(&self) -> bool {
         self.o.game.starts_with("solitaire")
+    }
+    fn mancala(&self) -> bool {
+        self.o.game == "mancala"
     }
     fn made(&self, tool: f64, c: &Ctx, warn: &mut Vec<String>) -> Option<Game> {
         let mut g = game(&Opts { tool, ..self.o.clone() }).ok()?;
@@ -64,24 +67,31 @@ impl Generator for GameBoard {
         take_num(&s, "play", &mut o.play, 0.1, 3.0);
         take_bool(&s, "men", &mut o.men);
         take_bool(&s, "rim", &mut o.rim);
+        super::platelist::take_count(&s, "layers", &mut o.layers, 1, 8);
         self.words.load(&s);
     }
     fn save(&self) -> String {
         let o = &self.o;
-        let mut s = json!({ "game": o.game, "size": o.size, "radius": o.radius, "t": o.t, "play": o.play, "men": o.men, "rim": o.rim });
+        let mut s = json!({ "game": o.game, "size": o.size, "radius": o.radius, "t": o.t, "play": o.play, "men": o.men, "rim": o.rim, "layers": o.layers });
         self.words.save(&mut s);
         s.to_string()
     }
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
-        let (tx, round) = (c.tx, self.round());
+        let (tx, round, seeds) = (c.tx, self.round(), self.mancala());
         super::form::card(ui, tx, "layout");
         pick(ui, tx, "gmb-game", tx.t("gmb.game"), &mut self.o.game, &GAMES, "gmb.game.");
         let o = &mut self.o;
-        check(ui, tx.t("gmb.men"), &mut o.men);
-        if !round {
-            check(ui, tx.t("gmb.rim"), &mut o.rim);
+        if seeds {
+            super::platelist::count(ui, tx.t("gmb.layers"), &mut o.layers, 1, 8);
+        } else {
+            check(ui, tx.t("gmb.men"), &mut o.men);
+            if !round {
+                check(ui, tx.t("gmb.rim"), &mut o.rim);
+            }
+            if o.game != "reversi" {
+                hint(ui, tx.t("gmb.menHint"));
+            }
         }
-        hint(ui, tx.t("gmb.menHint"));
         super::form::card(ui, tx, "size");
         num(ui, tx.t("gmb.size"), &mut o.size, 120.0, 800.0, 1.0, "mm");
         num(ui, tx.t("part.radius"), &mut o.radius, 0.0, 400.0, 1.0, "mm");
@@ -116,7 +126,7 @@ impl Generator for GameBoard {
         };
         let o = &self.o;
         let l = laid(tx, &g.pieces, c.bed);
-        if g.man < 14.0 {
+        if g.man < 14.0 && !self.mancala() {
             warn.push(tx.tv("gmb.warnSmall", &[("d", to_fixed(g.man, 1))]));
         }
         // das Loch im O ist die engste Stelle für den Fräser
@@ -125,9 +135,20 @@ impl Generator for GameBoard {
         }
         warn.extend(bed_warnings(tx, &l));
         let n = l.parts.len().to_string();
-        let mut info = vec![tx.tv("gmb.info", &[("n", n.clone()), ("c", to_fixed(g.cell, 1)), ("d", to_fixed(g.man, 1))])];
-        info.push(tx.tv(if self.round() { "gmb.menOne" } else { "gmb.menTwo" }, &[("n", g.count.to_string())]));
-        if self.round() || o.rim {
+        let mut info = vec![tx.tv(if self.mancala() { "gmb.infoHoles" } else { "gmb.info" }, &[("n", n.clone()), ("c", to_fixed(g.cell, 1)), ("d", to_fixed(g.man, 1))])];
+        let key = match o.game.as_str() {
+            "fox" => "gmb.menFox",
+            "go9" | "go13" => "gmb.menGo",
+            "reversi" => "gmb.menTurn",
+            "mancala" => "gmb.menSeeds",
+            _ if self.round() => "gmb.menOne",
+            _ => "gmb.menTwo",
+        };
+        info.push(tx.tv(key, &[("n", g.count.to_string()), ("m", g.other.to_string())]));
+        info.push(tx.t(&format!("gmb.how.{}", o.game)));
+        if self.mancala() {
+            info.push(tx.tv("gmb.buildHoles", &[("h", to_fixed(o.layers as f64 * o.t, 1))]));
+        } else if self.round() || o.rim {
             info.push(tx.t(if self.round() { "gmb.buildRound" } else { "gmb.build" }));
         }
         Out { layout: Layout::Keep, info, warn, done: tx.tv("gmb.done", &[("n", n)]), parts: l.parts }
@@ -142,7 +163,7 @@ mod tests {
     #[test]
     fn every_game_is_complete() {
         let tx = Texts::new("en");
-        for (game, parts) in GAMES.iter().zip([20, 26, 42, 66, 74, 12]) {
+        for (game, parts) in GAMES.iter().zip([20, 8, 26, 42, 66, 83, 171, 16, 4, 66, 74, 12]) {
             for (mode, tool) in [("laser", None), ("mill", Some(3.0))] {
                 let c = Ctx { tx: &tx, bed: [900.0, 900.0], mode, tool_d: tool };
                 let mut g = GameBoard::default();

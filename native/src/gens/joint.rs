@@ -1,12 +1,12 @@
-//! HOLZVERBINDUNG (Fingerzinken, Schwalbenschwanz) – Felder und Vorgaben wie src-ui/joint.rs + gens1.rs
-//! (joint_def, joint_load, joint_place), Rechnung `joint()` aus core/src/joints.rs.
+//! HOLZVERBINDUNG (Fingerzinken, Schwalbenschwanz, Zapfen, Kreuz, Puzzle, Schlüssel) – Felder und Vorgaben wie src-ui/joint.rs + gens1.rs
+//! (joint_def, joint_load, joint_place), Rechnung `joint()` aus core/src/joints.rs und jointsmore.rs.
 use super::{num, pick, take_enum, take_num_clamped, Ctx, Generator, Layout, Line, Out, Part, XY};
 use crate::jsmath::to_fixed;
 use crate::joints::{joint, JointOptions};
 use eframe::egui;
 use serde_json::{json, Value};
 
-const KINDS: [&str; 2] = ["finger", "dovetail"];
+const KINDS: [&str; 6] = ["finger", "tenon", "cross", "dovetail", "puzzle", "key"];
 const RELIEFS: [&str; 3] = ["dogbone", "tbone", "none"];
 
 pub struct Joint {
@@ -125,18 +125,20 @@ impl Generator for Joint {
         super::form::card(ui, c.tx, "size");
         num(ui, tx.t("joint.width"), &mut o.width, 10.0, 3000.0, 1.0, "mm");
         num(ui, tx.t("joint.thickness"), &mut o.thickness, 1.0, 200.0, 0.5, "mm");
-        num(ui, tx.t("joint.count"), &mut o.count, 1.0, 101.0, 1.0, "");
+        num(ui, tx.t(if matches!(o.kind.as_str(), "finger" | "dovetail") { "joint.count" } else { "joint.number" }), &mut o.count, 1.0, 101.0, 1.0, "");
         o.count = o.count.round();
         num(ui, tx.t("joint.lengthA"), &mut o.length_a, 5.0, 3000.0, 1.0, "mm");
         num(ui, tx.t("joint.lengthB"), &mut o.length_b, 5.0, 3000.0, 1.0, "mm");
         super::form::card(ui, c.tx, "fit");
         num(ui, tx.t("joint.tool"), &mut o.tool, 0.0, 50.0, 0.1, "mm");
         num(ui, tx.t("joint.clearance"), &mut o.clearance, 0.0, 5.0, 0.05, "mm");
-        if o.kind == "finger" {
+        if matches!(o.kind.as_str(), "finger" | "tenon" | "cross") {
             pick(ui, tx, "jt-rel", tx.t("joint.relief"), &mut o.relief, &RELIEFS, "joint.relief.");
         } else {
-            num(ui, tx.t("joint.angle"), &mut o.angle, 3.0, 30.0, 0.5, "°");
-            num(ui, tx.t("joint.depth"), &mut o.depth, 2.0, 500.0, 0.5, "mm");
+            if o.kind != "puzzle" {
+                num(ui, tx.t("joint.angle"), &mut o.angle, 3.0, 30.0, 0.5, "°");
+            }
+            num(ui, tx.t(if o.kind == "dovetail" { "joint.depth" } else { "joint.deep" }), &mut o.depth, 2.0, 500.0, 0.5, "mm");
         }
     }
     /// der Fräser aus dem Werkzeug-Feld (Platz in den Innenecken)
@@ -153,7 +155,13 @@ impl Generator for Joint {
         let o = &o;
         let name = tx.t(&format!("joint.kind.{}", o.kind));
         let done = tx.tv("joint.done", &[("what", name.clone())]);
-        let Ok(r) = joint(o) else { return Out { done, ..Default::default() } };
+        let more = crate::jointsmore::KINDS.contains(&o.kind.as_str());
+        let r = if more {
+            crate::jointsmore::joint(o).map(|m| json!({ "a": m.a, "b": m.b, "key": m.key, "segments": m.n, "bones": m.bones, "warnings": m.warnings }))
+        } else {
+            joint(o)
+        };
+        let Ok(r) = r else { return Out { done, ..Default::default() } };
         let (a, b) = (bbox(&r["a"]), bbox(&r["b"]));
         let (Some(ba), Some(bb)) = (a, b) else { return Out { done, ..Default::default() } };
         // Teil A links, Teil B rechts mit 10 mm Abstand, zusammen in der Bettmitte (joint_place)
@@ -163,17 +171,28 @@ impl Generator for Joint {
         let dx = c.bed[0] / 2.0 - total / 2.0 - ba[0];
         let dy = c.bed[1] / 2.0 - (ba[1].min(bb[1]) + ba[3].max(bb[3])) / 2.0;
         let label = |tag: &str| format!("{name} {tag}").chars().take(40).collect::<String>();
-        let parts = vec![
+        let mut parts = vec![
             Part { lines: lines_of(&r["a"], [dx, dy]), label: label("A") },
             Part { lines: lines_of(&r["b"], [dx + shift_b, dy]), label: label("B") },
         ];
         let segs = r["segments"].as_f64().unwrap_or(f64::NAN);
-        let info = if o.kind == "finger" {
+        // Schlüssel in Reihen unter den Brettern
+        if let Some(k) = bbox(&r["key"]) {
+            let (kw, kh) = (k[2] - k[0] + gap, k[3] - k[1] + gap);
+            let per = ((total + gap) / kw).floor().max(1.0) as usize;
+            for i in 0..segs as usize {
+                let at = [dx + ba[0] - k[0] + (i % per) as f64 * kw, dy + ba[1].min(bb[1]) - k[3] - gap - (i / per) as f64 * kh];
+                parts.push(Part { lines: lines_of(&r["key"], at), label: tx.tv("joint.keyName", &[("n", (i + 1).to_string())]) });
+            }
+        }
+        let info = if more {
+            tx.tv(&format!("joint.info.{}", o.kind), &[("n", segs.to_string())])
+        } else if o.kind == "finger" {
             tx.tv("joint.infoFinger", &[("n", segs.to_string()), ("s", to_fixed(o.width / segs, 2)), ("b", r["bones"].as_f64().unwrap_or(f64::NAN).to_string())])
         } else {
             tx.tv("joint.infoDove", &[("n", segs.to_string())])
         };
-        let how = tx.t(if o.kind == "finger" { "joint.howFinger" } else { "joint.howDove" });
+        let how = tx.t(&if more { format!("joint.how.{}", o.kind) } else { if o.kind == "finger" { "joint.howFinger" } else { "joint.howDove" }.to_string() });
         let warn = r["warnings"].as_array().into_iter().flatten().filter_map(|k| k.as_str().map(|k| tx.t(k))).collect();
         Out { parts, layout: Layout::Offset([0.0, 0.0]), info: vec![info, how], warn, done }
     }
@@ -204,6 +223,26 @@ mod tests {
         assert_eq!(o.info.len(), 2);
     }
 
+    /// die weiteren Arten: zwei Bretter, bei `key` dazu so viele Schlüssel wie Plätze, und nichts liegt übereinander
+    #[test]
+    fn more_joints_make_all_their_parts() {
+        let tx = Texts::new("de");
+        for (kind, n) in [("tenon", 2), ("cross", 2), ("puzzle", 2), ("key", 6)] {
+            for (mode, tool) in [("laser", None), ("mill", Some(3.0))] {
+                let c = Ctx { tx: &tx, bed: [400.0, 300.0], mode, tool_d: tool };
+                let mut g = Joint::default();
+                g.load(&json!({ "kind": kind, "count": 4 }).to_string());
+                let o = g.build(&c);
+                assert_eq!((o.parts.len(), o.warn.len(), o.info.len()), (n, 0, 2), "{kind} {mode} {:?}", o.warn);
+                let boxes: Vec<[f64; 4]> = o.parts.iter().map(|p| p.lines.iter().flat_map(|l| &l.pts).fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, q| [b[0].min(q[0]), b[1].min(q[1]), b[2].max(q[0]), b[3].max(q[1])])).collect();
+                for (i, a) in boxes.iter().enumerate() {
+                    for b in &boxes[i + 1..] {
+                        assert!(a[2] <= b[0] || b[2] <= a[0] || a[3] <= b[1] || b[3] <= a[1], "{kind} {a:?} {b:?}");
+                    }
+                }
+            }
+        }
+    }
     #[test]
     fn dovetail_and_checked_values() {
         let tx = Texts::new("en");

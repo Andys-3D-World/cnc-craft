@@ -25,6 +25,13 @@
 - **Opening SVG, PDF and EPS: clipping masks count.** Parts of a drawing that a mask hides were imported in full, so lines appeared that nobody could see in the file. Now only what the file shows is imported: filled areas get a new closed edge along the mask, lines end there, and anything completely inside stays exactly as it was, circles included. A note says how many places were cut off.
 - **Opening PDF: hidden layers stay out.** Paths on layers that are switched off in the file are left out, and a note says how many. Colour gradients now come in with their outline, and files packed in two old ways (LZW, run length) can be read.
 - **Generators: many more shapes.** Heart, flower, clover, star, sun, leaf, drop, cloud, egg, apple, shield, house, fir tree, cat, bear, hexagon and octagon are now available for coasters, tray, tiered stand, plant stand, wall clock, LED sign, puzzle, vent grille, key tag, topper and word picture, wherever the shape makes a sound part. Handles, posts, holes and the place for the name find a suitable spot by themselves. Not cut on a real machine yet.
+- **Generators: more templates.** Not cut on a real machine yet.
+  - Game boards: three men's morris, Reversi, Go 9 × 9 and 13 × 13, fox and geese, and mancala glued from several layers. The window now explains each game in a few words.
+  - Wood joints: tenons for a board standing on another, crossed boards, a puzzle joint and butterfly keys, each with the cutter radius included.
+  - Folding box: sleeve, envelope and a pyramid closed with a ribbon. The 3D view folds them too.
+  - Ruler and clock face: set squares 45° and 30°/60°, an angle disc 360° and a dial for knobs with your own numbers.
+  - Living hinge: zigzag cuts, slim diamonds and lenses. Sheet metal parts: slotted plate, T-plate and cross.
+  - QR code and barcode: the code can go straight onto a sign with text, flat or on a foot. The free space the scanner needs is included.
 - **Puzzle: no more slivers at the edge.** In a heart or an oval the edge cut off tiny pieces that nobody can use. They now stay with the piece next to them, and the window counts the pieces that really come out. A rectangular puzzle stays exactly as it was.
 - **Generators: the small pictures show the engraving.** The pictures to choose from, the overview and the manual left out engraved lines and areas, so a calendar had no numbers and a half-timbered house no beams.
 
