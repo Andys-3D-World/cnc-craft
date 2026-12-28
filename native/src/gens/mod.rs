@@ -97,6 +97,10 @@ pub mod vehicle;
 pub mod jewel_stand;
 pub mod roll_holder;
 pub mod brain_game;
+pub mod village_house;
+pub mod pet_bowl;
+pub mod cut_board;
+pub mod cleat_holder;
 pub mod gate_fill;
 pub mod tube_cut;
 pub mod ring_art;
@@ -512,6 +516,10 @@ pub fn all() -> Vec<Box<dyn Generator>> {
         Box::new(jewel_stand::JewelStand::default()),
         Box::new(roll_holder::RollHolder::default()),
         Box::new(brain_game::BrainGame::default()),
+        Box::new(village_house::VillageHouse::default()),
+        Box::new(pet_bowl::PetBowl::default()),
+        Box::new(cut_board::CutBoard::default()),
+        Box::new(cleat_holder::CleatHolder::default()),
         Box::new(gate_fill::GateFill::default()),
         Box::new(metal_part::MetalPart::default()),
         Box::new(tube_cut::TubeCut::default()),

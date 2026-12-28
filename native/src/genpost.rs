@@ -10,7 +10,7 @@ use crate::texts::Texts;
 use crate::App;
 use serde_json::{json, Map, Value};
 use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 // ------------------------------------------------------------------ Rohr-Zuschnitt
 
@@ -205,7 +205,44 @@ pub fn finish(mut made: Vec<Value>, kind: &str, settings: &str, mode: &str, proj
         let s: Value = serde_json::from_str(settings).unwrap_or(Value::Null);
         finish_tray(&mut made, &s);
     }
+    if kind == "cutBoard" && mode == "mill" {
+        let s: Value = serde_json::from_str(settings).unwrap_or(Value::Null);
+        finish_board(&mut made, &s);
+    }
     made
+}
+
+/// Schneidebrett: Rille und Mulden bekommen ihre Tiefe, der Umriss geht durch das ganze Brett. Gravuren (-0,5 mm) bleiben.
+/// Die Rille ist eine Linie oder ein Ring aus zwei Taschen; in ihrem Inneren (oder ohne Rille für sich) liegen die Mulden
+fn finish_board(made: &mut [Value], s: &Value) {
+    let num = |k: &str| s[k].as_f64().filter(|v| v.is_finite());
+    let (Some(block), Some(groove), Some(well)) = (num("block"), num("gd"), num("wd")) else { return };
+    let cut = |q: &Value| q["millingDepth"].as_f64() == Some(-2.0);
+    let pockets: Vec<(usize, String, [f64; 4])> = made
+        .iter()
+        .enumerate()
+        .filter(|(_, q)| cut(q) && q["millingMode"] == "pocket")
+        .map(|(i, q)| {
+            let v = |k: &str| q[k].as_f64().unwrap_or(0.0);
+            (i, q["groupId"].to_string(), [v("x"), v("y"), v("x") + v("w"), v("y") + v("h")])
+        })
+        .collect();
+    let holds = |a: &(usize, String, [f64; 4]), b: &(usize, String, [f64; 4])| a.1 == b.1 && a.2[0] < b.2[0] && a.2[1] < b.2[1] && a.2[2] > b.2[2] && a.2[3] > b.2[3];
+    let deep: HashMap<usize, f64> = pockets
+        .iter()
+        .map(|p| {
+            let (around, within) = (pockets.iter().filter(|q| holds(q, p)).count(), pockets.iter().any(|q| holds(p, q)));
+            (p.0, if around == 1 || around == 0 && within { groove } else { well })
+        })
+        .collect();
+    let max = (block - 0.5).max(0.1);
+    for (i, q) in made.iter_mut().enumerate().filter(|(_, q)| cut(q)) {
+        q["millingDepth"] = json!(match deep.get(&i) {
+            Some(d) => -d.min(max),
+            None if q["millingMode"] == "on-line" => -groove.min(max),
+            None => -block,
+        });
+    }
 }
 
 /// Tablett aus einem Stück: Mulden bis auf den Boden, der Umriss durch das ganze Brett. Gravuren (-0,5 mm) bleiben
@@ -554,5 +591,30 @@ mod tests {
             assert!(done.iter().filter(|s| s["millingDepth"] == json!(-14.0)).all(|s| s["millingMode"] == "pocket"));
         }
     }
-}
 
+    /// Schneidebrett 20 dick: Rille 4, Mulden 10, Umriss und Loch 20 tief – ob die Rille ein Ring ist oder eine Linie
+    #[test]
+    fn a_cutting_board_gets_its_depths() {
+        use crate::gens::{place_all, Ctx, Generator};
+        let tx = Texts::new("en");
+        let mut p = project(json!([]));
+        for (tool, set, want) in [
+            (3.0, r#"{"names":"Al, Bo","wells":2,"hang":12}"#, [4, 4, 4, 0]),
+            (8.0, r#"{"names":"Al, Bo","wells":2,"hang":12}"#, [2, 4, 4, 2]),
+            (3.0, r#"{"names":"Al, Bo","wells":1,"hang":12,"groove":false}"#, [0, 2, 4, 0]),
+            (3.0, r#"{"names":"Al, Bo","wells":4,"well":120,"hang":12}"#, [4, 0, 4, 0]),
+            (3.0, r#"{"names":"Al, Bo","wells":1,"hang":12,"gd":10}"#, [0, 6, 4, 0]),
+        ] {
+            let c = Ctx { tx: &tx, bed: [900.0, 600.0], mode: "mill", tool_d: Some(tool) };
+            let mut g = crate::gens::cut_board::CutBoard::default();
+            g.load(set);
+            let mut seed = 1;
+            let made = place_all(&g.build(&c), &[], c.bed, Default::default(), None, "cutBoard", &mut seed).0;
+            let done = finish(made, "cutBoard", &g.save(), "mill", &mut p, &tx, &mut seed);
+            let n = |d: f64| done.iter().filter(|s| s["millingDepth"] == json!(d)).count();
+            let line = done.iter().filter(|s| s["millingDepth"] == json!(-4.0) && s["millingMode"] == "on-line").count();
+            assert_eq!([n(-4.0), n(-10.0), n(-20.0), line], want, "{tool} {set}");
+            assert!(n(-0.5) > 0 && n(-2.0) == 0, "{set}");
+        }
+    }
+}

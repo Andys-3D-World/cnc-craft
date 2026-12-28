@@ -22,10 +22,10 @@ pub enum View {
     Solid,
 }
 /// gesteckte Teile aus kit.rs: im Bild Teil für Teil gemalt
-const KITS: [&str; 35] = ["vehicle", "jewelStand", "rollHolder", "brainGame", "animals", "laptopStand", "eggStand", "loom", "adventCal", "moneyBox", "headphoneStand", "medalHanger", "napkinHolder", "bitHolder", "diceTower", "placeCard", "windSpinner", "penHolder", "cableHolder", "plantStand", "marbleRun", "tierStand", "teaLight", "bookEnds", "wineRack", "phoneStand", "perpCal", "lamp", "gameBoard", "coatRack", "tray", "gardenHouse", "coasters", "stool", "fireBasket"];
+const KITS: [&str; 39] = ["villageHouse", "petBowl", "cutBoard", "cleat", "vehicle", "jewelStand", "rollHolder", "brainGame", "animals", "laptopStand", "eggStand", "loom", "adventCal", "moneyBox", "headphoneStand", "medalHanger", "napkinHolder", "bitHolder", "diceTower", "placeCard", "windSpinner", "penHolder", "cableHolder", "plantStand", "marbleRun", "tierStand", "teaLight", "bookEnds", "wineRack", "phoneStand", "perpCal", "lamp", "gameBoard", "coatRack", "tray", "gardenHouse", "coasters", "stool", "fireBasket"];
 /// hier bringt die Auswahl eigene Maße mit (Schlüsselbrett 240 breit, Garderobe 600): zuerst nur sie laden,
 /// sonst zeigen beide Bilder dieselben Maße
-const TEMPLATES: [&str; 16] = ["vehicle", "jewelStand", "brainGame", "animals", "laptopStand", "eggStand", "bitHolder", "windSpinner", "coatRack", "gardenHouse", "stool", "teaLight", "wineRack", "penHolder", "cableHolder", "plantStand"];
+const TEMPLATES: [&str; 19] = ["villageHouse", "petBowl", "cleat", "vehicle", "jewelStand", "brainGame", "animals", "laptopStand", "eggStand", "bitHolder", "windSpinner", "coatRack", "gardenHouse", "stool", "teaLight", "wineRack", "penHolder", "cableHolder", "plantStand"];
 struct Job {
     gen: &'static str,
     /// Feld in den gespeicherten Werten (mit Punkt: eine Ebene tiefer)
@@ -116,6 +116,13 @@ fn job(id: &str) -> Option<Job> {
         "jwl-top" => j("jewelStand", "top", r#"{"kind":"board"}"#, View::Solid),
         "jwl-hang" => j("jewelStand", "hang", r#"{"kind":"board"}"#, View::Solid),
         "rol-kind" => j("rollHolder", "kind", r#"{"w":110}"#, View::Solid),
+        "vil-kind" => j("villageHouse", "kind", "{}", View::Solid),
+        "bwl-kind" => j("petBowl", "kind", "{}", View::Solid),
+        "bwl-top" => j("petBowl", "top", "{}", View::Part(0)),
+        "bwl-motif" => j("petBowl", "motif", "{}", View::Part(1)),
+        "cbd-shape" => j("cutBoard", "shape", r#"{"hang":12}"#, View::Part(0)),
+        "clt-kind" => j("cleat", "kind", "{}", View::Solid),
+        "clt-rail" => j("cleat", "rail", r#"{"n":3,"len":160}"#, View::Solid),
         "brn-kind" => j("brainGame", "kind", "{}", View::Solid),
         "anm-kind" => j("animals", "kind", "{}", View::Solid),
         "adv-kind" => j("adventCal", "kind", r#"{"tag":"tree"}"#, View::Solid),
@@ -252,6 +259,15 @@ fn solid_svg(gen: &str, panels: &Value, t: f64, cam: box3d::Cam) -> String {
         let fill = hex(own.unwrap_or_else(|| box3d::fill_of(f.edge, f.shade)));
         let (line, w) = if f.edge { (fill.as_str(), 0.4) } else { ("#50341a", 0.7) };
         let _ = write!(s, r#"<path d="{d}" fill="{fill}" fill-rule="evenodd" stroke="{line}" stroke-width="{w}" stroke-linejoin="round"/>"#);
+        // Gravur dunkel eingebrannt, wie in der großen Ansicht (z. B. die Balken vom Fachwerkhaus)
+        if !f.marks.is_empty() {
+            let mut d = String::new();
+            for r in &f.marks {
+                path(&mut d, r.iter().copied(), true);
+            }
+            let burnt = hex(super::look::scaled(own.unwrap_or_else(|| box3d::fill_of(f.edge, f.shade)), 0.42));
+            let _ = write!(s, r#"<path d="{d}" fill="{burnt}" fill-rule="evenodd"/>"#);
+        }
     }
     s
 }
@@ -305,7 +321,8 @@ pub fn shot(key: &str, json: &str, view: View, aspect: f32, px: u32) -> Option<C
             "shelf" => [2000.0, 2000.0],
             _ => [1000.0, 1000.0],
         };
-        let c = Ctx { tx: &tx, bed, mode: "laser", tool_d: None };
+        // Rille und Mulden hat das Schneidebrett nur an der Fräse
+        let c = Ctx { tx: &tx, bed, mode: if key == "cutBoard" { "mill" } else { "laser" }, tool_d: None };
         let mut g = super::all().into_iter().find(|g| g.key() == key)?;
         g.reset();
         if TEMPLATES.contains(&key) {

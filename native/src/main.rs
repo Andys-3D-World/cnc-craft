@@ -685,6 +685,14 @@ mod jewelstand;
 mod rollholder;
 #[path = "../../core/src/brain.rs"]
 mod brain;
+#[path = "../../core/src/village.rs"]
+mod village;
+#[path = "../../core/src/petbowl.rs"]
+mod petbowl;
+#[path = "../../core/src/cutboard.rs"]
+mod cutboard;
+#[path = "../../core/src/cleat.rs"]
+mod cleat;
 #[path = "../../core/src/headstand.rs"]
 mod headstand;
 #[path = "../../core/src/medalrack.rs"]

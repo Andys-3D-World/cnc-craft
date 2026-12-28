@@ -127,6 +127,8 @@ GALLERY = {
     "moneybox": ("moneyBox", {"text": "Paris"}, {"mat": "beech"}), "headphonestand": ("headphoneStand", {"body": "head", "theme": "love"}, {"mat": "walnut"}), "medalhanger": ("medalHanger", {"text": "Marathon"}, {"mat": "oak"}), "napkinholder": ("napkinHolder", {}, {"mat": "beech"}),
     "laptopstand": ("laptopStand", {}, {"mat": "oak"}), "eggstand": ("eggStand", {"kind": "hen"}, {"mat": "beech"}), "loom": ("loom", {}, {"mat": "beech"}), "adventcal": ("adventCal", {}, {}), "animals": ("animals", {}, {}),
     "vehicle": ("vehicle", {"kind": "loco", "wheel": "spokes", "l": 210, "w": 56}, {"mat": "beech"}), "jewelstand": ("jewelStand", {}, {"mat": "beech"}), "rollholder": ("rollHolder", {}, {}), "braingame": ("brainGame", {}, {}),
+    "villagehouse": ("villageHouse", {"kind": "timber"}, {}), "petbowl": ("petBowl", {"text": "Mimi"}, {"mat": "beech"}), "cutboard": ("cutBoard", {"shape": "paddle", "d": 200, "hang": 12, "names": "Emma"}, {"mat": "walnut"}),
+    "cleat": ("cleat", {"n": 5, "second": True}, {"mat": "beech"}),
     "pegwall": ("pegWall", {}, {"mat": "beech"}), "ledsign": ("ledSign", {"text": "Hello"}, {}), "onesign": ("oneSign", {}, {}), "gatefill": ("gateFill", {}, {}), "metalpart": ("metalPart", {}, {}), "tubecut": ("tubeCut", {}, {}), "ringart": ("ringArt", {}, {}), "soundart": ("soundArt", {"style": "circle", "h": 160, "n": 90}, {"mat": "walnut"}),
     "slatwall": ("slatWall", {"pattern": "dunes", "n": 30}, {"mat": "oak"}),
     "label": ("label", {"text": "CNC 1"}, {"mat": "acrylBlack"}),
@@ -158,7 +160,7 @@ if __name__ == "__main__":
     if "gallery" in want or any(w in GALLERY and w not in scenes("en") for w in want):
         for name, (key, sett, more) in GALLERY.items():
             if "gallery" in want or name in want:
-                shot("en", "g-" + name, [mode("laser"), {"open": key, "set": sett, "view3d": True, **more}], {"CNC_NATIVE_SHOT_AFTER": "3"}, "gen")
+                shot("en", "g-" + name, [mode("mill" if key == "cutBoard" else "laser"), {"open": key, "set": sett, "view3d": True, **more}], {"CNC_NATIVE_SHOT_AFTER": "3"}, "gen")
         sys.exit()
     for lang in os.environ.get("LANGS", "de en").split():
         all_ = scenes(lang)

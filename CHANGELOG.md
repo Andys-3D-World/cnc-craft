@@ -7,10 +7,15 @@
 - **Brain teasers.** A new generator (group Play): tangram, T puzzle, pentominoes and hexiamonds with a tray (on request with the solution scored into the base), and the Tower of Hanoi with 3 to 9 discs. Not cut on a real machine yet.
 - **Jewellery stand.** A new generator (group Holders & shelves): a tree with branches and a motif on top, a board with holes or bars for earrings, or a bust with notches for necklaces. Not cut on a real machine yet.
 - **Roll holder.** A new generator (group Holders & shelves): for tape, ribbon and yarn, as steps for the table or for the wall. The rolls turn on round rods that can be taken out one by one; the 3D view shows it filled. Not cut on a real machine yet.
+- **Village house.** A new generator (group Decoration & art): house, half-timbered house, town house with stepped gable, church and stable made of plugged panels, for a village of lights or the model railway. Floors, windows, glazing bars, roof tiles, chimney, a name, and an opening in the floor for an LED light. Not cut on a real machine yet.
+- **Pet bowl stand.** A new generator (group Home): low, high with a strut, or round for one bowl, with a motif and a name. The bowls hang by their rim and lift out; the window says how much air remains below them. Not cut on a real machine yet.
+- **Cutting board.** A new generator (group Home): nine shapes from the plain board to the pig, with juice groove, round hollows, handle, hole and one board per name. In milling mode the depths for groove, hollows and outline are set after placing, and a bit as wide as the groove cuts it in one pass. Not milled on a real machine yet.
+- **Tool holder for a wall rail.** A new generator (group Holders & shelves): holders for screwdrivers, pliers, cordless drills, cans and small parts that hang on a rail and can be moved. The rail is cut from the same material, or you saw a strip at 45 degrees yourself. Not cut on a real machine yet.
 
 **Improved**
 - **Opening SVG, PDF and EPS: clipping masks count.** Parts of a drawing that a mask hides were imported in full, so lines appeared that nobody could see in the file. Now only what the file shows is imported: filled areas get a new closed edge along the mask, lines end there, and anything completely inside stays exactly as it was, circles included. A note says how many places were cut off.
 - **Opening PDF: hidden layers stay out.** Paths on layers that are switched off in the file are left out, and a note says how many. Colour gradients now come in with their outline, and files packed in two old ways (LZW, run length) can be read.
+- **Generators: the small pictures show the engraving.** The pictures to choose from, the overview and the manual left out engraved lines and areas, so a calendar had no numbers and a half-timbered house no beams.
 
 **Fixed**
 - Tool offset (milling, kerf): outlines with a very short edge at a corner, with places exactly as wide as the tool, or with hair-thin leftovers from an earlier offset, could lose almost the whole path. The result is now checked and, if something is missing, calculated again

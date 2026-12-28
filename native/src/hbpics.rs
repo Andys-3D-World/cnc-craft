@@ -660,6 +660,45 @@ static PICS: &[(&str, Pic)] = &[
         ]),
     ),
     (
+        "villagehouse",
+        Pic::Gens(3, 0.95, &[
+            c("villageHouse", r#"{"text":"Emma"}"#, Solid, "vil.kind.house"),
+            c("villageHouse", r#"{"kind":"timber"}"#, Solid, "vil.kind.timber"),
+            c("villageHouse", r#"{"kind":"town"}"#, Solid, "vil.kind.town"),
+            c("villageHouse", r#"{"kind":"church"}"#, Solid, "vil.kind.church"),
+            c("villageHouse", r#"{"kind":"stable"}"#, Solid, "vil.kind.stable"),
+        ]),
+    ),
+    (
+        "petbowl",
+        Pic::Gens(3, 0.95, &[
+            c("petBowl", r#"{"text":"Mimi"}"#, Solid, "bwl.kind.low"),
+            c("petBowl", r#"{"kind":"high","text":"Bello","motif":"bone"}"#, Solid, "bwl.kind.high"),
+            c("petBowl", r#"{"kind":"round","text":"Luna"}"#, Solid, "bwl.kind.round"),
+        ]),
+    ),
+    (
+        "cutboard",
+        Pic::Gens(3, 0.9, &[
+            c("cutBoard", r#"{"names":"Emma"}"#, Solid, "cbd.shape.rect"),
+            c("cutBoard", r#"{"shape":"paddle","hang":12,"wells":2}"#, Solid, "cbd.shape.paddle"),
+            c("cutBoard", r#"{"shape":"pizza","w":300,"hang":12}"#, Solid, "cbd.shape.pizza"),
+            c("cutBoard", r#"{"shape":"apple","names":"Max"}"#, Solid, "cbd.shape.apple"),
+            c("cutBoard", r#"{"shape":"pig"}"#, Solid, "cbd.shape.pig"),
+            c("cutBoard", r#"{"shape":"fish"}"#, Solid, "cbd.shape.fish"),
+        ]),
+    ),
+    (
+        "cleat",
+        Pic::Gens(3, 0.95, &[
+            c("cleat", "{}", Solid, "clt.kind.drivers"),
+            c("cleat", r#"{"kind":"pliers"}"#, Solid, "clt.kind.pliers"),
+            c("cleat", r#"{"kind":"drills","rail":"french"}"#, Solid, "clt.kind.drills"),
+            c("cleat", r#"{"kind":"cans"}"#, Solid, "clt.kind.cans"),
+            c("cleat", r#"{"kind":"tray","text":"M4"}"#, Solid, "clt.kind.tray"),
+        ]),
+    ),
+    (
         "firebasket",
         Pic::Gens(3, 0.9, &[
             c("fireBasket", "{}", Solid, "fbk.flames"),

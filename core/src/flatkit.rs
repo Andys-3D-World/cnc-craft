@@ -234,11 +234,15 @@ pub fn material(m: &Multi) -> f64 {
 }
 /// winzige Schritte (vom Abrunden) weglassen, vor und zurück oder unter 0,02 mm, sonst ruckt die Maschine dort
 pub fn tidy(p: Vec<XY>) -> Vec<XY> {
+    tidy_by(p, 0.1)
+}
+/// … Haken vor und zurück bis zur Länge `hook`: große Umrisse haben auch etwas größere
+pub fn tidy_by(p: Vec<XY>, hook: f64) -> Vec<XY> {
     let mut out: Vec<XY> = vec![];
     for q in p {
         while let [.., a, b] = out[..] {
             let (d, e) = ([b[0] - a[0], b[1] - a[1]], [q[0] - b[0], q[1] - b[1]]);
-            if d[0] * e[0] + d[1] * e[1] < 0.0 && d[0].hypot(d[1]).min(e[0].hypot(e[1])) < 0.1 {
+            if d[0] * e[0] + d[1] * e[1] < 0.0 && d[0].hypot(d[1]).min(e[0].hypot(e[1])) < hook {
                 out.pop();
             } else {
                 break;
