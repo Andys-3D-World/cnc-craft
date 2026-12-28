@@ -2,6 +2,8 @@
 
 ## Next version (unreleased)
 
+## 0.7.1 Beta
+
 **New**
 - **Simplified Chinese (简体中文).** The whole program and the manual are now also available in Simplified Chinese, thanks to macdylan (pull request #41). All texts, also the generators and the manual, were compared with the English ones line by line. No native speaker has read all of them yet, so corrections are welcome. Comments in G-code and the laser test card stay in English there, because controllers and the single-line font know no Chinese characters.
 - **Engrave and cut Chinese text.** Text with Chinese characters is drawn with Noto Sans SC when the chosen font does not have them: in the text tool, text along a path, text in a shape and all generators. Before, the characters were simply missing. The lists of names and words in the generators also accept the Chinese commas “，” and “、”. Not cut on a real machine yet.
@@ -78,6 +80,9 @@
 - **Standing decoration:** tiny holes of less than 2 mm² between the figure and the frame, which only left a burnt spot, are now closed.
 - **Maintenance and running times: a finished job was sometimes listed as stopped.** This happened when the job ended in the short moment between reading the messages of the machine and counting the time. The hours were always right. Entries that are already in the list stay as they are.
 - **Box generator, box in any shape and birdhouse: every plate carries its own name.** The preview, the list in the card “Decorate” and the shapes on the bed now say “Bottom”, “Lid” or “Left side”. Before, every plate was simply called “Box generator”. Ten special plates, such as the lid guides of the sliding lid, now have a name in the parts list, too.
+
+**Security**
+- **Linux:** the component for messages between programs (`zbus`) was updated to 5.19.1. CNC Craft uses it only for screen readers; a message with an unknown field could have cut that connection (RUSTSEC-2026-0724).
 
 ## 0.7.0 Beta
 
