@@ -41,7 +41,7 @@ fn has_grip(shape: &str) -> bool {
 }
 impl CutBoard {
     fn list(&self) -> Vec<String> {
-        let l: Vec<String> = self.names.split([',', ';', '\n']).map(|q| q.trim().to_string()).filter(|q| !q.is_empty()).collect();
+        let l: Vec<String> = self.names.split(super::COMMAS_LINES).map(|q| q.trim().to_string()).filter(|q| !q.is_empty()).collect();
         if l.is_empty() { vec![String::new(); self.n.max(1)] } else { l }
     }
     /// Rille und Mulden gibt es nur mit der Fräse

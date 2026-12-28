@@ -1667,7 +1667,7 @@ mod tests {
     #[test]
     fn held_machine_says_what_to_do() {
         let j = job("laser", "G0 X1");
-        for l in ["de", "en", "fr", "es", "it", "nl", "pl"] {
+        for l in ["de", "en", "fr", "es", "it", "nl", "pl", "zh"] {
             let tx = Texts::new(l);
             for s in ["Hold:0", "Hold:1", "Hold"] {
                 assert_eq!(refused(before_limits(&Facts { state: s, ..facts(&j, None) }, &tx)), tx.t("nat.run.held"), "{l} {s}");

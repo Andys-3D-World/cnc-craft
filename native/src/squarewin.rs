@@ -314,7 +314,7 @@ mod tests {
 
     #[test]
     fn the_answer_names_the_side_and_the_amount() {
-        for lang in ["de", "en", "fr", "es", "it", "nl", "pl"] {
+        for lang in ["de", "en", "fr", "es", "it", "nl", "pl", "zh"] {
             let tx = Texts::new(lang);
             let i = Input { w: 400.0, l: 300.0, a: 400.0, b: 300.0, d: 0.0, rails: 600.0, acc: 0.5 };
             let say = |i: Input| notes(&tx, &i, &sq::check(&i));

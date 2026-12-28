@@ -90,7 +90,7 @@ pub fn label_of(tip: &str) -> (String, String) {
             cut = cut.min(i);
             break;
         }
-        // 中文等语言用全角冒号分隔名称与说明，后面通常不留空格
+        // Chinesisch trennt Name und Beschreibung mit einem breiten Doppelpunkt, meist ohne Leerzeichen dahinter
         if c == '：' {
             cut = cut.min(i);
             break;

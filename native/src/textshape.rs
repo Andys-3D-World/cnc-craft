@@ -353,6 +353,21 @@ struct Font<'a> {
     space: f64,
 }
 
+/// Strichstärke einer variablen Schrift: fett = 700, sonst wie die Datei es vorgibt. Noto Sans SC (chinesische Zeichen) steht
+/// ab Werk auf haardünn (100) und bekommt darum die normale (400)
+fn set_weight(face: &mut Face, bold: bool) {
+    let wght = Tag::from_bytes(b"wght");
+    let Some(ax) = face.variation_axes().into_iter().find(|a| a.tag == wght) else { return };
+    let want = if bold {
+        700f32
+    } else if ax.def_value <= 100.0 && face.glyph_index('中').is_some() {
+        400.0
+    } else {
+        return;
+    };
+    face.set_variation(wght, want.clamp(ax.min_value, ax.max_value));
+}
+
 impl Font<'_> {
     fn glyph(&self, ch: char) -> Option<GlyphId> {
         let ch = if ch == '\t' { ' ' } else { ch };
@@ -417,12 +432,7 @@ fn cap_height(face: &Face) -> f64 {
 fn outline_text(bytes: &[u8], p: &TextParams) -> Result<Traced, String> {
     check_font(bytes)?;
     let mut face = Face::parse(bytes, 0).map_err(|e| e.to_string())?;
-    if p.bold {
-        let wght = Tag::from_bytes(b"wght");
-        if let Some(ax) = face.variation_axes().into_iter().find(|a| a.tag == wght) {
-            face.set_variation(wght, 700f32.clamp(ax.min_value, ax.max_value));
-        }
-    }
+    set_weight(&mut face, p.bold);
     let upem = face.units_per_em() as f64;
     let slant = if p.italic && !face.is_italic() && !face.is_oblique() { SLANT } else { 0.0 };
     let cap = cap_height(&face);
@@ -490,12 +500,7 @@ pub fn trace_glyphs(bytes: &[u8], p: &TextParams) -> Result<Vec<Multi>, String> 
     let p = p.clone().clamped();
     check_font(bytes)?;
     let mut face = Face::parse(bytes, 0).map_err(|e| e.to_string())?;
-    if p.bold {
-        let wght = Tag::from_bytes(b"wght");
-        if let Some(ax) = face.variation_axes().into_iter().find(|a| a.tag == wght) {
-            face.set_variation(wght, 700f32.clamp(ax.min_value, ax.max_value));
-        }
-    }
+    set_weight(&mut face, p.bold);
     let upem = face.units_per_em() as f64;
     let slant = if p.italic && !face.is_italic() && !face.is_oblique() { SLANT } else { 0.0 };
     let s = p.height_mm / cap_height(&face);
@@ -643,12 +648,7 @@ pub fn one_line(text: &str) -> String {
 pub fn glyph_outlines(bytes: &[u8], p: &TextParams) -> Result<(Vec<Vec<Vec<[f64; 2]>>>, f64), String> {
     check_font(bytes)?;
     let mut face = Face::parse(bytes, 0).map_err(|e| e.to_string())?;
-    if p.bold {
-        let wght = Tag::from_bytes(b"wght");
-        if let Some(ax) = face.variation_axes().into_iter().find(|a| a.tag == wght) {
-            face.set_variation(wght, 700f32.clamp(ax.min_value, ax.max_value));
-        }
-    }
+    set_weight(&mut face, p.bold);
     let upem = face.units_per_em() as f64;
     let slant = if p.italic && !face.is_italic() && !face.is_oblique() { SLANT } else { 0.0 };
     let cap = cap_height(&face);
@@ -729,12 +729,7 @@ pub fn words(src: FontSrc, p: &TextParams, list: &[String]) -> Result<Vec<Word>,
         FontSrc::Bytes(bytes) => {
             check_font(bytes)?;
             let mut face = Face::parse(bytes, 0).map_err(|e| e.to_string())?;
-            if p.bold {
-                let wght = Tag::from_bytes(b"wght");
-                if let Some(ax) = face.variation_axes().into_iter().find(|a| a.tag == wght) {
-                    face.set_variation(wght, 700f32.clamp(ax.min_value, ax.max_value));
-                }
-            }
+            set_weight(&mut face, p.bold);
             let upem = face.units_per_em() as f64;
             let slant = if p.italic && !face.is_italic() && !face.is_oblique() { SLANT } else { 0.0 };
             let s = p.height_mm / cap_height(&face);

@@ -969,7 +969,7 @@ mod tests {
 
     #[test]
     fn every_language_has_the_seam_texts() {
-        for l in ["de", "en", "fr", "es", "it", "nl", "pl"] {
+        for l in ["de", "en", "fr", "es", "it", "nl", "pl", "zh"] {
             let tx = Texts::new(l);
             for k in ["seam.title", "seam.hint", "seam.made", "seam.i.noOutline", "seam.confirmRemake", "seam.joint.butt", "dlg.close", "dlg.cancel", "log.warning"] {
                 assert!(tx.has_key(k), "{l}: {k}");

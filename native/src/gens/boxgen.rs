@@ -767,7 +767,7 @@ fn drawer_labels(ps: &[Panel], o: &Opts) -> Result<Labels, crate::fontlib::Fail>
     let mut out = Labels { marks: Vec::new(), small: 0, missing: false, lid_small: false };
     // Schubladen nur im Baukasten (das Feld gibt es nur dort)
     let fronts = if o.has_kit() { fronts } else { vec![] };
-    for (i, txt) in fronts.into_iter().zip(o.labels.split(',').map(str::trim)) {
+    for (i, txt) in fronts.into_iter().zip(o.labels.split(super::COMMA).map(str::trim)) {
         if txt.is_empty() {
             continue;
         }

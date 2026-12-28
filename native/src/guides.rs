@@ -737,7 +737,7 @@ mod tests {
 
     #[test]
     fn texts_in_all_languages() {
-        for l in ["de", "en", "fr", "es", "it", "nl", "pl"] {
+        for l in ["de", "en", "fr", "es", "it", "nl", "pl", "zh"] {
             let t = crate::texts::Texts::new(l);
             for k in ["nat.gd.tip", "nat.gd.delete", "nat.gd.deleteAll", "nat.gd.hintRuler", "nat.gd.hintLine", "nat.gd.hintDrag", "nat.gd.full"] {
                 assert!(t.has(k), "{l}: {k}");

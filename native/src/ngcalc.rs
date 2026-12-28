@@ -514,10 +514,11 @@ fn run_text(d: &NodeDef, node_id: &str, inp: &Map<String, Value>, p: &Map<String
         return Ok(Ok((Map::from_iter([("shapes".to_string(), json!([]))]), Some(("ng.w.noText".into(), Value::Null)))));
     }
     let font = p.get("font").and_then(|v| v.as_str()).unwrap_or("");
-    if font == crate::textshape::SINGLE_LINE_FONT {
+    if font == crate::textshape::SINGLE_LINE_FONT && !text.chars().any(crate::fontlib::is_cjk) {
         return Ok(run_in_rust(d, node_id, inp, p, layers, seed));
     }
-    // mitgelieferte, eigene und Systemschriften (fontlib::resolve); unbekannt = Ersatzschrift mit Hinweis
+    // mitgelieferte, eigene und Systemschriften (fontlib::resolve_text); unbekannt = Ersatzschrift mit Hinweis. Chinesische
+    // Zeichen gibt es nicht als Einzellinie, die kommen hier als Umriss
     let font = if font.trim().is_empty() { crate::textshape::FALLBACK_FONT.to_string() } else { font.to_string() };
     let num = |k: &str, def: f64| finite(p.get(k)).or_else(|| p.get(k).and_then(|v| v.as_str()).and_then(|s| s.trim().parse::<f64>().ok())).unwrap_or(def);
     let params = crate::textshape::TextParams { text, font, height_mm: num("size", 20.0).max(0.5), bold: truthy(p.get("bold")), letter_spacing: num("spacing", 0.0), ..Default::default() };

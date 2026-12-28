@@ -383,7 +383,7 @@ fn biggest(a: &Area, s: &Size, items: &[Item], o: &Opts) -> Option<f64> {
 
 /// Wörter zeichnen: Schrift suchen und Umrisse bei dieser Höhe. true = Ersatzschrift
 fn draw(words: &[String], p: &TextParams, h: f64, wait: bool) -> Result<(Vec<Word>, bool), Fail> {
-    let got = fontlib::resolve(&p.font, p.bold, p.italic, wait)?;
+    let got = fontlib::resolve_text(&words.concat(), &p.font, p.bold, p.italic, wait)?;
     let p = TextParams { height_mm: h, ..p.clone() };
     let list = match &got.src {
         Src::SingleLine => textshape::words(FontSrc::SingleLine, &p, words),

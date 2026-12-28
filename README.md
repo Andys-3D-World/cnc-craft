@@ -125,7 +125,7 @@ Runs on macOS, Windows and Linux. Written in Rust, drawn by the graphics card, w
 - Ask to save before closing, autosave and crash recovery, report a bug from inside the app
 - Libraries for tools, laser layers and plasma cuts with export/import, full backup and workshop sync between two computers
 - All settings are also saved to a file and survive updates; update right from the app (signed)
-- 8 languages: Deutsch, English, 简体中文, Français, Español, Italiano, Nederlands, Polski
+- 8 languages: Deutsch, English, 简体中文 (from the next version), Français, Español, Italiano, Nederlands, Polski
 - Millimetres or inches for everything you see and type (project files stay in millimetres; saved G-code files can also be in inches)
 - Dark and light mode (☀️ / 🌙 at the top right), the same look on macOS, Windows and Linux, and a size of the controls that fits the screen
 

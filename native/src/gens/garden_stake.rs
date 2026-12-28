@@ -83,7 +83,7 @@ impl GardenStake {
         signpost(&stakemore::Post { sw: o.sw, pole: self.pole, spike: o.spike, margin: o.margin, gap: self.gap, screw: self.screw, open: o.open, link: o.link, t: self.t, tool }, &areas, size[0], size[1])
     }
     fn list(&self, c: &Ctx) -> Vec<String> {
-        let cut = |s: &str| -> Vec<String> { s.split([',', ';']).map(|q| q.trim().to_string()).filter(|q| !q.is_empty()).take(40).collect() };
+        let cut = |s: &str| -> Vec<String> { s.split(super::COMMAS).map(|q| q.trim().to_string()).filter(|q| !q.is_empty()).take(40).collect() };
         let own = cut(&self.names);
         if own.is_empty() { cut(&c.tx.t(if self.kind == "signs" { "gst.places" } else { "gst.herbs" })) } else { own }
     }

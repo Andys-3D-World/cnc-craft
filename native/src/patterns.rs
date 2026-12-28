@@ -1519,7 +1519,7 @@ mod tests {
 
     #[test]
     fn texts_in_all_languages() {
-        for l in ["de", "en", "fr", "es", "it", "nl", "pl"] {
+        for l in ["de", "en", "fr", "es", "it", "nl", "pl", "zh"] {
             let t = crate::texts::Texts::new(l);
             for k in ["title", "hint", "hintCopy", "live", "liveTip", "info", "infoHoles", "source", "all", "holes", "free", "freed", "loose", "nested", "hintPath", "by", "dist", "line"] {
                 assert!(t.has(&format!("nat.pat.{k}")), "{l}: {k}");

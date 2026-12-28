@@ -44,7 +44,7 @@ impl MoneyBox {
     }
     /// Kiste mit Fächern: jedes Fach mit seinem Namen, alle in derselben Größe
     fn split_made(&self, c: &Ctx, o: &Opts, warn: &mut Vec<String>) -> Option<Bank> {
-        let cut = |s: &str| -> Vec<String> { s.split([',', ';']).map(|q| q.trim().to_string()).filter(|q| !q.is_empty()).collect() };
+        let cut = |s: &str| -> Vec<String> { s.split(super::COMMAS).map(|q| q.trim().to_string()).filter(|q| !q.is_empty()).collect() };
         let own = cut(&self.names);
         let names = if own.is_empty() { cut(&c.tx.t("mny.goals")) } else { own };
         let mut m = split(o, self.n).ok()?;

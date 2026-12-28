@@ -44,7 +44,7 @@ impl Default for PerpCal {
 }
 /// eigene Namen, wenn es genau `n` sind, sonst die der Sprache
 fn list_of(own: &str, usual: &str, n: usize) -> Vec<String> {
-    let cut = |s: &str| -> Vec<String> { s.split([',', ';']).map(|q| q.trim().to_string()).filter(|q| !q.is_empty()).collect() };
+    let cut = |s: &str| -> Vec<String> { s.split(super::COMMAS).map(|q| q.trim().to_string()).filter(|q| !q.is_empty()).collect() };
     let o = cut(own);
     if o.len() == n { o } else { cut(usual) }
 }
@@ -225,7 +225,7 @@ mod tests {
 
     #[test]
     fn every_calendar_fits_in_every_language() {
-        for lang in ["de", "en", "es", "fr", "it", "nl", "pl"] {
+        for lang in ["de", "en", "es", "fr", "it", "nl", "pl", "zh"] {
             let tx = Texts::new(lang);
             let c = Ctx { tx: &tx, bed: [900.0, 600.0], mode: "laser", tool_d: None };
             for kind in KINDS {

@@ -526,7 +526,7 @@ mod tests {
         q.truncate(1);
         let all = make_copies(&q, &o, None, 2.0, &mut seed, &tx, &single).unwrap();
         assert!(all.iter().any(|s| s["qrData"]["text"] == "ID 02"));
-        for l in ["de", "en", "fr", "es", "it", "nl", "pl"] {
+        for l in ["de", "en", "fr", "es", "it", "nl", "pl", "zh"] {
             let t = Texts::new(l);
             for k in ["ser.title", "ser.desc", "ser.found", "ser.start", "ser.step", "ser.digits", "ser.count", "ser.csv", "ser.csvLoad", "ser.csvInfo", "ser.csvError", "ser.cols", "ser.gap", "ser.total", "ser.missing", "ser.hint", "ser.create", "ser.needTemplate", "ser.done", "ser.error", "qr.tooLong", "dlg.cancel"] {
                 assert!(t.has(k), "{l}: {k}");

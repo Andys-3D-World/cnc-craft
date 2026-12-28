@@ -37,7 +37,7 @@ impl CoasterSet {
     fn made(&self, c: &Ctx, tool: f64, warn: &mut Vec<String>) -> Option<Set> {
         let shapes: Vec<Vec<[f64; 2]>> = theme(&self.theme).map(|t| t.0.iter().filter_map(|s| tile(s)).collect()).unwrap_or_default();
         let mut s = coasters(&Opts { tool, open: self.design == "holes", ..self.o.clone() }, &shapes).ok()?;
-        let names: Vec<&str> = self.words.text.split([',', ';']).map(str::trim).filter(|q| !q.is_empty()).collect();
+        let names: Vec<&str> = self.words.text.split(super::COMMAS).map(str::trim).filter(|q| !q.is_empty()).collect();
         if self.design == "motif" || self.design == "names" {
             // jede Scheibe wird ein eigenes Teil mit ihrem Motiv oder Namen
             let one = s.pieces.remove(0);

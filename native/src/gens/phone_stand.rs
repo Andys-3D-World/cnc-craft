@@ -63,7 +63,7 @@ impl PhoneStand {
         let o = &self.o;
         let mut m = phonewall::build(&phonewall::Opts { w: self.inner, d: o.dev_t + 2.0, n: self.n, pocket: self.front, over: self.over, cable: o.cable, screw: self.screw, radius: o.radius, t: o.t, play: o.play, tool }).ok()?;
         // ein Name je Fach, alle gleich groß; sind es weniger Namen, stehen sie in der Mitte
-        let names: Vec<Words> = self.words.text.split(',').map(str::trim).filter(|n| !n.is_empty()).take(self.n).map(|n| Words { text: n.into(), ..self.words.clone() }).collect();
+        let names: Vec<Words> = self.words.text.split(super::COMMAS).map(str::trim).filter(|n| !n.is_empty()).take(self.n).map(|n| Words { text: n.into(), ..self.words.clone() }).collect();
         let b = m.text[0];
         let room = [b[2] - b[0], (b[3] - b[1]).min((b[2] - b[0]) * 0.34)];
         let sizes: Vec<_> = names.iter().map(|n| n.area(c.tx, &n.text, warn)).filter(|a| !a.is_empty()).map(|a| crate::flatkit::span(&a)).map(|s| [s[2] - s[0], s[3] - s[1]]).collect();

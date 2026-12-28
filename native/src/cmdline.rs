@@ -838,7 +838,7 @@ mod tests {
         for (c, t) in [("polygon", Tool::Polygon), ("star", Tool::Star), ("slot", Tool::Slot), ("ring", Tool::Ring), ("arc", Tool::Arc), ("arcCenter", Tool::ArcCenter), ("spiral", Tool::Spiral), ("arrow", Tool::Arrow), ("rect3", Tool::Rect3), ("circle3", Tool::Circle3), ("measure", Tool::Measure), ("text", Tool::Text)] {
             assert_eq!(draw_tool(c).unwrap().1, Some(t));
         }
-        for l in ["de", "en", "fr", "es", "it", "nl", "pl"] {
+        for l in ["de", "en", "fr", "es", "it", "nl", "pl", "zh"] {
             let tx = crate::texts::Texts::new(l);
             for k in ["cl.edge", "cl.center", "cl.arcEnd", "cl.arcMid", "cl.point1", "cl.point2", "cl.point3", "cl.cornerR", "cl.chamferLen", "cl.badNumber", "hint.corner", "hint.extend", "ring.tooThickLog"] {
                 assert!(tx.has(k), "{l}: {k}");

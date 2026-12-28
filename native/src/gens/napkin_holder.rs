@@ -51,7 +51,7 @@ impl NapkinHolder {
         self.o.kind == "ring"
     }
     fn names(&self) -> Vec<&str> {
-        self.words.text.split([',', ';']).map(str::trim).filter(|q| !q.is_empty()).collect()
+        self.words.text.split(super::COMMAS).map(str::trim).filter(|q| !q.is_empty()).collect()
     }
     fn rings(&self, c: &Ctx, tool: f64, warn: &mut Vec<String>) -> Option<Holder> {
         let r = self.hole.max(tool) / 2.0 + self.rim;

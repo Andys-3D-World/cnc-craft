@@ -103,15 +103,6 @@ impl Texts {
         }
         s
     }
-    /// Quelle für geometrische Produkte (z. B. Laser-Testkarte): immer Englisch, weil die
-    /// Einlinien-Schrift nur lateinische Glyphen hat und fehlende Zeichen sonst zu `?` werden.
-    fn artifact_map(&self) -> &Map<String, Value> {
-        if self.en.is_empty() { &self.map } else { &self.en }
-    }
-    /// Englischer Text für geometrische Produkte, unabhängig von der UI-Sprache
-    pub fn artifact_raw(&self, key: &str) -> String {
-        self.artifact_map().get(key).or_else(|| self.map.get(key)).and_then(|v| v.as_str()).unwrap_or(key).to_string()
-    }
     /// alle Schlüssel der englischen Datei, in ihrer Reihenfolge (Object.keys(en) in der App)
     pub fn en_keys(&self) -> Vec<&str> {
         let en = if self.en.is_empty() { &self.map } else { &self.en };

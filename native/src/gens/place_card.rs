@@ -91,7 +91,7 @@ impl PlaceCard {
         if self.kind == "table" {
             return (self.from..=self.to.max(self.from)).map(|n| n.to_string()).collect();
         }
-        let cut = |s: &str| -> Vec<String> { s.split([',', ';', '\n']).map(|q| q.trim().to_string()).filter(|q| !q.is_empty()).collect() };
+        let cut = |s: &str| -> Vec<String> { s.split(super::COMMAS_LINES).map(|q| q.trim().to_string()).filter(|q| !q.is_empty()).collect() };
         let own = cut(&self.names);
         if own.is_empty() { cut(&c.tx.t("tkt.sample")) } else { own }
     }

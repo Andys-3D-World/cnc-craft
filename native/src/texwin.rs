@@ -400,7 +400,7 @@ mod tests {
         assert!(g.as_str().unwrap().starts_with("tex-"));
         assert!(out.iter().all(|s| s["groupId"] == g && s["millingDepth"] == -1.0 && s["toolId"] == "v" && s["millingMode"] == "on-line"));
         assert!(out.iter().any(|s| s["flute"] == true));
-        for l in ["de", "en", "fr", "es", "it", "nl", "pl"] {
+        for l in ["de", "en", "fr", "es", "it", "nl", "pl", "zh"] {
             let tx = Texts::new(l);
             for k in ["deco.texture", "deco.pattern", "deco.spacing", "deco.angle", "deco.inset", "deco.insetTip", "deco.depth", "deco.soft", "deco.softTip", "deco.seed", "deco.insert", "deco.tooMany", "deco.warnInset", "deco.warnOverlap", "deco.txInfo", "deco.txDone", "deco.needClosed", "deco.notPlasma", "face.noTool", "pcb.tool"] {
                 assert!(tx.has(k), "{l}: {k}");

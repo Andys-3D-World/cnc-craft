@@ -45,7 +45,7 @@ impl Default for CableHolder {
 impl CableHolder {
     /// lose Teile: je Teil ein Name
     fn names(&self) -> Vec<&str> {
-        self.words.text.split([',', ';']).map(str::trim).filter(|q| !q.is_empty()).collect()
+        self.words.text.split(super::COMMAS).map(str::trim).filter(|q| !q.is_empty()).collect()
     }
     fn is_dock(&self) -> bool {
         self.o.kind == "dock"

@@ -819,7 +819,7 @@ pub(crate) mod tests {
         assert_eq!(Hold { macros: true, ..Hold::default() }.why(), Some("macro.block.busy"));
         assert_eq!(Hold { settings: true, ..Hold::default() }.why(), Some("nat.busy.settings"));
         assert_eq!(Hold { other: true, ..Hold::default() }.why(), Some("nat.slots.busy"));
-        for l in ["de", "en", "fr", "es", "it", "nl", "pl"] {
+        for l in ["de", "en", "fr", "es", "it", "nl", "pl", "zh"] {
             let t = Texts::new(l);
             for k in ["tc.noSwitch", "pr.running", "macro.block.busy", "nat.busy.settings", "nat.slots.busy", "ms.title", "ms.add", "ms.stopAll", "m.why.already-connected"] {
                 assert!(t.has_key(k), "{l} {k}");

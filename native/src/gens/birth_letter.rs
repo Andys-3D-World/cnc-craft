@@ -17,7 +17,7 @@ use crate::gcodesim::{mn, mx};
 use crate::joints::offset_area;
 use crate::jsmath::{js_num, js_round, to_fixed};
 use crate::polyclip::Multi;
-use crate::textshape::{self, FontSrc, TextParams, FALLBACK_FONT};
+use crate::textshape::{self, TextParams, FALLBACK_FONT};
 use crate::texts::Texts;
 use eframe::egui;
 use serde_json::{json, Value};
@@ -433,8 +433,8 @@ fn trace_area(text: &str, font: &str, bold: bool) -> Result<(Tr, bool), Fail> {
 }
 /// Einzellinien-Text (Datum, Daten) als Linien (trace_line: 10 mm, links, 170 %)
 fn trace_line(text: &str) -> Tr {
-    let p = TextParams { text: text.into(), font: String::new(), height_mm: 10.0, align: "left".into(), line_spacing: 170.0, ..TextParams::default() };
-    let t = textshape::trace(FontSrc::SingleLine, &p).unwrap_or_default();
+    let p = TextParams { text: text.into(), font: textshape::SINGLE_LINE_FONT.into(), height_mm: 10.0, align: "left".into(), line_spacing: 170.0, ..TextParams::default() };
+    let t = fontlib::trace(&p, true).map(|t| t.0).unwrap_or_default();
     let lines: Vec<Line> = t.loops.iter().enumerate().map(|(i, l)| Line { pts: l.clone(), closed: t.closed.get(i).copied().unwrap_or(false) }).collect();
     let (area, lines, w, h) = normalize(&Vec::new(), &lines);
     Tr { area, lines, w, h }
@@ -909,7 +909,7 @@ mod tests {
         keys.extend(MOTIF_KINDS.iter().map(|m| format!("birth.motif.{m}")));
         assert!(super::super::boxkit::missing(&keys).is_empty(), "{:?}", super::super::boxkit::missing(&keys));
         // zwölf Monatsnamen in jeder Sprache
-        for l in ["de", "en", "fr", "es", "it", "nl", "pl"] {
+        for l in ["de", "en", "fr", "es", "it", "nl", "pl", "zh"] {
             assert_eq!(Texts::new(l).t("nat.date.months").split(',').count(), 12, "{l}");
         }
     }

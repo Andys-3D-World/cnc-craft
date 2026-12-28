@@ -1,8 +1,9 @@
 //! SCHRIFT DER OBERFLÄCHE: auf jedem System dieselbe. Früher kam sie vom Computer (San Francisco, Segoe UI, DejaVu) – Texte
-//! waren dann je nach System anders breit, und manche Zeichen fehlten. Jetzt stecken Open Sans, Roboto Mono und Noto Sans SC
-//! (alle OFL, Lizenz in public/fonts/…) fest im Programm. Open Sans steht etwas schmaler (Achse „wdth“): so breit wie früher
-//! die Schrift am Mac, aber mit größeren Kleinbuchstaben. Noto Sans SC steht als Rückfall dahinter, damit chinesische Zeichen
-//! ohne Schrift vom Computer gezeichnet werden.
+//! waren dann je nach System anders breit, und manche Zeichen fehlten. Jetzt stecken Open Sans und Roboto Mono (beide OFL,
+//! Lizenz in public/fonts/…) fest im Programm. Open Sans steht etwas schmaler (Achse „wdth“): so breit wie früher die
+//! Schrift am Mac, aber mit größeren Kleinbuchstaben.
+//! Chinesische Zeichen kommen aus Noto Sans SC (auch OFL). Die Datei ist 18 MB groß und liegt ohnehin im Schriften-Ordner des
+//! Programms (fontlib.rs), darum wird sie von dort gelesen und nicht noch einmal eingebaut.
 //!
 //! Zeichen, die weder diese Schriften noch die Ersatzschriften von egui haben (✓, ⌂, ③ …), sind hier als Striche
 //! beschrieben; `symbols` macht daraus beim Start eine kleine Schrift.
@@ -12,7 +13,6 @@ use std::sync::OnceLock;
 
 const SANS: &[u8] = include_bytes!("../../public/fonts/opensans/OpenSans-Variable.ttf");
 const MONO: &[u8] = include_bytes!("../../public/fonts/robotomono/RobotoMono-Variable.ttf");
-const CJK: &[u8] = include_bytes!("../../public/fonts/notosanssc/NotoSansSC-Variable.ttf");
 /// Breite von Open Sans (75–100)
 const WIDTH: f32 = 88.0;
 /// Platz über und unter der Grundlinie, in Schriftgrößen (Open Sans selbst: 1,07 und 0,29 – das zieht alle Zeilen auseinander)
@@ -28,38 +28,47 @@ pub struct Fonts {
     pub mono: &'static str,
     /// gleich hinter der eigentlichen Schrift
     pub symbols: &'static str,
-    /// Rückfall für chinesische Zeichen (Noto Sans SC, Achse „wght“)
-    pub cjk: &'static str,
-    pub cjk_semi: &'static str,
-    pub cjk_bold: &'static str,
+    /// für chinesische Zeichen, ganz hinten in der Reihe: normal, halbfett, fett (None = Datei fehlt)
+    pub cjk: Option<[&'static str; 3]>,
+}
+
+/// Noto Sans SC aus dem Schriften-Ordner (einmal gelesen; die Schnitte teilen sich die Daten)
+fn cjk() -> Option<&'static FontData> {
+    static F: OnceLock<Option<FontData>> = OnceLock::new();
+    F.get_or_init(|| {
+        let b = std::fs::read(crate::fontlib::root()?.join(crate::fontlib::CJK_FILE)).ok()?;
+        // eine kaputte Datei würde egui beim Start abbrechen lassen
+        ttf_parser::Face::parse(&b, 0).ok()?;
+        Some(FontData::from_owned(row_height(&b)))
+    })
+    .as_ref()
 }
 
 pub fn fonts() -> Fonts {
     static SETS: OnceLock<[Vec<u8>; 3]> = OnceLock::new();
-    static CJK_FONT: OnceLock<FontData> = OnceLock::new();
     let [sans, mono, symbols] = SETS.get_or_init(|| [row_height(SANS), row_height(MONO), build_symbols()]);
     let weight = |w: f32| FontTweak { coords: VariationCoords::new([(b"wght", w), (b"wdth", WIDTH)]), ..Default::default() };
-    let cjk = CJK_FONT.get_or_init(|| FontData::from_owned(row_height(CJK)));
-    let cjk_weight = |w: f32| FontTweak { coords: VariationCoords::new([(b"wght", w)]), ..Default::default() };
+    let mut data = vec![
+        ("ui", FontData::from_static(sans).tweak(weight(400.0))),
+        ("ui-semi", FontData::from_static(sans).tweak(weight(600.0))),
+        ("ui-bold", FontData::from_static(sans).tweak(weight(720.0))),
+        ("mono", FontData::from_static(mono)),
+        ("ui-symbols", FontData::from_static(symbols)),
+    ];
+    let cjk = cjk().map(|f| {
+        [("cjk", 400.0), ("cjk-semi", 600.0), ("cjk-bold", 720.0)].map(|(name, w)| {
+            data.push((name, f.clone().tweak(FontTweak { coords: VariationCoords::new([(b"wght", w)]), ..Default::default() })));
+            name
+        })
+    });
     Fonts {
-        data: vec![
-            ("ui", FontData::from_static(sans).tweak(weight(400.0))),
-            ("ui-semi", FontData::from_static(sans).tweak(weight(600.0))),
-            ("ui-bold", FontData::from_static(sans).tweak(weight(720.0))),
-            ("mono", FontData::from_static(mono)),
-            ("ui-symbols", FontData::from_static(symbols)),
-            ("cjk", cjk.clone().tweak(cjk_weight(400.0))),
-            ("cjk-semi", cjk.clone().tweak(cjk_weight(600.0))),
-            ("cjk-bold", cjk.clone().tweak(cjk_weight(720.0))),
-        ],
+        data,
         regular: "ui",
         semi: "ui-semi",
         bold: "ui-bold",
         mono: "mono",
         symbols: "ui-symbols",
-        cjk: "cjk",
-        cjk_semi: "cjk-semi",
-        cjk_bold: "cjk-bold",
+        cjk,
     }
 }
 

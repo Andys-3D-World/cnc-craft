@@ -237,7 +237,7 @@ fn text_region(t: &textshape::Traced) -> Multi {
 fn trace_kind(kind: &str, tp: &str, tr: &mut Traced) -> Result<bool, Fail> {
     let p = TextParams::from_json(&serde_json::from_str::<Value>(tp).unwrap_or(Value::Null));
     if kind == "G" {
-        let got = fontlib::resolve(&p.font, p.bold, false, true)?;
+        let got = fontlib::resolve_text(&p.text, &p.font, p.bold, false, true)?;
         let g = match &got.src {
             Src::SingleLine => None,
             Src::Bytes(b) => Some(textshape::trace_glyphs(b, &p).map_err(Fail::Load)?),

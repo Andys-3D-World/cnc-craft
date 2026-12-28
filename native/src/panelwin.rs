@@ -1033,7 +1033,7 @@ mod tests {
 
     #[test]
     fn every_language_has_all_texts() {
-        for l in ["de", "en", "fr", "es", "it", "nl", "pl"] {
+        for l in ["de", "en", "fr", "es", "it", "nl", "pl", "zh"] {
             let t = tx(l);
             let mut i = full(&t);
             for tool in [Tool::Router, Tool::Saw, Tool::Shear] {
@@ -1150,7 +1150,7 @@ mod tests {
     /// nichts Fremdes in der Druckseite, alle Texte da
     #[test]
     fn the_printed_pages_are_complete() {
-        for l in ["de", "en", "fr", "es", "it", "nl", "pl"] {
+        for l in ["de", "en", "fr", "es", "it", "nl", "pl", "zh"] {
             let mut t = crate::slots::tests::app();
             t.app.tx = tx(l);
             let mut w = PanelWin::new(None, None, "mill");

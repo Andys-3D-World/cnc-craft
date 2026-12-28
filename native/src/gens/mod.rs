@@ -127,6 +127,13 @@ use serde_json::{json, Value};
 
 pub type XY = [f64; 2];
 
+/// Trennzeichen in Listen (Namen, Wörter, Schilder); „，“ und „、“ schreibt die chinesische Tastatur
+pub const COMMA: [char; 3] = [',', '，', '、'];
+/// … auch Strichpunkte
+pub const COMMAS: [char; 5] = [',', ';', '，', '、', '；'];
+/// … und neue Zeilen
+pub const COMMAS_LINES: [char; 6] = [',', ';', '\n', '，', '、', '；'];
+
 /// eine Linie in mm (Y nach oben) mit Bahn-Art (`millingMode` der App: outside, inside, on-line, pocket …)
 #[derive(Clone, Debug, PartialEq)]
 pub struct Line {

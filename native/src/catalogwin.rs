@@ -292,7 +292,7 @@ mod tests {
         for k in ["tl.grpTip", "tl.grpAllTip", "tl.g.mats", "tl.g.matsTip", "tl.mats.none", "tl.set.allSkip", "tl.set.foldTip", "tl.mats.hidden", "tl.mats.hiddenTip", "tl.mats.suggest", "tl.mats.suggestTip", "tl.mats.done", "tl.mats.wrong", "jc.load.mat"] {
             keys.push(k.into());
         }
-        for lang in ["de", "en", "fr", "es", "it", "nl", "pl"] {
+        for lang in ["de", "en", "fr", "es", "it", "nl", "pl", "zh"] {
             let tx = Texts::new(lang);
             for k in &keys {
                 assert!(tx.has(k), "{lang} {k}");

@@ -89,7 +89,7 @@ pub fn msg(tx: &Texts, m: &Value) -> String {
 #[cfg(test)]
 pub fn missing(keys: &[String]) -> Vec<String> {
     let mut out = Vec::new();
-    for l in ["de", "en", "fr", "es", "it", "nl", "pl"] {
+    for l in ["de", "en", "fr", "es", "it", "nl", "pl", "zh"] {
         let tx = Texts::new(l);
         for k in keys {
             if !tx.has(k) {

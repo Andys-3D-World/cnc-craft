@@ -202,7 +202,7 @@ mod tests {
     #[test]
     fn every_example_fits_and_gives_clean_gcode() {
         let mut bad: Vec<String> = vec![];
-        for lang in ["de", "en", "fr", "es", "it", "nl", "pl"] {
+        for lang in ["de", "en", "fr", "es", "it", "nl", "pl", "zh"] {
             let (tx, st, list) = all(lang, &[]);
             for (e, p) in &list {
                 let what = format!("{lang} {}", e.id);

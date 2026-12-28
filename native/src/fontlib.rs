@@ -260,12 +260,39 @@ pub fn resolve(family: &str, bold: bool, italic: bool, wait: bool) -> Result<Got
     Ok(Got { src: Src::Bytes(bundled_file(fb, bold)?), missing: true })
 }
 
+/// Schrift für chinesische Zeichen, unter public/fonts/ (auch für die Oberfläche, uifont.rs)
+pub const CJK_FILE: &str = "notosanssc/NotoSansSC-Variable.ttf";
+
+/// chinesisches Zeichen (auch 、。， und die breiten Buchstaben)
+pub fn is_cjk(c: char) -> bool {
+    matches!(c as u32, 0x2E80..=0x9FFF | 0xF900..=0xFAFF | 0xFF00..=0xFFEF | 0x20000..=0x3FFFF)
+}
+
+/// Schrift für diesen Text: wie `resolve`. Hat er chinesische Zeichen, die sie nicht kennt, schreibt Noto Sans SC den ganzen
+/// Text – die mitgelieferten Schriften kennen keine, und die Zeichen würden einfach fehlen
+pub fn resolve_text(text: &str, family: &str, bold: bool, italic: bool, wait: bool) -> Result<Got, Fail> {
+    let got = resolve(family, bold, italic, wait)?;
+    let need: Vec<char> = text.chars().filter(|&c| is_cjk(c)).collect();
+    if need.is_empty() {
+        return Ok(got);
+    }
+    if let Src::Bytes(b) = &got.src {
+        if ttf_parser::Face::parse(b, 0).is_ok_and(|f| need.iter().all(|&c| f.glyph_index(c).is_some())) {
+            return Ok(got);
+        }
+    }
+    match root().map(|r| read_font(&r.join(CJK_FILE))) {
+        Some(Ok(b)) => Ok(Got { src: Src::Bytes(b), missing: got.missing }),
+        _ => Ok(got),
+    }
+}
+
 /// Text mit seiner Schrift in Linien; zweiter Wert = Ersatzschrift genommen
 pub fn trace(p: &TextParams, wait: bool) -> Result<(Traced, bool), Fail> {
     if p.text.trim().is_empty() {
         return Ok((Traced::default(), false));
     }
-    let got = resolve(&p.font, p.bold, p.italic, wait)?;
+    let got = resolve_text(&p.text, &p.font, p.bold, p.italic, wait)?;
     let t = match &got.src {
         Src::SingleLine => textshape::trace(FontSrc::SingleLine, p),
         Src::Bytes(b) => textshape::trace(FontSrc::Bytes(b), p),
@@ -305,6 +332,26 @@ mod tests {
             assert!(r.join(&b.file).parent().unwrap().read_dir().unwrap().flatten().any(|e| e.file_name().to_string_lossy().ends_with(".txt")), "Lizenz bei {}", b.family);
         }
         assert!(find_root(&[PathBuf::from("/")]).is_none());
+    }
+
+    #[test]
+    fn chinese_characters_come_from_the_chinese_font() {
+        let p = |text: &str, font: &str, bold: bool| TextParams { text: text.into(), font: font.into(), bold, height_mm: 20.0, ..TextParams::default() };
+        let area = |t: &Traced| t.loops.iter().map(|l| (0..l.len()).map(|i| { let (a, b) = (l[i], l[(i + 1) % l.len()]); a[0] * b[1] - b[0] * a[1] }).sum::<f64>() / 2.0).sum::<f64>().abs();
+        for font in ["Open Sans", "Pacifico", SINGLE_LINE_FONT] {
+            let t = trace(&p("圣诞快乐", font, false), true).ok().unwrap().0;
+            assert!(t.loops.len() > 10 && t.width > 70.0 && t.closed.iter().all(|c| *c), "{font}: {} {}", t.loops.len(), t.width);
+        }
+        // normale Strichstärke, nicht die haardünne der Datei; fett ist dicker
+        let (thin, bold) = (trace(&p("中", "Open Sans", false), true).ok().unwrap().0, trace(&p("中", "Open Sans", true), true).ok().unwrap().0);
+        assert!(area(&thin) > 90.0 && area(&bold) > area(&thin) * 1.3, "{} {}", area(&thin), area(&bold));
+        // alles andere bleibt bei seiner Schrift
+        for font in ["Open Sans", "Pacifico", SINGLE_LINE_FONT] {
+            for text in ["Größe 12 ½ →", "Łódź 😀"] {
+                let (a, b) = (resolve_text(text, font, false, false, true).ok().unwrap(), resolve(font, false, false, true).ok().unwrap());
+                assert!(match (&a.src, &b.src) { (Src::Bytes(x), Src::Bytes(y)) => Arc::ptr_eq(x, y), (Src::SingleLine, Src::SingleLine) => true, _ => false }, "{font} {text}");
+            }
+        }
     }
 
     #[test]

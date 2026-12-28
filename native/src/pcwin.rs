@@ -311,7 +311,7 @@ mod tests {
         assert_eq!((out.len(), msgs.len()), (3, 1));
         p.set_read(1, [1.23456, -2.0, 0.0]);
         assert_eq!(p.f[2..], ["1.235".to_string(), "-2.000".to_string()]);
-        for l in ["de", "en", "fr", "es", "it", "nl", "pl"] {
+        for l in ["de", "en", "fr", "es", "it", "nl", "pl", "zh"] {
             let t = Texts::new(l);
             for k in ["plate.title", "plate.empty", "plate.steps", "plate.safety", "plate.p1", "plate.p2", "plate.waiting", "plate.info", "plate.angle", "plate.done", "plate.out", "pc.title", "pc.laserOnly", "pc.select", "pc.steps", "pc.lowPower", "pc.mark", "pc.inDrawing", "pc.read", "pc.deleteMarks", "pc.run", "pc.waiting", "pc.info", "pc.tooClose", "pc.lengthOff", "pc.notIdle", "pc.done", "conn.connectFirst"] {
                 assert!(t.has(k), "{l}: {k}");

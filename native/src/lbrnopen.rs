@@ -535,7 +535,7 @@ mod tests {
     /// die Beispieldateien gehen durch bis zum G-Code, ohne Fund in der Prüfung
     #[test]
     fn own_files_give_clean_gcode_in_every_language() {
-        for lang in ["de", "en", "fr", "es", "it", "nl", "pl"] {
+        for lang in ["de", "en", "fr", "es", "it", "nl", "pl", "zh"] {
             let tx = Texts::new(lang);
             let st = crate::settings::Settings::from_map(Default::default());
             for e in EXTS {

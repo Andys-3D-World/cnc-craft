@@ -461,7 +461,7 @@ pub fn single_line_glyphs(text: &Value) -> TpGlyphs {
 /// Text → Buchstaben (trace_for_path der App). `wait` = auf die Liste der Systemschriften warten
 pub fn tp_glyphs(text: &Value, wait: bool) -> Result<TpGlyphs, Fail> {
     let p = TextParams::from_json(text);
-    let got = fontlib::resolve(&p.font, p.bold, p.italic, wait)?;
+    let got = fontlib::resolve_text(&p.text, &p.font, p.bold, p.italic, wait)?;
     match &got.src {
         Src::SingleLine => Ok(single_line_glyphs(text)),
         Src::Bytes(b) => {
