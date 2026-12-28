@@ -1,17 +1,19 @@
 //! LICHTERHÄUSER UND MODELLHÄUSER: zwei Giebelplatten, dazwischen Boden, Seiten und zwei Dachbretter, alles mit Zapfen.
 //! * „house", „timber" (Fachwerk graviert) und „stable" (vorn offen): das Dach sitzt auf den Giebeln und steht über.
-//! * „town" (Treppengiebel) und „church" (Turm in der Front): die Front ist höher als das Dach, die Bretter stecken mit Zapfen
-//!   in schrägen Schlitzen der beiden Platten.
+//! * „cabin" (Blockhaus) und „barn" (Scheune) sind Häuser mit geritzten Balken oder Brettern.
+//! * „town" (Treppengiebel), „church" (Turm in der Front) und „mill" (Bockwindmühle): die Front ist höher als das Dach, die Bretter
+//!   stecken mit Zapfen in schrägen Schlitzen der beiden Platten. Die Flügel der Mühle drehen sich auf einem Rundholz.
+//! * „castle": ein Turm mit Zinnen, statt des Dachs liegt oben eine Plattform.
 //! Am First stoßen die Bretter mit geraden Kanten aneinander: das linke ist um die Dicke länger. Das geht ab 45 Grad Neigung.
 //!
 //! Lage: Breite = x, Tiefe = y (vorn 0), Höhe = z, Platten in mm.
-use crate::flatkit::{area_of, circle, cut, rect, ribbon, slot, span, union, XY};
+use crate::flatkit::{area_of, circle, cut, rect, ribbon, slot, soften, span, turned, union, XY};
 use crate::kit::{mortises, plate, tabs, tenons, with_tenons, Piece, Place, V3};
 use crate::nameconnect::ScoreLine;
 use crate::polyclip::{run, Multi, Op};
 use std::f64::consts::PI;
 
-pub const KINDS: [&str; 5] = ["house", "timber", "town", "church", "stable"];
+pub const KINDS: [&str; 9] = ["house", "cabin", "timber", "town", "church", "mill", "barn", "stable", "castle"];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Opts {
@@ -37,6 +39,8 @@ pub struct Opts {
     pub light: f64,
     /// Loch für ein Kabel hinten
     pub cable: bool,
+    /// Rundholz für die Flügel der Mühle
+    pub rod: f64,
     /// Platz für einen Schriftzug über den Fenstern
     pub sign: bool,
     pub eave: f64,
@@ -58,6 +62,8 @@ pub struct House {
     /// Fenster fehlen, weil der Fräser nicht hineinpasst; Sprossen fehlen, weil die Scheiben zu klein würden
     pub lost: bool,
     pub no_bars: bool,
+    /// Rundholz der Mühle: vorderes Ende und Länge nach hinten
+    pub rods: Vec<(V3, f64)>,
 }
 
 /// alles, was sich Front, Rückseite und Seiten teilen
@@ -89,7 +95,7 @@ impl Plan {
         let z0 = inset + o.t;
         let lip = (0.7 * o.t).max(2.0);
         let (xl, xr) = (inset + o.t + lip, o.w - inset - o.t - lip);
-        let floors = if o.kind == "church" || o.kind == "stable" { 1 } else { o.floors.max(1) };
+        let floors = if matches!(o.kind.as_str(), "church" | "stable" | "mill" | "barn") { 1 } else { o.floors.max(1) };
         let fh = (o.h - z0) / floors as f64;
         let cw = (xr - xl) / o.cols.max(1) as f64;
         if cw < 5.0 || fh < 9.0 || o.d < 6.0 * o.t || !(44.9..=66.0).contains(&o.pitch) {
@@ -97,7 +103,7 @@ impl Plan {
         }
         let ww = (0.52 * cw).min(0.7 * fh);
         let band = if o.sign { (0.12 * o.w).clamp(5.0, 26.0) } else { 0.0 };
-        Ok(Plan { mid: o.w / 2.0, tan: a.tan(), sin: a.sin(), cos: a.cos(), inset, z0, lip, xl, xr, fh, win: [ww, (1.35 * ww).min(0.55 * fh)], band, web: (0.9 * o.t).max(2.5), tall: o.kind == "town" || o.kind == "church" })
+        Ok(Plan { mid: o.w / 2.0, tan: a.tan(), sin: a.sin(), cos: a.cos(), inset, z0, lip, xl, xr, fh, win: [ww, (1.35 * ww).min(0.55 * fh)], band, web: (0.9 * o.t).max(2.5), tall: matches!(o.kind.as_str(), "town" | "church" | "mill") })
     }
     /// Höhe des Giebels und Länge der Schräge
     fn rise(&self) -> f64 {
@@ -221,7 +227,7 @@ fn outline(o: &Opts, p: &Plan, front: bool) -> Result<Multi, String> {
             ];
             mirror(r)
         }
-        ("church", false) => mirror(vec![[w, 0.0], [w, h + off], [mid, h + p.rise() + off]]),
+        ("church", false) | ("mill", _) => mirror(vec![[w, 0.0], [w, h + off], [mid, h + p.rise() + off]]),
         _ => mirror(vec![[w, 0.0], [w, h], [mid, h + p.rise()]]),
     })
 }
@@ -233,6 +239,32 @@ fn tower(o: &Opts) -> f64 {
 fn bells(o: &Opts, p: &Plan) -> [f64; 4] {
     let (tw, z) = (tower(o), o.h + p.rise() + (o.t + p.web) / p.cos + 0.5 * p.web);
     [p.mid - 0.24 * tw, z, p.mid + 0.24 * tw, z + 0.72 * tw]
+}
+
+/// Höhe der Flügelachse einer Mühle
+fn hub(o: &Opts, p: &Plan) -> f64 {
+    o.h + p.band + (0.24 * p.rise()).max(o.rod / 2.0 + p.lip + 1.0)
+}
+/// Flügel der Mühle um den Ursprung: vier Arme, an jedem auf einer Seite ein Gitter
+fn sails(o: &Opts, r: f64) -> Result<Multi, String> {
+    let spar = (0.05 * r).max(1.4 * o.t).max(3.0);
+    let web = (0.45 * spar).max(0.6 * o.t).max(2.0);
+    let (from, wide) = (0.3 * r, 0.24 * r);
+    let (mut wood, mut cuts) = (vec![], vec![area_of(circle([0.0, 0.0], o.rod / 2.0))]);
+    let n = 4;
+    let cell = [(r - from - web) / n as f64 - web, wide - web];
+    for k in 0..4 {
+        let put = |a: XY, b: XY| turned(vec![[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]], PI / 2.0 * k as f64, [0.0, 0.0]);
+        wood.push(area_of(put([0.0, -spar / 2.0], [r, spar / 2.0])));
+        wood.push(area_of(put([from, 0.0], [r, spar / 2.0 + wide])));
+        if cell[0].min(cell[1]) >= (1.05 * o.tool).max(2.0) {
+            for i in 0..n {
+                let x = from + web + i as f64 * (cell[0] + web);
+                cuts.push(area_of(soften(&put([x, spar / 2.0], [x + cell[0], spar / 2.0 + cell[1]]), o.tool / 2.0, 0.0)));
+            }
+        }
+    }
+    plate(union(area_of(circle([0.0, 0.0], (o.rod / 2.0 + (1.2 * o.t).max(3.5)).max(0.9 * spar))), &wood)?, &cuts)
 }
 
 /// Öffnungen in Front oder Rückseite
@@ -261,6 +293,37 @@ fn openings(o: &Opts, p: &Plan, front: bool) -> Result<Holes, String> {
             if r > 4.0 {
                 f.cuts.push(area_of(crate::motifs::put(&star, [mid, o.h + r], 2.0 * r, 0.0)));
             }
+        }
+    } else if kind == "barn" {
+        // im Giebel vorn die Luke fürs Heu, hinten ein rundes Fenster
+        let (z, e) = (o.h + p.band + 1.5 * lip, 1.6 * o.t);
+        if front {
+            let a = (2.0 * p.half(z - o.h, e) / (1.0 + 2.0 / p.tan)).min(0.24 * o.w);
+            if a >= (1.05 * o.tool).max(4.0) {
+                f.cuts.push(rect(mid - a / 2.0, z, mid + a / 2.0, z + a));
+            }
+        } else if o.back {
+            let r = (((p.rise() - (z - o.h)) * p.cos - e) / (1.0 + p.cos)).min(0.13 * o.w);
+            if r > 2.5 {
+                f.add(o, [mid - r, z, mid + r, z + 2.0 * r], 2)?;
+            }
+        }
+    } else if kind == "mill" {
+        if front {
+            if o.door {
+                let dw = (0.26 * o.w).min(0.42 * p.fh);
+                f.door = (1.8 * dw).min(0.7 * p.fh);
+                f.cuts.push(window([mid - dw / 2.0, p.z0 + sill, mid + dw / 2.0, p.z0 + sill + f.door], 1, 0.0)?);
+            }
+            // das Rundholz dreht sich in der Front
+            let z = hub(o, p);
+            if p.half(z - o.h, 1.5 * o.t + o.rod / 2.0) < 0.5 {
+                return small();
+            }
+            f.cuts.push(area_of(circle([mid, z], ((o.rod + 0.8) / 2.0).max(o.tool / 2.0))));
+        } else if o.back {
+            let ww = (0.24 * o.w).min(0.4 * p.fh);
+            f.add(o, [mid - ww / 2.0, p.z0 + 0.42 * p.fh, mid + ww / 2.0, p.z0 + 0.42 * p.fh + 1.3 * ww], 0)?;
         }
     } else if kind == "church" {
         if front {
@@ -425,7 +488,65 @@ fn shingles(b: [f64; 4], keep: &[[f64; 4]]) -> Vec<ScoreLine> {
     }
     out
 }
-/// senkrechte Bretter für den Stall
+/// waagerechte Balken eines Blockhauses: `half` = halbe Breite des Holzes in dieser Höhe um `mid`
+fn logs(mid: f64, z: XY, half: &dyn Fn(f64) -> f64, holes: &[Multi]) -> Vec<ScoreLine> {
+    let n = ((z[1] - z[0]) / ((z[1] - z[0]) / 14.0).clamp(4.5, 14.0)).round().max(2.0);
+    let boxes: Vec<[f64; 4]> = holes.iter().map(span).collect();
+    let free = |q: XY| boxes.iter().all(|k| q[0] < k[0] - 0.8 || q[0] > k[2] + 0.8 || q[1] < k[1] - 0.8 || q[1] > k[3] + 0.8);
+    (1..n as usize)
+        .flat_map(|i| {
+            let v = z[0] + (z[1] - z[0]) * i as f64 / n;
+            let r = half(v);
+            if r < 2.0 {
+                return vec![];
+            }
+            let m = (2.0 * r / 0.5).ceil();
+            broken(&(0..=m as usize).map(|k| [mid - r + 2.0 * r * k as f64 / m, v]).collect::<Vec<_>>(), &free)
+        })
+        .collect()
+}
+/// Mauersteine: Reihen mit versetzten Fugen
+fn stones(b: [f64; 4], keep: &[[f64; 4]]) -> Vec<ScoreLine> {
+    let (w, h) = (b[2] - b[0], b[3] - b[1]);
+    let rows = (h / (h / 16.0).clamp(5.0, 16.0)).round().max(2.0);
+    let step = h / rows;
+    let n = (w / (2.1 * step)).round().max(2.0);
+    let free = |q: XY| keep.iter().all(|k| q[0] < k[0] - 0.8 || q[0] > k[2] + 0.8 || q[1] < k[1] - 0.8 || q[1] > k[3] + 0.8);
+    let line = |a: XY, b: XY| {
+        let m = ((b[0] - a[0]).hypot(b[1] - a[1]) / 0.5).ceil().max(1.0);
+        broken(&(0..=m as usize).map(|k| k as f64 / m).map(|k| [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k]).collect::<Vec<_>>(), &free)
+    };
+    let mut out = vec![];
+    for j in 0..rows as usize {
+        let z = b[1] + j as f64 * step;
+        if j > 0 {
+            out.extend(line([b[0], z], [b[2], z]));
+        }
+        for i in 0..n as usize {
+            let x = b[0] + (i as f64 + if j % 2 == 0 { 1.0 } else { 0.5 }) * w / n;
+            if x < b[2] - 1.0 {
+                out.extend(line([x, z + 0.4], [x, z + step - 0.4]));
+            }
+        }
+    }
+    out
+}
+/// Tor der Scheune: Feld und Balken (Rahmen, Mitte und in jedem Flügel ein Kreuz)
+fn barn_door(o: &Opts, p: &Plan) -> ([f64; 4], Vec<Multi>) {
+    let b = (0.5 * beam_width(o)).max(2.0);
+    let (dw, dh) = (0.5 * o.w, (0.76 * p.fh).min(0.5 * o.w));
+    let (x0, x1, z0, z1) = (p.mid - dw / 2.0, p.mid + dw / 2.0, p.z0 + 0.3 * p.lip + b / 2.0, p.z0 + 0.3 * p.lip + dh);
+    let mut l = vec![ribbon(&[[x0, z0], [x1, z0]], b), ribbon(&[[x0, z1], [x1, z1]], b)];
+    for x in [x0, p.mid, x1] {
+        l.push(ribbon(&[[x, z0], [x, z1]], b));
+    }
+    for (a, c) in [(x0, p.mid), (p.mid, x1)] {
+        l.push(ribbon(&[[a, z0], [c, z1]], 0.8 * b));
+        l.push(ribbon(&[[a, z1], [c, z0]], 0.8 * b));
+    }
+    ([x0 - b / 2.0, z0 - b / 2.0, x1 + b / 2.0, z1 + b / 2.0], l)
+}
+/// senkrechte Bretter für Stall, Scheune und Mühle
 fn boards(x: XY, z0: f64, top: &dyn Fn(f64) -> f64, holes: &[Multi]) -> Vec<ScoreLine> {
     let n = ((x[1] - x[0]) / 9.0).round().max(2.0);
     let boxes: Vec<[f64; 4]> = holes.iter().map(span).collect();
@@ -441,6 +562,9 @@ fn boards(x: XY, z0: f64, top: &dyn Fn(f64) -> f64, holes: &[Multi]) -> Vec<Scor
 }
 
 pub fn house(o: &Opts) -> Result<House, String> {
+    if o.kind == "castle" {
+        return castle(o);
+    }
     let p = Plan::new(o)?;
     let (w, d, h, t) = (o.w, o.d, o.h, o.t);
     let (rise, slope) = (p.rise(), p.slope());
@@ -512,6 +636,27 @@ pub fn house(o: &Opts) -> Result<House, String> {
         if o.kind == "stable" && !front {
             q.lines = boards([p.xl, p.xr], p.z0 + 1.0, &|x| h + (p.mid - (x - p.mid).abs()) * p.tan - 2.0 * t, &f.cuts);
         }
+        let mut keep = f.cuts.clone();
+        if front && o.sign {
+            keep.push(rect(text[0], text[1], text[2], text[3]));
+        }
+        let under = |x: f64| h + (p.mid - (x - p.mid).abs()) * p.tan - 2.0 * t;
+        match o.kind.as_str() {
+            "barn" => {
+                if front {
+                    let (door, beams) = barn_door(o, &p);
+                    q.marks = on_wood(beams, &outline(o, &p, true)?, &slots)?;
+                    keep.push(rect(door[0], door[1], door[2], door[3]));
+                }
+                q.lines = boards([p.xl, p.xr], p.z0 + 1.0, &under, &keep);
+            }
+            "mill" => q.lines = boards([p.xl, p.xr], p.z0 + 1.0, &under, &keep),
+            "cabin" => {
+                keep.extend(slots.iter().cloned());
+                q.lines = logs(p.mid, [0.0, h + rise], &|z| if z < h { p.mid - 1.0 } else { p.half(z - h, 1.2 * t) }, &keep);
+            }
+            _ => {}
+        }
         if front {
             out.door = f.door;
             let s = span(&q.area);
@@ -526,10 +671,14 @@ pub fn house(o: &Opts) -> Result<House, String> {
     // --- Seiten: links gespiegelt, damit die Gravur außen liegt
     let mut side = Holes::default();
     if o.side > 0 && o.kind != "stable" {
-        let floors = if o.kind == "church" { 1 } else { o.floors.max(1) };
+        let floors = if matches!(o.kind.as_str(), "church" | "barn" | "mill") { 1 } else { o.floors.max(1) };
         let (x, church) = ([p.lip, d - p.lip], o.kind == "church");
         let cw = (x[1] - x[0]) / o.side as f64;
-        let win = if church { [(0.45 * cw).min(0.3 * p.fh), 0.58 * p.fh] } else { [p.win[0].min(0.52 * cw), p.win[1]] };
+        let win = match o.kind.as_str() {
+            "church" => [(0.45 * cw).min(0.3 * p.fh), 0.58 * p.fh],
+            "barn" | "mill" => [(0.4 * cw).min(0.32 * p.fh), 0.3 * p.fh],
+            _ => [p.win[0].min(0.52 * cw), p.win[1]],
+        };
         grid(o, &mut side, x, 0.0, p.fh, [o.side as f64, floors as f64], win, &|_, _| false, u8::from(church))?;
     }
     let mut tn = tenons([0.0, wall], [0.0, 0.0], &wt, t);
@@ -543,8 +692,10 @@ pub fn house(o: &Opts) -> Result<House, String> {
         let keep: Vec<Multi> = side.cuts.iter().map(|m| { let s = span(m); rect(s[0], s[1], s[2], s[3]) }).collect();
         q.marks = on_wood(frame(b, [0.6, d - 0.6], 0.0, p.fh, o.floors.max(1), o.side.max(2), o.side > 0), &rect(0.0, 0.0, d, wall), &keep)?;
     }
-    if o.kind == "stable" {
-        q.lines = boards([0.0, d], 1.0, &|_| wall - 1.0, &[]);
+    match o.kind.as_str() {
+        "stable" | "barn" | "mill" => q.lines = boards([0.0, d], 1.0, &|_| wall - 1.0, &side.cuts),
+        "cabin" => q.lines = logs(d / 2.0, [0.0, wall], &|_| d / 2.0 - 1.0, &side.cuts),
+        _ => {}
     }
     (out.windows, out.lost, out.no_bars) = (out.windows + 2 * side.n, out.lost || side.lost, out.no_bars || side.no_bars);
     out.pieces.push(q);
@@ -569,7 +720,7 @@ pub fn house(o: &Opts) -> Result<House, String> {
     let (cw, xb) = ((0.13 * w).max(3.2 * t), (0.36 * len).max(eave + 2.5 * t + n as f64 * t / 2.0));
     let s0 = 0.22 * slope;
     let ct = [0.25 * cw / p.cos, 0.75 * cw / p.cos];
-    let chimney = o.chimney && o.kind != "stable" && o.kind != "church" && s0 + cw / p.cos + t < slope && xb + n as f64 * t < len - eave - 2.0 * t;
+    let chimney = o.chimney && matches!(o.kind.as_str(), "house" | "cabin" | "timber" | "town") && s0 + cw / p.cos + t < slope && xb + n as f64 * t < len - eave - 2.0 * t;
     let line = o.tiles;
     for right in [true, false] {
         let extra = if right { 0.0 } else { t };
@@ -611,14 +762,150 @@ pub fn house(o: &Opts) -> Result<House, String> {
         out.pieces.push(Piece::new("vilChimney", c, (0..n).map(|i| Place::front([0.0, y - i as f64 * t, 0.0])).collect()));
         out.size[2] = out.size[2].max(top);
     }
+    if o.kind == "mill" {
+        // Flügel vor der Front, davor und dahinter je eine Scheibe auf dem Rundholz
+        let z = hub(o, &p);
+        let r = z - (0.05 * w).max(2.0);
+        let ring = plate(area_of(circle([0.0, 0.0], o.rod / 2.0 + (1.2 * t).max(3.0))), &[area_of(circle([0.0, 0.0], o.rod / 2.0))])?;
+        out.pieces.push(Piece::new("vilWasher", ring, vec![Place::front([p.mid, 0.0, z]), Place::front([p.mid, 2.0 * t, z])]));
+        let (s, c) = (PI / 7.0).sin_cos();
+        out.pieces.push(Piece::new("vilSails", sails(o, r)?, vec![Place { o: [p.mid, -t, z], u: [c, 0.0, s], v: [-s, 0.0, c] }]));
+        out.rods.push(([p.mid, -2.0 * t - 1.0, z], 4.0 * t + 2.0));
+        out.size[2] = out.size[2].max(z + r);
+    }
     out.size[0] = w + 2.0 * (eave * p.cos + t * p.sin);
     out.size[1] = len.max(d + 2.0 * t);
     out.size[2] = out.size[2].max(ridge[1] + t / p.cos);
     Ok(out)
 }
 
+/// ein Turm mit Zinnen: vier Wände, unten der Boden, oben eine Plattform hinter den Zinnen
+fn castle(o: &Opts) -> Result<House, String> {
+    let o = &Opts { bars: false, ..o.clone() };
+    let (w, d, h, t, tool) = (o.w, o.d, o.h, o.t, o.tool);
+    let inset = 1.2 * t;
+    let (z0, lip) = (inset + t, (0.7 * t).max(2.0));
+    let (xl, xr) = (inset + t + lip, w - inset - t - lip);
+    // Zinnen: außen steht immer eine, sie ist breiter als die Ecke mit dem Schlitz der Seitenwand
+    let least = (0.1 * w).max(inset + t + 1.5 * lip).max(1.05 * tool);
+    let odd = |l: f64| ((((l / least) as usize).max(1) - 1) / 2 * 2 + 1).max(1);
+    let up = (0.1 * w).max(1.6 * t).max(4.0);
+    // Oberkante der Plattform liegt etwas unter den Lücken
+    let deck = h - t - (0.8 * t).max(2.5);
+    let band = if o.sign { (0.12 * w).clamp(5.0, 26.0) } else { 0.0 };
+    let floors = o.floors.max(1);
+    let (fh, cols) = ((deck - lip - band - z0) / floors as f64, o.cols.max(1));
+    let cw = (xr - xl) / cols as f64;
+    if odd(w) < 3 || odd(d) < 3 || cw < 5.0 || fh < 10.0 {
+        return small();
+    }
+    // von rechts nach links über die Zinnen
+    let crown = |l: f64, z: f64| -> Vec<XY> {
+        let n = odd(l);
+        (0..n).flat_map(|i| [l * (n - i) as f64 / n as f64, l * (n - i - 1) as f64 / n as f64].map(|x| [x, if i % 2 == 0 { z + up } else { z }])).collect()
+    };
+    let along = |l: f64| tabs(l, 45.0, t);
+    let (fl, dl, wall) = (w - 2.0 * inset, w - 2.0 * (inset + t) - 0.4, h - z0);
+    let (ft, dt, wt) = (along(fl), along(dl), along(wall));
+    let mut slots = mortises([inset, inset + t / 2.0], false, &ft, t, o.play, tool);
+    slots.extend(mortises([inset + t + 0.2, deck + t / 2.0], false, &dt, t, o.play, tool));
+    for x in [inset, w - inset - t] {
+        slots.extend(mortises([x + t / 2.0, z0], true, &wt, t, o.play, tool));
+    }
+    // schmale Fenster wie Schießscharten
+    let slit = |cw: f64| [(0.2 * cw).max(2.4).max(1.1 * tool), 0.5 * fh];
+    let mut out = House { size: [w, d + 2.0 * t, h + up], ..Default::default() };
+    let boxes = |m: &[Multi]| m.iter().map(span).collect::<Vec<_>>();
+    let text = [xl, deck - lip - 0.92 * band, xr, deck - lip];
+    for front in [true, false] {
+        let mut f = Holes::default();
+        let dc = cols / 2;
+        if front || o.back {
+            grid(o, &mut f, [xl, xr], z0, fh, [cols as f64, floors as f64], slit(cw), &|i, k| k == 0 && (!front || o.door && (i == dc || cols % 2 == 0 && i + 1 == dc)), 1)?;
+        }
+        if front && o.door {
+            let dw = (0.3 * w).min(0.6 * fh / 0.75);
+            f.door = (1.3 * dw).min(0.75 * fh);
+            let sill = (0.5 * lip).max(1.7) + 0.15 * tool;
+            f.cuts.push(window([w / 2.0 - dw / 2.0, z0 + sill, w / 2.0 + dw / 2.0, z0 + sill + f.door], 1, 0.0)?);
+        }
+        if !front && o.cable {
+            let r = 4.0f64.max(tool / 2.0 + 0.1);
+            if fh > 4.0 * r {
+                f.cuts.push(area_of(circle([w / 2.0, z0 + lip + r], r)));
+            }
+        }
+        let mut ring = vec![[0.0, 0.0], [w, 0.0]];
+        ring.extend(crown(w, h));
+        ring.dedup_by(|a, b| (a[0] - b[0]).hypot(a[1] - b[1]) < 1e-9);
+        let mut holes = slots.clone();
+        holes.extend(f.cuts.iter().cloned());
+        let area = plate(area_of(ring), &holes)?;
+        if area.len() != 1 {
+            return small();
+        }
+        let at = if front { Place::front([0.0, t, 0.0]) } else { Place { o: [w, t + d, 0.0], u: [-1.0, 0.0, 0.0], v: [0.0, 0.0, 1.0] } };
+        let mut q = Piece::new(if front { "vilFront" } else { "vilBack" }, area, vec![at]);
+        if o.tiles {
+            let mut keep = boxes(&holes);
+            if front && o.sign {
+                keep.push(text);
+            }
+            q.lines = stones([1.0, 0.0, w - 1.0, h - 1.0], &keep);
+        }
+        if front {
+            out.door = f.door;
+        }
+        (out.windows, out.lost) = (out.windows + f.n, out.lost || f.lost);
+        out.pieces.push(q);
+    }
+    if o.sign && text[2] - text[0] > 12.0 {
+        out.text = Some((0, text));
+    }
+    let mut side = Holes::default();
+    if o.side > 0 {
+        let cw = (d - 2.0 * lip) / o.side as f64;
+        grid(o, &mut side, [lip, d - lip], 0.0, fh, [o.side as f64, floors as f64], slit(cw), &|_, _| false, 1)?;
+    }
+    let mut ring = vec![[0.0, 0.0], [d, 0.0]];
+    ring.extend(crown(d, wall));
+    ring.dedup_by(|a, b| (a[0] - b[0]).hypot(a[1] - b[1]) < 1e-9);
+    let mut tn = tenons([0.0, wall], [0.0, 0.0], &wt, t);
+    tn.extend(tenons([d, 0.0], [d, wall], &wt, t));
+    let area = plate(with_tenons(area_of(ring), &tn, tool)?, &side.cuts)?;
+    if area.len() != 1 {
+        return small();
+    }
+    let mut q = Piece::new("vilSide", area, vec![Place::side([w - inset - t, t, z0]), Place { o: [inset + t, t + d, z0], u: [0.0, -1.0, 0.0], v: [0.0, 0.0, 1.0] }]);
+    if o.tiles {
+        q.lines = stones([1.0, 0.0, d - 1.0, wall - 1.0], &boxes(&side.cuts));
+    }
+    (out.windows, out.lost) = (out.windows + 2 * side.n, out.lost || side.lost);
+    out.pieces.push(q);
+    let slab = |l: f64, at: &[XY]| -> Result<Multi, String> {
+        let mut tn = tenons([0.0, 0.0], [l, 0.0], at, t);
+        tn.extend(tenons([l, d], [0.0, d], &at.iter().map(|q| [l - q[1], l - q[0]]).collect::<Vec<_>>(), t));
+        with_tenons(rect(0.0, 0.0, l, d), &tn, tool)
+    };
+    out.light = o.light.min(fl - 2.0 * t - 2.0 * lip).min(d - 2.0 * lip);
+    if out.light < 10.0_f64.max(tool * 1.1) {
+        out.light = 0.0;
+    }
+    let mut floor = slab(fl, &ft)?;
+    if out.light > 0.0 {
+        floor = cut(floor, &[area_of(circle([fl / 2.0, d / 2.0], out.light / 2.0))])?;
+    }
+    out.pieces.push(Piece::new("vilFloor", floor, vec![Place::flat([inset, t, inset])]));
+    out.pieces.push(Piece::new("vilDeck", slab(dl, &dt)?, vec![Place::flat([inset + t + 0.2, t, deck])]));
+    Ok(out)
+}
+
 pub fn preset(kind: &str) -> Opts {
     let (w, d, h, pitch, floors, cols, side) = match kind {
+        "cabin" => (110.0, 90.0, 52.0, 45.0, 1, 3, 2),
+        "mill" => (72.0, 80.0, 88.0, 60.0, 1, 1, 1),
+        "barn" => (120.0, 130.0, 70.0, 48.0, 1, 1, 3),
+        "castle" => (96.0, 90.0, 130.0, 50.0, 3, 3, 3),
         "timber" => (100.0, 100.0, 78.0, 52.0, 2, 3, 3),
         "town" => (84.0, 90.0, 110.0, 55.0, 3, 3, 2),
         "church" => (90.0, 130.0, 72.0, 55.0, 1, 1, 4),
@@ -626,7 +913,7 @@ pub fn preset(kind: &str) -> Opts {
         _ => (90.0, 90.0, 70.0, 50.0, 2, 3, 3),
     };
     let stable = kind == "stable";
-    Opts { kind: kind.into(), w, d, h, pitch, floors, cols, side, bars: true, door: true, back: false, chimney: true, tiles: true, light: if stable { 0.0 } else { 42.0 }, cable: !stable, sign: false, eave: 8.0, t: 3.0, play: 0.1, tool: 0.0 }
+    Opts { kind: kind.into(), w, d, h, pitch, floors, cols, side, bars: true, door: true, back: false, chimney: true, tiles: true, light: if stable { 0.0 } else { 42.0 }, cable: !stable, rod: 5.0, sign: false, eave: 8.0, t: 3.0, play: 0.1, tool: 0.0 }
 }
 
 #[cfg(test)]
@@ -659,8 +946,9 @@ mod tests {
                     assert!((0..=30).all(|k| (0..=4).all(|j| inside(&s.pieces[i].area, b[0] + (b[2] - b[0]) * k as f64 / 30.0, b[1] + (b[3] - b[1]) * j as f64 / 4.0))), "{name}: {b:?}");
                 }
                 assert!(!s.lost, "{name}");
-                assert_eq!(s.marks(), kind == "timber", "{name}");
-                assert_eq!(s.pieces.iter().any(|q| q.name == "vilChimney"), kind != "stable" && kind != "church", "{name}");
+                assert_eq!(s.marks(), kind == "timber" || kind == "barn", "{name}");
+                assert_eq!(s.pieces.iter().any(|q| q.name == "vilChimney"), ["house", "cabin", "timber", "town"].contains(&kind), "{name}");
+                assert_eq!(s.rods.len(), usize::from(kind == "mill"), "{name}");
             }
         }
         assert!(house(&Opts { w: 20.0, ..preset("house") }).is_err());
@@ -676,7 +964,7 @@ mod tests {
     /// Kirche und Stadthaus mit steilem Dach: am First und bis zum Rand bleibt etwa die Dicke der Platte stehen
     #[test]
     fn steep_roofs_keep_wood_around_their_slots() {
-        for kind in ["church", "town"] {
+        for kind in ["church", "town", "mill"] {
             for w in (90..260).step_by(7) {
                 for (t, tool) in [(3.0, 0.0), (4.0, 1.0), (6.0, 2.0)] {
                     for pitch in [55.0, 64.0, 65.0] {

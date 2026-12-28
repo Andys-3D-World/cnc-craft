@@ -54,11 +54,16 @@ fn or(v: Option<&Value>, alt: &str) -> Value {
 }
 
 /// Formen → Export-Elemente in mm (items in exportw.rs). mode: Maschinen-Art; layers: Laser-Ebenen und die gewählte
-pub fn items(list: &[Value], mode: &str, layers: &[Value], active: Option<usize>) -> Vec<Value> {
+/// `own`: Zeichen-Ebenen (Name, Farbe) statt der Bearbeitungen als Ebenen der Datei
+pub fn items(list: &[Value], mode: &str, layers: &[Value], active: Option<usize>, own: &[crate::drawlayers::Layer]) -> Vec<Value> {
     let k = 1.0 / MM;
     let mut out = vec![];
     for s in list.iter().filter(|s| !truthy(s.get("keepOut"))) {
-        let (layer, color) = if mode == "plasma" {
+        let mine = own.iter().enumerate().find(|(_, l)| s.get(crate::drawlayers::ID).and_then(Value::as_str) == Some(l.id.as_str()));
+        let (layer, color) = if let Some((i, l)) = mine {
+            let c = l.paint(i);
+            (json!(l.name), json!(format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2])))
+        } else if mode == "plasma" {
             (json!("plasma"), json!("#ff4040"))
         } else if mode == "laser" {
             let l = layer_for(layers, active, s);
@@ -119,6 +124,18 @@ pub fn items(list: &[Value], mode: &str, layers: &[Value], active: Option<usize>
     out
 }
 
+/// Gleiche Namen bekommen eine Nummer: in der Datei sind die Ebenen nur am Namen zu unterscheiden
+fn unique_names(mut l: Vec<crate::drawlayers::Layer>) -> Vec<crate::drawlayers::Layer> {
+    for i in 1..l.len() {
+        let (name, mut n) = (l[i].name.clone(), 1);
+        while l[..i].iter().any(|o| o.name == l[i].name) {
+            n += 1;
+            l[i].name = format!("{name} {n}");
+        }
+    }
+    l
+}
+
 /// Datei-Inhalt eines Formats; None = nichts zu exportieren (exp.empty). Gibt (Text, übersprungene Bilder)
 pub fn write(raw: &[Value], format: &str) -> Option<(String, u32)> {
     let list: Vec<Item> = raw.iter().filter_map(|v| serde_json::from_value(v.clone()).ok()).collect();
@@ -153,7 +170,8 @@ impl App {
         let sel: Vec<usize> = self.ed.sel.iter().copied().collect();
         let list = shapes_for(self.project.shapes(), &lib.bed, &sel, all);
         let mode = self.project.bed_mode(self.project.active).to_string();
-        let raw = items(&list, &mode, &lib.layers, lib.layer);
+        let own = if self.jw.export_layers { unique_names(crate::drawlayers::of(&self.project)) } else { vec![] };
+        let raw = items(&list, &mode, &lib.layers, lib.layer, &own);
         write(&raw, format).map(|(data, skipped)| (data, skipped, list.len()))
     }
 
@@ -182,6 +200,8 @@ impl App {
         }
         let mut open = true;
         let mut pick: Option<(&'static str, bool)> = None;
+        let has = !crate::drawlayers::of(&self.project).is_empty();
+        let own = &mut self.jw.export_layers;
         let groups = entries(&self.tx, self.ed.sel.len());
         crate::theme::window(self.tx.t("nat.exp.title")).id(egui::Id::unique("nat-export")).open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
             for (head, list) in &groups {
@@ -195,6 +215,9 @@ impl App {
                 }
                 ui.add_space(4.0);
             }
+            if has {
+                crate::controls::check(ui, own, self.tx.t("nat.dl.exp")).on_hover_text(self.tx.t("nat.dl.expTip"));
+            }
         });
         if let Some((f, all)) = pick {
             self.jw.export = false;
@@ -202,5 +225,37 @@ impl App {
             return;
         }
         self.jw.export = open;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::drawlayers::{Layer, ID};
+
+    /// Zeichen-Ebenen gehen mit Namen und Farbe in die Datei, alles andere wie bisher
+    #[test]
+    fn drawing_layers_go_into_the_file() {
+        let shape = |id: &str, layer: Option<&str>| {
+            let mut s = json!({ "id": id, "type": "circle", "x": 20.0, "y": 20.0, "w": 10.0, "h": 10.0, "millingMode": "inside" });
+            if let Some(l) = layer {
+                s[ID] = json!(l);
+            }
+            s
+        };
+        let list = [shape("a", Some("l1")), shape("b", Some("l2")), shape("c", None), shape("d", Some("weg"))];
+        let mut own = [Layer::new("l1".into(), "Rahmen".into()), Layer::new("l2".into(), "Rahmen".into())];
+        own[1].color = "#0a0b0c".into();
+        let own = unique_names(own.to_vec());
+        let v = items(&list, "mill", &[], None, &own);
+        let names: Vec<&str> = v.iter().map(|i| i["layer"].as_str().unwrap()).collect();
+        // ohne Ebene oder mit einer Ebene, die es nicht mehr gibt: nach der Bearbeitung
+        assert_eq!(names, ["Rahmen", "Rahmen 2", "inside", "inside"]);
+        assert_eq!(v[1]["color"], "#0a0b0c");
+        // ohne Haken: genau wie vorher
+        assert!(items(&list, "mill", &[], None, &[]).iter().all(|i| i["layer"] == "inside"));
+        let text = write(&v, "svg").unwrap().0;
+        assert!(text.contains("inkscape:label=\"Rahmen 2\"") && text.contains("#0a0b0c"), "{text}");
+        assert!(write(&v, "dxf").unwrap().0.contains("RAHMEN_2"));
     }
 }

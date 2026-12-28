@@ -47,6 +47,7 @@ static PICS: &[(&str, Pic)] = &[
     // ---- Zeichnungen
     ("flow", Pic::Art(134.0, include_str!("hbart/flow.svg"), &[(64.0, 114.0, "nav.cam"), (192.0, 114.0, "hb.l.op"), (320.0, 114.0, "nav.sim"), (448.0, 114.0, "rp.origin"), (576.0, 114.0, "rp.start")])),
     ("shapes", Pic::Art(116.0, include_str!("hbart/shapes.svg"), &[(40.0, 96.0, "tip.tool.line"), (120.0, 96.0, "tip.tool.rect"), (200.0, 96.0, "tip.tool.circle"), (280.0, 96.0, "tip.tool.ellipse"), (360.0, 96.0, "tip.tool.polygon"), (440.0, 96.0, "tip.tool.star"), (520.0, 96.0, "tip.tool.slot"), (600.0, 96.0, "tip.tool.ring")])),
+    ("shapes2", Pic::Art(116.0, include_str!("hbart/shapes2.svg"), &[(64.0, 96.0, "tip.tool.free"), (192.0, 96.0, "tip.tool.rect3"), (320.0, 96.0, "tip.tool.circle3"), (448.0, 96.0, "tip.tool.spiral"), (576.0, 96.0, "tip.tool.arrow")])),
     ("snaps", Pic::Art(132.0, include_str!("hbart/snaps.svg"), &[(53.3, 112.0, "snap.point"), (160.0, 112.0, "snap.mid"), (266.7, 112.0, "snap.center"), (373.3, 112.0, "snap.int"), (480.0, 112.0, "snap.perp"), (586.7, 112.0, "snap.tan")])),
     ("bools", Pic::Art(128.0, include_str!("hbart/bools.svg"), &[(80.0, 108.0, "tip.cmd.boolUnion"), (240.0, 108.0, "tip.cmd.boolSubtract"), (400.0, 108.0, "tip.cmd.boolIntersect"), (560.0, 108.0, "tip.cmd.splitByLine")])),
     ("corners", Pic::Art(128.0, include_str!("hbart/corners.svg"), &[(80.0, 108.0, "ops.filletRound"), (240.0, 108.0, "ops.kind.chamfer"), (400.0, 108.0, "tip.cmd.dogbone"), (560.0, 108.0, "tip.cmd.offset")])),
@@ -414,6 +415,8 @@ static PICS: &[(&str, Pic)] = &[
             c("coatRack", r#"{"text":"Zuhause"}"#, Solid, "crk.kind.keys"),
             c("coatRack", r#"{"kind":"coat","text":"Garderobe"}"#, Solid, "crk.kind.coat"),
             c("coatRack", r#"{"kind":"coat","h":340,"shelf":180,"text":"Garderobe"}"#, Solid, "crk.pic.shelf"),
+            c("coatRack", r#"{"kind":"mail","text":"Post"}"#, Solid, "crk.kind.mail"),
+            c("coatRack", r#"{"kind":"towel"}"#, Solid, "crk.kind.towel"),
         ]),
     ),
     (
@@ -430,6 +433,8 @@ static PICS: &[(&str, Pic)] = &[
             c("gardenHouse", r#"{"text":"Villa Biene"}"#, Solid, "gdh.kind.insect"),
             c("gardenHouse", r#"{"kind":"feeder"}"#, Solid, "gdh.kind.feeder"),
             c("gardenHouse", r#"{"w":300,"h":260,"cols":3,"rows":3}"#, Solid, "gdh.pic.big"),
+            c("gardenHouse", r#"{"kind":"bats"}"#, Solid, "gdh.kind.bats"),
+            c("gardenHouse", r#"{"kind":"hedgehog"}"#, Solid, "gdh.kind.hedgehog"),
         ]),
     ),
     (
@@ -507,6 +512,8 @@ static PICS: &[(&str, Pic)] = &[
             c("wineRack", r#"{"text":"Vino"}"#, Solid, "wnr.kind.holes"),
             c("wineRack", r#"{"cols":4,"rows":2,"comb":false}"#, Solid, "wnr.pic.straight"),
             c("wineRack", r#"{"kind":"grid","hole":95,"deep":220}"#, Solid, "wnr.kind.grid"),
+            c("wineRack", r#"{"kind":"cross"}"#, Solid, "wnr.kind.cross"),
+            c("wineRack", r#"{"kind":"wall"}"#, Solid, "wnr.kind.wall"),
         ]),
     ),
     (
@@ -583,10 +590,11 @@ static PICS: &[(&str, Pic)] = &[
     ),
     (
         "headphonestand",
-        Pic::Gens(3, 0.95, &[
+        Pic::Gens(4, 0.95, &[
             c("headphoneStand", "{}", Solid, "hph.body.post"),
             c("headphoneStand", r#"{"body":"head","theme":"love"}"#, Solid, "hph.body.head"),
             c("headphoneStand", r#"{"kind":"wall","theme":"night"}"#, Solid, "hph.kind.wall"),
+            c("headphoneStand", r#"{"kind":"table"}"#, Solid, "hph.kind.table"),
         ]),
     ),
     (
@@ -599,10 +607,11 @@ static PICS: &[(&str, Pic)] = &[
     ),
     (
         "napkinholder",
-        Pic::Gens(3, 0.95, &[
+        Pic::Gens(4, 0.95, &[
             c("napkinHolder", "{}", Solid, "npk.kind.stand"),
             c("napkinHolder", r#"{"look":"many","top":"house","theme":"christmas"}"#, Solid, "npk.look.many"),
             c("napkinHolder", r#"{"kind":"flat","theme":"clover"}"#, Solid, "npk.kind.flat"),
+            c("napkinHolder", r#"{"kind":"caddy","text":"Familie"}"#, Solid, "npk.kind.caddy"),
         ]),
     ),
     (
@@ -642,13 +651,19 @@ static PICS: &[(&str, Pic)] = &[
     ),
     (
         "vehicle",
-        Pic::Gens(3, 0.95, &[
+        Pic::Gens(4, 0.95, &[
             c("vehicle", "{}", Solid, "veh.kind.car"),
+            c("vehicle", r#"{"kind":"racer","wheel":"spokes"}"#, Solid, "veh.kind.racer"),
+            c("vehicle", r#"{"kind":"van"}"#, Solid, "veh.kind.van"),
+            c("vehicle", r#"{"kind":"camper"}"#, Solid, "veh.kind.camper"),
             c("vehicle", r#"{"kind":"bus"}"#, Solid, "veh.kind.bus"),
             c("vehicle", r#"{"kind":"truck","twin":true}"#, Solid, "veh.kind.truck"),
+            c("vehicle", r#"{"kind":"fire","twin":true}"#, Solid, "veh.kind.fire"),
             c("vehicle", r#"{"kind":"tractor","wheel":"disc"}"#, Solid, "veh.kind.tractor"),
             c("vehicle", r#"{"kind":"loco","wheel":"spokes"}"#, Solid, "veh.kind.loco"),
             c("vehicle", r#"{"kind":"wagon","wheel":"spokes"}"#, Solid, "veh.kind.wagon"),
+            c("vehicle", r#"{"kind":"tanker","wheel":"spokes"}"#, Solid, "veh.kind.tanker"),
+            c("vehicle", r#"{"kind":"tram","wheel":"disc"}"#, Solid, "veh.kind.tram"),
         ]),
     ),
     (
@@ -661,13 +676,21 @@ static PICS: &[(&str, Pic)] = &[
     ),
     (
         "rollholder",
-        Pic::Gens(2, 0.95, &[c("rollHolder", "{}", Solid, "rol.kind.steps"), c("rollHolder", r#"{"kind":"wall"}"#, Solid, "rol.kind.wall")]),
+        Pic::Gens(4, 0.95, &[
+            c("rollHolder", "{}", Solid, "rol.kind.steps"),
+            c("rollHolder", r#"{"kind":"wall"}"#, Solid, "rol.kind.wall"),
+            c("rollHolder", r#"{"kind":"kitchen"}"#, Solid, "rol.kind.kitchen"),
+            c("rollHolder", r#"{"kind":"upright"}"#, Solid, "rol.kind.upright"),
+        ]),
     ),
     (
         "braingame",
-        Pic::Gens(3, 0.95, &[
+        Pic::Gens(4, 0.95, &[
             c("brainGame", "{}", Solid, "brn.kind.tangram"),
+            c("brainGame", r#"{"kind":"heart"}"#, Solid, "brn.kind.heart"),
             c("brainGame", r#"{"kind":"tpuzzle"}"#, Solid, "brn.kind.tpuzzle"),
+            c("brainGame", r#"{"kind":"cross"}"#, Solid, "brn.kind.cross"),
+            c("brainGame", r#"{"kind":"triangle"}"#, Solid, "brn.kind.triangle"),
             c("brainGame", r#"{"kind":"pentomino"}"#, Solid, "brn.kind.pentomino"),
             c("brainGame", r#"{"kind":"hexiamond"}"#, Solid, "brn.kind.hexiamond"),
             c("brainGame", r#"{"kind":"hanoi"}"#, Solid, "brn.kind.hanoi"),
@@ -677,10 +700,14 @@ static PICS: &[(&str, Pic)] = &[
         "villagehouse",
         Pic::Gens(3, 0.95, &[
             c("villageHouse", r#"{"text":"Emma"}"#, Solid, "vil.kind.house"),
+            c("villageHouse", r#"{"kind":"cabin"}"#, Solid, "vil.kind.cabin"),
             c("villageHouse", r#"{"kind":"timber"}"#, Solid, "vil.kind.timber"),
             c("villageHouse", r#"{"kind":"town"}"#, Solid, "vil.kind.town"),
             c("villageHouse", r#"{"kind":"church"}"#, Solid, "vil.kind.church"),
+            c("villageHouse", r#"{"kind":"mill"}"#, Solid, "vil.kind.mill"),
+            c("villageHouse", r#"{"kind":"barn"}"#, Solid, "vil.kind.barn"),
             c("villageHouse", r#"{"kind":"stable"}"#, Solid, "vil.kind.stable"),
+            c("villageHouse", r#"{"kind":"castle"}"#, Solid, "vil.kind.castle"),
         ]),
     ),
     (
@@ -704,12 +731,15 @@ static PICS: &[(&str, Pic)] = &[
     ),
     (
         "cleat",
-        Pic::Gens(3, 0.95, &[
+        Pic::Gens(4, 0.95, &[
             c("cleat", "{}", Solid, "clt.kind.drivers"),
             c("cleat", r#"{"kind":"pliers"}"#, Solid, "clt.kind.pliers"),
+            c("cleat", r#"{"kind":"spanners"}"#, Solid, "clt.kind.spanners"),
+            c("cleat", r#"{"kind":"hammers"}"#, Solid, "clt.kind.hammers"),
             c("cleat", r#"{"kind":"drills","rail":"french"}"#, Solid, "clt.kind.drills"),
             c("cleat", r#"{"kind":"cans"}"#, Solid, "clt.kind.cans"),
             c("cleat", r#"{"kind":"tray","text":"M4"}"#, Solid, "clt.kind.tray"),
+            c("cleat", r#"{"kind":"roll"}"#, Solid, "clt.kind.roll"),
         ]),
     ),
     (

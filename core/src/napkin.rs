@@ -1,11 +1,12 @@
 //! SERVIETTENHALTER: stehend (zwei Platten auf einem Boden, dazwischen stehen die Servietten auf Rippen) oder liegend (flacher Kasten
-//! mit offenen Seiten und einem Gewicht obendrauf).
+//! mit offenen Seiten und einem Gewicht obendrauf). „caddy": hinten die Servietten, vorn Fächer für Besteck, dazwischen eine hohe Platte
+//! mit Griff.
 use crate::flatkit::{area_of, circle, round_rect, soften, tidy, XY};
 use crate::kit::{mortises, plate, tabs, tenons, with_tenons, Piece, Place};
 use crate::motifs::{gap, panel, put, scatter};
 use crate::polyclip::Multi;
 
-pub const KINDS: [&str; 2] = ["stand", "flat"];
+pub const KINDS: [&str; 3] = ["stand", "flat", "caddy"];
 /// Motive: ein großes, viele kleine, keine
 pub const LOOKS: [&str; 3] = ["one", "many", "none"];
 
@@ -27,6 +28,9 @@ pub struct Opts {
     pub strip: f64,
     /// liegend: Gewicht aus zwei Lagen
     pub weight: bool,
+    /// Besteckträger: Fächer nebeneinander und ihre Tiefe
+    pub cells: usize,
+    pub cell: f64,
     pub tiles: Vec<Vec<XY>>,
     pub t: f64,
     pub play: f64,
@@ -87,7 +91,70 @@ fn decor(o: &Opts, ring: &[XY], low: f64) -> (Vec<Multi>, f64) {
 }
 
 pub fn holder(o: &Opts) -> Result<Holder, String> {
-    if o.kind == "stand" { stand(o) } else { flat(o) }
+    match o.kind.as_str() {
+        "stand" => stand(o),
+        "caddy" => caddy(o),
+        _ => flat(o),
+    }
+}
+/// Träger: Boden, vorn eine niedrige, hinten eine höhere und in der Mitte die Platte mit dem Griff; dazwischen Querwände
+fn caddy(o: &Opts) -> Result<Holder, String> {
+    let (w, h, t, tool, n) = (o.w, o.h, o.t, o.tool, o.cells.max(1));
+    let e = edge(t);
+    let hf = 0.78 * h;
+    // Querwände vorn: bei x = m die äußeren, dazwischen gleich breite Fächer. Hinten sitzen sie etwas weiter innen
+    let m = (1.6 * t).max(7.0);
+    let room = (w - 2.0 * m - t) / n as f64;
+    let grip = [(0.55 * w).clamp(75.0, 120.0), 26.0];
+    let top = h + grip[1] + 2.0 * (2.0 * t).max(12.0);
+    if room < 2.5 * t + 12.0 || hf < 35.0 || o.cell < 4.0 * t || w < grip[0] + 50.0 || o.strip > 0.3 * hf {
+        return Err("small".into());
+    }
+    let xs: Vec<f64> = (0..=n).map(|i| -w / 2.0 + m + t / 2.0 + i as f64 * room).collect();
+    let back = [-w / 2.0 + m + 2.6 * t, w / 2.0 - m - 2.6 * t];
+    let hc = hf - 6.0;
+    let hb = 0.6 * h;
+    let (foot, sf, sb) = (tabs(w, 60.0, t), tabs(hc, 200.0, t), tabs(hb, 200.0, t));
+    let (uf, ub) = (tabs(o.cell, 60.0, t), tabs(o.stack, 60.0, t));
+    let slots = |xs: &[f64], at: &[XY]| xs.iter().flat_map(|x| mortises([*x, 0.0], true, at, t, o.play, tool)).collect::<Vec<Multi>>();
+    let stands = |ring: Vec<XY>, holes: &[Multi]| plate(with_tenons(area_of(ring), &tenons([-w / 2.0, 0.0], [w / 2.0, 0.0], &foot, t), tool)?, holes);
+    // unten eckig, oben rund
+    let sheet = |h: f64| -> Vec<XY> { [vec![[-w / 2.0, 0.0], [w / 2.0, 0.0]], round_rect(-w / 2.0, h - 40.0, w / 2.0, h, 8.0).into_iter().filter(|q| q[1] > h - 20.0).collect()].concat() };
+    let front = stands(sheet(hf), &slots(&xs, &sf))?;
+    let rear = stands(sheet(h), &slots(&back, &sb))?;
+    let mid = {
+        let g = grip[0] / 2.0 + (2.5 * t).max(16.0);
+        let ring = vec![[-w / 2.0, -20.0], [w / 2.0, -20.0], [w / 2.0, h], [g + 8.0, h + 6.0], [g, top], [-g, top], [-g - 8.0, h + 6.0], [-w / 2.0, h]];
+        let ring = crate::flatkit::common(area_of(tidy(soften(&ring, 10.0, 12.0))), crate::flatkit::rect(-w, 0.0, w, top + 1.0))?;
+        let mut holes = slots(&xs, &sf);
+        holes.extend(slots(&back, &sb));
+        let y = top - (2.0 * t).max(12.0) - grip[1];
+        holes.push(area_of(round_rect(-grip[0] / 2.0, y, grip[0] / 2.0, y + grip[1], 0.49 * grip[1])));
+        plate(with_tenons(ring, &tenons([-w / 2.0, 0.0], [w / 2.0, 0.0], &foot, t), tool)?, &holes)?
+    };
+    let cross = |d: f64, h: f64, under: &[XY], side: &[XY]| -> Result<Multi, String> {
+        let mut q = tenons([0.0, 0.0], [d, 0.0], under, t);
+        q.extend(tenons([d, 0.0], [d, h], side, t));
+        q.extend(tenons([0.0, h], [0.0, 0.0], side, t));
+        with_tenons(crate::flatkit::rect(0.0, 0.0, d, h), &q, tool)
+    };
+    let ys = [e, e + t + o.cell, e + 2.0 * t + o.cell + o.stack];
+    let deep = ys[2] + t + e;
+    let mut cuts: Vec<Multi> = ys.iter().flat_map(|y| mortises([-w / 2.0, y + t / 2.0], false, &foot, t, o.play, tool)).collect();
+    cuts.extend(xs.iter().flat_map(|x| mortises([*x, ys[0] + t], true, &uf, t, o.play, tool)));
+    cuts.extend(back.iter().flat_map(|x| mortises([*x, ys[1] + t], true, &ub, t, o.play, tool)));
+    let base = plate(area_of(round_rect(-w / 2.0 - 8.0, 0.0, w / 2.0 + 8.0, deep, 8.0)), &cuts)?;
+    let pieces = vec![
+        Piece::new("napkinBase", base, vec![Place::flat([0.0; 3])]),
+        Piece::new("napkinFront", front, vec![Place::front([0.0, ys[0] + t, t])]),
+        Piece::new("napkinGrip", mid, vec![Place::front([0.0, ys[1] + t, t])]),
+        Piece::new("napkinBack", rear, vec![Place::front([0.0, ys[2] + t, t])]),
+        Piece::new("napkinCell", cross(o.cell, hc, &uf, &sf)?, xs.iter().map(|x| Place::side([x - t / 2.0, ys[0] + t, t])).collect()),
+        Piece::new("napkinSide", cross(o.stack, hb, &ub, &sb)?, back.iter().map(|x| Place::side([x - t / 2.0, ys[1] + t, t])).collect()),
+    ];
+    // Text über den Zapfen der Querwände
+    let text = (o.strip > 0.0).then(|| (1, [-w / 2.0 + 10.0, (hf - 6.0 - o.strip).max(sf[0][1] + 2.0), w / 2.0 - 10.0, hf - 5.0]));
+    Ok(Holder { pieces, text, size: [w + 16.0, deep, top + t], motif: 0.0 })
 }
 
 fn stand(o: &Opts) -> Result<Holder, String> {
@@ -206,7 +273,7 @@ fn flat(o: &Opts) -> Result<Holder, String> {
 
 #[cfg(test)]
 pub(crate) fn defaults(kind: &str) -> Opts {
-    Opts { kind: kind.into(), size: 165.0, stack: 40.0, w: 150.0, h: 130.0, top: "arch".into(), look: "one".into(), small: 14.0, strip: 0.0, weight: true, tiles: vec![crate::boxpattern::tile("heart").unwrap(), crate::boxpattern::tile("star").unwrap()], t: 4.0, play: 0.1, tool: 0.0 }
+    Opts { kind: kind.into(), size: 165.0, stack: 40.0, w: 150.0, h: 130.0, top: "arch".into(), look: "one".into(), small: 14.0, strip: 0.0, weight: true, cells: 3, cell: 60.0, tiles: vec![crate::boxpattern::tile("heart").unwrap(), crate::boxpattern::tile("star").unwrap()], t: 4.0, play: 0.1, tool: 0.0 }
 }
 
 #[cfg(test)]
@@ -217,8 +284,29 @@ mod tests {
     use crate::motifs::TOPS;
 
     #[test]
+    fn every_caddy_goes_together() {
+        for (w, h, cells, cell, stack, t, tool, strip) in [(200.0, 120.0, 3, 60.0, 40.0, 4.0, 0.0, 0.0), (240.0, 150.0, 4, 70.0, 30.0, 6.0, 3.0, 24.0), (160.0, 100.0, 1, 50.0, 25.0, 3.0, 0.0, 16.0), (330.0, 170.0, 5, 80.0, 60.0, 9.0, 6.0, 0.0)] {
+            let o = Opts { w, h, cells, cell, stack, t, tool, strip, ..defaults("caddy") };
+            let s = holder(&o).unwrap_or_else(|e| panic!("{w}: {e}"));
+            assert_eq!(clash(&s.pieces, t, 0.03), None, "{w}");
+            for p in &s.pieces {
+                assert_eq!(p.area.len(), 1, "{w} {}", p.name);
+                let th = thinnest(&p.area).unwrap_or((9.0, [0.0; 2]));
+                assert!(th.0 > 0.7 * t, "{w} {}: {th:?}", p.name);
+            }
+            assert_eq!(s.pieces.iter().map(|p| p.at.len()).sum::<usize>(), 4 + cells + 1 + 2);
+            if let Some((i, b)) = s.text {
+                assert!((0..=30).all(|k| (0..=4).all(|j| crate::kit::inside(&s.pieces[i].area, b[0] + (b[2] - b[0]) * k as f64 / 30.0, b[1] + (b[3] - b[1]) * j as f64 / 4.0))), "{w}: {b:?}");
+                assert!(b[3] - b[1] > 0.6 * strip, "{b:?}");
+            }
+        }
+        // von Hand: 10 + 4 + 60 + 4 + 40 + 4 + 10 tief
+        assert_eq!(holder(&Opts { w: 200.0, h: 120.0, ..defaults("caddy") }).unwrap().size[1], 132.0);
+        assert!(holder(&Opts { w: 100.0, ..defaults("caddy") }).is_err());
+    }
+    #[test]
     fn every_holder_goes_together() {
-        for kind in KINDS {
+        for kind in ["stand", "flat"] {
             for top in TOPS {
                 for look in LOOKS {
                     for (size, stack, t, tool, strip) in [(165.0, 40.0, 4.0, 0.0, 0.0), (125.0, 25.0, 3.0, 0.0, 20.0), (200.0, 60.0, 6.0, 3.0, 24.0)] {

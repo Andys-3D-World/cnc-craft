@@ -1,5 +1,5 @@
-//! KNOBELSPIELE: Legespiele mit Rahmen (Tangram, T-Puzzle, Pentominos, Sechslinge aus Dreiecken) und der Turm von Hanoi. Die Formen
-//! sind alte, freie Spiele, gerechnet aus ihren Maßen. Jedes Teil ist rundum etwas kleiner als sein Platz, und seine Ecken sind so
+//! KNOBELSPIELE: Legespiele mit Rahmen (Tangram, Herz, T-Puzzle, Kreuz und Dreieck zum Umlegen in ein Quadrat, Pentominos, Sechslinge
+//! aus Dreiecken) und der Turm von Hanoi. Die Formen sind alte, freie Spiele, gerechnet aus ihren Maßen; das Herz ist selbst geteilt. Jedes Teil ist rundum etwas kleiner als sein Platz, und seine Ecken sind so
 //! rund, dass es auch in eine gefräste Ecke passt.
 use crate::flatkit::{area_of, circle, cut, round_rect, soften, tidy, union, XY};
 use crate::kit::{Piece, Place, V3};
@@ -7,7 +7,7 @@ use crate::motifs::bounds;
 use crate::nameconnect::ScoreLine;
 use crate::polyclip::Multi;
 
-pub const KINDS: [&str; 5] = ["tangram", "tpuzzle", "pentomino", "hexiamond", "hanoi"];
+pub const KINDS: [&str; 8] = ["tangram", "heart", "tpuzzle", "cross", "triangle", "pentomino", "hexiamond", "hanoi"];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Opts {
@@ -61,6 +61,56 @@ fn board(kind: &str) -> (Vec<Vec<XY>>, Vec<XY>) {
             let field: Vec<XY> = vec![[1.0, 0.0], [2.0, 0.0], [2.0, 2.0], [3.0, 2.0], [3.0, 3.0], [0.0, 3.0], [0.0, 2.0], [1.0, 2.0]];
             let k = |r: Vec<XY>| r.into_iter().map(|q| [q[0] / 3.0, q[1] / 3.0]).collect::<Vec<_>>();
             (l.into_iter().map(k).collect(), k(field))
+        }
+        "heart" => {
+            // Quadrat 2 × 2 auf der Spitze, an zwei Seiten je ein Halbkreis; alles um 45° gedreht
+            let quarter = |c: XY, a: f64| {
+                let mut r = vec![c];
+                r.extend((0..=48).map(|i| (a + 90.0 * i as f64 / 48.0).to_radians()).map(|a| [c[0] + a.cos(), c[1] + a.sin()]));
+                r
+            };
+            let half = |c: XY, a: f64| (1..=96).map(move |i| (a + 180.0 * i as f64 / 96.0).to_radians()).map(move |a| [c[0] + a.cos(), c[1] + a.sin()]);
+            let mut l = list(&[
+                &[[0.0, 0.0], [2.0, 0.0], [1.0, 1.0]],
+                &[[0.0, 0.0], [1.0, 1.0], [0.0, 2.0]],
+                &[[1.0, 1.0], [2.0, 1.0], [2.0, 2.0], [1.0, 2.0]],
+                &[[2.0, 0.0], [2.0, 1.0], [1.0, 1.0]],
+                &[[1.0, 1.0], [1.0, 2.0], [0.0, 2.0]],
+            ]);
+            l.extend([quarter([2.0, 1.0], -90.0), quarter([2.0, 1.0], 0.0), quarter([1.0, 2.0], 0.0), quarter([1.0, 2.0], 90.0)]);
+            let mut field: Vec<XY> = vec![[0.0, 0.0], [2.0, 0.0]];
+            field.extend(half([2.0, 1.0], -90.0).chain(half([1.0, 2.0], 0.0)));
+            let turn = |r: Vec<XY>| r.into_iter().map(|q| [q[0] - q[1], q[0] + q[1]]).collect::<Vec<_>>();
+            let field = turn(field);
+            let b = bounds(&field);
+            let k = |r: Vec<XY>| r.into_iter().map(|q| [(q[0] - b[0]) / (b[2] - b[0]), (q[1] - b[1]) / (b[2] - b[0])]).collect::<Vec<_>>();
+            (l.into_iter().map(|r| k(turn(r))).collect(), k(field))
+        }
+        "cross" => {
+            // Kreuz aus fünf Quadraten, zwei Schnitte durch die Mitte: vier gleiche Teile, die auch ein Quadrat ergeben
+            let part = |i: usize| {
+                [[1.5, 1.5], [2.5, 2.0], [2.0, 2.0], [2.0, 3.0], [1.0, 3.0], [1.0, 2.5]].map(|q: XY| {
+                    let v = [q[0] - 1.5, q[1] - 1.5];
+                    let v = match i { 0 => v, 1 => [-v[1], v[0]], 2 => [-v[0], -v[1]], _ => [v[1], -v[0]] };
+                    [(v[0] + 1.5) / 3.0, (v[1] + 1.5) / 3.0]
+                }).to_vec()
+            };
+            let field = [[1, 0], [2, 0], [2, 1], [3, 1], [3, 2], [2, 2], [2, 3], [1, 3], [1, 2], [0, 2], [0, 1], [1, 1]].map(|q| [q[0] as f64 / 3.0, q[1] as f64 / 3.0]);
+            ((0..4).map(part).collect(), field.to_vec())
+        }
+        "triangle" => {
+            // Dudeneys Dreieck: vier Teile, die auch ein Quadrat ergeben; f, g auf der Grundseite, k und l Lote auf den langen Schnitt
+            let h = 0.75f64.sqrt();
+            let (d, e, b) = ([0.25, h / 2.0], [0.75, h / 2.0], [0.5, h]);
+            let f = [0.75 - (h / 2.0 - h * h / 4.0).sqrt(), 0.0];
+            let g = [f[0] + 0.5, 0.0];
+            let foot = |p: XY| {
+                let v = [e[0] - f[0], e[1] - f[1]];
+                let s = ((p[0] - f[0]) * v[0] + (p[1] - f[1]) * v[1]) / (v[0] * v[0] + v[1] * v[1]);
+                [f[0] + v[0] * s, f[1] + v[1] * s]
+            };
+            let (k, l) = (foot(d), foot(g));
+            (list(&[&[[0.0, 0.0], f, k, d], &[d, k, e, b], &[f, g, l], &[g, [1.0, 0.0], e, l]]), vec![[0.0, 0.0], [1.0, 0.0], b])
         }
         "pentomino" => {
             let cell = |x: usize, y: usize| PENTOMINO[5 - y].as_bytes()[x];
@@ -165,6 +215,9 @@ fn tiles(o: &Opts) -> Result<Game, String> {
     let grip = match o.kind.as_str() {
         "tpuzzle" => [0.5 * f[2], f[3]],
         "hexiamond" => [f[2] * 2.0 / 3.0, f[3]],
+        // oben auf dem rechten Bogen; am Dreieck mitten auf der rechten Seite
+        "heart" => [f[2] * (0.5 + 1.0 / (2.0 + 2.0 * 2f64.sqrt())), f[3]],
+        "triangle" => [0.75 * f[2], 0.5 * f[3]],
         _ => [0.5 * f[2], f[3]],
     };
     let opening = union(area_of(hole), &[area_of(circle(grip, r))])?;
@@ -299,7 +352,7 @@ mod tests {
     /// von Hand: Zahl und Größe der Teile, zusammen genau das Spielfeld; jedes Teil passt in jede Ecke eines anderen
     #[test]
     fn pieces_by_hand() {
-        for (kind, n, area) in [("tangram", 7, 1.0), ("tpuzzle", 4, 5.0 / 9.0), ("pentomino", 12, 0.6), ("hexiamond", 12, 36.0 * 0.75f64.sqrt() / 81.0)] {
+        for (kind, n, area) in [("tangram", 7, 1.0), ("tpuzzle", 4, 5.0 / 9.0), ("pentomino", 12, 0.6), ("hexiamond", 12, 36.0 * 0.75f64.sqrt() / 81.0), ("cross", 4, 5.0 / 9.0), ("triangle", 4, 0.75f64.sqrt() / 2.0)] {
             let (parts, field) = board(kind);
             assert_eq!(parts.len(), n);
             let a: Vec<f64> = parts.iter().map(|r| polygon_area(r)).collect();
@@ -326,6 +379,20 @@ mod tests {
                 assert_eq!(sums.len(), 12, "{kind}");
             }
         }
+        // Herz: Quadrat 4 und ein ganzer Kreis (48 Ecken je Viertel, daher etwas kleiner), auf die Breite 2 + 2 · √2 gebracht, gedreht um √2 größer
+        let (parts, field) = board("heart");
+        let a: f64 = parts.iter().map(|r| polygon_area(r)).sum();
+        let wide = 2.0 + 2.0 * 2f64.sqrt();
+        assert!(parts.len() == 9 && (a - polygon_area(&field)).abs() < 1e-9 && (a - 2.0 * (4.0 + std::f64::consts::PI) / (wide * wide)).abs() < 1e-3, "{a}");
+        // Kreuz und Dreieck: die Seiten, die im Quadrat zusammenkommen, sind halb so lang wie seine Seite
+        let len = |a: XY, b: XY| (a[0] - b[0]).hypot(a[1] - b[1]);
+        let (cross, _) = board("cross");
+        assert!(cross.iter().all(|r| (polygon_area(r) - 5.0 / 36.0).abs() < 1e-9 && (len(r[0], r[1]) - 5f64.sqrt() / 6.0).abs() < 1e-9 && (len(r[0], r[5]) - 5f64.sqrt() / 6.0).abs() < 1e-9));
+        let (tri, _) = board("triangle");
+        let side = (0.75f64.sqrt() / 2.0).sqrt();
+        // der lange Schnitt ist genau die Seite des Quadrats; rechte Winkel an beiden Loten
+        assert!((len(tri[0][1], tri[1][2]) - side).abs() < 1e-9 && (len(tri[0][1], tri[0][2]) + len(tri[2][2], tri[0][1]) - side).abs() < 1e-9);
+        assert!((len(tri[1][0], tri[1][1]) - side / 2.0).abs() < 1e-9 && (len(tri[2][1], tri[2][2]) - side / 2.0).abs() < 1e-9);
         // größtes Dreieck des Tangrams 150: ein Viertel des Quadrats, rundum 0,2 mm kleiner
         let g = game(&defaults("tangram")).unwrap();
         let a = material(&g.pieces[0].area);

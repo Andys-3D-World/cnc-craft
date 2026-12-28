@@ -1,9 +1,10 @@
 //! LICHTERHAUS – Fenster zur Rechnung aus core/src/village.rs
 use super::boxkit::hint;
-use super::build3d::{laid, view, Words};
+use super::build3d::{dowel, laid, view, Words};
 use super::platelist::{bed_warnings, count, take_count};
 use super::{check, num, pick, take_bool, take_enum, take_num, Ctx, Generator, Layout, Out};
 use crate::jsmath::to_fixed;
+use crate::kit::Place;
 use crate::village::{house, preset, House, Opts, KINDS};
 use eframe::egui;
 use serde_json::{json, Value};
@@ -69,7 +70,7 @@ impl Generator for VillageHouse {
         for (k, v) in [("bars", &mut o.bars), ("door", &mut o.door), ("back", &mut o.back), ("chimney", &mut o.chimney), ("tiles", &mut o.tiles), ("cable", &mut o.cable)] {
             take_bool(&s, k, v);
         }
-        for (k, v, lo, hi) in [("w", &mut o.w, 40.0, 400.0), ("d", &mut o.d, 30.0, 400.0), ("h", &mut o.h, 25.0, 400.0), ("pitch", &mut o.pitch, 45.0, 65.0), ("light", &mut o.light, 0.0, 200.0), ("eave", &mut o.eave, 0.0, 40.0),
+        for (k, v, lo, hi) in [("w", &mut o.w, 40.0, 400.0), ("d", &mut o.d, 30.0, 400.0), ("h", &mut o.h, 25.0, 400.0), ("pitch", &mut o.pitch, 45.0, 65.0), ("light", &mut o.light, 0.0, 200.0), ("rod", &mut o.rod, 3.0, 12.0), ("eave", &mut o.eave, 0.0, 40.0),
             ("t", &mut o.t, 1.5, 12.0), ("play", &mut o.play, 0.0, 1.0)] {
             take_num(&s, k, v, lo, hi);
         }
@@ -79,7 +80,7 @@ impl Generator for VillageHouse {
         let o = &self.o;
         let mut s = json!({
             "kind": o.kind, "floors": o.floors, "cols": o.cols, "side": o.side, "bars": o.bars, "door": o.door, "back": o.back, "chimney": o.chimney, "tiles": o.tiles, "cable": o.cable,
-            "w": o.w, "d": o.d, "h": o.h, "pitch": o.pitch, "light": o.light, "eave": o.eave, "t": o.t, "play": o.play,
+            "w": o.w, "d": o.d, "h": o.h, "pitch": o.pitch, "light": o.light, "rod": o.rod, "eave": o.eave, "t": o.t, "play": o.play,
         });
         self.words.save(&mut s);
         s.to_string()
@@ -92,28 +93,38 @@ impl Generator for VillageHouse {
         }
         let kind = self.o.kind.clone();
         let o = &mut self.o;
-        let (plain, stable, tall) = (!matches!(kind.as_str(), "church" | "stable"), kind == "stable", matches!(kind.as_str(), "town" | "church"));
+        let plain = matches!(kind.as_str(), "house" | "cabin" | "timber" | "town");
+        let (stable, castle, mill) = (kind == "stable", kind == "castle", kind == "mill");
         super::form::card(ui, tx, "size");
         num(ui, tx.t("part.width"), &mut o.w, 40.0, 400.0, 5.0, "mm");
         num(ui, tx.t("gdh.d"), &mut o.d, 30.0, 400.0, 5.0, "mm");
         num(ui, tx.t("gdh.h"), &mut o.h, 25.0, 400.0, 5.0, "mm");
-        num(ui, tx.t("vil.pitch"), &mut o.pitch, 45.0, 65.0, 1.0, "°");
-        if !tall {
+        if !castle {
+            num(ui, tx.t("vil.pitch"), &mut o.pitch, 45.0, 65.0, 1.0, "°");
+        }
+        if mill {
+            num(ui, tx.t("rod.d"), &mut o.rod, 3.0, 12.0, 0.5, "mm");
+        }
+        if !matches!(kind.as_str(), "town" | "church" | "mill" | "castle") {
             num(ui, tx.t("gdh.eave"), &mut o.eave, 0.0, 40.0, 1.0, "mm");
         }
         if !stable {
             super::form::card(ui, tx, "openings");
-            if plain {
+            if plain || castle {
                 count(ui, tx.t("vil.floors"), &mut o.floors, 1, 5);
                 count(ui, tx.t("vil.cols"), &mut o.cols, 1, 7);
             }
             count(ui, tx.t("vil.side"), &mut o.side, 0, 8);
-            check(ui, tx.t("vil.bars"), &mut o.bars);
-            check(ui, tx.t("vil.door"), &mut o.door);
+            if !castle {
+                check(ui, tx.t("vil.bars"), &mut o.bars);
+            }
+            if kind != "barn" {
+                check(ui, tx.t("vil.door"), &mut o.door);
+            }
             check(ui, tx.t("vil.back"), &mut o.back);
         }
-        super::form::card(ui, tx, "roof");
-        check(ui, tx.t("vil.tiles"), &mut o.tiles);
+        super::form::card(ui, tx, if castle { "deco" } else { "roof" });
+        check(ui, tx.t(if castle { "vil.stones" } else { "vil.tiles" }), &mut o.tiles);
         if plain {
             check(ui, tx.t("vil.chimney"), &mut o.chimney);
         }
@@ -132,7 +143,12 @@ impl Generator for VillageHouse {
         super::box3d::Cam { yaw: 0.6, elev: 0.35, ..Default::default() }
     }
     fn panels3d(&self, c: &Ctx) -> Option<(Value, f64)> {
-        Some((view(&self.made(c, 0.0, &mut vec![]).unwrap_or_default().pieces), self.o.t))
+        let m = self.made(c, 0.0, &mut vec![]).unwrap_or_default();
+        let mut v = view(&m.pieces);
+        for (at, len) in &m.rods {
+            v.as_array_mut()?.extend(dowel(&Place { o: *at, u: [-1.0, 0.0, 0.0], v: [0.0, 0.0, 1.0] }, self.o.rod, *len));
+        }
+        Some((v, self.o.t))
     }
     fn build(&self, c: &Ctx) -> Out {
         let (tx, mut warn) = (c.tx, vec![]);
@@ -163,7 +179,15 @@ impl Generator for VillageHouse {
             // eine Haustür ist rund 2,1 m hoch
             info.push(tx.tv("vil.scale", &[("h", f(m.door)), ("s", f((2100.0 / m.door).round()))]));
         }
-        info.push(tx.t(if matches!(o.kind.as_str(), "town" | "church") { "vil.buildIn" } else { "vil.buildOn" }));
+        info.push(tx.t(match o.kind.as_str() {
+            "castle" => "vil.buildCastle",
+            "town" | "church" | "mill" => "vil.buildIn",
+            _ => "vil.buildOn",
+        }));
+        for (_, len) in &m.rods {
+            info.push(tx.tv("rod.need", &[("n", "1".into()), ("d", to_fixed(o.rod, 1)), ("l", f(*len))]));
+            info.push(tx.t("vil.buildMill"));
+        }
         if m.pieces.iter().any(|p| p.name == "vilChimney") {
             info.push(tx.t("vil.buildChimney"));
         }
@@ -192,7 +216,8 @@ mod tests {
                 super::super::build3d::check_kit(&set, &m.pieces, g.o.t);
                 let o = g.build(&c);
                 assert!(o.warn.is_empty(), "{set}: {:?}", o.warn);
-                assert_eq!(g.panels3d(&c).unwrap().0.as_array().unwrap().len(), o.parts.len(), "{set}");
+                // das Rundholz der Mühle ist nur in der 3D-Ansicht
+                assert_eq!(g.panels3d(&c).unwrap().0.as_array().unwrap().len(), o.parts.len() + m.rods.len(), "{set}");
                 let mut h = VillageHouse::default();
                 h.load(&g.save());
                 assert_eq!(h.save(), g.save());

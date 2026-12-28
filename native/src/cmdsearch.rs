@@ -8,8 +8,8 @@ use eframe::egui::{self, pos2, vec2, Align2, Color32, Key, Rect, Sense, Stroke, 
 use unicode_normalization::UnicodeNormalization;
 
 /// Werkzeuge der linken Leiste (data-tool)
-pub const TOOLS: [&str; 23] =
-    ["select", "pan", "line", "rect", "circle", "ellipse", "polygon", "star", "slot", "ring", "arc", "arcCenter", "text", "pen", "node", "trim", "extend", "corner", "blend", "measure", "dim", "lineDim", "constrain"];
+pub const TOOLS: [&str; 28] =
+    ["select", "pan", "line", "rect", "circle", "ellipse", "polygon", "star", "slot", "ring", "arc", "arcCenter", "free", "spiral", "arrow", "rect3", "circle3", "text", "pen", "node", "trim", "extend", "corner", "blend", "measure", "dim", "lineDim", "constrain"];
 /// Befehle der Leisten (data-cmd) in der Reihenfolge der Oberfläche
 pub const CMDS: &[&str] = &[
     "newProject", "importFile", "reimport", "openProject", "insertProject", "recentProjects", "examples", "saveProject", "exportVector", "cmdLine", "undo", "redo", "copy", "paste", "duplicateDialog", "delete",

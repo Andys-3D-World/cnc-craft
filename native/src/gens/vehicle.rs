@@ -19,6 +19,12 @@ fn preset(kind: &str) -> Opts {
         "tractor" => (170.0, 50.0),
         "loco" => (210.0, 56.0),
         "wagon" => (150.0, 56.0),
+        "racer" => (180.0, 60.0),
+        "van" => (190.0, 64.0),
+        "camper" => (200.0, 66.0),
+        "fire" => (220.0, 64.0),
+        "tanker" => (160.0, 56.0),
+        "tram" => (240.0, 54.0),
         _ => (190.0, 60.0),
     };
     Opts { kind: kind.into(), l, w, wheel: "holes".into(), twin: false, rod: 6.0, cord: true, t: 4.0, play: 0.1, tool: 0.0 }

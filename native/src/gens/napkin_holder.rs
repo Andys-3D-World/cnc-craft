@@ -1,7 +1,7 @@
 //! SERVIETTENHALTER – Fenster zur Rechnung aus core/src/napkin.rs
 use super::boxkit::hint;
 use super::build3d::{laid, tiles, view, Words};
-use super::platelist::bed_warnings;
+use super::platelist::{bed_warnings, count, take_count};
 use super::wall_clock::WREATH;
 use super::{check, num, pick, take_bool, take_enum, take_num, Ctx, Generator, Layout, Out};
 use crate::jsmath::to_fixed;
@@ -22,7 +22,7 @@ pub struct NapkinHolder {
 impl Default for NapkinHolder {
     fn default() -> Self {
         NapkinHolder {
-            o: Opts { kind: "stand".into(), size: 165.0, stack: 40.0, w: 150.0, h: 130.0, top: "arch".into(), look: "one".into(), small: 14.0, strip: 0.0, weight: true, tiles: vec![], t: 4.0, play: 0.15, tool: 0.0 },
+            o: Opts { kind: "stand".into(), size: 165.0, stack: 40.0, w: 150.0, h: 130.0, top: "arch".into(), look: "one".into(), small: 14.0, strip: 0.0, weight: true, cells: 3, cell: 60.0, tiles: vec![], t: 4.0, play: 0.15, tool: 0.0 },
             open: "s33".into(),
             theme: "love".into(),
             words: Words { bold: true, ..Words::new("") },
@@ -32,6 +32,17 @@ impl Default for NapkinHolder {
 impl NapkinHolder {
     fn side(&self) -> f64 {
         SIZES.iter().find(|s| s.0 == self.open && s.1 > 0.0).map_or(self.o.size, |s| s.1)
+    }
+    fn caddy(&self) -> bool {
+        self.o.kind == "caddy"
+    }
+    /// so breit muss der Träger sein, damit die Servietten zwischen die hinteren Querwände passen (Maße wie in `napkin::caddy`)
+    fn need(&self) -> f64 {
+        self.side() + 4.0 + 2.0 * ((1.6 * self.o.t).max(7.0) + 2.6 * self.o.t) + self.o.t
+    }
+    fn sizes(&mut self) {
+        let a = self.side();
+        (self.o.w, self.o.h) = if self.caddy() { ((self.need() / 5.0).ceil() * 5.0, ((0.145 * a).round() * 5.0).max(90.0)) } else { ((0.18 * a).round() * 5.0, (0.16 * a).round() * 5.0) };
     }
     fn made(&self, c: &Ctx, tool: f64, warn: &mut Vec<String>) -> Option<Holder> {
         let o = &self.o;
@@ -85,24 +96,32 @@ impl Generator for NapkinHolder {
             take_num(&s, k, v, lo, hi);
         }
         take_bool(&s, "weight", &mut o.weight);
+        take_count(&s, "cells", &mut o.cells, 1, 8);
+        take_num(&s, "cell", &mut o.cell, 25.0, 150.0);
+        // nur mit der Vorlage geladen: Maße wie beim Auswählen
+        if self.caddy() && s["w"].is_null() {
+            self.sizes();
+        }
         self.words.load(&s);
     }
     fn save(&self) -> String {
         let o = &self.o;
-        let mut s = json!({ "kind": o.kind, "top": o.top, "look": o.look, "open": self.open, "theme": self.theme, "size": o.size, "stack": o.stack, "w": o.w, "h": o.h, "small": o.small, "weight": o.weight, "t": o.t, "play": o.play });
+        let mut s = json!({ "kind": o.kind, "top": o.top, "look": o.look, "open": self.open, "theme": self.theme, "size": o.size, "stack": o.stack, "w": o.w, "h": o.h, "small": o.small, "weight": o.weight, "cells": o.cells, "cell": o.cell, "t": o.t, "play": o.play });
         self.words.save(&mut s);
         s.to_string()
     }
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
         let tx = c.tx;
         super::form::card(ui, tx, "template");
-        pick(ui, tx, "npk-kind", tx.t("crk.kind"), &mut self.o.kind, &KINDS, "npk.kind.");
-        let stand = self.o.kind == "stand";
+        let was = self.caddy();
+        if pick(ui, tx, "npk-kind", tx.t("crk.kind"), &mut self.o.kind, &KINDS, "npk.kind.") && was != self.caddy() {
+            self.sizes();
+        }
+        let (stand, caddy) = (self.o.kind == "stand", self.caddy());
         super::form::card(ui, tx, "size");
         if pick(ui, tx, "npk-open", tx.t("npk.open"), &mut self.open, &SIZES.map(|s| s.0), "npk.open.") && self.open != "own" {
             // die Platten gehen mit, die Servietten schauen immer etwas heraus
-            let a = self.side();
-            (self.o.w, self.o.h) = ((0.18 * a).round() * 5.0, (0.16 * a).round() * 5.0);
+            self.sizes();
         }
         let o = &mut self.o;
         if self.open == "own" {
@@ -110,12 +129,20 @@ impl Generator for NapkinHolder {
         }
         num(ui, tx.t("npk.stack"), &mut o.stack, 15.0, 200.0, 1.0, "mm");
         hint(ui, tx.t("npk.stackHint"));
-        if stand {
+        if stand || caddy {
             num(ui, tx.t("part.width"), &mut o.w, 80.0, 500.0, 5.0, "mm");
             num(ui, tx.t("part.height"), &mut o.h, 60.0, 400.0, 5.0, "mm");
         }
-        super::form::card(ui, tx, "deco");
-        if stand {
+        if caddy {
+            super::form::card(ui, tx, "content");
+            count(ui, tx.t("npk.cells"), &mut o.cells, 1, 8);
+            num(ui, tx.t("npk.cell"), &mut o.cell, 25.0, 150.0, 1.0, "mm");
+        } else {
+            super::form::card(ui, tx, "deco");
+        }
+        if caddy {
+            // der Träger bleibt schlicht, verziert wird über die gemeinsamen Karten
+        } else if stand {
             pick(ui, tx, "npk-top", tx.t("grw.top"), &mut o.top, &TOPS, "tlt.top.");
             pick(ui, tx, "npk-look", tx.t("npk.look"), &mut o.look, &LOOKS, "npk.look.");
             if o.look == "many" {
@@ -129,10 +156,10 @@ impl Generator for NapkinHolder {
             }
             check(ui, tx.t("npk.weight"), &mut o.weight);
         }
-        if o.look != "none" {
+        if o.look != "none" && !caddy {
             pick(ui, tx, "npk-theme", tx.t("cst.theme"), &mut self.theme, &WREATH[1..], "box.pat.");
         }
-        if stand || o.weight {
+        if stand || caddy || o.weight {
             super::form::card(ui, tx, "text");
             self.words.fields(ui, tx, "npk", tx.t("ds.text"));
         }
@@ -152,9 +179,13 @@ impl Generator for NapkinHolder {
         let tool = if c.mode == "mill" { c.tool_d.unwrap_or(0.0) } else { 0.0 };
         let (o, f) = (&self.o, |v: f64| to_fixed(v, 0));
         let Some(m) = self.made(c, tool, &mut warn) else {
-            return Out { warn: vec![tx.t("npk.warnSmall")], ..Out::default() };
+            return Out { warn: vec![tx.t(if self.caddy() { "npk.warnCaddy" } else { "npk.warnSmall" })], ..Out::default() };
         };
-        if o.look != "none" && m.motif == 0.0 {
+        let caddy = self.caddy();
+        if caddy && o.w < self.need() - 1e-6 {
+            warn.push(tx.tv("npk.warnWide", &[("v", f(self.need().ceil()))]));
+        }
+        if o.look != "none" && m.motif == 0.0 && !caddy {
             warn.push(tx.t("npk.warnMotif"));
         }
         let stand = o.kind == "stand";
@@ -173,8 +204,8 @@ impl Generator for NapkinHolder {
         if stand && out > 0.0 {
             info.push(tx.tv("npk.out", &[("v", f(out))]));
         }
-        info.push(tx.t(if stand { "npk.build.stand" } else { "npk.build.flat" }));
-        if !stand && o.weight {
+        info.push(tx.t(&format!("npk.build.{}", o.kind)));
+        if o.kind == "flat" && o.weight {
             info.push(tx.t("npk.weightHint"));
         }
         Out { layout: Layout::Keep, info, warn, done: tx.tv("sto.done", &[("n", n)]), parts: l.parts }
@@ -195,7 +226,7 @@ mod tests {
                 s.spawn(move || {
                     for kind in KINDS {
                         let open = SIZES[i % 3];
-                        let set = format!(r#"{{"kind":"{kind}","theme":"{theme}","open":"{}","top":"{}","look":"{}","text":"{}","w":{},"h":{},"weight":{}}}"#, open.0, TOPS[i % 3], LOOKS[i % 2], if i % 4 == 1 { "Guten Appetit" } else { "" }, open.1 * 0.9, open.1 * 0.8, i % 5 != 2);
+                        let set = format!(r#"{{"kind":"{kind}","theme":"{theme}","open":"{}","top":"{}","look":"{}","text":"{}","w":{},"h":{},"weight":{}}}"#, open.0, TOPS[i % 3], LOOKS[i % 2], if i % 4 == 1 { "Guten Appetit" } else { "" }, open.1 * if kind == "caddy" { 1.5 } else { 0.9 }, open.1 * 0.8, i % 5 != 2);
                         let (mode, tool) = if i % 2 == 0 { ("laser", None) } else { ("mill", Some(3.0)) };
                         let c = Ctx { tx, bed: [1600.0, 1200.0], mode, tool_d: tool };
                         let mut g = NapkinHolder::default();
@@ -218,10 +249,10 @@ mod tests {
         let c = Ctx { tx: &tx, bed: [1600.0, 1200.0], mode: "mill", tool_d: Some(3.0) };
         for kind in KINDS {
             let mut g = NapkinHolder::default();
-            g.o.kind = kind.into();
+            g.load(&json!({ "kind": kind }).to_string());
             assert!(g.build(&c).warn.is_empty(), "{:?}", g.build(&c).warn);
         }
-        for (set, key) in [(r#"{"h":60,"t":12}"#, "npk.warnSmall"), (r#"{"h":70,"w":80,"t":6,"text":"A"}"#, "npk.warnMotif"), (r#"{"h":200}"#, "npk.warnHigh"), (r#"{"t":2.5}"#, "sw.warn.tool")] {
+        for (set, key) in [(r#"{"h":60,"t":12}"#, "npk.warnSmall"), (r#"{"h":70,"w":80,"t":6,"text":"A"}"#, "npk.warnMotif"), (r#"{"h":200}"#, "npk.warnHigh"), (r#"{"t":2.5}"#, "sw.warn.tool"), (r#"{"kind":"caddy","w":100}"#, "npk.warnCaddy"), (r#"{"kind":"caddy","w":180}"#, "npk.warnWide")] {
             let mut g = NapkinHolder::default();
             g.load(set);
             let start: String = tx.t(key).chars().take_while(|c| *c != '{').collect();

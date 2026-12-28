@@ -34,6 +34,9 @@ const ICO_RING: &str = r#"<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="1
 const ICO_BLEND: &str = r#"<path d="M3 19h4M17 5h4"/><path d="M7 19c6 0 4-14 10-14"/>"#;
 const ICO_CORNER: &str = r#"<path d="M5 20V5h15" opacity=".3" stroke-dasharray="2 2"/><path d="M5 20v-6a9 9 0 019-9h6"/><circle cx="8.6" cy="8.6" r="1.4"/>"#;
 const ICO_CON: &str = r#"<path d="M4 20h16M7 20V5"/><path d="M7 16h4v4"/><path d="M12 6l7 7M15 4l5 5" opacity=".7"/>"#;
+const ICO_FREE: &str = r#"<path d="M3 17c2-7 5-9 6.5-6.5S8 18 10.5 18.5 14 9 16.5 8.5 18 13 21 11"/>"#;
+const ICO_SPIRAL: &str = r#"<path d="M12 12c.6-1.2 2.4-.8 2.6.8.2 2-1.8 3.2-3.8 2.7-2.7-.7-3.700-3.500-2.800-5.900 1.200-3 4.800-4 7.700-2.700 3.700 1.700 4.700 6 3.100 9.500C17 20.200 12 21.500 8 19.700"/>"#;
+const ICO_ARROW: &str = r#"<path d="M3 10h10V5.500L21 12l-8 6.500V14H3z"/>"#;
 const ICO_POLY: &str = r#"<path d="M12 3.5l7.5 4.3v8.4L12 20.5l-7.5-4.3V7.8z"/>"#;
 /// Arten des Werkzeugs „Bedingung“ (opt-con-kind)
 pub const CON_KINDS: [&str; 12] = ["h", "v", "par", "perp", "eq", "len", "ang", "coin", "on", "fix", "tan", "conc"];
@@ -52,6 +55,10 @@ pub struct Opts {
     pub star_tips: f64,
     pub star_inner: f64,
     pub ring_wall: f64,
+    /// Windungen der Spirale, Breite des Pfeil-Schafts (mm), Glättung beim Freihand-Zeichnen (%)
+    pub spiral_turns: f64,
+    pub arrow_width: f64,
+    pub free_smooth: f64,
     pub corner_size: f64,
     pub corner_chamfer: bool,
     /// weiche Kurve: Stärke in Prozent (blendcurve.rs)
@@ -74,6 +81,9 @@ impl Default for Opts {
             star_tips: 5.0,
             star_inner: 50.0,
             ring_wall: 5.0,
+            spiral_turns: 5.0,
+            arrow_width: 6.0,
+            free_smooth: 50.0,
             corner_size: 3.0,
             corner_chamfer: false,
             blend_strength: 100.0,
@@ -109,6 +119,9 @@ impl Opts {
         o.star_tips = n("starTips", o.star_tips);
         o.star_inner = n("starInner", o.star_inner);
         o.ring_wall = n("ringWall", o.ring_wall);
+        o.spiral_turns = clamp_opt("spiralTurns", n("spiralTurns", o.spiral_turns), o.spiral_turns);
+        o.arrow_width = clamp_opt("arrowWidth", n("arrowWidth", o.arrow_width), o.arrow_width);
+        o.free_smooth = clamp_opt("freeSmooth", n("freeSmooth", o.free_smooth), o.free_smooth);
         o.corner_size = n("cornerSize", o.corner_size);
         o.corner_chamfer = b("cornerChamfer", o.corner_chamfer);
         o.blend_strength = clamp_opt("blendStrength", n("blendStrength", o.blend_strength), o.blend_strength);
@@ -141,6 +154,12 @@ impl Opts {
         m.insert("cornerSize".into(), jnum(self.corner_size));
         m.insert("cornerChamfer".into(), json!(self.corner_chamfer));
         m.insert("conKind".into(), json!(self.con_kind));
+        // nur, was jemand verstellt hat: die Datei bleibt sonst wie bisher
+        for (k, v, std) in [("spiralTurns", self.spiral_turns, 5.0), ("arrowWidth", self.arrow_width, 6.0), ("freeSmooth", self.free_smooth, 50.0)] {
+            if v != std || m.contains_key(k) {
+                m.insert(k.into(), jnum(v));
+            }
+        }
         if self.blend_strength != 100.0 || m.contains_key("blendStrength") {
             m.insert("blendStrength".into(), jnum(self.blend_strength));
         }
@@ -161,6 +180,9 @@ pub fn clamp_opt(key: &str, v: f64, old: f64) -> f64 {
         "starInner" => (5.0, 95.0),
         "blendStrength" => (10.0, 300.0),
         "ringWall" | "cornerSize" | "gridStep" => (0.01, f64::INFINITY),
+        "spiralTurns" => (0.25, 100.0),
+        "arrowWidth" => (0.1, 1000.0),
+        "freeSmooth" => (0.0, 100.0),
         _ => (f64::NEG_INFINITY, f64::INFINITY),
     };
     if !v.is_finite() {
@@ -179,8 +201,10 @@ fn js_round(v: f64) -> f64 {
 #[derive(Default)]
 pub struct DrawState {
     pub opts: Opts,
-    /// gesetzte Punkte von Bogen und Bogen-Mitte
+    /// gesetzte Punkte von Bogen, Bogen-Mitte, Rechteck und Kreis aus drei Punkten
     pub pts: Vec<[f64; 2]>,
+    /// Freihand: Weg der Maus, solange die Taste gedrückt ist
+    pub free: Vec<[f64; 2]>,
     /// Startpunkt beim Ziehen bzw. nach dem ersten Klick (mode „dragDraw“)
     pub drag_start: Option<[f64; 2]>,
     pub click_draw: bool,
@@ -285,8 +309,22 @@ pub fn drag_points(tool: Tool, o: &Opts, a: [f64; 2], w: [f64; 2], shift: bool, 
             let p = pts_of(&crate::inputs::slot_points(r[0], r[1], r[2], r[3]));
             ok_pts(&p).then_some(p)
         }
+        Tool::Spiral => {
+            let (r, ang) = drag_angle(a, w, shift);
+            Some(crate::drawmore::spiral(a, [a[0] + r * ang.cos(), a[1] + r * ang.sin()], o.spiral_turns))
+        }
+        Tool::Arrow => Some(crate::drawmore::arrow(a, if shift { snap_angle(a, w, 15.0) } else { w }, o.arrow_width * MM_TO_PX)),
         _ => None,
     }
+}
+
+/// Form aus drei Punkten: Rechteck in beliebiger Lage oder Kreis (None = die Punkte ergeben keine)
+pub fn from_three(seed: &mut u64, tool: Tool, a: [f64; 2], b: [f64; 2], c: [f64; 2], shift: bool) -> Option<Value> {
+    if tool == Tool::Circle3 {
+        let (m, r) = crate::drawmore::circle3(a, b, c)?;
+        return Some(circle(seed, m[0], m[1], r, "outside"));
+    }
+    crate::drawmore::rect3(a, b, c, shift).map(|p| edit::polyline(seed, &p, true, "outside"))
 }
 
 /// Ergebnis eines fertigen Ziehens (finish_drag_draw): neue Formen oder ein Hinweis
@@ -325,7 +363,11 @@ pub fn finish_drag(seed: &mut u64, tool: Tool, o: &Opts, start: [f64; 2], w: [f6
                 one(poly(seed, &shapes::make_ellipse_points(cx, cy, rx, ry)))
             }
         }
-        Tool::Polygon | Tool::Star => match drag_points(tool, o, start, w, shift, ctrl_alt) {
+        Tool::Spiral => match drag_points(tool, o, start, w, shift, ctrl_alt).filter(|p| p.len() > 1) {
+            Some(p) => one(edit::polyline(seed, &p, false, "on-line")),
+            None => Made::Nothing,
+        },
+        Tool::Polygon | Tool::Star | Tool::Arrow => match drag_points(tool, o, start, w, shift, ctrl_alt).filter(|p| p.len() > 2) {
             Some(p) => one(poly(seed, &p)),
             None => Made::Nothing,
         },
@@ -639,6 +681,7 @@ impl App {
     /// Werkzeug wechseln: laufende Zeichnung verwerfen (cancel_current)
     pub fn dt_cancel(&mut self) {
         self.dt.pts.clear();
+        self.dt.free.clear();
         self.dt.drag_start = None;
         self.dt.click_draw = false;
         self.dt.down = false;
@@ -650,7 +693,7 @@ impl App {
 
     /// Escape: laufende Zeichnung abbrechen (true = etwas abgebrochen)
     pub fn dt_escape(&mut self) -> bool {
-        let busy = self.guide_escape() | self.grip_cancel() || !self.dt.pts.is_empty() || self.dt.drag_start.is_some() || self.dt.measure.is_some();
+        let busy = self.guide_escape() | self.grip_cancel() || !self.dt.pts.is_empty() || !self.dt.free.is_empty() || self.dt.drag_start.is_some() || self.dt.measure.is_some();
         self.dt.measure = None;
         let other = self.cv_escape() | self.ms_escape() | self.con_escape();
         if busy {
@@ -681,7 +724,7 @@ impl App {
         }
     }
 
-    /// Maus auf der Zeichenfläche für Rechteck, Kreis, Ellipse, Polygon, Stern, Langloch, Ring, Bogen, Bogen-Mitte, Messen
+    /// Maus auf der Zeichenfläche für alle Formen-Werkzeuge außer der Linie und für das Messen
     pub fn dt_input(&mut self, ui: &egui::Ui, resp: &Response) {
         let tool = self.ed.tool;
         let (pressed, released, secondary) = ui.input(|i| (i.pointer.primary_pressed(), i.pointer.primary_released(), i.pointer.secondary_pressed()));
@@ -692,7 +735,7 @@ impl App {
         }
         if pressed && resp.hovered() {
             self.dt.down = true;
-            if matches!(tool, Tool::Rect | Tool::Ellipse | Tool::Circle | Tool::Polygon | Tool::Star | Tool::Slot | Tool::Ring | Tool::Measure) {
+            if matches!(tool, Tool::Rect | Tool::Ellipse | Tool::Circle | Tool::Polygon | Tool::Star | Tool::Slot | Tool::Ring | Tool::Spiral | Tool::Arrow | Tool::Measure) {
                 if tool == Tool::Measure {
                     self.dt.measure = None;
                 }
@@ -701,9 +744,18 @@ impl App {
                 }
             }
         }
+        if tool == Tool::Free && self.dt.down {
+            // Anfang und Ende fangen wie jeder andere Punkt, dazwischen zählt nur die Hand
+            let p = if self.dt.free.is_empty() || released { self.dt.world } else { self.dt.raw };
+            if self.dt.free.last() != Some(&p) {
+                self.dt.free.push(p);
+            }
+        }
         if released && self.dt.down {
             self.dt.down = false;
             match tool {
+                Tool::Free => self.free_done(),
+                Tool::Rect3 | Tool::Circle3 => self.three_click(),
                 Tool::Arc => self.arc_click(),
                 Tool::ArcCenter => self.center_arc_click(),
                 _ => {
@@ -790,6 +842,36 @@ impl App {
         }
     }
 
+    /// Freihand: Taste losgelassen, der Strich wird geglättet und gesetzt
+    pub(crate) fn free_done(&mut self) {
+        let raw = std::mem::take(&mut self.dt.free);
+        let (p, closed) = crate::drawmore::freehand(&raw, self.dt.opts.free_smooth, self.screen_dist(1.0));
+        if p.len() < 2 {
+            return;
+        }
+        let s = edit::polyline(&mut self.ed.seed, &p, closed, if closed { "outside" } else { "on-line" });
+        self.ed.add(&mut self.project, vec![s]);
+        self.refresh(false);
+    }
+
+    /// Rechteck oder Kreis aus drei Klicks
+    pub(crate) fn three_click(&mut self) {
+        let (p, tool) = (self.dt.world, self.ed.tool);
+        if let [a, b] = self.dt.pts[..] {
+            // liegen alle drei auf einer Geraden, wartet das Werkzeug auf einen besseren dritten Punkt
+            if let Some(s) = from_three(&mut self.ed.seed, tool, a, b, p, self.dt.shift) {
+                self.dt.pts.clear();
+                self.ed.add(&mut self.project, vec![s]);
+                self.refresh(false);
+            }
+            return;
+        }
+        let near = self.screen_dist(3.0);
+        if self.dt.pts.iter().all(|q| hypot2(p[0] - q[0], p[1] - q[1]) >= near) {
+            self.dt.pts.push(p);
+        }
+    }
+
     pub(crate) fn center_arc_click(&mut self) {
         let p = self.dt.world;
         match self.dt.pts.len() {
@@ -840,9 +922,20 @@ impl App {
                     };
                     format!("Ø {} {un} · {inner}", mm(rad * 2.0))
                 }
+                Tool::Spiral => format!("Ø {} {un} · {}", mm(rad * 2.0), self.tx.tv("label.turns", &[("n", fix(o.spiral_turns, 2))])),
+                Tool::Arrow => format!("{} {un}  {:.1}°", mm(rad), crate::jsmath::atan2(w[1] - ds[1], w[0] - ds[0]) * 180.0 / PI),
                 Tool::Measure => measure_text(ds, w),
                 _ => return None,
             });
+        }
+        if let (Tool::Rect3 | Tool::Circle3, [a, rest @ ..]) = (tool, &self.dt.pts[..]) {
+            let l = |a: [f64; 2], b: [f64; 2]| hypot2(b[0] - a[0], b[1] - a[1]);
+            return match (rest, tool) {
+                ([], _) => Some(format!("{} {un}  {:.1}°", mm(l(*a, w)), crate::jsmath::atan2(w[1] - a[1], w[0] - a[0]) * 180.0 / PI)),
+                ([b], Tool::Circle3) => crate::drawmore::circle3(*a, *b, w).map(|(_, r)| format!("Ø {} {un}", mm(r * 2.0))),
+                ([b], _) => crate::drawmore::rect3(*a, *b, w, self.dt.shift).map(|p| format!("{} × {} {un}", mm(l(*a, *b)), mm(l([p[1].x, p[1].y], [p[2].x, p[2].y])))),
+                _ => None,
+            };
         }
         if tool == Tool::ArcCenter && self.dt.pts.len() == 1 {
             let p0 = self.dt.pts[0];
@@ -901,8 +994,35 @@ impl App {
                 }
             }
         }
+        if tool == Tool::Free && self.dt.free.len() > 1 {
+            p.add(egui::Shape::line(self.dt.free.iter().map(|q| scr(*q)).collect(), st));
+        }
+        if matches!(tool, Tool::Rect3 | Tool::Circle3) && !self.dt.pts.is_empty() {
+            self.dt.pts.iter().for_each(|q| {
+                dot(*q);
+            });
+            let mut seed = 1;
+            match self.dt.pts[..] {
+                [a, b] => match from_three(&mut seed, tool, a, b, w, shift) {
+                    Some(s) => shapes::shape_to_paths(&s).iter().for_each(|pa| poly(&pa.pts, pa.closed)),
+                    None => {
+                        p.line_segment([scr(a), scr(b)], st);
+                    }
+                },
+                [a, ..] => {
+                    p.line_segment([scr(a), scr(w)], st);
+                }
+                _ => {}
+            }
+        }
         if let Some(ds) = self.dt.drag_start {
             match tool {
+                Tool::Spiral | Tool::Arrow => {
+                    if let Some(pts) = drag_points(tool, &self.dt.opts, ds, w, shift, ca) {
+                        poly(&pts, tool == Tool::Arrow);
+                    }
+                    dot(ds);
+                }
                 Tool::Rect | Tool::Ellipse | Tool::Polygon | Tool::Star | Tool::Slot => {
                     if let Some(pts) = drag_points(tool, &self.dt.opts, ds, w, shift, ca) {
                         poly(&pts, true);
@@ -1018,6 +1138,24 @@ impl App {
             Tool::Polygon => {
                 if let Some(v) = num(self, ui, &ctx, y, &mut x, Some(("optPoly", ICO_POLY)), None, "polygonSides", "tip.polySides", o.polygon_sides, 1.0) {
                     self.dt.opts.polygon_sides = v;
+                    changed = true;
+                }
+            }
+            Tool::Spiral => {
+                if let Some(v) = num(self, ui, &ctx, y, &mut x, Some(("optSpiral", ICO_SPIRAL)), None, "spiralTurns", "tip.spiralTurns", o.spiral_turns, 1.0) {
+                    self.dt.opts.spiral_turns = v;
+                    changed = true;
+                }
+            }
+            Tool::Arrow => {
+                if let Some(v) = num(self, ui, &ctx, y, &mut x, Some(("optArrow", ICO_ARROW)), None, "arrowWidth", "tip.arrowWidth", o.arrow_width, 1.0) {
+                    self.dt.opts.arrow_width = v;
+                    changed = true;
+                }
+            }
+            Tool::Free => {
+                if let Some(v) = num(self, ui, &ctx, y, &mut x, Some(("optFree", ICO_FREE)), Some("%"), "freeSmooth", "tip.freeSmooth", o.free_smooth, 5.0) {
+                    self.dt.opts.free_smooth = v;
                     changed = true;
                 }
             }
@@ -1183,6 +1321,42 @@ mod tests {
         let got = (measure_text(a, b), label_len(50.8));
         crate::unitfld::set(false);
         assert_eq!(got, ("1.0000 in · 0.0° · ΔX 1.0000 · ΔY 0.0000".to_string(), "1.0000".to_string()));
+    }
+
+    #[test]
+    fn new_tools_keep_their_values_and_old_settings_stay_as_they_are() {
+        let o = Opts::parse(None);
+        assert_eq!((o.spiral_turns, o.arrow_width, o.free_smooth), (5.0, 6.0, 50.0));
+        let text = o.to_text(false, 1.0);
+        assert!(["spiralTurns", "arrowWidth", "freeSmooth"].iter().all(|k| !text.contains(k)), "nur geschrieben, wenn geändert: {text}");
+        let o = Opts::parse(Some(&json!({ "spiralTurns": 2.5, "arrowWidth": 12, "freeSmooth": 400 })));
+        assert_eq!((o.spiral_turns, o.arrow_width, o.free_smooth), (2.5, 12.0, 100.0));
+        let back = Opts::parse(Some(&serde_json::from_str(&o.to_text(false, 1.0)).unwrap()));
+        assert_eq!((back.spiral_turns, back.arrow_width, back.free_smooth), (2.5, 12.0, 100.0));
+    }
+
+    #[test]
+    fn arrow_spiral_and_shapes_from_three_points() {
+        let (o, mut seed) = (Opts::default(), 5);
+        let Made::Shapes(a) = finish_drag(&mut seed, Tool::Arrow, &o, [0.0, 0.0], [200.0, 0.0], false, false) else { panic!() };
+        assert_eq!((a.len(), a[0]["closed"].as_bool(), a[0]["points"].as_array().map(Vec::len)), (1, Some(true), Some(7)));
+        let Made::Shapes(s) = finish_drag(&mut seed, Tool::Spiral, &o, [10.0, 20.0], [110.0, 20.0], false, false) else { panic!() };
+        let pts = s[0]["points"].as_array().unwrap();
+        let end = pts.last().unwrap();
+        // sie hört genau dort auf, wo die Maus losgelassen wurde, und ist eine offene Linie auf der Linie
+        assert_eq!((s[0]["closed"].as_bool(), s[0]["millingMode"].as_str()), (Some(false), Some("on-line")));
+        assert!((end["x"].as_f64().unwrap() - 110.0).hypot(end["y"].as_f64().unwrap() - 20.0) < 1e-6);
+        assert_eq!(finish_drag(&mut seed, Tool::Arrow, &o, [3.0, 3.0], [3.0, 3.0], false, false), Made::Nothing);
+        assert_eq!(finish_drag(&mut seed, Tool::Spiral, &o, [3.0, 3.0], [3.0, 3.0], false, false), Made::Nothing);
+        // drei Punkte auf dem Kreis um (0, 0) mit Radius 50
+        let c = from_three(&mut seed, Tool::Circle3, [50.0, 0.0], [0.0, 50.0], [-50.0, 0.0], false).unwrap();
+        assert!(c["type"] == "circle" && (c["w"].as_f64().unwrap() - 50.0).abs() < 1e-9 && c["x"].as_f64().unwrap().abs() < 1e-9);
+        assert_eq!(from_three(&mut seed, Tool::Circle3, [0.0, 0.0], [10.0, 0.0], [20.0, 0.0], false), None, "auf einer Geraden gibt es keinen Kreis");
+        // Grundseite 30 lang und schräg, 20 hoch: Fläche 600
+        let r = from_three(&mut seed, Tool::Rect3, [0.0, 0.0], [24.0, 18.0], [12.0, 34.0], false).unwrap();
+        let p: Vec<[f64; 2]> = r["points"].as_array().unwrap().iter().map(|q| [q["x"].as_f64().unwrap(), q["y"].as_f64().unwrap()]).collect();
+        let area = (0..4).map(|i| (p[i], p[(i + 1) % 4])).map(|(a, b)| a[0] * b[1] - a[1] * b[0]).sum::<f64>().abs() / 2.0;
+        assert!((area - 600.0).abs() < 1e-6, "{area}");
     }
 
     #[test]

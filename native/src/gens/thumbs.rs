@@ -25,7 +25,7 @@ pub enum View {
 const KITS: [&str; 47] = ["candleArch", "mobile", "trellis", "clampKit", "shopGauge", "easel", "spinTop", "fourRow", "villageHouse", "petBowl", "cutBoard", "cleat", "vehicle", "jewelStand", "rollHolder", "brainGame", "animals", "laptopStand", "eggStand", "loom", "adventCal", "moneyBox", "headphoneStand", "medalHanger", "napkinHolder", "bitHolder", "diceTower", "placeCard", "windSpinner", "penHolder", "cableHolder", "plantStand", "marbleRun", "tierStand", "teaLight", "bookEnds", "wineRack", "phoneStand", "perpCal", "lamp", "gameBoard", "coatRack", "tray", "gardenHouse", "coasters", "stool", "fireBasket"];
 /// hier bringt die Auswahl eigene Maße mit (Schlüsselbrett 240 breit, Garderobe 600): zuerst nur sie laden,
 /// sonst zeigen beide Bilder dieselben Maße
-const TEMPLATES: [&str; 24] = ["mobile", "trellis", "clampKit", "shopGauge", "easel", "villageHouse", "petBowl", "cleat", "vehicle", "jewelStand", "brainGame", "animals", "laptopStand", "eggStand", "bitHolder", "windSpinner", "coatRack", "gardenHouse", "stool", "teaLight", "wineRack", "penHolder", "cableHolder", "plantStand"];
+const TEMPLATES: [&str; 26] = ["wineRack", "rollHolder", "mobile", "trellis", "clampKit", "shopGauge", "easel", "villageHouse", "petBowl", "cleat", "vehicle", "jewelStand", "brainGame", "animals", "laptopStand", "eggStand", "bitHolder", "windSpinner", "coatRack", "gardenHouse", "stool", "teaLight", "wineRack", "penHolder", "cableHolder", "plantStand"];
 struct Job {
     gen: &'static str,
     /// Feld in den gespeicherten Werten (mit Punkt: eine Ebene tiefer)
@@ -60,7 +60,7 @@ fn job(id: &str) -> Option<Job> {
         "pg-grid" => j("pegWall", "grid", r#"{"w":170,"h":170,"hooks":0,"shelves":0,"racks":0}"#, View::Part(0)),
         "lmp-kind" => j("lamp", "kind", r#"{"pattern":"window"}"#, View::Solid),
         "gmb-game" => j("gameBoard", "game", r#"{"size":260,"men":false}"#, View::Part(0)),
-        "crk-kind" => j("coatRack", "kind", r#"{"hooks":4}"#, View::Solid),
+        "crk-kind" => j("coatRack", "kind", "{}", View::Solid),
         "wtr-shape" => j("tray", "shape", r#"{"w":200,"d":140,"layers":1}"#, View::Solid),
         "wtr-grip" => j("tray", "grip", r#"{"w":200,"d":140,"layers":1}"#, View::Part(1)),
         "gdh-kind" => j("gardenHouse", "kind", "{}", View::Solid),
@@ -115,7 +115,7 @@ fn job(id: &str) -> Option<Job> {
         "jwl-tile" => j("jewelStand", "tile", r#"{"w":200,"h":180,"base":100,"levels":1}"#, View::Part(0)),
         "jwl-top" => j("jewelStand", "top", r#"{"kind":"board"}"#, View::Solid),
         "jwl-hang" => j("jewelStand", "hang", r#"{"kind":"board"}"#, View::Solid),
-        "rol-kind" => j("rollHolder", "kind", r#"{"w":110}"#, View::Solid),
+        "rol-kind" => j("rollHolder", "kind", "{}", View::Solid),
         "vil-kind" => j("villageHouse", "kind", "{}", View::Solid),
         "bwl-kind" => j("petBowl", "kind", "{}", View::Solid),
         "bwl-top" => j("petBowl", "top", "{}", View::Part(0)),

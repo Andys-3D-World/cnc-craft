@@ -19,9 +19,9 @@ pub enum Kind {
 /// Felder je Werkzeug (fields_for): Text-Schlüssel und Art; None = kein Tippen möglich
 pub fn fields_for(tool: Tool) -> Option<&'static [(&'static str, Kind)]> {
     Some(match tool {
-        Tool::Line => &[("typed.len", Kind::Len), ("typed.angle", Kind::Angle)],
+        Tool::Line | Tool::Arrow => &[("typed.len", Kind::Len), ("typed.angle", Kind::Angle)],
         Tool::Rect | Tool::Ellipse | Tool::Slot => &[("typed.w", Kind::Len), ("typed.h", Kind::Len)],
-        Tool::Polygon | Tool::Star | Tool::Ring => &[("typed.dia", Kind::Len), ("typed.angle", Kind::Angle)],
+        Tool::Polygon | Tool::Star | Tool::Ring | Tool::Spiral => &[("typed.dia", Kind::Len), ("typed.angle", Kind::Angle)],
         Tool::Circle => &[("typed.dia", Kind::Len)],
         _ => return None,
     })
@@ -69,7 +69,13 @@ impl Typed {
             return None;
         }
         let p = |q: [f64; 2]| json!({ "x": q[0], "y": q[1] });
-        let job = json!({ "op": "lock", "tool": tool.name(), "from": p(from), "mouse": p(mouse), "a": a, "b": b, "fromCenter": from_center });
+        // gleiche Felder, gleiche Rechnung
+        let like = match tool {
+            Tool::Arrow => Tool::Line,
+            Tool::Spiral => Tool::Polygon,
+            t => t,
+        };
+        let job = json!({ "op": "lock", "tool": like.name(), "from": p(from), "mouse": p(mouse), "a": a, "b": b, "fromCenter": from_center });
         let job: crate::inputs::Job = serde_json::from_value(job).ok()?;
         let v = crate::inputs::run(&job);
         let n = |k: &str| v.get(k).and_then(Value::as_f64).filter(|v| v.is_finite());
@@ -237,13 +243,16 @@ mod tests {
         assert_eq!(ty(Tool::Circle, "20", "").lock(Tool::Circle, [0.0, 0.0], [3.0, 0.0], false, false), Some([20.0, 0.0]));
         let p = ty(Tool::Circle, "1", "").lock(Tool::Circle, [0.0, 0.0], [3.0, 0.0], false, true).unwrap();
         assert!((p[0] - 25.4).abs() < 1e-9);
+        // Pfeil wie die Linie, Spirale wie das Vieleck (Ø und Winkel)
+        assert_eq!(ty(Tool::Arrow, "50", "0").lock(Tool::Arrow, [0.0, 0.0], [5.0, 3.0], false, false), Some([100.0, 0.0]));
+        assert_eq!(ty(Tool::Spiral, "50", "0").lock(Tool::Spiral, [0.0, 0.0], [5.0, 3.0], false, false), Some([50.0, 0.0]));
         // Unfug sperrt nichts
         assert_eq!(ty(Tool::Rect, "abc", "").lock(Tool::Rect, [0.0, 0.0], [5.0, 8.0], false, false), None);
     }
 
     #[test]
     fn which_tools_and_keys() {
-        for t in [Tool::Select, Tool::Arc, Tool::ArcCenter, Tool::Measure, Tool::Text, Tool::Pen] {
+        for t in [Tool::Select, Tool::Arc, Tool::ArcCenter, Tool::Measure, Tool::Text, Tool::Pen, Tool::Free, Tool::Rect3, Tool::Circle3] {
             assert!(fields_for(t).is_none(), "{t:?}");
         }
         assert_eq!(fields_for(Tool::Circle).unwrap().len(), 1);

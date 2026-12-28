@@ -13,6 +13,8 @@ pub struct HeadphoneStand {
     pub o: Opts,
     /// Höhe des Bretts an der Wand (`o.h` ist die des Ständers)
     board: f64,
+    /// unter dem Tisch: von der Auflage bis zum Brett
+    drop: f64,
     theme: String,
     words: Words,
 }
@@ -21,6 +23,7 @@ impl Default for HeadphoneStand {
         HeadphoneStand {
             o: Opts { kind: "stand".into(), body: "post".into(), h: 250.0, w: 150.0, rest: 100.0, band: 32.0, plates: 2, n: 1, pitch: 110.0, base: [150.0, 130.0], cable: true, tile: vec![], screw: 4.0, t: 5.0, play: 0.15, tool: 0.0 },
             board: 130.0,
+            drop: 90.0,
             theme: "none".into(),
             words: Words { bold: true, ..Words::new("") },
         }
@@ -30,11 +33,18 @@ impl HeadphoneStand {
     fn wall(&self) -> bool {
         self.o.kind == "wall"
     }
+    fn table(&self) -> bool {
+        self.o.kind == "table"
+    }
     fn made(&self, c: &Ctx, tool: f64, warn: &mut Vec<String>) -> Option<Stand> {
         let o = &self.o;
-        let h = if self.wall() { self.board } else { o.h };
-        let tile = if self.wall() { vec![] } else { tiles(&self.theme).into_iter().next().unwrap_or_default() };
+        let h = if self.wall() { self.board } else if self.table() { self.drop } else { o.h };
+        let tile = if self.wall() || self.table() { vec![] } else { tiles(&self.theme).into_iter().next().unwrap_or_default() };
         let mut r = stand(&Opts { tool, h, tile, ..o.clone() }).ok()?;
+        if self.table() {
+            // das Brett sieht man nicht
+            return Some(r);
+        }
         let (i, b) = r.text;
         // an der Wand stehen die Motive neben dem Text, am Ständer ist eins ausgeschnitten
         let (marks, lines) = if self.wall() { self.words.banner(c.tx, b, &tiles(&self.theme), warn) } else { self.words.fit(c.tx, b, warn) };
@@ -76,6 +86,7 @@ impl Generator for HeadphoneStand {
         *self = Self::default();
         take_enum(&s, "theme", &mut self.theme, &WREATH);
         take_num(&s, "board", &mut self.board, 80.0, 500.0);
+        take_num(&s, "drop", &mut self.drop, 40.0, 250.0);
         let o = &mut self.o;
         take_enum(&s, "kind", &mut o.kind, &KINDS);
         take_enum(&s, "body", &mut o.body, &BODIES);
@@ -90,7 +101,7 @@ impl Generator for HeadphoneStand {
     }
     fn save(&self) -> String {
         let o = &self.o;
-        let mut s = json!({ "kind": o.kind, "body": o.body, "theme": self.theme, "h": o.h, "board": self.board, "w": o.w, "rest": o.rest, "band": o.band, "plates": o.plates, "n": o.n, "pitch": o.pitch, "baseW": o.base[0], "baseD": o.base[1], "cable": o.cable, "screw": o.screw, "t": o.t, "play": o.play });
+        let mut s = json!({ "kind": o.kind, "body": o.body, "theme": self.theme, "h": o.h, "board": self.board, "drop": self.drop, "w": o.w, "rest": o.rest, "band": o.band, "plates": o.plates, "n": o.n, "pitch": o.pitch, "baseW": o.base[0], "baseD": o.base[1], "cable": o.cable, "screw": o.screw, "t": o.t, "play": o.play });
         self.words.save(&mut s);
         s.to_string()
     }
@@ -98,9 +109,9 @@ impl Generator for HeadphoneStand {
         let tx = c.tx;
         super::form::card(ui, tx, "template");
         pick(ui, tx, "hph-kind", tx.t("crk.kind"), &mut self.o.kind, &KINDS, "hph.kind.");
-        let wall = self.wall();
+        let (wall, table) = (self.wall(), self.table());
         let o = &mut self.o;
-        if !wall {
+        if !wall && !table {
             pick(ui, tx, "hph-body", tx.t("hph.body"), &mut o.body, &BODIES, "hph.body.");
         }
         super::form::card(ui, tx, "size");
@@ -110,6 +121,9 @@ impl Generator for HeadphoneStand {
         if wall {
             num(ui, tx.t("hph.boardW"), &mut o.w, 90.0, 500.0, 5.0, "mm");
             num(ui, tx.t("hph.boardH"), &mut self.board, 80.0, 500.0, 5.0, "mm");
+        } else if table {
+            num(ui, tx.t("hph.boardW"), &mut o.w, 90.0, 500.0, 5.0, "mm");
+            num(ui, tx.t("hph.drop"), &mut self.drop, 40.0, 250.0, 5.0, "mm");
         } else {
             num(ui, tx.t("hph.h"), &mut o.h, 120.0, 500.0, 5.0, "mm");
             hint(ui, tx.t("hph.hHint"));
@@ -123,13 +137,15 @@ impl Generator for HeadphoneStand {
             }
             check(ui, tx.t("hph.cable"), &mut o.cable);
         }
-        super::form::card(ui, tx, "text");
-        self.words.fields(ui, tx, "hph", tx.t("ds.text"));
-        pick(ui, tx, "hph-theme", tx.t("cst.theme"), &mut self.theme, &WREATH, "box.pat.");
-        if wall {
+        if !table {
+            super::form::card(ui, tx, "text");
+            self.words.fields(ui, tx, "hph", tx.t("ds.text"));
+            pick(ui, tx, "hph-theme", tx.t("cst.theme"), &mut self.theme, &WREATH, "box.pat.");
+        }
+        if wall || table {
             super::form::card(ui, tx, "mount");
             num(ui, tx.t("crk.screw"), &mut self.o.screw, 0.0, 10.0, 0.5, "mm");
-            hint(ui, tx.t("crk.loadHint"));
+            hint(ui, tx.t(if table { "hph.tableHint" } else { "crk.loadHint" }));
         }
         super::form::card(ui, tx, "fit");
         num(ui, tx.t("box.t"), &mut self.o.t, 2.5, 20.0, 0.1, "mm");
@@ -137,7 +153,8 @@ impl Generator for HeadphoneStand {
         hint(ui, tx.t("gen.fitHint"));
     }
     fn cam3d(&self) -> super::box3d::Cam {
-        super::box3d::Cam { yaw: 0.55, elev: 0.3, ..Default::default() }
+        // unter dem Tisch schaut man eher von vorn, sonst verdeckt das Brett die Haken
+        super::box3d::Cam { yaw: 0.55, elev: if self.table() { 0.12 } else { 0.3 }, ..Default::default() }
     }
     fn panels3d(&self, c: &Ctx) -> Option<(Value, f64)> {
         Some((view(&self.made(c, 0.0, &mut vec![]).unwrap_or_default().pieces), self.o.t))
@@ -145,13 +162,13 @@ impl Generator for HeadphoneStand {
     fn build(&self, c: &Ctx) -> Out {
         let (tx, mut warn) = (c.tx, vec![]);
         let tool = if c.mode == "mill" { c.tool_d.unwrap_or(0.0) } else { 0.0 };
-        let (o, f, wall) = (&self.o, |v: f64| to_fixed(v, 0), self.wall());
+        let (o, f, wall) = (&self.o, |v: f64| to_fixed(v, 0), self.wall() || self.table());
         let need = least_base(o);
         if !wall && (o.base[0] < need[0] || o.base[1] < need[1]) {
             return Out { warn: vec![tx.tv("hph.warnBase", &[("w", f(need[0].ceil())), ("d", f(need[1].ceil()))])], ..Out::default() };
         }
         let Some(m) = self.made(c, tool, &mut warn) else {
-            return Out { warn: vec![tx.t("hph.warnSmall")], ..Out::default() };
+            return Out { warn: vec![tx.t(if self.table() { "hph.warnTable" } else { "hph.warnSmall" })], ..Out::default() };
         };
         if !wall {
             if self.theme != "none" && m.motif == 0.0 {
@@ -170,7 +187,7 @@ impl Generator for HeadphoneStand {
         let l = laid(tx, &m.pieces, c.bed);
         warn.extend(bed_warnings(tx, &l));
         let n = l.parts.len().to_string();
-        let info = vec![tx.tv("sto.info", &[("n", n.clone()), ("w", f(m.size[0])), ("d", f(m.size[1])), ("h", f(m.size[2]))]), tx.t(if wall { "hph.build.wall" } else { "hph.build.stand" }), tx.t("hph.felt")];
+        let info = vec![tx.tv("sto.info", &[("n", n.clone()), ("w", f(m.size[0])), ("d", f(m.size[1])), ("h", f(m.size[2]))]), tx.t(&format!("hph.build.{}", o.kind)), tx.t("hph.felt")];
         Out { layout: Layout::Keep, info, warn, done: tx.tv("sto.done", &[("n", n)]), parts: l.parts }
     }
 }
@@ -216,7 +233,7 @@ mod tests {
             g.o.kind = kind.into();
             assert!(g.build(&c).warn.is_empty(), "{:?}", g.build(&c).warn);
         }
-        for (set, key) in [(r#"{"baseD":60,"band":60}"#, "hph.warnBase"), (r#"{"band":15,"plates":4}"#, "hph.warnSmall"), (r#"{"kind":"wall","board":80}"#, "hph.warnSmall"), (r#"{"theme":"love","rest":60}"#, "hph.warnMotif"), (r#"{"h":180}"#, "hph.warnLow"), (r#"{"h":400}"#, "hph.warnTip"), (r#"{"t":2.6}"#, "sw.warn.tool")] {
+        for (set, key) in [(r#"{"baseD":60,"band":60}"#, "hph.warnBase"), (r#"{"band":15,"plates":4}"#, "hph.warnSmall"), (r#"{"kind":"wall","board":80}"#, "hph.warnSmall"), (r#"{"kind":"table","w":90}"#, "hph.warnTable"), (r#"{"theme":"love","rest":60}"#, "hph.warnMotif"), (r#"{"h":180}"#, "hph.warnLow"), (r#"{"h":400}"#, "hph.warnTip"), (r#"{"t":2.6}"#, "sw.warn.tool")] {
             let mut g = HeadphoneStand::default();
             g.load(set);
             let start: String = tx.t(key).chars().take_while(|c| *c != '{').collect();

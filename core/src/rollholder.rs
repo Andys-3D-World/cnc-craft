@@ -1,17 +1,18 @@
 //! ROLLENHALTER für Klebeband, Geschenkband und Garn: zwei Seiten, dazwischen Rundhölzer, auf denen sich die Rollen drehen.
-//! „steps" steht auf dem Tisch, jede Reihe höher und weiter hinten; „wall" hängt an der Wand, die Reihen liegen übereinander.
+//! „steps" steht auf dem Tisch, jede Reihe höher und weiter hinten; „wall" hängt an der Wand, die Reihen liegen übereinander,
+//! „kitchen" ist dasselbe mit den Maßen einer Küchenrolle. „upright": Fuß mit stehendem Rundholz, `rows` Rollen übereinander.
 //! Welt: x nach rechts, y nach hinten, z nach oben; die Mitte ist x = 0, vorn ist y = 0.
 use crate::flatkit::{area_of, circle, rect, round_rect, soften, tidy, union, XY};
 use crate::kit::{mortises, plate, tabs, tenons, with_tenons, Piece, Place, V3};
 use crate::polyclip::Multi;
 
-pub const KINDS: [&str; 2] = ["steps", "wall"];
+pub const KINDS: [&str; 4] = ["steps", "wall", "kitchen", "upright"];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Opts {
     pub kind: String,
     pub rows: usize,
-    /// Platz zwischen den Seiten
+    /// Platz zwischen den Seiten; „upright": Höhe aller Rollen übereinander
     pub w: f64,
     /// Rolle: Ø außen und Ø des Lochs
     pub dia: f64,
@@ -60,7 +61,31 @@ pub fn holder(o: &Opts) -> Result<Holder, String> {
     if o.core < o.rod + 0.5 || o.dia < o.core + 4.0 || o.w < 40.0 || o.rows < 1 {
         return small();
     }
-    if o.kind == "wall" { wall(o) } else { stepped(o) }
+    match o.kind.as_str() {
+        "wall" | "kitchen" => wall(o),
+        "upright" => upright(o),
+        _ => stepped(o),
+    }
+}
+/// Fuß aus zwei Scheiben, das Rundholz steckt in der oberen und in den beiden kleinen Scheiben des Knaufs
+fn upright(o: &Opts) -> Result<Holder, String> {
+    let (t, r) = (o.t, o.dia / 2.0 + o.air + 3.0);
+    let bore = area_of(circle([0.0; 2], o.rod / 2.0));
+    // der Knauf geht durch das Loch der Rolle, darunter bleibt überall Holz um den Stab
+    let knob = (0.5 * o.core - 1.5).min(0.5 * o.rod + 12.0);
+    if knob < 0.5 * o.rod + 2.5 || o.w < 40.0 {
+        return small();
+    }
+    let disc = |r: f64| area_of(circle([0.0; 2], r));
+    let stick = o.w + 6.0;
+    let top = 2.0 * t + stick;
+    let pieces = vec![
+        Piece::new("rolFoot", plate(disc(r), std::slice::from_ref(&bore))?, vec![Place::flat([0.0, 0.0, t])]),
+        Piece::new("rolBase", disc(r), vec![Place::flat([0.0; 3])]),
+        Piece::new("rolKnob", plate(disc(knob), &[bore])?, vec![Place::flat([0.0, 0.0, top]), Place::flat([0.0, 0.0, top + t])]),
+    ];
+    // Name auf dem Rand gibt es nicht, dort steht die Rolle
+    Ok(Holder { pieces, text: None, rods: vec![], rod_len: 3.0 * t + stick, size: [2.0 * r, 2.0 * r, top + 2.0 * t] })
 }
 /// Seitenwand rechts und links: dieselbe Platte, y nach hinten
 fn sides(o: &Opts) -> Vec<Place> {
@@ -198,9 +223,14 @@ fn wall(o: &Opts) -> Result<Holder, String> {
     Ok(Holder { pieces, text: Some((1, [-k, sh + 4.0, k, h - 5.0])), rods, rod_len: rod_len(o), size: [w, d, h] })
 }
 
-#[cfg(test)]
-pub(crate) fn defaults(kind: &str) -> Opts {
-    Opts { kind: kind.into(), rows: 3, w: 200.0, dia: 60.0, core: 26.0, rod: 12.0, air: 5.0, head: 8.0, t: 5.0, play: 0.1, tool: 0.0 }
+/// Vorlage
+pub fn defaults(kind: &str) -> Opts {
+    let o = Opts { kind: kind.into(), rows: 3, w: 200.0, dia: 60.0, core: 26.0, rod: 12.0, air: 5.0, head: 8.0, t: 5.0, play: 0.1, tool: 0.0 };
+    match kind {
+        "kitchen" => Opts { rows: 1, w: 240.0, dia: 130.0, core: 40.0, rod: 25.0, ..o },
+        "upright" => Opts { rows: 1, w: 230.0, dia: 130.0, core: 40.0, rod: 20.0, ..o },
+        _ => o,
+    }
 }
 
 #[cfg(test)]
@@ -211,7 +241,7 @@ mod tests {
 
     #[test]
     fn every_holder_goes_together_and_the_rolls_turn() {
-        for kind in KINDS {
+        for kind in ["steps", "wall", "kitchen"] {
             for (rows, dia, core, rod, t, tool) in [(3, 60.0, 26.0, 12.0, 5.0, 0.0), (1, 130.0, 76.0, 20.0, 6.0, 3.0), (5, 45.0, 25.4, 8.0, 3.0, 0.0), (2, 130.0, 76.0, 20.0, 18.0, 6.0), (6, 30.0, 10.0, 6.0, 4.0, 3.0), (4, 200.0, 30.0, 15.0, 9.0, 3.0)] {
                 let o = Opts { rows, dia, core, rod, t, tool, ..defaults(kind) };
                 let name = format!("{kind} {rows} {dia} {t} {tool}");
@@ -245,20 +275,35 @@ mod tests {
                     let q = s.rods[i];
                     assert!(!inside(side, q[0], q[1]) && inside(side, q[0], q[1] - rod / 2.0 - 1.0), "{name}");
                     assert!(!inside(side, q[0], q[1] + rod), "{name}");
-                    if kind == "wall" {
+                    if kind != "steps" {
                         // vor dem Rundholz steht Holz, der Eingang liegt höher
                         assert!(inside(side, q[0] - rod / 2.0 - 2.0, q[1]) && !inside(side, 0.5, q[1] + 1.25 * rod), "{name}");
                     }
                 }
                 // steht: der Schwerpunkt der Rollen liegt über dem Boden
                 let mid = rolls.iter().map(|q| q[0]).sum::<f64>() / rolls.len() as f64;
-                assert!(kind == "wall" || mid > 0.25 * s.size[1] && mid < 0.75 * s.size[1], "{name}");
+                assert!(kind != "steps" || mid > 0.25 * s.size[1] && mid < 0.75 * s.size[1], "{name}");
                 assert!(s.rod_len > o.w + 2.0 * t);
             }
         }
         assert!(holder(&Opts { core: 12.0, ..defaults("steps") }).is_err());
         assert!(holder(&Opts { dia: 28.0, ..defaults("steps") }).is_err());
         assert!(holder(&Opts { head: 20.0, ..defaults("wall") }).is_err());
+    }
+
+    /// von Hand: Küchenrolle 230 hoch, Platten 5: Fuß 10, 6 Luft, Knauf 10, der Stab steckt 5 im Fuß
+    #[test]
+    fn an_upright_holder() {
+        for (w, dia, core, rod, t) in [(230.0, 130.0, 40.0, 20.0, 5.0), (400.0, 110.0, 38.0, 12.0, 3.0), (120.0, 60.0, 26.0, 18.0, 9.0)] {
+            let o = Opts { w, dia, core, rod, t, ..defaults("upright") };
+            let s = holder(&o).unwrap();
+            assert_eq!(clash(&s.pieces, t, 0.03), None);
+            assert!((s.rod_len - (w + 6.0 + 3.0 * t)).abs() < 1e-9 && (s.size[2] - (w + 6.0 + 4.0 * t)).abs() < 1e-9);
+            // die Rolle geht über den Knauf, der Fuß steht rundum vor
+            let b = crate::flatkit::span(&s.pieces[2].area);
+            assert!(b[2] - b[0] < core - 2.0 && s.size[0] > dia + 6.0 && thinnest(&s.pieces[2].area).unwrap().0 > 2.4);
+        }
+        assert!(holder(&Opts { rod: 36.0, ..defaults("upright") }).is_err());
     }
 
     /// von Hand: Rolle 60, Loch 26, Rundholz 12, Luft 5, Platten 5 mm

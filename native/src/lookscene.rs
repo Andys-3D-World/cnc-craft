@@ -15,7 +15,7 @@
 //!    `{"cutOut": "bild.png", "cutTool": "lasso", "auto": true}` Bild freistellen,
 //!    `{"liveAsk": true}` Frage nach dem Auftrag, ob verstellte Werte bleiben (livewin.rs),
 //!    `{"photoLines": "bild.png", "set": {"kind": "single", "w": 120}, "insert": true}` Foto als Linien,
-//!    `{"lathe": 0.7}` (3D, Stelle 0 … 1; mit `"flat": true` in 2D, `"down": 300` gerollt), `{"latheLib": "l5"}` (Bibliothek Drehbank, Werkzeug; "" = „Gängige Werkzeuge“), `{"menu": "edit"}`, `{"manual": "boxkit", "scroll": 400}` (Seite des Handbuchs), `{"window": "cost"}` oder
+//!    `{"lathe": 0.7}` (3D, Stelle 0 … 1; mit `"flat": true` in 2D, `"down": 300` gerollt), `{"latheLib": "l5"}` (Bibliothek Drehbank, Werkzeug; "" = „Gängige Werkzeuge“), `{"menu": "edit"}` (oder "shapes"), `{"draw": "spiral"}` (Zeichenwerkzeug wählen), `{"manual": "boxkit", "scroll": 400}` (Seite des Handbuchs), `{"window": "cost"}` oder
 //!    `"jobcheck"`,
 //!    `{"none": true}` (nichts ausgewählt),
 //!    `{"picker": "gens", "query": "bar", "group": "names", "cur": 1, "prefs": {"fav": ["gear"]}}` Auswahlfenster (picker.rs; "tools" = Extras,
@@ -35,6 +35,7 @@ use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 static MENU: AtomicBool = AtomicBool::new(false);
+static SHAPES: AtomicBool = AtomicBool::new(false);
 static PANEL: AtomicU32 = AtomicU32::new(0);
 
 /// so weit soll der Reiter rechts nach unten rollen (Szene `panel`), nur in einem Bild
@@ -44,7 +45,14 @@ pub fn panel_scroll() -> Option<f32> {
 
 /// Menü „Bearbeiten“ einmal aufklappen (Szene `menu`)
 pub fn menu(ctx: &egui::Context, r: &egui::Response) {
-    if MENU.swap(false, Ordering::Relaxed) {
+    once(&MENU, ctx, r);
+}
+/// Liste der Formen links einmal aufklappen (Szene `menu` = "shapes")
+pub fn shapes(ctx: &egui::Context, r: &egui::Response) {
+    once(&SHAPES, ctx, r);
+}
+fn once(on: &AtomicBool, ctx: &egui::Context, r: &egui::Response) {
+    if on.swap(false, Ordering::Relaxed) {
         egui::Popup::open_id(ctx, egui::Popup::default_response_id(r));
     }
 }
@@ -207,8 +215,11 @@ impl App {
             self.a2.camera = true;
         } else if s["jobList"].is_array() {
             self.look_joblist(&s["jobList"]);
-        } else if s["menu"].is_string() {
-            MENU.store(true, Ordering::Relaxed);
+        } else if let Some(m) = text("menu") {
+            if m == "shapes" { &SHAPES } else { &MENU }.store(true, Ordering::Relaxed);
+        } else if let Some(t) = text("draw").and_then(crate::edit::Tool::from_name) {
+            self.st.shape_tool = t;
+            self.set_tool(t);
         } else if s["none"].is_boolean() {
             self.ed.sel.clear();
         } else {

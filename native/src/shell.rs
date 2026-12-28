@@ -64,8 +64,8 @@ pub(crate) fn command_works(gens: &crate::gens::GenWin, name: &str) -> bool {
 }
 
 /// „Bedingung“ (Skizze) fehlt noch: bleibt grau
-const WORKING_TOOLS: [&str; 21] = [
-    "line", "rect", "circle", "ellipse", "polygon", "star", "slot", "ring", "arc", "arcCenter", "text", "pen", "node", "trim", "extend", "corner", "blend", "measure", "dim",
+const WORKING_TOOLS: [&str; 26] = [
+    "line", "rect", "circle", "ellipse", "polygon", "star", "slot", "ring", "arc", "arcCenter", "free", "spiral", "arrow", "rect3", "circle3", "text", "pen", "node", "trim", "extend", "corner", "blend", "measure", "dim",
     "lineDim", "constrain",
 ];
 
@@ -555,7 +555,8 @@ impl App {
         let resp = theme::nav_button(ui, &mut self.icons, nav_slot(r, 2), st.name(), &word(&self.tx, "shapes"), tool.draws(), true);
         theme::nav_tri(ui, resp.rect, names);
         let resp = resp.on_hover_text(self.tx.t("fly.shapes"));
-        let items = ["line", "rect", "circle", "ellipse", "polygon", "star", "slot", "ring", "arc", "arcCenter"];
+        crate::lookscene::shapes(ui.ctx(), &resp);
+        let items = ["line", "free", "rect", "rect3", "circle", "circle3", "ellipse", "polygon", "star", "slot", "ring", "arc", "arcCenter", "spiral", "arrow"];
         egui::Popup::menu(&resp).align(RectAlign::RIGHT_START).gap(8.0).frame(fly_frame()).show(|ui| {
             for name in items {
                 let ok = WORKING_TOOLS.contains(&name);
@@ -956,7 +957,7 @@ impl App {
             match self.ed.tool {
                 Tool::Select => self.select_input(&resp, vr, mods, origin, tol),
                 Tool::Line => self.line_input(ui, &resp),
-                Tool::Rect | Tool::Circle | Tool::Ellipse | Tool::Polygon | Tool::Star | Tool::Slot | Tool::Ring | Tool::Arc | Tool::ArcCenter | Tool::Measure => {
+                Tool::Rect | Tool::Circle | Tool::Ellipse | Tool::Polygon | Tool::Star | Tool::Slot | Tool::Ring | Tool::Arc | Tool::ArcCenter | Tool::Free | Tool::Spiral | Tool::Arrow | Tool::Rect3 | Tool::Circle3 | Tool::Measure => {
                     self.dt_input(ui, &resp)
                 }
                 Tool::Pen | Tool::Node | Tool::Trim | Tool::Extend | Tool::Corner | Tool::Blend => self.cv_input(ui, &resp, vr),
@@ -1778,7 +1779,7 @@ mod tests {
             keys.push(format!("fly.grp.{grp}"));
             keys.extend(items.iter().map(|n| format!("tip.cmd.{n}")));
         }
-        for n in ["line", "rect", "circle", "ellipse", "polygon", "star", "slot", "ring", "arc", "arcCenter", "pen", "node", "trim", "extend", "corner", "blend", "measure", "dim", "lineDim", "constrain", "select", "pan", "text"] {
+        for n in ["line", "rect", "circle", "ellipse", "polygon", "star", "slot", "ring", "arc", "arcCenter", "free", "spiral", "arrow", "rect3", "circle3", "pen", "node", "trim", "extend", "corner", "blend", "measure", "dim", "lineDim", "constrain", "select", "pan", "text"] {
             keys.push(format!("tip.tool.{n}"));
         }
         for n in ["newProject", "importFile", "reimport", "openProject", "insertProject", "recentProjects", "saveProject", "exportVector", "selectOpen", "selectSameLayer", "selectSameSize", "boolUnion", "boolSubtract", "boolIntersect", "splitByLine", "weldScore", "imageMask", "imageSplit", "toImage", "rotateLeft", "rotateRight", "mirrorH", "mirrorV", "shear", "scaleRef", "stretch", "alignLeft", "alignCenterH", "alignRight", "alignTop", "alignCenterV", "alignBottom", "distributeH", "distributeV", "undo", "redo", "copy", "paste", "duplicateDialog", "delete", "selectAll", "group", "ungroup", "zoomFit", "cmdLine", "extrude"] {

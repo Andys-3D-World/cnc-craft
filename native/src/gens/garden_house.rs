@@ -1,33 +1,44 @@
-//! INSEKTENHOTEL UND FUTTERHAUS – Fenster zur Rechnung aus core/src/gardenhouse.rs
+//! INSEKTENHOTEL, FUTTERHAUS, FLEDERMAUSKASTEN, IGELHAUS – Fenster zur Rechnung aus core/src/gardenhouse.rs
 use super::boxkit::hint;
 use super::build3d::{laid, view, Words};
 use super::platelist::{bed_warnings, count, take_count};
 use super::{check, num, pick, take_bool, take_enum, take_num, Ctx, Generator, Layout, Out};
-use crate::gardenhouse::{house, House, Opts};
+use crate::gardenhouse::{house, House, Opts, KINDS};
 use crate::jsmath::to_fixed;
 use eframe::egui;
 use serde_json::{json, Value};
 
-const KINDS: [&str; 2] = ["insect", "feeder"];
-
 pub struct GardenHouse {
     pub o: Opts,
-    kind: String,
     words: Words,
 }
 fn preset(kind: &str) -> Opts {
-    let o = Opts { feeder: false, w: 200.0, d: 100.0, h: 180.0, t: 8.0, play: 0.2, eave: 20.0, cols: 2, rows: 2, rim: 25.0, hang: 8.0, drain: true, tool: 0.0 };
-    if kind == "feeder" { Opts { feeder: true, w: 200.0, d: 150.0, h: 140.0, ..o } } else { o }
+    let o = Opts { kind: kind.into(), gate: 0.0, w: 200.0, d: 100.0, h: 180.0, t: 8.0, play: 0.2, eave: 20.0, cols: 2, rows: 2, rim: 25.0, hang: 8.0, drain: true, tool: 0.0 };
+    match kind {
+        "feeder" => Opts { d: 150.0, h: 140.0, ..o },
+        // Maße nach den Bauanleitungen des NABU: Bretter mit 18 mm, Einflug 2 cm, Eingang 10 × 10 cm
+        "bats" => Opts { w: 280.0, d: 50.0, h: 400.0, t: 18.0, play: 0.3, eave: 20.0, hang: 6.0, gate: 20.0, ..o },
+        "hedgehog" => Opts { w: 450.0, d: 300.0, h: 260.0, t: 18.0, play: 0.3, eave: 40.0, gate: 100.0, ..o },
+        _ => o,
+    }
 }
 impl Default for GardenHouse {
     fn default() -> Self {
-        GardenHouse { o: preset("insect"), kind: "insect".into(), words: Words::new("") }
+        GardenHouse { o: preset("insect"), words: Words::new("") }
     }
 }
 impl GardenHouse {
+    /// Kasten für Tiere mit eigenem Aufbau, ohne Giebel
+    fn wild(&self) -> bool {
+        matches!(self.o.kind.as_str(), "bats" | "hedgehog")
+    }
     fn made(&self, tool: f64, c: &Ctx, warn: &mut Vec<String>) -> Option<House> {
         let o = Opts { tool, ..self.o.clone() };
         let mut h = house(&o).ok()?;
+        if let Some((i, b)) = h.text {
+            (h.pieces[i].marks, h.pieces[i].lines) = self.words.fit(c.tx, b, warn);
+            return Some(h);
+        }
         // der Name steht auf dem rechten Dachbrett; dort zeigt x nach links und y nach unten, also um 180 Grad gedreht
         let roof = h.pieces.iter_mut().find(|p| p.name == "houseRoofA")?;
         let side = o.eave + 2.0 * o.t + 8.0;
@@ -67,11 +78,11 @@ impl Generator for GardenHouse {
     fn load(&mut self, saved: &str) {
         let Ok(s) = serde_json::from_str::<Value>(saved) else { return };
         *self = Self::default();
-        take_enum(&s, "kind", &mut self.kind, &KINDS);
-        self.o = preset(&self.kind);
+        take_enum(&s, "kind", &mut self.o.kind, &KINDS);
+        self.o = preset(&self.o.kind);
         let o = &mut self.o;
-        for (k, v, lo, hi) in [("w", &mut o.w, 100.0, 800.0), ("d", &mut o.d, 60.0, 500.0), ("h", &mut o.h, 80.0, 800.0), ("t", &mut o.t, 4.0, 25.0), ("play", &mut o.play, 0.0, 1.0), ("eave", &mut o.eave, 0.0, 100.0),
-            ("rim", &mut o.rim, 10.0, 100.0), ("hang", &mut o.hang, 0.0, 20.0)] {
+        for (k, v, lo, hi) in [("w", &mut o.w, 100.0, 800.0), ("d", &mut o.d, if o.kind == "bats" { 35.0 } else { 60.0 }, 500.0), ("h", &mut o.h, 80.0, 800.0), ("t", &mut o.t, 4.0, 25.0), ("play", &mut o.play, 0.0, 1.0), ("eave", &mut o.eave, 0.0, 100.0),
+            ("rim", &mut o.rim, 10.0, 100.0), ("hang", &mut o.hang, 0.0, 20.0), ("gate", &mut o.gate, 0.0, 200.0)] {
             take_num(&s, k, v, lo, hi);
         }
         take_count(&s, "cols", &mut o.cols, 1, 6);
@@ -81,44 +92,61 @@ impl Generator for GardenHouse {
     }
     fn save(&self) -> String {
         let o = &self.o;
-        let mut s = json!({ "kind": self.kind, "w": o.w, "d": o.d, "h": o.h, "t": o.t, "play": o.play, "eave": o.eave, "rim": o.rim, "hang": o.hang, "cols": o.cols, "rows": o.rows, "drain": o.drain });
+        let mut s = json!({ "kind": o.kind, "w": o.w, "d": o.d, "h": o.h, "t": o.t, "play": o.play, "eave": o.eave, "rim": o.rim, "hang": o.hang, "gate": o.gate, "cols": o.cols, "rows": o.rows, "drain": o.drain });
         self.words.save(&mut s);
         s.to_string()
     }
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
         let tx = c.tx;
         super::form::card(ui, tx, "layout");
-        let before = self.kind.clone();
-        pick(ui, tx, "gdh-kind", tx.t("gdh.kind"), &mut self.kind, &KINDS, "gdh.kind.");
-        if before != self.kind {
-            self.o = preset(&self.kind);
+        let before = self.o.kind.clone();
+        pick(ui, tx, "gdh-kind", tx.t("gdh.kind"), &mut self.o.kind, &KINDS, "gdh.kind.");
+        if before != self.o.kind {
+            self.o = preset(&self.o.kind);
         }
+        let wild = self.wild();
         let o = &mut self.o;
-        if o.feeder {
-            num(ui, tx.t("gdh.rim"), &mut o.rim, 10.0, 100.0, 1.0, "mm");
-            hint(ui, tx.t("gdh.feedHint"));
-        } else {
-            count(ui, tx.t("wtr.cols"), &mut o.cols, 1, 6);
-            count(ui, tx.t("gdh.rows"), &mut o.rows, 1, 8);
-            hint(ui, tx.t("gdh.beeHint"));
+        let bats = o.kind == "bats";
+        match o.kind.as_str() {
+            "feeder" => {
+                num(ui, tx.t("gdh.rim"), &mut o.rim, 10.0, 100.0, 1.0, "mm");
+                hint(ui, tx.t("gdh.feedHint"));
+            }
+            "bats" => {
+                num(ui, tx.t("gdh.slit"), &mut o.gate, 10.0, 40.0, 1.0, "mm");
+                hint(ui, tx.t("gdh.batHint"));
+            }
+            "hedgehog" => {
+                num(ui, tx.t("gdh.gate"), &mut o.gate, 60.0, 200.0, 1.0, "mm");
+                hint(ui, tx.t("gdh.hogHint"));
+            }
+            _ => {
+                count(ui, tx.t("wtr.cols"), &mut o.cols, 1, 6);
+                count(ui, tx.t("gdh.rows"), &mut o.rows, 1, 8);
+                hint(ui, tx.t("gdh.beeHint"));
+            }
         }
         super::form::card(ui, tx, "size");
         num(ui, tx.t("part.width"), &mut o.w, 100.0, 800.0, 1.0, "mm");
-        num(ui, tx.t("gdh.d"), &mut o.d, 60.0, 500.0, 1.0, "mm");
-        num(ui, tx.t("gdh.h"), &mut o.h, 80.0, 800.0, 1.0, "mm");
+        num(ui, tx.t(if bats { "gdh.dBat" } else { "gdh.d" }), &mut o.d, if bats { 35.0 } else { 60.0 }, if bats { 120.0 } else { 500.0 }, 1.0, "mm");
+        num(ui, tx.t(if bats { "gdh.hBat" } else { "gdh.h" }), &mut o.h, 80.0, 800.0, 1.0, "mm");
         super::form::card(ui, tx, "roof");
         num(ui, tx.t("gdh.eave"), &mut o.eave, 0.0, 100.0, 1.0, "mm");
-        self.words.fields(ui, tx, "gdh", tx.t("gdh.text"));
-        super::form::card(ui, tx, "holes");
-        if !self.o.feeder {
-            num(ui, tx.t("gdh.hang"), &mut self.o.hang, 0.0, 20.0, 0.5, "mm");
+        self.words.fields(ui, tx, "gdh", tx.t(if wild { "gdh.textFront" } else { "gdh.text" }));
+        if self.o.kind != "hedgehog" {
+            super::form::card(ui, tx, "holes");
+            if self.o.kind != "feeder" {
+                num(ui, tx.t("gdh.hang"), &mut self.o.hang, 0.0, 20.0, 0.5, "mm");
+            }
+            if !wild {
+                check(ui, tx.t("gdh.drain"), &mut self.o.drain);
+            }
         }
-        check(ui, tx.t("gdh.drain"), &mut self.o.drain);
         super::form::card(ui, tx, "fit");
         num(ui, tx.t("box.t"), &mut self.o.t, 4.0, 25.0, 0.1, "mm");
         num(ui, tx.t("ds.play"), &mut self.o.play, 0.0, 1.0, 0.05, "mm");
         hint(ui, tx.t("gen.fitHint"));
-        hint(ui, tx.t("gdh.weather"));
+        hint(ui, tx.t(if wild { "gdh.wild" } else { "gdh.weather" }));
     }
     fn has3d(&self) -> bool {
         true
@@ -136,14 +164,17 @@ impl Generator for GardenHouse {
         let (tx, mut warn) = (c.tx, vec![]);
         let tool = if c.mode == "mill" { c.tool_d.unwrap_or(0.0) } else { 0.0 };
         let Some(h) = self.made(tool, c, &mut warn) else {
-            return Out { warn: vec![tx.t("osg.warnCalc")], ..Out::default() };
+            return Out { warn: vec![tx.t(if self.wild() { "gdh.warnSmall" } else { "osg.warnCalc" })], ..Out::default() };
         };
         let (o, f) = (&self.o, |v: f64| to_fixed(v, 0));
         let l = laid(tx, &h.pieces, c.bed);
         if h.tight {
-            warn.push(tx.t(if o.feeder { "gdh.warnOpen" } else { "gdh.warnCells" }));
+            warn.push(tx.t(if o.kind == "feeder" { "gdh.warnOpen" } else { "gdh.warnCells" }));
         }
-        if !o.feeder && o.d < 80.0 {
+        if o.kind == "hedgehog" && o.gate < 100.0 {
+            warn.push(tx.t("gdh.warnGate"));
+        }
+        if o.kind == "insect" && o.d < 80.0 {
             warn.push(tx.t("gdh.warnDepth"));
         }
         if tool > o.t + o.play + 1e-6 {
@@ -152,7 +183,13 @@ impl Generator for GardenHouse {
         warn.extend(bed_warnings(tx, &l));
         let n = l.parts.len().to_string();
         let size = [("n", n.clone()), ("h", f(h.high)), ("w", f(h.cell[0].max(0.0))), ("c", f(h.cell[1].max(0.0)))];
-        let info = vec![tx.tv(if o.feeder { "gdh.infoFeeder" } else { "gdh.info" }, &size), tx.t("gdh.build")];
+        let (info, build) = match o.kind.as_str() {
+            "feeder" => ("gdh.infoFeeder", "gdh.build"),
+            "bats" => ("gdh.infoBats", "gdh.build.bats"),
+            "hedgehog" => ("gdh.infoHog", "gdh.build.hedgehog"),
+            _ => ("gdh.info", "gdh.build"),
+        };
+        let info = vec![tx.tv(info, &size), tx.t(build)];
         Out { layout: Layout::Keep, info, warn, done: tx.tv("gdh.done", &[("n", n)]), parts: l.parts }
     }
 }
@@ -163,22 +200,27 @@ mod tests {
     use crate::texts::Texts;
 
     #[test]
-    fn both_houses_fit_together() {
+    fn every_house_fits_together() {
         let tx = Texts::new("en");
         // Haus mit 2 × 2 Fächern: 2 Giebel, Boden, 2 Zwischenböden, 2 Seiten, 2 Trenner, 2 Dachbretter
-        for (kind, parts) in [("insect", 11), ("feeder", 7)] {
+        // Kasten: vorn, hinten, 2 Seiten, Leiste am Einflug, Dach, Leiste zum Aufhängen. Igelhaus: vorn, hinten, 2 Seiten, Zwischenwand, Deckel, 2 Leisten
+        for (kind, parts, d) in [("insect", 11, 160), ("feeder", 7, 160), ("bats", 7, 60), ("hedgehog", 8, 320)] {
             for (mode, tool) in [("laser", None), ("mill", Some(4.0))] {
                 let c = Ctx { tx: &tx, bed: [1200.0, 900.0], mode, tool_d: tool };
                 let mut g = GardenHouse::default();
-                g.load(&format!(r#"{{"kind":"{kind}","text":"Villa","d":160}}"#));
+                g.load(&format!(r#"{{"kind":"{kind}","text":"Villa","d":{d}}}"#));
                 let m = g.made(tool.unwrap_or(0.0), &c, &mut vec![]).unwrap();
                 super::super::build3d::check_kit(&format!("{kind} {mode}"), &m.pieces, g.o.t);
                 let o = g.build(&c);
                 assert_eq!((o.parts.len(), o.warn.len()), (parts, 0), "{kind} {:?}", o.warn);
+                assert!(m.pieces.iter().any(|p| !p.marks.is_empty()), "{kind}");
+                let mut again = GardenHouse::default();
+                again.load(&g.save());
+                assert_eq!(again.save(), g.save());
             }
         }
         let c = Ctx { tx: &tx, bed: [1200.0, 900.0], mode: "laser", tool_d: None };
-        for (set, key) in [(r#"{"cols":6}"#, "gdh.warnCells"), (r#"{"kind":"feeder","h":80,"rim":100}"#, "gdh.warnOpen"), (r#"{"d":70}"#, "gdh.warnDepth")] {
+        for (set, key) in [(r#"{"cols":6}"#, "gdh.warnCells"), (r#"{"kind":"feeder","h":80,"rim":100}"#, "gdh.warnOpen"), (r#"{"d":70}"#, "gdh.warnDepth"), (r#"{"kind":"hedgehog","gate":80}"#, "gdh.warnGate"), (r#"{"kind":"hedgehog","w":250}"#, "gdh.warnSmall"), (r#"{"kind":"bats","gate":40}"#, "gdh.warnSmall")] {
             let mut g = GardenHouse::default();
             g.load(set);
             assert!(g.build(&c).warn.contains(&tx.t(key)), "{set}: {:?}", g.build(&c).warn);

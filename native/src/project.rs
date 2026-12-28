@@ -353,7 +353,7 @@ impl Project {
 
     /// Linienstücke aller gezeigten Formen; zweiter Wert = Formen ohne Linien (Bilder, Text …), als Rahmen gezeigt
     pub fn segments(&self, look: &crate::linelook::LineLook) -> (Vec<Seg>, usize) {
-        to_segments(self.shapes(), look)
+        to_segments(self.shapes(), look, &crate::drawlayers::Paint::of(self))
     }
 }
 
@@ -512,7 +512,7 @@ pub fn shape_segments(s: &Value, rgba: [u8; 4], out: &mut Vec<Seg>) -> bool {
     false
 }
 
-pub fn to_segments(shapes: &[Value], look: &crate::linelook::LineLook) -> (Vec<Seg>, usize) {
+fn to_segments(shapes: &[Value], look: &crate::linelook::LineLook, paint: &crate::drawlayers::Paint) -> (Vec<Seg>, usize) {
     let mut out = Vec::new();
     let mut boxes = 0;
     for s in shapes {
@@ -524,12 +524,12 @@ pub fn to_segments(shapes: &[Value], look: &crate::linelook::LineLook) -> (Vec<S
             continue;
         }
         let from = out.len();
-        if shape_segments(s, look.color(s), &mut out) {
+        if shape_segments(s, paint.color(s, look.color(s)), &mut out) {
             boxes += 1;
         }
         // Rahmen eines Bildes: beim Laser die Farbe seiner Ebene
         if s.get("type").and_then(|t| t.as_str()) == Some("image") {
-            if let Some(c) = look.image_color(s) {
+            if let Some(c) = look.image_color(s).map(|c| paint.color(s, c)) {
                 out[from..].iter_mut().for_each(|g| g.rgba = c);
             }
         }

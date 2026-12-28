@@ -1,10 +1,12 @@
 //! WERKZEUGHALTER ZUM EINHÄNGEN – Fenster zur Rechnung aus core/src/cleat.rs
 use super::boxkit::hint;
-use super::build3d::{extra, laid, view, Words};
+use super::build3d::{dowel, extra, laid, view, Words};
 use super::platelist::{bed_warnings, count, take_count};
 use super::{check, num, pick, take_bool, take_enum, take_num, Ctx, Generator, Layout, Out};
 use crate::cleat::{holder, preset, Holder, Opts, KINDS, RAILS};
+use crate::flatkit::circle;
 use crate::jsmath::{js_num, to_fixed};
+use crate::kit::Place;
 use eframe::egui;
 use serde_json::{json, Value};
 
@@ -92,18 +94,27 @@ impl Generator for CleatHolder {
         let kind = self.o.kind.clone();
         let o = &mut self.o;
         super::form::card(ui, tx, "content");
-        count(ui, tx.t(if kind == "tray" { "wtr.cols" } else { "clt.n" }), &mut o.n, 1, 20);
+        if kind != "roll" {
+            count(ui, tx.t(if kind == "tray" { "wtr.cols" } else { "clt.n" }), &mut o.n, 1, 20);
+        }
         match kind.as_str() {
+            "roll" => {
+                num(ui, tx.t("rol.band"), &mut o.cell, 20.0, 300.0, 1.0, "mm");
+                num(ui, tx.t("rol.dia"), &mut o.deep, 30.0, 350.0, 5.0, "mm");
+                num(ui, tx.t("rod.d"), &mut o.hole, 8.0, 40.0, 0.5, "mm");
+            }
             "tray" => {
                 num(ui, tx.t("clt.cell"), &mut o.cell, 20.0, 300.0, 1.0, "mm");
                 num(ui, tx.t("clt.lip"), &mut o.lip, 15.0, 250.0, 1.0, "mm");
             }
-            "drills" => {
+            "drills" | "hammers" | "spanners" => {
                 num(ui, tx.t("clt.cell"), &mut o.cell, 20.0, 300.0, 1.0, "mm");
                 num(ui, tx.t("clt.slot"), &mut o.hole, 4.0, 150.0, 1.0, "mm");
                 num(ui, tx.t("clt.long"), &mut o.long, 10.0, 250.0, 1.0, "mm");
-                check(ui, tx.t("clt.deck"), &mut o.second);
-                hint(ui, tx.t("clt.drillHint"));
+                if kind == "drills" {
+                    check(ui, tx.t("clt.deck"), &mut o.second);
+                }
+                hint(ui, tx.t(if kind == "drills" { "clt.drillHint" } else { "clt.openHint" }));
             }
             k => {
                 if k == "drivers" {
@@ -132,11 +143,13 @@ impl Generator for CleatHolder {
         hint(ui, tx.t(&format!("clt.railHint.{}", o.rail)));
         super::form::card(ui, tx, "size");
         num(ui, tx.t("jwl.h"), &mut o.h, 60.0, 500.0, 5.0, "mm");
-        if matches!(kind.as_str(), "drills" | "tray") {
+        if matches!(kind.as_str(), "drills" | "hammers" | "spanners" | "tray") {
             num(ui, tx.t("clt.deep"), &mut o.deep, 30.0, 350.0, 5.0, "mm");
         }
-        super::form::card(ui, tx, "text");
-        self.words.fields(ui, tx, "clt", tx.t("ds.text"));
+        if kind != "roll" {
+            super::form::card(ui, tx, "text");
+            self.words.fields(ui, tx, "clt", tx.t("ds.text"));
+        }
         super::form::card(ui, tx, "fit");
         num(ui, tx.t("box.t"), &mut self.o.t, 5.0, 20.0, 0.1, "mm");
         num(ui, tx.t("ds.play"), &mut self.o.play, 0.0, 1.0, 0.05, "mm");
@@ -151,6 +164,19 @@ impl Generator for CleatHolder {
         if let Some((area, at, len)) = &m.wall {
             v.as_array_mut()?.extend(extra("cltWall", area, at, *len, [150, 112, 74]));
         }
+        if let Some((q, len)) = m.rod {
+            // der Stab in Stücken, wie beim Rollenhalter: außen, in der Seite und bis zur Rolle
+            let (o, list) = (&self.o, v.as_array_mut()?);
+            let at = |x: f64| Place::side([x, q[1], q[2]]);
+            let (x0, w) = ((m.size[0] - o.cell) / 2.0, m.size[0]);
+            for (from, to) in [(q[0], o.t), (o.t, x0), (x0 + o.cell, w - o.t), (w - o.t, q[0] + len)] {
+                list.extend(dowel(&at(from), o.hole, to - from));
+            }
+            let core = (0.3 * o.deep).max(o.hole + 6.0).min(o.deep - 6.0);
+            let ring = vec![vec![circle([0.0; 2], o.deep / 2.0), circle([0.0; 2], core / 2.0).into_iter().rev().collect()]];
+            // die Rolle hängt auf dem Stab
+            list.extend(extra("rolRoll", &ring, &Place::side([x0, q[1], q[2] - (core - o.hole) / 2.0]), o.cell, [236, 232, 222]));
+        }
         Some((v, self.o.t))
     }
     fn build(&self, c: &Ctx) -> Out {
@@ -158,10 +184,10 @@ impl Generator for CleatHolder {
         let tool = if c.mode == "mill" { c.tool_d.unwrap_or(0.0) } else { 0.0 };
         let (o, f) = (&self.o, |v: f64| to_fixed(v, 0));
         let Some(m) = self.made(c, tool, &mut warn) else {
-            return Out { warn: vec![tx.t(if o.kind == "drills" && o.cell < o.hole + 2.0 * o.t { "clt.warnCell" } else { "clt.warnSmall" })], ..Out::default() };
+            return Out { warn: vec![tx.t(if matches!(o.kind.as_str(), "drills" | "hammers" | "spanners") && o.cell < o.hole + 2.0 * o.t { "clt.warnCell" } else { "clt.warnSmall" })], ..Out::default() };
         };
         if m.thin {
-            warn.push(tx.t("clt.warnHole"));
+            warn.push(tx.t(if m.rod.is_some() { "rod.warnTool" } else { "clt.warnHole" }));
         }
         if o.t < 8.0 {
             warn.push(tx.t("clt.warnThin"));
@@ -177,7 +203,10 @@ impl Generator for CleatHolder {
         warn.extend(bed_warnings(tx, &l));
         let n = l.parts.len().to_string();
         let rail = if o.rail == "step" { tx.t("clt.screw") } else { tx.tv("clt.saw", &[("l", f(o.len)), ("h", f(m.rail)), ("t", js_num((o.thick * 10.0).round() / 10.0))]) };
-        let info = vec![tx.tv("sto.info", &[("n", n.clone()), ("w", f(m.size[0])), ("d", f(m.size[1])), ("h", f(m.size[2]))]), rail, tx.t("clt.build"), tx.t("clt.load")];
+        let mut info = vec![tx.tv("sto.info", &[("n", n.clone()), ("w", f(m.size[0])), ("d", f(m.size[1])), ("h", f(m.size[2]))]), rail, tx.t("clt.build"), tx.t("clt.load")];
+        if let Some((_, l)) = m.rod {
+            info.insert(1, tx.tv("rod.need", &[("n", "1".into()), ("d", to_fixed(o.hole, 1)), ("l", f(l))]));
+        }
         Out { layout: Layout::Keep, info, warn, done: tx.tv("sto.done", &[("n", n)]), parts: l.parts }
     }
 }
@@ -193,7 +222,7 @@ mod tests {
         for (i, rail) in ["step", "french", "step", "french"].into_iter().enumerate() {
             for kind in KINDS {
                 let d = preset(kind);
-                let set = json!({ "kind": kind, "rail": rail, "n": 1 + i, "rows": 1 + i % 3, "second": i > 1, "withRail": i == 0, "t": 8 + 2 * i, "h": d.h + 40.0 * i as f64, "len": 1500, "gap": 16, "lip": 60, "text": if i % 2 == 0 { "Emma" } else { "" } }).to_string();
+                let set = json!({ "kind": kind, "rail": rail, "n": 1 + i, "rows": 1 + i % 3, "second": i > 1, "withRail": i == 0, "t": 8 + 2 * i, "h": d.h + 40.0 * i as f64, "len": 1500, "gap": 16, "cell": d.cell.max(d.hole + 4.0 * i as f64 + 20.0), "lip": 60, "text": if i % 2 == 0 { "Emma" } else { "" } }).to_string();
                 let (mode, tool) = if i % 2 == 0 { ("laser", None) } else { ("mill", Some(6.0)) };
                 let c = Ctx { tx: &tx, bed: [1600.0, 1200.0], mode, tool_d: tool };
                 let mut g = CleatHolder::default();
@@ -203,7 +232,7 @@ mod tests {
                 let o = g.build(&c);
                 assert!(o.warn.is_empty(), "{set}: {:?}", o.warn);
                 // die gesägte Leiste ist nur in der 3D-Ansicht
-                assert_eq!(g.panels3d(&c).unwrap().0.as_array().unwrap().len(), o.parts.len() + usize::from(rail == "french"), "{set}");
+                assert_eq!(g.panels3d(&c).unwrap().0.as_array().unwrap().len(), o.parts.len() + usize::from(rail == "french") + if kind == "roll" { 5 } else { 0 }, "{set}");
                 let mut h = CleatHolder::default();
                 h.load(&g.save());
                 assert_eq!(h.save(), g.save());

@@ -162,6 +162,10 @@ pub const ICONS: &[(&str, &str)] = &[
     ("printCut", r#"<rect x="5" y="3" width="14" height="18" rx="1"/><path d="M3 6h4M5 4v4M17 18h4M19 16v4"/><circle cx="12" cy="12" r="3.2" stroke-dasharray="2 1.5"/>"#),
     ("slot", r#"<rect x="3" y="8" width="18" height="8" rx="4"/>"#),
     ("ring", r#"<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4"/>"#),
+    ("free", r#"<path d="M3 17c2-7 5-9 6.5-6.5S8 18 10.500 18.500 14 9 16.500 8.500 18 13 21 11"/>"#),
+    ("arrow", r#"<path d="M3 10h10V5.500L21 12l-8 6.500V14H3z"/>"#),
+    ("rect3", r#"<path d="M3.500 13L14 4l6.500 7L10 20z"/><circle cx="3.500" cy="13" r="1.500" fill="currentColor"/><circle cx="14" cy="4" r="1.500" fill="currentColor"/><circle cx="20.500" cy="11" r="1.500" fill="currentColor"/>"#),
+    ("circle3", r#"<circle cx="12" cy="12" r="8"/><circle cx="4.500" cy="9.200" r="1.500" fill="currentColor"/><circle cx="16" cy="5.100" r="1.500" fill="currentColor"/><circle cx="16.600" cy="18.500" r="1.500" fill="currentColor"/>"#),
     ("arcCenter", r#"<path d="M19 15a7 7 0 10-14 0"/><circle cx="12" cy="15" r="1.3" fill="currentColor"/><path d="M12 15l7 0" stroke-dasharray="1.5 1.8" opacity=".6"/>"#),
     ("dedupe", r#"<path d="M3 8h18"/><path d="M3 12h18" stroke-dasharray="2 2.2" opacity=".55"/><path d="M9 17l6 5M15 17l-6 5" transform="translate(0 -2)"/>"#),
     ("jobHere", r#"<rect x="8" y="8" width="13" height="13" rx="1" stroke-dasharray="2.5 2"/><path d="M8 3v8M4 7h8"/><circle cx="8" cy="7" r="1.6"/>"#),
@@ -347,7 +351,7 @@ mod tests {
 
     #[test]
     fn table_is_complete_and_unique() {
-        assert_eq!(ICONS.len(), 309);
+        assert_eq!(ICONS.len(), 313);
         let mut names: Vec<&str> = ICONS.iter().map(|i| i.0).collect();
         names.sort();
         names.dedup();
@@ -357,6 +361,6 @@ mod tests {
         for (n, v) in ICONS {
             assert!(!v.is_empty() && v.starts_with('<') && v.ends_with('>'), "{n}");
         }
-        assert_eq!(all().as_object().unwrap().len(), 309);
+        assert_eq!(all().as_object().unwrap().len(), 313);
     }
 }

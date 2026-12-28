@@ -1,18 +1,18 @@
 //! KOPFHÖRERHALTER: ein Ständer aus zwei oder mehr gleichen Platten hintereinander, oben rund für den Bügel, oder drei Haken an einem
-//! Brett für die Wand, die zusammen einen Bogen bilden.
+//! Brett für die Wand, die zusammen einen Bogen bilden. „table": drei Haken an einem Brett, das unter die Tischplatte geschraubt wird.
 use crate::flatkit::{area_of, circle, cut, rect, round_rect, soften, tidy, union, XY};
 use crate::kit::{mortises, plate, tabs, tenons, with_tenons, Piece, Place};
 use crate::motifs::{gap, put};
 use crate::polyclip::Multi;
 
-pub const KINDS: [&str; 2] = ["stand", "wall"];
+pub const KINDS: [&str; 3] = ["stand", "wall", "table"];
 pub const BODIES: [&str; 3] = ["post", "wide", "head"];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Opts {
     pub kind: String,
     pub body: String,
-    /// Höhe bis zur Auflage (Wand: Höhe des Bretts), Breite des Bretts an der Wand
+    /// Höhe bis zur Auflage (Wand: Höhe des Bretts, Tisch: von der Auflage bis zum Brett), Breite des Bretts an der Wand
     pub h: f64,
     pub w: f64,
     /// Auflage: Breite des Bogens, Länge von vorn nach hinten (so breit wie der Bügel)
@@ -53,7 +53,60 @@ pub fn least_base(o: &Opts) -> XY {
 }
 
 pub fn stand(o: &Opts) -> Result<Stand, String> {
-    if o.kind == "stand" { standing(o) } else { wall(o) }
+    match o.kind.as_str() {
+        "stand" => standing(o),
+        "table" => under(o),
+        _ => wall(o),
+    }
+}
+/// unter dem Tisch: Brett oben, drei Haken hängen daran, ein Stab verbindet sie. Vorn ist y = 0, der Tisch ist oben
+fn under(o: &Opts) -> Result<Stand, String> {
+    let (w, t, tool) = (o.w, o.t, o.tool);
+    let sp = 0.38 * o.rest;
+    let s = sag(o.rest) * (sp / (o.rest / 2.0)).powi(2);
+    // Arm: Nase, Mulde für den Bügel, Stiel; oben wird der Stiel nach hinten breiter und steckt im Brett
+    let (nose, tip) = (11.0, 9.0);
+    let reach = tip + o.band + 8.0;
+    let (stem, flare) = ((3.2 * t).max(22.0), (2.0 * t).max(18.0));
+    let low = (3.0 * t).max(18.0);
+    let edge = o.screw + 7.0;
+    if o.h < nose + 25.0 || w < 2.0 * sp + t + 4.0 * edge {
+        return Err("small".into());
+    }
+    let deep = reach + stem + flare + 8.0;
+    // Auflage des mittleren Hakens; die äußeren sitzen tiefer
+    let (mid, out_z) = (low + s, low);
+    let top = mid + o.h;
+    let bar = (2.2 * t).max(12.0);
+    let zb = top - (1.4 * flare).max(24.0) - bar - 4.0;
+    if zb < mid + 4.0 {
+        return Err("small".into());
+    }
+    let tw = stem + flare;
+    let at = [[0.22 * tw, 0.78 * tw]];
+    let arm = |r: f64| -> Result<Multi, String> {
+        let k = reach + stem;
+        let ring = vec![[k, r - low], [k, top - 1.4 * flare], [k + flare, top - 2.0], [k + flare, top + 20.0], [reach, top + 20.0], [reach, r], [tip, r], [tip, r + nose], [0.0, r + nose], [0.0, r - 12.0], [0.55 * reach, r - low]];
+        let body = crate::flatkit::common(area_of(tidy(soften(&ring, 3.0, 5.0))), rect(-1.0, r - low - 1.0, deep + 1.0, top))?;
+        let slot = mortises([reach + stem / 2.0, zb], true, &[[0.0, bar]], t, o.play, tool);
+        plate(with_tenons(body, &tenons([reach + tw, top], [reach, top], &at.map(|q| [tw - q[1], tw - q[0]]), t), tool)?, &slot)
+    };
+    let xs = [w / 2.0 - sp, w / 2.0, w / 2.0 + sp];
+    let mut holes: Vec<Multi> = xs.iter().flat_map(|x| mortises([*x, reach], true, &at, t, o.play, tool)).collect();
+    if o.screw > 0.0 {
+        let r = (o.screw / 2.0).max(tool / 2.0);
+        holes.extend([[edge, edge], [w - edge, edge], [edge, deep - edge], [w - edge, deep - edge]].map(|c| area_of(circle(c, r))));
+    }
+    let board = cut(area_of(round_rect(0.0, 0.0, w, deep, 10.0)), &holes)?;
+    let place = |x: f64| Place::side([x - t / 2.0, 0.0, 0.0]);
+    let len = 2.0 * sp + t + 10.0;
+    let pieces = vec![
+        Piece::new("phoneTop", board, vec![Place::flat([0.0, 0.0, top])]),
+        Piece::new("phoneHook", arm(out_z)?, vec![place(xs[0]), place(xs[2])]),
+        Piece::new("phoneHook", arm(mid)?, vec![place(xs[1])]),
+        Piece::new("phoneBar", rect(0.0, 0.0, len, bar), vec![Place::front([w / 2.0 - len / 2.0, reach + stem / 2.0 + t / 2.0, zb])]),
+    ];
+    Ok(Stand { pieces, text: (0, [0.0; 4]), size: [w, deep, top + t], motif: 0.0 })
 }
 
 /// Bogen von rechts nach links: Breite `rest`, Scheitel bei (0, h)
@@ -224,7 +277,11 @@ fn wall(o: &Opts) -> Result<Stand, String> {
 #[cfg(test)]
 pub(crate) fn defaults(kind: &str) -> Opts {
     let o = Opts { kind: kind.into(), body: "post".into(), h: 250.0, w: 150.0, rest: 100.0, band: 32.0, plates: 2, n: 1, pitch: 110.0, base: [150.0, 130.0], cable: true, tile: vec![], screw: 4.0, t: 5.0, play: 0.15, tool: 0.0 };
-    if kind == "wall" { Opts { h: 130.0, ..o } } else { o }
+    match kind {
+        "wall" => Opts { h: 130.0, ..o },
+        "table" => Opts { h: 90.0, ..o },
+        _ => o,
+    }
 }
 
 #[cfg(test)]
@@ -255,6 +312,25 @@ mod tests {
                 assert!([[0, 1], [2, 1], [2, 3], [0, 3]].iter().all(|k| inside(&s.pieces[i].area, q[k[0]], q[k[1]])), "{name}: {q:?}");
             }
         }
+    }
+    #[test]
+    fn a_hook_under_the_table() {
+        for (rest, band, h, t, tool) in [(100.0, 32.0, 90.0, 5.0, 0.0), (80.0, 25.0, 75.0, 3.0, 0.0), (120.0, 45.0, 120.0, 9.0, 6.0), (100.0, 40.0, 160.0, 12.0, 6.0)] {
+            let o = Opts { rest, band, h, t, tool, w: 0.8 * rest + 80.0, ..defaults("table") };
+            let s = stand(&o).unwrap_or_else(|e| panic!("{rest}: {e}"));
+            assert_eq!(clash(&s.pieces, t, 0.03), None, "{rest}");
+            assert_eq!(s.pieces.iter().map(|p| p.at.len()).sum::<usize>(), 5);
+            for p in &s.pieces {
+                assert_eq!(p.area.len(), 1, "{rest} {}", p.name);
+                let th = thinnest(&p.area).unwrap_or((9.0, [0.0; 2]));
+                assert!(th.0 > (0.9 * t).min(5.0), "{rest} {}: {th:?}", p.name);
+            }
+            // der Bügel hat vor dem Stiel Platz, die Mitte liegt höher als die Enden
+            let (out, mid) = (&s.pieces[1].area, &s.pieces[2].area);
+            let level = |a: &Multi| (0..4000).map(|i| i as f64 * 0.05).find(|z| inside(a, 9.0 + band / 2.0, z - 0.05) && !inside(a, 9.0 + band / 2.0, *z)).unwrap();
+            assert!((level(mid) - level(out) - sag(rest) * 0.5776).abs() < 0.11 && !inside(mid, 9.0 + band + 7.0, level(mid) + 3.0), "{rest}");
+        }
+        assert!(stand(&Opts { h: 30.0, ..defaults("table") }).is_err() && stand(&Opts { w: 90.0, ..defaults("table") }).is_err());
     }
     #[test]
     fn a_hook_for_the_wall() {

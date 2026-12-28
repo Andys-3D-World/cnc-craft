@@ -15,6 +15,8 @@ pub struct JobWins {
     pub sheet: Option<sheetwin::SheetWin>,
     /// Export-Fenster offen
     pub export: bool,
+    /// Zeichen-Ebenen als Ebenen in die Datei
+    pub export_layers: bool,
 }
 
 /// Endungen im Dialog „G-Code laden“ (wie die App)
@@ -279,10 +281,10 @@ mod twins {
             let mode = p.bed_mode(p.active).to_string();
             let sel: Vec<usize> = c["sel"].as_array().map(|a| a.iter().map(|x| x.as_u64().unwrap() as usize).collect()).unwrap_or_default();
             let all = exportwin::shapes_for(p.shapes(), &lib.bed, &sel, true);
-            let items = exportwin::items(&all, &mode, &lib.layers, lib.layer);
+            let items = exportwin::items(&all, &mode, &lib.layers, lib.layer, &[]);
             same(&Value::Array(items.clone()), &app["items"], &format!("{name}: items"));
             let picked = exportwin::shapes_for(p.shapes(), &lib.bed, &sel, false);
-            let sel_items = exportwin::items(&picked, &mode, &lib.layers, lib.layer);
+            let sel_items = exportwin::items(&picked, &mode, &lib.layers, lib.layer, &[]);
             if !sel.is_empty() {
                 same(&Value::Array(sel_items.clone()), &app["selItems"], &format!("{name}: selection"));
             }

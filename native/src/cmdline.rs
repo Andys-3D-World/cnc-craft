@@ -96,6 +96,10 @@ pub fn draw_tool(cmd: &str) -> Option<(&'static str, Option<Tool>)> {
         "ring" => ("ring", Some(Tool::Ring)),
         "arc" => ("arc", Some(Tool::Arc)),
         "arcCenter" => ("arcCenter", Some(Tool::ArcCenter)),
+        "spiral" => ("spiral", Some(Tool::Spiral)),
+        "arrow" => ("arrow", Some(Tool::Arrow)),
+        "rect3" => ("rect3", Some(Tool::Rect3)),
+        "circle3" => ("circle3", Some(Tool::Circle3)),
         "measure" => ("measure", Some(Tool::Measure)),
         _ => return None,
     })
@@ -228,7 +232,9 @@ impl App {
             Mode::Draw { tool, first, .. } => match tool {
                 Tool::Line => pick(self, !self.ed.line.is_empty(), "cl.nextLine", "cl.start"),
                 Tool::Rect | Tool::Ellipse | Tool::Slot => pick(self, first.is_some(), "cl.corner2", "cl.corner1"),
-                Tool::Polygon | Tool::Star | Tool::Ring => pick(self, first.is_some(), "cl.edge", "cl.center"),
+                Tool::Polygon | Tool::Star | Tool::Ring | Tool::Spiral => pick(self, first.is_some(), "cl.edge", "cl.center"),
+                Tool::Arrow => pick(self, first.is_some(), "cl.arcEnd", "cl.start"),
+                Tool::Rect3 | Tool::Circle3 => t(self, ["cl.point1", "cl.point2", "cl.point3"][self.dt.pts.len().min(2)]),
                 Tool::Arc => t(self, ["cl.start", "cl.arcEnd", "cl.arcMid"][self.dt.pts.len().min(2)]),
                 Tool::ArcCenter => t(self, ["cl.center", "cl.start", "cl.arcEnd"][self.dt.pts.len().min(2)]),
                 Tool::Measure => pick(self, first.is_some(), "cl.point2", "cl.point1"),
@@ -371,7 +377,7 @@ impl App {
         let Mode::Draw { tool, first, began } = self.a2.cl.mode.clone() else { return };
         match tool {
             Tool::Line => self.ed.line.push(p),
-            Tool::Rect | Tool::Ellipse | Tool::Polygon | Tool::Star | Tool::Slot | Tool::Ring => match first {
+            Tool::Rect | Tool::Ellipse | Tool::Polygon | Tool::Star | Tool::Slot | Tool::Ring | Tool::Spiral | Tool::Arrow => match first {
                 None => self.a2.cl.mode = Mode::Draw { tool, first: Some(p), began },
                 Some(a) => {
                     // wie zwei Klicks mit dem Werkzeug (die App gibt den Punkt an „place“ des Werkzeugs weiter)
@@ -399,13 +405,13 @@ impl App {
                 }
             },
             // Bögen: wie die Klicks des Werkzeugs (Start, Ende, Wölbung bzw. Mitte, Start, Ende)
-            Tool::Arc | Tool::ArcCenter => {
+            Tool::Arc | Tool::ArcCenter | Tool::Rect3 | Tool::Circle3 => {
                 self.dt.world = p;
                 let n = self.dt.pts.len();
-                if tool == Tool::Arc {
-                    self.arc_click();
-                } else {
-                    self.center_arc_click();
+                match tool {
+                    Tool::Arc => self.arc_click(),
+                    Tool::ArcCenter => self.center_arc_click(),
+                    _ => self.three_click(),
                 }
                 let began = began || n >= 2;
                 self.a2.cl.mode = Mode::Draw { tool, first: None, began };
@@ -829,12 +835,12 @@ mod tests {
         assert_eq!(simple("erase"), Some("delete"));
         assert_eq!(draw_tool("rect").unwrap().1, Some(Tool::Rect));
         // alle Zeichenbefehle der App haben im Probestück ein Werkzeug
-        for (c, t) in [("polygon", Tool::Polygon), ("star", Tool::Star), ("slot", Tool::Slot), ("ring", Tool::Ring), ("arc", Tool::Arc), ("arcCenter", Tool::ArcCenter), ("measure", Tool::Measure), ("text", Tool::Text)] {
+        for (c, t) in [("polygon", Tool::Polygon), ("star", Tool::Star), ("slot", Tool::Slot), ("ring", Tool::Ring), ("arc", Tool::Arc), ("arcCenter", Tool::ArcCenter), ("spiral", Tool::Spiral), ("arrow", Tool::Arrow), ("rect3", Tool::Rect3), ("circle3", Tool::Circle3), ("measure", Tool::Measure), ("text", Tool::Text)] {
             assert_eq!(draw_tool(c).unwrap().1, Some(t));
         }
         for l in ["de", "en", "fr", "es", "it", "nl", "pl"] {
             let tx = crate::texts::Texts::new(l);
-            for k in ["cl.edge", "cl.center", "cl.arcEnd", "cl.arcMid", "cl.point1", "cl.point2", "cl.cornerR", "cl.chamferLen", "cl.badNumber", "hint.corner", "hint.extend", "ring.tooThickLog"] {
+            for k in ["cl.edge", "cl.center", "cl.arcEnd", "cl.arcMid", "cl.point1", "cl.point2", "cl.point3", "cl.cornerR", "cl.chamferLen", "cl.badNumber", "hint.corner", "hint.extend", "ring.tooThickLog"] {
                 assert!(tx.has(k), "{l}: {k}");
             }
         }

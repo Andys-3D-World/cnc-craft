@@ -292,6 +292,8 @@ const ALIASES: &[(&str, &str)] = &[
     ("pol", "polygon"), ("polygon", "polygon"),
     ("star", "star"), ("slot", "slot"), ("ring", "ring"), ("donut", "ring"),
     ("a", "arc"), ("arc", "arc"), ("arcc", "arcCenter"), ("arccenter", "arcCenter"),
+    ("spi", "spiral"), ("spiral", "spiral"), ("helix", "spiral"), ("arr", "arrow"), ("arrow", "arrow"),
+    ("rec3", "rect3"), ("rect3", "rect3"), ("c3", "circle3"), ("circle3", "circle3"), ("3p", "circle3"),
     ("t", "text"), ("text", "text"), ("dt", "text"), ("mtext", "text"),
     ("di", "measure"), ("dist", "measure"), ("measure", "measure"),
     ("m", "move"), ("move", "move"),

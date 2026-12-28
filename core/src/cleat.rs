@@ -1,14 +1,15 @@
 //! WERKZEUGHALTER ZUM EINHÄNGEN: eine Schiene an der Wand, Halter mit zwei Seiten hängen daran und lassen sich umstecken.
 //! * Schiene „step“: zwei Leisten aus demselben Material, die hintere niedriger. Der Haken der Seiten greift hinter die vordere.
 //! * Schiene „french“: eine selbst gesägte Leiste mit 45-Grad-Kante oben, die hohe Kante zeigt nach vorn.
-//! Halter: Löcher (Schraubendreher), Schlitze (Zangen), vorn offene Schlitze (Akkuschrauber), Dosen mit Boden, Schale mit Fächern.
+//! Halter: Löcher (Schraubendreher), Schlitze (Zangen), vorn offene Schlitze (Akkuschrauber, Hämmer, Schraubenschlüssel), Dosen mit
+//! Boden, Schale mit Fächern, ein Rundstab für eine Rolle Papier.
 //!
 //! Welt: x nach rechts, die Wand ist y = 0, nach vorn wird y kleiner, z nach oben. Seiten: u = Abstand von der Wand, z.
 use crate::flatkit::{area_of, circle, cut, rect, round_rect, slot, soften, tidy, union, XY};
 use crate::kit::{mortises, plate, tabs, tenons, with_tenons, Piece, Place, V3};
 use crate::polyclip::Multi;
 
-pub const KINDS: [&str; 5] = ["drivers", "pliers", "drills", "cans", "tray"];
+pub const KINDS: [&str; 8] = ["drivers", "pliers", "spanners", "hammers", "drills", "cans", "tray", "roll"];
 pub const RAILS: [&str; 2] = ["step", "french"];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -23,7 +24,7 @@ pub struct Opts {
     pub long: f64,
     /// Holz zwischen zwei Plätzen
     pub gap: f64,
-    /// Akkuschrauber und Schale: Breite je Platz, Tiefe des Bodens
+    /// offene Schlitze und Schale: Breite je Platz, Tiefe des Bodens. Rolle: ihre Länge und ihr Durchmesser, `hole` = Rundstab
     pub cell: f64,
     pub deep: f64,
     pub h: f64,
@@ -52,11 +53,16 @@ pub struct Holder {
     pub rail: f64,
     /// Loch oder Schlitz ist schmaler als der Fräser
     pub thin: bool,
+    /// Rundstab der Rolle: linkes Ende und Länge
+    pub rod: Option<(V3, f64)>,
 }
 
 pub fn holder(o: &Opts) -> Result<Holder, String> {
     let (t, tool, n) = (o.t, o.tool, o.n.max(1));
     let kind = o.kind.as_str();
+    // vorn offene Schlitze
+    let open = matches!(kind, "drills" | "hammers" | "spanners");
+    let roll = kind == "roll";
     let rows = if kind == "drivers" { o.rows.max(1) } else { 1 };
     let step = o.rail == "step";
     let c = 0.3 + o.play;
@@ -67,21 +73,26 @@ pub fn holder(o: &Opts) -> Result<Holder, String> {
     let over = (1.5 * t).max(12.0);
     let web = (0.8 * t).max(4.0);
     // --- Breite innen und Tiefe des Bodens
-    let pitch = if kind == "drills" || kind == "tray" { o.cell } else { o.hole + o.gap };
+    let pitch = if open || kind == "tray" { o.cell } else { o.hole + o.gap };
     let inner = match kind {
-        "drills" => n as f64 * o.cell,
+        "drills" | "hammers" | "spanners" => n as f64 * o.cell,
+        // 4 mm Luft neben der Rolle
+        "roll" => o.cell + 8.0,
         "tray" => n as f64 * o.cell + (n - 1) as f64 * t,
         _ => n as f64 * pitch + o.gap,
     };
+    // vor und über dem Rundstab
+    let wood = (0.8 * t).max(8.0);
     let deep = match kind {
-        "drills" | "tray" => o.deep,
+        "drills" | "hammers" | "spanners" | "tray" => o.deep,
+        "roll" => 6.0 + (o.deep + o.hole) / 2.0 + wood,
         "pliers" => o.long + 2.0 * o.gap.max(web),
         _ => rows as f64 * pitch + o.gap,
     };
     let (back, w) = (ub + web, inner + 2.0 * t);
     let front = back + t + deep + if kind == "tray" { t + web } else { 0.0 };
     let h = o.h;
-    if h < over + hook + 4.0 * t || h < 40.0 || deep < 2.5 * t || inner < 3.0 * t || (kind == "drills" && o.cell < o.hole + 2.0 * t) {
+    if h < over + hook + 4.0 * t || h < 40.0 || deep < 2.5 * t || inner < 3.0 * t || (open && o.cell < o.hole + 2.0 * t) || (roll && o.deep < o.hole + 10.0) {
         return Err("small".into());
     }
     let mut out = Holder { size: [w, front, h], rail, thin: kind != "tray" && o.hole < tool * 1.05, ..Default::default() };
@@ -91,17 +102,24 @@ pub fn holder(o: &Opts) -> Result<Holder, String> {
     let main = match kind {
         "tray" => low,
         "drills" => 0.3 * h,
+        "roll" => low,
         "cans" => (0.5 * h).max(low + 3.0 * t),
         _ if second => (0.55 * h).max(low + 3.0 * t),
         _ => 0.42 * h,
     };
     let deck = h - 2.1 * t;
-    let down = kind == "tray" || kind == "cans" || (second && kind != "drills");
+    let down = matches!(kind, "tray" | "cans") || (second && kind != "drills");
     let high = second && kind == "drills";
     let top = match kind {
         "tray" => main + o.lip + 0.5 * t,
+        // die Kerbe für den Rundstab ist 1,3 Stäbe tief, darunter bleibt ein breiter Arm
+        "roll" => (0.72 * h).min(h - over),
         _ => main + 2.4 * t,
     };
+    let rod = [front - wood - o.hole / 2.0, top - 1.3 * o.hole];
+    if roll && rod[1] - o.hole / 2.0 < 0.5 * wood + 0.25 * h {
+        return Err("small".into());
+    }
     if top > h - 0.3 * t || (high && deck < main + 4.0 * t) || (kind == "tray" && o.lip < 3.0 * t) {
         return Err("small".into());
     }
@@ -110,6 +128,8 @@ pub fn holder(o: &Opts) -> Result<Holder, String> {
     let mut ring = vec![[0.0, 0.0]];
     if down {
         ring.push([front, 0.0]);
+    } else if roll {
+        ring.extend([[back + t + web, 0.0], [front, rod[1] - o.hole / 2.0 - wood]]);
     } else {
         ring.extend([[back + 0.35 * deep, 0.0], [front, main - 1.2 * t]]);
     }
@@ -117,7 +137,10 @@ pub fn holder(o: &Opts) -> Result<Holder, String> {
         ring.push([front, h]);
     } else {
         ring.push([front, top]);
-        if front - neck > 2.0 {
+        if roll {
+            // hinter der Rolle geht es wieder bis oben
+            ring.extend([[neck + 0.25 * (front - neck), top], [neck, h]]);
+        } else if front - neck > 2.0 {
             ring.push([neck.max(front - 1.2 * (h - top)), h]);
         } else {
             ring.push([front, h]);
@@ -157,7 +180,7 @@ pub fn holder(o: &Opts) -> Result<Holder, String> {
         Ok(Piece::new(name, plate(a, holes)?, vec![Place::flat([t, -floor_end, z])]))
     };
     let mid = |i: usize| match kind {
-        "drills" => (i as f64 + 0.5) * o.cell,
+        "drills" | "hammers" | "spanners" => (i as f64 + 0.5) * o.cell,
         _ => o.gap + o.hole / 2.0 + i as f64 * pitch,
     };
     let rounds = |d: f64| -> Vec<Multi> { (0..n).flat_map(|i| (0..rows).map(move |j| (i, j))).map(|(i, j)| area_of(circle([mid(i), o.gap + o.hole / 2.0 + j as f64 * pitch], d / 2.0))).collect() };
@@ -177,7 +200,7 @@ pub fn holder(o: &Opts) -> Result<Holder, String> {
                 list.push(shelf(low, "cltGuide", &cuts)?);
             }
         }
-        "drills" => {
+        "drills" | "hammers" | "spanners" => {
             // vorn offen, die Ecken am Eingang sind rund
             let end = (run - 2.0 * web).min(o.long);
             if end < 0.6 * o.hole {
@@ -203,11 +226,12 @@ pub fn holder(o: &Opts) -> Result<Holder, String> {
             list.push(shelf(main, "cltShelf", &rounds(o.hole))?);
             list.push(shelf(low, "cltFloor", &[])?);
         }
+        "roll" => {}
         _ => list.push(shelf(low, "cltFloor", &[])?),
     }
     // --- Rückwand: beginnt unten am Boden, der Boden stößt an sie
     let wall_top = h - 1.1 * t;
-    let bh = if kind == "tray" { wall_top - main } else { (0.45 * h).max(4.0 * t).min(if high { deck } else { wall_top } - main) };
+    let bh = if kind == "tray" || roll { wall_top - main } else { (0.45 * h).max(4.0 * t).min(if high { deck } else { wall_top } - main) };
     let bt = along(bh);
     slots.extend(mortises([back + t / 2.0, main], true, &bt, t, o.play, tool));
     let mut rear = between(rect(0.0, 0.0, inner, bh), bh, &bt)?;
@@ -231,11 +255,22 @@ pub fn holder(o: &Opts) -> Result<Holder, String> {
         face = Some(Piece::new("cltFront", f, vec![Place::front([t, -floor_end, main])]));
     }
     slots.push(gone);
+    if roll {
+        // oben offen: der Stab wird mit der Rolle hineingelegt
+        let r = (o.hole + 0.6) / 2.0;
+        slots.push(area_of(circle(rod, r.max(tool / 2.0))));
+        slots.push(rect(rod[0] - r, rod[1], rod[0] + r, h + 1.0));
+        let len = w + 10.0;
+        out.rod = Some(([-5.0, -rod[0], rod[1]], len));
+    }
     let side = plate(body, &slots)?;
     let mut all = vec![Piece::new("cltSide", side, [t, w].iter().map(|x| Place { o: [*x, 0.0, 0.0], u: [0.0, -1.0, 0.0], v: [0.0, 0.0, 1.0] }).collect())];
     all.extend(list);
     all.push(Piece::new("cltBack", rear, vec![Place::front([t, -back, main])]));
-    out.text = Some((all.len() - 1, [0.06 * inner, t + 0.16 * (bh - t), 0.94 * inner, bh - 0.16 * (bh - t)]));
+    if !roll {
+        // hinter der Rolle sähe man den Text nicht
+        out.text = Some((all.len() - 1, [0.06 * inner, t + 0.16 * (bh - t), 0.94 * inner, bh - 0.16 * (bh - t)]));
+    }
     if let Some(f) = face {
         out.text = Some((all.len(), [0.06 * inner, 0.18 * o.lip, 0.94 * inner, 0.82 * o.lip]));
         // die Zapfen der Trennwände stecken im Feld: dann steht der Name im breitesten Fach, bei einem Fach überall
@@ -274,11 +309,20 @@ pub fn preset(kind: &str) -> Opts {
     let (n, rows, hole, long, gap, h, len) = match kind {
         "pliers" => (4, 1, 22.0, 45.0, 20.0, 120.0, 260.0),
         "drills" => (3, 1, 42.0, 110.0, 15.0, 190.0, 280.0),
+        "hammers" => (2, 1, 40.0, 55.0, 15.0, 110.0, 280.0),
+        "spanners" => (6, 1, 12.0, 35.0, 15.0, 100.0, 250.0),
+        "roll" => (1, 1, 25.0, 40.0, 15.0, 130.0, 290.0),
         "cans" => (3, 1, 68.0, 40.0, 10.0, 130.0, 270.0),
         "tray" => (3, 1, 20.0, 40.0, 10.0, 120.0, 300.0),
         _ => (6, 1, 14.0, 40.0, 16.0, 120.0, 260.0),
     };
-    Opts { kind: kind.into(), rail: "step".into(), n, rows, hole, long, gap, cell: 85.0, deep: 110.0, h, lip: 55.0, second: matches!(kind, "drivers" | "drills"), with_rail: true, len, thick: 18.0, t: 9.0, play: 0.1, tool: 0.0 }
+    let (cell, deep) = match kind {
+        "hammers" => (125.0, 75.0),
+        "spanners" => (36.0, 55.0),
+        "roll" => (240.0, 130.0),
+        _ => (85.0, 110.0),
+    };
+    Opts { kind: kind.into(), rail: "step".into(), n, rows, hole, long, gap, cell, deep, h, lip: 55.0, second: matches!(kind, "drivers" | "drills"), with_rail: true, len, thick: 18.0, t: 9.0, play: 0.1, tool: 0.0 }
 }
 
 #[cfg(test)]
@@ -304,7 +348,7 @@ mod tests {
                 for second in [false, true] {
                     for (t, tool, n, more) in [(9.0, 0.0, 0, 0.0), (6.0, 3.0, 1, 0.0), (12.0, 6.0, 2, 90.0), (18.0, 6.0, 4, 160.0)] {
                         let p = preset(kind);
-                        let o = Opts { rail: rail.into(), second, t, tool, n: if n > 0 { n } else { p.n }, rows: 1 + n % 3, h: p.h + more, gap: p.gap.max(t), lip: 55.0_f64.max(3.5 * t), cell: 85.0_f64.max(p.hole + 3.0 * t), deep: 110.0, ..p };
+                        let o = Opts { rail: rail.into(), second, t, tool, n: if n > 0 { n } else { p.n }, rows: 1 + n % 3, h: p.h + more, gap: p.gap.max(t), lip: 55.0_f64.max(3.5 * t), cell: 85.0_f64.max(p.hole + 3.0 * t), deep: p.deep, ..p };
                         let name = format!("{kind} {rail} {second} {t} {n}");
                         let s = holder(&o).unwrap_or_else(|e| panic!("{name}: {e}"));
                         assert_eq!(clash(&s.pieces, t, 0.03), None, "{name}");
@@ -333,6 +377,16 @@ mod tests {
                             assert!((0..=30).all(|k| (0..=4).all(|j| inside(&s.pieces[i].area, b[0] + (b[2] - b[0]) * k as f64 / 30.0, b[1] + (b[3] - b[1]) * j as f64 / 4.0))), "{name}: {b:?}");
                         }
                         assert!(!s.thin);
+                        // der Rundstab liegt unten auf Holz und kommt nach oben frei heraus, vor ihm steht Holz
+                        assert_eq!(s.rod.is_some(), kind == "roll", "{name}");
+                        if let Some((at, len)) = s.rod {
+                            let q = [-at[1], at[2]];
+                            assert!(len > s.size[0] && !inside(side, q[0], q[1]) && !inside(side, q[0], o.h - 0.5), "{name}");
+                            assert!(inside(side, q[0], q[1] - o.hole / 2.0 - 2.0) && inside(side, q[0] + o.hole / 2.0 + 3.0, q[1]), "{name}");
+                            // Rolle und Rückwand berühren sich nicht: 6 mm Luft
+                            let back = s.pieces.iter().find(|p| p.name == "cltBack").unwrap().at[0].o[1];
+                            assert!((back - at[1] - o.deep / 2.0 - t - 6.0).abs() < t + 1e-6, "{name}: {back} {at:?}");
+                        }
                     }
                 }
             }

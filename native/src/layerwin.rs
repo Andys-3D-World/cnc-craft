@@ -1,10 +1,12 @@
-//! Fenster „Zeichen-Ebenen“: Liste mit Ausblenden, Sperren und „nur Zeichnung“, dazu die Anzeige unten links auf der
+//! Fenster „Zeichen-Ebenen“: Liste mit Farbe, Ausblenden, Sperren und „nur Zeichnung“, Menü je Ebene, dazu die Anzeige unten links auf der
 //! Zeichenfläche. Die Regeln stehen in drawlayers.rs.
 use crate::ctxmenu::Entry;
 use crate::drawlayers::{self as dl, Layer};
 use crate::theme::{self, ACCENT, MUTED, TEXT, WARNING};
 use crate::App;
+use crate::shapes::{self, truthy};
 use eframe::egui::{self, vec2, RichText, Sense, Vec2};
+use serde_json::Value;
 
 /// Durchgestrichenes Auge
 const EYE_OFF: &str = r#"<path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z" opacity=".55"/><path d="M4 4l16 16"/>"#;
@@ -22,7 +24,19 @@ enum Act {
     Choose(String),
     Put(String),
     File,
+    /// alles auf dieser Ebene auswählen
+    Select(String),
+    /// Auswahl auf eine neue Ebene
+    FromSel(String),
+    Merge(String, String),
+    Double(String, String),
+    /// Zeichnung aufteilen nach …
+    Split(&'static str),
+    View(&'static str),
 }
+
+/// Wonach sich die Zeichnung aufteilen lässt (Text nat.dl.by.…)
+const SPLITS: [&str; 5] = ["mode", "tool", "depth", "laser", "kind"];
 
 /// Name für die nächste Ebene: „Ebene n“, der noch frei ist
 fn next_name(list: &[Layer], nth: impl Fn(usize) -> String) -> String {
@@ -68,7 +82,7 @@ impl App {
     }
 
     /// Bild für Handbuch und Prüfung (lookscene.rs): Ebenen als JSON, `sel` = Auswahl kommt auf Ebene Nummer n
-    pub(crate) fn layers_scene(&mut self, set: &serde_json::Value) {
+    pub(crate) fn layers_scene(&mut self, set: &Value) {
         self.lay.open = set["open"] != false;
         let list = dl::parse(set.get("list"));
         if !list.is_empty() {
@@ -79,6 +93,12 @@ impl App {
         }
         if let Some(id) = set["now"].as_str() {
             dl::choose(&mut self.project, id);
+        }
+        if let Some(k) = set["split"].as_str().and_then(|k| SPLITS.into_iter().find(|s| *s == k)) {
+            self.split_layers(k);
+        }
+        if let Some(v) = set["view"].as_str() {
+            dl::set_view(&mut self.project, v);
         }
         self.refresh(false);
     }
@@ -92,8 +112,69 @@ impl App {
                 let first = self.layer_nth(1);
                 self.ed.file_layers(&mut self.project, &first);
             }
+            Act::Select(id) => {
+                let on = |s: &Value| dl::free(s) && s[dl::ID] == id.as_str();
+                self.ed.sel = self.project.shapes().iter().enumerate().filter(|(_, s)| on(s)).map(|(i, _)| i).collect();
+            }
+            Act::FromSel(name) => {
+                let (first, sel) = (self.layer_nth(1), self.ed.sel.clone());
+                self.ed.layer_step(&mut self.project, |p, seed| dl::from_sel(p, &sel, &first, &name, seed));
+                if let Some(l) = dl::of(&self.project).last() {
+                    dl::choose(&mut self.project, &l.id);
+                }
+            }
+            Act::Merge(a, b) => self.ed.layer_step(&mut self.project, |p, _| dl::merge(p, &a, &b)),
+            Act::Double(id, name) => self.ed.layer_step(&mut self.project, |p, seed| dl::double(p, &id, &name, seed)),
+            Act::Split(by) => self.split_layers(by),
+            Act::View(v) => dl::set_view(&mut self.project, v),
         }
         self.refresh(false);
+    }
+
+    /// Geht das Aufteilen bei der Maschinen-Art des Bettes?
+    fn split_ways(&self) -> Vec<&'static str> {
+        let mode = self.project.bed_mode(self.project.active);
+        SPLITS.into_iter().filter(|k| match *k {
+            "mode" => matches!(mode, "mill" | "plasma"),
+            "tool" | "depth" => mode == "mill",
+            "laser" => mode == "laser",
+            _ => true,
+        }).collect()
+    }
+
+    pub(crate) fn split_layers(&mut self, by: &'static str) {
+        let first = self.layer_nth(1);
+        let st = crate::settings::Settings::load();
+        let lib = crate::gcode::Job { project: &self.project, settings: &st, tx: &self.tx, grbl: None }.libraries();
+        let tx = &self.tx;
+        let named = |list: &[Value], id: &Value, active: Option<usize>| {
+            let l = list.iter().find(|t| id.is_string() && t["id"] == *id).or_else(|| list.get(active?))?;
+            l["name"].as_str().map(String::from)
+        };
+        let name = |_: usize, _: usize, s: &Value| -> Option<String> {
+            let kind = s["type"].as_str().unwrap_or("");
+            match by {
+                "mode" => {
+                    let m = s["millingMode"].as_str().filter(|m| !m.is_empty()).unwrap_or("outside");
+                    if kind == "image" || truthy(s.get("noMill")) {
+                        return Some(tx.t(if kind == "image" { "nat.dl.k.image" } else { "nat.dl.k.none" }));
+                    }
+                    crate::shell::PATH_MODES.iter().find(|p| p.0 == m).map(|p| tx.t(p.1))
+                }
+                "tool" => named(&lib.tools, &s["toolId"], lib.tool),
+                "depth" => s["millingDepth"].as_f64().map(|d| tx.tv("nat.dl.k.depth", &[("d", format!("{} {}", crate::unitfld::fmt_len(d.abs(), 2.0), crate::unitfld::unit()))])),
+                "laser" => named(&lib.layers, &s["laserLayerId"], lib.layer),
+                _ => {
+                    let text = s["groupId"].as_str().is_some_and(|g| g.starts_with("text-")) || s["textData"].is_object();
+                    let open = || shapes::shape_to_paths(s).iter().all(|p| !p.closed);
+                    Some(tx.t(if text { "nat.dl.k.text" } else if kind == "image" { "nat.dl.k.image" } else if open() { "nat.dl.k.open" } else { "nat.dl.k.closed" }))
+                }
+            }
+        };
+        let was = self.ed.pos;
+        self.ed.layer_step(&mut self.project, |p, seed| dl::split(p, &first, seed, name));
+        let n = dl::of(&self.project).len();
+        self.log(if self.ed.pos == was { self.tx.t("nat.dl.splitSame") } else { self.tx.tv("nat.dl.splitDone", &[("n", n.to_string())]) });
     }
 
     /// jedes Bild: Fenster und Anzeige; was gesperrt oder ausgeblendet ist, kann nicht ausgewählt bleiben
@@ -110,12 +191,35 @@ impl App {
         let mut act = None;
         let first_two = [self.layer_nth(1), self.layer_nth(2)];
         let next = next_name(&list, |n| self.layer_nth(n));
+        let (view, ways) = (dl::view(&self.project), self.split_ways());
+        let here: Vec<usize> = list.iter().map(|l| self.project.shapes().iter().filter(|s| s[dl::ID] == l.id.as_str()).count()).collect();
         let (tx, seed, icons, edit) = (&self.tx, &mut self.seed, &mut self.icons, &mut self.lay.edit);
         let from_file = dl::has_file_layers(&self.project);
-        theme::window(tx.t("nat.dl.title")).id(egui::Id::unique("draw-layers")).open(&mut open).collapsible(true).resizable(false).default_width(430.0).show(ctx, |ui| {
-            ui.set_width(430.0);
+        theme::window(tx.t("nat.dl.title")).id(egui::Id::unique("draw-layers")).open(&mut open).collapsible(true).resizable(false).default_width(490.0).show(ctx, |ui| {
+            ui.set_width(490.0);
             ui.add(egui::Label::new(RichText::new(tx.t("nat.dl.hint")).color(MUTED)).wrap());
             ui.add_space(6.0);
+            if !list.is_empty() {
+                ui.horizontal(|ui| {
+                    ui.label(tx.t("nat.dl.view")).on_hover_text(tx.t("nat.dl.viewTip"));
+                    let mut v = view;
+                    crate::controls::combo("layer-view").selected_text(tx.t(&format!("nat.dl.view.{v}"))).width(210.0).show_ui(ui, |ui| {
+                        for k in dl::VIEWS {
+                            ui.selectable_value(&mut v, k, tx.t(&format!("nat.dl.view.{k}")));
+                        }
+                    });
+                    if v != view {
+                        act = Some(Act::View(v));
+                    }
+                    if list.iter().any(|l| l.hidden) && ui.button(tx.t("nat.dl.showAll")).clicked() {
+                        act = Some(Act::Set(list.iter().map(|l| Layer { hidden: false, ..l.clone() }).collect()));
+                    }
+                    if list.iter().any(|l| l.locked) && ui.button(tx.t("nat.dl.unlockAll")).clicked() {
+                        act = Some(Act::Set(list.iter().map(|l| Layer { locked: false, ..l.clone() }).collect()));
+                    }
+                });
+                ui.add_space(4.0);
+            }
             egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
                 for (i, l) in list.iter().enumerate() {
                     ui.push_id(&l.id, |ui| {
@@ -125,6 +229,31 @@ impl App {
                             if r.clicked() {
                                 act = Some(Act::Choose(l.id.clone()));
                             }
+                            let c = l.paint(i);
+                            let resp = ui.menu_button("      ", |ui| {
+                                egui::Grid::new("layer-colors").spacing(vec2(4.0, 4.0)).show(ui, |ui| {
+                                    for (k, hex) in dl::COLORS.iter().enumerate() {
+                                        let q = Layer { color: (*hex).into(), ..Default::default() }.paint(0);
+                                        let (r, resp) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
+                                        ui.painter().rect_filled(r.shrink(2.0), 5.0, egui::Color32::from_rgb(q[0], q[1], q[2]));
+                                        if q == c || resp.hovered() {
+                                            ui.painter().rect_stroke(r, 6.0, egui::Stroke::new(1.5, TEXT), egui::StrokeKind::Inside);
+                                        }
+                                        if resp.clicked() {
+                                            let mut n = list.clone();
+                                            n[i].color = (*hex).into();
+                                            act = Some(Act::Set(n));
+                                            ui.close();
+                                        }
+                                        if k % 6 == 5 {
+                                            ui.end_row();
+                                        }
+                                    }
+                                });
+                            })
+                            .response;
+                            ui.painter().rect_filled(resp.rect.shrink(4.0), 4.0, egui::Color32::from_rgb(c[0], c[1], c[2]));
+                            resp.on_hover_text(tx.t("nat.dl.colorTip"));
                             let mut name = edit.as_ref().filter(|e| e.0 == l.id).map_or_else(|| l.name.clone(), |e| e.1.clone());
                             let r = ui.add(theme::line(&mut name).char_limit(40).desired_width(150.0));
                             if r.has_focus() || r.changed() {
@@ -176,6 +305,44 @@ impl App {
                             if ui.add_enabled(gone.is_some(), egui::Button::new("×")).on_hover_text(tx.t("nat.dl.del")).on_disabled_hover_text(tx.t(why)).clicked() {
                                 act = gone.map(Act::Set);
                             }
+                            ui.menu_button("…", |ui| {
+                                ui.set_min_width(200.0);
+                                if ui.add_enabled(l.free() && here[i] > 0, egui::Button::new(tx.t("nat.dl.select"))).clicked() {
+                                    act = Some(Act::Select(l.id.clone()));
+                                }
+                                ui.separator();
+                                if ui.button(tx.t("nat.dl.only")).on_hover_text(tx.t("nat.dl.onlyTip")).clicked() {
+                                    act = Some(Act::Set(dl::only(&list, &l.id)));
+                                }
+                                if ui.button(tx.t("nat.dl.lockOthers")).clicked() {
+                                    act = Some(Act::Set(dl::lock_others(&list, &l.id)));
+                                }
+                                ui.separator();
+                                for (up, key) in [(true, "nat.dl.up"), (false, "nat.dl.down")] {
+                                    let to = dl::shifted(&list, &l.id, up);
+                                    if ui.add_enabled(to.is_some(), egui::Button::new(tx.t(key))).clicked() {
+                                        act = to.map(Act::Set);
+                                    }
+                                }
+                                ui.separator();
+                                let can = count[i] > 0 && !l.hidden && list.len() < dl::MAX;
+                                if ui.add_enabled(can, egui::Button::new(tx.t("nat.dl.double"))).on_hover_text(tx.t("nat.dl.doubleTip")).clicked() {
+                                    let name = (2..).map(|n| format!("{} {n}", l.name)).find(|n| !list.iter().any(|o| &o.name == n)).unwrap_or_default();
+                                    act = Some(Act::Double(l.id.clone(), name));
+                                }
+                                if list.len() > 1 {
+                                    ui.menu_button(tx.t("nat.dl.merge"), |ui| {
+                                        for o in list.iter().filter(|o| o.id != l.id) {
+                                            let ok = dl::can_merge(&list, &l.id, &o.id, count[i]);
+                                            if ui.add_enabled(ok, egui::Button::new(&o.name)).on_disabled_hover_text(tx.t("nat.dl.mergeNo")).clicked() {
+                                                act = Some(Act::Merge(l.id.clone(), o.id.clone()));
+                                            }
+                                        }
+                                    });
+                                }
+                            })
+                            .response
+                            .on_hover_text(tx.t("nat.dl.more"));
                         });
                     });
                 }
@@ -202,6 +369,18 @@ impl App {
                         act = Some(Act::Put(l.id.clone()));
                     }
                 }
+                if ui.add_enabled(n_sel > 0 && list.len() < dl::MAX, egui::Button::new(tx.t("nat.dl.fromSel"))).on_disabled_hover_text(tx.t("nat.dl.putNone")).clicked() {
+                    act = Some(Act::FromSel(if list.is_empty() { first_two[1].clone() } else { next.clone() }));
+                }
+                ui.menu_button(tx.t("nat.dl.split"), |ui| {
+                    for k in &ways {
+                        if ui.button(tx.t(&format!("nat.dl.by.{k}"))).clicked() {
+                            act = Some(Act::Split(k));
+                        }
+                    }
+                })
+                .response
+                .on_hover_text(tx.t("nat.dl.splitTip"));
                 if from_file && ui.button(tx.t("nat.dl.file")).on_hover_text(tx.t("nat.dl.fileTip")).clicked() {
                     act = Some(Act::File);
                 }
@@ -251,5 +430,15 @@ mod tests {
         let nth = |n: usize| format!("Ebene {n}");
         assert_eq!(next_name(&[l("Ebene 1"), l("Ebene 2")], nth), "Ebene 3");
         assert_eq!(next_name(&[l("Ebene 1"), l("Ebene 3")], nth), "Ebene 4");
+    }
+    #[test]
+    fn every_choice_has_a_name_in_every_language() {
+        for lang in ["de", "en", "es", "fr", "it", "nl", "pl"] {
+            let tx = crate::texts::Texts::new(lang);
+            let keys = dl::VIEWS.iter().map(|k| format!("nat.dl.view.{k}")).chain(SPLITS.iter().map(|k| format!("nat.dl.by.{k}")));
+            for k in keys.chain(["none", "image", "text", "open", "closed", "depth"].iter().map(|k| format!("nat.dl.k.{k}"))) {
+                assert_ne!(tx.t(&k), k, "{lang}");
+            }
+        }
     }
 }

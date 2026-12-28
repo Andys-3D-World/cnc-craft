@@ -1084,6 +1084,8 @@ mod cutout;
 mod cutoutwin;
 #[path = "../../core/src/drawcheck.rs"]
 mod drawcheck;
+#[path = "../../core/src/drawmore.rs"]
+mod drawmore;
 mod drawlook;
 mod checkwin;
 mod cmdgate;

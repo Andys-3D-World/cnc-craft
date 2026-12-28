@@ -26,6 +26,12 @@ pub enum Tool {
     Ring,
     Arc,
     ArcCenter,
+    // weitere Arten zu zeichnen (drawmore.rs)
+    Free,
+    Spiral,
+    Arrow,
+    Rect3,
+    Circle3,
     Text,
     // Kurven (curvetools.rs)
     Pen,
@@ -42,7 +48,7 @@ pub enum Tool {
 }
 
 /// alle Werkzeuge mit ihrem Namen wie in der App (data-tool)
-const ALL: [(Tool, &str); 23] = [
+const ALL: [(Tool, &str); 28] = [
     (Tool::Select, "select"),
     (Tool::Pan, "pan"),
     (Tool::Line, "line"),
@@ -55,6 +61,11 @@ const ALL: [(Tool, &str); 23] = [
     (Tool::Ring, "ring"),
     (Tool::Arc, "arc"),
     (Tool::ArcCenter, "arcCenter"),
+    (Tool::Free, "free"),
+    (Tool::Spiral, "spiral"),
+    (Tool::Arrow, "arrow"),
+    (Tool::Rect3, "rect3"),
+    (Tool::Circle3, "circle3"),
     (Tool::Text, "text"),
     (Tool::Pen, "pen"),
     (Tool::Node, "node"),
@@ -77,7 +88,7 @@ impl Tool {
     }
     /// Formen-Werkzeuge (Knopf „Formen“ links)
     pub fn draws(self) -> bool {
-        matches!(self, Tool::Line | Tool::Rect | Tool::Circle | Tool::Ellipse | Tool::Polygon | Tool::Star | Tool::Slot | Tool::Ring | Tool::Arc | Tool::ArcCenter)
+        matches!(self, Tool::Line | Tool::Rect | Tool::Circle | Tool::Ellipse | Tool::Polygon | Tool::Star | Tool::Slot | Tool::Ring | Tool::Arc | Tool::ArcCenter | Tool::Free | Tool::Spiral | Tool::Arrow | Tool::Rect3 | Tool::Circle3)
     }
     /// Knopf „Kurven“ links
     pub fn curves(self) -> bool {
@@ -446,7 +457,8 @@ impl Editor {
         self.layer_step(p, |p, seed| drawlayers::from_file(p, first, seed));
     }
 
-    fn layer_step(&mut self, p: &mut Project, f: impl FnOnce(&mut Project, &mut u64) -> Vec<drawlayers::Layer>) {
+    /// Liste und Formen in einem Schritt ändern; `f` gibt die neue Liste
+    pub fn layer_step(&mut self, p: &mut Project, f: impl FnOnce(&mut Project, &mut u64) -> Vec<drawlayers::Layer>) {
         let was = p.data.get(drawlayers::KEY).cloned();
         let before = p.beds.clone();
         let list = f(p, &mut self.seed);

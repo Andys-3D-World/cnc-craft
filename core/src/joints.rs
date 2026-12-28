@@ -144,9 +144,10 @@ pub(crate) fn add_bones(m: Multi, r: f64, kind: &str) -> Result<(Multi, usize), 
         return Ok((m, 0));
     }
     let n = cuts.len();
-    let mut geoms = vec![m];
-    geoms.extend(cuts);
-    Ok((clip(Op::Difference, &geoms)?, n))
+    let mut geoms = vec![m.clone()];
+    geoms.extend(cuts.iter().cloned());
+    // geht es in einem Stück nicht (fast gleiche Punkte), dann mit den Umwegen von `flatkit::cut`
+    Ok((clip(Op::Difference, &geoms).or_else(|_| crate::flatkit::cut(m, &cuts))?, n))
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]

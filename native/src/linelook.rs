@@ -14,7 +14,7 @@ const FILL_ALPHA: f64 = 0.28;
 /// Form ohne Ebene oder Ebene ohne lesbare Farbe (wie `?? "#ff4040"` in view2dRust.ts)
 const LASER_DEFAULT: [u8; 4] = [0xff, 0x40, 0x40, 255];
 /// Laser: „nicht bearbeiten“ (Style::Sketch in src-ui/lib.rs) kommt nicht in den G-Code und trägt deshalb keine Ebenen-Farbe
-const SKETCH: [u8; 4] = [150, 150, 170, 217];
+pub const SKETCH: [u8; 4] = [150, 150, 170, 217];
 
 /// Schlüssel der Einstellungen, von denen die Farben abhängen
 const LAYERS: &str = "cnc_craft_laser_layers";

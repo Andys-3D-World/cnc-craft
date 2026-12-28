@@ -7,7 +7,7 @@
 //!
 //! Regeln: Ausgeblendete Teile gelten überall als nicht da (project::not_shown), auch für den G-Code. „Nur Zeichnung“ bleibt
 //! sichtbar, wird aber nicht gefertigt. Sperrzonen (Spannmittel) schützen die Maschine und bleiben immer sichtbar und
-//! wirksam. Mindestens eine Ebene ist sichtbar und nicht gesperrt, damit Neues irgendwo hin kann.
+//! wirksam. Farben der Ebenen (`Paint`) sind nur Anzeige. Mindestens eine Ebene ist sichtbar und nicht gesperrt, damit Neues irgendwo hin kann.
 use crate::project::{is_keep_out, not_shown, Project};
 use crate::shapes::truthy;
 use serde_json::{json, Map, Value};
@@ -16,6 +16,9 @@ use std::collections::{BTreeSet, HashMap};
 /// Felder der Projektdatei: Liste und gewählte Ebene
 pub const KEY: &str = "drawLayers";
 const NOW: &str = "drawLayerNow";
+/// Anzeige der Linien: fehlt = nach Bearbeitung, sonst eins aus VIEWS
+const VIEW: &str = "drawLayerView";
+pub const VIEWS: [&str; 3] = ["mode", "color", "focus"];
 /// Felder an der Form (linkedcopies.rs kennt sie auch: LAYER)
 pub const ID: &str = "drawLayer";
 const HID: &str = "dlHidden";
@@ -23,6 +26,14 @@ const LOCK: &str = "dlLocked";
 const OFF: &str = "dlOff";
 pub const MAX: usize = 100;
 const MAX_NAME: usize = 40;
+/// Farben der Reihe nach für Ebenen ohne eigene; auf hellem und dunklem Grund zu sehen, kein Grau (Grau heißt „nicht im Auftrag“)
+pub const COLORS: [&str; 12] = ["#f0554a", "#f28c1e", "#d9b310", "#6fbf3a", "#1fae7a", "#19a7c9", "#3f7ff0", "#8a63f2", "#d052d6", "#ee6a9f", "#b0793c", "#7c9a1e"];
+
+/// Farbe der Ebene Nummer i ohne eigene Farbe: Blau, Orange, Magenta, Grün … – Nachbarn sehen nie ähnlich aus, und Rot (Rand des
+/// Betts) kommt spät
+fn auto(i: usize) -> &'static str {
+    COLORS[(6 + 7 * i) % COLORS.len()]
+}
 
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Layer {
@@ -32,6 +43,8 @@ pub struct Layer {
     pub locked: bool,
     /// nur Zeichnung: sichtbar, wird aber nicht gefertigt
     pub off: bool,
+    /// eigene Farbe „#rrggbb“, leer = der Reihe nach (COLORS)
+    pub color: String,
 }
 
 impl Layer {
@@ -42,6 +55,21 @@ impl Layer {
     pub fn free(&self) -> bool {
         !self.hidden && !self.locked
     }
+    /// Werden Teile dieser Ebene gefertigt?
+    fn makes(&self) -> bool {
+        !self.hidden && !self.off
+    }
+    /// Farbe der Ebene an Stelle `i`
+    pub fn paint(&self, i: usize) -> [u8; 3] {
+        let hex = if self.color.is_empty() { auto(i) } else { &self.color };
+        let n = u32::from_str_radix(&hex[1..], 16).unwrap_or(0x3f7ff0);
+        [(n >> 16) as u8, (n >> 8) as u8, n as u8]
+    }
+}
+
+fn clean_color(v: Option<&Value>) -> String {
+    let ok = |t: &&str| t.len() == 7 && t.starts_with('#') && t[1..].chars().all(|c| c.is_ascii_hexdigit());
+    v.and_then(Value::as_str).filter(ok).map(str::to_ascii_lowercase).unwrap_or_default()
 }
 
 // ------------------------------------------------------------------ Merker an der Form
@@ -91,7 +119,7 @@ pub fn parse(v: Option<&Value>) -> Vec<Layer> {
         }
         let on = |k: &str| l.get(k) == Some(&Value::Bool(true));
         let name = Some(clean_name(l.get("name").and_then(Value::as_str).unwrap_or(""))).filter(|n| !n.is_empty()).unwrap_or_else(|| format!("{}", out.len() + 1));
-        out.push(Layer { id: id.into(), name, hidden: on("hidden"), locked: on("locked"), off: on("off") });
+        out.push(Layer { id: id.into(), name, hidden: on("hidden"), locked: on("locked"), off: on("off"), color: clean_color(l.get("color")) });
     }
     // fremde Datei ohne freie Ebene: eine leere kommt dazu – so taucht nichts Ausgeblendetes von selbst wieder auf
     if !out.is_empty() && !out.iter().any(Layer::free) {
@@ -109,6 +137,7 @@ fn store(data: &mut Map<String, Value>, list: &[Layer]) {
     if list.is_empty() {
         data.shift_remove(KEY);
         data.shift_remove(NOW);
+        data.shift_remove(VIEW);
         return;
     }
     let l: Vec<Value> = list
@@ -119,6 +148,9 @@ fn store(data: &mut Map<String, Value>, list: &[Layer]) {
                 if on {
                     o[k] = json!(true);
                 }
+            }
+            if !l.color.is_empty() {
+                o["color"] = json!(l.color);
             }
             o
         })
@@ -135,6 +167,47 @@ pub fn target<'a>(p: &Project, list: &'a [Layer]) -> Option<&'a Layer> {
 pub fn choose(p: &mut Project, id: &str) {
     if of(p).iter().any(|l| l.id == id && l.free()) {
         p.data.insert(NOW.into(), json!(id));
+    }
+}
+
+/// gewählte Anzeige der Linien (eins aus VIEWS)
+pub fn view(p: &Project) -> &'static str {
+    let v = p.data.get(VIEW).and_then(Value::as_str).unwrap_or("");
+    VIEWS.into_iter().find(|k| *k == v).unwrap_or(VIEWS[0])
+}
+pub fn set_view(p: &mut Project, v: &str) {
+    if v == VIEWS[0] || of(p).is_empty() {
+        p.data.shift_remove(VIEW);
+    } else if VIEWS.contains(&v) {
+        p.data.insert(VIEW.into(), json!(v));
+    }
+}
+
+/// Linienfarben nach der Ebene: die Farbe der Bearbeitung wird ersetzt bzw. blasser. Nur Anzeige
+#[derive(Default)]
+pub struct Paint {
+    colors: HashMap<String, [u8; 3]>,
+    /// gewählte Ebene bei „andere blass“
+    now: Option<String>,
+}
+impl Paint {
+    pub fn of(p: &Project) -> Self {
+        let list = of(p);
+        match view(p) {
+            "color" => Paint { colors: list.iter().enumerate().map(|(i, l)| (l.id.clone(), l.paint(i))).collect(), now: None },
+            "focus" => Paint { colors: HashMap::new(), now: target(p, &list).map(|l| l.id.clone()) },
+            _ => Paint::default(),
+        }
+    }
+    /// `c` = Farbe ohne Ebenen; was grau ist (nicht im Auftrag), bleibt grau
+    pub fn color(&self, s: &Value, c: [u8; 4]) -> [u8; 4] {
+        if let Some(now) = &self.now {
+            return if layer_id(s) == now { c } else { [c[0], c[1], c[2], (c[3] as f64 * 0.28).round() as u8] };
+        }
+        match self.colors.get(layer_id(s)) {
+            Some(l) if c != crate::linelook::SKETCH => [l[0], l[1], l[2], c[3]],
+            _ => c,
+        }
     }
 }
 
@@ -287,6 +360,108 @@ pub fn without(list: &[Layer], id: &str, n: usize) -> Option<Vec<Layer>> {
     Some(if rest.len() == 1 && !rest[0].off { vec![] } else { rest })
 }
 
+/// nur diese Ebene zeigen (sie wird dabei auch entsperrt, damit Neues irgendwo hin kann)
+pub fn only(list: &[Layer], id: &str) -> Vec<Layer> {
+    list.iter().map(|l| Layer { hidden: l.id != id, locked: l.locked && l.id != id, ..l.clone() }).collect()
+}
+/// alle anderen sperren
+pub fn lock_others(list: &[Layer], id: &str) -> Vec<Layer> {
+    list.iter().map(|l| Layer { locked: l.id != id, hidden: l.hidden && l.id != id, ..l.clone() }).collect()
+}
+/// eine Stelle nach oben (`up`) oder unten; None = geht nicht weiter
+pub fn shifted(list: &[Layer], id: &str, up: bool) -> Option<Vec<Layer>> {
+    let i = list.iter().position(|l| l.id == id)?;
+    let j = if up { i.checked_sub(1)? } else { i + 1 };
+    let mut n = list.to_vec();
+    if j >= n.len() {
+        return None;
+    }
+    // die Farben gehören zur Ebene, nicht zur Stelle
+    for (k, _) in list.iter().enumerate().filter(|(k, l)| (*k == i || *k == j) && l.color.is_empty()) {
+        n[k].color = auto(k).into();
+    }
+    n.swap(i, j);
+    Some(n)
+}
+/// Darf `from` in `to` aufgehen? Nicht, wenn dadurch Teile in den Auftrag kämen, die bisher nicht gefertigt werden
+pub fn can_merge(list: &[Layer], from: &str, to: &str, n: usize) -> bool {
+    let at = |id: &str| list.iter().find(|l| l.id == id);
+    let (Some(a), Some(b)) = (at(from), at(to)) else { return false };
+    from != to && (n == 0 || a.makes() || !b.makes()) && list.iter().any(|l| l.id != from && l.free())
+}
+/// alle Teile von `from` kommen auf `to`, `from` fällt weg. Gibt die neue Liste (für Editor::layer_step)
+pub fn merge(p: &mut Project, from: &str, to: &str) -> Vec<Layer> {
+    for s in p.beds.iter_mut().flatten().filter(|s| layer_id(s) == from) {
+        s[ID] = json!(to);
+    }
+    of(p).into_iter().filter(|l| l.id != from).collect()
+}
+/// Ebene mit allen Teilen verdoppeln, die Kopie liegt genau darüber. Wird das Original gefertigt, wird es ausgeblendet: sonst
+/// käme jede Linie zweimal in den Auftrag
+pub fn double(p: &mut Project, id: &str, name: &str, seed: &mut u64) -> Vec<Layer> {
+    let mut list = of(p);
+    let Some(i) = list.iter().position(|l| l.id == id).filter(|_| list.len() < MAX) else { return list };
+    let new = Layer { id: crate::edit::new_id(seed), name: clean_name(name), color: String::new(), ..list[i].clone() };
+    for b in p.beds.iter_mut() {
+        let src: Vec<Value> = b.iter().filter(|s| layer_id(s) == id && !is_keep_out(s)).cloned().collect();
+        let mut copies = crate::editcmd::make_copies(&src, seed);
+        copies.iter_mut().for_each(|s| s[ID] = json!(new.id));
+        b.extend(copies);
+    }
+    list[i].hidden |= list[i].makes();
+    list.insert(i + 1, new);
+    list
+}
+
+/// Auswahl auf eine neue Ebene legen
+pub fn from_sel(p: &mut Project, sel: &BTreeSet<usize>, first: &str, name: &str, seed: &mut u64) -> Vec<Layer> {
+    let mut list = of(p);
+    if list.is_empty() {
+        list.push(Layer::new(crate::edit::new_id(seed), first.into()));
+    }
+    let id = crate::edit::new_id(seed);
+    put(p.shapes_mut(), sel, &id);
+    list.push(Layer::new(id, clean_name(name)));
+    list
+}
+
+/// Zeichnung nach einer Eigenschaft aufteilen: `name` gibt je Teil (Bett, Stelle, Form) den Namen seiner Ebene. Was gesperrt,
+/// ausgeblendet oder nur Zeichnung ist, bleibt, wo es ist. Ebenen, die dabei leer werden, fallen weg
+pub fn split(p: &mut Project, first: &str, seed: &mut u64, name: impl Fn(usize, usize, &Value) -> Option<String>) -> Vec<Layer> {
+    let mut list = of(p);
+    if list.is_empty() {
+        list.push(Layer::new(crate::edit::new_id(seed), first.into()));
+    }
+    let used = |p: &Project| p.beds.iter().flatten().map(|s| layer_id(s).to_string()).collect::<BTreeSet<String>>();
+    let mut was = used(p);
+    if was.remove("") {
+        was.insert(list[0].id.clone());
+    }
+    for (b, bed) in p.beds.iter_mut().enumerate() {
+        for (i, s) in bed.iter_mut().enumerate().filter(|(_, s)| !frozen(s) && !off(s) && !is_keep_out(s)) {
+            let Some(name) = name(b, i, s).map(|n| clean_name(&n)).filter(|n| !n.is_empty()) else { continue };
+            let id = match list.iter().find(|l| l.name == name && l.free() && !l.off) {
+                Some(l) => l.id.clone(),
+                None if list.len() < MAX => {
+                    let id = crate::edit::new_id(seed);
+                    list.push(Layer::new(id.clone(), name));
+                    id
+                }
+                None => continue,
+            };
+            s[ID] = json!(id);
+        }
+    }
+    let now = used(p);
+    for id in was {
+        let rest = list.iter().filter(|l| l.id != id).any(Layer::free);
+        if !now.contains(&id) && !(now.contains("") && list[0].id == id) && rest {
+            list.retain(|l| l.id != id);
+        }
+    }
+    list
+}
+
 fn file_layer(s: &Value) -> Option<String> {
     s.get("imp")?.get("l")?.as_str().map(clean_name).filter(|n| !n.is_empty())
 }
@@ -413,6 +588,111 @@ mod tests {
         // bis zum Anfang zurück: keine Spur mehr
         e.jump(&mut p, 0);
         assert!(!p.to_text().contains("drawLayer") && !p.to_text().contains("dlHidden"));
+    }
+
+    #[test]
+    fn colours_only_change_the_picture() {
+        let (mut p, _) = on_b(|l| l.color = "#112233".into());
+        let c = [9, 8, 7, 255];
+        let at = |p: &Project, i: usize, c| Paint::of(p).color(&p.shapes()[i], c);
+        assert_eq!((view(&p), at(&p, 1, c)), ("mode", c));
+        set_view(&mut p, "color");
+        assert_eq!((at(&p, 0, c), at(&p, 1, c)), ([0x3f, 0x7f, 0xf0, 255], [0x11, 0x22, 0x33, 255]));
+        assert_eq!(at(&p, 1, crate::linelook::SKETCH), crate::linelook::SKETCH, "grau bleibt grau");
+        set_view(&mut p, "focus");
+        assert_eq!((at(&p, 0, c), at(&p, 1, c)), (c, [9, 8, 7, 71]));
+        let q = Project::parse(&p.to_text()).ok().unwrap();
+        assert_eq!((view(&q), of(&q)[1].color.as_str()), ("focus", "#112233"));
+        // zurück auf „nach Bearbeitung“: kein Feld mehr in der Datei; Unfug aus fremden Dateien zählt nicht
+        set_view(&mut p, "mode");
+        assert!(!p.to_text().contains("drawLayerView"));
+        for bad in [json!("red"), json!("#12345"), json!("#12é45"), json!(3)] {
+            assert_eq!(parse(Some(&json!([{ "id": "A", "name": "x", "color": bad }])))[0].color, "");
+        }
+        assert!(COLORS.iter().all(|c| clean_color(Some(&json!(c))) == *c));
+    }
+
+    #[test]
+    fn show_only_one_lock_the_others_and_order() {
+        let mut l = two();
+        l[1].locked = true;
+        l.push(Layer { off: true, ..Layer::new("C".into(), "Maß".into()) });
+        let o = only(&l, "B");
+        assert_eq!(o.iter().map(|l| (l.hidden, l.locked, l.off)).collect::<Vec<_>>(), [(true, false, false), (false, false, false), (true, false, true)]);
+        let k = lock_others(&o, "A");
+        assert_eq!(k.iter().map(|l| (l.hidden, l.locked)).collect::<Vec<_>>(), [(false, false), (false, true), (true, true)]);
+        let up = shifted(&l, "B", true).unwrap();
+        assert_eq!(up.iter().map(|l| l.id.as_str()).collect::<Vec<_>>(), ["B", "A", "C"]);
+        // jede Ebene behält ihre Farbe
+        assert_eq!((up[0].paint(0), up[1].paint(1), up[2].paint(2)), (l[1].paint(1), l[0].paint(0), l[2].paint(2)));
+        assert!(shifted(&l, "A", true).is_none() && shifted(&l, "C", false).is_none());
+    }
+
+    #[test]
+    fn merging_never_brings_parts_into_the_job() {
+        let (mut p, mut e) = on_b(|_| {});
+        e.layer_step(&mut p, |p, _| merge(p, "B", "A"));
+        assert_eq!((of(&p).len(), counts(&p, &of(&p))), (1, vec![3]));
+        assert!(e.undo(&mut p));
+        assert_eq!(counts(&p, &of(&p)), [2, 1]);
+        let mut l = two();
+        assert!(can_merge(&l, "A", "B", 3) && !can_merge(&l, "A", "A", 3) && !can_merge(&l, "A", "Z", 3));
+        l[1].off = true;
+        assert!(!can_merge(&l, "B", "A", 1), "nur Zeichnung würde gefertigt");
+        assert!(can_merge(&l, "B", "A", 0) && can_merge(&l, "A", "B", 1));
+        l[1].hidden = true;
+        assert!(!can_merge(&l, "A", "B", 1), "keine freie Ebene mehr");
+    }
+
+    #[test]
+    fn a_doubled_layer_is_never_cut_twice() {
+        let (mut p, mut e) = on_b(|_| {});
+        e.layer_step(&mut p, |p, seed| double(p, "B", "Hilfe 2", seed));
+        let l = of(&p);
+        assert_eq!(l.iter().map(|l| (l.name.as_str(), l.hidden)).collect::<Vec<_>>(), [("Teil", false), ("Hilfe", true), ("Hilfe 2", false)]);
+        assert_eq!((counts(&p, &l), p.shapes().len(), left_out(p.shapes())), (vec![2, 1, 1], 4, 1));
+        assert_ne!(p.shapes()[3]["id"], "b");
+        assert!(e.undo(&mut p));
+        assert_eq!((p.shapes().len(), of(&p).len(), left_out(p.shapes())), (3, 2, 0));
+        // „nur Zeichnung“ bleibt sichtbar, die Kopie auch nur Zeichnung
+        let (mut p, mut e) = on_b(|l| l.off = true);
+        e.layer_step(&mut p, |p, seed| double(p, "B", "Hilfe 2", seed));
+        assert!(of(&p)[1..].iter().all(|l| l.off && !l.hidden));
+    }
+
+    #[test]
+    fn a_drawing_is_split_by_a_property() {
+        let mut p = proj(&["a", "b", "c", "d"]);
+        let mut e = Editor::new(3);
+        p.shapes_mut()[1]["millingMode"] = json!("drill");
+        p.shapes_mut()[3]["millingMode"] = json!("drill");
+        let by = |p: &mut Project, seed: &mut u64| split(p, "Ebene 1", seed, |_, _, s| Some(s["millingMode"].as_str().unwrap().into()));
+        e.layer_step(&mut p, by);
+        let l = of(&p);
+        assert_eq!(l.iter().map(|l| l.name.as_str()).collect::<Vec<_>>(), ["outside", "drill"], "die leere erste fällt weg");
+        assert_eq!(counts(&p, &l), [2, 2]);
+        // noch einmal: nichts ändert sich, kein neuer Schritt
+        let n = e.pos;
+        e.layer_step(&mut p, by);
+        assert_eq!((e.pos, of(&p)), (n, l.clone()));
+        // Gesperrtes und „nur Zeichnung“ bleibt liegen
+        let mut k = l.clone();
+        k[1].off = true;
+        e.set_layers(&mut p, &k);
+        e.layer_step(&mut p, |p, seed| split(p, "Ebene 1", seed, |_, _, _| Some("alles".into())));
+        assert_eq!(of(&p).iter().map(|l| (l.name.as_str(), l.off)).collect::<Vec<_>>(), [("drill", true), ("alles", false)]);
+        e.jump(&mut p, 0);
+        assert!(!p.to_text().contains("drawLayer"));
+    }
+
+    #[test]
+    fn a_new_layer_from_the_selection_is_one_step() {
+        let (mut p, mut e) = (proj(&["a", "b", "c"]), Editor::new(3));
+        e.sel = [0, 2].into();
+        let sel = e.sel.clone();
+        e.layer_step(&mut p, |p, seed| from_sel(p, &sel, "Ebene 1", "Ebene 2", seed));
+        assert_eq!((of(&p).len(), counts(&p, &of(&p)), e.pos), (2, vec![1, 2], 1));
+        assert!(e.undo(&mut p) && !p.to_text().contains("drawLayer"));
     }
 
     #[test]
