@@ -76,6 +76,7 @@
 - **Opening SVG: drawings inside the drawing.** Nested drawings and symbols with their own units (viewBox) came in with the wrong size or in the wrong place. Position, size, aspect ratio and percentages now count.
 - **Opening DXF: a block that inserts itself.** Such a broken file kept the program busy for seconds and drew the block 20 times. It is now drawn once.
 - **Standing decoration:** tiny holes of less than 2 mm² between the figure and the frame, which only left a burnt spot, are now closed.
+- **Maintenance and running times: a finished job was sometimes listed as stopped.** This happened when the job ended in the short moment between reading the messages of the machine and counting the time. The hours were always right. Entries that are already in the list stay as they are.
 
 ## 0.7.0 Beta
 

@@ -948,6 +948,28 @@ mod tests {
         assert_eq!(b.jobs.iter().map(|j| j.name.as_str()).collect::<Vec<_>>(), ["old", "new"]);
     }
 
+    /// Der Auftrag endet, nachdem die Meldungen abgeholt sind und bevor gezählt wird: die Steuerung hat ihn schon nicht mehr,
+    /// „fertig“ kommt erst beim nächsten Bild. Er ist trotzdem fertig und nicht abgebrochen
+    #[test]
+    fn a_job_that_ends_between_two_messages_is_done() {
+        let mut t = crate::slots::tests::app();
+        let _board = t.connect("upkeep-b");
+        // die Pause hält ihn an, bis der Test so weit ist – auch auf einem langsamen Rechner
+        t.app.link.start_job(["G21 G90", "G1 X2 F600", "M0 (flip the part)", "G1 X0"].map(String::from).to_vec()).unwrap();
+        t.until("pause", |a| a.link.job.as_ref().is_some_and(|j| j.paused));
+        assert!(t.app.upkeep.meters.values().any(Meter::busy));
+        t.app.link.resume().unwrap();
+        let t0 = Instant::now();
+        while t.app.link.has_job() {
+            assert!(t0.elapsed().as_secs() < 20);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        t.app.upkeep_tick();
+        t.until("done", |a| a.link.finished == 1 && !a.upkeep.meters.values().any(Meter::busy));
+        let last = load().jobs.pop().unwrap();
+        assert_eq!(last.end, End::Done, "{last:?}");
+    }
+
     /// der ganze Weg mit einem Schein-Board: starten, Pause, fertig – und Abbruch
     #[test]
     fn a_real_run_is_counted() {
@@ -960,7 +982,7 @@ mod tests {
         let _ = (board, name);
         let b = load();
         assert!(b.machines[&key].jobs >= 1);
-        assert!(b.jobs.iter().any(|j| j.end == End::Done && j.machine == key));
+        assert!(b.jobs.iter().any(|j| j.end == End::Done && j.machine == key), "{:?}", b.jobs);
 
         // fällige Wartung: steht in der Liste vor dem Start, hält ihn aber nicht auf
         let texts = |t: &mut crate::slots::tests::T| {

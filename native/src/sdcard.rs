@@ -159,6 +159,7 @@ impl Runner {
                         self.started = Some(job_id);
                         self.runs += 1;
                         link.last_done = None;
+                        link.ended = None;
                         link.dry = false;
                         link.change_at = None;
                         vec![tx.tv("card.started", &[("n", n.to_string())])]

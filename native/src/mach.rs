@@ -370,7 +370,7 @@ pub struct Link {
     pub check_done: Option<Value>,
     /// das Ende des letzten Jobs ist angekommen (Some(abgebrochen)), seitdem lief keiner: ein Fortschritt, der erst jetzt
     /// eintrifft, gehört noch zu ihm (`late_progress`)
-    ended: Option<bool>,
+    pub(crate) ended: Option<bool>,
     /// zuletzt Pause gedrückt / zuletzt eine Handzeile in der Job-Pause geschickt (Handzeilen und Weiter in der Pause)
     pause_at: Cell<Option<Instant>>,
     hand_at: Cell<Option<Instant>>,
@@ -1298,13 +1298,17 @@ impl Link {
         self.refused_on = 0;
         self.change_at = None;
         self.dry = false;
+        self.ended = None;
         (self.stopped_at, self.stop_due) = (None, false);
         Ok(n)
     }
 
-    /// Läuft gerade ein Auftrag, der zählt? Prüf-Lauf und Probelauf tun das nicht
+    /// Läuft gerade ein Auftrag, der zählt? Prüf-Lauf und Probelauf tun das nicht. Er läuft, bis `poll` sein Ende abgeholt
+    /// hat: die Steuerung streicht ihn in ihrem Faden schon vorher. Wer genau dazwischen hinschaut, sähe sonst keinen Auftrag
+    /// mehr und noch kein „fertig“ – und hielte ihn für abgebrochen
     pub fn real_job(&self) -> bool {
-        self.has_job() && !self.checking && !self.dry
+        let open = self.has_job() || (self.conn.is_some() && self.job.is_some());
+        open && !self.checking && !self.dry
     }
 
     /// Prüf-Lauf starten (`$C`, machine.rs check_job) – NUR aus dem Start-Ablauf (run.rs). Das Einschalten wartet bis zu

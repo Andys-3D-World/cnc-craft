@@ -706,9 +706,12 @@ mod tests {
             assert!(link.job.is_none() && !link.has_job(), "{done}");
             load(&mut r, &mut link, "G21 G90\nG0 X12 Y12\nM30");
         }
-        // ein echter Job danach meldet sich wie immer
+        // ein echter Job danach meldet sich wie immer, und sein erster Fortschritt gilt nie als später vom Job davor
         assert!(r.click(&mut link, "p", Some("0".into()), Instant::now(), &tx).is_empty());
-        frames(&mut r, &mut link, |_, l| l.finished == 1);
+        frames(&mut r, &mut link, |r, l| {
+            assert!(r.runs == 0 || l.finished == 1 || l.ended.is_none());
+            l.finished == 1
+        });
         assert!(!link.has_job() && link.job.is_none() && link.last_done == Some((3, 3)), "{:?}", link.last_done);
         link.close_blocking();
     }
