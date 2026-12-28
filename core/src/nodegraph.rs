@@ -816,6 +816,7 @@ fn run_node(kind: &str, node_id: &str, i: &Map<String, Value>, p: &Map<String, V
                 tab: 100.0,
                 jitter: 50.0,
                 seed: mx(1.0, js_round(num(p.get("seed"), 1.0))),
+                join: false,
             });
             let gid = new_id("grp-");
             // erst die Linien, dann der Umriss – alles auf der Linie

@@ -19,6 +19,8 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 const SHAPES: [&str; 5] = ["oval", "circle", "square", "hexagon", "heart"];
+/// weitere Umrisse aus contours.rs
+const MORE: [&str; 15] = ["star", "flower", "clover", "sun", "leaf", "drop", "cloud", "egg", "apple", "shield", "house", "tree", "cat", "bear", "octagon"];
 const EDGES: [&str; 7] = ["plain", "scallop", "beads", "double", "spikes", "leaves", "hearts"];
 const MOUNTS: [&str; 4] = ["stick", "hole", "garland", "none"];
 /// Abstand der Stecker auf dem Bett (lt_place)
@@ -226,7 +228,7 @@ impl Generator for LetterTopper {
         take_text(&s, "font", &mut o.font, 80);
         take_bool(&s, "single", &mut o.single);
         take_bool(&s, "bold", &mut o.bold);
-        take_enum(&s, "shape", &mut o.shape, &SHAPES);
+        take_enum(&s, "shape", &mut o.shape, &super::forms(&SHAPES, &MORE));
         take_enum(&s, "edge", &mut o.edge, &EDGES);
         take_enum(&s, "mount", &mut o.mount, &MOUNTS);
     }
@@ -260,7 +262,7 @@ impl Generator for LetterTopper {
         check(ui, tx.t("text.bold"), &mut o.bold);
         num(ui, tx.t("lt.thicken"), &mut o.thicken, 0.0, 5.0, 0.1, "mm");
         super::form::card(ui, c.tx, "frame");
-        pick(ui, tx, "lt-shape", tx.t("lt.shape"), &mut o.shape, &SHAPES, "lt.shape.");
+        pick(ui, tx, "lt-shape", tx.t("lt.shape"), &mut o.shape, &super::forms(&SHAPES, &MORE), "lt.shape.");
         pick(ui, tx, "lt-edge", tx.t("lt.edge"), &mut o.edge, &EDGES, "lt.edge.");
         num(ui, tx.t("lt.h"), &mut o.h, 20.0, 1000.0, 1.0, "mm");
         if matches!(o.shape.as_str(), "oval" | "square") {
@@ -347,7 +349,7 @@ mod tests {
             json!({ "text": "ABC", "single": false, "font": "Pacifico", "bold": false, "thicken": 0.0, "shape": "oval", "edge": "scallop",
                 "h": 60.0, "w": 48.0, "ring": 4.0, "mount": "stick", "stickW": 5.0, "stickL": 60.0, "holeD": 4.0 })
         );
-        g.load(r#"{"h":5,"w":-3,"ring":500,"thicken":9,"shape":"star","edge":"beads","mount":"garland","text":"Hi there","single":true,"holeD":"x"}"#);
+        g.load(r#"{"h":5,"w":-3,"ring":500,"thicken":9,"shape":"nope","edge":"beads","mount":"garland","text":"Hi there","single":true,"holeD":"x"}"#);
         assert_eq!((g.o.h, g.o.w, g.o.ring, g.o.thicken, g.o.hole_d), (20.0, 48.0, 100.0, 5.0, 4.0));
         assert_eq!((g.o.shape.as_str(), g.o.edge.as_str(), g.o.mount.as_str()), ("oval", "beads", "garland"));
         assert_eq!(items(&g.o), vec!["Hi there".to_string()]);

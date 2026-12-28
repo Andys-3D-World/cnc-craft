@@ -5,7 +5,7 @@ use super::one_sign::least;
 use super::platelist::{bed_warnings, count, take_count};
 use super::{check, num, pick, take_bool, take_enum, take_num, Ctx, Generator, Layout, Out};
 use crate::boxpattern::{theme, tile};
-use crate::coasters::{coasters, Opts, Set, SHAPES};
+use crate::coasters::{coasters, Opts, Set, MORE, SHAPES};
 use crate::flatkit::area_of;
 use crate::jsmath::to_fixed;
 use eframe::egui;
@@ -42,6 +42,8 @@ impl CoasterSet {
             // jede Scheibe wird ein eigenes Teil mit ihrem Motiv oder Namen
             let one = s.pieces.remove(0);
             let k = self.o.size * 0.58;
+            // Herz, Katze …: so groß wie der Kreis, der hineinpasst
+            let k = if SHAPES.contains(&self.o.shape.as_str()) { k } else { k.min(s.field[0] / 0.43) };
             let list: Vec<_> = one.at.iter().enumerate().map(|(i, at)| {
                 let mut p = crate::kit::Piece { at: vec![*at], ..one.clone() };
                 if self.design == "motif" && !shapes.is_empty() {
@@ -94,7 +96,7 @@ impl Generator for CoasterSet {
         take_enum(&s, "design", &mut self.design, &DESIGNS);
         take_enum(&s, "theme", &mut self.theme, &THEMES);
         let o = &mut self.o;
-        take_enum(&s, "shape", &mut o.shape, &SHAPES);
+        take_enum(&s, "shape", &mut o.shape, &super::forms(&SHAPES, &MORE));
         for (k, v, lo, hi) in [("size", &mut o.size, 50.0, 300.0), ("t", &mut o.t, 2.0, 15.0), ("radius", &mut o.radius, 0.0, 100.0), ("hole", &mut o.hole, 4.0, 60.0), ("web", &mut o.web, 1.0, 20.0), ("play", &mut o.play, 0.0, 1.0)] {
             take_num(&s, k, v, lo, hi);
         }
@@ -113,9 +115,9 @@ impl Generator for CoasterSet {
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
         let tx = c.tx;
         super::form::card(ui, tx, "shape");
-        pick(ui, tx, "cst-shape", tx.t("cst.shape"), &mut self.o.shape, &SHAPES, "cst.shape.");
+        pick(ui, tx, "cst-shape", tx.t("cst.shape"), &mut self.o.shape, &super::forms(&SHAPES, &MORE), "cst.shape.");
         num(ui, tx.t("cst.size"), &mut self.o.size, 50.0, 300.0, 1.0, "mm");
-        if self.o.shape != "round" {
+        if self.o.shape != "round" && SHAPES.contains(&self.o.shape.as_str()) {
             num(ui, tx.t("part.radius"), &mut self.o.radius, 0.0, 100.0, 1.0, "mm");
         }
         count(ui, tx.t("cst.n"), &mut self.o.n, 1, 12);
@@ -191,7 +193,7 @@ mod tests {
     #[test]
     fn every_set_can_be_cut() {
         let tx = Texts::new("de");
-        for shape in SHAPES {
+        for shape in super::super::forms(&SHAPES, &MORE) {
             for (i, theme) in THEMES.iter().enumerate() {
                 let design = DESIGNS[i % 4];
                 let (mode, tool) = if i % 3 == 0 { ("mill", Some(2.0)) } else { ("laser", None) };
@@ -201,7 +203,10 @@ mod tests {
                 let m = g.made(&c, tool.unwrap_or(0.0), &mut vec![]).unwrap();
                 let name = format!("{shape} {theme} {design}");
                 super::super::build3d::check_kit(&name, &m.pieces, g.o.t);
-                assert_eq!(g.build(&c).parts.len(), 2 + i % 6 + 5, "{name}");
+                // Boden und Pfosten: einer je Seite, beim Herz oben zwei
+                let posts = m.pieces.last().unwrap().at.len();
+                assert!((4..=9).contains(&posts) && (posts == 4 || MORE.contains(&shape)), "{name}: {posts}");
+                assert_eq!(g.build(&c).parts.len(), 2 + i % 6 + 1 + posts, "{name}");
                 assert!(design == "plain" || design == "holes" || m.pieces[..2].iter().all(|p| !p.marks.is_empty()), "{name}");
             }
         }

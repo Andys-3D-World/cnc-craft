@@ -5,7 +5,7 @@ use super::one_sign::least;
 use super::platelist::{bed_warnings, count, take_count};
 use super::{check, num, pick, take_bool, take_enum, take_num, Ctx, Generator, Layout, Out};
 use crate::boxpattern::{theme, tile};
-use crate::clock::{clock, Clock, Opts, MARKS, SHAPES};
+use crate::clock::{clock, Clock, Opts, MARKS, MORE, SHAPES};
 use crate::jsmath::to_fixed;
 use eframe::egui;
 use serde_json::{json, Value};
@@ -77,7 +77,7 @@ impl Generator for WallClock {
         take_enum(&s, "nums", &mut self.nums, &NUMS);
         take_enum(&s, "wreath", &mut self.wreath, &WREATH);
         let o = &mut self.o;
-        take_enum(&s, "shape", &mut o.shape, &SHAPES);
+        take_enum(&s, "shape", &mut o.shape, &super::forms(&SHAPES, &MORE));
         take_enum(&s, "marks", &mut o.marks, &MARKS);
         for (k, v, lo, hi) in [("d", &mut o.d, 100.0, 1200.0), ("t", &mut o.t, 1.5, 20.0), ("radius", &mut o.radius, 0.0, 200.0), ("numH", &mut o.num_h, 6.0, 200.0), ("link", &mut o.link, 1.0, 20.0),
             ("hole", &mut o.hole, 4.0, 30.0), ("movement", &mut o.movement, 20.0, 150.0), ("web", &mut o.web, 1.0, 30.0)] {
@@ -98,7 +98,7 @@ impl Generator for WallClock {
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
         let tx = c.tx;
         super::form::card(ui, tx, "shape");
-        pick(ui, tx, "clk-shape", tx.t("clk.shape"), &mut self.o.shape, &SHAPES, "clk.shape.");
+        pick(ui, tx, "clk-shape", tx.t("clk.shape"), &mut self.o.shape, &super::forms(&SHAPES, &MORE), "clk.shape.");
         num(ui, tx.t("clk.d"), &mut self.o.d, 100.0, 1200.0, 1.0, "mm");
         if ["square", "twelve"].contains(&self.o.shape.as_str()) {
             num(ui, tx.t("part.radius"), &mut self.o.radius, 0.0, 200.0, 1.0, "mm");
@@ -173,7 +173,7 @@ mod tests {
     #[test]
     fn every_clock_can_be_cut() {
         let tx = Texts::new("de");
-        for (i, shape) in SHAPES.iter().enumerate() {
+        for (i, shape) in super::super::forms(&SHAPES, &MORE).iter().enumerate() {
             for (k, nums) in NUMS.iter().enumerate() {
                 for open in [false, true] {
                     let (mode, tool) = if k % 2 == 0 { ("laser", None) } else { ("mill", Some(2.0)) };

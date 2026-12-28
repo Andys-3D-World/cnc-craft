@@ -5,6 +5,8 @@ use crate::flatkit::{area_of, circle, cut, rect, round_rect, slot, union, XY};
 use crate::polyclip::Multi;
 
 pub const SHAPES: [&str; 4] = ["rect", "arch", "round", "hexagon"];
+/// weitere Umrisse aus contours.rs
+pub const MORE: [&str; 13] = ["octagon", "heart", "flower", "sun", "drop", "cloud", "egg", "apple", "shield", "house", "tree", "cat", "bear"];
 /// Holz rund um Schlitz und Rinne
 pub const MIN_WALL: f64 = 5.0;
 
@@ -50,7 +52,10 @@ pub fn sign(o: &Opts) -> Result<Sign, String> {
     let top = (o.deep / tb).ceil().max(1.0) as usize;
     let channel = (o.led_h / tb - 1e-9).ceil().max(1.0) as usize;
     let depth = top as f64 * tb;
+    let own = crate::contours::sized(&o.shape, w, o.h);
     let foot = match o.shape.as_str() {
+        // breite Formen stehen auf mehr, Spitzen wie beim Herz auf etwas weniger als der halben Breite
+        id if own.is_some() => w * if matches!(id, "house" | "cloud" | "octagon" | "hexagon") { 0.6 } else { 0.45 },
         "round" => w * 0.5,
         "hexagon" => w * 0.42,
         _ => w * 0.75,
@@ -58,6 +63,24 @@ pub fn sign(o: &Opts) -> Result<Sign, String> {
     let (m, body, free, height): (f64, Vec<XY>, [f64; 4], f64) = {
         let m = (w * 0.06).max(5.0);
         match o.shape.as_str() {
+            _ if own.is_some() => {
+                let r = own.unwrap_or_default();
+                // unten so weit abschneiden, bis die Kante breiter ist als der Fuß
+                let need = foot + 6.0;
+                let wide = |y: f64| {
+                    let mut x: Vec<f64> = (0..r.len()).map(|i| (r[i], r[(i + 1) % r.len()])).filter(|(a, b)| (a[1] > y) != (b[1] > y)).map(|(a, b)| a[0] + (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1])).collect();
+                    x.sort_by(f64::total_cmp);
+                    // das Stück um die Mitte
+                    x.chunks(2).filter(|c| c.len() == 2 && c[0] < w / 2.0 - need / 2.0 && c[1] > w / 2.0 + need / 2.0).count() > 0
+                };
+                let y0 = (1..200).map(|k| o.h * k as f64 / 400.0).find(|y| wide(*y)).ok_or("shape")?;
+                let ring: Vec<XY> = r.iter().map(|q| [q[0] - w / 2.0, q[1] - y0]).collect();
+                let whole = cut(area_of(ring), &[rect(-w, -2.0 * o.h, w, 0.0)])?;
+                let body = whole.into_iter().filter_map(|p| p.into_iter().next()).max_by_key(Vec::len).ok_or("shape")?;
+                let body = body[..body.len() - 1].to_vec();
+                let field = crate::contours::field(&body, 1.5, m).ok_or("small")?;
+                (m, body, field, o.h - y0)
+            }
             "round" => {
                 // unten so abgeschnitten, dass die Kante etwas breiter ist als der Fuß
                 let r = w / 2.0;
@@ -168,5 +191,23 @@ mod tests {
         let r = fit(&[vec![[0.0, 0.0], [10.0, 0.0], [10.0, 2.0], [0.0, 2.0]]], [-50.0, 10.0, 50.0, 60.0]);
         assert_eq!(r[0], [[-50.0, 25.0], [50.0, 25.0], [50.0, 45.0], [-50.0, 45.0]]);
         assert!(fit(&[], [0.0; 4]).is_empty());
+    }
+    #[test]
+    fn every_other_shape_stands_on_its_foot_too() {
+        for shape in MORE {
+            for (w, h) in [(150.0, 150.0), (200.0, 170.0), (90.0, 110.0)] {
+                let o = Opts { shape: shape.to_string(), w, h, ..defaults() };
+                let s = sign(&o).unwrap_or_else(|e| panic!("{shape} {e}"));
+                assert_eq!((s.plate.len(), s.plate[0].len()), (1, 1), "{shape} one piece");
+                let b = span(&s.plate);
+                assert!((b[1] + 12.0).abs() < 1e-6 && (b[2] - b[0] - w).abs() < 0.05, "{shape} {b:?}");
+                assert!((b[3] - s.height).abs() < 0.05 && s.height > 0.66 * h, "{shape} {} of {h}", s.height);
+                let ring = &s.plate[0][0][..s.plate[0][0].len() - 1];
+                let f = s.free;
+                assert!([[f[0], f[1]], [f[2], f[1]], [f[2], f[3]], [f[0], f[3]]].iter().all(|q| crate::motifs::gap(ring, *q) > 4.9), "{shape} {f:?}");
+                assert!((f[2] - f[0]) > 0.35 * w, "{shape} {f:?}");
+                assert!(crate::flatkit::thinnest(&s.plate).map_or(9.0, |v| v.0) > 4.0, "{shape} {:?}", crate::flatkit::thinnest(&s.plate));
+            }
+        }
     }
 }

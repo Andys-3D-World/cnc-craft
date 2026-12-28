@@ -9,6 +9,8 @@ use eframe::egui;
 use serde_json::{json, Value};
 
 const SHAPES: [&str; 2] = ["rect", "circle"];
+/// weitere Umrisse aus contours.rs
+const MORE: [&str; 17] = ["heart", "star", "flower", "clover", "sun", "leaf", "drop", "cloud", "egg", "apple", "shield", "house", "tree", "cat", "bear", "octagon", "hexagon"];
 const PATTERNS: [&str; 8] = ["hex", "round", "square", "slot", "star", "scales", "voronoi", "image"];
 
 pub struct Vent {
@@ -115,7 +117,7 @@ impl Generator for Vent {
         take_num(&s, "slotLength", &mut o.slot_length, 1.0, 1000.0);
         take_num(&s, "mountD", &mut o.mount_d, 0.0, 50.0);
         take_num(&s, "mountInset", &mut o.mount_inset, 1.0, 500.0);
-        take_enum(&s, "shape", &mut o.shape, &SHAPES);
+        take_enum(&s, "shape", &mut o.shape, &super::forms(&SHAPES, &MORE));
         take_enum(&s, "pattern", &mut o.pattern, &PATTERNS);
         take_bool(&s, "plate", &mut o.plate);
         let e = &mut self.e;
@@ -151,10 +153,12 @@ impl Generator for Vent {
         let mut load = false;
         let (o, e) = (&mut self.o, &mut self.e);
         super::form::card(ui, c.tx, "shape");
-        pick(ui, tx, "vt-shape", tx.t("vent.shape"), &mut o.shape, &SHAPES, "vent.shape.");
+        pick(ui, tx, "vt-shape", tx.t("vent.shape"), &mut o.shape, &super::forms(&SHAPES, &MORE), "vent.shape.");
         num(ui, tx.t("vent.width"), &mut o.width, 10.0, 3000.0, 1.0, "mm");
-        if o.shape == "rect" {
+        if o.shape != "circle" {
             num(ui, tx.t("vent.height"), &mut o.height, 10.0, 3000.0, 1.0, "mm");
+        }
+        if o.shape == "rect" {
             num(ui, tx.t("vent.radius"), &mut o.radius, 0.0, 1000.0, 0.5, "mm");
         }
         num(ui, tx.t("vent.margin"), &mut o.margin, 0.0, 500.0, 0.5, "mm");

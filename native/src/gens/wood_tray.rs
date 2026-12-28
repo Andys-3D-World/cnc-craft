@@ -5,7 +5,7 @@ use super::platelist::{bed_warnings, count, take_count};
 use super::{num, pick, take_enum, take_num, Ctx, Generator, Layout, Out};
 use crate::jsmath::to_fixed;
 use crate::kit::{Piece, Place};
-use crate::tray::{tray, Opts, Tray, GRIPS, SHAPES};
+use crate::tray::{tray, Opts, Tray, GRIPS, MORE, SHAPES};
 use eframe::egui;
 use serde_json::{json, Value};
 
@@ -37,7 +37,8 @@ impl WoodTray {
     }
     fn made(&self, tool: f64, c: &Ctx, warn: &mut Vec<String>) -> Option<Tray> {
         let mut m = tray(&Opts { tool, milled: self.milled(c), t: self.thick(c), ..self.o.clone() }).ok()?;
-        let p = m.pieces.last_mut()?;
+        // ohne Platz im Rahmen (Herz: vorn ist die Spitze) kommt der Name auf den Boden
+        let p = if m.on_floor { m.pieces.first_mut()? } else { m.pieces.last_mut()? };
         (p.marks, p.lines) = self.words.fit(c.tx, m.text, warn);
         Some(m)
     }
@@ -71,7 +72,7 @@ impl Generator for WoodTray {
         take_enum(&s, "build", &mut self.build, &BUILDS);
         take_num(&s, "block", &mut self.block, 8.0, 80.0);
         let o = &mut self.o;
-        take_enum(&s, "shape", &mut o.shape, &SHAPES);
+        take_enum(&s, "shape", &mut o.shape, &super::forms(&SHAPES, &MORE));
         take_enum(&s, "grip", &mut o.grip, &GRIPS);
         for (k, v, lo, hi) in [("w", &mut o.w, 80.0, 1000.0), ("d", &mut o.d, 80.0, 800.0), ("t", &mut o.t, 2.0, 25.0), ("floor", &mut o.floor, 3.0, 30.0), ("rim", &mut o.rim, 6.0, 60.0), ("radius", &mut o.radius, 0.0, 200.0),
             ("bar", &mut o.bar, 4.0, 60.0)] {
@@ -92,7 +93,7 @@ impl Generator for WoodTray {
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
         let (tx, milled) = (c.tx, self.milled(c));
         super::form::card(ui, tx, "shape");
-        pick(ui, tx, "wtr-shape", tx.t("wtr.shape"), &mut self.o.shape, &SHAPES, "wtr.shape.");
+        pick(ui, tx, "wtr-shape", tx.t("wtr.shape"), &mut self.o.shape, &super::forms(&SHAPES, &MORE), "wtr.shape.");
         let o = &mut self.o;
         num(ui, tx.t(if o.shape == "round" { "wtr.across" } else { "part.width" }), &mut o.w, 80.0, 1000.0, 1.0, "mm");
         if o.shape != "round" {
@@ -189,7 +190,7 @@ mod tests {
     #[test]
     fn solid_and_layered_trays() {
         let tx = Texts::new("en");
-        for shape in SHAPES {
+        for shape in super::super::forms(&SHAPES, &MORE) {
             for grip in GRIPS {
                 for (mode, tool, build, parts) in [("laser", None, "solid", 4), ("mill", Some(6.0), "solid", 1), ("mill", Some(6.0), "layers", 4)] {
                     let c = Ctx { tx: &tx, bed: [900.0, 600.0], mode, tool_d: tool };

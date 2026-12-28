@@ -11,6 +11,8 @@ use eframe::egui;
 use serde_json::{json, Value};
 
 const SHAPES: [&str; 4] = ["rect", "rounded", "oval", "heart"];
+/// weitere Umrisse aus contours.rs
+const MORE: [&str; 16] = ["star", "flower", "clover", "sun", "leaf", "drop", "cloud", "egg", "apple", "shield", "house", "tree", "cat", "bear", "octagon", "hexagon"];
 
 pub struct Puzzle {
     o: PuzzleOptions,
@@ -30,7 +32,7 @@ pub struct Puzzle {
 
 /// Vorgaben wie pz_def
 fn defaults() -> PuzzleOptions {
-    PuzzleOptions { w: 200.0, h: 150.0, cols: 8.0, rows: 6.0, shape: "rect".into(), tab: 100.0, jitter: 50.0, seed: 1.0 }
+    PuzzleOptions { w: 200.0, h: 150.0, cols: 8.0, rows: 6.0, shape: "rect".into(), tab: 100.0, jitter: 50.0, seed: 1.0, join: true }
 }
 
 impl Default for Puzzle {
@@ -152,7 +154,7 @@ impl Generator for Puzzle {
         take_num_clamped(&s, "tab", &mut o.tab, 60.0, 140.0, false);
         take_num_clamped(&s, "jitter", &mut o.jitter, 0.0, 100.0, false);
         take_num_clamped(&s, "seed", &mut o.seed, 0.0, f64::MAX, false);
-        take_enum(&s, "shape", &mut o.shape, &SHAPES);
+        take_enum(&s, "shape", &mut o.shape, &super::forms(&SHAPES, &MORE));
         if let Some(b) = s.get("over").and_then(Value::as_bool) {
             self.over = b;
         }
@@ -218,7 +220,7 @@ impl Generator for Puzzle {
             }
         }
         super::form::card(ui, c.tx, "pattern");
-        pick(ui, tx, "pz-shape", tx.t("pz.shape"), &mut o.shape, &SHAPES, "pz.shape.");
+        pick(ui, tx, "pz-shape", tx.t("pz.shape"), &mut o.shape, &super::forms(&SHAPES, &MORE), "pz.shape.");
         num(ui, tx.t("pz.cols"), &mut o.cols, 1.0, 60.0, 1.0, "");
         num(ui, tx.t("pz.rows"), &mut o.rows, 1.0, 60.0, 1.0, "");
         o.cols = o.cols.round();
@@ -239,7 +241,8 @@ impl Generator for Puzzle {
         // erst der Umriss, dann die Schnittlinien, alle „auf der Linie“ (pz_insert)
         let mut lines = vec![Line::closed(pts(&r["outline"]), "on-line")];
         lines.extend(r["lines"].as_array().into_iter().flatten().map(|l| Line::open(pts(&l["pts"]), "on-line")));
-        let n = js_num(o.cols * o.rows);
+        // in einer Form wie dem Herz sind es weniger Teile als im Raster
+        let n = js_num(r["pieces"].as_f64().unwrap_or(o.cols * o.rows));
         let f = |k: &str| to_fixed(r[k].as_f64().unwrap_or(f64::NAN), 1);
         Out {
             parts: vec![Part { lines, label: tx.t("pz.title") }],
@@ -310,7 +313,7 @@ mod tests {
     #[test]
     fn saved_values_are_clamped() {
         let mut g = Puzzle::default();
-        g.load(r#"{"w":1,"cols":2.6,"tab":500,"shape":"star"}"#);
+        g.load(r#"{"w":1,"cols":2.6,"tab":500,"shape":"nope"}"#);
         assert_eq!((g.o.w, g.o.cols, g.o.tab, g.o.shape.as_str()), (10.0, 3.0, 140.0, "rect"));
     }
 

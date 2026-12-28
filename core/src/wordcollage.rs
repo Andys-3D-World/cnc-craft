@@ -8,6 +8,8 @@ use crate::nameconnect::{bounds, clean_ring, union_many, Bounds, XY};
 use crate::polyclip::Multi;
 
 pub const SHAPES: [&str; 7] = ["rect", "circle", "heart", "cloud", "house", "star", "arch"];
+/// weitere Umrisse aus contours.rs (Blume, Ei und Baum wie beim Deko-Aufsteller)
+pub const MORE: [&str; 12] = ["flower", "clover", "sun", "leaf", "drop", "egg", "apple", "shield", "tree", "cat", "bear", "hexagon"];
 pub const KINDS: [&str; 2] = ["joined", "engrave"];
 /// Zellen entlang der längeren Seite
 const GRID: usize = 320;
@@ -565,10 +567,11 @@ mod tests {
 
     #[test]
     fn everything_hangs_together_in_every_shape() {
-        for s in SHAPES {
+        for s in SHAPES.into_iter().chain(MORE) {
             for seed in [1, 2, 3] {
                 let r = collage(&CollageOptions { shape: s.into(), seed, ..opts() }, &list());
-                assert!(r.left_out.is_empty() && r.words.len() > 12, "{s}: {}", r.words.len());
+                // im Baum ist jede Stufe schmal: das längste Wort darf fehlen (das Fenster sagt es dann)
+                assert!(r.left_out.len() <= usize::from(s == "tree") && r.words.len() > 12, "{s}: {} {:?}", r.words.len(), r.left_out);
                 assert_eq!(r.area.len(), 1, "{s} {seed}: loose pieces");
                 // außen genau die Form
                 let (a, b) = (bounds(&r.area), bounds(&r.plate));

@@ -5,7 +5,7 @@ use super::orn::trace;
 use super::platelist::{bed_warnings, lay, panels};
 use super::{check, num, pick, take_bool, take_enum, take_num, take_text, Ctx, Generator, Layout, Line, Out, XY};
 use crate::jsmath::to_fixed;
-use crate::ledsign::{fit, sign, Opts, Sign, MIN_WALL, SHAPES};
+use crate::ledsign::{fit, sign, Opts, Sign, MIN_WALL, MORE, SHAPES};
 use crate::textshape::FALLBACK_FONT;
 use eframe::egui;
 use serde_json::{json, Value};
@@ -89,7 +89,7 @@ impl Generator for LedSign {
         let Ok(s) = serde_json::from_str::<Value>(saved) else { return };
         *self = Self::default();
         let o = &mut self.o;
-        take_enum(&s, "shape", &mut o.shape, &SHAPES);
+        take_enum(&s, "shape", &mut o.shape, &super::forms(&SHAPES, &MORE));
         take_num(&s, "w", &mut o.w, 50.0, 1000.0);
         take_num(&s, "h", &mut o.h, 40.0, 1000.0);
         take_num(&s, "radius", &mut o.radius, 0.0, 200.0);
@@ -126,9 +126,9 @@ impl Generator for LedSign {
         }
         let o = &mut self.o;
         super::form::card(ui, tx, "shape");
-        pick(ui, tx, "lsg-shape", tx.t("part.shape"), &mut o.shape, &SHAPES, "lsg.shape.");
+        pick(ui, tx, "lsg-shape", tx.t("part.shape"), &mut o.shape, &super::forms(&SHAPES, &MORE), "lsg.shape.");
         num(ui, tx.t("part.width"), &mut o.w, 50.0, 1000.0, 1.0, "mm");
-        if matches!(o.shape.as_str(), "rect" | "arch") {
+        if !matches!(o.shape.as_str(), "round" | "hexagon") {
             num(ui, tx.t("part.height"), &mut o.h, 40.0, 1000.0, 1.0, "mm");
         }
         if o.shape == "rect" {
@@ -212,7 +212,7 @@ mod tests {
     fn text_stands_on_the_plate_and_can_be_mirrored() {
         let tx = Texts::new("en");
         let c = Ctx { tx: &tx, bed: [300.0, 300.0], mode: "laser", tool_d: None };
-        for shape in SHAPES {
+        for shape in super::super::forms(&SHAPES, &MORE) {
             let mut g = LedSign::default();
             g.o.shape = shape.into();
             g.text = "L".into();

@@ -6,7 +6,7 @@ use crate::fontlib::{self, Fail};
 use crate::jsmath::to_fixed;
 use crate::polyclip::Multi;
 use crate::textshape::{FALLBACK_FONT, SINGLE_LINE_FONT};
-use crate::wordcollage::{collage, CollageOptions, KINDS, MAX_WORDS, SHAPES};
+use crate::wordcollage::{collage, CollageOptions, KINDS, MAX_WORDS, MORE, SHAPES};
 use eframe::egui;
 use serde_json::{json, Value};
 use std::cell::RefCell;
@@ -125,7 +125,7 @@ impl Generator for WordArt {
         take_bool(&s, "bold", &mut o.bold);
         take_bool(&s, "upper", &mut o.upper);
         let c = &mut o.c;
-        take_enum(&s, "shape", &mut c.shape, &SHAPES);
+        take_enum(&s, "shape", &mut c.shape, &super::forms(&SHAPES, &MORE));
         take_enum(&s, "kind", &mut c.kind, &KINDS);
         take_num(&s, "w", &mut c.w, 40.0, 2000.0);
         take_num(&s, "h", &mut c.h, 40.0, 2000.0);
@@ -161,7 +161,7 @@ impl Generator for WordArt {
         check(ui, tx.t("wa.bold"), &mut o.bold);
         check(ui, tx.t("wa.upper"), &mut o.upper);
         super::form::card(ui, tx, "shape");
-        pick(ui, tx, "wa-shape", tx.t("wa.shape"), &mut o.c.shape, &SHAPES, "wa.shape.");
+        pick(ui, tx, "wa-shape", tx.t("wa.shape"), &mut o.c.shape, &super::forms(&SHAPES, &MORE), "wa.shape.");
         num(ui, tx.t("wa.w"), &mut o.c.w, 40.0, 2000.0, 1.0, "mm");
         num(ui, tx.t("wa.h"), &mut o.c.h, 40.0, 2000.0, 1.0, "mm");
         pick(ui, tx, "wa-kind", tx.t("wa.kind"), &mut o.c.kind, &KINDS, "wa.kind.");

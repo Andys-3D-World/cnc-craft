@@ -9,6 +9,8 @@ use std::f64::consts::PI;
 
 pub const KINDS: [&str; 3] = ["cross", "hold", "stairs"];
 pub const SHAPES: [&str; 3] = ["round", "octagon", "square"];
+/// weitere Umrisse aus contours.rs
+pub const MORE: [&str; 11] = ["hexagon", "heart", "flower", "clover", "star", "sun", "leaf", "cloud", "egg", "apple", "cat"];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Opts {
@@ -69,7 +71,8 @@ fn outline(shape: &str, s: f64) -> Vec<XY> {
             soften(&(0..8).map(|i| (i as f64 + 0.5) * PI / 4.0).map(|a| [big * a.cos(), big * a.sin()]).collect::<Vec<_>>(), 0.1 * r, 0.0)
         }
         "square" => round_rect(-r, -r, r, r, 0.15 * r),
-        _ => circle([0.0, 0.0], r),
+        // der Kreis für den Topf passt immer hinein, die Form ragt darüber hinaus
+        id => crate::contours::around(id, r).unwrap_or_else(|| circle([0.0, 0.0], r)),
     }
 }
 /// halbe Schlitze in zwei gleiche Platten, die sich bei x = 0 kreuzen: die erste von unten, die zweite von oben
@@ -137,6 +140,10 @@ fn cross(o: &Opts) -> Result<Stand, String> {
     let mut slots = mortises([-top, 0.0], false, &at, t, o.play, o.tool);
     slots.extend(mortises([0.0, -top], true, &at, t, o.play, o.tool));
     let base = area_of(outline(&o.shape, d));
+    if !SHAPES.contains(&o.shape.as_str()) {
+        let b = crate::flatkit::span(&base);
+        (out.size[0], out.size[1]) = (b[2] - b[0], b[3] - b[1]);
+    }
     let [pa, pb] = standing(t);
     out.pieces = vec![Piece::new("plantLeg", a, vec![pa]), Piece::new("plantLeg", b, vec![pb]), Piece::new("plantTop", plate(base.clone(), &slots)?, vec![Place::flat([0.0, 0.0, hi])])];
     if o.ring {
@@ -287,5 +294,24 @@ mod tests {
         let t = stand(&Opts { kind: "stairs".into(), ..defaults() }).unwrap();
         assert!((t.size[1] - 519.6).abs() < 1e-9 && (t.size[2] - 327.2).abs() < 1e-9, "{:?}", t.size);
         assert_eq!(t.pieces[1].at.iter().map(|p| p.o[2] + 6.0).collect::<Vec<_>>(), [200.0, 260.0, 320.0]);
+    }
+    #[test]
+    fn a_pot_fits_on_every_other_shape_too() {
+        for shape in MORE {
+            for (pot, h, t, tool) in [(160.0, 200.0, 6.0, 0.0), (220.0, 260.0, 12.0, 6.0)] {
+                let o = Opts { shape: shape.into(), pot, h, t, tool, ..defaults() };
+                let s = stand(&o).unwrap();
+                assert_eq!(clash(&s.pieces, t, 0.03), None, "{shape}");
+                for p in &s.pieces {
+                    assert_eq!(p.area.len(), 1, "{shape} {}", p.name);
+                    assert!(thinnest(&p.area).map_or(99.0, |v| v.0) > 0.7 * t, "{shape} {}: {:?}", p.name, thinnest(&p.area));
+                }
+                // the round plate would fit into it, and the size named is the real one
+                let ring = &s.pieces[2].area[0][0];
+                assert!(crate::motifs::gap(&ring[..ring.len() - 1], [0.0; 2]) > (pot + 4.0) / 2.0 + 2.0 * t - 0.01, "{shape}");
+                let b = span(&s.pieces[2].area);
+                assert!((b[2] - b[0] - s.size[0]).abs() < 0.01 && (b[3] - b[1] - s.size[1]).abs() < 0.01, "{shape}");
+            }
+        }
     }
 }

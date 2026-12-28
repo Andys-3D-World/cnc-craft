@@ -237,6 +237,11 @@ pub fn in_field(o: &VentOptions, x: f64, y: f64) -> bool {
         return hypot2(x, y) <= o.width / 2.0 - o.margin + 1e-9;
     }
     let (hw, hh) = (o.width / 2.0 - o.margin, o.height / 2.0 - o.margin);
+    if o.shape != "rect" {
+        if let Some(ring) = crate::contours::centred(&o.shape, o.width, o.height) {
+            return x.abs() <= hw && y.abs() <= hh && crate::motifs::gap(&ring, [x, y]) >= o.margin - 1e-9;
+        }
+    }
     let r = mx(0.0, o.radius - o.margin);
     if x.abs() > hw + 1e-9 || y.abs() > hh + 1e-9 {
         return false;
@@ -337,6 +342,19 @@ pub fn mount_spots(o: &VentOptions) -> Vec<XY> {
             let r = w / 2.0 - o.mount_inset;
             [r * cos(a), r * sin(a)]
         }).collect()
+    } else if let Some(ring) = crate::contours::centred(&o.shape, w, o.height) {
+        // von der breitesten Stelle aus schräg in vier Richtungen, bis der Abstand zum Rand stimmt
+        let (c, _) = crate::motifs::widest(&ring);
+        (0..4).map(|k| {
+            let a = PI / 4.0 + k as f64 * PI / 2.0;
+            let at = |s: f64| [c[0] + s * cos(a), c[1] + s * sin(a)];
+            let (mut lo, mut hi) = (0.0, w + o.height);
+            for _ in 0..40 {
+                let m = (lo + hi) / 2.0;
+                if crate::motifs::gap(&ring, at(m)) >= o.mount_inset { lo = m } else { hi = m }
+            }
+            at(lo)
+        }).collect()
     } else {
         [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]].iter().map(|&[sx, sy]| [sx * (w / 2.0 - o.mount_inset), sy * (o.height / 2.0 - o.mount_inset)]).collect()
     }
@@ -372,10 +390,12 @@ pub fn vent_with(o: &VentOptions, mut holes: Vec<Vec<XY>>) -> VentResult {
             warnings.push("vent.warnMount".into());
         }
     }
-    let outline = if o.plate { Some(if o.shape == "circle" { vcircle(0.0, 0.0, w / 2.0, 180.0) } else { round_rect(w, h, o.radius) }) } else { None };
+    let outline = if o.plate { Some(if o.shape == "circle" { vcircle(0.0, 0.0, w / 2.0, 180.0) } else if let Some(r) = crate::contours::centred(&o.shape, w, h) { r.iter().copied().chain([r[0]]).collect() } else { round_rect(w, h, o.radius) }) } else { None };
     let field_area = if o.shape == "circle" {
         let r = w / 2.0 - o.margin;
         PI * (r * r)
+    } else if let Some(r) = crate::contours::centred(&o.shape, w, h) {
+        mx(1e-9, crate::polyoffset::offset_polygon(&r, -o.margin, 0.01).iter().map(|p| ring_area(p)).sum())
     } else {
         mx(1e-9, (w - 2.0 * o.margin) * (h - 2.0 * o.margin))
     };
@@ -961,5 +981,20 @@ mod tests {
             same(&suggest_for_thickness(s["t"].as_f64().unwrap()), &s["want"], "suggestForThickness");
         }
         println!("{} generator results the same as the TypeScript", cases.len());
+    }
+    /// holes in a heart, a cat …: all inside, the screws keep their distance, a good part of the plate is open
+    #[test]
+    fn vents_in_every_other_shape() {
+        for shape in crate::contours::ALL {
+            let o = VentOptions { shape: shape.into(), width: 140.0, height: 130.0, radius: 6.0, margin: 6.0, pattern: "hex".into(), size: 6.0, web: 1.5, slot_length: 20.0, plate: true, mount_d: 4.0, mount_inset: 8.0 };
+            let v = vent(&o);
+            let ring = crate::contours::centred(shape, 140.0, 130.0).unwrap();
+            assert!(v.holes.len() > 60 && v.open_area > 30.0 && v.open_area < 90.0, "{shape}: {} {}", v.holes.len(), v.open_area);
+            assert!(v.holes.iter().flatten().all(|q| crate::motifs::gap(&ring, *q) > 5.99), "{shape}");
+            assert_eq!(v.mounts.len(), 4);
+            for q in mount_spots(&o) {
+                assert!((crate::motifs::gap(&ring, q) - 8.0).abs() < 0.01, "{shape} {q:?}");
+            }
+        }
     }
 }

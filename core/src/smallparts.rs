@@ -106,7 +106,10 @@ fn keychain_part(v: &Value) -> Result<Value, String> {
     let h = (if shape == "round" { width } else { height }) / 2.0;
     let r = hole_d / 2.0;
     let heart = shape == "heart";
-    let body = if shape == "round" {
+    let own = if heart { None } else { crate::contours::contour(shape, width) };
+    let body = if let Some(r) = &own {
+        r.clone()
+    } else if shape == "round" {
         circle_ring(0.0, 0.0, w)
     } else if heart {
         // Herz so breit wie eingestellt (Höhe ergibt sich); Öse oben in der Mitte in der Kerbe
@@ -118,6 +121,8 @@ fn keychain_part(v: &Value) -> Result<Value, String> {
     let (eye_x, eye_y) = if heart {
         let dip = body.iter().filter(|q| q[0].abs() < w * 0.03).fold(f64::NEG_INFINITY, |a, q| a.max(q[1]));
         (0.0, dip + r * 0.6)
+    } else if let Some(b) = &own {
+        eye(b, r, eye_r)
     } else {
         (-w - r * 0.3, 0.0)
     };
@@ -138,8 +143,21 @@ fn keychain_part(v: &Value) -> Result<Value, String> {
             p
         })
         .collect();
-    let tb = if heart { [-m, -hb * 0.6, m, hb * 1.4] } else { [-m + mx(0.0, eye_x + eye_r + 1.0 + m), -hb, m, hb] };
+    let tb = if let Some(b) = &own {
+        crate::contours::field(b, 2.4, 1.5).unwrap_or([-m, -hb, m, hb])
+    } else if heart { [-m, -hb * 0.6, m, hb * 1.4] } else { [-m + mx(0.0, eye_x + eye_r + 1.0 + m), -hb, m, hb] };
     Ok(json!({ "parts": [part("keychain", &cut, Some(tb))], "warnings": warnings }))
+}
+
+/// Mitte der Öse oben auf einer Form: in der Kerbe zwischen Ohren, an einer Spitze so weit unten, dass genug Holz daran hängt
+fn eye(body: &[XY], r: f64, eye_r: f64) -> (f64, f64) {
+    let top = crate::contours::top(body);
+    let wide = |y: f64| [-1.0, 1.0].iter().all(|s| crate::motifs::gap(body, [s * 0.7 * eye_r, y]) >= 0.0);
+    let mut y = top + r * 0.6;
+    while y > top - 2.0 * eye_r && !wide(y - 0.8 * eye_r) {
+        y -= 0.1;
+    }
+    (0.0, y)
 }
 
 fn scallop_rect(w: f64, h: f64, d: f64) -> Vec<XY> {
@@ -549,5 +567,19 @@ mod tests {
         // breiter als das Bett: eigene Reihe, links am Rand
         assert_eq!(row_layout(&[b(400.0, 50.0)], 300.0, 300.0, 5.0, 5.0), vec![[5.0, 125.0]]);
         assert!(row_layout(&[], 300.0, 300.0, 5.0, 5.0).is_empty());
+    }
+    /// one piece with one hole, the ring for the key is thick enough and the text stays on it
+    #[test]
+    fn key_tags_in_every_other_shape() {
+        for shape in crate::contours::ALL.iter().filter(|s| **s != "heart") {
+            for (width, hole) in [(40.0, 4.0), (60.0, 5.0)] {
+                let r = keychain_part(&json!({ "shape": shape, "width": width, "height": 22.0, "holeD": hole, "ring": 3.0 })).unwrap();
+                let p = &r["parts"][0];
+                let cut: Multi = serde_json::from_value(p["cut"].clone()).unwrap();
+                assert_eq!((cut.len(), cut[0].len()), (1, 2), "{shape} {width}");
+                let th = crate::flatkit::thinnest(&cut).unwrap_or((9.0, [0.0; 2]));
+                assert!(th.0 > 2.5, "{shape} {width}: {th:?}");
+            }
+        }
     }
 }

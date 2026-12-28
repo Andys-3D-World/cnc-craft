@@ -675,6 +675,10 @@ mod loom;
 mod advent;
 #[path = "../../core/src/adorn.rs"]
 mod adorn;
+#[path = "../../core/src/contours.rs"]
+mod contours;
+#[path = "../../core/src/puzzlejoin.rs"]
+mod puzzlejoin;
 #[path = "../../core/src/animalshapes.rs"]
 mod animalshapes;
 #[path = "../../core/src/animals.rs"]

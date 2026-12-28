@@ -8,6 +8,8 @@ use crate::polyclip::Multi;
 use std::f64::consts::PI;
 
 pub const SHAPES: [&str; 5] = ["round", "scallop", "flower", "octagon", "square"];
+/// weitere Umrisse aus contours.rs
+pub const MORE: [&str; 9] = ["hexagon", "heart", "clover", "star", "sun", "leaf", "egg", "apple", "shield"];
 pub const TOPS: [&str; 3] = ["ring", "heart", "plain"];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -56,7 +58,10 @@ fn outline(shape: &str, s: f64) -> (Vec<XY>, f64) {
             (soften(&(0..8).map(|i| (i as f64 + 0.5) * PI / 4.0).map(|a| [big * a.cos(), big * a.sin()]).collect::<Vec<_>>(), r * 0.15, 0.0), r)
         }
         "square" => (round_rect(-r, -r, r, r, r * 0.25), r),
-        _ => (circle([0.0, 0.0], r), r),
+        id => match crate::contours::contour(id, s) {
+            Some(q) => { let g = crate::motifs::gap(&q, [0.0; 2]); (q, g) }
+            None => (circle([0.0, 0.0], r), r),
+        },
     }
 }
 
@@ -158,7 +163,9 @@ pub fn tier(o: &Opts) -> Result<Tier, String> {
             }
             out.motifs += m;
         }
-        out.plates.push([size[i], 2.0 * (hole[i] / 2.0 + ledge) + 20.0]);
+        // bei Formen wie dem Herz ist neben dem größten Kreis weniger Platz: dann muss der Boden breiter sein
+        let more = if SHAPES.contains(&o.shape.as_str()) { 1.0 } else { size[i] / (2.0 * inner) };
+        out.plates.push([size[i], (2.0 * (hole[i] / 2.0 + ledge) + 20.0) * more]);
         let mut q = Piece::new("tierPlate", plate(area_of(ring), &cuts)?, vec![Place::flat([0.0, 0.0, z[i]])]);
         q.marks = marks;
         out.pieces.push(q);
@@ -218,5 +225,25 @@ mod tests {
         }
         // Griff: 130 + 4 + 10 + 56
         assert!((s.tall - 200.0).abs() < 1e-9);
+    }
+    #[test]
+    fn every_other_shape_goes_together_too() {
+        for shape in MORE {
+            for (n, low, high, gap, t, tool) in [(3, 300.0, 200.0, 110.0, 4.0, 0.0), (2, 320.0, 240.0, 120.0, 6.0, 3.0)] {
+                let o = Opts { shape: shape.into(), n, low, high, gap, t, tool, ..defaults() };
+                let s = tier(&o).unwrap();
+                let name = format!("{shape} {n}");
+                assert_eq!(clash(&s.pieces, t, 0.03), None, "{name}");
+                for (i, p) in s.pieces.iter().enumerate() {
+                    assert_eq!(p.area.len(), 1, "{name} {} {i}", p.name);
+                    let th = thinnest(&p.area).unwrap_or((9.0, [0.0; 2]));
+                    assert!(th.0 > 3.4, "{name} {} {i}: {th:?}", p.name);
+                }
+                for (q, p) in s.plates.iter().zip(&s.pieces[2..]) {
+                    let b = span(&p.area);
+                    assert!(((b[2] - b[0]).max(b[3] - b[1]) - q[0]).abs() < 0.03, "{name}: {b:?}");
+                }
+            }
+        }
     }
 }

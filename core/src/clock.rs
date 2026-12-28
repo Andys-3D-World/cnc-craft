@@ -9,6 +9,8 @@ use crate::polyclip::Multi;
 use std::f64::consts::{PI, TAU};
 
 pub const SHAPES: [&str; 5] = ["round", "square", "twelve", "wave", "sun"];
+/// weitere Umrisse aus contours.rs
+pub const MORE: [&str; 13] = ["hexagon", "octagon", "heart", "flower", "clover", "star", "cloud", "egg", "apple", "shield", "house", "cat", "bear"];
 pub const MARKS: [&str; 3] = ["none", "strokes", "dots"];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -66,7 +68,8 @@ fn outline(shape: &str, r: f64, radius: f64) -> Vec<XY> {
             let p: Vec<XY> = (0..24).map(|i| at(if i % 2 == 0 { r * 1.22 } else { r }, -(i as f64) * PI / 12.0)).collect();
             soften(&p, (r * 0.02).max(1.0), (r * 0.02).max(1.0))
         }
-        _ => circle([0.0, 0.0], r),
+        // Herz, Apfel, Katze …: ringsum über das Zifferblatt hinaus
+        id => crate::contours::around(id, r).unwrap_or_else(|| circle([0.0, 0.0], r)),
     }
 }
 fn turned(m: &Multi, a: f64) -> Multi {
@@ -84,7 +87,7 @@ pub fn clock(o: &Opts, nums: &[(usize, Multi)], cap: f64) -> Result<Clock, Strin
         "wave" => full / 1.09,
         "sun" => full / 1.22,
         "twelve" => full * (PI / 12.0).cos(),
-        _ => full,
+        id => crate::contours::contour(id, o.d).map_or(full, |q| crate::motifs::gap(&q, [0.0; 2])),
     };
     let rim = (r * 0.06).max(5.0).max(o.web);
     let mut top = r - rim;
@@ -253,5 +256,21 @@ mod tests {
         let c = clock(&Opts { d: 120.0, motifs: vec![circle([0.0, 0.0], 0.5)], ..defaults() }, &nums(), 10.0).unwrap();
         assert!(c.tight && c.motif == 0.0);
         assert_eq!(clock(&Opts { layers: 0, ..defaults() }, &[], 10.0).unwrap().pieces.len(), 1);
+    }
+    #[test]
+    fn the_dial_fits_into_every_other_shape_too() {
+        for shape in MORE {
+            for open in [false, true] {
+                let o = Opts { shape: shape.into(), marks: "strokes".into(), open, minutes: !open, num_h: 14.0, d: 320.0, ..defaults() };
+                let c = clock(&o, &nums(), 10.0).unwrap();
+                let f = &c.pieces[0];
+                assert_eq!((f.area.len(), c.loose), (1, 0), "{shape} {open}");
+                let ring = &f.area[0][0][..f.area[0][0].len() - 1];
+                assert!(f.marks.iter().flatten().flatten().all(|q| crate::motifs::gap(ring, *q) > 3.0), "{shape} {open}");
+                let b = span(&f.area);
+                assert!(((b[2] - b[0]).max(b[3] - b[1]) - 320.0).abs() < 0.05, "{shape}: {b:?}");
+                assert_eq!(clash(&c.pieces, o.t, 0.03), None, "{shape}");
+            }
+        }
     }
 }

@@ -339,6 +339,11 @@ pub fn outline(kind: &str, w: f64, h: f64) -> Multi {
     if kind == "rect" {
         return round_box(0.0, 0.0, w, h, w.min(h) * 0.05);
     }
+    if !FRAMES.contains(&kind) {
+        if let Some(r) = crate::contours::sized(kind, w, h) {
+            return poly(r);
+        }
+    }
     let m = frame_raw(kind, &Pen { k: w.max(h) });
     let b = bounds(&m);
     map(&m, &|[x, y]| [(x - b.x0) / (b.x1 - b.x0) * w, (y - b.y0) / (b.y1 - b.y0) * h])

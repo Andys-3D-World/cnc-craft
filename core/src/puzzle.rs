@@ -24,6 +24,9 @@ pub struct PuzzleOptions {
     pub tab: f64,
     pub jitter: f64,
     pub seed: f64,
+    /// Splitter am Rand hängen am Nachbarteil (aus = wie im alten Programm)
+    #[serde(default)]
+    pub join: bool,
 }
 
 const TAB: [[XY; 3]; 6] = [
@@ -82,7 +85,7 @@ fn outline_of(o: &PuzzleOptions) -> Vec<XY> {
             let y1 = pts.iter().fold(f64::NEG_INFINITY, |a, p| mx(a, p[1]));
             pts.iter().map(|&[x, y]| [w / 2.0 + (x / 32.0) * w, ((y - y0) / (y1 - y0)) * h]).collect()
         }
-        _ => vec![[0.0, 0.0], [w, 0.0], [w, h], [0.0, h]],
+        id => crate::contours::sized(id, w, h).unwrap_or_else(|| vec![[0.0, 0.0], [w, 0.0], [w, h], [0.0, h]]),
     }
 }
 
@@ -113,21 +116,33 @@ pub fn puzzle(o: &PuzzleOptions) -> Value {
         edge(a, b, side, size, shift)
     };
     let mut lines: Vec<ScoreLine> = Vec::new();
+    // jede Kante auch einzeln, falls Splitter an ihren Nachbarn sollen
+    let (mut across, mut up) = (vec![vec![vec![]; nc]; nr + 1], vec![vec![vec![]; nr]; nc + 1]);
     for j in 1..nr {
         let mut pts = vec![p[0][j]];
         for i in 0..nc {
-            pts.extend(knob(p[i][j], p[i + 1][j]));
+            let e = knob(p[i][j], p[i + 1][j]);
+            across[j][i] = [&[p[i][j]], &e[..]].concat();
+            pts.extend(e);
         }
         lines.push(ScoreLine { pts, closed: false });
     }
     for i in 1..nc {
         let mut pts = vec![p[i][0]];
         for j in 0..nr {
-            pts.extend(knob(p[i][j], p[i][j + 1]));
+            let e = knob(p[i][j], p[i][j + 1]);
+            up[i][j] = [&[p[i][j]], &e[..]].concat();
+            pts.extend(e);
         }
         lines.push(ScoreLine { pts, closed: false });
     }
     let outline = outline_of(o);
+    if o.join && o.shape != "rect" {
+        // kleiner als ein Drittel eines Teils geht leicht verloren
+        if let Some((lines, n)) = crate::puzzlejoin::join(&crate::puzzlejoin::Grid { w: o.w, h: o.h, p, across, up }, &outline, 0.3) {
+            return json!({ "outline": outline, "lines": lines, "pieceW": cw, "pieceH": ch, "pieces": n });
+        }
+    }
     let mut out = lines;
     if o.shape != "rect" {
         let mut ring = outline.clone();
@@ -180,5 +195,25 @@ mod tests {
             same(&puzzle(&o), &c["want"], &format!("{}", c["name"]));
         }
         println!("{} puzzles the same as puzzle.ts", cases.len());
+    }
+    /// the pieces at the edge of a heart or a cat are never tiny, and a rectangle stays as it was
+    #[test]
+    fn shaped_puzzles_have_no_slivers() {
+        let o = |shape: &str, w: f64, cols: f64, rows: f64, seed: f64, join: bool| PuzzleOptions { w, h: 180.0, cols, rows, shape: shape.into(), tab: 100.0, jitter: 50.0, seed, join };
+        assert_eq!(puzzle(&o("rect", 200.0, 7.0, 6.0, 3.0, true)), puzzle(&o("rect", 200.0, 7.0, 6.0, 3.0, false)));
+        for shape in ["rounded", "oval", "heart"].into_iter().chain(crate::contours::ALL) {
+            for (w, cols, rows) in [(200.0, 7.0, 6.0), (100.0, 4.0, 5.0), (300.0, 12.0, 9.0)] {
+                for seed in 1..5 {
+                    let r = puzzle(&o(shape, w, cols, rows, seed as f64, true));
+                    // no number of pieces: some cell was lost on the way
+                    let n = r["pieces"].as_u64().unwrap_or_else(|| panic!("{shape} {cols} {seed}")) as f64;
+                    assert!(n >= 0.35 * cols * rows && n <= cols * rows, "{shape} {cols}: {n}");
+                    // the lines together are no longer than before, and most of them stay
+                    let long = |v: &Value| v["lines"].as_array().unwrap().iter().map(|l| serde_json::from_value::<ScoreLine>(l.clone()).unwrap()).map(|l| l.pts.windows(2).map(|e| hypot2(e[1][0] - e[0][0], e[1][1] - e[0][1])).sum::<f64>()).sum::<f64>();
+                    let (a, b) = (long(&r), long(&puzzle(&o(shape, w, cols, rows, seed as f64, false))));
+                    assert!(a <= b * 1.001 && a > 0.72 * b, "{shape} {cols} {seed}: {a} {b}");
+                }
+            }
+        }
     }
 }

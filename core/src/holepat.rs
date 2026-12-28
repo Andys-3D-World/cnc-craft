@@ -154,7 +154,8 @@ pub fn holes(o: &VentOptions, e: &Extra) -> Found {
     let (size, web) = (o.size.max(0.3), o.web.max(0.0));
     let pitch = size + web;
     let (hw, hh) = half(o);
-    let area = if o.shape == "circle" { PI * hw.max(0.0).powi(2) } else { 4.0 * hw.max(0.0) * hh.max(0.0) };
+    let own = own_field(o);
+    let area = if let Some(r) = &own { area2(r).abs() / 2.0 } else if o.shape == "circle" { PI * hw.max(0.0).powi(2) } else { 4.0 * hw.max(0.0) * hh.max(0.0) };
     let cell = if o.pattern == "scales" { pitch * pitch / 2.0 } else { pitch * pitch * 3f64.sqrt() / 2.0 };
     let want = area / cell;
     if want > MAX_HOLES as f64 {
@@ -167,7 +168,7 @@ pub fn holes(o: &VentOptions, e: &Extra) -> Found {
     let keep = o.mount_d / 2.0 + web.max(1.0) + 1e-6;
     let mounts: Vec<XY> = if o.mount_d > 0.0 { mount_spots(o) } else { vec![] };
     let mut f = match o.pattern.as_str() {
-        "voronoi" => return voronoi(o, e, pitch, want, &mounts, keep),
+        "voronoi" => return voronoi(o, e, pitch, want, &mounts, keep, own),
         "star" => repeat(o, star(size, e.points), |c| staggered(hw.max(hh) + pitch, pitch, pitch * 3f64.sqrt() / 2.0, c)),
         "scales" => repeat(o, scale(size, web), |c| staggered(hw.max(hh) + pitch, pitch, pitch / 2.0, c)),
         _ => image(o, e, size, pitch),
@@ -184,6 +185,14 @@ pub fn holes(o: &VentOptions, e: &Extra) -> Found {
         free[k - 1]
     });
     f
+}
+
+/// Lochfeld bei Formen wie Herz oder Stern: der Umriss um den Rand kleiner
+fn own_field(o: &VentOptions) -> Option<Vec<XY>> {
+    let r = crate::contours::centred(&o.shape, o.width, o.height)?;
+    // ein Hauch kleiner: so bleiben auch die gerundeten Ecken sicher im Feld
+    let r = crate::polyoffset::offset_polygon(&r, -(o.margin + 0.01), 0.005).into_iter().max_by(|a, b| area2(a).abs().total_cmp(&area2(b).abs())).unwrap_or_default();
+    Some(crate::flatkit::tidy(r))
 }
 
 /// halbe Breite und Höhe des Lochfelds
@@ -516,9 +525,27 @@ impl Grid {
     }
 }
 
-fn voronoi(o: &VentOptions, e: &Extra, pitch: f64, want: f64, mounts: &[XY], keep: f64) -> Found {
+fn voronoi(o: &VentOptions, e: &Extra, pitch: f64, want: f64, mounts: &[XY], keep: f64, own: Option<Vec<XY>>) -> Found {
     let (hw, hh) = half(o);
     let edge = field(o);
+    if own.as_ref().is_some_and(|r| r.len() < 3) {
+        return Found::default();
+    }
+    // Zellen am Rand einer Form wie dem Herz: nur das Stück im Feld
+    let trim = |c: Vec<XY>, s: XY| -> Vec<XY> {
+        let Some(r) = &own else { return c };
+        let far = c.iter().map(|q| (q[0] - s[0]).hypot(q[1] - s[1])).fold(0.0, f64::max);
+        if c.len() < 3 || inside(r, s) && edge_dist(r, s) > far {
+            return c;
+        }
+        let m = crate::polyclip::run(crate::polyclip::Op::Intersection, &[crate::flatkit::area_of(c), crate::flatkit::area_of(r.clone())]).unwrap_or_default();
+        let mut q = m.into_iter().filter_map(|p| p.into_iter().next()).max_by(|a, b| area2(a).abs().total_cmp(&area2(b).abs())).unwrap_or_default();
+        q.pop();
+        if area2(&q) < 0.0 {
+            q.reverse();
+        }
+        q
+    };
     let mut rng = Rng::new(e.seed.round());
     let mut s: Vec<XY> = vec![];
     let n = want.round().max(1.0) as usize;
@@ -533,8 +560,11 @@ fn voronoi(o: &VentOptions, e: &Extra, pitch: f64, want: f64, mounts: &[XY], kee
         let g = Grid::new(&s, pitch, hw, hh);
         s = (0..s.len())
             .map(|i| {
-                let c = g.voronoi(&s, i, &edge, 0.0);
-                if c.len() < 3 || area2(&c) < 1e-9 { s[i] } else { centre(&c) }
+                let c = trim(g.voronoi(&s, i, &edge, 0.0), s[i]);
+                if c.len() < 3 || area2(&c) < 1e-9 { return s[i] }
+                let q = centre(&c);
+                // bei einer Kerbe kann die Mitte neben der Form liegen
+                if own.as_ref().is_some_and(|r| !inside(r, q)) { s[i] } else { q }
             })
             .collect();
     }
@@ -542,7 +572,7 @@ fn voronoi(o: &VentOptions, e: &Extra, pitch: f64, want: f64, mounts: &[XY], kee
     let web = o.web.max(0.0);
     let mut f = Found::default();
     for i in 0..s.len() {
-        let mut c = g.voronoi(&s, i, &edge, web / 2.0);
+        let mut c = trim(g.voronoi(&s, i, &edge, web / 2.0), s[i]);
         for m in mounts {
             if c.len() < 3 || (!inside(&c, *m) && edge_dist(&c, *m) >= keep) {
                 continue;
@@ -832,5 +862,16 @@ mod tests {
         let v = holes(&opts("voronoi"), &Extra::default()).holes;
         let n = v.len();
         assert_eq!(vent_with(&opts("voronoi"), v).holes.len(), n);
+    }
+    #[test]
+    fn every_other_plate_shape_works_too() {
+        for shape in crate::contours::ALL {
+            for pattern in PATTERNS {
+                let o = VentOptions { shape: shape.into(), width: 150.0, height: 140.0, mount_inset: 8.0, ..opts(pattern) };
+                let e = if pattern == "image" { Extra { source: "fade".into(), ..Default::default() } } else { Extra::default() };
+                let f = sound(&o, &e);
+                assert!(f.holes.len() > 25, "{shape} {pattern}: {}", f.holes.len());
+            }
+        }
     }
 }

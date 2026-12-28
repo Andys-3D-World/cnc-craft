@@ -1,13 +1,15 @@
 //! UNTERSETZER MIT HALTER: gleiche Scheiben mit Motiv, Name oder Lochmuster und ein Ständer aus Bodenplatte und vier Pfosten.
 //! Die Pfosten stehen in der Mitte der Seiten, an den Ecken greift man den Stapel heraus.
 //! Mitte der Scheibe = (0, 0). Welt wie in kit.rs, der Stapel steht auf z = 0.
-use crate::flatkit::{area_of, circle, rect, round_rect, soften, XY};
+use crate::flatkit::{area_of, circle, rect, round_rect, soften, tidy, XY};
 use crate::kit::{mortises, plate, tenons, with_tenons, Piece, Place};
 use crate::nameconnect::ScoreLine;
 use crate::polyclip::Multi;
 use std::f64::consts::PI;
 
 pub const SHAPES: [&str; 4] = ["round", "square", "hex", "octagon"];
+/// weitere Umrisse aus contours.rs
+pub const MORE: [&str; 15] = ["heart", "flower", "clover", "star", "sun", "leaf", "drop", "cloud", "egg", "apple", "shield", "house", "tree", "cat", "bear"];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Opts {
@@ -49,8 +51,33 @@ fn outline(shape: &str, s: f64, radius: f64) -> Vec<XY> {
         "square" => round_rect(-r, -r, r, r, radius.min(r * 0.95)),
         "hex" => poly(6),
         "octagon" => poly(8),
-        _ => circle([0.0, 0.0], r),
+        "round" => circle([0.0, 0.0], r),
+        id => crate::contours::contour(id, s).unwrap_or_else(|| circle([0.0, 0.0], r)),
     }
+}
+
+/// Umriss `d` vom Rand nach innen
+fn inner(o: &Opts, d: f64) -> Vec<XY> {
+    if SHAPES.contains(&o.shape.as_str()) {
+        return outline(&o.shape, o.size - 2.0 * d, (o.radius - d).max(0.0));
+    }
+    let big = |p: &Vec<XY>| crate::polyoffset::polygon_area(p).abs();
+    crate::polyoffset::offset_polygon(&outline(&o.shape, o.size, 0.0), -d, 0.005).into_iter().max_by(|a, b| big(a).total_cmp(&big(b))).map(tidy).unwrap_or_default()
+}
+/// Wo ein Pfosten die Form berührt: die äußersten Stellen entlang einer Seite, `w` = Breite des Pfostens. Ein Herz hat oben zwei
+fn touches(ring: &[XY], axis: usize, sign: f64, w: f64) -> Vec<f64> {
+    let far = ring.iter().map(|q| sign * q[axis]).fold(f64::MIN, f64::max);
+    let mut at: Vec<f64> = ring.iter().filter(|q| sign * q[axis] > far - 0.3).map(|q| q[1 - axis]).collect();
+    at.sort_by(f64::total_cmp);
+    let mut runs: Vec<XY> = vec![];
+    for v in at {
+        match runs.last_mut() {
+            Some(r) if v - r[1] < 1.2 * w => r[1] = v,
+            _ => runs.push([v, v]),
+        }
+    }
+    let (lo, hi) = ring.iter().fold((f64::MAX, f64::MIN), |b, q| (b.0.min(q[1 - axis]), b.1.max(q[1 - axis])));
+    runs.iter().map(|r| ((r[0] + r[1]) / 2.0).clamp(lo + w / 2.0, (hi - w / 2.0).max(lo + w / 2.0))).collect()
 }
 
 /// `tiles`: Formen für das Lochmuster (Ø 1), im Wechsel gesetzt
@@ -59,10 +86,13 @@ pub fn coasters(o: &Opts, tiles: &[Vec<XY>]) -> Result<Set, String> {
     let r = o.size / 2.0;
     let rim = (o.size * 0.06).max(3.0);
     // Quadrat im Kreis: so weit darf Schrift in die Ecken
-    out.field = if o.shape == "square" { [r - 2.2 * rim, r - 2.2 * rim] } else { [(r - 1.6 * rim) * 0.86, (r - 1.6 * rim) * 0.5] };
+    let plain = SHAPES.contains(&o.shape.as_str());
+    // bei den anderen Formen zählt der größte Kreis um die Mitte
+    let q = if plain { r } else { crate::motifs::gap(&outline(&o.shape, o.size, 0.0), [0.0; 2]) };
+    out.field = if o.shape == "square" { [r - 2.2 * rim, r - 2.2 * rim] } else { [(q - 1.6 * rim) * 0.86, (q - 1.6 * rim) * 0.5] };
     let mut disc = area_of(outline(&o.shape, o.size, o.radius));
     if o.open && !tiles.is_empty() {
-        let inside = outline(&o.shape, o.size - 2.0 * rim, (o.radius - rim).max(0.0));
+        let inside = inner(o, rim);
         let ok = |q: &XY| within(&inside, *q);
         let (p, d) = (o.hole + o.web, o.hole);
         let row = p * 3f64.sqrt() / 2.0;
@@ -86,7 +116,7 @@ pub fn coasters(o: &Opts, tiles: &[Vec<XY>]) -> Result<Set, String> {
     let mut one = Piece::new("coaster", disc, (0..o.n.max(1)).map(|i| Place::flat([0.0, 0.0, i as f64 * o.t])).collect());
     if o.ring {
         let q = rim * 0.55;
-        one.lines.push(ScoreLine { pts: outline(&o.shape, o.size - 2.0 * q, (o.radius - q).max(0.0)), closed: true });
+        one.lines.push(ScoreLine { pts: inner(o, q), closed: true });
     }
     out.pieces.push(one);
     if o.holder {
@@ -108,6 +138,29 @@ pub fn coasters(o: &Opts, tiles: &[Vec<XY>]) -> Result<Set, String> {
         let e = t + (1.5 * t).max(6.0);
         let (hx, hy) = (gx + e, gy + e);
         let mut slots: Vec<Multi> = vec![];
+        if !plain {
+            // Pfosten dort, wo die Form den Rahmen berührt; so rutscht der Stapel nach keiner Seite
+            let ring = outline(&o.shape, o.size, 0.0);
+            let (x0, y0, x1, y1) = (b[0] - 1.0, b[1] - 1.0, b[2] + 1.0, b[3] + 1.0);
+            let mut places = vec![];
+            for (axis, sign, edge) in [(1, -1.0, y0), (0, 1.0, x1), (1, 1.0, y1), (0, -1.0, x0)] {
+                for c in touches(&ring, axis, sign, w) {
+                    let from = c - w / 2.0;
+                    slots.extend(mortises(if axis == 1 { [from, edge + sign * t / 2.0] } else { [edge + sign * t / 2.0, from] }, axis == 0, &at, t, o.play, o.tool));
+                    places.push(match (axis, sign > 0.0) {
+                        (1, false) => Place { o: [from, edge, 0.0], u: [1.0, 0.0, 0.0], v: [0.0, 0.0, 1.0] },
+                        (0, true) => Place { o: [edge, from, 0.0], u: [0.0, 1.0, 0.0], v: [0.0, 0.0, 1.0] },
+                        (1, true) => Place { o: [from + w, edge, 0.0], u: [-1.0, 0.0, 0.0], v: [0.0, 0.0, 1.0] },
+                        _ => Place { o: [edge, from + w, 0.0], u: [0.0, -1.0, 0.0], v: [0.0, 0.0, 1.0] },
+                    });
+                }
+            }
+            let base = plate(area_of(round_rect(x0 - e, y0 - e, x1 + e, y1 + e, (hy * 0.2).max(4.0))), &slots)?;
+            out.pieces.push(Piece::new("coasterBase", base, vec![Place::flat([0.0, 0.0, -t])]));
+            out.pieces.push(Piece::new("coasterPost", post, places));
+            out.high = high + t;
+            return Ok(out);
+        }
         for s in [-1.0, 1.0] {
             slots.extend(mortises([-w / 2.0, s * (gy + t / 2.0)], false, &at, t, o.play, o.tool));
             slots.extend(mortises([s * (gx + t / 2.0), -w / 2.0], true, &at, t, o.play, o.tool));
@@ -173,5 +226,28 @@ mod tests {
         assert_eq!(s.high, 26.0);
         // ohne Ständer nur die Scheiben
         assert_eq!(coasters(&Opts { holder: false, ..defaults() }, &[]).unwrap().pieces.len(), 1);
+    }
+    /// heart, cat, star …: every coaster keeps its size, and the posts really touch it on all four sides
+    #[test]
+    fn every_other_shape_fits_its_holder_too() {
+        for shape in MORE {
+            for (size, t, tool, open) in [(100.0, 4.0, 0.0, false), (100.0, 4.0, 0.0, true), (140.0, 6.0, 3.0, true)] {
+                let o = Opts { shape: shape.into(), size, t, tool, open, hole: 7.0, ..defaults() };
+                let s = coasters(&o, &[circle([0.0, 0.0], 0.5)]).unwrap();
+                let name = format!("{shape} {size} {open}");
+                assert_eq!(clash(&s.pieces, t, 0.03), None, "{name}");
+                let b = span(&s.pieces[0].area);
+                assert!(((b[2] - b[0]).max(b[3] - b[1]) - size).abs() < 0.02, "{name}: {b:?}");
+                let posts = s.pieces[2].at.len();
+                assert!((4..=9).contains(&posts), "{name}: {posts}");
+                for p in &s.pieces {
+                    assert_eq!(p.area.len(), 1, "{name} {}", p.name);
+                    let th = thinnest(&p.area).unwrap_or((9.0, [0.0; 2]));
+                    assert!(th.0 > 2.4, "{name} {}: {th:?}", p.name);
+                }
+                assert!(!open || s.holes > 5, "{name}: {}", s.holes);
+                assert!(s.field[0] > 0.13 * size, "{name}: {:?}", s.field);
+            }
+        }
     }
 }

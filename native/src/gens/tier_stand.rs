@@ -6,7 +6,7 @@ use super::wall_clock::WREATH;
 use super::{check, num, pick, take_bool, take_enum, take_num, Ctx, Generator, Layout, Out};
 use crate::boxpattern::{theme, tile};
 use crate::jsmath::to_fixed;
-use crate::tierstand::{tier, Opts, Tier, SHAPES, TOPS};
+use crate::tierstand::{tier, Opts, Tier, MORE, SHAPES, TOPS};
 use eframe::egui;
 use serde_json::{json, Value};
 
@@ -62,7 +62,7 @@ impl Generator for TierStand {
         *self = Self::default();
         take_enum(&s, "theme", &mut self.theme, &WREATH);
         let o = &mut self.o;
-        take_enum(&s, "shape", &mut o.shape, &SHAPES);
+        take_enum(&s, "shape", &mut o.shape, &super::forms(&SHAPES, &MORE));
         take_enum(&s, "top", &mut o.top, &TOPS);
         take_count(&s, "n", &mut o.n, 1, 5);
         for (k, v, lo, hi) in [("low", &mut o.low, 80.0, 800.0), ("high", &mut o.high, 60.0, 800.0), ("gap", &mut o.gap, 30.0, 400.0), ("t", &mut o.t, 2.0, 20.0), ("size", &mut o.size, 5.0, 100.0), ("play", &mut o.play, 0.0, 1.0)] {
@@ -78,7 +78,7 @@ impl Generator for TierStand {
         let tx = c.tx;
         let o = &mut self.o;
         super::form::card(ui, tx, "shape");
-        pick(ui, tx, "tir-shape", tx.t("tir.shape"), &mut o.shape, &SHAPES, "tir.shape.");
+        pick(ui, tx, "tir-shape", tx.t("tir.shape"), &mut o.shape, &super::forms(&SHAPES, &MORE), "tir.shape.");
         pick(ui, tx, "tir-top", tx.t("tir.top"), &mut o.top, &TOPS, "tir.top.");
         super::form::card(ui, tx, "size");
         count(ui, tx.t("tir.n"), &mut o.n, 1, 5);

@@ -6,6 +6,8 @@ use crate::polyclip::{run, Multi, Op};
 use crate::polyoffset::{offset_polygon, polygon_area};
 
 pub const SHAPES: [&str; 3] = ["rect", "oval", "round"];
+/// weitere Umrisse aus contours.rs
+pub const MORE: [&str; 12] = ["hexagon", "octagon", "heart", "flower", "clover", "cloud", "egg", "apple", "shield", "house", "cat", "bear"];
 pub const GRIPS: [&str; 3] = ["none", "holes", "ears"];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -39,6 +41,8 @@ pub struct Tray {
     pub deep: f64,
     /// Platz für den Namen im Rahmen vorn
     pub text: [f64; 4],
+    /// kein Platz im Rahmen: der Name kommt auf den Boden
+    pub on_floor: bool,
     /// Griffe haben keinen Platz
     pub no_grip: bool,
 }
@@ -65,6 +69,33 @@ fn tidy(mut p: Vec<XY>) -> Vec<XY> {
     p
 }
 
+/// Platz für den Namen unten in einem gebogenen Rahmen: gerade Zeile, die ringsum im Holz bleibt. Etwa fünfmal so lang wie hoch
+fn band(outer: &[XY], inner: &[XY], cx: f64, rim: f64) -> Option<[f64; 4]> {
+    use crate::motifs::gap;
+    let low = (0..outer.len()).map(|i| (outer[i], outer[(i + 1) % outer.len()])).filter(|(a, b)| (a[0] > cx) != (b[0] > cx)).map(|(a, b)| a[1] + (b[1] - a[1]) * (cx - a[0]) / (b[0] - a[0])).fold(f64::MAX, f64::min);
+    let edge = 0.12 * rim;
+    let fits = |y: f64, h: f64, w: f64| {
+        (-8..=8).map(|i| i as f64 / 8.0).all(|t| [[cx + w * t, y - h], [cx + w * t, y + h]].iter().all(|q| gap(outer, *q) >= edge && (inner.is_empty() || gap(inner, *q) <= -edge)))
+    };
+    let mut best: Option<(f64, [f64; 4])> = None;
+    for k in 1..=16 {
+        let h = 0.36 * rim * k as f64 / 16.0;
+        for j in 0..=12 {
+            let y = low + edge + h + (rim - 2.0 * edge - 2.0 * h).max(0.0) * j as f64 / 12.0;
+            let (mut lo, mut hi) = (0.0, cx);
+            for _ in 0..20 {
+                let m = (lo + hi) / 2.0;
+                if fits(y, h, m) { lo = m } else { hi = m }
+            }
+            let good = h.min(lo / 5.0);
+            if best.as_ref().is_none_or(|b| good > b.0 + 1e-6) {
+                best = Some((good, [cx - lo, y - h, cx + lo, y + h]));
+            }
+        }
+    }
+    best.map(|b| b.1)
+}
+
 pub fn tray(o: &Opts) -> Result<Tray, String> {
     let (w, d) = (o.w, if o.shape == "round" { o.w } else { o.d });
     let c = [w / 2.0, d / 2.0];
@@ -80,7 +111,20 @@ pub fn tray(o: &Opts) -> Result<Tray, String> {
         _ => "ears",
     };
     let side = if grip == "holes" { rim * 2.0 + gw } else { rim };
+    let big = |l: Vec<Vec<XY>>| l.into_iter().max_by(|a, b| polygon_area(a).abs().total_cmp(&polygon_area(b).abs()));
+    let own = crate::contours::sized(&o.shape, w, d);
+    // die Ohren sitzen auf Höhe der breitesten Stelle
+    let c = match &own {
+        Some(r) if grip == "ears" => {
+            let half = (gl / 2.0 + rim).min(d / 2.0);
+            [c[0], crate::motifs::widest(r).0[1].clamp(half, d - half)]
+        }
+        _ => c,
+    };
     let shape = |inset: f64, more: f64| -> Multi {
+        if let Some(r) = &own {
+            return if inset > 0.0 { big(offset_polygon(r, -inset, 0.01)).map(|p| area_of(tidy(p))).unwrap_or_default() } else { area_of(r.clone()) };
+        }
         // `more` = links und rechts noch weiter hinein
         match square {
             true => area_of(round_rect(inset + more, inset, w - inset - more, d - inset, (o.radius - inset).max(o.tool / 2.0 + 0.1).max(1.0))),
@@ -127,7 +171,9 @@ pub fn tray(o: &Opts) -> Result<Tray, String> {
                     // Ecken so rund, wie der Fräser oder der Rahmen es vorgibt
                     let r = (o.radius - rim).max(o.tool / 2.0 + 0.1).max(3.0).min(cw.min(ch) * 0.3);
                     let s = if nx * ny == 1 { p[0].clone() } else { soften(&p[0], r, 0.0) };
-                    if polygon_area(&s).abs() > 60.0 {
+                    // in einer Form wie dem Herz bleiben sonst schmale Zipfel übrig
+                    let ok = own.is_none() || nx * ny == 1 || s.len() > 2 && crate::motifs::widest(&s).1 > 8.0;
+                    if ok && polygon_area(&s).abs() > 60.0 {
                         cells.push(area_of(s));
                     }
                 }
@@ -136,6 +182,18 @@ pub fn tray(o: &Opts) -> Result<Tray, String> {
     }
     out.cells = cells.len();
     out.text = [c[0] - w * 0.3, rim * 0.18, c[0] + w * 0.3, rim * 0.82];
+    if !square {
+        let (a, b) = (&outer[0][0], inner.first().map(|p| &p[0]));
+        let body = &a[..a.len() - 1];
+        out.text = band(body, b.map_or(&[], |r| &r[..]), c[0], rim).unwrap_or([0.0; 4]);
+        let small = |t: &[f64; 4]| (t[3] - t[1]).min((t[2] - t[0]) / 5.0) < 2.4;
+        if small(&out.text) && !o.milled {
+            let big = cells.iter().max_by(|a, b| polygon_area(&a[0][0]).abs().total_cmp(&polygon_area(&b[0][0]).abs()));
+            if let Some(f) = big.and_then(|m| crate::contours::field(&m[0][0][..m[0][0].len() - 1], 3.0, 6.0)) {
+                (out.text, out.on_floor) = (f, true);
+            }
+        }
+    }
     if o.milled {
         out.deep = (o.t - o.floor).max(0.0);
         let area = cut(outer, &slots)?;
@@ -159,6 +217,13 @@ mod tests {
     fn opts() -> Opts {
         Opts { shape: "rect".into(), w: 360.0, d: 240.0, t: 6.0, floor: 6.0, layers: 3, milled: false, rim: 14.0, radius: 24.0, cols: 1, rows: 1, bar: 10.0, grip: "holes".into(), tool: 0.0 }
     }
+    /// the place for the name lies on wood all around, and it is not a speck
+    fn name_on_wood(l: &Tray) -> bool {
+        let p = if l.on_floor { &l.pieces[0] } else { l.pieces.last().unwrap() };
+        let t = l.text;
+        let on = |x: f64, y: f64| inside(&p.area, x, y) && !p.pocket.iter().any(|q| inside(&vec![q.clone()], x, y));
+        (0..=20).map(|i| i as f64 / 20.0).all(|u| [t[1], t[3]].iter().all(|y| on(t[0] + (t[2] - t[0]) * u, *y)))
+    }
     #[test]
     fn every_tray_keeps_its_rim() {
         for shape in SHAPES {
@@ -169,6 +234,7 @@ mod tests {
                         let name = format!("{shape} {grip} {cols}x{rows} {w} {milled}");
                         let l = tray(&o).unwrap();
                         assert!(!l.no_grip, "{name}");
+                        assert!(name_on_wood(&l) && l.text[3] - l.text[1] > 4.0, "{name} {:?}", l.text);
                         // bei Rundem fallen winzige Fächer in den Ecken weg, sonst sind alle da
                         assert!(if shape == "rect" { l.cells == cols * rows } else { l.cells >= cols.max(rows) && l.cells <= cols * rows }, "{name} {}", l.cells);
                         for p in &l.pieces {
@@ -199,5 +265,35 @@ mod tests {
         assert_eq!((l.deep, span(&l.pieces[0].pocket)), (14.0, [14.0, 14.0, 346.0, 226.0]));
         assert!((material(&l.pieces[0].area) - 360.0 * 240.0).abs() < 1e-6);
         assert!(tray(&Opts { d: 90.0, ..opts() }).unwrap().no_grip);
+    }
+    #[test]
+    fn every_other_shape_keeps_its_rim_too() {
+        for shape in MORE {
+            for (cols, rows) in [(1, 1), (2, 1), (3, 2)] {
+                for (grip, milled, tool, t) in [("none", false, 0.0, 6.0), ("ears", false, 0.0, 6.0), ("holes", true, 6.0, 24.0)] {
+                    let o = Opts { shape: shape.into(), grip: grip.into(), cols, rows, w: 340.0, d: 300.0, milled, tool, t, ..opts() };
+                    let name = format!("{shape} {grip} {cols}x{rows}");
+                    let l = tray(&o).unwrap();
+                    assert!(l.cells >= cols.max(rows) && l.cells <= cols * rows, "{name} {}", l.cells);
+                    for p in &l.pieces {
+                        assert_eq!(p.area.len(), 1, "{name} {}", p.name);
+                        let th = thinnest(&p.area).unwrap_or((99.0, [0.0; 2]));
+                        assert!(th.0 > 7.0, "{name} {} {th:?}", p.name);
+                        assert!(p.pocket.iter().flatten().flatten().all(|q| inside(&p.area, q[0], q[1])), "{name}");
+                    }
+                    let b = l.pieces.last().unwrap();
+                    if milled {
+                        let rest = cut(b.area.clone(), &[b.pocket.clone()]).unwrap();
+                        assert!(rest.len() == 1 && thinnest(&rest).unwrap().0 > 7.0, "{name} {:?}", thinnest(&rest));
+                    }
+                    assert!(name_on_wood(&l), "{name} {:?} {}", l.text, l.on_floor);
+                    if grip == "none" {
+                        let b = span(&l.pieces[0].area);
+                        assert!(b.iter().zip([0.0, 0.0, 340.0, 300.0]).all(|(a, w)| (a - w).abs() < 0.05), "{name} {b:?}");
+                    }
+                    assert_eq!(clash(&l.pieces, t, 0.03), None, "{name}");
+                }
+            }
+        }
     }
 }

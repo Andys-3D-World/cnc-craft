@@ -77,6 +77,11 @@ fn inset(m: &Multi, d: f64) -> Result<Multi, String> {
     diff(m.clone(), &grow(&around, d, true))
 }
 
+/// eine der Formen aus contours.rs (Herz und Sechseck gab es hier schon vorher)
+fn own(id: &str) -> bool {
+    !matches!(id, "heart" | "hexagon") && crate::contours::ALL.contains(&id)
+}
+
 fn outer_shape(o: &TopperOptions) -> Vec<XY> {
     let h = o.h;
     let w = if o.shape == "oval" || o.shape == "square" { o.w } else { h };
@@ -101,6 +106,7 @@ fn outer_shape(o: &TopperOptions) -> Vec<XY> {
             pts.iter().map(|&[x, y]| [x * k, (y - cy) * k]).collect()
         }
         "circle" => circle(0.0, 0.0, h / 2.0, 120),
+        id if own(id) => crate::contours::contour(id, h).unwrap_or_default(),
         _ => (0..120).map(|i| [(w / 2.0) * cos((i as f64 / 120.0) * PI * 2.0), (h / 2.0) * sin((i as f64 / 120.0) * PI * 2.0)]).collect(),
     }
 }
@@ -292,6 +298,8 @@ fn topper(f: &Frame, o: &TopperOptions, text: &OrnamentText) -> Result<Value, St
         }
     }
     let (mxx, my, lx, ly) = ((f.open.x0 + f.open.x1) / 2.0, (f.open.y0 + f.open.y1) / 2.0, (lb.x0 + lb.x1) / 2.0, (lb.y0 + lb.y1) / 2.0);
+    // bei Formen wie der Katze sitzt das Zeichen an der breitesten Stelle
+    let (mxx, my) = if own(&o.shape) { (0.0, 0.0) } else { (mxx, my) };
     let tf = |k: f64, [x, y]: XY| -> XY { [mxx + (x - lx) * k, my + (y - ly) * k] };
     let sw = mx(1.5, o.h * 0.045);
     let build = |k: f64| -> Result<Built, String> {
@@ -478,6 +486,21 @@ mod tests {
                 let f = topper_frame(&o).unwrap();
                 assert_eq!(f.ring.len(), 1, "{shape} {edge}: one piece");
                 assert!(area_of(&f.ring) > area0 * 1.05, "{shape} {edge}: edge adds material");
+            }
+        }
+    }
+    /// the letter hangs in every shape, nothing falls out
+    #[test]
+    fn toppers_in_every_other_shape() {
+        let t = 12.0;
+        let letter = vec![vec![[0.0, 0.0], [t, 0.0], [t, 60.0], [0.0, 60.0]], vec![[0.0, 48.0], [40.0, 48.0], [40.0, 60.0], [0.0, 60.0]]];
+        let text = OrnamentText { area: polyclip::run(Op::Union, &letter.iter().map(|r| poly(r)).collect::<Vec<_>>()).unwrap(), ..Default::default() };
+        for shape in crate::contours::ALL.iter().filter(|s| own(s)) {
+            for mount in ["none", "stick", "hole"] {
+                let o = TopperOptions { shape: shape.to_string(), mount: mount.into(), edge: "plain".into(), w: 80.0, h: 80.0, ring: 5.0, stick_w: 4.0, stick_l: 80.0, hole_d: 4.0, thicken: 0.0 };
+                let f = topper_frame(&o).unwrap();
+                let r = topper(&f, &o, &text).unwrap();
+                assert_eq!((r["pieces"].as_u64(), r["dropped"].as_u64()), (Some(1), Some(0)), "{shape} {mount}");
             }
         }
     }

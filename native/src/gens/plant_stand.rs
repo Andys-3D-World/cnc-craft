@@ -6,7 +6,7 @@ use super::wall_clock::WREATH;
 use super::{check, num, pick, take_bool, take_enum, take_num, Ctx, Generator, Layout, Out};
 use crate::boxpattern::{theme, tile};
 use crate::jsmath::to_fixed;
-use crate::plantstand::{least_high, stand, Opts, Stand, KINDS, SHAPES};
+use crate::plantstand::{least_high, stand, Opts, Stand, KINDS, MORE, SHAPES};
 use eframe::egui;
 use serde_json::{json, Value};
 
@@ -75,7 +75,7 @@ impl Generator for PlantStand {
         self.o = preset(&self.o.kind);
         take_enum(&s, "theme", &mut self.theme, &WREATH);
         let o = &mut self.o;
-        take_enum(&s, "shape", &mut o.shape, &SHAPES);
+        take_enum(&s, "shape", &mut o.shape, &super::forms(&SHAPES, &MORE));
         take_count(&s, "n", &mut o.n, 2, 6);
         for (k, v, lo, hi) in [("pot", &mut o.pot, 40.0, 600.0), ("h", &mut o.h, 20.0, 1000.0), ("rise", &mut o.rise, 10.0, 400.0), ("w", &mut o.w, 100.0, 1500.0), ("size", &mut o.size, 12.0, 200.0), ("t", &mut o.t, 3.0, 30.0), ("play", &mut o.play, 0.0, 1.0)] {
             take_num(&s, k, v, lo, hi);
@@ -108,7 +108,7 @@ impl Generator for PlantStand {
         } else {
             super::form::card(ui, tx, "shape");
             if cross {
-                pick(ui, tx, "pst-shape", tx.t("cst.shape"), &mut o.shape, &SHAPES, "cst.shape.");
+                pick(ui, tx, "pst-shape", tx.t("cst.shape"), &mut o.shape, &super::forms(&SHAPES, &MORE), "cst.shape.");
             }
             check(ui, tx.t(if cross { "pst.ring" } else { "pst.plate" }), &mut o.ring);
         }

@@ -588,12 +588,21 @@ pub fn num_on(ui: &mut egui::Ui, on: bool, label: String, v: &mut f64, min: f64,
 /// Auswahl aus festen Werten; Texte `prefix + wert`
 pub fn pick(ui: &mut egui::Ui, tx: &Texts, id: &str, label: String, v: &mut String, list: &[&str], prefix: &str) -> bool {
     let before = v.clone();
-    let mut opts: Vec<(String, String)> = list.iter().map(|k| (k.to_string(), tx.t(&format!("{prefix}{k}")))).collect();
+    let mut opts: Vec<(String, String)> = list.iter().map(|k| (k.to_string(), name_of(tx, prefix, k))).collect();
     if !list.contains(&v.as_str()) {
-        opts.push((v.clone(), tx.t(&format!("{prefix}{v}"))));
+        opts.push((v.clone(), name_of(tx, prefix, v)));
     }
     choose(ui, id, label, v, &opts);
     *v != before
+}
+/// Name eines Auswahlwerts; die gemeinsamen Umrisse aus contours.rs (Herz, Katze …) haben ihre Namen unter `form.`
+pub fn name_of(tx: &Texts, prefix: &str, k: &str) -> String {
+    let own = format!("{prefix}{k}");
+    if !tx.has_key(&own) && crate::contours::ALL.contains(&k) { tx.t(&format!("form.{k}")) } else { tx.t(&own) }
+}
+/// Formen eines Generators und dahinter die gemeinsamen Umrisse
+pub fn forms(own: &[&'static str], more: &[&'static str]) -> Vec<&'static str> {
+    [own, more].concat()
 }
 /// Auswahl mit Beschriftung: als Bilder, wo es welche gibt (thumbs.rs), sonst als Knöpfe oder Liste
 pub fn choose(ui: &mut egui::Ui, id: &str, label: String, v: &mut String, opts: &[(String, String)]) {
