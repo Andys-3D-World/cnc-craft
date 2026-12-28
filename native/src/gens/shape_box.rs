@@ -304,7 +304,7 @@ impl Generator for ShapeBox {
             warn.push(tx.tv("fbx.warn.bed", &[("l", to_fixed(g("longest"), 0))]));
         }
         Out {
-            parts: panel_parts(&ps, &tx.t("fbx.title"), c.bed[0]),
+            parts: panel_parts(&ps, tx, "fbx.title", c.bed[0]),
             layout: Layout::Keep,
             info: vec![s, format!("{} {}", tx.t(&format!("fbx.note.{wall}")), tx.t("fbx.note.fit"))],
             warn,

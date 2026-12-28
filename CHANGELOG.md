@@ -77,6 +77,7 @@
 - **Opening DXF: a block that inserts itself.** Such a broken file kept the program busy for seconds and drew the block 20 times. It is now drawn once.
 - **Standing decoration:** tiny holes of less than 2 mm² between the figure and the frame, which only left a burnt spot, are now closed.
 - **Maintenance and running times: a finished job was sometimes listed as stopped.** This happened when the job ended in the short moment between reading the messages of the machine and counting the time. The hours were always right. Entries that are already in the list stay as they are.
+- **Box generator, box in any shape and birdhouse: every plate carries its own name.** The preview, the list in the card “Decorate” and the shapes on the bed now say “Bottom”, “Lid” or “Left side”. Before, every plate was simply called “Box generator”. Ten special plates, such as the lid guides of the sliding lid, now have a name in the parts list, too.
 
 ## 0.7.0 Beta
 

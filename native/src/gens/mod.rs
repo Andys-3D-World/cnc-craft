@@ -1408,9 +1408,7 @@ impl GenWin {
                 // Maß mit höchstens einer Nachkommastelle
                 let mm1 = |v: f64| format!("{:.1}", v).trim_end_matches(".0").to_string();
                 if let Some((name, w, h)) = sel.and_then(|k| sc.panel_info(k)) {
-                    let key = format!("gen.3d.p.{name}");
-                    let shown = tx.t(&key);
-                    let shown = if shown == key { tx.tv("gen.3d.part", &[("n", (sel.unwrap_or(0) + 1).to_string())]) } else { shown };
+                    let shown = boxkit::panel_name(tx, name).unwrap_or_else(|| tx.tv("gen.3d.part", &[("n", (sel.unwrap_or(0) + 1).to_string())]));
                     let text = format!("{shown} · {} × {} mm", mm1(*w), mm1(*h));
                     let g = p.layout_no_wrap(text, crate::theme::font(11.5, crate::theme::W::Semi), crate::theme::TEXT);
                     let r = Rect::from_min_size(area.min + Vec2::new(4.0, 0.0), g.size() + Vec2::new(16.0, 8.0));

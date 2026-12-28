@@ -33,9 +33,16 @@ fn shifted(pts: &[Pt2], d: XY) -> Vec<XY> {
     pts.iter().map(|q| [q.x + d[0], q.y + d[1]]).collect()
 }
 
+/// Name einer Platte für den Bildschirm („Boden“, „Deckel“ …)
+pub fn panel_name(tx: &Texts, name: &str) -> Option<String> {
+    let key = format!("gen.3d.p.{name}");
+    tx.has_key(&key).then(|| tx.t(&key))
+}
+
 /// Platten wie `panels_to_bed` der App: Umriss „outside“, Löcher „inside“, offene Linien „on-line“, jede Platte ein Teil;
-/// Reihen mit 5 mm Abstand, höchstens Bettbreite − 20 mm (oder die breiteste Platte)
-pub fn panel_parts(ps: &[Panel], label: &str, bed_w: f64) -> Vec<Part> {
+/// Reihen mit 5 mm Abstand, höchstens Bettbreite − 20 mm (oder die breiteste Platte). Hat eine Platte keinen eigenen
+/// Namen, heißt sie wie der Text `title`
+pub fn panel_parts(ps: &[Panel], tx: &Texts, title: &str, bed_w: f64) -> Vec<Part> {
     let max_w = ps.iter().fold(f64::NEG_INFINITY, |m, p| m.max(p.w));
     let pos = rows(&ps.iter().map(|p| (p.w, p.h)).collect::<Vec<_>>(), 5.0, (bed_w - 20.0).max(max_w));
     ps.iter()
@@ -48,7 +55,7 @@ pub fn panel_parts(ps: &[Panel], label: &str, bed_w: f64) -> Vec<Part> {
             for l in p.lines.iter().flatten() {
                 lines.push(Line::open(shifted(l, d), "on-line"));
             }
-            Part { lines, label: label.to_string() }
+            Part { lines, label: panel_name(tx, &p.name).unwrap_or_else(|| tx.t(title)) }
         })
         .collect()
 }

@@ -1,6 +1,6 @@
 //! KISTEN-GENERATOR (Fingerzinken, 35 Arten) – Felder, Vorgaben und Grenzen wie src-ui/boxw.rs + gens3.rs (box_def, box_load,
 //! panels_to_bed), Rechnung `box_panels()` aus core/src/boxgen.rs. 3D-Ansicht der fertigen Kiste: gens/box3d.rs.
-use super::boxkit::{hint, panel_parts};
+use super::boxkit::{hint, panel_name, panel_parts};
 use super::{check, choose, num, pick, take_bool, take_enum, take_num, take_text, text, Ctx, Generator, Layout, Line, Out};
 use crate::boxgen::{box_panels, dice_angle, dice_min_height, fit_kerfs, fit_test_panels, outer_size, pattern_cab, pattern_spots, insert_room, BoxOptions, Panel, BASE_KINDS, CARD_BAR, WINDOW_KINDS, file_low, chest_dims, case_board, case_missing, case_screws, CaseOpts, CASE_FANS, CASE_WALLS, caddy_plan, CaddyOpts, cell_plan, CELL_KINDS, lift_plan, LiftOpts, LIFT_KINDS, LIFT_SIZES, side_grip_plan, SideGrip, SIDE_GRIP_KINDS, divs_lowered, duo_open, DUO_RAIL, lock_out, lock_plan, LOCK_KINDS, rack_plan, steps_plan, StepOpts, feeder_plan, FeederOpts};
 use crate::boxflat::{FlatOpts, CUTS, FLAT_LIDS};
@@ -662,7 +662,7 @@ fn fit_build(b: &Opts, c: &Ctx) -> Out {
     let tx = c.tx;
     let kerfs = fit_kerfs(b.kerf);
     let ps = fit_test_panels(b.t, b.finger, &kerfs, b.tool);
-    let mut parts = panel_parts(&ps, &tx.t("box.fitPart"), c.bed[0]);
+    let mut parts = panel_parts(&ps, tx, "box.fitPart", c.bed[0]);
     let mut warn = vec![];
     match fit_labels(&ps, b, &kerfs) {
         Ok((marks, missing)) => {
@@ -1928,9 +1928,7 @@ impl Generator for BoxGen {
             let mm1 = |v: f64| format!("{v:.1}").trim_end_matches(".0").to_string();
             // je Zeile ein Text, der umbricht (eine Tabelle würde die Spalte breiter machen)
             for (i, pt) in list.iter().enumerate() {
-                let key = format!("gen.3d.p.{}", pt.name);
-                let shown = tx.t(&key);
-                let shown = if shown == key { tx.tv("gen.3d.part", &[("n", (i + 1).to_string())]) } else { shown };
+                let shown = panel_name(tx, &pt.name).unwrap_or_else(|| tx.tv("gen.3d.part", &[("n", (i + 1).to_string())]));
                 ui.add(egui::Label::new(format!("{} × {shown} · {} × {} mm", pt.n, mm1(pt.w), mm1(pt.h))).wrap());
             }
             let area: f64 = list.iter().map(|pt| pt.n as f64 * pt.w * pt.h).sum();
@@ -1981,7 +1979,7 @@ impl Generator for BoxGen {
             info.push_str(" · ");
             info.push_str(&tx.tv("box.dice.angle", &[("a", js_num(js_round(dice_angle(&b.calc())))), ("n", ramps.to_string())]));
         }
-        let mut parts = panel_parts(&ps, &tx.t("box.title"), c.bed[0]);
+        let mut parts = panel_parts(&ps, tx, "box.title", c.bed[0]);
         let mut warn = boxplan::plan_warnings(&b, &ps, tx);
         if (BASE_KINDS.contains(&b.kind.as_str()) || matches!(b.kind.as_str(), "bin" | "feeder")) && b.hang >= 3.0 {
             let holes = |ps: &[Panel]| ps.iter().filter(|p| p.name == "back").map(|p| p.holes.as_ref().map_or(0, Vec::len)).sum::<usize>();
@@ -2085,6 +2083,57 @@ mod tests {
 
     fn ctx(tx: &Texts) -> Ctx<'_> {
         Ctx { tx, bed: [400.0, 400.0], mode: "laser", tool_d: None }
+    }
+
+    /// every plate on the bed carries its own name (bottom, lid …), not the name of the generator
+    #[test]
+    fn every_plate_has_its_name() {
+        let tx = Texts::new("en");
+        let c = ctx(&tx);
+        let mut g = BoxGen::default();
+        g.reset();
+        let names: std::collections::BTreeSet<String> = g.build(&c).parts.into_iter().map(|p| p.label).collect();
+        assert_eq!(names.into_iter().collect::<Vec<_>>(), ["Back", "Bottom", "Front", "Left side", "Lid", "Right side"]);
+        let extras = [
+            "",
+            r#","insCols":3,"insRows":2,"window":true,"card":true,"sideGrip":"bar","stack":true,"lidGrip":"bar","lock":5"#,
+            r#","lift":"LIFT","insCols":3,"insRows":2,"insWhat":"holes","sideGrip":"hole""#,
+        ];
+        let mut bad = std::collections::BTreeSet::new();
+        for ty in TYPES {
+            for more in extras {
+                let mut g = BoxGen::default();
+                g.load(&format!(r#"{{"type":"{ty}","w":180,"d":150,"h":120,"t":4{}}}"#, more.replace("LIFT", LIFTS[1])));
+                let b = g.o.norm();
+                assert_eq!(b.kind, ty);
+                let ps = if valid_sizes(&b) { box_panels(&b.calc()) } else { vec![] };
+                bad.extend(ps.iter().filter(|p| panel_name(&tx, &p.name).is_none()).map(|p| format!("{ty}: {}", p.name)));
+                let title = tx.t("box.title");
+                bad.extend(g.build(&c).parts.iter().filter(|p| p.label == title).map(|_| format!("{ty}: title")));
+            }
+        }
+        assert!(bad.is_empty(), "{bad:#?}");
+        // the test piece keeps its one name
+        assert!(fit_build(&BoxGen::default().o.norm(), &c).parts.iter().all(|p| p.label == tx.t("box.fitPart")));
+    }
+
+    /// the same for the box in any shape and the birdhouse
+    #[test]
+    fn plates_of_shape_box_and_birdhouse_have_names() {
+        let tx = Texts::new("en");
+        let c = ctx(&tx);
+        for (key, title, settings) in [
+            ("shapeBox", "fbx.title", vec![r#"{"kind":"heart","wall":"flex"}"#, r#"{"kind":"hexagon","wall":"segments"}"#, r#"{"kind":"star"}"#]),
+            ("birdhouse", "bh.title", vec!["{}", r#"{"kind":"ornament"}"#, r#"{"kind":"nest","door":false}"#]),
+        ] {
+            for s in settings {
+                let mut g = crate::gens::all().into_iter().find(|g| g.key() == key).unwrap();
+                g.load(s);
+                let out = g.build(&c);
+                assert!(!out.parts.is_empty(), "{key} {s}: {:?}", out.warn);
+                assert!(out.parts.iter().all(|p| p.label != tx.t(title) && !p.label.contains('.')), "{key} {s}: {:?}", out.parts.iter().map(|p| &p.label).collect::<Vec<_>>());
+            }
+        }
     }
 
     #[test]

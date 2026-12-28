@@ -304,7 +304,7 @@ impl Generator for Birdhouse {
             h.push_str(&tx.t("bh.hintTabs"));
         }
         Out {
-            parts: panel_parts(&ps, &tx.t("bh.title"), c.bed[0]),
+            parts: panel_parts(&ps, tx, "bh.title", c.bed[0]),
             layout: Layout::Keep,
             info: vec![info, h],
             warn: Vec::new(),
