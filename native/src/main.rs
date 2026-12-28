@@ -659,6 +659,18 @@ mod pinboard;
 mod slatlamp;
 #[path = "../../core/src/bitrack.rs"]
 mod bitrack;
+#[path = "../../core/src/fourcube.rs"]
+mod fourcube;
+#[path = "../../core/src/diceplay.rs"]
+mod diceplay;
+#[path = "../../core/src/shelfkinds.rs"]
+mod shelfkinds;
+#[path = "../../core/src/booktrough.rs"]
+mod booktrough;
+#[path = "../../core/src/calwheel.rs"]
+mod calwheel;
+#[path = "../../core/src/windchime.rs"]
+mod windchime;
 #[path = "../../core/src/dicetower.rs"]
 mod dicetower;
 #[path = "../../core/src/placecard.rs"]

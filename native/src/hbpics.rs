@@ -245,7 +245,15 @@ static PICS: &[(&str, Pic)] = &[
         ]),
     ),
     ("divider", Pic::Gens(2, 0.8, &[c("divider", r#"{"cols":4,"rows":3,"outer":"none"}"#, Flat, "div.outer.none"), c("divider", r#"{"cols":4,"rows":3,"outer":"tray"}"#, Flat, "div.outer.tray")])),
-    ("shelf", Pic::Gens(1, 0.6, &[c("shelf", "{}", Flat, "")])),
+    (
+        "shelf",
+        Pic::Gens(2, 0.95, &[
+            c("shelf", "{}", Solid, "shelf.kind.stand"),
+            c("shelf", r#"{"kind":"wall"}"#, Solid, "shelf.kind.wall"),
+            c("shelf", r#"{"kind":"grid"}"#, Solid, "shelf.kind.grid"),
+            c("shelf", r#"{"kind":"corner"}"#, Solid, "shelf.kind.corner"),
+        ]),
+    ),
     (
         "birdhouse",
         Pic::Gens(
@@ -505,6 +513,8 @@ static PICS: &[(&str, Pic)] = &[
         "bookends",
         Pic::Gens(3, 0.95, &[
             c("bookEnds", "{}", Solid, "bke.plate.motif"),
+            c("bookEnds", r#"{"kind":"trough","theme":"love"}"#, Solid, "bke.kind.trough"),
+            c("bookEnds", r#"{"kind":"row","theme":"sea"}"#, Solid, "bke.kind.row"),
             c("bookEnds", r#"{"plate":"text","text":"A","top":"flat","rib":"curve"}"#, Part(6), "bke.plate.text"),
             c("bookEnds", r#"{"theme":"night","top":"house","ribs":true,"out":85}"#, Solid, "bke.ribs"),
         ]),
@@ -564,6 +574,8 @@ static PICS: &[(&str, Pic)] = &[
         "dicetower",
         Pic::Gens(3, 0.95, &[
             c("diceTower", "{}", Solid, "dct.top.castle"),
+            c("diceTower", r#"{"kind":"tray","text":"Emma"}"#, Solid, "dct.kind.tray"),
+            c("diceTower", r#"{"kind":"vault"}"#, Solid, "dct.kind.vault"),
             c("diceTower", r#"{"top":"house","theme":"christmas","bricks":false}"#, Solid, "dct.top.house"),
             c("diceTower", "{}", Part(2), "gen.3d.p.diceSide"),
         ]),
@@ -582,6 +594,8 @@ static PICS: &[(&str, Pic)] = &[
             c("windSpinner", r#"{"kind":"bend"}"#, Part(0), "wsp.pic.cut"),
             c("windSpinner", r#"{"kind":"bend","turn":25}"#, Solid, "wsp.pic.turned"),
             c("windSpinner", r#"{"kind":"thread","form":"star","core":"same"}"#, Solid, "wsp.kind.thread"),
+            c("windSpinner", r#"{"kind":"spiral"}"#, Solid, "wsp.kind.spiral"),
+            c("windSpinner", r#"{"kind":"chime"}"#, Solid, "wsp.kind.chime"),
         ]),
     ),
     (
@@ -605,6 +619,7 @@ static PICS: &[(&str, Pic)] = &[
         "medalhanger",
         Pic::Gens(3, 0.95, &[
             c("medalHanger", "{}", Solid, "mdl.kind.bars"),
+            c("medalHanger", r#"{"kind":"shelf","sport":"cup","text":"Emma"}"#, Solid, "mdl.kind.shelf"),
             c("medalHanger", r#"{"kind":"plate","sport":"cup","open":true}"#, Solid, "mdl.kind.plate"),
             c("medalHanger", r#"{"top":"arch","sport":"bike","rows":3}"#, Solid, "mdl.top.arch"),
         ]),
@@ -838,11 +853,14 @@ static PICS: &[(&str, Pic)] = &[
             c("spinTop", r#"{"n":1,"stem":"cross","wave":true}"#, Solid, "spt.stem.cross"),
         ]),
     ),
-    ("fourrow", Pic::Gens(1, 0.6, &[c("fourRow", r#"{"text":"Emma"}"#, Solid, "frw.title")])),
+    ("fourrow", Pic::Gens(2, 0.9, &[c("fourRow", r#"{"text":"Emma"}"#, Solid, "frw.kind.classic"), c("fourRow", r#"{"kind":"cube"}"#, Solid, "frw.kind.cube")])),
     (
         "firebasket",
         Pic::Gens(3, 0.9, &[
             c("fireBasket", "{}", Solid, "fbk.flames"),
+            c("fireBasket", r#"{"kind":"hex","pattern":"forest"}"#, Solid, "fbk.kind.hex"),
+            c("fireBasket", r#"{"kind":"stove"}"#, Solid, "fbk.kind.stove"),
+            c("fireBasket", r#"{"kind":"grill"}"#, Solid, "fbk.kind.grill"),
             c("fireBasket", r#"{"pattern":"forest","big":true}"#, Solid, "fbk.big"),
             c("fireBasket", r#"{"w":550,"d":300,"pattern":"honeycomb","size":40}"#, Solid, "fbk.pic.long"),
         ]),
@@ -852,6 +870,8 @@ static PICS: &[(&str, Pic)] = &[
         Pic::Gens(2, 1.0, &[
             c("perpCal", r#"{"text":"Familie Berg"}"#, Solid, "pcal.kind.cubes"),
             c("perpCal", r#"{"kind":"slider","text":"Kalender"}"#, Solid, "pcal.kind.slider"),
+            c("perpCal", r#"{"kind":"discs"}"#, Solid, "pcal.kind.discs"),
+            c("perpCal", r#"{"kind":"pegs","text":"Kalender"}"#, Solid, "pcal.kind.pegs"),
         ]),
     ),
     (

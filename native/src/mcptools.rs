@@ -108,7 +108,7 @@ fn defs() -> Vec<Def> {
         d("list_fonts", Read, "Fonts that come with the program, for text shapes and generators.", json!({}), &[]),
         d("list_generators", Read, "The ready-made generators (boxes, bird house, hinge, joints, gears, puzzle, labels, ornaments …) with their key and title.", json!({}), &[]),
         d("describe_generator", Read, "All settings of a generator with default values, limits and choices. Read this before run_generator.", json!({ "generator": text("Key from list_generators") }), &["generator"]),
-        d("run_generator", Work, "Run a generator and put the parts on the active bed. Settings that are not given keep their default value. The answer names the parts with their size, warnings, and settings that were not accepted.", json!({
+        d("run_generator", Work, "Run a generator and put the parts on the active bed. Settings that are not given keep their default value; another template (kind) brings its own default sizes. The answer names the parts with their size, warnings, and settings that were not accepted.", json!({
             "generator": text("Key from list_generators"),
             "settings": { "type": "object", "description": "Settings by name, see describe_generator" },
             "only_check": flag("Only calculate and report, put nothing on the bed"),
@@ -1104,8 +1104,11 @@ impl App {
         let mode = self.project.bed_mode(self.project.active).to_string();
         let layer = self.project.cut_layer();
         let mut out = if key == GEAR { self.t_gear(want, &mode, layer.as_deref(), check, &mut bad)? } else {
-            let g = gen_of(key)?;
+            let mut g = gen_of(key)?;
             let mut v: Value = serde_json::from_str(&g.save()).unwrap_or_default();
+            if gens::take_kind(g.as_mut(), want) {
+                v = serde_json::from_str(&g.save()).unwrap_or_default();
+            }
             merge(&mut v, want, "", &mut bad);
             // eigenes Fenster-Paket: die gemerkten Werte des Nutzers bleiben, wie sie sind
             let mut win = gens::GenWin::new(|_| None);
@@ -1519,6 +1522,14 @@ mod tests {
         }
     }
 
+    /// a template brings its own sizes, given values stay
+    #[test]
+    fn a_template_brings_its_own_sizes() {
+        let mut t = app();
+        t.app.project.bed = [900.0, 900.0];
+        let mut parts = |s: Value| ask(&mut t, "run_generator", json!({ "generator": "shelf", "settings": s, "only_check": true }))["part_count"].as_u64();
+        assert_eq!((parts(json!({ "kind": "grid" })), parts(json!({ "kind": "grid", "rows": 2, "cols": 2 }))), (Some(9), Some(6)));
+    }
     #[test]
     fn a_box_with_the_generator() {
         let mut t = app();

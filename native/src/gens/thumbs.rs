@@ -22,10 +22,10 @@ pub enum View {
     Solid,
 }
 /// gesteckte Teile aus kit.rs: im Bild Teil für Teil gemalt
-const KITS: [&str; 47] = ["candleArch", "mobile", "trellis", "clampKit", "shopGauge", "easel", "spinTop", "fourRow", "villageHouse", "petBowl", "cutBoard", "cleat", "vehicle", "jewelStand", "rollHolder", "brainGame", "animals", "laptopStand", "eggStand", "loom", "adventCal", "moneyBox", "headphoneStand", "medalHanger", "napkinHolder", "bitHolder", "diceTower", "placeCard", "windSpinner", "penHolder", "cableHolder", "plantStand", "marbleRun", "tierStand", "teaLight", "bookEnds", "wineRack", "phoneStand", "perpCal", "lamp", "gameBoard", "coatRack", "tray", "gardenHouse", "coasters", "stool", "fireBasket"];
+const KITS: [&str; 48] = ["shelf", "candleArch", "mobile", "trellis", "clampKit", "shopGauge", "easel", "spinTop", "fourRow", "villageHouse", "petBowl", "cutBoard", "cleat", "vehicle", "jewelStand", "rollHolder", "brainGame", "animals", "laptopStand", "eggStand", "loom", "adventCal", "moneyBox", "headphoneStand", "medalHanger", "napkinHolder", "bitHolder", "diceTower", "placeCard", "windSpinner", "penHolder", "cableHolder", "plantStand", "marbleRun", "tierStand", "teaLight", "bookEnds", "wineRack", "phoneStand", "perpCal", "lamp", "gameBoard", "coatRack", "tray", "gardenHouse", "coasters", "stool", "fireBasket"];
 /// hier bringt die Auswahl eigene Maße mit (Schlüsselbrett 240 breit, Garderobe 600): zuerst nur sie laden,
 /// sonst zeigen beide Bilder dieselben Maße
-const TEMPLATES: [&str; 26] = ["marbleRun", "rollHolder", "mobile", "trellis", "clampKit", "shopGauge", "easel", "villageHouse", "petBowl", "cleat", "vehicle", "jewelStand", "brainGame", "animals", "laptopStand", "eggStand", "bitHolder", "windSpinner", "coatRack", "gardenHouse", "stool", "teaLight", "wineRack", "penHolder", "cableHolder", "plantStand"];
+const TEMPLATES: [&str; 30] = ["fireBasket", "fourRow", "shelf", "bookEnds", "marbleRun", "rollHolder", "mobile", "trellis", "clampKit", "shopGauge", "easel", "villageHouse", "petBowl", "cleat", "vehicle", "jewelStand", "brainGame", "animals", "laptopStand", "eggStand", "bitHolder", "windSpinner", "coatRack", "gardenHouse", "stool", "teaLight", "wineRack", "penHolder", "cableHolder", "plantStand"];
 struct Job {
     gen: &'static str,
     /// Feld in den gespeicherten Werten (mit Punkt: eine Ebene tiefer)
@@ -79,6 +79,7 @@ fn job(id: &str) -> Option<Job> {
         "tlt-kind" => j("teaLight", "kind", r#"{"theme":"love"}"#, View::Solid),
         "tlt-form" => j("teaLight", "form", r#"{"kind":"stack","w":180}"#, View::Part(0)),
         "tlt-top" => j("teaLight", "top", r#"{"theme":"none"}"#, View::Part(0)),
+        "bke-kind" => j("bookEnds", "kind", r#"{"plate":"motif","theme":"love"}"#, View::Solid),
         "bke-top" => j("bookEnds", "top", r#"{"plate":"plain"}"#, View::Part(6)),
         "bke-rib" => j("bookEnds", "rib", "{}", View::Part(2)),
         "bke-plate" => j("bookEnds", "plate", r#"{"theme":"love","text":"A"}"#, View::Part(6)),
@@ -92,12 +93,21 @@ fn job(id: &str) -> Option<Job> {
         "mrb-kind" => j("marbleRun", "kind", r#"{"n":3,"w":170,"rows":5,"cols":5,"theme":"none","head":0,"points":false}"#, View::Solid),
         "mrb-top" => j("marbleRun", "top", r#"{"kind":"curve","n":2,"theme":"none"}"#, View::Part(0)),
         "bth-kind" => j("bitHolder", "kind", r#"{"rows":"5 x 6\n4 x 8\n4 x 10","fill":"own","lab":0,"front":false}"#, View::Solid),
+        "dct-kind" => j("diceTower", "kind", r#"{"theme":"none"}"#, View::Solid),
+        "dct-shape" => j("diceTower", "shape", r#"{"kind":"tray","theme":"none","size":160,"wall":10,"big":10,"shelf":false}"#, View::Part(1)),
+        "dct-case" => j("diceTower", "case", r#"{"kind":"vault"}"#, View::Part(1)),
+        "fbk-kind" => j("fireBasket", "kind", r#"{"pattern":"none"}"#, View::Solid),
+        "frw-kind" => j("fourRow", "kind", "{}", View::Solid),
+        "sh-kind" => j("shelf", "kind", "{}", View::Solid),
         "dct-top" => j("diceTower", "top", r#"{"theme":"none","n":2,"tray":60}"#, View::Solid),
         "tkt-kind" => j("placeCard", "kind", r#"{"names":"Emma","to":1,"text":"","h":14}"#, View::Part(0)),
         "tkt-shape" => j("placeCard", "shape", r#"{"names":"Emma","spot":"none"}"#, View::Part(0)),
         "tkt-spot" => j("placeCard", "spot", r#"{"names":"Emma"}"#, View::Part(0)),
         "tkt-form" => j("placeCard", "form", r#"{"kind":"glass","names":"Emma"}"#, View::Part(0)),
         "wsp-kind" => j("windSpinner", "kind", r#"{"size":160,"n":4,"form":"heart"}"#, View::Solid),
+        "wsp-top" => j("windSpinner", "top", r#"{"kind":"chime","tubes":3,"line":2}"#, View::Part(0)),
+        "wsp-sail" => j("windSpinner", "sail", r#"{"kind":"chime","cut":"none"}"#, View::Part(2)),
+        "wsp-cut" => j("windSpinner", "cut", r#"{"kind":"chime"}"#, View::Part(2)),
         "wsp-form" => j("windSpinner", "form", r#"{"kind":"bend","size":160,"n":3,"core":"same","ring":11,"link":6}"#, View::Part(0)),
         "wsp-core" => j("windSpinner", "core", r#"{"kind":"bend","size":160,"n":2,"ring":11,"link":6}"#, View::Part(0)),
         "mny-body" => j("moneyBox", "body", r#"{"theme":"none"}"#, View::Solid),

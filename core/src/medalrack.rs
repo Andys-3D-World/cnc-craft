@@ -1,10 +1,11 @@
 //! MEDAILLENHALTER: ein Brett mit Stangen auf Trägern (die unteren stehen weiter vor, so hängt keine Reihe vor der anderen) oder eine
-//! Platte aus einem Stück mit Schienen, die Abstandhalter von der Wand weghalten.
-use crate::flatkit::{area_of, circle, cut, rect, round_rect, soften, tidy, XY};
+//! Platte aus einem Stück mit Schienen, die Abstandhalter von der Wand weghalten. Mit Ablage: über dem Brett mit den Stangen liegt noch
+//! ein Bord für Pokale.
+use crate::flatkit::{area_of, circle, cut, filleted, rect, round_rect, soften, tidy, XY};
 use crate::kit::{mortises, plate, tabs, tenons, with_tenons, Piece, Place};
 use crate::polyclip::Multi;
 
-pub const KINDS: [&str; 2] = ["bars", "plate"];
+pub const KINDS: [&str; 3] = ["bars", "plate", "shelf"];
 /// obere Kante der Platte
 pub const TOPS: [&str; 3] = ["round", "arch", "ticket"];
 
@@ -21,6 +22,8 @@ pub struct Opts {
     /// Abstand der obersten Reihe von der Wand, jede weitere steht um `step` weiter vor
     pub reach: f64,
     pub step: f64,
+    /// Tiefe der Ablage für Pokale (shelf)
+    pub ledge: f64,
     /// Breite eines Bandes
     pub ribbon: f64,
     pub screw: f64,
@@ -43,7 +46,7 @@ pub struct Rack {
 }
 
 pub fn rack(o: &Opts) -> Result<Rack, String> {
-    if o.kind == "bars" { bars(o) } else { one_plate(o) }
+    if o.kind == "plate" { one_plate(o) } else { bars(o) }
 }
 /// alle 350 mm ein Träger
 fn posts(w: f64) -> usize {
@@ -112,6 +115,15 @@ fn bars(o: &Opts) -> Result<Rack, String> {
         plate(with_tenons(body, &q, tool)?, &slots)?
     };
     let mut holes: Vec<Multi> = xs.iter().flat_map(|x| mortises([*x, foot], true, &at, t, o.play, tool)).collect();
+    // --- Ablage: steckt über dem Schriftfeld im Brett und liegt auf zwei Stützen an den Enden; das Brett schaut oben noch heraus
+    let ledge = o.kind == "shelf";
+    let cons = (0.62 * o.head).min(0.9 * o.ledge).max(6.0 * t).min(o.head - 4.0);
+    let (up, out_to) = (tabs(cons - 1.5 * t, 60.0, t), tabs(0.8 * o.ledge - 1.5 * t, 70.0, t));
+    let along = tabs(w - 2.0 * (e + t), 160.0, t).iter().map(|q| [q[0] + e + t, q[1] + e + t]).collect::<Vec<XY>>();
+    if ledge {
+        holes.extend([xs[0], xs[k - 1]].iter().flat_map(|x| mortises([*x, h - cons], true, &up, t, o.play, tool)));
+        holes.extend(mortises([0.0, h + t / 2.0], false, &along, t, o.play, tool));
+    }
     let mut out = Rack { size: [w, t + y(n - 1) + t / 2.0 + m, h], ..Default::default() };
     if o.screw > 0.0 {
         // oben neben dem Schriftfeld, unten zwischen den Trägern
@@ -121,9 +133,13 @@ fn bars(o: &Opts) -> Result<Rack, String> {
         let mid = (k - 1).max(1);
         holes.extend((0..mid).map(|i| screw_hole(o, [(xs[i] + xs[i + 1]) / 2.0, foot + (top - foot) * 0.5])));
     }
-    let side = if o.screw > 0.0 { 2.0 * o.screw + 12.0 } else { 10.0 };
+    let mut side = if o.screw > 0.0 { 2.0 * o.screw + 12.0 } else { 10.0 };
+    if ledge {
+        side = side.max(e + t / 2.0 + 8.0);
+    }
     out.text = words(o, side, top + 8.0, h, 7.0);
-    let board = plate(outline(o, h)?, &holes)?;
+    let shape = if ledge { area_of(round_rect(0.0, 0.0, w, h + t + (2.5 * t).max(14.0), 8.0)) } else { outline(o, h)? };
+    let board = plate(shape, &holes)?;
     // die Stange steckt durch alle Träger und schaut außen 8 mm heraus
     let (x0, x1) = (xs[0] - t / 2.0 - 8.0, xs[k - 1] + t / 2.0 + 8.0);
     let strip = area_of(round_rect(0.0, 0.0, x1 - x0, o.bar, 3.0f64.min(o.bar / 3.0)));
@@ -135,6 +151,29 @@ fn bars(o: &Opts) -> Result<Rack, String> {
         Piece::new("medalArm", bracket, xs.iter().map(|x| Place { o: [x + t / 2.0, 0.0, foot], u: [0.0, -1.0, 0.0], v: [0.0, 0.0, 1.0] }).collect()),
         Piece::new("medalBar", strip, (0..n).map(|i| Place::front([x0, -y(i) + t / 2.0, z(i) - o.bar / 2.0])).collect()),
     ];
+    if ledge {
+        // Stütze: u von der Wand nach vorn, v nach oben; unten geschwungen
+        let l = 0.8 * o.ledge;
+        let lip = (2.0 * t).max(8.0);
+        let mut ring: Vec<XY> = vec![[0.0, 0.0], [lip, 0.0]];
+        ring.extend((0..=32).map(|i| std::f64::consts::FRAC_PI_2 * i as f64 / 32.0).map(|a| [lip + (l - lip) * (1.0 - a.cos()), (cons - lip) * a.sin()]));
+        ring.extend([[l, cons], [0.0, cons]]);
+        let mut q = tenons([0.0, cons], [0.0, 0.0], &up.iter().rev().map(|q| [cons - q[1], cons - q[0]]).collect::<Vec<_>>(), t);
+        q.extend(tenons([l, cons], [0.0, cons], &out_to.iter().rev().map(|q| [l - q[1], l - q[0]]).collect::<Vec<_>>(), t));
+        let arm = with_tenons(area_of(tidy(ring)), &q, tool)?;
+        let over = 10.0;
+        let mut cuts = vec![];
+        for x in [xs[0], xs[k - 1]] {
+            cuts.extend(mortises([x, -l], true, &out_to.iter().rev().map(|q| [l - q[1], l - q[0]]).collect::<Vec<_>>(), t, o.play, tool));
+        }
+        // vorn runde Ecken, hinten stößt es an das Brett
+        let bord = filleted(&[([-over, -o.ledge], 8.0), ([w + over, -o.ledge], 8.0), ([w + over, 0.0], 0.0), ([-over, 0.0], 0.0)]);
+        let back = tenons([w, 0.0], [0.0, 0.0], &along.iter().rev().map(|q| [w - q[1], w - q[0]]).collect::<Vec<_>>(), t);
+        let bord = with_tenons(area_of(bord), &back, tool)?;
+        out.pieces.push(Piece::new("medalLedge", plate(bord, &cuts)?, vec![Place::flat([0.0, 0.0, h])]));
+        out.pieces.push(Piece::new("medalHold", arm, [xs[0], xs[k - 1]].iter().map(|x| Place { o: [x + t / 2.0, 0.0, h - cons], u: [0.0, -1.0, 0.0], v: [0.0, 0.0, 1.0] }).collect()));
+        out.size = [w + 2.0 * over, out.size[1].max(o.ledge + t), h + t + (2.5 * t).max(14.0)];
+    }
     Ok(out)
 }
 
@@ -186,7 +225,7 @@ fn one_plate(o: &Opts) -> Result<Rack, String> {
 
 #[cfg(test)]
 pub(crate) fn defaults(kind: &str) -> Opts {
-    let o = Opts { kind: kind.into(), top: "round".into(), w: 400.0, head: 90.0, rows: 2, pitch: 50.0, bar: 14.0, reach: 26.0, step: 22.0, ribbon: 25.0, screw: 4.0, t: 6.0, play: 0.15, tool: 0.0 };
+    let o = Opts { kind: kind.into(), top: "round".into(), w: 400.0, head: 90.0, rows: 2, pitch: 50.0, bar: 14.0, reach: 26.0, step: 22.0, ledge: 90.0, ribbon: 25.0, screw: 4.0, t: 6.0, play: 0.15, tool: 0.0 };
     if kind == "plate" { Opts { pitch: 34.0, bar: 10.0, reach: 12.0, t: 4.0, ..o } } else { o }
 }
 

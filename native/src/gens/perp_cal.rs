@@ -1,20 +1,24 @@
-//! DAUERKALENDER – Fenster zur Rechnung aus core/src/percal.rs: Würfel im Halter oder Tafel mit Schiebern
+//! DAUERKALENDER – Fenster zu den Rechnungen aus core/src/percal.rs (Würfel im Halter, Tafel mit Schiebern) und calwheel.rs
+//! (drehbare Scheiben, Tafel mit Steckern)
 use super::boxkit::hint;
 use super::build3d::{laid, view, Words};
 use super::platelist::bed_warnings;
 use super::{num, pick, take_enum, take_num, take_text, Ctx, Generator, Layout, Out};
+use crate::calwheel::{discs, pegs, Discs, Pegs};
 use crate::jsmath::to_fixed;
 use crate::percal::{cubes, slider, Built, Cubes, Slider};
 use eframe::egui;
 use serde_json::{json, Value};
 
-const KINDS: [&str; 2] = ["cubes", "slider"];
+const KINDS: [&str; 4] = ["cubes", "slider", "discs", "pegs"];
 const NAMES: [&str; 2] = ["long", "short"];
 
 pub struct PerpCal {
     kind: String,
     cube: Cubes,
     slide: Slider,
+    disc: Discs,
+    peg: Pegs,
     t: f64,
     /// Monate ausgeschrieben oder abgekürzt; eigene Namen mit Komma
     names: String,
@@ -28,6 +32,8 @@ impl Default for PerpCal {
             kind: "cubes".into(),
             cube: Cubes { size: 60.0, t: 3.0, play: 0.1, tool: 0.0 },
             slide: Slider { w: 320.0, slot: 8.0, t: 3.0, play: 0.4, radius: 8.0, hole: 4.0, tool: 0.0 },
+            disc: Discs { size: 180.0, bolt: 4.0, t: 3.0, tool: 0.0 },
+            peg: Pegs { w: 260.0, radius: 8.0, hole: 4.0, t: 3.0, play: 0.2, tool: 0.0 },
             t: 3.0,
             names: "long".into(),
             months: String::new(),
@@ -44,19 +50,20 @@ fn list_of(own: &str, usual: &str, n: usize) -> Vec<String> {
 }
 impl PerpCal {
     fn months(&self, c: &Ctx) -> Vec<String> {
-        // die Tafel hat nur Platz für kurze Namen, eigene bleiben, wie sie sind
-        let short = self.names == "short" || self.kind == "slider";
+        // Tafeln und Scheiben haben nur Platz für kurze Namen, eigene bleiben, wie sie sind
+        let short = self.names == "short" || self.kind != "cubes";
         list_of(&self.months, &c.tx.t(if short { "pcal.short" } else { "pcal.long" }), 12)
     }
     fn made(&self, tool: f64, c: &Ctx, warn: &mut Vec<String>) -> Option<Built> {
         let w = std::cell::RefCell::new(vec![]);
         let g = |s: &str| self.words.area(c.tx, s, &mut w.borrow_mut());
         let line = self.words.text.trim();
-        let b = if self.kind == "slider" {
-            let days = list_of(&self.days, &c.tx.t("pcal.weekdays"), 7);
-            slider(&Slider { t: self.t, tool, ..self.slide.clone() }, &g, &self.months(c), &days, line)
-        } else {
-            cubes(&Cubes { t: self.t, tool, ..self.cube.clone() }, &g, &self.months(c), line)
+        let (t, days) = (self.t, list_of(&self.days, &c.tx.t("pcal.weekdays"), 7));
+        let b = match self.kind.as_str() {
+            "slider" => slider(&Slider { t, tool, ..self.slide.clone() }, &g, &self.months(c), &days, line),
+            "discs" => discs(&Discs { t, tool, ..self.disc.clone() }, &g, &self.months(c), &days, line),
+            "pegs" => pegs(&Pegs { t, tool, ..self.peg.clone() }, &g, &self.months(c), &days, line),
+            _ => cubes(&Cubes { t, tool, ..self.cube.clone() }, &g, &self.months(c), line),
         };
         warn.append(&mut w.borrow_mut());
         b.ok()
@@ -96,6 +103,12 @@ impl Generator for PerpCal {
         take_num(&s, "air", &mut self.slide.play, 0.1, 2.0);
         take_num(&s, "radius", &mut self.slide.radius, 0.0, 60.0);
         take_num(&s, "hole", &mut self.slide.hole, 0.0, 10.0);
+        take_num(&s, "disc", &mut self.disc.size, 100.0, 600.0);
+        take_num(&s, "bolt", &mut self.disc.bolt, 2.0, 12.0);
+        take_num(&s, "pw", &mut self.peg.w, 140.0, 1000.0);
+        take_num(&s, "ppl", &mut self.peg.play, 0.0, 1.0);
+        take_num(&s, "pr", &mut self.peg.radius, 0.0, 60.0);
+        take_num(&s, "ph", &mut self.peg.hole, 0.0, 10.0);
         take_num(&s, "t", &mut self.t, 2.0, 12.0);
         take_enum(&s, "names", &mut self.names, &NAMES);
         take_text(&s, "months", &mut self.months, 160);
@@ -104,23 +117,35 @@ impl Generator for PerpCal {
     }
     fn save(&self) -> String {
         let mut s = json!({ "kind": self.kind, "size": self.cube.size, "play": self.cube.play, "w": self.slide.w, "slot": self.slide.slot, "air": self.slide.play,
-            "radius": self.slide.radius, "hole": self.slide.hole, "t": self.t, "names": self.names, "months": self.months, "days": self.days });
+            "radius": self.slide.radius, "hole": self.slide.hole, "disc": self.disc.size, "bolt": self.disc.bolt, "pw": self.peg.w, "ppl": self.peg.play, "pr": self.peg.radius, "ph": self.peg.hole, "t": self.t, "names": self.names, "months": self.months, "days": self.days });
         self.words.save(&mut s);
         s.to_string()
     }
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
         let tx = c.tx;
-        super::form::card(ui, tx, "layout");
+        super::form::card(ui, tx, "template");
         pick(ui, tx, "pcal-kind", tx.t("pcal.kind"), &mut self.kind, &KINDS, "pcal.kind.");
         let cube = self.kind == "cubes";
         super::form::card(ui, tx, "size");
-        if cube {
-            num(ui, tx.t("pcal.size"), &mut self.cube.size, 30.0, 200.0, 1.0, "mm");
-        } else {
-            num(ui, tx.t("part.width"), &mut self.slide.w, 200.0, 1000.0, 1.0, "mm");
-            num(ui, tx.t("pcal.slot"), &mut self.slide.slot, 5.0, 20.0, 0.5, "mm");
-            num(ui, tx.t("part.radius"), &mut self.slide.radius, 0.0, 60.0, 1.0, "mm");
-            num(ui, tx.t("pcal.hole"), &mut self.slide.hole, 0.0, 10.0, 0.5, "mm");
+        match self.kind.as_str() {
+            "cubes" => {
+                num(ui, tx.t("pcal.size"), &mut self.cube.size, 30.0, 200.0, 1.0, "mm");
+            }
+            "slider" => {
+                num(ui, tx.t("part.width"), &mut self.slide.w, 200.0, 1000.0, 1.0, "mm");
+                num(ui, tx.t("pcal.slot"), &mut self.slide.slot, 5.0, 20.0, 0.5, "mm");
+                num(ui, tx.t("part.radius"), &mut self.slide.radius, 0.0, 60.0, 1.0, "mm");
+                num(ui, tx.t("pcal.hole"), &mut self.slide.hole, 0.0, 10.0, 0.5, "mm");
+            }
+            "discs" => {
+                num(ui, tx.t("pcal.disc"), &mut self.disc.size, 100.0, 600.0, 5.0, "mm");
+                num(ui, tx.t("pcal.bolt"), &mut self.disc.bolt, 2.0, 12.0, 0.1, "mm");
+            }
+            _ => {
+                num(ui, tx.t("part.width"), &mut self.peg.w, 140.0, 1000.0, 1.0, "mm");
+                num(ui, tx.t("part.radius"), &mut self.peg.radius, 0.0, 60.0, 1.0, "mm");
+                num(ui, tx.t("pcal.hole"), &mut self.peg.hole, 0.0, 10.0, 0.5, "mm");
+            }
         }
         super::form::card(ui, tx, "text");
         self.words.fields(ui, tx, "pcal", tx.t("pcal.line"));
@@ -137,7 +162,10 @@ impl Generator for PerpCal {
         if cube {
             num(ui, tx.t("pcal.play"), &mut self.cube.play, 0.0, 0.6, 0.05, "mm");
             hint(ui, tx.t("gen.fitHint"));
-        } else {
+        } else if self.kind == "pegs" {
+            num(ui, tx.t("ds.play"), &mut self.peg.play, 0.0, 1.0, 0.05, "mm");
+            hint(ui, tx.t("gen.fitHint"));
+        } else if self.kind == "slider" {
             num(ui, tx.t("pcal.air"), &mut self.slide.play, 0.1, 2.0, 0.1, "mm");
             hint(ui, tx.t("pcal.airHint"));
         }
@@ -149,7 +177,7 @@ impl Generator for PerpCal {
         "gen.3d.hint"
     }
     fn cam3d(&self) -> super::box3d::Cam {
-        let (yaw, elev) = if self.kind == "slider" { (0.18, 0.15) } else { (0.45, 0.32) };
+        let (yaw, elev) = match self.kind.as_str() { "slider" | "pegs" => (0.18, 0.15), "discs" => (0.25, 0.2), _ => (0.45, 0.32) };
         super::box3d::Cam { yaw, elev, ..Default::default() }
     }
     fn panels3d(&self, c: &Ctx) -> Option<(Value, f64)> {
@@ -159,29 +187,33 @@ impl Generator for PerpCal {
         let (tx, mut warn) = (c.tx, vec![]);
         let tool = if c.mode == "mill" { c.tool_d.unwrap_or(0.0) } else { 0.0 };
         let Some(b) = self.made(tool, c, &mut warn) else {
-            return Out { warn: vec![tx.t("osg.warnCalc")], ..Out::default() };
+            return Out { warn: vec![tx.t(if self.kind == "discs" || self.kind == "pegs" { "pcal.warnSmall" } else { "osg.warnCalc" })], ..Out::default() };
         };
-        let (f, slide) = (|v: f64| to_fixed(v, 1), self.kind == "slider");
+        let (f, slide, cube) = (|v: f64| to_fixed(v, 1), self.kind == "slider", self.kind == "cubes");
         for (own, n) in [(&self.months, 12), (&self.days, 7)] {
             let k = list_of(own, "", n).len();
-            if !own.trim().is_empty() && k != n && (slide || n == 12) {
+            if !own.trim().is_empty() && k != n && (!cube || n == 12) {
                 warn.push(tx.tv("pcal.warnNames", &[("n", n.to_string())]));
             }
         }
         // Leiste: innen sollte Luft bleiben, sonst lassen sich die Finger nicht verleimen
-        if !slide && b.pitch < 4.0 * self.t {
+        if cube && b.pitch < 4.0 * self.t {
             warn.push(tx.tv("pcal.warnBar", &[("s", f(12.0 * self.t))]));
         }
         if slide && b.pitch < 7.0 {
             warn.push(tx.tv("pcal.warnDay", &[("w", f(b.pitch))]));
         }
-        if !slide && tool > self.t + 1e-6 {
-            warn.push(tx.tv("sw.warn.tool", &[("s", f(self.t))]));
+        let wide = self.t + if self.kind == "pegs" { self.peg.play } else { 0.0 };
+        if !slide && tool > wide + 1e-6 {
+            warn.push(tx.tv("sw.warn.tool", &[("s", f(wide))]));
         }
         let l = laid(tx, &b.pieces, c.bed);
         warn.extend(bed_warnings(tx, &l));
         let mut info = vec![tx.tv("pcal.info", &[("n", l.parts.len().to_string()), ("w", f(b.size[0])), ("h", f(b.size[1])), ("d", f(b.size[2]))])];
-        info.push(tx.t(if slide { "pcal.buildSlider" } else { "pcal.buildCubes" }));
+        if self.kind == "discs" {
+            info.push(tx.tv("pcal.screw", &[("d", crate::jsmath::js_num(self.disc.bolt)), ("l", to_fixed((5.0 * self.t + 8.0).ceil(), 0))]));
+        }
+        info.push(tx.t(match self.kind.as_str() { "slider" => "pcal.buildSlider", "discs" => "pcal.buildDiscs", "pegs" => "pcal.buildPegs", _ => "pcal.buildCubes" }));
         Out { layout: Layout::Keep, info, warn, done: tx.tv("pcal.done", &[("n", l.parts.len().to_string())]), parts: l.parts }
     }
 }
@@ -192,7 +224,7 @@ mod tests {
     use crate::texts::Texts;
 
     #[test]
-    fn both_calendars_fit_in_every_language() {
+    fn every_calendar_fits_in_every_language() {
         for lang in ["de", "en", "es", "fr", "it", "nl", "pl"] {
             let tx = Texts::new(lang);
             let c = Ctx { tx: &tx, bed: [900.0, 600.0], mode: "laser", tool_d: None };
@@ -204,7 +236,10 @@ mod tests {
                 super::super::build3d::check_kit(&format!("{lang} {kind}"), &b.pieces, 3.0);
                 let o = g.build(&c);
                 assert!(o.warn.is_empty(), "{lang} {kind}: {:?}", o.warn);
-                assert_eq!(o.parts.len(), if kind == "cubes" { 35 } else { 12 });
+                assert_eq!(o.parts.len(), match kind { "cubes" => 35, "slider" => 12, "discs" => 9, _ => 4 });
+                let mut h = PerpCal::default();
+                h.load(&g.save());
+                assert_eq!(h.save(), g.save());
             }
         }
     }
@@ -217,6 +252,8 @@ mod tests {
         assert_eq!(g.months(&c)[11], "12");
         let w = g.build(&c).warn;
         assert!(w.contains(&tx.tv("pcal.warnNames", &[("n", "7".into())])) && w.len() == 2, "{w:?}");
+        g.load(r#"{"kind":"pegs","pw":140,"t":8}"#);
+        assert_eq!(g.build(&c).warn, vec![tx.t("pcal.warnSmall")]);
         g.load(r#"{"size":30}"#);
         assert_eq!(g.build(&c).warn, vec![tx.tv("pcal.warnBar", &[("s", "36.0".into())])]);
         assert_eq!(g.months(&c)[2], "März");

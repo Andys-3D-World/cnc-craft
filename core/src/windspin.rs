@@ -6,6 +6,7 @@ use crate::motifs::{bounds, finer, gap, put, widest};
 use crate::polyclip::Multi;
 use crate::polyoffset::{offset_polygon, polygon_area};
 
+#[cfg(test)]
 pub const KINDS: [&str; 2] = ["thread", "bend"];
 
 #[derive(Clone, Debug, PartialEq)]

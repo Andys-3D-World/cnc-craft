@@ -733,6 +733,15 @@ pub fn take_num_clamped(s: &Value, k: &str, v: &mut f64, min: f64, max: f64, pos
         *v = x.clamp(min, max);
     }
 }
+/// Wünsche von außen (KI-Zugang, Bilder): eine andere Vorlage bringt ihre eigenen Maße mit, wie beim Anklicken im Fenster
+pub fn take_kind(g: &mut dyn Generator, want: &serde_json::Map<String, Value>) -> bool {
+    let now: Value = serde_json::from_str(&g.save()).unwrap_or_default();
+    let new: serde_json::Map<String, Value> = ["kind", "build", "type"].iter().filter_map(|k| want.get_key_value(*k)).filter(|(k, w)| w.is_string() && now[k.as_str()].is_string() && now[k.as_str()] != **w).map(|(k, w)| (k.clone(), w.clone())).collect();
+    if !new.is_empty() {
+        g.load(&Value::Object(new.clone()).to_string());
+    }
+    !new.is_empty()
+}
 pub fn take_enum(s: &Value, k: &str, v: &mut String, list: &[&str]) {
     seen(k, || json!({ "options": list }));
     if let Some(x) = s.get(k).and_then(|x| x.as_str()).filter(|x| list.contains(x)) {
@@ -1169,6 +1178,7 @@ impl GenWin {
     pub fn look(&mut self, s: &Value) {
         let Some(i) = self.open else { return };
         if let Some(set) = s["set"].as_object() {
+            take_kind(self.gens[i].as_mut(), set);
             let mut v: Value = serde_json::from_str(&self.save_of(i)).unwrap_or_default();
             for (k, x) in set {
                 v[k] = x.clone();

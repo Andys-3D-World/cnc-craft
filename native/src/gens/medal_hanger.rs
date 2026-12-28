@@ -26,7 +26,7 @@ pub struct MedalHanger {
 impl Default for MedalHanger {
     fn default() -> Self {
         MedalHanger {
-            o: Opts { kind: "bars".into(), top: "round".into(), w: 300.0, head: 80.0, rows: 2, pitch: 45.0, bar: 12.0, reach: 26.0, step: 22.0, ribbon: 25.0, screw: 4.0, t: 5.0, play: 0.15, tool: 0.0 },
+            o: Opts { kind: "bars".into(), top: "round".into(), w: 300.0, head: 80.0, rows: 2, pitch: 45.0, bar: 12.0, reach: 26.0, step: 22.0, ledge: 90.0, ribbon: 25.0, screw: 4.0, t: 5.0, play: 0.15, tool: 0.0 },
             off: 12.0,
             sport: "run".into(),
             open: false,
@@ -127,14 +127,14 @@ impl Generator for MedalHanger {
         take_enum(&s, "kind", &mut o.kind, &KINDS);
         take_enum(&s, "top", &mut o.top, &TOPS);
         take_count(&s, "rows", &mut o.rows, 1, 8);
-        for (k, v, lo, hi) in [("w", &mut o.w, 150.0, 1500.0), ("head", &mut o.head, 30.0, 400.0), ("pitch", &mut o.pitch, 20.0, 200.0), ("bar", &mut o.bar, 6.0, 50.0), ("reach", &mut o.reach, 15.0, 120.0), ("step", &mut o.step, 0.0, 80.0), ("ribbon", &mut o.ribbon, 10.0, 80.0), ("screw", &mut o.screw, 0.0, 10.0), ("t", &mut o.t, 1.0, 20.0), ("play", &mut o.play, 0.0, 1.0)] {
+        for (k, v, lo, hi) in [("w", &mut o.w, 150.0, 1500.0), ("head", &mut o.head, 30.0, 400.0), ("pitch", &mut o.pitch, 20.0, 200.0), ("bar", &mut o.bar, 6.0, 50.0), ("reach", &mut o.reach, 15.0, 120.0), ("step", &mut o.step, 0.0, 80.0), ("ledge", &mut o.ledge, 50.0, 250.0), ("ribbon", &mut o.ribbon, 10.0, 80.0), ("screw", &mut o.screw, 0.0, 10.0), ("t", &mut o.t, 1.0, 20.0), ("play", &mut o.play, 0.0, 1.0)] {
             take_num(&s, k, v, lo, hi);
         }
         self.words.load(&s);
     }
     fn save(&self) -> String {
         let o = &self.o;
-        let mut s = json!({ "kind": o.kind, "top": o.top, "sport": self.sport, "open": self.open, "link": self.link, "off": self.off, "rows": o.rows, "w": o.w, "head": o.head, "pitch": o.pitch, "bar": o.bar, "reach": o.reach, "step": o.step, "ribbon": o.ribbon, "screw": o.screw, "t": o.t, "play": o.play });
+        let mut s = json!({ "kind": o.kind, "top": o.top, "sport": self.sport, "open": self.open, "link": self.link, "off": self.off, "rows": o.rows, "w": o.w, "head": o.head, "pitch": o.pitch, "bar": o.bar, "reach": o.reach, "step": o.step, "ledge": o.ledge, "ribbon": o.ribbon, "screw": o.screw, "t": o.t, "play": o.play });
         self.words.save(&mut s);
         s.to_string()
     }
@@ -142,10 +142,12 @@ impl Generator for MedalHanger {
         let tx = c.tx;
         super::form::card(ui, tx, "template");
         pick(ui, tx, "mdl-kind", tx.t("crk.kind"), &mut self.o.kind, &KINDS, "mdl.kind.");
-        let bars = self.o.kind == "bars";
+        let (bars, ledge) = (self.o.kind != "plate", self.o.kind == "shelf");
         let o = &mut self.o;
-        hint(ui, tx.t(if bars { "mdl.barsHint" } else { "mdl.plateHint" }));
-        pick(ui, tx, "mdl-top", tx.t("mdl.top"), &mut o.top, &TOPS, "mdl.top.");
+        hint(ui, tx.t(if ledge { "mdl.shelfHint" } else if bars { "mdl.barsHint" } else { "mdl.plateHint" }));
+        if !ledge {
+            pick(ui, tx, "mdl-top", tx.t("mdl.top"), &mut o.top, &TOPS, "mdl.top.");
+        }
         super::form::card(ui, tx, "text");
         self.words.fields(ui, tx, "mdl", tx.t("ds.text"));
         let signs: Vec<&str> = SPORTS.iter().copied().chain(["none"]).collect();
@@ -161,6 +163,9 @@ impl Generator for MedalHanger {
         num(ui, tx.t("mdl.pitch"), &mut o.pitch, 20.0, 200.0, 1.0, "mm");
         num(ui, tx.t("mdl.bar"), &mut o.bar, 6.0, 50.0, 1.0, "mm");
         num(ui, tx.t("mdl.ribbon"), &mut o.ribbon, 10.0, 80.0, 1.0, "mm");
+        if ledge {
+            num(ui, tx.t("mdl.ledge"), &mut o.ledge, 50.0, 250.0, 5.0, "mm");
+        }
         super::form::card(ui, tx, "mount");
         if bars {
             num(ui, tx.t("mdl.reach"), &mut o.reach, 15.0, 120.0, 1.0, "mm");
@@ -186,7 +191,7 @@ impl Generator for MedalHanger {
     fn build(&self, c: &Ctx) -> Out {
         let (tx, mut warn) = (c.tx, vec![]);
         let tool = if c.mode == "mill" { c.tool_d.unwrap_or(0.0) } else { 0.0 };
-        let (o, f, bars) = (&self.o, |v: f64| to_fixed(v, 0), self.o.kind == "bars");
+        let (o, f, bars) = (&self.o, |v: f64| to_fixed(v, 0), self.o.kind != "plate");
         let gap = o.pitch - o.bar;
         if gap < 6.0 {
             return Out { warn: vec![tx.tv("mdl.warnGap", &[("v", f(gap.max(0.0)))])], ..Out::default() };
@@ -216,7 +221,7 @@ impl Generator for MedalHanger {
         let mut info = vec![
             tx.tv("sto.info", &[("n", n.clone()), ("w", f(m.size[0])), ("d", f(m.size[1])), ("h", f(m.size[2]))]),
             tx.tv("mdl.info", &[("k", (m.each * o.rows).to_string()), ("e", m.each.to_string())]),
-            tx.t(if bars { "mdl.build.bars" } else { "mdl.build.plate" }),
+            tx.t(&format!("mdl.build.{}", o.kind)),
         ];
         if m.spacers > 0 {
             info.push(tx.tv("mdl.spacers", &[("k", m.spacers.to_string())]));

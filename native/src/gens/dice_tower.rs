@@ -1,22 +1,31 @@
-//! WÜRFELTURM – Fenster zur Rechnung aus core/src/dicetower.rs
+//! WÜRFELTURM, WÜRFELTELLER und WÜRFELKÄSTCHEN – Fenster zu den Rechnungen aus core/src/dicetower.rs und diceplay.rs
 use super::boxkit::hint;
 use super::build3d::{laid, tiles, view, Words};
 use super::platelist::{bed_warnings, count, take_count};
 use super::wall_clock::WREATH;
 use super::{check, num, pick, take_bool, take_enum, take_num, Ctx, Generator, Layout, Out};
 use crate::dicetower::{least_deep, least_wide, tower, Opts, Tower, TOPS};
+use crate::diceplay::{self, tray, tray_preset, vault, vault_preset, Made, Tray, Vault, VAULTS};
 use crate::jsmath::to_fixed;
 use eframe::egui;
 use serde_json::{json, Value};
 
+const KINDS: [&str; 3] = ["tower", "tray", "vault"];
+
 pub struct DiceTower {
+    kind: String,
     pub o: Opts,
+    plate: Tray,
+    chest: Vault,
     theme: String,
     words: Words,
 }
 impl Default for DiceTower {
     fn default() -> Self {
         DiceTower {
+            kind: "tower".into(),
+            plate: tray_preset(),
+            chest: vault_preset(),
             o: Opts { top: "castle".into(), dice: 16.0, w: 70.0, deep: 62.0, n: 3, slope: 40.0, tray: 90.0, rim: 20.0, bricks: true, t: 4.0, play: 0.15, tool: 0.0 },
             theme: "night".into(),
             words: Words { bold: true, ..Words::new("") },
@@ -24,6 +33,41 @@ impl Default for DiceTower {
     }
 }
 impl DiceTower {
+    /// Teller oder Kästchen
+    fn flat(&self, c: &Ctx, tool: f64, warn: &mut Vec<String>) -> Result<Made, String> {
+        let mut m = if self.kind == "tray" { tray(&Tray { tool, ..self.plate.clone() })? } else { vault(&Vault { tool, ..self.chest.clone() })? };
+        if let Some((i, b)) = m.text {
+            let (marks, lines) = self.words.banner(c.tx, b, &tiles(&self.theme), warn);
+            m.pieces[i].marks = marks;
+            m.pieces[i].lines.extend(lines);
+        }
+        let plain = Words { bold: true, ..Words::new("") };
+        for (i, b, w) in &m.names {
+            let q = plain.small(c.tx, w, *b, b[3] - b[1], warn);
+            m.pieces[*i].marks.extend(q);
+        }
+        Ok(m)
+    }
+    fn build_flat(&self, c: &Ctx, tool: f64) -> Out {
+        let (tx, mut warn, f, dish) = (c.tx, vec![], |v: f64| to_fixed(v, 0), self.kind == "tray");
+        let m = match self.flat(c, tool, &mut warn) {
+            Ok(m) => m,
+            Err(e) => return Out { warn: vec![tx.t(if e == "magnet" { "dct.warnMagnet" } else { "dct.warnSmall" })], ..Out::default() },
+        };
+        if dish && self.plate.high < 0.8 * self.plate.dice {
+            warn.push(tx.tv("dct.warnRim", &[("v", f((0.8 * self.plate.dice).ceil()))]));
+        }
+        let l = laid(tx, &m.pieces, c.bed);
+        warn.extend(bed_warnings(tx, &l));
+        let n = l.parts.len().to_string();
+        let info = vec![
+            tx.tv("sto.info", &[("n", n.clone()), ("w", f(m.size[0])), ("d", f(m.size[1])), ("h", f(m.size[2]))]),
+            if dish { tx.tv("dct.layers", &[("n", m.layers.to_string()), ("w", f(m.free[0])), ("d", f(m.free[1]))]) } else { tx.t("dct.set") },
+            tx.t(&format!("dct.build.{}", self.kind)),
+            tx.t(if dish { "dct.feltTray" } else if self.chest.magnet > 0.0 { "dct.magnets" } else { "dct.noMagnets" }),
+        ];
+        Out { layout: Layout::Keep, info, warn, done: tx.tv("sto.done", &[("n", n)]), parts: l.parts }
+    }
     fn made(&self, c: &Ctx, tool: f64, warn: &mut Vec<String>) -> Option<Tower> {
         let mut r = tower(&Opts { tool, ..self.o.clone() }).ok()?;
         if let Some((i, b)) = r.text {
@@ -66,6 +110,14 @@ impl Generator for DiceTower {
     fn load(&mut self, saved: &str) {
         let Ok(s) = serde_json::from_str::<Value>(saved) else { return };
         *self = Self::default();
+        take_enum(&s, "kind", &mut self.kind, &KINDS);
+        take_enum(&s, "shape", &mut self.plate.shape, &diceplay::SHAPES);
+        take_enum(&s, "case", &mut self.chest.shape, &VAULTS);
+        take_bool(&s, "shelf", &mut self.plate.shelf);
+        for (k, v, lo, hi) in [("size", &mut self.plate.size, 80.0, 800.0), ("wall", &mut self.plate.wall, 5.0, 60.0), ("high", &mut self.plate.high, 6.0, 100.0), ("big", &mut self.plate.dice, 8.0, 40.0), ("pt", &mut self.plate.t, 2.0, 20.0),
+            ("d20", &mut self.chest.dice, 10.0, 50.0), ("magnet", &mut self.chest.magnet, 0.0, 15.0), ("vt", &mut self.chest.t, 2.0, 20.0)] {
+            take_num(&s, k, v, lo, hi);
+        }
         take_enum(&s, "theme", &mut self.theme, &WREATH);
         let o = &mut self.o;
         take_enum(&s, "top", &mut o.top, &TOPS);
@@ -78,12 +130,45 @@ impl Generator for DiceTower {
     }
     fn save(&self) -> String {
         let o = &self.o;
-        let mut s = json!({ "top": o.top, "theme": self.theme, "dice": o.dice, "w": o.w, "deep": o.deep, "n": o.n, "slope": o.slope, "tray": o.tray, "rim": o.rim, "bricks": o.bricks, "t": o.t, "play": o.play });
+        let (p, v) = (&self.plate, &self.chest);
+        let mut s = json!({ "kind": self.kind, "shape": p.shape, "size": p.size, "wall": p.wall, "high": p.high, "big": p.dice, "shelf": p.shelf, "pt": p.t, "case": v.shape, "d20": v.dice, "magnet": v.magnet, "vt": v.t, "top": o.top, "theme": self.theme, "dice": o.dice, "w": o.w, "deep": o.deep, "n": o.n, "slope": o.slope, "tray": o.tray, "rim": o.rim, "bricks": o.bricks, "t": o.t, "play": o.play });
         self.words.save(&mut s);
         s.to_string()
     }
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
         let tx = c.tx;
+        super::form::card(ui, tx, "template");
+        pick(ui, tx, "dct-kind", tx.t("crk.kind"), &mut self.kind, &KINDS, "dct.kind.");
+        if self.kind != "tower" {
+            let dish = self.kind == "tray";
+            super::form::card(ui, tx, "shape");
+            if dish {
+                pick(ui, tx, "dct-shape", tx.t("cst.shape"), &mut self.plate.shape, &diceplay::SHAPES, "dct.shape.");
+            } else {
+                pick(ui, tx, "dct-case", tx.t("cst.shape"), &mut self.chest.shape, &VAULTS, "dct.shape.");
+            }
+            super::form::card(ui, tx, "size");
+            if dish {
+                let p = &mut self.plate;
+                num(ui, tx.t("tlt.size"), &mut p.size, 80.0, 800.0, 5.0, "mm");
+                num(ui, tx.t("dct.dice"), &mut p.dice, 8.0, 40.0, 0.5, "mm");
+                num(ui, tx.t("dct.wall"), &mut p.wall, 5.0, 60.0, 1.0, "mm");
+                num(ui, tx.t("dct.rim"), &mut p.high, 6.0, 100.0, 1.0, "mm");
+                check(ui, tx.t("dct.shelf"), &mut p.shelf);
+            } else {
+                num(ui, tx.t("dct.d20"), &mut self.chest.dice, 10.0, 50.0, 0.5, "mm");
+                hint(ui, tx.t("dct.d20Hint"));
+                num(ui, tx.t("dct.magnet"), &mut self.chest.magnet, 0.0, 15.0, 0.1, "mm");
+            }
+            super::form::card(ui, tx, "deco");
+            pick(ui, tx, "dct-theme", tx.t("cst.theme"), &mut self.theme, &WREATH, "box.pat.");
+            super::form::card(ui, tx, "text");
+            self.words.fields(ui, tx, "dct", tx.t("ds.text"));
+            super::form::card(ui, tx, "fit");
+            num(ui, tx.t("box.t"), if dish { &mut self.plate.t } else { &mut self.chest.t }, 2.0, 20.0, 0.1, "mm");
+            hint(ui, tx.t("dct.small"));
+            return;
+        }
         let o = &mut self.o;
         super::form::card(ui, tx, "shape");
         pick(ui, tx, "dct-top", tx.t("grw.top"), &mut o.top, &TOPS, "dct.top.");
@@ -111,14 +196,28 @@ impl Generator for DiceTower {
         hint(ui, tx.t("dct.small"));
     }
     fn cam3d(&self) -> super::box3d::Cam {
-        super::box3d::Cam { yaw: 0.6, elev: 0.4, ..Default::default() }
+        super::box3d::Cam { yaw: 0.6, elev: if self.kind == "tower" { 0.4 } else { 0.8 }, ..Default::default() }
     }
     fn panels3d(&self, c: &Ctx) -> Option<(Value, f64)> {
+        if self.kind != "tower" {
+            let (mut m, t) = (self.flat(c, 0.0, &mut vec![]).unwrap_or_default(), if self.kind == "tray" { self.plate.t } else { self.chest.t });
+            if self.kind == "vault" {
+                // Deckel daneben, damit man die Mulden sieht
+                let (w, h) = (m.size[0] + 25.0, m.layers as f64 * t);
+                for q in m.pieces.iter_mut().filter(|p| p.name.starts_with("vltLid")) {
+                    q.at.iter_mut().for_each(|a| *a = a.plus([w, 0.0, -h - t]));
+                }
+            }
+            return Some((view(&m.pieces), t));
+        }
         Some((view(&self.made(c, 0.0, &mut vec![]).unwrap_or_default().pieces), self.o.t))
     }
     fn build(&self, c: &Ctx) -> Out {
         let (tx, mut warn) = (c.tx, vec![]);
         let tool = if c.mode == "mill" { c.tool_d.unwrap_or(0.0) } else { 0.0 };
+        if self.kind != "tower" {
+            return self.build_flat(c, tool);
+        }
         let (o, f) = (&self.o, |v: f64| to_fixed(v, 0));
         let need = [least_wide(o), least_deep(o)];
         if o.w < need[0] - 1e-6 || o.deep < need[1] - 1e-6 {
@@ -175,6 +274,35 @@ mod tests {
                 });
             }
         });
+    }
+    #[test]
+    fn every_tray_and_vault_can_be_cut() {
+        let tx = Texts::new("de");
+        for (kind, key, list) in [("tray", "shape", &diceplay::SHAPES[..]), ("vault", "case", &VAULTS[..])] {
+            for (i, shape) in list.iter().enumerate() {
+                let set = format!(r#"{{"kind":"{kind}","{key}":"{shape}","text":"{}","magnet":{}}}"#, if i % 2 == 0 { "Emma" } else { "" }, if i % 3 == 2 { 0 } else { 6 });
+                let (mode, tool) = if i % 2 == 0 { ("laser", None) } else { ("mill", Some(3.0)) };
+                let c = Ctx { tx: &tx, bed: [900.0, 900.0], mode, tool_d: tool };
+                let mut g = DiceTower::default();
+                g.load(&set);
+                let m = g.flat(&c, tool.unwrap_or(0.0), &mut vec![]).unwrap();
+                super::super::build3d::check_kit(&set, &m.pieces, 6.0);
+                let o = g.build(&c);
+                assert!(o.warn.is_empty(), "{set}: {:?}", o.warn);
+                assert!(kind == "tray" || m.pieces[0].marks.len() >= 11, "{set}: {}", m.pieces[0].marks.len());
+                assert_eq!(g.panels3d(&c).unwrap().0.as_array().unwrap().len(), o.parts.len(), "{set}");
+                let mut h = DiceTower::default();
+                h.load(&g.save());
+                assert_eq!(h.save(), g.save());
+            }
+        }
+        let c = Ctx { tx: &tx, bed: [900.0, 900.0], mode: "laser", tool_d: None };
+        for (set, key) in [(r#"{"kind":"tray","size":80}"#, "dct.warnSmall"), (r#"{"kind":"vault","magnet":15}"#, "dct.warnMagnet"), (r#"{"kind":"tray","high":6}"#, "dct.warnRim")] {
+            let mut g = DiceTower::default();
+            g.load(set);
+            let start: String = tx.t(key).chars().take_while(|c| *c != '{').collect();
+            assert!(g.build(&c).warn.iter().any(|w| w.starts_with(&start)), "{set}: {:?}", g.build(&c).warn);
+        }
     }
     #[test]
     fn every_limit_is_named() {
