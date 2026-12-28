@@ -582,10 +582,11 @@ static PICS: &[(&str, Pic)] = &[
     ),
     (
         "bitholder",
-        Pic::Gens(3, 0.95, &[
+        Pic::Gens(4, 0.95, &[
             c("bitHolder", "{}", Solid, "bth.kind.desk"),
             c("bitHolder", r#"{"kind":"stairs","fill":"collet"}"#, Solid, "bth.fill.collet"),
             c("bitHolder", r#"{"kind":"block","fill":"drill"}"#, Solid, "bth.kind.block"),
+            c("bitHolder", r#"{"kind":"wall"}"#, Solid, "bth.kind.wall"),
         ]),
     ),
     (
@@ -645,35 +646,38 @@ static PICS: &[(&str, Pic)] = &[
     ),
     (
         "napkinholder",
-        Pic::Gens(4, 0.95, &[
+        Pic::Gens(3, 0.95, &[
             c("napkinHolder", "{}", Solid, "npk.kind.stand"),
             c("napkinHolder", r#"{"look":"many","top":"house","theme":"christmas"}"#, Solid, "npk.look.many"),
             c("napkinHolder", r#"{"kind":"flat","theme":"clover"}"#, Solid, "npk.kind.flat"),
             c("napkinHolder", r#"{"kind":"caddy","text":"Familie"}"#, Solid, "npk.kind.caddy"),
+            c("napkinHolder", r#"{"kind":"ring","n":2,"text":"Emma, Ben"}"#, Solid, "npk.kind.ring"),
         ]),
     ),
     (
         "laptopstand",
-        Pic::Gens(3, 0.95, &[c("laptopStand", r#"{"text":"Emma"}"#, Solid, "lps.kind.frame"), c("laptopStand", r#"{"kind":"cross"}"#, Solid, "lps.kind.cross"), c("laptopStand", r#"{"kind":"riser"}"#, Solid, "lps.kind.riser")]),
+        Pic::Gens(4, 0.95, &[c("laptopStand", r#"{"text":"Emma"}"#, Solid, "lps.kind.frame"), c("laptopStand", r#"{"kind":"cross"}"#, Solid, "lps.kind.cross"), c("laptopStand", r#"{"kind":"riser"}"#, Solid, "lps.kind.riser"), c("laptopStand", r#"{"kind":"dock"}"#, Solid, "lps.kind.dock")]),
     ),
     (
         "eggstand",
-        Pic::Gens(3, 0.95, &[
+        Pic::Gens(4, 0.95, &[
             c("eggStand", r#"{"kind":"hen"}"#, Solid, "egg.kind.hen"),
             c("eggStand", r#"{"kind":"bench","nx":4,"ny":1}"#, Solid, "egg.kind.bench"),
             c("eggStand", r#"{"kind":"cup","nx":2}"#, Solid, "egg.kind.cup"),
+            c("eggStand", r#"{"kind":"shelf"}"#, Solid, "egg.kind.shelf"),
         ]),
     ),
     (
         "loom",
-        Pic::Gens(3, 0.95, &[c("loom", "{}", Solid, "wlm.kind.bars"), c("loom", r#"{"kind":"frame"}"#, Solid, "wlm.kind.frame"), c("loom", r#"{"kind":"round"}"#, Solid, "wlm.kind.round")]),
+        Pic::Gens(4, 0.95, &[c("loom", "{}", Solid, "wlm.kind.bars"), c("loom", r#"{"kind":"frame"}"#, Solid, "wlm.kind.frame"), c("loom", r#"{"kind":"round"}"#, Solid, "wlm.kind.round"), c("loom", r#"{"kind":"pegs"}"#, Solid, "wlm.kind.pegs")]),
     ),
     (
         "adventcal",
-        Pic::Gens(3, 0.95, &[
+        Pic::Gens(4, 0.95, &[
             c("adventCal", "{}", Solid, "adv.kind.slats"),
             c("adventCal", r#"{"kind":"tree","mixed":true}"#, Solid, "adv.kind.tree"),
             c("adventCal", r#"{"kind":"tags","tag":"house"}"#, Solid, "adv.kind.tags"),
+            c("adventCal", r#"{"kind":"ring"}"#, Solid, "adv.kind.ring"),
         ]),
     ),
     (
@@ -706,10 +710,11 @@ static PICS: &[(&str, Pic)] = &[
     ),
     (
         "jewelstand",
-        Pic::Gens(3, 0.95, &[
+        Pic::Gens(4, 0.95, &[
             c("jewelStand", "{}", Solid, "jwl.kind.tree"),
             c("jewelStand", r#"{"kind":"board"}"#, Solid, "jwl.kind.board"),
             c("jewelStand", r#"{"kind":"bust"}"#, Solid, "jwl.kind.bust"),
+            c("jewelStand", r#"{"kind":"wall"}"#, Solid, "jwl.kind.wall"),
         ]),
     ),
     (
@@ -750,10 +755,11 @@ static PICS: &[(&str, Pic)] = &[
     ),
     (
         "petbowl",
-        Pic::Gens(3, 0.95, &[
+        Pic::Gens(4, 0.95, &[
             c("petBowl", r#"{"text":"Mimi"}"#, Solid, "bwl.kind.low"),
             c("petBowl", r#"{"kind":"high","text":"Bello","motif":"bone"}"#, Solid, "bwl.kind.high"),
             c("petBowl", r#"{"kind":"round","text":"Luna"}"#, Solid, "bwl.kind.round"),
+            c("petBowl", r#"{"kind":"wall","text":"Mimi"}"#, Solid, "bwl.kind.wall"),
         ]),
     ),
     (
@@ -853,10 +859,11 @@ static PICS: &[(&str, Pic)] = &[
     ),
     (
         "easel",
-        Pic::Gens(3, 0.95, &[
+        Pic::Gens(4, 0.95, &[
             c("easel", r#"{"text":"Emma"}"#, Solid, "esl.kind.book"),
             c("easel", r#"{"kind":"plate"}"#, Solid, "esl.kind.plate"),
             c("easel", r#"{"kind":"easel"}"#, Solid, "esl.kind.easel"),
+            c("easel", r#"{"kind":"ledge"}"#, Solid, "esl.kind.ledge"),
         ]),
     ),
     (

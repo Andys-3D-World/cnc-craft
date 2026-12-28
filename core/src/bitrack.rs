@@ -1,11 +1,11 @@
 //! HALTER FÜR FRÄSER, BOHRER UND SPANNZANGEN in drei Arten: `desk` = schräge Platte mit Löchern, `stairs` = jede Reihe eine Stufe höher,
-//! `block` = aufeinander geleimte Lagen für die Schublade. Jede Reihe hat ihr eigenes Maß, auf Wunsch wächst es von Loch zu Loch.
+//! `block` = aufeinander geleimte Lagen für die Schublade, `wall` = die Reihen übereinander vor einer Rückwand zum Anschrauben. Jede Reihe hat ihr eigenes Maß, auf Wunsch wächst es von Loch zu Loch.
 //! Unter den Löchern liegt eine Platte ohne Löcher: So steckt alles gleich tief. Vorn ist y = 0, unten z = 0, links x = 0.
 use crate::flatkit::{area_of, circle, rect, round_rect, slot, soften, turned, XY};
 use crate::kit::{mortises, plate, tabs, tenons, with_tenons, Piece, Place};
 use crate::polyclip::Multi;
 
-pub const KINDS: [&str; 3] = ["desk", "stairs", "block"];
+pub const KINDS: [&str; 4] = ["desk", "stairs", "block", "wall"];
 /// größter Durchmesser der Spannzangen nach DIN 6499 / ISO 15488 in mm
 pub const COLLETS: [(&str, f64); 6] = [("ER11", 11.5), ("ER16", 17.0), ("ER20", 21.0), ("ER25", 26.0), ("ER32", 33.0), ("ER40", 41.0)];
 
@@ -147,6 +147,7 @@ pub fn rack(o: &Opts) -> Result<Rack, String> {
     match o.kind.as_str() {
         "block" => block(o),
         "stairs" => stairs(o),
+        "wall" => wall(o),
         _ => desk(o),
     }
 }
@@ -273,6 +274,57 @@ fn stairs(o: &Opts) -> Result<Rack, String> {
     Ok(Rack { pieces, holes: rows.iter().map(|r| r.holes.len()).sum(), size, text, labels })
 }
 
+/// kleinster Abstand der Reihen an der Wand: die Löcher einer Reihe, dann Platz bis zu den Platten darüber
+pub fn least_wall(sink: f64, t: f64) -> f64 {
+    sink + t + 12.0
+}
+/// Reihen übereinander, jede mit Lochplatte und Platte darunter; die Rückwand sitzt zwischen den Seiten, hat Löcher für Schrauben und trägt oben
+/// den Namen
+fn wall(o: &Opts) -> Result<Rack, String> {
+    let t = o.t;
+    if o.rise < least_wall(o.sink, t) - 1e-9 {
+        return Err("rise".into());
+    }
+    let (m, foot, _) = frame(o);
+    let (wide, rows) = lines(o, 0.0);
+    let n = rows.len();
+    // die vorderste Reihe hängt unten
+    let deep = rows.iter().map(|r| r.y1 - r.y0).fold(0.0, f64::max).max(6.0 * t);
+    let under = |j: usize| foot + j as f64 * o.rise;
+    let (mut cuts, mut pieces, mut labels): (Vec<Multi>, Vec<Piece>, Vec<Label>) = (vec![], vec![], vec![]);
+    for (j, r) in rows.iter().enumerate() {
+        // schmale Reihen sitzen in der Mitte der Platte
+        let add = (deep - (r.y1 - r.y0)) / 2.0;
+        labels.extend(r.fields.iter().map(|f| Label { piece: pieces.len(), row: j, hole: f.0, field: [f.1[0], f.1[1] - r.y0 + add, f.1[2], f.1[3] - r.y0 + add] }));
+        pieces.push(between(o, wide, deep, [m, under(j) + o.sink], 0.0, &drilled(&r.holes, r.y0 - add), "bitTop", &mut cuts)?);
+        pieces.push(between(o, wide, deep, [m, under(j)], 0.0, &[], "bitStop", &mut cuts)?);
+    }
+    let strip = if o.front { 26.0 } else { 0.0 };
+    // Rückwand über alles, steht hinter den Platten
+    let top = under(n - 1) + o.sink + t + (0.55 * o.rise).max(24.0) + strip;
+    let high = top - foot;
+    let k = tabs(high, 90.0, t);
+    let mut tn = tenons([wide, 0.0], [wide, high], &k, t);
+    tn.extend(tenons([0.0, high], [0.0, 0.0], &k.iter().rev().map(|q| [high - q[1], high - q[0]]).collect::<Vec<_>>(), t));
+    cuts.extend(mortises([m + deep + t / 2.0, foot], true, &k, t, o.play, o.tool));
+    let r = 4.5f64.max(o.tool) / 2.0;
+    let x = (0.12 * wide).clamp(r + 6.0, 60.0);
+    // Schrauben oben über der letzten Reihe und unten im freien Feld über der ersten
+    let mut screws: Vec<Multi> = vec![];
+    for z in [top - foot - strip - 10.0 - r, o.sink + t + (o.rise - o.sink - t) / 2.0].iter().take(if n > 1 { 2 } else { 1 }) {
+        screws.extend([x, wide - x].map(|x| area_of(circle([x, *z], r))));
+    }
+    let text = o.front.then(|| (pieces.len(), [10.0, high - strip + 1.0, wide - 10.0, high - 6.0]));
+    pieces.push(Piece::new("bitBack", plate(with_tenons(rect(0.0, 0.0, wide, high), &tn, o.tool)?, &screws)?, vec![Place::front([t, m + deep + t, foot])]));
+    let depth = m + deep + t + m;
+    // die Seiten sind oben hinten so hoch wie die Rückwand und fallen nach vorn ab
+    let low = under(n - 1) + o.sink + t + m;
+    let e: Vec<XY> = vec![[0.0, 0.0], [depth, 0.0], [depth, top + 0.6 * m], [depth - t - 2.2 * m, top + 0.6 * m], [0.0, low]];
+    let size = [wide + 2.0 * t, depth, top + 0.6 * m];
+    pieces.push(sides(o, &e, 0.6 * m, size[0], depth, foot, cuts)?);
+    Ok(Rack { pieces, holes: rows.iter().map(|r| r.holes.len()).sum(), size, text, labels })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -298,6 +350,7 @@ mod tests {
                     (vec![row(41.0, 2, 0.0), row(1.0, 10, 1.0), row(12.7, 3, 0.0), row(6.35, 1, 0.0)], 9.0, 0.0, 30.0, 12.0, 6.0, 3.0),
                 ] {
                     for front in [true, false] {
+                        let rise = if kind == "wall" { least_wall(sink, t) } else { rise };
                         let o = Opts { kind: kind.into(), rows: rows.clone(), web, lab, sink, rise, t, tool, tilt, front, ..defaults() };
                         let r = rack(&o).unwrap();
                         let name = format!("{kind} {tilt} {} {t} {front}", rows.len());
@@ -326,7 +379,7 @@ mod tests {
     #[test]
     fn every_shank_stands_at_the_same_depth() {
         for kind in KINDS {
-            let o = Opts { kind: kind.into(), t: 5.0, ..defaults() };
+            let o = Opts { kind: kind.into(), t: 5.0, rise: if kind == "wall" { 60.0 } else { 20.0 }, ..defaults() };
             let r = rack(&o).unwrap();
             let tops: Vec<&Piece> = r.pieces.iter().filter(|p| p.name == "bitTop").collect();
             let mut seen = 0;
@@ -373,5 +426,10 @@ mod tests {
         assert_eq!((b.pieces[1].at.len(), b.size[2]), (6, 32.0));
         assert_eq!(row(1.0, 4, 0.5).sizes(), [1.0, 1.5, 2.0, 2.5]);
         assert!(rack(&Opts { rows: vec![], ..defaults() }).is_err());
+        // an der Wand: jede Reihe 80 mm über der davor, zu dicht geht nicht
+        let w = rack(&Opts { kind: "wall".into(), rise: 80.0, ..defaults() }).unwrap();
+        let z: Vec<f64> = w.pieces.iter().filter(|p| p.name == "bitTop").map(|p| p.at[0].o[2]).collect();
+        assert_eq!(z, [33.0, 113.0, 193.0]);
+        assert!(rack(&Opts { kind: "wall".into(), rise: 40.0, ..defaults() }).is_err());
     }
 }

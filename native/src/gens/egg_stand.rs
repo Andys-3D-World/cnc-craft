@@ -1,31 +1,43 @@
-//! EIERHALTER – Fenster zur Rechnung aus core/src/eggstand.rs
+//! EIERHALTER – Fenster zu den Rechnungen aus core/src/eggstand.rs und eggshelf.rs
 use super::boxkit::hint;
 use super::build3d::{laid, view, Words};
 use super::platelist::{bed_warnings, count, take_count};
 use super::{num, pick, take_enum, take_num, Ctx, Generator, Layout, Out};
-use crate::eggstand::{stand, Opts, Stand, DEEP, EDGES, KINDS};
+use crate::eggshelf;
+use crate::eggstand::{stand, Opts, Stand, DEEP, EDGES, KINDS as SMALL};
 use crate::jsmath::to_fixed;
 use eframe::egui;
 use serde_json::{json, Value};
 
 /// Dicke eines Hühnereis; schwerere sind eher länger als dicker
 const EGG: f64 = 44.0;
+/// das Regal kommt aus eggshelf.rs
+const KINDS: [&str; 4] = [SMALL[0], SMALL[1], SMALL[2], "shelf"];
 
 pub struct EggStand {
     pub o: Opts,
+    /// Regal: Etagen und die Höhe einer Etage
+    floors: usize,
+    rise: f64,
     words: Words,
 }
 fn preset(kind: &str) -> Opts {
-    let (nx, h) = if kind == "cup" { (4, 52.0) } else { (3, 55.0) };
+    let (nx, h) = if kind == "cup" || kind == "shelf" { (4, 52.0) } else { (3, 55.0) };
     Opts { kind: kind.into(), nx, ny: 2, hole: 38.0, gap: 14.0, h, named: false, edge: "wave".into(), t: 4.0, play: 0.15, tool: 0.0 }
 }
 impl Default for EggStand {
     fn default() -> Self {
-        EggStand { o: preset("bench"), words: Words { bold: true, ..Words::new("") } }
+        EggStand { o: preset("bench"), floors: 3, rise: 85.0, words: Words { bold: true, ..Words::new("") } }
     }
 }
 impl EggStand {
     fn made(&self, c: &Ctx, tool: f64, warn: &mut Vec<String>) -> Option<Stand> {
+        if self.o.kind == "shelf" {
+            let o = &self.o;
+            let mut m = eggshelf::build(&eggshelf::Opts { nx: o.nx, ny: o.ny, floors: self.floors, hole: o.hole, gap: o.gap, rise: self.rise, t: o.t, play: o.play, tool }).ok()?;
+            (m.pieces[0].marks, m.pieces[0].lines) = self.words.fit(c.tx, m.text, warn);
+            return Some(Stand { pieces: m.pieces, text: Some((0, m.text)), size: m.size });
+        }
         let named = !self.words.text.trim().is_empty();
         let mut r = stand(&Opts { tool, named, ..self.o.clone() }).ok()?;
         if let (true, Some((i, b))) = (named, r.text) {
@@ -69,6 +81,8 @@ impl Generator for EggStand {
         *self = Self::default();
         take_enum(&s, "kind", &mut self.o.kind, &KINDS);
         self.o = preset(&self.o.kind);
+        take_count(&s, "floors", &mut self.floors, 1, 8);
+        take_num(&s, "rise", &mut self.rise, 60.0, 200.0);
         let o = &mut self.o;
         take_enum(&s, "edge", &mut o.edge, &EDGES);
         take_count(&s, "nx", &mut o.nx, 1, 12);
@@ -80,7 +94,7 @@ impl Generator for EggStand {
     }
     fn save(&self) -> String {
         let o = &self.o;
-        let mut s = json!({ "kind": o.kind, "edge": o.edge, "nx": o.nx, "ny": o.ny, "hole": o.hole, "gap": o.gap, "h": o.h, "t": o.t, "play": o.play });
+        let mut s = json!({ "kind": o.kind, "edge": o.edge, "nx": o.nx, "ny": o.ny, "hole": o.hole, "gap": o.gap, "h": o.h, "floors": self.floors, "rise": self.rise, "t": o.t, "play": o.play });
         self.words.save(&mut s);
         s.to_string()
     }
@@ -91,13 +105,16 @@ impl Generator for EggStand {
             self.o = Opts { t: self.o.t, play: self.o.play, hole: self.o.hole, edge: self.o.edge.clone(), ..preset(&self.o.kind) };
         }
         let o = &mut self.o;
-        let cup = o.kind == "cup";
+        let (cup, shelf) = (o.kind == "cup", o.kind == "shelf");
         if cup {
             pick(ui, tx, "egg-edge", tx.t("egg.edge"), &mut o.edge, &EDGES, "egg.edge.");
             count(ui, tx.t("egg.cups"), &mut o.nx, 1, 12);
         } else {
             count(ui, tx.t("egg.nx"), &mut o.nx, 1, 12);
             count(ui, tx.t("egg.ny"), &mut o.ny, 1, 6);
+            if shelf {
+                count(ui, tx.t("egg.floors"), &mut self.floors, 1, 8);
+            }
         }
         super::form::card(ui, tx, "size");
         num(ui, tx.t("egg.hole"), &mut o.hole, 20.0, 80.0, 1.0, "mm");
@@ -105,7 +122,11 @@ impl Generator for EggStand {
         if !cup {
             num(ui, tx.t("egg.gap"), &mut o.gap, 5.0, 40.0, 1.0, "mm");
         }
-        num(ui, tx.t("egg.h"), &mut o.h, 30.0, 150.0, 1.0, "mm");
+        if shelf {
+            num(ui, tx.t("egg.rise"), &mut self.rise, 60.0, 200.0, 1.0, "mm");
+        } else {
+            num(ui, tx.t("egg.h"), &mut o.h, 30.0, 150.0, 1.0, "mm");
+        }
         if !cup {
             super::form::card(ui, tx, "text");
             self.words.fields(ui, tx, "egg", tx.t("ds.text"));
@@ -125,7 +146,11 @@ impl Generator for EggStand {
         let (tx, mut warn) = (c.tx, vec![]);
         let tool = if c.mode == "mill" { c.tool_d.unwrap_or(0.0) } else { 0.0 };
         let (o, f) = (&self.o, |v: f64| to_fixed(v, 0));
+        let shelf = o.kind == "shelf";
         let Some(m) = self.made(c, tool, &mut warn) else {
+            if shelf {
+                return Out { warn: vec![tx.tv("egg.warnRise", &[("v", f(eggshelf::least(o.t).ceil()))])], ..Out::default() };
+            }
             return Out { warn: vec![tx.tv("egg.warnSmall", &[("v", f((o.t + DEEP + if o.kind == "cup" { 14.0 } else { 6.0 }).ceil()))])], ..Out::default() };
         };
         if o.hole > EGG - 3.0 {
@@ -140,7 +165,10 @@ impl Generator for EggStand {
         let l = laid(tx, &m.pieces, c.bed);
         warn.extend(bed_warnings(tx, &l));
         let n = l.parts.len().to_string();
-        let info = vec![tx.tv("sto.info", &[("n", n.clone()), ("w", f(m.size[0])), ("d", f(m.size[1])), ("h", f(m.size[2]))]), tx.t(&format!("egg.build.{}", o.kind)), tx.t("egg.food")];
+        let mut info = vec![tx.tv("sto.info", &[("n", n.clone()), ("w", f(m.size[0])), ("d", f(m.size[1])), ("h", f(m.size[2]))]), tx.t(&format!("egg.build.{}", o.kind)), tx.t("egg.food")];
+        if shelf {
+            info.insert(1, tx.tv("egg.places", &[("n", (o.nx * o.ny * self.floors).to_string())]));
+        }
         Out { layout: Layout::Keep, info, warn, done: tx.tv("sto.done", &[("n", n)]), parts: l.parts }
     }
 }
@@ -182,7 +210,7 @@ mod tests {
             assert!(g.build(&small).warn.iter().all(|w| w.starts_with(tx.t("sw.warn.bed").split('{').next().unwrap())), "{kind}: {:?}", g.build(&small).warn);
         }
         let c = Ctx { tx: &tx, bed: [1600.0, 1200.0], mode: "mill", tool_d: Some(5.0) };
-        for (set, key) in [(r#"{"h":30}"#, "egg.warnSmall"), (r#"{"hole":43}"#, "egg.warnHole"), (r#"{"gap":5}"#, "egg.warnGap"), ("{}", "sw.warn.tool")] {
+        for (set, key) in [(r#"{"h":30}"#, "egg.warnSmall"), (r#"{"kind":"shelf","rise":65}"#, "egg.warnRise"), (r#"{"hole":43}"#, "egg.warnHole"), (r#"{"gap":5}"#, "egg.warnGap"), ("{}", "sw.warn.tool")] {
             let mut g = EggStand::default();
             g.load(set);
             let start: String = tx.t(key).chars().take_while(|c| *c != '{').collect();

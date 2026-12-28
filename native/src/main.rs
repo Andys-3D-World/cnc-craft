@@ -675,6 +675,22 @@ mod lantern;
 mod moneysplit;
 #[path = "../../core/src/pendesk.rs"]
 mod pendesk;
+#[path = "../../core/src/sidekit.rs"]
+mod sidekit;
+#[path = "../../core/src/eggshelf.rs"]
+mod eggshelf;
+#[path = "../../core/src/pegloom.rs"]
+mod pegloom;
+#[path = "../../core/src/lapdock.rs"]
+mod lapdock;
+#[path = "../../core/src/pictureledge.rs"]
+mod pictureledge;
+#[path = "../../core/src/jewelwall.rs"]
+mod jewelwall;
+#[path = "../../core/src/napkinring.rs"]
+mod napkinring;
+#[path = "../../core/src/adventring.rs"]
+mod adventring;
 #[path = "../../core/src/plantmore.rs"]
 mod plantmore;
 #[path = "../../core/src/stakemore.rs"]

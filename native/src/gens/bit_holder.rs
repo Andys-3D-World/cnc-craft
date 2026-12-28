@@ -4,7 +4,7 @@ use super::build3d::{laid, view, Words};
 use super::one_sign::least;
 use super::platelist::bed_warnings;
 use super::{check, num, pick, take_bool, take_enum, take_num, take_text, Ctx, Generator, Layout, Out};
-use crate::bitrack::{rack, rows, Opts, Rack, Row, COLLETS, KINDS, MOST};
+use crate::bitrack::{least_wall, rack, rows, Opts, Rack, Row, COLLETS, KINDS, MOST};
 use crate::flatkit::{moved, span};
 use crate::jsmath::to_fixed;
 use eframe::egui;
@@ -27,6 +27,7 @@ fn preset(kind: &str) -> Opts {
     let o = Opts { kind: kind.into(), rows: vec![], fit: 0.3, web: 12.0, lab: 5.0, sink: 25.0, tilt: 25.0, rise: 20.0, t: 4.0, front: true, play: 0.15, tool: 0.0 };
     match kind {
         "block" => Opts { t: 6.0, ..o },
+        "wall" => Opts { rise: 90.0, ..o },
         _ => o,
     }
 }
@@ -147,7 +148,7 @@ impl Generator for BitHolder {
         }
         let stale = |k: &str| old.as_ref().is_some_and(|q| s[k].as_f64() == Some(if k == "web" { q.1 } else if k == "sink" { q.2 } else { f64::NAN }));
         let o = &mut self.o;
-        for (k, v, lo, hi) in [("fit", &mut o.fit, 0.0, 3.0), ("web", &mut o.web, 1.5, 60.0), ("lab", &mut o.lab, 0.0, 15.0), ("sink", &mut o.sink, 5.0, 100.0), ("tilt", &mut o.tilt, 0.0, 60.0), ("rise", &mut o.rise, 8.0, 80.0), ("t", &mut o.t, 2.0, 25.0), ("play", &mut o.play, 0.0, 1.0)] {
+        for (k, v, lo, hi) in [("fit", &mut o.fit, 0.0, 3.0), ("web", &mut o.web, 1.5, 60.0), ("lab", &mut o.lab, 0.0, 15.0), ("sink", &mut o.sink, 5.0, 100.0), ("tilt", &mut o.tilt, 0.0, 60.0), ("rise", &mut o.rise, 8.0, 250.0), ("t", &mut o.t, 2.0, 25.0), ("play", &mut o.play, 0.0, 1.0)] {
             if !stale(k) {
                 take_num(&s, k, v, lo, hi);
             }
@@ -207,12 +208,17 @@ impl Generator for BitHolder {
         match o.kind.as_str() {
             "desk" => num(ui, tx.t("bth.tilt"), &mut o.tilt, 0.0, 60.0, 1.0, "°"),
             "stairs" => num(ui, tx.t("bth.rise"), &mut o.rise, 8.0, 80.0, 1.0, "mm"),
+            "wall" => {
+                num(ui, tx.t("bth.floor"), &mut o.rise, 30.0, 250.0, 5.0, "mm");
+                hint(ui, tx.t("bth.floorHint"));
+                false
+            }
             _ => false,
         };
         super::form::card(ui, tx, "text");
         num(ui, tx.t("bth.lab"), &mut o.lab, 0.0, 15.0, 0.5, "mm");
         hint(ui, tx.t("bth.labHint"));
-        check(ui, tx.t(if o.kind == "block" { "bth.strip" } else { "pnh.front" }), &mut o.front);
+        check(ui, tx.t(if o.kind == "block" || o.kind == "wall" { "bth.strip" } else { "pnh.front" }), &mut o.front);
         if o.front {
             self.words.fields(ui, tx, "bth", tx.t("ds.text"));
         } else if o.lab > 0.0 {
@@ -226,7 +232,7 @@ impl Generator for BitHolder {
         }
     }
     fn cam3d(&self) -> super::box3d::Cam {
-        super::box3d::Cam { yaw: 0.45, elev: 0.6, ..Default::default() }
+        super::box3d::Cam { yaw: 0.45, elev: if self.o.kind == "wall" { 0.35 } else { 0.6 }, ..Default::default() }
     }
     fn panels3d(&self, c: &Ctx) -> Option<(Value, f64)> {
         Some((view(&self.made(c, 0.0, &mut vec![]).unwrap_or_default().0.pieces), self.o.t))
@@ -239,7 +245,11 @@ impl Generator for BitHolder {
         if let Some(l) = bad.first() {
             warn.push(tx.tv("bth.warnLine", &[("l", l.chars().take(30).collect()), ("n", MOST[0].to_string()), ("k", MOST[1].to_string())]));
         }
+        let floor = least_wall(o.sink, o.t);
         let Some((m, list)) = self.made(c, tool, &mut warn) else {
+            if o.kind == "wall" && o.rise < floor {
+                return Out { warn: vec![tx.tv("bth.warnFloor", &[("v", to_fixed(floor.ceil(), 0))])], ..Out::default() };
+            }
             warn.push(tx.t(if rows(&self.list).0.is_empty() { "bth.warnEmpty" } else { "osg.warnCalc" }));
             return Out { warn, ..Out::default() };
         };
@@ -262,7 +272,7 @@ impl Generator for BitHolder {
             let k = l.parts.len() - 1;
             info.push(tx.tv("bth.layers", &[("k", k.to_string()), ("v", f(k as f64 * o.t))]));
         }
-        info.push(tx.t(if block { "bth.build.block" } else { "bth.build.rack" }));
+        info.push(tx.t(match o.kind.as_str() { "block" => "bth.build.block", "wall" => "bth.build.wall", _ => "bth.build.rack" }));
         Out { layout: Layout::Keep, info, warn, done: tx.tv("sto.done", &[("n", n)]), parts: l.parts }
     }
 }
@@ -327,7 +337,7 @@ mod tests {
         let tx = Texts::new("en");
         let c = Ctx { tx: &tx, bed: [1600.0, 1200.0], mode: "mill", tool_d: Some(3.0) };
         assert!(BitHolder::default().build(&c).warn.is_empty(), "{:?}", BitHolder::default().build(&c).warn);
-        for (set, key) in [(r#"{"rows":"8 x 6\nabc"}"#, "bth.warnLine"), (r#"{"rows":""}"#, "bth.warnEmpty"), (r#"{"web":2}"#, "lmp.warnWeb"), (r#"{"fill":"drill"}"#, "bth.warnTool"), (r#"{"t":2.5}"#, "sw.warn.tool")] {
+        for (set, key) in [(r#"{"rows":"8 x 6\nabc"}"#, "bth.warnLine"), (r#"{"rows":""}"#, "bth.warnEmpty"), (r#"{"web":2}"#, "lmp.warnWeb"), (r#"{"fill":"drill"}"#, "bth.warnTool"), (r#"{"t":2.5}"#, "sw.warn.tool"), (r#"{"kind":"wall","rise":35}"#, "bth.warnFloor")] {
             let mut g = BitHolder::default();
             g.load(set);
             let start: String = tx.t(key).chars().take_while(|c| *c != '{').collect();

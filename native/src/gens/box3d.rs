@@ -833,6 +833,12 @@ pub struct Cam {
     pub elev: f64,
     pub zoom: f64,
 }
+/// Blick nach einem Wechsel der Vorlage: `now` = jetzt, `start` = zuletzt vorgegeben, `want` = Vorgabe der neuen Vorlage.
+/// Wer selbst gedreht oder gezoomt hat, behält seinen Blick
+pub fn follow(now: Cam, start: &mut Cam, want: Cam) -> Cam {
+    let old = std::mem::replace(start, want);
+    if now == old { want } else { now }
+}
 impl Default for Cam {
     fn default() -> Self {
         Cam { yaw: -0.6, elev: 0.55, zoom: 1.0 }
@@ -1388,6 +1394,17 @@ mod tests {
         assert!(!grid.is_empty() && shade.len() == 7);
         assert!(shade[6].iter().all(|q| q[1] > 100.0));
         assert!(sc.ground(Cam { elev: -0.3, ..side }, 200.0, 200.0).0.is_empty());
+    }
+
+    /// another template brings its own starting view, but a view turned by hand stays
+    #[test]
+    fn the_view_follows_the_template_until_it_is_turned() {
+        let (a, b) = (Cam::default(), Cam { yaw: 0.4, elev: -0.55, zoom: 1.0 });
+        let mut start = a;
+        assert_eq!(follow(a, &mut start, a), a);
+        assert_eq!((follow(a, &mut start, b), start), (b, b));
+        let own = Cam { yaw: 1.0, ..b };
+        assert_eq!((follow(own, &mut start, a), start), (own, a));
     }
 
     /// a hinged lid swings up around its pin, a sliding lid moves out, fixed plates stay

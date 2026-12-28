@@ -1,24 +1,50 @@
-//! BUCHSTÄNDER, TELLERSTÄNDER UND STAFFELEI – Fenster zur Rechnung aus core/src/easel.rs
+//! BUCHSTÄNDER, TELLERSTÄNDER, STAFFELEI UND BILDERLEISTE – Fenster zu den Rechnungen aus core/src/easel.rs und pictureledge.rs
 use super::boxkit::hint;
 use super::build3d::{laid, view, Words};
 use super::platelist::bed_warnings;
 use super::{num, pick, take_enum, take_num, Ctx, Generator, Layout, Out};
-use crate::easel::{preset, stand, Opts, Stand, KINDS, MOTIFS, TOPS};
+use crate::easel::{stand, Opts, Stand, KINDS as TABLE, MOTIFS, TOPS};
 use crate::jsmath::to_fixed;
+use crate::pictureledge;
 use eframe::egui;
 use serde_json::{json, Value};
 
+/// die Leiste für die Wand kommt aus pictureledge.rs
+const KINDS: [&str; 4] = [TABLE[0], TABLE[1], TABLE[2], "ledge"];
+fn preset(kind: &str) -> Opts {
+    let o = crate::easel::preset(kind);
+    if kind == "ledge" { Opts { w: 280.0, deep: 50.0, lip: 14.0, ..o } } else { o }
+}
+/// längste Leiste für die Wand, breitester Ständer
+fn widest(kind: &str) -> f64 {
+    if kind == "ledge" { 1500.0 } else { 600.0 }
+}
+
 pub struct EaselStand {
     pub o: Opts,
+    /// Leiste: Höhe der Rückwand über der Ablage, Schrauben
+    back: f64,
+    screw: f64,
     words: Words,
 }
 impl Default for EaselStand {
     fn default() -> Self {
-        EaselStand { o: preset("book"), words: Words { bold: true, ..Words::new("") } }
+        EaselStand { o: preset("book"), back: 60.0, screw: 4.5, words: Words { bold: true, ..Words::new("") } }
     }
 }
 impl EaselStand {
+    fn is_ledge(&self) -> bool {
+        self.o.kind == "ledge"
+    }
     fn made(&self, c: &Ctx, tool: f64, warn: &mut Vec<String>) -> Option<Stand> {
+        if self.is_ledge() {
+            let o = &self.o;
+            let mut m = pictureledge::build(&pictureledge::Opts { w: o.w, deep: o.deep, lip: o.lip, back: self.back, screw: self.screw, t: o.t, play: o.play, tool }).ok()?;
+            if let Some(b) = m.text {
+                (m.pieces[0].marks, m.pieces[0].lines) = self.words.fit(c.tx, b, warn);
+            }
+            return Some(Stand { pieces: m.pieces, text: m.text.map(|b| (0, b)), size: m.size, no_motif: false });
+        }
         let mut m = stand(&Opts { tool, ..self.o.clone() }).ok()?;
         if let Some((i, b)) = m.text {
             (m.pieces[i].marks, m.pieces[i].lines) = self.words.fit(c.tx, b, warn);
@@ -60,10 +86,12 @@ impl Generator for EaselStand {
         *self = Self::default();
         take_enum(&s, "kind", &mut self.o.kind, &KINDS);
         self.o = preset(&self.o.kind);
+        take_num(&s, "back", &mut self.back, 20.0, 300.0);
+        take_num(&s, "screw", &mut self.screw, 0.0, 10.0);
         let o = &mut self.o;
         take_enum(&s, "top", &mut o.top, &TOPS);
         take_enum(&s, "motif", &mut o.motif, &MOTIFS);
-        for (k, v, lo, hi) in [("w", &mut o.w, 60.0, 600.0), ("h", &mut o.h, 60.0, 700.0), ("lean", &mut o.lean, 5.0, 45.0), ("deep", &mut o.deep, 8.0, 100.0), ("lip", &mut o.lip, 5.0, 60.0), ("size", &mut o.size, 15.0, 400.0),
+        for (k, v, lo, hi) in [("w", &mut o.w, 60.0, widest(&o.kind)), ("h", &mut o.h, 60.0, 700.0), ("lean", &mut o.lean, 5.0, 45.0), ("deep", &mut o.deep, 8.0, 100.0), ("lip", &mut o.lip, 5.0, 60.0), ("size", &mut o.size, 15.0, 400.0),
             ("t", &mut o.t, 3.0, 20.0), ("play", &mut o.play, 0.0, 1.0)] {
             take_num(&s, k, v, lo, hi);
         }
@@ -71,7 +99,7 @@ impl Generator for EaselStand {
     }
     fn save(&self) -> String {
         let o = &self.o;
-        let mut s = json!({ "kind": o.kind, "top": o.top, "motif": o.motif, "w": o.w, "h": o.h, "lean": o.lean, "deep": o.deep, "lip": o.lip, "size": o.size, "t": o.t, "play": o.play });
+        let mut s = json!({ "kind": o.kind, "top": o.top, "motif": o.motif, "w": o.w, "h": o.h, "lean": o.lean, "deep": o.deep, "lip": o.lip, "size": o.size, "back": self.back, "screw": self.screw, "t": o.t, "play": o.play });
         self.words.save(&mut s);
         s.to_string()
     }
@@ -93,11 +121,19 @@ impl Generator for EaselStand {
             }
         }
         super::form::card(ui, tx, "size");
-        num(ui, tx.t("jwl.w"), &mut o.w, 60.0, 600.0, 5.0, "mm");
-        num(ui, tx.t("esl.h"), &mut o.h, 60.0, 700.0, 5.0, "mm");
-        num(ui, tx.t("jwl.lean"), &mut o.lean, 5.0, 45.0, 1.0, "°");
+        num(ui, tx.t("jwl.w"), &mut o.w, 60.0, widest(&kind), 5.0, "mm");
+        if kind == "ledge" {
+            num(ui, tx.t("esl.back"), &mut self.back, 20.0, 300.0, 1.0, "mm");
+        } else {
+            num(ui, tx.t("esl.h"), &mut o.h, 60.0, 700.0, 5.0, "mm");
+            num(ui, tx.t("jwl.lean"), &mut o.lean, 5.0, 45.0, 1.0, "°");
+        }
         num(ui, tx.t("esl.deep"), &mut o.deep, 8.0, 100.0, 1.0, "mm");
         num(ui, tx.t(if kind == "plate" { "esl.hook" } else { "esl.lip" }), &mut o.lip, 5.0, 60.0, 1.0, "mm");
+        if kind == "ledge" {
+            super::form::card(ui, tx, "mount");
+            num(ui, tx.t("crk.screw"), &mut self.screw, 0.0, 10.0, 0.5, "mm");
+        }
         if kind != "plate" {
             super::form::card(ui, tx, "text");
             self.words.fields(ui, tx, "esl", tx.t("ds.text"));
@@ -118,14 +154,22 @@ impl Generator for EaselStand {
         let (tx, mut warn) = (c.tx, vec![]);
         let tool = if c.mode == "mill" { c.tool_d.unwrap_or(0.0) } else { 0.0 };
         let (o, f) = (&self.o, |v: f64| to_fixed(v, 0));
+        let ledge = self.is_ledge();
         let Some(m) = self.made(c, tool, &mut warn) else {
+            if ledge {
+                let v = pictureledge::least(o.t, o.lip).map(|v| f(v.ceil()));
+                return Out { warn: vec![tx.tv("esl.warnLedge", &[("w", v[0].clone()), ("d", v[1].clone()), ("l", v[2].clone()), ("b", v[3].clone())])], ..Out::default() };
+            }
             return Out { warn: vec![tx.t("esl.warnSmall")], ..Out::default() };
         };
         if m.no_motif {
             warn.push(tx.t("esl.warnMotif"));
         }
-        if o.kind == "easel" && m.text.is_none() && !self.words.text.trim().is_empty() {
+        if (o.kind == "easel" || ledge) && m.text.is_none() && !self.words.text.trim().is_empty() {
             warn.push(tx.t("esl.warnText"));
+        }
+        if ledge && self.screw > 0.0 && tool > self.screw {
+            warn.push(tx.tv("adv.warnHole", &[("v", to_fixed(tool, 1))]));
         }
         if tool > o.t + o.play + 1e-6 {
             warn.push(tx.tv("sw.warn.tool", &[("s", to_fixed(o.t + o.play, 2))]));
@@ -133,7 +177,7 @@ impl Generator for EaselStand {
         let l = laid(tx, &m.pieces, c.bed);
         warn.extend(bed_warnings(tx, &l));
         let n = l.parts.len().to_string();
-        let info = vec![tx.tv("sto.info", &[("n", n.clone()), ("w", f(m.size[0])), ("d", f(m.size[1])), ("h", f(m.size[2]))]), tx.t(&format!("esl.build.{}", o.kind)), tx.t("esl.load")];
+        let info = vec![tx.tv("sto.info", &[("n", n.clone()), ("w", f(m.size[0])), ("d", f(m.size[1])), ("h", f(m.size[2]))]), tx.t(&format!("esl.build.{}", o.kind)), tx.t(if ledge { "pst.wallLoad" } else { "esl.load" })];
         Out { layout: Layout::Keep, info, warn, done: tx.tv("sto.done", &[("n", n)]), parts: l.parts }
     }
 }
@@ -175,7 +219,7 @@ mod tests {
             assert!(g.build(&small).warn.iter().all(|w| w.starts_with(tx.t("sw.warn.bed").split('{').next().unwrap())), "{kind}: {:?}", g.build(&small).warn);
         }
         let c = Ctx { tx: &tx, bed: [1200.0, 900.0], mode: "mill", tool_d: Some(6.0) };
-        for (set, key) in [(r#"{"h":60,"t":12}"#, "esl.warnSmall"), (r#"{"size":300}"#, "esl.warnMotif"), (r#"{"kind":"easel","lip":6,"text":"Emma"}"#, "esl.warnText"), ("{}", "sw.warn.tool")] {
+        for (set, key) in [(r#"{"h":60,"t":12}"#, "esl.warnSmall"), (r#"{"kind":"ledge","back":20}"#, "esl.warnLedge"), (r#"{"kind":"ledge","lip":7,"text":"Emma"}"#, "esl.warnText"), (r#"{"kind":"ledge","screw":4}"#, "adv.warnHole"), (r#"{"size":300}"#, "esl.warnMotif"), (r#"{"kind":"easel","lip":6,"text":"Emma"}"#, "esl.warnText"), ("{}", "sw.warn.tool")] {
             let mut g = EaselStand::default();
             g.load(set);
             let start: String = tx.t(key).chars().take_while(|c| *c != '{').collect();

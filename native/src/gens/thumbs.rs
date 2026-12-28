@@ -25,7 +25,7 @@ pub enum View {
 const KITS: [&str; 49] = ["gardenStake", "shelf", "candleArch", "mobile", "trellis", "clampKit", "shopGauge", "easel", "spinTop", "fourRow", "villageHouse", "petBowl", "cutBoard", "cleat", "vehicle", "jewelStand", "rollHolder", "brainGame", "animals", "laptopStand", "eggStand", "loom", "adventCal", "moneyBox", "headphoneStand", "medalHanger", "napkinHolder", "bitHolder", "diceTower", "placeCard", "windSpinner", "penHolder", "cableHolder", "plantStand", "marbleRun", "tierStand", "teaLight", "bookEnds", "wineRack", "phoneStand", "perpCal", "lamp", "gameBoard", "coatRack", "tray", "gardenHouse", "coasters", "stool", "fireBasket"];
 /// hier bringt die Auswahl eigene Maße mit (Schlüsselbrett 240 breit, Garderobe 600): zuerst nur sie laden,
 /// sonst zeigen beide Bilder dieselben Maße
-const TEMPLATES: [&str; 33] = ["tierStand", "gardenStake", "tray", "fireBasket", "fourRow", "shelf", "bookEnds", "marbleRun", "rollHolder", "mobile", "trellis", "clampKit", "shopGauge", "easel", "villageHouse", "petBowl", "cleat", "vehicle", "jewelStand", "brainGame", "animals", "laptopStand", "eggStand", "bitHolder", "windSpinner", "coatRack", "gardenHouse", "stool", "teaLight", "wineRack", "penHolder", "cableHolder", "plantStand"];
+const TEMPLATES: [&str; 35] = ["loom", "adventCal", "tierStand", "gardenStake", "tray", "fireBasket", "fourRow", "shelf", "bookEnds", "marbleRun", "rollHolder", "mobile", "trellis", "clampKit", "shopGauge", "easel", "villageHouse", "petBowl", "cleat", "vehicle", "jewelStand", "brainGame", "animals", "laptopStand", "eggStand", "bitHolder", "windSpinner", "coatRack", "gardenHouse", "stool", "teaLight", "wineRack", "penHolder", "cableHolder", "plantStand"];
 struct Job {
     gen: &'static str,
     /// Feld in den gespeicherten Werten (mit Punkt: eine Ebene tiefer)
@@ -161,6 +161,7 @@ fn job(id: &str) -> Option<Job> {
         "adv-kind" => j("adventCal", "kind", r#"{"tag":"tree"}"#, View::Solid),
         "adv-tag" => j("adventCal", "tag", r#"{"kind":"tags","days":4}"#, View::Part(0)),
         "npk-kind" => j("napkinHolder", "kind", r#"{"open":"s25"}"#, View::Solid),
+        "npk-form" => j("napkinHolder", "form", r#"{"kind":"ring","n":1,"text":""}"#, View::Part(0)),
         "npk-top" => j("napkinHolder", "top", r#"{"look":"none"}"#, View::Part(1)),
         "npk-look" => j("napkinHolder", "look", "{}", View::Part(1)),
         "wnr-kind" => j("wineRack", "kind", r#"{"cols":2,"rows":2}"#, View::Solid),

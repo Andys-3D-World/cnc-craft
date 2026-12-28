@@ -48,9 +48,14 @@
   - Garden stakes: a signpost with one arrow per place, and figures that slot together crosswise. Growth chart: ends as a pencil, rocket, castle or cat.
   - Cable holder: a charging station for up to twelve devices, with room for the power supply below. Garden houses: an open-fronted nest box for robins and black redstarts.
   - Tiered stand: a stand with holes for muffins, and a cake plate on a cross-shaped foot, in all shapes of the tiered stand.
+  - Egg holder: a rack with several levels. Weaving loom: a peg loom for thick wool, the window tells you how many round rods you need and how long they are. Laptop stand: a dock where up to eight closed laptops stand upright.
+  - Book stand and easel: a picture ledge for the wall. Jewellery stand: a wall rack with notches for necklaces and holes for earrings. Pet bowl stand: a shelf on the wall for one or two bowls.
+  - Napkin holder: flat napkin rings in 18 shapes, each with its own name if you like. Advent calendar: one to three rings that hang from the ceiling, with the numbers readable from below.
+  - Holder for milling bits: a rack for the wall with the rows above each other and a strip for a name.
 - **AI access: a template brings its own sizes.** When a program asks for another template of a generator, the sizes that belong to that template are used, as when you choose it in the window. Until now the sizes of the previous template stayed.
 - **Puzzle: no more slivers at the edge.** In a heart or an oval the edge cut off tiny pieces that nobody can use. They now stay with the piece next to them, and the window counts the pieces that really come out. A rectangular puzzle stays exactly as it was.
 - **Drawing layers can do more.** Every layer has its own colour. A choice in the window decides what the drawing shows: the colours of the machining as before, the colours of the layers, or only the active layer in full strength. One click puts the selection on a new layer, and *Split by* makes one layer for each machining, cutter, depth, laser layer or kind of shape. The menu of a layer selects its shapes, shows it alone, locks all others, moves it up or down, doubles it or merges it with the next one. When you export a drawing, the layers with their names and colours can go into the SVG or DXF file. Colours and the order of the layers do not change the G-code.
+- **Generators: the 3D view turns to the starting view of the template you choose,** for example to the side with the name. A view you turned yourself stays.
 - **Generators: the small pictures show the engraving.** The pictures to choose from, the overview and the manual left out engraved lines and areas, so a calendar had no numbers and a half-timbered house no beams.
 
 **Fixed**

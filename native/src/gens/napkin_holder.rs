@@ -1,20 +1,30 @@
-//! SERVIETTENHALTER – Fenster zur Rechnung aus core/src/napkin.rs
+//! SERVIETTENHALTER UND SERVIETTENRINGE – Fenster zu den Rechnungen aus core/src/napkin.rs und napkinring.rs
 use super::boxkit::hint;
 use super::build3d::{laid, tiles, view, Words};
 use super::platelist::{bed_warnings, count, take_count};
 use super::wall_clock::WREATH;
 use super::{check, num, pick, take_bool, take_enum, take_num, Ctx, Generator, Layout, Out};
+use crate::contours::{around, ALL};
 use crate::jsmath::to_fixed;
 use crate::motifs::TOPS;
-use crate::napkin::{holder, Holder, Opts, KINDS, LOOKS};
+use crate::napkin::{holder, Holder, Opts, KINDS as BOXES, LOOKS};
+use crate::napkinring;
 use eframe::egui;
 use serde_json::{json, Value};
 
 /// offene Größe und die Kante zusammengefaltet (ein Viertel): die üblichen drei und ein eigenes Maß
 const SIZES: [(&str, f64); 4] = [("s25", 125.0), ("s33", 165.0), ("s40", 200.0), ("own", 0.0)];
 
+/// die Ringe kommen aus napkinring.rs
+const KINDS: [&str; 4] = [BOXES[0], BOXES[1], BOXES[2], "ring"];
+
 pub struct NapkinHolder {
     pub o: Opts,
+    /// Ringe: Form, Loch, Holz darum, Anzahl
+    form: String,
+    hole: f64,
+    rim: f64,
+    n: usize,
     open: String,
     theme: String,
     words: Words,
@@ -23,6 +33,10 @@ impl Default for NapkinHolder {
     fn default() -> Self {
         NapkinHolder {
             o: Opts { kind: "stand".into(), size: 165.0, stack: 40.0, w: 150.0, h: 130.0, top: "arch".into(), look: "one".into(), small: 14.0, strip: 0.0, weight: true, cells: 3, cell: 60.0, tiles: vec![], t: 4.0, play: 0.15, tool: 0.0 },
+            form: "flower".into(),
+            hole: 38.0,
+            rim: 10.0,
+            n: 6,
             open: "s33".into(),
             theme: "love".into(),
             words: Words { bold: true, ..Words::new("") },
@@ -32,6 +46,25 @@ impl Default for NapkinHolder {
 impl NapkinHolder {
     fn side(&self) -> f64 {
         SIZES.iter().find(|s| s.0 == self.open && s.1 > 0.0).map_or(self.o.size, |s| s.1)
+    }
+    fn is_ring(&self) -> bool {
+        self.o.kind == "ring"
+    }
+    fn names(&self) -> Vec<&str> {
+        self.words.text.split([',', ';']).map(str::trim).filter(|q| !q.is_empty()).collect()
+    }
+    fn rings(&self, c: &Ctx, tool: f64, warn: &mut Vec<String>) -> Option<Holder> {
+        let r = self.hole.max(tool) / 2.0 + self.rim;
+        let form = if self.form == "round" { crate::flatkit::circle([0.0; 2], r) } else { around(&self.form, r)? };
+        let names = self.names();
+        let band = if names.is_empty() { 0.0 } else { (0.42 * self.hole).clamp(12.0, 24.0) };
+        let mut m = napkinring::build(&napkinring::Opts { form, hole: self.hole, rim: self.rim, n: self.n, band, t: self.o.t, tool }).ok()?;
+        if let Some(b) = m.text {
+            for (p, name) in m.pieces.iter_mut().zip(names.iter().cycle()) {
+                (p.marks, p.lines) = Words { text: name.to_string(), ..self.words.clone() }.fit(c.tx, b, warn);
+            }
+        }
+        Some(Holder { pieces: m.pieces, size: m.size, ..Holder::default() })
     }
     fn caddy(&self) -> bool {
         self.o.kind == "caddy"
@@ -45,6 +78,9 @@ impl NapkinHolder {
         (self.o.w, self.o.h) = if self.caddy() { ((self.need() / 5.0).ceil() * 5.0, ((0.145 * a).round() * 5.0).max(90.0)) } else { ((0.18 * a).round() * 5.0, (0.16 * a).round() * 5.0) };
     }
     fn made(&self, c: &Ctx, tool: f64, warn: &mut Vec<String>) -> Option<Holder> {
+        if self.is_ring() {
+            return self.rings(c, tool, warn);
+        }
         let o = &self.o;
         let strip = if self.words.text.trim().is_empty() { 0.0 } else { (0.17 * o.h).clamp(16.0, 40.0) };
         let mut r = holder(&Opts { tool, strip, size: self.side(), tiles: tiles(&self.theme), ..o.clone() }).ok()?;
@@ -88,6 +124,10 @@ impl Generator for NapkinHolder {
         *self = Self::default();
         take_enum(&s, "theme", &mut self.theme, &WREATH[1..]);
         take_enum(&s, "open", &mut self.open, &SIZES.map(|s| s.0));
+        take_enum(&s, "form", &mut self.form, &super::forms(&["round"], &ALL));
+        take_num(&s, "hole", &mut self.hole, 20.0, 80.0);
+        take_num(&s, "rim", &mut self.rim, 6.0, 40.0);
+        take_count(&s, "n", &mut self.n, 1, 24);
         let o = &mut self.o;
         take_enum(&s, "kind", &mut o.kind, &KINDS);
         take_enum(&s, "top", &mut o.top, &TOPS);
@@ -106,7 +146,7 @@ impl Generator for NapkinHolder {
     }
     fn save(&self) -> String {
         let o = &self.o;
-        let mut s = json!({ "kind": o.kind, "top": o.top, "look": o.look, "open": self.open, "theme": self.theme, "size": o.size, "stack": o.stack, "w": o.w, "h": o.h, "small": o.small, "weight": o.weight, "cells": o.cells, "cell": o.cell, "t": o.t, "play": o.play });
+        let mut s = json!({ "kind": o.kind, "top": o.top, "look": o.look, "open": self.open, "theme": self.theme, "size": o.size, "stack": o.stack, "w": o.w, "h": o.h, "small": o.small, "weight": o.weight, "cells": o.cells, "cell": o.cell, "form": self.form, "hole": self.hole, "rim": self.rim, "n": self.n, "t": o.t, "play": o.play });
         self.words.save(&mut s);
         s.to_string()
     }
@@ -116,6 +156,10 @@ impl Generator for NapkinHolder {
         let was = self.caddy();
         if pick(ui, tx, "npk-kind", tx.t("crk.kind"), &mut self.o.kind, &KINDS, "npk.kind.") && was != self.caddy() {
             self.sizes();
+        }
+        if self.is_ring() {
+            self.ring_fields(ui, c);
+            return;
         }
         let (stand, caddy) = (self.o.kind == "stand", self.caddy());
         super::form::card(ui, tx, "size");
@@ -178,9 +222,24 @@ impl Generator for NapkinHolder {
         let (tx, mut warn) = (c.tx, vec![]);
         let tool = if c.mode == "mill" { c.tool_d.unwrap_or(0.0) } else { 0.0 };
         let (o, f) = (&self.o, |v: f64| to_fixed(v, 0));
+        let ring = self.is_ring();
         let Some(m) = self.made(c, tool, &mut warn) else {
+            if ring {
+                return Out { warn: vec![tx.tv("pst.warnRim", &[("v", f(napkinring::least(o.t).ceil()))])], ..Out::default() };
+            }
             return Out { warn: vec![tx.t(if self.caddy() { "npk.warnCaddy" } else { "npk.warnSmall" })], ..Out::default() };
         };
+        if ring {
+            let k = self.names().len();
+            if k > self.n {
+                warn.push(tx.tv("cbl.warnNames", &[("n", k.to_string())]));
+            }
+            let l = laid(tx, &m.pieces, c.bed);
+            warn.extend(bed_warnings(tx, &l));
+            let n = l.parts.len().to_string();
+            let info = vec![tx.tv("cbl.infoLoose", &[("n", n.clone()), ("w", f(m.size[0])), ("h", f(m.size[1]))]), tx.t("npk.build.ring")];
+            return Out { layout: Layout::Keep, info, warn, done: tx.tv("sto.done", &[("n", n)]), parts: l.parts };
+        }
         let caddy = self.caddy();
         if caddy && o.w < self.need() - 1e-6 {
             warn.push(tx.tv("npk.warnWide", &[("v", f(self.need().ceil()))]));
@@ -212,6 +271,25 @@ impl Generator for NapkinHolder {
     }
 }
 
+impl NapkinHolder {
+    /// Felder der Ringe
+    fn ring_fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
+        let tx = c.tx;
+        super::form::card(ui, tx, "shape");
+        pick(ui, tx, "npk-form", tx.t("cst.shape"), &mut self.form, &super::forms(&["round"], &ALL), "cst.shape.");
+        super::form::card(ui, tx, "size");
+        count(ui, tx.t("cst.n"), &mut self.n, 1, 24);
+        num(ui, tx.t("npk.hole"), &mut self.hole, 20.0, 80.0, 1.0, "mm");
+        hint(ui, tx.t("npk.holeHint"));
+        num(ui, tx.t("pst.rim"), &mut self.rim, 6.0, 40.0, 1.0, "mm");
+        super::form::card(ui, tx, "text");
+        self.words.fields(ui, tx, "npk", tx.t("cst.names"));
+        hint(ui, tx.t("cbl.namesHint"));
+        super::form::card(ui, tx, "fit");
+        num(ui, tx.t("box.t"), &mut self.o.t, 2.0, 15.0, 0.1, "mm");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -226,7 +304,7 @@ mod tests {
                 s.spawn(move || {
                     for kind in KINDS {
                         let open = SIZES[i % 3];
-                        let set = format!(r#"{{"kind":"{kind}","theme":"{theme}","open":"{}","top":"{}","look":"{}","text":"{}","w":{},"h":{},"weight":{}}}"#, open.0, TOPS[i % 3], LOOKS[i % 2], if i % 4 == 1 { "Guten Appetit" } else { "" }, open.1 * if kind == "caddy" { 1.5 } else { 0.9 }, open.1 * 0.8, i % 5 != 2);
+                        let set = format!(r#"{{"kind":"{kind}","theme":"{theme}","open":"{}","top":"{}","look":"{}","text":"{}","w":{},"h":{},"weight":{},"form":"{}","n":{}}}"#, open.0, TOPS[i % 3], LOOKS[i % 2], if i % 4 == 1 { "Guten Appetit" } else { "" }, open.1 * if kind == "caddy" { 1.5 } else { 0.9 }, open.1 * 0.8, i % 5 != 2, if i == 0 { "round" } else { ALL[(i - 1) % ALL.len()] }, 1 + i);
                         let (mode, tool) = if i % 2 == 0 { ("laser", None) } else { ("mill", Some(3.0)) };
                         let c = Ctx { tx, bed: [1600.0, 1200.0], mode, tool_d: tool };
                         let mut g = NapkinHolder::default();
@@ -252,7 +330,7 @@ mod tests {
             g.load(&json!({ "kind": kind }).to_string());
             assert!(g.build(&c).warn.is_empty(), "{:?}", g.build(&c).warn);
         }
-        for (set, key) in [(r#"{"h":60,"t":12}"#, "npk.warnSmall"), (r#"{"h":70,"w":80,"t":6,"text":"A"}"#, "npk.warnMotif"), (r#"{"h":200}"#, "npk.warnHigh"), (r#"{"t":2.5}"#, "sw.warn.tool"), (r#"{"kind":"caddy","w":100}"#, "npk.warnCaddy"), (r#"{"kind":"caddy","w":180}"#, "npk.warnWide")] {
+        for (set, key) in [(r#"{"h":60,"t":12}"#, "npk.warnSmall"), (r#"{"h":70,"w":80,"t":6,"text":"A"}"#, "npk.warnMotif"), (r#"{"h":200}"#, "npk.warnHigh"), (r#"{"t":2.5}"#, "sw.warn.tool"), (r#"{"kind":"caddy","w":100}"#, "npk.warnCaddy"), (r#"{"kind":"caddy","w":180}"#, "npk.warnWide"), (r#"{"kind":"ring","t":10,"rim":10}"#, "pst.warnRim"), (r#"{"kind":"ring","n":1,"text":"Emma, Ben"}"#, "cbl.warnNames")] {
             let mut g = NapkinHolder::default();
             g.load(set);
             let start: String = tx.t(key).chars().take_while(|c| *c != '{').collect();

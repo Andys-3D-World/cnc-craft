@@ -939,6 +939,8 @@ pub struct GenWin {
     /// „Auseinander“ 0 … 1 und Blick der 3D-Ansicht (bei jedem Öffnen zurück wie in der App)
     explode: f64,
     cam: box3d::Cam,
+    /// Blick, den die Vorlage zuletzt vorgegeben hat: neue Vorlage = neuer Blick, solange niemand gedreht hat
+    cam0: box3d::Cam,
     /// Material der 3D-Vorschau (Kennung wie in der Simulation, "off" = Farben des Generators): für Laser und Fräse,
     /// dahinter für Plasma – dort ist es immer Blech (gemerkt unter `MAT_KEYS`)
     mats: [String; 2],
@@ -1057,6 +1059,7 @@ impl GenWin {
             flat3: false,
             explode: 0.0,
             cam: box3d::Cam::default(),
+            cam0: box3d::Cam::default(),
             sel3: None,
             gid: crate::mesh3d::new_id(),
             gpu: None,
@@ -1215,6 +1218,7 @@ impl GenWin {
     fn fresh_view(&mut self) {
         self.explode = 0.0;
         self.cam = self.open.map_or_else(box3d::Cam::default, |i| self.gens[i].cam3d());
+        self.cam0 = self.cam;
         self.sel3 = None;
         self.open3.clear();
         self.open_k.clear();
@@ -1332,7 +1336,7 @@ impl GenWin {
         if three && has3d {
             // fertige Kiste: ziehen = drehen, Rad = zoomen, Doppelklick = zurück
             // Klick (ohne Ziehen) = Platte auswählen, Klick daneben = Auswahl weg
-            let mut cam = self.cam;
+            let mut cam = box3d::follow(self.cam, &mut self.cam0, self.gens[i].cam3d());
             cam.input(&resp, ui);
             if resp.double_clicked() {
                 cam = self.gens[i].cam3d();

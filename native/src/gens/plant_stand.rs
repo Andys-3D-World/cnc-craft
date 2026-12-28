@@ -50,7 +50,7 @@ impl PlantStand {
     }
     fn more(&self, tool: f64) -> plantmore::Opts {
         let o = &self.o;
-        plantmore::Opts { wall: o.kind == "wall", pot: o.pot, rim: self.rim, h: o.h, form: outline(&o.shape, o.pot + 2.0 * self.rim), cords: self.cords, cord: self.cord, screw: self.screw, motif: theme(&self.theme).and_then(|t| tile(t.0[0])).unwrap_or_default(), size: o.size, t: o.t, play: o.play, tool }
+        plantmore::Opts { wall: o.kind == "wall", n: 1, gap: 0.0, strip: 0.0, pot: o.pot, rim: self.rim, h: o.h, form: outline(&o.shape, o.pot + 2.0 * self.rim), cords: self.cords, cord: self.cord, screw: self.screw, motif: theme(&self.theme).and_then(|t| tile(t.0[0])).into_iter().collect(), size: o.size, t: o.t, play: o.play, tool }
     }
     fn made(&self, tool: f64) -> Option<Stand> {
         if self.hangs() {
