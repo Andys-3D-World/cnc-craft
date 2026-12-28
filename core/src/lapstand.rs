@@ -1,11 +1,12 @@
 //! LAPTOP-STÄNDER: zwei schräge Seiten mit zwei Querbrettern, oder zwei Platten, die sich kreuzen und ohne Leim zerlegen lassen.
+//! `riser` ist ein gerades Podest für den Bildschirm mit Fächern darunter.
 //! Welt: vorn (Nase, davor sitzt man) ist y = 0, nach hinten steigt die Auflage an.
 use crate::flatkit::{area_of, cut, material, rect, soften, tidy, XY};
 use crate::kit::{mortises, plate, tabs, tenons, with_tenons, Piece, Place};
 use crate::polyclip::Multi;
 use crate::polyoffset::offset_polygon;
 
-pub const KINDS: [&str; 2] = ["frame", "cross"];
+pub const KINDS: [&str; 3] = ["frame", "cross", "riser"];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Opts {
@@ -18,8 +19,10 @@ pub struct Opts {
     pub tilt: f64,
     /// so weit steht die Nase vorn über die Auflage
     pub lip: f64,
-    /// Ausschnitt in den Seiten
+    /// Ausschnitt in den Seiten; beim Podest bleibt unter der Rückwand Platz für Kabel
     pub open: bool,
+    /// Fächer unter dem Podest
+    pub cells: usize,
     pub t: f64,
     pub play: f64,
     pub tool: f64,
@@ -30,6 +33,8 @@ pub struct Stand {
     /// Teil und Feld für den Text (nur bei `frame`: auf dem hinteren Brett, von hinten zu lesen)
     pub text: Option<(usize, [f64; 4])>,
     pub size: [f64; 3],
+    /// freie Weite zwischen zwei Stützen (nur Podest)
+    pub free: f64,
 }
 
 /// Breite der Nase und der Stege in den Seiten
@@ -40,7 +45,11 @@ fn web(t: f64) -> f64 {
     (3.5 * t).max(20.0)
 }
 pub fn stand(o: &Opts) -> Result<Stand, String> {
-    if o.kind == "cross" { cross(o) } else { frame(o) }
+    match o.kind.as_str() {
+        "cross" => cross(o),
+        "riser" => riser(o),
+        _ => frame(o),
+    }
 }
 
 fn frame(o: &Opts) -> Result<Stand, String> {
@@ -89,7 +98,7 @@ fn frame(o: &Opts) -> Result<Stand, String> {
         Piece::new("lapFront", rail(hf, &tf)?, vec![Place::front([t, xf + t / 2.0, y0])]),
     ];
     let e = 8.0;
-    Ok(Stand { pieces, text: Some((1, [e, 6.0, wi - e, hb - 6.0])), size: [o.w, dd - x0, h.max(out[1].max(tip[1]))] })
+    Ok(Stand { pieces, text: Some((1, [e, 6.0, wi - e, hb - 6.0])), size: [o.w, dd - x0, h.max(out[1].max(tip[1]))], free: 0.0 })
 }
 
 fn cross(o: &Opts) -> Result<Stand, String> {
@@ -138,12 +147,71 @@ fn cross(o: &Opts) -> Result<Stand, String> {
         Piece::new("lapCross", upper, vec![Place { o: [-na[0] * t / 2.0, -na[1] * t / 2.0, 0.0], u: [ux, uy, 0.0], v: [0.0, 0.0, 1.0] }]),
         Piece::new("lapCross", lower, vec![Place { o: [o.w - nb[0] * t / 2.0, -nb[1] * t / 2.0, 0.0], u: [-ux, uy, 0.0], v: [0.0, 0.0, 1.0] }]),
     ];
-    Ok(Stand { pieces, text: None, size: [o.w + 2.0 * (n - lx) * ux, dd + (n - lx) * uy, h.max(ly)] })
+    Ok(Stand { pieces, text: None, size: [o.w + 2.0 * (n - lx) * ux, dd + (n - lx) * uy, h.max(ly)], free: 0.0 })
+}
+/// Podest: oben ein Brett w × d, darunter Seiten, Zwischenwände und eine Rückwand; alle Zapfen gehen nach oben ins Brett
+fn riser(o: &Opts) -> Result<Stand, String> {
+    let (t, tool, w, d) = (o.t, o.tool, o.w, o.d);
+    let cells = o.cells.clamp(1, 6);
+    let hi = o.front - t;
+    // Rand des Bretts neben den Seiten; hinten steht die Rückwand noch einmal so weit davor
+    let e = (1.2 * t).max(8.0);
+    let (y0, y1) = (e, d - e);
+    let yb = y1 - (1.2 * t).max(6.0);
+    let wi = w - 2.0 * (e + t);
+    let hb = if o.open { (0.6 * hi).max(3.0 * t) } else { hi };
+    let free = (wi - (cells - 1) as f64 * t) / cells as f64;
+    // vorn auf dem Brett bleibt ein Streifen ohne Zapfen für einen Text
+    let strip = (0.18 * d).clamp(16.0, 45.0);
+    let (zb, front) = (hi - hb, strip - y0 + 4.0);
+    if hi < 4.0 * t.max(5.0) || free < 40.0 || yb - y0 - front < 6.0 * t || hb > hi {
+        return Err("small".into());
+    }
+    let shift = |q: Vec<XY>, d: f64| q.iter().map(|q| [q[0] + d, q[1] + d]).collect::<Vec<_>>();
+    let back = |q: &[XY], l: f64| q.iter().map(|q| [l - q[1], l - q[0]]).collect::<Vec<_>>();
+    // Zapfen: Seiten und Zwischenwände oben, Rückwand an den Seiten, Rückwand oben je Fach
+    let (ls, ld) = (y1 - y0, yb - t - y0);
+    let (ts, td, tb) = (shift(tabs(ld - front, 70.0, t), front), shift(tabs(ld - front - t, 70.0, t), front), tabs(hb, 60.0, t));
+    let xs: Vec<f64> = (0..=cells).map(|k| e + k as f64 * (free + t)).collect();
+    let tw: Vec<XY> = (0..cells).flat_map(|k| shift(tabs(free, 90.0, t), k as f64 * (free + t))).collect();
+    let mut side_tabs = tenons([ls, hi], [0.0, hi], &back(&ts, ls), t);
+    side_tabs.truncate(ts.len());
+    let side = plate(with_tenons(rect(0.0, 0.0, ls, hi), &side_tabs, tool)?, &mortises([ld + t / 2.0, zb], true, &tb, t, o.play, tool))?;
+    let mut e1 = tenons([ld, hi], [0.0, hi], &back(&td, ld), t);
+    e1.extend(tenons([ld, zb], [ld, hi], &tb, t));
+    let inner = with_tenons(rect(0.0, 0.0, ld, hi), &e1, tool)?;
+    let mut e2 = tenons([wi, 0.0], [wi, hb], &tb, t);
+    e2.extend(tenons([wi, hb], [0.0, hb], &back(&tw, wi), t));
+    e2.extend(tenons([0.0, hb], [0.0, 0.0], &back(&tb, hb), t));
+    let mut cuts: Vec<Multi> = vec![];
+    let mut top: Vec<Multi> = mortises([e + t, yb - t / 2.0], false, &tw, t, o.play, tool);
+    for (k, x) in xs.iter().enumerate() {
+        let outer = k == 0 || k == cells;
+        top.extend(mortises([x + t / 2.0, y0], true, if outer { &ts } else { &td }, t, o.play, tool));
+        if !outer {
+            cuts.extend(mortises([x - e - t / 2.0, 0.0], true, &tb, t, o.play, tool));
+        }
+    }
+    let rear = plate(with_tenons(rect(0.0, 0.0, wi, hb), &e2, tool)?, &cuts)?;
+    let board = plate(area_of(crate::flatkit::round_rect(0.0, 0.0, w, d, 8.0)), &top)?;
+    let mut pieces = vec![
+        Piece::new("riserTop", board, vec![Place::flat([0.0, 0.0, hi])]),
+        Piece::new("riserSide", side, [xs[0], xs[cells]].map(|x| Place::side([x, y0, 0.0])).to_vec()),
+        Piece::new("riserBack", rear, vec![Place::front([e + t, yb, zb])]),
+    ];
+    if cells > 1 {
+        pieces.push(Piece::new("riserWall", inner, xs[1..cells].iter().map(|x| Place::side([*x, y0, 0.0])).collect()));
+    }
+    Ok(Stand { pieces, text: Some((0, [e, 6.0, w - e, strip - 2.0])), size: [w, d, o.front], free })
+}
+/// ab dieser freien Weite biegt sich das Brett sichtbar durch: Bei einem Bildschirm mit 5 kg sind es dann etwa 1 mm
+pub fn sag(t: f64) -> f64 {
+    45.0 * t
 }
 
 #[cfg(test)]
 pub(crate) fn defaults(kind: &str) -> Opts {
-    Opts { kind: kind.into(), w: 230.0, d: 210.0, front: 40.0, tilt: 18.0, lip: 14.0, open: true, t: 5.0, play: 0.15, tool: 0.0 }
+    Opts { kind: kind.into(), w: 230.0, d: 210.0, front: 40.0, tilt: 18.0, lip: 14.0, open: true, cells: 2, t: 5.0, play: 0.15, tool: 0.0 }
 }
 
 #[cfg(test)]
@@ -154,7 +222,7 @@ mod tests {
 
     #[test]
     fn every_stand_goes_together() {
-        for kind in KINDS {
+        for kind in ["frame", "cross"] {
             for (w, d, front, tilt, open, t, tool) in [(230.0, 210.0, 40.0, 18.0, true, 5.0, 0.0), (200.0, 180.0, 60.0, 8.0, true, 3.0, 0.0), (260.0, 240.0, 50.0, 30.0, true, 9.0, 6.0), (280.0, 200.0, 45.0, 12.0, false, 6.0, 3.0)] {
                 let o = Opts { w, d, front, tilt, open, t, tool, ..defaults(kind) };
                 let s = stand(&o).unwrap();
@@ -176,7 +244,7 @@ mod tests {
     /// von Hand: 200 lang bei 30° sind 100 höher; die Auflage beider Bauarten liegt auf derselben Ebene
     #[test]
     fn a_stand_by_hand() {
-        for kind in KINDS {
+        for kind in ["frame", "cross"] {
             let o = Opts { d: 200.0, tilt: 30.0, front: 50.0, w: 220.0, ..defaults(kind) };
             let s = stand(&o).unwrap();
             assert!((s.size[2] - 150.0).abs() < 1e-9, "{kind}");
@@ -191,6 +259,37 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+    #[test]
+    fn every_riser_goes_together() {
+        for (w, d, front, cells, open, t, tool) in [(460.0, 220.0, 100.0, 2, true, 5.0, 0.0), (300.0, 160.0, 60.0, 1, false, 3.0, 0.0), (900.0, 280.0, 140.0, 5, true, 12.0, 6.0), (600.0, 240.0, 90.0, 4, false, 9.0, 3.0)] {
+            let o = Opts { w, d, front, cells, open, t, tool, ..defaults("riser") };
+            let s = stand(&o).unwrap();
+            assert_eq!(clash(&s.pieces, t, 0.03), None, "{cells} {t}");
+            for p in &s.pieces {
+                assert_eq!(p.area.len(), 1, "{cells} {}", p.name);
+                let th = thinnest(&p.area).unwrap_or((9.0, [0.0; 2]));
+                assert!(th.0 > 2.9, "{cells} {t} {}: {th:?}", p.name);
+            }
+            let (i, q) = s.text.unwrap();
+            // im Feld für den Text ist kein Zapfen
+            let n = 40;
+            assert!((0..=n).flat_map(|x| [q[1], (q[1] + q[3]) / 2.0, q[3]].map(|y| (x, y))).all(|(x, y)| inside(&s.pieces[i].area, q[0] + (q[2] - q[0]) * x as f64 / n as f64, y)), "{cells}");
+            assert_eq!(s.pieces.iter().map(|p| p.at.len()).sum::<usize>(), 3 + cells);
+        }
+        assert!(stand(&Opts { front: 25.0, t: 9.0, ..defaults("riser") }).is_err());
+        assert!(stand(&Opts { w: 150.0, cells: 4, ..defaults("riser") }).is_err());
+        // von Hand: 460 − 2 · 8 Rand − 2 · 5 Seiten = 434, abzüglich einer Wand geteilt durch 2
+        assert!((stand(&Opts { w: 460.0, ..defaults("riser") }).unwrap().free - 214.5).abs() < 1e-9);
+    }
+    /// von Hand: Balken auf zwei Stützen, Kraft F in der Mitte: F · L³ / (48 · E · I). 50 N, Tiefe 220, Sperrholz mit E = 4000
+    #[test]
+    fn the_board_sags_about_a_millimetre_at_the_limit() {
+        for t in [5.0f64, 9.0, 15.0] {
+            let i = 220.0 * t.powi(3) / 12.0;
+            let f = 50.0 * sag(t).powi(3) / (48.0 * 4000.0 * i);
+            assert!(f > 0.9 && f < 1.5, "{t}: {f}");
         }
     }
 }

@@ -653,6 +653,10 @@ mod cableclip;
 mod plantstand;
 #[path = "../../core/src/marblerun.rs"]
 mod marblerun;
+#[path = "../../core/src/pinboard.rs"]
+mod pinboard;
+#[path = "../../core/src/slatlamp.rs"]
+mod slatlamp;
 #[path = "../../core/src/bitrack.rs"]
 mod bitrack;
 #[path = "../../core/src/dicetower.rs"]

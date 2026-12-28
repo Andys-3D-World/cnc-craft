@@ -6,6 +6,7 @@ use crate::kit::{mortises, plate, tabs, tenons, with_tenons, Piece, Place};
 use crate::polyclip::Multi;
 use std::f64::consts::PI;
 
+#[cfg(test)]
 pub const KINDS: [&str; 2] = ["zigzag", "curve"];
 /// Form der Rückwand über der Bahn
 pub const TOPS: [&str; 3] = ["arch", "house", "flat"];

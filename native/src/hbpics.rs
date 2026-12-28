@@ -378,6 +378,7 @@ static PICS: &[(&str, Pic)] = &[
             c("phoneStand", r#"{"text":"Emma"}"#, Solid, "phs.device.phone"),
             c("phoneStand", r#"{"device":"tablet","text":"Büro","place":"rest"}"#, Solid, "phs.device.tablet"),
             c("phoneStand", r#"{"puck":58,"w":90,"light":false}"#, Solid, "phs.pic.puck"),
+            c("phoneStand", r#"{"kind":"cross"}"#, Solid, "phs.kind.cross"),
         ]),
     ),
     (
@@ -394,6 +395,8 @@ static PICS: &[(&str, Pic)] = &[
             c("lamp", "{}", Solid, "lmp.kind.table"),
             c("lamp", r#"{"kind":"hang","pattern":"honeycomb","sides":8,"h":140}"#, Solid, "lmp.kind.hang"),
             c("lamp", r#"{"pattern":"window","sides":4,"h":160}"#, Solid, "box.pat.window"),
+            c("lamp", r#"{"kind":"slats"}"#, Solid, "lmp.kind.slats"),
+            c("lamp", r#"{"kind":"slatsHang","shape":"wave","slats":30,"dia":220,"h":180}"#, Solid, "lmp.kind.slatsHang"),
         ]),
     ),
     (
@@ -546,6 +549,7 @@ static PICS: &[(&str, Pic)] = &[
             c("marbleRun", "{}", Solid, "mrb.kind.zigzag"),
             c("marbleRun", r#"{"kind":"curve"}"#, Solid, "mrb.kind.curve"),
             c("marbleRun", r#"{"kind":"curve"}"#, Part(2), "gen.3d.p.marbleLeft"),
+            c("marbleRun", r#"{"kind":"pins","text":"Emma"}"#, Solid, "mrb.kind.pins"),
         ]),
     ),
     (
@@ -616,7 +620,7 @@ static PICS: &[(&str, Pic)] = &[
     ),
     (
         "laptopstand",
-        Pic::Gens(2, 0.95, &[c("laptopStand", r#"{"text":"Emma"}"#, Solid, "lps.kind.frame"), c("laptopStand", r#"{"kind":"cross"}"#, Solid, "lps.kind.cross")]),
+        Pic::Gens(3, 0.95, &[c("laptopStand", r#"{"text":"Emma"}"#, Solid, "lps.kind.frame"), c("laptopStand", r#"{"kind":"cross"}"#, Solid, "lps.kind.cross"), c("laptopStand", r#"{"kind":"riser"}"#, Solid, "lps.kind.riser")]),
     ),
     (
         "eggstand",

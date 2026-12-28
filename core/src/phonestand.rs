@@ -1,6 +1,7 @@
 //! HANDY- UND TABLET-HALTER zum Zusammenstecken: zwei Rippen tragen eine schräge Lehne, einen Sitz und eine Lippe davor. Die
 //! Rippen haben Zapfen, die durch Schlitze in den drei Platten gehen und vorn bündig sind. Ein Gerät darf breiter sein als der
 //! Halter: nichts steht neben ihm hoch. Kabel von unten durch ein Fenster im Sitz, Ladescheibe in einem runden Loch der Lehne.
+//! `cross` ist die Ausführung zum Mitnehmen: zwei gleiche Platten, die sich kreuzen, ohne Leim.
 //!
 //! Rechnung in der Ebene der Lehne: p = nach vorn (weg von der Lehne), s = an der Lehne hoch, beide ab der Innenkante von
 //! Sitz und Lehne. Der Platz des Geräts ist p > 0 und s > 0.
@@ -44,6 +45,8 @@ pub struct Stand {
     /// freie Mitte von Lippe und Lehne für die Schrift: x0, y0, x1, y1 auf der Platte
     pub lip_box: [f64; 4],
     pub rest_box: [f64; 4],
+    /// nur gekreuzt: So weit stehen die beiden Haken auseinander (außen), breiter muss das Gerät sein
+    pub apart: f64,
 }
 
 pub fn stand(o: &Opts) -> Result<Stand, String> {
@@ -144,6 +147,79 @@ pub fn stand(o: &Opts) -> Result<Stand, String> {
     Ok(out)
 }
 
+/// So hoch liegt das Gerät beim gekreuzten Halter mindestens
+pub const LOW: f64 = 24.0;
+/// Zwei Platten über Kreuz. Jede steht schräg zum Gerät, deshalb ist die Nut um die Schräge ihrer Dicke weiter. Gebraucht werden
+/// Breite, Höhe der Lehne, Gerät, Neigung, Leiste und der Platz unter dem Gerät; das Kabel kommt von unten zwischen den Haken.
+pub fn cross(o: &Opts) -> Result<Stand, String> {
+    let (t, a, tool) = (o.t, o.angle.to_radians(), o.tool);
+    let (sin, cos) = a.sin_cos();
+    let (bar, nose) = ((3.0 * t).max(12.0), (2.0 * t).max(8.0));
+    // so hoch liegt das Gerät mindestens: Beide Schlitze brauchen genug Holz
+    let lift = o.lift.max(bar).max(LOW);
+    // Tiefe und Schräge hängen voneinander ab: ein paar Schritte reichen
+    let (mut depth, mut found) = (o.w, None);
+    // Breite des Schlitzes: Die andere Platte geht schräg hindurch
+    let gap = |depth: f64| {
+        let th = 2.0 * depth.atan2(o.w);
+        t * (1.0 + th.cos().abs()) / th.sin() + o.play
+    };
+    let relief = (tool / 2.0).max(0.8);
+    for _ in 0..40 {
+        let skew = t / 2.0 * o.w / o.w.hypot(depth);
+        let (ep, es) = (skew * sin, skew * cos);
+        let z0 = lift + es * sin;
+        let yz = move |p: f64, s: f64| [-p * sin + s * cos, z0 + p * cos + s * sin];
+        let out = o.dev_t + ep + nose;
+        let yf = yz(out, -es)[0];
+        let (top, behind) = (yz(-ep, o.h), yz(-ep - bar, o.h - bar * 0.4));
+        let y_c = yz(o.dev_t / 2.0, o.dev_h / 2.0)[0];
+        let yb = (y_c + (o.dev_h * 0.12).max(12.0)).max(behind[0] * 0.75).max(yf + 4.0 * bar);
+        // der Schlitz in der Mitte liegt ein Stück hinter der Ecke der Nut
+        let yb = yb.max(2.0 * (yz(-ep, -es)[0] + relief + 4.0 + gap(depth) / 2.0) - yf);
+        depth = yb - yf;
+        let ring = vec![[yf, 0.0], [yb, 0.0], [yb, bar * 0.6], behind, top, yz(-ep, -es), yz(o.dev_t + ep, -es), yz(o.dev_t + ep, o.lip), yz(out, o.lip), yz(out, -es)];
+        found = Some((ring, yf, yb - y_c));
+    }
+    let (ring, yf, safe) = found.ok_or("small")?;
+    let k = o.w.hypot(depth);
+    let wide = k / depth;
+    let ring: Vec<XY> = ring.iter().map(|q| [(q[0] - yf) * wide, q[1]]).collect();
+    // außen rund; in den Ecken der Nut ist Luft für den Fräser und für die Kante des Geräts
+    let mut cuts = vec![area_of(circle(ring[5], relief)), area_of(circle(ring[6], relief))];
+    // Schlitz in der Mitte. Oberkante links und rechts davon: Dort steigt die Lehne an
+    let gap = gap(depth);
+    let (l, r) = (k / 2.0 - gap / 2.0, k / 2.0 + gap / 2.0);
+    let line = |x: f64| ring[5][1] + ((x - ring[5][0]) / wide * sin / cos).max(0.0);
+    let hr = line(r);
+    // Vor dem oberen Schlitz bliebe eine Spitze stehen: sie wird gekappt, sobald sie schmaler als 4 mm ist
+    let tooth = line(l - 4.0);
+    // unten offen: vier Füße statt zweier langer Kanten
+    let (foot, arch) = ((0.2 * k).max(3.0 * t).max(14.0), (lift - 1.3 * bar).min(tooth - 22.0));
+    let low = if arch > 6.0 && k > 3.0 * foot { arch } else { 0.0 };
+    if low > 0.0 {
+        let q = [[foot, -9.0], [k - foot, -9.0], [k - foot - 0.4 * low, low], [foot + 0.4 * low, low]];
+        cuts.push(area_of(soften(&q, (0.4 * low).max(tool / 2.0 + 0.1), 0.0)));
+    }
+    let body = cut(area_of(soften(&ring, 2.5, 0.0)), &cuts)?;
+    let half = (tooth + low) / 2.0;
+    if tooth - low < 20.0 || l < ring[5][0] + relief + 3.0 || r + 2.0 * t > k || ring[4][1] < hr + 10.0 || ring[7][0] > l - 2.0 {
+        return Err("small".into());
+    }
+    let tip = area_of(vec![[l - 4.0, tooth], [r - 0.01, tooth], [r - 0.01, hr + 1.0], [l - 4.0, tooth + 1.0]]);
+    let upper = cut(body.clone(), &[area_of(crate::flatkit::slot(l, half - o.play / 2.0, r, hr + 1.0, tool, [true, true, false, false])), tip])?;
+    let lower = cut(body, &[area_of(crate::flatkit::slot(l, low - 9.0, r, half + o.play / 2.0, tool, [false, false, true, true]))])?;
+    if upper.len() != 1 || lower.len() != 1 {
+        return Err("small".into());
+    }
+    let (ux, uy) = (o.w / k, depth / k);
+    let at = |x: f64, nx: f64, ny: f64, ux: f64| vec![Place { o: [x - nx * t / 2.0, yf - ny * t / 2.0, 0.0], u: [ux, uy, 0.0], v: [0.0, 0.0, 1.0] }];
+    let pieces = vec![Piece::new("lapCross", upper, at(0.0, uy, -ux, ux)), Piece::new("lapCross", lower, at(o.w, uy, ux, -ux))];
+    // Mitte der Nut in der Tiefe: dort stehen die Platten so weit auseinander
+    let y = (-o.dev_t / 2.0 * sin - yf) / depth;
+    Ok(Stand { pieces, depth, safe, puck_fits: true, apart: o.w * (1.0 - 2.0 * y).abs() + t / uy, ..Default::default() })
+}
+
 #[cfg(test)]
 pub(crate) fn defaults() -> Opts {
     Opts { w: 80.0, h: 110.0, dev_h: 160.0, dev_t: 14.0, angle: 68.0, lip: 12.0, lift: 32.0, t: 4.0, play: 0.15, cable: 16.0, puck: 0.0, light: true, radius: 6.0, tool: 0.0 }
@@ -201,5 +277,67 @@ mod tests {
         // zu wenig Platz für die Ladescheibe
         assert!(stand(&Opts { puck: 60.0, w: 70.0, ..defaults() }).unwrap().puck_fits == false);
         assert!(stand(&Opts { puck: 56.0, w: 100.0, ..defaults() }).unwrap().puck_fits);
+    }
+    #[test]
+    fn two_crossed_plates_hold_the_phone() {
+        for (w, h, dev_h, dev_t) in [(80.0, 110.0, 150.0, 13.0), (85.0, 120.0, 170.0, 15.0), (170.0, 160.0, 250.0, 14.0), (70.0, 80.0, 140.0, 9.0)] {
+            for angle in [50.0, 60.0, 68.0, 75.0] {
+                for (t, tool, lift) in [(3.0, 0.0, 32.0), (4.0, 0.0, 0.0), (5.0, 3.0, 40.0), (6.0, 3.0, 20.0)] {
+                    let o = Opts { w, h, dev_h, dev_t, angle, t, tool, lift, ..defaults() };
+                    let name = format!("{w} {h} {dev_t} {angle}° t{t} tool{tool} lift{lift}");
+                    let s = cross(&o).unwrap_or_else(|e| panic!("{name}: {e}"));
+                    for p in &s.pieces {
+                        assert_eq!(p.area.len(), 1, "{name}");
+                        let th = thinnest(&p.area).unwrap_or((9.0, [0.0; 2]));
+                        assert!(th.0 > 2.9, "{name}: {th:?}");
+                    }
+                    assert_eq!(clash(&s.pieces, t, 0.03), None, "{name}");
+                    assert!(s.safe >= 12.0, "{name}: {}", s.safe);
+                    // das Gerät (0 < p < Dicke, s > 0) berührt an beiden Seiten der Platte kein Holz, liegt aber hinten und unten an
+                    let (sin, cos) = angle.to_radians().sin_cos();
+                    let k = w.hypot(s.depth);
+                    let skew = t / 2.0 * w / k;
+                    let z0 = lift.max((3.0 * t).max(12.0)).max(LOW) + skew * cos * sin;
+                    let yf = s.pieces[0].at[0].o[1] - w / k * t / 2.0;
+                    for p in &s.pieces {
+                        let wood = |f: f64, pp: f64, ss: f64| {
+                            let y = -pp * sin + ss * cos + f * skew;
+                            crate::kit::inside(&p.area, (y - yf) * k / s.depth, z0 + pp * cos + ss * sin)
+                        };
+                        for f in [-1.0, 0.0, 1.0] {
+                            for i in 0..=20 {
+                                for j in 0..=20 {
+                                    let (pp, ss) = (0.1 + (dev_t - 0.2) * i as f64 / 20.0, 0.1 + (dev_h - 0.2) * j as f64 / 20.0);
+                                    assert!(!wood(f, pp, ss), "{name}: {f} {pp} {ss}");
+                                }
+                            }
+                        }
+                        let touch = |pp: f64, ss: f64| [-1.0, 1.0].iter().any(|f| wood(*f, pp, ss));
+                        assert!(touch(-0.3, h * 0.9), "{name}: rest");
+                        assert!(touch(dev_t / 2.0, -0.3), "{name}: seat");
+                        assert!(touch(dev_t + 0.3, o.lip * 0.5), "{name}: lip");
+                    }
+                }
+            }
+        }
+        // an den Grenzen der Felder: entweder passt es oder es wird abgelehnt
+        let mut good = 0;
+        for w in [50.0, 120.0, 400.0] {
+            for h in [40.0, 100.0, 350.0] {
+                for (dev_h, dev_t) in [(60.0, 8.0), (450.0, 40.0)] {
+                    for angle in [45.0, 64.0, 82.0] {
+                        for (t, lift) in [(2.5, 0.0), (12.0, 120.0)] {
+                            let o = Opts { w, h, dev_h, dev_t, angle, t, lift, lip: 40.0, ..defaults() };
+                            let Ok(s) = cross(&o) else { continue };
+                            good += 1;
+                            assert_eq!(clash(&s.pieces, t, 0.05), None, "{w} {h} {dev_h} {angle} {t}");
+                            assert!(s.pieces.iter().all(|p| p.area.len() == 1 && thinnest(&p.area).unwrap_or((9.0, [0.0; 2])).0 > 1.9), "{w} {h} {dev_h} {angle} {t}");
+                        }
+                    }
+                }
+            }
+        }
+        assert!(good > 40, "{good}");
+        assert!(cross(&Opts { h: 40.0, dev_h: 450.0, angle: 45.0, ..defaults() }).is_err());
     }
 }

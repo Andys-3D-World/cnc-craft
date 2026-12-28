@@ -25,7 +25,7 @@ pub enum View {
 const KITS: [&str; 47] = ["candleArch", "mobile", "trellis", "clampKit", "shopGauge", "easel", "spinTop", "fourRow", "villageHouse", "petBowl", "cutBoard", "cleat", "vehicle", "jewelStand", "rollHolder", "brainGame", "animals", "laptopStand", "eggStand", "loom", "adventCal", "moneyBox", "headphoneStand", "medalHanger", "napkinHolder", "bitHolder", "diceTower", "placeCard", "windSpinner", "penHolder", "cableHolder", "plantStand", "marbleRun", "tierStand", "teaLight", "bookEnds", "wineRack", "phoneStand", "perpCal", "lamp", "gameBoard", "coatRack", "tray", "gardenHouse", "coasters", "stool", "fireBasket"];
 /// hier bringt die Auswahl eigene Maße mit (Schlüsselbrett 240 breit, Garderobe 600): zuerst nur sie laden,
 /// sonst zeigen beide Bilder dieselben Maße
-const TEMPLATES: [&str; 26] = ["wineRack", "rollHolder", "mobile", "trellis", "clampKit", "shopGauge", "easel", "villageHouse", "petBowl", "cleat", "vehicle", "jewelStand", "brainGame", "animals", "laptopStand", "eggStand", "bitHolder", "windSpinner", "coatRack", "gardenHouse", "stool", "teaLight", "wineRack", "penHolder", "cableHolder", "plantStand"];
+const TEMPLATES: [&str; 26] = ["marbleRun", "rollHolder", "mobile", "trellis", "clampKit", "shopGauge", "easel", "villageHouse", "petBowl", "cleat", "vehicle", "jewelStand", "brainGame", "animals", "laptopStand", "eggStand", "bitHolder", "windSpinner", "coatRack", "gardenHouse", "stool", "teaLight", "wineRack", "penHolder", "cableHolder", "plantStand"];
 struct Job {
     gen: &'static str,
     /// Feld in den gespeicherten Werten (mit Punkt: eine Ebene tiefer)
@@ -87,7 +87,9 @@ fn job(id: &str) -> Option<Job> {
         "cbl-kind" => j("cableHolder", "kind", r#"{"n":3}"#, View::Solid),
         "pst-kind" => j("plantStand", "kind", r#"{"theme":"none"}"#, View::Solid),
         "pst-shape" => j("plantStand", "shape", r#"{"theme":"none"}"#, View::Part(2)),
-        "mrb-kind" => j("marbleRun", "kind", r#"{"n":3,"w":170,"theme":"none","head":0}"#, View::Solid),
+        "phs-kind" => j("phoneStand", "kind", "{}", View::Solid),
+        "lmp-shape" => j("lamp", "shape", r#"{"kind":"slats","slats":20}"#, View::Solid),
+        "mrb-kind" => j("marbleRun", "kind", r#"{"n":3,"w":170,"rows":5,"cols":5,"theme":"none","head":0,"points":false}"#, View::Solid),
         "mrb-top" => j("marbleRun", "top", r#"{"kind":"curve","n":2,"theme":"none"}"#, View::Part(0)),
         "bth-kind" => j("bitHolder", "kind", r#"{"rows":"5 x 6\n4 x 8\n4 x 10","fill":"own","lab":0,"front":false}"#, View::Solid),
         "dct-top" => j("diceTower", "top", r#"{"theme":"none","n":2,"tray":60}"#, View::Solid),

@@ -33,7 +33,6 @@ impl Place {
     pub fn n(&self) -> V3 {
         cross(self.u, self.v)
     }
-    #[cfg(test)]
     pub fn at(&self, x: f64, y: f64, s: f64) -> V3 {
         let n = self.n();
         [0, 1, 2].map(|k| self.o[k] + self.u[k] * x + self.v[k] * y + n[k] * s)
