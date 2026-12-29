@@ -259,12 +259,12 @@ pub fn window_init(raw: Option<&str>, guess: &str) -> CostO {
     let mut o = load(raw);
     if !guess.is_empty() {
         let gs = guess.to_lowercase();
-        let hit = o.prices.iter().find(|(n, _)| n.to_lowercase() == gs).or_else(|| {
-            o.prices.iter().find(|(n, _)| {
-                let nm = n.to_lowercase();
-                nm.contains(&gs) || gs.contains(&nm)
-            })
-        });
+        // ein Preis aus einer anderen Sprache („Pappel-Sperrholz 4 mm“) gilt auch für „Poplar plywood 4 mm“
+        let en = |s: &str| crate::shipnames::material(s, "en").to_lowercase();
+        let g_en = en(guess);
+        let like = |a: &str, b: &str| a.contains(b) || b.contains(a);
+        let tests: [&dyn Fn(&str) -> bool; 4] = [&|n| n.to_lowercase() == gs, &|n| en(n) == g_en, &|n| like(&n.to_lowercase(), &gs), &|n| like(&en(n), &g_en)];
+        let hit = tests.iter().find_map(|t| o.prices.iter().find(|(n, _)| t(n)));
         if let Some((n, _)) = hit {
             o.mat_name = n.clone();
         }

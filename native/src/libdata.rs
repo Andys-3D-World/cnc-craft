@@ -8,6 +8,7 @@
 //! Gespeichert wird nur in der Datei des Probestücks (natstore.rs) unter denselben Schlüsseln wie in der App.
 use crate::natstore::Store;
 use crate::settings::Settings;
+use crate::shipnames::{Name, Part};
 use crate::texts::Texts;
 use crate::{cutdata, fusiontools, latheset, layercuts};
 use serde_json::{json, Map, Number, Value};
@@ -215,6 +216,8 @@ pub struct Libs {
     clock: Option<f64>,
     /// fortlaufend für neue Kennungen
     next: u64,
+    /// Sprache, in der mitgelieferte Namen gezeigt werden (shipnames.rs)
+    lang: String,
 }
 
 fn now_ms() -> f64 {
@@ -263,6 +266,7 @@ impl Libs {
             device,
             clock: None,
             next: now_ms() as u64 % 1_000_000_000,
+            lang: tx.lang.clone(),
         };
         let raw = |k: &str| st.json(k).map(js_json);
         // Fräse: Materialien, Einstellungen (ohne Prüfung übernommen wie Object.assign), Liste, gewähltes Werkzeug
@@ -316,6 +320,10 @@ impl Libs {
         me.plasma.settings = ps;
         // Drehbank: Rust räumt auf, nichts übrig → die ab Werk
         me.lathe.items = js_json(json!(latheset::clean_tools(&raw("cnc_craft_lathe_tools").unwrap_or(Value::Null)))).as_array().cloned().unwrap_or_default();
+        // mitgelieferte Namen in der heutigen Sprache (gespeichert sind sie in der von damals)
+        for k in KINDS {
+            crate::shipnames::follow_all(k, &mut me.lib_mut(k).items, &tx.lang);
+        }
         // Fräs-Profile
         me.profiles = arr(cut_data(json!({ "op": "profiles", "raw": raw(KEY_PROFILES).unwrap_or(json!([])) })));
         me
@@ -597,7 +605,9 @@ impl Libs {
             return (false, false);
         }
         let clean = Self::sanitize_list(k, &Value::Array(entries.to_vec()));
-        let list = crate::rules::sort_by_order(&clean, order);
+        let mut list = crate::rules::sort_by_order(&clean, order);
+        // der andere Rechner kann in einer anderen Sprache laufen
+        crate::shipnames::follow_all(k, &mut list, &self.lang);
         if list.is_empty() {
             return (false, false);
         }
@@ -844,7 +854,9 @@ impl Libs {
         self.merge_ids(k, incoming).0
     }
     /// wie `merge`, dazu die Kennungen, die sich dabei geändert haben (alt, neu) – die Formen werden damit umgehängt
-    fn merge_ids(&mut self, k: Kind, incoming: Vec<Value>) -> (usize, Vec<(String, String)>) {
+    fn merge_ids(&mut self, k: Kind, mut incoming: Vec<Value>) -> (usize, Vec<(String, String)>) {
+        // aus einer Datei in einer anderen Sprache: „Cut“ ist hier „Schneiden“ und kein neuer Eintrag
+        crate::shipnames::follow_all(k, &mut incoming, &self.lang);
         let at = arr(layer_cuts(json!({ "op": "same", "kind": k.id(), "own": self.lib(k).items, "inc": incoming })));
         let (mut added, mut moved) = (0, vec![]);
         for (i, e) in incoming.into_iter().enumerate() {
@@ -883,6 +895,8 @@ impl Libs {
         for e in now {
             items.push(if last.contains(e) { self.laser.get(id_of(e)).cloned().unwrap_or_else(|| e.clone()) } else { self.stamp(e.clone()) });
         }
+        // nach „Rückgängig“ über einen Sprachwechsel hinweg stehen im Projekt noch die Namen von vorher
+        crate::shipnames::follow_all(Kind::Laser, &mut items, &self.lang);
         items.extend(self.laser.items.iter().filter(|x| !has(now, id_of(x))).cloned());
         self.laser.items = Self::sanitize_list(Kind::Laser, &Value::Array(items));
     }
@@ -1000,29 +1014,30 @@ pub fn coating_label(c: &str) -> &'static str {
 
 /// Namensvorschlag: "3 mm Schaftfräser 2-schneidig", "V-Stichel 60° Ø6" (auto_name in toolh.rs)
 pub fn auto_name(x: &Value, tx: &Texts) -> String {
+    auto_recipe(x).say(tx)
+}
+/// Bauplan dazu (shipnames.rs erkennt den Namen daran in jeder Sprache wieder)
+pub fn auto_recipe(x: &Value) -> Name {
     let ty = text(x, "type");
-    let typ = tx.t(&format!("tl.type.{ty}"));
-    let d = fmt(num(x, "diameter"));
-    if ["vbit", "chamfer", "countersink", "spotdrill"].contains(&ty) {
-        return tx.tv("tl.autoNameAngle", &[("type", typ), ("a", fmt(num(x, "angle"))), ("d", d)]);
-    }
-    if ty == "roundover" {
-        return format!("{typ} R{} Ø{d}", fmt(num(x, "cornerR")));
-    }
-    if ty == "tslot" {
-        return format!("{typ} Ø{d}/{}", fmt(num(x, "neckDia")));
-    }
-    if ty == "dragknife" {
-        return format!("{typ} {} mm", fmt(num(x, "knifeOff")));
-    }
-    if ty == "threadmill" {
-        if x.get("threadSingle") == Some(&Value::Bool(true)) {
-            return tx.tv("tl.autoNameSingle", &[("type", typ), ("d", d)]);
+    let typ = ("type", Part::Key(format!("tl.type.{ty}")));
+    let val = |k: &'static str, v: String| (k, Part::Plain(v));
+    let size = |k: &'static str, field: &str| val(k, fmt(num(x, field)));
+    let key = |k: &str| Part::Key(k.into());
+    let plain = |s: &str| Part::Plain(s.into());
+    let d = size("d", "diameter");
+    match ty {
+        "vbit" | "chamfer" | "countersink" | "spotdrill" => Name::new(key("tl.autoNameAngle"), vec![typ, size("a", "angle"), d]),
+        "roundover" => Name::new(plain("{type} R{r} Ø{d}"), vec![typ, size("r", "cornerR"), d]),
+        "tslot" => Name::new(plain("{type} Ø{d}/{neck}"), vec![typ, d, size("neck", "neckDia")]),
+        // die Schneidenlänge bleibt immer in mm
+        "dragknife" => Name::new(plain("{type} {off}"), vec![typ, val("off", format!("{} mm", fmt(num(x, "knifeOff"))))]),
+        "threadmill" if x.get("threadSingle") == Some(&Value::Bool(true)) => Name::new(key("tl.autoNameSingle"), vec![typ, d]),
+        "threadmill" => {
+            let p = num(x, "pitch");
+            Name::new(key("tl.autoNamePitch"), vec![typ, val("p", fmt(if p != 0.0 { p } else { 1.0 })), d])
         }
-        let p = num(x, "pitch");
-        return tx.tv("tl.autoNamePitch", &[("type", typ), ("p", fmt(if p != 0.0 { p } else { 1.0 })), ("d", d)]);
+        _ => Name::new(key("tl.autoName"), vec![d, typ, val("z", crate::jsmath::js_num(num(x, "flutes")))]),
     }
-    tx.tv("tl.autoName", &[("d", d), ("type", typ), ("z", crate::jsmath::js_num(num(x, "flutes")))])
 }
 
 /// Kurzinfo „Füllen · 50 % · 3000 mm/min“ (layerInfo)
@@ -1241,5 +1256,31 @@ mod tests {
         assert_eq!(back.tools.active.as_deref(), Some("t2"));
         Libs::forget(Kind::Tools, &mut own);
         assert_eq!(own.entries().count(), 0);
+    }
+
+    /// Bibliothek auf Deutsch angelegt, Programm heute auf Chinesisch: mitgelieferte Namen ziehen mit um, eigene nicht
+    #[test]
+    fn shipped_names_follow_the_language_of_the_program() {
+        let de = Libs::load(&st(&[]), &Texts::new("de"));
+        let mut layers = de.laser.items.clone();
+        let mut mine = layers[0].clone();
+        (mine["id"], mine["name"], mine["updated"]) = (json!("own"), json!("Birke gravieren"), json!(5));
+        layers.push(mine);
+        let (tools, cuts) = (Value::Array(de.tools.items.clone()).to_string(), Value::Array(de.plasma.items.clone()).to_string());
+        let pairs = [("cnc_craft_laser_layers", Value::Array(layers.clone()).to_string()), ("cnc_craft_tool_library", tools), ("cnc_craft_plasma_cuts", cuts)];
+        let s = st(&pairs.iter().map(|(k, v)| (*k, v.as_str())).collect::<Vec<_>>());
+        let l = Libs::load(&s, &Texts::new("zh"));
+        let names = |k: Kind| l.lib(k).items.iter().map(|x| text(x, "name")).collect::<Vec<_>>();
+        assert_eq!(names(Kind::Laser), ["雕刻（填充）", "划线", "切割", "Birke gravieren"]);
+        assert_eq!(names(Kind::Plasma), ["钢 2 毫米 (40 A)", "钢 4 毫米 (40 A)", "钢 6 毫米 (40 A)"]);
+        assert_eq!(names(Kind::Tools), ["3 毫米通用立铣刀", "6 毫米平面铣刀/开槽铣刀"]);
+        // nur der Name: Kennung, Werte und Zeitstempel bleiben
+        for (a, b) in l.laser.items.iter().zip(&layers) {
+            let mut a = a.clone();
+            a["name"] = b["name"].clone();
+            assert_eq!(&a, b);
+        }
+        // und wieder zurück
+        assert_eq!(Libs::load(&s, &Texts::new("de")).laser.items, js_json(json!(layers)).as_array().unwrap().clone());
     }
 }

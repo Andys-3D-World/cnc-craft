@@ -496,7 +496,8 @@ pub fn run(a: &Value) -> Result<Value, String> {
                 &text(if last { "pgc.scrap" } else { "pgc.cut" }),
                 &[
                     ("i", js_num((ci + 1) as f64)),
-                    ("name", name.clone()),
+                    // `gcName`: siehe laserjob.rs
+                    ("name", get(cut, "gcName").map(js_string).unwrap_or_else(|| name.clone())),
                     ("f", num_s("speed")),
                     ("k", kerf.clone())
                 ]

@@ -175,7 +175,20 @@ mod twins {
 
     fn cases() -> Vec<Value> {
         let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/job-extras-twins.json")).unwrap();
-        serde_json::from_str(&text).unwrap()
+        let mut all: Vec<Value> = serde_json::from_str(&text).unwrap();
+        // die alte App ließ die mitgelieferten Namen auch in anderen Sprachen deutsch stehen, jetzt folgen sie (shipnames.rs);
+        // die gemerkten Preise (cost.init, cost.runs) behalten den Namen, unter dem sie gespeichert sind
+        for c in all.iter_mut().filter(|c| c["lang"] != "de") {
+            let tx = Texts::new(c["lang"].as_str().unwrap());
+            let (cut, ply) = (tx.t("laser.defCut"), tx.t("llib.mat.plywood"));
+            let ascii = crate::jobtext::ascii(&cut);
+            for at in ["/cost/guess", "/export", "/sheet"] {
+                let Some(part) = c.pointer_mut(at) else { continue };
+                let t = part.to_string().replace(": Schneiden - ", &format!(": {ascii} - ")).replace("Schneiden", &cut);
+                *part = serde_json::from_str(&t.replace("SCHNEIDEN", &ascii.to_uppercase()).replace("Pappel-Sperrholz", &ply)).unwrap();
+            }
+        }
+        all
     }
     fn setup(c: &Value) -> (Project, Settings, Texts) {
         let st: std::collections::HashMap<String, String> = c["settings"].as_object().unwrap().iter().map(|(k, v)| (k.clone(), v.as_str().unwrap().to_string())).collect();

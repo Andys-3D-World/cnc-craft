@@ -273,6 +273,12 @@ impl LibTab {
         self.own = None;
         self.st = None;
     }
+    /// andere Sprache: mitgelieferter Name im offenen Formular
+    pub(crate) fn draft_lang(&mut self, lang: &str) {
+        if let Some((k, _, d)) = &mut self.draft {
+            crate::shipnames::follow(Some(*k), d, lang);
+        }
+    }
     /// Bibliotheken und eigene Datei (zum Abgleichen); lädt sie beim ersten Mal
     pub(crate) fn parts(&mut self, tx: &Texts) -> Option<(&mut Libs, &mut Store)> {
         self.ensure(tx);

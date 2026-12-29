@@ -436,7 +436,8 @@ pub fn run(a: &Value) -> Result<Value, String> {
             &text(tmm, "lgc.layer"),
             &[
                 ("i", js_num((li + 1) as f64)),
-                ("name", get(layer, "name").map(js_string).unwrap_or_else(|| "undefined".into())),
+                // `gcName`: Name für den Kommentar, wenn die Steuerung den der Oberfläche nicht lesen kann (shipnames.rs)
+                ("name", get(layer, "gcName").or(get(layer, "name")).map(js_string).unwrap_or_else(|| "undefined".into())),
                 ("mode", mode_name),
                 ("p", get(layer, "power").map(js_string).unwrap_or_else(|| "undefined".into())),
                 ("f", get(layer, "speed").map(js_string).unwrap_or_else(|| "undefined".into())),

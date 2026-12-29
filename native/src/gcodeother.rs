@@ -25,7 +25,8 @@ fn refusal(why: &str, tx: &Texts) -> String {
 /// Drehbank-Programm (latheGcode + generateGcodeFull): Kontur aus den Formen, Einstellungen und Werkzeuge der App
 pub fn lathe(shapes: &[Value], st: &Settings, tx: &Texts) -> Made {
     let s = latheset::clean(&read(st, "cnc_craft_lathe"));
-    let tools = latheset::clean_tools(&read(st, "cnc_craft_lathe_tools"));
+    let mut tools = latheset::clean_tools(&read(st, "cnc_craft_lathe_tools"));
+    crate::shipnames::follow_all(crate::libdata::Kind::Lathe, &mut tools, crate::shipnames::gcode_lang(&tx.lang));
     // Namen ohne Umlaute, Kommentare der Sprache (keysWithPrefix nimmt die Schlüssel der englischen Datei)
     let tools: Vec<Value> = tools
         .into_iter()

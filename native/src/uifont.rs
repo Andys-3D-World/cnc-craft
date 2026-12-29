@@ -11,7 +11,7 @@ use eframe::egui::epaint::text::{FontTweak, VariationCoords};
 use eframe::egui::FontData;
 use std::sync::OnceLock;
 
-const SANS: &[u8] = include_bytes!("../../public/fonts/opensans/OpenSans-Variable.ttf");
+pub const SANS: &[u8] = include_bytes!("../../public/fonts/opensans/OpenSans-Variable.ttf");
 const MONO: &[u8] = include_bytes!("../../public/fonts/robotomono/RobotoMono-Variable.ttf");
 /// Breite von Open Sans (75–100)
 const WIDTH: f32 = 88.0;

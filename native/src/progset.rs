@@ -66,6 +66,8 @@ impl App {
     /// Sprache gewechselt (oben rechts oder hier): merken
     pub fn store_lang(&mut self) {
         let l = self.tx.lang.clone();
+        // der gerade offene Eintrag der Bibliothek: sein mitgelieferter Name zieht mit um (die Listen werden neu gelesen)
+        self.lib.draft_lang(&l);
         store_keys(self, &[(KEY_LANG, l)]);
     }
 

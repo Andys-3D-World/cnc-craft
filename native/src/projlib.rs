@@ -561,4 +561,23 @@ mod tests {
             assert!(ids.contains(&"z"), "{ids:?}");
         }
     }
+
+    /// Projekt aus einem Programm in einer anderen Sprache: die mitgelieferten Ebenen und Schnitte sind schon da
+    #[test]
+    fn a_project_in_another_language_adds_no_doubles() {
+        let (de, en) = (Texts::new("de"), Texts::new("en"));
+        let empty = st(&[]);
+        let there = Libs::load(&empty, &de);
+        let lists = format!(r#","tools":{},"laserLayers":{},"plasmaCuts":{}"#, json!(there.tools.items), json!(there.laser.items), json!(there.plasma.items));
+        let mut p = project("laser", &lists);
+        let (mut libs, mut o) = (Libs::load(&empty, &en), own());
+        let n = libs.laser.items.len();
+        assert_eq!(take_lists(&mut p, &mut libs, &mut o), []);
+        assert_eq!(libs.laser.items.len(), n);
+        assert!(p.data["laserLayers"].as_array().unwrap().iter().any(|l| l["name"] == "Cut"));
+        // „Rückgängig“ holt die Ebenen von vor dem Sprachwechsel zurück: auch dann heißen sie richtig und bleiben drei
+        libs.take_layers(&there.laser.items, &libs.laser.items.clone());
+        let names: Vec<&str> = libs.laser.items.iter().filter_map(|l| l["name"].as_str()).collect();
+        assert_eq!(names, ["Engrave (fill)", "Score lines", "Cut"]);
+    }
 }

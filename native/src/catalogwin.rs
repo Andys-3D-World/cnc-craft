@@ -4,6 +4,7 @@
 use crate::icons::Icons;
 use crate::libdata::{self, num, text, Kind, Libs};
 use crate::millcatalog::{self as cat, Line, Size};
+use crate::shipnames::{Name, Part};
 use crate::texts::{plain, Texts};
 use crate::theme::{self, W};
 use crate::theme::{ACCENT, BG_PANEL, BORDER, MUTED, TEXT, WARNING};
@@ -52,7 +53,11 @@ fn lines() -> &'static [Line] {
 }
 
 fn full_name(line: &Line, size: &Size, tx: &Texts) -> String {
-    tx.tv("tl.cat.name", &[("name", tx.t(&format!("tl.cat.{}", line.id))), ("size", size.label.clone())])
+    recipe(line, size).say(tx)
+}
+/// Bauplan des Namens (shipnames.rs)
+pub fn recipe(line: &Line, size: &Size) -> Name {
+    Name::new(Part::Key("tl.cat.name".into()), vec![("name", Part::Key(format!("tl.cat.{}", line.id))), ("size", Part::Plain(size.label.clone()))])
 }
 /// Schon in der Bibliothek? Manche Fräser haben dieselben Maße (Einschneider und GFK-Fräser für Kunststoff): dann
 /// entscheidet der Name, unter dem dieses Fenster ihn angelegt hat

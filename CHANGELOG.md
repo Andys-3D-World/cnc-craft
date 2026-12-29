@@ -2,6 +2,12 @@
 
 ## Next version (unreleased)
 
+**Fixed**
+- **Libraries: names that come with the program follow the language.** Laser layers such as *Cut* or *Engrave (fill)*, the layers of the test card, plasma cuts, material presets, the default cutters, the common cutters and the lathe tools kept the language in which they were first created, so a program switched to Chinese still showed German layers. Now they change with the language, at once and also in projects, comments in the G-code and copies. Names you typed yourself stay exactly as they are, and a price saved in the *Cost calculator* for a material is still found.
+- **No doubles from another language.** Opening a project that was saved in another language, or syncing two computers with different languages, added the same layers and cutters a second time.
+- **Text: letters a font does not know are no longer left out.** Many of the bundled fonts have no ř, ş or ł; until now there was simply a gap in the word. Such letters now come from Open Sans, in the text tool and in all generators.
+- **Manual:** the page about the settings still spoke of seven languages.
+
 ## 0.7.1 Beta
 
 **New**

@@ -33,6 +33,21 @@ pub(crate) fn parse(lang: &str) -> Map<String, Value> {
     }
 }
 
+/// Nur die Einträge, deren Schlüssel `want` will: überfliegt die Datei Zeile für Zeile (je Zeile ein Eintrag), das geht viel
+/// schneller, als alles zu lesen
+fn pick(text: &str, want: &dyn Fn(&str) -> bool) -> Map<String, Value> {
+    let mut out = Map::new();
+    for l in text.lines().map(str::trim) {
+        let Some(key) = l.strip_prefix('"').and_then(|r| r.split('"').next()).filter(|k| want(k)) else { continue };
+        if let Ok(Value::Object(m)) = serde_json::from_str::<Value>(&format!("{{{}}}", l.strip_suffix(',').unwrap_or(l))) {
+            out.extend(m);
+        } else {
+            debug_assert!(false, "{key}");
+        }
+    }
+    out
+}
+
 /// Sprache aus der Umgebung (LANG, LC_ALL …), sonst Englisch
 pub fn system_lang() -> String {
     for k in ["LC_ALL", "LC_MESSAGES", "LANG"] {
@@ -60,6 +75,16 @@ impl Texts {
         }
         let lang = if LANGS.iter().any(|(c, _)| *c == lang) { lang } else { "en" };
         Texts { lang: lang.into(), map: parse(lang), en: if lang == "en" { Map::new() } else { parse("en") } }
+    }
+
+    /// nur ein Teil der Texte einer eingebauten Sprache (shipnames.rs)
+    pub(crate) fn some(lang: &str, want: &dyn Fn(&str) -> bool) -> Self {
+        Texts { lang: lang.into(), map: pick(file(lang), want), en: Map::new() }
+    }
+    /// dasselbe für ein eigenes Sprachpaket; was ihm fehlt, kommt aus `en`
+    pub(crate) fn some_of_pack(code: &str, want: &dyn Fn(&str) -> bool, en: &Texts) -> Option<Self> {
+        let map = crate::langpack::get(code)?.into_iter().filter(|(k, _)| want(k)).collect();
+        Some(Texts { lang: code.into(), map, en: en.map.clone() })
     }
 
     /// ohne Texte (kurz ausgeliehen, z. B. während ein Fenster `self` braucht)

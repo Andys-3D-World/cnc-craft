@@ -340,6 +340,9 @@ struct Lib {
     /// keine gespeicherte Liste: die App legt die Liste ab Werk an und speichert dabei auch ihre Einstellungen ab Werk
     /// (save() in laserLayers.ts / plasmaCuts.ts, bevor die gespeicherten Einstellungen gelesen werden)
     reset: bool,
+    /// welche Bibliothek, und in welcher Sprache mitgelieferte Namen stehen (shipnames.rs)
+    kind: crate::libdata::Kind,
+    lang: String,
 }
 
 impl Lib {
@@ -392,10 +395,11 @@ impl Lib {
         all.drain(at..).filter_map(|s| str_of(&s, "laserLayerId").map(String::from)).collect()
     }
 
-    fn merge(&mut self, incoming: Vec<Value>, kind: &str, prefix: &str, shapes: &mut [Value], fields: &[&str]) {
+    fn merge(&mut self, mut incoming: Vec<Value>, kind: &str, prefix: &str, shapes: &mut [Value], fields: &[&str]) {
         if incoming.is_empty() {
             return;
         }
+        crate::shipnames::for_gcode(self.kind, &mut incoming, &self.lang);
         let at = list(layer_cuts(json!({ "op": "same", "kind": kind, "own": self.items, "inc": incoming })));
         // erst alle neuen Kennungen, dann umhängen: die neue des einen kann die alte eines anderen sein
         let mut moved: Vec<(String, String)> = vec![];
@@ -443,7 +447,7 @@ impl Lib {
 
 /// Werkzeug-Bibliothek (initToolLibrary): gespeicherte Liste, sonst zwei Fräser ab Werk; gewählt = gespeicherte Kennung
 fn tool_lib(st: &Settings, tx: &Texts) -> Lib {
-    let mut lib = Lib { items: vec![], active: None, next: 0, reset: false };
+    let mut lib = Lib { items: vec![], active: None, next: 0, reset: false, kind: crate::libdata::Kind::Tools, lang: tx.lang.clone() };
     if let Some(raw @ Value::Array(_)) = stored(st, "cnc_craft_tool_library") {
         let l = list(cut_data(json!({ "op": "tools", "raw": raw })));
         lib.items = lib.clean(l);
@@ -451,6 +455,7 @@ fn tool_lib(st: &Settings, tx: &Texts) -> Lib {
     if lib.items.is_empty() {
         lib.items = list(cut_data(json!({ "op": "defaultTools", "names": [tx.raw("lib.default1"), tx.raw("lib.default2")], "ramp": 3 })));
     }
+    crate::shipnames::for_gcode(lib.kind, &mut lib.items, &lib.lang);
     let want = st.get("cnc_craft_active_tool_id");
     lib.active = want.and_then(|w| lib.items.iter().position(|x| id_of(x) == Some(w.as_str()))).or((!lib.items.is_empty()).then_some(0));
     lib
@@ -464,7 +469,7 @@ fn tool_incoming(raw: Option<&Value>) -> Vec<Value> {
 
 /// Laser-Ebenen (initLaserLayers): gespeicherte Liste, sonst drei ab Werk; gewählt = gespeichert, sonst L1, sonst die erste
 fn laser_lib(st: &Settings, tx: &Texts) -> Lib {
-    let mut lib = Lib { items: vec![], active: None, next: 0, reset: false };
+    let mut lib = Lib { items: vec![], active: None, next: 0, reset: false, kind: crate::libdata::Kind::Laser, lang: tx.lang.clone() };
     if let Some(raw @ Value::Array(_)) = stored(st, "cnc_craft_laser_layers") {
         let l = list(layer_cuts(json!({ "op": "laser", "raw": raw })));
         lib.items = lib.clean(l);
@@ -474,6 +479,7 @@ fn laser_lib(st: &Settings, tx: &Texts) -> Lib {
         lib.items = list(layer_cuts(json!({ "op": "laserDefaults", "names": names })));
         lib.reset = true;
     }
+    crate::shipnames::for_gcode(lib.kind, &mut lib.items, &lib.lang);
     let want = st.get("cnc_craft_active_laser_layer");
     let find = |id: &str| lib.items.iter().position(|x| id_of(x) == Some(id));
     lib.active = want.as_deref().and_then(find).or_else(|| find("L1")).or((!lib.items.is_empty()).then_some(0));
@@ -481,7 +487,7 @@ fn laser_lib(st: &Settings, tx: &Texts) -> Lib {
 }
 /// Plasma-Schnitte (initPlasmaCuts)
 fn plasma_lib(st: &Settings, tx: &Texts) -> Lib {
-    let mut lib = Lib { items: vec![], active: None, next: 0, reset: false };
+    let mut lib = Lib { items: vec![], active: None, next: 0, reset: false, kind: crate::libdata::Kind::Plasma, lang: tx.lang.clone() };
     if let Some(raw @ Value::Array(_)) = stored(st, "cnc_craft_plasma_cuts") {
         let l = list(layer_cuts(json!({ "op": "plasma", "raw": raw })));
         lib.items = lib.clean(l);
@@ -491,6 +497,7 @@ fn plasma_lib(st: &Settings, tx: &Texts) -> Lib {
         lib.items = list(layer_cuts(json!({ "op": "plasmaDefaults", "names": names })));
         lib.reset = true;
     }
+    crate::shipnames::for_gcode(lib.kind, &mut lib.items, &lib.lang);
     let want = st.get("cnc_craft_active_plasma_cut");
     lib.active = want.and_then(|w| lib.items.iter().position(|x| id_of(x) == Some(w.as_str()))).or((!lib.items.is_empty()).then_some(0));
     lib
@@ -1562,7 +1569,13 @@ mod tests {
     }
     fn twins() -> Vec<Twin> {
         let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/gcode-twins.json")).expect("recorded results in native/tests/fixtures");
-        let all: Vec<Value> = serde_json::from_str(&text).unwrap();
+        let mut all: Vec<Value> = serde_json::from_str(&text).unwrap();
+        // die alte App ließ den mitgelieferten Namen auch auf Englisch deutsch stehen, jetzt folgt er der Sprache (shipnames.rs)
+        for c in all.iter_mut().filter(|c| c["name"] == "laser-own-layers") {
+            let old = c["gcode"].as_str().unwrap().to_string();
+            assert!(old.contains("layer 1: Schneiden - ") && c.get("machine").is_none() && c.get("file").is_none() && c.get("parts").is_none());
+            c["gcode"] = old.replace("layer 1: Schneiden - ", "layer 1: Cut - ").into();
+        }
         all.into_iter()
             .map(|c| {
                 let strings = |k: &str| c[k].as_array().unwrap().iter().map(|x| x.as_str().unwrap().to_string()).collect::<Vec<_>>();
@@ -2048,5 +2061,29 @@ mod tests {
         let p = Project::parse(&format!(r#"{{"format":"cnc-craft-project","machineMode":"mill","tools":{own},"shapes":[{}]}}"#, rect("a"))).ok().unwrap();
         let st = Settings::from_map([("cnc_craft_tool_library".to_string(), lib.to_string())].into_iter().collect());
         assert_eq!(Job { project: &p, settings: &st, tx: &tx, grbl: None }.file_tool_ids(), ["a", "b", "a"]);
+    }
+
+    /// Namen der mitgelieferten Ebenen, Schnitte und Fräser: im Kommentar in der Sprache des Programms, bei Chinesisch auf
+    /// Englisch. Am Programm selbst ändert sich dadurch nichts
+    #[test]
+    fn shipped_names_in_the_comments_follow_the_language() {
+        let rect = r#"{"id":"r","type":"polyline","points":[{"x":40,"y":60},{"x":120,"y":60},{"x":120,"y":140},{"x":40,"y":140}],"closed":true,"x":40,"y":60,"w":80,"h":80,"millingMode":"outside","millingDepth":-2}"#;
+        let de = crate::libdata::Libs::load(&Settings::from_map(Default::default()), &Texts::new("de"));
+        let lists = [("cnc_craft_laser_layers", &de.laser), ("cnc_craft_plasma_cuts", &de.plasma), ("cnc_craft_tool_library", &de.tools)];
+        let st = Settings::from_map(lists.iter().map(|(k, l)| (k.to_string(), json!(l.items).to_string())).collect());
+        let make = |mode: &str, lang: &str| {
+            let tx = Texts::new(lang);
+            let p = Project::parse(&format!(r#"{{"format":"cnc-craft-project","machineMode":"{mode}","shapes":[{rect}]}}"#)).ok().unwrap();
+            Job { project: &p, settings: &st, tx: &tx, grbl: None }.make().ok().unwrap().gcode.unwrap()
+        };
+        let moves = |g: &str| g.lines().map(|l| l.split('(').next().unwrap().trim().to_string()).filter(|l| !l.is_empty()).collect::<Vec<_>>();
+        for (mode, names) in [("laser", ["Schneiden", "Cut", "Decoupe"]), ("plasma", ["Stahl 2 mm 40 A", "Steel 2 mm 40 A", "Acier 2 mm 40 A"]), ("mill", ["3 mm Universal-Schaftfraeser", "3 mm general purpose end mill", "Fraise universelle 3 mm"])] {
+            let g: Vec<String> = ["de", "en", "fr", "zh"].iter().map(|l| make(mode, l)).collect();
+            for (i, want) in [names[0], names[1], names[2], names[1]].iter().enumerate() {
+                assert!(g[i].contains(want), "{mode} {want}:\n{}", &g[i][..g[i].len().min(900)]);
+                assert!(!g[i].contains("??"), "{mode} {i}");
+                assert_eq!(moves(&g[i]), moves(&g[0]), "{mode} {i}");
+            }
+        }
     }
 }

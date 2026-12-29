@@ -1140,7 +1140,8 @@ pub fn run(a: &Value) -> Result<Value, String> {
             Some(v) => raw(v, &mut ok),
         };
         let mut m = Map::new();
-        m.insert("name".into(), json!(ascii(&js(get(t, "name")))));
+        // `gcName`: Name für den Kommentar, wenn die Steuerung den der Oberfläche nicht lesen kann (shipnames.rs)
+        m.insert("name".into(), json!(ascii(&js(get(t, "gcName").or(get(t, "name"))))));
         m.insert("rawName".into(), json!(js(get(t, "name"))));
         m.insert(
             "dialOut".into(),

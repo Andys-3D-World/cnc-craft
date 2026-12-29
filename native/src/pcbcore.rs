@@ -421,9 +421,15 @@ pub fn isolate(job: &Value) -> Option<Value> {
     Some(r)
 }
 
+/// Bauplan für den Namen eines Platinenbohrers (shipnames.rs)
+pub fn drill_recipe(d: f64) -> crate::shipnames::Name {
+    use crate::shipnames::{Name, Part};
+    Name::new(Part::Key("pcb.drillName".into()), vec![("d", Part::Plain(to_fixed(d, 2)))])
+}
+
 /// Bohrer für eine Lochgröße (ok in pcbh.rs: Schnittwerte vorsichtig, Platine, Hartmetall)
 pub fn drill_spec(d: f64, tx: &crate::texts::Texts) -> Value {
-    json!({ "name": tx.tv("pcb.drillName", &[("d", to_fixed(d, 2))]), "type": "drill", "diameter": d, "shankDia": 3.175, "fluteLen": (d * 8.0).max(8.0),
+    json!({ "name": drill_recipe(d).say(tx), "type": "drill", "diameter": d, "shankDia": 3.175, "fluteLen": (d * 8.0).max(8.0),
         "length": 38, "flutes": 2, "angle": 130, "stepZ": d.min(1.0).max(0.2), "feedrate": 120, "plungeFeed": 120, "rpm": 20000 })
 }
 

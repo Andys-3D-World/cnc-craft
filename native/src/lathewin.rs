@@ -226,7 +226,11 @@ impl Lt {
     pub fn open(st: &Settings, tx: &Texts) -> Lt {
         let mut l = Lt {
             s: js_roundtrip(latheset::clean(&read(st, KEY))),
-            tools: latheset::clean_tools(&read(st, KEY_TOOLS)).into_iter().map(js_roundtrip).collect(),
+            tools: {
+                let mut l: Vec<Value> = latheset::clean_tools(&read(st, KEY_TOOLS)).into_iter().map(js_roundtrip).collect();
+                crate::shipnames::follow_all(crate::libdata::Kind::Lathe, &mut l, &tx.lang);
+                l
+            },
             plan: Value::Null,
             fresh: true,
             hard: vec![],

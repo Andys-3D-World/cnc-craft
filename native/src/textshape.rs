@@ -343,14 +343,23 @@ impl<'a> Kern<'a> {
 
 /// Zeichen einer Zeile mit Lage (Schrift-Einheiten) und Breite der Zeile
 struct Laid {
-    glyphs: Vec<(GlyphId, f64)>,
+    glyphs: Vec<(Glyph, f64)>,
     width: f64,
+}
+
+/// Buchstabe der gewählten Schrift oder, wenn sie ihn nicht kennt, aus der Ersatzschrift
+#[derive(Clone, Copy)]
+enum Glyph {
+    Own(GlyphId),
+    Sub(GlyphId),
 }
 
 struct Font<'a> {
     face: Face<'a>,
     kern: Kern<'a>,
     space: f64,
+    /// Open Sans für Zeichen, die der Schrift fehlen (ř, ş, ł … in mancher Schmuckschrift), und der Faktor auf ihre Größe
+    sub: Option<(Face<'static>, f64)>,
 }
 
 /// Strichstärke einer variablen Schrift: fett = 700, sonst wie die Datei es vorgibt. Noto Sans SC (chinesische Zeichen) steht
@@ -368,16 +377,43 @@ fn set_weight(face: &mut Face, bold: bool) {
     face.set_variation(wght, want.clamp(ax.min_value, ax.max_value));
 }
 
-impl Font<'_> {
-    fn glyph(&self, ch: char) -> Option<GlyphId> {
-        let ch = if ch == '\t' { ' ' } else { ch };
-        self.face.glyph_index(ch)
+impl<'a> Font<'a> {
+    /// `text`: nur wenn darin ein Zeichen fehlt, kommt die Ersatzschrift dazu
+    fn new(face: Face<'a>, kern: Kern<'a>, bold: bool, text: &str) -> Self {
+        let space = face.glyph_index(' ').and_then(|g| face.glyph_hor_advance(g)).map(|a| a as f64).unwrap_or(face.units_per_em() as f64 / 4.0);
+        let lacks = |c: char| !c.is_whitespace() && !c.is_control() && face.glyph_index(c).is_none();
+        let sub = text.chars().any(lacks).then(|| Face::parse(crate::uifont::SANS, 0).ok()).flatten().map(|mut f| {
+            set_weight(&mut f, bold);
+            let k = cap_height(&face) / cap_height(&f);
+            (f, k)
+        });
+        Font { face, kern, space, sub }
     }
-    fn adv(&self, g: Option<GlyphId>) -> f64 {
-        match g {
-            Some(g) => self.face.glyph_hor_advance(g).map(|a| a as f64).unwrap_or(self.space),
-            None => self.space,
+    fn glyph(&self, ch: char) -> Option<Glyph> {
+        let ch = if ch == '\t' { ' ' } else { ch };
+        self.face.glyph_index(ch).map(Glyph::Own).or_else(|| self.sub.as_ref()?.0.glyph_index(ch).map(Glyph::Sub))
+    }
+    fn adv(&self, g: Option<Glyph>) -> f64 {
+        match (g, &self.sub) {
+            (Some(Glyph::Own(g)), _) => self.face.glyph_hor_advance(g).map_or(self.space, f64::from),
+            (Some(Glyph::Sub(g)), Some((f, k))) => f.glyph_hor_advance(g).map_or(self.space, |a| f64::from(a) * k),
+            _ => self.space,
         }
+    }
+    /// Umrisse eines Zeichens in Einheiten der gewählten Schrift; None = es hat keine
+    fn outline(&self, g: Glyph, tol: f64) -> Option<Vec<Vec<[f64; 2]>>> {
+        let (face, g, k) = match (g, &self.sub) {
+            (Glyph::Own(g), _) => (&self.face, g, 1.0),
+            (Glyph::Sub(g), Some((f, k))) => (f, g, *k),
+            _ => return None,
+        };
+        let mut pen = Pen { tol: tol / k, cur: Vec::new(), out: Vec::new() };
+        face.outline_glyph(g, &mut pen)?;
+        pen.flush();
+        if k != 1.0 {
+            pen.out.iter_mut().flatten().for_each(|q| *q = [q[0] * k, q[1] * k]);
+        }
+        Some(pen.out)
     }
     /// Breite eines Textes mit Unterschneidung (measureText der ganzen Zeile)
     fn measure(&self, s: &str) -> f64 {
@@ -388,12 +424,12 @@ impl Font<'_> {
     fn lay(&self, line: &str, ls: f64) -> Laid {
         let mut glyphs = Vec::new();
         let mut x = 0.0;
-        let mut prev: Option<GlyphId> = None;
+        let mut prev: Option<Glyph> = None;
         let spaced = ls != 0.0 && ls.is_finite();
         for ch in line.chars() {
             let g = self.glyph(ch);
             if !spaced {
-                if let (Some(a), Some(b)) = (prev, g) {
+                if let (Some(Glyph::Own(a)), Some(Glyph::Own(b))) = (prev, g) {
                     x += self.kern.pair(&self.face, a, b);
                 }
             }
@@ -433,13 +469,11 @@ fn outline_text(bytes: &[u8], p: &TextParams) -> Result<Traced, String> {
     check_font(bytes)?;
     let mut face = Face::parse(bytes, 0).map_err(|e| e.to_string())?;
     set_weight(&mut face, p.bold);
-    let upem = face.units_per_em() as f64;
     let slant = if p.italic && !face.is_italic() && !face.is_oblique() { SLANT } else { 0.0 };
     let cap = cap_height(&face);
     let s = p.height_mm / cap; // mm je Schrift-Einheit
-    let space = face.glyph_index(' ').and_then(|g| face.glyph_hor_advance(g)).map(|a| a as f64).unwrap_or(upem / 4.0);
     let kern = Kern::new(&face);
-    let font = Font { face, kern, space };
+    let font = Font::new(face, kern, p.bold, &p.text);
     let ls = p.letter_spacing / s;
     let line_h = cap * (p.line_spacing / 100.0);
 
@@ -468,13 +502,9 @@ fn outline_text(bytes: &[u8], p: &TextParams) -> Result<Traced, String> {
         };
         let base = -(i as f64) * line_h;
         for &(g, gx) in &l.glyphs {
-            let mut pen = Pen { tol, cur: Vec::new(), out: Vec::new() };
-            if font.face.outline_glyph(g, &mut pen).is_none() {
-                continue;
-            }
-            pen.flush();
+            let Some(out) = font.outline(g, tol) else { continue };
             let rings: Vec<Vec<[f64; 2]>> =
-                pen.out.into_iter().map(|r| r.into_iter().map(|q| [(q[0] + slant * q[1] + gx + dx) * s, (q[1] + base) * s]).collect()).collect();
+                out.into_iter().map(|r| r.into_iter().map(|q| [(q[0] + slant * q[1] + gx + dx) * s, (q[1] + base) * s]).collect()).collect();
             polys.extend(group_glyph(rings));
         }
     }
@@ -501,11 +531,9 @@ pub fn trace_glyphs(bytes: &[u8], p: &TextParams) -> Result<Vec<Multi>, String> 
     check_font(bytes)?;
     let mut face = Face::parse(bytes, 0).map_err(|e| e.to_string())?;
     set_weight(&mut face, p.bold);
-    let upem = face.units_per_em() as f64;
     let slant = if p.italic && !face.is_italic() && !face.is_oblique() { SLANT } else { 0.0 };
     let s = p.height_mm / cap_height(&face);
-    let space = face.glyph_index(' ').and_then(|g| face.glyph_hor_advance(g)).map(|a| a as f64).unwrap_or(upem / 4.0);
-    let font = Font { kern: Kern { lookups: Vec::new(), gpos: false }, face, space };
+    let font = Font::new(face, Kern { lookups: Vec::new(), gpos: false }, p.bold, &p.text);
     let ls = p.letter_spacing / s;
     // wie replace(/\s*\n\s*/g, " ")
     let mut line = String::new();
@@ -525,11 +553,9 @@ pub fn trace_glyphs(bytes: &[u8], p: &TextParams) -> Result<Vec<Multi>, String> 
         let g = font.glyph(ch);
         let mut m: Multi = Vec::new();
         if let (Some(g), false) = (g, ch.is_whitespace()) {
-            let mut pen = Pen { tol, cur: Vec::new(), out: Vec::new() };
-            if font.face.outline_glyph(g, &mut pen).is_some() {
-                pen.flush();
+            if let Some(found) = font.outline(g, tol) {
                 let rings: Vec<Multi> =
-                    pen.out.into_iter().map(|r| vec![vec![r.into_iter().map(|q| [(q[0] + slant * q[1] + x) * s, q[1] * s]).collect()]]).collect();
+                    found.into_iter().map(|r| vec![vec![r.into_iter().map(|q| [(q[0] + slant * q[1] + x) * s, q[1] * s]).collect()]]).collect();
                 m = match rings.len() {
                     0 => Vec::new(),
                     1 => rings.into_iter().next().unwrap_or_default(),
@@ -649,13 +675,11 @@ pub fn glyph_outlines(bytes: &[u8], p: &TextParams) -> Result<(Vec<Vec<Vec<[f64;
     check_font(bytes)?;
     let mut face = Face::parse(bytes, 0).map_err(|e| e.to_string())?;
     set_weight(&mut face, p.bold);
-    let upem = face.units_per_em() as f64;
     let slant = if p.italic && !face.is_italic() && !face.is_oblique() { SLANT } else { 0.0 };
     let cap = cap_height(&face);
     let s = p.height_mm.max(0.5) / cap;
-    let space = face.glyph_index(' ').and_then(|g| face.glyph_hor_advance(g)).map(|a| a as f64).unwrap_or(upem / 4.0);
     let kern = Kern::new(&face);
-    let font = Font { face, kern, space };
+    let font = Font::new(face, kern, p.bold, &p.text);
     let line = one_line(&p.text);
     if line.chars().count() > MAX_CHARS {
         return Ok((Vec::new(), 0.0));
@@ -667,10 +691,8 @@ pub fn glyph_outlines(bytes: &[u8], p: &TextParams) -> Result<(Vec<Vec<Vec<[f64;
         let g = font.glyph(ch);
         let mut loops = Vec::new();
         if let (false, Some(g)) = (ch.to_string().trim().is_empty(), g) {
-            let mut pen = Pen { tol, cur: Vec::new(), out: Vec::new() };
-            if font.face.outline_glyph(g, &mut pen).is_some() {
-                pen.flush();
-                let rings: Vec<Vec<[f64; 2]>> = pen.out.into_iter().map(|r| r.into_iter().map(|q| [(q[0] + slant * q[1] + x) * s, q[1] * s]).collect()).collect();
+            if let Some(found) = font.outline(g, tol) {
+                let rings: Vec<Vec<[f64; 2]>> = found.into_iter().map(|r| r.into_iter().map(|q| [(q[0] + slant * q[1] + x) * s, q[1] * s]).collect()).collect();
                 let polys = group_glyph(rings);
                 // überlappende Umrisse eines Zeichens wie beim Füllen vereinigen (das Bild der App kennt nur die Fläche)
                 let geoms: Vec<Multi> = polys.iter().map(|p| vec![p.clone()]).collect();
@@ -730,20 +752,16 @@ pub fn words(src: FontSrc, p: &TextParams, list: &[String]) -> Result<Vec<Word>,
             check_font(bytes)?;
             let mut face = Face::parse(bytes, 0).map_err(|e| e.to_string())?;
             set_weight(&mut face, p.bold);
-            let upem = face.units_per_em() as f64;
             let slant = if p.italic && !face.is_italic() && !face.is_oblique() { SLANT } else { 0.0 };
             let s = p.height_mm / cap_height(&face);
-            let space = face.glyph_index(' ').and_then(|g| face.glyph_hor_advance(g)).map(|a| a as f64).unwrap_or(upem / 4.0);
             let kern = Kern::new(&face);
-            let font = Font { face, kern, space };
+            let font = Font::new(face, kern, p.bold, &list.concat());
             list.iter()
                 .map(|w| {
                     let mut polys = Vec::new();
                     for (g, gx) in font.lay(w, p.letter_spacing / s).glyphs {
-                        let mut pen = Pen { tol: TOL_MM / s, cur: Vec::new(), out: Vec::new() };
-                        if font.face.outline_glyph(g, &mut pen).is_some() {
-                            pen.flush();
-                            polys.extend(group_glyph(pen.out.into_iter().map(|r| r.into_iter().map(|q| [(q[0] + slant * q[1] + gx) * s, q[1] * s]).collect()).collect()));
+                        if let Some(out) = font.outline(g, TOL_MM / s) {
+                            polys.extend(group_glyph(out.into_iter().map(|r| r.into_iter().map(|q| [(q[0] + slant * q[1] + gx) * s, q[1] * s]).collect()).collect()));
                         }
                     }
                     let geoms: Vec<Multi> = polys.iter().map(|p| vec![p.clone()]).collect();
@@ -853,6 +871,30 @@ pub fn params_of(s: &Value) -> TextParams {
 pub(crate) mod tests {
     use super::*;
 
+    /// Buchstaben, die einer Schrift fehlen, kommen aus Open Sans; was sie kennt, bleibt wie es war
+    #[test]
+    fn letters_a_font_does_not_know_are_not_left_out() {
+        let b = font_bytes("creepster/Creepster-Regular.ttf");
+        let f = Face::parse(&b, 0).unwrap();
+        for text in ["ř", "ş", "ğ", "Ě", "İ"] {
+            let c = text.chars().next().unwrap();
+            assert!(f.glyph_index(c).is_none(), "{c} is in the font now");
+            let p = plate_params(text, "Creepster", false, 170.0);
+            let one = trace(FontSrc::Bytes(&b), &p).unwrap();
+            assert!(!one.loops.is_empty() && one.width > 1.0, "{text}");
+            // in der Mitte eines Worts: breiter als ohne den Buchstaben, auch in den anderen beiden Wegen
+            let w = |t: &str| trace(FontSrc::Bytes(&b), &plate_params(t, "Creepster", false, 170.0)).unwrap();
+            assert!(w(&format!("H{text}H")).loops.len() > w("H H").loops.len(), "{text}");
+            assert!(trace_glyphs(&b, &p).unwrap().iter().all(|m| !m.is_empty()), "{text}");
+            assert!(glyph_outlines(&b, &p).unwrap().0.iter().all(|l| !l.is_empty()), "{text}");
+            assert!(!words(FontSrc::Bytes(&b), &p, &[text.to_string()]).unwrap()[0].loops.is_empty(), "{text}");
+        }
+        // „H“ der Ersatzschrift wäre so hoch wie das eigene: das große Ě ragt nur mit dem Häkchen darüber
+        let h = trace(FontSrc::Bytes(&b), &plate_params("H", "Creepster", false, 170.0)).unwrap().height;
+        let e = trace(FontSrc::Bytes(&b), &plate_params("Ě", "Creepster", false, 170.0)).unwrap().height;
+        assert!(e > h && e < h * 1.6, "{h} {e}");
+    }
+
     /// Schriftdatei aus public/fonts (die Tests laufen im Ordner native/)
     pub fn font_bytes(rel: &str) -> Vec<u8> {
         std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../public/fonts").join(rel)).unwrap()
@@ -931,8 +973,8 @@ pub(crate) mod tests {
         let (a, v) = (face.glyph_index('A').unwrap(), face.glyph_index('V').unwrap());
         let k = kern.pair(&face, a, v);
         assert!(k < 0.0, "A-V wird enger: {k}");
-        let font = Font { face: Face::parse(&b, 0).unwrap(), kern: Kern::new(&face), space: 0.0 };
-        let plain = font.adv(Some(a)) + font.adv(Some(v));
+        let font = Font { face: Face::parse(&b, 0).unwrap(), kern: Kern::new(&face), space: 0.0, sub: None };
+        let plain = font.adv(Some(Glyph::Own(a))) + font.adv(Some(Glyph::Own(v)));
         assert!((font.measure("AV") - (plain + k)).abs() < 1e-9);
         // mit Buchstabenabstand schreibt die App Zeichen für Zeichen: keine Unterschneidung, Abstand nach jedem Zeichen
         assert!((font.lay("AV", 10.0).width - (plain + 20.0)).abs() < 1e-9);

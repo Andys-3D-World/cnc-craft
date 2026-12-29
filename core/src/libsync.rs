@@ -89,7 +89,10 @@ fn content(e: &Value) -> Value {
     let mut m = e.as_object().cloned().unwrap_or_default();
     m.remove("updated");
     m.remove("device");
-    Value::Object(m)
+    let mut v = Value::Object(m);
+    // „Schneiden“ und „Cut“ sind derselbe mitgelieferte Eintrag, nur auf zwei Rechnern mit anderer Sprache
+    crate::shipnames::follow(None, &mut v, "en");
+    v
 }
 
 /// Einträge aus einem JSON-Wert holen: nur Objekte mit gültiger ID, doppelte IDs -> erster zählt
@@ -531,6 +534,19 @@ mod tests {
         let (m4, s4) = merge(&doc(vec![e("t2", "x", 0, "aaa")]), &doc(vec![e("t2", "x", 0, "zzz")]), NOW);
         assert_eq!(m4.entries.len(), 1);
         assert!(!s4.local_changed());
+    }
+
+    /// Zwei Rechner mit anderer Sprache: derselbe mitgelieferte Eintrag, keine Kopie; mit eigenen Namen weiter eine Kopie
+    #[test]
+    fn shipped_names_in_two_languages_are_the_same_entry() {
+        let (l, r) = (doc(vec![e("L1", "Schneiden", 0, "aaa")]), doc(vec![e("L1", "Cut", 0, "zzz")]));
+        for (a, b) in [(&l, &r), (&r, &l)] {
+            let (m, s) = merge(a, b, NOW);
+            assert_eq!(m.entries.len(), 1);
+            assert!(!s.local_changed());
+            // beide Rechner schreiben denselben Stand, also kein Hin und Her
+            assert_eq!(name(&m, "L1"), "Cut");
+        }
     }
 
     #[test]

@@ -1261,6 +1261,7 @@ mod jobout;
 mod lathewin;
 mod plotwin;
 mod libdata;
+mod shipnames;
 mod libpresets;
 mod catalogwin;
 mod libpics;

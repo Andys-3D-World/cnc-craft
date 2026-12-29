@@ -10,6 +10,7 @@ use crate::jsmath::{js_num, js_round};
 use crate::libdata::{num, text, Kind, Libs};
 use crate::natstore::Store;
 use crate::settings::Settings;
+use crate::shipnames::{Name, Part};
 use crate::texts::{plain, Texts};
 use crate::theme::{self, Btn, Slot, W};
 use crate::theme::{BORDER_SUBTLE, DIM, MUTED, TEXT, WARNING};
@@ -99,13 +100,17 @@ pub fn laser_load(saved: &Value) -> (String, f64) {
 
 /// Name der neuen Ebene, z. B. „Pappel-Sperrholz 3 mm schneiden“
 pub fn laser_name(p: &Value, tx: &Texts) -> String {
-    let m = tx.t(&format!("llib.mat.{}", text(p, "mat")));
-    let op = tx.t(&format!("llib.pre.{}", text(p, "op")));
+    laser_recipe(p).say(tx)
+}
+/// Bauplan dazu (shipnames.rs)
+pub fn laser_recipe(p: &Value) -> Name {
+    let m = ("m", Part::Key(format!("llib.mat.{}", text(p, "mat"))));
+    let op = ("op", Part::Key(format!("llib.pre.{}", text(p, "op"))));
     let thick = num(p, "thick");
     if thick > 0.0 {
-        tx.tv("llib.pre.nameThick", &[("m", m), ("d", f2(thick)), ("op", op)])
+        Name::new(Part::Key("llib.pre.nameThick".into()), vec![m, ("d", Part::Plain(f2(thick))), op])
     } else {
-        tx.tv("llib.pre.name", &[("m", m), ("op", op)])
+        Name::new(Part::Key("llib.pre.name".into()), vec![m, op])
     }
 }
 
@@ -193,8 +198,12 @@ pub fn plasma_table() -> Value {
     crate::plasmapresets::table()
 }
 pub fn plasma_name(p: &Value, tx: &Texts) -> String {
-    let m = tx.t(&format!("plib.mat.{}", text(p, "mat")));
-    tx.tv("ppre.name", &[("m", m), ("d", f2(num(p, "thick"))), ("a", js_num(num(p, "amps")))])
+    plasma_recipe(p).say(tx)
+}
+/// Bauplan dazu (shipnames.rs)
+pub fn plasma_recipe(p: &Value) -> Name {
+    let m = Part::Key(format!("plib.mat.{}", text(p, "mat")));
+    Name::new(Part::Key("ppre.name".into()), vec![("m", m), ("d", Part::Plain(f2(num(p, "thick")))), ("a", Part::Plain(js_num(num(p, "amps"))))])
 }
 /// Kurzinfo für Vorlagen (eingebaut und eigene)
 pub fn plasma_info(d: &Value, tx: &Texts) -> String {

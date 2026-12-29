@@ -11,6 +11,7 @@ use crate::App;
 use eframe::egui;
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{OnceLock, RwLock};
 
 pub const KEY: &str = "cnc_craft_custom_languages";
@@ -100,6 +101,16 @@ pub fn load(st: &Settings) {
     if let Ok(mut p) = packs().write() {
         *p = out;
     }
+    REV.fetch_add(1, Ordering::Relaxed);
+}
+/// zählt mit, wie oft die Pakete neu gelesen wurden (shipnames.rs merkt sich Namen daraus)
+static REV: AtomicU32 = AtomicU32::new(0);
+pub fn rev() -> u32 {
+    REV.load(Ordering::Relaxed)
+}
+/// Kennungen der eigenen Pakete
+pub fn codes() -> Vec<String> {
+    packs().read().map(|p| p.keys().cloned().collect()).unwrap_or_default()
 }
 
 /// Texte eines Pakets (None = kein eigenes mit dieser Kennung)
