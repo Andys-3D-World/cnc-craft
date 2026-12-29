@@ -433,7 +433,7 @@ mod tests {
     }
     #[test]
     fn every_choice_has_a_name_in_every_language() {
-        for lang in ["de", "en", "es", "fr", "it", "nl", "pl", "zh"] {
+        for (lang, _) in crate::texts::LANGS {
             let tx = crate::texts::Texts::new(lang);
             let keys = dl::VIEWS.iter().map(|k| format!("nat.dl.view.{k}")).chain(SPLITS.iter().map(|k| format!("nat.dl.by.{k}")));
             for k in keys.chain(["none", "image", "text", "open", "closed", "depth"].iter().map(|k| format!("nat.dl.k.{k}"))) {

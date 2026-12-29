@@ -225,7 +225,7 @@ mod tests {
 
     #[test]
     fn every_calendar_fits_in_every_language() {
-        for lang in ["de", "en", "es", "fr", "it", "nl", "pl", "zh"] {
+        for (lang, _) in crate::texts::LANGS {
             let tx = Texts::new(lang);
             let c = Ctx { tx: &tx, bed: [900.0, 600.0], mode: "laser", tool_d: None };
             for kind in KINDS {

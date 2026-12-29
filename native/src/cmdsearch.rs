@@ -102,7 +102,7 @@ pub fn label_of(tip: &str) -> (String, String) {
 
 /// Kleinschreibung ohne Akzente: „Fräsen“ = „frasen“, „Łuk“ = „luk“ (fold_text)
 pub fn fold_text(s: &str) -> String {
-    s.to_lowercase().replace('ß', "ss").replace('ł', "l").nfd().filter(|c| !('\u{0300}'..='\u{036f}').contains(c)).collect()
+    s.to_lowercase().replace('ß', "ss").replace('ł', "l").replace('ı', "i").nfd().filter(|c| !('\u{0300}'..='\u{036f}').contains(c)).collect()
 }
 
 pub(crate) fn word_start(name: &str, w: &str) -> bool {

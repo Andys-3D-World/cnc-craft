@@ -13,7 +13,6 @@
 use crate::jsmath::{js_num, to_fixed};
 use crate::probeio::{Pio, ProbeSet};
 use crate::spindlestart::Setting;
-use crate::texts::Texts;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -206,11 +205,11 @@ pub(crate) fn f3(v: f64) -> String {
 /// Werkzeugwechsel-Muster aller eingebauten Sprachen in ASCII (allBuiltinTexts("gc.toolChange").map(ascii))
 fn tool_tpls() -> &'static Vec<String> {
     static T: OnceLock<Vec<String>> = OnceLock::new();
-    T.get_or_init(|| crate::texts::LANGS.iter().map(|(l, _)| crate::jobtext::ascii(&Texts::new(l).t("gc.toolChange"))).collect())
+    T.get_or_init(|| crate::texts::everywhere("gc.toolChange").iter().map(|s| crate::jobtext::ascii(s)).collect())
 }
 fn drift_notes() -> &'static Vec<String> {
     static T: OnceLock<Vec<String>> = OnceLock::new();
-    T.get_or_init(|| crate::texts::LANGS.iter().map(|(l, _)| crate::jobtext::ascii(&Texts::new(l).t("gc.remeasure"))).collect())
+    T.get_or_init(|| crate::texts::everywhere("gc.remeasure").iter().map(|s| crate::jobtext::ascii(s)).collect())
 }
 
 /// parseToolNote: Name und Durchmesser aus „WERKZEUGWECHSEL {i}: {name}, Durchmesser {d} mm …“ (jede Sprache)
@@ -896,6 +895,7 @@ pub fn measure_reference(f: Flow) -> std::thread::JoinHandle<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::texts::Texts;
     use crate::fakegrbl::{Board, Contact};
     use crate::mach::Link;
     use crate::machine::RT_STATUS;

@@ -397,7 +397,7 @@ mod tests {
 
     #[test]
     fn texts_in_all_languages() {
-        for l in ["de", "en", "fr", "es", "it", "nl", "pl", "zh"] {
+        for (l, _) in crate::texts::LANGS {
             let t = crate::texts::Texts::new(l);
             for k in ["title", "step1", "step2", "step3", "pdf", "print", "saved", "how", "open", "camera", "errMarks", "errFit", "found", "thresholdTip", "auto", "grow", "growTip", "smooth", "smoothTip", "thick", "thickTip", "dist", "distTip",
                 "line", "lineTip", "minArea", "holes", "reading", "empty", "none", "count", "cut", "info", "use", "useD"]

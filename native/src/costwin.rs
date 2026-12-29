@@ -88,10 +88,11 @@ fn split_digits(d: &[u8], p: i32, frac: Option<usize>) -> (String, String) {
 fn seps(lang: &str) -> (&'static str, &'static str, usize) {
     match lang {
         "en" | "zh" => (",", ".", 4),
-        "de" | "nl" => (".", ",", 4),
+        "de" | "nl" | "pt" | "tr" => (".", ",", 4),
         "es" | "it" => (".", ",", 5),
         "fr" => ("\u{202f}", ",", 4),
         "pl" => ("\u{a0}", ",", 5),
+        "cs" => ("\u{a0}", ",", 4),
         _ => (",", ".", 4),
     }
 }
@@ -857,6 +858,9 @@ mod tests {
         assert_eq!(two(12345.0, "es"), "12.345,00");
         assert_eq!(two(1234567.5, "fr"), "1\u{202f}234\u{202f}567,50");
         assert_eq!(two(1234.5, "pl"), "1234,50");
+        assert_eq!(two(1234.5, "cs"), "1\u{a0}234,50");
+        assert_eq!(two(1234.5, "pt"), "1.234,50");
+        assert_eq!(two(1234.5, "tr"), "1.234,50");
         assert_eq!(two(-5.678, "it"), "-5,68");
         assert_eq!(two(1.005, "en"), "1.01");
         assert_eq!(two(0.125, "en"), "0.13");

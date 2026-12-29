@@ -262,6 +262,14 @@ impl Default for WordTiles {
 }
 
 impl WordTiles {
+    /// Werte für die Rechnung; im türkischen Programm wird aus i ein İ
+    fn options_in(&self, lang: &str) -> WordTileOptions {
+        let mut o = self.options();
+        if lang == "tr" {
+            o.words = crate::texts::upper(lang, &o.words);
+        }
+        o
+    }
     pub fn options(&self) -> WordTileOptions {
         let o = &self.o;
         WordTileOptions { shape: o.shape.clone(), d: o.d, frame: o.frame, footer: o.footer, hole_d: o.hole_d, words: o.words.clone() }
@@ -284,7 +292,7 @@ impl WordTiles {
     pub fn build_with(&self, c: &Ctx, get: &dyn Fn(&Want) -> Option<OrnamentText>, mut warn: Vec<String>) -> Out {
         let tx = c.tx;
         let o = &self.o;
-        let Ok(w) = run(&Job { o: self.options(), seed: o.seed }) else { return Out { warn, ..Default::default() } };
+        let Ok(w) = run(&Job { o: self.options_in(&tx.lang), seed: o.seed }) else { return Out { warn, ..Default::default() } };
         let r = &w["r"];
         let tiles = tiles_of(r);
         let un: Vec<&str> = w["lay"]["unplaced"].as_array().into_iter().flatten().filter_map(|v| v.as_str()).collect();
@@ -422,7 +430,7 @@ impl Generator for WordTiles {
     fn build(&self, c: &Ctx) -> Out {
         let tx = c.tx;
         // erst die Anordnung (ohne Schrift), dann genau die Texte nachzeichnen, die gebraucht werden
-        let Ok(w) = run(&Job { o: self.options(), seed: self.o.seed }) else { return Out::default() };
+        let Ok(w) = run(&Job { o: self.options_in(&tx.lang), seed: self.o.seed }) else { return Out::default() };
         let mut got: HashMap<Want, OrnamentText> = HashMap::new();
         let mut warn = Vec::new();
         let mut missing: Vec<String> = Vec::new();

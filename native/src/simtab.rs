@@ -1943,7 +1943,7 @@ fn all_texts(tx: &crate::texts::Texts, key: &str) -> Vec<String> {
     v.iter().map(|s| crate::jobtext::ascii(s)).collect()
 }
 fn all_builtin(key: &str) -> Vec<String> {
-    crate::texts::LANGS.iter().map(|(l, _)| crate::texts::Texts::new(l)).filter(|t| t.has_key(key)).map(|t| t.raw(key)).collect()
+    crate::texts::everywhere(key)
 }
 
 #[cfg(test)]

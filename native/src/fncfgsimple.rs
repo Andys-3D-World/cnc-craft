@@ -427,7 +427,7 @@ mod tests {
             "fs.spindownHint", "fs.pwmHz", "fs.pwmHzHint", "fs.offAlarm", "fs.offAlarmHint", "fs.speedMap", "fs.speedMapHint", "fs.sec.coolant",
             "fs.active", "fs.activeHint", "fs.activeUnclear", "fs.activeLaser", "fs.fit", "fs.fitHint", "fs.roHint", "fs.flood", "fs.mist", "fs.coolHint", "fs.coolDelay", "fs.coolDelayHint", "fs.more", "fs.bad",
         ];
-        for lang in ["de", "en", "fr", "es", "it", "nl", "pl", "zh"] {
+        for (lang, _) in crate::texts::LANGS {
             let p = format!("{}/../src/i18n/lang/{lang}.json", env!("CARGO_MANIFEST_DIR"));
             let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&p).unwrap()).unwrap();
             for k in keys {

@@ -581,7 +581,7 @@ pub fn loc(v: f64, d: i32, lang: &str) -> String {
     let frac = frac.trim_end_matches('0');
     let (dec, group) = match lang {
         "en" | "zh" => (".", ","),
-        "fr" | "pl" => (",", "\u{a0}"),
+        "fr" | "pl" | "cs" => (",", "\u{a0}"),
         _ => (",", "."),
     };
     let mut g = String::new();

@@ -98,6 +98,14 @@ fn cut(s: &str, n: usize) -> String {
 }
 
 impl Opts {
+    /// im türkischen Programm wird aus einem kleinen i als Anfangsbuchstabe ein İ
+    fn in_language(mut self, lang: &str) -> Opts {
+        if lang == "tr" {
+            let from = if self.letter.trim().is_empty() { &self.name } else { &self.letter };
+            self.letter = crate::texts::upper(lang, &cut(from.trim(), 1));
+        }
+        self
+    }
     /// wie read() im Fenster: Texte gekürzt, Motive in fester Reihenfolge, Anzahl gerundet (die Zahlen sind schon in den Grenzen)
     pub fn read(&self) -> Opts {
         Opts {
@@ -508,7 +516,7 @@ impl BirthLetter {
     /// rechnen mit einer Quelle für die Texte (für die Tests auch feste Umrisse)
     pub fn build_with(&self, c: &Ctx, get: &dyn Fn(&Need) -> Tr, mut warn: Vec<String>) -> Out {
         let tx = c.tx;
-        let o = self.o.read();
+        let o = self.o.read().in_language(&tx.lang);
         let dt = date_text(tx, &o.date);
         let ratios: Vec<f64> = self.pics.iter().map(|p| p.ratio).collect();
         self.placed.borrow_mut().clear();
@@ -681,7 +689,7 @@ impl Generator for BirthLetter {
     }
     fn build(&self, c: &Ctx) -> Out {
         let tx = c.tx;
-        let o = self.o.read();
+        let o = self.o.read().in_language(&tx.lang);
         let dt = date_text(tx, &o.date);
         let mut got: HashMap<Need, Tr> = HashMap::new();
         let mut warn = Vec::new();
@@ -909,7 +917,7 @@ mod tests {
         keys.extend(MOTIF_KINDS.iter().map(|m| format!("birth.motif.{m}")));
         assert!(super::super::boxkit::missing(&keys).is_empty(), "{:?}", super::super::boxkit::missing(&keys));
         // zwölf Monatsnamen in jeder Sprache
-        for l in ["de", "en", "fr", "es", "it", "nl", "pl", "zh"] {
+        for (l, _) in crate::texts::LANGS {
             assert_eq!(Texts::new(l).t("nat.date.months").split(',').count(), 12, "{l}");
         }
     }

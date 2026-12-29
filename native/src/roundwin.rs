@@ -450,7 +450,7 @@ mod tests {
     fn hints_in_every_language() {
         let t = usable(&tools());
         let o = load(None, &t);
-        for lang in ["de", "en", "fr", "es", "it", "nl", "pl", "zh"] {
+        for (lang, _) in crate::texts::LANGS {
             let tx = Texts::new(lang);
             let say = |b: &Bar, on| notes(&tx, b, 1500.0, &b.passes(), on);
             let (info, warn, ok) = say(&o.bar, true);

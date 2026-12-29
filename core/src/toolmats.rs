@@ -39,18 +39,18 @@ pub fn wrong_for(tool: &Value, material: &str) -> bool {
 /// Wörter im Namen (klein geschrieben), die das Material nennen. Zuerst Wortteile (auch mitten im Wort: Hartholz), dann
 /// Wortanfänge (sonst träfe „hout“ auch „without“)
 const PARTS: [(&str, &[&str]); 5] = [
-    ("wood", &["holz", "wood", "mdf", "multiplex", "madera", "legno", "drewn"]),
-    ("plastic", &["kunststoff", "plasti", "plásti", "plexi", "acryl", "acrílico", "acrilico", "acrylique", "pmma", "hdpe", "tworzyw", "platine", "gfk", "cfk"]),
-    ("alu", &[]),
-    ("brass", &["messing", "brass", "kupfer", "copper", "bronz", "laiton", "ottone", "mosiądz"]),
-    ("steel", &["edelstahl", "baustahl", "inox"]),
+    ("wood", &["holz", "wood", "mdf", "multiplex", "madera", "legno", "drewn", "madeira", "dřev", "ahşap", "木"]),
+    ("plastic", &["kunststoff", "plasti", "plásti", "plexi", "acryl", "acrílico", "acrilico", "acrylique", "pmma", "hdpe", "tworzyw", "platine", "gfk", "cfk", "akryl", "akrilik", "塑料", "亚克力"]),
+    ("alu", &["铝"]),
+    ("brass", &["messing", "brass", "kupfer", "copper", "bronz", "laiton", "ottone", "mosiądz", "mosaz", "pirinç", "bakır", "铜"]),
+    ("steel", &["edelstahl", "baustahl", "inox", "钢"]),
 ];
 const STARTS: [(&str, &[&str]); 5] = [
     ("wood", &["bois", "hout"]),
-    ("plastic", &["pom", "pcb"]),
-    ("alu", &["alu"]),
-    ("brass", &["latón", "laton", "koper"]),
-    ("steel", &["stahl", "steel", "acier", "acero", "acciaio", "staal", "stal"]),
+    ("plastic", &["pom", "pcb", "plast"]),
+    ("alu", &["alu", "alü", "hliník"]),
+    ("brass", &["latón", "laton", "latão", "cobre", "koper", "měď"]),
+    ("steel", &["stahl", "steel", "acier", "acero", "acciaio", "staal", "stal", "aço", "ocel", "çelik"]),
 ];
 
 /// Vorschlag für ein Werkzeug ohne Haken. Nur, was klar ist: ein Material im Namen, sonst Beschichtung, Spirale oder Form.

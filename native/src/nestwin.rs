@@ -877,7 +877,7 @@ mod tests {
         let all = vec![rect(&mut seed, 0.0, 0.0, 100.0, 100.0), rect(&mut seed, 10.0, 10.0, 10.0, 10.0)];
         assert_eq!(container(&all, &[0, 1]), Some(0));
         assert_eq!(container(&all, &[0]), None);
-        for l in ["de", "en", "fr", "es", "it", "nl", "pl", "zh"] {
+        for (l, _) in crate::texts::LANGS {
             let t = Texts::new(l);
             for k in [
                 "nest.inside", "nest.insideTip", "nest.insideDone", "nest.insidePartial", "nest.overflow", "nest.overflowTip", "nest.share", "nest.shareTip", "nest.strips", "nest.stripsTip", "nest.shared", "nest.tooBig",

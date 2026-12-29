@@ -159,7 +159,7 @@ mod tests {
             assert!(raster(&s.d, 46).is_some(), "{}", s.id);
         }
         // Texte in allen Sprachen
-        for l in ["de", "en", "fr", "es", "it", "nl", "pl", "zh"] {
+        for (l, _) in crate::texts::LANGS {
             let t = Texts::new(l);
             for s in &all {
                 assert!(t.has(&format!("sl.{}", s.id)), "{l}: sl.{}", s.id);

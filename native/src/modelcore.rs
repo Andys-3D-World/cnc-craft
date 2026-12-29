@@ -53,7 +53,7 @@ pub fn is_model(name: &str) -> bool {
 fn limit(tx: &Texts) -> String {
     let sep = match tx.lang.as_str() {
         "en" | "zh" => ",",
-        "fr" | "pl" => "\u{a0}",
+        "fr" | "pl" | "cs" => "\u{a0}",
         _ => ".",
     };
     ["5", "000", "000"].join(sep)

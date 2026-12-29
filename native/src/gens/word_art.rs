@@ -53,10 +53,10 @@ impl Default for Opts {
 
 impl Opts {
     /// die Wörter in ihrer Reihenfolge: je Zeile oder mit Komma getrennt
-    fn list(&self) -> Vec<String> {
+    fn list(&self, lang: &str) -> Vec<String> {
         let one = |w: &str| {
             let w = w.split_whitespace().collect::<Vec<_>>().join(" ");
-            if self.upper { w.to_uppercase() } else { w }
+            if self.upper { crate::texts::upper(lang, &w) } else { w }
         };
         self.words.split(['\n', ',', ';']).map(one).filter(|w| !w.is_empty()).take(MAX_WORDS).collect()
     }
@@ -182,7 +182,7 @@ impl Generator for WordArt {
     }
     fn build(&self, c: &Ctx) -> Out {
         let (tx, o) = (c.tx, &self.o);
-        let list = o.list();
+        let list = o.list(&tx.lang);
         let (mut words, mut warn, mut missing) = (vec![], vec![], false);
         for w in &list {
             match self.outline(w) {
@@ -273,6 +273,15 @@ mod tests {
 
     /// Schreibschrift, Umlaute, Punkte auf dem i und verschachtelte Ringe: es bleibt ein Stück
     #[test]
+    fn capitals_follow_the_language() {
+        let mut g = WordArt::default();
+        g.o.words = "izmir, ışık".into();
+        g.o.upper = true;
+        assert_eq!(g.o.list("tr"), ["İZMİR", "IŞIK"]);
+        assert_eq!(g.o.list("de"), ["IZMIR", "IŞIK"]);
+    }
+
+    #[test]
     fn other_fonts_stay_one_piece() {
         let tx = Texts::new("de");
         for (font, upper) in [("Great Vibes", false), ("Open Sans", false), ("Pacifico", false), ("Poppins", true), (SINGLE_LINE_FONT, false)] {
@@ -281,7 +290,7 @@ mod tests {
                 (g.o.font, g.o.upper) = (font.into(), upper);
                 g.o.words = "Glück, Familie; Öffnen\nviel  Spaß\nLiebe, §%&, Äpfel".into();
                 g.o.c.shape = shape.into();
-                assert_eq!(g.o.list().len(), 7);
+                assert_eq!(g.o.list("de").len(), 7);
                 let o = g.build(&ctx(&tx, "laser"));
                 assert!(o.ok() && !o.warn.iter().any(|w| *w == tx.t("wa.loose")), "{font} {shape}: {:?}", o.warn);
                 assert_eq!(o.parts[0].lines.iter().filter(|l| l.mode == "outside").count(), 1, "{font} {shape}");

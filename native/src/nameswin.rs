@@ -261,7 +261,7 @@ mod tests {
         let mut full: BTreeMap<String, f64> = (0..100).map(|i| (format!("n{i}"), i as f64)).collect();
         assert_eq!(add(&mut full, "neu", "1", &tx), Err(tx.t("calc.full")));
         assert!(add(&mut full, "n5", "7", &tx).is_ok());
-        for l in ["de", "en", "fr", "es", "it", "nl", "pl", "zh"] {
+        for (l, _) in crate::texts::LANGS {
             let t = Texts::new(l);
             for k in ["nat.var.circle", "nat.var.dep", "nat.var.range", "nat.var.released", "nat.var.once", "nat.var.cannot", "nat.var.project", "nat.var.hint", "nat.var.all", "nat.var.name", "nat.var.expr", "nat.var.used", "nat.var.removeUsed", "nat.var.exists", "calc.names", "calc.namesHint", "calc.remove", "calc.name", "calc.value", "calc.add", "calc.badName", "calc.full", "calc.syntax", "calc.math", "calc.unknown"] {
                 assert!(t.has(k), "{l}: {k}");

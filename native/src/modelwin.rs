@@ -1178,7 +1178,7 @@ mod tests {
             "nat.cut3.noTool", "nat.cut3.tabHigh", "nat.cut3.noTabs", "nat.cut3.flute", "nat.cut3.gc", "nat.cut3.info", "nat.cut3.prog", "nat.cut3.none", "nat.cut3.curve",
             "nat.cut3.curveTip", "nat.cut3.curveDone",
         ];
-        for l in ["de", "en", "fr", "es", "it", "nl", "pl", "zh"] {
+        for (l, _) in crate::texts::LANGS {
             let t = Texts::new(l);
             let missing: Vec<&str> = USED.iter().copied().filter(|k| !t.has(k)).collect();
             assert!(missing.is_empty(), "{l}: {missing:?}");

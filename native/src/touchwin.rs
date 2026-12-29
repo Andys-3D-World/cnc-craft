@@ -203,7 +203,7 @@ impl App {
         let p = plan(full, strip);
         // Stopp zuerst: was danach kommt, kann ihn nicht aufhalten
         let t = self.tx.t("rp.stop");
-        let stop = big(ui, &mut self.icons, "stop", p.bar[3], Some("stop"), &t.to_uppercase(), 27.0, Look::Stop, true);
+        let stop = big(ui, &mut self.icons, "stop", p.bar[3], Some("stop"), &crate::texts::upper(&self.tx.lang, &t), 27.0, Look::Stop, true);
         if press::now(&stop) {
             self.stop_click(&ctx);
         }

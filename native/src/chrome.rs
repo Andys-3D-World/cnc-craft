@@ -111,18 +111,21 @@ pub fn base_title() -> String {
 
 /// Datum wie `toLocaleString(lang, {dateStyle: "medium", timeStyle: "short"})` (Startseite der App, starth.rs)
 pub fn medium_date(lang: &str, y: i64, m: u32, d: u32, hh: u32, mm: u32) -> String {
-    const MON: [(&str, [&str; 12]); 6] = [
+    const MON: [(&str, [&str; 12]); 7] = [
         ("en", ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]),
         ("fr", ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."]),
         ("es", ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sept", "oct", "nov", "dic"]),
         ("it", ["gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic"]),
         ("nl", ["jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec"]),
         ("pl", ["sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru"]),
+        ("tr", ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"]),
     ];
     let mi = (m.clamp(1, 12) - 1) as usize;
     match lang {
         "de" => format!("{d:02}.{m:02}.{y}, {hh:02}:{mm:02}"),
         "zh" => format!("{y}年{m}月{d}日 {hh:02}:{mm:02}"),
+        "cs" => format!("{d}. {m}. {y} {hh}:{mm:02}"),
+        "pt" => format!("{d:02}/{m:02}/{y}, {hh:02}:{mm:02}"),
         "en" => {
             let (h12, ap) = (if hh % 12 == 0 { 12 } else { hh % 12 }, if hh < 12 { "AM" } else { "PM" });
             format!("{} {d}, {y}, {h12}:{mm:02}\u{202f}{ap}", MON[0].1[mi])
@@ -742,6 +745,9 @@ mod tests {
         assert_eq!(medium_date("en", 2026, 1, 2, 0, 5), "Jan 2, 2026, 12:05\u{202f}AM");
         assert_eq!(medium_date("fr", 2026, 12, 13, 9, 3), "13 déc. 2026, 09:03");
         assert_eq!(medium_date("pl", 2026, 5, 1, 18, 55), "1 maj 2026, 18:55");
+        assert_eq!(medium_date("cs", 2026, 5, 1, 8, 5), "1. 5. 2026 8:05");
+        assert_eq!(medium_date("pt", 2026, 5, 1, 8, 5), "01/05/2026, 08:05");
+        assert_eq!(medium_date("tr", 2026, 8, 1, 18, 55), "1 Ağu 2026, 18:55");
     }
 
     #[test]

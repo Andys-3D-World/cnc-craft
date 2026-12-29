@@ -3895,7 +3895,7 @@ mod tests {
     use super::*;
     use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-    const LANGS: [(&str, &str); 7] = [
+    const LANGS: [(&str, &str); 11] = [
         ("de", include_str!("../../src/i18n/lang/de.json")),
         ("en", include_str!("../../src/i18n/lang/en.json")),
         ("fr", include_str!("../../src/i18n/lang/fr.json")),
@@ -3903,6 +3903,10 @@ mod tests {
         ("it", include_str!("../../src/i18n/lang/it.json")),
         ("nl", include_str!("../../src/i18n/lang/nl.json")),
         ("pl", include_str!("../../src/i18n/lang/pl.json")),
+        ("zh", include_str!("../../src/i18n/lang/zh.json")),
+        ("pt", include_str!("../../src/i18n/lang/pt.json")),
+        ("cs", include_str!("../../src/i18n/lang/cs.json")),
+        ("tr", include_str!("../../src/i18n/lang/tr.json")),
     ];
     fn dict() -> Vec<(&'static str, HashMap<String, String>)> {
         LANGS.iter().map(|(l, s)| (*l, serde_json::from_str(s).unwrap())).collect()

@@ -2,7 +2,7 @@
 //! die erlaubten Auszeichnungen (`<b>`, `<br>`) werden zu einfachem Text.
 use serde_json::{Map, Value};
 
-pub const LANGS: [(&str, &str); 8] = [
+pub const LANGS: [(&str, &str); 11] = [
     ("de", "Deutsch"),
     ("en", "English"),
     ("zh", "简体中文"),
@@ -11,7 +11,15 @@ pub const LANGS: [(&str, &str); 8] = [
     ("it", "Italiano"),
     ("nl", "Nederlands"),
     ("pl", "Polski"),
+    ("pt", "Português (Brasil)"),
+    ("cs", "Čeština"),
+    ("tr", "Türkçe"),
 ];
+
+/// Wort in Großbuchstaben: im Türkischen wird aus i ein İ und aus ı ein I
+pub fn upper(lang: &str, s: &str) -> String {
+    if lang == "tr" { s.replace('i', "İ").to_uppercase() } else { s.to_uppercase() }
+}
 
 fn file(lang: &str) -> &'static str {
     match lang {
@@ -22,6 +30,9 @@ fn file(lang: &str) -> &'static str {
         "nl" => include_str!("../../src/i18n/lang/nl.json"),
         "pl" => include_str!("../../src/i18n/lang/pl.json"),
         "zh" => include_str!("../../src/i18n/lang/zh.json"),
+        "pt" => include_str!("../../src/i18n/lang/pt.json"),
+        "cs" => include_str!("../../src/i18n/lang/cs.json"),
+        "tr" => include_str!("../../src/i18n/lang/tr.json"),
         _ => include_str!("../../src/i18n/lang/en.json"),
     }
 }
@@ -46,6 +57,19 @@ fn pick(text: &str, want: &dyn Fn(&str) -> bool) -> Map<String, Value> {
         }
     }
     out
+}
+
+/// Text eines Schlüssels in jeder eingebauten Sprache, wie gespeichert (damit erkennt das Programm Kommentare in G-Code aus
+/// einer anderen Sprache); jede Datei wird je Schlüssel nur einmal überflogen
+pub fn everywhere(key: &str) -> Vec<String> {
+    static DONE: std::sync::Mutex<Vec<(String, Vec<String>)>> = std::sync::Mutex::new(Vec::new());
+    let mut done = DONE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, v)) = done.iter().find(|(k, _)| k == key) {
+        return v.clone();
+    }
+    let v: Vec<String> = LANGS.iter().filter_map(|(l, _)| Some(pick(file(l), &|k| k == key).get(key)?.as_str()?.to_string())).collect();
+    done.push((key.into(), v.clone()));
+    v
 }
 
 /// Sprache aus der Umgebung (LANG, LC_ALL …), sonst Englisch

@@ -13,7 +13,7 @@ use crate::jsmath::{js_num, to_fixed};
 use crate::project::{is_keep_out, Project};
 use crate::settings::Settings;
 use crate::shapes::{self, truthy};
-use crate::texts::{plain, Texts, LANGS};
+use crate::texts::{plain, Texts};
 use crate::theme::{MUTED, TEXT, WARNING};
 use crate::{gcodesim, keepout, magazine, milljob, onionskin, setupsheet, sheetpage, softlimits, App};
 use eframe::egui::{self, RichText};
@@ -147,7 +147,7 @@ fn tool_rows(p: &Project, st: &Settings, tx: &Texts, lib: &crate::gcode::Librari
 
 /// Texte eines Schlüssels in allen Sprachen der App und in der gewählten, ohne Sonderzeichen (skinInfo)
 fn all_texts(tx: &Texts, key: &str) -> Vec<String> {
-    let mut v: Vec<String> = LANGS.iter().map(|(l, _)| Texts::new(l)).filter(|t| t.has_key(key)).map(|t| t.raw(key)).collect();
+    let mut v = crate::texts::everywhere(key);
     v.push(tx.raw(key));
     v.iter().map(|s| ascii(s)).collect()
 }
@@ -272,6 +272,9 @@ pub fn date_text(secs: u64, lang: &str) -> String {
         "it" => format!("{d:02}/{m:02}/{y}, {t}"),
         "nl" => format!("{d}-{m}-{y}, {t}"),
         "pl" => format!("{d}.{m:02}.{y}, {t}"),
+        "pt" => format!("{d:02}/{m:02}/{y}, {t}"),
+        "cs" => format!("{d}. {m}. {y} {h}:{mi:02}:{s:02}"),
+        "tr" => format!("{d:02}.{m:02}.{y} {t}"),
         _ => format!("{y}-{m:02}-{d:02} {t}"),
     }
 }
@@ -861,6 +864,9 @@ mod tests {
         assert_eq!(date_text(t, "fr"), "05/01/2026 08:04:09");
         assert_eq!(date_text(t, "es"), "5/1/2026, 8:04:09");
         assert_eq!(date_text(t, "pl"), "5.01.2026, 08:04:09");
+        assert_eq!(date_text(t, "pt"), "05/01/2026, 08:04:09");
+        assert_eq!(date_text(t, "cs"), "5. 1. 2026 8:04:09");
+        assert_eq!(date_text(t, "tr"), "05.01.2026 08:04:09");
         assert_eq!(local_text(t, "nl"), date_text((t as i64 + crate::chrome::local_offset(t as i64)) as u64, "nl"));
         assert_eq!(fmt_time(59.4), "59 s");
         assert_eq!(fmt_time(3700.0), "1 h 02 min");

@@ -18,11 +18,11 @@ use std::f64::consts::PI;
 const HEART: char = '♥';
 const TILE_GAP: f64 = 0.1;
 
-/// Eingabe → Wörter (je Zeile, Komma oder Semikolon), Großbuchstaben, Ziffern, ♥
+/// Eingabe → Wörter (je Zeile, Komma oder Semikolon), Großbuchstaben (auch É, Ł, Ž, İ …), Ziffern, ♥
 fn parse_words(text: &str) -> Vec<String> {
     let t = text.replace("<3", "♥").to_uppercase().replace('ß', "SS");
     t.split(['\n', ',', ';'])
-        .map(|w| w.chars().filter(|&c| c.is_ascii_uppercase() || "ÄÖÜ".contains(c) || c.is_ascii_digit() || c == HEART).collect::<String>())
+        .map(|w| w.chars().filter(|&c| c.is_alphabetic() || c.is_ascii_digit() || c == HEART).collect::<String>())
         .filter(|w| w.chars().map(|c| c.len_utf16()).sum::<usize>() >= 2)
         .take(12)
         .collect()
@@ -443,6 +443,12 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Buchstaben anderer Sprachen fielen früher einfach weg (aus „José“ wurde JOS)
+    #[test]
+    fn letters_of_other_languages_stay() {
+        assert_eq!(parse_words("José, Žofie; Michał\nÇiğdem İpek, Zoë"), ["JOSÉ", "ŽOFIE", "MICHAŁ", "ÇIĞDEMİPEK", "ZOË"]);
     }
 
     #[test]

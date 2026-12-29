@@ -27,6 +27,7 @@ pub fn ascii(s: &str) -> String {
             'ł' => a.push('l'),
             'Ł' => a.push('L'),
             'đ' => a.push('d'),
+            'ı' => a.push('i'),
             'Đ' => a.push('D'),
             'æ' => a.push_str("ae"),
             'œ' => a.push_str("oe"),
@@ -130,6 +131,8 @@ mod tests {
         assert_eq!(ascii("Größe (außen) 3×4 mm"), "Groesse aussen 3x4 mm");
         assert_eq!(ascii("Ø 6 – „gut“ 45°"), "D 6 - 'gut' 45deg");
         assert_eq!(ascii("Łódź Café œuvre"), "Lodz Cafe oeuvre");
+        assert_eq!(ascii("Příliš žluťoučký kůň, ďábelské ódy"), "Prilis zlutoucky kun, dabelske ody");
+        assert_eq!(ascii("Işık İğne ağaç şablonu, gravação à mão"), "Isik Igne agac sablonu, gravacao a mao");
         // ein Zeichen außerhalb der Grundebene zählt in JavaScript doppelt
         assert_eq!(ascii("a😀b"), "a??b");
         assert_eq!(ascii("日本"), "??");

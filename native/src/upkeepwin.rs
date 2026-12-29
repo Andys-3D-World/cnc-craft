@@ -187,7 +187,7 @@ pub fn tool_notes(text: &str) -> Vec<(usize, String)> {
 fn note_forms() -> Vec<&'static str> {
     static TPL: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
     let tpls = TPL.get_or_init(|| {
-        let of = |k: &'static str| crate::texts::LANGS.iter().map(move |(l, _)| crate::jobtext::ascii(&Texts::new(l).t(k)));
+        let of = |k: &'static str| crate::texts::everywhere(k).into_iter().map(|s| crate::jobtext::ascii(&s));
         of("gc.tool").chain(of("gc.toolChange")).chain(of("gc.toolLoad")).collect()
     });
     tpls.iter().map(String::as_str).collect()

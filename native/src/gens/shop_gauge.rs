@@ -20,7 +20,7 @@ pub struct ShopGauge {
 /// Zahl in der Schreibweise der Sprache
 fn show(tx: &Texts, v: f64) -> String {
     let s = js_num((v * 100.0).round() / 100.0);
-    if tx.lang == "en" { s } else { s.replace('.', ",") }
+    if matches!(tx.lang.as_str(), "en" | "zh") { s } else { s.replace('.', ",") }
 }
 fn filling(kind: &str) -> String {
     preset(kind).values.iter().map(|v| js_num(*v)).collect::<Vec<_>>().join(" ")

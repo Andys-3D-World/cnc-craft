@@ -106,10 +106,10 @@ fn match_at(c: &[char], start: usize) -> Option<Hit> {
                 continue;
             }
             let after = m + 2;
-            // (\/[A-Za-zÀ-ÿ]+)? gierig, dann ohne
+            // (\/Buchstaben)? gierig, dann ohne; auch „mm/ząb“ und „mm/diş“, aber keine chinesischen Zeichen
             let mut tails = vec![];
             if c.get(after) == Some(&'/') {
-                let n = c[after + 1..].iter().take_while(|&&ch| ch.is_ascii_alphabetic() || ('À'..='ÿ').contains(&ch)).count();
+                let n = c[after + 1..].iter().take_while(|&&ch| ch.is_ascii_alphabetic() || ('À'..='ɏ').contains(&ch)).count();
                 for l in (1..=n).rev() {
                     tails.push(after + 1 + l);
                 }

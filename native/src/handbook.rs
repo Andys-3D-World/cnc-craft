@@ -457,7 +457,7 @@ mod tests {
     /// every page has a title and a body in every language, with the same pages everywhere
     #[test]
     fn every_page_in_every_language() {
-        for lang in ["de", "en", "fr", "es", "it", "nl", "pl", "zh"] {
+        for (lang, _) in crate::texts::LANGS {
             let p = format!("{}/../src/i18n/lang/{lang}.json", env!("CARGO_MANIFEST_DIR"));
             let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
             for k in ["hb.title", "hb.searchPh", "hb.none", "hb.btnTip", "hb.open"].into_iter().chain(CHAPTERS.iter().map(|c| c.name)) {
@@ -504,7 +504,7 @@ mod tests {
     #[test]
     fn the_same_marks_in_every_language() {
         let en = Texts::new("en");
-        for lang in ["de", "en", "fr", "es", "it", "nl", "pl", "zh"] {
+        for (lang, _) in crate::texts::LANGS {
             let tx = Texts::new(lang);
             for p in hbpages::all() {
                 let k = format!("hb.{}.body", p.id);

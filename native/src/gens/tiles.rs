@@ -156,7 +156,7 @@ mod tests {
     fn the_library_is_complete() {
         let all: Vec<&Tile> = library().iter().flat_map(|c| &c.1).collect();
         assert!(all.len() > 130, "{}", all.len());
-        for l in ["de", "en", "es", "fr", "it", "nl", "pl", "zh"] {
+        for (l, _) in crate::texts::LANGS {
             let tx = Texts::new(l);
             for k in all.iter().map(|t| t.key.clone()).chain(symbols::CATS.iter().map(|c| format!("sym.cat.{c}"))) {
                 assert_ne!(tx.t(&k), k, "{l}");

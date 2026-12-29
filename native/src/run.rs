@@ -782,7 +782,7 @@ pub fn tool_stop(line: &str) -> Option<String> {
 
 /// Werkzeug vor dem ersten Wechsel aus dem Kommentar im Kopf („Werkzeug: …“, gc.tool in jeder Sprache)
 fn first_tool_of(text: &str) -> String {
-    let tpls: Vec<String> = crate::texts::LANGS.iter().map(|(l, _)| crate::jobtext::ascii(&Texts::new(l).t("gc.tool"))).collect();
+    let tpls: Vec<String> = crate::texts::everywhere("gc.tool").iter().map(|s| crate::jobtext::ascii(s)).collect();
     let tpls: Vec<&str> = tpls.iter().map(String::as_str).collect();
     for l in text.lines().take_while(|l| tool_stop(l).is_none()) {
         let note = l.trim().strip_prefix('(').and_then(|l| l.strip_suffix(')'));
@@ -1667,7 +1667,7 @@ mod tests {
     #[test]
     fn held_machine_says_what_to_do() {
         let j = job("laser", "G0 X1");
-        for l in ["de", "en", "fr", "es", "it", "nl", "pl", "zh"] {
+        for (l, _) in crate::texts::LANGS {
             let tx = Texts::new(l);
             for s in ["Hold:0", "Hold:1", "Hold"] {
                 assert_eq!(refused(before_limits(&Facts { state: s, ..facts(&j, None) }, &tx)), tx.t("nat.run.held"), "{l} {s}");

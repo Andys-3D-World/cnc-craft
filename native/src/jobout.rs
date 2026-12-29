@@ -536,7 +536,7 @@ mod tests {
 
     #[test]
     fn keys_exist_in_all_languages() {
-        for lang in ["de", "en", "fr", "es", "it", "nl", "pl", "zh"] {
+        for (lang, _) in crate::texts::LANGS {
             let t = tx(lang);
             for k in [
                 "post.label", "post.tip", "post.unit", "post.unitTip", "post.unitMm", "post.unitInch", "post.tools", "post.toolsTip", "post.toolsTable", "post.toolsPause",
