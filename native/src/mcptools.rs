@@ -1577,16 +1577,25 @@ mod tests {
     /// about. A rule must never fire on correct G-code, so a new rule, generator or milling mode shows up here first.
     #[test]
     fn gcode_of_every_generator_is_clean() {
-        gcode_of_all(&["mill", "laser", "plasma"], json!({}));
+        gcode_of_all(&["mill", "laser", "plasma"], json!({}), &[]);
+    }
+    /// the same with "finish part by part" (partorder.rs, issue #44)
+    #[test]
+    fn gcode_of_every_generator_part_by_part_is_clean() {
+        // the settings count only together with stored layers (gcode.rs laser_lib)
+        let layers = crate::layercuts::run(&serde_json::from_value(json!({ "op": "laserDefaults", "names": ["Engrave", "Mark", "Cut"] })).unwrap()).to_string();
+        let split = gcode_of_all(&["laser"], json!({}), &[("cnc_craft_laser_layers", &layers), ("cnc_craft_laser_settings", r#"{"partByPart":true,"avoidCut":true}"#)]);
+        assert!(split >= 20, "{split} generators with several parts");
     }
     /// the same with a pattern, a border, holes, numbers and two copies (gens/more.rs)
     #[test]
     fn gcode_of_every_decorated_generator_is_clean() {
-        gcode_of_all(&["mill", "laser"], json!({ "adorn": { "pat": "love", "patSize": 14, "line": "double", "hole": "two", "num": true, "sets": 2 } }));
-        gcode_of_all(&["laser", "plasma"], json!({ "adorn": { "pat": "sea", "patMode": "cut", "patSize": 20, "patWeb": 5, "hole": "four", "sets": 3 } }));
+        gcode_of_all(&["mill", "laser"], json!({ "adorn": { "pat": "love", "patSize": 14, "line": "double", "hole": "two", "num": true, "sets": 2 } }), &[]);
+        gcode_of_all(&["laser", "plasma"], json!({ "adorn": { "pat": "sea", "patMode": "cut", "patSize": 20, "patWeb": 5, "hole": "four", "sets": 3 } }), &[]);
     }
-    fn gcode_of_all(modes: &[&str], settings: Value) {
-        let st = crate::settings::Settings::from_map(Default::default());
+    fn gcode_of_all(modes: &[&str], settings: Value, stored: &[(&str, &str)]) -> usize {
+        let mut split = 0;
+        let st = crate::settings::Settings::from_map(stored.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect());
         let tx = crate::texts::Texts::new("en");
         let (mut found, mut made) = (vec![], vec![0; modes.len()]);
         for (i, &mode) in modes.iter().enumerate() {
@@ -1603,6 +1612,7 @@ mod tests {
                 let m = job.make().unwrap_or_else(|r| panic!("{mode} {key}: refused {r:?}"));
                 if let Some(code) = &m.gcode {
                     made[i] += 1;
+                    split += code.contains("(--- part 1/") as usize;
                     let o = json!({ "kind": mode, "sMax": crate::gcode::s_max_now(&t.app.project, &st, &tx, None), "knife": crate::run::knife_text(&tx) });
                     let l = crate::gcodelint::lint_gcode(code, &serde_json::from_value(o).unwrap());
                     if let Some(f) = l.as_array().unwrap().first() {
@@ -1629,6 +1639,7 @@ mod tests {
         }
         assert!(found.is_empty(), "{}", found.join("\n"));
         assert!(made.iter().all(|n| *n >= 26), "G-code for {made:?} generators");
+        split
     }
 
     #[test]

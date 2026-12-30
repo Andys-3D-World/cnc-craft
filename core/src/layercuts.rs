@@ -284,7 +284,7 @@ fn laser_settings(s: &Value, load: bool) -> Value {
     if let Some(v) = n("sMax", f64::MIN_POSITIVE) {
         m.insert("sMax".into(), json!(if load { v } else { js_round(v) }));
     }
-    for k in ["dynamic", "avoidCut", "optimizeOrder", "shareCuts"] {
+    for k in ["dynamic", "avoidCut", "optimizeOrder", "shareCuts", "partByPart"] {
         match s.get(k) {
             Some(Value::Bool(b)) => m.insert(k.into(), json!(b)),
             Some(v) if !load => m.insert(k.into(), json!(truthy(Some(v)))),

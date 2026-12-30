@@ -82,6 +82,12 @@ pub struct Layer {
     pub head: String,
     /// Name der Ebene (für Hinweise)
     pub name: String,
+    /// Teil für Teil (partorder.rs): Nummer der Ebene, die dann in mehreren Blöcken kommt; 0 = jede Ebene ist ein Block
+    #[serde(default)]
+    pub nr: usize,
+    /// … und die Überschrift des Teils am Anfang seines ersten Blocks, fertiger Kommentar in Klammern
+    #[serde(default)]
+    pub part: String,
     pub has_fill: bool,
     pub has_line: bool,
     /// „Füllen + Linie“: Fläche und Linie haben eigene Leistung/Geschwindigkeit
@@ -960,11 +966,8 @@ impl Gen<'_> {
         format!("({s})")
     }
     fn w(&mut self, key: &str, params: &[(&str, String)]) {
-        let mut text = self.job.warn_texts.get(key).cloned().unwrap_or_else(|| key.to_string());
-        for (k, v) in params {
-            text = text.replace(&format!("{{{k}}}"), v);
-        }
-        self.warns.push(Warn { key: key.to_string(), p: params.iter().map(|(k, v)| (k.to_string(), v.clone())).collect(), text });
+        let p: Vec<(String, String)> = params.iter().map(|(k, v)| (k.to_string(), v.clone())).collect();
+        self.warns.push(Warn { key: key.to_string(), text: warn_text(self.job, key, &p), p });
     }
     /// Leerfahrt mit Laser aus – um schon ausgeschnittene Teile herum, wenn das eingeschaltet ist
     fn rapid(&mut self, to: P, note: &str) {
@@ -977,6 +980,15 @@ impl Gen<'_> {
         self.g.push_str(&format!("G0 X{} Y{} S0{note}\n", n(to[0]), n(to[1])));
         self.pos = Some(to);
     }
+    /// Teil für Teil: zur nächsten Gravur um die schon ausgeschnittenen Teile herum (die Fahrt an ihren Anfang folgt)
+    fn approach(&mut self, to: P) {
+        if let (Some(avoid), Some(pos)) = (&self.avoid, self.pos) {
+            let c = self.c("gc.avoid", &[]);
+            for v in avoid.route(pos, to) {
+                self.g.push_str(&format!("G0 X{} Y{} S0 {c}\n", n(v[0]), n(v[1])));
+            }
+        }
+    }
     /// Weg mit Ecken-Leistung: jedes Stück mit seinem S, das nur geschrieben wird, wenn es sich ändert
     fn corner_moves(&mut self, way: &[P], feed: f64, s_full: f64, o: &Corner) {
         let mut last = -1.0;
@@ -986,6 +998,48 @@ impl Gen<'_> {
             last = m.2;
         }
     }
+}
+
+fn warn_text(job: &Job, key: &str, p: &[(String, String)]) -> String {
+    p.iter().fold(job.warn_texts.get(key).cloned().unwrap_or_else(|| key.to_string()), |t, (k, v)| t.replace(&format!("{{{k}}}"), v))
+}
+/// so viele Ebenen hat der Auftrag (Teil für Teil steht jede mehrmals da)
+fn layer_count(job: &Job) -> usize {
+    if job.layers.iter().all(|l| l.nr == 0) {
+        return job.layers.len();
+    }
+    job.layers.iter().map(|l| l.nr).collect::<std::collections::HashSet<_>>().len()
+}
+/// Teil für Teil: Die Luft bleibt an, wenn der nächste Block sie auch braucht (sonst klickte das Ventil bei jedem Teil).
+/// Eigene Zeilen dazwischen laufen wie sonst ohne Luft
+fn air_stays(job: &Job, a: &Layer, b: &Layer) -> bool {
+    b.nr > 0 && a.air && b.air && (job.between.is_empty() || a.nr == b.nr)
+}
+/// erster Punkt von Bildzeilen (image_rows): Die erste Zeile nennt X und Y
+fn first_point(rows: &str) -> Option<P> {
+    let l = rows.lines().next()?;
+    let w = |c: char| l.split(' ').find_map(|t| t.strip_prefix(c)?.parse::<f64>().ok());
+    Some([w('X')?, w('Y')?])
+}
+/// Teil für Teil: derselbe Hinweis zu derselben Ebene nur einmal, Anzahlen (`n`) zusammengezählt. Der Startpunkt im
+/// Haltesteg steht wie sonst je Form da
+fn merged(job: &Job, warns: Vec<Warn>) -> Vec<Warn> {
+    let rest = |w: &Warn| w.p.iter().filter(|p| p.0 != "n").cloned().collect::<Vec<_>>();
+    let mut out: Vec<Warn> = vec![];
+    for w in warns {
+        let old = out.iter_mut().find(|o| w.key != "cut.startInTab" && o.key == w.key && rest(o) == rest(&w));
+        let Some(o) = old else {
+            out.push(w);
+            continue;
+        };
+        for (a, b) in o.p.iter_mut().zip(&w.p).filter(|(a, _)| a.0 == "n") {
+            if let (Ok(x), Ok(y)) = (a.1.parse::<usize>(), b.1.parse::<usize>()) {
+                a.1 = (x + y).to_string();
+            }
+        }
+        o.text = warn_text(job, &o.key, &o.p);
+    }
+    out
 }
 
 /// Konturpunkte ab dem gewählten Start (geschlossen) bzw. rückwärts (offen) – orientPts in cutOrder.ts
@@ -1037,14 +1091,17 @@ pub fn generate(job: &Job, data: &[u8]) -> Result<Output, String> {
         "G21 {}\nG90 {}\n{}\n{} S0 {}\n",
         x.c("gc.unitMm", &[]),
         x.c("gc.absolute", &[]),
-        x.c("lgc.header", &[("n", job.layers.len().to_string()), ("s", js_num(job.s_max))]),
+        x.c("lgc.header", &[("n", layer_count(job).to_string()), ("s", js_num(job.s_max))]),
         if job.dynamic { "M4" } else { "M3" },
         x.c(if job.dynamic { "lgc.m4" } else { "lgc.m3" }, &[])
     );
     x.g.push_str(&head);
 
     for (li, layer) in job.layers.iter().enumerate() {
-        if li > 0 && !job.between.is_empty() {
+        // Teil für Teil: derselbe Block-Aufbau, die eigenen Zeilen nur beim Wechsel der Ebene
+        let prev = li.checked_sub(1).map(|k| &job.layers[k]);
+        let next = job.layers.get(li + 1);
+        if prev.is_some_and(|p| layer.nr == 0 || p.nr != layer.nr) && !job.between.is_empty() {
             // erst Leistung 0: mit M3 bliebe der Strahl sonst an, während die eigenen Zeilen laufen (z. B. Warten mit G4)
             x.g.push_str(&format!("\nS0\n{}\n", job.between.join("\n")));
         }
@@ -1053,6 +1110,9 @@ pub fn generate(job: &Job, data: &[u8]) -> Result<Output, String> {
         let s_line = s_of(layer.power);
         let fill_s = if both { s_of(layer.fill_power) } else { s_line };
         let fill_f = if both { layer.fill_speed } else { layer.speed };
+        if !layer.part.is_empty() {
+            x.g.push_str(&format!("\n{}", layer.part));
+        }
         x.g.push_str(&format!("\n{}\n", layer.head));
         let scan_mm = layer.scan_mm;
         // Fokus-Leiter: relativ nach oben, am Ende des Blocks wieder genauso weit zurück. Nur solange Laser aus (S0)
@@ -1061,7 +1121,7 @@ pub fn generate(job: &Job, data: &[u8]) -> Result<Output, String> {
             let l = format!("{}\nG91\nG0 Z{} S0\nG90\n", x.c("lgc.zUp", &[("z", js_num(layer.z_off))]), n(layer.z_off));
             x.g.push_str(&l);
         }
-        if layer.air {
+        if layer.air && !prev.is_some_and(|p| air_stays(job, p, layer)) {
             let l = format!("M8 {}\n", x.c("lgc.airOn", &[]));
             x.g.push_str(&l);
         }
@@ -1073,6 +1133,9 @@ pub fn generate(job: &Job, data: &[u8]) -> Result<Output, String> {
             let (rows_g, rows) = image_rows(im, data, fill_s, scan_mm)?;
             if rows == 0 {
                 continue;
+            }
+            if layer.nr > 0 {
+                first_point(&rows_g).into_iter().for_each(|p| x.approach(p));
             }
             let mut pass = 0.0;
             while pass < layer.passes {
@@ -1115,6 +1178,9 @@ pub fn generate(job: &Job, data: &[u8]) -> Result<Output, String> {
                     x.w("lgw.tooManyLines", &[("name", layer.name.clone()), ("max", js_num(MAX_SCANLINES))]);
                 }
                 let ring_paths: &[RingPath] = ring.as_ref().map_or(&[], |r| &r.0);
+                if layer.nr > 0 {
+                    ring_paths.first().map(|p| p.pts[0]).or(segs.first().map(|s| [s[0], s[1]])).into_iter().for_each(|p| x.approach(p));
+                }
                 let mut pass = 0.0;
                 while pass < layer.passes {
                     if layer.passes > 1.0 {
@@ -1299,7 +1365,7 @@ pub fn generate(job: &Job, data: &[u8]) -> Result<Output, String> {
                 x.g.push_str(&l);
             }
         }
-        if layer.air {
+        if layer.air && !next.is_some_and(|q| air_stays(job, layer, q)) {
             let l = format!("M9 {}\n", x.c("lgc.airOff", &[]));
             x.g.push_str(&l);
         }
@@ -1315,6 +1381,9 @@ pub fn generate(job: &Job, data: &[u8]) -> Result<Output, String> {
     x.rapid([0.0, 0.0], &note);
     let l = format!("M30 {}\n", x.c("gc.end", &[]));
     x.g.push_str(&l);
+    if job.layers.iter().any(|l| l.nr > 0) {
+        x.warns = merged(job, x.warns);
+    }
     Ok(Output { gcode: x.g, warnings: x.warns })
 }
 

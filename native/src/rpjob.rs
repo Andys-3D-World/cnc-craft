@@ -176,10 +176,7 @@ impl App {
         let mut libs = Libs::load(&st, &self.tx);
         libs.set_settings(k, &patch);
         let mut own = Store::load();
-        let (_, _, key) = k.keys();
-        if let Some(key) = key {
-            own.set(key, libs.lib(k).settings.to_string());
-        }
+        libs.store_settings(k, &st, &mut own);
         if let Err(e) = own.save() {
             self.log(self.tx.tv("nat.lib.saveErr", &[("e", e)]));
         }
@@ -202,9 +199,12 @@ impl App {
                 if let Some(v) = row(ui, &tx.t("laser.sMax"), &tx.t("laser.sMaxTip"), |ui| num_in(ui, "laser-smax", js(&s["sMax"]), true)) {
                     patch.insert("sMax".into(), jn(parse_float(&v)));
                 }
-                for (key, label, tip) in [("dynamic", "laser.dynamic", "laser.dynamicTip"), ("avoidCut", "cam.avoidCut", "cam.avoidCutTip"), ("optimizeOrder", "cam.optOrder", "cam.optOrderTip"), ("shareCuts", "cam.shareCuts", "cam.shareCutsTip")] {
+                for (key, label, tip) in [("dynamic", "laser.dynamic", "laser.dynamicTip"), ("avoidCut", "cam.avoidCut", "cam.avoidCutTip"), ("optimizeOrder", "cam.optOrder", "cam.optOrderTip"), ("partByPart", "laser.byPart", "laser.byPartTip"), ("shareCuts", "cam.shareCuts", "cam.shareCutsTip")] {
                     if let Some(v) = check(ui, tx, label, tip, s[key] == json!(true), true) {
                         patch.insert(key.into(), json!(v));
+                    }
+                    if key == "partByPart" && s[key] == json!(true) {
+                        rpsect::hint(ui, &format!("⚠ {}", tx.t("laser.byPartHint")), crate::theme::WARNING);
                     }
                 }
                 hint(ui, &tx.t("laser.grblHint"));

@@ -119,6 +119,13 @@ pub(crate) fn without_level(label: &str) -> Option<&str> {
     (num(i) && num(of) && z.strip_prefix('Z').is_some_and(|z| z.parse::<f64>().is_ok())).then_some(name)
 }
 
+/// „Teil 2/5“ (partorder.rs, Texte lgc.part): Überschrift eines Teils, keine Bearbeitung
+pub(crate) fn part_number(label: &str) -> bool {
+    let num = |t: &str| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit());
+    let word = |t: &str| !t.is_empty() && !t.contains(':') && !t.contains(' ');
+    label.rsplit_once(' ').is_some_and(|(name, n)| word(name) && n.split_once('/').is_some_and(|(i, of)| num(i) && num(of)))
+}
+
 /// summarizeJob: Bearbeitungen und Werkzeugwechsel aus dem G-Code
 pub fn summarize_job(lines: &[String]) -> Value {
     struct Op {
@@ -131,9 +138,19 @@ pub fn summarize_job(lines: &[String]) -> Value {
     let mut changes: Vec<Value> = Vec::new();
     let mut cur: Option<usize> = None;
     let (mut motion, mut feed, mut k) = (0.0, None::<f64>, 1.0);
+    let mut by_part = false;
     for (i, raw) in lines.iter().enumerate() {
         let trimmed = js_trim(raw);
         if let Some(mut label) = mark(trimmed) {
+            // Teil für Teil (Laser): Jede Ebene kommt bei jedem Teil wieder, im Blatt ist sie eine Zeile
+            if part_number(&label) {
+                (by_part, cur) = (true, None);
+                continue;
+            }
+            if let Some(o) = ops.iter().position(|o| by_part && o.label == label) {
+                cur = Some(o);
+                continue;
+            }
             // Ebene für Ebene: alle Zustellungen einer Form sind eine Zeile
             if let Some(name) = without_level(&label).map(String::from) {
                 if let Some(o) = ops.iter().position(|o| o.label == name) {
@@ -285,6 +302,17 @@ mod tests {
         let r = summarize_job(&g.split('\n').map(String::from).collect::<Vec<_>>());
         let rows: Vec<(&str, f64, f64)> = r["ops"].as_array().unwrap().iter().map(|o| (o["label"].as_str().unwrap(), o["depth"].as_f64().unwrap(), o["feed"].as_f64().unwrap())).collect();
         assert_eq!(rows, [("Form 1: A", -2.0, 800.0), ("Form 2: B", -2.0, 700.0)]);
+    }
+
+    /// part by part on the laser: every layer is one row, the headings of the parts are none
+    #[test]
+    fn layers_of_all_parts_are_one_row_each() {
+        assert!(part_number("Teil 2/5") && part_number("? 12/40"));
+        assert!(!part_number("Side one 1/2") && !part_number("Teil 2") && !part_number("Form 1: A 1/2") && !part_number("2/5"));
+        let g = "(--- Teil 1/2 ---)\n(--- Ebene 1: A ---)\nG1 X5 F800\n(--- Ebene 2: B ---)\nG1 X5 F300\n(--- Teil 2/2 ---)\n(--- Ebene 1: A ---)\nG1 X9 F800\n(--- Ebene 2: B ---)\nG1 X9 F300";
+        let r = summarize_job(&g.split('\n').map(String::from).collect::<Vec<_>>());
+        let rows: Vec<(&str, f64)> = r["ops"].as_array().unwrap().iter().map(|o| (o["label"].as_str().unwrap(), o["feed"].as_f64().unwrap())).collect();
+        assert_eq!(rows, [("Ebene 1: A", 800.0), ("Ebene 2: B", 300.0)]);
     }
     use crate::ornament::exact_diff;
     use flate2::read::GzDecoder;

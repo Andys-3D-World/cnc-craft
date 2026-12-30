@@ -2,8 +2,12 @@
 
 ## Next version (unreleased)
 
+**New**
+- **Laser: finish part by part.** Until now a sheet with several parts was always done layer by layer: first everything engraved, then everything cut. The laser settings have a new switch *Finish part by part*: each part is engraved, scored and cut out completely before the next one starts, so a power cut leaves some finished parts instead of many half-finished ones (issue #44). A group counts as one part. Without groups, everything inside the same outline belongs together, so nothing has to be grouped by hand. Within a part the order of the layers stays the same, engravings across several parts come first, and *Resume from …* offers the start of every part. It is off by default, and without it the G-code stays the same. Parts that are already cut out can tip up while the next one is engraved, so use holding tabs or hold the material down well. Not tried on a real laser yet.
+
 **Fixed**
 - **Trellis: one small slit too many.** The round trellis had a small slit only to the right of the middle. All symmetric shapes now have the same holes on the left and on the right.
+- **Laser and plasma settings: a switch did not stay on.** Anyone who had never changed a laser layer or a plasma cut and had not used the machine setup could turn on a switch in the laser or plasma settings, but it was off again at once. Now it stays.
 
 ## 0.7.2 Beta
 

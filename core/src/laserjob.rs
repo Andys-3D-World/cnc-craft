@@ -6,11 +6,14 @@
 //! (Lage in mm, wo ihre Punkte im Datenblock liegen), die Bahnen in mm mit Richtung/Startpunkt von Hand, Freischnitt und
 //! Haltestege (cutplan.rs) und alles wie bisher zum Auftrag. Die Bildpunkte selbst bleiben im Fenster (laserBody);
 //! `blobOrder` sagt, in welcher Reihenfolge sie angehängt werden.
+//! Mit „Teil für Teil fertig machen“ (`partByPart`, Issue #44) steht jede Ebene einmal je Teil im Auftrag, mit den Formen
+//! dieses Teils (partorder.rs); gerechnet wird sie trotzdem als Ganzes, die Bahnen sind also dieselben.
 
 use crate::cutplan::{self, Pt};
 use crate::jobtext::{ascii, fill, js_number, js_string};
 use crate::jsmath::js_num;
 use crate::layercuts;
+use crate::partorder;
 use crate::plasmajob::{shape_cut_data, PX};
 use crate::polyoffset::polygon_area;
 use crate::shapes;
@@ -120,7 +123,7 @@ fn id_of(l: &Value) -> String {
 /// Der Auftrag (laserJob in laserJob.ts). Antwort { job, blobOrder } oder { no: Grund }; mit `record` dazu je Ebene
 /// mit Linie { input, out } der Planung für tests/cutPlanRust.test.ts
 /// Neighbours share a cut: what an earlier contour of the layer already cuts is left out (pathops::shared_cuts)
-fn share(paths: &mut Vec<(f64, Value)>) {
+fn share(paths: &mut Vec<(usize, Value)>) {
     let line = |v: &Value| -> Vec<[f64; 2]> { v.as_array().map(|l| l.iter().map(|q| [js_number(q.get(0)), js_number(q.get(1))]).collect()).unwrap_or_default() };
     let cuts: Vec<(Vec<Vec<[f64; 2]>>, bool)> = paths
         .iter()
@@ -283,7 +286,41 @@ pub fn run(a: &Value) -> Result<Value, String> {
     // so viel Energie je mm: Was viel schwächer brennt, ist eine Gravur und kein Schnitt
     let dose = |l: &Value| js_number(get(l, "power")) * js_number(get(l, "passes")).max(1.0) / js_number(get(l, "speed")).max(1e-9);
 
-    let mut out_layers = vec![];
+    // ---- Teil für Teil: welche Form gehört zu welchem Teil? (partorder.rs) Testkarte und Rohr behalten ihre Reihenfolge ----
+    let whole = |s: &Value| get(s, "partOff").and_then(Value::as_f64).is_some_and(|n| n > 0.0);
+    let split = if truthy(get(settings, "partByPart")) && !order.iter().any(|g| get(&g.0, "cardStage").is_some()) && !shapes_in.iter().any(whole) {
+        // „schneidet durch“ wie bei der Anfahrt: Was viel schwächer brennt als der stärkste Schnitt, ist graviert
+        let top = order.iter().map(|g| &g.0).filter(|l| is_line(l)).map(dose).fold(0.0, f64::max);
+        let mut lines = vec![];
+        for (li, (l, list)) in order.iter().enumerate() {
+            let cut = is_line(l) && dose(l) >= 0.5 * top;
+            let fill = get(l, "mode").and_then(|m| m.as_str()).is_some_and(|m| m == "fill" || m == "fill+line");
+            for (i, s) in list {
+                let group = get(s, "groupId").filter(|g| truthy(Some(g))).map(js_string);
+                let mm = |x: f64, y: f64| [x / PX, y / PX];
+                if get(s, "type").and_then(|v| v.as_str()) == Some("image") {
+                    let pts = get(s, "points").and_then(|v| v.as_array()).map(|l| l.iter().take(4).map(|p| mm(shapes::num(p, "x"), shapes::num(p, "y"))).collect()).unwrap_or_default();
+                    lines.push(partorder::Line { shape: *i, group, pts, closed: true, cut: false, fill: None });
+                    continue;
+                }
+                for p in crate::jsmath::with_window(|| shapes::shape_to_paths(s)) {
+                    let pts = p.pts.iter().map(|q| mm(q.x, q.y)).collect();
+                    lines.push(partorder::Line { shape: *i, group: group.clone(), pts, closed: p.closed, cut: cut && !truthy(get(s, "foldLine")), fill: fill.then_some(li) });
+                }
+            }
+        }
+        lines.retain(|l| l.pts.len() > 1 && l.pts.iter().all(|p| p[0].is_finite() && p[1].is_finite()));
+        partorder::parts(&lines, truthy(get(settings, "optimizeOrder")))
+    } else {
+        None
+    };
+    // Rang der Form: in welchem Stück sie drankommt (ohne Aufteilung alle im selben)
+    let mut rank_of = vec![0usize; shapes_in.len()];
+    for (k, l) in split.iter().flat_map(|p| p.list.iter().enumerate()) {
+        l.iter().for_each(|&i| rank_of[i] = k);
+    }
+
+    let mut out_layers: Vec<(usize, Value)> = vec![];
     let mut blob_order = vec![];
     let mut offset: f64 = 0.0;
     let mut rec = vec![];
@@ -310,28 +347,28 @@ pub fn run(a: &Value) -> Result<Value, String> {
                 "({})",
                 ascii(&fill(&text(tmm, "lgc.image"), &[("name", source), ("rows", "{rows}".into())]))
             );
-            images.push(json!({
+            images.push((*i, json!({
                 "comment": comment,
                 "o": [n(c(p0, "x") / PX, &mut ok), n(c(p0, "y") / PX, &mut ok)],
                 "ex": [n((c(p1, "x") - c(p0, "x")) / PX, &mut ok), n((c(p1, "y") - c(p0, "y")) / PX, &mut ok)],
                 "ey": [n((c(p3, "x") - c(p0, "x")) / PX, &mut ok), n((c(p3, "y") - c(p0, "y")) / PX, &mut ok)],
                 "overscan": fin(get(img, "overscan")), "minPower": fin(get(img, "minPower")), "gray": truthy(get(img, "gray")),
                 "gw": get(img, "gw"), "gh": get(img, "gh"), "offset": if offset >= 0.0 && offset.fract() == 0.0 && offset < 9e15 { json!(offset as u64) } else { json!(offset) },
-            }));
+            })));
             blob_order.push(*i);
             offset += js_number(get(img, "len"));
         }
         let both = mode == "fill+line";
         let fill_f = js_number(get(layer, if both { "fillSpeed" } else { "speed" }));
         // ---- Bahnen in mm, Richtung/Startpunkt von Hand (cutplan.rs) ----
-        let mut raws: Vec<(&Value, bool, Vec<Pt>, Value)> = vec![];
-        for (_, s) in list {
+        let mut raws: Vec<(&Value, bool, Vec<Pt>, Value, usize)> = vec![];
+        for (i, s) in list {
             for p in crate::jsmath::with_window(|| shapes::shape_to_paths(s)) {
                 if p.pts.len() < 2 {
                     continue;
                 }
                 let raw: Vec<Pt> = p.pts.iter().map(|q| Pt { x: q.x / PX, y: q.y / PX }).collect();
-                raws.push((s, p.closed, raw, shape_cut_data(s)));
+                raws.push((s, p.closed, raw, shape_cut_data(s), *i));
             }
         }
         // je Linie: ihre Punkte und zu welcher geschlossenen Kontur sie gehört (der Ausgleich kann eine Kontur teilen)
@@ -358,8 +395,8 @@ pub fn run(a: &Value) -> Result<Value, String> {
             .filter(|r| !r.1)
             .map(|r| json!([plain(&r.2), cut_dir_of(r.0)]))
             .collect();
-        let (mut closed, mut open): (Vec<(Vec<Pt>, &Value)>, Vec<(Vec<Pt>, bool, &Value)>) = (vec![], vec![]);
-        for (s, is_closed, raw, cut) in &raws {
+        let (mut closed, mut open): (Vec<(Vec<Pt>, &Value, usize)>, Vec<(Vec<Pt>, bool, &Value, usize)>) = (vec![], vec![]);
+        for (s, is_closed, raw, cut, i) in &raws {
             // wie im Fenster über JSON: eine Zahl, die keine ist, kommt als null an und passt nicht
             let parsed: cutplan::ShapeCut = serde_json::from_value(cut.clone()).map_err(|e| format!("applyCuts: {e}"))?;
             let pts: Vec<Pt> = serde_json::from_value(plain(raw)).map_err(|e| format!("applyCuts: {e}"))?;
@@ -368,14 +405,14 @@ pub fn run(a: &Value) -> Result<Value, String> {
                 return Err("applyCuts: no usable answer".into());
             }
             if *is_closed {
-                closed.push((applied, s));
+                closed.push((applied, s, *i));
             } else {
-                open.push((applied, cut_dir_of(s).is_some(), s));
+                open.push((applied, cut_dir_of(s).is_some(), s, *i));
             }
         }
         // ---- Linie: Freischnitt und Haltestege je Kontur, kleine (innere) Konturen zuerst, offene Linien am Anfang ----
         let mut start_in_tab = 0usize;
-        let mut paths = vec![];
+        let mut paths: Vec<(usize, Value)> = vec![];
         if has_line {
             let mut input = json!({ "leadIn": lg("leadIn"), "closed": rust_closed, "open": rust_open });
             // Schnitte der anderen Ebenen: Liegt ein Loch auf einer eigenen, gehört der Einstich trotzdem ins Loch
@@ -400,28 +437,30 @@ pub fn run(a: &Value) -> Result<Value, String> {
                 return Err("laserPlan: no usable answer".into());
             }
             start_in_tab = r.start_in_tab;
-            for (pts, fixed, s) in &open {
+            for (pts, fixed, s, i) in &open {
                 let mut p = json!({ "pts": xy_list(pts, &mut ok), "closed": false, "lead": null, "runs": null, "reversible": !fixed, "freeStart": false });
                 // trennt das Teil ab (Rohr-Ende): kommt nach allem anderen
                 if let Some(n) = get(s, "partOff").and_then(Value::as_f64).filter(|n| *n > 0.0) {
                     p["partOff"] = json!(n);
                 }
-                paths.push((0.0, p));
+                paths.push((*i, p));
             }
-            let mut plans: Vec<(f64, Value)> = r
+            let mut plans: Vec<(f64, usize, Value)> = r
                 .closed
                 .iter()
                 .zip(&lines)
                 .map(|(p, (_, i))| {
-                    let (pts, s) = &closed[*i];
+                    let (pts, s, shape) = &closed[*i];
                     let area = polygon_area(&pts.iter().map(|q| [q.x, q.y]).collect::<Vec<_>>()).abs();
                     let runs = p.runs.as_ref().map(|rs| rs.iter().map(|r| xy_list(r, &mut ok)).collect::<Vec<_>>());
                     let lead = p.lead.as_ref().map(|q| xy(q, &mut ok));
-                    (area, json!({ "pts": xy_list(&p.pts, &mut ok), "closed": true, "lead": lead, "runs": runs, "reversible": false, "freeStart": !has_cut_start(s) }))
+                    (area, *shape, json!({ "pts": xy_list(&p.pts, &mut ok), "closed": true, "lead": lead, "runs": runs, "reversible": false, "freeStart": !has_cut_start(s) }))
                 })
                 .collect();
             plans.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
-            paths.extend(plans);
+            paths.extend(plans.into_iter().map(|p| (p.1, p.2)));
+            // Teil für Teil: Eine gemeinsame Linie schneidet das Teil, das zuerst drankommt
+            paths.sort_by_key(|p| rank_of[p.0]);
             if truthy(get(settings, "shareCuts")) {
                 share(&mut paths);
             }
@@ -461,28 +500,62 @@ pub fn run(a: &Value) -> Result<Value, String> {
         ]
         .map(|v| n(v, &mut ok));
         let [ca, sa, ca90, sa90] = corners;
-        let closed_json: Vec<Value> = closed.iter().map(|(p, _)| xy_list(p, &mut ok)).collect();
-        out_layers.push(json!({
-            // Überschrift der Ebene (mit ihrem Namen) fertig als Kommentar; alle anderen Kommentare setzt Rust aus `texts`
-            "head": format!("({})", ascii(&head)),
-            "name": get(layer, "name").map(js_string).unwrap_or_else(|| "undefined".into()),
-            "hasFill": has_fill, "hasLine": has_line, "both": both,
-            "power": lg("power"), "speed": lg("speed"), "fillPower": lg("fillPower"), "fillSpeed": lg("fillSpeed"), "passes": lg("passes"),
-            "scanMm": scan,
-            "zOff": fin(get(layer, "zOff")), "air": truthy(get(layer, "air")), "interval": lg("interval"),
-            "fillKind": fill_kind,
-            "ca": ca, "sa": sa, "ca90": ca90, "sa90": sa90,
-            "overcut": fin(get(layer, "overcut")), "zStep": z_step,
-            "thickness": fin(get(layer, "thickness")),
-            "images": images, "closed": closed_json, "open": open.len(),
-            "paths": paths.into_iter().map(|p| p.1).collect::<Vec<_>>(), "startInTab": start_in_tab,
-        }));
+        // ohne Aufteilung ein Block mit allem, sonst einer je Stück, das auf dieser Ebene etwas hat
+        let ranks: std::collections::BTreeSet<usize> = list.iter().map(|(i, _)| rank_of[*i]).collect();
+        let sorted = |l: Vec<(usize, Value)>| {
+            let mut by: std::collections::HashMap<usize, Vec<Value>> = Default::default();
+            l.into_iter().for_each(|(i, v)| by.entry(rank_of[i]).or_default().push(v));
+            by
+        };
+        let (mut images, mut paths) = (sorted(images), sorted(paths));
+        for (nth, &rank) in ranks.iter().enumerate() {
+            let here = |i: usize| rank_of[i] == rank;
+            let closed_json: Vec<Value> = closed.iter().filter(|c| here(c.2)).map(|(p, _, _)| xy_list(p, &mut ok)).collect();
+            let mut block = json!({
+                // Überschrift der Ebene (mit ihrem Namen) fertig als Kommentar; alle anderen Kommentare setzt Rust aus `texts`
+                "head": format!("({})", ascii(&head)),
+                "name": get(layer, "name").map(js_string).unwrap_or_else(|| "undefined".into()),
+                "hasFill": has_fill, "hasLine": has_line, "both": both,
+                "power": lg("power"), "speed": lg("speed"), "fillPower": lg("fillPower"), "fillSpeed": lg("fillSpeed"), "passes": lg("passes"),
+                "scanMm": scan,
+                "zOff": fin(get(layer, "zOff")), "air": truthy(get(layer, "air")), "interval": lg("interval"),
+                "fillKind": fill_kind,
+                "ca": ca, "sa": sa, "ca90": ca90, "sa90": sa90,
+                "overcut": fin(get(layer, "overcut")), "zStep": z_step,
+                "thickness": fin(get(layer, "thickness")),
+                "images": images.remove(&rank).unwrap_or_default(),
+                "closed": closed_json, "open": open.iter().filter(|o| here(o.3)).count(),
+                "paths": paths.remove(&rank).unwrap_or_default(),
+                "startInTab": if nth == 0 { start_in_tab } else { 0 },
+            });
+            if split.is_some() {
+                block["nr"] = json!(li + 1);
+            }
+            out_layers.push((rank, block));
+        }
+    }
+    if let Some(p) = &split {
+        out_layers.sort_by_key(|b| b.0); // stabil: im Stück bleibt die Reihenfolge der Ebenen
+        let mut last = None;
+        for (rank, block) in &mut out_layers {
+            if last.replace(*rank) == Some(*rank) {
+                continue;
+            }
+            // Überschrift des Stücks
+            let before = usize::from(p.first);
+            let t = if *rank < before {
+                text(tmm, "lgc.partRest")
+            } else {
+                fill(&text(tmm, "lgc.part"), &[("i", (*rank + 1 - before).to_string()), ("n", (p.list.len() - before).to_string())])
+            };
+            block["part"] = json!(format!("({})", ascii(&t)));
+        }
     }
     let sb = |k: &str| truthy(get(settings, k));
     let sg = |k: &str| get(settings, k).cloned().unwrap_or(Value::Null);
     let texts: Map<String, Value> = tmm
         .iter()
-        .filter(|(k, _)| k.as_str() != "lgc.layer" && k.as_str() != "lgc.image")
+        .filter(|(k, _)| !["lgc.layer", "lgc.image", "lgc.part", "lgc.partRest"].contains(&k.as_str()))
         .map(|(k, v)| (k.clone(), json!(ascii(v.as_str().unwrap_or(k)))))
         .collect();
     let job = json!({
@@ -494,7 +567,7 @@ pub fn run(a: &Value) -> Result<Value, String> {
         "bed": get(a, "bed").cloned().unwrap_or(Value::Null),
         // Fokus-Leiter der Testkarte: der Job fährt Z von selbst
         "zJob": shapes_in.iter().any(|s| js_number(get(s, "laserOverride").and_then(|o| get(o, "zOff"))) > 0.0),
-        "layers": out_layers,
+        "layers": out_layers.into_iter().map(|b| b.1).collect::<Vec<_>>(),
         "texts": texts,
         "warnTexts": get(a, "warnTexts").cloned().unwrap_or(json!({})),
     });
@@ -683,5 +756,233 @@ mod tests {
         // the frame only engraves: a tenth of the energy
         a["layers"][1]["power"] = json!(8);
         assert_eq!(run(&a).unwrap()["job"]["layers"][0], run(&b).unwrap()["job"]["layers"][0]);
+    }
+
+    /// Two tags beside each other, each with an engraved field, a hole and an outline (layers: engrave, cut)
+    fn tags() -> Value {
+        let on = |mut s: Value, l: &str| {
+            s["laserLayerId"] = json!(l);
+            s
+        };
+        let mut shapes = vec![];
+        for x in [0.0, 60.0] {
+            shapes.push(on(rect(x, 0.0, x + 50.0, 30.0), "L1"));
+            shapes.push(on(rect(x + 10.0, 10.0, x + 30.0, 20.0), "L2"));
+            shapes.push(on(rect(x + 3.0, 3.0, x + 6.0, 6.0), "L1"));
+        }
+        let mut a = args(shapes);
+        a["layers"] = json!([layer("L2", "fill"), layer("L1", "line")]);
+        a["settings"]["partByPart"] = json!(true);
+        a["tmm"]["lgc.part"] = json!("--- Teil {i}/{n} ---");
+        a["tmm"]["lgc.partRest"] = json!("--- vorab ---");
+        a["tmm"]["lgc.header"] = json!("{n} Ebenen");
+        a
+    }
+    fn off(a: &Value) -> Value {
+        let mut b = a.clone();
+        b["settings"]["partByPart"] = json!(false);
+        b
+    }
+    /// the blocks as "heading of the part|layer"
+    fn blocks(r: &Value) -> Vec<String> {
+        r["job"]["layers"].as_array().unwrap().iter().map(|l| format!("{}|{}", l["part"].as_str().unwrap_or(""), l["name"].as_str().unwrap().replace("Ebene ", ""))).collect()
+    }
+    fn code(a: &Value) -> crate::lasergcode::Output {
+        let r = run(a).unwrap();
+        let len = r["job"]["layers"].as_array().unwrap().iter().flat_map(|l| l["images"].as_array().unwrap()).map(|i| i["offset"].as_u64().unwrap() + i["gw"].as_u64().unwrap() * i["gh"].as_u64().unwrap()).max().unwrap_or(0);
+        crate::lasergcode::generate(&serde_json::from_value(r["job"].clone()).unwrap(), &vec![1u8; len as usize]).unwrap()
+    }
+
+    /// issue #44: engrave 1, cut 1, engrave 2, cut 2 instead of engrave 1 and 2, cut 1 and 2
+    #[test]
+    fn part_by_part_every_part_is_finished_before_the_next() {
+        let mut a = tags();
+        let r = run(&a).unwrap();
+        assert_eq!(blocks(&r), ["(--- Teil 1/2 ---)|L2", "|L1", "(--- Teil 2/2 ---)|L2", "|L1"]);
+        let ls = r["job"]["layers"].as_array().unwrap();
+        assert_eq!(ls.iter().map(|l| l["nr"].as_u64().unwrap()).collect::<Vec<_>>(), [1, 2, 1, 2]);
+        // the same heads as before (live values look for them), the hole before the outline
+        assert_eq!(ls[0]["head"], run(&off(&a)).unwrap()["job"]["layers"][0]["head"]);
+        assert_eq!((sized(&ls[1]["paths"][0]), sized(&ls[1]["paths"][1])), ([3.0, 3.0, 6.0, 6.0], [0.0, 0.0, 50.0, 30.0]));
+        assert_eq!((sized(&ls[3]["paths"][0]), sized(&ls[3]["paths"][1])), ([63.0, 3.0, 66.0, 6.0], [60.0, 0.0, 110.0, 30.0]));
+
+        // nothing is lost, nothing twice: the same burning moves in another order
+        a["settings"]["optimizeOrder"] = json!(false);
+        let burn = |g: &str| {
+            let mut l: Vec<String> = g.lines().filter(|l| l.starts_with("G1")).map(String::from).collect();
+            l.sort();
+            l
+        };
+        let (on, was) = (code(&a).gcode, code(&off(&a)).gcode);
+        assert!(burn(&on).len() > 100 && burn(&on) == burn(&was) && on != was);
+        assert!(on.contains("(2 Ebenen)") && was.contains("(2 Ebenen)"));
+        // the left tag is done before the right one starts
+        let xs: Vec<f64> = on.lines().filter(|l| l.starts_with("G1") && !l.contains("S0")).filter_map(|l| l.split(' ').find_map(|w| w.strip_prefix('X')?.parse().ok())).collect();
+        let turn = xs.iter().position(|x| *x > 55.0).unwrap();
+        assert!(turn > 0 && xs[turn..].iter().all(|x| *x > 55.0));
+    }
+
+    #[test]
+    fn part_by_part_off_or_nothing_to_split_changes_nothing() {
+        let a = tags();
+        let mut none = a.clone();
+        none["settings"].as_object_mut().unwrap().remove("partByPart");
+        assert_eq!(run(&off(&a)).unwrap(), run(&none).unwrap());
+        assert!(run(&none).unwrap()["job"]["layers"].as_array().unwrap().iter().all(|l| l.get("part").is_none() && l.get("nr").is_none()));
+        // one part, a test card, a tube with its end cut
+        let mut one = a.clone();
+        one["shapes"].as_array_mut().unwrap().truncate(3);
+        let mut card = a.clone();
+        card["shapes"][1]["laserOverride"] = json!({ "power": 50, "speed": 500, "stage": 1 });
+        let mut tube = a.clone();
+        tube["shapes"][0]["partOff"] = json!(1);
+        for (i, b) in [one, card, tube].iter().enumerate() {
+            assert_eq!(run(b).unwrap(), run(&off(b)).unwrap(), "{i}");
+        }
+    }
+
+    /// plates in one group are one part; engraving across both comes before all parts; a scored line (weak) is no cut
+    #[test]
+    fn part_by_part_groups_and_engravings_across_parts() {
+        let mut a = tags();
+        for i in 0..6 {
+            a["shapes"][i]["groupId"] = json!("g1");
+        }
+        let mut third = rect(120.0, 0.0, 150.0, 30.0);
+        third["laserLayerId"] = json!("L1");
+        a["shapes"].as_array_mut().unwrap().push(third);
+        assert_eq!(blocks(&run(&a).unwrap()), ["(--- Teil 1/2 ---)|L2", "|L1", "(--- Teil 2/2 ---)|L1"]);
+
+        let mut a = tags();
+        let mut score = layer("L3", "line");
+        score["power"] = json!(10);
+        a["layers"].as_array_mut().unwrap().insert(1, score);
+        let mut across = rect(35.0, 22.0, 80.0, 25.0);
+        across["laserLayerId"] = json!("L3");
+        a["shapes"].as_array_mut().unwrap().push(across);
+        let r = run(&a).unwrap();
+        assert_eq!(blocks(&r), ["(--- vorab ---)|L3", "(--- Teil 1/2 ---)|L2", "|L1", "(--- Teil 2/2 ---)|L2", "|L1"]);
+        let g = code(&a).gcode;
+        let at = |t: &str| g.find(t).unwrap_or_else(|| panic!("{t}"));
+        assert!(g.contains("(3 Ebenen)") && at("vorab") < at("Teil 1/2") && at("Teil 1/2") < at("Teil 2/2"));
+    }
+
+    /// a common line is cut with the part that comes first, whatever its size
+    #[test]
+    fn part_by_part_the_first_part_cuts_the_common_line() {
+        let mut a = tags();
+        a["shapes"] = json!([rect(0.0, 0.0, 40.0, 30.0), rect(40.0, 0.0, 70.0, 30.0)]);
+        a["layers"].as_array_mut().unwrap().remove(0);
+        a["settings"]["shareCuts"] = json!(true);
+        a["settings"]["optimizeOrder"] = json!(false);
+        let r = run(&a).unwrap();
+        let ls = r["job"]["layers"].as_array().unwrap();
+        assert_eq!(blocks(&r), ["(--- Teil 1/2 ---)|L1", "(--- Teil 2/2 ---)|L1"]);
+        assert_eq!((sized(&ls[0]["paths"][0]), &ls[0]["paths"][0]["runs"]), ([0.0, 0.0, 40.0, 30.0], &Value::Null));
+        assert_eq!(ls[1]["paths"][0]["runs"], json!([[[40.0, 0.0], [70.0, 0.0], [70.0, 30.0], [40.0, 30.0]]]));
+    }
+
+    /// pictures keep their place in the data; run-up, cut width and tabs are the ones of the whole layer
+    #[test]
+    fn part_by_part_pictures_and_run_up_stay_the_same() {
+        let mut a = tags();
+        for (k, x) in [(1, 60.0), (4, 0.0)] {
+            let p = |x: f64, y: f64| json!({ "x": x * PX, "y": y * PX });
+            // drawn the other way round: the first picture lies on the second tag
+            a["shapes"][k] = json!({ "type": "image", "laserLayerId": "L2", "source": "a.png", "points": [p(x + 10.0, 20.0), p(x + 20.0, 20.0), p(x + 20.0, 10.0), p(x + 10.0, 10.0)],
+                "img": { "gw": 10, "gh": 5, "gray": false, "len": 50, "overscan": 2, "minPower": null } });
+        }
+        a["layers"][1]["leadIn"] = json!(1);
+        a["layers"][1]["kerfOff"] = json!(0.1);
+        let (r, was) = (run(&a).unwrap(), run(&off(&a)).unwrap());
+        assert_eq!(r["blobOrder"], was["blobOrder"]);
+        let ls = r["job"]["layers"].as_array().unwrap();
+        assert_eq!((&ls[0]["images"][0]["offset"], &ls[2]["images"][0]["offset"]), (&json!(50), &json!(0)));
+        let all = |r: &Value| {
+            let mut l: Vec<String> = r["job"]["layers"].as_array().unwrap().iter().flat_map(|l| l["paths"].as_array().unwrap()).map(|p| p.to_string()).collect();
+            l.sort();
+            l
+        };
+        assert!(all(&r) == all(&was) && all(&r).len() == 4 && all(&r).iter().all(|p| !p.contains("\"lead\":null")));
+        assert!(code(&a).gcode.contains("Teil 2/2"));
+    }
+
+    /// air stays on from block to block, own lines run only when the layer changes, a hint comes once
+    #[test]
+    fn part_by_part_air_own_lines_and_hints() {
+        let mut a = tags();
+        a["settings"]["optimizeOrder"] = json!(false);
+        a["warnTexts"]["lgw.openNoFill"] = json!("{name}: {n} offen");
+        for x in [5.0, 65.0] {
+            let mut open = rect(x, 25.0, x + 5.0, 26.0);
+            open["closed"] = json!(false);
+            open["laserLayerId"] = json!("L2");
+            a["shapes"].as_array_mut().unwrap().push(open);
+        }
+        for l in 0..2 {
+            a["layers"][l]["air"] = json!(true);
+        }
+        let o = code(&a);
+        let count = |g: &str, w: &str| g.lines().filter(|l| l.starts_with(w)).count();
+        assert_eq!((count(&o.gcode, "M8"), count(&o.gcode, "M9")), (1, 1));
+        assert_eq!(o.warnings.iter().map(|w| w.text.as_str()).collect::<Vec<_>>(), ["Ebene L2: 2 offen"]);
+        assert_eq!(code(&off(&a)).warnings.iter().map(|w| w.text.as_str()).collect::<Vec<_>>(), ["Ebene L2: 2 offen"]);
+        // air only while cutting: on and off for every part
+        a["layers"][0]["air"] = json!(false);
+        let g = code(&a).gcode;
+        assert_eq!((count(&g, "M8"), count(&g, "M9")), (2, 2));
+        assert!(g.rfind("M9").unwrap() > g.rfind("M8").unwrap());
+    }
+
+    /// "around cut-out parts": the way to the next engraving goes around the part that is already loose
+    #[test]
+    fn part_by_part_the_way_to_the_next_engraving_avoids_loose_parts() {
+        // three in a row, the third drawn first: from the first to the third lies the second
+        let mut a = tags();
+        let on = |mut s: Value, l: &str| {
+            s["laserLayerId"] = json!(l);
+            s
+        };
+        let mut shapes = vec![];
+        for x in [60.0, 0.0, 120.0] {
+            shapes.push(on(rect(x, 0.0, x + 50.0, 30.0), "L1"));
+            shapes.push(on(rect(x + 10.0, 10.0, x + 30.0, 20.0), "L2"));
+        }
+        a["shapes"] = json!(shapes);
+        a["settings"]["optimizeOrder"] = json!(false);
+        a["tmm"]["gc.avoid"] = json!("Umweg");
+        let plain = code(&a).gcode;
+        a["settings"]["avoidCut"] = json!(true);
+        let g = code(&a).gcode;
+        assert!(!plain.contains("Umweg"));
+        let third = g.find("Teil 3/3").unwrap();
+        let cut = g[third..].find("Ebene 2").unwrap();
+        assert!(g[third..third + cut].contains("(Umweg)"), "{}", &g[third..third + 400]);
+        assert!(g.lines().filter(|l| l.contains("Umweg")).all(|l| l.starts_with("G0 ") && l.contains(" S0 ")));
+    }
+
+    /// Time for a full sheet (not in the normal run)
+    #[test]
+    #[ignore]
+    fn speed_of_part_by_part() {
+        let mut shapes = vec![];
+        for k in 0..400 {
+            let (x, y) = ((k % 20) as f64 * 40.0, (k / 20) as f64 * 40.0);
+            let ring = |r: f64, n: usize, cx: f64, cy: f64, l: &str| {
+                let pts: Vec<Value> = (0..n).map(|i| (i as f64 / n as f64 * std::f64::consts::TAU).sin_cos()).map(|(s, c)| json!({ "x": (cx + r * c) * PX, "y": (cy + r * s) * PX })).collect();
+                json!({ "type": "polyline", "closed": true, "points": pts, "laserLayerId": l })
+            };
+            shapes.push(ring(18.0, 1500, x, y, "L1"));
+            for i in 0..12 {
+                shapes.push(ring(1.0, 60, x - 11.0 + 2.0 * i as f64, y, "L2"));
+            }
+        }
+        let mut a = tags();
+        a["shapes"] = json!(shapes);
+        for b in [off(&a), a] {
+            let t = std::time::Instant::now();
+            let r = run(&b).unwrap();
+            println!("{} blocks {} ms", r["job"]["layers"].as_array().unwrap().len(), t.elapsed().as_millis());
+        }
     }
 }

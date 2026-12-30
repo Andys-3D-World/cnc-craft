@@ -303,6 +303,8 @@ mod keepout;
 #[path = "../../core/src/lasergcode.rs"]
 #[allow(dead_code)]
 mod lasergcode;
+#[path = "../../core/src/partorder.rs"]
+mod partorder;
 #[path = "../../core/src/laserjob.rs"]
 #[allow(dead_code)]
 mod laserjob;

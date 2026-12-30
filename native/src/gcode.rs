@@ -1211,8 +1211,8 @@ impl Job<'_> {
             if p.laser_step() {
                 settings["sMax"] = json!(s_max_now(p, st, tx, self.grbl));
             }
-            const TEXTS: [&str; 21] = ["gc.unitMm", "gc.absolute", "lgc.header", "lgc.m4", "lgc.m3", "lgc.zUp", "lgc.airOn", "lgc.pass", "lgc.fill", "gc.orderOpt",
-                "lgc.zDown", "lgc.leadIn", "gc.tab", "lgc.zBack", "lgc.airOff", "lgc.laserOff", "gc.park", "gc.end", "gc.avoid", "lgc.layer", "lgc.image"];
+            const TEXTS: [&str; 23] = ["gc.unitMm", "gc.absolute", "lgc.header", "lgc.m4", "lgc.m3", "lgc.zUp", "lgc.airOn", "lgc.pass", "lgc.fill", "gc.orderOpt",
+                "lgc.zDown", "lgc.leadIn", "gc.tab", "lgc.zBack", "lgc.airOff", "lgc.laserOff", "gc.park", "gc.end", "gc.avoid", "lgc.layer", "lgc.image", "lgc.part", "lgc.partRest"];
             const WARN: [&str; 7] = ["lgw.openNoFill", "lgw.ringRest", "lgw.tooManyLines", "lgw.zStep", "lst.noZStep", "cut.startInTab", "tcard.w.zJob"];
             let modes = ["line", "fill", "fill+line"].map(|m| format!("laser.mode.{m}"));
             // Bilder: die gerasterten Punkte bleiben hier (Rohdaten für lasergcode), laser_job bekommt nur ihre Maße

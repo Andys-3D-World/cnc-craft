@@ -639,6 +639,17 @@ impl Libs {
             own.set(KEY_PROFILES, Value::Array(self.profiles.clone()).to_string());
         }
     }
+    /// Nur die Einstellungen. Beim Laser und beim Plasma gelten sie erst mit einer gespeicherten Liste (siehe `load`): Hat noch
+    /// nie jemand eine Ebene geändert, kommt sie mit, sonst wäre der Haken gleich wieder weg
+    pub fn store_settings(&self, k: Kind, st: &Settings, own: &mut Store) {
+        let (list, _, settings) = k.keys();
+        let missing = !st.get(list).is_some_and(|l| serde_json::from_str::<Vec<Value>>(&l).is_ok_and(|l| !l.is_empty()));
+        if missing && matches!(k, Kind::Laser | Kind::Plasma) {
+            self.store(k, own);
+        } else if let Some(key) = settings {
+            own.set(key, self.lib(k).settings.to_string());
+        }
+    }
     /// Eigene Werte einer Bibliothek löschen: danach gelten wieder die der App
     pub fn forget(k: Kind, own: &mut Store) {
         let (list, active, settings) = k.keys();
@@ -1105,6 +1116,26 @@ mod tests {
         let l2 = fresh(&[("cnc_craft_laser_layers", r#"[{"id":"q","name":"x","power":20}]"#), ("cnc_craft_laser_settings", r#"{"sMax":255}"#)]);
         assert_eq!(l2.laser.settings["sMax"], 255);
         assert_eq!(l2.laser.active.as_deref(), Some("q"));
+    }
+
+    /// A tick in the laser or plasma settings stays, also when no layer has ever been changed
+    #[test]
+    fn a_setting_stays_without_stored_layers() {
+        for (k, key) in [(Kind::Laser, "partByPart"), (Kind::Plasma, "shareCuts")] {
+            let mut l = fresh(&[]);
+            l.set_settings(k, &json!({ key: true }));
+            let mut own = Store::default();
+            l.store_settings(k, &Settings::from_map(Default::default()), &mut own);
+            let again = fresh(&own.entries().map(|(k, v)| (k.as_str(), v.as_str())).collect::<Vec<_>>());
+            assert_eq!(again.lib(k).settings[key], true, "{key}");
+            assert_eq!(again.lib(k).items, l.lib(k).items);
+            // with a stored list only the settings are written
+            let list = k.keys().0;
+            let st = Settings::from_map([(list.to_string(), own.get(list).unwrap().to_string())].into_iter().collect());
+            let mut own = Store::default();
+            l.store_settings(k, &st, &mut own);
+            assert!(own.get(list).is_none() && own.get(k.keys().2.unwrap()).is_some());
+        }
     }
 
     #[test]
