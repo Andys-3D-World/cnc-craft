@@ -9,7 +9,9 @@ use crate::polyclip::Multi;
 use std::f64::consts::PI;
 
 pub const KINDS: [&str; 4] = ["cloud", "ring", "cross", "beams"];
-pub const SHAPES: [&str; 4] = ["cloud", "moon", "rainbow", "plain"];
+/// eigene Schilder und alle übrigen Figuren aus contours.rs
+const OWN: [&str; 4] = ["cloud", "moon", "rainbow", "plain"];
+pub const SHAPES: [&str; crate::contours::ALL.len() + 3] = crate::contours::join(&OWN, &["cloud"]);
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Opts {
@@ -202,6 +204,11 @@ pub fn sign_shape(id: &str, w: f64) -> Vec<XY> {
             p.extend([[-r, 0.0], [r, 0.0]]);
             tidy_by(soften(&p, 0.02 * w, 0.0), 0.5)
         }
+        // eine Figur behält ihre Form; eine sehr hohe (Hase) wird etwas gestaucht, sonst wäre das Schild riesig
+        _ if !OWN.contains(&id) => {
+            let b = crate::motifs::bounds(&crate::contours::contour(id, 200.0).unwrap_or_else(|| circle([0.0; 2], 100.0)));
+            crate::contours::stand(id, w, w * ((b[3] - b[1]) / (b[2] - b[0])).min(1.25)).unwrap_or_default()
+        }
         _ => crate::flatkit::round_rect(-0.5 * w, 0.0, 0.5 * w, 0.3 * w, 0.06 * w),
     }
 }
@@ -212,7 +219,13 @@ fn sign(b: &mut Build) -> Result<(), String> {
     let s = span(&body);
     let mid = centre(&body)[0];
     // so weit nach außen geht es, wo unten noch Holz ist
-    let wide = if o.shape == "moon" { 0.4 } else { 0.42 } * o.w;
+    let own = OWN.contains(&o.shape.as_str());
+    let wide = if own {
+        if o.shape == "moon" { 0.4 * o.w } else { 0.42 * o.w }
+    } else {
+        // bei einer Figur so weit, wie links und rechts noch Platz für ein Loch ist
+        (0..70).map(|i| (0.46 - 0.005 * i as f64) * o.w).find(|x| [-1.0, 1.0].iter().all(|k| spot(&ring, mid + k * x, false, need).is_some())).unwrap_or(0.1 * o.w)
+    };
     let mut holes = vec![];
     let mut low: Vec<XY> = vec![];
     for i in 0..o.n {
@@ -220,7 +233,16 @@ fn sign(b: &mut Build) -> Result<(), String> {
         let Some(q) = spot(&ring, x, false, need) else { return small() };
         low.push(q);
     }
-    let up = [-1.0, 1.0].map(|k| spot(&ring, mid + k * if o.shape == "moon" { 0.43 } else { 0.25 } * o.w, true, need));
+    let hook_over = |y: f64| [mid, 0.0, if own { y + 0.45 * o.w } else { s[3] + 0.35 * o.w }];
+    let pair = |f: f64| [-1.0, 1.0].map(|k| spot(&ring, mid + k * f * o.w, true, need));
+    // die Schnur soll nicht quer über die Figur laufen: bei einer schmalen Spitze (Birne) rücken die Löcher zusammen
+    let clear = |q: &Option<XY>| q.is_some_and(|q| {
+        let (h, far) = (hook_over(0.0), 2.5 * need);
+        let l = (h[0] - q[0]).hypot(h[2] - q[1]);
+        (0..=60).map(|i| far + (l - far) * i as f64 / 60.0).all(|d| gap(&ring, [q[0] + (h[0] - q[0]) * d / l, q[1] + (h[2] - q[1]) * d / l]) < 0.0)
+    });
+    let f = if own { if o.shape == "moon" { 0.43 } else { 0.25 } } else { (0..21).map(|i| 0.26 - 0.01 * i as f64).find(|f| pair(*f).iter().all(clear)).unwrap_or(0.06) };
+    let up = pair(f);
     let [Some(l), Some(r)] = up else { return small() };
     for q in low.iter().chain([&l, &r]) {
         holes.push(area_of(circle(*q, o.hole / 2.0)));
@@ -239,12 +261,18 @@ fn sign(b: &mut Build) -> Result<(), String> {
     b.out.text = match o.shape.as_str() {
         "cloud" => Some([mid - 0.36 * o.w, floor.max(0.09 * o.w), mid + 0.36 * o.w, 0.3 * o.w]),
         "plain" => Some([mid - 0.44 * o.w, floor, mid + 0.44 * o.w, s[3] - (l[1] - s[3]).abs() - need]),
+        _ if !own => {
+            // Fisch und Wal: das Feld gehört in den Bauch, nicht in die Mitte mit der Flosse
+            let (b, c) = (crate::motifs::bounds(&ring), crate::motifs::widest(&ring).0[0]);
+            let x = (b[0] + b[2]) / 2.0;
+            crate::contours::field_at(&ring, if (c - x).abs() > 0.04 * o.w { c } else { x }, 2.8, need + o.hole / 2.0 + 1.5)
+        }
         _ => None,
     }
     .filter(|f| f[3] - f[1] > 6.0);
     b.out.pieces.push(piece);
     // beide Schnüre treffen sich über dem Schild
-    let hook = [mid, 0.0, l[1].max(r[1]) + 0.45 * o.w];
+    let hook = hook_over(l[1].max(r[1]));
     b.out.strings.push([[l[0], 0.0, l[1]], hook]);
     b.out.strings.push([[r[0], 0.0, r[1]], hook]);
     for (i, q) in low.iter().enumerate() {
@@ -464,7 +492,7 @@ mod tests {
         for (i, (theme, _, _)) in crate::boxpattern::THEMES.iter().enumerate() {
             for kind in KINDS {
                 let d = preset(kind);
-                let o = Opts { shape: SHAPES[i % 4].into(), t: 3.0 + (i % 3) as f64, tool: if i % 2 == 0 { 0.0 } else { 2.0 }, hole: 2.0 + 0.5 * (i % 3) as f64, ..d };
+                let o = Opts { shape: SHAPES[i % SHAPES.len()].into(), t: 3.0 + (i % 3) as f64, tool: if i % 2 == 0 { 0.0 } else { 2.0 }, hole: 2.0 + 0.5 * (i % 3) as f64, ..d };
                 let name = format!("{theme} {kind} {} {}", o.shape, o.t);
                 let m = mobile(&o, &tiles(theme)).unwrap_or_else(|e| panic!("{name}: {e}"));
                 assert_eq!(clash(&m.pieces, o.t, 0.03), None, "{name}");
@@ -477,6 +505,30 @@ mod tests {
                 }
             }
         }
+    }
+    /// every sign: holes in the wood, room for a name, strings that do not run across the figure, figures that do not touch
+    #[test]
+    fn every_sign_holds() {
+        let t = tiles("night");
+        let one = |i: usize, shape: &str| -> Result<(), String> {
+            let o = Opts { shape: shape.into(), n: 3 + i % 3, t: 3.0 + (i % 2) as f64, hole: 2.0 + (i % 3) as f64, ..preset("cloud") };
+            let m = mobile(&o, &t)?;
+            let sign = &m.pieces.iter().find(|p| p.name == "mblSign").ok_or("sign")?.area;
+            let th = thinnest(sign).map_or(99.0, |t| t.0);
+            if sign.len() != 1 || sign[0].len() != 3 + o.n || th <= 1.9 || m.tight {
+                return Err(format!("{} rings, {th:.2}, tight {}", sign[0].len(), m.tight));
+            }
+            let b = m.text;
+            if b.is_some_and(|b| (0..=20).any(|k| [b[1], (b[1] + b[3]) / 2.0, b[3]].iter().any(|y| !crate::kit::inside(sign, b[0] + (b[2] - b[0]) * k as f64 / 20.0, *y)))) {
+                return Err(format!("text {b:?}"));
+            }
+            if b.is_none() && !["moon", "rainbow"].contains(&shape) {
+                return Err("no text".into());
+            }
+            Ok(())
+        };
+        let bad: Vec<String> = SHAPES.into_iter().enumerate().filter_map(|(i, s)| one(i, s).err().map(|e| format!("{s}: {e}"))).collect();
+        assert!(bad.is_empty(), "{bad:#?}");
     }
     /// jeder Balken und alles darunter: Der Schwerpunkt liegt genau unter seiner Aufhängung
     #[test]
@@ -534,7 +586,24 @@ mod tests {
     fn draw() {
         let mut l = vec![];
         for s in SHAPES {
-            l.extend(mobile(&Opts { shape: s.into(), ..preset("cloud") }, &tiles("night")).unwrap().pieces);
+            // alles, wie es hängt; Schnüre und Feld für den Namen als Striche
+            let m = mobile(&Opts { shape: s.into(), ..preset("cloud") }, &tiles("night")).unwrap();
+            let (mut a, mut k): (Multi, Multi) = (vec![], vec![]);
+            for p in &m.pieces {
+                for at in &p.at {
+                    a.extend(p.area.iter().map(|q| q.iter().map(|r| r.iter().map(|v| [at.o[0] + v[0], at.o[2] + v[1]]).collect()).collect()));
+                }
+            }
+            for q in &m.strings {
+                k.extend(ribbon(&[[q[0][0], q[0][2]], [q[1][0], q[1][2]]], 1.0));
+            }
+            if let Some(b) = m.text {
+                let y = m.pieces[0].at[0].o[2];
+                k.extend(ribbon(&[[b[0], b[1] + y], [b[2], b[1] + y], [b[2], b[3] + y], [b[0], b[3] + y], [b[0], b[1] + y]], 1.0));
+            }
+            let mut p = Piece::new("mblSign", a, vec![]);
+            p.marks = k;
+            l.push(p);
         }
         for (k, th) in [("ring", "sea"), ("cross", "forest"), ("beams", "autumn")] {
             l.extend(mobile(&preset(k), &tiles(th)).unwrap().pieces);

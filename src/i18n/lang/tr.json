@@ -13524,7 +13524,7 @@
   "wsp.form.tree": "Çam ağacı",
   "wsp.form.pumpkin": "Balkabağı",
   "mny.title": "Kumbara",
-  "mny.desc": "Geçmeli kutu olarak, en çok altı bölmeli de olabilen veya katmanlardan figür olarak kumbara: domuz, ev, kalp, yuvarlak ya da çerçeveli resim. Öndeki şeffaf bir pencereden içinde ne kadar biriktiği görünür.",
+  "mny.desc": "Geçmeli kutu olarak, en çok altı bölmeli de olabilen veya katmanlardan figür olarak kumbara: domuz, ev, kalp, hayvanlar, meyveler ve daha birçoğu, ayrıca çerçeveli resim. Öndeki şeffaf bir pencereden içinde ne kadar biriktiği görünür.",
   "mny.body": "Biçim",
   "mny.body.box": "Kutu",
   "mny.body.pig": "Domuz",
@@ -15615,5 +15615,6 @@
   "say.sport": "Spor",
   "say.sport.1": "Birincilik",
   "say.sport.2": "Aferin",
-  "say.sport.3": "En iyi takım"
+  "say.sport.3": "En iyi takım",
+  "gen.figHint": "Bir figür en fazla dörtte bir oranında esnetilir. Yine de genişlik ve yüksekliğe uymazsa ayarlanandan daha küçük olur."
 }

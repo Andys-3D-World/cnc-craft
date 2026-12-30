@@ -13524,7 +13524,7 @@
   "wsp.form.tree": "Abeto",
   "wsp.form.pumpkin": "Calabaza",
   "mny.title": "Hucha",
-  "mny.desc": "Hucha como caja encajada, también con hasta seis compartimentos, o como figura de capas: cerdito, casa, corazón, redonda o como cuadro con marco. Delante, un cristal transparente muestra cuánto hay ya dentro.",
+  "mny.desc": "Hucha como caja encajada, también con hasta seis compartimentos, o como figura de capas: cerdito, casa, corazón, animales, frutas y muchas más, también como cuadro con marco. Delante, un cristal transparente muestra cuánto hay ya dentro.",
   "mny.body": "Forma",
   "mny.body.box": "Caja",
   "mny.body.pig": "Cerdito",
@@ -15615,5 +15615,6 @@
   "say.sport": "Deporte",
   "say.sport.1": "Primer puesto",
   "say.sport.2": "Bien hecho",
-  "say.sport.3": "El mejor equipo"
+  "say.sport.3": "El mejor equipo",
+  "gen.figHint": "Una figura se estira como máximo una cuarta parte. Si aun así no encaja con el ancho y el alto, queda más pequeña de lo ajustado."
 }

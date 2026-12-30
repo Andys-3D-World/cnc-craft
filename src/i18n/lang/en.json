@@ -13524,7 +13524,7 @@
   "wsp.form.tree": "Fir tree",
   "wsp.form.pumpkin": "Pumpkin",
   "mny.title": "Money box",
-  "mny.desc": "Money box as a plug-together box, also with up to six compartments, or as a figure made of layers: pig, house, heart, round or a picture with a frame. A clear pane at the front shows how much is already inside.",
+  "mny.desc": "Money box as a plug-together box, also with up to six compartments, or as a figure made of layers: pig, house, heart, animals, fruit and many more, also as a picture with a frame. A clear pane at the front shows how much is already inside.",
   "mny.body": "Shape",
   "mny.body.box": "Box",
   "mny.body.pig": "Pig",
@@ -15615,5 +15615,6 @@
   "say.sport": "Sport",
   "say.sport.1": "First place",
   "say.sport.2": "Well done",
-  "say.sport.3": "Best team"
+  "say.sport.3": "Best team",
+  "gen.figHint": "A figure is stretched by a quarter at most. If it still does not match the width and height, it turns out smaller than set."
 }

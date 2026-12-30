@@ -177,7 +177,7 @@ mod tests {
             for kind in KINDS {
                 let d = preset(kind);
                 // gerade Zahl: links und rechts hängt gleich viel
-                let set = json!({ "kind": kind, "theme": theme, "shape": SHAPES[i % 4], "n": 4 + 2 * (i % 2), "middle": i % 2 == 0, "w": d.w + 10.0 * i as f64, "size": 40 + i, "t": 3 + i % 3, "text": if i % 2 == 0 { "Emma" } else { "" } }).to_string();
+                let set = json!({ "kind": kind, "theme": theme, "shape": SHAPES[i % SHAPES.len()], "n": 4 + 2 * (i % 2), "middle": i % 2 == 0, "w": d.w + 10.0 * i as f64, "size": 40 + i, "t": 3 + i % 3, "text": if i % 2 == 0 { "Emma" } else { "" } }).to_string();
                 let (mode, tool) = if i % 2 == 0 { ("laser", None) } else { ("mill", Some(2.0)) };
                 let c = Ctx { tx: &tx, bed: [1200.0, 900.0], mode, tool_d: tool };
                 let mut g = MobileHang::default();

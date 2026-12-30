@@ -87,6 +87,9 @@ impl Generator for TrellisGen {
         let o = &mut self.o;
         let kind = o.kind.clone();
         pick(ui, tx, "trl-shape", tx.t("cda.shape"), &mut o.shape, &SHAPES, "trl.shape.");
+        if crate::trellis::is_figure(&o.shape) {
+            hint(ui, tx.t("gen.figHint"));
+        }
         if kind == "pot" {
             count(ui, tx.t("trl.n"), &mut o.n, 1, 12);
         }
@@ -158,8 +161,12 @@ mod tests {
         let tx = Texts::new("de");
         for (i, shape) in SHAPES.into_iter().enumerate() {
             for (k, kind) in KINDS.into_iter().enumerate() {
-                let d = preset(kind);
-                let set = json!({ "kind": kind, "shape": shape, "pattern": PATTERNS[(i + 2 * k) % 6], "n": 1 + i % 3, "stakes": 1 + i % 2, "w": d.w + 10.0 * i as f64, "h": d.h + 15.0 * i as f64, "t": d.t + (i % 3) as f64, "text": if i % 2 == 0 { "Basilikum" } else { "" } }).to_string();
+                // die eigenen Formen mit jeder Art, die Figuren abwechselnd
+                if i > 10 && (i + k) % 3 > 0 {
+                    continue;
+                }
+                let (d, s) = (preset(kind), (i % 8) as f64);
+                let set = json!({ "kind": kind, "shape": shape, "pattern": PATTERNS[(i + 2 * k) % 6], "n": 1 + i % 3, "stakes": 1 + i % 2, "w": d.w + 10.0 * s, "h": d.h + 15.0 * s, "t": d.t + (i % 3) as f64, "text": if i % 2 == 0 { "Basilikum" } else { "" } }).to_string();
                 let (mode, tool) = if i % 2 == 0 { ("laser", None) } else { ("mill", Some(3.0)) };
                 let c = Ctx { tx: &tx, bed: [2400.0, 1500.0], mode, tool_d: tool };
                 let mut g = TrellisGen::default();

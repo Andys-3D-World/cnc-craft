@@ -16,6 +16,8 @@ pub enum View {
     Flat,
     /// nur das Teil mit dieser Nummer
     Part(usize),
+    /// nur die Mitte ganz oben am ersten Teil, sonst wäre ein kleiner Anhänger nicht zu erkennen
+    Head,
     /// gleich große Schichten übereinander, die letzte hinten
     Stack,
     /// die fertige Kiste
@@ -150,7 +152,7 @@ fn job(id: &str) -> Option<Job> {
         "frw-b" => j("fourRow", "signB", r#"{"cols":4,"rows":4,"signA":"none"}"#, View::Part(20)),
         "cda-shape" => j("candleArch", "shape", r#"{"layers":1,"scene":"none","hang":"none","candles":0,"w":200,"h":140}"#, View::Part(0)),
         "cda-scene" => j("candleArch", "scene", r#"{"layers":1,"hang":"none","candles":0,"w":160,"h":150,"rim":6,"foot":14}"#, View::Part(0)),
-        "cda-hang" => j("candleArch", "hang", r#"{"layers":1,"scene":"none","candles":0,"w":160,"h":150,"rim":6,"foot":14}"#, View::Part(0)),
+        "cda-hang" => j("candleArch", "hang", r#"{"layers":1,"scene":"none","candles":0,"w":160,"h":150,"rim":6,"foot":14}"#, View::Head),
         "mbl-kind" => j("mobile", "kind", "{}", View::Solid),
         "mbl-shape" => j("mobile", "shape", "{}", View::Part(0)),
         "trl-kind" => j("trellis", "kind", "{}", View::Solid),
@@ -275,6 +277,7 @@ fn flat_svg(out: &Out, view: View) -> String {
     let size = |b: [f64; 4]| (b[2] - b[0], b[3] - b[1]);
     let mut parts: Vec<&super::Part> = match view {
         View::Part(i) => out.parts.get(i).into_iter().collect(),
+        View::Head => out.parts.first().into_iter().collect(),
         _ => out.parts.iter().collect(),
     };
     if view == View::Stack && !parts.is_empty() {
@@ -286,6 +289,12 @@ fn flat_svg(out: &Out, view: View) -> String {
     let all = match view {
         View::Stack => parts.last().map(|p| of(p)).unwrap_or([0.0; 4]),
         _ => box_of(parts.iter().flat_map(|p| p.lines.iter().flat_map(|l| &l.pts))),
+    };
+    let all = if view == View::Head {
+        let (x, side) = ((all[0] + all[2]) / 2.0, 0.36 * (all[2] - all[0]));
+        [x - side / 2.0, all[3] - side, x + side / 2.0, all[3]]
+    } else {
+        all
     };
     let (w, h) = size(all);
     let k = 94.0 / w.max(h).max(1e-9);

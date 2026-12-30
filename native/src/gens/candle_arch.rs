@@ -96,6 +96,9 @@ impl Generator for CandleArch {
         pick(ui, tx, "cda-hang", tx.t("cda.hang"), &mut o.hang, &HANGS, "cda.hang.");
         super::form::card(ui, tx, "shape");
         pick(ui, tx, "cda-shape", tx.t("cda.shape"), &mut o.shape, &SHAPES, "cda.shape.");
+        if crate::candlearch::is_figure(&o.shape) {
+            hint(ui, tx.t("gen.figHint"));
+        }
         count(ui, tx.t("cda.layers"), &mut o.layers, 1, 3);
         if o.layers > 1 {
             num(ui, tx.t("cda.gap"), &mut o.gap, 8.0, 120.0, 1.0, "mm");
@@ -156,9 +159,12 @@ mod tests {
     #[test]
     fn every_arch_can_be_cut() {
         let tx = Texts::new("de");
-        for (i, scene) in SCENES.into_iter().enumerate() {
+        for scene in SCENES {
             assert_ne!(tx.t(&scene_key(scene)), scene_key(scene));
-            let set = json!({ "shape": SHAPES[i % 4], "scene": scene, "hang": HANGS[i % 7], "layers": 1 + i % 3, "candles": i % 9, "led": if i % 2 == 0 { 0 } else { 5 }, "seed": 3 + i, "w": 280 + 20 * i, "h": 160 + 11 * i, "t": 3 + i % 3, "text": if i % 2 == 0 { "Frohes Fest" } else { "" } }).to_string();
+        }
+        for (i, shape) in SHAPES.into_iter().enumerate() {
+            let (scene, k) = (SCENES[i % SCENES.len()], i % 15);
+            let set = json!({ "shape": shape, "scene": scene, "hang": HANGS[i % HANGS.len()], "layers": 1 + i % 3, "candles": i % 9, "led": if i % 2 == 0 { 0 } else { 5 }, "seed": 3 + i, "w": 280 + 20 * k, "h": 160 + 11 * k, "t": 3 + i % 3, "text": if i % 2 == 0 { "Frohes Fest" } else { "" } }).to_string();
             let (mode, tool) = if i % 2 == 0 { ("laser", None) } else { ("mill", Some(2.0)) };
             let c = Ctx { tx: &tx, bed: [1200.0, 900.0], mode, tool_d: tool };
             let mut g = CandleArch::default();

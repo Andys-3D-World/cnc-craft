@@ -13524,7 +13524,7 @@
   "wsp.form.tree": "Dennenboom",
   "wsp.form.pumpkin": "Pompoen",
   "mny.title": "Spaarpot",
-  "mny.desc": "Spaarpot als insteekkist, ook met maximaal zes vakken, of als figuur uit lagen: spaarvarken, huis, hart, rond of als fotolijst met een afbeelding. Voorop laat een heldere ruit zien hoeveel er al in zit.",
+  "mny.desc": "Spaarpot als insteekkist, ook met maximaal zes vakken, of als figuur uit lagen: spaarvarken, huis, hart, dieren, fruit en nog veel meer, ook als fotolijst met een afbeelding. Voorop laat een heldere ruit zien hoeveel er al in zit.",
   "mny.body": "Vorm",
   "mny.body.box": "Kist",
   "mny.body.pig": "Spaarvarken",
@@ -15615,5 +15615,6 @@
   "say.sport": "Sport",
   "say.sport.1": "Eerste plaats",
   "say.sport.2": "Goed gedaan",
-  "say.sport.3": "Beste team"
+  "say.sport.3": "Beste team",
+  "gen.figHint": "Een figuur wordt hooguit een kwart uitgerekt. Past hij dan nog niet bij breedte en hoogte, dan wordt hij kleiner dan ingesteld."
 }

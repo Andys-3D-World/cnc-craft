@@ -8,7 +8,13 @@ use crate::polyclip::Multi;
 use std::f64::consts::PI;
 
 pub const KINDS: [&str; 3] = ["pot", "cross", "wall"];
-pub const SHAPES: [&str; 7] = ["arch", "circle", "heart", "leaf", "house", "drop", "flat"];
+/// eigene Formen, die Oberkanten aus motifs.rs und alle Figuren aus contours.rs
+const OWN: [&str; 11] = ["arch", "circle", "heart", "leaf", "house", "drop", "flat", "gothic", "wave", "steps", "castle"];
+pub const SHAPES: [&str; crate::contours::ALL.len() + 6] = crate::contours::join(&OWN, &["arch", "heart", "leaf", "house", "drop"]);
+/// Figur, die ihre Proportionen behält (Katze, Stern …)
+pub fn is_figure(shape: &str) -> bool {
+    !OWN.contains(&shape)
+}
 pub const PATTERNS: [&str; 6] = ["grid", "diamond", "rays", "rings", "honey", "vein"];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -67,6 +73,7 @@ fn outline(id: &str, w: f64, h: f64) -> Vec<XY> {
             fit(p)
         }
         "drop" => fit((0..240).map(|i| 2.0 * PI * i as f64 / 240.0).map(|a| [a.sin() * (a / 2.0).sin().powf(1.2), a.cos()]).collect()),
+        _ if is_figure(id) => crate::contours::stand(id, w, h).unwrap_or_else(|| panel(id, w, h)),
         _ => panel(id, w, h),
     }
 }
@@ -154,14 +161,30 @@ fn bars(o: &Opts, b: [f64; 4]) -> Vec<Multi> {
     out
 }
 
+/// Ist die Figur links wie rechts, sollen es auch die Löcher sein: Von zwei kleinen, die zu nah beieinander liegen, füllt
+/// `sturdy` nur eins. Hier kommt das zweite dazu
+fn even(mut a: Multi, ring: &[XY], cell: f64) -> Multi {
+    if ring.iter().any(|q| gap(ring, [-q[0], q[1]]).abs() > 0.15) {
+        return a;
+    }
+    for p in &mut a {
+        let all: Vec<[f64; 4]> = p.iter().map(|r| bounds(r)).collect();
+        let twin = |b: [f64; 4]| all[1..].iter().any(|c| [b[0] + c[2], b[2] + c[0], b[1] - c[1], b[3] - c[3]].iter().all(|d| d.abs() < 1.5));
+        let keep: Vec<bool> = p.iter().enumerate().map(|(i, r)| i == 0 || crate::polyoffset::polygon_area(r).abs() > 0.5 * cell * cell || twin(all[i])).collect();
+        let mut k = keep.into_iter();
+        p.retain(|_| k.next() == Some(true));
+    }
+    a
+}
 pub fn trellis(o: &Opts) -> Result<Trellis, String> {
-    let (w, h, t) = (o.w, o.h, o.t);
+    let ring = outline(&o.shape, o.w, o.h);
+    // eine Figur füllt das Feld nicht immer ganz aus
+    let (w, h, t) = if is_figure(&o.shape) { let b = bounds(&ring); (b[2] - b[0], b[3], o.t) } else { (o.w, o.h, o.t) };
     let (cross, wall) = (o.kind == "cross", o.kind == "wall");
     let web = (0.8 * o.bar).max(1.8);
     if o.rim < 3.0 || o.bar < 2.0 || w.min(h) < 6.0 * o.rim || o.cell < o.bar + 6.0 || o.tool > o.cell - o.bar {
         return small();
     }
-    let ring = outline(&o.shape, w, h);
     let body = area_of(ring.clone());
     let inner = crate::joints::offset_area(&body, -o.rim)?;
     let mut parts = vec![cut(body.clone(), &[inner.clone()])?];
@@ -178,7 +201,13 @@ pub fn trellis(o: &Opts) -> Result<Trellis, String> {
         while gap(&ring, [0.0, top]) < 0.0 && top > 0.5 * h {
             top -= 0.5;
         }
-        parts.push(rect(-post / 2.0, 0.0, post / 2.0, top));
+        let mut low = 0.0;
+        while is_figure(&o.shape) && gap(&ring, [0.0, low]) < 0.0 && low < 0.4 * h {
+            low += 0.5;
+        }
+        // über einer Kerbe (Stern) endet er im Rahmen, ohne Absatz
+        low += if low > 0.0 { 0.3 * o.rim } else { 0.0 };
+        parts.push(rect(-post / 2.0, low, post / 2.0, top));
     }
     // --- Augen für die Schrauben auf dem Rahmen
     let mut screws: Vec<XY> = vec![];
@@ -209,6 +238,7 @@ pub fn trellis(o: &Opts) -> Result<Trellis, String> {
     let n = if cross { 2 } else { o.stakes.clamp(1, 2) };
     let spread = match o.shape.as_str() {
         "circle" | "heart" | "leaf" | "drop" => 0.22 * w,
+        k if is_figure(k) => 0.22 * w,
         _ => w / 2.0 - sw / 2.0,
     };
     let mut low = 0.0;
@@ -238,6 +268,9 @@ pub fn trellis(o: &Opts) -> Result<Trellis, String> {
         // die Ecken an den Spießen und schmale Spalten neben dem Schild
         a = sturdy(&all, web, o.tool.max(3.0), 0.1 * o.cell * o.cell)?;
         low = span(&a)[1];
+    }
+    if is_figure(&o.shape) {
+        a = even(a, &ring, o.cell);
     }
     if cross {
         // die eine Platte bekommt den Schlitz von oben, die andere von unten
@@ -287,29 +320,46 @@ mod tests {
 
     #[test]
     fn every_trellis_holds() {
+        let one = |i: usize, shape: &str, k: usize, pattern: &str, kind: &str| -> Result<(), String> {
+            let d = preset(kind);
+            let o = Opts { shape: shape.into(), pattern: pattern.into(), stakes: 1 + k % 2, sign: k % 2 == 0 && kind == "pot", n: 1 + i % 2, tool: if (i + k) % 2 == 0 { 0.0 } else { 0.7 * d.bar }, ..d };
+            let m = trellis(&o)?;
+            if let Some(c) = clash(&m.pieces, o.t, 0.03) {
+                return Err(format!("{c:?}"));
+            }
+            for p in &m.pieces {
+                let th = thinnest(&p.area).unwrap_or((99.0, [0.0; 2]));
+                if p.area.len() != 1 || th.0 <= 0.6 * o.bar {
+                    return Err(format!("{}: {th:?}", p.name));
+                }
+            }
+            // mehr Luft als Holz: Die Pflanze soll hindurch
+            // links wie rechts, wenn es die Figur auch ist: gleich viele kleine Löcher
+            let q = outline(&o.shape, o.w, o.h);
+            if is_figure(shape) && kind == "pot" && q.iter().all(|p| gap(&q, [-p[0], p[1]]).abs() < 0.15) {
+                let side = |s: f64| m.pieces[0].area[0][1..].iter().map(|r| bounds(r)).filter(|b| (b[0] + b[2]) * s > 2.0).count();
+                if side(1.0) != side(-1.0) {
+                    return Err(format!("{} holes left, {} right", side(-1.0), side(1.0)));
+                }
+            }
+            let share = material(&m.pieces[0].area) / o.w / o.h;
+            if pattern != "honey" && kind == "wall" && share > 0.55 {
+                return Err(format!("{share}"));
+            }
+            let free = |b: [f64; 4]| [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]].iter().all(|q| crate::kit::inside(&m.pieces[0].area, q[0], q[1]));
+            if m.text.is_some_and(|b| !free(b)) {
+                return Err(format!("{:?}", m.text));
+            }
+            Ok(())
+        };
+        let mut bad = vec![];
         for (i, shape) in SHAPES.into_iter().enumerate() {
             for (k, pattern) in PATTERNS.into_iter().enumerate() {
                 let kind = KINDS[(i + k) % 3];
-                let d = preset(kind);
-                let o = Opts { shape: shape.into(), pattern: pattern.into(), stakes: 1 + k % 2, sign: k % 2 == 0, n: 1 + i % 2, tool: if (i + k) % 2 == 0 { 0.0 } else { 0.7 * d.bar }, ..d };
-                let name = format!("{kind} {shape} {pattern}");
-                let m = trellis(&o).unwrap_or_else(|e| panic!("{name}: {e}"));
-                assert_eq!(clash(&m.pieces, o.t, 0.03), None, "{name}");
-                for p in &m.pieces {
-                    let th = thinnest(&p.area).unwrap_or((99.0, [0.0; 2]));
-                    assert!(p.area.len() == 1 && th.0 > 0.6 * o.bar, "{name} {}: {th:?}", p.name);
-                }
-                // mehr Luft als Holz: Die Pflanze soll hindurch
-                if pattern != "honey" && kind == "wall" {
-                    assert!(material(&m.pieces[0].area) < 0.55 * o.w * o.h, "{name}: {}", material(&m.pieces[0].area) / o.w / o.h);
-                }
-                if let Some(b) = m.text {
-                    for q in [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]] {
-                        assert!(crate::kit::inside(&m.pieces[0].area, q[0], q[1]), "{name} {b:?}");
-                    }
-                }
+                bad.extend(one(i, shape, k, pattern, kind).err().map(|e| format!("{kind} {shape} {pattern}: {e}")));
             }
         }
+        assert!(bad.is_empty(), "{bad:#?}");
     }
     #[test]
     fn sizes_by_hand() {
@@ -335,6 +385,8 @@ mod tests {
         l.extend(trellis(&preset("wall")).unwrap().pieces);
         for (i, s) in SHAPES.into_iter().enumerate() {
             l.extend(trellis(&Opts { shape: s.into(), pattern: PATTERNS[(i + 3) % 6].into(), ..preset("pot") }).unwrap().pieces);
+            l.extend(trellis(&Opts { shape: s.into(), pattern: PATTERNS[(i + 1) % 6].into(), ..preset("cross") }).unwrap().pieces.into_iter().take(1));
+            l.extend(trellis(&Opts { shape: s.into(), pattern: PATTERNS[(i + 2) % 6].into(), ..preset("wall") }).unwrap().pieces.into_iter().take(1));
         }
         sheet("look.svg", &l.into_iter().map(|p| (p.area, p.marks)).collect::<Vec<_>>());
     }

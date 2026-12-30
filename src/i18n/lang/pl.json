@@ -13524,7 +13524,7 @@
   "wsp.form.tree": "Choinka",
   "wsp.form.pumpkin": "Dynia",
   "mny.title": "Skarbonka",
-  "mny.desc": "Skarbonka jako skrzynka składana na wcisk, także z najwyżej sześcioma przegródkami, lub figura z warstw: świnka, domek, serce, okrągła albo ramka z obrazkiem. Z przodu przez przezroczystą szybkę widać, ile już jest w środku.",
+  "mny.desc": "Skarbonka jako skrzynka składana na wcisk, także z najwyżej sześcioma przegródkami, lub figura z warstw: świnka, domek, serce, zwierzęta, owoce i wiele innych, także ramka z obrazkiem. Z przodu przez przezroczystą szybkę widać, ile już jest w środku.",
   "mny.body": "Kształt",
   "mny.body.box": "Skrzynka",
   "mny.body.pig": "Świnka",
@@ -15615,5 +15615,6 @@
   "say.sport": "Sport",
   "say.sport.1": "Pierwsze miejsce",
   "say.sport.2": "Dobra robota",
-  "say.sport.3": "Najlepsza drużyna"
+  "say.sport.3": "Najlepsza drużyna",
+  "gen.figHint": "Figura jest rozciągana najwyżej o jedną czwartą. Jeśli nadal nie pasuje do szerokości i wysokości, wychodzi mniejsza niż ustawiono."
 }

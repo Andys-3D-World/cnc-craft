@@ -252,6 +252,15 @@ pub fn centred(id: &str, w: f64, h: f64) -> Option<Rc<Vec<XY>>> {
         Some(r)
     })
 }
+/// … in ein Feld `w` × `h` gelegt, höchstens um ein Viertel gestreckt: Eine Figur soll noch zu erkennen sein, lieber bleibt sie kleiner.
+/// Unten in der Mitte bei (0, 0)
+pub fn stand(id: &str, w: f64, h: f64) -> Option<Vec<XY>> {
+    let r = contour(id, 200.0)?;
+    let b = bounds(&r);
+    let (kx, ky) = (w / (b[2] - b[0]), h / (b[3] - b[1]));
+    let (kx, ky) = (kx.min(1.25 * ky), ky.min(1.25 * kx));
+    Some(r.into_iter().map(|q| [(q[0] - (b[0] + b[2]) / 2.0) * kx, (q[1] - b[1]) * ky]).collect())
+}
 /// Umriss, in den genau ein Kreis mit Radius `r` um (0, 0) passt
 pub fn around(id: &str, r: f64) -> Option<Vec<XY>> {
     let q = contour(id, 200.0)?;
@@ -265,7 +274,11 @@ pub fn top(ring: &[XY]) -> f64 {
 /// das größte Feld für Schrift mit Breite : Höhe = `aspect`, überall mindestens `rim` vom Rand: [x0, y0, x1, y1]
 pub fn field(ring: &[XY], aspect: f64, rim: f64) -> Option<[f64; 4]> {
     let b = bounds(ring);
-    let mid = (b[0] + b[2]) / 2.0;
+    field_at(ring, (b[0] + b[2]) / 2.0, aspect, rim)
+}
+/// … mit der Mitte bei x = `mid`
+pub fn field_at(ring: &[XY], mid: f64, aspect: f64, rim: f64) -> Option<[f64; 4]> {
+    let b = bounds(ring);
     // passt ein Feld der halben Höhe `h` um (mid, y)? Ecken und Kanten in kleinen Schritten
     let fits = |y: f64, h: f64| {
         let w = h * aspect;

@@ -13524,7 +13524,7 @@
   "wsp.form.tree": "Tanne",
   "wsp.form.pumpkin": "Kürbis",
   "mny.title": "Spardose",
-  "mny.desc": "Spardose als Kiste zum Stecken, auch mit bis zu sechs Fächern, oder als Figur aus Lagen: Sparschwein, Haus, Herz, rund oder als Bild mit Rahmen. Vorn zeigt eine klare Scheibe, wie viel schon drin ist.",
+  "mny.desc": "Spardose als Kiste zum Stecken, auch mit bis zu sechs Fächern, oder als Figur aus Lagen: Sparschwein, Haus, Herz, Tiere, Früchte und viele mehr, auch als Bild mit Rahmen. Vorn zeigt eine klare Scheibe, wie viel schon drin ist.",
   "mny.body": "Form",
   "mny.body.box": "Kiste",
   "mny.body.pig": "Sparschwein",
@@ -15615,5 +15615,6 @@
   "say.sport": "Sport",
   "say.sport.1": "Erster Platz",
   "say.sport.2": "Gut gemacht",
-  "say.sport.3": "Bestes Team"
+  "say.sport.3": "Bestes Team",
+  "gen.figHint": "Eine Figur wird höchstens um ein Viertel gestreckt. Passt sie dann nicht zu Breite und Höhe, wird sie kleiner als eingestellt."
 }

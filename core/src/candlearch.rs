@@ -7,13 +7,19 @@ use crate::motifs::{bounds, gap, put};
 use crate::polyclip::Multi;
 use std::f64::consts::PI;
 
-pub const SHAPES: [&str; 4] = ["round", "gothic", "house", "flat"];
+/// eigene Bögen, die Oberkanten aus motifs.rs und alle Figuren aus contours.rs, die auf der Leiste stehen
+const OWN: [&str; 7] = ["round", "gothic", "house", "flat", "wave", "steps", "castle"];
+pub const SHAPES: [&str; crate::contours::ALL.len() + 5] = crate::contours::join(&OWN, &["arch", "house"]);
+/// Figur auf der Leiste (Stern, Glocke, Tanne …): Sie behält ihre Proportionen und ist oft schmaler als die Leiste
+pub fn is_figure(shape: &str) -> bool {
+    !OWN.contains(&shape)
+}
 /// Landschaften aus landscape.rs und layerscene.rs
 pub const SCENES: [&str; 18] = [
     "village", "trees", "gifts", "snowmen", "sleigh", "lanterns", "candles", "fence", "easter", "bunnies", "spring", "summer", "beach", "autumn", "harvest", "halloween", "spooky", "none",
 ];
 /// was oben im hintersten Bogen hängt
-pub const HANGS: [&str; 7] = ["none", "star", "moon", "bell", "heart", "snowflake", "sun"];
+pub const HANGS: [&str; crate::contours::ALL.len() + 3] = crate::contours::join(&["none", "star", "moon", "bell", "heart", "snowflake", "sun"], &["star", "bell", "heart", "sun"]);
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Opts {
@@ -47,11 +53,36 @@ pub struct Arch {
     pub candles: usize,
 }
 
+/// Figur bis zur Höhe `h`: Sie steckt so weit in der Leiste, dass sie breit aufsitzt
+fn figure(id: &str, w: f64, h: f64, foot: f64) -> Option<Vec<XY>> {
+    let whole = crate::contours::stand(id, w, h - foot)?;
+    let b = bounds(&whole);
+    // Breite des Umrisses auf der Höhe y
+    let wide = |y: f64| {
+        let x: Vec<f64> = (0..whole.len()).map(|i| (whole[i], whole[(i + 1) % whole.len()])).filter(|(a, b)| (a[1] > y) != (b[1] > y)).map(|(a, b)| a[0] + (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1])).collect();
+        x.iter().fold(f64::MIN, |m, v| m.max(*v)) - x.iter().fold(f64::MAX, |m, v| m.min(*v))
+    };
+    let sink = (1..=30).map(|i| b[3] * 0.01 * i as f64).find(|y| wide(*y) > 0.36 * (b[2] - b[0])).unwrap_or(0.3 * b[3]);
+    // danach wieder so hoch wie verlangt
+    let k = (h - foot) / (b[3] - sink);
+    let k = k.min(w / (b[2] - b[0]));
+    Some(whole.into_iter().map(|q| [q[0] * k, foot + (q[1] - sink) * k]).collect())
+}
 /// Umriss ohne Kerzen: unten eine gerade Leiste bis `foot`, darüber die Form
 fn outline(o: &Opts) -> Vec<XY> {
     let (r, s, up) = (o.w / 2.0, o.foot, o.h - o.foot);
     let mut p = vec![[-r, 0.0], [r, 0.0]];
+    if let Some(q) = is_figure(&o.shape).then(|| figure(&o.shape, o.w, o.h, s)).flatten() {
+        // was unter die Leiste reicht, fällt weg
+        let q = common(area_of(q), rect(-r, 0.5 * s, r, 2.0 * o.h)).unwrap_or_default();
+        let m = union(rect(-r, 0.0, r, s), &[q]).unwrap_or_default();
+        return m.first().and_then(|p| p.first()).map(|r| crate::flatkit::tidy(r.clone())).unwrap_or(p);
+    }
     match o.shape.as_str() {
+        "wave" | "steps" | "castle" => {
+            p.pop();
+            p.extend(crate::motifs::panel(&o.shape, o.w, o.h).into_iter().skip(1));
+        }
         "gothic" => {
             // zwei Kreisbögen: Mitte um k hinter der Mittellinie, Spitze beim 1,25-Fachen der halben Breite; dann in die Höhe gezogen
             let hh: f64 = 1.25;
@@ -94,6 +125,30 @@ fn spots(p: &[XY], foot: f64, n: usize) -> Vec<XY> {
     };
     (0..n).map(|i| if n == 1 { 0.5 } else { 0.1 + 0.8 * i as f64 / (n - 1) as f64 }).map(|s| at(s * all)).collect()
 }
+/// Stellen für `n` Kerzen auf einer Figur mit Leiste: gleichmäßig von links nach rechts, nur wo eine Kerze frei steht
+fn free_spots(p: &[XY], n: usize, wide: f64, high: f64) -> Vec<XY> {
+    let b = bounds(p);
+    // höchster Punkt des Umrisses über x
+    let top = |x: f64| (0..p.len()).map(|i| (p[i], p[(i + 1) % p.len()])).filter(|(a, b)| (a[0] > x) != (b[0] > x)).map(|(a, b)| a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0])).fold(f64::MIN, f64::max);
+    let half = wide / 2.0 + 1.0;
+    let steps = ((b[2] - b[0] - 2.0 * half) / 0.5) as usize;
+    let ok: Vec<XY> = (0..=steps).map(|i| b[0] + half + 0.5 * i as f64).map(|x| [x, top(x)]).filter(|q| (-6..=6).all(|k| (top(q[0] + half * k as f64 / 6.0) - q[1]).abs() < 0.3 * high)).collect();
+    let (Some(a), Some(z)) = (ok.first(), ok.last()) else { return vec![] };
+    let mut out: Vec<XY> = vec![];
+    // die mittlere zuerst, dann immer eine links und eine rechts von außen nach innen: So bleibt es gleichmäßig.
+    // Ein Paar bleibt auf seinen Seiten; passt nur noch eine in die Mitte, geht es mit einer Kerze weniger auf
+    let (mid, half) = ((a[0] + z[0]) / 2.0, (wide + 3.0) / 2.0);
+    let order = (n % 2 == 1).then_some(n / 2).into_iter().chain((0..n / 2).flat_map(|i| [i, n - 1 - i]));
+    for i in order {
+        let x = if n == 1 { mid } else { a[0] + (z[0] - a[0]) * i as f64 / (n - 1) as f64 };
+        let far = |q: &&XY| out.iter().all(|l| (q[0] - l[0]).abs() >= wide + 3.0) && (2 * i + 1 == n || if 2 * i < n { q[0] <= mid - half } else { q[0] >= mid + half });
+        if let Some(q) = ok.iter().filter(far).min_by(|u, v| (u[0] - x).abs().total_cmp(&(v[0] - x).abs())) {
+            out.push(*q);
+        }
+    }
+    out.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    out
+}
 /// Kerze mit Teller und Flamme, ihr Fuß bei `at`; `led` = Loch in der Flamme
 fn candle(at: XY, h: f64, led: f64) -> (Vec<Multi>, Option<Multi>) {
     let w = (0.26 * h).max(5.0);
@@ -121,9 +176,13 @@ pub fn arch(o: &Opts) -> Result<Arch, String> {
     let inner = crate::joints::offset_area(&body, -o.rim)?;
     let window = common(inner, rect(-w, o.foot, w, 2.0 * o.h))?;
     let frame = cut(body, &[window.clone()])?;
-    let hole = window.iter().flatten().next().cloned().unwrap_or_default();
+    // eine Figur mit schmalen Stellen hat mehrere Fenster: Die Landschaft richtet sich nach dem größten
+    let hole = window.iter().filter_map(|p| p.first()).max_by(|a, b| crate::polyoffset::polygon_area(a).abs().total_cmp(&crate::polyoffset::polygon_area(b).abs())).cloned().unwrap_or_default();
     let b = bounds(&hole);
-    let wh = b[3] - b[1];
+    let own = ["round", "gothic", "house", "flat"].contains(&o.shape.as_str());
+    // Höhe des Fensters; bei einer Figur zählt die Stelle über der Mitte (unter der Kerbe zwischen den Ohren)
+    let high = if own { b[3] } else { crate::contours::top(&hole).clamp(b[1] + 0.3 * (b[3] - b[1]), b[3]) };
+    let wh = high - b[1];
     // --- Zapfen in die Bodenplatte
     let at = tabs(w - 2.0 * t, 90.0, t);
     let base = with_tenons(rect(-w / 2.0, 0.0, w / 2.0, 0.6 * o.foot), &tenons([-w / 2.0 + t, 0.0], [w / 2.0 - t, 0.0], &at, t), o.tool)?;
@@ -133,8 +192,9 @@ pub fn arch(o: &Opts) -> Result<Arch, String> {
     let mut k = o.candles;
     let mut places = vec![];
     while k > 0 {
-        places = spots(&ring, o.foot, k);
-        let near = places.windows(2).map(|p| (p[0][0] - p[1][0]).hypot(p[0][1] - p[1][1])).fold(f64::MAX, f64::min);
+        places = if own { spots(&ring, o.foot, k) } else { free_spots(&ring, k, wide, o.candle) };
+        let near = if places.len() < k { 0.0 } else { f64::MAX };
+        let near = places.windows(2).map(|p| (p[0][0] - p[1][0]).hypot(p[0][1] - p[1][1])).fold(near, f64::min);
         if near >= wide + 3.0 {
             break;
         }
@@ -148,8 +208,9 @@ pub fn arch(o: &Opts) -> Result<Arch, String> {
         let s = if n > 1 { i as f64 / (n - 1) as f64 } else { 0.0 };
         let (ground, item) = (o.foot + wh * (0.07 + 0.2 * s), wh * (0.42 - 0.14 * s));
         // so weit nach außen ist über einem Baum noch Luft
-        let mut x = b[2];
-        while x > 1.0 && gap(&hole, [x, ground + 0.9 * item]) < 0.0 {
+        let mut x = if own { b[2] } else { b[2].min(-b[0]) };
+        let y = ground + 0.9 * item;
+        while x > 1.0 && (gap(&hole, [x, y]) < 0.0 || !own && gap(&hole, [-x, y]) < 0.0) {
             x -= 1.0;
         }
         let land = SceneOptions {
@@ -172,11 +233,18 @@ pub fn arch(o: &Opts) -> Result<Arch, String> {
         let mut holes = vec![];
         if i + 1 == n && o.hang != "none" {
             // Motiv an einem Steg in der Mitte
-            let size = 0.24 * wh.min(0.7 * w);
+            let size = 0.24 * wh.min(0.7 * if own { w } else { b[2] - b[0] });
             if let Some(q) = crate::boxpattern::tile(&o.hang) {
-                let c = [0.0, b[3] - 0.95 * size];
-                parts.push(area_of(put(&q, c, size, 0.0)));
-                parts.push(rect(-web * 0.6, c[1] + 0.3 * size, web * 0.6, b[3] + 0.5 * o.rim));
+                // bei einer Figur so tief, dass ringsum Luft ist
+                let mut c = [0.0, high - 0.95 * size];
+                while !own && c[1] > high - 0.5 * wh && put(&q, c, size, 0.0).iter().any(|p| gap(&hole, *p) < slit + web) {
+                    c[1] -= 1.0;
+                }
+                let ring = put(&q, c, size, 0.0);
+                // der Steg reicht bis in das Motiv hinein, auch wo es oben eine Kerbe hat (Herz, Katze)
+                let foot = (crate::contours::top(&ring) - 1.5 * web).min(c[1] + 0.3 * size);
+                parts.push(area_of(ring));
+                parts.push(rect(-web * 0.6, foot, web * 0.6, high + 0.5 * o.rim));
             }
         }
         if i == 0 {
@@ -257,7 +325,7 @@ mod tests {
     fn every_arch_holds_and_goes_together() {
         for (i, scene) in SCENES.into_iter().enumerate() {
             let (t, tool) = [(4.0, 0.0), (3.0, 0.0), (6.0, 3.0), (5.0, 2.0)][i % 4];
-            let o = Opts { scene: scene.into(), shape: SHAPES[i % 4].into(), hang: HANGS[i % 7].into(), layers: 1 + i % 3, t, tool, led: if i % 2 == 0 { 5.0 } else { 0.0 }, seed: 1.0 + i as f64, ..preset() };
+            let o = Opts { scene: scene.into(), shape: SHAPES[i % 4].into(), hang: HANGS[i % HANGS.len()].into(), layers: 1 + i % 3, t, tool, led: if i % 2 == 0 { 5.0 } else { 0.0 }, seed: 1.0 + i as f64, ..preset() };
             let a = arch(&o).unwrap_or_else(|e| panic!("{scene}: {e}"));
             assert_eq!(clash(&a.pieces, t, 0.03), None, "{scene}");
             for p in &a.pieces {
@@ -268,6 +336,62 @@ mod tests {
             assert_eq!(a.candles, 7, "{scene}");
             assert_eq!(a.pieces.len(), 1 + i % 3 + if i % 3 > 0 { 2 } else { 1 }, "{scene}");
         }
+    }
+    /// the motif really hangs on its bar (the heart once fell off, only the bar was left)
+    #[test]
+    fn every_motif_hangs() {
+        let of = |hang: &str| arch(&Opts { hang: hang.into(), scene: "none".into(), layers: 1, candles: 0, ..preset() }).map(|a| a.pieces[0].area.clone());
+        let bare = crate::flatkit::material(&of("none").unwrap());
+        let mut bad = vec![];
+        for hang in HANGS.into_iter().skip(1) {
+            let a = match of(hang) { Ok(a) => a, Err(e) => { bad.push(format!("{hang}: {e}")); continue } };
+            let (more, th) = (crate::flatkit::material(&a) - bare, thinnest(&a).map_or(99.0, |t| t.0));
+            // ein Steg allein sind etwa 60 mm²
+            if more < 250.0 || th <= 1.6 {
+                bad.push(format!("{hang}: {more:.0} {th:.2}"));
+            }
+        }
+        assert!(bad.is_empty(), "{bad:#?}");
+    }
+    /// a shape that is the same on both sides carries the same number of candles on both sides
+    #[test]
+    fn candles_stand_evenly() {
+        let mut bad = vec![];
+        for shape in SHAPES.into_iter().filter(|s| is_figure(s) && !["apple", "fish", "whale", "cloud", "pumpkin", "acorn", "pear", "strawberry"].contains(s)) {
+            for (w, h) in [(320.0, 170.0), (260.0, 240.0)] {
+                let o = Opts { shape: shape.into(), w, h, ..preset() };
+                let ring = outline(&o);
+                for n in 1..=9 {
+                    let q = free_spots(&ring, n, 2.3 * (0.26 * o.candle).max(5.0), o.candle);
+                    let side = |s: f64| q.iter().filter(|p| p[0] * s > 2.0).count();
+                    if n % 2 == 1 && q.is_empty() || side(1.0) != side(-1.0) {
+                        bad.push(format!("{shape} {w} {n}: {q:?}"));
+                    }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{bad:#?}");
+    }
+    /// jede Form mit einer anderen Landschaft: hält, hat Kerzen und lässt sich aufstellen
+    #[test]
+    fn every_shape_holds() {
+        let one = |i: usize, shape: &str| -> Result<(), String> {
+            let (t, tool) = [(4.0, 0.0), (3.0, 0.0), (6.0, 3.0), (5.0, 2.0)][i % 4];
+            let o = Opts { shape: shape.into(), scene: SCENES[(i * 5) % 18].into(), hang: HANGS[i % HANGS.len()].into(), layers: 1 + i % 2, t, tool, led: if i % 2 == 0 { 5.0 } else { 0.0 }, ..preset() };
+            let a = arch(&o)?;
+            if let Some(c) = clash(&a.pieces, t, 0.03) {
+                return Err(format!("{c:?}"));
+            }
+            for p in &a.pieces {
+                let th = thinnest(&p.area).unwrap_or((99.0, [0.0; 2]));
+                if p.area.len() != 1 || th.0 <= 1.6 {
+                    return Err(format!("{}: {th:?}", p.name));
+                }
+            }
+            if a.candles < 5 { Err(format!("{} candles", a.candles)) } else { Ok(()) }
+        };
+        let bad: Vec<String> = SHAPES.into_iter().enumerate().filter_map(|(i, s)| one(i, s).err().map(|e| format!("{s}: {e}"))).collect();
+        assert!(bad.is_empty(), "{bad:#?}");
     }
     /// von Hand: zwei Bögen, 4 dick, 30 Luft: 38 tief, dazu je 10 Rand; hoch: 4 Boden + Bogen + Kerze + Flamme
     #[test]
@@ -289,7 +413,12 @@ mod tests {
     fn draw() {
         let mut l: Vec<_> = arch(&preset()).unwrap().pieces;
         for (i, s) in SCENES.into_iter().enumerate() {
-            l.extend(arch(&Opts { scene: s.into(), shape: SHAPES[i % 4].into(), hang: HANGS[(i + 1) % 7].into(), layers: 1, led: if i % 2 == 0 { 5.0 } else { 0.0 }, w: 240.0, h: 150.0, candles: 5, ..preset() }).unwrap().pieces.into_iter().take(1));
+            l.extend(arch(&Opts { scene: s.into(), shape: SHAPES[i % 4].into(), hang: HANGS[(i + 1) % HANGS.len()].into(), layers: 1, led: if i % 2 == 0 { 5.0 } else { 0.0 }, w: 240.0, h: 150.0, candles: 5, ..preset() }).unwrap().pieces.into_iter().take(1));
+        }
+        for (i, s) in SHAPES.into_iter().enumerate() {
+            for (w, h) in [(320.0, 170.0), (260.0, 240.0)] {
+                l.extend(arch(&Opts { shape: s.into(), scene: SCENES[(i * 5) % 18].into(), hang: HANGS[i % HANGS.len()].into(), layers: 1, w, h, ..preset() }).unwrap().pieces.into_iter().take(1));
+            }
         }
         sheet("look.svg", &l.into_iter().map(|p| (p.area, p.marks)).collect::<Vec<_>>());
     }

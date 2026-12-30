@@ -13524,7 +13524,7 @@
   "wsp.form.tree": "Jedle",
   "wsp.form.pumpkin": "Dýně",
   "mny.title": "Pokladnička",
-  "mny.desc": "Pokladnička jako skládací krabička, i s až šesti přihrádkami, nebo jako figurka z vrstev: prasátko, domek, srdce, kulatá nebo obraz s rámem. Průhledné okénko vpředu ukazuje, kolik už je uvnitř.",
+  "mny.desc": "Pokladnička jako skládací krabička, i s až šesti přihrádkami, nebo jako figurka z vrstev: prasátko, domek, srdce, zvířata, ovoce a mnoho dalších, také obraz s rámem. Průhledné okénko vpředu ukazuje, kolik už je uvnitř.",
   "mny.body": "Tvar",
   "mny.body.box": "Krabička",
   "mny.body.pig": "Prasátko",
@@ -15615,5 +15615,6 @@
   "say.sport": "Sport",
   "say.sport.1": "První místo",
   "say.sport.2": "Dobrá práce",
-  "say.sport.3": "Nejlepší tým"
+  "say.sport.3": "Nejlepší tým",
+  "gen.figHint": "Figurka se natáhne nejvýše o čtvrtinu. Pokud ani pak neodpovídá šířce a výšce, bude menší, než je nastaveno."
 }

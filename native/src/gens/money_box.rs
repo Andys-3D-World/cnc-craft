@@ -12,7 +12,7 @@ use eframe::egui;
 use serde_json::{json, Value};
 
 /// `split` = Kiste mit Fächern (moneysplit.rs), alles andere aus moneybox.rs
-const BODIES: [&str; 7] = ["box", "split", "pig", "house", "heart", "round", "frame"];
+const BODIES: [&str; crate::contours::ALL.len() + 4] = crate::contours::join(&["box", "split", "pig", "house", "heart", "round", "frame"], &["pig", "house", "heart"]);
 
 pub struct MoneyBox {
     pub o: Opts,
@@ -274,11 +274,18 @@ mod tests {
     #[test]
     fn every_money_box_can_be_cut() {
         let tx = Texts::new("de");
+        // dieselbe Liste wie in der Rechnung, nur die Kiste mit Fächern kommt dazu
+        assert_eq!(BODIES.into_iter().filter(|b| *b != "split").collect::<Vec<_>>(), crate::moneybox::BODIES);
+        let list: Vec<(usize, &str)> = BODIES.into_iter().filter(|b| *b != "split").enumerate().collect();
         std::thread::scope(|s| {
-            for (i, body) in BODIES.iter().filter(|b| **b != "split").enumerate() {
+            for part in list.chunks(6) {
                 let tx = &tx;
-                s.spawn(move || {
+                s.spawn(move || for &(i, body) in part {
                     for (k, window) in WINDOWS.iter().enumerate() {
+                        // die ersten sechs mit jedem Fenster, die übrigen mit jedem siebten
+                        if i >= 6 && k > 0 && (i + k) % 7 > 0 {
+                            continue;
+                        }
                         let set = format!(r#"{{"body":"{body}","window":"{window}","door":"{}","theme":"{}","text":"{}","pane":4}}"#, DOORS[(i + k) % 3], WREATH[(3 * i + k) % WREATH.len()], ["", "Urlaub", "Für später"][k % 3]);
                         let (mode, tool) = if (i + k) % 2 == 0 { ("laser", None) } else { ("mill", Some(3.0)) };
                         let c = Ctx { tx, bed: [1600.0, 1200.0], mode, tool_d: tool };

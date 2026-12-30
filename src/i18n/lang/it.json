@@ -13524,7 +13524,7 @@
   "wsp.form.tree": "Abete",
   "wsp.form.pumpkin": "Zucca",
   "mny.title": "Salvadanaio",
-  "mny.desc": "Salvadanaio come scatola a incastro, anche con un massimo di sei scomparti, o come figura a strati: porcellino, casa, cuore, rotondo o come quadro con cornice. Davanti un vetrino trasparente mostra quanto c'è già dentro.",
+  "mny.desc": "Salvadanaio come scatola a incastro, anche con un massimo di sei scomparti, o come figura a strati: porcellino, casa, cuore, animali, frutta e molte altre, anche come quadro con cornice. Davanti un vetrino trasparente mostra quanto c'è già dentro.",
   "mny.body": "Forma",
   "mny.body.box": "Scatola",
   "mny.body.pig": "Porcellino",
@@ -15615,5 +15615,6 @@
   "say.sport": "Sport",
   "say.sport.1": "Primo posto",
   "say.sport.2": "Ben fatto",
-  "say.sport.3": "La squadra migliore"
+  "say.sport.3": "La squadra migliore",
+  "gen.figHint": "Una figura viene allungata al massimo di un quarto. Se anche così non corrisponde a larghezza e altezza, risulta più piccola di quanto impostato."
 }

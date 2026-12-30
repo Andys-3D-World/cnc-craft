@@ -9,8 +9,11 @@ use crate::polyclip::Multi;
 use crate::polyoffset::{offset_polygon, polygon_area};
 use crate::seasonshapes::{ellipse, stroke};
 
+/// eigene Formen (`pig` = Sparschwein von der Seite) und dahinter alle übrigen Figuren aus contours.rs
+const OWN: [&str; 6] = ["box", "pig", "house", "heart", "round", "frame"];
+/// ohne die Kiste mit Fächern (moneysplit.rs): Das Fenster hat seine eigene Liste
 #[cfg(test)]
-const BODIES: [&str; 6] = ["box", "pig", "house", "heart", "round", "frame"];
+pub const BODIES: [&str; ALL.len() + 3] = join(&OWN, &["pig", "house", "heart"]);
 pub const WINDOWS: [&str; ALL.len() + 1] = join(&["shape", "round", "none"], &["flower", "bunny"]);
 /// Öffnung hinten: Stopfen aus Gummi, Deckel mit zwei Schrauben, keine
 pub const DOORS: [&str; 3] = ["plug", "cover", "none"];
@@ -55,10 +58,17 @@ pub struct Bank {
     pub room: f64,
     /// Größe des Fensters, 0 = keins
     pub window: f64,
+    /// Mitte des Schlitzes (Kiste: ab der linken Ecke): beim Wal über dem Bauch
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub slot_x: f64,
 }
 
 fn largest(ring: &[XY], d: f64) -> Option<Vec<XY>> {
     offset_polygon(ring, d, 0.01).into_iter().filter(|r| r.len() > 2).max_by(|a, b| polygon_area(a).abs().total_cmp(&polygon_area(b).abs())).map(tidy)
+}
+/// … bei den Figuren aus contours.rs ohne Schlitze unter `e` × 2 (Hasenohren): erst weiter nach innen, dann zurück
+fn roomy(o: &Opts, ring: &[XY], d: f64, e: f64) -> Option<Vec<XY>> {
+    if OWN.contains(&o.body.as_str()) || o.body == "split" { largest(ring, -d) } else { largest(&largest(ring, -d - e)?, e) }
 }
 /// Sparschwein von der Seite, etwa 1 breit: Umriss (Körper, Kopf, Beine, Schwanz), Bauch, Auge und Nasenlöcher
 fn pig() -> Result<(Vec<XY>, Vec<XY>, Vec<Multi>), String> {
@@ -112,8 +122,13 @@ fn figure(o: &Opts, y0: f64, w: f64, h: f64) -> Result<(Vec<XY>, Vec<XY>, Vec<Mu
             let r = soften(&r, 4.0, 0.0);
             (r.clone(), r, vec![])
         }
-        _ => {
+        "frame" => {
             let r = round_rect(-w / 2.0, y0, w / 2.0, y0 + h, (0.06 * w).max(4.0));
+            (r.clone(), r, vec![])
+        }
+        id => {
+            let r = crate::contours::contour(id, 200.0).ok_or("shape")?;
+            let r = fit(&r, bounds(&r));
             (r.clone(), r, vec![])
         }
     })
@@ -139,7 +154,7 @@ pub(crate) fn window(o: &Opts, ring: &[XY], inset: f64) -> Option<Vec<XY>> {
     let soft = |r: Vec<XY>| tidy(soften(&r, o.tool / 2.0, 0.6));
     match o.window.as_str() {
         "none" => None,
-        "shape" => largest(ring, -inset).map(soft),
+        "shape" => roomy(o, ring, inset, 3.0).map(soft),
         "round" => {
             let (c, r) = widest(ring);
             Some(circle(c, r - inset))
@@ -166,7 +181,7 @@ pub fn bank(o: &Opts) -> Result<Bank, String> {
 fn boxed(o: &Opts) -> Result<Bank, String> {
     let (w, d, h, t) = (o.w, o.d, o.h, o.t);
     let list = closed_box(w, d, h, t, o.finger, o.play, o.tool)?;
-    let mut out = Bank { size: [w, d, h], slot: o.slot[1], room: h - 2.0 * t, ..Default::default() };
+    let mut out = Bank { size: [w, d, h], slot: o.slot[1], room: h - 2.0 * t, slot_x: w / 2.0, ..Default::default() };
     let with = o.window != "none";
     let mut pane = None;
     for (i, (area, _, at)) in list.into_iter().enumerate() {
@@ -232,7 +247,9 @@ fn layered(o: &Opts) -> Result<Bank, String> {
     let base = area_of(round_rect(-pw / 2.0, 0.0, pw / 2.0, o.foot, 4.0f64.min(o.foot / 3.0)));
     // gerade Seiten gehen ohne Kerbe in den Sockel über
     let outer = union(area_of(ring), &if flat { vec![base, rect(-fw / 2.0, o.foot / 2.0, fw / 2.0, o.foot + 9.0)] } else { vec![base] })?;
-    let hollow = largest(&inner, -o.rim).ok_or("small")?;
+    // zwischen Figur und Sockel bleiben sonst winzige Löcher (Zacken der Sonne, Saum vom Gespenst)
+    let outer: Multi = if OWN.contains(&o.body.as_str()) { outer } else { outer.into_iter().map(|p| p.into_iter().take(1).collect()).collect() };
+    let hollow = roomy(o, &inner, o.rim, 4.0).ok_or("small")?;
     let (c, r) = widest(&hollow);
     if r < 0.55 * o.slot[0] {
         return Err("small".into());
@@ -243,9 +260,11 @@ fn layered(o: &Opts) -> Result<Bank, String> {
     let k = ((o.deep / t).round() as usize).max(open);
     let closed = k - open;
     let plain = cut(outer.clone(), &[area_of(hollow.clone())])?;
-    let gapped = cut(plain.clone(), &[rect(-o.slot[0] / 2.0, c[1], o.slot[0] / 2.0, whole[3] + 1.0)])?;
+    // bei einer Figur, die links und rechts nicht gleich ist, sitzt der Schlitz über der weitesten Stelle
+    let sx = if OWN.contains(&o.body.as_str()) || c[0].abs() < 0.03 * w { 0.0 } else { c[0] };
+    let gapped = cut(plain.clone(), &[rect(sx - o.slot[0] / 2.0, c[1], sx + o.slot[0] / 2.0, whole[3] + 1.0)])?;
     let (mut front, mut back) = (outer.clone(), outer.clone());
-    let mut out = Bank { slot: open as f64 * t, layers: k, ..Default::default() };
+    let mut out = Bank { slot: open as f64 * t, layers: k, slot_x: sx, ..Default::default() };
     let hb = bounds(&hollow);
     out.room = hb[3] - hb[1];
     if let Some(win) = window(o, &hollow, 3.0) {
@@ -306,24 +325,40 @@ mod tests {
 
     #[test]
     fn every_bank_goes_together() {
-        for body in BODIES {
-            for window in WINDOWS {
-                for (door, t, tool) in [("plug", 4.0, 0.0), ("cover", 3.0, 0.0), ("none", 6.0, 3.0)] {
-                    let o = Opts { window: window.into(), door: door.into(), t, pane: t, tool, ..defaults(body) };
-                    let s = bank(&o).unwrap_or_else(|e| panic!("{body} {window} {door}: {e}"));
-                    let name = format!("{body} {window} {door}");
-                    assert_eq!(clash(&s.pieces, t, 0.03), None, "{name}");
-                    for p in &s.pieces {
-                        assert_eq!(p.area.len(), 1, "{name} {}", p.name);
-                        let th = thinnest(&p.area).unwrap_or((9.0, [0.0; 2]));
-                        assert!(th.0 > 2.9, "{name} {}: {th:?}", p.name);
+        let one = |body: &str, window: &str, (door, t, tool): (&str, f64, f64)| -> Result<(), String> {
+            let o = Opts { window: window.into(), door: door.into(), t, pane: t, tool, ..defaults(body) };
+            let s = bank(&o)?;
+            if let Some(c) = clash(&s.pieces, t, 0.03) {
+                return Err(format!("{c:?}"));
+            }
+            for p in &s.pieces {
+                let th = thinnest(&p.area).unwrap_or((9.0, [0.0; 2]));
+                if p.area.len() != 1 || th.0 <= 2.9 {
+                    return Err(format!("{}: {} pieces, {th:?}", p.name, p.area.len()));
+                }
+            }
+            let q = s.text.1;
+            if (s.window > 0.0) != (window != "none") || q[2] - q[0] <= 60.0 || q[3] - q[1] <= 9.0 {
+                return Err(format!("window {} text {q:?}", s.window));
+            }
+            Ok(())
+        };
+        let sets = [("plug", 4.0, 0.0), ("cover", 3.0, 0.0), ("none", 6.0, 3.0)];
+        let mut bad = vec![];
+        for (i, body) in BODIES.into_iter().enumerate() {
+            for (k, window) in WINDOWS.into_iter().enumerate() {
+                // die eigenen Formen mit allem, die übrigen mit jedem siebten Fenster und allen Türen
+                if !OWN.contains(&body) && k > 0 && (i + k) % 7 > 0 {
+                    continue;
+                }
+                for (j, set) in sets.into_iter().enumerate() {
+                    if OWN.contains(&body) || k == 0 || (i + k) / 7 % 3 == j {
+                        bad.extend(one(body, window, set).err().map(|e| format!("{body} {window} {}: {e}", set.0)));
                     }
-                    assert_eq!(s.window > 0.0, window != "none", "{name}");
-                    let q = s.text.1;
-                    assert!(q[2] - q[0] > 60.0 && q[3] - q[1] > 9.0, "{name}: {q:?}");
                 }
             }
         }
+        assert!(bad.is_empty(), "{bad:#?}");
     }
     /// von Hand: 24 mm Raum sind sechs Schichten zu 4 mm, eine davon hat den Schlitz; aus 3 mm sind es acht, zwei davon mit Schlitz.
     /// Tiefe: vorn 4, Scheibe 2, sechs mal 4, hinten 4 = 34
@@ -346,7 +381,7 @@ mod tests {
         for body in BODIES {
             let o = defaults(body);
             let s = bank(&o).unwrap();
-            let (y, x) = if body == "box" { (o.d / 2.0, o.w / 2.0) } else { (s.pieces.iter().find(|p| p.name == "moneySlot").unwrap().at[0].o[1] - 2.0, 0.0) };
+            let (y, x) = (if body == "box" { o.d / 2.0 } else { s.pieces.iter().find(|p| p.name == "moneySlot").unwrap().at[0].o[1] - 2.0 }, s.slot_x);
             for z in 0..60 {
                 let p = [x, y, s.size[2] + 1.0 - z as f64];
                 for q in &s.pieces {
@@ -359,6 +394,12 @@ mod tests {
                 }
             }
         }
+    }
+    #[test]
+    #[ignore = "zeichnet alle Teile zum Anschauen"]
+    fn draw() {
+        let l = BODIES.into_iter().skip(1).flat_map(|b| bank(&Opts { window: "shape".into(), rim: 10.0, w: 170.0, h: 150.0, ..defaults(b) }).map(|s| s.pieces).unwrap_or_default()).filter(|p| ["moneyFront", "moneySlot", "moneyBack"].contains(&p.name));
+        crate::flatkit::sheet("look.svg", &l.map(|p| (p.area, p.marks)).collect::<Vec<_>>());
     }
     #[test]
     fn the_pig_looks_like_one() {

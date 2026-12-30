@@ -13524,7 +13524,7 @@
   "wsp.form.tree": "Pinheiro",
   "wsp.form.pumpkin": "Abóbora",
   "mny.title": "Cofrinho",
-  "mny.desc": "Cofrinho como caixa de encaixe, também com até seis compartimentos, ou como figura de camadas: porco, casa, coração, redondo ou um quadro com moldura. Um visor transparente na frente mostra quanto já tem dentro.",
+  "mny.desc": "Cofrinho como caixa de encaixe, também com até seis compartimentos, ou como figura de camadas: porco, casa, coração, animais, frutas e muito mais, também como quadro com moldura. Um visor transparente na frente mostra quanto já tem dentro.",
   "mny.body": "Forma",
   "mny.body.box": "Caixa",
   "mny.body.pig": "Porco",
@@ -15615,5 +15615,6 @@
   "say.sport": "Esporte",
   "say.sport.1": "Primeiro lugar",
   "say.sport.2": "Muito bem",
-  "say.sport.3": "Melhor equipe"
+  "say.sport.3": "Melhor equipe",
+  "gen.figHint": "Uma figura é esticada no máximo em um quarto. Se ainda assim não combinar com a largura e a altura, fica menor do que o definido."
 }

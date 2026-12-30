@@ -13524,7 +13524,7 @@
   "wsp.form.tree": "Sapin",
   "wsp.form.pumpkin": "Citrouille",
   "mny.title": "Tirelire",
-  "mny.desc": "Tirelire en caisse à emboîter, aussi avec jusqu'à six compartiments, ou en figurine faite de couches : cochon, maison, cœur, ronde ou image avec cadre. Devant, une vitre transparente montre ce qu'il y a déjà dedans.",
+  "mny.desc": "Tirelire en caisse à emboîter, aussi avec jusqu'à six compartiments, ou en figurine faite de couches : cochon, maison, cœur, animaux, fruits et bien d'autres, ou encore image avec cadre. Devant, une vitre transparente montre ce qu'il y a déjà dedans.",
   "mny.body": "Forme",
   "mny.body.box": "Caisse",
   "mny.body.pig": "Cochon",
@@ -15615,5 +15615,6 @@
   "say.sport": "Sport",
   "say.sport.1": "Première place",
   "say.sport.2": "Bravo",
-  "say.sport.3": "Meilleure équipe"
+  "say.sport.3": "Meilleure équipe",
+  "gen.figHint": "Une figure est étirée d'un quart au maximum. Si elle ne correspond toujours pas à la largeur et à la hauteur, elle devient plus petite que réglé."
 }
