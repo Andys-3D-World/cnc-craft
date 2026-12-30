@@ -2,6 +2,8 @@
 
 ## Next version (unreleased)
 
+## 0.7.2 Beta
+
 **New**
 - **Three more languages: Brazilian Portuguese, Czech and Turkish.** The whole program and the manual are now available in 11 languages. The texts were translated with AI and read a second time, but no native speaker has checked them yet. If something sounds wrong, please tell us with the [translation form](https://github.com/Andys-3D-World/cnc-craft/issues/new?template=translation.yml).
 - **The same shapes and motifs in all generators.** Until now it depended on the generator how much there was to choose from. Now they all draw from one collection, wherever a shape really holds and can be cut: 40 outlines instead of 17 (crown, bell, fox, owl, penguin, butterfly, pumpkin, pear …), 49 motif patterns instead of 16 (pets, farm, dinosaurs, space, kitchen, vehicles, music, sport, workshop …) and 9 top edges instead of 3 (pointed arch, battlements, steps …). The trellis, the candle arch, the sign of the mobile and the money box have them too, up to a money box in the shape of a whale. You choose them from pictures instead of a list of words. All are our own drawings. None of the new shapes has been cut on a real machine yet.
@@ -20,6 +22,9 @@
 - **Candle arch: the heart was missing.** With the heart as the motif at the top, only its thin bar was cut and the heart itself fell away.
 - **Manual:** the page about the settings still spoke of seven languages.
 - **Word tiles: letters such as É, Ł or Ž were left out of the words.** Every letter now gets its tile.
+
+**Security**
+- **Linux: two components of the D-Bus connection updated.** The desktop uses it to talk to screen readers. Damaged or hostile messages from another program on the same computer could have cut the connection or used up memory (RUSTSEC-2026-0740 and RUSTSEC-2026-0741, zbus 5.19.2 and zvariant 5.15.2). macOS and Windows do not use these components.
 
 ## 0.7.1 Beta
 

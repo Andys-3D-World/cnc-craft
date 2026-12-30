@@ -733,7 +733,7 @@ Used by:
   - zbus-lockstep 0.5.2 (MIT) – LICENSE-MIT
   - zbus-lockstep-macros 0.5.2 (MIT) – LICENSE-MIT
   - zmij 1.0.23 (MIT) – LICENSE-MIT
-  - zvariant_utils 4.2.0 (MIT) – LICENSE
+  - zvariant_utils 4.2.1 (MIT) – LICENSE
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -16495,11 +16495,11 @@ ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation a
 
 ##############################################################################
 Used by:
-  - zbus 5.19.1 (MIT) – LICENSE
-  - zbus_macros 5.19.1 (MIT) – LICENSE
+  - zbus 5.19.2 (MIT) – LICENSE
+  - zbus_macros 5.19.2 (MIT) – LICENSE
   - zbus_names 4.3.5 (MIT) – LICENSE
   - zbus_xml 5.2.1 (MIT) – LICENSE
-  - zvariant 5.15.1 (MIT) – LICENSE
+  - zvariant 5.15.2 (MIT) – LICENSE
   - zvariant_derive 5.15.1 (MIT) – LICENSE
 
 Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
