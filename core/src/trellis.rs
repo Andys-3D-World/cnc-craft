@@ -269,9 +269,7 @@ pub fn trellis(o: &Opts) -> Result<Trellis, String> {
         a = sturdy(&all, web, o.tool.max(3.0), 0.1 * o.cell * o.cell)?;
         low = span(&a)[1];
     }
-    if is_figure(&o.shape) {
-        a = even(a, &ring, o.cell);
-    }
+    a = even(a, &ring, o.cell);
     if cross {
         // die eine Platte bekommt den Schlitz von oben, die andere von unten
         let b = span(&common(a.clone(), rect(-post / 4.0, low - 1.0, post / 4.0, h + 1.0))?);
@@ -336,7 +334,7 @@ mod tests {
             // mehr Luft als Holz: Die Pflanze soll hindurch
             // links wie rechts, wenn es die Figur auch ist: gleich viele kleine Löcher
             let q = outline(&o.shape, o.w, o.h);
-            if is_figure(shape) && kind == "pot" && q.iter().all(|p| gap(&q, [-p[0], p[1]]).abs() < 0.15) {
+            if q.iter().all(|p| gap(&q, [-p[0], p[1]]).abs() < 0.15) {
                 let side = |s: f64| m.pieces[0].area[0][1..].iter().map(|r| bounds(r)).filter(|b| (b[0] + b[2]) * s > 2.0).count();
                 if side(1.0) != side(-1.0) {
                     return Err(format!("{} holes left, {} right", side(-1.0), side(1.0)));
@@ -364,6 +362,9 @@ mod tests {
     #[test]
     fn sizes_by_hand() {
         let m = trellis(&preset("pot")).unwrap();
+        // der Kreis mit Strahlen hatte einen kleinen Schlitz nur rechts der Mitte
+        let holes: Vec<f64> = m.pieces[0].area[0][1..].iter().map(|r| bounds(r)).map(|b| b[0] + b[2]).collect();
+        assert!(holes.iter().all(|x| x.abs() < 1.0 || holes.iter().any(|y| (x + y).abs() < 1.0)), "{holes:?}");
         assert!((m.size[2] - 237.0).abs() < 3.0 && (m.size[0] - 150.0).abs() < 0.1, "{:?}", m.size);
         // Wand: 27 mm Abstand aus 9 mm Platte: drei Ringe je Schraube, vier Schrauben
         let m = trellis(&preset("wall")).unwrap();

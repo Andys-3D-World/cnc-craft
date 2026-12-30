@@ -1175,6 +1175,25 @@ fn curve_editor(ui: &mut egui::Ui, img: &Value, hist: &[f64], drag: &mut Option<
 mod tests {
     use super::*;
 
+    /// a photo goes on the layer for engraving, never on the one that cuts: right after the start and in a new project
+    #[test]
+    fn a_new_image_is_engraved_and_not_cut() {
+        let mut t = crate::slots::tests::app();
+        for round in 0..2 {
+            if round == 1 {
+                t.app.new_project();
+            }
+            let mut frame = eframe::Frame::_new_kittest();
+            let app = &mut t.app;
+            let _ = t.ctx.run_ui(Default::default(), |ui| eframe::App::ui(app, ui, &mut frame));
+            app.insert_engrave_image(&t.ctx, "a.png", &crate::samplewin::png("mug"));
+            let s = app.project.shapes().last().unwrap().clone();
+            let l = layer_for(&app.project, &s).unwrap();
+            assert_eq!((l["mode"].as_str(), l["speed"].as_f64()), (Some("fill"), Some(3000.0)), "{round}: {l}");
+            assert_eq!(app.iw.eng.as_ref().unwrap().layer.as_ref().unwrap()["id"], l["id"]);
+        }
+    }
+
     #[test]
     fn merge_keeps_the_picture_and_the_order() {
         let mut old = json!({ "src": "data:x", "pw": 1, "mask": [], "interval": 0.1 });

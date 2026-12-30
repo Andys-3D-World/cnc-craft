@@ -61,6 +61,8 @@ impl App {
     pub(crate) fn look_scene(&mut self, ctx: &egui::Context) {
         let Some(p) = std::env::var_os("CNC_NATIVE_SCENE") else { return };
         let steps = std::fs::read_to_string(&p).map_err(|e| e.to_string()).and_then(|t| serde_json::from_str::<Vec<Value>>(&t).map_err(|e| e.to_string()));
+        // wie im Programm vor dem ersten Bild: Die Ebenen stehen schon im Projekt, ein Foto kommt auf „Gravieren“
+        self.lib_sync();
         match steps {
             Ok(l) => {
                 for s in l {

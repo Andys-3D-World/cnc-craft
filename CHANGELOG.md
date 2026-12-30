@@ -2,6 +2,9 @@
 
 ## Next version (unreleased)
 
+**Fixed**
+- **Trellis: one small slit too many.** The round trellis had a small slit only to the right of the middle. All symmetric shapes now have the same holes on the left and on the right.
+
 ## 0.7.2 Beta
 
 **New**
