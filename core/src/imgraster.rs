@@ -635,6 +635,11 @@ fn effect(g: &[f32], w: usize, h: usize, s: &Raster, mut out: Vec<f32>) -> Vec<f
 
 /// Der ganze Ablauf: umrechnen → verbessern → rastern. `base` = Graustufen des Quellbilds (sw × sh)
 pub fn run(base: &[f32], job: &Job) -> Result<Vec<f32>, String> {
+    Ok(rasterize(&tones(base, job)?, job.gw, job.gh, &job.raster))
+}
+
+/// Der Ablauf bis vor das Rastern: verbesserte Graustufen im Raster gw × gh (für schräge Zeilen, imgscan.rs)
+pub fn tones(base: &[f32], job: &Job) -> Result<Vec<f32>, String> {
     let cells = job.gw.checked_mul(job.gh).ok_or("size")?;
     if job.sw == 0 || job.sh == 0 || job.gw == 0 || job.gh == 0 || base.len() != job.sw * job.sh || cells > 200_000_000 {
         return Err("image size does not fit the data".into());
@@ -647,8 +652,7 @@ pub fn run(base: &[f32], job: &Job) -> Result<Vec<f32>, String> {
         }
         None => base,
     };
-    let g = apply_adjust(&resample(base, job.sw, job.sh, job.gw, job.gh), job.gw, job.gh, &job.adjust);
-    Ok(rasterize(&g, job.gw, job.gh, &job.raster))
+    Ok(apply_adjust(&resample(base, job.sw, job.sh, job.gw, job.gh), job.gw, job.gh, &job.adjust))
 }
 
 /// Hintergrund entfernen: Farbe des Randes (Median aller Randpunkte) gilt als Hintergrund; von allen Rändern aus werden

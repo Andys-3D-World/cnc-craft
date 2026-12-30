@@ -327,6 +327,12 @@ pub fn create_shape(name: &str, loaded: &Loaded, width_mm: f64, x0: f64, y0: f64
     Ok((shape, source))
 }
 
+/// Neu eingefügtes Bild: Linienabstand, Winkel und „über Kreuz“ kommen von seiner Laser-Ebene (abschaltbar im Fenster
+/// „Bildgravur“). Bilder aus älteren Projekten haben den Schlüssel nicht und behalten ihren eigenen Linienabstand
+pub fn follow_layer(shape: &mut Value) {
+    shape["img"][crate::imgscan::KEY] = true.into();
+}
+
 // ---------------------------------------------------------------------
 // Größe, Raster, Rechnung
 // ---------------------------------------------------------------------
@@ -339,7 +345,33 @@ pub fn size_mm(shape: &Value) -> Option<(f64, f64)> {
 
 /// Raster-Größe (Punkte) und Linienabstand für Form + Einstellungen; zu groß → gröber (gridSize)
 pub fn grid(shape: &Value, img: &Value) -> Option<(usize, usize, f64)> {
-    let interval = img.get("interval").and_then(Value::as_f64).unwrap_or(f64::NAN);
+    grid_at(shape, own_interval(img))
+}
+
+fn own_interval(img: &Value) -> f64 {
+    img.get("interval").and_then(Value::as_f64).unwrap_or(f64::NAN)
+}
+
+/// Linienabstand, mit dem dieses Bild gerechnet wird: sein eigener oder der seiner Ebene (imgscan.rs)
+pub fn interval_of(shape: &Value, img: &Value, layer: Option<&Value>) -> f64 {
+    let fill = crate::imgscan::fill_of(img, layer);
+    fill.zip(imgextra::corners(shape)).map_or_else(|| own_interval(img), |(f, q)| crate::imgscan::step_for(&q, &f))
+}
+
+/// Ebene einer Bild-Form mit ihren eigenen Werten, wie im Auftrag (gcode.rs laser_lib): ihre, sonst die gewählte, sonst
+/// „L1“, sonst die erste der Liste
+pub fn layer_of(layers: &[Value], active: Option<&str>, shape: &Value) -> Option<Value> {
+    let find = |id: &str| layers.iter().find(|l| l.get("id").and_then(Value::as_str) == Some(id));
+    crate::laserjob::layer_of(shape, layers, active.and_then(find).or_else(|| find("L1"))).ok().flatten()
+}
+
+/// Kennung der gewählten Laser-Ebene
+pub fn active_layer() -> Option<String> {
+    crate::settings::Settings::load().get("cnc_craft_active_laser_layer")
+}
+
+/// `grid` mit einem bestimmten Linienabstand
+pub fn grid_at(shape: &Value, interval: f64) -> Option<(usize, usize, f64)> {
     let r = geo(json!({ "op": "grid", "points": shape.get("points")?, "interval": interval }))?;
     let (gw, gh, step) = (r["gw"].as_f64()?, r["gh"].as_f64()?, r["step"].as_f64()?);
     (gw.is_finite() && gh.is_finite() && gw >= 1.0 && gh >= 1.0).then_some((gw as usize, gh as usize, step))

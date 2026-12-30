@@ -88,6 +88,8 @@ fn image(name: &str, l: &picture::Loaded, quad: &[[f64; 2]; 4], c: &Cut, adj: [f
     i["adjust"] = Value::Object(a);
     i["interval"] = jn(c.interval.clamp(0.03, 1.0));
     i["minPower"] = jn(c.min_power);
+    // Linienabstand, Winkel und „Cross-Hatch“ der LightBurn-Ebene gelten dort auch für Bilder
+    picture::follow_layer(&mut s);
     Some(s)
 }
 

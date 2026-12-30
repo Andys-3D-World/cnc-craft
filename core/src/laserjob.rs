@@ -90,7 +90,7 @@ fn scan_offset_at(points: Option<&Value>, speed: f64) -> f64 {
 
 /// Ebene einer Form (layerForShape + effectiveLayer in laserLayers.ts): eigene Ebene, sonst die gewählte, sonst die
 /// erste – mit den eigenen Werten der Form (laserOverride)
-fn layer_of(s: &Value, layers: &[Value], fallback: Option<&Value>) -> Result<Option<Value>, String> {
+pub fn layer_of(s: &Value, layers: &[Value], fallback: Option<&Value>) -> Result<Option<Value>, String> {
     let own = get(s, "laserLayerId")
         .and_then(|v| v.as_str())
         .filter(|id| !id.is_empty())

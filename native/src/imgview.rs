@@ -246,7 +246,9 @@ impl ImgCache {
     }
 
     /// Bilder der gezeigten Formen für dieses Bild; startet Rechnungen, wo nötig
-    pub fn frame(&mut self, ctx: &egui::Context, shapes: &[Value]) -> Vec<Draw> {
+    /// `layers` = Laser-Ebenen des Projekts: Ein Bild kann ihren Linienabstand nehmen. Gezeigt wird immer das gerade Raster,
+    /// Winkel und „über Kreuz“ sieht man in der Simulation
+    pub fn frame(&mut self, ctx: &egui::Context, shapes: &[Value], layers: &[Value], active: Option<&str>) -> Vec<Draw> {
         self.receive(ctx);
         let now = self.t0.elapsed().as_secs_f64();
         let max_side = ctx.input(|i| i.max_texture_side).clamp(256, 8192);
@@ -271,7 +273,9 @@ impl ImgCache {
                 out.push(Draw { corners, levels: old(self) });
                 continue;
             };
-            let Some((gw, gh, _)) = picture::grid(s, img) else { continue };
+            let layer = if crate::imgscan::wants(img) { picture::layer_of(layers, active, s) } else { None };
+            let interval = picture::interval_of(s, img, layer.as_ref());
+            let Some((gw, gh, _)) = picture::grid_at(s, interval) else { continue };
             let key = result_key(img, gw, gh, src_key(src));
             let have = self.shown.get(id).map(|sh| (sh.key == key, (sh.gw, sh.gh)));
             let mut start = !matches!(have, Some((true, _)));
@@ -294,7 +298,10 @@ impl ImgCache {
             if start && !self.running.contains_key(id) {
                 self.size_change.remove(id);
                 self.running.insert(id.to_string(), key.clone());
-                let (tx, ctx2, shape, id2) = (self.tx.clone(), ctx.clone(), s.clone(), id.to_string());
+                let (tx, ctx2, mut shape, id2) = (self.tx.clone(), ctx.clone(), s.clone(), id.to_string());
+                if layer.is_some() {
+                    shape["img"]["interval"] = picture::jn(interval);
+                }
                 std::thread::spawn(move || {
                     let msg = match picture::burn_with(&source, &shape) {
                         Ok(b) => {
@@ -365,7 +372,7 @@ mod tests {
         let mut c = ImgCache::default();
         let wait = |c: &mut ImgCache, s: &Value, want: usize| {
             for _ in 0..2000 {
-                let d = c.frame(&ctx, std::slice::from_ref(s));
+                let d = c.frame(&ctx, std::slice::from_ref(s), &[], None);
                 assert_eq!(d.len(), 1);
                 if d[0].levels.first().is_some_and(|l| l.1 == want) {
                     return d;
@@ -380,10 +387,10 @@ mod tests {
         assert_eq!(c.shown_burn(s["id"].as_str().unwrap()).map(|b| (b.gw, b.gh)), Some((300, 150)));
         // breiter gezogen: erst steht das alte Bild (gestreckt), dann kommt das neue
         crate::shapes::scale_shape(&mut s, 0.0, 0.0, 2.0, 1.0);
-        assert_eq!(c.frame(&ctx, std::slice::from_ref(&s))[0].levels[0].1, 300);
+        assert_eq!(c.frame(&ctx, std::slice::from_ref(&s), &[], None)[0].levels[0].1, 300);
         wait(&mut c, &s, 600);
         // Form weg: Texturen frei
-        assert!(c.frame(&ctx, &[]).is_empty());
+        assert!(c.frame(&ctx, &[], &[], None).is_empty());
         assert!(c.shown.is_empty());
     }
 

@@ -110,7 +110,7 @@ pub fn stats(g: &[f32], w: usize, h: usize) -> [f64; 4] {
 // ---------------------------------------------------------------------
 
 /// Ecken einer Bild-Form: unten links, unten rechts, oben rechts, oben links (Welt-Pixel)
-fn corners(a: &Value) -> Option<[[f64; 2]; 4]> {
+pub fn corners(a: &Value) -> Option<[[f64; 2]; 4]> {
     let p = a.get("points")?.as_array()?;
     let mut out = [[0.0; 2]; 4];
     for (k, o) in out.iter_mut().enumerate() {
@@ -121,7 +121,7 @@ fn corners(a: &Value) -> Option<[[f64; 2]; 4]> {
 }
 const MM_TO_PIXEL: f64 = 2.0;
 /// höchstens so viele Raster-Punkte (sonst wird der Linienabstand für die Rechnung gröber)
-const MAX_CELLS: f64 = 12_000_000.0;
+pub const MAX_CELLS: f64 = 12_000_000.0;
 
 /// Größe in mm (Breite = Kante unten, Höhe = Kante links)
 pub fn size_mm(p: &[[f64; 2]; 4]) -> (f64, f64) {

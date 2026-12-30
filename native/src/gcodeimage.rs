@@ -8,7 +8,7 @@
 //!   speichert die App Bilder bis 1 Million Punkte. JPEG (größere Bilder) entschlüsselt jeder Browser etwas anders,
 //!   durchsichtige Punkte mischt die Zeichenfläche mit eigener Rundung auf Weiß – diese liest `near` so nah wie möglich.
 //! - Bildmaske: füllt in der App die Zeichenfläche mit Kantenglättung (burnImage.ts) – hier zählt die Punkt-Mitte.
-use crate::{imgextra, imgraster, jobtext};
+use crate::{imgextra, imgraster, imgscan, jobtext};
 use base64::Engine;
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
@@ -246,13 +246,17 @@ fn raster_job(sw: f64, sh: f64, gw: f64, gh: f64, a: &Value, r: &Value, bg_tol: 
     Some(job)
 }
 
-/// Eine Bild-Form für laser_job: die Form mit den Maßen des Rasters statt des Bildes, und ihre Bildpunkte.
-/// Err = Text wie die Meldung der App (der G-Code fehlt dann)
-pub fn prepare(s: &Value, sources: &Sources) -> Result<Option<(Value, Vec<u8>)>, String> {
+/// Eine Bild-Form für laser_job: die Form mit den Maßen des Rasters statt des Bildes, und ihre Bildpunkte – ein Eintrag je
+/// Durchgang. `layer` = Ebene der Form: Nimmt das Bild ihre Füll-Einstellungen (imgscan.rs), gelten deren Linienabstand und
+/// Winkel, und „über Kreuz“ macht zwei Durchgänge. Err = Text wie die Meldung der App (der G-Code fehlt dann)
+pub fn prepare(s: &Value, layer: Option<&Value>, sources: &Sources) -> Result<Option<Vec<(Value, Vec<u8>)>>, String> {
     let img = &s["img"];
     let Some(src) = img.get("src").and_then(Value::as_str).and_then(|k| sources.get(k)) else { return Ok(None) };
+    let quad = imgextra::corners(s);
+    let fill = imgscan::fill_of(img, layer).zip(quad);
+    let interval = fill.map_or(img.get("interval").cloned().unwrap_or(Value::Null), |(f, q)| json!(imgscan::step_for(&q, &f)));
     // Raster-Größe (img_geo „grid“); keine Antwort = kein Bild (wie ein Bild, das noch lädt)
-    let grid = crate::gcode::js_roundtrip(json!({ "op": "grid", "points": s.get("points"), "interval": img.get("interval") }));
+    let grid = crate::gcode::js_roundtrip(json!({ "op": "grid", "points": s.get("points"), "interval": interval }));
     let Ok(g) = imgextra::geo(&grid) else { return Ok(None) };
     let (gw, gh) = (g["gw"].as_f64().unwrap_or(f64::NAN), g["gh"].as_f64().unwrap_or(f64::NAN));
     let no_adjust = json!({ "black": 0, "white": 1, "gamma": 1, "brightness": 0, "contrast": 0, "sharpen": 0, "denoise": 0, "invert": false });
@@ -260,19 +264,60 @@ pub fn prepare(s: &Value, sources: &Sources) -> Result<Option<(Value, Vec<u8>)>,
     let bg = img.get("bg").filter(|b| crate::gcode::truthy(b.get("on"))).map(|b| b.get("tol").unwrap_or(&Value::Null));
     let job = raster_job(src.w as f64, src.h as f64, gw, gh, adjust, &img["raster"], bg)
         .ok_or("job failed: Error: image engraving: the settings are not usable")?;
+    let fail = "job failed: Error: image engraving: no answer from Rust (WebAssembly)";
     // wie JSON im Fenster: ganze Zahlen ohne „.0“ (imgraster liest die Größen als ganze Zahlen)
-    let burn = imgraster::parts(&crate::gcode::js_roundtrip(json!({ "op": "run", "job": job })), &src.gray)
-        .map_err(|_| "job failed: Error: image engraving: no answer from Rust (WebAssembly)".to_string())?;
-    let mut burn = burn;
-    if let Some(m) = img.get("mask").filter(|m| m.as_array().is_some_and(|l| !l.is_empty())) {
-        mask_burn(&mut burn, gw as usize, gh as usize, &rings_of(m));
+    let job = crate::gcode::js_roundtrip(json!({ "op": "run", "job": job }));
+    let mask = img.get("mask").filter(|m| m.as_array().is_some_and(|l| !l.is_empty())).map(rings_of);
+    let Some((f, q)) = fill else {
+        return plain(s, &job, src, mask.as_deref(), gw, gh).map(|p| Some(vec![p])).map_err(|_| fail.to_string());
+    };
+    let step = interval.as_f64().unwrap_or(f64::NAN);
+    let mut tones: Option<(imgraster::Job, Vec<f32>)> = None;
+    let mut out = vec![];
+    for a in imgscan::angles(&f) {
+        let Some(t) = imgscan::turn(&q, step, a) else {
+            out.push(plain(s, &job, src, mask.as_deref(), gw, gh).map_err(|_| fail.to_string())?);
+            continue;
+        };
+        if tones.is_none() {
+            let j: imgraster::Job = serde_json::from_value(job["job"].clone()).map_err(|_| fail.to_string())?;
+            let g = imgraster::tones(&src.gray, &j).map_err(|_| fail.to_string())?;
+            tones = Some((j, g));
+        }
+        let Some((j, g)) = &tones else { continue };
+        let raster = imgraster::Raster { angle: imgscan::pattern_angle(&q, &t, j.raster.angle), ..j.raster.clone() };
+        let mut burn = imgraster::rasterize(&imgscan::turned(g, j.gw, j.gh, &q, &t), t.gw, t.gh, &raster);
+        // neben dem Bild brennt nichts: dort liegt im gedrehten Raster nur der Rand der Fehlerverteilung
+        let ring = |r: &[(f64, f64)]| r.iter().map(|&(u, v)| imgscan::to_turn(&q, &t, u, v)).collect::<Vec<_>>();
+        mask_burn(&mut burn, t.gw, t.gh, &[ring(&[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)])]);
+        if let Some(m) = &mask {
+            mask_burn(&mut burn, t.gw, t.gh, &m.iter().map(|r| ring(r)).collect::<Vec<_>>());
+        }
+        let mut turned = s.clone();
+        turned["points"] = t.quad.iter().map(|p| json!({ "x": p[0], "y": p[1] })).collect();
+        out.push(sent(&turned, burn, json!(t.gw), json!(t.gh)));
     }
+    Ok(Some(out))
+}
+
+/// Zeilen entlang der unteren Bildkante: rastern und maskieren wie immer
+fn plain(s: &Value, job: &Value, src: &Source, mask: Option<&[Vec<(f64, f64)>]>, gw: f64, gh: f64) -> Result<(Value, Vec<u8>), String> {
+    let mut burn = imgraster::parts(job, &src.gray)?;
+    if let Some(m) = mask {
+        mask_burn(&mut burn, gw as usize, gh as usize, m);
+    }
+    Ok(sent(s, burn, json!(gw), json!(gh)))
+}
+
+/// Form mit den Maßen des Rasters statt des Bildes, und die Punkte als Rohdaten
+fn sent(s: &Value, burn: Vec<f32>, gw: Value, gh: Value) -> (Value, Vec<u8>) {
+    let img = &s["img"];
     let gray = img["raster"].get("method").and_then(Value::as_str) == Some("gray");
     // Graustufen: die Helligkeit je Punkt als 32-Bit-Zahl; sonst ein Byte je Punkt (Laser an = 1)
     let blob: Vec<u8> = if gray { burn.iter().flat_map(|v| v.to_le_bytes()).collect() } else { burn.iter().map(|&v| u8::from(v >= 0.5)).collect() };
     let mut small = Map::new();
-    small.insert("gw".into(), json!(gw));
-    small.insert("gh".into(), json!(gh));
+    small.insert("gw".into(), gw);
+    small.insert("gh".into(), gh);
     small.insert("gray".into(), json!(gray));
     small.insert("len".into(), json!(blob.len()));
     for k in ["overscan", "minPower"] {
@@ -280,9 +325,9 @@ pub fn prepare(s: &Value, sources: &Sources) -> Result<Option<(Value, Vec<u8>)>,
             small.insert(k.into(), v.clone());
         }
     }
-    let mut sent = s.clone();
-    sent["img"] = Value::Object(small);
-    Ok(Some((sent, blob)))
+    let mut lite = s.clone();
+    lite["img"] = Value::Object(small);
+    (lite, blob)
 }
 
 #[cfg(test)]

@@ -827,6 +827,7 @@ pub fn place_all_by<'p>(out: &Out, imgs: &[ImgPlace], bed: XY, lay: Lay, fill: O
             if let Some(f) = fill {
                 s["laserLayerId"] = f.into();
             }
+            crate::picture::follow_layer(&mut s);
             if let Some(ring) = &im.mask {
                 let q: Vec<crate::shapes::Pt> = ring.iter().map(|p| crate::shapes::Pt { x: (p[0] + d[0]) * MM_TO_PX, y: (p[1] + d[1]) * MM_TO_PX }).collect();
                 if let Some(uv) = crate::imgtools::uvs(&s, &q) {

@@ -2595,6 +2595,7 @@ fn laser_fields(ui: &mut egui::Ui, d: &mut Value, tx: &Texts) {
             }
             let kinds = ["lines", "cross", "rings"].iter().map(|k| (k.to_string(), tx.t(&format!("laser.fillKind.{k}")))).collect();
             combo_row(ui, "lib-lfill", &tx.t("laser.fillKind"), &tx.t("laser.fillKindTip"), d, "fillKind", kinds);
+            small_note(ui, &tx.tv("llib.fillImages", &[("opt", tx.t("eng.layerFill"))]), MUTED);
         });
     }
     fieldset(ui, &tx.t("llib.material"), |ui| {

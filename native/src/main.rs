@@ -470,6 +470,8 @@ mod twosidedjob;
 #[path = "../../core/src/imgraster.rs"]
 #[allow(dead_code)]
 mod imgraster;
+#[path = "../../core/src/imgscan.rs"]
+mod imgscan;
 #[path = "../../core/src/imgextra.rs"]
 #[allow(dead_code)]
 mod imgextra;

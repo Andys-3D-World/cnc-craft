@@ -1218,15 +1218,19 @@ impl Job<'_> {
             // Bilder: die gerasterten Punkte bleiben hier (Rohdaten für lasergcode), laser_job bekommt nur ihre Maße
             let mut blobs: std::collections::HashMap<usize, Vec<u8>> = std::collections::HashMap::new();
             let mut sent = Vec::with_capacity(shapes.len());
-            for (i, s) in shapes.iter().enumerate() {
+            for s in shapes {
                 if str_of(s, "type") != Some("image") {
                     sent.push(s.clone());
                     continue;
                 }
-                match gcodeimage::prepare(s, &extra.sources) {
-                    Ok(Some((small, blob))) => {
-                        blobs.insert(i, blob);
-                        sent.push(small);
+                // Ebene des Bildes: ihre Füll-Einstellungen gelten auch für das Bild, wenn es das so will (imgscan.rs)
+                let layer = laserjob::layer_of(s, &layers.items, layers.active.map(|i| &layers.items[i])).ok().flatten();
+                match gcodeimage::prepare(s, layer.as_ref(), &extra.sources) {
+                    Ok(Some(passes)) => {
+                        for (small, blob) in passes {
+                            blobs.insert(sent.len(), blob);
+                            sent.push(small);
+                        }
                     }
                     Ok(None) => return Inner::No("an image is not loaded yet".into()),
                     Err(e) => return Inner::No(e),
@@ -1742,6 +1746,87 @@ mod tests {
         let split = [("cnc_craft_tool_library", tools), ("cnc_craft_post", r#"{"id":"grbl","split":true}"#)];
         // eine Datei je Werkzeug (Zwillinge mill-split-*)
         assert_eq!(run(&both, &split), None);
+    }
+
+    /// Ein Bild nimmt Linienabstand, Winkel und „über Kreuz“ seiner Ebene nur mit dem Haken (Issue #43); ohne ihn bleibt
+    /// der G-Code, wie er war
+    #[test]
+    fn a_picture_follows_the_fill_of_its_layer_only_with_the_tick() {
+        let tx = Texts::new("en");
+        // schwarzes Bild, 20 × 10 mm bei 30/40 mm
+        let black = image::RgbaImage::from_pixel(8, 4, image::Rgba([0, 0, 0, 255]));
+        let mut png = std::io::Cursor::new(vec![]);
+        black.write_to(&mut png, image::ImageFormat::Png).unwrap();
+        use base64::Engine;
+        let src = format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png.into_inner()));
+        let make = |tick: Option<bool>, method: &str, layer: Value| -> String {
+            let mut pic = json!({ "id": "i", "type": "image", "points": [{ "x": 60, "y": 80 }, { "x": 100, "y": 80 }, { "x": 100, "y": 100 }, { "x": 60, "y": 100 }], "closed": true, "laserLayerId": "b", "img": {
+                "src": src, "pw": 8, "ph": 4, "raster": { "method": method, "threshold": 0.5, "cell": 6, "angle": 0 }, "interval": 0.5, "minPower": 0, "overscan": 0,
+                "adjust": { "black": 0, "white": 1, "gamma": 1, "brightness": 0, "contrast": 0, "sharpen": 0, "denoise": 0, "invert": false } } });
+            if let Some(t) = tick {
+                pic["img"][crate::imgscan::KEY] = json!(t);
+            }
+            let mut l = json!({ "id": "b", "name": "Photo", "color": "#3d8bff", "mode": "fill", "power": 40, "speed": 3000, "passes": 1, "interval": 1, "angle": 0, "fillKind": "lines" });
+            for (k, v) in layer.as_object().unwrap() {
+                l[k] = v.clone();
+            }
+            let p = Project::parse(&json!({ "format": "cnc-craft-project", "version": 1, "machineMode": "laser", "shapes": [pic], "laserLayers": [l] }).to_string()).ok().unwrap();
+            let st = Settings::from_map(Default::default());
+            Job { project: &p, settings: &st, tx: &tx, grbl: None }.make().ok().unwrap().gcode.unwrap()
+        };
+        // gebrannte Strecken: von, nach (mm)
+        let burns = |g: &str| -> Vec<[f64; 4]> {
+            let (mut x, mut y, mut out) = (0.0, 0.0, vec![]);
+            for l in g.lines().filter(|l| l.starts_with("G0") || l.starts_with("G1")) {
+                let w = |c: char| l.split_whitespace().find_map(|t| t.strip_prefix(c)?.parse::<f64>().ok());
+                let (nx, ny) = (w('X').unwrap_or(x), w('Y').unwrap_or(y));
+                if l.starts_with("G1") && w('S').is_some_and(|s| s > 0.0) {
+                    out.push([x, y, nx, ny]);
+                }
+                (x, y) = (nx, ny);
+            }
+            out
+        };
+        let len = |b: &[f64; 4]| (b[2] - b[0]).hypot(b[3] - b[1]);
+        let near = |a: f64, b: f64, t: f64| assert!((a - b).abs() <= t, "{a} {b}");
+
+        // ohne Haken: 20 Zeilen mit dem Abstand am Bild, egal was die Ebene sagt
+        let old = make(None, "threshold", json!({}));
+        assert_eq!(burns(&old).len(), 20);
+        for l in [json!({ "angle": 45 }), json!({ "interval": 0.2 }), json!({ "fillKind": "cross" })] {
+            assert_eq!(make(None, "threshold", l.clone()), old);
+            assert_eq!(make(Some(false), "threshold", l), old);
+        }
+        // mit Haken: Abstand der Ebene; „Ringe“ sind bei Bildern Linien, eine Linien-Ebene gibt nichts vor
+        let plain = make(Some(true), "threshold", json!({}));
+        assert_eq!(burns(&plain).len(), 10);
+        assert!(burns(&plain).iter().all(|b| b[1] == b[3] && (len(b) - 20.0).abs() < 1e-9));
+        assert_eq!(make(Some(true), "threshold", json!({ "interval": 0.5 })), old);
+        assert_eq!(make(Some(true), "threshold", json!({ "fillKind": "rings" })), plain);
+        assert_eq!(burns(&make(Some(true), "threshold", json!({ "mode": "line" }))).len(), 20);
+        // 90°: 20 Spalten von unten nach oben
+        let up = burns(&make(Some(true), "threshold", json!({ "angle": 90 })));
+        assert_eq!(up.len(), 20);
+        assert!(up.iter().all(|b| b[0] == b[2] && (len(b) - 10.0).abs() < 1e-9 && (30.0..=50.0).contains(&b[0])), "{up:?}");
+        // über Kreuz: erst die Zeilen, dann die Spalten
+        let cross = burns(&make(Some(true), "threshold", json!({ "fillKind": "cross" })));
+        assert_eq!(cross, burns(&plain).into_iter().chain(up).collect::<Vec<_>>());
+        // 30° schräg, schwarz/weiß und Graustufen: Richtung stimmt, nichts liegt neben dem Bild, die ganze Fläche ist gebrannt
+        for method in ["threshold", "gray"] {
+            for angle in [30.0, -45.0, 135.0] {
+                let b = burns(&make(Some(true), method, json!({ "angle": angle, "interval": 0.2 })));
+                assert!(b.len() > 60, "{}", b.len());
+                for r in b.iter().filter(|b| len(b) > 2.0) {
+                    let d = ((r[3] - r[1]).atan2(r[2] - r[0]).to_degrees() - angle).rem_euclid(180.0);
+                    near(d.min(180.0 - d), 0.0, 0.1);
+                }
+                assert!(b.iter().all(|r| [(r[0], r[1]), (r[2], r[3])].iter().all(|q| (29.8..=50.2).contains(&q.0) && (39.8..=50.2).contains(&q.1))), "{method} {angle}");
+                near(b.iter().map(len).sum::<f64>() * 0.2, 200.0, 2.0);
+            }
+        }
+        // die Prüfung vor dem Start findet nichts
+        let g = make(Some(true), "gray", json!({ "angle": 45, "fillKind": "cross" }));
+        assert!(!g.contains("NaN") && g.lines().rev().take(12).any(|l| l.starts_with("M5")), "{g}");
     }
 
     /// Reihenfolge der Werkzeuge von Hand (toolorder.rs) im G-Code – auch wenn die Datei ihre Werkzeuge mitbringt und eine

@@ -74,6 +74,8 @@ pub struct Ctl {
     pub thr: f64,
     pub bg: bool,
     pub bgt: f64,
+    /// Füll-Einstellungen der Laser-Ebene nehmen
+    pub lay: bool,
     pub int: f64,
     pub minp: f64,
     pub over: f64,
@@ -134,6 +136,7 @@ pub fn fill(img: &Value) -> Ctl {
         thr: range(pct(as_num(r.get("threshold"))), 1.0, 99.0, 1.0),
         bg: truthy(bg.and_then(|b| b.get("on"))),
         bgt: range(tol, 1.0, 100.0, 1.0),
+        lay: crate::imgscan::wants(img),
         int: field("interval", 0.1),
         minp: field("minPower", 0.0),
         over: field("overscan", 2.0),
@@ -163,6 +166,11 @@ pub fn read(img: &Value, c: &Ctl) -> Value {
     );
     out.insert("bg".into(), json!({ "on": c.bg, "tol": picture::jn(c.bgt) }));
     out.insert("interval".into(), picture::jn(c.int.clamp(0.03, 1.0)));
+    if c.lay {
+        out.insert(crate::imgscan::KEY.into(), true.into());
+    } else {
+        out.shift_remove(crate::imgscan::KEY);
+    }
     out.insert("minPower".into(), picture::jn(c.minp.clamp(0.0, 100.0)));
     out.insert("overscan".into(), picture::jn(c.over.clamp(0.0, 20.0)));
     Value::Object(out)
@@ -282,7 +290,7 @@ pub struct ImgWin {
     /// Foto als Linien (plinewin.rs)
     pub(crate) lines: Option<crate::plinewin::LineWin>,
     /// Fenster „Bildgravur“ (engwin.rs)
-    eng: Option<crate::engwin::EngWin>,
+    pub(crate) eng: Option<crate::engwin::EngWin>,
     /// Relief, Foto mit dem V-Stichel (reliefwin.rs, photowin.rs); das Relief öffnet danach modelwin.rs
     pub(crate) relief: Option<crate::reliefwin::ReliefWin>,
     /// Relief aus mehreren Teilen (reliefmixwin.rs)
@@ -511,6 +519,7 @@ impl App {
         if let Some(l) = picture::fill_layer(&self.project) {
             shape["laserLayerId"] = l.into();
         }
+        picture::follow_layer(&mut shape);
         if let Some(s) = shape["img"]["src"].as_str() {
             self.imgs.prime(s, src);
         }
@@ -714,6 +723,8 @@ impl App {
     /// Fenster „Bildgravur“: Übernehmen = ein Schritt im Verlauf, Abbrechen = nichts geändert
     fn eng_window(&mut self, ctx: &egui::Context) {
         let Some(w) = self.iw.eng.as_mut() else { return };
+        // die Ebene, wie sie jetzt ist: Ihre Füll-Einstellungen können für das Bild gelten
+        w.layer = layer_for(&self.project, &w.shape);
         let (act, logs) = crate::engwin::eng_ui(ctx, &self.tx, w);
         for l in logs {
             self.log(l);
@@ -736,7 +747,10 @@ impl App {
 /// Form ohne das Bild selbst (`src` kann Megabytes groß sein): (id, Ecken, Ebene) und `img` ohne `src`
 pub fn lite_of(s: &Value) -> (Value, Value) {
     let img: Map<String, Value> = s["img"].as_object().map(|o| o.iter().filter(|(k, _)| k.as_str() != "src").map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default();
-    let lite = json!({ "id": s["id"].clone(), "points": s["points"].clone(), "laserLayerId": s.get("laserLayerId").cloned().unwrap_or(Value::Null) });
+    let mut lite = json!({ "id": s["id"].clone(), "points": s["points"].clone(), "laserLayerId": s.get("laserLayerId").cloned().unwrap_or(Value::Null) });
+    if let Some(o) = s.get("laserOverride") {
+        lite["laserOverride"] = o.clone();
+    }
     (lite, Value::Object(img))
 }
 
@@ -765,15 +779,23 @@ pub fn apply_engrave(project: &mut crate::project::Project, ed: &mut crate::edit
 
 /// Rastergröße, Maße und Zeit (eng.info, mit Hinweis, wenn gröber gerechnet wird); `burn` = gezeigtes Ergebnis
 pub fn info_text(tx: &Texts, shape: &Value, img: &Value, layer: Option<&Value>, burn: Option<&picture::Burn>) -> Option<String> {
-    let (gw, gh, step) = picture::grid(shape, img)?;
+    let (gw, gh, step) = picture::grid_at(shape, picture::interval_of(shape, img, layer))?;
     let (w, h) = picture::size_mm(shape).unwrap_or((0.0, 0.0));
+    let fill = crate::imgscan::fill_of(img, layer);
     // auf einer Ebene „Füllen + Linie“ graviert das Bild mit den Werten der Fläche
     let key = if layer.and_then(|l| l.get("mode")).and_then(Value::as_str) == Some("fill+line") { "fillSpeed" } else { "speed" };
     let speed = layer.and_then(|l| l.get(key)).and_then(Value::as_f64).filter(|v| *v != 0.0 && !v.is_nan()).unwrap_or(3000.0);
     let passes = layer.and_then(|l| l.get("passes")).and_then(Value::as_f64).filter(|v| *v != 0.0 && !v.is_nan()).unwrap_or(1.0);
     let rows = burn.filter(|b| b.gw == gw && b.gh == gh).map_or(gh as f64, burned_rows);
-    let interval = img.get("interval").and_then(Value::as_f64).unwrap_or(f64::NAN);
+    let interval = fill.map_or_else(|| img.get("interval").and_then(Value::as_f64).unwrap_or(f64::NAN), |f| f.interval);
     let overscan = img.get("overscan").and_then(Value::as_f64).unwrap_or(f64::NAN);
+    // schräge Zeilen und „über Kreuz“ (imgscan.rs): jeder Durchgang mit seinen Zeilen, im Mittel so lang wie Fläche durch Höhe
+    let mut runs = vec![(rows, w)];
+    if let Some((f, q)) = fill.zip(crate::imgextra::corners(shape)) {
+        let run = |a: f64| crate::imgscan::turn(&q, step, a).map_or((rows, w), |t| (t.gh as f64, w * h / (t.gh as f64 * step)));
+        runs = crate::imgscan::angles(&f).into_iter().map(run).collect();
+    }
+    let (rows, w_row) = (runs.iter().map(|r| r.0).sum::<f64>(), runs.iter().map(|r| r.0 * r.1).sum::<f64>() / runs.iter().map(|r| r.0).sum::<f64>().max(1.0));
     let mut s = tx.tv(
         "eng.info",
         &[
@@ -781,7 +803,7 @@ pub fn info_text(tx: &Texts, shape: &Value, img: &Value, layer: Option<&Value>, 
             ("gh", gh.to_string()),
             ("w", crate::jsmath::to_fixed(w, 1)),
             ("h", crate::jsmath::to_fixed(h, 1)),
-            ("time", time_text(rows, w, overscan, speed, passes)),
+            ("time", time_text(rows, w_row, overscan, speed, passes)),
         ],
     );
     if step > interval + 1e-9 {
@@ -800,7 +822,8 @@ pub struct CtlCache {
 /// Regler-Spalte des Fensters „Bildgravur“ (rechte Seite in engw.rs): Gravurtyp, Effekte, automatisch, Bewertung,
 /// Hintergrund/Maske, Verbesserung, Kurve, Verfahren, Ausgabe. Gibt die neuen Werte (`img` ohne `src`, schon so gelesen,
 /// wie die Regler sie zeigen) und eine Meldung zurück
-pub fn controls(ui: &mut egui::Ui, tx: &Texts, img: &Value, small: &Small, cache: &mut CtlCache) -> (Option<Value>, Option<String>) {
+/// `layer` = Laser-Ebene des Bildes: Ihre Füll-Einstellungen können auch für das Bild gelten
+pub fn controls(ui: &mut egui::Ui, tx: &Texts, img: &Value, layer: Option<&Value>, small: &Small, cache: &mut CtlCache) -> (Option<Value>, Option<String>) {
     let mut new: Option<Value> = None;
     let c0 = fill(img);
     let mut c = c0.clone();
@@ -943,11 +966,12 @@ pub fn controls(ui: &mut egui::Ui, tx: &Texts, img: &Value, small: &Small, cache
     });
     // Ausgabe
     egui::CollapsingHeader::new(tx.t("eng.output")).id_salt("eng-output").default_open(true).show(ui, |ui| {
-        ui.horizontal(|ui| {
+        let fill = layer_fill(ui, tx, layer, &mut c.lay);
+        ui.add_enabled_ui(!fill, |ui| ui.horizontal(|ui| {
             ui.label(tx.t("eng.interval"));
             ui.label(egui::RichText::new(format!("({} DPI)", crate::jsmath::js_num(crate::jsmath::js_round(25.4 / c0.int.clamp(0.03, 1.0))))).color(MUTED));
             ui.add(crate::calcnum::dv(egui::DragValue::new(&mut c.int)).range(0.03..=1.0).speed(0.005).max_decimals(3));
-        });
+        }));
         if c.method == "gray" {
             ui.horizontal(|ui| {
                 ui.label(tx.t("eng.minPower"));
@@ -989,9 +1013,29 @@ pub fn merge_img(old: &mut Value, n: Value) {
 
 /// Laser-Ebene einer Form (layerForShape: eigene, sonst die erste)
 fn layer_for(p: &crate::project::Project, s: &Value) -> Option<Value> {
-    let list = p.data.get("laserLayers")?.as_array()?;
-    let id = s.get("laserLayerId").and_then(Value::as_str);
-    list.iter().find(|l| id.is_some() && l.get("id").and_then(Value::as_str) == id).or_else(|| list.first()).cloned()
+    picture::layer_of(p.data.get("laserLayers")?.as_array()?, picture::active_layer().as_deref(), s)
+}
+
+/// Haken „Füll-Einstellungen der Laser-Ebene“ mit dem, was die Ebene vorgibt; true = sie gelten, der eigene Linienabstand nicht
+fn layer_fill(ui: &mut egui::Ui, tx: &Texts, layer: Option<&Value>, on: &mut bool) -> bool {
+    let Some(l) = layer else { return false };
+    let name: String = crate::simtab::clean_line(l.get("name").and_then(Value::as_str).unwrap_or("")).chars().take(40).collect();
+    crate::controls::check(ui, on, tx.t("eng.layerFill")).on_hover_text(tx.t("eng.layerFillTip"));
+    if !*on {
+        return false;
+    }
+    let fill = crate::imgscan::fill_of(&json!({ crate::imgscan::KEY: true }), layer);
+    let note = match &fill {
+        Some(f) => tx.tv("eng.layerFillInfo", &[
+            ("name", name),
+            ("iv", crate::jsmath::js_num(f.interval)),
+            ("ang", crate::jsmath::js_num(f.angle)),
+            ("kind", tx.t(if f.cross { "laser.fillKind.cross" } else { "laser.fillKind.lines" })),
+        ]),
+        None => tx.tv("eng.layerNoFill", &[("name", name)]),
+    };
+    ui.add(egui::Label::new(egui::RichText::new(note).color(MUTED).size(10.0)).wrap());
+    fill.is_some()
 }
 
 /// Schieber mit Beschriftung „Name Wert“ (wie .eng-sl)
@@ -1169,6 +1213,13 @@ mod tests {
         assert_eq!((out2["preset"].clone(), out2["interval"].clone(), out2["overscan"].clone()), (json!("custom"), json!(1), json!(0)));
         // gelesen und wieder gezeigt: gleiche Regler
         assert_eq!(fill(&out), Ctl { wh: 3.0, ..fill(&img) });
+        // Haken „Füll-Einstellungen der Laser-Ebene“: nur gespeichert, wenn er an ist
+        assert!(!c.lay && out.get(crate::imgscan::KEY).is_none());
+        let on = read(&img, &Ctl { lay: true, ..fill(&img) });
+        assert!(crate::imgscan::wants(&on) && fill(&on).lay);
+        let mut shape = on.clone();
+        merge_img(&mut shape, read(&on, &Ctl { lay: false, ..fill(&on) }));
+        assert!(shape.get(crate::imgscan::KEY).is_none(), "{shape}");
     }
 
     #[test]

@@ -68,7 +68,8 @@ pub struct EngWin {
     pub shape: Value,
     /// Einstellungen im Fenster (ohne `src`)
     pub img: Value,
-    layer: Option<Value>,
+    /// Laser-Ebene des Bildes (Leistung, Geschwindigkeit, Füll-Einstellungen)
+    pub layer: Option<Value>,
     source: Arc<Source>,
     small: Small,
     pub split: f32,
@@ -83,6 +84,8 @@ pub struct EngWin {
     /// gezeigtes Ergebnis: Schlüssel, Rechnung, Textur
     res: Option<(String, Arc<Burn>, egui::TextureHandle)>,
     running: Option<(String, mpsc::Receiver<Done>)>,
+    /// Regler so weit nach unten gerollt (nur für Bilder, lookscene.rs)
+    pub down: Option<f32>,
 }
 
 impl EngWin {
@@ -120,16 +123,24 @@ impl EngWin {
             orig: None,
             res: None,
             running: None,
+            down: None,
         }
     }
 
     /// Vorschau-Form (`__engrave_preview`: gleiche Ecken, Einstellungen des Fensters)
     fn preview(&self) -> Value {
-        json!({ "id": "__engrave_preview", "type": "image", "points": self.shape["points"].clone(), "img": self.img.clone() })
+        let mut img = self.img.clone();
+        img["interval"] = picture::jn(self.interval());
+        json!({ "id": "__engrave_preview", "type": "image", "points": self.shape["points"].clone(), "img": img })
+    }
+
+    /// Linienabstand der Rechnung: der eigene oder der der Ebene
+    fn interval(&self) -> f64 {
+        picture::interval_of(&self.shape, &self.img, self.layer.as_ref())
     }
 
     fn key(&self) -> Option<String> {
-        let (gw, gh, _) = picture::grid(&self.shape, &self.img)?;
+        let (gw, gh, _) = picture::grid_at(&self.shape, self.interval())?;
         Some(crate::imgview::result_key(&self.img, gw, gh, 0))
     }
 
@@ -274,8 +285,12 @@ pub fn eng_ui(ctx: &egui::Context, tx: &Texts, w: &mut EngWin) -> (Option<bool>,
             let line = theme::column_gap(ui);
             ui.vertical(|ui| {
                 ui.set_width(340.0);
-                egui::ScrollArea::vertical().id_salt("eng-right").max_height(VIEW.y + 70.0).show(ui, |ui| {
-                    let (new, log) = imgwin::controls(ui, tx, &w.img, &w.small, &mut w.cache);
+                let mut area = egui::ScrollArea::vertical().id_salt("eng-right").max_height(VIEW.y + 70.0);
+                if let Some(y) = w.down {
+                    area = area.vertical_scroll_offset(y);
+                }
+                area.show(ui, |ui| {
+                    let (new, log) = imgwin::controls(ui, tx, &w.img, w.layer.as_ref(), &w.small, &mut w.cache);
                     if let Some(n) = new {
                         w.img = n;
                     }
@@ -391,6 +406,16 @@ mod tests {
         assert!(r.height() > VIEW.y && r.height() < 640.0, "{r:?}");
         // Ergebnis gleich der Rechnung der Ansicht auf dem Bett (gleiche Form, gleiche Einstellungen)
         assert_eq!(w.shown().unwrap().burn, picture::burn_with(&source, &p.shapes()[1]).unwrap().burn);
+        // Haken „Füll-Einstellungen der Laser-Ebene“: das Raster folgt der Ebene, auch wenn sie sich ändert
+        w.img[crate::imgscan::KEY] = true.into();
+        for (iv, n) in [(0.5, 1.0), (0.25, 2.0)] {
+            w.layer = Some(serde_json::json!({ "id": "a", "name": "Foto", "mode": "fill", "interval": iv, "angle": 45, "fillKind": "cross", "speed": 3000, "passes": 1 }));
+            let (mw, _) = picture::size_mm(&w.shape).unwrap();
+            let k = w.key().unwrap();
+            assert!(k.contains(&format!("{}", (mw * 2.0 * n).round())), "{k}");
+            frames(&ctx, &tx, &mut w, 2);
+        }
+        w.layer = None;
         // andere Einstellung: neu gerechnet
         w.img = imgwin::apply_fx(&w.img, "waves", 6.0);
         let k = w.key();

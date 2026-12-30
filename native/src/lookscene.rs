@@ -10,7 +10,7 @@
 //!  - `{"open": "boxgen", "set": …, "view3d": true, "opened": true, "explode": 0.4, "mat": "oak"}`  Fenster eines Generators,
 //!    `"scroll": 600` rollt die Felder links nach unten
 //!  - `{"bed": "mill"}` neues Bett dieser Art und dorthin, `{"bed": 1}` zurück zu Bett 1
-//!  - `{"nodes": "mandalaSet"}`, `{"wiring": {"board": …, "comp": …}}`, `{"material": "slate"}`, `{"image": "bild.png"}`, `{"relief": "tiefe.tif"}` (Fenster Relief),
+//!  - `{"nodes": "mandalaSet"}`, `{"wiring": {"board": …, "comp": …}}`, `{"material": "slate"}`, `{"image": "bild.png"}` (`"insert": true`: ohne Fenster, `"scroll": 600`: Regler nach unten gerollt), `{"relief": "tiefe.tif"}` (Fenster Relief),
 //!    `{"colors": "mug", "set": {"n": 5, "stacked": true, "apart": true}, "insert": true}` Bild farbig nachzeichnen,
 //!    `{"cutOut": "bild.png", "cutTool": "lasso", "auto": true}` Bild freistellen,
 //!    `{"liveAsk": true}` Frage nach dem Auftrag, ob verstellte Werte bleiben (livewin.rs),
@@ -143,6 +143,12 @@ impl App {
         } else if let Some(f) = text("image") {
             let b = std::fs::read(f).map_err(|e| e.to_string())?;
             self.insert_engrave_image(ctx, "landscape.png", &b);
+            if s["insert"] == true {
+                // nur aufs Bett, ohne das Fenster „Bildgravur“
+                self.iw.eng = None;
+            } else if let Some(w) = &mut self.iw.eng {
+                w.down = s["scroll"].as_f64().map(|y| y as f32);
+            }
         } else if s["pickImage"] == true {
             // die Wahl „Was soll mit dem Bild geschehen?“
             self.import_image("logo.png".into(), crate::samplewin::png("mug"));

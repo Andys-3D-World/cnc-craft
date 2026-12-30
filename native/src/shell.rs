@@ -983,7 +983,8 @@ impl App {
         self.mat_frame(ui.ctx());
         // Farben der Laser-Ebenen, Maschinen-Art oder Thema geändert (linelook.rs)
         self.line_frame();
-        self.view.images = self.imgs.frame(ui.ctx(), self.project.shapes());
+        let layers = self.project.data.get("laserLayers").and_then(serde_json::Value::as_array).map_or(&[][..], Vec::as_slice);
+        self.view.images = self.imgs.frame(ui.ctx(), self.project.shapes(), layers, crate::picture::active_layer().as_deref());
         // Kamerabild unter der Zeichnung (camunder.rs)
         self.view.camera = self.cam_under(ui.ctx());
         // Entwurf in 3D (design3d.rs): Szene auf Stand bringen; danach Leiste/Tiefen-Griff, und solange gedreht,
