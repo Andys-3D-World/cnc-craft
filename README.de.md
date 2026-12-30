@@ -129,14 +129,14 @@ Läuft auf macOS, Windows und Linux. In Rust geschrieben, gezeichnet von der Gra
   induktiven NPN/PNP-Sensoren, Drehachse, Displays und Frequenzumrichter
 
 **Und sonst**
-- Handbuch im Programm (F1): 168 Seiten mit Bildern in 8 Sprachen, mit Suche; ein „?“ in den Fenstern öffnet die
+- Handbuch im Programm (F1): 168 Seiten mit Bildern in 11 Sprachen, mit Suche; ein „?“ in den Fenstern öffnet die
   passende Seite
 - Nachfragen vor dem Schließen, automatisches Sichern und Wiederherstellen nach Absturz, Fehler direkt aus dem
   Programm melden
 - Bibliotheken für Werkzeuge, Laser-Ebenen und Plasma-Schnitte mit Export/Import, Komplett-Sicherung und
   Werkstatt-Sync zwischen zwei Computern
 - Alle Einstellungen werden zusätzlich als Datei gesichert und überstehen Updates; Update direkt aus der App (signiert)
-- 8 Sprachen: Deutsch, English, 简体中文, Français, Español, Italiano, Nederlands, Polski
+- 11 Sprachen: Deutsch, English, 简体中文, Français, Español, Italiano, Nederlands, Polski, Português (Brasil), Čeština, Türkçe
 - Millimeter oder Zoll für alles, was du siehst und eintippst (Projektdateien bleiben in Millimetern; gespeicherte G-Code-Dateien gehen auch in Zoll)
 - Dunkler und heller Modus (☀️ / 🌙 oben rechts), gleiches Aussehen auf macOS, Windows und Linux, Größe der Bedienung passend zum Bildschirm
 

@@ -24,7 +24,7 @@ T = {
   nav=["Features", "Screenshots", "Download", "FAQ"], langlink=("de/", "Deutsch"),
   h1='Laser, CNC router &amp; plasma.<br><span>One free app.</span>',
   sub="Design, CAM and machine control in one program – no more switching between three programs. Open source, no subscription, no account.",
-  chips=["100 % free", "Open source (GPL-3.0)", "macOS · Windows · Linux", "8 languages"],
+  chips=["100 % free", "Open source (GPL-3.0)", "macOS · Windows · Linux", "11 languages"],
   dl="Download", dlmac="Download for Mac", dlwin="Download for Windows", dllinux="Download for Linux (AppImage)",
   gh="★ Star on GitHub", note="Version", notemac="Mac with Apple chip (M1–M4). Intel Mac: see Download below.",
   notewin="Windows 10/11, 64-bit", notelinux="Other formats (.deb, .rpm): see Download below.",
@@ -54,11 +54,11 @@ T = {
    ("📶", "Wi-Fi setup", "Find machines on the network and set up the board's Wi-Fi right from the app."),
    ("⚙️", "Board tools", "Machine settings ($$) explained in plain words, flash firmware (ESP32, Arduino, grblHAL .zip) and wiring diagrams with jumpers, DIP switches and external drivers."),
    ("♻️", "Sheets &amp; offcuts", "A cutting plan spreads a parts list over as few sheets as possible. Used areas are remembered – parts placed on them are not cut again."),
-   ("📖", "Manual inside", "168 pages with pictures in 8 languages, with a search. A “?” in the windows opens the right page."),
+   ("📖", "Manual inside", "168 pages with pictures in 11 languages, with a search. A “?” in the windows opens the right page."),
    ("🤖", "AI access – optional", "Claude can draw in the running program: shapes, generators, node graphs. Designs only, never the machine, and off until you switch it on."),
    ("🔒", "Private", "No telemetry, no account, no cloud. Your drawings stay on your computer – only the AI access, if you switch it on, passes drawings on."),
    ("🔄", "Updates in the app", "One click to update – signed updates straight from GitHub.")],
-  nh="New in 0.7", nl='0.7.1 brings 16 new generators, from vehicles and village houses to a cutting board and workpiece clamps, more shapes and templates for about 65 others, and cards in every generator for your own text, patterns and several copies. New are also five drawing tools, drawing layers with their own colours, and Simplified Chinese as the eighth language. 0.7 before it brought boxes you put together yourself in a plan and square tubes on the rotary axis. It is a beta. The machines that already run with CNC Craft are under <a href="machines.html">Tested machines</a>; what is new in 0.7 has only been tried on the computer and against simulated boards so far. Please cut a small test piece first. Older versions are under <a href="' + GH + '/releases">Releases</a>.',
+  nh="New in 0.7", nl='0.7.2 gives all generators the same big collection: 40 outlines from crown to owl, 49 motif patterns and 223 symbols, chosen from pictures. The program now speaks 11 languages, new are Brazilian Portuguese, Czech and Turkish. 0.7.1 before it brought 16 new generators, from vehicles and village houses to a cutting board and workpiece clamps, cards in every generator for your own text, patterns and several copies, five drawing tools and drawing layers with their own colours. It is a beta. The machines that already run with CNC Craft are under <a href="machines.html">Tested machines</a>; what is new in 0.7 has only been tried on the computer and against simulated boards so far. Please cut a small test piece first. Older versions are under <a href="' + GH + '/releases">Releases</a>.',
   news=[("new/picker-en.jpg", "91 generators with search and pictures"), ("new/loco-en.jpg", "Vehicles with wheels that turn"),
         ("new/village-en.jpg", "Village houses with room for a light"), ("new/arch-en.jpg", "Candle arches with landscapes behind each other"),
         ("new/kitlay-en.jpg", "Put a box together yourself in a plan"), ("new/section-en.jpg", "Section view: cut the milled part open")],
@@ -119,7 +119,7 @@ T = {
   nav=["Funktionen", "Bilder", "Download", "Fragen"], langlink=("../", "English"),
   h1='Laser, CNC-Fräse &amp; Plasma.<br><span>Ein kostenloses Programm.</span>',
   sub="Design, CAM und Maschinensteuerung in einem – kein Wechseln mehr zwischen drei Programmen. Open Source, ohne Abo, ohne Konto.",
-  chips=["100 % kostenlos", "Open Source (GPL-3.0)", "macOS · Windows · Linux", "8 Sprachen"],
+  chips=["100 % kostenlos", "Open Source (GPL-3.0)", "macOS · Windows · Linux", "11 Sprachen"],
   dl="Herunterladen", dlmac="Für Mac herunterladen", dlwin="Für Windows herunterladen", dllinux="Für Linux herunterladen (AppImage)",
   gh="★ Stern auf GitHub", note="Version", notemac="Mac mit Apple-Chip (M1–M4). Intel-Mac: siehe Download weiter unten.",
   notewin="Windows 10/11, 64 Bit", notelinux="Andere Formate (.deb, .rpm): siehe Download weiter unten.",
@@ -149,11 +149,11 @@ T = {
    ("📶", "WLAN einrichten", "Maschinen im Netzwerk finden und das WLAN des Boards direkt aus dem Programm einrichten."),
    ("⚙️", "Board-Werkzeuge", "Maschinen-Einstellungen ($$) verständlich erklärt, Firmware flashen (ESP32, Arduino, grblHAL-.zip) und Anschlusspläne mit Jumpern, DIP-Schaltern und externen Treibern."),
    ("♻️", "Platten &amp; Reste", "Ein Zuschnittplan verteilt eine Teileliste auf möglichst wenige Platten. Verbrauchte Flächen werden gemerkt – Teile darauf werden nicht noch einmal geschnitten."),
-   ("📖", "Handbuch im Programm", "168 Seiten mit Bildern in 8 Sprachen, mit Suche. Ein „?“ in den Fenstern öffnet die passende Seite."),
+   ("📖", "Handbuch im Programm", "168 Seiten mit Bildern in 11 Sprachen, mit Suche. Ein „?“ in den Fenstern öffnet die passende Seite."),
    ("🤖", "KI-Zugriff – wenn du willst", "Claude kann im laufenden Programm zeichnen: Formen, Generatoren, Knoten-Abläufe. Nur Entwürfe, nie die Maschine, und aus, bis du ihn einschaltest."),
    ("🔒", "Privat", "Keine Telemetrie, kein Konto, keine Cloud. Deine Zeichnungen bleiben auf deinem Rechner – nur der KI-Zugriff gibt Zeichnungen weiter, wenn du ihn einschaltest."),
    ("🔄", "Updates im Programm", "Ein Klick zum Aktualisieren – unterschriebene Updates direkt von GitHub.")],
-  nh="Neu in 0.7", nl='0.7.1 bringt 16 neue Generatoren, von Fahrzeugen und Lichterhäusern bis zu Schneidebrett und Spannhilfen, mehr Formen und Vorlagen für rund 65 andere und in jedem Generator Karten für eigenen Text, Muster und mehrere Stück. Neu sind auch fünf Zeichenwerkzeuge, Zeichen-Ebenen mit eigenen Farben und vereinfachtes Chinesisch als achte Sprache. 0.7 davor brachte Boxen, die du im Plan selbst zusammenstellst, und Vierkantrohre auf der Drehachse. Es ist eine Beta. Welche Maschinen schon mit CNC Craft laufen, steht unter <a href="machines.html">Getestete Maschinen</a>; das Neue in 0.7 wurde bisher nur am Computer und an simulierten Boards ausprobiert. Bitte zuerst ein kleines Probestück schneiden. Ältere Versionen gibt es unter <a href="' + GH + '/releases">Releases</a>.',
+  nh="Neu in 0.7", nl='0.7.2 gibt allen Generatoren dieselbe große Sammlung: 40 Umrisse von der Krone bis zur Eule, 49 Motiv-Muster und 223 Symbole, alles über Bilder auszuwählen. Das Programm spricht jetzt 11 Sprachen, neu sind brasilianisches Portugiesisch, Tschechisch und Türkisch. 0.7.1 davor brachte 16 neue Generatoren, von Fahrzeugen und Lichterhäusern bis zu Schneidebrett und Spannhilfen, in jedem Generator Karten für eigenen Text, Muster und mehrere Stück, fünf Zeichenwerkzeuge und Zeichen-Ebenen mit eigenen Farben. Es ist eine Beta. Welche Maschinen schon mit CNC Craft laufen, steht unter <a href="machines.html">Getestete Maschinen</a>; das Neue in 0.7 wurde bisher nur am Computer und an simulierten Boards ausprobiert. Bitte zuerst ein kleines Probestück schneiden. Ältere Versionen gibt es unter <a href="' + GH + '/releases">Releases</a>.',
   news=[("new/picker-de.jpg", "91 Generatoren mit Suche und Bildern"), ("new/loco-de.jpg", "Fahrzeuge mit Rädern, die sich drehen"),
         ("new/village-de.jpg", "Lichterhäuser mit Platz für ein Licht"), ("new/arch-de.jpg", "Schwibbögen mit Landschaften hintereinander"),
         ("new/kitlay-de.jpg", "Eine Box im Plan selbst zusammenstellen"), ("new/section-de.jpg", "Schnittansicht: das gefräste Teil aufschneiden")],
@@ -300,7 +300,7 @@ def page(lang):
       <a id="dl-main" class="btn primary" href="#download" data-mac="{t["dlmac"]}" data-win="{t["dlwin"]}" data-linux="{t["dllinux"]}">⬇ <span>{t["dl"]}</span></a>
       <a class="btn" href="{GH}">{t["gh"]}</a>
     </div>
-    <div class="dl-note">{t["note"]} <span data-version>0.7.1</span> <span id="dl-os-note" data-mac="{t["notemac"]}" data-win="{t["notewin"]}" data-linux="{t["notelinux"]}"></span></div>
+    <div class="dl-note">{t["note"]} <span data-version>0.7.2</span> <span id="dl-os-note" data-mac="{t["notemac"]}" data-win="{t["notewin"]}" data-linux="{t["notelinux"]}"></span></div>
     {pic(first[0], t["heroalt"], "(max-width: 1072px) calc(100vw - 32px), 1040px", ' class="hero-shot" fetchpriority="high"')}
   </div>
 </div>
